@@ -1,0 +1,20 @@
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** 本機時區的今天，YYYY-MM-DD。 */
+export const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+export const monthOf = (date: string) => date.slice(0, 7);
+
+export const formatMonth = (month: string) => {
+  const [y, m] = month.split("-");
+  return `${y} 年 ${Number(m)} 月`;
+};
+
+export const formatDate = (date: string) => {
+  const [, m, d] = date.split("-");
+  const weekday = "日一二三四五六"[new Date(`${date}T00:00:00`).getDay()];
+  return `${Number(m)}/${Number(d)}（${weekday}）`;
+};
