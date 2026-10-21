@@ -1,0 +1,25 @@
+import { hc } from "hono/client";
+import type { ErrorBody } from "../../worker/src/errors";
+import type { AppType } from "../../worker/src/index";
+import type { NewExpense } from "../../worker/src/transactions";
+
+export type { Bootstrap, Category } from "../../worker/src/accounts";
+export type { NewExpense, Transaction } from "../../worker/src/transactions";
+
+const client = hc<AppType>(location.origin);
+
+export class ApiFailure extends Error {}
+
+async function unwrap<T>(res: { ok: boolean; json(): Promise<T> }): Promise<T> {
+  const body = await res.json();
+  if (!res.ok) throw new ApiFailure((body as ErrorBody).error.message);
+  return body;
+}
+
+export const fetchBootstrap = async () => unwrap(await client.api.bootstrap.$get());
+
+export const fetchTransactions = async (month: string) =>
+  unwrap(await client.api.transactions.$get({ query: { month } }));
+
+export const createExpense = async (json: NewExpense) =>
+  unwrap(await client.api.transactions.$post({ json }));
