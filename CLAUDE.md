@@ -4,6 +4,10 @@ Use Conventional Commits for all commits:
 <body>
 Always include a body explaining what changed and why.
 
+## Language
+- Respond to the user and write documentation in Traditional Chinese (zh-TW).
+- Preserve English for code, identifiers, commands, and technical terms where appropriate.
+
 ## Agent skills
 
 ### Issue tracker
