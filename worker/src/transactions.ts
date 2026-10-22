@@ -1,28 +1,34 @@
 import { firstPaymentAccountId } from "./accounts";
 import { ApiError } from "./errors";
-import { assertBalanced, expensePostings } from "./postings";
+import { assertBalanced, expensePostings, incomePostings } from "./postings";
 import { addToMonthlySummary } from "./summary";
+import { assertTagsExist, type Tag, tagsOfTransactions } from "./tags";
 
-export type NewExpense = {
+export type Kind = "expense" | "income";
+
+export type NewTransaction = {
   id: string;
-  kind: "expense";
+  kind: Kind;
   date: string;
   item: string;
   note: string | null;
   categoryId: number;
   amount: number;
+  tagIds: number[];
   source: "mobile" | "web";
 };
 
 export type Transaction = {
   id: string;
-  kind: "expense";
+  kind: Kind;
   date: string;
   item: string;
   note: string | null;
+  /** 正的金額；支出或收入由 kind 區分。 */
   amount: number;
   category: { id: number; name: string; icon: string | null; color: string | null };
   paymentAccount: { id: number; name: string };
+  tags: Tag[];
   status: "pending" | "cleared" | "reconciled" | "void";
   source: "mobile" | "web" | "statement";
   version: number;
@@ -32,7 +38,7 @@ export type Transaction = {
 
 type Row = {
   id: string;
-  kind: "expense";
+  kind: Kind;
   date: string;
   item: string;
   note: string | null;
@@ -49,7 +55,7 @@ type Row = {
   account_color: string | null;
 };
 
-/** 依條件讀出交易（含分錄），排序為交易日由新到舊、同一天依建立時間由新到舊。 */
+/** 依條件讀出交易（含分錄和標籤），排序為交易日由新到舊、同一天依建立時間由新到舊。 */
 async function queryTransactions(db: D1Database, where: string, ...binds: unknown[]): Promise<Transaction[]> {
   const { results } = await db
     .prepare(
@@ -73,12 +79,14 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
     if (rows) rows.push(row);
     else byId.set(row.id, [row]);
   }
-  return [...byId.values()].map(toTransaction);
+  const tags = await tagsOfTransactions(db, [...byId.keys()]);
+  return [...byId.values()].map((rows) => toTransaction(rows, tags.get(rows[0].id) ?? []));
 }
 
-function toTransaction(rows: Row[]): Transaction {
+function toTransaction(rows: Row[], tags: Tag[]): Transaction {
   const t = rows[0];
-  const category = rows.find((r) => r.account_type === "expense");
+  // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類。
+  const category = rows.find((r) => r.account_type === t.kind);
   const account = rows.find((r) => r.account_type === "asset");
   if (!category || !account) throw new Error(`交易 ${t.id} 的分錄不完整`);
   return {
@@ -87,7 +95,8 @@ function toTransaction(rows: Row[]): Transaction {
     date: t.date,
     item: t.item,
     note: t.note,
-    amount: category.amount,
+    // 收入記在收入小類上是負的。
+    amount: Math.abs(category.amount),
     category: {
       id: category.account_id,
       name: category.account_name,
@@ -95,6 +104,7 @@ function toTransaction(rows: Row[]): Transaction {
       color: category.account_color,
     },
     paymentAccount: { id: account.account_id, name: account.account_name },
+    tags,
     status: t.status,
     source: t.source,
     version: t.version,
@@ -108,15 +118,18 @@ async function getTransaction(db: D1Database, id: string): Promise<Transaction |
   return tx ?? null;
 }
 
-async function assertExpenseCategory(db: D1Database, id: number): Promise<void> {
+async function assertCategory(db: D1Database, kind: Kind, id: number): Promise<void> {
   const row = await db
     .prepare(
       `SELECT 1 FROM accounts
-       WHERE id = ? AND type = 'expense' AND is_group = 0 AND archived_at IS NULL`,
+       WHERE id = ? AND type = ? AND is_group = 0 AND archived_at IS NULL`,
     )
-    .bind(id)
+    .bind(id, kind)
     .first();
-  if (!row) throw new ApiError(400, "INVALID_CATEGORY", "支出必須記在一個支出小類上");
+  if (!row) {
+    const message = kind === "income" ? "收入必須記在一個收入小類上" : "支出必須記在一個支出小類上";
+    throw new ApiError(400, "INVALID_CATEGORY", message);
+  }
 }
 
 const isDuplicateId = (err: unknown) =>
@@ -128,15 +141,17 @@ const isDuplicateId = (err: unknown) =>
  */
 export async function createTransaction(
   db: D1Database,
-  input: NewExpense,
+  input: NewTransaction,
 ): Promise<{ transaction: Transaction; created: boolean }> {
   const existing = await getTransaction(db, input.id);
   if (existing) return { transaction: existing, created: false };
 
-  await assertExpenseCategory(db, input.categoryId);
-  // 這一階段還沒有付款帳戶選單，支出一律記在第一個付款帳戶。
+  await assertCategory(db, input.kind, input.categoryId);
+  await assertTagsExist(db, input.tagIds);
+  // 這一階段還沒有付款帳戶選單，一律記在第一個付款帳戶。
   const accountId = await firstPaymentAccountId(db);
-  const postings = expensePostings(input.categoryId, accountId, input.amount);
+  const toPostings = input.kind === "income" ? incomePostings : expensePostings;
+  const postings = toPostings(input.categoryId, accountId, input.amount);
   assertBalanced(postings);
   const now = new Date().toISOString();
 
@@ -152,6 +167,9 @@ export async function createTransaction(
         db
           .prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)")
           .bind(input.id, p.accountId, p.amount),
+      ),
+      ...input.tagIds.map((tagId) =>
+        db.prepare("INSERT INTO transaction_tags (tx_id, tag_id) VALUES (?, ?)").bind(input.id, tagId),
       ),
       ...addToMonthlySummary(db, input.date, postings),
     ]);

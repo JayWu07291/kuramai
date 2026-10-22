@@ -10,6 +10,14 @@ export function expensePostings(categoryId: number, paymentAccountId: number, am
   ];
 }
 
+/** 收入：付款帳戶 +金額、收入小類 −金額。 */
+export function incomePostings(categoryId: number, paymentAccountId: number, amount: number): Posting[] {
+  return [
+    { accountId: paymentAccountId, amount },
+    { accountId: categoryId, amount: -amount },
+  ];
+}
+
 /** 寫入前的最後一道檢查：同一筆交易的分錄加總必須為 0，金額必須是整數。 */
 export function assertBalanced(postings: Posting[]): void {
   if (postings.some((p) => !Number.isSafeInteger(p.amount))) {

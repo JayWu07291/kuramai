@@ -5,8 +5,9 @@ import { loadBootstrap } from "./accounts";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
 import { loadMonthlySummary } from "./summary";
+import { createTag } from "./tags";
 import { createTransaction, listTransactionsOfMonth } from "./transactions";
-import { parseMonth, parseNewTransaction } from "./validation";
+import { parseMonth, parseNewTag, parseNewTransaction } from "./validation";
 
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
@@ -31,6 +32,14 @@ const app = new Hono<{ Bindings: Bindings }>()
       const input = c.req.valid("json");
       const { transaction, created } = await createTransaction(c.env.DB, input);
       return c.json(transaction, created ? 201 : 200);
+    },
+  )
+  .post(
+    "/tags",
+    validator("json", (body) => parseNewTag(body)),
+    async (c) => {
+      const { tag, created } = await createTag(c.env.DB, c.req.valid("json").name);
+      return c.json(tag, created ? 201 : 200);
     },
   );
 

@@ -1,3 +1,5 @@
+import { listTags, type Tag } from "./tags";
+
 export type Category = {
   id: number;
   name: string;
@@ -21,6 +23,7 @@ export type Bootstrap = {
   expenseGroups: ExpenseGroup[];
   incomeCategories: Category[];
   paymentAccounts: PaymentAccount[];
+  tags: Tag[];
 };
 
 type AccountRow = Category & {
@@ -31,8 +34,9 @@ type AccountRow = Category & {
   currency: string;
 };
 
-/** 帳戶樹：大類 → 小類、收入小類、付款帳戶。封存的帳戶不列出。 */
+/** 帳戶樹：大類 → 小類、收入小類、付款帳戶，加上標籤。封存的帳戶不列出。 */
 export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
+  const tags = await listTags(db);
   const { results } = await db
     .prepare(
       `SELECT id, type, parent_id, is_group, is_system, name, icon, color, currency
@@ -59,6 +63,7 @@ export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
     paymentAccounts: results
       .filter((r) => r.type === "asset")
       .map((r) => ({ id: r.id, name: r.name, icon: r.icon, currency: r.currency })),
+    tags,
   };
 }
 

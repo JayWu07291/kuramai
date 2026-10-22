@@ -1,24 +1,91 @@
-import { RiArrowLeftSLine, RiDeleteBack2Line } from "@remixicon/react";
-import { type ComponentProps, useEffect, useState } from "react";
+import {
+  RiArrowLeftSLine, RiArrowRightSLine, RiDeleteBack2Line, RiPriceTag3Line, RiStickyNoteLine,
+} from "@remixicon/react";
+import { zhTW } from "date-fns/locale";
+import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { cn } from "cn";
 import type { Navigate } from "../App";
-import { type Bootstrap, type Category, createExpense, fetchBootstrap } from "../api";
-import { formatDate, today } from "../dates";
+import {
+  type Bootstrap, type Category, createTag, createTransaction, fetchBootstrap, type Kind, type Tag,
+} from "../api";
+import { type CalcKey, dropTrailingOperator, hasOperator, OPERATORS, press, settle } from "../calculator";
+import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import { CategoryIcon } from "../icons";
 import { SquircleRing, useSquircle } from "@/components/squircle";
 import { Button } from "@/components/ui/button";
+import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "back"] as const;
-const MAX_DIGITS = 9;
+const KEYS: CalcKey[] = [
+  "7", "8", "9", "÷", "AC",
+  "4", "5", "6", "×", "back",
+  "1", "2", "3", "+",
+  "00", "0", ".", "−",
+];
+const INK_KEYS: CalcKey[] = [...OPERATORS, "AC", "back"];
+const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"]];
+/** 下半部面板和底部面板的上緣圓角。 */
+const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0 };
+
+type OpenSheet = null | "tags" | "note" | "date";
 
 const source = () => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
 
-/** 數字鍵和 OK：白紙底、沒有框線、平滑圓角。 */
+/** 計算機的鍵和 OK：白紙底、沒有框線、平滑圓角。 */
 function Key({ className, ...props }: ComponentProps<typeof Button>) {
   const sq = useSquircle<HTMLButtonElement>(14);
   return <Button ref={sq.ref} style={sq.style} className={cn("h-full rounded-[14px]", className)} {...props} />;
+}
+
+/** 面板裡的小卡：白紙底、沒有框線；選中時淺藍底＋墨藍內框，不用實心主色，避免和 OK 搶。 */
+function Chip({ on, className, children, ...props }: ComponentProps<typeof Button> & { on?: boolean }) {
+  const sq = useSquircle<HTMLButtonElement>(12);
+  return (
+    <Button
+      ref={sq.ref}
+      style={sq.style}
+      variant="ghost"
+      className={cn(
+        "relative h-8 shrink-0 gap-1.5 rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card active:not-aria-[haspopup]:translate-y-0",
+        on && "bg-accent font-semibold text-primary hover:bg-accent",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      {on && <SquircleRing shape={sq.shape} width={1.5} className="text-primary" />}
+    </Button>
+  );
+}
+
+/** 標籤面板裡的一個標籤：按一下貼上，再按一下取消。外觀和 Chip 一樣。 */
+function TagToggle({ tag, on }: { tag: Tag; on: boolean }) {
+  const sq = useSquircle<HTMLButtonElement>(12);
+  return (
+    <ToggleGroupItem
+      ref={sq.ref}
+      style={sq.style}
+      value={String(tag.id)}
+      className="relative h-8 rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-primary data-pressed:bg-accent"
+    >
+      #{tag.name}
+      {on && <SquircleRing shape={sq.shape} width={1.5} className="text-primary" />}
+    </ToggleGroupItem>
+  );
+}
+
+/** 日曆的一天：平滑圓角，選中時淺藍底＋墨藍內框（CSS 的圓角和外框會被 clip-path 裁掉）。 */
+function DayCell({ children, ...props }: ComponentProps<typeof CalendarDayButton>) {
+  const sq = useSquircle<HTMLButtonElement>(12);
+  return (
+    <CalendarDayButton {...props} ref={sq.ref} style={{ ...props.style, ...sq.style }}>
+      {children}
+      {props.modifiers.selected && <SquircleRing shape={sq.shape} width={1.5} className="text-primary" />}
+    </CalendarDayButton>
+  );
 }
 
 /** 小類格的一格：選中時白紙底＋墨藍內框。 */
@@ -38,12 +105,31 @@ function CategoryCell({ category, selected }: { category: Category; selected: bo
   );
 }
 
-/** 品項輸入框：沒有外框；聚焦時畫內框（shadcn/ui 的外光暈會被 clip-path 裁掉）。 */
-function ItemInput(props: ComponentProps<typeof Input>) {
+/**
+ * 金額框固定 40px 高。只有金額時用 28px 大字；有算式或不能送出時，金額縮成 22px，
+ * 下面一行 12px 小字放算式和原因（空間不夠先截短算式，原因一定完整）。
+ */
+function AmountBox({ value, expr, problem }: { value: string; expr: string; problem: string | null }) {
+  const compact = expr !== "" || problem !== null;
+  return (
+    <output className="flex h-10 min-w-0 flex-1 flex-col items-end justify-center px-2 tabular-nums">
+      <span className={compact ? "text-[22px] leading-6" : "text-[28px] leading-10"}>{value}</span>
+      {compact && (
+        <span className="flex h-4 max-w-full justify-end gap-1.5 text-xs leading-4 text-muted-foreground">
+          <span className="min-w-0 truncate">{expr}</span>
+          {problem && <span className="shrink-0 text-destructive">{problem}</span>}
+        </span>
+      )}
+    </output>
+  );
+}
+
+/** 品項、備註、新增標籤的輸入框：沒有外框；聚焦時畫內框（shadcn/ui 的外光暈會被 clip-path 裁掉）。 */
+function PaperInput({ className, ...props }: ComponentProps<typeof Input>) {
   const sq = useSquircle<HTMLDivElement>(12);
   const [focused, setFocused] = useState(false);
   return (
-    <div ref={sq.ref} style={sq.style} className="relative w-[36%] shrink-0 rounded-[12px]">
+    <div ref={sq.ref} style={sq.style} className={cn("relative rounded-[12px]", className)}>
       <Input
         className="h-10 rounded-[12px] border-transparent bg-card px-3 text-base focus-visible:border-transparent focus-visible:ring-0 md:text-base dark:bg-card"
         onFocus={() => setFocused(true)}
@@ -55,51 +141,142 @@ function ItemInput(props: ComponentProps<typeof Input>) {
   );
 }
 
+/** 底部面板：上緣 24px 平滑圓角，米色底和下半部面板一樣，白紙小卡才分得出來。 */
+function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  const sq = useSquircle<HTMLDivElement>(TOP_CORNERS);
+  return (
+    <Drawer open={open} onOpenChange={(o) => !o && onClose()}>
+      <DrawerContent
+        ref={sq.ref}
+        style={sq.style}
+        className="border-0 bg-secondary [--drawer-bleed-background:var(--color-secondary)]"
+      >
+        <div className="flex items-center justify-between border-b border-rule px-4 py-1.5">
+          <DrawerTitle className="text-base font-semibold">{title}</DrawerTitle>
+          <Button variant="ghost" className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary" onClick={onClose}>
+            完成
+          </Button>
+        </div>
+        <div className="flex flex-col gap-3 overflow-y-auto px-4 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))]">{children}</div>
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+/** 標籤面板：「非必要」排在第一個；也可以直接新增標籤，新增後馬上貼上。 */
+function TagSheet({ open, onClose, tags, selected, onSelectedChange, onCreated }: {
+  open: boolean;
+  onClose: () => void;
+  tags: Tag[];
+  selected: number[];
+  onSelectedChange: (ids: number[]) => void;
+  onCreated: (tag: Tag) => void;
+}) {
+  const [name, setName] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || adding) return;
+    setAdding(true);
+    setError(null);
+    try {
+      onCreated(await createTag(name));
+      setName("");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} title="標籤">
+      <ToggleGroup
+        multiple
+        spacing={1.5}
+        className="w-full flex-wrap"
+        value={selected.map(String)}
+        onValueChange={(value) => onSelectedChange(value.map(Number))}
+      >
+        {tags.map((t) => <TagToggle key={t.id} tag={t} on={selected.includes(t.id)} />)}
+      </ToggleGroup>
+      <form className="flex gap-2" onSubmit={add}>
+        <PaperInput
+          className="flex-1"
+          placeholder="新增標籤，例如 旅行-東京"
+          aria-label="新增標籤"
+          value={name}
+          onChange={(e) => setName(e.currentTarget.value)}
+        />
+        <Button type="submit" variant="ghost" className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary" disabled={!name.trim() || adding}>
+          新增
+        </Button>
+      </form>
+      <p className="h-5 text-sm text-destructive">{error}</p>
+    </Sheet>
+  );
+}
+
 export function EntryPage({ navigate }: { navigate: Navigate }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const [kind, setKind] = useState<Kind>("expense");
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [item, setItem] = useState("");
-  const [digits, setDigits] = useState("");
+  const [note, setNote] = useState("");
+  const [expr, setExpr] = useState("");
+  const [date, setDate] = useState(today);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [tagIds, setTagIds] = useState<number[]>([]);
+  const [sheet, setSheet] = useState<OpenSheet>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const date = today();
-  const panel = useSquircle<HTMLElement>({
-    topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0,
-  });
+  const panel = useSquircle<HTMLElement>(TOP_CORNERS);
+  const dateBar = useSquircle<HTMLDivElement>(14);
+  const closeSheet = () => setSheet(null);
 
   useEffect(() => {
     fetchBootstrap()
-      .then(setBootstrap)
+      .then((b) => {
+        setBootstrap(b);
+        setTags(b.tags);
+      })
       .catch((err: Error) => setError(err.message));
   }, []);
 
-  const categories = bootstrap?.expenseGroups.flatMap((g) => g.categories.filter((c) => !c.isSystem)) ?? [];
+  const categories =
+    kind === "income"
+      ? bootstrap?.incomeCategories ?? []
+      : bootstrap?.expenseGroups.flatMap((g) => g.categories.filter((c) => !c.isSystem)) ?? [];
   const category = categories.find((c) => c.id === categoryId);
-  const amount = Number(digits || "0");
-  const canSave = category !== undefined && amount > 0 && !saving;
+  const { amount, problem } = settle(expr);
+  // 算式還沒打完時（例如 87+），先顯示前面那段的結果。
+  const shown = settle(dropTrailingOperator(expr)).amount;
+  const canSave = category !== undefined && amount !== null && problem === null && !saving;
+  const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
 
-  const press = (key: (typeof KEYS)[number]) => {
-    if (key === "back") return setDigits((d) => d.slice(0, -1));
-    setDigits((d) => {
-      const next = (d + key).replace(/^0+/, "");
-      return next.length > MAX_DIGITS ? d : next;
-    });
+  const switchKind = (next: Kind) => {
+    setKind(next);
+    setCategoryId(null);
+    setItem("");
   };
 
   const save = async () => {
-    if (!canSave || !category) return;
+    if (!canSave || !category || amount === null) return;
     setSaving(true);
     setError(null);
     try {
-      await createExpense({
+      await createTransaction({
         id: crypto.randomUUID(),
-        kind: "expense",
+        kind,
         date,
         // 品項沒填時用小類名（GLOSSARY「品項」）。
         item: item.trim() || category.name,
-        note: null,
+        note: note.trim() || null,
         categoryId: category.id,
         amount,
+        tagIds,
         source: source(),
       });
       navigate("/");
@@ -111,15 +288,26 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
 
   return (
     <main className="page flex h-dvh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2">
+      <header className="flex h-14 shrink-0 items-center">
         <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={() => navigate("/")}>
           <RiArrowLeftSLine className="size-6.5" />
         </Button>
-        {/* 收入、轉帳分頁在 #4、#10 加上；先用分頁的選中樣式顯示「支出」。 */}
-        <h1 className="flex-1 text-base font-semibold text-primary">
-          <span className="border-b-2 border-primary pb-1.5">支出</span>
-        </h1>
-        <span className="text-sm text-muted-foreground">今天 {formatDate(date)}</span>
+        {/* 轉帳分頁在 #10 加上。 */}
+        <Tabs value={kind} onValueChange={(v) => switchKind(v as Kind)} className="mx-auto">
+          {/* 分頁的點擊區 44px 高，外觀不變。 */}
+          <TabsList variant="line" className="gap-4 p-0 group-data-horizontal/tabs:h-11">
+            {KINDS.map(([k, label]) => (
+              <TabsTrigger
+                key={k}
+                value={k}
+                className="h-full px-2.5 text-base font-normal text-muted-foreground after:bg-primary data-active:font-semibold data-active:text-primary"
+              >
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <span className="size-11" />
       </header>
 
       {error && <p className="pb-2 text-sm text-destructive">{error}</p>}
@@ -141,30 +329,71 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
       >
         <div className="flex items-center gap-2 border-b border-rule pb-4">
           {category && <CategoryIcon icon={category.icon} color={category.color} />}
-          <output className="h-10 min-w-0 flex-1 truncate px-2 text-right text-[28px] leading-10 tabular-nums">
-            {amount.toLocaleString()}
-          </output>
-          <ItemInput
+          <AmountBox
+            value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${Math.abs(shown).toLocaleString()}`}
+            expr={hasOperator(expr) ? expr : ""}
+            problem={problem}
+          />
+          <PaperInput
+            className="w-[30%] shrink-0"
             placeholder={category?.name ?? "品項"}
+            aria-label="品項"
             value={item}
             onChange={(e) => setItem(e.currentTarget.value)}
           />
         </div>
-        {/* 數字鍵佔左邊三欄，OK 佔最右一欄的四列。運算鍵、AC 在 #4 加上。 */}
-        <div className="mt-2 grid auto-rows-[48px] grid-cols-4 gap-1.5">
+
+        {/* 常用品項：第一張永遠是小類名（品項的預設值），換小類時這一列也不會消失。常用品項在 #6 加上。 */}
+        <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+          {category && <Chip on={!item.trim()} onClick={() => setItem("")}>{category.name}</Chip>}
+        </div>
+
+        {/* 摘要列的圖示用次要色，不和文字搶。付款按鈕在 #5 加上。 */}
+        <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&_svg]:text-muted-foreground">
+          <Chip className={cn("max-w-[60%]", tagNames && "text-primary")} onClick={() => setSheet("tags")}>
+            <RiPriceTag3Line className="size-4" />
+            <span className="truncate">{tagNames || "標籤"}</span>
+          </Chip>
+          <Chip className={cn("max-w-[45%]", note.trim() && "text-primary")} onClick={() => setSheet("note")}>
+            <RiStickyNoteLine className="size-4" />
+            <span className="truncate">{note.trim() || "備註"}</span>
+          </Chip>
+        </div>
+
+        <div
+          ref={dateBar.ref}
+          style={dateBar.style}
+          className="flex h-10 items-center justify-between rounded-[14px] bg-card text-sm"
+        >
+          <Button variant="ghost" size="icon" className="h-full w-12 hover:bg-transparent" aria-label="前一天" onClick={() => setDate((d) => shiftDay(d, -1))}>
+            <RiArrowLeftSLine className="size-5 text-muted-foreground" />
+          </Button>
+          <Button variant="ghost" className="h-full flex-1 text-sm font-normal hover:bg-transparent" onClick={() => setSheet("date")}>
+            {formatDay(date)}
+          </Button>
+          <Button variant="ghost" size="icon" className="h-full w-12 hover:bg-transparent" aria-label="後一天" onClick={() => setDate((d) => shiftDay(d, 1))}>
+            <RiArrowRightSLine className="size-5 text-muted-foreground" />
+          </Button>
+        </div>
+
+        {/* 7 8 9 ÷ AC / 4 5 6 × ⌫ / 1 2 3 + OK / 00 0 . − OK */}
+        <div className="mt-2 grid auto-rows-[48px] grid-cols-5 gap-1.5">
           {KEYS.map((key) => (
             <Key
               key={key}
               variant="ghost"
-              className="bg-card text-[22px] font-normal tabular-nums hover:bg-card active:bg-muted"
-              onClick={() => press(key)}
+              className={cn(
+                "bg-card text-[22px] font-normal tabular-nums hover:bg-card active:bg-muted",
+                INK_KEYS.includes(key) && "text-primary",
+              )}
+              onClick={() => setExpr((e) => press(e, key))}
               aria-label={key === "back" ? "退格" : key}
             >
-              {key === "back" ? <RiDeleteBack2Line className="size-6 text-primary" /> : key}
+              {key === "back" ? <RiDeleteBack2Line className="size-6" /> : key}
             </Key>
           ))}
           <Key
-            className="col-start-4 row-span-4 row-start-1 text-[22px] font-semibold disabled:opacity-35"
+            className="col-start-5 row-span-2 row-start-3 text-[22px] font-semibold disabled:opacity-35"
             disabled={!canSave}
             onClick={save}
           >
@@ -172,6 +401,46 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           </Key>
         </div>
       </section>
+
+      <TagSheet
+        open={sheet === "tags"}
+        onClose={closeSheet}
+        tags={tags}
+        selected={tagIds}
+        onSelectedChange={setTagIds}
+        onCreated={(tag) => {
+          setTags((ts) => (ts.some((t) => t.id === tag.id) ? ts : [...ts, tag]));
+          setTagIds((ids) => (ids.includes(tag.id) ? ids : [...ids, tag.id]));
+        }}
+      />
+
+      <Sheet open={sheet === "note"} onClose={closeSheet} title="備註">
+        <form onSubmit={(e) => { e.preventDefault(); closeSheet(); }}>
+          <PaperInput
+            autoFocus
+            placeholder="可以不填，例如 日亞、和朋友"
+            aria-label="備註"
+            value={note}
+            onChange={(e) => setNote(e.currentTarget.value)}
+          />
+        </form>
+      </Sheet>
+
+      <Sheet open={sheet === "date"} onClose={closeSheet} title="交易日">
+        <Calendar
+          mode="single"
+          locale={zhTW}
+          required
+          selected={parseDate(date)}
+          defaultMonth={parseDate(date)}
+          components={{ DayButton: DayCell }}
+          onSelect={(d) => {
+            setDate(toDateString(d));
+            closeSheet();
+          }}
+          className="mx-auto bg-transparent p-0 text-sm [--cell-size:--spacing(11)]"
+        />
+      </Sheet>
     </main>
   );
 }
