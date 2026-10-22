@@ -3,7 +3,7 @@ import {
   Disc3, EggFried, Ellipsis, Gamepad2, GraduationCap, HeartPulse, House, Landmark, Laptop,
   type LucideIcon, Moon, Phone, Pill, Repeat, Shirt, ShoppingBag, ShoppingBasket, Smartphone,
   Soup, Stethoscope, Sticker, Ticket, TrainFront, TrendingUp, Users, Utensils, Wallet, Zap,
-} from "lucide-preact";
+} from "lucide-react";
 
 // 帳戶的 icon 欄位存的是 Lucide 的圖示名稱。只匯入用得到的圖示，避免把整個圖示庫打包進來。
 const ICONS: Record<string, LucideIcon> = {
@@ -23,7 +23,7 @@ type Props = { icon: string | null; color: string | null };
 export function CategoryIcon({ icon, color }: Props) {
   const Icon = (icon && ICONS[icon]) || Circle;
   return (
-    <span class="category-icon" style={{ background: color ?? "#4b5563" }}>
+    <span className="category-icon" style={{ background: color ?? "#4b5563" }}>
       <Icon size={22} color="#fff" strokeWidth={2} />
     </span>
   );

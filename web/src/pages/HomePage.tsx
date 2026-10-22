@@ -1,5 +1,5 @@
-import { Plus } from "lucide-preact";
-import { useEffect, useState } from "preact/hooks";
+import { Plus } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Navigate } from "../App";
 import { fetchTransactions, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, today } from "../dates";
@@ -17,31 +17,31 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
   }, [month]);
 
   return (
-    <main class="page">
-      <header class="topbar">
+    <main className="page">
+      <header className="topbar">
         <h1>{formatMonth(month)}</h1>
       </header>
 
-      {error && <p class="error">{error}</p>}
-      {transactions?.length === 0 && <p class="empty">這個月還沒有記帳</p>}
+      {error && <p className="error">{error}</p>}
+      {transactions?.length === 0 && <p className="empty">這個月還沒有記帳</p>}
 
-      <ul class="tx-list">
+      <ul className="tx-list">
         {transactions?.map((tx) => (
-          <li key={tx.id} class="tx-row">
+          <li key={tx.id} className="tx-row">
             <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
-            <div class="tx-main">
-              <span class="tx-item">{tx.item || tx.category.name}</span>
-              <span class="tx-sub">
+            <div className="tx-main">
+              <span className="tx-item">{tx.item || tx.category.name}</span>
+              <span className="tx-sub">
                 {formatDate(tx.date)} · {tx.category.name}
-                {tx.status === "pending" && <span class="pending-dot" title="尚未對帳" />}
+                {tx.status === "pending" && <span className="pending-dot" title="尚未對帳" />}
               </span>
             </div>
-            <span class="tx-amount">−{tx.amount.toLocaleString()}</span>
+            <span className="tx-amount">−{tx.amount.toLocaleString()}</span>
           </li>
         ))}
       </ul>
 
-      <button class="fab" aria-label="記一筆" onClick={() => navigate("/new")}>
+      <button className="fab" aria-label="記一筆" onClick={() => navigate("/new")}>
         <Plus size={28} />
       </button>
     </main>

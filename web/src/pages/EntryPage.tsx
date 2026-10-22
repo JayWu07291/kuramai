@@ -1,5 +1,5 @@
-import { ChevronLeft, Delete } from "lucide-preact";
-import { useEffect, useState } from "preact/hooks";
+import { ChevronLeft, Delete } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Navigate } from "../App";
 import { type Bootstrap, createExpense, fetchBootstrap } from "../api";
 import { formatDate, today } from "../dates";
@@ -60,20 +60,20 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
   };
 
   return (
-    <main class="page entry">
-      <header class="topbar">
-        <button class="icon-button" aria-label="返回" onClick={() => navigate("/")}>
+    <main className="page entry">
+      <header className="topbar">
+        <button className="icon-button" aria-label="返回" onClick={() => navigate("/")}>
           <ChevronLeft size={26} />
         </button>
         <h1>支出</h1>
-        <span class="topbar-date">{formatDate(date)}</span>
+        <span className="topbar-date">{formatDate(date)}</span>
       </header>
 
-      <div class="category-grid">
+      <div className="category-grid">
         {categories.map((c) => (
           <button
             key={c.id}
-            class={`category-cell${c.id === categoryId ? " selected" : ""}`}
+            className={`category-cell${c.id === categoryId ? " selected" : ""}`}
             onClick={() => setCategoryId(c.id)}
           >
             <CategoryIcon icon={c.icon} color={c.color} />
@@ -82,24 +82,24 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
         ))}
       </div>
 
-      <section class="entry-panel">
-        {error && <p class="error">{error}</p>}
-        <div class="entry-fields">
+      <section className="entry-panel">
+        {error && <p className="error">{error}</p>}
+        <div className="entry-fields">
           <input
-            class="item-input"
+            className="item-input"
             placeholder="品項"
             value={item}
-            onInput={(e) => setItem(e.currentTarget.value)}
+            onChange={(e) => setItem(e.currentTarget.value)}
           />
-          <output class="amount">{amount.toLocaleString()}</output>
+          <output className="amount">{amount.toLocaleString()}</output>
         </div>
-        <div class="keypad">
+        <div className="keypad">
           {KEYS.map((key) => (
             <button key={key} onClick={() => press(key)} aria-label={key === "back" ? "退格" : key}>
               {key === "back" ? <Delete size={24} /> : key}
             </button>
           ))}
-          <button class="ok" disabled={!canSave} onClick={save}>
+          <button className="ok" disabled={!canSave} onClick={save}>
             OK
           </button>
         </div>
