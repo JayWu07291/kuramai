@@ -1,6 +1,6 @@
 # 前端（PWA）
 
-React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](../docs/adr/0004-react-shadcn-base-ui.md)。圖示用 `lucide-react`。
+React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](../docs/adr/0004-react-shadcn-base-ui.md)。圖示用 Remix Icon（`@remixicon/react`），一律用線條版（`Ri…Line`）；小類圖示的代號和 Remix 圖示的對照在 `src/icons.tsx`。
 
 ## 指令
 

@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { RiAddLine } from "@remixicon/react";
 import { useEffect, useState } from "react";
 import type { Navigate } from "../App";
 import { fetchTransactions, type Transaction } from "../api";
@@ -51,7 +51,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         aria-label="記一筆"
         onClick={() => navigate("/new")}
       >
-        <Plus className="size-7" />
+        <RiAddLine className="size-7" />
       </Button>
     </main>
   );
