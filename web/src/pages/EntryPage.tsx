@@ -1,16 +1,19 @@
 import {
-  RiArrowLeftSLine, RiArrowRightSLine, RiDeleteBack2Line, RiPriceTag3Line, RiStickyNoteLine,
+  RiArrowLeftSLine, RiArrowRightSLine, RiBankCardLine, RiDeleteBack2Line, RiPriceTag3Line, RiStickyNoteLine,
+  RiWallet3Line,
 } from "@remixicon/react";
 import { zhTW } from "date-fns/locale";
 import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, createTag, createTransaction, fetchBootstrap, type Kind, type Tag,
+  type Bootstrap, type Category, createTag, createTransaction, fetchBootstrap, type Kind, type PaymentAccount, type Tag,
 } from "../api";
 import { type CalcKey, dropTrailingOperator, hasOperator, OPERATORS, press, settle } from "../calculator";
+import { choosePayment, defaultPayment, initialEntry, type Payment, paymentLabel } from "../entry-params";
 import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import { CategoryIcon } from "../icons";
+import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
 import { SquircleRing, useSquircle } from "@/components/squircle";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
@@ -30,7 +33,7 @@ const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"]];
 /** 下半部面板和底部面板的上緣圓角。 */
 const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0 };
 
-type OpenSheet = null | "tags" | "note" | "date";
+type OpenSheet = null | "payment" | "tags" | "note" | "date";
 
 const source = () => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
 
@@ -61,17 +64,18 @@ function Chip({ on, className, children, ...props }: ComponentProps<typeof Butto
   );
 }
 
-/** 標籤面板裡的一個標籤：按一下貼上，再按一下取消。外觀和 Chip 一樣。 */
-function TagToggle({ tag, on }: { tag: Tag; on: boolean }) {
+/** 底部面板裡的一個選項（標籤、付款帳戶、付款方式）：外觀和 Chip 一樣，不能選時變灰。 */
+function ChoiceToggle({ value, on, disabled, children }: { value: string; on: boolean; disabled?: boolean; children: ReactNode }) {
   const sq = useSquircle<HTMLButtonElement>(12);
   return (
     <ToggleGroupItem
       ref={sq.ref}
       style={sq.style}
-      value={String(tag.id)}
-      className="relative h-8 rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-primary data-pressed:bg-accent"
+      value={value}
+      disabled={disabled}
+      className="relative h-8 rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card disabled:opacity-35 aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-primary data-pressed:bg-accent"
     >
-      #{tag.name}
+      {children}
       {on && <SquircleRing shape={sq.shape} width={1.5} className="text-primary" />}
     </ToggleGroupItem>
   );
@@ -200,7 +204,7 @@ function TagSheet({ open, onClose, tags, selected, onSelectedChange, onCreated }
         value={selected.map(String)}
         onValueChange={(value) => onSelectedChange(value.map(Number))}
       >
-        {tags.map((t) => <TagToggle key={t.id} tag={t} on={selected.includes(t.id)} />)}
+        {tags.map((t) => <ChoiceToggle key={t.id} value={String(t.id)} on={selected.includes(t.id)}>#{t.name}</ChoiceToggle>)}
       </ToggleGroup>
       <form className="flex gap-2" onSubmit={add}>
         <PaperInput
@@ -219,6 +223,56 @@ function TagSheet({ open, onClose, tags, selected, onSelectedChange, onCreated }
   );
 }
 
+/** 付款面板：上面一排付款帳戶、下面一排付款方式；收入只選存入哪個帳戶。 */
+function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
+  open: boolean;
+  onClose: () => void;
+  kind: Kind;
+  accounts: PaymentAccount[];
+  payment: Payment;
+  onChange: (payment: Payment) => void;
+}) {
+  const account = accounts.find((a) => a.id === payment.accountId);
+  const allowed = allowedMethods(account?.isCash ?? false);
+  const label = kind === "income" ? "存入帳戶" : "付款帳戶";
+  return (
+    <Sheet open={open} onClose={onClose} title={kind === "income" ? label : "付款帳戶和方式"}>
+      <h3 className="text-sm text-muted-foreground">{label}</h3>
+      {/* 單選；再按一次已選的項目不會取消選取。 */}
+      <ToggleGroup
+        spacing={1.5}
+        className="w-full flex-wrap"
+        aria-label={label}
+        value={[String(payment.accountId)]}
+        onValueChange={(value) => value.length > 0 && onChange(choosePayment(accounts, payment, Number(value[0])))}
+      >
+        {accounts.map((a) => (
+          <ChoiceToggle key={a.id} value={String(a.id)} on={a.id === payment.accountId}>{a.name}</ChoiceToggle>
+        ))}
+      </ToggleGroup>
+      {kind === "expense" && (
+        <>
+          <h3 className="text-sm text-muted-foreground">付款方式</h3>
+          <ToggleGroup
+            spacing={1.5}
+            className="w-full flex-wrap"
+            aria-label="付款方式"
+            value={[payment.method]}
+            onValueChange={(value) => value.length > 0 && onChange({ ...payment, method: value[0] as Payment["method"] })}
+          >
+            {PAYMENT_METHODS.map((m) => (
+              <ChoiceToggle key={m} value={m} on={m === payment.method} disabled={!allowed.includes(m)}>
+                {PAYMENT_METHOD_LABELS[m]}
+              </ChoiceToggle>
+            ))}
+          </ToggleGroup>
+          <p className="text-sm text-muted-foreground">{methodRule(account?.isCash ?? false)}</p>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
 export function EntryPage({ navigate }: { navigate: Navigate }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [kind, setKind] = useState<Kind>("expense");
@@ -229,6 +283,7 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
   const [date, setDate] = useState(today);
   const [tags, setTags] = useState<Tag[]>([]);
   const [tagIds, setTagIds] = useState<number[]>([]);
+  const [payment, setPayment] = useState<Payment | null>(null);
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -239,8 +294,14 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
   useEffect(() => {
     fetchBootstrap()
       .then((b) => {
+        // 預設值是全域上次使用的付款帳戶和付款方式，網址參數（Apple Pay 捷徑）再覆蓋。
+        const init = initialEntry(location.search, b);
         setBootstrap(b);
         setTags(b.tags);
+        setKind(init.kind);
+        setExpr(init.expr);
+        setItem(init.item);
+        setPayment(init.payment);
       })
       .catch((err: Error) => setError(err.message));
   }, []);
@@ -253,17 +314,19 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
   const { amount, problem } = settle(expr);
   // 算式還沒打完時（例如 87+），先顯示前面那段的結果。
   const shown = settle(dropTrailingOperator(expr)).amount;
-  const canSave = category !== undefined && amount !== null && problem === null && !saving;
+  const canSave = category !== undefined && payment !== null && amount !== null && problem === null && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
 
   const switchKind = (next: Kind) => {
     setKind(next);
     setCategoryId(null);
     setItem("");
+    // 收入和支出的預設帳戶不同（上一筆收入存入的帳戶、上一筆支出的付款帳戶）。
+    if (bootstrap) setPayment(defaultPayment(bootstrap, next));
   };
 
   const save = async () => {
-    if (!canSave || !category || amount === null) return;
+    if (!canSave || !category || !payment || amount === null) return;
     setSaving(true);
     setError(null);
     try {
@@ -276,6 +339,9 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
         note: note.trim() || null,
         categoryId: category.id,
         amount,
+        paymentAccountId: payment.accountId,
+        // 收入沒有付款方式。
+        paymentMethod: kind === "expense" ? payment.method : null,
         tagIds,
         source: source(),
       });
@@ -348,8 +414,14 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           {category && <Chip on={!item.trim()} onClick={() => setItem("")}>{category.name}</Chip>}
         </div>
 
-        {/* 摘要列的圖示用次要色，不和文字搶。付款按鈕在 #5 加上。 */}
+        {/* 摘要列的圖示用次要色，不和文字搶。 */}
         <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&_svg]:text-muted-foreground">
+          {bootstrap && payment && (
+            <Chip onClick={() => setSheet("payment")}>
+              {kind === "income" ? <RiWallet3Line className="size-4" /> : <RiBankCardLine className="size-4" />}
+              {paymentLabel(bootstrap.paymentAccounts, kind, payment)}
+            </Chip>
+          )}
           <Chip className={cn("max-w-[60%]", tagNames && "text-primary")} onClick={() => setSheet("tags")}>
             <RiPriceTag3Line className="size-4" />
             <span className="truncate">{tagNames || "標籤"}</span>
@@ -401,6 +473,17 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           </Key>
         </div>
       </section>
+
+      {bootstrap && payment && (
+        <PaymentSheet
+          open={sheet === "payment"}
+          onClose={closeSheet}
+          kind={kind}
+          accounts={bootstrap.paymentAccounts}
+          payment={payment}
+          onChange={setPayment}
+        />
+      )}
 
       <TagSheet
         open={sheet === "tags"}
