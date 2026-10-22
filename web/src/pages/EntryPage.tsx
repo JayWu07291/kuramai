@@ -124,12 +124,13 @@ function CategoryCell({ category, selected }: { category: Category; selected: bo
 /**
  * 金額框固定 40px 高。只有金額時用 28px 大字；有算式或不能送出時，金額縮成 22px，
  * 下面一行 12px 小字放算式和原因（空間不夠先截短算式，原因一定完整）。
+ * 還沒輸入時的「0」用淡色，和真的輸入了 0 分得出來。
  */
-function AmountBox({ value, expr, problem }: { value: string; expr: string; problem: string | null }) {
+function AmountBox({ value, expr, problem, empty }: { value: string; expr: string; problem: string | null; empty: boolean }) {
   const compact = expr !== "" || problem !== null;
   return (
     <output className="flex h-10 min-w-0 flex-1 flex-col items-end justify-center px-2 tabular-nums">
-      <span className={compact ? "text-[22px] leading-6" : "text-[28px] leading-10"}>{value}</span>
+      <span className={cn(compact ? "text-[22px] leading-6" : "text-[28px] leading-10", empty && "text-muted-foreground")}>{value}</span>
       {compact && (
         <span className="flex h-4 max-w-full justify-end gap-1.5 text-xs leading-4 text-muted-foreground">
           <span className="min-w-0 truncate">{expr}</span>
@@ -249,38 +250,43 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
   const label = kind === "income" ? "存入帳戶" : "付款帳戶";
   return (
     <Sheet open={open} onClose={onClose} title={kind === "income" ? label : "付款帳戶和方式"}>
-      <h3 className="text-sm text-muted-foreground">{label}</h3>
-      {/* 單選；再按一次已選的項目不會取消選取。 */}
-      <ToggleGroup
-        spacing={1.5}
-        className="w-full flex-wrap"
-        aria-label={label}
-        value={[String(payment.accountId)]}
-        onValueChange={(value) => value.length > 0 && onChange(choosePayment(accounts, payment, Number(value[0])))}
-      >
-        {accounts.map((a) => (
-          <ChoiceToggle key={a.id} value={String(a.id)} on={a.id === payment.accountId} tall>{a.name}</ChoiceToggle>
-        ))}
-      </ToggleGroup>
-      {kind === "expense" && (
-        <>
-          <h3 className="text-sm text-muted-foreground">付款方式</h3>
+      {/* 標題和它的選項一組（組內 8px），組和組之間 20px，標題才看得出屬於哪一排。 */}
+      <div className="flex flex-col gap-5">
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm text-muted-foreground">{label}</h3>
+          {/* 單選；再按一次已選的項目不會取消選取。 */}
           <ToggleGroup
             spacing={1.5}
             className="w-full flex-wrap"
-            aria-label="付款方式"
-            value={[payment.method]}
-            onValueChange={(value) => value.length > 0 && onChange({ ...payment, method: value[0] as Payment["method"] })}
+            aria-label={label}
+            value={[String(payment.accountId)]}
+            onValueChange={(value) => value.length > 0 && onChange(choosePayment(accounts, payment, Number(value[0])))}
           >
-            {PAYMENT_METHODS.map((m) => (
-              <ChoiceToggle key={m} value={m} on={m === payment.method} disabled={!allowed.includes(m)} tall>
-                {PAYMENT_METHOD_LABELS[m]}
-              </ChoiceToggle>
+            {accounts.map((a) => (
+              <ChoiceToggle key={a.id} value={String(a.id)} on={a.id === payment.accountId} tall>{a.name}</ChoiceToggle>
             ))}
           </ToggleGroup>
-          <p className="text-sm text-muted-foreground">{methodRule(account?.isCash ?? false)}</p>
-        </>
-      )}
+        </section>
+        {kind === "expense" && (
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm text-muted-foreground">付款方式</h3>
+            <ToggleGroup
+              spacing={1.5}
+              className="w-full flex-wrap"
+              aria-label="付款方式"
+              value={[payment.method]}
+              onValueChange={(value) => value.length > 0 && onChange({ ...payment, method: value[0] as Payment["method"] })}
+            >
+              {PAYMENT_METHODS.map((m) => (
+                <ChoiceToggle key={m} value={m} on={m === payment.method} disabled={!allowed.includes(m)} tall>
+                  {PAYMENT_METHOD_LABELS[m]}
+                </ChoiceToggle>
+              ))}
+            </ToggleGroup>
+            <p className="text-sm text-muted-foreground">{methodRule(account?.isCash ?? false)}</p>
+          </section>
+        )}
+      </div>
     </Sheet>
   );
 }
@@ -411,6 +417,7 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
             value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${Math.abs(shown).toLocaleString()}`}
             expr={hasOperator(expr) ? expr : ""}
             problem={problem}
+            empty={expr === ""}
           />
           <PaperInput
             className="w-[30%] shrink-0"
@@ -421,9 +428,14 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           />
         </div>
 
-        {/* 常用品項：第一張永遠是小類名（品項的預設值），換小類時這一列也不會消失。常用品項在 #6 加上。 */}
+        {/*
+          常用品項：第一張永遠是小類名（品項的預設值），換小類時這一列也不會消失。
+          還沒選小類時放一行提示，不留一條空白。常用品項在 #6 加上。
+        */}
         <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-          {category && <Chip on={!item.trim()} onClick={() => setItem("")}>{category.name}</Chip>}
+          {category
+            ? <Chip on={!item.trim()} onClick={() => setItem("")}>{category.name}</Chip>
+            : <span className="px-1 text-sm text-muted-foreground">先選一個小類</span>}
         </div>
 
         {/* 摘要列的圖示用次要色，不和文字搶。 */}
