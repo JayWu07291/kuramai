@@ -28,7 +28,8 @@ export function BalanceDonut({ expense, income }: { expense: number; income: num
           borderWidth: 0,
         }],
       },
-      options: { cutout: "82%", animation: false, events: [], maintainAspectRatio: false },
+      // 細環：朱紅只當比例的線條，不讓一整片色塊搶過中間的結餘（DESIGN.md 的 Do's and Don'ts）。
+      options: { cutout: "92%", animation: false, events: [], maintainAspectRatio: false },
     });
     return () => chart.destroy();
   }, [expense, income]);
