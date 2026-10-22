@@ -26,7 +26,7 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 
 ## 設計語言：帳本紙
 
-設計方向是 02 帳本紙，完整規則在 Claude Design 的 Ledger 設計系統、`docs/design/options/02-ledger-paper/DESIGN.md` 和記帳頁規格 `docs/design/entry-page.md`。寫畫面時記住這幾條：
+設計方向是 02 帳本紙，完整規則在 Claude Design 的 Ledger 設計系統、`docs/design/options/02-ledger-paper/DESIGN.md` 、記帳頁規格 `docs/design/entry-page.md` 和首頁規格 `docs/design/home-page.md`。寫畫面時記住這幾條：
 
 - **區隔靠紙的深淺，不靠框線**：`background`（米白紙）→ `card`（白紙片：數字鍵、標籤、輸入框、卡片）→ `secondary`（略深的紙：記帳頁面板、Drawer）。控制項不加框線，也不用陰影（唯一例外是＋記一筆的 `shadow-fab`）。
 - **只有一個實心主色**：`bg-primary` 實心只給畫面上唯一的主要動作（OK、＋記一筆）。選中狀態用 `bg-accent` 加 `primary` 內框。
