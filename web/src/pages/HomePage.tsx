@@ -53,6 +53,7 @@ const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.a
 function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
   const [hidden, toggleHidden] = useBalanceHidden();
   const balance = summary?.balance ?? 0;
+  const balanceText = !summary ? "—" : hidden ? "••••" : formatSigned(balance);
   const EyeIcon = hidden ? RiEyeOffLine : RiEyeLine;
 
   return (
@@ -61,7 +62,7 @@ function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
         <BalanceDonut expense={summary?.expense ?? 0} income={summary?.income ?? 0} />
         <Button
           variant="ghost"
-          className="absolute inset-3 h-auto flex-col gap-0.5 rounded-full font-normal hover:bg-transparent active:not-aria-[haspopup]:translate-y-0"
+          className="absolute inset-3 h-auto flex-col gap-0.5 rounded-full font-normal hover:bg-transparent active:bg-muted active:not-aria-[haspopup]:translate-y-0"
           aria-label={hidden ? "顯示結餘" : "隱藏結餘"}
           aria-pressed={hidden}
           onClick={toggleHidden}
@@ -69,12 +70,13 @@ function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             結餘 <EyeIcon className="size-3.5" />
           </span>
+          {/* 結餘是卡片的主數字，用 28px；太長會撐破圓心時退回 22px。 */}
           <span
-            className={`text-[22px] leading-7 tabular-nums ${
+            className={`tabular-nums ${balanceText.length > 7 ? "text-[22px] leading-7" : "text-[28px] leading-9"} ${
               hidden || balance === 0 ? "" : balance < 0 ? "text-expense" : "text-income"
             }`}
           >
-            {!summary ? "—" : hidden ? "••••" : formatSigned(balance)}
+            {balanceText}
           </span>
         </Button>
       </div>
@@ -160,7 +162,8 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate">{tx.item || tx.category.name}</span>
                   {tx.status === "pending" && (
-                    <span className="size-1.5 flex-none rounded-full bg-primary" role="img" aria-label="未對帳" />
+                    // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
+                    <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
                   )}
                 </span>
                 <span className="text-expense tabular-nums">−{tx.amount.toLocaleString()}</span>
