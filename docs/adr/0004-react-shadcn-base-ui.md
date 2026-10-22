@@ -17,5 +17,5 @@
 
 - 前端要加裝 Tailwind CSS，並用 shadcn CLI 把組件加進專案；之後新增組件也一律用 CLI，不手刻同功能的組件。
 - 現有首頁和記帳頁的手寫 CSS 要改成 shadcn/ui 和 Tailwind。
-- Drawer 的底層是 `vaul`，它從 2025 年 10 月之後就沒有再更新。如果之後在 iOS 上遇到 Drawer 的問題、又沒人修，就改用 Base UI 的 Dialog 自己做底部面板。
+- Drawer 的底層原本預期是 `vaul`，它從 2025 年 10 月之後就沒有再更新。實際導入時（#18），shadcn/ui 的 Base UI 版 Drawer 已經改用 Base UI 自己的 Drawer，不再依賴 `vaul`，這個風險因此消失。
 - 計算機、小類圖示格這類記帳 App 特有的版面，仍然要用 shadcn/ui 的按鈕、分頁等組件組合出來，但不再從零手寫基本組件。

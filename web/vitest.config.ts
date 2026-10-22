@@ -5,6 +5,7 @@ export default defineConfig({
     name: "web",
     environment: "node",
     include: ["src/**/*.test.ts"],
+    alias: { "@": `${import.meta.dirname}/src` },
     setupFiles: ["fake-indexeddb/auto"],
   },
 });
