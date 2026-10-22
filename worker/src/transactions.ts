@@ -1,11 +1,15 @@
 import { defaultPayment, findPaymentAccount } from "./accounts";
-import { ApiError } from "./errors";
+import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
+import { ApiError, validationError } from "./errors";
 import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
-import { assertBalanced, expensePostings, incomePostings } from "./postings";
-import { addToMonthlySummary } from "./summary";
+import { assertBalanced, expensePostings, incomePostings, type Posting } from "./postings";
+import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
 import { assertTagsExist, type Tag, tagsOfTransactions } from "./tags";
 
 export type Kind = "expense" | "income";
+
+/** 記帳的裝置：也是稽核紀錄的操作者。 */
+export type Source = "mobile" | "web";
 
 export type NewTransaction = {
   id: string;
@@ -20,8 +24,14 @@ export type NewTransaction = {
   /** 只有支出有付款方式。沒帶時用預設值，或帳戶允許的第一個。 */
   paymentMethod: PaymentMethod | null;
   tagIds: number[];
-  source: "mobile" | "web";
+  source: Source;
 };
+
+/** 使用者可以修改的欄位。 */
+export type TransactionFields = Omit<NewTransaction, "id" | "source">;
+
+/** 修改交易：version 是用戶端看到的版本；只帶要改的欄位。 */
+export type TransactionPatch = Partial<TransactionFields> & { version: number; source: Source };
 
 export type Transaction = {
   id: string;
@@ -122,10 +132,91 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
   };
 }
 
-async function getTransaction(db: D1Database, id: string): Promise<Transaction | null> {
+/** 一筆沒有刪除的交易。 */
+export async function getTransaction(db: D1Database, id: string): Promise<Transaction | null> {
   const [tx] = await queryTransactions(db, "t.id = ?", id);
   return tx ?? null;
 }
+
+const notFound = () => new ApiError(404, "NOT_FOUND", "找不到這筆交易，可能已經刪除");
+
+/** 一筆沒有刪除的交易，找不到時回傳 404。 */
+export async function requireTransaction(db: D1Database, id: string): Promise<Transaction> {
+  const tx = await getTransaction(db, id);
+  if (!tx) throw notFound();
+  return tx;
+}
+
+/** 帶舊的 version 修改或刪除：409，附上伺服器目前的版本。 */
+export class VersionConflict extends ApiError {
+  constructor(readonly current: Transaction) {
+    super(409, "VERSION_CONFLICT", "這筆交易已經在別的地方改過，請重新載入");
+  }
+
+  override toBody() {
+    return { ...super.toBody(), current: this.current };
+  }
+}
+
+/**
+ * 修改和刪除的 batch 的第一個語句：version 不符或已刪除時讓整個 batch 失敗並回滾，
+ * 擋住讀完版本到寫入之間被別的請求改掉的情況。SQLite 只能在 trigger 裡 RAISE，
+ * 所以用 json() 解析 UUID 失敗來中止；參數取自那一列，SQLite 不會提前算。
+ */
+function guardVersion(db: D1Database, id: string, version: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `SELECT CASE WHEN version = ?2 AND deleted_at IS NULL THEN 1 ELSE json(id) END
+       FROM transactions WHERE id = ?1`,
+    )
+    .bind(id, version);
+}
+
+const isGuardFailure = (err: unknown) => err instanceof Error && err.message.includes("malformed JSON");
+
+/** 被 guardVersion 擋下時，改回報 404 或 409。 */
+async function conflictOr(db: D1Database, id: string, err: unknown): Promise<unknown> {
+  if (!isGuardFailure(err)) return err;
+  const current = await getTransaction(db, id);
+  return current ? new VersionConflict(current) : notFound();
+}
+
+async function storedPostings(db: D1Database, id: string): Promise<Posting[]> {
+  const { results } = await db
+    .prepare("SELECT account_id AS accountId, amount FROM postings WHERE tx_id = ?")
+    .bind(id)
+    .all<Posting>();
+  return results;
+}
+
+/** 稽核紀錄比對的欄位。標籤依 id 排序，換順序不算修改。 */
+function snapshot(fields: AuditSnapshot): AuditSnapshot {
+  return { ...fields, tagIds: [...fields.tagIds].sort((a, b) => a - b) };
+}
+
+const snapshotOf = (tx: Transaction) =>
+  snapshot({
+    kind: tx.kind,
+    date: tx.date,
+    item: tx.item,
+    note: tx.note,
+    categoryId: tx.category.id,
+    amount: tx.amount,
+    paymentAccountId: tx.paymentAccount.id,
+    paymentMethod: tx.paymentMethod,
+    tagIds: tx.tags.map((t) => t.id),
+  });
+
+const newPostings = (kind: Kind, categoryId: number, accountId: number, amount: number) =>
+  (kind === "income" ? incomePostings : expensePostings)(categoryId, accountId, amount);
+
+const insertPostings = (db: D1Database, id: string, postings: Posting[]) =>
+  postings.map((p) =>
+    db.prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)").bind(id, p.accountId, p.amount),
+  );
+
+const insertTags = (db: D1Database, id: string, tagIds: number[]) =>
+  tagIds.map((tagId) => db.prepare("INSERT INTO transaction_tags (tx_id, tag_id) VALUES (?, ?)").bind(id, tagId));
 
 async function assertCategory(db: D1Database, kind: Kind, id: number): Promise<void> {
   const row = await db
@@ -141,13 +232,17 @@ async function assertCategory(db: D1Database, kind: Kind, id: number): Promise<v
   }
 }
 
-/** 決定交易記在哪個付款帳戶、用什麼付款方式，並檢查兩者的組合。 */
+/**
+ * 決定交易記在哪個付款帳戶、用什麼付款方式，並檢查兩者的組合。
+ * 沒帶付款方式時用 keep（修改時是原本的付款方式），不合帳戶的規則時改用帳戶允許的第一個。
+ */
 async function resolvePayment(
   db: D1Database,
-  input: NewTransaction,
+  input: Pick<NewTransaction, "kind" | "paymentAccountId" | "paymentMethod">,
+  keep: PaymentMethod | null = null,
 ): Promise<{ accountId: number; method: PaymentMethod | null }> {
   let account: { id: number; isCash: boolean } | null;
-  let fallback: PaymentMethod | null = null;
+  let fallback: PaymentMethod | null = keep;
   if (input.paymentAccountId === null) {
     const d = await defaultPayment(db, input.kind);
     account = { id: d.accountId, isCash: d.isCash };
@@ -182,10 +277,11 @@ export async function createTransaction(
   await assertCategory(db, input.kind, input.categoryId);
   await assertTagsExist(db, input.tagIds);
   const { accountId, method } = await resolvePayment(db, input);
-  const toPostings = input.kind === "income" ? incomePostings : expensePostings;
-  const postings = toPostings(input.categoryId, accountId, input.amount);
+  const postings = newPostings(input.kind, input.categoryId, accountId, input.amount);
   assertBalanced(postings);
   const now = new Date().toISOString();
+  const { id: _id, source: _source, ...fields } = input;
+  const after = snapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method });
 
   try {
     await db.batch([
@@ -195,15 +291,10 @@ export async function createTransaction(
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(input.id, input.kind, input.date, input.item, input.note, method, input.source, now, now),
-      ...postings.map((p) =>
-        db
-          .prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)")
-          .bind(input.id, p.accountId, p.amount),
-      ),
-      ...input.tagIds.map((tagId) =>
-        db.prepare("INSERT INTO transaction_tags (tx_id, tag_id) VALUES (?, ?)").bind(input.id, tagId),
-      ),
+      ...insertPostings(db, input.id, postings),
+      ...insertTags(db, input.id, input.tagIds),
       ...addToMonthlySummary(db, input.date, postings),
+      ...auditChanges(db, input.id, null, after, "新增", input.source, now),
     ]);
   } catch (err) {
     // 兩個重送同時抵達時，後到的那個撞上主鍵，改回傳先寫入的那一筆。
@@ -215,6 +306,91 @@ export async function createTransaction(
   const transaction = await getTransaction(db, input.id);
   if (!transaction) throw new Error(`剛寫入的交易 ${input.id} 讀不到`);
   return { transaction, created: true };
+}
+
+/**
+ * 修改交易：沒帶的欄位維持原本的值，分錄和標籤整組換掉。月份彙總先扣掉原本的分錄（原本交易日的月份），
+ * 再加上新的分錄（新交易日的月份），所以改交易日跨月、改金額、改小類都正確。
+ */
+export async function updateTransaction(db: D1Database, id: string, patch: TransactionPatch): Promise<Transaction> {
+  const current = await requireTransaction(db, id);
+  if (current.version !== patch.version) throw new VersionConflict(current);
+
+  const kind = patch.kind ?? current.kind;
+  if (kind === "income" && patch.paymentMethod != null) throw validationError("收入沒有付款方式");
+  const categoryId = patch.categoryId ?? current.category.id;
+  const tagIds = patch.tagIds ?? current.tags.map((t) => t.id);
+  await assertCategory(db, kind, categoryId);
+  await assertTagsExist(db, tagIds);
+  const { accountId, method } = await resolvePayment(
+    db,
+    { kind, paymentAccountId: patch.paymentAccountId ?? current.paymentAccount.id, paymentMethod: patch.paymentMethod ?? null },
+    current.paymentMethod,
+  );
+  const next = snapshot({
+    kind,
+    date: patch.date ?? current.date,
+    item: patch.item ?? current.item,
+    note: patch.note !== undefined ? patch.note : current.note,
+    categoryId,
+    amount: patch.amount ?? current.amount,
+    paymentAccountId: accountId,
+    paymentMethod: method,
+    tagIds,
+  });
+  const postings = newPostings(kind, categoryId, accountId, next.amount);
+  assertBalanced(postings);
+  const before = await storedPostings(db, id);
+  const now = new Date().toISOString();
+
+  try {
+    await db.batch([
+      guardVersion(db, id, patch.version),
+      db
+        .prepare(
+          `UPDATE transactions
+           SET kind = ?, date = ?, item = ?, note = ?, payment_method = ?, version = version + 1, updated_at = ?
+           WHERE id = ? AND version = ?`,
+        )
+        .bind(kind, next.date, next.item, next.note, method, now, id, patch.version),
+      db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(id),
+      ...insertPostings(db, id, postings),
+      db.prepare("DELETE FROM transaction_tags WHERE tx_id = ?").bind(id),
+      ...insertTags(db, id, tagIds),
+      ...removeFromMonthlySummary(db, current.date, before),
+      ...addToMonthlySummary(db, next.date, postings),
+      ...auditChanges(db, id, snapshotOf(current), next, "修改", patch.source, now),
+    ]);
+  } catch (err) {
+    throw await conflictOr(db, id, err);
+  }
+  return requireTransaction(db, id);
+}
+
+/** 軟刪除：交易和分錄留著，月份彙總扣掉它的分錄。回傳刪除後的版本。 */
+export async function deleteTransaction(
+  db: D1Database,
+  id: string,
+  { version, source }: { version: number; source: Source },
+): Promise<Transaction> {
+  const current = await requireTransaction(db, id);
+  if (current.version !== version) throw new VersionConflict(current);
+  const before = await storedPostings(db, id);
+  const now = new Date().toISOString();
+
+  try {
+    await db.batch([
+      guardVersion(db, id, version),
+      db
+        .prepare("UPDATE transactions SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND version = ?3")
+        .bind(now, id, version),
+      ...removeFromMonthlySummary(db, current.date, before),
+      auditRow(db, id, "deletedAt", null, JSON.stringify(now), "刪除", source, now),
+    ]);
+  } catch (err) {
+    throw await conflictOr(db, id, err);
+  }
+  return { ...current, version: version + 1, updatedAt: now };
 }
 
 /** 某個月（YYYY-MM）依交易日歸屬的交易。 */

@@ -1,25 +1,30 @@
 import {
-  RiArrowLeftSLine, RiArrowRightSLine, RiBankCardLine, RiDeleteBack2Line, RiPriceTag3Line, RiStickyNoteLine,
-  RiWallet3Line,
+  RiArrowLeftSLine, RiArrowRightSLine, RiBankCardLine, RiDeleteBack2Line, RiDeleteBinLine, RiPriceTag3Line,
+  RiStickyNoteLine, RiWallet3Line,
 } from "@remixicon/react";
 import { zhTW } from "date-fns/locale";
 import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, createTag, createTransaction, fetchBootstrap, fetchSuggestions, type ItemSuggestion,
-  type Kind, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
+  type Bootstrap, type Category, createTag, createTransaction, deleteTransaction, fetchBootstrap, fetchSuggestions,
+  fetchTransaction, type ItemSuggestion, type Kind, type PaymentAccount, setItemHidden, type Source,
+  type Suggestions, type Tag, type Transaction, updateTransaction,
 } from "../api";
 import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
 } from "../calculator";
 import {
-  choosePayment, defaultPayment, initialEntry, type Payment, paymentLabel, suggestedPayment,
+  choosePayment, defaultPayment, editEntry, initialEntry, type Payment, paymentLabel, suggestedPayment,
 } from "../entry-params";
-import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
+import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import { CategoryIcon } from "../icons";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
 import { SquircleRing, useSquircle } from "@/components/squircle";
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
@@ -40,7 +45,7 @@ const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomL
 
 type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items";
 
-const source = () => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
+const source = (): Source => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
 
 /** 計算機的鍵和 OK：白紙底、沒有框線、平滑圓角。 */
 function Key({ className, ...props }: ComponentProps<typeof Button>) {
@@ -342,7 +347,36 @@ function ItemsSheet({ open, onClose, items, selected, onPick, onHiddenChange }: 
   );
 }
 
-export function EntryPage({ navigate }: { navigate: Navigate }) {
+/** 刪除前的確認：白紙卡片、平滑圓角；只有「刪除」用朱紅，而且一定有文字。 */
+function DeleteDialog({ open, onOpenChange, tx, deleting, onConfirm }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  tx: Transaction;
+  deleting: boolean;
+  onConfirm: () => void;
+}) {
+  const sq = useSquircle<HTMLDivElement>(18);
+  const button = "h-11 rounded-[12px] text-base font-semibold";
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent ref={sq.ref} style={sq.style} size="sm" className="rounded-[18px] bg-card ring-0">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="text-base font-semibold">刪除這筆交易？</AlertDialogTitle>
+          <AlertDialogDescription>
+            {formatDate(tx.date)} {tx.item} {tx.amount.toLocaleString()}，刪除後不會出現在列表和月份彙總裡。
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="border-t-0 bg-transparent">
+          <AlertDialogCancel variant="secondary" className={button}>取消</AlertDialogCancel>
+          <Button variant="destructive" className={button} disabled={deleting} onClick={onConfirm}>刪除</Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** 記帳頁；帶 editId 時是編輯畫面：帶入交易原本的內容，OK 存成修改，標題列右邊可以刪除。 */
+export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: string }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [kind, setKind] = useState<Kind>("expense");
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -357,24 +391,40 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 編輯中的交易（伺服器上的版本）；新增時是 null。 */
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const panel = useSquircle<HTMLElement>(TOP_CORNERS);
   const dateBar = useSquircle<HTMLDivElement>(14);
   const closeSheet = () => setSheet(null);
 
   useEffect(() => {
-    fetchBootstrap()
-      .then((b) => {
-        // 預設值是全域上次使用的付款帳戶和付款方式，網址參數（Apple Pay 捷徑）再覆蓋。
-        const init = initialEntry(location.search, b);
+    Promise.all([fetchBootstrap(), editId ? fetchTransaction(editId) : null])
+      .then(([b, tx]) => {
         setBootstrap(b);
         setTags(b.tags);
+        if (tx) {
+          const init = editEntry(tx, b);
+          setEditing(tx);
+          setCategoryId(init.categoryId);
+          setNote(init.note);
+          setDate(init.date);
+          setTagIds(init.tagIds);
+          setKind(init.kind);
+          setEntry({ expr: init.expr, last: null });
+          setItem(init.item);
+          setPayment(init.payment);
+          return;
+        }
+        // 預設值是全域上次使用的付款帳戶和付款方式，網址參數（Apple Pay 捷徑）再覆蓋。
+        const init = initialEntry(location.search, b);
         setKind(init.kind);
         setEntry({ expr: init.expr, last: null });
         setItem(init.item);
         setPayment(init.payment);
       })
       .catch((err: Error) => setError(err.message));
-  }, []);
+  }, [editId]);
 
   // 常用品項：換小類時重新讀；讀不到時這一列只有小類名，不擋記帳。
   const reloadSuggestions = (id: number, isCurrent: () => boolean = () => true) =>
@@ -441,25 +491,41 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
     if (!canSave || !category || !payment || amount === null) return;
     setSaving(true);
     setError(null);
+    const fields = {
+      kind,
+      date,
+      // 品項沒填時用小類名（GLOSSARY「品項」）。
+      item: item.trim() || category.name,
+      note: note.trim() || null,
+      categoryId: category.id,
+      amount,
+      paymentAccountId: payment.accountId,
+      // 收入沒有付款方式。
+      paymentMethod: kind === "expense" ? payment.method : null,
+      tagIds,
+      source: source(),
+    };
     try {
-      await createTransaction({
-        id: crypto.randomUUID(),
-        kind,
-        date,
-        // 品項沒填時用小類名（GLOSSARY「品項」）。
-        item: item.trim() || category.name,
-        note: note.trim() || null,
-        categoryId: category.id,
-        amount,
-        paymentAccountId: payment.accountId,
-        // 收入沒有付款方式。
-        paymentMethod: kind === "expense" ? payment.method : null,
-        tagIds,
-        source: source(),
-      });
+      // 修改時整組欄位都送，沒改到的欄位伺服器不會寫進稽核紀錄。
+      if (editing) await updateTransaction(editing.id, { ...fields, version: editing.version });
+      else await createTransaction({ id: crypto.randomUUID(), ...fields });
       navigate("/");
     } catch (err) {
       setError((err as Error).message);
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!editing) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await deleteTransaction(editing.id, { version: editing.version, source: source() });
+      navigate("/");
+    } catch (err) {
+      setError((err as Error).message);
+      setConfirmingDelete(false);
       setSaving(false);
     }
   };
@@ -485,7 +551,20 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
             ))}
           </TabsList>
         </Tabs>
-        <span className="size-11" />
+        {editing ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="-mr-2 size-11 text-muted-foreground"
+            aria-label="刪除這筆交易"
+            disabled={saving}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            <RiDeleteBinLine className="size-5.5" />
+          </Button>
+        ) : (
+          <span className="size-11" />
+        )}
       </header>
 
       {error && <p className="pb-2 text-sm text-destructive">{error}</p>}
@@ -667,6 +746,16 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           className="mx-auto bg-transparent p-0 text-sm [--cell-size:--spacing(11)]"
         />
       </Sheet>
+
+      {editing && (
+        <DeleteDialog
+          open={confirmingDelete}
+          onOpenChange={setConfirmingDelete}
+          tx={editing}
+          deleting={saving}
+          onConfirm={remove}
+        />
+      )}
     </main>
   );
 }

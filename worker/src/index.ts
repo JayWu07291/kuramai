@@ -7,9 +7,12 @@ import { ApiError, validationError } from "./errors";
 import { loadSuggestions, saveItemPreference } from "./suggestions";
 import { loadMonthlySummary } from "./summary";
 import { createTag } from "./tags";
-import { createTransaction, listTransactionsOfMonth } from "./transactions";
 import {
-  parseItemPreference, parseMonth, parseNewTag, parseNewTransaction, parseSuggestionQuery,
+  createTransaction, deleteTransaction, listTransactionsOfMonth, requireTransaction, updateTransaction,
+} from "./transactions";
+import {
+  parseItemPreference, parseMonth, parseNewTag, parseNewTransaction, parseSuggestionQuery, parseTransactionDelete,
+  parseTransactionPatch,
 } from "./validation";
 
 const app = new Hono<{ Bindings: Bindings }>()
@@ -46,6 +49,17 @@ const app = new Hono<{ Bindings: Bindings }>()
       const { transaction, created } = await createTransaction(c.env.DB, input);
       return c.json(transaction, created ? 201 : 200);
     },
+  )
+  .get("/transactions/:id", async (c) => c.json(await requireTransaction(c.env.DB, c.req.param("id"))))
+  .patch(
+    "/transactions/:id",
+    validator("json", (body) => parseTransactionPatch(body)),
+    async (c) => c.json(await updateTransaction(c.env.DB, c.req.param("id"), c.req.valid("json"))),
+  )
+  .delete(
+    "/transactions/:id",
+    validator("json", (body) => parseTransactionDelete(body)),
+    async (c) => c.json(await deleteTransaction(c.env.DB, c.req.param("id"), c.req.valid("json"))),
   )
   .post(
     "/tags",

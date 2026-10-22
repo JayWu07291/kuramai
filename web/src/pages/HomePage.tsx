@@ -161,7 +161,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         </PaperCard>
       )}
 
-      {/* 每天一張卡片；每筆只有小類圖示、品項和金額。 */}
+      {/* 每天一張卡片；每筆只有小類圖示、品項和金額。整列是點擊區，點了進編輯。 */}
       {shown && groupByDate(shown.transactions).map(([date, txs]) => (
         <PaperCard key={date}>
           <header className="flex justify-between border-b border-rule pt-3 pb-2 text-sm font-semibold">
@@ -170,16 +170,22 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
           </header>
           <ul>
             {txs.map((tx) => (
-              <li key={tx.id} className="flex items-center gap-3 border-b py-3 last:border-b-0">
-                <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
-                <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate">{tx.item || tx.category.name}</span>
-                  {showPending && tx.status === "pending" && (
-                    // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
-                    <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
-                  )}
-                </span>
-                <SignedAmount value={signedAmount(tx)} />
+              <li key={tx.id} className="border-b last:border-b-0">
+                <button
+                  type="button"
+                  className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-3 text-left active:bg-muted"
+                  onClick={() => navigate(`/transactions/${tx.id}`)}
+                >
+                  <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="truncate">{tx.item || tx.category.name}</span>
+                    {showPending && tx.status === "pending" && (
+                      // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
+                      <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
+                    )}
+                  </span>
+                  <SignedAmount value={signedAmount(tx)} />
+                </button>
               </li>
             ))}
           </ul>

@@ -1,7 +1,7 @@
 import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
 import type { ItemPreference } from "./suggestions";
-import type { NewTransaction } from "./transactions";
+import type { NewTransaction, Source, TransactionFields, TransactionPatch } from "./transactions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -18,51 +18,97 @@ export function isDate(v: unknown): v is string {
   return d.toISOString().slice(0, 10) === v;
 }
 
+const isInteger = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
+
+/** 新增和修改共用的欄位檢查：每個欄位檢查後回傳整理過的值。 */
+const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionFields[K] } = {
+  kind: (v) => {
+    if (v !== "expense" && v !== "income") throw validationError("目前只支援支出和收入");
+    return v;
+  },
+  date: (v) => {
+    if (!isDate(v)) throw validationError("交易日必須是 YYYY-MM-DD 格式的日期");
+    return v;
+  },
+  item: (v) => {
+    if (typeof v !== "string") throw validationError("品項必須是字串");
+    return v.trim();
+  },
+  note: (v) => {
+    if (v !== null && typeof v !== "string") throw validationError("備註必須是字串");
+    return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+  },
+  categoryId: (v) => {
+    if (!isInteger(v)) throw validationError("必須選擇小類");
+    return v;
+  },
+  amount: (v) => {
+    if (!isInteger(v) || v <= 0) throw validationError("金額必須是大於 0 的整數");
+    return v;
+  },
+  paymentAccountId: (v) => {
+    if (v !== null && !isInteger(v)) throw validationError("付款帳戶必須是付款帳戶的 id");
+    return v;
+  },
+  paymentMethod: (v) => {
+    if (v !== null && !isPaymentMethod(v)) {
+      throw validationError("付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）");
+    }
+    return v;
+  },
+  tagIds: (v) => {
+    if (!Array.isArray(v) || !v.every(isInteger)) throw validationError("標籤必須是標籤 id 的陣列");
+    return [...new Set(v)];
+  },
+};
+
+function parseSource(v: unknown): Source {
+  if (v !== "mobile" && v !== "web") throw validationError("來源必須是 mobile 或 web");
+  return v;
+}
+
 export function parseNewTransaction(body: unknown): NewTransaction {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const {
-    id, kind, date, item, note, categoryId, amount,
+    id, kind, date, item, note = null, categoryId, amount,
     paymentAccountId = null, paymentMethod = null, tagIds = [], source = "web",
   } = body;
 
   if (typeof id !== "string" || !UUID.test(id)) throw validationError("id 必須是 UUID");
-  if (kind !== "expense" && kind !== "income") throw validationError("目前只支援支出和收入");
-  if (!isDate(date)) throw validationError("交易日必須是 YYYY-MM-DD 格式的日期");
-  if (typeof item !== "string") throw validationError("品項必須是字串");
-  if (note !== undefined && note !== null && typeof note !== "string") {
-    throw validationError("備註必須是字串");
-  }
-  if (typeof categoryId !== "number" || !Number.isSafeInteger(categoryId)) {
-    throw validationError("必須選擇小類");
-  }
-  if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) {
-    throw validationError("金額必須是大於 0 的整數");
-  }
-  if (paymentAccountId !== null && !(typeof paymentAccountId === "number" && Number.isSafeInteger(paymentAccountId))) {
-    throw validationError("付款帳戶必須是付款帳戶的 id");
-  }
-  if (paymentMethod !== null && !isPaymentMethod(paymentMethod)) {
-    throw validationError("付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）");
-  }
-  if (kind === "income" && paymentMethod !== null) throw validationError("收入沒有付款方式");
-  if (!Array.isArray(tagIds) || !tagIds.every((t) => typeof t === "number" && Number.isSafeInteger(t))) {
-    throw validationError("標籤必須是標籤 id 的陣列");
-  }
-  if (source !== "mobile" && source !== "web") throw validationError("來源必須是 mobile 或 web");
-
-  return {
-    id: id.toLowerCase(),
-    kind,
-    date,
-    item: item.trim(),
-    note: typeof note === "string" && note.trim() !== "" ? note.trim() : null,
-    categoryId,
-    amount,
-    paymentAccountId,
-    paymentMethod,
-    tagIds: [...new Set(tagIds as number[])],
-    source,
+  const fields: TransactionFields = {
+    kind: FIELDS.kind(kind),
+    date: FIELDS.date(date),
+    item: FIELDS.item(item),
+    note: FIELDS.note(note),
+    categoryId: FIELDS.categoryId(categoryId),
+    amount: FIELDS.amount(amount),
+    paymentAccountId: FIELDS.paymentAccountId(paymentAccountId),
+    paymentMethod: FIELDS.paymentMethod(paymentMethod),
+    tagIds: FIELDS.tagIds(tagIds),
   };
+  if (fields.kind === "income" && fields.paymentMethod !== null) throw validationError("收入沒有付款方式");
+  return { id: id.toLowerCase(), ...fields, source: parseSource(source) };
+}
+
+/** 必須帶 version；只檢查有帶的欄位，沒帶的維持原本的值。 */
+export function parseTransactionPatch(body: unknown): TransactionPatch {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const { version, source = "web" } = body;
+  if (!isInteger(version) || version < 1) throw validationError("必須帶目前的 version");
+
+  const patch: TransactionPatch = { version, source: parseSource(source) };
+  for (const key of Object.keys(FIELDS) as (keyof TransactionFields)[]) {
+    if (body[key] !== undefined) Object.assign(patch, { [key]: FIELDS[key](body[key]) });
+  }
+  return patch;
+}
+
+/** 刪除也必須帶 version。 */
+export function parseTransactionDelete(body: unknown): { version: number; source: Source } {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const { version, source = "web" } = body;
+  if (!isInteger(version) || version < 1) throw validationError("必須帶目前的 version");
+  return { version, source: parseSource(source) };
 }
 
 const TAG_NAME_MAX = 30;

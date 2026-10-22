@@ -26,6 +26,11 @@ export function addToMonthlySummary(db: D1Database, date: string, postings: Post
   );
 }
 
+/** 把一筆交易原本的分錄從彙總扣掉（修改前、刪除時），規則和 addToMonthlySummary 一樣。 */
+export function removeFromMonthlySummary(db: D1Database, date: string, postings: Posting[]): D1PreparedStatement[] {
+  return addToMonthlySummary(db, date, postings.map((p) => ({ ...p, amount: -p.amount })));
+}
+
 /** 某個月（YYYY-MM）的月支出、月收入和結餘，只讀 monthly_summary。 */
 export async function loadMonthlySummary(db: D1Database, month: string): Promise<MonthlySummary> {
   const row = await db
