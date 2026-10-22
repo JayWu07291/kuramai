@@ -64,8 +64,17 @@ function Chip({ on, className, children, ...props }: ComponentProps<typeof Butto
   );
 }
 
-/** 底部面板裡的一個選項（標籤、付款帳戶、付款方式）：外觀和 Chip 一樣，不能選時變灰。 */
-function ChoiceToggle({ value, on, disabled, children }: { value: string; on: boolean; disabled?: boolean; children: ReactNode }) {
+/**
+ * 底部面板裡的一個選項（標籤、付款帳戶、付款方式）：外觀和 Chip 一樣，不能選時變灰。
+ * 標籤列因為標籤多，維持 32px；付款帳戶和付款方式用 tall，點擊區 44px。
+ */
+function ChoiceToggle({ value, on, disabled, tall, children }: {
+  value: string;
+  on: boolean;
+  disabled?: boolean;
+  tall?: boolean;
+  children: ReactNode;
+}) {
   const sq = useSquircle<HTMLButtonElement>(12);
   return (
     <ToggleGroupItem
@@ -73,7 +82,10 @@ function ChoiceToggle({ value, on, disabled, children }: { value: string; on: bo
       style={sq.style}
       value={value}
       disabled={disabled}
-      className="relative h-8 rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card disabled:opacity-35 aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-primary data-pressed:bg-accent"
+      className={cn(
+        "relative rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card disabled:opacity-35 aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-primary data-pressed:bg-accent",
+        tall ? "h-11" : "h-8",
+      )}
     >
       {children}
       {on && <SquircleRing shape={sq.shape} width={1.5} className="text-primary" />}
@@ -247,7 +259,7 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
         onValueChange={(value) => value.length > 0 && onChange(choosePayment(accounts, payment, Number(value[0])))}
       >
         {accounts.map((a) => (
-          <ChoiceToggle key={a.id} value={String(a.id)} on={a.id === payment.accountId}>{a.name}</ChoiceToggle>
+          <ChoiceToggle key={a.id} value={String(a.id)} on={a.id === payment.accountId} tall>{a.name}</ChoiceToggle>
         ))}
       </ToggleGroup>
       {kind === "expense" && (
@@ -261,7 +273,7 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
             onValueChange={(value) => value.length > 0 && onChange({ ...payment, method: value[0] as Payment["method"] })}
           >
             {PAYMENT_METHODS.map((m) => (
-              <ChoiceToggle key={m} value={m} on={m === payment.method} disabled={!allowed.includes(m)}>
+              <ChoiceToggle key={m} value={m} on={m === payment.method} disabled={!allowed.includes(m)} tall>
                 {PAYMENT_METHOD_LABELS[m]}
               </ChoiceToggle>
             ))}
