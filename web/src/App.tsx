@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useState } from "react";
 import { EntryPage } from "./pages/EntryPage";
 import { HomePage } from "./pages/HomePage";
 
