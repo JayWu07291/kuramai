@@ -18,5 +18,8 @@ export function App() {
     setPath(to);
   };
 
+  // 編輯交易：/transactions/<id>，和記帳頁共用同一個畫面。
+  const editId = /^\/transactions\/([^/]+)$/.exec(path)?.[1];
+  if (editId) return <EntryPage key={editId} navigate={navigate} editId={editId} />;
   return path === "/new" ? <EntryPage navigate={navigate} /> : <HomePage navigate={navigate} />;
 }

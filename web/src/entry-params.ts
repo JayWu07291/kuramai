@@ -2,7 +2,7 @@
 // 網址參數給 Apple Pay 捷徑用：amount、item、account（名稱或 id）、kind、method。
 // 不合法的參數只忽略那一個，不讓整頁壞掉。
 
-import type { Bootstrap, Kind, PaymentAccount, SuggestedPayment } from "./api";
+import type { Bootstrap, Kind, PaymentAccount, SuggestedPayment, Transaction } from "./api";
 import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
 
 export type Payment = { accountId: number; method: PaymentMethod };
@@ -55,6 +55,26 @@ export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
     expr: parseAmount(params.get("amount")),
     item: params.get("item")?.trim() ?? "",
     payment: resolvePayment(bootstrap, kind, account, isPaymentMethod(rawMethod) ? rawMethod : undefined),
+  };
+}
+
+export type EditInit = EntryInit & { categoryId: number; note: string; date: string; tagIds: number[] };
+
+/**
+ * 編輯交易時的初始值：帶入交易原本的內容。品項就是小類名時（記帳時沒填）留空，和新增時一樣。
+ * 收入沒有付款方式，照帳戶的規則補一個，切回支出時才有值。
+ */
+export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
+  const account = bootstrap.paymentAccounts.find((a) => a.id === tx.paymentAccount.id);
+  return {
+    kind: tx.kind,
+    expr: String(tx.amount),
+    item: tx.item === tx.category.name ? "" : tx.item,
+    payment: resolvePayment(bootstrap, tx.kind, account, tx.paymentMethod ?? undefined),
+    categoryId: tx.category.id,
+    note: tx.note ?? "",
+    date: tx.date,
+    tagIds: tx.tags.map((t) => t.id),
   };
 }
 
