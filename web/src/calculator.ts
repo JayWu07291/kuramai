@@ -78,3 +78,25 @@ export function settle(expr: string): Settled {
   const amount = Math.round(value);
   return { amount, problem: amount > 0 ? null : "金額要大於 0" };
 }
+
+/**
+ * 金額框的內容：輸入的算式，加上點常用品項帶入的上次金額。
+ * 上次金額只在還沒輸入時有效，顯示成淡色，直接按 OK 就用它記帳。
+ */
+export type Entry = { expr: string; last: number | null };
+
+/**
+ * 按一個鍵之後的金額框。有上次金額時：按數字從頭輸入、取代上次金額；
+ * 先按運算符號會接在上次金額後面算（177 按 + 變成 177+）；按 AC 或退格清掉上次金額。
+ */
+export function pressEntry({ expr, last }: Entry, key: CalcKey): Entry {
+  if (last !== null && expr === "") {
+    if (key === "AC" || key === "back") return { expr: "", last: null };
+    if (isOperator(key)) return { expr: press(String(last), key), last: null };
+  }
+  return { expr: press(expr, key), last: null };
+}
+
+/** 金額框的金額：還沒輸入時用上次金額，否則算出算式。 */
+export const entryAmount = ({ expr, last }: Entry): Settled =>
+  settle(expr === "" && last !== null ? String(last) : expr);

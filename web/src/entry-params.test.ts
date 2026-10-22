@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bootstrap } from "./api";
-import { choosePayment, initialEntry, paymentLabel } from "./entry-params";
+import { choosePayment, initialEntry, paymentLabel, suggestedPayment } from "./entry-params";
 
 const accounts = [
   { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true },
@@ -95,5 +95,22 @@ describe("paymentLabel", () => {
     expect(paymentLabel(accounts, "expense", { accountId: 3, method: "card" })).toBe("玉山綜存・刷卡");
     expect(paymentLabel(accounts, "expense", { accountId: 1, method: "cash" })).toBe("現金");
     expect(paymentLabel(accounts, "income", { accountId: 2, method: "card" })).toBe("存入 郵局");
+  });
+});
+
+describe("suggestedPayment", () => {
+  it("帶入品項上次用的付款帳戶和付款方式", () => {
+    expect(suggestedPayment(accounts, { accountId: 1, method: "cash" }, { accountId: 3, method: "transfer" }))
+      .toEqual({ accountId: 3, method: "transfer" });
+  });
+
+  it("收入的品項沒有付款方式：換帳戶，付款方式照帳戶的規則", () => {
+    expect(suggestedPayment(accounts, { accountId: 1, method: "cash" }, { accountId: 2, method: null }))
+      .toEqual({ accountId: 2, method: "card" });
+  });
+
+  it("帳戶不在列表裡時不變", () => {
+    const current = { accountId: 1, method: "cash" } as const;
+    expect(suggestedPayment(accounts, current, { accountId: 99, method: "card" })).toBe(current);
   });
 });

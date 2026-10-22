@@ -5,6 +5,7 @@ import type { NewTransaction } from "../../worker/src/transactions";
 
 export type { Bootstrap, Category, PaymentAccount } from "../../worker/src/accounts";
 export type { PaymentMethod } from "../../worker/src/payment";
+export type { ItemSuggestion, SuggestedPayment, Suggestions } from "../../worker/src/suggestions";
 export type { MonthlySummary } from "../../worker/src/summary";
 export type { Tag } from "../../worker/src/tags";
 export type { Kind, NewTransaction, Transaction } from "../../worker/src/transactions";
@@ -31,3 +32,9 @@ export const createTransaction = async (json: NewTransaction) =>
   unwrap(await client.api.transactions.$post({ json }));
 
 export const createTag = async (name: string) => unwrap(await client.api.tags.$post({ json: { name } }));
+
+export const fetchSuggestions = async (categoryId: number) =>
+  unwrap(await client.api.suggestions.$get({ query: { category: String(categoryId) } }));
+
+export const setItemHidden = async (categoryId: number, item: string, hidden: boolean) =>
+  unwrap(await client.api["item-preferences"].$put({ json: { categoryId, item, hidden } }));

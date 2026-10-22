@@ -7,10 +7,15 @@ import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useStat
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, createTag, createTransaction, fetchBootstrap, type Kind, type PaymentAccount, type Tag,
+  type Bootstrap, type Category, createTag, createTransaction, fetchBootstrap, fetchSuggestions, type ItemSuggestion,
+  type Kind, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
 } from "../api";
-import { type CalcKey, dropTrailingOperator, hasOperator, OPERATORS, press, settle } from "../calculator";
-import { choosePayment, defaultPayment, initialEntry, type Payment, paymentLabel } from "../entry-params";
+import {
+  type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
+} from "../calculator";
+import {
+  choosePayment, defaultPayment, initialEntry, type Payment, paymentLabel, suggestedPayment,
+} from "../entry-params";
 import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import { CategoryIcon } from "../icons";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
@@ -33,7 +38,7 @@ const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"]];
 /** 下半部面板和底部面板的上緣圓角。 */
 const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0 };
 
-type OpenSheet = null | "payment" | "tags" | "note" | "date";
+type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items";
 
 const source = () => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
 
@@ -122,18 +127,18 @@ function CategoryCell({ category, selected }: { category: Category; selected: bo
 }
 
 /**
- * 金額框固定 40px 高。只有金額時用 28px 大字；有算式或不能送出時，金額縮成 22px，
- * 下面一行 12px 小字放算式和原因（空間不夠先截短算式，原因一定完整）。
- * 還沒輸入時的「0」用淡色，和真的輸入了 0 分得出來。
+ * 金額框固定 40px 高。只有金額時用 28px 大字；有算式、上次金額或不能送出時，金額縮成 22px，
+ * 下面一行 12px 小字放算式（或「上次金額」）和原因（空間不夠先截短算式，原因一定完整）。
+ * 還沒輸入時的「0」和上次金額用淡色，和真的輸入的金額分得出來。
  */
-function AmountBox({ value, expr, problem, empty }: { value: string; expr: string; problem: string | null; empty: boolean }) {
-  const compact = expr !== "" || problem !== null;
+function AmountBox({ value, caption, problem, empty }: { value: string; caption: string; problem: string | null; empty: boolean }) {
+  const compact = caption !== "" || problem !== null;
   return (
     <output className="flex h-10 min-w-0 flex-1 flex-col items-end justify-center px-2 tabular-nums">
       <span className={cn(compact ? "text-[22px] leading-6" : "text-[28px] leading-10", empty && "text-muted-foreground")}>{value}</span>
       {compact && (
         <span className="flex h-4 max-w-full justify-end gap-1.5 text-xs leading-4 text-muted-foreground">
-          <span className="min-w-0 truncate">{expr}</span>
+          <span className="min-w-0 truncate">{caption}</span>
           {problem && <span className="shrink-0 text-destructive">{problem}</span>}
         </span>
       )}
@@ -291,13 +296,60 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
   );
 }
 
+/**
+ * 「更多」品項清單：這個小類用過的所有品項，包括超過 90 天沒用和隱藏的。
+ * 點品項就填入；隱藏的品項不出現在常用品項列，在這裡可以取消隱藏。
+ */
+function ItemsSheet({ open, onClose, items, selected, onPick, onHiddenChange }: {
+  open: boolean;
+  onClose: () => void;
+  items: ItemSuggestion[];
+  selected: string;
+  onPick: (s: ItemSuggestion) => void;
+  onHiddenChange: (s: ItemSuggestion, hidden: boolean) => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title="更多品項">
+      {items.length === 0 && <p className="py-3 text-sm text-muted-foreground">這個小類還沒有用過的品項</p>}
+      <ul className="-mt-3 flex flex-col">
+        {items.map((s) => (
+          <li key={s.item} className="flex items-center gap-2 border-b border-rule">
+            <button
+              type="button"
+              className={cn(
+                "flex h-12 min-w-0 flex-1 items-center justify-between gap-3 text-left text-base",
+                s.hidden && "text-muted-foreground",
+                s.item === selected && "font-semibold text-primary",
+              )}
+              onClick={() => onPick(s)}
+            >
+              <span className="truncate">{s.item}</span>
+              <span className="shrink-0 text-sm font-normal text-muted-foreground tabular-nums">
+                上次 {s.lastAmount.toLocaleString()}
+              </span>
+            </button>
+            <Button
+              variant="ghost"
+              className="h-11 shrink-0 rounded-[12px] px-3 text-sm font-normal text-primary"
+              onClick={() => onHiddenChange(s, !s.hidden)}
+            >
+              {s.hidden ? "取消隱藏" : "隱藏"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}
+
 export function EntryPage({ navigate }: { navigate: Navigate }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [kind, setKind] = useState<Kind>("expense");
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [item, setItem] = useState("");
   const [note, setNote] = useState("");
-  const [expr, setExpr] = useState("");
+  const [entry, setEntry] = useState<Entry>({ expr: "", last: null });
+  const [suggested, setSuggested] = useState<{ categoryId: number; data: Suggestions } | null>(null);
   const [date, setDate] = useState(today);
   const [tags, setTags] = useState<Tag[]>([]);
   const [tagIds, setTagIds] = useState<number[]>([]);
@@ -317,28 +369,70 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
         setBootstrap(b);
         setTags(b.tags);
         setKind(init.kind);
-        setExpr(init.expr);
+        setEntry({ expr: init.expr, last: null });
         setItem(init.item);
         setPayment(init.payment);
       })
       .catch((err: Error) => setError(err.message));
   }, []);
 
+  // 常用品項：換小類時重新讀；讀不到時這一列只有小類名，不擋記帳。
+  const reloadSuggestions = (id: number, isCurrent: () => boolean = () => true) =>
+    fetchSuggestions(id)
+      .then((data) => isCurrent() && setSuggested({ categoryId: id, data }))
+      .catch(() => {});
+
+  useEffect(() => {
+    if (categoryId === null) return;
+    let current = true;
+    void reloadSuggestions(categoryId, () => current);
+    return () => {
+      current = false;
+    };
+  }, [categoryId]);
+
   const categories =
     kind === "income"
       ? bootstrap?.incomeCategories ?? []
       : bootstrap?.expenseGroups.flatMap((g) => g.categories.filter((c) => !c.isSystem)) ?? [];
   const category = categories.find((c) => c.id === categoryId);
-  const { amount, problem } = settle(expr);
+  const suggestions = suggested && suggested.categoryId === categoryId ? suggested.data : null;
+  const { expr } = entry;
+  // 點常用品項帶入的上次金額：還沒輸入時用淡色顯示，直接按 OK 就用它記帳。
+  const showLast = expr === "" && entry.last !== null;
+  const { amount, problem } = entryAmount(entry);
   // 算式還沒打完時（例如 87+），先顯示前面那段的結果。
-  const shown = settle(dropTrailingOperator(expr)).amount;
+  const shown = showLast ? entry.last : settle(dropTrailingOperator(expr)).amount;
   const canSave = category !== undefined && payment !== null && amount !== null && problem === null && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
+
+  /** 自己打品項或換回小類名時，上次金額就不算數了。 */
+  const changeItem = (value: string) => {
+    setItem(value);
+    setEntry((e) => ({ ...e, last: null }));
+  };
+
+  /** 點常用品項：填入品項、金額框顯示上次金額，付款帳戶和付款方式換成這個品項上次用的值。 */
+  const pickItem = (s: ItemSuggestion) => {
+    setItem(s.item);
+    setEntry((e) => ({ ...e, last: s.lastAmount }));
+    if (bootstrap && payment) setPayment(suggestedPayment(bootstrap.paymentAccounts, payment, s.payment));
+  };
+
+  const changeHidden = async (s: ItemSuggestion, hidden: boolean) => {
+    if (categoryId === null) return;
+    try {
+      await setItemHidden(categoryId, s.item, hidden);
+      await reloadSuggestions(categoryId);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
 
   const switchKind = (next: Kind) => {
     setKind(next);
     setCategoryId(null);
-    setItem("");
+    changeItem("");
     // 收入和支出的預設帳戶不同（上一筆收入存入的帳戶、上一筆支出的付款帳戶）。
     if (bootstrap) setPayment(defaultPayment(bootstrap, next));
   };
@@ -400,7 +494,12 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
       <ToggleGroup
         className="grid w-auto flex-1 grid-cols-4 content-start items-stretch gap-1 overflow-y-auto pb-2"
         value={categoryId === null ? [] : [String(categoryId)]}
-        onValueChange={(value) => value.length > 0 && setCategoryId(Number(value[0]))}
+        onValueChange={(value) => {
+          if (value.length === 0) return;
+          setCategoryId(Number(value[0]));
+          // 上次金額屬於原本小類的品項，換小類就不算數。品項留著，網址參數（Apple Pay 捷徑）帶入的品項才不會被清掉。
+          setEntry((e) => ({ ...e, last: null }));
+        }}
       >
         {categories.map((c) => <CategoryCell key={c.id} category={c} selected={c.id === categoryId} />)}
       </ToggleGroup>
@@ -415,7 +514,7 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           {category && <CategoryIcon icon={category.icon} color={category.color} />}
           <AmountBox
             value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${Math.abs(shown).toLocaleString()}`}
-            expr={hasOperator(expr) ? expr : ""}
+            caption={showLast ? "上次金額" : hasOperator(expr) ? expr : ""}
             problem={problem}
             empty={expr === ""}
           />
@@ -424,18 +523,26 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
             placeholder={category?.name ?? "品項"}
             aria-label="品項"
             value={item}
-            onChange={(e) => setItem(e.currentTarget.value)}
+            onChange={(e) => changeItem(e.currentTarget.value)}
           />
         </div>
 
         {/*
           常用品項：第一張永遠是小類名（品項的預設值），換小類時這一列也不會消失。
-          還沒選小類時放一行提示，不留一條空白。常用品項在 #6 加上。
+          接著最多 5 個常用品項，最後是「更多…」。還沒選小類時放一行提示，不留一條空白。
         */}
         <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-          {category
-            ? <Chip on={!item.trim()} onClick={() => setItem("")}>{category.name}</Chip>
-            : <span className="px-1 text-sm text-muted-foreground">先選一個小類</span>}
+          {category ? (
+            <>
+              <Chip on={!item.trim()} onClick={() => changeItem("")}>{category.name}</Chip>
+              {suggestions?.quick.map((s) => (
+                <Chip key={s.item} on={item === s.item} onClick={() => pickItem(s)}>{s.item}</Chip>
+              ))}
+              <Chip onClick={() => setSheet("items")}>更多…</Chip>
+            </>
+          ) : (
+            <span className="px-1 text-sm text-muted-foreground">先選一個小類</span>
+          )}
         </div>
 
         {/* 摘要列的圖示用次要色，不和文字搶。 */}
@@ -482,7 +589,7 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
                 "bg-card text-[22px] font-normal tabular-nums hover:bg-card active:bg-muted",
                 INK_KEYS.includes(key) && "text-primary",
               )}
-              onClick={() => setExpr((e) => press(e, key))}
+              onClick={() => setEntry((e) => pressEntry(e, key))}
               aria-label={key === "back" ? "退格" : key}
             >
               {key === "back" ? <RiDeleteBack2Line className="size-6" /> : key}
@@ -508,6 +615,18 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           onChange={setPayment}
         />
       )}
+
+      <ItemsSheet
+        open={sheet === "items"}
+        onClose={closeSheet}
+        items={suggestions?.items ?? []}
+        selected={item}
+        onPick={(s) => {
+          pickItem(s);
+          closeSheet();
+        }}
+        onHiddenChange={changeHidden}
+      />
 
       <TagSheet
         open={sheet === "tags"}

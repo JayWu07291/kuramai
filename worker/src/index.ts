@@ -4,10 +4,13 @@ import { validator } from "hono/validator";
 import { loadBootstrap } from "./accounts";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
+import { loadSuggestions, saveItemPreference } from "./suggestions";
 import { loadMonthlySummary } from "./summary";
 import { createTag } from "./tags";
 import { createTransaction, listTransactionsOfMonth } from "./transactions";
-import { parseMonth, parseNewTag, parseNewTransaction } from "./validation";
+import {
+  parseItemPreference, parseMonth, parseNewTag, parseNewTransaction, parseSuggestionQuery,
+} from "./validation";
 
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
@@ -24,6 +27,16 @@ const app = new Hono<{ Bindings: Bindings }>()
     "/summary",
     validator("query", (query) => parseMonth(query)),
     async (c) => c.json(await loadMonthlySummary(c.env.DB, c.req.valid("query").month)),
+  )
+  .get(
+    "/suggestions",
+    validator("query", (query) => parseSuggestionQuery(query)),
+    async (c) => c.json(await loadSuggestions(c.env.DB, c.req.valid("query").category)),
+  )
+  .put(
+    "/item-preferences",
+    validator("json", (body) => parseItemPreference(body)),
+    async (c) => c.json(await saveItemPreference(c.env.DB, c.req.valid("json"))),
   )
   .post(
     "/transactions",

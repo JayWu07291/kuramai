@@ -2,7 +2,7 @@
 // 網址參數給 Apple Pay 捷徑用：amount、item、account（名稱或 id）、kind、method。
 // 不合法的參數只忽略那一個，不讓整頁壞掉。
 
-import type { Bootstrap, Kind, PaymentAccount } from "./api";
+import type { Bootstrap, Kind, PaymentAccount, SuggestedPayment } from "./api";
 import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
 
 export type Payment = { accountId: number; method: PaymentMethod };
@@ -64,4 +64,15 @@ export function paymentLabel(accounts: PaymentAccount[], kind: Kind, payment: Pa
   if (!account) return "付款";
   if (kind === "income") return `存入 ${account.name}`;
   return account.isCash ? account.name : `${account.name}・${PAYMENT_METHOD_LABELS[payment.method]}`;
+}
+
+/** 點常用品項時帶入這個品項上次用的付款帳戶和付款方式；收入沒有付款方式，照帳戶的規則補上。 */
+export function suggestedPayment(
+  accounts: PaymentAccount[],
+  current: Payment,
+  suggested: SuggestedPayment,
+): Payment {
+  const account = accounts.find((a) => a.id === suggested.accountId);
+  if (!account) return current;
+  return { accountId: account.id, method: fitMethod(account.isCash, suggested.method ?? current.method) };
 }
