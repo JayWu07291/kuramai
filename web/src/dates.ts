@@ -13,8 +13,9 @@ export const formatMonth = (month: string) => {
   return `${y} 年 ${Number(m)} 月`;
 };
 
+/** 「10/22 星期四」：帳本紙的日期寫法，不用括號。 */
 export const formatDate = (date: string) => {
   const [, m, d] = date.split("-");
   const weekday = "日一二三四五六"[new Date(`${date}T00:00:00`).getDay()];
-  return `${Number(m)}/${Number(d)}（${weekday}）`;
+  return `${Number(m)}/${Number(d)} 星期${weekday}`;
 };

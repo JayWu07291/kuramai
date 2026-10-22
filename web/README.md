@@ -24,6 +24,17 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 - **底部面板一律用 Drawer**（`@/components/ui/drawer`，底層是 Base UI 的 Drawer）。
 - 版面一律用 Tailwind class 寫在組件裡。`styles.css` 只放主題變數和全域必要的樣式（例如 safe area 的 `page` 容器）。
 
+## 設計語言：帳本紙
+
+設計方向是 02 帳本紙，完整規則在 Claude Design 的 Ledger 設計系統、`docs/design/options/02-ledger-paper/DESIGN.md` 和記帳頁規格 `docs/design/entry-page.md`。寫畫面時記住這幾條：
+
+- **區隔靠紙的深淺，不靠框線**：`background`（米白紙）→ `card`（白紙片：數字鍵、標籤、輸入框、卡片）→ `secondary`（略深的紙：記帳頁面板、Drawer）。控制項不加框線，也不用陰影（唯一例外是＋記一筆的 `shadow-fab`）。
+- **只有一個實心主色**：`bg-primary` 實心只給畫面上唯一的主要動作（OK、＋記一筆）。選中狀態用 `bg-accent` 加 `primary` 內框。
+- **字級只用 12／14／16／22／28**，字重只用 400 和 600。輸入框維持 16px。
+- **平滑圓角**：用 `@/components/squircle` 的 `useSquircle(radius)`，把回傳的 `ref` 和 `style` 掛到元素上；圓角 12（標籤、輸入框）、14（數字鍵）、18（小類格、卡片）、24（面板和 Drawer 上緣）。`clip-path` 會裁掉 `border`、`outline` 和 focus ring，選中框和聚焦框改用 `<SquircleRing>` 畫在元素裡面。做法見 ADR-0005。
+- **點擊區至少 44px 高**；記帳頁面板的每一列都是固定高度，任何操作都不能改變面板高度。
+- **日期寫成「10/22 星期四」**（`formatDate`），不用括號。
+
 ## 顏色：只能用主題變數
 
 之後的自訂配色和淺色主題（#19）是在執行時改寫主題變數來切換的，所以：
@@ -40,8 +51,8 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 
 | 區塊 | 用途 |
 | --- | --- |
-| `:root` | 淺色主題（目前是 shadcn/ui 的預設值） |
-| `.dark` | 深色主題，也是預設：`index.html` 的 `<html>` 帶著 `class="dark"` |
+| `:root` | 帳本紙淺色主題，也是預設 |
+| `.dark` | 帳本紙深色主題：`<html>` 加上 `class="dark"` 時套用；切換介面在 #19 |
 | `@theme inline` | 把變數對應成 Tailwind 色彩名稱，另外還有字型、圓角、陰影 |
 
 除了 shadcn/ui 的標準變數，Ledger 自己加了：
@@ -50,7 +61,8 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 | --- | --- | --- |
 | `--expense` | `expense` | 支出金額 |
 | `--income` | `income` | 收入金額 |
+| `--rule` | `rule` | 較深的格線：記帳頁第一列下方、首頁每天卡片的日期列下方 |
 | `--category` / `--category-foreground` | `category` / `category-foreground` | 小類圖示的預設底色（API 沒給顏色時）和圖示顏色 |
 | `--overlay` | `overlay` | Drawer 等浮層後面的遮罩 |
 
-深色主題中，強調色（金黃色）是 `--primary`，表面色是 `--card`，次一層的表面和分隔線是 `--secondary`、`--muted`、`--border`。
+強調色（藍黑墨水）是 `--primary`；`--accent` 是選中狀態的淺藍底，不是強調色。小類的預設顏色是資料（migration `0002_paper_category_colors.sql`），不是主題變數。
