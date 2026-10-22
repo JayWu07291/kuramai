@@ -1,6 +1,7 @@
 import { firstPaymentAccountId } from "./accounts";
 import { ApiError } from "./errors";
 import { assertBalanced, expensePostings } from "./postings";
+import { addToMonthlySummary } from "./summary";
 
 export type NewExpense = {
   id: string;
@@ -152,6 +153,7 @@ export async function createTransaction(
           .prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)")
           .bind(input.id, p.accountId, p.amount),
       ),
+      ...addToMonthlySummary(db, input.date, postings),
     ]);
   } catch (err) {
     // 兩個重送同時抵達時，後到的那個撞上主鍵，改回傳先寫入的那一筆。

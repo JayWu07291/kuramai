@@ -1,0 +1,44 @@
+import type { Posting } from "./postings";
+
+export type MonthlySummary = {
+  month: string;
+  /** 月支出：支出小類分錄的加總。 */
+  expense: number;
+  /** 月收入：收入小類分錄加總的相反數（收入記在小類上是負的）。 */
+  income: number;
+  /** 結餘：月收入 − 月支出。 */
+  balance: number;
+};
+
+/**
+ * 把一筆交易的分錄計入交易日所屬月份的彙總。回傳的語句要和寫入交易的語句放在同一個 D1 batch，
+ * 交易寫入失敗時彙總也不會被改到。
+ */
+export function addToMonthlySummary(db: D1Database, date: string, postings: Posting[]): D1PreparedStatement[] {
+  const month = date.slice(0, 7);
+  return postings.map((p) =>
+    db
+      .prepare(
+        `INSERT INTO monthly_summary (month, account_id, amount) VALUES (?, ?, ?)
+         ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
+      )
+      .bind(month, p.accountId, p.amount),
+  );
+}
+
+/** 某個月（YYYY-MM）的月支出、月收入和結餘，只讀 monthly_summary。 */
+export async function loadMonthlySummary(db: D1Database, month: string): Promise<MonthlySummary> {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN a.type = 'expense' THEN s.amount END), 0) AS expense,
+              COALESCE(-SUM(CASE WHEN a.type = 'income' THEN s.amount END), 0) AS income
+       FROM monthly_summary s
+       JOIN accounts a ON a.id = s.account_id
+       WHERE s.month = ?`,
+    )
+    .bind(month)
+    .first<{ expense: number; income: number }>();
+  const expense = row?.expense ?? 0;
+  const income = row?.income ?? 0;
+  return { month, expense, income, balance: income - expense };
+}
