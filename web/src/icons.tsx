@@ -20,11 +20,15 @@ const ICONS: Record<string, LucideIcon> = {
 
 type Props = { icon: string | null; color: string | null };
 
+// 小類顏色是 API 帶來的資料，用 inline style 蓋過主題的預設底色。
 export function CategoryIcon({ icon, color }: Props) {
   const Icon = (icon && ICONS[icon]) || Circle;
   return (
-    <span className="category-icon" style={{ background: color ?? "#4b5563" }}>
-      <Icon size={22} color="#fff" strokeWidth={2} />
+    <span
+      className="grid size-10 flex-none place-items-center rounded-full bg-category text-category-foreground"
+      style={color ? { background: color } : undefined}
+    >
+      <Icon size={22} strokeWidth={2} />
     </span>
   );
 }

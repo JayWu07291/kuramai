@@ -4,6 +4,7 @@ import type { Navigate } from "../App";
 import { fetchTransactions, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, today } from "../dates";
 import { CategoryIcon } from "../icons";
+import { Button } from "@/components/ui/button";
 
 export function HomePage({ navigate }: { navigate: Navigate }) {
   const month = monthOf(today());
@@ -17,33 +18,41 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
   }, [month]);
 
   return (
-    <main className="page">
-      <header className="topbar">
-        <h1>{formatMonth(month)}</h1>
+    <main className="page pb-[calc(96px+env(safe-area-inset-bottom))]">
+      <header className="flex h-14 items-center gap-2">
+        <h1 className="flex-1 text-[1.15rem] font-bold">{formatMonth(month)}</h1>
       </header>
 
-      {error && <p className="error">{error}</p>}
-      {transactions?.length === 0 && <p className="empty">這個月還沒有記帳</p>}
+      {error && <p className="text-destructive">{error}</p>}
+      {transactions?.length === 0 && (
+        <p className="mt-12 text-center text-muted-foreground">這個月還沒有記帳</p>
+      )}
 
-      <ul className="tx-list">
+      <ul>
         {transactions?.map((tx) => (
-          <li key={tx.id} className="tx-row">
+          <li key={tx.id} className="flex items-center gap-3 border-b py-2.5">
             <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
-            <div className="tx-main">
-              <span className="tx-item">{tx.item || tx.category.name}</span>
-              <span className="tx-sub">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">{tx.item || tx.category.name}</span>
+              <span className="flex items-center gap-1.5 text-[0.8rem] text-muted-foreground">
                 {formatDate(tx.date)} · {tx.category.name}
-                {tx.status === "pending" && <span className="pending-dot" title="尚未對帳" />}
+                {tx.status === "pending" && (
+                  <span className="size-1.5 rounded-full bg-primary opacity-70" title="尚未對帳" />
+                )}
               </span>
             </div>
-            <span className="tx-amount">−{tx.amount.toLocaleString()}</span>
+            <span className="text-expense tabular-nums">−{tx.amount.toLocaleString()}</span>
           </li>
         ))}
       </ul>
 
-      <button className="fab" aria-label="記一筆" onClick={() => navigate("/new")}>
-        <Plus size={28} />
-      </button>
+      <Button
+        className="fixed right-[max(20px,calc(50vw-260px))] bottom-[calc(24px+env(safe-area-inset-bottom))] size-15 rounded-full shadow-fab"
+        aria-label="記一筆"
+        onClick={() => navigate("/new")}
+      >
+        <Plus className="size-7" />
+      </Button>
     </main>
   );
 }

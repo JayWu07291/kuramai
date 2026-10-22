@@ -1,0 +1,8 @@
+// 只給 shadcn CLI 解析 `@/` 別名用；實際型別檢查走 `tsc -p worker` 和 `tsc -p web`。
+{
+  "files": [],
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["./web/src/*"] }
+  }
+}
