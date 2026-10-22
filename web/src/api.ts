@@ -1,11 +1,12 @@
 import { hc } from "hono/client";
 import type { ErrorBody } from "../../worker/src/errors";
 import type { AppType } from "../../worker/src/index";
-import type { NewExpense } from "../../worker/src/transactions";
+import type { NewTransaction } from "../../worker/src/transactions";
 
 export type { Bootstrap, Category } from "../../worker/src/accounts";
 export type { MonthlySummary } from "../../worker/src/summary";
-export type { NewExpense, Transaction } from "../../worker/src/transactions";
+export type { Tag } from "../../worker/src/tags";
+export type { Kind, NewTransaction, Transaction } from "../../worker/src/transactions";
 
 const client = hc<AppType>(location.origin);
 
@@ -25,5 +26,7 @@ export const fetchTransactions = async (month: string) =>
 export const fetchSummary = async (month: string) =>
   unwrap(await client.api.summary.$get({ query: { month } }));
 
-export const createExpense = async (json: NewExpense) =>
+export const createTransaction = async (json: NewTransaction) =>
   unwrap(await client.api.transactions.$post({ json }));
+
+export const createTag = async (name: string) => unwrap(await client.api.tags.$post({ json: { name } }));

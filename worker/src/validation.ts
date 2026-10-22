@@ -1,5 +1,5 @@
 import { validationError } from "./errors";
-import type { NewExpense } from "./transactions";
+import type { NewTransaction } from "./transactions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -16,12 +16,12 @@ export function isDate(v: unknown): v is string {
   return d.toISOString().slice(0, 10) === v;
 }
 
-export function parseNewTransaction(body: unknown): NewExpense {
+export function parseNewTransaction(body: unknown): NewTransaction {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
-  const { id, kind, date, item, note, categoryId, amount, source = "web" } = body;
+  const { id, kind, date, item, note, categoryId, amount, tagIds = [], source = "web" } = body;
 
   if (typeof id !== "string" || !UUID.test(id)) throw validationError("id 必須是 UUID");
-  if (kind !== "expense") throw validationError("目前只支援支出");
+  if (kind !== "expense" && kind !== "income") throw validationError("目前只支援支出和收入");
   if (!isDate(date)) throw validationError("交易日必須是 YYYY-MM-DD 格式的日期");
   if (typeof item !== "string") throw validationError("品項必須是字串");
   if (note !== undefined && note !== null && typeof note !== "string") {
@@ -33,6 +33,9 @@ export function parseNewTransaction(body: unknown): NewExpense {
   if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) {
     throw validationError("金額必須是大於 0 的整數");
   }
+  if (!Array.isArray(tagIds) || !tagIds.every((t) => typeof t === "number" && Number.isSafeInteger(t))) {
+    throw validationError("標籤必須是標籤 id 的陣列");
+  }
   if (source !== "mobile" && source !== "web") throw validationError("來源必須是 mobile 或 web");
 
   return {
@@ -43,8 +46,20 @@ export function parseNewTransaction(body: unknown): NewExpense {
     note: typeof note === "string" && note.trim() !== "" ? note.trim() : null,
     categoryId,
     amount,
+    tagIds: [...new Set(tagIds as number[])],
     source,
   };
+}
+
+const TAG_NAME_MAX = 30;
+
+/** 新增標籤：名稱去掉前後空白後不能是空的，最多 30 個字。 */
+export function parseNewTag(body: unknown): { name: string } {
+  if (!isRecord(body) || typeof body.name !== "string") throw validationError("標籤名稱必須是字串");
+  const name = body.name.trim();
+  if (name === "") throw validationError("標籤名稱不能是空白");
+  if ([...name].length > TAG_NAME_MAX) throw validationError(`標籤名稱最多 ${TAG_NAME_MAX} 個字`);
+  return { name };
 }
 
 /** YYYY-MM 格式的月份。 */

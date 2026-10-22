@@ -49,6 +49,17 @@ function useBalanceHidden() {
 /** 帶正負號的金額：「−1,234」「+1,234」，0 不加符號。 */
 const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.abs(n).toLocaleString()}`;
 
+/** 收入是正的、支出是負的。 */
+const signedAmount = (tx: Transaction) => (tx.kind === "income" ? tx.amount : -tx.amount);
+
+/** 當天合計：當天的收入減支出。 */
+const dayTotal = (txs: Transaction[]) => txs.reduce((sum, tx) => sum + signedAmount(tx), 0);
+
+/** 交易列和當天合計的金額：收入用 income 加「+」，支出用 expense 加「−」。 */
+const SignedAmount = ({ value }: { value: number }) => (
+  <span className={`tabular-nums ${value > 0 ? "text-income" : value < 0 ? "text-expense" : ""}`}>{formatSigned(value)}</span>
+);
+
 /** 月支出、月收入和中間顯示結餘的甜甜圈圖；點圓圈中間可以隱藏結餘。 */
 function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
   const [hidden, toggleHidden] = useBalanceHidden();
@@ -153,7 +164,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         <PaperCard key={date}>
           <header className="flex justify-between border-b border-rule pt-3 pb-2 text-sm font-semibold">
             <span>{formatDate(date)}</span>
-            <span className="text-expense tabular-nums">−{txs.reduce((sum, tx) => sum + tx.amount, 0).toLocaleString()}</span>
+            <SignedAmount value={dayTotal(txs)} />
           </header>
           <ul>
             {txs.map((tx) => (
@@ -166,7 +177,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                     <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
                   )}
                 </span>
-                <span className="text-expense tabular-nums">−{tx.amount.toLocaleString()}</span>
+                <SignedAmount value={signedAmount(tx)} />
               </li>
             ))}
           </ul>
