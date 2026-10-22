@@ -363,7 +363,7 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
         <div
           ref={dateBar.ref}
           style={dateBar.style}
-          className="flex h-10 items-center justify-between rounded-[14px] bg-card text-sm"
+          className="flex h-11 items-center justify-between rounded-[14px] bg-card text-sm"
         >
           <Button variant="ghost" size="icon" className="h-full w-12 hover:bg-transparent" aria-label="前一天" onClick={() => setDate((d) => shiftDay(d, -1))}>
             <RiArrowLeftSLine className="size-5 text-muted-foreground" />
