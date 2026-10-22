@@ -130,6 +130,8 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
 
   // 還沒載入完的月份不顯示上個月份的資料。
   const shown = data?.summary.month === month ? data : null;
+  // 這個月全部都未對帳時（對帳上線前一定是這樣），每一列都有圓點等於沒有標示，所以只在混有已對帳的交易時才顯示。
+  const showPending = shown?.transactions.some((tx) => tx.status !== "pending") ?? false;
 
   return (
     <main className="page flex flex-col gap-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
@@ -172,7 +174,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                 <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate">{tx.item || tx.category.name}</span>
-                  {tx.status === "pending" && (
+                  {showPending && tx.status === "pending" && (
                     // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
                     <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
                   )}
