@@ -1,4 +1,4 @@
-import { ChevronLeft, Delete } from "lucide-react";
+import { RiArrowLeftSLine, RiDeleteBack2Line } from "@remixicon/react";
 import { useEffect, useState } from "react";
 import type { Navigate } from "../App";
 import { type Bootstrap, createExpense, fetchBootstrap } from "../api";
@@ -72,7 +72,7 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
           aria-label="返回"
           onClick={() => navigate("/")}
         >
-          <ChevronLeft className="size-6.5" />
+          <RiArrowLeftSLine className="size-6.5" />
         </Button>
         <h1 className="flex-1 text-[1.15rem] font-bold">支出</h1>
         <span className="text-muted-foreground">{formatDate(date)}</span>
@@ -117,7 +117,7 @@ export function EntryPage({ navigate }: { navigate: Navigate }) {
               onClick={() => press(key)}
               aria-label={key === "back" ? "退格" : key}
             >
-              {key === "back" ? <Delete className="size-6" /> : key}
+              {key === "back" ? <RiDeleteBack2Line className="size-6" /> : key}
             </Button>
           ))}
           <Button
