@@ -1,5 +1,6 @@
 import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
+import type { ItemPreference } from "./suggestions";
 import type { NewTransaction } from "./transactions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,4 +83,21 @@ export function parseMonth(query: Record<string, string | string[] | undefined>)
     throw validationError("month 必須是 YYYY-MM 格式");
   }
   return { month };
+}
+
+/** 常用品項的查詢：category 是小類的 id。 */
+export function parseSuggestionQuery(query: Record<string, string | string[] | undefined>): { category: number } {
+  const { category } = query;
+  if (typeof category !== "string" || !/^\d+$/.test(category)) throw validationError("category 必須是小類的 id");
+  return { category: Number(category) };
+}
+
+/** 品項偏好：哪個小類底下的哪個品項、要不要隱藏。品項去掉前後空白後不能是空的。 */
+export function parseItemPreference(body: unknown): ItemPreference {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const { categoryId, item, hidden } = body;
+  if (typeof categoryId !== "number" || !Number.isSafeInteger(categoryId)) throw validationError("必須選擇小類");
+  if (typeof item !== "string" || item.trim() === "") throw validationError("品項不能是空白");
+  if (typeof hidden !== "boolean") throw validationError("hidden 必須是 true 或 false");
+  return { categoryId, item: item.trim(), hidden };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CalcKey, press, settle } from "./calculator";
+import { type CalcKey, type Entry, entryAmount, press, pressEntry, settle } from "./calculator";
 
 const type = (...keys: CalcKey[]) => keys.reduce(press, "");
 
@@ -69,5 +69,39 @@ describe("press", () => {
     const nine = Array<CalcKey>(9).fill("9");
     expect(type(...nine, "9")).toBe("999999999");
     expect(type(...nine, "+", "1")).toBe("999999999+1");
+  });
+});
+
+describe("pressEntry：上次金額", () => {
+  const ghost: Entry = { expr: "", last: 177 };
+
+  it("按數字從頭輸入，取代上次金額", () => {
+    expect(pressEntry(ghost, "5")).toEqual({ expr: "5", last: null });
+  });
+
+  it("先按運算符號，接在上次金額後面算", () => {
+    expect(pressEntry(ghost, "+")).toEqual({ expr: "177+", last: null });
+  });
+
+  it.each<CalcKey>(["AC", "back"])("按 %s 清掉上次金額", (key) => {
+    expect(pressEntry(ghost, key)).toEqual({ expr: "", last: null });
+  });
+
+  it("沒有上次金額時和 press 一樣", () => {
+    expect(pressEntry({ expr: "8", last: null }, "7")).toEqual({ expr: "87", last: null });
+  });
+});
+
+describe("entryAmount", () => {
+  it("還沒輸入時用上次金額", () => {
+    expect(entryAmount({ expr: "", last: 177 })).toEqual({ amount: 177, problem: null });
+  });
+
+  it("輸入後用算式的結果", () => {
+    expect(entryAmount({ expr: "5", last: null })).toEqual({ amount: 5, problem: null });
+  });
+
+  it("沒有上次金額也沒輸入時沒有金額", () => {
+    expect(entryAmount({ expr: "", last: null })).toEqual({ amount: null, problem: null });
   });
 });
