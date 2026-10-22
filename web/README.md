@@ -24,6 +24,14 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 - **底部面板一律用 Drawer**（`@/components/ui/drawer`，底層是 Base UI 的 Drawer）。
 - 版面一律用 Tailwind class 寫在組件裡。`styles.css` 只放主題變數和全域必要的樣式（例如 safe area 的 `page` 容器）。
 
+## 離線和安裝
+
+- **同步模組**（`src/sync/sync.ts`）不依賴任何畫面元件。新增交易先寫進 IndexedDB 的 outbox，畫面立刻更新，再依序送到 API；網路錯誤或 5xx 用指數退避（1、2、4⋯⋯最多 60 秒）重試，重送沿用同一個 UUID，伺服器靠它去重。4xx 不重送，從 outbox 移除並跳出提示。
+- **讀取**用 `sync.cached(key, load, show)`：先顯示 IndexedDB 裡上次載入的資料，再向 API 更新；離線時有快取就只顯示快取。首頁、記帳頁的分類和常用品項都走這條路。
+- 整個 App 共用的同步模組在 `src/offline.ts`：打開 App 和重新連線時接著送出，`usePendingTransactions()` 給畫面顯示排隊中的交易和筆數。
+- 修改和刪除交易目前仍直接呼叫 API，離線時會失敗。
+- `vite-plugin-pwa` 產生 service worker（預先快取 App 外殼，`/api` 不快取）和 manifest。圖示在 `public/`。
+
 ## 設計語言：帳本紙
 
 設計方向是 02 帳本紙，完整規則在 Claude Design 的 Ledger 設計系統、`docs/design/options/02-ledger-paper/DESIGN.md` 、記帳頁規格 `docs/design/entry-page.md` 和首頁規格 `docs/design/home-page.md`。寫畫面時記住這幾條：

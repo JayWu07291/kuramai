@@ -1,11 +1,17 @@
-import { RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine } from "@remixicon/react";
+import {
+  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine, RiUploadCloud2Line,
+} from "@remixicon/react";
 import { type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
 import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, shiftMonth, today } from "../dates";
 import { CategoryIcon } from "../icons";
+import { queuedTransactions, sync, useQueuedTransactions } from "../offline";
+import { type MonthData, withQueued } from "../queued";
 import { BalanceDonut } from "@/components/balance-donut";
 import { useSquircle } from "@/components/squircle";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 const HIDE_BALANCE_KEY = "ledger.hideBalance";
@@ -109,24 +115,35 @@ function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
   );
 }
 
-type MonthData = { summary: MonthlySummary; transactions: Transaction[] };
-
 export function HomePage({ navigate }: { navigate: Navigate }) {
   const [month, setMonth] = useState(() => monthOf(today()));
   const [data, setData] = useState<MonthData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const queued = useQueuedTransactions();
 
+  // 先顯示上次載入過的快取（離線時也看得到），再向 API 更新。outbox 有增減（送出了一筆）也重新載入。
   useEffect(() => {
     // 快速連按切換月份時，只採用目前這個月份的回應。
     let current = true;
     setError(null);
-    Promise.all([fetchSummary(month), fetchTransactions(month)])
-      .then(([summary, body]) => current && setData({ summary, transactions: body.transactions }))
+    // 還在排隊的交易在向 API 讀取之前取：讀取途中才送出的那筆，伺服器回傳裡沒有時仍然算進來，不會閃掉。
+    const snapshot = queuedTransactions();
+    const load = async (): Promise<MonthData> => {
+      const [summary, body] = await Promise.all([fetchSummary(month), fetchTransactions(month)]);
+      return { summary, transactions: body.transactions };
+    };
+    sync
+      .cached(`month:${month}`, load, async (d, fromCache) => {
+        const merged = withQueued(d, await snapshot);
+        if (!current) return;
+        // 已經顯示這個月份時，不再用比較舊的快取蓋掉。
+        setData((prev) => (fromCache && prev?.summary.month === month ? prev : merged));
+      })
       .catch((err: Error) => current && setError(err.message));
     return () => {
       current = false;
     };
-  }, [month]);
+  }, [month, queued]);
 
   // 還沒載入完的月份不顯示上個月份的資料。
   const shown = data?.summary.month === month ? data : null;
@@ -146,6 +163,13 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
       </header>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
+
+      {queued.length > 0 && (
+        <Badge variant="secondary" className="h-7 gap-1.5 self-center px-3 font-normal text-muted-foreground" role="status">
+          <RiUploadCloud2Line />
+          {queued.length} 筆等待送出
+        </Badge>
+      )}
 
       <SummaryCard summary={shown?.summary ?? null} />
 
@@ -174,7 +198,12 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                 <button
                   type="button"
                   className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-3 text-left active:bg-muted"
-                  onClick={() => navigate(`/transactions/${tx.id}`)}
+                  onClick={() =>
+                    // 排隊中的交易伺服器上還沒有，進編輯頁會讀不到。
+                    queued.some((q) => q.id === tx.id)
+                      ? toast("這筆還在等待送出，送出後才能修改")
+                      : navigate(`/transactions/${tx.id}`)
+                  }
                 >
                   <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
                   <span className="flex min-w-0 flex-1 items-center gap-2">

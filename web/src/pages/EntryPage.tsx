@@ -7,7 +7,7 @@ import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useStat
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, createTag, createTransaction, deleteTransaction, fetchBootstrap, fetchSuggestions,
+  type Bootstrap, type Category, createTag, deleteTransaction, fetchBootstrap, fetchSuggestions,
   fetchTransaction, type ItemSuggestion, type Kind, type PaymentAccount, setItemHidden, type Source,
   type Suggestions, type Tag, type Transaction, updateTransaction,
 } from "../api";
@@ -19,6 +19,8 @@ import {
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import { CategoryIcon } from "../icons";
+import { sync } from "../offline";
+import { previewOf } from "../queued";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
 import { SquircleRing, useSquircle } from "@/components/squircle";
 import {
@@ -399,11 +401,11 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const closeSheet = () => setSheet(null);
 
   useEffect(() => {
-    Promise.all([fetchBootstrap(), editId ? fetchTransaction(editId) : null])
-      .then(([b, tx]) => {
-        setBootstrap(b);
-        setTags(b.tags);
-        if (tx) {
+    if (editId) {
+      Promise.all([fetchBootstrap(), fetchTransaction(editId)])
+        .then(([b, tx]) => {
+          setBootstrap(b);
+          setTags(b.tags);
           const init = editEntry(tx, b);
           setEditing(tx);
           setCategoryId(init.categoryId);
@@ -414,8 +416,18 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           setEntry({ expr: init.expr, last: null });
           setItem(init.item);
           setPayment(init.payment);
-          return;
-        }
+        })
+        .catch((err: Error) => setError(err.message));
+      return;
+    }
+    // 新增時先用快取的分類和付款帳戶，離線也能記帳；API 的新資料只更新選項，不蓋掉已經帶入的預設值。
+    let initialized = false;
+    sync
+      .cached("bootstrap", fetchBootstrap, (b) => {
+        setBootstrap(b);
+        setTags(b.tags);
+        if (initialized) return;
+        initialized = true;
         // 預設值是全域上次使用的付款帳戶和付款方式，網址參數（Apple Pay 捷徑）再覆蓋。
         const init = initialEntry(location.search, b);
         setKind(init.kind);
@@ -428,8 +440,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
   // 常用品項：換小類時重新讀；讀不到時這一列只有小類名，不擋記帳。
   const reloadSuggestions = (id: number, isCurrent: () => boolean = () => true) =>
-    fetchSuggestions(id)
-      .then((data) => isCurrent() && setSuggested({ categoryId: id, data }))
+    sync
+      .cached(`suggestions:${id}`, () => fetchSuggestions(id), (data) => isCurrent() && setSuggested({ categoryId: id, data }))
       .catch(() => {});
 
   useEffect(() => {
@@ -508,7 +520,17 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     try {
       // 修改時整組欄位都送，沒改到的欄位伺服器不會寫進稽核紀錄。
       if (editing) await updateTransaction(editing.id, { ...fields, version: editing.version });
-      else await createTransaction({ id: crypto.randomUUID(), ...fields });
+      else {
+        // 新增先寫進 outbox 就回首頁，離線也一樣；同步模組在背景用同一個 UUID 送出。
+        const body = { id: crypto.randomUUID(), ...fields };
+        const account = bootstrap?.paymentAccounts.find((a) => a.id === payment.accountId);
+        const preview = previewOf(
+          body,
+          { category, account: { id: payment.accountId, name: account?.name ?? "" }, tags },
+          new Date().toISOString(),
+        );
+        await sync.enqueue({ type: "create", id: body.id, body, preview });
+      }
       navigate("/");
     } catch (err) {
       setError((err as Error).message);
