@@ -8,6 +8,13 @@ export const today = () => {
 
 export const monthOf = (date: string) => date.slice(0, 7);
 
+/** 往前（負數）或往後移動幾個月，YYYY-MM。 */
+export const shiftMonth = (month: string, delta: number) => {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+};
+
 export const formatMonth = (month: string) => {
   const [y, m] = month.split("-");
   return `${y} 年 ${Number(m)} 月`;

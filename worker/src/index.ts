@@ -4,6 +4,7 @@ import { validator } from "hono/validator";
 import { loadBootstrap } from "./accounts";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
+import { loadMonthlySummary } from "./summary";
 import { createTransaction, listTransactionsOfMonth } from "./transactions";
 import { parseMonth, parseNewTransaction } from "./validation";
 
@@ -17,6 +18,11 @@ const app = new Hono<{ Bindings: Bindings }>()
       const { month } = c.req.valid("query");
       return c.json({ transactions: await listTransactionsOfMonth(c.env.DB, month) });
     },
+  )
+  .get(
+    "/summary",
+    validator("query", (query) => parseMonth(query)),
+    async (c) => c.json(await loadMonthlySummary(c.env.DB, c.req.valid("query").month)),
   )
   .post(
     "/transactions",

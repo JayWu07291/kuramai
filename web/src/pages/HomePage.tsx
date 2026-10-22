@@ -1,11 +1,14 @@
-import { RiAddLine, RiBookOpenLine } from "@remixicon/react";
+import { RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine } from "@remixicon/react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Navigate } from "../App";
-import { fetchTransactions, type Transaction } from "../api";
-import { formatDate, formatMonth, monthOf, today } from "../dates";
+import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
+import { formatDate, formatMonth, monthOf, shiftMonth, today } from "../dates";
 import { CategoryIcon } from "../icons";
+import { BalanceDonut } from "@/components/balance-donut";
 import { useSquircle } from "@/components/squircle";
 import { Button } from "@/components/ui/button";
+
+const HIDE_BALANCE_KEY = "ledger.hideBalance";
 
 /** 首頁的白紙卡片：平滑圓角，不加框線和陰影。 */
 function PaperCard({ className, children }: { className?: string; children: ReactNode }) {
@@ -24,26 +27,114 @@ function groupByDate(transactions: Transaction[]) {
   return [...days];
 }
 
+/** 結餘是否隱藏，存在這台裝置上，重新打開 App 後維持原狀。 */
+function useBalanceHidden() {
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(HIDE_BALANCE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(HIDE_BALANCE_KEY, hidden ? "1" : "0");
+    } catch {
+      // 無痕視窗或封鎖網站資料時存不了，只影響下次打開的預設值。
+    }
+  }, [hidden]);
+  return [hidden, () => setHidden((h) => !h)] as const;
+}
+
+/** 帶正負號的金額：「−1,234」「+1,234」，0 不加符號。 */
+const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.abs(n).toLocaleString()}`;
+
+/** 月支出、月收入和中間顯示結餘的甜甜圈圖；點圓圈中間可以隱藏結餘。 */
+function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
+  const [hidden, toggleHidden] = useBalanceHidden();
+  const balance = summary?.balance ?? 0;
+  const EyeIcon = hidden ? RiEyeOffLine : RiEyeLine;
+
+  return (
+    <PaperCard className="flex items-center gap-5 py-4">
+      <div className="relative size-36 flex-none">
+        <BalanceDonut expense={summary?.expense ?? 0} income={summary?.income ?? 0} />
+        <Button
+          variant="ghost"
+          className="absolute inset-3 h-auto flex-col gap-0.5 rounded-full font-normal hover:bg-transparent active:not-aria-[haspopup]:translate-y-0"
+          aria-label={hidden ? "顯示結餘" : "隱藏結餘"}
+          aria-pressed={hidden}
+          onClick={toggleHidden}
+        >
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            結餘 <EyeIcon className="size-3.5" />
+          </span>
+          <span
+            className={`text-[22px] leading-7 tabular-nums ${
+              hidden || balance === 0 ? "" : balance < 0 ? "text-expense" : "text-income"
+            }`}
+          >
+            {!summary ? "—" : hidden ? "••••" : formatSigned(balance)}
+          </span>
+        </Button>
+      </div>
+      <dl className="flex min-w-0 flex-1 flex-col gap-3">
+        <div>
+          <dt className="text-sm text-muted-foreground">月支出</dt>
+          <dd className="truncate text-[22px] leading-7 text-expense tabular-nums">
+            {summary ? formatSigned(-summary.expense) : "—"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-sm text-muted-foreground">月收入</dt>
+          <dd className="truncate text-[22px] leading-7 text-income tabular-nums">
+            {summary ? formatSigned(summary.income) : "—"}
+          </dd>
+        </div>
+      </dl>
+    </PaperCard>
+  );
+}
+
+type MonthData = { summary: MonthlySummary; transactions: Transaction[] };
+
 export function HomePage({ navigate }: { navigate: Navigate }) {
-  const month = monthOf(today());
-  const [transactions, setTransactions] = useState<Transaction[] | null>(null);
+  const [month, setMonth] = useState(() => monthOf(today()));
+  const [data, setData] = useState<MonthData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchTransactions(month)
-      .then((body) => setTransactions(body.transactions))
-      .catch((err: Error) => setError(err.message));
+    // 快速連按切換月份時，只採用目前這個月份的回應。
+    let current = true;
+    setError(null);
+    Promise.all([fetchSummary(month), fetchTransactions(month)])
+      .then(([summary, body]) => current && setData({ summary, transactions: body.transactions }))
+      .catch((err: Error) => current && setError(err.message));
+    return () => {
+      current = false;
+    };
   }, [month]);
+
+  // 還沒載入完的月份不顯示上個月份的資料。
+  const shown = data?.summary.month === month ? data : null;
 
   return (
     <main className="page flex flex-col gap-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
-      <header className="flex h-14 items-end border-b-2 border-foreground pb-2">
-        <h1 className="text-[22px] leading-7 font-semibold">{formatMonth(month)}</h1>
+      <header className="flex h-14 items-center gap-1 border-b-2 border-foreground">
+        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="上個月" onClick={() => setMonth(shiftMonth(month, -1))}>
+          <RiArrowLeftSLine className="size-6.5" />
+        </Button>
+        <h1 className="flex-1 text-center text-[22px] leading-7 font-semibold tabular-nums">{formatMonth(month)}</h1>
+        <Button variant="ghost" size="icon" className="-mr-2 size-11" aria-label="下個月" onClick={() => setMonth(shiftMonth(month, 1))}>
+          <RiArrowRightSLine className="size-6.5" />
+        </Button>
       </header>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      {transactions?.length === 0 && (
+      <SummaryCard summary={shown?.summary ?? null} />
+
+      {shown?.transactions.length === 0 && (
         <PaperCard className="flex flex-col items-center gap-4 py-10 text-center">
           <span className="grid size-14 place-items-center rounded-full bg-secondary text-muted-foreground">
             <RiBookOpenLine className="size-6.5" />
@@ -56,7 +147,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
       )}
 
       {/* 每天一張卡片；每筆只有小類圖示、品項和金額。 */}
-      {transactions && groupByDate(transactions).map(([date, txs]) => (
+      {shown && groupByDate(shown.transactions).map(([date, txs]) => (
         <PaperCard key={date}>
           <header className="flex justify-between border-b border-rule pt-3 pb-2 text-sm font-semibold">
             <span>{formatDate(date)}</span>
