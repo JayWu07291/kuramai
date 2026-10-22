@@ -12,12 +12,18 @@ export type { Kind, NewTransaction, Source, Transaction } from "../../worker/src
 
 const client = hc<AppType>(location.origin);
 
-export class ApiFailure extends Error {}
+/** API 回傳的錯誤；status 讓同步模組分辨要不要重送（4xx 不重送）。 */
+export class ApiFailure extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
 
-async function unwrap<T>(res: { ok: boolean; json(): Promise<T> }): Promise<T> {
-  const body = await res.json();
-  if (!res.ok) throw new ApiFailure((body as ErrorBody).error.message);
-  return body;
+async function unwrap<T>(res: { ok: boolean; status: number; json(): Promise<T> }): Promise<T> {
+  if (res.ok) return res.json();
+  // 5xx 可能不是 JSON（例如 Cloudflare 的錯誤頁），仍要帶著 status 丟出。
+  const body = (await res.json().catch(() => null)) as ErrorBody | null;
+  throw new ApiFailure(body?.error?.message ?? `伺服器錯誤（${res.status}）`, res.status);
 }
 
 export const fetchBootstrap = async () => unwrap(await client.api.bootstrap.$get());

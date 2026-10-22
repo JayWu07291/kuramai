@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { EntryPage } from "./pages/EntryPage";
 import { HomePage } from "./pages/HomePage";
+import { Toaster } from "@/components/ui/sonner";
 
 export type Navigate = (path: string) => void;
 
@@ -20,6 +21,18 @@ export function App() {
 
   // 編輯交易：/transactions/<id>，和記帳頁共用同一個畫面。
   const editId = /^\/transactions\/([^/]+)$/.exec(path)?.[1];
-  if (editId) return <EntryPage key={editId} navigate={navigate} editId={editId} />;
-  return path === "/new" ? <EntryPage navigate={navigate} /> : <HomePage navigate={navigate} />;
+  const page = editId ? (
+    <EntryPage key={editId} navigate={navigate} editId={editId} />
+  ) : path === "/new" ? (
+    <EntryPage navigate={navigate} />
+  ) : (
+    <HomePage navigate={navigate} />
+  );
+  return (
+    <>
+      {page}
+      {/* 背景送出被伺服器拒絕時的提示。 */}
+      <Toaster position="top-center" />
+    </>
+  );
 }
