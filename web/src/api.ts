@@ -3,7 +3,8 @@ import type { ErrorBody } from "../../worker/src/errors";
 import type { AppType } from "../../worker/src/index";
 import type { NewTransaction } from "../../worker/src/transactions";
 
-export type { Bootstrap, Category } from "../../worker/src/accounts";
+export type { Bootstrap, Category, PaymentAccount } from "../../worker/src/accounts";
+export type { PaymentMethod } from "../../worker/src/payment";
 export type { MonthlySummary } from "../../worker/src/summary";
 export type { Tag } from "../../worker/src/tags";
 export type { Kind, NewTransaction, Transaction } from "../../worker/src/transactions";

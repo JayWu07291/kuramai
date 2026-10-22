@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import type { Bootstrap } from "./api";
+import { choosePayment, initialEntry, paymentLabel } from "./entry-params";
+
+const accounts = [
+  { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true },
+  { id: 2, name: "郵局", icon: null, currency: "TWD", isCash: false },
+  { id: 3, name: "玉山綜存", icon: null, currency: "TWD", isCash: false },
+];
+
+const bootstrap: Bootstrap = {
+  expenseGroups: [],
+  incomeCategories: [],
+  paymentAccounts: accounts,
+  paymentDefaults: { expense: { accountId: 3, method: "transfer" }, income: { accountId: 2 } },
+  tags: [],
+};
+
+describe("initialEntry", () => {
+  it("沒有網址參數時，用全域上次使用的付款帳戶和付款方式", () => {
+    expect(initialEntry("", bootstrap)).toEqual({
+      kind: "expense",
+      expr: "",
+      item: "",
+      payment: { accountId: 3, method: "transfer" },
+    });
+  });
+
+  it("帶入 amount、item、account、kind", () => {
+    expect(initialEntry("?amount=177&item=麥當勞&account=郵局&kind=expense", bootstrap)).toEqual({
+      kind: "expense",
+      expr: "177",
+      item: "麥當勞",
+      payment: { accountId: 2, method: "card" },
+    });
+  });
+
+  it("account 也可以是付款帳戶的 id", () => {
+    expect(initialEntry("?account=1", bootstrap).payment).toEqual({ accountId: 1, method: "cash" });
+  });
+
+  it("method 合帳戶的規則時沿用", () => {
+    expect(initialEntry("?account=郵局&method=transfer", bootstrap).payment).toEqual({ accountId: 2, method: "transfer" });
+  });
+
+  it("帳戶和付款方式的組合不合規則時，付款方式改用帳戶允許的第一個", () => {
+    expect(initialEntry("?account=現金&method=card", bootstrap).payment).toEqual({ accountId: 1, method: "cash" });
+    expect(initialEntry("?account=郵局&method=cash", bootstrap).payment).toEqual({ accountId: 2, method: "card" });
+  });
+
+  it("kind=income 時用收入的預設帳戶", () => {
+    expect(initialEntry("?kind=income", bootstrap)).toMatchObject({ kind: "income", payment: { accountId: 2 } });
+  });
+
+  it.each([
+    ["帳戶不存在", "?account=台新&amount=50", { payment: { accountId: 3, method: "transfer" }, expr: "50" }],
+    ["金額不是數字", "?amount=abc&item=麥當勞", { expr: "", item: "麥當勞" }],
+    ["金額是 0", "?amount=0", { expr: "" }],
+    ["金額是負的", "?amount=-5", { expr: "" }],
+    ["金額超過計算機的位數", "?amount=1234567890", { expr: "" }],
+    ["kind 不支援", "?kind=gift", { kind: "expense" }],
+    ["method 不支援", "?method=atm", { payment: { accountId: 3, method: "transfer" } }],
+  ])("%s時忽略該參數，其他參數照常帶入", (_label, search, expected) => {
+    expect(initialEntry(search, bootstrap)).toMatchObject(expected);
+  });
+
+  it("金額去掉開頭多餘的 0，小數照留", () => {
+    expect(initialEntry("?amount=0177", bootstrap).expr).toBe("177");
+    expect(initialEntry("?amount=12.5", bootstrap).expr).toBe("12.5");
+  });
+
+  it("品項去掉前後空白", () => {
+    expect(initialEntry("?item=%20麥當勞%20", bootstrap).item).toBe("麥當勞");
+  });
+
+  it("預設帳戶不在列表裡時，用第一個付款帳戶", () => {
+    const stale = { ...bootstrap, paymentDefaults: { expense: { accountId: 99, method: "card" as const }, income: { accountId: 99 } } };
+    expect(initialEntry("", stale).payment).toEqual({ accountId: 1, method: "cash" });
+  });
+});
+
+describe("choosePayment", () => {
+  it("選現金帳戶時，付款方式自動變成現金", () => {
+    expect(choosePayment(accounts, { accountId: 3, method: "card" }, 1)).toEqual({ accountId: 1, method: "cash" });
+  });
+
+  it("選銀行帳戶時，原本是現金就改成刷卡，原本是轉帳就保留", () => {
+    expect(choosePayment(accounts, { accountId: 1, method: "cash" }, 2)).toEqual({ accountId: 2, method: "card" });
+    expect(choosePayment(accounts, { accountId: 3, method: "transfer" }, 2)).toEqual({ accountId: 2, method: "transfer" });
+  });
+});
+
+describe("paymentLabel", () => {
+  it("銀行帳戶顯示帳戶和付款方式，現金帳戶只顯示帳戶名稱，收入顯示存入哪個帳戶", () => {
+    expect(paymentLabel(accounts, "expense", { accountId: 3, method: "card" })).toBe("玉山綜存・刷卡");
+    expect(paymentLabel(accounts, "expense", { accountId: 1, method: "cash" })).toBe("現金");
+    expect(paymentLabel(accounts, "income", { accountId: 2, method: "card" })).toBe("存入 郵局");
+  });
+});

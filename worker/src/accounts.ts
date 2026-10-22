@@ -1,4 +1,6 @@
+import { fitMethod, type PaymentMethod } from "./payment";
 import { listTags, type Tag } from "./tags";
+import type { Kind } from "./transactions";
 
 export type Category = {
   id: number;
@@ -17,12 +19,21 @@ export type PaymentAccount = {
   name: string;
   icon: string | null;
   currency: string;
+  /** 現金帳戶只能用現金付款；其他付款帳戶是銀行帳戶，只能刷卡或轉帳。 */
+  isCash: boolean;
+};
+
+/** 記帳頁的預設值：支出用上一筆支出的付款帳戶和付款方式，收入用上一筆收入存入的帳戶。 */
+export type PaymentDefaults = {
+  expense: { accountId: number; method: PaymentMethod };
+  income: { accountId: number };
 };
 
 export type Bootstrap = {
   expenseGroups: ExpenseGroup[];
   incomeCategories: Category[];
   paymentAccounts: PaymentAccount[];
+  paymentDefaults: PaymentDefaults;
   tags: Tag[];
 };
 
@@ -31,15 +42,20 @@ type AccountRow = Category & {
   parent_id: number | null;
   is_group: number;
   is_system: number;
+  is_cash: number;
   currency: string;
 };
 
-/** 帳戶樹：大類 → 小類、收入小類、付款帳戶，加上標籤。封存的帳戶不列出。 */
+/** 帳戶樹：大類 → 小類、收入小類、付款帳戶，加上記帳頁的預設值和標籤。封存的帳戶不列出。 */
 export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
-  const tags = await listTags(db);
+  const [tags, expenseDefault, incomeDefault] = await Promise.all([
+    listTags(db),
+    defaultPayment(db, "expense"),
+    defaultPayment(db, "income"),
+  ]);
   const { results } = await db
     .prepare(
-      `SELECT id, type, parent_id, is_group, is_system, name, icon, color, currency
+      `SELECT id, type, parent_id, is_group, is_system, is_cash, name, icon, color, currency
        FROM accounts
        WHERE archived_at IS NULL
        ORDER BY sort_order, id`,
@@ -62,20 +78,55 @@ export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
     incomeCategories: results.filter((r) => r.type === "income").map(category),
     paymentAccounts: results
       .filter((r) => r.type === "asset")
-      .map((r) => ({ id: r.id, name: r.name, icon: r.icon, currency: r.currency })),
+      .map((r) => ({ id: r.id, name: r.name, icon: r.icon, currency: r.currency, isCash: r.is_cash === 1 })),
+    paymentDefaults: {
+      expense: { accountId: expenseDefault.accountId, method: expenseDefault.method },
+      income: { accountId: incomeDefault.accountId },
+    },
     tags,
   };
 }
 
-/** 記帳時預設的付款帳戶：排序第一個、沒有封存的付款帳戶。 */
-export async function firstPaymentAccountId(db: D1Database): Promise<number> {
+/** 沒有封存的付款帳戶；不存在、不是付款帳戶或已封存時回傳 null。 */
+export async function findPaymentAccount(db: D1Database, id: number): Promise<{ id: number; isCash: boolean } | null> {
   const row = await db
+    .prepare("SELECT id, is_cash FROM accounts WHERE id = ? AND type = 'asset' AND archived_at IS NULL")
+    .bind(id)
+    .first<{ id: number; is_cash: number }>();
+  return row && { id: row.id, isCash: row.is_cash === 1 };
+}
+
+/**
+ * 全域上次使用的付款帳戶和付款方式：同種類（支出或收入）最後建立的那一筆交易用的。
+ * 看建立時間不看交易日，補記舊交易也算上次使用。還沒有這種交易或那個帳戶已封存時，
+ * 用排序第一個付款帳戶。付款方式不合帳戶的規則時，改用帳戶允許的第一個。
+ */
+export async function defaultPayment(
+  db: D1Database,
+  kind: Kind,
+): Promise<{ accountId: number; isCash: boolean; method: PaymentMethod }> {
+  const last = await db
     .prepare(
-      `SELECT id FROM accounts
-       WHERE type = 'asset' AND archived_at IS NULL
-       ORDER BY sort_order, id LIMIT 1`,
+      `SELECT a.id, a.is_cash, t.payment_method
+       FROM transactions t
+       JOIN postings p ON p.tx_id = t.id
+       JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
+       WHERE t.kind = ? AND t.deleted_at IS NULL
+       ORDER BY t.created_at DESC, t.rowid DESC LIMIT 1`,
     )
-    .first<{ id: number }>();
-  if (!row) throw new Error("沒有任何付款帳戶");
-  return row.id;
+    .bind(kind)
+    .first<{ id: number; is_cash: number; payment_method: PaymentMethod | null }>();
+  const account =
+    (last && (await findPaymentAccount(db, last.id))) ??
+    (await db
+      .prepare(
+        `SELECT id, is_cash FROM accounts
+         WHERE type = 'asset' AND archived_at IS NULL
+         ORDER BY sort_order, id LIMIT 1`,
+      )
+      .first<{ id: number; is_cash: number }>()
+      .then((row) => row && { id: row.id, isCash: row.is_cash === 1 }));
+  if (!account) throw new Error("沒有任何付款帳戶");
+  const method = account.id === last?.id ? last.payment_method : null;
+  return { accountId: account.id, isCash: account.isCash, method: fitMethod(account.isCash, method) };
 }

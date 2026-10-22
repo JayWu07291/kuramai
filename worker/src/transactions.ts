@@ -1,5 +1,6 @@
-import { firstPaymentAccountId } from "./accounts";
+import { defaultPayment, findPaymentAccount } from "./accounts";
 import { ApiError } from "./errors";
+import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
 import { assertBalanced, expensePostings, incomePostings } from "./postings";
 import { addToMonthlySummary } from "./summary";
 import { assertTagsExist, type Tag, tagsOfTransactions } from "./tags";
@@ -14,6 +15,10 @@ export type NewTransaction = {
   note: string | null;
   categoryId: number;
   amount: number;
+  /** 沒帶時用全域上次使用的付款帳戶。 */
+  paymentAccountId: number | null;
+  /** 只有支出有付款方式。沒帶時用預設值，或帳戶允許的第一個。 */
+  paymentMethod: PaymentMethod | null;
   tagIds: number[];
   source: "mobile" | "web";
 };
@@ -28,6 +33,8 @@ export type Transaction = {
   amount: number;
   category: { id: number; name: string; icon: string | null; color: string | null };
   paymentAccount: { id: number; name: string };
+  /** 支出的付款方式；收入是 null。 */
+  paymentMethod: PaymentMethod | null;
   tags: Tag[];
   status: "pending" | "cleared" | "reconciled" | "void";
   source: "mobile" | "web" | "statement";
@@ -42,6 +49,7 @@ type Row = {
   date: string;
   item: string;
   note: string | null;
+  payment_method: PaymentMethod | null;
   status: Transaction["status"];
   source: Transaction["source"];
   version: number;
@@ -59,7 +67,7 @@ type Row = {
 async function queryTransactions(db: D1Database, where: string, ...binds: unknown[]): Promise<Transaction[]> {
   const { results } = await db
     .prepare(
-      `SELECT t.id, t.kind, t.date, t.item, t.note, t.status, t.source, t.version,
+      `SELECT t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.status, t.source, t.version,
               t.created_at, t.updated_at,
               p.account_id, p.amount,
               a.type AS account_type, a.name AS account_name,
@@ -104,6 +112,7 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
       color: category.account_color,
     },
     paymentAccount: { id: account.account_id, name: account.account_name },
+    paymentMethod: t.payment_method,
     tags,
     status: t.status,
     source: t.source,
@@ -132,6 +141,30 @@ async function assertCategory(db: D1Database, kind: Kind, id: number): Promise<v
   }
 }
 
+/** 決定交易記在哪個付款帳戶、用什麼付款方式，並檢查兩者的組合。 */
+async function resolvePayment(
+  db: D1Database,
+  input: NewTransaction,
+): Promise<{ accountId: number; method: PaymentMethod | null }> {
+  let account: { id: number; isCash: boolean } | null;
+  let fallback: PaymentMethod | null = null;
+  if (input.paymentAccountId === null) {
+    const d = await defaultPayment(db, input.kind);
+    account = { id: d.accountId, isCash: d.isCash };
+    fallback = d.method;
+  } else {
+    account = await findPaymentAccount(db, input.paymentAccountId);
+    if (!account) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "必須選擇一個沒有封存的付款帳戶");
+  }
+  if (input.kind === "income") return { accountId: account.id, method: null };
+
+  const method = input.paymentMethod ?? fitMethod(account.isCash, fallback);
+  if (!allowedMethods(account.isCash).includes(method)) {
+    throw new ApiError(400, "INVALID_PAYMENT_METHOD", `${methodRule(account.isCash)}，不能用${PAYMENT_METHOD_LABELS[method]}`);
+  }
+  return { accountId: account.id, method };
+}
+
 const isDuplicateId = (err: unknown) =>
   err instanceof Error && err.message.includes("UNIQUE constraint failed: transactions.id");
 
@@ -148,8 +181,7 @@ export async function createTransaction(
 
   await assertCategory(db, input.kind, input.categoryId);
   await assertTagsExist(db, input.tagIds);
-  // 這一階段還沒有付款帳戶選單，一律記在第一個付款帳戶。
-  const accountId = await firstPaymentAccountId(db);
+  const { accountId, method } = await resolvePayment(db, input);
   const toPostings = input.kind === "income" ? incomePostings : expensePostings;
   const postings = toPostings(input.categoryId, accountId, input.amount);
   assertBalanced(postings);
@@ -159,10 +191,10 @@ export async function createTransaction(
     await db.batch([
       db
         .prepare(
-          `INSERT INTO transactions (id, kind, date, item, note, source, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO transactions (id, kind, date, item, note, payment_method, source, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(input.id, input.kind, input.date, input.item, input.note, input.source, now, now),
+        .bind(input.id, input.kind, input.date, input.item, input.note, method, input.source, now, now),
       ...postings.map((p) =>
         db
           .prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)")

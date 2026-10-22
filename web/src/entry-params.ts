@@ -1,0 +1,67 @@
+// 記帳頁的初始值：全域上次使用的付款帳戶和付款方式，再用網址參數覆蓋。
+// 網址參數給 Apple Pay 捷徑用：amount、item、account（名稱或 id）、kind、method。
+// 不合法的參數只忽略那一個，不讓整頁壞掉。
+
+import type { Bootstrap, Kind, PaymentAccount } from "./api";
+import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
+
+export type Payment = { accountId: number; method: PaymentMethod };
+
+export type EntryInit = { kind: Kind; expr: string; item: string; payment: Payment };
+
+/** 和計算機一樣最多 9 位數。 */
+const MAX_DIGITS = 9;
+
+function parseAmount(raw: string | null): string {
+  if (raw === null || !/^\d+(\.\d+)?$/.test(raw)) return "";
+  const n = Number(raw);
+  const normalized = String(n);
+  if (n <= 0 || normalized.replace(".", "").length > MAX_DIGITS) return "";
+  return normalized;
+}
+
+const findAccount = (accounts: PaymentAccount[], key: string | null) =>
+  key === null ? undefined : accounts.find((a) => a.name === key) ?? accounts.find((a) => String(a.id) === key);
+
+/** 換付款帳戶：付款方式沿用目前的，不合新帳戶的規則時改用帳戶允許的第一個。 */
+export function choosePayment(accounts: PaymentAccount[], current: Payment, accountId: number): Payment {
+  const account = accounts.find((a) => a.id === accountId);
+  if (!account) return current;
+  return { accountId, method: fitMethod(account.isCash, current.method) };
+}
+
+/**
+ * 帳戶和付款方式：account 預設是這種交易上次用的帳戶（不在列表裡就用第一個），
+ * method 沒帶時，上次支出用的帳戶沿用上次的付款方式；不合帳戶的規則時改用允許的第一個。
+ */
+function resolvePayment(bootstrap: Bootstrap, kind: Kind, account?: PaymentAccount, method?: PaymentMethod): Payment {
+  const { paymentAccounts: accounts, paymentDefaults: defaults } = bootstrap;
+  const chosen = account ?? accounts.find((a) => a.id === defaults[kind].accountId) ?? accounts[0];
+  const fallback = chosen.id === defaults.expense.accountId ? defaults.expense.method : null;
+  return { accountId: chosen.id, method: fitMethod(chosen.isCash, method ?? fallback) };
+}
+
+/** 切換支出、收入時的預設值：全域上次使用的付款帳戶和付款方式。 */
+export const defaultPayment = (bootstrap: Bootstrap, kind: Kind) => resolvePayment(bootstrap, kind);
+
+export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
+  const params = new URLSearchParams(search);
+  const kind: Kind = params.get("kind") === "income" ? "income" : "expense";
+  const rawMethod = params.get("method");
+  const account = findAccount(bootstrap.paymentAccounts, params.get("account"));
+
+  return {
+    kind,
+    expr: parseAmount(params.get("amount")),
+    item: params.get("item")?.trim() ?? "",
+    payment: resolvePayment(bootstrap, kind, account, isPaymentMethod(rawMethod) ? rawMethod : undefined),
+  };
+}
+
+/** 摘要列付款按鈕的文字：現金帳戶只能現金付款，所以只顯示帳戶名稱。 */
+export function paymentLabel(accounts: PaymentAccount[], kind: Kind, payment: Payment): string {
+  const account = accounts.find((a) => a.id === payment.accountId);
+  if (!account) return "付款";
+  if (kind === "income") return `存入 ${account.name}`;
+  return account.isCash ? account.name : `${account.name}・${PAYMENT_METHOD_LABELS[payment.method]}`;
+}
