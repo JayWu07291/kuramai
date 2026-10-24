@@ -237,7 +237,7 @@ export function parseNewAccount(body: unknown): ({ type?: "asset" } & NewPayment
   const { type = "asset" } = body;
   if (type === "asset") return parseNewPaymentAccount(body);
   if (type !== "expense") throw validationError("只能新增付款帳戶（asset）或支出小類（expense）");
-  if (body.parentId === undefined || body.isGroup === true) throw fixedGroup();
+  if (body.parentId === undefined) throw fixedGroup();
   return {
     type,
     parentId: CATEGORY_FIELDS.parentId(body.parentId),

@@ -89,6 +89,7 @@ function AddRow({ onAdd }: { onAdd: () => void }) {
 
 type Editing = { category: ManagedCategory | null; groupId: number };
 
+/** 分類頁：每個大類一張卡片，可以新增、設定、排序和封存小類（設計系統的 CategoryRow）。 */
 export function CategoriesPage({ navigate }: { navigate: Navigate }) {
   const [groups, setGroups] = useState<ManagedGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +112,12 @@ export function CategoriesPage({ navigate }: { navigate: Navigate }) {
   }, []);
   useEffect(() => void load(), [load]);
 
+  /** 改過之後直接向 API 讀，不先顯示快取裡改之前的樣子。 */
+  const reload = () =>
+    fetchCategories()
+      .then((body) => setGroups(body.groups))
+      .catch((err: Error) => setError(err.message));
+
   const archived = groups?.flatMap((g) => g.categories.filter((c) => c.archived).map((c) => ({ c, group: g.name }))) ?? [];
 
   /** 和前一個或後一個交換位置：position 是在大類裡沒封存的一般小類之間的位置。 */
@@ -121,7 +128,7 @@ export function CategoriesPage({ navigate }: { navigate: Navigate }) {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
-      await load();
+      await reload();
       setMoving(false);
     }
   };
@@ -201,7 +208,7 @@ export function CategoriesPage({ navigate }: { navigate: Navigate }) {
         groups={groups ?? []}
         category={editing.category}
         defaultGroupId={editing.groupId}
-        onSaved={() => void load()}
+        onSaved={() => void reload()}
       />
     </main>
   );

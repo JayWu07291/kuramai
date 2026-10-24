@@ -8,7 +8,7 @@ import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
   type Bootstrap, type Category, type CategoryKind, createTag, deviceSource, fetchBootstrap, fetchSuggestions,
-  type ItemSuggestion, type Kind, type NewTransaction, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
+  type ItemSuggestion, type Kind, type ManagedCategory, type NewTransaction, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
   type Transaction,
 } from "../api";
 import {
@@ -115,7 +115,7 @@ function AddCategoryCell({ onClick }: { onClick: () => void }) {
       <span className="grid size-10 place-items-center rounded-full bg-secondary">
         <RiAddLine className="size-5.5" />
       </span>
-      <span>新增分類</span>
+      <span>新增小類</span>
     </Button>
   );
 }
@@ -470,11 +470,22 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const canSave = ready && amount !== null && problem === null && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
 
-  /** 新增的小類：重新讀分類，馬上出現在圖示格裡，並選起來。 */
-  const pickNewCategory = async (id: number) => {
-    await sync.cached("bootstrap", fetchBootstrap, setBootstrap).catch(() => {});
-    setCategoryId(id);
+  /** 新增的小類：先放進它的大類，馬上出現在圖示格裡並選起來，再向 API 重新讀分類。 */
+  const pickNewCategory = (created: ManagedCategory) => {
+    const { groupId, archived: _archived, ...category } = created;
+    setBootstrap((b) =>
+      b && {
+        ...b,
+        expenseGroups: b.expenseGroups.map((g) =>
+          g.id === groupId && !g.categories.some((c) => c.id === category.id)
+            ? { ...g, categories: [...g.categories.filter((c) => !c.isSystem), category, ...g.categories.filter((c) => c.isSystem)] }
+            : g,
+        ),
+      },
+    );
+    setCategoryId(created.id);
     setEntry((e) => ({ ...e, last: null }));
+    void sync.cached("bootstrap", fetchBootstrap, setBootstrap).catch(() => {});
   };
 
   /** 自己打品項或換回小類名時，上次金額就不算數了。 */
@@ -777,7 +788,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
             bootstrap.expenseGroups[0]?.id ??
             0
           }
-          onSaved={(c) => void pickNewCategory(c.id)}
+          onSaved={pickNewCategory}
         />
       )}
 
