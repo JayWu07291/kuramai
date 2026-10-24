@@ -7,17 +7,19 @@ import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useStat
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, createTag, fetchBootstrap, fetchSuggestions, type ItemSuggestion, type Kind,
-  type PaymentAccount, setItemHidden, type Source, type Suggestions, type Tag, type Transaction,
+  type Bootstrap, type Category, type CategoryKind, createTag, fetchBootstrap, fetchSuggestions, type ItemSuggestion,
+  type Kind, type NewTransaction, type PaymentAccount, setItemHidden, type Source, type Suggestions, type Tag,
+  type Transaction,
 } from "../api";
 import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
 } from "../calculator";
 import {
-  choosePayment, defaultPayment, editEntry, initialEntry, type Payment, paymentLabel, suggestedPayment,
+  choosePayment, defaultPayment, defaultTransfer, editEntry, initialEntry, type Payment, paymentLabel, suggestedPayment,
+  type Transfer, transferProblem,
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
-import { CategoryIcon } from "../icons";
+import { CategoryIcon, TransferIcon } from "../icons";
 import { loadTransaction, sync } from "../offline";
 import { editedPreview, previewOf } from "../queued";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
@@ -40,7 +42,7 @@ const KEYS: CalcKey[] = [
   "00", "0", ".", "−",
 ];
 const INK_KEYS: CalcKey[] = [...OPERATORS, "AC", "back"];
-const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"]];
+const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"], ["transfer", "轉帳"]];
 /** 下半部面板和底部面板的上緣圓角。 */
 const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0 };
 
@@ -251,7 +253,7 @@ function TagSheet({ open, onClose, tags, selected, onSelectedChange, onCreated }
 function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
   open: boolean;
   onClose: () => void;
-  kind: Kind;
+  kind: CategoryKind;
   accounts: PaymentAccount[];
   payment: Payment;
   onChange: (payment: Payment) => void;
@@ -299,6 +301,44 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
         )}
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * 轉帳的上方：轉出、轉入兩排帳戶標籤（44px 高），兩邊選同一個帳戶或幣別不同時，下面一行紅字說明。
+ * 說明那一行固定高度，出現或消失都不會讓畫面跳動。
+ */
+function TransferPicker({ accounts, transfer, problem, onChange }: {
+  accounts: PaymentAccount[];
+  transfer: Transfer;
+  problem: string | null;
+  onChange: (transfer: Transfer) => void;
+}) {
+  const sides = [
+    ["fromAccountId", "轉出"],
+    ["toAccountId", "轉入"],
+  ] as const;
+  return (
+    <div className="flex flex-1 flex-col gap-5 overflow-y-auto pt-2 pb-2">
+      {sides.map(([side, label]) => (
+        <section key={side} className="flex flex-col gap-2">
+          <h3 className="text-sm text-muted-foreground">{label}</h3>
+          {/* 單選；再按一次已選的帳戶不會取消選取。 */}
+          <ToggleGroup
+            spacing={1.5}
+            className="w-full flex-wrap"
+            aria-label={`${label}帳戶`}
+            value={[String(transfer[side])]}
+            onValueChange={(value) => value.length > 0 && onChange({ ...transfer, [side]: Number(value[0]) })}
+          >
+            {accounts.map((a) => (
+              <ChoiceToggle key={a.id} value={String(a.id)} on={a.id === transfer[side]} tall>{a.name}</ChoiceToggle>
+            ))}
+          </ToggleGroup>
+        </section>
+      ))}
+      <p className="h-5 text-sm text-destructive" role="alert">{problem}</p>
+    </div>
   );
 }
 
@@ -364,7 +404,8 @@ function DeleteDialog({ open, onOpenChange, tx, deleting, onConfirm }: {
         <AlertDialogHeader>
           <AlertDialogTitle className="text-base font-semibold">刪除這筆交易？</AlertDialogTitle>
           <AlertDialogDescription>
-            {formatDate(tx.date)} {tx.item} {tx.amount.toLocaleString()}，刪除後不會出現在列表和月份彙總裡。
+            {formatDate(tx.date)} {tx.kind === "transfer" ? `${tx.fromAccount.name} → ${tx.toAccount.name}` : tx.item}{" "}
+            {tx.amount.toLocaleString()}，刪除後不會出現在列表和月份彙總裡。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="border-t-0 bg-transparent">
@@ -389,6 +430,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const [tags, setTags] = useState<Tag[]>([]);
   const [tagIds, setTagIds] = useState<number[]>([]);
   const [payment, setPayment] = useState<Payment | null>(null);
+  const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -424,6 +466,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           setEntry({ expr: init.expr, last: null });
           setItem(init.item);
           setPayment(init.payment);
+          setTransfer(init.transfer);
         })
         .catch((err: Error) => setError(err.message));
       return;
@@ -442,6 +485,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         setEntry({ expr: init.expr, last: null });
         setItem(init.item);
         setPayment(init.payment);
+        setTransfer(defaultTransfer(b));
       })
       .catch((err: Error) => setError(err.message));
   }, [editId]);
@@ -473,7 +517,10 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const { amount, problem } = entryAmount(entry);
   // 算式還沒打完時（例如 87+），先顯示前面那段的結果。
   const shown = showLast ? entry.last : settle(dropTrailingOperator(expr)).amount;
-  const canSave = category !== undefined && payment !== null && amount !== null && problem === null && !saving;
+  const isTransfer = kind === "transfer";
+  const transferIssue = bootstrap && transfer ? transferProblem(bootstrap.paymentAccounts, transfer) : null;
+  const ready = isTransfer ? transfer !== null && transferIssue === null : category !== undefined && payment !== null;
+  const canSave = ready && amount !== null && problem === null && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
 
   /** 自己打品項或換回小類名時，上次金額就不算數了。 */
@@ -503,34 +550,41 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     setKind(next);
     setCategoryId(null);
     changeItem("");
-    // 收入和支出的預設帳戶不同（上一筆收入存入的帳戶、上一筆支出的付款帳戶）。
-    if (bootstrap) setPayment(defaultPayment(bootstrap, next));
+    // 收入和支出的預設帳戶不同（上一筆收入存入的帳戶、上一筆支出的付款帳戶）。轉帳的帳戶另外記，切回來還在。
+    if (bootstrap && next !== "transfer") setPayment(defaultPayment(bootstrap, next));
   };
 
-  const save = async () => {
-    if (!canSave || !category || !payment || amount === null) return;
-    setSaving(true);
-    setError(null);
-    const fields = {
+  /** 送出的欄位：轉帳只有轉出、轉入帳戶，支出和收入有小類和付款帳戶。 */
+  const fieldsToSave = (total: number) => {
+    const common = { date, note: note.trim() || null, amount: total, tagIds, source: source() };
+    if (kind === "transfer") {
+      if (!transfer) return null;
+      // 轉帳畫面沒有品項框；編輯時保留原本的品項。
+      return { kind, ...common, item: item.trim(), ...transfer };
+    }
+    if (!category || !payment) return null;
+    return {
       kind,
-      date,
+      ...common,
       // 品項沒填時用小類名（GLOSSARY「品項」）。
       item: item.trim() || category.name,
-      note: note.trim() || null,
       categoryId: category.id,
-      amount,
       paymentAccountId: payment.accountId,
       // 收入沒有付款方式。
       paymentMethod: kind === "expense" ? payment.method : null,
-      tagIds,
-      source: source(),
     };
+  };
+
+  const save = async () => {
+    const fields = canSave && amount !== null ? fieldsToSave(amount) : null;
+    if (!fields) return;
+    setSaving(true);
+    setError(null);
     // 新增和修改都先寫進 outbox 就回首頁，離線也一樣；同步模組在背景送出，新增沿用同一個 UUID。
-    const body = { id: editing?.id ?? crypto.randomUUID(), ...fields };
-    const account = bootstrap?.paymentAccounts.find((a) => a.id === payment.accountId);
+    const body: NewTransaction = { id: editing?.id ?? crypto.randomUUID(), ...fields };
     const preview = previewOf(
       body,
-      { category, account: { id: payment.accountId, name: account?.name ?? "" }, tags },
+      { category, accounts: bootstrap?.paymentAccounts ?? [], tags },
       new Date().toISOString(),
     );
     try {
@@ -570,7 +624,6 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={() => navigate("/")}>
           <RiArrowLeftSLine className="size-6.5" />
         </Button>
-        {/* 轉帳分頁在 #10 加上。 */}
         <Tabs value={kind} onValueChange={(v) => switchKind(v as Kind)} className="mx-auto">
           {/* 分頁的點擊區 44px 高，外觀不變。 */}
           <TabsList variant="line" className="gap-4 p-0 group-data-horizontal/tabs:h-11">
@@ -578,6 +631,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
               <TabsTrigger
                 key={k}
                 value={k}
+                // 轉帳不能改成支出或收入，反過來也不行（伺服器也會拒絕）。
+                disabled={editing !== null && (k === "transfer") !== (editing.kind === "transfer")}
                 className="h-full px-2.5 text-base font-normal text-muted-foreground after:bg-primary data-active:font-semibold data-active:text-primary"
               >
                 {label}
@@ -603,19 +658,25 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
       {error && <p className="pb-2 text-sm text-destructive">{error}</p>}
 
-      {/* 單選；再按一次已選的小類不會取消選取。 */}
-      <ToggleGroup
-        className="grid w-auto flex-1 grid-cols-4 content-start items-stretch gap-1 overflow-y-auto pb-2"
-        value={categoryId === null ? [] : [String(categoryId)]}
-        onValueChange={(value) => {
-          if (value.length === 0) return;
-          setCategoryId(Number(value[0]));
-          // 上次金額屬於原本小類的品項，換小類就不算數。品項留著，網址參數（Apple Pay 捷徑）帶入的品項才不會被清掉。
-          setEntry((e) => ({ ...e, last: null }));
-        }}
-      >
-        {categories.map((c) => <CategoryCell key={c.id} category={c} selected={c.id === categoryId} />)}
-      </ToggleGroup>
+      {isTransfer ? (
+        bootstrap && transfer && (
+          <TransferPicker accounts={bootstrap.paymentAccounts} transfer={transfer} problem={transferIssue} onChange={setTransfer} />
+        )
+      ) : (
+        // 單選；再按一次已選的小類不會取消選取。
+        <ToggleGroup
+          className="grid w-auto flex-1 grid-cols-4 content-start items-stretch gap-1 overflow-y-auto pb-2"
+          value={categoryId === null ? [] : [String(categoryId)]}
+          onValueChange={(value) => {
+            if (value.length === 0) return;
+            setCategoryId(Number(value[0]));
+            // 上次金額屬於原本小類的品項，換小類就不算數。品項留著，網址參數（Apple Pay 捷徑）帶入的品項才不會被清掉。
+            setEntry((e) => ({ ...e, last: null }));
+          }}
+        >
+          {categories.map((c) => <CategoryCell key={c.id} category={c} selected={c.id === categoryId} />)}
+        </ToggleGroup>
+      )}
 
       {/* 下方固定面板：每一列固定高度，任何操作都不改變面板高度（docs/design/entry-page.md）。 */}
       <section
@@ -624,28 +685,35 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         className="-mx-4 flex shrink-0 flex-col gap-2 rounded-t-[24px] bg-secondary px-4 pt-4 pb-[calc(12px+env(safe-area-inset-bottom))]"
       >
         <div className="flex items-center gap-2 border-b border-rule pb-4">
-          {category && <CategoryIcon icon={category.icon} color={category.color} />}
+          {isTransfer ? (
+            <TransferIcon className="bg-card" />
+          ) : (
+            category && <CategoryIcon icon={category.icon} color={category.color} />
+          )}
           <AmountBox
             value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${Math.abs(shown).toLocaleString()}`}
             caption={showLast ? "上次金額" : hasOperator(expr) ? expr : ""}
             problem={problem}
             empty={expr === ""}
           />
-          <PaperInput
-            className="w-[30%] shrink-0"
-            placeholder={category?.name ?? "品項"}
-            aria-label="品項"
-            value={item}
-            onChange={(e) => changeItem(e.currentTarget.value)}
-          />
+          {!isTransfer && (
+            <PaperInput
+              className="w-[30%] shrink-0"
+              placeholder={category?.name ?? "品項"}
+              aria-label="品項"
+              value={item}
+              onChange={(e) => changeItem(e.currentTarget.value)}
+            />
+          )}
         </div>
 
         {/*
           常用品項：第一張永遠是小類名（品項的預設值），換小類時這一列也不會消失。
           接著最多 5 個常用品項，最後是「更多…」。還沒選小類時放一行提示，不留一條空白。
+          轉帳時這一列留空，高度不變；跨幣別的兌換（#14）會在這裡顯示匯率。
         */}
         <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-          {category ? (
+          {isTransfer ? null : category ? (
             <>
               <Chip on={!item.trim()} onClick={() => changeItem("")}>{category.name}</Chip>
               {suggestions?.quick.map((s) => (
@@ -660,7 +728,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
         {/* 摘要列的圖示用次要色，不和文字搶。 */}
         <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&_svg]:text-muted-foreground">
-          {bootstrap && payment && (
+          {bootstrap && payment && !isTransfer && (
             <Chip onClick={() => setSheet("payment")}>
               {kind === "income" ? <RiWallet3Line className="size-4" /> : <RiBankCardLine className="size-4" />}
               {paymentLabel(bootstrap.paymentAccounts, kind, payment)}
@@ -718,7 +786,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         </div>
       </section>
 
-      {bootstrap && payment && (
+      {bootstrap && payment && !isTransfer && (
         <PaymentSheet
           open={sheet === "payment"}
           onClose={closeSheet}

@@ -18,6 +18,14 @@ export function incomePostings(categoryId: number, paymentAccountId: number, amo
   ];
 }
 
+/** 轉帳：轉入帳戶 +金額、轉出帳戶 −金額。兩邊都是付款帳戶，不碰支出和收入小類。 */
+export function transferPostings(fromAccountId: number, toAccountId: number, amount: number): Posting[] {
+  return [
+    { accountId: toAccountId, amount },
+    { accountId: fromAccountId, amount: -amount },
+  ];
+}
+
 /** 寫入前的最後一道檢查：同一筆交易的分錄加總必須為 0，金額必須是整數。 */
 export function assertBalanced(postings: Posting[]): void {
   if (postings.some((p) => !Number.isSafeInteger(p.amount))) {

@@ -2,10 +2,13 @@
 // 網址參數給 Apple Pay 捷徑用：amount、item、account（名稱或 id）、kind、method。
 // 不合法的參數只忽略那一個，不讓整頁壞掉。
 
-import type { Bootstrap, Kind, PaymentAccount, SuggestedPayment, Transaction } from "./api";
+import type { Bootstrap, CategoryKind, Kind, PaymentAccount, SuggestedPayment, Transaction } from "./api";
 import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
 
 export type Payment = { accountId: number; method: PaymentMethod };
+
+/** 轉帳的轉出和轉入帳戶。 */
+export type Transfer = { fromAccountId: number; toAccountId: number };
 
 export type EntryInit = { kind: Kind; expr: string; item: string; payment: Payment };
 
@@ -34,7 +37,7 @@ export function choosePayment(accounts: PaymentAccount[], current: Payment, acco
  * 帳戶和付款方式：account 預設是這種交易上次用的帳戶（不在列表裡就用第一個），
  * method 沒帶時，上次支出用的帳戶沿用上次的付款方式；不合帳戶的規則時改用允許的第一個。
  */
-function resolvePayment(bootstrap: Bootstrap, kind: Kind, account?: PaymentAccount, method?: PaymentMethod): Payment {
+function resolvePayment(bootstrap: Bootstrap, kind: CategoryKind, account?: PaymentAccount, method?: PaymentMethod): Payment {
   const { paymentAccounts: accounts, paymentDefaults: defaults } = bootstrap;
   const chosen = account ?? accounts.find((a) => a.id === defaults[kind].accountId) ?? accounts[0];
   const fallback = chosen.id === defaults.expense.accountId ? defaults.expense.method : null;
@@ -42,11 +45,28 @@ function resolvePayment(bootstrap: Bootstrap, kind: Kind, account?: PaymentAccou
 }
 
 /** 切換支出、收入時的預設值：全域上次使用的付款帳戶和付款方式。 */
-export const defaultPayment = (bootstrap: Bootstrap, kind: Kind) => resolvePayment(bootstrap, kind);
+export const defaultPayment = (bootstrap: Bootstrap, kind: CategoryKind) => resolvePayment(bootstrap, kind);
+
+/** 轉帳的預設值：從上次支出的付款帳戶，轉到排序第一個別的帳戶。 */
+export function defaultTransfer(bootstrap: Bootstrap): Transfer {
+  const { accountId: fromAccountId } = resolvePayment(bootstrap, "expense");
+  const to = bootstrap.paymentAccounts.find((a) => a.id !== fromAccountId) ?? bootstrap.paymentAccounts[0];
+  return { fromAccountId, toAccountId: to.id };
+}
+
+/** 轉帳不能送出的原因，顯示在帳戶標籤下面；可以送出時是 null。規則和伺服器一樣。 */
+export function transferProblem(accounts: PaymentAccount[], { fromAccountId, toAccountId }: Transfer): string | null {
+  if (fromAccountId === toAccountId) return "轉出和轉入不能是同一個帳戶";
+  const from = accounts.find((a) => a.id === fromAccountId);
+  const to = accounts.find((a) => a.id === toAccountId);
+  // 跨幣別的兌換在 #14 做。
+  if (from && to && from.currency !== to.currency) return "兩個帳戶幣別不同，還不支援兌換";
+  return null;
+}
 
 export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
   const params = new URLSearchParams(search);
-  const kind: Kind = params.get("kind") === "income" ? "income" : "expense";
+  const kind: CategoryKind = params.get("kind") === "income" ? "income" : "expense";
   const rawMethod = params.get("method");
   const account = findAccount(bootstrap.paymentAccounts, params.get("account"));
 
@@ -58,28 +78,44 @@ export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
   };
 }
 
-export type EditInit = EntryInit & { categoryId: number; note: string; date: string; tagIds: number[] };
+/** 轉帳沒有小類（categoryId 是 null）；付款和轉帳帳戶兩組都有值，畫面的狀態才不必分兩種。 */
+export type EditInit = EntryInit & {
+  categoryId: number | null;
+  note: string;
+  date: string;
+  tagIds: number[];
+  transfer: Transfer;
+};
 
 /**
  * 編輯交易時的初始值：帶入交易原本的內容。品項就是小類名時（記帳時沒填）留空，和新增時一樣。
  * 收入沒有付款方式，照帳戶的規則補一個，切回支出時才有值。
  */
 export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
+  const common = { expr: String(tx.amount), note: tx.note ?? "", date: tx.date, tagIds: tx.tags.map((t) => t.id) };
+  if (tx.kind === "transfer") {
+    return {
+      ...common,
+      kind: tx.kind,
+      item: tx.item,
+      payment: resolvePayment(bootstrap, "expense"),
+      categoryId: null,
+      transfer: { fromAccountId: tx.fromAccount.id, toAccountId: tx.toAccount.id },
+    };
+  }
   const account = bootstrap.paymentAccounts.find((a) => a.id === tx.paymentAccount.id);
   return {
+    ...common,
     kind: tx.kind,
-    expr: String(tx.amount),
     item: tx.item === tx.category.name ? "" : tx.item,
     payment: resolvePayment(bootstrap, tx.kind, account, tx.paymentMethod ?? undefined),
     categoryId: tx.category.id,
-    note: tx.note ?? "",
-    date: tx.date,
-    tagIds: tx.tags.map((t) => t.id),
+    transfer: defaultTransfer(bootstrap),
   };
 }
 
 /** 摘要列付款按鈕的文字：現金帳戶只能現金付款，所以只顯示帳戶名稱。 */
-export function paymentLabel(accounts: PaymentAccount[], kind: Kind, payment: Payment): string {
+export function paymentLabel(accounts: PaymentAccount[], kind: CategoryKind, payment: Payment): string {
   const account = accounts.find((a) => a.id === payment.accountId);
   if (!account) return "付款";
   if (kind === "income") return `存入 ${account.name}`;
