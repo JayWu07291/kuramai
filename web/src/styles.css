@@ -7,7 +7,7 @@
 /*
  * 主題變數。組件和頁面裡的顏色只能用這裡的變數（Tailwind 色彩名稱如 bg-primary、text-expense），
  * 不能寫死色碼或用 Tailwind 內建色票，規則見 web/README.md。
- * 配色是 02 帳本紙（docs/design/options/02-ledger-paper/DESIGN.md）：:root 是淺色，也是預設；
+ * 配色是帳本紙（每個變數的用途見 Ledger 設計系統的 tokens）：:root 是淺色，也是預設；
  * .dark 是深色。正式的預設主題和自訂配色由 #19 決定。
  */
 :root {

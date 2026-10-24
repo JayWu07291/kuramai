@@ -17,17 +17,16 @@ Every issue is implemented on its own branch and lands on `main` through a PR. N
 - Preserve English for code, identifiers, commands, and technical terms where appropriate.
 
 ## UI design
-The PWA follows the "ledger paper" (帳本紙) design language. Before changing any screen under `web/`, read:
-- `docs/design/entry-page.md`: the entry page spec (fixed-height panel, amount box states, summary row, keypad).
-- `docs/design/home-page.md`: the home page spec (balance card hierarchy, donut, day cards, amount roles).
-- `docs/design/accounts-page.md`: the accounts page spec (account rows, balances, account sheets).
-- `web/README.md`, section 「設計語言：帳本紙」: theme variables, no borders, one solid primary, type scale, tap targets.
-- `docs/design/options/02-ledger-paper/DESIGN.md`: colors, radii, components.
-- `docs/adr/0005-squircle-clip-path.md`: smooth corners via `@/components/squircle`, and why rings are drawn with `SquircleRing`.
+The PWA follows the "ledger paper" (帳本紙) design language. The single source of truth for design rules is the "Ledger" design system on Claude Design: https://claude.ai/artifact/QGDPoYMp9TDNWiGEaYJjsw. The repo keeps no separate design docs.
 
-The local branch `prototype/entry-page-v2` (`/new?variant=A` in dev mode) is the reference for entry page interactions.
+Before changing any screen under `web/`, read the design system with the Artifact tool (`action: "read"`, `paths`):
+- `project/README.md`: principles, colors, type scale, spacing, radii, states, and the layout of each page.
+- `project/components/<Comp>/README.md` for every component and showcase card the screen uses. The showcase cards are the page specs: `EntryPanel` and `Keypad` (entry page), `BalanceCard` and `TransactionRow` (home page), `AccountRow` (accounts page), `ConflictDrawer`.
+- `project/tokens.json` when you need exact token values; they match `web/src/styles.css`.
 
-These repo documents are the source of truth for design rules. The "Ledger" design system on Claude Design is a mirror of `main`, not a source: do not implement from it, and if it disagrees with the repo, follow the repo. When a ticket changes how a screen looks, update the matching `docs/design/*.md` in the same PR; the design system is synced from `main` afterwards.
+Also read `docs/adr/0005-squircle-clip-path.md` for smooth corners via `@/components/squircle` and why rings are drawn with `SquircleRing`. The local branch `prototype/entry-page-v2` (`/new?variant=A` in dev mode) is the reference for entry page interactions.
+
+When a ticket changes how a screen looks, update the matching design system files in the same PR: edit them, publish to the same artifact URL with `files`, then publish `project/design-system.json` with a new `lastChange` (`via` naming the branch or commit). Say in the PR which design system files changed. If you cannot reach the artifact, stop and ask instead of implementing from memory.
 
 `web/src/theme.test.ts` (colors) and `web/src/design.test.ts` (type scale, font weights, pages built from `@/components/paper`) enforce part of these rules. Keep them passing; do not loosen them to get a change through.
 

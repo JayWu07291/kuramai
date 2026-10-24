@@ -35,14 +35,10 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 
 ## 設計語言：帳本紙
 
-設計方向是 02 帳本紙，完整規則在 Claude Design 的 Ledger 設計系統、`docs/design/options/02-ledger-paper/DESIGN.md` 、記帳頁規格 `docs/design/entry-page.md` 和首頁規格 `docs/design/home-page.md`。寫畫面時記住這幾條：
+設計規則只有一個來源：Claude Design 上的 [Ledger 設計系統](https://claude.ai/artifact/QGDPoYMp9TDNWiGEaYJjsw)。設計原則、token、字級、圓角和每個畫面的規格（記帳頁、首頁、帳戶頁）都寫在那裡，repo 不另外放設計文件。
 
-- **區隔靠紙的深淺，不靠框線**：`background`（米白紙）→ `card`（白紙片：數字鍵、標籤、輸入框、卡片）→ `secondary`（略深的紙：記帳頁面板、Drawer）。控制項不加框線，也不用陰影（唯一例外是＋記一筆的 `shadow-fab`）。
-- **只有一個實心主色**：`bg-primary` 實心只給畫面上唯一的主要動作（OK、＋記一筆）。選中狀態用 `bg-accent` 加 `primary` 內框。
-- **字級只用 12／14／16／22／28**，字重只用 400 和 600。輸入框維持 16px。
-- **平滑圓角**：用 `@/components/squircle` 的 `useSquircle(radius)`，把回傳的 `ref` 和 `style` 掛到元素上；圓角 12（標籤、輸入框）、14（數字鍵）、18（小類格、卡片）、24（面板和 Drawer 上緣）。`clip-path` 會裁掉 `border`、`outline` 和 focus ring，選中框和聚焦框改用 `<SquircleRing>` 畫在元素裡面。做法見 ADR-0005。
-- **點擊區至少 44px 高**；記帳頁面板的每一列都是固定高度，任何操作都不能改變面板高度。
-- **日期寫成「10/22 星期四」**（`formatDate`），不用括號。
+- 平滑圓角的做法：用 `@/components/squircle` 的 `useSquircle(radius)`，選中框和聚焦框用 `<SquircleRing>`，理由見 ADR-0005。
+- 帳本紙的共用外觀在 `@/components/paper`（PaperCard、PaperInput、Sheet、SheetAction、ChoiceToggle），頁面先用這些。
 
 ## 顏色：只能用主題變數
 
