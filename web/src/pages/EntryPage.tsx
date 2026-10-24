@@ -605,7 +605,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         </ToggleGroup>
       )}
 
-      {/* 下方固定面板：每一列固定高度，任何操作都不改變面板高度（docs/design/entry-page.md）。 */}
+      {/* 下方固定面板：每一列固定高度，任何操作都不改變面板高度（設計系統的 EntryPanel）。 */}
       <section
         ref={panel.ref}
         style={panel.style}
