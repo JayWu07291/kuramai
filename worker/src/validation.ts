@@ -1,3 +1,5 @@
+import { type CategoryPatch, fixedGroup, type NewCategory } from "./categories";
+import { isCategoryIcon } from "./category-style";
 import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
 import type { NewPaymentAccount, OpeningBalanceInput, PaymentAccountPatch } from "./payment-accounts";
@@ -198,16 +200,92 @@ export function parseNewPaymentAccount(body: unknown): NewPaymentAccount {
   return { name: parseAccountName(name), isCash };
 }
 
+const CATEGORY_NAME_MAX = 12;
+
+function parseCategoryName(v: unknown): string {
+  if (typeof v !== "string") throw validationError("小類名稱必須是字串");
+  const name = v.trim();
+  if (name === "") throw validationError("小類名稱不能是空白");
+  // 記帳頁的圖示格是 4 欄，名稱太長會擠成好幾行。
+  if ([...name].length > CATEGORY_NAME_MAX) throw validationError(`小類名稱最多 ${CATEGORY_NAME_MAX} 個字`);
+  return name;
+}
+
+/** 小類欄位的檢查：每個欄位檢查後回傳整理過的值。 */
+const CATEGORY_FIELDS = {
+  name: parseCategoryName,
+  parentId: (v: unknown) => {
+    if (!isInteger(v)) throw validationError("parentId 必須是大類的 id");
+    return v;
+  },
+  icon: (v: unknown) => {
+    if (!isCategoryIcon(v)) throw validationError("圖示必須是分類管理裡的其中一個");
+    return v;
+  },
+  color: (v: unknown) => {
+    if (typeof v !== "string" || !/^#[0-9a-f]{6}$/i.test(v)) throw validationError("顏色必須是 #rrggbb 格式");
+    return v.toLowerCase();
+  },
+};
+
+/**
+ * 新增帳戶：type 是 expense 時新增支出小類，沒帶時新增付款帳戶。
+ * 大類是固定的：沒有 parentId 的支出帳戶就是大類，不能新增。收入小類的管理還沒做。
+ */
+export function parseNewAccount(body: unknown): ({ type?: "asset" } & NewPaymentAccount) | ({ type: "expense" } & NewCategory) {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const { type = "asset" } = body;
+  if (type === "asset") return parseNewPaymentAccount(body);
+  if (type !== "expense") throw validationError("只能新增付款帳戶（asset）或支出小類（expense）");
+  if (body.parentId === undefined || body.isGroup === true) throw fixedGroup();
+  return {
+    type,
+    parentId: CATEGORY_FIELDS.parentId(body.parentId),
+    name: CATEGORY_FIELDS.name(body.name),
+    icon: CATEGORY_FIELDS.icon(body.icon),
+    color: CATEGORY_FIELDS.color(body.color),
+  };
+}
+
+function parseArchived(v: unknown): boolean {
+  if (typeof v !== "boolean") throw validationError("archived 必須是 true 或 false");
+  return v;
+}
+
 /** 改名或封存付款帳戶：只檢查有帶的欄位。 */
 export function parsePaymentAccountPatch(body: unknown): PaymentAccountPatch {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  if (["parentId", "icon", "color", "position"].some((key) => body[key] !== undefined)) {
+    throw validationError("付款帳戶只能改名稱和封存");
+  }
   const patch: PaymentAccountPatch = {};
   if (body.name !== undefined) patch.name = parseAccountName(body.name);
-  if (body.archived !== undefined) {
-    if (typeof body.archived !== "boolean") throw validationError("archived 必須是 true 或 false");
-    patch.archived = body.archived;
+  if (body.archived !== undefined) patch.archived = parseArchived(body.archived);
+  return patch;
+}
+
+/** 修改支出小類：只檢查有帶的欄位。position 是在大類裡的位置，從 0 開始。 */
+export function parseCategoryPatch(body: unknown): CategoryPatch {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const patch: CategoryPatch = {};
+  for (const key of ["name", "parentId", "icon", "color"] as const) {
+    if (body[key] !== undefined) Object.assign(patch, { [key]: CATEGORY_FIELDS[key](body[key]) });
+  }
+  if (body.archived !== undefined) patch.archived = parseArchived(body.archived);
+  if (body.position !== undefined) {
+    if (!isInteger(body.position) || body.position < 0) throw validationError("position 必須是 0 或正整數");
+    patch.position = body.position;
   }
   return patch;
+}
+
+/**
+ * PATCH /api/accounts/:id 的內容：付款帳戶和支出小類共用這個路徑，要看帳戶的種類才知道哪些欄位能改。
+ * 這裡先留著原始內容，由 parsePaymentAccountPatch 或 parseCategoryPatch 檢查。
+ */
+export function parseAccountPatch(body: unknown): PaymentAccountPatch & CategoryPatch {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  return body as PaymentAccountPatch & CategoryPatch;
 }
 
 /** 期初餘額：整數，可以是 0 或負數；date 是切換日。 */

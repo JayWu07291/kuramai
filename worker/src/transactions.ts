@@ -270,13 +270,14 @@ const insertPostings = (db: D1Database, id: string, postings: Posting[]) =>
 const insertTags = (db: D1Database, id: string, tagIds: number[]) =>
   tagIds.map((tagId) => db.prepare("INSERT INTO transaction_tags (tx_id, tag_id) VALUES (?, ?)").bind(id, tagId));
 
-async function assertCategory(db: D1Database, kind: CategoryKind, id: number): Promise<void> {
+/** 小類：沒有封存，或是交易原本就記在上面。 */
+async function assertCategory(db: D1Database, kind: CategoryKind, id: number, original: Original): Promise<void> {
   const row = await db
     .prepare(
       `SELECT 1 FROM accounts
-       WHERE id = ? AND type = ? AND is_group = 0 AND archived_at IS NULL`,
+       WHERE id = ? AND type = ? AND is_group = 0 AND (archived_at IS NULL OR ?)`,
     )
-    .bind(id, kind)
+    .bind(id, kind, original.accountIds.includes(id) ? 1 : 0)
     .first();
   if (!row) {
     const message = kind === "income" ? "收入必須記在一個收入小類上" : "支出必須記在一個支出小類上";
@@ -285,8 +286,8 @@ async function assertCategory(db: D1Database, kind: CategoryKind, id: number): P
 }
 
 /**
- * 修改交易時原本的樣子：沒帶付款方式時沿用原本的付款方式；原本就記在上面的付款帳戶封存了也可以留著，
- * 封存的付款帳戶上的舊交易才改得了。新增時是 NEW_TRANSACTION。
+ * 修改交易時原本的樣子：沒帶付款方式時沿用原本的付款方式；原本就記在上面的付款帳戶和小類封存了也可以留著，
+ * 封存的付款帳戶和小類上的舊交易才改得了。accountIds 是原本的付款帳戶和小類。新增時是 NEW_TRANSACTION。
  */
 type Original = { method: PaymentMethod | null; accountIds: number[] };
 
@@ -354,7 +355,7 @@ async function prepareWrite(
       after: snapshot(fields),
     };
   } else {
-    await assertCategory(db, fields.kind, fields.categoryId);
+    await assertCategory(db, fields.kind, fields.categoryId, original);
     const { accountId, method } = await resolvePayment(db, fields, original);
     const postings = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
     result = { postings, method, after: snapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method }) };
@@ -453,7 +454,7 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
   const original: Original =
     current.kind === "transfer"
       ? { method: null, accountIds: [current.fromAccount.id, current.toAccount.id] }
-      : { method: current.paymentMethod, accountIds: [current.paymentAccount.id] };
+      : { method: current.paymentMethod, accountIds: [current.paymentAccount.id, current.category.id] };
   const { postings, method, after } = await prepareWrite(db, next, original);
   const before = await storedPostings(db, id);
   const now = new Date().toISOString();
