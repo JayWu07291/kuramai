@@ -8,7 +8,7 @@ Always include a body explaining what changed and why.
 Every issue is implemented on its own branch and lands on `main` through a PR. Never commit issue work directly to `main`.
 1. Start from an up-to-date `main` (`git switch main && git pull`), then create a branch named `<type>/<issue-number>-<short-slug>`, e.g. `feat/12-entry-tags`.
 2. Commit on that branch, push it with `git push -u origin <branch>`, and open a PR with `gh pr create`. Write the PR title and body with the `/pr` skill, and make sure the body contains `Closes #<issue-number>`.
-3. Once checks pass, merge with `gh pr merge <pr> --merge`.
+3. Wait for the `CI` check (`.github/workflows/ci.yml`: typecheck and tests) with `gh pr checks <pr> --watch`. Once it passes, merge with `gh pr merge <pr> --merge`.
 4. Confirm the merge: `gh pr view <pr> --json state,mergedAt` must show `"state":"MERGED"`. Do not delete anything until it does.
 5. Clean up: delete the remote branch (`git push origin --delete <branch>`, skip if GitHub already removed it), then `git switch main && git pull && git branch -d <branch>`.
 
@@ -30,12 +30,12 @@ When a ticket changes how a screen looks, update the matching design system file
 
 `web/src/theme.test.ts` (colors) and `web/src/design.test.ts` (type scale, font weights, pages built from `@/components/paper`) enforce part of these rules. Keep them passing; do not loosen them to get a change through.
 
-After changing a screen, open it in the browser at 402×874 (iPhone 18 Pro) and check it, not just the tests:
+After changing a screen, open it in the browser at 402×874 (iPhone 18 Pro) and check it, not just the tests. Preview with `npm run dev` (API on 8787) plus `npm run dev:web` (Vite with hot reload, proxies `/api` to 8787) and open the Vite URL. `npm run dev` alone serves a built copy with the PWA service worker, which keeps serving the old build after every change. Check:
 - The bottom panel keeps the same height through every interaction (switching category, tabs, currency, typing an expression, adding tags).
 - Font sizes are only 12/14/16/22/28, weights only 400/600, and text contrast is at least 4.5:1.
 - Smooth corners and inner rings render correctly, and tap targets are at least 44px tall.
 
-Then run the `/refactoring-ui` audit on every screen you changed, at 402×874, and fix all P0 and P1 findings before opening the PR. If a finding conflicts with a documented design decision, keep the decision and say so in the PR.
+Then run the `/refactoring-ui:refactoring-ui` audit (Workflow D) on every screen you changed, at 402×874, and fix all P0 and P1 findings before opening the PR. If a finding conflicts with a documented design decision, keep the decision and say so in the PR.
 
 ## Agent skills
 
