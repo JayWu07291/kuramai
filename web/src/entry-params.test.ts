@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bootstrap, Transaction } from "./api";
 import {
-  choosePayment, defaultTransfer, editEntry, initialEntry, paymentLabel, suggestedPayment, transferProblem,
+  categoryChoices, choosePayment, defaultTransfer, editEntry, initialEntry, paymentLabel, suggestedPayment, transferProblem,
 } from "./entry-params";
 
 const accounts = [
@@ -207,5 +207,45 @@ describe("轉帳", () => {
       categoryId: null,
       transfer: { fromAccountId: 2, toAccountId: 1 },
     });
+  });
+});
+
+describe("categoryChoices", () => {
+  const withCategories: Bootstrap = {
+    ...bootstrap,
+    expenseGroups: [
+      {
+        id: 1, name: "飲食", icon: null, color: null,
+        categories: [{ id: 11, name: "午餐", icon: "utensils", color: "#c2703d", isSystem: false }],
+      },
+      {
+        id: 2, name: "其他", icon: null, color: null,
+        categories: [
+          { id: 21, name: "雜項", icon: "ellipsis", color: "#8a8174", isSystem: false },
+          { id: 22, name: "未記錄的現金支出", icon: "wallet", color: "#8a8174", isSystem: true },
+        ],
+      },
+    ],
+    incomeCategories: [{ id: 31, name: "薪資", icon: "briefcase", color: "#5f8a3a" }],
+  };
+
+  it("支出依大類的順序列出小類，系統小類不列出", () => {
+    expect(categoryChoices(withCategories, "expense").map((c) => c.id)).toEqual([11, 21]);
+  });
+
+  it("收入列出收入小類", () => {
+    expect(categoryChoices(withCategories, "income").map((c) => c.id)).toEqual([31]);
+  });
+
+  it("編輯記在封存小類上的舊交易時，那個小類排在最後，還選得到", () => {
+    const archived = { id: 99, name: "舊小類", icon: null, color: "#3f6fa3" };
+
+    expect(categoryChoices(withCategories, "expense", { kind: "expense", category: archived }).map((c) => c.id)).toEqual([
+      11, 21, 99,
+    ]);
+    expect(categoryChoices(withCategories, "income", { kind: "expense", category: archived }).map((c) => c.id)).toEqual([31]);
+    expect(
+      categoryChoices(withCategories, "expense", { kind: "expense", category: { ...archived, id: 11 } }).map((c) => c.id),
+    ).toEqual([11, 21]);
   });
 });

@@ -2,7 +2,7 @@
 // 網址參數給 Apple Pay 捷徑用：amount、item、account（名稱或 id）、kind、method。
 // 不合法的參數只忽略那一個，不讓整頁壞掉。
 
-import type { Bootstrap, CategoryKind, Kind, PaymentAccount, SuggestedPayment, Transaction } from "./api";
+import type { Bootstrap, Category, CategoryKind, Kind, PaymentAccount, SuggestedPayment, Transaction } from "./api";
 import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
 
 export type Payment = { accountId: number; method: PaymentMethod };
@@ -42,6 +42,23 @@ function resolvePayment(bootstrap: Bootstrap, kind: CategoryKind, account?: Paym
   const chosen = account ?? accounts.find((a) => a.id === defaults[kind].accountId) ?? accounts[0];
   const fallback = chosen.id === defaults.expense.accountId ? defaults.expense.method : null;
   return { accountId: chosen.id, method: fitMethod(chosen.isCash, method ?? fallback) };
+}
+
+/**
+ * 記帳頁圖示格的小類：支出依大類的順序，系統小類不列出（它由現金盤點使用）。
+ * 編輯舊交易時，交易原本的小類封存了也要選得到，排在最後；editing 是編輯中交易的種類和小類。
+ */
+export function categoryChoices(
+  bootstrap: Bootstrap,
+  kind: CategoryKind,
+  editing?: { kind: Kind; category: Category },
+): Category[] {
+  const listed =
+    kind === "income"
+      ? bootstrap.incomeCategories
+      : bootstrap.expenseGroups.flatMap((g) => g.categories.filter((c) => !c.isSystem));
+  const original = editing?.kind === kind ? editing.category : undefined;
+  return original && !listed.some((c) => c.id === original.id) ? [...listed, original] : listed;
 }
 
 /** 切換支出、收入時的預設值：全域上次使用的付款帳戶和付款方式。 */

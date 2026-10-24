@@ -74,11 +74,13 @@ export function Sheet({ open, onClose, title, action, children }: {
  * 底部面板裡的一個選項（標籤、付款帳戶、付款方式）：外觀和 Chip 一樣，不能選時變灰。
  * 標籤列因為標籤多，維持 32px；付款帳戶和付款方式用 tall，點擊區 44px。
  */
-export function ChoiceToggle({ value, on, disabled, tall, children }: {
+export function ChoiceToggle({ value, on, disabled, tall, label, children }: {
   value: string;
   on: boolean;
   disabled?: boolean;
   tall?: boolean;
+  /** 只放圖示時的名稱（aria-label）。 */
+  label?: string;
   children: ReactNode;
 }) {
   const sq = useSquircle<HTMLButtonElement>(12);
@@ -88,6 +90,7 @@ export function ChoiceToggle({ value, on, disabled, tall, children }: {
       style={sq.style}
       value={value}
       disabled={disabled}
+      aria-label={label}
       className={cn(
         "relative rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card disabled:opacity-35 aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-primary data-pressed:bg-accent",
         tall ? "h-11" : "h-8",

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import { loadBootstrap } from "./accounts";
+import { createCategory, deleteAccount, expenseKind, fixedGroup, listCategories, updateCategory } from "./categories";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
 import { createPaymentAccount, listBalances, setOpeningBalance, updatePaymentAccount } from "./payment-accounts";
@@ -12,24 +13,43 @@ import {
   createTransaction, deleteTransaction, listTransactionsOfMonth, requireTransaction, updateTransaction,
 } from "./transactions";
 import {
-  parseAccountId, parseItemPreference, parseMonth, parseNewPaymentAccount, parseNewTag, parseNewTransaction,
-  parseOpeningBalance, parsePaymentAccountPatch, parseSuggestionQuery, parseTransactionDelete, parseTransactionPatch,
+  parseAccountId, parseAccountPatch, parseCategoryPatch, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
+  parseNewTransaction, parseOpeningBalance, parsePaymentAccountPatch, parseSuggestionQuery, parseTransactionDelete,
+  parseTransactionPatch,
 } from "./validation";
 
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
   .get("/bootstrap", async (c) => c.json(await loadBootstrap(c.env.DB)))
   .get("/accounts/balances", async (c) => c.json({ accounts: await listBalances(c.env.DB) }))
+  .get("/accounts/categories", async (c) => c.json(await listCategories(c.env.DB)))
   .post(
     "/accounts",
-    validator("json", (body) => parseNewPaymentAccount(body)),
-    async (c) => c.json(await createPaymentAccount(c.env.DB, c.req.valid("json")), 201),
+    validator("json", (body) => parseNewAccount(body)),
+    async (c) => {
+      const input = c.req.valid("json");
+      if (input.type === "expense") return c.json(await createCategory(c.env.DB, input), 201);
+      return c.json(await createPaymentAccount(c.env.DB, input), 201);
+    },
   )
+  // 付款帳戶和支出小類共用這個路徑；大類是固定的，不能修改。
   .patch(
     "/accounts/:id",
     validator("param", (param) => parseAccountId(param)),
-    validator("json", (body) => parsePaymentAccountPatch(body)),
-    async (c) => c.json(await updatePaymentAccount(c.env.DB, c.req.valid("param").id, c.req.valid("json"))),
+    validator("json", (body) => parseAccountPatch(body)),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const body = c.req.valid("json");
+      const kind = await expenseKind(c.env.DB, id);
+      if (kind === "group") throw fixedGroup();
+      if (kind === "category") return c.json(await updateCategory(c.env.DB, id, parseCategoryPatch(body)));
+      return c.json(await updatePaymentAccount(c.env.DB, id, parsePaymentAccountPatch(body)));
+    },
+  )
+  .delete(
+    "/accounts/:id",
+    validator("param", (param) => parseAccountId(param)),
+    async (c) => deleteAccount(c.env.DB, c.req.valid("param").id),
   )
   .put(
     "/accounts/:id/opening-balance",

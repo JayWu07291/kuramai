@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AccountsPage } from "./pages/AccountsPage";
+import { CategoriesPage } from "./pages/CategoriesPage";
 import { EntryPage } from "./pages/EntryPage";
 import { HomePage } from "./pages/HomePage";
 import { ConflictDrawer } from "@/components/conflict-drawer";
@@ -30,6 +31,8 @@ export function App() {
     <EntryPage navigate={navigate} />
   ) : path === "/accounts" ? (
     <AccountsPage navigate={navigate} />
+  ) : path === "/categories" ? (
+    <CategoriesPage navigate={navigate} />
   ) : (
     <HomePage navigate={navigate} />
   );

@@ -1,5 +1,5 @@
 import {
-  RiArrowLeftSLine, RiArrowRightSLine, RiBankCardLine, RiDeleteBack2Line, RiDeleteBinLine, RiPriceTag3Line,
+  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankCardLine, RiDeleteBack2Line, RiDeleteBinLine, RiPriceTag3Line,
   RiStickyNoteLine, RiWallet3Line,
 } from "@remixicon/react";
 import { zhTW } from "date-fns/locale";
@@ -8,14 +8,14 @@ import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
   type Bootstrap, type Category, type CategoryKind, createTag, deviceSource, fetchBootstrap, fetchSuggestions,
-  type ItemSuggestion, type Kind, type NewTransaction, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
+  type ItemSuggestion, type Kind, type ManagedCategory, type NewTransaction, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
   type Transaction,
 } from "../api";
 import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
 } from "../calculator";
 import {
-  choosePayment, defaultPayment, defaultTransfer, editEntry, initialEntry, type Payment, paymentLabel, suggestedPayment,
+  categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, initialEntry, type Payment, paymentLabel, suggestedPayment,
   type Transfer, transferProblem,
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
@@ -23,6 +23,7 @@ import { CategoryIcon, TransferIcon } from "../icons";
 import { loadTransaction, sync } from "../offline";
 import { editedPreview, previewOf } from "../queued";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
+import { CategorySheet } from "@/components/category-sheet";
 import { ChoiceToggle, PaperInput, Sheet, TOP_CORNERS } from "@/components/paper";
 import { SquircleRing, useSquircle } from "@/components/squircle";
 import {
@@ -43,7 +44,7 @@ const KEYS: CalcKey[] = [
 const INK_KEYS: CalcKey[] = [...OPERATORS, "AC", "back"];
 const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"], ["transfer", "轉帳"]];
 
-type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items";
+type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items" | "category";
 
 /** 計算機的鍵和 OK：白紙底、沒有框線、平滑圓角。 */
 function Key({ className, ...props }: ComponentProps<typeof Button>) {
@@ -97,6 +98,25 @@ function CategoryCell({ category, selected }: { category: Category; selected: bo
       <span>{category.name}</span>
       {selected && <SquircleRing shape={sq.shape} className="text-primary" />}
     </ToggleGroupItem>
+  );
+}
+
+/** 支出圖示格的最後一格：直接新增小類。圖示是米色圓底，和彩色的小類分得出來。 */
+function AddCategoryCell({ onClick }: { onClick: () => void }) {
+  const sq = useSquircle<HTMLButtonElement>(18);
+  return (
+    <Button
+      ref={sq.ref}
+      style={sq.style}
+      variant="ghost"
+      className="h-auto flex-col gap-1 rounded-[18px] px-0.5 py-2 text-sm font-normal whitespace-normal text-muted-foreground hover:bg-transparent active:bg-muted"
+      onClick={onClick}
+    >
+      <span className="grid size-10 place-items-center rounded-full bg-secondary">
+        <RiAddLine className="size-5.5" />
+      </span>
+      <span>新增小類</span>
+    </Button>
   );
 }
 
@@ -433,9 +453,9 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   }, [categoryId]);
 
   const categories =
-    kind === "income"
-      ? bootstrap?.incomeCategories ?? []
-      : bootstrap?.expenseGroups.flatMap((g) => g.categories.filter((c) => !c.isSystem)) ?? [];
+    bootstrap && kind !== "transfer"
+      ? categoryChoices(bootstrap, kind, editing && editing.kind !== "transfer" ? editing : undefined)
+      : [];
   const category = categories.find((c) => c.id === categoryId);
   const suggestions = suggested && suggested.categoryId === categoryId ? suggested.data : null;
   const { expr } = entry;
@@ -449,6 +469,24 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const ready = isTransfer ? transfer !== null && transferIssue === null : category !== undefined && payment !== null;
   const canSave = ready && amount !== null && problem === null && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
+
+  /** 新增的小類：先放進它的大類，馬上出現在圖示格裡並選起來，再向 API 重新讀分類。 */
+  const pickNewCategory = (created: ManagedCategory) => {
+    const { groupId, archived: _archived, ...category } = created;
+    setBootstrap((b) =>
+      b && {
+        ...b,
+        expenseGroups: b.expenseGroups.map((g) =>
+          g.id === groupId && !g.categories.some((c) => c.id === category.id)
+            ? { ...g, categories: [...g.categories.filter((c) => !c.isSystem), category, ...g.categories.filter((c) => c.isSystem)] }
+            : g,
+        ),
+      },
+    );
+    setCategoryId(created.id);
+    setEntry((e) => ({ ...e, last: null }));
+    void sync.cached("bootstrap", fetchBootstrap, setBootstrap).catch(() => {});
+  };
 
   /** 自己打品項或換回小類名時，上次金額就不算數了。 */
   const changeItem = (value: string) => {
@@ -602,6 +640,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           }}
         >
           {categories.map((c) => <CategoryCell key={c.id} category={c} selected={c.id === categoryId} />)}
+          {/* 收入小類沒有大類，分類管理還沒涵蓋，只有支出可以新增。 */}
+          {bootstrap && kind === "expense" && <AddCategoryCell onClick={() => setSheet("category")} />}
         </ToggleGroup>
       )}
 
@@ -735,6 +775,22 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         }}
         onHiddenChange={changeHidden}
       />
+
+      {bootstrap && (
+        <CategorySheet
+          open={sheet === "category"}
+          onClose={closeSheet}
+          groups={bootstrap.expenseGroups}
+          category={null}
+          // 預設放在目前選的小類那個大類底下。
+          defaultGroupId={
+            bootstrap.expenseGroups.find((g) => g.categories.some((c) => c.id === categoryId))?.id ??
+            bootstrap.expenseGroups[0]?.id ??
+            0
+          }
+          onSaved={pickNewCategory}
+        />
+      )}
 
       <TagSheet
         open={sheet === "tags"}
