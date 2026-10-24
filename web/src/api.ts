@@ -1,10 +1,12 @@
 import { hc } from "hono/client";
 import type { ErrorBody } from "../../worker/src/errors";
 import type { AppType } from "../../worker/src/index";
+import type { NewPaymentAccount, PaymentAccountPatch } from "../../worker/src/payment-accounts";
 import type { NewTransaction, Source, Transaction, TransactionPatch } from "../../worker/src/transactions";
 
 export type { Bootstrap, Category, PaymentAccount } from "../../worker/src/accounts";
 export type { PaymentMethod } from "../../worker/src/payment";
+export type { AccountBalance } from "../../worker/src/payment-accounts";
 export type { ItemSuggestion, SuggestedPayment, Suggestions } from "../../worker/src/suggestions";
 export type { MonthlySummary } from "../../worker/src/summary";
 export type { Tag } from "../../worker/src/tags";
@@ -13,6 +15,9 @@ export type {
 } from "../../worker/src/transactions";
 
 const client = hc<AppType>(location.origin);
+
+/** 記帳的裝置，也是稽核紀錄的操作者：觸控螢幕算手機。 */
+export const deviceSource = (): Source => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
 
 /**
  * API 回傳的錯誤；status 讓同步模組分辨要不要重送（4xx 不重送）。
@@ -63,3 +68,21 @@ export const fetchSuggestions = async (categoryId: number) =>
 
 export const setItemHidden = async (categoryId: number, item: string, hidden: boolean) =>
   unwrap(await client.api["item-preferences"].$put({ json: { categoryId, item, hidden } }));
+
+/** 帳戶頁：各付款帳戶的餘額，封存的排在最後。 */
+export const fetchBalances = async () => unwrap(await client.api.accounts.balances.$get());
+
+export const createPaymentAccount = async (json: NewPaymentAccount) => unwrap(await client.api.accounts.$post({ json }));
+
+/** 改名、封存或取消封存付款帳戶。 */
+export const updatePaymentAccount = async (id: number, json: PaymentAccountPatch) =>
+  unwrap(await client.api.accounts[":id"].$patch({ param: { id: String(id) }, json }));
+
+/** 設定期初餘額和切換日；再設定一次是修改同一筆。 */
+export const setOpeningBalance = async (id: number, amount: number, date: string) =>
+  unwrap(
+    await client.api.accounts[":id"]["opening-balance"].$put({
+      param: { id: String(id) },
+      json: { amount, date, source: deviceSource() },
+    }),
+  );
