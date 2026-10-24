@@ -27,10 +27,16 @@ The PWA follows the "ledger paper" (帳本紙) design language. Before changing 
 
 The local branch `prototype/entry-page-v2` (`/new?variant=A` in dev mode) is the reference for entry page interactions.
 
+These repo documents are the source of truth for design rules. The "Ledger" design system on Claude Design is a mirror of `main`, not a source: do not implement from it, and if it disagrees with the repo, follow the repo. When a ticket changes how a screen looks, update the matching `docs/design/*.md` in the same PR; the design system is synced from `main` afterwards.
+
+`web/src/theme.test.ts` (colors) and `web/src/design.test.ts` (type scale, font weights, pages built from `@/components/paper`) enforce part of these rules. Keep them passing; do not loosen them to get a change through.
+
 After changing a screen, open it in the browser at 402×874 (iPhone 18 Pro) and check it, not just the tests:
 - The bottom panel keeps the same height through every interaction (switching category, tabs, currency, typing an expression, adding tags).
 - Font sizes are only 12/14/16/22/28, weights only 400/600, and text contrast is at least 4.5:1.
 - Smooth corners and inner rings render correctly, and tap targets are at least 44px tall.
+
+Then run the `/refactoring-ui` audit on every screen you changed, at 402×874, and fix all P0 and P1 findings before opening the PR. If a finding conflicts with a documented design decision, keep the decision and say so in the PR.
 
 ## Agent skills
 

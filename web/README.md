@@ -53,6 +53,10 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 - 唯一例外是小類圖示的顏色：它是 API 帶來的資料，用 inline style 套上。
 - 需要新顏色時，先在 `styles.css` 新增主題變數：`:root`（淺色）和 `.dark`（深色）各給一個值，再到 `@theme inline` 對應成 `--color-*`。
 - `src/theme.test.ts` 會掃描 `src/` 底下的 `.ts`、`.tsx`，出現色碼或內建色票就會失敗。
+- `src/design.test.ts` 會掃描 `src/` 底下的 `.ts`、`.tsx`（shadcn/ui 的 `components/ui/` 除外），檢查帳本紙的其他規則：
+  - 字級只能用 `text-xs`、`text-sm`、`text-base`、`text-[22px]`、`text-[28px]`。
+  - 字重只能用 `font-normal`、`font-semibold`。
+  - `pages/` 不能直接 import `@/components/ui/drawer`、`@/components/ui/input`，要用 `@/components/paper` 的 `Sheet`、`PaperInput`。
 
 ### 主題變數在哪裡改
 
