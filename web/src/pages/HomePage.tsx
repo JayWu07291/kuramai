@@ -7,7 +7,7 @@ import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, shiftMonth, today } from "../dates";
 import { CategoryIcon } from "../icons";
-import { queuedTransactions, sync, useQueuedTransactions } from "../offline";
+import { sync, usePendingChanges } from "../offline";
 import { type MonthData, withQueued } from "../queued";
 import { BalanceDonut } from "@/components/balance-donut";
 import { useSquircle } from "@/components/squircle";
@@ -119,7 +119,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
   const [month, setMonth] = useState(() => monthOf(today()));
   const [data, setData] = useState<MonthData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const queued = useQueuedTransactions();
+  const pending = usePendingChanges();
 
   // 先顯示上次載入過的快取（離線時也看得到），再向 API 更新。outbox 有增減（送出了一筆）也重新載入。
   useEffect(() => {
@@ -127,7 +127,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
     let current = true;
     setError(null);
     // 還在排隊的交易在向 API 讀取之前取：讀取途中才送出的那筆，伺服器回傳裡沒有時仍然算進來，不會閃掉。
-    const snapshot = queuedTransactions();
+    const snapshot = sync.pending();
     const load = async (): Promise<MonthData> => {
       const [summary, body] = await Promise.all([fetchSummary(month), fetchTransactions(month)]);
       return { summary, transactions: body.transactions };
@@ -143,7 +143,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
     return () => {
       current = false;
     };
-  }, [month, queued]);
+  }, [month, pending]);
 
   // 還沒載入完的月份不顯示上個月份的資料。
   const shown = data?.summary.month === month ? data : null;
@@ -164,10 +164,10 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      {queued.length > 0 && (
+      {pending.length > 0 && (
         <Badge variant="secondary" className="h-7 gap-1.5 self-center px-3 font-normal text-muted-foreground" role="status">
           <RiUploadCloud2Line />
-          {queued.length} 筆等待送出
+          {pending.length} 筆等待送出
         </Badge>
       )}
 
@@ -199,10 +199,10 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                   type="button"
                   className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-3 text-left active:bg-muted"
                   onClick={() =>
-                    // 排隊中的交易伺服器上還沒有，進編輯頁會讀不到。
-                    queued.some((q) => q.id === tx.id)
+                    // 排隊中的新增伺服器上還沒有，進編輯頁會讀不到。帶著這一筆過去，離線時編輯頁用它。
+                    pending.some((c) => c.type === "create" && c.id === tx.id)
                       ? toast("這筆還在等待送出，送出後才能修改")
-                      : navigate(`/transactions/${tx.id}`)
+                      : navigate(`/transactions/${tx.id}`, { transaction: tx })
                   }
                 >
                   <CategoryIcon icon={tx.category.icon} color={tx.category.color} />

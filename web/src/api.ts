@@ -1,7 +1,7 @@
 import { hc } from "hono/client";
 import type { ErrorBody } from "../../worker/src/errors";
 import type { AppType } from "../../worker/src/index";
-import type { NewTransaction, Source, TransactionPatch } from "../../worker/src/transactions";
+import type { NewTransaction, Source, Transaction, TransactionPatch } from "../../worker/src/transactions";
 
 export type { Bootstrap, Category, PaymentAccount } from "../../worker/src/accounts";
 export type { PaymentMethod } from "../../worker/src/payment";
@@ -12,9 +12,16 @@ export type { Kind, NewTransaction, Source, Transaction } from "../../worker/src
 
 const client = hc<AppType>(location.origin);
 
-/** API 回傳的錯誤；status 讓同步模組分辨要不要重送（4xx 不重送）。 */
+/**
+ * API 回傳的錯誤；status 讓同步模組分辨要不要重送（4xx 不重送）。
+ * current 是 409 VERSION_CONFLICT 附上的伺服器目前版本，同步模組拿它讓使用者選要保留哪一版。
+ */
 export class ApiFailure extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly current?: Transaction,
+  ) {
     super(message);
   }
 }
@@ -22,8 +29,8 @@ export class ApiFailure extends Error {
 async function unwrap<T>(res: { ok: boolean; status: number; json(): Promise<T> }): Promise<T> {
   if (res.ok) return res.json();
   // 5xx 可能不是 JSON（例如 Cloudflare 的錯誤頁），仍要帶著 status 丟出。
-  const body = (await res.json().catch(() => null)) as ErrorBody | null;
-  throw new ApiFailure(body?.error?.message ?? `伺服器錯誤（${res.status}）`, res.status);
+  const body = (await res.json().catch(() => null)) as (ErrorBody & { current?: Transaction }) | null;
+  throw new ApiFailure(body?.error?.message ?? `伺服器錯誤（${res.status}）`, res.status, body?.current);
 }
 
 export const fetchBootstrap = async () => unwrap(await client.api.bootstrap.$get());
