@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { toast } from "sonner";
-import { type Category, createCategory, type ManagedCategory, updateCategory } from "../api";
+import { type Category, type CategoryKind, createCategory, type ManagedCategory, updateCategory } from "../api";
 import { CategoryIcon, iconOf } from "../icons";
 import { CATEGORY_COLORS, CATEGORY_ICONS, type CategoryIconCode, isCategoryIcon } from "../../../worker/src/category-style";
 import { ChoiceToggle, PaperInput, Sheet, SheetAction } from "@/components/paper";
@@ -53,10 +53,12 @@ const asIcon = (icon: string | null): CategoryIconCode => (isCategoryIcon(icon) 
  * 新增小類（category 是 null）或小類設定：名稱、大類、顏色、圖示；設定時最下面可以封存。
  * 圖示格固定 4 列高、裡面捲動，換大類或顏色時面板高度不變。
  */
-export function CategorySheet({ open, onClose, groups, category, defaultGroupId, onSaved }: {
+export function CategorySheet({ open, onClose, kind, groups, category, defaultGroupId, onSaved }: {
   open: boolean;
+  /** 支出或收入：新增的小類放在這個種類的大類底下。 */
+  kind: CategoryKind;
   onClose: () => void;
-  /** 可以放小類的大類，依排序。 */
+  /** 這個種類可以放小類的大類，依排序。 */
   groups: Category[];
   category: ManagedCategory | null;
   /** 新增時預設的大類。 */
@@ -118,7 +120,7 @@ export function CategorySheet({ open, onClose, groups, category, defaultGroupId,
     const trimmed = name.trim();
     void run(async () => {
       if (!category) {
-        const saved = await createCategory({ parentId: groupId, name: trimmed, icon, color });
+        const saved = await createCategory({ type: kind, parentId: groupId, name: trimmed, icon, color });
         return { saved, message: `新增了「${saved.name}」` };
       }
       // 只送改過的欄位：搬到別的大類時伺服器把它排在新大類的最後。
@@ -166,7 +168,7 @@ export function CategorySheet({ open, onClose, groups, category, defaultGroupId,
             className="flex-1"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="例如：早午餐"
+            placeholder={kind === "income" ? "例如：二手拍賣" : "例如：早午餐"}
             aria-label="名稱"
             maxLength={12}
           />
