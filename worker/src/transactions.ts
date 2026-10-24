@@ -2,49 +2,59 @@ import { defaultPayment, findPaymentAccount } from "./accounts";
 import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
 import { ApiError, validationError } from "./errors";
 import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
-import { assertBalanced, expensePostings, incomePostings, type Posting } from "./postings";
+import { assertBalanced, expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
 import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
 import { assertTagsExist, type Tag, tagsOfTransactions } from "./tags";
 
-export type Kind = "expense" | "income";
+/** 記在小類上的交易種類。 */
+export type CategoryKind = "expense" | "income";
+
+/** 轉帳在使用者自己的兩個付款帳戶之間移動，不算支出也不算收入（GLOSSARY「轉帳」）。 */
+export type Kind = CategoryKind | "transfer";
 
 /** 記帳的裝置：也是稽核紀錄的操作者。 */
 export type Source = "mobile" | "web";
 
-export type NewTransaction = {
+type NewCommon = {
   id: string;
-  kind: Kind;
   date: string;
   item: string;
   note: string | null;
-  categoryId: number;
   amount: number;
-  /** 沒帶時用全域上次使用的付款帳戶。 */
-  paymentAccountId: number | null;
-  /** 只有支出有付款方式。沒帶時用預設值，或帳戶允許的第一個。 */
-  paymentMethod: PaymentMethod | null;
   tagIds: number[];
   source: Source;
 };
 
-/** 使用者可以修改的欄位。 */
-export type TransactionFields = Omit<NewTransaction, "id" | "source">;
+export type NewCategorized = NewCommon & {
+  kind: CategoryKind;
+  categoryId: number;
+  /** 沒帶時用全域上次使用的付款帳戶。 */
+  paymentAccountId: number | null;
+  /** 只有支出有付款方式。沒帶時用預設值，或帳戶允許的第一個。 */
+  paymentMethod: PaymentMethod | null;
+};
+
+/** 同幣別的轉帳；轉出和轉入必須是兩個不同、幣別相同的付款帳戶。 */
+export type NewTransfer = NewCommon & { kind: "transfer"; fromAccountId: number; toAccountId: number };
+
+export type NewTransaction = NewCategorized | NewTransfer;
+
+/** 使用者可以修改的欄位：支出和收入用小類和付款帳戶，轉帳用轉出和轉入帳戶。 */
+export type TransactionFields = Omit<NewCategorized, "id" | "source" | "kind"> &
+  Pick<NewTransfer, "fromAccountId" | "toAccountId"> & { kind: Kind };
 
 /** 修改交易：version 是用戶端看到的版本；只帶要改的欄位。 */
 export type TransactionPatch = Partial<TransactionFields> & { version: number; source: Source };
 
-export type Transaction = {
+type AccountRef = { id: number; name: string };
+
+type TransactionBase = {
   id: string;
-  kind: Kind;
   date: string;
   item: string;
   note: string | null;
-  /** 正的金額；支出或收入由 kind 區分。 */
+  /** 正的金額；支出、收入或轉帳由 kind 區分。 */
   amount: number;
-  category: { id: number; name: string; icon: string | null; color: string | null };
-  paymentAccount: { id: number; name: string };
-  /** 支出的付款方式；收入是 null。 */
-  paymentMethod: PaymentMethod | null;
   tags: Tag[];
   status: "pending" | "cleared" | "reconciled" | "void";
   source: "mobile" | "web" | "statement";
@@ -52,6 +62,18 @@ export type Transaction = {
   createdAt: string;
   updatedAt: string;
 };
+
+export type CategorizedTransaction = TransactionBase & {
+  kind: CategoryKind;
+  category: { id: number; name: string; icon: string | null; color: string | null };
+  paymentAccount: AccountRef;
+  /** 支出的付款方式；收入是 null。 */
+  paymentMethod: PaymentMethod | null;
+};
+
+export type TransferTransaction = TransactionBase & { kind: "transfer"; fromAccount: AccountRef; toAccount: AccountRef };
+
+export type Transaction = CategorizedTransaction | TransferTransaction;
 
 type Row = {
   id: string;
@@ -103,16 +125,37 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
 
 function toTransaction(rows: Row[], tags: Tag[]): Transaction {
   const t = rows[0];
+  const base = {
+    id: t.id,
+    date: t.date,
+    item: t.item,
+    note: t.note,
+    tags,
+    status: t.status,
+    source: t.source,
+    version: t.version,
+    createdAt: t.created_at,
+    updatedAt: t.updated_at,
+  };
+  if (t.kind === "transfer") {
+    const to = rows.find((r) => r.account_type === "asset" && r.amount > 0);
+    const from = rows.find((r) => r.account_type === "asset" && r.amount < 0);
+    if (!to || !from) throw new Error(`轉帳 ${t.id} 的分錄不完整`);
+    return {
+      ...base,
+      kind: "transfer",
+      amount: to.amount,
+      fromAccount: { id: from.account_id, name: from.account_name },
+      toAccount: { id: to.account_id, name: to.account_name },
+    };
+  }
   // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類。
   const category = rows.find((r) => r.account_type === t.kind);
   const account = rows.find((r) => r.account_type === "asset");
   if (!category || !account) throw new Error(`交易 ${t.id} 的分錄不完整`);
   return {
-    id: t.id,
+    ...base,
     kind: t.kind,
-    date: t.date,
-    item: t.item,
-    note: t.note,
     // 收入記在收入小類上是負的。
     amount: Math.abs(category.amount),
     category: {
@@ -123,12 +166,6 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     },
     paymentAccount: { id: account.account_id, name: account.account_name },
     paymentMethod: t.payment_method,
-    tags,
-    status: t.status,
-    source: t.source,
-    version: t.version,
-    createdAt: t.created_at,
-    updatedAt: t.updated_at,
   };
 }
 
@@ -189,26 +226,35 @@ async function storedPostings(db: D1Database, id: string): Promise<Posting[]> {
   return results;
 }
 
+export const TRANSFER_HAS_NO_CATEGORY = "轉帳沒有小類、付款帳戶和付款方式，請改用轉出和轉入帳戶";
+export const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶";
+
+/** 寫入一筆交易需要的完整欄位（新增時的請求、修改時合併後的結果）。 */
+type Fields = Omit<NewCategorized, "id" | "source"> | Omit<NewTransfer, "id" | "source">;
+
 /** 稽核紀錄比對的欄位。標籤依 id 排序，換順序不算修改。 */
-function snapshot(fields: AuditSnapshot): AuditSnapshot {
+function snapshot(fields: AuditSnapshot & { tagIds: number[] }): AuditSnapshot {
   return { ...fields, tagIds: [...fields.tagIds].sort((a, b) => a - b) };
 }
 
-const snapshotOf = (tx: Transaction) =>
-  snapshot({
+function snapshotOf(tx: Transaction): AuditSnapshot {
+  const common = { date: tx.date, item: tx.item, note: tx.note };
+  const tagIds = tx.tags.map((t) => t.id);
+  if (tx.kind === "transfer") {
+    return snapshot({
+      kind: tx.kind, ...common, amount: tx.amount, fromAccountId: tx.fromAccount.id, toAccountId: tx.toAccount.id, tagIds,
+    });
+  }
+  return snapshot({
     kind: tx.kind,
-    date: tx.date,
-    item: tx.item,
-    note: tx.note,
+    ...common,
     categoryId: tx.category.id,
     amount: tx.amount,
     paymentAccountId: tx.paymentAccount.id,
     paymentMethod: tx.paymentMethod,
-    tagIds: tx.tags.map((t) => t.id),
+    tagIds,
   });
-
-const newPostings = (kind: Kind, categoryId: number, accountId: number, amount: number) =>
-  (kind === "income" ? incomePostings : expensePostings)(categoryId, accountId, amount);
+}
 
 const insertPostings = (db: D1Database, id: string, postings: Posting[]) =>
   postings.map((p) =>
@@ -218,7 +264,7 @@ const insertPostings = (db: D1Database, id: string, postings: Posting[]) =>
 const insertTags = (db: D1Database, id: string, tagIds: number[]) =>
   tagIds.map((tagId) => db.prepare("INSERT INTO transaction_tags (tx_id, tag_id) VALUES (?, ?)").bind(id, tagId));
 
-async function assertCategory(db: D1Database, kind: Kind, id: number): Promise<void> {
+async function assertCategory(db: D1Database, kind: CategoryKind, id: number): Promise<void> {
   const row = await db
     .prepare(
       `SELECT 1 FROM accounts
@@ -232,13 +278,27 @@ async function assertCategory(db: D1Database, kind: Kind, id: number): Promise<v
   }
 }
 
+/** 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶、幣別相同（跨幣別的兌換在 #14 做）。 */
+async function assertTransferAccounts(db: D1Database, fromId: number, toId: number): Promise<void> {
+  if (fromId === toId) throw new ApiError(400, "SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶");
+  const [from, to] = await Promise.all([findPaymentAccount(db, fromId), findPaymentAccount(db, toId)]);
+  if (!from || !to) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "轉出和轉入都必須是沒有封存的付款帳戶");
+  if (from.currency !== to.currency) {
+    throw new ApiError(
+      400,
+      "CURRENCY_MISMATCH",
+      `轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，還不支援不同幣別之間的兌換`,
+    );
+  }
+}
+
 /**
  * 決定交易記在哪個付款帳戶、用什麼付款方式，並檢查兩者的組合。
  * 沒帶付款方式時用 keep（修改時是原本的付款方式），不合帳戶的規則時改用帳戶允許的第一個。
  */
 async function resolvePayment(
   db: D1Database,
-  input: Pick<NewTransaction, "kind" | "paymentAccountId" | "paymentMethod">,
+  input: Pick<NewCategorized, "kind" | "paymentAccountId" | "paymentMethod">,
   keep: PaymentMethod | null = null,
 ): Promise<{ accountId: number; method: PaymentMethod | null }> {
   let account: { id: number; isCash: boolean } | null;
@@ -260,6 +320,69 @@ async function resolvePayment(
   return { accountId: account.id, method };
 }
 
+/**
+ * 檢查欄位並算出要寫入的分錄、付款方式和稽核紀錄的欄位。keep 是修改時原本的付款方式，
+ * 沒帶付款方式時沿用。
+ */
+async function prepareWrite(
+  db: D1Database,
+  fields: Fields,
+  keep: PaymentMethod | null = null,
+): Promise<{ postings: Posting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
+  await assertTagsExist(db, fields.tagIds);
+  let result: { postings: Posting[]; method: PaymentMethod | null; after: AuditSnapshot };
+  if (fields.kind === "transfer") {
+    await assertTransferAccounts(db, fields.fromAccountId, fields.toAccountId);
+    result = {
+      postings: transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount),
+      method: null,
+      after: snapshot(fields),
+    };
+  } else {
+    await assertCategory(db, fields.kind, fields.categoryId);
+    const { accountId, method } = await resolvePayment(db, fields, keep);
+    const postings = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
+    result = { postings, method, after: snapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method }) };
+  }
+  assertBalanced(result.postings);
+  return result;
+}
+
+/** 修改後的完整欄位：沒帶的欄位維持原本的值。轉帳和支出、收入之間不能互換。 */
+function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
+  const kind = patch.kind ?? current.kind;
+  const kindChanged = () => validationError("轉帳不能改成支出或收入，支出和收入也不能改成轉帳");
+  const common = {
+    date: patch.date ?? current.date,
+    item: patch.item ?? current.item,
+    note: patch.note !== undefined ? patch.note : current.note,
+    amount: patch.amount ?? current.amount,
+    tagIds: patch.tagIds ?? current.tags.map((t) => t.id),
+  };
+  if (current.kind === "transfer") {
+    if (kind !== "transfer") throw kindChanged();
+    if (patch.categoryId !== undefined || patch.paymentAccountId !== undefined || patch.paymentMethod !== undefined) {
+      throw validationError(TRANSFER_HAS_NO_CATEGORY);
+    }
+    return {
+      kind: "transfer",
+      ...common,
+      fromAccountId: patch.fromAccountId ?? current.fromAccount.id,
+      toAccountId: patch.toAccountId ?? current.toAccount.id,
+    };
+  }
+  if (kind === "transfer") throw kindChanged();
+  if (patch.fromAccountId !== undefined || patch.toAccountId !== undefined) throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
+  if (kind === "income" && patch.paymentMethod != null) throw validationError("收入沒有付款方式");
+  return {
+    kind,
+    ...common,
+    categoryId: patch.categoryId ?? current.category.id,
+    paymentAccountId: patch.paymentAccountId ?? current.paymentAccount.id,
+    paymentMethod: patch.paymentMethod ?? null,
+  };
+}
+
 const isDuplicateId = (err: unknown) =>
   err instanceof Error && err.message.includes("UNIQUE constraint failed: transactions.id");
 
@@ -274,14 +397,9 @@ export async function createTransaction(
   const existing = await getTransaction(db, input.id);
   if (existing) return { transaction: existing, created: false };
 
-  await assertCategory(db, input.kind, input.categoryId);
-  await assertTagsExist(db, input.tagIds);
-  const { accountId, method } = await resolvePayment(db, input);
-  const postings = newPostings(input.kind, input.categoryId, accountId, input.amount);
-  assertBalanced(postings);
-  const now = new Date().toISOString();
   const { id: _id, source: _source, ...fields } = input;
-  const after = snapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method });
+  const { postings, method, after } = await prepareWrite(db, fields);
+  const now = new Date().toISOString();
 
   try {
     await db.batch([
@@ -316,30 +434,8 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
   const current = await requireTransaction(db, id);
   if (current.version !== patch.version) throw new VersionConflict(current);
 
-  const kind = patch.kind ?? current.kind;
-  if (kind === "income" && patch.paymentMethod != null) throw validationError("收入沒有付款方式");
-  const categoryId = patch.categoryId ?? current.category.id;
-  const tagIds = patch.tagIds ?? current.tags.map((t) => t.id);
-  await assertCategory(db, kind, categoryId);
-  await assertTagsExist(db, tagIds);
-  const { accountId, method } = await resolvePayment(
-    db,
-    { kind, paymentAccountId: patch.paymentAccountId ?? current.paymentAccount.id, paymentMethod: patch.paymentMethod ?? null },
-    current.paymentMethod,
-  );
-  const next = snapshot({
-    kind,
-    date: patch.date ?? current.date,
-    item: patch.item ?? current.item,
-    note: patch.note !== undefined ? patch.note : current.note,
-    categoryId,
-    amount: patch.amount ?? current.amount,
-    paymentAccountId: accountId,
-    paymentMethod: method,
-    tagIds,
-  });
-  const postings = newPostings(kind, categoryId, accountId, next.amount);
-  assertBalanced(postings);
+  const next = patchedFields(current, patch);
+  const { postings, method, after } = await prepareWrite(db, next, current.kind === "transfer" ? null : current.paymentMethod);
   const before = await storedPostings(db, id);
   const now = new Date().toISOString();
 
@@ -352,14 +448,14 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
            SET kind = ?, date = ?, item = ?, note = ?, payment_method = ?, version = version + 1, updated_at = ?
            WHERE id = ? AND version = ?`,
         )
-        .bind(kind, next.date, next.item, next.note, method, now, id, patch.version),
+        .bind(next.kind, next.date, next.item, next.note, method, now, id, patch.version),
       db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(id),
       ...insertPostings(db, id, postings),
       db.prepare("DELETE FROM transaction_tags WHERE tx_id = ?").bind(id),
-      ...insertTags(db, id, tagIds),
+      ...insertTags(db, id, next.tagIds),
       ...removeFromMonthlySummary(db, current.date, before),
       ...addToMonthlySummary(db, next.date, postings),
-      ...auditChanges(db, id, snapshotOf(current), next, "修改", patch.source, now),
+      ...auditChanges(db, id, snapshotOf(current), after, "修改", patch.source, now),
     ]);
   } catch (err) {
     throw await conflictOr(db, id, err);

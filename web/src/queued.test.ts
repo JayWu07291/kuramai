@@ -4,7 +4,7 @@ import type { NewTransaction, Transaction } from "../../worker/src/transactions"
 import { editedPreview, previewOf, withQueued } from "./queued";
 import type { Change } from "./sync/sync";
 
-const tx = (id: string, date: string, kind: "expense" | "income", amount: number) =>
+const tx = (id: string, date: string, kind: Transaction["kind"], amount: number) =>
   ({ id, date, kind, amount }) as Transaction;
 const summary = (expense: number, income: number): MonthlySummary => ({
   month: "2026-10",
@@ -59,6 +59,15 @@ describe("withQueued", () => {
     expect(merged.summary).toEqual(summary(0, 5));
   });
 
+  it("排隊中的轉帳出現在列表，但不算進月支出和月收入", () => {
+    const data = { summary: summary(60, 0), transactions: [tx("a", "2026-10-20", "expense", 60)] };
+
+    const merged = withQueued(data, [created(tx("t", "2026-10-21", "transfer", 3000))]);
+
+    expect(merged.transactions.map((t) => t.id)).toEqual(["t", "a"]);
+    expect(merged.summary).toEqual(summary(60, 0));
+  });
+
   it("排隊中的刪除先從列表和月結餘拿掉；同一筆改了又刪，以最後一次為準", () => {
     const data = { summary: summary(100, 0), transactions: [tx("a", "2026-10-20", "expense", 60), tx("b", "2026-10-05", "expense", 40)] };
 
@@ -96,7 +105,7 @@ describe("previewOf", () => {
     const category = { id: 2, name: "午餐", icon: "restaurant", color: "#c96" };
     const tags = [{ id: 7, name: "非必要" }, { id: 8, name: "旅行" }];
 
-    const preview = previewOf(body, { category, account: { id: 5, name: "玉山" }, tags }, "2026-10-22T04:00:00.000Z");
+    const preview = previewOf(body, { category, accounts: [{ id: 5, name: "玉山" }], tags }, "2026-10-22T04:00:00.000Z");
 
     expect(preview).toEqual({
       id: "a",
@@ -110,6 +119,41 @@ describe("previewOf", () => {
       paymentMethod: "card",
       tags: [{ id: 7, name: "非必要" }],
       // 新交易在伺服器上也是未對帳。
+      status: "pending",
+      source: "mobile",
+      version: 0,
+      createdAt: "2026-10-22T04:00:00.000Z",
+      updatedAt: "2026-10-22T04:00:00.000Z",
+    });
+  });
+
+  it("轉帳用轉出和轉入帳戶的名稱，沒有小類和付款方式", () => {
+    const body: NewTransaction = {
+      id: "t",
+      kind: "transfer",
+      date: "2026-10-22",
+      item: "",
+      note: null,
+      amount: 3000,
+      fromAccountId: 2,
+      toAccountId: 1,
+      tagIds: [],
+      source: "mobile",
+    };
+    const accounts = [{ id: 1, name: "現金" }, { id: 2, name: "郵局" }];
+
+    const preview = previewOf(body, { accounts, tags: [] }, "2026-10-22T04:00:00.000Z");
+
+    expect(preview).toEqual({
+      id: "t",
+      kind: "transfer",
+      date: "2026-10-22",
+      item: "",
+      note: null,
+      amount: 3000,
+      fromAccount: { id: 2, name: "郵局" },
+      toAccount: { id: 1, name: "現金" },
+      tags: [],
       status: "pending",
       source: "mobile",
       version: 0,

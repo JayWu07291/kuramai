@@ -48,3 +48,15 @@ export function expense(overrides: Record<string, unknown> = {}) {
 export function income(overrides: Record<string, unknown> = {}) {
   return expense({ kind: "income", item: "十月薪水", amount: 30000, ...overrides });
 }
+
+export function transfer(overrides: Record<string, unknown> = {}) {
+  return {
+    id: crypto.randomUUID(),
+    kind: "transfer",
+    date: "2026-10-20",
+    item: "",
+    amount: 3000,
+    source: "web",
+    ...overrides,
+  };
+}

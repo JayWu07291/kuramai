@@ -11,13 +11,25 @@ const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomL
 
 type Row = { label: string; value: string };
 
-/** 並排比較的欄位；金額帶正負號，沒有的值寫「—」。 */
+/**
+ * 並排比較的欄位；支出、收入的金額帶正負號，轉帳不帶，沒有的值寫「—」。
+ * 轉帳不能改成支出或收入，所以兩版的欄位一定對得上。
+ */
 const rowsOf = (tx: Transaction): Row[] => [
   { label: "日期", value: formatDate(tx.date) },
-  { label: "品項", value: tx.item || tx.category.name },
-  { label: "金額", value: `${tx.kind === "income" ? "+" : "−"}${tx.amount.toLocaleString()}` },
-  { label: "小類", value: tx.category.name },
-  { label: "帳戶", value: tx.paymentAccount.name },
+  ...(tx.kind === "transfer"
+    ? [
+      { label: "品項", value: tx.item || "轉帳" },
+      { label: "金額", value: tx.amount.toLocaleString() },
+      { label: "轉出", value: tx.fromAccount.name },
+      { label: "轉入", value: tx.toAccount.name },
+    ]
+    : [
+      { label: "品項", value: tx.item || tx.category.name },
+      { label: "金額", value: `${tx.kind === "income" ? "+" : "−"}${tx.amount.toLocaleString()}` },
+      { label: "小類", value: tx.category.name },
+      { label: "帳戶", value: tx.paymentAccount.name },
+    ]),
   { label: "備註", value: tx.note ?? "—" },
   { label: "標籤", value: tx.tags.length ? tx.tags.map((t) => `#${t.name}`).join(" ") : "—" },
 ];

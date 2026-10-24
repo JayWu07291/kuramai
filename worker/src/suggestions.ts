@@ -1,7 +1,7 @@
 import { defaultPayment } from "./accounts";
 import { ApiError } from "./errors";
 import { fitMethod, type PaymentMethod } from "./payment";
-import type { Kind } from "./transactions";
+import type { CategoryKind } from "./transactions";
 
 /** 品項帶入的付款帳戶和付款方式；收入沒有付款方式。 */
 export type SuggestedPayment = { accountId: number; method: PaymentMethod | null };
@@ -33,7 +33,7 @@ function windowStart(days: number, now = Date.now()): string {
   return new Date(taipei - (days - 1) * 86400_000).toISOString().slice(0, 10);
 }
 
-type CategoryRow = { id: number; name: string; type: Kind };
+type CategoryRow = { id: number; name: string; type: CategoryKind };
 
 async function findCategory(db: D1Database, id: number): Promise<CategoryRow> {
   const row = await db
