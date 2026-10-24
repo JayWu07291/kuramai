@@ -4,10 +4,9 @@ import type { Transaction } from "../api";
 import { formatDate } from "../dates";
 import { useConflicts } from "../offline";
 import type { Conflict, Keep } from "../sync/sync";
+import { TOP_CORNERS } from "@/components/paper";
 import { useSquircle } from "@/components/squircle";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
-
-const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0 };
 
 type Row = { label: string; value: string };
 

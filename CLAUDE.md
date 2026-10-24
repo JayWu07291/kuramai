@@ -20,6 +20,7 @@ Every issue is implemented on its own branch and lands on `main` through a PR. N
 The PWA follows the "ledger paper" (帳本紙) design language. Before changing any screen under `web/`, read:
 - `docs/design/entry-page.md`: the entry page spec (fixed-height panel, amount box states, summary row, keypad).
 - `docs/design/home-page.md`: the home page spec (balance card hierarchy, donut, day cards, amount roles).
+- `docs/design/accounts-page.md`: the accounts page spec (account rows, balances, account sheets).
 - `web/README.md`, section 「設計語言：帳本紙」: theme variables, no borders, one solid primary, type scale, tap targets.
 - `docs/design/options/02-ledger-paper/DESIGN.md`: colors, radii, components.
 - `docs/adr/0005-squircle-clip-path.md`: smooth corners via `@/components/squircle`, and why rings are drawn with `SquircleRing`.

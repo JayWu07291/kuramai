@@ -1,7 +1,7 @@
 import {
-  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine, RiUploadCloud2Line,
+  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine, RiUploadCloud2Line,
 } from "@remixicon/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
@@ -10,21 +10,11 @@ import { CategoryIcon, TransferIcon } from "../icons";
 import { sync, usePendingChanges } from "../offline";
 import { type MonthData, withQueued } from "../queued";
 import { BalanceDonut } from "@/components/balance-donut";
-import { useSquircle } from "@/components/squircle";
+import { PaperCard } from "@/components/paper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 const HIDE_BALANCE_KEY = "ledger.hideBalance";
-
-/** 首頁的白紙卡片：平滑圓角，不加框線和陰影。 */
-function PaperCard({ className, children }: { className?: string; children: ReactNode }) {
-  const sq = useSquircle<HTMLElement>(18);
-  return (
-    <section ref={sq.ref} style={sq.style} className={`rounded-[18px] bg-card px-4 ${className ?? ""}`}>
-      {children}
-    </section>
-  );
-}
 
 /** 依交易日分組，保留 API 回傳的順序（新的在前）。 */
 function groupByDate(transactions: Transaction[]) {
@@ -152,14 +142,21 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
 
   return (
     <main className="page flex flex-col gap-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
+      {/* 月份和切換按鈕置中；左邊是帳戶頁，右邊留同樣寬的空位，月份才會在正中間。 */}
       <header className="flex h-14 items-center gap-1 border-b-2 border-foreground">
-        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="上個月" onClick={() => setMonth(shiftMonth(month, -1))}>
-          <RiArrowLeftSLine className="size-6.5" />
+        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="帳戶" onClick={() => navigate("/accounts")}>
+          <RiBankLine className="size-6" />
         </Button>
-        <h1 className="flex-1 text-center text-[22px] leading-7 font-semibold tabular-nums">{formatMonth(month)}</h1>
-        <Button variant="ghost" size="icon" className="-mr-2 size-11" aria-label="下個月" onClick={() => setMonth(shiftMonth(month, 1))}>
-          <RiArrowRightSLine className="size-6.5" />
-        </Button>
+        <div className="flex flex-1 items-center justify-center gap-1">
+          <Button variant="ghost" size="icon" className="size-11" aria-label="上個月" onClick={() => setMonth(shiftMonth(month, -1))}>
+            <RiArrowLeftSLine className="size-6.5" />
+          </Button>
+          <h1 className="w-36 text-center text-[22px] leading-7 font-semibold tabular-nums">{formatMonth(month)}</h1>
+          <Button variant="ghost" size="icon" className="size-11" aria-label="下個月" onClick={() => setMonth(shiftMonth(month, 1))}>
+            <RiArrowRightSLine className="size-6.5" />
+          </Button>
+        </div>
+        <span className="-mr-2 size-11" aria-hidden />
       </header>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
