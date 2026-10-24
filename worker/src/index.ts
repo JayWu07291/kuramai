@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import { loadBootstrap } from "./accounts";
-import { createCategory, deleteAccount, expenseKind, fixedGroup, listCategories, updateCategory } from "./categories";
+import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
 import { createPaymentAccount, listBalances, setOpeningBalance, updatePaymentAccount } from "./payment-accounts";
@@ -28,11 +28,11 @@ const app = new Hono<{ Bindings: Bindings }>()
     validator("json", (body) => parseNewAccount(body)),
     async (c) => {
       const input = c.req.valid("json");
-      if (input.type === "expense") return c.json(await createCategory(c.env.DB, input), 201);
+      if ("parentId" in input) return c.json(await createCategory(c.env.DB, input), 201);
       return c.json(await createPaymentAccount(c.env.DB, input), 201);
     },
   )
-  // 付款帳戶和支出小類共用這個路徑；大類是固定的，不能修改。
+  // 付款帳戶和小類共用這個路徑；大類是固定的，不能修改。
   .patch(
     "/accounts/:id",
     validator("param", (param) => parseAccountId(param)),
@@ -40,7 +40,7 @@ const app = new Hono<{ Bindings: Bindings }>()
     async (c) => {
       const { id } = c.req.valid("param");
       const body = c.req.valid("json");
-      const kind = await expenseKind(c.env.DB, id);
+      const kind = await categoryKind(c.env.DB, id);
       if (kind === "group") throw fixedGroup();
       if (kind === "category") return c.json(await updateCategory(c.env.DB, id, parseCategoryPatch(body)));
       return c.json(await updatePaymentAccount(c.env.DB, id, parsePaymentAccountPatch(body)));

@@ -111,31 +111,8 @@ describe("PATCH /api/accounts/:id（小類）", () => {
     expect(stored.category).toMatchObject({ name: "改過的小類", icon: "gift", color: "#b5577a" });
   });
 
-  it("調整順序後，記帳頁的圖示格照新順序排列", async () => {
-    const a = await newCategory("學習");
-    const b = await newCategory("學習");
-    const before = (await gridOf("學習")).map((c) => c.id);
-
-    const res = await patch(b.id, { position: 0 });
-
-    expect(res.status).toBe(200);
-    expect((await gridOf("學習")).map((c) => c.id)).toEqual([b.id, ...before.filter((id) => id !== b.id)]);
-    expect((await gridOf("學習")).map((c) => c.id).indexOf(a.id)).toBe(before.indexOf(a.id) + 1);
-  });
-
-  it("排到超過最後一個的位置時排在最後", async () => {
-    const a = await newCategory("健康");
-    await newCategory("健康");
-
-    await patch(a.id, { position: 99 });
-
-    expect((await gridOf("健康")).at(-1).id).toBe(a.id);
-  });
-
-  it("系統小類一直排在最後", async () => {
+  it("新增的小類排在系統小類之前，系統小類一直排在最後", async () => {
     const created = await newCategory("其他");
-
-    await patch(created.id, { position: 99 });
 
     const grid = await gridOf("其他");
     expect(grid.at(-1)).toMatchObject({ isSystem: true });
@@ -227,18 +204,6 @@ describe("PATCH /api/accounts/:id（小類）", () => {
     expect((await gridOf("飲食")).map((c) => c.id)).toContain(created.id);
   });
 
-  it("取消封存後排在大類裡一般小類的最後，系統小類之前", async () => {
-    const created = await newCategory("其他");
-    await newCategory("其他");
-    await patch(created.id, { archived: true });
-
-    await patch(created.id, { archived: false });
-
-    const grid = await gridOf("其他");
-    expect(grid.at(-2).id).toBe(created.id);
-    expect(grid.at(-1)).toMatchObject({ isSystem: true });
-  });
-
   it("改成和其他小類同名時被拒絕", async () => {
     const created = await newCategory();
 
@@ -270,7 +235,7 @@ describe("PATCH /api/accounts/:id（小類）", () => {
     expect(await errorCode(res)).toBe("VALIDATION_ERROR");
   });
 
-  it.each([[{ icon: "nope" }], [{ color: "#zzzzzz" }], [{ position: -1 }], [{ position: 1.5 }], [{ parentId: null }]])(
+  it.each([[{ icon: "nope" }], [{ color: "#zzzzzz" }], [{ parentId: null }]])(
     "%j 被拒絕",
     async (body) => {
       const created = await newCategory();
@@ -317,7 +282,7 @@ describe("GET /api/accounts/categories", () => {
     const res = await api("/accounts/categories");
 
     expect(res.status).toBe(200);
-    const { groups }: any = await res.json();
+    const { expenseGroups: groups }: any = await res.json();
     expect(groups.map((g: any) => g.name)).toEqual(["飲食", "消費", "娛樂", "交通", "生活", "學習", "健康", "數位", "其他"]);
     const digital = groups.find((g: any) => g.name === "數位");
     expect(digital.categories.find((c: any) => c.id === created.id)).toMatchObject({ archived: true, groupId: digital.id });

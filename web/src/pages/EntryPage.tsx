@@ -44,6 +44,9 @@ const KEYS: CalcKey[] = [
 const INK_KEYS: CalcKey[] = [...OPERATORS, "AC", "back"];
 const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"], ["transfer", "轉帳"]];
 
+const groupsOf = (bootstrap: Bootstrap, kind: CategoryKind) =>
+  kind === "income" ? bootstrap.incomeGroups : bootstrap.expenseGroups;
+
 type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items" | "category";
 
 /** 計算機的鍵和 OK：白紙底、沒有框線、平滑圓角。 */
@@ -84,7 +87,10 @@ function DayCell({ children, ...props }: ComponentProps<typeof CalendarDayButton
   );
 }
 
-/** 小類格的一格：選中時白紙底＋墨藍內框。 */
+/**
+ * 小類格的一格：選中時白紙底＋墨藍內框。
+ * 記帳頁的小類圖示一律用預設的中性色，不用小類自己的顏色，畫面才不會太花；首頁和分類頁照常用小類的顏色。
+ */
 function CategoryCell({ category, selected }: { category: Category; selected: boolean }) {
   const sq = useSquircle<HTMLButtonElement>(18);
   return (
@@ -94,7 +100,7 @@ function CategoryCell({ category, selected }: { category: Category; selected: bo
       value={String(category.id)}
       className="relative h-auto flex-col gap-1 rounded-[18px] px-0.5 py-2 text-sm font-normal whitespace-normal hover:bg-transparent aria-pressed:bg-card data-pressed:bg-card"
     >
-      <CategoryIcon icon={category.icon} color={category.color} />
+      <CategoryIcon icon={category.icon} color={null} />
       <span>{category.name}</span>
       {selected && <SquircleRing shape={sq.shape} className="text-primary" />}
     </ToggleGroupItem>
@@ -102,7 +108,7 @@ function CategoryCell({ category, selected }: { category: Category; selected: bo
 }
 
 /**
- * 支出圖示格的最後一格：直接新增小類。圖示是米色圓底，和彩色的小類分得出來。
+ * 圖示格的第一格：直接新增小類，支出和收入都有。圖示是米色圓底，和小類分得出來。
  * 拿掉 Button 預設的透明框線，高度才和小類格一樣，那一列不會被撐高。
  */
 function AddCategoryCell({ onClick }: { onClick: () => void }) {
@@ -473,13 +479,25 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const canSave = ready && amount !== null && problem === null && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
 
+  /**
+   * 分類頁的入口：帶著目前的分頁（支出或收入）過去。先把分頁寫進記帳頁的網址（和捷徑的 kind 參數一樣），
+   * 從分類頁返回時還在同一個分頁。
+   */
+  const openCategories = () => {
+    const params = new URLSearchParams(location.search);
+    params.set("kind", kind);
+    history.replaceState(history.state, "", `${location.pathname}?${params}`);
+    navigate(kind === "income" ? "/categories?kind=income" : "/categories");
+  };
+
   /** 新增的小類：先放進它的大類，馬上出現在圖示格裡並選起來，再向 API 重新讀分類。 */
   const pickNewCategory = (created: ManagedCategory) => {
     const { groupId, archived: _archived, ...category } = created;
+    const key = kind === "income" ? "incomeGroups" : "expenseGroups";
     setBootstrap((b) =>
       b && {
         ...b,
-        expenseGroups: b.expenseGroups.map((g) =>
+        [key]: b[key].map((g) =>
           g.id === groupId && !g.categories.some((c) => c.id === category.id)
             ? { ...g, categories: [...g.categories.filter((c) => !c.isSystem), category, ...g.categories.filter((c) => c.isSystem)] }
             : g,
@@ -619,8 +637,16 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           >
             <RiDeleteBinLine className="size-5.5" />
           </Button>
-        ) : (
+        ) : isTransfer ? (
           <span className="size-11" />
+        ) : (
+          <Button
+            variant="ghost"
+            className="-mr-2 h-11 w-11 rounded-[12px] px-0 text-sm font-normal text-muted-foreground"
+            onClick={openCategories}
+          >
+            管理
+          </Button>
         )}
       </header>
 
@@ -642,9 +668,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
             setEntry((e) => ({ ...e, last: null }));
           }}
         >
+          {bootstrap && <AddCategoryCell onClick={() => setSheet("category")} />}
           {categories.map((c) => <CategoryCell key={c.id} category={c} selected={c.id === categoryId} />)}
-          {/* 收入小類沒有大類，分類管理還沒涵蓋，只有支出可以新增。 */}
-          {bootstrap && kind === "expense" && <AddCategoryCell onClick={() => setSheet("category")} />}
         </ToggleGroup>
       )}
 
@@ -658,7 +683,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           {isTransfer ? (
             <TransferIcon className="bg-card" />
           ) : (
-            category && <CategoryIcon icon={category.icon} color={category.color} />
+            category && <CategoryIcon icon={category.icon} color={null} />
           )}
           <AmountBox
             value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${Math.abs(shown).toLocaleString()}`}
@@ -779,16 +804,17 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         onHiddenChange={changeHidden}
       />
 
-      {bootstrap && (
+      {bootstrap && !isTransfer && (
         <CategorySheet
           open={sheet === "category"}
           onClose={closeSheet}
-          groups={bootstrap.expenseGroups}
+          kind={kind}
+          groups={groupsOf(bootstrap, kind)}
           category={null}
           // 預設放在目前選的小類那個大類底下。
           defaultGroupId={
-            bootstrap.expenseGroups.find((g) => g.categories.some((c) => c.id === categoryId))?.id ??
-            bootstrap.expenseGroups[0]?.id ??
+            groupsOf(bootstrap, kind).find((g) => g.categories.some((c) => c.id === categoryId))?.id ??
+            groupsOf(bootstrap, kind)[0]?.id ??
             0
           }
           onSaved={pickNewCategory}

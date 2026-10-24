@@ -45,7 +45,8 @@ function resolvePayment(bootstrap: Bootstrap, kind: CategoryKind, account?: Paym
 }
 
 /**
- * 記帳頁圖示格的小類：支出依大類的順序，系統小類不列出（它由現金盤點使用）。
+ * 記帳頁圖示格的小類：不分大類，依最近 90 天的筆數由多到少，筆數一樣時照大類和建立的順序。
+ * 系統小類不列出（它由現金盤點使用）。
  * 編輯舊交易時，交易原本的小類封存了也要選得到，排在最後；editing 是編輯中交易的種類和小類。
  */
 export function categoryChoices(
@@ -53,10 +54,9 @@ export function categoryChoices(
   kind: CategoryKind,
   editing?: { kind: Kind; category: Category },
 ): Category[] {
-  const listed =
-    kind === "income"
-      ? bootstrap.incomeCategories
-      : bootstrap.expenseGroups.flatMap((g) => g.categories.filter((c) => !c.isSystem));
+  const groups = kind === "income" ? bootstrap.incomeGroups : bootstrap.expenseGroups;
+  // sort 是穩定排序，筆數一樣時保留原本的順序。
+  const listed = groups.flatMap((g) => g.categories.filter((c) => !c.isSystem)).sort((a, b) => b.uses - a.uses);
   const original = editing?.kind === kind ? editing.category : undefined;
   return original && !listed.some((c) => c.id === original.id) ? [...listed, original] : listed;
 }

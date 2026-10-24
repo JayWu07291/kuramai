@@ -1,3 +1,4 @@
+import { categoryUses } from "./categories";
 import { fitMethod, type PaymentMethod } from "./payment";
 import { listTags, type Tag } from "./tags";
 import type { CategoryKind } from "./transactions";
@@ -9,10 +10,13 @@ export type Category = {
   color: string | null;
 };
 
-/** 支出小類。系統小類（例如「未記錄的現金支出」）由系統使用，不出現在記帳頁。 */
-export type ExpenseCategory = Category & { isSystem: boolean };
+/**
+ * 大類底下的小類。系統小類（例如「未記錄的現金支出」）由系統使用，不出現在記帳頁。
+ * uses 是最近 90 天的交易筆數，記帳頁的圖示格依它排序。
+ */
+export type GroupedCategory = Category & { isSystem: boolean; uses: number };
 
-export type ExpenseGroup = Category & { categories: ExpenseCategory[] };
+export type CategoryGroup = Category & { categories: GroupedCategory[] };
 
 export type PaymentAccount = {
   id: number;
@@ -30,8 +34,8 @@ export type PaymentDefaults = {
 };
 
 export type Bootstrap = {
-  expenseGroups: ExpenseGroup[];
-  incomeCategories: Category[];
+  expenseGroups: CategoryGroup[];
+  incomeGroups: CategoryGroup[];
   paymentAccounts: PaymentAccount[];
   paymentDefaults: PaymentDefaults;
   tags: Tag[];
@@ -46,10 +50,11 @@ type AccountRow = Category & {
   currency: string;
 };
 
-/** 帳戶樹：大類 → 小類、收入小類、付款帳戶，加上記帳頁的預設值和標籤。封存的帳戶不列出。 */
+/** 帳戶樹：支出和收入的大類 → 小類、付款帳戶，加上記帳頁的預設值和標籤。封存的帳戶不列出。 */
 export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
-  const [tags, expenseDefault, incomeDefault] = await Promise.all([
+  const [tags, uses, expenseDefault, incomeDefault] = await Promise.all([
     listTags(db),
+    categoryUses(db),
     defaultPayment(db, "expense"),
     defaultPayment(db, "income"),
   ]);
@@ -64,18 +69,19 @@ export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
 
   const category = (r: AccountRow): Category => ({ id: r.id, name: r.name, icon: r.icon, color: r.color });
 
-  const expenseGroups = results
-    .filter((r) => r.type === "expense" && r.is_group)
-    .map((g) => ({
-      ...category(g),
-      categories: results
-        .filter((r) => r.parent_id === g.id)
-        .map((r) => ({ ...category(r), isSystem: r.is_system === 1 })),
-    }));
+  const groups = (type: "expense" | "income"): CategoryGroup[] =>
+    results
+      .filter((r) => r.type === type && r.is_group)
+      .map((g) => ({
+        ...category(g),
+        categories: results
+          .filter((r) => r.parent_id === g.id)
+          .map((r) => ({ ...category(r), isSystem: r.is_system === 1, uses: uses.get(r.id) ?? 0 })),
+      }));
 
   return {
-    expenseGroups,
-    incomeCategories: results.filter((r) => r.type === "income").map(category),
+    expenseGroups: groups("expense"),
+    incomeGroups: groups("income"),
     paymentAccounts: results
       .filter((r) => r.type === "asset")
       .map((r) => ({ id: r.id, name: r.name, icon: r.icon, currency: r.currency, isCash: r.is_cash === 1 })),

@@ -20,7 +20,8 @@ export function App() {
 
   const navigate: Navigate = (to, state) => {
     history.pushState(state ?? null, "", to);
-    setPath(to);
+    // 路由只看路徑；查詢參數（例如分類頁的 ?kind=income）由頁面自己讀。
+    setPath(location.pathname);
   };
 
   // 編輯交易：/transactions/<id>，和記帳頁共用同一個畫面。
