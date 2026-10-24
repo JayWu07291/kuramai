@@ -2,24 +2,46 @@ import type { Category } from "../../worker/src/accounts";
 import type { MonthlySummary } from "../../worker/src/summary";
 import type { Tag } from "../../worker/src/tags";
 import type { NewTransaction, Transaction } from "../../worker/src/transactions";
+import type { Change } from "./sync/sync";
 
 export type MonthData = { summary: MonthlySummary; transactions: Transaction[] };
 
 /**
- * 首頁加上還在排隊、伺服器還沒有的交易：依交易日插進列表（同一天排在最前面），
- * 金額算進月支出、月收入和結餘。只算 summary 那個月份的交易。
+ * 首頁加上還在排隊、伺服器還沒收到的變更：新增和修改後的交易依交易日插進列表（同一天排在最前面），
+ * 換掉伺服器回傳的同一筆；刪除的從列表拿掉。月支出、月收入和結餘跟著調整。只算 summary 那個月份的交易。
  */
-export function withQueued(data: MonthData, queued: Transaction[]): MonthData {
-  const known = new Set(data.transactions.map((t) => t.id));
-  const extra = queued.filter((t) => t.date.startsWith(`${data.summary.month}-`) && !known.has(t.id));
-  if (extra.length === 0) return data;
+export function withQueued(data: MonthData, queued: Change[]): MonthData {
+  // 同一筆排了好幾次（改了又改、改了又刪）時以最後一次為準；null 是刪除。
+  const latest = new Map<string, Transaction | null>();
+  for (const c of queued) {
+    if (c.type === "delete") latest.set(c.id, null);
+    else if (c.preview) latest.set(c.id, c.preview);
+  }
+  if (latest.size === 0) return data;
+
+  const inMonth = (t: Transaction) => t.date.startsWith(`${data.summary.month}-`);
+  const replaced = data.transactions.filter((t) => latest.has(t.id));
+  const kept = data.transactions.filter((t) => !latest.has(t.id));
+  const extra = [...latest.values()].filter((t): t is Transaction => t !== null && inMonth(t));
 
   // 新的在前；sort 是穩定的，同一天時排隊中的（後排入的在前）放在伺服器回傳的前面。
-  const transactions = [...extra.reverse(), ...data.transactions].sort((a, b) => b.date.localeCompare(a.date));
-  const sum = (kind: Transaction["kind"]) => extra.filter((t) => t.kind === kind).reduce((s, t) => s + t.amount, 0);
-  const expense = data.summary.expense + sum("expense");
-  const income = data.summary.income + sum("income");
+  const transactions = [...extra.reverse(), ...kept].sort((a, b) => b.date.localeCompare(a.date));
+  const sum = (txs: Transaction[], kind: Transaction["kind"]) =>
+    txs.filter((t) => t.kind === kind).reduce((s, t) => s + t.amount, 0);
+  const expense = data.summary.expense - sum(replaced, "expense") + sum(extra, "expense");
+  const income = data.summary.income - sum(replaced, "income") + sum(extra, "income");
   return { transactions, summary: { ...data.summary, expense, income, balance: income - expense } };
+}
+
+/** 修改後、伺服器回傳之前先顯示的樣子：狀態、來源和建立時間不變，version 是送出成功後的版本。 */
+export function editedPreview(original: Transaction, edited: Transaction): Transaction {
+  return {
+    ...edited,
+    status: original.status,
+    source: original.source,
+    version: original.version + 1,
+    createdAt: original.createdAt,
+  };
 }
 
 /** 還在排隊的新交易，在伺服器回傳之前先顯示的樣子；新交易在伺服器上也是未對帳。 */
