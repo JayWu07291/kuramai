@@ -76,7 +76,7 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
   },
 };
 
-export function parseSource(v: unknown): Source {
+function parseSource(v: unknown): Source {
   if (v !== "mobile" && v !== "web") throw validationError("來源必須是 mobile 或 web");
   return v;
 }
@@ -189,13 +189,13 @@ function parseAccountName(v: unknown): string {
   return name;
 }
 
-/** 新增付款帳戶：預設是台幣的銀行帳戶。幣別是三個大寫英文字母（ISO 4217）。 */
+/** 新增付款帳戶：預設是銀行帳戶。只能是台幣，外幣帳戶在外幣現金的 ticket 做。 */
 export function parseNewPaymentAccount(body: unknown): NewPaymentAccount {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const { name, isCash = false, currency = "TWD" } = body;
   if (typeof isCash !== "boolean") throw validationError("isCash 必須是 true 或 false");
-  if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) throw validationError("幣別必須是三個大寫英文字母，例如 TWD");
-  return { name: parseAccountName(name), isCash, currency };
+  if (currency !== "TWD") throw validationError("目前只能新增台幣的付款帳戶");
+  return { name: parseAccountName(name), isCash };
 }
 
 /** 改名或封存付款帳戶：只檢查有帶的欄位。 */

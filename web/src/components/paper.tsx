@@ -36,6 +36,11 @@ export function PaperInput({ className, ...props }: ComponentProps<typeof Input>
   );
 }
 
+/** 面板標題列右邊的按鈕（「完成」「儲存」）：墨水色的字，不是實心（實心只給頁面上唯一的主要動作）。 */
+export function SheetAction(props: ComponentProps<typeof Button>) {
+  return <Button variant="ghost" className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary" {...props} />;
+}
+
 /**
  * 底部面板：上緣 24px 平滑圓角，米色底，白紙小卡才分得出來。
  * 標題列右邊是關閉面板的「完成」，action 可以換成別的按鈕（例如「儲存」）。
@@ -57,11 +62,7 @@ export function Sheet({ open, onClose, title, action, children }: {
       >
         <div className="flex items-center justify-between border-b border-rule px-4 py-1.5">
           <DrawerTitle className="text-base font-semibold">{title}</DrawerTitle>
-          {action ?? (
-            <Button variant="ghost" className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary" onClick={onClose}>
-              完成
-            </Button>
-          )}
+          {action ?? <SheetAction onClick={onClose}>完成</SheetAction>}
         </div>
         <div className="flex flex-col gap-3 overflow-y-auto px-4 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))]">{children}</div>
       </DrawerContent>

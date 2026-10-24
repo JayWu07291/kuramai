@@ -20,11 +20,10 @@ describe("parseOpeningAmount", () => {
 
 describe("formatBalance", () => {
   it.each([
-    [12345, "TWD", "12,345"],
-    [-500, "TWD", "−500"],
-    [0, "TWD", "0"],
-    [50000, "JPY", "JPY 50,000"],
-  ])("%d %s 寫成「%s」", (n, currency, expected) => {
-    expect(formatBalance(n, currency)).toBe(expected);
+    [12345, "12,345"],
+    [-500, "−500"],
+    [0, "0"],
+  ])("%d 寫成「%s」", (n, expected) => {
+    expect(formatBalance(n)).toBe(expected);
   });
 });

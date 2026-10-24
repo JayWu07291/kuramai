@@ -10,8 +10,5 @@ export function parseOpeningAmount(text: string): number | null {
   return m[1] && n !== 0 ? -n : n;
 }
 
-/** 帳戶頁的餘額：千分位、負號用「−」；台幣不寫幣別，外幣在前面加上幣別。 */
-export function formatBalance(n: number, currency: string): string {
-  const text = `${n < 0 ? "−" : ""}${Math.abs(n).toLocaleString()}`;
-  return currency === "TWD" ? text : `${currency} ${text}`;
-}
+/** 帳戶頁的餘額：千分位、負號用「−」。付款帳戶目前都是台幣，不寫幣別。 */
+export const formatBalance = (n: number) => `${n < 0 ? "−" : ""}${Math.abs(n).toLocaleString()}`;

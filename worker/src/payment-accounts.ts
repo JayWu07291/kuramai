@@ -1,18 +1,11 @@
+import type { PaymentAccount } from "./accounts";
 import { auditChanges } from "./audit";
 import { ApiError } from "./errors";
 import { assertBalanced, type Posting } from "./postings";
-import type { Source } from "./transactions";
-
-/** 期初餘額交易的 kind。它不是支出、收入或轉帳，不出現在交易列表，也不計入月支出和月收入。 */
-export const OPENING_BALANCE_KIND = "opening_balance";
+import { OPENING_BALANCE_KIND, type Source } from "./transactions";
 
 /** 帳戶頁的一列：付款帳戶和它的餘額。 */
-export type AccountBalance = {
-  id: number;
-  name: string;
-  icon: string | null;
-  currency: string;
-  isCash: boolean;
+export type AccountBalance = PaymentAccount & {
   archived: boolean;
   /** 期初餘額加上切換日當天和之後的分錄；沒設期初餘額時是所有分錄的加總。 */
   balance: number;
@@ -20,7 +13,8 @@ export type AccountBalance = {
   openingBalance: { amount: number; date: string } | null;
 };
 
-export type NewPaymentAccount = { name: string; isCash: boolean; currency: string };
+/** 新增的付款帳戶都是台幣；外幣帳戶要記原幣餘額和換匯成本，在外幣現金的 ticket 做。 */
+export type NewPaymentAccount = { name: string; isCash: boolean };
 
 export type PaymentAccountPatch = { name?: string; archived?: boolean };
 
@@ -40,7 +34,7 @@ type BalanceRow = {
 
 /** 每個付款帳戶的期初餘額交易：期初餘額記在付款帳戶那一邊的分錄上。 */
 const OPENING = `
-  SELECT t.id AS tx_id, t.date, p.account_id, p.amount
+  SELECT t.date, p.account_id, p.amount
   FROM transactions t
   JOIN postings p ON p.tx_id = t.id
   JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
@@ -99,11 +93,11 @@ export async function createPaymentAccount(db: D1Database, input: NewPaymentAcco
   await assertNameFree(db, input.name, null);
   const row = await db
     .prepare(
-      `INSERT INTO accounts (type, name, icon, currency, is_cash, sort_order)
-       SELECT 'asset', ?1, ?2, ?3, ?4, COALESCE(MAX(sort_order), 0) + 1 FROM accounts WHERE type = 'asset'
+      `INSERT INTO accounts (type, name, icon, is_cash, sort_order)
+       SELECT 'asset', ?1, ?2, ?3, COALESCE(MAX(sort_order), 0) + 1 FROM accounts WHERE type = 'asset'
        RETURNING id`,
     )
-    .bind(input.name, input.isCash ? "wallet" : "landmark", input.currency, input.isCash ? 1 : 0)
+    .bind(input.name, input.isCash ? "wallet" : "landmark", input.isCash ? 1 : 0)
     .first<{ id: number }>();
   if (!row) throw new Error(`付款帳戶 ${input.name} 寫入失敗`);
   return requireBalance(db, row.id);
@@ -139,39 +133,43 @@ async function equityAccountId(db: D1Database): Promise<number> {
   return row.id;
 }
 
+/** 期初餘額交易的 id：一個付款帳戶一筆。兩個請求同時第一次設定時，後到的撞上主鍵，改成修改。 */
+const openingTxId = (accountId: number) => `opening-balance-${accountId}`;
+
+const isDuplicateId = (err: unknown) =>
+  err instanceof Error && err.message.includes("UNIQUE constraint failed: transactions.id");
+
 /**
  * 設定期初餘額和切換日：存成一筆期初餘額交易，付款帳戶 +金額、equity −金額，交易日是切換日。
  * 再次設定時修改同一筆，不會新增。不寫進月份彙總：月支出和月收入只看支出和收入小類。
  */
 export async function setOpeningBalance(db: D1Database, id: number, input: OpeningBalanceInput): Promise<AccountBalance> {
-  await requireBalance(db, id);
+  const { openingBalance } = await requireBalance(db, id);
   const postings: Posting[] = [
     { accountId: id, amount: input.amount },
     { accountId: await equityAccountId(db), amount: -input.amount },
   ];
   assertBalanced(postings);
 
-  const existing = await db
-    .prepare(`SELECT tx_id, date, amount FROM (${OPENING}) WHERE account_id = ?`)
-    .bind(id)
-    .first<{ tx_id: string; date: string; amount: number }>();
+  const txId = openingTxId(id);
   const now = new Date().toISOString();
   const after = { accountId: id, date: input.date, amount: input.amount };
-  const txId = existing?.tx_id ?? crypto.randomUUID();
   const insertPostings = postings.map((p) =>
     db.prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)").bind(txId, p.accountId, p.amount),
   );
 
-  if (existing) {
+  if (openingBalance) {
     await db.batch([
       db
         .prepare("UPDATE transactions SET date = ?, version = version + 1, updated_at = ? WHERE id = ?")
         .bind(input.date, now, txId),
       db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId),
       ...insertPostings,
-      ...auditChanges(db, txId, { accountId: id, date: existing.date, amount: existing.amount }, after, "修改", input.source, now),
+      ...auditChanges(db, txId, { accountId: id, ...openingBalance }, after, "修改", input.source, now),
     ]);
-  } else {
+    return requireBalance(db, id);
+  }
+  try {
     await db.batch([
       db
         .prepare(
@@ -182,6 +180,9 @@ export async function setOpeningBalance(db: D1Database, id: number, input: Openi
       ...insertPostings,
       ...auditChanges(db, txId, null, after, "新增", input.source, now),
     ]);
+  } catch (err) {
+    if (isDuplicateId(err)) return setOpeningBalance(db, id, input);
+    throw err;
   }
   return requireBalance(db, id);
 }

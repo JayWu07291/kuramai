@@ -8,7 +8,8 @@ import {
 } from "../api";
 import { formatDate, today } from "../dates";
 import { sync } from "../offline";
-import { ChoiceToggle, PaperCard, PaperInput, Sheet } from "@/components/paper";
+import { methodRule } from "../../../worker/src/payment";
+import { ChoiceToggle, PaperCard, PaperInput, Sheet, SheetAction } from "@/components/paper";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup } from "@/components/ui/toggle-group";
 
@@ -37,11 +38,11 @@ function AccountRow({ account, onOpen }: { account: AccountBalance; onOpen: () =
           <span className="truncate">{account.name}</span>
           <span className="truncate text-xs text-muted-foreground">
             {opening
-              ? `期初 ${formatBalance(opening.amount, account.currency)}・${formatDate(opening.date)}`
+              ? `期初 ${formatBalance(opening.amount)}・${formatDate(opening.date)}`
               : "還沒設定期初餘額"}
           </span>
         </span>
-        <span className="tabular-nums">{formatBalance(account.balance, account.currency)}</span>
+        <span className="tabular-nums">{formatBalance(account.balance)}</span>
         <RiArrowRightSLine className="size-5 flex-none text-muted-foreground" />
       </button>
     </li>
@@ -58,48 +59,42 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** 面板標題列右邊的送出按鈕：墨水色的字，不是實心（實心只給頁面上唯一的主要動作）。 */
-function SubmitButton({ form, busy, children }: { form: string; busy: boolean; children: ReactNode }) {
-  return (
-    <Button
-      type="submit"
-      form={form}
-      variant="ghost"
-      disabled={busy}
-      className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary"
-    >
-      {children}
-    </Button>
-  );
-}
-
-/** 新增付款帳戶：名稱、銀行或現金、幣別。 */
-function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState("");
-  const [isCash, setIsCash] = useState(false);
-  const [currency, setCurrency] = useState("TWD");
+/**
+ * 面板的送出：成功時提示、重新載入帳戶並關掉面板；失敗時提示錯誤，也重新載入，
+ * 改名成功但期初餘額失敗時，畫面上的名稱才會是新的。
+ */
+function useSubmit(onSaved: () => void, onClose: () => void) {
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setName("");
-    setIsCash(false);
-    setCurrency("TWD");
-  }, [open]);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const run = async (work: () => Promise<string>) => {
     setBusy(true);
     try {
-      const account = await createPaymentAccount({ name, isCash, currency: currency.trim().toUpperCase() });
-      toast(`新增了「${account.name}」`);
-      onSaved();
+      toast(await work());
       onClose();
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
       setBusy(false);
+      onSaved();
     }
+  };
+  return [busy, run] as const;
+}
+
+/** 新增付款帳戶：名稱、銀行或現金。 */
+function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState("");
+  const [isCash, setIsCash] = useState(false);
+  const [busy, run] = useSubmit(onSaved, onClose);
+
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setIsCash(false);
+  }, [open]);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => `新增了「${(await createPaymentAccount({ name, isCash })).name}」`);
   };
 
   return (
@@ -107,7 +102,7 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
       open={open}
       onClose={onClose}
       title="新增付款帳戶"
-      action={<SubmitButton form="new-account" busy={busy || name.trim() === ""}>新增</SubmitButton>}
+      action={<SheetAction type="submit" form="new-account" disabled={busy || name.trim() === ""}>新增</SheetAction>}
     >
       <form id="new-account" className="flex flex-col gap-3" onSubmit={submit}>
         <Field label="名稱">
@@ -124,13 +119,9 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
             <ChoiceToggle value="bank" on={!isCash} tall>銀行帳戶</ChoiceToggle>
             <ChoiceToggle value="cash" on={isCash} tall>現金</ChoiceToggle>
           </ToggleGroup>
-          <span className="text-xs text-muted-foreground">
-            {isCash ? "現金帳戶只能用現金付款" : "銀行帳戶只能刷卡或轉帳"}
-          </span>
+          {/* 兩種的說明都是一行，切換時面板高度不變。 */}
+          <span className="text-xs text-muted-foreground">{methodRule(isCash)}</span>
         </div>
-        <Field label="幣別">
-          <PaperInput value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={3} autoCapitalize="characters" />
-        </Field>
       </form>
     </Sheet>
   );
@@ -145,7 +136,7 @@ function AccountSheet({ account, onClose, onSaved }: {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today());
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useSubmit(onSaved, onClose);
 
   useEffect(() => {
     if (!account) return;
@@ -158,40 +149,26 @@ function AccountSheet({ account, onClose, onSaved }: {
   // 期初餘額可以不填；填了就必須是整數。
   const amountProblem = amount.trim() !== "" && parsedAmount === null ? "期初餘額必須是整數" : null;
 
-  const run = async (work: () => Promise<unknown>, message: string) => {
-    setBusy(true);
-    try {
-      await work();
-      toast(message);
-      onSaved();
-      onClose();
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!account || amountProblem) return;
     const trimmed = name.trim();
     const opening = account.openingBalance;
-    const renamed = trimmed !== account.name;
     const openingChanged = parsedAmount !== null && (parsedAmount !== opening?.amount || date !== opening?.date);
     void run(async () => {
-      if (renamed) await updatePaymentAccount(account.id, { name: trimmed });
+      if (trimmed !== account.name) await updatePaymentAccount(account.id, { name: trimmed });
       if (openingChanged) await setOpeningBalance(account.id, parsedAmount, date);
-    }, "已儲存");
+      return "已儲存";
+    });
   };
 
   const toggleArchived = () => {
     if (!account) return;
     const archived = !account.archived;
-    void run(
-      () => updatePaymentAccount(account.id, { archived }),
-      archived ? `封存了「${account.name}」` : `「${account.name}」取消封存`,
-    );
+    void run(async () => {
+      await updatePaymentAccount(account.id, { archived });
+      return archived ? `封存了「${account.name}」` : `「${account.name}」取消封存`;
+    });
   };
 
   return (
@@ -199,14 +176,18 @@ function AccountSheet({ account, onClose, onSaved }: {
       open={account !== null}
       onClose={onClose}
       title="帳戶設定"
-      action={<SubmitButton form="account-settings" busy={busy || name.trim() === "" || amountProblem !== null}>儲存</SubmitButton>}
+      action={
+        <SheetAction type="submit" form="account-settings" disabled={busy || name.trim() === "" || amountProblem !== null}>
+          儲存
+        </SheetAction>
+      }
     >
       <form id="account-settings" className="flex flex-col gap-3" onSubmit={submit}>
         <Field label="名稱">
           <PaperInput value={name} onChange={(e) => setName(e.target.value)} maxLength={30} />
         </Field>
         <div className="flex gap-3">
-          <Field label={`期初餘額${account && account.currency !== "TWD" ? `（${account.currency}）` : ""}`}>
+          <Field label="期初餘額">
             <PaperInput
               value={amount}
               onChange={(e) => setAmount(e.target.value)}

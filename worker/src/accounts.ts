@@ -87,14 +87,18 @@ export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
   };
 }
 
-/** 沒有封存的付款帳戶；不存在、不是付款帳戶或已封存時回傳 null。 */
+/**
+ * 沒有封存的付款帳戶；不存在、不是付款帳戶或已封存時回傳 null。
+ * includeArchived 時封存的也算：修改舊交易時，原本就記在封存帳戶上的那邊可以留著。
+ */
 export async function findPaymentAccount(
   db: D1Database,
   id: number,
+  includeArchived = false,
 ): Promise<{ id: number; isCash: boolean; currency: string } | null> {
   const row = await db
-    .prepare("SELECT id, is_cash, currency FROM accounts WHERE id = ? AND type = 'asset' AND archived_at IS NULL")
-    .bind(id)
+    .prepare("SELECT id, is_cash, currency FROM accounts WHERE id = ? AND type = 'asset' AND (archived_at IS NULL OR ?)")
+    .bind(id, includeArchived ? 1 : 0)
     .first<{ id: number; is_cash: number; currency: string }>();
   return row && { id: row.id, isCash: row.is_cash === 1, currency: row.currency };
 }
