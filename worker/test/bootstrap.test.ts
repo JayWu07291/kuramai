@@ -2,7 +2,7 @@ import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 describe("GET /api/bootstrap", () => {
-  it("回傳九個支出大類、底下的小類、收入小類和付款帳戶", async () => {
+  it("回傳九個支出大類、四個收入大類、底下的小類和付款帳戶", async () => {
     const res = await SELF.fetch("https://ledger.test/api/bootstrap");
     expect(res.status).toBe(200);
     const body: any = await res.json();
@@ -17,9 +17,9 @@ describe("GET /api/bootstrap", () => {
     const other = body.expenseGroups.find((g: any) => g.name === "其他");
     expect(other.categories.map((c: any) => c.name)).toContain("未記錄的現金支出");
 
-    expect(body.incomeCategories.map((c: any) => c.name)).toEqual([
-      "薪資", "獎學金", "家人給", "股利", "其他",
-    ]);
+    // 收入大類是 #30 加的；原本的收入小類搬到對應的大類。
+    const income = Object.fromEntries(body.incomeGroups.map((g: any) => [g.name, g.categories.map((c: any) => c.name)]));
+    expect(income).toEqual({ 薪水: ["薪資"], 買賣: [], 投資: ["股利"], 其他: ["獎學金", "家人給", "其他"] });
     expect(body.paymentAccounts.map((a: any) => a.name)).toEqual([
       "現金", "郵局", "玉山綜存", "玉山交割",
     ]);

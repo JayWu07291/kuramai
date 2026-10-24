@@ -16,6 +16,7 @@ export async function bootstrap(): Promise<{
   category: (name: string) => Named;
   group: (name: string) => Named;
   incomeCategory: (name: string) => Named;
+  incomeGroup: (name: string) => Named;
   paymentAccount: (name: string) => Named;
 }> {
   const body: any = await (await api("/bootstrap")).json();
@@ -28,7 +29,8 @@ export async function bootstrap(): Promise<{
   return {
     category: (name) => find(categories, name),
     group: (name) => find(body.expenseGroups, name),
-    incomeCategory: (name) => find(body.incomeCategories, name),
+    incomeCategory: (name) => find(body.incomeGroups.flatMap((g: any) => g.categories), name),
+    incomeGroup: (name) => find(body.incomeGroups, name),
     paymentAccount: (name) => find(body.paymentAccounts, name),
   };
 }

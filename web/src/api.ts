@@ -5,7 +5,7 @@ import type { CategoryPatch, ManagedCategory, NewCategory } from "../../worker/s
 import type { AccountBalance, NewPaymentAccount, PaymentAccountPatch } from "../../worker/src/payment-accounts";
 import type { NewTransaction, Source, Transaction, TransactionPatch } from "../../worker/src/transactions";
 
-export type { Bootstrap, Category, ExpenseGroup, PaymentAccount } from "../../worker/src/accounts";
+export type { Bootstrap, Category, CategoryGroup, PaymentAccount } from "../../worker/src/accounts";
 export type { CategoryPatch, ManagedCategory, ManagedGroup, NewCategory } from "../../worker/src/categories";
 export type { PaymentMethod } from "../../worker/src/payment";
 export type { AccountBalance } from "../../worker/src/payment-accounts";
@@ -86,13 +86,13 @@ export const createPaymentAccount = async (json: NewPaymentAccount) =>
 export const updatePaymentAccount = async (id: number, json: PaymentAccountPatch) =>
   unwrapAs<AccountBalance>(await client.api.accounts[":id"].$patch({ param: { id: String(id) }, json }));
 
-/** 分類管理：每個大類和底下所有小類，包含封存的。 */
+/** 分類管理：支出和收入的每個大類和底下所有小類，包含封存的。 */
 export const fetchCategories = async () => unwrap(await client.api.accounts.categories.$get());
 
 export const createCategory = async (json: NewCategory) =>
-  unwrapAs<ManagedCategory>(await client.api.accounts.$post({ json: { type: "expense", ...json } }));
+  unwrapAs<ManagedCategory>(await client.api.accounts.$post({ json }));
 
-/** 改名、換圖示和顏色、搬到別的大類、調整順序、封存或取消封存小類。 */
+/** 改名、換圖示和顏色、搬到別的大類、封存或取消封存小類。 */
 export const updateCategory = async (id: number, json: CategoryPatch) =>
   unwrapAs<ManagedCategory>(await client.api.accounts[":id"].$patch({ param: { id: String(id) }, json }));
 

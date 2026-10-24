@@ -179,8 +179,8 @@ describe("PATCH /api/accounts/:id", () => {
     expect(await errorCode(res)).toBe("DUPLICATE_ACCOUNT_NAME");
   });
 
-  it("不是付款帳戶也不是支出小類時回傳 404", async () => {
-    const res = await sendJson("PATCH", `/accounts/${accounts.incomeCategory("薪資").id}`, { name: "薪資二" });
+  it("不存在的帳戶回傳 404", async () => {
+    const res = await sendJson("PATCH", "/accounts/999999", { name: "不存在" });
 
     expect(res.status).toBe(404);
   });

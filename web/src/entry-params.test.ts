@@ -12,7 +12,7 @@ const accounts = [
 
 const bootstrap: Bootstrap = {
   expenseGroups: [],
-  incomeCategories: [],
+  incomeGroups: [],
   paymentAccounts: accounts,
   paymentDefaults: { expense: { accountId: 3, method: "transfer" }, income: { accountId: 2 } },
   tags: [],
@@ -211,41 +211,45 @@ describe("轉帳", () => {
 });
 
 describe("categoryChoices", () => {
+  const cat = (id: number, name: string, uses = 0, isSystem = false) => ({ id, name, icon: null, color: "#c2703d", isSystem, uses });
   const withCategories: Bootstrap = {
     ...bootstrap,
     expenseGroups: [
-      {
-        id: 1, name: "飲食", icon: null, color: null,
-        categories: [{ id: 11, name: "午餐", icon: "utensils", color: "#c2703d", isSystem: false }],
-      },
-      {
-        id: 2, name: "其他", icon: null, color: null,
-        categories: [
-          { id: 21, name: "雜項", icon: "ellipsis", color: "#8a8174", isSystem: false },
-          { id: 22, name: "未記錄的現金支出", icon: "wallet", color: "#8a8174", isSystem: true },
-        ],
-      },
+      { id: 1, name: "飲食", icon: null, color: null, categories: [cat(11, "早餐"), cat(12, "午餐", 5)] },
+      { id: 2, name: "其他", icon: null, color: null, categories: [cat(21, "雜項", 2), cat(22, "未記錄的現金支出", 9, true)] },
     ],
-    incomeCategories: [{ id: 31, name: "薪資", icon: "briefcase", color: "#5f8a3a" }],
+    incomeGroups: [
+      { id: 3, name: "薪水", icon: null, color: null, categories: [cat(31, "薪資")] },
+      { id: 4, name: "其他", icon: null, color: null, categories: [cat(41, "家人給", 1)] },
+    ],
   };
 
-  it("支出依大類的順序列出小類，系統小類不列出", () => {
-    expect(categoryChoices(withCategories, "expense").map((c) => c.id)).toEqual([11, 21]);
+  it("依最近 90 天的筆數排序，不分大類，系統小類不列出", () => {
+    expect(categoryChoices(withCategories, "expense").map((c) => c.id)).toEqual([12, 21, 11]);
   });
 
-  it("收入列出收入小類", () => {
-    expect(categoryChoices(withCategories, "income").map((c) => c.id)).toEqual([31]);
+  it("筆數一樣時照大類和建立的順序", () => {
+    const unused: Bootstrap = {
+      ...withCategories,
+      expenseGroups: withCategories.expenseGroups.map((g) => ({ ...g, categories: g.categories.map((c) => ({ ...c, uses: 0 })) })),
+    };
+
+    expect(categoryChoices(unused, "expense").map((c) => c.id)).toEqual([11, 12, 21]);
+  });
+
+  it("收入一樣依筆數排序", () => {
+    expect(categoryChoices(withCategories, "income").map((c) => c.id)).toEqual([41, 31]);
   });
 
   it("編輯記在封存小類上的舊交易時，那個小類排在最後，還選得到", () => {
     const archived = { id: 99, name: "舊小類", icon: null, color: "#3f6fa3" };
 
     expect(categoryChoices(withCategories, "expense", { kind: "expense", category: archived }).map((c) => c.id)).toEqual([
-      11, 21, 99,
+      12, 21, 11, 99,
     ]);
-    expect(categoryChoices(withCategories, "income", { kind: "expense", category: archived }).map((c) => c.id)).toEqual([31]);
+    expect(categoryChoices(withCategories, "income", { kind: "expense", category: archived }).map((c) => c.id)).toEqual([41, 31]);
     expect(
       categoryChoices(withCategories, "expense", { kind: "expense", category: { ...archived, id: 11 } }).map((c) => c.id),
-    ).toEqual([11, 21]);
+    ).toEqual([12, 21, 11]);
   });
 });
