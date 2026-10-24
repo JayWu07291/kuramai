@@ -1,10 +1,12 @@
 import { hc } from "hono/client";
 import type { ErrorBody } from "../../worker/src/errors";
 import type { AppType } from "../../worker/src/index";
-import type { NewPaymentAccount, PaymentAccountPatch } from "../../worker/src/payment-accounts";
+import type { CategoryPatch, ManagedCategory, NewCategory } from "../../worker/src/categories";
+import type { AccountBalance, NewPaymentAccount, PaymentAccountPatch } from "../../worker/src/payment-accounts";
 import type { NewTransaction, Source, Transaction, TransactionPatch } from "../../worker/src/transactions";
 
-export type { Bootstrap, Category, PaymentAccount } from "../../worker/src/accounts";
+export type { Bootstrap, Category, ExpenseGroup, PaymentAccount } from "../../worker/src/accounts";
+export type { CategoryPatch, ManagedCategory, ManagedGroup, NewCategory } from "../../worker/src/categories";
 export type { PaymentMethod } from "../../worker/src/payment";
 export type { AccountBalance } from "../../worker/src/payment-accounts";
 export type { ItemSuggestion, SuggestedPayment, Suggestions } from "../../worker/src/suggestions";
@@ -40,6 +42,10 @@ async function unwrap<T>(res: { ok: boolean; status: number; json(): Promise<T> 
   throw new ApiFailure(body?.error?.message ?? `伺服器錯誤（${res.status}）`, res.status, body?.current);
 }
 
+/** 回傳型別是聯集的路徑（付款帳戶和小類共用）：呼叫的地方知道會拿到哪一種。 */
+const unwrapAs = <T>(res: { ok: boolean; status: number; json(): Promise<unknown> }) =>
+  unwrap(res as { ok: boolean; status: number; json(): Promise<T> });
+
 export const fetchBootstrap = async () => unwrap(await client.api.bootstrap.$get());
 
 export const fetchTransactions = async (month: string) =>
@@ -72,11 +78,23 @@ export const setItemHidden = async (categoryId: number, item: string, hidden: bo
 /** 帳戶頁：各付款帳戶的餘額，封存的排在最後。 */
 export const fetchBalances = async () => unwrap(await client.api.accounts.balances.$get());
 
-export const createPaymentAccount = async (json: NewPaymentAccount) => unwrap(await client.api.accounts.$post({ json }));
+// POST 和 PATCH /api/accounts 由付款帳戶和支出小類共用，回傳的型別要看送出的是哪一種。
+export const createPaymentAccount = async (json: NewPaymentAccount) =>
+  unwrapAs<AccountBalance>(await client.api.accounts.$post({ json }));
 
 /** 改名、封存或取消封存付款帳戶。 */
 export const updatePaymentAccount = async (id: number, json: PaymentAccountPatch) =>
-  unwrap(await client.api.accounts[":id"].$patch({ param: { id: String(id) }, json }));
+  unwrapAs<AccountBalance>(await client.api.accounts[":id"].$patch({ param: { id: String(id) }, json }));
+
+/** 分類管理：每個大類和底下所有小類，包含封存的。 */
+export const fetchCategories = async () => unwrap(await client.api.accounts.categories.$get());
+
+export const createCategory = async (json: NewCategory) =>
+  unwrapAs<ManagedCategory>(await client.api.accounts.$post({ json: { type: "expense", ...json } }));
+
+/** 改名、換圖示和顏色、搬到別的大類、調整順序、封存或取消封存小類。 */
+export const updateCategory = async (id: number, json: CategoryPatch) =>
+  unwrapAs<ManagedCategory>(await client.api.accounts[":id"].$patch({ param: { id: String(id) }, json }));
 
 /** 設定期初餘額和切換日；再設定一次是修改同一筆。 */
 export const setOpeningBalance = async (id: number, amount: number, date: string) =>

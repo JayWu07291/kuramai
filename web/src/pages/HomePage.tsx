@@ -1,5 +1,6 @@
 import {
-  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine, RiUploadCloud2Line,
+  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine, RiShapesLine,
+  RiUploadCloud2Line,
 } from "@remixicon/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -142,7 +143,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
 
   return (
     <main className="page flex flex-col gap-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
-      {/* 月份和切換按鈕置中；左邊是帳戶頁，右邊留同樣寬的空位，月份才會在正中間。 */}
+      {/* 月份和切換按鈕置中；左邊是帳戶頁，右邊是分類管理，兩邊一樣寬，月份才會在正中間。 */}
       <header className="flex h-14 items-center gap-1 border-b-2 border-foreground">
         <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="帳戶" onClick={() => navigate("/accounts")}>
           <RiBankLine className="size-6" />
@@ -156,7 +157,9 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
             <RiArrowRightSLine className="size-6.5" />
           </Button>
         </div>
-        <span className="-mr-2 size-11" aria-hidden />
+        <Button variant="ghost" size="icon" className="-mr-2 size-11" aria-label="分類" onClick={() => navigate("/categories")}>
+          <RiShapesLine className="size-6" />
+        </Button>
       </header>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
