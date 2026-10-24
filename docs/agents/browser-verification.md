@@ -1,0 +1,16 @@
+# Browser verification
+
+How to check a changed screen in the built-in browser cheaply. Measure with JavaScript; screenshot only to see the layout.
+
+1. **Start the preview.** `npm run dev` (API on 8787) and `npm run dev:web` (Vite, hot reload, no service worker). In the desktop app these are the `ledger-dev` and `ledger-web` entries of `.claude/launch.json`; `ledger-web` serves on 5174 because the entry-page prototype holds 5173.
+2. **Set the viewport first**, at the start of every batch: `resize_window` 402×874. The pane can reset it between calls, and a screenshot from a reset viewport comes back scaled and useless.
+3. **Click by text with JavaScript.** `find` misses many Chinese labels on buttons. Use `javascript_tool`:
+   `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '午餐').click()`
+4. **Measure, don't eyeball.** One `javascript_tool` call can return everything the CLAUDE.md checklist asks for:
+   - Entry panel height: `document.querySelector('main > section').getBoundingClientRect().height`. Compare it before and after each interaction.
+   - Grid cell heights: `new Set([...document.querySelectorAll('main [role=group] > *')].map(e => e.getBoundingClientRect().height))` should hold one value.
+   - Font size, weight and color of an element: `getComputedStyle(el)`.
+   - Contrast: compute it from the token hex values in `web/src/styles.css`.
+5. **Wait out transitions.** Drawers slide in for about 450ms, and buttons fade. Wait about 800ms in JavaScript before measuring, or the values belong to the old state.
+6. **Screenshot last, small.** One `screenshot` with `scale: 0.5`, or a `zoom` on the region that changed, to confirm the layout. A full-size screenshot costs about four times as much and rarely shows more.
+7. **Reset the viewport** with `preset: "desktop"` and stop the preview servers when done.
