@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { toast } from "sonner";
 import { type Category, createCategory, type ManagedCategory, updateCategory } from "../api";
 import { CategoryIcon, iconOf } from "../icons";
-import { CATEGORY_COLORS, CATEGORY_ICONS, type CategoryIconCode } from "../../../worker/src/category-style";
+import { CATEGORY_COLORS, CATEGORY_ICONS, type CategoryIconCode, isCategoryIcon } from "../../../worker/src/category-style";
 import { ChoiceToggle, PaperInput, Sheet, SheetAction } from "@/components/paper";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup } from "@/components/ui/toggle-group";
@@ -46,10 +46,8 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (color: str
   );
 }
 
-const DEFAULT_ICON: CategoryIconCode = "ellipsis";
-
-const asIcon = (icon: string | null): CategoryIconCode =>
-  (CATEGORY_ICONS as readonly string[]).includes(icon ?? "") ? (icon as CategoryIconCode) : DEFAULT_ICON;
+/** 小類或大類的圖示不在可選的圖示裡（例如沒有圖示）時，預先選「其他」的圖示。 */
+const asIcon = (icon: string | null): CategoryIconCode => (isCategoryIcon(icon) ? icon : "ellipsis");
 
 /**
  * 新增小類（category 是 null）或小類設定：名稱、大類、顏色、圖示；設定時最下面可以封存。
@@ -68,10 +66,11 @@ export function CategorySheet({ open, onClose, groups, category, defaultGroupId,
   const [name, setName] = useState("");
   const [groupId, setGroupId] = useState(defaultGroupId);
   const [color, setColor] = useState<string>(CATEGORY_COLORS[0]);
-  const [icon, setIcon] = useState<CategoryIconCode>(DEFAULT_ICON);
+  const [icon, setIcon] = useState<CategoryIconCode>("ellipsis");
   const [busy, setBusy] = useState(false);
   const iconGrid = useRef<HTMLDivElement>(null);
 
+  // 只在打開時帶入：面板開著時重新載入了分類，也不蓋掉正在填的內容。
   useEffect(() => {
     if (!open) return;
     const group = groups.find((g) => g.id === (category?.groupId ?? defaultGroupId));

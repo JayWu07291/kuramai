@@ -227,6 +227,18 @@ describe("PATCH /api/accounts/:id（小類）", () => {
     expect((await gridOf("飲食")).map((c) => c.id)).toContain(created.id);
   });
 
+  it("取消封存後排在大類裡一般小類的最後，系統小類之前", async () => {
+    const created = await newCategory("其他");
+    await newCategory("其他");
+    await patch(created.id, { archived: true });
+
+    await patch(created.id, { archived: false });
+
+    const grid = await gridOf("其他");
+    expect(grid.at(-2).id).toBe(created.id);
+    expect(grid.at(-1)).toMatchObject({ isSystem: true });
+  });
+
   it("改成和其他小類同名時被拒絕", async () => {
     const created = await newCategory();
 

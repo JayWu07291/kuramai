@@ -112,17 +112,21 @@ async function reorder(
 export async function createCategory(db: D1Database, input: NewCategory): Promise<ManagedCategory> {
   await assertGroup(db, input.parentId);
   await assertNameFree(db, input.name, null);
-  const row = await db
-    .prepare(
-      `INSERT INTO accounts (type, parent_id, name, icon, color, sort_order)
-       VALUES ('expense', ?, ?, ?, ?, 0) RETURNING id`,
-    )
-    .bind(input.parentId, input.name, input.icon, input.color)
-    .first<{ id: number }>();
-  if (!row) throw new Error(`小類 ${input.name} 寫入失敗`);
-  const created = await requireCategory(db, row.id);
-  await db.batch(await reorder(db, created, input.parentId, null));
-  return created;
+  // 同一個 batch 裡先把系統小類往後挪一位，新的小類接在其他小類後面，系統小類仍然排最後。
+  const [, inserted] = await db.batch<{ id: number }>([
+    db.prepare("UPDATE accounts SET sort_order = sort_order + 1 WHERE parent_id = ? AND is_system = 1").bind(input.parentId),
+    db
+      .prepare(
+        `INSERT INTO accounts (type, parent_id, name, icon, color, sort_order)
+         SELECT 'expense', ?1, ?2, ?3, ?4, COALESCE(MAX(sort_order), 0) + 1
+         FROM accounts WHERE parent_id = ?1 AND is_system = 0
+         RETURNING id`,
+      )
+      .bind(input.parentId, input.name, input.icon, input.color),
+  ]);
+  const id = inserted.results[0]?.id;
+  if (id === undefined) throw new Error(`小類 ${input.name} 寫入失敗`);
+  return requireCategory(db, id);
 }
 
 /**
@@ -150,8 +154,10 @@ export async function updateCategory(db: D1Database, id: number, patch: Category
         id, patch.name ?? null, patch.icon ?? null, patch.color ?? null, parentId,
         archiving ? 1 : 0, patch.archived ? new Date().toISOString() : null,
       ),
-    // 封存不改排序：取消封存後回到原本的位置。
-    ...(moved || patch.position !== undefined ? await reorder(db, next, parentId, patch.position ?? null) : []),
+    // 封存的排到一般小類後面；取消封存的排回大類裡一般小類的最後。
+    ...(moved || archiving || patch.position !== undefined
+      ? await reorder(db, next, parentId, patch.position ?? null)
+      : []),
   ]);
   return requireCategory(db, id);
 }
