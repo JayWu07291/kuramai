@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MonthlySummary } from "../../worker/src/summary";
 import type { NewTransaction, Transaction } from "../../worker/src/transactions";
-import { previewOf, withQueued } from "./queued";
+import { editedPreview, previewOf, withQueued } from "./queued";
+import type { Change } from "./sync/sync";
 
 const tx = (id: string, date: string, kind: "expense" | "income", amount: number) =>
   ({ id, date, kind, amount }) as Transaction;
@@ -12,10 +13,19 @@ const summary = (expense: number, income: number): MonthlySummary => ({
   balance: income - expense,
 });
 
+const created = (t: Transaction): Change => ({ type: "create", id: t.id, body: {} as NewTransaction, preview: t });
+const updated = (t: Transaction): Change => ({
+  type: "update",
+  id: t.id,
+  patch: { version: t.version - 1, source: "mobile" },
+  preview: t,
+});
+const deleted = (id: string): Change => ({ type: "delete", id, version: 1, source: "mobile" });
+
 describe("withQueued", () => {
-  it("把還在排隊的交易依交易日插進這個月的列表，並算進月支出、月收入和結餘", () => {
+  it("把還在排隊的新增依交易日插進這個月的列表，並算進月支出、月收入和結餘", () => {
     const data = { summary: summary(100, 0), transactions: [tx("s2", "2026-10-20", "expense", 60), tx("s1", "2026-10-05", "expense", 40)] };
-    const queued = [tx("p1", "2026-10-20", "expense", 87), tx("p2", "2026-10-10", "income", 500)];
+    const queued = [created(tx("p1", "2026-10-20", "expense", 87)), created(tx("p2", "2026-10-10", "income", 500))];
 
     const merged = withQueued(data, queued);
 
@@ -25,9 +35,46 @@ describe("withQueued", () => {
 
   it("其他月份的、伺服器已經有的交易不重複算", () => {
     const data = { summary: summary(60, 0), transactions: [tx("a", "2026-10-20", "expense", 60)] };
-    const queued = [tx("a", "2026-10-20", "expense", 60), tx("b", "2026-09-30", "expense", 10)];
+    const queued = [created(tx("a", "2026-10-20", "expense", 60)), created(tx("b", "2026-09-30", "expense", 10))];
 
     expect(withQueued(data, queued)).toEqual(data);
+  });
+
+  it("排隊中的修改換掉伺服器的那筆，金額差額算進月結餘", () => {
+    const data = { summary: summary(100, 0), transactions: [tx("a", "2026-10-20", "expense", 60), tx("b", "2026-10-05", "expense", 40)] };
+
+    const merged = withQueued(data, [updated(tx("a", "2026-10-20", "expense", 90))]);
+
+    expect(merged.transactions).toEqual([tx("a", "2026-10-20", "expense", 90), tx("b", "2026-10-05", "expense", 40)]);
+    expect(merged.summary).toEqual(summary(130, 0));
+  });
+
+  it("改了交易日搬到別的月份時，從這個月拿掉；搬進來時加進這個月", () => {
+    const october = { summary: summary(60, 0), transactions: [tx("a", "2026-10-20", "expense", 60)] };
+    const moved = [updated(tx("a", "2026-09-30", "expense", 60)), updated(tx("b", "2026-10-01", "income", 5))];
+
+    const merged = withQueued(october, moved);
+
+    expect(merged.transactions.map((t) => t.id)).toEqual(["b"]);
+    expect(merged.summary).toEqual(summary(0, 5));
+  });
+
+  it("排隊中的刪除先從列表和月結餘拿掉；同一筆改了又刪，以最後一次為準", () => {
+    const data = { summary: summary(100, 0), transactions: [tx("a", "2026-10-20", "expense", 60), tx("b", "2026-10-05", "expense", 40)] };
+
+    const merged = withQueued(data, [updated(tx("a", "2026-10-20", "expense", 90)), deleted("a")]);
+
+    expect(merged.transactions.map((t) => t.id)).toEqual(["b"]);
+    expect(merged.summary).toEqual(summary(40, 0));
+  });
+});
+
+describe("editedPreview", () => {
+  it("修改後的樣子沿用原本的狀態、來源和建立時間，version 是送出成功後的版本", () => {
+    const original = { ...tx("a", "2026-10-20", "expense", 60), status: "cleared", source: "web", version: 3, createdAt: "c" } as Transaction;
+    const edited = { ...tx("a", "2026-10-21", "expense", 90), status: "pending", source: "mobile", version: 0, createdAt: "n", updatedAt: "n" } as Transaction;
+
+    expect(editedPreview(original, edited)).toEqual({ ...edited, status: "cleared", source: "web", version: 4, createdAt: "c" });
   });
 });
 

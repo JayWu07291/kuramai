@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { NewTransaction } from "../../../worker/src/transactions";
-import { type Change, createSync, type SyncOptions } from "./sync";
+import type { NewTransaction, Transaction } from "../../../worker/src/transactions";
+import { type Change, type Conflict, createSync, type SyncOptions } from "./sync";
 
 const change = (id: string): Change => ({
   type: "create",
@@ -26,7 +26,7 @@ function fakeApi() {
   const attempts: string[] = [];
   /** 依序消耗：每次送出先拿掉第一個，"network" 是網路錯誤，數字是 HTTP 狀態碼，"lost" 是伺服器收到了但回應沒有回來。 */
   const failures: ("network" | "lost" | number)[] = [];
-  const send = async ({ body }: Change) => {
+  const send = async ({ body }: Extract<Change, { type: "create" }>) => {
     attempts.push(body.id);
     const failure = failures.shift();
     if (failure === "network") throw new TypeError("Failed to fetch");
@@ -185,6 +185,229 @@ describe("同步模組", () => {
     expect(seen).toEqual(["v1"]);
 
     await expect(sync.cached("other", fail, () => {})).rejects.toThrow("Failed to fetch");
+    sync.close();
+  });
+});
+
+/** 帶 version 的假 API：修改和刪除要帶伺服器目前的 version，不符時跟真的 API 一樣回 409 並附上目前的版本。 */
+function versionedApi() {
+  const server = new Map<string, Transaction>();
+  const sent: Change[] = [];
+  /** 依序消耗：每次送出先拿掉第一個 HTTP 狀態碼。 */
+  const failures: number[] = [];
+  const put = (id: string, version: number, item = "午餐") =>
+    server.set(id, { id, item, amount: 87, version } as Transaction);
+  /** 別的裝置改了這筆：伺服器的 version 加一。 */
+  const editElsewhere = (id: string, item: string) => {
+    const tx = server.get(id)!;
+    server.set(id, { ...tx, item, version: tx.version + 1 });
+  };
+  const send = async (c: Change) => {
+    sent.push(c);
+    const failure = failures.shift();
+    if (failure) throw Object.assign(new Error(`HTTP ${failure}`), { status: failure });
+    if (c.type === "create") return void put(c.id, 1, c.body.item);
+    const tx = server.get(c.id)!;
+    const version = c.type === "update" ? c.patch.version : c.version;
+    if (tx.version !== version) throw Object.assign(new Error("HTTP 409"), { status: 409, current: tx });
+    if (c.type === "delete") return void server.delete(c.id);
+    server.set(c.id, { ...tx, item: c.patch.item ?? tx.item, version: tx.version + 1 });
+  };
+  return { server, sent, failures, put, editElsewhere, send };
+}
+
+const update = (id: string, version: number, item: string): Change => ({
+  type: "update",
+  id,
+  patch: { item, version, source: "mobile" },
+  preview: { id, item, amount: 87, version: version + 1 } as Transaction,
+});
+const remove = (id: string, version: number): Change => ({ type: "delete", id, version, source: "mobile" });
+
+describe("修改、刪除和衝突", () => {
+  it("離線時修改和刪除排進 outbox，連線後帶著當時的 version 依序送出", async () => {
+    const name = dbName();
+    const offlineSync = createSync({ name, ...offline });
+    await offlineSync.enqueue(update("a", 3, "晚餐"));
+    await offlineSync.enqueue(remove("b", 5));
+    expect(await offlineSync.pendingCount()).toBe(2);
+    offlineSync.close();
+
+    const api = versionedApi();
+    api.put("a", 3);
+    api.put("b", 5);
+    const sync = createSync({ name, send: api.send, wait: async () => {} });
+    await sync.flush();
+
+    expect(api.sent.map((c) => c.type)).toEqual(["update", "delete"]);
+    expect(api.server.get("a")).toMatchObject({ item: "晚餐", version: 4 });
+    expect(api.server.has("b")).toBe(false);
+    expect(await sync.pendingCount()).toBe(0);
+    sync.close();
+  });
+
+  it("收到 409 時，衝突訂閱者拿到本機和伺服器兩個版本，那筆移出 outbox，不擋住後面的變更", async () => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.put("b", 1);
+    api.editElsewhere("a", "宵夜");
+    const sync = createSync({ name: dbName(), send: api.send, wait: async () => {} });
+    const seen: Conflict[] = [];
+    sync.subscribeConflicts((c) => seen.push(c));
+
+    await sync.enqueue(update("a", 3, "晚餐"));
+    await sync.enqueue(update("b", 1, "早餐"));
+    await sync.flush();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].change).toMatchObject({ type: "update", id: "a", patch: { item: "晚餐", version: 3 } });
+    expect(seen[0].server).toMatchObject({ id: "a", item: "宵夜", version: 4 });
+    expect(api.server.get("b")).toMatchObject({ item: "早餐" });
+    expect(await sync.pendingCount()).toBe(0);
+    sync.close();
+  });
+
+  it("還沒選的衝突存在裝置上，重新整理後仍然拿得到", async () => {
+    const name = dbName();
+    const api = versionedApi();
+    api.put("a", 3);
+    api.editElsewhere("a", "宵夜");
+    const first = createSync({ name, send: api.send, wait: async () => {} });
+    await first.enqueue(remove("a", 3));
+    await first.flush();
+    first.close();
+
+    const reopened = createSync({ name, ...offline });
+
+    expect(await reopened.conflicts()).toEqual([
+      { change: remove("a", 3), server: expect.objectContaining({ id: "a", version: 4 }) },
+    ]);
+    reopened.close();
+  });
+
+  it("同一筆後面還排著的變更一起移出，本機版本是最後一次的變更", async () => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.editElsewhere("a", "宵夜");
+    const name = dbName();
+    const offlineSync = createSync({ name, ...offline });
+    await offlineSync.enqueue(update("a", 3, "晚餐"));
+    await offlineSync.enqueue(update("a", 4, "消夜"));
+    offlineSync.close();
+    const sync = createSync({ name, send: api.send, wait: async () => {} });
+
+    await sync.flush();
+
+    expect(api.sent).toHaveLength(1);
+    expect(await sync.conflicts()).toEqual([
+      { change: update("a", 4, "消夜"), server: expect.objectContaining({ item: "宵夜" }) },
+    ]);
+    expect(await sync.pendingCount()).toBe(0);
+    sync.close();
+  });
+
+  it("選擇保留本機版本：用伺服器的新 version 重送並成功，衝突清掉", async () => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.editElsewhere("a", "宵夜");
+    const sync = createSync({ name: dbName(), send: api.send, wait: async () => {} });
+    await sync.enqueue(update("a", 3, "晚餐"));
+    await sync.flush();
+
+    await sync.resolve("a", "local");
+    await sync.flush();
+
+    expect(api.sent.at(-1)).toMatchObject({ type: "update", patch: { item: "晚餐", version: 4 }, preview: { version: 5 } });
+    expect(api.server.get("a")).toMatchObject({ item: "晚餐", version: 5 });
+    expect(await sync.conflicts()).toEqual([]);
+    expect(await sync.pendingCount()).toBe(0);
+    sync.close();
+  });
+
+  it("選擇保留本機的刪除：用伺服器的新 version 重送刪除", async () => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.editElsewhere("a", "宵夜");
+    const sync = createSync({ name: dbName(), send: api.send, wait: async () => {} });
+    await sync.enqueue(remove("a", 3));
+    await sync.flush();
+
+    await sync.resolve("a", "local");
+    await sync.flush();
+
+    expect(api.server.has("a")).toBe(false);
+    sync.close();
+  });
+
+  it("選擇保留伺服器版本：丟棄本機變更，不再送出", async () => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.editElsewhere("a", "宵夜");
+    const sync = createSync({ name: dbName(), send: api.send, wait: async () => {} });
+    await sync.enqueue(update("a", 3, "晚餐"));
+    await sync.flush();
+
+    await sync.resolve("a", "server");
+    await sync.flush();
+
+    expect(api.sent).toHaveLength(1);
+    expect(api.server.get("a")).toMatchObject({ item: "宵夜", version: 4 });
+    expect(await sync.conflicts()).toEqual([]);
+    sync.close();
+  });
+
+  it.each([400, 404])("修改收到 %i 不重試，移出 outbox 並回報給畫面提示", async (status) => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.failures.push(status);
+    const rejected: Change[] = [];
+    const sync = createSync({ name: dbName(), send: api.send, wait: async () => {}, onRejected: (c) => rejected.push(c) });
+
+    await sync.enqueue(update("a", 3, "晚餐"));
+    await sync.flush();
+
+    expect(api.sent).toHaveLength(1);
+    expect(rejected.map((c) => c.id)).toEqual(["a"]);
+    expect(await sync.pendingCount()).toBe(0);
+    expect(await sync.conflicts()).toEqual([]);
+    sync.close();
+  });
+
+  it("被拒絕時，同一筆後面還排著的變更也一起移出，不會因為接在被拒絕的那次後面而變成假衝突", async () => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.put("b", 1);
+    const name = dbName();
+    const offlineSync = createSync({ name, ...offline });
+    await offlineSync.enqueue(update("a", 3, "晚餐"));
+    await offlineSync.enqueue(update("b", 1, "早餐"));
+    await offlineSync.enqueue(update("a", 4, "消夜"));
+    offlineSync.close();
+    api.failures.push(400);
+    const rejected: string[] = [];
+    const sync = createSync({ name, send: api.send, wait: async () => {}, onRejected: (c) => rejected.push(c.id) });
+
+    await sync.flush();
+
+    expect(api.sent.map((c) => c.id)).toEqual(["a", "b"]);
+    expect(rejected).toEqual(["a"]);
+    expect(await sync.conflicts()).toEqual([]);
+    expect(await sync.pendingCount()).toBe(0);
+    sync.close();
+  });
+
+  it("409 沒有附上伺服器版本時當成一般的拒絕", async () => {
+    const api = versionedApi();
+    api.put("a", 3);
+    api.failures.push(409);
+    const rejected: string[] = [];
+    const sync = createSync({ name: dbName(), send: api.send, wait: async () => {}, onRejected: (c) => rejected.push(c.id) });
+
+    await sync.enqueue(update("a", 3, "晚餐"));
+    await sync.flush();
+
+    expect(rejected).toEqual(["a"]);
+    expect(await sync.conflicts()).toEqual([]);
     sync.close();
   });
 });
