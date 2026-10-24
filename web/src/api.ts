@@ -8,7 +8,9 @@ export type { PaymentMethod } from "../../worker/src/payment";
 export type { ItemSuggestion, SuggestedPayment, Suggestions } from "../../worker/src/suggestions";
 export type { MonthlySummary } from "../../worker/src/summary";
 export type { Tag } from "../../worker/src/tags";
-export type { Kind, NewTransaction, Source, Transaction } from "../../worker/src/transactions";
+export type {
+  CategoryKind, CategorizedTransaction, Kind, NewTransaction, Source, Transaction, TransferTransaction,
+} from "../../worker/src/transactions";
 
 const client = hc<AppType>(location.origin);
 

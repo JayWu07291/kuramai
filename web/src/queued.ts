@@ -44,27 +44,39 @@ export function editedPreview(original: Transaction, edited: Transaction): Trans
   };
 }
 
-/** 還在排隊的新交易，在伺服器回傳之前先顯示的樣子；新交易在伺服器上也是未對帳。 */
+/**
+ * 還在排隊的新交易，在伺服器回傳之前先顯示的樣子；新交易在伺服器上也是未對帳。
+ * 帳戶名稱從 accounts 找；支出和收入一定要有 category。
+ */
 export function previewOf(
   body: NewTransaction,
-  { category, account, tags }: { category: Category; account: { id: number; name: string }; tags: Tag[] },
+  { category, accounts, tags }: { category?: Category; accounts: { id: number; name: string }[]; tags: Tag[] },
   now: string,
 ): Transaction {
-  return {
+  const account = (id: number) => ({ id, name: accounts.find((a) => a.id === id)?.name ?? "" });
+  const base = {
     id: body.id,
-    kind: body.kind,
     date: body.date,
     item: body.item,
     note: body.note,
     amount: body.amount,
-    category: { id: category.id, name: category.name, icon: category.icon, color: category.color },
-    paymentAccount: { id: account.id, name: account.name },
-    paymentMethod: body.paymentMethod,
     tags: tags.filter((t) => body.tagIds.includes(t.id)),
-    status: "pending",
+    status: "pending" as const,
     source: body.source,
     version: 0,
     createdAt: now,
     updatedAt: now,
+  };
+  if (body.kind === "transfer") {
+    return { ...base, kind: body.kind, fromAccount: account(body.fromAccountId), toAccount: account(body.toAccountId) };
+  }
+  if (!category) throw new Error("支出和收入的預覽需要小類");
+  if (body.paymentAccountId === null) throw new Error("預覽需要付款帳戶");
+  return {
+    ...base,
+    kind: body.kind,
+    category: { id: category.id, name: category.name, icon: category.icon, color: category.color },
+    paymentAccount: account(body.paymentAccountId),
+    paymentMethod: body.paymentMethod,
   };
 }

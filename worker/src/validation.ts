@@ -1,7 +1,10 @@
 import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
 import type { ItemPreference } from "./suggestions";
-import type { NewTransaction, Source, TransactionFields, TransactionPatch } from "./transactions";
+import {
+  CATEGORIZED_HAS_NO_TRANSFER, type NewTransaction, type Source, TRANSFER_HAS_NO_CATEGORY, type TransactionFields,
+  type TransactionPatch,
+} from "./transactions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -23,7 +26,9 @@ const isInteger = (v: unknown): v is number => typeof v === "number" && Number.i
 /** 新增和修改共用的欄位檢查：每個欄位檢查後回傳整理過的值。 */
 const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionFields[K] } = {
   kind: (v) => {
-    if (v !== "expense" && v !== "income") throw validationError("目前只支援支出和收入");
+    if (v !== "expense" && v !== "income" && v !== "transfer") {
+      throw validationError("種類只有支出（expense）、收入（income）、轉帳（transfer）");
+    }
     return v;
   },
   date: (v) => {
@@ -60,6 +65,14 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
     if (!Array.isArray(v) || !v.every(isInteger)) throw validationError("標籤必須是標籤 id 的陣列");
     return [...new Set(v)];
   },
+  fromAccountId: (v) => {
+    if (!isInteger(v)) throw validationError("必須選擇轉出帳戶");
+    return v;
+  },
+  toAccountId: (v) => {
+    if (!isInteger(v)) throw validationError("必須選擇轉入帳戶");
+    return v;
+  },
 };
 
 function parseSource(v: unknown): Source {
@@ -71,23 +84,40 @@ export function parseNewTransaction(body: unknown): NewTransaction {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const {
     id, kind, date, item, note = null, categoryId, amount,
-    paymentAccountId = null, paymentMethod = null, tagIds = [], source = "web",
+    paymentAccountId = null, paymentMethod = null, fromAccountId, toAccountId, tagIds = [], source = "web",
   } = body;
 
   if (typeof id !== "string" || !UUID.test(id)) throw validationError("id 必須是 UUID");
-  const fields: TransactionFields = {
-    kind: FIELDS.kind(kind),
+  const common = {
+    id: id.toLowerCase(),
     date: FIELDS.date(date),
     item: FIELDS.item(item),
     note: FIELDS.note(note),
-    categoryId: FIELDS.categoryId(categoryId),
     amount: FIELDS.amount(amount),
+    tagIds: FIELDS.tagIds(tagIds),
+    source: parseSource(source),
+  };
+  const checkedKind = FIELDS.kind(kind);
+  if (checkedKind === "transfer") {
+    if (categoryId !== undefined || paymentAccountId !== null || paymentMethod !== null) {
+      throw validationError(TRANSFER_HAS_NO_CATEGORY);
+    }
+    return {
+      kind: checkedKind,
+      ...common,
+      fromAccountId: FIELDS.fromAccountId(fromAccountId),
+      toAccountId: FIELDS.toAccountId(toAccountId),
+    };
+  }
+  if (fromAccountId !== undefined || toAccountId !== undefined) throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
+  if (checkedKind === "income" && paymentMethod !== null) throw validationError("收入沒有付款方式");
+  return {
+    kind: checkedKind,
+    ...common,
+    categoryId: FIELDS.categoryId(categoryId),
     paymentAccountId: FIELDS.paymentAccountId(paymentAccountId),
     paymentMethod: FIELDS.paymentMethod(paymentMethod),
-    tagIds: FIELDS.tagIds(tagIds),
   };
-  if (fields.kind === "income" && fields.paymentMethod !== null) throw validationError("收入沒有付款方式");
-  return { id: id.toLowerCase(), ...fields, source: parseSource(source) };
 }
 
 /** 必須帶 version；只檢查有帶的欄位，沒帶的維持原本的值。 */

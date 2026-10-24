@@ -1,6 +1,6 @@
 import {
-  RiAlbumLine, RiAwardLine, RiBankLine, RiBookOpenLine, RiBowlLine, RiBreadLine, RiBriefcaseLine,
-  RiBusLine, RiCapsuleLine, RiCheckboxBlankCircleLine, RiCloudLine, RiCookieLine, RiDrinks2Line,
+  RiAlbumLine, RiArrowLeftRightLine, RiAwardLine, RiBankLine, RiBookOpenLine, RiBowlLine, RiBreadLine,
+  RiBriefcaseLine, RiBusLine, RiCapsuleLine, RiCheckboxBlankCircleLine, RiCloudLine, RiCookieLine, RiDrinks2Line,
   RiEmojiStickerLine, RiFlashlightLine, RiGamepadLine, RiGraduationCapLine, RiGroupLine,
   RiHeartPulseLine, RiHome4Line, RiMacbookLine, RiMoonLine, RiMoreLine, RiPhoneLine, RiRepeatLine,
   RiRestaurantLine, RiShirtLine, RiShoppingBagLine, RiShoppingBasketLine, RiSmartphoneLine,
@@ -35,6 +35,18 @@ export function CategoryIcon({ icon, color }: Props) {
       style={color ? { background: color } : undefined}
     >
       <Icon size={22} />
+    </span>
+  );
+}
+
+/**
+ * 轉帳的圖示：和小類圖示一樣大，用次要色，和支出、收入的彩色圖示分得出來。
+ * 底色預設是米色（放在白紙卡片上）；放在米色面板上時改用 bg-card。
+ */
+export function TransferIcon({ className = "bg-secondary" }: { className?: string }) {
+  return (
+    <span className={`grid size-10 flex-none place-items-center rounded-full text-muted-foreground ${className}`}>
+      <RiArrowLeftRightLine size={22} />
     </span>
   );
 }

@@ -1,7 +1,10 @@
-import type { Source, TransactionFields } from "./transactions";
+import type { Source } from "./transactions";
 
-/** 稽核紀錄追蹤的欄位：使用者可以修改的欄位，付款帳戶是實際記上的那一個。 */
-export type AuditSnapshot = TransactionFields & { paymentAccountId: number };
+/**
+ * 稽核紀錄追蹤的欄位：使用者可以修改的欄位。支出和收入記實際記上的付款帳戶和付款方式，
+ * 轉帳記轉出和轉入帳戶。
+ */
+export type AuditSnapshot = Record<string, string | number | number[] | null>;
 
 export type AuditReason = "新增" | "修改" | "刪除";
 
@@ -18,8 +21,7 @@ export function auditChanges(
   actor: Source,
   at: string,
 ): D1PreparedStatement[] {
-  const fields = Object.keys(after) as (keyof AuditSnapshot)[];
-  return fields
+  return Object.keys(after)
     .map((field) => [field, before && JSON.stringify(before[field]), JSON.stringify(after[field])] as const)
     .filter(([, oldValue, newValue]) => oldValue !== newValue)
     .map(([field, oldValue, newValue]) => auditRow(db, txId, field, oldValue, newValue, reason, actor, at));

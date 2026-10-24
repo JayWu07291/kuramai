@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Bootstrap, Transaction } from "./api";
-import { choosePayment, editEntry, initialEntry, paymentLabel, suggestedPayment } from "./entry-params";
+import {
+  choosePayment, defaultTransfer, editEntry, initialEntry, paymentLabel, suggestedPayment, transferProblem,
+} from "./entry-params";
 
 const accounts = [
   { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true },
@@ -144,6 +146,7 @@ describe("editEntry", () => {
       note: "和朋友",
       date: "2026-10-18",
       tagIds: [1],
+      transfer: { fromAccountId: 3, toAccountId: 1 },
     });
   });
 
@@ -159,5 +162,50 @@ describe("editEntry", () => {
 
   it("沒有備註時是空字串", () => {
     expect(editEntry({ ...tx, note: null }, bootstrap).note).toBe("");
+  });
+});
+
+describe("轉帳", () => {
+  it("預設從上次支出的付款帳戶轉到第一個別的帳戶", () => {
+    expect(defaultTransfer(bootstrap)).toEqual({ fromAccountId: 3, toAccountId: 1 });
+    expect(defaultTransfer({ ...bootstrap, paymentDefaults: { ...bootstrap.paymentDefaults, expense: { accountId: 1, method: "cash" } } }))
+      .toEqual({ fromAccountId: 1, toAccountId: 2 });
+  });
+
+  it("轉出和轉入相同時說明原因", () => {
+    expect(transferProblem(accounts, { fromAccountId: 2, toAccountId: 2 })).toBe("轉出和轉入不能是同一個帳戶");
+    expect(transferProblem(accounts, { fromAccountId: 2, toAccountId: 1 })).toBeNull();
+  });
+
+  it("兩個帳戶幣別不同時說明還不支援兌換", () => {
+    const withJpy = [...accounts, { id: 4, name: "現金（JPY）", icon: null, currency: "JPY", isCash: true }];
+
+    expect(transferProblem(withJpy, { fromAccountId: 2, toAccountId: 4 })).toBe("兩個帳戶幣別不同，還不支援兌換");
+  });
+
+  it("編輯轉帳時帶入轉出、轉入帳戶，沒有小類", () => {
+    const tx: Transaction = {
+      id: "t",
+      kind: "transfer",
+      date: "2026-10-18",
+      item: "",
+      note: null,
+      amount: 3000,
+      fromAccount: { id: 2, name: "郵局" },
+      toAccount: { id: 1, name: "現金" },
+      tags: [],
+      status: "pending",
+      source: "web",
+      version: 1,
+      createdAt: "2026-10-18T04:00:00.000Z",
+      updatedAt: "2026-10-18T04:00:00.000Z",
+    };
+
+    expect(editEntry(tx, bootstrap)).toMatchObject({
+      kind: "transfer",
+      expr: "3000",
+      categoryId: null,
+      transfer: { fromAccountId: 2, toAccountId: 1 },
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { fitMethod, type PaymentMethod } from "./payment";
 import { listTags, type Tag } from "./tags";
-import type { Kind } from "./transactions";
+import type { CategoryKind } from "./transactions";
 
 export type Category = {
   id: number;
@@ -88,12 +88,15 @@ export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
 }
 
 /** 沒有封存的付款帳戶；不存在、不是付款帳戶或已封存時回傳 null。 */
-export async function findPaymentAccount(db: D1Database, id: number): Promise<{ id: number; isCash: boolean } | null> {
+export async function findPaymentAccount(
+  db: D1Database,
+  id: number,
+): Promise<{ id: number; isCash: boolean; currency: string } | null> {
   const row = await db
-    .prepare("SELECT id, is_cash FROM accounts WHERE id = ? AND type = 'asset' AND archived_at IS NULL")
+    .prepare("SELECT id, is_cash, currency FROM accounts WHERE id = ? AND type = 'asset' AND archived_at IS NULL")
     .bind(id)
-    .first<{ id: number; is_cash: number }>();
-  return row && { id: row.id, isCash: row.is_cash === 1 };
+    .first<{ id: number; is_cash: number; currency: string }>();
+  return row && { id: row.id, isCash: row.is_cash === 1, currency: row.currency };
 }
 
 /**
@@ -103,7 +106,7 @@ export async function findPaymentAccount(db: D1Database, id: number): Promise<{ 
  */
 export async function defaultPayment(
   db: D1Database,
-  kind: Kind,
+  kind: CategoryKind,
 ): Promise<{ accountId: number; isCash: boolean; method: PaymentMethod }> {
   const last = await db
     .prepare(

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, shiftMonth, today } from "../dates";
-import { CategoryIcon } from "../icons";
+import { CategoryIcon, TransferIcon } from "../icons";
 import { sync, usePendingChanges } from "../offline";
 import { type MonthData, withQueued } from "../queued";
 import { BalanceDonut } from "@/components/balance-donut";
@@ -55,10 +55,10 @@ function useBalanceHidden() {
 /** 帶正負號的金額：「−1,234」「+1,234」，0 不加符號。 */
 const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.abs(n).toLocaleString()}`;
 
-/** 收入是正的、支出是負的。 */
-const signedAmount = (tx: Transaction) => (tx.kind === "income" ? tx.amount : -tx.amount);
+/** 收入是正的、支出是負的；轉帳不是收入也不是支出，算 0。 */
+const signedAmount = (tx: Transaction) => (tx.kind === "income" ? tx.amount : tx.kind === "expense" ? -tx.amount : 0);
 
-/** 當天合計：當天的收入減支出。 */
+/** 當天合計：當天的收入減支出，不含轉帳。 */
 const dayTotal = (txs: Transaction[]) => txs.reduce((sum, tx) => sum + signedAmount(tx), 0);
 
 /** 交易列和當天合計的金額：收入用 income 加「+」，支出用 expense 加「−」。 */
@@ -190,7 +190,8 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         <PaperCard key={date}>
           <header className="flex justify-between border-b border-rule pt-3 pb-2 text-sm font-semibold">
             <span>{formatDate(date)}</span>
-            <SignedAmount value={dayTotal(txs)} />
+            {/* 只有轉帳的那天沒有收支，不顯示合計。 */}
+            {txs.some((tx) => tx.kind !== "transfer") && <SignedAmount value={dayTotal(txs)} />}
           </header>
           <ul>
             {txs.map((tx) => (
@@ -205,15 +206,31 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                       : navigate(`/transactions/${tx.id}`, { transaction: tx })
                   }
                 >
-                  <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
+                  {tx.kind === "transfer" ? (
+                    <TransferIcon />
+                  ) : (
+                    <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
+                  )}
                   <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="truncate">{tx.item || tx.category.name}</span>
+                    {tx.kind === "transfer" ? (
+                      <span className="truncate">
+                        <span className="sr-only">轉帳：</span>
+                        {tx.fromAccount.name} → {tx.toAccount.name}
+                      </span>
+                    ) : (
+                      <span className="truncate">{tx.item || tx.category.name}</span>
+                    )}
                     {showPending && tx.status === "pending" && (
                       // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
                       <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
                     )}
                   </span>
-                  <SignedAmount value={signedAmount(tx)} />
+                  {tx.kind === "transfer" ? (
+                    // 轉帳不是收入也不是支出：不加正負號，不用朱紅或松綠。
+                    <span className="tabular-nums">{tx.amount.toLocaleString()}</span>
+                  ) : (
+                    <SignedAmount value={signedAmount(tx)} />
+                  )}
                 </button>
               </li>
             ))}
