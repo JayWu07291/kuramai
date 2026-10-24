@@ -4,6 +4,7 @@ import { validator } from "hono/validator";
 import { loadBootstrap } from "./accounts";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
+import { createPaymentAccount, listBalances, setOpeningBalance, updatePaymentAccount } from "./payment-accounts";
 import { loadSuggestions, saveItemPreference } from "./suggestions";
 import { loadMonthlySummary } from "./summary";
 import { createTag } from "./tags";
@@ -11,13 +12,31 @@ import {
   createTransaction, deleteTransaction, listTransactionsOfMonth, requireTransaction, updateTransaction,
 } from "./transactions";
 import {
-  parseItemPreference, parseMonth, parseNewTag, parseNewTransaction, parseSuggestionQuery, parseTransactionDelete,
+  parseAccountId, parseItemPreference, parseMonth, parseNewPaymentAccount, parseOpeningBalance, parsePaymentAccountPatch, parseNewTag, parseNewTransaction, parseSuggestionQuery, parseTransactionDelete,
   parseTransactionPatch,
 } from "./validation";
 
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
   .get("/bootstrap", async (c) => c.json(await loadBootstrap(c.env.DB)))
+  .get("/accounts/balances", async (c) => c.json({ accounts: await listBalances(c.env.DB) }))
+  .post(
+    "/accounts",
+    validator("json", (body) => parseNewPaymentAccount(body)),
+    async (c) => c.json(await createPaymentAccount(c.env.DB, c.req.valid("json")), 201),
+  )
+  .patch(
+    "/accounts/:id",
+    validator("param", (param) => parseAccountId(param)),
+    validator("json", (body) => parsePaymentAccountPatch(body)),
+    async (c) => c.json(await updatePaymentAccount(c.env.DB, c.req.valid("param").id, c.req.valid("json"))),
+  )
+  .put(
+    "/accounts/:id/opening-balance",
+    validator("param", (param) => parseAccountId(param)),
+    validator("json", (body) => parseOpeningBalance(body)),
+    async (c) => c.json(await setOpeningBalance(c.env.DB, c.req.valid("param").id, c.req.valid("json"))),
+  )
   .get(
     "/transactions",
     validator("query", (query) => parseMonth(query)),

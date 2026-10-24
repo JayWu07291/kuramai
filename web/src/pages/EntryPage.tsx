@@ -7,8 +7,8 @@ import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useStat
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, type CategoryKind, createTag, fetchBootstrap, fetchSuggestions, type ItemSuggestion,
-  type Kind, type NewTransaction, type PaymentAccount, setItemHidden, type Source, type Suggestions, type Tag,
+  type Bootstrap, type Category, type CategoryKind, createTag, deviceSource, fetchBootstrap, fetchSuggestions,
+  type ItemSuggestion, type Kind, type NewTransaction, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
   type Transaction,
 } from "../api";
 import {
@@ -23,6 +23,7 @@ import { CategoryIcon, TransferIcon } from "../icons";
 import { loadTransaction, sync } from "../offline";
 import { editedPreview, previewOf } from "../queued";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
+import { ChoiceToggle, PaperInput, Sheet, TOP_CORNERS } from "@/components/paper";
 import { SquircleRing, useSquircle } from "@/components/squircle";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
@@ -30,8 +31,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
-import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -44,11 +43,9 @@ const KEYS: CalcKey[] = [
 const INK_KEYS: CalcKey[] = [...OPERATORS, "AC", "back"];
 const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"], ["transfer", "轉帳"]];
 /** 下半部面板和底部面板的上緣圓角。 */
-const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0 };
 
 type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items";
 
-const source = (): Source => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
 
 /** 計算機的鍵和 OK：白紙底、沒有框線、平滑圓角。 */
 function Key({ className, ...props }: ComponentProps<typeof Button>) {
@@ -74,35 +71,6 @@ function Chip({ on, className, children, ...props }: ComponentProps<typeof Butto
       {children}
       {on && <SquircleRing shape={sq.shape} width={1.5} className="text-primary" />}
     </Button>
-  );
-}
-
-/**
- * 底部面板裡的一個選項（標籤、付款帳戶、付款方式）：外觀和 Chip 一樣，不能選時變灰。
- * 標籤列因為標籤多，維持 32px；付款帳戶和付款方式用 tall，點擊區 44px。
- */
-function ChoiceToggle({ value, on, disabled, tall, children }: {
-  value: string;
-  on: boolean;
-  disabled?: boolean;
-  tall?: boolean;
-  children: ReactNode;
-}) {
-  const sq = useSquircle<HTMLButtonElement>(12);
-  return (
-    <ToggleGroupItem
-      ref={sq.ref}
-      style={sq.style}
-      value={value}
-      disabled={disabled}
-      className={cn(
-        "relative rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card disabled:opacity-35 aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-primary data-pressed:bg-accent",
-        tall ? "h-11" : "h-8",
-      )}
-    >
-      {children}
-      {on && <SquircleRing shape={sq.shape} width={1.5} className="text-primary" />}
-    </ToggleGroupItem>
   );
 }
 
@@ -151,45 +119,6 @@ function AmountBox({ value, caption, problem, empty }: { value: string; caption:
         </span>
       )}
     </output>
-  );
-}
-
-/** 品項、備註、新增標籤的輸入框：沒有外框；聚焦時畫內框（shadcn/ui 的外光暈會被 clip-path 裁掉）。 */
-function PaperInput({ className, ...props }: ComponentProps<typeof Input>) {
-  const sq = useSquircle<HTMLDivElement>(12);
-  const [focused, setFocused] = useState(false);
-  return (
-    <div ref={sq.ref} style={sq.style} className={cn("relative rounded-[12px]", className)}>
-      <Input
-        className="h-10 rounded-[12px] border-transparent bg-card px-3 text-base focus-visible:border-transparent focus-visible:ring-0 md:text-base dark:bg-card"
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        {...props}
-      />
-      {focused && <SquircleRing shape={sq.shape} className="text-primary" />}
-    </div>
-  );
-}
-
-/** 底部面板：上緣 24px 平滑圓角，米色底和下半部面板一樣，白紙小卡才分得出來。 */
-function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  const sq = useSquircle<HTMLDivElement>(TOP_CORNERS);
-  return (
-    <Drawer open={open} onOpenChange={(o) => !o && onClose()}>
-      <DrawerContent
-        ref={sq.ref}
-        style={sq.style}
-        className="border-0 bg-secondary [--drawer-bleed-background:var(--color-secondary)]"
-      >
-        <div className="flex items-center justify-between border-b border-rule px-4 py-1.5">
-          <DrawerTitle className="text-base font-semibold">{title}</DrawerTitle>
-          <Button variant="ghost" className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary" onClick={onClose}>
-            完成
-          </Button>
-        </div>
-        <div className="flex flex-col gap-3 overflow-y-auto px-4 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))]">{children}</div>
-      </DrawerContent>
-    </Drawer>
   );
 }
 
@@ -556,7 +485,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
   /** 送出的欄位：轉帳只有轉出、轉入帳戶，支出和收入有小類和付款帳戶。 */
   const fieldsToSave = (total: number) => {
-    const common = { date, note: note.trim() || null, amount: total, tagIds, source: source() };
+    const common = { date, note: note.trim() || null, amount: total, tagIds, source: deviceSource() };
     if (kind === "transfer") {
       if (!transfer) return null;
       // 轉帳畫面沒有品項框；編輯時保留原本的品項。
@@ -609,7 +538,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     setSaving(true);
     setError(null);
     try {
-      await sync.enqueue({ type: "delete", id: editing.id, version: editing.version, source: source(), preview: editing });
+      await sync.enqueue({ type: "delete", id: editing.id, version: editing.version, source: deviceSource(), preview: editing });
       navigate("/");
     } catch (err) {
       setError((err as Error).message);

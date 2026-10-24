@@ -1,5 +1,6 @@
 import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
+import type { NewPaymentAccount, OpeningBalanceInput, PaymentAccountPatch } from "./payment-accounts";
 import type { ItemPreference } from "./suggestions";
 import {
   CATEGORIZED_HAS_NO_TRANSFER, type NewTransaction, type Source, TRANSFER_HAS_NO_CATEGORY, type TransactionFields,
@@ -75,7 +76,7 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
   },
 };
 
-function parseSource(v: unknown): Source {
+export function parseSource(v: unknown): Source {
   if (v !== "mobile" && v !== "web") throw validationError("來源必須是 mobile 或 web");
   return v;
 }
@@ -176,4 +177,51 @@ export function parseItemPreference(body: unknown): ItemPreference {
   if (typeof item !== "string" || item.trim() === "") throw validationError("品項不能是空白");
   if (typeof hidden !== "boolean") throw validationError("hidden 必須是 true 或 false");
   return { categoryId, item: item.trim(), hidden };
+}
+
+const ACCOUNT_NAME_MAX = 30;
+
+function parseAccountName(v: unknown): string {
+  if (typeof v !== "string") throw validationError("付款帳戶名稱必須是字串");
+  const name = v.trim();
+  if (name === "") throw validationError("付款帳戶名稱不能是空白");
+  if ([...name].length > ACCOUNT_NAME_MAX) throw validationError(`付款帳戶名稱最多 ${ACCOUNT_NAME_MAX} 個字`);
+  return name;
+}
+
+/** 新增付款帳戶：預設是台幣的銀行帳戶。幣別是三個大寫英文字母（ISO 4217）。 */
+export function parseNewPaymentAccount(body: unknown): NewPaymentAccount {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const { name, isCash = false, currency = "TWD" } = body;
+  if (typeof isCash !== "boolean") throw validationError("isCash 必須是 true 或 false");
+  if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) throw validationError("幣別必須是三個大寫英文字母，例如 TWD");
+  return { name: parseAccountName(name), isCash, currency };
+}
+
+/** 改名或封存付款帳戶：只檢查有帶的欄位。 */
+export function parsePaymentAccountPatch(body: unknown): PaymentAccountPatch {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const patch: PaymentAccountPatch = {};
+  if (body.name !== undefined) patch.name = parseAccountName(body.name);
+  if (body.archived !== undefined) {
+    if (typeof body.archived !== "boolean") throw validationError("archived 必須是 true 或 false");
+    patch.archived = body.archived;
+  }
+  return patch;
+}
+
+/** 期初餘額：整數，可以是 0 或負數；date 是切換日。 */
+export function parseOpeningBalance(body: unknown): OpeningBalanceInput {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const { amount, date, source = "web" } = body;
+  if (!isInteger(amount)) throw validationError("期初餘額必須是整數");
+  if (!isDate(date)) throw validationError("切換日必須是 YYYY-MM-DD 格式的日期");
+  return { amount, date, source: parseSource(source) };
+}
+
+/** 路徑上的帳戶 id。 */
+export function parseAccountId(param: Record<string, string | undefined>): { id: number } {
+  const { id } = param;
+  if (typeof id !== "string" || !/^\d+$/.test(id)) throw validationError("帳戶 id 必須是數字");
+  return { id: Number(id) };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AccountsPage } from "./pages/AccountsPage";
 import { EntryPage } from "./pages/EntryPage";
 import { HomePage } from "./pages/HomePage";
 import { ConflictDrawer } from "@/components/conflict-drawer";
@@ -27,6 +28,8 @@ export function App() {
     <EntryPage key={editId} navigate={navigate} editId={editId} />
   ) : path === "/new" ? (
     <EntryPage navigate={navigate} />
+  ) : path === "/accounts" ? (
+    <AccountsPage navigate={navigate} />
   ) : (
     <HomePage navigate={navigate} />
   );
