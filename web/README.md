@@ -26,10 +26,11 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 
 ## 離線和安裝
 
-- **同步模組**（`src/sync/sync.ts`）不依賴任何畫面元件。新增交易先寫進 IndexedDB 的 outbox，畫面立刻更新，再依序送到 API；網路錯誤或 5xx 用指數退避（1、2、4⋯⋯最多 60 秒）重試，重送沿用同一個 UUID，伺服器靠它去重。4xx 不重送，從 outbox 移除並跳出提示。
+- **同步模組**（`src/sync/sync.ts`）不依賴任何畫面元件。新增、修改和刪除交易先寫進 IndexedDB 的 outbox，畫面立刻更新，再依序送到 API；網路錯誤或 5xx 用指數退避（1、2、4⋯⋯最多 60 秒）重試，新增重送沿用同一個 UUID，伺服器靠它去重。4xx 不重送，連同同一筆後面還排著的變更（它們接在被拒絕的那次後面）從 outbox 移除並跳出提示。別台已經刪掉的交易回 404，也走這條路。
+- **衝突**：修改和刪除帶著排入當時的 `version`。收到 409 時，同步模組把那筆和同一筆後面還排著的變更移出 outbox，存成衝突（重新整理後仍在），並通知 `subscribeConflicts` 的訂閱者，本機版本取最後一次的變更。`resolve(id, "local")` 用伺服器目前的 `version` 重新排入，`resolve(id, "server")` 直接丟棄。畫面是 `ConflictDrawer`（`src/components/conflict-drawer.tsx`），兩版並排，選了才能關。
 - **讀取**用 `sync.cached(key, load, show)`：先顯示 IndexedDB 裡上次載入的資料，再向 API 更新；離線時有快取就只顯示快取。首頁、記帳頁的分類和常用品項都走這條路。
-- 整個 App 共用的同步模組在 `src/offline.ts`：打開 App 和重新連線時接著送出，`usePendingTransactions()` 給畫面顯示排隊中的交易和筆數。
-- 修改和刪除交易目前仍直接呼叫 API，離線時會失敗。
+- 整個 App 共用的同步模組在 `src/offline.ts`：打開 App 和重新連線時接著送出，`usePendingChanges()` 給首頁顯示排隊中的變更和筆數，`useConflicts()` 給衝突面板。
+- 編輯頁用 `loadTransaction()`：還有排隊中的修改時用修改後的樣子，否則向 API 讀；離線讀不到時用首頁透過 `history.state` 帶過來的那筆。
 - `vite-plugin-pwa` 產生 service worker（預先快取 App 外殼，`/api` 不快取）和 manifest。圖示在 `public/`。
 
 ## 設計語言：帳本紙

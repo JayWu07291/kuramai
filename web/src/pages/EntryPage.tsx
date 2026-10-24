@@ -7,9 +7,8 @@ import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useStat
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, createTag, deleteTransaction, fetchBootstrap, fetchSuggestions,
-  fetchTransaction, type ItemSuggestion, type Kind, type PaymentAccount, setItemHidden, type Source,
-  type Suggestions, type Tag, type Transaction, updateTransaction,
+  type Bootstrap, type Category, createTag, fetchBootstrap, fetchSuggestions, type ItemSuggestion, type Kind,
+  type PaymentAccount, setItemHidden, type Source, type Suggestions, type Tag, type Transaction,
 } from "../api";
 import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
@@ -19,8 +18,8 @@ import {
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import { CategoryIcon } from "../icons";
-import { sync } from "../offline";
-import { previewOf } from "../queued";
+import { loadTransaction, sync } from "../offline";
+import { editedPreview, previewOf } from "../queued";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
 import { SquircleRing, useSquircle } from "@/components/squircle";
 import {
@@ -402,10 +401,19 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
   useEffect(() => {
     if (editId) {
-      Promise.all([fetchBootstrap(), fetchTransaction(editId)])
+      // 離線也能改：分類和付款帳戶用快取，交易讀不到時用首頁帶過來的那筆。
+      const fallback = (history.state as { transaction?: Transaction } | null)?.transaction;
+      const bootstrapped = new Promise<Bootstrap>((resolve, reject) => {
+        sync
+          .cached("bootstrap", fetchBootstrap, (b) => {
+            setBootstrap(b);
+            setTags(b.tags);
+            resolve(b);
+          })
+          .catch(reject);
+      });
+      Promise.all([bootstrapped, loadTransaction(editId, fallback)])
         .then(([b, tx]) => {
-          setBootstrap(b);
-          setTags(b.tags);
           const init = editEntry(tx, b);
           setEditing(tx);
           setCategoryId(init.categoryId);
@@ -517,20 +525,24 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       tagIds,
       source: source(),
     };
+    // 新增和修改都先寫進 outbox 就回首頁，離線也一樣；同步模組在背景送出，新增沿用同一個 UUID。
+    const body = { id: editing?.id ?? crypto.randomUUID(), ...fields };
+    const account = bootstrap?.paymentAccounts.find((a) => a.id === payment.accountId);
+    const preview = previewOf(
+      body,
+      { category, account: { id: payment.accountId, name: account?.name ?? "" }, tags },
+      new Date().toISOString(),
+    );
     try {
-      // 修改時整組欄位都送，沒改到的欄位伺服器不會寫進稽核紀錄。
-      if (editing) await updateTransaction(editing.id, { ...fields, version: editing.version });
-      else {
-        // 新增先寫進 outbox 就回首頁，離線也一樣；同步模組在背景用同一個 UUID 送出。
-        const body = { id: crypto.randomUUID(), ...fields };
-        const account = bootstrap?.paymentAccounts.find((a) => a.id === payment.accountId);
-        const preview = previewOf(
-          body,
-          { category, account: { id: payment.accountId, name: account?.name ?? "" }, tags },
-          new Date().toISOString(),
-        );
-        await sync.enqueue({ type: "create", id: body.id, body, preview });
-      }
+      // 修改時整組欄位都送，沒改到的欄位伺服器不會寫進稽核紀錄；帶著現在看到的 version，別的裝置改過時會 409。
+      if (editing)
+        await sync.enqueue({
+          type: "update",
+          id: editing.id,
+          patch: { ...fields, version: editing.version },
+          preview: editedPreview(editing, preview),
+        });
+      else await sync.enqueue({ type: "create", id: body.id, body, preview });
       navigate("/");
     } catch (err) {
       setError((err as Error).message);
@@ -543,7 +555,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     setSaving(true);
     setError(null);
     try {
-      await deleteTransaction(editing.id, { version: editing.version, source: source() });
+      await sync.enqueue({ type: "delete", id: editing.id, version: editing.version, source: source(), preview: editing });
       navigate("/");
     } catch (err) {
       setError((err as Error).message);

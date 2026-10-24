@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { EntryPage } from "./pages/EntryPage";
 import { HomePage } from "./pages/HomePage";
+import { ConflictDrawer } from "@/components/conflict-drawer";
 import { Toaster } from "@/components/ui/sonner";
 
-export type Navigate = (path: string) => void;
+/** state 存進 history.state，重新整理後仍然在；編輯頁用它拿首頁帶過來的交易。 */
+export type Navigate = (path: string, state?: unknown) => void;
 
 export function App() {
   const [path, setPath] = useState(location.pathname);
@@ -14,8 +16,8 @@ export function App() {
     return () => removeEventListener("popstate", onPop);
   }, []);
 
-  const navigate: Navigate = (to) => {
-    history.pushState(null, "", to);
+  const navigate: Navigate = (to, state) => {
+    history.pushState(state ?? null, "", to);
     setPath(to);
   };
 
@@ -31,6 +33,8 @@ export function App() {
   return (
     <>
       {page}
+      {/* 兩台裝置改了同一筆，背景送出收到 409 時選要保留哪一版。 */}
+      <ConflictDrawer />
       {/* 背景送出被伺服器拒絕時的提示。 */}
       <Toaster position="top-center" />
     </>
