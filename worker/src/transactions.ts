@@ -2,6 +2,7 @@ import { defaultPayment, findPaymentAccount } from "./accounts";
 import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
 import { ApiError, validationError } from "./errors";
 import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
+import { OPENING_BALANCE_KIND } from "./payment-accounts";
 import { assertBalanced, expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
 import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
 import { assertTagsExist, type Tag, tagsOfTransactions } from "./tags";
@@ -95,7 +96,10 @@ type Row = {
   account_color: string | null;
 };
 
-/** 依條件讀出交易（含分錄和標籤），排序為交易日由新到舊、同一天依建立時間由新到舊。 */
+/**
+ * 依條件讀出交易（含分錄和標籤），排序為交易日由新到舊、同一天依建立時間由新到舊。
+ * 期初餘額交易不是支出、收入或轉帳，不列出，也不能從交易的 API 修改或刪除。
+ */
 async function queryTransactions(db: D1Database, where: string, ...binds: unknown[]): Promise<Transaction[]> {
   const { results } = await db
     .prepare(
@@ -107,7 +111,7 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
        FROM transactions t
        JOIN postings p ON p.tx_id = t.id
        JOIN accounts a ON a.id = p.account_id
-       WHERE t.deleted_at IS NULL AND ${where}
+       WHERE t.deleted_at IS NULL AND t.kind <> '${OPENING_BALANCE_KIND}' AND ${where}
        ORDER BY t.date DESC, t.created_at DESC, t.id, p.id`,
     )
     .bind(...binds)
