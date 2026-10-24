@@ -229,14 +229,16 @@ const CATEGORY_FIELDS = {
 };
 
 /**
- * 新增帳戶：type 是 expense 時新增支出小類，沒帶時新增付款帳戶。
- * 大類是固定的：沒有 parentId 的支出帳戶就是大類，不能新增。收入小類的管理還沒做。
+ * 新增帳戶：type 是 expense 或 income 時新增小類，沒帶時新增付款帳戶。
+ * 大類是固定的：沒有 parentId 的支出或收入帳戶就是大類，不能新增。
  */
-export function parseNewAccount(body: unknown): ({ type?: "asset" } & NewPaymentAccount) | ({ type: "expense" } & NewCategory) {
+export function parseNewAccount(body: unknown): ({ type?: "asset" } & NewPaymentAccount) | NewCategory {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const { type = "asset" } = body;
   if (type === "asset") return parseNewPaymentAccount(body);
-  if (type !== "expense") throw validationError("只能新增付款帳戶（asset）或支出小類（expense）");
+  if (type !== "expense" && type !== "income") {
+    throw validationError("只能新增付款帳戶（asset）、支出小類（expense）或收入小類（income）");
+  }
   if (body.parentId === undefined) throw fixedGroup();
   return {
     type,
@@ -255,7 +257,7 @@ function parseArchived(v: unknown): boolean {
 /** 改名或封存付款帳戶：只檢查有帶的欄位。 */
 export function parsePaymentAccountPatch(body: unknown): PaymentAccountPatch {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
-  if (["parentId", "icon", "color", "position"].some((key) => body[key] !== undefined)) {
+  if (["parentId", "icon", "color"].some((key) => body[key] !== undefined)) {
     throw validationError("付款帳戶只能改名稱和封存");
   }
   const patch: PaymentAccountPatch = {};
@@ -264,7 +266,7 @@ export function parsePaymentAccountPatch(body: unknown): PaymentAccountPatch {
   return patch;
 }
 
-/** 修改支出小類：只檢查有帶的欄位。position 是在大類裡的位置，從 0 開始。 */
+/** 修改支出或收入小類：只檢查有帶的欄位。 */
 export function parseCategoryPatch(body: unknown): CategoryPatch {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const patch: CategoryPatch = {};
@@ -272,15 +274,11 @@ export function parseCategoryPatch(body: unknown): CategoryPatch {
     if (body[key] !== undefined) Object.assign(patch, { [key]: CATEGORY_FIELDS[key](body[key]) });
   }
   if (body.archived !== undefined) patch.archived = parseArchived(body.archived);
-  if (body.position !== undefined) {
-    if (!isInteger(body.position) || body.position < 0) throw validationError("position 必須是 0 或正整數");
-    patch.position = body.position;
-  }
   return patch;
 }
 
 /**
- * PATCH /api/accounts/:id 的內容：付款帳戶和支出小類共用這個路徑，要看帳戶的種類才知道哪些欄位能改。
+ * PATCH /api/accounts/:id 的內容：付款帳戶和小類共用這個路徑，要看帳戶的種類才知道哪些欄位能改。
  * 這裡先留著原始內容，由 parsePaymentAccountPatch 或 parseCategoryPatch 檢查。
  */
 export function parseAccountPatch(body: unknown): PaymentAccountPatch & CategoryPatch {
