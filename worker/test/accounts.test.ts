@@ -49,10 +49,10 @@ describe("POST /api/accounts", () => {
     expect(list.at(-1)).toMatchObject({ id: account.id, name: "台新 Richart", isCash: false });
   });
 
-  it("可以新增現金帳戶和外幣帳戶", async () => {
-    const account = await newAccount({ isCash: true, currency: "JPY" });
+  it("可以新增現金帳戶", async () => {
+    const account = await newAccount({ isCash: true });
 
-    expect(account).toMatchObject({ isCash: true, currency: "JPY" });
+    expect(account).toMatchObject({ isCash: true, currency: "TWD" });
   });
 
   it("新增的付款帳戶可以拿來記帳", async () => {
@@ -67,7 +67,8 @@ describe("POST /api/accounts", () => {
     [{ name: "" }, "VALIDATION_ERROR"],
     [{ name: "   " }, "VALIDATION_ERROR"],
     [{ name: "超".repeat(31) }, "VALIDATION_ERROR"],
-    [{ name: "外幣", currency: "yen" }, "VALIDATION_ERROR"],
+    // 外幣帳戶要記原幣餘額和換匯成本，在外幣現金的 ticket 做。
+    [{ name: "外幣", currency: "JPY" }, "VALIDATION_ERROR"],
     [{ name: "現金帳戶", isCash: "yes" }, "VALIDATION_ERROR"],
   ])("%j 被拒絕", async (body, code) => {
     const res = await postJson("/accounts", body);
@@ -125,6 +126,36 @@ describe("PATCH /api/accounts/:id", () => {
       "/transactions",
       expense({ categoryId: accounts.category("午餐").id, paymentAccountId: account.id, paymentMethod: "card" }),
     );
+
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("INVALID_PAYMENT_ACCOUNT");
+  });
+
+  it("封存的付款帳戶上的舊交易仍然可以修改", async () => {
+    const account = await newAccount();
+    const other = await newAccount();
+    const tx = expense({ categoryId: accounts.category("午餐").id, paymentAccountId: account.id, paymentMethod: "card" });
+    const move = transfer({ fromAccountId: account.id, toAccountId: other.id });
+    await record(tx);
+    await record(move);
+    await sendJson("PATCH", `/accounts/${account.id}`, { archived: true });
+
+    const edited = await sendJson("PATCH", `/transactions/${tx.id}`, { version: 1, note: "補上備註" });
+    const editedMove = await sendJson("PATCH", `/transactions/${move.id}`, { version: 1, amount: 2000 });
+
+    expect(edited.status).toBe(200);
+    expect(((await edited.json()) as any).paymentAccount.id).toBe(account.id);
+    expect(editedMove.status).toBe(200);
+  });
+
+  it("修改舊交易時不能改成另一個封存的付款帳戶", async () => {
+    const account = await newAccount();
+    const archived = await newAccount();
+    const tx = expense({ categoryId: accounts.category("午餐").id, paymentAccountId: account.id, paymentMethod: "card" });
+    await record(tx);
+    await sendJson("PATCH", `/accounts/${archived.id}`, { archived: true });
+
+    const res = await sendJson("PATCH", `/transactions/${tx.id}`, { version: 1, paymentAccountId: archived.id });
 
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe("INVALID_PAYMENT_ACCOUNT");
@@ -206,6 +237,18 @@ describe("PUT /api/accounts/:id/opening-balance", () => {
     await setOpening(account.id, 7000, "2026-10-01");
 
     expect(await balanceOf(account.id)).toMatchObject({ balance: 7000, openingBalance: { amount: 7000, date: "2026-10-01" } });
+  });
+
+  it("同時第一次設定期初餘額，也只會有一筆", async () => {
+    const account = await newAccount();
+
+    const results = await Promise.all([setOpening(account.id, 1000, "2026-09-01"), setOpening(account.id, 2000, "2026-09-01")]);
+
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    const { accounts: list }: any = await (await api("/accounts/balances")).json();
+    const rows = list.filter((a: any) => a.id === account.id);
+    expect(rows).toHaveLength(1);
+    expect([1000, 2000]).toContain(rows[0].balance);
   });
 
   it("期初餘額可以是 0 或負數", async () => {

@@ -2,13 +2,15 @@ import { defaultPayment, findPaymentAccount } from "./accounts";
 import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
 import { ApiError, validationError } from "./errors";
 import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
-import { OPENING_BALANCE_KIND } from "./payment-accounts";
 import { assertBalanced, expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
 import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
 import { assertTagsExist, type Tag, tagsOfTransactions } from "./tags";
 
 /** 記在小類上的交易種類。 */
 export type CategoryKind = "expense" | "income";
+
+/** 期初餘額交易的 kind。它不是支出、收入或轉帳，不出現在交易列表，也不計入月支出和月收入。 */
+export const OPENING_BALANCE_KIND = "opening_balance";
 
 /** 轉帳在使用者自己的兩個付款帳戶之間移動，不算支出也不算收入（GLOSSARY「轉帳」）。 */
 export type Kind = CategoryKind | "transfer";
@@ -282,10 +284,22 @@ async function assertCategory(db: D1Database, kind: CategoryKind, id: number): P
   }
 }
 
+/**
+ * 修改交易時原本的樣子：沒帶付款方式時沿用原本的付款方式；原本就記在上面的付款帳戶封存了也可以留著，
+ * 封存的付款帳戶上的舊交易才改得了。新增時是 NEW_TRANSACTION。
+ */
+type Original = { method: PaymentMethod | null; accountIds: number[] };
+
+const NEW_TRANSACTION: Original = { method: null, accountIds: [] };
+
+/** 付款帳戶：沒有封存，或是交易原本就記在上面。 */
+const usableAccount = (db: D1Database, id: number, original: Original) =>
+  findPaymentAccount(db, id, original.accountIds.includes(id));
+
 /** 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶、幣別相同（跨幣別的兌換在 #14 做）。 */
-async function assertTransferAccounts(db: D1Database, fromId: number, toId: number): Promise<void> {
+async function assertTransferAccounts(db: D1Database, fromId: number, toId: number, original: Original): Promise<void> {
   if (fromId === toId) throw new ApiError(400, "SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶");
-  const [from, to] = await Promise.all([findPaymentAccount(db, fromId), findPaymentAccount(db, toId)]);
+  const [from, to] = await Promise.all([usableAccount(db, fromId, original), usableAccount(db, toId, original)]);
   if (!from || !to) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "轉出和轉入都必須是沒有封存的付款帳戶");
   if (from.currency !== to.currency) {
     throw new ApiError(
@@ -298,21 +312,21 @@ async function assertTransferAccounts(db: D1Database, fromId: number, toId: numb
 
 /**
  * 決定交易記在哪個付款帳戶、用什麼付款方式，並檢查兩者的組合。
- * 沒帶付款方式時用 keep（修改時是原本的付款方式），不合帳戶的規則時改用帳戶允許的第一個。
+ * 沒帶付款方式時用原本的付款方式，不合帳戶的規則時改用帳戶允許的第一個。
  */
 async function resolvePayment(
   db: D1Database,
   input: Pick<NewCategorized, "kind" | "paymentAccountId" | "paymentMethod">,
-  keep: PaymentMethod | null = null,
+  original: Original,
 ): Promise<{ accountId: number; method: PaymentMethod | null }> {
   let account: { id: number; isCash: boolean } | null;
-  let fallback: PaymentMethod | null = keep;
+  let fallback: PaymentMethod | null = original.method;
   if (input.paymentAccountId === null) {
     const d = await defaultPayment(db, input.kind);
     account = { id: d.accountId, isCash: d.isCash };
     fallback = d.method;
   } else {
-    account = await findPaymentAccount(db, input.paymentAccountId);
+    account = await usableAccount(db, input.paymentAccountId, original);
     if (!account) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "必須選擇一個沒有封存的付款帳戶");
   }
   if (input.kind === "income") return { accountId: account.id, method: null };
@@ -324,19 +338,16 @@ async function resolvePayment(
   return { accountId: account.id, method };
 }
 
-/**
- * 檢查欄位並算出要寫入的分錄、付款方式和稽核紀錄的欄位。keep 是修改時原本的付款方式，
- * 沒帶付款方式時沿用。
- */
+/** 檢查欄位並算出要寫入的分錄、付款方式和稽核紀錄的欄位。 */
 async function prepareWrite(
   db: D1Database,
   fields: Fields,
-  keep: PaymentMethod | null = null,
+  original: Original,
 ): Promise<{ postings: Posting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
   await assertTagsExist(db, fields.tagIds);
   let result: { postings: Posting[]; method: PaymentMethod | null; after: AuditSnapshot };
   if (fields.kind === "transfer") {
-    await assertTransferAccounts(db, fields.fromAccountId, fields.toAccountId);
+    await assertTransferAccounts(db, fields.fromAccountId, fields.toAccountId, original);
     result = {
       postings: transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount),
       method: null,
@@ -344,7 +355,7 @@ async function prepareWrite(
     };
   } else {
     await assertCategory(db, fields.kind, fields.categoryId);
-    const { accountId, method } = await resolvePayment(db, fields, keep);
+    const { accountId, method } = await resolvePayment(db, fields, original);
     const postings = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
     result = { postings, method, after: snapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method }) };
   }
@@ -402,7 +413,7 @@ export async function createTransaction(
   if (existing) return { transaction: existing, created: false };
 
   const { id: _id, source: _source, ...fields } = input;
-  const { postings, method, after } = await prepareWrite(db, fields);
+  const { postings, method, after } = await prepareWrite(db, fields, NEW_TRANSACTION);
   const now = new Date().toISOString();
 
   try {
@@ -439,7 +450,11 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
   if (current.version !== patch.version) throw new VersionConflict(current);
 
   const next = patchedFields(current, patch);
-  const { postings, method, after } = await prepareWrite(db, next, current.kind === "transfer" ? null : current.paymentMethod);
+  const original: Original =
+    current.kind === "transfer"
+      ? { method: null, accountIds: [current.fromAccount.id, current.toAccount.id] }
+      : { method: current.paymentMethod, accountIds: [current.paymentAccount.id] };
+  const { postings, method, after } = await prepareWrite(db, next, original);
   const before = await storedPostings(db, id);
   const now = new Date().toISOString();
 

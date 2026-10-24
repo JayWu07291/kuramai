@@ -42,10 +42,8 @@ const KEYS: CalcKey[] = [
 ];
 const INK_KEYS: CalcKey[] = [...OPERATORS, "AC", "back"];
 const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"], ["transfer", "轉帳"]];
-/** 下半部面板和底部面板的上緣圓角。 */
 
 type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items";
-
 
 /** 計算機的鍵和 OK：白紙底、沒有框線、平滑圓角。 */
 function Key({ className, ...props }: ComponentProps<typeof Button>) {
