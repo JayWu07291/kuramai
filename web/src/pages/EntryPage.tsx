@@ -101,7 +101,10 @@ function CategoryCell({ category, selected }: { category: Category; selected: bo
   );
 }
 
-/** 支出圖示格的最後一格：直接新增小類。圖示是米色圓底，和彩色的小類分得出來。 */
+/**
+ * 支出圖示格的最後一格：直接新增小類。圖示是米色圓底，和彩色的小類分得出來。
+ * 拿掉 Button 預設的透明框線，高度才和小類格一樣，那一列不會被撐高。
+ */
 function AddCategoryCell({ onClick }: { onClick: () => void }) {
   const sq = useSquircle<HTMLButtonElement>(18);
   return (
@@ -109,7 +112,7 @@ function AddCategoryCell({ onClick }: { onClick: () => void }) {
       ref={sq.ref}
       style={sq.style}
       variant="ghost"
-      className="h-auto flex-col gap-1 rounded-[18px] px-0.5 py-2 text-sm font-normal whitespace-normal text-muted-foreground hover:bg-transparent active:bg-muted"
+      className="h-auto flex-col border-0 gap-1 rounded-[18px] px-0.5 py-2 text-sm font-normal whitespace-normal text-muted-foreground hover:bg-transparent active:bg-muted"
       onClick={onClick}
     >
       <span className="grid size-10 place-items-center rounded-full bg-secondary">
