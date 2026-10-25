@@ -7,8 +7,11 @@ import { api, bootstrap, errorCode, expense, income, newAccount, postJson, summa
 const RATES: Record<string, number> = { JPY: 0.2134, USD: 32.48 };
 let calls: string[] = [];
 let failing = false;
+/** 不回應：測逾時用。 */
+let hanging = false;
 const fakeSource: FxSource = async (currency, date) => {
   calls.push(`${currency} ${date}`);
+  if (hanging) return new Promise<number>(() => {});
   if (failing) throw new Error("匯率服務掛了");
   const rate = RATES[currency];
   if (rate === undefined) throw new Error(`沒有 ${currency} 的匯率`);
@@ -22,10 +25,18 @@ beforeAll(async () => {
   accounts = await bootstrap();
 });
 afterAll(() => setFxSource(restore));
-beforeEach(() => {
+beforeEach(async () => {
   calls = [];
   failing = false;
+  hanging = false;
+  await env.DB.exec("DELETE FROM fx_failures");
 });
+
+/** 匯率服務恢復：清掉失敗紀錄，下次讀取不必等退避的 10 分鐘就會再抓。 */
+async function recover() {
+  failing = false;
+  await env.DB.exec("DELETE FROM fx_failures");
+}
 
 const send = (method: string, id: string, body: unknown) =>
   api(`/transactions/${id}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -123,14 +134,74 @@ describe("匯率快取", () => {
     expect(calls).toEqual(["JPY 2025-04-02", "JPY 2025-04-03", "USD 2025-04-03"]);
   });
 
-  it("抓失敗不會存下匯率，下次再抓", async () => {
+  it("抓失敗不會存下匯率，退避過後再抓", async () => {
     failing = true;
     await api("/fx?currency=JPY&date=2025-04-04");
-    failing = false;
+    await recover();
     await api("/fx?currency=JPY&date=2025-04-04");
 
     expect(calls).toEqual(["JPY 2025-04-04", "JPY 2025-04-04"]);
   });
+});
+
+describe("匯率服務掛掉時", () => {
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+
+  it("抓失敗後 10 分鐘內，同一個幣別和交易日不再向外部抓", async () => {
+    failing = true;
+    await api("/fx?currency=JPY&date=2025-04-05");
+    failing = false;
+
+    const res = await api("/fx?currency=JPY&date=2025-04-05");
+
+    expect(res.status).toBe(503);
+    expect(calls).toEqual(["JPY 2025-04-05"]);
+  });
+
+  it("別的幣別或交易日不受影響", async () => {
+    failing = true;
+    await api("/fx?currency=JPY&date=2025-04-06");
+    failing = false;
+
+    expect((await api("/fx?currency=USD&date=2025-04-06")).status).toBe(200);
+    expect((await api("/fx?currency=JPY&date=2025-04-07")).status).toBe(200);
+  });
+
+  it("過了 10 分鐘會再抓，抓到後清掉失敗紀錄", async () => {
+    failing = true;
+    await api("/fx?currency=JPY&date=2025-04-08");
+    failing = false;
+    await env.DB.prepare("UPDATE fx_failures SET failed_at = ?").bind(minutesAgo(11)).run();
+
+    const res = await api("/fx?currency=JPY&date=2025-04-08");
+
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(["JPY 2025-04-08", "JPY 2025-04-08"]);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM fx_failures").first<number>("n"))).toBe(0);
+  });
+
+  it("讀列表時不會為每個待補算的交易重抓", async () => {
+    failing = true;
+    await foreign("2025-04-09");
+    await foreign("2025-04-09", { amount: 500 });
+    calls = [];
+
+    await api("/transactions?month=2025-04");
+    await summaryOf("2025-04");
+
+    expect(calls).toEqual([]);
+  });
+
+  it("外部請求超過 3 秒就當作失敗", async () => {
+    hanging = true;
+    const started = Date.now();
+
+    const res = await api("/fx?currency=JPY&date=2025-04-10");
+
+    expect(res.status).toBe(503);
+    expect(Date.now() - started).toBeLessThan(4500);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM fx_failures").first<number>("n"))).toBe(1);
+  }, 10_000);
 });
 
 describe("GET /api/fx", () => {
@@ -184,7 +255,7 @@ describe("匯率模組失敗時", () => {
     const before = (await summaryOf("2025-07")).expense;
     failing = true;
     const { tx } = await foreign("2025-07-01");
-    failing = false;
+    await recover();
 
     const list: any = await (await api("/transactions?month=2025-07")).json();
 
@@ -199,7 +270,7 @@ describe("匯率模組失敗時", () => {
     const before = (await summaryOf("2025-08")).expense;
     failing = true;
     await foreign("2025-08-01");
-    failing = false;
+    await recover();
 
     expect((await summaryOf("2025-08")).expense).toBe(before + 38);
   });
@@ -208,7 +279,7 @@ describe("匯率模組失敗時", () => {
     const before = (await summaryOf("2025-09")).expense;
     failing = true;
     await foreign("2025-09-01");
-    failing = false;
+    await recover();
 
     await summaryOf("2025-09");
     await api("/transactions?month=2025-09");
@@ -219,7 +290,7 @@ describe("匯率模組失敗時", () => {
   it("修改時補算估算金額", async () => {
     failing = true;
     const { tx } = await foreign("2025-10-01");
-    failing = false;
+    await recover();
 
     const res = await send("PATCH", tx.id, { version: 1, item: "拉麵" });
 
@@ -231,7 +302,7 @@ describe("匯率模組失敗時", () => {
     failing = true;
     const { tx } = await foreign("2025-11-01");
     await send("DELETE", tx.id, { version: 1 });
-    failing = false;
+    await recover();
 
     await api("/transactions?month=2025-11");
 
