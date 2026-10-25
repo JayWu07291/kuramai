@@ -18,4 +18,4 @@ After changing a screen, open it in the browser at 402×874 (iPhone 18 Pro) and 
 - Font sizes are only 12/14/16/22/28, weights only 400/600, and text contrast is at least 4.5:1.
 - Smooth corners and inner rings render correctly, and tap targets are at least 44px tall.
 
-Then run the `/refactoring-ui:refactoring-ui` audit (Workflow D) on every screen you changed, at 402×874, and fix all P0 and P1 findings before opening the PR. If a finding conflicts with a documented design decision, keep the decision and say so in the PR.
+Then run the `/refactoring-ui:refactoring-ui` audit (Workflow D: call the Skill tool with `refactoring-ui:refactoring-ui`; the plugin is installed and loads even when the session's skill list leaves it out) on every screen you changed, at 402×874, and fix all P0 and P1 findings before opening the PR. If a finding conflicts with a documented design decision, keep the decision and say so in the PR.
