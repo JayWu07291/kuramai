@@ -105,3 +105,19 @@ describe("entryAmount", () => {
     expect(entryAmount({ expr: "", last: null })).toEqual({ amount: null, problem: null });
   });
 });
+
+describe("外幣金額", () => {
+  it("四捨五入到兩位小數", () => {
+    expect(settle("12.5", 2).amount).toBe(12.5);
+    expect(settle("100÷3", 2).amount).toBe(33.33);
+    expect(settle("0.1+0.2", 2).amount).toBe(0.3);
+  });
+
+  it("小於 0.01 時不能送出", () => {
+    expect(settle("0.004", 2).problem).toBe("金額要大於 0");
+  });
+
+  it("entryAmount 也照外幣的位數算", () => {
+    expect(entryAmount({ expr: "9.99", last: null }, 2).amount).toBe(9.99);
+  });
+});

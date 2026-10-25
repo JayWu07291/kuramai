@@ -1,6 +1,8 @@
 import { defaultPayment, findPaymentAccount } from "./accounts";
 import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
+import { type Currency, estimate, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
+import { rateFor } from "./fx";
 import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
 import { assertBalanced, expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
 import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
@@ -41,6 +43,11 @@ export type NewCategorized = NewCommon & {
   paymentAccountId: number | null;
   /** 只有支出有付款方式。沒帶時用預設值，或帳戶允許的第一個。 */
   paymentMethod: PaymentMethod | null;
+  /**
+   * amount 的幣別，沒帶時是台幣。外幣只能是從台幣銀行帳戶刷卡或轉帳的支出：
+   * amount 是原幣金額，台幣金額依交易日匯率估算（GLOSSARY「估算金額」）。
+   */
+  currency: Currency;
 };
 
 /** 同幣別的轉帳；轉出和轉入必須是兩個不同、幣別相同的付款帳戶。 */
@@ -62,8 +69,6 @@ type TransactionBase = {
   date: string;
   item: string;
   note: string | null;
-  /** 正的金額；支出、收入或轉帳由 kind 區分。 */
-  amount: number;
   tags: Tag[];
   status: "pending" | "cleared" | "reconciled" | "void";
   source: "mobile" | "web" | "statement";
@@ -72,15 +77,30 @@ type TransactionBase = {
   updatedAt: string;
 };
 
+/** 外幣交易的原幣金額和匯率；匯率是 null 表示還沒抓到，估算金額還沒算出來。 */
+export type ForeignAmount = { currency: Currency; amount: number; rate: number | null };
+
 export type CategorizedTransaction = TransactionBase & {
   kind: CategoryKind;
+  /** 正的台幣金額；支出或收入由 kind 區分。外幣交易還沒抓到匯率時是 null。 */
+  amount: number | null;
+  /** 台幣金額是依匯率估算的。 */
+  isEstimate: boolean;
+  /** 外幣交易的原幣金額；台幣交易是 null。 */
+  foreign: ForeignAmount | null;
   category: { id: number; name: string; icon: string | null; color: string | null };
   paymentAccount: AccountRef;
   /** 支出的付款方式；收入是 null。 */
   paymentMethod: PaymentMethod | null;
 };
 
-export type TransferTransaction = TransactionBase & { kind: "transfer"; fromAccount: AccountRef; toAccount: AccountRef };
+export type TransferTransaction = TransactionBase & {
+  kind: "transfer";
+  /** 正的金額。 */
+  amount: number;
+  fromAccount: AccountRef;
+  toAccount: AccountRef;
+};
 
 export type Transaction = CategorizedTransaction | TransferTransaction;
 
@@ -98,6 +118,10 @@ type Row = {
   updated_at: string;
   account_id: number;
   amount: number;
+  orig_currency: Currency | null;
+  orig_amount: number | null;
+  fx_rate: number | null;
+  is_estimate: number;
   account_type: "asset" | "income" | "expense" | "equity";
   account_name: string;
   account_icon: string | null;
@@ -113,7 +137,7 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
     .prepare(
       `SELECT t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.status, t.source, t.version,
               t.created_at, t.updated_at,
-              p.account_id, p.amount,
+              p.account_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate,
               a.type AS account_type, a.name AS account_name,
               a.icon AS account_icon, a.color AS account_color
        FROM transactions t
@@ -165,11 +189,17 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
   const category = rows.find((r) => r.account_type === t.kind);
   const account = rows.find((r) => r.account_type === "asset");
   if (!category || !account) throw new Error(`交易 ${t.id} 的分錄不完整`);
+  const foreign: ForeignAmount | null =
+    category.orig_currency !== null && category.orig_amount !== null
+      ? { currency: category.orig_currency, amount: Math.abs(category.orig_amount), rate: category.fx_rate }
+      : null;
   return {
     ...base,
     kind: t.kind,
     // 收入記在收入小類上是負的。
-    amount: Math.abs(category.amount),
+    amount: foreign && foreign.rate === null ? null : Math.abs(category.amount),
+    isEstimate: category.is_estimate === 1,
+    foreign,
     category: {
       id: category.account_id,
       name: category.account_name,
@@ -240,6 +270,7 @@ async function storedPostings(db: D1Database, id: string): Promise<Posting[]> {
 
 export const TRANSFER_HAS_NO_CATEGORY = "轉帳沒有小類、付款帳戶和付款方式，請改用轉出和轉入帳戶";
 export const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶";
+export const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，兩個帳戶的幣別必須相同";
 
 /** 寫入一筆交易需要的完整欄位（新增時的請求、修改時合併後的結果）。 */
 type Fields = Omit<NewCategorized, "id" | "source"> | Omit<NewTransfer, "id" | "source">;
@@ -261,17 +292,65 @@ function snapshotOf(tx: Transaction): AuditSnapshot {
     kind: tx.kind,
     ...common,
     categoryId: tx.category.id,
-    amount: tx.amount,
+    amount: enteredAmount(tx),
+    currency: tx.foreign?.currency ?? HOME_CURRENCY,
     paymentAccountId: tx.paymentAccount.id,
     paymentMethod: tx.paymentMethod,
     tagIds,
   });
 }
 
-const insertPostings = (db: D1Database, id: string, postings: Posting[]) =>
+/** 使用者輸入的金額：外幣交易是原幣金額，台幣交易是台幣金額。 */
+function enteredAmount(tx: CategorizedTransaction): number {
+  if (tx.foreign) return tx.foreign.amount;
+  if (tx.amount === null) throw new Error(`台幣交易 ${tx.id} 沒有金額`);
+  return tx.amount;
+}
+
+/** 要寫入的分錄：外幣交易的分錄另外記原幣金額和匯率，匯率是 null 時台幣金額先記 0，之後補算。 */
+type WritePosting = Posting & { foreign: { currency: Currency; amount: number; rate: number | null } | null };
+
+const insertPostings = (db: D1Database, id: string, postings: WritePosting[]) =>
   postings.map((p) =>
-    db.prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)").bind(id, p.accountId, p.amount),
+    db
+      .prepare(
+        `INSERT INTO postings (tx_id, account_id, amount, orig_currency, orig_amount, fx_rate, is_estimate)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        p.accountId,
+        p.amount,
+        p.foreign?.currency ?? null,
+        p.foreign?.amount ?? null,
+        p.foreign?.rate ?? null,
+        p.foreign ? 1 : 0,
+      ),
   );
+
+/**
+ * 外幣只能是從台幣銀行帳戶刷卡或轉帳的支出（GLOSSARY「估算金額」）：用外幣現金付的交易沒有估算金額，
+ * 外幣收入也還不支援。
+ */
+async function assertForeignAllowed(db: D1Database, kind: CategoryKind, accountId: number): Promise<void> {
+  if (kind !== "expense") throw foreignNotAllowed("收入只能記台幣");
+  const account = await findPaymentAccount(db, accountId, true);
+  if (!account || account.isCash || account.currency !== HOME_CURRENCY) {
+    throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡或轉帳支付");
+  }
+}
+
+const foreignNotAllowed = (message: string) => new ApiError(400, "FOREIGN_CURRENCY_NOT_ALLOWED", message);
+
+/** 外幣支出的分錄：原幣金額依交易日匯率換算成台幣；抓不到匯率時台幣金額先記 0。 */
+async function foreignPostings(db: D1Database, postings: Posting[], currency: Currency, date: string): Promise<WritePosting[]> {
+  const rate = await rateFor(db, currency, date);
+  return postings.map((p) => ({
+    accountId: p.accountId,
+    amount: rate === null ? 0 : estimate(p.amount, rate),
+    foreign: { currency, amount: p.amount, rate },
+  }));
+}
 
 const insertTags = (db: D1Database, id: string, tagIds: number[]) =>
   tagIds.map((tagId) => db.prepare("INSERT INTO transaction_tags (tx_id, tag_id) VALUES (?, ?)").bind(id, tagId));
@@ -303,7 +382,7 @@ const NEW_TRANSACTION: Original = { method: null, accountIds: [] };
 const usableAccount = (db: D1Database, id: number, original: Original) =>
   findPaymentAccount(db, id, original.accountIds.includes(id));
 
-/** 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶、幣別相同（跨幣別的兌換在 #14 做）。 */
+/** 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶、幣別相同（跨幣別的兌換在 #15 做）。 */
 async function assertTransferAccounts(db: D1Database, fromId: number, toId: number, original: Original): Promise<void> {
   if (fromId === toId) throw new ApiError(400, "SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶");
   const [from, to] = await Promise.all([usableAccount(db, fromId, original), usableAccount(db, toId, original)]);
@@ -350,20 +429,30 @@ async function prepareWrite(
   db: D1Database,
   fields: Fields,
   original: Original,
-): Promise<{ postings: Posting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
+): Promise<{ postings: WritePosting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
   await assertTagsExist(db, fields.tagIds);
-  let result: { postings: Posting[]; method: PaymentMethod | null; after: AuditSnapshot };
+  if ((fields.kind === "transfer" || fields.currency === HOME_CURRENCY) && !Number.isSafeInteger(fields.amount)) {
+    throw validationError("台幣金額必須是整數");
+  }
+  let result: { postings: WritePosting[]; method: PaymentMethod | null; after: AuditSnapshot };
   if (fields.kind === "transfer") {
     await assertTransferAccounts(db, fields.fromAccountId, fields.toAccountId, original);
     result = {
-      postings: transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount),
+      postings: transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount).map((p) => ({ ...p, foreign: null })),
       method: null,
       after: snapshot(fields),
     };
   } else {
     await assertCategory(db, fields.kind, fields.categoryId, original);
     const { accountId, method } = await resolvePayment(db, fields, original);
-    const postings = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
+    const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
+    let postings: WritePosting[];
+    if (fields.currency === HOME_CURRENCY) {
+      postings = entered.map((p) => ({ ...p, foreign: null }));
+    } else {
+      await assertForeignAllowed(db, fields.kind, accountId);
+      postings = await foreignPostings(db, entered, fields.currency, fields.date);
+    }
     result = { postings, method, after: snapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method }) };
   }
   assertBalanced(result.postings);
@@ -378,7 +467,6 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
     date: patch.date ?? current.date,
     item: patch.item ?? current.item,
     note: patch.note !== undefined ? patch.note : current.note,
-    amount: patch.amount ?? current.amount,
     tagIds: patch.tagIds ?? current.tags.map((t) => t.id),
   };
   if (current.kind === "transfer") {
@@ -386,9 +474,11 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
     if (patch.categoryId !== undefined || patch.paymentAccountId !== undefined || patch.paymentMethod !== undefined) {
       throw validationError(TRANSFER_HAS_NO_CATEGORY);
     }
+    if (patch.currency !== undefined) throw validationError(TRANSFER_HAS_NO_CURRENCY);
     return {
       kind: "transfer",
       ...common,
+      amount: patch.amount ?? current.amount,
       fromAccountId: patch.fromAccountId ?? current.fromAccount.id,
       toAccountId: patch.toAccountId ?? current.toAccount.id,
     };
@@ -399,6 +489,9 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
   return {
     kind,
     ...common,
+    // 外幣交易沒帶金額時沿用原幣金額。
+    amount: patch.amount ?? enteredAmount(current),
+    currency: patch.currency ?? current.foreign?.currency ?? HOME_CURRENCY,
     categoryId: patch.categoryId ?? current.category.id,
     paymentAccountId: patch.paymentAccountId ?? current.paymentAccount.id,
     paymentMethod: patch.paymentMethod ?? null,

@@ -3,9 +3,11 @@ import type { ErrorBody } from "../../worker/src/errors";
 import type { AppType } from "../../worker/src/index";
 import type { CategoryPatch, ManagedCategory, NewCategory } from "../../worker/src/categories";
 import type { AccountBalance, NewPaymentAccount, PaymentAccountPatch } from "../../worker/src/payment-accounts";
+import type { Currency } from "../../worker/src/currency";
 import type { NewTransaction, Source, Transaction, TransactionPatch } from "../../worker/src/transactions";
 
 export type { Bootstrap, Category, CategoryGroup, PaymentAccount } from "../../worker/src/accounts";
+export type { Currency } from "../../worker/src/currency";
 export type { CategoryPatch, ManagedCategory, ManagedGroup, NewCategory } from "../../worker/src/categories";
 export type { PaymentMethod } from "../../worker/src/payment";
 export type { AccountBalance } from "../../worker/src/payment-accounts";
@@ -66,6 +68,10 @@ export const updateTransaction = async (id: string, json: TransactionPatch) =>
 
 export const deleteTransaction = async (id: string, json: { version: number; source: Source }) =>
   unwrap(await client.api.transactions[":id"].$delete({ param: { id }, json }));
+
+/** 1 單位外幣在交易日等於多少台幣；抓不到時伺服器回傳 503。 */
+export const fetchFxRate = async (currency: Currency, date: string) =>
+  unwrap(await client.api.fx.$get({ query: { currency, date } }));
 
 export const createTag = async (name: string) => unwrap(await client.api.tags.$post({ json: { name } }));
 

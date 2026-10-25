@@ -125,6 +125,8 @@ describe("editEntry", () => {
     item: "排骨便當",
     note: "和朋友",
     amount: 120,
+    isEstimate: false,
+    foreign: null,
     category: { id: 11, name: "午餐", icon: null, color: null },
     paymentAccount: { id: 2, name: "郵局" },
     paymentMethod: "card",
@@ -147,7 +149,14 @@ describe("editEntry", () => {
       date: "2026-10-18",
       tagIds: [1],
       transfer: { fromAccountId: 3, toAccountId: 1 },
+      currency: "TWD",
     });
+  });
+
+  it("外幣交易帶入原幣金額和幣別", () => {
+    const ramen = { ...tx, amount: 38, isEstimate: true, foreign: { currency: "JPY" as const, amount: 180, rate: 0.2134 } };
+
+    expect(editEntry(ramen, bootstrap)).toMatchObject({ expr: "180", currency: "JPY" });
   });
 
   it("品項就是小類名時（沒填品項）留空，常用品項列的小類名才是選中的", () => {
