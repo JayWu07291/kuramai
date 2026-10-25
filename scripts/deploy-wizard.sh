@@ -260,23 +260,26 @@ DB_ID=$(db_id)
 if [[ -z "$DB_ID" ]]; then
   say "帳號裡還沒有名為 ledger 的 D1 資料庫。"
   confirm "現在建立（位置選亞太 apac）嗎？" || exit 1
-  wr d1 create ledger --location apac
+  # 不讓 wrangler 自己改設定：它會另外加一個 binding 並重排整個檔案，DB binding 還是沒有 id。
+  wr d1 create ledger --location apac --update-config=false
   DB_ID=$(db_id)
 fi
 [[ -n "$DB_ID" ]] || { warn "找不到 ledger 資料庫的 ID，請檢查上面的錯誤訊息。"; exit 1; }
 say "ledger 資料庫：$DB_ID"
-if grep -q '"database_id"' wrangler.jsonc; then
-  note "wrangler.jsonc 已經有 database_id，略過。"
-else
-  DB_ID="$DB_ID" node -e '
-    const fs = require("fs");
-    const text = fs.readFileSync("wrangler.jsonc", "utf8");
-    const next = text.replace(/("database_name": "ledger",)/, `$1\n      "database_id": "${process.env.DB_ID}",`);
-    if (next === text) { console.error("wrangler.jsonc 裡找不到 database_name: ledger"); process.exit(1); }
-    fs.writeFileSync("wrangler.jsonc", next);
-  '
-  printf '  %s✓ wrote%s database_id → wrangler.jsonc（記得照 issue 流程 commit）\n' "$GREEN" "$RESET"
-fi
+# 只看 binding 是 DB 的那一項：Worker 用的是 env.DB，別的 binding 有 database_id 不算數。
+DB_ID="$DB_ID" node -e '
+  const fs = require("fs");
+  const text = fs.readFileSync("wrangler.jsonc", "utf8");
+  const entry = /\{[^{}]*"binding":\s*"DB"[^{}]*\}/.exec(text)?.[0];
+  if (!entry) { console.error("wrangler.jsonc 裡找不到 binding 是 DB 的 D1 設定"); process.exit(1); }
+  const current = /"database_id":\s*"([^"]*)"/.exec(entry)?.[1];
+  if (current === process.env.DB_ID) { console.log("  wrangler.jsonc 的 DB binding 已經是這個 database_id，略過。"); process.exit(0); }
+  if (current) { console.error(`wrangler.jsonc 的 DB binding 是另一個 database_id（${current}），請先確認要用哪一個。`); process.exit(1); }
+  const fixed = entry.replace(/("database_name":\s*"ledger",)(\s*)/, `$1$2"database_id": "${process.env.DB_ID}",$2`);
+  if (fixed === entry) { console.error("DB binding 裡找不到 \"database_name\": \"ledger\","); process.exit(1); }
+  fs.writeFileSync("wrangler.jsonc", text.replace(entry, fixed));
+  console.log("  ✓ wrote database_id → wrangler.jsonc 的 DB binding（記得照 issue 流程 commit）");
+'
 say "接著把 worker/migrations 套用到遠端資料庫，wrangler 會列出還沒套用的檔案並再問一次。"
 wr d1 migrations apply ledger --remote
 pause "migration 套用完後按 Enter"
