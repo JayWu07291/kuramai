@@ -11,6 +11,11 @@ export default defineConfig({
       miniflare: {
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations")),
+          ACCESS_TEAM_DOMAIN: "ledger-test.cloudflareaccess.com",
+          ACCESS_AUD: "test-aud",
+          ACCESS_ALLOWED_EMAILS: "me@example.com, partner@example.com",
+          // wrangler 會讀開發者本機的 .dev.vars；測試固定關掉繞過，不受它影響。
+          ACCESS_DEV_BYPASS: "",
         },
       },
     })),
@@ -18,6 +23,6 @@ export default defineConfig({
   test: {
     name: "worker",
     include: ["test/**/*.test.ts"],
-    setupFiles: ["test/apply-migrations.ts"],
+    setupFiles: ["test/apply-migrations.ts", "test/fake-access.ts"],
   },
 });
