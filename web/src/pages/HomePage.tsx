@@ -45,8 +45,9 @@ function useBalanceHidden() {
 /** 帶正負號的金額：「−1,234」「+1,234」，0 不加符號。 */
 const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.abs(n).toLocaleString()}`;
 
-/** 收入是正的、支出是負的；轉帳不是收入也不是支出，算 0。 */
-const signedAmount = (tx: Transaction) => (tx.kind === "income" ? tx.amount : tx.kind === "expense" ? -tx.amount : 0);
+/** 收入是正的、支出是負的；轉帳不是收入也不是支出，還沒估算出來的外幣交易也一樣，都算 0。 */
+const signedAmount = (tx: Transaction) =>
+  tx.kind === "income" ? (tx.amount ?? 0) : tx.kind === "expense" ? -(tx.amount ?? 0) : 0;
 
 /** 當天合計：當天的收入減支出，不含轉帳。 */
 const dayTotal = (txs: Transaction[]) => txs.reduce((sum, tx) => sum + signedAmount(tx), 0);
@@ -226,7 +227,17 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                     // 轉帳不是收入也不是支出：不加正負號，不用朱紅或松綠。
                     <span className="tabular-nums">{tx.amount.toLocaleString()}</span>
                   ) : (
-                    <SignedAmount value={signedAmount(tx)} />
+                    <span className="flex shrink-0 items-center gap-2">
+                      {/* 估算金額用 Badge 標示，不靠顏色區分；還沒抓到匯率時金額先寫「—」。 */}
+                      {tx.isEstimate && (
+                        <Badge variant="secondary" className="font-normal text-muted-foreground">估算</Badge>
+                      )}
+                      {tx.amount === null ? (
+                        <span className="text-muted-foreground" aria-label="估算金額還沒算出來">—</span>
+                      ) : (
+                        <SignedAmount value={signedAmount(tx)} />
+                      )}
+                    </span>
                   )}
                 </button>
               </li>

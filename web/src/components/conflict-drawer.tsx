@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { Transaction } from "../api";
 import { formatDate } from "../dates";
+import { formatAmount } from "../fx";
 import { useConflicts } from "../offline";
 import type { Conflict, Keep } from "../sync/sync";
 import { TOP_CORNERS } from "@/components/paper";
@@ -9,6 +10,14 @@ import { useSquircle } from "@/components/squircle";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 
 type Row = { label: string; value: string };
+
+/** 支出、收入的金額：外幣交易寫原幣金額和估算，例如「−JPY 180（≈ NT$38）」。 */
+function categorizedAmount(tx: Exclude<Transaction, { kind: "transfer" }>): string {
+  const sign = tx.kind === "income" ? "+" : "−";
+  if (!tx.foreign) return `${sign}${formatAmount(tx.amount ?? 0)}`;
+  const twd = tx.amount === null ? "估算金額還沒算出來" : `≈ NT${formatAmount(tx.amount)}`;
+  return `${sign}${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}（${twd}）`;
+}
 
 /**
  * 並排比較的欄位；支出、收入的金額帶正負號，轉帳不帶，沒有的值寫「—」。
@@ -25,7 +34,7 @@ const rowsOf = (tx: Transaction): Row[] => [
     ]
     : [
       { label: "品項", value: tx.item || tx.category.name },
-      { label: "金額", value: `${tx.kind === "income" ? "+" : "−"}${tx.amount.toLocaleString()}` },
+      { label: "金額", value: categorizedAmount(tx) },
       { label: "小類", value: tx.category.name },
       { label: "帳戶", value: tx.paymentAccount.name },
     ]),

@@ -3,6 +3,7 @@
 // 不合法的參數只忽略那一個，不讓整頁壞掉。
 
 import type { Bootstrap, Category, CategoryKind, Kind, PaymentAccount, SuggestedPayment, Transaction } from "./api";
+import { type Currency, HOME_CURRENCY } from "../../worker/src/currency";
 import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
 
 export type Payment = { accountId: number; method: PaymentMethod };
@@ -76,7 +77,7 @@ export function transferProblem(accounts: PaymentAccount[], { fromAccountId, toA
   if (fromAccountId === toAccountId) return "轉出和轉入不能是同一個帳戶";
   const from = accounts.find((a) => a.id === fromAccountId);
   const to = accounts.find((a) => a.id === toAccountId);
-  // 跨幣別的兌換在 #14 做。
+  // 跨幣別的兌換在 #15 做。
   if (from && to && from.currency !== to.currency) return "兩個帳戶幣別不同，還不支援兌換";
   return null;
 }
@@ -102,6 +103,8 @@ export type EditInit = EntryInit & {
   date: string;
   tagIds: number[];
   transfer: Transfer;
+  /** 金額的幣別：外幣交易的 expr 是原幣金額。 */
+  currency: Currency;
 };
 
 /**
@@ -109,10 +112,12 @@ export type EditInit = EntryInit & {
  * 收入沒有付款方式，照帳戶的規則補一個，切回支出時才有值。
  */
 export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
-  const common = { expr: String(tx.amount), note: tx.note ?? "", date: tx.date, tagIds: tx.tags.map((t) => t.id) };
+  const common = { note: tx.note ?? "", date: tx.date, tagIds: tx.tags.map((t) => t.id) };
   if (tx.kind === "transfer") {
     return {
       ...common,
+      expr: String(tx.amount),
+      currency: HOME_CURRENCY,
       kind: tx.kind,
       item: tx.item,
       payment: resolvePayment(bootstrap, "expense"),
@@ -123,6 +128,9 @@ export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
   const account = bootstrap.paymentAccounts.find((a) => a.id === tx.paymentAccount.id);
   return {
     ...common,
+    // 外幣交易改的是原幣金額；台幣交易一定有金額。
+    expr: String(tx.foreign?.amount ?? tx.amount ?? ""),
+    currency: tx.foreign?.currency ?? HOME_CURRENCY,
     kind: tx.kind,
     item: tx.item === tx.category.name ? "" : tx.item,
     payment: resolvePayment(bootstrap, tx.kind, account, tx.paymentMethod ?? undefined),

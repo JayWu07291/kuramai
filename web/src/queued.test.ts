@@ -78,6 +78,15 @@ describe("withQueued", () => {
   });
 });
 
+describe("withQueued 的估算金額", () => {
+  it("還沒估算出來的外幣交易不算進月支出", () => {
+    const data = { summary: summary(60, 0), transactions: [] };
+    const pending = { ...tx("f", "2026-10-21", "expense", 0), amount: null } as unknown as Transaction;
+
+    expect(withQueued(data, [created(pending)]).summary).toEqual(summary(60, 0));
+  });
+});
+
 describe("editedPreview", () => {
   it("修改後的樣子沿用原本的狀態、來源和建立時間，version 是送出成功後的版本", () => {
     const original = { ...tx("a", "2026-10-20", "expense", 60), status: "cleared", source: "web", version: 3, createdAt: "c" } as Transaction;
@@ -101,6 +110,7 @@ describe("previewOf", () => {
       paymentMethod: "card",
       tagIds: [7],
       source: "mobile",
+      currency: "TWD",
     };
     const category = { id: 2, name: "午餐", icon: "restaurant", color: "#c96" };
     const tags = [{ id: 7, name: "非必要" }, { id: 8, name: "旅行" }];
@@ -114,6 +124,8 @@ describe("previewOf", () => {
       item: "午餐",
       note: null,
       amount: 123,
+      isEstimate: false,
+      foreign: null,
       category,
       paymentAccount: { id: 5, name: "玉山" },
       paymentMethod: "card",
@@ -125,6 +137,32 @@ describe("previewOf", () => {
       createdAt: "2026-10-22T04:00:00.000Z",
       updatedAt: "2026-10-22T04:00:00.000Z",
     });
+  });
+
+  it("外幣支出用記帳頁抓到的匯率估算台幣金額", () => {
+    const body: NewTransaction = {
+      id: "f",
+      kind: "expense",
+      date: "2026-10-22",
+      item: "拉麵",
+      note: null,
+      categoryId: 2,
+      amount: 180,
+      paymentAccountId: 5,
+      paymentMethod: "card",
+      tagIds: [],
+      source: "mobile",
+      currency: "JPY",
+    };
+    const context = { category: { id: 2, name: "午餐", icon: null, color: null }, accounts: [{ id: 5, name: "玉山" }], tags: [] };
+
+    expect(previewOf(body, { ...context, rate: 0.2134 }, "n")).toMatchObject({
+      amount: 38,
+      isEstimate: true,
+      foreign: { currency: "JPY", amount: 180, rate: 0.2134 },
+    });
+    // 還沒抓到匯率時和伺服器一樣，估算金額先留空。
+    expect(previewOf(body, { ...context, rate: null }, "n")).toMatchObject({ amount: null, foreign: { rate: null } });
   });
 
   it("轉帳用轉出和轉入帳戶的名稱，沒有小類和付款方式", () => {

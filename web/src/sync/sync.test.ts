@@ -17,6 +17,7 @@ const change = (id: string): Change => ({
     paymentMethod: "cash",
     tagIds: [],
     source: "mobile",
+    currency: "TWD",
   } as NewTransaction,
 });
 

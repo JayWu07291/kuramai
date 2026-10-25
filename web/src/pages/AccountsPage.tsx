@@ -130,7 +130,7 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
 /** 白紙底、44px 高的面板按鈕（盤點現金、封存）。 */
 const SHEET_BUTTON = "h-11 rounded-[12px] bg-card text-sm font-normal hover:bg-card";
 
-/** 能做現金盤點的帳戶：沒有封存的台幣現金帳戶（外幣現金的盤點在 #14 做）。 */
+/** 能做現金盤點的帳戶：沒有封存的台幣現金帳戶（外幣現金的盤點在 #15 做）。 */
 const canCountCash = (account: AccountBalance | null) =>
   account !== null && account.isCash && account.currency === "TWD" && !account.archived;
 
