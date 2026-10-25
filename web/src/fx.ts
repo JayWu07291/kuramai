@@ -24,7 +24,7 @@ export function estimateCaption(amount: number | null, rate: number | null | und
 export type CurrencyLock = { currency: Currency; reason: string; fixed: boolean };
 
 /**
- * 幣別的規則；可以自由選時是 null。外幣只能從台幣銀行帳戶刷卡或轉帳（估算金額），
+ * 幣別的規則；可以自由選時是 null。外幣只能從台幣銀行帳戶刷卡、轉帳（估算金額）或電子支付（照實記），
  * 或從外幣現金帳戶付（幣別固定是帳戶的幣別，依換匯成本計算）；收入和台幣現金帳戶只能記台幣。
  */
 export function currencyLock(kind: CategoryKind, account: PaymentAccount | undefined): CurrencyLock | null {

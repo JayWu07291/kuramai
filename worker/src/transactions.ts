@@ -46,10 +46,15 @@ export type NewCategorized = NewCommon & {
   paymentMethod: PaymentMethod | null;
   /**
    * amount 的幣別，沒帶時是台幣。外幣時 amount 是原幣金額：從台幣銀行帳戶刷卡或轉帳的支出，
-   * 台幣金額依交易日匯率估算（GLOSSARY「估算金額」）；從外幣現金帳戶付的支出，幣別固定是帳戶的幣別，
+   * 台幣金額依交易日匯率估算（GLOSSARY「估算金額」）；從外幣帳戶付的支出，幣別固定是帳戶的幣別，
    * 台幣金額依換匯成本計算（GLOSSARY「換匯成本」）。
    */
   currency: Currency;
+  /**
+   * 從台幣銀行帳戶用電子支付付外幣時，App 顯示實際扣的台幣金額（GLOSSARY「電子支付」），照實記，不是估算。
+   * 只有這種交易要帶，其他交易是 null。
+   */
+  homeAmount: number | null;
 };
 
 /**
@@ -105,6 +110,8 @@ export type CategorizedTransaction = TransactionBase & {
   paymentAccount: AccountRef;
   /** 支出的付款方式；收入是 null。 */
   paymentMethod: PaymentMethod | null;
+  /** 從台幣銀行帳戶用電子支付付外幣時實際扣的台幣金額（和 amount 相同）；其他交易是 null。 */
+  homeAmount: number | null;
 };
 
 /** 兌換一邊的金額，幣別是那個帳戶的幣別。 */
@@ -241,6 +248,9 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     category.orig_currency !== null && category.orig_amount !== null
       ? { currency: category.orig_currency, amount: Math.abs(category.orig_amount), rate: category.fx_rate }
       : null;
+  // 電子支付照實記的外幣付款只有小類那邊記原幣，台幣帳戶那邊是實際扣的台幣（paidPostings）；
+  // 估算的兩邊都記原幣，從外幣帳戶付的帳戶那邊也記原幣。
+  const actualHome = t.payment_method === "epay" && foreign !== null && account.orig_currency === null;
   return {
     ...base,
     kind: t.kind,
@@ -256,6 +266,7 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     },
     paymentAccount: { id: account.account_id, name: account.account_name },
     paymentMethod: t.payment_method,
+    homeAmount: actualHome ? Math.abs(account.amount) : null,
   };
 }
 
@@ -305,7 +316,7 @@ export const isGuardFailure = (err: unknown) => err instanceof Error && err.mess
 /** 換匯成本重算的 guard 失敗（同一個外幣帳戶剛被別的請求改過）時，重讀再寫的次數上限。 */
 export const FX_RETRIES = 3;
 
-export const TRANSFER_HAS_NO_CATEGORY = "轉帳沒有小類、付款帳戶和付款方式，請改用轉出和轉入帳戶";
+export const TRANSFER_HAS_NO_CATEGORY = "轉帳沒有小類、付款帳戶、付款方式和實際台幣金額，請改用轉出和轉入帳戶";
 export const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶和換到的金額";
 export const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，金額的幣別就是轉出和轉入帳戶的幣別";
 
@@ -315,6 +326,12 @@ type Fields = Omit<NewCategorized, "id" | "source"> | Omit<NewTransfer, "id" | "
 /** 稽核紀錄比對的欄位。標籤依 id 排序，換順序不算修改。 */
 function snapshot(fields: AuditSnapshot & { tagIds: number[] }): AuditSnapshot {
   return { ...fields, tagIds: [...fields.tagIds].sort((a, b) => a - b) };
+}
+
+/** 支出和收入的稽核欄位：電子支付付外幣才有實際台幣金額，其他交易的舊紀錄才不會多出一個欄位。 */
+function categorizedSnapshot(fields: Omit<NewCategorized, "id" | "source">): AuditSnapshot {
+  const { homeAmount, ...rest } = fields;
+  return snapshot(homeAmount === null ? rest : { ...rest, homeAmount });
 }
 
 /** 轉帳的稽核欄位：兌換才有換到的金額，同幣別轉帳的舊紀錄才不會多出一個欄位。 */
@@ -337,7 +354,7 @@ function snapshotOf(tx: Transaction): AuditSnapshot {
       tagIds,
     });
   }
-  return snapshot({
+  return categorizedSnapshot({
     kind: tx.kind,
     ...common,
     categoryId: tx.category.id,
@@ -345,6 +362,7 @@ function snapshotOf(tx: Transaction): AuditSnapshot {
     currency: tx.foreign?.currency ?? HOME_CURRENCY,
     paymentAccountId: tx.paymentAccount.id,
     paymentMethod: tx.paymentMethod,
+    homeAmount: tx.homeAmount,
     tagIds,
   });
 }
@@ -388,8 +406,9 @@ const homePostings = (postings: Posting[]): WritePosting[] => postings.map((p) =
 const foreignNotAllowed = (message: string) => new ApiError(400, "FOREIGN_CURRENCY_NOT_ALLOWED", message);
 
 /**
- * 支出和收入的台幣金額怎麼來：台幣交易就是輸入的金額；從台幣銀行帳戶刷卡或轉帳付外幣，依交易日匯率估算
- * （GLOSSARY「估算金額」）；從外幣現金帳戶付，幣別固定是帳戶的幣別，依換匯成本計算。外幣收入還不支援。
+ * 支出和收入的台幣金額怎麼來：台幣交易就是輸入的金額；從台幣銀行帳戶付外幣，依交易日匯率估算
+ * （GLOSSARY「估算金額」），用電子支付時改成照實記（paidPostings）；從外幣帳戶付，幣別固定是帳戶的幣別，
+ * 依換匯成本計算。外幣收入還不支援。
  */
 async function currencyMode(
   db: D1Database,
@@ -412,7 +431,7 @@ async function currencyMode(
   }
   if (currency === HOME_CURRENCY) return "home";
   if (kind !== "expense") throw foreignNotAllowed("收入只能記台幣");
-  if (account.isCash) throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡或轉帳支付，或用外幣現金帳戶付");
+  if (account.isCash) throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡、轉帳或電子支付，或用外幣現金帳戶付");
   return "estimate";
 }
 
@@ -425,6 +444,18 @@ async function foreignPostings(db: D1Database, postings: Posting[], currency: Cu
     foreign: { currency, amount: p.amount, rate },
     isEstimate: true,
   }));
+}
+
+/**
+ * 從台幣銀行帳戶用電子支付付外幣的分錄：照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣，不是估算。
+ * 只有小類那邊記原幣金額，台幣帳戶扣的就是台幣。
+ */
+function paidPostings(categoryId: number, accountId: number, foreign: ExchangeSide, homeAmount: number): WritePosting[] {
+  const [category, account] = expensePostings(categoryId, accountId, homeAmount);
+  return [
+    { ...category, foreign: { ...foreign, rate: homeAmount / foreign.amount }, isEstimate: false },
+    { ...account, foreign: null, isEstimate: false },
+  ];
 }
 
 /** 系統小類「匯兌損益」：外幣換回台幣時，實收台幣和換匯成本的差額記在這裡。 */
@@ -656,7 +687,15 @@ async function prepareWrite(db: D1Database, fields: Fields, ctx: WriteContext): 
     method = payment.method;
     const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, payment.accountId, fields.amount);
     const mode = await currencyMode(db, fields.kind, payment.accountId, fields.currency);
-    if (mode === "home") postings = homePostings(entered);
+    const paid = mode === "estimate" && method === "epay";
+    if (paid !== (fields.homeAmount !== null)) {
+      throw validationError(
+        paid ? "用電子支付付外幣時要帶 App 顯示的實際台幣金額" : "只有從台幣銀行帳戶用電子支付付外幣時才帶實際台幣金額",
+      );
+    }
+    if (paid && fields.homeAmount !== null) {
+      postings = paidPostings(fields.categoryId, payment.accountId, { currency: fields.currency, amount: fields.amount }, fields.homeAmount);
+    } else if (mode === "home") postings = homePostings(entered);
     else if (mode === "estimate") postings = await foreignPostings(db, entered, fields.currency, fields.date);
     else {
       // 台幣金額由換匯成本重算填入；小類那邊吸收差額。
@@ -668,7 +707,7 @@ async function prepareWrite(db: D1Database, fields: Fields, ctx: WriteContext): 
         plug: p.accountId === fields.categoryId,
       }));
     }
-    after = snapshot({ ...fields, paymentAccountId: payment.accountId, paymentMethod: method });
+    after = categorizedSnapshot({ ...fields, paymentAccountId: payment.accountId, paymentMethod: method });
   }
   const fx = await revalueAccounts(db, fields.kind, fields.date, postings, ctx);
   assertBalanced(postings);
@@ -687,7 +726,10 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
   };
   if (current.kind === "transfer") {
     if (kind !== "transfer") throw kindChanged();
-    if (patch.categoryId !== undefined || patch.paymentAccountId !== undefined || patch.paymentMethod !== undefined) {
+    if (
+      patch.categoryId !== undefined || patch.paymentAccountId !== undefined || patch.paymentMethod !== undefined ||
+      patch.homeAmount !== undefined
+    ) {
       throw validationError(TRANSFER_HAS_NO_CATEGORY);
     }
     if (patch.currency !== undefined) throw validationError(TRANSFER_HAS_NO_CURRENCY);
@@ -714,6 +756,12 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
   if (currency !== (current.foreign?.currency ?? HOME_CURRENCY) && patch.amount === undefined) {
     throw validationError("換幣別時要一起帶金額");
   }
+  const paymentAccountId = patch.paymentAccountId ?? current.paymentAccount.id;
+  // 電子支付付外幣的實際台幣金額：幣別、付款帳戶和付款方式都沒換時沿用，換了就要重新帶。
+  const keepsPaid =
+    currency === current.foreign?.currency &&
+    paymentAccountId === current.paymentAccount.id &&
+    (patch.paymentMethod ?? current.paymentMethod) === "epay";
   return {
     kind,
     ...common,
@@ -721,8 +769,9 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
     amount: patch.amount ?? enteredAmount(current),
     currency,
     categoryId: patch.categoryId ?? current.category.id,
-    paymentAccountId: patch.paymentAccountId ?? current.paymentAccount.id,
+    paymentAccountId,
     paymentMethod: patch.paymentMethod ?? null,
+    homeAmount: patch.homeAmount !== undefined ? patch.homeAmount : keepsPaid ? current.homeAmount : null,
   };
 }
 
