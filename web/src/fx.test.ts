@@ -64,6 +64,11 @@ describe("fxCostValue", () => {
     expect(fxCostValue(1000, { balance: 0, rate: null }, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true });
   });
 
+  it("同幣別外幣帳戶之間的轉帳不看原幣餘額夠不夠，有換匯成本就用", () => {
+    expect(fxCostValue(50001, cost, 0.2134, true)).toEqual({ rate: 0.29, isEstimate: false });
+    expect(fxCostValue(1000, { balance: 0, rate: null }, 0.2134, true)).toEqual({ rate: 0.2134, isEstimate: true });
+  });
+
   it("換匯成本還在讀或讀不到時，rate 分別是 undefined 和 null", () => {
     expect(fxCostValue(1000, undefined, 0.2134)).toEqual({ rate: undefined, isEstimate: false });
     expect(fxCostValue(1000, null, 0.2134)).toEqual({ rate: null, isEstimate: false });

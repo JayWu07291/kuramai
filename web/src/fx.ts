@@ -44,11 +44,17 @@ export type FxCostValue = { rate: number | null | undefined; isEstimate: boolean
 /**
  * 外幣現金付款的匯率，和伺服器的規則一樣：交易日之前的原幣餘額夠付時用換匯成本，
  * 不夠或還沒換匯時改用市場匯率估算。cost 是 undefined 時換匯成本還在讀，null 時讀不到（離線）。
+ * moved 是同幣別外幣帳戶之間的轉帳：錢只是換了帳戶，有換匯成本就用，不看原幣餘額夠不夠。
  */
-export function fxCostValue(amount: number, cost: FxState | null | undefined, market: number | null | undefined): FxCostValue {
+export function fxCostValue(
+  amount: number,
+  cost: FxState | null | undefined,
+  market: number | null | undefined,
+  moved = false,
+): FxCostValue {
   if (cost === undefined) return { rate: undefined, isEstimate: false };
   if (cost === null) return { rate: null, isEstimate: false };
-  if (cost.rate !== null && amount <= cost.balance) return { rate: cost.rate, isEstimate: false };
+  if (cost.rate !== null && (moved || amount <= cost.balance)) return { rate: cost.rate, isEstimate: false };
   return { rate: market, isEstimate: true };
 }
 

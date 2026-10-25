@@ -16,7 +16,7 @@ import {
 } from "../calculator";
 import {
   categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, exchangeCurrencies, initialEntry, type Payment,
-  paymentChoices, paymentLabel, suggestedPayment, type Transfer, transferProblem,
+  paymentChoices, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import {
@@ -473,7 +473,7 @@ function DeleteDialog({ open, onOpenChange, tx, deleting, onConfirm }: {
           <AlertDialogTitle className="text-base font-semibold">刪除這筆交易？</AlertDialogTitle>
           <AlertDialogDescription>
             {formatDate(tx.date)} {tx.kind === "transfer" ? `${tx.fromAccount.name} → ${tx.toAccount.name}` : tx.item}{" "}
-            {tx.kind !== "transfer" && tx.foreign
+            {tx.foreign
               ? `${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}`
               : formatAmount(tx.amount ?? 0)}
             ，刪除後不會出現在列表和月份彙總裡。
@@ -604,13 +604,17 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   // 換回可以選的帳戶時原本選的外幣還在。
   const paymentAccount = bootstrap?.paymentAccounts.find((a) => a.id === payment?.accountId);
   const lock = isTransfer ? null : currencyLock(kind, paymentAccount);
-  const foreignCash = lock?.fixed === true;
-  const entryCurrency: Currency = isTransfer ? HOME_CURRENCY : (lock?.currency ?? currency);
+  // 兌換（兩個帳戶幣別不同）：付出的金額是 entry，換到的是 toEntry。
+  const exchange = isTransfer && bootstrap && transfer ? exchangeCurrencies(bootstrap.paymentAccounts, transfer) : null;
+  // 同幣別外幣帳戶之間的轉帳：一個金額框，金額是原幣，和外幣現金付款一樣依換匯成本換算台幣。
+  const transferIn: Currency =
+    isTransfer && !exchange && bootstrap && transfer ? transferCurrency(bootstrap.paymentAccounts, transfer) : HOME_CURRENCY;
+  const moved = transferIn !== HOME_CURRENCY;
+  const foreignCash = lock?.fixed === true || moved;
+  const entryCurrency: Currency = isTransfer ? transferIn : (lock?.currency ?? currency);
   const foreign = entryCurrency !== HOME_CURRENCY;
   const fxKey = `${entryCurrency} ${date}`;
   const rate = foreign && fxRate?.key === fxKey ? fxRate.rate : undefined;
-  // 兌換（兩個帳戶幣別不同）：付出的金額是 entry，換到的是 toEntry。
-  const exchange = isTransfer && bootstrap && transfer ? exchangeCurrencies(bootstrap.paymentAccounts, transfer) : null;
   const activeSide = exchange ? side : "from";
   // 外幣金額可以有兩位小數。
   const decimalsOf = (c: Currency) => (c === HOME_CURRENCY ? 0 : 2);
@@ -624,9 +628,11 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const shown = showLast ? entry.last : settle(dropTrailingOperator(expr), decimals).amount;
   const toShown = settle(dropTrailingOperator(toEntry.expr), toDecimals).amount;
   // 外幣現金付款：交易日之前的原幣餘額夠時用換匯成本，不夠或還沒換匯時用市場匯率估算（和伺服器一樣）。
-  const fxCostKey = `${paymentAccount?.id} ${date}`;
+  // 換匯成本是幣別的，同幣別的轉帳讀轉出帳戶的。
+  const fxCostAccount = moved ? transfer?.fromAccountId : foreignCash ? paymentAccount?.id : undefined;
+  const fxCostKey = `${fxCostAccount} ${date}`;
   const cost = foreignCash && fxCost?.key === fxCostKey ? fxCost.cost : undefined;
-  const fxValue = foreignCash && amount !== null ? fxCostValue(amount, cost, rate) : null;
+  const fxValue = foreignCash && amount !== null ? fxCostValue(amount, cost, rate, moved) : null;
 
   // 外幣的匯率：換幣別或交易日時重新讀；讀不到（離線、服務掛了）時存檔後由伺服器補算。
   useEffect(() => {
@@ -641,8 +647,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     };
   }, [foreign, entryCurrency, date, fxKey]);
 
-  // 外幣現金帳戶的換匯成本：換帳戶或交易日時重新讀；讀不到（離線）時存檔後由伺服器算。
-  const fxCostAccount = foreignCash ? paymentAccount?.id : undefined;
+  // 外幣帳戶的換匯成本：換帳戶或交易日時重新讀；讀不到（離線）時存檔後由伺服器算。
   useEffect(() => {
     if (fxCostAccount === undefined) return;
     let current = true;
@@ -902,7 +907,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           ) : (
             <AmountBox
               value={showAmount(shown, expr)}
-              caption={showLast ? "上次金額" : hasOperator(expr) ? expr : ""}
+              // 同幣別外幣帳戶之間的轉帳沒有幣別按鈕，小字先寫幣別。
+              caption={showLast ? "上次金額" : [moved && entryCurrency, hasOperator(expr) && expr].filter(Boolean).join(" ")}
               estimate={fxValue ? fxCostCaption(amount, fxValue) : foreign ? estimateCaption(amount, rate) : ""}
               problem={problem}
               empty={expr === ""}
