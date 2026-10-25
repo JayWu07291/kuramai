@@ -1,5 +1,5 @@
 import {
-  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankCardLine, RiDeleteBack2Line, RiDeleteBinLine, RiPriceTag3Line,
+  RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankCardLine, RiCheckLine, RiDeleteBack2Line, RiDeleteBinLine, RiPriceTag3Line,
   RiStickyNoteLine, RiWallet3Line,
 } from "@remixicon/react";
 import { zhTW } from "date-fns/locale";
@@ -7,7 +7,7 @@ import { type ComponentProps, type FormEvent, useEffect, useState } from "react"
 import { cn } from "cn";
 import type { Navigate } from "../App";
 import {
-  type Bootstrap, type Category, type CategoryKind, createTag, deviceSource, fetchBootstrap, fetchSuggestions,
+  type Bootstrap, type Category, type CategoryKind, createTag, type Currency, deviceSource, fetchBootstrap, fetchFxRate, fetchSuggestions,
   type ItemSuggestion, type Kind, type ManagedCategory, type NewTransaction, type PaymentAccount, setItemHidden, type Suggestions, type Tag,
   type Transaction,
 } from "../api";
@@ -19,9 +19,11 @@ import {
   type Transfer, transferProblem,
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
+import { currencyLock, estimateCaption, formatAmount } from "../fx";
 import { CategoryIcon, TransferIcon } from "../icons";
 import { loadTransaction, sync } from "../offline";
 import { editedPreview, previewOf } from "../queued";
+import { CURRENCIES, HOME_CURRENCY } from "../../../worker/src/currency";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
 import { CategorySheet } from "@/components/category-sheet";
 import { ChoiceToggle, PaperInput, Sheet, TOP_CORNERS } from "@/components/paper";
@@ -47,7 +49,7 @@ const KINDS: [Kind, string][] = [["expense", "支出"], ["income", "收入"], ["
 const groupsOf = (bootstrap: Bootstrap, kind: CategoryKind) =>
   kind === "income" ? bootstrap.incomeGroups : bootstrap.expenseGroups;
 
-type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items" | "category";
+type OpenSheet = null | "payment" | "tags" | "note" | "date" | "items" | "category" | "currency";
 
 /** 計算機的鍵和 OK：白紙底、沒有框線、平滑圓角。 */
 function Key({ className, ...props }: ComponentProps<typeof Button>) {
@@ -130,22 +132,88 @@ function AddCategoryCell({ onClick }: { onClick: () => void }) {
 }
 
 /**
- * 金額框固定 40px 高。只有金額時用 28px 大字；有算式、上次金額或不能送出時，金額縮成 22px，
- * 下面一行 12px 小字放算式（或「上次金額」）和原因（空間不夠先截短算式，原因一定完整）。
+ * 金額框固定 40px 高。只有台幣金額時用 28px 大字；有算式、上次金額、外幣或不能送出時，金額縮成 22px，
+ * 下面一行 12px 小字放算式（或「上次金額」）、台幣估算和原因（空間不夠先截短算式，估算和原因一定完整）。
  * 還沒輸入時的「0」和上次金額用淡色，和真的輸入的金額分得出來。
  */
-function AmountBox({ value, caption, problem, empty }: { value: string; caption: string; problem: string | null; empty: boolean }) {
-  const compact = caption !== "" || problem !== null;
+function AmountBox({ value, caption, estimate, problem, empty, foreign }: {
+  value: string;
+  caption: string;
+  estimate: string;
+  problem: string | null;
+  empty: boolean;
+  foreign: boolean;
+}) {
+  const compact = foreign || caption !== "" || problem !== null;
   return (
     <output className="flex h-10 min-w-0 flex-1 flex-col items-end justify-center px-2 tabular-nums">
       <span className={cn(compact ? "text-[22px] leading-6" : "text-[28px] leading-10", empty && "text-muted-foreground")}>{value}</span>
       {compact && (
         <span className="flex h-4 max-w-full justify-end gap-1.5 text-xs leading-4 text-muted-foreground">
           <span className="min-w-0 truncate">{caption}</span>
+          {estimate && <span className="shrink-0">{estimate}</span>}
           {problem && <span className="shrink-0 text-destructive">{problem}</span>}
         </span>
       )}
     </output>
+  );
+}
+
+/** 第一列的幣別按鈕：白紙底、40px 高，寫幣別代碼。 */
+function CurrencyButton({ currency, onClick }: { currency: Currency; onClick: () => void }) {
+  const sq = useSquircle<HTMLButtonElement>(12);
+  return (
+    <Button
+      ref={sq.ref}
+      style={sq.style}
+      variant="ghost"
+      className="h-10 shrink-0 rounded-[12px] bg-card px-2.5 text-sm font-normal tabular-nums hover:bg-card active:bg-muted"
+      aria-label={`幣別 ${currency}`}
+      onClick={onClick}
+    >
+      {currency}
+    </Button>
+  );
+}
+
+/**
+ * 幣別清單：每一列是代碼和中文名稱，目前的幣別打勾。不能選外幣時（收入、現金帳戶）外幣變灰，
+ * 最下面固定的一行說明原因；可以選時說明台幣金額怎麼來的。
+ */
+function CurrencySheet({ open, onClose, currency, lock, onPick }: {
+  open: boolean;
+  onClose: () => void;
+  currency: Currency;
+  lock: string | null;
+  onPick: (currency: Currency) => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title="幣別">
+      <ul className="-mt-3 flex flex-col">
+        {CURRENCIES.map((c) => {
+          const selected = c.code === currency;
+          return (
+            <li key={c.code} className="border-b border-rule">
+              <button
+                type="button"
+                disabled={lock !== null && c.code !== HOME_CURRENCY}
+                aria-pressed={selected}
+                className={cn(
+                  "flex h-12 w-full items-center gap-3 text-left text-base disabled:opacity-35",
+                  selected && "font-semibold text-primary",
+                )}
+                onClick={() => onPick(c.code)}
+              >
+                <span className="w-10 tabular-nums">{c.code}</span>
+                <span className="flex-1">{c.name}</span>
+                {selected && <RiCheckLine className="size-5" aria-hidden />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="h-5 text-sm text-muted-foreground">{lock ?? "外幣依交易日匯率估算台幣金額"}</p>
+    </Sheet>
   );
 }
 
@@ -361,7 +429,10 @@ function DeleteDialog({ open, onOpenChange, tx, deleting, onConfirm }: {
           <AlertDialogTitle className="text-base font-semibold">刪除這筆交易？</AlertDialogTitle>
           <AlertDialogDescription>
             {formatDate(tx.date)} {tx.kind === "transfer" ? `${tx.fromAccount.name} → ${tx.toAccount.name}` : tx.item}{" "}
-            {tx.amount.toLocaleString()}，刪除後不會出現在列表和月份彙總裡。
+            {tx.kind !== "transfer" && tx.foreign
+              ? `${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}`
+              : formatAmount(tx.amount ?? 0)}
+            ，刪除後不會出現在列表和月份彙總裡。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="border-t-0 bg-transparent">
@@ -387,6 +458,9 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const [tagIds, setTagIds] = useState<number[]>([]);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [transfer, setTransfer] = useState<Transfer | null>(null);
+  const [currency, setCurrency] = useState<Currency>(HOME_CURRENCY);
+  /** 記帳頁即時顯示估算用的匯率；key 是「幣別 交易日」，抓不到時 rate 是 null。 */
+  const [fxRate, setFxRate] = useState<{ key: string; rate: number | null } | null>(null);
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -423,6 +497,9 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           setItem(init.item);
           setPayment(init.payment);
           setTransfer(init.transfer);
+          setCurrency(init.currency);
+          // 先用交易存的匯率，離線時估算也看得到；連得上時換成 API 的。
+          if (tx.kind !== "transfer" && tx.foreign) setFxRate({ key: `${tx.foreign.currency} ${tx.date}`, rate: tx.foreign.rate });
         })
         .catch((err: Error) => setError(err.message));
       return;
@@ -468,12 +545,35 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const category = categories.find((c) => c.id === categoryId);
   const suggestions = suggested && suggested.categoryId === categoryId ? suggested.data : null;
   const { expr } = entry;
+  const isTransfer = kind === "transfer";
+  // 外幣只能是從台幣銀行帳戶付的支出；不能選時一律記台幣，換回可以選的帳戶時原本選的外幣還在。
+  const paymentAccount = bootstrap?.paymentAccounts.find((a) => a.id === payment?.accountId);
+  const lock = isTransfer ? null : currencyLock(kind, paymentAccount);
+  const entryCurrency: Currency = isTransfer || lock ? HOME_CURRENCY : currency;
+  const foreign = entryCurrency !== HOME_CURRENCY;
+  const fxKey = `${entryCurrency} ${date}`;
+  const rate = foreign && fxRate?.key === fxKey ? fxRate.rate : undefined;
+  // 外幣金額可以有兩位小數。
+  const decimals = foreign ? 2 : 0;
   // 點常用品項帶入的上次金額：還沒輸入時用淡色顯示，直接按 OK 就用它記帳。
   const showLast = expr === "" && entry.last !== null;
-  const { amount, problem } = entryAmount(entry);
+  const { amount, problem } = entryAmount(entry, decimals);
   // 算式還沒打完時（例如 87+），先顯示前面那段的結果。
-  const shown = showLast ? entry.last : settle(dropTrailingOperator(expr)).amount;
-  const isTransfer = kind === "transfer";
+  const shown = showLast ? entry.last : settle(dropTrailingOperator(expr), decimals).amount;
+
+  // 外幣的匯率：換幣別或交易日時重新讀；讀不到（離線、服務掛了）時存檔後由伺服器補算。
+  useEffect(() => {
+    if (!foreign) return;
+    let current = true;
+    fetchFxRate(entryCurrency, date)
+      .then(({ rate }) => current && setFxRate({ key: fxKey, rate }))
+      // 讀不到時保留手上的匯率（編輯時是交易存的），沒有才算抓不到。
+      .catch(() => current && setFxRate((r) => (r?.key === fxKey && r.rate !== null ? r : { key: fxKey, rate: null })));
+    return () => {
+      current = false;
+    };
+  }, [foreign, entryCurrency, date, fxKey]);
+
   const transferIssue = bootstrap && transfer ? transferProblem(bootstrap.paymentAccounts, transfer) : null;
   const ready = isTransfer ? transfer !== null && transferIssue === null : category !== undefined && payment !== null;
   const canSave = ready && amount !== null && problem === null && !saving;
@@ -518,7 +618,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   /** 點常用品項：填入品項、金額框顯示上次金額，付款帳戶和付款方式換成這個品項上次用的值。 */
   const pickItem = (s: ItemSuggestion) => {
     setItem(s.item);
-    setEntry((e) => ({ ...e, last: s.lastAmount }));
+    // 上次金額是台幣，記外幣時不帶入。
+    setEntry((e) => ({ ...e, last: foreign ? null : s.lastAmount }));
     if (bootstrap && payment) setPayment(suggestedPayment(bootstrap.paymentAccounts, payment, s.payment));
   };
 
@@ -558,6 +659,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       paymentAccountId: payment.accountId,
       // 收入沒有付款方式。
       paymentMethod: kind === "expense" ? payment.method : null,
+      currency: entryCurrency,
     };
   };
 
@@ -570,7 +672,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     const body: NewTransaction = { id: editing?.id ?? crypto.randomUUID(), ...fields };
     const preview = previewOf(
       body,
-      { category, accounts: bootstrap?.paymentAccounts ?? [], tags },
+      { category, accounts: bootstrap?.paymentAccounts ?? [], tags, rate: rate ?? null },
       new Date().toISOString(),
     );
     try {
@@ -685,11 +787,14 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           ) : (
             category && <CategoryIcon icon={category.icon} color={null} />
           )}
+          {!isTransfer && <CurrencyButton currency={entryCurrency} onClick={() => setSheet("currency")} />}
           <AmountBox
-            value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${Math.abs(shown).toLocaleString()}`}
+            value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${formatAmount(Math.abs(shown))}`}
             caption={showLast ? "上次金額" : hasOperator(expr) ? expr : ""}
+            estimate={foreign ? estimateCaption(amount, rate) : ""}
             problem={problem}
             empty={expr === ""}
+            foreign={foreign}
           />
           {!isTransfer && (
             <PaperInput
@@ -705,7 +810,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         {/*
           常用品項：第一張永遠是小類名（品項的預設值），換小類時這一列也不會消失。
           接著最多 5 個常用品項，最後是「更多…」。還沒選小類時放一行提示，不留一條空白。
-          轉帳時這一列留空，高度不變；跨幣別的兌換（#14）會在這裡顯示匯率。
+          轉帳時這一列留空，高度不變；跨幣別的兌換（#15）會在這裡顯示匯率。
         */}
         <div className="flex h-8 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
           {isTransfer ? null : category ? (
@@ -791,6 +896,19 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           onChange={setPayment}
         />
       )}
+
+      <CurrencySheet
+        open={sheet === "currency"}
+        onClose={closeSheet}
+        currency={entryCurrency}
+        lock={lock}
+        onPick={(c) => {
+          setCurrency(c);
+          // 上次金額是台幣，換成外幣就不算數。
+          if (c !== HOME_CURRENCY) setEntry((e) => ({ ...e, last: null }));
+          closeSheet();
+        }}
+      />
 
       <ItemsSheet
         open={sheet === "items"}

@@ -1,4 +1,5 @@
 import type { Category } from "../../worker/src/accounts";
+import { estimate, HOME_CURRENCY } from "../../worker/src/currency";
 import type { MonthlySummary } from "../../worker/src/summary";
 import type { Tag } from "../../worker/src/tags";
 import type { NewTransaction, Transaction } from "../../worker/src/transactions";
@@ -27,7 +28,8 @@ export function withQueued(data: MonthData, queued: Change[]): MonthData {
   // 新的在前；sort 是穩定的，同一天時排隊中的（後排入的在前）放在伺服器回傳的前面。
   const transactions = [...extra.reverse(), ...kept].sort((a, b) => b.date.localeCompare(a.date));
   const sum = (txs: Transaction[], kind: Transaction["kind"]) =>
-    txs.filter((t) => t.kind === kind).reduce((s, t) => s + t.amount, 0);
+    // 還沒估算出來的外幣交易和伺服器上一樣，先不算進彙總。
+    txs.filter((t) => t.kind === kind).reduce((s, t) => s + (t.amount ?? 0), 0);
   const expense = data.summary.expense - sum(replaced, "expense") + sum(extra, "expense");
   const income = data.summary.income - sum(replaced, "income") + sum(extra, "income");
   return { transactions, summary: { ...data.summary, expense, income, balance: income - expense } };
@@ -46,11 +48,17 @@ export function editedPreview(original: Transaction, edited: Transaction): Trans
 
 /**
  * 還在排隊的新交易，在伺服器回傳之前先顯示的樣子；新交易在伺服器上也是未對帳。
- * 帳戶名稱從 accounts 找；支出和收入一定要有 category。
+ * 帳戶名稱從 accounts 找；支出和收入一定要有 category。外幣支出用記帳頁抓到的 rate 估算，
+ * 沒抓到時估算金額先留空，和伺服器一樣。
  */
 export function previewOf(
   body: NewTransaction,
-  { category, accounts, tags }: { category?: Category; accounts: { id: number; name: string }[]; tags: Tag[] },
+  { category, accounts, tags, rate = null }: {
+    category?: Category;
+    accounts: { id: number; name: string }[];
+    tags: Tag[];
+    rate?: number | null;
+  },
   now: string,
 ): Transaction {
   const account = (id: number) => ({ id, name: accounts.find((a) => a.id === id)?.name ?? "" });
@@ -59,7 +67,6 @@ export function previewOf(
     date: body.date,
     item: body.item,
     note: body.note,
-    amount: body.amount,
     tags: tags.filter((t) => body.tagIds.includes(t.id)),
     status: "pending" as const,
     source: body.source,
@@ -68,13 +75,17 @@ export function previewOf(
     updatedAt: now,
   };
   if (body.kind === "transfer") {
-    return { ...base, kind: body.kind, fromAccount: account(body.fromAccountId), toAccount: account(body.toAccountId) };
+    return { ...base, kind: body.kind, amount: body.amount, fromAccount: account(body.fromAccountId), toAccount: account(body.toAccountId) };
   }
   if (!category) throw new Error("支出和收入的預覽需要小類");
   if (body.paymentAccountId === null) throw new Error("預覽需要付款帳戶");
+  const foreign = body.currency === HOME_CURRENCY ? null : { currency: body.currency, amount: body.amount, rate };
   return {
     ...base,
     kind: body.kind,
+    amount: foreign ? (rate === null ? null : estimate(body.amount, rate)) : body.amount,
+    isEstimate: foreign !== null,
+    foreign,
     category: { id: category.id, name: category.name, icon: category.icon, color: category.color },
     paymentAccount: account(body.paymentAccountId),
     paymentMethod: body.paymentMethod,

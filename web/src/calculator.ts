@@ -63,19 +63,21 @@ function evaluate(tokens: string[]): number | null {
 }
 
 export type Settled = {
-  /** 算出的台幣金額（四捨五入到元）；沒輸入、算式沒打完或不合法時是 null。 */
+  /** 算出的金額（台幣四捨五入到元，外幣到兩位小數）；沒輸入、算式沒打完或不合法時是 null。 */
   amount: number | null;
   /** 不能送出的原因，顯示在金額框；沒打完的算式不算問題。 */
   problem: string | null;
 };
 
-/** 算出算式的結果，並判斷能不能送出。結果必須大於 0。 */
-export function settle(expr: string): Settled {
+/** 算出算式的結果，四捨五入到 decimals 位小數（台幣 0、外幣 2），並判斷能不能送出。結果必須大於 0。 */
+export function settle(expr: string, decimals = 0): Settled {
   const tokens = expr.match(/\d+(?:\.\d*)?|[+−×÷]/g);
   if (!tokens || isOperator(tokens[tokens.length - 1])) return { amount: null, problem: null };
   const value = evaluate(tokens);
   if (value === null) return { amount: null, problem: "不能除以 0" };
-  const amount = Math.round(value);
+  const scale = 10 ** decimals;
+  // 先消掉浮點誤差，0.1+0.2 才會是 0.3、1.005 才會進位。
+  const amount = Math.round(Number((value * scale).toFixed(6))) / scale;
   return { amount, problem: amount > 0 ? null : "金額要大於 0" };
 }
 
@@ -98,5 +100,5 @@ export function pressEntry({ expr, last }: Entry, key: CalcKey): Entry {
 }
 
 /** 金額框的金額：還沒輸入時用上次金額，否則算出算式。 */
-export const entryAmount = ({ expr, last }: Entry): Settled =>
-  settle(expr === "" && last !== null ? String(last) : expr);
+export const entryAmount = ({ expr, last }: Entry, decimals = 0): Settled =>
+  settle(expr === "" && last !== null ? String(last) : expr, decimals);

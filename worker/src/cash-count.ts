@@ -37,7 +37,7 @@ async function unrecordedCashCategory(db: D1Database): Promise<number> {
  * 現金盤點（GLOSSARY「現金盤點」）：拿實際金額和盤點日的帳上餘額比，差額記成一筆 cash_count 交易，
  * 現金帳戶 −差額、「未記錄的現金支出」+差額，所以盤點後帳戶餘額等於實際金額，差額也計入月支出。
  * 帳上餘額和帳戶頁共用 queryBalances（期初餘額加上切換日之後的分錄），只是算到盤點日為止。
- * 外幣現金帳戶的盤點在 #14 做。
+ * 外幣現金帳戶的盤點在 #15 做。
  */
 export async function countCash(db: D1Database, accountId: number, input: CashCountInput): Promise<CashCountResult> {
   const account = await requireBalance(db, accountId, input.date);
