@@ -101,12 +101,12 @@ export async function findPaymentAccount(
   db: D1Database,
   id: number,
   includeArchived = false,
-): Promise<{ id: number; isCash: boolean; currency: string } | null> {
+): Promise<{ id: number; name: string; isCash: boolean; currency: string } | null> {
   const row = await db
-    .prepare("SELECT id, is_cash, currency FROM accounts WHERE id = ? AND type = 'asset' AND (archived_at IS NULL OR ?)")
+    .prepare("SELECT id, name, is_cash, currency FROM accounts WHERE id = ? AND type = 'asset' AND (archived_at IS NULL OR ?)")
     .bind(id, includeArchived ? 1 : 0)
-    .first<{ id: number; is_cash: number; currency: string }>();
-  return row && { id: row.id, isCash: row.is_cash === 1, currency: row.currency };
+    .first<{ id: number; name: string; is_cash: number; currency: string }>();
+  return row && { id: row.id, name: row.name, isCash: row.is_cash === 1, currency: row.currency };
 }
 
 /**

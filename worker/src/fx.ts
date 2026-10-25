@@ -1,4 +1,5 @@
 import { type Currency, estimate, HOME_CURRENCY } from "./currency";
+import { fillPendingFxCosts } from "./fx-cost";
 
 /**
  * 匯率模組：輸入幣別和交易日，回傳 1 單位外幣等於多少台幣。失敗時丟出錯誤；signal 中止時（逾時）停止請求。
@@ -129,13 +130,19 @@ type PendingRow = { id: number; orig_currency: Currency; orig_amount: number; da
  * 補算之前抓不到匯率的估算金額：分錄填上金額和匯率，月份彙總加上新的金額。
  * 讀取交易和彙總前呼叫。每個分錄放在同一個 batch 裡先加彙總、再填金額，兩個語句都只在分錄還沒補算、
  * 交易沒刪除時生效，同時有兩個請求在補算也不會重複計入。
+ * 外幣帳戶上的估算會牽動之後的換匯成本，改成整個帳戶重算（fillPendingFxCosts）。
  */
 export async function fillPendingEstimates(db: D1Database): Promise<void> {
+  await fillPendingFxCosts(db);
   const { results } = await db
     .prepare(
       `SELECT p.id, p.orig_currency, p.orig_amount, t.date
        FROM postings p JOIN transactions t ON t.id = p.tx_id
-       WHERE p.is_estimate = 1 AND p.fx_rate IS NULL AND p.orig_currency IS NOT NULL AND t.deleted_at IS NULL`,
+       WHERE p.is_estimate = 1 AND p.fx_rate IS NULL AND p.orig_currency IS NOT NULL AND t.deleted_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM postings q JOIN accounts a ON a.id = q.account_id
+           WHERE q.tx_id = p.tx_id AND a.type = 'asset' AND a.currency != '${HOME_CURRENCY}'
+         )`,
     )
     .all<PendingRow>();
   if (results.length === 0) return;
