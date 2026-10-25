@@ -248,8 +248,9 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     category.orig_currency !== null && category.orig_amount !== null
       ? { currency: category.orig_currency, amount: Math.abs(category.orig_amount), rate: category.fx_rate }
       : null;
-  // 照實記的外幣付款只有小類那邊記原幣，台幣帳戶那邊是實際扣的台幣（paidPostings）。
-  const paid = foreign !== null && account.orig_currency === null;
+  // 電子支付照實記的外幣付款只有小類那邊記原幣，台幣帳戶那邊是實際扣的台幣（paidPostings）；
+  // 估算的兩邊都記原幣，從外幣帳戶付的帳戶那邊也記原幣。
+  const actualHome = t.payment_method === "epay" && foreign !== null && account.orig_currency === null;
   return {
     ...base,
     kind: t.kind,
@@ -265,7 +266,7 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     },
     paymentAccount: { id: account.account_id, name: account.account_name },
     paymentMethod: t.payment_method,
-    homeAmount: paid ? Math.abs(account.amount) : null,
+    homeAmount: actualHome ? Math.abs(account.amount) : null,
   };
 }
 
