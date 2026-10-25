@@ -9,13 +9,16 @@ import { FX_RETRIES, isGuardFailure, OPENING_BALANCE_KIND, type Source } from ".
 /** 帳戶頁的一列：付款帳戶和它的餘額。 */
 export type AccountBalance = PaymentAccount & {
   archived: boolean;
-  /** 期初餘額加上切換日當天和之後的分錄；沒設期初餘額時是所有分錄的加總。外幣帳戶是台幣成本。 */
+  /**
+   * 期初餘額加上切換日當天和之後的分錄；沒設期初餘額時是所有分錄的加總。外幣帳戶是台幣成本 = 原幣餘額 × 這個幣別的
+   * 換匯成本，四捨五入到元，所以同幣別帳戶加起來可能和分錄的加總差一兩元；這個幣別沒有換匯成本時是分錄的加總。
+   */
   balance: number;
   /** 期初餘額和切換日（期初餘額交易的交易日）。外幣帳戶的 origAmount 是期初的原幣金額，台幣帳戶是 null。 */
   openingBalance: { amount: number; origAmount: number | null; date: string } | null;
   /**
-   * 外幣帳戶的原幣餘額（原幣金額的加總，和 balance 同一段期間）和換匯成本（台幣成本 ÷ 原幣餘額）；
-   * 原幣餘額不是正的時沒有換匯成本。台幣帳戶是 null。
+   * 外幣帳戶的原幣餘額（原幣金額的加總，和 balance 同一段期間）和這個幣別的換匯成本（同幣別所有外幣帳戶的
+   * 台幣成本加總 ÷ 原幣餘額加總）；這個幣別的原幣餘額不是正的時沒有換匯成本。台幣帳戶是 null。
    */
   foreign: { amount: number; rate: number | null } | null;
 };
@@ -50,12 +53,14 @@ const OPENING = `
   JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
   WHERE t.kind = '${OPENING_BALANCE_KIND}' AND t.deleted_at IS NULL`;
 
-/** until 是 YYYY-MM-DD 時，餘額只算到那天為止（現金盤點的帳上餘額）；null 時算全部。 */
+/**
+ * until 是 YYYY-MM-DD 時，餘額只算到那天為止（現金盤點的帳上餘額）；null 時算全部。include 挑出要回傳的帳戶：
+ * 換匯成本要看同幣別的所有外幣帳戶，所以全部讀出來再挑。
+ */
 async function queryBalances(
   db: D1Database,
   until: string | null,
-  where: string,
-  ...binds: unknown[]
+  include: (row: { id: number }) => boolean,
 ): Promise<AccountBalance[]> {
   const { results } = await db
     .prepare(
@@ -74,15 +79,24 @@ async function queryBalances(
        FROM accounts a
        LEFT JOIN opening o ON o.account_id = a.id
        LEFT JOIN sums s ON s.account_id = a.id
-       WHERE a.type = 'asset' AND ${where}
+       WHERE a.type = 'asset'
        ORDER BY a.archived_at IS NOT NULL, a.sort_order, a.id`,
     )
-    .bind(until, ...binds)
+    .bind(until)
     .all<BalanceRow>();
-  return results.map((r) => {
+  // 同一個幣別的外幣帳戶共用一個換匯成本：這個幣別所有帳戶的台幣成本加總 ÷ 原幣餘額加總。
+  const pools = new Map<string, { cost: number; orig: number }>();
+  for (const r of results) {
+    const pool = pools.get(r.currency) ?? { cost: 0, orig: 0 };
+    pools.set(r.currency, { cost: pool.cost + r.balance, orig: pool.orig + r.orig_balance });
+  }
+  return results.filter(include).map((r) => {
     const foreign = r.currency !== HOME_CURRENCY;
     // 美元有兩位小數，加總後消掉浮點誤差。
     const origBalance = Math.round(r.orig_balance * 100) / 100;
+    const pool = pools.get(r.currency)!;
+    const poolOrig = Math.round(pool.orig * 100) / 100;
+    const rate = foreign && poolOrig > 0 && pool.cost > 0 ? pool.cost / poolOrig : null;
     return {
       id: r.id,
       name: r.name,
@@ -90,22 +104,23 @@ async function queryBalances(
       currency: r.currency,
       isCash: r.is_cash === 1,
       archived: r.archived_at !== null,
-      balance: r.balance,
+      // 外幣帳戶的台幣成本 = 原幣餘額 × 這個幣別的換匯成本；沒有換匯成本時是分錄的加總。
+      balance: rate === null ? r.balance : Math.round(origBalance * rate),
       openingBalance:
         r.opening_date === null
           ? null
           : { amount: r.opening_amount ?? 0, origAmount: foreign ? (r.opening_orig ?? 0) : null, date: r.opening_date },
-      foreign: foreign ? { amount: origBalance, rate: origBalance > 0 ? r.balance / origBalance : null } : null,
+      foreign: foreign ? { amount: origBalance, rate } : null,
     };
   });
 }
 
 /** 所有付款帳戶的餘額，封存的排在最後（帳戶頁要列出它們，才能取消封存）。 */
-export const listBalances = (db: D1Database) => queryBalances(db, null, "1 = 1");
+export const listBalances = (db: D1Database) => queryBalances(db, null, () => true);
 
 /** 一個付款帳戶和它的餘額；until 見 queryBalances。找不到時回傳 404。 */
 export async function requireBalance(db: D1Database, id: number, until: string | null = null): Promise<AccountBalance> {
-  const [account] = await queryBalances(db, until, "a.id = ?2", id);
+  const [account] = await queryBalances(db, until, (r) => r.id === id);
   if (!account) throw new ApiError(404, "NOT_FOUND", "找不到這個付款帳戶");
   return account;
 }
@@ -209,8 +224,8 @@ export async function setOpeningBalance(
         onAccount && orig ? input.amount / orig : null,
       );
   });
-  const entry = { txId, date: input.date, createdAt: now, opening: true, orig: orig ?? 0, fixed: input.amount };
-  const fx = foreign ? await planRevaluation(db, id, currency, { txId, entry }, input.source, now) : null;
+  const leg = { txId, accountId: id, date: input.date, createdAt: now, opening: true, orig: orig ?? 0, fixed: input.amount };
+  const fx = foreign ? await planRevaluation(db, currency, { txId, legs: [leg] }, input.source, now) : null;
   const guards = fx ? [fx.guard] : [];
   const revaluations = fx?.statements ?? [];
 

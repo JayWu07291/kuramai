@@ -118,6 +118,11 @@ export type TransferTransaction = TransactionBase & {
   toAccount: AccountRef;
   /** 兌換付出和換到的金額，rate 是 1 單位外幣換了多少台幣；同幣別的轉帳是 null。 */
   exchange: { from: ExchangeSide; to: ExchangeSide; rate: number } | null;
+  /**
+   * 同幣別外幣帳戶之間的轉帳：轉過去的原幣金額，rate 是換算台幣用的換匯成本（市場匯率還沒抓到時是 null）。
+   * 台幣帳戶之間的轉帳和兌換是 null。
+   */
+  foreign: ForeignAmount | null;
 };
 
 export type Transaction = CategorizedTransaction | TransferTransaction;
@@ -197,6 +202,17 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     const to = rows.find((r) => r.account_type === "asset" && sign(r) > 0);
     const from = rows.find((r) => r.account_type === "asset" && sign(r) < 0);
     if (!to || !from) throw new Error(`轉帳 ${t.id} 的分錄不完整`);
+    if (from.orig_currency !== null && to.orig_currency !== null) {
+      return {
+        ...base,
+        kind: "transfer",
+        amount: Math.abs(to.amount),
+        fromAccount: { id: from.account_id, name: from.account_name },
+        toAccount: { id: to.account_id, name: to.account_name },
+        exchange: null,
+        foreign: { currency: to.orig_currency, amount: Math.abs(to.orig_amount ?? 0), rate: to.fx_rate },
+      };
+    }
     const foreignSide = from.orig_currency !== null ? from : to.orig_currency !== null ? to : null;
     const home = foreignSide === from ? to : from;
     const side = (r: Row): ExchangeSide => ({
@@ -214,6 +230,7 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
         to: side(to),
         rate: Math.abs(home.amount) / Math.abs(foreignSide.orig_amount ?? 1),
       },
+      foreign: null,
     };
   }
   // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類。
@@ -313,7 +330,7 @@ function snapshotOf(tx: Transaction): AuditSnapshot {
     return transferSnapshot({
       kind: tx.kind,
       ...common,
-      amount: tx.exchange?.from.amount ?? tx.amount,
+      amount: transferAmount(tx),
       fromAccountId: tx.fromAccount.id,
       toAccountId: tx.toAccount.id,
       toAmount: tx.exchange?.to.amount ?? null,
@@ -331,6 +348,9 @@ function snapshotOf(tx: Transaction): AuditSnapshot {
     tagIds,
   });
 }
+
+/** 轉帳輸入的金額：轉出帳戶的幣別，同幣別外幣帳戶之間是原幣金額，兌換是付出的金額。 */
+const transferAmount = (tx: TransferTransaction) => tx.foreign?.amount ?? tx.exchange?.from.amount ?? tx.amount;
 
 /** 使用者輸入的金額：外幣交易是原幣金額，台幣交易是台幣金額。 */
 function enteredAmount(tx: CategorizedTransaction): number {
@@ -473,7 +493,7 @@ const usableAccount = (db: D1Database, id: number, original: Original) =>
 
 /**
  * 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶。幣別不同時是兌換，其中一邊必須是台幣；
- * 外幣帳戶之間的轉帳和兌換還不支援，換匯成本才不會在兩個外幣帳戶之間互相牽動。
+ * 同幣別的外幣帳戶之間可以轉帳（共用一個換匯成本），不同外幣之間不能直接轉帳或兌換。
  */
 async function transferAccounts(
   db: D1Database,
@@ -484,11 +504,11 @@ async function transferAccounts(
   if (fromId === toId) throw new ApiError(400, "SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶");
   const [from, to] = await Promise.all([usableAccount(db, fromId, original), usableAccount(db, toId, original)]);
   if (!from || !to) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "轉出和轉入都必須是沒有封存的付款帳戶");
-  if (from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY) {
+  if (from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY && from.currency !== to.currency) {
     throw new ApiError(
       400,
       "CURRENCY_MISMATCH",
-      `轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，外幣帳戶之間不能直接轉帳或兌換，請經過台幣帳戶`,
+      `轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，不同外幣之間不能直接轉帳或兌換，請經過台幣帳戶`,
     );
   }
   return { from: { id: from.id, currency: from.currency as Currency }, to: { id: to.id, currency: to.currency as Currency } };
@@ -535,8 +555,20 @@ type Write = {
   revaluations: D1PreparedStatement[];
 };
 
-/** 把依換匯成本算出的金額填進外幣帳戶那邊的分錄，吸收差額的分錄跟著改，分錄加總仍為 0。 */
-function applyValue(postings: WritePosting[], account: WritePosting, value: FxValue): void {
+/**
+ * 把依換匯成本算出的金額填進外幣帳戶那邊的分錄，吸收差額的分錄跟著改，分錄加總仍為 0。
+ * 同幣別外幣帳戶之間的轉帳（sides 有兩邊）沒有吸收差額的分錄：轉入那邊 +台幣、轉出那邊 −同樣的台幣。
+ */
+function applyValue(postings: WritePosting[], sides: WritePosting[], value: FxValue): void {
+  if (sides.length > 1) {
+    for (const p of sides) {
+      p.amount = Math.sign(p.foreign?.amount ?? 0) * value.amount;
+      p.isEstimate = value.isEstimate;
+      if (p.foreign) p.foreign.rate = value.rate;
+    }
+    return;
+  }
+  const [account] = sides;
   account.amount = value.amount;
   account.isEstimate = value.isEstimate;
   if (account.foreign) account.foreign.rate = value.rate;
@@ -550,7 +582,7 @@ function applyValue(postings: WritePosting[], account: WritePosting, value: FxVa
 }
 
 /**
- * 交易新增、修改或刪除時，它記到或原本記在的每個外幣帳戶都重算換匯成本（fx-cost.ts）。
+ * 交易新增、修改或刪除時，它記到或原本記在的外幣帳戶，每個幣別都重算換匯成本（fx-cost.ts）。
  * 這筆交易本身依換匯成本計算時，算出的金額直接填進 postings。
  */
 export async function revalueAccounts(
@@ -562,20 +594,24 @@ export async function revalueAccounts(
 ): Promise<Pick<Write, "guards" | "revaluations">> {
   const guards: D1PreparedStatement[] = [];
   const revaluations: D1PreparedStatement[] = [];
-  const ids = new Set([...postings.map((p) => p.accountId), ...ctx.original.accountIds]);
-  for (const id of ids) {
+  const pools = new Map<Currency, number[]>();
+  for (const id of new Set([...postings.map((p) => p.accountId), ...ctx.original.accountIds])) {
     const account = await findPaymentAccount(db, id, true);
     if (!account || account.currency === HOME_CURRENCY) continue;
-    const posting = postings.find((p) => p.accountId === id);
-    const orig = posting?.foreign?.amount ?? 0;
-    const valued = kind !== null && isValued(kind, orig);
-    const entry = posting
-      ? { txId: ctx.txId, date, createdAt: ctx.createdAt, opening: false, orig, fixed: valued ? null : posting.amount }
-      : null;
-    const plan = await planRevaluation(db, id, account.currency as Currency, { txId: ctx.txId, entry }, ctx.source, ctx.now);
+    const currency = account.currency as Currency;
+    pools.set(currency, [...(pools.get(currency) ?? []), id]);
+  }
+  for (const [currency, ids] of pools) {
+    const sides = postings.filter((p) => ids.includes(p.accountId));
+    const legs = sides.map((p) => {
+      const orig = p.foreign?.amount ?? 0;
+      const valued = kind !== null && isValued(kind, orig);
+      return { txId: ctx.txId, accountId: p.accountId, date, createdAt: ctx.createdAt, opening: false, orig, fixed: valued ? null : p.amount };
+    });
+    const plan = await planRevaluation(db, currency, { txId: ctx.txId, legs }, ctx.source, ctx.now);
     guards.push(plan.guard);
     revaluations.push(...plan.statements);
-    if (posting && plan.own) applyValue(postings, posting, plan.own);
+    if (sides.length > 0 && plan.own) applyValue(postings, sides, plan.own);
   }
   return { guards, revaluations };
 }
@@ -594,10 +630,17 @@ async function prepareWrite(db: D1Database, fields: Fields, ctx: WriteContext): 
     if (from.currency === HOME_CURRENCY) integer(fields.amount);
     if (from.currency === to.currency) {
       if (fields.toAmount !== null) throw validationError("幣別相同的轉帳沒有換到的金額");
-      if (from.currency !== HOME_CURRENCY) {
-        throw new ApiError(400, "CURRENCY_MISMATCH", "外幣帳戶之間不能直接轉帳或兌換，請經過台幣帳戶");
-      }
-      postings = homePostings(transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount));
+      const moved = transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount);
+      postings =
+        from.currency === HOME_CURRENCY
+          ? homePostings(moved)
+          : // 同幣別外幣帳戶之間：金額是原幣，台幣金額由換匯成本重算填入，不是兌換，沒有匯兌損益。
+            moved.map((p) => ({
+              accountId: p.accountId,
+              amount: 0,
+              foreign: { currency: from.currency, amount: p.amount, rate: null },
+              isEstimate: false,
+            }));
     } else {
       if (fields.toAmount === null) {
         throw validationError(`轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，兌換要帶換到的金額`);
@@ -655,7 +698,7 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
     return {
       kind: "transfer",
       ...common,
-      amount: patch.amount ?? current.exchange?.from.amount ?? current.amount,
+      amount: patch.amount ?? transferAmount(current),
       fromAccountId,
       toAccountId,
       toAmount: patch.toAmount !== undefined ? patch.toAmount : sameAccounts ? (current.exchange?.to.amount ?? null) : null,

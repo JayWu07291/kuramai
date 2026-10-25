@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
 import { api, balanceOf, bootstrap, errorCode, expense, income, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
@@ -21,6 +21,19 @@ beforeAll(async () => {
   lunchId = accounts.category("午餐").id;
 });
 afterAll(() => setFxSource(restore));
+
+// 同一個幣別的外幣帳戶共用一個換匯成本，前一個測試留下的日圓會算進下一個測試的帳戶。
+// 每個測試開始前把外幣帳戶上的交易都標成刪除，換匯成本從零算起；月份彙總不動，測試都比前後的差。
+beforeEach(async () => {
+  await env.DB.prepare(
+    `UPDATE transactions SET deleted_at = ?1
+     WHERE deleted_at IS NULL AND id IN (
+       SELECT p.tx_id FROM postings p JOIN accounts a ON a.id = p.account_id WHERE a.type = 'asset' AND a.currency != 'TWD'
+     )`,
+  )
+    .bind(new Date().toISOString())
+    .run();
+});
 
 const send = (method: string, path: string, body: unknown) =>
   api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -446,5 +459,188 @@ describe("外幣現金帳戶的現金盤點", () => {
 
     // 1500 × 0.2134
     expect(await get(payment.id)).toMatchObject({ amount: 320, isEstimate: true });
+  });
+});
+
+describe("同幣別的外幣帳戶", () => {
+  /** 同幣別外幣帳戶之間的轉帳，amount 是原幣金額。 */
+  async function move(from: number, to: number, jpy: number, date: string): Promise<any> {
+    const res = await postJson("/transactions", transfer({ fromAccountId: from, toAccountId: to, amount: jpy, date }));
+    expect(res.status).toBe(201);
+    return res.json();
+  }
+
+  it("換匯、轉 30,000 日圓到另一個帳戶後，兩個帳戶付款都用同一個換匯成本，換匯成本不變", async () => {
+    const deposit = await jpyCash();
+    const cash = await jpyCash();
+    await exchange(deposit.id, 14500, 50000, "2028-01-01");
+    const before = await monthlyExpense("2028-01");
+
+    const moved = await move(deposit.id, cash.id, 30000, "2028-01-02");
+
+    expect(moved).toMatchObject({
+      kind: "transfer",
+      amount: 8700,
+      exchange: null,
+      foreign: { currency: "JPY", amount: 30000, rate: 0.29 },
+    });
+    expect(await monthlyExpense("2028-01")).toBe(before);
+    expect(await balanceOf(deposit.id)).toMatchObject({ balance: 5800, foreign: { amount: 20000, rate: 0.29 } });
+    expect(await balanceOf(cash.id)).toMatchObject({ balance: 8700, foreign: { amount: 30000, rate: 0.29 } });
+    expect((await pay(deposit.id, 1000, "2028-01-03")).amount).toBe(290);
+    expect((await pay(cash.id, 1000, "2028-01-03")).amount).toBe(290);
+  });
+
+  it("兩個帳戶各自換匯時合起來算一個加權平均，台幣成本 = 原幣餘額 × 換匯成本", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+
+    await exchange(a.id, 14500, 50000, "2028-02-01");
+    await exchange(b.id, 8100, 30000, "2028-02-02");
+
+    // (14500 + 8100) ÷ (50000 + 30000)
+    expect(await balanceOf(a.id)).toMatchObject({ balance: 14125, foreign: { amount: 50000, rate: 0.2825 } });
+    expect(await balanceOf(b.id)).toMatchObject({ balance: 8475, foreign: { amount: 30000, rate: 0.2825 } });
+    expect((await pay(a.id, 1000, "2028-02-03")).amount).toBe(283);
+  });
+
+  it("修改其中一個帳戶較早的兌換後，兩個帳戶之後的付款都重算，月份彙總和稽核紀錄也跟著改", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    const ex = await exchange(a.id, 14500, 50000, "2028-03-01");
+    const moved = await move(a.id, b.id, 30000, "2028-03-02");
+    const fromA = await pay(a.id, 1000, "2028-03-03");
+    const fromB = await pay(b.id, 1000, "2028-03-03");
+    const before = await monthlyExpense("2028-03");
+
+    const res = await send("PATCH", `/transactions/${ex.id}`, { version: ex.version, amount: 15000 });
+
+    expect(res.status).toBe(200);
+    expect(await get(fromA.id)).toMatchObject({ amount: 300, isEstimate: false, foreign: { rate: 0.3 } });
+    expect(await get(fromB.id)).toMatchObject({ amount: 300, isEstimate: false, foreign: { rate: 0.3 } });
+    expect(await get(moved.id)).toMatchObject({ amount: 9000, foreign: { rate: 0.3 } });
+    expect(await monthlyExpense("2028-03")).toBe(before + 20);
+    expect(await auditOf(fromB.id)).toContainEqual({ field: "homeAmount", old_value: "290", new_value: "300", reason: "換匯成本重算" });
+    expect(await balanceOf(b.id)).toMatchObject({ balance: 8700, foreign: { amount: 29000, rate: 0.3 } });
+  });
+
+  it("刪除其中一個帳戶較早的兌換後，另一個帳戶之後的付款也重算", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    await exchange(a.id, 14500, 50000, "2028-04-01");
+    const ex = await exchange(a.id, 8100, 30000, "2028-04-02");
+    await move(a.id, b.id, 30000, "2028-04-03");
+    const fromB = await pay(b.id, 1000, "2028-04-04");
+    expect(fromB.amount).toBe(283);
+    const before = await monthlyExpense("2028-04");
+
+    await send("DELETE", `/transactions/${ex.id}`, { version: ex.version });
+
+    expect(await get(fromB.id)).toMatchObject({ amount: 290, isEstimate: false });
+    expect(await monthlyExpense("2028-04")).toBe(before + 7);
+    expect(await auditOf(fromB.id)).toContainEqual({ field: "homeAmount", old_value: "283", new_value: "290", reason: "換匯成本重算" });
+  });
+
+  it("同幣別的轉帳只有兩個帳戶的分錄，不產生匯兌損益", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    await exchange(a.id, 14500, 50000, "2028-05-01");
+
+    const moved = await move(a.id, b.id, 10000, "2028-05-02");
+
+    const { results } = await env.DB.prepare("SELECT account_id, amount, orig_amount FROM postings WHERE tx_id = ? ORDER BY amount DESC")
+      .bind(moved.id)
+      .all();
+    expect(results).toEqual([
+      { account_id: b.id, amount: 2900, orig_amount: 10000 },
+      { account_id: a.id, amount: -2900, orig_amount: -10000 },
+    ]);
+  });
+
+  it("同幣別的轉帳不能帶換到的金額；不同外幣之間仍然不能轉帳", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    const usd = await newAccount({ isCash: true, currency: "USD" });
+
+    const extra = await postJson("/transactions", transfer({ fromAccountId: a.id, toAccountId: b.id, amount: 100, toAmount: 100 }));
+    const cross = await postJson("/transactions", transfer({ fromAccountId: a.id, toAccountId: usd.id, amount: 100 }));
+
+    expect(extra.status).toBe(400);
+    expect(cross.status).toBe(400);
+    expect(await errorCode(cross)).toBe("CURRENCY_MISMATCH");
+  });
+
+  it("外幣的轉帳金額可以有兩位小數", async () => {
+    const a = await newAccount({ isCash: true, currency: "USD" });
+    const b = await newAccount({ isCash: true, currency: "USD" });
+    await exchange(a.id, 3250, 100, "2028-05-03");
+
+    const moved = await postJson("/transactions", transfer({ fromAccountId: a.id, toAccountId: b.id, amount: 10.5, date: "2028-05-04" }));
+
+    expect(moved.status).toBe(201);
+    expect(await moved.json()).toMatchObject({ amount: 341, foreign: { currency: "USD", amount: 10.5, rate: 32.5 } });
+    expect(await balanceOf(b.id)).toMatchObject({ foreign: { amount: 10.5, rate: 32.5 } });
+  });
+
+  it("修改和刪除同幣別的轉帳", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    await exchange(a.id, 14500, 50000, "2028-05-05");
+    const moved = await move(a.id, b.id, 10000, "2028-05-06");
+
+    const patched = await send("PATCH", `/transactions/${moved.id}`, { version: moved.version, amount: 20000 });
+    expect(await patched.json()).toMatchObject({ amount: 5800, foreign: { amount: 20000 } });
+    expect(await balanceOf(b.id)).toMatchObject({ foreign: { amount: 20000, rate: 0.29 } });
+
+    await send("DELETE", `/transactions/${moved.id}`, { version: moved.version + 1 });
+    expect(await balanceOf(a.id)).toMatchObject({ balance: 14500, foreign: { amount: 50000, rate: 0.29 } });
+    expect(await balanceOf(b.id)).toMatchObject({ balance: 0, foreign: { amount: 0, rate: 0.29 } });
+  });
+
+  it("fx-cost 回傳這個幣別的換匯成本", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    await exchange(a.id, 14500, 50000, "2028-06-01");
+
+    const body: any = await (await api(`/accounts/${b.id}/fx-cost?date=2028-06-02`)).json();
+
+    expect(body).toMatchObject({ currency: "JPY", balance: 50000, rate: 0.29 });
+  });
+
+  it("現金盤點用這個幣別的換匯成本換算差額", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    await exchange(a.id, 14500, 50000, "2028-06-03");
+    await move(a.id, b.id, 10000, "2028-06-04");
+
+    const res = await postJson(`/accounts/${b.id}/cash-count`, { actualAmount: 9000, date: "2028-06-05", source: "web" });
+
+    expect(await res.json()).toMatchObject({ bookBalance: 10000, difference: 1000, homeDifference: 290 });
+  });
+
+  it("每個帳戶從自己的切換日起加入這個幣別的換匯成本，早於切換日的交易被拒絕", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    await exchange(a.id, 14500, 50000, "2028-07-01");
+    await send("PUT", `/accounts/${b.id}/opening-balance`, { amount: 2000, origAmount: 10000, date: "2028-07-10", source: "web" });
+
+    // (14500 + 2000) ÷ (50000 + 10000)
+    expect((await pay(b.id, 1000, "2028-07-11")).amount).toBe(275);
+    const early = await postJson("/transactions", transfer({ fromAccountId: a.id, toAccountId: b.id, amount: 1000, date: "2028-07-05" }));
+    expect(early.status).toBe(400);
+    expect(await errorCode(early)).toBe("BEFORE_OPENING_DATE");
+  });
+
+  it("轉入帳戶之後才設的切換日晚於轉帳時，轉出那邊照樣算出去，錢不會算兩次", async () => {
+    const a = await jpyCash();
+    const b = await jpyCash();
+    await exchange(a.id, 14500, 50000, "2028-08-01");
+    await move(a.id, b.id, 10000, "2028-08-05");
+
+    // 切換日當天 b 的錢包裡就是轉過去的 10,000 日圓，期初的台幣成本另外給。
+    await send("PUT", `/accounts/${b.id}/opening-balance`, { amount: 2000, origAmount: 10000, date: "2028-08-10", source: "web" });
+
+    // (11600 + 2000) ÷ (40000 + 10000)
+    expect((await pay(b.id, 1000, "2028-08-11")).amount).toBe(272);
   });
 });
