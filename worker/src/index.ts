@@ -6,8 +6,9 @@ import { countCash } from "./cash-count";
 import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
 import type { Bindings } from "./env";
 import { fillPendingEstimates, rateFor } from "./fx";
+import { fxCostAt } from "./fx-cost";
 import { ApiError, validationError } from "./errors";
-import { createPaymentAccount, listBalances, setOpeningBalance, updatePaymentAccount } from "./payment-accounts";
+import { createPaymentAccount, listBalances, requireBalance, setOpeningBalance, updatePaymentAccount } from "./payment-accounts";
 import { loadSuggestions, saveItemPreference } from "./suggestions";
 import { loadMonthlySummary } from "./summary";
 import { createTag } from "./tags";
@@ -15,7 +16,7 @@ import {
   createTransaction, deleteTransaction, listTransactionsOfMonth, requireTransaction, updateTransaction,
 } from "./transactions";
 import {
-  parseAccountId, parseAccountPatch, parseCashCount, parseCategoryPatch, parseFxQuery, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
+  parseAccountId, parseAccountPatch, parseCashCount, parseCategoryPatch, parseFxCostQuery, parseFxQuery, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
   parseNewTransaction, parseOpeningBalance, parsePaymentAccountPatch, parseSuggestionQuery, parseTransactionDelete,
   parseTransactionPatch,
 } from "./validation";
@@ -70,6 +71,19 @@ const app = new Hono<{ Bindings: Bindings }>()
     async (c) => {
       const result = await countCash(c.env.DB, c.req.valid("param").id, c.req.valid("json"));
       return c.json(result, result.transactionId ? 201 : 200);
+    },
+  )
+  // 記帳頁顯示「≈ NT$2,504・換匯成本」用：外幣帳戶在交易日之前的原幣餘額和換匯成本。
+  .get(
+    "/accounts/:id/fx-cost",
+    validator("param", (param) => parseAccountId(param)),
+    validator("query", (query) => parseFxCostQuery(query)),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const { date, tx } = c.req.valid("query");
+      const account = await requireBalance(c.env.DB, id);
+      if (!account.foreign) throw new ApiError(400, "NOT_FOREIGN_ACCOUNT", "只有外幣帳戶有換匯成本");
+      return c.json({ currency: account.currency, date, ...(await fxCostAt(c.env.DB, id, date, tx)) });
     },
   )
   .get(

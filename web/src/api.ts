@@ -10,6 +10,7 @@ export type { Bootstrap, Category, CategoryGroup, PaymentAccount } from "../../w
 export type { Currency } from "../../worker/src/currency";
 export type { CategoryPatch, ManagedCategory, ManagedGroup, NewCategory } from "../../worker/src/categories";
 export type { PaymentMethod } from "../../worker/src/payment";
+export type { FxState } from "../../worker/src/fx-cost";
 export type { AccountBalance } from "../../worker/src/payment-accounts";
 export type { ItemSuggestion, SuggestedPayment, Suggestions } from "../../worker/src/suggestions";
 export type { MonthlySummary } from "../../worker/src/summary";
@@ -102,12 +103,22 @@ export const createCategory = async (json: NewCategory) =>
 export const updateCategory = async (id: number, json: CategoryPatch) =>
   unwrapAs<ManagedCategory>(await client.api.accounts[":id"].$patch({ param: { id: String(id) }, json }));
 
-/** 設定期初餘額和切換日；再設定一次是修改同一筆。 */
-export const setOpeningBalance = async (id: number, amount: number, date: string) =>
+/** 設定期初餘額和切換日；再設定一次是修改同一筆。外幣帳戶另外帶原幣金額，amount 是它的台幣成本。 */
+export const setOpeningBalance = async (id: number, amount: number, date: string, origAmount: number | null = null) =>
   unwrap(
     await client.api.accounts[":id"]["opening-balance"].$put({
       param: { id: String(id) },
-      json: { amount, date, source: deviceSource() },
+      json: { amount, origAmount, date, source: deviceSource() },
+    }),
+  );
+
+/** 外幣帳戶在交易日之前的原幣餘額和換匯成本；編輯交易時帶它的 id，不算它自己。 */
+export const fetchFxCost = async (id: number, date: string, tx?: string) =>
+  unwrap(
+    await client.api.accounts[":id"]["fx-cost"].$get({
+      param: { id: String(id) },
+      // 不是編輯時不帶 tx；query 的型別取自伺服器檢查後的值，tx 一定在。
+      query: (tx ? { date, tx } : { date }) as { date: string; tx: string },
     }),
   );
 

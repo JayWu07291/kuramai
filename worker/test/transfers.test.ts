@@ -69,14 +69,14 @@ describe("POST /api/transactions 轉帳", () => {
     expect(await postingsOf(tx.id)).toEqual([]);
   });
 
-  it("兩個帳戶幣別不同時拒絕，並說明跨幣別的兌換還不支援", async () => {
+  it("兩個帳戶幣別不同時是兌換，沒帶換到的金額時拒絕，並說明兩邊的幣別", async () => {
     const jpy = await jpyCash();
 
     const res = await postJson("/transactions", transfer({ fromAccountId: post.id, toAccountId: jpy }));
 
     expect(res.status).toBe(400);
     const { error } = (await res.json()) as any;
-    expect(error.code).toBe("CURRENCY_MISMATCH");
+    expect(error.code).toBe("VALIDATION_ERROR");
     expect(error.message).toContain("TWD");
     expect(error.message).toContain("JPY");
   });
