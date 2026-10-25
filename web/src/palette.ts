@@ -46,21 +46,20 @@ export type ThemeSettings = {
 
 export const DEFAULT_SETTINGS: ThemeSettings = { mode: "system", preset: PRESETS[0].id, overrides: { light: {}, dark: {} } };
 
-const presetOf = (id: string) => PRESETS.find((p) => p.id === id) ?? PRESETS[0];
+/** 找不到（例如舊版存的主題被拿掉了）時用第一套。 */
+export const presetOf = (id: string) => PRESETS.find((p) => p.id === id) ?? PRESETS[0];
 
 export function schemeOf(settings: ThemeSettings, systemDark: boolean): Scheme {
   if (!presetOf(settings.preset).light) return "dark";
   return settings.mode === "system" ? (systemDark ? "dark" : "light") : settings.mode;
 }
 
-const paletteOf = (id: string, scheme: Scheme) => {
-  const preset = presetOf(id);
-  return preset[scheme] ?? preset.dark;
-};
+/** 這套主題在這個模式下的顏色；OLED 純黑只有深色。 */
+export const paletteOf = (preset: Preset, scheme: Scheme) => preset[scheme] ?? preset.dark;
 
 /** 預設主題裡，每一種可自訂顏色的值；設定頁拿來顯示和重設。 */
 export function baseColors(presetId: string, scheme: Scheme): Record<ColorKey, string> {
-  const p = paletteOf(presetId, scheme);
+  const p = paletteOf(presetOf(presetId), scheme);
   return {
     background: p.background,
     surface: p.card,
@@ -82,9 +81,11 @@ const mix = (color: string, percent: number, other: string) => `color-mix(in okl
  */
 export function resolve(settings: ThemeSettings, systemDark: boolean) {
   const scheme = schemeOf(settings, systemDark);
-  const p = paletteOf(settings.preset, scheme);
+  const p = paletteOf(presetOf(settings.preset), scheme);
   const o = settings.overrides[scheme];
   const c = { ...baseColors(settings.preset, scheme), ...o };
+  // 面板（Drawer、記帳頁下方）是略深的紙；自訂了表面時，用表面帶一點墨色，白紙小卡放上去才分得出來。
+  const panel = o.surface ? mix(c.surface, 90, c.foreground) : p.secondary;
 
   const vars: Record<string, string> = {
     background: c.background,
@@ -96,10 +97,9 @@ export function resolve(settings: ThemeSettings, systemDark: boolean) {
     primary: c.accent,
     // 自訂了強調色時，實心按鈕上的字改用背景色：預設主題裡兩者本來就很接近。
     "primary-foreground": o.accent ? c.background : p["primary-foreground"],
-    // 面板（Drawer、記帳頁下方）是略深的紙；自訂了表面時，用表面帶一點墨色，白紙小卡放上去才分得出來。
-    secondary: o.surface ? mix(c.surface, 90, c.foreground) : p.secondary,
+    secondary: panel,
     "secondary-foreground": c.foreground,
-    muted: o.surface ? mix(c.surface, 90, c.foreground) : p.secondary,
+    muted: panel,
     "muted-foreground": c.mutedForeground,
     // 選中狀態的底：強調色淡淡的一層。
     accent: o.accent ? mix(c.accent, 15, c.background) : p.accent,
@@ -135,9 +135,9 @@ export function withOverride(settings: ThemeSettings, scheme: Scheme, key: Color
   return { ...settings, overrides: { ...settings.overrides, [scheme]: next } };
 }
 
-/** 把一種模式（深色或淺色）的自訂顏色全部重設。 */
-export function withoutOverrides(settings: ThemeSettings, scheme: Scheme): ThemeSettings {
-  return { ...settings, overrides: { ...settings.overrides, [scheme]: {} } };
+/** 把深色和淺色的自訂顏色全部重設。 */
+export function withoutOverrides(settings: ThemeSettings): ThemeSettings {
+  return { ...settings, overrides: { light: {}, dark: {} } };
 }
 
 /** `#rgb`、`#rrggbb`（可以不加 #）轉成小寫的 `#rrggbb`；不是色碼就回 null。 */

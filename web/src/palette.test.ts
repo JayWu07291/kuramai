@@ -129,13 +129,16 @@ describe("resetting", () => {
     expect(resolve({ ...s, mode: "light" }, false).vars.background).toBe(paper.light!.background);
   });
 
-  it("resets all colours of one scheme and leaves the other alone", () => {
-    let s = withOverride(DEFAULT_SETTINGS, "light", "background", "#ffffff");
+  it("resets every colour of both schemes at once", () => {
+    let s: ThemeSettings = { ...DEFAULT_SETTINGS, preset: "forest", mode: "dark" };
+    s = withOverride(s, "light", "background", "#ffffff");
     s = withOverride(s, "light", "accent", "#aa0000");
     s = withOverride(s, "dark", "background", "#101010");
-    s = withoutOverrides(s, "light");
-    expect(s.overrides).toEqual({ light: {}, dark: { background: "#101010" } });
-    expect(resolve({ ...s, mode: "light" }, false).vars).toEqual(resolve({ ...DEFAULT_SETTINGS, mode: "light" }, false).vars);
+    s = withoutOverrides(s);
+    expect(s).toEqual({ ...DEFAULT_SETTINGS, preset: "forest", mode: "dark" });
+    for (const dark of [false, true]) {
+      expect(resolve({ ...s, mode: "system" }, dark).vars).toEqual(resolve({ ...DEFAULT_SETTINGS, preset: "forest" }, dark).vars);
+    }
   });
 
   it("does not change the settings it was given", () => {

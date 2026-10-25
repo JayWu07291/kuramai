@@ -38,7 +38,7 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 設計規則只有一個來源：Claude Design 上的 [Ledger 設計系統](https://claude.ai/artifact/QGDPoYMp9TDNWiGEaYJjsw)。設計原則、token、字級、圓角和每個畫面的規格（記帳頁、首頁、帳戶頁）都寫在那裡，repo 不另外放設計文件。
 
 - 平滑圓角的做法：用 `@/components/squircle` 的 `useSquircle(radius)`，選中框和聚焦框用 `<SquircleRing>`，理由見 ADR-0005。
-- 帳本紙的共用外觀在 `@/components/paper`（PaperCard、PaperInput、Sheet、SheetAction、ChoiceToggle），頁面先用這些。
+- 帳本紙的共用外觀在 `@/components/paper`（PaperCard、PaperInput、PaperButton、Sheet、SheetAction、ChoiceToggle），頁面先用這些。
 
 ## 顏色：只能用主題變數
 

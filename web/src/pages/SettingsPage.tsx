@@ -1,12 +1,12 @@
 import { RiArrowLeftSLine, RiArrowRightSLine } from "@remixicon/react";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Navigate } from "../App";
 import {
-  baseColors, COLOR_KEYS, COLOR_LABELS, type ColorKey, type Mode, normalizeHex, PRESETS, withOverride, withoutOverrides,
+  baseColors, COLOR_KEYS, COLOR_LABELS, type ColorKey, type Mode, normalizeHex, paletteOf, presetOf, PRESETS, withOverride,
+  withoutOverrides,
 } from "../palette";
 import { setPalette, usePalette } from "../palette-store";
-import { ChoiceToggle, PaperCard, PaperInput, Sheet } from "@/components/paper";
-import { useSquircle } from "@/components/squircle";
+import { ChoiceToggle, PaperButton, PaperCard, PaperInput, Sheet } from "@/components/paper";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup } from "@/components/ui/toggle-group";
 
@@ -21,20 +21,6 @@ const SCHEME_LABEL = { light: "淺色", dark: "深色" };
 /** 顏色的圓形色塊。顏色是使用者挑的資料，用 inline style 套上；加一圈細線，和底色一樣時也看得到。 */
 function Swatch({ color, className }: { color: string; className?: string }) {
   return <span className={`flex-none rounded-full border ${className ?? "size-6"}`} style={{ backgroundColor: color }} />;
-}
-
-/** 卡片底的按鈕，平滑圓角、44px 高。 */
-function CardButton({ className, ...props }: ComponentProps<typeof Button>) {
-  const sq = useSquircle<HTMLButtonElement>(12);
-  return (
-    <Button
-      ref={sq.ref}
-      style={sq.style}
-      variant="ghost"
-      className={`h-11 rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card active:bg-muted disabled:opacity-35 ${className ?? ""}`}
-      {...props}
-    />
-  );
 }
 
 function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -58,7 +44,8 @@ function ColorSheet({ colorKey: key, open, onClose }: { colorKey: ColorKey; open
   const text = draft ?? current;
   const invalid = draft !== null && normalizeHex(draft) === null;
 
-  const set = (value: string | null) => setPalette(withOverride(settings, scheme, key, value));
+  // 挑回預設主題的顏色就等於重設，不留下一筆「已自訂」。
+  const set = (value: string | null) => setPalette(withOverride(settings, scheme, key, value === base ? null : value));
   const close = () => {
     setDraft(null);
     onClose();
@@ -100,10 +87,10 @@ function ColorSheet({ colorKey: key, open, onClose }: { colorKey: ColorKey; open
         />
         {/* 固定一行，打錯時換成錯誤，面板高度不變。 */}
         <span className={`text-xs ${invalid ? "text-destructive" : "text-muted-foreground"}`}>
-          {invalid ? "色碼是 # 加 6 位 0～9 或 a～f" : `預設主題的顏色是 ${base}`}
+          {invalid ? "色碼是 # 加 3 或 6 位 0～9、a～f" : `預設主題的顏色是 ${base}`}
         </span>
       </div>
-      <CardButton
+      <PaperButton
         disabled={!override}
         onClick={() => {
           setDraft(null);
@@ -111,7 +98,7 @@ function ColorSheet({ colorKey: key, open, onClose }: { colorKey: ColorKey; open
         }}
       >
         重設為預設主題的顏色
-      </CardButton>
+      </PaperButton>
     </Sheet>
   );
 }
@@ -121,12 +108,12 @@ export function SettingsPage({ navigate }: { navigate: Navigate }) {
   // 關掉面板後保留最後一種顏色，面板滑出時標題不會跳掉。
   const [editing, setEditing] = useState<ColorKey>("background");
   const [open, setOpen] = useState(false);
-  const preset = PRESETS.find((p) => p.id === settings.preset) ?? PRESETS[0];
+  const preset = presetOf(settings.preset);
   // OLED 純黑只有深色，選了它就固定用深色，模式不能選。
   const darkOnly = !preset.light;
   const base = baseColors(settings.preset, scheme);
   const overrides = settings.overrides[scheme];
-  const customized = Object.keys(overrides).length > 0;
+  const customized = Object.keys({ ...settings.overrides.light, ...settings.overrides.dark }).length > 0;
 
   return (
     <main className="page flex flex-col gap-5 pb-[calc(24px+env(safe-area-inset-bottom))]">
@@ -170,7 +157,7 @@ export function SettingsPage({ navigate }: { navigate: Navigate }) {
         >
           {PRESETS.map((p) => {
             // 色塊用這套主題目前會套用的那一組（OLED 純黑只有深色）。
-            const colors = p[scheme] ?? p.dark;
+            const colors = paletteOf(p, scheme);
             return (
               <ChoiceToggle key={p.id} value={p.id} on={p.id === preset.id} tall>
                 <span className="flex -space-x-1.5" aria-hidden>
@@ -210,9 +197,9 @@ export function SettingsPage({ navigate }: { navigate: Navigate }) {
             ))}
           </ul>
         </PaperCard>
-        <CardButton className="text-destructive" disabled={!customized} onClick={() => setPalette(withoutOverrides(settings, scheme))}>
-          {`${SCHEME_LABEL[scheme]}的顏色全部重設`}
-        </CardButton>
+        <PaperButton className="text-destructive" disabled={!customized} onClick={() => setPalette(withoutOverrides(settings))}>
+          自訂顏色全部重設（深色和淺色）
+        </PaperButton>
       </Group>
 
       <ColorSheet colorKey={editing} open={open} onClose={() => setOpen(false)} />
