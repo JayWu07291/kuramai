@@ -18,6 +18,7 @@ const change = (id: string): Change => ({
     tagIds: [],
     source: "mobile",
     currency: "TWD",
+    homeAmount: null,
   } as NewTransaction,
 });
 

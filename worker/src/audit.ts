@@ -24,8 +24,10 @@ export function auditChanges(
   actor: AuditActor,
   at: string,
 ): D1PreparedStatement[] {
-  return Object.keys(after)
-    .map((field) => [field, before && JSON.stringify(before[field]), JSON.stringify(after[field])] as const)
+  // 只有一邊有的欄位（例如改成或改掉電子支付付外幣的實際台幣金額），另一邊當作 null。
+  const fields = new Set([...Object.keys(before ?? {}), ...Object.keys(after)]);
+  return [...fields]
+    .map((field) => [field, before && JSON.stringify(before[field] ?? null), JSON.stringify(after[field] ?? null)] as const)
     .filter(([, oldValue, newValue]) => oldValue !== newValue)
     .map(([field, oldValue, newValue]) => auditRow(db, txId, field, oldValue, newValue, reason, actor, at));
 }

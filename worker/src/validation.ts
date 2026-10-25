@@ -74,8 +74,12 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
   },
   paymentMethod: (v) => {
     if (v !== null && !isPaymentMethod(v)) {
-      throw validationError("付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）");
+      throw validationError("付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）、電子支付（epay）");
     }
+    return v;
+  },
+  homeAmount: (v) => {
+    if (v !== null && (!isInteger(v) || !(v > 0))) throw validationError("實際台幣金額必須是大於 0 的整數");
     return v;
   },
   currency: (v) => {
@@ -106,7 +110,7 @@ export function parseNewTransaction(body: unknown): NewTransaction {
   const {
     id, kind, date, item, note = null, categoryId, amount,
     paymentAccountId = null, paymentMethod = null, fromAccountId, toAccountId, toAmount, tagIds = [], source = "web",
-    currency,
+    currency, homeAmount = null,
   } = body;
 
   if (typeof id !== "string" || !UUID.test(id)) throw validationError("id 必須是 UUID");
@@ -121,7 +125,7 @@ export function parseNewTransaction(body: unknown): NewTransaction {
   };
   const checkedKind = FIELDS.kind(kind);
   if (checkedKind === "transfer") {
-    if (categoryId !== undefined || paymentAccountId !== null || paymentMethod !== null) {
+    if (categoryId !== undefined || paymentAccountId !== null || paymentMethod !== null || homeAmount !== null) {
       throw validationError(TRANSFER_HAS_NO_CATEGORY);
     }
     if (currency !== undefined) throw validationError(TRANSFER_HAS_NO_CURRENCY);
@@ -144,6 +148,7 @@ export function parseNewTransaction(body: unknown): NewTransaction {
     paymentAccountId: FIELDS.paymentAccountId(paymentAccountId),
     paymentMethod: FIELDS.paymentMethod(paymentMethod),
     currency: currency === undefined ? HOME_CURRENCY : FIELDS.currency(currency),
+    homeAmount: FIELDS.homeAmount(homeAmount),
   };
 }
 

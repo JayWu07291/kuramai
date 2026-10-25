@@ -23,7 +23,7 @@ export type PaymentAccount = {
   name: string;
   icon: string | null;
   currency: string;
-  /** 現金帳戶只能用現金付款；其他付款帳戶是銀行帳戶，只能刷卡或轉帳。 */
+  /** 現金帳戶只能用現金付款；其他付款帳戶是銀行帳戶，只能刷卡、轉帳或電子支付。 */
   isCash: boolean;
 };
 

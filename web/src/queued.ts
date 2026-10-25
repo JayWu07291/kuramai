@@ -93,15 +93,21 @@ export function previewOf(
   }
   if (!category) throw new Error("支出和收入的預覽需要小類");
   if (body.paymentAccountId === null) throw new Error("預覽需要付款帳戶");
-  const foreign = body.currency === HOME_CURRENCY ? null : { currency: body.currency, amount: body.amount, rate };
+  // 電子支付付外幣照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣，不是估算。
+  const { homeAmount } = body;
+  const foreign =
+    body.currency === HOME_CURRENCY
+      ? null
+      : { currency: body.currency, amount: body.amount, rate: homeAmount !== null ? homeAmount / body.amount : rate };
   return {
     ...base,
     kind: body.kind,
-    amount: foreign ? (rate === null ? null : estimate(body.amount, rate)) : body.amount,
-    isEstimate: foreign !== null && isEstimate,
+    amount: homeAmount ?? (foreign ? (rate === null ? null : estimate(body.amount, rate)) : body.amount),
+    isEstimate: foreign !== null && homeAmount === null && isEstimate,
     foreign,
     category: { id: category.id, name: category.name, icon: category.icon, color: category.color },
     paymentAccount: account(body.paymentAccountId),
     paymentMethod: body.paymentMethod,
+    homeAmount,
   };
 }
