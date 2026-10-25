@@ -1,13 +1,14 @@
 import type { CashCountInput } from "./cash-count";
 import { type CategoryPatch, fixedGroup, type NewCategory } from "./categories";
 import { isCategoryIcon } from "./category-style";
+import { type Currency, HOME_CURRENCY, isCurrency } from "./currency";
 import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
 import type { NewPaymentAccount, OpeningBalanceInput, PaymentAccountPatch } from "./payment-accounts";
 import type { ItemPreference } from "./suggestions";
 import {
-  CATEGORIZED_HAS_NO_TRANSFER, type NewTransaction, type Source, TRANSFER_HAS_NO_CATEGORY, type TransactionFields,
-  type TransactionPatch,
+  CATEGORIZED_HAS_NO_TRANSFER, type NewTransaction, type Source, TRANSFER_HAS_NO_CATEGORY, TRANSFER_HAS_NO_CURRENCY,
+  type TransactionFields, type TransactionPatch,
 } from "./transactions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +27,9 @@ export function isDate(v: unknown): v is string {
 }
 
 const isInteger = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
+
+/** 最多兩位小數（容許浮點誤差，9.99 × 100 不是剛好 999）。 */
+const hasCents = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
 
 /** 新增和修改共用的欄位檢查：每個欄位檢查後回傳整理過的值。 */
 const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionFields[K] } = {
@@ -51,8 +55,11 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
     if (!isInteger(v)) throw validationError("必須選擇小類");
     return v;
   },
+  // 外幣金額可以有兩位小數；台幣和轉帳的金額必須是整數，寫入前依幣別再檢查（assertEnteredAmount）。
   amount: (v) => {
-    if (!isInteger(v) || v <= 0) throw validationError("金額必須是大於 0 的整數");
+    if (typeof v !== "number" || !(v > 0) || !Number.isSafeInteger(Math.round(v * 100)) || !hasCents(v)) {
+      throw validationError("金額必須是大於 0 的數字，外幣最多兩位小數");
+    }
     return v;
   },
   paymentAccountId: (v) => {
@@ -63,6 +70,10 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
     if (v !== null && !isPaymentMethod(v)) {
       throw validationError("付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）");
     }
+    return v;
+  },
+  currency: (v) => {
+    if (!isCurrency(v)) throw validationError("不支援這個幣別");
     return v;
   },
   tagIds: (v) => {
@@ -88,7 +99,7 @@ export function parseNewTransaction(body: unknown): NewTransaction {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const {
     id, kind, date, item, note = null, categoryId, amount,
-    paymentAccountId = null, paymentMethod = null, fromAccountId, toAccountId, tagIds = [], source = "web",
+    paymentAccountId = null, paymentMethod = null, fromAccountId, toAccountId, tagIds = [], source = "web", currency,
   } = body;
 
   if (typeof id !== "string" || !UUID.test(id)) throw validationError("id 必須是 UUID");
@@ -106,6 +117,7 @@ export function parseNewTransaction(body: unknown): NewTransaction {
     if (categoryId !== undefined || paymentAccountId !== null || paymentMethod !== null) {
       throw validationError(TRANSFER_HAS_NO_CATEGORY);
     }
+    if (currency !== undefined) throw validationError(TRANSFER_HAS_NO_CURRENCY);
     return {
       kind: checkedKind,
       ...common,
@@ -121,6 +133,7 @@ export function parseNewTransaction(body: unknown): NewTransaction {
     categoryId: FIELDS.categoryId(categoryId),
     paymentAccountId: FIELDS.paymentAccountId(paymentAccountId),
     paymentMethod: FIELDS.paymentMethod(paymentMethod),
+    currency: currency === undefined ? HOME_CURRENCY : FIELDS.currency(currency),
   };
 }
 
@@ -310,4 +323,12 @@ export function parseAccountId(param: Record<string, string | undefined>): { id:
   const { id } = param;
   if (typeof id !== "string" || !/^\d+$/.test(id)) throw validationError("帳戶 id 必須是數字");
   return { id: Number(id) };
+}
+
+/** 匯率查詢：外幣幣別和 YYYY-MM-DD 的交易日。台幣對台幣不用查。 */
+export function parseFxQuery(query: Record<string, string | string[] | undefined>): { currency: Currency; date: string } {
+  const { currency, date } = query;
+  if (!isCurrency(currency) || currency === HOME_CURRENCY) throw validationError("currency 必須是支援的外幣幣別");
+  if (!isDate(date)) throw validationError("date 必須是 YYYY-MM-DD 格式的日期");
+  return { currency, date };
 }

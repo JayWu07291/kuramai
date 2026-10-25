@@ -5,6 +5,7 @@ import { loadBootstrap } from "./accounts";
 import { countCash } from "./cash-count";
 import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
 import type { Bindings } from "./env";
+import { fillPendingEstimates, rateFor } from "./fx";
 import { ApiError, validationError } from "./errors";
 import { createPaymentAccount, listBalances, setOpeningBalance, updatePaymentAccount } from "./payment-accounts";
 import { loadSuggestions, saveItemPreference } from "./suggestions";
@@ -14,7 +15,7 @@ import {
   createTransaction, deleteTransaction, listTransactionsOfMonth, requireTransaction, updateTransaction,
 } from "./transactions";
 import {
-  parseAccountId, parseAccountPatch, parseCashCount, parseCategoryPatch, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
+  parseAccountId, parseAccountPatch, parseCashCount, parseCategoryPatch, parseFxQuery, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
   parseNewTransaction, parseOpeningBalance, parsePaymentAccountPatch, parseSuggestionQuery, parseTransactionDelete,
   parseTransactionPatch,
 } from "./validation";
@@ -22,7 +23,10 @@ import {
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
   .get("/bootstrap", async (c) => c.json(await loadBootstrap(c.env.DB)))
-  .get("/accounts/balances", async (c) => c.json({ accounts: await listBalances(c.env.DB) }))
+  .get("/accounts/balances", async (c) => {
+    await fillPendingEstimates(c.env.DB);
+    return c.json({ accounts: await listBalances(c.env.DB) });
+  })
   .get("/accounts/categories", async (c) => c.json(await listCategories(c.env.DB)))
   .post(
     "/accounts",
@@ -73,13 +77,28 @@ const app = new Hono<{ Bindings: Bindings }>()
     validator("query", (query) => parseMonth(query)),
     async (c) => {
       const { month } = c.req.valid("query");
+      await fillPendingEstimates(c.env.DB);
       return c.json({ transactions: await listTransactionsOfMonth(c.env.DB, month) });
     },
   )
   .get(
     "/summary",
     validator("query", (query) => parseMonth(query)),
-    async (c) => c.json(await loadMonthlySummary(c.env.DB, c.req.valid("query").month)),
+    async (c) => {
+      await fillPendingEstimates(c.env.DB);
+      return c.json(await loadMonthlySummary(c.env.DB, c.req.valid("query").month));
+    },
+  )
+  // 記帳頁即時顯示估算金額用：1 單位外幣在交易日等於多少台幣。
+  .get(
+    "/fx",
+    validator("query", (query) => parseFxQuery(query)),
+    async (c) => {
+      const { currency, date } = c.req.valid("query");
+      const rate = await rateFor(c.env.DB, currency, date);
+      if (rate === null) throw new ApiError(503, "FX_UNAVAILABLE", "暫時抓不到匯率，存檔後會再補算");
+      return c.json({ currency, date, rate });
+    },
   )
   .get(
     "/suggestions",
@@ -100,7 +119,10 @@ const app = new Hono<{ Bindings: Bindings }>()
       return c.json(transaction, created ? 201 : 200);
     },
   )
-  .get("/transactions/:id", async (c) => c.json(await requireTransaction(c.env.DB, c.req.param("id"))))
+  .get("/transactions/:id", async (c) => {
+    await fillPendingEstimates(c.env.DB);
+    return c.json(await requireTransaction(c.env.DB, c.req.param("id")));
+  })
   .patch(
     "/transactions/:id",
     validator("json", (body) => parseTransactionPatch(body)),
