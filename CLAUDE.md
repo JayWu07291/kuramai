@@ -7,7 +7,7 @@ Always include a body explaining what changed and why.
 ## Issue workflow
 Every issue is implemented on its own branch and lands on `main` through a PR. Never commit issue work directly to `main`.
 1. Start from an up-to-date `main` (`git switch main && git pull`), then create a branch named `<type>/<issue-number>-<short-slug>`, e.g. `feat/12-entry-tags`.
-2. Commit on that branch, push it with `git push -u origin <branch>`, and open a PR with `gh pr create`. Write the PR title and body with the `/pr` skill, and make sure the body contains `Closes #<issue-number>`.
+2. Commit on that branch, push it with `git push -u origin <branch>`, and open a PR with `gh pr create`. Write the PR title and body with the `/pr` skill, and make sure the body contains `Closes #<issue-number>`. A PR that finishes only part of the issue (e.g. a `ready-for-human` issue whose tooling lands before the human runs it) says `Part of #<issue-number>` instead, keeping the issue open; the last PR says `Closes`.
 3. Wait for the `CI` check (`.github/workflows/ci.yml`: typecheck and tests) with `gh pr checks <pr> --watch`. Once it passes, merge with `gh pr merge <pr> --merge`.
 4. Confirm the merge: `gh pr view <pr> --json state,mergedAt` must show `"state":"MERGED"`. Do not delete anything until it does.
 5. Clean up: delete the remote branch (`git push origin --delete <branch>`, skip if GitHub already removed it), then `git switch main && git pull && git branch -d <branch>`.

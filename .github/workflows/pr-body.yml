@@ -1,6 +1,7 @@
 name: PR body
 
 # 分支名稱帶 issue 號碼（<type>/<number>-<slug>）時，PR body 必須有 Closes #<number>，合併後 issue 才會自動關閉。
+# 只完成 issue 一部分的 PR 寫 Part of #<number>，issue 留著，等最後一個 PR 再寫 Closes。
 # 改 PR body 也會重跑，所以和跑測試的 CI 分開。
 on:
   pull_request:
@@ -22,7 +23,9 @@ jobs:
           issue="${BASH_REMATCH[1]}"
           if grep -qE "(Closes|Fixes|Resolves) #${issue}([^0-9]|$)" <<< "$BODY"; then
             echo "PR body 有 Closes #${issue}。"
+          elif grep -qE "Part of #${issue}([^0-9]|$)" <<< "$BODY"; then
+            echo "PR body 有 Part of #${issue}：只完成一部分，合併後 issue 不會關閉。"
           else
-            echo "::error::PR body 缺少 Closes #${issue}（分支 $HEAD_REF）。用 gh pr edit 補上。"
+            echo "::error::PR body 缺少 Closes #${issue}（只完成一部分時寫 Part of #${issue}）（分支 $HEAD_REF）。用 gh pr edit 補上。"
             exit 1
           fi
