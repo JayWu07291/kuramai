@@ -3,7 +3,7 @@ import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
 import { type Currency, estimate, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
 import { rateFor } from "./fx";
-import { type FxValue, planRevaluation } from "./fx-cost";
+import { fxCostBusy, type FxValue, isValued, planRevaluation } from "./fx-cost";
 import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
 import { assertBalanced, expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
 import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
@@ -363,7 +363,7 @@ const insertPostings = (db: D1Database, id: string, postings: WritePosting[]) =>
       ),
   );
 
-const home = (postings: Posting[]): WritePosting[] => postings.map((p) => ({ ...p, foreign: null, isEstimate: false }));
+const homePostings = (postings: Posting[]): WritePosting[] => postings.map((p) => ({ ...p, foreign: null, isEstimate: false }));
 
 const foreignNotAllowed = (message: string) => new ApiError(400, "FOREIGN_CURRENCY_NOT_ALLOWED", message);
 
@@ -568,7 +568,7 @@ export async function revalueAccounts(
     if (!account || account.currency === HOME_CURRENCY) continue;
     const posting = postings.find((p) => p.accountId === id);
     const orig = posting?.foreign?.amount ?? 0;
-    const valued = kind === "expense" || (kind === "transfer" && orig < 0);
+    const valued = kind !== null && isValued(kind, orig);
     const entry = posting
       ? { txId: ctx.txId, date, createdAt: ctx.createdAt, opening: false, orig, fixed: valued ? null : posting.amount }
       : null;
@@ -597,7 +597,7 @@ async function prepareWrite(db: D1Database, fields: Fields, ctx: WriteContext): 
       if (from.currency !== HOME_CURRENCY) {
         throw new ApiError(400, "CURRENCY_MISMATCH", "外幣帳戶之間不能直接轉帳或兌換，請經過台幣帳戶");
       }
-      postings = home(transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount));
+      postings = homePostings(transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount));
     } else {
       if (fields.toAmount === null) {
         throw validationError(`轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，兌換要帶換到的金額`);
@@ -613,7 +613,7 @@ async function prepareWrite(db: D1Database, fields: Fields, ctx: WriteContext): 
     method = payment.method;
     const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, payment.accountId, fields.amount);
     const mode = await currencyMode(db, fields.kind, payment.accountId, fields.currency);
-    if (mode === "home") postings = home(entered);
+    if (mode === "home") postings = homePostings(entered);
     else if (mode === "estimate") postings = await foreignPostings(db, entered, fields.currency, fields.date);
     else {
       // 台幣金額由換匯成本重算填入；小類那邊吸收差額。
@@ -722,8 +722,8 @@ export async function createTransaction(
       // 兩個重送同時抵達時，後到的那個撞上主鍵，改回傳先寫入的那一筆。
       const raced = isDuplicateId(err) ? await getTransaction(db, input.id) : null;
       if (raced) return { transaction: raced, created: false };
-      if (isGuardFailure(err) && attempt < FX_RETRIES) continue;
-      throw err;
+      if (!isGuardFailure(err)) throw err;
+      if (attempt >= FX_RETRIES) throw fxCostBusy();
     }
   }
 
@@ -741,7 +741,7 @@ async function afterGuardFailure(db: D1Database, id: string, version: number, er
   const current = await getTransaction(db, id);
   if (!current) return notFound();
   if (current.version !== version) return new VersionConflict(current);
-  return attempt < FX_RETRIES ? null : err;
+  return attempt < FX_RETRIES ? null : fxCostBusy();
 }
 
 /** 原本記在上面的付款帳戶和小類。 */

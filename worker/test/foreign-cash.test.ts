@@ -315,6 +315,33 @@ describe("GET /api/accounts/:id/fx-cost", () => {
   });
 });
 
+describe("切換日", () => {
+  it("外幣現金付款的交易日不能早於帳戶的切換日（切換日之前的交易不算換匯成本）", async () => {
+    const jpy = await jpyCash();
+    await send("PUT", `/accounts/${jpy.id}/opening-balance`, { amount: 2900, origAmount: 10000, date: "2027-11-10", source: "web" });
+
+    const res = await postJson(
+      "/transactions",
+      expense({ categoryId: lunchId, paymentAccountId: jpy.id, paymentMethod: "cash", currency: "JPY", amount: 100, date: "2027-11-01" }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("BEFORE_OPENING_DATE");
+  });
+
+  it("換匯成本重算只改了估算標記時也寫稽核紀錄", async () => {
+    const jpy = await jpyCash();
+    // 1000 日圓換 213 台幣，換匯成本剛好等於市場匯率 0.213，付款金額不變、只有估算標記變。
+    const payment = await pay(jpy.id, 1000, "2027-11-12");
+    expect(payment).toMatchObject({ amount: 213, isEstimate: true });
+
+    await exchange(jpy.id, 213, 1000, "2027-11-11");
+
+    expect(await get(payment.id)).toMatchObject({ amount: 213, isEstimate: false });
+    expect(await auditOf(payment.id)).toContainEqual({ field: "isEstimate", old_value: "true", new_value: "false", reason: "換匯成本重算" });
+  });
+});
+
 describe("換匯成本重算", () => {
   it("修改較早的兌換後，之後的付款重新計算，月份彙總和稽核紀錄也跟著改", async () => {
     const jpy = await jpyCash();
