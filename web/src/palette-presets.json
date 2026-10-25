@@ -1,0 +1,157 @@
+[
+  {
+    "id": "paper",
+    "name": "帳本紙",
+    "light": {
+      "background": "#f7f3ec",
+      "foreground": "#1f1c18",
+      "card": "#fffdf9",
+      "secondary": "#efe9df",
+      "muted-foreground": "#6b6358",
+      "primary": "#1f3a5f",
+      "primary-foreground": "#fbf8f2",
+      "accent": "#e4e9f0",
+      "border": "#e2d9cb",
+      "rule": "#cbbfac",
+      "expense": "#b3412e",
+      "income": "#2f6f4e",
+      "overlay": "rgb(31 28 24 / 0.35)"
+    },
+    "dark": {
+      "background": "#22201d",
+      "foreground": "#f2ece2",
+      "card": "#2b2825",
+      "secondary": "#1a1816",
+      "muted-foreground": "#b2a897",
+      "primary": "#9fbfe6",
+      "primary-foreground": "#16202c",
+      "accent": "#2c3747",
+      "border": "#3a3632",
+      "rule": "#4a453f",
+      "expense": "#e8806b",
+      "income": "#7cc49c",
+      "overlay": "rgb(0 0 0 / 0.5)"
+    }
+  },
+  {
+    "id": "ocean",
+    "name": "海藍",
+    "light": {
+      "background": "#eef3f7",
+      "foreground": "#172430",
+      "card": "#fbfdff",
+      "secondary": "#e2eaf1",
+      "muted-foreground": "#526273",
+      "primary": "#1d5a8c",
+      "primary-foreground": "#f6fafd",
+      "accent": "#dde9f4",
+      "border": "#d3dfe9",
+      "rule": "#b3c4d3",
+      "expense": "#b3412e",
+      "income": "#2f6f4e",
+      "overlay": "rgb(23 36 48 / 0.35)"
+    },
+    "dark": {
+      "background": "#141c24",
+      "foreground": "#e6eef5",
+      "card": "#1c2630",
+      "secondary": "#0f151b",
+      "muted-foreground": "#9aabbb",
+      "primary": "#7fb6e6",
+      "primary-foreground": "#0f1a24",
+      "accent": "#20344a",
+      "border": "#2a3642",
+      "rule": "#3a4856",
+      "expense": "#e8806b",
+      "income": "#7cc49c",
+      "overlay": "rgb(0 0 0 / 0.5)"
+    }
+  },
+  {
+    "id": "forest",
+    "name": "森綠",
+    "light": {
+      "background": "#f1f4ee",
+      "foreground": "#1a2119",
+      "card": "#fcfdfa",
+      "secondary": "#e5ebe0",
+      "muted-foreground": "#5a6656",
+      "primary": "#2f5d3a",
+      "primary-foreground": "#f7faf4",
+      "accent": "#e0ebe0",
+      "border": "#d6dfd0",
+      "rule": "#b8c4af",
+      "expense": "#b3412e",
+      "income": "#2f6f4e",
+      "overlay": "rgb(26 33 25 / 0.35)"
+    },
+    "dark": {
+      "background": "#181d17",
+      "foreground": "#e8eee4",
+      "card": "#20271f",
+      "secondary": "#121611",
+      "muted-foreground": "#a0ad9a",
+      "primary": "#8fc79a",
+      "primary-foreground": "#142017",
+      "accent": "#26392a",
+      "border": "#2f382d",
+      "rule": "#414c3e",
+      "expense": "#e8806b",
+      "income": "#7cc49c",
+      "overlay": "rgb(0 0 0 / 0.5)"
+    }
+  },
+  {
+    "id": "rose",
+    "name": "玫瑰",
+    "light": {
+      "background": "#f8f1f1",
+      "foreground": "#241a1c",
+      "card": "#fffbfb",
+      "secondary": "#f0e5e6",
+      "muted-foreground": "#6b5a5e",
+      "primary": "#8c3b55",
+      "primary-foreground": "#fdf7f8",
+      "accent": "#f3e1e7",
+      "border": "#e6d6d8",
+      "rule": "#cdb5b9",
+      "expense": "#b3412e",
+      "income": "#2f6f4e",
+      "overlay": "rgb(36 26 28 / 0.35)"
+    },
+    "dark": {
+      "background": "#221a1c",
+      "foreground": "#f3e9eb",
+      "card": "#2c2225",
+      "secondary": "#1a1315",
+      "muted-foreground": "#b9a3a8",
+      "primary": "#e7a3b8",
+      "primary-foreground": "#2a1219",
+      "accent": "#3f2731",
+      "border": "#3c3033",
+      "rule": "#4f4044",
+      "expense": "#e8806b",
+      "income": "#7cc49c",
+      "overlay": "rgb(0 0 0 / 0.5)"
+    }
+  },
+  {
+    "id": "oled",
+    "name": "OLED 純黑",
+    "dark": {
+      "background": "#000000",
+      "foreground": "#f2f2f2",
+      "card": "#1a1a1a",
+      "secondary": "#0d0d0d",
+      "muted-foreground": "#a6a6a6",
+      "primary": "#9fbfe6",
+      "primary-foreground": "#0b1420",
+      "accent": "#1e2a3a",
+      "border": "#2a2a2a",
+      "rule": "#3d3d3d",
+      "expense": "#ef8a76",
+      "income": "#7cc49c",
+      "overlay": "rgb(0 0 0 / 0.6)"
+    }
+  }
+]
