@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, postJson } from "./helpers";
+import { api, bootstrap, expense, postJson, summaryOf } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 beforeAll(async () => {
@@ -13,8 +13,6 @@ async function record(date: string, amount: number, category = "午餐") {
   expect(res.status).toBe(201);
   return tx;
 }
-
-const summaryOf = async (month: string) => (await api(`/summary?month=${month}`)).json() as Promise<any>;
 
 describe("GET /api/summary?month=", () => {
   it("沒有交易的月份，月支出、月收入和結餘都是 0", async () => {

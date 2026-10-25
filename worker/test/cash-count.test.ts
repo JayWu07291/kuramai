@@ -1,26 +1,14 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, postJson } from "./helpers";
+import { api, balanceOf, bootstrap, errorCode, expense, newAccount, postJson, summaryOf } from "./helpers";
 
 let lunchId: number;
 beforeAll(async () => {
   lunchId = (await bootstrap()).category("午餐").id;
 });
 
-const errorCode = async (res: Response) => ((await res.json()) as any).error.code;
-
-/** 每個測試用自己新增的現金帳戶，餘額才不會被其他測試記的交易影響。 */
-async function newCashAccount(): Promise<any> {
-  const res = await postJson("/accounts", { name: `測試現金 ${crypto.randomUUID().slice(0, 8)}`, isCash: true });
-  expect(res.status).toBe(201);
-  return res.json();
-}
-
-async function balanceOf(id: number): Promise<number> {
-  const body: any = await (await api("/accounts/balances")).json();
-  return body.accounts.find((a: any) => a.id === id).balance;
-}
-
-const monthlyExpense = async (month: string) => ((await (await api(`/summary?month=${month}`)).json()) as any).expense;
+const newCashAccount = () => newAccount({ isCash: true });
+const balance = async (id: number): Promise<number> => (await balanceOf(id)).balance;
+const monthlyExpense = async (month: string): Promise<number> => (await summaryOf(month)).expense;
 
 const count = (id: number, body: Record<string, unknown>) =>
   postJson(`/accounts/${id}/cash-count`, { date: "2026-10-20", source: "web", ...body });
@@ -51,7 +39,7 @@ describe("POST /api/accounts/:id/cash-count", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ bookBalance: 1000, difference: 100, transactionId: null });
-    expect(await balanceOf(account.id)).toBe(1000);
+    expect(await balance(account.id)).toBe(1000);
     expect(await monthlyExpense("2026-10")).toBe(before);
   });
 
@@ -66,7 +54,7 @@ describe("POST /api/accounts/:id/cash-count", () => {
     expect(body).toMatchObject({ bookBalance: 1000, difference: 100 });
     expect(body.transactionId).toEqual(expect.any(String));
     expect(await monthlyExpense("2026-10")).toBe(before + 100);
-    expect(await balanceOf(account.id)).toBe(900);
+    expect(await balance(account.id)).toBe(900);
   });
 
   it("錢包比帳上多 50 元：記一筆 −50 的支出，月支出減少 50", async () => {
@@ -78,7 +66,7 @@ describe("POST /api/accounts/:id/cash-count", () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ bookBalance: 1000, difference: -50 });
     expect(await monthlyExpense("2026-10")).toBe(before - 50);
-    expect(await balanceOf(account.id)).toBe(1050);
+    expect(await balance(account.id)).toBe(1050);
   });
 
   it("差額為 0 時不產生交易", async () => {
@@ -99,7 +87,7 @@ describe("POST /api/accounts/:id/cash-count", () => {
     const res = await count(account.id, { actualAmount: 1500 });
 
     expect(await res.json()).toMatchObject({ bookBalance: 1880, difference: 380 });
-    expect(await balanceOf(account.id)).toBe(1500);
+    expect(await balance(account.id)).toBe(1500);
   });
 
   it("差額記在盤點日的月份", async () => {
@@ -193,6 +181,6 @@ describe("POST /api/accounts/:id/cash-count", () => {
     const res = await count(account.id, { actualAmount: 0 });
 
     expect(res.status).toBe(201);
-    expect(await balanceOf(account.id)).toBe(0);
+    expect(await balance(account.id)).toBe(0);
   });
 });

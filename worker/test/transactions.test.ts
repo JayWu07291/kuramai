@@ -1,20 +1,10 @@
-import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, postJson } from "./helpers";
+import { api, bootstrap, expense, postingsOf, postJson } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 beforeAll(async () => {
   accounts = await bootstrap();
 });
-
-async function postingsOf(txId: string) {
-  const { results } = await env.DB.prepare(
-    "SELECT account_id, amount FROM postings WHERE tx_id = ? ORDER BY amount DESC",
-  )
-    .bind(txId)
-    .all<{ account_id: number; amount: number }>();
-  return results;
-}
 
 describe("POST /api/transactions", () => {
   it("支出產生兩筆分錄：小類 +金額、付款帳戶 −金額，加總為 0", async () => {

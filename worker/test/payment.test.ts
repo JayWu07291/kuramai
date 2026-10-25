@@ -1,20 +1,11 @@
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, income, postJson } from "./helpers";
+import { api, bootstrap, expense, income, postingsOf, postJson } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 beforeAll(async () => {
   accounts = await bootstrap();
 });
-
-async function postingsOf(txId: string) {
-  const { results } = await env.DB.prepare(
-    "SELECT account_id, amount FROM postings WHERE tx_id = ? ORDER BY amount DESC",
-  )
-    .bind(txId)
-    .all<{ account_id: number; amount: number }>();
-  return results;
-}
 
 const fetchBootstrap = async (): Promise<any> => (await api("/bootstrap")).json();
 
