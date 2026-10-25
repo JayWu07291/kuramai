@@ -1,4 +1,5 @@
 import { hc } from "hono/client";
+import { accessFetch } from "./access-login";
 import type { ErrorBody } from "../../worker/src/errors";
 import type { AppType } from "../../worker/src/index";
 import type { CategoryPatch, ManagedCategory, NewCategory } from "../../worker/src/categories";
@@ -19,7 +20,15 @@ export type {
   CategoryKind, CategorizedTransaction, Kind, NewTransaction, Source, Transaction, TransferTransaction,
 } from "../../worker/src/transactions";
 
-const client = hc<AppType>(location.origin);
+const client = hc<AppType>(location.origin, {
+  fetch: accessFetch({
+    fetch: (input, init) => fetch(input, init),
+    here: () => location,
+    assign: (url) => location.assign(url),
+    storage: sessionStorage,
+    now: Date.now,
+  }),
+});
 
 /** 記帳的裝置，也是稽核紀錄的操作者：觸控螢幕算手機。 */
 export const deviceSource = (): Source => (matchMedia("(pointer: coarse)").matches ? "mobile" : "web");
