@@ -1,9 +1,28 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { API_PORT_FILE, API_PORTS, firstFreePort, isFree, WEB_PORTS } from "../scripts/dev-ports.ts";
 
-export default defineConfig({
+/**
+ * `npm run dev` 寫下的 API port；LEDGER_API_PORT 可以指定別的，都沒有時用清單第一個。
+ * 預覽工具直接結束程序時 port 檔會留著，所以檢查那個 port 真的有人在聽。
+ */
+async function apiPort(): Promise<number> {
+  let port = Number(process.env.LEDGER_API_PORT) || API_PORTS[0];
+  if (!process.env.LEDGER_API_PORT) {
+    try {
+      port = Number(readFileSync(API_PORT_FILE, "utf8"));
+    } catch {
+      // 還沒開過 npm run dev。
+    }
+  }
+  if (await isFree(port)) console.warn(`port ${port} 上沒有 API，請先開 npm run dev，再重開 npm run dev:web`);
+  return port;
+}
+
+export default defineConfig(async ({ command }) => ({
   root: import.meta.dirname,
   plugins: [
     react(),
@@ -38,6 +57,13 @@ export default defineConfig({
   ],
   resolve: { alias: { "@": `${import.meta.dirname}/src` } },
   build: { outDir: "dist", emptyOutDir: true },
-  // `npm run dev:web` 時把 API 轉給另外開著的 `wrangler dev`。
-  server: { proxy: { "/api": "http://localhost:8787" } },
-});
+  // `npm run dev:web`：Vite 用預備清單裡可用的 port（預覽工具給的 PORT 優先），API 轉給另外開著的 `wrangler dev`。
+  server:
+    command === "serve"
+      ? {
+          port: await firstFreePort(WEB_PORTS, Number(process.env.PORT) || undefined),
+          strictPort: true,
+          proxy: { "/api": `http://localhost:${await apiPort()}` },
+        }
+      : undefined,
+}));
