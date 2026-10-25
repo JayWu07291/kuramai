@@ -14,6 +14,7 @@
     {
       "binding": "DB",
       "database_name": "ledger",
+      "database_id": "b58cedb9-ecd9-4a47-9296-575352e855b3",
       "migrations_dir": "worker/migrations"
     }
   ]
