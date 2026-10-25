@@ -5,3 +5,6 @@ web/dist/
 
 # 預覽伺服器的本機設定，裡面有本機路徑
 .claude/launch.json
+
+# 部署精靈（scripts/deploy-wizard.sh）抓到的值，裡面有 Access 設定
+.deploy.vars

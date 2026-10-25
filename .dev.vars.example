@@ -4,7 +4,8 @@
 # 只有 `true` 有效，而且只在網址是 localhost / 127.0.0.1 / [::1] 時生效。
 ACCESS_DEV_BYPASS=true
 
-# 正式環境改用 `wrangler secret put <名稱>` 設定下面三項，缺任何一項 API 都會拒絕所有請求：
+# 正式環境改用 `wrangler secret put <名稱>` 設定下面三項，缺任何一項 API 都會拒絕所有請求。
+# 部署步驟（D1、Access、secret、驗收）都在 `bash scripts/deploy-wizard.sh` 裡：
 # ACCESS_TEAM_DOMAIN=<團隊名稱>.cloudflareaccess.com
 # ACCESS_AUD=<Access 應用程式的 Application Audience (AUD) Tag>
 # ACCESS_ALLOWED_EMAILS=me@gmail.com
