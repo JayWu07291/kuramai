@@ -1,0 +1,14 @@
+# Coding standards
+
+審查時讀這份。這裡只放要靠判斷、工具擋不下來的規則；型別、測試、PR body 的 `Closes #N` 由 CI 檢查。名詞以 `GLOSSARY.md` 為準，畫面規則見 `docs/agents/ui-changes.md`。
+
+## D1 寫入
+
+- **先讀再寫要在同一個 batch 裡**：寫入要用到的值（金額、版本、分錄）如果在 `db.batch` 之前讀，讀完到寫入之間可能被別的請求改掉。改成在 batch 的語句裡用 SQL 讀（例如 `removeFromMonthlySummary` 用 `INSERT … SELECT` 讀分錄），或放一個會讓整個 batch 失敗的 guard（例如 `guardVersion`）。只有同一個請求內不會變的值可以先讀。
+- **月份彙總跟著分錄走**：新增、修改、刪除分錄，或改分錄的金額（例如補算估算金額），都要在同一個 batch 裡更新 `monthly_summary`。首頁只讀彙總，漏掉一處就會和分錄對不上。
+- **分錄加總為 0**：寫入前一定經過 `assertBalanced`。四捨五入時正負兩邊用同一個絕對值（見 `estimate`），不要各自進位。
+
+## 註解和文件
+
+- **`#N` 指 GitHub 的 issue 或 PR 號碼**，不是 issue 標題前面的數字。標題前的「14：」是規格裡的工作順序，和號碼常常差 1～2 號（例如 #15 的標題是「14：外幣現金和兌換」）。寫 `#N` 前先用 `gh issue view N` 確認標題對得上。
+- 註解用繁體中文，寫「為什麼」和不明顯的限制，密度和附近的程式碼一樣。
