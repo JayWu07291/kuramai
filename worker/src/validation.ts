@@ -1,3 +1,4 @@
+import type { CashCountInput } from "./cash-count";
 import { type CategoryPatch, fixedGroup, type NewCategory } from "./categories";
 import { isCategoryIcon } from "./category-style";
 import { validationError } from "./errors";
@@ -293,6 +294,15 @@ export function parseOpeningBalance(body: unknown): OpeningBalanceInput {
   if (!isInteger(amount)) throw validationError("期初餘額必須是整數");
   if (!isDate(date)) throw validationError("切換日必須是 YYYY-MM-DD 格式的日期");
   return { amount, date, source: parseSource(source) };
+}
+
+export function parseCashCount(body: unknown): CashCountInput {
+  if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  const { actualAmount, date, dryRun = false, source = "web" } = body;
+  if (!isInteger(actualAmount) || actualAmount < 0) throw validationError("實際金額必須是大於等於 0 的整數");
+  if (!isDate(date)) throw validationError("盤點日必須是 YYYY-MM-DD 格式的日期");
+  if (typeof dryRun !== "boolean") throw validationError("dryRun 必須是 true 或 false");
+  return { actualAmount, date, dryRun, source: parseSource(source) };
 }
 
 /** 路徑上的帳戶 id。 */
