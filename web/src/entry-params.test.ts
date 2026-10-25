@@ -4,6 +4,7 @@ import {
   categoryChoices, choosePayment, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry, paymentChoices,
   paymentLabel, suggestedPayment, transferCurrency, transferProblem,
 } from "./entry-params";
+import { expenseTransaction } from "./test-fixtures";
 
 const accounts = [
   { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true },
@@ -145,26 +146,7 @@ describe("suggestedPayment", () => {
 });
 
 describe("editEntry", () => {
-  const tx: Transaction = {
-    id: "8f0c7d4e-1b2a-4c3d-9e8f-0a1b2c3d4e5f",
-    kind: "expense",
-    date: "2026-10-18",
-    item: "排骨便當",
-    note: "和朋友",
-    amount: 120,
-    isEstimate: false,
-    foreign: null,
-    category: { id: 11, name: "午餐", icon: null, color: null },
-    paymentAccount: { id: 2, name: "郵局" },
-    paymentMethod: "card",
-    homeAmount: null,
-    tags: [{ id: 1, name: "非必要" }],
-    status: "pending",
-    source: "web",
-    version: 3,
-    createdAt: "2026-10-18T04:00:00.000Z",
-    updatedAt: "2026-10-18T04:00:00.000Z",
-  };
+  const tx = expenseTransaction({ note: "和朋友", tags: [{ id: 1, name: "非必要" }] });
 
   it("帶入交易原本的內容", () => {
     expect(editEntry(tx, bootstrap)).toEqual({
