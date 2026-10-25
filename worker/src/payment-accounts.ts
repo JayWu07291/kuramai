@@ -40,7 +40,13 @@ const OPENING = `
   JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
   WHERE t.kind = '${OPENING_BALANCE_KIND}' AND t.deleted_at IS NULL`;
 
-async function queryBalances(db: D1Database, where: string, ...binds: unknown[]): Promise<AccountBalance[]> {
+/** until 是 YYYY-MM-DD 時，餘額只算到那天為止（現金盤點的帳上餘額）；null 時算全部。 */
+async function queryBalances(
+  db: D1Database,
+  until: string | null,
+  where: string,
+  ...binds: unknown[]
+): Promise<AccountBalance[]> {
   const { results } = await db
     .prepare(
       `WITH opening AS (${OPENING})
@@ -50,13 +56,14 @@ async function queryBalances(db: D1Database, where: string, ...binds: unknown[])
                 SELECT SUM(p.amount) FROM postings p
                 JOIN transactions t ON t.id = p.tx_id
                 WHERE p.account_id = a.id AND t.deleted_at IS NULL AND (o.date IS NULL OR t.date >= o.date)
+                  AND (?1 IS NULL OR t.date <= ?1)
               ), 0) AS balance
        FROM accounts a
        LEFT JOIN opening o ON o.account_id = a.id
        WHERE a.type = 'asset' AND ${where}
        ORDER BY a.archived_at IS NOT NULL, a.sort_order, a.id`,
     )
-    .bind(...binds)
+    .bind(until, ...binds)
     .all<BalanceRow>();
   return results.map((r) => ({
     id: r.id,
@@ -71,10 +78,11 @@ async function queryBalances(db: D1Database, where: string, ...binds: unknown[])
 }
 
 /** 所有付款帳戶的餘額，封存的排在最後（帳戶頁要列出它們，才能取消封存）。 */
-export const listBalances = (db: D1Database) => queryBalances(db, "1 = 1");
+export const listBalances = (db: D1Database) => queryBalances(db, null, "1 = 1");
 
-async function requireBalance(db: D1Database, id: number): Promise<AccountBalance> {
-  const [account] = await queryBalances(db, "a.id = ?", id);
+/** 一個付款帳戶和它的餘額；until 見 queryBalances。找不到時回傳 404。 */
+export async function requireBalance(db: D1Database, id: number, until: string | null = null): Promise<AccountBalance> {
+  const [account] = await queryBalances(db, until, "a.id = ?", id);
   if (!account) throw new ApiError(404, "NOT_FOUND", "找不到這個付款帳戶");
   return account;
 }

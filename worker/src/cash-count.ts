@@ -1,8 +1,9 @@
 import { auditChanges } from "./audit";
 import { ApiError } from "./errors";
+import { requireBalance } from "./payment-accounts";
 import { assertBalanced, type Posting } from "./postings";
 import { addToMonthlySummary } from "./summary";
-import { CASH_COUNT_KIND, OPENING_BALANCE_KIND, type Source } from "./transactions";
+import { CASH_COUNT_KIND, type Source } from "./transactions";
 
 export type CashCountInput = {
   /** 錢包裡實際的現金金額。 */
@@ -23,8 +24,6 @@ export type CashCountResult = {
   transactionId: string | null;
 };
 
-type CashAccountRow = { is_cash: number; currency: string; opening_date: string | null };
-
 /** 系統小類「未記錄的現金支出」，現金盤點的差額記在這裡。 */
 async function unrecordedCashCategory(db: D1Database): Promise<number> {
   const row = await db
@@ -37,35 +36,20 @@ async function unrecordedCashCategory(db: D1Database): Promise<number> {
 /**
  * 現金盤點（GLOSSARY「現金盤點」）：拿實際金額和盤點日的帳上餘額比，差額記成一筆 cash_count 交易，
  * 現金帳戶 −差額、「未記錄的現金支出」+差額，所以盤點後帳戶餘額等於實際金額，差額也計入月支出。
- * 帳上餘額的算法和帳戶頁一樣（期初餘額加上切換日之後的分錄），只是算到盤點日為止。
+ * 帳上餘額和帳戶頁共用 queryBalances（期初餘額加上切換日之後的分錄），只是算到盤點日為止。
  * 外幣現金帳戶的盤點在 #14 做。
  */
 export async function countCash(db: D1Database, accountId: number, input: CashCountInput): Promise<CashCountResult> {
-  const account = await db
-    .prepare(
-      `SELECT a.is_cash, a.currency,
-              (SELECT t.date FROM transactions t JOIN postings p ON p.tx_id = t.id
-               WHERE p.account_id = a.id AND t.kind = '${OPENING_BALANCE_KIND}' AND t.deleted_at IS NULL) AS opening_date
-       FROM accounts a WHERE a.id = ? AND a.type = 'asset'`,
-    )
-    .bind(accountId)
-    .first<CashAccountRow>();
-  if (!account) throw new ApiError(404, "NOT_FOUND", "找不到這個付款帳戶");
-  if (account.is_cash !== 1) throw new ApiError(400, "NOT_CASH_ACCOUNT", "只有現金帳戶能做現金盤點");
-  if (account.currency !== "TWD") throw new ApiError(400, "NOT_CASH_ACCOUNT", "還不支援外幣現金帳戶的盤點");
-  if (account.opening_date !== null && input.date < account.opening_date) {
-    throw new ApiError(400, "BEFORE_OPENING_DATE", `盤點日不能早於切換日 ${account.opening_date}`);
+  const account = await requireBalance(db, accountId, input.date);
+  if (!account.isCash) throw new ApiError(400, "NOT_CASH_ACCOUNT", "只有現金帳戶能做現金盤點");
+  if (account.archived) throw new ApiError(409, "ARCHIVED_ACCOUNT", "封存的帳戶不能做現金盤點，請先取消封存");
+  if (account.currency !== "TWD") throw new ApiError(400, "UNSUPPORTED_CURRENCY", "還不支援外幣現金帳戶的盤點");
+  const openingDate = account.openingBalance?.date;
+  if (openingDate && input.date < openingDate) {
+    throw new ApiError(400, "BEFORE_OPENING_DATE", `盤點日不能早於切換日 ${openingDate}`);
   }
 
-  const row = await db
-    .prepare(
-      `SELECT COALESCE(SUM(p.amount), 0) AS balance
-       FROM postings p JOIN transactions t ON t.id = p.tx_id
-       WHERE p.account_id = ?1 AND t.deleted_at IS NULL AND t.date <= ?2 AND (?3 IS NULL OR t.date >= ?3)`,
-    )
-    .bind(accountId, input.date, account.opening_date)
-    .first<{ balance: number }>();
-  const bookBalance = row?.balance ?? 0;
+  const bookBalance = account.balance;
   const difference = bookBalance - input.actualAmount;
   if (input.dryRun || difference === 0) return { bookBalance, difference, transactionId: null };
 

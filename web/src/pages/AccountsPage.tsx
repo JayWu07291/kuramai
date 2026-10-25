@@ -278,13 +278,13 @@ function CashCountSheet({ account, onClose, onSaved }: {
   }, [account, actual, date, key]);
 
   // 金額改了、預覽還沒回來時，仍顯示上一次的數字，面板不會跳動；但不能記入。
-  const current = preview?.key === key ? preview : null;
+  const fresh = preview?.key === key ? preview : null;
   const amountProblem = amount.trim() !== "" && actual === null ? "實際金額必須是大於等於 0 的整數" : null;
   const problem = amountProblem ?? previewError;
-  const shown = actual === null ? null : preview;
+  const displayed = actual === null ? null : preview;
 
   const submit = () => {
-    if (!account || actual === null || !current) return;
+    if (!account || actual === null || !fresh) return;
     void run(async () => {
       const { difference } = await countCash(account.id, actual, date, false);
       return difference === 0 ? "錢包和帳上一樣，沒有記入" : `記下 ${formatBalance(difference)} 元的未記錄的現金支出`;
@@ -297,10 +297,10 @@ function CashCountSheet({ account, onClose, onSaved }: {
       onClose={onClose}
       title={`盤點${account?.name ?? "現金"}`}
       action={
-        current?.difference === 0 ? (
+        fresh?.difference === 0 ? (
           <SheetAction onClick={onClose}>完成</SheetAction>
         ) : (
-          <SheetAction onClick={submit} disabled={busy || !current}>記入</SheetAction>
+          <SheetAction onClick={submit} disabled={busy || !fresh}>記入</SheetAction>
         )
       }
     >
@@ -323,19 +323,19 @@ function CashCountSheet({ account, onClose, onSaved }: {
         <dl>
           <div className="flex h-11 items-center justify-between border-b">
             <dt className="text-sm text-muted-foreground">帳上餘額</dt>
-            <dd className="text-base tabular-nums">{shown ? formatBalance(shown.bookBalance) : "—"}</dd>
+            <dd className="text-base tabular-nums">{displayed ? formatBalance(displayed.bookBalance) : "—"}</dd>
           </div>
           <div className="flex h-11 items-center justify-between">
             <dt className="text-sm text-muted-foreground">未記錄的現金支出</dt>
-            <dd className={`text-base tabular-nums ${shown && shown.difference !== 0 ? "text-expense" : ""}`}>
-              {shown ? formatBalance(shown.difference) : "—"}
+            <dd className={`text-base tabular-nums ${displayed && displayed.difference !== 0 ? "text-expense" : ""}`}>
+              {displayed ? formatBalance(displayed.difference) : "—"}
             </dd>
           </div>
         </dl>
       </PaperCard>
       {/* 固定一行的高度：說明換成錯誤時面板不會變高。 */}
       <p className={`h-4 truncate text-xs leading-4 ${problem ? "text-destructive" : "text-muted-foreground"}`}>
-        {problem ?? cashCountHint(shown ? shown.difference : null)}
+        {problem ?? cashCountHint(displayed ? displayed.difference : null)}
       </p>
     </Sheet>
   );

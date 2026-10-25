@@ -142,6 +142,21 @@ describe("POST /api/accounts/:id/cash-count", () => {
     expect(await errorCode(counted)).toBe("NOT_CASH_ACCOUNT");
   });
 
+  it("封存的現金帳戶不能做現金盤點", async () => {
+    const account = await cashAccountWith(1000);
+    const archived = await api(`/accounts/${account.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived: true }),
+    });
+    expect(archived.status).toBe(200);
+
+    const res = await count(account.id, { actualAmount: 900 });
+
+    expect(res.status).toBe(409);
+    expect(await errorCode(res)).toBe("ARCHIVED_ACCOUNT");
+  });
+
   it("找不到帳戶時回傳 404", async () => {
     const res = await count(999999, { actualAmount: 100 });
 
