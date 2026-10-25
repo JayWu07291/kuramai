@@ -13,6 +13,13 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+## Seams (接縫)
+
+Acceptance criteria say "接縫 N 有上述行為的測試": tests at that seam. The seams are defined in #1, section "Testing Decisions" (`gh issue view 1`), which also says what a good test looks like:
+
+- **接縫 1: Worker HTTP API.** `worker/test/*.test.ts`, requests through `SELF.fetch` against a real local D1 with the production migrations; the FX source and the Access verifier are swapped for fakes.
+- **接縫 2: PWA sync module.** `web/src/sync/sync.test.ts`, Vitest with `fake-indexeddb` and a fake API.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
