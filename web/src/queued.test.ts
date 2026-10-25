@@ -111,6 +111,7 @@ describe("previewOf", () => {
       tagIds: [7],
       source: "mobile",
       currency: "TWD",
+      homeAmount: null,
     };
     const category = { id: 2, name: "午餐", icon: "restaurant", color: "#c96" };
     const tags = [{ id: 7, name: "非必要" }, { id: 8, name: "旅行" }];
@@ -129,6 +130,7 @@ describe("previewOf", () => {
       category,
       paymentAccount: { id: 5, name: "玉山" },
       paymentMethod: "card",
+      homeAmount: null,
       tags: [{ id: 7, name: "非必要" }],
       // 新交易在伺服器上也是未對帳。
       status: "pending",
@@ -153,6 +155,7 @@ describe("previewOf", () => {
       tagIds: [],
       source: "mobile",
       currency: "JPY",
+      homeAmount: null,
     };
     const context = { category: { id: 2, name: "午餐", icon: null, color: null }, accounts: [{ id: 5, name: "玉山" }], tags: [] };
 
@@ -165,6 +168,32 @@ describe("previewOf", () => {
     expect(previewOf(body, { ...context, rate: null }, "n")).toMatchObject({ amount: null, foreign: { rate: null } });
     // 外幣現金依換匯成本算的不是估算。
     expect(previewOf(body, { ...context, rate: 0.29, isEstimate: false }, "n")).toMatchObject({ amount: 52, isEstimate: false });
+  });
+
+  it("電子支付付外幣照實記台幣金額，不是估算", () => {
+    const body: NewTransaction = {
+      id: "e",
+      kind: "expense",
+      date: "2026-10-22",
+      item: "拉麵",
+      note: null,
+      categoryId: 2,
+      amount: 1000,
+      paymentAccountId: 5,
+      paymentMethod: "epay",
+      tagIds: [],
+      source: "mobile",
+      currency: "JPY",
+      homeAmount: 220,
+    };
+    const context = { category: { id: 2, name: "午餐", icon: null, color: null }, accounts: [{ id: 5, name: "玉山" }], tags: [] };
+
+    expect(previewOf(body, { ...context, rate: 0.2134 }, "n")).toMatchObject({
+      amount: 220,
+      isEstimate: false,
+      homeAmount: 220,
+      foreign: { currency: "JPY", amount: 1000, rate: 0.22 },
+    });
   });
 
   it("兌換的台幣金額是台幣那一邊的金額，並帶出兩邊的金額和匯率", () => {

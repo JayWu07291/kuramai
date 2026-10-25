@@ -15,8 +15,8 @@ import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
 } from "../calculator";
 import {
-  categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, exchangeCurrencies, initialEntry, type Payment,
-  paymentChoices, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
+  categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry,
+  type Payment, paymentChoices, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import {
@@ -162,10 +162,11 @@ function AmountBox({ value, caption, estimate, problem, empty, foreign }: {
 }
 
 /**
- * 兌換的金額框：付出和換到各一個，點哪一個就輸入哪一個，正在輸入的那個畫 2px `primary` 內框。
+ * 兩個金額的框：兌換的付出和換到、電子支付付外幣的原幣和台幣，點哪一個就輸入哪一個，正在輸入的那個畫 2px `primary` 內框。
  * 一律是縮小的樣子（22px 金額，下面一行寫「付出 TWD」和算式或原因），兩個框一樣寬、一樣高。
+ * small 時金額是 16px：電子支付付外幣的框比較窄，長金額（例如 12,345.5）才放得下；兩個框一起縮，基線才對齊。
  */
-function ExchangeBox({ label, currency, value, expr, problem, empty, active, onClick }: {
+function ExchangeBox({ label, currency, value, expr, problem, empty, active, small = false, onClick }: {
   label: string;
   currency: Currency;
   value: string;
@@ -173,6 +174,7 @@ function ExchangeBox({ label, currency, value, expr, problem, empty, active, onC
   problem: string | null;
   empty: boolean;
   active: boolean;
+  small?: boolean;
   onClick: () => void;
 }) {
   const sq = useSquircle<HTMLButtonElement>(12);
@@ -186,7 +188,7 @@ function ExchangeBox({ label, currency, value, expr, problem, empty, active, onC
       className={cn("relative flex h-10 min-w-0 flex-1 flex-col items-end justify-center rounded-[12px] px-2 tabular-nums", active && "bg-card")}
       onClick={onClick}
     >
-      <span className={cn("text-[22px] leading-6", empty && "text-muted-foreground")}>{value}</span>
+      <span className={cn(small ? "text-base" : "text-[22px]", "leading-6", empty && "text-muted-foreground")}>{value}</span>
       <span className="flex h-4 max-w-full justify-end gap-1.5 text-xs leading-4 text-muted-foreground">
         <span className="shrink-0">{label} {currency}</span>
         {hasOperator(expr) && <span className="min-w-0 truncate">{expr}</span>}
@@ -222,13 +224,16 @@ function CurrencyButton({ currency, fixed, onClick }: { currency: Currency; fixe
  * 幣別清單：每一列是代碼和中文名稱，目前的幣別打勾。幣別不能自由選時（收入、台幣現金帳戶只能記台幣，
  * 外幣現金帳戶固定是帳戶的幣別）其他幣別變灰，最下面固定的一行說明原因；可以選時說明台幣金額怎麼來的。
  */
-function CurrencySheet({ open, onClose, currency, lock, onPick }: {
+function CurrencySheet({ open, onClose, currency, lock, epay, onPick }: {
   open: boolean;
   onClose: () => void;
   currency: Currency;
   lock: CurrencyLock | null;
+  /** 從台幣銀行帳戶用電子支付：外幣照 App 顯示的實際台幣金額記，不是估算。 */
+  epay: boolean;
   onPick: (currency: Currency) => void;
 }) {
+  const hint = epay ? "電子支付照 App 顯示的實際台幣金額記" : "外幣依交易日匯率估算台幣金額";
   return (
     <Sheet open={open} onClose={onClose} title="幣別">
       <ul className="-mt-3 flex flex-col">
@@ -254,7 +259,7 @@ function CurrencySheet({ open, onClose, currency, lock, onPick }: {
           );
         })}
       </ul>
-      <p className="h-5 truncate text-sm text-muted-foreground">{lock?.reason ?? "外幣依交易日匯率估算台幣金額"}</p>
+      <p className="h-5 truncate text-sm text-muted-foreground">{lock?.reason ?? hint}</p>
     </Sheet>
   );
 }
@@ -600,7 +605,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const suggestions = suggested && suggested.categoryId === categoryId ? suggested.data : null;
   const { expr } = entry;
   const isTransfer = kind === "transfer";
-  // 外幣可以從台幣銀行帳戶刷卡或轉帳（估算），或從外幣現金帳戶付（固定是帳戶的幣別）；不能自由選時用規則的幣別，
+  // 外幣可以從台幣銀行帳戶刷卡、轉帳（估算）或電子支付（照實記），或從外幣現金帳戶付（固定是帳戶的幣別）；不能自由選時用規則的幣別，
   // 換回可以選的帳戶時原本選的外幣還在。
   const paymentAccount = bootstrap?.paymentAccounts.find((a) => a.id === payment?.accountId);
   const lock = isTransfer ? null : currencyLock(kind, paymentAccount);
@@ -613,9 +618,13 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const foreignCash = lock?.fixed === true || moved;
   const entryCurrency: Currency = isTransfer ? transferIn : (lock?.currency ?? currency);
   const foreign = entryCurrency !== HOME_CURRENCY;
+  // 從台幣銀行帳戶用電子支付付外幣：原幣金額是 entry，App 顯示實際扣的台幣金額是 toEntry，照實記不估算。
+  const epay = kind === "expense" && payment?.method === "epay" && paymentAccount?.currency === HOME_CURRENCY;
+  const paid =
+    kind !== "transfer" && !!bootstrap && !!payment && entersHomeAmount(bootstrap.paymentAccounts, kind, payment, entryCurrency);
   const fxKey = `${entryCurrency} ${date}`;
   const rate = foreign && fxRate?.key === fxKey ? fxRate.rate : undefined;
-  const activeSide = exchange ? side : "from";
+  const activeSide = exchange || paid ? side : "from";
   // 外幣金額可以有兩位小數。
   const decimalsOf = (c: Currency) => (c === HOME_CURRENCY ? 0 : 2);
   const decimals = exchange ? decimalsOf(exchange.from) : foreign ? 2 : 0;
@@ -627,6 +636,9 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   // 算式還沒打完時（例如 87+），先顯示前面那段的結果。
   const shown = showLast ? entry.last : settle(dropTrailingOperator(expr), decimals).amount;
   const toShown = settle(dropTrailingOperator(toEntry.expr), toDecimals).amount;
+  // 電子支付付外幣的兩個框比較窄：任一邊超過 7 個字元時兩邊一起縮小。
+  const paidValues = [showAmount(shown, expr), showAmount(toShown, toEntry.expr)];
+  const paidSmall = paidValues.some((v) => v.length > 7);
   // 外幣現金付款：交易日之前的原幣餘額夠時用換匯成本，不夠或還沒換匯時用市場匯率估算（和伺服器一樣）。
   // 換匯成本是幣別的，同幣別的轉帳讀轉出帳戶的。
   const fxCostAccount = moved ? transfer?.fromAccountId : foreignCash ? paymentAccount?.id : undefined;
@@ -661,7 +673,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
   const transferIssue = bootstrap && transfer ? transferProblem(bootstrap.paymentAccounts, transfer) : null;
   const ready = isTransfer ? transfer !== null && transferIssue === null : category !== undefined && payment !== null;
-  const amountsReady = amount !== null && problem === null && (!exchange || (toAmount !== null && toProblem === null));
+  const amountsReady = amount !== null && problem === null && (!(exchange || paid) || (toAmount !== null && toProblem === null));
   const canSave = ready && amountsReady && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
 
@@ -725,6 +737,9 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     changeItem("");
     // 收入和支出的預設帳戶不同（上一筆收入存入的帳戶、上一筆支出的付款帳戶）。轉帳的帳戶另外記，切回來還在。
     if (bootstrap && next !== "transfer") setPayment(defaultPayment(bootstrap, next));
+    // 第二個金額框（兌換換到的、電子支付的台幣）屬於原本的分頁。
+    setToEntry({ expr: "", last: null });
+    setSide("from");
   };
 
   /** 送出的欄位：轉帳只有轉出、轉入帳戶（兌換另外有換到的金額），支出和收入有小類和付款帳戶。 */
@@ -735,7 +750,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       // 轉帳畫面沒有品項框；編輯時保留原本的品項。
       return { kind, ...common, item: item.trim(), ...transfer, toAmount: exchange ? toAmount : null };
     }
-    if (!category || !payment) return null;
+    if (!category || !payment || (paid && toAmount === null)) return null;
     return {
       kind,
       ...common,
@@ -746,6 +761,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       // 收入沒有付款方式。
       paymentMethod: kind === "expense" ? payment.method : null,
       currency: entryCurrency,
+      homeAmount: paid ? toAmount : null,
     };
   };
 
@@ -875,10 +891,11 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         className="-mx-4 flex shrink-0 flex-col gap-2 rounded-t-[24px] bg-secondary px-4 pt-4 pb-[calc(12px+env(safe-area-inset-bottom))]"
       >
         <div className="flex items-center gap-2 border-b border-rule pb-4">
+          {/* 電子支付付外幣有兩個金額框，第一列放不下小類圖示；選中的小類在圖示格和常用品項的第一張看得到。 */}
           {isTransfer ? (
             <TransferIcon className="bg-card" />
           ) : (
-            category && <CategoryIcon icon={category.icon} color={null} />
+            category && !paid && <CategoryIcon icon={category.icon} color={null} />
           )}
           {!isTransfer && <CurrencyButton currency={entryCurrency} fixed={foreignCash} onClick={() => setSheet("currency")} />}
           {exchange ? (
@@ -904,6 +921,31 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
                 onClick={() => setSide("to")}
               />
             </>
+          ) : paid ? (
+            <>
+              <ExchangeBox
+                label="原幣"
+                currency={entryCurrency}
+                value={paidValues[0]}
+                expr={expr}
+                problem={problem}
+                empty={expr === ""}
+                active={activeSide === "from"}
+                small={paidSmall}
+                onClick={() => setSide("from")}
+              />
+              <ExchangeBox
+                label="台幣"
+                currency={HOME_CURRENCY}
+                value={paidValues[1]}
+                expr={toEntry.expr}
+                problem={toProblem}
+                empty={toEntry.expr === ""}
+                active={activeSide === "to"}
+                small={paidSmall}
+                onClick={() => setSide("to")}
+              />
+            </>
           ) : (
             <AmountBox
               value={showAmount(shown, expr)}
@@ -917,7 +959,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           )}
           {!isTransfer && (
             <PaperInput
-              className="w-[30%] shrink-0"
+              className={cn("shrink-0", paid ? "w-1/4" : "w-[30%]")}
               placeholder={category?.name ?? "品項"}
               aria-label="品項"
               value={item}
@@ -1027,6 +1069,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         onClose={closeSheet}
         currency={entryCurrency}
         lock={lock}
+        epay={epay}
         onPick={(c) => {
           setCurrency(c);
           // 上次金額是台幣，換成外幣就不算數。

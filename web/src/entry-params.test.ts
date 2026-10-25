@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Bootstrap, Transaction } from "./api";
 import {
-  categoryChoices, choosePayment, defaultTransfer, editEntry, exchangeCurrencies, initialEntry, paymentChoices, paymentLabel,
-  suggestedPayment, transferCurrency, transferProblem,
+  categoryChoices, choosePayment, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry, paymentChoices,
+  paymentLabel, suggestedPayment, transferCurrency, transferProblem,
 } from "./entry-params";
 
 const accounts = [
@@ -44,11 +44,13 @@ describe("initialEntry", () => {
 
   it("method 合帳戶的規則時沿用", () => {
     expect(initialEntry("?account=郵局&method=transfer", bootstrap).payment).toEqual({ accountId: 2, method: "transfer" });
+    expect(initialEntry("?account=郵局&method=epay", bootstrap).payment).toEqual({ accountId: 2, method: "epay" });
   });
 
   it("帳戶和付款方式的組合不合規則時，付款方式改用帳戶允許的第一個", () => {
     expect(initialEntry("?account=現金&method=card", bootstrap).payment).toEqual({ accountId: 1, method: "cash" });
     expect(initialEntry("?account=郵局&method=cash", bootstrap).payment).toEqual({ accountId: 2, method: "card" });
+    expect(initialEntry("?account=現金&method=epay", bootstrap).payment).toEqual({ accountId: 1, method: "cash" });
   });
 
   it("kind=income 時用收入的預設帳戶", () => {
@@ -96,8 +98,27 @@ describe("choosePayment", () => {
 describe("paymentLabel", () => {
   it("銀行帳戶顯示帳戶和付款方式，現金帳戶只顯示帳戶名稱，收入顯示存入哪個帳戶", () => {
     expect(paymentLabel(accounts, "expense", { accountId: 3, method: "card" })).toBe("玉山綜存・刷卡");
+    expect(paymentLabel(accounts, "expense", { accountId: 3, method: "epay" })).toBe("玉山綜存・電子支付");
     expect(paymentLabel(accounts, "expense", { accountId: 1, method: "cash" })).toBe("現金");
     expect(paymentLabel(accounts, "income", { accountId: 2, method: "card" })).toBe("存入 郵局");
+  });
+});
+
+describe("entersHomeAmount", () => {
+  const jpyBank = { id: 4, name: "日圓活存", icon: null, currency: "JPY", isCash: false };
+  const all = [...accounts, jpyBank];
+
+  it("從台幣銀行帳戶用電子支付付外幣時，要輸入實際扣的台幣金額", () => {
+    expect(entersHomeAmount(all, "expense", { accountId: 3, method: "epay" }, "JPY")).toBe(true);
+  });
+
+  it.each([
+    ["刷卡付外幣（估算）", "expense", { accountId: 3, method: "card" }, "JPY"],
+    ["電子支付付台幣", "expense", { accountId: 3, method: "epay" }, "TWD"],
+    ["從外幣帳戶付（換匯成本）", "expense", { accountId: 4, method: "epay" }, "JPY"],
+    ["收入", "income", { accountId: 3, method: "epay" }, "JPY"],
+  ] as const)("%s不用", (_label, kind, payment, currency) => {
+    expect(entersHomeAmount(all, kind, payment, currency)).toBe(false);
   });
 });
 
@@ -131,6 +152,7 @@ describe("editEntry", () => {
     category: { id: 11, name: "午餐", icon: null, color: null },
     paymentAccount: { id: 2, name: "郵局" },
     paymentMethod: "card",
+    homeAmount: null,
     tags: [{ id: 1, name: "非必要" }],
     status: "pending",
     source: "web",
@@ -158,7 +180,19 @@ describe("editEntry", () => {
   it("外幣交易帶入原幣金額和幣別", () => {
     const ramen = { ...tx, amount: 38, isEstimate: true, foreign: { currency: "JPY" as const, amount: 180, rate: 0.2134 } };
 
-    expect(editEntry(ramen, bootstrap)).toMatchObject({ expr: "180", currency: "JPY" });
+    expect(editEntry(ramen, bootstrap)).toMatchObject({ expr: "180", currency: "JPY", toExpr: "" });
+  });
+
+  it("電子支付付外幣時，toExpr 帶入實際扣的台幣金額", () => {
+    const paid = {
+      ...tx,
+      amount: 220,
+      paymentMethod: "epay" as const,
+      homeAmount: 220,
+      foreign: { currency: "JPY" as const, amount: 1000, rate: 0.22 },
+    };
+
+    expect(editEntry(paid, bootstrap)).toMatchObject({ expr: "1000", toExpr: "220", currency: "JPY", payment: { method: "epay" } });
   });
 
   it("品項就是小類名時（沒填品項）留空，常用品項列的小類名才是選中的", () => {
