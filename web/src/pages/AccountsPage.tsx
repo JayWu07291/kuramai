@@ -2,9 +2,9 @@ import { RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankLine, RiWallet3Li
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { Navigate } from "../App";
-import { formatBalance, parseOpeningAmount } from "../accounts";
+import { cashCountHint, formatBalance, parseCashAmount, parseOpeningAmount } from "../accounts";
 import {
-  type AccountBalance, createPaymentAccount, fetchBalances, setOpeningBalance, updatePaymentAccount,
+  type AccountBalance, countCash, createPaymentAccount, fetchBalances, setOpeningBalance, updatePaymentAccount,
 } from "../api";
 import { formatDate, today } from "../dates";
 import { sync } from "../offline";
@@ -127,11 +127,19 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
   );
 }
 
-/** 帳戶設定：改名、期初餘額和切換日、封存。 */
-function AccountSheet({ account, onClose, onSaved }: {
+/** 白紙底、44px 高的面板按鈕（盤點現金、封存）。 */
+const SHEET_BUTTON = "h-11 rounded-[12px] bg-card text-sm font-normal hover:bg-card";
+
+/** 能做現金盤點的帳戶：沒有封存的台幣現金帳戶（外幣現金的盤點在 #14 做）。 */
+const canCountCash = (account: AccountBalance | null) =>
+  account !== null && account.isCash && account.currency === "TWD" && !account.archived;
+
+/** 帳戶設定：改名、期初餘額和切換日、封存；台幣現金帳戶還能打開現金盤點。 */
+function AccountSheet({ account, onClose, onSaved, onCountCash }: {
   account: AccountBalance | null;
   onClose: () => void;
   onSaved: () => void;
+  onCountCash: () => void;
 }) {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -206,10 +214,15 @@ function AccountSheet({ account, onClose, onSaved }: {
           {amountProblem ?? "切換日當天的起始餘額，取自前一期月對帳單的期末餘額"}
         </p>
       </form>
+      {canCountCash(account) && (
+        <Button variant="ghost" disabled={busy} className={SHEET_BUTTON} onClick={onCountCash}>
+          盤點現金
+        </Button>
+      )}
       <Button
         variant="ghost"
         disabled={busy}
-        className={`h-11 rounded-[12px] bg-card text-sm font-normal hover:bg-card ${account?.archived ? "" : "text-destructive"}`}
+        className={`${SHEET_BUTTON} ${account?.archived ? "" : "text-destructive"}`}
         onClick={toggleArchived}
       >
         {account?.archived ? "取消封存" : "封存這個帳戶"}
@@ -221,11 +234,119 @@ function AccountSheet({ account, onClose, onSaved }: {
   );
 }
 
+type CashPreview = { key: string; bookBalance: number; difference: number };
+
+/**
+ * 現金盤點：輸入錢包裡實際的金額，先預覽帳上餘額和差額（dryRun），按「記入」才寫入。
+ * 差額記成「未記錄的現金支出」，計入月支出；差額為 0 時不用記入。
+ */
+function CashCountSheet({ account, onClose, onSaved }: {
+  account: AccountBalance | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(today());
+  const [preview, setPreview] = useState<CashPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [busy, run] = useSubmit(onSaved, onClose);
+
+  useEffect(() => {
+    if (!account) return;
+    setAmount("");
+    setDate(today());
+    setPreview(null);
+  }, [account]);
+
+  const actual = parseCashAmount(amount);
+  const key = `${account?.id}|${actual}|${date}`;
+
+  // 停止輸入 300ms 後預覽；比較慢回來的舊預覽不蓋掉新的。
+  useEffect(() => {
+    setPreviewError(null);
+    if (!account || actual === null) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      countCash(account.id, actual, date, true)
+        .then((r) => !stale && setPreview({ key, bookBalance: r.bookBalance, difference: r.difference }))
+        .catch((err: Error) => !stale && setPreviewError(err.message));
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [account, actual, date, key]);
+
+  // 金額改了、預覽還沒回來時，仍顯示上一次的數字，面板不會跳動；但不能記入。
+  const current = preview?.key === key ? preview : null;
+  const amountProblem = amount.trim() !== "" && actual === null ? "實際金額必須是大於等於 0 的整數" : null;
+  const problem = amountProblem ?? previewError;
+  const shown = actual === null ? null : preview;
+
+  const submit = () => {
+    if (!account || actual === null || !current) return;
+    void run(async () => {
+      const { difference } = await countCash(account.id, actual, date, false);
+      return difference === 0 ? "錢包和帳上一樣，沒有記入" : `記下 ${formatBalance(difference)} 元的未記錄的現金支出`;
+    });
+  };
+
+  return (
+    <Sheet
+      open={account !== null}
+      onClose={onClose}
+      title={`盤點${account?.name ?? "現金"}`}
+      action={
+        current?.difference === 0 ? (
+          <SheetAction onClick={onClose}>完成</SheetAction>
+        ) : (
+          <SheetAction onClick={submit} disabled={busy || !current}>記入</SheetAction>
+        )
+      }
+    >
+      <div className="flex gap-3">
+        <Field label="錢包裡的現金">
+          <PaperInput
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            inputMode="numeric"
+            placeholder="0"
+            aria-invalid={amountProblem !== null}
+            className="tabular-nums"
+          />
+        </Field>
+        <Field label="盤點日">
+          <PaperInput type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+        </Field>
+      </div>
+      <PaperCard>
+        <dl>
+          <div className="flex h-11 items-center justify-between border-b">
+            <dt className="text-sm text-muted-foreground">帳上餘額</dt>
+            <dd className="text-base tabular-nums">{shown ? formatBalance(shown.bookBalance) : "—"}</dd>
+          </div>
+          <div className="flex h-11 items-center justify-between">
+            <dt className="text-sm text-muted-foreground">未記錄的現金支出</dt>
+            <dd className={`text-base tabular-nums ${shown && shown.difference !== 0 ? "text-expense" : ""}`}>
+              {shown ? formatBalance(shown.difference) : "—"}
+            </dd>
+          </div>
+        </dl>
+      </PaperCard>
+      {/* 固定一行的高度：說明換成錯誤時面板不會變高。 */}
+      <p className={`h-4 truncate text-xs leading-4 ${problem ? "text-destructive" : "text-muted-foreground"}`}>
+        {problem ?? cashCountHint(shown ? shown.difference : null)}
+      </p>
+    </Sheet>
+  );
+}
+
 export function AccountsPage({ navigate }: { navigate: Navigate }) {
   const [accounts, setAccounts] = useState<AccountBalance[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<AccountBalance | null>(null);
+  const [counting, setCounting] = useState<AccountBalance | null>(null);
 
   // 先顯示上次載入過的快取（離線時也看得到），再向 API 更新。
   const load = useCallback(() => {
@@ -273,7 +394,16 @@ export function AccountsPage({ navigate }: { navigate: Navigate }) {
       )}
 
       <NewAccountSheet open={adding} onClose={() => setAdding(false)} onSaved={load} />
-      <AccountSheet account={editing} onClose={() => setEditing(null)} onSaved={load} />
+      <AccountSheet
+        account={editing}
+        onClose={() => setEditing(null)}
+        onSaved={load}
+        onCountCash={() => {
+          setCounting(editing);
+          setEditing(null);
+        }}
+      />
+      <CashCountSheet account={counting} onClose={() => setCounting(null)} onSaved={load} />
     </main>
   );
 }
