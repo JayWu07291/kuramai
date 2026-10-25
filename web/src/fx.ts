@@ -1,9 +1,13 @@
-// 記帳頁的外幣估算（GLOSSARY「估算金額」）：規則和 Worker 一樣，估算的算法也共用。
+// 記帳頁的外幣估算（GLOSSARY「估算金額」）和換匯成本（GLOSSARY「換匯成本」）：規則和 Worker 一樣，算法也共用。
 import type { CategoryKind, PaymentAccount } from "./api";
-import { estimate, HOME_CURRENCY } from "../../worker/src/currency";
+import { type Currency, estimate, HOME_CURRENCY } from "../../worker/src/currency";
+import type { FxState } from "../../worker/src/fx-cost";
 
 /** 金額框和列表的金額：千分位，外幣最多兩位小數，不補 .00。 */
 export const formatAmount = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/** 匯率和換匯成本：最多四位小數，韓元這種一單位不到 0.1 台幣的才看得出差別。 */
+export const formatRate = (rate: number) => rate.toLocaleString("en-US", { maximumFractionDigits: 4 });
 
 /**
  * 金額框下面那行的估算：「≈ NT$38・估算」。rate 是 undefined 時匯率還在讀；
@@ -16,14 +20,50 @@ export function estimateCaption(amount: number | null, rate: number | null | und
   return `≈ NT$${formatAmount(estimate(amount, rate))}・估算`;
 }
 
+/** 幣別不能自由選：只能是 currency。fixed 是外幣現金帳戶，幣別固定成帳戶的幣別（按鈕畫虛線）。 */
+export type CurrencyLock = { currency: Currency; reason: string; fixed: boolean };
+
 /**
- * 不能選外幣的原因；可以選時是 null。外幣只能是從台幣銀行帳戶刷卡或轉帳的支出，
- * 用外幣現金付的交易沒有估算金額（外幣現金帳戶在 #15 做）。
+ * 幣別的規則；可以自由選時是 null。外幣只能從台幣銀行帳戶刷卡或轉帳（估算金額），
+ * 或從外幣現金帳戶付（幣別固定是帳戶的幣別，依換匯成本計算）；收入和台幣現金帳戶只能記台幣。
  */
-export function currencyLock(kind: CategoryKind, account: PaymentAccount | undefined): string | null {
-  if (kind === "income") return "收入只能記台幣";
+export function currencyLock(kind: CategoryKind, account: PaymentAccount | undefined): CurrencyLock | null {
+  if (kind === "income") return { currency: HOME_CURRENCY, reason: "收入只能記台幣", fixed: false };
   if (!account) return null;
-  if (account.currency !== HOME_CURRENCY) return "外幣帳戶只能記帳戶的幣別";
-  if (account.isCash) return "現金帳戶只能記台幣";
+  if (account.currency !== HOME_CURRENCY) {
+    const currency = account.currency as Currency;
+    return { currency, reason: `付款帳戶是${account.name}，幣別固定為 ${currency}`, fixed: true };
+  }
+  if (account.isCash) return { currency: HOME_CURRENCY, reason: "現金帳戶只能記台幣", fixed: false };
   return null;
+}
+
+/** 外幣現金付款用的匯率：rate 是 undefined 時還在讀，null 時讀不到；isEstimate 是改用市場匯率。 */
+export type FxCostValue = { rate: number | null | undefined; isEstimate: boolean };
+
+/**
+ * 外幣現金付款的匯率，和伺服器的規則一樣：交易日之前的原幣餘額夠付時用換匯成本，
+ * 不夠或還沒換匯時改用市場匯率估算。cost 是 undefined 時換匯成本還在讀，null 時讀不到（離線）。
+ */
+export function fxCostValue(amount: number, cost: FxState | null | undefined, market: number | null | undefined): FxCostValue {
+  if (cost === undefined) return { rate: undefined, isEstimate: false };
+  if (cost === null) return { rate: null, isEstimate: false };
+  if (cost.rate !== null && amount <= cost.balance) return { rate: cost.rate, isEstimate: false };
+  return { rate: market, isEstimate: true };
+}
+
+/** 外幣現金付款時金額框下面那行：「≈ NT$2,504・換匯成本」；改用市場匯率時和刷卡一樣寫估算。 */
+export function fxCostCaption(amount: number | null, value: FxCostValue): string {
+  if (amount === null) return "";
+  if (value.isEstimate) return estimateCaption(amount, value.rate);
+  if (value.rate === undefined) return "≈ NT$…・換匯成本";
+  if (value.rate === null) return "台幣金額存檔後算出";
+  return `≈ NT$${formatAmount(estimate(amount, value.rate))}・換匯成本`;
+}
+
+/** 兌換時常用品項那一列的匯率：1 單位外幣換了多少台幣，台幣在付出或換到哪一邊都一樣。 */
+export function exchangeRateCaption(from: Currency, to: Currency, fromAmount: number | null, toAmount: number | null): string {
+  if (fromAmount === null || toAmount === null) return "輸入付出和換到的金額，算出匯率";
+  const [foreign, home, foreignAmount] = from === HOME_CURRENCY ? [to, fromAmount, toAmount] : [from, toAmount, fromAmount];
+  return `1 ${foreign} = ${formatRate(home / foreignAmount)} ${HOME_CURRENCY}`;
 }

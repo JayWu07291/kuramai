@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencyLock, estimateCaption, formatAmount } from "./fx";
+import { currencyLock, estimateCaption, exchangeRateCaption, formatAmount, fxCostCaption, fxCostValue } from "./fx";
 
 const cash = { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true };
 const bank = { id: 2, name: "玉山綜存", icon: null, currency: "TWD", isCash: false };
@@ -36,15 +36,69 @@ describe("currencyLock", () => {
     expect(currencyLock("expense", bank)).toBeNull();
   });
 
-  it("現金帳戶只能記台幣（外幣現金沒有估算金額）", () => {
-    expect(currencyLock("expense", cash)).toBe("現金帳戶只能記台幣");
+  it("台幣現金帳戶只能記台幣", () => {
+    expect(currencyLock("expense", cash)).toEqual({ currency: "TWD", reason: "現金帳戶只能記台幣", fixed: false });
   });
 
   it("收入只能記台幣", () => {
-    expect(currencyLock("income", bank)).toBe("收入只能記台幣");
+    expect(currencyLock("income", bank)).toEqual({ currency: "TWD", reason: "收入只能記台幣", fixed: false });
   });
 
-  it("外幣帳戶也不能估算", () => {
-    expect(currencyLock("expense", { ...bank, currency: "JPY" })).toBe("外幣帳戶只能記帳戶的幣別");
+  it("付款帳戶是外幣現金時，幣別鎖定成帳戶的幣別", () => {
+    const jpy = { ...cash, name: "現金（JPY）", currency: "JPY" };
+
+    expect(currencyLock("expense", jpy)).toEqual({ currency: "JPY", reason: "付款帳戶是現金（JPY），幣別固定為 JPY", fixed: true });
+  });
+});
+
+describe("fxCostValue", () => {
+  const cost = { balance: 50000, rate: 0.29 };
+
+  it("原幣餘額夠時用換匯成本，不是估算", () => {
+    expect(fxCostValue(1000, cost, 0.2134)).toEqual({ rate: 0.29, isEstimate: false });
+    expect(fxCostValue(50000, cost, 0.2134)).toEqual({ rate: 0.29, isEstimate: false });
+  });
+
+  it("原幣餘額不夠或還沒換匯時用市場匯率估算", () => {
+    expect(fxCostValue(50001, cost, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true });
+    expect(fxCostValue(1000, { balance: 0, rate: null }, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true });
+  });
+
+  it("換匯成本還在讀或讀不到時，rate 分別是 undefined 和 null", () => {
+    expect(fxCostValue(1000, undefined, 0.2134)).toEqual({ rate: undefined, isEstimate: false });
+    expect(fxCostValue(1000, null, 0.2134)).toEqual({ rate: null, isEstimate: false });
+  });
+});
+
+describe("fxCostCaption", () => {
+  it("依換匯成本寫成「≈ NT$2,504・換匯成本」", () => {
+    expect(fxCostCaption(8634, { rate: 0.29, isEstimate: false })).toBe("≈ NT$2,504・換匯成本");
+  });
+
+  it("改用市場匯率時和刷卡一樣寫估算", () => {
+    expect(fxCostCaption(1000, { rate: 0.2134, isEstimate: true })).toBe("≈ NT$213・估算");
+  });
+
+  it("換匯成本還在讀、讀不到，或還沒有金額", () => {
+    expect(fxCostCaption(1000, { rate: undefined, isEstimate: false })).toBe("≈ NT$…・換匯成本");
+    expect(fxCostCaption(1000, { rate: null, isEstimate: false })).toBe("台幣金額存檔後算出");
+    expect(fxCostCaption(null, { rate: 0.29, isEstimate: false })).toBe("");
+  });
+});
+
+describe("exchangeRateCaption", () => {
+  it("寫成 1 單位外幣換多少台幣，台幣在哪一邊都一樣", () => {
+    expect(exchangeRateCaption("TWD", "JPY", 14500, 50000)).toBe("1 JPY = 0.29 TWD");
+    expect(exchangeRateCaption("JPY", "TWD", 10000, 2700)).toBe("1 JPY = 0.27 TWD");
+  });
+
+  it("匯率最多四位小數", () => {
+    expect(exchangeRateCaption("TWD", "JPY", 1000, 3333)).toBe("1 JPY = 0.3 TWD");
+    expect(exchangeRateCaption("TWD", "USD", 3249, 100)).toBe("1 USD = 32.49 TWD");
+    expect(exchangeRateCaption("TWD", "KRW", 2390, 100000)).toBe("1 KRW = 0.0239 TWD");
+  });
+
+  it("兩邊的金額還沒都輸入時說明要輸入什麼", () => {
+    expect(exchangeRateCaption("TWD", "JPY", 14500, null)).toBe("輸入付出和換到的金額，算出匯率");
   });
 });

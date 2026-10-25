@@ -1,5 +1,5 @@
 import type { Category } from "../../worker/src/accounts";
-import { estimate, HOME_CURRENCY } from "../../worker/src/currency";
+import { type Currency, estimate, HOME_CURRENCY } from "../../worker/src/currency";
 import type { MonthlySummary } from "../../worker/src/summary";
 import type { Tag } from "../../worker/src/tags";
 import type { NewTransaction, Transaction } from "../../worker/src/transactions";
@@ -48,16 +48,17 @@ export function editedPreview(original: Transaction, edited: Transaction): Trans
 
 /**
  * 還在排隊的新交易，在伺服器回傳之前先顯示的樣子；新交易在伺服器上也是未對帳。
- * 帳戶名稱從 accounts 找；支出和收入一定要有 category。外幣支出用記帳頁抓到的 rate 估算，
- * 沒抓到時估算金額先留空，和伺服器一樣。
+ * 帳戶名稱和幣別從 accounts 找；支出和收入一定要有 category。外幣支出用記帳頁抓到的 rate 換算
+ * （刷卡是市場匯率的估算；外幣現金是換匯成本，isEstimate 是 false），沒抓到時台幣金額先留空，和伺服器一樣。
  */
 export function previewOf(
   body: NewTransaction,
-  { category, accounts, tags, rate = null }: {
+  { category, accounts, tags, rate = null, isEstimate = true }: {
     category?: Category;
-    accounts: { id: number; name: string }[];
+    accounts: { id: number; name: string; currency?: string }[];
     tags: Tag[];
     rate?: number | null;
+    isEstimate?: boolean;
   },
   now: string,
 ): Transaction {
@@ -75,7 +76,14 @@ export function previewOf(
     updatedAt: now,
   };
   if (body.kind === "transfer") {
-    return { ...base, kind: body.kind, amount: body.amount, fromAccount: account(body.fromAccountId), toAccount: account(body.toAccountId) };
+    const common = { ...base, kind: body.kind, fromAccount: account(body.fromAccountId), toAccount: account(body.toAccountId) };
+    if (body.toAmount === null) return { ...common, amount: body.amount, exchange: null };
+    // 兌換：台幣金額是台幣那一邊的金額。
+    const currencyOf = (id: number) => (accounts.find((a) => a.id === id)?.currency ?? HOME_CURRENCY) as Currency;
+    const from = { currency: currencyOf(body.fromAccountId), amount: body.amount };
+    const to = { currency: currencyOf(body.toAccountId), amount: body.toAmount };
+    const [home, foreign] = from.currency === HOME_CURRENCY ? [from, to] : [to, from];
+    return { ...common, amount: home.amount, exchange: { from, to, rate: home.amount / foreign.amount } };
   }
   if (!category) throw new Error("支出和收入的預覽需要小類");
   if (body.paymentAccountId === null) throw new Error("預覽需要付款帳戶");
@@ -84,7 +92,7 @@ export function previewOf(
     ...base,
     kind: body.kind,
     amount: foreign ? (rate === null ? null : estimate(body.amount, rate)) : body.amount,
-    isEstimate: foreign !== null,
+    isEstimate: foreign !== null && isEstimate,
     foreign,
     category: { id: category.id, name: category.name, icon: category.icon, color: category.color },
     paymentAccount: account(body.paymentAccountId),

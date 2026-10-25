@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cashCountHint, formatBalance, parseCashAmount, parseOpeningAmount } from "./accounts";
+import { cashCountHint, foreignDetail, formatBalance, formatForeign, parseCashAmount, parseOpeningAmount } from "./accounts";
 
 describe("parseOpeningAmount", () => {
   it.each([
@@ -40,6 +40,26 @@ describe("parseCashAmount", () => {
   it.each(["", "-100", "−100", "1.5", "abc"])("「%s」不是錢包裡的金額", (text) => {
     expect(parseCashAmount(text)).toBeNull();
   });
+
+  it("外幣可以有兩位小數", () => {
+    expect(parseCashAmount("1,234.5", 2)).toBe(1234.5);
+    expect(parseCashAmount("9.99", 2)).toBe(9.99);
+    expect(parseCashAmount("9.999", 2)).toBeNull();
+  });
+});
+
+describe("外幣帳戶", () => {
+  it("原幣餘額寫幣別代碼", () => {
+    expect(formatForeign("JPY", 49000)).toBe("JPY 49,000");
+    expect(formatForeign("USD", -12.5)).toBe("USD −12.5");
+  });
+
+  it("帳戶列的第二行是換匯成本", () => {
+    expect(foreignDetail({ amount: 49000, rate: 0.29 }, 14210)).toBe("換匯成本 0.29");
+    expect(foreignDetail({ amount: 0, rate: null }, 0)).toBe("還沒換匯");
+    // 換回台幣時用市場匯率估算過，原幣歸零後還剩一點台幣成本。
+    expect(foreignDetail({ amount: 0, rate: null }, 12)).toBe("沒有換匯成本");
+  });
 });
 
 describe("cashCountHint", () => {
@@ -50,5 +70,11 @@ describe("cashCountHint", () => {
     [0, "錢包和帳上一樣，不用記入"],
   ])("差額 %s：「%s」", (difference, expected) => {
     expect(cashCountHint(difference)).toBe(expected);
+  });
+
+  it("外幣現金的差額寫幣別，記入的是換算後的台幣", () => {
+    expect(cashCountHint(1000, { currency: "JPY", homeDifference: 290 })).toBe("錢包比帳上少 1,000 JPY，記成 290 元的未記錄的現金支出");
+    expect(cashCountHint(-500, { currency: "JPY", homeDifference: -145 })).toBe("錢包比帳上多 500 JPY，記成 −145 元的未記錄的現金支出");
+    expect(cashCountHint(1000, { currency: "JPY", homeDifference: null })).toBe("錢包比帳上少 1,000 JPY，台幣金額之後補上");
   });
 });
