@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import { loadBootstrap } from "./accounts";
+import { countCash } from "./cash-count";
 import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
@@ -13,7 +14,7 @@ import {
   createTransaction, deleteTransaction, listTransactionsOfMonth, requireTransaction, updateTransaction,
 } from "./transactions";
 import {
-  parseAccountId, parseAccountPatch, parseCategoryPatch, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
+  parseAccountId, parseAccountPatch, parseCashCount, parseCategoryPatch, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
   parseNewTransaction, parseOpeningBalance, parsePaymentAccountPatch, parseSuggestionQuery, parseTransactionDelete,
   parseTransactionPatch,
 } from "./validation";
@@ -56,6 +57,16 @@ const app = new Hono<{ Bindings: Bindings }>()
     validator("param", (param) => parseAccountId(param)),
     validator("json", (body) => parseOpeningBalance(body)),
     async (c) => c.json(await setOpeningBalance(c.env.DB, c.req.valid("param").id, c.req.valid("json"))),
+  )
+  // 現金盤點：dryRun 只預覽；差額不是 0 時記下一筆交易，回傳 201。
+  .post(
+    "/accounts/:id/cash-count",
+    validator("param", (param) => parseAccountId(param)),
+    validator("json", (body) => parseCashCount(body)),
+    async (c) => {
+      const result = await countCash(c.env.DB, c.req.valid("param").id, c.req.valid("json"));
+      return c.json(result, result.transactionId ? 201 : 200);
+    },
   )
   .get(
     "/transactions",

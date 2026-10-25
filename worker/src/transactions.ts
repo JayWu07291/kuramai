@@ -12,6 +12,12 @@ export type CategoryKind = "expense" | "income";
 /** 期初餘額交易的 kind。它不是支出、收入或轉帳，不出現在交易列表，也不計入月支出和月收入。 */
 export const OPENING_BALANCE_KIND = "opening_balance";
 
+/**
+ * 現金盤點交易的 kind：差額記在「未記錄的現金支出」，計入月支出，但不是使用者記的支出，
+ * 不出現在交易列表，也不能從交易的 API 修改或刪除。
+ */
+export const CASH_COUNT_KIND = "cash_count";
+
 /** 轉帳在使用者自己的兩個付款帳戶之間移動，不算支出也不算收入（GLOSSARY「轉帳」）。 */
 export type Kind = CategoryKind | "transfer";
 
@@ -100,7 +106,7 @@ type Row = {
 
 /**
  * 依條件讀出交易（含分錄和標籤），排序為交易日由新到舊、同一天依建立時間由新到舊。
- * 期初餘額交易不是支出、收入或轉帳，不列出，也不能從交易的 API 修改或刪除。
+ * 期初餘額和現金盤點交易不是支出、收入或轉帳，不列出，也不能從交易的 API 修改或刪除。
  */
 async function queryTransactions(db: D1Database, where: string, ...binds: unknown[]): Promise<Transaction[]> {
   const { results } = await db
@@ -113,7 +119,7 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
        FROM transactions t
        JOIN postings p ON p.tx_id = t.id
        JOIN accounts a ON a.id = p.account_id
-       WHERE t.deleted_at IS NULL AND t.kind <> '${OPENING_BALANCE_KIND}' AND ${where}
+       WHERE t.deleted_at IS NULL AND t.kind NOT IN ('${OPENING_BALANCE_KIND}', '${CASH_COUNT_KIND}') AND ${where}
        ORDER BY t.date DESC, t.created_at DESC, t.id, p.id`,
     )
     .bind(...binds)
