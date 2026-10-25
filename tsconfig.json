@@ -2,7 +2,6 @@
 {
   "files": [],
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": { "@/*": ["./web/src/*"] }
   }
 }
