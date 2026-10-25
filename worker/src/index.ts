@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
+import { requireAccess } from "./access";
 import { loadBootstrap } from "./accounts";
 import { countCash } from "./cash-count";
 import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
@@ -23,6 +24,8 @@ import {
 
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
+  // 每個 API 都要通過 Access 登入驗證，找不到的路徑也一樣。
+  .use(requireAccess)
   .get("/bootstrap", async (c) => c.json(await loadBootstrap(c.env.DB)))
   .get("/accounts/balances", async (c) => {
     await fillPendingEstimates(c.env.DB);
