@@ -112,9 +112,11 @@ describe("PATCH /api/accounts/:id（小類）", () => {
   it("新增的小類排在系統小類之前，系統小類一直排在最後", async () => {
     const created = await newCategory("其他");
 
+    // 其他底下有「匯兌損益」和「未記錄的現金支出」兩個系統小類。
     const grid = await gridOf("其他");
-    expect(grid.at(-1)).toMatchObject({ isSystem: true });
-    expect(grid.at(-2).id).toBe(created.id);
+    const firstSystem = grid.findIndex((c: any) => c.isSystem);
+    expect(grid.slice(firstSystem).every((c: any) => c.isSystem)).toBe(true);
+    expect(grid[firstSystem - 1].id).toBe(created.id);
   });
 
   it("搬到別的大類後排在新大類的最後，舊交易照常顯示，彙總也正確", async () => {

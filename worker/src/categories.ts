@@ -21,7 +21,7 @@ export type CategoryPatch = {
 
 export const fixedGroup = () => new ApiError(403, "FIXED_GROUP", "大類是固定的，不能新增、修改或刪除");
 export const systemCategory = () =>
-  new ApiError(403, "SYSTEM_CATEGORY", "「未記錄的現金支出」是系統小類，現金盤點的差額記在這裡，不能封存或刪除");
+  new ApiError(403, "SYSTEM_CATEGORY", "系統小類記的是現金盤點和兌換的差額，不能封存或刪除");
 
 /** 使用頻率的期間：最近 90 天（依交易日）。 */
 const USAGE_DAYS = 90;

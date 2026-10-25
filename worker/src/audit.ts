@@ -6,7 +6,10 @@ import type { Source } from "./transactions";
  */
 export type AuditSnapshot = Record<string, string | number | number[] | null>;
 
-export type AuditReason = "新增" | "修改" | "刪除";
+export type AuditReason = "新增" | "修改" | "刪除" | "換匯成本重算";
+
+/** 操作者：記帳的裝置；補算估算金額時順便重算換匯成本的是系統。 */
+export type AuditActor = Source | "system";
 
 /**
  * 寫入稽核紀錄的語句：before 和 after 不同的欄位各一列，新增時 before 是 null。
@@ -18,7 +21,7 @@ export function auditChanges(
   before: AuditSnapshot | null,
   after: AuditSnapshot,
   reason: AuditReason,
-  actor: Source,
+  actor: AuditActor,
   at: string,
 ): D1PreparedStatement[] {
   return Object.keys(after)
@@ -34,7 +37,7 @@ export function auditRow(
   oldValue: string | null,
   newValue: string | null,
   reason: AuditReason,
-  actor: Source,
+  actor: AuditActor,
   at: string,
 ): D1PreparedStatement {
   return db

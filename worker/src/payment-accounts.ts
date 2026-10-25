@@ -1,24 +1,32 @@
 import type { PaymentAccount } from "./accounts";
 import { auditChanges } from "./audit";
-import { ApiError } from "./errors";
+import { type Currency, HOME_CURRENCY } from "./currency";
+import { ApiError, validationError } from "./errors";
+import { planRevaluation } from "./fx-cost";
 import { assertBalanced, type Posting } from "./postings";
-import { OPENING_BALANCE_KIND, type Source } from "./transactions";
+import { FX_RETRIES, isGuardFailure, OPENING_BALANCE_KIND, type Source } from "./transactions";
 
 /** 帳戶頁的一列：付款帳戶和它的餘額。 */
 export type AccountBalance = PaymentAccount & {
   archived: boolean;
-  /** 期初餘額加上切換日當天和之後的分錄；沒設期初餘額時是所有分錄的加總。 */
+  /** 期初餘額加上切換日當天和之後的分錄；沒設期初餘額時是所有分錄的加總。外幣帳戶是台幣成本。 */
   balance: number;
-  /** 期初餘額和切換日（期初餘額交易的交易日）。 */
-  openingBalance: { amount: number; date: string } | null;
+  /** 期初餘額和切換日（期初餘額交易的交易日）。外幣帳戶的 origAmount 是期初的原幣金額，台幣帳戶是 null。 */
+  openingBalance: { amount: number; origAmount: number | null; date: string } | null;
+  /**
+   * 外幣帳戶的原幣餘額（原幣金額的加總，和 balance 同一段期間）和換匯成本（台幣成本 ÷ 原幣餘額）；
+   * 原幣餘額不是正的時沒有換匯成本。台幣帳戶是 null。
+   */
+  foreign: { amount: number; rate: number | null } | null;
 };
 
-/** 新增的付款帳戶都是台幣；外幣帳戶要記原幣餘額和換匯成本，在外幣現金的 ticket 做。 */
-export type NewPaymentAccount = { name: string; isCash: boolean };
+/** 新增付款帳戶；幣別建立後不能修改，外幣帳戶只能是現金帳戶。 */
+export type NewPaymentAccount = { name: string; isCash: boolean; currency: Currency };
 
 export type PaymentAccountPatch = { name?: string; archived?: boolean };
 
-export type OpeningBalanceInput = { amount: number; date: string; source: Source };
+/** amount 是台幣金額；外幣帳戶另外帶原幣金額 origAmount，amount 是它的台幣成本。 */
+export type OpeningBalanceInput = { amount: number; origAmount: number | null; date: string; source: Source };
 
 type BalanceRow = {
   id: number;
@@ -28,13 +36,15 @@ type BalanceRow = {
   is_cash: number;
   archived_at: string | null;
   balance: number;
+  orig_balance: number;
   opening_amount: number | null;
+  opening_orig: number | null;
   opening_date: string | null;
 };
 
 /** 每個付款帳戶的期初餘額交易：期初餘額記在付款帳戶那一邊的分錄上。 */
 const OPENING = `
-  SELECT t.date, p.account_id, p.amount
+  SELECT t.date, p.account_id, p.amount, p.orig_amount
   FROM transactions t
   JOIN postings p ON p.tx_id = t.id
   JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
@@ -49,32 +59,45 @@ async function queryBalances(
 ): Promise<AccountBalance[]> {
   const { results } = await db
     .prepare(
-      `WITH opening AS (${OPENING})
+      `WITH opening AS (${OPENING}),
+       sums AS (
+         SELECT p.account_id, SUM(p.amount) AS balance, SUM(p.orig_amount) AS orig_balance
+         FROM postings p
+         JOIN transactions t ON t.id = p.tx_id
+         LEFT JOIN opening o ON o.account_id = p.account_id
+         WHERE t.deleted_at IS NULL AND (o.date IS NULL OR t.date >= o.date) AND (?1 IS NULL OR t.date <= ?1)
+         GROUP BY p.account_id
+       )
        SELECT a.id, a.name, a.icon, a.currency, a.is_cash, a.archived_at,
-              o.amount AS opening_amount, o.date AS opening_date,
-              COALESCE((
-                SELECT SUM(p.amount) FROM postings p
-                JOIN transactions t ON t.id = p.tx_id
-                WHERE p.account_id = a.id AND t.deleted_at IS NULL AND (o.date IS NULL OR t.date >= o.date)
-                  AND (?1 IS NULL OR t.date <= ?1)
-              ), 0) AS balance
+              o.amount AS opening_amount, o.orig_amount AS opening_orig, o.date AS opening_date,
+              COALESCE(s.balance, 0) AS balance, COALESCE(s.orig_balance, 0) AS orig_balance
        FROM accounts a
        LEFT JOIN opening o ON o.account_id = a.id
+       LEFT JOIN sums s ON s.account_id = a.id
        WHERE a.type = 'asset' AND ${where}
        ORDER BY a.archived_at IS NOT NULL, a.sort_order, a.id`,
     )
     .bind(until, ...binds)
     .all<BalanceRow>();
-  return results.map((r) => ({
-    id: r.id,
-    name: r.name,
-    icon: r.icon,
-    currency: r.currency,
-    isCash: r.is_cash === 1,
-    archived: r.archived_at !== null,
-    balance: r.balance,
-    openingBalance: r.opening_date === null ? null : { amount: r.opening_amount ?? 0, date: r.opening_date },
-  }));
+  return results.map((r) => {
+    const foreign = r.currency !== HOME_CURRENCY;
+    // 美元有兩位小數，加總後消掉浮點誤差。
+    const origBalance = Math.round(r.orig_balance * 100) / 100;
+    return {
+      id: r.id,
+      name: r.name,
+      icon: r.icon,
+      currency: r.currency,
+      isCash: r.is_cash === 1,
+      archived: r.archived_at !== null,
+      balance: r.balance,
+      openingBalance:
+        r.opening_date === null
+          ? null
+          : { amount: r.opening_amount ?? 0, origAmount: foreign ? (r.opening_orig ?? 0) : null, date: r.opening_date },
+      foreign: foreign ? { amount: origBalance, rate: origBalance > 0 ? r.balance / origBalance : null } : null,
+    };
+  });
 }
 
 /** 所有付款帳戶的餘額，封存的排在最後（帳戶頁要列出它們，才能取消封存）。 */
@@ -82,7 +105,7 @@ export const listBalances = (db: D1Database) => queryBalances(db, null, "1 = 1")
 
 /** 一個付款帳戶和它的餘額；until 見 queryBalances。找不到時回傳 404。 */
 export async function requireBalance(db: D1Database, id: number, until: string | null = null): Promise<AccountBalance> {
-  const [account] = await queryBalances(db, until, "a.id = ?", id);
+  const [account] = await queryBalances(db, until, "a.id = ?2", id);
   if (!account) throw new ApiError(404, "NOT_FOUND", "找不到這個付款帳戶");
   return account;
 }
@@ -101,11 +124,11 @@ export async function createPaymentAccount(db: D1Database, input: NewPaymentAcco
   await assertNameFree(db, input.name, null);
   const row = await db
     .prepare(
-      `INSERT INTO accounts (type, name, icon, is_cash, sort_order)
-       SELECT 'asset', ?1, ?2, ?3, COALESCE(MAX(sort_order), 0) + 1 FROM accounts WHERE type = 'asset'
+      `INSERT INTO accounts (type, name, icon, is_cash, currency, sort_order)
+       SELECT 'asset', ?1, ?2, ?3, ?4, COALESCE(MAX(sort_order), 0) + 1 FROM accounts WHERE type = 'asset'
        RETURNING id`,
     )
-    .bind(input.name, input.isCash ? "wallet" : "landmark", input.isCash ? 1 : 0)
+    .bind(input.name, input.isCash ? "wallet" : "landmark", input.isCash ? 1 : 0, input.currency)
     .first<{ id: number }>();
   if (!row) throw new Error(`付款帳戶 ${input.name} 寫入失敗`);
   return requireBalance(db, row.id);
@@ -150,9 +173,19 @@ const isDuplicateId = (err: unknown) =>
 /**
  * 設定期初餘額和切換日：存成一筆期初餘額交易，付款帳戶 +金額、equity −金額，交易日是切換日。
  * 再次設定時修改同一筆，不會新增。不寫進月份彙總：月支出和月收入只看支出和收入小類。
+ * 外幣帳戶的付款帳戶那邊另外記原幣金額，期初餘額是換匯成本的起點，切換日之後的付款跟著重算。
  */
-export async function setOpeningBalance(db: D1Database, id: number, input: OpeningBalanceInput): Promise<AccountBalance> {
-  const { openingBalance } = await requireBalance(db, id);
+export async function setOpeningBalance(
+  db: D1Database,
+  id: number,
+  input: OpeningBalanceInput,
+  attempt = 1,
+): Promise<AccountBalance> {
+  const account = await requireBalance(db, id);
+  const currency = account.currency as Currency;
+  const foreign = currency !== HOME_CURRENCY;
+  if (foreign && input.origAmount === null) throw validationError("外幣帳戶的期初餘額要同時給原幣金額和台幣成本");
+  if (!foreign && input.origAmount !== null) throw validationError("台幣帳戶的期初餘額沒有原幣金額");
   const postings: Posting[] = [
     { accountId: id, amount: input.amount },
     { accountId: await equityAccountId(db), amount: -input.amount },
@@ -161,35 +194,57 @@ export async function setOpeningBalance(db: D1Database, id: number, input: Openi
 
   const txId = openingTxId(id);
   const now = new Date().toISOString();
-  const after = { accountId: id, date: input.date, amount: input.amount };
-  const insertPostings = postings.map((p) =>
-    db.prepare("INSERT INTO postings (tx_id, account_id, amount) VALUES (?, ?, ?)").bind(txId, p.accountId, p.amount),
-  );
+  const orig = input.origAmount;
+  const after = { accountId: id, date: input.date, amount: input.amount, ...(foreign && { origAmount: orig }) };
+  const insertPostings = postings.map((p) => {
+    const onAccount = foreign && p.accountId === id;
+    return db
+      .prepare("INSERT INTO postings (tx_id, account_id, amount, orig_currency, orig_amount, fx_rate) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(
+        txId,
+        p.accountId,
+        p.amount,
+        onAccount ? currency : null,
+        onAccount ? orig : null,
+        onAccount && orig ? input.amount / orig : null,
+      );
+  });
+  const entry = { txId, date: input.date, createdAt: now, opening: true, orig: orig ?? 0, fixed: input.amount };
+  const fx = foreign ? await planRevaluation(db, id, currency, { txId, entry }, input.source, now) : null;
+  const guards = fx ? [fx.guard] : [];
+  const revaluations = fx?.statements ?? [];
 
-  if (openingBalance) {
-    await db.batch([
-      db
-        .prepare("UPDATE transactions SET date = ?, version = version + 1, updated_at = ? WHERE id = ?")
-        .bind(input.date, now, txId),
-      db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId),
-      ...insertPostings,
-      ...auditChanges(db, txId, { accountId: id, ...openingBalance }, after, "修改", input.source, now),
-    ]);
-    return requireBalance(db, id);
-  }
   try {
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO transactions (id, kind, date, item, source, created_at, updated_at)
-           VALUES (?, '${OPENING_BALANCE_KIND}', ?, '期初餘額', ?, ?, ?)`,
-        )
-        .bind(txId, input.date, input.source, now, now),
-      ...insertPostings,
-      ...auditChanges(db, txId, null, after, "新增", input.source, now),
-    ]);
+    if (account.openingBalance) {
+      const { origAmount, ...before } = account.openingBalance;
+      await db.batch([
+        ...guards,
+        db
+          .prepare("UPDATE transactions SET date = ?, version = version + 1, updated_at = ? WHERE id = ?")
+          .bind(input.date, now, txId),
+        db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId),
+        ...insertPostings,
+        ...auditChanges(db, txId, { accountId: id, ...before, ...(foreign && { origAmount }) }, after, "修改", input.source, now),
+        ...revaluations,
+      ]);
+    } else {
+      await db.batch([
+        ...guards,
+        db
+          .prepare(
+            `INSERT INTO transactions (id, kind, date, item, source, created_at, updated_at)
+             VALUES (?, '${OPENING_BALANCE_KIND}', ?, '期初餘額', ?, ?, ?)`,
+          )
+          .bind(txId, input.date, input.source, now, now),
+        ...insertPostings,
+        ...auditChanges(db, txId, null, after, "新增", input.source, now),
+        ...revaluations,
+      ]);
+    }
   } catch (err) {
-    if (isDuplicateId(err)) return setOpeningBalance(db, id, input);
+    if (isDuplicateId(err) || (isGuardFailure(err) && attempt < FX_RETRIES)) {
+      return setOpeningBalance(db, id, input, attempt + 1);
+    }
     throw err;
   }
   return requireBalance(db, id);

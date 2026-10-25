@@ -3,6 +3,7 @@ import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
 import { type Currency, estimate, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
 import { rateFor } from "./fx";
+import { type FxValue, planRevaluation } from "./fx-cost";
 import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
 import { assertBalanced, expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
 import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
@@ -44,20 +45,29 @@ export type NewCategorized = NewCommon & {
   /** 只有支出有付款方式。沒帶時用預設值，或帳戶允許的第一個。 */
   paymentMethod: PaymentMethod | null;
   /**
-   * amount 的幣別，沒帶時是台幣。外幣只能是從台幣銀行帳戶刷卡或轉帳的支出：
-   * amount 是原幣金額，台幣金額依交易日匯率估算（GLOSSARY「估算金額」）。
+   * amount 的幣別，沒帶時是台幣。外幣時 amount 是原幣金額：從台幣銀行帳戶刷卡或轉帳的支出，
+   * 台幣金額依交易日匯率估算（GLOSSARY「估算金額」）；從外幣現金帳戶付的支出，幣別固定是帳戶的幣別，
+   * 台幣金額依換匯成本計算（GLOSSARY「換匯成本」）。
    */
   currency: Currency;
 };
 
-/** 同幣別的轉帳；轉出和轉入必須是兩個不同、幣別相同的付款帳戶。 */
-export type NewTransfer = NewCommon & { kind: "transfer"; fromAccountId: number; toAccountId: number };
+/**
+ * 轉帳：轉出和轉入必須是兩個不同的付款帳戶，amount 是付出的金額（轉出帳戶的幣別）。
+ * 兩個帳戶幣別不同時是兌換（GLOSSARY「兌換」），toAmount 是換到的金額（轉入帳戶的幣別）；幣別相同時是 null。
+ */
+export type NewTransfer = NewCommon & {
+  kind: "transfer";
+  fromAccountId: number;
+  toAccountId: number;
+  toAmount: number | null;
+};
 
 export type NewTransaction = NewCategorized | NewTransfer;
 
 /** 使用者可以修改的欄位：支出和收入用小類和付款帳戶，轉帳用轉出和轉入帳戶。 */
 export type TransactionFields = Omit<NewCategorized, "id" | "source" | "kind"> &
-  Pick<NewTransfer, "fromAccountId" | "toAccountId"> & { kind: Kind };
+  Pick<NewTransfer, "fromAccountId" | "toAccountId" | "toAmount"> & { kind: Kind };
 
 /** 修改交易：version 是用戶端看到的版本；只帶要改的欄位。 */
 export type TransactionPatch = Partial<TransactionFields> & { version: number; source: Source };
@@ -77,14 +87,17 @@ type TransactionBase = {
   updatedAt: string;
 };
 
-/** 外幣交易的原幣金額和匯率；匯率是 null 表示還沒抓到，估算金額還沒算出來。 */
+/**
+ * 外幣交易的原幣金額和匯率；匯率是 null 表示還沒抓到，估算金額還沒算出來。
+ * 從外幣現金帳戶付、不是估算的交易，rate 是換匯成本。
+ */
 export type ForeignAmount = { currency: Currency; amount: number; rate: number | null };
 
 export type CategorizedTransaction = TransactionBase & {
   kind: CategoryKind;
   /** 正的台幣金額；支出或收入由 kind 區分。外幣交易還沒抓到匯率時是 null。 */
   amount: number | null;
-  /** 台幣金額是依匯率估算的。 */
+  /** 台幣金額是依市場匯率估算的。 */
   isEstimate: boolean;
   /** 外幣交易的原幣金額；台幣交易是 null。 */
   foreign: ForeignAmount | null;
@@ -94,12 +107,17 @@ export type CategorizedTransaction = TransactionBase & {
   paymentMethod: PaymentMethod | null;
 };
 
+/** 兌換一邊的金額，幣別是那個帳戶的幣別。 */
+export type ExchangeSide = { currency: Currency; amount: number };
+
 export type TransferTransaction = TransactionBase & {
   kind: "transfer";
-  /** 正的金額。 */
+  /** 正的台幣金額；兌換時是台幣那一邊的金額。 */
   amount: number;
   fromAccount: AccountRef;
   toAccount: AccountRef;
+  /** 兌換付出和換到的金額，rate 是 1 單位外幣換了多少台幣；同幣別的轉帳是 null。 */
+  exchange: { from: ExchangeSide; to: ExchangeSide; rate: number } | null;
 };
 
 export type Transaction = CategorizedTransaction | TransferTransaction;
@@ -174,15 +192,28 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     updatedAt: t.updated_at,
   };
   if (t.kind === "transfer") {
-    const to = rows.find((r) => r.account_type === "asset" && r.amount > 0);
-    const from = rows.find((r) => r.account_type === "asset" && r.amount < 0);
+    // 外幣那一邊的台幣金額還沒算出來時是 0，所以依原幣金額分辨轉出和轉入。
+    const sign = (r: Row) => r.orig_amount ?? r.amount;
+    const to = rows.find((r) => r.account_type === "asset" && sign(r) > 0);
+    const from = rows.find((r) => r.account_type === "asset" && sign(r) < 0);
     if (!to || !from) throw new Error(`轉帳 ${t.id} 的分錄不完整`);
+    const foreignSide = from.orig_currency !== null ? from : to.orig_currency !== null ? to : null;
+    const home = foreignSide === from ? to : from;
+    const side = (r: Row): ExchangeSide => ({
+      currency: r.orig_currency ?? HOME_CURRENCY,
+      amount: Math.abs(r.orig_amount ?? r.amount),
+    });
     return {
       ...base,
       kind: "transfer",
-      amount: to.amount,
+      amount: Math.abs(home.amount),
       fromAccount: { id: from.account_id, name: from.account_name },
       toAccount: { id: to.account_id, name: to.account_name },
+      exchange: foreignSide && {
+        from: side(from),
+        to: side(to),
+        rate: Math.abs(home.amount) / Math.abs(foreignSide.orig_amount ?? 1),
+      },
     };
   }
   // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類。
@@ -251,18 +282,15 @@ function guardVersion(db: D1Database, id: string, version: number): D1PreparedSt
     .bind(id, version);
 }
 
-const isGuardFailure = (err: unknown) => err instanceof Error && err.message.includes("malformed JSON");
+/** guardVersion 或換匯成本重算的 guard（planRevaluation）讓 batch 失敗。 */
+export const isGuardFailure = (err: unknown) => err instanceof Error && err.message.includes("malformed JSON");
 
-/** 被 guardVersion 擋下時，改回報 404 或 409。 */
-async function conflictOr(db: D1Database, id: string, err: unknown): Promise<unknown> {
-  if (!isGuardFailure(err)) return err;
-  const current = await getTransaction(db, id);
-  return current ? new VersionConflict(current) : notFound();
-}
+/** 換匯成本重算的 guard 失敗（同一個外幣帳戶剛被別的請求改過）時，重讀再寫的次數上限。 */
+export const FX_RETRIES = 3;
 
 export const TRANSFER_HAS_NO_CATEGORY = "轉帳沒有小類、付款帳戶和付款方式，請改用轉出和轉入帳戶";
-export const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶";
-export const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，兩個帳戶的幣別必須相同";
+export const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶和換到的金額";
+export const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，金額的幣別就是轉出和轉入帳戶的幣別";
 
 /** 寫入一筆交易需要的完整欄位（新增時的請求、修改時合併後的結果）。 */
 type Fields = Omit<NewCategorized, "id" | "source"> | Omit<NewTransfer, "id" | "source">;
@@ -272,12 +300,24 @@ function snapshot(fields: AuditSnapshot & { tagIds: number[] }): AuditSnapshot {
   return { ...fields, tagIds: [...fields.tagIds].sort((a, b) => a - b) };
 }
 
+/** 轉帳的稽核欄位：兌換才有換到的金額，同幣別轉帳的舊紀錄才不會多出一個欄位。 */
+function transferSnapshot(fields: Omit<NewTransfer, "id" | "source">): AuditSnapshot {
+  const { toAmount, ...rest } = fields;
+  return snapshot(toAmount === null ? rest : { ...rest, toAmount });
+}
+
 function snapshotOf(tx: Transaction): AuditSnapshot {
   const common = { date: tx.date, item: tx.item, note: tx.note };
   const tagIds = tx.tags.map((t) => t.id);
   if (tx.kind === "transfer") {
-    return snapshot({
-      kind: tx.kind, ...common, amount: tx.amount, fromAccountId: tx.fromAccount.id, toAccountId: tx.toAccount.id, tagIds,
+    return transferSnapshot({
+      kind: tx.kind,
+      ...common,
+      amount: tx.exchange?.from.amount ?? tx.amount,
+      fromAccountId: tx.fromAccount.id,
+      toAccountId: tx.toAccount.id,
+      toAmount: tx.exchange?.to.amount ?? null,
+      tagIds,
     });
   }
   return snapshot({
@@ -299,8 +339,11 @@ function enteredAmount(tx: CategorizedTransaction): number {
   return tx.amount;
 }
 
-/** 要寫入的分錄：外幣交易的分錄另外記原幣金額和匯率，匯率是 null 時台幣金額先記 0，之後補算。 */
-type WritePosting = Posting & { foreign: ForeignAmount | null };
+/**
+ * 要寫入的分錄：外幣交易的分錄另外記原幣金額和匯率，匯率是 null 時台幣金額先記 0，之後補算。
+ * plug 是依換匯成本計算時吸收差額的那一個（小類或匯兌損益），金額由外幣帳戶那邊決定。
+ */
+type WritePosting = Posting & { foreign: ForeignAmount | null; isEstimate: boolean; plug?: boolean };
 
 const insertPostings = (db: D1Database, id: string, postings: WritePosting[]) =>
   postings.map((p) =>
@@ -316,23 +359,42 @@ const insertPostings = (db: D1Database, id: string, postings: WritePosting[]) =>
         p.foreign?.currency ?? null,
         p.foreign?.amount ?? null,
         p.foreign?.rate ?? null,
-        p.foreign ? 1 : 0,
+        p.isEstimate ? 1 : 0,
       ),
   );
 
-/**
- * 外幣只能是從台幣銀行帳戶刷卡或轉帳的支出（GLOSSARY「估算金額」）：用外幣現金付的交易沒有估算金額，
- * 外幣收入也還不支援。
- */
-async function assertForeignAllowed(db: D1Database, kind: CategoryKind, accountId: number): Promise<void> {
-  if (kind !== "expense") throw foreignNotAllowed("收入只能記台幣");
-  const account = await findPaymentAccount(db, accountId, true);
-  if (!account || account.isCash || account.currency !== HOME_CURRENCY) {
-    throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡或轉帳支付");
-  }
-}
+const home = (postings: Posting[]): WritePosting[] => postings.map((p) => ({ ...p, foreign: null, isEstimate: false }));
 
 const foreignNotAllowed = (message: string) => new ApiError(400, "FOREIGN_CURRENCY_NOT_ALLOWED", message);
+
+/**
+ * 支出和收入的台幣金額怎麼來：台幣交易就是輸入的金額；從台幣銀行帳戶刷卡或轉帳付外幣，依交易日匯率估算
+ * （GLOSSARY「估算金額」）；從外幣現金帳戶付，幣別固定是帳戶的幣別，依換匯成本計算。外幣收入還不支援。
+ */
+async function currencyMode(
+  db: D1Database,
+  kind: CategoryKind,
+  accountId: number,
+  currency: Currency,
+): Promise<"home" | "estimate" | "fxCost"> {
+  const account = await findPaymentAccount(db, accountId, true);
+  if (!account) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "必須選擇一個沒有封存的付款帳戶");
+  if (account.currency !== HOME_CURRENCY) {
+    if (kind !== "expense") throw foreignNotAllowed("外幣帳戶還不能記收入");
+    if (currency !== account.currency) {
+      throw new ApiError(
+        400,
+        "CURRENCY_LOCKED",
+        `付款帳戶是${account.name}（${account.currency}），幣別固定為 ${account.currency}`,
+      );
+    }
+    return "fxCost";
+  }
+  if (currency === HOME_CURRENCY) return "home";
+  if (kind !== "expense") throw foreignNotAllowed("收入只能記台幣");
+  if (account.isCash) throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡或轉帳支付，或用外幣現金帳戶付");
+  return "estimate";
+}
 
 /** 外幣支出的分錄：原幣金額依交易日匯率換算成台幣；抓不到匯率時台幣金額先記 0。 */
 async function foreignPostings(db: D1Database, postings: Posting[], currency: Currency, date: string): Promise<WritePosting[]> {
@@ -341,7 +403,42 @@ async function foreignPostings(db: D1Database, postings: Posting[], currency: Cu
     accountId: p.accountId,
     amount: rate === null ? 0 : estimate(p.amount, rate),
     foreign: { currency, amount: p.amount, rate },
+    isEstimate: true,
   }));
+}
+
+/** 系統小類「匯兌損益」：外幣換回台幣時，實收台幣和換匯成本的差額記在這裡。 */
+async function fxGainLossCategory(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_system = 1 AND name = '匯兌損益'")
+    .first<{ id: number }>();
+  if (!row) throw new Error("沒有「匯兌損益」系統小類");
+  return row.id;
+}
+
+/**
+ * 兌換的分錄（GLOSSARY「兌換」）。台幣換外幣：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，
+ * 原幣金額記換到的外幣。外幣換回台幣：台幣帳戶 +實收台幣，外幣帳戶依換匯成本扣（由重算填入），
+ * 兩者的差額記在「匯兌損益」，所以把外幣全部換回時，外幣帳戶的原幣餘額和台幣成本一起歸零。
+ */
+async function exchangePostings(
+  db: D1Database,
+  from: { id: number; currency: Currency },
+  to: { id: number; currency: Currency },
+  amount: number,
+  toAmount: number,
+): Promise<WritePosting[]> {
+  if (from.currency === HOME_CURRENCY) {
+    return [
+      { accountId: to.id, amount, foreign: { currency: to.currency, amount: toAmount, rate: amount / toAmount }, isEstimate: false },
+      { accountId: from.id, amount: -amount, foreign: null, isEstimate: false },
+    ];
+  }
+  return [
+    { accountId: to.id, amount: toAmount, foreign: null, isEstimate: false },
+    { accountId: from.id, amount: 0, foreign: { currency: from.currency, amount: -amount, rate: null }, isEstimate: false },
+    { accountId: await fxGainLossCategory(db), amount: -toAmount, foreign: null, isEstimate: false, plug: true },
+  ];
 }
 
 const insertTags = (db: D1Database, id: string, tagIds: number[]) =>
@@ -374,18 +471,27 @@ const NEW_TRANSACTION: Original = { method: null, accountIds: [] };
 const usableAccount = (db: D1Database, id: number, original: Original) =>
   findPaymentAccount(db, id, original.accountIds.includes(id));
 
-/** 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶、幣別相同（跨幣別的兌換在 #15 做）。 */
-async function assertTransferAccounts(db: D1Database, fromId: number, toId: number, original: Original): Promise<void> {
+/**
+ * 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶。幣別不同時是兌換，其中一邊必須是台幣；
+ * 外幣帳戶之間的轉帳和兌換還不支援，換匯成本才不會在兩個外幣帳戶之間互相牽動。
+ */
+async function transferAccounts(
+  db: D1Database,
+  fromId: number,
+  toId: number,
+  original: Original,
+): Promise<{ from: { id: number; currency: Currency }; to: { id: number; currency: Currency } }> {
   if (fromId === toId) throw new ApiError(400, "SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶");
   const [from, to] = await Promise.all([usableAccount(db, fromId, original), usableAccount(db, toId, original)]);
   if (!from || !to) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "轉出和轉入都必須是沒有封存的付款帳戶");
-  if (from.currency !== to.currency) {
+  if (from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY) {
     throw new ApiError(
       400,
       "CURRENCY_MISMATCH",
-      `轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，還不支援不同幣別之間的兌換`,
+      `轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，外幣帳戶之間不能直接轉帳或兌換，請經過台幣帳戶`,
     );
   }
+  return { from: { id: from.id, currency: from.currency as Currency }, to: { id: to.id, currency: to.currency as Currency } };
 }
 
 /**
@@ -416,39 +522,114 @@ async function resolvePayment(
   return { accountId: account.id, method };
 }
 
-/** 檢查欄位並算出要寫入的分錄、付款方式和稽核紀錄的欄位。 */
-async function prepareWrite(
+/** 寫入一筆交易的時候：交易的 id 和建立時間決定它在換匯成本重算裡的順序。 */
+type WriteContext = { txId: string; createdAt: string; source: Source; now: string; original: Original };
+
+type Write = {
+  postings: WritePosting[];
+  method: PaymentMethod | null;
+  after: AuditSnapshot;
+  /** 換匯成本重算的 guard，放在 batch 最前面。 */
+  guards: D1PreparedStatement[];
+  /** 外幣帳戶裡其他交易的重算。 */
+  revaluations: D1PreparedStatement[];
+};
+
+/** 把依換匯成本算出的金額填進外幣帳戶那邊的分錄，吸收差額的分錄跟著改，分錄加總仍為 0。 */
+function applyValue(postings: WritePosting[], account: WritePosting, value: FxValue): void {
+  account.amount = value.amount;
+  account.isEstimate = value.isEstimate;
+  if (account.foreign) account.foreign.rate = value.rate;
+  const plug = postings.find((p) => p.plug);
+  if (!plug) throw new Error("依換匯成本計算的交易沒有吸收差額的分錄");
+  plug.amount = -postings.filter((p) => p !== plug).reduce((s, p) => s + p.amount, 0);
+  if (plug.foreign) {
+    plug.foreign.rate = value.rate;
+    plug.isEstimate = value.isEstimate;
+  }
+}
+
+/**
+ * 交易新增、修改或刪除時，它記到或原本記在的每個外幣帳戶都重算換匯成本（fx-cost.ts）。
+ * 這筆交易本身依換匯成本計算時，算出的金額直接填進 postings。
+ */
+export async function revalueAccounts(
   db: D1Database,
-  fields: Fields,
-  original: Original,
-): Promise<{ postings: WritePosting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
+  kind: Kind | null,
+  date: string,
+  postings: WritePosting[],
+  ctx: WriteContext,
+): Promise<Pick<Write, "guards" | "revaluations">> {
+  const guards: D1PreparedStatement[] = [];
+  const revaluations: D1PreparedStatement[] = [];
+  const ids = new Set([...postings.map((p) => p.accountId), ...ctx.original.accountIds]);
+  for (const id of ids) {
+    const account = await findPaymentAccount(db, id, true);
+    if (!account || account.currency === HOME_CURRENCY) continue;
+    const posting = postings.find((p) => p.accountId === id);
+    const orig = posting?.foreign?.amount ?? 0;
+    const valued = kind === "expense" || (kind === "transfer" && orig < 0);
+    const entry = posting
+      ? { txId: ctx.txId, date, createdAt: ctx.createdAt, opening: false, orig, fixed: valued ? null : posting.amount }
+      : null;
+    const plan = await planRevaluation(db, id, account.currency as Currency, { txId: ctx.txId, entry }, ctx.source, ctx.now);
+    guards.push(plan.guard);
+    revaluations.push(...plan.statements);
+    if (posting && plan.own) applyValue(postings, posting, plan.own);
+  }
+  return { guards, revaluations };
+}
+
+/** 檢查欄位並算出要寫入的分錄、付款方式、稽核紀錄的欄位，以及外幣帳戶的重算。 */
+async function prepareWrite(db: D1Database, fields: Fields, ctx: WriteContext): Promise<Write> {
   await assertTagsExist(db, fields.tagIds);
-  if ((fields.kind === "transfer" || fields.currency === HOME_CURRENCY) && !Number.isSafeInteger(fields.amount)) {
-    throw validationError("台幣金額必須是整數");
-  }
-  let result: { postings: WritePosting[]; method: PaymentMethod | null; after: AuditSnapshot };
+  const integer = (v: number) => {
+    if (!Number.isSafeInteger(v)) throw validationError("台幣金額必須是整數");
+  };
+  let postings: WritePosting[];
+  let method: PaymentMethod | null = null;
+  let after: AuditSnapshot;
   if (fields.kind === "transfer") {
-    await assertTransferAccounts(db, fields.fromAccountId, fields.toAccountId, original);
-    result = {
-      postings: transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount).map((p) => ({ ...p, foreign: null })),
-      method: null,
-      after: snapshot(fields),
-    };
-  } else {
-    await assertCategory(db, fields.kind, fields.categoryId, original);
-    const { accountId, method } = await resolvePayment(db, fields, original);
-    const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
-    let postings: WritePosting[];
-    if (fields.currency === HOME_CURRENCY) {
-      postings = entered.map((p) => ({ ...p, foreign: null }));
+    const { from, to } = await transferAccounts(db, fields.fromAccountId, fields.toAccountId, ctx.original);
+    if (from.currency === HOME_CURRENCY) integer(fields.amount);
+    if (from.currency === to.currency) {
+      if (fields.toAmount !== null) throw validationError("幣別相同的轉帳沒有換到的金額");
+      if (from.currency !== HOME_CURRENCY) {
+        throw new ApiError(400, "CURRENCY_MISMATCH", "外幣帳戶之間不能直接轉帳或兌換，請經過台幣帳戶");
+      }
+      postings = home(transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount));
     } else {
-      await assertForeignAllowed(db, fields.kind, accountId);
-      postings = await foreignPostings(db, entered, fields.currency, fields.date);
+      if (fields.toAmount === null) {
+        throw validationError(`轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，兌換要帶換到的金額`);
+      }
+      if (to.currency === HOME_CURRENCY) integer(fields.toAmount);
+      postings = await exchangePostings(db, from, to, fields.amount, fields.toAmount);
     }
-    result = { postings, method, after: snapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method }) };
+    after = transferSnapshot(fields);
+  } else {
+    if (fields.currency === HOME_CURRENCY) integer(fields.amount);
+    await assertCategory(db, fields.kind, fields.categoryId, ctx.original);
+    const payment = await resolvePayment(db, fields, ctx.original);
+    method = payment.method;
+    const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, payment.accountId, fields.amount);
+    const mode = await currencyMode(db, fields.kind, payment.accountId, fields.currency);
+    if (mode === "home") postings = home(entered);
+    else if (mode === "estimate") postings = await foreignPostings(db, entered, fields.currency, fields.date);
+    else {
+      // 台幣金額由換匯成本重算填入；小類那邊吸收差額。
+      postings = entered.map((p) => ({
+        accountId: p.accountId,
+        amount: 0,
+        foreign: { currency: fields.currency, amount: p.amount, rate: null },
+        isEstimate: false,
+        plug: p.accountId === fields.categoryId,
+      }));
+    }
+    after = snapshot({ ...fields, paymentAccountId: payment.accountId, paymentMethod: method });
   }
-  assertBalanced(result.postings);
-  return result;
+  const fx = await revalueAccounts(db, fields.kind, fields.date, postings, ctx);
+  assertBalanced(postings);
+  return { postings, method, after, ...fx };
 }
 
 /** 修改後的完整欄位：沒帶的欄位維持原本的值。轉帳和支出、收入之間不能互換。 */
@@ -467,16 +648,23 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
       throw validationError(TRANSFER_HAS_NO_CATEGORY);
     }
     if (patch.currency !== undefined) throw validationError(TRANSFER_HAS_NO_CURRENCY);
+    const fromAccountId = patch.fromAccountId ?? current.fromAccount.id;
+    const toAccountId = patch.toAccountId ?? current.toAccount.id;
+    // 換了帳戶時，原本換到的金額可能是另一個幣別的數字，不沿用。
+    const sameAccounts = fromAccountId === current.fromAccount.id && toAccountId === current.toAccount.id;
     return {
       kind: "transfer",
       ...common,
-      amount: patch.amount ?? current.amount,
-      fromAccountId: patch.fromAccountId ?? current.fromAccount.id,
-      toAccountId: patch.toAccountId ?? current.toAccount.id,
+      amount: patch.amount ?? current.exchange?.from.amount ?? current.amount,
+      fromAccountId,
+      toAccountId,
+      toAmount: patch.toAmount !== undefined ? patch.toAmount : sameAccounts ? (current.exchange?.to.amount ?? null) : null,
     };
   }
   if (kind === "transfer") throw kindChanged();
-  if (patch.fromAccountId !== undefined || patch.toAccountId !== undefined) throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
+  if (patch.fromAccountId !== undefined || patch.toAccountId !== undefined || patch.toAmount !== undefined) {
+    throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
+  }
   if (kind === "income" && patch.paymentMethod != null) throw validationError("收入沒有付款方式");
   const currency = patch.currency ?? current.foreign?.currency ?? HOME_CURRENCY;
   // 原本的金額是另一個幣別的數字，換幣別時沿用會把日圓 180 當成台幣 180。
@@ -510,27 +698,33 @@ export async function createTransaction(
   if (existing) return { transaction: existing, created: false };
 
   const { id: _id, source: _source, ...fields } = input;
-  const { postings, method, after } = await prepareWrite(db, fields, NEW_TRANSACTION);
-  const now = new Date().toISOString();
-
-  try {
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO transactions (id, kind, date, item, note, payment_method, source, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(input.id, input.kind, input.date, input.item, input.note, method, input.source, now, now),
-      ...insertPostings(db, input.id, postings),
-      ...insertTags(db, input.id, input.tagIds),
-      ...addToMonthlySummary(db, input.date, postings),
-      ...auditChanges(db, input.id, null, after, "新增", input.source, now),
-    ]);
-  } catch (err) {
-    // 兩個重送同時抵達時，後到的那個撞上主鍵，改回傳先寫入的那一筆。
-    const raced = isDuplicateId(err) ? await getTransaction(db, input.id) : null;
-    if (raced) return { transaction: raced, created: false };
-    throw err;
+  for (let attempt = 1; ; attempt++) {
+    const now = new Date().toISOString();
+    const ctx = { txId: input.id, createdAt: now, source: input.source, now, original: NEW_TRANSACTION };
+    const { postings, method, after, guards, revaluations } = await prepareWrite(db, fields, ctx);
+    try {
+      await db.batch([
+        ...guards,
+        db
+          .prepare(
+            `INSERT INTO transactions (id, kind, date, item, note, payment_method, source, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(input.id, input.kind, input.date, input.item, input.note, method, input.source, now, now),
+        ...insertPostings(db, input.id, postings),
+        ...insertTags(db, input.id, input.tagIds),
+        ...addToMonthlySummary(db, input.date, postings),
+        ...auditChanges(db, input.id, null, after, "新增", input.source, now),
+        ...revaluations,
+      ]);
+      break;
+    } catch (err) {
+      // 兩個重送同時抵達時，後到的那個撞上主鍵，改回傳先寫入的那一筆。
+      const raced = isDuplicateId(err) ? await getTransaction(db, input.id) : null;
+      if (raced) return { transaction: raced, created: false };
+      if (isGuardFailure(err) && attempt < FX_RETRIES) continue;
+      throw err;
+    }
   }
 
   const transaction = await getTransaction(db, input.id);
@@ -539,68 +733,95 @@ export async function createTransaction(
 }
 
 /**
+ * guard 讓 batch 失敗後決定怎麼辦：交易已刪除或版本不符時回報 404 或 409；版本沒變表示是換匯成本重算的
+ * guard 擋下的，次數還沒用完就回傳 null，讓呼叫的地方重讀再寫。
+ */
+async function afterGuardFailure(db: D1Database, id: string, version: number, err: unknown, attempt: number): Promise<unknown> {
+  if (!isGuardFailure(err)) return err;
+  const current = await getTransaction(db, id);
+  if (!current) return notFound();
+  if (current.version !== version) return new VersionConflict(current);
+  return attempt < FX_RETRIES ? null : err;
+}
+
+/** 原本記在上面的付款帳戶和小類。 */
+const originalOf = (current: Transaction): Original =>
+  current.kind === "transfer"
+    ? { method: null, accountIds: [current.fromAccount.id, current.toAccount.id] }
+    : { method: current.paymentMethod, accountIds: [current.paymentAccount.id, current.category.id] };
+
+/**
  * 修改交易：沒帶的欄位維持原本的值，分錄和標籤整組換掉。月份彙總先扣掉原本的分錄（原本交易日的月份），
  * 再加上新的分錄（新交易日的月份），所以改交易日跨月、改金額、改小類都正確。
  */
 export async function updateTransaction(db: D1Database, id: string, patch: TransactionPatch): Promise<Transaction> {
-  const current = await requireTransaction(db, id);
-  if (current.version !== patch.version) throw new VersionConflict(current);
+  for (let attempt = 1; ; attempt++) {
+    const current = await requireTransaction(db, id);
+    if (current.version !== patch.version) throw new VersionConflict(current);
 
-  const next = patchedFields(current, patch);
-  const original: Original =
-    current.kind === "transfer"
-      ? { method: null, accountIds: [current.fromAccount.id, current.toAccount.id] }
-      : { method: current.paymentMethod, accountIds: [current.paymentAccount.id, current.category.id] };
-  const { postings, method, after } = await prepareWrite(db, next, original);
-  const now = new Date().toISOString();
+    const next = patchedFields(current, patch);
+    const now = new Date().toISOString();
+    const ctx = { txId: id, createdAt: current.createdAt, source: patch.source, now, original: originalOf(current) };
+    const { postings, method, after, guards, revaluations } = await prepareWrite(db, next, ctx);
 
-  try {
-    await db.batch([
-      guardVersion(db, id, patch.version),
-      removeFromMonthlySummary(db, current.date, id),
-      db
-        .prepare(
-          `UPDATE transactions
-           SET kind = ?, date = ?, item = ?, note = ?, payment_method = ?, version = version + 1, updated_at = ?
-           WHERE id = ? AND version = ?`,
-        )
-        .bind(next.kind, next.date, next.item, next.note, method, now, id, patch.version),
-      db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(id),
-      ...insertPostings(db, id, postings),
-      db.prepare("DELETE FROM transaction_tags WHERE tx_id = ?").bind(id),
-      ...insertTags(db, id, next.tagIds),
-      ...addToMonthlySummary(db, next.date, postings),
-      ...auditChanges(db, id, snapshotOf(current), after, "修改", patch.source, now),
-    ]);
-  } catch (err) {
-    throw await conflictOr(db, id, err);
+    try {
+      await db.batch([
+        guardVersion(db, id, patch.version),
+        ...guards,
+        removeFromMonthlySummary(db, current.date, id),
+        db
+          .prepare(
+            `UPDATE transactions
+             SET kind = ?, date = ?, item = ?, note = ?, payment_method = ?, version = version + 1, updated_at = ?
+             WHERE id = ? AND version = ?`,
+          )
+          .bind(next.kind, next.date, next.item, next.note, method, now, id, patch.version),
+        db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(id),
+        ...insertPostings(db, id, postings),
+        db.prepare("DELETE FROM transaction_tags WHERE tx_id = ?").bind(id),
+        ...insertTags(db, id, next.tagIds),
+        ...addToMonthlySummary(db, next.date, postings),
+        ...auditChanges(db, id, snapshotOf(current), after, "修改", patch.source, now),
+        ...revaluations,
+      ]);
+      return requireTransaction(db, id);
+    } catch (err) {
+      const failure = await afterGuardFailure(db, id, patch.version, err, attempt);
+      if (failure) throw failure;
+    }
   }
-  return requireTransaction(db, id);
 }
 
-/** 軟刪除：交易和分錄留著，月份彙總扣掉它的分錄。回傳刪除後的版本。 */
+/** 軟刪除：交易和分錄留著，月份彙總扣掉它的分錄，外幣帳戶裡之後的付款重算。回傳刪除後的版本。 */
 export async function deleteTransaction(
   db: D1Database,
   id: string,
   { version, source }: { version: number; source: Source },
 ): Promise<Transaction> {
-  const current = await requireTransaction(db, id);
-  if (current.version !== version) throw new VersionConflict(current);
-  const now = new Date().toISOString();
+  for (let attempt = 1; ; attempt++) {
+    const current = await requireTransaction(db, id);
+    if (current.version !== version) throw new VersionConflict(current);
+    const now = new Date().toISOString();
+    const ctx = { txId: id, createdAt: current.createdAt, source, now, original: originalOf(current) };
+    const { guards, revaluations } = await revalueAccounts(db, null, current.date, [], ctx);
 
-  try {
-    await db.batch([
-      guardVersion(db, id, version),
-      removeFromMonthlySummary(db, current.date, id),
-      db
-        .prepare("UPDATE transactions SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND version = ?3")
-        .bind(now, id, version),
-      auditRow(db, id, "deletedAt", null, JSON.stringify(now), "刪除", source, now),
-    ]);
-  } catch (err) {
-    throw await conflictOr(db, id, err);
+    try {
+      await db.batch([
+        guardVersion(db, id, version),
+        ...guards,
+        removeFromMonthlySummary(db, current.date, id),
+        db
+          .prepare("UPDATE transactions SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND version = ?3")
+          .bind(now, id, version),
+        auditRow(db, id, "deletedAt", null, JSON.stringify(now), "刪除", source, now),
+        ...revaluations,
+      ]);
+      return { ...current, version: version + 1, updatedAt: now };
+    } catch (err) {
+      const failure = await afterGuardFailure(db, id, version, err, attempt);
+      if (failure) throw failure;
+    }
   }
-  return { ...current, version: version + 1, updatedAt: now };
 }
 
 /** 某個月（YYYY-MM）依交易日歸屬的交易。 */
