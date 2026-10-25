@@ -196,6 +196,19 @@ FAILED=() # 驗收沒通過的項目
 
 wr() { npx --no-install wrangler "$@"; }
 
+# 在 WSL 裡跑（例如從 PowerShell 打 bash）時，npx 是 Windows 版、node 卻叫做 node.exe，所以改用和 npx 同一個資料夾裡的 node。
+if ! command -v node >/dev/null 2>&1; then
+  node_dir=$(dirname "$(command -v npx)")
+  if [[ -x "$node_dir/node.exe" ]]; then
+    node() { "$node_dir/node.exe" "$@"; }
+  elif [[ -x "$node_dir/node" ]]; then
+    node() { "$node_dir/node" "$@"; }
+  else
+    warn "找不到 node，請先把 Node.js 的安裝資料夾加進 PATH 再重跑。"
+    exit 1
+  fi
+fi
+
 # json_field FIELD [MATCH_NAME] 從 stdin 的 JSON 陣列印出每個元素的 FIELD；給了 MATCH_NAME 就只印 name 相同的那個。
 json_field() {
   node -e '
