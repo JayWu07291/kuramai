@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, shiftMonth, today } from "../dates";
+import { formatAmount } from "../fx";
 import { CategoryIcon, TransferIcon } from "../icons";
 import { sync, usePendingChanges } from "../offline";
 import { type MonthData, withQueued } from "../queued";
@@ -227,8 +228,10 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                     )}
                   </span>
                   {tx.kind === "transfer" ? (
-                    // 轉帳不是收入也不是支出：不加正負號，不用朱紅或松綠。
-                    <span className="tabular-nums">{tx.amount.toLocaleString()}</span>
+                    // 轉帳不是收入也不是支出：不加正負號，不用朱紅或松綠。同幣別外幣帳戶之間的轉帳寫原幣。
+                    <span className="tabular-nums">
+                      {tx.foreign ? `${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}` : tx.amount.toLocaleString()}
+                    </span>
                   ) : (
                     <span className="flex shrink-0 items-center gap-2">
                       {/* 估算金額用 Badge 標示，不靠顏色區分；還沒抓到匯率時金額先寫「—」。 */}

@@ -72,9 +72,11 @@ export async function countCash(
   const fx = foreign
     ? await planRevaluation(
         db,
-        accountId,
         currency,
-        { txId: id, entry: { txId: id, date: input.date, createdAt: now, opening: false, orig: -difference, fixed: null } },
+        {
+          txId: id,
+          legs: [{ txId: id, accountId, date: input.date, createdAt: now, opening: false, orig: -difference, fixed: null }],
+        },
         input.source,
         now,
       )

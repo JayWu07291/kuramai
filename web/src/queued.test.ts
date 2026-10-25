@@ -189,6 +189,31 @@ describe("previewOf", () => {
     });
   });
 
+  it("同幣別外幣帳戶之間的轉帳，台幣金額依換匯成本換算，帶出原幣金額", () => {
+    const body: NewTransaction = {
+      id: "t",
+      kind: "transfer",
+      date: "2026-10-22",
+      item: "",
+      note: null,
+      amount: 30000,
+      toAmount: null,
+      fromAccountId: 4,
+      toAccountId: 6,
+      tagIds: [],
+      source: "mobile",
+    };
+    const accounts = [{ id: 4, name: "日圓活存", currency: "JPY" }, { id: 6, name: "現金（JPY）", currency: "JPY" }];
+
+    expect(previewOf(body, { accounts, tags: [], rate: 0.29 }, "n")).toMatchObject({
+      amount: 8700,
+      exchange: null,
+      foreign: { currency: "JPY", amount: 30000, rate: 0.29 },
+    });
+    // 還沒讀到換匯成本時台幣金額先記 0，和伺服器一樣。
+    expect(previewOf(body, { accounts, tags: [] }, "n")).toMatchObject({ amount: 0, foreign: { rate: null } });
+  });
+
   it("轉帳用轉出和轉入帳戶的名稱，沒有小類和付款方式", () => {
     const body: NewTransaction = {
       id: "t",
@@ -217,6 +242,7 @@ describe("previewOf", () => {
       fromAccount: { id: 2, name: "郵局" },
       toAccount: { id: 1, name: "現金" },
       exchange: null,
+      foreign: null,
       tags: [],
       status: "pending",
       source: "mobile",
