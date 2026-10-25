@@ -28,5 +28,5 @@ export function cashCountHint(difference: number | null): string {
   const gap = Math.abs(difference).toLocaleString();
   return difference > 0
     ? `錢包比帳上少 ${gap}，記成 ${gap} 元的未記錄的現金支出`
-    : `錢包比帳上多 ${gap}，記成 −${gap} 元的支出`;
+    : `錢包比帳上多 ${gap}，記成 −${gap} 元的未記錄的現金支出`;
 }

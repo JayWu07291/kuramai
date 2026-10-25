@@ -46,7 +46,7 @@ describe("cashCountHint", () => {
   it.each([
     [null, "輸入錢包裡的現金，先看差額再記入"],
     [100, "錢包比帳上少 100，記成 100 元的未記錄的現金支出"],
-    [-50, "錢包比帳上多 50，記成 −50 元的支出"],
+    [-50, "錢包比帳上多 50，記成 −50 元的未記錄的現金支出"],
     [0, "錢包和帳上一樣，不用記入"],
   ])("差額 %s：「%s」", (difference, expected) => {
     expect(cashCountHint(difference)).toBe(expected);
