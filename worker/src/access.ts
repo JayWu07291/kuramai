@@ -80,6 +80,10 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const devBypass = (env: Bindings, url: string) =>
   env.ACCESS_DEV_BYPASS === "true" && LOCAL_HOSTS.has(new URL(url).hostname);
 
+/** 重新登入後要回去的路徑：只接受同網站的路徑，`//evil.com` 這種會被瀏覽器當成別的網站，一律改回首頁。 */
+export const sameSitePath = (next: string | undefined) =>
+  next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+
 export const requireAccess: MiddlewareHandler<{ Bindings: Bindings }> = async (c, next) => {
   if (!devBypass(c.env, c.req.url)) await verifier(c.req.raw, c.env);
   await next();

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
-import { requireAccess } from "./access";
+import { requireAccess, sameSitePath } from "./access";
 import { loadBootstrap } from "./accounts";
 import { countCash } from "./cash-count";
 import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
@@ -26,6 +26,8 @@ const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
   // 每個 API 都要通過 Access 登入驗證，找不到的路徑也一樣。
   .use(requireAccess)
+  // PWA 發現 Access 登入過期時整頁導到這裡：Access 先帶去登入，回來後走到這裡，再轉回原本的畫面。
+  .get("/auth/login", (c) => c.redirect(sameSitePath(c.req.query("next"))))
   .get("/bootstrap", async (c) => c.json(await loadBootstrap(c.env.DB)))
   .get("/accounts/balances", async (c) => {
     await fillPendingEstimates(c.env.DB);
