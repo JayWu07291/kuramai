@@ -3,6 +3,7 @@
 How to check a changed screen in the built-in browser cheaply. Measure with JavaScript; screenshot only to see the layout.
 
 1. **Start the preview.** Once per checkout, copy `.dev.vars.example` to `.dev.vars`: it turns on the localhost bypass of the Access check, without it every `/api` call returns 500 `ACCESS_NOT_CONFIGURED`. Then `npm run dev` (API on 8787) and `npm run dev:web` (Vite, hot reload, no service worker). In the desktop app these are the `ledger-dev` and `ledger-web` entries of `.claude/launch.json`; `ledger-web` serves on 5174 because the entry-page prototype holds 5173.
+   - To check only the API, start `ledger-dev` with `preview_start` and call `/api` through `javascript_tool`. Leave wrangler to the launch entries: a stray `wrangler dev` started from Bash has to be stopped by its own PID, and stopping workerd by image name also kills the user's running preview.
 2. **Reload after seeding.** Create test data through the API (`fetch('/api/...')` in `javascript_tool`), then reload the page once. Pages render the cached `bootstrap` first and the entry page takes its defaults from that first copy, so an account created after the page loaded is missing until the reload.
 3. **Set the viewport first**, at the start of every batch: `resize_window` 402×874. The pane can reset it between calls, and a screenshot from a reset viewport comes back scaled and useless.
 4. **Click by text with JavaScript.** `find` misses many Chinese labels on buttons. Use `javascript_tool`:
