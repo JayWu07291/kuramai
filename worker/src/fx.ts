@@ -2,7 +2,7 @@ import { type Currency, estimate, HOME_CURRENCY } from "./currency";
 
 /**
  * 匯率模組：輸入幣別和交易日，回傳 1 單位外幣等於多少台幣。失敗時丟出錯誤。
- * 測試時換成假的版本（接縫 1）。
+ * Worker 的 API 測試換成假的版本（#1 規格的「接縫 1」）。
  */
 export type FxSource = (currency: string, date: string) => Promise<number>;
 

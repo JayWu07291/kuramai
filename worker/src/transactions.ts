@@ -260,14 +260,6 @@ async function conflictOr(db: D1Database, id: string, err: unknown): Promise<unk
   return current ? new VersionConflict(current) : notFound();
 }
 
-async function storedPostings(db: D1Database, id: string): Promise<Posting[]> {
-  const { results } = await db
-    .prepare("SELECT account_id AS accountId, amount FROM postings WHERE tx_id = ?")
-    .bind(id)
-    .all<Posting>();
-  return results;
-}
-
 export const TRANSFER_HAS_NO_CATEGORY = "轉帳沒有小類、付款帳戶和付款方式，請改用轉出和轉入帳戶";
 export const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶";
 export const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，兩個帳戶的幣別必須相同";
@@ -308,7 +300,7 @@ function enteredAmount(tx: CategorizedTransaction): number {
 }
 
 /** 要寫入的分錄：外幣交易的分錄另外記原幣金額和匯率，匯率是 null 時台幣金額先記 0，之後補算。 */
-type WritePosting = Posting & { foreign: { currency: Currency; amount: number; rate: number | null } | null };
+type WritePosting = Posting & { foreign: ForeignAmount | null };
 
 const insertPostings = (db: D1Database, id: string, postings: WritePosting[]) =>
   postings.map((p) =>
@@ -486,12 +478,17 @@ function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
   if (kind === "transfer") throw kindChanged();
   if (patch.fromAccountId !== undefined || patch.toAccountId !== undefined) throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
   if (kind === "income" && patch.paymentMethod != null) throw validationError("收入沒有付款方式");
+  const currency = patch.currency ?? current.foreign?.currency ?? HOME_CURRENCY;
+  // 原本的金額是另一個幣別的數字，換幣別時沿用會把日圓 180 當成台幣 180。
+  if (currency !== (current.foreign?.currency ?? HOME_CURRENCY) && patch.amount === undefined) {
+    throw validationError("換幣別時要一起帶金額");
+  }
   return {
     kind,
     ...common,
     // 外幣交易沒帶金額時沿用原幣金額。
     amount: patch.amount ?? enteredAmount(current),
-    currency: patch.currency ?? current.foreign?.currency ?? HOME_CURRENCY,
+    currency,
     categoryId: patch.categoryId ?? current.category.id,
     paymentAccountId: patch.paymentAccountId ?? current.paymentAccount.id,
     paymentMethod: patch.paymentMethod ?? null,
@@ -555,12 +552,12 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
       ? { method: null, accountIds: [current.fromAccount.id, current.toAccount.id] }
       : { method: current.paymentMethod, accountIds: [current.paymentAccount.id, current.category.id] };
   const { postings, method, after } = await prepareWrite(db, next, original);
-  const before = await storedPostings(db, id);
   const now = new Date().toISOString();
 
   try {
     await db.batch([
       guardVersion(db, id, patch.version),
+      removeFromMonthlySummary(db, current.date, id),
       db
         .prepare(
           `UPDATE transactions
@@ -572,7 +569,6 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
       ...insertPostings(db, id, postings),
       db.prepare("DELETE FROM transaction_tags WHERE tx_id = ?").bind(id),
       ...insertTags(db, id, next.tagIds),
-      ...removeFromMonthlySummary(db, current.date, before),
       ...addToMonthlySummary(db, next.date, postings),
       ...auditChanges(db, id, snapshotOf(current), after, "修改", patch.source, now),
     ]);
@@ -590,16 +586,15 @@ export async function deleteTransaction(
 ): Promise<Transaction> {
   const current = await requireTransaction(db, id);
   if (current.version !== version) throw new VersionConflict(current);
-  const before = await storedPostings(db, id);
   const now = new Date().toISOString();
 
   try {
     await db.batch([
       guardVersion(db, id, version),
+      removeFromMonthlySummary(db, current.date, id),
       db
         .prepare("UPDATE transactions SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND version = ?3")
         .bind(now, id, version),
-      ...removeFromMonthlySummary(db, current.date, before),
       auditRow(db, id, "deletedAt", null, JSON.stringify(now), "刪除", source, now),
     ]);
   } catch (err) {

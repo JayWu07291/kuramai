@@ -5,9 +5,13 @@ import { estimate, HOME_CURRENCY } from "../../worker/src/currency";
 /** 金額框和列表的金額：千分位，外幣最多兩位小數，不補 .00。 */
 export const formatAmount = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-/** 金額框下面那行的估算：「≈ NT$38・估算」；抓不到匯率時說明存檔後會補算。 */
-export function estimateCaption(amount: number | null, rate: number | null): string {
+/**
+ * 金額框下面那行的估算：「≈ NT$38・估算」。rate 是 undefined 時匯率還在讀；
+ * 是 null 時抓不到，說明存檔後會補算。
+ */
+export function estimateCaption(amount: number | null, rate: number | null | undefined): string {
   if (amount === null) return "";
+  if (rate === undefined) return "≈ NT$…・估算";
   if (rate === null) return "估算金額存檔後補上";
   return `≈ NT$${formatAmount(estimate(amount, rate))}・估算`;
 }

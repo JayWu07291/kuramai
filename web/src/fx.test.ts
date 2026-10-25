@@ -14,6 +14,10 @@ describe("estimateCaption", () => {
     expect(estimateCaption(null, 0.2134)).toBe("");
   });
 
+  it("匯率還在讀時先寫「≈ NT$…・估算」", () => {
+    expect(estimateCaption(180, undefined)).toBe("≈ NT$…・估算");
+  });
+
   it("抓不到匯率時說明存檔後會補算", () => {
     expect(estimateCaption(180, null)).toBe("估算金額存檔後補上");
   });

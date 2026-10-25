@@ -271,6 +271,15 @@ describe("修改外幣交易", () => {
     ]);
   });
 
+  it("換幣別時沒帶金額被拒絕，不會把日圓 180 當成台幣 180", async () => {
+    const { tx } = await foreign("2024-01-06");
+
+    const res = await send("PATCH", tx.id, { version: 1, currency: "TWD" });
+
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+  });
+
   it("台幣交易改成外幣時算出估算金額", async () => {
     const account = await newAccount();
     const tx = expense({
@@ -380,7 +389,7 @@ describe("外幣金額可以有小數", () => {
   it("改成台幣時金額有小數被拒絕", async () => {
     const { tx } = await foreign("2024-03-03", { currency: "USD", amount: 9.99 });
 
-    const res = await send("PATCH", tx.id, { version: 1, currency: "TWD" });
+    const res = await send("PATCH", tx.id, { version: 1, currency: "TWD", amount: 9.99 });
 
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe("VALIDATION_ERROR");
