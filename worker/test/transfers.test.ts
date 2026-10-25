@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, postJson, transfer } from "./helpers";
+import { api, bootstrap, errorCode, expense, postingsOf, postJson, summaryOf, transfer } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 let post: { id: number }, cash: { id: number }, esun: { id: number };
@@ -17,18 +17,6 @@ const send = (method: "PATCH" | "DELETE", id: string, body: unknown) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-
-async function postingsOf(txId: string) {
-  const { results } = await env.DB.prepare(
-    "SELECT account_id, amount FROM postings WHERE tx_id = ? ORDER BY amount DESC",
-  )
-    .bind(txId)
-    .all<{ account_id: number; amount: number }>();
-  return results;
-}
-
-const summaryOf = async (month: string) => (await api(`/summary?month=${month}`)).json() as Promise<any>;
-const errorCode = async (res: Response) => ((await res.json()) as any).error.code;
 
 /** 一個外幣現金帳戶；排在最後，不影響預設的付款帳戶。 */
 async function jpyCash(): Promise<number> {

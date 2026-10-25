@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, income, postJson } from "./helpers";
+import { api, bootstrap, expense, income, postJson, summaryOf } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 beforeAll(async () => {
@@ -20,7 +20,6 @@ async function record(overrides: Record<string, unknown> = {}) {
   return (await res.json()) as any;
 }
 
-const summaryOf = async (month: string) => (await api(`/summary?month=${month}`)).json() as Promise<any>;
 const listOf = async (month: string) => ((await (await api(`/transactions?month=${month}`)).json()) as any).transactions;
 
 async function auditOf(txId: string) {
