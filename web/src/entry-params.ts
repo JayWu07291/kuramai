@@ -98,6 +98,17 @@ export function exchangeCurrencies(accounts: PaymentAccount[], transfer: Transfe
   return { from: from.currency as Currency, to: to.currency as Currency };
 }
 
+/**
+ * 從台幣銀行帳戶用電子支付付外幣：App 當下就顯示實際扣的台幣金額（GLOSSARY「電子支付」），
+ * 第一列換成原幣和台幣兩個金額框，照實記，不是估算。從外幣帳戶付時依換匯成本，不用輸入。
+ */
+export function entersHomeAmount(accounts: PaymentAccount[], kind: CategoryKind, payment: Payment, currency: Currency): boolean {
+  const account = accounts.find((a) => a.id === payment.accountId);
+  return (
+    kind === "expense" && payment.method === "epay" && account?.currency === HOME_CURRENCY && currency !== HOME_CURRENCY
+  );
+}
+
 /** 付款面板列出的帳戶：收入不能存入外幣帳戶（外幣收入還不支援）。 */
 export const paymentChoices = (accounts: PaymentAccount[], kind: CategoryKind) =>
   kind === "income" ? accounts.filter((a) => a.currency === HOME_CURRENCY) : accounts;
@@ -153,7 +164,8 @@ export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
     ...common,
     // 外幣交易改的是原幣金額；台幣交易一定有金額。
     expr: String(tx.foreign?.amount ?? tx.amount ?? ""),
-    toExpr: "",
+    // 電子支付付外幣時，第二個金額框是實際扣的台幣金額。
+    toExpr: tx.homeAmount === null ? "" : String(tx.homeAmount),
     currency: tx.foreign?.currency ?? HOME_CURRENCY,
     kind: tx.kind,
     item: tx.item === tx.category.name ? "" : tx.item,
