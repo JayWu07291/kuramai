@@ -102,11 +102,14 @@ export function exchangeCurrencies(accounts: PaymentAccount[], transfer: Transfe
  * 從台幣銀行帳戶用電子支付付外幣：App 當下就顯示實際扣的台幣金額（GLOSSARY「電子支付」），
  * 第一列換成原幣和台幣兩個金額框，照實記，不是估算。從外幣帳戶付時依換匯成本，不用輸入。
  */
-export function entersHomeAmount(accounts: PaymentAccount[], kind: CategoryKind, payment: Payment, currency: Currency): boolean {
+export function entersHomeAmount(accounts: PaymentAccount[], kind: Kind, payment: Payment, currency: Currency): boolean {
+  return epaysFromHome(accounts, kind, payment) && currency !== HOME_CURRENCY;
+}
+
+/** 從台幣銀行帳戶用電子支付付款（不論幣別）：幣別清單說明外幣照實記。 */
+export function epaysFromHome(accounts: PaymentAccount[], kind: Kind, payment: Payment): boolean {
   const account = accounts.find((a) => a.id === payment.accountId);
-  return (
-    kind === "expense" && payment.method === "epay" && account?.currency === HOME_CURRENCY && currency !== HOME_CURRENCY
-  );
+  return kind === "expense" && payment.method === "epay" && account?.currency === HOME_CURRENCY;
 }
 
 /** 付款面板列出的帳戶：收入不能存入外幣帳戶（外幣收入還不支援）。 */

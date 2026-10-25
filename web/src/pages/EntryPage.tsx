@@ -15,8 +15,8 @@ import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
 } from "../calculator";
 import {
-  categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry,
-  type Payment, paymentChoices, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
+  categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, entersHomeAmount, epaysFromHome, exchangeCurrencies,
+  initialEntry, type Payment, paymentChoices, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import {
@@ -619,12 +619,14 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const entryCurrency: Currency = isTransfer ? transferIn : (lock?.currency ?? currency);
   const foreign = entryCurrency !== HOME_CURRENCY;
   // 從台幣銀行帳戶用電子支付付外幣：原幣金額是 entry，App 顯示實際扣的台幣金額是 toEntry，照實記不估算。
-  const epay = kind === "expense" && payment?.method === "epay" && paymentAccount?.currency === HOME_CURRENCY;
-  const paid =
-    kind !== "transfer" && !!bootstrap && !!payment && entersHomeAmount(bootstrap.paymentAccounts, kind, payment, entryCurrency);
+  const accounts = bootstrap?.paymentAccounts ?? [];
+  const epayFromHome = !!payment && epaysFromHome(accounts, kind, payment);
+  const actualHome = !!payment && entersHomeAmount(accounts, kind, payment, entryCurrency);
+  // 兌換和電子支付付外幣有第二個金額框（toEntry），計算機輸入正在選的那一邊。
+  const twoAmounts = exchange !== null || actualHome;
   const fxKey = `${entryCurrency} ${date}`;
   const rate = foreign && fxRate?.key === fxKey ? fxRate.rate : undefined;
-  const activeSide = exchange || paid ? side : "from";
+  const activeSide = twoAmounts ? side : "from";
   // 外幣金額可以有兩位小數。
   const decimalsOf = (c: Currency) => (c === HOME_CURRENCY ? 0 : 2);
   const decimals = exchange ? decimalsOf(exchange.from) : foreign ? 2 : 0;
@@ -673,7 +675,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
   const transferIssue = bootstrap && transfer ? transferProblem(bootstrap.paymentAccounts, transfer) : null;
   const ready = isTransfer ? transfer !== null && transferIssue === null : category !== undefined && payment !== null;
-  const amountsReady = amount !== null && problem === null && (!(exchange || paid) || (toAmount !== null && toProblem === null));
+  const amountsReady = amount !== null && problem === null && (!twoAmounts || (toAmount !== null && toProblem === null));
   const canSave = ready && amountsReady && !saving;
   const tagNames = tags.filter((t) => tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" ");
 
@@ -750,7 +752,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       // 轉帳畫面沒有品項框；編輯時保留原本的品項。
       return { kind, ...common, item: item.trim(), ...transfer, toAmount: exchange ? toAmount : null };
     }
-    if (!category || !payment || (paid && toAmount === null)) return null;
+    if (!category || !payment || (actualHome && toAmount === null)) return null;
     return {
       kind,
       ...common,
@@ -761,7 +763,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       // 收入沒有付款方式。
       paymentMethod: kind === "expense" ? payment.method : null,
       currency: entryCurrency,
-      homeAmount: paid ? toAmount : null,
+      homeAmount: actualHome ? toAmount : null,
     };
   };
 
@@ -895,7 +897,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           {isTransfer ? (
             <TransferIcon className="bg-card" />
           ) : (
-            category && !paid && <CategoryIcon icon={category.icon} color={null} />
+            category && !actualHome && <CategoryIcon icon={category.icon} color={null} />
           )}
           {!isTransfer && <CurrencyButton currency={entryCurrency} fixed={foreignCash} onClick={() => setSheet("currency")} />}
           {exchange ? (
@@ -921,7 +923,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
                 onClick={() => setSide("to")}
               />
             </>
-          ) : paid ? (
+          ) : actualHome ? (
             <>
               <ExchangeBox
                 label="原幣"
@@ -959,7 +961,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           )}
           {!isTransfer && (
             <PaperInput
-              className={cn("shrink-0", paid ? "w-1/4" : "w-[30%]")}
+              className={cn("shrink-0", actualHome ? "w-1/4" : "w-[30%]")}
               placeholder={category?.name ?? "品項"}
               aria-label="品項"
               value={item}
@@ -1069,7 +1071,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         onClose={closeSheet}
         currency={entryCurrency}
         lock={lock}
-        epay={epay}
+        epay={epayFromHome}
         onPick={(c) => {
           setCurrency(c);
           // 上次金額是台幣，換成外幣就不算數。

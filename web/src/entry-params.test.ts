@@ -128,6 +128,11 @@ describe("suggestedPayment", () => {
       .toEqual({ accountId: 3, method: "transfer" });
   });
 
+  it("品項上次用電子支付時帶入電子支付", () => {
+    expect(suggestedPayment(accounts, { accountId: 1, method: "cash" }, { accountId: 3, method: "epay" }))
+      .toEqual({ accountId: 3, method: "epay" });
+  });
+
   it("收入的品項沒有付款方式：換帳戶，付款方式照帳戶的規則", () => {
     expect(suggestedPayment(accounts, { accountId: 1, method: "cash" }, { accountId: 2, method: null }))
       .toEqual({ accountId: 2, method: "card" });
