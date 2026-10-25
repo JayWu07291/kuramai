@@ -104,3 +104,12 @@ export const setOpeningBalance = async (id: number, amount: number, date: string
       json: { amount, date, source: deviceSource() },
     }),
   );
+
+/** 現金盤點：dryRun 只回傳帳上餘額和差額；不是 dryRun 時差額不是 0 就記下一筆交易。 */
+export const countCash = async (id: number, actualAmount: number, date: string, dryRun: boolean) =>
+  unwrap(
+    await client.api.accounts[":id"]["cash-count"].$post({
+      param: { id: String(id) },
+      json: { actualAmount, date, dryRun, source: deviceSource() },
+    }),
+  );
