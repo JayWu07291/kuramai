@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, income, postJson, transfer } from "./helpers";
+import { api, balanceOf, bootstrap, errorCode, expense, income, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 beforeAll(async () => {
@@ -13,28 +13,10 @@ const sendJson = (method: "PUT" | "PATCH", path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-const errorCode = async (res: Response) => ((await res.json()) as any).error.code;
-
-/** 每個測試用自己新增的付款帳戶，餘額才不會被其他測試記的交易影響。 */
-async function newAccount(overrides: Record<string, unknown> = {}): Promise<any> {
-  const res = await postJson("/accounts", { name: `測試帳戶 ${crypto.randomUUID().slice(0, 8)}`, ...overrides });
-  expect(res.status).toBe(201);
-  return res.json();
-}
-
-async function balanceOf(id: number): Promise<any> {
-  const body: any = await (await api("/accounts/balances")).json();
-  const found = body.accounts.find((a: any) => a.id === id);
-  if (!found) throw new Error(`餘額裡沒有帳戶 ${id}`);
-  return found;
-}
-
 const setOpening = (id: number, amount: number, date: string) =>
   sendJson("PUT", `/accounts/${id}/opening-balance`, { amount, date, source: "web" });
 
 const bootstrapAccounts = async () => ((await (await api("/bootstrap")).json()) as any).paymentAccounts;
-const summaryOf = async (month: string) => (await api(`/summary?month=${month}`)).json() as Promise<any>;
-
 async function record(tx: Record<string, unknown>) {
   const res = await postJson("/transactions", tx);
   expect(res.status).toBe(201);
