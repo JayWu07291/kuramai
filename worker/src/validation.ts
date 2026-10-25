@@ -31,6 +31,10 @@ const isInteger = (v: unknown): v is number => typeof v === "number" && Number.i
 /** 最多兩位小數（容許浮點誤差，9.99 × 100 不是剛好 999）。 */
 const hasCents = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
 
+/** 金額：最多兩位小數的數字。 */
+const isMoney = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(Math.round(v * 100)) && hasCents(v);
+
 /** 新增和修改共用的欄位檢查：每個欄位檢查後回傳整理過的值。 */
 const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionFields[K] } = {
   kind: (v) => {
@@ -55,11 +59,13 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
     if (!isInteger(v)) throw validationError("必須選擇小類");
     return v;
   },
-  // 外幣金額可以有兩位小數；台幣和轉帳的金額必須是整數，寫入前依幣別再檢查（prepareWrite）。
+  // 外幣金額可以有兩位小數；台幣金額必須是整數，寫入前依幣別再檢查（prepareWrite）。
   amount: (v) => {
-    if (typeof v !== "number" || !(v > 0) || !Number.isSafeInteger(Math.round(v * 100)) || !hasCents(v)) {
-      throw validationError("金額必須是大於 0 的數字，外幣最多兩位小數");
-    }
+    if (!isMoney(v) || !(v > 0)) throw validationError("金額必須是大於 0 的數字，外幣最多兩位小數");
+    return v;
+  },
+  toAmount: (v) => {
+    if (v !== null && (!isMoney(v) || !(v > 0))) throw validationError("換到的金額必須是大於 0 的數字，外幣最多兩位小數");
     return v;
   },
   paymentAccountId: (v) => {
@@ -99,7 +105,8 @@ export function parseNewTransaction(body: unknown): NewTransaction {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const {
     id, kind, date, item, note = null, categoryId, amount,
-    paymentAccountId = null, paymentMethod = null, fromAccountId, toAccountId, tagIds = [], source = "web", currency,
+    paymentAccountId = null, paymentMethod = null, fromAccountId, toAccountId, toAmount, tagIds = [], source = "web",
+    currency,
   } = body;
 
   if (typeof id !== "string" || !UUID.test(id)) throw validationError("id 必須是 UUID");
@@ -123,9 +130,12 @@ export function parseNewTransaction(body: unknown): NewTransaction {
       ...common,
       fromAccountId: FIELDS.fromAccountId(fromAccountId),
       toAccountId: FIELDS.toAccountId(toAccountId),
+      toAmount: toAmount === undefined ? null : FIELDS.toAmount(toAmount),
     };
   }
-  if (fromAccountId !== undefined || toAccountId !== undefined) throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
+  if (fromAccountId !== undefined || toAccountId !== undefined || toAmount !== undefined) {
+    throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
+  }
   if (checkedKind === "income" && paymentMethod !== null) throw validationError("收入沒有付款方式");
   return {
     kind: checkedKind,
@@ -205,13 +215,14 @@ function parseAccountName(v: unknown): string {
   return name;
 }
 
-/** 新增付款帳戶：預設是銀行帳戶。只能是台幣，外幣帳戶在外幣現金的 ticket 做。 */
+/** 新增付款帳戶：預設是台幣的銀行帳戶。外幣帳戶只能是現金帳戶（GLOSSARY「換匯成本」只用在外幣現金）。 */
 export function parseNewPaymentAccount(body: unknown): NewPaymentAccount {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
-  const { name, isCash = false, currency = "TWD" } = body;
+  const { name, isCash = false, currency = HOME_CURRENCY } = body;
   if (typeof isCash !== "boolean") throw validationError("isCash 必須是 true 或 false");
-  if (currency !== "TWD") throw validationError("目前只能新增台幣的付款帳戶");
-  return { name: parseAccountName(name), isCash };
+  if (!isCurrency(currency)) throw validationError("不支援這個幣別");
+  if (currency !== HOME_CURRENCY && !isCash) throw validationError("外幣帳戶只能是現金帳戶");
+  return { name: parseAccountName(name), isCash, currency };
 }
 
 const CATEGORY_NAME_MAX = 12;
@@ -271,6 +282,7 @@ function parseArchived(v: unknown): boolean {
 /** 改名或封存付款帳戶：只檢查有帶的欄位。 */
 export function parsePaymentAccountPatch(body: unknown): PaymentAccountPatch {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
+  if (body.currency !== undefined) throw validationError("付款帳戶的幣別建立後不能修改");
   if (["parentId", "icon", "color"].some((key) => body[key] !== undefined)) {
     throw validationError("付款帳戶只能改名稱和封存");
   }
@@ -300,19 +312,26 @@ export function parseAccountPatch(body: unknown): PaymentAccountPatch & Category
   return body as PaymentAccountPatch & CategoryPatch;
 }
 
-/** 期初餘額：整數，可以是 0 或負數；date 是切換日。 */
+/**
+ * 期初餘額：台幣金額是整數，可以是 0 或負數；date 是切換日。外幣帳戶另外帶原幣金額 origAmount
+ * （最多兩位小數，不能是負的），amount 是它的台幣成本；帳戶是不是外幣帳戶由 setOpeningBalance 檢查。
+ */
 export function parseOpeningBalance(body: unknown): OpeningBalanceInput {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
-  const { amount, date, source = "web" } = body;
+  const { amount, origAmount = null, date, source = "web" } = body;
   if (!isInteger(amount)) throw validationError("期初餘額必須是整數");
+  if (origAmount !== null && (!isMoney(origAmount) || origAmount < 0)) {
+    throw validationError("原幣金額必須是大於等於 0 的數字，最多兩位小數");
+  }
   if (!isDate(date)) throw validationError("切換日必須是 YYYY-MM-DD 格式的日期");
-  return { amount, date, source: parseSource(source) };
+  return { amount, origAmount, date, source: parseSource(source) };
 }
 
 export function parseCashCount(body: unknown): CashCountInput {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const { actualAmount, date, dryRun = false, source = "web" } = body;
-  if (!isInteger(actualAmount) || actualAmount < 0) throw validationError("實際金額必須是大於等於 0 的整數");
+  // 外幣現金可以有兩位小數；台幣帳戶必須是整數，由 countCash 依帳戶的幣別再檢查。
+  if (!isMoney(actualAmount) || actualAmount < 0) throw validationError("實際金額必須是大於等於 0 的數字");
   if (!isDate(date)) throw validationError("盤點日必須是 YYYY-MM-DD 格式的日期");
   if (typeof dryRun !== "boolean") throw validationError("dryRun 必須是 true 或 false");
   return { actualAmount, date, dryRun, source: parseSource(source) };

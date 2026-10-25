@@ -49,8 +49,9 @@ describe("POST /api/accounts", () => {
     [{ name: "" }, "VALIDATION_ERROR"],
     [{ name: "   " }, "VALIDATION_ERROR"],
     [{ name: "超".repeat(31) }, "VALIDATION_ERROR"],
-    // 外幣帳戶要記原幣餘額和換匯成本，在外幣現金的 ticket 做。
+    // 外幣帳戶只能是現金帳戶。
     [{ name: "外幣", currency: "JPY" }, "VALIDATION_ERROR"],
+    [{ name: "外幣現金", isCash: true, currency: "XYZ" }, "VALIDATION_ERROR"],
     [{ name: "現金帳戶", isCash: "yes" }, "VALIDATION_ERROR"],
   ])("%j 被拒絕", async (body, code) => {
     const res = await postJson("/accounts", body);
