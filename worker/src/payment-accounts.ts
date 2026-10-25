@@ -2,7 +2,7 @@ import type { PaymentAccount } from "./accounts";
 import { auditChanges } from "./audit";
 import { type Currency, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
-import { planRevaluation } from "./fx-cost";
+import { fxCostBusy, planRevaluation } from "./fx-cost";
 import { assertBalanced, type Posting } from "./postings";
 import { FX_RETRIES, isGuardFailure, OPENING_BALANCE_KIND, type Source } from "./transactions";
 
@@ -242,9 +242,8 @@ export async function setOpeningBalance(
       ]);
     }
   } catch (err) {
-    if (isDuplicateId(err) || (isGuardFailure(err) && attempt < FX_RETRIES)) {
-      return setOpeningBalance(db, id, input, attempt + 1);
-    }
+    if (isGuardFailure(err) && attempt >= FX_RETRIES) throw fxCostBusy();
+    if (isDuplicateId(err) || isGuardFailure(err)) return setOpeningBalance(db, id, input, attempt + 1);
     throw err;
   }
   return requireBalance(db, id);

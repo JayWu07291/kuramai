@@ -1,8 +1,10 @@
 import { type AuditActor, auditRow } from "./audit";
 import { type Currency, estimate } from "./currency";
 import { rateFor } from "./fx";
+import { ApiError } from "./errors";
 import { addToMonthlySummary } from "./summary";
-import { OPENING_BALANCE_KIND } from "./transactions";
+import { assertBalanced } from "./postings";
+import { isGuardFailure, OPENING_BALANCE_KIND } from "./transactions";
 
 /**
  * 外幣帳戶上的一筆分錄，依交易日、同一天依建立時間排序後重算換匯成本（GLOSSARY「換匯成本」）。
@@ -86,19 +88,33 @@ type PostingRow = {
 };
 
 /**
- * 帳戶分錄的指紋：筆數、台幣金額和交易版本的加總。重算是先讀分錄再寫，放在 batch 第一個的 guard
- * 比對指紋，讀完到寫入之間有別的請求改了這個帳戶，就讓整個 batch 失敗（見 isGuardFailure）。
+ * 帳戶分錄的指紋：每筆分錄的 id、台幣金額、匯率、估算標記和交易版本，依分錄 id 串起來。
+ * 重算是先讀分錄再寫，放在 batch 第一個的 guard 比對指紋，讀完到寫入之間有別的請求改了這個帳戶
+ * （新增、刪除、修改，或另一個重算只改了匯率或估算標記），就讓整個 batch 失敗（見 isGuardFailure）。
  * 開頭的冒號讓指紋不是合法的 JSON，json() 才會失敗。
  */
 const FINGERPRINT = `
-  SELECT ':' || COUNT(*) || ':' || TOTAL(p.amount) || ':' || TOTAL(t.version) AS fp
-  FROM postings p JOIN transactions t ON t.id = p.tx_id
-  WHERE p.account_id = ?1 AND t.deleted_at IS NULL`;
+  SELECT ':' || COALESCE(group_concat(part, ','), '') AS fp FROM (
+    SELECT p.id || '/' || p.amount || '/' || IFNULL(p.fx_rate, '') || '/' || p.is_estimate || '/' || t.version AS part
+    FROM postings p JOIN transactions t ON t.id = p.tx_id
+    WHERE p.account_id = ?1 AND t.deleted_at IS NULL
+    ORDER BY p.id
+  )`;
+
+/**
+ * 外幣帳戶上的分錄是不是依換匯成本計算：付款、現金盤點，和換回台幣的兌換（原幣流出）。
+ * 期初餘額和換入外幣的兌換台幣金額固定。
+ */
+export const isValued = (kind: string, orig: number) =>
+  kind === "expense" || kind === "cash_count" || (kind === "transfer" && orig < 0);
+
+/** 換匯成本的 guard 一直被別的請求搶先（重試用完）：回 503，同步模組會稍後重送。 */
+export const fxCostBusy = () => new ApiError(503, "FX_COST_BUSY", "這個外幣帳戶剛好有別的變更，請稍後再試");
 
 /** 帳戶分錄在重算裡的角色：台幣金額固定，或依換匯成本計算。 */
 function entryOf(account: PostingRow, accountId: number): FxEntry {
   const orig = account.orig_amount ?? 0;
-  const valued = account.kind === "expense" || account.kind === "cash_count" || (account.kind === "transfer" && orig < 0);
+  const valued = isValued(account.kind, orig);
   return {
     txId: account.tx_id,
     date: account.date,
@@ -177,6 +193,11 @@ export async function planRevaluation(
   now: string,
 ): Promise<Revaluation> {
   const { fingerprint, byTx, entries: loaded } = await loadEntries(db, accountId);
+  // 切換日之前的交易不算換匯成本，依換匯成本計算的交易記在那之前會算不出台幣金額。
+  const opening = loaded.find((e) => e.opening && e.txId !== change?.txId) ?? (change?.entry?.opening ? change.entry : undefined);
+  if (change?.entry && change.entry.fixed === null && opening && change.entry.date < opening.date) {
+    throw new ApiError(400, "BEFORE_OPENING_DATE", `這個外幣帳戶的切換日是 ${opening.date}，交易日不能比它早`);
+  }
   const entries = sinceOpening([
     ...loaded.filter((e) => e.txId !== change?.txId),
     ...(change?.entry ? [change.entry] : []),
@@ -203,6 +224,9 @@ export async function planRevaluation(
     }
     const otherAssets = postings.filter((p) => p.account_type === "asset" && p.id !== account.id).reduce((s, p) => s + p.amount, 0);
     const plugAmount = -(value.amount + otherAssets);
+    const next = (p: PostingRow) => (p.id === account.id ? value.amount : p.id === plug.id ? plugAmount : p.amount);
+    assertBalanced(postings.map((p) => ({ accountId: p.account_id, amount: next(p) })));
+    const changed = [account, plug].filter((p) => next(p) !== p.amount);
     statements.push(
       db
         .prepare("UPDATE postings SET amount = ?2, fx_rate = ?3, is_estimate = ?4 WHERE id = ?1")
@@ -215,14 +239,16 @@ export async function planRevaluation(
            WHERE id = ?1`,
         )
         .bind(plug.id, plugAmount, value.rate, value.isEstimate ? 1 : 0),
-      ...addToMonthlySummary(db, e.date, [
-        { accountId: account.account_id, amount: value.amount - account.amount },
-        { accountId: plug.account_id, amount: plugAmount - plug.amount },
-      ]).filter((_, i) => (i === 0 ? value.amount !== account.amount : plugAmount !== plug.amount)),
+      ...addToMonthlySummary(db, e.date, changed.map((p) => ({ accountId: p.account_id, amount: next(p) - p.amount }))),
     );
     if (account.amount !== value.amount) {
       statements.push(
         auditRow(db, e.txId, "homeAmount", String(Math.abs(account.amount)), String(Math.abs(value.amount)), "換匯成本重算", actor, now),
+      );
+    }
+    if (account.is_estimate !== Number(value.isEstimate)) {
+      statements.push(
+        auditRow(db, e.txId, "isEstimate", String(account.is_estimate === 1), String(value.isEstimate), "換匯成本重算", actor, now),
       );
     }
   }
@@ -256,7 +282,7 @@ export async function fillPendingFxCosts(db: D1Database): Promise<void> {
     try {
       await db.batch([plan.guard, ...plan.statements]);
     } catch (err) {
-      if (!(err instanceof Error && err.message.includes("malformed JSON"))) throw err;
+      if (!isGuardFailure(err)) throw err;
     }
   }
 }

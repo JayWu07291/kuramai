@@ -1,7 +1,7 @@
 import { auditChanges } from "./audit";
 import type { Currency } from "./currency";
 import { ApiError, validationError } from "./errors";
-import { planRevaluation } from "./fx-cost";
+import { fxCostBusy, planRevaluation } from "./fx-cost";
 import { requireBalance } from "./payment-accounts";
 import { assertBalanced, type Posting } from "./postings";
 import { addToMonthlySummary } from "./summary";
@@ -83,11 +83,11 @@ export async function countCash(
   const homeDifference = fx ? (fx.own && fx.own.rate !== null ? -fx.own.amount : null) : difference;
   if (input.dryRun) return { bookBalance, difference, homeDifference, transactionId: null };
 
-  const home = homeDifference ?? 0;
+  const recorded = homeDifference ?? 0;
   const categoryId = await unrecordedCashCategory(db);
   const postings: Posting[] = [
-    { accountId: categoryId, amount: home },
-    { accountId, amount: -home },
+    { accountId: categoryId, amount: recorded },
+    { accountId, amount: -recorded },
   ];
   assertBalanced(postings);
 
@@ -119,12 +119,13 @@ export async function countCash(
           ),
       ),
       ...addToMonthlySummary(db, input.date, postings),
-      ...auditChanges(db, id, null, foreign ? { ...after, homeAmount: home } : after, "新增", input.source, now),
+      ...auditChanges(db, id, null, foreign ? { ...after, homeAmount: recorded } : after, "新增", input.source, now),
       ...(fx?.statements ?? []),
     ]);
   } catch (err) {
-    if (isGuardFailure(err) && attempt < FX_RETRIES) return countCash(db, accountId, input, attempt + 1);
-    throw err;
+    if (!isGuardFailure(err)) throw err;
+    if (attempt >= FX_RETRIES) throw fxCostBusy();
+    return countCash(db, accountId, input, attempt + 1);
   }
   return { bookBalance, difference, homeDifference, transactionId: id };
 }
