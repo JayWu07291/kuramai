@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, income, postJson } from "./helpers";
+import { api, bootstrap, errorCode, expense, income, postJson } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 beforeAll(async () => {
@@ -8,8 +8,6 @@ beforeAll(async () => {
 
 const patch = (id: number, body: unknown) =>
   api(`/accounts/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-
-const errorCode = async (res: Response) => ((await res.json()) as any).error.code;
 
 const today = () => new Date().toISOString().slice(0, 10);
 

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, bootstrap, expense, postJson } from "./helpers";
+import { api, bootstrap, errorCode, expense, postJson } from "./helpers";
 
 let accounts: Awaited<ReturnType<typeof bootstrap>>;
 beforeAll(async () => {
@@ -10,8 +10,6 @@ const patch = (id: number, body: unknown) =>
   api(`/accounts/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 const remove = (id: number) => api(`/accounts/${id}`, { method: "DELETE" });
-
-const errorCode = async (res: Response) => ((await res.json()) as any).error.code;
 
 /** 每個測試用自己新增的小類，名稱不會和其他測試撞到。 */
 async function newCategory(group = "飲食", overrides: Record<string, unknown> = {}): Promise<any> {
