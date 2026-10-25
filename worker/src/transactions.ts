@@ -385,7 +385,7 @@ async function currencyMode(
       throw new ApiError(
         400,
         "CURRENCY_LOCKED",
-        `付款帳戶是${account.name}（${account.currency}），幣別固定為 ${account.currency}`,
+        `付款帳戶是${account.name}，幣別固定為 ${account.currency}`,
       );
     }
     return "fxCost";

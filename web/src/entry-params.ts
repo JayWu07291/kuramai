@@ -39,8 +39,9 @@ export function choosePayment(accounts: PaymentAccount[], current: Payment, acco
  * method 沒帶時，上次支出用的帳戶沿用上次的付款方式；不合帳戶的規則時改用允許的第一個。
  */
 function resolvePayment(bootstrap: Bootstrap, kind: CategoryKind, account?: PaymentAccount, method?: PaymentMethod): Payment {
-  const { paymentAccounts: accounts, paymentDefaults: defaults } = bootstrap;
-  const chosen = account ?? accounts.find((a) => a.id === defaults[kind].accountId) ?? accounts[0];
+  const { paymentDefaults: defaults } = bootstrap;
+  const accounts = paymentChoices(bootstrap.paymentAccounts, kind);
+  const chosen = (account && accounts.includes(account) ? account : undefined) ?? accounts.find((a) => a.id === defaults[kind].accountId) ?? accounts[0];
   const fallback = chosen.id === defaults.expense.accountId ? defaults.expense.method : null;
   return { accountId: chosen.id, method: fitMethod(chosen.isCash, method ?? fallback) };
 }
@@ -77,10 +78,24 @@ export function transferProblem(accounts: PaymentAccount[], { fromAccountId, toA
   if (fromAccountId === toAccountId) return "轉出和轉入不能是同一個帳戶";
   const from = accounts.find((a) => a.id === fromAccountId);
   const to = accounts.find((a) => a.id === toAccountId);
-  // 跨幣別的兌換在 #15 做。
-  if (from && to && from.currency !== to.currency) return "兩個帳戶幣別不同，還不支援兌換";
+  // 換匯成本才不會在兩個外幣帳戶之間互相牽動。
+  if (from && to && from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY) {
+    return "外幣帳戶之間不能直接兌換，請經過台幣帳戶";
+  }
   return null;
 }
+
+/** 兩個帳戶幣別不同時是兌換（GLOSSARY「兌換」），回傳付出和換到的幣別；同幣別的轉帳是 null。 */
+export function exchangeCurrencies(accounts: PaymentAccount[], transfer: Transfer): { from: Currency; to: Currency } | null {
+  const from = accounts.find((a) => a.id === transfer.fromAccountId);
+  const to = accounts.find((a) => a.id === transfer.toAccountId);
+  if (!from || !to || from.currency === to.currency) return null;
+  return { from: from.currency as Currency, to: to.currency as Currency };
+}
+
+/** 付款面板列出的帳戶：收入不能存入外幣帳戶（外幣收入還不支援）。 */
+export const paymentChoices = (accounts: PaymentAccount[], kind: CategoryKind) =>
+  kind === "income" ? accounts.filter((a) => a.currency === HOME_CURRENCY) : accounts;
 
 export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
   const params = new URLSearchParams(search);
@@ -103,6 +118,8 @@ export type EditInit = EntryInit & {
   date: string;
   tagIds: number[];
   transfer: Transfer;
+  /** 兌換換到的金額；不是兌換時是空字串。兌換的 expr 是付出的金額。 */
+  toExpr: string;
   /** 金額的幣別：外幣交易的 expr 是原幣金額。 */
   currency: Currency;
 };
@@ -116,7 +133,8 @@ export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
   if (tx.kind === "transfer") {
     return {
       ...common,
-      expr: String(tx.amount),
+      expr: String(tx.exchange?.from.amount ?? tx.amount),
+      toExpr: tx.exchange ? String(tx.exchange.to.amount) : "",
       currency: HOME_CURRENCY,
       kind: tx.kind,
       item: tx.item,
@@ -130,6 +148,7 @@ export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
     ...common,
     // 外幣交易改的是原幣金額；台幣交易一定有金額。
     expr: String(tx.foreign?.amount ?? tx.amount ?? ""),
+    toExpr: "",
     currency: tx.foreign?.currency ?? HOME_CURRENCY,
     kind: tx.kind,
     item: tx.item === tx.category.name ? "" : tx.item,

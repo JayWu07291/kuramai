@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Bootstrap, Transaction } from "./api";
 import {
-  categoryChoices, choosePayment, defaultTransfer, editEntry, initialEntry, paymentLabel, suggestedPayment, transferProblem,
+  categoryChoices, choosePayment, defaultTransfer, editEntry, exchangeCurrencies, initialEntry, paymentChoices, paymentLabel,
+  suggestedPayment, transferProblem,
 } from "./entry-params";
 
 const accounts = [
@@ -149,6 +150,7 @@ describe("editEntry", () => {
       date: "2026-10-18",
       tagIds: [1],
       transfer: { fromAccountId: 3, toAccountId: 1 },
+      toExpr: "",
       currency: "TWD",
     });
   });
@@ -186,10 +188,17 @@ describe("轉帳", () => {
     expect(transferProblem(accounts, { fromAccountId: 2, toAccountId: 1 })).toBeNull();
   });
 
-  it("兩個帳戶幣別不同時說明還不支援兌換", () => {
-    const withJpy = [...accounts, { id: 4, name: "現金（JPY）", icon: null, currency: "JPY", isCash: true }];
+  it("兩個帳戶幣別不同時是兌換，可以送出；兩個都是外幣帳戶時不行", () => {
+    const withJpy = [
+      ...accounts,
+      { id: 4, name: "現金（JPY）", icon: null, currency: "JPY", isCash: true },
+      { id: 5, name: "現金（USD）", icon: null, currency: "USD", isCash: true },
+    ];
 
-    expect(transferProblem(withJpy, { fromAccountId: 2, toAccountId: 4 })).toBe("兩個帳戶幣別不同，還不支援兌換");
+    expect(transferProblem(withJpy, { fromAccountId: 2, toAccountId: 4 })).toBeNull();
+    expect(transferProblem(withJpy, { fromAccountId: 4, toAccountId: 5 })).toBe("外幣帳戶之間不能直接兌換，請經過台幣帳戶");
+    expect(exchangeCurrencies(withJpy, { fromAccountId: 2, toAccountId: 4 })).toEqual({ from: "TWD", to: "JPY" });
+    expect(exchangeCurrencies(withJpy, { fromAccountId: 2, toAccountId: 1 })).toBeNull();
   });
 
   it("編輯轉帳時帶入轉出、轉入帳戶，沒有小類", () => {
@@ -202,6 +211,7 @@ describe("轉帳", () => {
       amount: 3000,
       fromAccount: { id: 2, name: "郵局" },
       toAccount: { id: 1, name: "現金" },
+      exchange: null,
       tags: [],
       status: "pending",
       source: "web",
@@ -213,9 +223,25 @@ describe("轉帳", () => {
     expect(editEntry(tx, bootstrap)).toMatchObject({
       kind: "transfer",
       expr: "3000",
+      toExpr: "",
       categoryId: null,
       transfer: { fromAccountId: 2, toAccountId: 1 },
     });
+
+    // 兌換改的是付出和換到的金額。
+    const exchange: Transaction = {
+      ...tx,
+      amount: 14500,
+      exchange: { from: { currency: "TWD", amount: 14500 }, to: { currency: "JPY", amount: 50000 }, rate: 0.29 },
+    };
+    expect(editEntry(exchange, bootstrap)).toMatchObject({ expr: "14500", toExpr: "50000" });
+  });
+
+  it("收入不能存入外幣帳戶", () => {
+    const withJpy = [...accounts, { id: 4, name: "現金（JPY）", icon: null, currency: "JPY", isCash: true }];
+
+    expect(paymentChoices(withJpy, "income").map((a) => a.id)).not.toContain(4);
+    expect(paymentChoices(withJpy, "expense").map((a) => a.id)).toContain(4);
   });
 });
 

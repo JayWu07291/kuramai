@@ -344,6 +344,14 @@ export function parseAccountId(param: Record<string, string | undefined>): { id:
   return { id: Number(id) };
 }
 
+/** 換匯成本查詢：YYYY-MM-DD 的交易日；編輯交易時帶 tx（交易的 id），不算它自己。 */
+export function parseFxCostQuery(query: Record<string, string | string[] | undefined>): { date: string; tx: string | null } {
+  const { date, tx } = query;
+  if (!isDate(date)) throw validationError("date 必須是 YYYY-MM-DD 格式的日期");
+  if (tx !== undefined && (typeof tx !== "string" || !UUID.test(tx))) throw validationError("tx 必須是交易的 id");
+  return { date, tx: tx === undefined ? null : tx.toLowerCase() };
+}
+
 /** 匯率查詢：外幣幣別和 YYYY-MM-DD 的交易日。台幣對台幣不用查。 */
 export function parseFxQuery(query: Record<string, string | string[] | undefined>): { currency: Currency; date: string } {
   const { currency, date } = query;

@@ -163,6 +163,30 @@ describe("previewOf", () => {
     });
     // 還沒抓到匯率時和伺服器一樣，估算金額先留空。
     expect(previewOf(body, { ...context, rate: null }, "n")).toMatchObject({ amount: null, foreign: { rate: null } });
+    // 外幣現金依換匯成本算的不是估算。
+    expect(previewOf(body, { ...context, rate: 0.29, isEstimate: false }, "n")).toMatchObject({ amount: 52, isEstimate: false });
+  });
+
+  it("兌換的台幣金額是台幣那一邊的金額，並帶出兩邊的金額和匯率", () => {
+    const body: NewTransaction = {
+      id: "t",
+      kind: "transfer",
+      date: "2026-10-22",
+      item: "",
+      note: null,
+      amount: 10000,
+      toAmount: 2700,
+      fromAccountId: 4,
+      toAccountId: 2,
+      tagIds: [],
+      source: "mobile",
+    };
+    const accounts = [{ id: 2, name: "郵局", currency: "TWD" }, { id: 4, name: "現金（JPY）", currency: "JPY" }];
+
+    expect(previewOf(body, { accounts, tags: [] }, "n")).toMatchObject({
+      amount: 2700,
+      exchange: { from: { currency: "JPY", amount: 10000 }, to: { currency: "TWD", amount: 2700 }, rate: 0.27 },
+    });
   });
 
   it("轉帳用轉出和轉入帳戶的名稱，沒有小類和付款方式", () => {
@@ -175,6 +199,7 @@ describe("previewOf", () => {
       amount: 3000,
       fromAccountId: 2,
       toAccountId: 1,
+      toAmount: null,
       tagIds: [],
       source: "mobile",
     };
@@ -191,6 +216,7 @@ describe("previewOf", () => {
       amount: 3000,
       fromAccount: { id: 2, name: "郵局" },
       toAccount: { id: 1, name: "現金" },
+      exchange: null,
       tags: [],
       status: "pending",
       source: "mobile",

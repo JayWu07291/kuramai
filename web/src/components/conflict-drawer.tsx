@@ -28,7 +28,13 @@ const rowsOf = (tx: Transaction): Row[] => [
   ...(tx.kind === "transfer"
     ? [
       { label: "品項", value: tx.item || "轉帳" },
-      { label: "金額", value: tx.amount.toLocaleString() },
+      {
+        label: "金額",
+        // 兌換寫出付出和換到的金額。
+        value: tx.exchange
+          ? `${tx.exchange.from.currency} ${formatAmount(tx.exchange.from.amount)} → ${tx.exchange.to.currency} ${formatAmount(tx.exchange.to.amount)}`
+          : tx.amount.toLocaleString(),
+      },
       { label: "轉出", value: tx.fromAccount.name },
       { label: "轉入", value: tx.toAccount.name },
     ]

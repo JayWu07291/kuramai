@@ -278,6 +278,43 @@ describe("用外幣現金付錢", () => {
   });
 });
 
+describe("GET /api/accounts/:id/fx-cost", () => {
+  it("回傳交易日之前的原幣餘額和換匯成本", async () => {
+    const jpy = await jpyCash();
+    await exchange(jpy.id, 14500, 50000, "2027-10-01");
+    await pay(jpy.id, 1000, "2027-10-02");
+    await exchange(jpy.id, 8100, 30000, "2027-10-05");
+
+    const before: any = await (await api(`/accounts/${jpy.id}/fx-cost?date=2027-10-01`)).json();
+    const between: any = await (await api(`/accounts/${jpy.id}/fx-cost?date=2027-10-03`)).json();
+
+    expect(before).toMatchObject({ currency: "JPY", balance: 50000, rate: 0.29 });
+    expect(between).toMatchObject({ balance: 49000, rate: 0.29 });
+  });
+
+  it("編輯交易時不算它自己", async () => {
+    const jpy = await jpyCash();
+    await exchange(jpy.id, 14500, 50000, "2027-10-06");
+    const payment = await pay(jpy.id, 1000, "2027-10-07");
+
+    const body: any = await (await api(`/accounts/${jpy.id}/fx-cost?date=2027-10-07&tx=${payment.id}`)).json();
+
+    expect(body).toMatchObject({ balance: 50000, rate: 0.29 });
+  });
+
+  it("還沒換匯時沒有換匯成本", async () => {
+    const jpy = await jpyCash();
+
+    expect(await (await api(`/accounts/${jpy.id}/fx-cost?date=2027-10-08`)).json()).toMatchObject({ balance: 0, rate: null });
+  });
+
+  it("台幣帳戶沒有換匯成本", async () => {
+    const twd = await newAccount();
+
+    expect((await api(`/accounts/${twd.id}/fx-cost?date=2027-10-08`)).status).toBe(400);
+  });
+});
+
 describe("換匯成本重算", () => {
   it("修改較早的兌換後，之後的付款重新計算，月份彙總和稽核紀錄也跟著改", async () => {
     const jpy = await jpyCash();
