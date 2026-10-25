@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run db:migrate:local && wrangler dev",
+    "dev": "node scripts/dev-api.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build:web": "vite build --config web/vite.config.ts",
     "db:migrate:local": "wrangler d1 migrations apply ledger --local",

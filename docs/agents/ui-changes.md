@@ -13,7 +13,7 @@ When a ticket changes how a screen looks, update the matching design system file
 
 `web/src/theme.test.ts` (colors) and `web/src/design.test.ts` (type scale, font weights, pages built from `@/components/paper`) enforce part of these rules. Keep them passing; do not loosen them to get a change through.
 
-After changing a screen, open it in the browser at 402×874 (iPhone 18 Pro) and check it, not just the tests, following `docs/agents/browser-verification.md`. Preview with `npm run dev` (API on 8787, needs `.dev.vars` copied from `.dev.vars.example`) plus `npm run dev:web` (Vite with hot reload, proxies `/api` to 8787) and open the Vite URL. `npm run dev` alone serves a built copy with the PWA service worker, which keeps serving the old build after every change. Check:
+After changing a screen, open it in the browser at 402×874 (iPhone 18 Pro) and check it, not just the tests, following `docs/agents/browser-verification.md`. Preview with `npm run dev` (the API, needs `.dev.vars` copied from `.dev.vars.example`) plus `npm run dev:web` (Vite with hot reload, proxies `/api` to the API) and open the Vite URL; both pick a free port, see `browser-verification.md`. `npm run dev` alone serves a built copy with the PWA service worker, which keeps serving the old build after every change. Check:
 - The bottom panel keeps the same height through every interaction (switching category, tabs, currency, typing an expression, adding tags).
 - Font sizes are only 12/14/16/22/28, weights only 400/600, and text contrast is at least 4.5:1.
 - Smooth corners and inner rings render correctly, and tap targets are at least 44px tall.
