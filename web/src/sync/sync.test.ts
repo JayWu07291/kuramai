@@ -1,26 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { NewTransaction, Transaction } from "../../../worker/src/transactions";
+import { newExpense } from "../test-fixtures";
 import { type Change, type Conflict, createSync, type SyncOptions } from "./sync";
 
-const change = (id: string): Change => ({
-  type: "create",
-  id,
-  body: {
-    id,
-    kind: "expense",
-    date: "2026-10-22",
-    item: "午餐",
-    note: null,
-    categoryId: 1,
-    amount: 87,
-    paymentAccountId: 1,
-    paymentMethod: "cash",
-    tagIds: [],
-    source: "mobile",
-    currency: "TWD",
-    homeAmount: null,
-  } as NewTransaction,
-});
+const change = (id: string): Change => ({ type: "create", id, body: newExpense({ id, amount: 87 }) });
 
 /** 跟真的 API 一樣用 UUID 去重：同一個 id 送第二次不會多一筆。 */
 function fakeApi() {

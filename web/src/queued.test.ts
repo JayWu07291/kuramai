@@ -3,6 +3,7 @@ import type { MonthlySummary } from "../../worker/src/summary";
 import type { NewTransaction, Transaction } from "../../worker/src/transactions";
 import { editedPreview, previewOf, withQueued } from "./queued";
 import type { Change } from "./sync/sync";
+import { newExpense } from "./test-fixtures";
 
 const tx = (id: string, date: string, kind: Transaction["kind"], amount: number) =>
   ({ id, date, kind, amount }) as Transaction;
@@ -98,21 +99,7 @@ describe("editedPreview", () => {
 
 describe("previewOf", () => {
   it("用記帳頁手上的分類、付款帳戶和標籤，組出伺服器回傳時的樣子", () => {
-    const body: NewTransaction = {
-      id: "a",
-      kind: "expense",
-      date: "2026-10-22",
-      item: "午餐",
-      note: null,
-      categoryId: 2,
-      amount: 123,
-      paymentAccountId: 5,
-      paymentMethod: "card",
-      tagIds: [7],
-      source: "mobile",
-      currency: "TWD",
-      homeAmount: null,
-    };
+    const body = newExpense({ amount: 123, tagIds: [7] });
     const category = { id: 2, name: "午餐", icon: "restaurant", color: "#c96" };
     const tags = [{ id: 7, name: "非必要" }, { id: 8, name: "旅行" }];
 
@@ -142,21 +129,7 @@ describe("previewOf", () => {
   });
 
   it("外幣支出用記帳頁抓到的匯率估算台幣金額", () => {
-    const body: NewTransaction = {
-      id: "f",
-      kind: "expense",
-      date: "2026-10-22",
-      item: "拉麵",
-      note: null,
-      categoryId: 2,
-      amount: 180,
-      paymentAccountId: 5,
-      paymentMethod: "card",
-      tagIds: [],
-      source: "mobile",
-      currency: "JPY",
-      homeAmount: null,
-    };
+    const body = newExpense({ amount: 180, currency: "JPY" });
     const context = { category: { id: 2, name: "午餐", icon: null, color: null }, accounts: [{ id: 5, name: "玉山" }], tags: [] };
 
     expect(previewOf(body, { ...context, rate: 0.2134 }, "n")).toMatchObject({
@@ -171,21 +144,7 @@ describe("previewOf", () => {
   });
 
   it("電子支付付外幣照實記台幣金額，不是估算", () => {
-    const body: NewTransaction = {
-      id: "e",
-      kind: "expense",
-      date: "2026-10-22",
-      item: "拉麵",
-      note: null,
-      categoryId: 2,
-      amount: 1000,
-      paymentAccountId: 5,
-      paymentMethod: "epay",
-      tagIds: [],
-      source: "mobile",
-      currency: "JPY",
-      homeAmount: 220,
-    };
+    const body = newExpense({ amount: 1000, paymentMethod: "epay", currency: "JPY", homeAmount: 220 });
     const context = { category: { id: 2, name: "午餐", icon: null, color: null }, accounts: [{ id: 5, name: "玉山" }], tags: [] };
 
     expect(previewOf(body, { ...context, rate: 0.2134 }, "n")).toMatchObject({
