@@ -214,22 +214,25 @@ function AccountSheet({ account, onClose, onSaved, onCountCash }: {
           {amountProblem ?? "切換日當天的起始餘額，取自前一期月對帳單的期末餘額"}
         </p>
       </form>
+      {/* 欄位、盤點現金、封存各是一組：組和組之間 20px，封存和它的說明之間 8px。 */}
       {canCountCash(account) && (
-        <Button variant="ghost" disabled={busy} className={SHEET_BUTTON} onClick={onCountCash}>
+        <Button variant="ghost" disabled={busy} className={`mt-2 ${SHEET_BUTTON}`} onClick={onCountCash}>
           盤點現金
         </Button>
       )}
-      <Button
-        variant="ghost"
-        disabled={busy}
-        className={`${SHEET_BUTTON} ${account?.archived ? "" : "text-destructive"}`}
-        onClick={toggleArchived}
-      >
-        {account?.archived ? "取消封存" : "封存這個帳戶"}
-      </Button>
-      <p className="text-xs text-muted-foreground">
-        {account?.archived ? "取消封存後，記帳頁又可以選這個帳戶" : "封存後記帳頁不能再選這個帳戶，舊交易照常顯示"}
-      </p>
+      <div className="mt-2 flex flex-col gap-2">
+        <Button
+          variant="ghost"
+          disabled={busy}
+          className={`${SHEET_BUTTON} ${account?.archived ? "" : "text-destructive"}`}
+          onClick={toggleArchived}
+        >
+          {account?.archived ? "取消封存" : "封存這個帳戶"}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          {account?.archived ? "取消封存後，記帳頁又可以選這個帳戶" : "封存後記帳頁不能再選這個帳戶，舊交易照常顯示"}
+        </p>
+      </div>
     </Sheet>
   );
 }
@@ -319,24 +322,31 @@ function CashCountSheet({ account, onClose, onSaved }: {
           <PaperInput type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </Field>
       </div>
-      <PaperCard>
-        <dl>
-          <div className="flex h-11 items-center justify-between border-b">
-            <dt className="text-sm text-muted-foreground">帳上餘額</dt>
-            <dd className="text-base tabular-nums">{displayed ? formatBalance(displayed.bookBalance) : "—"}</dd>
-          </div>
-          <div className="flex h-11 items-center justify-between">
-            <dt className="text-sm text-muted-foreground">未記錄的現金支出</dt>
-            <dd className={`text-base tabular-nums ${displayed && displayed.difference !== 0 ? "text-expense" : ""}`}>
-              {displayed ? formatBalance(displayed.difference) : "—"}
-            </dd>
-          </div>
-        </dl>
-      </PaperCard>
-      {/* 固定一行的高度：說明換成錯誤時面板不會變高。 */}
-      <p className={`h-4 truncate text-xs leading-4 ${problem ? "text-destructive" : "text-muted-foreground"}`}>
-        {problem ?? cashCountHint(displayed ? displayed.difference : null)}
-      </p>
+      {/* 預覽卡片和說明是一組：和欄位之間 20px，組內 8px。 */}
+      <div className="mt-2 flex flex-col gap-2">
+        <PaperCard>
+          {/* 主數字是未記錄的現金支出（要記入的金額），帳上餘額退一級用 muted-foreground。
+              兩欄字級不同，對齊基線；flex-wrap 才能用 content-center 在 44px 裡垂直置中。 */}
+          <dl>
+            <div className="flex h-11 flex-wrap content-center items-baseline justify-between border-b">
+              <dt className="text-sm text-muted-foreground">帳上餘額</dt>
+              <dd className="text-base text-muted-foreground tabular-nums">
+                {displayed ? formatBalance(displayed.bookBalance) : "—"}
+              </dd>
+            </div>
+            <div className="flex h-11 flex-wrap content-center items-baseline justify-between">
+              <dt className="text-sm text-muted-foreground">未記錄的現金支出</dt>
+              <dd className={`text-base tabular-nums ${displayed && displayed.difference !== 0 ? "text-expense" : ""}`}>
+                {displayed ? formatBalance(displayed.difference) : "—"}
+              </dd>
+            </div>
+          </dl>
+        </PaperCard>
+        {/* 固定一行的高度：說明換成錯誤時面板不會變高。 */}
+        <p className={`h-4 truncate text-xs leading-4 ${problem ? "text-destructive" : "text-muted-foreground"}`}>
+          {problem ?? cashCountHint(displayed ? displayed.difference : null)}
+        </p>
+      </div>
     </Sheet>
   );
 }
