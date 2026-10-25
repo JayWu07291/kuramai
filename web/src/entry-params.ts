@@ -78,11 +78,16 @@ export function transferProblem(accounts: PaymentAccount[], { fromAccountId, toA
   if (fromAccountId === toAccountId) return "轉出和轉入不能是同一個帳戶";
   const from = accounts.find((a) => a.id === fromAccountId);
   const to = accounts.find((a) => a.id === toAccountId);
-  // 換匯成本才不會在兩個外幣帳戶之間互相牽動。
-  if (from && to && from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY) {
+  // 同幣別的外幣帳戶共用一個換匯成本，可以直接轉帳；不同外幣之間要經過台幣帳戶。
+  if (from && to && from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY && from.currency !== to.currency) {
     return "外幣帳戶之間不能直接兌換，請經過台幣帳戶";
   }
   return null;
+}
+
+/** 轉帳（不是兌換時）金額框的幣別：轉出帳戶的幣別，同幣別外幣帳戶之間的轉帳金額是原幣。 */
+export function transferCurrency(accounts: PaymentAccount[], transfer: Transfer): Currency {
+  return (accounts.find((a) => a.id === transfer.fromAccountId)?.currency ?? HOME_CURRENCY) as Currency;
 }
 
 /** 兩個帳戶幣別不同時是兌換（GLOSSARY「兌換」），回傳付出和換到的幣別；同幣別的轉帳是 null。 */
@@ -133,7 +138,7 @@ export function editEntry(tx: Transaction, bootstrap: Bootstrap): EditInit {
   if (tx.kind === "transfer") {
     return {
       ...common,
-      expr: String(tx.exchange?.from.amount ?? tx.amount),
+      expr: String(tx.foreign?.amount ?? tx.exchange?.from.amount ?? tx.amount),
       toExpr: tx.exchange ? String(tx.exchange.to.amount) : "",
       currency: HOME_CURRENCY,
       kind: tx.kind,

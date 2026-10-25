@@ -5,6 +5,7 @@ import { requireAccess, sameSitePath } from "./access";
 import { loadBootstrap } from "./accounts";
 import { countCash } from "./cash-count";
 import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
+import type { Currency } from "./currency";
 import type { Bindings } from "./env";
 import { fillPendingEstimates, rateFor } from "./fx";
 import { fxCostAt } from "./fx-cost";
@@ -78,7 +79,7 @@ const app = new Hono<{ Bindings: Bindings }>()
       return c.json(result, result.transactionId ? 201 : 200);
     },
   )
-  // 記帳頁顯示「≈ NT$2,504・換匯成本」用：外幣帳戶在交易日之前的原幣餘額和換匯成本。
+  // 記帳頁顯示「≈ NT$2,504・換匯成本」用：外幣帳戶在交易日之前，這個幣別的原幣餘額和換匯成本。
   .get(
     "/accounts/:id/fx-cost",
     validator("param", (param) => parseAccountId(param)),
@@ -88,7 +89,8 @@ const app = new Hono<{ Bindings: Bindings }>()
       const { date, tx } = c.req.valid("query");
       const account = await requireBalance(c.env.DB, id);
       if (!account.foreign) throw new ApiError(400, "NOT_FOREIGN_ACCOUNT", "只有外幣帳戶有換匯成本");
-      return c.json({ currency: account.currency, date, ...(await fxCostAt(c.env.DB, id, date, tx)) });
+      const currency = account.currency as Currency;
+      return c.json({ currency, date, ...(await fxCostAt(c.env.DB, id, currency, date, tx)) });
     },
   )
   .get(

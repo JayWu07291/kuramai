@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Bootstrap, Transaction } from "./api";
 import {
   categoryChoices, choosePayment, defaultTransfer, editEntry, exchangeCurrencies, initialEntry, paymentChoices, paymentLabel,
-  suggestedPayment, transferProblem,
+  suggestedPayment, transferCurrency, transferProblem,
 } from "./entry-params";
 
 const accounts = [
@@ -201,6 +201,19 @@ describe("轉帳", () => {
     expect(exchangeCurrencies(withJpy, { fromAccountId: 2, toAccountId: 1 })).toBeNull();
   });
 
+  it("同幣別的外幣帳戶之間是一般轉帳，金額是原幣", () => {
+    const withJpy = [
+      ...accounts,
+      { id: 4, name: "現金（JPY）", icon: null, currency: "JPY", isCash: true },
+      { id: 6, name: "日圓零錢", icon: null, currency: "JPY", isCash: true },
+    ];
+
+    expect(transferProblem(withJpy, { fromAccountId: 4, toAccountId: 6 })).toBeNull();
+    expect(exchangeCurrencies(withJpy, { fromAccountId: 4, toAccountId: 6 })).toBeNull();
+    expect(transferCurrency(withJpy, { fromAccountId: 4, toAccountId: 6 })).toBe("JPY");
+    expect(transferCurrency(withJpy, { fromAccountId: 2, toAccountId: 1 })).toBe("TWD");
+  });
+
   it("編輯轉帳時帶入轉出、轉入帳戶，沒有小類", () => {
     const tx: Transaction = {
       id: "t",
@@ -212,6 +225,7 @@ describe("轉帳", () => {
       fromAccount: { id: 2, name: "郵局" },
       toAccount: { id: 1, name: "現金" },
       exchange: null,
+      foreign: null,
       tags: [],
       status: "pending",
       source: "web",
@@ -235,6 +249,10 @@ describe("轉帳", () => {
       exchange: { from: { currency: "TWD", amount: 14500 }, to: { currency: "JPY", amount: 50000 }, rate: 0.29 },
     };
     expect(editEntry(exchange, bootstrap)).toMatchObject({ expr: "14500", toExpr: "50000" });
+
+    // 同幣別外幣帳戶之間的轉帳改的是原幣金額。
+    const moved: Transaction = { ...tx, amount: 8700, foreign: { currency: "JPY", amount: 30000, rate: 0.29 } };
+    expect(editEntry(moved, bootstrap)).toMatchObject({ expr: "30000", toExpr: "" });
   });
 
   it("收入不能存入外幣帳戶", () => {
