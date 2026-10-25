@@ -460,7 +460,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [currency, setCurrency] = useState<Currency>(HOME_CURRENCY);
   /** 記帳頁即時顯示估算用的匯率；key 是「幣別 交易日」，抓不到時 rate 是 null。 */
-  const [fx, setFx] = useState<{ key: string; rate: number | null } | null>(null);
+  const [fxRate, setFxRate] = useState<{ key: string; rate: number | null } | null>(null);
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -498,6 +498,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           setPayment(init.payment);
           setTransfer(init.transfer);
           setCurrency(init.currency);
+          // 先用交易存的匯率，離線時估算也看得到；連得上時換成 API 的。
+          if (tx.kind !== "transfer" && tx.foreign) setFxRate({ key: `${tx.foreign.currency} ${tx.date}`, rate: tx.foreign.rate });
         })
         .catch((err: Error) => setError(err.message));
       return;
@@ -550,7 +552,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const entryCurrency: Currency = isTransfer || lock ? HOME_CURRENCY : currency;
   const foreign = entryCurrency !== HOME_CURRENCY;
   const fxKey = `${entryCurrency} ${date}`;
-  const rate = foreign && fx?.key === fxKey ? fx.rate : undefined;
+  const rate = foreign && fxRate?.key === fxKey ? fxRate.rate : undefined;
   // 外幣金額可以有兩位小數。
   const decimals = foreign ? 2 : 0;
   // 點常用品項帶入的上次金額：還沒輸入時用淡色顯示，直接按 OK 就用它記帳。
@@ -564,8 +566,9 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     if (!foreign) return;
     let current = true;
     fetchFxRate(entryCurrency, date)
-      .then(({ rate }) => current && setFx({ key: fxKey, rate }))
-      .catch(() => current && setFx({ key: fxKey, rate: null }));
+      .then(({ rate }) => current && setFxRate({ key: fxKey, rate }))
+      // 讀不到時保留手上的匯率（編輯時是交易存的），沒有才算抓不到。
+      .catch(() => current && setFxRate((r) => (r?.key === fxKey && r.rate !== null ? r : { key: fxKey, rate: null })));
     return () => {
       current = false;
     };
@@ -788,7 +791,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           <AmountBox
             value={shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${formatAmount(Math.abs(shown))}`}
             caption={showLast ? "上次金額" : hasOperator(expr) ? expr : ""}
-            estimate={!foreign ? "" : rate === undefined ? (amount === null ? "" : "≈ NT$…・估算") : estimateCaption(amount, rate)}
+            estimate={foreign ? estimateCaption(amount, rate) : ""}
             problem={problem}
             empty={expr === ""}
             foreign={foreign}

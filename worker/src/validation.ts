@@ -55,7 +55,7 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
     if (!isInteger(v)) throw validationError("必須選擇小類");
     return v;
   },
-  // 外幣金額可以有兩位小數；台幣和轉帳的金額必須是整數，寫入前依幣別再檢查（assertEnteredAmount）。
+  // 外幣金額可以有兩位小數；台幣和轉帳的金額必須是整數，寫入前依幣別再檢查（prepareWrite）。
   amount: (v) => {
     if (typeof v !== "number" || !(v > 0) || !Number.isSafeInteger(Math.round(v * 100)) || !hasCents(v)) {
       throw validationError("金額必須是大於 0 的數字，外幣最多兩位小數");
