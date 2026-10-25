@@ -36,6 +36,20 @@ export function PaperInput({ className, ...props }: ComponentProps<typeof Input>
   );
 }
 
+/** 白紙底的次要按鈕（例如「重設」）：平滑圓角、44px 高，不能按時降到 35%。 */
+export function PaperButton({ className, ...props }: ComponentProps<typeof Button>) {
+  const sq = useSquircle<HTMLButtonElement>(12);
+  return (
+    <Button
+      ref={sq.ref}
+      style={sq.style}
+      variant="ghost"
+      className={cn("h-11 rounded-[12px] bg-card px-3 text-sm font-normal hover:bg-card active:bg-muted disabled:opacity-35", className)}
+      {...props}
+    />
+  );
+}
+
 /** 面板標題列右邊的按鈕（「完成」「儲存」）：墨水色的字，不是實心（實心只給頁面上唯一的主要動作）。 */
 export function SheetAction(props: ComponentProps<typeof Button>) {
   return <Button variant="ghost" className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary" {...props} />;

@@ -7,8 +7,9 @@
 /*
  * 主題變數。組件和頁面裡的顏色只能用這裡的變數（Tailwind 色彩名稱如 bg-primary、text-expense），
  * 不能寫死色碼或用 Tailwind 內建色票，規則見 web/README.md。
- * 配色是帳本紙（每個變數的用途見 Ledger 設計系統的 tokens）：:root 是淺色，也是預設；
- * .dark 是深色。正式的預設主題和自訂配色由 #19 決定。
+ * 配色是帳本紙（每個變數的用途見 Ledger 設計系統的 tokens）：:root 是淺色，.dark 是深色。
+ * 這是預設主題，也是 JavaScript 套用配色之前的樣子，所以要和 palette-presets.json 的帳本紙一致（palette.test.ts 會檢查）。
+ * 設定頁選的預設主題和自訂顏色，由 palette-store.ts 寫在 <html> 的 inline style 蓋過這裡。
  */
 :root {
   color-scheme: light;
@@ -113,6 +114,12 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* 換配色的那一瞬間關掉 transition，不然帶 transition 的元素會從舊配色淡成新配色（palette-store.ts）。 */
+.palette-switching,
+.palette-switching * {
+  transition: none !important;
 }
 
 /* 頁面容器：置中、左右留白，並避開瀏海。底部留白由各頁面依版面自己決定。 */

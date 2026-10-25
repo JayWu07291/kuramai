@@ -1,13 +1,14 @@
-import { useTheme } from "next-themes"
+import { usePalette } from "@/palette-store"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { RiCheckboxCircleLine, RiInformationLine, RiAlertLine, RiCloseCircleLine, RiLoader4Line } from "@remixicon/react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  // 深淺色跟著設定頁的配色（palette-store.ts），不用 next-themes。
+  const { scheme } = usePalette()
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={scheme}
       className="toaster group"
       icons={{
         success: (

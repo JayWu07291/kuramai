@@ -38,16 +38,16 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 設計規則只有一個來源：Claude Design 上的 [Ledger 設計系統](https://claude.ai/artifact/QGDPoYMp9TDNWiGEaYJjsw)。設計原則、token、字級、圓角和每個畫面的規格（記帳頁、首頁、帳戶頁）都寫在那裡，repo 不另外放設計文件。
 
 - 平滑圓角的做法：用 `@/components/squircle` 的 `useSquircle(radius)`，選中框和聚焦框用 `<SquircleRing>`，理由見 ADR-0005。
-- 帳本紙的共用外觀在 `@/components/paper`（PaperCard、PaperInput、Sheet、SheetAction、ChoiceToggle），頁面先用這些。
+- 帳本紙的共用外觀在 `@/components/paper`（PaperCard、PaperInput、PaperButton、Sheet、SheetAction、ChoiceToggle），頁面先用這些。
 
 ## 顏色：只能用主題變數
 
-之後的自訂配色和淺色主題（#19）是在執行時改寫主題變數來切換的，所以：
+設定頁的預設主題、深淺色和自訂顏色（#19）是在執行時改寫主題變數來切換的，所以：
 
 - 組件和頁面裡的顏色**只能用主題變數**產生的 Tailwind 色彩名稱，例如 `bg-background`、`text-muted-foreground`、`bg-primary`、`text-expense`。
 - **不能寫死色碼**（`#f87171`、`rgb(...)`、`oklch(...)`），也**不能用 Tailwind 內建色票**（`bg-zinc-900`、`text-red-400`、`bg-black/10`）。
 - 唯一例外是小類圖示的顏色：它是 API 帶來的資料，用 inline style 套上。
-- 需要新顏色時，先在 `styles.css` 新增主題變數：`:root`（淺色）和 `.dark`（深色）各給一個值，再到 `@theme inline` 對應成 `--color-*`。
+- 需要新顏色時，先在 `styles.css` 新增主題變數：`:root`（淺色）和 `.dark`（深色）各給一個值，再到 `@theme inline` 對應成 `--color-*`。如果它要跟著預設主題換，也要加進 `src/palette-presets.json` 的每一套主題，並在 `src/palette.ts` 的 `resolve` 裡算出來。
 - `src/theme.test.ts` 會掃描 `src/` 底下的 `.ts`、`.tsx`，出現色碼或內建色票就會失敗。
 - `src/design.test.ts` 會掃描 `src/` 底下的 `.ts`、`.tsx`（shadcn/ui 的 `components/ui/` 除外），檢查帳本紙的其他規則：
   - 字級只能用 `text-xs`、`text-sm`、`text-base`、`text-[22px]`、`text-[28px]`。
@@ -61,7 +61,7 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 | 區塊 | 用途 |
 | --- | --- |
 | `:root` | 帳本紙淺色主題，也是預設 |
-| `.dark` | 帳本紙深色主題：`<html>` 加上 `class="dark"` 時套用；切換介面在 #19 |
+| `.dark` | 帳本紙深色主題：`<html>` 加上 `class="dark"` 時套用 |
 | `@theme inline` | 把變數對應成 Tailwind 色彩名稱，另外還有字型、圓角、陰影 |
 
 除了 shadcn/ui 的標準變數，Ledger 自己加了：
@@ -73,5 +73,12 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 | `--rule` | `rule` | 較深的格線：記帳頁第一列下方、首頁每天卡片的日期列下方 |
 | `--category` / `--category-foreground` | `category` / `category-foreground` | 小類圖示的預設底色（API 沒給顏色時）和圖示顏色 |
 | `--overlay` | `overlay` | Drawer 等浮層後面的遮罩 |
+
+### 配色（設定頁）
+
+- `src/palette-presets.json`：五套預設主題（帳本紙、海藍、森綠、玫瑰、OLED 純黑）的色碼。帳本紙要和 `styles.css` 一模一樣（`palette.test.ts` 會檢查），JavaScript 套用前的畫面才不會閃。
+- `src/palette.ts`：預設主題 + 自訂顏色 + 深淺色模式 → 實際套用的變數，純計算，有單元測試。
+- `src/palette-store.ts`：設定存在 localStorage（`ledger.palette`），寫成 `<html>` 的 inline style；跟隨系統時監聽 `prefers-color-scheme`；換配色時加上 `palette-switching` class 暫時關掉 transition。甜甜圈和 Toaster 用 `usePalette()` 跟著換。
+- `index.html` 的 inline script：在第一個畫面之前套用 `ledger.paletteBoot` 存的快照（`bootSnapshot()`），`palette-boot.test.ts` 會實際跑它。
 
 強調色（藍黑墨水）是 `--primary`；`--accent` 是選中狀態的淺藍底，不是強調色。小類的預設顏色是資料（migration `0002_paper_category_colors.sql`），不是主題變數。

@@ -3,6 +3,7 @@ import { AccountsPage } from "./pages/AccountsPage";
 import { CategoriesPage } from "./pages/CategoriesPage";
 import { EntryPage } from "./pages/EntryPage";
 import { HomePage } from "./pages/HomePage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { ConflictDrawer } from "@/components/conflict-drawer";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -34,6 +35,8 @@ export function App() {
     <AccountsPage navigate={navigate} />
   ) : path === "/categories" ? (
     <CategoriesPage navigate={navigate} />
+  ) : path === "/settings" ? (
+    <SettingsPage navigate={navigate} />
   ) : (
     <HomePage navigate={navigate} />
   );

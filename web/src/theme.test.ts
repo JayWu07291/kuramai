@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-// 顏色一律走主題變數（見 web/README.md）。主題定義在 styles.css，不在掃描範圍內。
+// 顏色一律走主題變數（見 web/README.md）。主題定義在 styles.css 和 palette-presets.json，不在掃描範圍內。
 const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.ts"], {
   query: "?raw",
   import: "default",
