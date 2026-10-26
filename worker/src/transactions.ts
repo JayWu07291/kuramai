@@ -1,18 +1,18 @@
 import { defaultPayment, findPaymentAccount } from "./accounts";
-import type { AuditSnapshot } from "./audit";
-import { type Currency, estimate, HOME_CURRENCY } from "./currency";
+import { type Currency, HOME_CURRENCY } from "./currency";
 import {
-  type AccountSummary, decimalsOf, type EntryAllowed, type EntryProblem, entryRule, type EntryRule, fitsDecimals, sameAccountProblem,
+  type AccountSummary, type CategorizedMode, decimalsOf, type EntryAllowed, type EntryProblem, entryRule, type EntryRule, fitsDecimals,
+  sameAccountProblem, type TransferMode,
 } from "./entry-rules";
 import { ApiError, validationError } from "./errors";
 import { rateFor } from "./fx-rate";
-import { type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
+import { type LedgerHeader, writeLedger } from "./ledger-write";
 import { fitMethod, type PaymentMethod } from "./payment";
-import { expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
+import { encode, type Encoded } from "./postings";
 import { assertTagsExist } from "./tags";
 import { CASH_COUNT_KIND, type CategoryKind, type Kind, type Source } from "./transaction-kinds";
 import {
-  type CategorizedTransaction, type EntryTransaction, type ExchangeSide, getTransaction, requireTransaction,
+  type CategorizedTransaction, type EntryTransaction, getTransaction, requireTransaction,
   type Transaction, type TransferTransaction, VersionConflict,
 } from "./transaction-read";
 
@@ -77,50 +77,6 @@ export const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，金額的幣別就
 /** 寫入一筆交易需要的完整欄位（新增時的請求、修改時合併後的結果）。 */
 type Fields = Omit<NewCategorized, "id" | "source"> | Omit<NewTransfer, "id" | "source">;
 
-/** 稽核紀錄比對的欄位。標籤依 id 排序，換順序不算修改。 */
-function snapshot(fields: AuditSnapshot & { tagIds: number[] }): AuditSnapshot {
-  return { ...fields, tagIds: [...fields.tagIds].sort((a, b) => a - b) };
-}
-
-/** 支出和收入的稽核欄位：電子支付付外幣才有實際台幣金額，其他交易的舊紀錄才不會多出一個欄位。 */
-function categorizedSnapshot(fields: Omit<NewCategorized, "id" | "source">): AuditSnapshot {
-  const { homeAmount, ...rest } = fields;
-  return snapshot(homeAmount === null ? rest : { ...rest, homeAmount });
-}
-
-/** 轉帳的稽核欄位：兌換才有換到的金額，同幣別轉帳的舊紀錄才不會多出一個欄位。 */
-function transferSnapshot(fields: Omit<NewTransfer, "id" | "source">): AuditSnapshot {
-  const { toAmount, ...rest } = fields;
-  return snapshot(toAmount === null ? rest : { ...rest, toAmount });
-}
-
-function snapshotOf(tx: EntryTransaction): AuditSnapshot {
-  const common = { date: tx.date, item: tx.item, note: tx.note };
-  const tagIds = tx.tags.map((t) => t.id);
-  if (tx.kind === "transfer") {
-    return transferSnapshot({
-      kind: tx.kind,
-      ...common,
-      amount: transferAmount(tx),
-      fromAccountId: tx.fromAccount.id,
-      toAccountId: tx.toAccount.id,
-      toAmount: tx.exchange?.to.amount ?? null,
-      tagIds,
-    });
-  }
-  return categorizedSnapshot({
-    kind: tx.kind,
-    ...common,
-    categoryId: tx.category.id,
-    amount: enteredAmount(tx),
-    currency: tx.foreign?.currency ?? HOME_CURRENCY,
-    paymentAccountId: tx.paymentAccount.id,
-    paymentMethod: tx.paymentMethod,
-    homeAmount: tx.homeAmount,
-    tagIds,
-  });
-}
-
 /** 轉帳輸入的金額：轉出帳戶的幣別，同幣別外幣帳戶之間是原幣金額，兌換是付出的金額。 */
 const transferAmount = (tx: TransferTransaction) => tx.foreign?.amount ?? tx.exchange?.from.amount ?? tx.amount;
 
@@ -130,8 +86,6 @@ function enteredAmount(tx: CategorizedTransaction): number {
   if (tx.amount === null) throw new Error(`台幣交易 ${tx.id} 沒有金額`);
   return tx.amount;
 }
-
-const homePostings = (postings: Posting[]): LedgerPosting[] => postings.map((p) => ({ ...p, foreign: null, isEstimate: false }));
 
 /** 記帳規則（entry-rules.ts）說不能記時，原因代碼就是 API 的錯誤碼。 */
 const ruleError = ({ code, message }: EntryProblem) => new ApiError(400, code, message);
@@ -146,29 +100,6 @@ function assertDecimals(amount: number, decimals: number): void {
   if (!fitsDecimals(amount, decimals)) throw validationError("台幣金額必須是整數");
 }
 
-/** 台幣銀行帳戶上外幣支出、收入的分錄：原幣金額依交易日匯率換算成台幣；抓不到匯率時台幣金額先記 0。 */
-async function foreignPostings(db: D1Database, postings: Posting[], currency: Currency, date: string): Promise<LedgerPosting[]> {
-  const rate = await rateFor(db, currency, date);
-  return postings.map((p) => ({
-    accountId: p.accountId,
-    amount: rate === null ? 0 : estimate(p.amount, rate),
-    foreign: { currency, amount: p.amount, rate },
-    isEstimate: true,
-  }));
-}
-
-/**
- * 從台幣銀行帳戶用電子支付付外幣的分錄：照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣，不是估算。
- * 只有小類那邊記原幣金額，台幣帳戶扣的就是台幣。
- */
-function paidPostings(categoryId: number, accountId: number, foreign: ExchangeSide, homeAmount: number): LedgerPosting[] {
-  const [category, account] = expensePostings(categoryId, accountId, homeAmount);
-  return [
-    { ...category, foreign: { ...foreign, rate: homeAmount / foreign.amount }, isEstimate: false },
-    { ...account, foreign: null, isEstimate: false },
-  ];
-}
-
 /** 系統小類「匯兌損益」：外幣換回台幣時，實收台幣和換匯成本的差額記在這裡。 */
 async function fxGainLossCategory(db: D1Database): Promise<number> {
   const row = await db
@@ -176,31 +107,6 @@ async function fxGainLossCategory(db: D1Database): Promise<number> {
     .first<{ id: number }>();
   if (!row) throw new Error("沒有「匯兌損益」系統小類");
   return row.id;
-}
-
-/**
- * 兌換的分錄（GLOSSARY「兌換」）。台幣換外幣：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，
- * 原幣金額記換到的外幣。外幣換回台幣：台幣帳戶 +實收台幣，外幣帳戶依換匯成本扣（由重算填入），
- * 兩者的差額記在「匯兌損益」，所以把外幣全部換回時，外幣帳戶的原幣餘額和台幣成本一起歸零。
- */
-async function exchangePostings(
-  db: D1Database,
-  from: { id: number; currency: Currency },
-  to: { id: number; currency: Currency },
-  amount: number,
-  toAmount: number,
-): Promise<LedgerPosting[]> {
-  if (from.currency === HOME_CURRENCY) {
-    return [
-      { accountId: to.id, amount, foreign: { currency: to.currency, amount: toAmount, rate: amount / toAmount }, isEstimate: false },
-      { accountId: from.id, amount: -amount, foreign: null, isEstimate: false },
-    ];
-  }
-  return [
-    { accountId: to.id, amount: toAmount, foreign: null, isEstimate: false },
-    { accountId: from.id, amount: 0, foreign: { currency: from.currency, amount: -amount, rate: null }, isEstimate: false },
-    { accountId: await fxGainLossCategory(db), amount: -toAmount, foreign: null, isEstimate: false, plug: true },
-  ];
 }
 
 /** 小類：沒有封存，或是交易原本就記在上面。 */
@@ -271,83 +177,51 @@ async function resolvePayment(
 }
 
 /**
- * 檢查欄位並算出要寫入的分錄、付款方式和稽核紀錄的欄位。記在外幣帳戶上的分錄標成外幣腳，
- * 台幣金額由 ledger-write.ts 依換匯成本填入。
+ * 檢查欄位並算出要寫入的分錄和付款方式。驗證照記帳規則和 D1，分錄的版型交給 codec（postings.ts）；
+ * 外幣腳的台幣金額由 ledger-write.ts 依換匯成本填入。
  */
 async function prepareWrite(
   db: D1Database,
   fields: Fields,
   original: Original,
-): Promise<{ postings: LedgerPosting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
+): Promise<{ entry: Encoded; method: PaymentMethod | null }> {
   await assertTagsExist(db, fields.tagIds);
-  let postings: LedgerPosting[];
-  let method: PaymentMethod | null = null;
-  let after: AuditSnapshot;
-  let fxAccounts: number[];
   if (fields.kind === "transfer") {
     const { from, to, rule } = await transferAccounts(db, fields.fromAccountId, fields.toAccountId, original);
-    fxAccounts = [from, to].filter((a) => a.currency !== HOME_CURRENCY).map((a) => a.id);
     assertDecimals(fields.amount, rule.decimals);
     if (rule.second === null) {
       if (fields.toAmount !== null) throw validationError("幣別相同的轉帳沒有換到的金額");
-      const moved = transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount);
-      postings =
-        rule.mode === "transfer"
-          ? homePostings(moved)
-          : // 同幣別外幣帳戶之間：金額是原幣，台幣金額由換匯成本重算填入，不是兌換，沒有匯兌損益。
-            moved.map((p) => ({
-              accountId: p.accountId,
-              amount: 0,
-              foreign: { currency: rule.currency, amount: p.amount, rate: null },
-              isEstimate: false,
-            }));
     } else {
       if (fields.toAmount === null) {
         throw validationError(`轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，兌換要帶換到的金額`);
       }
       assertDecimals(fields.toAmount, rule.second.decimals);
-      postings = await exchangePostings(
-        db,
-        { id: from.id, currency: rule.currency },
-        { id: to.id, currency: rule.second.currency },
-        fields.amount,
-        fields.toAmount,
-      );
     }
-    after = transferSnapshot(fields);
-  } else {
-    assertDecimals(fields.amount, decimalsOf(fields.currency));
-    await assertCategory(db, fields.kind, fields.categoryId, original);
-    const payment = await resolvePayment(db, fields, original);
-    method = payment.method;
-    const accountId = payment.account.id;
-    const rule = allowedOrThrow(entryRule({ kind: fields.kind, account: payment.account, method, currency: fields.currency }));
-    const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
-    fxAccounts = rule.mode === "fxCost" ? [accountId] : [];
-    const paid = rule.mode === "paid";
-    if (paid !== (fields.homeAmount !== null)) {
-      throw validationError(
-        paid ? "用電子支付付外幣時要帶 App 顯示的實際台幣金額" : "只有從台幣銀行帳戶用電子支付付外幣時才帶實際台幣金額",
-      );
-    }
-    if (paid && fields.homeAmount !== null) {
-      postings = paidPostings(fields.categoryId, accountId, { currency: fields.currency, amount: fields.amount }, fields.homeAmount);
-    } else if (rule.mode === "home") postings = homePostings(entered);
-    else if (rule.mode === "estimate") postings = await foreignPostings(db, entered, fields.currency, fields.date);
-    else {
-      // 台幣金額由換匯成本重算填入；小類那邊吸收差額。
-      postings = entered.map((p) => ({
-        accountId: p.accountId,
-        amount: 0,
-        foreign: { currency: fields.currency, amount: p.amount, rate: null },
-        isEstimate: false,
-        plug: p.accountId === fields.categoryId,
-      }));
-    }
-    after = categorizedSnapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method });
+    const mode = rule.mode as TransferMode;
+    const backToHome = mode === "exchange" && from.currency !== HOME_CURRENCY;
+    const entry = encode(
+      { kind: "transfer", mode, from, to, amount: fields.amount, toAmount: fields.toAmount },
+      backToHome ? { fxGainLossId: await fxGainLossCategory(db) } : {},
+    );
+    return { entry, method: null };
   }
-  for (const p of postings) p.fxLeg = fxAccounts.includes(p.accountId);
-  return { postings, method, after };
+  assertDecimals(fields.amount, decimalsOf(fields.currency));
+  await assertCategory(db, fields.kind, fields.categoryId, original);
+  const { account, method } = await resolvePayment(db, fields, original);
+  const rule = allowedOrThrow(entryRule({ kind: fields.kind, account, method, currency: fields.currency }));
+  const mode = rule.mode as CategorizedMode;
+  const paid = mode === "paid";
+  if (paid !== (fields.homeAmount !== null)) {
+    throw validationError(
+      paid ? "用電子支付付外幣時要帶 App 顯示的實際台幣金額" : "只有從台幣銀行帳戶用電子支付付外幣時才帶實際台幣金額",
+    );
+  }
+  const { kind, categoryId, amount, currency, homeAmount } = fields;
+  const entry = encode(
+    { kind, mode, categoryId, account, amount, currency, homeAmount },
+    mode === "estimate" ? { rate: await rateFor(db, currency, fields.date) } : {},
+  );
+  return { entry, method };
 }
 
 /** 交易表頭：記在交易上的欄位。 */
@@ -435,8 +309,8 @@ export async function createTransaction(
 
   const { id: _id, source: _source, ...fields } = input;
   const result = await writeLedger(db, async () => {
-    const { postings, method, after } = await prepareWrite(db, fields, NEW_TRANSACTION);
-    return { op: "create", txId: input.id, source: input.source, header: headerOf(fields, method), postings, after };
+    const { entry, method } = await prepareWrite(db, fields, NEW_TRANSACTION);
+    return { op: "create", txId: input.id, source: input.source, header: headerOf(fields, method), entry };
   });
   const transaction = await getTransaction(db, input.id);
   if (!transaction) throw new Error(`交易 ${input.id} 已經存在或剛寫入，卻讀不到`);
@@ -464,7 +338,7 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
     }
     if (current.version !== patch.version) throw new VersionConflict(current);
     const next = patchedFields(current, patch);
-    const { postings, method, after } = await prepareWrite(db, next, originalOf(current));
+    const { entry, method } = await prepareWrite(db, next, originalOf(current));
     return {
       op: "update",
       txId: id,
@@ -472,9 +346,7 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
       versionFrom: "client",
       source: patch.source,
       header: headerOf(next, method),
-      postings,
-      before: snapshotOf(current),
-      after,
+      entry,
     };
   });
   return requireTransaction(db, id);
