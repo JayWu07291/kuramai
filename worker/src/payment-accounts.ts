@@ -1,7 +1,7 @@
 import type { PaymentAccount } from "./accounts";
 import { type Currency, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
-import { flagged, OPENING_BALANCES, writeLedger } from "./ledger-write";
+import { OPENING_BALANCES, writeLedger } from "./ledger-write";
 import { encode } from "./postings";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 
@@ -202,18 +202,16 @@ export async function setOpeningBalance(
     if (foreign && input.origAmount === null) throw validationError("外幣帳戶的期初餘額要同時給原幣金額和台幣成本");
     if (!foreign && input.origAmount !== null) throw validationError("台幣帳戶的期初餘額沒有原幣金額");
     const orig = input.origAmount;
-    const postings = flagged(
-      encode({
-        kind: OPENING_BALANCE_KIND,
-        account: { id, currency },
-        equityId: await equityAccountId(db),
-        amount: input.amount,
-        origAmount: orig,
-      }),
-    );
+    const entry = encode({
+      kind: OPENING_BALANCE_KIND,
+      account: { id, currency },
+      equityId: await equityAccountId(db),
+      amount: input.amount,
+      origAmount: orig,
+    });
     const header = { kind: OPENING_BALANCE_KIND, date: input.date, item: "期初餘額", note: null, paymentMethod: null, actualAmount: null };
     const after = { accountId: id, date: input.date, amount: input.amount, ...(foreign && { origAmount: orig }) };
-    const common = { txId, source: input.source, header, postings, after };
+    const common = { txId, source: input.source, header, entry, after };
     // 兩次讀取之間別的請求剛第一次設定時 version 是 null：照新增寫，撞上主鍵後改走修改。
     if (!account.openingBalance || version === null) return { op: "create", ...common };
 
