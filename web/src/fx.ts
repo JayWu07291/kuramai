@@ -1,8 +1,6 @@
-// 記帳頁的外幣估算（GLOSSARY「估算金額」）和換匯成本（GLOSSARY「換匯成本」）：規則和 Worker 一樣，算法也共用。
-import type { CategoryKind, PaymentAccount } from "./api";
+// 外幣金額、匯率和記帳頁說明文字的排版：估算（GLOSSARY「估算金額」）、換匯成本（GLOSSARY「換匯成本」）、匯兌損益。
+// 規則在記帳草稿（entry-draft.ts）和 entry-rules.ts。
 import { type Currency, estimate, HOME_CURRENCY } from "../../worker/src/currency";
-import { currencyLock as accountCurrencyLock, type CurrencyLock } from "../../worker/src/entry-rules";
-import { type FxState, valueAtCost } from "../../worker/src/fx-cost";
 
 /** 金額框和列表的金額：千分位，外幣最多兩位小數，不補 .00。 */
 export const formatAmount = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -21,34 +19,11 @@ export function estimateCaption(amount: number | null, rate: number | null | und
   return `≈ NT$${formatAmount(estimate(amount, rate))}・估算`;
 }
 
-export type { CurrencyLock } from "../../worker/src/entry-rules";
-
-/** 幣別的規則（entry-rules.ts）；可以自由選或還沒有帳戶時是 null。 */
-export const currencyLock = (kind: CategoryKind, account: PaymentAccount | undefined): CurrencyLock | null =>
-  account ? accountCurrencyLock(kind, account) : null;
-
 /**
  * 外幣帳戶付款用的匯率和台幣金額（正的）：undefined 時還在讀，null 時讀不到；isEstimate 是改用市場匯率。
+ * 怎麼算由記帳草稿（entry-draft.ts）決定。
  */
 export type FxCostValue = { rate: number | null | undefined; isEstimate: boolean; homeAmount: number | null | undefined };
-
-/**
- * 外幣帳戶付款的匯率和台幣金額，和伺服器重算用同一條規則（fx-cost.ts 的 valueAtCost）：交易日之前的原幣餘額
- * 夠付時用換匯成本，剛好用完時是剩下的台幣成本，不夠或還沒換匯時改用市場匯率估算。cost 是 undefined 時
- * 換匯成本還在讀，null 時讀不到（離線）。inflow 是錢流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）：有換匯成本就用。
- */
-export function fxCostValue(
-  amount: number,
-  cost: FxState | null | undefined,
-  market: number | null | undefined,
-  inflow = false,
-): FxCostValue {
-  if (cost === undefined) return { rate: undefined, isEstimate: false, homeAmount: undefined };
-  if (cost === null) return { rate: null, isEstimate: false, homeAmount: null };
-  const atCost = valueAtCost(inflow ? amount : -amount, cost);
-  if (atCost) return { rate: atCost.rate, isEstimate: false, homeAmount: Math.abs(atCost.amount) };
-  return { rate: market, isEstimate: true, homeAmount: market == null ? market : estimate(amount, market) };
-}
 
 /** 外幣帳戶付款時金額框下面那行：「≈ NT$2,504・換匯成本」；改用市場匯率時和刷卡一樣寫估算。 */
 export function fxCostCaption(amount: number | null, value: FxCostValue): string {
