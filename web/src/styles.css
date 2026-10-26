@@ -149,6 +149,37 @@
   background: var(--background);
 }
 
+/*
+ * 暫時的診斷（#69）：上緣模糊的測試版本，設定頁切換（src/top-blur-test.ts），確認做法後整組拿掉。
+ * 沒選或選「現在」時是上面的 .status-bar-shield。
+ */
+[data-top-test="red"] .status-bar-shield {
+  background: #ff0000;
+}
+[data-top-test="tall"] .status-bar-shield {
+  height: calc(env(safe-area-inset-top) + 52px);
+}
+[data-top-test="tall"] .page {
+  padding-top: calc(env(safe-area-inset-top) + 52px);
+}
+[data-top-test="none"] .status-bar-shield,
+[data-top-test="sticky"] .status-bar-shield {
+  display: none;
+}
+/* 標題列從螢幕最上緣開始：往上延伸到狀態列底下，實心底色，捲動時黏在頂端。 */
+[data-top-test="sticky"] .page > header:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  margin-top: calc(-1 * env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  height: calc(3.5rem + env(safe-area-inset-top));
+  background: var(--background);
+}
+[data-top-test="pushed"] .page {
+  padding-top: calc(env(safe-area-inset-top) + 48px);
+}
+
 /* 頁面容器：置中、左右留白，並避開瀏海。底部留白由各頁面依版面自己決定。 */
 @utility page {
   min-height: 100dvh;

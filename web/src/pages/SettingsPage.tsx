@@ -6,6 +6,7 @@ import {
   withoutOverrides,
 } from "../palette";
 import { setPalette, usePalette } from "../palette-store";
+import { chooseTopTest, readTopTest, TOP_TESTS, type TopTest } from "../top-blur-test";
 import { ChoiceToggle, PaperButton, PaperCard, PaperInput, Sheet } from "@/components/paper";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup } from "@/components/ui/toggle-group";
@@ -114,6 +115,7 @@ export function SettingsPage({ navigate }: { navigate: Navigate }) {
   const base = baseColors(settings.preset, scheme);
   const overrides = settings.overrides[scheme];
   const customized = Object.keys({ ...settings.overrides.light, ...settings.overrides.dark }).length > 0;
+  const [topTest] = useState(() => readTopTest(localStorage));
 
   return (
     <main className="page flex flex-col gap-5 pb-[calc(24px+env(safe-area-inset-bottom))]">
@@ -200,6 +202,23 @@ export function SettingsPage({ navigate }: { navigate: Navigate }) {
         <PaperButton className="text-destructive" disabled={!customized} onClick={() => setPalette(withoutOverrides(settings))}>
           自訂顏色全部重設（深色和淺色）
         </PaperButton>
+      </Group>
+
+      {/* 暫時的診斷（#69）：在 iPhone 上試哪種上緣的做法能讓標題列不被模糊，確認後拿掉這一組。 */}
+      <Group title="上緣測試（暫時）" note="iPhone 上緣模糊的測試（#69）。選了會重新整理，看標題列還會不會被糊掉">
+        <ToggleGroup
+          spacing={1.5}
+          className="w-full flex-col"
+          aria-label="上緣測試"
+          value={[topTest]}
+          onValueChange={(v) => v.length > 0 && chooseTopTest(v[0] as TopTest)}
+        >
+          {TOP_TESTS.map((t) => (
+            <ChoiceToggle key={t.value} value={t.value} on={t.value === topTest} tall>
+              <span className="flex-1 text-left">{t.label}</span>
+            </ChoiceToggle>
+          ))}
+        </ToggleGroup>
       </Group>
 
       <ColorSheet colorKey={editing} open={open} onClose={() => setOpen(false)} />
