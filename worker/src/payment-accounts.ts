@@ -193,9 +193,16 @@ const openingTxId = (accountId: number) => `opening-balance-${accountId}`;
  * 外幣帳戶的付款帳戶那邊另外記原幣金額，是外幣腳但台幣金額固定：期初餘額是換匯成本的起點，切換日之後的付款跟著重算。
  * API 不帶版本，修改時的 version guard 用這個請求剛讀到的版本，擋住讀取到寫入之間被別的請求改掉的情況。
  */
-export async function setOpeningBalance(db: D1Database, id: number, input: OpeningBalanceInput): Promise<AccountBalance> {
+export async function setOpeningBalance(
+  db: D1Database,
+  id: number,
+  input: OpeningBalanceInput,
+  retried = false,
+): Promise<AccountBalance> {
   const txId = openingTxId(id);
   const result = await writeLedger(db, async () => {
+    // 先讀版本再讀期初餘額：兩次讀取之間被別的請求改掉時，版本已經過時，guard 會擋下來重讀，before 不會是舊的。
+    const version = await db.prepare("SELECT version FROM transactions WHERE id = ?").bind(txId).first<number>("version");
     const account = await requireBalance(db, id);
     const currency = account.currency as Currency;
     const foreign = currency !== HOME_CURRENCY;
@@ -215,11 +222,10 @@ export async function setOpeningBalance(db: D1Database, id: number, input: Openi
     const header = { kind: OPENING_BALANCE_KIND, date: input.date, item: "期初餘額", note: null, paymentMethod: null, actualAmount: null };
     const after = { accountId: id, date: input.date, amount: input.amount, ...(foreign && { origAmount: orig }) };
     const common = { txId, source: input.source, header, postings, after };
-    if (!account.openingBalance) return { op: "create", ...common };
+    // 兩次讀取之間別的請求剛第一次設定時 version 是 null：照新增寫，撞上主鍵後改走修改。
+    if (!account.openingBalance || version === null) return { op: "create", ...common };
 
     const { origAmount, ...before } = account.openingBalance;
-    const version = await db.prepare("SELECT version FROM transactions WHERE id = ?").bind(txId).first<number>("version");
-    if (version === null) throw new Error(`帳戶 ${id} 有期初餘額，卻讀不到期初餘額交易`);
     return {
       op: "update",
       ...common,
@@ -228,6 +234,10 @@ export async function setOpeningBalance(db: D1Database, id: number, input: Openi
       before: { accountId: id, ...before, ...(foreign && { origAmount }) },
     };
   });
-  if (result === "exists") return setOpeningBalance(db, id, input);
+  // 撞上主鍵表示別的請求剛第一次設定，重來一次會讀到它、改走修改；再撞一次就不是這種情況。
+  if (result === "exists") {
+    if (retried) throw new Error(`帳戶 ${id} 的期初餘額交易已經存在，卻讀不到期初餘額`);
+    return setOpeningBalance(db, id, input, true);
+  }
   return requireBalance(db, id);
 }

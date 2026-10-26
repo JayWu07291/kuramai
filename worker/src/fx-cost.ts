@@ -1,8 +1,6 @@
-import { type AuditActor, auditRow } from "./audit";
 import { type Currency, estimate } from "./currency";
 import { rateFor } from "./fx-rate";
 import { ApiError } from "./errors";
-import { addToMonthlySummary } from "./summary";
 import { assertBalanced } from "./postings";
 import { OPENING_BALANCE_KIND } from "./transaction-kinds";
 
@@ -149,7 +147,7 @@ const CURRENCY_ACCOUNTS = "SELECT id FROM accounts WHERE type = 'asset' AND curr
 /**
  * 這個幣別所有外幣帳戶分錄的指紋：每筆分錄的 id、台幣金額、匯率、估算標記和交易版本，依分錄 id 串起來。
  * 重算是先讀分錄再寫，放在 batch 第一個的 guard 比對指紋，讀完到寫入之間有別的請求改了同幣別的任何一個帳戶
- * （新增、刪除、修改，或另一個重算只改了匯率或估算標記），就讓整個 batch 失敗（見 isGuardFailure）。
+ * （新增、刪除、修改，或另一個重算只改了匯率或估算標記），就讓整個 batch 失敗（見 ledger-write.ts 的 isGuardFailure）。
  * 開頭的冒號讓指紋不是合法的 JSON，json() 才會失敗。
  */
 const FINGERPRINT = `
@@ -224,27 +222,35 @@ async function loadLegs(
  */
 export type FxChange = { txId: string; legs: FxLeg[] };
 
+/**
+ * 換匯成本重算後要改的一筆交易：改分錄、月份彙總和稽核紀錄（原因是「換匯成本重算」）由 ledger-write.ts 寫入。
+ * postings 是要改的分錄，amount 是新的台幣金額、previous 是原本的；外幣分錄的匯率和估算標記改成 rate、isEstimate。
+ */
+export type Revalued = {
+  txId: string;
+  date: string;
+  postings: { id: number; accountId: number; amount: number; previous: number }[];
+  rate: number | null;
+  isEstimate: boolean;
+  /** 稽核紀錄：外幣帳戶那邊的台幣金額或估算標記變了的才有。 */
+  audit: { field: "homeAmount" | "isEstimate"; oldValue: string; newValue: string }[];
+};
+
 export type Revaluation = {
   /** 放在 batch 最前面。 */
   guard: D1PreparedStatement;
   /** 寫入的交易本身依換匯成本算出的金額；台幣金額固定或不再記在這個幣別的帳戶上時是 null。 */
   own: FxValue | null;
-  /** 這個幣別裡其他要重算的交易：改分錄、月份彙總和稽核紀錄。 */
-  statements: D1PreparedStatement[];
+  /** 這個幣別裡其他要重算的交易。 */
+  revalued: Revalued[];
 };
 
 /**
- * 外幣帳戶有交易新增、修改或刪除時，同幣別所有外幣帳戶裡依換匯成本計算的交易全部依序重算，回傳要和那筆交易
- * 放在同一個 D1 batch 的語句。重算過金額變了的交易改分錄（小類那邊跟著改，分錄加總仍為 0）、更新月份彙總，
- * 並寫一列稽核紀錄，原因是「換匯成本重算」。每個帳戶切換日之前的舊交易不重算。
+ * 外幣帳戶有交易新增、修改或刪除時，同幣別所有外幣帳戶裡依換匯成本計算的交易全部依序重算。重算過金額、匯率或
+ * 估算標記變了的交易放進 revalued（小類那邊跟著改，分錄加總仍為 0），由 ledger-write.ts 和那筆交易放在同一個
+ * D1 batch 寫入。每個帳戶切換日之前的舊交易不重算。
  */
-export async function planRevaluation(
-  db: D1Database,
-  currency: Currency,
-  change: FxChange | null,
-  actor: AuditActor,
-  now: string,
-): Promise<Revaluation> {
+export async function planRevaluation(db: D1Database, currency: Currency, change: FxChange | null): Promise<Revaluation> {
   const { fingerprint, byTx, legs: loaded } = await loadLegs(db, currency);
   const legs = [...loaded.filter((l) => l.txId !== change?.txId), ...(change?.legs ?? [])];
   const openings = openingDates(legs);
@@ -265,7 +271,7 @@ export async function planRevaluation(
     result = revalue(entries, (date) => rates.get(date));
   }
 
-  const statements: D1PreparedStatement[] = [];
+  const revalued: Revalued[] = [];
   for (const e of entries) {
     if (e.fixed !== null || e.txId === change?.txId) continue;
     const value = result.values.get(e.txId);
@@ -302,30 +308,21 @@ export async function planRevaluation(
     const unchanged = touched.every((p) => next(p) === p.amount);
     if (unchanged && account.fx_rate === value.rate && account.is_estimate === Number(value.isEstimate)) continue;
     assertBalanced(postings.map((p) => ({ accountId: p.account_id, amount: next(p) })));
-    const changed = touched.filter((p) => next(p) !== p.amount);
-    statements.push(
-      ...touched.map((p) =>
-        db
-          .prepare(
-            `UPDATE postings SET amount = ?2,
-                    fx_rate = CASE WHEN orig_currency IS NULL THEN fx_rate ELSE ?3 END,
-                    is_estimate = CASE WHEN orig_currency IS NULL THEN is_estimate ELSE ?4 END
-             WHERE id = ?1`,
-          )
-          .bind(p.id, next(p), value.rate, value.isEstimate ? 1 : 0),
-      ),
-      ...addToMonthlySummary(db, e.date, changed.map((p) => ({ accountId: p.account_id, amount: next(p) - p.amount }))),
-    );
+    const audit: Revalued["audit"] = [];
     if (account.amount !== value.amount) {
-      statements.push(
-        auditRow(db, e.txId, "homeAmount", String(Math.abs(account.amount)), String(Math.abs(value.amount)), "換匯成本重算", actor, now),
-      );
+      audit.push({ field: "homeAmount", oldValue: String(Math.abs(account.amount)), newValue: String(Math.abs(value.amount)) });
     }
     if (account.is_estimate !== Number(value.isEstimate)) {
-      statements.push(
-        auditRow(db, e.txId, "isEstimate", String(account.is_estimate === 1), String(value.isEstimate), "換匯成本重算", actor, now),
-      );
+      audit.push({ field: "isEstimate", oldValue: String(account.is_estimate === 1), newValue: String(value.isEstimate) });
     }
+    revalued.push({
+      txId: e.txId,
+      date: e.date,
+      postings: touched.map((p) => ({ id: p.id, accountId: p.account_id, amount: next(p), previous: p.amount })),
+      rate: value.rate,
+      isEstimate: value.isEstimate,
+      audit,
+    });
   }
 
   const guard = db
@@ -333,7 +330,7 @@ export async function planRevaluation(
     .bind(currency, fingerprint);
   const ownEntry = change && entries.find((e) => e.txId === change.txId);
   const own = ownEntry && ownEntry.fixed === null ? (result.values.get(ownEntry.txId) ?? null) : null;
-  return { guard, own, statements };
+  return { guard, own, revalued };
 }
 
 /** 探針：fxCostAt 插進去看狀態的假分錄，id 不會和交易的 UUID 撞。 */

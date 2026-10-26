@@ -1,6 +1,6 @@
 import { type Currency, estimate, HOME_CURRENCY } from "./currency";
 import { rateFor } from "./fx-rate";
-import { fillPendingFxCosts } from "./ledger-write";
+import { addFilledEstimateToSummary, fillPendingFxCosts } from "./ledger-write";
 
 // 測試和 index.ts 從這裡拿匯率模組。
 export { currencyApi, FX_TIMEOUT_MS, type FxSource, rateFor, setFxSource } from "./fx-rate";
@@ -38,15 +38,7 @@ export async function fillPendingEstimates(db: D1Database): Promise<void> {
     const amount = estimate(p.orig_amount, rate);
     const stillPending = `p.id = ?1 AND p.fx_rate IS NULL AND t.deleted_at IS NULL`;
     statements.push(
-      db
-        .prepare(
-          `INSERT INTO monthly_summary (month, account_id, amount)
-           SELECT substr(t.date, 1, 7), p.account_id, ?2
-           FROM postings p JOIN transactions t ON t.id = p.tx_id
-           WHERE ${stillPending}
-           ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
-        )
-        .bind(p.id, amount),
+      addFilledEstimateToSummary(db, stillPending, p.id, amount),
       db
         .prepare(
           `UPDATE postings SET amount = ?2, fx_rate = ?3
