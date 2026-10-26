@@ -17,7 +17,7 @@ Every issue is implemented on its own branch and lands on `main` through a PR. N
 - Preserve English for code, identifiers, commands, and technical terms where appropriate.
 
 ## UI design
-Before changing any screen under `web/`, read `docs/agents/ui-changes.md`: the "ledger paper" (帳本紙) design system, the browser check at 402×874, and the audit to run before the PR.
+Before changing any screen under `web/`, read `docs/agents/ui-changes.md`: the "ledger paper" (帳本紙) design system, the browser check at 402×874, and when the design system or the audit needs updating.
 
 ## Agent skills
 
