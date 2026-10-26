@@ -217,7 +217,7 @@ export async function recountCash(db: D1Database, id: string, input: RecountInpu
       await db.batch([
         guardVersion(db, id, input.version),
         ...write.guards,
-        removeFromMonthlySummary(db, current.date, id),
+        removeFromMonthlySummary(db, id),
         db
           .prepare(
             `UPDATE transactions SET date = ?, actual_amount = ?, version = version + 1, updated_at = ?
