@@ -1,7 +1,7 @@
 import { type Currency, estimate } from "./currency";
 import { rateFor } from "./fx-rate";
 import { ApiError } from "./errors";
-import { type AccountType, applyFxCost, assertBalanced, type Role, rolesOf, type StoredPosting } from "./postings";
+import { applyFxCost, assertBalanced, type PostingRow as StoredRow, type Role, rolesOf, storedPosting } from "./postings";
 import { OPENING_BALANCE_KIND } from "./transaction-kinds";
 
 /**
@@ -143,21 +143,7 @@ function entriesOf(legs: FxLeg[], openings: Map<number, string>): FxEntry[] {
   return entries;
 }
 
-type PostingRow = {
-  id: number;
-  tx_id: string;
-  account_id: number;
-  account_type: string;
-  account_currency: string;
-  amount: number;
-  orig_currency: string | null;
-  orig_amount: number | null;
-  fx_rate: number | null;
-  is_estimate: number;
-  kind: string;
-  date: string;
-  created_at: string;
-};
+type PostingRow = StoredRow & { id: number; tx_id: string; kind: string; date: string; created_at: string };
 
 /** 這個幣別的外幣帳戶（共用一個換匯成本）。 */
 const CURRENCY_ACCOUNTS = "SELECT id FROM accounts WHERE type = 'asset' AND currency = ?1";
@@ -200,15 +186,6 @@ function legOf(row: PostingRow): FxLeg {
   };
 }
 
-const storedOf = (row: PostingRow): StoredPosting => ({
-  accountId: row.account_id,
-  amount: row.amount,
-  foreign: row.orig_currency === null ? null : { currency: row.orig_currency as Currency, amount: row.orig_amount ?? 0, rate: row.fx_rate },
-  isEstimate: row.is_estimate === 1,
-  accountType: row.account_type as AccountType,
-  accountCurrency: row.account_currency,
-});
-
 /** 一筆交易讀回的分錄和 codec 推出的角色，rows[i] 的角色是 roles[i]。 */
 type StoredTx = { rows: PostingRow[]; roles: Role[] };
 
@@ -240,7 +217,7 @@ async function loadLegs(
   ]);
   const byTx = new Map<string, StoredTx>();
   for (const [txId, txRows] of groupBy(rows.results as PostingRow[], (p) => p.tx_id)) {
-    byTx.set(txId, { rows: txRows, roles: rolesOf(txRows[0].kind, txRows.map(storedOf)) });
+    byTx.set(txId, { rows: txRows, roles: rolesOf(txRows[0].kind, txRows.map(storedPosting)) });
   }
   return {
     fingerprint: (fp.results[0] as { fp: string }).fp,
@@ -312,7 +289,7 @@ export async function planRevaluation(db: D1Database, currency: Currency, change
     if (!value || !tx) continue;
     // 外幣腳和吸收差額的分錄由 codec 套用。同幣別的轉帳兩邊都是外幣腳：轉入那邊 +台幣、轉出那邊 −同樣的台幣，
     // 只剩一邊在切換日之後時（轉入帳戶的切換日比轉帳晚），算出的金額也一樣套到兩邊。
-    const next = applyFxCost({ postings: tx.rows.map(storedOf), roles: tx.roles }, value);
+    const next = applyFxCost({ postings: tx.rows.map(storedPosting), roles: tx.roles }, value);
     const touched = tx.rows.flatMap((p, i) => {
       const changed =
         next[i].amount !== p.amount ||

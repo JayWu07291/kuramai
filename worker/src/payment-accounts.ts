@@ -194,7 +194,7 @@ export async function setOpeningBalance(
 ): Promise<AccountBalance> {
   const txId = openingTxId(id);
   const result = await writeLedger(db, async () => {
-    // 先讀版本再讀期初餘額：兩次讀取之間被別的請求改掉時，版本已經過時，guard 會擋下來重讀，before 不會是舊的。
+    // 先讀版本再讀期初餘額：兩次讀取之間被別的請求改掉時，版本已經過時，guard 會擋下來重讀。
     const version = await db.prepare("SELECT version FROM transactions WHERE id = ?").bind(txId).first<number>("version");
     const account = await requireBalance(db, id);
     const currency = account.currency as Currency;
@@ -210,19 +210,10 @@ export async function setOpeningBalance(
       origAmount: orig,
     });
     const header = { kind: OPENING_BALANCE_KIND, date: input.date, item: "期初餘額", note: null, paymentMethod: null, actualAmount: null };
-    const after = { accountId: id, date: input.date, amount: input.amount, ...(foreign && { origAmount: orig }) };
-    const common = { txId, source: input.source, header, entry, after };
+    const common = { txId, source: input.source, header, entry };
     // 兩次讀取之間別的請求剛第一次設定時 version 是 null：照新增寫，撞上主鍵後改走修改。
     if (!account.openingBalance || version === null) return { op: "create", ...common };
-
-    const { origAmount, ...before } = account.openingBalance;
-    return {
-      op: "update",
-      ...common,
-      version,
-      versionFrom: "request",
-      before: { accountId: id, ...before, ...(foreign && { origAmount }) },
-    };
+    return { op: "update", ...common, version, versionFrom: "request" };
   });
   // 撞上主鍵表示別的請求剛第一次設定，重來一次會讀到它、改走修改；再撞一次就不是這種情況。
   if (result === "exists") {

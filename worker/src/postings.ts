@@ -30,6 +30,27 @@ export type AccountType = "asset" | "income" | "expense" | "equity";
 /** 從 D1 讀回的分錄：加上帳戶的類型和幣別，推角色用。 */
 export type StoredPosting = LedgerPosting & { accountType: AccountType; accountCurrency: string };
 
+/** postings JOIN accounts 讀回的一列（欄位名稱照 SQL）。 */
+export type PostingRow = {
+  account_id: number;
+  amount: number;
+  orig_currency: string | null;
+  orig_amount: number | null;
+  fx_rate: number | null;
+  is_estimate: number;
+  account_type: string;
+  account_currency: string;
+};
+
+export const storedPosting = (row: PostingRow): StoredPosting => ({
+  accountId: row.account_id,
+  amount: row.amount,
+  foreign: row.orig_currency === null ? null : { currency: row.orig_currency as Currency, amount: row.orig_amount ?? 0, rate: row.fx_rate },
+  isEstimate: row.is_estimate === 1,
+  accountType: row.account_type as AccountType,
+  accountCurrency: row.account_currency,
+});
+
 /**
  * 分錄的角色。name：
  * - category：支出、收入的小類，現金盤點的「未記錄的現金支出」；
