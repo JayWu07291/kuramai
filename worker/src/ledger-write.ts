@@ -3,7 +3,7 @@ import { type Currency, HOME_CURRENCY } from "./currency";
 import { ApiError } from "./errors";
 import { fxCostBusy, type FxValue, isValued, planRevaluation, type Revalued } from "./fx-cost";
 import type { PaymentMethod } from "./payment";
-import { assertBalanced, type Posting } from "./postings";
+import { assertBalanced, type Encoded, type Posting } from "./postings";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 import { type ForeignAmount, getTransaction, notFound, VersionConflict } from "./transaction-read";
 
@@ -16,6 +16,10 @@ import { type ForeignAmount, getTransaction, notFound, VersionConflict } from ".
  * plug 是依換匯成本計算時吸收差額的那一個（小類、未記錄的現金支出或匯兌損益），金額由外幣腳決定。
  */
 export type LedgerPosting = Posting & { foreign: ForeignAmount | null; isEstimate: boolean; fxLeg?: boolean; plug?: boolean };
+
+/** codec 編好的分錄，把角色標成 fxLeg 和 plug。 */
+export const flagged = ({ postings, roles }: Encoded): LedgerPosting[] =>
+  postings.map((p, i) => ({ ...p, fxLeg: roles[i].fxLeg, plug: roles[i].plug }));
 
 /** 交易表頭。tagIds 是 undefined 時不動標籤（現金盤點、期初餘額沒有標籤）。 */
 export type LedgerHeader = {

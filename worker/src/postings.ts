@@ -137,7 +137,7 @@ const atFxCost = (p: Posting, currency: Currency): LedgerPosting => ({
 });
 
 /** 支出：小類 +金額、付款帳戶 −金額。 */
-export function expensePostings(categoryId: number, paymentAccountId: number, amount: number): Posting[] {
+function expensePostings(categoryId: number, paymentAccountId: number, amount: number): Posting[] {
   return [
     { accountId: categoryId, amount },
     { accountId: paymentAccountId, amount: -amount },
@@ -145,7 +145,7 @@ export function expensePostings(categoryId: number, paymentAccountId: number, am
 }
 
 /** 收入：付款帳戶 +金額、收入小類 −金額。 */
-export function incomePostings(categoryId: number, paymentAccountId: number, amount: number): Posting[] {
+function incomePostings(categoryId: number, paymentAccountId: number, amount: number): Posting[] {
   return [
     { accountId: paymentAccountId, amount },
     { accountId: categoryId, amount: -amount },
@@ -153,7 +153,7 @@ export function incomePostings(categoryId: number, paymentAccountId: number, amo
 }
 
 /** 轉帳：轉入帳戶 +金額、轉出帳戶 −金額。兩邊都是付款帳戶，不碰支出和收入小類。 */
-export function transferPostings(fromAccountId: number, toAccountId: number, amount: number): Posting[] {
+function transferPostings(fromAccountId: number, toAccountId: number, amount: number): Posting[] {
   return [
     { accountId: toAccountId, amount },
     { accountId: fromAccountId, amount: -amount },

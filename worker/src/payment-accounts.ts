@@ -1,7 +1,8 @@
 import type { PaymentAccount } from "./accounts";
 import { type Currency, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
-import { type LedgerPosting, OPENING_BALANCES, writeLedger } from "./ledger-write";
+import { flagged, OPENING_BALANCES, writeLedger } from "./ledger-write";
+import { encode } from "./postings";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 
 /** 帳戶頁的一列：付款帳戶和它的餘額。 */
@@ -201,16 +202,15 @@ export async function setOpeningBalance(
     if (foreign && input.origAmount === null) throw validationError("外幣帳戶的期初餘額要同時給原幣金額和台幣成本");
     if (!foreign && input.origAmount !== null) throw validationError("台幣帳戶的期初餘額沒有原幣金額");
     const orig = input.origAmount;
-    const postings: LedgerPosting[] = [
-      {
-        accountId: id,
+    const postings = flagged(
+      encode({
+        kind: OPENING_BALANCE_KIND,
+        account: { id, currency },
+        equityId: await equityAccountId(db),
         amount: input.amount,
-        foreign: foreign ? { currency, amount: orig ?? 0, rate: orig ? input.amount / orig : null } : null,
-        isEstimate: false,
-        fxLeg: foreign,
-      },
-      { accountId: await equityAccountId(db), amount: -input.amount, foreign: null, isEstimate: false },
-    ];
+        origAmount: orig,
+      }),
+    );
     const header = { kind: OPENING_BALANCE_KIND, date: input.date, item: "期初餘額", note: null, paymentMethod: null, actualAmount: null };
     const after = { accountId: id, date: input.date, amount: input.amount, ...(foreign && { origAmount: orig }) };
     const common = { txId, source: input.source, header, postings, after };
