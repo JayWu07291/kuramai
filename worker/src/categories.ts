@@ -1,7 +1,7 @@
 import type { Category } from "./accounts";
 import type { CategoryIconCode } from "./category-style";
 import { ApiError } from "./errors";
-import type { CategoryKind } from "./transactions";
+import type { CategoryKind } from "./transaction-kinds";
 
 /** 分類管理的一個小類：包含封存的和系統小類。uses 是最近 90 天的交易筆數。 */
 export type ManagedCategory = Category & { groupId: number; isSystem: boolean; archived: boolean; uses: number };
