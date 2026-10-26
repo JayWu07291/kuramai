@@ -33,10 +33,30 @@ export type FxLeg = Omit<FxEntry, "moved"> & { accountId: number };
  */
 export type FxValue = { amount: number; rate: number | null; isEstimate: boolean };
 
-/** 某筆交易之前這個幣別的原幣餘額和換匯成本；原幣餘額或台幣成本不是正的時沒有換匯成本。 */
-export type FxState = { balance: number; rate: number | null };
+/**
+ * 某筆交易之前這個幣別的原幣餘額、換匯成本和台幣成本；原幣餘額或台幣成本不是正的時沒有換匯成本。
+ * 台幣成本給「剛好用完」用（valueAtCost）。
+ */
+export type FxState = { balance: number; rate: number | null; cost: number };
 
 const cents = (v: number) => Math.round(v * 100);
+
+/**
+ * 一筆依換匯成本計算的交易用換匯成本換算的台幣金額（流入為正）。orig 是外幣帳戶那一邊的原幣金額，流入為正；
+ * state 是這筆交易之前的狀態。Worker 的重算和記帳頁的「≈ NT$2,504・換匯成本」共用這條規則：
+ * - 流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）時，有換匯成本就用；
+ * - 原幣餘額夠付時用換匯成本；
+ * - 剛好用完時直接扣掉剩下的台幣成本，才不會留下進位的零頭。
+ * 沒有換匯成本或原幣餘額不夠時是 null，改用交易日的市場匯率估算。
+ */
+export function valueAtCost(orig: number, state: FxState): { amount: number; rate: number } | null {
+  const { rate } = state;
+  if (rate === null) return null;
+  const spent = -cents(orig);
+  const balance = cents(state.balance);
+  if (spent > balance) return null;
+  return { amount: spent === balance ? -state.cost : estimate(cents(orig) / 100, rate), rate };
+}
 
 const byOrder = (a: FxEntry, b: FxEntry) =>
   a.date.localeCompare(b.date) ||
@@ -62,25 +82,23 @@ export function revalue(
   for (const e of [...entries].sort(byOrder)) {
     const orig = cents(e.orig);
     const rate = balance > 0 && cost > 0 ? cost / (balance / 100) : null;
-    before.set(e.txId, { balance: balance / 100, rate });
-    const byMarket = (amount: number): FxValue => {
+    const state: FxState = { balance: balance / 100, rate, cost };
+    before.set(e.txId, state);
+    const byCostOrMarket = (amount: number): FxValue => {
+      const atCost = valueAtCost(amount, state);
+      if (atCost) return { ...atCost, isEstimate: false };
       const marketRate = market(e.date);
       if (marketRate === undefined) missing.add(e.date);
       return { amount: marketRate == null ? 0 : estimate(amount, marketRate), rate: marketRate ?? null, isEstimate: true };
     };
     if (e.moved !== undefined) {
-      values.set(e.txId, rate !== null ? { amount: estimate(e.moved, rate), rate, isEstimate: false } : byMarket(e.moved));
+      values.set(e.txId, byCostOrMarket(e.moved));
       continue;
     }
-    let value: FxValue;
-    if (e.fixed !== null) {
-      value = { amount: e.fixed, rate: orig === 0 ? null : e.fixed / (orig / 100), isEstimate: false };
-    } else if (rate !== null && (orig > 0 || -orig <= balance)) {
-      const amount = -orig === balance ? -cost : estimate(orig / 100, rate);
-      value = { amount, rate, isEstimate: false };
-    } else {
-      value = byMarket(orig / 100);
-    }
+    const value: FxValue =
+      e.fixed !== null
+        ? { amount: e.fixed, rate: orig === 0 ? null : e.fixed / (orig / 100), isEstimate: false }
+        : byCostOrMarket(orig / 100);
     values.set(e.txId, value);
     balance += orig;
     cost += value.amount;
@@ -351,10 +369,10 @@ export async function fxCostAt(
   const { byTx, legs } = await loadLegs(db, currency);
   const openings = openingDates(legs);
   const since = openings.get(accountId);
-  if (since && date < since) return { balance: 0, rate: null };
+  if (since && date < since) return { balance: 0, rate: null, cost: 0 };
   const createdAt = (txId !== null && byTx.get(txId)?.[0]?.created_at) || new Date().toISOString();
   const probe: FxEntry = { txId: PROBE, date, createdAt, opening: false, orig: 0, fixed: 0 };
   // 只要探針之前的狀態，市場匯率不用真的查。
   const { before } = revalue([...entriesOf(legs.filter((l) => l.txId !== txId), openings), probe], () => null);
-  return before.get(PROBE) ?? { balance: 0, rate: null };
+  return before.get(PROBE) ?? { balance: 0, rate: null, cost: 0 };
 }

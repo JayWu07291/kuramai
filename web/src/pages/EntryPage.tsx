@@ -26,6 +26,7 @@ import { CategoryIcon, TransferIcon } from "../icons";
 import { loadTransaction, sync } from "../offline";
 import { editedPreview, previewOf } from "../queued";
 import { CURRENCIES, HOME_CURRENCY } from "../../../worker/src/currency";
+import { decimalsOf } from "../../../worker/src/entry-rules";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
 import { CategorySheet } from "@/components/category-sheet";
 import { DeleteDialog } from "@/components/delete-dialog";
@@ -593,10 +594,9 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const fxKey = `${entryCurrency} ${date}`;
   const rate = foreign && fxRate?.key === fxKey ? fxRate.rate : undefined;
   const activeSide = twoAmounts ? side : "from";
-  // 外幣金額可以有兩位小數。
-  const decimalsOf = (c: Currency) => (c === HOME_CURRENCY ? 0 : 2);
-  const decimals = exchange ? decimalsOf(exchange.from) : foreign ? 2 : 0;
-  const toDecimals = exchange ? decimalsOf(exchange.to) : 0;
+  // 外幣金額可以有兩位小數；電子支付付外幣的第二個框是台幣。
+  const decimals = decimalsOf(exchange ? exchange.from : entryCurrency);
+  const toDecimals = decimalsOf(exchange ? exchange.to : HOME_CURRENCY);
   // 點常用品項帶入的上次金額：還沒輸入時用淡色顯示，直接按 OK 就用它記帳。
   const showLast = expr === "" && entry.last !== null;
   const { amount, problem } = entryAmount(entry, decimals);
@@ -633,7 +633,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     if (fxCostAccount === undefined) return;
     let current = true;
     fetchFxCost(fxCostAccount, date, editing?.id)
-      .then(({ balance, rate }) => current && setFxCost({ key: fxCostKey, cost: { balance, rate } }))
+      .then(({ balance, rate, cost }) => current && setFxCost({ key: fxCostKey, cost: { balance, rate, cost } }))
       .catch(() => current && setFxCost({ key: fxCostKey, cost: null }));
     return () => {
       current = false;
