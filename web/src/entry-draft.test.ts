@@ -125,13 +125,15 @@ describe("台幣支出", () => {
       "60",
       { type: "item", item: " 便當 " },
       { type: "note", note: " 和朋友 " },
-      { type: "date", date: "2026-10-19" },
+      // 連按兩次前一天。
+      { type: "shiftDate", days: -1 },
+      { type: "shiftDate", days: -1 },
       { type: "tagCreated", tag: { id: 9, name: "非必要" } },
     );
 
     expect(viewOf(draft).tagNames).toBe("#非必要");
     const { body, preview } = created(draft);
-    expect(body).toMatchObject({ item: "便當", note: "和朋友", date: "2026-10-19", tagIds: [9] });
+    expect(body).toMatchObject({ item: "便當", note: "和朋友", date: "2026-10-18", tagIds: [9] });
     expect(preview).toMatchObject({ tags: [{ id: 9, name: "非必要" }] });
   });
 
@@ -409,7 +411,6 @@ describe("不能轉帳的組合", () => {
 
     expect(viewOf(draft)).toMatchObject({
       amounts: { type: "blocked", message },
-      blocked: true,
       canSave: false,
       rateCaption: null,
       fxRateRequest: null,
@@ -465,8 +466,22 @@ describe("切換分頁", () => {
 
     const back = act(paid, { type: "kind", kind: "income" }, { type: "kind", kind: "expense" }, { type: "method", method: "epay" });
     expect(viewOf(back)).toMatchObject({ canSave: false, amounts: { boxes: [{ active: true }, { active: false, empty: true }] } });
-    // 計算機又輸入第一個金額框。
+    // 計算機又輸入第一個金額框；台幣重新輸入後送出的是新的台幣金額，不是原本的 220。
     expect(viewOf(act(back, "5")).amounts).toMatchObject({ boxes: [{ value: "10,005" }, { value: "0" }] });
+    expect(submissionOf(back, meta)).toBeNull();
+    const { body, preview } = created(act(back, toSide, "2200"));
+    expect(body).toMatchObject({ amount: 1000, homeAmount: 2200 });
+    expect(preview).toMatchObject({ amount: 2200, homeAmount: 2200 });
+  });
+
+  it("電子支付付外幣切到收入：收入沒有第二個金額框，送出的交易不帶台幣金額", () => {
+    const paid = act(fresh(), { type: "method", method: "epay" }, jpy, "1000", toSide, "220");
+    const income = act(paid, { type: "kind", kind: "income" }, { type: "currency", currency: "JPY" }, rate(0.2134));
+
+    expect(viewOf(income)).toMatchObject({ paidAtHome: false, amounts: { type: "one", value: "1,000" }, canSave: true });
+    const { body, preview } = created(income);
+    expect(body).toMatchObject({ kind: "income", amount: 1000, homeAmount: null, paymentMethod: null });
+    expect(preview).toMatchObject({ amount: 213, isEstimate: true, homeAmount: null });
   });
 
   it("兌換切到支出後，第二個金額框清掉，品項清掉、小類換成最常用的；轉帳的帳戶切回來還在", () => {
@@ -487,7 +502,9 @@ describe("從 Apple Pay 捷徑的網址進來", () => {
     const draft = fresh("?amount=177&item=%20麥當勞%20&account=現金&kind=expense&method=card");
 
     expect(viewOf(draft)).toMatchObject({ paymentLabel: "現金", amounts: { value: "177" }, canSave: true });
-    expect(created(draft).body).toMatchObject({ item: "麥當勞", amount: 177, paymentAccountId: 1, paymentMethod: "cash" });
+    const { body, preview } = created(draft);
+    expect(body).toMatchObject({ item: "麥當勞", amount: 177, paymentAccountId: 1, paymentMethod: "cash", currency: "TWD" });
+    expect(preview).toMatchObject({ item: "麥當勞", amount: 177, paymentAccount: { id: 1, name: "現金" }, paymentMethod: "cash" });
   });
 
   it("account 可以是 id；方式合帳戶的規則時沿用", () => {

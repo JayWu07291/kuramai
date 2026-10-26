@@ -9,6 +9,7 @@ import type {
   PaymentAccount, Source, SuggestedPayment, Tag, Transaction,
 } from "./api";
 import { type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, pressEntry, settle } from "./calculator";
+import { shiftDay } from "./dates";
 import { estimateCaption, exchangeRateCaption, formatAmount, fxCostCaption, type FxCostValue, fxGainLossCaption } from "./fx";
 import { editedPreview } from "./queued";
 import type { Change } from "./sync/sync";
@@ -200,6 +201,8 @@ export type DraftAction =
   | { type: "pickItem"; suggestion: ItemSuggestion }
   | { type: "note"; note: string }
   | { type: "date"; date: string }
+  /** 交易日往前或往後幾天；連按時以草稿裡的交易日為準。 */
+  | { type: "shiftDate"; days: number }
   | { type: "tags"; tagIds: number[] }
   | { type: "tagCreated"; tag: Tag }
   | { type: "categoryCreated"; category: ManagedCategory }
@@ -296,6 +299,8 @@ export function reduceDraft(draft: Draft, action: DraftAction): Draft {
       return { ...draft, note: action.note };
     case "date":
       return { ...draft, date: action.date };
+    case "shiftDate":
+      return { ...draft, date: shiftDay(draft.date, action.days) };
     case "tags":
       return { ...draft, tagIds: action.tagIds };
     case "tagCreated": {
@@ -354,6 +359,7 @@ function transferMode(draft: Draft) {
  */
 function amountCurrency(draft: Draft): Currency {
   if (draft.kind !== "transfer") return lockOf(draft)?.currency ?? draft.currency;
+  // moved 只在兩個帳戶都查到時才會是規則的結果，轉出帳戶一定在。
   return transferMode(draft) === "moved" ? (accountOf(draft, draft.transfer.fromAccountId)!.currency as Currency) : HOME_CURRENCY;
 }
 
@@ -441,8 +447,6 @@ export type DraftView = {
   /** 摘要列付款按鈕的文字；轉帳是 null。 */
   paymentLabel: string | null;
   tagNames: string;
-  /** 轉帳的組合不能轉時，計算機也不能輸入。 */
-  blocked: boolean;
   canSave: boolean;
   /** 要抓的匯率；不用時是 null。 */
   fxRateRequest: { currency: Currency; date: string } | null;
@@ -474,7 +478,7 @@ function derive(draft: Draft) {
   const foreign = currency !== HOME_CURRENCY;
   const paidAtHome = categorizedMode(draft, currency) === "paid";
   const twoAmounts = exchange !== null || paidAtHome;
-  const side = twoAmounts ? draft.side : "from";
+  const side = activeSide(draft);
   // 外幣金額可以有兩位小數；電子支付付外幣的第二個框是台幣。
   const decimals = decimalsOf(exchange ? exchange.from : currency);
   const toDecimals = decimalsOf(exchange ? exchange.to : HOME_CURRENCY);
@@ -573,7 +577,6 @@ export function viewOf(draft: Draft): DraftView {
     rateCaption,
     paymentLabel: paymentLabel(draft),
     tagNames: draft.bootstrap.tags.filter((t) => draft.tagIds.includes(t.id)).map((t) => `#${t.name}`).join(" "),
-    blocked: d.transferIssue !== null,
     canSave: d.canSave,
     fxRateRequest: d.foreign ? { currency: d.currency, date: draft.date } : null,
     fxCostRequest:
@@ -663,6 +666,7 @@ export function submissionOf(
   const d = derive(draft);
   if (!d.canSave || d.amount === null) return null;
   const { kind, editing, transfer } = draft;
+  // 支出和收入要選了小類才能存（canSave），下面的 d.category 一定有值。
   const common = { date: draft.date, note: draft.note.trim() || null, amount: d.amount, tagIds: draft.tagIds, source };
   const fields =
     kind === "transfer"

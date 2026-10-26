@@ -12,7 +12,7 @@ import {
   type Transaction,
 } from "../api";
 import { type CalcKey, hasOperator, OPERATORS } from "../calculator";
-import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
+import { formatDay, parseDate, toDateString, today } from "../dates";
 import {
   type Draft, type DraftAction, type Payment, reduceDraft, startEditing, startNew, submissionOf, type Transfer, viewOf,
 } from "../entry-draft";
@@ -808,7 +808,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
             size="icon"
             className="h-full w-12 hover:bg-transparent"
             aria-label="前一天"
-            onClick={() => dispatch({ type: "date", date: shiftDay(date, -1) })}
+            onClick={() => dispatch({ type: "shiftDate", days: -1 })}
           >
             <RiArrowLeftSLine className="size-5 text-muted-foreground" />
           </Button>
@@ -820,7 +820,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
             size="icon"
             className="h-full w-12 hover:bg-transparent"
             aria-label="後一天"
-            onClick={() => dispatch({ type: "date", date: shiftDay(date, 1) })}
+            onClick={() => dispatch({ type: "shiftDate", days: 1 })}
           >
             <RiArrowRightSLine className="size-5 text-muted-foreground" />
           </Button>
@@ -836,7 +836,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
                 "bg-card text-[22px] font-normal tabular-nums hover:bg-card active:bg-muted disabled:opacity-35",
                 INK_KEYS.includes(key) && "text-primary",
               )}
-              disabled={view.blocked}
+              // 轉帳的組合不能轉時，計算機也不能輸入。
+              disabled={amounts.type === "blocked"}
               onClick={() => dispatch({ type: "key", key })}
               aria-label={key === "back" ? "退格" : key}
             >
