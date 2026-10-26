@@ -44,7 +44,10 @@ type Row = {
   actualAmount?: number | null;
   /** 編碼後解碼應得的欄位。 */
   decoded: DecodedFields;
-  /** 有外幣腳時套用的換匯成本，和套用後每個帳戶的台幣金額；沒有外幣腳時分錄不變。 */
+  /**
+   * 有外幣腳時套用的換匯成本，和套用後每個帳戶的台幣金額；沒有外幣腳時分錄不變。
+   * 台幣金額固定的交易（台幣換外幣、期初餘額），換匯成本算出的就是那個固定的金額。
+   */
   fx?: { value: FxValue; amounts: Record<number, number> };
   /** 寫入後（套用換匯成本之後）的稽核快照。 */
   snapshot: AuditSnapshot;
@@ -56,7 +59,7 @@ const COMMON_SNAPSHOT = { date: "2026-10-01", item: "品項", note: null, tagIds
 const rows: Row[] = [
   {
     name: "台幣支出",
-    fields: { kind: "expense", mode: "home", categoryId: LUNCH, account: twd(TWD_BANK), paymentMethod: "card", amount: 120, currency: "TWD", homeAmount: null },
+    fields: { kind: "expense", mode: "home", categoryId: LUNCH, account: twd(TWD_BANK), amount: 120, currency: "TWD", homeAmount: null },
     paymentMethod: "card",
     decoded: {
       kind: "expense", categoryId: LUNCH, paymentAccountId: TWD_BANK, paymentMethod: "card", amount: 120, currency: "TWD",
@@ -68,7 +71,7 @@ const rows: Row[] = [
   },
   {
     name: "台幣收入",
-    fields: { kind: "income", mode: "home", categoryId: SALARY, account: twd(TWD_BANK), paymentMethod: null, amount: 50000, currency: "TWD", homeAmount: null },
+    fields: { kind: "income", mode: "home", categoryId: SALARY, account: twd(TWD_BANK), amount: 50000, currency: "TWD", homeAmount: null },
     decoded: {
       kind: "income", categoryId: SALARY, paymentAccountId: TWD_BANK, paymentMethod: null, amount: 50000, currency: "TWD",
       homeAmount: null, home: 50000, isEstimate: false, foreign: null,
@@ -79,7 +82,7 @@ const rows: Row[] = [
   },
   {
     name: "估算金額的外幣支出",
-    fields: { kind: "expense", mode: "estimate", categoryId: LUNCH, account: twd(TWD_BANK), paymentMethod: "card", amount: 1000, currency: "JPY", homeAmount: null },
+    fields: { kind: "expense", mode: "estimate", categoryId: LUNCH, account: twd(TWD_BANK), amount: 1000, currency: "JPY", homeAmount: null },
     lookups: { rate: 0.2 },
     paymentMethod: "card",
     decoded: {
@@ -92,7 +95,7 @@ const rows: Row[] = [
   },
   {
     name: "估算金額的外幣收入，還沒抓到匯率",
-    fields: { kind: "income", mode: "estimate", categoryId: SALARY, account: twd(TWD_BANK), paymentMethod: null, amount: 500, currency: "JPY", homeAmount: null },
+    fields: { kind: "income", mode: "estimate", categoryId: SALARY, account: twd(TWD_BANK), amount: 500, currency: "JPY", homeAmount: null },
     lookups: { rate: null },
     decoded: {
       kind: "income", categoryId: SALARY, paymentAccountId: TWD_BANK, paymentMethod: null, amount: 500, currency: "JPY",
@@ -104,7 +107,7 @@ const rows: Row[] = [
   },
   {
     name: "電子支付照實記",
-    fields: { kind: "expense", mode: "paid", categoryId: LUNCH, account: twd(TWD_BANK), paymentMethod: "epay", amount: 1000, currency: "JPY", homeAmount: 220 },
+    fields: { kind: "expense", mode: "paid", categoryId: LUNCH, account: twd(TWD_BANK), amount: 1000, currency: "JPY", homeAmount: 220 },
     paymentMethod: "epay",
     decoded: {
       kind: "expense", categoryId: LUNCH, paymentAccountId: TWD_BANK, paymentMethod: "epay", amount: 1000, currency: "JPY",
@@ -117,7 +120,7 @@ const rows: Row[] = [
   },
   {
     name: "從外幣帳戶付款",
-    fields: { kind: "expense", mode: "fxCost", categoryId: LUNCH, account: jpy(JPY_CASH), paymentMethod: "cash", amount: 1000, currency: "JPY", homeAmount: null },
+    fields: { kind: "expense", mode: "fxCost", categoryId: LUNCH, account: jpy(JPY_CASH), amount: 1000, currency: "JPY", homeAmount: null },
     paymentMethod: "cash",
     decoded: {
       kind: "expense", categoryId: LUNCH, paymentAccountId: JPY_CASH, paymentMethod: "cash", amount: 1000, currency: "JPY",
@@ -130,7 +133,7 @@ const rows: Row[] = [
   },
   {
     name: "外幣收入",
-    fields: { kind: "income", mode: "fxCost", categoryId: SALARY, account: jpy(JPY_BANK), paymentMethod: null, amount: 500, currency: "JPY", homeAmount: null },
+    fields: { kind: "income", mode: "fxCost", categoryId: SALARY, account: jpy(JPY_BANK), amount: 500, currency: "JPY", homeAmount: null },
     decoded: {
       kind: "income", categoryId: SALARY, paymentAccountId: JPY_BANK, paymentMethod: null, amount: 500, currency: "JPY",
       homeAmount: null, home: null, isEstimate: false, foreign: { currency: "JPY", amount: 500, rate: null },
@@ -167,7 +170,7 @@ const rows: Row[] = [
       exchange: { from: { currency: "TWD", amount: 3000 }, to: { currency: "JPY", amount: 15000 }, rate: 0.2 },
       foreign: null, fxGainLoss: null,
     },
-    fx: { value: { amount: 3150, rate: 0.21, isEstimate: false }, amounts: { [JPY_BANK]: 3150, [TWD_BANK]: -3150 } },
+    fx: { value: { amount: 3000, rate: 0.2, isEstimate: false }, amounts: { [JPY_BANK]: 3000, [TWD_BANK]: -3000 } },
     snapshot: { kind: "transfer", ...COMMON_SNAPSHOT, fromAccountId: TWD_BANK, toAccountId: JPY_BANK, amount: 3000, toAmount: 15000 },
   },
   {
@@ -184,7 +187,7 @@ const rows: Row[] = [
   },
   {
     name: "台幣的現金盤點",
-    fields: { kind: "cash_count", categoryId: UNRECORDED_CASH, account: twd(TWD_CASH), actualAmount: 800, difference: 200 },
+    fields: { kind: "cash_count", categoryId: UNRECORDED_CASH, account: twd(TWD_CASH), difference: 200 },
     actualAmount: 800,
     decoded: {
       kind: "cash_count", categoryId: UNRECORDED_CASH, accountId: TWD_CASH, actualAmount: 800, difference: 200, home: 200,
@@ -194,7 +197,7 @@ const rows: Row[] = [
   },
   {
     name: "外幣的現金盤點",
-    fields: { kind: "cash_count", categoryId: UNRECORDED_CASH, account: jpy(JPY_CASH), actualAmount: 3000, difference: 500.5 },
+    fields: { kind: "cash_count", categoryId: UNRECORDED_CASH, account: jpy(JPY_CASH), difference: 500.5 },
     actualAmount: 3000,
     decoded: {
       kind: "cash_count", categoryId: UNRECORDED_CASH, accountId: JPY_CASH, actualAmount: 3000, difference: 500.5, home: null,
@@ -213,8 +216,8 @@ const rows: Row[] = [
     name: "外幣帳戶的期初餘額",
     fields: { kind: "opening_balance", account: jpy(JPY_BANK), equityId: EQUITY, amount: 2100, origAmount: 10000 },
     decoded: { kind: "opening_balance", accountId: JPY_BANK, amount: 2100, origAmount: 10000 },
-    fx: { value: { amount: 2000, rate: 0.2, isEstimate: false }, amounts: { [JPY_BANK]: 2000, [EQUITY]: -2000 } },
-    snapshot: { accountId: JPY_BANK, date: "2026-10-01", amount: 2000, origAmount: 10000 },
+    fx: { value: { amount: 2100, rate: 0.21, isEstimate: false }, amounts: { [JPY_BANK]: 2100, [EQUITY]: -2100 } },
+    snapshot: { accountId: JPY_BANK, date: "2026-10-01", amount: 2100, origAmount: 10000 },
   },
 ];
 
