@@ -5,12 +5,21 @@
 import type { Transaction } from "../../worker/src/transactions";
 
 /**
- * 收入是正的、支出是負的；轉帳不是收入也不是支出，還沒估算出來的外幣交易也一樣，都算 0。
- * 現金盤點記的是支出，錢包比帳上多時差額是負的，這裡就變成正的。
- * 外幣換回台幣的兌換只算它的匯兌損益（照支出算），兌換本身的金額不算。
+ * 一筆交易計入月支出和月收入的金額，規則和伺服器的月份彙總一樣。收入計入月收入；支出和現金盤點計入月支出
+ * （錢包比帳上多時差額是負的）。轉帳不是收入也不是支出，外幣換回台幣的兌換只把匯兌損益計入月支出。
+ * 還沒估算出來的外幣交易算 0。
  */
-export const signedAmount = (tx: Transaction) =>
-  tx.kind === "income" ? (tx.amount ?? 0) : tx.kind === "transfer" ? -(tx.fxGainLoss?.amount ?? 0) : -(tx.amount ?? 0);
+export function monthContribution(tx: Transaction): { expense: number; income: number } {
+  if (tx.kind === "income") return { expense: 0, income: tx.amount ?? 0 };
+  if (tx.kind === "transfer") return { expense: tx.fxGainLoss?.amount ?? 0, income: 0 };
+  return { expense: tx.amount ?? 0, income: 0 };
+}
+
+/** 列表上的金額：收入是正的、支出是負的，也就是這筆交易對結餘（月收入 − 月支出）的影響。 */
+export const signedAmount = (tx: Transaction) => {
+  const { expense, income } = monthContribution(tx);
+  return income - expense;
+};
 
 /** 當天合計：當天的收入減支出（含匯兌損益），不含轉帳的金額。 */
 export const dayTotal = (txs: Transaction[]) => txs.reduce((sum, tx) => sum + signedAmount(tx), 0);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MonthlySummary } from "../../worker/src/summary";
-import type { NewTransaction, Transaction } from "../../worker/src/transactions";
+import type { NewTransaction, Transaction, TransferTransaction } from "../../worker/src/transactions";
 import { editedPreview, previewOf, withQueued } from "./queued";
+import { dayTotal } from "./totals";
 import type { Change } from "./sync/sync";
 import { newExpense } from "./test-fixtures";
 
@@ -76,6 +77,74 @@ describe("withQueued", () => {
 
     expect(merged.transactions.map((t) => t.id)).toEqual(["b"]);
     expect(merged.summary).toEqual(summary(40, 0));
+  });
+});
+
+/** 10,000 JPY 換回 2,700 TWD，換匯成本是 2,900，匯兌損益 +200 計入月支出。 */
+const exchangeBack = (id: string, overrides: Partial<TransferTransaction> = {}) =>
+  ({
+    id,
+    kind: "transfer",
+    date: "2026-10-20",
+    item: "換回台幣",
+    amount: 2700,
+    fromAccount: { id: 4, name: "現金（JPY）" },
+    toAccount: { id: 2, name: "郵局" },
+    exchange: { from: { currency: "JPY", amount: 10000 }, to: { currency: "TWD", amount: 2700 }, rate: 0.27 },
+    foreign: null,
+    fxGainLoss: { amount: 200, category: { id: 9, name: "匯兌損益", icon: null, color: null } },
+    version: 1,
+    ...overrides,
+  }) as TransferTransaction;
+
+describe("withQueued 的匯兌損益", () => {
+  it("排隊刪除換回台幣的兌換，月支出扣掉它的匯兌損益", () => {
+    const data = { summary: summary(260, 0), transactions: [exchangeBack("x"), tx("a", "2026-10-05", "expense", 60)] };
+
+    const merged = withQueued(data, [deleted("x")]);
+
+    expect(merged.transactions.map((t) => t.id)).toEqual(["a"]);
+    expect(merged.summary).toEqual(summary(60, 0));
+  });
+
+  it("排隊修改兌換只改品項，預覽保留匯兌損益，月支出不變", () => {
+    const original = exchangeBack("x");
+    const preview = editedPreview(original, { ...original, item: "機場換錢", fxGainLoss: null, version: 0 });
+    const data = { summary: summary(200, 0), transactions: [original] };
+
+    const merged = withQueued(data, [updated(preview)]);
+
+    expect(preview.kind === "transfer" && preview.fxGainLoss).toEqual(original.fxGainLoss);
+    expect(merged.summary).toEqual(summary(200, 0));
+  });
+
+  it("兌換改了金額時，用戶端算不出新的匯兌損益，先當作 0", () => {
+    const original = exchangeBack("x");
+    const exchange = { ...original.exchange!, to: { currency: "TWD" as const, amount: 2800 } };
+    const preview = editedPreview(original, { ...original, amount: 2800, exchange, fxGainLoss: null, version: 0 });
+
+    expect(preview.kind === "transfer" && preview.fxGainLoss).toBeNull();
+  });
+
+  it("混合排隊的新增、修改、刪除之後，列表的合計仍等於月收入 − 月支出", () => {
+    const transactions = [
+      exchangeBack("x"),
+      exchangeBack("y", { date: "2026-10-12", fxGainLoss: { amount: -50, category: { id: 9, name: "匯兌損益", icon: null, color: null } } }),
+      tx("a", "2026-10-10", "expense", 60),
+      tx("i", "2026-10-03", "income", 1000),
+    ];
+    const data = { summary: summary(210, 1000), transactions };
+    expect(dayTotal(data.transactions)).toBe(data.summary.balance);
+
+    const y = transactions[1] as TransferTransaction;
+    const merged = withQueued(data, [
+      deleted("x"),
+      updated(editedPreview(y, { ...y, note: "備註", fxGainLoss: null, version: 0 })),
+      updated({ ...tx("a", "2026-10-10", "expense", 80), version: 2 }),
+      created(tx("n", "2026-10-21", "income", 30)),
+    ]);
+
+    expect(dayTotal(merged.transactions)).toBe(merged.summary.balance);
   });
 });
 
