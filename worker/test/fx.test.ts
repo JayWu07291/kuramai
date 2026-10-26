@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
-import { api, bootstrap, errorCode, expense, income, newAccount, postJson, summaryOf, transfer } from "./helpers";
+import { api, bootstrap, errorCode, expense, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
 // 假的匯率模組：記下被問了哪些幣別和日期，failing 時丟出錯誤。
 const RATES: Record<string, number> = { JPY: 0.2134, USD: 32.48 };
@@ -400,16 +400,6 @@ describe("外幣只能從台幣銀行帳戶刷卡或轉帳支付", () => {
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe("FOREIGN_CURRENCY_NOT_ALLOWED");
     expect(calls).toEqual([]);
-  });
-
-  it("收入不能用外幣", async () => {
-    const res = await postJson(
-      "/transactions",
-      income({ date: "2024-02-02", categoryId: accounts.incomeCategory("薪資").id, currency: "USD" }),
-    );
-
-    expect(res.status).toBe(400);
-    expect(await errorCode(res)).toBe("FOREIGN_CURRENCY_NOT_ALLOWED");
   });
 
   it("轉帳不能帶幣別", async () => {

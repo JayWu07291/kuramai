@@ -40,8 +40,15 @@ describe("currencyLock", () => {
     expect(currencyLock("expense", cash)).toEqual({ currency: "TWD", reason: "現金帳戶只能記台幣", fixed: false });
   });
 
-  it("收入只能記台幣", () => {
-    expect(currencyLock("income", bank)).toEqual({ currency: "TWD", reason: "收入只能記台幣", fixed: false });
+  it("收入存進台幣銀行帳戶時可以選外幣，存進台幣現金帳戶只能記台幣", () => {
+    expect(currencyLock("income", bank)).toBeNull();
+    expect(currencyLock("income", cash)).toEqual({ currency: "TWD", reason: "存入帳戶是現金，只能記台幣", fixed: false });
+  });
+
+  it("收入存進外幣帳戶時，幣別鎖定成帳戶的幣別", () => {
+    const jpy = { ...bank, name: "玉山日圓活存", currency: "JPY" };
+
+    expect(currencyLock("income", jpy)).toEqual({ currency: "JPY", reason: "存入帳戶是玉山日圓活存，幣別固定為 JPY", fixed: true });
   });
 
   it("付款帳戶是外幣現金時，幣別鎖定成帳戶的幣別", () => {
@@ -64,7 +71,7 @@ describe("fxCostValue", () => {
     expect(fxCostValue(1000, { balance: 0, rate: null }, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true });
   });
 
-  it("同幣別外幣帳戶之間的轉帳不看原幣餘額夠不夠，有換匯成本就用", () => {
+  it("流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）不看原幣餘額夠不夠，有換匯成本就用", () => {
     expect(fxCostValue(50001, cost, 0.2134, true)).toEqual({ rate: 0.29, isEstimate: false });
     expect(fxCostValue(1000, { balance: 0, rate: null }, 0.2134, true)).toEqual({ rate: 0.2134, isEstimate: true });
   });

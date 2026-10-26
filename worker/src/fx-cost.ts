@@ -17,7 +17,7 @@ export type FxEntry = {
   opening: boolean;
   /** 外幣帳戶那一邊的原幣金額，流入為正。 */
   orig: number;
-  /** 台幣金額固定的分錄（期初餘額、換入外幣的兌換）；null 表示依換匯成本計算（付款、換回台幣、現金盤點、同幣別的轉帳）。 */
+  /** 台幣金額固定的分錄（期初餘額、換入外幣的兌換）；null 表示依換匯成本計算（付款、收入、換回台幣、現金盤點、同幣別的轉帳）。 */
   fixed: number | null;
   /**
    * 同幣別外幣帳戶之間的轉帳轉過去的原幣金額（正的），這時 orig 是 0：錢只是換了帳戶，
@@ -161,11 +161,11 @@ const FINGERPRINT = `
   )`;
 
 /**
- * 外幣帳戶上的分錄是不是依換匯成本計算：付款、現金盤點，和原幣流出的轉帳（換回台幣、同幣別轉帳的轉出那邊）。
- * 期初餘額和換入外幣的兌換台幣金額固定。
+ * 外幣帳戶上的分錄是不是依換匯成本計算：付款、收入、現金盤點，和原幣流出的轉帳（換回台幣、同幣別轉帳的轉出那邊）。
+ * 收入（退稅、利息）依當下的換匯成本換算，換匯成本不因此改變。期初餘額和換入外幣的兌換台幣金額固定。
  */
 export const isValued = (kind: string, orig: number) =>
-  kind === "expense" || kind === "cash_count" || (kind === "transfer" && orig < 0);
+  kind === "expense" || kind === "income" || kind === "cash_count" || (kind === "transfer" && orig < 0);
 
 /** 換匯成本的 guard 一直被別的請求搶先（重試用完）：回 503，同步模組會稍後重送。 */
 export const fxCostBusy = () => new ApiError(503, "FX_COST_BUSY", "同幣別的外幣帳戶剛好有別的變更，請稍後再試");

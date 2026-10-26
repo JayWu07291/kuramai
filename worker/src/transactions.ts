@@ -406,9 +406,9 @@ const homePostings = (postings: Posting[]): WritePosting[] => postings.map((p) =
 const foreignNotAllowed = (message: string) => new ApiError(400, "FOREIGN_CURRENCY_NOT_ALLOWED", message);
 
 /**
- * 支出和收入的台幣金額怎麼來：台幣交易就是輸入的金額；從台幣銀行帳戶付外幣，依交易日匯率估算
- * （GLOSSARY「估算金額」），用電子支付時改成照實記（paidPostings）；從外幣帳戶付，幣別固定是帳戶的幣別，
- * 依換匯成本計算。外幣收入還不支援。
+ * 支出和收入的台幣金額怎麼來：台幣交易就是輸入的金額；從台幣銀行帳戶付或收外幣，依交易日匯率估算
+ * （GLOSSARY「估算金額」），用電子支付付款時改成照實記（paidPostings）；記在外幣帳戶上，幣別固定是帳戶的幣別，
+ * 依換匯成本計算。台幣現金帳戶只能記台幣。
  */
 async function currencyMode(
   db: D1Database,
@@ -419,7 +419,6 @@ async function currencyMode(
   const account = await findPaymentAccount(db, accountId, true);
   if (!account) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "必須選擇一個沒有封存的付款帳戶");
   if (account.currency !== HOME_CURRENCY) {
-    if (kind !== "expense") throw foreignNotAllowed("外幣帳戶還不能記收入");
     if (currency !== account.currency) {
       throw new ApiError(
         400,
@@ -430,12 +429,17 @@ async function currencyMode(
     return "fxCost";
   }
   if (currency === HOME_CURRENCY) return "home";
-  if (kind !== "expense") throw foreignNotAllowed("收入只能記台幣");
-  if (account.isCash) throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡、轉帳或電子支付，或用外幣帳戶付");
+  if (account.isCash) {
+    throw foreignNotAllowed(
+      kind === "income"
+        ? "台幣現金帳戶只能記台幣，外幣收入請存進外幣帳戶或台幣銀行帳戶"
+        : "外幣只能從台幣銀行帳戶刷卡、轉帳或電子支付，或用外幣帳戶付",
+    );
+  }
   return "estimate";
 }
 
-/** 外幣支出的分錄：原幣金額依交易日匯率換算成台幣；抓不到匯率時台幣金額先記 0。 */
+/** 台幣銀行帳戶上外幣支出、收入的分錄：原幣金額依交易日匯率換算成台幣；抓不到匯率時台幣金額先記 0。 */
 async function foreignPostings(db: D1Database, postings: Posting[], currency: Currency, date: string): Promise<WritePosting[]> {
   const rate = await rateFor(db, currency, date);
   return postings.map((p) => ({

@@ -16,7 +16,7 @@ import {
 } from "../calculator";
 import {
   categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, entersHomeAmount, epaysFromHome, exchangeCurrencies,
-  initialEntry, type Payment, paymentChoices, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
+  initialEntry, type Payment, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
 } from "../entry-params";
 import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import {
@@ -221,7 +221,7 @@ function CurrencyButton({ currency, fixed, onClick }: { currency: Currency; fixe
 }
 
 /**
- * 幣別清單：每一列是代碼和中文名稱，目前的幣別打勾。幣別不能自由選時（收入、台幣現金帳戶只能記台幣，
+ * 幣別清單：每一列是代碼和中文名稱，目前的幣別打勾。幣別不能自由選時（台幣現金帳戶只能記台幣，
  * 外幣帳戶固定是帳戶的幣別）其他幣別變灰，最下面固定的一行說明原因；可以選時說明台幣金額怎麼來的。
  */
 function CurrencySheet({ open, onClose, currency, lock, epay, onPick }: {
@@ -332,7 +332,6 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
   const account = accounts.find((a) => a.id === payment.accountId);
   const allowed = allowedMethods(account?.isCash ?? false);
   const label = kind === "income" ? "存入帳戶" : "付款帳戶";
-  const choices = paymentChoices(accounts, kind);
   return (
     <Sheet open={open} onClose={onClose} title={kind === "income" ? label : "付款帳戶和方式"}>
       {/* 標題和它的選項一組（組內 8px），組和組之間 20px，標題才看得出屬於哪一排。 */}
@@ -347,7 +346,7 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
             value={[String(payment.accountId)]}
             onValueChange={(value) => value.length > 0 && onChange(choosePayment(accounts, payment, Number(value[0])))}
           >
-            {choices.map((a) => (
+            {accounts.map((a) => (
               <ChoiceToggle key={a.id} value={String(a.id)} on={a.id === payment.accountId} tall>{a.name}</ChoiceToggle>
             ))}
           </ToggleGroup>
@@ -605,7 +604,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const suggestions = suggested && suggested.categoryId === categoryId ? suggested.data : null;
   const { expr } = entry;
   const isTransfer = kind === "transfer";
-  // 外幣可以從台幣銀行帳戶刷卡、轉帳（估算）或電子支付（照實記），或從外幣帳戶付（固定是帳戶的幣別）；不能自由選時用規則的幣別，
+  // 外幣可以記在台幣銀行帳戶上（刷卡、轉帳和收入是估算，電子支付照實記），或記在外幣帳戶上（固定是帳戶的幣別）；不能自由選時用規則的幣別，
   // 換回可以選的帳戶時原本選的外幣還在。
   const paymentAccount = bootstrap?.paymentAccounts.find((a) => a.id === payment?.accountId);
   const lock = isTransfer ? null : currencyLock(kind, paymentAccount);
@@ -641,12 +640,13 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   // 電子支付付外幣的兩個框比較窄：任一邊超過 7 個字元時兩邊一起縮小。
   const paidValues = [showAmount(shown, expr), showAmount(toShown, toEntry.expr)];
   const paidSmall = paidValues.some((v) => v.length > 7);
-  // 外幣帳戶付款：交易日之前的原幣餘額夠時用換匯成本，不夠或還沒換匯時用市場匯率估算（和伺服器一樣）。
-  // 換匯成本是幣別的，同幣別的轉帳讀轉出帳戶的。
+  // 外幣帳戶付款：交易日之前的原幣餘額夠時用換匯成本，不夠或還沒換匯時用市場匯率估算（和伺服器一樣）；
+  // 收入和同幣別的轉帳是流入，有換匯成本就用。換匯成本是幣別的，同幣別的轉帳讀轉出帳戶的。
   const fxCostAccount = moved ? transfer?.fromAccountId : fxCostPriced ? paymentAccount?.id : undefined;
   const fxCostKey = `${fxCostAccount} ${date}`;
   const cost = fxCostPriced && fxCost?.key === fxCostKey ? fxCost.cost : undefined;
-  const fxValue = fxCostPriced && amount !== null ? fxCostValue(amount, cost, rate, moved) : null;
+  const inflow = moved || kind === "income";
+  const fxValue = fxCostPriced && amount !== null ? fxCostValue(amount, cost, rate, inflow) : null;
 
   // 外幣的匯率：換幣別或交易日時重新讀；讀不到（離線、服務掛了）時存檔後由伺服器補算。
   useEffect(() => {
