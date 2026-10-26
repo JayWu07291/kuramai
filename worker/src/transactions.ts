@@ -1,7 +1,9 @@
 import { defaultPayment, findPaymentAccount } from "./accounts";
 import type { AuditSnapshot } from "./audit";
 import { type Currency, estimate, HOME_CURRENCY } from "./currency";
-import { type AccountSummary, decimalsOf, type EntryAllowed, entryRule, type EntryRule, fitsDecimals } from "./entry-rules";
+import {
+  type AccountSummary, decimalsOf, type EntryAllowed, type EntryProblem, entryRule, type EntryRule, fitsDecimals, sameAccountProblem,
+} from "./entry-rules";
 import { ApiError, validationError } from "./errors";
 import { rateFor } from "./fx-rate";
 import { type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
@@ -132,8 +134,10 @@ function enteredAmount(tx: CategorizedTransaction): number {
 const homePostings = (postings: Posting[]): LedgerPosting[] => postings.map((p) => ({ ...p, foreign: null, isEstimate: false }));
 
 /** 記帳規則（entry-rules.ts）說不能記時，原因代碼就是 API 的錯誤碼。 */
+const ruleError = ({ code, message }: EntryProblem) => new ApiError(400, code, message);
+
 function allowedOrThrow(rule: EntryRule): EntryAllowed {
-  if (!rule.ok) throw new ApiError(400, rule.code, rule.message);
+  if (!rule.ok) throw ruleError(rule);
   return rule;
 }
 
@@ -235,6 +239,9 @@ async function transferAccounts(
   toId: number,
   original: Original,
 ): Promise<{ from: AccountSummary; to: AccountSummary; rule: EntryAllowed }> {
+  // 同一個帳戶不用查 D1 就知道，先擋下，帳戶封存或不存在時也回 SAME_ACCOUNT。
+  const same = sameAccountProblem(fromId, toId);
+  if (same) throw ruleError(same);
   const [from, to] = await Promise.all([usableAccount(db, fromId, original), usableAccount(db, toId, original)]);
   if (!from || !to) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "轉出和轉入都必須是沒有封存的付款帳戶");
   return { from, to, rule: allowedOrThrow(entryRule({ kind: "transfer", from, to })) };
@@ -253,8 +260,7 @@ async function resolvePayment(
   let fallback: PaymentMethod | null = original.method;
   if (input.paymentAccountId === null) {
     const d = await defaultPayment(db, input.kind);
-    account = await findPaymentAccount(db, d.accountId);
-    if (!account) throw new Error(`預設的付款帳戶 ${d.accountId} 讀不到`);
+    account = d.account;
     fallback = d.method;
   } else {
     account = await usableAccount(db, input.paymentAccountId, original);

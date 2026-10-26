@@ -122,12 +122,17 @@ function categorizedRule({ kind, account, method, currency }: CategorizedInput):
     : allowed("estimate", lock, currency, null);
 }
 
+/** 轉出和轉入是同一個帳戶時不能轉帳。只看 id，帳戶還沒查好（或查不到）時就能先擋下。 */
+export const sameAccountProblem = (fromId: number, toId: number): EntryProblem | null =>
+  fromId === toId ? problem("SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶") : null;
+
 /**
  * 轉帳：轉出和轉入必須是兩個不同的帳戶。幣別相同時是轉帳（外幣是同幣別外幣帳戶之間的轉帳），
  * 不同時是兌換，其中一邊必須是台幣；不同外幣之間不能直接兌換。
  */
 function transferRule({ from, to }: TransferInput): EntryRule {
-  if (from.id === to.id) return problem("SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶");
+  const same = sameAccountProblem(from.id, to.id);
+  if (same) return same;
   const fromCurrency = from.currency as Currency;
   const toCurrency = to.currency as Currency;
   if (fromCurrency === toCurrency) {
