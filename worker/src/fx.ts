@@ -1,6 +1,6 @@
 import { type Currency, estimate, HOME_CURRENCY } from "./currency";
 import { rateFor } from "./fx-rate";
-import { addFilledEstimateToSummary, fillPendingFxCosts } from "./ledger-write";
+import { fillEstimate, fillPendingFxCosts } from "./ledger-write";
 
 // 測試和 index.ts 從這裡拿匯率模組。
 export { currencyApi, FX_TIMEOUT_MS, type FxSource, rateFor, setFxSource } from "./fx-rate";
@@ -9,8 +9,7 @@ type PendingRow = { id: number; orig_currency: Currency; orig_amount: number; da
 
 /**
  * 補算之前抓不到匯率的估算金額：分錄填上金額和匯率，月份彙總加上新的金額。
- * 讀取交易和彙總前呼叫。每個分錄放在同一個 batch 裡先加彙總、再填金額，兩個語句都只在分錄還沒補算、
- * 交易沒刪除時生效，同時有兩個請求在補算也不會重複計入。
+ * 讀取交易和彙總前呼叫。這裡只找出要補算的分錄、查匯率；寫入的語句和不重複計入的條件由 ledger-write.ts 的 fillEstimate 提供。
  * 外幣帳戶上的估算會牽動之後的換匯成本，改成整個帳戶重算（fillPendingFxCosts）。
  */
 export async function fillPendingEstimates(db: D1Database): Promise<void> {
@@ -35,17 +34,7 @@ export async function fillPendingEstimates(db: D1Database): Promise<void> {
     if (!rates.has(key)) rates.set(key, await rateFor(db, p.orig_currency, p.date));
     const rate = rates.get(key);
     if (rate == null) continue;
-    const amount = estimate(p.orig_amount, rate);
-    const stillPending = `p.id = ?1 AND p.fx_rate IS NULL AND t.deleted_at IS NULL`;
-    statements.push(
-      addFilledEstimateToSummary(db, stillPending, p.id, amount),
-      db
-        .prepare(
-          `UPDATE postings SET amount = ?2, fx_rate = ?3
-           WHERE id IN (SELECT p.id FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${stillPending})`,
-        )
-        .bind(p.id, amount, rate),
-    );
+    statements.push(...fillEstimate(db, p.id, estimate(p.orig_amount, rate), rate));
   }
   if (statements.length > 0) await db.batch(statements);
 }
