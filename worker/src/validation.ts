@@ -6,10 +6,8 @@ import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
 import type { NewPaymentAccount, OpeningBalanceInput, PaymentAccountPatch } from "./payment-accounts";
 import type { ItemPreference } from "./suggestions";
-import {
-  CATEGORIZED_HAS_NO_TRANSFER, type NewTransaction, type Source, TRANSFER_HAS_NO_CATEGORY, TRANSFER_HAS_NO_CURRENCY,
-  type TransactionFields, type TransactionPatch,
-} from "./transactions";
+import { resolveFields } from "./transaction-fields";
+import type { NewTransaction, Source, TransactionFields, TransactionPatch } from "./transactions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -105,51 +103,20 @@ function parseSource(v: unknown): Source {
   return v;
 }
 
+/** 有帶的交易欄位，逐一檢查型別；欄位之間的規則和沒帶時的值由 resolveFields 決定。 */
+function parseProvidedFields(body: Record<string, unknown>): Partial<TransactionFields> {
+  const provided: Partial<TransactionFields> = {};
+  for (const key of Object.keys(FIELDS) as (keyof TransactionFields)[]) {
+    if (body[key] !== undefined) Object.assign(provided, { [key]: FIELDS[key](body[key]) });
+  }
+  return provided;
+}
+
 export function parseNewTransaction(body: unknown): NewTransaction {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
-  const {
-    id, kind, date, item, note = null, categoryId, amount,
-    paymentAccountId = null, paymentMethod = null, fromAccountId, toAccountId, toAmount, tagIds = [], source = "web",
-    currency, homeAmount = null,
-  } = body;
-
+  const { id, source = "web" } = body;
   if (typeof id !== "string" || !UUID.test(id)) throw validationError("id 必須是 UUID");
-  const common = {
-    id: id.toLowerCase(),
-    date: FIELDS.date(date),
-    item: FIELDS.item(item),
-    note: FIELDS.note(note),
-    amount: FIELDS.amount(amount),
-    tagIds: FIELDS.tagIds(tagIds),
-    source: parseSource(source),
-  };
-  const checkedKind = FIELDS.kind(kind);
-  if (checkedKind === "transfer") {
-    if (categoryId !== undefined || paymentAccountId !== null || paymentMethod !== null || homeAmount !== null) {
-      throw validationError(TRANSFER_HAS_NO_CATEGORY);
-    }
-    if (currency !== undefined) throw validationError(TRANSFER_HAS_NO_CURRENCY);
-    return {
-      kind: checkedKind,
-      ...common,
-      fromAccountId: FIELDS.fromAccountId(fromAccountId),
-      toAccountId: FIELDS.toAccountId(toAccountId),
-      toAmount: toAmount === undefined ? null : FIELDS.toAmount(toAmount),
-    };
-  }
-  if (fromAccountId !== undefined || toAccountId !== undefined || toAmount !== undefined) {
-    throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
-  }
-  if (checkedKind === "income" && paymentMethod !== null) throw validationError("收入沒有付款方式");
-  return {
-    kind: checkedKind,
-    ...common,
-    categoryId: FIELDS.categoryId(categoryId),
-    paymentAccountId: FIELDS.paymentAccountId(paymentAccountId),
-    paymentMethod: FIELDS.paymentMethod(paymentMethod),
-    currency: currency === undefined ? HOME_CURRENCY : FIELDS.currency(currency),
-    homeAmount: FIELDS.homeAmount(homeAmount),
-  };
+  return { id: id.toLowerCase(), source: parseSource(source), ...resolveFields(parseProvidedFields(body), null) };
 }
 
 /** 必須帶 version；只檢查有帶的欄位，沒帶的維持原本的值。 */
@@ -157,12 +124,7 @@ export function parseTransactionPatch(body: unknown): TransactionPatch {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const { version, source = "web" } = body;
   if (!isInteger(version) || version < 1) throw validationError("必須帶目前的 version");
-
-  const patch: TransactionPatch = { version, source: parseSource(source) };
-  for (const key of Object.keys(FIELDS) as (keyof TransactionFields)[]) {
-    if (body[key] !== undefined) Object.assign(patch, { [key]: FIELDS[key](body[key]) });
-  }
-  return patch;
+  return { version, source: parseSource(source), ...parseProvidedFields(body) };
 }
 
 /** 刪除也必須帶 version。 */
