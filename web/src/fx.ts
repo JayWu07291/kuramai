@@ -24,17 +24,20 @@ export function estimateCaption(amount: number | null, rate: number | null | und
 export type CurrencyLock = { currency: Currency; reason: string; fixed: boolean };
 
 /**
- * 幣別的規則；可以自由選時是 null。外幣只能從台幣銀行帳戶刷卡、轉帳（估算金額）或電子支付（照實記），
- * 或從外幣帳戶付（幣別固定是帳戶的幣別，依換匯成本計算）；收入和台幣現金帳戶只能記台幣。
+ * 幣別的規則；可以自由選時是 null。外幣只能記在台幣銀行帳戶上（刷卡、轉帳和收入是估算金額，電子支付照實記），
+ * 或記在外幣帳戶上（幣別固定是帳戶的幣別，依換匯成本計算）；台幣現金帳戶只能記台幣。原因依付款或存入帳戶寫。
  */
 export function currencyLock(kind: CategoryKind, account: PaymentAccount | undefined): CurrencyLock | null {
-  if (kind === "income") return { currency: HOME_CURRENCY, reason: "收入只能記台幣", fixed: false };
   if (!account) return null;
   if (account.currency !== HOME_CURRENCY) {
     const currency = account.currency as Currency;
-    return { currency, reason: `付款帳戶是${account.name}，幣別固定為 ${currency}`, fixed: true };
+    const role = kind === "income" ? "存入帳戶" : "付款帳戶";
+    return { currency, reason: `${role}是${account.name}，幣別固定為 ${currency}`, fixed: true };
   }
-  if (account.isCash) return { currency: HOME_CURRENCY, reason: "現金帳戶只能記台幣", fixed: false };
+  if (account.isCash) {
+    const reason = kind === "income" ? `存入帳戶是${account.name}，只能記台幣` : "現金帳戶只能記台幣";
+    return { currency: HOME_CURRENCY, reason, fixed: false };
+  }
   return null;
 }
 
@@ -44,17 +47,17 @@ export type FxCostValue = { rate: number | null | undefined; isEstimate: boolean
 /**
  * 外幣帳戶付款的匯率，和伺服器的規則一樣：交易日之前的原幣餘額夠付時用換匯成本，
  * 不夠或還沒換匯時改用市場匯率估算。cost 是 undefined 時換匯成本還在讀，null 時讀不到（離線）。
- * moved 是同幣別外幣帳戶之間的轉帳：錢只是換了帳戶，有換匯成本就用，不看原幣餘額夠不夠。
+ * inflow 是錢流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）：有換匯成本就用，不看原幣餘額夠不夠。
  */
 export function fxCostValue(
   amount: number,
   cost: FxState | null | undefined,
   market: number | null | undefined,
-  moved = false,
+  inflow = false,
 ): FxCostValue {
   if (cost === undefined) return { rate: undefined, isEstimate: false };
   if (cost === null) return { rate: null, isEstimate: false };
-  if (cost.rate !== null && (moved || amount <= cost.balance)) return { rate: cost.rate, isEstimate: false };
+  if (cost.rate !== null && (inflow || amount <= cost.balance)) return { rate: cost.rate, isEstimate: false };
   return { rate: market, isEstimate: true };
 }
 
