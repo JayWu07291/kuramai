@@ -28,17 +28,19 @@ export function addToMonthlySummary(db: D1Database, date: string, postings: Post
 
 /**
  * 把一筆交易目前存在 D1 的分錄從彙總扣掉（修改前、刪除時），規則和 addToMonthlySummary 一樣。
- * 分錄在同一個 batch 裡讀，所以讀完交易到寫入之間補算（fillPendingEstimates）改過的金額也扣得到，不會重複計入。
- * 要放在刪掉或換掉分錄的語句前面。
+ * 分錄和交易日在同一個 batch 裡讀，所以讀完交易到寫入之間補算（fillPendingEstimates）改過的金額也扣得到，
+ * 不會重複計入。要放在改交易日、刪掉或換掉分錄的語句前面。
  */
-export function removeFromMonthlySummary(db: D1Database, date: string, txId: string): D1PreparedStatement {
+export function removeFromMonthlySummary(db: D1Database, txId: string): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO monthly_summary (month, account_id, amount)
-       SELECT ?1, account_id, -amount FROM postings WHERE tx_id = ?2
+       SELECT substr(t.date, 1, 7), p.account_id, -p.amount
+       FROM postings p JOIN transactions t ON t.id = p.tx_id
+       WHERE p.tx_id = ?1
        ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
     )
-    .bind(date.slice(0, 7), txId);
+    .bind(txId);
 }
 
 /** 某個月（YYYY-MM）的月支出、月收入和結餘，只讀 monthly_summary。 */
