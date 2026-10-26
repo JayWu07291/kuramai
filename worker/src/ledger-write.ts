@@ -1,21 +1,17 @@
 import type { AuditActor, AuditReason, AuditSnapshot } from "./audit";
-import { type Currency, HOME_CURRENCY } from "./currency";
+import type { Currency } from "./currency";
 import { ApiError } from "./errors";
-import { fxCostBusy, type FxValue, isValued, planRevaluation, type Revalued } from "./fx-cost";
+import { fxCostBusy, isValued, planRevaluation, type Revalued } from "./fx-cost";
 import type { PaymentMethod } from "./payment";
-import { assertBalanced, type Posting } from "./postings";
+import {
+  applyFxCost, assertBalanced, decode, type Encoded, type LedgerPosting, type Posting, type PostingRow, snapshotOf, storedEntry,
+} from "./postings";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
-import { type ForeignAmount, getTransaction, notFound, VersionConflict } from "./transaction-read";
+import { getTransaction, notFound, VersionConflict } from "./transaction-read";
 
 // 動到分錄的寫入都經過這裡：guard、交易表頭、分錄、標籤、月份彙總、稽核紀錄和換匯成本重算放在同一個 D1 batch，
 // 順序規則只寫在 writeLedger 裡（CODING_STANDARDS「動到分錄的寫入」）。
 
-/**
- * 要寫入的分錄：外幣交易的分錄另外記原幣金額和匯率，匯率是 null 時台幣金額先記 0，之後補算。
- * fxLeg 是記在外幣帳戶上的那一邊（同幣別外幣帳戶之間的轉帳兩邊都是），跟著換匯成本重算；
- * plug 是依換匯成本計算時吸收差額的那一個（小類、未記錄的現金支出或匯兌損益），金額由外幣腳決定。
- */
-export type LedgerPosting = Posting & { foreign: ForeignAmount | null; isEstimate: boolean; fxLeg?: boolean; plug?: boolean };
 
 /** 交易表頭。tagIds 是 undefined 時不動標籤（現金盤點、期初餘額沒有標籤）。 */
 export type LedgerHeader = {
@@ -29,9 +25,6 @@ export type LedgerHeader = {
   tagIds?: number[];
 };
 
-/** 寫入後的稽核快照；要用到換匯成本算出的金額時（外幣現金盤點的台幣差額），傳一個收到算完的分錄的函式。 */
-type AfterSnapshot = AuditSnapshot | ((postings: LedgerPosting[]) => AuditSnapshot);
-
 /**
  * 台幣現金盤點算差額時讀到的帳上餘額：accountId 在 until（盤點日）當天結束時的餘額，不算這次寫入的交易自己。
  * 讀完到寫入之間同帳戶記了交易日在 until 之前的交易，差額就算錯了，guard 讓 batch 失敗、重讀再寫。
@@ -42,19 +35,12 @@ export type BookBalance = { accountId: number; until: string; amount: number };
 /**
  * 這次的寫入。修改和刪除的 version 是寫入前讀到的版本：versionFrom 是 "client" 時是用戶端看到的版本，
  * 不符時回 409；"request" 時是同一個請求剛讀到的（期初餘額的 API 不帶版本），不符時重讀再寫。
- * 稽核快照的形狀由呼叫的地方決定（各自的 snapshotOf）。
+ * entry 是 codec（postings.ts）編好的分錄和角色。稽核快照由這裡從 codec 解碼後的欄位產生：寫入後的快照解碼寫好的分錄，
+ * 修改前的快照解碼 D1 讀回的分錄。
  */
 export type LedgerWrite = { txId: string; source: Source; bookBalance?: BookBalance } & (
-  | { op: "create"; header: LedgerHeader; postings: LedgerPosting[]; after: AfterSnapshot }
-  | {
-      op: "update";
-      version: number;
-      versionFrom: "client" | "request";
-      header: LedgerHeader;
-      postings: LedgerPosting[];
-      before: AuditSnapshot;
-      after: AfterSnapshot;
-    }
+  | { op: "create"; header: LedgerHeader; entry: Encoded }
+  | { op: "update"; version: number; versionFrom: "client" | "request"; header: LedgerHeader; entry: Encoded }
   | { op: "delete"; version: number }
 );
 
@@ -79,8 +65,8 @@ export async function writeLedger(
     const write = await plan();
     const now = new Date().toISOString();
     const current = write.op === "create" ? null : await loadCurrent(db, write.txId);
-    const postings = write.op === "delete" ? [] : write.postings;
-    const fx = await revalue(db, write, postings, current, now);
+    const fx = await revalue(db, write, current, now);
+    const { postings } = fx;
     if (write.op !== "delete") assertBalanced(postings);
     if (dryRun) return { postings, now };
     try {
@@ -92,7 +78,7 @@ export async function writeLedger(
         ...headerStatements(db, write, now),
         ...insertPostings(db, write.txId, postings),
         ...(write.op === "delete" ? [] : addToMonthlySummary(db, write.header.date, postings)),
-        ...auditStatements(db, write, postings, now),
+        ...auditStatements(db, write, postings, current, now),
         ...fx.revaluations,
       ]);
       return { postings, now };
@@ -121,24 +107,58 @@ async function conflict(db: D1Database, id: string): Promise<Error> {
   return current ? new VersionConflict(current) : notFound();
 }
 
-/** 修改、刪除前的那筆交易：建立時間決定它在換匯成本重算裡的順序，原本記在哪些外幣上也要重算。 */
-type Current = { createdAt: string; currencies: Currency[] };
+/**
+ * 修改、刪除前的那筆交易：建立時間決定它在換匯成本重算裡的順序，原本記在哪些外幣上也要重算，
+ * snapshot 產生修改前的稽核快照（只有修改用得到，刪除時不解碼）。
+ */
+type Current = { createdAt: string; currencies: Currency[]; snapshot: () => AuditSnapshot };
+
+type CurrentRow = PostingRow & {
+  kind: string;
+  date: string;
+  item: string;
+  note: string | null;
+  payment_method: PaymentMethod | null;
+  actual_amount: number | null;
+  created_at: string;
+};
 
 async function loadCurrent(db: D1Database, txId: string): Promise<Current> {
-  const { results } = await db
-    .prepare(
-      `SELECT t.created_at, a.currency
-       FROM transactions t
-       LEFT JOIN postings p ON p.tx_id = t.id
-       LEFT JOIN accounts a ON a.id = p.account_id AND a.type = 'asset' AND a.currency != '${HOME_CURRENCY}'
-       WHERE t.id = ?`,
-    )
-    .bind(txId)
-    .all<{ created_at: string; currency: Currency | null }>();
+  // 不用 db.batch：batch 留給寫入。讀完到寫入之間被改掉時，version guard 會擋下來。
+  const [rows, tags] = await Promise.all([
+    db
+      .prepare(
+        `SELECT t.kind, t.date, t.item, t.note, t.payment_method, t.actual_amount, t.created_at,
+                p.account_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate,
+                a.type AS account_type, a.currency AS account_currency
+         FROM transactions t
+         JOIN postings p ON p.tx_id = t.id
+         JOIN accounts a ON a.id = p.account_id
+         WHERE t.id = ?
+         ORDER BY p.id`,
+      )
+      .bind(txId)
+      .all<CurrentRow>(),
+    db.prepare("SELECT tag_id FROM transaction_tags WHERE tx_id = ?").bind(txId).all<{ tag_id: number }>(),
+  ]);
+  const { results } = rows;
   if (results.length === 0) throw notFound();
+  const [t] = results;
+  const entry = storedEntry(t.kind, results);
+  const { postings } = entry;
+  const header = {
+    kind: t.kind,
+    date: t.date,
+    item: t.item,
+    note: t.note,
+    paymentMethod: t.payment_method,
+    actualAmount: t.actual_amount,
+    tagIds: tags.results.map((r) => r.tag_id),
+  };
   return {
-    createdAt: results[0].created_at,
-    currencies: results.flatMap((r) => (r.currency === null ? [] : [r.currency])),
+    createdAt: t.created_at,
+    currencies: postings.flatMap((p, i) => (entry.roles[i].fxLeg && p.foreign ? [p.foreign.currency] : [])),
+    snapshot: () => snapshotOf(header, decode(header, entry)),
   };
 }
 
@@ -191,35 +211,44 @@ const insertPostings = (db: D1Database, id: string, postings: LedgerPosting[]) =
       .bind(id, p.accountId, p.amount, p.foreign?.currency ?? null, p.foreign?.amount ?? null, p.foreign?.rate ?? null, p.isEstimate ? 1 : 0),
   );
 
-function auditStatements(db: D1Database, write: LedgerWrite, postings: LedgerPosting[], now: string): D1PreparedStatement[] {
-  if (write.op === "delete") return [auditRow(db, write.txId, "deletedAt", null, JSON.stringify(now), "刪除", write.source, now)];
-  const after = typeof write.after === "function" ? write.after(postings) : write.after;
-  if (write.op === "create") return auditChanges(db, write.txId, null, after, "新增", write.source, now);
-  return auditChanges(db, write.txId, write.before, after, "修改", write.source, now);
-}
-
-/**
- * 這筆交易記到或原本記在的外幣，每個幣別都重算換匯成本（fx-cost.ts）。這筆交易本身依換匯成本計算時，
- * 算出的金額依 plug 規則直接填進 postings。
- */
-async function revalue(
+/** 稽核紀錄：寫入後的快照解碼換匯成本算完之後的分錄（外幣現金盤點的台幣差額要用到算出的金額）。 */
+function auditStatements(
   db: D1Database,
   write: LedgerWrite,
   postings: LedgerPosting[],
   current: Current | null,
   now: string,
-): Promise<{ guards: D1PreparedStatement[]; revaluations: D1PreparedStatement[] }> {
-  const legCurrency = (p: LedgerPosting) => (p.fxLeg ? (p.foreign?.currency ?? null) : null);
+): D1PreparedStatement[] {
+  if (write.op === "delete") return [auditRow(db, write.txId, "deletedAt", null, JSON.stringify(now), "刪除", write.source, now)];
+  const after = snapshotOf(write.header, decode(write.header, { postings, roles: write.entry.roles }));
+  if (write.op === "create") return auditChanges(db, write.txId, null, after, "新增", write.source, now);
+  if (!current) throw new Error(`修改交易 ${write.txId} 時沒有讀到修改前的樣子`);
+  return auditChanges(db, write.txId, current.snapshot(), after, "修改", write.source, now);
+}
+
+/**
+ * 這筆交易記到或原本記在的外幣，每個幣別都重算換匯成本（fx-cost.ts）。回傳要寫入的分錄：這筆交易本身
+ * 依換匯成本計算時，是 codec 套用算出的金額之後的新分錄。
+ */
+async function revalue(
+  db: D1Database,
+  write: LedgerWrite,
+  current: Current | null,
+  now: string,
+): Promise<{ postings: LedgerPosting[]; guards: D1PreparedStatement[]; revaluations: D1PreparedStatement[] }> {
+  // 刪除時沒有新的分錄，legs 是空的。
+  const entry: Encoded = write.op === "delete" ? { postings: [], roles: [] } : write.entry;
+  const fxLegs = entry.postings.filter((_, i) => entry.roles[i].fxLeg);
   const currencies = new Set([
-    ...postings.flatMap((p) => legCurrency(p) ?? []),
+    ...fxLegs.flatMap((p) => p.foreign?.currency ?? []),
     ...(current?.currencies ?? []),
   ]);
-  // 刪除時沒有新的分錄，legs 是空的。
   const header = write.op === "delete" ? null : write.header;
+  let postings = entry.postings;
   const guards: D1PreparedStatement[] = [];
   const revaluations: D1PreparedStatement[] = [];
   for (const currency of currencies) {
-    const sides = postings.filter((p) => legCurrency(p) === currency);
+    const sides = fxLegs.filter((p) => p.foreign?.currency === currency);
     const legs = header
       ? sides.map((p) => {
           const orig = p.foreign?.amount ?? 0;
@@ -237,9 +266,9 @@ async function revalue(
     const plan = await planRevaluation(db, currency, { txId: write.txId, legs });
     guards.push(plan.guard);
     revaluations.push(...revaluationStatements(db, plan.revalued, write.source, now));
-    if (sides.length > 0 && plan.own) applyValue(postings, sides, plan.own);
+    if (sides.length > 0 && plan.own) postings = applyFxCost({ postings, roles: entry.roles }, plan.own);
   }
-  return { guards, revaluations };
+  return { postings, guards, revaluations };
 }
 
 /** 換匯成本重算過的交易：改分錄（外幣分錄連匯率和估算標記）、月份彙總加上差額、稽核紀錄記「換匯成本重算」。 */
@@ -262,32 +291,6 @@ function revaluationStatements(db: D1Database, revalued: Revalued[], actor: Audi
     ),
     ...r.audit.map((a) => auditRow(db, r.txId, a.field, a.oldValue, a.newValue, "換匯成本重算", actor, now)),
   ]);
-}
-
-/**
- * plug 規則：把依換匯成本算出的金額填進外幣腳，吸收差額的分錄跟著改，分錄加總仍為 0。
- * 同幣別外幣帳戶之間的轉帳（sides 有兩邊）沒有吸收差額的分錄：轉入那邊 +台幣、轉出那邊 −同樣的台幣。
- */
-function applyValue(postings: LedgerPosting[], sides: LedgerPosting[], value: FxValue): void {
-  if (sides.length > 1) {
-    for (const p of sides) {
-      p.amount = Math.sign(p.foreign?.amount ?? 0) * value.amount;
-      p.isEstimate = value.isEstimate;
-      if (p.foreign) p.foreign.rate = value.rate;
-    }
-    return;
-  }
-  const [account] = sides;
-  account.amount = value.amount;
-  account.isEstimate = value.isEstimate;
-  if (account.foreign) account.foreign.rate = value.rate;
-  const plug = postings.find((p) => p.plug);
-  if (!plug) throw new Error("依換匯成本計算的交易沒有吸收差額的分錄");
-  plug.amount = -postings.filter((p) => p !== plug).reduce((s, p) => s + p.amount, 0);
-  if (plug.foreign) {
-    plug.foreign.rate = value.rate;
-    plug.isEstimate = value.isEstimate;
-  }
 }
 
 /**

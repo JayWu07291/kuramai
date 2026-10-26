@@ -1,11 +1,11 @@
-import type { AuditSnapshot } from "./audit";
 import type { Currency } from "./currency";
 import { decimalsOf, fitsDecimals } from "./entry-rules";
 import { ApiError, validationError } from "./errors";
-import { type BookBalance, type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
+import { type BookBalance, type LedgerHeader, writeLedger } from "./ledger-write";
+import { decode, encode, type Encoded, type LedgerPosting } from "./postings";
 import { requireBalance } from "./payment-accounts";
 import { CASH_COUNT_KIND, type Source } from "./transaction-kinds";
-import { type CashCountTransaction, requireTransaction, VersionConflict } from "./transaction-read";
+import { requireTransaction, VersionConflict } from "./transaction-read";
 
 export type CashCountInput = {
   /** 錢包裡實際的現金金額，幣別是帳戶的幣別。 */
@@ -50,17 +50,17 @@ async function unrecordedCashCategory(db: D1Database): Promise<number> {
 type Count = Pick<CashCountResult, "bookBalance" | "difference"> & {
   accountId: number;
   guard: BookBalance | undefined;
-  write: { header: LedgerHeader; postings: LedgerPosting[]; after: (postings: LedgerPosting[]) => AuditSnapshot } | null;
+  write: { header: LedgerHeader; entry: Encoded } | null;
 };
 
 /**
- * 記成「未記錄的現金支出」的台幣金額：現金帳戶那邊的相反數。外幣帳戶抓不到市場匯率時是 null（台幣金額先記 0）。
+ * 記成「未記錄的現金支出」的台幣金額，由 codec 解碼。外幣帳戶抓不到市場匯率時是 null（台幣金額先記 0）。
  * postings 是換匯成本算完之後的分錄。
  */
-function homeDifferenceOf(postings: LedgerPosting[], accountId: number): number | null {
-  const account = postings.find((p) => p.accountId === accountId);
-  if (!account) throw new Error(`現金盤點沒有現金帳戶 ${accountId} 的分錄`);
-  return account.foreign && account.foreign.rate === null ? null : -account.amount;
+function homeDifferenceOf(write: NonNullable<Count["write"]>, postings: LedgerPosting[]): number | null {
+  const fields = decode(write.header, { postings, roles: write.entry.roles });
+  if (fields.kind !== CASH_COUNT_KIND) throw new Error(`現金盤點解碼成 ${fields.kind}`);
+  return fields.home;
 }
 
 /**
@@ -94,15 +94,7 @@ async function planCount(
   if (difference === 0) return { accountId, bookBalance, difference, guard, write: null };
 
   // 外幣帳戶的台幣金額由 writeLedger 依換匯成本填入。
-  const side = (amount: number) =>
-    foreign
-      ? { amount: 0, foreign: { currency, amount, rate: null }, isEstimate: false }
-      : { amount, foreign: null, isEstimate: false };
-  const postings: LedgerPosting[] = [
-    { accountId: await unrecordedCashCategory(db), ...side(difference), plug: true },
-    { accountId, ...side(-difference), fxLeg: foreign },
-  ];
-  const after = { accountId, date: input.date, actualAmount: input.actualAmount, bookBalance, amount: difference };
+  const entry = encode({ kind: CASH_COUNT_KIND, categoryId: await unrecordedCashCategory(db), account: { id: accountId, currency }, difference });
   return {
     accountId,
     bookBalance,
@@ -110,8 +102,7 @@ async function planCount(
     guard,
     write: {
       header: { kind: CASH_COUNT_KIND, date: input.date, item: "現金盤點", note: null, paymentMethod: null, actualAmount: input.actualAmount },
-      postings,
-      after: (written) => (foreign ? { ...after, homeAmount: homeDifferenceOf(written, accountId) ?? 0 } : after),
+      entry,
     },
   };
 }
@@ -135,30 +126,17 @@ export async function countCash(db: D1Database, accountId: number, input: CashCo
     );
     // 用 crypto.randomUUID() 的 id 不會已經存在。
     if (result === "exists") throw new Error(`現金盤點 ${id} 已經存在`);
-    const { bookBalance, difference } = count!;
+    const { bookBalance, difference, write } = count!;
     return {
       bookBalance,
       difference,
-      homeDifference: homeDifferenceOf(result.postings, accountId),
+      homeDifference: homeDifferenceOf(write!, result.postings),
       transactionId: input.dryRun ? null : id,
     };
   } catch (err) {
     if (!(err instanceof NothingToCount) || !count) throw err;
     return { bookBalance: count.bookBalance, difference: 0, homeDifference: 0, transactionId: null };
   }
-}
-
-/** 修改前那筆盤點的稽核欄位，和 planCount 的 after 對得上。 */
-function snapshotOf(tx: CashCountTransaction): AuditSnapshot {
-  const difference = tx.foreign?.amount ?? tx.amount ?? 0;
-  const before = {
-    accountId: tx.account.id,
-    date: tx.date,
-    actualAmount: tx.actualAmount,
-    bookBalance: Math.round((tx.actualAmount + difference) * 100) / 100,
-    amount: difference,
-  };
-  return tx.foreign ? { ...before, homeAmount: tx.amount ?? 0 } : before;
 }
 
 const notCashCount = () => new ApiError(400, "NOT_CASH_COUNT", "這筆交易不是現金盤點");
@@ -178,12 +156,12 @@ export async function recountCash(db: D1Database, id: string, input: RecountInpu
       count = await planCount(db, current.account.id, input, id);
       const common = { txId: id, version: input.version, source: input.source, bookBalance: count.guard };
       if (!count.write) return { op: "delete", ...common };
-      return { op: "update", ...common, versionFrom: "client", ...count.write, before: snapshotOf(current) };
+      return { op: "update", ...common, versionFrom: "client", ...count.write };
     },
     { dryRun: input.dryRun },
   );
   if (result === "exists" || !count) throw new Error(`修改現金盤點 ${id} 沒有寫入`);
-  const { accountId, bookBalance, difference, write } = count;
+  const { bookBalance, difference, write } = count;
   if (!write) return { bookBalance, difference, homeDifference: 0, transactionId: null };
-  return { bookBalance, difference, homeDifference: homeDifferenceOf(result.postings, accountId), transactionId: id };
+  return { bookBalance, difference, homeDifference: homeDifferenceOf(write, result.postings), transactionId: id };
 }
