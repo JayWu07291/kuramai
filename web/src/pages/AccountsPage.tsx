@@ -303,7 +303,7 @@ export function AccountsPage({ navigate }: { navigate: Navigate }) {
   return (
     <main className="page flex flex-col gap-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
       <header className="flex h-14 items-center gap-1 border-b-2 border-foreground">
-        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={() => navigate("/")}>
+        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={() => navigate.back("/")}>
           <RiArrowLeftSLine className="size-6.5" />
         </Button>
         <h1 className="flex-1 text-center text-[22px] leading-7 font-semibold">帳戶</h1>

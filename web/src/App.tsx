@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createNavigator, type Navigator } from "./navigation";
 import { AccountsPage } from "./pages/AccountsPage";
 import { CategoriesPage } from "./pages/CategoriesPage";
 import { EntryPage } from "./pages/EntryPage";
@@ -7,8 +8,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { ConflictDrawer } from "@/components/conflict-drawer";
 import { Toaster } from "@/components/ui/sonner";
 
-/** state 存進 history.state，重新整理後仍然在；編輯頁用它拿首頁帶過來的交易。 */
-export type Navigate = (path: string, state?: unknown) => void;
+/** 頁面拿到的導覽：to 往下一層，back 回上一層（見 navigation.ts）。 */
+export type Navigate = Navigator;
 
 export function App() {
   const [path, setPath] = useState(location.pathname);
@@ -19,11 +20,8 @@ export function App() {
     return () => removeEventListener("popstate", onPop);
   }, []);
 
-  const navigate: Navigate = (to, state) => {
-    history.pushState(state ?? null, "", to);
-    // 路由只看路徑；查詢參數（例如分類頁的 ?kind=income）由頁面自己讀。
-    setPath(location.pathname);
-  };
+  // 路由只看路徑；查詢參數（例如分類頁的 ?kind=income）由頁面自己讀。
+  const [navigate] = useState(() => createNavigator(history, () => setPath(location.pathname)));
 
   // 編輯交易：/transactions/<id>，和記帳頁共用同一個畫面。
   const editId = /^\/transactions\/([^/]+)$/.exec(path)?.[1];
