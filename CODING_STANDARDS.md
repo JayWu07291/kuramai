@@ -6,7 +6,7 @@
 
 - **先讀再寫要在同一個 batch 裡**：寫入要用到的值（金額、版本、分錄）如果在 `db.batch` 之前讀，讀完到寫入之間可能被別的請求改掉。改成在 batch 的語句裡用 SQL 讀（例如 `removeFromMonthlySummary` 用 `INSERT … SELECT` 讀分錄），或放一個會讓整個 batch 失敗的 guard（例如 `guardVersion`）。只有同一個請求內不會變的值可以先讀。
   - guard 要逐筆比對寫入用到的值：把每一筆的 id、金額、版本等串起來比（例如 `fx-cost.ts` 的 `FINGERPRINT`）。比筆數或加總擋不住：一筆刪除加上一筆同金額的新增，或只改匯率、估算標記的修改，加總都不變。
-- **動到分錄的寫入一律經過 `ledger-write.ts`**：交易的新增、修改、刪除，現金盤點，期初餘額，都把這次的寫入（表頭，和 `postings.ts` 編好的分錄和角色）交給 `writeLedger`，不自己組 batch；稽核快照由 `writeLedger` 從 codec 解碼後的欄位產生。guard、月份彙總、稽核紀錄、換匯成本重算和它們的順序只寫在那裡；自己組 batch 漏掉一處，首頁的彙總就會和分錄對不上（例如 a48d554 補算時彙總算了兩次）。新的寫入路徑要過 `ledger-invariants.test.ts`。唯一的例外是補算估算金額（`fillPendingEstimates`）：它是多筆交易的條件式 SQL、沒有 guard，但彙總的 SQL 用 `ledger-write.ts` 的 `addFilledEstimateToSummary`。
+- **動到分錄的寫入一律經過 `ledger-write.ts`**：交易的新增、修改、刪除，現金盤點，期初餘額，都把這次的寫入（表頭，和 `postings.ts` 編好的分錄和角色）交給 `writeLedger`，不自己組 batch；稽核快照由 `writeLedger` 從 codec 解碼後的欄位產生。guard、月份彙總、稽核紀錄、換匯成本重算和它們的順序只寫在那裡；自己組 batch 漏掉一處，首頁的彙總就會和分錄對不上（例如 a48d554 補算時彙總算了兩次）。新的寫入路徑要過 `ledger-invariants.test.ts`。補算估算金額也經過 `ledger-write.ts`：`fillPendingEstimates` 只找出要補算的分錄、查匯率，彙總和分錄的語句、「還沒補算」的條件和順序由 `fillEstimate` 提供。
 - **分錄加總為 0**：寫入前一定經過 `assertBalanced`。四捨五入時正負兩邊用同一個絕對值（見 `estimate`），不要各自進位。
 
 ## 交易的欄位

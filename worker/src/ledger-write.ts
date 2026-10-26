@@ -44,8 +44,26 @@ export type LedgerWrite = { txId: string; source: Source; bookBalance?: BookBala
   | { op: "delete"; version: number }
 );
 
-/** 寫入（或 dryRun 時算出）的分錄，填好了換匯成本；now 是 updated_at。新增時 id 已存在是 "exists"。 */
-export type LedgerResult = { postings: LedgerPosting[]; now: string } | "exists";
+/** plan 的結果：這次的寫入，write 是 null 時不用寫；context 是呼叫端要從 plan 帶出來的資料，原樣放進結果。 */
+export type LedgerPlan = { write: LedgerWrite | null; context: unknown };
+
+/**
+ * writeLedger 的結果，依 plan 回傳的每一種寫入各自決定（context 跟著那一種寫入）：
+ * - "written"：寫入（或 dryRun 時算出）的分錄，填好了換匯成本；now 是 updated_at。
+ * - "skipped"：plan 說不用寫。
+ * - "exists"：新增時 id 已存在。只有新增會有。
+ */
+export type LedgerResult<P extends LedgerPlan> = P extends { write: infer W; context: infer C }
+  ? W extends null
+    ? { outcome: "skipped"; context: C }
+    : { outcome: "written"; postings: LedgerPosting[]; now: string; context: C } | (W extends { op: "create" } ? { outcome: "exists" } : never)
+  : never;
+
+/** writeLedger 實作內部看到的結果：每種 outcome 都可能。 */
+type AnyLedgerResult =
+  | { outcome: "written"; postings: LedgerPosting[]; now: string; context: unknown }
+  | { outcome: "skipped"; context: unknown }
+  | { outcome: "exists" };
 
 const isDuplicateId = (err: unknown) =>
   err instanceof Error && err.message.includes("UNIQUE constraint failed: transactions.id");
@@ -56,46 +74,53 @@ const isDuplicateId = (err: unknown) =>
  * dryRun 時不執行 batch，只回傳換匯成本算完之後的分錄。
  * 錯誤：已刪除回 404，用戶端的版本不符回 409（附上伺服器目前的交易），guard 重試用完回 503，錯誤碼依失敗的原因（busyError）。
  */
+export async function writeLedger<P extends LedgerPlan>(
+  db: D1Database,
+  plan: () => Promise<P>,
+  options?: { dryRun?: boolean },
+): Promise<LedgerResult<P>>;
 export async function writeLedger(
   db: D1Database,
-  plan: () => Promise<LedgerWrite>,
+  plan: () => Promise<LedgerPlan>,
   { dryRun = false }: { dryRun?: boolean } = {},
-): Promise<LedgerResult> {
+): Promise<AnyLedgerResult> {
   for (let attempt = 1; ; attempt++) {
-    const write = await plan();
+    const { write, context } = await plan();
+    if (!write) return { outcome: "skipped", context };
     const now = new Date().toISOString();
-    const current = write.op === "create" ? null : await loadCurrent(db, write.txId);
-    const fx = await revalue(db, write, current, now);
+    const steps = stepsOf(db, write, now);
+    const { replaces, next } = steps;
+    const current = replaces ? await loadCurrent(db, write.txId) : null;
+    const fx = await revalue(db, write, next, current, now);
     const { postings } = fx;
-    if (write.op !== "delete") assertBalanced(postings);
-    if (dryRun) return { postings, now };
+    if (next) assertBalanced(postings);
+    if (dryRun) return { outcome: "written", postings, now, context };
     try {
       await db.batch([
-        ...(write.op === "create" ? [] : [guardVersion(db, write.txId, write.version)]),
+        ...(replaces ? [guardVersion(db, write.txId, replaces.version)] : []),
         ...(write.bookBalance ? [guardBookBalance(db, write.txId, write.bookBalance)] : []),
         ...fx.guards,
-        ...(write.op === "create" ? [] : [removeFromMonthlySummary(db, write.txId)]),
-        ...headerStatements(db, write, now),
+        ...(replaces ? [removeFromMonthlySummary(db, write.txId)] : []),
+        ...steps.header,
         ...insertPostings(db, write.txId, postings),
-        ...(write.op === "delete" ? [] : addToMonthlySummary(db, write.header.date, postings)),
-        ...auditStatements(db, write, postings, current, now),
+        ...(next ? addToMonthlySummary(db, next.header.date, postings) : []),
+        ...steps.audit(postings, current),
         ...fx.revaluations,
       ]);
-      return { postings, now };
+      return { outcome: "written", postings, now, context };
     } catch (err) {
       // 兩個重送同時抵達時，後到的那個撞上主鍵。
-      if (write.op === "create" && isDuplicateId(err)) return "exists";
+      if (!replaces && isDuplicateId(err)) return { outcome: "exists" };
       if (!isGuardFailure(err)) throw err;
       let versionMoved = false;
-      if (write.op !== "create") {
+      if (replaces) {
         const row = await db
           .prepare("SELECT version, deleted_at FROM transactions WHERE id = ?")
           .bind(write.txId)
           .first<{ version: number; deleted_at: string | null }>();
         if (!row || row.deleted_at !== null) throw notFound();
-        versionMoved = row.version !== write.version;
-        const fromClient = write.op === "delete" || write.versionFrom === "client";
-        if (versionMoved && fromClient) throw await conflict(db, write.txId);
+        versionMoved = row.version !== replaces.version;
+        if (versionMoved && replaces.fromClient) throw await conflict(db, write.txId);
       }
       if (attempt >= GUARD_RETRIES) throw await busyError(db, write, versionMoved, fx.guards.length > 0);
     }
@@ -162,40 +187,82 @@ async function loadCurrent(db: D1Database, txId: string): Promise<Current> {
   };
 }
 
-function headerStatements(db: D1Database, write: LedgerWrite, now: string): D1PreparedStatement[] {
-  const { txId } = write;
-  if (write.op === "delete") {
-    return [
-      db
-        .prepare("UPDATE transactions SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND version = ?3")
-        .bind(now, txId, write.version),
-    ];
+/** 寫入後的表頭和 codec 編好的分錄（換匯成本還沒算）。 */
+type Next = { header: LedgerHeader; entry: Encoded };
+
+/**
+ * 這次 batch 要做什麼，依 op 決定；writeLedger 的組裝和錯誤處理只照這份走。
+ * - replaces：取代 D1 裡原本的那筆（修改、刪除）。有的話要讀修改前的樣子、放 version guard、先從彙總扣掉原本的分錄；
+ *   guard 失敗、版本被改掉時，fromClient 回 409，否則重讀再寫。沒有的話（新增）撞上主鍵回 "exists"。
+ * - next：寫入後的表頭和分錄；刪除時是 null，不檢查加總、不加進彙總。
+ * - header：交易表頭（和標籤、修改時清掉原本的分錄）的語句。
+ * - audit：稽核紀錄的語句，寫入後的快照解碼換匯成本算完之後的分錄（外幣現金盤點的台幣差額要用到算出的金額）。
+ */
+type Steps = {
+  replaces: { version: number; fromClient: boolean } | null;
+  next: Next | null;
+  header: D1PreparedStatement[];
+  audit: (postings: LedgerPosting[], current: Current | null) => D1PreparedStatement[];
+};
+
+function stepsOf(db: D1Database, write: LedgerWrite, now: string): Steps {
+  const { txId, source } = write;
+  const after = ({ header, entry }: Next, postings: LedgerPosting[]) =>
+    snapshotOf(header, decode(header, { postings, roles: entry.roles }));
+  switch (write.op) {
+    case "create": {
+      const { header: h } = write;
+      return {
+        replaces: null,
+        next: write,
+        header: [
+          db
+            .prepare(
+              `INSERT INTO transactions (id, kind, date, item, note, payment_method, actual_amount, source, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(txId, h.kind, h.date, h.item, h.note, h.paymentMethod, h.actualAmount, source, now, now),
+          ...insertTags(db, txId, h.tagIds ?? []),
+        ],
+        audit: (postings) => auditChanges(db, txId, null, after(write, postings), "新增", source, now),
+      };
+    }
+    case "update": {
+      const { header: h } = write;
+      return {
+        replaces: { version: write.version, fromClient: write.versionFrom === "client" },
+        next: write,
+        header: [
+          db
+            .prepare(
+              `UPDATE transactions
+               SET kind = ?, date = ?, item = ?, note = ?, payment_method = ?, actual_amount = ?, version = version + 1, updated_at = ?
+               WHERE id = ? AND version = ?`,
+            )
+            .bind(h.kind, h.date, h.item, h.note, h.paymentMethod, h.actualAmount, now, txId, write.version),
+          db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId),
+          ...(h.tagIds === undefined
+            ? []
+            : [db.prepare("DELETE FROM transaction_tags WHERE tx_id = ?").bind(txId), ...insertTags(db, txId, h.tagIds)]),
+        ],
+        audit: (postings, current) => {
+          if (!current) throw new Error(`修改交易 ${txId} 時沒有讀到修改前的樣子`);
+          return auditChanges(db, txId, current.snapshot(), after(write, postings), "修改", source, now);
+        },
+      };
+    }
+    case "delete":
+      return {
+        replaces: { version: write.version, fromClient: true },
+        next: null,
+        header: [
+          db
+            .prepare("UPDATE transactions SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND version = ?3")
+            .bind(now, txId, write.version),
+        ],
+        audit: () => [auditRow(db, txId, "deletedAt", null, JSON.stringify(now), "刪除", source, now)],
+      };
   }
-  const h = write.header;
-  if (write.op === "create") {
-    return [
-      db
-        .prepare(
-          `INSERT INTO transactions (id, kind, date, item, note, payment_method, actual_amount, source, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(txId, h.kind, h.date, h.item, h.note, h.paymentMethod, h.actualAmount, write.source, now, now),
-      ...insertTags(db, txId, h.tagIds ?? []),
-    ];
-  }
-  return [
-    db
-      .prepare(
-        `UPDATE transactions
-         SET kind = ?, date = ?, item = ?, note = ?, payment_method = ?, actual_amount = ?, version = version + 1, updated_at = ?
-         WHERE id = ? AND version = ?`,
-      )
-      .bind(h.kind, h.date, h.item, h.note, h.paymentMethod, h.actualAmount, now, txId, write.version),
-    db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId),
-    ...(h.tagIds === undefined
-      ? []
-      : [db.prepare("DELETE FROM transaction_tags WHERE tx_id = ?").bind(txId), ...insertTags(db, txId, h.tagIds)]),
-  ];
 }
 
 const insertTags = (db: D1Database, id: string, tagIds: number[]) =>
@@ -211,21 +278,6 @@ const insertPostings = (db: D1Database, id: string, postings: LedgerPosting[]) =
       .bind(id, p.accountId, p.amount, p.foreign?.currency ?? null, p.foreign?.amount ?? null, p.foreign?.rate ?? null, p.isEstimate ? 1 : 0),
   );
 
-/** 稽核紀錄：寫入後的快照解碼換匯成本算完之後的分錄（外幣現金盤點的台幣差額要用到算出的金額）。 */
-function auditStatements(
-  db: D1Database,
-  write: LedgerWrite,
-  postings: LedgerPosting[],
-  current: Current | null,
-  now: string,
-): D1PreparedStatement[] {
-  if (write.op === "delete") return [auditRow(db, write.txId, "deletedAt", null, JSON.stringify(now), "刪除", write.source, now)];
-  const after = snapshotOf(write.header, decode(write.header, { postings, roles: write.entry.roles }));
-  if (write.op === "create") return auditChanges(db, write.txId, null, after, "新增", write.source, now);
-  if (!current) throw new Error(`修改交易 ${write.txId} 時沒有讀到修改前的樣子`);
-  return auditChanges(db, write.txId, current.snapshot(), after, "修改", write.source, now);
-}
-
 /**
  * 這筆交易記到或原本記在的外幣，每個幣別都重算換匯成本（fx-cost.ts）。回傳要寫入的分錄：這筆交易本身
  * 依換匯成本計算時，是 codec 套用算出的金額之後的新分錄。
@@ -233,17 +285,18 @@ function auditStatements(
 async function revalue(
   db: D1Database,
   write: LedgerWrite,
+  next: Next | null,
   current: Current | null,
   now: string,
 ): Promise<{ postings: LedgerPosting[]; guards: D1PreparedStatement[]; revaluations: D1PreparedStatement[] }> {
   // 刪除時沒有新的分錄，legs 是空的。
-  const entry: Encoded = write.op === "delete" ? { postings: [], roles: [] } : write.entry;
+  const entry: Encoded = next?.entry ?? { postings: [], roles: [] };
   const fxLegs = entry.postings.filter((_, i) => entry.roles[i].fxLeg);
   const currencies = new Set([
     ...fxLegs.flatMap((p) => p.foreign?.currency ?? []),
     ...(current?.currencies ?? []),
   ]);
-  const header = write.op === "delete" ? null : write.header;
+  const header = next?.header ?? null;
   let postings = entry.postings;
   const guards: D1PreparedStatement[] = [];
   const revaluations: D1PreparedStatement[] = [];
@@ -395,26 +448,32 @@ export async function fillPendingFxCosts(db: D1Database): Promise<void> {
   }
 }
 
+/** 分錄還沒補算、交易沒刪除（p 是分錄、t 是交易，?1 是分錄 id）。fillEstimate 的兩句共用。 */
+const STILL_PENDING = "p.id = ?1 AND p.fx_rate IS NULL AND t.deleted_at IS NULL";
+
 /**
- * fillPendingEstimates 補算一個分錄時的彙總：stillPending（SQL 條件，p 是分錄、t 是交易，?1 是分錄 id）成立時，
- * 把補上的金額計入那筆交易交易日所屬的月份。要和填金額的語句放在同一個 batch、排在它前面，兩句用同一個條件，
- * 同時有兩個請求在補算也不會重複計入。
+ * 補算一個之前抓不到匯率的估算分錄（fillPendingEstimates）：先把金額計入那筆交易交易日所屬月份的彙總，
+ * 再填上分錄的金額和匯率。兩句都只在分錄還沒補算、交易沒刪除時生效，彙總排在前面才讀得到補算前的狀態；
+ * 要放在同一個 batch，同時有兩個請求在補算也不會重複計入。
  */
-export function addFilledEstimateToSummary(
-  db: D1Database,
-  stillPending: string,
-  postingId: number,
-  amount: number,
-): D1PreparedStatement {
-  return db
-    .prepare(
-      `INSERT INTO monthly_summary (month, account_id, amount)
-       SELECT substr(t.date, 1, 7), p.account_id, ?2
-       FROM postings p JOIN transactions t ON t.id = p.tx_id
-       WHERE ${stillPending}
-       ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
-    )
-    .bind(postingId, amount);
+export function fillEstimate(db: D1Database, postingId: number, amount: number, rate: number): D1PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        `INSERT INTO monthly_summary (month, account_id, amount)
+         SELECT substr(t.date, 1, 7), p.account_id, ?2
+         FROM postings p JOIN transactions t ON t.id = p.tx_id
+         WHERE ${STILL_PENDING}
+         ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
+      )
+      .bind(postingId, amount),
+    db
+      .prepare(
+        `UPDATE postings SET amount = ?2, fx_rate = ?3
+         WHERE id IN (SELECT p.id FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${STILL_PENDING})`,
+      )
+      .bind(postingId, amount, rate),
+  ];
 }
 
 /**
