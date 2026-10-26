@@ -6,7 +6,7 @@ import { validationError } from "./errors";
 import { isPaymentMethod } from "./payment";
 import type { NewPaymentAccount, OpeningBalanceInput, PaymentAccountPatch } from "./payment-accounts";
 import type { ItemPreference } from "./suggestions";
-import { resolveFields } from "./transaction-fields";
+import { REQUIRED, resolveFields } from "./transaction-fields";
 import type { NewTransaction, Source, TransactionFields, TransactionPatch } from "./transactions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,16 +37,16 @@ const isMoney = (v: unknown): v is number =>
 const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionFields[K] } = {
   kind: (v) => {
     if (v !== "expense" && v !== "income" && v !== "transfer") {
-      throw validationError("種類只有支出（expense）、收入（income）、轉帳（transfer）");
+      throw validationError(REQUIRED.kind);
     }
     return v;
   },
   date: (v) => {
-    if (!isDate(v)) throw validationError("交易日必須是 YYYY-MM-DD 格式的日期");
+    if (!isDate(v)) throw validationError(REQUIRED.date);
     return v;
   },
   item: (v) => {
-    if (typeof v !== "string") throw validationError("品項必須是字串");
+    if (typeof v !== "string") throw validationError(REQUIRED.item);
     return v.trim();
   },
   note: (v) => {
@@ -54,12 +54,12 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
     return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
   },
   categoryId: (v) => {
-    if (!isInteger(v)) throw validationError("必須選擇小類");
+    if (!isInteger(v)) throw validationError(REQUIRED.categoryId);
     return v;
   },
   // 外幣金額可以有兩位小數；台幣金額必須是整數，寫入前依幣別再檢查（prepareWrite）。
   amount: (v) => {
-    if (!isMoney(v) || !(v > 0)) throw validationError("金額必須是大於 0 的數字，外幣最多兩位小數");
+    if (!isMoney(v) || !(v > 0)) throw validationError(REQUIRED.amount);
     return v;
   },
   toAmount: (v) => {
@@ -89,11 +89,11 @@ const FIELDS: { [K in keyof TransactionFields]: (v: unknown) => TransactionField
     return [...new Set(v)];
   },
   fromAccountId: (v) => {
-    if (!isInteger(v)) throw validationError("必須選擇轉出帳戶");
+    if (!isInteger(v)) throw validationError(REQUIRED.fromAccountId);
     return v;
   },
   toAccountId: (v) => {
-    if (!isInteger(v)) throw validationError("必須選擇轉入帳戶");
+    if (!isInteger(v)) throw validationError(REQUIRED.toAccountId);
     return v;
   },
 };
