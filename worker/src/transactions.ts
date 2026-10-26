@@ -7,9 +7,9 @@ import {
 } from "./entry-rules";
 import { ApiError, validationError } from "./errors";
 import { rateFor } from "./fx-rate";
-import { flagged, type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
+import { type LedgerHeader, writeLedger } from "./ledger-write";
 import { fitMethod, type PaymentMethod } from "./payment";
-import { encode } from "./postings";
+import { encode, type Encoded } from "./postings";
 import { assertTagsExist } from "./tags";
 import { CASH_COUNT_KIND, type CategoryKind, type Kind, type Source } from "./transaction-kinds";
 import {
@@ -229,7 +229,7 @@ async function prepareWrite(
   db: D1Database,
   fields: Fields,
   original: Original,
-): Promise<{ postings: LedgerPosting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
+): Promise<{ entry: Encoded; method: PaymentMethod | null; after: AuditSnapshot }> {
   await assertTagsExist(db, fields.tagIds);
   if (fields.kind === "transfer") {
     const { from, to, rule } = await transferAccounts(db, fields.fromAccountId, fields.toAccountId, original);
@@ -248,7 +248,7 @@ async function prepareWrite(
       { kind: "transfer", mode, from, to, amount: fields.amount, toAmount: fields.toAmount },
       backToHome ? { fxGainLossId: await fxGainLossCategory(db) } : {},
     );
-    return { postings: flagged(entry), method: null, after: transferSnapshot(fields) };
+    return { entry, method: null, after: transferSnapshot(fields) };
   }
   assertDecimals(fields.amount, decimalsOf(fields.currency));
   await assertCategory(db, fields.kind, fields.categoryId, original);
@@ -267,7 +267,7 @@ async function prepareWrite(
     mode === "estimate" ? { rate: await rateFor(db, currency, fields.date) } : {},
   );
   const after = categorizedSnapshot({ ...fields, paymentAccountId: account.id, paymentMethod: method });
-  return { postings: flagged(entry), method, after };
+  return { entry, method, after };
 }
 
 /** 交易表頭：記在交易上的欄位。 */
@@ -355,8 +355,8 @@ export async function createTransaction(
 
   const { id: _id, source: _source, ...fields } = input;
   const result = await writeLedger(db, async () => {
-    const { postings, method, after } = await prepareWrite(db, fields, NEW_TRANSACTION);
-    return { op: "create", txId: input.id, source: input.source, header: headerOf(fields, method), postings, after };
+    const { entry, method, after } = await prepareWrite(db, fields, NEW_TRANSACTION);
+    return { op: "create", txId: input.id, source: input.source, header: headerOf(fields, method), entry, after };
   });
   const transaction = await getTransaction(db, input.id);
   if (!transaction) throw new Error(`交易 ${input.id} 已經存在或剛寫入，卻讀不到`);
@@ -384,7 +384,7 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
     }
     if (current.version !== patch.version) throw new VersionConflict(current);
     const next = patchedFields(current, patch);
-    const { postings, method, after } = await prepareWrite(db, next, originalOf(current));
+    const { entry, method, after } = await prepareWrite(db, next, originalOf(current));
     return {
       op: "update",
       txId: id,
@@ -392,7 +392,7 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
       versionFrom: "client",
       source: patch.source,
       header: headerOf(next, method),
-      postings,
+      entry,
       before: snapshotOf(current),
       after,
     };

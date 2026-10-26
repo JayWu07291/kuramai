@@ -1,7 +1,7 @@
 import { type Currency, estimate } from "./currency";
 import { rateFor } from "./fx-rate";
 import { ApiError } from "./errors";
-import { assertBalanced } from "./postings";
+import { type AccountType, applyFxCost, assertBalanced, type Role, rolesOf, type StoredPosting } from "./postings";
 import { OPENING_BALANCE_KIND } from "./transaction-kinds";
 
 /**
@@ -186,7 +186,7 @@ export const isValued = (kind: string, orig: number) =>
 /** 換匯成本的 guard 一直被別的請求搶先（重試用完）：回 503，同步模組會稍後重送。 */
 export const fxCostBusy = () => new ApiError(503, "FX_COST_BUSY", "同幣別的外幣帳戶剛好有別的變更，請稍後再試");
 
-/** 帳戶分錄在重算裡的角色：台幣金額固定，或依換匯成本計算。 */
+/** 外幣腳在重算裡的樣子：台幣金額固定，或依換匯成本計算。 */
 function legOf(row: PostingRow): FxLeg {
   const orig = row.orig_amount ?? 0;
   return {
@@ -200,18 +200,30 @@ function legOf(row: PostingRow): FxLeg {
   };
 }
 
-/** 分錄是不是記在這個幣別的外幣帳戶上。 */
-const onCurrencyAccount = (row: PostingRow, currency: Currency) =>
-  row.account_type === "asset" && row.account_currency === currency;
+const storedOf = (row: PostingRow): StoredPosting => ({
+  accountId: row.account_id,
+  amount: row.amount,
+  foreign: row.orig_currency === null ? null : { currency: row.orig_currency as Currency, amount: row.orig_amount ?? 0, rate: row.fx_rate },
+  isEstimate: row.is_estimate === 1,
+  accountType: row.account_type as AccountType,
+  accountCurrency: row.account_currency,
+});
+
+/** 一筆交易讀回的分錄和 codec 推出的角色，rows[i] 的角色是 roles[i]。 */
+type StoredTx = { rows: PostingRow[]; roles: Role[] };
+
+/** 這筆交易在這個幣別的外幣腳。 */
+const legsIn = ({ rows, roles }: StoredTx, currency: Currency) =>
+  rows.filter((r, i) => roles[i].fxLeg && r.account_currency === currency);
 
 /**
- * 這個幣別的外幣帳戶上每筆沒刪除的交易（含全部分錄）、外幣帳戶那幾邊的分錄，以及指紋。
+ * 這個幣別的外幣帳戶上每筆沒刪除的交易（含全部分錄和角色）、這個幣別的外幣腳，以及指紋。
  * 放在同一個 batch 讀，指紋和分錄才是同一個時間點的。
  */
 async function loadLegs(
   db: D1Database,
   currency: Currency,
-): Promise<{ fingerprint: string; byTx: Map<string, PostingRow[]>; legs: FxLeg[] }> {
+): Promise<{ fingerprint: string; byTx: Map<string, StoredTx>; legs: FxLeg[] }> {
   const [fp, rows] = await db.batch([
     db.prepare(FINGERPRINT).bind(currency),
     db
@@ -226,11 +238,14 @@ async function loadLegs(
       )
       .bind(currency),
   ]);
-  const postings = rows.results as PostingRow[];
+  const byTx = new Map<string, StoredTx>();
+  for (const [txId, txRows] of groupBy(rows.results as PostingRow[], (p) => p.tx_id)) {
+    byTx.set(txId, { rows: txRows, roles: rolesOf(txRows[0].kind, txRows.map(storedOf)) });
+  }
   return {
     fingerprint: (fp.results[0] as { fp: string }).fp,
-    byTx: groupBy(postings, (p) => p.tx_id),
-    legs: postings.filter((p) => onCurrencyAccount(p, currency)).map(legOf),
+    byTx,
+    legs: [...byTx.values()].flatMap((tx) => legsIn(tx, currency).map(legOf)),
   };
 }
 
@@ -293,42 +308,26 @@ export async function planRevaluation(db: D1Database, currency: Currency, change
   for (const e of entries) {
     if (e.fixed !== null || e.txId === change?.txId) continue;
     const value = result.values.get(e.txId);
-    const postings = byTx.get(e.txId);
-    if (!value || !postings) continue;
-    const sides = postings.filter((p) => onCurrencyAccount(p, currency));
-    // account 是外幣帳戶那一邊（同幣別的轉帳是轉入那邊），重算後的台幣金額是 value.amount；touched 是要改的分錄。
-    let account: PostingRow | undefined;
-    let touched: PostingRow[];
-    let next: (p: PostingRow) => number;
-    if (e.moved !== undefined) {
-      // 同幣別的轉帳：轉入那邊 +台幣、轉出那邊 −同樣的台幣。
-      account = sides.find((p) => (p.orig_amount ?? 0) > 0);
-      if (!account || sides.length !== 2) continue;
-      const to = account;
-      touched = sides;
-      next = (p) => (p.id === to.id ? value.amount : touched.includes(p) ? -value.amount : p.amount);
-    } else {
-      account = sides.find((p) => p.date >= (openings.get(p.account_id) ?? ""));
-      if (!account) continue;
-      const own = account;
-      // 差額由不是付款帳戶的那個分錄（小類、未記錄的現金支出或匯兌損益）吸收；同幣別的轉帳只剩轉出那邊時
-      // （轉入帳戶的切換日比轉帳晚），由轉入那邊吸收。
-      const plug =
-        postings.find((p) => p.account_type !== "asset") ?? sides.find((p) => p.id !== own.id);
-      if (!plug) continue;
-      const otherAssets = postings
-        .filter((p) => p.account_type === "asset" && p.id !== own.id && p.id !== plug.id)
-        .reduce((s, p) => s + p.amount, 0);
-      const plugAmount = -(value.amount + otherAssets);
-      touched = [own, plug];
-      next = (p) => (p.id === own.id ? value.amount : p.id === plug.id ? plugAmount : p.amount);
-    }
-    const unchanged = touched.every((p) => next(p) === p.amount);
-    if (unchanged && account.fx_rate === value.rate && account.is_estimate === Number(value.isEstimate)) continue;
-    assertBalanced(postings.map((p) => ({ accountId: p.account_id, amount: next(p) })));
+    const tx = byTx.get(e.txId);
+    if (!value || !tx) continue;
+    // 外幣腳和吸收差額的分錄由 codec 套用。同幣別的轉帳兩邊都是外幣腳：轉入那邊 +台幣、轉出那邊 −同樣的台幣，
+    // 只剩一邊在切換日之後時（轉入帳戶的切換日比轉帳晚），算出的金額也一樣套到兩邊。
+    const next = applyFxCost({ postings: tx.rows.map(storedOf), roles: tx.roles }, value);
+    const touched = tx.rows.flatMap((p, i) => {
+      const changed =
+        next[i].amount !== p.amount ||
+        (p.orig_currency !== null && (next[i].foreign?.rate !== p.fx_rate || Number(next[i].isEstimate) !== p.is_estimate));
+      return changed ? [{ id: p.id, accountId: p.account_id, amount: next[i].amount, previous: p.amount }] : [];
+    });
+    if (touched.length === 0) continue;
+    assertBalanced(next);
+    // 稽核紀錄看外幣帳戶那一邊；同幣別的轉帳兩邊的台幣金額只差正負號。
+    const [account] = legsIn(tx, currency);
+    if (!account) continue;
+    const amount = next[tx.rows.indexOf(account)].amount;
     const audit: Revalued["audit"] = [];
-    if (account.amount !== value.amount) {
-      audit.push({ field: "homeAmount", oldValue: String(Math.abs(account.amount)), newValue: String(Math.abs(value.amount)) });
+    if (account.amount !== amount) {
+      audit.push({ field: "homeAmount", oldValue: String(Math.abs(account.amount)), newValue: String(Math.abs(amount)) });
     }
     if (account.is_estimate !== Number(value.isEstimate)) {
       audit.push({ field: "isEstimate", oldValue: String(account.is_estimate === 1), newValue: String(value.isEstimate) });
@@ -336,7 +335,7 @@ export async function planRevaluation(db: D1Database, currency: Currency, change
     revalued.push({
       txId: e.txId,
       date: e.date,
-      postings: touched.map((p) => ({ id: p.id, accountId: p.account_id, amount: next(p), previous: p.amount })),
+      postings: touched,
       rate: value.rate,
       isEstimate: value.isEstimate,
       audit,
@@ -370,7 +369,7 @@ export async function fxCostAt(
   const openings = openingDates(legs);
   const since = openings.get(accountId);
   if (since && date < since) return { balance: 0, rate: null, cost: 0 };
-  const createdAt = (txId !== null && byTx.get(txId)?.[0]?.created_at) || new Date().toISOString();
+  const createdAt = (txId !== null && byTx.get(txId)?.rows[0]?.created_at) || new Date().toISOString();
   const probe: FxEntry = { txId: PROBE, date, createdAt, opening: false, orig: 0, fixed: 0 };
   // 只要探針之前的狀態，市場匯率不用真的查。
   const { before } = revalue([...entriesOf(legs.filter((l) => l.txId !== txId), openings), probe], () => null);
