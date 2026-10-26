@@ -169,7 +169,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
   return (
     <main className="page flex flex-col gap-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
       {/* 月份和切換按鈕置中；左邊是帳戶頁，右邊是設定頁，兩邊一樣寬，月份才會在正中間。 */}
-      <header className="flex h-14 items-center gap-1 border-b-2 border-foreground">
+      <header className="page-header flex items-center gap-1 border-b-2 border-foreground">
         <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="帳戶" onClick={() => navigate.to("/accounts")}>
           <RiBankLine className="size-6" />
         </Button>
