@@ -615,7 +615,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const transferIn: Currency =
     isTransfer && !exchange && bootstrap && transfer ? transferCurrency(bootstrap.paymentAccounts, transfer) : HOME_CURRENCY;
   const moved = transferIn !== HOME_CURRENCY;
-  const foreignCash = lock?.fixed === true || moved;
+  const fxCostPriced = lock?.fixed === true || moved;
   const entryCurrency: Currency = isTransfer ? transferIn : (lock?.currency ?? currency);
   const foreign = entryCurrency !== HOME_CURRENCY;
   // 從台幣銀行帳戶用電子支付付外幣：原幣金額是 entry，App 顯示實際扣的台幣金額是 toEntry，照實記不估算。
@@ -643,10 +643,10 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const paidSmall = paidValues.some((v) => v.length > 7);
   // 外幣帳戶付款：交易日之前的原幣餘額夠時用換匯成本，不夠或還沒換匯時用市場匯率估算（和伺服器一樣）。
   // 換匯成本是幣別的，同幣別的轉帳讀轉出帳戶的。
-  const fxCostAccount = moved ? transfer?.fromAccountId : foreignCash ? paymentAccount?.id : undefined;
+  const fxCostAccount = moved ? transfer?.fromAccountId : fxCostPriced ? paymentAccount?.id : undefined;
   const fxCostKey = `${fxCostAccount} ${date}`;
-  const cost = foreignCash && fxCost?.key === fxCostKey ? fxCost.cost : undefined;
-  const fxValue = foreignCash && amount !== null ? fxCostValue(amount, cost, rate, moved) : null;
+  const cost = fxCostPriced && fxCost?.key === fxCostKey ? fxCost.cost : undefined;
+  const fxValue = fxCostPriced && amount !== null ? fxCostValue(amount, cost, rate, moved) : null;
 
   // 外幣的匯率：換幣別或交易日時重新讀；讀不到（離線、服務掛了）時存檔後由伺服器補算。
   useEffect(() => {
@@ -899,7 +899,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           ) : (
             category && !actualHome && <CategoryIcon icon={category.icon} color={null} />
           )}
-          {!isTransfer && <CurrencyButton currency={entryCurrency} fixed={foreignCash} onClick={() => setSheet("currency")} />}
+          {!isTransfer && <CurrencyButton currency={entryCurrency} fixed={fxCostPriced} onClick={() => setSheet("currency")} />}
           {exchange ? (
             <>
               <ExchangeBox
