@@ -9,6 +9,9 @@
     <link rel="icon" href="/favicon.png" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <meta name="apple-mobile-web-app-title" content="Ledger" />
+    <!-- 不透明的狀態列，頁面從狀態列底下開始，iOS 26 的上緣模糊才不會蓋到標題列（#69）。
+         iOS 只在加到主畫面時讀這個設定：改了之後要刪掉主畫面的 App 再重新加入。 -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Ledger</title>
     <script>
       // 在第一個畫面之前套用配色，不能先閃一下預設配色再換。
@@ -31,6 +34,8 @@
     </script>
   </head>
   <body>
+    <!-- 頁面還是畫在狀態列底下時（舊的安裝），用這條實心的底色蓋住上緣，見 styles.css。 -->
+    <div class="status-bar-shield" aria-hidden="true"></div>
     <div id="app"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

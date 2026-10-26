@@ -122,6 +122,21 @@
   transition: none !important;
 }
 
+/*
+ * 狀態列的底色條：iOS 26 起，主畫面 App 的頁面畫在狀態列底下時，系統會在狀態列和它底下約 40pt 蓋一層模糊，
+ * 標題列被糊掉（#69）。上緣有固定、實心、夠寬的元素時，WebKit 改用它的顏色，不再模糊。
+ * 高度是狀態列的高度：不在狀態列底下時（瀏覽器分頁、桌面）是 0，什麼都不蓋。
+ * 在一般內容之上、Drawer 和確認對話框（z-50）的遮罩之下。
+ */
+.status-bar-shield {
+  position: fixed;
+  top: 0;
+  inset-inline: 0;
+  z-index: 40;
+  height: env(safe-area-inset-top);
+  background: var(--background);
+}
+
 /* 頁面容器：置中、左右留白，並避開瀏海。底部留白由各頁面依版面自己決定。 */
 @utility page {
   min-height: 100dvh;
