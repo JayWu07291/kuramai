@@ -40,7 +40,7 @@ export function choosePayment(accounts: PaymentAccount[], current: Payment, acco
  */
 function resolvePayment(bootstrap: Bootstrap, kind: CategoryKind, account?: PaymentAccount, method?: PaymentMethod): Payment {
   const { paymentDefaults: defaults } = bootstrap;
-  const accounts = paymentChoices(bootstrap.paymentAccounts, kind);
+  const accounts = bootstrap.paymentAccounts;
   const chosen = (account && accounts.includes(account) ? account : undefined) ?? accounts.find((a) => a.id === defaults[kind].accountId) ?? accounts[0];
   const fallback = chosen.id === defaults.expense.accountId ? defaults.expense.method : null;
   return { accountId: chosen.id, method: fitMethod(chosen.isCash, method ?? fallback) };
@@ -111,10 +111,6 @@ export function epaysFromHome(accounts: PaymentAccount[], kind: Kind, payment: P
   const account = accounts.find((a) => a.id === payment.accountId);
   return kind === "expense" && payment.method === "epay" && account?.currency === HOME_CURRENCY;
 }
-
-/** 付款面板列出的帳戶：收入不能存入外幣帳戶（外幣收入還不支援）。 */
-export const paymentChoices = (accounts: PaymentAccount[], kind: CategoryKind) =>
-  kind === "income" ? accounts.filter((a) => a.currency === HOME_CURRENCY) : accounts;
 
 export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
   const params = new URLSearchParams(search);

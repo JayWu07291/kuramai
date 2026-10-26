@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bootstrap, Transaction } from "./api";
 import {
-  categoryChoices, choosePayment, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry, paymentChoices,
+  categoryChoices, choosePayment, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry,
   paymentLabel, suggestedPayment, transferCurrency, transferProblem,
 } from "./entry-params";
 import { expenseTransaction } from "./test-fixtures";
@@ -276,11 +276,10 @@ describe("轉帳", () => {
     expect(editEntry(moved, bootstrap)).toMatchObject({ expr: "30000", toExpr: "" });
   });
 
-  it("收入不能存入外幣帳戶", () => {
-    const withJpy = [...accounts, { id: 4, name: "現金（JPY）", icon: null, currency: "JPY", isCash: true }];
+  it("收入可以存入外幣帳戶", () => {
+    const withJpy = { ...bootstrap, paymentAccounts: [...accounts, { id: 4, name: "現金（JPY）", icon: null, currency: "JPY", isCash: true }] };
 
-    expect(paymentChoices(withJpy, "income").map((a) => a.id)).not.toContain(4);
-    expect(paymentChoices(withJpy, "expense").map((a) => a.id)).toContain(4);
+    expect(initialEntry("?kind=income&account=4", withJpy).payment.accountId).toBe(4);
   });
 });
 
