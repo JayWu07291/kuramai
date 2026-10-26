@@ -11,23 +11,8 @@
     "claude-api": "off",
     "plugin-authoring": "off",
     "keybindings-help": "off",
-    "docx": "off",
-    "pptx": "off",
-    "xlsx": "off",
-    "pdf": "off",
-    "google-workspace": "off",
-    "docs": "off",
-    "morning": "off",
-    "import-memory": "off",
-    "setup-claude": "off",
-    "computer-use": "off",
-    "chrome-browser": "off",
-
     "agent-reach": "user-invocable-only",
     "research": "user-invocable-only",
-    "deep-research": "user-invocable-only",
-    "consolidate-memory": "user-invocable-only",
-    "explain-usage": "user-invocable-only",
     "dataviz": "user-invocable-only"
   }
 }
