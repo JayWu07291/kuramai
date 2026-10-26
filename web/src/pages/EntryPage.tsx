@@ -201,7 +201,7 @@ function ExchangeBox({ label, currency, value, expr, problem, empty, active, sma
 
 /**
  * 第一列的幣別按鈕：白紙底、40px 高，寫幣別代碼。
- * 付款帳戶是外幣現金時幣別鎖定成帳戶的幣別，畫灰色虛線內框（fixed）。
+ * 付款帳戶是外幣帳戶時幣別鎖定成帳戶的幣別，畫灰色虛線內框（fixed）。
  */
 function CurrencyButton({ currency, fixed, onClick }: { currency: Currency; fixed: boolean; onClick: () => void }) {
   const sq = useSquircle<HTMLButtonElement>(12);
@@ -222,7 +222,7 @@ function CurrencyButton({ currency, fixed, onClick }: { currency: Currency; fixe
 
 /**
  * 幣別清單：每一列是代碼和中文名稱，目前的幣別打勾。幣別不能自由選時（收入、台幣現金帳戶只能記台幣，
- * 外幣現金帳戶固定是帳戶的幣別）其他幣別變灰，最下面固定的一行說明原因；可以選時說明台幣金額怎麼來的。
+ * 外幣帳戶固定是帳戶的幣別）其他幣別變灰，最下面固定的一行說明原因；可以選時說明台幣金額怎麼來的。
  */
 function CurrencySheet({ open, onClose, currency, lock, epay, onPick }: {
   open: boolean;
@@ -517,7 +517,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const [currency, setCurrency] = useState<Currency>(HOME_CURRENCY);
   /** 記帳頁即時顯示估算用的匯率；key 是「幣別 交易日」，抓不到時 rate 是 null。 */
   const [fxRate, setFxRate] = useState<{ key: string; rate: number | null } | null>(null);
-  /** 外幣現金帳戶在交易日之前的換匯成本；key 是「帳戶 交易日」，讀不到時 cost 是 null。 */
+  /** 外幣帳戶在交易日之前的換匯成本；key 是「帳戶 交易日」，讀不到時 cost 是 null。 */
   const [fxCost, setFxCost] = useState<{ key: string; cost: FxState | null } | null>(null);
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [saving, setSaving] = useState(false);
@@ -605,17 +605,17 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const suggestions = suggested && suggested.categoryId === categoryId ? suggested.data : null;
   const { expr } = entry;
   const isTransfer = kind === "transfer";
-  // 外幣可以從台幣銀行帳戶刷卡、轉帳（估算）或電子支付（照實記），或從外幣現金帳戶付（固定是帳戶的幣別）；不能自由選時用規則的幣別，
+  // 外幣可以從台幣銀行帳戶刷卡、轉帳（估算）或電子支付（照實記），或從外幣帳戶付（固定是帳戶的幣別）；不能自由選時用規則的幣別，
   // 換回可以選的帳戶時原本選的外幣還在。
   const paymentAccount = bootstrap?.paymentAccounts.find((a) => a.id === payment?.accountId);
   const lock = isTransfer ? null : currencyLock(kind, paymentAccount);
   // 兌換（兩個帳戶幣別不同）：付出的金額是 entry，換到的是 toEntry。
   const exchange = isTransfer && bootstrap && transfer ? exchangeCurrencies(bootstrap.paymentAccounts, transfer) : null;
-  // 同幣別外幣帳戶之間的轉帳：一個金額框，金額是原幣，和外幣現金付款一樣依換匯成本換算台幣。
+  // 同幣別外幣帳戶之間的轉帳：一個金額框，金額是原幣，和外幣帳戶付款一樣依換匯成本換算台幣。
   const transferIn: Currency =
     isTransfer && !exchange && bootstrap && transfer ? transferCurrency(bootstrap.paymentAccounts, transfer) : HOME_CURRENCY;
   const moved = transferIn !== HOME_CURRENCY;
-  const foreignCash = lock?.fixed === true || moved;
+  const fxCostPriced = lock?.fixed === true || moved;
   const entryCurrency: Currency = isTransfer ? transferIn : (lock?.currency ?? currency);
   const foreign = entryCurrency !== HOME_CURRENCY;
   // 從台幣銀行帳戶用電子支付付外幣：原幣金額是 entry，App 顯示實際扣的台幣金額是 toEntry，照實記不估算。
@@ -641,12 +641,12 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   // 電子支付付外幣的兩個框比較窄：任一邊超過 7 個字元時兩邊一起縮小。
   const paidValues = [showAmount(shown, expr), showAmount(toShown, toEntry.expr)];
   const paidSmall = paidValues.some((v) => v.length > 7);
-  // 外幣現金付款：交易日之前的原幣餘額夠時用換匯成本，不夠或還沒換匯時用市場匯率估算（和伺服器一樣）。
+  // 外幣帳戶付款：交易日之前的原幣餘額夠時用換匯成本，不夠或還沒換匯時用市場匯率估算（和伺服器一樣）。
   // 換匯成本是幣別的，同幣別的轉帳讀轉出帳戶的。
-  const fxCostAccount = moved ? transfer?.fromAccountId : foreignCash ? paymentAccount?.id : undefined;
+  const fxCostAccount = moved ? transfer?.fromAccountId : fxCostPriced ? paymentAccount?.id : undefined;
   const fxCostKey = `${fxCostAccount} ${date}`;
-  const cost = foreignCash && fxCost?.key === fxCostKey ? fxCost.cost : undefined;
-  const fxValue = foreignCash && amount !== null ? fxCostValue(amount, cost, rate, moved) : null;
+  const cost = fxCostPriced && fxCost?.key === fxCostKey ? fxCost.cost : undefined;
+  const fxValue = fxCostPriced && amount !== null ? fxCostValue(amount, cost, rate, moved) : null;
 
   // 外幣的匯率：換幣別或交易日時重新讀；讀不到（離線、服務掛了）時存檔後由伺服器補算。
   useEffect(() => {
@@ -774,7 +774,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     setError(null);
     // 新增和修改都先寫進 outbox 就回首頁，離線也一樣；同步模組在背景送出，新增沿用同一個 UUID。
     const body: NewTransaction = { id: editing?.id ?? crypto.randomUUID(), ...fields };
-    // 外幣現金依換匯成本換算（原幣餘額不夠時是市場匯率的估算），刷卡付外幣是估算。
+    // 外幣帳戶依換匯成本換算（原幣餘額不夠時是市場匯率的估算），刷卡付外幣是估算。
     const preview = previewOf(
       body,
       {
@@ -899,7 +899,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           ) : (
             category && !actualHome && <CategoryIcon icon={category.icon} color={null} />
           )}
-          {!isTransfer && <CurrencyButton currency={entryCurrency} fixed={foreignCash} onClick={() => setSheet("currency")} />}
+          {!isTransfer && <CurrencyButton currency={entryCurrency} fixed={fxCostPriced} onClick={() => setSheet("currency")} />}
           {exchange ? (
             <>
               <ExchangeBox
