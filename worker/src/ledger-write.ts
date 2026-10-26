@@ -448,26 +448,32 @@ export async function fillPendingFxCosts(db: D1Database): Promise<void> {
   }
 }
 
+/** 分錄還沒補算、交易沒刪除（p 是分錄、t 是交易，?1 是分錄 id）。fillEstimate 的兩句共用。 */
+const STILL_PENDING = "p.id = ?1 AND p.fx_rate IS NULL AND t.deleted_at IS NULL";
+
 /**
- * fillPendingEstimates 補算一個分錄時的彙總：stillPending（SQL 條件，p 是分錄、t 是交易，?1 是分錄 id）成立時，
- * 把補上的金額計入那筆交易交易日所屬的月份。要和填金額的語句放在同一個 batch、排在它前面，兩句用同一個條件，
- * 同時有兩個請求在補算也不會重複計入。
+ * 補算一個之前抓不到匯率的估算分錄（fillPendingEstimates）：先把金額計入那筆交易交易日所屬月份的彙總，
+ * 再填上分錄的金額和匯率。兩句都只在分錄還沒補算、交易沒刪除時生效，彙總排在前面才讀得到補算前的狀態；
+ * 要放在同一個 batch，同時有兩個請求在補算也不會重複計入。
  */
-export function addFilledEstimateToSummary(
-  db: D1Database,
-  stillPending: string,
-  postingId: number,
-  amount: number,
-): D1PreparedStatement {
-  return db
-    .prepare(
-      `INSERT INTO monthly_summary (month, account_id, amount)
-       SELECT substr(t.date, 1, 7), p.account_id, ?2
-       FROM postings p JOIN transactions t ON t.id = p.tx_id
-       WHERE ${stillPending}
-       ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
-    )
-    .bind(postingId, amount);
+export function fillEstimate(db: D1Database, postingId: number, amount: number, rate: number): D1PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        `INSERT INTO monthly_summary (month, account_id, amount)
+         SELECT substr(t.date, 1, 7), p.account_id, ?2
+         FROM postings p JOIN transactions t ON t.id = p.tx_id
+         WHERE ${STILL_PENDING}
+         ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
+      )
+      .bind(postingId, amount),
+    db
+      .prepare(
+        `UPDATE postings SET amount = ?2, fx_rate = ?3
+         WHERE id IN (SELECT p.id FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${STILL_PENDING})`,
+      )
+      .bind(postingId, amount, rate),
+  ];
 }
 
 /**
