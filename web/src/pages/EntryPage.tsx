@@ -159,8 +159,10 @@ function AmountBox({ value, caption, estimate, problem, empty, foreign }: {
 }
 
 /**
- * 兩個金額的框：兌換的付出和換到、電子支付付外幣的原幣和台幣，點哪一個就輸入哪一個，正在輸入的那個畫 2px `primary` 內框。
+ * 兩個金額的框：兌換的付出和換到、電子支付付外幣的原幣和台幣，點哪一個就輸入哪一個。兩個框都是白紙底，
+ * 沒在輸入的那個也看得出是輸入框；正在輸入的那個畫 2px `primary` 內框。
  * 一律是縮小的樣子（22px 金額，下面一行寫「付出 TWD」和算式或原因），兩個框一樣寬、一樣高。
+ * 框是 48px 高（第一列的高度），金額和說明離內框有一點距離，不會貼著。
  * small 時金額是 16px：電子支付付外幣的框比較窄，長金額（例如 12,345.5）才放得下；兩個框一起縮，基線才對齊。
  */
 function ExchangeBox({ label, currency, value, expr, problem, empty, active, small = false, onClick }: {
@@ -182,7 +184,7 @@ function ExchangeBox({ label, currency, value, expr, problem, empty, active, sma
       type="button"
       aria-pressed={active}
       aria-label={`${label}的金額`}
-      className={cn("relative flex h-10 min-w-0 flex-1 flex-col items-end justify-center rounded-[12px] px-2 tabular-nums", active && "bg-card")}
+      className="relative flex h-12 min-w-0 flex-1 flex-col items-end justify-center rounded-[12px] bg-card px-3 tabular-nums"
       onClick={onClick}
     >
       <span className={cn(small ? "text-base" : "text-[22px]", "leading-6", empty && "text-muted-foreground")}>{value}</span>
@@ -373,14 +375,12 @@ function PaymentSheet({ open, onClose, kind, accounts, payment, onChange }: {
 }
 
 /**
- * 轉帳的上方：轉出、轉入兩排帳戶標籤（44px 高），兩邊選同一個帳戶或兩個都是外幣帳戶時，下面一行紅字說明。
- * 幣別不同時是兌換，第一列換成付出和換到兩個金額框。
- * 說明那一行固定高度，出現或消失都不會讓畫面跳動。
+ * 轉帳的上方：轉出、轉入兩排帳戶標籤（44px 高）。幣別不同時是兌換，第一列換成付出和換到兩個金額框。
+ * 兩邊選同一個帳戶或兩個不同的外幣帳戶時，原因寫在下方面板的金額區，帳戶一多也不會被擋住。
  */
-function TransferPicker({ accounts, transfer, problem, onChange }: {
+function TransferPicker({ accounts, transfer, onChange }: {
   accounts: PaymentAccount[];
   transfer: Transfer;
-  problem: string | null;
   onChange: (transfer: Transfer) => void;
 }) {
   const sides = [
@@ -406,7 +406,6 @@ function TransferPicker({ accounts, transfer, problem, onChange }: {
           </ToggleGroup>
         </section>
       ))}
-      <p className="h-5 text-sm text-destructive" role="alert">{problem}</p>
     </div>
   );
 }
@@ -642,6 +641,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   }, [fxCostAccount, date, editing?.id, fxCostKey]);
 
   const transferIssue = bootstrap && transfer ? transferProblem(bootstrap.paymentAccounts, transfer) : null;
+  /** 轉出、轉入的組合不能轉帳時，金額區只寫原因，計算機也不能輸入。 */
+  const blocked = isTransfer && transferIssue !== null;
   const ready = isTransfer ? transfer !== null && transferIssue === null : category !== undefined && payment !== null;
   const amountsReady = amount !== null && problem === null && (!twoAmounts || (toAmount !== null && toProblem === null));
   const canSave = ready && amountsReady && !saving;
@@ -820,7 +821,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
             <RiDeleteBinLine className="size-5.5" />
           </Button>
         ) : isTransfer ? (
-          <span className="size-11" />
+          // 和「管理」一樣寬，切換分頁時分頁列不會左右移動。
+          <span className="-mr-2 size-11 shrink-0" />
         ) : (
           <Button
             variant="ghost"
@@ -836,7 +838,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
       {isTransfer ? (
         bootstrap && transfer && (
-          <TransferPicker accounts={bootstrap.paymentAccounts} transfer={transfer} problem={transferIssue} onChange={setTransfer} />
+          <TransferPicker accounts={bootstrap.paymentAccounts} transfer={transfer} onChange={setTransfer} />
         )
       ) : (
         // 單選；再按一次已選的小類不會取消選取。
@@ -859,9 +861,10 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       <section
         ref={panel.ref}
         style={panel.style}
-        className="-mx-4 flex shrink-0 flex-col gap-2 rounded-t-[24px] bg-secondary px-4 pt-4 pb-[calc(12px+env(safe-area-inset-bottom))]"
+        className="-mx-4 flex shrink-0 flex-col gap-2 rounded-t-[24px] bg-secondary px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
       >
-        <div className="flex items-center gap-2 border-b border-rule pb-4">
+        {/* 第一列固定 48px（兌換的金額框那麼高），上下各 12px；40px 的圖示和輸入框置中，看起來上下還是各 16px。 */}
+        <div className="flex h-[61px] shrink-0 items-center gap-2 border-b border-rule pb-3">
           {/* 電子支付付外幣有兩個金額框，第一列放不下小類圖示；選中的小類在圖示格和常用品項的第一張看得到。 */}
           {isTransfer ? (
             <TransferIcon className="bg-card" />
@@ -869,7 +872,12 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
             category && !actualHome && <CategoryIcon icon={category.icon} color={null} />
           )}
           {!isTransfer && <CurrencyButton currency={entryCurrency} fixed={fxCostPriced} onClick={() => setSheet("currency")} />}
-          {exchange ? (
+          {blocked ? (
+            // 帳戶的組合不能轉帳：金額區不顯示金額，直接寫原因，不用捲動到帳戶標籤下面才看得到。
+            <p role="alert" className="flex h-10 min-w-0 flex-1 items-center justify-end px-2 text-sm text-destructive">
+              {transferIssue}
+            </p>
+          ) : exchange ? (
             <>
               <ExchangeBox
                 label="付出"
@@ -1005,9 +1013,10 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
               key={key}
               variant="ghost"
               className={cn(
-                "bg-card text-[22px] font-normal tabular-nums hover:bg-card active:bg-muted",
+                "bg-card text-[22px] font-normal tabular-nums hover:bg-card active:bg-muted disabled:opacity-35",
                 INK_KEYS.includes(key) && "text-primary",
               )}
+              disabled={blocked}
               onClick={() => (activeSide === "to" ? setToEntry : setEntry)((e) => pressEntry(e, key))}
               aria-label={key === "back" ? "退格" : key}
             >
