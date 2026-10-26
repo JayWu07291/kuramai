@@ -15,7 +15,7 @@ import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
 } from "../calculator";
 import {
-  categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, entersHomeAmount, epaysFromHome, exchangeCurrencies,
+  categoryChoices, choosePayment, defaultCategory, defaultPayment, defaultTransfer, editEntry, entersHomeAmount, epaysFromHome, exchangeCurrencies,
   initialEntry, type Payment, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
 } from "../entry-params";
 import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
@@ -543,6 +543,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
         setEntry({ expr: init.expr, last: null });
         setItem(init.item);
         setPayment(init.payment);
+        setCategoryId(init.categoryId);
         setTransfer(defaultTransfer(b));
       })
       .catch((err: Error) => setError(err.message));
@@ -702,7 +703,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
   const switchKind = (next: Kind) => {
     setKind(next);
-    setCategoryId(null);
+    // 支出和收入預設選新分頁最常用的小類；轉帳沒有小類。
+    setCategoryId(bootstrap && next !== "transfer" ? defaultCategory(bootstrap, next) : null);
     changeItem("");
     // 收入和支出的預設帳戶不同（上一筆收入存入的帳戶、上一筆支出的付款帳戶）。轉帳的帳戶另外記，切回來還在。
     if (bootstrap && next !== "transfer") setPayment(defaultPayment(bootstrap, next));
