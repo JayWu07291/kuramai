@@ -8,7 +8,7 @@ import { api, bootstrap, expense, income, newAccount, summaryOf, transfer } from
 // 動到分錄的寫入有很多條路（交易的新增、修改、刪除，現金盤點，期初餘額，補算估算金額），
 // 每一條都要自己維持兩個不變式（#85）：
 // - monthly_summary 依月份和帳戶，等於沒刪除交易的分錄加總。
-// - 換匯成本重算過後是穩定的：每個幣別再重算一次，不會產生任何語句。
+// - 換匯成本重算過後是穩定的：每個幣別再重算一次，不會再改任何一筆交易。
 // 這裡在一個月裡混著走過每一條路，再檢查兩個不變式。
 
 const MONTH = "2029-03";
@@ -65,15 +65,15 @@ async function summaryMismatches() {
   return results;
 }
 
-/** 每個有外幣帳戶的幣別，重算一次換匯成本會產生的語句數。 */
+/** 每個有外幣帳戶的幣別，重算一次換匯成本要改的交易數。 */
 async function pendingRevaluations(): Promise<Record<string, number>> {
   const { results } = await env.DB.prepare(
     "SELECT DISTINCT currency FROM accounts WHERE type = 'asset' AND currency != 'TWD'",
   ).all<{ currency: Currency }>();
   const counts: Record<string, number> = {};
   for (const { currency } of results) {
-    const plan = await planRevaluation(env.DB, currency, null, "system", new Date().toISOString());
-    counts[currency] = plan.statements.length;
+    const plan = await planRevaluation(env.DB, currency, null);
+    counts[currency] = plan.revalued.length;
   }
   return counts;
 }
