@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 export const API_PORTS = range(8787, 10);
 /** wrangler dev 的 devtools inspector。 */
 export const INSPECTOR_PORTS = range(9229, 10);
-/** Vite（`npm run dev:web`）。5173 留給記帳頁的 prototype。 */
+/** Vite（`npm run dev:web`），避開 Vite 預設的 5173，常被其他專案的 Vite 占用。 */
 export const WEB_PORTS = range(5174, 10);
 
 /** `npm run dev` 實際用的 API port 寫在這裡，Vite 的 /api 代理讀它（web/vite.config.ts）。 */
