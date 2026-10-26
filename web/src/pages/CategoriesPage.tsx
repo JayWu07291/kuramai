@@ -93,7 +93,7 @@ export function CategoriesPage({ navigate }: { navigate: Navigate }) {
   };
 
   // 從記帳頁進來時回到記帳頁；直接打開這一頁時回首頁。
-  const back = () => (history.length > 1 ? history.back() : navigate("/"));
+  const back = () => navigate.back("/");
 
   const groups = all?.[kind] ?? [];
   const archived = groups.flatMap((g) => g.categories.filter((c) => c.archived).map((c) => ({ c, group: g.name })));

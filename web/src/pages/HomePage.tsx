@@ -154,7 +154,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
     }
     // 排隊中的新增伺服器上還沒有，進編輯頁會讀不到。帶著這一筆過去，離線時編輯頁用它。
     if (pending.some((c) => c.type === "create" && c.id === tx.id)) return toast("這筆還在等待送出，送出後才能修改");
-    navigate(`/transactions/${tx.id}`, { transaction: tx });
+    navigate.to(`/transactions/${tx.id}`, { transaction: tx });
   };
 
   // 還沒載入完的月份不顯示上個月份的資料。
@@ -166,7 +166,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
     <main className="page flex flex-col gap-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
       {/* 月份和切換按鈕置中；左邊是帳戶頁，右邊是設定頁，兩邊一樣寬，月份才會在正中間。 */}
       <header className="flex h-14 items-center gap-1 border-b-2 border-foreground">
-        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="帳戶" onClick={() => navigate("/accounts")}>
+        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="帳戶" onClick={() => navigate.to("/accounts")}>
           <RiBankLine className="size-6" />
         </Button>
         <div className="flex flex-1 items-center justify-center gap-1">
@@ -178,7 +178,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
             <RiArrowRightSLine className="size-6.5" />
           </Button>
         </div>
-        <Button variant="ghost" size="icon" className="-mr-2 size-11" aria-label="設定" onClick={() => navigate("/settings")}>
+        <Button variant="ghost" size="icon" className="-mr-2 size-11" aria-label="設定" onClick={() => navigate.to("/settings")}>
           <RiSettings3Line className="size-6" />
         </Button>
       </header>
@@ -269,7 +269,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
       <Button
         className="fixed right-[max(20px,calc(50vw-260px))] bottom-[calc(24px+env(safe-area-inset-bottom))] size-14 rounded-full shadow-fab"
         aria-label="記一筆"
-        onClick={() => navigate("/new")}
+        onClick={() => navigate.to("/new")}
       >
         <RiAddLine className="size-7" />
       </Button>
