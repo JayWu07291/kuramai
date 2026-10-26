@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bootstrap, Transaction } from "./api";
 import {
-  categoryChoices, choosePayment, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry,
+  categoryChoices, choosePayment, defaultCategory, defaultTransfer, editEntry, entersHomeAmount, exchangeCurrencies, initialEntry,
   paymentLabel, suggestedPayment, transferCurrency, transferProblem,
 } from "./entry-params";
 import { expenseTransaction } from "./test-fixtures";
@@ -27,6 +27,7 @@ describe("initialEntry", () => {
       expr: "",
       item: "",
       payment: { accountId: 3, method: "transfer" },
+      categoryId: null,
     });
   });
 
@@ -36,6 +37,7 @@ describe("initialEntry", () => {
       expr: "177",
       item: "麥當勞",
       payment: { accountId: 2, method: "card" },
+      categoryId: null,
     });
   });
 
@@ -324,5 +326,21 @@ describe("categoryChoices", () => {
     expect(
       categoryChoices(withCategories, "expense", { kind: "expense", category: { ...archived, id: 11 } }).map((c) => c.id),
     ).toEqual([12, 21, 11]);
+  });
+
+  describe("預設小類（#72）", () => {
+    it("新增時預設選圖示格的第一個，也就是最常用的小類", () => {
+      expect(defaultCategory(withCategories, "expense")).toBe(12);
+      expect(defaultCategory(withCategories, "income")).toBe(41);
+    });
+
+    it("還沒有任何小類時是 null", () => {
+      expect(defaultCategory(bootstrap, "expense")).toBeNull();
+    });
+
+    it("記帳頁的初始值帶著預設小類，kind=income 時選收入的", () => {
+      expect(initialEntry("", withCategories).categoryId).toBe(12);
+      expect(initialEntry("?kind=income", withCategories).categoryId).toBe(41);
+    });
   });
 });

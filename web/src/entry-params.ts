@@ -11,7 +11,8 @@ export type Payment = { accountId: number; method: PaymentMethod };
 /** 轉帳的轉出和轉入帳戶。 */
 export type Transfer = { fromAccountId: number; toAccountId: number };
 
-export type EntryInit = { kind: Kind; expr: string; item: string; payment: Payment };
+/** 轉帳沒有小類（categoryId 是 null）。 */
+export type EntryInit = { kind: Kind; expr: string; item: string; payment: Payment; categoryId: number | null };
 
 /** 和計算機一樣最多 9 位數。 */
 const MAX_DIGITS = 9;
@@ -62,6 +63,10 @@ export function categoryChoices(
   const original = editing?.kind === kind ? editing.category : undefined;
   return original && !listed.some((c) => c.id === original.id) ? [...listed, original] : listed;
 }
+
+/** 新增時預設選的小類：圖示格的第一個，也就是最近 90 天最常用的；還沒有任何小類時是 null。 */
+export const defaultCategory = (bootstrap: Bootstrap, kind: CategoryKind): number | null =>
+  categoryChoices(bootstrap, kind)[0]?.id ?? null;
 
 /** 切換支出、收入時的預設值：全域上次使用的付款帳戶和付款方式。 */
 export const defaultPayment = (bootstrap: Bootstrap, kind: CategoryKind) => resolvePayment(bootstrap, kind);
@@ -123,12 +128,12 @@ export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
     expr: parseAmount(params.get("amount")),
     item: params.get("item")?.trim() ?? "",
     payment: resolvePayment(bootstrap, kind, account, isPaymentMethod(rawMethod) ? rawMethod : undefined),
+    categoryId: defaultCategory(bootstrap, kind),
   };
 }
 
-/** 轉帳沒有小類（categoryId 是 null）；付款和轉帳帳戶兩組都有值，畫面的狀態才不必分兩種。 */
+/** 付款和轉帳帳戶兩組都有值，畫面的狀態才不必分兩種。 */
 export type EditInit = EntryInit & {
-  categoryId: number | null;
   note: string;
   date: string;
   tagIds: number[];
