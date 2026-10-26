@@ -44,11 +44,10 @@ export type BookBalance = { accountId: number; until: string; amount: number };
  * 不符時回 409；"request" 時是同一個請求剛讀到的（期初餘額的 API 不帶版本），不符時重讀再寫。
  * 稽核快照的形狀由呼叫的地方決定（各自的 snapshotOf）。
  */
-export type LedgerWrite = { txId: string; source: Source } & (
-  | { op: "create"; header: LedgerHeader; postings: LedgerPosting[]; after: AfterSnapshot; bookBalance?: BookBalance }
+export type LedgerWrite = { txId: string; source: Source; bookBalance?: BookBalance } & (
+  | { op: "create"; header: LedgerHeader; postings: LedgerPosting[]; after: AfterSnapshot }
   | {
       op: "update";
-      bookBalance?: BookBalance;
       version: number;
       versionFrom: "client" | "request";
       header: LedgerHeader;
@@ -87,7 +86,7 @@ export async function writeLedger(
     try {
       await db.batch([
         ...(write.op === "create" ? [] : [guardVersion(db, write.txId, write.version)]),
-        ...(write.op !== "delete" && write.bookBalance ? [guardBookBalance(db, write.txId, write.bookBalance)] : []),
+        ...(write.bookBalance ? [guardBookBalance(db, write.txId, write.bookBalance)] : []),
         ...fx.guards,
         ...(write.op === "create" ? [] : [removeFromMonthlySummary(db, write.txId)]),
         ...headerStatements(db, write, now),
@@ -306,21 +305,33 @@ function guardVersion(db: D1Database, id: string, version: number): D1PreparedSt
 }
 
 /**
- * 帳上餘額的 guard：用和 queryBalances（payment-accounts.ts）一樣的規則重算這個帳戶在 until 的餘額
- * （切換日當天和之後、until 當天和之前、沒刪除的分錄，不算 txId 自己），和讀到的不符時用 json() 中止，同 guardVersion。
+ * 每個付款帳戶的期初餘額交易：期初餘額記在付款帳戶那一邊的分錄上。帳戶頁的餘額（payment-accounts.ts 的 queryBalances）
+ * 和 guardBookBalance 共用，兩邊算出的帳上餘額才一致。
+ */
+export const OPENING_BALANCES = `
+  SELECT t.date, p.account_id, p.amount, p.orig_amount
+  FROM transactions t
+  JOIN postings p ON p.tx_id = t.id
+  JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
+  WHERE t.kind = '${OPENING_BALANCE_KIND}' AND t.deleted_at IS NULL`;
+
+/**
+ * 帳上餘額的 guard：用和 queryBalances 一樣的規則重算這個帳戶在 until 的餘額（切換日當天和之後、until 當天和之前、
+ * 沒刪除的分錄，不算 txId 自己），和讀到的不符時用 json() 中止，同 guardVersion。
  * 新增時 txId 還不存在，排除它沒有影響；修改盤點時排除的就是這筆盤點自己，和算差額時的帳上餘額一致。
+ * 只比加總而不逐筆比對（CODING_STANDARDS「D1 寫入」）：寫入用到的值就是這個加總，差額只由它決定，
+ * 加總沒變時就算分錄換過，算出的差額也還是對的。
  */
 function guardBookBalance(db: D1Database, txId: string, { accountId, until, amount }: BookBalance): D1PreparedStatement {
   return db
     .prepare(
-      `SELECT CASE WHEN COALESCE(SUM(p.amount), 0) = ?4 THEN 1 ELSE json('book balance ' || COALESCE(SUM(p.amount), 0)) END
+      `WITH opening AS (${OPENING_BALANCES})
+       SELECT CASE WHEN COALESCE(SUM(p.amount), 0) = ?4 THEN 1 ELSE json('book balance ' || COALESCE(SUM(p.amount), 0)) END
        FROM postings p
        JOIN transactions t ON t.id = p.tx_id
-       WHERE p.account_id = ?1 AND t.deleted_at IS NULL AND t.date <= ?2 AND t.id != ?3
-         AND t.date >= COALESCE(
-           (SELECT o.date FROM transactions o JOIN postings op ON op.tx_id = o.id
-            WHERE o.kind = '${OPENING_BALANCE_KIND}' AND o.deleted_at IS NULL AND op.account_id = ?1),
-           '')`,
+       LEFT JOIN opening o ON o.account_id = p.account_id
+       WHERE p.account_id = ?1 AND t.deleted_at IS NULL AND (o.date IS NULL OR t.date >= o.date) AND t.date <= ?2
+         AND t.id != ?3`,
     )
     .bind(accountId, until, txId, amount);
 }
@@ -343,7 +354,7 @@ const bookBalanceBusy = () => new ApiError(503, "BOOK_BALANCE_BUSY", "這個現�
  */
 async function busyError(db: D1Database, write: LedgerWrite, versionMoved: boolean, revalued: boolean): Promise<ApiError> {
   if (versionMoved) return transactionBusy();
-  if (write.op !== "delete" && write.bookBalance) {
+  if (write.bookBalance) {
     try {
       await guardBookBalance(db, write.txId, write.bookBalance).first();
     } catch (err) {

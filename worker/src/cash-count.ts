@@ -42,15 +42,14 @@ async function unrecordedCashCategory(db: D1Database): Promise<number> {
   return row.id;
 }
 
-/** 盤點出的差額和要寫入的東西；差額是 0 時沒有 write。 */
+/**
+ * 盤點出的差額和要寫入的東西；差額是 0 時沒有 write。guard 是台幣帳戶讀到的帳上餘額，寫入（含修改後差額為 0 的刪除）
+ * 都帶著它；外幣帳戶是 undefined。
+ */
 type Count = Pick<CashCountResult, "bookBalance" | "difference"> & {
   accountId: number;
-  write: {
-    header: LedgerHeader;
-    postings: LedgerPosting[];
-    after: (postings: LedgerPosting[]) => AuditSnapshot;
-    bookBalance?: BookBalance;
-  } | null;
+  guard: BookBalance | undefined;
+  write: { header: LedgerHeader; postings: LedgerPosting[]; after: (postings: LedgerPosting[]) => AuditSnapshot } | null;
 };
 
 /**
@@ -90,7 +89,8 @@ async function planCount(
 
   const bookBalance = account.foreign?.amount ?? account.balance;
   const difference = Math.round((bookBalance - input.actualAmount) * 100) / 100;
-  if (difference === 0) return { accountId, bookBalance, difference, write: null };
+  const guard = foreign ? undefined : { accountId, until: input.date, amount: bookBalance };
+  if (difference === 0) return { accountId, bookBalance, difference, guard, write: null };
 
   // 外幣帳戶的台幣金額由 writeLedger 依換匯成本填入。
   const side = (amount: number) =>
@@ -106,11 +106,11 @@ async function planCount(
     accountId,
     bookBalance,
     difference,
+    guard,
     write: {
       header: { kind: CASH_COUNT_KIND, date: input.date, item: "現金盤點", note: null, paymentMethod: null, actualAmount: input.actualAmount },
       postings,
       after: (written) => (foreign ? { ...after, homeAmount: homeDifferenceOf(written, accountId) ?? 0 } : after),
-      ...(!foreign && { bookBalance: { accountId, until: input.date, amount: bookBalance } }),
     },
   };
 }
@@ -128,7 +128,7 @@ export async function countCash(db: D1Database, accountId: number, input: CashCo
       async () => {
         count = await planCount(db, accountId, input, null);
         if (!count.write) throw new NothingToCount();
-        return { op: "create", txId: id, source: input.source, ...count.write };
+        return { op: "create", txId: id, source: input.source, bookBalance: count.guard, ...count.write };
       },
       { dryRun: input.dryRun },
     );
@@ -175,7 +175,7 @@ export async function recountCash(db: D1Database, id: string, input: RecountInpu
       if (current.kind !== CASH_COUNT_KIND) throw notCashCount();
       if (current.version !== input.version) throw new VersionConflict(current);
       count = await planCount(db, current.account.id, input, id);
-      const common = { txId: id, version: input.version, source: input.source };
+      const common = { txId: id, version: input.version, source: input.source, bookBalance: count.guard };
       if (!count.write) return { op: "delete", ...common };
       return { op: "update", ...common, versionFrom: "client", ...count.write, before: snapshotOf(current) };
     },
