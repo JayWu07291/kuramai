@@ -249,6 +249,7 @@ describe("轉帳", () => {
       toAccount: { id: 1, name: "現金" },
       exchange: null,
       foreign: null,
+      fxGainLoss: null,
       tags: [],
       status: "pending",
       source: "web",

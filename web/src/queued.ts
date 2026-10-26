@@ -80,16 +80,16 @@ export function previewOf(
     const currencyOf = (id: number) => (accounts.find((a) => a.id === id)?.currency ?? HOME_CURRENCY) as Currency;
     if (body.toAmount === null) {
       const currency = currencyOf(body.fromAccountId);
-      if (currency === HOME_CURRENCY) return { ...common, amount: body.amount, exchange: null, foreign: null };
+      if (currency === HOME_CURRENCY) return { ...common, amount: body.amount, exchange: null, foreign: null, fxGainLoss: null };
       // 同幣別外幣帳戶之間：台幣金額依換匯成本換算，還沒讀到時和伺服器一樣先記 0。
       const amount = rate === null ? 0 : estimate(body.amount, rate);
-      return { ...common, amount, exchange: null, foreign: { currency, amount: body.amount, rate } };
+      return { ...common, amount, exchange: null, foreign: { currency, amount: body.amount, rate }, fxGainLoss: null };
     }
     // 兌換：台幣金額是台幣那一邊的金額。
     const from = { currency: currencyOf(body.fromAccountId), amount: body.amount };
     const to = { currency: currencyOf(body.toAccountId), amount: body.toAmount };
     const [home, foreign] = from.currency === HOME_CURRENCY ? [from, to] : [to, from];
-    return { ...common, amount: home.amount, exchange: { from, to, rate: home.amount / foreign.amount }, foreign: null };
+    return { ...common, amount: home.amount, exchange: { from, to, rate: home.amount / foreign.amount }, foreign: null, fxGainLoss: null };
   }
   if (!category) throw new Error("支出和收入的預覽需要小類");
   if (body.paymentAccountId === null) throw new Error("預覽需要付款帳戶");
