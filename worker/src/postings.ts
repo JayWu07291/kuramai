@@ -336,6 +336,12 @@ export function rolesOf(kind: string, postings: StoredPosting[]): Role[] {
   return roles;
 }
 
+/** 一筆交易從 D1 讀回的資料列 → 分錄和推出的角色。 */
+export function storedEntry(kind: string, rows: PostingRow[]): Encoded & { postings: StoredPosting[] } {
+  const postings = rows.map(storedPosting);
+  return { postings, roles: rolesOf(kind, postings) };
+}
+
 /**
  * 套用換匯成本（fx-cost.ts 算出的 value）：外幣腳改成換匯成本算出的台幣金額、匯率和估算標記，
  * 吸收差額的分錄跟著改，分錄加總仍為 0。同幣別外幣帳戶之間的轉帳兩邊都是外幣腳，沒有吸收差額的分錄：
@@ -364,8 +370,12 @@ export function applyFxCost({ postings, roles }: Encoded, value: FxValue): Ledge
   return next;
 }
 
-function decodeTransfer({ postings, roles }: Encoded): DecodedFields {
-  const find = (name: Role["name"]) => postings[roles.findIndex((r) => r.name === name)];
+/** 扮演這個角色的分錄；沒有時是 undefined。 */
+const postingOf = ({ postings, roles }: Encoded, name: Role["name"]): LedgerPosting | undefined =>
+  postings[roles.findIndex((r) => r.name === name)];
+
+function decodeTransfer(entry: Encoded): DecodedFields {
+  const find = (name: Role["name"]) => postingOf(entry, name);
   const to = find("to");
   const from = find("from");
   if (!to || !from) throw new Error("轉帳的分錄不完整");
@@ -413,7 +423,7 @@ function decodeTransfer({ postings, roles }: Encoded): DecodedFields {
 export function decode(header: DecodeHeader, entry: Encoded): DecodedFields {
   const { kind } = header;
   if (kind === "transfer") return decodeTransfer(entry);
-  const find = (name: Role["name"]) => entry.postings[entry.roles.findIndex((r) => r.name === name)];
+  const find = (name: Role["name"]) => postingOf(entry, name);
   const account = find("account");
   if (!account) throw new Error(`${kind} 交易沒有付款帳戶的分錄`);
   if (kind === OPENING_BALANCE_KIND) {

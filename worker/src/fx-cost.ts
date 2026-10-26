@@ -1,7 +1,7 @@
 import { type Currency, estimate } from "./currency";
 import { rateFor } from "./fx-rate";
 import { ApiError } from "./errors";
-import { applyFxCost, assertBalanced, type PostingRow as StoredRow, type Role, rolesOf, storedPosting } from "./postings";
+import { applyFxCost, assertBalanced, type PostingRow as StoredRow, type Role, storedEntry, storedPosting } from "./postings";
 import { OPENING_BALANCE_KIND } from "./transaction-kinds";
 
 /**
@@ -217,7 +217,7 @@ async function loadLegs(
   ]);
   const byTx = new Map<string, StoredTx>();
   for (const [txId, txRows] of groupBy(rows.results as PostingRow[], (p) => p.tx_id)) {
-    byTx.set(txId, { rows: txRows, roles: rolesOf(txRows[0].kind, txRows.map(storedPosting)) });
+    byTx.set(txId, { rows: txRows, roles: storedEntry(txRows[0].kind, txRows).roles });
   }
   return {
     fingerprint: (fp.results[0] as { fp: string }).fp,

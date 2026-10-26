@@ -232,12 +232,37 @@ const stored = (postings: LedgerPosting[]): StoredPosting[] => postings.map((p) 
 
 const sum = (postings: LedgerPosting[]) => postings.reduce((s, p) => s + p.amount, 0);
 
+/** 編碼欄位在解碼結果裡的對應：帳戶從 { id, currency } 變成 id，其他照原樣。 */
+function inputOf(fields: EntryFields): Partial<DecodedFields> {
+  switch (fields.kind) {
+    case "transfer": {
+      const { kind, from, to, amount, toAmount } = fields;
+      return { kind, fromAccountId: from.id, toAccountId: to.id, amount, toAmount };
+    }
+    case "cash_count": {
+      const { kind, categoryId, account, difference } = fields;
+      return { kind, categoryId, accountId: account.id, difference };
+    }
+    case "opening_balance": {
+      const { kind, account, amount, origAmount } = fields;
+      return { kind, accountId: account.id, amount, origAmount };
+    }
+    default: {
+      const { kind, categoryId, account, amount, currency, homeAmount } = fields;
+      return { kind, categoryId, paymentAccountId: account.id, amount, currency, homeAmount };
+    }
+  }
+}
+
 describe.each(rows)("$name", (row) => {
   it("往返：欄位編碼再解碼，得到原本的欄位", () => {
     const entry = encode(row.fields, row.lookups);
 
+    const decoded = decode(headerOf(row), entry);
+
     expect(sum(entry.postings)).toBe(0);
-    expect(decode(headerOf(row), entry)).toEqual(row.decoded);
+    expect(decoded).toMatchObject(inputOf(row.fields));
+    expect(decoded).toEqual(row.decoded);
   });
 
   it("角色一致：從讀回的分錄推出的角色，和編碼時給的相同", () => {
