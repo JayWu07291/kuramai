@@ -2,7 +2,8 @@ import type { AuditSnapshot } from "./audit";
 import type { Currency } from "./currency";
 import { decimalsOf, fitsDecimals } from "./entry-rules";
 import { ApiError, validationError } from "./errors";
-import { type BookBalance, type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
+import { type BookBalance, flagged, type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
+import { encode } from "./postings";
 import { requireBalance } from "./payment-accounts";
 import { CASH_COUNT_KIND, type Source } from "./transaction-kinds";
 import { type CashCountTransaction, requireTransaction, VersionConflict } from "./transaction-read";
@@ -94,14 +95,9 @@ async function planCount(
   if (difference === 0) return { accountId, bookBalance, difference, guard, write: null };
 
   // 外幣帳戶的台幣金額由 writeLedger 依換匯成本填入。
-  const side = (amount: number) =>
-    foreign
-      ? { amount: 0, foreign: { currency, amount, rate: null }, isEstimate: false }
-      : { amount, foreign: null, isEstimate: false };
-  const postings: LedgerPosting[] = [
-    { accountId: await unrecordedCashCategory(db), ...side(difference), plug: true },
-    { accountId, ...side(-difference), fxLeg: foreign },
-  ];
+  const postings = flagged(
+    encode({ kind: CASH_COUNT_KIND, categoryId: await unrecordedCashCategory(db), account: { id: accountId, currency }, difference }),
+  );
   const after = { accountId, date: input.date, actualAmount: input.actualAmount, bookBalance, amount: difference };
   return {
     accountId,
