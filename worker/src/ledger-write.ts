@@ -44,8 +44,26 @@ export type LedgerWrite = { txId: string; source: Source; bookBalance?: BookBala
   | { op: "delete"; version: number }
 );
 
-/** 寫入（或 dryRun 時算出）的分錄，填好了換匯成本；now 是 updated_at。新增時 id 已存在是 "exists"。 */
-export type LedgerResult = { postings: LedgerPosting[]; now: string } | "exists";
+/** plan 的結果：這次的寫入，write 是 null 時不用寫；context 是呼叫端要從 plan 帶出來的資料，原樣放進結果。 */
+export type LedgerPlan = { write: LedgerWrite | null; context: unknown };
+
+/**
+ * writeLedger 的結果，依 plan 回傳的每一種寫入各自決定（context 跟著那一種寫入）：
+ * - "written"：寫入（或 dryRun 時算出）的分錄，填好了換匯成本；now 是 updated_at。
+ * - "skipped"：plan 說不用寫。
+ * - "exists"：新增時 id 已存在。只有新增會有。
+ */
+export type LedgerResult<P extends LedgerPlan> = P extends { write: infer W; context: infer C }
+  ? W extends null
+    ? { outcome: "skipped"; context: C }
+    : { outcome: "written"; postings: LedgerPosting[]; now: string; context: C } | (W extends { op: "create" } ? { outcome: "exists" } : never)
+  : never;
+
+/** writeLedger 實作內部看到的結果：每種 outcome 都可能。 */
+type AnyLedgerResult =
+  | { outcome: "written"; postings: LedgerPosting[]; now: string; context: unknown }
+  | { outcome: "skipped"; context: unknown }
+  | { outcome: "exists" };
 
 const isDuplicateId = (err: unknown) =>
   err instanceof Error && err.message.includes("UNIQUE constraint failed: transactions.id");
@@ -56,19 +74,25 @@ const isDuplicateId = (err: unknown) =>
  * dryRun 時不執行 batch，只回傳換匯成本算完之後的分錄。
  * 錯誤：已刪除回 404，用戶端的版本不符回 409（附上伺服器目前的交易），guard 重試用完回 503，錯誤碼依失敗的原因（busyError）。
  */
+export async function writeLedger<P extends LedgerPlan>(
+  db: D1Database,
+  plan: () => Promise<P>,
+  options?: { dryRun?: boolean },
+): Promise<LedgerResult<P>>;
 export async function writeLedger(
   db: D1Database,
-  plan: () => Promise<LedgerWrite>,
+  plan: () => Promise<LedgerPlan>,
   { dryRun = false }: { dryRun?: boolean } = {},
-): Promise<LedgerResult> {
+): Promise<AnyLedgerResult> {
   for (let attempt = 1; ; attempt++) {
-    const write = await plan();
+    const { write, context } = await plan();
+    if (!write) return { outcome: "skipped", context };
     const now = new Date().toISOString();
     const current = write.op === "create" ? null : await loadCurrent(db, write.txId);
     const fx = await revalue(db, write, current, now);
     const { postings } = fx;
     if (write.op !== "delete") assertBalanced(postings);
-    if (dryRun) return { postings, now };
+    if (dryRun) return { outcome: "written", postings, now, context };
     try {
       await db.batch([
         ...(write.op === "create" ? [] : [guardVersion(db, write.txId, write.version)]),
@@ -81,10 +105,10 @@ export async function writeLedger(
         ...auditStatements(db, write, postings, current, now),
         ...fx.revaluations,
       ]);
-      return { postings, now };
+      return { outcome: "written", postings, now, context };
     } catch (err) {
       // 兩個重送同時抵達時，後到的那個撞上主鍵。
-      if (write.op === "create" && isDuplicateId(err)) return "exists";
+      if (write.op === "create" && isDuplicateId(err)) return { outcome: "exists" };
       if (!isGuardFailure(err)) throw err;
       let versionMoved = false;
       if (write.op !== "create") {

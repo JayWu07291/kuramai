@@ -230,12 +230,15 @@ export async function createTransaction(
   const { id: _id, source: _source, ...fields } = input;
   const result = await writeLedger(db, async () => {
     const { entry, method } = await prepareWrite(db, fields, NEW_TRANSACTION);
-    return { op: "create", txId: input.id, source: input.source, header: headerOf(fields, method), entry };
+    return {
+      write: { op: "create", txId: input.id, source: input.source, header: headerOf(fields, method), entry },
+      context: null,
+    };
   });
   const transaction = await getTransaction(db, input.id);
   if (!transaction) throw new Error(`交易 ${input.id} 已經存在或剛寫入，卻讀不到`);
   // 兩個重送同時抵達時，後到的那個撞上主鍵，改回傳先寫入的那一筆。
-  return { transaction, created: result !== "exists" };
+  return { transaction, created: result.outcome !== "exists" };
 }
 
 /** 原本記在上面的付款帳戶和小類。 */
@@ -261,13 +264,16 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
     const next = resolveFields(provided, current);
     const { entry, method } = await prepareWrite(db, next, originalOf(current));
     return {
-      op: "update",
-      txId: id,
-      version: patch.version,
-      versionFrom: "client",
-      source: patch.source,
-      header: headerOf(next, method),
-      entry,
+      write: {
+        op: "update",
+        txId: id,
+        version: patch.version,
+        versionFrom: "client",
+        source: patch.source,
+        header: headerOf(next, method),
+        entry,
+      },
+      context: null,
     };
   });
   return requireTransaction(db, id);
@@ -279,12 +285,10 @@ export async function deleteTransaction(
   id: string,
   { version, source }: { version: number; source: Source },
 ): Promise<Transaction> {
-  let current: Transaction | undefined;
   const result = await writeLedger(db, async () => {
-    current = await requireTransaction(db, id);
+    const current = await requireTransaction(db, id);
     if (current.version !== version) throw new VersionConflict(current);
-    return { op: "delete", txId: id, version, source };
+    return { write: { op: "delete", txId: id, version, source }, context: current };
   });
-  if (result === "exists" || !current) throw new Error(`刪除交易 ${id} 沒有寫入`);
-  return { ...current, version: version + 1, updatedAt: result.now };
+  return { ...result.context, version: version + 1, updatedAt: result.now };
 }
