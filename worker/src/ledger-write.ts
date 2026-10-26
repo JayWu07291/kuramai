@@ -1,9 +1,8 @@
-import { type AuditSnapshot, auditChanges, auditRow } from "./audit";
+import type { AuditActor, AuditReason, AuditSnapshot } from "./audit";
 import { type Currency, HOME_CURRENCY } from "./currency";
-import { fxCostBusy, type FxValue, isValued, planRevaluation } from "./fx-cost";
+import { fxCostBusy, type FxValue, isValued, planRevaluation, type Revalued } from "./fx-cost";
 import type { PaymentMethod } from "./payment";
 import { assertBalanced, type Posting } from "./postings";
-import { addToMonthlySummary, removeFromMonthlySummary } from "./summary";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 import { type ForeignAmount, getTransaction, notFound, VersionConflict } from "./transaction-read";
 
@@ -224,12 +223,34 @@ async function revalue(
           };
         })
       : [];
-    const plan = await planRevaluation(db, currency, { txId: write.txId, legs }, write.source, now);
+    const plan = await planRevaluation(db, currency, { txId: write.txId, legs });
     guards.push(plan.guard);
-    revaluations.push(...plan.statements);
+    revaluations.push(...revaluationStatements(db, plan.revalued, write.source, now));
     if (sides.length > 0 && plan.own) applyValue(postings, sides, plan.own);
   }
   return { guards, revaluations };
+}
+
+/** 換匯成本重算過的交易：改分錄（外幣分錄連匯率和估算標記）、月份彙總加上差額、稽核紀錄記「換匯成本重算」。 */
+function revaluationStatements(db: D1Database, revalued: Revalued[], actor: AuditActor, now: string): D1PreparedStatement[] {
+  return revalued.flatMap((r) => [
+    ...r.postings.map((p) =>
+      db
+        .prepare(
+          `UPDATE postings SET amount = ?2,
+                  fx_rate = CASE WHEN orig_currency IS NULL THEN fx_rate ELSE ?3 END,
+                  is_estimate = CASE WHEN orig_currency IS NULL THEN is_estimate ELSE ?4 END
+           WHERE id = ?1`,
+        )
+        .bind(p.id, p.amount, r.rate, r.isEstimate ? 1 : 0),
+    ),
+    ...addToMonthlySummary(
+      db,
+      r.date,
+      r.postings.filter((p) => p.amount !== p.previous).map((p) => ({ accountId: p.accountId, amount: p.amount - p.previous })),
+    ),
+    ...r.audit.map((a) => auditRow(db, r.txId, a.field, a.oldValue, a.newValue, "換匯成本重算", actor, now)),
+  ]);
 }
 
 /**
@@ -295,12 +316,106 @@ export async function fillPendingFxCosts(db: D1Database): Promise<void> {
     )
     .all<{ currency: Currency }>();
   for (const { currency } of results) {
-    const plan = await planRevaluation(db, currency, null, "system", new Date().toISOString());
-    if (plan.statements.length === 0) continue;
+    const plan = await planRevaluation(db, currency, null);
+    if (plan.revalued.length === 0) continue;
     try {
-      await db.batch([plan.guard, ...plan.statements]);
+      await db.batch([plan.guard, ...revaluationStatements(db, plan.revalued, "system", new Date().toISOString())]);
     } catch (err) {
       if (!isGuardFailure(err)) throw err;
     }
   }
+}
+
+/**
+ * fillPendingEstimates 補算一個分錄時的彙總：stillPending（SQL 條件，p 是分錄、t 是交易，?1 是分錄 id）成立時，
+ * 把補上的金額計入那筆交易交易日所屬的月份。要和填金額的語句放在同一個 batch、排在它前面，兩句用同一個條件，
+ * 同時有兩個請求在補算也不會重複計入。
+ */
+export function addFilledEstimateToSummary(
+  db: D1Database,
+  stillPending: string,
+  postingId: number,
+  amount: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO monthly_summary (month, account_id, amount)
+       SELECT substr(t.date, 1, 7), p.account_id, ?2
+       FROM postings p JOIN transactions t ON t.id = p.tx_id
+       WHERE ${stillPending}
+       ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
+    )
+    .bind(postingId, amount);
+}
+
+/**
+ * 把一筆交易的分錄計入交易日所屬月份的彙總。回傳的語句要和寫入交易的語句放在同一個 D1 batch，
+ * 交易寫入失敗時彙總也不會被改到。
+ */
+function addToMonthlySummary(db: D1Database, date: string, postings: Posting[]): D1PreparedStatement[] {
+  const month = date.slice(0, 7);
+  return postings.map((p) =>
+    db
+      .prepare(
+        `INSERT INTO monthly_summary (month, account_id, amount) VALUES (?, ?, ?)
+         ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
+      )
+      .bind(month, p.accountId, p.amount),
+  );
+}
+
+/**
+ * 把一筆交易目前存在 D1 的分錄從彙總扣掉（修改前、刪除時），規則和 addToMonthlySummary 一樣。
+ * 分錄和交易日在同一個 batch 裡讀，所以讀完交易到寫入之間補算（fillPendingEstimates）改過的金額也扣得到，
+ * 不會重複計入。要放在改交易日、刪掉或換掉分錄的語句前面。
+ */
+function removeFromMonthlySummary(db: D1Database, txId: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO monthly_summary (month, account_id, amount)
+       SELECT substr(t.date, 1, 7), p.account_id, -p.amount
+       FROM postings p JOIN transactions t ON t.id = p.tx_id
+       WHERE p.tx_id = ?1
+       ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
+    )
+    .bind(txId);
+}
+
+/**
+ * 寫入稽核紀錄的語句：before 和 after 不同的欄位各一列，新增時 before 是 null。
+ * 要和寫入交易的語句放在同一個 D1 batch。
+ */
+function auditChanges(
+  db: D1Database,
+  txId: string,
+  before: AuditSnapshot | null,
+  after: AuditSnapshot,
+  reason: AuditReason,
+  actor: AuditActor,
+  at: string,
+): D1PreparedStatement[] {
+  // 只有一邊有的欄位（例如改成或改掉電子支付付外幣的實際台幣金額），另一邊當作 null。
+  const fields = new Set([...Object.keys(before ?? {}), ...Object.keys(after)]);
+  return [...fields]
+    .map((field) => [field, before && JSON.stringify(before[field] ?? null), JSON.stringify(after[field] ?? null)] as const)
+    .filter(([, oldValue, newValue]) => oldValue !== newValue)
+    .map(([field, oldValue, newValue]) => auditRow(db, txId, field, oldValue, newValue, reason, actor, at));
+}
+
+function auditRow(
+  db: D1Database,
+  txId: string,
+  field: string,
+  oldValue: string | null,
+  newValue: string | null,
+  reason: AuditReason,
+  actor: AuditActor,
+  at: string,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO audit_log (tx_id, field, old_value, new_value, reason, actor, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(txId, field, oldValue, newValue, reason, actor, at);
 }
