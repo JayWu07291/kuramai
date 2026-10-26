@@ -430,6 +430,44 @@ describe("外幣現金帳戶的現金盤點", () => {
     expect(await res.json()).toMatchObject({ bookBalance: 50000, difference: -500, homeDifference: -145, transactionId: null });
   });
 
+  it("改盤點的實際金額：差額依換匯成本重新換算", async () => {
+    const jpy = await jpyCash();
+    await exchange(jpy.id, 14500, 50000, "2027-09-08");
+    const before = await monthlyExpense("2027-09");
+    const counted: any = await (
+      await postJson(`/accounts/${jpy.id}/cash-count`, { actualAmount: 49000, date: "2027-09-09", source: "web" })
+    ).json();
+
+    const res = await send("PUT", `/transactions/${counted.transactionId}/cash-count`, {
+      actualAmount: 49500, date: "2027-09-09", version: 1, source: "web",
+    });
+
+    expect(await res.json()).toMatchObject({ bookBalance: 50000, difference: 500, homeDifference: 145 });
+    expect(await monthlyExpense("2027-09")).toBe(before + 145);
+    expect(await get(counted.transactionId)).toMatchObject({
+      kind: "cash_count",
+      amount: 145,
+      foreign: { currency: "JPY", amount: 500, rate: 0.29 },
+      actualAmount: 49500,
+    });
+  });
+
+  it("刪除盤點後，之後的付款依換匯成本重算", async () => {
+    const jpy = await jpyCash();
+    await exchange(jpy.id, 1000, 1000, "2027-09-10");
+    await exchange(jpy.id, 4000, 1000, "2027-09-11");
+    const counted: any = await (
+      await postJson(`/accounts/${jpy.id}/cash-count`, { actualAmount: 1000, date: "2027-09-11", source: "web" })
+    ).json();
+    const payment = await pay(jpy.id, 1500, "2027-09-12");
+    expect(payment).toMatchObject({ isEstimate: true });
+
+    const res = await send("DELETE", `/transactions/${counted.transactionId}`, { version: 1, source: "web" });
+
+    expect(res.status).toBe(200);
+    expect(await get(payment.id)).toMatchObject({ amount: 3750, isEstimate: false });
+  });
+
   it("盤點之後的付款依盤點後的換匯成本重算", async () => {
     const jpy = await jpyCash();
     await exchange(jpy.id, 1000, 1000, "2027-09-05");

@@ -77,4 +77,9 @@ describe("cashCountHint", () => {
     expect(cashCountHint(-500, { currency: "JPY", homeDifference: -145 })).toBe("錢包比帳上多 500 JPY，記成 −145 元的未記錄的現金支出");
     expect(cashCountHint(1000, { currency: "JPY", homeDifference: null })).toBe("錢包比帳上少 1,000 JPY，台幣金額之後補上");
   });
+
+  it("修改盤點時差額重算成 0：先說明記入後會刪除這筆盤點", () => {
+    expect(cashCountHint(0, undefined, true)).toBe("錢包和帳上一樣，記入後刪除這筆盤點");
+    expect(cashCountHint(100, undefined, true)).toBe("錢包比帳上少 100，記成 100 元的未記錄的現金支出");
+  });
 });

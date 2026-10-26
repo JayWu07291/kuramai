@@ -1,4 +1,4 @@
-import type { CashCountInput } from "./cash-count";
+import type { CashCountInput, RecountInput } from "./cash-count";
 import { type CategoryPatch, fixedGroup, type NewCategory } from "./categories";
 import { isCategoryIcon } from "./category-style";
 import { type Currency, HOME_CURRENCY, isCurrency } from "./currency";
@@ -339,6 +339,14 @@ export function parseCashCount(body: unknown): CashCountInput {
   if (!isDate(date)) throw validationError("盤點日必須是 YYYY-MM-DD 格式的日期");
   if (typeof dryRun !== "boolean") throw validationError("dryRun 必須是 true 或 false");
   return { actualAmount, date, dryRun, source: parseSource(source) };
+}
+
+/** 修改現金盤點：和新增盤點一樣的欄位，另外帶目前的 version。 */
+export function parseRecount(body: unknown): RecountInput {
+  const input = parseCashCount(body);
+  const { version } = body as Record<string, unknown>;
+  if (!isInteger(version) || version < 1) throw validationError("必須帶目前的 version");
+  return { ...input, version };
 }
 
 /** 路徑上的帳戶 id。 */

@@ -17,7 +17,8 @@ export type { ItemSuggestion, SuggestedPayment, Suggestions } from "../../worker
 export type { MonthlySummary } from "../../worker/src/summary";
 export type { Tag } from "../../worker/src/tags";
 export type {
-  CategoryKind, CategorizedTransaction, Kind, NewTransaction, Source, Transaction, TransferTransaction,
+  CashCountTransaction, CategoryKind, CategorizedTransaction, EntryTransaction, Kind, NewTransaction, Source, Transaction,
+  TransferTransaction,
 } from "../../worker/src/transactions";
 
 const client = hc<AppType>(location.origin, {
@@ -137,5 +138,17 @@ export const countCash = async (id: number, actualAmount: number, date: string, 
     await client.api.accounts[":id"]["cash-count"].$post({
       param: { id: String(id) },
       json: { actualAmount, date, dryRun, source: deviceSource() },
+    }),
+  );
+
+/**
+ * 修改現金盤點：改實際金額和盤點日，差額由伺服器依帳上餘額重算；dryRun 只預覽。
+ * 重算出的差額是 0 時伺服器刪掉這筆盤點，回傳的 transactionId 是 null。
+ */
+export const recountCash = async (id: string, version: number, actualAmount: number, date: string, dryRun: boolean) =>
+  unwrap(
+    await client.api.transactions[":id"]["cash-count"].$put({
+      param: { id },
+      json: { actualAmount, date, version, dryRun, source: deviceSource() },
     }),
   );
