@@ -219,7 +219,7 @@ describe("轉帳", () => {
     ];
 
     expect(transferProblem(withJpy, { fromAccountId: 2, toAccountId: 4 })).toBeNull();
-    expect(transferProblem(withJpy, { fromAccountId: 4, toAccountId: 5 })).toBe("外幣帳戶之間不能直接兌換，請經過台幣帳戶");
+    expect(transferProblem(withJpy, { fromAccountId: 4, toAccountId: 5 })).toBe("不同外幣之間不能直接兌換，請經過台幣帳戶");
     expect(exchangeCurrencies(withJpy, { fromAccountId: 2, toAccountId: 4 })).toEqual({ from: "TWD", to: "JPY" });
     expect(exchangeCurrencies(withJpy, { fromAccountId: 2, toAccountId: 1 })).toBeNull();
   });

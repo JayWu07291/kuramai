@@ -1,6 +1,7 @@
 // 記帳頁的外幣估算（GLOSSARY「估算金額」）和換匯成本（GLOSSARY「換匯成本」）：規則和 Worker 一樣，算法也共用。
 import type { CategoryKind, PaymentAccount } from "./api";
 import { type Currency, estimate, HOME_CURRENCY } from "../../worker/src/currency";
+import { currencyLock as accountCurrencyLock, type CurrencyLock } from "../../worker/src/entry-rules";
 import { type FxState, valueAtCost } from "../../worker/src/fx-cost";
 
 /** 金額框和列表的金額：千分位，外幣最多兩位小數，不補 .00。 */
@@ -20,26 +21,12 @@ export function estimateCaption(amount: number | null, rate: number | null | und
   return `≈ NT$${formatAmount(estimate(amount, rate))}・估算`;
 }
 
-/** 幣別不能自由選：只能是 currency。fixed 是外幣帳戶，幣別固定成帳戶的幣別（按鈕畫虛線）。 */
-export type CurrencyLock = { currency: Currency; reason: string; fixed: boolean };
+/** fixed 是外幣帳戶，幣別固定成帳戶的幣別（按鈕畫虛線）。 */
+export type { CurrencyLock } from "../../worker/src/entry-rules";
 
-/**
- * 幣別的規則；可以自由選時是 null。外幣只能記在台幣銀行帳戶上（刷卡、轉帳和收入是估算金額，電子支付照實記），
- * 或記在外幣帳戶上（幣別固定是帳戶的幣別，依換匯成本計算）；台幣現金帳戶只能記台幣。原因依付款或存入帳戶寫。
- */
-export function currencyLock(kind: CategoryKind, account: PaymentAccount | undefined): CurrencyLock | null {
-  if (!account) return null;
-  if (account.currency !== HOME_CURRENCY) {
-    const currency = account.currency as Currency;
-    const role = kind === "income" ? "存入帳戶" : "付款帳戶";
-    return { currency, reason: `${role}是${account.name}，幣別固定為 ${currency}`, fixed: true };
-  }
-  if (account.isCash) {
-    const reason = kind === "income" ? `存入帳戶是${account.name}，只能記台幣` : "現金帳戶只能記台幣";
-    return { currency: HOME_CURRENCY, reason, fixed: false };
-  }
-  return null;
-}
+/** 幣別的規則（entry-rules.ts）；可以自由選或還沒有帳戶時是 null。 */
+export const currencyLock = (kind: CategoryKind, account: PaymentAccount | undefined): CurrencyLock | null =>
+  account ? accountCurrencyLock(kind, account) : null;
 
 /**
  * 外幣帳戶付款用的匯率和台幣金額（正的）：undefined 時還在讀，null 時讀不到；isEstimate 是改用市場匯率。

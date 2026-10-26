@@ -38,7 +38,7 @@ describe("currencyLock", () => {
   });
 
   it("台幣現金帳戶只能記台幣", () => {
-    expect(currencyLock("expense", cash)).toEqual({ currency: "TWD", reason: "現金帳戶只能記台幣", fixed: false });
+    expect(currencyLock("expense", cash)).toEqual({ currency: "TWD", reason: "付款帳戶是現金，只能記台幣", fixed: false });
   });
 
   it("收入存進台幣銀行帳戶時可以選外幣，存進台幣現金帳戶只能記台幣", () => {
