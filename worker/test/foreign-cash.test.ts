@@ -182,6 +182,64 @@ describe("兌換", () => {
     expect((await balanceOf(post.id)).balance).toBe(2700);
     expect(await monthlyExpense("2027-03")).toBe(before + 200);
   });
+
+  describe("交易帶著匯兌損益（#77）", () => {
+    it("換少了是正的：記在匯兌損益的台幣金額", async () => {
+      const jpy = await jpyCash();
+      await exchange(jpy.id, 14500, 50000, "2027-03-04");
+
+      const res = await postJson(
+        "/transactions",
+        transfer({ fromAccountId: jpy.id, toAccountId: (await newAccount()).id, amount: 10000, toAmount: 2800, date: "2027-03-05" }),
+      );
+
+      // 10000 日圓的成本是 2900，只換回 2800。
+      expect(await res.json()).toMatchObject({ kind: "transfer", fxGainLoss: { amount: 100, category: { name: "匯兌損益" } } });
+    });
+
+    it("換多了是負的", async () => {
+      const jpy = await jpyCash();
+      await exchange(jpy.id, 14500, 50000, "2027-03-06");
+
+      const res = await postJson(
+        "/transactions",
+        transfer({ fromAccountId: jpy.id, toAccountId: (await newAccount()).id, amount: 10000, toAmount: 3000, date: "2027-03-07" }),
+      );
+
+      expect(await res.json()).toMatchObject({ fxGainLoss: { amount: -100 } });
+    });
+
+    it("台幣換外幣、同幣別外幣帳戶之間的轉帳、台幣帳戶之間的轉帳都沒有匯兌損益", async () => {
+      const jpy = await jpyCash();
+      const other = await jpyCash();
+      const intoJpy = await exchange(jpy.id, 14500, 50000, "2027-03-08");
+      const moved = await postJson("/transactions", transfer({ fromAccountId: jpy.id, toAccountId: other.id, amount: 1000, date: "2027-03-09" }));
+      const home = await postJson(
+        "/transactions",
+        transfer({ fromAccountId: (await newAccount()).id, toAccountId: (await newAccount()).id, amount: 500, date: "2027-03-09" }),
+      );
+
+      expect(intoJpy.fxGainLoss).toBeNull();
+      expect(((await moved.json()) as any).fxGainLoss).toBeNull();
+      expect(((await home.json()) as any).fxGainLoss).toBeNull();
+    });
+
+    it("前面的兌換改了、換匯成本重算後，匯兌損益跟著更新", async () => {
+      const jpy = await jpyCash();
+      const first = await exchange(jpy.id, 14500, 50000, "2027-03-10");
+      const back: any = await (
+        await postJson(
+          "/transactions",
+          transfer({ fromAccountId: jpy.id, toAccountId: (await newAccount()).id, amount: 10000, toAmount: 2800, date: "2027-03-11" }),
+        )
+      ).json();
+
+      // 換匯成本從 0.29 改成 0.3：10000 日圓的成本變成 3000，只換回 2800。
+      await send("PATCH", `/transactions/${first.id}`, { version: first.version, amount: 15000 });
+
+      expect(await get(back.id)).toMatchObject({ fxGainLoss: { amount: 200 } });
+    });
+  });
 });
 
 describe("用外幣現金付錢", () => {

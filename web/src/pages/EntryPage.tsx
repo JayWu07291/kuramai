@@ -20,7 +20,7 @@ import {
 } from "../entry-params";
 import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import {
-  type CurrencyLock, currencyLock, estimateCaption, exchangeRateCaption, formatAmount, fxCostCaption, fxCostValue,
+  type CurrencyLock, currencyLock, estimateCaption, exchangeRateCaption, formatAmount, fxCostCaption, fxCostValue, fxGainLossCaption,
 } from "../fx";
 import { CategoryIcon, TransferIcon } from "../icons";
 import { loadTransaction, sync } from "../offline";
@@ -641,6 +641,13 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   }, [fxCostAccount, date, editing?.id, fxCostKey]);
 
   const transferIssue = bootstrap && transfer ? transferProblem(bootstrap.paymentAccounts, transfer) : null;
+  /** 編輯中的兌換存下來的匯兌損益；帳戶或金額改過、或不是換回台幣時是 null。 */
+  const savedFxGainLoss =
+    editing?.kind === "transfer" && editing.fxGainLoss && editing.exchange &&
+    transfer?.fromAccountId === editing.fromAccount.id && transfer.toAccountId === editing.toAccount.id &&
+    amount === editing.exchange.from.amount && toAmount === editing.exchange.to.amount
+      ? editing.fxGainLoss.amount
+      : null;
   /** 轉出、轉入的組合不能轉帳時，金額區只寫原因，計算機也不能輸入。 */
   const blocked = isTransfer && transferIssue !== null;
   const ready = isTransfer ? transfer !== null && transferIssue === null : category !== undefined && payment !== null;
@@ -957,6 +964,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
             exchange && (
               <span className="px-1 text-sm text-muted-foreground tabular-nums">
                 {exchangeRateCaption(exchange.from, exchange.to, amount, toAmount)}
+                {/* 編輯外幣換回台幣的兌換：接著寫存下來的匯兌損益。金額改了就是舊的數字，存檔後伺服器重算，先不寫。 */}
+                {savedFxGainLoss !== null && `・${fxGainLossCaption(savedFxGainLoss)}`}
               </span>
             )
           ) : category ? (
