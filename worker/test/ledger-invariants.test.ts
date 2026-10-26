@@ -47,7 +47,7 @@ const recount = (txId: string, actualAmount: number, date: string) =>
   send("PUT", `/transactions/${txId}/cash-count`, { actualAmount, date, version: 1, source: "web" });
 
 /**
- * monthly_summary 和分錄加總對不上的 (月份, 帳戶)。期初餘額目前不寫進彙總，先排除（#85 第 5 步改掉）。
+ * monthly_summary 和分錄加總對不上的 (月份, 帳戶)。期初餘額也算在內。
  * 彙總裡金額是 0 的列和沒有那一列一樣。
  */
 async function summaryMismatches() {
@@ -57,7 +57,7 @@ async function summaryMismatches() {
        UNION ALL
        SELECT substr(t.date, 1, 7), p.account_id, -p.amount
        FROM postings p JOIN transactions t ON t.id = p.tx_id
-       WHERE t.deleted_at IS NULL AND t.kind != 'opening_balance'
+       WHERE t.deleted_at IS NULL
      )
      GROUP BY month, account_id
      HAVING SUM(amount) != 0`,
@@ -142,5 +142,27 @@ describe("分錄寫入的不變式（#85）", () => {
 
     expect(await summaryMismatches()).toEqual([]);
     expect(await pendingRevaluations()).toEqual({ JPY: 0, USD: 0 });
+  });
+});
+
+describe("migration 0014", () => {
+  it("把已經記下的期初餘額補進彙總", async () => {
+    const account = await newAccount();
+    await opening(account.id, { amount: 4321, date: "2029-05-01" });
+    // 回到 migration 之前的樣子：期初餘額不在彙總裡。
+    await env.DB.prepare(
+      `INSERT INTO monthly_summary (month, account_id, amount)
+       SELECT substr(t.date, 1, 7), p.account_id, -p.amount
+       FROM transactions t JOIN postings p ON p.tx_id = t.id
+       WHERE t.kind = 'opening_balance' AND t.deleted_at IS NULL
+       ON CONFLICT (month, account_id) DO UPDATE SET amount = amount + excluded.amount`,
+    ).run();
+    expect(await summaryMismatches()).not.toEqual([]);
+
+    const migration = env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0014_"));
+    if (!migration) throw new Error("找不到 migration 0014");
+    for (const query of migration.queries) await env.DB.prepare(query).run();
+
+    expect(await summaryMismatches()).toEqual([]);
   });
 });
