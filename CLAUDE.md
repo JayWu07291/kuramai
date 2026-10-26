@@ -5,12 +5,12 @@ Use Conventional Commits for all commits:
 Always include a body explaining what changed and why.
 
 ## Issue workflow
-Every issue is implemented on its own branch and lands on `main` through a PR. Never commit issue work directly to `main`.
-1. Start from an up-to-date `main` (`git switch main && git pull`), then create a branch named `<type>/<issue-number>-<short-slug>`, e.g. `feat/12-entry-tags`.
-2. Commit on that branch, push it with `git push -u origin <branch>`, and open a PR with `gh pr create`. Write the PR title and body with the `/pr` skill, and make sure the body contains `Closes #<issue-number>`. A PR that finishes only part of the issue (e.g. a `ready-for-human` issue whose tooling lands before the human runs it) says `Part of #<issue-number>` instead, keeping the issue open; the last PR says `Closes`.
-3. Wait for the `CI` check (`.github/workflows/ci.yml`: typecheck and tests) by running `gh pr checks <pr> --watch` in the background (one wait, no polling loop). Once it passes, merge with `gh pr merge <pr> --merge`.
-4. Confirm the merge: `gh pr view <pr> --json state,mergedAt` must show `"state":"MERGED"`. Do not delete anything until it does.
-5. Clean up: delete the remote branch (`git push origin --delete <branch>`, skip if GitHub already removed it), then `git switch main && git pull && git branch -d <branch>`.
+Work lands on `main` only through a PR; a ruleset blocks direct pushes and requires the `check` and `closes-issue` checks.
+
+A PR is one coherent change set. One issue is one PR, its steps kept as separate commits. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Edits to agent docs (`CLAUDE.md`, `CODING_STANDARDS.md`, `docs/agents/`) ride on the PR in progress. Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
+
+1. Start: `git switch main && git pull --prune`, delete merged branches (`git branch --format '%(refname:short) %(upstream:track)' | awk '$2=="[gone]"{print $1}' | xargs -r git branch -d`), and check `gh pr list --author @me` for a PR whose CI failed. Branch as `<type>/<issue-number>-<short-slug>` (e.g. `feat/12-entry-tags`), or `<type>/<short-slug>` for work without an issue.
+2. Finish: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file> && gh pr merge --auto --merge`. GitHub merges once CI passes and deletes the remote branch; do not wait for it.
 
 ## Language
 - Respond to the user and write documentation in Traditional Chinese (zh-TW).
