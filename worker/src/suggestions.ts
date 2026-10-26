@@ -1,7 +1,7 @@
 import { defaultPayment } from "./accounts";
 import { ApiError } from "./errors";
 import { fitMethod, type PaymentMethod } from "./payment";
-import type { CategoryKind } from "./transactions";
+import type { CategoryKind } from "./transaction-kinds";
 
 /** 品項帶入的付款帳戶和付款方式；收入沒有付款方式。 */
 export type SuggestedPayment = { accountId: number; method: PaymentMethod | null };

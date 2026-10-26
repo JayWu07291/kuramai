@@ -1,4 +1,4 @@
-import type { Source } from "./transactions";
+import type { Source } from "./transaction-kinds";
 
 /**
  * 稽核紀錄追蹤的欄位：使用者可以修改的欄位。支出和收入記實際記上的付款帳戶和付款方式，
