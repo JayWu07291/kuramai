@@ -1,5 +1,6 @@
 import type { AuditActor, AuditReason, AuditSnapshot } from "./audit";
 import { type Currency, HOME_CURRENCY } from "./currency";
+import { ApiError } from "./errors";
 import { fxCostBusy, type FxValue, isValued, planRevaluation, type Revalued } from "./fx-cost";
 import type { PaymentMethod } from "./payment";
 import { assertBalanced, type Posting } from "./postings";
@@ -32,11 +33,18 @@ export type LedgerHeader = {
 type AfterSnapshot = AuditSnapshot | ((postings: LedgerPosting[]) => AuditSnapshot);
 
 /**
+ * 台幣現金盤點算差額時讀到的帳上餘額：accountId 在 until（盤點日）當天結束時的餘額，不算這次寫入的交易自己。
+ * 讀完到寫入之間同帳戶記了交易日在 until 之前的交易，差額就算錯了，guard 讓 batch 失敗、重讀再寫。
+ * 外幣現金帳戶不用：換匯成本重算的 guard 已經擋住同幣別帳戶的任何變更。
+ */
+export type BookBalance = { accountId: number; until: string; amount: number };
+
+/**
  * 這次的寫入。修改和刪除的 version 是寫入前讀到的版本：versionFrom 是 "client" 時是用戶端看到的版本，
  * 不符時回 409；"request" 時是同一個請求剛讀到的（期初餘額的 API 不帶版本），不符時重讀再寫。
  * 稽核快照的形狀由呼叫的地方決定（各自的 snapshotOf）。
  */
-export type LedgerWrite = { txId: string; source: Source } & (
+export type LedgerWrite = { txId: string; source: Source; bookBalance?: BookBalance } & (
   | { op: "create"; header: LedgerHeader; postings: LedgerPosting[]; after: AfterSnapshot }
   | {
       op: "update";
@@ -58,9 +66,9 @@ const isDuplicateId = (err: unknown) =>
 
 /**
  * 寫入一筆交易。plan 依目前的 D1 狀態產生這次的寫入；guard 讓 batch 失敗要重試時會再呼叫一次，讓它重讀資料。
- * batch 的順序：version guard 和換匯成本的 guard 放最前面，彙總先扣掉原本的分錄再換掉分錄，換匯成本重算放最後。
+ * batch 的順序：version guard、帳上餘額的 guard 和換匯成本的 guard 放最前面，彙總先扣掉原本的分錄再換掉分錄，換匯成本重算放最後。
  * dryRun 時不執行 batch，只回傳換匯成本算完之後的分錄。
- * 錯誤：已刪除回 404，用戶端的版本不符回 409（附上伺服器目前的交易），換匯成本的 guard 重試用完回 503。
+ * 錯誤：已刪除回 404，用戶端的版本不符回 409（附上伺服器目前的交易），guard 重試用完回 503，錯誤碼依失敗的原因（busyError）。
  */
 export async function writeLedger(
   db: D1Database,
@@ -78,6 +86,7 @@ export async function writeLedger(
     try {
       await db.batch([
         ...(write.op === "create" ? [] : [guardVersion(db, write.txId, write.version)]),
+        ...(write.bookBalance ? [guardBookBalance(db, write.txId, write.bookBalance)] : []),
         ...fx.guards,
         ...(write.op === "create" ? [] : [removeFromMonthlySummary(db, write.txId)]),
         ...headerStatements(db, write, now),
@@ -91,16 +100,18 @@ export async function writeLedger(
       // 兩個重送同時抵達時，後到的那個撞上主鍵。
       if (write.op === "create" && isDuplicateId(err)) return "exists";
       if (!isGuardFailure(err)) throw err;
+      let versionMoved = false;
       if (write.op !== "create") {
         const row = await db
           .prepare("SELECT version, deleted_at FROM transactions WHERE id = ?")
           .bind(write.txId)
           .first<{ version: number; deleted_at: string | null }>();
         if (!row || row.deleted_at !== null) throw notFound();
+        versionMoved = row.version !== write.version;
         const fromClient = write.op === "delete" || write.versionFrom === "client";
-        if (row.version !== write.version && fromClient) throw await conflict(db, write.txId);
+        if (versionMoved && fromClient) throw await conflict(db, write.txId);
       }
-      if (attempt >= FX_RETRIES) throw fxCostBusy();
+      if (attempt >= GUARD_RETRIES) throw await busyError(db, write, versionMoved, fx.guards.length > 0);
     }
   }
 }
@@ -293,11 +304,66 @@ function guardVersion(db: D1Database, id: string, version: number): D1PreparedSt
     .bind(id, version);
 }
 
-/** guardVersion 或換匯成本重算的 guard（planRevaluation）讓 batch 失敗。 */
+/**
+ * 每個付款帳戶的期初餘額交易：期初餘額記在付款帳戶那一邊的分錄上。帳戶頁的餘額（payment-accounts.ts 的 queryBalances）
+ * 和 guardBookBalance 共用，兩邊算出的帳上餘額才一致。
+ */
+export const OPENING_BALANCES = `
+  SELECT t.date, p.account_id, p.amount, p.orig_amount
+  FROM transactions t
+  JOIN postings p ON p.tx_id = t.id
+  JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
+  WHERE t.kind = '${OPENING_BALANCE_KIND}' AND t.deleted_at IS NULL`;
+
+/**
+ * 帳上餘額的 guard：用和 queryBalances 一樣的規則重算這個帳戶在 until 的餘額（切換日當天和之後、until 當天和之前、
+ * 沒刪除的分錄，不算 txId 自己），和讀到的不符時用 json() 中止，同 guardVersion。
+ * 新增時 txId 還不存在，排除它沒有影響；修改盤點時排除的就是這筆盤點自己，和算差額時的帳上餘額一致。
+ * 只比加總而不逐筆比對（CODING_STANDARDS「D1 寫入」）：寫入用到的值就是這個加總，差額只由它決定，
+ * 加總沒變時就算分錄換過，算出的差額也還是對的。
+ */
+function guardBookBalance(db: D1Database, txId: string, { accountId, until, amount }: BookBalance): D1PreparedStatement {
+  return db
+    .prepare(
+      `WITH opening AS (${OPENING_BALANCES})
+       SELECT CASE WHEN COALESCE(SUM(p.amount), 0) = ?4 THEN 1 ELSE json('book balance ' || COALESCE(SUM(p.amount), 0)) END
+       FROM postings p
+       JOIN transactions t ON t.id = p.tx_id
+       LEFT JOIN opening o ON o.account_id = p.account_id
+       WHERE p.account_id = ?1 AND t.deleted_at IS NULL AND (o.date IS NULL OR t.date >= o.date) AND t.date <= ?2
+         AND t.id != ?3`,
+    )
+    .bind(accountId, until, txId, amount);
+}
+
+/** guardVersion、guardBookBalance 或換匯成本重算的 guard（planRevaluation）讓 batch 失敗。 */
 const isGuardFailure = (err: unknown) => err instanceof Error && err.message.includes("malformed JSON");
 
-/** 換匯成本重算的 guard 失敗（同一個外幣帳戶剛被別的請求改過）時，重讀再寫的次數上限。 */
-const FX_RETRIES = 3;
+/** guard 失敗（讀完到寫入之間被別的請求搶先）時，重讀再寫的次數上限。 */
+const GUARD_RETRIES = 3;
+
+/** 不帶版本的修改（期初餘額）每次讀到的版本都剛好被別的請求改掉。 */
+const transactionBusy = () => new ApiError(503, "TRANSACTION_BUSY", "這筆交易剛好有別的變更，請稍後再試");
+
+/** 台幣現金盤點每次讀完帳上餘額，都剛好有別的交易記進這個帳戶。 */
+const bookBalanceBusy = () => new ApiError(503, "BOOK_BALANCE_BUSY", "這個現金帳戶的帳上餘額剛好有別的變更，請稍後再試");
+
+/**
+ * 重試用完時回的 503，依最後一次 guard 失敗的原因：版本被改掉、帳上餘額變了（單獨再跑一次 guard 確認），
+ * 都不是時是換匯成本的 guard。同步模組收到 503 會稍後重送。
+ */
+async function busyError(db: D1Database, write: LedgerWrite, versionMoved: boolean, revalued: boolean): Promise<ApiError> {
+  if (versionMoved) return transactionBusy();
+  if (write.bookBalance) {
+    try {
+      await guardBookBalance(db, write.txId, write.bookBalance).first();
+    } catch (err) {
+      if (!isGuardFailure(err)) throw err;
+      return bookBalanceBusy();
+    }
+  }
+  return revalued ? fxCostBusy() : transactionBusy();
+}
 
 /**
  * 外幣帳戶上還沒抓到市場匯率的估算（原幣餘額不夠、又抓不到匯率時先記 0）：整個幣別重算一次，

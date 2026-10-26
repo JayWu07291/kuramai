@@ -1,7 +1,7 @@
 import type { PaymentAccount } from "./accounts";
 import { type Currency, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
-import { type LedgerPosting, writeLedger } from "./ledger-write";
+import { type LedgerPosting, OPENING_BALANCES, writeLedger } from "./ledger-write";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 
 /** 帳戶頁的一列：付款帳戶和它的餘額。 */
@@ -43,14 +43,6 @@ type BalanceRow = {
   opening_date: string | null;
 };
 
-/** 每個付款帳戶的期初餘額交易：期初餘額記在付款帳戶那一邊的分錄上。 */
-const OPENING = `
-  SELECT t.date, p.account_id, p.amount, p.orig_amount
-  FROM transactions t
-  JOIN postings p ON p.tx_id = t.id
-  JOIN accounts a ON a.id = p.account_id AND a.type = 'asset'
-  WHERE t.kind = '${OPENING_BALANCE_KIND}' AND t.deleted_at IS NULL`;
-
 /**
  * until 是 YYYY-MM-DD 時，餘額只算到那天為止（現金盤點的帳上餘額）；null 時算全部。exclude 是不算進去的交易
  * （修改盤點時的那筆盤點自己）。include 挑出要回傳的帳戶：換匯成本要看同幣別的所有外幣帳戶，所以全部讀出來再挑。
@@ -63,7 +55,7 @@ async function queryBalances(
 ): Promise<AccountBalance[]> {
   const { results } = await db
     .prepare(
-      `WITH opening AS (${OPENING}),
+      `WITH opening AS (${OPENING_BALANCES}),
        sums AS (
          SELECT p.account_id, SUM(p.amount) AS balance, SUM(p.orig_amount) AS orig_balance
          FROM postings p
