@@ -3,7 +3,8 @@
 // 不合法的參數只忽略那一個，不讓整頁壞掉。
 
 import type { Bootstrap, Category, CategoryKind, EntryTransaction, Kind, PaymentAccount, SuggestedPayment } from "./api";
-import { type Currency, HOME_CURRENCY } from "../../worker/src/currency";
+import { CURRENCIES, type Currency, HOME_CURRENCY } from "../../worker/src/currency";
+import { entryRule } from "../../worker/src/entry-rules";
 import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
 
 export type Payment = { accountId: number; method: PaymentMethod };
@@ -78,16 +79,13 @@ export function defaultTransfer(bootstrap: Bootstrap): Transfer {
   return { fromAccountId, toAccountId: to.id };
 }
 
-/** 轉帳不能送出的原因，顯示在帳戶標籤下面；可以送出時是 null。規則和伺服器一樣。 */
+/** 轉帳不能送出的原因（記帳規則的訊息），顯示在帳戶標籤下面；可以送出或帳戶還沒讀到時是 null。 */
 export function transferProblem(accounts: PaymentAccount[], { fromAccountId, toAccountId }: Transfer): string | null {
-  if (fromAccountId === toAccountId) return "轉出和轉入不能是同一個帳戶";
   const from = accounts.find((a) => a.id === fromAccountId);
   const to = accounts.find((a) => a.id === toAccountId);
-  // 同幣別的外幣帳戶共用一個換匯成本，可以直接轉帳；不同外幣之間要經過台幣帳戶。
-  if (from && to && from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY && from.currency !== to.currency) {
-    return "外幣帳戶之間不能直接兌換，請經過台幣帳戶";
-  }
-  return null;
+  if (!from || !to) return null;
+  const rule = entryRule({ kind: "transfer", from, to });
+  return rule.ok ? null : rule.message;
 }
 
 /** 轉帳（不是兌換時）金額框的幣別：轉出帳戶的幣別，同幣別外幣帳戶之間的轉帳金額是原幣。 */
@@ -108,14 +106,18 @@ export function exchangeCurrencies(accounts: PaymentAccount[], transfer: Transfe
  * 第一列換成原幣和台幣兩個金額框，照實記，不是估算。從外幣帳戶付時依換匯成本，不用輸入。
  */
 export function entersHomeAmount(accounts: PaymentAccount[], kind: Kind, payment: Payment, currency: Currency): boolean {
-  return epaysFromHome(accounts, kind, payment) && currency !== HOME_CURRENCY;
+  const account = accounts.find((a) => a.id === payment.accountId);
+  if (kind === "transfer" || !account) return false;
+  const rule = entryRule({ kind, account, method: kind === "expense" ? payment.method : null, currency });
+  return rule.ok && rule.mode === "paid";
 }
 
-/** 從台幣銀行帳戶用電子支付付款（不論幣別）：幣別清單說明外幣照實記。 */
-export function epaysFromHome(accounts: PaymentAccount[], kind: Kind, payment: Payment): boolean {
-  const account = accounts.find((a) => a.id === payment.accountId);
-  return kind === "expense" && payment.method === "epay" && account?.currency === HOME_CURRENCY;
-}
+/** 選外幣時會照實記（不論選哪個外幣，規則都一樣）：幣別清單說明外幣照實記。 */
+export const epaysFromHome = (accounts: PaymentAccount[], kind: Kind, payment: Payment): boolean =>
+  entersHomeAmount(accounts, kind, payment, FOREIGN_SAMPLE);
+
+/** 第一個外幣，代表「任何一個外幣」。 */
+const FOREIGN_SAMPLE = CURRENCIES.find((c) => c.code !== HOME_CURRENCY)!.code;
 
 export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
   const params = new URLSearchParams(search);
