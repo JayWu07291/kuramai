@@ -100,7 +100,7 @@ export function CategoriesPage({ navigate }: { navigate: Navigate }) {
 
   return (
     <main className="page flex flex-col gap-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
-      <header className="flex h-14 items-center gap-1 border-b-2 border-foreground">
+      <header className="page-header flex items-center gap-1 border-b-2 border-foreground">
         <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={back}>
           <RiArrowLeftSLine className="size-6.5" />
         </Button>
