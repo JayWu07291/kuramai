@@ -107,35 +107,34 @@ async function planCount(
   };
 }
 
-/** 重算出的差額是 0：新增時不記交易。 */
-class NothingToCount extends Error {}
-
-/** 新增一筆現金盤點：差額不是 0 時記下一筆交易。 */
+/** 新增一筆現金盤點：差額不是 0 時記下一筆交易，是 0 時不記。 */
 export async function countCash(db: D1Database, accountId: number, input: CashCountInput): Promise<CashCountResult> {
   const id = crypto.randomUUID();
-  let count: Count | undefined;
-  try {
-    const result = await writeLedger(
-      db,
-      async () => {
-        count = await planCount(db, accountId, input, null);
-        if (!count.write) throw new NothingToCount();
-        return { op: "create", txId: id, source: input.source, bookBalance: count.guard, ...count.write };
-      },
-      { dryRun: input.dryRun },
-    );
-    // 用 crypto.randomUUID() 的 id 不會已經存在。
-    if (result === "exists") throw new Error(`現金盤點 ${id} 已經存在`);
-    const { bookBalance, difference, write } = count!;
-    return {
-      bookBalance,
-      difference,
-      homeDifference: homeDifferenceOf(write!, result.postings),
-      transactionId: input.dryRun ? null : id,
-    };
-  } catch (err) {
-    if (!(err instanceof NothingToCount) || !count) throw err;
-    return { bookBalance: count.bookBalance, difference: 0, homeDifference: 0, transactionId: null };
+  const result = await writeLedger(
+    db,
+    async () => {
+      const count = await planCount(db, accountId, input, null);
+      const { write } = count;
+      if (!write) return { write: null, context: count };
+      return { write: { op: "create", txId: id, source: input.source, bookBalance: count.guard, ...write }, context: { ...count, write } };
+    },
+    { dryRun: input.dryRun },
+  );
+  switch (result.outcome) {
+    case "skipped":
+      return { bookBalance: result.context.bookBalance, difference: 0, homeDifference: 0, transactionId: null };
+    case "exists":
+      // 用 crypto.randomUUID() 的 id 不會已經存在。
+      throw new Error(`現金盤點 ${id} 已經存在`);
+    case "written": {
+      const { bookBalance, difference, write } = result.context;
+      return {
+        bookBalance,
+        difference,
+        homeDifference: homeDifferenceOf(write, result.postings),
+        transactionId: input.dryRun ? null : id,
+      };
+    }
   }
 }
 
@@ -146,22 +145,20 @@ const notCashCount = () => new ApiError(400, "NOT_CASH_COUNT", "這筆交易不�
  * 實際金額。分錄整組換掉。重算出的差額是 0 時，這筆盤點沒有意義，直接刪除。
  */
 export async function recountCash(db: D1Database, id: string, input: RecountInput): Promise<CashCountResult> {
-  let count: Count | undefined;
   const result = await writeLedger(
     db,
     async () => {
       const current = await requireTransaction(db, id);
       if (current.kind !== CASH_COUNT_KIND) throw notCashCount();
       if (current.version !== input.version) throw new VersionConflict(current);
-      count = await planCount(db, current.account.id, input, id);
+      const count = await planCount(db, current.account.id, input, id);
       const common = { txId: id, version: input.version, source: input.source, bookBalance: count.guard };
-      if (!count.write) return { op: "delete", ...common };
-      return { op: "update", ...common, versionFrom: "client", ...count.write };
+      if (!count.write) return { write: { op: "delete", ...common }, context: count };
+      return { write: { op: "update", ...common, versionFrom: "client", ...count.write }, context: count };
     },
     { dryRun: input.dryRun },
   );
-  if (result === "exists" || !count) throw new Error(`修改現金盤點 ${id} 沒有寫入`);
-  const { bookBalance, difference, write } = count;
+  const { bookBalance, difference, write } = result.context;
   if (!write) return { bookBalance, difference, homeDifference: 0, transactionId: null };
   return { bookBalance, difference, homeDifference: homeDifferenceOf(write, result.postings), transactionId: id };
 }

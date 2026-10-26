@@ -212,11 +212,11 @@ export async function setOpeningBalance(
     const header = { kind: OPENING_BALANCE_KIND, date: input.date, item: "期初餘額", note: null, paymentMethod: null, actualAmount: null };
     const common = { txId, source: input.source, header, entry };
     // 兩次讀取之間別的請求剛第一次設定時 version 是 null：照新增寫，撞上主鍵後改走修改。
-    if (!account.openingBalance || version === null) return { op: "create", ...common };
-    return { op: "update", ...common, version, versionFrom: "request" };
+    if (!account.openingBalance || version === null) return { write: { op: "create", ...common }, context: null };
+    return { write: { op: "update", ...common, version, versionFrom: "request" }, context: null };
   });
   // 撞上主鍵表示別的請求剛第一次設定，重來一次會讀到它、改走修改；再撞一次就不是這種情況。
-  if (result === "exists") {
+  if (result.outcome === "exists") {
     if (retried) throw new Error(`帳戶 ${id} 的期初餘額交易已經存在，卻讀不到期初餘額`);
     return setOpeningBalance(db, id, input, true);
   }
