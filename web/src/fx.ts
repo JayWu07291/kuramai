@@ -71,6 +71,10 @@ export function fxCostCaption(amount: number | null, value: FxCostValue): string
 }
 
 /** 兌換時常用品項那一列的匯率：1 單位外幣換了多少台幣，台幣在付出或換到哪一邊都一樣。 */
+/** 編輯外幣換回台幣的兌換時，匯率後面接的匯兌損益：和首頁那一列一樣照支出寫，換少了是「−」，換多了是「+」。 */
+export const fxGainLossCaption = (amount: number) =>
+  `匯兌損益 ${amount > 0 ? "−" : amount < 0 ? "+" : ""}${formatAmount(Math.abs(amount))}`;
+
 export function exchangeRateCaption(from: Currency, to: Currency, fromAmount: number | null, toAmount: number | null): string {
   if (fromAmount === null || toAmount === null) return "輸入付出和換到的金額，算出匯率";
   const [foreign, home, foreignAmount] = from === HOME_CURRENCY ? [to, fromAmount, toAmount] : [from, toAmount, fromAmount];

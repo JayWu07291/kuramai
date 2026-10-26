@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencyLock, estimateCaption, exchangeRateCaption, formatAmount, fxCostCaption, fxCostValue } from "./fx";
+import { currencyLock, estimateCaption, exchangeRateCaption, formatAmount, fxGainLossCaption, fxCostCaption, fxCostValue } from "./fx";
 
 const cash = { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true };
 const bank = { id: 2, name: "玉山綜存", icon: null, currency: "TWD", isCash: false };
@@ -112,5 +112,12 @@ describe("exchangeRateCaption", () => {
 
   it("兩邊的金額還沒都輸入時說明要輸入什麼", () => {
     expect(exchangeRateCaption("TWD", "JPY", 14500, null)).toBe("輸入付出和換到的金額，算出匯率");
+  });
+});
+
+describe("fxGainLossCaption（#77）", () => {
+  it("換少了照支出寫「−」，換多了寫「+」", () => {
+    expect(fxGainLossCaption(100)).toBe("匯兌損益 −100");
+    expect(fxGainLossCaption(-1250)).toBe("匯兌損益 +1,250");
   });
 });
