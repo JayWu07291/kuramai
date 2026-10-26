@@ -11,15 +11,7 @@
 
 ## 交易的欄位
 
-- **新欄位走完整條路**：交易新增一個欄位，要依序經過這幾處，漏掉一處的症狀都不一樣：
-  - `validation.ts` 的 `FIELDS` 和 `parseNewTransaction`。
-  - `NewCategorized` 或 `NewTransfer`。
-  - 讀出的 `Transaction`（`toTransaction`）。
-  - 稽核快照（`snapshotOf` 和 `prepareWrite` 的 `after`）。
-  - 修改時沿用（`patchedFields`）：漏了的話，只改品項也會把值清掉。
-  - 記帳頁的 `previewOf`：漏了的話，離線預覽和伺服器回的不一樣。
-  - 記帳頁的 `editEntry`：漏了的話，編輯時帶不回來。
-  - 測試用的交易放在 `web/src/test-fixtures.ts`。
+- **新欄位走完整條路**：由 `worker/test/transaction-fields.test.ts`（寫入、讀回、稽核快照、修改時沿用）和 `web/src/transaction-fields.test.ts`（離線預覽、編輯帶回）檢查。新欄位要加進兩邊的情境，給一個不是預設值的值；沒加時 `covered` 會型別錯誤。測試用的交易放在 `web/src/test-fixtures.ts`。
 - **只有部分交易有值的欄位**（例如 `toAmount`、`homeAmount`）：在稽核快照裡沒有值時不放（`transferSnapshot`、`categorizedSnapshot`），舊交易的稽核紀錄才不會多出欄位。
 
 ## 註解和文件
