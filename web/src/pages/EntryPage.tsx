@@ -656,7 +656,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     const params = new URLSearchParams(location.search);
     params.set("kind", kind);
     history.replaceState(history.state, "", `${location.pathname}?${params}`);
-    navigate(kind === "income" ? "/categories?kind=income" : "/categories");
+    navigate.to(kind === "income" ? "/categories?kind=income" : "/categories");
   };
 
   /** 新增的小類：先放進它的大類，馬上出現在圖示格裡並選起來，再向 API 重新讀分類。 */
@@ -766,7 +766,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
           preview: editedPreview(editing, preview),
         });
       else await sync.enqueue({ type: "create", id: body.id, body, preview });
-      navigate("/");
+      navigate.back("/");
     } catch (err) {
       setError((err as Error).message);
       setSaving(false);
@@ -779,7 +779,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     setError(null);
     try {
       await sync.enqueue({ type: "delete", id: editing.id, version: editing.version, source: deviceSource(), preview: editing });
-      navigate("/");
+      navigate.back("/");
     } catch (err) {
       setError((err as Error).message);
       setConfirmingDelete(false);
@@ -790,7 +790,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   return (
     <main className="page flex h-dvh flex-col">
       <header className="flex h-14 shrink-0 items-center">
-        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={() => navigate("/")}>
+        <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={() => navigate.back("/")}>
           <RiArrowLeftSLine className="size-6.5" />
         </Button>
         <Tabs value={kind} onValueChange={(v) => switchKind(v as Kind)} className="mx-auto">
