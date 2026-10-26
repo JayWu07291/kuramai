@@ -42,7 +42,7 @@ const rowsOf = (tx: Transaction): Row[] => [
       { label: "品項", value: tx.item || tx.category.name },
       { label: "金額", value: categorizedAmount(tx) },
       { label: "小類", value: tx.category.name },
-      { label: "帳戶", value: tx.paymentAccount.name },
+      { label: "帳戶", value: tx.kind === "cash_count" ? tx.account.name : tx.paymentAccount.name },
     ]),
   { label: "備註", value: tx.note ?? "—" },
   { label: "標籤", value: tx.tags.length ? tx.tags.map((t) => `#${t.name}`).join(" ") : "—" },
