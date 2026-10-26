@@ -4,7 +4,7 @@ import { ApiError } from "./errors";
 import { fxCostBusy, isValued, planRevaluation, type Revalued } from "./fx-cost";
 import type { PaymentMethod } from "./payment";
 import {
-  applyFxCost, assertBalanced, decode, type Encoded, type LedgerPosting, type Posting, type PostingRow, rolesOf, snapshotOf, storedPosting,
+  applyFxCost, assertBalanced, decode, type Encoded, type LedgerPosting, type Posting, type PostingRow, snapshotOf, storedEntry,
 } from "./postings";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 import { getTransaction, notFound, VersionConflict } from "./transaction-read";
@@ -109,9 +109,9 @@ async function conflict(db: D1Database, id: string): Promise<Error> {
 
 /**
  * 修改、刪除前的那筆交易：建立時間決定它在換匯成本重算裡的順序，原本記在哪些外幣上也要重算，
- * snapshot 是修改前的稽核快照。
+ * snapshot 產生修改前的稽核快照（只有修改用得到，刪除時不解碼）。
  */
-type Current = { createdAt: string; currencies: Currency[]; snapshot: AuditSnapshot };
+type Current = { createdAt: string; currencies: Currency[]; snapshot: () => AuditSnapshot };
 
 type CurrentRow = PostingRow & {
   kind: string;
@@ -144,8 +144,8 @@ async function loadCurrent(db: D1Database, txId: string): Promise<Current> {
   const { results } = rows;
   if (results.length === 0) throw notFound();
   const [t] = results;
-  const postings = results.map(storedPosting);
-  const entry = { postings, roles: rolesOf(t.kind, postings) };
+  const entry = storedEntry(t.kind, results);
+  const { postings } = entry;
   const header = {
     kind: t.kind,
     date: t.date,
@@ -158,7 +158,7 @@ async function loadCurrent(db: D1Database, txId: string): Promise<Current> {
   return {
     createdAt: t.created_at,
     currencies: postings.flatMap((p, i) => (entry.roles[i].fxLeg && p.foreign ? [p.foreign.currency] : [])),
-    snapshot: snapshotOf(header, decode(header, entry)),
+    snapshot: () => snapshotOf(header, decode(header, entry)),
   };
 }
 
@@ -223,7 +223,7 @@ function auditStatements(
   const after = snapshotOf(write.header, decode(write.header, { postings, roles: write.entry.roles }));
   if (write.op === "create") return auditChanges(db, write.txId, null, after, "新增", write.source, now);
   if (!current) throw new Error(`修改交易 ${write.txId} 時沒有讀到修改前的樣子`);
-  return auditChanges(db, write.txId, current.snapshot, after, "修改", write.source, now);
+  return auditChanges(db, write.txId, current.snapshot(), after, "修改", write.source, now);
 }
 
 /**

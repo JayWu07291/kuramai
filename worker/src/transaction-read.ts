@@ -1,6 +1,6 @@
 import { ApiError } from "./errors";
 import type { PaymentMethod } from "./payment";
-import { decode, type ExchangeSide, type ForeignAmount, type PostingRow, rolesOf, storedPosting } from "./postings";
+import { decode, type ExchangeSide, type ForeignAmount, type PostingRow, storedEntry } from "./postings";
 import { type Tag, tagsOfTransactions } from "./tags";
 import { CASH_COUNT_KIND, type CategoryKind, OPENING_BALANCE_KIND } from "./transaction-kinds";
 
@@ -142,10 +142,9 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     createdAt: t.created_at,
     updatedAt: t.updated_at,
   };
-  const postings = rows.map(storedPosting);
   const fields = decode(
     { kind: t.kind, paymentMethod: t.payment_method, actualAmount: t.actual_amount },
-    { postings, roles: rolesOf(t.kind, postings) },
+    storedEntry(t.kind, rows),
   );
   const rowOf = (id: number) => {
     const row = rows.find((r) => r.account_id === id);
