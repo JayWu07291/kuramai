@@ -1,10 +1,10 @@
 import { type AuditActor, auditRow } from "./audit";
 import { type Currency, estimate } from "./currency";
-import { rateFor } from "./fx";
+import { rateFor } from "./fx-rate";
 import { ApiError } from "./errors";
 import { addToMonthlySummary } from "./summary";
 import { assertBalanced } from "./postings";
-import { isGuardFailure, OPENING_BALANCE_KIND } from "./transactions";
+import { OPENING_BALANCE_KIND } from "./transaction-kinds";
 
 /**
  * 一個幣別裡的一筆交易，依交易日、同一天依建立時間排序後重算換匯成本（GLOSSARY「換匯成本」）。
@@ -334,33 +334,6 @@ export async function planRevaluation(
   const ownEntry = change && entries.find((e) => e.txId === change.txId);
   const own = ownEntry && ownEntry.fixed === null ? (result.values.get(ownEntry.txId) ?? null) : null;
   return { guard, own, statements };
-}
-
-/**
- * 外幣帳戶上還沒抓到市場匯率的估算（原幣餘額不夠、又抓不到匯率時先記 0）：整個幣別重算一次，
- * 那筆估算和之後依換匯成本計算的交易一起更新。稽核紀錄的操作者是系統。
- * 別的請求同時改了同幣別的帳戶時 guard 讓 batch 失敗，留到下次讀取再補。
- */
-export async function fillPendingFxCosts(db: D1Database): Promise<void> {
-  const { results } = await db
-    .prepare(
-      `SELECT DISTINCT a.currency
-       FROM postings p
-       JOIN transactions t ON t.id = p.tx_id
-       JOIN accounts a ON a.id = p.account_id
-       WHERE p.is_estimate = 1 AND p.fx_rate IS NULL AND t.deleted_at IS NULL
-         AND a.type = 'asset' AND a.currency != 'TWD'`,
-    )
-    .all<{ currency: Currency }>();
-  for (const { currency } of results) {
-    const plan = await planRevaluation(db, currency, null, "system", new Date().toISOString());
-    if (plan.statements.length === 0) continue;
-    try {
-      await db.batch([plan.guard, ...plan.statements]);
-    } catch (err) {
-      if (!isGuardFailure(err)) throw err;
-    }
-  }
 }
 
 /** 探針：fxCostAt 插進去看狀態的假分錄，id 不會和交易的 UUID 撞。 */

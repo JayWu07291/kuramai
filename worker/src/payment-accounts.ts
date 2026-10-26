@@ -4,7 +4,8 @@ import { type Currency, HOME_CURRENCY } from "./currency";
 import { ApiError, validationError } from "./errors";
 import { fxCostBusy, planRevaluation } from "./fx-cost";
 import { assertBalanced, type Posting } from "./postings";
-import { FX_RETRIES, isGuardFailure, OPENING_BALANCE_KIND, type Source } from "./transactions";
+import { FX_RETRIES, isGuardFailure } from "./ledger-write";
+import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 
 /** 帳戶頁的一列：付款帳戶和它的餘額。 */
 export type AccountBalance = PaymentAccount & {

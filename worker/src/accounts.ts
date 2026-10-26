@@ -1,7 +1,7 @@
 import { categoryUses } from "./categories";
 import { fitMethod, type PaymentMethod } from "./payment";
 import { listTags, type Tag } from "./tags";
-import type { CategoryKind } from "./transactions";
+import type { CategoryKind } from "./transaction-kinds";
 
 export type Category = {
   id: number;
