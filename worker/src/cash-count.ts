@@ -1,7 +1,7 @@
 import type { AuditSnapshot } from "./audit";
 import type { Currency } from "./currency";
 import { ApiError, validationError } from "./errors";
-import { type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
+import { type BookBalance, type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
 import { requireBalance } from "./payment-accounts";
 import { CASH_COUNT_KIND, type Source } from "./transaction-kinds";
 import { type CashCountTransaction, requireTransaction, VersionConflict } from "./transaction-read";
@@ -45,7 +45,12 @@ async function unrecordedCashCategory(db: D1Database): Promise<number> {
 /** 盤點出的差額和要寫入的東西；差額是 0 時沒有 write。 */
 type Count = Pick<CashCountResult, "bookBalance" | "difference"> & {
   accountId: number;
-  write: { header: LedgerHeader; postings: LedgerPosting[]; after: (postings: LedgerPosting[]) => AuditSnapshot } | null;
+  write: {
+    header: LedgerHeader;
+    postings: LedgerPosting[];
+    after: (postings: LedgerPosting[]) => AuditSnapshot;
+    bookBalance?: BookBalance;
+  } | null;
 };
 
 /**
@@ -63,6 +68,8 @@ function homeDifferenceOf(postings: LedgerPosting[], accountId: number): number 
  * 現金帳戶 −差額、「未記錄的現金支出」+差額，所以盤點後帳戶餘額等於實際金額，差額也計入月支出。
  * 帳上餘額和帳戶頁共用 queryBalances（期初餘額加上切換日之後的分錄），只是算到盤點日為止；修改時不算 editing 自己。
  * 外幣現金帳戶比的是原幣餘額，現金帳戶那邊是外幣腳，台幣金額和付款一樣依換匯成本計算，由「未記錄的現金支出」吸收差額。
+ * 台幣帳戶把讀到的帳上餘額交給 writeLedger 當 guard，讀完到寫入之間同帳戶記進別的交易時重讀再算；
+ * 外幣帳戶由換匯成本重算的 guard 擋住。
  */
 async function planCount(
   db: D1Database,
@@ -103,6 +110,7 @@ async function planCount(
       header: { kind: CASH_COUNT_KIND, date: input.date, item: "現金盤點", note: null, paymentMethod: null, actualAmount: input.actualAmount },
       postings,
       after: (written) => (foreign ? { ...after, homeAmount: homeDifferenceOf(written, accountId) ?? 0 } : after),
+      ...(!foreign && { bookBalance: { accountId, until: input.date, amount: bookBalance } }),
     },
   };
 }
@@ -120,8 +128,7 @@ export async function countCash(db: D1Database, accountId: number, input: CashCo
       async () => {
         count = await planCount(db, accountId, input, null);
         if (!count.write) throw new NothingToCount();
-        const { header, postings, after } = count.write;
-        return { op: "create", txId: id, source: input.source, header, postings, after };
+        return { op: "create", txId: id, source: input.source, ...count.write };
       },
       { dryRun: input.dryRun },
     );
