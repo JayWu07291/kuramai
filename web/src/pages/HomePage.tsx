@@ -4,6 +4,7 @@ import {
 } from "@remixicon/react";
 import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { LoginRequired } from "../access-login";
 import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, shiftMonth, today } from "../dates";
@@ -137,6 +138,10 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         if (!current) return;
         // 已經顯示這個月份時，不再用比較舊的快取蓋掉。
         setData((prev) => (fromCache && prev?.summary.month === month ? prev : merged));
+      })
+      .then(({ failed }) => {
+        // 有快取時更新失敗不會丟出。登入過期要讓使用者知道看到的是舊資料；離線等其他錯誤照舊只顯示快取。
+        if (current && failed instanceof LoginRequired) setError(`${failed.message}；目前顯示的是上次載入的資料`);
       })
       .catch((err: Error) => current && setError(err.message));
     return () => {

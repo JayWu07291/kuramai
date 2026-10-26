@@ -1,5 +1,5 @@
 // 首頁顯示的月份放在網址（/?month=2026-09），不只放在元件的 state：
-// 從其他頁面 history.back() 回來，或重新登入後由 loginUrl 的 next 帶回來，首頁重新掛載時才回得到原本的月份（#109）。
+// 從其他頁面 history.back() 回來，或重新登入後由 loginUrl 的 next 帶回來，首頁重新掛載時才回得到原本的月份（issue 109）。
 
 type Url = Pick<URL, "pathname" | "search" | "hash">;
 
