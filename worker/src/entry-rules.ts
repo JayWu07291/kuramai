@@ -79,6 +79,9 @@ const problem = (code: EntryProblemCode, message: string): EntryProblem => ({ ok
 /** 金額框的小數位：台幣是整數，外幣最多兩位小數。 */
 export const decimalsOf = (currency: string): number => (currency === HOME_CURRENCY ? 0 : 2);
 
+/** 金額合不合小數位：0 位時必須是整數。外幣的兩位小數由呼叫端的欄位檢查負責（浮點誤差要容許）。 */
+export const fitsDecimals = (amount: number, decimals: number): boolean => decimals > 0 || Number.isSafeInteger(amount);
+
 /**
  * 幣別的規則；可以自由選時是 null。外幣帳戶的幣別固定是帳戶的幣別；台幣現金帳戶只能記台幣；
  * 台幣銀行帳戶可以記外幣。原因依付款或存入帳戶寫。

@@ -1,5 +1,6 @@
 import type { AuditSnapshot } from "./audit";
 import type { Currency } from "./currency";
+import { decimalsOf, fitsDecimals } from "./entry-rules";
 import { ApiError, validationError } from "./errors";
 import { type BookBalance, type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
 import { requireBalance } from "./payment-accounts";
@@ -85,7 +86,7 @@ async function planCount(
   }
   const currency = account.currency as Currency;
   const foreign = account.foreign !== null;
-  if (!foreign && !Number.isSafeInteger(input.actualAmount)) throw validationError("台幣的實際金額必須是整數");
+  if (!fitsDecimals(input.actualAmount, decimalsOf(currency))) throw validationError("台幣的實際金額必須是整數");
 
   const bookBalance = account.foreign?.amount ?? account.balance;
   const difference = Math.round((bookBalance - input.actualAmount) * 100) / 100;
