@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { NewCategorized, NewTransfer, TransactionFields } from "../../worker/src/transactions";
+import type { CategorizedTransaction, NewCategorized, NewTransfer, TransactionFields, TransferTransaction } from "../../worker/src/transactions";
 import type { Bootstrap, EntryTransaction } from "./api";
-import { type EditInit, editEntry } from "./entry-params";
-import { previewOf } from "./queued";
+import { startEditing, submissionOf } from "./entry-draft";
+import { expenseTransaction } from "./test-fixtures";
 
-// 交易的每個可修改欄位，在記帳頁也要走完整條路：離線預覽（previewOf）帶得出來，編輯（editEntry）帶得回來。
-// 新增欄位時，`covered` 的型別檢查會要求先把它加進情境；預覽或編輯漏掉它時，往返後的欄位就對不上。
+// 交易的每個可修改欄位，在記帳頁也要走完整條路：從交易開始的草稿帶得回來，送出的修改和離線預覽也帶得出來。
+// 新增欄位時，`covered` 的型別檢查會要求先把它加進情境；草稿或預覽漏掉它時，往返後的欄位就對不上。
 
 const accounts = [
   { id: 2, name: "郵局", icon: null, currency: "TWD", isCash: false },
@@ -18,7 +18,6 @@ const bootstrap: Bootstrap = {
   paymentDefaults: { expense: { accountId: 2, method: "card" }, income: { accountId: 2 } },
   tags: [{ id: 4, name: "旅行" }],
 };
-const category = { id: 11, name: "午餐", icon: null, color: null };
 const common = { id: "a", source: "mobile" as const, date: "2026-10-20", note: "和朋友", tagIds: [4] };
 
 const epay: NewCategorized = {
@@ -38,19 +37,39 @@ const exchange: NewTransfer = { ...common, kind: "transfer", item: "換日圓", 
 const covered: Record<keyof TransactionFields, unknown> = { ...epay, ...exchange };
 void covered;
 
-/** 編輯畫面的初始值換回送出的欄位。 */
-function fieldsOf(init: EditInit): Partial<TransactionFields> {
-  const common = { kind: init.kind, date: init.date, item: init.item, note: init.note || null, tagIds: init.tagIds, amount: Number(init.expr) };
-  const second = init.toExpr === "" ? null : Number(init.toExpr);
-  if (init.kind === "transfer") return { ...common, ...init.transfer, toAmount: second };
-  return {
-    ...common,
-    categoryId: init.categoryId ?? undefined,
-    paymentAccountId: init.payment.accountId,
-    paymentMethod: init.payment.method,
-    currency: init.currency,
-    homeAmount: second,
-  };
+// 伺服器上的同一筆交易（讀回來的樣子）。
+const { category: _c, paymentAccount: _p, paymentMethod: _m, homeAmount: _h, isEstimate: _e, ...base } = expenseTransaction();
+const shared = { ...base, id: "a", date: "2026-10-20", note: "和朋友", tags: [{ id: 4, name: "旅行" }], version: 3 };
+const epayTx: CategorizedTransaction = {
+  ...shared,
+  kind: "expense",
+  item: "拉麵",
+  amount: 220,
+  isEstimate: false,
+  foreign: { currency: "JPY", amount: 1000, rate: 0.22 },
+  category: { id: 11, name: "午餐", icon: null, color: null },
+  paymentAccount: { id: 2, name: "郵局" },
+  paymentMethod: "epay",
+  homeAmount: 220,
+};
+const exchangeTx: TransferTransaction = {
+  ...shared,
+  kind: "transfer",
+  item: "換日圓",
+  amount: 3000,
+  fromAccount: { id: 2, name: "郵局" },
+  toAccount: { id: 7, name: "日圓活存" },
+  exchange: { from: { currency: "TWD", amount: 3000 }, to: { currency: "JPY", amount: 13000 }, rate: 3000 / 13000 },
+  foreign: null,
+  fxGainLoss: null,
+};
+
+/** 從交易開始草稿，不改任何東西就送出：回傳修改的欄位和離線預覽。 */
+function roundTrip(tx: EntryTransaction) {
+  const change = submissionOf(startEditing(tx, bootstrap), { id: "unused", source: "mobile", now: "2026-10-20T00:00:00.000Z" });
+  if (change?.type !== "update") throw new Error("沒有要送出的修改");
+  const { version: _version, source: _source, ...fields } = change.patch;
+  return { fields, preview: change.preview as EntryTransaction };
 }
 
 const { id: _id, source: _source, ...epayFields } = epay;
@@ -58,11 +77,12 @@ const { id: _id2, source: _source2, ...exchangeFields } = exchange;
 
 describe("記帳頁的交易欄位往返", () => {
   it.each([
-    ["epay", epay, epayFields],
-    ["exchange", exchange, exchangeFields],
-  ] as const)("%s：預覽後再編輯，每個欄位都帶得回來", (_name, body, fields) => {
-    const preview = previewOf(body, { category, accounts, tags: bootstrap.tags }, "2026-10-20T00:00:00.000Z");
+    ["epay", epayTx, epayFields],
+    ["exchange", exchangeTx, exchangeFields],
+  ] as const)("%s：從交易開始的草稿送出每個欄位，預覽再開始一次也帶得回來", (_name, tx, fields) => {
+    const first = roundTrip(tx);
+    expect(first.fields).toEqual(fields);
 
-    expect(fieldsOf(editEntry(preview as EntryTransaction, bootstrap))).toEqual(fields);
+    expect(roundTrip(first.preview).fields).toEqual(fields);
   });
 });

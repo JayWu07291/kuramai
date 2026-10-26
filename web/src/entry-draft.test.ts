@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Bootstrap, TransferTransaction } from "./api";
 import { type Draft, type DraftAction, reduceDraft, startEditing, startNew, submissionOf, viewOf } from "./entry-draft";
 import { expenseTransaction } from "./test-fixtures";
+import { type FxEntry, revalue } from "../../worker/src/fx-cost";
 
 // 記帳草稿：從起點（網址或編輯中的交易）開始，經過動作，檢查畫面的決策、能不能存、要送出的交易和預覽。
 
@@ -217,6 +218,24 @@ describe("從 JPY 帳戶付款", () => {
 
     expect(viewOf(draft).amounts).toMatchObject({ estimate: "≈ NT$213・估算" });
     expect(created(draft).preview).toMatchObject({ amount: 213, isEstimate: true, foreign: { rate: 0.2134 } });
+  });
+
+  it("原幣餘額剛好用完：預覽的台幣金額和存檔後伺服器重算的一樣", () => {
+    // 換 3 次日圓、付 2 次，最後一筆把剩下的日圓剛好用完：不乘匯率，直接扣掉剩下的台幣成本。
+    const entry = (txId: string, date: string, orig: number, fixed: number | null): FxEntry => ({
+      txId, date, createdAt: `${date}T00:00:00Z`, opening: false, orig, fixed,
+    });
+    const entries = [
+      entry("a", "2026-10-01", 33333, 10000),
+      entry("b", "2026-10-02", -12345.67, null),
+      entry("c", "2026-10-03", 777.77, 233),
+      entry("d", "2026-10-04", -9999.99, null),
+      entry("last", DAY, -11765.11, null),
+    ];
+    const { values, before } = revalue(entries, () => 0.2134);
+
+    const draft = act(fresh(), pay(4), "11765.11", rate(0.2134), cost(4, before.get("last")!));
+    expect(created(draft).preview).toMatchObject({ amount: -values.get("last")!.amount, isEstimate: false });
   });
 
   it("別的帳戶的換匯成本不算數", () => {
