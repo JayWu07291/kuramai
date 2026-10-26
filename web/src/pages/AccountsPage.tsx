@@ -140,7 +140,7 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
           {/* 兩種的說明都是一行，切換時面板高度不變。 */}
           <span className="text-xs text-muted-foreground">{methodRule(isCash)}</span>
         </div>
-        {/* 幣別一直都在，切換種類時面板高度不變；外幣存款和外幣現金都可以選。 */}
+        {/* 幣別一直都在，切換種類時面板高度不變。 */}
         <div className="flex flex-col gap-1.5">
           <span className="text-sm text-muted-foreground">幣別</span>
           <ToggleGroup
