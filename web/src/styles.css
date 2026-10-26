@@ -111,9 +111,14 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* 整頁不彈性捲動：iOS 觸底再往下拉時整頁被拉動，黏在頂端的標題列會跟著被拉走（#69）。body 也要設。 */
+  html {
+    overscroll-behavior-y: none;
+  }
   /* 像原生 App：畫面上的文字不能選取，iOS 長按也不跳出拷貝、查詢的選單（#78）。 */
   body {
     @apply bg-background text-foreground;
+    overscroll-behavior-y: none;
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -134,40 +139,21 @@
   transition: none !important;
 }
 
-/*
- * 狀態列的底色條：iOS 26 起，主畫面 App 的頁面畫在狀態列底下時，系統會在狀態列和它底下約 40pt 蓋一層模糊，
- * 標題列被糊掉（#69）。上緣有固定、實心、夠寬的元素時，WebKit 改用它的顏色，不再模糊。
- * 高度是狀態列的高度：不在狀態列底下時（瀏覽器分頁、桌面）是 0，什麼都不蓋。
- * 在一般內容之上、Drawer 和確認對話框（z-50）的遮罩之下。
- */
-.status-bar-shield {
-  position: fixed;
-  top: 0;
-  inset-inline: 0;
-  z-index: 40;
-  height: env(safe-area-inset-top);
-  background: var(--background);
+/* 頁面容器：置中、左右留白，並避開瀏海。底部留白由各頁面依版面自己決定。 */
+@utility page {
+  min-height: 100dvh;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: env(safe-area-inset-top) 16px 0;
 }
 
 /*
- * 暫時的診斷（#69）：上緣模糊的測試版本，設定頁切換（src/top-blur-test.ts），確認做法後整組拿掉。
- * 沒選或選「現在」時是上面的 .status-bar-shield。
+ * 每一頁的標題列（56px）：往上延伸到狀態列底下，從螢幕最上緣開始，實心底色，捲動時黏在頂端。
+ * iOS 26 起主畫面 App 一律畫在狀態列底下，iOS 27 還會在上緣蓋一層延伸到狀態列下方的模糊；上緣是這種實心、
+ * 黏住的元素時，iOS 改用它的顏色，標題列才不會被糊掉（#69，在 iOS 27.0.1 的 iPhone 上試過）。
+ * 不在狀態列底下時（瀏覽器、Windows）env() 是 0，只是捲動時標題列黏在頂端。在 Drawer 的遮罩（z-50）之下。
  */
-[data-top-test="red"] .status-bar-shield {
-  background: #ff0000;
-}
-[data-top-test="tall"] .status-bar-shield {
-  height: calc(env(safe-area-inset-top) + 52px);
-}
-[data-top-test="tall"] .page {
-  padding-top: calc(env(safe-area-inset-top) + 52px);
-}
-[data-top-test="none"] .status-bar-shield,
-[data-top-test="sticky"] .status-bar-shield {
-  display: none;
-}
-/* 標題列從螢幕最上緣開始：往上延伸到狀態列底下，實心底色，捲動時黏在頂端。 */
-[data-top-test="sticky"] .page > header:first-child {
+@utility page-header {
   position: sticky;
   top: 0;
   z-index: 30;
@@ -175,15 +161,4 @@
   padding-top: env(safe-area-inset-top);
   height: calc(3.5rem + env(safe-area-inset-top));
   background: var(--background);
-}
-[data-top-test="pushed"] .page {
-  padding-top: calc(env(safe-area-inset-top) + 48px);
-}
-
-/* 頁面容器：置中、左右留白，並避開瀏海。底部留白由各頁面依版面自己決定。 */
-@utility page {
-  min-height: 100dvh;
-  max-width: 560px;
-  margin-inline: auto;
-  padding: env(safe-area-inset-top) 16px 0;
 }

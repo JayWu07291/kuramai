@@ -796,7 +796,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
 
   return (
     <main className="page flex h-dvh flex-col">
-      <header className="flex h-14 shrink-0 items-center">
+      <header className="page-header flex shrink-0 items-center">
         <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="返回" onClick={() => navigate.back("/")}>
           <RiArrowLeftSLine className="size-6.5" />
         </Button>
