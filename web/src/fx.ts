@@ -20,12 +20,12 @@ export function estimateCaption(amount: number | null, rate: number | null | und
   return `≈ NT$${formatAmount(estimate(amount, rate))}・估算`;
 }
 
-/** 幣別不能自由選：只能是 currency。fixed 是外幣現金帳戶，幣別固定成帳戶的幣別（按鈕畫虛線）。 */
+/** 幣別不能自由選：只能是 currency。fixed 是外幣帳戶，幣別固定成帳戶的幣別（按鈕畫虛線）。 */
 export type CurrencyLock = { currency: Currency; reason: string; fixed: boolean };
 
 /**
  * 幣別的規則；可以自由選時是 null。外幣只能從台幣銀行帳戶刷卡、轉帳（估算金額）或電子支付（照實記），
- * 或從外幣現金帳戶付（幣別固定是帳戶的幣別，依換匯成本計算）；收入和台幣現金帳戶只能記台幣。
+ * 或從外幣帳戶付（幣別固定是帳戶的幣別，依換匯成本計算）；收入和台幣現金帳戶只能記台幣。
  */
 export function currencyLock(kind: CategoryKind, account: PaymentAccount | undefined): CurrencyLock | null {
   if (kind === "income") return { currency: HOME_CURRENCY, reason: "收入只能記台幣", fixed: false };
@@ -38,11 +38,11 @@ export function currencyLock(kind: CategoryKind, account: PaymentAccount | undef
   return null;
 }
 
-/** 外幣現金付款用的匯率：rate 是 undefined 時還在讀，null 時讀不到；isEstimate 是改用市場匯率。 */
+/** 外幣帳戶付款用的匯率：rate 是 undefined 時還在讀，null 時讀不到；isEstimate 是改用市場匯率。 */
 export type FxCostValue = { rate: number | null | undefined; isEstimate: boolean };
 
 /**
- * 外幣現金付款的匯率，和伺服器的規則一樣：交易日之前的原幣餘額夠付時用換匯成本，
+ * 外幣帳戶付款的匯率，和伺服器的規則一樣：交易日之前的原幣餘額夠付時用換匯成本，
  * 不夠或還沒換匯時改用市場匯率估算。cost 是 undefined 時換匯成本還在讀，null 時讀不到（離線）。
  * moved 是同幣別外幣帳戶之間的轉帳：錢只是換了帳戶，有換匯成本就用，不看原幣餘額夠不夠。
  */
@@ -58,7 +58,7 @@ export function fxCostValue(
   return { rate: market, isEstimate: true };
 }
 
-/** 外幣現金付款時金額框下面那行：「≈ NT$2,504・換匯成本」；改用市場匯率時和刷卡一樣寫估算。 */
+/** 外幣帳戶付款時金額框下面那行：「≈ NT$2,504・換匯成本」；改用市場匯率時和刷卡一樣寫估算。 */
 export function fxCostCaption(amount: number | null, value: FxCostValue): string {
   if (amount === null) return "";
   if (value.isEstimate) return estimateCaption(amount, value.rate);

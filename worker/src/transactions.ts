@@ -94,7 +94,7 @@ type TransactionBase = {
 
 /**
  * 外幣交易的原幣金額和匯率；匯率是 null 表示還沒抓到，估算金額還沒算出來。
- * 從外幣現金帳戶付、不是估算的交易，rate 是換匯成本。
+ * 從外幣帳戶付、不是估算的交易，rate 是換匯成本。
  */
 export type ForeignAmount = { currency: Currency; amount: number; rate: number | null };
 
@@ -431,7 +431,7 @@ async function currencyMode(
   }
   if (currency === HOME_CURRENCY) return "home";
   if (kind !== "expense") throw foreignNotAllowed("收入只能記台幣");
-  if (account.isCash) throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡、轉帳或電子支付，或用外幣現金帳戶付");
+  if (account.isCash) throw foreignNotAllowed("外幣只能從台幣銀行帳戶刷卡、轉帳或電子支付，或用外幣帳戶付");
   return "estimate";
 }
 
