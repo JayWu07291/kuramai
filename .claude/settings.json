@@ -1,0 +1,18 @@
+{
+  "disableClaudeAiConnectors": true,
+  "enabledPlugins": {
+    "answer-me-with-html@answer-me-with-html": false
+  },
+  "skillOverrides": {
+    "cn-humanizer": "off",
+    "archify": "off",
+    "archify-review": "off",
+    "security-audit": "off",
+    "claude-api": "off",
+    "plugin-authoring": "off",
+    "keybindings-help": "off",
+    "agent-reach": "user-invocable-only",
+    "research": "user-invocable-only",
+    "dataviz": "user-invocable-only"
+  }
+}
