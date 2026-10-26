@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type FxEntry, revalue } from "../../worker/src/fx-cost";
 import { currencyLock, estimateCaption, exchangeRateCaption, formatAmount, fxGainLossCaption, fxCostCaption, fxCostValue } from "./fx";
 
 const cash = { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true };
@@ -59,42 +60,70 @@ describe("currencyLock", () => {
 });
 
 describe("fxCostValue", () => {
-  const cost = { balance: 50000, rate: 0.29 };
+  const cost = { balance: 50000, rate: 0.29, cost: 14500 };
+  const none = { balance: 0, rate: null, cost: 0 };
 
   it("原幣餘額夠時用換匯成本，不是估算", () => {
-    expect(fxCostValue(1000, cost, 0.2134)).toEqual({ rate: 0.29, isEstimate: false });
-    expect(fxCostValue(50000, cost, 0.2134)).toEqual({ rate: 0.29, isEstimate: false });
+    expect(fxCostValue(1000, cost, 0.2134)).toEqual({ rate: 0.29, isEstimate: false, homeAmount: 290 });
+  });
+
+  it("原幣餘額剛好用完時，台幣金額是剩下的台幣成本", () => {
+    // 50000 × 0.2901 = 14505，剛好用完時不乘匯率，直接扣掉剩下的 14500。
+    expect(fxCostValue(50000, { balance: 50000, rate: 0.2901, cost: 14500 }, 0.2134)).toEqual({
+      rate: 0.2901, isEstimate: false, homeAmount: 14500,
+    });
   });
 
   it("原幣餘額不夠或還沒換匯時用市場匯率估算", () => {
-    expect(fxCostValue(50001, cost, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true });
-    expect(fxCostValue(1000, { balance: 0, rate: null }, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true });
+    expect(fxCostValue(50001, cost, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true, homeAmount: 10670 });
+    expect(fxCostValue(1000, none, 0.2134)).toEqual({ rate: 0.2134, isEstimate: true, homeAmount: 213 });
   });
 
   it("流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）不看原幣餘額夠不夠，有換匯成本就用", () => {
-    expect(fxCostValue(50001, cost, 0.2134, true)).toEqual({ rate: 0.29, isEstimate: false });
-    expect(fxCostValue(1000, { balance: 0, rate: null }, 0.2134, true)).toEqual({ rate: 0.2134, isEstimate: true });
+    expect(fxCostValue(50001, cost, 0.2134, true)).toEqual({ rate: 0.29, isEstimate: false, homeAmount: 14500 });
+    expect(fxCostValue(1000, none, 0.2134, true)).toEqual({ rate: 0.2134, isEstimate: true, homeAmount: 213 });
   });
 
-  it("換匯成本還在讀或讀不到時，rate 分別是 undefined 和 null", () => {
-    expect(fxCostValue(1000, undefined, 0.2134)).toEqual({ rate: undefined, isEstimate: false });
-    expect(fxCostValue(1000, null, 0.2134)).toEqual({ rate: null, isEstimate: false });
+  it("換匯成本或市場匯率還在讀時是 undefined，讀不到時是 null", () => {
+    expect(fxCostValue(1000, undefined, 0.2134)).toEqual({ rate: undefined, isEstimate: false, homeAmount: undefined });
+    expect(fxCostValue(1000, null, 0.2134)).toEqual({ rate: null, isEstimate: false, homeAmount: null });
+    expect(fxCostValue(1000, none, undefined)).toEqual({ rate: undefined, isEstimate: true, homeAmount: undefined });
+    expect(fxCostValue(1000, none, null)).toEqual({ rate: null, isEstimate: true, homeAmount: null });
+  });
+
+  it("原幣餘額剛好用完時，記帳頁算出的台幣金額和存檔後重算的一樣", () => {
+    // 換 3 次日圓、付 2 次，最後一筆把剩下的日圓剛好用完。
+    const entry = (txId: string, date: string, orig: number, fixed: number | null): FxEntry => ({
+      txId, date, createdAt: `${date}T00:00:00Z`, opening: false, orig, fixed,
+    });
+    const entries = [
+      entry("a", "2027-10-01", 33333, 10000),
+      entry("b", "2027-10-02", -12345.67, null),
+      entry("c", "2027-10-03", 777.77, 233),
+      entry("d", "2027-10-04", -9999.99, null),
+      entry("last", "2027-10-05", -11765.11, null),
+    ];
+    const { values, before } = revalue(entries, () => 0.2134);
+    const state = before.get("last")!;
+    expect(state.balance).toBe(11765.11);
+
+    expect(fxCostValue(11765.11, state, 0.2134).homeAmount).toBe(-values.get("last")!.amount);
   });
 });
 
 describe("fxCostCaption", () => {
   it("依換匯成本寫成「≈ NT$2,504・換匯成本」", () => {
-    expect(fxCostCaption(8634, { rate: 0.29, isEstimate: false })).toBe("≈ NT$2,504・換匯成本");
+    expect(fxCostCaption(8634, { rate: 0.29, isEstimate: false, homeAmount: 2504 })).toBe("≈ NT$2,504・換匯成本");
   });
 
   it("改用市場匯率時和刷卡一樣寫估算", () => {
-    expect(fxCostCaption(1000, { rate: 0.2134, isEstimate: true })).toBe("≈ NT$213・估算");
+    expect(fxCostCaption(1000, { rate: 0.2134, isEstimate: true, homeAmount: 213 })).toBe("≈ NT$213・估算");
   });
 
   it("換匯成本還在讀、讀不到，或還沒有金額", () => {
-    expect(fxCostCaption(1000, { rate: undefined, isEstimate: false })).toBe("≈ NT$…・換匯成本");
-    expect(fxCostCaption(1000, { rate: null, isEstimate: false })).toBe("台幣金額存檔後算出");
-    expect(fxCostCaption(null, { rate: 0.29, isEstimate: false })).toBe("");
+    expect(fxCostCaption(1000, { rate: undefined, isEstimate: false, homeAmount: undefined })).toBe("≈ NT$…・換匯成本");
+    expect(fxCostCaption(1000, { rate: null, isEstimate: false, homeAmount: null })).toBe("台幣金額存檔後算出");
+    expect(fxCostCaption(null, { rate: 0.29, isEstimate: false, homeAmount: 290 })).toBe("");
   });
 });
 

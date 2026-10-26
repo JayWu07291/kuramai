@@ -633,7 +633,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
     if (fxCostAccount === undefined) return;
     let current = true;
     fetchFxCost(fxCostAccount, date, editing?.id)
-      .then(({ balance, rate }) => current && setFxCost({ key: fxCostKey, cost: { balance, rate } }))
+      .then(({ balance, rate, cost }) => current && setFxCost({ key: fxCostKey, cost: { balance, rate, cost } }))
       .catch(() => current && setFxCost({ key: fxCostKey, cost: null }));
     return () => {
       current = false;
