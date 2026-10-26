@@ -21,7 +21,6 @@ export function estimateCaption(amount: number | null, rate: number | null | und
   return `≈ NT$${formatAmount(estimate(amount, rate))}・估算`;
 }
 
-/** fixed 是外幣帳戶，幣別固定成帳戶的幣別（按鈕畫虛線）。 */
 export type { CurrencyLock } from "../../worker/src/entry-rules";
 
 /** 幣別的規則（entry-rules.ts）；可以自由選或還沒有帳戶時是 null。 */

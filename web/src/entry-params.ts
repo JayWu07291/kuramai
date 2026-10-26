@@ -4,7 +4,7 @@
 
 import type { Bootstrap, Category, CategoryKind, EntryTransaction, Kind, PaymentAccount, SuggestedPayment } from "./api";
 import { CURRENCIES, type Currency, HOME_CURRENCY } from "../../worker/src/currency";
-import { entryRule } from "../../worker/src/entry-rules";
+import { entryRule, sameAccountProblem } from "../../worker/src/entry-rules";
 import { fitMethod, isPaymentMethod, PAYMENT_METHOD_LABELS, type PaymentMethod } from "../../worker/src/payment";
 
 export type Payment = { accountId: number; method: PaymentMethod };
@@ -79,8 +79,10 @@ export function defaultTransfer(bootstrap: Bootstrap): Transfer {
   return { fromAccountId, toAccountId: to.id };
 }
 
-/** 轉帳不能送出的原因（記帳規則的訊息），顯示在帳戶標籤下面；可以送出或帳戶還沒讀到時是 null。 */
+/** 轉帳不能送出的原因（記帳規則的訊息），顯示在帳戶標籤下面；可以送出時是 null。 */
 export function transferProblem(accounts: PaymentAccount[], { fromAccountId, toAccountId }: Transfer): string | null {
+  const same = sameAccountProblem(fromAccountId, toAccountId);
+  if (same) return same.message;
   const from = accounts.find((a) => a.id === fromAccountId);
   const to = accounts.find((a) => a.id === toAccountId);
   if (!from || !to) return null;
@@ -112,12 +114,12 @@ export function entersHomeAmount(accounts: PaymentAccount[], kind: Kind, payment
   return rule.ok && rule.mode === "paid";
 }
 
-/** 選外幣時會照實記（不論選哪個外幣，規則都一樣）：幣別清單說明外幣照實記。 */
+/** 第一個外幣，代表「任何一個外幣」：照實記的規則不看是哪個外幣。 */
+const FOREIGN_SAMPLE = CURRENCIES.find((c) => c.code !== HOME_CURRENCY)!.code;
+
+/** 從台幣銀行帳戶用電子支付付款，選外幣時會照實記：幣別清單說明外幣照實記。 */
 export const epaysFromHome = (accounts: PaymentAccount[], kind: Kind, payment: Payment): boolean =>
   entersHomeAmount(accounts, kind, payment, FOREIGN_SAMPLE);
-
-/** 第一個外幣，代表「任何一個外幣」。 */
-const FOREIGN_SAMPLE = CURRENCIES.find((c) => c.code !== HOME_CURRENCY)!.code;
 
 export function initialEntry(search: string, bootstrap: Bootstrap): EntryInit {
   const params = new URLSearchParams(search);

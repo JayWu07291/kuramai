@@ -102,7 +102,7 @@ export async function loadSuggestions(db: D1Database, categoryId: number): Promi
     accountId,
     method: category.type === "income" ? null : method,
   });
-  const lastPayment = payment(global.accountId, global.method);
+  const lastPayment = payment(global.account.id, global.method);
   const toSuggestion = (r: ItemRow): ItemSuggestion => ({
     item: r.item,
     lastAmount: r.last_amount,

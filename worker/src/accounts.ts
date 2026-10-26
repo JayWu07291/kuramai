@@ -1,4 +1,5 @@
 import { categoryUses } from "./categories";
+import type { AccountSummary } from "./entry-rules";
 import { fitMethod, type PaymentMethod } from "./payment";
 import { listTags, type Tag } from "./tags";
 import type { CategoryKind } from "./transaction-kinds";
@@ -86,8 +87,8 @@ export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
       .filter((r) => r.type === "asset")
       .map((r) => ({ id: r.id, name: r.name, icon: r.icon, currency: r.currency, isCash: r.is_cash === 1 })),
     paymentDefaults: {
-      expense: { accountId: expenseDefault.accountId, method: expenseDefault.method },
-      income: { accountId: incomeDefault.accountId },
+      expense: { accountId: expenseDefault.account.id, method: expenseDefault.method },
+      income: { accountId: incomeDefault.account.id },
     },
     tags,
   };
@@ -101,7 +102,7 @@ export async function findPaymentAccount(
   db: D1Database,
   id: number,
   includeArchived = false,
-): Promise<{ id: number; name: string; isCash: boolean; currency: string } | null> {
+): Promise<AccountSummary | null> {
   const row = await db
     .prepare("SELECT id, name, is_cash, currency FROM accounts WHERE id = ? AND type = 'asset' AND (archived_at IS NULL OR ?)")
     .bind(id, includeArchived ? 1 : 0)
@@ -117,7 +118,7 @@ export async function findPaymentAccount(
 export async function defaultPayment(
   db: D1Database,
   kind: CategoryKind,
-): Promise<{ accountId: number; isCash: boolean; method: PaymentMethod }> {
+): Promise<{ account: AccountSummary; method: PaymentMethod }> {
   const last = await db
     .prepare(
       `SELECT a.id, a.is_cash, t.payment_method
@@ -133,13 +134,13 @@ export async function defaultPayment(
     (last && (await findPaymentAccount(db, last.id))) ??
     (await db
       .prepare(
-        `SELECT id, is_cash FROM accounts
+        `SELECT id, name, is_cash, currency FROM accounts
          WHERE type = 'asset' AND archived_at IS NULL
          ORDER BY sort_order, id LIMIT 1`,
       )
-      .first<{ id: number; is_cash: number }>()
-      .then((row) => row && { id: row.id, isCash: row.is_cash === 1 }));
+      .first<{ id: number; name: string; is_cash: number; currency: string }>()
+      .then((row) => row && { id: row.id, name: row.name, isCash: row.is_cash === 1, currency: row.currency }));
   if (!account) throw new Error("沒有任何付款帳戶");
   const method = account.id === last?.id ? last.payment_method : null;
-  return { accountId: account.id, isCash: account.isCash, method: fitMethod(account.isCash, method) };
+  return { account, method: fitMethod(account.isCash, method) };
 }
