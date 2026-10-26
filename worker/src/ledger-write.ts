@@ -1,9 +1,11 @@
 import type { AuditActor, AuditReason, AuditSnapshot } from "./audit";
-import { type Currency, HOME_CURRENCY } from "./currency";
+import type { Currency } from "./currency";
 import { ApiError } from "./errors";
 import { fxCostBusy, isValued, planRevaluation, type Revalued } from "./fx-cost";
 import type { PaymentMethod } from "./payment";
-import { applyFxCost, assertBalanced, type Encoded, type LedgerPosting, type Posting } from "./postings";
+import {
+  applyFxCost, assertBalanced, decode, type Encoded, type LedgerPosting, type Posting, type PostingRow, rolesOf, snapshotOf, storedPosting,
+} from "./postings";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 import { getTransaction, notFound, VersionConflict } from "./transaction-read";
 
@@ -23,9 +25,6 @@ export type LedgerHeader = {
   tagIds?: number[];
 };
 
-/** 寫入後的稽核快照；要用到換匯成本算出的金額時（外幣現金盤點的台幣差額），傳一個收到算完的分錄的函式。 */
-type AfterSnapshot = AuditSnapshot | ((postings: LedgerPosting[]) => AuditSnapshot);
-
 /**
  * 台幣現金盤點算差額時讀到的帳上餘額：accountId 在 until（盤點日）當天結束時的餘額，不算這次寫入的交易自己。
  * 讀完到寫入之間同帳戶記了交易日在 until 之前的交易，差額就算錯了，guard 讓 batch 失敗、重讀再寫。
@@ -36,19 +35,12 @@ export type BookBalance = { accountId: number; until: string; amount: number };
 /**
  * 這次的寫入。修改和刪除的 version 是寫入前讀到的版本：versionFrom 是 "client" 時是用戶端看到的版本，
  * 不符時回 409；"request" 時是同一個請求剛讀到的（期初餘額的 API 不帶版本），不符時重讀再寫。
- * 稽核快照的形狀由呼叫的地方決定（各自的 snapshotOf）。
+ * entry 是 codec（postings.ts）編好的分錄和角色。稽核快照由這裡從 codec 解碼後的欄位產生：寫入後的快照解碼寫好的分錄，
+ * 修改前的快照解碼 D1 讀回的分錄。
  */
 export type LedgerWrite = { txId: string; source: Source; bookBalance?: BookBalance } & (
-  | { op: "create"; header: LedgerHeader; entry: Encoded; after: AfterSnapshot }
-  | {
-      op: "update";
-      version: number;
-      versionFrom: "client" | "request";
-      header: LedgerHeader;
-      entry: Encoded;
-      before: AuditSnapshot;
-      after: AfterSnapshot;
-    }
+  | { op: "create"; header: LedgerHeader; entry: Encoded }
+  | { op: "update"; version: number; versionFrom: "client" | "request"; header: LedgerHeader; entry: Encoded }
   | { op: "delete"; version: number }
 );
 
@@ -86,7 +78,7 @@ export async function writeLedger(
         ...headerStatements(db, write, now),
         ...insertPostings(db, write.txId, postings),
         ...(write.op === "delete" ? [] : addToMonthlySummary(db, write.header.date, postings)),
-        ...auditStatements(db, write, postings, now),
+        ...auditStatements(db, write, postings, current, now),
         ...fx.revaluations,
       ]);
       return { postings, now };
@@ -115,24 +107,58 @@ async function conflict(db: D1Database, id: string): Promise<Error> {
   return current ? new VersionConflict(current) : notFound();
 }
 
-/** 修改、刪除前的那筆交易：建立時間決定它在換匯成本重算裡的順序，原本記在哪些外幣上也要重算。 */
-type Current = { createdAt: string; currencies: Currency[] };
+/**
+ * 修改、刪除前的那筆交易：建立時間決定它在換匯成本重算裡的順序，原本記在哪些外幣上也要重算，
+ * snapshot 是修改前的稽核快照。
+ */
+type Current = { createdAt: string; currencies: Currency[]; snapshot: AuditSnapshot };
+
+type CurrentRow = PostingRow & {
+  kind: string;
+  date: string;
+  item: string;
+  note: string | null;
+  payment_method: PaymentMethod | null;
+  actual_amount: number | null;
+  created_at: string;
+};
 
 async function loadCurrent(db: D1Database, txId: string): Promise<Current> {
-  const { results } = await db
-    .prepare(
-      `SELECT t.created_at, a.currency
-       FROM transactions t
-       LEFT JOIN postings p ON p.tx_id = t.id
-       LEFT JOIN accounts a ON a.id = p.account_id AND a.type = 'asset' AND a.currency != '${HOME_CURRENCY}'
-       WHERE t.id = ?`,
-    )
-    .bind(txId)
-    .all<{ created_at: string; currency: Currency | null }>();
+  // 不用 db.batch：batch 留給寫入。讀完到寫入之間被改掉時，version guard 會擋下來。
+  const [rows, tags] = await Promise.all([
+    db
+      .prepare(
+        `SELECT t.kind, t.date, t.item, t.note, t.payment_method, t.actual_amount, t.created_at,
+                p.account_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate,
+                a.type AS account_type, a.currency AS account_currency
+         FROM transactions t
+         JOIN postings p ON p.tx_id = t.id
+         JOIN accounts a ON a.id = p.account_id
+         WHERE t.id = ?
+         ORDER BY p.id`,
+      )
+      .bind(txId)
+      .all<CurrentRow>(),
+    db.prepare("SELECT tag_id FROM transaction_tags WHERE tx_id = ?").bind(txId).all<{ tag_id: number }>(),
+  ]);
+  const { results } = rows;
   if (results.length === 0) throw notFound();
+  const [t] = results;
+  const postings = results.map(storedPosting);
+  const entry = { postings, roles: rolesOf(t.kind, postings) };
+  const header = {
+    kind: t.kind,
+    date: t.date,
+    item: t.item,
+    note: t.note,
+    paymentMethod: t.payment_method,
+    actualAmount: t.actual_amount,
+    tagIds: tags.results.map((r) => r.tag_id),
+  };
   return {
-    createdAt: results[0].created_at,
-    currencies: results.flatMap((r) => (r.currency === null ? [] : [r.currency])),
+    createdAt: t.created_at,
+    currencies: postings.flatMap((p, i) => (entry.roles[i].fxLeg && p.foreign ? [p.foreign.currency] : [])),
+    snapshot: snapshotOf(header, decode(header, entry)),
   };
 }
 
@@ -185,11 +211,19 @@ const insertPostings = (db: D1Database, id: string, postings: LedgerPosting[]) =
       .bind(id, p.accountId, p.amount, p.foreign?.currency ?? null, p.foreign?.amount ?? null, p.foreign?.rate ?? null, p.isEstimate ? 1 : 0),
   );
 
-function auditStatements(db: D1Database, write: LedgerWrite, postings: LedgerPosting[], now: string): D1PreparedStatement[] {
+/** 稽核紀錄：寫入後的快照解碼換匯成本算完之後的分錄（外幣現金盤點的台幣差額要用到算出的金額）。 */
+function auditStatements(
+  db: D1Database,
+  write: LedgerWrite,
+  postings: LedgerPosting[],
+  current: Current | null,
+  now: string,
+): D1PreparedStatement[] {
   if (write.op === "delete") return [auditRow(db, write.txId, "deletedAt", null, JSON.stringify(now), "刪除", write.source, now)];
-  const after = typeof write.after === "function" ? write.after(postings) : write.after;
+  const after = snapshotOf(write.header, decode(write.header, { postings, roles: write.entry.roles }));
   if (write.op === "create") return auditChanges(db, write.txId, null, after, "新增", write.source, now);
-  return auditChanges(db, write.txId, write.before, after, "修改", write.source, now);
+  if (!current) throw new Error(`修改交易 ${write.txId} 時沒有讀到修改前的樣子`);
+  return auditChanges(db, write.txId, current.snapshot, after, "修改", write.source, now);
 }
 
 /**

@@ -1,8 +1,10 @@
-import { type Currency, HOME_CURRENCY } from "./currency";
 import { ApiError } from "./errors";
 import type { PaymentMethod } from "./payment";
+import { decode, type ExchangeSide, type ForeignAmount, type PostingRow, rolesOf, storedPosting } from "./postings";
 import { type Tag, tagsOfTransactions } from "./tags";
 import { CASH_COUNT_KIND, type CategoryKind, OPENING_BALANCE_KIND } from "./transaction-kinds";
+
+export type { ExchangeSide, ForeignAmount } from "./postings";
 
 type AccountRef = { id: number; name: string };
 
@@ -19,12 +21,6 @@ type TransactionBase = {
   updatedAt: string;
 };
 
-/**
- * 外幣交易的原幣金額和匯率；匯率是 null 表示還沒抓到，估算金額還沒算出來。
- * 從外幣帳戶付、不是估算的交易，rate 是換匯成本。
- */
-export type ForeignAmount = { currency: Currency; amount: number; rate: number | null };
-
 export type CategorizedTransaction = TransactionBase & {
   kind: CategoryKind;
   /** 正的台幣金額；支出或收入由 kind 區分。外幣交易還沒抓到匯率時是 null。 */
@@ -40,9 +36,6 @@ export type CategorizedTransaction = TransactionBase & {
   /** 從台幣銀行帳戶用電子支付付外幣時實際扣的台幣金額（和 amount 相同）；其他交易是 null。 */
   homeAmount: number | null;
 };
-
-/** 兌換一邊的金額，幣別是那個帳戶的幣別。 */
-export type ExchangeSide = { currency: Currency; amount: number };
 
 export type TransferTransaction = TransactionBase & {
   kind: "transfer";
@@ -85,7 +78,7 @@ export type EntryTransaction = CategorizedTransaction | TransferTransaction;
 
 export type Transaction = EntryTransaction | CashCountTransaction;
 
-type Row = {
+type Row = PostingRow & {
   id: string;
   kind: Transaction["kind"];
   date: string;
@@ -98,13 +91,6 @@ type Row = {
   created_at: string;
   updated_at: string;
   actual_amount: number | null;
-  account_id: number;
-  amount: number;
-  orig_currency: Currency | null;
-  orig_amount: number | null;
-  fx_rate: number | null;
-  is_estimate: number;
-  account_type: "asset" | "income" | "expense" | "equity";
   account_name: string;
   account_icon: string | null;
   account_color: string | null;
@@ -120,7 +106,7 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
       `SELECT t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.status, t.source, t.version,
               t.created_at, t.updated_at, t.actual_amount,
               p.account_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate,
-              a.type AS account_type, a.name AS account_name,
+              a.type AS account_type, a.currency AS account_currency, a.name AS account_name,
               a.icon AS account_icon, a.color AS account_color
        FROM transactions t
        JOIN postings p ON p.tx_id = t.id
@@ -141,6 +127,7 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
   return [...byId.values()].map((rows) => toTransaction(rows, tags.get(rows[0].id) ?? []));
 }
 
+/** 交易的分錄先由 codec 解碼成交易欄位，再補上名稱、圖示和標籤。 */
 function toTransaction(rows: Row[], tags: Tag[]): Transaction {
   const t = rows[0];
   const base = {
@@ -155,99 +142,59 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     createdAt: t.created_at,
     updatedAt: t.updated_at,
   };
-  if (t.kind === "transfer") {
-    // 外幣那一邊的台幣金額還沒算出來時是 0，所以依原幣金額分辨轉出和轉入。
-    const sign = (r: Row) => r.orig_amount ?? r.amount;
-    const to = rows.find((r) => r.account_type === "asset" && sign(r) > 0);
-    const from = rows.find((r) => r.account_type === "asset" && sign(r) < 0);
-    if (!to || !from) throw new Error(`轉帳 ${t.id} 的分錄不完整`);
-    if (from.orig_currency !== null && to.orig_currency !== null) {
+  const postings = rows.map(storedPosting);
+  const fields = decode(
+    { kind: t.kind, paymentMethod: t.payment_method, actualAmount: t.actual_amount },
+    { postings, roles: rolesOf(t.kind, postings) },
+  );
+  const rowOf = (id: number) => {
+    const row = rows.find((r) => r.account_id === id);
+    if (!row) throw new Error(`交易 ${t.id} 沒有帳戶 ${id} 的分錄`);
+    return row;
+  };
+  const account = (id: number): AccountRef => ({ id, name: rowOf(id).account_name });
+  const category = (id: number): CategorizedTransaction["category"] => {
+    const row = rowOf(id);
+    return { id, name: row.account_name, icon: row.account_icon, color: row.account_color };
+  };
+  switch (fields.kind) {
+    case "transfer":
       return {
         ...base,
-        kind: "transfer",
-        amount: Math.abs(to.amount),
-        fromAccount: { id: from.account_id, name: from.account_name },
-        toAccount: { id: to.account_id, name: to.account_name },
-        exchange: null,
-        foreign: { currency: to.orig_currency, amount: Math.abs(to.orig_amount ?? 0), rate: to.fx_rate },
-        fxGainLoss: null,
+        kind: fields.kind,
+        amount: fields.home,
+        fromAccount: account(fields.fromAccountId),
+        toAccount: account(fields.toAccountId),
+        exchange: fields.exchange,
+        foreign: fields.foreign,
+        fxGainLoss: fields.fxGainLoss && { amount: fields.fxGainLoss.amount, category: category(fields.fxGainLoss.categoryId) },
       };
-    }
-    // 換回台幣的兌換才有第三個分錄（匯兌損益），外幣那邊的換匯成本算出來之前，它的金額還不是真的。
-    const gainLoss = rows.find((r) => r.account_type === "expense");
-    const foreignSide = from.orig_currency !== null ? from : to.orig_currency !== null ? to : null;
-    const home = foreignSide === from ? to : from;
-    const side = (r: Row): ExchangeSide => ({
-      currency: r.orig_currency ?? HOME_CURRENCY,
-      amount: Math.abs(r.orig_amount ?? r.amount),
-    });
-    return {
-      ...base,
-      kind: "transfer",
-      amount: Math.abs(home.amount),
-      fromAccount: { id: from.account_id, name: from.account_name },
-      toAccount: { id: to.account_id, name: to.account_name },
-      exchange: foreignSide && {
-        from: side(from),
-        to: side(to),
-        rate: Math.abs(home.amount) / Math.abs(foreignSide.orig_amount ?? 1),
-      },
-      foreign: null,
-      fxGainLoss:
-        gainLoss && from.fx_rate !== null
-          ? {
-              amount: gainLoss.amount,
-              category: { id: gainLoss.account_id, name: gainLoss.account_name, icon: gainLoss.account_icon, color: gainLoss.account_color },
-            }
-          : null,
-    };
+    case CASH_COUNT_KIND:
+      return {
+        ...base,
+        kind: fields.kind,
+        amount: fields.home,
+        isEstimate: fields.isEstimate,
+        foreign: fields.foreign,
+        category: category(fields.categoryId),
+        account: account(fields.accountId),
+        actualAmount: fields.actualAmount,
+      };
+    case OPENING_BALANCE_KIND:
+      throw new Error(`期初餘額 ${t.id} 不在交易列表上`);
+    default:
+      return {
+        ...base,
+        kind: fields.kind,
+        amount: fields.home,
+        isEstimate: fields.isEstimate,
+        foreign: fields.foreign,
+        category: category(fields.categoryId),
+        paymentAccount: account(fields.paymentAccountId),
+        paymentMethod: fields.paymentMethod,
+        homeAmount: fields.homeAmount,
+      };
   }
-  // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類；現金盤點記在支出的系統小類。
-  const category = rows.find((r) => r.account_type === (t.kind === CASH_COUNT_KIND ? "expense" : t.kind));
-  const account = rows.find((r) => r.account_type === "asset");
-  if (!category || !account) throw new Error(`交易 ${t.id} 的分錄不完整`);
-  const categoryRef = {
-    id: category.account_id,
-    name: category.account_name,
-    icon: category.account_icon,
-    color: category.account_color,
-  };
-  if (t.kind === CASH_COUNT_KIND) {
-    const foreign: ForeignAmount | null =
-      category.orig_currency !== null && category.orig_amount !== null
-        ? { currency: category.orig_currency, amount: category.orig_amount, rate: category.fx_rate }
-        : null;
-    return {
-      ...base,
-      kind: t.kind,
-      // 差額有正有負，不取絕對值。
-      amount: foreign && foreign.rate === null ? null : category.amount,
-      isEstimate: category.is_estimate === 1,
-      foreign,
-      category: categoryRef,
-      account: { id: account.account_id, name: account.account_name },
-      actualAmount: t.actual_amount ?? 0,
-    };
-  }
-  const foreign: ForeignAmount | null =
-    category.orig_currency !== null && category.orig_amount !== null
-      ? { currency: category.orig_currency, amount: Math.abs(category.orig_amount), rate: category.fx_rate }
-      : null;
-  // 電子支付照實記的外幣付款只有小類那邊記原幣，台幣帳戶那邊是實際扣的台幣（paidPostings）；
-  // 估算的兩邊都記原幣，從外幣帳戶付的帳戶那邊也記原幣。
-  const actualHome = t.payment_method === "epay" && foreign !== null && account.orig_currency === null;
-  return {
-    ...base,
-    kind: t.kind,
-    // 收入記在收入小類上是負的。
-    amount: foreign && foreign.rate === null ? null : Math.abs(category.amount),
-    isEstimate: category.is_estimate === 1,
-    foreign,
-    category: categoryRef,
-    paymentAccount: { id: account.account_id, name: account.account_name },
-    paymentMethod: t.payment_method,
-    homeAmount: actualHome ? Math.abs(account.amount) : null,
-  };
 }
 
 /** 一筆沒有刪除的交易。 */
