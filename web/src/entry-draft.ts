@@ -9,7 +9,7 @@ import type {
   PaymentAccount, Source, SuggestedPayment, Tag, Transaction,
 } from "./api";
 import { type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, pressEntry, settle } from "./calculator";
-import { estimateCaption, exchangeRateCaption, formatAmount, fxGainLossCaption } from "./fx";
+import { estimateCaption, exchangeRateCaption, formatAmount, fxCostCaption, type FxCostValue, fxGainLossCaption } from "./fx";
 import { editedPreview } from "./queued";
 import type { Change } from "./sync/sync";
 import { CURRENCIES, type Currency, estimate, HOME_CURRENCY } from "../../worker/src/currency";
@@ -389,12 +389,10 @@ function activeSide(draft: Draft): Side {
 const showAmount = (shown: number | null, expr: string) =>
   shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${formatAmount(Math.abs(shown))}`;
 
-/** 外幣帳戶付款用的匯率和台幣金額（正的）：undefined 時還在讀，null 時讀不到；isEstimate 是改用市場匯率。 */
-type FxCostValue = { rate: number | null | undefined; isEstimate: boolean; homeAmount: number | null | undefined };
-
 /**
  * 外幣帳戶付款的匯率和台幣金額，和伺服器重算用同一條規則（fx-cost.ts 的 valueAtCost）：交易日之前的原幣餘額
- * 夠付時用換匯成本，不夠或還沒換匯時改用市場匯率估算。inflow 是錢流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）。
+ * 夠付時用換匯成本，剛好用完時是剩下的台幣成本，不夠或還沒換匯時改用市場匯率估算。cost 是 undefined 時
+ * 還在讀，null 時讀不到（離線）。inflow 是錢流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）：有換匯成本就用。
  */
 function fxCostValue(amount: number, cost: FxState | null | undefined, market: number | null | undefined, inflow: boolean): FxCostValue {
   if (cost === undefined) return { rate: undefined, isEstimate: false, homeAmount: undefined };
@@ -402,15 +400,6 @@ function fxCostValue(amount: number, cost: FxState | null | undefined, market: n
   const atCost = valueAtCost(inflow ? amount : -amount, cost);
   if (atCost) return { rate: atCost.rate, isEstimate: false, homeAmount: Math.abs(atCost.amount) };
   return { rate: market, isEstimate: true, homeAmount: market == null ? market : estimate(amount, market) };
-}
-
-/** 外幣帳戶付款時金額框下面那行：「≈ NT$2,504・換匯成本」；改用市場匯率時和刷卡一樣寫估算。 */
-function fxCostCaption(amount: number | null, value: FxCostValue): string {
-  if (amount === null) return "";
-  if (value.isEstimate) return estimateCaption(amount, value.rate);
-  if (value.homeAmount === undefined) return "≈ NT$…・換匯成本";
-  if (value.homeAmount === null) return "台幣金額存檔後算出";
-  return `≈ NT$${formatAmount(value.homeAmount)}・換匯成本`;
 }
 
 /** 兩個金額框裡的一個：兌換的付出和換到、電子支付付外幣的原幣和台幣。 */
