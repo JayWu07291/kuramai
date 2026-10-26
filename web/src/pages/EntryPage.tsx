@@ -645,7 +645,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const fxCostAccount = moved ? transfer?.fromAccountId : fxCostPriced ? paymentAccount?.id : undefined;
   const fxCostKey = `${fxCostAccount} ${date}`;
   const cost = fxCostPriced && fxCost?.key === fxCostKey ? fxCost.cost : undefined;
-  const fxValue = fxCostPriced && amount !== null ? fxCostValue(amount, cost, rate, moved || kind === "income") : null;
+  const inflow = moved || kind === "income";
+  const fxValue = fxCostPriced && amount !== null ? fxCostValue(amount, cost, rate, inflow) : null;
 
   // 外幣的匯率：換幣別或交易日時重新讀；讀不到（離線、服務掛了）時存檔後由伺服器補算。
   useEffect(() => {
