@@ -52,13 +52,11 @@ const spend = (accountId: number, amount: number, date = "2026-10-10") => async 
 
 const input = { date: "2026-10-20", dryRun: false, source: "web" as const };
 
-async function rejection(promise: Promise<unknown>): Promise<any> {
-  try {
-    await promise;
-  } catch (err) {
-    return err;
-  }
-  throw new Error("預期要失敗");
+/** 記一筆實際金額 actualAmount 的盤點，回傳它的 id 和目前版本。 */
+async function counted(accountId: number, actualAmount: number): Promise<{ id: string; version: number }> {
+  const { transactionId } = await countCash(env.DB, accountId, { ...input, actualAmount });
+  const tx: any = await (await api(`/transactions/${transactionId}`)).json();
+  return { id: transactionId!, version: tx.version };
 }
 
 describe("台幣現金盤點的帳上餘額 guard", () => {
@@ -85,26 +83,47 @@ describe("台幣現金盤點的帳上餘額 guard", () => {
 
   it("修改盤點時 guard 也排除這筆盤點自己：被搶先時重讀，修改後餘額等於實際金額", async () => {
     const account = await cashAccountWith(1000);
-    const created = await countCash(env.DB, account.id, { ...input, actualAmount: 900 });
-    const version = ((await (await api(`/transactions/${created.transactionId}`)).json()) as any).version;
+    const { id, version } = await counted(account.id, 900);
     const { db, meter } = racingDb(env.DB, spend(account.id, 50), 1);
 
-    const result = await recountCash(db, created.transactionId!, { ...input, actualAmount: 700, version });
+    const result = await recountCash(db, id, { ...input, actualAmount: 700, version });
 
     expect(meter.batches).toBe(2);
     expect(result).toMatchObject({ bookBalance: 950, difference: 250 });
     expect((await balanceOf(account.id)).balance).toBe(700);
   });
 
+  it("修改盤點時讀到的差額是 0 要刪掉、但被搶先：guard 擋下刪除，重讀後改成記差額", async () => {
+    const account = await cashAccountWith(1000);
+    const { id, version } = await counted(account.id, 900);
+    const { db, meter } = racingDb(env.DB, spend(account.id, 100), 1);
+
+    const result = await recountCash(db, id, { ...input, actualAmount: 1000, version });
+
+    expect(meter.batches).toBe(2);
+    expect(result).toMatchObject({ bookBalance: 900, difference: -100, transactionId: id });
+    expect((await balanceOf(account.id)).balance).toBe(1000);
+  });
+
   it("每次都被搶先、重試用完：回 503 BOOK_BALANCE_BUSY，訊息不提外幣帳戶", async () => {
     const account = await cashAccountWith(1000);
     const { db } = racingDb(env.DB, spend(account.id, 10), Infinity);
 
-    const err = await rejection(countCash(db, account.id, { ...input, actualAmount: 800 }));
+    const rejected = expect(countCash(db, account.id, { ...input, actualAmount: 800 })).rejects;
 
-    expect(err).toMatchObject({ status: 503, code: "BOOK_BALANCE_BUSY" });
-    expect(err.message).toContain("帳上餘額");
-    expect(err.message).not.toContain("外幣");
+    await rejected.toMatchObject({ status: 503, code: "BOOK_BALANCE_BUSY", message: expect.stringContaining("帳上餘額") });
+    await rejected.not.toThrow(/外幣/);
+  });
+
+  it("修改盤點每次都被搶先：同樣回 503 BOOK_BALANCE_BUSY", async () => {
+    const account = await cashAccountWith(1000);
+    const { id, version } = await counted(account.id, 900);
+    const { db } = racingDb(env.DB, spend(account.id, 10), Infinity);
+
+    await expect(recountCash(db, id, { ...input, actualAmount: 700, version })).rejects.toMatchObject({
+      status: 503,
+      code: "BOOK_BALANCE_BUSY",
+    });
   });
 });
 
@@ -115,9 +134,11 @@ describe("期初餘額的版本 guard 重試用完", () => {
       env.DB.prepare("UPDATE transactions SET version = version + 1 WHERE id = ?").bind(`opening-balance-${account.id}`).run();
     const { db } = racingDb(env.DB, bump, Infinity);
 
-    const err = await rejection(setOpeningBalance(db, account.id, { amount: 2000, origAmount: null, date: "2026-10-01", source: "web" }));
+    const rejected = expect(
+      setOpeningBalance(db, account.id, { amount: 2000, origAmount: null, date: "2026-10-01", source: "web" }),
+    ).rejects;
 
-    expect(err).toMatchObject({ status: 503, code: "TRANSACTION_BUSY" });
-    expect(err.message).not.toContain("外幣");
+    await rejected.toMatchObject({ status: 503, code: "TRANSACTION_BUSY" });
+    await rejected.not.toThrow(/外幣/);
   });
 });
