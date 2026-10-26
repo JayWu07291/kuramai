@@ -1,10 +1,11 @@
 import { defaultPayment, findPaymentAccount } from "./accounts";
 import type { AuditSnapshot } from "./audit";
 import { type Currency, estimate, HOME_CURRENCY } from "./currency";
+import { type AccountSummary, decimalsOf, type EntryAllowed, entryRule, type EntryRule, fitsDecimals } from "./entry-rules";
 import { ApiError, validationError } from "./errors";
 import { rateFor } from "./fx-rate";
 import { type LedgerHeader, type LedgerPosting, writeLedger } from "./ledger-write";
-import { allowedMethods, fitMethod, methodRule, PAYMENT_METHOD_LABELS, type PaymentMethod } from "./payment";
+import { fitMethod, type PaymentMethod } from "./payment";
 import { expensePostings, incomePostings, type Posting, transferPostings } from "./postings";
 import { assertTagsExist } from "./tags";
 import { CASH_COUNT_KIND, type CategoryKind, type Kind, type Source } from "./transaction-kinds";
@@ -130,40 +131,15 @@ function enteredAmount(tx: CategorizedTransaction): number {
 
 const homePostings = (postings: Posting[]): LedgerPosting[] => postings.map((p) => ({ ...p, foreign: null, isEstimate: false }));
 
-const foreignNotAllowed = (message: string) => new ApiError(400, "FOREIGN_CURRENCY_NOT_ALLOWED", message);
+/** 記帳規則（entry-rules.ts）說不能記時，原因代碼就是 API 的錯誤碼。 */
+function allowedOrThrow(rule: EntryRule): EntryAllowed {
+  if (!rule.ok) throw new ApiError(400, rule.code, rule.message);
+  return rule;
+}
 
-/**
- * 支出和收入的台幣金額怎麼來：台幣交易就是輸入的金額；從台幣銀行帳戶付或收外幣，依交易日匯率估算
- * （GLOSSARY「估算金額」），用電子支付付款時改成照實記（paidPostings）；記在外幣帳戶上，幣別固定是帳戶的幣別，
- * 依換匯成本計算。台幣現金帳戶只能記台幣。
- */
-async function currencyMode(
-  db: D1Database,
-  kind: CategoryKind,
-  accountId: number,
-  currency: Currency,
-): Promise<"home" | "estimate" | "fxCost"> {
-  const account = await findPaymentAccount(db, accountId, true);
-  if (!account) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "必須選擇一個沒有封存的付款帳戶");
-  if (account.currency !== HOME_CURRENCY) {
-    if (currency !== account.currency) {
-      throw new ApiError(
-        400,
-        "CURRENCY_LOCKED",
-        `付款帳戶是${account.name}，幣別固定為 ${account.currency}`,
-      );
-    }
-    return "fxCost";
-  }
-  if (currency === HOME_CURRENCY) return "home";
-  if (account.isCash) {
-    throw foreignNotAllowed(
-      kind === "income"
-        ? "台幣現金帳戶只能記台幣，外幣收入請存進外幣帳戶或台幣銀行帳戶"
-        : "外幣只能從台幣銀行帳戶刷卡、轉帳或電子支付，或用外幣帳戶付",
-    );
-  }
-  return "estimate";
+/** 台幣金額必須是整數；外幣金額最多兩位小數由欄位檢查負責。 */
+function assertDecimals(amount: number, decimals: number): void {
+  if (!fitsDecimals(amount, decimals)) throw validationError("台幣金額必須是整數");
 }
 
 /** 台幣銀行帳戶上外幣支出、收入的分錄：原幣金額依交易日匯率換算成台幣；抓不到匯率時台幣金額先記 0。 */
@@ -251,54 +227,41 @@ const usableAccount = (db: D1Database, id: number, original: Original) =>
   findPaymentAccount(db, id, original.accountIds.includes(id));
 
 /**
- * 轉帳的兩個帳戶：不同、都是沒有封存的付款帳戶。幣別不同時是兌換，其中一邊必須是台幣；
- * 同幣別的外幣帳戶之間可以轉帳（共用一個換匯成本），不同外幣之間不能直接轉帳或兌換。
+ * 轉帳的兩個帳戶：都是沒有封存的付款帳戶，組合由記帳規則檢查（不同帳戶；幣別不同時是兌換，其中一邊必須是台幣）。
  */
 async function transferAccounts(
   db: D1Database,
   fromId: number,
   toId: number,
   original: Original,
-): Promise<{ from: { id: number; currency: Currency }; to: { id: number; currency: Currency } }> {
-  if (fromId === toId) throw new ApiError(400, "SAME_ACCOUNT", "轉出和轉入不能是同一個帳戶");
+): Promise<{ from: AccountSummary; to: AccountSummary; rule: EntryAllowed }> {
   const [from, to] = await Promise.all([usableAccount(db, fromId, original), usableAccount(db, toId, original)]);
   if (!from || !to) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "轉出和轉入都必須是沒有封存的付款帳戶");
-  if (from.currency !== HOME_CURRENCY && to.currency !== HOME_CURRENCY && from.currency !== to.currency) {
-    throw new ApiError(
-      400,
-      "CURRENCY_MISMATCH",
-      `轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，不同外幣之間不能直接轉帳或兌換，請經過台幣帳戶`,
-    );
-  }
-  return { from: { id: from.id, currency: from.currency as Currency }, to: { id: to.id, currency: to.currency as Currency } };
+  return { from, to, rule: allowedOrThrow(entryRule({ kind: "transfer", from, to })) };
 }
 
 /**
- * 決定交易記在哪個付款帳戶、用什麼付款方式，並檢查兩者的組合。
- * 沒帶付款方式時用原本的付款方式，不合帳戶的規則時改用帳戶允許的第一個。
+ * 決定交易記在哪個付款帳戶、用什麼付款方式。沒帶付款方式時用原本的付款方式，不合帳戶的規則時改用帳戶允許的第一個；
+ * 帶了不合規則的付款方式由記帳規則擋下。
  */
 async function resolvePayment(
   db: D1Database,
   input: Pick<NewCategorized, "kind" | "paymentAccountId" | "paymentMethod">,
   original: Original,
-): Promise<{ accountId: number; method: PaymentMethod | null }> {
-  let account: { id: number; isCash: boolean } | null;
+): Promise<{ account: AccountSummary; method: PaymentMethod | null }> {
+  let account: AccountSummary | null;
   let fallback: PaymentMethod | null = original.method;
   if (input.paymentAccountId === null) {
     const d = await defaultPayment(db, input.kind);
-    account = { id: d.accountId, isCash: d.isCash };
+    account = await findPaymentAccount(db, d.accountId);
+    if (!account) throw new Error(`預設的付款帳戶 ${d.accountId} 讀不到`);
     fallback = d.method;
   } else {
     account = await usableAccount(db, input.paymentAccountId, original);
     if (!account) throw new ApiError(400, "INVALID_PAYMENT_ACCOUNT", "必須選擇一個沒有封存的付款帳戶");
   }
-  if (input.kind === "income") return { accountId: account.id, method: null };
-
-  const method = input.paymentMethod ?? fitMethod(account.isCash, fallback);
-  if (!allowedMethods(account.isCash).includes(method)) {
-    throw new ApiError(400, "INVALID_PAYMENT_METHOD", `${methodRule(account.isCash)}，不能用${PAYMENT_METHOD_LABELS[method]}`);
-  }
-  return { accountId: account.id, method };
+  if (input.kind === "income") return { account, method: null };
+  return { account, method: input.paymentMethod ?? fitMethod(account.isCash, fallback) };
 }
 
 /**
@@ -311,56 +274,60 @@ async function prepareWrite(
   original: Original,
 ): Promise<{ postings: LedgerPosting[]; method: PaymentMethod | null; after: AuditSnapshot }> {
   await assertTagsExist(db, fields.tagIds);
-  const integer = (v: number) => {
-    if (!Number.isSafeInteger(v)) throw validationError("台幣金額必須是整數");
-  };
   let postings: LedgerPosting[];
   let method: PaymentMethod | null = null;
   let after: AuditSnapshot;
   let fxAccounts: number[];
   if (fields.kind === "transfer") {
-    const { from, to } = await transferAccounts(db, fields.fromAccountId, fields.toAccountId, original);
+    const { from, to, rule } = await transferAccounts(db, fields.fromAccountId, fields.toAccountId, original);
     fxAccounts = [from, to].filter((a) => a.currency !== HOME_CURRENCY).map((a) => a.id);
-    if (from.currency === HOME_CURRENCY) integer(fields.amount);
-    if (from.currency === to.currency) {
+    assertDecimals(fields.amount, rule.decimals);
+    if (rule.second === null) {
       if (fields.toAmount !== null) throw validationError("幣別相同的轉帳沒有換到的金額");
       const moved = transferPostings(fields.fromAccountId, fields.toAccountId, fields.amount);
       postings =
-        from.currency === HOME_CURRENCY
+        rule.mode === "transfer"
           ? homePostings(moved)
           : // 同幣別外幣帳戶之間：金額是原幣，台幣金額由換匯成本重算填入，不是兌換，沒有匯兌損益。
             moved.map((p) => ({
               accountId: p.accountId,
               amount: 0,
-              foreign: { currency: from.currency, amount: p.amount, rate: null },
+              foreign: { currency: rule.currency, amount: p.amount, rate: null },
               isEstimate: false,
             }));
     } else {
       if (fields.toAmount === null) {
         throw validationError(`轉出帳戶是 ${from.currency}、轉入帳戶是 ${to.currency}，兌換要帶換到的金額`);
       }
-      if (to.currency === HOME_CURRENCY) integer(fields.toAmount);
-      postings = await exchangePostings(db, from, to, fields.amount, fields.toAmount);
+      assertDecimals(fields.toAmount, rule.second.decimals);
+      postings = await exchangePostings(
+        db,
+        { id: from.id, currency: rule.currency },
+        { id: to.id, currency: rule.second.currency },
+        fields.amount,
+        fields.toAmount,
+      );
     }
     after = transferSnapshot(fields);
   } else {
-    if (fields.currency === HOME_CURRENCY) integer(fields.amount);
+    assertDecimals(fields.amount, decimalsOf(fields.currency));
     await assertCategory(db, fields.kind, fields.categoryId, original);
     const payment = await resolvePayment(db, fields, original);
     method = payment.method;
-    const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, payment.accountId, fields.amount);
-    const mode = await currencyMode(db, fields.kind, payment.accountId, fields.currency);
-    fxAccounts = mode === "fxCost" ? [payment.accountId] : [];
-    const paid = mode === "estimate" && method === "epay";
+    const accountId = payment.account.id;
+    const rule = allowedOrThrow(entryRule({ kind: fields.kind, account: payment.account, method, currency: fields.currency }));
+    const entered = (fields.kind === "income" ? incomePostings : expensePostings)(fields.categoryId, accountId, fields.amount);
+    fxAccounts = rule.mode === "fxCost" ? [accountId] : [];
+    const paid = rule.mode === "paid";
     if (paid !== (fields.homeAmount !== null)) {
       throw validationError(
         paid ? "用電子支付付外幣時要帶 App 顯示的實際台幣金額" : "只有從台幣銀行帳戶用電子支付付外幣時才帶實際台幣金額",
       );
     }
     if (paid && fields.homeAmount !== null) {
-      postings = paidPostings(fields.categoryId, payment.accountId, { currency: fields.currency, amount: fields.amount }, fields.homeAmount);
-    } else if (mode === "home") postings = homePostings(entered);
-    else if (mode === "estimate") postings = await foreignPostings(db, entered, fields.currency, fields.date);
+      postings = paidPostings(fields.categoryId, accountId, { currency: fields.currency, amount: fields.amount }, fields.homeAmount);
+    } else if (rule.mode === "home") postings = homePostings(entered);
+    else if (rule.mode === "estimate") postings = await foreignPostings(db, entered, fields.currency, fields.date);
     else {
       // 台幣金額由換匯成本重算填入；小類那邊吸收差額。
       postings = entered.map((p) => ({
@@ -371,7 +338,7 @@ async function prepareWrite(
         plug: p.accountId === fields.categoryId,
       }));
     }
-    after = categorizedSnapshot({ ...fields, paymentAccountId: payment.accountId, paymentMethod: method });
+    after = categorizedSnapshot({ ...fields, paymentAccountId: accountId, paymentMethod: method });
   }
   for (const p of postings) p.fxLeg = fxAccounts.includes(p.accountId);
   return { postings, method, after };
