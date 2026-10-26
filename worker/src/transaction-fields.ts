@@ -20,8 +20,8 @@ const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶�
 const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，金額的幣別就是轉出和轉入帳戶的幣別";
 const KIND_CHANGED = "轉帳不能改成支出或收入，支出和收入也不能改成轉帳";
 
-/** 新增時沒帶必填欄位：訊息和 validation.ts 檢查型別時的訊息相同。 */
-const REQUIRED = {
+/** 新增時沒帶必填欄位的訊息。validation.ts 檢查這些欄位的型別時也用同一則，沒帶和帶錯回一樣的訊息。 */
+export const REQUIRED = {
   kind: "種類只有支出（expense）、收入（income）、轉帳（transfer）",
   date: "交易日必須是 YYYY-MM-DD 格式的日期",
   item: "品項必須是字串",
