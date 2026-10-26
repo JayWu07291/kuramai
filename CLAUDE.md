@@ -19,6 +19,8 @@ A PR is one coherent change set. One issue is one PR, its steps kept as separate
 ## UI design
 Before changing any screen under `web/`, read `docs/agents/ui-changes.md`: the "ledger paper" (帳本紙) design system, the browser check at 402×874, and when the design system or the audit needs updating.
 
+Before changing sign-in, the service worker, or the API client, read `docs/agents/production-checks.md`: what the local preview cannot show and how to check it after deploying.
+
 ## Agent skills
 
 ### Issue tracker
