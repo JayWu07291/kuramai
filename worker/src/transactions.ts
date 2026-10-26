@@ -10,11 +10,9 @@ import { type LedgerHeader, writeLedger } from "./ledger-write";
 import { fitMethod, type PaymentMethod } from "./payment";
 import { encode, type Encoded } from "./postings";
 import { assertTagsExist } from "./tags";
+import { type Fields, resolveFields } from "./transaction-fields";
 import { CASH_COUNT_KIND, type CategoryKind, type Kind, type Source } from "./transaction-kinds";
-import {
-  type CategorizedTransaction, type EntryTransaction, getTransaction, requireTransaction,
-  type Transaction, type TransferTransaction, VersionConflict,
-} from "./transaction-read";
+import { getTransaction, requireTransaction, type Transaction, VersionConflict } from "./transaction-read";
 
 // web 從這裡拿交易的型別。
 export type { CategoryKind, Kind, Source } from "./transaction-kinds";
@@ -69,23 +67,6 @@ export type TransactionFields = Omit<NewCategorized, "id" | "source" | "kind"> &
 
 /** 修改交易：version 是用戶端看到的版本；只帶要改的欄位。 */
 export type TransactionPatch = Partial<TransactionFields> & { version: number; source: Source };
-
-export const TRANSFER_HAS_NO_CATEGORY = "轉帳沒有小類、付款帳戶、付款方式和實際台幣金額，請改用轉出和轉入帳戶";
-export const CATEGORIZED_HAS_NO_TRANSFER = "支出和收入沒有轉出、轉入帳戶和換到的金額";
-export const TRANSFER_HAS_NO_CURRENCY = "轉帳沒有幣別，金額的幣別就是轉出和轉入帳戶的幣別";
-
-/** 寫入一筆交易需要的完整欄位（新增時的請求、修改時合併後的結果）。 */
-type Fields = Omit<NewCategorized, "id" | "source"> | Omit<NewTransfer, "id" | "source">;
-
-/** 轉帳輸入的金額：轉出帳戶的幣別，同幣別外幣帳戶之間是原幣金額，兌換是付出的金額。 */
-const transferAmount = (tx: TransferTransaction) => tx.foreign?.amount ?? tx.exchange?.from.amount ?? tx.amount;
-
-/** 使用者輸入的金額：外幣交易是原幣金額，台幣交易是台幣金額。 */
-function enteredAmount(tx: CategorizedTransaction): number {
-  if (tx.foreign) return tx.foreign.amount;
-  if (tx.amount === null) throw new Error(`台幣交易 ${tx.id} 沒有金額`);
-  return tx.amount;
-}
 
 /** 記帳規則（entry-rules.ts）說不能記時，原因代碼就是 API 的錯誤碼。 */
 const ruleError = ({ code, message }: EntryProblem) => new ApiError(400, code, message);
@@ -235,67 +216,6 @@ const headerOf = (fields: Fields, method: PaymentMethod | null): LedgerHeader =>
   tagIds: fields.tagIds,
 });
 
-/** 修改後的完整欄位：沒帶的欄位維持原本的值。轉帳和支出、收入之間不能互換。 */
-function patchedFields(current: EntryTransaction, patch: TransactionPatch): Fields {
-  const kind = patch.kind ?? current.kind;
-  const kindChanged = () => validationError("轉帳不能改成支出或收入，支出和收入也不能改成轉帳");
-  const common = {
-    date: patch.date ?? current.date,
-    item: patch.item ?? current.item,
-    note: patch.note !== undefined ? patch.note : current.note,
-    tagIds: patch.tagIds ?? current.tags.map((t) => t.id),
-  };
-  if (current.kind === "transfer") {
-    if (kind !== "transfer") throw kindChanged();
-    if (
-      patch.categoryId !== undefined || patch.paymentAccountId !== undefined || patch.paymentMethod !== undefined ||
-      patch.homeAmount !== undefined
-    ) {
-      throw validationError(TRANSFER_HAS_NO_CATEGORY);
-    }
-    if (patch.currency !== undefined) throw validationError(TRANSFER_HAS_NO_CURRENCY);
-    const fromAccountId = patch.fromAccountId ?? current.fromAccount.id;
-    const toAccountId = patch.toAccountId ?? current.toAccount.id;
-    // 換了帳戶時，原本換到的金額可能是另一個幣別的數字，不沿用。
-    const sameAccounts = fromAccountId === current.fromAccount.id && toAccountId === current.toAccount.id;
-    return {
-      kind: "transfer",
-      ...common,
-      amount: patch.amount ?? transferAmount(current),
-      fromAccountId,
-      toAccountId,
-      toAmount: patch.toAmount !== undefined ? patch.toAmount : sameAccounts ? (current.exchange?.to.amount ?? null) : null,
-    };
-  }
-  if (kind === "transfer") throw kindChanged();
-  if (patch.fromAccountId !== undefined || patch.toAccountId !== undefined || patch.toAmount !== undefined) {
-    throw validationError(CATEGORIZED_HAS_NO_TRANSFER);
-  }
-  if (kind === "income" && patch.paymentMethod != null) throw validationError("收入沒有付款方式");
-  const currency = patch.currency ?? current.foreign?.currency ?? HOME_CURRENCY;
-  // 原本的金額是另一個幣別的數字，換幣別時沿用會把日圓 180 當成台幣 180。
-  if (currency !== (current.foreign?.currency ?? HOME_CURRENCY) && patch.amount === undefined) {
-    throw validationError("換幣別時要一起帶金額");
-  }
-  const paymentAccountId = patch.paymentAccountId ?? current.paymentAccount.id;
-  // 電子支付付外幣的實際台幣金額：幣別、付款帳戶和付款方式都沒換時沿用，換了就要重新帶。
-  const keepsPaid =
-    currency === current.foreign?.currency &&
-    paymentAccountId === current.paymentAccount.id &&
-    (patch.paymentMethod ?? current.paymentMethod) === "epay";
-  return {
-    kind,
-    ...common,
-    // 外幣交易沒帶金額時沿用原幣金額。
-    amount: patch.amount ?? enteredAmount(current),
-    currency,
-    categoryId: patch.categoryId ?? current.category.id,
-    paymentAccountId,
-    paymentMethod: patch.paymentMethod ?? null,
-    homeAmount: patch.homeAmount !== undefined ? patch.homeAmount : keepsPaid ? current.homeAmount : null,
-  };
-}
-
 /**
  * 新增一筆交易。id 是用戶端產生的冪等鍵：同一個 id 重送時，
  * 回傳已存在的那一筆（created = false），不會新增第二筆。
@@ -337,7 +257,8 @@ export async function updateTransaction(db: D1Database, id: string, patch: Trans
       throw new ApiError(400, "NOT_EDITABLE", "現金盤點要改錢包的實際金額，差額由系統重算");
     }
     if (current.version !== patch.version) throw new VersionConflict(current);
-    const next = patchedFields(current, patch);
+    const { version: _version, source: _source, ...provided } = patch;
+    const next = resolveFields(provided, current);
     const { entry, method } = await prepareWrite(db, next, originalOf(current));
     return {
       op: "update",
