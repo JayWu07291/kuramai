@@ -111,8 +111,20 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* 像原生 App：畫面上的文字不能選取，iOS 長按也不跳出拷貝、查詢的選單（#78）。 */
   body {
     @apply bg-background text-foreground;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* 輸入框照常可以選取、複製、貼上。要明確改回：舊版 iOS 在 body 設 none 時，輸入框會打不了字。 */
+  input,
+  textarea,
+  [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 }
 
