@@ -9,7 +9,7 @@ import type { Navigate } from "../App";
 import {
   type Bootstrap, type Category, type CategoryKind, createTag, type Currency, deviceSource, fetchBootstrap, fetchFxCost, fetchFxRate,
   fetchSuggestions, type FxState, type ItemSuggestion, type Kind, type ManagedCategory, type NewTransaction, type PaymentAccount,
-  setItemHidden, type Suggestions, type Tag, type Transaction,
+  setItemHidden, type Suggestions, type Tag, type EntryTransaction, type Transaction,
 } from "../api";
 import {
   type CalcKey, dropTrailingOperator, type Entry, entryAmount, hasOperator, OPERATORS, pressEntry, settle,
@@ -18,7 +18,7 @@ import {
   categoryChoices, choosePayment, defaultPayment, defaultTransfer, editEntry, entersHomeAmount, epaysFromHome, exchangeCurrencies,
   initialEntry, type Payment, paymentLabel, suggestedPayment, type Transfer, transferCurrency, transferProblem,
 } from "../entry-params";
-import { formatDate, formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
+import { formatDay, parseDate, shiftDay, toDateString, today } from "../dates";
 import {
   type CurrencyLock, currencyLock, estimateCaption, exchangeRateCaption, formatAmount, fxCostCaption, fxCostValue,
 } from "../fx";
@@ -28,12 +28,9 @@ import { editedPreview, previewOf } from "../queued";
 import { CURRENCIES, HOME_CURRENCY } from "../../../worker/src/currency";
 import { allowedMethods, methodRule, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "../../../worker/src/payment";
 import { CategorySheet } from "@/components/category-sheet";
+import { DeleteDialog } from "@/components/delete-dialog";
 import { ChoiceToggle, PaperInput, Sheet, TOP_CORNERS } from "@/components/paper";
 import { SquircleRing, useSquircle } from "@/components/squircle";
-import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -460,38 +457,6 @@ function ItemsSheet({ open, onClose, items, selected, onPick, onHiddenChange }: 
   );
 }
 
-/** 刪除前的確認：白紙卡片、平滑圓角；只有「刪除」用朱紅，而且一定有文字。 */
-function DeleteDialog({ open, onOpenChange, tx, deleting, onConfirm }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  tx: Transaction;
-  deleting: boolean;
-  onConfirm: () => void;
-}) {
-  const sq = useSquircle<HTMLDivElement>(18);
-  const button = "h-11 rounded-[12px] text-base font-semibold";
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent ref={sq.ref} style={sq.style} size="sm" className="rounded-[18px] bg-card ring-0">
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-base font-semibold">刪除這筆交易？</AlertDialogTitle>
-          <AlertDialogDescription>
-            {formatDate(tx.date)} {tx.kind === "transfer" ? `${tx.fromAccount.name} → ${tx.toAccount.name}` : tx.item}{" "}
-            {tx.foreign
-              ? `${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}`
-              : formatAmount(tx.amount ?? 0)}
-            ，刪除後不會出現在列表和月份彙總裡。
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className="border-t-0 bg-transparent">
-          <AlertDialogCancel variant="secondary" className={button}>取消</AlertDialogCancel>
-          <Button variant="destructive" className={button} disabled={deleting} onClick={onConfirm}>刪除</Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 /** 金額框的數字：還沒輸入時是「0」，算式中途算不出來時是「…」，負號用「−」。 */
 const showAmount = (shown: number | null, expr: string) =>
   shown === null ? (expr ? "…" : "0") : `${shown < 0 ? "−" : ""}${formatAmount(Math.abs(shown))}`;
@@ -522,7 +487,7 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 編輯中的交易（伺服器上的版本）；新增時是 null。 */
-  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [editing, setEditing] = useState<EntryTransaction | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const panel = useSquircle<HTMLElement>(TOP_CORNERS);
   const dateBar = useSquircle<HTMLDivElement>(14);
@@ -543,6 +508,8 @@ export function EntryPage({ navigate, editId }: { navigate: Navigate; editId?: s
       });
       Promise.all([bootstrapped, loadTransaction(editId, fallback)])
         .then(([b, tx]) => {
+          // 現金盤點改的是實際金額，在首頁點開盤點面板改，不用記帳頁。
+          if (tx.kind === "cash_count") throw new Error("現金盤點請從首頁點開修改");
           const init = editEntry(tx, b);
           setEditing(tx);
           setCategoryId(init.categoryId);

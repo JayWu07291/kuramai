@@ -11,7 +11,9 @@ import { formatAmount } from "../fx";
 import { CategoryIcon, TransferIcon } from "../icons";
 import { sync, usePendingChanges } from "../offline";
 import { type MonthData, withQueued } from "../queued";
+import { HOME_CURRENCY } from "../../../worker/src/currency";
 import { BalanceDonut } from "@/components/balance-donut";
+import { type CashCountTarget, CashCountSheet } from "@/components/cash-count-sheet";
 import { PaperCard } from "@/components/paper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,9 +49,12 @@ function useBalanceHidden() {
 /** 帶正負號的金額：「−1,234」「+1,234」，0 不加符號。 */
 const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.abs(n).toLocaleString()}`;
 
-/** 收入是正的、支出是負的；轉帳不是收入也不是支出，還沒估算出來的外幣交易也一樣，都算 0。 */
+/**
+ * 收入是正的、支出是負的；轉帳不是收入也不是支出，還沒估算出來的外幣交易也一樣，都算 0。
+ * 現金盤點記的是支出，錢包比帳上多時差額是負的，這裡就變成正的。
+ */
 const signedAmount = (tx: Transaction) =>
-  tx.kind === "income" ? (tx.amount ?? 0) : tx.kind === "expense" ? -(tx.amount ?? 0) : 0;
+  tx.kind === "income" ? (tx.amount ?? 0) : tx.kind === "transfer" ? 0 : -(tx.amount ?? 0);
 
 /** 當天合計：當天的收入減支出，不含轉帳。 */
 const dayTotal = (txs: Transaction[]) => txs.reduce((sum, tx) => sum + signedAmount(tx), 0);
@@ -112,6 +117,9 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
   const [month, setMonth] = useState(() => monthOf(today()));
   const [data, setData] = useState<MonthData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [counting, setCounting] = useState<CashCountTarget | null>(null);
+  /** 修改或刪除現金盤點後加一，重新載入這個月。 */
+  const [reloads, setReloads] = useState(0);
   const pending = usePendingChanges();
 
   // 先顯示上次載入過的快取（離線時也看得到），再向 API 更新。outbox 有增減（送出了一筆）也重新載入。
@@ -136,7 +144,18 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
     return () => {
       current = false;
     };
-  }, [month, pending]);
+  }, [month, pending, reloads]);
+
+  const open = (tx: Transaction) => {
+    // 現金盤點改的是實際金額，要即時算帳上餘額，所以在這裡打開盤點面板，而且要連線。
+    if (tx.kind === "cash_count") {
+      if (!navigator.onLine) return toast("現金盤點要連線才能修改");
+      return setCounting({ account: { ...tx.account, currency: tx.foreign?.currency ?? HOME_CURRENCY }, editing: tx });
+    }
+    // 排隊中的新增伺服器上還沒有，進編輯頁會讀不到。帶著這一筆過去，離線時編輯頁用它。
+    if (pending.some((c) => c.type === "create" && c.id === tx.id)) return toast("這筆還在等待送出，送出後才能修改");
+    navigate(`/transactions/${tx.id}`, { transaction: tx });
+  };
 
   // 還沒載入完的月份不顯示上個月份的資料。
   const shown = data?.summary.month === month ? data : null;
@@ -201,12 +220,7 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                 <button
                   type="button"
                   className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-3 text-left active:bg-muted"
-                  onClick={() =>
-                    // 排隊中的新增伺服器上還沒有，進編輯頁會讀不到。帶著這一筆過去，離線時編輯頁用它。
-                    pending.some((c) => c.type === "create" && c.id === tx.id)
-                      ? toast("這筆還在等待送出，送出後才能修改")
-                      : navigate(`/transactions/${tx.id}`, { transaction: tx })
-                  }
+                  onClick={() => open(tx)}
                 >
                   {tx.kind === "transfer" ? (
                     <TransferIcon />
@@ -259,6 +273,8 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
       >
         <RiAddLine className="size-7" />
       </Button>
+
+      <CashCountSheet target={counting} onClose={() => setCounting(null)} onSaved={() => setReloads((n) => n + 1)} />
     </main>
   );
 }

@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import { requireAccess, sameSitePath } from "./access";
 import { loadBootstrap } from "./accounts";
-import { countCash } from "./cash-count";
+import { countCash, recountCash } from "./cash-count";
 import { categoryKind, createCategory, deleteAccount, fixedGroup, listCategories, updateCategory } from "./categories";
 import type { Currency } from "./currency";
 import type { Bindings } from "./env";
@@ -19,7 +19,7 @@ import {
 } from "./transactions";
 import {
   parseAccountId, parseAccountPatch, parseCashCount, parseCategoryPatch, parseFxCostQuery, parseFxQuery, parseItemPreference, parseMonth, parseNewAccount, parseNewTag,
-  parseNewTransaction, parseOpeningBalance, parsePaymentAccountPatch, parseSuggestionQuery, parseTransactionDelete,
+  parseNewTransaction, parseOpeningBalance, parsePaymentAccountPatch, parseRecount, parseSuggestionQuery, parseTransactionDelete,
   parseTransactionPatch,
 } from "./validation";
 
@@ -148,6 +148,12 @@ const app = new Hono<{ Bindings: Bindings }>()
     "/transactions/:id",
     validator("json", (body) => parseTransactionPatch(body)),
     async (c) => c.json(await updateTransaction(c.env.DB, c.req.param("id"), c.req.valid("json"))),
+  )
+  // 修改現金盤點：改實際金額和盤點日，dryRun 只預覽；重算出的差額是 0 時刪除這筆盤點。
+  .put(
+    "/transactions/:id/cash-count",
+    validator("json", (body) => parseRecount(body)),
+    async (c) => c.json(await recountCash(c.env.DB, c.req.param("id"), c.req.valid("json"))),
   )
   .delete(
     "/transactions/:id",

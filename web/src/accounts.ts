@@ -50,14 +50,15 @@ export function parseCashAmount(text: string, decimals: 0 | 2 = 0): number | nul
 /**
  * 現金盤點面板固定那一行的說明。difference 是帳上餘額 − 實際金額（台幣帳戶就是記成未記錄的現金支出的金額），
  * 還沒預覽時是 null。外幣現金帳戶的 difference 是原幣，記入的是依換匯成本換算的 homeDifference，
- * 換算不出來（抓不到市場匯率）時是 null。
+ * 換算不出來（抓不到市場匯率）時是 null。修改盤點（editing）時差額變成 0，記入會刪掉那筆盤點，要先說。
  */
 export function cashCountHint(
   difference: number | null,
   foreign?: { currency: string; homeDifference: number | null },
+  editing = false,
 ): string {
   if (difference === null) return "輸入錢包裡的現金，先看差額再記入";
-  if (difference === 0) return "錢包和帳上一樣，不用記入";
+  if (difference === 0) return editing ? "錢包和帳上一樣，記入後刪除這筆盤點" : "錢包和帳上一樣，不用記入";
   const gap = `${formatAmount(Math.abs(difference))}${foreign ? ` ${foreign.currency}` : ""}`;
   const compared = `錢包比帳上${difference > 0 ? "少" : "多"} ${gap}`;
   const home = foreign ? foreign.homeDifference : difference;

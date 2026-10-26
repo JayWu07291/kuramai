@@ -16,8 +16,8 @@ export type CategoryKind = "expense" | "income";
 export const OPENING_BALANCE_KIND = "opening_balance";
 
 /**
- * 現金盤點交易的 kind：差額記在「未記錄的現金支出」，計入月支出，但不是使用者記的支出，
- * 不出現在交易列表，也不能從交易的 API 修改或刪除。
+ * 現金盤點交易的 kind：差額記在「未記錄的現金支出」，計入月支出，但不是使用者記的支出。
+ * 出現在交易列表上，可以刪除；修改時改的是實際金額（cash-count.ts 的 recountCash），不能用一般交易的 PATCH。
  */
 export const CASH_COUNT_KIND = "cash_count";
 
@@ -132,11 +132,29 @@ export type TransferTransaction = TransactionBase & {
   foreign: ForeignAmount | null;
 };
 
-export type Transaction = CategorizedTransaction | TransferTransaction;
+/** 現金盤點（GLOSSARY「現金盤點」）：現金帳戶 −差額、「未記錄的現金支出」+差額。 */
+export type CashCountTransaction = TransactionBase & {
+  kind: typeof CASH_COUNT_KIND;
+  /** 記成「未記錄的現金支出」的台幣金額，錢包比帳上多時是負的；外幣現金還沒抓到匯率時是 null。 */
+  amount: number | null;
+  isEstimate: boolean;
+  /** 外幣現金帳戶的差額，原幣金額和 amount 同號；台幣現金帳戶是 null。 */
+  foreign: ForeignAmount | null;
+  category: CategorizedTransaction["category"];
+  /** 盤點的現金帳戶。 */
+  account: AccountRef;
+  /** 盤點時輸入的錢包實際金額，幣別是帳戶的幣別。 */
+  actualAmount: number;
+};
+
+/** 使用者記的交易：可以用 PATCH 修改的那些。 */
+export type EntryTransaction = CategorizedTransaction | TransferTransaction;
+
+export type Transaction = EntryTransaction | CashCountTransaction;
 
 type Row = {
   id: string;
-  kind: Kind;
+  kind: Transaction["kind"];
   date: string;
   item: string;
   note: string | null;
@@ -146,6 +164,7 @@ type Row = {
   version: number;
   created_at: string;
   updated_at: string;
+  actual_amount: number | null;
   account_id: number;
   amount: number;
   orig_currency: Currency | null;
@@ -160,20 +179,20 @@ type Row = {
 
 /**
  * 依條件讀出交易（含分錄和標籤），排序為交易日由新到舊、同一天依建立時間由新到舊。
- * 期初餘額和現金盤點交易不是支出、收入或轉帳，不列出，也不能從交易的 API 修改或刪除。
+ * 期初餘額不是支出、收入或轉帳，不列出，也不能從交易的 API 修改或刪除。
  */
 async function queryTransactions(db: D1Database, where: string, ...binds: unknown[]): Promise<Transaction[]> {
   const { results } = await db
     .prepare(
       `SELECT t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.status, t.source, t.version,
-              t.created_at, t.updated_at,
+              t.created_at, t.updated_at, t.actual_amount,
               p.account_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate,
               a.type AS account_type, a.name AS account_name,
               a.icon AS account_icon, a.color AS account_color
        FROM transactions t
        JOIN postings p ON p.tx_id = t.id
        JOIN accounts a ON a.id = p.account_id
-       WHERE t.deleted_at IS NULL AND t.kind NOT IN ('${OPENING_BALANCE_KIND}', '${CASH_COUNT_KIND}') AND ${where}
+       WHERE t.deleted_at IS NULL AND t.kind != '${OPENING_BALANCE_KIND}' AND ${where}
        ORDER BY t.date DESC, t.created_at DESC, t.id, p.id`,
     )
     .bind(...binds)
@@ -240,10 +259,33 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
       foreign: null,
     };
   }
-  // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類。
-  const category = rows.find((r) => r.account_type === t.kind);
+  // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類；現金盤點記在支出的系統小類。
+  const category = rows.find((r) => r.account_type === (t.kind === CASH_COUNT_KIND ? "expense" : t.kind));
   const account = rows.find((r) => r.account_type === "asset");
   if (!category || !account) throw new Error(`交易 ${t.id} 的分錄不完整`);
+  const categoryRef = {
+    id: category.account_id,
+    name: category.account_name,
+    icon: category.account_icon,
+    color: category.account_color,
+  };
+  if (t.kind === CASH_COUNT_KIND) {
+    const foreign: ForeignAmount | null =
+      category.orig_currency !== null && category.orig_amount !== null
+        ? { currency: category.orig_currency, amount: category.orig_amount, rate: category.fx_rate }
+        : null;
+    return {
+      ...base,
+      kind: t.kind,
+      // 差額有正有負，不取絕對值。
+      amount: foreign && foreign.rate === null ? null : category.amount,
+      isEstimate: category.is_estimate === 1,
+      foreign,
+      category: categoryRef,
+      account: { id: account.account_id, name: account.account_name },
+      actualAmount: t.actual_amount ?? 0,
+    };
+  }
   const foreign: ForeignAmount | null =
     category.orig_currency !== null && category.orig_amount !== null
       ? { currency: category.orig_currency, amount: Math.abs(category.orig_amount), rate: category.fx_rate }
@@ -258,12 +300,7 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
     amount: foreign && foreign.rate === null ? null : Math.abs(category.amount),
     isEstimate: category.is_estimate === 1,
     foreign,
-    category: {
-      id: category.account_id,
-      name: category.account_name,
-      icon: category.account_icon,
-      color: category.account_color,
-    },
+    category: categoryRef,
     paymentAccount: { id: account.account_id, name: account.account_name },
     paymentMethod: t.payment_method,
     homeAmount: actualHome ? Math.abs(account.amount) : null,
@@ -301,7 +338,7 @@ export class VersionConflict extends ApiError {
  * 擋住讀完版本到寫入之間被別的請求改掉的情況。SQLite 只能在 trigger 裡 RAISE，
  * 所以用 json() 解析 UUID 失敗來中止；參數取自那一列，SQLite 不會提前算。
  */
-function guardVersion(db: D1Database, id: string, version: number): D1PreparedStatement {
+export function guardVersion(db: D1Database, id: string, version: number): D1PreparedStatement {
   return db
     .prepare(
       `SELECT CASE WHEN version = ?2 AND deleted_at IS NULL THEN 1 ELSE json(id) END
@@ -340,7 +377,7 @@ function transferSnapshot(fields: Omit<NewTransfer, "id" | "source">): AuditSnap
   return snapshot(toAmount === null ? rest : { ...rest, toAmount });
 }
 
-function snapshotOf(tx: Transaction): AuditSnapshot {
+function snapshotOf(tx: EntryTransaction): AuditSnapshot {
   const common = { date: tx.date, item: tx.item, note: tx.note };
   const tagIds = tx.tags.map((t) => t.id);
   if (tx.kind === "transfer") {
@@ -719,7 +756,7 @@ async function prepareWrite(db: D1Database, fields: Fields, ctx: WriteContext): 
 }
 
 /** 修改後的完整欄位：沒帶的欄位維持原本的值。轉帳和支出、收入之間不能互換。 */
-function patchedFields(current: Transaction, patch: TransactionPatch): Fields {
+function patchedFields(current: EntryTransaction, patch: TransactionPatch): Fields {
   const kind = patch.kind ?? current.kind;
   const kindChanged = () => validationError("轉帳不能改成支出或收入，支出和收入也不能改成轉帳");
   const common = {
@@ -832,7 +869,13 @@ export async function createTransaction(
  * guard 讓 batch 失敗後決定怎麼辦：交易已刪除或版本不符時回報 404 或 409；版本沒變表示是換匯成本重算的
  * guard 擋下的，次數還沒用完就回傳 null，讓呼叫的地方重讀再寫。
  */
-async function afterGuardFailure(db: D1Database, id: string, version: number, err: unknown, attempt: number): Promise<unknown> {
+export async function afterGuardFailure(
+  db: D1Database,
+  id: string,
+  version: number,
+  err: unknown,
+  attempt: number,
+): Promise<unknown> {
   if (!isGuardFailure(err)) return err;
   const current = await getTransaction(db, id);
   if (!current) return notFound();
@@ -844,7 +887,9 @@ async function afterGuardFailure(db: D1Database, id: string, version: number, er
 const originalOf = (current: Transaction): Original =>
   current.kind === "transfer"
     ? { method: null, accountIds: [current.fromAccount.id, current.toAccount.id] }
-    : { method: current.paymentMethod, accountIds: [current.paymentAccount.id, current.category.id] };
+    : current.kind === CASH_COUNT_KIND
+      ? { method: null, accountIds: [current.account.id, current.category.id] }
+      : { method: current.paymentMethod, accountIds: [current.paymentAccount.id, current.category.id] };
 
 /**
  * 修改交易：沒帶的欄位維持原本的值，分錄和標籤整組換掉。月份彙總先扣掉原本的分錄（原本交易日的月份），
@@ -853,6 +898,9 @@ const originalOf = (current: Transaction): Original =>
 export async function updateTransaction(db: D1Database, id: string, patch: TransactionPatch): Promise<Transaction> {
   for (let attempt = 1; ; attempt++) {
     const current = await requireTransaction(db, id);
+    if (current.kind === CASH_COUNT_KIND) {
+      throw new ApiError(400, "NOT_EDITABLE", "現金盤點要改錢包的實際金額，差額由系統重算");
+    }
     if (current.version !== patch.version) throw new VersionConflict(current);
 
     const next = patchedFields(current, patch);
