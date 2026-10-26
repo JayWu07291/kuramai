@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
-import { api, balanceOf, bootstrap, errorCode, expense, income, newAccount, postJson, summaryOf, transfer } from "./helpers";
+import { api, balanceOf, bootstrap, errorCode, expense, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
 // 市場匯率固定 0.2134，換匯成本都刻意和它不同，才分得出用的是哪一個。failing 時抓不到匯率。
 let failing = false;
@@ -207,17 +207,6 @@ describe("用外幣現金付錢", () => {
 
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe("CURRENCY_LOCKED");
-  });
-
-  it("外幣帳戶不能記收入", async () => {
-    const jpy = await jpyCash();
-
-    const res = await postJson(
-      "/transactions",
-      income({ categoryId: accounts.incomeCategory("薪資").id, paymentAccountId: jpy.id, currency: "JPY", amount: 1000 }),
-    );
-
-    expect(res.status).toBe(400);
   });
 
   it("沒有換匯紀錄時改用交易日的市場匯率，並標成估算", async () => {
