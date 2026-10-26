@@ -29,13 +29,16 @@ export type LedgerHeader = {
   tagIds?: number[];
 };
 
+/** 寫入後的稽核快照；要用到換匯成本算出的金額時（外幣現金盤點的台幣差額），傳一個收到算完的分錄的函式。 */
+type AfterSnapshot = AuditSnapshot | ((postings: LedgerPosting[]) => AuditSnapshot);
+
 /**
  * 這次的寫入。修改和刪除的 version 是寫入前讀到的版本：versionFrom 是 "client" 時是用戶端看到的版本，
  * 不符時回 409；"request" 時是同一個請求剛讀到的（期初餘額的 API 不帶版本），不符時重讀再寫。
  * 稽核快照的形狀由呼叫的地方決定（各自的 snapshotOf）。
  */
 export type LedgerWrite = { txId: string; source: Source } & (
-  | { op: "create"; header: LedgerHeader; postings: LedgerPosting[]; after: AuditSnapshot }
+  | { op: "create"; header: LedgerHeader; postings: LedgerPosting[]; after: AfterSnapshot }
   | {
       op: "update";
       version: number;
@@ -43,7 +46,7 @@ export type LedgerWrite = { txId: string; source: Source } & (
       header: LedgerHeader;
       postings: LedgerPosting[];
       before: AuditSnapshot;
-      after: AuditSnapshot;
+      after: AfterSnapshot;
     }
   | { op: "delete"; version: number }
 );
@@ -81,7 +84,7 @@ export async function writeLedger(
         ...headerStatements(db, write, now),
         ...insertPostings(db, write.txId, postings),
         ...(write.op === "delete" ? [] : addToMonthlySummary(db, write.header.date, postings)),
-        ...auditStatements(db, write, now),
+        ...auditStatements(db, write, postings, now),
         ...fx.revaluations,
       ]);
       return { postings, now };
@@ -178,10 +181,11 @@ const insertPostings = (db: D1Database, id: string, postings: LedgerPosting[]) =
       .bind(id, p.accountId, p.amount, p.foreign?.currency ?? null, p.foreign?.amount ?? null, p.foreign?.rate ?? null, p.isEstimate ? 1 : 0),
   );
 
-function auditStatements(db: D1Database, write: LedgerWrite, now: string): D1PreparedStatement[] {
+function auditStatements(db: D1Database, write: LedgerWrite, postings: LedgerPosting[], now: string): D1PreparedStatement[] {
   if (write.op === "delete") return [auditRow(db, write.txId, "deletedAt", null, JSON.stringify(now), "刪除", write.source, now)];
-  if (write.op === "create") return auditChanges(db, write.txId, null, write.after, "新增", write.source, now);
-  return auditChanges(db, write.txId, write.before, write.after, "修改", write.source, now);
+  const after = typeof write.after === "function" ? write.after(postings) : write.after;
+  if (write.op === "create") return auditChanges(db, write.txId, null, after, "新增", write.source, now);
+  return auditChanges(db, write.txId, write.before, after, "修改", write.source, now);
 }
 
 /**
