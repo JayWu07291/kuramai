@@ -50,9 +50,14 @@ export type Sync = {
   resolve(id: string, keep: Keep): Promise<void>;
   /**
    * 取得快取資料：有快取就先用 show 顯示（fromCache 是 true），再呼叫 load 向 API 更新快取並再顯示一次。
-   * load 失敗時，有快取就當作離線、不丟錯誤；沒有快取才丟出。
+   * load 失敗時，有快取就不丟錯誤，回傳的 failed 是失敗的原因，畫面停在快取（舊資料）上；沒有快取才丟出。
+   * 更新成功時 failed 是 undefined。
    */
-  cached<T>(key: string, load: () => Promise<T>, show: (data: T, fromCache: boolean) => void): Promise<void>;
+  cached<T>(
+    key: string,
+    load: () => Promise<T>,
+    show: (data: T, fromCache: boolean) => void,
+  ): Promise<{ failed: unknown }>;
   /** 依序送出 outbox 裡的變更，直到清空。重複呼叫時共用同一輪。 */
   flush(): Promise<void>;
   close(): void;
@@ -254,11 +259,12 @@ export function createSync({ name = "ledger", send, wait = sleep, onRejected }: 
       try {
         fresh = await load();
       } catch (err) {
-        if (hit !== undefined) return;
+        if (hit !== undefined) return { failed: err };
         throw err;
       }
       await done((await store(CACHE, "readwrite")).put(fresh, key));
       show(fresh, false);
+      return { failed: undefined };
     },
     flush,
     close: () => void db.then((d) => d.close()),

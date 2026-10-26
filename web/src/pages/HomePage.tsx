@@ -4,10 +4,12 @@ import {
 } from "@remixicon/react";
 import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { LoginRequired } from "../access-login";
 import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
 import { formatDate, formatMonth, monthOf, shiftMonth, today } from "../dates";
 import { formatAmount } from "../fx";
+import { monthFromUrl, urlWithMonth } from "../home-month";
 import { CategoryIcon, TransferIcon } from "../icons";
 import { sync, usePendingChanges } from "../offline";
 import { type MonthData, withQueued } from "../queued";
@@ -105,13 +107,19 @@ function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
 }
 
 export function HomePage({ navigate }: { navigate: Navigate }) {
-  const [month, setMonth] = useState(() => monthOf(today()));
+  const [month, setMonth] = useState(() => monthFromUrl(location, monthOf(today())));
   const [data, setData] = useState<MonthData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [counting, setCounting] = useState<CashCountTarget | null>(null);
   /** 修改或刪除現金盤點後加一，重新載入這個月。 */
   const [reloads, setReloads] = useState(0);
   const pending = usePendingChanges();
+
+  // 月份寫進網址，返回首頁或重新登入回來時才回得到這個月。用 replaceState 不新增紀錄，iOS 邊緣滑動的層級才不會亂。
+  useEffect(() => {
+    const url = urlWithMonth(location, month);
+    if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, "", url);
+  }, [month]);
 
   // 先顯示上次載入過的快取（離線時也看得到），再向 API 更新。outbox 有增減（送出了一筆）也重新載入。
   useEffect(() => {
@@ -130,6 +138,10 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         if (!current) return;
         // 已經顯示這個月份時，不再用比較舊的快取蓋掉。
         setData((prev) => (fromCache && prev?.summary.month === month ? prev : merged));
+      })
+      .then(({ failed }) => {
+        // 有快取時更新失敗不會丟出。登入過期要讓使用者知道看到的是舊資料；離線等其他錯誤照舊只顯示快取。
+        if (current && failed instanceof LoginRequired) setError(`${failed.message}；目前顯示的是上次載入的資料`);
       })
       .catch((err: Error) => current && setError(err.message));
     return () => {

@@ -172,6 +172,16 @@ describe("同步模組", () => {
     await expect(sync.cached("other", fail, () => {})).rejects.toThrow("Failed to fetch");
     sync.close();
   });
+
+  it("有快取但更新失敗時，呼叫端拿得到失敗的原因；更新成功時沒有", async () => {
+    const sync = createSync({ name: dbName(), ...offline });
+    expect(await sync.cached("home", async () => "v1", () => {})).toEqual({ failed: undefined });
+
+    const expired = Object.assign(new Error("登入已過期，正在重新登入"), { status: 401 });
+    const result = await sync.cached("home", async () => Promise.reject(expired), () => {});
+    expect(result.failed).toBe(expired);
+    sync.close();
+  });
 });
 
 /** 帶 version 的假 API：修改和刪除要帶伺服器目前的 version，不符時跟真的 API 一樣回 409 並附上目前的版本。 */
