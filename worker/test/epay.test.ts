@@ -201,12 +201,8 @@ describe("修改電子支付付外幣的交易", () => {
 });
 
 describe("從外幣銀行帳戶用電子支付付款", () => {
-  /** 外幣銀行帳戶（外幣活存）：API 還不能建立，先把外幣現金帳戶改成銀行帳戶。 */
-  async function jpyBank(): Promise<number> {
-    const account = await newAccount({ isCash: true, currency: "JPY" });
-    await env.DB.prepare("UPDATE accounts SET is_cash = 0 WHERE id = ?").bind(account.id).run();
-    return account.id;
-  }
+  /** 外幣銀行帳戶（外幣存款帳戶，例如日圓活存）。 */
+  const jpyBank = async (): Promise<number> => (await newAccount({ isCash: false, currency: "JPY" })).id;
 
   beforeEach(async () => {
     // 同幣別的外幣帳戶共用換匯成本，先把其他測試留在日圓帳戶上的交易標成刪除。

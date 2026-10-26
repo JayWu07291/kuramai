@@ -23,7 +23,7 @@ export type AccountBalance = PaymentAccount & {
   foreign: { amount: number; rate: number | null } | null;
 };
 
-/** 新增付款帳戶；幣別建立後不能修改，外幣帳戶只能是現金帳戶。 */
+/** 新增付款帳戶；幣別建立後不能修改。外幣帳戶可以是現金帳戶或銀行帳戶（外幣存款）。 */
 export type NewPaymentAccount = { name: string; isCash: boolean; currency: Currency };
 
 export type PaymentAccountPatch = { name?: string; archived?: boolean };

@@ -79,12 +79,6 @@ describe("外幣現金帳戶", () => {
     expect(await newAccount()).toMatchObject({ currency: "TWD", foreign: null });
   });
 
-  it("外幣帳戶只能是現金帳戶", async () => {
-    const res = await postJson("/accounts", { name: `日圓存款 ${crypto.randomUUID()}`, isCash: false, currency: "JPY" });
-
-    expect(res.status).toBe(400);
-  });
-
   it("付款帳戶的幣別建立後不能修改", async () => {
     const account = await jpyCash();
 

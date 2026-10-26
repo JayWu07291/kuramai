@@ -220,13 +220,12 @@ function parseAccountName(v: unknown): string {
   return name;
 }
 
-/** 新增付款帳戶：預設是台幣的銀行帳戶。外幣帳戶只能是現金帳戶（GLOSSARY「換匯成本」只用在外幣現金）。 */
+/** 新增付款帳戶：預設是台幣的銀行帳戶。銀行帳戶和現金帳戶都可以是外幣（GLOSSARY「外幣帳戶」）。 */
 export function parseNewPaymentAccount(body: unknown): NewPaymentAccount {
   if (!isRecord(body)) throw validationError("請求內容必須是 JSON 物件");
   const { name, isCash = false, currency = HOME_CURRENCY } = body;
   if (typeof isCash !== "boolean") throw validationError("isCash 必須是 true 或 false");
   if (!isCurrency(currency)) throw validationError("不支援這個幣別");
-  if (currency !== HOME_CURRENCY && !isCash) throw validationError("外幣帳戶只能是現金帳戶");
   return { name: parseAccountName(name), isCash, currency };
 }
 

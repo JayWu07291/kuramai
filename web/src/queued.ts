@@ -49,7 +49,7 @@ export function editedPreview(original: Transaction, edited: Transaction): Trans
 /**
  * 還在排隊的新交易，在伺服器回傳之前先顯示的樣子；新交易在伺服器上也是未對帳。
  * 帳戶名稱和幣別從 accounts 找；支出和收入一定要有 category。外幣支出用記帳頁抓到的 rate 換算
- * （刷卡是市場匯率的估算；外幣現金是換匯成本，isEstimate 是 false），沒抓到時台幣金額先留空，和伺服器一樣。
+ * （刷卡是市場匯率的估算；從外幣帳戶付是換匯成本，isEstimate 是 false），沒抓到時台幣金額先留空，和伺服器一樣。
  */
 export function previewOf(
   body: NewTransaction,

@@ -96,7 +96,7 @@ function useSubmit(onSaved: () => void, onClose: () => void) {
   return [busy, run] as const;
 }
 
-/** 新增付款帳戶：名稱、銀行或現金、幣別。外幣帳戶只能是現金帳戶，幣別建立後不能改。 */
+/** 新增付款帳戶：名稱、銀行或現金、幣別。銀行帳戶和現金都可以選外幣，幣別建立後不能改。 */
 function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState("");
   const [isCash, setIsCash] = useState(false);
@@ -110,12 +110,9 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
     setCurrency(HOME_CURRENCY);
   }, [open]);
 
-  // 銀行帳戶只能是台幣；換回銀行帳戶時幣別跟著換回台幣。
-  const chosen = isCash ? currency : HOME_CURRENCY;
-
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => `新增了「${(await createPaymentAccount({ name, isCash, currency: chosen })).name}」`);
+    void run(async () => `新增了「${(await createPaymentAccount({ name, isCash, currency })).name}」`);
   };
 
   return (
@@ -143,25 +140,23 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
           {/* 兩種的說明都是一行，切換時面板高度不變。 */}
           <span className="text-xs text-muted-foreground">{methodRule(isCash)}</span>
         </div>
-        {/* 幣別一直都在，切換種類時面板高度不變；銀行帳戶時外幣變灰。 */}
+        {/* 幣別一直都在，切換種類時面板高度不變。 */}
         <div className="flex flex-col gap-1.5">
           <span className="text-sm text-muted-foreground">幣別</span>
           <ToggleGroup
             spacing={1.5}
             className="w-full flex-wrap"
             aria-label="幣別"
-            value={[chosen]}
+            value={[currency]}
             onValueChange={(v) => v.length > 0 && setCurrency(v[0] as Currency)}
           >
             {CURRENCIES.map((c) => (
-              <ChoiceToggle key={c.code} value={c.code} on={c.code === chosen} disabled={!isCash && c.code !== HOME_CURRENCY} tall>
+              <ChoiceToggle key={c.code} value={c.code} on={c.code === currency} tall>
                 {c.code}
               </ChoiceToggle>
             ))}
           </ToggleGroup>
-          <span className="text-xs text-muted-foreground">
-            {isCash ? "幣別建立後不能修改；外幣現金依換匯成本換算台幣" : "銀行帳戶只能是台幣"}
-          </span>
+          <span className="text-xs text-muted-foreground">幣別建立後不能修改；外幣依換匯成本換算台幣</span>
         </div>
       </form>
     </Sheet>
@@ -171,7 +166,7 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
 /** 白紙底、44px 高的面板按鈕（盤點現金、封存）。 */
 const SHEET_BUTTON = "h-11 rounded-[12px] bg-card text-sm font-normal hover:bg-card";
 
-/** 能做現金盤點的帳戶：沒有封存的現金帳戶，外幣現金也可以。 */
+/** 能做現金盤點的帳戶：沒有封存的現金帳戶，外幣現金也可以；外幣存款帳戶沒有。 */
 const canCountCash = (account: AccountBalance | null) => account !== null && account.isCash && !account.archived;
 
 /**
@@ -294,7 +289,7 @@ function AccountSheet({ account, onClose, onSaved, onCountCash }: {
         {/* 固定一行的高度：出現錯誤時面板不會變高。 */}
         <p className={`h-4 truncate text-xs leading-4 ${amountProblem ? "text-destructive" : "text-muted-foreground"}`}>
           {amountProblem ??
-            (foreign ? "切換日當天錢包裡的外幣，和換到它們花的台幣" : "切換日當天的起始餘額，取自前一期月對帳單的期末餘額")}
+            (foreign ? "切換日當天帳戶裡的外幣，和換到它們花的台幣" : "切換日當天的起始餘額，取自前一期月對帳單的期末餘額")}
         </p>
       </form>
       {/* 欄位、盤點現金、封存各是一組：組和組之間 20px，封存和它的說明之間 8px。 */}
