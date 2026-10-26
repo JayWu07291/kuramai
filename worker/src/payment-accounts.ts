@@ -54,13 +54,14 @@ const OPENING = `
   WHERE t.kind = '${OPENING_BALANCE_KIND}' AND t.deleted_at IS NULL`;
 
 /**
- * until 是 YYYY-MM-DD 時，餘額只算到那天為止（現金盤點的帳上餘額）；null 時算全部。include 挑出要回傳的帳戶：
- * 換匯成本要看同幣別的所有外幣帳戶，所以全部讀出來再挑。
+ * until 是 YYYY-MM-DD 時，餘額只算到那天為止（現金盤點的帳上餘額）；null 時算全部。exclude 是不算進去的交易
+ * （修改盤點時的那筆盤點自己）。include 挑出要回傳的帳戶：換匯成本要看同幣別的所有外幣帳戶，所以全部讀出來再挑。
  */
 async function queryBalances(
   db: D1Database,
   until: string | null,
   include: (row: { id: number }) => boolean,
+  exclude: string | null = null,
 ): Promise<AccountBalance[]> {
   const { results } = await db
     .prepare(
@@ -71,6 +72,7 @@ async function queryBalances(
          JOIN transactions t ON t.id = p.tx_id
          LEFT JOIN opening o ON o.account_id = p.account_id
          WHERE t.deleted_at IS NULL AND (o.date IS NULL OR t.date >= o.date) AND (?1 IS NULL OR t.date <= ?1)
+           AND (?2 IS NULL OR t.id != ?2)
          GROUP BY p.account_id
        )
        SELECT a.id, a.name, a.icon, a.currency, a.is_cash, a.archived_at,
@@ -82,7 +84,7 @@ async function queryBalances(
        WHERE a.type = 'asset'
        ORDER BY a.archived_at IS NOT NULL, a.sort_order, a.id`,
     )
-    .bind(until)
+    .bind(until, exclude)
     .all<BalanceRow>();
   // 同一個幣別的外幣帳戶共用一個換匯成本：這個幣別所有帳戶的台幣成本加總 ÷ 原幣餘額加總。
   const pools = new Map<string, { cost: number; orig: number }>();
@@ -118,9 +120,14 @@ async function queryBalances(
 /** 所有付款帳戶的餘額，封存的排在最後（帳戶頁要列出它們，才能取消封存）。 */
 export const listBalances = (db: D1Database) => queryBalances(db, null, () => true);
 
-/** 一個付款帳戶和它的餘額；until 見 queryBalances。找不到時回傳 404。 */
-export async function requireBalance(db: D1Database, id: number, until: string | null = null): Promise<AccountBalance> {
-  const [account] = await queryBalances(db, until, (r) => r.id === id);
+/** 一個付款帳戶和它的餘額；until、exclude 見 queryBalances。找不到時回傳 404。 */
+export async function requireBalance(
+  db: D1Database,
+  id: number,
+  until: string | null = null,
+  exclude: string | null = null,
+): Promise<AccountBalance> {
+  const [account] = await queryBalances(db, until, (r) => r.id === id, exclude);
   if (!account) throw new ApiError(404, "NOT_FOUND", "找不到這個付款帳戶");
   return account;
 }
