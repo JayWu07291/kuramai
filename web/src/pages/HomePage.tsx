@@ -2,7 +2,7 @@ import {
   RiAddLine, RiArrowLeftSLine, RiArrowRightSLine, RiBankLine, RiBookOpenLine, RiEyeLine, RiEyeOffLine, RiSettings3Line,
   RiUploadCloud2Line,
 } from "@remixicon/react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { Navigate } from "../App";
 import { fetchSummary, fetchTransactions, type MonthlySummary, type Transaction } from "../api";
@@ -52,12 +52,16 @@ const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.a
 /**
  * 收入是正的、支出是負的；轉帳不是收入也不是支出，還沒估算出來的外幣交易也一樣，都算 0。
  * 現金盤點記的是支出，錢包比帳上多時差額是負的，這裡就變成正的。
+ * 外幣換回台幣的兌換只算它的匯兌損益（照支出算），兌換本身的金額不算。
  */
 const signedAmount = (tx: Transaction) =>
-  tx.kind === "income" ? (tx.amount ?? 0) : tx.kind === "transfer" ? 0 : -(tx.amount ?? 0);
+  tx.kind === "income" ? (tx.amount ?? 0) : tx.kind === "transfer" ? -(tx.fxGainLoss?.amount ?? 0) : -(tx.amount ?? 0);
 
-/** 當天合計：當天的收入減支出，不含轉帳。 */
+/** 當天合計：當天的收入減支出（含匯兌損益），不含轉帳的金額。 */
 const dayTotal = (txs: Transaction[]) => txs.reduce((sum, tx) => sum + signedAmount(tx), 0);
+
+/** 兌換底下另外畫一列匯兌損益的：外幣換回台幣，而且有差額。 */
+const hasFxGainLoss = (tx: Transaction) => tx.kind === "transfer" && !!tx.fxGainLoss && tx.fxGainLoss.amount !== 0;
 
 /** 交易列和當天合計的金額：收入用 income 加「+」，支出用 expense 加「−」。 */
 const SignedAmount = ({ value }: { value: number }) => (
@@ -211,56 +215,72 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         <PaperCard key={date}>
           <header className="flex justify-between border-b border-rule pt-3 pb-2 text-sm font-semibold">
             <span>{formatDate(date)}</span>
-            {/* 只有轉帳的那天沒有收支，不顯示合計。 */}
-            {txs.some((tx) => tx.kind !== "transfer") && <SignedAmount value={dayTotal(txs)} />}
+            {/* 只有轉帳的那天沒有收支，不顯示合計；有匯兌損益的兌換算收支。 */}
+            {txs.some((tx) => tx.kind !== "transfer" || hasFxGainLoss(tx)) && <SignedAmount value={dayTotal(txs)} />}
           </header>
           <ul>
             {txs.map((tx) => (
-              <li key={tx.id} className="border-b last:border-b-0">
-                <button
-                  type="button"
-                  className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-3 text-left active:bg-muted"
-                  onClick={() => open(tx)}
-                >
-                  {tx.kind === "transfer" ? (
-                    <TransferIcon />
-                  ) : (
-                    <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
-                  )}
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
+              <Fragment key={tx.id}>
+                <li className="border-b last:border-b-0">
+                  <button
+                    type="button"
+                    className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-3 text-left active:bg-muted"
+                    onClick={() => open(tx)}
+                  >
                     {tx.kind === "transfer" ? (
-                      <span className="truncate">
-                        <span className="sr-only">轉帳：</span>
-                        {tx.fromAccount.name} → {tx.toAccount.name}
+                      <TransferIcon />
+                    ) : (
+                      <CategoryIcon icon={tx.category.icon} color={tx.category.color} />
+                    )}
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      {tx.kind === "transfer" ? (
+                        <span className="truncate">
+                          <span className="sr-only">轉帳：</span>
+                          {tx.fromAccount.name} → {tx.toAccount.name}
+                        </span>
+                      ) : (
+                        <span className="truncate">{tx.item || tx.category.name}</span>
+                      )}
+                      {showPending && tx.status === "pending" && (
+                        // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
+                        <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
+                      )}
+                    </span>
+                    {tx.kind === "transfer" ? (
+                      // 轉帳不是收入也不是支出：不加正負號，不用朱紅或松綠。同幣別外幣帳戶之間的轉帳寫原幣。
+                      <span className="tabular-nums">
+                        {tx.foreign ? `${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}` : tx.amount.toLocaleString()}
                       </span>
                     ) : (
-                      <span className="truncate">{tx.item || tx.category.name}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {/* 估算金額用 Badge 標示，不靠顏色區分；還沒抓到匯率時金額先寫「—」。 */}
+                        {tx.isEstimate && (
+                          <Badge variant="secondary" className="font-normal text-muted-foreground">估算</Badge>
+                        )}
+                        {tx.amount === null ? (
+                          <span className="text-muted-foreground" aria-label="估算金額還沒算出來">—</span>
+                        ) : (
+                          <SignedAmount value={signedAmount(tx)} />
+                        )}
+                      </span>
                     )}
-                    {showPending && tx.status === "pending" && (
-                      // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
-                      <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
-                    )}
-                  </span>
-                  {tx.kind === "transfer" ? (
-                    // 轉帳不是收入也不是支出：不加正負號，不用朱紅或松綠。同幣別外幣帳戶之間的轉帳寫原幣。
-                    <span className="tabular-nums">
-                      {tx.foreign ? `${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}` : tx.amount.toLocaleString()}
-                    </span>
-                  ) : (
-                    <span className="flex shrink-0 items-center gap-2">
-                      {/* 估算金額用 Badge 標示，不靠顏色區分；還沒抓到匯率時金額先寫「—」。 */}
-                      {tx.isEstimate && (
-                        <Badge variant="secondary" className="font-normal text-muted-foreground">估算</Badge>
-                      )}
-                      {tx.amount === null ? (
-                        <span className="text-muted-foreground" aria-label="估算金額還沒算出來">—</span>
-                      ) : (
-                        <SignedAmount value={signedAmount(tx)} />
-                      )}
-                    </span>
-                  )}
-                </button>
-              </li>
+                  </button>
+                </li>
+                {tx.kind === "transfer" && tx.fxGainLoss && hasFxGainLoss(tx) && (
+                  // 外幣換回台幣的匯兌損益計入月支出，照支出另外畫一列，月支出和列表才對得上；它不是獨立的交易，點了打開那筆兌換。
+                  <li className="border-b last:border-b-0">
+                    <button
+                      type="button"
+                      className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-3 text-left active:bg-muted"
+                      onClick={() => open(tx)}
+                    >
+                      <CategoryIcon icon={tx.fxGainLoss.category.icon} color={tx.fxGainLoss.category.color} />
+                      <span className="min-w-0 flex-1 truncate">{tx.fxGainLoss.category.name}</span>
+                      <SignedAmount value={signedAmount(tx)} />
+                    </button>
+                  </li>
+                )}
+              </Fragment>
             ))}
           </ul>
         </PaperCard>

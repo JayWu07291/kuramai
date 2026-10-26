@@ -130,6 +130,12 @@ export type TransferTransaction = TransactionBase & {
    * 台幣帳戶之間的轉帳和兌換是 null。
    */
   foreign: ForeignAmount | null;
+  /**
+   * 外幣換回台幣時記在「匯兌損益」的台幣金額（GLOSSARY「匯兌損益」）：換少了是正的，換多了是負的，計入月支出。
+   * category 是那個系統小類，首頁照支出畫出這一列。從分錄讀，換匯成本重算後跟著變。
+   * 其他轉帳是 null；外幣那邊的換匯成本還沒算出來時也是 null。
+   */
+  fxGainLoss: { amount: number; category: CategorizedTransaction["category"] } | null;
 };
 
 /** 現金盤點（GLOSSARY「現金盤點」）：現金帳戶 −差額、「未記錄的現金支出」+差額。 */
@@ -237,8 +243,11 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
         toAccount: { id: to.account_id, name: to.account_name },
         exchange: null,
         foreign: { currency: to.orig_currency, amount: Math.abs(to.orig_amount ?? 0), rate: to.fx_rate },
+        fxGainLoss: null,
       };
     }
+    // 換回台幣的兌換才有第三個分錄（匯兌損益），外幣那邊的換匯成本算出來之前，它的金額還不是真的。
+    const gainLoss = rows.find((r) => r.account_type === "expense");
     const foreignSide = from.orig_currency !== null ? from : to.orig_currency !== null ? to : null;
     const home = foreignSide === from ? to : from;
     const side = (r: Row): ExchangeSide => ({
@@ -257,6 +266,13 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
         rate: Math.abs(home.amount) / Math.abs(foreignSide.orig_amount ?? 1),
       },
       foreign: null,
+      fxGainLoss:
+        gainLoss && from.fx_rate !== null
+          ? {
+              amount: gainLoss.amount,
+              category: { id: gainLoss.account_id, name: gainLoss.account_name, icon: gainLoss.account_icon, color: gainLoss.account_color },
+            }
+          : null,
     };
   }
   // 小類的帳戶類型和交易種類相同：支出記在支出小類，收入記在收入小類；現金盤點記在支出的系統小類。
