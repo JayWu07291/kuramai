@@ -2,6 +2,10 @@
 
 What the local preview cannot show. Read this when a change touches sign-in, the service worker, the API client, or a layout that differs on the iPhone home-screen app.
 
+## Deploying
+
+Merging to `main` does not deploy: the `ledger` Worker is no longer connected to Workers Builds, so changes that do not touch the old PWA or Worker cost no build. To ship a change to them, deploy by hand from an up-to-date `main`: `npx wrangler deploy` (its `build.command` builds `web/dist` first).
+
 ## Cloudflare Access
 
 Locally the `.dev.vars` bypass means no request ever meets Cloudflare Access, so a change to sign-in, the service worker, or the API client can pass every local check and still break in production (#53: the cached page never reached the Access login, and every `/api` call showed `Failed to fetch`).
