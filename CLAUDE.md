@@ -25,7 +25,7 @@ Before changing sign-in, the service worker, or the API client, read `docs/agent
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues (JayWu07291/Ledger) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues are tracked in GitHub Issues (JayWu07291/kuramai) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
