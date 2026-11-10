@@ -3,7 +3,3 @@ allowBuilds:
   esbuild@0.28.2: true
   workerd@1.20261019.1: true
   workerd@1.20261104.1: true
-  # pnpm 放在 devDependencies，是為了讓 Dependabot 開升級 PR（#152）。要執行它的 install script：
-  # 不執行時 node_modules/.bin/pnpm 不能用，pnpm exec 底下呼叫的 pnpm 會失敗。
-  # 不寫版本：pnpm 本身就是執行所有安裝的工具，升級時也不必改這一行。
-  pnpm: true
