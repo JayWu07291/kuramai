@@ -1,0 +1,13 @@
+version: 2
+updates:
+  # 只升級 pnpm（package.json 的 packageManager）和 cf。兩者都釘確切版本（#125）。
+  # 其他依賴目前不開升級 PR。
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: pnpm
+      - dependency-name: cf
+    commit-message:
+      prefix: build
