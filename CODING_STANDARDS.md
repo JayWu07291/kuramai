@@ -16,6 +16,6 @@
 
 ## 註解和文件
 
-- **本機啟動條件跟著文件走**：改了 `npm run dev` 需要的東西（新的 env 變數、`.dev.vars`、migration、port），同一個 PR 要更新 `docs/agents/browser-verification.md` 的啟動步驟。漏掉的話，照文件做瀏覽器檢查的 agent 會直接撞到錯誤（例如 #49 加了 Access 驗證，沒有 `.dev.vars` 時本機 `/api` 全部回 500）。
+- **本機啟動條件跟著文件走**：改了 `pnpm dev` 需要的東西（新的 env 變數、`.dev.vars`、migration、port），同一個 PR 要更新 `docs/agents/browser-verification.md` 的啟動步驟。漏掉的話，照文件做瀏覽器檢查的 agent 會直接撞到錯誤（例如 #49 加了 Access 驗證，沒有 `.dev.vars` 時本機 `/api` 全部回 500）。
 - **`#N` 指 GitHub 的 issue 或 PR 號碼**，不是 issue 標題前面的數字。標題前的「14：」是規格裡的工作順序，和號碼常常差 1～2 號（例如 #15 的標題是「14：外幣現金和兌換」）。寫 `#N` 前先用 `gh issue view N` 確認標題對得上。
 - 註解用繁體中文，寫「為什麼」和不明顯的限制，密度和附近的程式碼一樣。

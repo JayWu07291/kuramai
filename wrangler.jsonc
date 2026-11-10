@@ -3,7 +3,7 @@
   "name": "ledger",
   "main": "worker/src/index.ts",
   "compatibility_date": "2026-10-01",
-  "build": { "command": "npm run build:web" },
+  "build": { "command": "pnpm build:web" },
   "assets": {
     "directory": "web/dist",
     "binding": "ASSETS",
