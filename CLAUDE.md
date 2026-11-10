@@ -7,7 +7,7 @@
 Run Python through uv (`uv add`, `uv run pytest`), never conda.
 
 ## Done, continue, stop
-- **Done**: tests green, review has no open findings, the screen check passes, the PR is open.
+- **Done**: tests green, review has no open findings, the screen check passes when a screen changed, the PR is open.
 - **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
 - **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting data, force-pushing, changing anything outside the repo, applying a D1 migration, or deploying to production by hand.
 
@@ -20,10 +20,10 @@ One issue, one session, one PR: branching, TDD, review, merging, high-risk chang
 `cf` for the new Worker, Wrangler for the old `ledger` Worker; deploying, D1, rollback and the local Cloudflare tools. See `docs/agents/cloudflare-cli.md`.
 
 ### UI design
-Before changing any screen under `web/`: the "ledger paper" (帳本紙) design system and the 402×874 browser check. See `docs/agents/ui-changes.md`.
+Before changing any screen under `web/`: the "ledger paper" (帳本紙) design system, the 402×874 browser check, and when the design system or the audit needs updating. See `docs/agents/ui-changes.md`.
 
 ### Production checks
-Before changing sign-in, the service worker, or the API client: what the local preview cannot show. See `docs/agents/production-checks.md`.
+Before changing sign-in, the service worker, the API client, or the iPhone home-screen layout: what the local preview cannot show and how to check it after deploying. See `docs/agents/production-checks.md`.
 
 ### Issue tracker
 Issues are tracked in GitHub Issues (JayWu07291/kuramai) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
