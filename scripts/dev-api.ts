@@ -1,5 +1,5 @@
-// `npm run dev`：套用本機 D1 的 migration，再用預備清單裡可用的 port 啟動 wrangler dev（scripts/dev-ports.ts）。
-// 額外的參數照樣交給 wrangler dev，例如另開一份資料：`npm run dev -- --persist-to .wrangler/state-b`。
+// `pnpm dev`：套用本機 D1 的 migration，再用預備清單裡可用的 port 啟動 wrangler dev（scripts/dev-ports.ts）。
+// 額外的參數照樣交給 wrangler dev，例如另開一份資料：`pnpm dev --persist-to .wrangler/state-b`。
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -28,7 +28,7 @@ const child = spawn(process.execPath, [wrangler, "dev", "--port", String(port), 
   stdio: "inherit",
 });
 
-/** 結束時清掉 port 檔，除非後來另一個 `npm run dev` 已經改寫成它的 port。 */
+/** 結束時清掉 port 檔，除非後來另一個 `pnpm dev` 已經改寫成它的 port。 */
 function cleanUp() {
   try {
     if (readFileSync(API_PORT_FILE, "utf8") === String(port)) rmSync(API_PORT_FILE);
