@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ruleset 要求 check，所以 job 每次都跑；沒改到舊 PWA／Worker 的檔案時，跳過 npm 的步驟並回報成功。
+  # ruleset 要求 check，所以 job 每次都跑；沒改到舊 PWA／Worker 的檔案時，跳過 pnpm 的步驟並回報成功。
   check:
     runs-on: ubuntu-latest
     steps:
@@ -25,20 +25,23 @@ jobs:
         run: |
           changed=$(git diff --name-only "$BASE...$HEAD")
           echo "$changed"
-          if grep -qE '^(web/|worker/|scripts/|test/|package(-lock)?\.json$|tsconfig\.json$|vitest\.config\.ts$|wrangler\.jsonc$|components\.json$|\.github/workflows/ci\.yml$)' <<< "$changed"; then
+          if grep -qE '^(web/|worker/|scripts/|test/|package\.json$|pnpm-(lock|workspace)\.yaml$|tsconfig\.json$|vitest\.config\.ts$|wrangler\.jsonc$|components\.json$|\.github/workflows/ci\.yml$)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "沒有改到舊 PWA／Worker 的檔案，跳過 typecheck 和 test。"
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
+      # 不寫 version：pnpm/action-setup 讀 package.json 的 packageManager。
+      - uses: pnpm/action-setup@v4
+        if: steps.old.outputs.run == 'true'
       - uses: actions/setup-node@v4
         if: steps.old.outputs.run == 'true'
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
       - if: steps.old.outputs.run == 'true'
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - if: steps.old.outputs.run == 'true'
-        run: npm run typecheck
+        run: pnpm typecheck
       - if: steps.old.outputs.run == 'true'
-        run: npm test
+        run: pnpm test
