@@ -18,6 +18,6 @@
 - 前端要加裝 Tailwind CSS，並用 shadcn CLI 把組件加進專案；之後新增組件也一律用 CLI，不手刻同功能的組件。
 - 現有首頁和記帳頁的手寫 CSS 要改成 shadcn/ui 和 Tailwind。
 - Drawer 的底層原本預期是 `vaul`，它從 2025 年 10 月之後就沒有再更新。實際導入時（#18），shadcn/ui 的 Base UI 版 Drawer 已經改用 Base UI 自己的 Drawer，不再依賴 `vaul`，這個風險因此消失。
-- 計算機、小類圖示格這類記帳 App 特有的版面，仍然要用 shadcn/ui 的按鈕、分頁等組件組合出來，但不再從零手寫基本組件。
+- 計算機、子類別圖示格這類記帳 App 特有的版面，仍然要用 shadcn/ui 的按鈕、分頁等組件組合出來，但不再從零手寫基本組件。
 - 圖示從 Lucide 改成 Remix Icon（`@remixicon/react`，`components.json` 的 `iconLibrary` 是 `remixicon`）。Lucide 幾乎是 shadcn/ui 和 AI 生成介面的預設，用了容易和其他 App 長得一樣；shadcn/ui 官方支援的另外四套（Phosphor、Tabler、Hugeicons、Remix）在設計比較稿上並排之後，選了造型較方正、厚實的 Remix。Remix Icon 從 v4 起改用自己的 Remix Icon License 1.0，只禁止把圖示當成獨立商品販售，個人 App 不受影響。
-- 帳戶 `icon` 欄位裡的值仍是最早用 Lucide 命名的代號（例如 `train-front`），不改資料，由前端 `web/src/icons.tsx` 對應到 Remix 圖示。之後新增小類圖示時，在那張對照表加一筆即可。
+- 帳戶 `icon` 欄位裡的值仍是最早用 Lucide 命名的代號（例如 `train-front`），不改資料，由前端 `web/src/icons.tsx` 對應到 Remix 圖示。之後新增子類別圖示時，在那張對照表加一筆即可。
