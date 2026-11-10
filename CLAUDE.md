@@ -1,6 +1,7 @@
 ## Language
 - Write to the user, and write issues, PR bodies, `GLOSSARY.md` and ADRs, in Traditional Chinese (zh-TW). Keep code, identifiers, commands and technical terms in English.
-- Write agent docs (`CLAUDE.md`, `CODING_STANDARDS.md`, `docs/agents/`) in English.
+- Write zh-TW text for the repo and GitHub (issues, PR bodies, commit bodies, `GLOSSARY.md`, ADRs) by the `ste-zht` sentence rules R1–R17. Take the structure from the `pr` skill for PR bodies and the `domain-modeling` skill for `GLOSSARY.md` and ADRs.
+- Write agent docs (`CLAUDE.md`, `CODING_STANDARDS.md`, `docs/agents/`) in English, by the `writing-for-agents` skill.
 - Commits follow Conventional Commits: English type and scope, zh-TW subject and body, e.g. `refactor(web): 前端從 Preact 換成 React 19`. The body says what changed and why.
 
 ## Python
