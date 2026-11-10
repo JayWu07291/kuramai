@@ -194,11 +194,15 @@ cd "$(dirname "$0")/.."
 ENV_FILE=".deploy.vars"
 FAILED=() # 驗收沒通過的項目
 
-# 直接用 node 跑專案內的 wrangler，不經過 pnpm：WSL 裡不一定找得到 Windows 版的 pnpm。
-wr() { node node_modules/wrangler/bin/wrangler.js "$@"; }
+wr() { pnpm exec wrangler "$@"; }
+
+# 安裝套件、wrangler，以及 wrangler deploy 的 build.command 都要用 pnpm。
+if ! command -v pnpm >/dev/null 2>&1; then
+  warn "找不到 pnpm，請先安裝 pnpm（版本見 package.json 的 packageManager）再重跑。"
+  exit 1
+fi
 
 # 在 WSL 裡跑（例如從 PowerShell 打 bash）時，npx 是 Windows 版、node 卻叫做 node.exe，所以改用和 npx 同一個資料夾裡的 node。
-# npx 隨 Node.js 一起安裝，所以用它找 Node 的安裝資料夾。
 if ! command -v node >/dev/null 2>&1; then
   node_dir=$(dirname "$(command -v npx)")
   if [[ -x "$node_dir/node.exe" ]]; then
