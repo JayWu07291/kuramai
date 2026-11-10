@@ -6,9 +6,9 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 
 都在 repo 根目錄執行：
 
-- `npm run dev`：建置前端並用 `wrangler dev` 連同 API 一起跑。
-- `npm run dev:web`：只跑 Vite（熱更新），API 轉給另外開著的 `wrangler dev`。
-- `npm run build:web`、`npm run typecheck`、`npm test`。
+- `pnpm dev`：建置前端並用 `wrangler dev` 連同 API 一起跑。
+- `pnpm dev:web`：只跑 Vite（熱更新），API 轉給另外開著的 `wrangler dev`。
+- `pnpm build:web`、`pnpm typecheck`、`pnpm test`。
 
 ## 組件
 
@@ -16,7 +16,7 @@ React 19 + Tailwind CSS v4 + shadcn/ui（Base UI 版），理由見 [ADR-0004](.
 - **新增組件一律用 shadcn CLI**，在 repo 根目錄執行：
 
   ```bash
-  npx shadcn add <component>
+  pnpm exec shadcn add <component>
   ```
 
   CLI 已裝在 devDependencies，靠根目錄的 `tsconfig.json` 解析 `@/` 別名。
