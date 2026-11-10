@@ -1,0 +1,5 @@
+# pnpm 只執行這裡允許的 build script。指定版本：依賴升級後換了版本，pnpm install 會失敗，要重新審查再加進來。
+allowBuilds:
+  esbuild@0.28.2: true
+  workerd@1.20261019.1: true
+  workerd@1.20261104.1: true
