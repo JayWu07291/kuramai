@@ -1,6 +1,6 @@
 # D1 為唯一主資料，PWA 與 API 由同一個 Worker 提供，登入交給 Cloudflare Access
 
-> **部分被 [ADR-0008](0008-calculation-in-app-ledger-version.md) 取代**：「PWA 與 API 由同一個 Worker 提供」改成計算移到 APP、Worker 只當 API。D1 為唯一主資料、登入交給 Cloudflare Access、`monthly_summary`、Hono 直接寫 SQL 不變。
+> **部分被 [ADR-0008](0008-calculation-in-app-ledger-version.md) 取代**：「PWA 與 API 由同一個 Worker 提供」改成計算移到 APP、Worker 只當 API。哪些部分不變，見 ADR-0008 的 Consequences。
 
 使用者沒有 Mac，所以不能做原生 iOS App；系統必須完全免費、不能休眠，iPhone 和 Windows 都要能新增和修改交易。因此決定以 Cloudflare D1 作為唯一的主資料，由同一個 Worker 同時提供 PWA 靜態檔和 API（同一個網域，避開 Access 跨網域 cookie 的問題），網址使用 `workers.dev`，登入由 Cloudflare Access 搭配 Google 帳號處理。資料只有 D1 一份，所以不會有同步衝突；本機的 `<data-dir>\` 只放分析用的匯出副本。
 
