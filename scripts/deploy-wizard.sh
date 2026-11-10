@@ -194,9 +194,11 @@ cd "$(dirname "$0")/.."
 ENV_FILE=".deploy.vars"
 FAILED=() # 驗收沒通過的項目
 
-wr() { npx --no-install wrangler "$@"; }
+# 直接用 node 跑專案內的 wrangler，不經過 pnpm：WSL 裡不一定找得到 Windows 版的 pnpm。
+wr() { node node_modules/wrangler/bin/wrangler.js "$@"; }
 
 # 在 WSL 裡跑（例如從 PowerShell 打 bash）時，npx 是 Windows 版、node 卻叫做 node.exe，所以改用和 npx 同一個資料夾裡的 node。
+# npx 隨 Node.js 一起安裝，所以用它找 Node 的安裝資料夾。
 if ! command -v node >/dev/null 2>&1; then
   node_dir=$(dirname "$(command -v npx)")
   if [[ -x "$node_dir/node.exe" ]]; then
@@ -227,8 +229,8 @@ banner "Ledger 部署到 Cloudflare（#17）"
 # ── 1 ─────────────────────────────────────────────────────────────────────
 stage "前置檢查"
 if [[ ! -d node_modules ]]; then
-  say "還沒安裝套件，先執行 npm ci。"
-  npm ci
+  say "還沒安裝套件，先執行 pnpm install --frozen-lockfile。"
+  pnpm install --frozen-lockfile
 fi
 say "wrangler $(wr --version)"
 branch=$(git branch --show-current)

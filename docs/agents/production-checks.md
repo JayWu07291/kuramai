@@ -4,7 +4,7 @@ What the local preview cannot show. Read this when a change touches sign-in, the
 
 ## Deploying
 
-Merging to `main` does not deploy: the `ledger` Worker is no longer connected to Workers Builds, so changes that do not touch the old PWA or Worker cost no build. To ship a change to them, deploy by hand from an up-to-date `main`: `npx wrangler deploy` (its `build.command` builds `web/dist` first).
+Merging to `main` does not deploy: the `ledger` Worker is no longer connected to Workers Builds, so changes that do not touch the old PWA or Worker cost no build. To ship a change to them, deploy by hand from an up-to-date `main`: `pnpm exec wrangler deploy` (its `build.command` builds `web/dist` first).
 
 ## Cloudflare Access
 
