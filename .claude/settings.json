@@ -1,5 +1,6 @@
 {
   "disableClaudeAiConnectors": true,
+  "autoMemoryEnabled": false,
   "enabledPlugins": {
     "answer-me-with-html@answer-me-with-html": false
   },
@@ -12,7 +13,6 @@
     "plugin-authoring": "off",
     "keybindings-help": "off",
     "agent-reach": "user-invocable-only",
-    "research": "user-invocable-only",
     "dataviz": "user-invocable-only"
   }
 }
