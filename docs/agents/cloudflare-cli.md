@@ -22,6 +22,8 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 | Wrangler bundler | The bundler the new Worker uses needs Wrangler in the project, so `wrangler` stays in devDependencies | Can `cf` bundle the new Worker without Wrangler? |
 | `wrangler tail` | `cf` has no `tail` | Does `cf` stream a deployed Worker's logs? |
 
+#125 listed a third, conditional item: Workers Builds deploying with `cf build` + `cf deploy --prebuilt`, falling back to Wrangler on failure. #146 decision 6 replaced it with the manual `pnpm deploy:prod` below.
+
 `cf dev` lacks `--inspector-port` and `--persist-to`; the new Worker's dev scripts do not use them, so they are not a reason to keep Wrangler.
 
 ### Using `cf`
@@ -36,14 +38,14 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 ### Old `ledger` Worker
 
 - It is disconnected from Workers Builds (the Git connection is cut in the dashboard, #170). Merging to `main` builds and deploys nothing.
-- To ship a change, deploy by hand from a clean, up-to-date `main`: `git switch main && git pull --prune`, `git status` clean, then `pnpm exec wrangler deploy` (its `build.command` builds `web/dist` first). Any other checkout ships whatever it holds: on 2026-10-26 a deploy from `fix/109` put unreviewed changes in production.
+- To ship a change, ask the user, then deploy by hand from a clean, up-to-date `main`: `git switch main && git pull --prune`, `git status` clean, then `pnpm exec wrangler deploy` (its `build.command` builds `web/dist` first). Any other checkout ships whatever it holds: on 2026-10-26 a deploy from `fix/109` put unreviewed changes in production.
 - Local Wrangler cannot apply remote D1 migrations: `wrangler d1 migrations apply --remote` returns 7403 (the Wrangler OAuth token has no D1 permission). A new migration for the old Worker needs the user's own environment.
 - After deploying a change to sign-in, the service worker, or the API client, run the checks in `production-checks.md`.
 
 ### New Worker
 
 - Workers Builds auto-deploy is off for the production Worker. After asking the user, run `pnpm deploy:prod` (added by the new Worker's issue): it applies the production D1 migrations first, then deploys. Merging alone would deploy before the migration.
-- Workers Builds stays only as a fallback for a failing `cf` deploy. When used: its check run on the merge commit carries no build log, and the builds API answers 403 to the local OAuth token, so ask the user to paste the log from the dashboard. The dashboard warning 「擷取 GitHub 使用者或組織詳細資料時發生錯誤」 has shown while builds succeeded; it alone does not mean a build will fail.
+- Workers Builds stays only as a fallback for a failing `cf` deploy. Seen on the old Worker when it still used Builds: its check run on the merge commit carries no build log, and the builds API answers 403 to the local OAuth token, so ask the user to paste the log from the dashboard. The dashboard warning 「擷取 GitHub 使用者或組織詳細資料時發生錯誤」 has shown while builds succeeded; it alone does not mean a build will fail.
 - Unconfirmed: whether Workers Builds can keep the manual trigger with auto-deploy off. Check the Workers Builds docs.
 
 ## Rollback

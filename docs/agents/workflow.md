@@ -43,7 +43,7 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 
 1. Run the `code-review` skill before opening the PR.
 2. Then dispatch 1 subagent to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」
-3. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and report.
+3. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and ask.
 
 **Dispatching**: every subagent prompt asks it to mark what it could not confirm and say where it looked. Check a subagent's evidence before using its answer.
 
