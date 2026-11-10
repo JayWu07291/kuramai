@@ -1,0 +1,77 @@
+# Cloudflare CLI
+
+Which tool drives which Worker, how each one deploys, how to roll back, and what the local Cloudflare tools can do. Decisions come from #125 and #146.
+
+- **New Worker**: the thin Worker from the Go migration. It uses `cf` from day one.
+- **Old Worker**: the current `ledger` Worker in `worker/`. It stays on Wrangler, together with `scripts/dev-api.ts` and `scripts/deploy-wizard.sh`, until the cutover (改版上線) deletes them.
+
+## New Worker on `cf`
+
+- Config is `cloudflare.config.ts`. It has no `wrangler.jsonc` or `wrangler.config.ts`, because it serves no assets.
+- The migrations directory is passed with `--dir` in the `package.json` scripts.
+- Tests use `@cloudflare/vitest-plugin` with `experimental.newConfig`.
+- `cf` is pinned to an exact version in `package.json`; Dependabot opens the upgrade PRs.
+- Node: local machines run Node 26. `engines` sets only the floor `>=24.22.0`, so Workers Builds' default Node 24 still works. Raise the floor before 2028-04, or when Workers Builds changes its default.
+
+### Still on Wrangler
+
+Both are gaps found in the `cf` and Wrangler command comparison (#116).
+
+| Item | Why | Recheck on each `cf` upgrade |
+|---|---|---|
+| Wrangler bundler | The bundler the new Worker uses needs Wrangler in the project, so `wrangler` stays in devDependencies | Can `cf` bundle the new Worker without Wrangler? |
+| `wrangler tail` | `cf` has no `tail` | Does `cf` stream a deployed Worker's logs? |
+
+#125 listed a third, conditional item: Workers Builds deploying with `cf build` + `cf deploy --prebuilt`, falling back to Wrangler on failure. #146 decision 6 replaced it with the manual `pnpm deploy:prod` below.
+
+`cf dev` lacks `--inspector-port` and `--persist-to`; the new Worker's dev scripts do not use them, so they are not a reason to keep Wrangler.
+
+### Using `cf`
+
+- Find a command with `cf cli search "<what you want to do>"` (its own advice) rather than walking `--help` level by level.
+- `cf d1 list` names the ID field `uuid`, and its `num_tables` is always `0`. For a database's real table count use `cf d1 get <ID>`. `cf d1 info` does not exist.
+- `cf d1 migrations list <ID> --dir worker/migrations` works against the remote database after `cf auth login`, with no 7403 error.
+- Unconfirmed: whether `cf d1 migrations apply` to the remote database returns 7403. Check on the new Worker's first migration.
+
+## Deploying
+
+### Old `ledger` Worker
+
+- It is disconnected from Workers Builds (the Git connection is cut in the dashboard, #170). Merging to `main` builds and deploys nothing.
+- To ship a change, ask the user, then deploy by hand from a clean, up-to-date `main`: `git switch main && git pull --prune`, `git status` clean, then `pnpm exec wrangler deploy` (its `build.command` builds `web/dist` first). Any other checkout ships whatever it holds: on 2026-10-26 a deploy from `fix/109` put unreviewed changes in production.
+- Local Wrangler cannot apply remote D1 migrations: `wrangler d1 migrations apply --remote` returns 7403 (the Wrangler OAuth token has no D1 permission). A new migration for the old Worker needs the user's own environment.
+- After deploying a change to sign-in, the service worker, or the API client, run the checks in `production-checks.md`.
+
+### New Worker
+
+- Workers Builds auto-deploy is off for the production Worker. After asking the user, run `pnpm deploy:prod` (added by the new Worker's issue): it applies the production D1 migrations first, then deploys. Merging alone would deploy before the migration.
+- Workers Builds stays only as a fallback for a failing `cf` deploy. Seen on the old Worker when it still used Builds: its check run on the merge commit carries no build log, and the builds API answers 403 to the local OAuth token, so ask the user to paste the log from the dashboard. The dashboard warning 「擷取 GitHub 使用者或組織詳細資料時發生錯誤」 has shown while builds succeeded; it alone does not mean a build will fail.
+- Unconfirmed: whether Workers Builds can keep the manual trigger with auto-deploy off. Check the Workers Builds docs.
+
+## Rollback
+
+Three layers, from cheapest to last resort.
+
+1. **Worker code.** Before deploying, record the current version ID. On a bad deploy, switch back to it with `cf workers deployments`.
+   - Unconfirmed: whether `cf workers deployments` switches back directly, or the old version must be deployed with `cf workers versions`. Check with `cf cli search`.
+2. **D1.** Before `pnpm deploy:prod` applies a migration, record the Time Travel bookmark. If data breaks, restore to it with `cf d1 time-travel`. A restore drops every write after the bookmark, so ask the user before restoring.
+   - Migrations are additive only: new tables, new columns. A migration that drops or renames goes in its own later PR, after the code that stops using the old shape is deployed. Then the previous code always runs on the new schema, and layer 1 always works.
+   - Unconfirmed: how many days Time Travel reaches back on the Free plan (expected 7). Check the D1 docs.
+3. **App.** Windows "正式": reinstall the previous tag's build from R2. iPhone: reinstall the previous build through SideStore.
+
+## Local tools
+
+Installed at user level on the user's Windows machine only. Other machines and cloud agents have none of them.
+
+| Tool | Detail |
+|---|---|
+| Claude Code plugin | `cloudflare@cloudflare`, from `cloudflare/skills`. Install: `claude plugin marketplace add cloudflare/skills`, `claude plugin install cloudflare@cloudflare`. |
+| Skills | Relevant here: `cf-cli`, `wrangler`, `workers-development`, `workers-best-practices`, `workers-profiling`, `cloudflare`. |
+| MCP server | `cloudflare`, `https://mcp.cloudflare.com/mcp` (streamable-http). |
+| Global `cf` | `npm install -g cf --allow-scripts=workerd`. The project's own `cf` is the pinned one. |
+| Sign-in | `cf auth login` (OAuth), account `JayWu07291`. The token covers nearly every permission. |
+
+Prefer these over clicking through the dashboard in a browser.
+
+- The plugin is third-party and does not auto-update. Turn auto-update on for the `cloudflare` marketplace in `/plugin`, or update by hand.
+- Windows Smart App Control (智慧型應用程式控制) blocks unsigned binaries: the global `cf`'s `workerd` `1.20261104.1` fails with `應用程式控制原則已封鎖此檔案。` while the project's `workerd` `2026-10-19` runs. The cause is unconfirmed, probably a new build without reputation yet. After Dependabot bumps the project's `workerd`, `cf dev` and the Worker tests can hit the same block.

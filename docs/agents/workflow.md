@@ -1,0 +1,63 @@
+# Workflow
+
+How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `diagnosing-bugs`, `prototype`) carry their own steps; this doc says when to call them and what this repo adds.
+
+## Sessions
+
+- **One issue, one session.** The user opens a fresh session and types `/implement <issue url>`. Planning stays in the wayfinder session.
+- **Subagents** are for review, bug hunts and research only. Code is written in the session that owns the issue; a session never starts another session to write code.
+- **Parallel work** runs in a worktree: `claude --worktree <branch>`, created under `.claude/worktrees/`. Any test or typecheck config that matches files from the repo root must exclude `.claude/worktrees/`, or each worktree's copy is collected again. The current Vitest and `tsc` configs already do; Go skips dot-directories on its own. Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked.
+- **Sessions in the main checkout** share it, so run one coding session there at a time, and end with `git switch main && git pull --prune`. #102 left the checkout on its own branch, and the next check ran on that branch.
+
+## Areas
+
+Each implementation ticket has a line "會改的區域" naming the areas it changes (e.g. `rules/`, `worker/`, `app/ios/`). Tickets whose areas overlap are ordered with blocking.
+
+Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `docs/agents/`. An edit to them rides on the PR in progress. Rebase on `main` before pushing, resolve any conflict yourself, and say so in the PR.
+
+## Start
+
+1. `git switch main && git pull --prune`, then delete merged branches: `git branch --format '%(refname:short) %(upstream:track)' | awk '$2=="[gone]"{print $1}' | xargs -r git branch -d`.
+2. Check `gh pr list --author @me` for a PR whose CI failed.
+3. Branch as `<type>/<issue-number>-<short-slug>` (e.g. `feat/12-entry-tags`), or `<type>/<short-slug>` for work without an issue.
+
+## Build
+
+- **TDD** with the `tdd` skill, red before green:
+  - Go rules package: every change, at the package's public API.
+  - TS Worker: tests at seam 1 first. Seam 1 is the Worker HTTP API: `worker/test/*.test.ts`, requests through `SELF.fetch` against a real local D1 with the production migrations, the FX source and the Access verifier swapped for fakes. The seams are defined in #1, section "Testing Decisions".
+  - App layout: no TDD. Verify it with the screen check below.
+- Run `pnpm typecheck` and single test files often, and `pnpm test` once at the end.
+- A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
+- **Commits**: one commit per step of the issue, in the format in `CLAUDE.md`.
+- **Progress**: a long session keeps a checklist in the PR body.
+
+## Screen and device checks
+
+- **Windows app**: the agent starts it, screenshots it and measures it.
+- **iPhone app**: only the user can check it. There are exactly 2 apps, "正式" and "測試". "測試" has a built-in version switch: use it to compare content or designs, and as the diagnostic build. Ship every PR and experiment through these 2 apps, on their existing bundle IDs. Add an app extension only after counting the App IDs it uses.
+  - SideStore FAQ: a free Apple ID holds 3 apps at once, SideStore itself included. AltStore FAQ: at most 10 App IDs a week, and each extension takes one more.
+  - Unconfirmed: whether reinstalling the same bundle ID takes a new App ID. Check SideStore's "View App IDs".
+
+## Review
+
+1. Run the `code-review` skill before opening the PR.
+2. Then dispatch 1 subagent to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」
+3. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and ask.
+
+**Dispatching**: every subagent prompt asks it to mark what it could not confirm and say where it looked. Check a subagent's evidence before using its answer.
+
+## Merge
+
+Work lands on `main` only through a PR; a ruleset blocks direct pushes and requires the `check` and `closes-issue` checks.
+
+`check` runs the install, typecheck and tests only when the PR touches a path in the list in `.github/workflows/ci.yml`, which covers the old PWA and Worker (#170); otherwise it passes without running them. A PR that adds new code (Go, the new Worker) adds its paths to that list.
+
+- **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
+- **Open**: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.
+- **Auto-merge**: `gh pr merge --auto --merge`. GitHub merges once CI passes and deletes the remote branch; move on without waiting.
+- **High-risk changes** get no auto-merge: a D1 migration or schema change, sign-in, CI, a fork's version. Paste the evidence in the PR (test output, device screenshots, `curl` results) and leave the merge to the user.
+
+## End-of-session report
+
+The first section is always 「需要你做的事」: decisions, approvals, device checks. Write 「無」 when there are none. Report the rest with the `ste-zht` result template.
