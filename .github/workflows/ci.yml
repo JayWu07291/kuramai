@@ -25,7 +25,7 @@ jobs:
         run: |
           changed=$(git diff --name-only "$BASE...$HEAD")
           echo "$changed"
-          if grep -qE '^(web/|worker/|scripts/|test/|package\.json$|pnpm-(lock|workspace)\.yaml$|tsconfig\.json$|vitest\.config\.ts$|wrangler\.jsonc$|components\.json$|\.github/workflows/ci\.yml$)' <<< "$changed"; then
+          if grep -qE '^(web/|worker/|scripts/|test/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.npmrc$|tsconfig\.json$|vitest\.config\.ts$|wrangler\.jsonc$|components\.json$|\.github/workflows/ci\.yml$)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "沒有改到舊 PWA／Worker 的檔案，跳過 typecheck 和 test。"

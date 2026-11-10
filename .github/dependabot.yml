@@ -2,6 +2,8 @@ version: 2
 updates:
   # 只升級 pnpm（package.json 的 packageManager）和 cf。兩者都釘確切版本（#125）。
   # 其他依賴目前不開升級 PR。
+  # cf 的升級常帶進新版 workerd：pnpm install 會因為 allowBuilds 沒有這個版本而失敗，
+  # 要在那張 PR 審查後，把新版本加進 pnpm-workspace.yaml 的 allowBuilds。
   - package-ecosystem: npm
     directory: /
     schedule:
