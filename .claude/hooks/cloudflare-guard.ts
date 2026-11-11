@@ -11,20 +11,23 @@ const TEST_TARGETS = new Set([TEST, ENVIRONMENTS[TEST].d1Id].map(normalize));
 /** 指向正式環境的字，含舊 Worker 的 `ledger`。和測試的字同時出現時，當成正式。 */
 const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id, "ledger"].map(normalize));
 
-/**
- * 把指令拆成可以各自判斷的片段：`&&`、`||`、`&`、`;`、`|`、換行，子 shell（`$(…)`、`(…)`、反引號）的邊界，
- * 以及 `bash -c "…"` 裡的指令。
- */
-function segments(command: string): string[] {
-  return command
-    .replace(/\s-c\s+(["'])([\s\S]*?)\1/g, "\n$2")
-    .split(/[;&|\n()`]+/);
-}
+/** 行尾反斜線的續行接回同一行。 */
+const joinContinuations = (command: string) => command.replace(/\\\r?\n/g, " ");
 
-/** 把一段指令拆成字。去掉引號，`--mode=x` 拆成 `--mode` 和 `x`。 */
+/** 把指令拆成可以各自判斷的片段：`&&`、`||`、`&`、`;`、`|`、換行，子 shell（`$(…)`、`(…)`、反引號）的邊界。 */
+const segments = (command: string) => command.split(/[;&|\n()`]+/).filter((s) => s.trim() !== "");
+
+/**
+ * 引號裡含空白的字串。`bash -lc "…"`、`pwsh -Command "…"`、`kero send x "…"` 都把指令放在引號裡，
+ * 所以每個這樣的字串也當成指令判斷，不必列舉外面是哪個程式。
+ */
+const quotedCommands = (command: string) =>
+  [...command.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2] ?? "").filter((q) => /\s/.test(q.trim()));
+
+/** 把一段指令拆成字，照 shell 的方式把相連的引號片段合成 1 個字再去掉引號。`--mode=x` 拆成 `--mode` 和 `x`。 */
 function words(segment: string): string[] {
-  return (segment.match(/"[^"]*"|'[^']*'|[^\s"']+/g) ?? [])
-    .map((w) => w.replace(/^["']|["']$/g, ""))
+  return (segment.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) ?? [])
+    .map((w) => w.replace(/["']/g, ""))
     .flatMap((w) => w.split("="));
 }
 
@@ -48,7 +51,10 @@ const CLOUD_WORDS = new Set(["deploy", "rollback", "upload", "secret", "secrets"
 function touchesCloud(ws: string[]): boolean {
   if (ws.some((w) => CLOUD_WORDS.has(w))) return true;
   if ((ws.includes("deployments") || ws.includes("versions")) && ws.includes("create")) return true;
-  const d1Write = ws.includes("execute") || ws.includes("query") || (ws.includes("migrations") && ws.includes("apply"));
+  // `cf d1` 改動雲端資料庫的子指令。
+  if (ws.includes("d1") && ["edit", "undelete", "create"].some((w) => ws.includes(w))) return true;
+  const d1Write =
+    ["execute", "query", "raw"].some((w) => ws.includes(w)) || (ws.includes("migrations") && ws.includes("apply"));
   return d1Write && !ws.includes("--local");
 }
 
@@ -82,9 +88,13 @@ export function decide(call: ToolCall): Decision | undefined {
   const command = typeof call.tool_input.command === "string" ? call.tool_input.command : "";
   // 正式部署只用這個 script。
   if (/\bdeploy:prod\b/.test(command)) return "ask";
-  const decisions = segments(command)
-    .filter((s) => s.trim() !== "")
-    .map(decideSegment);
+  return decideCommand(joinContinuations(command));
+}
+
+function decideCommand(command: string): Decision | undefined {
+  // 引號裡的指令只能讓結果變成 ask，不擋外層的 allow（例如 `--sql "SELECT 1"`）。
+  if (quotedCommands(command).some((q) => decideCommand(q) === "ask")) return "ask";
+  const decisions = segments(command).map(decideSegment);
   if (decisions.includes("ask")) return "ask";
   // allow 會略過一般的權限提示，所以每一段都是測試環境的指令時才放行；串了其他指令就交給一般的權限規則。
   if (decisions.length > 0 && decisions.every((d) => d === "allow")) return "allow";

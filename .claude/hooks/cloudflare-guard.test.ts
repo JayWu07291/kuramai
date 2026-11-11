@@ -140,9 +140,35 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("wrangler deploy --env kuramai-test")).toBe("ask");
   });
 
+  it("cf d1 raw、edit、undelete、create 照環境判斷", () => {
+    expect(bash(`cf d1 raw ${PROD_D1} --sql "DROP TABLE entries"`)).toBe("ask");
+    expect(bash(`cf d1 edit ${PROD_D1} --read-replication-mode auto`)).toBe("ask");
+    expect(bash(`cf d1 undelete ${PROD_D1}`)).toBe("ask");
+    expect(bash("cf d1 create --name kuramai")).toBe("ask");
+    expect(bash(`cf d1 raw ${TEST_D1} --sql "SELECT 1"`)).toBe("allow");
+  });
+
+  it("引號裡的指令也要判斷，不論外面是哪個程式", () => {
+    expect(bash(`bash -lc "cf deploy --mode kuramai"`)).toBe("ask");
+    expect(bash(`sh -ec "pnpm exec cf deploy --mode kuramai"`)).toBe("ask");
+    expect(bash(`pwsh -Command "cf deploy --mode kuramai"`)).toBe("ask");
+    expect(bash(`kero send 2 "pnpm exec cf deploy --mode kuramai"`)).toBe("ask");
+    expect(bash(`grep -rn "cf deploy" docs`)).toBe("ask");
+  });
+
+  it("行尾反斜線續行的指令當成同一行判斷", () => {
+    expect(bash(`cf d1 query --mode kuramai-test \\\n  ${PROD_D1} --sql 'DELETE FROM entries'`)).toBe("ask");
+    expect(bash(`cf d1 query ${TEST_D1} \\\n  --sql 'SELECT 1'`)).toBe("allow");
+  });
+
+  it("相連的引號片段合成 1 個字再比對", () => {
+    expect(bash("cf deploy --mode kuramai-test --mode kura'mai'")).toBe("ask");
+    expect(bash(`cf d1 query ${PROD_D1.slice(0, 8)}''${PROD_D1.slice(8)} --mode kuramai-test`)).toBe("ask");
+  });
+
   it("和 Cloudflare 無關的指令交給一般的權限規則", () => {
     expect(bash('git commit -m "deploy kuramai"')).toBeUndefined();
-    expect(bash('grep -rn "cf deploy" docs')).toBeUndefined();
+    expect(bash('grep -rn "wrangler d1 list" docs')).toBeUndefined();
   });
 
   it("同一段指令同時寫了測試和正式時要問", () => {
