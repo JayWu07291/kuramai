@@ -1,0 +1,19 @@
+// Node 直接執行的 TS（`node scripts/x.ts`、`.claude/hooks/`）：Node 只去掉型別，所以 import 寫 `.ts` 副檔名，不用 enum 這類要編譯的語法。
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2024"],
+    "types": ["node"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": [".", "../.claude/hooks", "../api/environments.ts"]
+}
