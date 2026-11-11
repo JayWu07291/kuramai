@@ -7,9 +7,26 @@ Which tool drives which Worker, how each one deploys, how to roll back, and what
 
 ## New Worker on `cf`
 
-- Config is `cloudflare.config.ts`. It has no `wrangler.jsonc` or `wrangler.config.ts`, because it serves no assets.
+- It lives in `api/`, a pnpm workspace package of its own: `cf dev` looks for a dev server (Wrangler) only in the `package.json` of the current directory, so `api/` needs its own. Run its scripts from the root as `pnpm api:dev`, or inside `api/` as `pnpm dev`.
+- Config is `api/cloudflare.config.ts` (`import { bindings, defineConfig } from "cf/config"`). It has no `wrangler.jsonc` or `wrangler.config.ts`, because it serves no assets. `cf` runs Wrangler underneath and writes generated types to `api/.cloudflare/` (git-ignored).
 - The migrations directory is passed with `--dir` in the `package.json` scripts.
-- Tests use `@cloudflare/vitest-plugin` with `experimental.newConfig`.
+- Tests use `@cloudflare/vitest-plugin` with `experimental.newConfig` pointing at `api/cloudflare.config.ts`. `wrangler` and `experimental.newConfig` cannot be set together.
+- Multiple environments: the default export may be a function of `{ mode }`, and `cf` takes `--mode`. The types allow one file for production and test; unconfirmed end to end until #167 creates the two environments. Vitest's own mode is `test`, so do not name a `cf` mode `test`.
+
+### Local run
+
+1. `pnpm api:db:migrate:local`: applies `api/migrations` to the local D1.
+2. `pnpm api:db:seed:local`: writes the minimal rows that let `api-examples/commit-request.json` go through (ledger version 7, account `cash`, subcategory `lunch`). It is a second migrations directory, `api/dev-seed`, tracked in its own table `d1_dev_seed`. #168 replaces it with the real seed and reset command.
+3. `api/.dev.vars` (git-ignored) with `ACCESS_DEV_BYPASS=true`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ACCESS_ALLOWED_EMAILS` set to any non-empty value.
+4. `pnpm api:dev`, then `curl -X POST -H 'Content-Type: application/json' --data @api-examples/commit-request.json http://localhost:8787/api/commit` returns `{"ledgerVersion":8}`.
+
+Facts behind these steps (checked 2026-11-11, `cf` 1.0.0-beta.28):
+
+- `cf d1 migrations apply` takes only a D1 ID in UUID v4 (or 32-hex) form; names and binding names are refused. Locally the ID must match the `DB` binding's `id` in `cloudflare.config.ts`, so the config carries a local placeholder ID until #167 sets the real ones.
+- `cf d1 migrations apply --local` writes by default to `cf`'s own global state directory, but `cf dev` (Wrangler) reads `api/.wrangler/state`. The scripts pass `--persist-to .wrangler/state` so both use the same database. `cf dev` itself runs without `--persist-to`.
+- `cf d1 query --local` has no local equivalent ("The local explorer API does not implement POST /d1/database/…/query"). Write local data through a migrations directory instead.
+- `workerd.exe` runs on this machine (Smart App Control is off).
+- On Windows, stopping `cf dev` (with `timeout`, or by stopping the agent's background task) stops only `pnpm`: the `cf`, `cf-wrangler.js` and `workerd.exe` processes keep running. The port stays taken, the next start moves to 8788, and `api/.wrangler/state` stays locked. Find them with `Get-CimInstance Win32_Process` (command line contains `cf\bin\cf" dev`) and ask the user before killing the tree.
 - `cf` is pinned to an exact version in `package.json`; Dependabot opens the upgrade PRs.
 - Node: local machines run Node 26. `engines` sets only the floor `>=24.22.0`, so Workers Builds' default Node 24 still works. Raise the floor before 2028-04, or when Workers Builds changes its default.
 
