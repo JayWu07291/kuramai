@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import commit200 from "../../api-examples/commit-200.json";
+import commit409 from "../../api-examples/commit-409.json";
 import commitRequest from "../../api-examples/commit-request.json";
 import { api, errorCode, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
@@ -18,13 +19,10 @@ describe("POST /api/commit", () => {
   });
 
   it("帳本版本號過期時回 409 和目前的帳本版本號，D1 沒有寫入", async () => {
-    await resetLedger(9);
+    await resetLedger(commit409.ledgerVersion);
     const res = await postJson("/commit", commitRequest);
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({
-      error: { code: "STALE_LEDGER", message: expect.any(String) },
-      ledgerVersion: 9,
-    });
+    expect(await res.json()).toEqual(commit409);
     expect(await month("2026-11")).toEqual({ ledgerVersion: 9, transactions: [] });
   });
 
@@ -50,7 +48,24 @@ describe("POST /api/commit", () => {
     ["分錄的子類別不存在（外鍵）", broken((b) => (b.rows.postings[0].subcategory_id = "no-such-subcategory"))],
     ["分錄的付款帳戶不存在（外鍵）", broken((b) => (b.rows.postings[1].payment_account_id = "no-such-account"))],
     ["分錄的交易不在 D1 也不在這次送出（外鍵）", broken((b) => (b.rows.postings[0].tx_id = crypto.randomUUID()))],
+    ["交易不是這次送出的目標交易", broken((b) => (b.targets = []))],
+    ["目標交易沒有交易列", broken((b) => b.targets.push({ txId: crypto.randomUUID(), version: null }))],
   ];
+
+  it("新增的交易 id 已經存在時回 400（UNIQUE），原本的交易和帳本版本號不變", async () => {
+    expect((await postJson("/commit", commitRequest)).status).toBe(200);
+    const again = broken((b) => {
+      b.commitId = crypto.randomUUID();
+      b.ledgerVersion = 8;
+      b.rows.transactions[0].item = "被覆蓋的午餐";
+    });
+    const res = await postJson("/commit", again);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+    const after = (await month("2026-11")) as { ledgerVersion: number; transactions: { item: string }[] };
+    expect(after.ledgerVersion).toBe(8);
+    expect(after.transactions.map((t) => t.item)).toEqual(["午餐"]);
+  });
 
   it.each(malformed)("格式錯誤時回 400，D1 沒有寫入：%s", async (_, body) => {
     const res = await postJson("/commit", body);

@@ -87,12 +87,22 @@ export function parseCommit(body: unknown): CommitRequest {
   for (const table of Object.keys(rows)) {
     if (!(table in TABLES)) throw validationError(`rows 有不認得的資料表 ${table}`);
   }
+  const transactions = parseList<TransactionRow>(rows.transactions ?? [], TRANSACTION, "rows.transactions");
+  // 目前每筆交易列都是新增的目標交易，兩邊要一一對應。連帶交易（不是目標的交易列）由 #162 加入。
+  const targetIds = new Set(targets.map((t) => t.txId));
+  const rowIds = new Set(transactions.map((t) => t.id));
+  if (targetIds.size !== targets.length || rowIds.size !== transactions.length) {
+    throw validationError("targets 和 rows.transactions 的交易不能重複");
+  }
+  if (targetIds.size !== rowIds.size || [...rowIds].some((id) => !targetIds.has(id))) {
+    throw validationError("rows.transactions 的每筆交易都要是 targets 中的目標交易，反之亦然");
+  }
   return {
     commitId: commit.commitId as string,
     ledgerVersion: commit.ledgerVersion as number,
     targets,
     rows: {
-      transactions: parseList<TransactionRow>(rows.transactions ?? [], TRANSACTION, "rows.transactions"),
+      transactions,
       postings: parseList<PostingRow>(rows.postings ?? [], POSTING, "rows.postings"),
     },
   };

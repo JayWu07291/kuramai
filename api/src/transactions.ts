@@ -1,3 +1,4 @@
+import { ledgerVersionQuery } from "./commit";
 import { validationError } from "./errors";
 
 /** `YYYY-MM`，月份是 01～12。 */
@@ -37,7 +38,7 @@ const IN_MONTH = "t.deleted_at IS NULL AND t.date >= ?1 || '-01' AND t.date < ?1
  */
 export async function listTransactionsOfMonth(db: D1Database, month: string) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
-    db.prepare("SELECT version FROM ledger WHERE id = 1"),
+    ledgerVersionQuery(db),
     db
       .prepare(
         `SELECT t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.version, t.created_at, t.updated_at
