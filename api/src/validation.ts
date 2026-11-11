@@ -1,4 +1,4 @@
-import type { AuditRow, CommitRequest, PostingRow, Target, TransactionRow } from "./commit";
+import type { AuditRow, CommitRequest, MonthlySummaryRow, PostingRow, Target, TransactionRow } from "./commit";
 import { validationError } from "./errors";
 
 // 這裡只檢查格式：型別、必填、不認得的欄位。值合不合規則（交易種類、分錄加總為 0）由 Go 規則套件負責。
@@ -12,6 +12,7 @@ const isInteger: Check = (v) => Number.isSafeInteger(v);
 const isNumber: Check = (v) => typeof v === "number" && Number.isFinite(v);
 const isBoolean: Check = (v) => typeof v === "boolean";
 const isDate: Check = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isMonth: Check = (v) => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const isUuid: Check = (v) =>
   typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const nullable =
@@ -72,6 +73,13 @@ const AUDIT: Record<string, Check> = {
   created_at: isNonEmpty,
 };
 
+const MONTHLY_SUMMARY: Record<string, Check> = {
+  month: isMonth,
+  payment_account_id: nullable(isNonEmpty),
+  subcategory_id: nullable(isNonEmpty),
+  amount: isInteger,
+};
+
 const TARGET: Record<string, Check> = {
   txId: isNonEmpty,
   version: nullable((v) => isInteger(v) && (v as number) >= 1),
@@ -85,7 +93,7 @@ const COMMIT: Record<string, Check> = {
 };
 
 /** rows 中每張資料表的欄位。新的資料表（帳戶、月彙總等）由後面的 ticket 加進來。 */
-const TABLES = { transactions: TRANSACTION, postings: POSTING, audit_log: AUDIT };
+const TABLES = { transactions: TRANSACTION, postings: POSTING, audit_log: AUDIT, monthly_summary: MONTHLY_SUMMARY };
 
 /** `POST /api/commit` 的格式檢查，格式見 `api-examples/commit-request.json`。 */
 export function parseCommit(body: unknown): CommitRequest {
@@ -113,10 +121,26 @@ export function parseCommit(body: unknown): CommitRequest {
   const auditLog = parseList<AuditRow>(rows.audit_log ?? [], AUDIT, "rows.audit_log");
   const strayAudit = auditLog.find((a) => !rowIds.has(a.tx_id));
   if (strayAudit) throw validationError(`rows.audit_log 的 tx_id ${strayAudit.tx_id} 不是這次送出的交易`);
+  const monthlySummary = parseMonthlySummary(rows.monthly_summary ?? []);
   return {
     commitId: commit.commitId as string,
     ledgerVersion: commit.ledgerVersion as number,
     targets,
-    rows: { transactions, postings, audit_log: auditLog },
+    rows: { transactions, postings, audit_log: auditLog, monthly_summary: monthlySummary },
   };
+}
+
+/** 月彙總的每一格要剛好記在付款帳戶或子類別其中一個上，同一格不能送 2 次（覆寫的先後會決定結果）。 */
+function parseMonthlySummary(value: unknown): MonthlySummaryRow[] {
+  const cells = parseList<MonthlySummaryRow>(value, MONTHLY_SUMMARY, "rows.monthly_summary");
+  const seen = new Set<string>();
+  cells.forEach((s, i) => {
+    if ((s.payment_account_id === null) === (s.subcategory_id === null)) {
+      throw validationError(`rows.monthly_summary[${i}] 的 payment_account_id 和 subcategory_id 要剛好一個有值`);
+    }
+    const key = JSON.stringify([s.month, s.payment_account_id, s.subcategory_id]);
+    if (seen.has(key)) throw validationError(`rows.monthly_summary[${i}] 和前面的格重複`);
+    seen.add(key);
+  });
+  return cells;
 }
