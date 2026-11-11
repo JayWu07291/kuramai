@@ -61,9 +61,13 @@ func (NewExpense) change()        {}
 func (EditExpense) change()       {}
 func (DeleteTransaction) change() {}
 
-// History 是呼叫方讀到的相關歷史，例如某個幣別的全部外幣分錄。
-// 台幣支出用不到歷史；之後的規則需要時再加欄位。
-type History struct{}
+// History 是呼叫方讀到的相關歷史。每次讀取都帶帳本版本號，全部的讀取要是同一個帳本版本號：
+// 版本號不同表示讀取之間有別的送出，呼叫方要重讀。這個比對由呼叫方（同步套件）負責。
+type History struct {
+	// MonthTransactions 是受影響的每個月份（YYYY-MM）的全部交易，每筆帶分錄：依月份讀交易列表（api-examples/transactions-200.json）讀到的。
+	// 受影響的月份是目標交易送出前和送出後的交易日所在的月份。缺少任何一個時，AssembleCommit 回傳錯誤。
+	MonthTransactions map[string][]StoredTransaction
+}
 
 // Rates 是呼叫方取得的匯率。台幣支出用不到；之後的規則需要時再加欄位。
 type Rates struct{}
@@ -97,6 +101,8 @@ type Rows struct {
 	Transactions []TransactionRow `json:"transactions"`
 	Postings     []PostingRow     `json:"postings"`
 	AuditLog     []AuditRow       `json:"audit_log"`
+	// MonthlySummary 是受影響每一格的新值，見 MonthlySummaryRow。
+	MonthlySummary []MonthlySummaryRow `json:"monthly_summary"`
 }
 
 // TransactionRow 是 transactions 表的一列：新增的目標交易是新的一列，修改和刪除的目標交易覆寫原本那列。
@@ -131,14 +137,18 @@ type PostingRow struct {
 func AssembleCommit(in CommitInput) (Commit, error) {
 	commit := Commit{Targets: []Target{}, Rows: Rows{Transactions: []TransactionRow{}, Postings: []PostingRow{}, AuditLog: []AuditRow{}}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
+	// befores 是修改和刪除的目標交易讀取時的內容：它們的分錄所在的格也受影響。
+	var befores []StoredTransaction
 	for _, c := range in.Changes {
 		var err error
 		switch c := c.(type) {
 		case NewExpense:
 			err = addExpense(&commit, c, audit{reasonNew, in.Actor, stamp})
 		case EditExpense:
+			befores = append(befores, c.Before)
 			err = editExpense(&commit, c, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
+			befores = append(befores, c.Before)
 			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
 		default:
 			err = fmt.Errorf("不支援的修改：%T", c)
@@ -147,6 +157,19 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 			return Commit{}, err
 		}
 	}
+	// 同一筆交易只能是 1 個修改的目標：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的目標交易。
+	seen := map[string]bool{}
+	for _, t := range commit.Targets {
+		if seen[t.TxID] {
+			return Commit{}, fmt.Errorf("交易 %s 在這次送出中出現 2 次", t.TxID)
+		}
+		seen[t.TxID] = true
+	}
+	summary, err := monthlySummary(commit, befores, in.History)
+	if err != nil {
+		return Commit{}, err
+	}
+	commit.Rows.MonthlySummary = summary
 	return commit, nil
 }
 
