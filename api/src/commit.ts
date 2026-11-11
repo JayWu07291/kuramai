@@ -33,8 +33,10 @@ export type CommitRequest = {
   rows: { transactions: TransactionRow[]; postings: PostingRow[] };
 };
 
-export const readLedgerVersion = async (db: D1Database) =>
-  (await db.prepare("SELECT version FROM ledger WHERE id = 1").first<number>("version")) ?? 0;
+/** 讀目前的帳本版本號。讀取端點把它放進自己的 batch，和列表一起讀。 */
+export const ledgerVersionQuery = (db: D1Database) => db.prepare("SELECT version FROM ledger WHERE id = 1");
+
+const readLedgerVersion = async (db: D1Database) => (await ledgerVersionQuery(db).first<number>("version")) ?? 0;
 
 /**
  * 寫入一次送出，回傳新的帳本版本號。
@@ -42,12 +44,12 @@ export const readLedgerVersion = async (db: D1Database) =>
  */
 export async function writeCommit(db: D1Database, commit: CommitRequest): Promise<number> {
   const { transactions, postings } = commit.rows;
-  const replaced = [...new Set(postings.map((p) => p.tx_id))];
+  const txIdsWithNewPostings = [...new Set(postings.map((p) => p.tx_id))];
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
-    ...transactions.map((t) => upsertTransaction(db, t)),
+    ...transactions.map((t) => insertTransaction(db, t)),
     // 分錄依交易整組取代：先刪掉這些交易的舊分錄，再寫入送來的。
-    ...replaced.map((txId) => db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId)),
+    ...txIdsWithNewPostings.map((txId) => db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId)),
     ...postings.map((p) => insertPosting(db, p)),
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
   ];
@@ -56,7 +58,7 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
   } catch (err) {
     // batch 失敗時整批都沒有寫入。先看是不是帳本版本號在比對前被別的送出改了。
     const current = await readLedgerVersion(db);
-    if (current !== commit.ledgerVersion) throw staleLedger(current);
+    if (current !== commit.ledgerVersion) throw new StaleLedgerError(current);
     // 外鍵、UNIQUE、NOT NULL 不符是送來的資料有問題，不是伺服器的錯。
     if (err instanceof Error && err.message.includes("SQLITE_CONSTRAINT")) {
       throw validationError(`資料不符合資料表的限制：${err.message}`);
@@ -66,9 +68,7 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
   return commit.ledgerVersion + 1;
 }
 
-/** 帳本版本號不一致：回 409 和目前的帳本版本號。目標交易的內容由 #157 加入。 */
-export const staleLedger = (current: number) => new StaleLedgerError(current);
-
+/** 帳本版本號不一致：回 409 和目前的帳本版本號，格式見 `api-examples/commit-409.json`。目標交易的內容由 #157 加入。 */
 export class StaleLedgerError extends ApiError {
   constructor(readonly ledgerVersion: number) {
     super(409, "STALE_LEDGER", "帳本已被其他裝置更新，請重新讀取後再送出");
@@ -83,16 +83,13 @@ export class StaleLedgerError extends ApiError {
 const guardLedgerVersion = (db: D1Database, expected: number) =>
   db.prepare("SELECT CASE WHEN version = ?1 THEN 1 ELSE json('stale ledger') END FROM ledger WHERE id = 1").bind(expected);
 
-// 交易的版本不在送來的列中：新增時用預設值 1，修改時不動（目標交易的版本加 1 由 #157 加入）。
-const upsertTransaction = (db: D1Database, t: TransactionRow) =>
+// 目前交易列都是新增的目標交易（validation.ts），版本用預設值 1。
+// 用一般的 INSERT：id 已經存在時 UNIQUE 讓整個 batch 失敗，不會默默覆蓋別的交易。修改和連帶交易的 upsert 由 #157、#162 加入。
+const insertTransaction = (db: D1Database, t: TransactionRow) =>
   db
     .prepare(
       `INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-       ON CONFLICT (id) DO UPDATE SET
-         kind = excluded.kind, date = excluded.date, item = excluded.item, note = excluded.note,
-         payment_method = excluded.payment_method, created_at = excluded.created_at,
-         updated_at = excluded.updated_at, deleted_at = excluded.deleted_at`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
     )
     .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at);
 
