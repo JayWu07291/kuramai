@@ -3,5 +3,71 @@
     "code": "STALE_LEDGER",
     "message": "帳本已被其他裝置更新，請重新讀取後再送出"
   },
-  "ledgerVersion": 9
+  "ledgerVersion": 10,
+  "transactions": [
+    {
+      "id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "kind": "expense",
+      "date": "2026-11-11",
+      "item": "午餐便當",
+      "note": null,
+      "payment_method": "cash",
+      "version": 2,
+      "created_at": "2026-11-11T12:30:00Z",
+      "updated_at": "2026-11-12T08:00:00Z",
+      "deleted_at": null,
+      "postings": [
+        {
+          "payment_account_id": null,
+          "subcategory_id": "lunch",
+          "amount": 200,
+          "orig_currency": null,
+          "orig_amount": null,
+          "fx_rate": null,
+          "is_estimate": false
+        },
+        {
+          "payment_account_id": "cash",
+          "subcategory_id": null,
+          "amount": -200,
+          "orig_currency": null,
+          "orig_amount": null,
+          "fx_rate": null,
+          "is_estimate": false
+        }
+      ]
+    },
+    {
+      "id": "5b2e8c41-7a3d-4f9e-b6c0-1d8e2f4a9c73",
+      "kind": "expense",
+      "date": "2026-11-11",
+      "item": "晚餐",
+      "note": null,
+      "payment_method": "cash",
+      "version": 2,
+      "created_at": "2026-11-11T19:00:00Z",
+      "updated_at": "2026-11-12T08:00:00Z",
+      "deleted_at": "2026-11-12T08:00:00Z",
+      "postings": [
+        {
+          "payment_account_id": null,
+          "subcategory_id": "lunch",
+          "amount": 320,
+          "orig_currency": null,
+          "orig_amount": null,
+          "fx_rate": null,
+          "is_estimate": false
+        },
+        {
+          "payment_account_id": "cash",
+          "subcategory_id": null,
+          "amount": -320,
+          "orig_currency": null,
+          "orig_amount": null,
+          "fx_rate": null,
+          "is_estimate": false
+        }
+      ]
+    }
+  ]
 }

@@ -19,11 +19,11 @@ describe("POST /api/commit", () => {
     expect(await res.json()).toEqual(commit200);
   });
 
-  it("帳本版本號過期時回 409 和目前的帳本版本號，D1 沒有寫入", async () => {
-    await resetLedger(commit409.ledgerVersion);
+  it("帳本版本號過期時回 409 和目前的帳本版本號，新增的目標交易不帶內容，D1 沒有寫入", async () => {
+    await resetLedger(9);
     const res = await postJson("/commit", commitRequest);
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual(commit409);
+    expect(await res.json()).toEqual({ error: commit409.error, ledgerVersion: 9, transactions: [] });
     expect(await month("2026-11")).toEqual({ ledgerVersion: 9, transactions: [] });
   });
 
@@ -51,6 +51,10 @@ describe("POST /api/commit", () => {
     ["分錄的付款帳戶不存在（外鍵）", broken((b) => (b.rows.postings[1].payment_account_id = "no-such-account"))],
     ["分錄的交易不在這次送出", broken((b) => (b.rows.postings[0].tx_id = crypto.randomUUID()))],
     ["交易不是這次送出的目標交易", broken((b) => (b.targets = []))],
+    ["稽核紀錄缺少必填的 reason", broken((b) => delete b.rows.audit_log[0].reason)],
+    ["稽核紀錄的 new_value 的型別不是字串或 null", broken((b) => (b.rows.audit_log[0].new_value = 180))],
+    ["稽核紀錄有不認得的欄位", broken((b) => (b.rows.audit_log[0].id = 1))],
+    ["稽核紀錄的交易不在這次送出", broken((b) => (b.rows.audit_log[0].tx_id = crypto.randomUUID()))],
     ["目標交易沒有交易列", broken((b) => b.targets.push({ txId: crypto.randomUUID(), version: null }))],
   ];
 

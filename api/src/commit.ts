@@ -1,4 +1,5 @@
 import { ApiError, validationError } from "./errors";
+import { readTransactions } from "./transactions";
 
 export type TransactionRow = {
   id: string;
@@ -23,6 +24,18 @@ export type PostingRow = {
   is_estimate: boolean;
 };
 
+/** 稽核紀錄的一列：一個欄位的舊值和新值（JSON 字串），由 Go 規則套件產生。 */
+export type AuditRow = {
+  tx_id: string;
+  field: string;
+  old_value: string | null;
+  new_value: string | null;
+  reason: string;
+  actor: string;
+  created_at: string;
+};
+
+/** 目標交易。version 是 APP 讀取時的版本，null 表示新增。 */
 export type Target = { txId: string; version: number | null };
 
 /** `POST /api/commit` 的請求，格式見 `api-examples/commit-request.json`。 */
@@ -30,35 +43,44 @@ export type CommitRequest = {
   commitId: string;
   ledgerVersion: number;
   targets: Target[];
-  rows: { transactions: TransactionRow[]; postings: PostingRow[] };
+  rows: { transactions: TransactionRow[]; postings: PostingRow[]; audit_log: AuditRow[] };
 };
-
-/** 讀目前的帳本版本號。讀取端點把它放進自己的 batch，和列表一起讀。 */
-export const ledgerVersionQuery = (db: D1Database) => db.prepare("SELECT version FROM ledger WHERE id = 1");
-
-const readLedgerVersion = async (db: D1Database) => (await ledgerVersionQuery(db).first<number>("version")) ?? 0;
 
 /**
  * 寫入一次送出，回傳新的帳本版本號。
  * 所有語句放在 1 個 batch：帳本版本號的比對在第一句，不一致時讓整個 batch 失敗，比對和寫入之間不會被別的送出插隊。
  */
 export async function writeCommit(db: D1Database, commit: CommitRequest): Promise<number> {
-  const { transactions, postings } = commit.rows;
+  const { transactions, postings, audit_log } = commit.rows;
+  // validation.ts 保證每筆交易列都有對應的目標交易。
+  const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
+  const edited = commit.targets.filter((t): t is { txId: string; version: number } => t.version !== null);
   const txIdsWithNewPostings = [...new Set(postings.map((p) => p.tx_id))];
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
-    ...transactions.map((t) => insertTransaction(db, t)),
+    ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
+    ...transactions.map((t) => (versionOf.get(t.id) === null ? insertTransaction(db, t) : updateTarget(db, t))),
     // 分錄依交易整組取代：先刪掉這些交易的舊分錄，再寫入送來的。
     ...txIdsWithNewPostings.map((txId) => db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId)),
     ...postings.map((p) => insertPosting(db, p)),
+    // 稽核紀錄只新增。
+    ...audit_log.map((a) => insertAudit(db, a)),
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
   ];
   try {
     await db.batch(statements);
   } catch (err) {
     // batch 失敗時整批都沒有寫入。先看是不是帳本版本號在比對前被別的送出改了。
-    const current = await readLedgerVersion(db);
-    if (current !== commit.ledgerVersion) throw new StaleLedgerError(current);
+    // 帳本版本號和目標交易在同一個 batch 讀，409 帶回的內容一定對應那個版本號。
+    const current = await readTransactions(
+      db,
+      edited.map((t) => t.txId),
+    );
+    if (current.ledgerVersion !== commit.ledgerVersion) throw new StaleLedgerError(current);
+    // 帳本版本號一致，目標交易的版本卻不同：APP 送了不是在這個帳本版本號讀到的版本，是請求的問題。
+    const found = new Map(current.transactions.map((t) => [t.id, t.version]));
+    const wrong = edited.find((t) => found.get(t.txId) !== t.version);
+    if (wrong) throw validationError(`targets 中交易 ${wrong.txId} 的 version 和 D1 不同，或交易不存在`);
     // 外鍵、UNIQUE、NOT NULL 不符是送來的資料有問題，不是伺服器的錯。
     if (err instanceof Error && err.message.includes("SQLITE_CONSTRAINT")) {
       throw validationError(`資料不符合資料表的限制：${err.message}`);
@@ -68,28 +90,48 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
   return commit.ledgerVersion + 1;
 }
 
-/** 帳本版本號不一致：回 409 和目前的帳本版本號，格式見 `api-examples/commit-409.json`。目標交易的內容由 #157 加入。 */
+/**
+ * 帳本版本號不一致：回 409、目前的帳本版本號，和修改或刪除的目標交易現在的版本和完整內容（已刪除的 deleted_at 有值）。
+ * 新增的目標交易不帶內容。格式見 `api-examples/commit-409.json`。
+ */
 export class StaleLedgerError extends ApiError {
-  constructor(readonly ledgerVersion: number) {
+  constructor(readonly current: Awaited<ReturnType<typeof readTransactions>>) {
     super(409, "STALE_LEDGER", "帳本已被其他裝置更新，請重新讀取後再送出");
   }
 
   override toBody() {
-    return { ...super.toBody(), ledgerVersion: this.ledgerVersion };
+    return { ...super.toBody(), ledgerVersion: this.current.ledgerVersion, transactions: this.current.transactions };
   }
 }
 
-/** 帳本版本號和 expected 不同時，json() 收到不是 JSON 的字串會丟出錯誤，整個 batch 跟著失敗。 */
-const guardLedgerVersion = (db: D1Database, expected: number) =>
-  db.prepare("SELECT CASE WHEN version = ?1 THEN 1 ELSE json('stale ledger') END FROM ledger WHERE id = 1").bind(expected);
+/** json() 收到不是 JSON 的字串會丟出錯誤，整個 batch 跟著失敗。比對不符時用它擋下。 */
+const FAIL = "json('guard failed')";
 
-// 目前交易列都是新增的目標交易（validation.ts），版本用預設值 1。
-// 用一般的 INSERT：id 已經存在時 UNIQUE 讓整個 batch 失敗，不會默默覆蓋別的交易。修改和連帶交易的 upsert 由 #157、#162 加入。
+/** 帳本版本號和 expected 不同時讓 batch 失敗。 */
+const guardLedgerVersion = (db: D1Database, expected: number) =>
+  db.prepare(`SELECT CASE WHEN version = ?1 THEN 1 ELSE ${FAIL} END FROM ledger WHERE id = 1`).bind(expected);
+
+/** 目標交易現在的版本和 APP 讀到的不同（或交易不存在）時讓 batch 失敗。 */
+const guardTargetVersion = (db: D1Database, txId: string, expected: number) =>
+  db.prepare(`SELECT CASE WHEN (SELECT version FROM transactions WHERE id = ?1) IS ?2 THEN 1 ELSE ${FAIL} END`).bind(txId, expected);
+
+// 新增的目標交易用一般的 INSERT，版本用預設值 1：id 已經存在時 UNIQUE 讓整個 batch 失敗，不會默默覆蓋別的交易。
 const insertTransaction = (db: D1Database, t: TransactionRow) =>
   db
     .prepare(
       `INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+    )
+    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at);
+
+// 修改或刪除的目標交易覆寫原本那列，版本加 1。刪除是軟刪除：deleted_at 有值，列留著。
+// 連帶交易（版本不變）由 #162 加入。
+const updateTarget = (db: D1Database, t: TransactionRow) =>
+  db
+    .prepare(
+      `UPDATE transactions SET kind = ?2, date = ?3, item = ?4, note = ?5, payment_method = ?6,
+         created_at = ?7, updated_at = ?8, deleted_at = ?9, version = version + 1
+       WHERE id = ?1`,
     )
     .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at);
 
@@ -100,3 +142,11 @@ const insertPosting = (db: D1Database, p: PostingRow) =>
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
     )
     .bind(p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate ? 1 : 0);
+
+const insertAudit = (db: D1Database, a: AuditRow) =>
+  db
+    .prepare(
+      `INSERT INTO audit_log (tx_id, field, old_value, new_value, reason, actor, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+    )
+    .bind(a.tx_id, a.field, a.old_value, a.new_value, a.reason, a.actor, a.created_at);
