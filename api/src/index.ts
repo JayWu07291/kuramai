@@ -1,0 +1,31 @@
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { requireAccess } from "./access";
+import { validator } from "hono/validator";
+import { writeCommit } from "./commit";
+import type { Bindings } from "./env";
+import { ApiError, validationError } from "./errors";
+import { listTransactionsOfMonth, parseMonth } from "./transactions";
+import { parseCommit } from "./validation";
+
+const app = new Hono<{ Bindings: Bindings }>()
+  .basePath("/api")
+  // 每個 API 都要通過 Access 登入驗證，找不到的路徑也一樣。
+  .use(requireAccess)
+  .get("/transactions", async (c) => c.json(await listTransactionsOfMonth(c.env.DB, parseMonth(c.req.query("month")))))
+  .post(
+    "/commit",
+    validator("json", (body) => parseCommit(body)),
+    async (c) => c.json({ ledgerVersion: await writeCommit(c.env.DB, c.req.valid("json")) }),
+  );
+
+app.onError((err, c) => {
+  if (err instanceof ApiError) return c.json(err.toBody(), err.status);
+  if (err instanceof HTTPException && err.status < 500) {
+    return c.json(validationError(err.message).toBody(), err.status);
+  }
+  console.error(err);
+  return c.json(new ApiError(500, "INTERNAL_ERROR", "伺服器發生錯誤").toBody(), 500);
+});
+
+export default app;
