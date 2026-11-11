@@ -61,7 +61,8 @@ func (NewExpense) change()        {}
 func (EditExpense) change()       {}
 func (DeleteTransaction) change() {}
 
-// History 是呼叫方讀到的相關歷史，和帳本版本號在同一次讀取。
+// History 是呼叫方讀到的相關歷史。每次讀取都帶帳本版本號，全部的讀取要是同一個帳本版本號：
+// 版本號不同表示讀取之間有別的送出，呼叫方要重讀。這個比對由呼叫方（同步套件）負責。
 type History struct {
 	// MonthTransactions 是受影響的每個月份（YYYY-MM）的全部交易，每筆帶分錄：依月份讀交易列表（api-examples/transactions-200.json）讀到的。
 	// 受影響的月份是目標交易送出前和送出後的交易日所在的月份。缺少任何一個時，AssembleCommit 回傳錯誤。
@@ -155,6 +156,14 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		if err != nil {
 			return Commit{}, err
 		}
+	}
+	// 同一筆交易只能是 1 個修改的目標：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的目標交易。
+	seen := map[string]bool{}
+	for _, t := range commit.Targets {
+		if seen[t.TxID] {
+			return Commit{}, fmt.Errorf("交易 %s 在這次送出中出現 2 次", t.TxID)
+		}
+		seen[t.TxID] = true
 	}
 	summary, err := monthlySummary(commit, befores, in.History)
 	if err != nil {

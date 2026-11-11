@@ -3,9 +3,14 @@ import { validationError } from "./errors";
 /** 讀目前的帳本版本號。讀取端點把它放進自己的 batch，和列表一起讀。 */
 export const ledgerVersionQuery = (db: D1Database) => db.prepare("SELECT version FROM ledger WHERE id = 1");
 
+/** ledgerVersionQuery 的結果中的帳本版本號。 */
+export const ledgerVersionOf = (result: D1Result) => (result.results[0] as { version: number }).version;
+
 /** `YYYY-MM`，月份是 01～12。 */
+export const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
 export function parseMonth(month: string | undefined): string {
-  if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw validationError("month 要是 YYYY-MM");
+  if (!month || !MONTH.test(month)) throw validationError("month 要是 YYYY-MM");
   return month;
 }
 
@@ -73,7 +78,7 @@ export async function listTransactionsOfMonth(db: D1Database, month: string) {
     ledgerVersionQuery(db),
     ...transactionsQuery(db, IN_MONTH, month),
   ]);
-  return { ledgerVersion: (ledger.results[0] as { version: number }).version, transactions: withPostings(txs, postings) };
+  return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
 
 /**
@@ -88,7 +93,7 @@ export async function readTransactions(db: D1Database, ids: string[]) {
   ]);
   const byId = new Map(withPostings(txs, postings).map((t) => [t.id, t]));
   return {
-    ledgerVersion: (ledger.results[0] as { version: number }).version,
+    ledgerVersion: ledgerVersionOf(ledger),
     transactions: ids.flatMap((id) => byId.get(id) ?? []),
   };
 }

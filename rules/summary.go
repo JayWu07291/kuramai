@@ -19,6 +19,8 @@ type MonthlySummaryRow struct {
 // summaryCell 是月彙總一格的位置。account 和 subcategory 剛好一個不是空字串。
 type summaryCell struct{ month, account, subcategory string }
 
+// monthOf 是交易日（YYYY-MM-DD）所在的月份（YYYY-MM）。
+// 不到 7 個字元的交易日原樣回傳，不 panic：那個月份不會在 History 中，AssembleCommit 回傳缺少月份的錯誤。
 func monthOf(date string) string {
 	if len(date) < 7 {
 		return date
@@ -26,6 +28,7 @@ func monthOf(date string) string {
 	return date[:7]
 }
 
+// cellOf 是記在 account 或 subcategory 上的分錄在 month 的那一格。
 func cellOf(month string, account, subcategory *string) summaryCell {
 	c := summaryCell{month: month}
 	if account != nil {
