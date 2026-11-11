@@ -163,8 +163,8 @@ func addExpense(commit *Commit, e NewExpense, a audit) error {
 
 func editExpense(commit *Commit, e EditExpense, a audit) error {
 	before := e.Before
-	if before.DeletedAt != nil {
-		return fmt.Errorf("交易 %s 已經刪除，不能修改", before.ID)
+	if err := checkNotDeleted(before); err != nil {
+		return err
 	}
 	if err := checkExpense(e.Expense); err != nil {
 		return err
@@ -173,8 +173,7 @@ func editExpense(commit *Commit, e EditExpense, a audit) error {
 	if err != nil {
 		return err
 	}
-	version := before.Version
-	commit.Targets = append(commit.Targets, Target{TxID: before.ID, Version: &version})
+	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, expenseRow(before.ID, e.Expense, before.CreatedAt, a.at))
 	// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
 	commit.Rows.Postings = append(commit.Rows.Postings, expensePostings(before.ID, e.Expense)...)
@@ -184,11 +183,10 @@ func editExpense(commit *Commit, e EditExpense, a audit) error {
 
 // deleteTransaction 軟刪除一筆交易：交易列照舊，只填 deleted_at。分錄不送，留在 D1，讀取時依 deleted_at 排除。
 func deleteTransaction(commit *Commit, before StoredTransaction, a audit) error {
-	if before.DeletedAt != nil {
-		return fmt.Errorf("交易 %s 已經刪除", before.ID)
+	if err := checkNotDeleted(before); err != nil {
+		return err
 	}
-	version := before.Version
-	commit.Targets = append(commit.Targets, Target{TxID: before.ID, Version: &version})
+	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{
 		ID:            before.ID,
 		Kind:          before.Kind,
@@ -204,6 +202,20 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) error 
 	deletedAt := jsonOf(a.at)
 	commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "deletedAt", nil, &deletedAt))
 	return nil
+}
+
+// checkNotDeleted 擋下已刪除的交易：已刪除的交易不能再修改或刪除。
+func checkNotDeleted(t StoredTransaction) error {
+	if t.DeletedAt != nil {
+		return fmt.Errorf("交易 %s 已經刪除，不能再修改或刪除", t.ID)
+	}
+	return nil
+}
+
+// targetOf 是修改或刪除的目標交易：版本是讀取時的版本。
+func targetOf(t StoredTransaction) Target {
+	version := t.Version
+	return Target{TxID: t.ID, Version: &version}
 }
 
 func checkExpense(e Expense) error {

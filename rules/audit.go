@@ -7,7 +7,8 @@ import (
 )
 
 // AuditRow 是 audit_log 表的一列（稽核紀錄的變更列）：一個欄位從什麼值改成什麼值。
-// OldValue 和 NewValue 是 JSON 字串。新增時 OldValue 是 nil。Worker 只新增，不修改也不刪除。
+// OldValue 和 NewValue 是 JSON 字串。沒有舊值時 OldValue 是 nil（新增的每個欄位、刪除的 deletedAt）；
+// 修改時只有一邊有的欄位，另一邊是 JSON 的 "null"。Worker 只新增，不修改也不刪除。
 type AuditRow struct {
 	TxID      string  `json:"tx_id"`
 	Field     string  `json:"field"`
