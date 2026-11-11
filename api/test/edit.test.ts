@@ -81,6 +81,17 @@ describe("修改和刪除交易", () => {
     expect((await month("2026-11")).transactions.map((t) => [t.item, t.version])).toEqual([["午餐便當", 2]]);
   });
 
+  it("用 409 帶回的帳本版本號和交易版本重送時寫入", async () => {
+    await recordLunchAndDinner();
+    expect((await send(9, [{ txId: LUNCH, version: 1 }], [editedLunch], postingsOf(LUNCH, 200))).status).toBe(200);
+    const stale = await send(9, [{ txId: LUNCH, version: 1 }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250));
+    expect(stale.status).toBe(409);
+    const { ledgerVersion, transactions } = (await stale.json()) as { ledgerVersion: number; transactions: { version: number }[] };
+    const res = await send(ledgerVersion, [{ txId: LUNCH, version: transactions[0].version }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250));
+    expect(res.status).toBe(200);
+    expect((await month("2026-11")).transactions.find((t) => t.id === LUNCH)).toMatchObject({ item: "牛肉麵", version: 3 });
+  });
+
   it("帶同一個帳本版本號的 2 個送出同時抵達時，只有一個寫入", async () => {
     await recordLunchAndDinner();
     const statuses = await Promise.all([

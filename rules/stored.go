@@ -30,41 +30,48 @@ type StoredPosting struct {
 }
 
 // snapshot 從讀到的交易還原稽核紀錄的快照。目前只認得支出；其他交易種類由 #159 加入。
+// 支出先還原成 Expense，和新的內容用同一個 expenseSnapshot，兩邊的欄位才不會對不上。
 func (t StoredTransaction) snapshot() (snapshot, error) {
 	if t.Kind != "expense" {
 		return nil, fmt.Errorf("目前只支援修改支出，交易 %s 是 %s", t.ID, t.Kind)
 	}
-	var category, account *StoredPosting
+	var subcategory, account *StoredPosting
 	for i := range t.Postings {
 		p := &t.Postings[i]
 		switch {
-		case p.SubcategoryID != nil && category == nil:
-			category = p
+		case p.SubcategoryID != nil && subcategory == nil:
+			subcategory = p
 		case p.PaymentAccountID != nil && account == nil:
 			account = p
 		default:
 			return nil, fmt.Errorf("支出 %s 的分錄要是子類別和付款帳戶各一筆", t.ID)
 		}
 	}
-	if category == nil || account == nil {
+	if subcategory == nil || account == nil {
 		return nil, fmt.Errorf("支出 %s 的分錄要是子類別和付款帳戶各一筆", t.ID)
 	}
-	s := snapshot{
-		"kind":             t.Kind,
-		"date":             t.Date,
-		"item":             t.Item,
-		"note":             t.Note,
-		"subcategoryId":    *category.SubcategoryID,
-		"paymentAccountId": *account.PaymentAccountID,
-		"paymentMethod":    t.PaymentMethod,
-		"amount":           category.Amount,
-		"currency":         HomeCurrency,
+	e := Expense{
+		Date:             t.Date,
+		Item:             t.Item,
+		SubcategoryID:    *subcategory.SubcategoryID,
+		PaymentAccountID: *account.PaymentAccountID,
+		Amount:           subcategory.Amount,
+		Currency:         HomeCurrency,
 	}
+	if t.Note != nil {
+		e.Note = *t.Note
+	}
+	if t.PaymentMethod != nil {
+		e.PaymentMethod = *t.PaymentMethod
+	}
+	foreign := subcategory.OrigCurrency != nil && subcategory.OrigAmount != nil
+	if foreign {
+		e.Amount, e.Currency = *subcategory.OrigAmount, *subcategory.OrigCurrency
+	}
+	s := expenseSnapshot(e)
 	// 外幣支出：金額和幣別是原幣，台幣金額只有外幣支出有，放在 homeAmount。
-	if category.OrigCurrency != nil && category.OrigAmount != nil {
-		s["amount"] = *category.OrigAmount
-		s["currency"] = *category.OrigCurrency
-		s["homeAmount"] = category.Amount
+	if foreign {
+		s["homeAmount"] = subcategory.Amount
 	}
 	return s, nil
 }
