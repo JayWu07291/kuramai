@@ -10,38 +10,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ruleset 要求 check，所以 job 每次都跑；沒改到舊 PWA／Worker 的檔案時，跳過 pnpm 的步驟並回報成功。
+  # ruleset 要求 check，所以 job 每次都跑；改動全是文件時，跳過 pnpm check 並回報成功。
+  # 用反向規則（只列出可以跳過的文件），新增的程式碼不用記得加進路徑清單（#155）。
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: 有沒有改到舊 PWA／Worker
-        id: old
+      - name: 改動是不是全是文件
+        id: code
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           changed=$(git diff --name-only "$BASE...$HEAD")
           echo "$changed"
-          if grep -qE '^(web/|worker/|scripts/|test/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.npmrc$|tsconfig\.json$|vitest\.config\.ts$|wrangler\.jsonc$|components\.json$|\.github/workflows/ci\.yml$)' <<< "$changed"; then
+          if grep -qvE '(\.md$|^docs/)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "沒有改到舊 PWA／Worker 的檔案，跳過 typecheck 和 test。"
+            echo "改動全是文件，跳過 pnpm check。"
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       # 不寫 version：pnpm/action-setup 讀 package.json 的 packageManager。
       - uses: pnpm/action-setup@v4
-        if: steps.old.outputs.run == 'true'
+        if: steps.code.outputs.run == 'true'
       - uses: actions/setup-node@v4
-        if: steps.old.outputs.run == 'true'
+        if: steps.code.outputs.run == 'true'
         with:
           node-version: 24
           cache: pnpm
-      - if: steps.old.outputs.run == 'true'
+      # Go 的版本讀 go.mod；golangci-lint 釘在 tools/go.mod，快取依 tools/go.sum。
+      - uses: actions/setup-go@v5
+        if: steps.code.outputs.run == 'true'
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: tools/go.sum
+      - if: steps.code.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
-      - if: steps.old.outputs.run == 'true'
-        run: pnpm typecheck
-      - if: steps.old.outputs.run == 'true'
-        run: pnpm test
+      - if: steps.code.outputs.run == 'true'
+        run: pnpm check

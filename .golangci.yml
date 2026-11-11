@@ -1,0 +1,6 @@
+# golangci-lint 的設定。工具版本只寫在 tools/go.mod 的 tool 指令（go tool -modfile=tools/go.mod golangci-lint），Dependabot 升級它。
+# 下面的 version: "2" 是設定檔格式的版本，不是工具版本。
+# 規則組用預設的 standard：errcheck、govet、ineffassign、staticcheck、unused。
+version: "2"
+linters:
+  default: standard

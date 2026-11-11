@@ -24,10 +24,11 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 ## Build
 
 - **TDD** with the `tdd` skill, red before green:
-  - Go rules package: every change, at the package's public API.
-  - TS Worker: tests at seam 1 first. Seam 1 is the Worker HTTP API: `worker/test/*.test.ts`, requests through `SELF.fetch` against a real local D1 with the production migrations, the FX source and the Access verifier swapped for fakes. The seams are defined in #1, section "Testing Decisions".
+  - Go rules package: every change, at seam 1 (the package's public API).
+  - New Worker: the seam 2 test first.
+  - The seams, their fakes and the old seams are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
-- Run `pnpm typecheck` and single test files often, and `pnpm test` once at the end.
+- Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the same steps as CI, in order: `tsc`, Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
 - **Commits**: one commit per step of the issue, in the format in `CLAUDE.md`.
 - **Progress**: a long session keeps a checklist in the PR body.
@@ -51,7 +52,7 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 
 Work lands on `main` only through a PR; a ruleset blocks direct pushes and requires the `check` and `closes-issue` checks.
 
-`check` runs the install, typecheck and tests only when the PR touches a path in the list in `.github/workflows/ci.yml`, which covers the old PWA and Worker (#170); otherwise it passes without running them. A PR that adds new code (Go, the new Worker) adds its paths to that list.
+`check` runs `pnpm install` and `pnpm check` unless every changed file is a doc (`*.md` or under `docs/`); a docs-only PR passes without running them (#170, #155). New code needs no change to that rule.
 
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.
