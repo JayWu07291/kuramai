@@ -35,6 +35,14 @@ export type AuditRow = {
   created_at: string;
 };
 
+/** 月彙總的一格（月份 × 付款帳戶或子類別）和它的新值，由 Go 規則套件算出。 */
+export type MonthlySummaryRow = {
+  month: string;
+  payment_account_id: string | null;
+  subcategory_id: string | null;
+  amount: number;
+};
+
 /** 目標交易。version 是 APP 讀取時的版本，null 表示新增。 */
 export type Target = { txId: string; version: number | null };
 
@@ -43,7 +51,7 @@ export type CommitRequest = {
   commitId: string;
   ledgerVersion: number;
   targets: Target[];
-  rows: { transactions: TransactionRow[]; postings: PostingRow[]; audit_log: AuditRow[] };
+  rows: { transactions: TransactionRow[]; postings: PostingRow[]; audit_log: AuditRow[]; monthly_summary: MonthlySummaryRow[] };
 };
 
 /**
@@ -51,7 +59,7 @@ export type CommitRequest = {
  * 所有語句放在 1 個 batch：帳本版本號的比對在第一句，不一致時讓整個 batch 失敗，比對和寫入之間不會被別的送出插隊。
  */
 export async function writeCommit(db: D1Database, commit: CommitRequest): Promise<number> {
-  const { transactions, postings, audit_log } = commit.rows;
+  const { transactions, postings, audit_log, monthly_summary } = commit.rows;
   // validation.ts 保證每筆交易列都有對應的目標交易。
   const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
   const edited = commit.targets.filter((t): t is { txId: string; version: number } => t.version !== null);
@@ -65,6 +73,8 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
     ...postings.map((p) => insertPosting(db, p)),
     // 稽核紀錄只新增。
     ...audit_log.map((a) => insertAudit(db, a)),
+    // 月彙總送來的是新值：每一格先刪掉舊的那列，再寫入新值。
+    ...monthly_summary.flatMap((s) => overwriteSummaryCell(db, s)),
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
   ];
   try {
@@ -142,6 +152,16 @@ const insertPosting = (db: D1Database, p: PostingRow) =>
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
     )
     .bind(p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate ? 1 : 0);
+
+/** 把一格覆寫成送來的值。`IS` 讓 NULL 的那一欄也比對得到。 */
+const overwriteSummaryCell = (db: D1Database, s: MonthlySummaryRow) => [
+  db
+    .prepare("DELETE FROM monthly_summary WHERE month = ?1 AND payment_account_id IS ?2 AND subcategory_id IS ?3")
+    .bind(s.month, s.payment_account_id, s.subcategory_id),
+  db
+    .prepare("INSERT INTO monthly_summary (month, payment_account_id, subcategory_id, amount) VALUES (?1, ?2, ?3, ?4)")
+    .bind(s.month, s.payment_account_id, s.subcategory_id, s.amount),
+];
 
 const insertAudit = (db: D1Database, a: AuditRow) =>
   db

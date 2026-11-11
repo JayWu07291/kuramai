@@ -28,6 +28,11 @@ func storedLunch(t *testing.T) rules.StoredTransaction {
 	return list.Transactions[0]
 }
 
+// lunchMonth 是讀取範例的 11 月：只有午餐。
+func lunchMonth(t *testing.T) rules.History {
+	return rules.History{MonthTransactions: map[string][]rules.StoredTransaction{"2026-11": {storedLunch(t)}}}
+}
+
 // editedLunch 把午餐改成在 2026-11-12 刷卡吃 250 元的晚餐。
 func editedLunch(t *testing.T) rules.CommitInput {
 	return rules.CommitInput{
@@ -43,8 +48,9 @@ func editedLunch(t *testing.T) rules.CommitInput {
 				Currency:         "TWD",
 			},
 		}},
-		Now:   time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-		Actor: "windows",
+		History: lunchMonth(t),
+		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
+		Actor:   "windows",
 	}
 }
 
@@ -183,6 +189,7 @@ func TestOnlyExpensesCanBeEditedForNow(t *testing.T) {
 func deletedLunch(t *testing.T) rules.CommitInput {
 	return rules.CommitInput{
 		Changes: []rules.Change{rules.DeleteTransaction{Before: storedLunch(t)}},
+		History: lunchMonth(t),
 		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
 		Actor:   "iphone",
 	}
