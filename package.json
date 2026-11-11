@@ -16,7 +16,9 @@
     "api:dev": "pnpm --dir api dev",
     "api:db:migrate:local": "pnpm --dir api db:migrate:local",
     "api:db:seed:local": "pnpm --dir api db:seed:local",
-    "check": "node scripts/check.ts"
+    "check": "node scripts/check.ts",
+    "deploy:test": "node scripts/deploy.ts kuramai-test",
+    "deploy:prod": "node scripts/deploy.ts kuramai"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

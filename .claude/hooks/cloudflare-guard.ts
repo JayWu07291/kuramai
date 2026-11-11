@@ -33,7 +33,10 @@ function touchesCloud(ws: string[]): boolean {
 
 function decideSegment(segment: string): Decision | undefined {
   const ws = words(segment);
-  if (!isCloudflareCli(ws) || !touchesCloud(ws)) return undefined;
+  // 部署測試環境的固定 script（scripts/deploy.ts kuramai-test）。
+  if (ws.includes("deploy:test")) return "allow";
+  // `--dry-run` 只在本機建置和檢查，不上傳。
+  if (!isCloudflareCli(ws) || !touchesCloud(ws) || ws.includes("--dry-run")) return undefined;
   const test = ws.some((w) => TEST_TARGETS.has(w));
   const production = ws.some((w) => PRODUCTION_TARGETS.has(w));
   return test && !production ? "allow" : "ask";
