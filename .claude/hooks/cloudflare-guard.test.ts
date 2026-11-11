@@ -64,6 +64,7 @@ describe("Cloudflare 指令的 hook", () => {
 
   it("唯讀的 Cloudflare 指令交給一般的權限規則", () => {
     expect(bash("cf d1 list")).toBeUndefined();
+    expect(bash("cf deploy --dry-run --mode kuramai")).toBeUndefined();
     expect(bash("cf workers deployments list --worker kuramai")).toBeUndefined();
   });
 
@@ -75,6 +76,11 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("pnpm deploy:prod")).toBe("ask");
     expect(bash("pnpm run deploy:prod")).toBe("ask");
     expect(bash("cf deploy --mode kuramai-test && pnpm deploy:prod")).toBe("ask");
+  });
+
+  it("放行部署測試環境的 pnpm deploy:test", () => {
+    expect(bash("pnpm deploy:test")).toBe("allow");
+    expect(bash("pnpm deploy:test && pnpm deploy:prod")).toBe("ask");
   });
 
   it("PowerShell 工具的指令照同一套規則", () => {
