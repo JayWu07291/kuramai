@@ -16,6 +16,9 @@ Run Python through uv (`uv add`, `uv run pytest`), never conda.
 ### Workflow
 One issue, one session, one PR: branching, TDD, review, merging, high-risk changes and the end-of-session report. See `docs/agents/workflow.md`.
 
+### Testing
+Before writing a test: the seams (Go rules package, new Worker API, and the old seams kept until the switch), their fakes, the JSON examples in `api-examples/`, and what makes a good test. See `docs/agents/testing.md`.
+
 ### Cloudflare
 `cf` for the new Worker, Wrangler for the old `ledger` Worker; deploying, D1, rollback and the local Cloudflare tools. See `docs/agents/cloudflare-cli.md`.
 
