@@ -1,4 +1,4 @@
-import { ledgerVersionQuery } from "./transactions";
+import { ledgerVersionOf, ledgerVersionQuery } from "./transactions";
 
 /**
  * 一個月份的月彙總：每一格（付款帳戶或子類別）和它的值，格式見 `api-examples/monthly-summary-200.json`。
@@ -15,5 +15,5 @@ export async function readMonthlySummary(db: D1Database, month: string) {
       )
       .bind(month),
   ]);
-  return { ledgerVersion: (ledger.results[0] as { version: number }).version, monthly_summary: cells.results };
+  return { ledgerVersion: ledgerVersionOf(ledger), monthly_summary: cells.results };
 }

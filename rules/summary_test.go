@@ -170,3 +170,16 @@ func TestMixedChangesInOneCommitKeepEachCellEqualToItsPostings(t *testing.T) {
 		{month: "2026-11", account: "esun"}:      -30,
 	})
 }
+
+// 同一筆交易在一次送出中只能是 1 個修改的目標：先改再刪的分錄會被重複計入月彙總，Worker 也會擋下重複的目標交易。
+func TestSameTransactionInTwoChangesIsAnError(t *testing.T) {
+	lunch := storedExpense("a", "2026-11-03", "lunch", "cash", 100)
+	history := map[string][]rules.StoredTransaction{"2026-11": {lunch}}
+	_, err := rules.AssembleCommit(summaryInput(history,
+		rules.EditExpense{Before: lunch, Expense: expense("2026-11-03", "lunch", "cash", 130)},
+		rules.DeleteTransaction{Before: lunch},
+	))
+	if err == nil {
+		t.Error("同一筆交易出現在 2 個修改時要回傳錯誤")
+	}
+}

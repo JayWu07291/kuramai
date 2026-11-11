@@ -59,8 +59,6 @@ describe("POST /api/commit", () => {
     ["月彙總的月份不是 YYYY-MM", broken((b) => (b.rows.monthly_summary[0].month = "2026-11-11"))],
     ["月彙總的金額的型別不是整數", broken((b) => (b.rows.monthly_summary[0].amount = "180"))],
     ["月彙總有不認得的欄位", broken((b) => (b.rows.monthly_summary[0].count = 1))],
-    ["月彙總的格沒有付款帳戶也沒有子類別", broken((b) => (b.rows.monthly_summary[0].subcategory_id = null))],
-    ["月彙總的格同時記在付款帳戶和子類別", broken((b) => (b.rows.monthly_summary[0].payment_account_id = "cash"))],
     ["月彙總的同一格送 2 次", broken((b) => b.rows.monthly_summary.push({ ...b.rows.monthly_summary[0], amount: 0 }))],
     ["月彙總的子類別不存在（外鍵）", broken((b) => (b.rows.monthly_summary[0].subcategory_id = "no-such-subcategory"))],
   ];

@@ -1,6 +1,6 @@
 -- 月彙總：月份 × 付款帳戶或子類別的一格，amount 是該月（依交易日）這格沒有刪除的交易的全部分錄的總和。
 -- 新值由 Go 規則套件算出，送出時 Worker 直接覆寫，不加減（ADR-0008）。畫面依月份讀它，不掃描分錄（ADR-0001）。
--- payment_account_id 和 subcategory_id 剛好一個有值，和分錄相同；由 Worker 的格式檢查擋下，不放 CHECK（見 0001）。
+-- payment_account_id 和 subcategory_id 剛好一個有值，和分錄相同。這是規則，由 Go 決定，Worker 和 D1 都不檢查（見 0001）。
 CREATE TABLE monthly_summary (
   id INTEGER PRIMARY KEY,
   month TEXT NOT NULL,
