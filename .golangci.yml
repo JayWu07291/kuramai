@@ -1,0 +1,5 @@
+# golangci-lint 的設定。工具版本釘在 tools/go.mod（go tool -modfile=tools/go.mod golangci-lint）。
+# 規則組用預設的 standard：errcheck、govet、ineffassign、staticcheck、unused。
+version: "2"
+linters:
+  default: standard
