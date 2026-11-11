@@ -1,15 +1,15 @@
 // `pnpm check`：開 PR 前和 CI 跑同一組檢查，依序執行，第一個失敗就停。
 // 用 Node 寫，不寫成 package.json 的一行指令：pnpm 在 Windows 用 cmd 執行 script，
 // `GOOS=windows go build` 和 `$(gofmt -l …)` 在 cmd 不能用。
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process";
 
 /** 執行一個指令，失敗就結束 `pnpm check`。回傳 stdout（capture 時）。 */
 function run(cmd: string, args: string[], { env = {}, capture = false } = {}): string {
-  const options = {
+  const options: SpawnSyncOptionsWithStringEncoding = {
     stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit",
     env: { ...process.env, ...env },
     encoding: "utf8",
-  } as const;
+  };
   // pnpm 在 Windows 是 pnpm.cmd，要經過 shell 才找得到。指令都是固定字串，沒有外部輸入。
   const result =
     cmd === "pnpm"
