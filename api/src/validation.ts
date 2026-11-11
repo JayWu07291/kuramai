@@ -97,13 +97,14 @@ export function parseCommit(body: unknown): CommitRequest {
   if (targetIds.size !== rowIds.size || [...rowIds].some((id) => !targetIds.has(id))) {
     throw validationError("rows.transactions 的每筆交易都要是 targets 中的目標交易，反之亦然");
   }
+  const postings = parseList<PostingRow>(rows.postings ?? [], POSTING, "rows.postings");
+  // 分錄依 tx_id 整組取代，所以只能指向這次送出的交易：指向別的交易，等於不比對版本就改掉它。
+  const stray = postings.find((p) => !rowIds.has(p.tx_id));
+  if (stray) throw validationError(`rows.postings 的 tx_id ${stray.tx_id} 不是這次送出的交易`);
   return {
     commitId: commit.commitId as string,
     ledgerVersion: commit.ledgerVersion as number,
     targets,
-    rows: {
-      transactions,
-      postings: parseList<PostingRow>(rows.postings ?? [], POSTING, "rows.postings"),
-    },
+    rows: { transactions, postings },
   };
 }
