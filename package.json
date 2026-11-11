@@ -12,7 +12,8 @@
     "build:web": "vite build --config web/vite.config.ts",
     "db:migrate:local": "wrangler d1 migrations apply ledger --local",
     "typecheck": "tsc -p worker && tsc -p web",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "node scripts/check.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
