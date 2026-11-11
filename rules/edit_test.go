@@ -245,3 +245,28 @@ func TestDeletedTransactionCannotBeDeletedAgain(t *testing.T) {
 		t.Error("刪除已刪除的交易要回傳錯誤")
 	}
 }
+
+// 409 範例的晚餐已被另一台裝置刪除：讀進 StoredTransaction 後 DeletedAt 有值，不能再修改。
+func TestTransactionDeletedOnAnotherDeviceCannotBeEdited(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "api-examples", "commit-409.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conflict struct {
+		Transactions []rules.StoredTransaction `json:"transactions"`
+	}
+	if err := json.Unmarshal(data, &conflict); err != nil {
+		t.Fatal(err)
+	}
+	dinner := conflict.Transactions[1]
+	if dinner.DeletedAt == nil {
+		t.Fatal("409 範例的晚餐要有 deleted_at")
+	}
+	in := editedLunch(t)
+	e := in.Changes[0].(rules.EditExpense)
+	e.Before = dinner
+	in.Changes = []rules.Change{e}
+	if _, err := rules.AssembleCommit(in); err == nil {
+		t.Error("修改另一台裝置已刪除的交易要回傳錯誤")
+	}
+}
