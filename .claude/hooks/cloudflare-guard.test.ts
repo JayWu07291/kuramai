@@ -124,6 +124,22 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("./node_modules/.bin/cf.ps1 deploy")).toBe("ask");
   });
 
+  it("測試環境的指令串了其他指令時，整串交給一般的權限規則", () => {
+    expect(bash("pnpm deploy:test && git push --force origin main")).toBeUndefined();
+    expect(bash("cf deploy --mode kuramai-test; curl -X DELETE https://api.cloudflare.com/x")).toBeUndefined();
+  });
+
+  it("指向測試 D1 以外的 D1 ID 時要問，即使寫了測試環境", () => {
+    const oldLedgerD1 = "00000000-0000-4000-8000-000000000003";
+    expect(bash(`cf d1 query ${oldLedgerD1} --sql "DELETE FROM entries" --mode kuramai-test`)).toBe("ask");
+    expect(bash(`cf d1 migrations apply ${TEST_D1} ${oldLedgerD1} --mode kuramai-test`)).toBe("ask");
+  });
+
+  it("wrangler 的雲端操作一律要問：測試環境只用 cf", () => {
+    expect(bash("wrangler d1 execute DB --remote --env kuramai-test --command 'DROP TABLE entries'")).toBe("ask");
+    expect(bash("wrangler deploy --env kuramai-test")).toBe("ask");
+  });
+
   it("和 Cloudflare 無關的指令交給一般的權限規則", () => {
     expect(bash('git commit -m "deploy kuramai"')).toBeUndefined();
     expect(bash('grep -rn "cf deploy" docs')).toBeUndefined();
