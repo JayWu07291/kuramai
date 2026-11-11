@@ -6,6 +6,7 @@ import { env } from "cloudflare:test";
  */
 export async function resetLedger(version: number) {
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM monthly_summary"),
     env.DB.prepare("DELETE FROM audit_log"),
     env.DB.prepare("DELETE FROM postings"),
     env.DB.prepare("DELETE FROM transactions"),
