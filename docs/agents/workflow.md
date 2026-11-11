@@ -24,8 +24,9 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 ## Build
 
 - **TDD** with the `tdd` skill, red before green:
-  - Go rules package: every change, at the package's public API.
-  - TS Worker: tests at seam 1 first. Seam 1 is the Worker HTTP API: `worker/test/*.test.ts`, requests through `SELF.fetch` against a real local D1 with the production migrations, the FX source and the Access verifier swapped for fakes. The seams are defined in #1, section "Testing Decisions".
+  - Go rules package: every change, at seam 1 (the package's public API).
+  - New Worker: the seam 2 test first.
+  - The seams, their fakes and the old seams are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
 - Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the same steps as CI, in order: `tsc`, Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
