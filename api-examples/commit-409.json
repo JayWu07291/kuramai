@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "STALE_LEDGER",
+    "message": "帳本已被其他裝置更新，請重新讀取後再送出"
+  },
+  "ledgerVersion": 9
+}

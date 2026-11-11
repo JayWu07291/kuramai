@@ -1,0 +1,21 @@
+{
+  "name": "kuramai-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "db:migrate:local": "cf d1 migrations apply 6b0c64a0-3f4e-4c2a-9a51-7d3e2f8b1c90 --local --dir migrations --persist-to .wrangler/state",
+    "db:seed:local": "cf d1 migrations apply 6b0c64a0-3f4e-4c2a-9a51-7d3e2f8b1c90 --local --dir dev-seed --table d1_dev_seed --persist-to .wrangler/state",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "hono": "^4.13.13",
+    "jose": "^6.2.13"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.4.6",
+    "@cloudflare/workers-types": "^5.20261021.1",
+    "vitest": "4.1",
+    "wrangler": "^4.151.3"
+  }
+}

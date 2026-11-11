@@ -1,3 +1,6 @@
+# 新 Worker（api/）是獨立的 package：cf dev 只從當前目錄的 package.json 找 dev server。
+packages:
+  - api
 # pnpm 只執行這裡允許的 build script。指定版本：依賴升級後換了版本，pnpm install 會失敗，要重新審查再加進來。
 allowBuilds:
   esbuild@0.28.2: true

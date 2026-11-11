@@ -8,3 +8,6 @@ web/dist/
 
 # 部署精靈（scripts/deploy-wizard.sh）抓到的值，裡面有 Access 設定
 .deploy.vars
+
+# cf 從 cloudflare.config.ts 產生的型別
+.cloudflare/
