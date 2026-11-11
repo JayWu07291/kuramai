@@ -23,7 +23,9 @@ function run(cmd: string, args: string[], { capture = false, cwd = API_DIR } = {
   return result.stdout ?? "";
 }
 
-const cf = (args: string[], capture = false) => run("pnpm", ["exec", "cf", ...args], { capture });
+/** 在 api/ 執行的 `cf` 都會讀 cloudflare.config.ts，所以每個指令都帶 `--mode`。 */
+const cf = (mode: string, args: string[], capture = false) =>
+  run("pnpm", ["exec", "cf", ...args, "--mode", mode], { capture });
 const git = (args: string[]) => run("git", args, { capture: true, cwd: process.cwd() }).trim();
 
 /** 正式環境只從乾淨、和 origin/main 相同的 main 部署：其他 checkout 會把沒審查的改動送上正式環境（2026-10-26 的事故）。 */
@@ -42,7 +44,7 @@ function assertCleanMain() {
 
 /** 目前生效的版本 ID。Worker 還沒部署過時是 undefined。 */
 function currentVersionId(worker: string): string | undefined {
-  const result = spawnSync(`pnpm exec cf workers deployments list --worker ${worker}`, {
+  const result = spawnSync(`pnpm exec cf workers deployments list --worker ${worker} --mode ${worker}`, {
     cwd: API_DIR,
     shell: true,
     encoding: "utf8",
@@ -67,20 +69,20 @@ const previousVersion = currentVersionId(name);
 console.log(previousVersion ?? "（還沒部署過）");
 
 console.log("\n▶ ② D1 Time Travel 的 bookmark");
-const { bookmark } = JSON.parse(cf(["d1", "time-travel", "get-bookmark", env.d1Id], true)) as { bookmark: string };
+const { bookmark } = JSON.parse(cf(name, ["d1", "time-travel", "get-bookmark", env.d1Id], true)) as { bookmark: string };
 console.log(bookmark);
 
 console.log("\n▶ ③ 套用 D1 的 migration");
-cf(["d1", "migrations", "apply", env.d1Id, "--dir", "migrations"]);
+cf(name, ["d1", "migrations", "apply", env.d1Id, "--dir", "migrations"]);
 
 console.log("\n▶ ④ 部署 Worker");
-cf(["deploy", "--mode", name]);
+cf(name, ["deploy"]);
 
 console.log(`\n✓ 已部署到 ${env.url}`);
 console.log("回復用的資料（docs/agents/cloudflare-cli.md 的 Rollback）：");
 if (previousVersion) {
   console.log(
-    `  Worker：pnpm exec cf workers deployments create --worker ${name} --versions '[{"version_id":"${previousVersion}","percentage":100}]'`,
+    `  Worker：pnpm exec cf workers deployments create --worker ${name} --strategy percentage --versions '[{"version_id":"${previousVersion}","percentage":100}]'`,
   );
 }
 console.log(`  D1（先問使用者）：pnpm exec cf d1 time-travel restore ${env.d1Id} --bookmark ${bookmark}`);
