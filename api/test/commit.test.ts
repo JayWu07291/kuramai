@@ -43,6 +43,7 @@ describe("POST /api/commit", () => {
     ["rows 有不認得的資料表", broken((b) => (b.rows.budgets = []))],
     ["交易缺少必填的 item", broken((b) => delete b.rows.transactions[0].item)],
     ["交易有不認得的欄位", broken((b) => (b.rows.transactions[0].version = 3))],
+    ["交易有和 Object 原型同名的欄位", broken((b) => (b.rows.transactions[0].toString = "x"))],
     ["交易日不是 YYYY-MM-DD", broken((b) => (b.rows.transactions[0].date = "2026/11/11"))],
     ["分錄的金額的型別不是整數", broken((b) => (b.rows.postings[0].amount = 180.5))],
     ["分錄的 is_estimate 的型別不是布林", broken((b) => (b.rows.postings[0].is_estimate = 0))],

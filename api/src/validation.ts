@@ -25,7 +25,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 function parseRow<T>(value: unknown, fields: Record<string, Check>, where: string): T {
   if (!isObject(value)) throw validationError(`${where} 要是物件`);
   for (const key of Object.keys(value)) {
-    if (!(key in fields)) throw validationError(`${where} 有不認得的欄位 ${key}`);
+    if (!Object.hasOwn(fields, key)) throw validationError(`${where} 有不認得的欄位 ${key}`);
   }
   for (const [key, check] of Object.entries(fields)) {
     if (!(key in value)) throw validationError(`${where} 缺少 ${key}`);
@@ -85,7 +85,7 @@ export function parseCommit(body: unknown): CommitRequest {
   if (targets.some((t) => t.version !== null)) throw validationError("目前只支援新增交易：targets 的 version 要是 null");
   const rows = commit.rows as Record<string, unknown>;
   for (const table of Object.keys(rows)) {
-    if (!(table in TABLES)) throw validationError(`rows 有不認得的資料表 ${table}`);
+    if (!Object.hasOwn(TABLES, table)) throw validationError(`rows 有不認得的資料表 ${table}`);
   }
   const transactions = parseList<TransactionRow>(rows.transactions ?? [], TRANSACTION, "rows.transactions");
   // 目前每筆交易列都是新增的目標交易，兩邊要一一對應。連帶交易（不是目標的交易列）由 #162 加入。
