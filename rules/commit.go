@@ -27,9 +27,8 @@ type Change interface {
 	change()
 }
 
-// NewExpense 是新增一筆支出。目前只支援台幣。
-type NewExpense struct {
-	TxID             string
+// Expense 是一筆支出的內容。目前只支援台幣。
+type Expense struct {
 	Date             string // 交易日，YYYY-MM-DD
 	Item             string
 	Note             string // 選填，空字串表示沒填
@@ -40,7 +39,27 @@ type NewExpense struct {
 	Currency         string
 }
 
-func (NewExpense) change() {}
+// NewExpense 是新增一筆支出。
+type NewExpense struct {
+	TxID string
+	Expense
+}
+
+// EditExpense 是把一筆交易改成 Expense 的內容。
+// Before 是讀取時的交易：它的版本放進 targets，它的內容是稽核紀錄的舊值。
+type EditExpense struct {
+	Before StoredTransaction
+	Expense
+}
+
+// DeleteTransaction 是刪除一筆交易（軟刪除）。Before 是讀取時的交易。
+type DeleteTransaction struct {
+	Before StoredTransaction
+}
+
+func (NewExpense) change()        {}
+func (EditExpense) change()       {}
+func (DeleteTransaction) change() {}
 
 // History 是呼叫方讀到的相關歷史，例如某個幣別的全部外幣分錄。
 // 台幣支出用不到歷史；之後的規則需要時再加欄位。
@@ -53,9 +72,11 @@ type Rates struct{}
 type CommitInput struct {
 	Changes []Change
 	History History
-	// Now 是今天的日期和時間，用來寫建立和修改時間。
+	// Now 是今天的日期和時間，用來寫建立、修改、刪除和稽核紀錄的時間。
 	Now   time.Time
 	Rates Rates
+	// Actor 是操作的裝置，例如 "iphone"、"windows"，寫進稽核紀錄。
+	Actor string
 }
 
 // Commit 是送出的內容中由規則套件決定的部分：targets 和 rows。
@@ -65,7 +86,7 @@ type Commit struct {
 	Rows    Rows     `json:"rows"`
 }
 
-// Target 是一筆目標交易。Version 是 nil 表示新增。
+// Target 是一筆目標交易。Version 是讀取時的版本，nil 表示新增。
 type Target struct {
 	TxID    string `json:"txId"`
 	Version *int   `json:"version"`
@@ -75,20 +96,21 @@ type Target struct {
 type Rows struct {
 	Transactions []TransactionRow `json:"transactions"`
 	Postings     []PostingRow     `json:"postings"`
+	AuditLog     []AuditRow       `json:"audit_log"`
 }
 
-// TransactionRow 是 transactions 表的一列（upsert）。
+// TransactionRow 是 transactions 表的一列：新增的目標交易是新的一列，修改和刪除的目標交易覆寫原本那列。
 // 交易的版本不在這裡：版本由 Worker 依 targets 決定。
 type TransactionRow struct {
-	ID            string        `json:"id"`
-	Kind          string        `json:"kind"`
-	Date          string        `json:"date"`
-	Item          string        `json:"item"`
-	Note          *string       `json:"note"`
-	PaymentMethod PaymentMethod `json:"payment_method"`
-	CreatedAt     string        `json:"created_at"`
-	UpdatedAt     string        `json:"updated_at"`
-	DeletedAt     *string       `json:"deleted_at"`
+	ID            string         `json:"id"`
+	Kind          string         `json:"kind"`
+	Date          string         `json:"date"`
+	Item          string         `json:"item"`
+	Note          *string        `json:"note"`
+	PaymentMethod *PaymentMethod `json:"payment_method"`
+	CreatedAt     string         `json:"created_at"`
+	UpdatedAt     string         `json:"updated_at"`
+	DeletedAt     *string        `json:"deleted_at"`
 }
 
 // PostingRow 是 postings 表的一列。同一筆交易的分錄由 Worker 依 tx_id 整組取代。
@@ -107,43 +129,137 @@ type PostingRow struct {
 
 // AssembleCommit 把使用者的修改組成要送出的 targets 和 rows。
 func AssembleCommit(in CommitInput) (Commit, error) {
-	commit := Commit{Targets: []Target{}, Rows: Rows{Transactions: []TransactionRow{}, Postings: []PostingRow{}}}
+	commit := Commit{Targets: []Target{}, Rows: Rows{Transactions: []TransactionRow{}, Postings: []PostingRow{}, AuditLog: []AuditRow{}}}
+	stamp := in.Now.UTC().Format(time.RFC3339)
 	for _, c := range in.Changes {
+		var err error
 		switch c := c.(type) {
 		case NewExpense:
-			if err := addExpense(&commit, c, in.Now); err != nil {
-				return Commit{}, err
-			}
+			err = addExpense(&commit, c, audit{reasonNew, in.Actor, stamp})
+		case EditExpense:
+			err = editExpense(&commit, c, audit{reasonEdit, in.Actor, stamp})
+		case DeleteTransaction:
+			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
 		default:
-			return Commit{}, fmt.Errorf("不支援的修改：%T", c)
+			err = fmt.Errorf("不支援的修改：%T", c)
+		}
+		if err != nil {
+			return Commit{}, err
 		}
 	}
 	return commit, nil
 }
 
-func addExpense(commit *Commit, e NewExpense, now time.Time) error {
+func addExpense(commit *Commit, e NewExpense, a audit) error {
+	if err := checkExpense(e.Expense); err != nil {
+		return err
+	}
+	commit.Targets = append(commit.Targets, Target{TxID: e.TxID, Version: nil})
+	commit.Rows.Transactions = append(commit.Rows.Transactions, expenseRow(e.TxID, e.Expense, a.at, a.at))
+	commit.Rows.Postings = append(commit.Rows.Postings, expensePostings(e.TxID, e.Expense)...)
+	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(e.TxID, nil, expenseSnapshot(e.Expense), a)...)
+	return nil
+}
+
+func editExpense(commit *Commit, e EditExpense, a audit) error {
+	before := e.Before
+	if err := checkNotDeleted(before); err != nil {
+		return err
+	}
+	if err := checkExpense(e.Expense); err != nil {
+		return err
+	}
+	old, err := before.snapshot()
+	if err != nil {
+		return err
+	}
+	commit.Targets = append(commit.Targets, targetOf(before))
+	commit.Rows.Transactions = append(commit.Rows.Transactions, expenseRow(before.ID, e.Expense, before.CreatedAt, a.at))
+	// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
+	commit.Rows.Postings = append(commit.Rows.Postings, expensePostings(before.ID, e.Expense)...)
+	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, expenseSnapshot(e.Expense), a)...)
+	return nil
+}
+
+// deleteTransaction 軟刪除一筆交易：交易列照舊，只填 deleted_at。分錄不送，留在 D1，讀取時依 deleted_at 排除。
+func deleteTransaction(commit *Commit, before StoredTransaction, a audit) error {
+	if err := checkNotDeleted(before); err != nil {
+		return err
+	}
+	commit.Targets = append(commit.Targets, targetOf(before))
+	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{
+		ID:            before.ID,
+		Kind:          before.Kind,
+		Date:          before.Date,
+		Item:          before.Item,
+		Note:          before.Note,
+		PaymentMethod: before.PaymentMethod,
+		CreatedAt:     before.CreatedAt,
+		UpdatedAt:     a.at,
+		DeletedAt:     &a.at,
+	})
+	// 刪除只記一列：deletedAt 從沒有值變成刪除的時間。
+	deletedAt := jsonOf(a.at)
+	commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "deletedAt", nil, &deletedAt))
+	return nil
+}
+
+// checkNotDeleted 擋下已刪除的交易：已刪除的交易不能再修改或刪除。
+func checkNotDeleted(t StoredTransaction) error {
+	if t.DeletedAt != nil {
+		return fmt.Errorf("交易 %s 已經刪除，不能再修改或刪除", t.ID)
+	}
+	return nil
+}
+
+// targetOf 是修改或刪除的目標交易：版本是讀取時的版本。
+func targetOf(t StoredTransaction) Target {
+	version := t.Version
+	return Target{TxID: t.ID, Version: &version}
+}
+
+func checkExpense(e Expense) error {
 	// 外幣支出要換匯成本或估算金額才算得出台幣，那些規則還沒移植。
 	if e.Currency != HomeCurrency {
 		return fmt.Errorf("目前只支援台幣支出，收到 %s", e.Currency)
 	}
-	stamp := now.UTC().Format(time.RFC3339)
-	commit.Targets = append(commit.Targets, Target{TxID: e.TxID, Version: nil})
-	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{
-		ID:            e.TxID,
+	return nil
+}
+
+func expenseRow(txID string, e Expense, createdAt, updatedAt string) TransactionRow {
+	method := e.PaymentMethod
+	return TransactionRow{
+		ID:            txID,
 		Kind:          "expense",
 		Date:          e.Date,
 		Item:          e.Item,
 		Note:          optional(e.Note),
-		PaymentMethod: e.PaymentMethod,
-		CreatedAt:     stamp,
-		UpdatedAt:     stamp,
-	})
-	// 支出：子類別 +金額、付款帳戶 −金額，加總為 0。
-	commit.Rows.Postings = append(commit.Rows.Postings,
-		PostingRow{TxID: e.TxID, SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
-		PostingRow{TxID: e.TxID, PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
-	)
-	return nil
+		PaymentMethod: &method,
+		CreatedAt:     createdAt,
+		UpdatedAt:     updatedAt,
+	}
+}
+
+// expensePostings：子類別 +金額、付款帳戶 −金額，加總為 0。
+func expensePostings(txID string, e Expense) []PostingRow {
+	return []PostingRow{
+		{TxID: txID, SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
+		{TxID: txID, PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
+	}
+}
+
+func expenseSnapshot(e Expense) snapshot {
+	return snapshot{
+		"kind":             "expense",
+		"date":             e.Date,
+		"item":             e.Item,
+		"note":             optional(e.Note),
+		"subcategoryId":    e.SubcategoryID,
+		"paymentAccountId": e.PaymentAccountID,
+		"paymentMethod":    e.PaymentMethod,
+		"amount":           e.Amount,
+		"currency":         e.Currency,
+	}
 }
 
 func optional(s string) *string {

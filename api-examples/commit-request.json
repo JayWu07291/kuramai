@@ -2,7 +2,10 @@
   "commitId": "6f1c2a9e-3d4b-4c8e-a1f7-9b2e5d8c0a31",
   "ledgerVersion": 7,
   "targets": [
-    { "txId": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10", "version": null }
+    {
+      "txId": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "version": null
+    }
   ],
   "rows": {
     "transactions": [
@@ -38,6 +41,89 @@
         "orig_amount": null,
         "fx_rate": null,
         "is_estimate": false
+      }
+    ],
+    "audit_log": [
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "amount",
+        "old_value": null,
+        "new_value": "180",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "currency",
+        "old_value": null,
+        "new_value": "\"TWD\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "date",
+        "old_value": null,
+        "new_value": "\"2026-11-11\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "item",
+        "old_value": null,
+        "new_value": "\"午餐\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "kind",
+        "old_value": null,
+        "new_value": "\"expense\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "note",
+        "old_value": null,
+        "new_value": "null",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "paymentAccountId",
+        "old_value": null,
+        "new_value": "\"cash\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "paymentMethod",
+        "old_value": null,
+        "new_value": "\"cash\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "subcategoryId",
+        "old_value": null,
+        "new_value": "\"lunch\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
       }
     ]
   }
