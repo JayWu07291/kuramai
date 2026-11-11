@@ -2,6 +2,12 @@
 
 審查時讀這份。這裡只放要靠判斷、工具擋不下來的規則；型別、測試、PR body 的 `Closes #N` 由 CI 檢查。名詞以 `GLOSSARY.md` 為準，畫面規則見 `docs/agents/ui-changes.md`。
 
+## Go rules package (`rules/`)
+
+- **Pure**: the package code reads no clock (`time.Now`), network, files, database or environment. Today's date, rates and history arrive as arguments (ADR-0008), so the result depends only on the input. Tests reading `api-examples/` are fine: that I/O is the test's.
+- **Identifiers use the current `GLOSSARY.md` terms**: 主類別 `Category`, 子類別 `Subcategory`, 店家 `Merchant`, 開帳日 `OpeningDate`, 分錄 `Posting`, 付款帳戶 `PaymentAccount`. The old TS names (`group` for 大類, `category` for 小類, 切換日) stay in the old code.
+- **The commit shape follows its example**: a PR that changes the shape of `AssembleCommit` output updates `api-examples/commit-request.json` too.
+
 ## D1 寫入
 
 - **先讀再寫要在同一個 batch 裡**：寫入要用到的值（金額、版本、分錄）如果在 `db.batch` 之前讀，讀完到寫入之間可能被別的請求改掉。改成在 batch 的語句裡用 SQL 讀（例如 `removeFromMonthlySummary` 用 `INSERT … SELECT` 讀分錄），或放一個會讓整個 batch 失敗的 guard（例如 `guardVersion`）。只有同一個請求內不會變的值可以先讀。
