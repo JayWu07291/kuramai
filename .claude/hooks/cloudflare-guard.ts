@@ -58,10 +58,17 @@ function decideSegment(segment: string): Decision | undefined {
   const cloud = isDeployScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
   // `--dry-run` 只在本機建置和檢查，不上傳。
   if (!cloud || ws.includes("--dry-run")) return undefined;
+  // 測試環境只用 `cf`。Wrangler 的 `--env` 在 wrangler.jsonc 沒有那個環境時，沿用正式的 ledger 設定。
+  if (ws.some((w) => /^wrangler(\.cmd|\.exe|\.ps1)?$/.test(basename(w)))) return "ask";
   const test = ws.some((w) => TEST_TARGETS.has(normalize(w)));
   const production = ws.some((w) => PRODUCTION_TARGETS.has(normalize(w)));
-  return test && !production ? "allow" : "ask";
+  // `--mode` 只決定讀哪份設定，`cf d1` 實際操作的是參數中的 ID，所以測試 D1 以外的 ID 都當成正式。
+  const otherD1 = ws.some((w) => D1_ID.test(w) && !TEST_TARGETS.has(normalize(w)));
+  return test && !production && !otherD1 ? "allow" : "ask";
 }
+
+/** D1 的 ID：UUID，或去掉連字號的 32 個十六進位字元。 */
+const D1_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
 /** Cloudflare MCP 的 `execute` 能呼叫任何 Cloudflare API，看不出指向哪個環境。 */
 const CLOUDFLARE_MCP_EXECUTE = "mcp__plugin_cloudflare_cloudflare__execute";
@@ -75,9 +82,12 @@ export function decide(call: ToolCall): Decision | undefined {
   const command = typeof call.tool_input.command === "string" ? call.tool_input.command : "";
   // 正式部署只用這個 script。
   if (/\bdeploy:prod\b/.test(command)) return "ask";
-  const decisions = segments(command).map(decideSegment);
+  const decisions = segments(command)
+    .filter((s) => s.trim() !== "")
+    .map(decideSegment);
   if (decisions.includes("ask")) return "ask";
-  if (decisions.includes("allow")) return "allow";
+  // allow 會略過一般的權限提示，所以每一段都是測試環境的指令時才放行；串了其他指令就交給一般的權限規則。
+  if (decisions.length > 0 && decisions.every((d) => d === "allow")) return "allow";
   return undefined;
 }
 
