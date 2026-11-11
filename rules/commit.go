@@ -92,17 +92,17 @@ type TransactionRow struct {
 }
 
 // PostingRow 是 postings 表的一列。同一筆交易的分錄由 Worker 依 tx_id 整組取代。
-// AccountID 和 SubcategoryID 剛好一個有值：分錄記在付款帳戶或子類別上。
+// PaymentAccountID 和 SubcategoryID 剛好一個有值：分錄記在付款帳戶或子類別上。
 // Amount 是整數台幣元。外幣欄位（OrigCurrency、OrigAmount、FxRate）在台幣分錄是 null。
 type PostingRow struct {
-	TxID          string   `json:"tx_id"`
-	AccountID     *string  `json:"account_id"`
-	SubcategoryID *string  `json:"subcategory_id"`
-	Amount        int64    `json:"amount"`
-	OrigCurrency  *string  `json:"orig_currency"`
-	OrigAmount    *int64   `json:"orig_amount"`
-	FxRate        *float64 `json:"fx_rate"`
-	IsEstimate    bool     `json:"is_estimate"`
+	TxID             string   `json:"tx_id"`
+	PaymentAccountID *string  `json:"payment_account_id"`
+	SubcategoryID    *string  `json:"subcategory_id"`
+	Amount           int64    `json:"amount"`
+	OrigCurrency     *string  `json:"orig_currency"`
+	OrigAmount       *int64   `json:"orig_amount"`
+	FxRate           *float64 `json:"fx_rate"`
+	IsEstimate       bool     `json:"is_estimate"`
 }
 
 // AssembleCommit 把使用者的修改組成要送出的 targets 和 rows。
@@ -141,7 +141,7 @@ func addExpense(commit *Commit, e NewExpense, now time.Time) error {
 	// 支出：子類別 +金額、付款帳戶 −金額，加總為 0。
 	commit.Rows.Postings = append(commit.Rows.Postings,
 		PostingRow{TxID: e.TxID, SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
-		PostingRow{TxID: e.TxID, AccountID: &e.PaymentAccountID, Amount: -e.Amount},
+		PostingRow{TxID: e.TxID, PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
 	)
 	return nil
 }

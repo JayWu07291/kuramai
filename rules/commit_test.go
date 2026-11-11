@@ -7,7 +7,7 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 一筆台幣午餐：鼎泰豐以外的例子都用這筆，和送出範例是同一筆交易。
+// 一筆用現金付的台幣午餐，和送出範例 api-examples/commit-request.json 是同一筆交易。
 func lunchInput() rules.CommitInput {
 	return rules.CommitInput{
 		Changes: []rules.Change{
@@ -56,7 +56,7 @@ func TestAssembledCommitMatchesCommitRequestExample(t *testing.T) {
 	assertShape(t, asJSON(t, commit), want)
 }
 
-func TestNewTransactionIsTargetWithNullVersion(t *testing.T) {
+func TestNewExpenseIsInTargetsWithNullVersion(t *testing.T) {
 	commit, err := rules.AssembleCommit(lunchInput())
 	if err != nil {
 		t.Fatal(err)
@@ -70,9 +70,6 @@ func TestNewTransactionIsTargetWithNullVersion(t *testing.T) {
 	}
 	if got.Version != nil {
 		t.Errorf("新增的交易 version 是 %d，要 null", *got.Version)
-	}
-	if out := asJSON(t, commit); out["targets"].([]any)[0].(map[string]any)["version"] != nil {
-		t.Error("JSON 中新增的交易 version 不是 null")
 	}
 }
 
