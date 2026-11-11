@@ -1,4 +1,4 @@
-import type { CommitRequest, PostingRow, Target, TransactionRow } from "./commit";
+import type { AuditRow, CommitRequest, PostingRow, Target, TransactionRow } from "./commit";
 import { validationError } from "./errors";
 
 // 這裡只檢查格式：型別、必填、不認得的欄位。值合不合規則（交易種類、分錄加總為 0）由 Go 規則套件負責。
@@ -62,6 +62,16 @@ const POSTING: Record<string, Check> = {
   is_estimate: isBoolean,
 };
 
+const AUDIT: Record<string, Check> = {
+  tx_id: isNonEmpty,
+  field: isNonEmpty,
+  old_value: nullable(isString),
+  new_value: nullable(isString),
+  reason: isNonEmpty,
+  actor: isNonEmpty,
+  created_at: isNonEmpty,
+};
+
 const TARGET: Record<string, Check> = {
   txId: isNonEmpty,
   version: nullable((v) => isInteger(v) && (v as number) >= 1),
@@ -75,20 +85,18 @@ const COMMIT: Record<string, Check> = {
 };
 
 /** rows 中每張資料表的欄位。新的資料表（帳戶、月彙總等）由後面的 ticket 加進來。 */
-const TABLES = { transactions: TRANSACTION, postings: POSTING };
+const TABLES = { transactions: TRANSACTION, postings: POSTING, audit_log: AUDIT };
 
 /** `POST /api/commit` 的格式檢查，格式見 `api-examples/commit-request.json`。 */
 export function parseCommit(body: unknown): CommitRequest {
   const commit = parseRow<Record<string, unknown>>(body, COMMIT, "請求");
   const targets = parseList<Target>(commit.targets, TARGET, "targets");
-  // 修改和刪除交易（targets 的 version 有值）由 #157 加入。
-  if (targets.some((t) => t.version !== null)) throw validationError("目前只支援新增交易：targets 的 version 要是 null");
   const rows = commit.rows as Record<string, unknown>;
   for (const table of Object.keys(rows)) {
     if (!Object.hasOwn(TABLES, table)) throw validationError(`rows 有不認得的資料表 ${table}`);
   }
   const transactions = parseList<TransactionRow>(rows.transactions ?? [], TRANSACTION, "rows.transactions");
-  // 目前每筆交易列都是新增的目標交易，兩邊要一一對應。連帶交易（不是目標的交易列）由 #162 加入。
+  // 目前每筆交易列都是目標交易（新增、修改或刪除），兩邊要一一對應。連帶交易（不是目標的交易列）由 #162 加入。
   const targetIds = new Set(targets.map((t) => t.txId));
   const rowIds = new Set(transactions.map((t) => t.id));
   if (targetIds.size !== targets.length || rowIds.size !== transactions.length) {
@@ -101,10 +109,14 @@ export function parseCommit(body: unknown): CommitRequest {
   // 分錄依 tx_id 整組取代，所以只能指向這次送出的交易：指向別的交易，等於不比對版本就改掉它。
   const stray = postings.find((p) => !rowIds.has(p.tx_id));
   if (stray) throw validationError(`rows.postings 的 tx_id ${stray.tx_id} 不是這次送出的交易`);
+  // 稽核紀錄也只能寫給這次送出的交易：別的交易沒有比對版本，不該有新的變更列。
+  const auditLog = parseList<AuditRow>(rows.audit_log ?? [], AUDIT, "rows.audit_log");
+  const strayAudit = auditLog.find((a) => !rowIds.has(a.tx_id));
+  if (strayAudit) throw validationError(`rows.audit_log 的 tx_id ${strayAudit.tx_id} 不是這次送出的交易`);
   return {
     commitId: commit.commitId as string,
     ledgerVersion: commit.ledgerVersion as number,
     targets,
-    rows: { transactions, postings },
+    rows: { transactions, postings, audit_log: auditLog },
   };
 }

@@ -12,17 +12,20 @@ func lunchInput() rules.CommitInput {
 	return rules.CommitInput{
 		Changes: []rules.Change{
 			rules.NewExpense{
-				TxID:             "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
-				Date:             "2026-11-11",
-				Item:             "午餐",
-				SubcategoryID:    "lunch",
-				PaymentAccountID: "cash",
-				PaymentMethod:    rules.Cash,
-				Amount:           180,
-				Currency:         "TWD",
+				TxID: "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+				Expense: rules.Expense{
+					Date:             "2026-11-11",
+					Item:             "午餐",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.Cash,
+					Amount:           180,
+					Currency:         "TWD",
+				},
 			},
 		},
-		Now: time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
+		Now:   time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
+		Actor: "iphone",
 	}
 }
 
@@ -80,5 +83,68 @@ func TestForeignCurrencyExpenseIsNotSupportedYet(t *testing.T) {
 	in.Changes = []rules.Change{e}
 	if _, err := rules.AssembleCommit(in); err == nil {
 		t.Error("外幣支出要回傳錯誤：換匯成本還沒移植，台幣金額會算錯")
+	}
+}
+
+// auditOf 把稽核紀錄的變更列整理成 欄位 → [舊值, 新值]，值是 JSON 字串，沒有值時是 "<nil>"。
+func auditOf(t *testing.T, commit rules.Commit, txID string) map[string][2]string {
+	t.Helper()
+	out := map[string][2]string{}
+	str := func(s *string) string {
+		if s == nil {
+			return "<nil>"
+		}
+		return *s
+	}
+	for _, r := range commit.Rows.AuditLog {
+		if r.TxID != txID {
+			continue
+		}
+		if _, dup := out[r.Field]; dup {
+			t.Fatalf("欄位 %s 有兩列變更", r.Field)
+		}
+		out[r.Field] = [2]string{str(r.OldValue), str(r.NewValue)}
+	}
+	return out
+}
+
+func TestNewExpenseAuditRecordsEveryFieldWithNoOldValue(t *testing.T) {
+	commit, err := rules.AssembleCommit(lunchInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := auditOf(t, commit, "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10")
+	want := map[string][2]string{
+		"kind":             {"<nil>", `"expense"`},
+		"date":             {"<nil>", `"2026-11-11"`},
+		"item":             {"<nil>", `"午餐"`},
+		"note":             {"<nil>", `null`},
+		"subcategoryId":    {"<nil>", `"lunch"`},
+		"paymentAccountId": {"<nil>", `"cash"`},
+		"paymentMethod":    {"<nil>", `"cash"`},
+		"amount":           {"<nil>", `180`},
+		"currency":         {"<nil>", `"TWD"`},
+	}
+	assertAudit(t, got, want)
+	for _, r := range commit.Rows.AuditLog {
+		if r.Reason != "新增" || r.Actor != "iphone" || r.CreatedAt != "2026-11-11T12:30:00Z" {
+			t.Errorf("變更列 %s 的原因、裝置、時間是 %q %q %q", r.Field, r.Reason, r.Actor, r.CreatedAt)
+		}
+	}
+}
+
+func assertAudit(t *testing.T, got, want map[string][2]string) {
+	t.Helper()
+	for f, w := range want {
+		if g, ok := got[f]; !ok {
+			t.Errorf("缺少欄位 %s 的變更列", f)
+		} else if g != w {
+			t.Errorf("欄位 %s 的變更是 %v，要 %v", f, g, w)
+		}
+	}
+	for f, g := range got {
+		if _, ok := want[f]; !ok {
+			t.Errorf("多了欄位 %s 的變更列 %v", f, g)
+		}
 	}
 }

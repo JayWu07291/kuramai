@@ -1,5 +1,7 @@
-import { ledgerVersionQuery } from "./commit";
 import { validationError } from "./errors";
+
+/** 讀目前的帳本版本號。讀取端點把它放進自己的 batch，和列表一起讀。 */
+export const ledgerVersionQuery = (db: D1Database) => db.prepare("SELECT version FROM ledger WHERE id = 1");
 
 /** `YYYY-MM`，月份是 01～12。 */
 export function parseMonth(month: string | undefined): string {
@@ -17,6 +19,7 @@ type TransactionRecord = {
   version: number;
   created_at: string;
   updated_at: string;
+  deleted_at?: string | null;
 };
 
 type PostingRecord = {
@@ -30,6 +33,35 @@ type PostingRecord = {
   is_estimate: number;
 };
 
+const TX_COLUMNS = "t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.version, t.created_at, t.updated_at";
+const POSTING_COLUMNS =
+  "p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate";
+
+/**
+ * 讀交易和它們的分錄的 2 個語句。where 是篩選交易的條件（別名 t），?1 綁 param。
+ * 呼叫的一方把語句放進自己的 batch，再用 withPostings 把分錄放進所屬的交易。
+ */
+function transactionsQuery(db: D1Database, where: string, param: string, { deletedAt = false } = {}) {
+  const columns = deletedAt ? `${TX_COLUMNS}, t.deleted_at` : TX_COLUMNS;
+  return [
+    db.prepare(`SELECT ${columns} FROM transactions t WHERE ${where} ORDER BY t.date DESC, t.created_at DESC, t.id`).bind(param),
+    db
+      .prepare(`SELECT ${POSTING_COLUMNS} FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${where} ORDER BY p.id`)
+      .bind(param),
+  ];
+}
+
+/** 分錄放進所屬的交易，不再帶 tx_id。D1 沒有布林，is_estimate 存成 0／1。 */
+function withPostings(txs: D1Result, postings: D1Result) {
+  const byTx = new Map<string, (Omit<PostingRecord, "tx_id" | "is_estimate"> & { is_estimate: boolean })[]>();
+  for (const { tx_id, is_estimate, ...p } of postings.results as PostingRecord[]) {
+    const list = byTx.get(tx_id) ?? [];
+    list.push({ ...p, is_estimate: is_estimate === 1 });
+    byTx.set(tx_id, list);
+  }
+  return (txs.results as TransactionRecord[]).map((t) => ({ ...t, postings: byTx.get(t.id) ?? [] }));
+}
+
 const IN_MONTH = "t.deleted_at IS NULL AND t.date >= ?1 || '-01' AND t.date < ?1 || '-32'";
 
 /**
@@ -39,31 +71,24 @@ const IN_MONTH = "t.deleted_at IS NULL AND t.date >= ?1 || '-01' AND t.date < ?1
 export async function listTransactionsOfMonth(db: D1Database, month: string) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
     ledgerVersionQuery(db),
-    db
-      .prepare(
-        `SELECT t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.version, t.created_at, t.updated_at
-         FROM transactions t WHERE ${IN_MONTH}
-         ORDER BY t.date DESC, t.created_at DESC, t.id`,
-      )
-      .bind(month),
-    db
-      .prepare(
-        `SELECT p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate
-         FROM postings p JOIN transactions t ON t.id = p.tx_id
-         WHERE ${IN_MONTH}
-         ORDER BY p.id`,
-      )
-      .bind(month),
+    ...transactionsQuery(db, IN_MONTH, month),
   ]);
-  // 分錄放進所屬的交易，不再帶 tx_id。D1 沒有布林，is_estimate 存成 0／1。
-  const byTx = new Map<string, (Omit<PostingRecord, "tx_id" | "is_estimate"> & { is_estimate: boolean })[]>();
-  for (const { tx_id, is_estimate, ...p } of postings.results as PostingRecord[]) {
-    const list = byTx.get(tx_id) ?? [];
-    list.push({ ...p, is_estimate: is_estimate === 1 });
-    byTx.set(tx_id, list);
-  }
+  return { ledgerVersion: (ledger.results[0] as { version: number }).version, transactions: withPostings(txs, postings) };
+}
+
+/**
+ * 帳本版本號和指定交易現在的內容（含軟刪除的交易，帶 deleted_at），依 ids 的順序。不存在的交易不在結果中。
+ * 409 用它帶回目標交易，格式見 `api-examples/commit-409.json`。
+ */
+export async function readTransactions(db: D1Database, ids: string[]) {
+  const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
+    ledgerVersionQuery(db),
+    // ids 以 JSON 陣列綁成 1 個參數，不受 D1 每個語句 100 個參數的限制。
+    ...transactionsQuery(db, "t.id IN (SELECT value FROM json_each(?1))", JSON.stringify(ids), { deletedAt: true }),
+  ]);
+  const byId = new Map(withPostings(txs, postings).map((t) => [t.id, t]));
   return {
     ledgerVersion: (ledger.results[0] as { version: number }).version,
-    transactions: (txs.results as TransactionRecord[]).map((t) => ({ ...t, postings: byTx.get(t.id) ?? [] })),
+    transactions: ids.flatMap((id) => byId.get(id) ?? []),
   };
 }
