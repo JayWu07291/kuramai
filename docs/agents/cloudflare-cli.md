@@ -11,7 +11,7 @@ Which tool drives which Worker, how each one deploys, how to roll back, and what
 - Config is `api/cloudflare.config.ts` (`import { bindings, defineConfig } from "cf/config"`). It has no `wrangler.jsonc` or `wrangler.config.ts`, because it serves no assets. `cf` runs Wrangler underneath and writes generated types to `api/.cloudflare/` (git-ignored).
 - The migrations directory is passed with `--dir` in the `package.json` scripts.
 - Tests use `@cloudflare/vitest-plugin` with `experimental.newConfig` pointing at `api/cloudflare.config.ts`. `wrangler` and `experimental.newConfig` cannot be set together.
-- One config file serves every environment (confirmed in #167): the default export is a function of `{ mode }`, and every `cf` command takes `--mode`. `--mode kuramai` and `--mode kuramai-test` select the two cloud environments; `local` (`cf dev`) and `test` (Vitest's own mode) select the local D1. Any other mode, or none, makes the config throw, so a bare `cf deploy` cannot ship the local config. Every `cf` command run inside `api/` loads this config, so it needs `--mode` too, even `cf d1 list`.
+- One config file serves every environment (confirmed in #167): the default export is a function of `{ mode }`, and every `cf` command takes `--mode`. `--mode kuramai` and `--mode kuramai-test` select the two cloud environments; `development` (`cf dev` and the local D1 scripts) and `test` (Vitest's own mode) select the local D1. `cf` refuses `local` as a mode name (it clashes with `.env.local`). Any other mode, or none, makes the config throw, so a bare `cf deploy` cannot ship the local config. Every `cf` command run inside `api/` loads this config, so it needs `--mode` too, even `cf d1 list`.
 
 ### Environments
 
@@ -40,7 +40,7 @@ Facts behind these steps (checked 2026-11-11, `cf` 1.0.0-beta.28):
 - `cf d1 migrations apply --local` writes by default to `cf`'s own global state directory, but `cf dev` (Wrangler) reads `api/.wrangler/state`. The scripts pass `--persist-to .wrangler/state` so both use the same database. `cf dev` itself runs without `--persist-to`.
 - `cf d1 query --local` has no local equivalent ("The local explorer API does not implement POST /d1/database/…/query"). Write local data through a migrations directory instead.
 - `workerd.exe` runs on this machine (Smart App Control is off).
-- On Windows, stopping `cf dev` (with `timeout`, or by stopping the agent's background task) stops only `pnpm`: the `cf`, `cf-wrangler.js` and `workerd.exe` processes keep running. The port stays taken, the next start moves to 8788, and `api/.wrangler/state` stays locked. Find them with `Get-CimInstance Win32_Process` (command line contains `cf\bin\cf" dev`) and ask the user before killing the tree.
+- On Windows, stopping `cf dev` (with `timeout`, or by stopping the agent's background task) stops only `pnpm`: the `cf`, `cf-wrangler.js` and `workerd.exe` processes keep running. The port stays taken, the next start moves to 8788, and `api/.wrangler/state` stays locked. Find them with `Get-CimInstance Win32_Process` (command line contains `cf\bin\cf" dev`) and ask the user before killing the tree. A clean way to stop it: run `pnpm api:dev` in a side pane (`kero split`) and send `x` (`kero send <pane> x`); the port is free afterwards (#167).
 - `cf` is pinned to an exact version in `package.json`; Dependabot opens the upgrade PRs.
 - Node: local machines run Node 26. `engines` sets only the floor `>=24.22.0`, so Workers Builds' default Node 24 still works. Raise the floor before 2028-04, or when Workers Builds changes its default.
 
@@ -89,7 +89,7 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 - A `cf` or `wrangler` command that deploys, uploads or switches versions, touches a secret, restores, deletes, or writes a remote D1 (`--remote`, `migrations apply`, `execute`, `query` without `--local`) passes only when it names the test environment (`kuramai-test` or the test D1 ID) and nothing of production. Everything else of that kind returns `"ask"`, including a command that names no environment. `--dry-run` and read-only commands go to the normal permission rules.
 - `pnpm deploy:test` passes; `pnpm deploy:prod` and the MCP `execute` always return `"ask"`.
 - In auto mode an `"ask"` still shows the permission prompt with the hook's reason (checked by the user in #167).
-- The hook reads only command text. It misses `curl` to the Cloudflare API, a command wrapped in another script or alias, and `cf zero-trust` (Access) commands. For those, the rule is the same: anything that changes production waits for the user.
+- The hook reads only command text. It splits chained commands, subshells and `bash -c "…"`, and matches D1 IDs in any case, with or without dashes. It misses `curl` to the Cloudflare API, a command wrapped in another script or alias, and `cf zero-trust` (Access) commands. For those, the rule is the same: anything that changes production waits for the user.
 - Claude Code reads hooks when a session starts. A change to the hook script applies at once; a change to its entry in `.claude/settings.json` needs a new session or a review in `/hooks`.
 
 ## Rollback

@@ -90,6 +90,40 @@ describe("Cloudflare 指令的 hook", () => {
     expect(ps("pnpm exec cf deploy --mode kuramai-test")).toBe("allow");
   });
 
+  it("deploy:test 只在整段就是 pnpm deploy:test 時放行", () => {
+    expect(bash("X=deploy:test cf deploy --mode kuramai")).toBe("ask");
+    expect(bash("cf deploy --mode kuramai # deploy:test")).toBe("ask");
+    expect(bash("pnpm run deploy:test")).toBe("allow");
+  });
+
+  it("正式 D1 的 ID 換成無連字號或大寫的寫法時也要問", () => {
+    const hex = PROD_D1.replaceAll("-", "");
+    expect(bash(`cf d1 query ${hex} --sql "DROP TABLE x" --mode kuramai-test`)).toBe("ask");
+    expect(bash(`cf d1 query ${PROD_D1.toUpperCase()} --sql "DROP TABLE x" --mode kuramai-test`)).toBe("ask");
+  });
+
+  it("用單一 & 串接的指令分開判斷", () => {
+    expect(bash("cf deploy --mode kuramai-test & cf deploy")).toBe("ask");
+  });
+
+  it("同一段同時寫了測試環境和舊的 ledger 時要問", () => {
+    expect(bash("wrangler d1 execute ledger --remote --command 'SELECT 1' --env kuramai-test")).toBe("ask");
+  });
+
+  it("直接用 node 執行部署腳本時照環境判斷", () => {
+    expect(bash("node scripts/deploy.ts kuramai")).toBe("ask");
+    expect(bash("node scripts/deploy.ts")).toBe("ask");
+    expect(bash("node scripts/deploy.ts kuramai-test")).toBe("allow");
+  });
+
+  it("包在子 shell 或 bash -c 裡的指令也要判斷", () => {
+    expect(bash("echo $(cf deploy --mode kuramai)")).toBe("ask");
+    expect(bash("(cf deploy --mode kuramai)")).toBe("ask");
+    expect(bash("echo `cf deploy`")).toBe("ask");
+    expect(bash(`bash -c "cf deploy --mode kuramai"`)).toBe("ask");
+    expect(bash("./node_modules/.bin/cf.ps1 deploy")).toBe("ask");
+  });
+
   it("和 Cloudflare 無關的指令交給一般的權限規則", () => {
     expect(bash('git commit -m "deploy kuramai"')).toBeUndefined();
     expect(bash('grep -rn "cf deploy" docs')).toBeUndefined();

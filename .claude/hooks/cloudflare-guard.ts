@@ -3,10 +3,23 @@ import { ENVIRONMENTS, PRODUCTION, TEST } from "../../api/environments.ts";
 export type ToolCall = { tool_name: string; tool_input: { command?: unknown } };
 export type Decision = "allow" | "ask";
 
+/** 比對用的寫法：小寫、去掉連字號。`cf` 也收 32 個十六進位字元的 D1 ID，大小寫也不同。 */
+const normalize = (w: string) => w.toLowerCase().replaceAll("-", "");
+
 /** 指向測試環境的字：環境名稱（`--mode`、`--worker`、D1 名稱）和測試 D1 的 ID。 */
-const TEST_TARGETS = new Set<string>([TEST, ENVIRONMENTS[TEST].d1Id]);
-/** 指向正式環境的字。和測試的字同時出現時，當成正式。 */
-const PRODUCTION_TARGETS = new Set<string>([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id]);
+const TEST_TARGETS = new Set([TEST, ENVIRONMENTS[TEST].d1Id].map(normalize));
+/** 指向正式環境的字，含舊 Worker 的 `ledger`。和測試的字同時出現時，當成正式。 */
+const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id, "ledger"].map(normalize));
+
+/**
+ * 把指令拆成可以各自判斷的片段：`&&`、`||`、`&`、`;`、`|`、換行，子 shell（`$(…)`、`(…)`、反引號）的邊界，
+ * 以及 `bash -c "…"` 裡的指令。
+ */
+function segments(command: string): string[] {
+  return command
+    .replace(/\s-c\s+(["'])([\s\S]*?)\1/g, "\n$2")
+    .split(/[;&|\n()`]+/);
+}
 
 /** 把一段指令拆成字。去掉引號，`--mode=x` 拆成 `--mode` 和 `x`。 */
 function words(segment: string): string[] {
@@ -15,10 +28,18 @@ function words(segment: string): string[] {
     .flatMap((w) => w.split("="));
 }
 
+const basename = (w: string) => w.split(/[\\/]/).pop() ?? "";
+
 /** `cf`、`npx cf`、`node_modules/.bin/wrangler.cmd` 都算。 */
 function isCloudflareCli(ws: string[]): boolean {
-  return ws.some((w) => /^(cf|wrangler)(\.cmd|\.exe)?$/.test(w.split(/[\\/]/).pop() ?? ""));
+  return ws.some((w) => /^(cf|wrangler)(\.cmd|\.exe|\.ps1)?$/.test(basename(w)));
 }
+
+/** `node scripts/deploy.ts <環境>`：`pnpm deploy:prod` 和 `pnpm deploy:test` 背後的腳本。 */
+const isDeployScript = (ws: string[]) => ws.some((w) => basename(w) === "deploy.ts");
+
+/** 整段就是 `pnpm [run] deploy:test`。 */
+const isDeployTest = (ws: string[]) => ws.filter((w) => w !== "run").join(" ") === "pnpm deploy:test";
 
 /** 不論本機或遠端，出現就算改動雲端的字：部署、切換版本、secret、restore、刪除。 */
 const CLOUD_WORDS = new Set(["deploy", "rollback", "upload", "secret", "secrets", "restore", "delete", "--remote"]);
@@ -33,12 +54,12 @@ function touchesCloud(ws: string[]): boolean {
 
 function decideSegment(segment: string): Decision | undefined {
   const ws = words(segment);
-  // 部署測試環境的固定 script（scripts/deploy.ts kuramai-test）。
-  if (ws.includes("deploy:test")) return "allow";
+  if (isDeployTest(ws)) return "allow";
+  const cloud = isDeployScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
   // `--dry-run` 只在本機建置和檢查，不上傳。
-  if (!isCloudflareCli(ws) || !touchesCloud(ws) || ws.includes("--dry-run")) return undefined;
-  const test = ws.some((w) => TEST_TARGETS.has(w));
-  const production = ws.some((w) => PRODUCTION_TARGETS.has(w));
+  if (!cloud || ws.includes("--dry-run")) return undefined;
+  const test = ws.some((w) => TEST_TARGETS.has(normalize(w)));
+  const production = ws.some((w) => PRODUCTION_TARGETS.has(normalize(w)));
   return test && !production ? "allow" : "ask";
 }
 
@@ -54,14 +75,14 @@ export function decide(call: ToolCall): Decision | undefined {
   const command = typeof call.tool_input.command === "string" ? call.tool_input.command : "";
   // 正式部署只用這個 script。
   if (/\bdeploy:prod\b/.test(command)) return "ask";
-  const decisions = command.split(/&&|\|\||[;|\n]/).map(decideSegment);
+  const decisions = segments(command).map(decideSegment);
   if (decisions.includes("ask")) return "ask";
   if (decisions.includes("allow")) return "allow";
   return undefined;
 }
 
 const REASONS: Record<Decision, string> = {
-  allow: "明確指向測試環境（kuramai-test）。",
+  allow: `明確指向測試環境（${TEST}）。`,
   ask: "可能碰到正式環境：沒寫環境、指向正式環境、pnpm deploy:prod 或 Cloudflare MCP 的 execute（#148 決定 11）。",
 };
 
