@@ -1,6 +1,6 @@
 # Cloudflare CLI
 
-Which tool drives which Worker, how each one deploys, how to roll back, and what the local Cloudflare tools can do. Decisions come from #125 and #146.
+Which tool drives which Worker, how each one deploys, how to roll back, and what the local Cloudflare tools can do. Decisions come from #125, #146 and #148.
 
 - **New Worker**: the thin Worker from the Go migration. It uses `cf` from day one.
 - **Old Worker**: the current `ledger` Worker in `worker/`. It stays on Wrangler, together with `scripts/dev-api.ts` and `scripts/deploy-wizard.sh`, until the cutover (改版上線) deletes them.
@@ -11,7 +11,21 @@ Which tool drives which Worker, how each one deploys, how to roll back, and what
 - Config is `api/cloudflare.config.ts` (`import { bindings, defineConfig } from "cf/config"`). It has no `wrangler.jsonc` or `wrangler.config.ts`, because it serves no assets. `cf` runs Wrangler underneath and writes generated types to `api/.cloudflare/` (git-ignored).
 - The migrations directory is passed with `--dir` in the `package.json` scripts.
 - Tests use `@cloudflare/vitest-plugin` with `experimental.newConfig` pointing at `api/cloudflare.config.ts`. `wrangler` and `experimental.newConfig` cannot be set together.
-- Multiple environments: the default export may be a function of `{ mode }`, and `cf` takes `--mode`. The types allow one file for production and test; unconfirmed end to end until #167 creates the two environments. Vitest's own mode is `test`, so do not name a `cf` mode `test`.
+- One config file serves every environment (confirmed in #167): the default export is a function of `{ mode }`, and every `cf` command takes `--mode`. `--mode kuramai` and `--mode kuramai-test` select the two cloud environments; `local` (`cf dev`) and `test` (Vitest's own mode) select the local D1. Any other mode, or none, makes the config throw, so a bare `cf deploy` cannot ship the local config. Every `cf` command run inside `api/` loads this config, so it needs `--mode` too, even `cf d1 list`.
+
+### Environments
+
+| | 正式環境 | 測試環境 |
+|---|---|---|
+| `--mode`, Worker, D1, Access application | `kuramai` | `kuramai-test` |
+| URL | `https://kuramai.example.workers.dev` | `https://kuramai-test.example.workers.dev` |
+| `allowed_uris` | `kuramai://oauth/callback` | `kuramai-test://oauth/callback` |
+| Data | Real | Fake only (#148 decision 2) |
+
+- `api/environments.ts` holds the D1 IDs, URLs and the Access team domain. The config, `scripts/deploy.ts` and the hook all read it.
+- `ACCESS_AUD` and `ACCESS_ALLOWED_EMAILS` are Worker secrets, set once per Worker with `cf workers secrets bulk --worker <name> --secrets @file.json` (values `{"type":"secret_text","text":"…"}`). They survive `cf deploy`. The AUD exists only after the Access application is created, and the emails stay out of the repo.
+- Access applications: type `self_hosted` with a `worker` destination (the Worker's ID from `cf workers get <name>`), the shared reusable policy 「Allow emails policy」, session `730h`, Managed OAuth on from creation: loopback allowed, localhost refused, `allowed_uris` holds only that environment's scheme, grant `session_duration` `336h` (the refresh token lifetime, user's choice in #167).
+- Pass a JSON body to `cf` as `@path/to/file.json`. Inline JSON in `--body` arrives broken through `npx` on Windows.
 
 ### Local run
 
@@ -22,7 +36,7 @@ Which tool drives which Worker, how each one deploys, how to roll back, and what
 
 Facts behind these steps (checked 2026-11-11, `cf` 1.0.0-beta.28):
 
-- `cf d1 migrations apply` takes only a D1 ID in UUID v4 (or 32-hex) form; names and binding names are refused. Locally the ID must match the `DB` binding's `id` in `cloudflare.config.ts`, so the config carries a local placeholder ID until #167 sets the real ones.
+- `cf d1 migrations apply` takes only a D1 ID in UUID v4 (or 32-hex) form; names and binding names are refused. Locally the ID must match the local `DB` binding's `id` in `cloudflare.config.ts`, a fixed placeholder UUID; the cloud IDs are in `api/environments.ts`.
 - `cf d1 migrations apply --local` writes by default to `cf`'s own global state directory, but `cf dev` (Wrangler) reads `api/.wrangler/state`. The scripts pass `--persist-to .wrangler/state` so both use the same database. `cf dev` itself runs without `--persist-to`.
 - `cf d1 query --local` has no local equivalent ("The local explorer API does not implement POST /d1/database/…/query"). Write local data through a migrations directory instead.
 - `workerd.exe` runs on this machine (Smart App Control is off).
@@ -47,8 +61,8 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 
 - Find a command with `cf cli search "<what you want to do>"` (its own advice) rather than walking `--help` level by level.
 - `cf d1 list` names the ID field `uuid`, and its `num_tables` is always `0`. For a database's real table count use `cf d1 get <ID>`. `cf d1 info` does not exist.
-- `cf d1 migrations list <ID> --dir worker/migrations` works against the remote database after `cf auth login`, with no 7403 error.
-- Unconfirmed: whether `cf d1 migrations apply` to the remote database returns 7403. Check on the new Worker's first migration.
+- `cf d1 migrations list` and `cf d1 migrations apply` work against the remote database after `cf auth login`, with no 7403 error (#167 applied 3 migrations to `kuramai-test`). The 7403 belongs to Wrangler's OAuth token, which has no D1 permission. Outside a terminal, `apply` answers its own confirmation prompt with yes.
+- An API token cannot be limited to one D1 database: `D1 Read`, `D1 Write` and `D1 Metadata Read` have only the account scope (`cf user tokens permission-groups list`). Protection between the two databases rests on the hook below.
 
 ## Deploying
 
@@ -61,19 +75,30 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 
 ### New Worker
 
-- Workers Builds auto-deploy is off for the production Worker. After asking the user, run `pnpm deploy:prod` (added by the new Worker's issue): it applies the production D1 migrations first, then deploys. Merging alone would deploy before the migration.
-- Workers Builds stays only as a fallback for a failing `cf` deploy. Seen on the old Worker when it still used Builds: its check run on the merge commit carries no build log, and the builds API answers 403 to the local OAuth token, so ask the user to paste the log from the dashboard. The dashboard warning 「擷取 GitHub 使用者或組織詳細資料時發生錯誤」 has shown while builds succeeded; it alone does not mean a build will fail.
-- Unconfirmed: whether Workers Builds can keep the manual trigger with auto-deploy off. Check the Workers Builds docs.
+`scripts/deploy.ts` deploys one environment in 4 steps: ① record the current Worker version ID, ② record the D1 Time Travel bookmark, ③ apply the D1 migrations, ④ `cf deploy`. It ends by printing the rollback commands with the recorded values; copy them into the PR or the report.
+
+- **Test**: `pnpm deploy:test`, no need to ask. First tell the user which branch you deploy: there is one test environment, and the last deploy wins, so parallel worktrees overwrite each other.
+- **Production**: ask the user, then `pnpm deploy:prod` from `main`. The script refuses unless the checkout is on `main`, clean, and equal to `origin/main`.
+- **Migration order** (#148 decision 5): ① `pnpm deploy:test` applies the migration to the test D1. ② Check the test environment with `curl` or the 「測試」 app. ③ Merge the PR. ④ Ask the user, then `pnpm deploy:prod`. Merging alone deploys nothing, so the production migration always runs before the production code. If the branch is abandoned, reset the test D1 (#168 adds the reset command).
+- Workers Builds: neither new Worker is connected to Git; `cf deploy` creates a Worker without a Builds connection. To use Builds as a fallback for a failing `cf` deploy, connect it in the dashboard with the deploy command `npx wrangler versions upload`: builds then upload versions without deploying them (Workers Builds docs, "Disconnecting builds"). The docs describe no manual trigger. Seen on the old Worker when it used Builds: its check run carries no build log, and the builds API answers 403 to the local OAuth token, so ask the user to paste the log from the dashboard.
+
+### Hook
+
+`.claude/hooks/cloudflare-guard.ts` is a `PreToolUse` hook on Bash, PowerShell and the Cloudflare MCP `execute` (#148 decision 11). Its tests are `.claude/hooks/cloudflare-guard.test.ts`.
+
+- A `cf` or `wrangler` command that deploys, uploads or switches versions, touches a secret, restores, deletes, or writes a remote D1 (`--remote`, `migrations apply`, `execute`, `query` without `--local`) passes only when it names the test environment (`kuramai-test` or the test D1 ID) and nothing of production. Everything else of that kind returns `"ask"`, including a command that names no environment. `--dry-run` and read-only commands go to the normal permission rules.
+- `pnpm deploy:test` passes; `pnpm deploy:prod` and the MCP `execute` always return `"ask"`.
+- In auto mode an `"ask"` still shows the permission prompt with the hook's reason (checked by the user in #167).
+- The hook reads only command text. It misses `curl` to the Cloudflare API, a command wrapped in another script or alias, and `cf zero-trust` (Access) commands. For those, the rule is the same: anything that changes production waits for the user.
+- Claude Code reads hooks when a session starts. A change to the hook script applies at once; a change to its entry in `.claude/settings.json` needs a new session or a review in `/hooks`.
 
 ## Rollback
 
 Three layers, from cheapest to last resort.
 
-1. **Worker code.** Before deploying, record the current version ID. On a bad deploy, switch back to it with `cf workers deployments`.
-   - Unconfirmed: whether `cf workers deployments` switches back directly, or the old version must be deployed with `cf workers versions`. Check with `cf cli search`.
-2. **D1.** Before `pnpm deploy:prod` applies a migration, record the Time Travel bookmark. If data breaks, restore to it with `cf d1 time-travel`. A restore drops every write after the bookmark, so ask the user before restoring.
+1. **Worker code.** `scripts/deploy.ts` records the current version ID. On a bad deploy, switch back to it directly: `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<ID>","percentage":100}]'` (tried on `kuramai-test` in #167; `--strategy` is required). A secret change also creates a version, so the recorded ID can be that one.
+2. **D1.** `scripts/deploy.ts` records the Time Travel bookmark before the migration. If data breaks, restore with `cf d1 time-travel restore <D1 ID> --bookmark <bookmark>`. A restore drops every write after the bookmark, so ask the user before restoring. On the Free plan Time Travel reaches back 7 days (30 on Workers Paid; D1 docs, Time Travel).
    - Migrations are additive only: new tables, new columns. A migration that drops or renames goes in its own later PR, after the code that stops using the old shape is deployed. Then the previous code always runs on the new schema, and layer 1 always works.
-   - Unconfirmed: how many days Time Travel reaches back on the Free plan (expected 7). Check the D1 docs.
 3. **App.** Windows "正式": reinstall the previous tag's build from R2. iPhone: reinstall the previous build through SideStore.
 
 ## Local tools

@@ -24,7 +24,6 @@ export default defineConfig(({ mode }) => {
         env: {
           DB: bindings.d1({ name: mode, id: env.d1Id }),
           ACCESS_TEAM_DOMAIN: bindings.text(env.accessTeamDomain),
-          ACCESS_AUD: bindings.text(env.accessAud),
         },
       },
     };
