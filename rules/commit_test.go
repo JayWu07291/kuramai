@@ -24,8 +24,10 @@ func lunchInput() rules.CommitInput {
 				},
 			},
 		},
-		Now:   time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
-		Actor: "iphone",
+		// 讀取範例之前，11 月還沒有交易。
+		History: rules.History{MonthTransactions: map[string][]rules.StoredTransaction{"2026-11": {}}},
+		Now:     time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
+		Actor:   "iphone",
 	}
 }
 
