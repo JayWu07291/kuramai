@@ -8,7 +8,16 @@
 - **Identifiers use the current `GLOSSARY.md` terms**: 主類別 `Category`, 子類別 `Subcategory`, 店家 `Merchant`, 開帳日 `OpeningDate`, 分錄 `Posting`, 付款帳戶 `PaymentAccount`. The old TS names (`group` for 大類, `category` for 小類, 切換日) stay in the old code.
 - **The commit shape follows its example**: a PR that changes the shape of `AssembleCommit` output updates `api-examples/commit-request.json` too.
 
-## D1 寫入
+## New Worker (`api/`)
+
+- **No business rules**: the Worker does only Access verification, the ledger version check, format checks and SQL reads and writes (`SUM` and `GROUP BY` are fine). Whether a value obeys a rule (transaction kinds, payment methods, postings sum to zero, fx cost) belongs to the Go rules package (ADR-0008). A check that needs `GLOSSARY.md` to explain it is a rule, not a format check.
+- **Format checks reject, never drop**: a row with an unknown field or a `rows` key with an unknown table is a 400. Silently ignoring it would lose data the APP thinks it wrote. Foreign keys, `UNIQUE` and `NOT NULL` are left to D1; `writeCommit` turns a `SQLITE_CONSTRAINT` failure into a 400.
+- **One commit is one `db.batch()`**: the ledger version guard is the first statement and the version bump the last, so a stale commit writes nothing. Never read a value before the batch and write based on it.
+- **No old Worker imports**: `api/` copies the modules it reuses (`access`, `env`, `errors`) and never imports from `worker/`.
+- **Migrations are additive** (#146 decision 7): new tables and columns only. Avoid `CHECK` constraints that list values a rule may change (kinds, payment methods): SQLite cannot alter them without rebuilding the table.
+- **Responses follow their examples**: a PR that changes a request or response shape updates its file in `api-examples/` too.
+
+## D1 寫入（舊 Worker `worker/`）
 
 - **先讀再寫要在同一個 batch 裡**：寫入要用到的值（金額、版本、分錄）如果在 `db.batch` 之前讀，讀完到寫入之間可能被別的請求改掉。改成在 batch 的語句裡用 SQL 讀（例如 `removeFromMonthlySummary` 用 `INSERT … SELECT` 讀分錄），或放一個會讓整個 batch 失敗的 guard（例如 `guardVersion`）。只有同一個請求內不會變的值可以先讀。
   - guard 要逐筆比對寫入用到的值：把每一筆的 id、金額、版本等串起來比（例如 `fx-cost.ts` 的 `FINGERPRINT`）。比筆數或加總擋不住：一筆刪除加上一筆同金額的新增，或只改匯率、估算標記的修改，加總都不變。

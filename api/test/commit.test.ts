@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import commit200 from "../../api-examples/commit-200.json";
+import commit409 from "../../api-examples/commit-409.json";
+import commitRequest from "../../api-examples/commit-request.json";
+import transactions200 from "../../api-examples/transactions-200.json";
+import { api, errorCode, postJson } from "./helpers";
+import { resetLedger } from "./ledger";
+
+/** 範例的帳本版本號是 7：把 D1 設成讀取範例時的狀態。 */
+beforeEach(() => resetLedger(commitRequest.ledgerVersion));
+
+/** 用讀取端點看 D1 現在的內容：送出被擋下時，帳本版本號和列表都不變。 */
+const month = async (m: string) => (await api(`/transactions?month=${m}`)).json();
+
+describe("POST /api/commit", () => {
+  it("帳本版本號一致時寫入，回 200 和加 1 後的帳本版本號", async () => {
+    const res = await postJson("/commit", commitRequest);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(commit200);
+  });
+
+  it("帳本版本號過期時回 409 和目前的帳本版本號，D1 沒有寫入", async () => {
+    await resetLedger(commit409.ledgerVersion);
+    const res = await postJson("/commit", commitRequest);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual(commit409);
+    expect(await month("2026-11")).toEqual({ ledgerVersion: 9, transactions: [] });
+  });
+
+  /** 從送出範例改出一個格式錯誤的請求。 */
+  const broken = (edit: (body: any) => void) => {
+    const body = structuredClone(commitRequest) as any;
+    edit(body);
+    return body;
+  };
+
+  const malformed: [string, unknown][] = [
+    ["請求不是物件", []],
+    ["ledgerVersion 的型別不是整數", broken((b) => (b.ledgerVersion = "7"))],
+    ["缺少必填的 commitId", broken((b) => delete b.commitId)],
+    ["commitId 不是 UUID", broken((b) => (b.commitId = "not-a-uuid"))],
+    ["targets 的 version 的型別不是整數或 null", broken((b) => (b.targets[0].version = "1"))],
+    ["rows 有不認得的資料表", broken((b) => (b.rows.budgets = []))],
+    ["交易缺少必填的 item", broken((b) => delete b.rows.transactions[0].item)],
+    ["交易有不認得的欄位", broken((b) => (b.rows.transactions[0].version = 3))],
+    ["交易有和 Object 原型同名的欄位", broken((b) => (b.rows.transactions[0].toString = "x"))],
+    ["交易日不是 YYYY-MM-DD", broken((b) => (b.rows.transactions[0].date = "2026/11/11"))],
+    ["分錄的金額的型別不是整數", broken((b) => (b.rows.postings[0].amount = 180.5))],
+    ["分錄的 is_estimate 的型別不是布林", broken((b) => (b.rows.postings[0].is_estimate = 0))],
+    ["分錄的子類別不存在（外鍵）", broken((b) => (b.rows.postings[0].subcategory_id = "no-such-subcategory"))],
+    ["分錄的付款帳戶不存在（外鍵）", broken((b) => (b.rows.postings[1].payment_account_id = "no-such-account"))],
+    ["分錄的交易不在這次送出", broken((b) => (b.rows.postings[0].tx_id = crypto.randomUUID()))],
+    ["交易不是這次送出的目標交易", broken((b) => (b.targets = []))],
+    ["目標交易沒有交易列", broken((b) => b.targets.push({ txId: crypto.randomUUID(), version: null }))],
+  ];
+
+  it("分錄的交易不是這次送出的目標交易時回 400，那筆交易的分錄不變", async () => {
+    expect((await postJson("/commit", commitRequest)).status).toBe(200);
+    const existing = commitRequest.targets[0].txId;
+    const other = broken((b) => {
+      const txId = crypto.randomUUID();
+      b.commitId = crypto.randomUUID();
+      b.ledgerVersion = 8;
+      b.targets = [{ txId, version: null }];
+      b.rows.transactions[0].id = txId;
+      for (const p of b.rows.postings) {
+        p.tx_id = existing;
+        p.amount *= 1000;
+      }
+    });
+    const res = await postJson("/commit", other);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+    expect(await month("2026-11")).toEqual(transactions200);
+  });
+
+  it("新增的交易 id 已經存在時回 400（UNIQUE），原本的交易和帳本版本號不變", async () => {
+    expect((await postJson("/commit", commitRequest)).status).toBe(200);
+    const again = broken((b) => {
+      b.commitId = crypto.randomUUID();
+      b.ledgerVersion = 8;
+      b.rows.transactions[0].item = "被覆蓋的午餐";
+    });
+    const res = await postJson("/commit", again);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+    const after = (await month("2026-11")) as { ledgerVersion: number; transactions: { item: string }[] };
+    expect(after.ledgerVersion).toBe(8);
+    expect(after.transactions.map((t) => t.item)).toEqual(["午餐"]);
+  });
+
+  it.each(malformed)("格式錯誤時回 400，D1 沒有寫入：%s", async (_, body) => {
+    const res = await postJson("/commit", body);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+    expect(await month("2026-11")).toEqual({ ledgerVersion: 7, transactions: [] });
+  });
+
+  it("請求不是 JSON 時回 400", async () => {
+    const res = await api("/commit", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{" });
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+  });
+});
