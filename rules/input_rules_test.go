@@ -83,14 +83,11 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 	}
 }
 
-// 規則允許、但計算還沒移植的外幣交易：估算金額、電子支付照實記、換匯成本、兌換（#162、#163）。
-func TestForeignEntriesAreNotSupportedYet(t *testing.T) {
+// 規則允許、但計算還沒移植的外幣交易：估算金額（#163）。
+func TestEstimatedEntriesAreNotSupportedYet(t *testing.T) {
 	cases := map[string]rules.Entry{
 		"台幣銀行刷卡付日圓（估算）":  rules.Expense{Date: "2026-11-12", Item: "拉麵", SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 1000, Currency: "JPY"},
-		"日圓現金付日圓（換匯成本）":  rules.Expense{Date: "2026-11-12", Item: "拉麵", SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", PaymentMethod: rules.MethodCash, Amount: 1000, Currency: "JPY"},
 		"外幣收入存進台幣銀行（估算）": rules.Income{Date: "2026-11-12", Item: "退稅", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500, Currency: "JPY"},
-		"日圓帳戶之間的轉帳":      rules.Transfer{Date: "2026-11-12", Item: "存錢", FromAccountID: "cash-jpy", ToAccountID: "esun-jpy", Amount: 1000},
-		"台幣換日圓（兌換）":      rules.Transfer{Date: "2026-11-12", Item: "換匯", FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 3000},
 	}
 	for name, entry := range cases {
 		t.Run(name, func(t *testing.T) {
