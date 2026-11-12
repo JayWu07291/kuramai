@@ -53,7 +53,7 @@ func (t StoredTransaction) postingRows() []*PostingRow {
 }
 
 // snapshot 從讀到的交易還原稽核紀錄的快照。認得支出、收入、轉帳、現金盤點和期初餘額。
-// 先還原成 Expense、Income 或 Transfer，和新的內容用同一個快照函式，兩邊的欄位才不會對不上。
+// 先還原成交易內容（Expense、Income、Transfer、CashCount 或 OpeningBalance），和新的內容用同一個快照函式，兩邊的欄位才不會對不上。
 func (t StoredTransaction) snapshot() (snapshot, error) {
 	switch Kind(t.Kind) {
 	case KindExpense, KindIncome:
@@ -132,10 +132,15 @@ func (t StoredTransaction) categorizedSnapshot() (snapshot, error) {
 // side 是分錄在它的帳戶的幣別中的金額：外幣分錄是原幣金額，台幣分錄是台幣金額。
 // 依換匯成本計算的分錄在補算前台幣金額是 0，所以轉出和轉入要看這個金額的正負號。
 func (p StoredPosting) side() int64 {
-	if p.OrigAmount != nil {
-		return *p.OrigAmount
+	return sideOf(p.OrigAmount, p.Amount)
+}
+
+// sideOf 是 side 的規則，給還沒存進 D1 的 PostingRow 用。
+func sideOf(orig *int64, amount int64) int64 {
+	if orig != nil {
+		return *orig
 	}
-	return p.Amount
+	return amount
 }
 
 // transferSnapshot 還原轉帳：轉入帳戶 +金額、轉出帳戶 −金額，金額是各自帳戶的幣別。

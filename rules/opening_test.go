@@ -69,14 +69,30 @@ func TestSettingTheOpeningBalanceAgainEditsTheSameTransaction(t *testing.T) {
 }
 
 func TestOpeningBalanceInputRules(t *testing.T) {
-	_, err := rules.AssembleCommit(countInput(openingLedger(), openingOf(twdCash.ID, "2026-10-01", 2900, 1)))
-	assertInputError(t, err, rules.CodeInvalidAmount, "台幣帳戶的期初餘額沒有原幣金額")
-	_, err = rules.AssembleCommit(countInput(openingLedger(), openingOf(jpyCash.ID, "2026-10-01", 2900, -1)))
-	assertInputError(t, err, rules.CodeInvalidAmount, "")
-	_, err = rules.AssembleCommit(countInput(openingLedger(), openingOf("no-such", "2026-10-01", 100, 0)))
-	assertInputError(t, err, rules.CodeInvalidPaymentAccount, "")
-	_, err = rules.AssembleCommit(countInput(openingLedger(), openingOf(twdCash.ID, "2026-10-32", 100, 0)))
-	assertInputError(t, err, rules.CodeInvalidDate, "")
+	cases := []struct {
+		name    string
+		opening rules.NewTransaction
+		code    rules.ErrorCode
+	}{
+		{"台幣帳戶不能給原幣金額", openingOf(twdCash.ID, "2026-10-01", 2900, 1), rules.CodeInvalidAmount},
+		{"外幣帳戶有台幣成本卻沒給原幣金額", openingOf(jpyCash.ID, "2026-10-01", 2900, 0), rules.CodeInvalidAmount},
+		{"外幣帳戶的原幣金額是負的", openingOf(jpyCash.ID, "2026-10-01", 2900, -1), rules.CodeInvalidAmount},
+		{"找不到帳戶", openingOf("no-such", "2026-10-01", 100, 0), rules.CodeInvalidPaymentAccount},
+		{"開帳日不存在", openingOf(twdCash.ID, "2026-10-32", 100, 0), rules.CodeInvalidDate},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := rules.AssembleCommit(countInput(openingLedger(), c.opening))
+			assertInputError(t, err, c.code, "")
+		})
+	}
+}
+
+// 和舊 TS 相同：封存的付款帳戶也可以設期初餘額。
+func TestArchivedAccountCanHaveAnOpeningBalance(t *testing.T) {
+	h := openingLedger()
+	h.PaymentAccounts[0].Archived = true
+	assemble(t, countInput(h, openingOf(twdCash.ID, "2026-10-01", 5000, 0)))
 }
 
 // 一個付款帳戶一筆期初餘額：id 由帳戶決定，兩台裝置同時第一次設定時 D1 的主鍵擋下後送出的那台。

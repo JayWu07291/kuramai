@@ -35,7 +35,8 @@ func buildOpening(e OpeningBalance, u usable) (built, error) {
 	if _, err := time.Parse(time.DateOnly, e.Date); err != nil {
 		return built{}, inputError(CodeInvalidDate, "開帳日必須是 YYYY-MM-DD 格式的日期")
 	}
-	account, ok := u.paymentAccount(e.PaymentAccountID)
+	// 和舊 TS 相同，封存的付款帳戶也可以設期初餘額。
+	account, ok := find(u.PaymentAccounts, func(a PaymentAccount) bool { return a.ID == e.PaymentAccountID })
 	if !ok {
 		return built{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
 	}
@@ -45,6 +46,10 @@ func buildOpening(e OpeningBalance, u usable) (built, error) {
 	}
 	if e.OrigAmount < 0 {
 		return built{}, inputError(CodeInvalidAmount, "外幣帳戶的期初原幣金額不能是負的")
+	}
+	// 沒有原幣就沒有台幣成本：舊 TS 擋下沒給原幣金額的外幣期初餘額，Go 的 0 就是沒給。
+	if foreign && e.OrigAmount == 0 && e.Amount != 0 {
+		return built{}, inputError(CodeInvalidAmount, "外幣帳戶的期初餘額要同時給原幣金額和台幣成本")
 	}
 	p := PostingRow{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount}
 	if foreign {

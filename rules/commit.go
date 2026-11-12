@@ -273,8 +273,8 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 	if err := checkKindKept(Kind(before.Kind), c.Entry); err != nil {
 		return nil, err
 	}
-	if o, ok := c.Entry.(OpeningBalance); ok && before.ID != OpeningTxID(o.PaymentAccountID) {
-		return nil, inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
+	if err := checkAccountKept(before, c.Entry); err != nil {
+		return nil, err
 	}
 	b, err := build(c.Entry, usable{History: h, kept: keptOf(before), rates: rates, sent: commit, editing: before.ID})
 	if err != nil {
@@ -359,4 +359,54 @@ func keptOf(t StoredTransaction) map[string]bool {
 		}
 	}
 	return kept
+}
+
+// checkKindKept 擋下種類互改：支出和收入可以互改，轉帳、現金盤點、期初餘額只能改成同一種。
+func checkKindKept(before Kind, e Entry) error {
+	var after Kind
+	switch e.(type) {
+	case Transfer:
+		after = KindTransfer
+	case CashCount:
+		after = KindCashCount
+	case OpeningBalance:
+		after = KindOpeningBalance
+	default:
+		after = KindExpense
+	}
+	if before == KindIncome {
+		before = KindExpense
+	}
+	if before == after {
+		return nil
+	}
+	if before == KindTransfer || after == KindTransfer {
+		if before == KindExpense || after == KindExpense {
+			return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+		}
+	}
+	return inputError(CodeKindChanged, "現金盤點和期初餘額不能改成別種交易，別種交易也不能改成它們")
+}
+
+// checkAccountKept 擋下把現金盤點或期初餘額換到別的付款帳戶：盤點的是那個帳戶的錢包，期初餘額一個帳戶一筆。
+// 種類已經由 checkKindKept 檢查過。
+func checkAccountKept(before StoredTransaction, e Entry) error {
+	var account string
+	switch e := e.(type) {
+	case CashCount:
+		account = e.PaymentAccountID
+	case OpeningBalance:
+		if before.ID != OpeningTxID(e.PaymentAccountID) {
+			return inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
+		}
+		return nil
+	default:
+		return nil
+	}
+	for _, p := range before.Postings {
+		if p.PaymentAccountID != nil && *p.PaymentAccountID != account {
+			return inputError(CodeInvalidPaymentAccount, "現金盤點不能換到別的現金帳戶")
+		}
+	}
+	return nil
 }
