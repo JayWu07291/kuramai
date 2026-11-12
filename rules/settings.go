@@ -265,7 +265,7 @@ func (s *settings) saveTag(t Tag) error {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的標籤", t.Name))
 	}
 	s.h.Tags = upsert(s.h.Tags, t, func(x Tag) string { return x.ID })
-	s.commit.Rows.Tags = append(s.commit.Rows.Tags, TagRow{ID: t.ID, Name: t.Name, SortOrder: t.SortOrder})
+	s.commit.Rows.Tags = append(s.commit.Rows.Tags, TagRow(t))
 	return nil
 }
 
