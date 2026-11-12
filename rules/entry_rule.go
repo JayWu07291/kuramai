@@ -18,7 +18,7 @@ const (
 	CodeSameAccount               ErrorCode = "SAME_ACCOUNT"
 	CodeInvalidPaymentMethod      ErrorCode = "INVALID_PAYMENT_METHOD"
 	CodeInvalidPaymentAccount     ErrorCode = "INVALID_PAYMENT_ACCOUNT"
-	CodeInvalidCategory           ErrorCode = "INVALID_CATEGORY"
+	CodeInvalidSubcategory        ErrorCode = "INVALID_SUBCATEGORY"
 	CodeInvalidAmount             ErrorCode = "INVALID_AMOUNT"
 	CodeInvalidDate               ErrorCode = "INVALID_DATE"
 	CodeKindChanged               ErrorCode = "KIND_CHANGED"

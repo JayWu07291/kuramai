@@ -148,9 +148,9 @@ func (h History) checkSubcategory(kind Kind, id string) error {
 		}
 	}
 	if kind == KindIncome {
-		return inputError(CodeInvalidCategory, "收入必須記在一個收入子類別上")
+		return inputError(CodeInvalidSubcategory, "收入必須記在一個收入子類別上")
 	}
-	return inputError(CodeInvalidCategory, "支出必須記在一個支出子類別上")
+	return inputError(CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
 // checkCategorized 檢查支出或收入，回傳記帳規則的結果和付款帳戶。
