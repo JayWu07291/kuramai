@@ -67,45 +67,51 @@ export type CommitRequest = {
 /** `POST /api/commit` 成功時的回應，格式見 `api-examples/commit-200.json`。 */
 export type CommitResponse = { ledgerVersion: number };
 
-/** 送出編號保留的天數。過期的列在之後的送出的 batch 裡刪除。 */
-const COMMIT_ID_DAYS = 30;
+/** 送出編號保留的毫秒數（30 天）。過期的編號不再回當時的回應，它的列在之後的送出的 batch 裡刪除。 */
+const COMMIT_ID_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * 寫入一次送出，回傳回應。
- * 送出編號已經記在 D1 時，回當時的回應，不寫入：回應在網路上遺失後，APP 用同一個編號重送。
+ * 30 天內的送出編號已經記在 D1 時，回當時的回應，不寫入：回應在網路上遺失後，APP 用同一個編號重送。
  * 所有語句放在 1 個 batch：帳本版本號的比對在第一句，不一致時讓整個 batch 失敗，比對和寫入之間不會被別的送出插隊。
  */
 export async function writeCommit(db: D1Database, commit: CommitRequest): Promise<CommitResponse> {
-  const earlier = await findCommit(db, commit.commitId);
+  const now = Date.now();
+  const createdAt = new Date(now).toISOString();
+  // created_at 早於 expiredBefore 的編號已經過期。
+  const expiredBefore = new Date(now - COMMIT_ID_TTL_MS).toISOString();
+  // 在 batch 前讀，只決定要不要寫入，不拿讀到的值寫入。讀完後才寫入的同一個編號由下面的 catch 處理：
+  // commits 的主鍵（和帳本版本號的比對）讓後到的 batch 失敗，再讀一次就拿到先寫入的那一次的回應。
+  const earlier = await findCommit(db, commit.commitId, expiredBefore);
   if (earlier) return earlier;
   const response: CommitResponse = { ledgerVersion: commit.ledgerVersion + 1 };
+  // 先刪過期的編號再寫入：過期的同一個編號還留著時，主鍵才不會擋下這次寫入。
+  const record = [
+    db.prepare("DELETE FROM commits WHERE created_at < ?1").bind(expiredBefore),
+    db.prepare("INSERT INTO commits (id, response, created_at) VALUES (?1, ?2, ?3)").bind(commit.commitId, JSON.stringify(response), createdAt),
+  ];
   try {
-    await writeRows(db, commit, response);
+    await writeRows(db, commit, record);
   } catch (err) {
     // 同一個編號的另一個請求先寫入了（例如 APP 在回應前就重送）：回那一次的回應。
-    const raced = await findCommit(db, commit.commitId);
+    const raced = await findCommit(db, commit.commitId, expiredBefore);
     if (raced) return raced;
     throw err;
   }
   return response;
 }
 
-async function findCommit(db: D1Database, commitId: string): Promise<CommitResponse | null> {
-  const row = await db.prepare("SELECT response FROM commits WHERE id = ?1").bind(commitId).first<{ response: string }>();
+/** 沒有過期的送出編號當時的回應。 */
+async function findCommit(db: D1Database, commitId: string, expiredBefore: string): Promise<CommitResponse | null> {
+  const row = await db
+    .prepare("SELECT response FROM commits WHERE id = ?1 AND created_at >= ?2")
+    .bind(commitId, expiredBefore)
+    .first<{ response: string }>();
   return row ? (JSON.parse(row.response) as CommitResponse) : null;
 }
 
-/** 記住送出編號和回應，並刪除超過 30 天的送出編號。放在送出的 batch 裡：送出失敗時編號也不留下。 */
-function recordCommit(db: D1Database, commitId: string, response: CommitResponse) {
-  const now = Date.now();
-  const expired = new Date(now - COMMIT_ID_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  return [
-    db.prepare("DELETE FROM commits WHERE created_at < ?1").bind(expired),
-    db.prepare("INSERT INTO commits (id, response, created_at) VALUES (?1, ?2, ?3)").bind(commitId, JSON.stringify(response), new Date(now).toISOString()),
-  ];
-}
-
-async function writeRows(db: D1Database, commit: CommitRequest, response: CommitResponse): Promise<void> {
+/** 寫入送出的列。record 是記住送出編號的語句，放在同一個 batch：送出失敗時編號也不留下。 */
+async function writeRows(db: D1Database, commit: CommitRequest, record: D1PreparedStatement[]): Promise<void> {
   const { transactions, postings, audit_log, monthly_summary } = commit.rows;
   // validation.ts 保證每筆目標交易都有交易列。不在 targets 的交易列是連帶交易。
   const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
@@ -132,8 +138,8 @@ async function writeRows(db: D1Database, commit: CommitRequest, response: Commit
     ...insertAudit(db, audit_log),
     // 月彙總送來的是新值：每一格先刪掉舊的那列，再寫入新值。
     ...overwriteSummaryCells(db, monthly_summary),
+    ...record,
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
-    ...recordCommit(db, commit.commitId, response),
   ];
   try {
     await db.batch(statements);
@@ -232,7 +238,8 @@ const overwriteSummaryCells = (db: D1Database, rows: MonthlySummaryRow[]) => {
   return [
     db
       .prepare(
-        `DELETE FROM monthly_summary WHERE EXISTS (
+        // month IN (…) 讓 SQLite 用以 month 開頭的索引，只看送來的月份，不掃描整張資料表。
+        `DELETE FROM monthly_summary WHERE month IN (SELECT value ->> 0 FROM json_each(?1)) AND EXISTS (
            SELECT 1 FROM json_each(?1) c
            WHERE c.value ->> 0 = month AND c.value ->> 1 IS payment_account_id AND c.value ->> 2 IS subcategory_id)`,
       )
