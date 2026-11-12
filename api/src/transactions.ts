@@ -25,6 +25,7 @@ type TransactionRecord = {
   version: number;
   created_at: string;
   updated_at: string;
+  actual_amount: number | null;
   deleted_at?: string | null;
 };
 
@@ -39,7 +40,8 @@ type PostingRecord = {
   is_estimate: number;
 };
 
-const TX_COLUMNS = "t.id, t.kind, t.date, t.item, t.merchant_id, t.note, t.payment_method, t.version, t.created_at, t.updated_at";
+const TX_COLUMNS =
+  "t.id, t.kind, t.date, t.item, t.merchant_id, t.note, t.payment_method, t.version, t.created_at, t.updated_at, t.actual_amount";
 const POSTING_COLUMNS =
   "p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate";
 
@@ -101,6 +103,26 @@ export async function listFxTransactions(db: D1Database, currency: string) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
     ledgerVersionQuery(db),
     ...transactionsQuery(db, ON_CURRENCY, currency),
+  ]);
+  return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
+}
+
+export function parseAccountId(account: string | undefined): string {
+  if (!account) throw validationError("account 要是付款帳戶的 id");
+  return account;
+}
+
+/** 有分錄記在這個付款帳戶上的交易。 */
+const ON_ACCOUNT = "t.deleted_at IS NULL AND t.id IN (SELECT ap.tx_id FROM postings ap WHERE ap.payment_account_id = ?1)";
+
+/**
+ * 一個付款帳戶的交易：記在這個帳戶上、沒有刪除的全部交易，每筆帶全部分錄，格式見 `api-examples/account-transactions-200.json`。
+ * Go 規則套件用它算現金盤點的帳上餘額（rules.BookBalance）。帳本版本號和列表在同一個 batch 讀。
+ */
+export async function listAccountTransactions(db: D1Database, account: string) {
+  const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
+    ledgerVersionQuery(db),
+    ...transactionsQuery(db, ON_ACCOUNT, account),
   ]);
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }

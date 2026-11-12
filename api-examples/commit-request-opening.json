@@ -1,0 +1,91 @@
+{
+  "commitId": "0b6f2d84-3c1e-4a97-8e5d-7f2a9c1b4e60",
+  "ledgerVersion": 7,
+  "targets": [
+    {
+      "txId": "opening-balance-cash",
+      "version": null
+    }
+  ],
+  "rows": {
+    "transactions": [
+      {
+        "id": "opening-balance-cash",
+        "kind": "opening_balance",
+        "date": "2026-11-01",
+        "item": "期初餘額",
+        "merchant_id": null,
+        "note": null,
+        "payment_method": null,
+        "created_at": "2026-11-01T09:00:00Z",
+        "updated_at": "2026-11-01T09:00:00Z",
+        "deleted_at": null,
+        "actual_amount": null
+      }
+    ],
+    "postings": [
+      {
+        "tx_id": "opening-balance-cash",
+        "payment_account_id": "cash",
+        "subcategory_id": null,
+        "amount": 1000,
+        "orig_currency": null,
+        "orig_amount": null,
+        "fx_rate": null,
+        "is_estimate": false
+      }
+    ],
+    "audit_log": [
+      {
+        "tx_id": "opening-balance-cash",
+        "field": "amount",
+        "old_value": null,
+        "new_value": "1000",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-01T09:00:00Z"
+      },
+      {
+        "tx_id": "opening-balance-cash",
+        "field": "date",
+        "old_value": null,
+        "new_value": "\"2026-11-01\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-01T09:00:00Z"
+      },
+      {
+        "tx_id": "opening-balance-cash",
+        "field": "kind",
+        "old_value": null,
+        "new_value": "\"opening_balance\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-01T09:00:00Z"
+      },
+      {
+        "tx_id": "opening-balance-cash",
+        "field": "paymentAccountId",
+        "old_value": null,
+        "new_value": "\"cash\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-01T09:00:00Z"
+      }
+    ],
+    "monthly_summary": [
+      {
+        "month": "2026-11",
+        "payment_account_id": "cash",
+        "subcategory_id": null,
+        "amount": 1000
+      }
+    ],
+    "payment_accounts": [],
+    "categories": [],
+    "subcategories": [],
+    "tags": [],
+    "item_preferences": [],
+    "merchants": []
+  }
+}

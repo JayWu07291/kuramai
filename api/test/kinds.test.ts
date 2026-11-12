@@ -22,7 +22,7 @@ function commitOf(tx: { id: string; kind: string; date: string; item: string; pa
     ledgerVersion: commitRequest.ledgerVersion,
     targets: [{ txId: tx.id, version: null }],
     rows: {
-      transactions: [{ ...tx, merchant_id: null, note: null, created_at: stamp, updated_at: stamp, deleted_at: null }],
+      transactions: [{ ...tx, merchant_id: null, note: null, created_at: stamp, updated_at: stamp, deleted_at: null, actual_amount: null }],
       postings: postings.map(full),
       audit_log: [
         { tx_id: tx.id, field: "kind", old_value: null, new_value: JSON.stringify(tx.kind), reason: "新增", actor: "iphone", created_at: stamp },
@@ -66,6 +66,7 @@ describe.each(kinds)("$name", ({ tx, postings }) => {
           version: 1,
           created_at: `${tx.date}T09:00:00Z`,
           updated_at: `${tx.date}T09:00:00Z`,
+          actual_amount: null,
           postings: postings.map((p) => ({ ...p, orig_currency: null, orig_amount: null, fx_rate: null, is_estimate: false })),
         },
       ],

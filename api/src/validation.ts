@@ -53,6 +53,7 @@ const TRANSACTION: Record<string, Check> = {
   created_at: isNonEmpty,
   updated_at: isNonEmpty,
   deleted_at: nullable(isNonEmpty),
+  actual_amount: nullable(isInteger),
 };
 
 const POSTING: Record<string, Check> = {
