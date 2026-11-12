@@ -35,7 +35,7 @@ const app = new Hono<{ Bindings: Bindings }>()
   .post(
     "/commit",
     validator("json", (body) => parseCommit(body)),
-    async (c) => c.json({ ledgerVersion: await writeCommit(c.env.DB, c.req.valid("json")) }),
+    async (c) => c.json(await writeCommit(c.env.DB, c.req.valid("json"))),
   );
 
 app.onError((err, c) => {
