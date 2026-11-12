@@ -1,0 +1,296 @@
+package rules
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Kind 是交易種類（GLOSSARY「交易」）。
+type Kind string
+
+const (
+	KindExpense  Kind = "expense"
+	KindIncome   Kind = "income"
+	KindTransfer Kind = "transfer"
+)
+
+// PaymentAccount 是呼叫方讀到的一個付款帳戶。IsCash 表示現金帳戶，否則是銀行帳戶。
+type PaymentAccount struct {
+	ID       string
+	Name     string
+	Currency string
+	IsCash   bool
+}
+
+// Subcategory 是呼叫方讀到的一個子類別。Kind 是它所屬主類別的種類：支出或收入。
+type Subcategory struct {
+	ID   string
+	Kind Kind
+}
+
+// Entry 是一筆交易的內容：Expense、Income 或 Transfer。
+type Entry interface {
+	entry()
+}
+
+// Expense 是一筆支出的內容。
+type Expense struct {
+	Date             string // 交易日，YYYY-MM-DD
+	Item             string
+	Note             string // 選填，空字串表示沒填
+	SubcategoryID    string
+	PaymentAccountID string
+	// PaymentMethod 是空字串時，用付款帳戶允許的第一個付款方式（FitMethod）。
+	PaymentMethod PaymentMethod
+	Amount        int64 // 原幣金額，正數
+	Currency      string
+}
+
+// Income 是一筆收入的內容。收入沒有付款方式。PaymentAccountID 是存入帳戶。
+type Income struct {
+	Date             string
+	Item             string
+	Note             string
+	SubcategoryID    string
+	PaymentAccountID string
+	Amount           int64
+	Currency         string
+}
+
+// Transfer 是一筆轉帳的內容：錢在使用者自己的兩個付款帳戶之間移動。沒有子類別、付款方式和幣別：
+// 金額的幣別是轉出和轉入帳戶的幣別。
+type Transfer struct {
+	Date          string
+	Item          string
+	Note          string
+	FromAccountID string
+	ToAccountID   string
+	Amount        int64
+}
+
+func (Expense) entry()  {}
+func (Income) entry()   {}
+func (Transfer) entry() {}
+
+// built 是一筆交易內容算出的結果：交易列的欄位、分錄（tx_id 由呼叫的一方填）和稽核紀錄的快照。
+type built struct {
+	kind     Kind
+	date     string
+	item     string
+	note     *string
+	method   *PaymentMethod
+	postings []PostingRow
+	snapshot snapshot
+}
+
+func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
+	return TransactionRow{
+		ID:            txID,
+		Kind:          string(b.kind),
+		Date:          b.date,
+		Item:          b.item,
+		Note:          b.note,
+		PaymentMethod: b.method,
+		CreatedAt:     createdAt,
+		UpdatedAt:     updatedAt,
+	}
+}
+
+func (b built) postingsOf(txID string) []PostingRow {
+	out := make([]PostingRow, len(b.postings))
+	for i, p := range b.postings {
+		p.TxID = txID
+		out[i] = p
+	}
+	return out
+}
+
+// build 檢查交易內容合不合規則，並算出結果。不合規則時回傳 *InputError。
+func build(e Entry, h History) (built, error) {
+	switch e := e.(type) {
+	case Expense:
+		return buildExpense(e, h)
+	case Income:
+		return buildIncome(e, h)
+	case Transfer:
+		return buildTransfer(e, h)
+	default:
+		return built{}, fmt.Errorf("不支援的交易內容：%T", e)
+	}
+}
+
+// checkCommon 檢查每種交易都有的交易日和金額。
+func checkCommon(date string, amount int64) error {
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return inputError(CodeInvalidDate, "交易日必須是 YYYY-MM-DD 格式的日期")
+	}
+	if amount <= 0 {
+		return inputError(CodeInvalidAmount, "金額必須大於 0")
+	}
+	return nil
+}
+
+func (h History) paymentAccount(id string) (PaymentAccount, bool) {
+	for _, a := range h.PaymentAccounts {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return PaymentAccount{}, false
+}
+
+// checkSubcategory：支出記在支出子類別上，收入記在收入子類別上。
+func (h History) checkSubcategory(kind Kind, id string) error {
+	for _, s := range h.Subcategories {
+		if s.ID == id && s.Kind == kind {
+			return nil
+		}
+	}
+	if kind == KindIncome {
+		return inputError(CodeInvalidSubcategory, "收入必須記在一個收入子類別上")
+	}
+	return inputError(CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
+}
+
+// checkCategorized 檢查支出或收入，回傳記帳規則的結果和付款帳戶。
+func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accountID string, method PaymentMethod, currency string, h History) (PaymentAccount, error) {
+	if err := checkCommon(date, amount); err != nil {
+		return PaymentAccount{}, err
+	}
+	if err := h.checkSubcategory(kind, subcategoryID); err != nil {
+		return PaymentAccount{}, err
+	}
+	account, ok := h.paymentAccount(accountID)
+	if !ok {
+		return PaymentAccount{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
+	}
+	rule, err := CategorizedRule(kind, account, method, currency)
+	if err != nil {
+		return PaymentAccount{}, err
+	}
+	// 外幣支出和收入要換匯成本或估算金額才算得出台幣，那些計算由 #162、#163 移植。
+	if rule.Mode != ModeHome {
+		return PaymentAccount{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣交易，這筆是 %s", rule.Mode))
+	}
+	return account, nil
+}
+
+func buildExpense(e Expense, h History) (built, error) {
+	account, err := checkCategorized(KindExpense, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod, e.Currency, h)
+	if err != nil {
+		return built{}, err
+	}
+	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
+	e.PaymentMethod = FitMethod(account.IsCash, e.PaymentMethod)
+	method := e.PaymentMethod
+	return built{
+		kind:   KindExpense,
+		date:   e.Date,
+		item:   e.Item,
+		note:   optional(e.Note),
+		method: &method,
+		// 子類別 +金額、付款帳戶 −金額，加總為 0。
+		postings: []PostingRow{
+			{SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
+			{PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
+		},
+		snapshot: expenseSnapshot(e),
+	}, nil
+}
+
+func buildIncome(e Income, h History) (built, error) {
+	if _, err := checkCategorized(KindIncome, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, "", e.Currency, h); err != nil {
+		return built{}, err
+	}
+	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
+	return built{
+		kind: KindIncome,
+		date: e.Date,
+		item: e.Item,
+		note: optional(e.Note),
+		// 存入帳戶 +金額、收入子類別 −金額，加總為 0。
+		postings: []PostingRow{
+			{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount},
+			{SubcategoryID: &e.SubcategoryID, Amount: -e.Amount},
+		},
+		snapshot: incomeSnapshot(e),
+	}, nil
+}
+
+func buildTransfer(e Transfer, h History) (built, error) {
+	if err := checkCommon(e.Date, e.Amount); err != nil {
+		return built{}, err
+	}
+	// 同一個帳戶不用查帳戶就知道，先擋下：帳戶不存在時也回 SAME_ACCOUNT。
+	if e.FromAccountID == e.ToAccountID {
+		return built{}, sameAccount()
+	}
+	from, okFrom := h.paymentAccount(e.FromAccountID)
+	to, okTo := h.paymentAccount(e.ToAccountID)
+	if !okFrom || !okTo {
+		return built{}, inputError(CodeInvalidPaymentAccount, "轉出和轉入都必須是付款帳戶")
+	}
+	rule, err := TransferRule(from, to)
+	if err != nil {
+		return built{}, err
+	}
+	// 同幣別外幣帳戶之間的轉帳和兌換由 #162 移植。
+	if rule.Mode != ModeTransfer {
+		return built{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣帳戶之間的轉帳，這筆是 %s", rule.Mode))
+	}
+	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
+	return built{
+		kind: KindTransfer,
+		date: e.Date,
+		item: e.Item,
+		note: optional(e.Note),
+		// 轉入帳戶 +金額、轉出帳戶 −金額，加總為 0。兩邊都是付款帳戶，不碰子類別。
+		postings: []PostingRow{
+			{PaymentAccountID: &e.ToAccountID, Amount: e.Amount},
+			{PaymentAccountID: &e.FromAccountID, Amount: -e.Amount},
+		},
+		snapshot: transferSnapshot(e),
+	}, nil
+}
+
+func transferSnapshot(e Transfer) snapshot {
+	return snapshot{
+		"kind":          KindTransfer,
+		"date":          e.Date,
+		"item":          e.Item,
+		"note":          optional(e.Note),
+		"fromAccountId": e.FromAccountID,
+		"toAccountId":   e.ToAccountID,
+		"amount":        e.Amount,
+	}
+}
+
+func expenseSnapshot(e Expense) snapshot {
+	return snapshot{
+		"kind":             KindExpense,
+		"date":             e.Date,
+		"item":             e.Item,
+		"note":             optional(e.Note),
+		"subcategoryId":    e.SubcategoryID,
+		"paymentAccountId": e.PaymentAccountID,
+		"paymentMethod":    e.PaymentMethod,
+		"amount":           e.Amount,
+		"currency":         e.Currency,
+	}
+}
+
+// incomeSnapshot 和支出的欄位相同，付款方式是 null：支出改成收入時，付款方式記成改為 null。
+func incomeSnapshot(e Income) snapshot {
+	return snapshot{
+		"kind":             KindIncome,
+		"date":             e.Date,
+		"item":             e.Item,
+		"note":             optional(e.Note),
+		"subcategoryId":    e.SubcategoryID,
+		"paymentAccountId": e.PaymentAccountID,
+		"paymentMethod":    nil,
+		"amount":           e.Amount,
+		"currency":         e.Currency,
+	}
+}

@@ -12,44 +12,22 @@ import (
 // HomeCurrency 是台幣。
 const HomeCurrency = "TWD"
 
-// PaymentMethod 是付款方式（GLOSSARY「付款方式」）。
-type PaymentMethod string
-
-const (
-	Cash     PaymentMethod = "cash"
-	Card     PaymentMethod = "card"
-	Transfer PaymentMethod = "transfer"
-	EPay     PaymentMethod = "epay"
-)
-
 // Change 是使用者的一個修改。
 type Change interface {
 	change()
 }
 
-// Expense 是一筆支出的內容。目前只支援台幣。
-type Expense struct {
-	Date             string // 交易日，YYYY-MM-DD
-	Item             string
-	Note             string // 選填，空字串表示沒填
-	SubcategoryID    string
-	PaymentAccountID string
-	PaymentMethod    PaymentMethod
-	Amount           int64 // 原幣金額，正數
-	Currency         string
+// NewTransaction 是新增一筆交易。Entry 是交易的內容。
+type NewTransaction struct {
+	TxID  string
+	Entry Entry
 }
 
-// NewExpense 是新增一筆支出。
-type NewExpense struct {
-	TxID string
-	Expense
-}
-
-// EditExpense 是把一筆交易改成 Expense 的內容。
+// EditTransaction 是把一筆交易改成 Entry 的內容。
 // Before 是讀取時的交易：它的版本放進 targets，它的內容是稽核紀錄的舊值。
-type EditExpense struct {
+type EditTransaction struct {
 	Before StoredTransaction
-	Expense
+	Entry  Entry
 }
 
 // DeleteTransaction 是刪除一筆交易（軟刪除）。Before 是讀取時的交易。
@@ -57,8 +35,8 @@ type DeleteTransaction struct {
 	Before StoredTransaction
 }
 
-func (NewExpense) change()        {}
-func (EditExpense) change()       {}
+func (NewTransaction) change()    {}
+func (EditTransaction) change()   {}
 func (DeleteTransaction) change() {}
 
 // History 是呼叫方讀到的相關歷史。每次讀取都帶帳本版本號，全部的讀取要是同一個帳本版本號：
@@ -67,6 +45,10 @@ type History struct {
 	// MonthTransactions 是受影響的每個月份（YYYY-MM）的全部交易，每筆帶分錄：依月份讀交易列表（api-examples/transactions-200.json）讀到的。
 	// 受影響的月份是目標交易送出前和送出後的交易日所在的月份。缺少任何一個時，AssembleCommit 回傳錯誤。
 	MonthTransactions map[string][]StoredTransaction
+	// PaymentAccounts 是全部的付款帳戶，Subcategories 是全部的子類別。
+	// 交易用到的付款帳戶或子類別不在其中時，AssembleCommit 回傳錯誤。
+	PaymentAccounts []PaymentAccount
+	Subcategories   []Subcategory
 }
 
 // Rates 是呼叫方取得的匯率。台幣支出用不到；之後的規則需要時再加欄位。
@@ -142,11 +124,11 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	for _, c := range in.Changes {
 		var err error
 		switch c := c.(type) {
-		case NewExpense:
-			err = addExpense(&commit, c, audit{reasonNew, in.Actor, stamp})
-		case EditExpense:
+		case NewTransaction:
+			err = addTransaction(&commit, c, in.History, audit{reasonNew, in.Actor, stamp})
+		case EditTransaction:
 			befores = append(befores, c.Before)
-			err = editExpense(&commit, c, audit{reasonEdit, in.Actor, stamp})
+			err = editTransaction(&commit, c, in.History, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
@@ -173,23 +155,30 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	return commit, nil
 }
 
-func addExpense(commit *Commit, e NewExpense, a audit) error {
-	if err := checkExpense(e.Expense); err != nil {
+func addTransaction(commit *Commit, c NewTransaction, h History, a audit) error {
+	b, err := build(c.Entry, h)
+	if err != nil {
 		return err
 	}
-	commit.Targets = append(commit.Targets, Target{TxID: e.TxID, Version: nil})
-	commit.Rows.Transactions = append(commit.Rows.Transactions, expenseRow(e.TxID, e.Expense, a.at, a.at))
-	commit.Rows.Postings = append(commit.Rows.Postings, expensePostings(e.TxID, e.Expense)...)
-	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(e.TxID, nil, expenseSnapshot(e.Expense), a)...)
+	commit.Targets = append(commit.Targets, Target{TxID: c.TxID, Version: nil})
+	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, a.at, a.at))
+	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(c.TxID)...)
+	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(c.TxID, nil, b.snapshot, a)...)
 	return nil
 }
 
-func editExpense(commit *Commit, e EditExpense, a audit) error {
-	before := e.Before
+func editTransaction(commit *Commit, c EditTransaction, h History, a audit) error {
+	before := c.Before
 	if err := checkNotDeleted(before); err != nil {
 		return err
 	}
-	if err := checkExpense(e.Expense); err != nil {
+	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
+	_, toTransfer := c.Entry.(Transfer)
+	if (Kind(before.Kind) == KindTransfer) != toTransfer {
+		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+	}
+	b, err := build(c.Entry, h)
+	if err != nil {
 		return err
 	}
 	old, err := before.snapshot()
@@ -197,10 +186,10 @@ func editExpense(commit *Commit, e EditExpense, a audit) error {
 		return err
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
-	commit.Rows.Transactions = append(commit.Rows.Transactions, expenseRow(before.ID, e.Expense, before.CreatedAt, a.at))
+	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(before.ID, before.CreatedAt, a.at))
 	// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
-	commit.Rows.Postings = append(commit.Rows.Postings, expensePostings(before.ID, e.Expense)...)
-	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, expenseSnapshot(e.Expense), a)...)
+	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
+	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, b.snapshot, a)...)
 	return nil
 }
 
@@ -239,50 +228,6 @@ func checkNotDeleted(t StoredTransaction) error {
 func targetOf(t StoredTransaction) Target {
 	version := t.Version
 	return Target{TxID: t.ID, Version: &version}
-}
-
-func checkExpense(e Expense) error {
-	// 外幣支出要換匯成本或估算金額才算得出台幣，那些規則還沒移植。
-	if e.Currency != HomeCurrency {
-		return fmt.Errorf("目前只支援台幣支出，收到 %s", e.Currency)
-	}
-	return nil
-}
-
-func expenseRow(txID string, e Expense, createdAt, updatedAt string) TransactionRow {
-	method := e.PaymentMethod
-	return TransactionRow{
-		ID:            txID,
-		Kind:          "expense",
-		Date:          e.Date,
-		Item:          e.Item,
-		Note:          optional(e.Note),
-		PaymentMethod: &method,
-		CreatedAt:     createdAt,
-		UpdatedAt:     updatedAt,
-	}
-}
-
-// expensePostings：子類別 +金額、付款帳戶 −金額，加總為 0。
-func expensePostings(txID string, e Expense) []PostingRow {
-	return []PostingRow{
-		{TxID: txID, SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
-		{TxID: txID, PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
-	}
-}
-
-func expenseSnapshot(e Expense) snapshot {
-	return snapshot{
-		"kind":             "expense",
-		"date":             e.Date,
-		"item":             e.Item,
-		"note":             optional(e.Note),
-		"subcategoryId":    e.SubcategoryID,
-		"paymentAccountId": e.PaymentAccountID,
-		"paymentMethod":    e.PaymentMethod,
-		"amount":           e.Amount,
-		"currency":         e.Currency,
-	}
 }
 
 func optional(s string) *string {

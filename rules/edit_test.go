@@ -30,20 +30,22 @@ func storedLunch(t *testing.T) rules.StoredTransaction {
 
 // lunchMonth 是讀取範例的 11 月：只有午餐。
 func lunchMonth(t *testing.T) rules.History {
-	return rules.History{MonthTransactions: map[string][]rules.StoredTransaction{"2026-11": {storedLunch(t)}}}
+	h := ledgerHistory()
+	h.MonthTransactions["2026-11"] = []rules.StoredTransaction{storedLunch(t)}
+	return h
 }
 
 // editedLunch 把午餐改成在 2026-11-12 刷卡吃 250 元的晚餐。
 func editedLunch(t *testing.T) rules.CommitInput {
 	return rules.CommitInput{
-		Changes: []rules.Change{rules.EditExpense{
+		Changes: []rules.Change{rules.EditTransaction{
 			Before: storedLunch(t),
-			Expense: rules.Expense{
+			Entry: rules.Expense{
 				Date:             "2026-11-12",
 				Item:             "晚餐",
 				SubcategoryID:    "dinner",
 				PaymentAccountID: "esun",
-				PaymentMethod:    rules.Card,
+				PaymentMethod:    rules.MethodCard,
 				Amount:           250,
 				Currency:         "TWD",
 			},
@@ -76,7 +78,7 @@ func TestEditedExpenseKeepsCreatedAtAndUpdatesUpdatedAt(t *testing.T) {
 		t.Fatalf("交易列有 %d 筆，要 1 筆", len(commit.Rows.Transactions))
 	}
 	got := commit.Rows.Transactions[0]
-	if got.ID != lunchID || got.Item != "晚餐" || got.Date != "2026-11-12" || got.PaymentMethod == nil || *got.PaymentMethod != rules.Card {
+	if got.ID != lunchID || got.Item != "晚餐" || got.Date != "2026-11-12" || got.PaymentMethod == nil || *got.PaymentMethod != rules.MethodCard {
 		t.Errorf("交易列沒有寫入修改後的欄位：%+v", got)
 	}
 	if got.CreatedAt != "2026-11-11T12:30:00Z" {
@@ -141,7 +143,7 @@ func TestEditedExpenseAuditRecordsOnlyChangedFields(t *testing.T) {
 
 func TestDeletedTransactionCannotBeEdited(t *testing.T) {
 	in := editedLunch(t)
-	e := in.Changes[0].(rules.EditExpense)
+	e := in.Changes[0].(rules.EditTransaction)
 	deletedAt := "2026-11-11T13:00:00Z"
 	e.Before.DeletedAt = &deletedAt
 	in.Changes = []rules.Change{e}
@@ -153,7 +155,7 @@ func TestDeletedTransactionCannotBeEdited(t *testing.T) {
 // 外幣支出才有 homeAmount。改成台幣後，新的快照沒有 homeAmount，變更列記成 null。
 func TestEditingForeignExpenseToTWDAuditsHomeAmountAsRemoved(t *testing.T) {
 	in := editedLunch(t)
-	e := in.Changes[0].(rules.EditExpense)
+	e := in.Changes[0].(rules.EditTransaction)
 	jpy, origAmount, rate := "JPY", int64(800), 0.215
 	e.Before.Postings[0].Amount, e.Before.Postings[1].Amount = 172, -172
 	for i := range e.Before.Postings {
@@ -176,13 +178,14 @@ func TestEditingForeignExpenseToTWDAuditsHomeAmountAsRemoved(t *testing.T) {
 	}
 }
 
-func TestOnlyExpensesCanBeEditedForNow(t *testing.T) {
+// 現金盤點和期初餘額由 #164 移植，在那之前不能用一般的修改改它們。
+func TestOtherKindsCannotBeEditedForNow(t *testing.T) {
 	in := editedLunch(t)
-	e := in.Changes[0].(rules.EditExpense)
-	e.Before.Kind = "income"
+	e := in.Changes[0].(rules.EditTransaction)
+	e.Before.Kind = "cash_count"
 	in.Changes = []rules.Change{e}
 	if _, err := rules.AssembleCommit(in); err == nil {
-		t.Error("修改收入要回傳錯誤：收入的快照還沒移植（#159）")
+		t.Error("修改現金盤點要回傳錯誤：它的快照還沒移植（#164）")
 	}
 }
 
@@ -218,7 +221,7 @@ func TestDeletingKeepsTheTransactionRowAndSetsDeletedAt(t *testing.T) {
 	}
 	got := commit.Rows.Transactions[0]
 	if got.ID != lunchID || got.Kind != "expense" || got.Item != "午餐" || got.Date != "2026-11-11" ||
-		got.PaymentMethod == nil || *got.PaymentMethod != rules.Cash || got.CreatedAt != "2026-11-11T12:30:00Z" {
+		got.PaymentMethod == nil || *got.PaymentMethod != rules.MethodCash || got.CreatedAt != "2026-11-11T12:30:00Z" {
 		t.Errorf("軟刪除的交易列要保留原本的內容：%+v", got)
 	}
 	if got.DeletedAt == nil || *got.DeletedAt != "2026-11-12T09:00:00Z" || got.UpdatedAt != "2026-11-12T09:00:00Z" {
@@ -270,7 +273,7 @@ func TestTransactionDeletedOnAnotherDeviceCannotBeEdited(t *testing.T) {
 		t.Fatal("409 範例的晚餐要有 deleted_at")
 	}
 	in := editedLunch(t)
-	e := in.Changes[0].(rules.EditExpense)
+	e := in.Changes[0].(rules.EditTransaction)
 	e.Before = dinner
 	in.Changes = []rules.Change{e}
 	if _, err := rules.AssembleCommit(in); err == nil {
