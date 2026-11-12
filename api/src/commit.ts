@@ -13,6 +13,8 @@ export type TransactionRow = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  /** 現金盤點的實際金額，其他交易是 null。 */
+  actual_amount: number | null;
 };
 
 export type PostingRow = {
@@ -148,10 +150,10 @@ const guardTargetVersion = (db: D1Database, txId: string, expected: number) =>
 const insertTransaction = (db: D1Database, t: TransactionRow) =>
   db
     .prepare(
-      `INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+      `INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id, actual_amount)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
     )
-    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id);
+    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id, t.actual_amount);
 
 /** 連帶交易不存在或已刪除時讓 batch 失敗。 */
 const guardCascaded = (db: D1Database, txId: string) =>
@@ -163,10 +165,10 @@ const updateTarget = (db: D1Database, t: TransactionRow) =>
   db
     .prepare(
       `UPDATE transactions SET kind = ?2, date = ?3, item = ?4, note = ?5, payment_method = ?6,
-         created_at = ?7, updated_at = ?8, deleted_at = ?9, merchant_id = ?10, version = version + 1
+         created_at = ?7, updated_at = ?8, deleted_at = ?9, merchant_id = ?10, actual_amount = ?11, version = version + 1
        WHERE id = ?1`,
     )
-    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id);
+    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id, t.actual_amount);
 
 const insertPosting = (db: D1Database, p: PostingRow) =>
   db

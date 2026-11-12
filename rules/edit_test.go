@@ -178,17 +178,6 @@ func TestEditingForeignExpenseToTWDAuditsHomeAmountAsRemoved(t *testing.T) {
 	}
 }
 
-// 現金盤點和期初餘額由 #164 移植，在那之前不能用一般的修改改它們。
-func TestOtherKindsCannotBeEditedForNow(t *testing.T) {
-	in := editedLunch(t)
-	e := in.Changes[0].(rules.EditTransaction)
-	e.Before.Kind = "cash_count"
-	in.Changes = []rules.Change{e}
-	if _, err := rules.AssembleCommit(in); err == nil {
-		t.Error("修改現金盤點要回傳錯誤：它的快照還沒移植（#164）")
-	}
-}
-
 func deletedLunch(t *testing.T) rules.CommitInput {
 	return rules.CommitInput{
 		Changes: []rules.Change{rules.DeleteTransaction{Before: storedLunch(t)}},

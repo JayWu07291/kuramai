@@ -5,18 +5,20 @@ import "fmt"
 // StoredTransaction 是從 Worker 讀到的一筆交易：交易列表的一筆（api-examples/transactions-200.json），
 // 或 409 中目標交易現在的內容（api-examples/commit-409.json，多了 deleted_at）。
 type StoredTransaction struct {
-	ID            string          `json:"id"`
-	Kind          string          `json:"kind"`
-	Date          string          `json:"date"`
-	Item          string          `json:"item"`
-	MerchantID    *string         `json:"merchant_id"`
-	Note          *string         `json:"note"`
-	PaymentMethod *PaymentMethod  `json:"payment_method"`
-	Version       int             `json:"version"`
-	CreatedAt     string          `json:"created_at"`
-	UpdatedAt     string          `json:"updated_at"`
-	DeletedAt     *string         `json:"deleted_at"`
-	Postings      []StoredPosting `json:"postings"`
+	ID            string         `json:"id"`
+	Kind          string         `json:"kind"`
+	Date          string         `json:"date"`
+	Item          string         `json:"item"`
+	MerchantID    *string        `json:"merchant_id"`
+	Note          *string        `json:"note"`
+	PaymentMethod *PaymentMethod `json:"payment_method"`
+	Version       int            `json:"version"`
+	CreatedAt     string         `json:"created_at"`
+	UpdatedAt     string         `json:"updated_at"`
+	DeletedAt     *string        `json:"deleted_at"`
+	// ActualAmount 是現金盤點的實際金額，其他交易是 null。
+	ActualAmount *int64          `json:"actual_amount"`
+	Postings     []StoredPosting `json:"postings"`
 }
 
 // StoredPosting 是讀到的一筆分錄，欄位和 PostingRow 相同，只是不帶 tx_id。
@@ -34,7 +36,7 @@ type StoredPosting struct {
 func (t StoredTransaction) row() TransactionRow {
 	return TransactionRow{
 		ID: t.ID, Kind: t.Kind, Date: t.Date, Item: t.Item, MerchantID: t.MerchantID, Note: t.Note,
-		PaymentMethod: t.PaymentMethod, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		PaymentMethod: t.PaymentMethod, ActualAmount: t.ActualAmount, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -50,7 +52,7 @@ func (t StoredTransaction) postingRows() []*PostingRow {
 	return ps
 }
 
-// snapshot 從讀到的交易還原稽核紀錄的快照。認得支出、收入和轉帳。
+// snapshot 從讀到的交易還原稽核紀錄的快照。認得支出、收入、轉帳、現金盤點和期初餘額。
 // 先還原成 Expense、Income 或 Transfer，和新的內容用同一個快照函式，兩邊的欄位才不會對不上。
 func (t StoredTransaction) snapshot() (snapshot, error) {
 	switch Kind(t.Kind) {
@@ -58,6 +60,10 @@ func (t StoredTransaction) snapshot() (snapshot, error) {
 		return t.categorizedSnapshot()
 	case KindTransfer:
 		return t.transferSnapshot()
+	case KindCashCount:
+		return t.cashCountSnapshot()
+	case KindOpeningBalance:
+		return t.openingSnapshot()
 	default:
 		return nil, fmt.Errorf("目前不能修改 %s 交易（%s）", t.Kind, t.ID)
 	}
