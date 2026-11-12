@@ -21,12 +21,25 @@ type PaymentAccount struct {
 	Name     string
 	Currency string
 	IsCash   bool
+	// Icon 是圖示代號，空字串表示沒有。SortOrder 是帳戶頁和記帳頁的順序。
+	Icon      string
+	SortOrder int
+	// Archived 的付款帳戶不出現在記帳頁，舊交易照常顯示。
+	Archived bool
 }
 
 // Subcategory 是呼叫方讀到的一個子類別。Kind 是它所屬主類別的種類：支出或收入。
+// IsSystem 表示系統子類別（例如「匯兌損益」）：由系統使用，不能封存，也不在記帳頁的可選清單中。
 type Subcategory struct {
-	ID   string
-	Kind Kind
+	ID         string
+	CategoryID string
+	Kind       Kind
+	Name       string
+	Icon       string // 空字串表示沒有
+	Color      string // #rrggbb，空字串表示沒有
+	SortOrder  int
+	IsSystem   bool
+	Archived   bool
 }
 
 // Entry 是一筆交易的內容：Expense、Income 或 Transfer。

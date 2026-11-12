@@ -139,6 +139,11 @@
         "subcategory_id": null,
         "amount": -180
       }
-    ]
+    ],
+    "payment_accounts": [],
+    "categories": [],
+    "subcategories": [],
+    "tags": [],
+    "item_preferences": []
   }
 }

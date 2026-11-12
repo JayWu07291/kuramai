@@ -49,6 +49,10 @@ type History struct {
 	// 交易用到的付款帳戶或子類別不在其中時，AssembleCommit 回傳錯誤。
 	PaymentAccounts []PaymentAccount
 	Subcategories   []Subcategory
+	// Categories 是全部的主類別（包含封存的）。
+	Categories []Category
+	// Tags 是全部的標籤。
+	Tags []Tag
 }
 
 // Rates 是呼叫方取得的匯率。台幣支出用不到；之後的規則需要時再加欄位。
@@ -85,6 +89,12 @@ type Rows struct {
 	AuditLog     []AuditRow       `json:"audit_log"`
 	// MonthlySummary 是受影響每一格的新值，見 MonthlySummaryRow。
 	MonthlySummary []MonthlySummaryRow `json:"monthly_summary"`
+	// 帳戶、主類別、子類別、標籤、品項偏好：Worker 依 id（品項偏好依子類別和品項）upsert。
+	PaymentAccounts []PaymentAccountRow `json:"payment_accounts"`
+	Categories      []CategoryRow       `json:"categories"`
+	Subcategories   []SubcategoryRow    `json:"subcategories"`
+	Tags            []TagRow            `json:"tags"`
+	ItemPreferences []ItemPreferenceRow `json:"item_preferences"`
 }
 
 // TransactionRow 是 transactions 表的一列：新增的目標交易是新的一列，修改和刪除的目標交易覆寫原本那列。
@@ -117,23 +127,30 @@ type PostingRow struct {
 
 // AssembleCommit 把使用者的修改組成要送出的 targets 和 rows。
 func AssembleCommit(in CommitInput) (Commit, error) {
-	commit := Commit{Targets: []Target{}, Rows: Rows{Transactions: []TransactionRow{}, Postings: []PostingRow{}, AuditLog: []AuditRow{}}}
+	commit := Commit{Targets: []Target{}, Rows: Rows{
+		Transactions: []TransactionRow{}, Postings: []PostingRow{}, AuditLog: []AuditRow{},
+		PaymentAccounts: []PaymentAccountRow{}, Categories: []CategoryRow{}, Subcategories: []SubcategoryRow{},
+		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{},
+	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
+	// h 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
+	h := in.History
+	ref := settings{commit: &commit, h: &h, at: stamp, seen: map[string]bool{}}
 	// befores 是修改和刪除的目標交易讀取時的內容：它們的分錄所在的格也受影響。
 	var befores []StoredTransaction
 	for _, c := range in.Changes {
 		var err error
 		switch c := c.(type) {
 		case NewTransaction:
-			err = addTransaction(&commit, c, in.History, audit{reasonNew, in.Actor, stamp})
+			err = addTransaction(&commit, c, h, audit{reasonNew, in.Actor, stamp})
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			err = editTransaction(&commit, c, in.History, audit{reasonEdit, in.Actor, stamp})
+			err = editTransaction(&commit, c, h, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
 		default:
-			err = fmt.Errorf("不支援的修改：%T", c)
+			err = ref.apply(c)
 		}
 		if err != nil {
 			return Commit{}, err
@@ -147,7 +164,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 		seen[t.TxID] = true
 	}
-	summary, err := monthlySummary(commit, befores, in.History)
+	summary, err := monthlySummary(commit, befores, h)
 	if err != nil {
 		return Commit{}, err
 	}
