@@ -105,9 +105,9 @@ export async function listFxTransactions(db: D1Database, currency: string) {
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
 
-/** 有還沒補算的估算分錄（標成估算、匯率是 null）的交易。 */
+/** 有還沒補算的估算分錄（標成估算、有原幣金額、匯率是 null）的交易。條件和 Go 的 StoredPosting.pending 相同。 */
 const PENDING_ESTIMATE =
-  "t.deleted_at IS NULL AND t.id IN (SELECT ep.tx_id FROM postings ep WHERE ep.is_estimate = 1 AND ep.fx_rate IS NULL)";
+  "t.deleted_at IS NULL AND t.id IN (SELECT ep.tx_id FROM postings ep WHERE ep.is_estimate = 1 AND ep.fx_rate IS NULL AND ep.orig_currency IS NOT NULL AND ep.orig_amount IS NOT NULL)";
 
 /**
  * 仍是估算金額的交易：沒有刪除、有還沒補算的估算分錄的交易，每筆帶全部分錄，格式見 `api-examples/estimate-transactions-200.json`。

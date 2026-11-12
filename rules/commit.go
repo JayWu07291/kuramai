@@ -185,9 +185,9 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 				break
 			}
 			switch fillEstimate(&commit, c.Before, ledger, in.Rates, audit{reasonFill, in.Actor, stamp}) {
-			case filledHome:
+			case filledOnHomeAccount:
 				befores = append(befores, c.Before)
-			case onForeignAccount:
+			case leftToFxPass:
 				fxFills = append(fxFills, c.Before)
 			}
 		default:
