@@ -274,7 +274,7 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 		return nil, err
 	}
 	if o, ok := c.Entry.(OpeningBalance); ok && before.ID != OpeningTxID(o.PaymentAccountID) {
-		return nil, inputError(CodeKindChanged, "期初餘額不能換到別的付款帳戶")
+		return nil, inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
 	}
 	b, err := build(c.Entry, usable{History: h, kept: keptOf(before), rates: rates, sent: commit, editing: before.ID})
 	if err != nil {
@@ -303,7 +303,7 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) (func(
 		return nil, err
 	}
 	if Kind(before.Kind) == KindOpeningBalance {
-		return nil, inputError(CodeKindChanged, "期初餘額不能刪除，要改成 0 時修改它")
+		return nil, inputError(CodeNotDeletable, "期初餘額不能刪除，要歸零時把金額改成 0")
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{

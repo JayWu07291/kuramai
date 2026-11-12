@@ -48,6 +48,8 @@ const (
 	CodeArchivedAccount ErrorCode = "ARCHIVED_ACCOUNT"
 	// CodeBeforeOpeningDate：盤點日早於帳戶的開帳日，或外幣帳戶上依換匯成本計算的交易早於開帳日。
 	CodeBeforeOpeningDate ErrorCode = "BEFORE_OPENING_DATE"
+	// CodeNotDeletable：期初餘額不能刪除，要歸零時把金額改成 0。
+	CodeNotDeletable ErrorCode = "NOT_DELETABLE"
 )
 
 // InputError 是不合規則的輸入。Message 是給使用者看的訊息。
