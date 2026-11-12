@@ -6,6 +6,7 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -64,8 +65,8 @@ type History struct {
 
 // Rates 是呼叫方取得的匯率。
 type Rates struct {
-	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。外幣帳戶沒有換匯成本或原幣餘額不夠時，
-	// 改用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（#163）補上。
+	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。台幣銀行帳戶付或收外幣時，
+	// 和外幣帳戶沒有換匯成本或原幣餘額不夠時，用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
 	Market map[string]map[string]float64
 }
 
@@ -156,6 +157,8 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	var befores []StoredTransaction
 	// audits 寫目標交易的稽核紀錄，換匯成本重算後才執行：外幣交易的台幣金額（homeAmount）要等重算才知道。
 	var audits []func()
+	// fxFills 是要補算、記在外幣帳戶上的估算：換匯成本的重算補上它們，結果變了才放進送出（見 FillEstimate）。
+	var fxFills []StoredTransaction
 	// added 是目前為止新增的交易數。同一次送出的新交易，建立時間依修改的順序各晚 1 秒：
 	// 換匯成本同一天依建立時間排序，一起送出的新交易（例如離線時先換匯再付款）才照記的順序算，之後讀回重算時也一樣。
 	added := 0
@@ -177,6 +180,16 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			writeAudit, err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
+		case FillEstimate:
+			if err = checkNotDeleted(c.Before); err != nil {
+				break
+			}
+			switch fillEstimate(&commit, c.Before, ledger, in.Rates, audit{reasonFill, in.Actor, stamp}) {
+			case filledHome:
+				befores = append(befores, c.Before)
+			case onForeignAccount:
+				fxFills = append(fxFills, c.Before)
+			}
 		default:
 			err = settingsChanges.apply(c)
 		}
@@ -188,16 +201,19 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 	}
 	commit.Rows.Merchants = settingsChanges.merchantRows()
-	// 同一筆交易只能是 1 個修改的目標：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的目標交易。
+	// 同一筆交易只能是 1 個修改的目標或補算的交易：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的交易列。
 	seen := map[string]bool{}
-	for _, t := range commit.Targets {
-		if seen[t.TxID] {
-			return Commit{}, fmt.Errorf("交易 %s 在這次送出中出現 2 次", t.TxID)
+	for _, t := range commit.Rows.Transactions {
+		if seen[t.ID] {
+			return Commit{}, fmt.Errorf("交易 %s 在這次送出中出現 2 次", t.ID)
 		}
-		seen[t.TxID] = true
+		seen[t.ID] = true
 	}
-	fx := fxPass{commit: &commit, history: ledger, rates: in.Rates, audit: audit{reasonFxCost, in.Actor, stamp}}
-	cascades, err := fx.run(befores)
+	fx := fxPass{commit: &commit, history: ledger, rates: in.Rates, audit: audit{reasonFxCost, in.Actor, stamp}, fills: map[string]bool{}}
+	for _, f := range fxFills {
+		fx.fills[f.ID] = true
+	}
+	cascades, err := fx.run(append(slices.Clone(befores), fxFills...))
 	if err != nil {
 		return Commit{}, err
 	}

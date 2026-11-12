@@ -263,7 +263,7 @@ func TestForeignExpenseOverTheBalanceIsEstimatedAtTheMarketRate(t *testing.T) {
 	})
 }
 
-// foreign-cash.test.ts「市場匯率抓不到時台幣金額先空著」：沒有那天的匯率時，台幣金額先記 0、匯率是 null，標成估算，由 #163 補算。
+// foreign-cash.test.ts「市場匯率抓不到時台幣金額先空著」：沒有那天的匯率時，台幣金額先記 0、匯率是 null，標成估算，由 FillEstimate 補算。
 func TestForeignExpenseWithoutAnyRateIsAPendingEstimate(t *testing.T) {
 	commit := assemble(t, fxInput(nil, payLunch("pay", "2027-04-08", 1000*yen)))
 	assertFxPostings(t, commit, "pay", []fxPosting{

@@ -19,7 +19,7 @@ const FxGainLossID = "fx-gain-loss"
 const reasonFxCost = "換匯成本重算"
 
 // fxValue 是一筆依換匯成本計算的分錄算出的台幣金額（流入為正）、用的匯率和是不是改用市場匯率估算的。
-// rate 是 nil 表示沒有市場匯率，台幣金額先記 0，由估算金額的補算（#163）補上。
+// rate 是 nil 表示沒有市場匯率，台幣金額先記 0，由估算金額的補算（FillEstimate）補上。
 type fxValue struct {
 	amount   int64
 	rate     *float64
@@ -171,6 +171,8 @@ type fxPass struct {
 	history History
 	rates   Rates
 	audit   audit
+	// fills 是要補算、記在外幣帳戶上的估算（FillEstimate）：它們結果變了時，稽核紀錄的原因是補算。
+	fills map[string]bool
 }
 
 // cascaded 是一筆連帶交易：讀取時的內容和重算後的分錄。
@@ -294,13 +296,17 @@ func (f fxPass) add(c cascaded) {
 	for _, p := range tx.postings {
 		f.commit.Rows.Postings = append(f.commit.Rows.Postings, *p)
 	}
+	a := f.audit
+	if f.fills[before.ID] {
+		a.reason = reasonFill
+	}
 	old, now := before.Postings[tx.legs[0]], tx.postings[tx.legs[0]]
 	if old.Amount != now.Amount {
 		o, n := jsonOf(abs(old.Amount)), jsonOf(abs(now.Amount))
-		f.commit.Rows.AuditLog = append(f.commit.Rows.AuditLog, f.audit.row(before.ID, "homeAmount", &o, &n))
+		f.commit.Rows.AuditLog = append(f.commit.Rows.AuditLog, a.row(before.ID, "homeAmount", &o, &n))
 	}
 	if old.IsEstimate != now.IsEstimate {
 		o, n := jsonOf(old.IsEstimate), jsonOf(now.IsEstimate)
-		f.commit.Rows.AuditLog = append(f.commit.Rows.AuditLog, f.audit.row(before.ID, "isEstimate", &o, &n))
+		f.commit.Rows.AuditLog = append(f.commit.Rows.AuditLog, a.row(before.ID, "isEstimate", &o, &n))
 	}
 }
