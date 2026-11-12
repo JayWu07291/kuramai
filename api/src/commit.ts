@@ -63,11 +63,48 @@ export type CommitRequest = {
   } & SettingsRows;
 };
 
+/** `POST /api/commit` 成功時的回應，格式見 `api-examples/commit-200.json`。 */
+export type CommitResponse = { ledgerVersion: number };
+
+/** 送出編號保留的天數。過期的列在之後的送出的 batch 裡刪除。 */
+const COMMIT_ID_DAYS = 30;
+
 /**
- * 寫入一次送出，回傳新的帳本版本號。
+ * 寫入一次送出，回傳回應。
+ * 送出編號已經記在 D1 時，回當時的回應，不寫入：回應在網路上遺失後，APP 用同一個編號重送。
  * 所有語句放在 1 個 batch：帳本版本號的比對在第一句，不一致時讓整個 batch 失敗，比對和寫入之間不會被別的送出插隊。
  */
-export async function writeCommit(db: D1Database, commit: CommitRequest): Promise<number> {
+export async function writeCommit(db: D1Database, commit: CommitRequest): Promise<CommitResponse> {
+  const earlier = await findCommit(db, commit.commitId);
+  if (earlier) return earlier;
+  const response: CommitResponse = { ledgerVersion: commit.ledgerVersion + 1 };
+  try {
+    await writeRows(db, commit, response);
+  } catch (err) {
+    // 同一個編號的另一個請求先寫入了（例如 APP 在回應前就重送）：回那一次的回應。
+    const raced = await findCommit(db, commit.commitId);
+    if (raced) return raced;
+    throw err;
+  }
+  return response;
+}
+
+async function findCommit(db: D1Database, commitId: string): Promise<CommitResponse | null> {
+  const row = await db.prepare("SELECT response FROM commits WHERE id = ?1").bind(commitId).first<{ response: string }>();
+  return row ? (JSON.parse(row.response) as CommitResponse) : null;
+}
+
+/** 記住送出編號和回應，並刪除超過 30 天的送出編號。放在送出的 batch 裡：送出失敗時編號也不留下。 */
+function recordCommit(db: D1Database, commitId: string, response: CommitResponse) {
+  const now = Date.now();
+  const expired = new Date(now - COMMIT_ID_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  return [
+    db.prepare("DELETE FROM commits WHERE created_at < ?1").bind(expired),
+    db.prepare("INSERT INTO commits (id, response, created_at) VALUES (?1, ?2, ?3)").bind(commitId, JSON.stringify(response), new Date(now).toISOString()),
+  ];
+}
+
+async function writeRows(db: D1Database, commit: CommitRequest, response: CommitResponse): Promise<void> {
   const { transactions, postings, audit_log, monthly_summary } = commit.rows;
   // validation.ts 保證每筆目標交易都有交易列。不在 targets 的交易列是連帶交易。
   const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
@@ -91,6 +128,7 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
     // 月彙總送來的是新值：每一格先刪掉舊的那列，再寫入新值。
     ...monthly_summary.flatMap((s) => overwriteSummaryCell(db, s)),
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
+    ...recordCommit(db, commit.commitId, response),
   ];
   try {
     await db.batch(statements);
@@ -118,7 +156,6 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
     }
     throw err;
   }
-  return commit.ledgerVersion + 1;
 }
 
 /**
