@@ -1,0 +1,692 @@
+{
+  "ledgerVersion": 10,
+  "transactions": [
+    {
+      "id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "kind": "expense",
+      "date": "2026-11-11",
+      "item": "午餐",
+      "merchant_id": null,
+      "note": null,
+      "payment_method": "cash",
+      "version": 2,
+      "created_at": "2026-11-11T12:30:00Z",
+      "updated_at": "2026-11-12T10:00:00Z",
+      "actual_amount": null,
+      "deleted_at": "2026-11-12T10:00:00Z",
+      "postings": [
+        {
+          "payment_account_id": null,
+          "subcategory_id": "lunch",
+          "amount": 180,
+          "orig_currency": null,
+          "orig_amount": null,
+          "fx_rate": null,
+          "is_estimate": false
+        },
+        {
+          "payment_account_id": "cash",
+          "subcategory_id": null,
+          "amount": -180,
+          "orig_currency": null,
+          "orig_amount": null,
+          "fx_rate": null,
+          "is_estimate": false
+        }
+      ]
+    }
+  ],
+  "audit_log": [
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "amount",
+      "old_value": null,
+      "new_value": "180",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "currency",
+      "old_value": null,
+      "new_value": "\"TWD\"",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "date",
+      "old_value": null,
+      "new_value": "\"2026-11-11\"",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "item",
+      "old_value": null,
+      "new_value": "\"午餐\"",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "kind",
+      "old_value": null,
+      "new_value": "\"expense\"",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "merchantId",
+      "old_value": null,
+      "new_value": "null",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "note",
+      "old_value": null,
+      "new_value": "null",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "paymentAccountId",
+      "old_value": null,
+      "new_value": "\"cash\"",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "paymentMethod",
+      "old_value": null,
+      "new_value": "\"cash\"",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "subcategoryId",
+      "old_value": null,
+      "new_value": "\"lunch\"",
+      "reason": "新增",
+      "actor": "iphone",
+      "created_at": "2026-11-11T12:30:00Z"
+    },
+    {
+      "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+      "field": "deletedAt",
+      "old_value": null,
+      "new_value": "\"2026-11-12T10:00:00Z\"",
+      "reason": "刪除",
+      "actor": "iphone",
+      "created_at": "2026-11-12T10:00:00Z"
+    }
+  ],
+  "monthly_summary": [
+    {
+      "month": "2026-11",
+      "payment_account_id": null,
+      "subcategory_id": "lunch",
+      "amount": 180
+    },
+    {
+      "month": "2026-11",
+      "payment_account_id": "cash",
+      "subcategory_id": null,
+      "amount": -180
+    }
+  ],
+  "payment_accounts": [
+    {
+      "id": "cash",
+      "name": "現金",
+      "currency": "TWD",
+      "is_cash": true,
+      "icon": "wallet",
+      "sort_order": 1,
+      "archived": false
+    },
+    {
+      "id": "esun",
+      "name": "玉山",
+      "currency": "TWD",
+      "is_cash": false,
+      "icon": "landmark",
+      "sort_order": 2,
+      "archived": false
+    },
+    {
+      "id": "taishin",
+      "name": "台新",
+      "currency": "TWD",
+      "is_cash": false,
+      "icon": "landmark",
+      "sort_order": 3,
+      "archived": false
+    }
+  ],
+  "categories": [
+    {
+      "id": "food",
+      "kind": "expense",
+      "name": "飲食",
+      "icon": "utensils",
+      "color": "#c2703d",
+      "sort_order": 1,
+      "archived": false
+    },
+    {
+      "id": "shopping",
+      "kind": "expense",
+      "name": "消費",
+      "icon": "shopping-bag",
+      "color": "#b5577a",
+      "sort_order": 2,
+      "archived": false
+    },
+    {
+      "id": "entertainment",
+      "kind": "expense",
+      "name": "娛樂",
+      "icon": "gamepad-2",
+      "color": "#7a5ea8",
+      "sort_order": 3,
+      "archived": false
+    },
+    {
+      "id": "transport",
+      "kind": "expense",
+      "name": "交通",
+      "icon": "train-front",
+      "color": "#3f6fa3",
+      "sort_order": 4,
+      "archived": false
+    },
+    {
+      "id": "living",
+      "kind": "expense",
+      "name": "生活",
+      "icon": "house",
+      "color": "#3e8c84",
+      "sort_order": 5,
+      "archived": false
+    },
+    {
+      "id": "learning",
+      "kind": "expense",
+      "name": "學習",
+      "icon": "book-open",
+      "color": "#5f8a3a",
+      "sort_order": 6,
+      "archived": false
+    },
+    {
+      "id": "health",
+      "kind": "expense",
+      "name": "健康",
+      "icon": "heart-pulse",
+      "color": "#b3412e",
+      "sort_order": 7,
+      "archived": false
+    },
+    {
+      "id": "digital",
+      "kind": "expense",
+      "name": "數位",
+      "icon": "smartphone",
+      "color": "#2f8aa3",
+      "sort_order": 8,
+      "archived": false
+    },
+    {
+      "id": "other",
+      "kind": "expense",
+      "name": "其他",
+      "icon": "ellipsis",
+      "color": "#8a8174",
+      "sort_order": 9,
+      "archived": false
+    },
+    {
+      "id": "pet",
+      "kind": "expense",
+      "name": "寵物",
+      "icon": "heart",
+      "color": "#c2703d",
+      "sort_order": 10,
+      "archived": false
+    },
+    {
+      "id": "pay",
+      "kind": "income",
+      "name": "薪水",
+      "icon": "briefcase",
+      "color": "#5f8a3a",
+      "sort_order": 1,
+      "archived": false
+    },
+    {
+      "id": "trade",
+      "kind": "income",
+      "name": "買賣",
+      "icon": "hand-coins",
+      "color": "#c2703d",
+      "sort_order": 2,
+      "archived": false
+    },
+    {
+      "id": "investment",
+      "kind": "income",
+      "name": "投資",
+      "icon": "trending-up",
+      "color": "#2f8aa3",
+      "sort_order": 3,
+      "archived": false
+    },
+    {
+      "id": "other-income",
+      "kind": "income",
+      "name": "其他",
+      "icon": "ellipsis",
+      "color": "#8a8174",
+      "sort_order": 4,
+      "archived": false
+    }
+  ],
+  "subcategories": [
+    {
+      "id": "breakfast",
+      "category_id": "food",
+      "name": "早餐",
+      "icon": "egg-fried",
+      "color": "#c2703d",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "lunch",
+      "category_id": "food",
+      "name": "午餐",
+      "icon": "utensils",
+      "color": "#c2703d",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "dinner",
+      "category_id": "food",
+      "name": "晚餐",
+      "icon": "soup",
+      "color": "#c2703d",
+      "sort_order": 3,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "late-night",
+      "category_id": "food",
+      "name": "宵夜",
+      "icon": "moon",
+      "color": "#c2703d",
+      "sort_order": 4,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "drinks",
+      "category_id": "food",
+      "name": "飲料",
+      "icon": "cup-soda",
+      "color": "#c2703d",
+      "sort_order": 5,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "snacks",
+      "category_id": "food",
+      "name": "零食",
+      "icon": "cookie",
+      "color": "#c2703d",
+      "sort_order": 6,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "daily-goods",
+      "category_id": "shopping",
+      "name": "日用品",
+      "icon": "shopping-basket",
+      "color": "#b5577a",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "clothing",
+      "category_id": "shopping",
+      "name": "衣物",
+      "icon": "shirt",
+      "color": "#b5577a",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "electronics",
+      "category_id": "shopping",
+      "name": "3C",
+      "icon": "laptop",
+      "color": "#b5577a",
+      "sort_order": 3,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "merch",
+      "category_id": "entertainment",
+      "name": "周邊",
+      "icon": "sticker",
+      "color": "#7a5ea8",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "discs",
+      "category_id": "entertainment",
+      "name": "CD/碟片",
+      "icon": "disc-3",
+      "color": "#7a5ea8",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "game-top-up",
+      "category_id": "entertainment",
+      "name": "遊戲儲值",
+      "icon": "gamepad-2",
+      "color": "#7a5ea8",
+      "sort_order": 3,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "subscriptions",
+      "category_id": "entertainment",
+      "name": "訂閱",
+      "icon": "repeat",
+      "color": "#7a5ea8",
+      "sort_order": 4,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "tickets",
+      "category_id": "entertainment",
+      "name": "門票",
+      "icon": "ticket",
+      "color": "#7a5ea8",
+      "sort_order": 5,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "public-transit",
+      "category_id": "transport",
+      "name": "大眾運輸",
+      "icon": "bus",
+      "color": "#3f6fa3",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "train",
+      "category_id": "transport",
+      "name": "火車",
+      "icon": "train-front",
+      "color": "#3f6fa3",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "taxi",
+      "category_id": "transport",
+      "name": "計程車",
+      "icon": "car-taxi-front",
+      "color": "#3f6fa3",
+      "sort_order": 3,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "rent",
+      "category_id": "living",
+      "name": "房租",
+      "icon": "house",
+      "color": "#3e8c84",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "utilities",
+      "category_id": "living",
+      "name": "水電瓦斯",
+      "icon": "zap",
+      "color": "#3e8c84",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "phone-bill",
+      "category_id": "living",
+      "name": "電話費",
+      "icon": "phone",
+      "color": "#3e8c84",
+      "sort_order": 3,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "books",
+      "category_id": "learning",
+      "name": "書籍",
+      "icon": "book-open",
+      "color": "#5f8a3a",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "courses",
+      "category_id": "learning",
+      "name": "課程",
+      "icon": "graduation-cap",
+      "color": "#5f8a3a",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "medical",
+      "category_id": "health",
+      "name": "醫療",
+      "icon": "stethoscope",
+      "color": "#b3412e",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "medicine",
+      "category_id": "health",
+      "name": "藥品",
+      "icon": "pill",
+      "color": "#b3412e",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "software",
+      "category_id": "digital",
+      "name": "軟體",
+      "icon": "app-window",
+      "color": "#2f8aa3",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "cloud-services",
+      "category_id": "digital",
+      "name": "雲端服務",
+      "icon": "cloud",
+      "color": "#2f8aa3",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "misc",
+      "category_id": "other",
+      "name": "雜項",
+      "icon": "ellipsis",
+      "color": "#8a8174",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "fx-gain-loss",
+      "category_id": "other",
+      "name": "匯兌損益",
+      "icon": "repeat",
+      "color": "#8a8174",
+      "sort_order": 98,
+      "is_system": true,
+      "archived": false
+    },
+    {
+      "id": "unrecorded-cash",
+      "category_id": "other",
+      "name": "未記錄的現金支出",
+      "icon": "wallet",
+      "color": "#8a8174",
+      "sort_order": 99,
+      "is_system": true,
+      "archived": false
+    },
+    {
+      "id": "pet-food",
+      "category_id": "pet",
+      "name": "飼料",
+      "icon": "cookie",
+      "color": "#c2703d",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "salary",
+      "category_id": "pay",
+      "name": "薪資",
+      "icon": "briefcase",
+      "color": "#5f8a3a",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "dividend",
+      "category_id": "investment",
+      "name": "股利",
+      "icon": "trending-up",
+      "color": "#2f8aa3",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "scholarship",
+      "category_id": "other-income",
+      "name": "獎學金",
+      "icon": "award",
+      "color": "#3e8c84",
+      "sort_order": 1,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "family",
+      "category_id": "other-income",
+      "name": "家人給",
+      "icon": "users",
+      "color": "#2f6f4e",
+      "sort_order": 2,
+      "is_system": false,
+      "archived": false
+    },
+    {
+      "id": "other-income-misc",
+      "category_id": "other-income",
+      "name": "其他",
+      "icon": "ellipsis",
+      "color": "#8a8174",
+      "sort_order": 3,
+      "is_system": false,
+      "archived": false
+    }
+  ],
+  "tags": [
+    {
+      "id": "non-essential",
+      "name": "非必要",
+      "sort_order": 0
+    },
+    {
+      "id": "trip",
+      "name": "旅行",
+      "sort_order": 1
+    }
+  ],
+  "item_preferences": [
+    {
+      "subcategory_id": "lunch",
+      "item": "便當",
+      "hidden": true,
+      "updated_at": "2026-11-12T09:00:00Z"
+    }
+  ],
+  "merchants": [
+    {
+      "id": "dintaifung",
+      "name": "鼎泰豐",
+      "last_subcategory_id": null,
+      "last_payment_account_id": null,
+      "last_item": null
+    }
+  ]
+}
