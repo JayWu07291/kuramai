@@ -172,12 +172,14 @@ func editTransaction(commit *Commit, c EditTransaction, h History, a audit) erro
 	if err := checkNotDeleted(before); err != nil {
 		return err
 	}
+	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
+	_, toTransfer := c.Entry.(Transfer)
+	if (Kind(before.Kind) == KindTransfer) != toTransfer {
+		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+	}
 	b, err := build(c.Entry, h)
 	if err != nil {
 		return err
-	}
-	if (Kind(before.Kind) == KindTransfer) != (b.kind == KindTransfer) {
-		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
 	old, err := before.snapshot()
 	if err != nil {

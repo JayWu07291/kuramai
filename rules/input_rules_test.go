@@ -158,3 +158,16 @@ func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 		})
 	}
 }
+
+// resolveFields 先擋下種類互改，再檢查其他欄位：轉帳改成記錯子類別的支出時，原因是種類互改。
+func TestKindChangeIsReportedBeforeOtherProblems(t *testing.T) {
+	e := lunch()
+	e.SubcategoryID = "no-such"
+	_, err := rules.AssembleCommit(rules.CommitInput{
+		Changes: []rules.Change{rules.EditTransaction{Before: storedWithdraw(), Entry: e}},
+		History: ledgerHistory("2026-11"),
+		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
+		Actor:   "iphone",
+	})
+	assertInputError(t, err, rules.CodeKindChanged, "")
+}
