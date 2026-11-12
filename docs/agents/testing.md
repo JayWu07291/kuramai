@@ -13,11 +13,23 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red â†
 | Seam | Where and how | Fakes |
 |---|---|---|
 | 1: Go rules package (`rules/`) | `go test`, calling the package's exported functions. `rules.AssembleCommit` is the main entry: test through it where possible. | None. Today's date, rates and history are arguments. |
-| 2: new Worker HTTP API | `api/test/*.test.ts`: Vitest with `@cloudflare/vitest-plugin`, requests through `SELF.fetch`, a real local D1 with `api/migrations`. Check D1's state through the read endpoints, not by querying tables; set up the ledger in `api/test/ledger.ts`: `resetLedger` re-runs the default-categories migration and writes the payment accounts through a commit. Write rows the commit cannot write yet directly there. | The Access verifier; the upstream rate source, if the Worker forwards rates. |
+| 2: new Worker HTTP API | `api/test/*.test.ts`: Vitest with `@cloudflare/vitest-plugin`, requests through `SELF.fetch`, a real local D1 with `api/migrations`. Check D1's state through the read endpoints, not by querying tables; set up the ledger in `api/test/ledger.ts`: `resetLedger` re-runs the default-categories migration and writes the payment accounts through a commit. Write rows the commit cannot write yet directly there. | The Access verifier. The Worker does not forward rates (see Rate source). |
 | 3: the APPs' shared sync package | `go test`. From stage 2 on. | A fake API that returns only the files in `api-examples/`. |
 | 4: Windows-only Go packages | `go test` on Linux (CI is ubuntu). From stage 3 on. | Windows-only parts sit behind interfaces and are swapped for fakes. A seam 4 package imports neither the Windows API nor MyGO screens (#147 decision 3). |
 
 **JSON examples** in `api-examples/` are the contract between seams 1, 2 and 3: seam 1 checks `AssembleCommit` output against the request example's shape, seam 2 posts the request example and checks responses against the response examples, seam 3's fake API serves them. A change to a request or response shape changes its example in the same PR.
+
+## Rate source
+
+The APPs fetch market rates straight from fawazahmed0 currency-api, the source the old Worker used. The Worker has no rate endpoint. Checked in #163 (2026-11-12) with `curl`, no `Origin`, default User-Agent: both URLs return 200 JSON with `Access-Control-Allow-Origin: *`, no API key. The README lists "No Rate limits" and asks clients to fall back to the second URL.
+
+- URLs: `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@<tag>/v1/currencies/<code>.min.json`, then `https://<tag>.currency-api.pages.dev/v1/currencies/<code>.min.json`. `<tag>` is `YYYY-MM-DD` or `latest`; `<code>` is lower case. The rate is `body[<code>].twd`.
+- Rules the sync package (seam 3) keeps from the old `worker/test/currency-api.test.ts`, deleted in #163:
+  - A past transaction date uses that day's snapshot. Today, a future date, or a date where both URLs return 404 (before 2024-03, or not yet published) uses `latest`.
+  - The first URL failing tries the second one.
+  - That day's snapshot failing with anything other than 404 is an error. Do not substitute `latest`; retry later.
+  - A response without `twd` is an error.
+- Seam 3 fakes the rate source. Seams 1 and 2 never call it: seam 1 takes rates as arguments (`rules.Rates`).
 
 **Hook tests** (`.claude/hooks/`) are not a seam: Vitest, input is the command text, output is allow or `"ask"`.
 
