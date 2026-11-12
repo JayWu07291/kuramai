@@ -87,6 +87,10 @@ func revalue(currency string, txs []*fxTx, rates Rates) {
 		if a.date != b.date {
 			return a.date < b.date
 		}
+		// 期初餘額排在開帳日當天的最前面：開帳日當天的錢包裡就是期初的原幣。
+		if oa, ob := Kind(a.kind) == KindOpeningBalance, Kind(b.kind) == KindOpeningBalance; oa != ob {
+			return oa
+		}
 		if a.createdAt != b.createdAt {
 			return a.createdAt < b.createdAt
 		}
@@ -113,7 +117,7 @@ func revalue(currency string, txs []*fxTx, rates Rates) {
 		}
 		leg := tx.postings[tx.legs[0]]
 		orig := origOf(leg)
-		if Kind(tx.kind) == KindTransfer && orig > 0 {
+		if fixedLeg(Kind(tx.kind), orig) {
 			s.balance += orig
 			s.cost += leg.Amount
 			continue
@@ -135,6 +139,11 @@ func revalue(currency string, txs []*fxTx, rates Rates) {
 		s.balance += orig
 		s.cost += v.amount
 	}
+}
+
+// fixedLeg：只有 1 筆外幣分錄的交易中，台幣金額固定、是換匯成本來源的那一種：期初餘額，和原幣流入的轉帳（台幣換外幣的兌換）。
+func fixedLeg(kind Kind, orig int64) bool {
+	return kind == KindOpeningBalance || (kind == KindTransfer && orig > 0)
 }
 
 func origOf(p *PostingRow) int64 {
@@ -219,6 +228,10 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 	for _, t := range f.commit.Rows.Transactions {
 		targets[t.ID] = true
 	}
+	openings := f.openingDates(targets, targetPostings)
+	if err := checkOpeningDates(f.commit.Rows.Transactions, targetPostings, openings, foreign); err != nil {
+		return nil, err
+	}
 	names := make([]string, 0, len(currencies))
 	for c := range currencies {
 		names = append(names, c)
@@ -231,11 +244,12 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 			return nil, fmt.Errorf("history 缺少 %s 的外幣交易：算不出換匯成本", currency)
 		}
 		var txs []*fxTx
-		// add 把有外幣分錄記在這個幣別的交易放進重算。
+		// add 把有外幣分錄記在這個幣別的交易放進重算。早於帳戶開帳日的那一邊不算：開帳日之前的舊交易不重算，
+		// 同幣別的轉帳只剩一邊時當成一般的流出或流入（例如轉入帳戶之後才設的開帳日晚於轉帳，轉過去的錢已經算在它的期初餘額裡）。
 		add := func(t TransactionRow, ps []*PostingRow) bool {
 			var legs []int
 			for i, p := range ps {
-				if foreign(p.PaymentAccountID) == currency {
+				if foreign(p.PaymentAccountID) == currency && t.Date >= openings[*p.PaymentAccountID] {
 					legs = append(legs, i)
 				}
 			}
@@ -268,6 +282,59 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 		}
 	}
 	return cascades, nil
+}
+
+// openingDates 是每個外幣帳戶的開帳日（期初餘額的交易日）：這次送出的期初餘額優先，其餘取自讀到的外幣交易。
+func (f fxPass) openingDates(targets map[string]bool, targetPostings map[string][]*PostingRow) map[string]string {
+	openings := map[string]string{}
+	for _, t := range f.commit.Rows.Transactions {
+		if Kind(t.Kind) != KindOpeningBalance || t.DeletedAt != nil {
+			continue
+		}
+		for _, p := range targetPostings[t.ID] {
+			if p.PaymentAccountID != nil {
+				openings[*p.PaymentAccountID] = t.Date
+			}
+		}
+	}
+	for _, txs := range f.history.FxTransactions {
+		for _, t := range txs {
+			if Kind(t.Kind) != KindOpeningBalance || targets[t.ID] || t.DeletedAt != nil {
+				continue
+			}
+			for _, p := range t.Postings {
+				if p.PaymentAccountID != nil {
+					openings[*p.PaymentAccountID] = t.Date
+				}
+			}
+		}
+	}
+	return openings
+}
+
+// checkOpeningDates 擋下早於外幣帳戶開帳日、依換匯成本計算的交易：開帳日之前的交易不算換匯成本，算不出台幣金額。
+// 期初餘額和台幣換外幣的兌換台幣金額固定，不受影響。
+func checkOpeningDates(txs []TransactionRow, postings map[string][]*PostingRow, openings map[string]string, foreign func(*string) string) error {
+	for _, t := range txs {
+		if t.DeletedAt != nil {
+			continue
+		}
+		var legs []*PostingRow
+		for _, p := range postings[t.ID] {
+			if foreign(p.PaymentAccountID) != "" {
+				legs = append(legs, p)
+			}
+		}
+		if len(legs) == 1 && fixedLeg(Kind(t.Kind), origOf(legs[0])) {
+			continue
+		}
+		for _, p := range legs {
+			if since := openings[*p.PaymentAccountID]; t.Date < since {
+				return inputError(CodeBeforeOpeningDate, fmt.Sprintf("這個外幣帳戶的開帳日是 %s，交易日不能比它早", since))
+			}
+		}
+	}
+	return nil
 }
 
 // changed：重算後的分錄和讀到的不同（台幣金額、匯率或估算標記）。
