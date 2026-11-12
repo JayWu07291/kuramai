@@ -21,6 +21,7 @@ export async function resetLedger(version: number) {
     env.DB.prepare("DELETE FROM audit_log"),
     env.DB.prepare("DELETE FROM postings"),
     env.DB.prepare("DELETE FROM transactions"),
+    env.DB.prepare("DELETE FROM merchants"),
     env.DB.prepare("DELETE FROM item_preferences"),
     env.DB.prepare("DELETE FROM tags"),
     env.DB.prepare("DELETE FROM subcategories"),
