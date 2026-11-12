@@ -12,16 +12,6 @@ import (
 // HomeCurrency 是台幣。
 const HomeCurrency = "TWD"
 
-// PaymentMethod 是付款方式（GLOSSARY「付款方式」）。
-type PaymentMethod string
-
-const (
-	MethodCash     PaymentMethod = "cash"
-	MethodCard     PaymentMethod = "card"
-	MethodTransfer PaymentMethod = "transfer"
-	MethodEPay     PaymentMethod = "epay"
-)
-
 // Change 是使用者的一個修改。
 type Change interface {
 	change()
@@ -185,6 +175,9 @@ func editTransaction(commit *Commit, c EditTransaction, h History, a audit) erro
 	b, err := build(c.Entry, h)
 	if err != nil {
 		return err
+	}
+	if (Kind(before.Kind) == KindTransfer) != (b.kind == KindTransfer) {
+		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
 	old, err := before.snapshot()
 	if err != nil {

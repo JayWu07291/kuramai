@@ -1,0 +1,173 @@
+package rules
+
+import (
+	"fmt"
+	"slices"
+)
+
+// 記帳規則：一筆交易能不能這樣記、台幣金額怎麼來。從 worker/src/entry-rules.ts 移植，訊息相同。
+// APP 用它決定記帳頁的金額框和幣別，AssembleCommit 用它擋下不合規則的輸入。
+
+// ErrorCode 是不能記的原因代碼。
+type ErrorCode string
+
+const (
+	CodeCurrencyLocked            ErrorCode = "CURRENCY_LOCKED"
+	CodeCurrencyMismatch          ErrorCode = "CURRENCY_MISMATCH"
+	CodeForeignCurrencyNotAllowed ErrorCode = "FOREIGN_CURRENCY_NOT_ALLOWED"
+	CodeSameAccount               ErrorCode = "SAME_ACCOUNT"
+	CodeInvalidPaymentMethod      ErrorCode = "INVALID_PAYMENT_METHOD"
+	CodeInvalidPaymentAccount     ErrorCode = "INVALID_PAYMENT_ACCOUNT"
+	CodeInvalidCategory           ErrorCode = "INVALID_CATEGORY"
+	CodeInvalidAmount             ErrorCode = "INVALID_AMOUNT"
+	CodeInvalidDate               ErrorCode = "INVALID_DATE"
+	CodeKindChanged               ErrorCode = "KIND_CHANGED"
+	// CodeNotSupportedYet：規則允許，但規則套件還沒移植這種交易的計算（外幣由 #162、#163 加入）。
+	CodeNotSupportedYet ErrorCode = "NOT_SUPPORTED_YET"
+)
+
+// InputError 是不合規則的輸入。Message 是給使用者看的訊息。
+type InputError struct {
+	Code    ErrorCode
+	Message string
+}
+
+func (e *InputError) Error() string { return fmt.Sprintf("%s：%s", e.Code, e.Message) }
+
+func inputError(code ErrorCode, message string) *InputError {
+	return &InputError{Code: code, Message: message}
+}
+
+// EntryMode 是台幣金額怎麼來。
+type EntryMode string
+
+const (
+	// ModeHome：台幣交易，輸入的就是台幣金額。
+	ModeHome EntryMode = "home"
+	// ModeEstimate：GLOSSARY「估算金額」，台幣銀行帳戶付或收外幣，依交易日匯率換算。
+	ModeEstimate EntryMode = "estimate"
+	// ModePaid：GLOSSARY「電子支付」，從台幣銀行帳戶用電子支付付外幣，照 App 顯示的實際台幣金額記。
+	ModePaid EntryMode = "paid"
+	// ModeFxCost：GLOSSARY「換匯成本」，記在外幣帳戶上，依換匯成本換算。
+	ModeFxCost EntryMode = "fxCost"
+	// ModeTransfer：台幣帳戶之間的轉帳。
+	ModeTransfer EntryMode = "transfer"
+	// ModeMoved：同幣別外幣帳戶之間的轉帳（ADR-0007），金額是原幣，換匯成本不變。
+	ModeMoved EntryMode = "moved"
+	// ModeExchange：GLOSSARY「兌換」，幣別不同的兩個付款帳戶之間，兩邊的金額都照實際成交的數字記。
+	ModeExchange EntryMode = "exchange"
+)
+
+// CurrencyLock 是幣別不能自由選時的規則：只能是 Currency。Fixed 表示外幣帳戶，幣別固定成帳戶的幣別。
+type CurrencyLock struct {
+	Currency string
+	Reason   string
+	Fixed    bool
+}
+
+// AmountBox 是一個金額框的幣別和小數位。
+type AmountBox struct {
+	Currency string
+	Decimals int
+}
+
+// EntryAllowed 是可以記時的結果。
+type EntryAllowed struct {
+	Mode EntryMode
+	// Lock 是幣別不能自由選時的規則；可以自由選或是轉帳時是 nil。
+	Lock *CurrencyLock
+	// Currency 是第一個金額框的幣別；轉帳是轉出帳戶的幣別。
+	Currency string
+	Decimals int
+	// Second 是第二個金額框：兌換換到的金額，或電子支付付外幣的實際台幣金額。沒有時是 nil。
+	Second *AmountBox
+}
+
+// DecimalsOf 是金額框的小數位：台幣是整數，外幣最多兩位小數。
+func DecimalsOf(currency string) int {
+	if currency == HomeCurrency {
+		return 0
+	}
+	return 2
+}
+
+func allowed(mode EntryMode, lock *CurrencyLock, currency string, second string) EntryAllowed {
+	a := EntryAllowed{Mode: mode, Lock: lock, Currency: currency, Decimals: DecimalsOf(currency)}
+	if second != "" {
+		a.Second = &AmountBox{Currency: second, Decimals: DecimalsOf(second)}
+	}
+	return a
+}
+
+// CurrencyLockOf 是支出或收入的幣別規則；可以自由選時是 nil。外幣帳戶的幣別固定是帳戶的幣別；
+// 台幣現金帳戶只能記台幣；台幣銀行帳戶可以記外幣。原因依付款帳戶或存入帳戶寫。
+func CurrencyLockOf(kind Kind, account PaymentAccount) *CurrencyLock {
+	role := "付款帳戶"
+	if kind == KindIncome {
+		role = "存入帳戶"
+	}
+	if account.Currency != HomeCurrency {
+		return &CurrencyLock{Currency: account.Currency, Reason: fmt.Sprintf("%s是%s，幣別固定為 %s", role, account.Name, account.Currency), Fixed: true}
+	}
+	if account.IsCash {
+		return &CurrencyLock{Currency: HomeCurrency, Reason: fmt.Sprintf("%s是%s，只能記台幣", role, account.Name)}
+	}
+	return nil
+}
+
+// CategorizedRule 是支出或收入能不能這樣記。method 是空字串表示還沒選（支出時由 FitMethod 決定）；收入不能有付款方式。
+// 付款方式先檢查，再檢查幣別。
+func CategorizedRule(kind Kind, account PaymentAccount, method PaymentMethod, currency string) (EntryAllowed, error) {
+	if method != "" {
+		if !method.valid() {
+			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, "付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）、電子支付（epay）")
+		}
+		if kind == KindIncome {
+			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, "收入沒有付款方式")
+		}
+		if !slices.Contains(AllowedMethods(account.IsCash), method) {
+			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, fmt.Sprintf("%s，不能用%s", MethodRule(account.IsCash), method.Label()))
+		}
+	}
+	lock := CurrencyLockOf(kind, account)
+	if lock != nil && currency != lock.Currency {
+		code := CodeForeignCurrencyNotAllowed
+		if lock.Fixed {
+			code = CodeCurrencyLocked
+		}
+		return EntryAllowed{}, inputError(code, lock.Reason)
+	}
+	switch {
+	case lock != nil && lock.Fixed:
+		return allowed(ModeFxCost, lock, currency, ""), nil
+	case currency == HomeCurrency:
+		return allowed(ModeHome, lock, currency, ""), nil
+	case kind == KindExpense && method == MethodEPay:
+		return allowed(ModePaid, lock, currency, HomeCurrency), nil
+	default:
+		return allowed(ModeEstimate, lock, currency, ""), nil
+	}
+}
+
+// TransferRule 是轉帳能不能這樣記：轉出和轉入必須是兩個不同的帳戶。幣別相同時是轉帳（外幣是同幣別外幣帳戶之間的轉帳），
+// 不同時是兌換，其中一邊必須是台幣；不同外幣之間不能直接兌換。
+func TransferRule(from, to PaymentAccount) (EntryAllowed, error) {
+	if from.ID == to.ID {
+		return EntryAllowed{}, sameAccount()
+	}
+	if from.Currency == to.Currency {
+		mode := ModeMoved
+		if from.Currency == HomeCurrency {
+			mode = ModeTransfer
+		}
+		return allowed(mode, nil, from.Currency, ""), nil
+	}
+	if from.Currency != HomeCurrency && to.Currency != HomeCurrency {
+		return EntryAllowed{}, inputError(CodeCurrencyMismatch, "不同外幣之間不能直接兌換，請經過台幣帳戶")
+	}
+	return allowed(ModeExchange, nil, from.Currency, to.Currency), nil
+}
+
+func sameAccount() *InputError {
+	return inputError(CodeSameAccount, "轉出和轉入不能是同一個帳戶")
+}

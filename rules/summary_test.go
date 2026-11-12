@@ -62,7 +62,7 @@ func storedExpense(id, date, subcategory, account string, amount int64) rules.St
 func expense(date, subcategory, account string, amount int64) rules.Expense {
 	return rules.Expense{
 		Date: date, Item: "支出", SubcategoryID: subcategory, PaymentAccountID: account,
-		PaymentMethod: rules.MethodCash, Amount: amount, Currency: rules.HomeCurrency,
+		Amount: amount, Currency: rules.HomeCurrency,
 	}
 }
 
