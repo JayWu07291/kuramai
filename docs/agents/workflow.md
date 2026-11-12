@@ -56,7 +56,7 @@ Work lands on `main` only through a PR; a ruleset blocks direct pushes and requi
 
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.
-- **Auto-merge**: a PR whose Merge Danger says `Door: two-way` and that is not high-risk gets `gh pr merge --auto --merge`, run as its own command (`.claude/settings.json` allows exactly that command). GitHub merges once CI passes and deletes the remote branch; move on without waiting. A one-way door gets no auto-merge: leave the merge to the user.
+- **Auto-merge**: a PR whose Merge Danger says `Door: two-way` and that is not high-risk gets `gh pr merge --auto --merge`, run as its own command (`.claude/settings.json` allows exactly that command). Send exactly that text, run from the repo root: no `cd`, no `&&`, no PR number. Any other text misses the allow rule, and the auto mode classifier then denies it as "Merge Without Review" (#163). GitHub merges once CI passes and deletes the remote branch; move on without waiting. A one-way door gets no auto-merge: leave the merge to the user.
 - **High-risk changes** get no auto-merge: a D1 migration or schema change, sign-in, CI, a fork's version. Paste the evidence in the PR (test output, device screenshots, `curl` results) and leave the merge to the user.
 
 ## End-of-session report
