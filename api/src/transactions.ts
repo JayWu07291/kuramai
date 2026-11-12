@@ -44,16 +44,17 @@ const POSTING_COLUMNS =
   "p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate";
 
 /**
- * 讀交易和它們的分錄的 2 個語句。where 是篩選交易的條件（別名 t），?1 綁 param。
+ * 讀交易和它們的分錄的 2 個語句。where 是篩選交易的條件（別名 t），有 param 時 ?1 綁 param。
  * 呼叫的一方把語句放進自己的 batch，再用 withPostings 把分錄放進所屬的交易。
  */
-function transactionsQuery(db: D1Database, where: string, param: string, { deletedAt = false } = {}) {
+function transactionsQuery(db: D1Database, where: string, param?: string, { deletedAt = false } = {}) {
   const columns = deletedAt ? `${TX_COLUMNS}, t.deleted_at` : TX_COLUMNS;
+  const params = param === undefined ? [] : [param];
   return [
-    db.prepare(`SELECT ${columns} FROM transactions t WHERE ${where} ORDER BY t.date DESC, t.created_at DESC, t.id`).bind(param),
+    db.prepare(`SELECT ${columns} FROM transactions t WHERE ${where} ORDER BY t.date DESC, t.created_at DESC, t.id`).bind(...params),
     db
       .prepare(`SELECT ${POSTING_COLUMNS} FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${where} ORDER BY p.id`)
-      .bind(param),
+      .bind(...params),
   ];
 }
 
@@ -100,6 +101,22 @@ export async function listFxTransactions(db: D1Database, currency: string) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
     ledgerVersionQuery(db),
     ...transactionsQuery(db, ON_CURRENCY, currency),
+  ]);
+  return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
+}
+
+/** 有還沒補算的估算分錄（標成估算、匯率是 null）的交易。 */
+const PENDING_ESTIMATE =
+  "t.deleted_at IS NULL AND t.id IN (SELECT ep.tx_id FROM postings ep WHERE ep.is_estimate = 1 AND ep.fx_rate IS NULL)";
+
+/**
+ * 仍是估算金額的交易：沒有刪除、有還沒補算的估算分錄的交易，每筆帶全部分錄，格式見 `api-examples/estimate-transactions-200.json`。
+ * APP 取得匯率後用 Go 規則套件補算（rules.FillEstimate），再用一般的送出寫回。帳本版本號和列表在同一個 batch 讀。
+ */
+export async function listEstimateTransactions(db: D1Database) {
+  const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
+    ledgerVersionQuery(db),
+    ...transactionsQuery(db, PENDING_ESTIMATE),
   ]);
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
