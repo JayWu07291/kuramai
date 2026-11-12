@@ -17,6 +17,7 @@ const ACCOUNTS = [
 export async function resetLedger(version: number) {
   if (!DEFAULTS) throw new Error("找不到預設主類別的 migration");
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM commits"),
     env.DB.prepare("DELETE FROM monthly_summary"),
     env.DB.prepare("DELETE FROM audit_log"),
     env.DB.prepare("DELETE FROM postings"),
