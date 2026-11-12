@@ -36,6 +36,8 @@ const (
 	CodeCashChanged         ErrorCode = "CASH_CHANGED"
 	CodeInvalidIcon         ErrorCode = "INVALID_ICON"
 	CodeInvalidColor        ErrorCode = "INVALID_COLOR"
+	// CodeInvalidMerchant：店家不存在，或轉帳、兌換填了店家。
+	CodeInvalidMerchant ErrorCode = "INVALID_MERCHANT"
 	// CodeNotSupportedYet：規則允許，但規則套件還沒移植這種交易的計算（外幣由 #162、#163 加入）。
 	CodeNotSupportedYet ErrorCode = "NOT_SUPPORTED_YET"
 )

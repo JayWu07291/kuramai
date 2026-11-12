@@ -110,6 +110,7 @@ func TestNewExpenseAuditRecordsEveryFieldWithNoOldValue(t *testing.T) {
 		"kind":             {"<nil>", `"expense"`},
 		"date":             {"<nil>", `"2026-11-11"`},
 		"item":             {"<nil>", `"午餐"`},
+		"merchantId":       {"<nil>", `null`},
 		"note":             {"<nil>", `null`},
 		"subcategoryId":    {"<nil>", `"lunch"`},
 		"paymentAccountId": {"<nil>", `"cash"`},

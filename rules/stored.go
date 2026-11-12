@@ -9,6 +9,7 @@ type StoredTransaction struct {
 	Kind          string          `json:"kind"`
 	Date          string          `json:"date"`
 	Item          string          `json:"item"`
+	MerchantID    *string         `json:"merchant_id"`
 	Note          *string         `json:"note"`
 	PaymentMethod *PaymentMethod  `json:"payment_method"`
 	Version       int             `json:"version"`
@@ -49,6 +50,13 @@ func (t StoredTransaction) note() string {
 	return *t.Note
 }
 
+func (t StoredTransaction) merchant() string {
+	if t.MerchantID == nil {
+		return ""
+	}
+	return *t.MerchantID
+}
+
 // categorizedSnapshot 還原支出或收入：一筆分錄記在子類別、一筆記在付款帳戶。
 // 支出的子類別是 +金額，收入的子類別是 −金額，金額一律取正數。
 func (t StoredTransaction) categorizedSnapshot() (snapshot, error) {
@@ -75,12 +83,12 @@ func (t StoredTransaction) categorizedSnapshot() (snapshot, error) {
 	var s snapshot
 	if Kind(t.Kind) == KindIncome {
 		s = incomeSnapshot(Income{
-			Date: t.Date, Item: t.Item, Note: t.note(), SubcategoryID: *subcategory.SubcategoryID,
+			Date: t.Date, Item: t.Item, MerchantID: t.merchant(), Note: t.note(), SubcategoryID: *subcategory.SubcategoryID,
 			PaymentAccountID: *account.PaymentAccountID, Amount: amount, Currency: currency,
 		})
 	} else {
 		e := Expense{
-			Date: t.Date, Item: t.Item, Note: t.note(), SubcategoryID: *subcategory.SubcategoryID,
+			Date: t.Date, Item: t.Item, MerchantID: t.merchant(), Note: t.note(), SubcategoryID: *subcategory.SubcategoryID,
 			PaymentAccountID: *account.PaymentAccountID, Amount: amount, Currency: currency,
 		}
 		if t.PaymentMethod != nil {

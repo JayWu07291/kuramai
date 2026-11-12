@@ -14,6 +14,7 @@
         "kind": "expense",
         "date": "2026-11-11",
         "item": "午餐",
+        "merchant_id": null,
         "note": null,
         "payment_method": "cash",
         "created_at": "2026-11-11T12:30:00Z",
@@ -91,6 +92,15 @@
       },
       {
         "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
+        "field": "merchantId",
+        "old_value": null,
+        "new_value": "null",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-11T12:30:00Z"
+      },
+      {
+        "tx_id": "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
         "field": "note",
         "old_value": null,
         "new_value": "null",
@@ -144,6 +154,7 @@
     "categories": [],
     "subcategories": [],
     "tags": [],
-    "item_preferences": []
+    "item_preferences": [],
+    "merchants": []
   }
 }
