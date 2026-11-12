@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	// Windows 沒有系統的時區資料庫，Asia/Taipei 要內建在執行檔裡。
+	_ "time/tzdata"
 
 	"github.com/JayWu07291/kuramai/seed"
 )
@@ -28,9 +30,14 @@ func run(defaultsPath, dir, today string) error {
 	if dir == "" {
 		return fmt.Errorf("要用 -dir 指定寫入的目錄")
 	}
-	now := time.Now()
+	// 「今天」是台灣的日期，和 APP 相同，不看這台電腦的時區。
+	taipei, err := time.LoadLocation("Asia/Taipei")
+	if err != nil {
+		return err
+	}
+	now := time.Now().In(taipei)
 	if today != "" {
-		day, err := time.Parse(time.DateOnly, today)
+		day, err := time.ParseInLocation(time.DateOnly, today, taipei)
 		if err != nil {
 			return fmt.Errorf("-today 要是 YYYY-MM-DD：%w", err)
 		}
