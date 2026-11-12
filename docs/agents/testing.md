@@ -13,7 +13,7 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red â†
 | Seam | Where and how | Fakes |
 |---|---|---|
 | 1: Go rules package (`rules/`) | `go test`, calling the package's exported functions. `rules.AssembleCommit` is the main entry: test through it where possible. | None. Today's date, rates and history are arguments. |
-| 2: new Worker HTTP API | `api/test/*.test.ts`: Vitest with `@cloudflare/vitest-plugin`, requests through `SELF.fetch`, a real local D1 with `api/migrations`. Check D1's state through the read endpoints, not by querying tables; set up rows the commit cannot write yet (e.g. accounts before #160) directly in `api/test/ledger.ts`. | The Access verifier; the upstream rate source, if the Worker forwards rates. |
+| 2: new Worker HTTP API | `api/test/*.test.ts`: Vitest with `@cloudflare/vitest-plugin`, requests through `SELF.fetch`, a real local D1 with `api/migrations`. Check D1's state through the read endpoints, not by querying tables; set up the ledger in `api/test/ledger.ts`: `resetLedger` re-runs the default-categories migration and writes the payment accounts through a commit. Write rows the commit cannot write yet directly there. | The Access verifier; the upstream rate source, if the Worker forwards rates. |
 | 3: the APPs' shared sync package | `go test`. From stage 2 on. | A fake API that returns only the files in `api-examples/`. |
 | 4: Windows-only Go packages | `go test` on Linux (CI is ubuntu). From stage 3 on. | Windows-only parts sit behind interfaces and are swapped for fakes. A seam 4 package imports neither the Windows API nor MyGO screens (#147 decision 3). |
 
