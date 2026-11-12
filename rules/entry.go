@@ -1,6 +1,10 @@
 package rules
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+	"time"
+)
 
 // Kind 是交易種類（GLOSSARY「交易」）。
 type Kind string
@@ -102,25 +106,83 @@ func (b built) postingsOf(txID string) []PostingRow {
 	return out
 }
 
-// build 檢查交易內容合不合規則，並算出結果。
+// build 檢查交易內容合不合規則，並算出結果。不合規則時回傳 *InputError。
 func build(e Entry, h History) (built, error) {
 	switch e := e.(type) {
 	case Expense:
-		return buildExpense(e)
+		return buildExpense(e, h)
 	case Income:
-		return buildIncome(e)
+		return buildIncome(e, h)
 	case Transfer:
-		return buildTransfer(e)
+		return buildTransfer(e, h)
 	default:
 		return built{}, fmt.Errorf("不支援的交易內容：%T", e)
 	}
 }
 
-func buildExpense(e Expense) (built, error) {
-	// 外幣支出要換匯成本或估算金額才算得出台幣，那些規則還沒移植。
-	if e.Currency != HomeCurrency {
-		return built{}, fmt.Errorf("目前只支援台幣支出，收到 %s", e.Currency)
+// checkCommon 檢查每種交易都有的交易日和金額。
+func checkCommon(date string, amount int64) error {
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return inputError(CodeInvalidDate, "交易日必須是 YYYY-MM-DD 格式的日期")
 	}
+	if amount <= 0 {
+		return inputError(CodeInvalidAmount, "金額必須大於 0")
+	}
+	return nil
+}
+
+func (h History) paymentAccount(id string) (PaymentAccount, bool) {
+	for _, a := range h.PaymentAccounts {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return PaymentAccount{}, false
+}
+
+// checkSubcategory：支出記在支出子類別上，收入記在收入子類別上。
+func (h History) checkSubcategory(kind Kind, id string) error {
+	for _, s := range h.Subcategories {
+		if s.ID == id && s.Kind == kind {
+			return nil
+		}
+	}
+	if kind == KindIncome {
+		return inputError(CodeInvalidCategory, "收入必須記在一個收入子類別上")
+	}
+	return inputError(CodeInvalidCategory, "支出必須記在一個支出子類別上")
+}
+
+// checkCategorized 檢查支出或收入，回傳記帳規則的結果和付款帳戶。
+func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accountID string, method PaymentMethod, currency string, h History) (PaymentAccount, error) {
+	if err := checkCommon(date, amount); err != nil {
+		return PaymentAccount{}, err
+	}
+	if err := h.checkSubcategory(kind, subcategoryID); err != nil {
+		return PaymentAccount{}, err
+	}
+	account, ok := h.paymentAccount(accountID)
+	if !ok {
+		return PaymentAccount{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
+	}
+	rule, err := CategorizedRule(kind, account, method, currency)
+	if err != nil {
+		return PaymentAccount{}, err
+	}
+	// 外幣支出和收入要換匯成本或估算金額才算得出台幣，那些計算由 #162、#163 移植。
+	if rule.Mode != ModeHome {
+		return PaymentAccount{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣交易，這筆是 %s", rule.Mode))
+	}
+	return account, nil
+}
+
+func buildExpense(e Expense, h History) (built, error) {
+	account, err := checkCategorized(KindExpense, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod, e.Currency, h)
+	if err != nil {
+		return built{}, err
+	}
+	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
+	e.PaymentMethod = FitMethod(account.IsCash, e.PaymentMethod)
 	method := e.PaymentMethod
 	return built{
 		kind:   KindExpense,
@@ -137,10 +199,11 @@ func buildExpense(e Expense) (built, error) {
 	}, nil
 }
 
-func buildIncome(e Income) (built, error) {
-	if e.Currency != HomeCurrency {
-		return built{}, fmt.Errorf("目前只支援台幣收入，收到 %s", e.Currency)
+func buildIncome(e Income, h History) (built, error) {
+	if _, err := checkCategorized(KindIncome, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, "", e.Currency, h); err != nil {
+		return built{}, err
 	}
+	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
 	return built{
 		kind: KindIncome,
 		date: e.Date,
@@ -155,7 +218,28 @@ func buildIncome(e Income) (built, error) {
 	}, nil
 }
 
-func buildTransfer(e Transfer) (built, error) {
+func buildTransfer(e Transfer, h History) (built, error) {
+	if err := checkCommon(e.Date, e.Amount); err != nil {
+		return built{}, err
+	}
+	// 同一個帳戶不用查帳戶就知道，先擋下：帳戶不存在時也回 SAME_ACCOUNT。
+	if e.FromAccountID == e.ToAccountID {
+		return built{}, sameAccount()
+	}
+	from, okFrom := h.paymentAccount(e.FromAccountID)
+	to, okTo := h.paymentAccount(e.ToAccountID)
+	if !okFrom || !okTo {
+		return built{}, inputError(CodeInvalidPaymentAccount, "轉出和轉入都必須是付款帳戶")
+	}
+	rule, err := TransferRule(from, to)
+	if err != nil {
+		return built{}, err
+	}
+	// 同幣別外幣帳戶之間的轉帳和兌換由 #162 移植。
+	if rule.Mode != ModeTransfer {
+		return built{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣帳戶之間的轉帳，這筆是 %s", rule.Mode))
+	}
+	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
 	return built{
 		kind: KindTransfer,
 		date: e.Date,

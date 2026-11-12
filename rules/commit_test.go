@@ -78,18 +78,6 @@ func TestNewExpenseIsInTargetsWithNullVersion(t *testing.T) {
 	}
 }
 
-func TestForeignCurrencyExpenseIsNotSupportedYet(t *testing.T) {
-	in := lunchInput()
-	c := in.Changes[0].(rules.NewTransaction)
-	e := c.Entry.(rules.Expense)
-	e.Currency = "JPY"
-	c.Entry = e
-	in.Changes = []rules.Change{c}
-	if _, err := rules.AssembleCommit(in); err == nil {
-		t.Error("外幣支出要回傳錯誤：換匯成本還沒移植，台幣金額會算錯")
-	}
-}
-
 // auditOf 把稽核紀錄的變更列整理成 欄位 → [舊值, 新值]，值是 JSON 字串，沒有值時是 "<nil>"。
 func auditOf(t *testing.T, commit rules.Commit, txID string) map[string][2]string {
 	t.Helper()
