@@ -300,8 +300,10 @@ func (s *settings) saveItemPreference(p SaveItemPreference) error {
 	if err := s.once("item_preferences", p.SubcategoryID+"\x00"+p.Item); err != nil {
 		return err
 	}
-	// 封存的子類別不在記帳頁，它的品項也不會出現。
-	if _, ok := find(s.h.Subcategories, func(x Subcategory) bool { return x.ID == p.SubcategoryID && !x.Archived }); !ok {
+	// 封存的子類別（包含封存的主類別底下的）不在記帳頁，它的品項也不會出現。
+	if _, ok := find(s.h.Subcategories, func(x Subcategory) bool {
+		return x.ID == p.SubcategoryID && !(usable{History: *s.h}).subcategoryArchived(x)
+	}); !ok {
 		return inputError(CodeInvalidSubcategory, "必須選擇一個子類別")
 	}
 	s.commit.Rows.ItemPreferences = append(s.commit.Rows.ItemPreferences, ItemPreferenceRow{

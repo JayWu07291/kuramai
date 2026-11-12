@@ -176,3 +176,12 @@ func TestColorMustBeHexAndIsStoredInLowercase(t *testing.T) {
 		t.Errorf("顏色存成 %q，要小寫的 #c2703d", got)
 	}
 }
+
+func TestItemPreferenceCannotUseSubcategoryOfArchivedCategory(t *testing.T) {
+	in := categoryInput(rules.SaveItemPreference{SubcategoryID: "lunch", Item: "便當", Hidden: true})
+	archivedFood := catFood
+	archivedFood.Archived = true
+	in.History.Categories = []rules.Category{archivedFood}
+	_, err := rules.AssembleCommit(in)
+	assertInputError(t, err, rules.CodeInvalidSubcategory, "必須選擇一個子類別")
+}
