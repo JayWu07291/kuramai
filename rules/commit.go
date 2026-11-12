@@ -145,13 +145,16 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	var befores []StoredTransaction
 	for _, c := range in.Changes {
 		var err error
-		var b built
 		switch c := c.(type) {
 		case NewTransaction:
-			b, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp})
+			var b built
+			if b, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp}); err == nil {
+				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
+				settingsChanges.useMerchant(b)
+			}
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			b, err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
+			err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
@@ -161,7 +164,6 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		if err != nil {
 			return Commit{}, err
 		}
-		settingsChanges.useMerchant(b)
 	}
 	commit.Rows.Merchants = settingsChanges.merchantRows()
 	// 同一筆交易只能是 1 個修改的目標：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的目標交易。
@@ -192,30 +194,30 @@ func addTransaction(commit *Commit, c NewTransaction, h History, a audit) (built
 	return b, nil
 }
 
-func editTransaction(commit *Commit, c EditTransaction, h History, a audit) (built, error) {
+func editTransaction(commit *Commit, c EditTransaction, h History, a audit) error {
 	before := c.Before
 	if err := checkNotDeleted(before); err != nil {
-		return built{}, err
+		return err
 	}
 	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
 	_, toTransfer := c.Entry.(Transfer)
 	if (Kind(before.Kind) == KindTransfer) != toTransfer {
-		return built{}, inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
 	b, err := build(c.Entry, h, keptOf(before))
 	if err != nil {
-		return built{}, err
+		return err
 	}
 	old, err := before.snapshot()
 	if err != nil {
-		return built{}, err
+		return err
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(before.ID, before.CreatedAt, a.at))
 	// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
 	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, b.snapshot, a)...)
-	return b, nil
+	return nil
 }
 
 // deleteTransaction 軟刪除一筆交易：交易列照舊，只填 deleted_at。分錄不送，留在 D1，讀取時依 deleted_at 排除。
