@@ -252,6 +252,26 @@ func TestDeletedCashCountLeavesTheCellsAsWithoutIt(t *testing.T) {
 	})
 }
 
+// 移植自舊的 ledger-invariants.test.ts：同一次送出混著期初餘額、新增、刪除和現金盤點，每一格的新值仍是該格沒有刪除的交易的分錄總和。
+// 現金：期初 1000、刪掉 100 的午餐、新增 120 的晚餐，帳上 880，錢包 850，差額 30。
+func TestMixedChangesWithOpeningAndCountKeepEachCellEqualToItsPostings(t *testing.T) {
+	gone := storedExpense("gone", "2026-10-03", "lunch", twdCash.ID, 100)
+	h := withStored(cashLedger(), gone)
+	commit := assemble(t, countInput(h,
+		openingOf(twdBank.ID, "2026-10-01", 7000, 0),
+		rules.DeleteTransaction{Before: gone},
+		rules.NewTransaction{TxID: "dinner", Entry: expense("2026-10-04", "dinner", twdCash.ID, 120)},
+		newCount("2026-10-20", 850),
+	))
+	assertSummary(t, summaryOf(t, commit), map[cell]int64{
+		{month: "2026-10", account: twdBank.ID}:                 7000,
+		{month: "2026-10", account: twdCash.ID}:                 850,
+		{month: "2026-10", subcategory: "lunch"}:                0,
+		{month: "2026-10", subcategory: "dinner"}:               120,
+		{month: "2026-10", subcategory: rules.UnrecordedCashID}: 30,
+	})
+}
+
 // 現金盤點要改錢包的實際金額，差額由系統重算：不能改成支出；支出也不能改成現金盤點。
 func TestCashCountCannotBeEditedAsAnotherKind(t *testing.T) {
 	before := storedCount("2026-11-13", 900, 100)
