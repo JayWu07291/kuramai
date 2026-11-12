@@ -119,13 +119,13 @@ func afterCommit(merchants []rules.Merchant, commit rules.Commit) []rules.Mercha
 	for _, r := range commit.Rows.Merchants {
 		m := rules.Merchant{ID: r.ID, Name: r.Name}
 		if r.LastSubcategoryID != nil {
-			m.LastSubcategoryID = *r.LastSubcategoryID
+			m.Last.SubcategoryID = *r.LastSubcategoryID
 		}
 		if r.LastPaymentAccountID != nil {
-			m.LastPaymentAccountID = *r.LastPaymentAccountID
+			m.Last.PaymentAccountID = *r.LastPaymentAccountID
 		}
 		if r.LastItem != nil {
-			m.LastItem = *r.LastItem
+			m.Last.Item = *r.LastItem
 		}
 		replaced := false
 		for i := range out {
@@ -236,7 +236,7 @@ func TestAssembledMerchantCommitMatchesMerchantRequestExample(t *testing.T) {
 
 func TestPrefillSkipsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
 	h := merchantInput(dinnerAt("")).History
-	h.Merchants = []rules.Merchant{{ID: "dintaifung", Name: "鼎泰豐", LastSubcategoryID: "dinner", LastPaymentAccountID: "esun", LastItem: "小籠包"}}
+	h.Merchants = []rules.Merchant{{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}}}
 	h.Subcategories = slices.Clone(h.Subcategories)
 	for i := range h.Subcategories {
 		h.Subcategories[i].Archived = h.Subcategories[i].ID == "dinner"
@@ -259,7 +259,7 @@ func TestMerchantNameMustBeUnique(t *testing.T) {
 
 func TestRenamingAMerchantKeepsItsPrefill(t *testing.T) {
 	in := merchantInput(dinnerAt(""))
-	in.History.Merchants = []rules.Merchant{{ID: "dintaifung", Name: "鼎泰豐", LastSubcategoryID: "dinner", LastPaymentAccountID: "esun", LastItem: "小籠包"}}
+	in.History.Merchants = []rules.Merchant{{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}}}
 	in.Changes = []rules.Change{rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐信義店"}}}
 	commit, err := rules.AssembleCommit(in)
 	if err != nil {
@@ -269,5 +269,19 @@ func TestRenamingAMerchantKeepsItsPrefill(t *testing.T) {
 	want := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}
 	if got := rules.MerchantPrefill("dintaifung", in.History); got != want {
 		t.Errorf("帶入的是 %+v，要 %+v", got, want)
+	}
+}
+
+func TestEditingAnOldTransactionKeepsTheMerchantPrefill(t *testing.T) {
+	e := dinnerAt("dintaifung")
+	e.Date, e.Note = "2026-11-10", "補備註"
+	in := changeStored(rules.EditTransaction{Before: storedDinnerAt(), Entry: e})
+	in.History.Merchants[0].Last = rules.Prefill{SubcategoryID: "lunch", PaymentAccountID: "cash", Item: "午餐"}
+	commit, err := rules.AssembleCommit(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commit.Rows.Merchants) != 0 {
+		t.Errorf("送出了店家列 %+v，要沒有", commit.Rows.Merchants)
 	}
 }

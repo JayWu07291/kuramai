@@ -216,7 +216,7 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 	if err != nil {
 		return categorized{}, err
 	}
-	if _, ok := find(h.Merchants, func(m Merchant) bool { return m.ID == merchantID }); merchantID != "" && !ok {
+	if _, ok := merchantOf(h.History, merchantID); merchantID != "" && !ok {
 		return categorized{}, inputError(CodeInvalidMerchant, "找不到這個店家")
 	}
 	account, ok := h.paymentAccount(accountID)
