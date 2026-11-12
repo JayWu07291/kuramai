@@ -61,7 +61,7 @@ function transactionsQuery(db: D1Database, where: string, param?: string, { dele
 }
 
 /** 分錄放進所屬的交易，不再帶 tx_id。D1 沒有布林，is_estimate 存成 0／1。 */
-function withPostings(txs: D1Result, postings: D1Result) {
+export function withPostings(txs: D1Result, postings: D1Result) {
   const byTx = new Map<string, (Omit<PostingRecord, "tx_id" | "is_estimate"> & { is_estimate: boolean })[]>();
   for (const { tx_id, is_estimate, ...p } of postings.results as PostingRecord[]) {
     const list = byTx.get(tx_id) ?? [];
@@ -142,6 +142,15 @@ export async function listEstimateTransactions(db: D1Database) {
   ]);
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
+
+/**
+ * 全部交易（含軟刪除的交易，帶 deleted_at）和全部分錄的 2 個語句，給 export 用。交易的順序和其他列表相同，分錄依 id。
+ * 分錄不 JOIN 交易：每一列分錄只讀 1 次。呼叫的一方用 withPostings 把分錄放進所屬的交易。
+ */
+export const allTransactionsAndPostingsQueries = (db: D1Database) => [
+  db.prepare(`SELECT ${TX_COLUMNS}, t.deleted_at FROM transactions t ORDER BY t.date DESC, t.created_at DESC, t.id`),
+  db.prepare(`SELECT ${POSTING_COLUMNS} FROM postings p ORDER BY p.id`),
+];
 
 /**
  * 帳本版本號和指定交易現在的內容（含軟刪除的交易，帶 deleted_at），依 ids 的順序。不存在的交易不在結果中。
