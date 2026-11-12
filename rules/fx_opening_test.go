@@ -193,6 +193,31 @@ func TestForeignRecountIsRevaluedAtTheFxCost(t *testing.T) {
 	})
 }
 
+// 刪除盤點後，之後的付款依換匯成本重算：盤點把 2000 日圓扣到 1000，刪掉後付 1500 日圓又夠了，(1000 + 4000) ÷ 2000 × 1500。
+func TestPaymentAfterADeletedForeignCashCountIsRevalued(t *testing.T) {
+	sub, cash, jpy, rate := rules.UnrecordedCashID, jpyCash.ID, "JPY", 2.5
+	diff, out, actual := int64(1000*yen), int64(-1000*yen), int64(1000*yen)
+	count := rules.StoredTransaction{
+		ID: "count", Kind: "cash_count", Date: "2027-09-11", Item: "現金盤點", Version: 1, ActualAmount: &actual,
+		CreatedAt: "2027-09-11T09:00:00Z", UpdatedAt: "2027-09-11T09:00:00Z",
+		Postings: []rules.StoredPosting{
+			{SubcategoryID: &sub, Amount: 2500, OrigCurrency: &jpy, OrigAmount: &diff, FxRate: &rate},
+			{PaymentAccountID: &cash, Amount: -2500, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate},
+		},
+	}
+	stored := []rules.StoredTransaction{
+		storedExchangeIn("ex1", "2027-09-10", 1000, 1000*yen),
+		storedExchangeIn("ex2", "2027-09-11", 4000, 1000*yen),
+		count,
+		storedFxLunch("lunch", "2027-09-12", "cash-jpy", 320, 1500*yen, 0.2134, true),
+	}
+	commit := assemble(t, fxCountInput(stored, rules.DeleteTransaction{Before: count}))
+	assertFxPostings(t, commit, "lunch", []fxPosting{
+		{subcategory: "lunch", amount: 3750, orig: 1500 * yen, rate: 2.5},
+		{account: "cash-jpy", amount: -3750, orig: -1500 * yen, rate: 2.5},
+	})
+}
+
 // 外幣存款帳戶沒有現金盤點。
 func TestForeignBankAccountHasNoCashCount(t *testing.T) {
 	_, err := rules.AssembleCommit(fxCountInput(nil, rules.NewTransaction{TxID: "count", Entry: rules.CashCount{Date: "2027-09-09", PaymentAccountID: jpyBank.ID}}))

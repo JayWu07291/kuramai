@@ -95,14 +95,6 @@ func (u usable) bookBalance(accountID, date string) (int64, string, error) {
 	return balance, opening, nil
 }
 
-// sideOf 和 StoredPosting.side 相同：外幣分錄是原幣金額，台幣分錄是台幣金額。
-func sideOf(orig *int64, amount int64) int64 {
-	if orig != nil {
-		return *orig
-	}
-	return amount
-}
-
 func buildCashCount(e CashCount, u usable) (built, error) {
 	if _, err := time.Parse(time.DateOnly, e.Date); err != nil {
 		return built{}, inputError(CodeInvalidDate, "盤點日必須是 YYYY-MM-DD 格式的日期")
@@ -190,31 +182,4 @@ func (t StoredTransaction) cashCountSnapshot() (snapshot, error) {
 		s["homeAmount"] = abs(subcategory.Amount)
 	}
 	return s, nil
-}
-
-// checkKindKept 擋下種類互改：支出和收入可以互改，轉帳、現金盤點、期初餘額只能改成同一種。
-func checkKindKept(before Kind, e Entry) error {
-	var after Kind
-	switch e.(type) {
-	case Transfer:
-		after = KindTransfer
-	case CashCount:
-		after = KindCashCount
-	case OpeningBalance:
-		after = KindOpeningBalance
-	default:
-		after = KindExpense
-	}
-	if before == KindIncome {
-		before = KindExpense
-	}
-	if before == after {
-		return nil
-	}
-	if before == KindTransfer || after == KindTransfer {
-		if before == KindExpense || after == KindExpense {
-			return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
-		}
-	}
-	return inputError(CodeKindChanged, "現金盤點和期初餘額不能改成別種交易，別種交易也不能改成它們")
 }

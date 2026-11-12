@@ -243,6 +243,20 @@ func TestRecountWithNoDifferenceDeletesTheCount(t *testing.T) {
 	})
 }
 
+func TestRecountBeforeTheOpeningDateIsRejected(t *testing.T) {
+	before := storedCount("2026-11-08", 900, 100)
+	_, err := rules.AssembleCommit(countInput(withStored(cashLedger(), before), recount(before, "2026-09-30", 900)))
+	assertInputError(t, err, rules.CodeBeforeOpeningDate, "")
+}
+
+// 盤點的是那個帳戶的錢包：修改不能把盤點換到別的現金帳戶。
+func TestRecountCannotMoveToAnotherCashAccount(t *testing.T) {
+	before := storedCount("2026-11-08", 900, 100)
+	in := countInput(withStored(cashLedger(), before), rules.EditTransaction{Before: before, Entry: rules.CashCount{Date: "2026-11-08", PaymentAccountID: jpyCash.ID, ActualAmount: 900}})
+	_, err := rules.AssembleCommit(in)
+	assertInputError(t, err, rules.CodeInvalidPaymentAccount, "現金盤點不能換到別的現金帳戶")
+}
+
 func TestDeletedCashCountLeavesTheCellsAsWithoutIt(t *testing.T) {
 	before := storedCount("2026-11-10", 900, 100)
 	commit := assemble(t, countInput(withStored(cashLedger(), before), rules.DeleteTransaction{Before: before}))
