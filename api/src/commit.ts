@@ -7,6 +7,7 @@ export type TransactionRow = {
   kind: string;
   date: string;
   item: string;
+  merchant_id: string | null;
   note: string | null;
   payment_method: string | null;
   created_at: string;
@@ -73,7 +74,7 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
     ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
-    // 帳戶、分類、標籤、品項偏好先寫：同一次送出的分錄和月彙總可能記在新增的付款帳戶或子類別上（外鍵）。
+    // 帳戶、分類、標籤、品項偏好、店家先寫：同一次送出的交易、分錄和月彙總可能用到新增的店家、付款帳戶或子類別（外鍵）。
     ...upsertSettings(db, commit.rows),
     ...transactions.map((t) => (versionOf.get(t.id) === null ? insertTransaction(db, t) : updateTarget(db, t))),
     // 分錄依交易整組取代：先刪掉這些交易的舊分錄，再寫入送來的。
@@ -137,10 +138,10 @@ const guardTargetVersion = (db: D1Database, txId: string, expected: number) =>
 const insertTransaction = (db: D1Database, t: TransactionRow) =>
   db
     .prepare(
-      `INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+      `INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
     )
-    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at);
+    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id);
 
 // 修改或刪除的目標交易覆寫原本那列，版本加 1。刪除是軟刪除：deleted_at 有值，列留著。
 // 連帶交易（版本不變）由 #162 加入。
@@ -148,10 +149,10 @@ const updateTarget = (db: D1Database, t: TransactionRow) =>
   db
     .prepare(
       `UPDATE transactions SET kind = ?2, date = ?3, item = ?4, note = ?5, payment_method = ?6,
-         created_at = ?7, updated_at = ?8, deleted_at = ?9, version = version + 1
+         created_at = ?7, updated_at = ?8, deleted_at = ?9, merchant_id = ?10, version = version + 1
        WHERE id = ?1`,
     )
-    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at);
+    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id);
 
 const insertPosting = (db: D1Database, p: PostingRow) =>
   db

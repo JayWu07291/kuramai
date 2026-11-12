@@ -39,19 +39,29 @@ export type TagRow = { id: string; name: string; sort_order: number };
 /** 品項偏好依（子類別, 品項）upsert。 */
 export type ItemPreferenceRow = { subcategory_id: string; item: string; hidden: boolean; updated_at: string };
 
+/** 店家依 id upsert。last_ 開頭的欄位是自動帶入的偏好，由 Go 規則套件算出。 */
+export type MerchantRow = {
+  id: string;
+  name: string;
+  last_subcategory_id: string | null;
+  last_payment_account_id: string | null;
+  last_item: string | null;
+};
+
 export type SettingsRows = {
   payment_accounts: PaymentAccountRow[];
   categories: CategoryRow[];
   subcategories: SubcategoryRow[];
   tags: TagRow[];
   item_preferences: ItemPreferenceRow[];
+  merchants: MerchantRow[];
 };
 
 /** D1 沒有布林，存成 0／1。 */
 const bit = (b: boolean) => (b ? 1 : 0);
 
 /**
- * upsert 的語句。順序依外鍵：主類別在子類別前、子類別在品項偏好前；writeCommit 把它們放在交易和分錄前，
+ * upsert 的語句。順序依外鍵：主類別在子類別前、子類別在品項偏好和店家前；writeCommit 把它們放在交易和分錄前，
  * 同一次送出新增的付款帳戶和子類別，分錄就可以用。
  */
 export function upsertSettings(db: D1Database, rows: SettingsRows): D1PreparedStatement[] {
@@ -100,6 +110,15 @@ export function upsertSettings(db: D1Database, rows: SettingsRows): D1PreparedSt
         )
         .bind(p.subcategory_id, p.item, bit(p.hidden), p.updated_at),
     ),
+    ...rows.merchants.map((m) =>
+      db
+        .prepare(
+          `INSERT INTO merchants (id, name, last_subcategory_id, last_payment_account_id, last_item) VALUES (?1, ?2, ?3, ?4, ?5)
+           ON CONFLICT (id) DO UPDATE SET name = excluded.name, last_subcategory_id = excluded.last_subcategory_id,
+             last_payment_account_id = excluded.last_payment_account_id, last_item = excluded.last_item`,
+        )
+        .bind(m.id, m.name, m.last_subcategory_id, m.last_payment_account_id, m.last_item),
+    ),
   ];
 }
 
@@ -145,6 +164,14 @@ export async function listCategories(db: D1Database) {
 export async function listTags(db: D1Database) {
   const { ledgerVersion, results } = await readWithVersion(db, [db.prepare("SELECT id, name, sort_order FROM tags ORDER BY sort_order, id")]);
   return { ledgerVersion, tags: results[0] };
+}
+
+/** 全部店家和自動帶入的偏好，依名稱。格式見 `api-examples/merchants-200.json`。 */
+export async function listMerchants(db: D1Database) {
+  const { ledgerVersion, results } = await readWithVersion(db, [
+    db.prepare("SELECT id, name, last_subcategory_id, last_payment_account_id, last_item FROM merchants ORDER BY name, id"),
+  ]);
+  return { ledgerVersion, merchants: results[0] };
 }
 
 /**

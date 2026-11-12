@@ -1,6 +1,6 @@
 import type { AuditRow, CommitRequest, MonthlySummaryRow, PostingRow, Target, TransactionRow } from "./commit";
 import { validationError } from "./errors";
-import type { CategoryRow, ItemPreferenceRow, PaymentAccountRow, SubcategoryRow, TagRow } from "./settings";
+import type { CategoryRow, ItemPreferenceRow, MerchantRow, PaymentAccountRow, SubcategoryRow, TagRow } from "./settings";
 import { MONTH } from "./transactions";
 
 // 這裡只檢查格式：型別、必填、不認得的欄位。值合不合規則（交易種類、分錄加總為 0）由 Go 規則套件負責。
@@ -47,6 +47,7 @@ const TRANSACTION: Record<string, Check> = {
   kind: isNonEmpty,
   date: isDate,
   item: isString,
+  merchant_id: nullable(isNonEmpty),
   note: nullable(isString),
   payment_method: nullable(isNonEmpty),
   created_at: isNonEmpty,
@@ -122,6 +123,14 @@ const ITEM_PREFERENCE: Record<string, Check> = {
   updated_at: isNonEmpty,
 };
 
+const MERCHANT: Record<string, Check> = {
+  id: isNonEmpty,
+  name: isNonEmpty,
+  last_subcategory_id: nullable(isNonEmpty),
+  last_payment_account_id: nullable(isNonEmpty),
+  last_item: nullable(isNonEmpty),
+};
+
 const TARGET: Record<string, Check> = {
   txId: isNonEmpty,
   version: nullable((v) => isInteger(v) && (v as number) >= 1),
@@ -145,6 +154,7 @@ const TABLES = {
   subcategories: SUBCATEGORY,
   tags: TAG,
   item_preferences: ITEM_PREFERENCE,
+  merchants: MERCHANT,
 };
 
 /** `POST /api/commit` 的格式檢查，格式見 `api-examples/commit-request.json`。 */
@@ -184,6 +194,7 @@ export function parseCommit(body: unknown): CommitRequest {
       p.subcategory_id,
       p.item,
     ]),
+    merchants: parseUnique<MerchantRow>(rows.merchants, MERCHANT, "rows.merchants", (m) => [m.id]),
   };
   return {
     commitId: commit.commitId as string,

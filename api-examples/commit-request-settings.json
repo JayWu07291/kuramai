@@ -55,6 +55,15 @@
         "hidden": true,
         "updated_at": "2026-11-12T09:00:00Z"
       }
+    ],
+    "merchants": [
+      {
+        "id": "dintaifung",
+        "name": "鼎泰豐",
+        "last_subcategory_id": null,
+        "last_payment_account_id": null,
+        "last_item": null
+      }
     ]
   }
 }
