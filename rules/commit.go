@@ -61,6 +61,10 @@ type History struct {
 	// 目標交易送出前或送出後記在外幣帳戶上時，缺少那個幣別，AssembleCommit 回傳錯誤。
 	// 重算後結果變了的交易（連帶交易）的交易日所在的月份，也要在 MonthTransactions 中。
 	FxTransactions map[string][]StoredTransaction
+	// AccountTransactions 是付款帳戶 id → 記在這個帳戶上、沒有刪除的全部交易，每筆帶全部分錄：
+	// 依付款帳戶讀交易（api-examples/account-transactions-200.json）讀到的。現金盤點用它算帳上餘額（BookBalance）；
+	// 缺少盤點的帳戶時，AssembleCommit 回傳錯誤。
+	AccountTransactions map[string][]StoredTransaction
 }
 
 // Rates 是呼叫方取得的匯率。
@@ -126,6 +130,8 @@ type TransactionRow struct {
 	CreatedAt     string         `json:"created_at"`
 	UpdatedAt     string         `json:"updated_at"`
 	DeletedAt     *string        `json:"deleted_at"`
+	// ActualAmount 是現金盤點的實際金額（帳戶的幣別，外幣是百分之一單位），其他交易是 null。
+	ActualAmount *int64 `json:"actual_amount"`
 }
 
 // PostingRow 是 postings 表的一列。同一筆交易的分錄由 Worker 依 tx_id 整組取代。
@@ -239,9 +245,16 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 // addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 AssembleCommit 的 audits）。
 // created 是它的建立時間，也是修改時間。
 func addTransaction(commit *Commit, c NewTransaction, h History, rates Rates, a audit, created string) (built, func(), error) {
-	b, err := build(c.Entry, h, nil, rates)
+	if o, ok := c.Entry.(OpeningBalance); ok && c.TxID != OpeningTxID(o.PaymentAccountID) {
+		return built{}, nil, fmt.Errorf("期初餘額的 TxID 要是 OpeningTxID(%q)，收到 %s", o.PaymentAccountID, c.TxID)
+	}
+	b, err := build(c.Entry, usable{History: h, rates: rates, sent: commit})
 	if err != nil {
 		return built{}, nil, err
+	}
+	// 差額為 0 的現金盤點不記。
+	if b.empty {
+		return b, nil, nil
 	}
 	commit.Targets = append(commit.Targets, Target{TxID: c.TxID, Version: nil})
 	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, created, created))
@@ -257,13 +270,19 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 		return nil, err
 	}
 	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
-	_, toTransfer := c.Entry.(Transfer)
-	if (Kind(before.Kind) == KindTransfer) != toTransfer {
-		return nil, inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+	if err := checkKindKept(Kind(before.Kind), c.Entry); err != nil {
+		return nil, err
 	}
-	b, err := build(c.Entry, h, keptOf(before), rates)
+	if err := checkAccountKept(before, c.Entry); err != nil {
+		return nil, err
+	}
+	b, err := build(c.Entry, usable{History: h, kept: keptOf(before), rates: rates, sent: commit, editing: before.ID})
 	if err != nil {
 		return nil, err
+	}
+	// 重算出的差額是 0 時，這筆盤點沒有意義，直接刪除（GLOSSARY「現金盤點」）。
+	if b.empty {
+		return deleteTransaction(commit, before, audit{reasonDelete, a.actor, a.at})
 	}
 	old, err := before.snapshot()
 	if err != nil {
@@ -283,6 +302,9 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) (func(
 	if err := checkNotDeleted(before); err != nil {
 		return nil, err
 	}
+	if Kind(before.Kind) == KindOpeningBalance {
+		return nil, inputError(CodeNotDeletable, "期初餘額不能刪除，要歸零時把金額改成 0")
+	}
 	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{
 		ID:            before.ID,
@@ -292,6 +314,7 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) (func(
 		MerchantID:    before.MerchantID,
 		Note:          before.Note,
 		PaymentMethod: before.PaymentMethod,
+		ActualAmount:  before.ActualAmount,
 		CreatedAt:     before.CreatedAt,
 		UpdatedAt:     a.at,
 		DeletedAt:     &a.at,
@@ -336,4 +359,54 @@ func keptOf(t StoredTransaction) map[string]bool {
 		}
 	}
 	return kept
+}
+
+// checkKindKept 擋下種類互改：支出和收入可以互改，轉帳、現金盤點、期初餘額只能改成同一種。
+func checkKindKept(before Kind, e Entry) error {
+	var after Kind
+	switch e.(type) {
+	case Transfer:
+		after = KindTransfer
+	case CashCount:
+		after = KindCashCount
+	case OpeningBalance:
+		after = KindOpeningBalance
+	default:
+		after = KindExpense
+	}
+	if before == KindIncome {
+		before = KindExpense
+	}
+	if before == after {
+		return nil
+	}
+	if before == KindTransfer || after == KindTransfer {
+		if before == KindExpense || after == KindExpense {
+			return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+		}
+	}
+	return inputError(CodeKindChanged, "現金盤點和期初餘額不能改成別種交易，別種交易也不能改成它們")
+}
+
+// checkAccountKept 擋下把現金盤點或期初餘額換到別的付款帳戶：盤點的是那個帳戶的錢包，期初餘額一個帳戶一筆。
+// 種類已經由 checkKindKept 檢查過。
+func checkAccountKept(before StoredTransaction, e Entry) error {
+	var account string
+	switch e := e.(type) {
+	case CashCount:
+		account = e.PaymentAccountID
+	case OpeningBalance:
+		if before.ID != OpeningTxID(e.PaymentAccountID) {
+			return inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
+		}
+		return nil
+	default:
+		return nil
+	}
+	for _, p := range before.Postings {
+		if p.PaymentAccountID != nil && *p.PaymentAccountID != account {
+			return inputError(CodeInvalidPaymentAccount, "現金盤點不能換到別的現金帳戶")
+		}
+	}
+	return nil
 }
