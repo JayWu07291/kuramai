@@ -126,3 +126,92 @@ func TestEditingAnEstimateBackToTwdIsNoLongerAnEstimate(t *testing.T) {
 		{account: "esun", amount: -40},
 	})
 }
+
+// 驗收 1：補算時，取得匯率後估算金額算出台幣金額，分錄加總為 0。
+// 補算的交易不是目標交易：使用者沒有改它，版本不變，和連帶交易相同。交易列照讀到的內容送出。
+func TestFillingAPendingEstimateUsesTheMarketRateOfTheTransactionDate(t *testing.T) {
+	pending := storedCardLunch("pay", "2027-07-01", 180*yen, 0)
+	in := withRate(fxInput([]rules.StoredTransaction{pending}, rules.FillEstimate{Before: pending}), "JPY", "2027-07-01", 0.2134)
+	commit := assemble(t, in)
+	assertFxPostings(t, commit, "pay", []fxPosting{
+		{subcategory: "lunch", amount: 38, orig: 180 * yen, rate: 0.2134, estimate: true},
+		{account: "esun", amount: -38, orig: -180 * yen, rate: 0.2134, estimate: true},
+	})
+	if len(commit.Targets) != 0 {
+		t.Errorf("targets 是 %+v，補算的交易不是目標交易", commit.Targets)
+	}
+	if len(commit.Rows.Transactions) != 1 || commit.Rows.Transactions[0].UpdatedAt != pending.UpdatedAt {
+		t.Errorf("交易列是 %+v，要照讀到的內容送出 1 列", commit.Rows.Transactions)
+	}
+	assertSummary(t, summaryOf(t, commit), map[cell]int64{
+		{month: "2027-07", subcategory: "lunch"}: 38,
+		{month: "2027-07", account: "esun"}:      -38,
+	})
+	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"0", "38"}})
+	if r := commit.Rows.AuditLog[0].Reason; r != "估算金額補算" {
+		t.Errorf("稽核紀錄的原因是 %s，要 估算金額補算", r)
+	}
+}
+
+// 驗收 2：補算時，受影響的月彙總和換匯成本一起更新。
+// 7/1 用現金（JPY）付 1,000 日圓時還沒有換匯成本，也沒有匯率：台幣金額先記 0。7/2 郵局 14,500 台幣換 50,000 日圓。
+// 補算前，8/1 的付款依換匯成本 14500 ÷ 49000 算成 296。補算 7/1 為 1000 × 0.2134 = 213 後，
+// 換匯成本變成 (14500 − 213) ÷ 49000，8/1 的付款成為連帶交易，改成 292。
+func TestFillingAnEstimateOnAForeignAccountRevaluesTheLaterTransactions(t *testing.T) {
+	pending := storedFxLunch("pending", "2027-07-01", "cash-jpy", 0, 1000*yen, 0, true)
+	for i := range pending.Postings {
+		pending.Postings[i].FxRate = nil
+	}
+	later := storedFxLunch("later", "2027-08-01", "cash-jpy", 296, 1000*yen, 14500.0/49000, false)
+	in := withRate(fxInput(
+		[]rules.StoredTransaction{pending, storedExchangeIn("ex", "2027-07-02", 14500, 50000*yen), later},
+		rules.FillEstimate{Before: pending},
+	), "JPY", "2027-07-01", 0.2134)
+	commit := assemble(t, in)
+	assertFxPostings(t, commit, "pending", []fxPosting{
+		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 0.2134, estimate: true},
+		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 0.2134, estimate: true},
+	})
+	if got := homeOf(t, commit, "later"); got != 292 {
+		t.Errorf("8/1 的付款是 %d，要 292", got)
+	}
+	if len(commit.Targets) != 0 {
+		t.Errorf("targets 是 %+v，補算的交易和連帶交易都不是目標交易", commit.Targets)
+	}
+	assertSummary(t, summaryOf(t, commit), map[cell]int64{
+		{month: "2027-07", subcategory: "lunch"}: 213,
+		{month: "2027-07", account: "cash-jpy"}:  14500 - 213,
+		{month: "2027-08", subcategory: "lunch"}: 292,
+		{month: "2027-08", account: "cash-jpy"}:  -292,
+	})
+	assertAudit(t, auditOf(t, commit, "pending"), map[string][2]string{"homeAmount": {"0", "213"}})
+	assertAudit(t, auditOf(t, commit, "later"), map[string][2]string{"homeAmount": {"296", "292"}})
+	for _, r := range commit.Rows.AuditLog {
+		want := map[string]string{"pending": "估算金額補算", "later": "換匯成本重算"}[r.TxID]
+		if r.Reason != want {
+			t.Errorf("%s 的稽核紀錄的原因是 %s，要 %s", r.TxID, r.Reason, want)
+		}
+	}
+}
+
+// 還沒有那一天的匯率時，補算不送出任何內容：APP 之後再試。
+func TestFillingWithoutTheRateOfTheTransactionDateSendsNothing(t *testing.T) {
+	pending := storedCardLunch("pay", "2027-07-01", 180*yen, 0)
+	in := withRate(fxInput([]rules.StoredTransaction{pending}, rules.FillEstimate{Before: pending}), "JPY", "2027-07-02", 0.2134)
+	commit := assemble(t, in)
+	if n := len(commit.Rows.Transactions) + len(commit.Rows.Postings) + len(commit.Rows.MonthlySummary) + len(commit.Rows.AuditLog); n != 0 {
+		t.Errorf("送出了 %+v，要沒有內容", commit.Rows)
+	}
+}
+
+// 同一筆交易不能在一次送出中同時是修改的目標和補算的交易。
+func TestFillingATransactionThatIsAlsoEditedIsAnError(t *testing.T) {
+	pending := storedCardLunch("pay", "2027-07-01", 180*yen, 0)
+	in := withRate(fxInput([]rules.StoredTransaction{pending},
+		rules.EditTransaction{Before: pending, Entry: cardLunch("2027-07-01", "JPY", 200*yen)},
+		rules.FillEstimate{Before: pending},
+	), "JPY", "2027-07-01", 0.2134)
+	if _, err := rules.AssembleCommit(in); err == nil {
+		t.Error("同一筆交易修改又補算時要回傳錯誤")
+	}
+}
