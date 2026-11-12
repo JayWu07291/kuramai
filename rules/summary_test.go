@@ -48,7 +48,7 @@ func assertSummary(t *testing.T, got, want map[cell]int64) {
 
 // storedExpense 是讀到的一筆台幣支出：子類別 +amount、付款帳戶 −amount。
 func storedExpense(id, date, subcategory, account string, amount int64) rules.StoredTransaction {
-	method := rules.Cash
+	method := rules.MethodCash
 	return rules.StoredTransaction{
 		ID: id, Kind: "expense", Date: date, Item: "支出", PaymentMethod: &method, Version: 1,
 		CreatedAt: "2026-10-01T00:00:00Z", UpdatedAt: "2026-10-01T00:00:00Z",
@@ -62,14 +62,14 @@ func storedExpense(id, date, subcategory, account string, amount int64) rules.St
 func expense(date, subcategory, account string, amount int64) rules.Expense {
 	return rules.Expense{
 		Date: date, Item: "支出", SubcategoryID: subcategory, PaymentAccountID: account,
-		PaymentMethod: rules.Cash, Amount: amount, Currency: rules.HomeCurrency,
+		PaymentMethod: rules.MethodCash, Amount: amount, Currency: rules.HomeCurrency,
 	}
 }
 
 func summaryInput(history map[string][]rules.StoredTransaction, changes ...rules.Change) rules.CommitInput {
 	return rules.CommitInput{
 		Changes: changes,
-		History: rules.History{MonthTransactions: history},
+		History: withMonths(history),
 		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
 		Actor:   "iphone",
 	}
@@ -85,7 +85,7 @@ func TestMonthlySummaryCellIsTheSumOfItsPostings(t *testing.T) {
 		},
 	}
 	commit, err := rules.AssembleCommit(summaryInput(history,
-		rules.NewExpense{TxID: "new", Expense: expense("2026-11-11", "lunch", "cash", 180)},
+		rules.NewTransaction{TxID: "new", Entry: expense("2026-11-11", "lunch", "cash", 180)},
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestEditingToAnotherMonthUpdatesCellsOfBothMonths(t *testing.T) {
 		"2026-10": {storedExpense("c", "2026-10-20", "dinner", "esun", 300)},
 	}
 	commit, err := rules.AssembleCommit(summaryInput(history,
-		rules.EditExpense{Before: moved, Expense: expense("2026-10-31", "dinner", "esun", 120)},
+		rules.EditTransaction{Before: moved, Entry: expense("2026-10-31", "dinner", "esun", 120)},
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestMissingMonthInHistoryIsAnError(t *testing.T) {
 	moved := storedExpense("a", "2026-11-03", "lunch", "cash", 100)
 	history := map[string][]rules.StoredTransaction{"2026-11": {moved}}
 	_, err := rules.AssembleCommit(summaryInput(history,
-		rules.EditExpense{Before: moved, Expense: expense("2026-10-31", "lunch", "cash", 100)},
+		rules.EditTransaction{Before: moved, Entry: expense("2026-10-31", "lunch", "cash", 100)},
 	))
 	if err == nil {
 		t.Error("history 缺少受影響的 10 月時要回傳錯誤")
@@ -157,8 +157,8 @@ func TestMixedChangesInOneCommitKeepEachCellEqualToItsPostings(t *testing.T) {
 		"2026-11": {edited, deleted, gone, storedExpense("d", "2026-11-07", "dinner", "cash", 200)},
 	}
 	commit, err := rules.AssembleCommit(summaryInput(history,
-		rules.NewExpense{TxID: "new", Expense: expense("2026-11-11", "lunch", "esun", 30)},
-		rules.EditExpense{Before: edited, Expense: expense("2026-11-03", "lunch", "cash", 130)},
+		rules.NewTransaction{TxID: "new", Entry: expense("2026-11-11", "lunch", "esun", 30)},
+		rules.EditTransaction{Before: edited, Entry: expense("2026-11-03", "lunch", "cash", 130)},
 		rules.DeleteTransaction{Before: deleted},
 	))
 	if err != nil {
@@ -176,7 +176,7 @@ func TestSameTransactionInTwoChangesIsAnError(t *testing.T) {
 	lunch := storedExpense("a", "2026-11-03", "lunch", "cash", 100)
 	history := map[string][]rules.StoredTransaction{"2026-11": {lunch}}
 	_, err := rules.AssembleCommit(summaryInput(history,
-		rules.EditExpense{Before: lunch, Expense: expense("2026-11-03", "lunch", "cash", 130)},
+		rules.EditTransaction{Before: lunch, Entry: expense("2026-11-03", "lunch", "cash", 130)},
 		rules.DeleteTransaction{Before: lunch},
 	))
 	if err == nil {
