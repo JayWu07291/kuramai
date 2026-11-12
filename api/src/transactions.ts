@@ -107,6 +107,26 @@ export async function listFxTransactions(db: D1Database, currency: string) {
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
 
+export function parseAccountId(account: string | undefined): string {
+  if (!account) throw validationError("account 要是付款帳戶的 id");
+  return account;
+}
+
+/** 有分錄記在這個付款帳戶上的交易。 */
+const ON_ACCOUNT = "t.deleted_at IS NULL AND t.id IN (SELECT ap.tx_id FROM postings ap WHERE ap.payment_account_id = ?1)";
+
+/**
+ * 一個付款帳戶的交易：記在這個帳戶上、沒有刪除的全部交易，每筆帶全部分錄，格式見 `api-examples/account-transactions-200.json`。
+ * Go 規則套件用它算現金盤點的帳上餘額（rules.BookBalance）。帳本版本號和列表在同一個 batch 讀。
+ */
+export async function listAccountTransactions(db: D1Database, account: string) {
+  const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
+    ledgerVersionQuery(db),
+    ...transactionsQuery(db, ON_ACCOUNT, account),
+  ]);
+  return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
+}
+
 /** 有還沒補算的估算分錄（標成估算、有原幣金額、匯率是 null）的交易。條件和 Go 的 StoredPosting.pending 相同。 */
 const PENDING_ESTIMATE =
   "t.deleted_at IS NULL AND t.id IN (SELECT ep.tx_id FROM postings ep WHERE ep.is_estimate = 1 AND ep.fx_rate IS NULL AND ep.orig_currency IS NOT NULL AND ep.orig_amount IS NOT NULL)";
