@@ -126,52 +126,67 @@ export function upsertSettings(db: D1Database, rows: SettingsRows): D1PreparedSt
 const withBooleans = (rows: Record<string, unknown>[], fields: string[]) =>
   rows.map((r) => ({ ...r, ...Object.fromEntries(fields.map((f) => [f, r[f] === 1])) }));
 
+// 讀取的語句和把結果轉成回應的函式。列表端點和 export 共用，回應中同一種列的格式相同。
+
+/** 全部付款帳戶（包含封存的），依順序。 */
+export const paymentAccountsQuery = (db: D1Database) =>
+  db.prepare("SELECT id, name, currency, is_cash, icon, sort_order, archived FROM payment_accounts ORDER BY sort_order, id");
+export const paymentAccountsOf = (rows: Record<string, unknown>[]) => withBooleans(rows, ["is_cash", "archived"]);
+
+/** 全部主類別（包含封存的）：支出在前、收入在後，各自依順序。 */
+export const categoriesQuery = (db: D1Database) =>
+  db.prepare("SELECT id, kind, name, icon, color, sort_order, archived FROM categories ORDER BY kind, sort_order, id");
+export const categoriesOf = (rows: Record<string, unknown>[]) => withBooleans(rows, ["archived"]);
+
+/** 全部子類別（包含封存的和系統子類別）：依主類別的順序，再依自己的順序。 */
+export const subcategoriesQuery = (db: D1Database) =>
+  db.prepare(
+    `SELECT s.id, s.category_id, s.name, s.icon, s.color, s.sort_order, s.is_system, s.archived
+     FROM subcategories s JOIN categories c ON c.id = s.category_id
+     ORDER BY c.kind, c.sort_order, c.id, s.sort_order, s.id`,
+  );
+export const subcategoriesOf = (rows: Record<string, unknown>[]) => withBooleans(rows, ["is_system", "archived"]);
+
+/** 全部標籤，依順序。 */
+export const tagsQuery = (db: D1Database) => db.prepare("SELECT id, name, sort_order FROM tags ORDER BY sort_order, id");
+
+/** 全部品項偏好，依子類別、品項。 */
+export const itemPreferencesQuery = (db: D1Database) =>
+  db.prepare("SELECT subcategory_id, item, hidden, updated_at FROM item_preferences ORDER BY subcategory_id, item");
+export const itemPreferencesOf = (rows: Record<string, unknown>[]) => withBooleans(rows, ["hidden"]);
+
+/** 全部店家和自動帶入的偏好，依名稱。 */
+export const merchantsQuery = (db: D1Database) =>
+  db.prepare("SELECT id, name, last_subcategory_id, last_payment_account_id, last_item FROM merchants ORDER BY name, id");
+
 /** 帳本版本號和 queries 在同一個 batch 讀：讀到的版本號一定對應這些清單。 */
-async function readWithVersion(db: D1Database, queries: D1PreparedStatement[]) {
+export async function readWithVersion(db: D1Database, queries: D1PreparedStatement[]) {
   const [ledger, ...results] = await db.batch<Record<string, unknown>>([ledgerVersionQuery(db), ...queries]);
-  return { ledgerVersion: ledgerVersionOf(ledger), results: results.map((r) => r.results) };
+  return { ledgerVersion: ledgerVersionOf(ledger), results };
 }
 
 /** 全部付款帳戶（包含封存的），依順序。格式見 `api-examples/payment-accounts-200.json`。 */
 export async function listPaymentAccounts(db: D1Database) {
-  const { ledgerVersion, results } = await readWithVersion(db, [
-    db.prepare("SELECT id, name, currency, is_cash, icon, sort_order, archived FROM payment_accounts ORDER BY sort_order, id"),
-  ]);
-  return { ledgerVersion, payment_accounts: withBooleans(results[0], ["is_cash", "archived"]) };
+  const { ledgerVersion, results } = await readWithVersion(db, [paymentAccountsQuery(db)]);
+  return { ledgerVersion, payment_accounts: paymentAccountsOf(results[0].results) };
 }
 
-/**
- * 全部主類別和子類別（包含封存的和系統子類別）。主類別支出在前、收入在後，各自依順序；子類別依主類別的順序，再依自己的順序。
- * 格式見 `api-examples/categories-200.json`。
- */
+/** 全部主類別和子類別（包含封存的和系統子類別）。格式見 `api-examples/categories-200.json`。 */
 export async function listCategories(db: D1Database) {
-  const { ledgerVersion, results } = await readWithVersion(db, [
-    db.prepare("SELECT id, kind, name, icon, color, sort_order, archived FROM categories ORDER BY kind, sort_order, id"),
-    db.prepare(
-      `SELECT s.id, s.category_id, s.name, s.icon, s.color, s.sort_order, s.is_system, s.archived
-       FROM subcategories s JOIN categories c ON c.id = s.category_id
-       ORDER BY c.kind, c.sort_order, c.id, s.sort_order, s.id`,
-    ),
-  ]);
-  return {
-    ledgerVersion,
-    categories: withBooleans(results[0], ["archived"]),
-    subcategories: withBooleans(results[1], ["is_system", "archived"]),
-  };
+  const { ledgerVersion, results } = await readWithVersion(db, [categoriesQuery(db), subcategoriesQuery(db)]);
+  return { ledgerVersion, categories: categoriesOf(results[0].results), subcategories: subcategoriesOf(results[1].results) };
 }
 
 /** 全部標籤，依順序。格式見 `api-examples/tags-200.json`。 */
 export async function listTags(db: D1Database) {
-  const { ledgerVersion, results } = await readWithVersion(db, [db.prepare("SELECT id, name, sort_order FROM tags ORDER BY sort_order, id")]);
-  return { ledgerVersion, tags: results[0] };
+  const { ledgerVersion, results } = await readWithVersion(db, [tagsQuery(db)]);
+  return { ledgerVersion, tags: results[0].results };
 }
 
 /** 全部店家和自動帶入的偏好，依名稱。格式見 `api-examples/merchants-200.json`。 */
 export async function listMerchants(db: D1Database) {
-  const { ledgerVersion, results } = await readWithVersion(db, [
-    db.prepare("SELECT id, name, last_subcategory_id, last_payment_account_id, last_item FROM merchants ORDER BY name, id"),
-  ]);
-  return { ledgerVersion, merchants: results[0] };
+  const { ledgerVersion, results } = await readWithVersion(db, [merchantsQuery(db)]);
+  return { ledgerVersion, merchants: results[0].results };
 }
 
 /**
@@ -190,5 +205,5 @@ export async function listBalances(db: D1Database) {
        ORDER BY a.sort_order, a.id`,
     ),
   ]);
-  return { ledgerVersion, balances: results[0] };
+  return { ledgerVersion, balances: results[0].results };
 }

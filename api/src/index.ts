@@ -4,6 +4,7 @@ import { requireAccess } from "./access";
 import { validator } from "hono/validator";
 import { writeCommit } from "./commit";
 import type { Bindings } from "./env";
+import { readExport } from "./export";
 import { ApiError, validationError } from "./errors";
 import { readMonthlySummary } from "./monthly-summary";
 import { listBalances, listCategories, listMerchants, listPaymentAccounts, listTags } from "./settings";
@@ -32,6 +33,7 @@ const app = new Hono<{ Bindings: Bindings }>()
   .get("/tags", async (c) => c.json(await listTags(c.env.DB)))
   .get("/merchants", async (c) => c.json(await listMerchants(c.env.DB)))
   .get("/balances", async (c) => c.json(await listBalances(c.env.DB)))
+  .get("/export", async (c) => c.json(await readExport(c.env.DB)))
   .post(
     "/commit",
     validator("json", (body) => parseCommit(body)),
