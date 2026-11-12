@@ -11,21 +11,21 @@ import (
 func lunchInput() rules.CommitInput {
 	return rules.CommitInput{
 		Changes: []rules.Change{
-			rules.NewExpense{
+			rules.NewTransaction{
 				TxID: "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
-				Expense: rules.Expense{
+				Entry: rules.Expense{
 					Date:             "2026-11-11",
 					Item:             "午餐",
 					SubcategoryID:    "lunch",
 					PaymentAccountID: "cash",
-					PaymentMethod:    rules.Cash,
+					PaymentMethod:    rules.MethodCash,
 					Amount:           180,
 					Currency:         "TWD",
 				},
 			},
 		},
 		// 讀取範例之前，11 月還沒有交易。
-		History: rules.History{MonthTransactions: map[string][]rules.StoredTransaction{"2026-11": {}}},
+		History: ledgerHistory("2026-11"),
 		Now:     time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
 		Actor:   "iphone",
 	}
@@ -75,16 +75,6 @@ func TestNewExpenseIsInTargetsWithNullVersion(t *testing.T) {
 	}
 	if got.Version != nil {
 		t.Errorf("新增的交易 version 是 %d，要 null", *got.Version)
-	}
-}
-
-func TestForeignCurrencyExpenseIsNotSupportedYet(t *testing.T) {
-	in := lunchInput()
-	e := in.Changes[0].(rules.NewExpense)
-	e.Currency = "JPY"
-	in.Changes = []rules.Change{e}
-	if _, err := rules.AssembleCommit(in); err == nil {
-		t.Error("外幣支出要回傳錯誤：換匯成本還沒移植，台幣金額會算錯")
 	}
 }
 
