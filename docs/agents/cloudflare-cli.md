@@ -29,10 +29,27 @@ Which tool drives which Worker, how each one deploys, how to roll back, and what
 
 ### Local run
 
-1. `pnpm api:db:migrate:local`: applies `api/migrations` to the local D1.
-2. `pnpm api:db:seed:local`: writes the minimal rows that let `api-examples/commit-request.json` go through (ledger version 7, account `cash`; subcategory `lunch` comes from the default categories in `api/migrations/0005_default_categories.sql`). It is a second migrations directory, `api/dev-seed`, tracked in its own table `d1_dev_seed`. #168 replaces it with the real seed and reset command. A local D1 seeded before #160 fails migration 0005 (`food` already exists): delete `api/.wrangler/state` and run steps 1 and 2 again.
-3. `api/.dev.vars` (git-ignored) with `ACCESS_DEV_BYPASS=true`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ACCESS_ALLOWED_EMAILS` set to any non-empty value.
-4. `pnpm api:dev`, then `curl -X POST -H 'Content-Type: application/json' --data @api-examples/commit-request.json http://localhost:8787/api/commit` returns `{"ledgerVersion":8}`.
+1. `pnpm api:db:reset:local` (see "Seed data and reset" below): an empty local D1 with every migration and the seed data. Run it with `pnpm api:dev` stopped. To apply a new migration and keep the local data, run `pnpm api:db:migrate:local` instead.
+2. `api/.dev.vars` (git-ignored) with `ACCESS_DEV_BYPASS=true`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ACCESS_ALLOWED_EMAILS` set to any non-empty value.
+3. `pnpm api:dev`, then `curl 'http://localhost:8787/api/monthly-summary?month=<this month, YYYY-MM>'` returns `"ledgerVersion":1` and the seed's cells. A commit must send `ledgerVersion` 1 after a reset; `api-examples/commit-request.json` sends 7 and gets a 409.
+
+### Seed data and reset
+
+`pnpm api:db:reset:local` and `pnpm api:db:reset:test` (`scripts/reset-db.ts`, #168) reset one D1 to the seed data in 4 steps: ① generate the seed SQL, ② empty the D1, ③ apply `api/migrations`, ④ write the seed. The script accepts only `local` and `kuramai-test`; it has no production target.
+
+- **Seed**: `go run ./cmd/seed -dir <dir>` (package `seed/`) builds 6 months of made-up data ending today as one `rules.AssembleCommit` call. Postings, fx cost, monthly summary and audit log all come from the rules package; the Worker never computes them. The seed covers foreign currency, an exchange, market-rate estimates, estimates still waiting for a rate (the last 3 days have no rate), transfers, merchants and an archived category (`learning`). Reimbursements and recurring transactions are added by the issues that support them. Names are invented: no real names (ADR-0003). The ledger version after a reset is 1.
+- **Rows**: a few hundred transactions; the count depends on today's date. The tool prints the row count of each table.
+- **Today** is the date in Asia/Taipei, whatever the machine's time zone. `-today YYYY-MM-DD` fixes it.
+- **Writing**: the SQL goes to `api/.seed/` (git-ignored) as `0001_seed.sql`, `0002_seed.sql`, …, applied as a second migrations directory with `--table d1_seed`. `cf d1 migrations apply` sends one file as one query, and D1 refuses a query over 100,000 bytes (`SQLITE_TOOBIG`), so the tool splits the SQL into files of at most 90,000 bytes.
+- **Emptying**: locally the script deletes `api/.wrangler/state/v3/d1`; `cf dev` locks it on Windows, so stop `pnpm api:dev` first. On the test D1 (`cf d1 query --local` does not exist, so this path is cloud only) it lists the tables in `sqlite_master` and drops every one, `d1_migrations` and `d1_seed` included, with `PRAGMA defer_foreign_keys = on`. `_cf_` tables belong to D1 and stay.
+- **Test D1**: `pnpm api:db:reset:test` needs no question to the user (#148 decision 2: the test D1 holds fake data only). Tell the user first, as with `pnpm deploy:test`: the reset drops whatever the last branch wrote.
+
+**After abandoning a branch** that applied a migration to the test D1 with `pnpm deploy:test`:
+
+1. `git switch main && git pull --prune`.
+2. `pnpm api:db:reset:test`: the test D1 gets `main`'s migrations and the seed. The abandoned migration's tables are dropped with the rest.
+3. `pnpm deploy:test`: the test Worker runs `main`'s code again.
+4. `curl` a read endpoint of the test Worker, or open the 「測試」 app, and check that it returns the seed.
 
 Facts behind these steps (checked 2026-11-11, `cf` 1.0.0-beta.28):
 
@@ -79,7 +96,7 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 
 - **Test**: `pnpm deploy:test`, no need to ask. First tell the user which branch you deploy: there is one test environment, and the last deploy wins, so parallel worktrees overwrite each other.
 - **Production**: ask the user, then `pnpm deploy:prod` from `main`. The script refuses unless the checkout is on `main`, clean, and equal to `origin/main`.
-- **Migration order** (#148 decision 5): ① `pnpm deploy:test` applies the migration to the test D1. ② Check the test environment with `curl` or the 「測試」 app. ③ Merge the PR. ④ Ask the user, then `pnpm deploy:prod`. Merging alone deploys nothing, so the production migration always runs before the production code. If the branch is abandoned, reset the test D1 (#168 adds the reset command).
+- **Migration order** (#148 decision 5): ① `pnpm deploy:test` applies the migration to the test D1. ② Check the test environment with `curl` or the 「測試」 app. ③ Merge the PR. ④ Ask the user, then `pnpm deploy:prod`. Merging alone deploys nothing, so the production migration always runs before the production code. If the branch is abandoned, follow "After abandoning a branch" in "Seed data and reset".
 - Workers Builds: neither new Worker is connected to Git; `cf deploy` creates a Worker without a Builds connection. To use Builds as a fallback for a failing `cf` deploy, connect it in the dashboard with the deploy command `npx wrangler versions upload`: builds then upload versions without deploying them (Workers Builds docs, "Disconnecting builds"). The docs describe no manual trigger. Seen on the old Worker when it used Builds: its check run carries no build log, and the builds API answers 403 to the local OAuth token, so ask the user to paste the log from the dashboard.
 
 ### Hook
@@ -87,7 +104,7 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 `.claude/hooks/cloudflare-guard.ts` is a `PreToolUse` hook on Bash, PowerShell and the Cloudflare MCP `execute` (#148 decision 11). Its tests are `.claude/hooks/cloudflare-guard.test.ts`.
 
 - A `cf` or `wrangler` command that deploys, uploads or switches versions, touches a secret, restores, deletes, or writes a remote D1 (`--remote`, `migrations apply`, `execute`, `query`, `raw` without `--local`), or changes a D1 database (`d1 create`, `edit`, `undelete`) passes only when it is a `cf` command that names the test environment (`kuramai-test` or the test D1 ID), no production name, and no other D1 ID. Wrangler commands of this kind always ask: the test environment uses `cf` only, and `--env` falls back to the production `ledger` config. A chain passes only when every part passes; a test command chained with anything else goes to the normal permission rules. Everything else of that kind returns `"ask"`, including a command that names no environment. `--dry-run` and read-only commands go to the normal permission rules.
-- `pnpm deploy:test` passes; `pnpm deploy:prod` and the MCP `execute` always return `"ask"`.
+- `pnpm deploy:test` and `pnpm api:db:reset:test` pass; `pnpm deploy:prod` and the MCP `execute` always return `"ask"`. `node scripts/reset-db.ts` passes with `kuramai-test`, goes to the normal permission rules with `local`, and asks otherwise.
 - In auto mode an `"ask"` still shows the permission prompt with the hook's reason (checked by the user in #167).
 - The hook reads only command text. It splits chained commands and subshells, joins `\` line continuations, judges every quoted string that contains a space as a command of its own (so `bash -lc "…"`, `pwsh -Command "…"` and `kero send <pane> "…"` are covered, and a quoted `cf deploy` in a `grep` also asks), and matches D1 IDs in any case, with or without dashes. It misses `curl` to the Cloudflare API, a command wrapped in another script or alias, and `cf zero-trust` (Access) commands. For those, the rule is the same: anything that changes production waits for the user.
 - Claude Code reads hooks when a session starts. A change to the hook script applies at once; a change to its entry in `.claude/settings.json` needs a new session or a review in `/hooks`.

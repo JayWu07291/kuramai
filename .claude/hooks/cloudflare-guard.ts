@@ -38,11 +38,21 @@ function isCloudflareCli(ws: string[]): boolean {
   return ws.some((w) => /^(cf|wrangler)(\.cmd|\.exe|\.ps1)?$/.test(basename(w)));
 }
 
-/** `node scripts/deploy.ts <環境>`：`pnpm deploy:prod` 和 `pnpm deploy:test` 背後的腳本。 */
-const isDeployScript = (ws: string[]) => ws.some((w) => basename(w) === "deploy.ts");
+/**
+ * 改動雲端的腳本：`node scripts/deploy.ts <環境>`（`pnpm deploy:prod`、`pnpm deploy:test` 背後的腳本），
+ * 和 `node scripts/reset-db.ts <環境>`（`pnpm api:db:reset:test` 背後的腳本）。重設腳本只寫 `local` 時只碰本機 D1。
+ */
+function isCloudScript(ws: string[]): boolean {
+  if (ws.some((w) => basename(w) === "deploy.ts")) return true;
+  const reset = ws.findIndex((w) => basename(w) === "reset-db.ts");
+  return reset >= 0 && ws.slice(reset + 1).join(" ") !== "local";
+}
 
-/** 整段就是 `pnpm [run] deploy:test`。 */
-const isDeployTest = (ws: string[]) => ws.filter((w) => w !== "run").join(" ") === "pnpm deploy:test";
+/** 只碰測試環境的 pnpm script：部署測試環境、重設測試 D1。 */
+const TEST_SCRIPTS = new Set(["pnpm deploy:test", "pnpm api:db:reset:test"]);
+
+/** 整段就是 `pnpm [run] <TEST_SCRIPTS 之一>`。 */
+const isTestScript = (ws: string[]) => TEST_SCRIPTS.has(ws.filter((w) => w !== "run").join(" "));
 
 /** 不論本機或遠端，出現就算改動雲端的字：部署、切換版本、secret、restore、刪除。 */
 const CLOUD_WORDS = new Set(["deploy", "rollback", "upload", "secret", "secrets", "restore", "delete", "--remote"]);
@@ -60,8 +70,8 @@ function touchesCloud(ws: string[]): boolean {
 
 function decideSegment(segment: string): Decision | undefined {
   const ws = words(segment);
-  if (isDeployTest(ws)) return "allow";
-  const cloud = isDeployScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
+  if (isTestScript(ws)) return "allow";
+  const cloud = isCloudScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
   // `--dry-run` 只在本機建置和檢查，不上傳。
   if (!cloud || ws.includes("--dry-run")) return undefined;
   // 測試環境只用 `cf`。Wrangler 的 `--env` 在 wrangler.jsonc 沒有那個環境時，沿用正式的 ledger 設定。

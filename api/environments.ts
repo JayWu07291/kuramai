@@ -25,6 +25,12 @@ export const ENVIRONMENTS = {
 
 export type EnvironmentName = keyof typeof ENVIRONMENTS;
 
+/**
+ * 本機 D1 的 ID：`cf d1 migrations apply --local` 只收 UUID 格式的 ID，`cf dev` 依這個 ID 找本機的資料庫。
+ * `api/package.json` 的本機 D1 script 也寫這個值。
+ */
+export const LOCAL_D1_ID = "6b0c64a0-3f4e-4c2a-9a51-7d3e2f8b1c90";
+
 export const PRODUCTION: EnvironmentName = "kuramai";
 export const TEST: EnvironmentName = "kuramai-test";
 
