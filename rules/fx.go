@@ -34,7 +34,12 @@ func (s fxState) rate() (float64, bool) {
 	if s.balance <= 0 || s.cost <= 0 {
 		return 0, false
 	}
-	return float64(s.cost) / (float64(s.balance) / 100), true
+	return rateOf(s.cost, s.balance), true
+}
+
+// rateOf 是 home 台幣換 orig（百分之一單位）外幣的匯率：1 單位外幣的台幣。
+func rateOf(home, orig int64) float64 {
+	return float64(home) / (float64(orig) / 100)
 }
 
 // estimate 是 orig（百分之一單位）乘上匯率，四捨五入成整數台幣。
@@ -223,23 +228,23 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 		if !ok {
 			return nil, fmt.Errorf("history 缺少 %s 的外幣交易：算不出換匯成本", currency)
 		}
-		legsOf := func(ps []*PostingRow) []int {
+		var txs []*fxTx
+		// add 把有外幣分錄記在這個幣別的交易放進重算。
+		add := func(t TransactionRow, ps []*PostingRow) bool {
 			var legs []int
 			for i, p := range ps {
 				if foreign(p.PaymentAccountID) == currency {
 					legs = append(legs, i)
 				}
 			}
-			return legs
-		}
-		var txs []*fxTx
-		for _, t := range f.commit.Rows.Transactions {
-			if t.DeletedAt != nil {
-				continue
-			}
-			ps := targetPostings[t.ID]
-			if legs := legsOf(ps); len(legs) > 0 {
+			if len(legs) > 0 {
 				txs = append(txs, &fxTx{id: t.ID, kind: t.Kind, date: t.Date, createdAt: t.CreatedAt, postings: ps, legs: legs})
+			}
+			return len(legs) > 0
+		}
+		for _, t := range f.commit.Rows.Transactions {
+			if t.DeletedAt == nil {
+				add(t, targetPostings[t.ID])
 			}
 		}
 		others := map[string]StoredTransaction{}
@@ -247,16 +252,8 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 			if targets[t.ID] || t.DeletedAt != nil {
 				continue
 			}
-			ps := make([]*PostingRow, len(t.Postings))
-			for i, p := range t.Postings {
-				ps[i] = &PostingRow{
-					TxID: t.ID, PaymentAccountID: p.PaymentAccountID, SubcategoryID: p.SubcategoryID, Amount: p.Amount,
-					OrigCurrency: p.OrigCurrency, OrigAmount: p.OrigAmount, FxRate: p.FxRate, IsEstimate: p.IsEstimate,
-				}
-			}
-			if legs := legsOf(ps); len(legs) > 0 {
+			if add(t.row(), t.postingRows()) {
 				others[t.ID] = t
-				txs = append(txs, &fxTx{id: t.ID, kind: t.Kind, date: t.Date, createdAt: t.CreatedAt, postings: ps, legs: legs})
 			}
 		}
 		revalue(currency, txs, f.rates)
@@ -293,10 +290,7 @@ func sameRate(a, b *float64) bool {
 // 稽核紀錄記外幣分錄的台幣金額和估算標記的變化。同幣別的轉帳兩邊的台幣金額只差正負號，看第一筆外幣分錄。
 func (f fxPass) add(c cascaded) {
 	before, tx := c.before, c.tx
-	f.commit.Rows.Transactions = append(f.commit.Rows.Transactions, TransactionRow{
-		ID: before.ID, Kind: before.Kind, Date: before.Date, Item: before.Item, MerchantID: before.MerchantID, Note: before.Note,
-		PaymentMethod: before.PaymentMethod, CreatedAt: before.CreatedAt, UpdatedAt: before.UpdatedAt,
-	})
+	f.commit.Rows.Transactions = append(f.commit.Rows.Transactions, before.row())
 	for _, p := range tx.postings {
 		f.commit.Rows.Postings = append(f.commit.Rows.Postings, *p)
 	}

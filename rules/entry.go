@@ -276,7 +276,7 @@ func buildExpense(e Expense, h usable) (built, error) {
 		postings = atFxCost(e.Currency, postings)
 	case ModePaid:
 		// GLOSSARY「電子支付」：照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣；只有子類別那邊記原幣金額。
-		rate := float64(e.HomeAmount) / (float64(e.Amount) / 100)
+		rate := rateOf(e.HomeAmount, e.Amount)
 		postings = []PostingRow{
 			{SubcategoryID: &e.SubcategoryID, Amount: e.HomeAmount, OrigCurrency: &e.Currency, OrigAmount: &e.Amount, FxRate: &rate},
 			{PaymentAccountID: &e.PaymentAccountID, Amount: -e.HomeAmount},
@@ -361,7 +361,7 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 		postings = atFxCost(from.Currency, postings)
 	case rule.Mode == ModeExchange && from.Currency == HomeCurrency:
 		// GLOSSARY「兌換」：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，原幣金額記換到的外幣。這筆是換匯成本的來源。
-		rate := float64(e.Amount) / (float64(e.ToAmount) / 100)
+		rate := rateOf(e.Amount, e.ToAmount)
 		postings[0].OrigCurrency, postings[0].OrigAmount, postings[0].FxRate = &to.Currency, &e.ToAmount, &rate
 	case rule.Mode == ModeExchange:
 		// 外幣換回台幣（ADR-0006）：台幣帳戶 +實收台幣，外幣帳戶依換匯成本扣，差額記在系統子類別「匯兌損益」，計入月支出。
