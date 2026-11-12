@@ -9,7 +9,7 @@ import (
 )
 
 // settingsExample 是送出範例 api-examples/commit-request-settings.json 的修改：
-// 新增付款帳戶台新、主類別寵物和底下的子類別飼料、標籤旅行，並隱藏午餐的品項便當。
+// 新增付款帳戶台新、主類別寵物和底下的子類別飼料、標籤旅行、店家鼎泰豐，並隱藏午餐的品項便當。
 func settingsExample() rules.CommitInput {
 	return categoryInput(
 		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "taishin", Name: "台新", Currency: "TWD", Icon: "landmark", SortOrder: 3}},
@@ -17,6 +17,7 @@ func settingsExample() rules.CommitInput {
 		rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "pet-food", CategoryID: "pet", Name: "飼料", Icon: "cookie", Color: "#c2703d", SortOrder: 1}},
 		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行", SortOrder: 1}},
 		rules.SaveItemPreference{SubcategoryID: "lunch", Item: "便當", Hidden: true},
+		rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐"}},
 	)
 }
 
@@ -71,6 +72,7 @@ func TestNamesCannotBeEmpty(t *testing.T) {
 		"子類別":  rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "new", CategoryID: "food", Name: " "}},
 		"標籤":   rules.SaveTag{Tag: rules.Tag{ID: "new", Name: "\t"}},
 		"品項偏好": rules.SaveItemPreference{SubcategoryID: "lunch", Item: " "},
+		"店家":   rules.SaveMerchant{Merchant: rules.Merchant{ID: "new", Name: " "}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
