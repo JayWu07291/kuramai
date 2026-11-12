@@ -67,6 +67,7 @@ type History struct {
 type Rates struct {
 	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。台幣銀行帳戶付或收外幣時，
 	// 和外幣帳戶沒有換匯成本或原幣餘額不夠時，用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
+	// 讀到的交易中已經估算過的那一天，不用再帶：AssembleCommit 沿用它的匯率。
 	Market map[string]map[string]float64
 }
 
@@ -150,6 +151,8 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{}, Merchants: []MerchantRow{},
 	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
+	// rates 是呼叫方帶的匯率，加上讀到的估算金額用過的匯率（見 withStoredRates）。
+	rates := withStoredRates(in.Rates, in.History)
 	// ledger 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
 	ledger := in.History
 	settingsChanges := settings{commit: &commit, h: &ledger, at: stamp, seen: map[string]bool{}}
@@ -170,13 +173,13 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 			var b built
 			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
 			added++
-			if b, writeAudit, err = addTransaction(&commit, c, ledger, in.Rates, audit{reasonNew, in.Actor, stamp}, created); err == nil {
+			if b, writeAudit, err = addTransaction(&commit, c, ledger, rates, audit{reasonNew, in.Actor, stamp}, created); err == nil {
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			writeAudit, err = editTransaction(&commit, c, ledger, in.Rates, audit{reasonEdit, in.Actor, stamp})
+			writeAudit, err = editTransaction(&commit, c, ledger, rates, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			writeAudit, err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
@@ -184,7 +187,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 			if err = checkNotDeleted(c.Before); err != nil {
 				break
 			}
-			switch fillEstimate(&commit, c.Before, ledger, in.Rates, audit{reasonFill, in.Actor, stamp}) {
+			switch fillEstimate(&commit, c.Before, ledger, rates, audit{reasonFill, in.Actor, stamp}) {
 			case filledOnHomeAccount:
 				befores = append(befores, c.Before)
 			case leftToFxPass:
@@ -209,7 +212,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 		seen[t.ID] = true
 	}
-	fx := fxPass{commit: &commit, history: ledger, rates: in.Rates, audit: audit{reasonFxCost, in.Actor, stamp}, fills: map[string]bool{}}
+	fx := fxPass{commit: &commit, history: ledger, rates: rates, audit: audit{reasonFxCost, in.Actor, stamp}, fills: map[string]bool{}}
 	for _, f := range fxFills {
 		fx.fills[f.ID] = true
 	}

@@ -1,5 +1,7 @@
 package rules
 
+import "maps"
+
 // 估算金額的補算（GLOSSARY「估算金額」）：記帳時沒有那一天的市場匯率，台幣金額先記 0、匯率是 null。
 // APP 之後取得匯率，用 FillEstimate 補上台幣金額，連同受影響的換匯成本、月彙總和稽核紀錄一起送出。
 // 補算的時機由 APP 決定。
@@ -81,4 +83,36 @@ func fillEstimate(commit *Commit, before StoredTransaction, h History, rates Rat
 		commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "homeAmount", &o, &n))
 	}
 	return filledOnHomeAccount
+}
+
+// withStoredRates 是呼叫方帶的匯率，加上讀到的交易中估算金額用過的市場匯率：分錄標成估算、有原幣金額、有匯率時，
+// 那個匯率就是它交易日的市場匯率。呼叫方沒有帶那一天的匯率時沿用它，呼叫方帶的優先。
+// 補算只帶那一筆交易日的匯率；沒有這一步，換匯成本重算會把同幣別其他已經估算的交易改回 0，修改已經補算的估算（例如只改備註）也會回到還沒補算。
+func withStoredRates(rates Rates, h History) Rates {
+	market := map[string]map[string]float64{}
+	for currency, byDate := range rates.Market {
+		market[currency] = maps.Clone(byDate)
+	}
+	keep := func(txs []StoredTransaction) {
+		for _, t := range txs {
+			for _, p := range t.Postings {
+				if !p.IsEstimate || p.FxRate == nil || p.OrigCurrency == nil || p.OrigAmount == nil {
+					continue
+				}
+				if market[*p.OrigCurrency] == nil {
+					market[*p.OrigCurrency] = map[string]float64{}
+				}
+				if _, ok := market[*p.OrigCurrency][t.Date]; !ok {
+					market[*p.OrigCurrency][t.Date] = *p.FxRate
+				}
+			}
+		}
+	}
+	for _, txs := range h.MonthTransactions {
+		keep(txs)
+	}
+	for _, txs := range h.FxTransactions {
+		keep(txs)
+	}
+	return Rates{Market: market}
 }

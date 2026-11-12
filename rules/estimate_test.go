@@ -215,3 +215,35 @@ func TestFillingATransactionThatIsAlsoEditedIsAnError(t *testing.T) {
 		t.Error("同一筆交易修改又補算時要回傳錯誤")
 	}
 }
+
+// 補算只帶那一筆交易日的匯率。同幣別中更早已經用市場匯率估算的交易，沿用讀到的匯率，不會被改回 0。
+// 6/1 已經依 0.21 估算成 210；補算 7/1 時 Rates 只有 7/1 的匯率。
+func TestFillingKeepsTheRateOfAnEarlierEstimate(t *testing.T) {
+	earlier := storedFxLunch("earlier", "2027-06-01", "cash-jpy", 210, 1000*yen, 0.21, true)
+	pending := storedFxLunch("pending", "2027-07-01", "cash-jpy", 0, 1000*yen, 0, true)
+	for i := range pending.Postings {
+		pending.Postings[i].FxRate = nil
+	}
+	in := withRate(fxInput([]rules.StoredTransaction{earlier, pending}, rules.FillEstimate{Before: pending}), "JPY", "2027-07-01", 0.2134)
+	commit := assemble(t, in)
+	for _, p := range commit.Rows.Postings {
+		if p.TxID == "earlier" {
+			t.Errorf("6/1 的估算成為連帶交易：%+v，要沿用 0.21", p)
+		}
+	}
+	if got := homeOf(t, commit, "pending"); got != 213 {
+		t.Errorf("7/1 的台幣金額是 %d，要 213", got)
+	}
+}
+
+// 修改已經補算的估算（例如只改備註）時，Rates 沒有那一天的匯率，沿用讀到的匯率，不會回到還沒補算。
+func TestEditingAnEstimateWithoutTheRateKeepsTheStoredRate(t *testing.T) {
+	before := storedCardLunch("pay", "2027-12-01", 180*yen, 0.2134)
+	e := cardLunch("2027-12-01", "JPY", 180*yen)
+	e.Note = "一蘭"
+	commit := assemble(t, fxInput([]rules.StoredTransaction{before}, rules.EditTransaction{Before: before, Entry: e}))
+	assertFxPostings(t, commit, "pay", []fxPosting{
+		{subcategory: "lunch", amount: 38, orig: 180 * yen, rate: 0.2134, estimate: true},
+		{account: "esun", amount: -38, orig: -180 * yen, rate: 0.2134, estimate: true},
+	})
+}
