@@ -80,21 +80,32 @@ func TestOperatorBeforeAnyDigitDoesNothing(t *testing.T) {
 	}
 }
 
-func TestACClearsAndBackDeletesTheLastCharacter(t *testing.T) {
+func TestBackDeletesTheLastCharacter(t *testing.T) {
 	if got := typeKeys("8", "7", "+", "back"); got != "87" {
 		t.Errorf("退格後是 %q，要 87", got)
 	}
+}
+
+func TestACClearsTheExpression(t *testing.T) {
 	if got := typeKeys("8", "7", "+", "5", "AC"); got != "" {
 		t.Errorf("AC 後是 %q，要空的", got)
 	}
 }
 
-func TestANumberHasOneDecimalPointAndALeadingDotAddsZero(t *testing.T) {
-	if got := typeKeys(".", "5", ".", "5"); got != "0.55" {
-		t.Errorf("得到 %q", got)
+func TestANumberHasOnlyOneDecimalPoint(t *testing.T) {
+	for want, keys := range map[string][]rules.CalcKey{
+		"5.5":    {"5", ".", "5", "."},
+		"1.5+2.": {"1", ".", "5", "+", "2", ".", "."},
+	} {
+		if got := typeKeys(keys...); got != want {
+			t.Errorf("%v 得到 %q，要 %q", keys, got, want)
+		}
 	}
-	if got := typeKeys("1", ".", "5", "+", "2", ".", "."); got != "1.5+2." {
-		t.Errorf("得到 %q", got)
+}
+
+func TestALeadingDecimalPointAddsZero(t *testing.T) {
+	if got := typeKeys(".", "5"); got != "0.5" {
+		t.Errorf("得到 %q，要 0.5", got)
 	}
 }
 
@@ -120,15 +131,17 @@ func TestANumberHasAtMostNineDigits(t *testing.T) {
 	}
 }
 
-func TestHasOperatorAndDropTrailingOperator(t *testing.T) {
+func TestHasOperatorOnlyWhenTheExpressionHasAnOperator(t *testing.T) {
 	if rules.HasOperator("87") || !rules.HasOperator("8−7") {
 		t.Error("HasOperator 要只在算式有運算符號時是 true")
 	}
-	if got := rules.DropTrailingOperator("87÷"); got != "87" {
-		t.Errorf("去掉結尾的符號後是 %q", got)
-	}
-	if got := rules.DropTrailingOperator("8÷7"); got != "8÷7" {
-		t.Errorf("結尾不是符號時不變，得到 %q", got)
+}
+
+func TestDropTrailingOperatorRemovesOnlyATrailingOperator(t *testing.T) {
+	for expr, want := range map[string]string{"87÷": "87", "8÷7": "8÷7"} {
+		if got := rules.DropTrailingOperator(expr); got != want {
+			t.Errorf("%q 得到 %q，要 %q", expr, got, want)
+		}
 	}
 }
 

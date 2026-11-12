@@ -99,3 +99,33 @@ func TestEditedTransferReplacesPostingsAndAuditsTheChangedAccount(t *testing.T) 
 		"amount":        {`3000`, `5000`},
 	})
 }
+
+// postings.test.ts「快照：寫入後的快照，等於從 D1 讀回後的快照」：讀回的交易照原樣修改時，沒有任何欄位改變。
+func TestStoredTransactionEditedUnchangedHasNoAuditRows(t *testing.T) {
+	cases := []struct {
+		name   string
+		before rules.StoredTransaction
+		entry  rules.Entry
+	}{
+		{"收入", storedSalary(), rules.Income{Date: "2026-11-05", Item: "十月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 30000, Currency: "TWD"}},
+		{"轉帳", storedWithdraw(), rules.Transfer{Date: "2026-11-08", Item: "ATM 提款", FromAccountID: "esun", ToAccountID: "cash", Amount: 3000}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := ledgerHistory()
+			h.MonthTransactions["2026-11"] = []rules.StoredTransaction{c.before}
+			commit, err := rules.AssembleCommit(rules.CommitInput{
+				Changes: []rules.Change{rules.EditTransaction{Before: c.before, Entry: c.entry}},
+				History: h,
+				Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
+				Actor:   "iphone",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := auditOf(t, commit, c.before.ID); len(got) != 0 {
+				t.Errorf("沒改的交易多了變更列 %v：讀回的快照和寫入的快照對不上", got)
+			}
+		})
+	}
+}
