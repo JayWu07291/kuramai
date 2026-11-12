@@ -1,6 +1,9 @@
 {
   "disableClaudeAiConnectors": true,
   "autoMemoryEnabled": false,
+  "permissions": {
+    "allow": ["Bash(gh pr merge --auto --merge)"]
+  },
   "hooks": {
     "PreToolUse": [
       {
