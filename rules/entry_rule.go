@@ -22,6 +22,16 @@ const (
 	CodeInvalidAmount             ErrorCode = "INVALID_AMOUNT"
 	CodeInvalidDate               ErrorCode = "INVALID_DATE"
 	CodeKindChanged               ErrorCode = "KIND_CHANGED"
+	// CodeArchiveInstead：主類別、子類別和付款帳戶不能刪除，不再使用時改用封存。
+	CodeArchiveInstead ErrorCode = "ARCHIVE_INSTEAD"
+	// CodeSystemSubcategory：系統子類別和含有系統子類別的主類別不能封存。
+	CodeSystemSubcategory  ErrorCode = "SYSTEM_SUBCATEGORY"
+	CodeInvalidCategory    ErrorCode = "INVALID_CATEGORY"
+	CodeCurrencyChanged    ErrorCode = "CURRENCY_CHANGED"
+	CodeLastPaymentAccount ErrorCode = "LAST_PAYMENT_ACCOUNT"
+	// CodeDuplicateName：同一種的付款帳戶、主類別、子類別或標籤不能同名（包含封存的），畫面上才分得出來。
+	CodeDuplicateName ErrorCode = "DUPLICATE_NAME"
+	CodeInvalidName   ErrorCode = "INVALID_NAME"
 	// CodeNotSupportedYet：規則允許，但規則套件還沒移植這種交易的計算（外幣由 #162、#163 加入）。
 	CodeNotSupportedYet ErrorCode = "NOT_SUPPORTED_YET"
 )
