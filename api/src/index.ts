@@ -7,7 +7,7 @@ import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
 import { readMonthlySummary } from "./monthly-summary";
 import { listBalances, listCategories, listMerchants, listPaymentAccounts, listTags } from "./settings";
-import { listTransactionsOfMonth, parseMonth } from "./transactions";
+import { listFxTransactions, listTransactionsOfMonth, parseForeignCurrency, parseMonth } from "./transactions";
 import { parseCommit } from "./validation";
 
 const app = new Hono<{ Bindings: Bindings }>()
@@ -15,6 +15,7 @@ const app = new Hono<{ Bindings: Bindings }>()
   // 每個 API 都要通過 Access 登入驗證，找不到的路徑也一樣。
   .use(requireAccess)
   .get("/transactions", async (c) => c.json(await listTransactionsOfMonth(c.env.DB, parseMonth(c.req.query("month")))))
+  .get("/fx-transactions", async (c) => c.json(await listFxTransactions(c.env.DB, parseForeignCurrency(c.req.query("currency")))))
   .get("/monthly-summary", async (c) => c.json(await readMonthlySummary(c.env.DB, parseMonth(c.req.query("month")))))
   .get("/payment-accounts", async (c) => c.json(await listPaymentAccounts(c.env.DB)))
   .get("/categories", async (c) => c.json(await listCategories(c.env.DB)))
