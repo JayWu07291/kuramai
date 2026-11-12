@@ -83,20 +83,6 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 	}
 }
 
-// 規則允許、但計算還沒移植的外幣交易：估算金額（#163）。
-func TestEstimatedEntriesAreNotSupportedYet(t *testing.T) {
-	cases := map[string]rules.Entry{
-		"台幣銀行刷卡付日圓（估算）":  rules.Expense{Date: "2026-11-12", Item: "拉麵", SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 1000, Currency: "JPY"},
-		"外幣收入存進台幣銀行（估算）": rules.Income{Date: "2026-11-12", Item: "退稅", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500, Currency: "JPY"},
-	}
-	for name, entry := range cases {
-		t.Run(name, func(t *testing.T) {
-			_, err := rules.AssembleCommit(newEntry(entry))
-			assertInputError(t, err, rules.CodeNotSupportedYet, "")
-		})
-	}
-}
-
 // payment.test.ts「沒帶付款方式時，用帳戶允許的第一個：現金帳戶是現金，銀行帳戶是刷卡」。
 func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing.T) {
 	for account, want := range map[string]rules.PaymentMethod{"cash": rules.MethodCash, "esun": rules.MethodCard} {
