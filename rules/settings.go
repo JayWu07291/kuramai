@@ -2,7 +2,9 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // 帳戶、主類別、子類別、標籤、品項偏好的規則，從 worker/src/payment-accounts.ts、categories.ts、tags.ts、suggestions.ts 移植。
@@ -160,13 +162,23 @@ func (s *settings) savePaymentAccount(a PaymentAccount) error {
 		return err
 	}
 	var err error
-	if a.Name, err = nameOf(a.Name, "付款帳戶"); err != nil {
+	if a.Name, err = nameOf(a.Name, "付款帳戶", 30); err != nil {
+		return err
+	}
+	if !slices.Contains(Currencies, a.Currency) {
+		return inputError(CodeUnsupportedCurrency, "不支援這個幣別")
+	}
+	if err := checkIcon(a.Icon); err != nil {
 		return err
 	}
 	current, exists := find(s.h.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == a.ID })
 	// 外幣帳戶的換匯成本和分錄的原幣金額都依建立時的幣別記，改了幣別舊分錄就錯了。
 	if exists && current.Currency != a.Currency {
 		return inputError(CodeCurrencyChanged, "付款帳戶的幣別建立後不能修改")
+	}
+	// 現金帳戶只能用現金付款，銀行帳戶只能刷卡、轉帳或電子支付：互換後舊交易的付款方式就不合規則。
+	if exists && current.IsCash != a.IsCash {
+		return inputError(CodeCashChanged, "現金帳戶和銀行帳戶建立後不能互換")
 	}
 	if _, dup := find(s.h.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && x.Name == a.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的付款帳戶", a.Name))
@@ -190,7 +202,10 @@ func (s *settings) saveCategory(c Category) error {
 		return err
 	}
 	var err error
-	if c.Name, err = nameOf(c.Name, "主類別"); err != nil {
+	if c.Name, err = nameOf(c.Name, "主類別", 12); err != nil {
+		return err
+	}
+	if c.Color, err = lookOf(c.Icon, c.Color); err != nil {
 		return err
 	}
 	if c.Kind != KindExpense && c.Kind != KindIncome {
@@ -222,7 +237,10 @@ func (s *settings) saveSubcategory(sub Subcategory) error {
 		return err
 	}
 	var err error
-	if sub.Name, err = nameOf(sub.Name, "子類別"); err != nil {
+	if sub.Name, err = nameOf(sub.Name, "子類別", 12); err != nil {
+		return err
+	}
+	if sub.Color, err = lookOf(sub.Icon, sub.Color); err != nil {
 		return err
 	}
 	category, ok := find(s.h.Categories, func(c Category) bool { return c.ID == sub.CategoryID })
@@ -241,6 +259,10 @@ func (s *settings) saveSubcategory(sub Subcategory) error {
 	if sub.IsSystem && sub.Archived {
 		return inputError(CodeSystemSubcategory, sub.Name+"是系統子類別，不能封存")
 	}
+	// 封存的主類別底下的子類別也算封存，所以系統子類別不能搬進去。
+	if sub.IsSystem && category.Archived {
+		return inputError(CodeSystemSubcategory, sub.Name+"是系統子類別，不能放在封存的主類別底下")
+	}
 	// 記帳頁的圖示格不分主類別，同種類的子類別同名就分不出來（包含封存的）。
 	if _, dup := find(s.h.Subcategories, func(x Subcategory) bool { return x.ID != sub.ID && x.Kind == sub.Kind && x.Name == sub.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的%s子類別", sub.Name, kindLabel(sub.Kind)))
@@ -258,7 +280,7 @@ func (s *settings) saveTag(t Tag) error {
 		return err
 	}
 	var err error
-	if t.Name, err = nameOf(t.Name, "標籤"); err != nil {
+	if t.Name, err = nameOf(t.Name, "標籤", 30); err != nil {
 		return err
 	}
 	if _, dup := find(s.h.Tags, func(x Tag) bool { return x.ID != t.ID && x.Name == t.Name }); dup {
@@ -272,7 +294,7 @@ func (s *settings) saveTag(t Tag) error {
 func (s *settings) saveItemPreference(p SaveItemPreference) error {
 	// 品項偏好依（子類別, 品項）認出品項，品項和交易的品項一樣去掉前後空白。
 	var err error
-	if p.Item, err = nameOf(p.Item, "品項"); err != nil {
+	if p.Item, err = nameOf(p.Item, "品項", 0); err != nil {
 		return err
 	}
 	if err := s.once("item_preferences", p.SubcategoryID+"\x00"+p.Item); err != nil {
@@ -338,11 +360,23 @@ func kindLabel(k Kind) string {
 	return "支出"
 }
 
-// nameOf 去掉名稱前後的空白；剩下空字串時回傳 CodeInvalidName。what 是名稱屬於什麼，用在訊息中。
-func nameOf(name, what string) (string, error) {
+// nameOf 去掉名稱前後的空白；剩下空字串或超過 limit 個字時回傳 CodeInvalidName。limit 是 0 表示沒有上限。
+// what 是名稱屬於什麼，用在訊息中。上限沿用舊 Worker：記帳頁的格子和按鈕放得下的長度。
+func nameOf(name, what string, limit int) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", inputError(CodeInvalidName, what+"的名稱不能是空的")
 	}
+	if limit > 0 && utf8.RuneCountInString(name) > limit {
+		return "", inputError(CodeInvalidName, fmt.Sprintf("%s的名稱最多 %d 個字", what, limit))
+	}
 	return name, nil
+}
+
+// lookOf 檢查主類別或子類別的圖示和顏色，回傳存進列的顏色。
+func lookOf(icon, color string) (string, error) {
+	if err := checkIcon(icon); err != nil {
+		return "", err
+	}
+	return colorOf(color)
 }

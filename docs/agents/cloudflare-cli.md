@@ -30,7 +30,7 @@ Which tool drives which Worker, how each one deploys, how to roll back, and what
 ### Local run
 
 1. `pnpm api:db:migrate:local`: applies `api/migrations` to the local D1.
-2. `pnpm api:db:seed:local`: writes the minimal rows that let `api-examples/commit-request.json` go through (ledger version 7, account `cash`, subcategory `lunch`). It is a second migrations directory, `api/dev-seed`, tracked in its own table `d1_dev_seed`. #168 replaces it with the real seed and reset command.
+2. `pnpm api:db:seed:local`: writes the minimal rows that let `api-examples/commit-request.json` go through (ledger version 7, account `cash`; subcategory `lunch` comes from the default categories in `api/migrations/0005_default_categories.sql`). It is a second migrations directory, `api/dev-seed`, tracked in its own table `d1_dev_seed`. #168 replaces it with the real seed and reset command. A local D1 seeded before #160 fails migration 0005 (`food` already exists): delete `api/.wrangler/state` and run steps 1 and 2 again.
 3. `api/.dev.vars` (git-ignored) with `ACCESS_DEV_BYPASS=true`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ACCESS_ALLOWED_EMAILS` set to any non-empty value.
 4. `pnpm api:dev`, then `curl -X POST -H 'Content-Type: application/json' --data @api-examples/commit-request.json http://localhost:8787/api/commit` returns `{"ledgerVersion":8}`.
 

@@ -148,3 +148,12 @@ func TestCategoryKindIsExpenseOrIncome(t *testing.T) {
 	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "move", Kind: rules.KindTransfer, Name: "轉帳"}}))
 	assertInputError(t, err, rules.CodeInvalidCategory, "主類別的種類只有支出（expense）和收入（income）")
 }
+
+func TestSystemSubcategoryCannotMoveIntoArchivedCategory(t *testing.T) {
+	archivedFood := catFood
+	archivedFood.Archived = true
+	moved := subFxGain
+	moved.CategoryID = "food"
+	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: archivedFood}, rules.SaveSubcategory{Subcategory: moved}))
+	assertInputError(t, err, rules.CodeSystemSubcategory, "匯兌損益是系統子類別，不能放在封存的主類別底下")
+}
