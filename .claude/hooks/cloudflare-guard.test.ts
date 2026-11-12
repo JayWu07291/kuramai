@@ -116,6 +116,20 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("node scripts/deploy.ts kuramai-test")).toBe("allow");
   });
 
+  it("放行重設測試 D1 的 pnpm api:db:reset:test", () => {
+    expect(bash("pnpm api:db:reset:test")).toBe("allow");
+    expect(bash("pnpm run api:db:reset:test")).toBe("allow");
+    expect(bash("pnpm api:db:reset:test && pnpm deploy:prod")).toBe("ask");
+  });
+
+  it("直接用 node 執行重設腳本時照環境判斷，本機交給一般的權限規則", () => {
+    expect(bash("node scripts/reset-db.ts kuramai-test")).toBe("allow");
+    expect(bash("node scripts/reset-db.ts kuramai")).toBe("ask");
+    expect(bash("node scripts/reset-db.ts")).toBe("ask");
+    expect(bash("node scripts/reset-db.ts local")).toBeUndefined();
+    expect(bash("pnpm api:db:reset:local")).toBeUndefined();
+  });
+
   it("包在子 shell 或 bash -c 裡的指令也要判斷", () => {
     expect(bash("echo $(cf deploy --mode kuramai)")).toBe("ask");
     expect(bash("(cf deploy --mode kuramai)")).toBe("ask");

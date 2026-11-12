@@ -1,10 +1,5 @@
 import { bindings, defineConfig } from "cf/config";
-import { ENVIRONMENTS, isEnvironmentName } from "./environments.ts";
-
-/**
- * 本機 D1 的 ID：`cf d1 migrations apply --local` 只收 UUID 格式的 ID，`cf dev` 依這個 ID 找本機的資料庫。
- */
-const LOCAL_D1_ID = "6b0c64a0-3f4e-4c2a-9a51-7d3e2f8b1c90";
+import { ENVIRONMENTS, LOCAL_D1_ID, isEnvironmentName } from "./environments.ts";
 
 /** 只在本機用的 mode：`cf dev` 和本機 D1 的 script 用 `development`（不能叫 `local`：`cf` 保留給 `.env.local`），Vitest 用自己的 `test`。 */
 const LOCAL_MODES = new Set(["development", "test"]);
