@@ -67,16 +67,20 @@ export type CommitRequest = {
  */
 export async function writeCommit(db: D1Database, commit: CommitRequest): Promise<number> {
   const { transactions, postings, audit_log, monthly_summary } = commit.rows;
-  // validation.ts 保證每筆交易列都有對應的目標交易。
+  // validation.ts 保證每筆目標交易都有交易列。不在 targets 的交易列是連帶交易。
   const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
   const edited = commit.targets.filter((t): t is { txId: string; version: number } => t.version !== null);
+  const cascaded = transactions.filter((t) => !versionOf.has(t.id)).map((t) => t.id);
+  const targetRows = transactions.filter((t) => versionOf.has(t.id));
   const txIdsWithNewPostings = [...new Set(postings.map((p) => p.tx_id))];
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
     ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
+    // 連帶交易只換分錄：交易列的欄位和版本都不改，只確認它存在、沒有刪除。
+    ...cascaded.map((txId) => guardCascaded(db, txId)),
     // 帳戶、分類、標籤、品項偏好、店家先寫：同一次送出的交易、分錄和月彙總可能用到新增的店家、付款帳戶或子類別（外鍵）。
     ...upsertSettings(db, commit.rows),
-    ...transactions.map((t) => (versionOf.get(t.id) === null ? insertTransaction(db, t) : updateTarget(db, t))),
+    ...targetRows.map((t) => (versionOf.get(t.id) === null ? insertTransaction(db, t) : updateTarget(db, t))),
     // 分錄依交易整組取代：先刪掉這些交易的舊分錄，再寫入送來的。
     ...txIdsWithNewPostings.map((txId) => db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId)),
     ...postings.map((p) => insertPosting(db, p)),
@@ -100,6 +104,12 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
     const found = new Map(current.transactions.map((t) => [t.id, t.version]));
     const wrong = edited.find((t) => found.get(t.txId) !== t.version);
     if (wrong) throw validationError(`targets 中交易 ${wrong.txId} 的 version 和 D1 不同，或交易不存在`);
+    // 帳本版本號一致，連帶交易卻不存在或已刪除：APP 不是依這個帳本版本號讀到的外幣交易算的。
+    if (cascaded.length > 0) {
+      const live = new Set((await readTransactions(db, cascaded)).transactions.filter((t) => !t.deleted_at).map((t) => t.id));
+      const missing = cascaded.find((id) => !live.has(id));
+      if (missing) throw validationError(`連帶交易 ${missing} 不存在或已刪除`);
+    }
     // 外鍵、UNIQUE、NOT NULL 不符是送來的資料有問題，不是伺服器的錯。
     if (err instanceof Error && err.message.includes("SQLITE_CONSTRAINT")) {
       throw validationError(`資料不符合資料表的限制：${err.message}`);
@@ -143,8 +153,12 @@ const insertTransaction = (db: D1Database, t: TransactionRow) =>
     )
     .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id);
 
+/** 連帶交易不存在或已刪除時讓 batch 失敗。 */
+const guardCascaded = (db: D1Database, txId: string) =>
+  db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM transactions WHERE id = ?1 AND deleted_at IS NULL) THEN 1 ELSE ${FAIL} END`).bind(txId);
+
 // 修改或刪除的目標交易覆寫原本那列，版本加 1。刪除是軟刪除：deleted_at 有值，列留著。
-// 連帶交易（版本不變）由 #162 加入。
+// 連帶交易不寫交易列，版本不變（見 guardCascaded）。
 const updateTarget = (db: D1Database, t: TransactionRow) =>
   db
     .prepare(

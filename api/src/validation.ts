@@ -166,15 +166,16 @@ export function parseCommit(body: unknown): CommitRequest {
     if (!Object.hasOwn(TABLES, table)) throw validationError(`rows 有不認得的資料表 ${table}`);
   }
   const transactions = parseList<TransactionRow>(rows.transactions ?? [], TRANSACTION, "rows.transactions");
-  // 目前每筆交易列都是目標交易（新增、修改或刪除），兩邊要一一對應。連帶交易（不是目標的交易列）由 #162 加入。
+  // 每筆目標交易（新增、修改或刪除）都有交易列。不在 targets 的交易列是連帶交易（ADR-0008）：
+  // 只有換匯成本重算改了它的分錄，它已經存在、沒有刪除，版本不變。
   const targetIds = new Set(targets.map((t) => t.txId));
   const rowIds = new Set(transactions.map((t) => t.id));
   if (targetIds.size !== targets.length || rowIds.size !== transactions.length) {
     throw validationError("targets 和 rows.transactions 的交易不能重複");
   }
-  if (targetIds.size !== rowIds.size || [...rowIds].some((id) => !targetIds.has(id))) {
-    throw validationError("rows.transactions 的每筆交易都要是 targets 中的目標交易，反之亦然");
-  }
+  if ([...targetIds].some((id) => !rowIds.has(id))) throw validationError("targets 中的每筆目標交易都要有 rows.transactions 的交易列");
+  const deletedCascade = transactions.find((t) => !targetIds.has(t.id) && t.deleted_at !== null);
+  if (deletedCascade) throw validationError(`連帶交易 ${deletedCascade.id} 不能刪除：刪除要放進 targets`);
   const postings = parseList<PostingRow>(rows.postings ?? [], POSTING, "rows.postings");
   // 分錄依 tx_id 整組取代，所以只能指向這次送出的交易：指向別的交易，等於不比對版本就改掉它。
   const stray = postings.find((p) => !rowIds.has(p.tx_id));

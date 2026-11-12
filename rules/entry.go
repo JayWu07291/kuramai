@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 )
@@ -59,8 +60,11 @@ type Expense struct {
 	PaymentAccountID string
 	// PaymentMethod 是空字串時，用付款帳戶允許的第一個付款方式（FitMethod）。
 	PaymentMethod PaymentMethod
-	Amount        int64 // 原幣金額，正數
-	Currency      string
+	// Amount 是原幣金額，正數。台幣是元，外幣是百分之一單位（50,000 日圓是 5,000,000）。
+	Amount   int64
+	Currency string
+	// HomeAmount 是從台幣銀行帳戶用電子支付付外幣時，App 顯示的實際台幣金額（GLOSSARY「電子支付」）。其他支出是 0。
+	HomeAmount int64
 }
 
 // Income 是一筆收入的內容。收入沒有付款方式。PaymentAccountID 是存入帳戶。
@@ -76,7 +80,8 @@ type Income struct {
 }
 
 // Transfer 是一筆轉帳的內容：錢在使用者自己的兩個付款帳戶之間移動。沒有子類別、付款方式和幣別：
-// 金額的幣別是轉出和轉入帳戶的幣別。
+// Amount 的幣別是轉出帳戶的幣別。兩個帳戶幣別不同時是兌換（GLOSSARY「兌換」），ToAmount 是換到的金額，
+// 幣別是轉入帳戶的幣別；幣別相同時 ToAmount 是 0。外幣金額是百分之一單位。
 type Transfer struct {
 	Date string
 	Item string
@@ -86,6 +91,7 @@ type Transfer struct {
 	FromAccountID string
 	ToAccountID   string
 	Amount        int64
+	ToAmount      int64
 }
 
 func (Expense) entry()  {}
@@ -193,10 +199,11 @@ func (u usable) checkSubcategory(kind Kind, id string) (Subcategory, error) {
 	return Subcategory{}, inputError(CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
-// categorized 是支出或收入檢查過的付款帳戶和子類別。
+// categorized 是支出或收入檢查過的付款帳戶和子類別，和台幣金額怎麼來。
 type categorized struct {
 	account     PaymentAccount
 	subcategory Subcategory
+	mode        EntryMode
 }
 
 // itemOf 是存進交易的品項：去掉前後空白，沒填時用子類別名（GLOSSARY「品項」）。
@@ -227,11 +234,21 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 	if err != nil {
 		return categorized{}, err
 	}
-	// 外幣支出和收入要換匯成本或估算金額才算得出台幣，那些計算由 #162、#163 移植。
-	if rule.Mode != ModeHome {
-		return categorized{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣交易，這筆是 %s", rule.Mode))
+	// 估算金額的計算和補算由 #163 移植。
+	if rule.Mode == ModeEstimate {
+		return categorized{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前還不支援估算金額，這筆是 %s", rule.Mode))
 	}
-	return categorized{account, subcategory}, nil
+	return categorized{account, subcategory, rule.Mode}, nil
+}
+
+// atFxCost 把一組原幣的分錄（Amount 是帶正負號的原幣金額）改成依換匯成本計算的分錄：
+// 原幣金額移到 OrigAmount，台幣金額先記 0，由換匯成本重算填入（fx.go）。
+func atFxCost(currency string, postings []PostingRow) []PostingRow {
+	for i := range postings {
+		orig := postings[i].Amount
+		postings[i].Amount, postings[i].OrigCurrency, postings[i].OrigAmount = 0, &currency, &orig
+	}
+	return postings
 }
 
 func buildExpense(e Expense, h usable) (built, error) {
@@ -239,9 +256,32 @@ func buildExpense(e Expense, h usable) (built, error) {
 	if err != nil {
 		return built{}, err
 	}
+	paid := c.mode == ModePaid
+	if paid && e.HomeAmount <= 0 {
+		return built{}, inputError(CodeInvalidHomeAmount, "用電子支付付外幣時要帶 App 顯示的實際台幣金額")
+	}
+	if !paid && e.HomeAmount != 0 {
+		return built{}, inputError(CodeInvalidHomeAmount, "只有從台幣銀行帳戶用電子支付付外幣時才帶實際台幣金額")
+	}
 	e.Item, e.Note = c.itemOf(e.Item), strings.TrimSpace(e.Note)
 	e.PaymentMethod = FitMethod(c.account.IsCash, e.PaymentMethod)
 	method := e.PaymentMethod
+	// 子類別 +金額、付款帳戶 −金額，加總為 0。
+	postings := []PostingRow{
+		{SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
+		{PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
+	}
+	switch c.mode {
+	case ModeFxCost:
+		postings = atFxCost(e.Currency, postings)
+	case ModePaid:
+		// GLOSSARY「電子支付」：照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣；只有子類別那邊記原幣金額。
+		rate := rateOf(e.HomeAmount, e.Amount)
+		postings = []PostingRow{
+			{SubcategoryID: &e.SubcategoryID, Amount: e.HomeAmount, OrigCurrency: &e.Currency, OrigAmount: &e.Amount, FxRate: &rate},
+			{PaymentAccountID: &e.PaymentAccountID, Amount: -e.HomeAmount},
+		}
+	}
 	return built{
 		kind:     KindExpense,
 		date:     e.Date,
@@ -250,11 +290,7 @@ func buildExpense(e Expense, h usable) (built, error) {
 		last:     Prefill{SubcategoryID: e.SubcategoryID, PaymentAccountID: e.PaymentAccountID, Item: e.Item},
 		note:     optional(e.Note),
 		method:   &method,
-		// 子類別 +金額、付款帳戶 −金額，加總為 0。
-		postings: []PostingRow{
-			{SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
-			{PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
-		},
+		postings: postings,
 		snapshot: expenseSnapshot(e),
 	}, nil
 }
@@ -265,6 +301,15 @@ func buildIncome(e Income, h usable) (built, error) {
 		return built{}, err
 	}
 	e.Item, e.Note = c.itemOf(e.Item), strings.TrimSpace(e.Note)
+	// 存入帳戶 +金額、收入子類別 −金額，加總為 0。
+	postings := []PostingRow{
+		{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount},
+		{SubcategoryID: &e.SubcategoryID, Amount: -e.Amount},
+	}
+	if c.mode == ModeFxCost {
+		// 外幣收入（退稅、利息）用當下的換匯成本換算，換匯成本不變（ADR-0007）。
+		postings = atFxCost(e.Currency, postings)
+	}
 	return built{
 		kind:     KindIncome,
 		date:     e.Date,
@@ -272,11 +317,7 @@ func buildIncome(e Income, h usable) (built, error) {
 		merchant: optional(e.MerchantID),
 		last:     Prefill{SubcategoryID: e.SubcategoryID, PaymentAccountID: e.PaymentAccountID, Item: e.Item},
 		note:     optional(e.Note),
-		// 存入帳戶 +金額、收入子類別 −金額，加總為 0。
-		postings: []PostingRow{
-			{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount},
-			{SubcategoryID: &e.SubcategoryID, Amount: -e.Amount},
-		},
+		postings: postings,
 		snapshot: incomeSnapshot(e),
 	}, nil
 }
@@ -302,27 +343,51 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 	if err != nil {
 		return built{}, err
 	}
-	// 同幣別外幣帳戶之間的轉帳和兌換由 #162 移植。
-	if rule.Mode != ModeTransfer {
-		return built{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣帳戶之間的轉帳，這筆是 %s", rule.Mode))
+	if rule.Mode != ModeExchange && e.ToAmount != 0 {
+		return built{}, inputError(CodeInvalidToAmount, "幣別相同的轉帳沒有換到的金額")
+	}
+	if rule.Mode == ModeExchange && e.ToAmount <= 0 {
+		return built{}, inputError(CodeInvalidToAmount, fmt.Sprintf("轉出帳戶是 %s、轉入帳戶是 %s，兌換要帶換到的金額", from.Currency, to.Currency))
 	}
 	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
+	// 轉入帳戶 +金額、轉出帳戶 −金額，加總為 0。兩邊都是付款帳戶，不碰子類別。
+	postings := []PostingRow{
+		{PaymentAccountID: &e.ToAccountID, Amount: e.Amount},
+		{PaymentAccountID: &e.FromAccountID, Amount: -e.Amount},
+	}
+	switch {
+	case rule.Mode == ModeMoved:
+		// 同幣別外幣帳戶之間：金額是原幣，台幣金額依當下的換匯成本換算，換匯成本不變（ADR-0007）。
+		postings = atFxCost(from.Currency, postings)
+	case rule.Mode == ModeExchange && from.Currency == HomeCurrency:
+		// GLOSSARY「兌換」：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，原幣金額記換到的外幣。這筆是換匯成本的來源。
+		rate := rateOf(e.Amount, e.ToAmount)
+		postings[0].OrigCurrency, postings[0].OrigAmount, postings[0].FxRate = &to.Currency, &e.ToAmount, &rate
+	case rule.Mode == ModeExchange:
+		// 外幣換回台幣（ADR-0006）：台幣帳戶 +實收台幣，外幣帳戶依換匯成本扣，差額記在系統子類別「匯兌損益」，計入月支出。
+		if _, ok := find(h.Subcategories, func(s Subcategory) bool { return s.ID == FxGainLossID }); !ok {
+			return built{}, fmt.Errorf("找不到系統子類別「匯兌損益」（%s）", FxGainLossID)
+		}
+		gainLoss, orig := FxGainLossID, -e.Amount
+		postings = []PostingRow{
+			{PaymentAccountID: &e.ToAccountID, Amount: e.ToAmount},
+			{PaymentAccountID: &e.FromAccountID, OrigCurrency: &from.Currency, OrigAmount: &orig},
+			{SubcategoryID: &gainLoss, Amount: -e.ToAmount},
+		}
+	}
 	return built{
-		kind: KindTransfer,
-		date: e.Date,
-		item: e.Item,
-		note: optional(e.Note),
-		// 轉入帳戶 +金額、轉出帳戶 −金額，加總為 0。兩邊都是付款帳戶，不碰子類別。
-		postings: []PostingRow{
-			{PaymentAccountID: &e.ToAccountID, Amount: e.Amount},
-			{PaymentAccountID: &e.FromAccountID, Amount: -e.Amount},
-		},
+		kind:     KindTransfer,
+		date:     e.Date,
+		item:     e.Item,
+		note:     optional(e.Note),
+		postings: postings,
 		snapshot: transferSnapshot(e),
 	}, nil
 }
 
+// transferSnapshot：換到的金額（toAmount）只有兌換有，沒有時不放進快照。
 func transferSnapshot(e Transfer) snapshot {
-	return snapshot{
+	s := snapshot{
 		"kind":          KindTransfer,
 		"date":          e.Date,
 		"item":          e.Item,
@@ -331,6 +396,26 @@ func transferSnapshot(e Transfer) snapshot {
 		"toAccountId":   e.ToAccountID,
 		"amount":        e.Amount,
 	}
+	if e.ToAmount != 0 {
+		s["toAmount"] = e.ToAmount
+	}
+	return s
+}
+
+// finalSnapshot 是換匯成本重算後，目標交易 txID 的快照。外幣的支出和收入另外記台幣金額（homeAmount），
+// 取自送出的子類別分錄，和從讀到的交易還原的快照（StoredTransaction.snapshot）相同。
+func (b built) finalSnapshot(commit Commit, txID string) snapshot {
+	if b.kind == KindTransfer {
+		return b.snapshot
+	}
+	for _, p := range commit.Rows.Postings {
+		if p.TxID == txID && p.SubcategoryID != nil && p.OrigCurrency != nil {
+			s := maps.Clone(b.snapshot)
+			s["homeAmount"] = abs(p.Amount)
+			return s
+		}
+	}
+	return b.snapshot
 }
 
 func expenseSnapshot(e Expense) snapshot {

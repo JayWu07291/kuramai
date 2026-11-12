@@ -55,10 +55,19 @@ type History struct {
 	Tags []Tag
 	// Merchants 是全部的店家。
 	Merchants []Merchant
+	// FxTransactions 是幣別 → 記在這個幣別外幣帳戶上、沒有刪除的全部交易，每筆帶全部分錄：
+	// 依幣別讀外幣交易（api-examples/fx-transactions-200.json）讀到的。換匯成本從這個幣別的第一筆開始重算（ADR-0007）。
+	// 目標交易送出前或送出後記在外幣帳戶上時，缺少那個幣別，AssembleCommit 回傳錯誤。
+	// 重算後結果變了的交易（連帶交易）的交易日所在的月份，也要在 MonthTransactions 中。
+	FxTransactions map[string][]StoredTransaction
 }
 
-// Rates 是呼叫方取得的匯率。台幣支出用不到；之後的規則需要時再加欄位。
-type Rates struct{}
+// Rates 是呼叫方取得的匯率。
+type Rates struct {
+	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。外幣帳戶沒有換匯成本或原幣餘額不夠時，
+	// 改用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（#163）補上。
+	Market map[string]map[string]float64
+}
 
 // CommitInput 是送出的組裝的輸入。
 type CommitInput struct {
@@ -102,7 +111,8 @@ type Rows struct {
 }
 
 // TransactionRow 是 transactions 表的一列：新增的目標交易是新的一列，修改和刪除的目標交易覆寫原本那列。
-// 交易的版本不在這裡：版本由 Worker 依 targets 決定。
+// 連帶交易（不在 targets，只有換匯成本重算改了它的分錄）的交易列照讀到的內容送出。
+// 交易的版本不在這裡：版本由 Worker 依 targets 決定，連帶交易的版本不變。
 type TransactionRow struct {
 	ID            string         `json:"id"`
 	Kind          string         `json:"kind"`
@@ -119,6 +129,7 @@ type TransactionRow struct {
 // PostingRow 是 postings 表的一列。同一筆交易的分錄由 Worker 依 tx_id 整組取代。
 // PaymentAccountID 和 SubcategoryID 剛好一個有值：分錄記在付款帳戶或子類別上。
 // Amount 是整數台幣元。外幣欄位（OrigCurrency、OrigAmount、FxRate）在台幣分錄是 null。
+// OrigAmount 是百分之一單位的原幣金額，FxRate 是交易當時 1 單位外幣的台幣：換匯成本、市場匯率，或電子支付的台幣 ÷ 原幣。
 type PostingRow struct {
 	TxID             string   `json:"tx_id"`
 	PaymentAccountID *string  `json:"payment_account_id"`
@@ -143,26 +154,37 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	settingsChanges := settings{commit: &commit, h: &ledger, at: stamp, seen: map[string]bool{}}
 	// befores 是修改和刪除的目標交易讀取時的內容：它們的分錄所在的格也受影響。
 	var befores []StoredTransaction
+	// audits 寫目標交易的稽核紀錄，換匯成本重算後才執行：外幣交易的台幣金額（homeAmount）要等重算才知道。
+	var audits []func()
+	// added 是目前為止新增的交易數。同一次送出的新交易，建立時間依修改的順序各晚 1 秒：
+	// 換匯成本同一天依建立時間排序，一起送出的新交易（例如離線時先換匯再付款）才照記的順序算，之後讀回重算時也一樣。
+	added := 0
 	for _, c := range in.Changes {
 		var err error
+		var writeAudit func()
 		switch c := c.(type) {
 		case NewTransaction:
 			var b built
-			if b, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp}); err == nil {
+			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
+			added++
+			if b, writeAudit, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp}, created); err == nil {
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
+			writeAudit, err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
-			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
+			writeAudit, err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
 		default:
 			err = settingsChanges.apply(c)
 		}
 		if err != nil {
 			return Commit{}, err
+		}
+		if writeAudit != nil {
+			audits = append(audits, writeAudit)
 		}
 	}
 	commit.Rows.Merchants = settingsChanges.merchantRows()
@@ -174,6 +196,19 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 		seen[t.TxID] = true
 	}
+	fx := fxPass{commit: &commit, history: ledger, rates: in.Rates, audit: audit{reasonFxCost, in.Actor, stamp}}
+	cascades, err := fx.run(befores)
+	if err != nil {
+		return Commit{}, err
+	}
+	for _, writeAudit := range audits {
+		writeAudit()
+	}
+	// 連帶交易讀取時的分錄所在的格也受影響，和修改的目標交易相同。
+	for _, c := range cascades {
+		fx.add(c)
+		befores = append(befores, c.before)
+	}
 	summary, err := monthlySummary(commit, befores, ledger)
 	if err != nil {
 		return Commit{}, err
@@ -182,48 +217,52 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	return commit, nil
 }
 
-func addTransaction(commit *Commit, c NewTransaction, h History, a audit) (built, error) {
+// addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 AssembleCommit 的 audits）。
+// created 是它的建立時間，也是修改時間。
+func addTransaction(commit *Commit, c NewTransaction, h History, a audit, created string) (built, func(), error) {
 	b, err := build(c.Entry, h, nil)
 	if err != nil {
-		return built{}, err
+		return built{}, nil, err
 	}
 	commit.Targets = append(commit.Targets, Target{TxID: c.TxID, Version: nil})
-	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, a.at, a.at))
+	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, created, created))
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(c.TxID)...)
-	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(c.TxID, nil, b.snapshot, a)...)
-	return b, nil
+	return b, func() {
+		commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(c.TxID, nil, b.finalSnapshot(*commit, c.TxID), a)...)
+	}, nil
 }
 
-func editTransaction(commit *Commit, c EditTransaction, h History, a audit) error {
+func editTransaction(commit *Commit, c EditTransaction, h History, a audit) (func(), error) {
 	before := c.Before
 	if err := checkNotDeleted(before); err != nil {
-		return err
+		return nil, err
 	}
 	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
 	_, toTransfer := c.Entry.(Transfer)
 	if (Kind(before.Kind) == KindTransfer) != toTransfer {
-		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+		return nil, inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
 	b, err := build(c.Entry, h, keptOf(before))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	old, err := before.snapshot()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(before.ID, before.CreatedAt, a.at))
 	// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
-	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, b.snapshot, a)...)
-	return nil
+	return func() {
+		commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, b.finalSnapshot(*commit, before.ID), a)...)
+	}, nil
 }
 
 // deleteTransaction 軟刪除一筆交易：交易列照舊，只填 deleted_at。分錄不送，留在 D1，讀取時依 deleted_at 排除。
-func deleteTransaction(commit *Commit, before StoredTransaction, a audit) error {
+func deleteTransaction(commit *Commit, before StoredTransaction, a audit) (func(), error) {
 	if err := checkNotDeleted(before); err != nil {
-		return err
+		return nil, err
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{
@@ -240,8 +279,9 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) error 
 	})
 	// 刪除只記一列：deletedAt 從沒有值變成刪除的時間。
 	deletedAt := jsonOf(a.at)
-	commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "deletedAt", nil, &deletedAt))
-	return nil
+	return func() {
+		commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "deletedAt", nil, &deletedAt))
+	}, nil
 }
 
 // checkNotDeleted 擋下已刪除的交易：已刪除的交易不能再修改或刪除。
