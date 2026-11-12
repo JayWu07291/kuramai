@@ -40,4 +40,4 @@ The **old seams** test the old code and stay until the switch to the new APPs, t
 - **Old Worker HTTP API**: `worker/test/*.test.ts`, requests through `SELF.fetch` against a real local D1 with `worker/migrations`, the FX source and the Access verifier faked.
 - **PWA sync module**: `web/src/sync/sync.test.ts` and the other `web/src/*.test.ts`, with `fake-indexeddb`.
 
-Leave old test files unchanged. A ticket that ports a rule writes the new test at seam 1 or 2 and keeps the old one running. The file-by-file map of where each old test goes is in the PR for #155.
+Leave old test files unchanged, except where the map below says to delete one. A ticket that ports a rule writes the new test at seam 1 or 2 and keeps the old one running. The file-by-file map of where each old test goes is in the PR for #155.
