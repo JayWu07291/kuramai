@@ -82,6 +82,28 @@ export async function listTransactionsOfMonth(db: D1Database, month: string) {
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
 
+/** 外幣的幣別：3 個大寫英文字母，不是台幣。 */
+export function parseForeignCurrency(currency: string | undefined): string {
+  if (!currency || !/^[A-Z]{3}$/.test(currency) || currency === "TWD") throw validationError("currency 要是外幣的幣別代碼，例如 JPY");
+  return currency;
+}
+
+/** 有分錄記在這個幣別的付款帳戶上的交易。 */
+const ON_CURRENCY =
+  "t.deleted_at IS NULL AND t.id IN (SELECT fp.tx_id FROM postings fp JOIN payment_accounts fa ON fa.id = fp.payment_account_id WHERE fa.currency = ?1)";
+
+/**
+ * 一個幣別的外幣交易：記在這個幣別外幣帳戶上、沒有刪除的全部交易，每筆帶全部分錄，格式見 `api-examples/fx-transactions-200.json`。
+ * Go 規則套件從這個幣別的第一筆開始重算換匯成本（ADR-0007）。帳本版本號和列表在同一個 batch 讀。
+ */
+export async function listFxTransactions(db: D1Database, currency: string) {
+  const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
+    ledgerVersionQuery(db),
+    ...transactionsQuery(db, ON_CURRENCY, currency),
+  ]);
+  return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
+}
+
 /**
  * 帳本版本號和指定交易現在的內容（含軟刪除的交易，帶 deleted_at），依 ids 的順序。不存在的交易不在結果中。
  * 409 用它帶回目標交易，格式見 `api-examples/commit-409.json`。

@@ -50,7 +50,7 @@ describe("POST /api/commit", () => {
     ["分錄的子類別不存在（外鍵）", broken((b) => (b.rows.postings[0].subcategory_id = "no-such-subcategory"))],
     ["分錄的付款帳戶不存在（外鍵）", broken((b) => (b.rows.postings[1].payment_account_id = "no-such-account"))],
     ["分錄的交易不在這次送出", broken((b) => (b.rows.postings[0].tx_id = crypto.randomUUID()))],
-    ["交易不是這次送出的目標交易", broken((b) => (b.targets = []))],
+    ["不在 targets 的交易列是連帶交易，但交易不存在", broken((b) => (b.targets = []))],
     ["稽核紀錄缺少必填的 reason", broken((b) => delete b.rows.audit_log[0].reason)],
     ["稽核紀錄的 new_value 的型別不是字串或 null", broken((b) => (b.rows.audit_log[0].new_value = 180))],
     ["稽核紀錄有不認得的欄位", broken((b) => (b.rows.audit_log[0].id = 1))],
