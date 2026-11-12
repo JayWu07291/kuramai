@@ -54,5 +54,12 @@ describe("POST /api/commit 重送", () => {
       // 編號已刪除：範例的帳本版本號 7 已經過期，回 409。
       expect((await resendAfter(31)).status).toBe(409);
     });
+
+    it("超過 30 天的送出編號，中間沒有別的送出也不再回當時的回應", async () => {
+      expect((await postJson("/commit", commitRequest)).status).toBe(200);
+      vi.setSystemTime(start.getTime() + 31 * DAY);
+      // 範例的帳本版本號 7 已經過期：當成新的送出，回 409。
+      expect((await postJson("/commit", commitRequest)).status).toBe(409);
+    });
   });
 });
