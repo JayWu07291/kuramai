@@ -121,13 +121,15 @@ type ItemPreferenceRow struct {
 	UpdatedAt     string `json:"updated_at"`
 }
 
-// settings 套用帳戶、主類別、子類別、標籤、品項偏好的修改。h 是目前為止的帳本：每個修改套用後更新它，
+// settings 套用帳戶、主類別、子類別、標籤、品項偏好、店家的修改。h 是目前為止的帳本：每個修改套用後更新它，
 // 後面的修改和交易看得到前面的結果。seen 擋下同一列在一次送出中出現 2 次：Worker 依序 upsert，結果會由先後決定。
+// merchants 是這次送出改過的店家，見 merchantRows。
 type settings struct {
-	commit *Commit
-	h      *History
-	at     string
-	seen   map[string]bool
+	commit    *Commit
+	h         *History
+	at        string
+	seen      map[string]bool
+	merchants []string
 }
 
 func (s *settings) once(table, key string) error {
@@ -153,6 +155,8 @@ func (s *settings) apply(c Change) error {
 		return s.saveTag(c.Tag)
 	case SaveItemPreference:
 		return s.saveItemPreference(c)
+	case SaveMerchant:
+		return s.saveMerchant(c.Merchant)
 	}
 	return fmt.Errorf("不支援的修改：%T", c)
 }

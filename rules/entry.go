@@ -49,8 +49,11 @@ type Entry interface {
 
 // Expense 是一筆支出的內容。
 type Expense struct {
-	Date             string // 交易日，YYYY-MM-DD
-	Item             string
+	Date string // 交易日，YYYY-MM-DD
+	// Item 是空字串時，用子類別名。
+	Item string
+	// MerchantID 是店家，空字串表示沒有店家。
+	MerchantID       string
 	Note             string // 選填，空字串表示沒填
 	SubcategoryID    string
 	PaymentAccountID string
@@ -64,6 +67,7 @@ type Expense struct {
 type Income struct {
 	Date             string
 	Item             string
+	MerchantID       string
 	Note             string
 	SubcategoryID    string
 	PaymentAccountID string
@@ -74,8 +78,10 @@ type Income struct {
 // Transfer 是一筆轉帳的內容：錢在使用者自己的兩個付款帳戶之間移動。沒有子類別、付款方式和幣別：
 // 金額的幣別是轉出和轉入帳戶的幣別。
 type Transfer struct {
-	Date          string
-	Item          string
+	Date string
+	Item string
+	// MerchantID 一定要是空字串：轉帳和兌換沒有店家。欄位留著，是為了擋下從支出切到轉帳時沒清掉的店家。
+	MerchantID    string
 	Note          string
 	FromAccountID string
 	ToAccountID   string
@@ -91,6 +97,9 @@ type built struct {
 	kind     Kind
 	date     string
 	item     string
+	merchant *string
+	// last 是支出或收入記在店家上的偏好（子類別、付款帳戶、品項），見 settings.useMerchant。
+	last     Prefill
 	note     *string
 	method   *PaymentMethod
 	postings []PostingRow
@@ -103,6 +112,7 @@ func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
 		Kind:          string(b.kind),
 		Date:          b.date,
 		Item:          b.item,
+		MerchantID:    b.merchant,
 		Note:          b.note,
 		PaymentMethod: b.method,
 		CreatedAt:     createdAt,
@@ -171,55 +181,75 @@ func (u usable) subcategoryArchived(s Subcategory) bool {
 }
 
 // checkSubcategory：支出記在支出子類別上，收入記在收入子類別上。
-func (u usable) checkSubcategory(kind Kind, id string) error {
+func (u usable) checkSubcategory(kind Kind, id string) (Subcategory, error) {
 	for _, s := range u.Subcategories {
 		if s.ID == id && s.Kind == kind && (!u.subcategoryArchived(s) || u.kept[id]) {
-			return nil
+			return s, nil
 		}
 	}
 	if kind == KindIncome {
-		return inputError(CodeInvalidSubcategory, "收入必須記在一個收入子類別上")
+		return Subcategory{}, inputError(CodeInvalidSubcategory, "收入必須記在一個收入子類別上")
 	}
-	return inputError(CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
+	return Subcategory{}, inputError(CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
-// checkCategorized 檢查支出或收入，回傳記帳規則的結果和付款帳戶。
-func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accountID string, method PaymentMethod, currency string, h usable) (PaymentAccount, error) {
-	if err := checkCommon(date, amount); err != nil {
-		return PaymentAccount{}, err
+// categorized 是支出或收入檢查過的付款帳戶和子類別。
+type categorized struct {
+	account     PaymentAccount
+	subcategory Subcategory
+}
+
+// itemOf 是存進交易的品項：去掉前後空白，沒填時用子類別名（GLOSSARY「品項」）。
+func (c categorized) itemOf(item string) string {
+	if item = strings.TrimSpace(item); item != "" {
+		return item
 	}
-	if err := h.checkSubcategory(kind, subcategoryID); err != nil {
-		return PaymentAccount{}, err
+	return c.subcategory.Name
+}
+
+// checkCategorized 檢查支出或收入，回傳付款帳戶和子類別。
+func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accountID, merchantID string, method PaymentMethod, currency string, h usable) (categorized, error) {
+	if err := checkCommon(date, amount); err != nil {
+		return categorized{}, err
+	}
+	subcategory, err := h.checkSubcategory(kind, subcategoryID)
+	if err != nil {
+		return categorized{}, err
+	}
+	if _, ok := find(h.Merchants, func(m Merchant) bool { return m.ID == merchantID }); merchantID != "" && !ok {
+		return categorized{}, inputError(CodeInvalidMerchant, "找不到這個店家")
 	}
 	account, ok := h.paymentAccount(accountID)
 	if !ok {
-		return PaymentAccount{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
+		return categorized{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
 	}
 	rule, err := CategorizedRule(kind, account, method, currency)
 	if err != nil {
-		return PaymentAccount{}, err
+		return categorized{}, err
 	}
 	// 外幣支出和收入要換匯成本或估算金額才算得出台幣，那些計算由 #162、#163 移植。
 	if rule.Mode != ModeHome {
-		return PaymentAccount{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣交易，這筆是 %s", rule.Mode))
+		return categorized{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前只支援台幣交易，這筆是 %s", rule.Mode))
 	}
-	return account, nil
+	return categorized{account, subcategory}, nil
 }
 
 func buildExpense(e Expense, h usable) (built, error) {
-	account, err := checkCategorized(KindExpense, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod, e.Currency, h)
+	c, err := checkCategorized(KindExpense, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, e.MerchantID, e.PaymentMethod, e.Currency, h)
 	if err != nil {
 		return built{}, err
 	}
-	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
-	e.PaymentMethod = FitMethod(account.IsCash, e.PaymentMethod)
+	e.Item, e.Note = c.itemOf(e.Item), strings.TrimSpace(e.Note)
+	e.PaymentMethod = FitMethod(c.account.IsCash, e.PaymentMethod)
 	method := e.PaymentMethod
 	return built{
-		kind:   KindExpense,
-		date:   e.Date,
-		item:   e.Item,
-		note:   optional(e.Note),
-		method: &method,
+		kind:     KindExpense,
+		date:     e.Date,
+		item:     e.Item,
+		merchant: optional(e.MerchantID),
+		last:     Prefill{SubcategoryID: e.SubcategoryID, PaymentAccountID: e.PaymentAccountID, Item: e.Item},
+		note:     optional(e.Note),
+		method:   &method,
 		// 子類別 +金額、付款帳戶 −金額，加總為 0。
 		postings: []PostingRow{
 			{SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
@@ -230,15 +260,18 @@ func buildExpense(e Expense, h usable) (built, error) {
 }
 
 func buildIncome(e Income, h usable) (built, error) {
-	if _, err := checkCategorized(KindIncome, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, "", e.Currency, h); err != nil {
+	c, err := checkCategorized(KindIncome, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, e.MerchantID, "", e.Currency, h)
+	if err != nil {
 		return built{}, err
 	}
-	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
+	e.Item, e.Note = c.itemOf(e.Item), strings.TrimSpace(e.Note)
 	return built{
-		kind: KindIncome,
-		date: e.Date,
-		item: e.Item,
-		note: optional(e.Note),
+		kind:     KindIncome,
+		date:     e.Date,
+		item:     e.Item,
+		merchant: optional(e.MerchantID),
+		last:     Prefill{SubcategoryID: e.SubcategoryID, PaymentAccountID: e.PaymentAccountID, Item: e.Item},
+		note:     optional(e.Note),
 		// 存入帳戶 +金額、收入子類別 −金額，加總為 0。
 		postings: []PostingRow{
 			{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount},
@@ -251,6 +284,10 @@ func buildIncome(e Income, h usable) (built, error) {
 func buildTransfer(e Transfer, h usable) (built, error) {
 	if err := checkCommon(e.Date, e.Amount); err != nil {
 		return built{}, err
+	}
+	// 在帳戶和幣別之前檢查：兌換（還不支援）有店家時也回這個原因。
+	if e.MerchantID != "" {
+		return built{}, inputError(CodeInvalidMerchant, "轉帳和兌換沒有店家")
 	}
 	// 同一個帳戶不用查帳戶就知道，先擋下：帳戶不存在時也回 SAME_ACCOUNT。
 	if e.FromAccountID == e.ToAccountID {
@@ -301,6 +338,7 @@ func expenseSnapshot(e Expense) snapshot {
 		"kind":             KindExpense,
 		"date":             e.Date,
 		"item":             e.Item,
+		"merchantId":       optional(e.MerchantID),
 		"note":             optional(e.Note),
 		"subcategoryId":    e.SubcategoryID,
 		"paymentAccountId": e.PaymentAccountID,
@@ -316,6 +354,7 @@ func incomeSnapshot(e Income) snapshot {
 		"kind":             KindIncome,
 		"date":             e.Date,
 		"item":             e.Item,
+		"merchantId":       optional(e.MerchantID),
 		"note":             optional(e.Note),
 		"subcategoryId":    e.SubcategoryID,
 		"paymentAccountId": e.PaymentAccountID,

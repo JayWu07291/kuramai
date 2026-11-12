@@ -53,6 +53,8 @@ type History struct {
 	Categories []Category
 	// Tags 是全部的標籤。
 	Tags []Tag
+	// Merchants 是全部的店家。
+	Merchants []Merchant
 }
 
 // Rates 是呼叫方取得的匯率。台幣支出用不到；之後的規則需要時再加欄位。
@@ -95,6 +97,8 @@ type Rows struct {
 	Subcategories   []SubcategoryRow    `json:"subcategories"`
 	Tags            []TagRow            `json:"tags"`
 	ItemPreferences []ItemPreferenceRow `json:"item_preferences"`
+	// Merchants 是新增、改名，或這次送出有交易記在上面的店家：Worker 依 id upsert。
+	Merchants []MerchantRow `json:"merchants"`
 }
 
 // TransactionRow 是 transactions 表的一列：新增的目標交易是新的一列，修改和刪除的目標交易覆寫原本那列。
@@ -104,6 +108,7 @@ type TransactionRow struct {
 	Kind          string         `json:"kind"`
 	Date          string         `json:"date"`
 	Item          string         `json:"item"`
+	MerchantID    *string        `json:"merchant_id"`
 	Note          *string        `json:"note"`
 	PaymentMethod *PaymentMethod `json:"payment_method"`
 	CreatedAt     string         `json:"created_at"`
@@ -130,7 +135,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	commit := Commit{Targets: []Target{}, Rows: Rows{
 		Transactions: []TransactionRow{}, Postings: []PostingRow{}, AuditLog: []AuditRow{},
 		PaymentAccounts: []PaymentAccountRow{}, Categories: []CategoryRow{}, Subcategories: []SubcategoryRow{},
-		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{},
+		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{}, Merchants: []MerchantRow{},
 	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
 	// ledger 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
@@ -140,12 +145,13 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	var befores []StoredTransaction
 	for _, c := range in.Changes {
 		var err error
+		var b built
 		switch c := c.(type) {
 		case NewTransaction:
-			err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp})
+			b, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp})
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
+			b, err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
@@ -155,7 +161,9 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		if err != nil {
 			return Commit{}, err
 		}
+		settingsChanges.useMerchant(b)
 	}
+	commit.Rows.Merchants = settingsChanges.merchantRows()
 	// 同一筆交易只能是 1 個修改的目標：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的目標交易。
 	seen := map[string]bool{}
 	for _, t := range commit.Targets {
@@ -172,42 +180,42 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	return commit, nil
 }
 
-func addTransaction(commit *Commit, c NewTransaction, h History, a audit) error {
+func addTransaction(commit *Commit, c NewTransaction, h History, a audit) (built, error) {
 	b, err := build(c.Entry, h, nil)
 	if err != nil {
-		return err
+		return built{}, err
 	}
 	commit.Targets = append(commit.Targets, Target{TxID: c.TxID, Version: nil})
 	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, a.at, a.at))
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(c.TxID)...)
 	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(c.TxID, nil, b.snapshot, a)...)
-	return nil
+	return b, nil
 }
 
-func editTransaction(commit *Commit, c EditTransaction, h History, a audit) error {
+func editTransaction(commit *Commit, c EditTransaction, h History, a audit) (built, error) {
 	before := c.Before
 	if err := checkNotDeleted(before); err != nil {
-		return err
+		return built{}, err
 	}
 	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
 	_, toTransfer := c.Entry.(Transfer)
 	if (Kind(before.Kind) == KindTransfer) != toTransfer {
-		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
+		return built{}, inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
 	b, err := build(c.Entry, h, keptOf(before))
 	if err != nil {
-		return err
+		return built{}, err
 	}
 	old, err := before.snapshot()
 	if err != nil {
-		return err
+		return built{}, err
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
 	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(before.ID, before.CreatedAt, a.at))
 	// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
 	commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, b.snapshot, a)...)
-	return nil
+	return b, nil
 }
 
 // deleteTransaction 軟刪除一筆交易：交易列照舊，只填 deleted_at。分錄不送，留在 D1，讀取時依 deleted_at 排除。
@@ -221,6 +229,7 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) error 
 		Kind:          before.Kind,
 		Date:          before.Date,
 		Item:          before.Item,
+		MerchantID:    before.MerchantID,
 		Note:          before.Note,
 		PaymentMethod: before.PaymentMethod,
 		CreatedAt:     before.CreatedAt,
