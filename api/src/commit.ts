@@ -1,4 +1,5 @@
 import { ApiError, validationError } from "./errors";
+import { insertRows } from "./insert-rows";
 import { type SettingsRows, upsertSettings } from "./settings";
 import { readTransactions } from "./transactions";
 
@@ -119,14 +120,18 @@ async function writeRows(db: D1Database, commit: CommitRequest, response: Commit
     ...cascaded.map((txId) => guardCascaded(db, txId)),
     // 帳戶、分類、標籤、品項偏好、店家先寫：同一次送出的交易、分錄和月彙總可能用到新增的店家、付款帳戶或子類別（外鍵）。
     ...upsertSettings(db, commit.rows),
-    ...targetRows.map((t) => (versionOf.get(t.id) === null ? insertTransaction(db, t) : updateTarget(db, t))),
+    ...insertTransactions(
+      db,
+      targetRows.filter((t) => versionOf.get(t.id) === null),
+    ),
+    ...targetRows.filter((t) => versionOf.get(t.id) !== null).map((t) => updateTarget(db, t)),
     // 分錄依交易整組取代：先刪掉這些交易的舊分錄，再寫入送來的。
-    ...txIdsWithNewPostings.map((txId) => db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId)),
-    ...postings.map((p) => insertPosting(db, p)),
+    ...deletePostingsOf(db, txIdsWithNewPostings),
+    ...insertPostings(db, postings),
     // 稽核紀錄只新增。
-    ...audit_log.map((a) => insertAudit(db, a)),
+    ...insertAudit(db, audit_log),
     // 月彙總送來的是新值：每一格先刪掉舊的那列，再寫入新值。
-    ...monthly_summary.flatMap((s) => overwriteSummaryCell(db, s)),
+    ...overwriteSummaryCells(db, monthly_summary),
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
     ...recordCommit(db, commit.commitId, response),
   ];
@@ -184,13 +189,12 @@ const guardTargetVersion = (db: D1Database, txId: string, expected: number) =>
   db.prepare(`SELECT CASE WHEN (SELECT version FROM transactions WHERE id = ?1) IS ?2 THEN 1 ELSE ${FAIL} END`).bind(txId, expected);
 
 // 新增的目標交易用一般的 INSERT，版本用預設值 1：id 已經存在時 UNIQUE 讓整個 batch 失敗，不會默默覆蓋別的交易。
-const insertTransaction = (db: D1Database, t: TransactionRow) =>
-  db
-    .prepare(
-      `INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id, actual_amount)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
-    )
-    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id, t.actual_amount);
+const insertTransactions = (db: D1Database, rows: TransactionRow[]) =>
+  insertRows(
+    db,
+    "INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id, actual_amount)",
+    rows.map((t) => [t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id, t.actual_amount]),
+  );
 
 /** 連帶交易不存在或已刪除時讓 batch 失敗。 */
 const guardCascaded = (db: D1Database, txId: string) =>
@@ -207,28 +211,43 @@ const updateTarget = (db: D1Database, t: TransactionRow) =>
     )
     .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id, t.actual_amount);
 
-const insertPosting = (db: D1Database, p: PostingRow) =>
-  db
-    .prepare(
-      `INSERT INTO postings (tx_id, payment_account_id, subcategory_id, amount, orig_currency, orig_amount, fx_rate, is_estimate)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
-    )
-    .bind(p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate ? 1 : 0);
+/** 刪掉這些交易的全部分錄。ids 以 JSON 陣列綁成 1 個參數，不受每個語句 100 個參數的限制。 */
+const deletePostingsOf = (db: D1Database, txIds: string[]) =>
+  txIds.length === 0 ? [] : [db.prepare("DELETE FROM postings WHERE tx_id IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(txIds))];
 
-/** 把一格覆寫成送來的值。`IS` 讓 NULL 的那一欄也比對得到。 */
-const overwriteSummaryCell = (db: D1Database, s: MonthlySummaryRow) => [
-  db
-    .prepare("DELETE FROM monthly_summary WHERE month = ?1 AND payment_account_id IS ?2 AND subcategory_id IS ?3")
-    .bind(s.month, s.payment_account_id, s.subcategory_id),
-  db
-    .prepare("INSERT INTO monthly_summary (month, payment_account_id, subcategory_id, amount) VALUES (?1, ?2, ?3, ?4)")
-    .bind(s.month, s.payment_account_id, s.subcategory_id, s.amount),
-];
+const insertPostings = (db: D1Database, rows: PostingRow[]) =>
+  insertRows(
+    db,
+    "INSERT INTO postings (tx_id, payment_account_id, subcategory_id, amount, orig_currency, orig_amount, fx_rate, is_estimate)",
+    rows.map((p) => [p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate ? 1 : 0]),
+  );
 
-const insertAudit = (db: D1Database, a: AuditRow) =>
-  db
-    .prepare(
-      `INSERT INTO audit_log (tx_id, field, old_value, new_value, reason, actor, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-    )
-    .bind(a.tx_id, a.field, a.old_value, a.new_value, a.reason, a.actor, a.created_at);
+/**
+ * 把這些格子覆寫成送來的值：先刪掉每一格的舊列，再寫入新值。
+ * 格子以 JSON 陣列綁成 1 個參數；`IS` 讓 NULL 的那一欄也比對得到。
+ */
+const overwriteSummaryCells = (db: D1Database, rows: MonthlySummaryRow[]) => {
+  if (rows.length === 0) return [];
+  const cells = rows.map((s) => [s.month, s.payment_account_id, s.subcategory_id]);
+  return [
+    db
+      .prepare(
+        `DELETE FROM monthly_summary WHERE EXISTS (
+           SELECT 1 FROM json_each(?1) c
+           WHERE c.value ->> 0 = month AND c.value ->> 1 IS payment_account_id AND c.value ->> 2 IS subcategory_id)`,
+      )
+      .bind(JSON.stringify(cells)),
+    ...insertRows(
+      db,
+      "INSERT INTO monthly_summary (month, payment_account_id, subcategory_id, amount)",
+      rows.map((s) => [s.month, s.payment_account_id, s.subcategory_id, s.amount]),
+    ),
+  ];
+};
+
+const insertAudit = (db: D1Database, rows: AuditRow[]) =>
+  insertRows(
+    db,
+    "INSERT INTO audit_log (tx_id, field, old_value, new_value, reason, actor, created_at)",
+    rows.map((a) => [a.tx_id, a.field, a.old_value, a.new_value, a.reason, a.actor, a.created_at]),
+  );
