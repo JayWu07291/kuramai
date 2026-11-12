@@ -11,3 +11,6 @@ web/dist/
 
 # cf 從 cloudflare.config.ts 產生的型別
 .cloudflare/
+
+# 重設指令（scripts/reset-db.ts）產生的種子 SQL
+.seed/
