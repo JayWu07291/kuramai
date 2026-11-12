@@ -171,10 +171,13 @@ func TestSeedCoversForeignCurrencyExchangeEstimateTransferMerchantAndArchivedCat
 		"外幣": foreign, "兌換": exchange, "依市場匯率估算": estimate, "還沒有匯率的估算金額": pending,
 		"轉帳": transfer, "店家": merchant && len(c.Rows.Merchants) > 0, "封存的主類別底下有交易": archivedUsed,
 	}
+	// 每一項是一條規則：種子資料有這種資料。
 	for what, ok := range covered {
-		if !ok {
-			t.Errorf("種子資料沒有%s", what)
-		}
+		t.Run(what, func(t *testing.T) {
+			if !ok {
+				t.Errorf("種子資料沒有%s", what)
+			}
+		})
 	}
 }
 

@@ -87,7 +87,7 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 48000, Currency: rules.HomeCurrency}),
 		on(day(5), rules.Transfer{Item: "轉入數位帳戶", FromAccountID: bank.ID, ToAccountID: digital.ID, Amount: 8000}),
 		on(day(6), rules.Transfer{Item: "提款", FromAccountID: bank.ID, ToAccountID: cash.ID, Amount: 5000}),
-		// 美元訂閱：台幣帳戶刷外幣，依交易日的市場匯率估算。
+		// 美元訂閱 2.99 美元（百分之一單位是 299）：台幣帳戶刷外幣，依交易日的市場匯率估算。
 		on(day(10), rules.Expense{
 			Item: "雲端硬碟月費", SubcategoryID: "cloud-services", MerchantID: g.merchants["雲端硬碟"],
 			PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard, Amount: 299, Currency: "USD",

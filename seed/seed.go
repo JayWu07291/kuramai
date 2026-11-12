@@ -33,11 +33,8 @@ var (
 // archivedCategory 是在種子資料最後封存的主類別：前幾個月的交易記在它底下，之後就不再用。
 const archivedCategory = "learning"
 
-// 外幣金額是百分之一單位。
-const (
-	yen = 100
-	usd = 100
-)
+// yen 是 1 日圓：外幣金額是百分之一單位。
+const yen = 100
 
 // generator 依序產生修改。rng 的種子固定：同一個今天，產生的資料完全相同。
 type generator struct {
