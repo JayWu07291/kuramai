@@ -43,11 +43,12 @@ func cellOf(month string, account, subcategory *string) summaryCell {
 // monthlySummary 算出這次送出影響的每一格的新值。
 // 受影響的格：目標交易送出前的分錄所在的格，和送出後的分錄所在的格。交易改到別的月份時，兩個月份的格都受影響。
 // 新值是該格全部分錄的總和：從 history 讀到的該月交易，換成目標交易送出後的內容再加總。
-// befores 是修改和刪除的目標交易讀取時的內容。
+// befores 是修改和刪除的目標交易和連帶交易讀取時的內容。
 func monthlySummary(commit Commit, befores []StoredTransaction, history History) ([]MonthlySummaryRow, error) {
-	targets := map[string]bool{}
-	for _, t := range commit.Targets {
-		targets[t.TxID] = true
+	// sent 是這次送出有交易列的交易：目標交易和連帶交易，它們用送出後的分錄。
+	sent := map[string]bool{}
+	for _, t := range commit.Rows.Transactions {
+		sent[t.ID] = true
 	}
 	touched := map[summaryCell]bool{}
 	for _, b := range befores {
@@ -55,7 +56,7 @@ func monthlySummary(commit Commit, befores []StoredTransaction, history History)
 			touched[cellOf(monthOf(b.Date), p.PaymentAccountID, p.SubcategoryID)] = true
 		}
 	}
-	// 目標交易送出後的分錄記在哪個月份：依送出的交易列的交易日。刪除的交易沒有送分錄，不計入。
+	// 送出後的分錄記在哪個月份：依送出的交易列的交易日。刪除的交易沒有送分錄，不計入。
 	afterMonth := map[string]string{}
 	for _, t := range commit.Rows.Transactions {
 		if t.DeletedAt == nil {
@@ -82,8 +83,8 @@ func monthlySummary(commit Commit, befores []StoredTransaction, history History)
 			return nil, fmt.Errorf("history 缺少 %s 的交易：算不出這個月份的月彙總", month)
 		}
 		for _, t := range txs {
-			// 目標交易用送出後的內容，已經加過；已刪除的交易不計入。
-			if targets[t.ID] || t.DeletedAt != nil {
+			// 目標交易和連帶交易用送出後的內容，已經加過；已刪除的交易不計入。
+			if sent[t.ID] || t.DeletedAt != nil {
 				continue
 			}
 			for _, p := range t.Postings {

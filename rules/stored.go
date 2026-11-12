@@ -103,17 +103,29 @@ func (t StoredTransaction) categorizedSnapshot() (snapshot, error) {
 	return s, nil
 }
 
-// transferSnapshot 還原台幣轉帳：轉入帳戶 +金額、轉出帳戶 −金額。
+// side 是分錄在它的帳戶的幣別中的金額：外幣分錄是原幣金額，台幣分錄是台幣金額。
+// 依換匯成本計算的分錄在補算前台幣金額是 0，所以轉出和轉入要看這個金額的正負號。
+func (p StoredPosting) side() int64 {
+	if p.OrigAmount != nil {
+		return *p.OrigAmount
+	}
+	return p.Amount
+}
+
+// transferSnapshot 還原轉帳：轉入帳戶 +金額、轉出帳戶 −金額，金額是各自帳戶的幣別。
+// 兌換的兩邊幣別不同（只有一邊有原幣金額），換到的金額是轉入那邊的金額；外幣換回台幣還多一筆匯兌損益，不放進快照。
 func (t StoredTransaction) transferSnapshot() (snapshot, error) {
-	var from, to *StoredPosting
+	var from, to, gainLoss *StoredPosting
 	for i := range t.Postings {
 		p := &t.Postings[i]
 		switch {
+		case p.PaymentAccountID == nil && p.SubcategoryID != nil && *p.SubcategoryID == FxGainLossID && gainLoss == nil:
+			gainLoss = p
 		case p.PaymentAccountID == nil:
 			return nil, fmt.Errorf("轉帳 %s 的分錄只能記在付款帳戶上", t.ID)
-		case p.Amount > 0 && to == nil:
+		case p.side() > 0 && to == nil:
 			to = p
-		case p.Amount < 0 && from == nil:
+		case p.side() < 0 && from == nil:
 			from = p
 		default:
 			return nil, fmt.Errorf("轉帳 %s 的分錄要是轉出和轉入各一筆", t.ID)
@@ -122,10 +134,14 @@ func (t StoredTransaction) transferSnapshot() (snapshot, error) {
 	if from == nil || to == nil {
 		return nil, fmt.Errorf("轉帳 %s 的分錄要是轉出和轉入各一筆", t.ID)
 	}
-	return transferSnapshot(Transfer{
+	e := Transfer{
 		Date: t.Date, Item: t.Item, Note: t.note(),
-		FromAccountID: *from.PaymentAccountID, ToAccountID: *to.PaymentAccountID, Amount: to.Amount,
-	}), nil
+		FromAccountID: *from.PaymentAccountID, ToAccountID: *to.PaymentAccountID, Amount: abs(from.side()),
+	}
+	if (from.OrigAmount == nil) != (to.OrigAmount == nil) {
+		e.ToAmount = to.side()
+	}
+	return transferSnapshot(e), nil
 }
 
 func abs(n int64) int64 {
