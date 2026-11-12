@@ -173,3 +173,23 @@ func TestMissingMonthOfACascadedTransactionIsAnError(t *testing.T) {
 		t.Error("history 缺少連帶交易的 8 月時要回傳錯誤")
 	}
 }
+
+// 同一次送出的多筆新交易依修改的順序排：離線時先換匯再付款，一起送出時付款仍用換匯成本，和交易 id 的大小無關。
+func TestNewTransactionsInOneCommitKeepTheirOrder(t *testing.T) {
+	in := fxInput(nil,
+		rules.NewTransaction{TxID: "zz-exchange", Entry: exchangeIn("2027-01-01", 3000, 10000*yen)},
+		payLunch("aa-lunch", "2027-01-01", 1000*yen),
+	)
+	in.Rates.Market["JPY"] = map[string]float64{"2027-01-01": 0.2134}
+	commit := assemble(t, in)
+	if got := homeOf(t, commit, "aa-lunch"); got != 300 {
+		t.Errorf("付款的台幣金額是 %d，要 300（依換匯成本）", got)
+	}
+	created := map[string]string{}
+	for _, r := range commit.Rows.Transactions {
+		created[r.ID] = r.CreatedAt
+	}
+	if created["zz-exchange"] >= created["aa-lunch"] {
+		t.Errorf("建立時間是 %v，後記的付款要比較晚：之後讀回重算時才排得一樣", created)
+	}
+}

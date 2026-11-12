@@ -156,13 +156,18 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	var befores []StoredTransaction
 	// audits 寫目標交易的稽核紀錄，換匯成本重算後才執行：外幣交易的台幣金額（homeAmount）要等重算才知道。
 	var audits []func()
+	// added 是目前為止新增的交易數。同一次送出的新交易，建立時間依修改的順序各晚 1 秒：
+	// 換匯成本同一天依建立時間排序，一起送出的新交易（例如離線時先換匯再付款）才照記的順序算，之後讀回重算時也一樣。
+	added := 0
 	for _, c := range in.Changes {
 		var err error
 		var writeAudit func()
 		switch c := c.(type) {
 		case NewTransaction:
 			var b built
-			if b, writeAudit, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp}); err == nil {
+			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
+			added++
+			if b, writeAudit, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp}, created); err == nil {
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
@@ -213,13 +218,14 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 }
 
 // addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 AssembleCommit 的 audits）。
-func addTransaction(commit *Commit, c NewTransaction, h History, a audit) (built, func(), error) {
+// created 是它的建立時間，也是修改時間。
+func addTransaction(commit *Commit, c NewTransaction, h History, a audit, created string) (built, func(), error) {
 	b, err := build(c.Entry, h, nil)
 	if err != nil {
 		return built{}, nil, err
 	}
 	commit.Targets = append(commit.Targets, Target{TxID: c.TxID, Version: nil})
-	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, a.at, a.at))
+	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, created, created))
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(c.TxID)...)
 	return b, func() {
 		commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(c.TxID, nil, b.finalSnapshot(*commit, c.TxID), a)...)
