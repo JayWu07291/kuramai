@@ -42,6 +42,12 @@ const (
 	CodeInvalidHomeAmount ErrorCode = "INVALID_HOME_AMOUNT"
 	// CodeInvalidToAmount：兌換沒帶換到的金額，或幣別相同的轉帳帶了。
 	CodeInvalidToAmount ErrorCode = "INVALID_TO_AMOUNT"
+	// CodeNotCashAccount：現金盤點的帳戶不是現金帳戶。
+	CodeNotCashAccount ErrorCode = "NOT_CASH_ACCOUNT"
+	// CodeArchivedAccount：封存的現金帳戶不能做現金盤點。
+	CodeArchivedAccount ErrorCode = "ARCHIVED_ACCOUNT"
+	// CodeBeforeOpeningDate：盤點日早於帳戶的開帳日，或外幣帳戶上依換匯成本計算的交易早於開帳日。
+	CodeBeforeOpeningDate ErrorCode = "BEFORE_OPENING_DATE"
 )
 
 // InputError 是不合規則的輸入。Message 是給使用者看的訊息。

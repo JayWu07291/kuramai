@@ -25,6 +25,7 @@ type TransactionRecord = {
   version: number;
   created_at: string;
   updated_at: string;
+  actual_amount: number | null;
   deleted_at?: string | null;
 };
 
@@ -39,7 +40,8 @@ type PostingRecord = {
   is_estimate: number;
 };
 
-const TX_COLUMNS = "t.id, t.kind, t.date, t.item, t.merchant_id, t.note, t.payment_method, t.version, t.created_at, t.updated_at";
+const TX_COLUMNS =
+  "t.id, t.kind, t.date, t.item, t.merchant_id, t.note, t.payment_method, t.version, t.created_at, t.updated_at, t.actual_amount";
 const POSTING_COLUMNS =
   "p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate";
 

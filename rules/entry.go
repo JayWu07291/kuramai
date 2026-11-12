@@ -14,6 +14,10 @@ const (
 	KindExpense  Kind = "expense"
 	KindIncome   Kind = "income"
 	KindTransfer Kind = "transfer"
+	// KindCashCount 是現金盤點（GLOSSARY「現金盤點」），見 CashCount。
+	KindCashCount Kind = "cash_count"
+	// KindOpeningBalance 是期初餘額（GLOSSARY「期初餘額」），見 OpeningBalance。
+	KindOpeningBalance Kind = "opening_balance"
 )
 
 // PaymentAccount 是呼叫方讀到的一個付款帳戶。IsCash 表示現金帳戶，否則是銀行帳戶。
@@ -43,7 +47,7 @@ type Subcategory struct {
 	Archived   bool
 }
 
-// Entry 是一筆交易的內容：Expense、Income 或 Transfer。
+// Entry 是一筆交易的內容：Expense、Income、Transfer、CashCount 或 OpeningBalance。
 type Entry interface {
 	entry()
 }
@@ -104,6 +108,10 @@ type built struct {
 	date     string
 	item     string
 	merchant *string
+	// actual 是現金盤點的實際金額，其他交易是 nil。
+	actual *int64
+	// empty 是差額為 0 的現金盤點：新增時不記，修改時刪除（GLOSSARY「現金盤點」）。
+	empty bool
 	// last 是支出或收入記在店家上的偏好（子類別、付款帳戶、品項），見 settings.useMerchant。
 	last     Prefill
 	note     *string
@@ -121,6 +129,7 @@ func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
 		MerchantID:    b.merchant,
 		Note:          b.note,
 		PaymentMethod: b.method,
+		ActualAmount:  b.actual,
 		CreatedAt:     createdAt,
 		UpdatedAt:     updatedAt,
 	}
@@ -136,10 +145,8 @@ func (b built) postingsOf(txID string) []PostingRow {
 }
 
 // build 檢查交易內容合不合規則，並算出結果。不合規則時回傳 *InputError。
-// kept 是修改時交易原本記在上面的付款帳戶和子類別：它們封存了也可以留著，封存的帳戶和子類別上的舊交易才改得了。新增時是 nil。
-// rates 是估算金額用的市場匯率。
-func build(e Entry, h History, kept map[string]bool, rates Rates) (built, error) {
-	u := usable{History: h, kept: kept, rates: rates}
+// u.kept 是修改時交易原本記在上面的付款帳戶和子類別：它們封存了也可以留著，封存的帳戶和子類別上的舊交易才改得了。新增時是 nil。
+func build(e Entry, u usable) (built, error) {
 	switch e := e.(type) {
 	case Expense:
 		return buildExpense(e, u)
@@ -147,6 +154,10 @@ func build(e Entry, h History, kept map[string]bool, rates Rates) (built, error)
 		return buildIncome(e, u)
 	case Transfer:
 		return buildTransfer(e, u)
+	case CashCount:
+		return buildCashCount(e, u)
+	case OpeningBalance:
+		return buildOpening(e, u)
 	default:
 		return built{}, fmt.Errorf("不支援的交易內容：%T", e)
 	}
@@ -166,10 +177,13 @@ func checkCommon(date string, amount int64) error {
 // usable 是交易可以記的付款帳戶和子類別：沒有封存的，加上 kept（修改時交易原本記在上面的）。
 // 封存的主類別底下的子類別也算封存（GLOSSARY「封存」）。
 // rates 是估算金額用的市場匯率。
+// sent 是這次送出到目前為止的內容，editing 是修改的目標交易的 id（新增時是空字串）：現金盤點用它們算帳上餘額（bookBalance）。
 type usable struct {
 	History
-	kept  map[string]bool
-	rates Rates
+	kept    map[string]bool
+	rates   Rates
+	sent    *Commit
+	editing string
 }
 
 func (u usable) paymentAccount(id string) (PaymentAccount, bool) {
