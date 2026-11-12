@@ -1,0 +1,12 @@
+{
+  "ledgerVersion": 10,
+  "merchants": [
+    {
+      "id": "dintaifung",
+      "name": "鼎泰豐",
+      "last_subcategory_id": "lunch",
+      "last_payment_account_id": "esun",
+      "last_item": "午餐"
+    }
+  ]
+}
