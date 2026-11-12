@@ -167,13 +167,13 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 			var b built
 			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
 			added++
-			if b, writeAudit, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp}, created); err == nil {
+			if b, writeAudit, err = addTransaction(&commit, c, ledger, in.Rates, audit{reasonNew, in.Actor, stamp}, created); err == nil {
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			writeAudit, err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
+			writeAudit, err = editTransaction(&commit, c, ledger, in.Rates, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			writeAudit, err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
@@ -219,8 +219,8 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 
 // addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 AssembleCommit 的 audits）。
 // created 是它的建立時間，也是修改時間。
-func addTransaction(commit *Commit, c NewTransaction, h History, a audit, created string) (built, func(), error) {
-	b, err := build(c.Entry, h, nil)
+func addTransaction(commit *Commit, c NewTransaction, h History, rates Rates, a audit, created string) (built, func(), error) {
+	b, err := build(c.Entry, h, nil, rates)
 	if err != nil {
 		return built{}, nil, err
 	}
@@ -232,7 +232,7 @@ func addTransaction(commit *Commit, c NewTransaction, h History, a audit, create
 	}, nil
 }
 
-func editTransaction(commit *Commit, c EditTransaction, h History, a audit) (func(), error) {
+func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, a audit) (func(), error) {
 	before := c.Before
 	if err := checkNotDeleted(before); err != nil {
 		return nil, err
@@ -242,7 +242,7 @@ func editTransaction(commit *Commit, c EditTransaction, h History, a audit) (fun
 	if (Kind(before.Kind) == KindTransfer) != toTransfer {
 		return nil, inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
-	b, err := build(c.Entry, h, keptOf(before))
+	b, err := build(c.Entry, h, keptOf(before), rates)
 	if err != nil {
 		return nil, err
 	}

@@ -42,8 +42,6 @@ const (
 	CodeInvalidHomeAmount ErrorCode = "INVALID_HOME_AMOUNT"
 	// CodeInvalidToAmount：兌換沒帶換到的金額，或幣別相同的轉帳帶了。
 	CodeInvalidToAmount ErrorCode = "INVALID_TO_AMOUNT"
-	// CodeNotSupportedYet：規則允許，但規則套件還沒移植這種交易的計算（估算金額由 #163 加入）。
-	CodeNotSupportedYet ErrorCode = "NOT_SUPPORTED_YET"
 )
 
 // InputError 是不合規則的輸入。Message 是給使用者看的訊息。
