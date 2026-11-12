@@ -30,8 +30,12 @@ const (
 	CodeCurrencyChanged    ErrorCode = "CURRENCY_CHANGED"
 	CodeLastPaymentAccount ErrorCode = "LAST_PAYMENT_ACCOUNT"
 	// CodeDuplicateName：同一種的付款帳戶、主類別、子類別或標籤不能同名（包含封存的），畫面上才分得出來。
-	CodeDuplicateName ErrorCode = "DUPLICATE_NAME"
-	CodeInvalidName   ErrorCode = "INVALID_NAME"
+	CodeDuplicateName       ErrorCode = "DUPLICATE_NAME"
+	CodeInvalidName         ErrorCode = "INVALID_NAME"
+	CodeUnsupportedCurrency ErrorCode = "UNSUPPORTED_CURRENCY"
+	CodeCashChanged         ErrorCode = "CASH_CHANGED"
+	CodeInvalidIcon         ErrorCode = "INVALID_ICON"
+	CodeInvalidColor        ErrorCode = "INVALID_COLOR"
 	// CodeNotSupportedYet：規則允許，但規則套件還沒移植這種交易的計算（外幣由 #162、#163 加入）。
 	CodeNotSupportedYet ErrorCode = "NOT_SUPPORTED_YET"
 )

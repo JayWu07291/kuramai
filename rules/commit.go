@@ -133,24 +133,24 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{},
 	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
-	// h 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
-	h := in.History
-	ref := settings{commit: &commit, h: &h, at: stamp, seen: map[string]bool{}}
+	// ledger 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
+	ledger := in.History
+	settingsChanges := settings{commit: &commit, h: &ledger, at: stamp, seen: map[string]bool{}}
 	// befores 是修改和刪除的目標交易讀取時的內容：它們的分錄所在的格也受影響。
 	var befores []StoredTransaction
 	for _, c := range in.Changes {
 		var err error
 		switch c := c.(type) {
 		case NewTransaction:
-			err = addTransaction(&commit, c, h, audit{reasonNew, in.Actor, stamp})
+			err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp})
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			err = editTransaction(&commit, c, h, audit{reasonEdit, in.Actor, stamp})
+			err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
 		default:
-			err = ref.apply(c)
+			err = settingsChanges.apply(c)
 		}
 		if err != nil {
 			return Commit{}, err
@@ -164,7 +164,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 		seen[t.TxID] = true
 	}
-	summary, err := monthlySummary(commit, befores, h)
+	summary, err := monthlySummary(commit, befores, ledger)
 	if err != nil {
 		return Commit{}, err
 	}
@@ -173,7 +173,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 }
 
 func addTransaction(commit *Commit, c NewTransaction, h History, a audit) error {
-	b, err := build(c.Entry, h)
+	b, err := build(c.Entry, h, nil)
 	if err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func editTransaction(commit *Commit, c EditTransaction, h History, a audit) erro
 	if (Kind(before.Kind) == KindTransfer) != toTransfer {
 		return inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
-	b, err := build(c.Entry, h)
+	b, err := build(c.Entry, h, keptOf(before))
 	if err != nil {
 		return err
 	}
@@ -252,4 +252,18 @@ func optional(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// keptOf 是交易原本記在上面的付款帳戶和子類別。
+func keptOf(t StoredTransaction) map[string]bool {
+	kept := map[string]bool{}
+	for _, p := range t.Postings {
+		if p.PaymentAccountID != nil {
+			kept[*p.PaymentAccountID] = true
+		}
+		if p.SubcategoryID != nil {
+			kept[*p.SubcategoryID] = true
+		}
+	}
+	return kept
 }

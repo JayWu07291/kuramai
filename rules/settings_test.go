@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -63,7 +64,7 @@ func TestTagNameMustBeUnique(t *testing.T) {
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「非必要」的標籤")
 }
 
-func TestNamesAreTrimmedAndCannotBeEmpty(t *testing.T) {
+func TestNamesCannotBeEmpty(t *testing.T) {
 	cases := map[string]rules.Change{
 		"付款帳戶": rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "new", Name: "  ", Currency: "TWD"}},
 		"主類別":  rules.SaveCategory{Category: rules.Category{ID: "new", Kind: rules.KindExpense, Name: ""}},
@@ -77,6 +78,9 @@ func TestNamesAreTrimmedAndCannotBeEmpty(t *testing.T) {
 			assertInputError(t, err, rules.CodeInvalidName, "")
 		})
 	}
+}
+
+func TestNamesAreTrimmed(t *testing.T) {
 	commit, err := rules.AssembleCommit(categoryInput(rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: " 旅行 "}}))
 	if err != nil {
 		t.Fatal(err)
@@ -118,4 +122,57 @@ func TestTransactionCanUseAccountAddedEarlierInTheSameCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPostings(t, commit, "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", []posting{{subcategory: "lunch", amount: 120}, {account: "taishin", amount: -120}})
+}
+
+func TestNamesHaveALengthLimit(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("字", n) }
+	cases := []struct {
+		name   string
+		change rules.Change
+		limit  int
+	}{
+		{"付款帳戶最多 30 個字", rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "new", Name: long(31), Currency: "TWD"}}, 30},
+		{"標籤最多 30 個字", rules.SaveTag{Tag: rules.Tag{ID: "new", Name: long(31)}}, 30},
+		{"主類別最多 12 個字", rules.SaveCategory{Category: rules.Category{ID: "new", Kind: rules.KindExpense, Name: long(13)}}, 12},
+		{"子類別最多 12 個字", rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "new", CategoryID: "food", Name: long(13)}}, 12},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := rules.AssembleCommit(categoryInput(c.change))
+			assertInputError(t, err, rules.CodeInvalidName, "")
+		})
+	}
+	if _, err := rules.AssembleCommit(categoryInput(rules.SaveTag{Tag: rules.Tag{ID: "new", Name: long(30)}})); err != nil {
+		t.Errorf("30 個字的標籤被擋下：%v", err)
+	}
+}
+
+func TestPaymentAccountCurrencyMustBeSupported(t *testing.T) {
+	_, err := rules.AssembleCommit(settingsInput(rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "new", Name: "比特幣", Currency: "BTC"}}))
+	assertInputError(t, err, rules.CodeUnsupportedCurrency, "不支援這個幣別")
+}
+
+func TestCashAccountCannotBecomeBankAccount(t *testing.T) {
+	// 現金帳戶和銀行帳戶允許的付款方式不同，改了舊交易的付款方式就不合規則。
+	changed := twdCash
+	changed.IsCash = false
+	_, err := rules.AssembleCommit(settingsInput(rules.SavePaymentAccount{Account: changed}))
+	assertInputError(t, err, rules.CodeCashChanged, "現金帳戶和銀行帳戶建立後不能互換")
+}
+
+func TestIconMustBeFromTheIconList(t *testing.T) {
+	_, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", Icon: "rocket"}}))
+	assertInputError(t, err, rules.CodeInvalidIcon, "圖示必須是分類管理裡的其中一個")
+}
+
+func TestColorMustBeHexAndIsStoredInLowercase(t *testing.T) {
+	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Color: "red"}}))
+	assertInputError(t, err, rules.CodeInvalidColor, "顏色必須是 #rrggbb 格式")
+	commit, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Color: "#C2703D"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := *commit.Rows.Categories[0].Color; got != "#c2703d" {
+		t.Errorf("顏色存成 %q，要小寫的 #c2703d", got)
+	}
 }
