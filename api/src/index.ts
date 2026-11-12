@@ -6,6 +6,7 @@ import { writeCommit } from "./commit";
 import type { Bindings } from "./env";
 import { ApiError, validationError } from "./errors";
 import { readMonthlySummary } from "./monthly-summary";
+import { listBalances, listCategories, listPaymentAccounts, listTags } from "./settings";
 import { listTransactionsOfMonth, parseMonth } from "./transactions";
 import { parseCommit } from "./validation";
 
@@ -15,6 +16,10 @@ const app = new Hono<{ Bindings: Bindings }>()
   .use(requireAccess)
   .get("/transactions", async (c) => c.json(await listTransactionsOfMonth(c.env.DB, parseMonth(c.req.query("month")))))
   .get("/monthly-summary", async (c) => c.json(await readMonthlySummary(c.env.DB, parseMonth(c.req.query("month")))))
+  .get("/payment-accounts", async (c) => c.json(await listPaymentAccounts(c.env.DB)))
+  .get("/categories", async (c) => c.json(await listCategories(c.env.DB)))
+  .get("/tags", async (c) => c.json(await listTags(c.env.DB)))
+  .get("/balances", async (c) => c.json(await listBalances(c.env.DB)))
   .post(
     "/commit",
     validator("json", (body) => parseCommit(body)),

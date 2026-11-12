@@ -1,0 +1,17 @@
+{
+  "ledgerVersion": 9,
+  "balances": [
+    {
+      "payment_account_id": "cash",
+      "amount": -180
+    },
+    {
+      "payment_account_id": "esun",
+      "amount": 0
+    },
+    {
+      "payment_account_id": "taishin",
+      "amount": 0
+    }
+  ]
+}
