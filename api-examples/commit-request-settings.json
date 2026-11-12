@@ -1,0 +1,60 @@
+{
+  "commitId": "2b7e4f1a-9c3d-4e8b-b5a6-0f1e2d3c4b5a",
+  "ledgerVersion": 8,
+  "targets": [],
+  "rows": {
+    "transactions": [],
+    "postings": [],
+    "audit_log": [],
+    "monthly_summary": [],
+    "payment_accounts": [
+      {
+        "id": "taishin",
+        "name": "台新",
+        "currency": "TWD",
+        "is_cash": false,
+        "icon": "landmark",
+        "sort_order": 3,
+        "archived": false
+      }
+    ],
+    "categories": [
+      {
+        "id": "pet",
+        "kind": "expense",
+        "name": "寵物",
+        "icon": "heart",
+        "color": "#c2703d",
+        "sort_order": 10,
+        "archived": false
+      }
+    ],
+    "subcategories": [
+      {
+        "id": "pet-food",
+        "category_id": "pet",
+        "name": "飼料",
+        "icon": "cookie",
+        "color": "#c2703d",
+        "sort_order": 1,
+        "is_system": false,
+        "archived": false
+      }
+    ],
+    "tags": [
+      {
+        "id": "trip",
+        "name": "旅行",
+        "sort_order": 1
+      }
+    ],
+    "item_preferences": [
+      {
+        "subcategory_id": "lunch",
+        "item": "便當",
+        "hidden": true,
+        "updated_at": "2026-11-12T09:00:00Z"
+      }
+    ]
+  }
+}

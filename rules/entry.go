@@ -21,12 +21,25 @@ type PaymentAccount struct {
 	Name     string
 	Currency string
 	IsCash   bool
+	// Icon 是圖示代號，空字串表示沒有。SortOrder 是帳戶頁和記帳頁的順序。
+	Icon      string
+	SortOrder int
+	// Archived 的付款帳戶不出現在記帳頁，舊交易照常顯示。
+	Archived bool
 }
 
 // Subcategory 是呼叫方讀到的一個子類別。Kind 是它所屬主類別的種類：支出或收入。
+// IsSystem 表示系統子類別（例如「匯兌損益」）：由系統使用，不能封存，也不在記帳頁的可選清單中。
 type Subcategory struct {
-	ID   string
-	Kind Kind
+	ID         string
+	CategoryID string
+	Kind       Kind
+	Name       string
+	Icon       string // 空字串表示沒有
+	Color      string // #rrggbb，空字串表示沒有
+	SortOrder  int
+	IsSystem   bool
+	Archived   bool
 }
 
 // Entry 是一筆交易的內容：Expense、Income 或 Transfer。
@@ -107,14 +120,16 @@ func (b built) postingsOf(txID string) []PostingRow {
 }
 
 // build 檢查交易內容合不合規則，並算出結果。不合規則時回傳 *InputError。
-func build(e Entry, h History) (built, error) {
+// kept 是修改時交易原本記在上面的付款帳戶和子類別：它們封存了也可以留著，封存的帳戶和子類別上的舊交易才改得了。新增時是 nil。
+func build(e Entry, h History, kept map[string]bool) (built, error) {
+	u := usable{h, kept}
 	switch e := e.(type) {
 	case Expense:
-		return buildExpense(e, h)
+		return buildExpense(e, u)
 	case Income:
-		return buildIncome(e, h)
+		return buildIncome(e, u)
 	case Transfer:
-		return buildTransfer(e, h)
+		return buildTransfer(e, u)
 	default:
 		return built{}, fmt.Errorf("不支援的交易內容：%T", e)
 	}
@@ -131,19 +146,34 @@ func checkCommon(date string, amount int64) error {
 	return nil
 }
 
-func (h History) paymentAccount(id string) (PaymentAccount, bool) {
-	for _, a := range h.PaymentAccounts {
+// usable 是交易可以記的付款帳戶和子類別：沒有封存的，加上 kept（修改時交易原本記在上面的）。
+// 封存的主類別底下的子類別也算封存（GLOSSARY「封存」）。
+type usable struct {
+	History
+	kept map[string]bool
+}
+
+func (u usable) paymentAccount(id string) (PaymentAccount, bool) {
+	for _, a := range u.PaymentAccounts {
 		if a.ID == id {
-			return a, true
+			return a, !a.Archived || u.kept[id]
 		}
 	}
 	return PaymentAccount{}, false
 }
 
+func (u usable) subcategoryArchived(s Subcategory) bool {
+	if s.Archived {
+		return true
+	}
+	c, _ := find(u.Categories, func(c Category) bool { return c.ID == s.CategoryID })
+	return c.Archived
+}
+
 // checkSubcategory：支出記在支出子類別上，收入記在收入子類別上。
-func (h History) checkSubcategory(kind Kind, id string) error {
-	for _, s := range h.Subcategories {
-		if s.ID == id && s.Kind == kind {
+func (u usable) checkSubcategory(kind Kind, id string) error {
+	for _, s := range u.Subcategories {
+		if s.ID == id && s.Kind == kind && (!u.subcategoryArchived(s) || u.kept[id]) {
 			return nil
 		}
 	}
@@ -154,7 +184,7 @@ func (h History) checkSubcategory(kind Kind, id string) error {
 }
 
 // checkCategorized 檢查支出或收入，回傳記帳規則的結果和付款帳戶。
-func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accountID string, method PaymentMethod, currency string, h History) (PaymentAccount, error) {
+func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accountID string, method PaymentMethod, currency string, h usable) (PaymentAccount, error) {
 	if err := checkCommon(date, amount); err != nil {
 		return PaymentAccount{}, err
 	}
@@ -176,7 +206,7 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 	return account, nil
 }
 
-func buildExpense(e Expense, h History) (built, error) {
+func buildExpense(e Expense, h usable) (built, error) {
 	account, err := checkCategorized(KindExpense, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod, e.Currency, h)
 	if err != nil {
 		return built{}, err
@@ -199,7 +229,7 @@ func buildExpense(e Expense, h History) (built, error) {
 	}, nil
 }
 
-func buildIncome(e Income, h History) (built, error) {
+func buildIncome(e Income, h usable) (built, error) {
 	if _, err := checkCategorized(KindIncome, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, "", e.Currency, h); err != nil {
 		return built{}, err
 	}
@@ -218,7 +248,7 @@ func buildIncome(e Income, h History) (built, error) {
 	}, nil
 }
 
-func buildTransfer(e Transfer, h History) (built, error) {
+func buildTransfer(e Transfer, h usable) (built, error) {
 	if err := checkCommon(e.Date, e.Amount); err != nil {
 		return built{}, err
 	}

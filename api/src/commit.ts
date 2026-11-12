@@ -1,4 +1,5 @@
 import { ApiError, validationError } from "./errors";
+import { type SettingsRows, upsertSettings } from "./settings";
 import { readTransactions } from "./transactions";
 
 export type TransactionRow = {
@@ -51,7 +52,12 @@ export type CommitRequest = {
   commitId: string;
   ledgerVersion: number;
   targets: Target[];
-  rows: { transactions: TransactionRow[]; postings: PostingRow[]; audit_log: AuditRow[]; monthly_summary: MonthlySummaryRow[] };
+  rows: {
+    transactions: TransactionRow[];
+    postings: PostingRow[];
+    audit_log: AuditRow[];
+    monthly_summary: MonthlySummaryRow[];
+  } & SettingsRows;
 };
 
 /**
@@ -67,6 +73,8 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
     ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
+    // 帳戶、分類、標籤、品項偏好先寫：同一次送出的分錄和月彙總可能記在新增的付款帳戶或子類別上（外鍵）。
+    ...upsertSettings(db, commit.rows),
     ...transactions.map((t) => (versionOf.get(t.id) === null ? insertTransaction(db, t) : updateTarget(db, t))),
     // 分錄依交易整組取代：先刪掉這些交易的舊分錄，再寫入送來的。
     ...txIdsWithNewPostings.map((txId) => db.prepare("DELETE FROM postings WHERE tx_id = ?").bind(txId)),

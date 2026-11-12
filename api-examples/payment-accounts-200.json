@@ -1,0 +1,32 @@
+{
+  "ledgerVersion": 9,
+  "payment_accounts": [
+    {
+      "id": "cash",
+      "name": "現金",
+      "currency": "TWD",
+      "is_cash": true,
+      "icon": "wallet",
+      "sort_order": 1,
+      "archived": false
+    },
+    {
+      "id": "esun",
+      "name": "玉山",
+      "currency": "TWD",
+      "is_cash": false,
+      "icon": "landmark",
+      "sort_order": 2,
+      "archived": false
+    },
+    {
+      "id": "taishin",
+      "name": "台新",
+      "currency": "TWD",
+      "is_cash": false,
+      "icon": "landmark",
+      "sort_order": 3,
+      "archived": false
+    }
+  ]
+}

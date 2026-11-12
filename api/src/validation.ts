@@ -1,5 +1,6 @@
 import type { AuditRow, CommitRequest, MonthlySummaryRow, PostingRow, Target, TransactionRow } from "./commit";
 import { validationError } from "./errors";
+import type { CategoryRow, ItemPreferenceRow, PaymentAccountRow, SubcategoryRow, TagRow } from "./settings";
 import { MONTH } from "./transactions";
 
 // 這裡只檢查格式：型別、必填、不認得的欄位。值合不合規則（交易種類、分錄加總為 0）由 Go 規則套件負責。
@@ -81,6 +82,46 @@ const MONTHLY_SUMMARY: Record<string, Check> = {
   amount: isInteger,
 };
 
+const PAYMENT_ACCOUNT: Record<string, Check> = {
+  id: isNonEmpty,
+  name: isNonEmpty,
+  currency: isNonEmpty,
+  is_cash: isBoolean,
+  icon: nullable(isNonEmpty),
+  sort_order: isInteger,
+  archived: isBoolean,
+};
+
+const CATEGORY: Record<string, Check> = {
+  id: isNonEmpty,
+  kind: isNonEmpty,
+  name: isNonEmpty,
+  icon: nullable(isNonEmpty),
+  color: nullable(isNonEmpty),
+  sort_order: isInteger,
+  archived: isBoolean,
+};
+
+const SUBCATEGORY: Record<string, Check> = {
+  id: isNonEmpty,
+  category_id: isNonEmpty,
+  name: isNonEmpty,
+  icon: nullable(isNonEmpty),
+  color: nullable(isNonEmpty),
+  sort_order: isInteger,
+  is_system: isBoolean,
+  archived: isBoolean,
+};
+
+const TAG: Record<string, Check> = { id: isNonEmpty, name: isNonEmpty, sort_order: isInteger };
+
+const ITEM_PREFERENCE: Record<string, Check> = {
+  subcategory_id: isNonEmpty,
+  item: isNonEmpty,
+  hidden: isBoolean,
+  updated_at: isNonEmpty,
+};
+
 const TARGET: Record<string, Check> = {
   txId: isNonEmpty,
   version: nullable((v) => isInteger(v) && (v as number) >= 1),
@@ -93,8 +134,18 @@ const COMMIT: Record<string, Check> = {
   rows: isObject,
 };
 
-/** rows 中每張資料表的欄位。新的資料表（帳戶、月彙總等）由後面的 ticket 加進來。 */
-const TABLES = { transactions: TRANSACTION, postings: POSTING, audit_log: AUDIT, monthly_summary: MONTHLY_SUMMARY };
+/** rows 中每張資料表的欄位。新的資料表由後面的 ticket 加進來。 */
+const TABLES = {
+  transactions: TRANSACTION,
+  postings: POSTING,
+  audit_log: AUDIT,
+  monthly_summary: MONTHLY_SUMMARY,
+  payment_accounts: PAYMENT_ACCOUNT,
+  categories: CATEGORY,
+  subcategories: SUBCATEGORY,
+  tags: TAG,
+  item_preferences: ITEM_PREFERENCE,
+};
 
 /** `POST /api/commit` 的格式檢查，格式見 `api-examples/commit-request.json`。 */
 export function parseCommit(body: unknown): CommitRequest {
@@ -123,25 +174,40 @@ export function parseCommit(body: unknown): CommitRequest {
   const strayAudit = auditLog.find((a) => !rowIds.has(a.tx_id));
   if (strayAudit) throw validationError(`rows.audit_log 的 tx_id ${strayAudit.tx_id} 不是這次送出的交易`);
   const monthlySummary = parseMonthlySummary(rows.monthly_summary ?? []);
+  // upsert 依序寫入，同一列送 2 次時結果由先後決定，所以擋下。
+  const settings = {
+    payment_accounts: parseUnique<PaymentAccountRow>(rows.payment_accounts, PAYMENT_ACCOUNT, "rows.payment_accounts", (a) => [a.id]),
+    categories: parseUnique<CategoryRow>(rows.categories, CATEGORY, "rows.categories", (c) => [c.id]),
+    subcategories: parseUnique<SubcategoryRow>(rows.subcategories, SUBCATEGORY, "rows.subcategories", (s) => [s.id]),
+    tags: parseUnique<TagRow>(rows.tags, TAG, "rows.tags", (t) => [t.id]),
+    item_preferences: parseUnique<ItemPreferenceRow>(rows.item_preferences, ITEM_PREFERENCE, "rows.item_preferences", (p) => [
+      p.subcategory_id,
+      p.item,
+    ]),
+  };
   return {
     commitId: commit.commitId as string,
     ledgerVersion: commit.ledgerVersion as number,
     targets,
-    rows: { transactions, postings, audit_log: auditLog, monthly_summary: monthlySummary },
+    rows: { transactions, postings, audit_log: auditLog, monthly_summary: monthlySummary, ...settings },
   };
+}
+
+/** 依 fields 檢查一張資料表，key 相同的列不能出現 2 次。沒有這張資料表時是空的。 */
+function parseUnique<T>(value: unknown, fields: Record<string, Check>, where: string, key: (row: T) => unknown[]): T[] {
+  const list = parseList<T>(value ?? [], fields, where);
+  const seen = new Set<string>();
+  list.forEach((row, i) => {
+    const k = JSON.stringify(key(row));
+    if (seen.has(k)) throw validationError(`${where}[${i}] 和前面的列重複`);
+    seen.add(k);
+  });
+  return list;
 }
 
 /**
  * 同一格不能送 2 次：覆寫是先刪再寫，2 列都會被接受，結果由先後決定。
  * 一格記在付款帳戶還是子類別，和分錄一樣由 Go 決定，這裡不檢查。
  */
-function parseMonthlySummary(value: unknown): MonthlySummaryRow[] {
-  const cells = parseList<MonthlySummaryRow>(value, MONTHLY_SUMMARY, "rows.monthly_summary");
-  const seen = new Set<string>();
-  cells.forEach((s, i) => {
-    const key = JSON.stringify([s.month, s.payment_account_id, s.subcategory_id]);
-    if (seen.has(key)) throw validationError(`rows.monthly_summary[${i}] 和前面的格重複`);
-    seen.add(key);
-  });
-  return cells;
-}
+const parseMonthlySummary = (value: unknown): MonthlySummaryRow[] =>
+  parseUnique<MonthlySummaryRow>(value, MONTHLY_SUMMARY, "rows.monthly_summary", (s) => [s.month, s.payment_account_id, s.subcategory_id]);

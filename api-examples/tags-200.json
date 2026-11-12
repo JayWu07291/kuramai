@@ -1,0 +1,15 @@
+{
+  "ledgerVersion": 9,
+  "tags": [
+    {
+      "id": "non-essential",
+      "name": "非必要",
+      "sort_order": 0
+    },
+    {
+      "id": "trip",
+      "name": "旅行",
+      "sort_order": 1
+    }
+  ]
+}
