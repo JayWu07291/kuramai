@@ -6,6 +6,7 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -64,8 +65,9 @@ type History struct {
 
 // Rates 是呼叫方取得的匯率。
 type Rates struct {
-	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。外幣帳戶沒有換匯成本或原幣餘額不夠時，
-	// 改用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（#163）補上。
+	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。台幣銀行帳戶付或收外幣時，
+	// 和外幣帳戶沒有換匯成本或原幣餘額不夠時，用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
+	// 讀到的交易中已經估算過的那一天，不用再帶：AssembleCommit 沿用它的匯率。
 	Market map[string]map[string]float64
 }
 
@@ -149,6 +151,8 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{}, Merchants: []MerchantRow{},
 	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
+	// rates 是呼叫方帶的匯率，加上讀到的估算金額用過的匯率（見 withStoredRates）。
+	rates := withStoredRates(in.Rates, in.History)
 	// ledger 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
 	ledger := in.History
 	settingsChanges := settings{commit: &commit, h: &ledger, at: stamp, seen: map[string]bool{}}
@@ -156,6 +160,8 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	var befores []StoredTransaction
 	// audits 寫目標交易的稽核紀錄，換匯成本重算後才執行：外幣交易的台幣金額（homeAmount）要等重算才知道。
 	var audits []func()
+	// fxFills 是要補算、記在外幣帳戶上的估算：換匯成本的重算補上它們，結果變了才放進送出（見 FillEstimate）。
+	var fxFills []StoredTransaction
 	// added 是目前為止新增的交易數。同一次送出的新交易，建立時間依修改的順序各晚 1 秒：
 	// 換匯成本同一天依建立時間排序，一起送出的新交易（例如離線時先換匯再付款）才照記的順序算，之後讀回重算時也一樣。
 	added := 0
@@ -167,16 +173,26 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 			var b built
 			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
 			added++
-			if b, writeAudit, err = addTransaction(&commit, c, ledger, audit{reasonNew, in.Actor, stamp}, created); err == nil {
+			if b, writeAudit, err = addTransaction(&commit, c, ledger, rates, audit{reasonNew, in.Actor, stamp}, created); err == nil {
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
 		case EditTransaction:
 			befores = append(befores, c.Before)
-			writeAudit, err = editTransaction(&commit, c, ledger, audit{reasonEdit, in.Actor, stamp})
+			writeAudit, err = editTransaction(&commit, c, ledger, rates, audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
 			befores = append(befores, c.Before)
 			writeAudit, err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
+		case FillEstimate:
+			if err = checkNotDeleted(c.Before); err != nil {
+				break
+			}
+			switch fillEstimate(&commit, c.Before, ledger, rates, audit{reasonFill, in.Actor, stamp}) {
+			case filledOnHomeAccount:
+				befores = append(befores, c.Before)
+			case leftToFxPass:
+				fxFills = append(fxFills, c.Before)
+			}
 		default:
 			err = settingsChanges.apply(c)
 		}
@@ -188,16 +204,19 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 	}
 	commit.Rows.Merchants = settingsChanges.merchantRows()
-	// 同一筆交易只能是 1 個修改的目標：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的目標交易。
+	// 同一筆交易只能是 1 個修改的目標或補算的交易：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的交易列。
 	seen := map[string]bool{}
-	for _, t := range commit.Targets {
-		if seen[t.TxID] {
-			return Commit{}, fmt.Errorf("交易 %s 在這次送出中出現 2 次", t.TxID)
+	for _, t := range commit.Rows.Transactions {
+		if seen[t.ID] {
+			return Commit{}, fmt.Errorf("交易 %s 在這次送出中出現 2 次", t.ID)
 		}
-		seen[t.TxID] = true
+		seen[t.ID] = true
 	}
-	fx := fxPass{commit: &commit, history: ledger, rates: in.Rates, audit: audit{reasonFxCost, in.Actor, stamp}}
-	cascades, err := fx.run(befores)
+	fx := fxPass{commit: &commit, history: ledger, rates: rates, audit: audit{reasonFxCost, in.Actor, stamp}, fills: map[string]bool{}}
+	for _, f := range fxFills {
+		fx.fills[f.ID] = true
+	}
+	cascades, err := fx.run(append(slices.Clone(befores), fxFills...))
 	if err != nil {
 		return Commit{}, err
 	}
@@ -219,8 +238,8 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 
 // addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 AssembleCommit 的 audits）。
 // created 是它的建立時間，也是修改時間。
-func addTransaction(commit *Commit, c NewTransaction, h History, a audit, created string) (built, func(), error) {
-	b, err := build(c.Entry, h, nil)
+func addTransaction(commit *Commit, c NewTransaction, h History, rates Rates, a audit, created string) (built, func(), error) {
+	b, err := build(c.Entry, h, nil, rates)
 	if err != nil {
 		return built{}, nil, err
 	}
@@ -232,7 +251,7 @@ func addTransaction(commit *Commit, c NewTransaction, h History, a audit, create
 	}, nil
 }
 
-func editTransaction(commit *Commit, c EditTransaction, h History, a audit) (func(), error) {
+func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, a audit) (func(), error) {
 	before := c.Before
 	if err := checkNotDeleted(before); err != nil {
 		return nil, err
@@ -242,7 +261,7 @@ func editTransaction(commit *Commit, c EditTransaction, h History, a audit) (fun
 	if (Kind(before.Kind) == KindTransfer) != toTransfer {
 		return nil, inputError(CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 	}
-	b, err := build(c.Entry, h, keptOf(before))
+	b, err := build(c.Entry, h, keptOf(before), rates)
 	if err != nil {
 		return nil, err
 	}

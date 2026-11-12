@@ -1,0 +1,37 @@
+{
+  "ledgerVersion": 8,
+  "transactions": [
+    {
+      "id": "9b2d5e71-3c4a-4f8e-a6b1-7d0c2e9f4a58",
+      "kind": "expense",
+      "date": "2026-11-11",
+      "item": "拉麵",
+      "merchant_id": null,
+      "note": null,
+      "payment_method": "card",
+      "version": 1,
+      "created_at": "2026-11-11T12:30:00Z",
+      "updated_at": "2026-11-11T12:30:00Z",
+      "postings": [
+        {
+          "payment_account_id": null,
+          "subcategory_id": "lunch",
+          "amount": 0,
+          "orig_currency": "JPY",
+          "orig_amount": 180000,
+          "fx_rate": null,
+          "is_estimate": true
+        },
+        {
+          "payment_account_id": "esun",
+          "subcategory_id": null,
+          "amount": 0,
+          "orig_currency": "JPY",
+          "orig_amount": -180000,
+          "fx_rate": null,
+          "is_estimate": true
+        }
+      ]
+    }
+  ]
+}

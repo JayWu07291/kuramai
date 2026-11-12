@@ -137,8 +137,9 @@ func (b built) postingsOf(txID string) []PostingRow {
 
 // build 檢查交易內容合不合規則，並算出結果。不合規則時回傳 *InputError。
 // kept 是修改時交易原本記在上面的付款帳戶和子類別：它們封存了也可以留著，封存的帳戶和子類別上的舊交易才改得了。新增時是 nil。
-func build(e Entry, h History, kept map[string]bool) (built, error) {
-	u := usable{h, kept}
+// rates 是估算金額用的市場匯率。
+func build(e Entry, h History, kept map[string]bool, rates Rates) (built, error) {
+	u := usable{History: h, kept: kept, rates: rates}
 	switch e := e.(type) {
 	case Expense:
 		return buildExpense(e, u)
@@ -164,9 +165,11 @@ func checkCommon(date string, amount int64) error {
 
 // usable 是交易可以記的付款帳戶和子類別：沒有封存的，加上 kept（修改時交易原本記在上面的）。
 // 封存的主類別底下的子類別也算封存（GLOSSARY「封存」）。
+// rates 是估算金額用的市場匯率。
 type usable struct {
 	History
-	kept map[string]bool
+	kept  map[string]bool
+	rates Rates
 }
 
 func (u usable) paymentAccount(id string) (PaymentAccount, bool) {
@@ -234,10 +237,6 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 	if err != nil {
 		return categorized{}, err
 	}
-	// 估算金額的計算和補算由 #163 移植。
-	if rule.Mode == ModeEstimate {
-		return categorized{}, inputError(CodeNotSupportedYet, fmt.Sprintf("目前還不支援估算金額，這筆是 %s", rule.Mode))
-	}
 	return categorized{account, subcategory, rule.Mode}, nil
 }
 
@@ -247,6 +246,22 @@ func atFxCost(currency string, postings []PostingRow) []PostingRow {
 	for i := range postings {
 		orig := postings[i].Amount
 		postings[i].Amount, postings[i].OrigCurrency, postings[i].OrigAmount = 0, &currency, &orig
+	}
+	return postings
+}
+
+// atMarketRate 把一組台幣銀行帳戶上的外幣分錄（Amount 是帶正負號的原幣金額）改成估算金額（GLOSSARY「估算金額」）：
+// 兩邊都記原幣金額和交易日的市場匯率，標成估算。台幣金額依絕對值四捨五入，正負兩邊一樣大，加總為 0。
+// 沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
+func atMarketRate(currency, date string, postings []PostingRow, rates Rates) []PostingRow {
+	rate, ok := rates.Market[currency][date]
+	for i := range postings {
+		p := &postings[i]
+		orig := p.Amount
+		p.Amount, p.OrigCurrency, p.OrigAmount, p.IsEstimate = 0, &currency, &orig, true
+		if ok {
+			p.Amount, p.FxRate = estimate(orig, rate), &rate
+		}
 	}
 	return postings
 }
@@ -274,6 +289,8 @@ func buildExpense(e Expense, h usable) (built, error) {
 	switch c.mode {
 	case ModeFxCost:
 		postings = atFxCost(e.Currency, postings)
+	case ModeEstimate:
+		postings = atMarketRate(e.Currency, e.Date, postings, h.rates)
 	case ModePaid:
 		// GLOSSARY「電子支付」：照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣；只有子類別那邊記原幣金額。
 		rate := rateOf(e.HomeAmount, e.Amount)
@@ -306,9 +323,13 @@ func buildIncome(e Income, h usable) (built, error) {
 		{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount},
 		{SubcategoryID: &e.SubcategoryID, Amount: -e.Amount},
 	}
-	if c.mode == ModeFxCost {
+	switch c.mode {
+	case ModeFxCost:
 		// 外幣收入（退稅、利息）用當下的換匯成本換算，換匯成本不變（ADR-0007）。
 		postings = atFxCost(e.Currency, postings)
+	case ModeEstimate:
+		// 外幣存進台幣銀行帳戶，例如退稅退到簽帳金融卡。
+		postings = atMarketRate(e.Currency, e.Date, postings, h.rates)
 	}
 	return built{
 		kind:     KindIncome,
