@@ -1,8 +1,8 @@
 import { ApiError, validationError } from "./errors";
-import { type CommitRows, insertStatements, type RowsOf, TABLES, TRANSACTIONS, updateStatement, writeStatements } from "./tables";
+import { type CommitRows, insertStatements, type CommitRowOf, TABLES, TRANSACTIONS, updateStatement, writeStatements } from "./tables";
 import { readTransactions } from "./transactions";
 
-export type TransactionRow = RowsOf<typeof TRANSACTIONS>;
+export type TransactionRow = CommitRowOf<typeof TRANSACTIONS>;
 
 /** 目標交易。version 是 APP 讀取時的版本，null 表示新增。 */
 export type Target = { txId: string; version: number | null };

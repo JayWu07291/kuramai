@@ -1,4 +1,4 @@
-// 資料表描述（GLOSSARY「資料表描述」）：送出寫入的每張資料表只在這裡寫 1 份欄位清單。
+// 資料表描述：送出寫入的每張資料表只在這裡寫 1 份欄位清單。
 // 格式檢查（validation.ts）、寫入的 SQL 和參數順序（commit.ts）、讀取的欄位、匯出的資料表清單和 TS 的列型別都從這裡產生。
 // 新增欄位時只改這裡和 migration；test/tables.test.ts 比對這裡和 migration 套用後的欄位。
 
@@ -7,7 +7,7 @@ export type Check = (value: unknown) => boolean;
 /** `YYYY-MM`，月份是 01～12。 */
 export const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-export const isString: Check = (v) => typeof v === "string";
+const isString: Check = (v) => typeof v === "string";
 export const isNonEmpty: Check = (v) => typeof v === "string" && v.length > 0;
 export const isInteger: Check = (v) => Number.isSafeInteger(v);
 const isNumber: Check = (v) => typeof v === "number" && Number.isFinite(v);
@@ -257,21 +257,20 @@ export const TABLES = [
 export const NOT_WRITTEN_BY_COMMIT = ["commits", "ledger"] as const;
 
 type AnyTable = (typeof TABLES)[number];
-export type TableName = AnyTable["name"];
 
 /** 送出中一張資料表的一列。 */
-export type RowsOf<T extends Table> = RowOf<T["columns"]>;
+export type CommitRowOf<T extends Table> = RowOf<T["columns"]>;
 /** 讀取時一張資料表的一列：columns 加上 readOnly。 */
 export type RecordOf<T extends Table> = RowOf<T["columns"]> & RowOf<T["readOnly"]>;
 
 /** 送出的 rows：每張資料表的列。 */
-export type CommitRows = { [T in AnyTable as T["name"]]: RowsOf<T>[] };
+export type CommitRows = { [T in AnyTable as T["name"]]: CommitRowOf<T>[] };
 
 /** 這張資料表在 D1 的全部欄位：columns、readOnly 和列 id。 */
 export const d1Columns = (t: Table) => [...Object.keys(t.columns), ...Object.keys(t.readOnly), ...(t.rowId ? [t.rowId] : [])];
 
 /** 讀取的欄位清單：columns 加上 readOnly，去掉 omit。alias 是 SQL 中資料表的別名。 */
-export function selectColumns(t: Table, alias?: string, omit: readonly string[] = []) {
+export function selectColumns(t: Table, { alias, omit = [] }: { alias?: string; omit?: readonly string[] } = {}) {
   return [...Object.keys(t.columns), ...Object.keys(t.readOnly)]
     .filter((c) => !omit.includes(c))
     .map((c) => (alias ? `${alias}.${c}` : c))
@@ -279,7 +278,7 @@ export function selectColumns(t: Table, alias?: string, omit: readonly string[] 
 }
 
 /** 讀全部列的語句，依描述的 readAll 排序。 */
-export const selectAll = (db: D1Database, t: Table) => db.prepare(`SELECT ${selectColumns(t, "t")} FROM ${t.name} t ${t.readAll}`);
+export const selectAll = (db: D1Database, t: Table) => db.prepare(`SELECT ${selectColumns(t, { alias: "t" })} FROM ${t.name} t ${t.readAll}`);
 
 /** 把讀到的列中要轉換的欄位（D1 的 0／1）轉成回應的型別。不在描述裡的欄位照原樣留著。 */
 export function fromDb<T extends Table>(t: T, rows: Record<string, unknown>[]): RecordOf<T>[] {
@@ -322,13 +321,14 @@ export function insertStatements(db: D1Database, t: Table, rows: Record<string, 
 export function updateStatement(db: D1Database, t: Table, key: string, row: Record<string, unknown>, extraSet: string): D1PreparedStatement {
   const others = Object.keys(t.columns).filter((c) => c !== key);
   const set = [...others.map((c, i) => `${c} = ?${i + 2}`), extraSet].join(", ");
-  const values = valuesOf(t, row);
-  const names = Object.keys(t.columns);
-  return db.prepare(`UPDATE ${t.name} SET ${set} WHERE ${key} = ?1`).bind(values[names.indexOf(key)], ...others.map((c) => values[names.indexOf(c)]));
+  const toDb = (c: string) => t.columns[c].toDb(row[c]);
+  return db.prepare(`UPDATE ${t.name} SET ${set} WHERE ${key} = ?1`).bind(toDb(key), ...others.map(toDb));
 }
 
-/** 依描述的寫入方式寫入一張資料表的列。交易不走這裡，見 TRANSACTIONS。 */
+/** 依描述的寫入方式寫入一張資料表的列。 */
 export function writeStatements(db: D1Database, t: Table, rows: Record<string, unknown>[]): D1PreparedStatement[] {
+  // 交易的 upsert 要比對版本、版本加 1，由 commit.ts 的流程用 insertStatements 和 updateStatement 寫入（見 TRANSACTIONS）。
+  if (t.name === TRANSACTIONS.name) throw new Error("交易列不走一般的寫入方式");
   const w = t.write;
   switch (w.mode) {
     case "append":
