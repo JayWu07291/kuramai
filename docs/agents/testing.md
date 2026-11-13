@@ -17,6 +17,8 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red â†
 | 3: the APPs' shared sync package | `go test`. From stage 2 on. | A fake API that returns only the files in `api-examples/`. |
 | 4: Windows-only Go packages | `go test` on Linux (CI is ubuntu). From stage 3 on. | Windows-only parts sit behind interfaces and are swapped for fakes. A seam 4 package imports neither the Windows API nor MyGO screens (#147 decision 3). |
 
+**Table descriptors**: `api/test/tables.test.ts` is the one seam 2 test that reads D1's structure instead of going through an endpoint. It applies every migration, reads each table's columns with `PRAGMA table_info`, and compares them with the descriptors in `api/src/tables.ts`. It also fails when a D1 table is neither described nor in `NOT_WRITTEN_BY_COMMIT`. A new column changes the descriptor and a migration; this test catches a migration without its descriptor change, and the reverse.
+
 **JSON examples** in `api-examples/` are the contract between seams 1, 2 and 3: seam 1 checks `AssembleCommit` output against the request example's shape, seam 2 posts the request example and checks responses against the response examples, seam 3's fake API serves them. A change to a request or response shape changes its example in the same PR.
 
 ## Rate source

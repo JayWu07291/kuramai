@@ -1,67 +1,18 @@
 import { ApiError, validationError } from "./errors";
-import { insertRows } from "./insert-rows";
-import { type SettingsRows, upsertSettings } from "./settings";
+import { type CommitRows, insertStatements, type CommitRowOf, TABLES, TRANSACTIONS, updateStatement, writeStatements } from "./tables";
 import { readTransactions } from "./transactions";
 
-export type TransactionRow = {
-  id: string;
-  kind: string;
-  date: string;
-  item: string;
-  merchant_id: string | null;
-  note: string | null;
-  payment_method: string | null;
-  created_at: string;
-  updated_at: string;
-  deleted_at: string | null;
-  /** 現金盤點的實際金額，其他交易是 null。 */
-  actual_amount: number | null;
-};
-
-export type PostingRow = {
-  tx_id: string;
-  payment_account_id: string | null;
-  subcategory_id: string | null;
-  amount: number;
-  orig_currency: string | null;
-  orig_amount: number | null;
-  fx_rate: number | null;
-  is_estimate: boolean;
-};
-
-/** 稽核紀錄的一列：一個欄位的舊值和新值（JSON 字串），由 Go 規則套件產生。 */
-export type AuditRow = {
-  tx_id: string;
-  field: string;
-  old_value: string | null;
-  new_value: string | null;
-  reason: string;
-  actor: string;
-  created_at: string;
-};
-
-/** 月彙總的一格（月份 × 付款帳戶或子類別）和它的新值，由 Go 規則套件算出。 */
-export type MonthlySummaryRow = {
-  month: string;
-  payment_account_id: string | null;
-  subcategory_id: string | null;
-  amount: number;
-};
+export type TransactionRow = CommitRowOf<typeof TRANSACTIONS>;
 
 /** 目標交易。version 是 APP 讀取時的版本，null 表示新增。 */
 export type Target = { txId: string; version: number | null };
 
-/** `POST /api/commit` 的請求，格式見 `api-examples/commit-request.json`。 */
+/** `POST /api/commit` 的請求，格式見 `api-examples/commit-request.json`。rows 的每張資料表見 tables.ts 的描述。 */
 export type CommitRequest = {
   commitId: string;
   ledgerVersion: number;
   targets: Target[];
-  rows: {
-    transactions: TransactionRow[];
-    postings: PostingRow[];
-    audit_log: AuditRow[];
-    monthly_summary: MonthlySummaryRow[];
-  } & SettingsRows;
+  rows: CommitRows;
 };
 
 /** `POST /api/commit` 成功時的回應，格式見 `api-examples/commit-200.json`。 */
@@ -112,32 +63,30 @@ async function findCommit(db: D1Database, commitId: string, expiredBefore: strin
 
 /** 寫入送出的列。record 是記住送出編號的語句，放在同一個 batch：送出失敗時編號也不留下。 */
 async function writeRows(db: D1Database, commit: CommitRequest, record: D1PreparedStatement[]): Promise<void> {
-  const { transactions, postings, audit_log, monthly_summary } = commit.rows;
+  const { transactions } = commit.rows;
   // validation.ts 保證每筆目標交易都有交易列。不在 targets 的交易列是連帶交易。
   const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
   const edited = commit.targets.filter((t): t is { txId: string; version: number } => t.version !== null);
   const cascaded = transactions.filter((t) => !versionOf.has(t.id)).map((t) => t.id);
   const targetRows = transactions.filter((t) => versionOf.has(t.id));
-  const txIdsWithNewPostings = [...new Set(postings.map((p) => p.tx_id))];
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
     ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
     // 連帶交易只換分錄：交易列的欄位和版本都不改，只確認它存在、沒有刪除。
     ...cascaded.map((txId) => guardCascaded(db, txId)),
-    // 帳戶、分類、標籤、品項偏好、店家先寫：同一次送出的交易、分錄和月彙總可能用到新增的店家、付款帳戶或子類別（外鍵）。
-    ...upsertSettings(db, commit.rows),
-    ...insertTransactions(
-      db,
-      targetRows.filter((t) => versionOf.get(t.id) === null),
+    // 每張資料表依 TABLES 的順序（外鍵）和描述的寫入方式寫入：設定、交易、分錄（依交易整組取代）、稽核紀錄（只新增）、
+    // 月彙總（送來的是新值，覆寫那一格）。交易列用哪一個語句由這裡決定。
+    ...TABLES.flatMap((t) =>
+      t === TRANSACTIONS
+        ? [
+            ...insertTransactions(
+              db,
+              targetRows.filter((r) => versionOf.get(r.id) === null),
+            ),
+            ...targetRows.filter((r) => versionOf.get(r.id) !== null).map((r) => updateTarget(db, r)),
+          ]
+        : writeStatements(db, t, commit.rows[t.name]),
     ),
-    ...targetRows.filter((t) => versionOf.get(t.id) !== null).map((t) => updateTarget(db, t)),
-    // 分錄依交易整組取代：先刪掉這些交易的舊分錄，再寫入送來的。
-    ...deletePostingsOf(db, txIdsWithNewPostings),
-    ...insertPostings(db, postings),
-    // 稽核紀錄只新增。
-    ...insertAudit(db, audit_log),
-    // 月彙總送來的是新值：每一格先刪掉舊的那列，再寫入新值。
-    ...overwriteSummaryCells(db, monthly_summary),
     ...record,
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
   ];
@@ -195,66 +144,12 @@ const guardTargetVersion = (db: D1Database, txId: string, expected: number) =>
   db.prepare(`SELECT CASE WHEN (SELECT version FROM transactions WHERE id = ?1) IS ?2 THEN 1 ELSE ${FAIL} END`).bind(txId, expected);
 
 // 新增的目標交易用一般的 INSERT，版本用預設值 1：id 已經存在時 UNIQUE 讓整個 batch 失敗，不會默默覆蓋別的交易。
-const insertTransactions = (db: D1Database, rows: TransactionRow[]) =>
-  insertRows(
-    db,
-    "INSERT INTO transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id, actual_amount)",
-    rows.map((t) => [t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id, t.actual_amount]),
-  );
+const insertTransactions = (db: D1Database, rows: TransactionRow[]) => insertStatements(db, TRANSACTIONS, rows);
 
 /** 連帶交易不存在或已刪除時讓 batch 失敗。 */
 const guardCascaded = (db: D1Database, txId: string) =>
   db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM transactions WHERE id = ?1 AND deleted_at IS NULL) THEN 1 ELSE ${FAIL} END`).bind(txId);
 
-// 修改或刪除的目標交易覆寫原本那列，版本加 1。刪除是軟刪除：deleted_at 有值，列留著。
+// 修改或刪除的目標交易覆寫原本那列的每個欄位，版本加 1。刪除是軟刪除：deleted_at 有值，列留著。
 // 連帶交易不寫交易列，版本不變（見 guardCascaded）。
-const updateTarget = (db: D1Database, t: TransactionRow) =>
-  db
-    .prepare(
-      `UPDATE transactions SET kind = ?2, date = ?3, item = ?4, note = ?5, payment_method = ?6,
-         created_at = ?7, updated_at = ?8, deleted_at = ?9, merchant_id = ?10, actual_amount = ?11, version = version + 1
-       WHERE id = ?1`,
-    )
-    .bind(t.id, t.kind, t.date, t.item, t.note, t.payment_method, t.created_at, t.updated_at, t.deleted_at, t.merchant_id, t.actual_amount);
-
-/** 刪掉這些交易的全部分錄。ids 以 JSON 陣列綁成 1 個參數，不受每個語句 100 個參數的限制。 */
-const deletePostingsOf = (db: D1Database, txIds: string[]) =>
-  txIds.length === 0 ? [] : [db.prepare("DELETE FROM postings WHERE tx_id IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(txIds))];
-
-const insertPostings = (db: D1Database, rows: PostingRow[]) =>
-  insertRows(
-    db,
-    "INSERT INTO postings (tx_id, payment_account_id, subcategory_id, amount, orig_currency, orig_amount, fx_rate, is_estimate)",
-    rows.map((p) => [p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate ? 1 : 0]),
-  );
-
-/**
- * 把這些格子覆寫成送來的值：先刪掉每一格的舊列，再寫入新值。
- * 格子以 JSON 陣列綁成 1 個參數；`IS` 讓 NULL 的那一欄也比對得到。
- */
-const overwriteSummaryCells = (db: D1Database, rows: MonthlySummaryRow[]) => {
-  if (rows.length === 0) return [];
-  const cells = rows.map((s) => [s.month, s.payment_account_id, s.subcategory_id]);
-  return [
-    db
-      .prepare(
-        // month IN (…) 讓 SQLite 用以 month 開頭的索引，只看送來的月份，不掃描整張資料表。
-        `DELETE FROM monthly_summary WHERE month IN (SELECT value ->> 0 FROM json_each(?1)) AND EXISTS (
-           SELECT 1 FROM json_each(?1) c
-           WHERE c.value ->> 0 = month AND c.value ->> 1 IS payment_account_id AND c.value ->> 2 IS subcategory_id)`,
-      )
-      .bind(JSON.stringify(cells)),
-    ...insertRows(
-      db,
-      "INSERT INTO monthly_summary (month, payment_account_id, subcategory_id, amount)",
-      rows.map((s) => [s.month, s.payment_account_id, s.subcategory_id, s.amount]),
-    ),
-  ];
-};
-
-const insertAudit = (db: D1Database, rows: AuditRow[]) =>
-  insertRows(
-    db,
-    "INSERT INTO audit_log (tx_id, field, old_value, new_value, reason, actor, created_at)",
-    rows.map((a) => [a.tx_id, a.field, a.old_value, a.new_value, a.reason, a.actor, a.created_at]),
-  );
+const updateTarget = (db: D1Database, t: TransactionRow) => updateStatement(db, TRANSACTIONS, "id", t, "version = version + 1");

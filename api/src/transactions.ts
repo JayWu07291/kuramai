@@ -1,4 +1,5 @@
 import { validationError } from "./errors";
+import { fromDb, MONTH, POSTINGS, type RecordOf, selectColumns, TRANSACTIONS } from "./tables";
 
 /** 讀目前的帳本版本號。讀取端點把它放進自己的 batch，和列表一起讀。 */
 export const ledgerVersionQuery = (db: D1Database) => db.prepare("SELECT version FROM ledger WHERE id = 1");
@@ -6,69 +7,41 @@ export const ledgerVersionQuery = (db: D1Database) => db.prepare("SELECT version
 /** ledgerVersionQuery 的結果中的帳本版本號。 */
 export const ledgerVersionOf = (result: D1Result) => (result.results[0] as { version: number }).version;
 
-/** `YYYY-MM`，月份是 01～12。 */
-export const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-
 export function parseMonth(month: string | undefined): string {
   if (!month || !MONTH.test(month)) throw validationError("month 要是 YYYY-MM");
   return month;
 }
 
-type TransactionRecord = {
-  id: string;
-  kind: string;
-  date: string;
-  item: string;
-  merchant_id: string | null;
-  note: string | null;
-  payment_method: string | null;
-  version: number;
-  created_at: string;
-  updated_at: string;
-  actual_amount: number | null;
-  deleted_at?: string | null;
-};
-
-type PostingRecord = {
-  tx_id: string;
-  payment_account_id: string | null;
-  subcategory_id: string | null;
-  amount: number;
-  orig_currency: string | null;
-  orig_amount: number | null;
-  fx_rate: number | null;
-  is_estimate: number;
-};
-
-const TX_COLUMNS =
-  "t.id, t.kind, t.date, t.item, t.merchant_id, t.note, t.payment_method, t.version, t.created_at, t.updated_at, t.actual_amount";
-const POSTING_COLUMNS =
-  "p.tx_id, p.payment_account_id, p.subcategory_id, p.amount, p.orig_currency, p.orig_amount, p.fx_rate, p.is_estimate";
+/** 讀到的交易。列表不讀 deleted_at（列表只有沒有刪除的交易），export 和 409 讀。 */
+type TransactionRecord = Omit<RecordOf<typeof TRANSACTIONS>, "deleted_at"> & { deleted_at?: string | null };
 
 /**
  * 讀交易和它們的分錄的 2 個語句。where 是篩選交易的條件（別名 t），有 param 時 ?1 綁 param。
  * 呼叫的一方把語句放進自己的 batch，再用 withPostings 把分錄放進所屬的交易。
  */
 function transactionsQuery(db: D1Database, where: string, param?: string, { deletedAt = false } = {}) {
-  const columns = deletedAt ? `${TX_COLUMNS}, t.deleted_at` : TX_COLUMNS;
+  const columns = selectColumns(TRANSACTIONS, { alias: "t", omit: deletedAt ? [] : ["deleted_at"] });
   const params = param === undefined ? [] : [param];
   return [
-    db.prepare(`SELECT ${columns} FROM transactions t WHERE ${where} ORDER BY t.date DESC, t.created_at DESC, t.id`).bind(...params),
+    db.prepare(`SELECT ${columns} FROM transactions t WHERE ${where} ${TRANSACTIONS.readAll}`).bind(...params),
     db
-      .prepare(`SELECT ${POSTING_COLUMNS} FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${where} ORDER BY p.id`)
+      .prepare(`SELECT ${selectColumns(POSTINGS, { alias: "p" })} FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${where} ORDER BY p.id`)
       .bind(...params),
   ];
 }
 
-/** 分錄放進所屬的交易，不再帶 tx_id。D1 沒有布林，is_estimate 存成 0／1。 */
+/** 分錄放進所屬的交易，不再帶 tx_id。0／1 的欄位依描述轉回布林。 */
 export function withPostings(txs: D1Result, postings: D1Result) {
-  const byTx = new Map<string, (Omit<PostingRecord, "tx_id" | "is_estimate"> & { is_estimate: boolean })[]>();
-  for (const { tx_id, is_estimate, ...p } of postings.results as PostingRecord[]) {
+  const byTx = new Map<string, Omit<RecordOf<typeof POSTINGS>, "tx_id">[]>();
+  for (const { tx_id, ...p } of fromDb(POSTINGS, postings.results as Record<string, unknown>[])) {
     const list = byTx.get(tx_id) ?? [];
-    list.push({ ...p, is_estimate: is_estimate === 1 });
+    list.push(p);
     byTx.set(tx_id, list);
   }
-  return (txs.results as TransactionRecord[]).map((t) => ({ ...t, postings: byTx.get(t.id) ?? [] }));
+  return (fromDb(TRANSACTIONS, txs.results as Record<string, unknown>[]) as TransactionRecord[]).map((t) => ({
+    ...t,
+    postings: byTx.get(t.id) ?? [],
+  }));
 }
 
 const IN_MONTH = "t.deleted_at IS NULL AND t.date >= ?1 || '-01' AND t.date < ?1 || '-32'";
@@ -143,14 +116,6 @@ export async function listEstimateTransactions(db: D1Database) {
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
 
-/**
- * 全部交易（含軟刪除的交易，帶 deleted_at）和全部分錄的 2 個語句，給 export 用。交易的順序和其他列表相同，分錄依 id。
- * 分錄不 JOIN 交易：每一列分錄只讀 1 次。呼叫的一方用 withPostings 把分錄放進所屬的交易。
- */
-export const allTransactionsAndPostingsQueries = (db: D1Database) => [
-  db.prepare(`SELECT ${TX_COLUMNS}, t.deleted_at FROM transactions t ORDER BY t.date DESC, t.created_at DESC, t.id`),
-  db.prepare(`SELECT ${POSTING_COLUMNS} FROM postings p ORDER BY p.id`),
-];
 
 /**
  * 帳本版本號和指定交易現在的內容（含軟刪除的交易，帶 deleted_at），依 ids 的順序。不存在的交易不在結果中。
