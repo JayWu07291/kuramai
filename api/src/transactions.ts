@@ -20,12 +20,12 @@ type TransactionRecord = Omit<RecordOf<typeof TRANSACTIONS>, "deleted_at"> & { d
  * 呼叫的一方把語句放進自己的 batch，再用 withPostings 把分錄放進所屬的交易。
  */
 function transactionsQuery(db: D1Database, where: string, param?: string, { deletedAt = false } = {}) {
-  const columns = selectColumns(TRANSACTIONS, "t", deletedAt ? [] : ["deleted_at"]);
+  const columns = selectColumns(TRANSACTIONS, { alias: "t", omit: deletedAt ? [] : ["deleted_at"] });
   const params = param === undefined ? [] : [param];
   return [
     db.prepare(`SELECT ${columns} FROM transactions t WHERE ${where} ${TRANSACTIONS.readAll}`).bind(...params),
     db
-      .prepare(`SELECT ${selectColumns(POSTINGS, "p")} FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${where} ORDER BY p.id`)
+      .prepare(`SELECT ${selectColumns(POSTINGS, { alias: "p" })} FROM postings p JOIN transactions t ON t.id = p.tx_id WHERE ${where} ORDER BY p.id`)
       .bind(...params),
   ];
 }

@@ -1,5 +1,5 @@
 import { readWithVersion } from "./settings";
-import { fromDb, selectAll, TABLES } from "./tables";
+import { fromDb, POSTINGS, selectAll, type Table, TABLES, TRANSACTIONS } from "./tables";
 import { withPostings } from "./transactions";
 
 /**
@@ -15,13 +15,13 @@ export async function readExport(db: D1Database) {
     db,
     TABLES.map((t) => selectAll(db, t)),
   );
-  const byName = new Map(TABLES.map((t, i) => [t.name, results[i]]));
-  const tables = Object.fromEntries(
-    TABLES.filter((t) => t.name !== "transactions" && t.name !== "postings").map((t) => [t.name, fromDb(t, byName.get(t.name)!.results)]),
-  );
+  const resultOf = (t: Table) => results[TABLES.indexOf(t as (typeof TABLES)[number])];
+  // 分錄不是獨立的清單：放進所屬的交易。
+  const nested = new Set<Table>([TRANSACTIONS, POSTINGS]);
+  const tables = Object.fromEntries(TABLES.filter((t) => !nested.has(t)).map((t) => [t.name, fromDb(t, resultOf(t).results)]));
   return {
     ledgerVersion,
-    transactions: withPostings(byName.get("transactions")!, byName.get("postings")!),
+    transactions: withPostings(resultOf(TRANSACTIONS), resultOf(POSTINGS)),
     ...tables,
   };
 }

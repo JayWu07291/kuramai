@@ -11,7 +11,7 @@ export async function readMonthlySummary(db: D1Database, month: string) {
     ledgerVersionQuery(db),
     db
       .prepare(
-        `SELECT ${selectColumns(MONTHLY_SUMMARY, undefined, ["month"])} FROM monthly_summary
+        `SELECT ${selectColumns(MONTHLY_SUMMARY, { omit: ["month"] })} FROM monthly_summary
          WHERE month = ?1 ORDER BY payment_account_id, subcategory_id`,
       )
       .bind(month),
