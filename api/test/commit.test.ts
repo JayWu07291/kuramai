@@ -56,11 +56,8 @@ describe("POST /api/commit", () => {
     ["稽核紀錄有不認得的欄位", broken((b) => (b.rows.audit_log[0].id = 1))],
     ["稽核紀錄的交易不在這次送出", broken((b) => (b.rows.audit_log[0].tx_id = crypto.randomUUID()))],
     ["目標交易沒有交易列", broken((b) => b.targets.push({ txId: crypto.randomUUID(), version: null }))],
-    ["月彙總的月份不是 YYYY-MM", broken((b) => (b.rows.monthly_summary[0].month = "2026-11-11"))],
-    ["月彙總的金額的型別不是整數", broken((b) => (b.rows.monthly_summary[0].amount = "180"))],
-    ["月彙總有不認得的欄位", broken((b) => (b.rows.monthly_summary[0].count = 1))],
-    ["月彙總的同一格送 2 次", broken((b) => b.rows.monthly_summary.push({ ...b.rows.monthly_summary[0], amount: 0 }))],
-    ["月彙總的子類別不存在（外鍵）", broken((b) => (b.rows.monthly_summary[0].subcategory_id = "no-such-subcategory"))],
+    // 月彙總由 Worker 從分錄加總（ADR-0010），不由送出寫入。
+    ["rows 帶月彙總", broken((b) => (b.rows.monthly_summary = [{ month: "2026-11", payment_account_id: "cash", subcategory_id: null, amount: -180 }]))],
   ];
 
   it("分錄的交易不是這次送出的目標交易時回 400，那筆交易的分錄不變", async () => {

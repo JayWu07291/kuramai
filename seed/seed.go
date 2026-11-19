@@ -1,7 +1,8 @@
 // Package seed 產生測試環境和本機 D1 的種子資料（#168）。
 //
 // Worker 沒有規則，所以種子資料由規則套件算出：Build 把幾個月的假資料組成 1 次送出（rules.AssembleCommit），
-// 分錄、換匯成本、月彙總、稽核紀錄都是規則套件的結果。SQL 再把送出的列寫成 SQL，由重設指令套用到剛建好的 D1。
+// 分錄、換匯成本、稽核紀錄都是規則套件的結果。SQL 再把送出的列寫成 SQL，由重設指令套用到剛建好的 D1。
+// 月彙總由 Worker 從分錄加總：重設指令在載入後用 Worker 的同一個語句重建全部月份（ADR-0010）。
 //
 // 資料全是編的：店家和帳戶名稱都是虛構的，沒有真實姓名（ADR-0003）。
 package seed
@@ -102,14 +103,9 @@ func Build(today time.Time, defaults Defaults) (rules.Commit, error) {
 		}
 	}
 
-	months := map[string][]rules.StoredTransaction{}
-	for m := range Months {
-		months[first.AddDate(0, m, 0).Format("2006-01")] = []rules.StoredTransaction{}
-	}
 	commit, err := rules.AssembleCommit(rules.CommitInput{
 		Changes: g.changes,
 		History: rules.History{
-			MonthTransactions:   months,
 			Categories:          defaults.Categories,
 			Subcategories:       defaults.Subcategories,
 			Tags:                defaults.Tags,

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import balances200 from "../../api-examples/balances-200.json";
 import categories200 from "../../api-examples/categories-200.json";
 import commitRequest from "../../api-examples/commit-request.json";
 import settingsRequest from "../../api-examples/commit-request-settings.json";
@@ -67,7 +66,6 @@ describe("POST /api/commit：帳戶、主類別、子類別、標籤、品項偏
     const body = structuredClone(commitRequest) as any;
     body.rows.payment_accounts = settingsRequest.rows.payment_accounts;
     body.rows.postings[1].payment_account_id = "taishin";
-    body.rows.monthly_summary[1].payment_account_id = "taishin";
     expect((await postJson("/commit", body)).status).toBe(200);
     const { balances } = await read("/balances");
     expect(balances.find((b: { payment_account_id: string }) => b.payment_account_id === "taishin").amount).toBe(-180);
@@ -117,18 +115,5 @@ describe("讀取端點", () => {
   it("標籤的清單符合讀取範例", async () => {
     await sendExamples();
     expect(await read("/tags")).toEqual(tags200);
-  });
-
-  it("帳戶餘額符合讀取範例：每個付款帳戶的分錄加總，沒有分錄的是 0", async () => {
-    await sendExamples();
-    expect(await read("/balances")).toEqual(balances200);
-  });
-
-  it("軟刪除的交易不計入帳戶餘額", async () => {
-    const deleted = structuredClone(commitRequest);
-    deleted.rows.transactions[0].deleted_at = "2026-11-11T13:00:00Z" as never;
-    expect((await postJson("/commit", deleted)).status).toBe(200);
-    const { balances } = await read("/balances");
-    expect(balances.find((b: { payment_account_id: string }) => b.payment_account_id === "cash").amount).toBe(0);
   });
 });

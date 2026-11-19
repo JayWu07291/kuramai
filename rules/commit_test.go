@@ -141,3 +141,20 @@ func assertAudit(t *testing.T, got, want map[string][2]string) {
 		}
 	}
 }
+
+// 同一筆交易在一次送出中只能是 1 個修改的目標：Worker 擋下重複的目標交易。
+func TestSameTransactionInTwoChangesIsAnError(t *testing.T) {
+	lunch := storedExpense("a", "2026-11-03", "lunch", "cash", 100)
+	_, err := rules.AssembleCommit(rules.CommitInput{
+		Changes: []rules.Change{
+			rules.EditTransaction{Before: lunch, Entry: expense("2026-11-03", "lunch", "cash", 130)},
+			rules.DeleteTransaction{Before: lunch},
+		},
+		History: ledgerHistory(),
+		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
+		Actor:   "iphone",
+	})
+	if err == nil {
+		t.Error("同一筆交易出現在 2 個修改時要回傳錯誤")
+	}
+}

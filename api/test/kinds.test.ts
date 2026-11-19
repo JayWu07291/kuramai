@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import commitRequest from "../../api-examples/commit-request.json";
 import { api, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
+import { expectSummaryIsSumOfPostings } from "./summary";
 
 // 每種交易種類的送出都能寫入，也能讀回。內容是 Go 規則套件為收入和轉帳組出的形狀（rules/income_test.go、rules/transfer_test.go）。
 // 支出由 commit.test.ts 的送出範例測。
@@ -13,7 +14,7 @@ type Posting = { payment_account_id: string | null; subcategory_id: string | nul
 const SALARY = "5b2e8c41-7d3a-4e9f-b6c0-1a8d2f7e9c53";
 const WITHDRAW = "9a4c1f7e-2b6d-4e8a-8c3f-6d1e0b5a7f92";
 
-/** 一筆新增的台幣交易的送出：交易列、分錄，月彙總是這個月份只有它時的新值。 */
+/** 一筆新增的台幣交易的送出：交易列和分錄。 */
 function commitOf(tx: { id: string; kind: string; date: string; item: string; payment_method: string | null }, postings: Posting[]) {
   const stamp = `${tx.date}T09:00:00Z`;
   const full = (p: Posting) => ({ tx_id: tx.id, ...p, orig_currency: null, orig_amount: null, fx_rate: null, is_estimate: false });
@@ -27,7 +28,6 @@ function commitOf(tx: { id: string; kind: string; date: string; item: string; pa
       audit_log: [
         { tx_id: tx.id, field: "kind", old_value: null, new_value: JSON.stringify(tx.kind), reason: "新增", actor: "iphone", created_at: stamp },
       ],
-      monthly_summary: postings.map((p) => ({ month: tx.date.slice(0, 7), ...p })),
     },
   };
 }
@@ -73,10 +73,8 @@ describe.each(kinds)("$name", ({ tx, postings }) => {
     });
   });
 
-  it("月彙總讀回每一格的新值", async () => {
+  it("月彙總等於分錄的加總", async () => {
     expect((await postJson("/commit", commitOf(tx, postings))).status).toBe(200);
-    const summary = (await (await api(`/monthly-summary?month=${tx.date.slice(0, 7)}`)).json()) as { monthly_summary: unknown[] };
-    expect(summary.monthly_summary).toEqual(expect.arrayContaining(postings.map((p) => expect.objectContaining(p))));
-    expect(summary.monthly_summary).toHaveLength(postings.length);
+    await expectSummaryIsSumOfPostings(tx.date.slice(0, 7));
   });
 });

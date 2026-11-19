@@ -13,7 +13,6 @@ export const isInteger: Check = (v) => Number.isSafeInteger(v);
 const isNumber: Check = (v) => typeof v === "number" && Number.isFinite(v);
 const isBoolean: Check = (v) => typeof v === "boolean";
 const isDate: Check = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-const isMonth: Check = (v) => typeof v === "string" && MONTH.test(v);
 
 /** 一個欄位：送來的值的格式檢查，和寫進 D1、從 D1 讀回時的轉換。T 是送出和回應中的型別。 */
 export type Column<T> = { check: Check; toDb: (value: T) => unknown; fromDb: (value: unknown) => T };
@@ -23,7 +22,6 @@ const column = <T>(check: Check): Column<T> => ({ check, toDb: (v) => v, fromDb:
 const text = column<string>(isString);
 const nonEmpty = column<string>(isNonEmpty);
 const date = column<string>(isDate);
-const month = column<string>(isMonth);
 const integer = column<number>(isInteger);
 const real = column<number>(isNumber);
 /** D1 沒有布林，存成 0／1。 */
@@ -213,29 +211,8 @@ export const AUDIT_LOG = table({
 });
 
 /**
- * 月彙總的一格（月份 × 付款帳戶或子類別）和它的新值，由 Go 規則套件算出。送來的是新值：覆寫，不加減。
- * 一格記在付款帳戶還是子類別，和分錄一樣由 Go 決定。conflict 對應 migration 0003 的 monthly_summary_cell 索引。
- */
-export const MONTHLY_SUMMARY = table({
-  name: "monthly_summary",
-  columns: {
-    month: month,
-    payment_account_id: nullable(nonEmpty),
-    subcategory_id: nullable(nonEmpty),
-    amount: integer,
-  },
-  rowId: "id",
-  write: {
-    mode: "upsert",
-    key: ["month", "payment_account_id", "subcategory_id"],
-    conflict: "month, ifnull(payment_account_id, ''), ifnull(subcategory_id, '')",
-  },
-  readAll: "ORDER BY t.month, t.payment_account_id, t.subcategory_id",
-});
-
-/**
  * 送出寫入的全部資料表，依寫入的順序（外鍵）：主類別在子類別前、子類別在品項偏好和店家前，
- * 設定在交易前（同一次送出的交易、分錄和月彙總可能用到新增的店家、付款帳戶或子類別），交易在分錄和稽核紀錄前。
+ * 設定在交易前（同一次送出的交易和分錄可能用到新增的店家、付款帳戶或子類別），交易在分錄和稽核紀錄前。
  */
 export const TABLES = [
   PAYMENT_ACCOUNTS,
@@ -247,14 +224,14 @@ export const TABLES = [
   TRANSACTIONS,
   POSTINGS,
   AUDIT_LOG,
-  MONTHLY_SUMMARY,
 ] as const;
 
 /**
  * 不由送出寫入的資料表：沒有描述，不在匯出中。
- * commits 是送出編號，只用來處理重送；ledger 是帳本版本號，由 commit.ts 的流程直接讀寫。
+ * commits 是送出編號，只用來處理重送；ledger 是帳本版本號，由 commit.ts 的流程直接讀寫；
+ * monthly_summary 是月彙總，Worker 在送出的 batch 從分錄加總（monthly-summary.ts，ADR-0010），可以從分錄重建。
  */
-export const NOT_WRITTEN_BY_COMMIT = ["commits", "ledger"] as const;
+export const NOT_WRITTEN_BY_COMMIT = ["commits", "ledger", "monthly_summary"] as const;
 
 type AnyTable = (typeof TABLES)[number];
 

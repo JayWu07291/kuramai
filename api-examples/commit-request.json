@@ -137,20 +137,6 @@
         "created_at": "2026-11-11T12:30:00Z"
       }
     ],
-    "monthly_summary": [
-      {
-        "month": "2026-11",
-        "payment_account_id": null,
-        "subcategory_id": "lunch",
-        "amount": 180
-      },
-      {
-        "month": "2026-11",
-        "payment_account_id": "cash",
-        "subcategory_id": null,
-        "amount": -180
-      }
-    ],
     "payment_accounts": [],
     "categories": [],
     "subcategories": [],
