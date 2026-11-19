@@ -7,7 +7,7 @@ import { ledgerVersionOf, ledgerVersionQuery } from "./transactions";
 const monthOf = (date: string) => date.slice(0, 7);
 
 /**
- * 重算 dates 所在月份的語句，放在寫入送出的 batch 的最後：分錄和交易列都寫完後才加總。
+ * 重算 dates 所在月份的語句，放在寫入送出的 batch 中交易列和分錄的後面：都寫完後才加總。
  * 呼叫的一方傳這次送出的每筆交易（目標交易和連帶交易）送出前和送出後的交易日，Worker 整月重算這些月份。
  */
 export function rebuildMonths(db: D1Database, dates: Iterable<string>): D1PreparedStatement[] {
