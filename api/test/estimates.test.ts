@@ -34,8 +34,11 @@ describe("GET /api/estimate-transactions", () => {
     await send(estimateFillRequest);
     expect(await read("/estimate-transactions")).toEqual({ ledgerVersion: 9, transactions: [] });
     const { transactions } = await read("/transactions?month=2026-11");
+    // 補算的交易不是目標交易：交易列只改待補算（和輸入），版本和修改時間不變。
     expect(transactions.find((t: { id: string }) => t.id === RAMEN)).toMatchObject({
       version: 1,
+      updated_at: estimateRequest.rows.transactions[0].updated_at,
+      pending_fill: false,
       postings: [
         { amount: 384, fx_rate: 0.2134, is_estimate: true },
         { amount: -384, fx_rate: 0.2134, is_estimate: true },

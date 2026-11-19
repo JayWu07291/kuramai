@@ -49,7 +49,8 @@ type Subcategory struct {
 
 // Entry 是一筆交易的內容：Expense、Income、Transfer、CashCount 或 OpeningBalance。
 type Entry interface {
-	entry()
+	// kind 是這種內容的交易種類，寫進交易列和輸入。
+	kind() Kind
 }
 
 // Expense 是一筆支出的內容。
@@ -98,9 +99,9 @@ type Transfer struct {
 	ToAmount      int64  `json:"toAmount"`
 }
 
-func (Expense) entry()  {}
-func (Income) entry()   {}
-func (Transfer) entry() {}
+func (Expense) kind() Kind  { return KindExpense }
+func (Income) kind() Kind   { return KindIncome }
+func (Transfer) kind() Kind { return KindTransfer }
 
 // built 是一筆交易內容算出的結果：交易列的欄位、分錄（tx_id 由呼叫的一方填）和稽核紀錄的快照。
 type built struct {
@@ -326,7 +327,7 @@ func buildExpense(e Expense, h usable) (built, error) {
 		method:   &method,
 		postings: postings,
 		snapshot: expenseSnapshot(e),
-		input:    encodeInput(KindExpense, e),
+		input:    encodeInput(e),
 	}, nil
 }
 
@@ -358,7 +359,7 @@ func buildIncome(e Income, h usable) (built, error) {
 		note:     optional(e.Note),
 		postings: postings,
 		snapshot: incomeSnapshot(e),
-		input:    encodeInput(KindIncome, e),
+		input:    encodeInput(e),
 	}, nil
 }
 
@@ -422,7 +423,7 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 		note:     optional(e.Note),
 		postings: postings,
 		snapshot: transferSnapshot(e),
-		input:    encodeInput(KindTransfer, e),
+		input:    encodeInput(e),
 	}, nil
 }
 

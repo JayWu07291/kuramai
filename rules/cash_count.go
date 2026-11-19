@@ -25,7 +25,7 @@ type CashCount struct {
 	ActualAmount int64 `json:"actualAmount"`
 }
 
-func (CashCount) entry() {}
+func (CashCount) kind() Kind { return KindCashCount }
 
 // BookBalance 是付款帳戶 accountID 在 date 當天結束時的帳上餘額，APP 用它在送出前顯示差額。
 // 台幣帳戶是台幣金額，外幣帳戶是原幣餘額（百分之一單位）。帳戶有期初餘額時，只算開帳日當天和之後的分錄。
@@ -131,7 +131,7 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 		actual:   &actual,
 		empty:    difference == 0,
 		snapshot: cashCountSnapshot(e, difference),
-		input:    encodeInput(KindCashCount, e),
+		input:    encodeInput(e),
 	}
 	if b.empty {
 		return b, nil

@@ -14,14 +14,14 @@ import (
 //	{"kind":"expense","date":"2026-11-11","item":"午餐","merchantId":"","note":"","subcategoryId":"lunch",
 //	 "paymentAccountId":"cash","paymentMethod":"cash","amount":180,"currency":"TWD","homeAmount":0}
 
-// encodeInput 是交易種類 kind 和內容 e 的輸入 JSON。e 要是補過預設值的內容。
-func encodeInput(kind Kind, e Entry) json.RawMessage {
+// encodeInput 是內容 e 的輸入 JSON：e 的交易種類，加上 e 的欄位。e 要是補過預設值的內容。
+func encodeInput(e Entry) json.RawMessage {
 	body, err := json.Marshal(e)
 	if err != nil {
 		// Entry 只有字串和整數欄位，不會編碼失敗。
 		panic(err)
 	}
-	k, _ := json.Marshal(kind)
+	k, _ := json.Marshal(e.kind())
 	out := append([]byte(`{"kind":`), k...)
 	out = append(out, ',')
 	return append(out, body[1:]...)

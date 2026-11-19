@@ -23,7 +23,7 @@ type OpeningBalance struct {
 	OrigAmount int64 `json:"origAmount"`
 }
 
-func (OpeningBalance) entry() {}
+func (OpeningBalance) kind() Kind { return KindOpeningBalance }
 
 // OpeningTxID 是付款帳戶 accountID 的期初餘額交易的 id：一個付款帳戶一筆，兩台裝置同時第一次設定時 D1 的主鍵擋下後送出的那台。
 func OpeningTxID(accountID string) string {
@@ -66,7 +66,7 @@ func buildOpening(e OpeningBalance, u usable) (built, error) {
 		item:     openingItem,
 		postings: []PostingRow{p},
 		snapshot: openingSnapshot(e, foreign),
-		input:    encodeInput(KindOpeningBalance, e),
+		input:    encodeInput(e),
 	}, nil
 }
 

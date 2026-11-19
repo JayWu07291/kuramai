@@ -365,19 +365,13 @@ func keptOf(old Entry) map[string]bool {
 
 // checkKindKept 擋下種類互改：支出和收入可以互改，轉帳、現金盤點、期初餘額只能改成同一種。
 func checkKindKept(before Kind, e Entry) error {
-	var after Kind
-	switch e.(type) {
-	case Transfer:
-		after = KindTransfer
-	case CashCount:
-		after = KindCashCount
-	case OpeningBalance:
-		after = KindOpeningBalance
-	default:
-		after = KindExpense
-	}
+	after := e.kind()
+	// 支出和收入可以互改：比較時當成同一種。
 	if before == KindIncome {
 		before = KindExpense
+	}
+	if after == KindIncome {
+		after = KindExpense
 	}
 	if before == after {
 		return nil
