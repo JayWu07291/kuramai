@@ -19,10 +19,10 @@ const cashCountItem = "現金盤點"
 // 差額是 0 時，新增不記任何交易，修改則刪除這筆盤點。刪除用 DeleteTransaction。
 type CashCount struct {
 	// Date 是盤點日：差額記在這天，帳上餘額算到這天結束為止。
-	Date             string
-	PaymentAccountID string
+	Date             string `json:"date"`
+	PaymentAccountID string `json:"paymentAccountId"`
 	// ActualAmount 是錢包裡實際的現金金額，0 或正數，幣別是帳戶的幣別。外幣是百分之一單位。
-	ActualAmount int64
+	ActualAmount int64 `json:"actualAmount"`
 }
 
 func (CashCount) entry() {}
@@ -131,6 +131,7 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 		actual:   &actual,
 		empty:    difference == 0,
 		snapshot: cashCountSnapshot(e, difference),
+		input:    encodeInput(KindCashCount, e),
 	}
 	if b.empty {
 		return b, nil

@@ -5,6 +5,7 @@
 package rules
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
@@ -130,6 +131,12 @@ type TransactionRow struct {
 	DeletedAt     *string        `json:"deleted_at"`
 	// ActualAmount 是現金盤點的實際金額（帳戶的幣別，外幣是百分之一單位），其他交易是 null。
 	ActualAmount *int64 `json:"actual_amount"`
+	// Input 是交易的輸入：JSON 物件，放交易種類和完整的 Entry（品項和付款方式是補過預設值的值，ADR-0013）。
+	// 上面的 kind 到 actual_amount 是從輸入算出的結果，只給 Worker 篩選和列表用。修改表單和稽核快照用 Decode 讀輸入。
+	// 這個欄位加入前存的交易讀到的是 null。
+	Input json.RawMessage `json:"input"`
+	// PendingFill 是「待補算」：交易需要市場匯率，輸入裡沒有（GLOSSARY「補算」）。由規則套件寫入，Worker 照它篩選。
+	PendingFill bool `json:"pending_fill"`
 }
 
 // PostingRow 是 postings 表的一列。同一筆交易的分錄由 Worker 依 tx_id 整組取代。
@@ -230,6 +237,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	for _, c := range cascades {
 		fx.add(c)
 	}
+	markPendingFill(&commit)
 	return commit, nil
 }
 
