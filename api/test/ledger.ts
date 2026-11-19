@@ -15,6 +15,14 @@ const ACCOUNTS = [
  * （支出子類別午餐 lunch、收入子類別薪資 salary 都在其中），再送出付款帳戶。
  */
 export async function resetLedger(version: number) {
+  await emptyLedger();
+  const res = await postJson("/commit", { commitId: crypto.randomUUID(), ledgerVersion: 0, targets: [], rows: { payment_accounts: ACCOUNTS } });
+  if (res.status !== 200) throw new Error(`寫入付款帳戶失敗：${res.status} ${await res.text()}`);
+  await env.DB.prepare("UPDATE ledger SET version = ?").bind(version).run();
+}
+
+/** 把帳本設成剛套用完 migration 的新帳本：只有預設的主類別、子類別和標籤，帳本版本號 0。 */
+export async function emptyLedger() {
   if (!DEFAULTS) throw new Error("找不到預設主類別的 migration");
   await env.DB.batch([
     env.DB.prepare("DELETE FROM commits"),
@@ -31,7 +39,4 @@ export async function resetLedger(version: number) {
     ...DEFAULTS.queries.map((q) => env.DB.prepare(q)),
     env.DB.prepare("UPDATE ledger SET version = 0"),
   ]);
-  const res = await postJson("/commit", { commitId: crypto.randomUUID(), ledgerVersion: 0, targets: [], rows: { payment_accounts: ACCOUNTS } });
-  if (res.status !== 200) throw new Error(`寫入付款帳戶失敗：${res.status} ${await res.text()}`);
-  await env.DB.prepare("UPDATE ledger SET version = ?").bind(version).run();
 }

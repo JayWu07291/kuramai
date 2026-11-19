@@ -1,13 +1,13 @@
-// seed 產生種子資料的 SQL 檔案（#168）：go run ./cmd/seed -dir <目錄>。
-// 由重設指令（scripts/reset-db.ts）呼叫，在 repo 根目錄執行。資料由規則套件算出，見 seed 套件。
-// 檔名是 0001_seed.sql、0002_seed.sql……：重設指令把目錄當成另一個 migrations 目錄，依檔名順序套用。
+// seed 產生種子資料的送出（#168、#208）：go run ./cmd/seed -out <檔案>。
+// 由重設指令（scripts/reset-db.ts）和接縫 2 的種子資料測試呼叫，在 repo 根目錄執行。資料由規則套件算出，見 seed 套件。
+// 檔案是送出的 JSON 陣列，依序送到 `POST /api/commit`：第 i 個（0 開始）的 ledgerVersion 是 i。
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 	// Windows 沒有系統的時區資料庫，Asia/Taipei 要內建在執行檔裡。
 	_ "time/tzdata"
@@ -17,18 +17,18 @@ import (
 
 func main() {
 	defaults := flag.String("defaults", "api/migrations/0005_default_categories.sql", "預設主類別、子類別的 migration")
-	dir := flag.String("dir", "", "寫入 SQL 檔案的目錄（要已經存在）")
+	out := flag.String("out", "", "寫入送出的 JSON 檔案")
 	today := flag.String("today", "", "最後一天（YYYY-MM-DD），空字串表示今天")
 	flag.Parse()
-	if err := run(*defaults, *dir, *today); err != nil {
+	if err := run(*defaults, *out, *today); err != nil {
 		fmt.Fprintln(os.Stderr, "✗", err)
 		os.Exit(1)
 	}
 }
 
-func run(defaultsPath, dir, today string) error {
-	if dir == "" {
-		return fmt.Errorf("要用 -dir 指定寫入的目錄")
+func run(defaultsPath, out, today string) error {
+	if out == "" {
+		return fmt.Errorf("要用 -out 指定寫入的檔案")
 	}
 	// 「今天」是台灣的日期，和 APP 相同，不看這台電腦的時區。
 	taipei, err := time.LoadLocation("Asia/Taipei")
@@ -51,18 +51,24 @@ func run(defaultsPath, dir, today string) error {
 	if err != nil {
 		return err
 	}
-	commit, err := seed.Build(now, d)
+	reqs, err := seed.Build(now, d)
 	if err != nil {
 		return err
 	}
-	files := seed.SQLFiles(commit)
-	for i, sql := range files {
-		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%04d_seed.sql", i+1)), []byte(sql), 0o644); err != nil {
-			return err
-		}
+	body, err := json.Marshal(reqs)
+	if err != nil {
+		return err
 	}
-	r := commit.Rows
-	fmt.Printf("種子資料（%d 個檔案）：交易 %d、分錄 %d、稽核紀錄 %d、店家 %d、付款帳戶 %d、主類別 %d 列\n",
-		len(files), len(r.Transactions), len(r.Postings), len(r.AuditLog), len(r.Merchants), len(r.PaymentAccounts), len(r.Categories))
+	if err := os.WriteFile(out, body, 0o644); err != nil {
+		return err
+	}
+	var txs, postings, audits int
+	for _, r := range reqs {
+		txs += len(r.Rows.Transactions)
+		postings += len(r.Rows.Postings)
+		audits += len(r.Rows.AuditLog)
+	}
+	fmt.Printf("種子資料：%d 個送出（%d KB），交易列 %d、分錄 %d、稽核紀錄 %d（含修改和連帶交易重送的列）\n",
+		len(reqs), len(body)/1024, txs, postings, audits)
 	return nil
 }

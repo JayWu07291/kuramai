@@ -1,13 +1,14 @@
-// Package seed 產生測試環境和本機 D1 的種子資料（#168）。
+// Package seed 產生測試環境和本機 D1 的種子資料（#168、#208）。
 //
-// Worker 沒有規則，所以種子資料由規則套件算出：Build 把幾個月的假資料組成 1 次送出（在空的記憶體帳本上組裝，rules.Ledger），
-// 分錄、換匯成本、稽核紀錄都是規則套件的結果。SQL 再把送出的列寫成 SQL，由重設指令套用到剛建好的 D1。
-// 月彙總由 Worker 從分錄加總：重設指令在載入後用 Worker 的同一個語句重建全部月份（ADR-0010）。
+// Worker 沒有規則，所以種子資料由規則套件算出：Build 把幾個月的假資料組成依序排列的送出，每個在記憶體帳本上組裝（rules.Ledger）。
+// 分錄、換匯成本、連帶交易、稽核紀錄都是規則套件的結果。重設指令把送出依序送到 `POST /api/commit`：
+// 種子資料走真的寫入路徑，Worker 的格式檢查和月彙總（ADR-0010）也跑過 1 次。
 //
 // 資料全是編的：店家和帳戶名稱都是虛構的，沒有真實姓名（ADR-0003）。
 package seed
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -37,27 +38,49 @@ const archivedCategory = "learning"
 // yen 是 1 日圓：外幣金額是百分之一單位。
 const yen = 100
 
-// generator 依序產生修改。rng 的種子固定：同一個今天，產生的資料完全相同。
+// generator 產生交易內容和 id。rng 的種子固定：同一個今天，產生的資料完全相同。
 type generator struct {
 	rng       *rand.Rand
-	changes   []rules.Change
 	merchants map[string]string // 店家名稱 → id
 }
 
-// Build 產生今天所在的月份和之前 5 個月的種子資料，組成 1 次送出。
-// today 的日期是最後一天，時間是建立時間和稽核紀錄的時間。defaults 是 0005 migration 的預設值。
-func Build(today time.Time, defaults Defaults) (rules.Commit, error) {
+// Request 是 1 個送出的請求本文（api-examples/commit-request.json）：重設指令依序把它們送到 `POST /api/commit`。
+type Request struct {
+	CommitID      string `json:"commitId"`
+	LedgerVersion int    `json:"ledgerVersion"`
+	rules.Commit
+}
+
+// Build 產生今天所在的月份和之前 5 個月的種子資料，組成依序排列的送出：第 1 個放設定和開帳，之後每個月 1 個。
+// 送出寫進剛套用完 migration 的 D1：第 i 個（0 開始）讀到的帳本版本號是 i，全部寫完後帳本版本號等於送出的數目。
+// 每個送出在記憶體帳本上組裝，套用後再組裝下一個，和 APP 的同步套件相同。
+// today 的日期是最後一天，時間是最後一個送出的時間。defaults 是 0005 migration 的預設值。
+func Build(today time.Time, defaults Defaults) ([]Request, error) {
 	g := &generator{rng: rand.New(rand.NewPCG(168, 168)), merchants: map[string]string{}}
 	first := time.Date(today.Year(), today.Month()-Months+1, 1, 0, 0, 0, 0, time.UTC)
 	last := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	s := &sender{
+		g:      g,
+		ledger: rules.NewLedger(0, rules.Settings{Categories: defaults.Categories, Subcategories: defaults.Subcategories, Tags: defaults.Tags}),
+		rates:  marketRates(first, last.AddDate(0, 0, -pendingDays)),
+	}
+	// 送出的時間：那個送出的最後一天的中午（today 的時區）。最後一個送出是 today。
+	at := func(d time.Time) time.Time {
+		if !d.Before(last) {
+			return today
+		}
+		return time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, today.Location())
+	}
 
+	// 第 1 個送出：付款帳戶、店家和開帳。
+	var changes []rules.Change
 	for _, a := range []rules.PaymentAccount{cash, bank, digital, jpyBank, jpyCash} {
-		g.changes = append(g.changes, rules.SavePaymentAccount{Account: a})
+		changes = append(changes, rules.SavePaymentAccount{Account: a})
 	}
 	for _, name := range merchantNames {
 		id := g.uuid()
 		g.merchants[name] = id
-		g.changes = append(g.changes, rules.SaveMerchant{Merchant: rules.Merchant{ID: id, Name: name}})
+		changes = append(changes, rules.SaveMerchant{Merchant: rules.Merchant{ID: id, Name: name}})
 	}
 	opening := first.Format(time.DateOnly)
 	for _, o := range []rules.OpeningBalance{
@@ -67,7 +90,10 @@ func Build(today time.Time, defaults Defaults) (rules.Commit, error) {
 		// 外幣帳戶的期初餘額：20,000 日圓，台幣成本 4,300，是換匯成本的起點。
 		{Date: opening, PaymentAccountID: jpyBank.ID, Amount: 4300, OrigAmount: 20000 * yen},
 	} {
-		g.changes = append(g.changes, rules.NewTransaction{TxID: rules.OpeningTxID(o.PaymentAccountID), Entry: o})
+		changes = append(changes, rules.NewTransaction{TxID: rules.OpeningTxID(o.PaymentAccountID), Entry: o})
+	}
+	if err := s.send(changes, at(first)); err != nil {
+		return nil, err
 	}
 
 	var entries []dated
@@ -91,44 +117,125 @@ func Build(today time.Time, defaults Defaults) (rules.Commit, error) {
 	entries = slices.DeleteFunc(entries, func(e dated) bool { return e.date.Before(first) || e.date.After(last) })
 	// 依交易日排序，同一天照產生的順序：換匯成本同一天依建立時間（送出中的順序）算。
 	slices.SortStableFunc(entries, func(a, b dated) int { return a.date.Compare(b.date) })
-	for _, e := range entries {
-		g.changes = append(g.changes, rules.NewTransaction{TxID: g.uuid(), Entry: e.entry(e.date.Format(time.DateOnly))})
-	}
 
-	// 封存放在最後：封存的主類別底下的子類別不能再記新交易，之前記的照常顯示。
-	for _, c := range defaults.Categories {
-		if c.ID == archivedCategory {
-			c.Archived = true
-			g.changes = append(g.changes, rules.SaveCategory{Category: c})
+	// 之後每個月 1 個送出：那個月的新交易，加上前一個月的 1 筆修改和 1 筆刪除（記帳後才發現記錯）。
+	var previous []sentEntry
+	for month := range Months {
+		start := first.AddDate(0, month, 0)
+		end := start.AddDate(0, 1, -1)
+		changes = nil
+		var current []sentEntry
+		for _, e := range entries {
+			if e.date.Before(start) || e.date.After(end) {
+				continue
+			}
+			id := g.uuid()
+			entry := e.entry(e.date.Format(time.DateOnly))
+			current = append(current, sentEntry{id, entry})
+			changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry})
 		}
-	}
-
-	// 過渡做法（#207）：仍組成 1 次送出，在空的記憶體帳本上組裝。帳本還沒有交易：
-	// 每個幣別和每個付款帳戶都放進 0 筆並標成完整。
-	l := rules.NewLedger(0, rules.Settings{Categories: defaults.Categories, Subcategories: defaults.Subcategories, Tags: defaults.Tags})
-	var err error
-	for _, c := range rules.Currencies {
-		if c != rules.HomeCurrency {
-			if l, err = l.WithCurrency(0, c, nil); err != nil {
-				return rules.Commit{}, err
+		changes = append(changes, corrections(previous)...)
+		// 日本旅行的下個月補記一筆出發前就做的兌換：交易日比旅行中的日圓支出早，換匯成本改變，
+		// 那些支出的台幣金額跟著重算（連帶交易）。
+		if month == tripMonth+1 {
+			changes = append(changes, rules.NewTransaction{TxID: g.uuid(), Entry: rules.Transfer{
+				Date: first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
+				FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800, ToAmount: 40000 * yen,
+			}})
+		}
+		// 封存放在最後一個送出的最後：封存的主類別底下的子類別不能再記新交易，之前記的照常顯示。
+		if month == Months-1 {
+			for _, c := range defaults.Categories {
+				if c.ID == archivedCategory {
+					c.Archived = true
+					changes = append(changes, rules.SaveCategory{Category: c})
+				}
 			}
 		}
+		if err := s.send(changes, at(end)); err != nil {
+			return nil, err
+		}
+		previous = current
 	}
-	for _, a := range []rules.PaymentAccount{cash, bank, digital, jpyBank, jpyCash} {
-		if l, err = l.WithAccount(0, a.ID, nil); err != nil {
-			return rules.Commit{}, err
+	return s.sent, nil
+}
+
+// sentEntry 是送出過的新交易：之後的送出修改或刪除它。
+type sentEntry struct {
+	id    string
+	entry rules.Entry
+}
+
+// corrections 是對前一個月的交易的修改和刪除：第 1 筆午餐的金額改多 20 元並補上備註，第 1 筆飲料刪除。
+// 這些交易都只新增過 1 次，排入時看到的版本是 1。
+func corrections(previous []sentEntry) []rules.Change {
+	var out []rules.Change
+	var edited, deleted bool
+	for _, s := range previous {
+		e, ok := s.entry.(rules.Expense)
+		if !ok {
+			continue
+		}
+		switch {
+		case !edited && e.SubcategoryID == "lunch":
+			e.Amount += 20
+			e.Note = "加了滷蛋"
+			out = append(out, rules.EditTransaction{TxID: s.id, Entry: e, SeenVersion: 1})
+			edited = true
+		case !deleted && e.SubcategoryID == "drinks":
+			out = append(out, rules.DeleteTransaction{TxID: s.id, SeenVersion: 1})
+			deleted = true
 		}
 	}
-	commit, err := l.Assemble(rules.AssembleInput{
-		Changes: g.changes,
-		Now:     today,
-		Rates:   marketRates(first, last.AddDate(0, 0, -pendingDays)),
-		Actor:   "seed",
-	})
-	if err != nil {
-		return rules.Commit{}, fmt.Errorf("規則套件擋下種子資料：%w", err)
+	return out
+}
+
+// maxReads 是一個送出最多補讀幾輪：每輪補上這一輪缺少的全部項目，正常 2 輪內就夠。
+const maxReads = 5
+
+// sender 依序組裝送出，每個組裝完就套用到記憶體帳本，和同步套件在 Worker 回 200 後套用相同。
+type sender struct {
+	g      *generator
+	ledger rules.Ledger
+	rates  rules.Rates
+	sent   []Request
+}
+
+// send 把 changes 組成下一個送出。組裝回傳「缺少」的清單時，照清單把讀取放進記憶體帳本，再組裝。
+//
+// 讀取的內容：記憶體帳本從空的 D1 開始，套用過之前的每一個送出，所以它已經有 D1 中的每一筆交易，
+// 照清單讀到的交易都已經在帳本中。放進 0 筆交易，只把那個幣別或帳戶標成完整，結果和放進讀到的交易相同。
+func (s *sender) send(changes []rules.Change, now time.Time) error {
+	version := len(s.sent)
+	l := s.ledger
+	for range maxReads {
+		commit, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: now, Rates: s.rates, Actor: "seed"})
+		var missing *rules.MissingError
+		if errors.As(err, &missing) {
+			for _, item := range missing.Items {
+				switch item.Kind {
+				case rules.MissingCurrency:
+					l, err = l.WithCurrency(version, item.ID, nil)
+				case rules.MissingAccount:
+					l, err = l.WithAccount(version, item.ID, nil)
+				default:
+					// 目標交易都是之前的送出新增的，一定在帳本中。
+					return fmt.Errorf("第 %d 個送出缺少 %s %s", version+1, item.Kind, item.ID)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("規則套件擋下第 %d 個送出：%w", version+1, err)
+		}
+		s.sent = append(s.sent, Request{CommitID: s.g.uuid(), LedgerVersion: version, Commit: commit})
+		s.ledger = l.Apply(commit, version+1)
+		return nil
 	}
-	return commit, nil
+	return fmt.Errorf("第 %d 個送出補讀 %d 輪後還缺少內容", version+1, maxReads)
 }
 
 // marketRates 是 from 到 to（含）每一天的日圓和美元市場匯率，在固定的值附近小幅變動。
