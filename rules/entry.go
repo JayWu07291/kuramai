@@ -3,7 +3,6 @@ package rules
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 )
@@ -445,19 +444,18 @@ func transferSnapshot(e Transfer) snapshot {
 }
 
 // finalSnapshot 是換匯成本重算後，目標交易 txID 的快照。外幣的支出和收入另外記台幣金額（homeAmount），
-// 取自送出的子類別分錄，和從讀到的交易還原的快照（StoredTransaction.snapshot）相同。
+// 取自送出的子類別分錄，和讀到的交易的快照（StoredTransaction.snapshot）相同。
 func (b built) finalSnapshot(commit Commit, txID string) snapshot {
-	if b.kind == KindTransfer {
+	if b.kind == KindTransfer || b.kind == KindOpeningBalance {
 		return b.snapshot
 	}
+	var postings []PostingRow
 	for _, p := range commit.Rows.Postings {
-		if p.TxID == txID && p.SubcategoryID != nil && p.OrigCurrency != nil {
-			s := maps.Clone(b.snapshot)
-			s["homeAmount"] = abs(p.Amount)
-			return s
+		if p.TxID == txID {
+			postings = append(postings, p)
 		}
 	}
-	return b.snapshot
+	return withHomeAmount(b.snapshot, postings)
 }
 
 func expenseSnapshot(e Expense) snapshot {

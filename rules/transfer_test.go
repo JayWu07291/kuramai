@@ -53,7 +53,7 @@ func TestNewTransferAuditRecordsAccountsAndAmount(t *testing.T) {
 func storedWithdraw() rules.StoredTransaction {
 	from, to := "esun", "cash"
 	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: withdrawID, Kind: "transfer", Date: "2026-11-08", Item: "ATM 提款", CreatedAt: "2026-11-08T10:00:00Z", UpdatedAt: "2026-11-08T10:00:00Z"},
+		TransactionRow: rules.TransactionRow{ID: withdrawID, Kind: "transfer", Date: "2026-11-08", Item: "ATM 提款", CreatedAt: "2026-11-08T10:00:00Z", UpdatedAt: "2026-11-08T10:00:00Z", Input: rules.InputOf(rules.Transfer{Date: "2026-11-08", Item: "ATM 提款", FromAccountID: from, ToAccountID: to, Amount: 3000})},
 		Version:        1,
 		Postings: []rules.StoredPosting{
 			{PaymentAccountID: &to, Amount: 3000},
