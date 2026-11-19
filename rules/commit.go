@@ -356,6 +356,9 @@ func addRevalued(commit *Commit, before StoredTransaction, b built, a audit) {
 	row.PendingFill = after.PendingFill
 	commit.Rows.Transactions = append(commit.Rows.Transactions, row)
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
+	if Kind(before.Kind) == KindCashCount {
+		commit.Rows.AuditLog = append(commit.Rows.AuditLog, recountAudit(before, after, a)...)
+	}
 	commit.Rows.AuditLog = append(commit.Rows.AuditLog, revaluedAudit(before, after, a)...)
 }
 

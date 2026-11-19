@@ -83,6 +83,33 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 	return b, nil
 }
 
+// reasonCountRecomputed 是連帶重算的現金盤點的稽核紀錄的原因：使用者沒有改它，盤點日之前的交易改了，差額跟著重算。
+const reasonCountRecomputed = "盤點差額重算"
+
+// countDifference 是讀到的現金盤點的差額：「未記錄的現金支出」那邊的金額（外幣是原幣）。沒有分錄時是 0。
+func countDifference(t StoredTransaction) int64 {
+	for _, p := range t.Postings {
+		if p.SubcategoryID != nil {
+			return p.side()
+		}
+	}
+	return 0
+}
+
+// recountAudit 是連帶重算的現金盤點的稽核紀錄：差額（amount）和盤點前的帳上餘額（bookBalance）的變化。
+// before 是記憶體帳本中的盤點，after 是重放的結果。差額沒變時沒有變更列。
+func recountAudit(before, after StoredTransaction, a audit) []AuditRow {
+	old, now := countDifference(before), countDifference(after)
+	if old == now {
+		return nil
+	}
+	actual := *before.ActualAmount
+	a.reason = reasonCountRecomputed
+	return auditChanges(before.ID,
+		snapshot{"amount": old, "bookBalance": actual + old},
+		snapshot{"amount": now, "bookBalance": actual + now}, a)
+}
+
 // cashCountSnapshot：amount 是差額（有正負號），bookBalance 是實際金額 + 差額。外幣帳戶另外記 homeAmount（見 finalSnapshot）。
 func cashCountSnapshot(e CashCount, difference int64) snapshot {
 	return snapshot{

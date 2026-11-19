@@ -107,6 +107,20 @@ func TestBackfilledCashExpenseRecomputesTheCount(t *testing.T) {
 	}
 }
 
+// 連帶重算的盤點，稽核紀錄記差額和盤點前的帳上餘額的變化，原因是「盤點差額重算」。
+func TestRecomputedCountAuditRecordsTheDifference(t *testing.T) {
+	commit, _ := send(t, counted(t, "2026-10-20", 900), rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 120)})
+	assertAudit(t, auditOf(t, commit, countID), map[string][2]string{
+		"amount":      {"100", "-20"},
+		"bookBalance": {"1000", "880"},
+	})
+	for _, r := range commit.Rows.AuditLog {
+		if r.TxID == countID && r.Reason != "盤點差額重算" {
+			t.Errorf("變更列 %s 的原因是 %q，要「盤點差額重算」", r.Field, r.Reason)
+		}
+	}
+}
+
 // 修改盤點日之前的交易：盤點跟著重算。期初 1000、10/05 支出 120、盤點 900（差額 −20）；支出改成 300，帳上 700，錢包多 200，差額 −200。
 func TestEditingAnEarlierCashExpenseRecomputesTheCount(t *testing.T) {
 	_, l := send(t, cashLedger(t), rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 120)})
