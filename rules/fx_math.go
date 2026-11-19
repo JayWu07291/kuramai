@@ -14,9 +14,9 @@ const RateScale = 100_000_000
 // estimateDivisor：原幣是百分之一單位、匯率是 × 10^8，估算金額 = |原幣| × 匯率 ÷ 10^10。
 const estimateDivisor = 100 * RateScale
 
-// scaled 是 round(|orig| × num ÷ den)，帶上 orig 的正負號。.5 往遠離 0 的方向進位：
+// mulDivSigned 是 round(|orig| × num ÷ den)，帶上 orig 的正負號。.5 往遠離 0 的方向進位：
 // 依絕對值進位再補回正負號，分錄的正負兩邊才會一樣大。num 和 den 是正的。
-func scaled(orig, num, den int64) int64 {
+func mulDivSigned(orig, num, den int64) int64 {
 	n := int64(mulDivRound(uint64(abs(orig)), uint64(num), uint64(den)))
 	if orig < 0 {
 		return -n

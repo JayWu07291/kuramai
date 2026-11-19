@@ -171,8 +171,8 @@ func Settle(expr, currency string) Settled {
 	}
 	decimals := DecimalsOf(currency)
 	// floor(value × 10^decimals + 1/2)：Rat 的分母是正的，big.Int 的 Div 是向下取整。
-	half := new(big.Rat).Add(new(big.Rat).Mul(value, new(big.Rat).SetInt(pow10(decimals))), big.NewRat(1, 2))
-	rounded := new(big.Int).Div(half.Num(), half.Denom())
+	shifted := new(big.Rat).Add(new(big.Rat).Mul(value, new(big.Rat).SetInt(pow10(decimals))), big.NewRat(1, 2))
+	rounded := new(big.Int).Div(shifted.Num(), shifted.Denom())
 	rounded.Mul(rounded, pow10(storedDecimals(currency)-decimals))
 	if !rounded.IsInt64() {
 		return Settled{Problem: "金額太大"}

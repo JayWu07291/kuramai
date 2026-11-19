@@ -10,14 +10,20 @@ import (
 // 整數運算（#211）：金額全部用整數算，iPhone 和 Windows 對同一份資料必定算出相同的台幣金額。
 // 市場匯率和分錄的 fx_rate 是 1 單位外幣的台幣 × 10^8。
 
-// 3 台幣換 2 日圓：付 1 日圓是 1.5 台幣，往遠離 0 的方向進位成 2；付剩下的 1 日圓剛好用完，扣掉剩下的 1 台幣。
-func TestFxCostAmountRoundsHalfAwayFromZeroAndExhaustingClearsTheCost(t *testing.T) {
+// 3 台幣換 2 日圓：付 1 日圓是 1.5 台幣，往遠離 0 的方向進位成 2。
+func TestFxCostAmountRoundsHalfAwayFromZero(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 3, 2*yen))
+	_, l = fxSend(t, l, nil, payLunch("a", "2027-04-02", 1*yen))
+	if got := homeOf(t, l, "a"); got != 2 {
+		t.Errorf("台幣金額是 %d，要 2", got)
+	}
+}
+
+// 3 台幣換 2 日圓，先付 1 日圓（2 台幣）；付剩下的 1 日圓剛好用完，扣掉剩下的 1 台幣，池歸零。
+func TestExhaustingThePoolTakesTheRemainingCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 3, 2*yen))
 	_, l = fxSend(t, l, nil, payLunch("a", "2027-04-02", 1*yen))
 	_, l = fxSend(t, l, nil, payLunch("b", "2027-04-03", 1*yen))
-	if got := homeOf(t, l, "a"); got != 2 {
-		t.Errorf("第 1 筆是 %d 台幣，要 2", got)
-	}
 	if got := homeOf(t, l, "b"); got != 1 {
 		t.Errorf("剛好用完的那筆是 %d 台幣，要 1", got)
 	}
@@ -97,18 +103,19 @@ func TestSameCreatedAtOrdersById(t *testing.T) {
 	}
 }
 
-func TestAmountBoxDecimals(t *testing.T) {
-	for _, c := range []struct {
-		currencies []string
-		want       int
-	}{
-		{[]string{"TWD", "JPY", "KRW"}, 0},
-		{[]string{"USD", "EUR", "CNY", "HKD", "GBP", "THB", "SGD"}, 2},
-	} {
-		for _, currency := range c.currencies {
-			if got := rules.DecimalsOf(currency); got != c.want {
-				t.Errorf("%s 的小數位是 %d，要 %d", currency, got, c.want)
-			}
+func assertDecimals(t *testing.T, currencies []string, want int) {
+	t.Helper()
+	for _, currency := range currencies {
+		if got := rules.DecimalsOf(currency); got != want {
+			t.Errorf("%s 的小數位是 %d，要 %d", currency, got, want)
 		}
 	}
+}
+
+func TestTWDJPYAndKRWAmountBoxesHaveNoDecimals(t *testing.T) {
+	assertDecimals(t, []string{"TWD", "JPY", "KRW"}, 0)
+}
+
+func TestOtherForeignAmountBoxesHaveTwoDecimals(t *testing.T) {
+	assertDecimals(t, []string{"USD", "EUR", "CNY", "HKD", "GBP", "THB", "SGD"}, 2)
 }

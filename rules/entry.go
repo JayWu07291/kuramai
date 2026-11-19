@@ -295,7 +295,7 @@ func atMarketRate(currency, date string, postings []PostingRow, rates Rates) []P
 		p.Amount, p.OrigCurrency, p.OrigAmount, p.IsEstimate = 0, &currency, &orig, true
 		if ok {
 			// 過渡做法：fx_rate 是市場匯率本身，見 valuedAt。
-			p.Amount, p.FxRate = scaled(orig, rate, estimateDivisor), &rate
+			p.Amount, p.FxRate = mulDivSigned(orig, rate, estimateDivisor), &rate
 		}
 	}
 	return postings

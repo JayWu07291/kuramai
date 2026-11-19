@@ -138,23 +138,28 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 			}
 			changes = nil
 			sendAt := at(end)
-			// 建立時間是使用者按下儲存的時間：交易日當天 9 點起，同一天照產生的順序每筆晚 1 分鐘，不晚於送出的時間。
+			// 建立時間是使用者按下儲存的時間：交易日當天 9 點起，同一天照產生的順序每筆晚 1 分鐘。
+			// 今天的交易從送出前 1 小時起每筆晚 1 秒：建立時間不晚於送出的時間（today 可能還不到 9 點）。
 			// 換匯成本同一天依建立時間算，所以同一天的順序就是產生的順序。
-			var day time.Time
-			nth := 0
+			var day, base time.Time
+			step, nth := time.Minute, 0
 			for _, e := range entries {
 				if e.date.Before(start) || e.date.After(end) {
 					continue
 				}
 				if !e.date.Equal(day) {
 					day, nth = e.date, 0
+					base, step = time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, today.Location()), time.Minute
+					if !day.Before(last) {
+						base, step = sendAt.Add(-time.Hour), time.Second
+					}
 				}
-				saved := time.Date(day.Year(), day.Month(), day.Day(), 9, nth, 0, 0, today.Location())
+				saved := base.Add(time.Duration(nth) * step)
 				nth++
 				id := g.uuid()
 				entry := e.entry(e.date.Format(time.DateOnly))
 				current = append(current, sentEntry{id, entry})
-				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry, CreatedAt: minTime(saved, sendAt)})
+				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry, CreatedAt: saved})
 			}
 			// 現金盤點：盤點月的下個月第 1 週，盤點盤點月最後一天的錢包；第 2 週補記盤點日之前忘了記的現金支出，
 			// 盤點成為連帶交易，差額跟著重算（GLOSSARY「現金盤點」）。
@@ -314,13 +319,6 @@ func marketRates(from, to time.Time) rules.Rates {
 		usdRates[day] = 3_180_000_000 + i%11*5_000_000
 	}
 	return rules.Rates{Market: map[string]map[string]int64{"JPY": jpy, "USD": usdRates}}
-}
-
-func minTime(a, b time.Time) time.Time {
-	if a.After(b) {
-		return b
-	}
-	return a
 }
 
 // uuid 是 rng 產生的 UUID v4：交易和店家的 id 由 APP 產生，格式和 APP 相同。
