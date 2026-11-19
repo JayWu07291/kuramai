@@ -57,7 +57,7 @@ func fxExample() rules.AssembleInput {
 			}},
 		},
 		Now:   time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
-		Rates: rules.Rates{Market: map[string]map[string]float64{"JPY": {"2026-11-11": 0.2134}}},
+		Rates: rules.Rates{Market: map[string]map[string]int64{"JPY": {"2026-11-11": 21_340_000}}},
 		Actor: "iphone",
 	}
 }

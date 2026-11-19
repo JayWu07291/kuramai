@@ -33,7 +33,7 @@ func assertMissing(t *testing.T, err error, want ...rules.MissingItem) {
 }
 
 func assemble(l rules.Ledger, changes ...rules.Change) error {
-	_, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: now, Actor: "iphone"})
+	_, err := l.Assemble(savedAt(rules.AssembleInput{Changes: changes, Now: now, Actor: "iphone"}))
 	return err
 }
 
@@ -210,7 +210,7 @@ func TestApplyingAnEditRaisesTheTargetVersionByOne(t *testing.T) {
 
 func TestApplyTakesTheLedgerVersionOfThe200Response(t *testing.T) {
 	l := emptyLedger(t)
-	c, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 180)}}, Now: now})
+	c, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 180), CreatedAt: now}}, Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}

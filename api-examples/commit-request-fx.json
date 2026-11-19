@@ -45,7 +45,7 @@
         "amount": 213,
         "orig_currency": "JPY",
         "orig_amount": 100000,
-        "fx_rate": 0.2134,
+        "fx_rate": 21340000,
         "is_estimate": true
       },
       {
@@ -55,7 +55,7 @@
         "amount": -213,
         "orig_currency": "JPY",
         "orig_amount": -100000,
-        "fx_rate": 0.2134,
+        "fx_rate": 21340000,
         "is_estimate": true
       }
     ],

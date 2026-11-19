@@ -116,7 +116,7 @@ func send(t *testing.T, l rules.Ledger, changes ...rules.Change) (rules.Commit, 
 // sendInput 在 l 上組裝 in 並套用：組裝失敗時測試失敗。新的帳本版本號是原本的加 1，和 Worker 回 200 時相同。
 func sendInput(t *testing.T, l rules.Ledger, in rules.AssembleInput) (rules.Commit, rules.Ledger) {
 	t.Helper()
-	c, err := l.Assemble(in)
+	c, err := l.Assemble(savedAt(in))
 	if err != nil {
 		t.Fatalf("組裝失敗：%v", err)
 	}
@@ -132,5 +132,20 @@ type request struct {
 // assembleRequest 組裝 r，不套用。
 func assembleRequest(t *testing.T, r request) (rules.Commit, error) {
 	t.Helper()
-	return ledgerOf(t, r.s).Assemble(rules.AssembleInput{Changes: r.changes, Now: now, Actor: "iphone"})
+	return ledgerOf(t, r.s).Assemble(savedAt(rules.AssembleInput{Changes: r.changes, Now: now, Actor: "iphone"}))
+}
+
+// savedAt 補上新交易的建立時間：沒寫建立時間的新交易當成在 in.Now 按下儲存。
+// 同一次送出、同一天、沒寫建立時間的新交易依 id 排序；要照別的順序算的測試自己寫 CreatedAt。
+func savedAt(in rules.AssembleInput) rules.AssembleInput {
+	changes := make([]rules.Change, len(in.Changes))
+	for i, c := range in.Changes {
+		if n, ok := c.(rules.NewTransaction); ok && n.CreatedAt.IsZero() {
+			n.CreatedAt = in.Now
+			c = n
+		}
+		changes[i] = c
+	}
+	in.Changes = changes
+	return in
 }
