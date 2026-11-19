@@ -24,8 +24,8 @@ func lunchInput() rules.AssembleInput {
 				},
 			},
 		},
-		Now:     time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
-		Actor:   "iphone",
+		Now:   time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
+		Actor: "iphone",
 	}
 }
 
