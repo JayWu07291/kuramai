@@ -96,6 +96,8 @@ async function writeRows(db: D1Database, commit: CommitRequest, record: D1Prepar
   const cascadedRows = transactions.filter((t) => !versionOf.has(t.id));
   const cascaded = cascadedRows.map((t) => t.id);
   const targetRows = transactions.filter((t) => versionOf.has(t.id));
+  // 沒有刪除的交易列，分錄依交易整組取代，沒有送分錄時換成 0 筆（差額是 0 的現金盤點）。刪除不送分錄：分錄留在 D1。
+  const liveIds = transactions.filter((t) => t.deleted_at === null).map((t) => t.id);
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
     ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
@@ -113,7 +115,7 @@ async function writeRows(db: D1Database, commit: CommitRequest, record: D1Prepar
             ...targetRows.filter((r) => versionOf.get(r.id) !== null).map((r) => updateTarget(db, r)),
             ...cascadedRows.map((r) => updateCascaded(db, r)),
           ]
-        : writeStatements(db, t, commit.rows[t.name]),
+        : writeStatements(db, t, commit.rows[t.name], liveIds),
     ),
     // 分錄寫完後，整月重算受影響的月份：每筆交易送出前和送出後的交易日所在的月份。
     // 連帶交易不改交易日，它的交易日就是 D1 的交易日，已經在 beforeDates 中。
