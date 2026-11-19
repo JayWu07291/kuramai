@@ -68,9 +68,20 @@ function touchesCloud(ws: string[]): boolean {
   return d1Write && !ws.includes("--local");
 }
 
+/** `cf zero-trust` 的唯讀子指令。其他子指令（create、update、delete、rotate……）都可能改動登入。 */
+const ZERO_TRUST_READS = new Set(["list", "get", "--help", "-h"]);
+
+/**
+ * 改動 Access 的 `cf zero-trust` 指令（#208）。Access 的應用程式、policy 和 service token 在正式和測試環境共用的帳號，
+ * 指令中的名稱看不出影響哪個環境的登入，所以寫了測試環境也要問。
+ */
+const changesAccess = (ws: string[]) =>
+  isCloudflareCli(ws) && ws.includes("zero-trust") && !ws.some((w) => ZERO_TRUST_READS.has(w));
+
 function decideSegment(segment: string): Decision | undefined {
   const ws = words(segment);
   if (isTestScript(ws)) return "allow";
+  if (changesAccess(ws)) return "ask";
   const cloud = isCloudScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
   // `--dry-run` 只在本機建置和檢查，不上傳。
   if (!cloud || ws.includes("--dry-run")) return undefined;
