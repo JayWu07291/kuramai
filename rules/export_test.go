@@ -7,7 +7,7 @@ func InputOf(e Entry) json.RawMessage {
 	return encodeInput(e)
 }
 
-// Transaction 是記憶體帳本中的交易 id，給測試檢查套用後的帳本用：對外的查詢只有帳上餘額和換匯成本。
+// Transaction 是記憶體帳本中 id 是 id 的交易，給測試檢查套用後的帳本用：對外的查詢只有帳上餘額和換匯成本。
 func (l Ledger) Transaction(id string) (StoredTransaction, bool) {
 	t, ok := l.txs[id]
 	return t, ok

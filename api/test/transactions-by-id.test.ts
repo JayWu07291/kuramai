@@ -64,4 +64,10 @@ describe("GET /api/transactions-by-id", () => {
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe("VALIDATION_ERROR");
   });
+
+  it("id 是空字串時回 400，不略過它", async () => {
+    const res = await byId(LUNCH, "");
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+  });
 });
