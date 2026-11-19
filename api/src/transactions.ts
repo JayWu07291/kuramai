@@ -100,18 +100,17 @@ export async function listAccountTransactions(db: D1Database, account: string) {
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }
 
-/** 有還沒補算的估算分錄（標成估算、有原幣金額、匯率是 null）的交易。條件和 Go 的 StoredPosting.pending 相同。 */
-const PENDING_ESTIMATE =
-  "t.deleted_at IS NULL AND t.id IN (SELECT ep.tx_id FROM postings ep WHERE ep.is_estimate = 1 AND ep.fx_rate IS NULL AND ep.orig_currency IS NOT NULL AND ep.orig_amount IS NOT NULL)";
+/** 待補算的交易：只照交易列的 pending_fill 篩選。這個值由 Go 規則套件寫入，Worker 不從分錄判斷。 */
+const PENDING_FILL = "t.deleted_at IS NULL AND t.pending_fill = 1";
 
 /**
- * 仍是估算金額的交易：沒有刪除、有還沒補算的估算分錄的交易，每筆帶全部分錄，格式見 `api-examples/estimate-transactions-200.json`。
+ * 仍是估算金額的交易：沒有刪除、待補算的交易，每筆帶全部分錄，格式見 `api-examples/estimate-transactions-200.json`。
  * APP 取得匯率後用 Go 規則套件補算（rules.FillEstimate），再用一般的送出寫回。帳本版本號和列表在同一個 batch 讀。
  */
 export async function listEstimateTransactions(db: D1Database) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
     ledgerVersionQuery(db),
-    ...transactionsQuery(db, PENDING_ESTIMATE),
+    ...transactionsQuery(db, PENDING_FILL),
   ]);
   return { ledgerVersion: ledgerVersionOf(ledger), transactions: withPostings(txs, postings) };
 }

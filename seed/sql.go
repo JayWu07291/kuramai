@@ -62,14 +62,14 @@ func statements(c rules.Commit) []string {
 	insert(&s, "merchants (id, name, last_subcategory_id, last_payment_account_id, last_item)", "", each(r.Merchants, func(m rules.MerchantRow) []any {
 		return []any{m.ID, m.Name, m.LastSubcategoryID, m.LastPaymentAccountID, m.LastItem}
 	}))
-	insert(&s, "transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id, actual_amount)", "",
+	insert(&s, "transactions (id, kind, date, item, note, payment_method, created_at, updated_at, deleted_at, merchant_id, actual_amount, input, pending_fill)", "",
 		each(r.Transactions, func(t rules.TransactionRow) []any {
 			var method *string
 			if t.PaymentMethod != nil {
 				m := string(*t.PaymentMethod)
 				method = &m
 			}
-			return []any{t.ID, t.Kind, t.Date, t.Item, t.Note, method, t.CreatedAt, t.UpdatedAt, t.DeletedAt, t.MerchantID, t.ActualAmount}
+			return []any{t.ID, t.Kind, t.Date, t.Item, t.Note, method, t.CreatedAt, t.UpdatedAt, t.DeletedAt, t.MerchantID, t.ActualAmount, string(t.Input), t.PendingFill}
 		}))
 	insert(&s, "postings (tx_id, payment_account_id, subcategory_id, amount, orig_currency, orig_amount, fx_rate, is_estimate)", "",
 		each(r.Postings, func(p rules.PostingRow) []any {
