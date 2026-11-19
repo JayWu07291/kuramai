@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
@@ -15,6 +17,21 @@ function blankLocalVars(): Record<string, string> {
     .filter(existsSync)
     .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/gm)].map((m) => m[1]));
   return Object.fromEntries(names.map((name) => [name, ""]));
+}
+
+/**
+ * 種子資料的送出（#208）：執行 `go run ./cmd/seed`，交給 test/seed.test.ts 依序送進 Worker。
+ * 測試在 workerd 中跑，不能執行指令，所以在這裡（Node）產生，用 provide 傳進去。「今天」固定，結果不跟著日期變。
+ */
+function seedCommits(): string {
+  const out = mkdtempSync(path.join(tmpdir(), "kuramai-seed-"));
+  try {
+    const file = path.join(out, "seed.json");
+    execFileSync("go", ["run", "./cmd/seed", "-out", file, "-today", "2026-11-12"], { cwd: path.join(dir, ".."), stdio: ["ignore", "ignore", "inherit"] });
+    return readFileSync(file, "utf8");
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 }
 
 export default defineConfig({
@@ -38,5 +55,6 @@ export default defineConfig({
     name: "api",
     include: ["test/**/*.test.ts"],
     setupFiles: ["test/apply-migrations.ts", "test/fake-access.ts"],
+    provide: { seedCommits: seedCommits() },
   },
 });
