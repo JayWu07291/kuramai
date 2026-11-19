@@ -17,10 +17,10 @@ const yen = 100
 var fxNow = time.Date(2027, 12, 1, 9, 0, 0, 0, time.UTC)
 
 // market 是幣別 → 交易日 → 市場匯率（rules.Rates.Market）。
-type market = map[string]map[string]float64
+type market = map[string]map[string]int64
 
 // jpyOn 是只有日圓在 date 的市場匯率。
-func jpyOn(date string, rate float64) market {
+func jpyOn(date string, rate int64) market {
 	return market{"JPY": {date: rate}}
 }
 
@@ -72,7 +72,7 @@ func payLunch(id, date string, orig int64) rules.Change {
 type fxPosting struct {
 	account, subcategory string
 	amount, orig         int64
-	rate                 float64
+	rate                 int64
 	estimate             bool
 }
 
@@ -134,8 +134,8 @@ func TestForeignExpenseIsValuedAtTheFxCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500, 50000*yen))
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 0.29},
-		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 0.29},
+		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 29_000_000},
 	})
 }
 
@@ -167,8 +167,8 @@ func TestFxCostAccumulatesByTransactionDate(t *testing.T) {
 func TestFxCostOrdersTheSameDayByCreationTime(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex1", "2027-05-11", 14500, 50000*yen),
-		payLunch("first", "2027-05-12", 1000*yen),
-		exchangeInto("ex2", "2027-05-12", 8100, 30000*yen),
+		rules.NewTransaction{TxID: "first", Entry: fxLunch("2027-05-12", "cash-jpy", 1000*yen), CreatedAt: fxNow.Add(-2 * time.Second)},
+		rules.NewTransaction{TxID: "ex2", Entry: exchangeIn("2027-05-12", 8100, 30000*yen), CreatedAt: fxNow.Add(-time.Second)},
 	)
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-05-12", 1000*yen))
 	if got := homeOf(t, l, "first"); got != 290 {
@@ -201,20 +201,20 @@ func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
 
 // foreign-cash.test.ts「沒有換匯紀錄時改用交易日的市場匯率，並標成估算」：1000 × 0.2134。
 func TestForeignExpenseWithoutFxCostIsEstimatedAtTheMarketRate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-03", 0.2134), payLunch("pay", "2027-04-03", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-03", 21_340_000), payLunch("pay", "2027-04-03", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 0.2134, estimate: true},
-		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 0.2134, estimate: true},
+		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_340_000, estimate: true},
+		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_340_000, estimate: true},
 	})
 }
 
 // foreign-cash.test.ts「原幣餘額不夠時改用市場匯率，並標成估算」：只換了 1,000 日圓，付 2,000 日圓。
 func TestForeignExpenseOverTheBalanceIsEstimatedAtTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-04", 290, 1000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-04-05", 0.2134), payLunch("pay", "2027-04-05", 2000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-04-05", 21_340_000), payLunch("pay", "2027-04-05", 2000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 427, orig: 2000 * yen, rate: 0.2134, estimate: true},
-		{account: "cash-jpy", amount: -427, orig: -2000 * yen, rate: 0.2134, estimate: true},
+		{subcategory: "lunch", amount: 427, orig: 2000 * yen, rate: 21_340_000, estimate: true},
+		{account: "cash-jpy", amount: -427, orig: -2000 * yen, rate: 21_340_000, estimate: true},
 	})
 }
 

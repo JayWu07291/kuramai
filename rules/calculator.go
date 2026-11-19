@@ -1,9 +1,8 @@
 package rules
 
 import (
-	"math"
+	"math/big"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -101,56 +100,67 @@ func Press(expr string, key CalcKey) string {
 
 var tokenPattern = regexp.MustCompile(`\d+(?:\.\d*)?|[+−×÷]`)
 
-// evaluate 先乘除後加減。除以 0 時 ok 是 false。
-func evaluate(tokens []string) (value float64, ok bool) {
-	num := func(s string) float64 {
-		n, _ := strconv.ParseFloat(strings.TrimSuffix(s, "."), 64)
+// evaluate 先乘除後加減，用精確的分數（big.Rat）算，不用 float64：2 台 APP 的結果才必定相同。除以 0 時 ok 是 false。
+func evaluate(tokens []string) (value *big.Rat, ok bool) {
+	num := func(s string) *big.Rat {
+		n, _ := new(big.Rat).SetString(strings.TrimSuffix(s, "."))
 		return n
 	}
-	var terms []float64
-	sign := 1.0
+	value = new(big.Rat)
 	current := num(tokens[0])
+	negative := false
+	add := func() {
+		if negative {
+			value.Sub(value, current)
+		} else {
+			value.Add(value, current)
+		}
+	}
 	for i := 1; i+1 < len(tokens); i += 2 {
 		op, n := tokens[i], num(tokens[i+1])
 		switch op {
 		case "×":
-			current *= n
+			current.Mul(current, n)
 		case "÷":
-			if n == 0 {
-				return 0, false
+			if n.Sign() == 0 {
+				return nil, false
 			}
-			current /= n
+			current.Quo(current, n)
 		default:
-			terms = append(terms, sign*current)
-			sign = 1
-			if op == "−" {
-				sign = -1
-			}
+			add()
+			negative = op == "−"
 			current = n
 		}
 	}
-	terms = append(terms, sign*current)
-	for _, t := range terms {
-		value += t
-	}
+	add()
 	return value, true
 }
 
 // Settled 是算式算出的結果。
 type Settled struct {
-	// Amount 是算出的金額（台幣四捨五入到元，外幣到兩位小數）。HasAmount 是 false 時沒有金額：
-	// 沒輸入、算式沒打完或不合法。
-	Amount    float64
+	// Amount 是算出的金額，單位和儲存相同：台幣是元，外幣是百分之一單位。先四捨五入到金額框的小數位（DecimalsOf）。
+	// HasAmount 是 false 時沒有金額：沒輸入、算式沒打完、不合法或太大。
+	Amount    int64
 	HasAmount bool
 	// Problem 是不能送出的原因，顯示在金額框。沒打完的算式不算問題。
 	Problem string
 }
 
-// jsRound 和 JavaScript 的 Math.round 相同：.5 往正無限大進位。
-func jsRound(x float64) float64 { return math.Floor(x + 0.5) }
+// storedDecimals 是儲存的小數位：台幣是元，外幣是百分之一單位。
+func storedDecimals(currency string) int {
+	if currency == HomeCurrency {
+		return 0
+	}
+	return 2
+}
 
-// Settle 算出算式的結果，四捨五入到 decimals 位小數（台幣 0、外幣 2），並判斷能不能送出。結果必須大於 0。
-func Settle(expr string, decimals int) Settled {
+func pow10(n int) *big.Int {
+	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil)
+}
+
+// Settle 算出算式的結果：四捨五入到幣別 currency 的金額框的小數位（.5 往正無限大進位，和 JavaScript 的 Math.round 相同），
+// 再換成儲存的單位，並判斷能不能送出。結果必須大於 0。
+func Settle(expr, currency string) Settled {
 	tokens := tokenPattern.FindAllString(expr, -1)
 	if len(tokens) == 0 || isOperator(tokens[len(tokens)-1]) {
 		return Settled{}
@@ -159,22 +169,37 @@ func Settle(expr string, decimals int) Settled {
 	if !ok {
 		return Settled{Problem: "不能除以 0"}
 	}
-	scale := math.Pow(10, float64(decimals))
-	// 先消掉浮點誤差（和舊 TS 的 toFixed(6) 相同），0.1+0.2 才會是 0.3、1.005 才會進位。
-	scaled, _ := strconv.ParseFloat(strconv.FormatFloat(value*scale, 'f', 6, 64), 64)
-	amount := jsRound(scaled) / scale
-	s := Settled{Amount: amount, HasAmount: true}
-	if amount <= 0 {
+	decimals := DecimalsOf(currency)
+	// floor(value × 10^decimals + 1/2)：Rat 的分母是正的，big.Int 的 Div 是向下取整。
+	shifted := new(big.Rat).Add(new(big.Rat).Mul(value, new(big.Rat).SetInt(pow10(decimals))), big.NewRat(1, 2))
+	rounded := new(big.Int).Div(shifted.Num(), shifted.Denom())
+	rounded.Mul(rounded, pow10(storedDecimals(currency)-decimals))
+	if !rounded.IsInt64() {
+		return Settled{Problem: "金額太大"}
+	}
+	s := Settled{Amount: rounded.Int64(), HasAmount: true}
+	if s.Amount <= 0 {
 		s.Problem = "金額要大於 0"
 	}
 	return s
 }
 
-// AmountInput 是金額框的內容：輸入的算式，加上點常用品項帶入的上次金額。
-// 上次金額只在還沒輸入時有效，顯示成淡色，直接按 OK 就用它記帳。Last 是 nil 表示沒有上次金額。
+// AmountInput 是金額框的內容：幣別、輸入的算式，加上點常用品項帶入的上次金額。
+// 上次金額只在還沒輸入時有效，顯示成淡色，直接按 OK 就用它記帳。Last 是 nil 表示沒有上次金額，單位和儲存相同。
 type AmountInput struct {
-	Expr string
-	Last *float64
+	Currency string
+	Expr     string
+	Last     *int64
+}
+
+// lastExpr 是上次金額寫成算式：外幣的百分之一單位換回小數，不留結尾的 0（1,250 是 12.5）。
+func (in AmountInput) lastExpr() string {
+	r := new(big.Rat).SetFrac(big.NewInt(*in.Last), pow10(storedDecimals(in.Currency)))
+	s := r.FloatString(storedDecimals(in.Currency))
+	if strings.Contains(s, ".") {
+		s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
+	}
+	return s
 }
 
 // PressAmount 是按一個鍵之後的金額框。有上次金額時：按數字從頭輸入、取代上次金額；
@@ -182,19 +207,19 @@ type AmountInput struct {
 func PressAmount(in AmountInput, key CalcKey) AmountInput {
 	if in.Last != nil && in.Expr == "" {
 		if key == KeyClear || key == KeyBack {
-			return AmountInput{}
+			return AmountInput{Currency: in.Currency}
 		}
 		if isOperator(string(key)) {
-			return AmountInput{Expr: Press(strconv.FormatFloat(*in.Last, 'f', -1, 64), key)}
+			return AmountInput{Currency: in.Currency, Expr: Press(in.lastExpr(), key)}
 		}
 	}
-	return AmountInput{Expr: Press(in.Expr, key)}
+	return AmountInput{Currency: in.Currency, Expr: Press(in.Expr, key)}
 }
 
 // Settle 是金額框的金額：還沒輸入時用上次金額，否則算出算式。
-func (in AmountInput) Settle(decimals int) Settled {
+func (in AmountInput) Settle() Settled {
 	if in.Expr == "" && in.Last != nil {
-		return Settle(strconv.FormatFloat(*in.Last, 'f', -1, 64), decimals)
+		return Settle(in.lastExpr(), in.Currency)
 	}
-	return Settle(in.Expr, decimals)
+	return Settle(in.Expr, in.Currency)
 }

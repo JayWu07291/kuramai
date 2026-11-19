@@ -95,7 +95,7 @@ func (u usable) counted(accountID, date string) bool {
 
 // valued 是原幣 orig（百分之一單位，流入為正）在交易日 date 依幣別 currency 的換匯成本換算的台幣金額，見 valuedAt。
 func (u usable) valued(currency, date string, orig int64) fxValue {
-	return valuedAt(orig, u.pool(currency), func() (float64, bool) {
+	return valuedAt(orig, u.pool(currency), func() (int64, bool) {
 		rate, ok := u.rates.Market[currency][date]
 		return rate, ok
 	})

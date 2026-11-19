@@ -54,11 +54,7 @@ func buildOpening(e OpeningBalance, u usable) (built, error) {
 	if foreign {
 		// 外幣腳，台幣金額固定，是換匯成本的來源（見 replay.go 的重放）。原幣是 0 時沒有匯率。
 		currency, orig := account.Currency, e.OrigAmount
-		p.OrigCurrency, p.OrigAmount = &currency, &orig
-		if orig != 0 {
-			rate := rateOf(e.Amount, orig)
-			p.FxRate = &rate
-		}
+		p.OrigCurrency, p.OrigAmount, p.FxRate = &currency, &orig, rateOf(e.Amount, orig)
 	}
 	return built{
 		kind:     KindOpeningBalance,

@@ -37,8 +37,8 @@ func TestEditingAndDeletingASameCurrencyTransfer(t *testing.T) {
 	edited, el := fxSend(t, l, nil, rules.EditTransaction{TxID: "move", SeenVersion: 1,
 		Entry: rules.Transfer{Date: "2027-05-06", Item: "存錢", FromAccountID: "cash-jpy", ToAccountID: "esun-jpy", Amount: 20000 * yen}})
 	assertFxPostings(t, el, "move", []fxPosting{
-		{account: "esun-jpy", amount: 5800, orig: 20000 * yen, rate: 0.29},
-		{account: "cash-jpy", amount: -5800, orig: -20000 * yen, rate: 0.29},
+		{account: "esun-jpy", amount: 5800, orig: 20000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: -5800, orig: -20000 * yen, rate: 29_000_000},
 	})
 	assertAudit(t, auditOf(t, edited, "move"), map[string][2]string{"amount": {"1000000", "2000000"}})
 
@@ -78,27 +78,27 @@ func refundAfterExchange(t *testing.T) rules.Ledger {
 func TestEditingAnEarlierExchangeRevaluesTheLaterIncome(t *testing.T) {
 	_, l := fxSend(t, refundAfterExchange(t), nil, rules.EditTransaction{TxID: "ex", Entry: exchangeIn("2027-06-01", 15000, 50000*yen), SeenVersion: 1})
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 300, orig: 1000 * yen, rate: 0.3},
-		{subcategory: "salary", amount: -300, orig: -1000 * yen, rate: 0.3},
+		{account: "cash-jpy", amount: 300, orig: 1000 * yen, rate: 30_000_000},
+		{subcategory: "salary", amount: -300, orig: -1000 * yen, rate: 30_000_000},
 	})
 }
 
 // foreign-income.test.ts「刪除較早的兌換後，之後的外幣收入改用市場匯率並標成估算」。
 func TestDeletingAnEarlierExchangeEstimatesTheLaterIncome(t *testing.T) {
-	_, l := fxSend(t, refundAfterExchange(t), jpyOn("2027-06-02", 0.2134), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
+	_, l := fxSend(t, refundAfterExchange(t), jpyOn("2027-06-02", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 0.2134, estimate: true},
-		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 0.2134, estimate: true},
+		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_340_000, estimate: true},
 	})
 }
 
 // foreign-income.test.ts「之後才補記較早的兌換，估算的外幣收入改依換匯成本計算」。
 func TestBackfillingAnEarlierExchangeRevaluesTheEstimatedIncome(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 0.2134), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 1000*yen)})
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 1000*yen)})
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-06-01", 14500, 50000*yen))
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 290, orig: 1000 * yen, rate: 0.29},
-		{subcategory: "salary", amount: -290, orig: -1000 * yen, rate: 0.29},
+		{account: "cash-jpy", amount: 290, orig: 1000 * yen, rate: 29_000_000},
+		{subcategory: "salary", amount: -290, orig: -1000 * yen, rate: 29_000_000},
 	})
 }
 
@@ -122,7 +122,7 @@ func TestExchangingBackAYenDepositClearsItsCost(t *testing.T) {
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "back", Entry: back})
 	assertFxPostings(t, l, "back", []fxPosting{
 		{account: "post", amount: 2000},
-		{account: "esun-jpy", amount: -2100, orig: -10000 * yen, rate: 0.21},
+		{account: "esun-jpy", amount: -2100, orig: -10000 * yen, rate: 21_000_000},
 		{subcategory: rules.FxGainLossID, amount: 100},
 	})
 	if pool, _ := l.FxCost("JPY", "2027-10-02"); pool != (rules.FxPool{}) {
