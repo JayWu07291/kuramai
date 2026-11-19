@@ -29,11 +29,6 @@ func TestBackfillingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 0.29},
 		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 0.29},
 	})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-07", subcategory: "lunch"}: 290,
-		{month: "2027-07", account: "cash-jpy"}:  14500 - 290,
-		{month: "2027-07", account: "post"}:      -14500,
-	})
 }
 
 // 連帶交易不是目標交易：不在 targets，交易列照讀到的內容送出（修改時間不變），Worker 才不會改它的版本。
@@ -90,11 +85,6 @@ func TestEditingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 	}
 	assertAudit(t, auditOf(t, commit, "ex"), map[string][2]string{"amount": {"14500", "15000"}})
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"290", "300"}})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-06", subcategory: "lunch"}: 300,
-		{month: "2027-06", account: "cash-jpy"}:  15000 - 300,
-		{month: "2027-06", account: "post"}:      -15000,
-	})
 }
 
 // foreign-cash.test.ts「刪除較早的兌換後，之後的付款改用市場匯率並標成估算」。
@@ -159,18 +149,6 @@ func TestUnaffectedEarlierTransactionsAreNotSent(t *testing.T) {
 	))
 	if len(commit.Rows.Transactions) != 1 || commit.Rows.Transactions[0].ID != "pay" {
 		t.Errorf("送出的交易列是 %+v，要只有新的付款", commit.Rows.Transactions)
-	}
-}
-
-// 連帶交易的交易日在別的月份時，那個月份的月彙總也要重算，history 缺少那個月份時回傳錯誤。
-func TestMissingMonthOfACascadedTransactionIsAnError(t *testing.T) {
-	in := fxInput(
-		[]rules.StoredTransaction{storedFxLunch("pay", "2027-08-05", "cash-jpy", 213, 1000*yen, 0.2134, true)},
-		rules.NewTransaction{TxID: "ex", Entry: exchangeIn("2027-07-01", 14500, 50000*yen)},
-	)
-	delete(in.History.MonthTransactions, "2027-08")
-	if _, err := rules.AssembleCommit(in); err == nil {
-		t.Error("history 缺少連帶交易的 8 月時要回傳錯誤")
 	}
 }
 

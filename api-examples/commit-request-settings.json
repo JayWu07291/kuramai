@@ -6,7 +6,6 @@
     "transactions": [],
     "postings": [],
     "audit_log": [],
-    "monthly_summary": [],
     "payment_accounts": [
       {
         "id": "taishin",

@@ -67,51 +67,6 @@ func TestSeedPostingsSumToZeroExceptOpeningBalances(t *testing.T) {
 	}
 }
 
-type cell struct{ month, account, subcategory string }
-
-func TestSeedMonthlySummaryIsTheSumOfPostings(t *testing.T) {
-	c := build(t)
-	months := map[string]string{}
-	for _, tx := range c.Rows.Transactions {
-		if tx.DeletedAt == nil {
-			months[tx.ID] = tx.Date[:7]
-		}
-	}
-	want := map[cell]int64{}
-	for _, p := range c.Rows.Postings {
-		month, ok := months[p.TxID]
-		if !ok {
-			continue
-		}
-		want[cellOf(month, p.PaymentAccountID, p.SubcategoryID)] += p.Amount
-	}
-	got := map[cell]int64{}
-	for _, s := range c.Rows.MonthlySummary {
-		got[cellOf(s.Month, s.PaymentAccountID, s.SubcategoryID)] = s.Amount
-	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%+v 的月彙總是 %d，分錄加總是 %d", k, got[k], v)
-		}
-	}
-	for k, v := range got {
-		if want[k] != v {
-			t.Errorf("%+v 的月彙總是 %d，分錄加總是 %d", k, v, want[k])
-		}
-	}
-}
-
-func cellOf(month string, account, subcategory *string) cell {
-	k := cell{month: month}
-	if account != nil {
-		k.account = *account
-	}
-	if subcategory != nil {
-		k.subcategory = *subcategory
-	}
-	return k
-}
-
 func TestSeedHasHundredsOfTransactionsUpToToday(t *testing.T) {
 	c := build(t)
 	if n := len(c.Rows.Transactions); n < 200 || n >= 1000 {
