@@ -186,6 +186,9 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("cf zero-trust access applications policies create kuramai-test --body @policy.json")).toBe("ask");
     expect(bash("npx cf zero-trust access applications update abc --body @app.json")).toBe("ask");
     expect(bash("cf zero-trust access service-tokens rotate abc")).toBe("ask");
+    // 參數剛好是 list 或 get 時，子指令仍是 create。
+    expect(bash("cf zero-trust access service-tokens create --name list")).toBe("ask");
+    expect(bash("cf zero-trust access policies update get --body @policy.json")).toBe("ask");
   });
 
   it("唯讀的 cf zero-trust 指令交給一般的權限規則", () => {
