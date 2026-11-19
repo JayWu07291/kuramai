@@ -122,7 +122,7 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 	slices.SortStableFunc(entries, func(a, b dated) int { return a.date.Compare(b.date) })
 
 	// 之後每週 1 個送出：那一週的新交易。每個月第 1 週的送出再加上前一個月的 1 筆修改和 1 筆刪除（記帳後才發現記錯）。
-	// 每月 1 個送出在 kuramai-test 要 16–24 ms CPU，超過 Workers Free 的 10 ms，所以單位是週（#208）。
+	// 每月 1 個送出在 kuramai-test 要 11–24 ms CPU，超過 Workers Free 的 10 ms，所以單位是週（#208）。
 	var previous, current []sentEntry
 	for month := range Months {
 		monthStart := first.AddDate(0, month, 0)
@@ -181,7 +181,7 @@ type sentEntry struct {
 }
 
 // corrections 是對前一個月的交易的修改和刪除：第 1 筆午餐的金額改多 20 元並補上備註，第 1 筆飲料刪除。
-// 這些交易都只新增過 1 次，排入時看到的版本是 1。
+// 這些交易都只新增過 1 次，排入時看到的版本是 1：連帶交易不改版本（rules.Ledger.Apply）。
 func corrections(previous []sentEntry) []rules.Change {
 	var out []rules.Change
 	var edited, deleted bool

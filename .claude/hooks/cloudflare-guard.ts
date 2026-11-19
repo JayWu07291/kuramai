@@ -68,15 +68,23 @@ function touchesCloud(ws: string[]): boolean {
   return d1Write && !ws.includes("--local");
 }
 
-/** `cf zero-trust` 的唯讀子指令。其他子指令（create、update、delete、rotate……）都可能改動登入。 */
-const ZERO_TRUST_READS = new Set(["list", "get", "--help", "-h"]);
+/** `cf zero-trust` 的唯讀動詞。 */
+const ZERO_TRUST_READS = new Set(["list", "get"]);
+/** `cf zero-trust` 會改動的動詞：用來找出子指令的動詞，參數剛好叫 list 或 get 時不誤判成唯讀。 */
+const ZERO_TRUST_WRITES = new Set(["create", "update", "delete", "edit", "rotate", "refresh", "revoke", "make-reusable"]);
 
 /**
  * 改動 Access 的 `cf zero-trust` 指令（#208）。Access 的應用程式、policy 和 service token 在正式和測試環境共用的帳號，
  * 指令中的名稱看不出影響哪個環境的登入，所以寫了測試環境也要問。
+ * 唯讀的條件：`--help`、`-h`，或 `zero-trust` 之後第一個認得的動詞是 list 或 get。認不得動詞時要問。
  */
-const changesAccess = (ws: string[]) =>
-  isCloudflareCli(ws) && ws.includes("zero-trust") && !ws.some((w) => ZERO_TRUST_READS.has(w));
+function changesAccess(ws: string[]): boolean {
+  const at = ws.indexOf("zero-trust");
+  if (!isCloudflareCli(ws) || at < 0) return false;
+  if (ws.includes("--help") || ws.includes("-h")) return false;
+  const verb = ws.slice(at + 1).find((w) => ZERO_TRUST_READS.has(w) || ZERO_TRUST_WRITES.has(w));
+  return verb === undefined || !ZERO_TRUST_READS.has(verb);
+}
 
 function decideSegment(segment: string): Decision | undefined {
   const ws = words(segment);
