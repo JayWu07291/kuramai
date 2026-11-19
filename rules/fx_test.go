@@ -173,10 +173,6 @@ func TestForeignExpenseIsValuedAtTheFxCost(t *testing.T) {
 		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 0.29},
 		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 0.29},
 	})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-04", subcategory: "lunch"}: 290,
-		{month: "2027-04", account: "cash-jpy"}:  14500 - 290,
-	})
 }
 
 // foreign-cash.test.ts「換兩次、匯率不同時，換匯成本是加權平均」：(14500 + 8100) ÷ 80000 × 1000 = 282.5。
@@ -237,10 +233,6 @@ func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
 	if sum != 1000 {
 		t.Errorf("3 筆的台幣金額加起來是 %d，要 1000", sum)
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-04", subcategory: "lunch"}: 1000,
-		{month: "2027-04", account: "cash-jpy"}:  0,
-	})
 }
 
 // foreign-cash.test.ts「沒有換匯紀錄時改用交易日的市場匯率，並標成估算」：1000 × 0.2134。

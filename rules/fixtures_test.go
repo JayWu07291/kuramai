@@ -74,9 +74,22 @@ func assertPostings(t *testing.T, commit rules.Commit, txID string, want []posti
 	}
 }
 
-// withMonths 是帳戶、子類別齊全，每個月份的交易是 months 的帳本。
-func withMonths(months map[string][]rules.StoredTransaction) rules.History {
-	h := ledgerHistory()
-	h.MonthTransactions = months
-	return h
+// storedExpense 是讀到的一筆台幣支出：子類別 +amount、付款帳戶 −amount。
+func storedExpense(id, date, subcategory, account string, amount int64) rules.StoredTransaction {
+	method := rules.MethodCash
+	return rules.StoredTransaction{
+		ID: id, Kind: "expense", Date: date, Item: "支出", PaymentMethod: &method, Version: 1,
+		CreatedAt: "2026-10-01T00:00:00Z", UpdatedAt: "2026-10-01T00:00:00Z",
+		Postings: []rules.StoredPosting{
+			{SubcategoryID: &subcategory, Amount: amount},
+			{PaymentAccountID: &account, Amount: -amount},
+		},
+	}
+}
+
+func expense(date, subcategory, account string, amount int64) rules.Expense {
+	return rules.Expense{
+		Date: date, Item: "支出", SubcategoryID: subcategory, PaymentAccountID: account,
+		Amount: amount, Currency: rules.HomeCurrency,
+	}
 }

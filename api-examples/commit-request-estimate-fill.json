@@ -51,20 +51,6 @@
         "created_at": "2026-11-12T09:00:00Z"
       }
     ],
-    "monthly_summary": [
-      {
-        "month": "2026-11",
-        "payment_account_id": null,
-        "subcategory_id": "lunch",
-        "amount": 384
-      },
-      {
-        "month": "2026-11",
-        "payment_account_id": "esun",
-        "subcategory_id": null,
-        "amount": -384
-      }
-    ],
     "payment_accounts": [],
     "categories": [],
     "subcategories": [],

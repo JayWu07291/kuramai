@@ -43,8 +43,8 @@ func (DeleteTransaction) change() {}
 // History 是呼叫方讀到的相關歷史。每次讀取都帶帳本版本號，全部的讀取要是同一個帳本版本號：
 // 版本號不同表示讀取之間有別的送出，呼叫方要重讀。這個比對由呼叫方（同步套件）負責。
 type History struct {
-	// MonthTransactions 是受影響的每個月份（YYYY-MM）的全部交易，每筆帶分錄：依月份讀交易列表（api-examples/transactions-200.json）讀到的。
-	// 受影響的月份是目標交易送出前和送出後的交易日所在的月份。缺少任何一個時，AssembleCommit 回傳錯誤。
+	// MonthTransactions 是月份（YYYY-MM）→ 依月份讀交易列表（api-examples/transactions-200.json）讀到的交易，每筆帶分錄。
+	// 過渡做法（#205）：只給取回已存匯率的 withStoredRates 用，可以缺少任何月份。「市場匯率是交易的輸入」的 ticket 刪除它。
 	MonthTransactions map[string][]StoredTransaction
 	// PaymentAccounts 是全部的付款帳戶，Subcategories 是全部的子類別。
 	// 交易用到的付款帳戶或子類別不在其中時，AssembleCommit 回傳錯誤。
@@ -59,7 +59,6 @@ type History struct {
 	// FxTransactions 是幣別 → 記在這個幣別外幣帳戶上、沒有刪除的全部交易，每筆帶全部分錄：
 	// 依幣別讀外幣交易（api-examples/fx-transactions-200.json）讀到的。換匯成本從這個幣別的第一筆開始重算（ADR-0007）。
 	// 目標交易送出前或送出後記在外幣帳戶上時，缺少那個幣別，AssembleCommit 回傳錯誤。
-	// 重算後結果變了的交易（連帶交易）的交易日所在的月份，也要在 MonthTransactions 中。
 	FxTransactions map[string][]StoredTransaction
 	// AccountTransactions 是付款帳戶 id → 記在這個帳戶上、沒有刪除的全部交易，每筆帶全部分錄：
 	// 依付款帳戶讀交易（api-examples/account-transactions-200.json）讀到的。現金盤點用它算帳上餘額（BookBalance）；
@@ -104,8 +103,7 @@ type Rows struct {
 	Transactions []TransactionRow `json:"transactions"`
 	Postings     []PostingRow     `json:"postings"`
 	AuditLog     []AuditRow       `json:"audit_log"`
-	// MonthlySummary 是受影響每一格的新值，見 MonthlySummaryRow。
-	MonthlySummary []MonthlySummaryRow `json:"monthly_summary"`
+	// 月彙總不在這裡：Worker 在寫入送出的同一個 batch 從分錄加總（ADR-0010）。
 	// 帳戶、主類別、子類別、標籤、品項偏好：Worker 依 id（品項偏好依子類別和品項）upsert。
 	PaymentAccounts []PaymentAccountRow `json:"payment_accounts"`
 	Categories      []CategoryRow       `json:"categories"`
@@ -162,7 +160,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	// ledger 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
 	ledger := in.History
 	settingsChanges := settings{commit: &commit, h: &ledger, at: stamp, seen: map[string]bool{}}
-	// befores 是修改和刪除的目標交易讀取時的內容：它們的分錄所在的格也受影響。
+	// befores 是修改和刪除的目標交易讀取時的內容：換匯成本的重算從它們送出前的分錄開始找受影響的幣別。
 	var befores []StoredTransaction
 	// audits 寫目標交易的稽核紀錄，換匯成本重算後才執行：外幣交易的台幣金額（homeAmount）要等重算才知道。
 	var audits []func()
@@ -210,7 +208,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 	}
 	commit.Rows.Merchants = settingsChanges.merchantRows()
-	// 同一筆交易只能是 1 個修改的目標或補算的交易：否則它的分錄會重複計入月彙總，Worker 也會擋下重複的交易列。
+	// 同一筆交易只能是 1 個修改的目標或補算的交易：Worker 擋下重複的交易列。
 	seen := map[string]bool{}
 	for _, t := range commit.Rows.Transactions {
 		if seen[t.ID] {
@@ -229,16 +227,9 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	for _, writeAudit := range audits {
 		writeAudit()
 	}
-	// 連帶交易讀取時的分錄所在的格也受影響，和修改的目標交易相同。
 	for _, c := range cascades {
 		fx.add(c)
-		befores = append(befores, c.before)
 	}
-	summary, err := monthlySummary(commit, befores, ledger)
-	if err != nil {
-		return Commit{}, err
-	}
-	commit.Rows.MonthlySummary = summary
 	return commit, nil
 }
 

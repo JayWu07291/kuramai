@@ -35,7 +35,7 @@ describe("期初餘額和現金盤點的送出", () => {
     });
     expect(await read("/monthly-summary?month=2026-11")).toEqual({
       ledgerVersion: 8,
-      monthly_summary: [{ payment_account_id: "cash", subcategory_id: null, amount: 1000 }],
+      monthly_summary: [{ payment_account_id: "cash", subcategory_id: null, amount: 1000, orig_amount: null }],
     });
   });
 
@@ -52,8 +52,8 @@ describe("期初餘額和現金盤點的送出", () => {
     expect(await read("/monthly-summary?month=2026-11")).toEqual({
       ledgerVersion: 9,
       monthly_summary: [
-        { payment_account_id: null, subcategory_id: "unrecorded-cash", amount: 100 },
-        { payment_account_id: "cash", subcategory_id: null, amount: 900 },
+        { payment_account_id: null, subcategory_id: "unrecorded-cash", amount: 100, orig_amount: null },
+        { payment_account_id: "cash", subcategory_id: null, amount: 900, orig_amount: null },
       ],
     });
   });
@@ -75,7 +75,6 @@ describe("期初餘額和現金盤點的送出", () => {
     edited.rows.transactions[0].actual_amount = 950;
     edited.rows.postings = edited.rows.postings.map((p) => ({ ...p, amount: Math.sign(p.amount) * 50 }));
     edited.rows.audit_log = [];
-    edited.rows.monthly_summary = [];
     await send(edited);
     const { transactions } = await read("/transactions?month=2026-11");
     expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ actual_amount: 950, version: 2 });
@@ -99,7 +98,6 @@ describe("GET /api/account-transactions", () => {
     deleted.rows.transactions[0].deleted_at = "2026-11-12T08:00:00Z" as never;
     deleted.rows.postings = [];
     deleted.rows.audit_log = [];
-    deleted.rows.monthly_summary = [];
     await send(deleted);
     const { transactions } = await read("/account-transactions?account=cash");
     expect(transactions.map((t: { id: string }) => t.id)).toEqual(["opening-balance-cash"]);

@@ -33,23 +33,15 @@ func TestOpeningBalanceIsOnePostingOnThePaymentAccount(t *testing.T) {
 	}
 }
 
-// 期初餘額計入開帳日月份的帳戶那一格；不碰子類別，月支出和月收入不受影響。
-func TestOpeningBalanceIsInTheMonthlySummaryOfTheOpeningMonth(t *testing.T) {
-	commit := assemble(t, countInput(openingLedger(), openingOf(twdCash.ID, "2026-10-01", 5000, 0)))
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-10", account: twdCash.ID}: 5000,
-	})
-}
-
 // 期初餘額可以是 0 或負數（例如信用卡的帳戶）。
 func TestOpeningBalanceCanBeNegative(t *testing.T) {
 	commit := assemble(t, countInput(openingLedger(), openingOf(twdBank.ID, "2026-10-01", -1200, 0)))
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-10", account: twdBank.ID}: -1200,
-	})
+	if p := commit.Rows.Postings; len(p) != 1 || p[0].Amount != -1200 {
+		t.Errorf("分錄是 %+v，要玉山 -1200", p)
+	}
 }
 
-// 再設定一次是修改同一筆：月彙總是新的值，稽核紀錄記金額和開帳日的變化。
+// 再設定一次是修改同一筆：稽核紀錄記金額和開帳日的變化。
 func TestSettingTheOpeningBalanceAgainEditsTheSameTransaction(t *testing.T) {
 	before := storedOpening(twdCash.ID, "2026-10-01", 5000)
 	h := openingLedger()
@@ -58,10 +50,6 @@ func TestSettingTheOpeningBalanceAgainEditsTheSameTransaction(t *testing.T) {
 	if *commit.Targets[0].Version != 1 || commit.Targets[0].TxID != before.ID {
 		t.Errorf("目標交易是 %+v，要讀取時的期初餘額", commit.Targets[0])
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-10", account: twdCash.ID}: 0,
-		{month: "2026-11", account: twdCash.ID}: 4321,
-	})
 	assertAudit(t, auditOf(t, commit, before.ID), map[string][2]string{
 		"amount": {"5000", "4321"},
 		"date":   {`"2026-10-01"`, `"2026-11-01"`},

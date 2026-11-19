@@ -49,10 +49,6 @@ func TestExchangeIntoForeignRecordsTheTwdPaidOnBothSides(t *testing.T) {
 		{account: "cash-jpy", amount: 14500, orig: 50000 * yen, rate: 0.29},
 		{account: "post", amount: -14500},
 	})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-02", account: "cash-jpy"}: 14500,
-		{month: "2027-02", account: "post"}:     -14500,
-	})
 }
 
 // foreign-cash.test.ts「把剩下的外幣換回台幣：外幣帳戶歸零，和換匯成本的差額記成匯兌損益，計入月支出」：
@@ -69,11 +65,6 @@ func TestExchangeBackRecordsTheDifferenceFromTheFxCostAsFxGainLoss(t *testing.T)
 		{account: "post", amount: 2700},
 		{account: "cash-jpy", amount: -2900, orig: -10000 * yen, rate: 0.29},
 		{subcategory: rules.FxGainLossID, amount: 200},
-	})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-03", account: "cash-jpy"}:             0,
-		{month: "2027-03", account: "post"}:                 -14500 + 2700,
-		{month: "2027-03", subcategory: rules.FxGainLossID}: 200,
 	})
 }
 
@@ -259,10 +250,6 @@ func TestEPayInForeignCurrencyFromATwdBankRecordsTheActualTwdAmount(t *testing.T
 	if got := auditOf(t, commit, "paid")["homeAmount"][1]; got != "220" {
 		t.Errorf("homeAmount 的新值是 %s，要 220", got)
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-09", subcategory: "lunch"}: 220,
-		{month: "2027-09", account: "esun"}:      -220,
-	})
 }
 
 // epay.test.ts「沒帶實際台幣金額被拒絕」「電子支付付台幣不能帶實際台幣金額」，

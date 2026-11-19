@@ -62,7 +62,7 @@ func run(defaultsPath, dir, today string) error {
 		}
 	}
 	r := commit.Rows
-	fmt.Printf("種子資料（%d 個檔案）：交易 %d、分錄 %d、稽核紀錄 %d、月彙總 %d、店家 %d、付款帳戶 %d、主類別 %d 列\n",
-		len(files), len(r.Transactions), len(r.Postings), len(r.AuditLog), len(r.MonthlySummary), len(r.Merchants), len(r.PaymentAccounts), len(r.Categories))
+	fmt.Printf("種子資料（%d 個檔案）：交易 %d、分錄 %d、稽核紀錄 %d、店家 %d、付款帳戶 %d、主類別 %d 列\n",
+		len(files), len(r.Transactions), len(r.Postings), len(r.AuditLog), len(r.Merchants), len(r.PaymentAccounts), len(r.Categories))
 	return nil
 }
