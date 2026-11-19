@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -253,4 +254,30 @@ func TestALaterChangeInTheSameCommitSeesTheSettingsOfAnEarlierOne(t *testing.T) 
 	})
 	err = assemble(l2, rules.SaveSubcategory{Subcategory: archived}, rules.NewTransaction{TxID: "late", Entry: expense("2026-11-11", "dinner", "cash", 300)})
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
+}
+
+// 依 id 讀交易的範例（api-examples/transactions-by-id-200.json）放進記憶體帳本：
+// 午餐已被別台刪除（版本 2），排入時看到版本 1 的修改是衝突；晚餐記在現金上，第 2 輪要讀現金帳戶。
+func TestTransactionsReadByIDFeedTheLedger(t *testing.T) {
+	data, err := json.Marshal(readExample(t, "transactions-by-id-200.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read struct {
+		LedgerVersion int                       `json:"ledgerVersion"`
+		Transactions  []rules.StoredTransaction `json:"transactions"`
+	}
+	if err := json.Unmarshal(data, &read); err != nil {
+		t.Fatal(err)
+	}
+	l, err := rules.NewLedger(read.LedgerVersion, testSettings()).WithTransactions(read.LedgerVersion, read.Transactions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conflict *rules.ConflictError
+	if err := assemble(l, rules.DeleteTransaction{TxID: lunchID, SeenVersion: 1}); !errors.As(err, &conflict) {
+		t.Errorf("刪除已被別台刪除的午餐，錯誤是 %v，要 *ConflictError", err)
+	}
+	err = assemble(l, rules.EditTransaction{TxID: read.Transactions[0].ID, Entry: expense("2026-11-11", "dinner", "cash", 250), SeenVersion: 1})
+	assertMissing(t, err, rules.MissingItem{Kind: rules.MissingAccount, ID: "cash"})
 }

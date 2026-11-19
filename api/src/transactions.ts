@@ -70,7 +70,7 @@ const ON_CURRENCY =
 
 /**
  * 一個幣別的外幣交易：記在這個幣別外幣帳戶上、沒有刪除的全部交易，每筆帶全部分錄，格式見 `api-examples/fx-transactions-200.json`。
- * Go 規則套件從這個幣別的第一筆開始重算換匯成本（ADR-0007）。帳本版本號和列表在同一個 batch 讀。
+ * 同步套件把它放進記憶體帳本（rules.Ledger.WithCurrency），Go 規則套件從這個幣別的第一筆開始重算換匯成本（ADR-0007）。帳本版本號和列表在同一個 batch 讀。
  */
 export async function listFxTransactions(db: D1Database, currency: string) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
@@ -90,7 +90,7 @@ const ON_ACCOUNT = "t.deleted_at IS NULL AND t.id IN (SELECT ap.tx_id FROM posti
 
 /**
  * 一個付款帳戶的交易：記在這個帳戶上、沒有刪除的全部交易，每筆帶全部分錄，格式見 `api-examples/account-transactions-200.json`。
- * Go 規則套件用它算現金盤點的帳上餘額（rules.BookBalance）。帳本版本號和列表在同一個 batch 讀。
+ * 同步套件把它放進記憶體帳本（rules.Ledger.WithAccount），算現金盤點的帳上餘額。帳本版本號和列表在同一個 batch 讀。
  */
 export async function listAccountTransactions(db: D1Database, account: string) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
@@ -118,7 +118,8 @@ export async function listEstimateTransactions(db: D1Database) {
 
 /**
  * 帳本版本號和指定交易現在的內容（含軟刪除的交易，帶 deleted_at），依 ids 的順序。不存在的交易不在結果中。
- * 409 用它帶回目標交易，格式見 `api-examples/commit-409.json`。
+ * 依 id 讀交易的端點（`api-examples/transactions-by-id-200.json`）和 409（`api-examples/commit-409.json`）都用它。
+ * 同步套件用它讀修改、刪除和補算的目標交易：已刪除的交易帶 deleted_at，和「不存在」不同。
  */
 export async function readTransactions(db: D1Database, ids: string[]) {
   const [ledger, txs, postings] = await db.batch<Record<string, unknown>>([
@@ -131,4 +132,11 @@ export async function readTransactions(db: D1Database, ids: string[]) {
     ledgerVersion: ledgerVersionOf(ledger),
     transactions: ids.flatMap((id) => byId.get(id) ?? []),
   };
+}
+
+/** 依 id 讀交易的 id：至少 1 個，重複的只留第一個。 */
+export function parseTransactionIds(ids: string[]): string[] {
+  const unique = [...new Set(ids.filter((id) => id !== ""))];
+  if (unique.length === 0) throw validationError("id 要至少帶 1 個交易 id，例如 ?id=a&id=b");
+  return unique;
 }
