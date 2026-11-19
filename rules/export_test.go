@@ -6,3 +6,14 @@ import "encoding/json"
 func InputOf(e Entry) json.RawMessage {
 	return encodeInput(e)
 }
+
+// Transaction 是記憶體帳本中的交易 id，給測試檢查套用後的帳本用：對外的查詢只有帳上餘額和換匯成本。
+func (l Ledger) Transaction(id string) (StoredTransaction, bool) {
+	t, ok := l.txs[id]
+	return t, ok
+}
+
+// Settings 是記憶體帳本的設定，給測試檢查套用後的設定用。
+func (l Ledger) Settings() Settings {
+	return l.settings
+}

@@ -13,44 +13,52 @@ func openingOf(account, date string, amount, orig int64) rules.NewTransaction {
 	return rules.NewTransaction{TxID: rules.OpeningTxID(account), Entry: rules.OpeningBalance{Date: date, PaymentAccountID: account, Amount: amount, OrigAmount: orig}}
 }
 
-// openingLedger 是 10 月和 11 月都讀到了、還沒有交易的帳本。
-func openingLedger() rules.History {
-	return ledgerHistory("2026-10", "2026-11")
+func TestOpeningBalanceIsOnePostingOnThePaymentAccount(t *testing.T) {
+	_, l := send(t, emptyLedger(t), openingOf(twdCash.ID, "2026-10-01", 5000, 0))
+	assertOnePosting(t, l, "opening-balance-cash", twdCash.ID, 5000)
+	row, _ := l.Transaction("opening-balance-cash")
+	if row.Kind != "opening_balance" || row.Item != "期初餘額" || row.Date != "2026-10-01" {
+		t.Errorf("交易列是 %+v", row.TransactionRow)
+	}
+	if got := bookBalance(t, l, "2026-10-01"); got != 5000 {
+		t.Errorf("開帳日的帳上餘額是 %d，要 5000", got)
+	}
 }
 
-func TestOpeningBalanceIsOnePostingOnThePaymentAccount(t *testing.T) {
-	commit := assemble(t, countInput(openingLedger(), openingOf(twdCash.ID, "2026-10-01", 5000, 0)))
-	if len(commit.Rows.Postings) != 1 {
-		t.Fatalf("期初餘額只有 1 筆分錄，收到 %+v", commit.Rows.Postings)
+// assertOnePosting 檢查記憶體帳本中交易 txID 只有 1 筆記在付款帳戶 account 上、金額 amount 的台幣分錄。
+func assertOnePosting(t *testing.T, l rules.Ledger, txID, account string, amount int64) {
+	t.Helper()
+	tx, _ := l.Transaction(txID)
+	if len(tx.Postings) != 1 {
+		t.Fatalf("期初餘額只有 1 筆分錄，收到 %+v", tx.Postings)
 	}
-	p := commit.Rows.Postings[0]
-	if p.PaymentAccountID == nil || *p.PaymentAccountID != twdCash.ID || p.SubcategoryID != nil || p.Amount != 5000 || p.OrigAmount != nil {
-		t.Errorf("分錄是 %+v，要現金 +5000", p)
-	}
-	row := commit.Rows.Transactions[0]
-	if row.ID != "opening-balance-cash" || row.Kind != "opening_balance" || row.Item != "期初餘額" || row.Date != "2026-10-01" {
-		t.Errorf("交易列是 %+v", row)
+	p := tx.Postings[0]
+	if p.PaymentAccountID == nil || *p.PaymentAccountID != account || p.SubcategoryID != nil || p.Amount != amount || p.OrigAmount != nil {
+		t.Errorf("分錄是 %+v，要 %s %+d", p, account, amount)
 	}
 }
 
 // 期初餘額可以是 0 或負數（例如信用卡的帳戶）。
 func TestOpeningBalanceCanBeNegative(t *testing.T) {
-	commit := assemble(t, countInput(openingLedger(), openingOf(twdBank.ID, "2026-10-01", -1200, 0)))
-	if p := commit.Rows.Postings; len(p) != 1 || p[0].Amount != -1200 {
-		t.Errorf("分錄是 %+v，要玉山 -1200", p)
-	}
+	_, l := send(t, emptyLedger(t), openingOf(twdBank.ID, "2026-10-01", -1200, 0))
+	assertOnePosting(t, l, rules.OpeningTxID(twdBank.ID), twdBank.ID, -1200)
+}
+
+// openedAt 是現金帳戶在 2026-10-01 開帳、期初餘額 5000 的記憶體帳本。
+func openedAt(t *testing.T) rules.Ledger {
+	t.Helper()
+	_, l := send(t, emptyLedger(t), openingOf(twdCash.ID, "2026-10-01", 5000, 0))
+	return l
 }
 
 // 再設定一次是修改同一筆：稽核紀錄記金額和開帳日的變化。
 func TestSettingTheOpeningBalanceAgainEditsTheSameTransaction(t *testing.T) {
-	before := storedOpening(twdCash.ID, "2026-10-01", 5000)
-	h := openingLedger()
-	h.MonthTransactions["2026-10"] = []rules.StoredTransaction{before}
-	commit := assemble(t, countInput(h, rules.EditTransaction{Before: before, Entry: rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: twdCash.ID, Amount: 4321}}))
-	if *commit.Targets[0].Version != 1 || commit.Targets[0].TxID != before.ID {
+	id := rules.OpeningTxID(twdCash.ID)
+	commit, _ := send(t, openedAt(t), rules.EditTransaction{TxID: id, Entry: rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: twdCash.ID, Amount: 4321}, SeenVersion: 1})
+	if *commit.Targets[0].Version != 1 || commit.Targets[0].TxID != id {
 		t.Errorf("目標交易是 %+v，要讀取時的期初餘額", commit.Targets[0])
 	}
-	assertAudit(t, auditOf(t, commit, before.ID), map[string][2]string{
+	assertAudit(t, auditOf(t, commit, id), map[string][2]string{
 		"amount": {"5000", "4321"},
 		"date":   {`"2026-10-01"`, `"2026-11-01"`},
 	})
@@ -70,39 +78,32 @@ func TestOpeningBalanceInputRules(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := rules.AssembleCommit(countInput(openingLedger(), c.opening))
-			assertInputError(t, err, c.code, "")
+			assertInputError(t, assemble(emptyLedger(t), c.opening), c.code, "")
 		})
 	}
 }
 
 // 和舊 TS 相同：封存的付款帳戶也可以設期初餘額。
 func TestArchivedAccountCanHaveAnOpeningBalance(t *testing.T) {
-	h := openingLedger()
-	h.PaymentAccounts[0].Archived = true
-	assemble(t, countInput(h, openingOf(twdCash.ID, "2026-10-01", 5000, 0)))
+	s := testSettings()
+	s.PaymentAccounts[0].Archived = true
+	send(t, ledgerOf(t, s), openingOf(twdCash.ID, "2026-10-01", 5000, 0))
 }
 
 // 一個付款帳戶一筆期初餘額：id 由帳戶決定，兩台裝置同時第一次設定時 D1 的主鍵擋下後送出的那台。
 func TestOpeningBalanceMustUseTheAccountsOpeningTxID(t *testing.T) {
-	in := countInput(openingLedger(), rules.NewTransaction{TxID: "random", Entry: rules.OpeningBalance{Date: "2026-10-01", PaymentAccountID: twdCash.ID, Amount: 1}})
-	if _, err := rules.AssembleCommit(in); err == nil {
+	err := assemble(emptyLedger(t), rules.NewTransaction{TxID: "random", Entry: rules.OpeningBalance{Date: "2026-10-01", PaymentAccountID: twdCash.ID, Amount: 1}})
+	if err == nil {
 		t.Error("期初餘額的 TxID 不是 OpeningTxID 時要回傳錯誤")
 	}
 }
 
 func TestOpeningBalanceCannotBeDeleted(t *testing.T) {
-	before := storedOpening(twdCash.ID, "2026-10-01", 5000)
-	h := openingLedger()
-	h.MonthTransactions["2026-10"] = []rules.StoredTransaction{before}
-	_, err := rules.AssembleCommit(countInput(h, rules.DeleteTransaction{Before: before}))
+	err := assemble(openedAt(t), rules.DeleteTransaction{TxID: rules.OpeningTxID(twdCash.ID), SeenVersion: 1})
 	assertInputError(t, err, rules.CodeNotDeletable, "")
 }
 
 func TestOpeningBalanceCannotMoveToAnotherAccount(t *testing.T) {
-	before := storedOpening(twdCash.ID, "2026-10-01", 5000)
-	h := openingLedger()
-	h.MonthTransactions["2026-10"] = []rules.StoredTransaction{before}
-	_, err := rules.AssembleCommit(countInput(h, rules.EditTransaction{Before: before, Entry: rules.OpeningBalance{Date: "2026-10-01", PaymentAccountID: twdBank.ID, Amount: 5000}}))
+	err := assemble(openedAt(t), rules.EditTransaction{TxID: rules.OpeningTxID(twdCash.ID), Entry: rules.OpeningBalance{Date: "2026-10-01", PaymentAccountID: twdBank.ID, Amount: 5000}, SeenVersion: 1})
 	assertInputError(t, err, rules.CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
 }

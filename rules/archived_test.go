@@ -6,24 +6,21 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// archivedLedger 是 11 月還沒有交易的帳本，玉山封存，主類別其他封存，子類別晚餐封存。
-func archivedLedger() rules.History {
-	h := ledgerHistory("2026-11")
-	h.Categories = []rules.Category{catFood, {ID: "other", Kind: rules.KindExpense, Name: "其他", Archived: true}}
+// archivedSettings 是玉山封存，主類別其他封存，子類別晚餐封存的設定。
+func archivedSettings() rules.Settings {
+	s := testSettings()
+	s.Categories = []rules.Category{catFood, {ID: "other", Kind: rules.KindExpense, Name: "其他", Archived: true}}
 	archivedBank := twdBank
 	archivedBank.Archived = true
-	h.PaymentAccounts = []rules.PaymentAccount{twdCash, archivedBank}
+	s.PaymentAccounts = []rules.PaymentAccount{twdCash, archivedBank}
 	archivedDinner := subDinner
 	archivedDinner.Archived = true
-	h.Subcategories = []rules.Subcategory{subLunch, archivedDinner, subMisc}
-	return h
+	s.Subcategories = []rules.Subcategory{subLunch, archivedDinner, subMisc}
+	return s
 }
 
-func newExpense(h rules.History, e rules.Expense) error {
-	in := settingsInput(rules.NewTransaction{TxID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Entry: e})
-	in.History = h
-	_, err := rules.AssembleCommit(in)
-	return err
+func newExpense(t *testing.T, s rules.Settings, e rules.Expense) error {
+	return assemble(ledgerOf(t, s), rules.NewTransaction{TxID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Entry: e})
 }
 
 func expenseOn(subcategory, account string, method rules.PaymentMethod) rules.Expense {
@@ -31,35 +28,32 @@ func expenseOn(subcategory, account string, method rules.PaymentMethod) rules.Ex
 }
 
 func TestNewTransactionCannotUseArchivedPaymentAccount(t *testing.T) {
-	err := newExpense(archivedLedger(), expenseOn("lunch", "esun", rules.MethodCard))
+	err := newExpense(t, archivedSettings(), expenseOn("lunch", "esun", rules.MethodCard))
 	assertInputError(t, err, rules.CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
 }
 
 func TestNewTransactionCannotUseArchivedSubcategory(t *testing.T) {
-	err := newExpense(archivedLedger(), expenseOn("dinner", "cash", rules.MethodCash))
+	err := newExpense(t, archivedSettings(), expenseOn("dinner", "cash", rules.MethodCash))
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
 func TestNewTransactionCannotUseSubcategoryOfArchivedCategory(t *testing.T) {
-	err := newExpense(archivedLedger(), expenseOn("misc", "cash", rules.MethodCash))
+	err := newExpense(t, archivedSettings(), expenseOn("misc", "cash", rules.MethodCash))
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
 func TestEditedTransactionMayKeepItsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
-	before := rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Kind: "expense", Date: "2026-11-10", Item: "晚餐", PaymentMethod: ptr(rules.MethodCard), CreatedAt: "2026-11-10T12:00:00Z", UpdatedAt: "2026-11-10T12:00:00Z", Input: rules.InputOf(rules.Expense{Date: "2026-11-10", Item: "晚餐", SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 300, Currency: "TWD"})},
-		Version:        1,
-		Postings:       []rules.StoredPosting{{SubcategoryID: ptr("dinner"), Amount: 300}, {PaymentAccountID: ptr("esun"), Amount: -300}},
-	}
-	h := archivedLedger()
-	h.MonthTransactions["2026-11"] = []rules.StoredTransaction{before}
-	in := settingsInput(rules.EditTransaction{Before: before, Entry: rules.Expense{
-		Date: "2026-11-10", Item: "晚餐", SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 350, Currency: "TWD",
-	}})
-	in.History = h
-	if _, err := rules.AssembleCommit(in); err != nil {
-		t.Fatal(err)
-	}
+	s := archivedSettings()
+	open := s
+	open.PaymentAccounts = []rules.PaymentAccount{twdCash, twdBank}
+	open.Subcategories = []rules.Subcategory{subLunch, subDinner, subMisc}
+	dinner := rules.Expense{Date: "2026-11-10", Item: "晚餐", SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 300, Currency: "TWD"}
+	// 晚餐記在玉山上之後，玉山和晚餐才封存。
+	_, l := send(t, ledgerOf(t, open), rules.NewTransaction{TxID: "dinner", Entry: dinner})
+	archivedBank, archivedDinner := s.PaymentAccounts[1], s.Subcategories[1]
+	_, l = send(t, l, rules.SavePaymentAccount{Account: archivedBank}, rules.SaveSubcategory{Subcategory: archivedDinner})
+	dinner.Amount = 350
+	send(t, l, rules.EditTransaction{TxID: "dinner", Entry: dinner, SeenVersion: 1})
 }
 
 func ptr[T any](v T) *T { return &v }

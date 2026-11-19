@@ -9,40 +9,28 @@ import (
 
 const salaryID = "5b2e8c41-7d3a-4e9f-b6c0-1a8d2f7e9c53"
 
-// 薪資 30000 元存進玉山（台幣銀行帳戶）。
-func salaryInput() rules.CommitInput {
-	return rules.CommitInput{
-		Changes: []rules.Change{rules.NewTransaction{
-			TxID: salaryID,
-			Entry: rules.Income{
-				Date:             "2026-11-05",
-				Item:             "十月薪資",
-				SubcategoryID:    "salary",
-				PaymentAccountID: "esun",
-				Amount:           30000,
-				Currency:         "TWD",
-			},
-		}},
-		History: ledgerHistory("2026-11"),
+func salaryEntry() rules.Income {
+	return rules.Income{Date: "2026-11-05", Item: "十月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 30000, Currency: "TWD"}
+}
+
+// sendSalary 送出薪資 30000 元存進玉山（台幣銀行帳戶）。
+func sendSalary(t *testing.T) (rules.Commit, rules.Ledger) {
+	t.Helper()
+	return sendInput(t, emptyLedger(t), rules.AssembleInput{
+		Changes: []rules.Change{rules.NewTransaction{TxID: salaryID, Entry: salaryEntry()}},
 		Now:     time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC),
 		Actor:   "iphone",
-	}
+	})
 }
 
 func TestNewIncomePostingsSumToZero(t *testing.T) {
-	commit, err := rules.AssembleCommit(salaryInput())
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertPostings(t, commit, salaryID, []posting{{account: "esun", amount: 30000}, {subcategory: "salary", amount: -30000}})
+	_, l := sendSalary(t)
+	assertLedgerPostings(t, l, salaryID, []posting{{account: "esun", amount: 30000}, {subcategory: "salary", amount: -30000}})
 }
 
 func TestNewIncomeHasNoPaymentMethod(t *testing.T) {
-	commit, err := rules.AssembleCommit(salaryInput())
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := commit.Rows.Transactions[0]
+	_, l := sendSalary(t)
+	got, _ := l.Transaction(salaryID)
 	if got.Kind != "income" {
 		t.Errorf("kind 是 %q，要 income", got.Kind)
 	}
@@ -51,34 +39,12 @@ func TestNewIncomeHasNoPaymentMethod(t *testing.T) {
 	}
 }
 
-// storedSalary 是讀到的薪資：存入玉山 30000 元，版本 1。
-func storedSalary() rules.StoredTransaction {
-	subcategory, account := "salary", "esun"
-	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: salaryID, Kind: "income", Date: "2026-11-05", Item: "十月薪資", CreatedAt: "2026-11-05T09:00:00Z", UpdatedAt: "2026-11-05T09:00:00Z", Input: rules.InputOf(rules.Income{Date: "2026-11-05", Item: "十月薪資", SubcategoryID: subcategory, PaymentAccountID: account, Amount: 30000, Currency: "TWD"})},
-		Version:        1,
-		Postings: []rules.StoredPosting{
-			{PaymentAccountID: &account, Amount: 30000},
-			{SubcategoryID: &subcategory, Amount: -30000},
-		},
-	}
-}
-
 func TestEditedIncomeAuditRecordsOnlyChangedFields(t *testing.T) {
-	h := ledgerHistory()
-	h.MonthTransactions["2026-11"] = []rules.StoredTransaction{storedSalary()}
-	commit, err := rules.AssembleCommit(rules.CommitInput{
-		Changes: []rules.Change{rules.EditTransaction{Before: storedSalary(), Entry: rules.Income{
-			Date: "2026-11-05", Item: "十月薪資", SubcategoryID: "salary", PaymentAccountID: "post", Amount: 31000, Currency: "TWD",
-		}}},
-		History: h,
-		Now:     time.Date(2026, 11, 6, 9, 0, 0, 0, time.UTC),
-		Actor:   "windows",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertPostings(t, commit, salaryID, []posting{{account: "post", amount: 31000}, {subcategory: "salary", amount: -31000}})
+	_, l := sendSalary(t)
+	e := salaryEntry()
+	e.PaymentAccountID, e.Amount = "post", 31000
+	commit, l := send(t, l, rules.EditTransaction{TxID: salaryID, Entry: e, SeenVersion: 1})
+	assertLedgerPostings(t, l, salaryID, []posting{{account: "post", amount: 31000}, {subcategory: "salary", amount: -31000}})
 	assertAudit(t, auditOf(t, commit, salaryID), map[string][2]string{
 		"paymentAccountId": {`"esun"`, `"post"`},
 		"amount":           {`30000`, `31000`},
@@ -87,16 +53,11 @@ func TestEditedIncomeAuditRecordsOnlyChangedFields(t *testing.T) {
 
 // 舊 TS 允許支出改成收入（resolve-fields.test.ts「支出可以改成收入」）。付款方式從現金變成沒有。
 func TestExpenseCanBeEditedIntoIncome(t *testing.T) {
-	in := editedLunch(t)
-	e := in.Changes[0].(rules.EditTransaction)
-	e.Entry = rules.Income{Date: "2026-11-11", Item: "午餐", SubcategoryID: "dividend", PaymentAccountID: "cash", Amount: 180, Currency: "TWD"}
-	in.Changes = []rules.Change{e}
-	commit, err := rules.AssembleCommit(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := commit.Rows.Transactions[0]; got.Kind != "income" || got.PaymentMethod != nil {
-		t.Errorf("交易列要是沒有付款方式的收入：%+v", got)
+	_, l := sendLunch(t)
+	commit, l := send(t, l, rules.EditTransaction{TxID: lunchID, SeenVersion: 1,
+		Entry: rules.Income{Date: "2026-11-11", Item: "午餐", SubcategoryID: "dividend", PaymentAccountID: "cash", Amount: 180, Currency: "TWD"}})
+	if got, _ := l.Transaction(lunchID); got.Kind != "income" || got.PaymentMethod != nil {
+		t.Errorf("交易列要是沒有付款方式的收入：%+v", got.TransactionRow)
 	}
 	assertAudit(t, auditOf(t, commit, lunchID), map[string][2]string{
 		"kind":          {`"expense"`, `"income"`},

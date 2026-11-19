@@ -13,78 +13,50 @@ const yen = 100
 // 換匯成本的測試都在 2027 年：舊 TS（foreign-cash.test.ts）的金額照搬，市場匯率固定 0.2134，
 // 換匯成本都刻意和它不同，才分得出用的是哪一個。
 
-// fxHistory 是帳戶、子類別齊全的帳本，2027 年每個月份都讀到了，txs 依交易日放進月份，
-// 有記在外幣帳戶上的分錄時也放進那個幣別的外幣交易。
-func fxHistory(txs ...rules.StoredTransaction) rules.History {
-	h := ledgerHistory()
-	h.Subcategories = append(h.Subcategories,
+// fxNow 是換匯成本的測試的今天。
+var fxNow = time.Date(2027, 12, 1, 9, 0, 0, 0, time.UTC)
+
+// market 是幣別 → 交易日 → 市場匯率（rules.Rates.Market）。
+type market = map[string]map[string]float64
+
+// jpyOn 是只有日圓在 date 的市場匯率。
+func jpyOn(date string, rate float64) market {
+	return market{"JPY": {date: rate}}
+}
+
+// fxSettings 是測試的設定，加上系統子類別「匯兌損益」。
+func fxSettings() rules.Settings {
+	s := testSettings()
+	s.Subcategories = append(s.Subcategories,
 		rules.Subcategory{ID: "fx-gain-loss", CategoryID: "other", Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true})
-	for m := 1; m <= 12; m++ {
-		h.MonthTransactions[time.Date(2027, time.Month(m), 1, 0, 0, 0, 0, time.UTC).Format("2006-01")] = []rules.StoredTransaction{}
-	}
-	h.FxTransactions = map[string][]rules.StoredTransaction{"JPY": {}, "USD": {}}
-	currency := map[string]string{}
-	for _, a := range h.PaymentAccounts {
-		currency[a.ID] = a.Currency
-	}
-	for _, tx := range txs {
-		month := tx.Date[:7]
-		h.MonthTransactions[month] = append(h.MonthTransactions[month], tx)
-		seen := map[string]bool{}
-		for _, p := range tx.Postings {
-			if p.PaymentAccountID == nil {
-				continue
-			}
-			if c := currency[*p.PaymentAccountID]; c != rules.HomeCurrency && !seen[c] {
-				seen[c] = true
-				h.FxTransactions[c] = append(h.FxTransactions[c], tx)
-			}
-		}
-	}
-	return h
+	return s
 }
 
-// fxInput 是在 fxHistory(stored...) 上的修改。今天是 2027-12-01。
-func fxInput(stored []rules.StoredTransaction, changes ...rules.Change) rules.CommitInput {
-	return rules.CommitInput{
+// fxLedger 是設定 fxSettings、還沒有交易、每個幣別和帳戶都完整的記憶體帳本。
+func fxLedger(t *testing.T) rules.Ledger {
+	t.Helper()
+	return ledgerOf(t, fxSettings())
+}
+
+// fxSend 在 l 上組裝 changes 並套用。今天是 fxNow，之後每送出一次晚 1 分鐘：先送出的交易建立時間比較早。
+// rates 是呼叫方帶的市場匯率，可以是 nil。
+func fxSend(t *testing.T, l rules.Ledger, rates market, changes ...rules.Change) (rules.Commit, rules.Ledger) {
+	t.Helper()
+	return sendInput(t, l, rules.AssembleInput{
 		Changes: changes,
-		History: fxHistory(stored...),
-		Now:     time.Date(2027, 12, 1, 9, 0, 0, 0, time.UTC),
-		Rates:   rules.Rates{Market: map[string]map[string]float64{}},
+		Now:     fxNow.Add(time.Duration(l.Version()) * time.Minute),
+		Rates:   rules.Rates{Market: rates},
 		Actor:   "iphone",
-	}
+	})
 }
 
-func createdOn(date string) string { return date + "T08:00:00Z" }
-
-// storedExchangeIn 是讀到的一筆台幣換日圓：郵局付 twd 台幣，換到現金（JPY）orig（百分之一日圓）。
-func storedExchangeIn(id, date string, twd, orig int64) rules.StoredTransaction {
-	to, from, jpy, rate := "cash-jpy", "post", "JPY", float64(twd)/(float64(orig)/100)
-	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: id, Kind: "transfer", Date: date, Item: "換匯", CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(exchangeIn(date, twd, orig))},
-		Version:        1,
-		Postings: []rules.StoredPosting{
-			{PaymentAccountID: &to, Amount: twd, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate},
-			{PaymentAccountID: &from, Amount: -twd},
-		},
-	}
+// exchangeIn 是用郵局的 twd 台幣換 orig（百分之一日圓）到現金（JPY）。
+func exchangeIn(date string, twd, orig int64) rules.Transfer {
+	return rules.Transfer{Date: date, Item: "換匯", FromAccountID: "post", ToAccountID: "cash-jpy", Amount: twd, ToAmount: orig}
 }
 
-// storedFxLunch 是讀到的一筆用日圓帳戶付的午餐：午餐 +home、帳戶 −home，兩邊都記原幣和匯率。
-func storedFxLunch(id, date, account string, home, orig int64, rate float64, estimate bool) rules.StoredTransaction {
-	sub, jpy, out := "lunch", "JPY", -orig
-	method := rules.MethodCash
-	if account == "esun-jpy" {
-		method = rules.MethodEPay
-	}
-	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: id, Kind: "expense", Date: date, Item: "午餐", PaymentMethod: &method, CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(rules.Expense{Date: date, Item: "午餐", SubcategoryID: sub, PaymentAccountID: account, PaymentMethod: method, Amount: orig, Currency: jpy})},
-		Version:        1,
-		Postings: []rules.StoredPosting{
-			{SubcategoryID: &sub, Amount: home, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate, IsEstimate: estimate},
-			{PaymentAccountID: &account, Amount: -home, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate, IsEstimate: estimate},
-		},
-	}
+func exchangeInto(id, date string, twd, orig int64) rules.Change {
+	return rules.NewTransaction{TxID: id, Entry: exchangeIn(date, twd, orig)}
 }
 
 // fxLunch 是用日圓帳戶付 orig（百分之一日圓）的午餐。
@@ -104,15 +76,16 @@ type fxPosting struct {
 	estimate             bool
 }
 
-// assertFxPostings 檢查交易 txID 送出的分錄，依順序比對；台幣分錄的 orig 和 rate 是 0。
-func assertFxPostings(t *testing.T, commit rules.Commit, txID string, want []fxPosting) {
+// assertFxPostings 檢查記憶體帳本中交易 txID 的分錄，依順序比對；台幣分錄的 orig 和 rate 是 0。
+func assertFxPostings(t *testing.T, l rules.Ledger, txID string, want []fxPosting) {
 	t.Helper()
+	tx, ok := l.Transaction(txID)
+	if !ok {
+		t.Fatalf("記憶體帳本沒有交易 %s", txID)
+	}
 	var got []fxPosting
 	var sum int64
-	for _, p := range commit.Rows.Postings {
-		if p.TxID != txID {
-			continue
-		}
+	for _, p := range tx.Postings {
 		g := fxPosting{amount: p.Amount, estimate: p.IsEstimate}
 		if p.PaymentAccountID != nil {
 			g.account = *p.PaymentAccountID
@@ -143,34 +116,24 @@ func assertFxPostings(t *testing.T, commit rules.Commit, txID string, want []fxP
 	}
 }
 
-// homeOf 是交易 txID 送出的子類別分錄的台幣金額。
-func homeOf(t *testing.T, commit rules.Commit, txID string) int64 {
+// homeOf 是記憶體帳本中交易 txID 的子類別分錄的台幣金額。
+func homeOf(t *testing.T, l rules.Ledger, txID string) int64 {
 	t.Helper()
-	for _, p := range commit.Rows.Postings {
-		if p.TxID == txID && p.SubcategoryID != nil {
+	tx, _ := l.Transaction(txID)
+	for _, p := range tx.Postings {
+		if p.SubcategoryID != nil {
 			return p.Amount
 		}
 	}
-	t.Fatalf("交易 %s 沒有送出子類別的分錄", txID)
+	t.Fatalf("交易 %s 沒有子類別的分錄", txID)
 	return 0
-}
-
-func assemble(t *testing.T, in rules.CommitInput) rules.Commit {
-	t.Helper()
-	commit, err := rules.AssembleCommit(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return commit
 }
 
 // foreign-cash.test.ts「台幣金額 = 原幣金額 × 換匯成本，不標成估算」：14,500 台幣換 50,000 日圓，換匯成本 0.29。
 func TestForeignExpenseIsValuedAtTheFxCost(t *testing.T) {
-	commit := assemble(t, fxInput(
-		[]rules.StoredTransaction{storedExchangeIn("ex", "2027-04-01", 14500, 50000*yen)},
-		payLunch("pay", "2027-04-02", 1000*yen),
-	))
-	assertFxPostings(t, commit, "pay", []fxPosting{
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500, 50000*yen))
+	_, l = fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
+	assertFxPostings(t, l, "pay", []fxPosting{
 		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 0.29},
 		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 0.29},
 	})
@@ -178,69 +141,68 @@ func TestForeignExpenseIsValuedAtTheFxCost(t *testing.T) {
 
 // foreign-cash.test.ts「換兩次、匯率不同時，換匯成本是加權平均」：(14500 + 8100) ÷ 80000 × 1000 = 282.5。
 func TestFxCostIsTheMovingWeightedAverage(t *testing.T) {
-	commit := assemble(t, fxInput(
-		[]rules.StoredTransaction{
-			storedExchangeIn("ex1", "2027-02-02", 14500, 50000*yen),
-			storedExchangeIn("ex2", "2027-02-03", 8100, 30000*yen),
-		},
-		payLunch("pay", "2027-02-04", 1000*yen),
-	))
-	if got := homeOf(t, commit, "pay"); got != 283 {
+	_, l := fxSend(t, fxLedger(t), nil,
+		exchangeInto("ex1", "2027-02-02", 14500, 50000*yen),
+		exchangeInto("ex2", "2027-02-03", 8100, 30000*yen),
+	)
+	_, l = fxSend(t, l, nil, payLunch("pay", "2027-02-04", 1000*yen))
+	if got := homeOf(t, l, "pay"); got != 283 {
 		t.Errorf("台幣金額是 %d，要 283", got)
 	}
 }
 
 // foreign-cash.test.ts「用交易日之前的換匯成本：之後才換的匯不影響」。
 func TestFxCostAccumulatesByTransactionDate(t *testing.T) {
-	commit := assemble(t, fxInput(
-		[]rules.StoredTransaction{
-			storedExchangeIn("ex1", "2027-05-01", 14500, 50000*yen),
-			storedExchangeIn("ex2", "2027-05-10", 8100, 30000*yen),
-		},
-		payLunch("pay", "2027-05-05", 1000*yen),
-	))
-	if got := homeOf(t, commit, "pay"); got != 290 {
+	_, l := fxSend(t, fxLedger(t), nil,
+		exchangeInto("ex1", "2027-05-01", 14500, 50000*yen),
+		exchangeInto("ex2", "2027-05-10", 8100, 30000*yen),
+	)
+	_, l = fxSend(t, l, nil, payLunch("pay", "2027-05-05", 1000*yen))
+	if got := homeOf(t, l, "pay"); got != 290 {
 		t.Errorf("台幣金額是 %d，要 290", got)
 	}
 }
 
 // foreign-cash.test.ts「同一天依建立時間排序」：同一天先付的用 0.29，後換的匯之後再付的用 (14210 + 8100) ÷ 79000。
 func TestFxCostOrdersTheSameDayByCreationTime(t *testing.T) {
-	first := storedFxLunch("first", "2027-05-12", "cash-jpy", 290, 1000*yen, 0.29, false)
-	first.CreatedAt = "2027-05-12T08:00:00Z"
-	second := storedExchangeIn("ex2", "2027-05-12", 8100, 30000*yen)
-	second.CreatedAt = "2027-05-12T09:00:00Z"
-	commit := assemble(t, fxInput(
-		[]rules.StoredTransaction{storedExchangeIn("ex1", "2027-05-11", 14500, 50000*yen), first, second},
-		payLunch("pay", "2027-05-12", 1000*yen),
-	))
-	if got := homeOf(t, commit, "pay"); got != 282 {
+	_, l := fxSend(t, fxLedger(t), nil,
+		exchangeInto("ex1", "2027-05-11", 14500, 50000*yen),
+		payLunch("first", "2027-05-12", 1000*yen),
+		exchangeInto("ex2", "2027-05-12", 8100, 30000*yen),
+	)
+	_, l = fxSend(t, l, nil, payLunch("pay", "2027-05-12", 1000*yen))
+	if got := homeOf(t, l, "first"); got != 290 {
+		t.Errorf("先付的台幣金額是 %d，要 290", got)
+	}
+	if got := homeOf(t, l, "pay"); got != 282 {
 		t.Errorf("台幣金額是 %d，要 282", got)
 	}
 }
 
 // foreign-cash.test.ts「剛好用完時台幣成本也歸零，不留進位的零頭」：1,000 台幣換 3,333 日圓，分 3 次付 1,111 日圓。
 func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
-	commit := assemble(t, fxInput(
-		[]rules.StoredTransaction{storedExchangeIn("ex", "2027-04-06", 1000, 3333*yen)},
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-06", 1000, 3333*yen))
+	_, l = fxSend(t, l, nil,
 		payLunch("pay1", "2027-04-07", 1111*yen),
 		payLunch("pay2", "2027-04-07", 1111*yen),
 		payLunch("pay3", "2027-04-07", 1111*yen),
-	))
+	)
 	var sum int64
 	for _, id := range []string{"pay1", "pay2", "pay3"} {
-		sum += homeOf(t, commit, id)
+		sum += homeOf(t, l, id)
 	}
 	if sum != 1000 {
 		t.Errorf("3 筆的台幣金額加起來是 %d，要 1000", sum)
+	}
+	if pool, _ := l.FxCost("JPY", "2027-04-07"); pool != (rules.FxPool{}) {
+		t.Errorf("用完後的池是 %+v，要原幣餘額和台幣成本都是 0", pool)
 	}
 }
 
 // foreign-cash.test.ts「沒有換匯紀錄時改用交易日的市場匯率，並標成估算」：1000 × 0.2134。
 func TestForeignExpenseWithoutFxCostIsEstimatedAtTheMarketRate(t *testing.T) {
-	in := fxInput(nil, payLunch("pay", "2027-04-03", 1000*yen))
-	in.Rates.Market["JPY"] = map[string]float64{"2027-04-03": 0.2134}
-	assertFxPostings(t, assemble(t, in), "pay", []fxPosting{
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-03", 0.2134), payLunch("pay", "2027-04-03", 1000*yen))
+	assertFxPostings(t, l, "pay", []fxPosting{
 		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 0.2134, estimate: true},
 		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 0.2134, estimate: true},
 	})
@@ -248,9 +210,9 @@ func TestForeignExpenseWithoutFxCostIsEstimatedAtTheMarketRate(t *testing.T) {
 
 // foreign-cash.test.ts「原幣餘額不夠時改用市場匯率，並標成估算」：只換了 1,000 日圓，付 2,000 日圓。
 func TestForeignExpenseOverTheBalanceIsEstimatedAtTheMarketRate(t *testing.T) {
-	in := fxInput([]rules.StoredTransaction{storedExchangeIn("ex", "2027-04-04", 290, 1000*yen)}, payLunch("pay", "2027-04-05", 2000*yen))
-	in.Rates.Market["JPY"] = map[string]float64{"2027-04-05": 0.2134}
-	assertFxPostings(t, assemble(t, in), "pay", []fxPosting{
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-04", 290, 1000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-04-05", 0.2134), payLunch("pay", "2027-04-05", 2000*yen))
+	assertFxPostings(t, l, "pay", []fxPosting{
 		{subcategory: "lunch", amount: 427, orig: 2000 * yen, rate: 0.2134, estimate: true},
 		{account: "cash-jpy", amount: -427, orig: -2000 * yen, rate: 0.2134, estimate: true},
 	})
@@ -258,8 +220,8 @@ func TestForeignExpenseOverTheBalanceIsEstimatedAtTheMarketRate(t *testing.T) {
 
 // foreign-cash.test.ts「市場匯率抓不到時台幣金額先空著」：沒有那天的匯率時，台幣金額先記 0、匯率是 null，標成估算，由 FillEstimate 補算。
 func TestForeignExpenseWithoutAnyRateIsAPendingEstimate(t *testing.T) {
-	commit := assemble(t, fxInput(nil, payLunch("pay", "2027-04-08", 1000*yen)))
-	assertFxPostings(t, commit, "pay", []fxPosting{
+	commit, l := fxSend(t, fxLedger(t), nil, payLunch("pay", "2027-04-08", 1000*yen))
+	assertFxPostings(t, l, "pay", []fxPosting{
 		{subcategory: "lunch", amount: 0, orig: 1000 * yen, estimate: true},
 		{account: "cash-jpy", amount: 0, orig: -1000 * yen, estimate: true},
 	})
@@ -272,23 +234,12 @@ func TestForeignExpenseWithoutAnyRateIsAPendingEstimate(t *testing.T) {
 
 // 外幣交易：金額和幣別是原幣，台幣金額放在 homeAmount（和讀到的交易的快照相同）。
 func TestNewForeignExpenseAuditRecordsTheHomeAmount(t *testing.T) {
-	commit := assemble(t, fxInput(
-		[]rules.StoredTransaction{storedExchangeIn("ex", "2027-04-01", 14500, 50000*yen)},
-		payLunch("pay", "2027-04-02", 1000*yen),
-	))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500, 50000*yen))
+	commit, _ := fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
 	got := auditOf(t, commit, "pay")
 	for field, want := range map[string]string{"amount": "100000", "currency": `"JPY"`, "homeAmount": "290"} {
 		if got[field][1] != want {
 			t.Errorf("%s 的新值是 %s，要 %s", field, got[field][1], want)
 		}
-	}
-}
-
-// 用到外幣帳戶時要讀到那個幣別的全部外幣交易，才算得出換匯成本。
-func TestMissingFxTransactionsOfTheCurrencyIsAnError(t *testing.T) {
-	in := fxInput(nil, payLunch("pay", "2027-04-02", 1000*yen))
-	delete(in.History.FxTransactions, "JPY")
-	if _, err := rules.AssembleCommit(in); err == nil {
-		t.Error("history 缺少日圓的外幣交易時要回傳錯誤")
 	}
 }
