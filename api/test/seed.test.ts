@@ -12,8 +12,8 @@ const MONTHS = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"
 
 describe("種子資料", () => {
   it("每個送出依序寫入新帳本都回 200，最後的帳本版本號等於送出的數目", async () => {
-    // 第 1 個放設定和開帳，之後每個月 1 個。
-    expect(commits).toHaveLength(1 + MONTHS.length);
+    // 第 1 個放設定和開帳，之後每週 1 個：2026-06 到 2026-10 各 4 週，2026-11 到 12 日是 2 週。
+    expect(commits).toHaveLength(23);
     await emptyLedger();
     for (const [i, commit] of commits.entries()) {
       const res = await postJson("/commit", commit);

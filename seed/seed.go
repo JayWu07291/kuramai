@@ -51,7 +51,10 @@ type Request struct {
 	rules.Commit
 }
 
-// Build 產生今天所在的月份和之前 5 個月的種子資料，組成依序排列的送出：第 1 個放設定和開帳，之後每個月 1 個。
+// weekStarts 是每個月各週的第 1 天：22 日到月底算 1 週。
+var weekStarts = []int{1, 8, 15, 22}
+
+// Build 產生今天所在的月份和之前 5 個月的種子資料，組成依序排列的送出：第 1 個放設定和開帳，之後每週 1 個（見 weekStarts）。
 // 送出寫進剛套用完 migration 的 D1：第 i 個（0 開始）讀到的帳本版本號是 i，全部寫完後帳本版本號等於送出的數目。
 // 每個送出在記憶體帳本上組裝，套用後再組裝下一個，和 APP 的同步套件相同。
 // today 的日期是最後一天，時間是最後一個送出的時間。defaults 是 0005 migration 的預設值。
@@ -118,44 +121,55 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 	// 依交易日排序，同一天照產生的順序：換匯成本同一天依建立時間（送出中的順序）算。
 	slices.SortStableFunc(entries, func(a, b dated) int { return a.date.Compare(b.date) })
 
-	// 之後每個月 1 個送出：那個月的新交易，加上前一個月的 1 筆修改和 1 筆刪除（記帳後才發現記錯）。
-	var previous []sentEntry
+	// 之後每週 1 個送出：那一週的新交易。每個月第 1 週的送出再加上前一個月的 1 筆修改和 1 筆刪除（記帳後才發現記錯）。
+	// 每月 1 個送出在 kuramai-test 要 16–24 ms CPU，超過 Workers Free 的 10 ms，所以單位是週（#208）。
+	var previous, current []sentEntry
 	for month := range Months {
-		start := first.AddDate(0, month, 0)
-		end := start.AddDate(0, 1, -1)
-		changes = nil
-		var current []sentEntry
-		for _, e := range entries {
-			if e.date.Before(start) || e.date.After(end) {
-				continue
+		monthStart := first.AddDate(0, month, 0)
+		previous, current = current, nil
+		for w, day := range weekStarts {
+			start := monthStart.AddDate(0, 0, day-1)
+			if start.After(last) {
+				break
 			}
-			id := g.uuid()
-			entry := e.entry(e.date.Format(time.DateOnly))
-			current = append(current, sentEntry{id, entry})
-			changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry})
-		}
-		changes = append(changes, corrections(previous)...)
-		// 日本旅行的下個月補記一筆出發前就做的兌換：交易日比旅行中的日圓支出早，換匯成本改變，
-		// 那些支出的台幣金額跟著重算（連帶交易）。
-		if month == tripMonth+1 {
-			changes = append(changes, rules.NewTransaction{TxID: g.uuid(), Entry: rules.Transfer{
-				Date: first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
-				FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800, ToAmount: 40000 * yen,
-			}})
-		}
-		// 封存放在最後一個送出的最後：封存的主類別底下的子類別不能再記新交易，之前記的照常顯示。
-		if month == Months-1 {
-			for _, c := range defaults.Categories {
-				if c.ID == archivedCategory {
-					c.Archived = true
-					changes = append(changes, rules.SaveCategory{Category: c})
+			end := monthStart.AddDate(0, 1, -1)
+			if w+1 < len(weekStarts) {
+				end = monthStart.AddDate(0, 0, weekStarts[w+1]-2)
+			}
+			changes = nil
+			for _, e := range entries {
+				if e.date.Before(start) || e.date.After(end) {
+					continue
+				}
+				id := g.uuid()
+				entry := e.entry(e.date.Format(time.DateOnly))
+				current = append(current, sentEntry{id, entry})
+				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry})
+			}
+			if w == 0 {
+				changes = append(changes, corrections(previous)...)
+				// 日本旅行的下個月補記一筆出發前就做的兌換：交易日比旅行中的日圓支出早，換匯成本改變，
+				// 那些支出的台幣金額跟著重算（連帶交易）。
+				if month == tripMonth+1 {
+					changes = append(changes, rules.NewTransaction{TxID: g.uuid(), Entry: rules.Transfer{
+						Date: first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
+						FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800, ToAmount: 40000 * yen,
+					}})
 				}
 			}
+			// 封存放在最後一個送出的最後：封存的主類別底下的子類別不能再記新交易，之前記的照常顯示。
+			if month == Months-1 && end.Compare(last) >= 0 {
+				for _, c := range defaults.Categories {
+					if c.ID == archivedCategory {
+						c.Archived = true
+						changes = append(changes, rules.SaveCategory{Category: c})
+					}
+				}
+			}
+			if err := s.send(changes, at(end)); err != nil {
+				return nil, err
+			}
 		}
-		if err := s.send(changes, at(end)); err != nil {
-			return nil, err
-		}
-		previous = current
 	}
 	return s.sent, nil
 }
