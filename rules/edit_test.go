@@ -224,4 +224,3 @@ func assertLedgerPostings(t *testing.T, l rules.Ledger, txID string, want []post
 		}
 	}
 }
-
