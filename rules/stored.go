@@ -50,14 +50,7 @@ func (t StoredTransaction) snapshot(old Entry, accounts []PaymentAccount) (snaps
 	case Transfer:
 		return transferSnapshot(e), nil
 	case CashCount:
-		// 差額是「未記錄的現金支出」那邊的金額（外幣是原幣）。
-		var difference int64
-		for _, p := range t.Postings {
-			if p.SubcategoryID != nil {
-				difference = p.side()
-			}
-		}
-		s = cashCountSnapshot(e, difference)
+		s = cashCountSnapshot(e, countDifference(t))
 	case OpeningBalance:
 		account, ok := find(accounts, func(a PaymentAccount) bool { return a.ID == e.PaymentAccountID })
 		if !ok {
