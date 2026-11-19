@@ -53,6 +53,28 @@ func TestAssembledCashCountMatchesCashCountRequestExample(t *testing.T) {
 	assertMatchesExample(t, commit, "commit-request-cash-count.json")
 }
 
+const countCascadeLunchID = "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58"
+
+// cashCountCascadeExample 補記盤點日之前的現金午餐 100：帳上餘額變成 900，盤點成為連帶交易，差額變成 0，沒有分錄。
+func cashCountCascadeExample() rules.AssembleInput {
+	return rules.AssembleInput{
+		Changes: []rules.Change{rules.NewTransaction{TxID: countCascadeLunchID, Entry: rules.Expense{
+			Date: "2026-11-05", Item: "便當", SubcategoryID: "lunch", PaymentAccountID: "cash",
+			PaymentMethod: rules.MethodCash, Amount: 100, Currency: rules.HomeCurrency,
+		}}},
+		Now:   time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
+		Actor: "iphone",
+	}
+}
+
+// 第 3 個範例（commit-request-cash-count-cascade.json，9 → 10）在套用前 2 個範例後的記憶體帳本上組裝。
+func TestAssembledCashCountCascadeMatchesCashCountCascadeRequestExample(t *testing.T) {
+	_, l := sendInput(t, exampleLedger(t, countExampleSettings()), openingExample())
+	_, l = sendInput(t, l, cashCountExample())
+	commit, _ := sendInput(t, l, cashCountCascadeExample())
+	assertMatchesExample(t, commit, "commit-request-cash-count-cascade.json")
+}
+
 // 依付款帳戶讀到的交易（api-examples/account-transactions-200.json）放進記憶體帳本，
 // 讀到的期初餘額和盤點算出的帳上餘額是盤點後的實際金額 900。
 func TestAccountTransactionsExampleGivesTheBookBalance(t *testing.T) {

@@ -141,6 +141,14 @@ var propertySeeds = []uint64{1, 2, 3, 5, 8, 13, 21, 34}
 // propertyRates 是性質測試的市場匯率：單數日有日圓的匯率，雙數日沒有（那幾天需要市場匯率的交易成為待補算）。
 var propertyRates = market{"JPY": {"2027-03-01": 0.21, "2027-03-03": 0.22, "2027-03-05": 0.2134, "2027-03-07": 0.23}}
 
+// propertyLedger 是性質測試的空帳本：fxSettings 加上現金盤點用的系統子類別「未記錄的現金支出」。
+func propertyLedger(t *testing.T) rules.Ledger {
+	t.Helper()
+	s := fxSettings()
+	s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: rules.UnrecordedCashID, Kind: rules.KindExpense, Name: "未記錄的現金支出", IsSystem: true})
+	return ledgerOf(t, s)
+}
+
 // gen 產生隨機的交易內容和修改。
 type gen struct {
 	r *rand.Rand
@@ -193,33 +201,88 @@ func (g gen) transfer() rules.Entry {
 	}
 }
 
+// cashCount 是 1 筆現金盤點：account 是空字串時隨機選台幣或日圓的現金帳戶。實際金額可以是 0。
+func (g gen) cashCount(account string) rules.Entry {
+	if account == "" {
+		account = g.pick(twdCash.ID, jpyCash.ID)
+	}
+	actual := int64(g.r.IntN(3000))
+	if account == jpyCash.ID {
+		actual *= 10 * yen
+	}
+	return rules.CashCount{Date: g.date(), PaymentAccountID: account, ActualAmount: actual}
+}
+
 func (g gen) entry() rules.Entry {
-	if g.r.IntN(3) == 0 {
+	switch g.r.IntN(6) {
+	case 0, 1:
 		return g.transfer()
+	case 2:
+		return g.cashCount("")
 	}
 	return g.categorized()
 }
 
-// change 是 l 上的 1 個隨機修改：新增、修改或刪除。修改的內容和原本的種類相同（轉帳改成轉帳，支出和收入互改）。
-func (g gen) change(l rules.Ledger, n int) rules.Change {
+// change 是 l 上的 1 個隨機修改：新增、修改或刪除。修改的內容和原本的種類相同（轉帳改成轉帳，支出和收入互改，
+// 現金盤點改成同一個帳戶的現金盤點）。
+func (g gen) change(t *testing.T, l rules.Ledger, n int) rules.Change {
 	var live []rules.StoredTransaction
-	for _, t := range l.Transactions() {
-		if t.DeletedAt == nil {
-			live = append(live, t)
+	for _, tx := range l.Transactions() {
+		if tx.DeletedAt == nil {
+			live = append(live, tx)
 		}
 	}
 	if len(live) == 0 || g.r.IntN(5) < 3 {
 		return rules.NewTransaction{TxID: fmt.Sprintf("tx-%03d", n), Entry: g.entry()}
 	}
-	t := live[g.r.IntN(len(live))]
+	target := live[g.r.IntN(len(live))]
 	if g.r.IntN(3) == 0 {
-		return rules.DeleteTransaction{TxID: t.ID, SeenVersion: t.Version}
+		return rules.DeleteTransaction{TxID: target.ID, SeenVersion: target.Version}
 	}
-	e := g.categorized()
-	if rules.Kind(t.Kind) == rules.KindTransfer {
+	var e rules.Entry
+	switch rules.Kind(target.Kind) {
+	case rules.KindTransfer:
 		e = g.transfer()
+	case rules.KindCashCount:
+		old, err := rules.Decode(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e = g.cashCount(old.(rules.CashCount).PaymentAccountID)
+	default:
+		e = g.categorized()
 	}
-	return rules.EditTransaction{TxID: t.ID, Entry: e, SeenVersion: t.Version}
+	return rules.EditTransaction{TxID: target.ID, Entry: e, SeenVersion: target.Version}
+}
+
+// assertCountsMatchBookBalance 檢查盤點的性質：每個現金帳戶每個盤點日的最後一筆盤點（依建立時間，再依 id），
+// 實際金額等於那天結束時的帳上餘額。用帳上餘額檢查，不用帳戶餘額（ADR-0009）。
+func assertCountsMatchBookBalance(t *testing.T, seed uint64, l rules.Ledger) {
+	t.Helper()
+	type day struct{ account, date string }
+	last := map[day]rules.StoredTransaction{}
+	for _, tx := range l.Transactions() {
+		if tx.DeletedAt != nil || rules.Kind(tx.Kind) != rules.KindCashCount {
+			continue
+		}
+		e, err := rules.Decode(tx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := day{e.(rules.CashCount).PaymentAccountID, tx.Date}
+		if p, ok := last[k]; !ok || p.CreatedAt < tx.CreatedAt || (p.CreatedAt == tx.CreatedAt && p.ID < tx.ID) {
+			last[k] = tx
+		}
+	}
+	for k, tx := range last {
+		got, err := l.BookBalance(k.account, k.date, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != *tx.ActualAmount {
+			t.Errorf("種子 %d：%s 在 %s 的盤點 %s 實際金額是 %d，帳上餘額是 %d", seed, k.account, k.date, tx.ID, *tx.ActualAmount, got)
+		}
+	}
 }
 
 // propertySend 在 l 上組裝 changes（1 次送出）並套用。輸入不合規則時不套用，回傳原本的記憶體帳本和 false。
@@ -254,13 +317,13 @@ func targetOf(c rules.Change) string {
 func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 	for _, seed := range propertySeeds {
 		g := newGen(seed)
-		l := fxLedger(t)
+		l := propertyLedger(t)
 		n, sent := 0, 0
 		for i := range 40 {
 			var changes []rules.Change
 			seen := map[string]bool{}
 			for range 1 + g.r.IntN(3) {
-				c := g.change(l, n)
+				c := g.change(t, l, n)
 				n++
 				if id := targetOf(c); !seen[id] {
 					seen[id] = true
@@ -288,6 +351,7 @@ func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 			}
 			t.Errorf("種子 %d：組裝再套用和重放的結果不同的交易是 %v", seed, got)
 		}
+		assertCountsMatchBookBalance(t, seed, l)
 	}
 }
 
@@ -305,7 +369,7 @@ func TestAddingInAnyOrderGivesTheSameLedger(t *testing.T) {
 		}
 		var ledgers []rules.Ledger
 		for range 3 {
-			l := fxLedger(t)
+			l := propertyLedger(t)
 			for _, a := range all {
 				var ok bool
 				if l, ok = propertySend(t, seed, l, []rules.Change{a.change}, a.at); !ok {
@@ -320,6 +384,7 @@ func TestAddingInAnyOrderGivesTheSameLedger(t *testing.T) {
 				t.Errorf("種子 %d：第 %d 種順序和第 1 種的結果不同的交易是 %v", seed, i+2, got)
 			}
 		}
+		assertCountsMatchBookBalance(t, seed, ledgers[0])
 		if len(ledgers[0].Transactions()) != len(all) {
 			t.Errorf("種子 %d：記憶體帳本有 %d 筆交易，要 %d 筆", seed, len(ledgers[0].Transactions()), len(all))
 		}

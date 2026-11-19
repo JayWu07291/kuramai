@@ -111,8 +111,6 @@ type built struct {
 	merchant *string
 	// actual 是現金盤點的實際金額，其他交易是 nil。
 	actual *int64
-	// empty 是差額為 0 的現金盤點：新增時不記，修改時刪除（GLOSSARY「現金盤點」）。
-	empty bool
 	// last 是支出或收入記在店家上的偏好（子類別、付款帳戶、品項），見 settings.useMerchant。
 	last     Prefill
 	note     *string
@@ -186,14 +184,12 @@ func checkCommon(date string, amount int64) error {
 //
 // Settings 是這個修改看到的設定：前面的修改套用後的。rates 是估算金額用的市場匯率。
 // openings 是檢查現金盤點的盤點日用的開帳日（檢查時用）。
-// difference 是沿用的現金盤點差額（見 replayTx）。
 type usable struct {
 	Settings
-	kept       map[string]bool
-	rates      Rates
-	state      *walkState
-	openings   func(accountID string) (string, bool)
-	difference *int64
+	kept     map[string]bool
+	rates    Rates
+	state    *walkState
+	openings func(accountID string) (string, bool)
 }
 
 func (u usable) paymentAccount(id string) (PaymentAccount, bool) {

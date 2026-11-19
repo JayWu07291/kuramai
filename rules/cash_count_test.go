@@ -76,11 +76,147 @@ func TestCashCountSurplusIsNegativeUnrecordedCashExpense(t *testing.T) {
 	})
 }
 
-func TestCashCountWithNoDifferenceRecordsNothing(t *testing.T) {
-	commit, _ := send(t, cashLedger(t), newCount("2026-10-20", 1000))
-	if len(commit.Targets) != 0 || len(commit.Rows.Transactions) != 0 || len(commit.Rows.Postings) != 0 {
-		t.Errorf("差額為 0 時不送任何交易，收到 %+v", commit)
+// 差額是 0 的盤點保留：有交易列和輸入，沒有分錄。之後補記較早的交易時，差額有輸入可以重算。
+func TestCashCountWithNoDifferenceIsKeptWithoutPostings(t *testing.T) {
+	commit, l := send(t, cashLedger(t), newCount("2026-10-20", 1000))
+	if len(commit.Targets) != 1 || commit.Targets[0].TxID != countID || commit.Targets[0].Version != nil {
+		t.Errorf("targets 是 %+v，要新增的盤點", commit.Targets)
 	}
+	if len(commit.Rows.Transactions) != 1 || commit.Rows.Transactions[0].Input == nil {
+		t.Errorf("交易列是 %+v，要盤點的 1 列和它的輸入", commit.Rows.Transactions)
+	}
+	if len(commit.Rows.Postings) != 0 {
+		t.Errorf("差額為 0 時沒有分錄，收到 %+v", commit.Rows.Postings)
+	}
+	if row, ok := l.Transaction(countID); !ok || row.DeletedAt != nil || len(row.Postings) != 0 {
+		t.Errorf("記憶體帳本中的盤點是 %+v，要留著、沒有分錄", row)
+	}
+}
+
+// 補記盤點日之前的現金支出：盤點成為連帶交易，差額依新的帳上餘額重算，盤點後的帳上餘額仍等於實際金額。
+// 期初 1000、盤點 900（差額 100）；補記 10/05 的 120，帳上餘額 880，錢包比帳上多 20。
+func TestBackfilledCashExpenseRecomputesTheCount(t *testing.T) {
+	commit, l := send(t, counted(t, "2026-10-20", 900), rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 120)})
+	assertCascaded(t, commit, countID)
+	assertLedgerPostings(t, l, countID, []posting{
+		{subcategory: rules.UnrecordedCashID, amount: -20},
+		{account: twdCash.ID, amount: 20},
+	})
+	if got := bookBalance(t, l, "2026-10-20"); got != 900 {
+		t.Errorf("盤點後的帳上餘額是 %d，要實際金額 900", got)
+	}
+}
+
+// 連帶重算的盤點，稽核紀錄記差額和盤點前的帳上餘額的變化，原因是「盤點差額重算」。
+func TestRecomputedCountAuditRecordsTheDifference(t *testing.T) {
+	commit, _ := send(t, counted(t, "2026-10-20", 900), rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 120)})
+	assertAudit(t, auditOf(t, commit, countID), map[string][2]string{
+		"amount":      {"100", "-20"},
+		"bookBalance": {"1000", "880"},
+	})
+	for _, r := range commit.Rows.AuditLog {
+		if r.TxID == countID && r.Reason != "盤點差額重算" {
+			t.Errorf("變更列 %s 的原因是 %q，要「盤點差額重算」", r.Field, r.Reason)
+		}
+	}
+}
+
+// 修改盤點日之前的交易：盤點跟著重算。期初 1000、10/05 支出 120、盤點 900（差額 −20）；支出改成 300，帳上 700，錢包多 200，差額 −200。
+func TestEditingAnEarlierCashExpenseRecomputesTheCount(t *testing.T) {
+	_, l := send(t, cashLedger(t), rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 120)})
+	_, l = send(t, l, newCount("2026-10-20", 900))
+	commit, l := send(t, l, rules.EditTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 300), SeenVersion: 1})
+	assertCascaded(t, commit, countID)
+	assertLedgerPostings(t, l, countID, []posting{
+		{subcategory: rules.UnrecordedCashID, amount: -200},
+		{account: twdCash.ID, amount: 200},
+	})
+	if got := bookBalance(t, l, "2026-10-20"); got != 900 {
+		t.Errorf("盤點後的帳上餘額是 %d，要實際金額 900", got)
+	}
+}
+
+// 刪除盤點日之前的交易：盤點跟著重算。期初 1000、10/05 支出 120、盤點 800（差額 80）；刪除支出後帳上 1000，差額 200。
+func TestDeletingAnEarlierCashExpenseRecomputesTheCount(t *testing.T) {
+	_, l := send(t, cashLedger(t), rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 120)})
+	_, l = send(t, l, newCount("2026-10-20", 800))
+	commit, l := send(t, l, rules.DeleteTransaction{TxID: "lunch-1", SeenVersion: 1})
+	assertCascaded(t, commit, countID)
+	assertLedgerPostings(t, l, countID, []posting{
+		{subcategory: rules.UnrecordedCashID, amount: 200},
+		{account: twdCash.ID, amount: -200},
+	})
+	if got := bookBalance(t, l, "2026-10-20"); got != 800 {
+		t.Errorf("盤點後的帳上餘額是 %d，要實際金額 800", got)
+	}
+}
+
+// 連帶重算後差額變成 0 的盤點保留，沒有分錄；之後再補記較早的交易，差額從 0 變成不是 0。
+func TestCountRecomputedToNoDifferenceIsKeptAndRecomputedAgain(t *testing.T) {
+	commit, l := send(t, counted(t, "2026-10-20", 900), rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-05", "lunch", twdCash.ID, 100)})
+	assertCascaded(t, commit, countID)
+	if row, _ := l.Transaction(countID); row.DeletedAt != nil || len(row.Postings) != 0 {
+		t.Errorf("差額變成 0 的盤點要留著、沒有分錄，收到 %+v", row)
+	}
+	_, l = send(t, l, rules.NewTransaction{TxID: "lunch-2", Entry: expense("2026-10-06", "lunch", twdCash.ID, 30)})
+	assertLedgerPostings(t, l, countID, []posting{
+		{subcategory: rules.UnrecordedCashID, amount: -30},
+		{account: twdCash.ID, amount: 30},
+	})
+}
+
+// 現金盤點排在當天的最後：同一天的付款和盤點，先記付款或先記盤點，結果相同。
+func TestSameDayPaymentAndCountGiveTheSameResultInEitherOrder(t *testing.T) {
+	lunch := rules.NewTransaction{TxID: "lunch-1", Entry: expense("2026-10-20", "lunch", twdCash.ID, 120)}
+	_, paidFirst := send(t, cashLedger(t), lunch)
+	_, paidFirst = send(t, paidFirst, newCount("2026-10-20", 800))
+	_, countedFirst := send(t, cashLedger(t), newCount("2026-10-20", 800))
+	_, countedFirst = send(t, countedFirst, lunch)
+	for name, l := range map[string]rules.Ledger{"先記付款": paidFirst, "先記盤點": countedFirst} {
+		t.Run(name, func(t *testing.T) {
+			assertLedgerPostings(t, l, countID, []posting{
+				{subcategory: rules.UnrecordedCashID, amount: 80},
+				{account: twdCash.ID, amount: -80},
+			})
+		})
+	}
+	if got := rules.Diff(paidFirst, countedFirst); len(got) != 0 {
+		t.Errorf("2 種記帳順序結果不同的交易是 %v", got)
+	}
+}
+
+// 外幣現金帳戶的盤點依換匯成本換算台幣：補記一筆換進同幣別銀行帳戶的較早兌換，換匯成本改變，盤點成為連帶交易。
+// 3/01 用 14,500 換 50,000 日圓進現金（0.29），3/05 盤點錢包 49,000，差額 1,000 日圓是 290；
+// 補記 2/28 用 20,000 換 50,000 日圓進銀行（0.4），換匯成本變成 34,500 ÷ 100,000，差額 1,000 日圓是 345。
+func TestEarlierExchangeRevaluesAForeignCashCount(t *testing.T) {
+	_, l := fxSend(t, propertyLedger(t), nil, rules.NewTransaction{TxID: "ex-cash", Entry: exchangeIn("2027-03-01", 14500, 50000*yen)})
+	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: countID, Entry: rules.CashCount{Date: "2027-03-05", PaymentAccountID: jpyCash.ID, ActualAmount: 49000 * yen}})
+	if got := homeOf(t, l, countID); got != 290 {
+		t.Fatalf("盤點的台幣金額是 %d，要 290", got)
+	}
+	commit, l := fxSend(t, l, nil, rules.NewTransaction{TxID: "ex-bank", Entry: rules.Transfer{
+		Date: "2027-02-28", FromAccountID: post.ID, ToAccountID: jpyBank.ID, Amount: 20000, ToAmount: 50000 * yen,
+	}})
+	assertCascaded(t, commit, countID)
+	if got := homeOf(t, l, countID); got != 345 {
+		t.Errorf("盤點的台幣金額是 %d，要依新的換匯成本算成 345", got)
+	}
+}
+
+// assertCascaded 檢查交易 txID 在送出中是連帶交易：有交易列，不在 targets。
+func assertCascaded(t *testing.T, commit rules.Commit, txID string) {
+	t.Helper()
+	for _, target := range commit.Targets {
+		if target.TxID == txID {
+			t.Fatalf("%s 是目標交易，要是連帶交易", txID)
+		}
+	}
+	for _, r := range commit.Rows.Transactions {
+		if r.ID == txID {
+			return
+		}
+	}
+	t.Fatalf("送出沒有 %s 的交易列，要有連帶交易", txID)
 }
 
 // 期初 2000、記過 120 的現金支出，帳上餘額 1880；錢包 1500，差額 380。盤點後餘額等於實際金額 1500。
@@ -196,17 +332,17 @@ func TestRecountOnAnotherDateMovesTheDifferenceToThatMonth(t *testing.T) {
 	})
 }
 
-// 重算出的差額是 0 時刪除這筆盤點：月彙總回到沒有盤點的狀態。
-func TestRecountWithNoDifferenceDeletesTheCount(t *testing.T) {
+// 修改後差額是 0 的盤點保留：交易列留著，分錄整組換成沒有，月彙總回到沒有差額的狀態。
+func TestRecountWithNoDifferenceKeepsTheCountWithoutPostings(t *testing.T) {
 	commit, l := send(t, counted(t, "2026-11-09", 900), recount("2026-11-09", 1000))
-	if row, _ := l.Transaction(countID); row.DeletedAt == nil {
-		t.Errorf("盤點要刪除，交易列是 %+v", row.TransactionRow)
+	if row, _ := l.Transaction(countID); row.DeletedAt != nil || len(row.Postings) != 0 {
+		t.Errorf("盤點要留著、沒有分錄，收到 %+v", row)
 	}
-	if len(commit.Rows.Postings) != 0 {
-		t.Errorf("刪除不送分錄，收到 %+v", commit.Rows.Postings)
+	if len(commit.Rows.Transactions) != 1 || commit.Rows.Transactions[0].DeletedAt != nil {
+		t.Errorf("交易列是 %+v，要修改的盤點", commit.Rows.Transactions)
 	}
 	if got := bookBalance(t, l, "2026-11-09"); got != 1000 {
-		t.Errorf("刪除盤點後的帳上餘額是 %d，要 1000", got)
+		t.Errorf("盤點後的帳上餘額是 %d，要 1000", got)
 	}
 }
 

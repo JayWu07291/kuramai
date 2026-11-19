@@ -207,20 +207,11 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 		b := result[s.id]
 		switch s.op {
 		case opNew:
-			// 差額為 0 的現金盤點不記。
-			if b.empty {
-				continue
-			}
 			commit.Targets = append(commit.Targets, Target{TxID: s.id, Version: nil})
 			commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(s.id, s.created, s.created))
 			commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(s.id)...)
 			commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(s.id, nil, b.finalSnapshot(commit, s.id), auditFor(reasonNew))...)
 		case opEdit:
-			// 重算出的差額是 0 時，這筆盤點沒有意義，直接刪除（GLOSSARY「現金盤點」）。
-			if b.empty {
-				deleteInto(&commit, s.before, auditFor(reasonDelete))
-				continue
-			}
 			old, err := s.before.snapshot(s.old, set.PaymentAccounts)
 			if err != nil {
 				return Commit{}, err
@@ -321,6 +312,13 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 	if err := need.err(); err != nil {
 		return nil, err
 	}
+	// 範圍內的幣別的外幣現金帳戶也在範圍內：幣別完整時，記在它上面的交易都在記憶體帳本中，帳上餘額算得出來。
+	// 那個帳戶上的現金盤點讀池和帳上餘額，池改變時它才會重算。
+	for _, a := range set.PaymentAccounts {
+		if a.IsCash && sc.currencies[a.Currency] {
+			sc.accounts[a.ID] = true
+		}
+	}
 	entries := map[string]Entry{}
 	var txs []replayTx
 	for _, t := range w.live() {
@@ -332,12 +330,7 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 		if !adopt[t.ID] && !sc.touches(e, accounts) {
 			continue
 		}
-		tx := replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID]}
-		if _, ok := e.(CashCount); ok && !target[t.ID] {
-			d := storedDifference(t)
-			tx.difference = &d
-		}
-		txs = append(txs, tx)
+		txs = append(txs, replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID]})
 	}
 	return walk(txs, set, rates, openingsOf(entries), sc)
 }
@@ -363,6 +356,9 @@ func addRevalued(commit *Commit, before StoredTransaction, b built, a audit) {
 	row.PendingFill = after.PendingFill
 	commit.Rows.Transactions = append(commit.Rows.Transactions, row)
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
+	if Kind(before.Kind) == KindCashCount {
+		commit.Rows.AuditLog = append(commit.Rows.AuditLog, recountAudit(before, after, a)...)
+	}
 	commit.Rows.AuditLog = append(commit.Rows.AuditLog, revaluedAudit(before, after, a)...)
 }
 
