@@ -9,7 +9,7 @@ import (
 )
 
 // Defaults 是新帳本的預設主類別、子類別和標籤：api/migrations/0005_default_categories.sql 寫入的列。
-// 種子資料的送出要把它們放進 History，規則套件才認得交易用到的子類別。
+// 種子資料的送出要把它們放進記憶體帳本的設定，規則套件才認得交易用到的子類別。
 type Defaults struct {
 	Categories    []rules.Category
 	Subcategories []rules.Subcategory

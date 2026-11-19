@@ -30,29 +30,29 @@ type Tag struct {
 	SortOrder int
 }
 
-// SavePaymentAccount 是新增或修改一個付款帳戶：改名、封存或取消封存。Account.ID 不在 History 中時是新增。
+// SavePaymentAccount 是新增或修改一個付款帳戶：改名、封存或取消封存。Account.ID 不在設定中時是新增。
 type SavePaymentAccount struct {
 	Account PaymentAccount
 }
 
-// SaveCategory 是新增或修改一個主類別：改名、換圖示和顏色、封存或取消封存。Category.ID 不在 History 中時是新增。
+// SaveCategory 是新增或修改一個主類別：改名、換圖示和顏色、封存或取消封存。Category.ID 不在設定中時是新增。
 type SaveCategory struct {
 	Category Category
 }
 
-// DeleteCategory 是刪除一個主類別。主類別不能刪除，AssembleCommit 一律回傳 CodeArchiveInstead：
+// DeleteCategory 是刪除一個主類別。主類別不能刪除，組裝一律回傳 CodeArchiveInstead：
 // 舊交易記在它底下的子類別上，刪掉後舊交易的分類就失效了。子類別和付款帳戶也不能刪除，所以沒有刪除的修改。
 type DeleteCategory struct {
 	ID string
 }
 
 // SaveSubcategory 是新增或修改一個子類別：改名、換圖示和顏色、搬到同種類的別的主類別、封存或取消封存。
-// Subcategory.ID 不在 History 中時是新增。Kind 和 IsSystem 不看輸入：Kind 跟著主類別，IsSystem 沿用 History（新增的是 false）。
+// Subcategory.ID 不在設定中時是新增。Kind 和 IsSystem 不看輸入：Kind 跟著主類別，IsSystem 沿用設定（新增的是 false）。
 type SaveSubcategory struct {
 	Subcategory Subcategory
 }
 
-// SaveTag 是新增標籤或改名。Tag.ID 不在 History 中時是新增。
+// SaveTag 是新增標籤或改名。Tag.ID 不在設定中時是新增。
 type SaveTag struct {
 	Tag Tag
 }
@@ -121,12 +121,12 @@ type ItemPreferenceRow struct {
 	UpdatedAt     string `json:"updated_at"`
 }
 
-// settings 套用帳戶、主類別、子類別、標籤、品項偏好、店家的修改。h 是目前為止的帳本：每個修改套用後更新它，
+// settings 套用帳戶、主類別、子類別、標籤、品項偏好、店家的修改。set 是目前為止的設定：每個修改套用後更新它，
 // 後面的修改和交易看得到前面的結果。seen 擋下同一列在一次送出中出現 2 次：Worker 依序 upsert，結果會由先後決定。
 // merchants 是這次送出改過的店家，見 merchantRows。
 type settings struct {
 	commit    *Commit
-	h         *History
+	set       *Settings
 	at        string
 	seen      map[string]bool
 	merchants []string
@@ -175,7 +175,7 @@ func (s *settings) savePaymentAccount(a PaymentAccount) error {
 	if err := checkIcon(a.Icon); err != nil {
 		return err
 	}
-	current, exists := find(s.h.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == a.ID })
+	current, exists := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == a.ID })
 	// 外幣帳戶的換匯成本和分錄的原幣金額都依建立時的幣別記，改了幣別舊分錄就錯了。
 	if exists && current.Currency != a.Currency {
 		return inputError(CodeCurrencyChanged, "付款帳戶的幣別建立後不能修改")
@@ -184,17 +184,17 @@ func (s *settings) savePaymentAccount(a PaymentAccount) error {
 	if exists && current.IsCash != a.IsCash {
 		return inputError(CodeCashChanged, "現金帳戶和銀行帳戶建立後不能互換")
 	}
-	if _, dup := find(s.h.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && x.Name == a.Name }); dup {
+	if _, dup := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && x.Name == a.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的付款帳戶", a.Name))
 	}
 	// 記帳頁至少要有一個付款帳戶可以選。已經封存的帳戶再送一次（例如改名）不算封存。
 	if a.Archived && !current.Archived {
-		_, other := find(s.h.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && !x.Archived })
+		_, other := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && !x.Archived })
 		if !other {
 			return inputError(CodeLastPaymentAccount, "至少要留一個沒有封存的付款帳戶")
 		}
 	}
-	s.h.PaymentAccounts = upsert(s.h.PaymentAccounts, a, func(x PaymentAccount) string { return x.ID })
+	s.set.PaymentAccounts = upsert(s.set.PaymentAccounts, a, func(x PaymentAccount) string { return x.ID })
 	s.commit.Rows.PaymentAccounts = append(s.commit.Rows.PaymentAccounts, PaymentAccountRow{
 		ID: a.ID, Name: a.Name, Currency: a.Currency, IsCash: a.IsCash, Icon: optional(a.Icon), SortOrder: a.SortOrder, Archived: a.Archived,
 	})
@@ -216,20 +216,20 @@ func (s *settings) saveCategory(c Category) error {
 		return inputError(CodeInvalidCategory, "主類別的種類只有支出（expense）和收入（income）")
 	}
 	// 底下的子類別跟著主類別的種類，改了種類，記在它們上面的舊支出就變成收入。
-	current, exists := find(s.h.Categories, func(x Category) bool { return x.ID == c.ID })
+	current, exists := find(s.set.Categories, func(x Category) bool { return x.ID == c.ID })
 	if exists && current.Kind != c.Kind {
 		return inputError(CodeKindChanged, "主類別的種類建立後不能修改")
 	}
-	if _, dup := find(s.h.Categories, func(x Category) bool { return x.ID != c.ID && x.Kind == c.Kind && x.Name == c.Name }); dup {
+	if _, dup := find(s.set.Categories, func(x Category) bool { return x.ID != c.ID && x.Kind == c.Kind && x.Name == c.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的%s主類別", c.Name, kindLabel(c.Kind)))
 	}
 	// 系統需要的子類別（例如匯兌損益）要一直可以用，所以它的主類別也不能封存。
 	if c.Archived {
-		if _, system := find(s.h.Subcategories, func(x Subcategory) bool { return x.CategoryID == c.ID && x.IsSystem }); system {
+		if _, system := find(s.set.Subcategories, func(x Subcategory) bool { return x.CategoryID == c.ID && x.IsSystem }); system {
 			return inputError(CodeSystemSubcategory, c.Name+"底下有系統子類別，不能封存")
 		}
 	}
-	s.h.Categories = upsert(s.h.Categories, c, func(x Category) string { return x.ID })
+	s.set.Categories = upsert(s.set.Categories, c, func(x Category) string { return x.ID })
 	s.commit.Rows.Categories = append(s.commit.Rows.Categories, CategoryRow{
 		ID: c.ID, Kind: c.Kind, Name: c.Name, Icon: optional(c.Icon), Color: optional(c.Color), SortOrder: c.SortOrder, Archived: c.Archived,
 	})
@@ -247,11 +247,11 @@ func (s *settings) saveSubcategory(sub Subcategory) error {
 	if sub.Color, err = lookOf(sub.Icon, sub.Color); err != nil {
 		return err
 	}
-	category, ok := find(s.h.Categories, func(c Category) bool { return c.ID == sub.CategoryID })
+	category, ok := find(s.set.Categories, func(c Category) bool { return c.ID == sub.CategoryID })
 	if !ok {
 		return inputError(CodeInvalidCategory, "子類別必須放在一個主類別底下")
 	}
-	current, exists := find(s.h.Subcategories, func(x Subcategory) bool { return x.ID == sub.ID })
+	current, exists := find(s.set.Subcategories, func(x Subcategory) bool { return x.ID == sub.ID })
 	// 搬到別的主類別時不能換種類：記在它上面的舊支出會變成收入。
 	if exists && current.Kind != category.Kind {
 		label := kindLabel(current.Kind)
@@ -268,10 +268,10 @@ func (s *settings) saveSubcategory(sub Subcategory) error {
 		return inputError(CodeSystemSubcategory, sub.Name+"是系統子類別，不能放在封存的主類別底下")
 	}
 	// 記帳頁的圖示格不分主類別，同種類的子類別同名就分不出來（包含封存的）。
-	if _, dup := find(s.h.Subcategories, func(x Subcategory) bool { return x.ID != sub.ID && x.Kind == sub.Kind && x.Name == sub.Name }); dup {
+	if _, dup := find(s.set.Subcategories, func(x Subcategory) bool { return x.ID != sub.ID && x.Kind == sub.Kind && x.Name == sub.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的%s子類別", sub.Name, kindLabel(sub.Kind)))
 	}
-	s.h.Subcategories = upsert(s.h.Subcategories, sub, func(x Subcategory) string { return x.ID })
+	s.set.Subcategories = upsert(s.set.Subcategories, sub, func(x Subcategory) string { return x.ID })
 	s.commit.Rows.Subcategories = append(s.commit.Rows.Subcategories, SubcategoryRow{
 		ID: sub.ID, CategoryID: sub.CategoryID, Name: sub.Name, Icon: optional(sub.Icon), Color: optional(sub.Color),
 		SortOrder: sub.SortOrder, IsSystem: sub.IsSystem, Archived: sub.Archived,
@@ -287,10 +287,10 @@ func (s *settings) saveTag(t Tag) error {
 	if t.Name, err = nameOf(t.Name, "標籤", 30); err != nil {
 		return err
 	}
-	if _, dup := find(s.h.Tags, func(x Tag) bool { return x.ID != t.ID && x.Name == t.Name }); dup {
+	if _, dup := find(s.set.Tags, func(x Tag) bool { return x.ID != t.ID && x.Name == t.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的標籤", t.Name))
 	}
-	s.h.Tags = upsert(s.h.Tags, t, func(x Tag) string { return x.ID })
+	s.set.Tags = upsert(s.set.Tags, t, func(x Tag) string { return x.ID })
 	s.commit.Rows.Tags = append(s.commit.Rows.Tags, TagRow(t))
 	return nil
 }
@@ -305,8 +305,8 @@ func (s *settings) saveItemPreference(p SaveItemPreference) error {
 		return err
 	}
 	// 封存的子類別（包含封存的主類別底下的）不在記帳頁，它的品項也不會出現。
-	if _, ok := find(s.h.Subcategories, func(x Subcategory) bool {
-		return x.ID == p.SubcategoryID && !(usable{History: *s.h}).subcategoryArchived(x)
+	if _, ok := find(s.set.Subcategories, func(x Subcategory) bool {
+		return x.ID == p.SubcategoryID && !(usable{Settings: *s.set}).subcategoryArchived(x)
 	}); !ok {
 		return inputError(CodeInvalidSubcategory, "必須選擇一個子類別")
 	}

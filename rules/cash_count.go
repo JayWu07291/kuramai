@@ -27,14 +27,6 @@ type CashCount struct {
 
 func (CashCount) kind() Kind { return KindCashCount }
 
-// BookBalance 是付款帳戶 accountID 在 date 當天結束時的帳上餘額，APP 用它在送出前顯示差額。
-// 台幣帳戶是台幣金額，外幣帳戶是原幣餘額（百分之一單位）。帳戶有期初餘額時，只算開帳日當天和之後的分錄。
-// exclude 是不算進去的交易：修改盤點時是那筆盤點自己，新增時是空字串。資料來自 History.AccountTransactions。
-func BookBalance(h History, accountID, date, exclude string) (int64, error) {
-	balance, _, err := usable{History: h, editing: exclude}.bookBalance(accountID, date)
-	return balance, err
-}
-
 // accountEntry 是記在一個付款帳戶上的一筆交易：交易日、種類和它在這個帳戶上的分錄的金額（帳戶的幣別）。
 type accountEntry struct {
 	date  string
@@ -44,11 +36,13 @@ type accountEntry struct {
 
 // bookBalance 回傳 accountID 在 date 當天結束時的帳上餘額，和帳戶的開帳日（沒有期初餘額時是空字串）。
 // 讀到的交易換成這次送出到目前為止的內容（u.sent）：同一次送出前面的修改也算進去。u.editing 不算。
-func (u usable) bookBalance(accountID, date string) (int64, string, error) {
-	stored, ok := u.AccountTransactions[accountID]
-	if !ok {
-		return 0, "", fmt.Errorf("history 缺少付款帳戶 %s 的交易：算不出帳上餘額", accountID)
+// 記憶體帳本沒有這個帳戶的完整交易時，記進 u.need，回傳 0：組裝之後回傳 *MissingError。
+func (u usable) bookBalance(accountID, date string) (int64, string) {
+	if !u.ledger.accounts[accountID] {
+		u.need.account(accountID)
+		return 0, ""
 	}
+	stored := u.ledger.onAccount(accountID)
 	var entries []accountEntry
 	sent := map[string]bool{}
 	if u.sent != nil {
@@ -92,7 +86,7 @@ func (u usable) bookBalance(accountID, date string) (int64, string, error) {
 			balance += s
 		}
 	}
-	return balance, opening, nil
+	return balance, opening
 }
 
 func buildCashCount(e CashCount, u usable) (built, error) {
@@ -113,10 +107,7 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 	if account.Archived {
 		return built{}, inputError(CodeArchivedAccount, "封存的帳戶不能做現金盤點，請先取消封存")
 	}
-	book, opening, err := u.bookBalance(account.ID, e.Date)
-	if err != nil {
-		return built{}, err
-	}
+	book, opening := u.bookBalance(account.ID, e.Date)
 	if e.Date < opening {
 		return built{}, inputError(CodeBeforeOpeningDate, fmt.Sprintf("盤點日不能早於開帳日 %s", opening))
 	}

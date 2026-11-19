@@ -1,6 +1,6 @@
 // Package seed 產生測試環境和本機 D1 的種子資料（#168）。
 //
-// Worker 沒有規則，所以種子資料由規則套件算出：Build 把幾個月的假資料組成 1 次送出（rules.AssembleCommit），
+// Worker 沒有規則，所以種子資料由規則套件算出：Build 把幾個月的假資料組成 1 次送出（在空的記憶體帳本上組裝，rules.Ledger），
 // 分錄、換匯成本、稽核紀錄都是規則套件的結果。SQL 再把送出的列寫成 SQL，由重設指令套用到剛建好的 D1。
 // 月彙總由 Worker 從分錄加總：重設指令在載入後用 Worker 的同一個語句重建全部月份（ADR-0010）。
 //
@@ -103,18 +103,27 @@ func Build(today time.Time, defaults Defaults) (rules.Commit, error) {
 		}
 	}
 
-	commit, err := rules.AssembleCommit(rules.CommitInput{
+	// 過渡做法（#207）：仍組成 1 次送出，在空的記憶體帳本上組裝。帳本還沒有交易：
+	// 每個幣別和每個付款帳戶都放進 0 筆並標成完整。
+	l := rules.NewLedger(0, rules.Settings{Categories: defaults.Categories, Subcategories: defaults.Subcategories, Tags: defaults.Tags})
+	var err error
+	for _, c := range rules.Currencies {
+		if c != rules.HomeCurrency {
+			if l, err = l.WithCurrency(0, c, nil); err != nil {
+				return rules.Commit{}, err
+			}
+		}
+	}
+	for _, a := range []rules.PaymentAccount{cash, bank, digital, jpyBank, jpyCash} {
+		if l, err = l.WithAccount(0, a.ID, nil); err != nil {
+			return rules.Commit{}, err
+		}
+	}
+	commit, err := l.Assemble(rules.AssembleInput{
 		Changes: g.changes,
-		History: rules.History{
-			Categories:          defaults.Categories,
-			Subcategories:       defaults.Subcategories,
-			Tags:                defaults.Tags,
-			FxTransactions:      map[string][]rules.StoredTransaction{"JPY": {}, "USD": {}},
-			AccountTransactions: map[string][]rules.StoredTransaction{},
-		},
-		Now:   today,
-		Rates: marketRates(first, last.AddDate(0, 0, -pendingDays)),
-		Actor: "seed",
+		Now:     today,
+		Rates:   marketRates(first, last.AddDate(0, 0, -pendingDays)),
+		Actor:   "seed",
 	})
 	if err != nil {
 		return rules.Commit{}, fmt.Errorf("規則套件擋下種子資料：%w", err)

@@ -2,21 +2,15 @@ package rules_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 每種交易種類的不合法輸入：AssembleCommit 回傳 InputError，不組出送出的內容。
+// 每種交易種類的不合法輸入：組裝回傳 InputError，不組出送出的內容。
 // 從 worker/test 的 transactions、income、transfers、payment、resolve-fields 移植。
 
-func newEntry(entry rules.Entry) rules.CommitInput {
-	return rules.CommitInput{
-		Changes: []rules.Change{rules.NewTransaction{TxID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Entry: entry}},
-		History: ledgerHistory("2026-11"),
-		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-		Actor:   "iphone",
-	}
+func newEntry(entry rules.Entry) request {
+	return request{s: testSettings(), changes: []rules.Change{rules.NewTransaction{TxID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Entry: entry}}}
 }
 
 func lunch() rules.Expense {
@@ -34,7 +28,7 @@ func withdraw() rules.Transfer {
 func TestValidEntriesOfEveryKindAreAccepted(t *testing.T) {
 	for name, entry := range map[string]rules.Entry{"支出": lunch(), "收入": salary(), "轉帳": withdraw()} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := rules.AssembleCommit(newEntry(entry)); err != nil {
+			if _, err := assembleRequest(t, newEntry(entry)); err != nil {
 				t.Errorf("合法的%s要通過，收到 %v", name, err)
 			}
 		})
@@ -77,7 +71,7 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := rules.AssembleCommit(newEntry(c.entry))
+			_, err := assembleRequest(t, newEntry(c.entry))
 			assertInputError(t, err, c.code, "")
 		})
 	}
@@ -89,7 +83,7 @@ func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing
 		t.Run(account, func(t *testing.T) {
 			e := lunch()
 			e.PaymentAccountID, e.PaymentMethod = account, ""
-			commit, err := rules.AssembleCommit(newEntry(e))
+			commit, err := assembleRequest(t, newEntry(e))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +101,7 @@ func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing
 func TestItemAndNoteAreTrimmed(t *testing.T) {
 	e := lunch()
 	e.Item, e.Note = "  午餐 ", "   "
-	commit, err := rules.AssembleCommit(newEntry(e))
+	commit, err := assembleRequest(t, newEntry(e))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,24 +113,20 @@ func TestItemAndNoteAreTrimmed(t *testing.T) {
 // transfers.test.ts「轉帳不能改成支出，支出也不能改成轉帳」。
 func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 	cases := []struct {
-		name   string
-		before rules.StoredTransaction
-		entry  rules.Entry
+		name  string
+		sent  func(*testing.T) (rules.Commit, rules.Ledger)
+		id    string
+		entry rules.Entry
 	}{
-		{"轉帳改成支出", storedWithdraw(), rules.Expense{Date: "2026-11-08", Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 3000, Currency: "TWD"}},
-		{"轉帳改成收入", storedWithdraw(), salary()},
-		{"支出改成轉帳", storedLunch(t), withdraw()},
-		{"收入改成轉帳", storedSalary(), withdraw()},
+		{"轉帳改成支出", sendWithdraw, withdrawID, rules.Expense{Date: "2026-11-08", Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 3000, Currency: "TWD"}},
+		{"轉帳改成收入", sendWithdraw, withdrawID, salary()},
+		{"支出改成轉帳", sendLunch, lunchID, withdraw()},
+		{"收入改成轉帳", sendSalary, salaryID, withdraw()},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h := ledgerHistory("2026-11")
-			_, err := rules.AssembleCommit(rules.CommitInput{
-				Changes: []rules.Change{rules.EditTransaction{Before: c.before, Entry: c.entry}},
-				History: h,
-				Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-				Actor:   "iphone",
-			})
+			_, l := c.sent(t)
+			err := assemble(l, rules.EditTransaction{TxID: c.id, Entry: c.entry, SeenVersion: 1})
 			assertInputError(t, err, rules.CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 		})
 	}
@@ -146,11 +136,7 @@ func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 func TestKindChangeIsReportedBeforeOtherProblems(t *testing.T) {
 	e := lunch()
 	e.SubcategoryID = "no-such"
-	_, err := rules.AssembleCommit(rules.CommitInput{
-		Changes: []rules.Change{rules.EditTransaction{Before: storedWithdraw(), Entry: e}},
-		History: ledgerHistory("2026-11"),
-		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-		Actor:   "iphone",
-	})
+	_, l := sendWithdraw(t)
+	err := assemble(l, rules.EditTransaction{TxID: withdrawID, Entry: e, SeenVersion: 1})
 	assertInputError(t, err, rules.CodeKindChanged, "")
 }

@@ -6,7 +6,7 @@ import (
 )
 
 // 記帳規則：一筆交易能不能這樣記、台幣金額怎麼來。從 worker/src/entry-rules.ts 移植，訊息相同。
-// APP 用它決定記帳頁的金額框和幣別，AssembleCommit 用它擋下不合規則的輸入。
+// APP 用它決定記帳頁的金額框和幣別，組裝用它擋下不合規則的輸入。
 
 // ErrorCode 是不能記的原因代碼。
 type ErrorCode string
