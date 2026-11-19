@@ -180,6 +180,20 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash(`cf d1 query ${PROD_D1.slice(0, 8)}''${PROD_D1.slice(8)} --mode kuramai-test`)).toBe("ask");
   });
 
+  // Access 的應用程式和 policy 由正式和測試環境共用 1 個帳號，指令看不出碰的是哪個環境的登入（#208）。
+  it("改動 Access 的 cf zero-trust 指令一律要問，即使寫了測試環境", () => {
+    expect(bash("pnpm exec cf zero-trust access service-tokens create --body @token.json")).toBe("ask");
+    expect(bash("cf zero-trust access applications policies create kuramai-test --body @policy.json")).toBe("ask");
+    expect(bash("npx cf zero-trust access applications update abc --body @app.json")).toBe("ask");
+    expect(bash("cf zero-trust access service-tokens rotate abc")).toBe("ask");
+  });
+
+  it("唯讀的 cf zero-trust 指令交給一般的權限規則", () => {
+    expect(bash("cf zero-trust access applications list")).toBeUndefined();
+    expect(bash("cf zero-trust access service-tokens get abc")).toBeUndefined();
+    expect(bash("cf zero-trust access applications policies list abc --help")).toBeUndefined();
+  });
+
   it("和 Cloudflare 無關的指令交給一般的權限規則", () => {
     expect(bash('git commit -m "deploy kuramai"')).toBeUndefined();
     expect(bash('grep -rn "wrangler d1 list" docs')).toBeUndefined();
