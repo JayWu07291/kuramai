@@ -200,7 +200,7 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 	for _, r := range results {
 		result[r.id] = r.b
 	}
-	a := func(reason string) audit { return audit{reason, in.Actor, stamp} }
+	auditFor := func(reason string) audit { return audit{reason, in.Actor, stamp} }
 	sent := map[string]bool{}
 	for _, s := range steps {
 		sent[s.id] = true
@@ -214,11 +214,11 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 			commit.Targets = append(commit.Targets, Target{TxID: s.id, Version: nil})
 			commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(s.id, s.created, s.created))
 			commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(s.id)...)
-			commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(s.id, nil, b.finalSnapshot(commit, s.id), a(reasonNew))...)
+			commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(s.id, nil, b.finalSnapshot(commit, s.id), auditFor(reasonNew))...)
 		case opEdit:
 			// 重算出的差額是 0 時，這筆盤點沒有意義，直接刪除（GLOSSARY「現金盤點」）。
 			if b.empty {
-				deleteInto(&commit, s.before, a(reasonDelete))
+				deleteInto(&commit, s.before, auditFor(reasonDelete))
 				continue
 			}
 			old, err := s.before.snapshot(s.old, set.PaymentAccounts)
@@ -229,17 +229,17 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 			commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(s.id, s.before.CreatedAt, stamp))
 			// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
 			commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(s.id)...)
-			commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(s.id, old, b.finalSnapshot(commit, s.id), a(reasonEdit))...)
+			commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(s.id, old, b.finalSnapshot(commit, s.id), auditFor(reasonEdit))...)
 		case opDelete:
-			deleteInto(&commit, s.before, a(reasonDelete))
+			deleteInto(&commit, s.before, auditFor(reasonDelete))
 		case opFill:
-			addRevalued(&commit, s.before, b, a(reasonFill))
+			addRevalued(&commit, s.before, b, auditFor(reasonFill))
 		}
 	}
 	// 連帶交易：重放採用、不是這次修改的交易中，結果和原本不同的，依重放的順序。
 	for _, r := range results {
 		if !sent[r.id] {
-			addRevalued(&commit, l.txs[r.id], r.b, a(reasonFxCost))
+			addRevalued(&commit, l.txs[r.id], r.b, auditFor(reasonFxCost))
 		}
 	}
 	return commit, nil
@@ -270,10 +270,7 @@ type step struct {
 // w 是放進修改後的記憶體帳本，l 是原本的。範圍內的幣別或帳戶在記憶體帳本中不完整時回傳 *MissingError（第 2 輪）。
 // 重放的交易是範圍內的全部交易，和目標交易、補算的交易。不依賴狀態的交易只在自己是目標交易時採用（見 walk）。
 func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates) ([]walked, error) {
-	accounts := map[string]PaymentAccount{}
-	for _, a := range set.PaymentAccounts {
-		accounts[a.ID] = a
-	}
+	accounts := accountsByID(set)
 	sc := &scope{currencies: map[string]bool{}, accounts: map[string]bool{}}
 	touch := func(e Entry) {
 		for _, id := range accountsOf(e) {

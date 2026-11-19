@@ -222,27 +222,59 @@ func (g gen) change(l rules.Ledger, n int) rules.Change {
 	return rules.EditTransaction{TxID: t.ID, Entry: e, SeenVersion: t.Version}
 }
 
-// propertySend 在 l 上組裝 1 個修改並套用。輸入不合規則的修改不套用，回傳原本的記憶體帳本。
-func propertySend(t *testing.T, seed uint64, l rules.Ledger, c rules.Change, at time.Time) rules.Ledger {
+// propertySend 在 l 上組裝 changes（1 次送出）並套用。輸入不合規則時不套用，回傳原本的記憶體帳本和 false。
+func propertySend(t *testing.T, seed uint64, l rules.Ledger, changes []rules.Change, at time.Time) (rules.Ledger, bool) {
 	t.Helper()
-	commit, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{c}, Now: at, Rates: rules.Rates{Market: propertyRates}, Actor: "iphone"})
+	commit, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: at, Rates: rules.Rates{Market: propertyRates}, Actor: "iphone"})
 	var input *rules.InputError
 	if errors.As(err, &input) {
-		return l
+		return l, false
 	}
 	if err != nil {
-		t.Fatalf("種子 %d：組裝 %+v 失敗：%v", seed, c, err)
+		t.Fatalf("種子 %d：組裝 %+v 失敗：%v", seed, changes, err)
 	}
-	return l.Apply(commit, l.Version()+1)
+	return l.Apply(commit, l.Version()+1), true
+}
+
+// targetOf 是修改的交易的 id。
+func targetOf(c rules.Change) string {
+	switch c := c.(type) {
+	case rules.NewTransaction:
+		return c.TxID
+	case rules.EditTransaction:
+		return c.TxID
+	case rules.DeleteTransaction:
+		return c.TxID
+	}
+	return ""
 }
 
 // 性質 1：對任意一串修改逐個組裝再套用，最後的記憶體帳本等於從它的輸入重放的記憶體帳本。
+// 每次送出有 1 到 3 個修改：同一次送出的多個修改逐個檢查，最後只重放 1 次。
 func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 	for _, seed := range propertySeeds {
 		g := newGen(seed)
 		l := fxLedger(t)
-		for i := range 60 {
-			l = propertySend(t, seed, l, g.change(l, i), fxNow.Add(time.Duration(i)*time.Minute))
+		n, sent := 0, 0
+		for i := range 40 {
+			var changes []rules.Change
+			seen := map[string]bool{}
+			for range 1 + g.r.IntN(3) {
+				c := g.change(l, n)
+				n++
+				if id := targetOf(c); !seen[id] {
+					seen[id] = true
+					changes = append(changes, c)
+				}
+			}
+			var ok bool
+			if l, ok = propertySend(t, seed, l, changes, fxNow.Add(time.Duration(i)*time.Minute)); ok {
+				sent++
+			}
+		}
+		// 大部分的送出要合規則，性質才有意義。
+		if sent < 20 {
+			t.Fatalf("種子 %d：40 次送出只有 %d 次合規則", seed, sent)
 		}
 		r, err := rules.Replay(l.Version(), l.Settings(), l.Transactions())
 		if err != nil {
@@ -275,9 +307,8 @@ func TestAddingInAnyOrderGivesTheSameLedger(t *testing.T) {
 		for range 3 {
 			l := fxLedger(t)
 			for _, a := range all {
-				before := l.Version()
-				l = propertySend(t, seed, l, a.change, a.at)
-				if l.Version() == before {
+				var ok bool
+				if l, ok = propertySend(t, seed, l, []rules.Change{a.change}, a.at); !ok {
 					t.Fatalf("種子 %d：新增 %+v 不合規則", seed, a.change)
 				}
 			}

@@ -185,7 +185,7 @@ func checkCommon(date string, amount int64) error {
 //   - 重放（state 不是 nil）：只編碼，不檢查封存和開帳日。依換匯成本的金額和現金盤點的差額讀 state。
 //
 // Settings 是這個修改看到的設定：前面的修改套用後的。rates 是估算金額用的市場匯率。
-// openings 是檢查現金盤點的盤點日用的開帳日，need 收集組裝缺少的帳戶（檢查時用）。
+// openings 是檢查現金盤點的盤點日用的開帳日（檢查時用）。
 // difference 是沿用的現金盤點差額（見 replayTx）。
 type usable struct {
 	Settings
