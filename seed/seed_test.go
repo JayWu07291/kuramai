@@ -1,7 +1,9 @@
 package seed_test
 
 import (
+	"fmt"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -77,10 +79,17 @@ func TestDefaultsAreTheDefaultCategoriesMigration(t *testing.T) {
 	}
 }
 
-func TestSeedIsOneCommitForSettingsAndOpeningThenOnePerMonth(t *testing.T) {
+// week 是交易日所在的週：月份和第幾週（1–7、8–14、15–21、22 到月底）。
+func week(date string) string {
+	day, _ := strconv.Atoi(date[8:10])
+	return fmt.Sprintf("%s/%d", date[:7], min((day-1)/7, 3))
+}
+
+func TestSeedIsOneCommitForSettingsAndOpeningThenOnePerWeek(t *testing.T) {
 	reqs := build(t)
-	if len(reqs) != 1+seed.Months {
-		t.Fatalf("種子資料有 %d 個送出，要 1 + %d 個月", len(reqs), seed.Months)
+	// 2026-06 到 2026-10 各 4 週，2026-11 到 12 日是 2 週，加上第 1 個送出。
+	if len(reqs) != 1+5*4+2 {
+		t.Fatalf("種子資料有 %d 個送出，要 23 個", len(reqs))
 	}
 	first := reqs[0]
 	if len(first.Rows.PaymentAccounts) == 0 || len(first.Rows.Merchants) == 0 {
@@ -91,21 +100,24 @@ func TestSeedIsOneCommitForSettingsAndOpeningThenOnePerMonth(t *testing.T) {
 			t.Errorf("第 1 個送出只放開帳，收到 %s（%s）", tx.ID, tx.Kind)
 		}
 	}
-	months := map[string]bool{}
+	// 每個送出新增的交易，最晚的交易日落在下一週。補記的較早兌換的交易日比較早，不影響最晚的交易日。
+	seen := map[string]bool{}
 	for i, req := range reqs[1:] {
+		latest := ""
 		for _, target := range req.Targets {
 			if target.Version != nil {
 				continue
 			}
 			for _, tx := range req.Rows.Transactions {
-				if tx.ID == target.TxID {
-					months[tx.Date[:7]] = true
+				if tx.ID == target.TxID && tx.Date > latest {
+					latest = tx.Date
 				}
 			}
 		}
-		if len(months) != i+1 {
-			t.Errorf("第 %d 個送出新增的交易不只 1 個新的月份：目前 %d 個月份", i+2, len(months))
+		if latest == "" || seen[week(latest)] {
+			t.Errorf("第 %d 個送出新增的交易最晚是 %q，不是新的一週", i+2, latest)
 		}
+		seen[week(latest)] = true
 	}
 }
 
