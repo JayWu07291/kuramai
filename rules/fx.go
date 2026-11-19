@@ -34,12 +34,12 @@ func valuedAt(orig int64, s fxState, market func() (int64, bool)) fxValue {
 	if s.balance > 0 && s.cost > 0 && -orig <= s.balance {
 		amount := -s.cost
 		if -orig != s.balance {
-			amount = scaled(orig, s.cost, s.balance)
+			amount = mulDivSigned(orig, s.cost, s.balance)
 		}
 		return fxValue{amount: amount, rate: rateOf(amount, orig)}
 	}
 	if rate, ok := market(); ok {
-		return fxValue{amount: scaled(orig, rate, estimateDivisor), rate: &rate, estimate: true}
+		return fxValue{amount: mulDivSigned(orig, rate, estimateDivisor), rate: &rate, estimate: true}
 	}
 	return fxValue{estimate: true}
 }
