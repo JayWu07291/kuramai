@@ -7,7 +7,6 @@ package rules
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"time"
 )
 
@@ -81,7 +80,7 @@ type Rows struct {
 }
 
 // TransactionRow 是 transactions 表的一列：新增的目標交易是新的一列，修改和刪除的目標交易覆寫原本那列。
-// 連帶交易（不在 targets，只有換匯成本重算改了它的分錄）的交易列照讀到的內容送出。
+// 連帶交易（不在 targets，重放後結果變了）的交易列照讀到的內容送出，只換「待補算」：Worker 對它只寫輸入和「待補算」。
 // 交易的版本不在這裡：版本由 Worker 依 targets 決定，連帶交易的版本不變。
 type TransactionRow struct {
 	ID            string         `json:"id"`
@@ -121,6 +120,11 @@ type PostingRow struct {
 
 // Assemble 把使用者的修改組成要送出的 targets 和 rows（組裝）。記憶體帳本不變：收到 200 後用 Apply 套用。
 // 回傳的錯誤見 errors.go：缺少內容時是 *MissingError，第 1 輪列出不在記憶體帳本的目標交易，第 2 輪列出幣別和帳戶。
+//
+// 組裝是「改輸入 + 重放 + 比對」（ADR-0013）：
+//  1. 依修改的順序逐個檢查，放進記憶體帳本的輸入（交易列）。後面的修改看得到前面的修改套用後的設定。
+//  2. 重放 1 次：只重放目標交易送出前和送出後碰到的幣別和現金帳戶（replayChanges）。
+//  3. 和原本的結果比對：結果不同的其他交易是連帶交易。
 func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 	if err := checkDuplicates(in.Changes); err != nil {
 		return Commit{}, err
@@ -138,48 +142,47 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 	rates := withStoredRates(in.Rates, l)
 	// set 是目前為止的設定：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
 	set := l.settings
-	need := &missing{}
 	settingsChanges := settings{commit: &commit, set: &set, at: stamp, seen: map[string]bool{}}
-	use := func() usable { return usable{Settings: set, ledger: l, need: need, rates: rates, sent: &commit} }
-	// befores 是修改和刪除的目標交易送出前的內容：換匯成本的重算從它們送出前的分錄開始找受影響的幣別。
-	var befores []StoredTransaction
-	// audits 寫目標交易的稽核紀錄，換匯成本重算後才執行：外幣交易的台幣金額（homeAmount）要等重算才知道。
-	var audits []func()
-	// fxFills 是要補算、記在外幣帳戶上的估算：換匯成本的重算補上它們，結果變了才放進送出（見 FillEstimate）。
-	var fxFills []StoredTransaction
+	// work 是組裝中的記憶體帳本：修改依序放進它的輸入，重放再算出結果。
+	work := l.clone()
+	check := func() usable { return usable{Settings: set, rates: rates, openings: work.openingOf} }
+	var steps []step
 	// added 是目前為止新增的交易數。同一次送出的新交易，建立時間依修改的順序各晚 1 秒：
 	// 換匯成本同一天依建立時間排序，一起送出的新交易（例如離線時先換匯再付款）才照記的順序算，之後讀回重算時也一樣。
 	added := 0
 	for _, c := range in.Changes {
 		var err error
-		var writeAudit func()
 		switch c := c.(type) {
 		case NewTransaction:
-			var b built
 			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
 			added++
-			if b, writeAudit, err = addTransaction(&commit, c, use(), audit{reasonNew, in.Actor, stamp}, created); err == nil {
+			var b built
+			if b, err = checkNew(c, check()); err == nil {
+				work.txs[c.TxID] = StoredTransaction{TransactionRow: b.row(c.TxID, created, created)}
+				steps = append(steps, step{op: opNew, id: c.TxID, created: created})
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
 		case EditTransaction:
 			before := l.txs[c.TxID]
-			befores = append(befores, before)
-			writeAudit, err = editTransaction(&commit, before, c.Entry, use(), audit{reasonEdit, in.Actor, stamp})
+			var b built
+			var old Entry
+			if b, old, err = checkEdit(before, c.Entry, check()); err == nil {
+				work.txs[c.TxID] = StoredTransaction{TransactionRow: b.row(c.TxID, before.CreatedAt, stamp), Version: before.Version}
+				steps = append(steps, step{op: opEdit, id: c.TxID, before: before, old: old})
+			}
 		case DeleteTransaction:
 			before := l.txs[c.TxID]
-			befores = append(befores, before)
-			writeAudit, err = deleteTransaction(&commit, before, audit{reasonDelete, in.Actor, stamp})
+			if err = checkDelete(before); err == nil {
+				row := before.TransactionRow
+				row.UpdatedAt, row.DeletedAt = stamp, &stamp
+				work.txs[c.TxID] = StoredTransaction{TransactionRow: row, Version: before.Version, Postings: before.Postings}
+				steps = append(steps, step{op: opDelete, id: c.TxID, before: before})
+			}
 		case FillEstimate:
 			before := l.txs[c.TxID]
-			if err = checkNotDeleted(before); err != nil {
-				break
-			}
-			switch fillEstimate(&commit, before, set.PaymentAccounts, rates, audit{reasonFill, in.Actor, stamp}) {
-			case filledOnHomeAccount:
-				befores = append(befores, before)
-			case leftToFxPass:
-				fxFills = append(fxFills, before)
+			if err = checkNotDeleted(before); err == nil {
+				steps = append(steps, step{op: opFill, id: c.TxID, before: before})
 			}
 		default:
 			err = settingsChanges.apply(c)
@@ -187,27 +190,183 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 		if err != nil {
 			return Commit{}, err
 		}
-		if writeAudit != nil {
-			audits = append(audits, writeAudit)
-		}
 	}
 	commit.Rows.Merchants = settingsChanges.merchantRows()
-	fx := fxPass{commit: &commit, need: need, settings: set, ledger: l, rates: rates, audit: audit{reasonFxCost, in.Actor, stamp}, fills: map[string]bool{}}
-	for _, f := range fxFills {
-		fx.fills[f.ID] = true
-	}
-	cascades, err := fx.run(append(slices.Clone(befores), fxFills...))
+	results, err := work.replayChanges(l, steps, set, rates)
 	if err != nil {
 		return Commit{}, err
 	}
-	for _, writeAudit := range audits {
-		writeAudit()
+	result := map[string]built{}
+	for _, r := range results {
+		result[r.id] = r.b
 	}
-	for _, c := range cascades {
-		fx.add(c)
+	a := func(reason string) audit { return audit{reason, in.Actor, stamp} }
+	sent := map[string]bool{}
+	for _, s := range steps {
+		sent[s.id] = true
+		b := result[s.id]
+		switch s.op {
+		case opNew:
+			// 差額為 0 的現金盤點不記。
+			if b.empty {
+				continue
+			}
+			commit.Targets = append(commit.Targets, Target{TxID: s.id, Version: nil})
+			commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(s.id, s.created, s.created))
+			commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(s.id)...)
+			commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(s.id, nil, b.finalSnapshot(commit, s.id), a(reasonNew))...)
+		case opEdit:
+			// 重算出的差額是 0 時，這筆盤點沒有意義，直接刪除（GLOSSARY「現金盤點」）。
+			if b.empty {
+				deleteInto(&commit, s.before, a(reasonDelete))
+				continue
+			}
+			old, err := s.before.snapshot(s.old, set.PaymentAccounts)
+			if err != nil {
+				return Commit{}, err
+			}
+			commit.Targets = append(commit.Targets, targetOf(s.before))
+			commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(s.id, s.before.CreatedAt, stamp))
+			// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
+			commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(s.id)...)
+			commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(s.id, old, b.finalSnapshot(commit, s.id), a(reasonEdit))...)
+		case opDelete:
+			deleteInto(&commit, s.before, a(reasonDelete))
+		case opFill:
+			addRevalued(&commit, s.before, b, a(reasonFill))
+		}
 	}
-	markPendingFill(&commit)
+	// 連帶交易：重放採用、不是這次修改的交易中，結果和原本不同的，依重放的順序。
+	for _, r := range results {
+		if !sent[r.id] {
+			addRevalued(&commit, l.txs[r.id], r.b, a(reasonFxCost))
+		}
+	}
 	return commit, nil
+}
+
+// stepOp 是交易的修改的種類。
+type stepOp int
+
+const (
+	opNew stepOp = iota
+	opEdit
+	opDelete
+	opFill
+)
+
+// step 是組裝中 1 個交易的修改，依修改的順序：重放後依它組出送出的內容。
+type step struct {
+	op stepOp
+	id string
+	// created 是新增的交易的建立時間。
+	created string
+	// before 是修改、刪除、補算的交易在記憶體帳本中的內容，old 是修改的交易原本的內容（解碼出的）。
+	before StoredTransaction
+	old    Entry
+}
+
+// replayChanges 是組裝的第 2 步：重放目標交易送出前和送出後碰到的幣別和現金帳戶，回傳採用的結果（依重放的順序）。
+// w 是放進修改後的記憶體帳本，l 是原本的。範圍內的幣別或帳戶在記憶體帳本中不完整時回傳 *MissingError（第 2 輪）。
+// 重放的交易是範圍內的全部交易，和目標交易、補算的交易。不依賴狀態的交易只在自己是目標交易時採用（見 walk）。
+func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates) ([]walked, error) {
+	accounts := map[string]PaymentAccount{}
+	for _, a := range set.PaymentAccounts {
+		accounts[a.ID] = a
+	}
+	sc := &scope{currencies: map[string]bool{}, accounts: map[string]bool{}}
+	touch := func(e Entry) {
+		for _, id := range accountsOf(e) {
+			a := accounts[id]
+			if a.Currency != "" && a.Currency != HomeCurrency {
+				sc.currencies[a.Currency] = true
+			}
+			if a.IsCash {
+				sc.accounts[id] = true
+			}
+		}
+	}
+	adopt, target := map[string]bool{}, map[string]bool{}
+	for _, s := range steps {
+		if s.op != opNew {
+			old := s.old
+			if old == nil {
+				var err error
+				if old, err = Decode(s.before); err != nil {
+					return nil, err
+				}
+			}
+			touch(old)
+		}
+		if s.op == opNew || s.op == opEdit {
+			e, err := Decode(w.txs[s.id])
+			if err != nil {
+				return nil, err
+			}
+			touch(e)
+			target[s.id] = true
+		}
+		if s.op != opDelete {
+			adopt[s.id] = true
+		}
+	}
+	need := &missing{}
+	for c := range sc.currencies {
+		if !l.currencies[c] {
+			need.currency(c)
+		}
+	}
+	for a := range sc.accounts {
+		if !l.accounts[a] {
+			need.account(a)
+		}
+	}
+	if err := need.err(); err != nil {
+		return nil, err
+	}
+	entries := map[string]Entry{}
+	var txs []replayTx
+	for _, t := range w.live() {
+		e, err := Decode(t)
+		if err != nil {
+			return nil, err
+		}
+		entries[t.ID] = e
+		if !adopt[t.ID] && !sc.touches(e, accounts) {
+			continue
+		}
+		tx := replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID]}
+		if _, ok := e.(CashCount); ok && !target[t.ID] {
+			d := storedDifference(t)
+			tx.difference = &d
+		}
+		txs = append(txs, tx)
+	}
+	return walk(txs, set, rates, openingsOf(entries), sc)
+}
+
+// touches：內容 e 記在範圍內的幣別的外幣帳戶上，或範圍內的現金帳戶上。
+func (s *scope) touches(e Entry, accounts map[string]PaymentAccount) bool {
+	for _, id := range accountsOf(e) {
+		if a := accounts[id]; s.currencies[a.Currency] || s.accounts[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// addRevalued 把重放後結果變了的交易（連帶交易、補算的交易）放進送出：它不是目標交易，Worker 不改它的版本。
+// 交易列照讀到的內容，只換「待補算」：Worker 對它只寫輸入和「待補算」。分錄整組換成重放的。結果沒變時不送。
+func addRevalued(commit *Commit, before StoredTransaction, b built, a audit) {
+	after := b.stored(before.ID, before.CreatedAt, before.UpdatedAt, before.Version)
+	if sameResult(before, after) {
+		return
+	}
+	row := before.TransactionRow
+	row.PendingFill = after.PendingFill
+	commit.Rows.Transactions = append(commit.Rows.Transactions, row)
+	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
+	commit.Rows.AuditLog = append(commit.Rows.AuditLog, revaluedAudit(before, after, a)...)
 }
 
 // targetID 是修改、刪除或補算的交易的 id，和它是不是要有排入時看到的版本。新增和設定的修改回傳空字串。
@@ -276,84 +435,56 @@ func (l Ledger) checkTargets(changes []Change) error {
 	return nil
 }
 
-// addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 Assemble 的 audits）。
-// created 是它的建立時間，也是修改時間。
-func addTransaction(commit *Commit, c NewTransaction, u usable, a audit, created string) (built, func(), error) {
+// checkNew 檢查新增的交易，回傳它檢查時的結果：交易列的輸入和欄位。分錄由重放算出。
+func checkNew(c NewTransaction, u usable) (built, error) {
 	if o, ok := c.Entry.(OpeningBalance); ok && c.TxID != OpeningTxID(o.PaymentAccountID) {
-		return built{}, nil, fmt.Errorf("期初餘額的 TxID 要是 OpeningTxID(%q)，收到 %s", o.PaymentAccountID, c.TxID)
+		return built{}, fmt.Errorf("期初餘額的 TxID 要是 OpeningTxID(%q)，收到 %s", o.PaymentAccountID, c.TxID)
 	}
-	b, err := build(c.Entry, u)
-	if err != nil {
-		return built{}, nil, err
-	}
-	// 差額為 0 的現金盤點不記。
-	if b.empty {
-		return b, nil, nil
-	}
-	commit.Targets = append(commit.Targets, Target{TxID: c.TxID, Version: nil})
-	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(c.TxID, created, created))
-	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(c.TxID)...)
-	return b, func() {
-		commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(c.TxID, nil, b.finalSnapshot(*commit, c.TxID), a)...)
-	}, nil
+	return build(c.Entry, u)
 }
 
-// editTransaction 把 before（記憶體帳本中的目標交易）改成 entry 的內容。
-func editTransaction(commit *Commit, before StoredTransaction, entry Entry, u usable, a audit) (func(), error) {
+// checkEdit 檢查把 before（記憶體帳本中的目標交易）改成 entry 的內容，回傳檢查時的結果和 before 原本的內容。
+func checkEdit(before StoredTransaction, entry Entry, u usable) (built, Entry, error) {
 	if err := checkNotDeleted(before); err != nil {
-		return nil, err
+		return built{}, nil, err
 	}
 	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
 	if err := checkKindKept(Kind(before.Kind), entry); err != nil {
-		return nil, err
+		return built{}, nil, err
 	}
 	// 原本的內容只從輸入解碼，不從分錄反推。
-	oldEntry, err := Decode(before)
+	old, err := Decode(before)
 	if err != nil {
-		return nil, err
+		return built{}, nil, err
 	}
-	if err := checkAccountKept(before.ID, oldEntry, entry); err != nil {
-		return nil, err
+	if err := checkAccountKept(before.ID, old, entry); err != nil {
+		return built{}, nil, err
 	}
-	u.kept, u.editing = keptOf(oldEntry), before.ID
+	u.kept = keptOf(old)
 	b, err := build(entry, u)
-	if err != nil {
-		return nil, err
-	}
-	// 重算出的差額是 0 時，這筆盤點沒有意義，直接刪除（GLOSSARY「現金盤點」）。
-	if b.empty {
-		return deleteTransaction(commit, before, audit{reasonDelete, a.actor, a.at})
-	}
-	old, err := before.snapshot(oldEntry, u.PaymentAccounts)
-	if err != nil {
-		return nil, err
-	}
-	commit.Targets = append(commit.Targets, targetOf(before))
-	commit.Rows.Transactions = append(commit.Rows.Transactions, b.row(before.ID, before.CreatedAt, a.at))
-	// 分錄依交易整組取代：送出新的一組，Worker 刪掉舊的。
-	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
-	return func() {
-		commit.Rows.AuditLog = append(commit.Rows.AuditLog, auditChanges(before.ID, old, b.finalSnapshot(*commit, before.ID), a)...)
-	}, nil
+	return b, old, err
 }
 
-// deleteTransaction 軟刪除一筆交易：交易列照舊，只填 deleted_at。分錄不送，留在 D1，讀取時依 deleted_at 排除。
-func deleteTransaction(commit *Commit, before StoredTransaction, a audit) (func(), error) {
+// checkDelete 檢查刪除 before：已刪除的交易和期初餘額不能刪除。
+func checkDelete(before StoredTransaction) error {
 	if err := checkNotDeleted(before); err != nil {
-		return nil, err
+		return err
 	}
 	if Kind(before.Kind) == KindOpeningBalance {
-		return nil, inputError(CodeNotDeletable, "期初餘額不能刪除，要歸零時把金額改成 0")
+		return inputError(CodeNotDeletable, "期初餘額不能刪除，要歸零時把金額改成 0")
 	}
+	return nil
+}
+
+// deleteInto 把軟刪除 before 放進送出：交易列照舊，只填 deleted_at。分錄不送，留在 D1，讀取時依 deleted_at 排除。
+func deleteInto(commit *Commit, before StoredTransaction, a audit) {
 	commit.Targets = append(commit.Targets, targetOf(before))
 	row := before.TransactionRow
 	row.UpdatedAt, row.DeletedAt = a.at, &a.at
 	commit.Rows.Transactions = append(commit.Rows.Transactions, row)
 	// 刪除只記一列：deletedAt 從沒有值變成刪除的時間。
 	deletedAt := jsonOf(a.at)
-	return func() {
-		commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "deletedAt", nil, &deletedAt))
-	}, nil
+	commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "deletedAt", nil, &deletedAt))
 }
 
 // checkNotDeleted 擋下已刪除的交易：已刪除的交易不能再修改或刪除。
@@ -379,24 +510,35 @@ func optional(s string) *string {
 
 // keptOf 是交易原本（old 是它解碼出的內容）選的付款帳戶和子類別。
 func keptOf(old Entry) map[string]bool {
-	var ids []string
+	ids := accountsOf(old)
 	switch e := old.(type) {
 	case Expense:
-		ids = []string{e.PaymentAccountID, e.SubcategoryID}
+		ids = append(ids, e.SubcategoryID)
 	case Income:
-		ids = []string{e.PaymentAccountID, e.SubcategoryID}
-	case Transfer:
-		ids = []string{e.FromAccountID, e.ToAccountID}
-	case CashCount:
-		ids = []string{e.PaymentAccountID}
-	case OpeningBalance:
-		ids = []string{e.PaymentAccountID}
+		ids = append(ids, e.SubcategoryID)
 	}
 	kept := map[string]bool{}
 	for _, id := range ids {
 		kept[id] = true
 	}
 	return kept
+}
+
+// accountsOf 是內容 e 記在上面的付款帳戶。
+func accountsOf(e Entry) []string {
+	switch e := e.(type) {
+	case Expense:
+		return []string{e.PaymentAccountID}
+	case Income:
+		return []string{e.PaymentAccountID}
+	case Transfer:
+		return []string{e.FromAccountID, e.ToAccountID}
+	case CashCount:
+		return []string{e.PaymentAccountID}
+	case OpeningBalance:
+		return []string{e.PaymentAccountID}
+	}
+	return nil
 }
 
 // checkKindKept 擋下種類互改：支出和收入可以互改，轉帳、現金盤點、期初餘額只能改成同一種。
