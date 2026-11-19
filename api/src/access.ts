@@ -31,6 +31,7 @@ export function jwtVerifier(keysFor: (issuer: string) => JWTVerifyGetKey): Acces
     const token = request.headers.get("Cf-Access-Jwt-Assertion");
     if (!token) throw new ApiError(401, "UNAUTHENTICATED", "請先登入");
     let email: unknown;
+    let commonName: unknown;
     try {
       const { payload } = await jwtVerify(token, keysFor(config.issuer), {
         issuer: config.issuer,
@@ -38,12 +39,20 @@ export function jwtVerifier(keysFor: (issuer: string) => JWTVerifyGetKey): Acces
         algorithms: ["RS256"],
       });
       email = payload.email;
+      commonName = payload.common_name;
     } catch (err) {
       // 抓不到公鑰之類的錯誤不是使用者的問題，交給 onError 回 500。
       if (err instanceof errors.JOSEError && !(err instanceof errors.JWKSTimeout)) {
         throw new ApiError(401, "INVALID_ACCESS_TOKEN", "登入已失效，請重新登入");
       }
       throw err;
+    }
+    // service token 的 JWT 沒有 email，common_name 是它的 Client ID（#208）。只有設定了 ACCESS_SERVICE_CLIENT_ID 的環境
+    // （kuramai-test）收這條路徑：重設指令用它送出種子資料。
+    if (email === undefined) {
+      const clientId = env.ACCESS_SERVICE_CLIENT_ID?.trim();
+      if (!clientId || commonName !== clientId) throw new ApiError(403, "FORBIDDEN", "這個帳號不能使用");
+      return;
     }
     if (typeof email !== "string" || !config.allowedEmails.has(email.toLowerCase())) {
       throw new ApiError(403, "FORBIDDEN", "這個帳號不能使用");
