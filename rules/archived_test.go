@@ -55,5 +55,3 @@ func TestEditedTransactionMayKeepItsArchivedSubcategoryAndPaymentAccount(t *test
 	dinner.Amount = 350
 	send(t, l, rules.EditTransaction{TxID: "dinner", Entry: dinner, SeenVersion: 1})
 }
-
-func ptr[T any](v T) *T { return &v }
