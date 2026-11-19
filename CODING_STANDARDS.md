@@ -6,7 +6,7 @@
 
 - **Pure**: the package code reads no clock (`time.Now`), network, files, database or environment. Today's date, rates and history arrive as arguments (ADR-0008), so the result depends only on the input. Tests reading `api-examples/` are fine: that I/O is the test's.
 - **Identifiers use the current `GLOSSARY.md` terms**: 主類別 `Category`, 子類別 `Subcategory`, 店家 `Merchant`, 開帳日 `OpeningDate`, 分錄 `Posting`, 付款帳戶 `PaymentAccount`. The old TS names (`group` for 大類, `category` for 小類, 切換日) stay in the old code.
-- **The commit shape follows its example**: a PR that changes the shape of `AssembleCommit` output updates `api-examples/commit-request.json` too.
+- **The commit shape follows its example**: a PR that changes the shape of `Ledger.Assemble` output updates `api-examples/commit-request.json` too.
 
 ## New Worker (`api/`)
 
