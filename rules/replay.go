@@ -174,10 +174,7 @@ func walk(txs []replayTx, s Settings, rates Rates, openings map[string]string, s
 		}
 		return a.ID < b.ID
 	})
-	accounts := map[string]PaymentAccount{}
-	for _, a := range s.PaymentAccounts {
-		accounts[a.ID] = a
-	}
+	accounts := accountsByID(s)
 	state := newWalkState(openings)
 	var out []walked
 	for _, tx := range txs {
@@ -338,4 +335,13 @@ func samePtr[T comparable](a, b *T) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+// accountsByID 是設定 s 的付款帳戶，依 id。
+func accountsByID(s Settings) map[string]PaymentAccount {
+	out := map[string]PaymentAccount{}
+	for _, a := range s.PaymentAccounts {
+		out[a.ID] = a
+	}
+	return out
 }
