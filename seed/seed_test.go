@@ -53,9 +53,9 @@ func merged(reqs []seed.Request) rows {
 		}
 		for _, tx := range req.Rows.Transactions {
 			r.transactions[tx.ID] = tx
-			// 刪除不送分錄：分錄留著，讀取時依 deleted_at 排除。
-			if ps, ok := sent[tx.ID]; ok {
-				r.postings[tx.ID] = ps
+			// 沒有刪除的交易列，分錄整組取代（差額是 0 的現金盤點沒有分錄）。刪除不送分錄：分錄留著，讀取時依 deleted_at 排除。
+			if tx.DeletedAt == nil {
+				r.postings[tx.ID] = sent[tx.ID]
 			}
 		}
 		r.categories = append(r.categories, req.Rows.Categories...)
@@ -170,7 +170,7 @@ func TestSeedHasHundredsOfTransactionsUpToToday(t *testing.T) {
 func TestSeedCoversEveryKindOfData(t *testing.T) {
 	reqs := build(t)
 	r := merged(reqs)
-	var foreign, exchange, estimate, pending, transfer, merchant, archivedUsed, edited, deleted, cascaded bool
+	var foreign, exchange, estimate, pending, transfer, merchant, archivedUsed, edited, deleted, cascaded, recounted bool
 	for _, tx := range r.transactions {
 		if tx.MerchantID != nil {
 			merchant = true
@@ -192,6 +192,9 @@ func TestSeedCoversEveryKindOfData(t *testing.T) {
 		for _, tx := range req.Rows.Transactions {
 			if !targets[tx.ID] {
 				cascaded = true
+				if tx.Kind == string(rules.KindCashCount) {
+					recounted = true
+				}
 			}
 		}
 	}
@@ -230,7 +233,7 @@ func TestSeedCoversEveryKindOfData(t *testing.T) {
 	covered := map[string]bool{
 		"外幣": foreign, "兌換": exchange, "依市場匯率估算": estimate, "還沒有匯率的估算金額": pending,
 		"轉帳": transfer, "店家": merchant && r.merchants > 0, "封存的主類別底下有交易": archivedUsed,
-		"修改": edited, "刪除": deleted, "連帶交易": cascaded,
+		"修改": edited, "刪除": deleted, "連帶交易": cascaded, "補記後差額重算的現金盤點": recounted,
 	}
 	// 每一項是一條規則：種子資料有這種資料。
 	for what, ok := range covered {
