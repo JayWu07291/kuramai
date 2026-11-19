@@ -146,6 +146,23 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 				current = append(current, sentEntry{id, entry})
 				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry})
 			}
+			// 現金盤點：盤點月的下個月第 1 週，盤點盤點月最後一天的錢包；第 2 週補記盤點日之前忘了記的現金支出，
+			// 盤點成為連帶交易，差額跟著重算（GLOSSARY「現金盤點」）。
+			if month == countMonth+1 {
+				countDate := monthStart.AddDate(0, 0, -1).Format(time.DateOnly)
+				switch w {
+				case 0:
+					count, err := s.cashCount(countDate)
+					if err != nil {
+						return nil, err
+					}
+					changes = append(changes, count)
+				case 1:
+					forgot := g.twd("補記：夜市小吃", "late-night", "", cash, rules.MethodCash, 180)
+					forgot.Date = monthStart.AddDate(0, -1, 15).Format(time.DateOnly)
+					changes = append(changes, rules.NewTransaction{TxID: g.uuid(), Entry: forgot})
+				}
+			}
 			if w == 0 {
 				changes = append(changes, corrections(previous)...)
 				// 日本旅行的下個月補記一筆出發前就做的兌換：交易日比旅行中的日圓支出早，換匯成本改變，
@@ -202,6 +219,21 @@ func corrections(previous []sentEntry) []rules.Change {
 		}
 	}
 	return out
+}
+
+// countMonth 是做現金盤點的月份（第 2 個月）。盤點在下個月送出，所以它要比最後一個月早。
+const countMonth = 1
+
+// cashCount 是盤點現金帳戶在 date 當天結束時的錢包：實際金額是帳上餘額捨去到百元，少的零錢記成未記錄的現金支出。
+// 帳上餘額讀記憶體帳本：盤點日之前的交易都已經送出。
+func (s *sender) cashCount(date string) (rules.Change, error) {
+	book, err := s.ledger.BookBalance(cash.ID, date, "")
+	if err != nil {
+		return nil, err
+	}
+	return rules.NewTransaction{TxID: s.g.uuid(), Entry: rules.CashCount{
+		Date: date, PaymentAccountID: cash.ID, ActualAmount: max(0, book-book%100),
+	}}, nil
 }
 
 // maxReads 是一個送出最多補讀幾輪：每輪補上這一輪缺少的全部項目，正常 2 輪內就夠。
