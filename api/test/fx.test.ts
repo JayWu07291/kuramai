@@ -51,6 +51,22 @@ describe("連帶交易", () => {
     expect(transactions.find((t: { id: string }) => t.id === RAMEN)).toMatchObject({ item: "拉麵", version: 1 });
   });
 
+  it("連帶交易只改輸入的 JSON 和待補算：版本、updated_at 和其他欄位不變", async () => {
+    expect((await postJson("/commit", fxRequest)).status).toBe(200);
+    const before = (await read("/transactions?month=2026-11")).transactions.find((t: { id: string }) => t.id === RAMEN);
+    const input = { ...fxRequest.rows.transactions[0].input, note: "連帶交易寫入的輸入" };
+    const body = cascadeWith((b) => {
+      const row = b.rows.transactions[1];
+      row.input = input as never;
+      row.pending_fill = true;
+      row.updated_at = "2027-01-01T00:00:00Z";
+      row.item = "被改掉的拉麵";
+    });
+    expect((await postJson("/commit", body)).status).toBe(200);
+    const after = (await read("/transactions?month=2026-11")).transactions.find((t: { id: string }) => t.id === RAMEN);
+    expect(after).toMatchObject({ input, pending_fill: true, version: before.version, updated_at: before.updated_at, item: before.item });
+  });
+
   it("連帶交易不存在時回 400，D1 沒有寫入", async () => {
     expect((await postJson("/commit", fxRequest)).status).toBe(200);
     const ghost = crypto.randomUUID();
