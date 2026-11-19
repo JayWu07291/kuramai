@@ -124,3 +124,17 @@ describe("GET /api/fx-transactions", () => {
     }
   });
 });
+
+describe("fx_rate", () => {
+  // fx_rate 是 × 10^8 的整數，D1 沿用 REAL 欄位存它（#211）。讀回時 JSON 不能變成 29000000.0 之類的小數。
+  it("讀回的 fx_rate 是整數，JSON 中沒有小數點", async () => {
+    await sendExamples();
+    const res = await api("/transactions?month=2026-11");
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const rates = [...text.matchAll(/"fx_rate":([^,}]+)/g)].map((m) => m[1]);
+    expect(rates.filter((r) => r !== "null").length).toBeGreaterThan(0);
+    for (const r of rates) expect(r).toMatch(/^(null|\d+)$/);
+    expect(text).toContain('"fx_rate":29000000');
+  });
+});
