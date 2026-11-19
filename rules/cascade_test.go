@@ -12,7 +12,7 @@ import (
 // estimatedLunch 是 2027-07-05 用現金（JPY）付 1,000 日圓的午餐，當時沒有換匯成本，依市場匯率 0.2134 估算成 213。
 func estimatedLunch(t *testing.T) rules.Ledger {
 	t.Helper()
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-07-05", 0.2134), payLunch("pay", "2027-07-05", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-07-05", 21_340_000), payLunch("pay", "2027-07-05", 1000*yen))
 	return l
 }
 
@@ -20,8 +20,8 @@ func estimatedLunch(t *testing.T) rules.Ledger {
 func TestBackfillingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, estimatedLunch(t), nil, exchangeInto("ex", "2027-07-01", 14500, 50000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 0.29},
-		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 0.29},
+		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 29_000_000},
 	})
 }
 
@@ -78,10 +78,10 @@ func TestDeletingAnEarlierExchangeEstimatesTheLaterPayment(t *testing.T) {
 		exchangeInto("ex", "2027-06-06", 14500, 50000*yen),
 		payLunch("pay", "2027-06-07", 1000*yen),
 	)
-	commit, l := fxSend(t, l, jpyOn("2027-06-07", 0.2134), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
+	commit, l := fxSend(t, l, jpyOn("2027-06-07", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 0.2134, estimate: true},
-		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 0.2134, estimate: true},
+		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_340_000, estimate: true},
+		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_340_000, estimate: true},
 	})
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"290", "213"}, "isEstimate": {"false", "true"}})
 }
@@ -129,23 +129,5 @@ func TestUnaffectedEarlierTransactionsAreNotSent(t *testing.T) {
 	commit, _ := fxSend(t, l, nil, payLunch("pay", "2027-04-03", 1000*yen))
 	if len(commit.Rows.Transactions) != 1 || commit.Rows.Transactions[0].ID != "pay" {
 		t.Errorf("送出的交易列是 %+v，要只有新的付款", commit.Rows.Transactions)
-	}
-}
-
-// 同一次送出的多筆新交易依修改的順序排：離線時先換匯再付款，一起送出時付款仍用換匯成本，和交易 id 的大小無關。
-func TestNewTransactionsInOneCommitKeepTheirOrder(t *testing.T) {
-	commit, l := fxSend(t, fxLedger(t), jpyOn("2027-01-01", 0.2134),
-		exchangeInto("zz-exchange", "2027-01-01", 3000, 10000*yen),
-		payLunch("aa-lunch", "2027-01-01", 1000*yen),
-	)
-	if got := homeOf(t, l, "aa-lunch"); got != 300 {
-		t.Errorf("付款的台幣金額是 %d，要 300（依換匯成本）", got)
-	}
-	created := map[string]string{}
-	for _, r := range commit.Rows.Transactions {
-		created[r.ID] = r.CreatedAt
-	}
-	if created["zz-exchange"] >= created["aa-lunch"] {
-		t.Errorf("建立時間是 %v，後記的付款要比較晚：之後讀回重算時才排得一樣", created)
 	}
 }

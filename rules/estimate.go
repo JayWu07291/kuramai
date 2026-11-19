@@ -46,7 +46,7 @@ func (p PostingRow) pending() bool {
 // 那個匯率就是它交易日的市場匯率。呼叫方沒有帶那一天的匯率時沿用它，呼叫方帶的優先。
 // 補算只帶那一筆交易日的匯率；沒有這一步，換匯成本重算會把同幣別其他已經估算的交易改回 0，修改已經補算的估算（例如只改備註）也會回到還沒補算。
 func withStoredRates(rates Rates, l Ledger) Rates {
-	market := map[string]map[string]float64{}
+	market := map[string]map[string]int64{}
 	for currency, byDate := range rates.Market {
 		market[currency] = maps.Clone(byDate)
 	}
@@ -57,7 +57,7 @@ func withStoredRates(rates Rates, l Ledger) Rates {
 					continue
 				}
 				if market[*p.OrigCurrency] == nil {
-					market[*p.OrigCurrency] = map[string]float64{}
+					market[*p.OrigCurrency] = map[string]int64{}
 				}
 				if _, ok := market[*p.OrigCurrency][t.Date]; !ok {
 					market[*p.OrigCurrency][t.Date] = *p.FxRate

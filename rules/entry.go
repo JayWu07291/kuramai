@@ -149,7 +149,18 @@ func (b built) postingsOf(txID string) []PostingRow {
 
 // build 檢查交易內容合不合規則，並算出結果。不合規則時回傳 *InputError。
 // u.kept 是修改時交易原本記在上面的付款帳戶和子類別：它們封存了也可以留著，封存的帳戶和子類別上的舊交易才改得了。新增時是 nil。
+// 任何一部分待補算時，整筆的 fx_rate 是 null。
 func build(e Entry, u usable) (built, error) {
+	b, err := buildEntry(e, u)
+	if err == nil && pendingOf(b.postings) {
+		for i := range b.postings {
+			b.postings[i].FxRate = nil
+		}
+	}
+	return b, err
+}
+
+func buildEntry(e Entry, u usable) (built, error) {
 	switch e := e.(type) {
 	case Expense:
 		return buildExpense(e, u)
@@ -283,7 +294,8 @@ func atMarketRate(currency, date string, postings []PostingRow, rates Rates) []P
 		orig := p.Amount
 		p.Amount, p.OrigCurrency, p.OrigAmount, p.IsEstimate = 0, &currency, &orig, true
 		if ok {
-			p.Amount, p.FxRate = estimate(orig, rate), &rate
+			// 過渡做法：fx_rate 是市場匯率本身，見 valuedAt。
+			p.Amount, p.FxRate = scaled(orig, rate, estimateDivisor), &rate
 		}
 	}
 	return postings
@@ -318,9 +330,8 @@ func buildExpense(e Expense, h usable) (built, error) {
 		postings = atMarketRate(e.Currency, e.Date, postings, h.rates)
 	case ModePaid:
 		// GLOSSARY「電子支付」：照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣；只有子類別那邊記原幣金額。
-		rate := rateOf(e.HomeAmount, e.Amount)
 		postings = []PostingRow{
-			{SubcategoryID: &e.SubcategoryID, Amount: e.HomeAmount, OrigCurrency: &e.Currency, OrigAmount: &e.Amount, FxRate: &rate},
+			{SubcategoryID: &e.SubcategoryID, Amount: e.HomeAmount, OrigCurrency: &e.Currency, OrigAmount: &e.Amount, FxRate: rateOf(e.HomeAmount, e.Amount)},
 			{PaymentAccountID: &e.PaymentAccountID, Amount: -e.HomeAmount},
 		}
 	}
@@ -417,8 +428,7 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 		postings = h.valuedPair(from.Currency, e.Date, postings, leg)
 	case rule.Mode == ModeExchange && from.Currency == HomeCurrency:
 		// GLOSSARY「兌換」：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，原幣金額記換到的外幣。這筆是換匯成本的來源。
-		rate := rateOf(e.Amount, e.ToAmount)
-		postings[0].OrigCurrency, postings[0].OrigAmount, postings[0].FxRate = &to.Currency, &e.ToAmount, &rate
+		postings[0].OrigCurrency, postings[0].OrigAmount, postings[0].FxRate = &to.Currency, &e.ToAmount, rateOf(e.Amount, e.ToAmount)
 	case rule.Mode == ModeExchange:
 		// 外幣換回台幣（ADR-0006）：台幣帳戶 +實收台幣，外幣帳戶依換匯成本扣，差額記在系統子類別「匯兌損益」，計入月支出。
 		if _, ok := find(h.Subcategories, func(s Subcategory) bool { return s.ID == FxGainLossID }); !ok {

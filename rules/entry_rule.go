@@ -109,9 +109,11 @@ type EntryAllowed struct {
 	Second *AmountBox
 }
 
-// DecimalsOf 是金額框的小數位：台幣是整數，外幣最多兩位小數。
+// DecimalsOf 是金額框的小數位：台幣、日圓和韓圓沒有小數，其他外幣最多兩位小數。
+// 外幣的儲存仍是百分之一單位：日圓的金額框沒有小數，存的值是 100 的倍數。
 func DecimalsOf(currency string) int {
-	if currency == HomeCurrency {
+	switch currency {
+	case HomeCurrency, "JPY", "KRW":
 		return 0
 	}
 	return 2

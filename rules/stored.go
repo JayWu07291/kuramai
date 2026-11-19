@@ -16,13 +16,13 @@ type StoredTransaction struct {
 
 // StoredPosting 是讀到的一筆分錄，欄位和 PostingRow 相同，只是不帶 tx_id。
 type StoredPosting struct {
-	PaymentAccountID *string  `json:"payment_account_id"`
-	SubcategoryID    *string  `json:"subcategory_id"`
-	Amount           int64    `json:"amount"`
-	OrigCurrency     *string  `json:"orig_currency"`
-	OrigAmount       *int64   `json:"orig_amount"`
-	FxRate           *float64 `json:"fx_rate"`
-	IsEstimate       bool     `json:"is_estimate"`
+	PaymentAccountID *string `json:"payment_account_id"`
+	SubcategoryID    *string `json:"subcategory_id"`
+	Amount           int64   `json:"amount"`
+	OrigCurrency     *string `json:"orig_currency"`
+	OrigAmount       *int64  `json:"orig_amount"`
+	FxRate           *int64  `json:"fx_rate"`
+	IsEstimate       bool    `json:"is_estimate"`
 }
 
 // postingRows 是讀到的分錄，依讀到的順序，帶上 tx_id。
