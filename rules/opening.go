@@ -52,7 +52,7 @@ func buildOpening(e OpeningBalance, u usable) (built, error) {
 	}
 	p := PostingRow{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount}
 	if foreign {
-		// 外幣腳，台幣金額固定（見 fx.go 的 revalue）。原幣是 0 時沒有匯率。
+		// 外幣腳，台幣金額固定，是換匯成本的來源（見 replay.go 的重放）。原幣是 0 時沒有匯率。
 		currency, orig := account.Currency, e.OrigAmount
 		p.OrigCurrency, p.OrigAmount = &currency, &orig
 		if orig != 0 {

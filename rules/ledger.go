@@ -172,14 +172,24 @@ func deref(s *string) string {
 }
 
 // BookBalance 是付款帳戶 accountID 在 date 當天結束時的帳上餘額，APP 用它在送出前顯示差額。
-// 台幣帳戶是台幣金額，外幣帳戶是原幣餘額（百分之一單位）。帳戶有期初餘額時，只算開帳日當天和之後的分錄。
+// 台幣帳戶是台幣金額，外幣帳戶是原幣餘額（百分之一單位）。帳戶有期初餘額時，只算開帳日當天和之後的分錄（ADR-0009）。
 // exclude 是不算進去的交易：修改盤點時是那筆盤點自己，新增時是空字串。
 // 這個帳戶的交易不完整時回傳 *MissingError。
 func (l Ledger) BookBalance(accountID, date, exclude string) (int64, error) {
-	need := &missing{}
-	balance, _ := usable{Settings: l.settings, ledger: l, need: need, editing: exclude}.bookBalance(accountID, date)
-	if err := need.err(); err != nil {
-		return 0, err
+	opening, ok := l.openingOf(accountID)
+	if !ok {
+		return 0, &MissingError{Items: []MissingItem{{Kind: MissingAccount, ID: accountID}}}
+	}
+	var balance int64
+	for _, t := range l.live() {
+		if t.ID == exclude || t.Date > date || t.Date < opening {
+			continue
+		}
+		for _, p := range t.Postings {
+			if p.PaymentAccountID != nil && *p.PaymentAccountID == accountID {
+				balance += p.side()
+			}
+		}
 	}
 	return balance, nil
 }
@@ -191,21 +201,20 @@ type FxPool struct {
 	Cost    int64
 }
 
-// FxCost 是幣別 currency 在 date 當天結束時的池。早於外幣帳戶開帳日的分錄不算（和換匯成本的重算相同）。
+// FxCost 是幣別 currency 在 date 當天結束時的池。早於外幣帳戶開帳日的分錄不算（和重放相同）。
 // 這個幣別的交易不完整時回傳 *MissingError。
 func (l Ledger) FxCost(currency, date string) (FxPool, error) {
 	if !l.currencies[currency] {
 		return FxPool{}, &MissingError{Items: []MissingItem{{Kind: MissingCurrency, ID: currency}}}
 	}
 	currencyOf := l.currencyOf()
-	openings := l.openingDates(nil)
 	var pool FxPool
 	for _, t := range l.live() {
 		if t.Date > date {
 			continue
 		}
 		for _, p := range t.Postings {
-			if p.PaymentAccountID == nil || currencyOf[*p.PaymentAccountID] != currency || t.Date < openings[*p.PaymentAccountID] {
+			if p.PaymentAccountID == nil || currencyOf[*p.PaymentAccountID] != currency || t.Date < l.openingDate(*p.PaymentAccountID) {
 				continue
 			}
 			pool.Balance += sideOf(p.OrigAmount, p.Amount)
@@ -236,44 +245,20 @@ func (l Ledger) live() []StoredTransaction {
 	return out
 }
 
-// onAccount 是帳本中記在付款帳戶 accountID 上、沒有刪除的交易。
-func (l Ledger) onAccount(accountID string) []StoredTransaction {
-	var out []StoredTransaction
-	for _, t := range l.live() {
-		if slices.ContainsFunc(t.Postings, func(p StoredPosting) bool { return p.PaymentAccountID != nil && *p.PaymentAccountID == accountID }) {
-			out = append(out, t)
-		}
+// openingDate 是付款帳戶 accountID 的開帳日：它的期初餘額（OpeningTxID）的交易日。帳本中沒有時是空字串。
+func (l Ledger) openingDate(accountID string) string {
+	if t, ok := l.txs[OpeningTxID(accountID)]; ok && t.DeletedAt == nil {
+		return t.Date
 	}
-	return out
+	return ""
 }
 
-// onCurrency 是帳本中記在 currency 外幣帳戶上、沒有刪除的交易。currencyOf 是付款帳戶 id → 幣別。
-func (l Ledger) onCurrency(currency string, currencyOf map[string]string) []StoredTransaction {
-	var out []StoredTransaction
-	for _, t := range l.live() {
-		if slices.ContainsFunc(t.Postings, func(p StoredPosting) bool {
-			return p.PaymentAccountID != nil && currencyOf[*p.PaymentAccountID] == currency
-		}) {
-			out = append(out, t)
-		}
+// openingOf 是付款帳戶 accountID 的開帳日，和這個帳戶的交易是不是完整的：不完整時不知道開帳日。
+func (l Ledger) openingOf(accountID string) (string, bool) {
+	if !l.accounts[accountID] {
+		return "", false
 	}
-	return out
-}
-
-// openingDates 是帳本中每個付款帳戶的開帳日（期初餘額的交易日）。skip 是不算的交易：組裝時是這次送出的交易。
-func (l Ledger) openingDates(skip map[string]bool) map[string]string {
-	openings := map[string]string{}
-	for _, t := range l.live() {
-		if Kind(t.Kind) != KindOpeningBalance || skip[t.ID] {
-			continue
-		}
-		for _, p := range t.Postings {
-			if p.PaymentAccountID != nil {
-				openings[*p.PaymentAccountID] = t.Date
-			}
-		}
-	}
-	return openings
+	return l.openingDate(accountID), true
 }
 
 // missing 收集組裝中缺少的幣別和帳戶：組裝走完能確定的部分後，一次回報這一輪的全部項目。
