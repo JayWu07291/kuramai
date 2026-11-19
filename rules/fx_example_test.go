@@ -61,6 +61,9 @@ func fxCascadeExample(t *testing.T) rules.CommitInput {
 	if err := json.Unmarshal([]byte(`{
 		"id": "`+fxRamenID+`", "kind": "expense", "date": "2026-11-11", "item": "拉麵", "merchant_id": null, "note": null,
 		"payment_method": "cash", "version": 1, "created_at": "2026-11-11T12:30:00Z", "updated_at": "2026-11-11T12:30:00Z",
+		"input": {"kind": "expense", "date": "2026-11-11", "item": "拉麵", "merchantId": "", "note": "", "subcategoryId": "lunch",
+			"paymentAccountId": "cash-jpy", "paymentMethod": "cash", "amount": 100000, "currency": "JPY", "homeAmount": 0},
+		"pending_fill": false,
 		"postings": [
 			{"payment_account_id": null, "subcategory_id": "lunch", "amount": 213, "orig_currency": "JPY", "orig_amount": 100000, "fx_rate": 0.2134, "is_estimate": true},
 			{"payment_account_id": "cash-jpy", "subcategory_id": null, "amount": -213, "orig_currency": "JPY", "orig_amount": -100000, "fx_rate": 0.2134, "is_estimate": true}

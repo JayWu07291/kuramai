@@ -14,6 +14,20 @@
       "updated_at": "2026-11-12T10:00:00Z",
       "actual_amount": null,
       "deleted_at": "2026-11-12T10:00:00Z",
+      "input": {
+        "kind": "expense",
+        "date": "2026-11-11",
+        "item": "午餐",
+        "merchantId": "",
+        "note": "",
+        "subcategoryId": "lunch",
+        "paymentAccountId": "cash",
+        "paymentMethod": "cash",
+        "amount": 180,
+        "currency": "TWD",
+        "homeAmount": 0
+      },
+      "pending_fill": false,
       "postings": [
         {
           "payment_account_id": null,

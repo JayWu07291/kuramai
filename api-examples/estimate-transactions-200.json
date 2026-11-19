@@ -13,6 +13,20 @@
       "created_at": "2026-11-11T12:30:00Z",
       "updated_at": "2026-11-11T12:30:00Z",
       "actual_amount": null,
+      "input": {
+        "kind": "expense",
+        "date": "2026-11-11",
+        "item": "拉麵",
+        "merchantId": "",
+        "note": "",
+        "subcategoryId": "lunch",
+        "paymentAccountId": "esun",
+        "paymentMethod": "card",
+        "amount": 180000,
+        "currency": "JPY",
+        "homeAmount": 0
+      },
+      "pending_fill": true,
       "postings": [
         {
           "payment_account_id": null,

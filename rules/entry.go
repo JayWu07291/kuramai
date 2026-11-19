@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"strings"
@@ -54,48 +55,48 @@ type Entry interface {
 
 // Expense 是一筆支出的內容。
 type Expense struct {
-	Date string // 交易日，YYYY-MM-DD
+	Date string `json:"date"` // 交易日，YYYY-MM-DD
 	// Item 是空字串時，用子類別名。
-	Item string
+	Item string `json:"item"`
 	// MerchantID 是店家，空字串表示沒有店家。
-	MerchantID       string
-	Note             string // 選填，空字串表示沒填
-	SubcategoryID    string
-	PaymentAccountID string
+	MerchantID       string `json:"merchantId"`
+	Note             string `json:"note"` // 選填，空字串表示沒填
+	SubcategoryID    string `json:"subcategoryId"`
+	PaymentAccountID string `json:"paymentAccountId"`
 	// PaymentMethod 是空字串時，用付款帳戶允許的第一個付款方式（FitMethod）。
-	PaymentMethod PaymentMethod
+	PaymentMethod PaymentMethod `json:"paymentMethod"`
 	// Amount 是原幣金額，正數。台幣是元，外幣是百分之一單位（50,000 日圓是 5,000,000）。
-	Amount   int64
-	Currency string
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
 	// HomeAmount 是從台幣銀行帳戶用電子支付付外幣時，App 顯示的實際台幣金額（GLOSSARY「電子支付」）。其他支出是 0。
-	HomeAmount int64
+	HomeAmount int64 `json:"homeAmount"`
 }
 
 // Income 是一筆收入的內容。收入沒有付款方式。PaymentAccountID 是存入帳戶。
 type Income struct {
-	Date             string
-	Item             string
-	MerchantID       string
-	Note             string
-	SubcategoryID    string
-	PaymentAccountID string
-	Amount           int64
-	Currency         string
+	Date             string `json:"date"`
+	Item             string `json:"item"`
+	MerchantID       string `json:"merchantId"`
+	Note             string `json:"note"`
+	SubcategoryID    string `json:"subcategoryId"`
+	PaymentAccountID string `json:"paymentAccountId"`
+	Amount           int64  `json:"amount"`
+	Currency         string `json:"currency"`
 }
 
 // Transfer 是一筆轉帳的內容：錢在使用者自己的兩個付款帳戶之間移動。沒有子類別、付款方式和幣別：
 // Amount 的幣別是轉出帳戶的幣別。兩個帳戶幣別不同時是兌換（GLOSSARY「兌換」），ToAmount 是換到的金額，
 // 幣別是轉入帳戶的幣別；幣別相同時 ToAmount 是 0。外幣金額是百分之一單位。
 type Transfer struct {
-	Date string
-	Item string
+	Date string `json:"date"`
+	Item string `json:"item"`
 	// MerchantID 一定要是空字串：轉帳和兌換沒有店家。欄位留著，是為了擋下從支出切到轉帳時沒清掉的店家。
-	MerchantID    string
-	Note          string
-	FromAccountID string
-	ToAccountID   string
-	Amount        int64
-	ToAmount      int64
+	MerchantID    string `json:"merchantId"`
+	Note          string `json:"note"`
+	FromAccountID string `json:"fromAccountId"`
+	ToAccountID   string `json:"toAccountId"`
+	Amount        int64  `json:"amount"`
+	ToAmount      int64  `json:"toAmount"`
 }
 
 func (Expense) entry()  {}
@@ -118,6 +119,8 @@ type built struct {
 	method   *PaymentMethod
 	postings []PostingRow
 	snapshot snapshot
+	// input 是交易列的輸入 JSON（見 input.go）。
+	input json.RawMessage
 }
 
 func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
@@ -130,6 +133,7 @@ func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
 		Note:          b.note,
 		PaymentMethod: b.method,
 		ActualAmount:  b.actual,
+		Input:         b.input,
 		CreatedAt:     createdAt,
 		UpdatedAt:     updatedAt,
 	}
@@ -323,6 +327,7 @@ func buildExpense(e Expense, h usable) (built, error) {
 		method:   &method,
 		postings: postings,
 		snapshot: expenseSnapshot(e),
+		input:    encodeInput(KindExpense, e),
 	}, nil
 }
 
@@ -354,6 +359,7 @@ func buildIncome(e Income, h usable) (built, error) {
 		note:     optional(e.Note),
 		postings: postings,
 		snapshot: incomeSnapshot(e),
+		input:    encodeInput(KindIncome, e),
 	}, nil
 }
 
@@ -417,6 +423,7 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 		note:     optional(e.Note),
 		postings: postings,
 		snapshot: transferSnapshot(e),
+		input:    encodeInput(KindTransfer, e),
 	}, nil
 }
 

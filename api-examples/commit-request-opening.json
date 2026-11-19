@@ -20,7 +20,15 @@
         "created_at": "2026-11-01T09:00:00Z",
         "updated_at": "2026-11-01T09:00:00Z",
         "deleted_at": null,
-        "actual_amount": null
+        "actual_amount": null,
+        "input": {
+          "kind": "opening_balance",
+          "date": "2026-11-01",
+          "paymentAccountId": "cash",
+          "amount": 1000,
+          "origAmount": 0
+        },
+        "pending_fill": false
       }
     ],
     "postings": [
