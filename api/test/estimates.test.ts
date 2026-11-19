@@ -56,6 +56,25 @@ describe("GET /api/estimate-transactions", () => {
     expect(await read("/estimate-transactions")).toEqual({ ledgerVersion: 9, transactions: [] });
   });
 
+  it("只照交易列的待補算欄位篩選，不看分錄", async () => {
+    // 分錄是還沒補算的估算，但待補算是 false：不在結果中。
+    const notFlagged = structuredClone(estimateRequest);
+    notFlagged.rows.transactions[0].pending_fill = false;
+    await send(notFlagged);
+    expect(await read("/estimate-transactions")).toEqual({ ledgerVersion: 8, transactions: [] });
+  });
+
+  it("待補算是 true 的交易在結果中", async () => {
+    // 已經有匯率的分錄，但交易列標成待補算：照欄位列出。
+    const flagged = structuredClone(estimateFillRequest);
+    flagged.ledgerVersion = 7;
+    flagged.targets = [{ txId: RAMEN, version: null }] as never;
+    flagged.rows.transactions[0].pending_fill = true;
+    await send(flagged);
+    const { transactions } = await read("/estimate-transactions");
+    expect(transactions.map((t: { id: string }) => t.id)).toEqual([RAMEN]);
+  });
+
   it("台幣交易和已經有匯率的估算不在結果中", async () => {
     const filled = structuredClone(estimateFillRequest);
     filled.ledgerVersion = 7;

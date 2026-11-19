@@ -15,7 +15,9 @@ const SALARY = "5b2e8c41-7d3a-4e9f-b6c0-1a8d2f7e9c53";
 const WITHDRAW = "9a4c1f7e-2b6d-4e8a-8c3f-6d1e0b5a7f92";
 
 /** 一筆新增的台幣交易的送出：交易列和分錄。 */
-function commitOf(tx: { id: string; kind: string; date: string; item: string; payment_method: string | null }, postings: Posting[]) {
+type Tx = { id: string; kind: string; date: string; item: string; payment_method: string | null; input: Record<string, unknown> };
+
+function commitOf(tx: Tx, postings: Posting[]) {
   const stamp = `${tx.date}T09:00:00Z`;
   const full = (p: Posting) => ({ tx_id: tx.id, ...p, orig_currency: null, orig_amount: null, fx_rate: null, is_estimate: false });
   return {
@@ -23,7 +25,9 @@ function commitOf(tx: { id: string; kind: string; date: string; item: string; pa
     ledgerVersion: commitRequest.ledgerVersion,
     targets: [{ txId: tx.id, version: null }],
     rows: {
-      transactions: [{ ...tx, merchant_id: null, note: null, created_at: stamp, updated_at: stamp, deleted_at: null, actual_amount: null }],
+      transactions: [
+        { ...tx, merchant_id: null, note: null, created_at: stamp, updated_at: stamp, deleted_at: null, actual_amount: null, pending_fill: false },
+      ],
       postings: postings.map(full),
       audit_log: [
         { tx_id: tx.id, field: "kind", old_value: null, new_value: JSON.stringify(tx.kind), reason: "新增", actor: "iphone", created_at: stamp },
@@ -35,7 +39,14 @@ function commitOf(tx: { id: string; kind: string; date: string; item: string; pa
 const kinds = [
   {
     name: "收入：存入帳戶 +金額、收入子類別 −金額，沒有付款方式",
-    tx: { id: SALARY, kind: "income", date: "2026-11-05", item: "十月薪資", payment_method: null },
+    tx: {
+      id: SALARY,
+      kind: "income",
+      date: "2026-11-05",
+      item: "十月薪資",
+      payment_method: null,
+      input: { kind: "income", date: "2026-11-05", item: "十月薪資", merchantId: "", note: "", subcategoryId: "salary", paymentAccountId: "esun", amount: 30000, currency: "TWD" },
+    },
     postings: [
       { payment_account_id: "esun", subcategory_id: null, amount: 30000 },
       { payment_account_id: null, subcategory_id: "salary", amount: -30000 },
@@ -43,7 +54,14 @@ const kinds = [
   },
   {
     name: "轉帳：轉入帳戶 +金額、轉出帳戶 −金額，沒有子類別和付款方式",
-    tx: { id: WITHDRAW, kind: "transfer", date: "2026-11-08", item: "ATM 提款", payment_method: null },
+    tx: {
+      id: WITHDRAW,
+      kind: "transfer",
+      date: "2026-11-08",
+      item: "ATM 提款",
+      payment_method: null,
+      input: { kind: "transfer", date: "2026-11-08", item: "ATM 提款", merchantId: "", note: "", fromAccountId: "esun", toAccountId: "cash", amount: 3000, toAmount: 0 },
+    },
     postings: [
       { payment_account_id: "cash", subcategory_id: null, amount: 3000 },
       { payment_account_id: "esun", subcategory_id: null, amount: -3000 },
@@ -67,6 +85,7 @@ describe.each(kinds)("$name", ({ tx, postings }) => {
           created_at: `${tx.date}T09:00:00Z`,
           updated_at: `${tx.date}T09:00:00Z`,
           actual_amount: null,
+          pending_fill: false,
           postings: postings.map((p) => ({ ...p, orig_currency: null, orig_amount: null, fx_rate: null, is_estimate: false })),
         },
       ],

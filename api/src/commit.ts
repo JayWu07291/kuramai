@@ -93,12 +93,13 @@ async function writeRows(db: D1Database, commit: CommitRequest, record: D1Prepar
   // validation.ts 保證每筆目標交易都有交易列。不在 targets 的交易列是連帶交易。
   const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
   const edited = editedTargets(commit);
-  const cascaded = transactions.filter((t) => !versionOf.has(t.id)).map((t) => t.id);
+  const cascadedRows = transactions.filter((t) => !versionOf.has(t.id));
+  const cascaded = cascadedRows.map((t) => t.id);
   const targetRows = transactions.filter((t) => versionOf.has(t.id));
   const statements = [
     guardLedgerVersion(db, commit.ledgerVersion),
     ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
-    // 連帶交易只換分錄：交易列的欄位和版本都不改，只確認它存在、沒有刪除。
+    // 連帶交易：先確認它存在、沒有刪除。交易列只寫連帶交易可寫的欄位（輸入和待補算），其他欄位和版本不改。
     ...cascaded.map((txId) => guardCascaded(db, txId)),
     // 每張資料表依 TABLES 的順序（外鍵）和描述的寫入方式寫入：設定、交易、分錄（依交易整組取代）、稽核紀錄（只新增）。
     // 交易列用哪一個語句由這裡決定。
@@ -110,11 +111,12 @@ async function writeRows(db: D1Database, commit: CommitRequest, record: D1Prepar
               targetRows.filter((r) => versionOf.get(r.id) === null),
             ),
             ...targetRows.filter((r) => versionOf.get(r.id) !== null).map((r) => updateTarget(db, r)),
+            ...cascadedRows.map((r) => updateCascaded(db, r)),
           ]
         : writeStatements(db, t, commit.rows[t.name]),
     ),
     // 分錄寫完後，整月重算受影響的月份：每筆交易送出前和送出後的交易日所在的月份。
-    // 連帶交易的交易列不寫入，它的交易日就是 D1 的交易日，已經在 beforeDates 中。
+    // 連帶交易不改交易日，它的交易日就是 D1 的交易日，已經在 beforeDates 中。
     ...rebuildMonths(db, [...beforeDates, ...targetRows.map((t) => t.date)]),
     ...record,
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
@@ -180,5 +182,8 @@ const guardCascaded = (db: D1Database, txId: string) =>
   db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM transactions WHERE id = ?1 AND deleted_at IS NULL) THEN 1 ELSE ${FAIL} END`).bind(txId);
 
 // 修改或刪除的目標交易覆寫原本那列的每個欄位，版本加 1。刪除是軟刪除：deleted_at 有值，列留著。
-// 連帶交易不寫交易列，版本不變（見 guardCascaded）。
-const updateTarget = (db: D1Database, t: TransactionRow) => updateStatement(db, TRANSACTIONS, "id", t, "version = version + 1");
+// 連帶交易的版本不變（見 updateCascaded）。
+const updateTarget = (db: D1Database, t: TransactionRow) => updateStatement(db, TRANSACTIONS, "id", t, { extraSet: "version = version + 1" });
+
+/** 連帶交易只寫描述標成連帶交易可寫的欄位：輸入和待補算。其他欄位、版本和 updated_at 不變。 */
+const updateCascaded = (db: D1Database, t: TransactionRow) => updateStatement(db, TRANSACTIONS, "id", t, { columns: TRANSACTIONS.cascade });
