@@ -47,9 +47,9 @@ func TestNewTransactionCannotUseSubcategoryOfArchivedCategory(t *testing.T) {
 
 func TestEditedTransactionMayKeepItsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
 	before := rules.StoredTransaction{
-		ID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Kind: "expense", Date: "2026-11-10", Item: "晚餐",
-		PaymentMethod: ptr(rules.MethodCard), Version: 1, CreatedAt: "2026-11-10T12:00:00Z", UpdatedAt: "2026-11-10T12:00:00Z",
-		Postings: []rules.StoredPosting{{SubcategoryID: ptr("dinner"), Amount: 300}, {PaymentAccountID: ptr("esun"), Amount: -300}},
+		TransactionRow: rules.TransactionRow{ID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Kind: "expense", Date: "2026-11-10", Item: "晚餐", PaymentMethod: ptr(rules.MethodCard), CreatedAt: "2026-11-10T12:00:00Z", UpdatedAt: "2026-11-10T12:00:00Z"},
+		Version:        1,
+		Postings:       []rules.StoredPosting{{SubcategoryID: ptr("dinner"), Amount: 300}, {PaymentAccountID: ptr("esun"), Amount: -300}},
 	}
 	h := archivedLedger()
 	h.MonthTransactions["2026-11"] = []rules.StoredTransaction{before}

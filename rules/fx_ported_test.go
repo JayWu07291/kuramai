@@ -16,7 +16,8 @@ func refundOf(date string, orig int64) rules.Income {
 func storedRefund(id, date string, home, orig int64, rate float64, estimate bool) rules.StoredTransaction {
 	sub, account, jpy, out := "salary", "cash-jpy", "JPY", -orig
 	return rules.StoredTransaction{
-		ID: id, Kind: "income", Date: date, Item: "退稅", Version: 1, CreatedAt: createdOn(date), UpdatedAt: createdOn(date),
+		TransactionRow: rules.TransactionRow{ID: id, Kind: "income", Date: date, Item: "退稅", CreatedAt: createdOn(date), UpdatedAt: createdOn(date)},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{PaymentAccountID: &account, Amount: home, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate, IsEstimate: estimate},
 			{SubcategoryID: &sub, Amount: -home, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate, IsEstimate: estimate},

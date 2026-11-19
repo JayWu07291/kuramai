@@ -4,21 +4,11 @@ import "fmt"
 
 // StoredTransaction 是從 Worker 讀到的一筆交易：交易列表的一筆（api-examples/transactions-200.json），
 // 或 409 中目標交易現在的內容（api-examples/commit-409.json，多了 deleted_at）。
+// 交易列的欄位只寫在 TransactionRow：這裡內嵌它，再加上版本和分錄。JSON 的格式不變。
 type StoredTransaction struct {
-	ID            string         `json:"id"`
-	Kind          string         `json:"kind"`
-	Date          string         `json:"date"`
-	Item          string         `json:"item"`
-	MerchantID    *string        `json:"merchant_id"`
-	Note          *string        `json:"note"`
-	PaymentMethod *PaymentMethod `json:"payment_method"`
-	Version       int            `json:"version"`
-	CreatedAt     string         `json:"created_at"`
-	UpdatedAt     string         `json:"updated_at"`
-	DeletedAt     *string        `json:"deleted_at"`
-	// ActualAmount 是現金盤點的實際金額，其他交易是 null。
-	ActualAmount *int64          `json:"actual_amount"`
-	Postings     []StoredPosting `json:"postings"`
+	TransactionRow
+	Version  int             `json:"version"`
+	Postings []StoredPosting `json:"postings"`
 }
 
 // StoredPosting 是讀到的一筆分錄，欄位和 PostingRow 相同，只是不帶 tx_id。
@@ -30,14 +20,6 @@ type StoredPosting struct {
 	OrigAmount       *int64   `json:"orig_amount"`
 	FxRate           *float64 `json:"fx_rate"`
 	IsEstimate       bool     `json:"is_estimate"`
-}
-
-// row 是讀到的內容原樣的交易列（沒有刪除）。
-func (t StoredTransaction) row() TransactionRow {
-	return TransactionRow{
-		ID: t.ID, Kind: t.Kind, Date: t.Date, Item: t.Item, MerchantID: t.MerchantID, Note: t.Note,
-		PaymentMethod: t.PaymentMethod, ActualAmount: t.ActualAmount, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
-	}
 }
 
 // postingRows 是讀到的分錄，依讀到的順序，帶上 tx_id。
