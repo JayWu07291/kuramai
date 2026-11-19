@@ -1,9 +1,11 @@
+import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import commitRequest from "../../api-examples/commit-request.json";
 import fxCascadeRequest from "../../api-examples/commit-request-fx-cascade.json";
 import fxRequest from "../../api-examples/commit-request-fx.json";
 import monthlySummary200 from "../../api-examples/monthly-summary-200.json";
 import { api, errorCode, postJson } from "./helpers";
+import { ALL_MONTHS, rebuildMonthsSql } from "../src/monthly-summary-sql";
 import { resetLedger } from "./ledger";
 import { expectSummaryIsSumOfPostings, summaryOf } from "./summary";
 
@@ -87,6 +89,23 @@ describe("月彙總等於分錄的加總", () => {
     });
     expect(stale.status).toBe(409);
     expect(await (await api("/monthly-summary?month=2026-11")).json()).toEqual(monthlySummary200);
+  });
+});
+
+// 重設指令（scripts/reset-db.ts）載入沒有月彙總的種子資料後，用 ALL_MONTHS 重建全部月份。
+// 這裡直接改 D1 的月彙總：重設不經過送出，送出也寫不出空的月彙總。
+describe("重建全部月份", () => {
+  it("月彙總清空後重建，每個月份等於分錄的加總", async () => {
+    await resetLedger(fxRequest.ledgerVersion);
+    await ok(postJson("/commit", fxRequest));
+    const cascade = structuredClone(fxCascadeRequest);
+    cascade.rows.transactions[0].date = "2026-10-10";
+    await ok(postJson("/commit", cascade));
+    const before = [await summaryOf("2026-10"), await summaryOf("2026-11")];
+    await env.DB.prepare("DELETE FROM monthly_summary").run();
+    await env.DB.batch(rebuildMonthsSql(ALL_MONTHS).map((sql) => env.DB.prepare(sql)));
+    await expectSummaryIsSumOfPostings("2026-10", "2026-11");
+    expect([await summaryOf("2026-10"), await summaryOf("2026-11")]).toEqual(before);
   });
 });
 
