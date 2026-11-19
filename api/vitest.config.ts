@@ -29,6 +29,7 @@ export default defineConfig({
           ACCESS_TEAM_DOMAIN: "kuramai-test.cloudflareaccess.com",
           ACCESS_AUD: "test-aud",
           ACCESS_ALLOWED_EMAILS: "me@example.com",
+          ACCESS_SERVICE_CLIENT_ID: "seed-client.access",
         },
       },
     })),
