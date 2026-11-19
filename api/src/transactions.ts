@@ -134,9 +134,9 @@ export async function readTransactions(db: D1Database, ids: string[]) {
   };
 }
 
-/** 依 id 讀交易的 id：至少 1 個，重複的只留第一個。 */
+/** 依 id 讀交易的 id：至少 1 個，不能是空字串。重複的 id 只回 1 筆。 */
 export function parseTransactionIds(ids: string[]): string[] {
-  const unique = [...new Set(ids.filter((id) => id !== ""))];
-  if (unique.length === 0) throw validationError("id 要至少帶 1 個交易 id，例如 ?id=a&id=b");
+  const unique = [...new Set(ids)];
+  if (unique.length === 0 || unique.includes("")) throw validationError("id 要至少帶 1 個交易 id，例如 ?id=a&id=b");
   return unique;
 }

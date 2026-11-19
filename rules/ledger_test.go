@@ -195,12 +195,16 @@ func TestAssembleRejectsTheSameTransactionTwiceInOneCommit(t *testing.T) {
 func TestApplyingACommitLetsTheNextEditAssembleWithoutReadingAgain(t *testing.T) {
 	_, l := send(t, emptyLedger(t), rules.NewTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 180)})
 	_, l = send(t, l, rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 200), SeenVersion: 1})
-	got, _ := l.Transaction("lunch")
-	if got.Version != 2 {
-		t.Errorf("修改後的版本是 %d，要 2", got.Version)
-	}
 	if balance, _ := l.BookBalance("cash", "2026-11-11", ""); balance != -200 {
 		t.Errorf("帳上餘額是 %d，要 -200", balance)
+	}
+}
+
+func TestApplyingAnEditRaisesTheTargetVersionByOne(t *testing.T) {
+	_, l := send(t, emptyLedger(t), rules.NewTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 180)})
+	_, l = send(t, l, rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 200), SeenVersion: 1})
+	if got, _ := l.Transaction("lunch"); got.Version != 2 {
+		t.Errorf("修改後的版本是 %d，要 2", got.Version)
 	}
 }
 

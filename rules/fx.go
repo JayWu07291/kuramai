@@ -323,15 +323,8 @@ func (f fxPass) openingDates(targets map[string]bool, targetPostings map[string]
 			}
 		}
 	}
-	for _, t := range f.ledger.live() {
-		if Kind(t.Kind) != KindOpeningBalance || targets[t.ID] {
-			continue
-		}
-		for _, p := range t.Postings {
-			if p.PaymentAccountID != nil {
-				openings[*p.PaymentAccountID] = t.Date
-			}
-		}
+	for account, date := range f.ledger.openingDates(targets) {
+		openings[account] = date
 	}
 	return openings
 }

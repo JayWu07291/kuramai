@@ -198,7 +198,7 @@ func (l Ledger) FxCost(currency, date string) (FxPool, error) {
 		return FxPool{}, &MissingError{Items: []MissingItem{{Kind: MissingCurrency, ID: currency}}}
 	}
 	currencyOf := l.currencyOf()
-	openings := l.openingDates()
+	openings := l.openingDates(nil)
 	var pool FxPool
 	for _, t := range l.live() {
 		if t.Date > date {
@@ -260,11 +260,11 @@ func (l Ledger) onCurrency(currency string, currencyOf map[string]string) []Stor
 	return out
 }
 
-// openingDates 是帳本中每個付款帳戶的開帳日（期初餘額的交易日）。
-func (l Ledger) openingDates() map[string]string {
+// openingDates 是帳本中每個付款帳戶的開帳日（期初餘額的交易日）。skip 是不算的交易：組裝時是這次送出的交易。
+func (l Ledger) openingDates(skip map[string]bool) map[string]string {
 	openings := map[string]string{}
 	for _, t := range l.live() {
-		if Kind(t.Kind) != KindOpeningBalance {
+		if Kind(t.Kind) != KindOpeningBalance || skip[t.ID] {
 			continue
 		}
 		for _, p := range t.Postings {
