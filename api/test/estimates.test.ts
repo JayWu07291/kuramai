@@ -52,7 +52,6 @@ describe("GET /api/estimate-transactions", () => {
     deleted.rows.transactions[0].deleted_at = "2026-11-12T08:00:00Z" as never;
     deleted.rows.postings = [];
     deleted.rows.audit_log = [];
-    deleted.rows.monthly_summary = [];
     await send(deleted);
     expect(await read("/estimate-transactions")).toEqual({ ledgerVersion: 9, transactions: [] });
   });

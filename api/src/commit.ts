@@ -1,6 +1,7 @@
 import { ApiError, validationError } from "./errors";
+import { rebuildMonths } from "./monthly-summary";
 import { type CommitRows, insertStatements, type CommitRowOf, TABLES, TRANSACTIONS, updateStatement, writeStatements } from "./tables";
-import { readTransactions } from "./transactions";
+import { ledgerVersionOf, ledgerVersionQuery, readTransactions } from "./transactions";
 
 export type TransactionRow = CommitRowOf<typeof TRANSACTIONS>;
 
@@ -31,10 +32,23 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
   const createdAt = new Date(now).toISOString();
   // created_at 早於 expiredBefore 的編號已經過期。
   const expiredBefore = new Date(now - COMMIT_ID_TTL_MS).toISOString();
-  // 在 batch 前讀，只決定要不要寫入，不拿讀到的值寫入。讀完後才寫入的同一個編號由下面的 catch 處理：
+  // 在 batch 前用 1 個 batch 讀：送出編號、帳本版本號，和這次送出的交易在 D1 的交易日（送出前的交易日，決定要重算的月份）。
+  // 送出編號只決定要不要寫入。讀完後才寫入的同一個編號由下面的 catch 處理：
   // commits 的主鍵（和帳本版本號的比對）讓後到的 batch 失敗，再讀一次就拿到先寫入的那一次的回應。
-  const earlier = await findCommit(db, commit.commitId, expiredBefore);
+  const ids = commit.rows.transactions.map((t) => t.id);
+  const [found, ledger, stored] = await db.batch<Record<string, unknown>>([
+    findCommitQuery(db, commit.commitId, expiredBefore),
+    ledgerVersionQuery(db),
+    db.prepare("SELECT date FROM transactions WHERE id IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(ids)),
+  ]);
+  const earlier = responseOf(found);
   if (earlier) return earlier;
+  // 讀到的交易日只在帳本版本號等於 APP 讀到的版本號時用：batch 第一句再比對 1 次，版本號只會變大，
+  // 2 次都相同表示這次讀取和寫入之間沒有別的送出，讀到的交易日就是送出前的交易日。
+  if (ledgerVersionOf(ledger) !== commit.ledgerVersion) {
+    throw new StaleLedgerError(await readTransactions(db, editedIds(commit)));
+  }
+  const beforeDates = (stored.results as { date: string }[]).map((r) => r.date);
   const response: CommitResponse = { ledgerVersion: commit.ledgerVersion + 1 };
   // 先刪過期的編號再寫入：過期的同一個編號還留著時，主鍵才不會擋下這次寫入。
   const record = [
@@ -42,7 +56,7 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
     db.prepare("INSERT INTO commits (id, response, created_at) VALUES (?1, ?2, ?3)").bind(commit.commitId, JSON.stringify(response), createdAt),
   ];
   try {
-    await writeRows(db, commit, record);
+    await writeRows(db, commit, record, beforeDates);
   } catch (err) {
     // 同一個編號的另一個請求先寫入了（例如 APP 在回應前就重送）：回那一次的回應。
     const raced = await findCommit(db, commit.commitId, expiredBefore);
@@ -52,21 +66,33 @@ export async function writeCommit(db: D1Database, commit: CommitRequest): Promis
   return response;
 }
 
+/** 讀沒有過期的送出編號當時的回應的語句。 */
+const findCommitQuery = (db: D1Database, commitId: string, expiredBefore: string) =>
+  db.prepare("SELECT response FROM commits WHERE id = ?1 AND created_at >= ?2").bind(commitId, expiredBefore);
+
+const responseOf = (result: D1Result) => {
+  const row = result.results[0] as { response: string } | undefined;
+  return row ? (JSON.parse(row.response) as CommitResponse) : null;
+};
+
 /** 沒有過期的送出編號當時的回應。 */
 async function findCommit(db: D1Database, commitId: string, expiredBefore: string): Promise<CommitResponse | null> {
-  const row = await db
-    .prepare("SELECT response FROM commits WHERE id = ?1 AND created_at >= ?2")
-    .bind(commitId, expiredBefore)
-    .first<{ response: string }>();
-  return row ? (JSON.parse(row.response) as CommitResponse) : null;
+  return responseOf(await findCommitQuery(db, commitId, expiredBefore).all());
 }
 
-/** 寫入送出的列。record 是記住送出編號的語句，放在同一個 batch：送出失敗時編號也不留下。 */
-async function writeRows(db: D1Database, commit: CommitRequest, record: D1PreparedStatement[]): Promise<void> {
+/** 修改或刪除的目標交易：targets 中 version 不是 null 的。 */
+const editedTargets = (commit: CommitRequest) => commit.targets.filter((t): t is { txId: string; version: number } => t.version !== null);
+const editedIds = (commit: CommitRequest) => editedTargets(commit).map((t) => t.txId);
+
+/**
+ * 寫入送出的列。record 是記住送出編號的語句，放在同一個 batch：送出失敗時編號也不留下。
+ * beforeDates 是這次送出的交易在 D1 的交易日（送出前），和送出的交易列的交易日（送出後）一起決定要重算的月份。
+ */
+async function writeRows(db: D1Database, commit: CommitRequest, record: D1PreparedStatement[], beforeDates: string[]): Promise<void> {
   const { transactions } = commit.rows;
   // validation.ts 保證每筆目標交易都有交易列。不在 targets 的交易列是連帶交易。
   const versionOf = new Map(commit.targets.map((t) => [t.txId, t.version]));
-  const edited = commit.targets.filter((t): t is { txId: string; version: number } => t.version !== null);
+  const edited = editedTargets(commit);
   const cascaded = transactions.filter((t) => !versionOf.has(t.id)).map((t) => t.id);
   const targetRows = transactions.filter((t) => versionOf.has(t.id));
   const statements = [
@@ -74,8 +100,8 @@ async function writeRows(db: D1Database, commit: CommitRequest, record: D1Prepar
     ...edited.map((t) => guardTargetVersion(db, t.txId, t.version)),
     // 連帶交易只換分錄：交易列的欄位和版本都不改，只確認它存在、沒有刪除。
     ...cascaded.map((txId) => guardCascaded(db, txId)),
-    // 每張資料表依 TABLES 的順序（外鍵）和描述的寫入方式寫入：設定、交易、分錄（依交易整組取代）、稽核紀錄（只新增）、
-    // 月彙總（送來的是新值，覆寫那一格）。交易列用哪一個語句由這裡決定。
+    // 每張資料表依 TABLES 的順序（外鍵）和描述的寫入方式寫入：設定、交易、分錄（依交易整組取代）、稽核紀錄（只新增）。
+    // 交易列用哪一個語句由這裡決定。
     ...TABLES.flatMap((t) =>
       t === TRANSACTIONS
         ? [
@@ -87,6 +113,9 @@ async function writeRows(db: D1Database, commit: CommitRequest, record: D1Prepar
           ]
         : writeStatements(db, t, commit.rows[t.name]),
     ),
+    // 分錄寫完後，整月重算受影響的月份：每筆交易送出前和送出後的交易日所在的月份。
+    // 連帶交易的交易列不寫入，它的交易日就是 D1 的交易日，已經在 beforeDates 中。
+    ...rebuildMonths(db, [...beforeDates, ...targetRows.map((t) => t.date)]),
     ...record,
     db.prepare("UPDATE ledger SET version = version + 1 WHERE id = 1"),
   ];
