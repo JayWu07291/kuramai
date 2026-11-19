@@ -40,8 +40,8 @@ describe("GET /api/estimate-transactions", () => {
       updated_at: estimateRequest.rows.transactions[0].updated_at,
       pending_fill: false,
       postings: [
-        { amount: 384, fx_rate: 0.2134, is_estimate: true },
-        { amount: -384, fx_rate: 0.2134, is_estimate: true },
+        { amount: 384, fx_rate: 21340000, is_estimate: true },
+        { amount: -384, fx_rate: 21340000, is_estimate: true },
       ],
     });
   });

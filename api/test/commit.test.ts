@@ -51,6 +51,7 @@ describe("POST /api/commit", () => {
     ["交易的輸入是 null", broken((b) => (b.rows.transactions[0].input = null))],
     ["交易的待補算的型別不是布林", broken((b) => (b.rows.transactions[0].pending_fill = 0))],
     ["分錄的金額的型別不是整數", broken((b) => (b.rows.postings[0].amount = 180.5))],
+    ["分錄的 fx_rate 不是整數：匯率是 × 10^8 的整數", broken((b) => (b.rows.postings[0].fx_rate = 0.2134))],
     ["分錄的 is_estimate 的型別不是布林", broken((b) => (b.rows.postings[0].is_estimate = 0))],
     ["分錄的子類別不存在（外鍵）", broken((b) => (b.rows.postings[0].subcategory_id = "no-such-subcategory"))],
     ["分錄的付款帳戶不存在（外鍵）", broken((b) => (b.rows.postings[1].payment_account_id = "no-such-account"))],
