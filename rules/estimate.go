@@ -1,9 +1,6 @@
 package rules
 
-import (
-	"maps"
-	"slices"
-)
+import "maps"
 
 // 估算金額的補算（GLOSSARY「估算金額」）：記帳時沒有那一天的市場匯率，台幣金額先記 0、匯率是 null。
 // APP 之後取得匯率，用 FillEstimate 補上台幣金額，連同受影響的換匯成本和稽核紀錄一起送出。
@@ -131,8 +128,7 @@ func withStoredRates(rates Rates, l Ledger) Rates {
 			}
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(l.txs)) {
-		keep([]StoredTransaction{l.txs[id]})
-	}
+	// 只讀沒有刪除的交易，和讀取端點的列表相同。
+	keep(l.live())
 	return Rates{Market: market}
 }
