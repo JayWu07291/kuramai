@@ -118,7 +118,7 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 		Amount: 5980 * yen, Currency: "JPY", Note: "日本網站",
 	}})
 	entries = slices.DeleteFunc(entries, func(e dated) bool { return e.date.Before(first) || e.date.After(last) })
-	// 依交易日排序，同一天照產生的順序：換匯成本同一天依建立時間（送出中的順序）算。
+	// 依交易日排序，同一天照產生的順序：建立時間依這個順序（見下面的送出），換匯成本同一天依建立時間算。
 	slices.SortStableFunc(entries, func(a, b dated) int { return a.date.Compare(b.date) })
 
 	// 之後每週 1 個送出：那一週的新交易。每個月第 1 週的送出再加上前一個月的 1 筆修改和 1 筆刪除（記帳後才發現記錯）。
@@ -137,14 +137,24 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 				end = monthStart.AddDate(0, 0, weekStarts[w+1]-2)
 			}
 			changes = nil
+			sendAt := at(end)
+			// 建立時間是使用者按下儲存的時間：交易日當天 9 點起，同一天照產生的順序每筆晚 1 分鐘，不晚於送出的時間。
+			// 換匯成本同一天依建立時間算，所以同一天的順序就是產生的順序。
+			var day time.Time
+			nth := 0
 			for _, e := range entries {
 				if e.date.Before(start) || e.date.After(end) {
 					continue
 				}
+				if !e.date.Equal(day) {
+					day, nth = e.date, 0
+				}
+				saved := time.Date(day.Year(), day.Month(), day.Day(), 9, nth, 0, 0, today.Location())
+				nth++
 				id := g.uuid()
 				entry := e.entry(e.date.Format(time.DateOnly))
 				current = append(current, sentEntry{id, entry})
-				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry})
+				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry, CreatedAt: minTime(saved, sendAt)})
 			}
 			// 現金盤點：盤點月的下個月第 1 週，盤點盤點月最後一天的錢包；第 2 週補記盤點日之前忘了記的現金支出，
 			// 盤點成為連帶交易，差額跟著重算（GLOSSARY「現金盤點」）。
@@ -183,7 +193,7 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 					}
 				}
 			}
-			if err := s.send(changes, at(end)); err != nil {
+			if err := s.send(changes, sendAt); err != nil {
 				return nil, err
 			}
 		}
@@ -251,9 +261,19 @@ type sender struct {
 //
 // 讀取的內容：記憶體帳本從空的 D1 開始，套用過之前的每一個送出，所以它已經有 D1 中的每一筆交易，
 // 照清單讀到的交易都已經在帳本中。放進 0 筆交易，只把那個幣別或帳戶標成完整，結果和放進讀到的交易相同。
+//
+// 還沒有建立時間的新交易（開帳、現金盤點、補記、修正）是在送出的時候記的：建立時間是 now，依修改的順序每筆晚 1 秒。
 func (s *sender) send(changes []rules.Change, now time.Time) error {
 	version := len(s.sent)
 	l := s.ledger
+	added := 0
+	for i, c := range changes {
+		if n, ok := c.(rules.NewTransaction); ok && n.CreatedAt.IsZero() {
+			n.CreatedAt = now.Add(time.Duration(added) * time.Second)
+			changes[i] = n
+			added++
+		}
+	}
 	for range maxReads {
 		commit, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: now, Rates: s.rates, Actor: "seed"})
 		var missing *rules.MissingError
@@ -284,15 +304,23 @@ func (s *sender) send(changes []rules.Change, now time.Time) error {
 	return fmt.Errorf("第 %d 個送出補讀 %d 輪後還缺少內容", version+1, maxReads)
 }
 
-// marketRates 是 from 到 to（含）每一天的日圓和美元市場匯率，在固定的值附近小幅變動。
+// marketRates 是 from 到 to（含）每一天的日圓和美元市場匯率（× 10^8 的整數），在固定的值附近小幅變動：
+// 日圓 0.2050 起每天加 0.0005，美元 31.80 起每天加 0.05。
 func marketRates(from, to time.Time) rules.Rates {
-	jpy, usdRates := map[string]float64{}, map[string]float64{}
-	for d, i := from, 0; !d.After(to); d, i = d.AddDate(0, 0, 1), i+1 {
+	jpy, usdRates := map[string]int64{}, map[string]int64{}
+	for d, i := from, int64(0); !d.After(to); d, i = d.AddDate(0, 0, 1), i+1 {
 		day := d.Format(time.DateOnly)
-		jpy[day] = 0.2050 + float64(i%17)*0.0005
-		usdRates[day] = 31.80 + float64(i%11)*0.05
+		jpy[day] = 20_500_000 + i%17*50_000
+		usdRates[day] = 3_180_000_000 + i%11*5_000_000
 	}
-	return rules.Rates{Market: map[string]map[string]float64{"JPY": jpy, "USD": usdRates}}
+	return rules.Rates{Market: map[string]map[string]int64{"JPY": jpy, "USD": usdRates}}
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return b
+	}
+	return a
 }
 
 // uuid 是 rng 產生的 UUID v4：交易和店家的 id 由 APP 產生，格式和 APP 相同。
