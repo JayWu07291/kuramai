@@ -15,5 +15,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": [".", "../.claude/hooks", "../api/environments.ts", "../api/src/monthly-summary-sql.ts"]
+  "include": [".", "../.claude/hooks", "../api/environments.ts"]
 }

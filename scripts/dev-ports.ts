@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 export const API_PORTS = range(8787, 10);
 /** wrangler dev 的 devtools inspector。 */
 export const INSPECTOR_PORTS = range(9229, 10);
+/** 重設本機 D1 時暫時啟動的 `cf dev`（scripts/reset-db.ts）：避開開發用的 port，開著的 `pnpm api:dev` 不受影響。 */
+export const RESET_API_PORTS = range(8797, 10);
 /** Vite（`pnpm dev:web`），避開 Vite 預設的 5173，常被其他專案的 Vite 占用。 */
 export const WEB_PORTS = range(5174, 10);
 
