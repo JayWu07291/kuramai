@@ -55,7 +55,7 @@ export type RowOf<C extends Columns> = { [K in keyof C]: C[K] extends Column<inf
  * - append：只新增。
  * - upsert：依 key 新增或覆寫。key 相同的列在同一次送出不能出現 2 次。conflict 是 key 對應的 UNIQUE 索引的寫法，預設是 key 的欄位。
  * - replaceByTransaction：依 key 的交易整組取代：先刪掉這些交易的舊列，再寫入送來的。
- *   「這些交易」是送來的列的交易，加上呼叫方傳入的 groups：送來 0 列的交易（例如差額是 0 的現金盤點）也整組換成 0 列。
+ *   「這些交易」是送來的列的交易，加上呼叫方傳入的 txIds：送來 0 列的交易（例如差額是 0 的現金盤點）也整組換成 0 列。
  */
 type Write<K extends string = string> =
   | { mode: "append" }
@@ -328,7 +328,7 @@ export function updateStatement(
 }
 
 /** 依描述的寫入方式寫入一張資料表的列。 */
-export function writeStatements(db: D1Database, t: Table, rows: Record<string, unknown>[], groups: string[] = []): D1PreparedStatement[] {
+export function writeStatements(db: D1Database, t: Table, rows: Record<string, unknown>[], txIds: string[] = []): D1PreparedStatement[] {
   // 交易的 upsert 要比對版本、版本加 1，由 commit.ts 的流程用 insertStatements 和 updateStatement 寫入（見 TRANSACTIONS）。
   if (t.name === TRANSACTIONS.name) throw new Error("交易列不走一般的寫入方式");
   const w = t.write;
@@ -344,10 +344,10 @@ export function writeStatements(db: D1Database, t: Table, rows: Record<string, u
     }
     case "replaceByTransaction": {
       // 先刪掉這些交易的全部舊列。ids 以 JSON 陣列綁成 1 個參數，不受每個語句 100 個參數的限制。
-      const txIds = [...new Set([...groups, ...rows.map((r) => r[w.key])])];
-      if (txIds.length === 0) return [];
+      const ids = [...new Set([...txIds, ...rows.map((r) => r[w.key])])];
+      if (ids.length === 0) return [];
       return [
-        db.prepare(`DELETE FROM ${t.name} WHERE ${w.key} IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(txIds)),
+        db.prepare(`DELETE FROM ${t.name} WHERE ${w.key} IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)),
         ...insertStatements(db, t, rows),
       ];
     }

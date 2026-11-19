@@ -185,6 +185,24 @@ func TestSameDayPaymentAndCountGiveTheSameResultInEitherOrder(t *testing.T) {
 	}
 }
 
+// 外幣現金帳戶的盤點依換匯成本換算台幣：補記一筆換進同幣別銀行帳戶的較早兌換，換匯成本改變，盤點成為連帶交易。
+// 3/01 用 14,500 換 50,000 日圓進現金（0.29），3/05 盤點錢包 49,000，差額 1,000 日圓是 290；
+// 補記 2/28 用 20,000 換 50,000 日圓進銀行（0.4），換匯成本變成 34,500 ÷ 100,000，差額 1,000 日圓是 345。
+func TestEarlierExchangeRevaluesAForeignCashCount(t *testing.T) {
+	_, l := fxSend(t, propertyLedger(t), nil, rules.NewTransaction{TxID: "ex-cash", Entry: exchangeIn("2027-03-01", 14500, 50000*yen)})
+	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: countID, Entry: rules.CashCount{Date: "2027-03-05", PaymentAccountID: jpyCash.ID, ActualAmount: 49000 * yen}})
+	if got := homeOf(t, l, countID); got != 290 {
+		t.Fatalf("盤點的台幣金額是 %d，要 290", got)
+	}
+	commit, l := fxSend(t, l, nil, rules.NewTransaction{TxID: "ex-bank", Entry: rules.Transfer{
+		Date: "2027-02-28", FromAccountID: post.ID, ToAccountID: jpyBank.ID, Amount: 20000, ToAmount: 50000 * yen,
+	}})
+	assertCascaded(t, commit, countID)
+	if got := homeOf(t, l, countID); got != 345 {
+		t.Errorf("盤點的台幣金額是 %d，要依新的換匯成本算成 345", got)
+	}
+}
+
 // assertCascaded 檢查交易 txID 在送出中是連帶交易：有交易列，不在 targets。
 func assertCascaded(t *testing.T, commit rules.Commit, txID string) {
 	t.Helper()

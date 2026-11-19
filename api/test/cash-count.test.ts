@@ -91,7 +91,9 @@ describe("差額是 0 的現金盤點", () => {
     zero.rows.transactions[0].actual_amount = 1000;
     zero.rows.transactions[0].input.actualAmount = 1000;
     zero.rows.postings = [];
-    zero.rows.audit_log = [];
+    // 稽核紀錄照規則套件送出的：實際金額 1000、差額 0、帳上餘額 1000。
+    const newValue: Record<string, string> = { actualAmount: "1000", amount: "0", bookBalance: "1000" };
+    zero.rows.audit_log = zero.rows.audit_log.map((a) => ({ ...a, new_value: newValue[a.field] ?? a.new_value }));
     await send(zero);
     const { transactions } = await read("/transactions?month=2026-11");
     expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ kind: "cash_count", actual_amount: 1000, postings: [] });
