@@ -17,8 +17,8 @@ type Merchant struct {
 	Last Prefill
 }
 
-// SaveMerchant 是新增店家或改名。Merchant.ID 不在 History 中時是新增。
-// 自動帶入的偏好（Merchant.Last）不看輸入：沿用 History，由記在這家店的交易更新。
+// SaveMerchant 是新增店家或改名。Merchant.ID 不在設定中時是新增。
+// 自動帶入的偏好（Merchant.Last）不看輸入：沿用設定，由記在這家店的交易更新。
 type SaveMerchant struct {
 	Merchant Merchant
 }
@@ -41,21 +41,21 @@ type Prefill struct {
 	Item             string
 }
 
-func merchantOf(h History, id string) (Merchant, bool) {
-	return find(h.Merchants, func(m Merchant) bool { return m.ID == id })
+func merchantOf(s Settings, id string) (Merchant, bool) {
+	return find(s.Merchants, func(m Merchant) bool { return m.ID == id })
 }
 
 // MerchantPrefill 是選了店家 merchantID 時帶入的內容：上次在這家店記的交易的子類別、付款帳戶和品項。
 // 封存的子類別（包含封存的主類別底下的）和封存的付款帳戶不在記帳頁上，所以不帶入。
-func MerchantPrefill(merchantID string, h History) Prefill {
-	m, ok := merchantOf(h, merchantID)
+func MerchantPrefill(merchantID string, s Settings) Prefill {
+	m, ok := merchantOf(s, merchantID)
 	if !ok {
 		return Prefill{}
 	}
-	u := usable{History: h}
+	u := usable{Settings: s}
 	p := Prefill{Item: m.Last.Item}
-	if s, ok := find(h.Subcategories, func(s Subcategory) bool { return s.ID == m.Last.SubcategoryID }); ok && !u.subcategoryArchived(s) {
-		p.SubcategoryID = s.ID
+	if sub, ok := find(s.Subcategories, func(x Subcategory) bool { return x.ID == m.Last.SubcategoryID }); ok && !u.subcategoryArchived(sub) {
+		p.SubcategoryID = sub.ID
 	}
 	if _, ok := u.paymentAccount(m.Last.PaymentAccountID); ok {
 		p.PaymentAccountID = m.Last.PaymentAccountID
@@ -64,12 +64,12 @@ func MerchantPrefill(merchantID string, h History) Prefill {
 }
 
 // useMerchant 把交易 b 記成它的店家上次的交易：之後選這家店時帶入 b 的子類別、付款帳戶和品項。
-// 只有新增的交易呼叫它（見 AssembleCommit）。沒有店家時不做事。
+// 只有新增的交易呼叫它（見 Ledger.Assemble）。沒有店家時不做事。
 func (s *settings) useMerchant(b built) {
 	if b.merchant == nil {
 		return
 	}
-	m, _ := merchantOf(*s.h, *b.merchant)
+	m, _ := merchantOf(*s.set, *b.merchant)
 	m.Last = b.last
 	s.saveMerchantState(m)
 }
@@ -77,7 +77,7 @@ func (s *settings) useMerchant(b built) {
 // saveMerchantState 更新帳本中的店家。店家列在全部的修改套用後才產生（merchantRows）：
 // 同一次送出可能先新增店家、再記一筆在這家店的交易，一個店家只送 1 列。
 func (s *settings) saveMerchantState(m Merchant) {
-	s.h.Merchants = upsert(s.h.Merchants, m, func(x Merchant) string { return x.ID })
+	s.set.Merchants = upsert(s.set.Merchants, m, func(x Merchant) string { return x.ID })
 	if !slices.Contains(s.merchants, m.ID) {
 		s.merchants = append(s.merchants, m.ID)
 	}
@@ -87,7 +87,7 @@ func (s *settings) saveMerchantState(m Merchant) {
 func (s *settings) merchantRows() []MerchantRow {
 	rows := []MerchantRow{}
 	for _, id := range s.merchants {
-		m, _ := merchantOf(*s.h, id)
+		m, _ := merchantOf(*s.set, id)
 		rows = append(rows, MerchantRow{
 			ID: m.ID, Name: m.Name,
 			LastSubcategoryID: optional(m.Last.SubcategoryID), LastPaymentAccountID: optional(m.Last.PaymentAccountID), LastItem: optional(m.Last.Item),
@@ -105,10 +105,10 @@ func (s *settings) saveMerchant(m Merchant) error {
 		return err
 	}
 	// 依名稱選店家，同名就分不出來。
-	if _, dup := find(s.h.Merchants, func(x Merchant) bool { return x.ID != m.ID && x.Name == m.Name }); dup {
+	if _, dup := find(s.set.Merchants, func(x Merchant) bool { return x.ID != m.ID && x.Name == m.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的店家", m.Name))
 	}
-	current, _ := merchantOf(*s.h, m.ID)
+	current, _ := merchantOf(*s.set, m.ID)
 	m.Last = current.Last
 	s.saveMerchantState(m)
 	return nil

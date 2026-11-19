@@ -176,10 +176,12 @@ func plugOf(tx *fxTx) int {
 
 // fxPass 是一次送出的換匯成本重算。
 type fxPass struct {
-	commit  *Commit
-	history History
-	rates   Rates
-	audit   audit
+	commit   *Commit
+	need     *missing
+	settings Settings
+	ledger   Ledger
+	rates    Rates
+	audit    audit
 	// fills 是要補算、記在外幣帳戶上的估算（FillEstimate）：它們結果變了時，稽核紀錄的原因是補算。
 	fills map[string]bool
 }
@@ -195,7 +197,7 @@ type cascaded struct {
 // 所以全部幣別算完才放，指向目標交易分錄的指標才不會失效。
 func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 	currencyOf := map[string]string{}
-	for _, a := range f.history.PaymentAccounts {
+	for _, a := range f.settings.PaymentAccounts {
 		currencyOf[a.ID] = a.Currency
 	}
 	foreign := func(p *string) string {
@@ -224,6 +226,33 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 			currencies[c] = true
 		}
 	}
+	// 第 2 輪的「缺少」：目標交易送出前或送出後碰到的幣別和現金帳戶，記憶體帳本要有它們的完整交易。
+	// 組裝中現金盤點的帳上餘額已經記下的帳戶也在 f.need 裡，一起回報。
+	cash := map[string]bool{}
+	for _, a := range f.settings.PaymentAccounts {
+		cash[a.ID] = a.IsCash
+	}
+	touch := func(p *string) {
+		if p != nil && cash[*p] && !f.ledger.accounts[*p] {
+			f.need.account(*p)
+		}
+	}
+	for _, b := range befores {
+		for _, p := range b.Postings {
+			touch(p.PaymentAccountID)
+		}
+	}
+	for _, p := range f.commit.Rows.Postings {
+		touch(p.PaymentAccountID)
+	}
+	for c := range currencies {
+		if !f.ledger.currencies[c] {
+			f.need.currency(c)
+		}
+	}
+	if err := f.need.err(); err != nil {
+		return nil, err
+	}
 	targets := map[string]bool{}
 	for _, t := range f.commit.Rows.Transactions {
 		targets[t.ID] = true
@@ -239,10 +268,7 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 	sort.Strings(names)
 	var cascades []cascaded
 	for _, currency := range names {
-		stored, ok := f.history.FxTransactions[currency]
-		if !ok {
-			return nil, fmt.Errorf("history 缺少 %s 的外幣交易：算不出換匯成本", currency)
-		}
+		stored := f.ledger.onCurrency(currency, currencyOf)
 		var txs []*fxTx
 		// add 把有外幣分錄記在這個幣別的交易放進重算。早於帳戶開帳日的那一邊不算：開帳日之前的舊交易不重算，
 		// 同幣別的轉帳只剩一邊時當成一般的流出或流入（例如轉入帳戶之後才設的開帳日晚於轉帳，轉過去的錢已經算在它的期初餘額裡）。
@@ -284,7 +310,7 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 	return cascades, nil
 }
 
-// openingDates 是每個外幣帳戶的開帳日（期初餘額的交易日）：這次送出的期初餘額優先，其餘取自讀到的外幣交易。
+// openingDates 是每個外幣帳戶的開帳日（期初餘額的交易日）：這次送出的期初餘額，其餘取自記憶體帳本。
 func (f fxPass) openingDates(targets map[string]bool, targetPostings map[string][]*PostingRow) map[string]string {
 	openings := map[string]string{}
 	for _, t := range f.commit.Rows.Transactions {
@@ -297,17 +323,8 @@ func (f fxPass) openingDates(targets map[string]bool, targetPostings map[string]
 			}
 		}
 	}
-	for _, txs := range f.history.FxTransactions {
-		for _, t := range txs {
-			if Kind(t.Kind) != KindOpeningBalance || targets[t.ID] || t.DeletedAt != nil {
-				continue
-			}
-			for _, p := range t.Postings {
-				if p.PaymentAccountID != nil {
-					openings[*p.PaymentAccountID] = t.Date
-				}
-			}
-		}
+	for account, date := range f.ledger.openingDates(targets) {
+		openings[account] = date
 	}
 	return openings
 }

@@ -13,12 +13,17 @@ import (
 // 測試用的店家：鼎泰豐，還沒有記過交易。
 var dintaifung = rules.Merchant{ID: "dintaifung", Name: "鼎泰豐"}
 
-// merchantInput 是記一筆 entry 的送出，帳本有主類別、子類別和店家鼎泰豐。
-func merchantInput(entry rules.Entry) rules.CommitInput {
-	in := categoryInput(rules.NewTransaction{TxID: "tx-1", Entry: entry})
-	in.History.MonthTransactions = map[string][]rules.StoredTransaction{"2026-11": {}}
-	in.History.Merchants = []rules.Merchant{dintaifung}
-	return in
+// merchantSettings 是有主類別、子類別和店家 merchants 的設定。
+func merchantSettings(merchants ...rules.Merchant) rules.Settings {
+	s := testSettings()
+	s.Categories, s.Subcategories, s.Merchants = allCategories, allSubs, merchants
+	return s
+}
+
+// merchantLedger 是有主類別、子類別和店家鼎泰豐的記憶體帳本。
+func merchantLedger(t *testing.T) rules.Ledger {
+	t.Helper()
+	return ledgerOf(t, merchantSettings(dintaifung))
 }
 
 func dinnerAt(merchantID string) rules.Expense {
@@ -35,23 +40,19 @@ func salaryFrom(merchantID string) rules.Income {
 	}
 }
 
-func merchantOf(t *testing.T, commit rules.Commit) *string {
+// recorded 在 merchantLedger 上送出 entry（交易 tx-1），回傳套用後記憶體帳本中的它。
+func recorded(t *testing.T, entry rules.Entry) rules.StoredTransaction {
 	t.Helper()
-	if len(commit.Rows.Transactions) != 1 {
-		t.Fatalf("交易列有 %d 筆，要 1 筆", len(commit.Rows.Transactions))
-	}
-	return commit.Rows.Transactions[0].MerchantID
+	_, l := send(t, merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: entry})
+	tx, _ := l.Transaction("tx-1")
+	return tx
 }
 
 func TestExpenseAndIncomeCanHaveAMerchant(t *testing.T) {
 	cases := map[string]rules.Entry{"支出": dinnerAt("dintaifung"), "收入": salaryFrom("dintaifung")}
 	for name, e := range cases {
 		t.Run(name, func(t *testing.T) {
-			commit, err := rules.AssembleCommit(merchantInput(e))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := merchantOf(t, commit); got == nil || *got != "dintaifung" {
+			if got := recorded(t, e).MerchantID; got == nil || *got != "dintaifung" {
 				t.Errorf("merchant_id 是 %v，要 dintaifung", got)
 			}
 		})
@@ -62,11 +63,7 @@ func TestExpenseAndIncomeCanHaveNoMerchant(t *testing.T) {
 	cases := map[string]rules.Entry{"支出": dinnerAt(""), "收入": salaryFrom("")}
 	for name, e := range cases {
 		t.Run(name, func(t *testing.T) {
-			commit, err := rules.AssembleCommit(merchantInput(e))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := merchantOf(t, commit); got != nil {
+			if got := recorded(t, e).MerchantID; got != nil {
 				t.Errorf("merchant_id 是 %q，要 null", *got)
 			}
 		})
@@ -80,14 +77,14 @@ func TestTransferAndExchangeCannotHaveAMerchant(t *testing.T) {
 	}
 	for name, e := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := rules.AssembleCommit(merchantInput(e))
+			err := assemble(merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: e})
 			assertInputError(t, err, rules.CodeInvalidMerchant, "轉帳和兌換沒有店家")
 		})
 	}
 }
 
 func TestMerchantMustExist(t *testing.T) {
-	_, err := rules.AssembleCommit(merchantInput(dinnerAt("no-such-merchant")))
+	err := assemble(merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: dinnerAt("no-such-merchant")})
 	assertInputError(t, err, rules.CodeInvalidMerchant, "找不到這個店家")
 }
 
@@ -102,52 +99,16 @@ func TestEmptyItemIsSavedAsSubcategoryName(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			commit, err := rules.AssembleCommit(merchantInput(c.entry))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := commit.Rows.Transactions[0].Item; got != c.want {
+			if got := recorded(t, c.entry).Item; got != c.want {
 				t.Errorf("品項是 %q，要 %q", got, c.want)
 			}
 		})
 	}
 }
 
-// afterCommit 是送出 commit 以後的店家：把送出的店家列換進 merchants。
-func afterCommit(merchants []rules.Merchant, commit rules.Commit) []rules.Merchant {
-	out := append([]rules.Merchant{}, merchants...)
-	for _, r := range commit.Rows.Merchants {
-		m := rules.Merchant{ID: r.ID, Name: r.Name}
-		if r.LastSubcategoryID != nil {
-			m.Last.SubcategoryID = *r.LastSubcategoryID
-		}
-		if r.LastPaymentAccountID != nil {
-			m.Last.PaymentAccountID = *r.LastPaymentAccountID
-		}
-		if r.LastItem != nil {
-			m.Last.Item = *r.LastItem
-		}
-		replaced := false
-		for i := range out {
-			if out[i].ID == m.ID {
-				out[i], replaced = m, true
-			}
-		}
-		if !replaced {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 func TestChoosingAMerchantPrefillsLastSubcategoryAccountAndItem(t *testing.T) {
-	in := merchantInput(dinnerAt("dintaifung"))
-	commit, err := rules.AssembleCommit(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in.History.Merchants = afterCommit(in.History.Merchants, commit)
-	got := rules.MerchantPrefill("dintaifung", in.History)
+	_, l := send(t, merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: dinnerAt("dintaifung")})
+	got := rules.MerchantPrefill("dintaifung", l.Settings())
 	want := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}
 	if got != want {
 		t.Errorf("帶入的是 %+v，要 %+v", got, want)
@@ -155,46 +116,31 @@ func TestChoosingAMerchantPrefillsLastSubcategoryAccountAndItem(t *testing.T) {
 }
 
 func TestMerchantNeverUsedPrefillsNothing(t *testing.T) {
-	if got := rules.MerchantPrefill("dintaifung", merchantInput(dinnerAt("")).History); got != (rules.Prefill{}) {
+	if got := rules.MerchantPrefill("dintaifung", merchantSettings(dintaifung)); got != (rules.Prefill{}) {
 		t.Errorf("帶入的是 %+v，要都是空的", got)
 	}
 }
 
-// storedDinnerAt 是讀到的一筆在鼎泰豐的晚餐。
-func storedDinnerAt() rules.StoredTransaction {
-	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: "tx-1", Kind: "expense", Date: "2026-11-10", Item: "小籠包", MerchantID: ptr("dintaifung"), PaymentMethod: ptr(rules.MethodCard), CreatedAt: "2026-11-10T12:00:00Z", UpdatedAt: "2026-11-10T12:00:00Z", Input: rules.InputOf(rules.Expense{Date: "2026-11-10", Item: "小籠包", MerchantID: "dintaifung", SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800, Currency: "TWD"})},
-		Version:        1,
-		Postings:       []rules.StoredPosting{{SubcategoryID: ptr("dinner"), Amount: 800}, {PaymentAccountID: ptr("esun"), Amount: -800}},
-	}
-}
-
-// changeStored 是對 storedDinnerAt 的一個修改，帳本有它、店家鼎泰豐和全家。
-func changeStored(c rules.Change) rules.CommitInput {
-	in := merchantInput(dinnerAt(""))
-	in.Changes = []rules.Change{c}
-	in.History.MonthTransactions["2026-11"] = []rules.StoredTransaction{storedDinnerAt()}
-	in.History.Merchants = append(in.History.Merchants, rules.Merchant{ID: "familymart", Name: "全家"})
-	return in
+// dinnerRecorded 是記憶體帳本：店家鼎泰豐和全家，tx-1 是 11/10 在鼎泰豐的晚餐（版本 1）。
+func dinnerRecorded(t *testing.T) rules.Ledger {
+	t.Helper()
+	e := dinnerAt("dintaifung")
+	e.Date = "2026-11-10"
+	_, l := send(t, ledgerOf(t, merchantSettings(dintaifung, rules.Merchant{ID: "familymart", Name: "全家"})), rules.NewTransaction{TxID: "tx-1", Entry: e})
+	return l
 }
 
 func TestDeletedTransactionKeepsItsMerchant(t *testing.T) {
-	commit, err := rules.AssembleCommit(changeStored(rules.DeleteTransaction{Before: storedDinnerAt()}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := merchantOf(t, commit); got == nil || *got != "dintaifung" {
-		t.Errorf("merchant_id 是 %v，要 dintaifung", got)
+	_, l := send(t, dinnerRecorded(t), rules.DeleteTransaction{TxID: "tx-1", SeenVersion: 1})
+	if got, _ := l.Transaction("tx-1"); got.MerchantID == nil || *got.MerchantID != "dintaifung" {
+		t.Errorf("merchant_id 是 %v，要 dintaifung", got.MerchantID)
 	}
 }
 
 func TestChangingTheMerchantIsAudited(t *testing.T) {
 	e := dinnerAt("familymart")
 	e.Date = "2026-11-10"
-	commit, err := rules.AssembleCommit(changeStored(rules.EditTransaction{Before: storedDinnerAt(), Entry: e}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	commit, _ := send(t, dinnerRecorded(t), rules.EditTransaction{TxID: "tx-1", Entry: e, SeenVersion: 1})
 	var fields []string
 	for _, r := range commit.Rows.AuditLog {
 		fields = append(fields, r.Field)
@@ -207,24 +153,18 @@ func TestChangingTheMerchantIsAudited(t *testing.T) {
 	}
 }
 
-// merchantExample 是送出範例 api-examples/commit-request-merchant.json 的修改：在送出範例和設定範例之後，
+// 送出範例 api-examples/commit-request-merchant.json：在送出範例（午餐）之後，
 // 在鼎泰豐刷玉山的卡吃午餐 800 元，品項不填。
-func merchantExample(t *testing.T) rules.CommitInput {
-	in := categoryInput(rules.NewTransaction{TxID: "5e8a1c3f-2b7d-4e9a-8c6f-1d3b5a7e9c20", Entry: rules.Expense{
-		Date: "2026-11-12", MerchantID: "dintaifung", SubcategoryID: "lunch",
-		PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800, Currency: "TWD",
-	}})
-	in.History.MonthTransactions = map[string][]rules.StoredTransaction{"2026-11": {storedLunch(t)}}
-	in.History.Merchants = []rules.Merchant{dintaifung}
-	in.Now = time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
-	return in
-}
-
 func TestAssembledMerchantCommitMatchesMerchantRequestExample(t *testing.T) {
-	commit, err := rules.AssembleCommit(merchantExample(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, l := sendInput(t, ledgerOf(t, merchantSettings(dintaifung)), lunchInput())
+	commit, _ := sendInput(t, l, rules.AssembleInput{
+		Changes: []rules.Change{rules.NewTransaction{TxID: "5e8a1c3f-2b7d-4e9a-8c6f-1d3b5a7e9c20", Entry: rules.Expense{
+			Date: "2026-11-12", MerchantID: "dintaifung", SubcategoryID: "lunch",
+			PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800, Currency: "TWD",
+		}}},
+		Now:   time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC),
+		Actor: "iphone",
+	})
 	want := readExample(t, "commit-request-merchant.json")
 	delete(want, "commitId")
 	delete(want, "ledgerVersion")
@@ -235,53 +175,46 @@ func TestAssembledMerchantCommitMatchesMerchantRequestExample(t *testing.T) {
 }
 
 func TestPrefillSkipsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
-	h := merchantInput(dinnerAt("")).History
-	h.Merchants = []rules.Merchant{{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}}}
-	h.Subcategories = slices.Clone(h.Subcategories)
-	for i := range h.Subcategories {
-		h.Subcategories[i].Archived = h.Subcategories[i].ID == "dinner"
+	s := merchantSettings(rules.Merchant{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}})
+	s.Subcategories = slices.Clone(s.Subcategories)
+	for i := range s.Subcategories {
+		s.Subcategories[i].Archived = s.Subcategories[i].ID == "dinner"
 	}
-	for i := range h.PaymentAccounts {
-		h.PaymentAccounts[i].Archived = h.PaymentAccounts[i].ID == "esun"
+	for i := range s.PaymentAccounts {
+		s.PaymentAccounts[i].Archived = s.PaymentAccounts[i].ID == "esun"
 	}
 	want := rules.Prefill{Item: "小籠包"}
-	if got := rules.MerchantPrefill("dintaifung", h); got != want {
+	if got := rules.MerchantPrefill("dintaifung", s); got != want {
 		t.Errorf("帶入的是 %+v，要 %+v", got, want)
 	}
 }
 
 func TestMerchantNameMustBeUnique(t *testing.T) {
-	in := merchantInput(dinnerAt(""))
-	in.Changes = []rules.Change{rules.SaveMerchant{Merchant: rules.Merchant{ID: "dtf-2", Name: " 鼎泰豐 "}}}
-	_, err := rules.AssembleCommit(in)
+	err := assemble(merchantLedger(t), rules.SaveMerchant{Merchant: rules.Merchant{ID: "dtf-2", Name: " 鼎泰豐 "}})
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「鼎泰豐」的店家")
 }
 
 func TestRenamingAMerchantKeepsItsPrefill(t *testing.T) {
-	in := merchantInput(dinnerAt(""))
-	in.History.Merchants = []rules.Merchant{{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}}}
-	in.Changes = []rules.Change{rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐信義店"}}}
-	commit, err := rules.AssembleCommit(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in.History.Merchants = afterCommit(in.History.Merchants, commit)
+	used := rules.Merchant{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}}
+	_, l := send(t, ledgerOf(t, merchantSettings(used)), rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐信義店"}})
 	want := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}
-	if got := rules.MerchantPrefill("dintaifung", in.History); got != want {
+	if got := rules.MerchantPrefill("dintaifung", l.Settings()); got != want {
 		t.Errorf("帶入的是 %+v，要 %+v", got, want)
 	}
 }
 
 func TestEditingAnOldTransactionKeepsTheMerchantPrefill(t *testing.T) {
+	l := dinnerRecorded(t)
+	// 之後在鼎泰豐記了別的：偏好是午餐、現金。
+	_, l = send(t, l, rules.NewTransaction{TxID: "tx-2", Entry: rules.Expense{Date: "2026-11-11", Item: "午餐", MerchantID: "dintaifung",
+		SubcategoryID: "lunch", PaymentAccountID: "cash", Amount: 200, Currency: "TWD"}})
 	e := dinnerAt("dintaifung")
 	e.Date, e.Note = "2026-11-10", "補備註"
-	in := changeStored(rules.EditTransaction{Before: storedDinnerAt(), Entry: e})
-	in.History.Merchants[0].Last = rules.Prefill{SubcategoryID: "lunch", PaymentAccountID: "cash", Item: "午餐"}
-	commit, err := rules.AssembleCommit(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	commit, l := send(t, l, rules.EditTransaction{TxID: "tx-1", Entry: e, SeenVersion: 1})
 	if len(commit.Rows.Merchants) != 0 {
 		t.Errorf("送出了店家列 %+v，要沒有", commit.Rows.Merchants)
+	}
+	if got := rules.MerchantPrefill("dintaifung", l.Settings()); got.SubcategoryID != "lunch" {
+		t.Errorf("帶入的是 %+v，要仍是午餐", got)
 	}
 }
