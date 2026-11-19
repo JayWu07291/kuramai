@@ -1,0 +1,199 @@
+{
+  "commitId": "0f5c2b8e-4a17-4e9d-b3a6-8d1e7c9f2a40",
+  "ledgerVersion": 9,
+  "targets": [
+    {
+      "txId": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+      "version": null
+    }
+  ],
+  "rows": {
+    "transactions": [
+      {
+        "id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "kind": "expense",
+        "date": "2026-11-05",
+        "item": "便當",
+        "merchant_id": null,
+        "note": null,
+        "payment_method": "cash",
+        "created_at": "2026-11-12T09:00:00Z",
+        "updated_at": "2026-11-12T09:00:00Z",
+        "deleted_at": null,
+        "actual_amount": null,
+        "input": {
+          "kind": "expense",
+          "date": "2026-11-05",
+          "item": "便當",
+          "merchantId": "",
+          "note": "",
+          "subcategoryId": "lunch",
+          "paymentAccountId": "cash",
+          "paymentMethod": "cash",
+          "amount": 100,
+          "currency": "TWD",
+          "homeAmount": 0
+        },
+        "pending_fill": false
+      },
+      {
+        "id": "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36",
+        "kind": "cash_count",
+        "date": "2026-11-11",
+        "item": "現金盤點",
+        "merchant_id": null,
+        "note": null,
+        "payment_method": null,
+        "created_at": "2026-11-11T21:00:00Z",
+        "updated_at": "2026-11-11T21:00:00Z",
+        "deleted_at": null,
+        "actual_amount": 900,
+        "input": {
+          "kind": "cash_count",
+          "date": "2026-11-11",
+          "paymentAccountId": "cash",
+          "actualAmount": 900
+        },
+        "pending_fill": false
+      }
+    ],
+    "postings": [
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "payment_account_id": null,
+        "subcategory_id": "lunch",
+        "amount": 100,
+        "orig_currency": null,
+        "orig_amount": null,
+        "fx_rate": null,
+        "is_estimate": false
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "payment_account_id": "cash",
+        "subcategory_id": null,
+        "amount": -100,
+        "orig_currency": null,
+        "orig_amount": null,
+        "fx_rate": null,
+        "is_estimate": false
+      }
+    ],
+    "audit_log": [
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "amount",
+        "old_value": null,
+        "new_value": "100",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "currency",
+        "old_value": null,
+        "new_value": "\"TWD\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "date",
+        "old_value": null,
+        "new_value": "\"2026-11-05\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "item",
+        "old_value": null,
+        "new_value": "\"便當\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "kind",
+        "old_value": null,
+        "new_value": "\"expense\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "merchantId",
+        "old_value": null,
+        "new_value": "null",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "note",
+        "old_value": null,
+        "new_value": "null",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "paymentAccountId",
+        "old_value": null,
+        "new_value": "\"cash\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "paymentMethod",
+        "old_value": null,
+        "new_value": "\"cash\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
+        "field": "subcategoryId",
+        "old_value": null,
+        "new_value": "\"lunch\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36",
+        "field": "amount",
+        "old_value": "100",
+        "new_value": "0",
+        "reason": "盤點差額重算",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      },
+      {
+        "tx_id": "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36",
+        "field": "bookBalance",
+        "old_value": "1000",
+        "new_value": "900",
+        "reason": "盤點差額重算",
+        "actor": "iphone",
+        "created_at": "2026-11-12T09:00:00Z"
+      }
+    ],
+    "payment_accounts": [],
+    "categories": [],
+    "subcategories": [],
+    "tags": [],
+    "item_preferences": [],
+    "merchants": []
+  }
+}

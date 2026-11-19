@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import accountTransactions200 from "../../api-examples/account-transactions-200.json";
+import cashCountCascadeRequest from "../../api-examples/commit-request-cash-count-cascade.json";
 import cashCountRequest from "../../api-examples/commit-request-cash-count.json";
 import openingRequest from "../../api-examples/commit-request-opening.json";
 import { api, errorCode, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
+import { expectSummaryIsSumOfPostings } from "./summary";
 
 // 期初餘額和現金盤點的送出範例（rules/cash_count_example_test.go 由 Go 規則套件產生）：
 // 1. commit-request-opening.json：現金的期初餘額 1,000，開帳日 2026-11-01（帳本版本號 7 → 8）。
 // 2. commit-request-cash-count.json：2026-11-11 盤點現金，錢包 900，差額 100 記成未記錄的現金支出（8 → 9）。
+// 3. commit-request-cash-count-cascade.json：補記 11/05 的現金便當 100，盤點成為連帶交易，差額變成 0、沒有分錄（9 → 10）。
 const COUNT = cashCountRequest.targets[0].txId;
 
 beforeEach(() => resetLedger(openingRequest.ledgerVersion));
@@ -78,6 +81,33 @@ describe("期初餘額和現金盤點的送出", () => {
     await send(edited);
     const { transactions } = await read("/transactions?month=2026-11");
     expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ actual_amount: 950, version: 2 });
+  });
+});
+
+describe("差額是 0 的現金盤點", () => {
+  it("沒有分錄的現金盤點可以送出，交易列表回傳它", async () => {
+    await send(openingRequest);
+    const zero = structuredClone(cashCountRequest);
+    zero.rows.transactions[0].actual_amount = 1000;
+    zero.rows.transactions[0].input.actualAmount = 1000;
+    zero.rows.postings = [];
+    zero.rows.audit_log = [];
+    await send(zero);
+    const { transactions } = await read("/transactions?month=2026-11");
+    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ kind: "cash_count", actual_amount: 1000, postings: [] });
+    expect((await read("/balances")).balances).toContainEqual({ payment_account_id: "cash", amount: 1000 });
+    await expectSummaryIsSumOfPostings("2026-11");
+  });
+
+  // commit-request-cash-count-cascade.json：補記 11/05 的現金便當 100，盤點成為連帶交易，差額變成 0（9 → 10）。
+  it("連帶重算後差額變成 0 的盤點：交易列留著，舊分錄刪除", async () => {
+    await send(openingRequest);
+    await send(cashCountRequest);
+    await send(cashCountCascadeRequest);
+    const { transactions } = await read("/transactions?month=2026-11");
+    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ actual_amount: 900, version: 1, postings: [] });
+    expect((await read("/balances")).balances).toContainEqual({ payment_account_id: "cash", amount: 900 });
+    await expectSummaryIsSumOfPostings("2026-11");
   });
 });
 
