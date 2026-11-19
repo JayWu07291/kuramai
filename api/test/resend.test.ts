@@ -17,7 +17,6 @@ describe("POST /api/commit 重送", () => {
     const again = structuredClone(commitRequest);
     again.rows.transactions[0].item = "重送的午餐";
     for (const p of again.rows.postings) p.amount *= 10;
-    for (const s of again.rows.monthly_summary) s.amount *= 10;
     const res = await postJson("/commit", again);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(commit200);

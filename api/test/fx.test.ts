@@ -75,7 +75,6 @@ describe("連帶交易", () => {
     deleted.rows.postings = [];
     deleted.rows.audit_log = [];
     deleted.rows.payment_accounts = [];
-    deleted.rows.monthly_summary = [];
     expect((await postJson("/commit", deleted)).status).toBe(200);
     const res = await postJson("/commit", cascadeWith((b) => (b.ledgerVersion = 9)));
     expect(res.status).toBe(400);

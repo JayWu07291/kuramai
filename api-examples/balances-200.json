@@ -3,15 +3,16 @@
   "balances": [
     {
       "payment_account_id": "cash",
-      "amount": -180
+      "amount": 0
     },
     {
       "payment_account_id": "esun",
-      "amount": 0
+      "amount": -14500
     },
     {
-      "payment_account_id": "taishin",
-      "amount": 0
+      "payment_account_id": "cash-jpy",
+      "amount": 14210,
+      "orig_amount": 4900000
     }
   ]
 }

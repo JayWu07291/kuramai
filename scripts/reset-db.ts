@@ -1,11 +1,12 @@
 // `pnpm api:db:reset:local` 和 `pnpm api:db:reset:test`：把新 Worker 的 D1 重設成種子資料（#168，#148 決定 2）。
-// 步驟：① 用規則套件產生種子 SQL（go run ./cmd/seed）② 清空 D1 ③ 套用 api/migrations ④ 寫入種子資料。
+// 步驟：① 用規則套件產生種子 SQL（go run ./cmd/seed），加上重建月彙總的 SQL ② 清空 D1 ③ 套用 api/migrations ④ 寫入種子資料。
 // 只收本機（local）和測試環境：正式環境的資料是真的，這個 script 不碰它。
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENVIRONMENTS, LOCAL_D1_ID, TEST } from "../api/environments.ts";
+import { ALL_MONTHS, rebuildMonthsSql } from "../api/src/monthly-summary-sql.ts";
 import { API_DIR, cf, run } from "./run.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -75,6 +76,11 @@ console.log("▶ ① 產生種子 SQL");
 rmSync(`${API_DIR}${SEED_DIR}`, { recursive: true, force: true });
 mkdirSync(`${API_DIR}${SEED_DIR}`);
 run("go", ["run", "./cmd/seed", "-dir", `api/${SEED_DIR}`], { cwd: ROOT });
+// 種子 SQL 沒有月彙總：載入後用 Worker 送出時的同一個語句重建全部月份（ADR-0010）。檔名排在種子檔案（0001_seed.sql……）之後。
+writeFileSync(
+  `${API_DIR}${SEED_DIR}/9999_monthly_summary.sql`,
+  `-- 重建全部月份的月彙總：scripts/reset-db.ts 用 api/src/monthly-summary-sql.ts 產生，不要手改。\n${rebuildMonthsSql(ALL_MONTHS).join(";\n")};\n`,
+);
 
 if (target === "local") {
   console.log("\n▶ ② 清空本機 D1");

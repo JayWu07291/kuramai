@@ -35,21 +35,25 @@ export async function listMerchants(db: D1Database) {
   return { ledgerVersion, merchants: fromDb(MERCHANTS, results[0].results) };
 }
 
+type BalanceRow = { payment_account_id: string; currency: string; amount: number; orig_amount: number };
+
 /**
- * 每個付款帳戶（包含封存的）的餘額：沒有刪除的交易記在這個帳戶上的分錄的台幣金額加總，沒有分錄時是 0。依付款帳戶的順序。
- * 外幣帳戶的原幣餘額和換匯成本由 #162 加入。格式見 `api-examples/balances-200.json`。
+ * 每個付款帳戶（包含封存的）的餘額，依付款帳戶的順序。格式見 `api-examples/balances-200.json`。
+ * 餘額是這個帳戶全部月份的月彙總加總（ADR-0010），等於沒有刪除的交易記在這個帳戶上的分錄的台幣金額加總。
+ * 沒有格的帳戶是 0。外幣帳戶多 1 個 orig_amount：原幣餘額（百分之一單位）。換匯成本由 #162 加入。
  */
 export async function listBalances(db: D1Database) {
   const { ledgerVersion, results } = await readWithVersion(db, [
     db.prepare(
-      `SELECT a.id AS payment_account_id, COALESCE(SUM(t.amount), 0) AS amount
+      `SELECT a.id AS payment_account_id, a.currency, COALESCE(SUM(s.amount), 0) AS amount, COALESCE(SUM(s.orig_amount), 0) AS orig_amount
        FROM payment_accounts a
-       LEFT JOIN (
-         SELECT p.payment_account_id, p.amount FROM postings p JOIN transactions tx ON tx.id = p.tx_id WHERE tx.deleted_at IS NULL
-       ) t ON t.payment_account_id = a.id
+       LEFT JOIN monthly_summary s ON s.payment_account_id = a.id
        GROUP BY a.id
        ORDER BY a.sort_order, a.id`,
     ),
   ]);
-  return { ledgerVersion, balances: results[0].results };
+  const balances = (results[0].results as BalanceRow[]).map(({ payment_account_id, currency, amount, orig_amount }) =>
+    currency === "TWD" ? { payment_account_id, amount } : { payment_account_id, amount, orig_amount },
+  );
+  return { ledgerVersion, balances };
 }
