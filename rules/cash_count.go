@@ -14,9 +14,9 @@ const UnrecordedCashID = "unrecorded-cash"
 
 const cashCountItem = "現金盤點"
 
-// CashCount 是一筆現金盤點的內容。新增時用 NewTransaction，修改時用 EditTransaction：
-// 修改改的是實際金額和盤點日，差額依新盤點日的帳上餘額（不含這筆）重算。
-// 差額是 0 時，新增不記任何交易，修改則刪除這筆盤點。刪除用 DeleteTransaction。
+// CashCount 是一筆現金盤點的內容（輸入）：實際金額和盤點日。新增時用 NewTransaction，修改時用 EditTransaction，刪除用 DeleteTransaction。
+// 差額是結果：重放依盤點日當天結束時的帳上餘額（不含這筆）算。補記、修改或刪除盤點日之前的交易後，盤點成為連帶交易，差額跟著重算。
+// 差額是 0 的盤點保留：有交易列和輸入，沒有分錄。
 type CashCount struct {
 	// Date 是盤點日：差額記在這天，帳上餘額算到這天結束為止。
 	Date             string `json:"date"`
@@ -56,22 +56,17 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 	}
 	// 差額是盤點日當天結束時的帳上餘額（不含這筆）減實際金額：重放把現金盤點排在當天的最後。
 	actual := e.ActualAmount
-	var difference int64
-	if u.difference != nil {
-		difference = *u.difference
-	} else {
-		difference = u.book(account.ID) - actual
-	}
+	difference := u.book(account.ID) - actual
 	b := built{
 		kind:     KindCashCount,
 		date:     e.Date,
 		item:     cashCountItem,
 		actual:   &actual,
-		empty:    difference == 0,
 		snapshot: cashCountSnapshot(e, difference),
 		input:    encodeInput(e),
 	}
-	if b.empty {
+	// 差額是 0 的盤點沒有分錄。
+	if difference == 0 {
 		return b, nil
 	}
 	unrecorded := UnrecordedCashID
