@@ -13,9 +13,9 @@ import (
 func storedFxOpening(account, date string, twd, orig int64) rules.StoredTransaction {
 	jpy, rate := "JPY", float64(twd)/(float64(orig)/100)
 	return rules.StoredTransaction{
-		ID: rules.OpeningTxID(account), Kind: string(rules.KindOpeningBalance), Date: date, Item: "期初餘額", Version: 1,
-		CreatedAt: createdOn(date), UpdatedAt: createdOn(date),
-		Postings: []rules.StoredPosting{{PaymentAccountID: &account, Amount: twd, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate}},
+		TransactionRow: rules.TransactionRow{ID: rules.OpeningTxID(account), Kind: string(rules.KindOpeningBalance), Date: date, Item: "期初餘額", CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(rules.OpeningBalance{Date: date, PaymentAccountID: account, Amount: twd, OrigAmount: orig})},
+		Version:        1,
+		Postings:       []rules.StoredPosting{{PaymentAccountID: &account, Amount: twd, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate}},
 	}
 }
 
@@ -107,7 +107,8 @@ func TestTransferBeforeALaterOpeningDateCountsOnlyTheSendingSide(t *testing.T) {
 	cash, bank, jpy := jpyCash.ID, jpyBank.ID, "JPY"
 	out, in, rate := int64(-10000*yen), int64(10000*yen), 0.29
 	move := rules.StoredTransaction{
-		ID: "move", Kind: "transfer", Date: "2027-08-05", Item: "", Version: 1, CreatedAt: createdOn("2027-08-05"), UpdatedAt: createdOn("2027-08-05"),
+		TransactionRow: rules.TransactionRow{ID: "move", Kind: "transfer", Date: "2027-08-05", Item: "", CreatedAt: createdOn("2027-08-05"), UpdatedAt: createdOn("2027-08-05"), Input: rules.InputOf(rules.Transfer{Date: "2027-08-05", FromAccountID: cash, ToAccountID: bank, Amount: in})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{PaymentAccountID: &bank, Amount: 2900, OrigCurrency: &jpy, OrigAmount: &in, FxRate: &rate},
 			{PaymentAccountID: &cash, Amount: -2900, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate},
@@ -170,8 +171,8 @@ func TestForeignRecountIsRevaluedAtTheFxCost(t *testing.T) {
 	sub, cash, jpy, rate := rules.UnrecordedCashID, jpyCash.ID, "JPY", 0.29
 	diff, out, actual := int64(1000*yen), int64(-1000*yen), int64(49000*yen)
 	count := rules.StoredTransaction{
-		ID: "count", Kind: "cash_count", Date: "2027-09-09", Item: "現金盤點", Version: 1, ActualAmount: &actual,
-		CreatedAt: createdOn("2027-09-09"), UpdatedAt: createdOn("2027-09-09"),
+		TransactionRow: rules.TransactionRow{ID: "count", Kind: "cash_count", Date: "2027-09-09", Item: "現金盤點", ActualAmount: &actual, CreatedAt: createdOn("2027-09-09"), UpdatedAt: createdOn("2027-09-09"), Input: rules.InputOf(rules.CashCount{Date: "2027-09-09", PaymentAccountID: cash, ActualAmount: actual})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{SubcategoryID: &sub, Amount: 290, OrigCurrency: &jpy, OrigAmount: &diff, FxRate: &rate},
 			{PaymentAccountID: &cash, Amount: -290, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate},
@@ -194,8 +195,8 @@ func TestPaymentAfterADeletedForeignCashCountIsRevalued(t *testing.T) {
 	sub, cash, jpy, rate := rules.UnrecordedCashID, jpyCash.ID, "JPY", 2.5
 	diff, out, actual := int64(1000*yen), int64(-1000*yen), int64(1000*yen)
 	count := rules.StoredTransaction{
-		ID: "count", Kind: "cash_count", Date: "2027-09-11", Item: "現金盤點", Version: 1, ActualAmount: &actual,
-		CreatedAt: "2027-09-11T09:00:00Z", UpdatedAt: "2027-09-11T09:00:00Z",
+		TransactionRow: rules.TransactionRow{ID: "count", Kind: "cash_count", Date: "2027-09-11", Item: "現金盤點", ActualAmount: &actual, CreatedAt: "2027-09-11T09:00:00Z", UpdatedAt: "2027-09-11T09:00:00Z", Input: rules.InputOf(rules.CashCount{Date: "2027-09-11", PaymentAccountID: cash, ActualAmount: actual})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{SubcategoryID: &sub, Amount: 2500, OrigCurrency: &jpy, OrigAmount: &diff, FxRate: &rate},
 			{PaymentAccountID: &cash, Amount: -2500, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate},

@@ -55,8 +55,8 @@ func TestNewIncomeHasNoPaymentMethod(t *testing.T) {
 func storedSalary() rules.StoredTransaction {
 	subcategory, account := "salary", "esun"
 	return rules.StoredTransaction{
-		ID: salaryID, Kind: "income", Date: "2026-11-05", Item: "十月薪資", Version: 1,
-		CreatedAt: "2026-11-05T09:00:00Z", UpdatedAt: "2026-11-05T09:00:00Z",
+		TransactionRow: rules.TransactionRow{ID: salaryID, Kind: "income", Date: "2026-11-05", Item: "十月薪資", CreatedAt: "2026-11-05T09:00:00Z", UpdatedAt: "2026-11-05T09:00:00Z", Input: rules.InputOf(rules.Income{Date: "2026-11-05", Item: "十月薪資", SubcategoryID: subcategory, PaymentAccountID: account, Amount: 30000, Currency: "TWD"})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{PaymentAccountID: &account, Amount: 30000},
 			{SubcategoryID: &subcategory, Amount: -30000},

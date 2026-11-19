@@ -10,6 +10,9 @@ import (
 func storedExchangeInto(id, date, to string, twd, orig int64) rules.StoredTransaction {
 	tx := storedExchangeIn(id, date, twd, orig)
 	tx.Postings[0].PaymentAccountID = &to
+	e := exchangeIn(date, twd, orig)
+	e.ToAccountID = to
+	tx.Input = rules.InputOf(e)
 	return tx
 }
 
@@ -17,7 +20,8 @@ func storedExchangeInto(id, date, to string, twd, orig int64) rules.StoredTransa
 func storedExchangeBack(id, date string, orig, cost, twd int64, rate float64) rules.StoredTransaction {
 	to, from, gainLoss, jpy, out := "post", "cash-jpy", rules.FxGainLossID, "JPY", -orig
 	return rules.StoredTransaction{
-		ID: id, Kind: "transfer", Date: date, Item: "換回台幣", Version: 1, CreatedAt: createdOn(date), UpdatedAt: createdOn(date),
+		TransactionRow: rules.TransactionRow{ID: id, Kind: "transfer", Date: date, Item: "換回台幣", CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(exchangeBack(date, orig, twd))},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{PaymentAccountID: &to, Amount: twd},
 			{PaymentAccountID: &from, Amount: -cost, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate},
@@ -34,7 +38,8 @@ func exchangeBack(date string, orig, twd int64) rules.Transfer {
 func storedMove(id, date string, orig, home int64, rate float64) rules.StoredTransaction {
 	from, to, jpy, out := "cash-jpy", "esun-jpy", "JPY", -orig
 	return rules.StoredTransaction{
-		ID: id, Kind: "transfer", Date: date, Item: "存錢", Version: 1, CreatedAt: createdOn(date), UpdatedAt: createdOn(date),
+		TransactionRow: rules.TransactionRow{ID: id, Kind: "transfer", Date: date, Item: "存錢", CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(rules.Transfer{Date: date, Item: "存錢", FromAccountID: from, ToAccountID: to, Amount: orig})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{PaymentAccountID: &to, Amount: home, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate},
 			{PaymentAccountID: &from, Amount: -home, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate},
@@ -279,8 +284,8 @@ func TestEditingTheActualTwdAmountChangesTheRate(t *testing.T) {
 	sub, esun, jpy, orig, rate := "lunch", "esun", "JPY", int64(1000*yen), 0.22
 	method := rules.MethodEPay
 	before := rules.StoredTransaction{
-		ID: "paid", Kind: "expense", Date: "2027-09-12", Item: "便利商店", PaymentMethod: &method, Version: 1,
-		CreatedAt: createdOn("2027-09-12"), UpdatedAt: createdOn("2027-09-12"),
+		TransactionRow: rules.TransactionRow{ID: "paid", Kind: "expense", Date: "2027-09-12", Item: "便利商店", PaymentMethod: &method, CreatedAt: createdOn("2027-09-12"), UpdatedAt: createdOn("2027-09-12"), Input: rules.InputOf(rules.Expense{Date: "2027-09-12", Item: "便利商店", SubcategoryID: sub, PaymentAccountID: esun, PaymentMethod: method, Amount: orig, Currency: jpy, HomeAmount: 220})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{SubcategoryID: &sub, Amount: 220, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate},
 			{PaymentAccountID: &esun, Amount: -220},

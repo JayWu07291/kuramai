@@ -161,6 +161,8 @@ func TestEditingForeignExpenseToTWDAuditsHomeAmountAsRemoved(t *testing.T) {
 	for i := range e.Before.Postings {
 		e.Before.Postings[i].OrigCurrency, e.Before.Postings[i].OrigAmount, e.Before.Postings[i].FxRate = &jpy, &origAmount, &rate
 	}
+	e.Before.Input = rules.InputOf(rules.Expense{Date: "2026-11-11", Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "cash",
+		PaymentMethod: rules.MethodCash, Amount: origAmount, Currency: jpy})
 	in.Changes = []rules.Change{e}
 	commit, err := rules.AssembleCommit(in)
 	if err != nil {

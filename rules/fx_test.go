@@ -61,7 +61,8 @@ func createdOn(date string) string { return date + "T08:00:00Z" }
 func storedExchangeIn(id, date string, twd, orig int64) rules.StoredTransaction {
 	to, from, jpy, rate := "cash-jpy", "post", "JPY", float64(twd)/(float64(orig)/100)
 	return rules.StoredTransaction{
-		ID: id, Kind: "transfer", Date: date, Item: "換匯", Version: 1, CreatedAt: createdOn(date), UpdatedAt: createdOn(date),
+		TransactionRow: rules.TransactionRow{ID: id, Kind: "transfer", Date: date, Item: "換匯", CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(exchangeIn(date, twd, orig))},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{PaymentAccountID: &to, Amount: twd, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate},
 			{PaymentAccountID: &from, Amount: -twd},
@@ -77,8 +78,8 @@ func storedFxLunch(id, date, account string, home, orig int64, rate float64, est
 		method = rules.MethodEPay
 	}
 	return rules.StoredTransaction{
-		ID: id, Kind: "expense", Date: date, Item: "午餐", PaymentMethod: &method, Version: 1,
-		CreatedAt: createdOn(date), UpdatedAt: createdOn(date),
+		TransactionRow: rules.TransactionRow{ID: id, Kind: "expense", Date: date, Item: "午餐", PaymentMethod: &method, CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(rules.Expense{Date: date, Item: "午餐", SubcategoryID: sub, PaymentAccountID: account, PaymentMethod: method, Amount: orig, Currency: jpy})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{SubcategoryID: &sub, Amount: home, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: &rate, IsEstimate: estimate},
 			{PaymentAccountID: &account, Amount: -home, OrigCurrency: &jpy, OrigAmount: &out, FxRate: &rate, IsEstimate: estimate},

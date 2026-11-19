@@ -45,6 +45,11 @@ describe("POST /api/commit", () => {
     ["交易有不認得的欄位", broken((b) => (b.rows.transactions[0].version = 3))],
     ["交易有和 Object 原型同名的欄位", broken((b) => (b.rows.transactions[0].toString = "x"))],
     ["交易日不是 YYYY-MM-DD", broken((b) => (b.rows.transactions[0].date = "2026/11/11"))],
+    // 輸入只檢查是 JSON 物件，內容由 Go 規則套件負責（ADR-0013）。
+    ["交易的輸入是 JSON 字串，不是物件", broken((b) => (b.rows.transactions[0].input = JSON.stringify(b.rows.transactions[0].input)))],
+    ["交易的輸入是陣列", broken((b) => (b.rows.transactions[0].input = []))],
+    ["交易的輸入是 null", broken((b) => (b.rows.transactions[0].input = null))],
+    ["交易的待補算的型別不是布林", broken((b) => (b.rows.transactions[0].pending_fill = 0))],
     ["分錄的金額的型別不是整數", broken((b) => (b.rows.postings[0].amount = 180.5))],
     ["分錄的 is_estimate 的型別不是布林", broken((b) => (b.rows.postings[0].is_estimate = 0))],
     ["分錄的子類別不存在（外鍵）", broken((b) => (b.rows.postings[0].subcategory_id = "no-such-subcategory"))],

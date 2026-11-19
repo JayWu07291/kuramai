@@ -49,7 +49,7 @@ func TestCascadedTransactionsAreNotTargets(t *testing.T) {
 	}
 	want := rules.TransactionRow{
 		ID: "pay", Kind: "expense", Date: stored.Date, Item: stored.Item, PaymentMethod: stored.PaymentMethod,
-		CreatedAt: stored.CreatedAt, UpdatedAt: stored.UpdatedAt,
+		CreatedAt: stored.CreatedAt, UpdatedAt: stored.UpdatedAt, Input: stored.Input,
 	}
 	if row == nil || !reflect.DeepEqual(*row, want) {
 		t.Errorf("連帶交易的交易列是 %+v，要 %+v", row, want)

@@ -19,13 +19,13 @@ const cashCountItem = "現金盤點"
 // 差額是 0 時，新增不記任何交易，修改則刪除這筆盤點。刪除用 DeleteTransaction。
 type CashCount struct {
 	// Date 是盤點日：差額記在這天，帳上餘額算到這天結束為止。
-	Date             string
-	PaymentAccountID string
+	Date             string `json:"date"`
+	PaymentAccountID string `json:"paymentAccountId"`
 	// ActualAmount 是錢包裡實際的現金金額，0 或正數，幣別是帳戶的幣別。外幣是百分之一單位。
-	ActualAmount int64
+	ActualAmount int64 `json:"actualAmount"`
 }
 
-func (CashCount) entry() {}
+func (CashCount) kind() Kind { return KindCashCount }
 
 // BookBalance 是付款帳戶 accountID 在 date 當天結束時的帳上餘額，APP 用它在送出前顯示差額。
 // 台幣帳戶是台幣金額，外幣帳戶是原幣餘額（百分之一單位）。帳戶有期初餘額時，只算開帳日當天和之後的分錄。
@@ -131,6 +131,7 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 		actual:   &actual,
 		empty:    difference == 0,
 		snapshot: cashCountSnapshot(e, difference),
+		input:    encodeInput(e),
 	}
 	if b.empty {
 		return b, nil
@@ -158,28 +159,4 @@ func cashCountSnapshot(e CashCount, difference int64) snapshot {
 		"bookBalance":      e.ActualAmount + difference,
 		"amount":           difference,
 	}
-}
-
-// cashCountSnapshot 還原現金盤點：「未記錄的現金支出」和現金帳戶各一筆分錄，差額是子類別那邊的金額（外幣是原幣）。
-func (t StoredTransaction) cashCountSnapshot() (snapshot, error) {
-	var subcategory, account *StoredPosting
-	for i := range t.Postings {
-		p := &t.Postings[i]
-		switch {
-		case p.SubcategoryID != nil && subcategory == nil:
-			subcategory = p
-		case p.PaymentAccountID != nil && account == nil:
-			account = p
-		default:
-			return nil, fmt.Errorf("現金盤點 %s 的分錄要是子類別和付款帳戶各一筆", t.ID)
-		}
-	}
-	if subcategory == nil || account == nil || t.ActualAmount == nil {
-		return nil, fmt.Errorf("現金盤點 %s 要有子類別和付款帳戶各一筆分錄，和實際金額", t.ID)
-	}
-	s := cashCountSnapshot(CashCount{Date: t.Date, PaymentAccountID: *account.PaymentAccountID, ActualAmount: *t.ActualAmount}, subcategory.side())
-	if subcategory.OrigAmount != nil {
-		s["homeAmount"] = abs(subcategory.Amount)
-	}
-	return s, nil
 }
