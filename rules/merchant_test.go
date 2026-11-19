@@ -163,7 +163,7 @@ func TestMerchantNeverUsedPrefillsNothing(t *testing.T) {
 // storedDinnerAt 是讀到的一筆在鼎泰豐的晚餐。
 func storedDinnerAt() rules.StoredTransaction {
 	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: "tx-1", Kind: "expense", Date: "2026-11-10", Item: "小籠包", MerchantID: ptr("dintaifung"), PaymentMethod: ptr(rules.MethodCard), CreatedAt: "2026-11-10T12:00:00Z", UpdatedAt: "2026-11-10T12:00:00Z"},
+		TransactionRow: rules.TransactionRow{ID: "tx-1", Kind: "expense", Date: "2026-11-10", Item: "小籠包", MerchantID: ptr("dintaifung"), PaymentMethod: ptr(rules.MethodCard), CreatedAt: "2026-11-10T12:00:00Z", UpdatedAt: "2026-11-10T12:00:00Z", Input: rules.InputOf(rules.Expense{Date: "2026-11-10", Item: "小籠包", MerchantID: "dintaifung", SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800, Currency: "TWD"})},
 		Version:        1,
 		Postings:       []rules.StoredPosting{{SubcategoryID: ptr("dinner"), Amount: 800}, {PaymentAccountID: ptr("esun"), Amount: -800}},
 	}

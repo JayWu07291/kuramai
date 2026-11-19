@@ -1,6 +1,9 @@
 package rules
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+)
 
 // StoredTransaction 是從 Worker 讀到的一筆交易：交易列表的一筆（api-examples/transactions-200.json），
 // 或 409 中目標交易現在的內容（api-examples/commit-409.json，多了 deleted_at）。
@@ -34,81 +37,54 @@ func (t StoredTransaction) postingRows() []*PostingRow {
 	return ps
 }
 
-// snapshot 從讀到的交易還原稽核紀錄的快照。認得支出、收入、轉帳、現金盤點和期初餘額。
-// 先還原成交易內容（Expense、Income、Transfer、CashCount 或 OpeningBalance），和新的內容用同一個快照函式，兩邊的欄位才不會對不上。
-func (t StoredTransaction) snapshot() (snapshot, error) {
-	switch Kind(t.Kind) {
-	case KindExpense, KindIncome:
-		return t.categorizedSnapshot()
-	case KindTransfer:
-		return t.transferSnapshot()
-	case KindCashCount:
-		return t.cashCountSnapshot()
-	case KindOpeningBalance:
-		return t.openingSnapshot()
-	default:
-		return nil, fmt.Errorf("目前不能修改 %s 交易（%s）", t.Kind, t.ID)
-	}
-}
-
-func (t StoredTransaction) note() string {
-	if t.Note == nil {
-		return ""
-	}
-	return *t.Note
-}
-
-func (t StoredTransaction) merchant() string {
-	if t.MerchantID == nil {
-		return ""
-	}
-	return *t.MerchantID
-}
-
-// categorizedSnapshot 還原支出或收入：一筆分錄記在子類別、一筆記在付款帳戶。
-// 支出的子類別是 +金額，收入的子類別是 −金額，金額一律取正數。
-func (t StoredTransaction) categorizedSnapshot() (snapshot, error) {
-	var subcategory, account *StoredPosting
-	for i := range t.Postings {
-		p := &t.Postings[i]
-		switch {
-		case p.SubcategoryID != nil && subcategory == nil:
-			subcategory = p
-		case p.PaymentAccountID != nil && account == nil:
-			account = p
-		default:
-			return nil, fmt.Errorf("%s %s 的分錄要是子類別和付款帳戶各一筆", t.Kind, t.ID)
-		}
-	}
-	if subcategory == nil || account == nil {
-		return nil, fmt.Errorf("%s %s 的分錄要是子類別和付款帳戶各一筆", t.Kind, t.ID)
-	}
-	amount, currency := abs(subcategory.Amount), HomeCurrency
-	foreign := subcategory.OrigCurrency != nil && subcategory.OrigAmount != nil
-	if foreign {
-		amount, currency = abs(*subcategory.OrigAmount), *subcategory.OrigCurrency
-	}
+// snapshot 是讀到的交易的稽核快照，old 是它解碼出的內容（Decode）。和新的內容用同一個快照函式，兩邊的欄位才不會對不上。
+// 輸入的欄位來自 old；結果的欄位來自分錄：外幣交易的台幣金額（homeAmount），和現金盤點的差額。
+// accounts 是全部的付款帳戶：期初餘額的快照依帳戶的幣別決定有沒有原幣金額。
+func (t StoredTransaction) snapshot(old Entry, accounts []PaymentAccount) (snapshot, error) {
 	var s snapshot
-	if Kind(t.Kind) == KindIncome {
-		s = incomeSnapshot(Income{
-			Date: t.Date, Item: t.Item, MerchantID: t.merchant(), Note: t.note(), SubcategoryID: *subcategory.SubcategoryID,
-			PaymentAccountID: *account.PaymentAccountID, Amount: amount, Currency: currency,
-		})
-	} else {
-		e := Expense{
-			Date: t.Date, Item: t.Item, MerchantID: t.merchant(), Note: t.note(), SubcategoryID: *subcategory.SubcategoryID,
-			PaymentAccountID: *account.PaymentAccountID, Amount: amount, Currency: currency,
-		}
-		if t.PaymentMethod != nil {
-			e.PaymentMethod = *t.PaymentMethod
-		}
+	switch e := old.(type) {
+	case Expense:
 		s = expenseSnapshot(e)
+	case Income:
+		s = incomeSnapshot(e)
+	case Transfer:
+		return transferSnapshot(e), nil
+	case CashCount:
+		// 差額是「未記錄的現金支出」那邊的金額（外幣是原幣）。
+		var difference int64
+		for _, p := range t.Postings {
+			if p.SubcategoryID != nil {
+				difference = p.side()
+			}
+		}
+		s = cashCountSnapshot(e, difference)
+	case OpeningBalance:
+		account, ok := find(accounts, func(a PaymentAccount) bool { return a.ID == e.PaymentAccountID })
+		if !ok {
+			return nil, fmt.Errorf("找不到期初餘額 %s 的付款帳戶 %s", t.ID, e.PaymentAccountID)
+		}
+		return openingSnapshot(e, account.Currency != HomeCurrency), nil
+	default:
+		return nil, fmt.Errorf("不支援的交易內容：%T", old)
 	}
-	// 外幣交易：金額和幣別是原幣，台幣金額只有外幣交易有，放在 homeAmount。
-	if foreign {
-		s["homeAmount"] = abs(subcategory.Amount)
+	postings := make([]PostingRow, len(t.Postings))
+	for i, p := range t.postingRows() {
+		postings[i] = *p
 	}
-	return s, nil
+	return withHomeAmount(s, postings), nil
+}
+
+// withHomeAmount 在支出、收入或現金盤點的快照加上外幣交易的台幣金額（homeAmount）：
+// 取自記在子類別、有原幣金額的分錄。台幣交易沒有這個欄位。postings 是這筆交易的分錄。
+func withHomeAmount(s snapshot, postings []PostingRow) snapshot {
+	for _, p := range postings {
+		if p.SubcategoryID != nil && p.OrigCurrency != nil {
+			s = maps.Clone(s)
+			s["homeAmount"] = abs(p.Amount)
+			return s
+		}
+	}
+	return s
 }
 
 // side 是分錄在它的帳戶的幣別中的金額：外幣分錄是原幣金額，台幣分錄是台幣金額。
@@ -123,38 +99,6 @@ func sideOf(orig *int64, amount int64) int64 {
 		return *orig
 	}
 	return amount
-}
-
-// transferSnapshot 還原轉帳：轉入帳戶 +金額、轉出帳戶 −金額，金額是各自帳戶的幣別。
-// 兌換的兩邊幣別不同（只有一邊有原幣金額），換到的金額是轉入那邊的金額；外幣換回台幣還多一筆匯兌損益，不放進快照。
-func (t StoredTransaction) transferSnapshot() (snapshot, error) {
-	var from, to, gainLoss *StoredPosting
-	for i := range t.Postings {
-		p := &t.Postings[i]
-		switch {
-		case p.PaymentAccountID == nil && p.SubcategoryID != nil && *p.SubcategoryID == FxGainLossID && gainLoss == nil:
-			gainLoss = p
-		case p.PaymentAccountID == nil:
-			return nil, fmt.Errorf("轉帳 %s 的分錄只能記在付款帳戶上", t.ID)
-		case p.side() > 0 && to == nil:
-			to = p
-		case p.side() < 0 && from == nil:
-			from = p
-		default:
-			return nil, fmt.Errorf("轉帳 %s 的分錄要是轉出和轉入各一筆", t.ID)
-		}
-	}
-	if from == nil || to == nil {
-		return nil, fmt.Errorf("轉帳 %s 的分錄要是轉出和轉入各一筆", t.ID)
-	}
-	e := Transfer{
-		Date: t.Date, Item: t.Item, Note: t.note(),
-		FromAccountID: *from.PaymentAccountID, ToAccountID: *to.PaymentAccountID, Amount: abs(from.side()),
-	}
-	if (from.OrigAmount == nil) != (to.OrigAmount == nil) {
-		e.ToAmount = to.side()
-	}
-	return transferSnapshot(e), nil
 }
 
 func abs(n int64) int64 {

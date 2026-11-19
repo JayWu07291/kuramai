@@ -160,27 +160,3 @@ func cashCountSnapshot(e CashCount, difference int64) snapshot {
 		"amount":           difference,
 	}
 }
-
-// cashCountSnapshot 還原現金盤點：「未記錄的現金支出」和現金帳戶各一筆分錄，差額是子類別那邊的金額（外幣是原幣）。
-func (t StoredTransaction) cashCountSnapshot() (snapshot, error) {
-	var subcategory, account *StoredPosting
-	for i := range t.Postings {
-		p := &t.Postings[i]
-		switch {
-		case p.SubcategoryID != nil && subcategory == nil:
-			subcategory = p
-		case p.PaymentAccountID != nil && account == nil:
-			account = p
-		default:
-			return nil, fmt.Errorf("現金盤點 %s 的分錄要是子類別和付款帳戶各一筆", t.ID)
-		}
-	}
-	if subcategory == nil || account == nil || t.ActualAmount == nil {
-		return nil, fmt.Errorf("現金盤點 %s 要有子類別和付款帳戶各一筆分錄，和實際金額", t.ID)
-	}
-	s := cashCountSnapshot(CashCount{Date: t.Date, PaymentAccountID: *account.PaymentAccountID, ActualAmount: *t.ActualAmount}, subcategory.side())
-	if subcategory.OrigAmount != nil {
-		s["homeAmount"] = abs(subcategory.Amount)
-	}
-	return s, nil
-}

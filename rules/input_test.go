@@ -93,6 +93,7 @@ func TestBlankItemIsStoredAsTheSubcategoryNameAndSurvivesARename(t *testing.T) {
 
 func TestTransactionWithoutInputDoesNotDecode(t *testing.T) {
 	stored := storedExpense("old", "2026-10-01", "lunch", twdCash.ID, 120)
+	stored.Input = nil
 	if e, err := rules.Decode(stored); err == nil {
 		t.Errorf("沒有輸入的交易要回傳錯誤，收到 %#v", e)
 	}

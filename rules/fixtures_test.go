@@ -78,7 +78,7 @@ func assertPostings(t *testing.T, commit rules.Commit, txID string, want []posti
 func storedExpense(id, date, subcategory, account string, amount int64) rules.StoredTransaction {
 	method := rules.MethodCash
 	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: id, Kind: "expense", Date: date, Item: "支出", PaymentMethod: &method, CreatedAt: "2026-10-01T00:00:00Z", UpdatedAt: "2026-10-01T00:00:00Z"},
+		TransactionRow: rules.TransactionRow{ID: id, Kind: "expense", Date: date, Item: "支出", PaymentMethod: &method, CreatedAt: "2026-10-01T00:00:00Z", UpdatedAt: "2026-10-01T00:00:00Z", Input: rules.InputOf(rules.Expense{Date: date, Item: "支出", SubcategoryID: subcategory, PaymentAccountID: account, PaymentMethod: method, Amount: amount, Currency: rules.HomeCurrency})},
 		Version:        1,
 		Postings: []rules.StoredPosting{
 			{SubcategoryID: &subcategory, Amount: amount},

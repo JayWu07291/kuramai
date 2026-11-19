@@ -1,7 +1,6 @@
 package rules
 
 import (
-	"fmt"
 	"time"
 )
 
@@ -83,17 +82,4 @@ func openingSnapshot(e OpeningBalance, foreign bool) snapshot {
 		s["origAmount"] = e.OrigAmount
 	}
 	return s
-}
-
-// openingSnapshot 還原期初餘額：付款帳戶 1 筆分錄。
-func (t StoredTransaction) openingSnapshot() (snapshot, error) {
-	if len(t.Postings) != 1 || t.Postings[0].PaymentAccountID == nil {
-		return nil, fmt.Errorf("期初餘額 %s 要有付款帳戶 1 筆分錄", t.ID)
-	}
-	p := t.Postings[0]
-	e := OpeningBalance{Date: t.Date, PaymentAccountID: *p.PaymentAccountID, Amount: p.Amount}
-	if p.OrigAmount != nil {
-		e.OrigAmount = *p.OrigAmount
-	}
-	return openingSnapshot(e, p.OrigAmount != nil), nil
 }

@@ -272,10 +272,15 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 	if err := checkKindKept(Kind(before.Kind), c.Entry); err != nil {
 		return nil, err
 	}
-	if err := checkAccountKept(before, c.Entry); err != nil {
+	// 原本的內容只從輸入解碼，不從分錄反推。
+	oldEntry, err := Decode(before)
+	if err != nil {
 		return nil, err
 	}
-	b, err := build(c.Entry, usable{History: h, kept: keptOf(before), rates: rates, sent: commit, editing: before.ID})
+	if err := checkAccountKept(before.ID, oldEntry, c.Entry); err != nil {
+		return nil, err
+	}
+	b, err := build(c.Entry, usable{History: h, kept: keptOf(oldEntry), rates: rates, sent: commit, editing: before.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +288,7 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 	if b.empty {
 		return deleteTransaction(commit, before, audit{reasonDelete, a.actor, a.at})
 	}
-	old, err := before.snapshot()
+	old, err := before.snapshot(oldEntry, h.PaymentAccounts)
 	if err != nil {
 		return nil, err
 	}
@@ -336,16 +341,24 @@ func optional(s string) *string {
 	return &s
 }
 
-// keptOf 是交易原本記在上面的付款帳戶和子類別。
-func keptOf(t StoredTransaction) map[string]bool {
+// keptOf 是交易原本（old 是它解碼出的內容）選的付款帳戶和子類別。
+func keptOf(old Entry) map[string]bool {
+	var ids []string
+	switch e := old.(type) {
+	case Expense:
+		ids = []string{e.PaymentAccountID, e.SubcategoryID}
+	case Income:
+		ids = []string{e.PaymentAccountID, e.SubcategoryID}
+	case Transfer:
+		ids = []string{e.FromAccountID, e.ToAccountID}
+	case CashCount:
+		ids = []string{e.PaymentAccountID}
+	case OpeningBalance:
+		ids = []string{e.PaymentAccountID}
+	}
 	kept := map[string]bool{}
-	for _, p := range t.Postings {
-		if p.PaymentAccountID != nil {
-			kept[*p.PaymentAccountID] = true
-		}
-		if p.SubcategoryID != nil {
-			kept[*p.SubcategoryID] = true
-		}
+	for _, id := range ids {
+		kept[id] = true
 	}
 	return kept
 }
@@ -378,23 +391,16 @@ func checkKindKept(before Kind, e Entry) error {
 }
 
 // checkAccountKept 擋下把現金盤點或期初餘額換到別的付款帳戶：盤點的是那個帳戶的錢包，期初餘額一個帳戶一筆。
-// 種類已經由 checkKindKept 檢查過。
-func checkAccountKept(before StoredTransaction, e Entry) error {
-	var account string
+// 種類已經由 checkKindKept 檢查過。txID 是交易的 id，old 是它原本的內容。
+func checkAccountKept(txID string, old, e Entry) error {
 	switch e := e.(type) {
 	case CashCount:
-		account = e.PaymentAccountID
-	case OpeningBalance:
-		if before.ID != OpeningTxID(e.PaymentAccountID) {
-			return inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
-		}
-		return nil
-	default:
-		return nil
-	}
-	for _, p := range before.Postings {
-		if p.PaymentAccountID != nil && *p.PaymentAccountID != account {
+		if before, ok := old.(CashCount); ok && before.PaymentAccountID != e.PaymentAccountID {
 			return inputError(CodeInvalidPaymentAccount, "現金盤點不能換到別的現金帳戶")
+		}
+	case OpeningBalance:
+		if txID != OpeningTxID(e.PaymentAccountID) {
+			return inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
 		}
 	}
 	return nil
