@@ -10,9 +10,9 @@
 
 ## New Worker (`api/`)
 
-- **No business rules**: the Worker does only Access verification, the ledger version check, format checks and SQL reads and writes (`SUM` and `GROUP BY` are fine). Whether a value obeys a rule (transaction kinds, payment methods, postings sum to zero, fx cost) belongs to the Go rules package (ADR-0008). A check that needs `GLOSSARY.md` to explain it is a rule, not a format check.
+- **No business rules**: the Worker does only Access verification, the ledger version check, format checks and SQL reads and writes (`SUM` and `GROUP BY` are fine: the Worker sums the monthly summary from postings in the commit batch, ADR-0010). Whether a value obeys a rule (transaction kinds, payment methods, postings sum to zero, fx cost) belongs to the Go rules package (ADR-0008). A check that needs `GLOSSARY.md` to explain it is a rule, not a format check.
 - **Format checks reject, never drop**: a row with an unknown field or a `rows` key with an unknown table is a 400. Silently ignoring it would lose data the APP thinks it wrote. Foreign keys, `UNIQUE` and `NOT NULL` are left to D1; `writeCommit` turns a `SQLITE_CONSTRAINT` failure into a 400.
-- **One commit is one `db.batch()`**: the ledger version guard is the first statement and the version bump the last, so a stale commit writes nothing. Never read a value before the batch and write based on it.
+- **One commit is one `db.batch()`**: the ledger version guard is the first statement and the version bump the last, so a stale commit writes nothing. Never read a value before the batch and write based on it. One exception: the commit's transaction dates before the write, which pick the months to rebuild, are read in the same read as the ledger version; a version different from the commit's is a 409, so the batch's own guard proves nothing changed in between (ADR-0010).
 - **No old Worker imports**: `api/` copies the modules it reuses (`access`, `env`, `errors`) and never imports from `worker/`.
 - **Migrations are additive** (#146 decision 7): new tables and columns only. Avoid `CHECK` constraints that list values a rule may change (kinds, payment methods): SQLite cannot alter them without rebuilding the table.
 - **Responses follow their examples**: a PR that changes a request or response shape updates its file in `api-examples/` too.

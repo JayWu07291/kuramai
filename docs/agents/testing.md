@@ -19,6 +19,8 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red â†
 
 **Table descriptors**: `api/test/tables.test.ts` is the one seam 2 test that reads D1's structure instead of going through an endpoint. It applies every migration, reads each table's columns with `PRAGMA table_info`, and compares them with the descriptors in `api/src/tables.ts`. It also fails when a D1 table is neither described nor in `NOT_WRITTEN_BY_COMMIT`. A new column changes the descriptor and a migration; this test catches a migration without its descriptor change, and the reverse.
 
+**Monthly summary**: the Worker sums it from postings (ADR-0010), so a seam 2 test that changes postings checks the invariant, not hand-written cells: `expectSummaryIsSumOfPostings` in `api/test/summary.ts` compares `GET /monthly-summary` with the postings from `GET /transactions` for each month. Seam 1 has no monthly summary. `monthly_summary` is in `NOT_WRITTEN_BY_COMMIT`: requests never carry it.
+
 **JSON examples** in `api-examples/` are the contract between seams 1, 2 and 3: seam 1 checks `AssembleCommit` output against the request example's shape, seam 2 posts the request example and checks responses against the response examples, seam 3's fake API serves them. A change to a request or response shape changes its example in the same PR.
 
 ## Rate source
