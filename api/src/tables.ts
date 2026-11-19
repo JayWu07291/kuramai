@@ -10,7 +10,6 @@ export const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const isString: Check = (v) => typeof v === "string";
 export const isNonEmpty: Check = (v) => typeof v === "string" && v.length > 0;
 export const isInteger: Check = (v) => Number.isSafeInteger(v);
-const isNumber: Check = (v) => typeof v === "number" && Number.isFinite(v);
 const isBoolean: Check = (v) => typeof v === "boolean";
 const isDate: Check = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
@@ -23,7 +22,6 @@ const text = column<string>(isString);
 const nonEmpty = column<string>(isNonEmpty);
 const date = column<string>(isDate);
 const integer = column<number>(isInteger);
-const real = column<number>(isNumber);
 /** D1 沒有布林，存成 0／1。 */
 const boolean: Column<boolean> = { check: isBoolean, toDb: (b) => (b ? 1 : 0), fromDb: (v) => v === 1 };
 
@@ -203,7 +201,8 @@ export const POSTINGS = table({
     amount: integer,
     orig_currency: nullable(nonEmpty),
     orig_amount: nullable(integer),
-    fx_rate: nullable(real),
+    // 1 單位外幣的台幣 × 10^8 的整數，只給畫面顯示。D1 沿用 REAL 欄位存它（#211）。
+    fx_rate: nullable(integer),
     is_estimate: boolean,
   },
   rowId: "id",

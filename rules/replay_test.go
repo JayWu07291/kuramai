@@ -28,7 +28,7 @@ func storedLunch(postings ...rules.StoredPosting) rules.StoredTransaction {
 }
 
 // jpyPosting 是 1 筆依換匯成本計算的分錄。account 和 subcategory 剛好一個不是空字串。
-func jpyPosting(account, subcategory string, amount, orig int64, rate float64) rules.StoredPosting {
+func jpyPosting(account, subcategory string, amount, orig, rate int64) rules.StoredPosting {
 	currency := "JPY"
 	p := rules.StoredPosting{Amount: amount, OrigCurrency: &currency, OrigAmount: &orig, FxRate: &rate}
 	if account != "" {
@@ -50,24 +50,24 @@ func ledgerWith(t *testing.T, tx rules.StoredTransaction) rules.Ledger {
 }
 
 func TestDiffReportsATransactionWhoseOrigAmountDiffers(t *testing.T) {
-	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.29)))
-	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 900*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -900*yen, 0.29)))
+	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_000_000)))
+	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 900*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -900*yen, 29_000_000)))
 	if got := rules.Diff(a, b); !reflect.DeepEqual(got, []string{"lunch"}) {
 		t.Errorf("比對的結果是 %v，要 [lunch]", got)
 	}
 }
 
 func TestDiffReportsATransactionWhosePostingCountDiffers(t *testing.T) {
-	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.29)))
-	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29)))
+	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_000_000)))
+	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000)))
 	if got := rules.Diff(a, b); !reflect.DeepEqual(got, []string{"lunch"}) {
 		t.Errorf("比對的結果是 %v，要 [lunch]", got)
 	}
 }
 
 func TestDiffIgnoresAFxRateDifference(t *testing.T) {
-	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.29)))
-	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.2901), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.2901)))
+	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_000_000)))
+	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_010_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_010_000)))
 	if got := rules.Diff(a, b); len(got) != 0 {
 		t.Errorf("比對的結果是 %v，只有 fx_rate 不同時要沒有", got)
 	}
@@ -80,7 +80,7 @@ func TestEditingAStatelessTransactionSendsNoCascade(t *testing.T) {
 		exchangeInto("ex", "2027-03-01", 14500, 50000*yen),
 		rules.NewTransaction{TxID: "bank", Entry: expense("2027-03-02", "dinner", twdBank.ID, 500)},
 	)
-	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 0.999), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 0.999))
+	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 99_900_000), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 99_900_000))
 	l, err := l.WithTransactions(l.Version(), []rules.StoredTransaction{stale})
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestEditingAForeignTransactionReplaysTheCurrency(t *testing.T) {
 		exchangeInto("ex", "2027-03-01", 14500, 50000*yen),
 		payLunch("pay", "2027-03-02", 1000*yen),
 	)
-	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 0.999), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 0.999))
+	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 99_900_000), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 99_900_000))
 	l, err := l.WithTransactions(l.Version(), []rules.StoredTransaction{stale})
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestReplayIgnoresTheStoredResults(t *testing.T) {
 var propertySeeds = []uint64{1, 2, 3, 5, 8, 13, 21, 34}
 
 // propertyRates 是性質測試的市場匯率：單數日有日圓的匯率，雙數日沒有（那幾天需要市場匯率的交易成為待補算）。
-var propertyRates = market{"JPY": {"2027-03-01": 0.21, "2027-03-03": 0.22, "2027-03-05": 0.2134, "2027-03-07": 0.23}}
+var propertyRates = market{"JPY": {"2027-03-01": 21_000_000, "2027-03-03": 22_000_000, "2027-03-05": 21_340_000, "2027-03-07": 23_000_000}}
 
 // propertyLedger 是性質測試的空帳本：fxSettings 加上現金盤點用的系統子類別「未記錄的現金支出」。
 func propertyLedger(t *testing.T) rules.Ledger {
@@ -288,7 +288,7 @@ func assertCountsMatchBookBalance(t *testing.T, seed uint64, l rules.Ledger) {
 // propertySend 在 l 上組裝 changes（1 次送出）並套用。輸入不合規則時不套用，回傳原本的記憶體帳本和 false。
 func propertySend(t *testing.T, seed uint64, l rules.Ledger, changes []rules.Change, at time.Time) (rules.Ledger, bool) {
 	t.Helper()
-	commit, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: at, Rates: rules.Rates{Market: propertyRates}, Actor: "iphone"})
+	commit, err := l.Assemble(savedAt(rules.AssembleInput{Changes: changes, Now: at, Rates: rules.Rates{Market: propertyRates}, Actor: "iphone"}))
 	var input *rules.InputError
 	if errors.As(err, &input) {
 		return l, false
@@ -355,25 +355,21 @@ func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 	}
 }
 
-// 性質 2：只有新增時，任意順序得到相同的記憶體帳本。建立時間固定跟著交易：每筆新交易自己 1 個送出，今天是它的建立時間。
+// 性質 2：只有新增時，任意順序得到相同的記憶體帳本。建立時間固定跟著交易（CreatedAt），每筆新交易自己 1 個送出，送出的時間不影響結果。
 func TestAddingInAnyOrderGivesTheSameLedger(t *testing.T) {
 	for _, seed := range propertySeeds {
 		g := newGen(seed)
-		type added struct {
-			change rules.NewTransaction
-			at     time.Time
-		}
-		var all []added
+		var all []rules.NewTransaction
 		for i := range 25 {
-			all = append(all, added{rules.NewTransaction{TxID: fmt.Sprintf("tx-%03d", i), Entry: g.entry()}, fxNow.Add(time.Duration(i) * time.Minute)})
+			all = append(all, rules.NewTransaction{TxID: fmt.Sprintf("tx-%03d", i), Entry: g.entry(), CreatedAt: fxNow.Add(time.Duration(i) * time.Minute)})
 		}
 		var ledgers []rules.Ledger
 		for range 3 {
 			l := propertyLedger(t)
-			for _, a := range all {
+			for i, c := range all {
 				var ok bool
-				if l, ok = propertySend(t, seed, l, []rules.Change{a.change}, a.at); !ok {
-					t.Fatalf("種子 %d：新增 %+v 不合規則", seed, a.change)
+				if l, ok = propertySend(t, seed, l, []rules.Change{c}, fxNow.Add(time.Duration(i)*time.Hour)); !ok {
+					t.Fatalf("種子 %d：新增 %+v 不合規則", seed, c)
 				}
 			}
 			ledgers = append(ledgers, l)

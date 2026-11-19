@@ -19,9 +19,11 @@ type Change interface {
 }
 
 // NewTransaction 是新增一筆交易。Entry 是交易的內容。
+// CreatedAt 是建立時間：使用者按下儲存的時間，由呼叫方傳入，不是送出的時間。同一天的交易依建立時間、再依 id 排序（見 replay.go 的 walk）。
 type NewTransaction struct {
-	TxID  string
-	Entry Entry
+	TxID      string
+	Entry     Entry
+	CreatedAt time.Time
 }
 
 // EditTransaction 是把交易 TxID 改成 Entry 的內容。SeenVersion 是排入時看到的版本：放進 targets。
@@ -47,7 +49,7 @@ type Rates struct {
 	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。台幣銀行帳戶付或收外幣時，
 	// 和外幣帳戶沒有換匯成本或原幣餘額不夠時，用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
 	// 記憶體帳本的交易中已經估算過的那一天，不用再帶：組裝沿用它的匯率。
-	Market map[string]map[string]float64
+	Market map[string]map[string]int64
 }
 
 // Commit 是送出的內容中由規則套件決定的部分：targets 和 rows。
@@ -108,14 +110,14 @@ type TransactionRow struct {
 // Amount 是整數台幣元。外幣欄位（OrigCurrency、OrigAmount、FxRate）在台幣分錄是 null。
 // OrigAmount 是百分之一單位的原幣金額，FxRate 是交易當時 1 單位外幣的台幣：換匯成本、市場匯率，或電子支付的台幣 ÷ 原幣。
 type PostingRow struct {
-	TxID             string   `json:"tx_id"`
-	PaymentAccountID *string  `json:"payment_account_id"`
-	SubcategoryID    *string  `json:"subcategory_id"`
-	Amount           int64    `json:"amount"`
-	OrigCurrency     *string  `json:"orig_currency"`
-	OrigAmount       *int64   `json:"orig_amount"`
-	FxRate           *float64 `json:"fx_rate"`
-	IsEstimate       bool     `json:"is_estimate"`
+	TxID             string  `json:"tx_id"`
+	PaymentAccountID *string `json:"payment_account_id"`
+	SubcategoryID    *string `json:"subcategory_id"`
+	Amount           int64   `json:"amount"`
+	OrigCurrency     *string `json:"orig_currency"`
+	OrigAmount       *int64  `json:"orig_amount"`
+	FxRate           *int64  `json:"fx_rate"`
+	IsEstimate       bool    `json:"is_estimate"`
 }
 
 // Assemble 把使用者的修改組成要送出的 targets 和 rows（組裝）。記憶體帳本不變：收到 200 後用 Apply 套用。
@@ -147,15 +149,11 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 	work := l.clone()
 	check := func() usable { return usable{Settings: set, rates: rates, openings: work.openingOf} }
 	var steps []step
-	// added 是目前為止新增的交易數。同一次送出的新交易，建立時間依修改的順序各晚 1 秒：
-	// 換匯成本同一天依建立時間排序，一起送出的新交易（例如離線時先換匯再付款）才照記的順序算，之後讀回重算時也一樣。
-	added := 0
 	for _, c := range in.Changes {
 		var err error
 		switch c := c.(type) {
 		case NewTransaction:
-			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
-			added++
+			created := c.CreatedAt.UTC().Format(time.RFC3339)
 			var b built
 			if b, err = checkNew(c, check()); err == nil {
 				work.txs[c.TxID] = StoredTransaction{TransactionRow: b.row(c.TxID, created, created)}
@@ -430,6 +428,9 @@ func (l Ledger) checkTargets(changes []Change) error {
 
 // checkNew 檢查新增的交易，回傳它檢查時的結果：交易列的輸入和欄位。分錄由重放算出。
 func checkNew(c NewTransaction, u usable) (built, error) {
+	if c.CreatedAt.IsZero() {
+		return built{}, fmt.Errorf("新增的交易 %s 沒有建立時間（CreatedAt）", c.TxID)
+	}
 	if o, ok := c.Entry.(OpeningBalance); ok && c.TxID != OpeningTxID(o.PaymentAccountID) {
 		return built{}, fmt.Errorf("期初餘額的 TxID 要是 OpeningTxID(%q)，收到 %s", o.PaymentAccountID, c.TxID)
 	}
