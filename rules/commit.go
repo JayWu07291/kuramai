@@ -5,6 +5,7 @@
 package rules
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
@@ -130,6 +131,12 @@ type TransactionRow struct {
 	DeletedAt     *string        `json:"deleted_at"`
 	// ActualAmount 是現金盤點的實際金額（帳戶的幣別，外幣是百分之一單位），其他交易是 null。
 	ActualAmount *int64 `json:"actual_amount"`
+	// Input 是交易的輸入：JSON 物件，放交易種類和完整的 Entry（品項和付款方式是補過預設值的值，ADR-0013）。
+	// 上面的 kind 到 actual_amount 是從輸入算出的結果，只給 Worker 篩選和列表用。修改表單和稽核快照用 Decode 讀輸入。
+	// 這個欄位加入前存的交易讀到的是 null。
+	Input json.RawMessage `json:"input"`
+	// PendingFill 是「待補算」：交易需要市場匯率，輸入裡沒有（GLOSSARY「補算」）。由規則套件寫入，Worker 照它篩選。
+	PendingFill bool `json:"pending_fill"`
 }
 
 // PostingRow 是 postings 表的一列。同一筆交易的分錄由 Worker 依 tx_id 整組取代。
@@ -230,6 +237,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	for _, c := range cascades {
 		fx.add(c)
 	}
+	markPendingFill(&commit)
 	return commit, nil
 }
 
@@ -264,10 +272,15 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 	if err := checkKindKept(Kind(before.Kind), c.Entry); err != nil {
 		return nil, err
 	}
-	if err := checkAccountKept(before, c.Entry); err != nil {
+	// 原本的內容只從輸入解碼，不從分錄反推。
+	oldEntry, err := Decode(before)
+	if err != nil {
 		return nil, err
 	}
-	b, err := build(c.Entry, usable{History: h, kept: keptOf(before), rates: rates, sent: commit, editing: before.ID})
+	if err := checkAccountKept(before.ID, oldEntry, c.Entry); err != nil {
+		return nil, err
+	}
+	b, err := build(c.Entry, usable{History: h, kept: keptOf(oldEntry), rates: rates, sent: commit, editing: before.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +288,7 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 	if b.empty {
 		return deleteTransaction(commit, before, audit{reasonDelete, a.actor, a.at})
 	}
-	old, err := before.snapshot()
+	old, err := before.snapshot(oldEntry, h.PaymentAccounts)
 	if err != nil {
 		return nil, err
 	}
@@ -297,19 +310,9 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) (func(
 		return nil, inputError(CodeNotDeletable, "期初餘額不能刪除，要歸零時把金額改成 0")
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
-	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{
-		ID:            before.ID,
-		Kind:          before.Kind,
-		Date:          before.Date,
-		Item:          before.Item,
-		MerchantID:    before.MerchantID,
-		Note:          before.Note,
-		PaymentMethod: before.PaymentMethod,
-		ActualAmount:  before.ActualAmount,
-		CreatedAt:     before.CreatedAt,
-		UpdatedAt:     a.at,
-		DeletedAt:     &a.at,
-	})
+	row := before.TransactionRow
+	row.UpdatedAt, row.DeletedAt = a.at, &a.at
+	commit.Rows.Transactions = append(commit.Rows.Transactions, row)
 	// 刪除只記一列：deletedAt 從沒有值變成刪除的時間。
 	deletedAt := jsonOf(a.at)
 	return func() {
@@ -338,35 +341,37 @@ func optional(s string) *string {
 	return &s
 }
 
-// keptOf 是交易原本記在上面的付款帳戶和子類別。
-func keptOf(t StoredTransaction) map[string]bool {
+// keptOf 是交易原本（old 是它解碼出的內容）選的付款帳戶和子類別。
+func keptOf(old Entry) map[string]bool {
+	var ids []string
+	switch e := old.(type) {
+	case Expense:
+		ids = []string{e.PaymentAccountID, e.SubcategoryID}
+	case Income:
+		ids = []string{e.PaymentAccountID, e.SubcategoryID}
+	case Transfer:
+		ids = []string{e.FromAccountID, e.ToAccountID}
+	case CashCount:
+		ids = []string{e.PaymentAccountID}
+	case OpeningBalance:
+		ids = []string{e.PaymentAccountID}
+	}
 	kept := map[string]bool{}
-	for _, p := range t.Postings {
-		if p.PaymentAccountID != nil {
-			kept[*p.PaymentAccountID] = true
-		}
-		if p.SubcategoryID != nil {
-			kept[*p.SubcategoryID] = true
-		}
+	for _, id := range ids {
+		kept[id] = true
 	}
 	return kept
 }
 
 // checkKindKept 擋下種類互改：支出和收入可以互改，轉帳、現金盤點、期初餘額只能改成同一種。
 func checkKindKept(before Kind, e Entry) error {
-	var after Kind
-	switch e.(type) {
-	case Transfer:
-		after = KindTransfer
-	case CashCount:
-		after = KindCashCount
-	case OpeningBalance:
-		after = KindOpeningBalance
-	default:
-		after = KindExpense
-	}
+	after := e.kind()
+	// 支出和收入可以互改：比較時當成同一種。
 	if before == KindIncome {
 		before = KindExpense
+	}
+	if after == KindIncome {
+		after = KindExpense
 	}
 	if before == after {
 		return nil
@@ -380,23 +385,16 @@ func checkKindKept(before Kind, e Entry) error {
 }
 
 // checkAccountKept 擋下把現金盤點或期初餘額換到別的付款帳戶：盤點的是那個帳戶的錢包，期初餘額一個帳戶一筆。
-// 種類已經由 checkKindKept 檢查過。
-func checkAccountKept(before StoredTransaction, e Entry) error {
-	var account string
+// 種類已經由 checkKindKept 檢查過。txID 是交易的 id，old 是它原本的內容。
+func checkAccountKept(txID string, old, e Entry) error {
 	switch e := e.(type) {
 	case CashCount:
-		account = e.PaymentAccountID
-	case OpeningBalance:
-		if before.ID != OpeningTxID(e.PaymentAccountID) {
-			return inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
-		}
-		return nil
-	default:
-		return nil
-	}
-	for _, p := range before.Postings {
-		if p.PaymentAccountID != nil && *p.PaymentAccountID != account {
+		if before, ok := old.(CashCount); ok && before.PaymentAccountID != e.PaymentAccountID {
 			return inputError(CodeInvalidPaymentAccount, "現金盤點不能換到別的現金帳戶")
+		}
+	case OpeningBalance:
+		if txID != OpeningTxID(e.PaymentAccountID) {
+			return inputError(CodeInvalidPaymentAccount, "期初餘額不能換到別的付款帳戶")
 		}
 	}
 	return nil

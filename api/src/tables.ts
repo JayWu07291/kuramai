@@ -27,6 +27,17 @@ const real = column<number>(isNumber);
 /** D1 沒有布林，存成 0／1。 */
 const boolean: Column<boolean> = { check: isBoolean, toDb: (b) => (b ? 1 : 0), fromDb: (v) => v === 1 };
 
+type JsonObject = Record<string, unknown>;
+/**
+ * JSON 物件，D1 存成字串。送來的值只檢查是物件，內容由 Go 規則套件負責。
+ * 欄位加入前存的列在 D1 是 NULL，讀回 null；送出不接受 null。
+ */
+const jsonObject: Column<JsonObject | null> = {
+  check: (v) => typeof v === "object" && v !== null && !Array.isArray(v),
+  toDb: (v) => JSON.stringify(v),
+  fromDb: (v) => (v === null ? null : (JSON.parse(v as string) as JsonObject)),
+};
+
 const nullable = <T>(c: Column<T>): Column<T | null> => ({
   check: (v) => v === null || c.check(v),
   toDb: (v) => (v === null ? null : c.toDb(v)),
@@ -60,6 +71,8 @@ export type Table<N extends string = string, C extends Columns = Columns, R exte
   /** D1 的列 id（INTEGER PRIMARY KEY）：不送、不讀，只用來排序。 */
   rowId?: string;
   write: Write;
+  /** 連帶交易可寫的欄位：連帶交易的列只 UPDATE 這些欄位，其他欄位、版本和 updated_at 不變。只有交易列有。 */
+  cascade?: readonly string[];
   /** 讀全部列時 FROM 後面接的 SQL（資料表的別名是 t），通常是 ORDER BY。 */
   readAll: string;
 };
@@ -167,7 +180,12 @@ export const TRANSACTIONS = table({
     deleted_at: nullable(nonEmpty),
     /** 現金盤點的實際金額，其他交易是 null。 */
     actual_amount: nullable(integer),
+    /** 輸入：交易種類和完整的 Entry（ADR-0013）。上面的 kind 到 actual_amount 是從它算出的結果，給篩選和列表用。 */
+    input: jsonObject,
+    /** 待補算：交易需要市場匯率，輸入裡沒有。GET /api/estimate-transactions 照它篩選。 */
+    pending_fill: boolean,
   },
+  cascade: ["input", "pending_fill"],
   /** 新增時是 1，只有成為目標交易時加 1。 */
   readOnly: { version: integer },
   write: { mode: "upsert", key: ["id"] },
@@ -292,12 +310,18 @@ export function insertStatements(db: D1Database, t: Table, rows: Record<string, 
 }
 
 /**
- * 依 key 覆寫一列的 UPDATE：key 以外的欄位都換成送來的值，再加上 extraSet（例如版本加 1）。
+ * 依 key 覆寫一列的 UPDATE：columns（預設是 key 以外的全部欄位）換成送來的值，再加上 extraSet（例如版本加 1）。
  * 只用在 key 是單一欄位的資料表。
  */
-export function updateStatement(db: D1Database, t: Table, key: string, row: Record<string, unknown>, extraSet: string): D1PreparedStatement {
-  const others = Object.keys(t.columns).filter((c) => c !== key);
-  const set = [...others.map((c, i) => `${c} = ?${i + 2}`), extraSet].join(", ");
+export function updateStatement(
+  db: D1Database,
+  t: Table,
+  key: string,
+  row: Record<string, unknown>,
+  { extraSet, columns }: { extraSet?: string; columns?: readonly string[] } = {},
+): D1PreparedStatement {
+  const others = (columns ?? Object.keys(t.columns)).filter((c) => c !== key);
+  const set = [...others.map((c, i) => `${c} = ?${i + 2}`), ...(extraSet ? [extraSet] : [])].join(", ");
   const toDb = (c: string) => t.columns[c].toDb(row[c]);
   return db.prepare(`UPDATE ${t.name} SET ${set} WHERE ${key} = ?1`).bind(toDb(key), ...others.map(toDb));
 }

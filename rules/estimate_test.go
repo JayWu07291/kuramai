@@ -78,8 +78,8 @@ func storedCardLunch(id, date string, orig int64, rate float64) rules.StoredTran
 		home, r = int64(float64(orig)/100*rate+0.5), &rate
 	}
 	return rules.StoredTransaction{
-		ID: id, Kind: "expense", Date: date, Item: "午餐", PaymentMethod: &method, Version: 1,
-		CreatedAt: createdOn(date), UpdatedAt: createdOn(date),
+		TransactionRow: rules.TransactionRow{ID: id, Kind: "expense", Date: date, Item: "午餐", PaymentMethod: &method, CreatedAt: createdOn(date), UpdatedAt: createdOn(date), Input: rules.InputOf(rules.Expense{Date: date, Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: orig, Currency: "JPY"})},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{SubcategoryID: &sub, Amount: home, OrigCurrency: &jpy, OrigAmount: &orig, FxRate: r, IsEstimate: true},
 			{PaymentAccountID: &account, Amount: -home, OrigCurrency: &jpy, OrigAmount: &out, FxRate: r, IsEstimate: true},

@@ -22,7 +22,17 @@ const postingsOf = (txId: string, amount: number): Posting[] =>
 const send = (ledgerVersion: number, targets: Target[], transactions: Tx[], postings: Posting[] = []) =>
   postJson("/commit", { commitId: crypto.randomUUID(), ledgerVersion, targets, rows: { transactions, postings } });
 
-const dinner: Tx = { ...lunch, id: DINNER, item: "晚餐", created_at: "2026-11-11T19:00:00Z", updated_at: "2026-11-11T19:00:00Z" };
+/** 交易列的輸入：午餐的輸入換掉品項和金額。 */
+const inputOf = (item: string, amount: number) => ({ ...lunch.input, item, amount });
+
+const dinner: Tx = {
+  ...lunch,
+  id: DINNER,
+  item: "晚餐",
+  created_at: "2026-11-11T19:00:00Z",
+  updated_at: "2026-11-11T19:00:00Z",
+  input: inputOf("晚餐", 320),
+};
 
 /** 記下午餐（帳本版本號 7 → 8）和晚餐（8 → 9）。 */
 async function recordLunchAndDinner() {
@@ -30,7 +40,7 @@ async function recordLunchAndDinner() {
   expect((await send(8, [{ txId: DINNER, version: null }], [dinner], postingsOf(DINNER, 320))).status).toBe(200);
 }
 
-const editedLunch: Tx = { ...lunch, item: "午餐便當", updated_at: "2026-11-12T08:00:00Z" };
+const editedLunch: Tx = { ...lunch, item: "午餐便當", updated_at: "2026-11-12T08:00:00Z", input: inputOf("午餐便當", 200) };
 const deletedDinner: Tx = { ...dinner, updated_at: "2026-11-12T08:00:00Z", deleted_at: "2026-11-12T08:00:00Z" as never };
 
 type Listed = { ledgerVersion: number; transactions: { id: string; item: string; version: number; postings: { amount: number }[] }[] };

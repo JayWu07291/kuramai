@@ -26,9 +26,30 @@ type FillEstimate struct {
 
 func (FillEstimate) change() {}
 
-// pending：分錄是還沒補算的估算金額。條件和 Worker 的讀取（api/src/transactions.ts 的 PENDING_ESTIMATE）相同。
+// pending：分錄是還沒補算的估算金額：需要市場匯率，算的時候沒有。
 func (p StoredPosting) pending() bool {
+	return PostingRow{IsEstimate: p.IsEstimate, FxRate: p.FxRate, OrigCurrency: p.OrigCurrency, OrigAmount: p.OrigAmount}.pending()
+}
+
+func (p PostingRow) pending() bool {
 	return p.IsEstimate && p.FxRate == nil && p.OrigCurrency != nil && p.OrigAmount != nil
+}
+
+// markPendingFill 寫入送出的每筆交易列的「待補算」：有分錄還沒補算時是 true。
+// 分錄要等換匯成本重算後才確定，所以在組裝的最後執行。刪除的交易列不送分錄，照讀到的值。
+// 過渡做法：市場匯率還不在輸入裡，「需要市場匯率、輸入裡沒有」現在等於「有分錄還沒補算」。市場匯率放進輸入的 ticket 改成看輸入。
+func markPendingFill(commit *Commit) {
+	pending := map[string]bool{}
+	for _, p := range commit.Rows.Postings {
+		if p.pending() {
+			pending[p.TxID] = true
+		}
+	}
+	for i := range commit.Rows.Transactions {
+		if t := &commit.Rows.Transactions[i]; t.DeletedAt == nil {
+			t.PendingFill = pending[t.ID]
+		}
+	}
 }
 
 // fillResult 是 fillEstimate 的結果。
@@ -73,7 +94,7 @@ func fillEstimate(commit *Commit, before StoredTransaction, h History, rates Rat
 	if !done {
 		return notFilled
 	}
-	commit.Rows.Transactions = append(commit.Rows.Transactions, before.row())
+	commit.Rows.Transactions = append(commit.Rows.Transactions, before.TransactionRow)
 	for _, p := range postings {
 		commit.Rows.Postings = append(commit.Rows.Postings, *p)
 	}

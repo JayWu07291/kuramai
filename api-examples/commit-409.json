@@ -18,6 +18,20 @@
       "updated_at": "2026-11-12T08:00:00Z",
       "deleted_at": null,
       "actual_amount": null,
+      "input": {
+        "kind": "expense",
+        "date": "2026-11-11",
+        "item": "午餐便當",
+        "merchantId": "",
+        "note": "",
+        "subcategoryId": "lunch",
+        "paymentAccountId": "cash",
+        "paymentMethod": "cash",
+        "amount": 200,
+        "currency": "TWD",
+        "homeAmount": 0
+      },
+      "pending_fill": false,
       "postings": [
         {
           "payment_account_id": null,
@@ -52,6 +66,20 @@
       "updated_at": "2026-11-12T08:00:00Z",
       "deleted_at": "2026-11-12T08:00:00Z",
       "actual_amount": null,
+      "input": {
+        "kind": "expense",
+        "date": "2026-11-11",
+        "item": "晚餐",
+        "merchantId": "",
+        "note": "",
+        "subcategoryId": "lunch",
+        "paymentAccountId": "cash",
+        "paymentMethod": "cash",
+        "amount": 320,
+        "currency": "TWD",
+        "homeAmount": 0
+      },
+      "pending_fill": false,
       "postings": [
         {
           "payment_account_id": null,
