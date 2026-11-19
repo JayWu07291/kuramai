@@ -124,9 +124,6 @@ type replayTx struct {
 	adopt bool
 	// target：這次修改的交易（新增、修改）：早於外幣帳戶開帳日時是輸入錯誤。
 	target bool
-	// difference 是沿用的現金盤點差額（過渡做法）：差額成為結果之前，不是目標交易的現金盤點不重算差額，
-	// 沿用它的分錄（見 storedDifference）。nil 時依帳上餘額算。
-	difference *int64
 }
 
 // walked 是重放採用的 1 筆結果，依重放的順序。
@@ -179,7 +176,7 @@ func walk(txs []replayTx, s Settings, rates Rates, openings map[string]string, s
 	var out []walked
 	for _, tx := range txs {
 		state.reset()
-		u := usable{Settings: s, rates: rates, state: state, difference: tx.difference}
+		u := usable{Settings: s, rates: rates, state: state}
 		b, err := build(tx.entry, u)
 		if err != nil {
 			return nil, fmt.Errorf("重放交易 %s：%w", tx.row.ID, err)
@@ -217,17 +214,6 @@ func openingsOf(entries map[string]Entry) map[string]string {
 		}
 	}
 	return openings
-}
-
-// storedDifference 是讀到的現金盤點的差額：「未記錄的現金支出」那邊的金額（外幣是原幣）。沒有分錄時是 0。
-// 過渡做法：差額成為結果的 ticket 刪除它，改由重放依帳上餘額算。
-func storedDifference(t StoredTransaction) int64 {
-	for _, p := range t.Postings {
-		if p.SubcategoryID != nil {
-			return p.side()
-		}
-	}
-	return 0
 }
 
 // Replay 從設定 s 和全部交易 txs 的輸入重算記憶體帳本（重放）：每個幣別和付款帳戶都是完整的，帳本版本號是 version。

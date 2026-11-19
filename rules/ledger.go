@@ -123,8 +123,9 @@ func (l Ledger) Apply(c Commit, version int) Ledger {
 				t.Version = *v + 1
 			}
 		}
+		// 沒有刪除的交易列，分錄依交易整組取代：沒有送分錄時是 0 筆（差額是 0 的現金盤點）。
 		// 刪除不送分錄：分錄留在 D1，讀取時依 deleted_at 排除。
-		if _, sent := postings[row.ID]; !sent {
+		if row.DeletedAt != nil {
 			t.Postings = old.Postings
 		}
 		n.txs[row.ID] = t
