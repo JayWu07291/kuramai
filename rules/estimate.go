@@ -26,83 +26,20 @@ type FillEstimate struct {
 
 func (FillEstimate) change() {}
 
-// pending：分錄是還沒補算的估算金額：需要市場匯率，算的時候沒有。
-func (p StoredPosting) pending() bool {
-	return PostingRow{IsEstimate: p.IsEstimate, FxRate: p.FxRate, OrigCurrency: p.OrigCurrency, OrigAmount: p.OrigAmount}.pending()
+// pendingOf：分錄中有還沒補算的估算金額，交易是「待補算」（TransactionRow.PendingFill）。
+// 過渡做法：市場匯率還不在輸入裡，「需要市場匯率、輸入裡沒有」現在等於「有分錄還沒補算」。市場匯率放進輸入的 ticket 改成看輸入。
+func pendingOf(postings []PostingRow) bool {
+	for _, p := range postings {
+		if p.pending() {
+			return true
+		}
+	}
+	return false
 }
 
+// pending：分錄是還沒補算的估算金額：需要市場匯率，算的時候沒有。
 func (p PostingRow) pending() bool {
 	return p.IsEstimate && p.FxRate == nil && p.OrigCurrency != nil && p.OrigAmount != nil
-}
-
-// markPendingFill 寫入送出的每筆交易列的「待補算」：有分錄還沒補算時是 true。
-// 分錄要等換匯成本重算後才確定，所以在組裝的最後執行。刪除的交易列不送分錄，照讀到的值。
-// 過渡做法：市場匯率還不在輸入裡，「需要市場匯率、輸入裡沒有」現在等於「有分錄還沒補算」。市場匯率放進輸入的 ticket 改成看輸入。
-func markPendingFill(commit *Commit) {
-	pending := map[string]bool{}
-	for _, p := range commit.Rows.Postings {
-		if p.pending() {
-			pending[p.TxID] = true
-		}
-	}
-	for i := range commit.Rows.Transactions {
-		if t := &commit.Rows.Transactions[i]; t.DeletedAt == nil {
-			t.PendingFill = pending[t.ID]
-		}
-	}
-}
-
-// fillResult 是 fillEstimate 的結果。
-type fillResult int
-
-const (
-	// notFilled：沒有那一天的匯率，或沒有還沒補算的分錄，沒有送出任何內容。
-	notFilled fillResult = iota
-	// filledOnHomeAccount：補算了記在台幣銀行帳戶上的估算，交易列、分錄和稽核紀錄已經放進送出。
-	filledOnHomeAccount
-	// leftToFxPass：交易記在外幣帳戶上，由換匯成本的重算補算。
-	leftToFxPass
-)
-
-// fillEstimate 補算記在台幣銀行帳戶上的估算。
-func fillEstimate(commit *Commit, before StoredTransaction, accounts []PaymentAccount, rates Rates, a audit) fillResult {
-	for _, p := range before.Postings {
-		if p.PaymentAccountID == nil {
-			continue
-		}
-		if account, ok := find(accounts, func(x PaymentAccount) bool { return x.ID == *p.PaymentAccountID }); ok && account.Currency != HomeCurrency {
-			return leftToFxPass
-		}
-	}
-	postings := before.postingRows()
-	var oldHome, newHome int64
-	done := false
-	for i, p := range before.Postings {
-		if !p.pending() {
-			continue
-		}
-		rate, ok := rates.Market[*p.OrigCurrency][before.Date]
-		if !ok {
-			continue
-		}
-		postings[i].Amount, postings[i].FxRate = estimate(*p.OrigAmount, rate), &rate
-		done = true
-		if p.SubcategoryID != nil {
-			oldHome, newHome = abs(p.Amount), abs(postings[i].Amount)
-		}
-	}
-	if !done {
-		return notFilled
-	}
-	commit.Rows.Transactions = append(commit.Rows.Transactions, before.TransactionRow)
-	for _, p := range postings {
-		commit.Rows.Postings = append(commit.Rows.Postings, *p)
-	}
-	if oldHome != newHome {
-		o, n := jsonOf(oldHome), jsonOf(newHome)
-		commit.Rows.AuditLog = append(commit.Rows.AuditLog, a.row(before.ID, "homeAmount", &o, &n))
-	}
-	return filledOnHomeAccount
 }
 
 // withStoredRates 是呼叫方帶的匯率，加上讀到的交易中估算金額用過的市場匯率：分錄標成估算、有原幣金額、有匯率時，

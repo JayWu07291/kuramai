@@ -134,6 +134,7 @@ func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
 		PaymentMethod: b.method,
 		ActualAmount:  b.actual,
 		Input:         b.input,
+		PendingFill:   pendingOf(b.postings),
 		CreatedAt:     createdAt,
 		UpdatedAt:     updatedAt,
 	}
@@ -178,31 +179,36 @@ func checkCommon(date string, amount int64) error {
 	return nil
 }
 
-// usable 是交易可以記的付款帳戶和子類別：沒有封存的，加上 kept（修改時交易原本記在上面的）。
-// 封存的主類別底下的子類別也算封存（GLOSSARY「封存」）。
-// rates 是估算金額用的市場匯率。
-// Settings 是這個修改看到的設定：前面的修改套用後的。ledger 是讀到的記憶體帳本，need 收集組裝缺少的幣別和帳戶。
-// sent 是這次送出到目前為止的內容，editing 是修改的目標交易的 id（新增時是空字串）：現金盤點用它們算帳上餘額（bookBalance）。
+// usable 是編碼一筆交易用到的內容。build 有 2 種用法：
+//   - 檢查（state 是 nil）：組裝對這次的每個修改執行。交易可以記的付款帳戶和子類別是沒有封存的，加上 kept（修改時交易原本記在上面的）；
+//     封存的主類別底下的子類別也算封存（GLOSSARY「封存」）。依狀態計算的金額先記 0，結果不用。
+//   - 重放（state 不是 nil）：只編碼，不檢查封存和開帳日。依換匯成本的金額和現金盤點的差額讀 state。
+//
+// Settings 是這個修改看到的設定：前面的修改套用後的。rates 是估算金額用的市場匯率。
+// openings 是檢查現金盤點的盤點日用的開帳日（檢查時用）。
+// difference 是沿用的現金盤點差額（見 replayTx）。
 type usable struct {
 	Settings
-	ledger  Ledger
-	need    *missing
-	kept    map[string]bool
-	rates   Rates
-	sent    *Commit
-	editing string
+	kept       map[string]bool
+	rates      Rates
+	state      *walkState
+	openings   func(accountID string) (string, bool)
+	difference *int64
 }
 
 func (u usable) paymentAccount(id string) (PaymentAccount, bool) {
 	for _, a := range u.PaymentAccounts {
 		if a.ID == id {
-			return a, !a.Archived || u.kept[id]
+			return a, !a.Archived || u.kept[id] || u.state != nil
 		}
 	}
 	return PaymentAccount{}, false
 }
 
 func (u usable) subcategoryArchived(s Subcategory) bool {
+	if u.state != nil {
+		return false
+	}
 	if s.Archived {
 		return true
 	}
@@ -261,8 +267,8 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 	return categorized{account, subcategory, rule.Mode}, nil
 }
 
-// atFxCost 把一組原幣的分錄（Amount 是帶正負號的原幣金額）改成依換匯成本計算的分錄：
-// 原幣金額移到 OrigAmount，台幣金額先記 0，由換匯成本重算填入（fx.go）。
+// atFxCost 把一組原幣的分錄（Amount 是帶正負號的原幣金額）的原幣金額移到 OrigAmount，台幣金額先記 0：
+// 台幣金額由 valuedPair 依換匯成本填入。
 func atFxCost(currency string, postings []PostingRow) []PostingRow {
 	for i := range postings {
 		orig := postings[i].Amount
@@ -309,7 +315,9 @@ func buildExpense(e Expense, h usable) (built, error) {
 	}
 	switch c.mode {
 	case ModeFxCost:
-		postings = atFxCost(e.Currency, postings)
+		// 付款帳戶那筆依換匯成本計算。
+		h.counted(e.PaymentAccountID, e.Date)
+		postings = h.valuedPair(e.Currency, e.Date, postings, 1)
 	case ModeEstimate:
 		postings = atMarketRate(e.Currency, e.Date, postings, h.rates)
 	case ModePaid:
@@ -348,7 +356,8 @@ func buildIncome(e Income, h usable) (built, error) {
 	switch c.mode {
 	case ModeFxCost:
 		// 外幣收入（退稅、利息）用當下的換匯成本換算，換匯成本不變（ADR-0007）。
-		postings = atFxCost(e.Currency, postings)
+		h.counted(e.PaymentAccountID, e.Date)
+		postings = h.valuedPair(e.Currency, e.Date, postings, 0)
 	case ModeEstimate:
 		// 外幣存進台幣銀行帳戶，例如退稅退到簽帳金融卡。
 		postings = atMarketRate(e.Currency, e.Date, postings, h.rates)
@@ -402,7 +411,14 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 	switch {
 	case rule.Mode == ModeMoved:
 		// 同幣別外幣帳戶之間：金額是原幣，台幣金額依當下的換匯成本換算，換匯成本不變（ADR-0007）。
-		postings = atFxCost(from.Currency, postings)
+		// 轉出帳戶的開帳日不晚於轉帳、轉入帳戶的晚於轉帳時，只有轉出那邊算進池，當成一般的流出：
+		// 轉過去的錢已經算在轉入帳戶的期初餘額裡。其他情況依轉入的原幣換算。
+		fromIn, toIn := h.counted(e.FromAccountID, e.Date), h.counted(e.ToAccountID, e.Date)
+		leg := 0
+		if fromIn && !toIn {
+			leg = 1
+		}
+		postings = h.valuedPair(from.Currency, e.Date, postings, leg)
 	case rule.Mode == ModeExchange && from.Currency == HomeCurrency:
 		// GLOSSARY「兌換」：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，原幣金額記換到的外幣。這筆是換匯成本的來源。
 		rate := rateOf(e.Amount, e.ToAmount)
@@ -413,10 +429,12 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 			return built{}, fmt.Errorf("找不到系統子類別「匯兌損益」（%s）", FxGainLossID)
 		}
 		gainLoss, orig := FxGainLossID, -e.Amount
+		h.counted(e.FromAccountID, e.Date)
+		v := h.valued(from.Currency, e.Date, orig)
 		postings = []PostingRow{
 			{PaymentAccountID: &e.ToAccountID, Amount: e.ToAmount},
-			{PaymentAccountID: &e.FromAccountID, OrigCurrency: &from.Currency, OrigAmount: &orig},
-			{SubcategoryID: &gainLoss, Amount: -e.ToAmount},
+			{PaymentAccountID: &e.FromAccountID, Amount: v.amount, OrigCurrency: &from.Currency, OrigAmount: &orig, FxRate: v.rate, IsEstimate: v.estimate},
+			{SubcategoryID: &gainLoss, Amount: -(e.ToAmount + v.amount)},
 		}
 	}
 	return built{

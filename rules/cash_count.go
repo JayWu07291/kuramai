@@ -27,68 +27,6 @@ type CashCount struct {
 
 func (CashCount) kind() Kind { return KindCashCount }
 
-// accountEntry 是記在一個付款帳戶上的一筆交易：交易日、種類和它在這個帳戶上的分錄的金額（帳戶的幣別）。
-type accountEntry struct {
-	date  string
-	kind  Kind
-	sides []int64
-}
-
-// bookBalance 回傳 accountID 在 date 當天結束時的帳上餘額，和帳戶的開帳日（沒有期初餘額時是空字串）。
-// 讀到的交易換成這次送出到目前為止的內容（u.sent）：同一次送出前面的修改也算進去。u.editing 不算。
-// 記憶體帳本沒有這個帳戶的完整交易時，記進 u.need，回傳 0：組裝之後回傳 *MissingError。
-func (u usable) bookBalance(accountID, date string) (int64, string) {
-	if !u.ledger.accounts[accountID] {
-		u.need.account(accountID)
-		return 0, ""
-	}
-	stored := u.ledger.onAccount(accountID)
-	var entries []accountEntry
-	sent := map[string]bool{}
-	if u.sent != nil {
-		bySent := map[string][]int64{}
-		for _, p := range u.sent.Rows.Postings {
-			if p.PaymentAccountID != nil && *p.PaymentAccountID == accountID {
-				bySent[p.TxID] = append(bySent[p.TxID], sideOf(p.OrigAmount, p.Amount))
-			}
-		}
-		for _, t := range u.sent.Rows.Transactions {
-			sent[t.ID] = true
-			if t.DeletedAt == nil && t.ID != u.editing && len(bySent[t.ID]) > 0 {
-				entries = append(entries, accountEntry{t.Date, Kind(t.Kind), bySent[t.ID]})
-			}
-		}
-	}
-	for _, t := range stored {
-		if sent[t.ID] || t.ID == u.editing || t.DeletedAt != nil {
-			continue
-		}
-		e := accountEntry{date: t.Date, kind: Kind(t.Kind)}
-		for _, p := range t.Postings {
-			if p.PaymentAccountID != nil && *p.PaymentAccountID == accountID {
-				e.sides = append(e.sides, p.side())
-			}
-		}
-		entries = append(entries, e)
-	}
-	opening := ""
-	for _, e := range entries {
-		if e.kind == KindOpeningBalance {
-			opening = e.date
-		}
-	}
-	var balance int64
-	for _, e := range entries {
-		if e.date > date || e.date < opening {
-			continue
-		}
-		for _, s := range e.sides {
-			balance += s
-		}
-	}
-	return balance, opening
-}
-
 func buildCashCount(e CashCount, u usable) (built, error) {
 	if _, err := time.Parse(time.DateOnly, e.Date); err != nil {
 		return built{}, inputError(CodeInvalidDate, "盤點日必須是 YYYY-MM-DD 格式的日期")
@@ -103,18 +41,27 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 	if !account.IsCash {
 		return built{}, inputError(CodeNotCashAccount, "只有現金帳戶能做現金盤點")
 	}
-	// 修改時也擋：封存的帳戶上的盤點只能刪除。
-	if account.Archived {
-		return built{}, inputError(CodeArchivedAccount, "封存的帳戶不能做現金盤點，請先取消封存")
-	}
-	book, opening := u.bookBalance(account.ID, e.Date)
-	if e.Date < opening {
-		return built{}, inputError(CodeBeforeOpeningDate, fmt.Sprintf("盤點日不能早於開帳日 %s", opening))
+	if u.state == nil {
+		// 修改時也擋：封存的帳戶上的盤點只能刪除。
+		if account.Archived {
+			return built{}, inputError(CodeArchivedAccount, "封存的帳戶不能做現金盤點，請先取消封存")
+		}
+		// 記憶體帳本沒有這個帳戶的完整交易時不知道開帳日，組裝之後回傳 *MissingError。
+		if opening, ok := u.openings(account.ID); ok && e.Date < opening {
+			return built{}, inputError(CodeBeforeOpeningDate, fmt.Sprintf("盤點日不能早於開帳日 %s", opening))
+		}
 	}
 	if _, ok := find(u.Subcategories, func(s Subcategory) bool { return s.ID == UnrecordedCashID }); !ok {
 		return built{}, fmt.Errorf("找不到系統子類別「未記錄的現金支出」（%s）", UnrecordedCashID)
 	}
-	actual, difference := e.ActualAmount, book-e.ActualAmount
+	// 差額是盤點日當天結束時的帳上餘額（不含這筆）減實際金額：重放把現金盤點排在當天的最後。
+	actual := e.ActualAmount
+	var difference int64
+	if u.difference != nil {
+		difference = *u.difference
+	} else {
+		difference = u.book(account.ID) - actual
+	}
 	b := built{
 		kind:     KindCashCount,
 		date:     e.Date,
@@ -135,7 +82,8 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 	}
 	// 外幣現金帳戶比的是原幣餘額，差額和付款一樣依換匯成本換算成台幣，由「未記錄的現金支出」吸收。
 	if account.Currency != HomeCurrency {
-		b.postings = atFxCost(account.Currency, b.postings)
+		u.counted(account.ID, e.Date)
+		b.postings = u.valuedPair(account.Currency, e.Date, b.postings, 1)
 	}
 	return b, nil
 }
