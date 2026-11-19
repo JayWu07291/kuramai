@@ -129,10 +129,6 @@ func TestForeignCashCountDifferenceIsValuedAtTheFxCost(t *testing.T) {
 		{subcategory: rules.UnrecordedCashID, amount: 290, orig: 1000 * yen, rate: 0.29},
 		{account: jpyCash.ID, amount: -290, orig: -1000 * yen, rate: 0.29},
 	})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-09", subcategory: rules.UnrecordedCashID}: 290,
-		{month: "2027-09", account: jpyCash.ID}:                 14210,
-	})
 	assertAudit(t, auditOf(t, commit, "count"), map[string][2]string{
 		"kind":             {"<nil>", `"cash_count"`},
 		"date":             {"<nil>", `"2027-09-02"`},

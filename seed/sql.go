@@ -19,7 +19,7 @@ const maxFileBytes = 90_000
 const header = "-- 種子資料：go run ./cmd/seed 產生，不要手改（#168）。\n"
 
 // SQLFiles 把送出的列寫成 SQL 檔案，依順序套用到剛套用完 migration 的 D1：和 Worker 寫入送出的結果相同（api/src/commit.ts），
-// 帳本版本號是 1（寫入算 1 次送出）。主類別、子類別、標籤已經由 0005 寫入，所以依 id upsert；其他資料表是空的，直接新增。
+// 帳本版本號是 1（寫入算 1 次送出）。月彙總不在其中：重設指令在載入後用 Worker 的語句重建（ADR-0010）。主類別、子類別、標籤已經由 0005 寫入，所以依 id upsert；其他資料表是空的，直接新增。
 // 每個檔案最多 maxFileBytes，只在語句的結尾切開。
 func SQLFiles(c rules.Commit) []string {
 	var files []string
@@ -77,9 +77,6 @@ func statements(c rules.Commit) []string {
 		}))
 	insert(&s, "audit_log (tx_id, field, old_value, new_value, reason, actor, created_at)", "", each(r.AuditLog, func(a rules.AuditRow) []any {
 		return []any{a.TxID, a.Field, a.OldValue, a.NewValue, a.Reason, a.Actor, a.CreatedAt}
-	}))
-	insert(&s, "monthly_summary (month, payment_account_id, subcategory_id, amount)", "", each(r.MonthlySummary, func(m rules.MonthlySummaryRow) []any {
-		return []any{m.Month, m.PaymentAccountID, m.SubcategoryID, m.Amount}
 	}))
 	return append(s, "UPDATE ledger SET version = 1 WHERE id = 1;\n")
 }

@@ -44,15 +44,6 @@ func TestEstimateRoundsBothSidesOfAHalfTheSameWay(t *testing.T) {
 	})
 }
 
-// fx.test.ts「估算金額計入月支出」：1000 × 0.2134 = 213.4。
-func TestEstimateCountsInTheMonthlySummary(t *testing.T) {
-	in := withRate(fxInput(nil, rules.NewTransaction{TxID: "pay", Entry: cardLunch("2027-02-01", "JPY", 1000*yen)}), "JPY", "2027-02-01", 0.2134)
-	assertSummary(t, summaryOf(t, assemble(t, in)), map[cell]int64{
-		{month: "2027-02", subcategory: "lunch"}: 213,
-		{month: "2027-02", account: "esun"}:      -213,
-	})
-}
-
 // fx.test.ts「匯率模組失敗時，交易照樣存入，估算金額先留空，也不計入月支出」：
 // 沒有那一天的匯率時，台幣金額先記 0、匯率是 null，標成估算，等補算。
 func TestEstimateWithoutARateIsPending(t *testing.T) {
@@ -66,10 +57,6 @@ func TestEstimateWithoutARateIsPending(t *testing.T) {
 			t.Errorf("匯率是 %v，要 null", *p.FxRate)
 		}
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-06", subcategory: "lunch"}: 0,
-		{month: "2027-06", account: "esun"}:      0,
-	})
 }
 
 // foreign-income.test.ts「存進台幣帳戶是估算金額」：500 日圓退稅存進玉山，500 × 0.2134 = 106.7。
@@ -109,10 +96,6 @@ func TestEditingAnEstimateRecomputesItAtTheMarketRate(t *testing.T) {
 	if got := homeOf(t, commit, "pay"); got != 213 {
 		t.Errorf("台幣金額是 %d，要 213", got)
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-12", subcategory: "lunch"}: 213,
-		{month: "2027-12", account: "esun"}:      -213,
-	})
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"amount": {"18000", "100000"}, "homeAmount": {"38", "213"}})
 }
 
@@ -143,10 +126,6 @@ func TestFillingAPendingEstimateUsesTheMarketRateOfTheTransactionDate(t *testing
 	if len(commit.Rows.Transactions) != 1 || commit.Rows.Transactions[0].UpdatedAt != pending.UpdatedAt {
 		t.Errorf("交易列是 %+v，要照讀到的內容送出 1 列", commit.Rows.Transactions)
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-07", subcategory: "lunch"}: 38,
-		{month: "2027-07", account: "esun"}:      -38,
-	})
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"0", "38"}})
 	if r := commit.Rows.AuditLog[0].Reason; r != "估算金額補算" {
 		t.Errorf("稽核紀錄的原因是 %s，要 估算金額補算", r)
@@ -178,12 +157,6 @@ func TestFillingAnEstimateOnAForeignAccountRevaluesTheLaterTransactions(t *testi
 	if len(commit.Targets) != 0 {
 		t.Errorf("targets 是 %+v，補算的交易和連帶交易都不是目標交易", commit.Targets)
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2027-07", subcategory: "lunch"}: 213,
-		{month: "2027-07", account: "cash-jpy"}:  14500 - 213,
-		{month: "2027-08", subcategory: "lunch"}: 292,
-		{month: "2027-08", account: "cash-jpy"}:  -292,
-	})
 	assertAudit(t, auditOf(t, commit, "pending"), map[string][2]string{"homeAmount": {"0", "213"}})
 	assertAudit(t, auditOf(t, commit, "later"), map[string][2]string{"homeAmount": {"296", "292"}})
 	for _, r := range commit.Rows.AuditLog {
@@ -199,7 +172,7 @@ func TestFillingWithoutTheRateOfTheTransactionDateSendsNothing(t *testing.T) {
 	pending := storedCardLunch("pay", "2027-07-01", 180*yen, 0)
 	in := withRate(fxInput([]rules.StoredTransaction{pending}, rules.FillEstimate{Before: pending}), "JPY", "2027-07-02", 0.2134)
 	commit := assemble(t, in)
-	if n := len(commit.Rows.Transactions) + len(commit.Rows.Postings) + len(commit.Rows.MonthlySummary) + len(commit.Rows.AuditLog); n != 0 {
+	if n := len(commit.Rows.Transactions) + len(commit.Rows.Postings) + len(commit.Rows.AuditLog); n != 0 {
 		t.Errorf("送出了 %+v，要沒有內容", commit.Rows)
 	}
 }

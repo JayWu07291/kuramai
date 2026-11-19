@@ -49,18 +49,6 @@ func TestNewTransferAuditRecordsAccountsAndAmount(t *testing.T) {
 	})
 }
 
-// 轉帳只在付款帳戶之間移動，不碰子類別：月支出、月收入的格不受影響。
-func TestTransferTouchesOnlyPaymentAccountCells(t *testing.T) {
-	commit, err := rules.AssembleCommit(withdrawInput())
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-11", account: "cash"}: 3000,
-		{month: "2026-11", account: "esun"}: -3000,
-	})
-}
-
 // storedWithdraw 是讀到的 ATM 提款，版本 1。
 func storedWithdraw() rules.StoredTransaction {
 	from, to := "esun", "cash"

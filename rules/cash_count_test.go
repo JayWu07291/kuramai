@@ -91,7 +91,7 @@ func TestCashCountSurplusIsNegativeUnrecordedCashExpense(t *testing.T) {
 
 func TestCashCountWithNoDifferenceRecordsNothing(t *testing.T) {
 	commit := assemble(t, countInput(cashLedger(), newCount("2026-10-20", 1000)))
-	if len(commit.Targets) != 0 || len(commit.Rows.Transactions) != 0 || len(commit.Rows.Postings) != 0 || len(commit.Rows.MonthlySummary) != 0 {
+	if len(commit.Targets) != 0 || len(commit.Rows.Transactions) != 0 || len(commit.Rows.Postings) != 0 {
 		t.Errorf("差額為 0 時不送任何交易，收到 %+v", commit)
 	}
 }
@@ -105,10 +105,6 @@ func TestCashCountBookBalanceIncludesRecordedExpenses(t *testing.T) {
 	assertPostings(t, commit, countID, []posting{
 		{subcategory: rules.UnrecordedCashID, amount: 380},
 		{account: twdCash.ID, amount: -380},
-	})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-10", subcategory: rules.UnrecordedCashID}: 380,
-		{month: "2026-10", account: twdCash.ID}:                 1500,
 	})
 }
 
@@ -133,15 +129,6 @@ func TestCashCountBookBalanceIncludesEarlierChangesInTheSameCommit(t *testing.T)
 	assertPostings(t, commit, countID, []posting{
 		{subcategory: rules.UnrecordedCashID, amount: 80},
 		{account: twdCash.ID, amount: -80},
-	})
-}
-
-// 差額記在盤點日的月份：11 月的盤點只動 11 月的格。
-func TestCashCountDifferenceIsInTheMonthOfTheCountDate(t *testing.T) {
-	commit := assemble(t, countInput(cashLedger(), newCount("2026-11-02", 800)))
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-11", subcategory: rules.UnrecordedCashID}: 200,
-		{month: "2026-11", account: twdCash.ID}:                 -200,
 	})
 }
 
@@ -219,12 +206,6 @@ func TestRecountOnAnotherDateMovesTheDifferenceToThatMonth(t *testing.T) {
 		{subcategory: rules.UnrecordedCashID, amount: -200},
 		{account: twdCash.ID, amount: 200},
 	})
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-11", subcategory: rules.UnrecordedCashID}: 0,
-		{month: "2026-11", account: twdCash.ID}:                 0,
-		{month: "2026-12", subcategory: rules.UnrecordedCashID}: -200,
-		{month: "2026-12", account: twdCash.ID}:                 -100,
-	})
 }
 
 // 重算出的差額是 0 時刪除這筆盤點：月彙總回到沒有盤點的狀態。
@@ -237,10 +218,6 @@ func TestRecountWithNoDifferenceDeletesTheCount(t *testing.T) {
 	if len(commit.Rows.Postings) != 0 {
 		t.Errorf("刪除不送分錄，收到 %+v", commit.Rows.Postings)
 	}
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-11", subcategory: rules.UnrecordedCashID}: 0,
-		{month: "2026-11", account: twdCash.ID}:                 0,
-	})
 }
 
 func TestRecountBeforeTheOpeningDateIsRejected(t *testing.T) {
@@ -255,35 +232,6 @@ func TestRecountCannotMoveToAnotherCashAccount(t *testing.T) {
 	in := countInput(withStored(cashLedger(), before), rules.EditTransaction{Before: before, Entry: rules.CashCount{Date: "2026-11-08", PaymentAccountID: jpyCash.ID, ActualAmount: 900}})
 	_, err := rules.AssembleCommit(in)
 	assertInputError(t, err, rules.CodeInvalidPaymentAccount, "現金盤點不能換到別的現金帳戶")
-}
-
-func TestDeletedCashCountLeavesTheCellsAsWithoutIt(t *testing.T) {
-	before := storedCount("2026-11-10", 900, 100)
-	commit := assemble(t, countInput(withStored(cashLedger(), before), rules.DeleteTransaction{Before: before}))
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-11", subcategory: rules.UnrecordedCashID}: 0,
-		{month: "2026-11", account: twdCash.ID}:                 0,
-	})
-}
-
-// 移植自舊的 ledger-invariants.test.ts：同一次送出混著期初餘額、新增、刪除和現金盤點，每一格的新值仍是該格沒有刪除的交易的分錄總和。
-// 現金：期初 1000、刪掉 100 的午餐、新增 120 的晚餐，帳上 880，錢包 850，差額 30。
-func TestMixedChangesWithOpeningAndCountKeepEachCellEqualToItsPostings(t *testing.T) {
-	gone := storedExpense("gone", "2026-10-03", "lunch", twdCash.ID, 100)
-	h := withStored(cashLedger(), gone)
-	commit := assemble(t, countInput(h,
-		openingOf(twdBank.ID, "2026-10-01", 7000, 0),
-		rules.DeleteTransaction{Before: gone},
-		rules.NewTransaction{TxID: "dinner", Entry: expense("2026-10-04", "dinner", twdCash.ID, 120)},
-		newCount("2026-10-20", 850),
-	))
-	assertSummary(t, summaryOf(t, commit), map[cell]int64{
-		{month: "2026-10", account: twdBank.ID}:                 7000,
-		{month: "2026-10", account: twdCash.ID}:                 850,
-		{month: "2026-10", subcategory: "lunch"}:                0,
-		{month: "2026-10", subcategory: "dinner"}:               120,
-		{month: "2026-10", subcategory: rules.UnrecordedCashID}: 30,
-	})
 }
 
 // 現金盤點要改錢包的實際金額，差額由系統重算：不能改成支出；支出也不能改成現金盤點。
