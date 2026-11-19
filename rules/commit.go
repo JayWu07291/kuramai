@@ -297,19 +297,9 @@ func deleteTransaction(commit *Commit, before StoredTransaction, a audit) (func(
 		return nil, inputError(CodeNotDeletable, "期初餘額不能刪除，要歸零時把金額改成 0")
 	}
 	commit.Targets = append(commit.Targets, targetOf(before))
-	commit.Rows.Transactions = append(commit.Rows.Transactions, TransactionRow{
-		ID:            before.ID,
-		Kind:          before.Kind,
-		Date:          before.Date,
-		Item:          before.Item,
-		MerchantID:    before.MerchantID,
-		Note:          before.Note,
-		PaymentMethod: before.PaymentMethod,
-		ActualAmount:  before.ActualAmount,
-		CreatedAt:     before.CreatedAt,
-		UpdatedAt:     a.at,
-		DeletedAt:     &a.at,
-	})
+	row := before.TransactionRow
+	row.UpdatedAt, row.DeletedAt = a.at, &a.at
+	commit.Rows.Transactions = append(commit.Rows.Transactions, row)
 	// 刪除只記一列：deletedAt 從沒有值變成刪除的時間。
 	deletedAt := jsonOf(a.at)
 	return func() {

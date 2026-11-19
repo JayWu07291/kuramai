@@ -25,9 +25,9 @@ func cashLedger() rules.History {
 // storedOpening 是讀到的台幣帳戶期初餘額：只有付款帳戶 1 筆分錄。
 func storedOpening(account, date string, amount int64) rules.StoredTransaction {
 	return rules.StoredTransaction{
-		ID: rules.OpeningTxID(account), Kind: string(rules.KindOpeningBalance), Date: date, Item: "期初餘額", Version: 1,
-		CreatedAt: date + "T00:00:00Z", UpdatedAt: date + "T00:00:00Z",
-		Postings: []rules.StoredPosting{{PaymentAccountID: &account, Amount: amount}},
+		TransactionRow: rules.TransactionRow{ID: rules.OpeningTxID(account), Kind: string(rules.KindOpeningBalance), Date: date, Item: "期初餘額", CreatedAt: date + "T00:00:00Z", UpdatedAt: date + "T00:00:00Z"},
+		Version:        1,
+		Postings:       []rules.StoredPosting{{PaymentAccountID: &account, Amount: amount}},
 	}
 }
 
@@ -59,8 +59,8 @@ func withStored(h rules.History, txs ...rules.StoredTransaction) rules.History {
 func storedCount(date string, actual, difference int64) rules.StoredTransaction {
 	sub, account := rules.UnrecordedCashID, twdCash.ID
 	return rules.StoredTransaction{
-		ID: countID, Kind: string(rules.KindCashCount), Date: date, Item: "現金盤點", Version: 1, ActualAmount: &actual,
-		CreatedAt: date + "T09:00:00Z", UpdatedAt: date + "T09:00:00Z",
+		TransactionRow: rules.TransactionRow{ID: countID, Kind: string(rules.KindCashCount), Date: date, Item: "現金盤點", ActualAmount: &actual, CreatedAt: date + "T09:00:00Z", UpdatedAt: date + "T09:00:00Z"},
+		Version:        1,
 		Postings: []rules.StoredPosting{
 			{SubcategoryID: &sub, Amount: difference},
 			{PaymentAccountID: &account, Amount: -difference},

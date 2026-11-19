@@ -73,7 +73,7 @@ func fillEstimate(commit *Commit, before StoredTransaction, h History, rates Rat
 	if !done {
 		return notFilled
 	}
-	commit.Rows.Transactions = append(commit.Rows.Transactions, before.row())
+	commit.Rows.Transactions = append(commit.Rows.Transactions, before.TransactionRow)
 	for _, p := range postings {
 		commit.Rows.Postings = append(commit.Rows.Postings, *p)
 	}

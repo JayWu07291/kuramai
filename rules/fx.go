@@ -268,7 +268,7 @@ func (f fxPass) run(befores []StoredTransaction) ([]cascaded, error) {
 			if targets[t.ID] || t.DeletedAt != nil {
 				continue
 			}
-			if add(t.row(), t.postingRows()) {
+			if add(t.TransactionRow, t.postingRows()) {
 				others[t.ID] = t
 			}
 		}
@@ -359,7 +359,7 @@ func sameRate(a, b *float64) bool {
 // 稽核紀錄記外幣分錄的台幣金額和估算標記的變化。同幣別的轉帳兩邊的台幣金額只差正負號，看第一筆外幣分錄。
 func (f fxPass) add(c cascaded) {
 	before, tx := c.before, c.tx
-	f.commit.Rows.Transactions = append(f.commit.Rows.Transactions, before.row())
+	f.commit.Rows.Transactions = append(f.commit.Rows.Transactions, before.TransactionRow)
 	for _, p := range tx.postings {
 		f.commit.Rows.Postings = append(f.commit.Rows.Postings, *p)
 	}
