@@ -3,23 +3,17 @@ package rules_test
 import (
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// settingsInput 是只送出帳戶、主類別、子類別、標籤或品項偏好的修改，帳本是 ledgerHistory。
-func settingsInput(changes ...rules.Change) rules.CommitInput {
-	return rules.CommitInput{
-		Changes: changes,
-		History: ledgerHistory(),
-		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-		Actor:   "iphone",
-	}
+// settingsInput 是只送出帳戶、主類別、子類別、標籤或品項偏好的修改，設定是 testSettings。
+func settingsInput(changes ...rules.Change) request {
+	return request{s: testSettings(), changes: changes}
 }
 
 func TestCategoryCannotBeDeleted(t *testing.T) {
-	_, err := rules.AssembleCommit(settingsInput(rules.DeleteCategory{ID: "food"}))
+	_, err := assembleRequest(t, settingsInput(rules.DeleteCategory{ID: "food"}))
 	assertInputError(t, err, rules.CodeArchiveInstead, "主類別不能刪除，不再使用時請改用封存")
 }
 
@@ -55,35 +49,35 @@ func TestSubcategoriesOfArchivedCategoryAreNotSelectable(t *testing.T) {
 }
 
 // categoryInput 是只送出 changes 的帳本：主類別和子類別是 allCategories、allSubs。
-func categoryInput(changes ...rules.Change) rules.CommitInput {
+func categoryInput(changes ...rules.Change) request {
 	in := settingsInput(changes...)
-	in.History.Categories = allCategories
-	in.History.Subcategories = allSubs
+	in.s.Categories = allCategories
+	in.s.Subcategories = allSubs
 	return in
 }
 
 func TestCategoryWithSystemSubcategoryCannotBeArchived(t *testing.T) {
 	archived := catOther
 	archived.Archived = true
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: archived}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: archived}))
 	assertInputError(t, err, rules.CodeSystemSubcategory, "其他底下有系統子類別，不能封存")
 }
 
 func TestCategoryKindCannotChange(t *testing.T) {
 	changed := catFood
 	changed.Kind = rules.KindIncome
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: changed}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: changed}))
 	assertInputError(t, err, rules.CodeKindChanged, "主類別的種類建立後不能修改")
 }
 
 func TestCategoryNameMustBeUniqueWithinKind(t *testing.T) {
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "food2", Kind: rules.KindExpense, Name: "飲食"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "food2", Kind: rules.KindExpense, Name: "飲食"}}))
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「飲食」的支出主類別")
 }
 
 func TestExpenseAndIncomeCategoriesMayShareAName(t *testing.T) {
 	// 新帳本的支出和收入都有「其他」。
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "other-income", Kind: rules.KindIncome, Name: "其他"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "other-income", Kind: rules.KindIncome, Name: "其他"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,25 +86,25 @@ func TestExpenseAndIncomeCategoriesMayShareAName(t *testing.T) {
 func TestSubcategoryMustBeInACategoryOfItsKind(t *testing.T) {
 	moved := subSalary
 	moved.CategoryID = "food"
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: moved}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: moved}))
 	assertInputError(t, err, rules.CodeInvalidCategory, "收入子類別必須放在一個收入主類別底下")
 }
 
 func TestNewSubcategoryMustBeInAnExistingCategory(t *testing.T) {
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "x", CategoryID: "no-such", Name: "新的"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "x", CategoryID: "no-such", Name: "新的"}}))
 	assertInputError(t, err, rules.CodeInvalidCategory, "子類別必須放在一個主類別底下")
 }
 
 func TestSubcategoryNameMustBeUniqueWithinKind(t *testing.T) {
 	// 記帳頁的圖示格不分主類別，同名就分不出來。
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "lunch2", CategoryID: "other", Name: "午餐"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "lunch2", CategoryID: "other", Name: "午餐"}}))
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「午餐」的支出子類別")
 }
 
 func TestSystemSubcategoryCannotBeArchived(t *testing.T) {
 	archived := subFxGain
 	archived.Archived = true
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: archived}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: archived}))
 	assertInputError(t, err, rules.CodeSystemSubcategory, "匯兌損益是系統子類別，不能封存")
 }
 
@@ -118,7 +112,7 @@ func TestSystemSubcategoryStaysSystemWhenRenamed(t *testing.T) {
 	renamed := subFxGain
 	renamed.Name = "兌換差額"
 	renamed.IsSystem = false
-	commit, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: renamed}))
+	commit, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: renamed}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +122,7 @@ func TestSystemSubcategoryStaysSystemWhenRenamed(t *testing.T) {
 }
 
 func TestNewSubcategoryIsNotSystem(t *testing.T) {
-	commit, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", IsSystem: true}}))
+	commit, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", IsSystem: true}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +139,7 @@ func TestSystemSubcategoryIsNotSelectable(t *testing.T) {
 }
 
 func TestCategoryKindIsExpenseOrIncome(t *testing.T) {
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "move", Kind: rules.KindTransfer, Name: "轉帳"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "move", Kind: rules.KindTransfer, Name: "轉帳"}}))
 	assertInputError(t, err, rules.CodeInvalidCategory, "主類別的種類只有支出（expense）和收入（income）")
 }
 
@@ -154,6 +148,6 @@ func TestSystemSubcategoryCannotMoveIntoArchivedCategory(t *testing.T) {
 	archivedFood.Archived = true
 	moved := subFxGain
 	moved.CategoryID = "food"
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: archivedFood}, rules.SaveSubcategory{Subcategory: moved}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: archivedFood}, rules.SaveSubcategory{Subcategory: moved}))
 	assertInputError(t, err, rules.CodeSystemSubcategory, "匯兌損益是系統子類別，不能放在封存的主類別底下")
 }

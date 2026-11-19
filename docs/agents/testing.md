@@ -12,18 +12,34 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red â†
 
 | Seam | Where and how | Fakes |
 |---|---|---|
-| 1: Go rules package (`rules/`) | `go test`, calling the package's exported functions. `rules.AssembleCommit` is the main entry: test through it where possible. | None. Today's date, rates and history are arguments. |
+| 1: Go rules package (`rules/`) | `go test`, calling the package's exported functions. `rules.Ledger` is the main entry: assemble, then apply (see Ledger). | None. Today's date, rates and the ledger are arguments. |
 | 2: new Worker HTTP API | `api/test/*.test.ts`: Vitest with `@cloudflare/vitest-plugin`, requests through `SELF.fetch`, a real local D1 with `api/migrations`. Check D1's state through the read endpoints, not by querying tables; set up the ledger in `api/test/ledger.ts`: `resetLedger` re-runs the default-categories migration and writes the payment accounts through a commit. Write rows the commit cannot write yet directly there. | The Access verifier. The Worker does not forward rates (see Rate source). |
-| 3: the APPs' shared sync package | `go test`. From stage 2 on. | A fake API that returns only the files in `api-examples/`. |
+| 3: the APPs' shared sync package | `go test`. From stage 2 on. See Sync loop. | A fake API that returns only the files in `api-examples/`. |
 | 4: Windows-only Go packages | `go test` on Linux (CI is ubuntu). From stage 3 on. | Windows-only parts sit behind interfaces and are swapped for fakes. A seam 4 package imports neither the Windows API nor MyGO screens (#147 decision 3). |
+
+**Ledger (seam 1)**: `rules.Ledger` is the in-memory ledger: settings, one set of transactions by id, the ledger version, and which currencies and accounts are complete. The caller fills it with `NewLedger` and `WithTransactions` / `WithCurrency` / `WithAccount`, each carrying the read's ledger version. `Ledger.Assemble` turns changes into a commit and leaves the ledger as it was; `Ledger.Apply(commit, version)` puts a 200's commit into a new ledger with no calculation. Edits and deletes carry only the tx id, the new entry and the version seen when queued (`SeenVersion`); the old content comes from the ledger. The only queries are `BookBalance` and `FxCost`.
+
+- **Test style**: a scenario. Send the earlier transactions with the helpers in `rules/fixtures_test.go` (`send`, `sendInput`; `fxSend` in `rules/fx_test.go` moves the clock 1 minute per commit), then assert. Amount rules check the ledger (`Ledger.Transaction`, test-only in `rules/export_test.go`, or the two queries); "what was sent" rules (targets, cascaded transactions, audit log) check the commit. Expected errors call `assemble`, which skips the apply. Read examples from `api-examples/` go in through the `With` methods; every other earlier transaction is sent.
+- **Errors**: `Assemble` returns 4 typed errors; everything else is an `*InputError` or a program error.
+
+  | Error | Meaning | Caller's action |
+  |---|---|---|
+  | `*MissingError` | The ledger lacks content the assembly needs | Read every listed item, assemble again |
+  | `*ConflictError` | The target's version differs from `SeenVersion` (edited or deleted on another device) | The queued item becomes a conflict |
+  | `*LedgerVersionError` | A read put into the ledger has another ledger version (returned by the `With` methods) | Drop the ledger, read everything again |
+  | `*DuplicateError` | One transaction appears twice in one commit | Program error, stop |
+
+- **Missing items**, one round at a time, each round listing every item it can determine: round 1 is `MissingTransaction` (an edit, delete or fill target not in the ledger; read it by id), round 2 is `MissingCurrency` (the target sits on a foreign account of that currency before or after the change; read the currency) and `MissingAccount` (the target touches that cash account before or after the change; read the account). A currency or account with no transactions is put in with 0 transactions, which marks it complete. Market-rate items come with the ticket that makes the market rate part of the input.
 
 **Table descriptors**: `api/test/tables.test.ts` is the one seam 2 test that reads D1's structure instead of going through an endpoint. It applies every migration, reads each table's columns with `PRAGMA table_info`, and compares them with the descriptors in `api/src/tables.ts`. It also fails when a D1 table is neither described nor in `NOT_WRITTEN_BY_COMMIT`. A new column changes the descriptor and a migration; this test catches a migration without its descriptor change, and the reverse.
 
-**Transaction input**: each transaction row carries its input as JSON in `input`, and `pending_fill` (ADR-0013). Editing decodes the stored input with `rules.Decode`, never the postings. A seam 1 test that writes a stored transaction by hand and edits it sets `Input: rules.InputOf(entry)` (`rules/export_test.go`, test-only); without it the edit fails with a decode error. A seam 2 test that writes rows by hand gives each row an input matching its contents.
+**Transaction input**: each transaction row carries its input as JSON in `input`, and `pending_fill` (ADR-0013). Editing decodes the stored input with `rules.Decode`, never the postings. Seam 1 tests send a transaction before editing it, so its input is always there. A seam 2 test that writes rows by hand gives each row an input matching its contents.
 
 **Monthly summary**: the Worker sums it from postings (ADR-0010), so a seam 2 test that changes postings checks the invariant, not hand-written cells: `expectSummaryIsSumOfPostings` in `api/test/summary.ts` compares `GET /monthly-summary` with the postings from `GET /transactions` for each month. Seam 1 has no monthly summary. `monthly_summary` is in `NOT_WRITTEN_BY_COMMIT`: requests never carry it.
 
-**JSON examples** in `api-examples/` are the contract between seams 1, 2 and 3: seam 1 checks `AssembleCommit` output against the request example's shape, seam 2 posts the request example and checks responses against the response examples, seam 3's fake API serves them. A change to a request or response shape changes its example in the same PR.
+**JSON examples** in `api-examples/` are the contract between seams 1, 2 and 3: seam 1 checks `Ledger.Assemble` output against the request example's shape, seam 2 posts the request example and checks responses against the response examples, seam 3's fake API serves them. A change to a request or response shape changes its example in the same PR.
+
+**Sync loop (seam 3)**: the sync package asks the rules package what to read instead of knowing the read rules itself. For each queued item: assemble on the ledger; on `*MissingError` read every listed item (`GET /transactions-by-id` for transactions, `GET /fx-transactions` for a currency, `GET /account-transactions` for an account), put each read in, and assemble again; on a 200 apply the commit with the response's ledger version. After a 409 the commit is not applied: drop the ledger (its version is stale), read again, and assemble the same queued item again. Its `SeenVersion` stays as queued, so a target changed on another device now returns `*ConflictError`. A deleted target comes back from the by-id read with `deleted_at` and a new version: a conflict, not a missing item. Seam 3 tests this loop against the fake API.
 
 ## Rate source
 

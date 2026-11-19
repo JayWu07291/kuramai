@@ -1,7 +1,7 @@
 // Package rules 是 Kuramai 的規則套件：把使用者的修改算成要送出的內容。
 //
 // 套件不做 I/O：不讀時鐘、不連網路、不讀檔案、不碰資料庫。
-// 今天的日期、匯率和需要的歷史都由呼叫的一方傳入，所以結果只由輸入決定（ADR-0008）。
+// 今天的日期、匯率和讀到的帳本（記憶體帳本，Ledger）都由呼叫的一方傳入，所以結果只由輸入決定（ADR-0008）。
 package rules
 
 import (
@@ -25,65 +25,30 @@ type NewTransaction struct {
 	Entry Entry
 }
 
-// EditTransaction 是把一筆交易改成 Entry 的內容。
-// Before 是讀取時的交易：它的版本放進 targets，它的內容是稽核紀錄的舊值。
+// EditTransaction 是把交易 TxID 改成 Entry 的內容。SeenVersion 是排入時看到的版本：放進 targets。
+// 舊內容（稽核紀錄的舊值）從記憶體帳本取。記憶體帳本中的版本和 SeenVersion 不同時，組裝回傳 *ConflictError。
 type EditTransaction struct {
-	Before StoredTransaction
-	Entry  Entry
+	TxID        string
+	Entry       Entry
+	SeenVersion int
 }
 
-// DeleteTransaction 是刪除一筆交易（軟刪除）。Before 是讀取時的交易。
+// DeleteTransaction 是刪除交易 TxID（軟刪除）。SeenVersion 是排入時看到的版本。
 type DeleteTransaction struct {
-	Before StoredTransaction
+	TxID        string
+	SeenVersion int
 }
 
 func (NewTransaction) change()    {}
 func (EditTransaction) change()   {}
 func (DeleteTransaction) change() {}
 
-// History 是呼叫方讀到的相關歷史。每次讀取都帶帳本版本號，全部的讀取要是同一個帳本版本號：
-// 版本號不同表示讀取之間有別的送出，呼叫方要重讀。這個比對由呼叫方（同步套件）負責。
-type History struct {
-	// MonthTransactions 是月份（YYYY-MM）→ 依月份讀交易列表（api-examples/transactions-200.json）讀到的交易，每筆帶分錄。
-	// 過渡做法（#205）：只給取回已存匯率的 withStoredRates 用，可以缺少任何月份。「市場匯率是交易的輸入」的 ticket 刪除它。
-	MonthTransactions map[string][]StoredTransaction
-	// PaymentAccounts 是全部的付款帳戶，Subcategories 是全部的子類別。
-	// 交易用到的付款帳戶或子類別不在其中時，AssembleCommit 回傳錯誤。
-	PaymentAccounts []PaymentAccount
-	Subcategories   []Subcategory
-	// Categories 是全部的主類別（包含封存的）。
-	Categories []Category
-	// Tags 是全部的標籤。
-	Tags []Tag
-	// Merchants 是全部的店家。
-	Merchants []Merchant
-	// FxTransactions 是幣別 → 記在這個幣別外幣帳戶上、沒有刪除的全部交易，每筆帶全部分錄：
-	// 依幣別讀外幣交易（api-examples/fx-transactions-200.json）讀到的。換匯成本從這個幣別的第一筆開始重算（ADR-0007）。
-	// 目標交易送出前或送出後記在外幣帳戶上時，缺少那個幣別，AssembleCommit 回傳錯誤。
-	FxTransactions map[string][]StoredTransaction
-	// AccountTransactions 是付款帳戶 id → 記在這個帳戶上、沒有刪除的全部交易，每筆帶全部分錄：
-	// 依付款帳戶讀交易（api-examples/account-transactions-200.json）讀到的。現金盤點用它算帳上餘額（BookBalance）；
-	// 缺少盤點的帳戶時，AssembleCommit 回傳錯誤。
-	AccountTransactions map[string][]StoredTransaction
-}
-
 // Rates 是呼叫方取得的匯率。
 type Rates struct {
 	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。台幣銀行帳戶付或收外幣時，
 	// 和外幣帳戶沒有換匯成本或原幣餘額不夠時，用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
-	// 讀到的交易中已經估算過的那一天，不用再帶：AssembleCommit 沿用它的匯率。
+	// 記憶體帳本的交易中已經估算過的那一天，不用再帶：組裝沿用它的匯率。
 	Market map[string]map[string]float64
-}
-
-// CommitInput 是送出的組裝的輸入。
-type CommitInput struct {
-	Changes []Change
-	History History
-	// Now 是今天的日期和時間，用來寫建立、修改、刪除和稽核紀錄的時間。
-	Now   time.Time
-	Rates Rates
-	// Actor 是操作的裝置，例如 "iphone"、"windows"，寫進稽核紀錄。
-	Actor string
 }
 
 // Commit 是送出的內容中由規則套件決定的部分：targets 和 rows。
@@ -154,20 +119,29 @@ type PostingRow struct {
 	IsEstimate       bool     `json:"is_estimate"`
 }
 
-// AssembleCommit 把使用者的修改組成要送出的 targets 和 rows。
-func AssembleCommit(in CommitInput) (Commit, error) {
+// Assemble 把使用者的修改組成要送出的 targets 和 rows（組裝）。記憶體帳本不變：收到 200 後用 Apply 套用。
+// 回傳的錯誤見 errors.go：缺少內容時是 *MissingError，第 1 輪列出不在記憶體帳本的目標交易，第 2 輪列出幣別和帳戶。
+func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
+	if err := checkDuplicates(in.Changes); err != nil {
+		return Commit{}, err
+	}
+	if err := l.checkTargets(in.Changes); err != nil {
+		return Commit{}, err
+	}
 	commit := Commit{Targets: []Target{}, Rows: Rows{
 		Transactions: []TransactionRow{}, Postings: []PostingRow{}, AuditLog: []AuditRow{},
 		PaymentAccounts: []PaymentAccountRow{}, Categories: []CategoryRow{}, Subcategories: []SubcategoryRow{},
 		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{}, Merchants: []MerchantRow{},
 	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
-	// rates 是呼叫方帶的匯率，加上讀到的估算金額用過的匯率（見 withStoredRates）。
-	rates := withStoredRates(in.Rates, in.History)
-	// ledger 是目前為止的帳本：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
-	ledger := in.History
-	settingsChanges := settings{commit: &commit, h: &ledger, at: stamp, seen: map[string]bool{}}
-	// befores 是修改和刪除的目標交易讀取時的內容：換匯成本的重算從它們送出前的分錄開始找受影響的幣別。
+	// rates 是呼叫方帶的匯率，加上記憶體帳本中估算金額用過的匯率（見 withStoredRates）。
+	rates := withStoredRates(in.Rates, l)
+	// set 是目前為止的設定：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
+	set := l.settings
+	need := &missing{}
+	settingsChanges := settings{commit: &commit, set: &set, at: stamp, seen: map[string]bool{}}
+	use := func() usable { return usable{Settings: set, ledger: l, need: need, rates: rates, sent: &commit} }
+	// befores 是修改和刪除的目標交易送出前的內容：換匯成本的重算從它們送出前的分錄開始找受影響的幣別。
 	var befores []StoredTransaction
 	// audits 寫目標交易的稽核紀錄，換匯成本重算後才執行：外幣交易的台幣金額（homeAmount）要等重算才知道。
 	var audits []func()
@@ -184,25 +158,28 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 			var b built
 			created := in.Now.UTC().Add(time.Duration(added) * time.Second).Format(time.RFC3339)
 			added++
-			if b, writeAudit, err = addTransaction(&commit, c, ledger, rates, audit{reasonNew, in.Actor, stamp}, created); err == nil {
+			if b, writeAudit, err = addTransaction(&commit, c, use(), audit{reasonNew, in.Actor, stamp}, created); err == nil {
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
 		case EditTransaction:
-			befores = append(befores, c.Before)
-			writeAudit, err = editTransaction(&commit, c, ledger, rates, audit{reasonEdit, in.Actor, stamp})
+			before := l.txs[c.TxID]
+			befores = append(befores, before)
+			writeAudit, err = editTransaction(&commit, before, c.Entry, use(), audit{reasonEdit, in.Actor, stamp})
 		case DeleteTransaction:
-			befores = append(befores, c.Before)
-			writeAudit, err = deleteTransaction(&commit, c.Before, audit{reasonDelete, in.Actor, stamp})
+			before := l.txs[c.TxID]
+			befores = append(befores, before)
+			writeAudit, err = deleteTransaction(&commit, before, audit{reasonDelete, in.Actor, stamp})
 		case FillEstimate:
-			if err = checkNotDeleted(c.Before); err != nil {
+			before := l.txs[c.TxID]
+			if err = checkNotDeleted(before); err != nil {
 				break
 			}
-			switch fillEstimate(&commit, c.Before, ledger, rates, audit{reasonFill, in.Actor, stamp}) {
+			switch fillEstimate(&commit, before, set.PaymentAccounts, rates, audit{reasonFill, in.Actor, stamp}) {
 			case filledOnHomeAccount:
-				befores = append(befores, c.Before)
+				befores = append(befores, before)
 			case leftToFxPass:
-				fxFills = append(fxFills, c.Before)
+				fxFills = append(fxFills, before)
 			}
 		default:
 			err = settingsChanges.apply(c)
@@ -215,15 +192,7 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 		}
 	}
 	commit.Rows.Merchants = settingsChanges.merchantRows()
-	// 同一筆交易只能是 1 個修改的目標或補算的交易：Worker 擋下重複的交易列。
-	seen := map[string]bool{}
-	for _, t := range commit.Rows.Transactions {
-		if seen[t.ID] {
-			return Commit{}, fmt.Errorf("交易 %s 在這次送出中出現 2 次", t.ID)
-		}
-		seen[t.ID] = true
-	}
-	fx := fxPass{commit: &commit, history: ledger, rates: rates, audit: audit{reasonFxCost, in.Actor, stamp}, fills: map[string]bool{}}
+	fx := fxPass{commit: &commit, need: need, settings: set, ledger: l, rates: rates, audit: audit{reasonFxCost, in.Actor, stamp}, fills: map[string]bool{}}
 	for _, f := range fxFills {
 		fx.fills[f.ID] = true
 	}
@@ -241,13 +210,79 @@ func AssembleCommit(in CommitInput) (Commit, error) {
 	return commit, nil
 }
 
-// addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 AssembleCommit 的 audits）。
+// targetID 是修改、刪除或補算的交易的 id，和它是不是要有排入時看到的版本。新增和設定的修改回傳空字串。
+func targetID(c Change) (id string, versioned bool) {
+	switch c := c.(type) {
+	case NewTransaction:
+		return c.TxID, false
+	case EditTransaction:
+		return c.TxID, true
+	case DeleteTransaction:
+		return c.TxID, true
+	case FillEstimate:
+		return c.TxID, false
+	}
+	return "", false
+}
+
+// checkDuplicates 擋下同一筆交易在一次送出中出現 2 次：Worker 擋下重複的交易列，這是呼叫方的程式錯誤。
+func checkDuplicates(changes []Change) error {
+	seen := map[string]bool{}
+	for _, c := range changes {
+		id, _ := targetID(c)
+		if id == "" {
+			continue
+		}
+		if seen[id] {
+			return &DuplicateError{TxID: id}
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+// checkTargets 是第 1 輪：修改、刪除和補算的目標交易要在記憶體帳本中，缺少的一次全部列出。
+// 都在時，修改和刪除的目標交易現在的版本要等於排入時看到的版本：別台改過或刪除時是衝突。
+func (l Ledger) checkTargets(changes []Change) error {
+	var lack []MissingItem
+	for _, c := range changes {
+		if _, isNew := c.(NewTransaction); isNew {
+			continue
+		}
+		if id, _ := targetID(c); id != "" {
+			if _, ok := l.txs[id]; !ok {
+				lack = append(lack, MissingItem{Kind: MissingTransaction, ID: id})
+			}
+		}
+	}
+	if len(lack) > 0 {
+		return &MissingError{Items: lack}
+	}
+	for _, c := range changes {
+		var seen int
+		switch c := c.(type) {
+		case EditTransaction:
+			seen = c.SeenVersion
+		case DeleteTransaction:
+			seen = c.SeenVersion
+		default:
+			continue
+		}
+		id, _ := targetID(c)
+		if current := l.txs[id].Version; current != seen {
+			return &ConflictError{TxID: id, Seen: seen, Current: current}
+		}
+	}
+	return nil
+}
+
+// addTransaction 放進新增的目標交易，回傳的函式寫它的稽核紀錄（見 Assemble 的 audits）。
 // created 是它的建立時間，也是修改時間。
-func addTransaction(commit *Commit, c NewTransaction, h History, rates Rates, a audit, created string) (built, func(), error) {
+func addTransaction(commit *Commit, c NewTransaction, u usable, a audit, created string) (built, func(), error) {
 	if o, ok := c.Entry.(OpeningBalance); ok && c.TxID != OpeningTxID(o.PaymentAccountID) {
 		return built{}, nil, fmt.Errorf("期初餘額的 TxID 要是 OpeningTxID(%q)，收到 %s", o.PaymentAccountID, c.TxID)
 	}
-	b, err := build(c.Entry, usable{History: h, rates: rates, sent: commit})
+	b, err := build(c.Entry, u)
 	if err != nil {
 		return built{}, nil, err
 	}
@@ -263,13 +298,13 @@ func addTransaction(commit *Commit, c NewTransaction, h History, rates Rates, a 
 	}, nil
 }
 
-func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, a audit) (func(), error) {
-	before := c.Before
+// editTransaction 把 before（記憶體帳本中的目標交易）改成 entry 的內容。
+func editTransaction(commit *Commit, before StoredTransaction, entry Entry, u usable, a audit) (func(), error) {
 	if err := checkNotDeleted(before); err != nil {
 		return nil, err
 	}
 	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
-	if err := checkKindKept(Kind(before.Kind), c.Entry); err != nil {
+	if err := checkKindKept(Kind(before.Kind), entry); err != nil {
 		return nil, err
 	}
 	// 原本的內容只從輸入解碼，不從分錄反推。
@@ -277,10 +312,11 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 	if err != nil {
 		return nil, err
 	}
-	if err := checkAccountKept(before.ID, oldEntry, c.Entry); err != nil {
+	if err := checkAccountKept(before.ID, oldEntry, entry); err != nil {
 		return nil, err
 	}
-	b, err := build(c.Entry, usable{History: h, kept: keptOf(oldEntry), rates: rates, sent: commit, editing: before.ID})
+	u.kept, u.editing = keptOf(oldEntry), before.ID
+	b, err := build(entry, u)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +324,7 @@ func editTransaction(commit *Commit, c EditTransaction, h History, rates Rates, 
 	if b.empty {
 		return deleteTransaction(commit, before, audit{reasonDelete, a.actor, a.at})
 	}
-	old, err := before.snapshot(oldEntry, h.PaymentAccounts)
+	old, err := before.snapshot(oldEntry, u.PaymentAccounts)
 	if err != nil {
 		return nil, err
 	}

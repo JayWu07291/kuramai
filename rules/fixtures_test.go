@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -15,25 +16,6 @@ var (
 	jpyBank = rules.PaymentAccount{ID: "esun-jpy", Name: "玉山日圓活存", Currency: "JPY", IsCash: false}
 	usdCash = rules.PaymentAccount{ID: "cash-usd", Name: "現金（USD）", Currency: "USD", IsCash: true}
 )
-
-// ledgerHistory 是帳戶、子類別都齊全，給定的月份都還沒有交易的帳本。
-func ledgerHistory(months ...string) rules.History {
-	h := rules.History{
-		MonthTransactions: map[string][]rules.StoredTransaction{},
-		PaymentAccounts:   []rules.PaymentAccount{twdCash, twdBank, post, jpyCash, jpyBank, usdCash},
-		Subcategories: []rules.Subcategory{
-			{ID: "breakfast", Kind: rules.KindExpense},
-			{ID: "lunch", Kind: rules.KindExpense},
-			{ID: "dinner", Kind: rules.KindExpense},
-			{ID: "salary", Kind: rules.KindIncome},
-			{ID: "dividend", Kind: rules.KindIncome},
-		},
-	}
-	for _, m := range months {
-		h.MonthTransactions[m] = []rules.StoredTransaction{}
-	}
-	return h
-}
 
 // posting 是一筆分錄記在哪裡、多少錢。account 和 subcategory 剛好一個不是空字串。
 type posting struct {
@@ -74,22 +56,81 @@ func assertPostings(t *testing.T, commit rules.Commit, txID string, want []posti
 	}
 }
 
-// storedExpense 是讀到的一筆台幣支出：子類別 +amount、付款帳戶 −amount。
-func storedExpense(id, date, subcategory, account string, amount int64) rules.StoredTransaction {
-	method := rules.MethodCash
-	return rules.StoredTransaction{
-		TransactionRow: rules.TransactionRow{ID: id, Kind: "expense", Date: date, Item: "支出", PaymentMethod: &method, CreatedAt: "2026-10-01T00:00:00Z", UpdatedAt: "2026-10-01T00:00:00Z", Input: rules.InputOf(rules.Expense{Date: date, Item: "支出", SubcategoryID: subcategory, PaymentAccountID: account, PaymentMethod: method, Amount: amount, Currency: rules.HomeCurrency})},
-		Version:        1,
-		Postings: []rules.StoredPosting{
-			{SubcategoryID: &subcategory, Amount: amount},
-			{PaymentAccountID: &account, Amount: -amount},
-		},
-	}
-}
-
 func expense(date, subcategory, account string, amount int64) rules.Expense {
 	return rules.Expense{
 		Date: date, Item: "支出", SubcategoryID: subcategory, PaymentAccountID: account,
 		Amount: amount, Currency: rules.HomeCurrency,
 	}
+}
+
+// now 是測試的今天：送出的建立、修改時間和稽核紀錄的時間。
+var now = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
+
+// testSettings 是測試帳本的設定：上面的付款帳戶和幾個子類別。
+func testSettings() rules.Settings {
+	return rules.Settings{
+		PaymentAccounts: []rules.PaymentAccount{twdCash, twdBank, post, jpyCash, jpyBank, usdCash},
+		Subcategories: []rules.Subcategory{
+			{ID: "breakfast", Kind: rules.KindExpense},
+			{ID: "lunch", Kind: rules.KindExpense},
+			{ID: "dinner", Kind: rules.KindExpense},
+			{ID: "salary", Kind: rules.KindIncome},
+			{ID: "dividend", Kind: rules.KindIncome},
+		},
+	}
+}
+
+// ledgerOf 是設定 s、還沒有交易的記憶體帳本：每個付款帳戶和每個幣別都放進 0 筆並標成完整。
+func ledgerOf(t *testing.T, s rules.Settings) rules.Ledger {
+	t.Helper()
+	l := rules.NewLedger(0, s)
+	var err error
+	for _, c := range rules.Currencies {
+		if c == rules.HomeCurrency {
+			continue
+		}
+		if l, err = l.WithCurrency(0, c, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, a := range s.PaymentAccounts {
+		if l, err = l.WithAccount(0, a.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return l
+}
+
+// emptyLedger 是帳戶、子類別都齊全、還沒有交易的記憶體帳本。
+func emptyLedger(t *testing.T) rules.Ledger {
+	t.Helper()
+	return ledgerOf(t, testSettings())
+}
+
+// send 在 l 上組裝 changes（今天是 now，沒有市場匯率）並套用，回傳送出和新的記憶體帳本。
+func send(t *testing.T, l rules.Ledger, changes ...rules.Change) (rules.Commit, rules.Ledger) {
+	t.Helper()
+	return sendInput(t, l, rules.AssembleInput{Changes: changes, Now: now, Actor: "iphone"})
+}
+
+// sendInput 在 l 上組裝 in 並套用：組裝失敗時測試失敗。新的帳本版本號是原本的加 1，和 Worker 回 200 時相同。
+func sendInput(t *testing.T, l rules.Ledger, in rules.AssembleInput) (rules.Commit, rules.Ledger) {
+	t.Helper()
+	c, err := l.Assemble(in)
+	if err != nil {
+		t.Fatalf("組裝失敗：%v", err)
+	}
+	return c, l.Apply(c, l.Version()+1)
+}
+
+// request 是在設定 s、還沒有交易的記憶體帳本上的一次組裝：只檢查設定的規則和輸入錯誤的測試用。
+type request struct {
+	s       rules.Settings
+	changes []rules.Change
+}
+
+// assembleRequest 組裝 r，不套用。
+func assembleRequest(t *testing.T, r request) (rules.Commit, error) {
+	t.Helper()
+	return ledgerOf(t, r.s).Assemble(rules.AssembleInput{Changes: r.changes, Now: now, Actor: "iphone"})
 }

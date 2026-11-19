@@ -10,7 +10,7 @@ import (
 
 // settingsExample 是送出範例 api-examples/commit-request-settings.json 的修改：
 // 新增付款帳戶台新、主類別寵物和底下的子類別飼料、標籤旅行、店家鼎泰豐，並隱藏午餐的品項便當。
-func settingsExample() rules.CommitInput {
+func settingsExample() request {
 	return categoryInput(
 		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "taishin", Name: "台新", Currency: "TWD", Icon: "landmark", SortOrder: 3}},
 		rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Icon: "heart", Color: "#c2703d", SortOrder: 10}},
@@ -22,7 +22,7 @@ func settingsExample() rules.CommitInput {
 }
 
 func TestAssembledSettingsMatchSettingsRequestExample(t *testing.T) {
-	commit, err := rules.AssembleCommit(settingsExample())
+	commit, err := assembleRequest(t, settingsExample())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,31 +37,31 @@ func TestAssembledSettingsMatchSettingsRequestExample(t *testing.T) {
 func TestPaymentAccountCurrencyCannotChange(t *testing.T) {
 	changed := twdBank
 	changed.Currency = "JPY"
-	_, err := rules.AssembleCommit(settingsInput(rules.SavePaymentAccount{Account: changed}))
+	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: changed}))
 	assertInputError(t, err, rules.CodeCurrencyChanged, "付款帳戶的幣別建立後不能修改")
 }
 
 func TestLastUnarchivedPaymentAccountCannotBeArchived(t *testing.T) {
 	in := settingsInput()
 	only := twdCash
-	in.History.PaymentAccounts = []rules.PaymentAccount{only, {ID: "old", Name: "舊帳戶", Currency: "TWD", Archived: true}}
+	in.s.PaymentAccounts = []rules.PaymentAccount{only, {ID: "old", Name: "舊帳戶", Currency: "TWD", Archived: true}}
 	only.Archived = true
-	in.Changes = []rules.Change{rules.SavePaymentAccount{Account: only}}
-	_, err := rules.AssembleCommit(in)
+	in.changes = []rules.Change{rules.SavePaymentAccount{Account: only}}
+	_, err := assembleRequest(t, in)
 	assertInputError(t, err, rules.CodeLastPaymentAccount, "至少要留一個沒有封存的付款帳戶")
 }
 
 func TestPaymentAccountNameMustBeUnique(t *testing.T) {
 	renamed := post
 	renamed.Name = "玉山"
-	_, err := rules.AssembleCommit(settingsInput(rules.SavePaymentAccount{Account: renamed}))
+	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: renamed}))
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「玉山」的付款帳戶")
 }
 
 func TestTagNameMustBeUnique(t *testing.T) {
 	in := settingsInput(rules.SaveTag{Tag: rules.Tag{ID: "t2", Name: "非必要"}})
-	in.History.Tags = []rules.Tag{{ID: "t1", Name: "非必要"}}
-	_, err := rules.AssembleCommit(in)
+	in.s.Tags = []rules.Tag{{ID: "t1", Name: "非必要"}}
+	_, err := assembleRequest(t, in)
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「非必要」的標籤")
 }
 
@@ -76,14 +76,14 @@ func TestNamesCannotBeEmpty(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := rules.AssembleCommit(categoryInput(c))
+			_, err := assembleRequest(t, categoryInput(c))
 			assertInputError(t, err, rules.CodeInvalidName, "")
 		})
 	}
 }
 
 func TestNamesAreTrimmed(t *testing.T) {
-	commit, err := rules.AssembleCommit(categoryInput(rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: " 旅行 "}}))
+	commit, err := assembleRequest(t, categoryInput(rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: " 旅行 "}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,13 +96,13 @@ func TestItemPreferenceNeedsAnUnarchivedSubcategory(t *testing.T) {
 	in := categoryInput(rules.SaveItemPreference{SubcategoryID: "lunch", Item: "便當", Hidden: true})
 	archived := subLunch
 	archived.Archived = true
-	in.History.Subcategories = []rules.Subcategory{archived}
-	_, err := rules.AssembleCommit(in)
+	in.s.Subcategories = []rules.Subcategory{archived}
+	_, err := assembleRequest(t, in)
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "必須選擇一個子類別")
 }
 
 func TestSameRowCannotBeSavedTwiceInOneCommit(t *testing.T) {
-	_, err := rules.AssembleCommit(settingsInput(
+	_, err := assembleRequest(t, settingsInput(
 		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行"}},
 		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "出遊"}},
 	))
@@ -118,8 +118,7 @@ func TestTransactionCanUseAccountAddedEarlierInTheSameCommit(t *testing.T) {
 			Date: "2026-11-12", Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "taishin", PaymentMethod: rules.MethodCard, Amount: 120, Currency: "TWD",
 		}},
 	)
-	in.History.MonthTransactions["2026-11"] = []rules.StoredTransaction{}
-	commit, err := rules.AssembleCommit(in)
+	commit, err := assembleRequest(t, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,17 +139,17 @@ func TestNamesHaveALengthLimit(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := rules.AssembleCommit(categoryInput(c.change))
+			_, err := assembleRequest(t, categoryInput(c.change))
 			assertInputError(t, err, rules.CodeInvalidName, "")
 		})
 	}
-	if _, err := rules.AssembleCommit(categoryInput(rules.SaveTag{Tag: rules.Tag{ID: "new", Name: long(30)}})); err != nil {
+	if _, err := assembleRequest(t, categoryInput(rules.SaveTag{Tag: rules.Tag{ID: "new", Name: long(30)}})); err != nil {
 		t.Errorf("30 個字的標籤被擋下：%v", err)
 	}
 }
 
 func TestPaymentAccountCurrencyMustBeSupported(t *testing.T) {
-	_, err := rules.AssembleCommit(settingsInput(rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "new", Name: "比特幣", Currency: "BTC"}}))
+	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "new", Name: "比特幣", Currency: "BTC"}}))
 	assertInputError(t, err, rules.CodeUnsupportedCurrency, "不支援這個幣別")
 }
 
@@ -158,19 +157,19 @@ func TestCashAccountCannotBecomeBankAccount(t *testing.T) {
 	// 現金帳戶和銀行帳戶允許的付款方式不同，改了舊交易的付款方式就不合規則。
 	changed := twdCash
 	changed.IsCash = false
-	_, err := rules.AssembleCommit(settingsInput(rules.SavePaymentAccount{Account: changed}))
+	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: changed}))
 	assertInputError(t, err, rules.CodeCashChanged, "現金帳戶和銀行帳戶建立後不能互換")
 }
 
 func TestIconMustBeFromTheIconList(t *testing.T) {
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", Icon: "rocket"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", Icon: "rocket"}}))
 	assertInputError(t, err, rules.CodeInvalidIcon, "圖示必須是分類管理裡的其中一個")
 }
 
 func TestColorMustBeHexAndIsStoredInLowercase(t *testing.T) {
-	_, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Color: "red"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Color: "red"}}))
 	assertInputError(t, err, rules.CodeInvalidColor, "顏色必須是 #rrggbb 格式")
-	commit, err := rules.AssembleCommit(categoryInput(rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Color: "#C2703D"}}))
+	commit, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Color: "#C2703D"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +182,7 @@ func TestItemPreferenceCannotUseSubcategoryOfArchivedCategory(t *testing.T) {
 	in := categoryInput(rules.SaveItemPreference{SubcategoryID: "lunch", Item: "便當", Hidden: true})
 	archivedFood := catFood
 	archivedFood.Archived = true
-	in.History.Categories = []rules.Category{archivedFood}
-	_, err := rules.AssembleCommit(in)
+	in.s.Categories = []rules.Category{archivedFood}
+	_, err := assembleRequest(t, in)
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "必須選擇一個子類別")
 }

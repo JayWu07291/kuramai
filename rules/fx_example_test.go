@@ -17,10 +17,9 @@ const (
 	fxExchangeID = "7f1b4d92-6a3e-4c8f-b5d0-2e9a8c1f6b47"
 )
 
-// exampleLedger 是接縫 2 的 resetLedger 之後的帳本：付款帳戶現金、玉山，預設子類別中這兩個範例用到的午餐和匯兌損益。
-func exampleLedger() rules.History {
-	return rules.History{
-		MonthTransactions: map[string][]rules.StoredTransaction{"2026-11": {}},
+// exampleSettings 是接縫 2 的 resetLedger 之後的設定：付款帳戶現金、玉山，預設子類別中範例用到的午餐和匯兌損益。
+func exampleSettings() rules.Settings {
+	return rules.Settings{
 		PaymentAccounts: []rules.PaymentAccount{
 			{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true, Icon: "wallet", SortOrder: 1},
 			{ID: "esun", Name: "玉山", Currency: "TWD", Icon: "landmark", SortOrder: 2},
@@ -33,14 +32,23 @@ func exampleLedger() rules.History {
 			{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐"},
 			{ID: rules.FxGainLossID, CategoryID: "other", Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true},
 		},
-		FxTransactions: map[string][]rules.StoredTransaction{"JPY": {}},
 	}
+}
+
+// exampleLedger 是設定 s、還沒有交易的記憶體帳本：每個幣別、每個付款帳戶，和範例新增的現金（JPY）都完整。
+func exampleLedger(t *testing.T, s rules.Settings) rules.Ledger {
+	t.Helper()
+	l, err := ledgerOf(t, s).WithAccount(0, jpyCashExample.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }
 
 var jpyCashExample = rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true, Icon: "wallet", SortOrder: 3}
 
-func fxExample() rules.CommitInput {
-	return rules.CommitInput{
+func fxExample() rules.AssembleInput {
+	return rules.AssembleInput{
 		Changes: []rules.Change{
 			rules.SavePaymentAccount{Account: jpyCashExample},
 			rules.NewTransaction{TxID: fxRamenID, Entry: rules.Expense{
@@ -48,40 +56,19 @@ func fxExample() rules.CommitInput {
 				PaymentMethod: rules.MethodCash, Amount: 1000 * yen, Currency: "JPY",
 			}},
 		},
-		History: exampleLedger(),
-		Now:     time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
-		Rates:   rules.Rates{Market: map[string]map[string]float64{"JPY": {"2026-11-11": 0.2134}}},
-		Actor:   "iphone",
+		Now:   time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
+		Rates: rules.Rates{Market: map[string]map[string]float64{"JPY": {"2026-11-11": 0.2134}}},
+		Actor: "iphone",
 	}
 }
 
-// fxCascadeExample 的歷史是送出第 1 個範例之後讀到的：拉麵在 11 月的交易和日圓的外幣交易中。
-func fxCascadeExample(t *testing.T) rules.CommitInput {
-	var ramen rules.StoredTransaction
-	if err := json.Unmarshal([]byte(`{
-		"id": "`+fxRamenID+`", "kind": "expense", "date": "2026-11-11", "item": "拉麵", "merchant_id": null, "note": null,
-		"payment_method": "cash", "version": 1, "created_at": "2026-11-11T12:30:00Z", "updated_at": "2026-11-11T12:30:00Z",
-		"input": {"kind": "expense", "date": "2026-11-11", "item": "拉麵", "merchantId": "", "note": "", "subcategoryId": "lunch",
-			"paymentAccountId": "cash-jpy", "paymentMethod": "cash", "amount": 100000, "currency": "JPY", "homeAmount": 0},
-		"pending_fill": false,
-		"postings": [
-			{"payment_account_id": null, "subcategory_id": "lunch", "amount": 213, "orig_currency": "JPY", "orig_amount": 100000, "fx_rate": 0.2134, "is_estimate": true},
-			{"payment_account_id": "cash-jpy", "subcategory_id": null, "amount": -213, "orig_currency": "JPY", "orig_amount": -100000, "fx_rate": 0.2134, "is_estimate": true}
-		]
-	}`), &ramen); err != nil {
-		t.Fatal(err)
-	}
-	h := exampleLedger()
-	h.PaymentAccounts = append(h.PaymentAccounts, jpyCashExample)
-	h.MonthTransactions["2026-11"] = []rules.StoredTransaction{ramen}
-	h.FxTransactions["JPY"] = []rules.StoredTransaction{ramen}
-	return rules.CommitInput{
+func fxCascadeExample() rules.AssembleInput {
+	return rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: fxExchangeID, Entry: rules.Transfer{
 			Date: "2026-11-10", Item: "換日圓", FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 14500, ToAmount: 50000 * yen,
 		}}},
-		History: h,
-		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-		Actor:   "iphone",
+		Now:   time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
+		Actor: "iphone",
 	}
 }
 
@@ -97,9 +84,13 @@ func assertMatchesExample(t *testing.T, commit rules.Commit, name string) {
 }
 
 func TestAssembledForeignExpenseMatchesFxRequestExample(t *testing.T) {
-	assertMatchesExample(t, assemble(t, fxExample()), "commit-request-fx.json")
+	commit, _ := sendInput(t, exampleLedger(t, exampleSettings()), fxExample())
+	assertMatchesExample(t, commit, "commit-request-fx.json")
 }
 
+// 第 2 個範例在套用第 1 個範例後的記憶體帳本上組裝，不用另外讀。
 func TestAssembledCascadeMatchesFxCascadeRequestExample(t *testing.T) {
-	assertMatchesExample(t, assemble(t, fxCascadeExample(t)), "commit-request-fx-cascade.json")
+	_, l := sendInput(t, exampleLedger(t, exampleSettings()), fxExample())
+	commit, _ := sendInput(t, l, fxCascadeExample())
+	assertMatchesExample(t, commit, "commit-request-fx-cascade.json")
 }

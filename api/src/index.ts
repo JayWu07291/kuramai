@@ -16,6 +16,8 @@ import {
   parseAccountId,
   parseForeignCurrency,
   parseMonth,
+  parseTransactionIds,
+  readTransactions,
 } from "./transactions";
 import { parseCommit } from "./validation";
 
@@ -27,6 +29,7 @@ const app = new Hono<{ Bindings: Bindings }>()
   .get("/fx-transactions", async (c) => c.json(await listFxTransactions(c.env.DB, parseForeignCurrency(c.req.query("currency")))))
   .get("/account-transactions", async (c) => c.json(await listAccountTransactions(c.env.DB, parseAccountId(c.req.query("account")))))
   .get("/estimate-transactions", async (c) => c.json(await listEstimateTransactions(c.env.DB)))
+  .get("/transactions-by-id", async (c) => c.json(await readTransactions(c.env.DB, parseTransactionIds(c.req.queries("id") ?? []))))
   .get("/monthly-summary", async (c) => c.json(await readMonthlySummary(c.env.DB, parseMonth(c.req.query("month")))))
   .get("/payment-accounts", async (c) => c.json(await listPaymentAccounts(c.env.DB)))
   .get("/categories", async (c) => c.json(await listCategories(c.env.DB)))

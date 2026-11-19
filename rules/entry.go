@@ -181,9 +181,12 @@ func checkCommon(date string, amount int64) error {
 // usable 是交易可以記的付款帳戶和子類別：沒有封存的，加上 kept（修改時交易原本記在上面的）。
 // 封存的主類別底下的子類別也算封存（GLOSSARY「封存」）。
 // rates 是估算金額用的市場匯率。
+// Settings 是這個修改看到的設定：前面的修改套用後的。ledger 是讀到的記憶體帳本，need 收集組裝缺少的幣別和帳戶。
 // sent 是這次送出到目前為止的內容，editing 是修改的目標交易的 id（新增時是空字串）：現金盤點用它們算帳上餘額（bookBalance）。
 type usable struct {
-	History
+	Settings
+	ledger  Ledger
+	need    *missing
 	kept    map[string]bool
 	rates   Rates
 	sent    *Commit
@@ -244,7 +247,7 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 	if err != nil {
 		return categorized{}, err
 	}
-	if _, ok := merchantOf(h.History, merchantID); merchantID != "" && !ok {
+	if _, ok := merchantOf(h.Settings, merchantID); merchantID != "" && !ok {
 		return categorized{}, inputError(CodeInvalidMerchant, "找不到這個店家")
 	}
 	account, ok := h.paymentAccount(accountID)

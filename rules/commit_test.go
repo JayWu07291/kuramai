@@ -8,8 +8,8 @@ import (
 )
 
 // 一筆用現金付的台幣午餐，和送出範例 api-examples/commit-request.json 是同一筆交易。
-func lunchInput() rules.CommitInput {
-	return rules.CommitInput{
+func lunchInput() rules.AssembleInput {
+	return rules.AssembleInput{
 		Changes: []rules.Change{
 			rules.NewTransaction{
 				TxID: "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10",
@@ -24,18 +24,13 @@ func lunchInput() rules.CommitInput {
 				},
 			},
 		},
-		// 讀取範例之前，11 月還沒有交易。
-		History: ledgerHistory("2026-11"),
-		Now:     time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
-		Actor:   "iphone",
+		Now:   time.Date(2026, 11, 11, 12, 30, 0, 0, time.UTC),
+		Actor: "iphone",
 	}
 }
 
 func TestNewTWDExpensePostingsSumToZero(t *testing.T) {
-	commit, err := rules.AssembleCommit(lunchInput())
-	if err != nil {
-		t.Fatal(err)
-	}
+	commit, _ := sendLunch(t)
 	postings := commit.Rows.Postings
 	if len(postings) != 2 {
 		t.Fatalf("分錄有 %d 筆，要 2 筆", len(postings))
@@ -50,10 +45,7 @@ func TestNewTWDExpensePostingsSumToZero(t *testing.T) {
 }
 
 func TestAssembledCommitMatchesCommitRequestExample(t *testing.T) {
-	commit, err := rules.AssembleCommit(lunchInput())
-	if err != nil {
-		t.Fatal(err)
-	}
+	commit, _ := sendLunch(t)
 	want := readExample(t, "commit-request.json")
 	// commitId 和 ledgerVersion 由同步套件填入，不是規則套件的輸出。
 	delete(want, "commitId")
@@ -62,10 +54,7 @@ func TestAssembledCommitMatchesCommitRequestExample(t *testing.T) {
 }
 
 func TestNewExpenseIsInTargetsWithNullVersion(t *testing.T) {
-	commit, err := rules.AssembleCommit(lunchInput())
-	if err != nil {
-		t.Fatal(err)
-	}
+	commit, _ := sendLunch(t)
 	if len(commit.Targets) != 1 {
 		t.Fatalf("targets 有 %d 筆，要 1 筆", len(commit.Targets))
 	}
@@ -101,10 +90,7 @@ func auditOf(t *testing.T, commit rules.Commit, txID string) map[string][2]strin
 }
 
 func TestNewExpenseAuditRecordsEveryFieldWithNoOldValue(t *testing.T) {
-	commit, err := rules.AssembleCommit(lunchInput())
-	if err != nil {
-		t.Fatal(err)
-	}
+	commit, _ := sendLunch(t)
 	got := auditOf(t, commit, "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10")
 	want := map[string][2]string{
 		"kind":             {"<nil>", `"expense"`},
@@ -142,19 +128,8 @@ func assertAudit(t *testing.T, got, want map[string][2]string) {
 	}
 }
 
-// 同一筆交易在一次送出中只能是 1 個修改的目標：Worker 擋下重複的目標交易。
-func TestSameTransactionInTwoChangesIsAnError(t *testing.T) {
-	lunch := storedExpense("a", "2026-11-03", "lunch", "cash", 100)
-	_, err := rules.AssembleCommit(rules.CommitInput{
-		Changes: []rules.Change{
-			rules.EditTransaction{Before: lunch, Entry: expense("2026-11-03", "lunch", "cash", 130)},
-			rules.DeleteTransaction{Before: lunch},
-		},
-		History: ledgerHistory(),
-		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-		Actor:   "iphone",
-	})
-	if err == nil {
-		t.Error("同一筆交易出現在 2 個修改時要回傳錯誤")
-	}
+// sendLunch 在還沒有交易的記憶體帳本上送出午餐（lunchInput），回傳送出和套用後的記憶體帳本。
+func sendLunch(t *testing.T) (rules.Commit, rules.Ledger) {
+	t.Helper()
+	return sendInput(t, emptyLedger(t), lunchInput())
 }
