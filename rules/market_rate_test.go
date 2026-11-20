@@ -197,3 +197,32 @@ func TestReplayUsesTheMarketRateOfEachInput(t *testing.T) {
 		}
 	}
 }
+
+// 改了幣別時換掉市場匯率：5/1 依 0.21 估算的日圓刷卡改成美元，用呼叫方帶的 5/1 美元匯率 32.5。
+func TestChangingTheCurrencyReplacesTheMarketRate(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
+	_, l = fxSend(t, l, market{"USD": {"2027-05-01": 3_250_000_000}},
+		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-01", "USD", 10*100), SeenVersion: 1})
+	if got := homeOf(t, l, "pay"); got != 325 {
+		t.Errorf("台幣金額是 %d，要 10 × 32.5 = 325", got)
+	}
+	assertInputRate(t, l, "pay", 3_250_000_000)
+}
+
+// 補算的匯率是必要的：回報成「取不到」時，組裝失敗。
+func TestAFillWhoseRateIsReportedUnavailableFails(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-07-01", "JPY", 180*yen))
+	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.FillEstimate{TxID: "pay"}}, Now: fxNow, Actor: "iphone",
+		Rates: rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: "2027-07-01"}}}})
+	assertInputError(t, err, rules.CodeMarketRateUnavailable, "")
+}
+
+// 輸入裡沒有市場匯率、已經有金額的交易，改了金額後變成不足額：組裝回「缺少（必要）」，不把它改成 0。
+// 5/3 的付款 1,000 日圓依換匯成本算成 290；改成 60,000 日圓後超過原幣餘額 50,000，需要 5/3 的市場匯率。
+func TestAnEditThatMakesATransactionShortListsItsMissingRateAsRequired(t *testing.T) {
+	l := earlierExchangeThenPayment(t)
+	_, err := l.Assemble(rules.AssembleInput{Now: fxNow, Actor: "iphone", Changes: []rules.Change{
+		rules.EditTransaction{TxID: "pay", Entry: fxLunch("2027-05-03", jpyCash.ID, 60000*yen), SeenVersion: 1},
+	}})
+	assertMissing(t, err, rules.MissingItem{Kind: rules.MissingMarketRate, ID: "JPY", Date: "2027-05-03", Required: true})
+}

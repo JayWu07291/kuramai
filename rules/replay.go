@@ -123,9 +123,9 @@ type replayTx struct {
 	target bool
 	// rate 是編碼用的市場匯率：輸入裡的，或補算、新交易時呼叫方帶的。
 	rate *int64
-	// ask：金額需要市場匯率、rate 是 nil 時，改用呼叫方帶的（必要的項目，見 market_rate.go）。
-	// 原本是待補算的交易、新交易和改了交易日或幣別的交易不問：它們維持待補算。
-	ask bool
+	// requireRate：金額需要市場匯率、rate 是 nil 時，改用呼叫方帶的（必要的項目，見 market_rate.go）。
+	// 原本是待補算的交易、新交易和改了交易日或幣別的交易不要求：它們維持待補算。
+	requireRate bool
 }
 
 // walked 是重放採用的 1 筆結果，依重放的順序。
@@ -179,7 +179,6 @@ func walk(txs []replayTx, s Settings, rates Rates, openings map[string]string, s
 	state := newWalkState(openings)
 	var out []walked
 	need := &missing{}
-	var unavailable []RateDay
 	for _, tx := range txs {
 		state.reset()
 		u := usable{Settings: s, rate: tx.rate, state: state}
@@ -193,30 +192,20 @@ func walk(txs []replayTx, s Settings, rates Rates, openings map[string]string, s
 		// 不依賴狀態的交易只在自己是目標交易時採用：規則改版後的送出不會產生大量連帶交易。
 		stateful := len(state.readCurrencies)+len(state.readAccounts) > 0
 		if tx.adopt || (stateful && sc.covers(state)) {
-			if b.pending && tx.ask {
+			if b.pending && tx.requireRate {
 				// 已經有金額的交易現在需要市場匯率、輸入裡沒有：用呼叫方帶的，寫進它的輸入。不得把金額改成 0。
 				day, _ := marketDayOf(tx.entry, accounts)
-				switch rate := rates.lookup(day); {
-				case rate != nil:
+				if rate := need.required(rates, day); rate != nil {
 					state.reset()
 					u.rate = rate
 					if b, err = build(tx.entry, u); err != nil {
 						return nil, fmt.Errorf("重放交易 %s：%w", tx.row.ID, err)
 					}
-				case rates.unavailable(day):
-					if !slices.Contains(unavailable, day) {
-						unavailable = append(unavailable, day)
-					}
-				default:
-					need.rate(day, true)
 				}
 			}
 			out = append(out, walked{tx.row.ID, b})
 		}
 		state.add(tx.row.Date, b.postings, accounts)
-	}
-	if len(unavailable) > 0 {
-		return nil, rateUnavailable(unavailable)
 	}
 	if err := need.err(); err != nil {
 		return nil, err
