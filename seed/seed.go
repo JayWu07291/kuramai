@@ -279,8 +279,9 @@ func (s *sender) send(changes []rules.Change, now time.Time) error {
 			added++
 		}
 	}
+	rates := s.rates
 	for range maxReads {
-		commit, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: now, Rates: s.rates, Actor: "seed"})
+		commit, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: now, Rates: rates, Actor: "seed"})
 		var missing *rules.MissingError
 		if errors.As(err, &missing) {
 			for _, item := range missing.Items {
@@ -289,6 +290,10 @@ func (s *sender) send(changes []rules.Change, now time.Time) error {
 					l, err = l.WithCurrency(version, item.ID, nil)
 				case rules.MissingAccount:
 					l, err = l.WithAccount(version, item.ID, nil)
+				case rules.MissingMarketRate:
+					// s.rates 是種子資料的全部匯率：最近幾天（pendingDays）的取不到。必要的項目取不到時，組裝失敗。
+					rates.Unavailable = append(slices.Clone(rates.Unavailable), rules.RateDay{Currency: item.ID, Date: item.Date})
+					err = nil
 				default:
 					// 目標交易都是之前的送出新增的，一定在帳本中。
 					return fmt.Errorf("第 %d 個送出缺少 %s %s", version+1, item.Kind, item.ID)

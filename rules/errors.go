@@ -25,16 +25,24 @@ const (
 	// MissingAccount：目標交易送出前或送出後碰到這個現金帳戶，記憶體帳本沒有這個帳戶的完整交易。
 	// ID 是付款帳戶 id，用依付款帳戶讀交易補讀（WithAccount）。
 	MissingAccount MissingKind = "account"
+	// MissingMarketRate：組裝需要（幣別 ID, 交易日 Date）的市場匯率，呼叫方沒有帶，也沒有回報取不到（見 market_rate.go）。
+	// 呼叫方取得後放進 Rates.Market，取不到時放進 Rates.Unavailable。Required 是「必要」：補算的，和已經有金額、
+	// 現在需要市場匯率、輸入裡沒有的交易的（連帶交易，或沒改交易日和幣別、改完變成不足額的修改）；
+	// 否則是「可省略」：新交易和改了交易日或幣別的交易的。
+	MissingMarketRate MissingKind = "market_rate"
 )
 
-// MissingItem 是一個缺少的項目。
+// MissingItem 是一個缺少的項目。Date 和 Required 只有市場匯率的項目有。
 type MissingItem struct {
-	Kind MissingKind
-	ID   string
+	Kind     MissingKind
+	ID       string
+	Date     string
+	Required bool
 }
 
 // MissingError：記憶體帳本沒有組裝需要的內容。Items 是這一輪能確定的全部項目：
-// 第 1 輪是目標交易，第 2 輪是幣別和帳戶。呼叫方全部補讀後再組裝。
+// 第 1 輪是目標交易；第 2 輪是幣別、帳戶，和新交易、改了交易日或幣別的交易、補算的市場匯率；
+// 第 3 輪是連帶交易的市場匯率。呼叫方全部補讀後再組裝。
 type MissingError struct {
 	Items []MissingItem
 }
@@ -43,6 +51,13 @@ func (e *MissingError) Error() string {
 	parts := make([]string, len(e.Items))
 	for i, it := range e.Items {
 		parts[i] = string(it.Kind) + " " + it.ID
+		if it.Kind == MissingMarketRate {
+			need := "可省略"
+			if it.Required {
+				need = "必要"
+			}
+			parts[i] += " " + it.Date + "（" + need + "）"
+		}
 	}
 	return "記憶體帳本缺少：" + strings.Join(parts, "、")
 }

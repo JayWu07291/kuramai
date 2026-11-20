@@ -138,8 +138,13 @@ func TestReplayIgnoresTheStoredResults(t *testing.T) {
 
 var propertySeeds = []uint64{1, 2, 3, 5, 8, 13, 21, 34}
 
-// propertyRates 是性質測試的市場匯率：單數日有日圓的匯率，雙數日沒有（那幾天需要市場匯率的交易成為待補算）。
+// propertyRates 是性質 1 的市場匯率：單數日有日圓的匯率，雙數日取不到（那幾天需要市場匯率的交易成為待補算；
+// 已經有金額的交易變成需要匯率時，這次送出失敗，見 propertySend）。
 var propertyRates = market{"JPY": {"2027-03-01": 21_000_000, "2027-03-03": 22_000_000, "2027-03-05": 21_340_000, "2027-03-07": 23_000_000}}
+
+// everyDayRates 是性質 2 的市場匯率：每一天都有。取不到匯率時，新增的順序會讓之後的新增因為缺少必要的匯率而失敗。
+var everyDayRates = market{"JPY": {"2027-03-01": 21_000_000, "2027-03-02": 21_500_000, "2027-03-03": 22_000_000, "2027-03-04": 21_800_000,
+	"2027-03-05": 21_340_000, "2027-03-06": 22_600_000, "2027-03-07": 23_000_000, "2027-03-08": 22_200_000}}
 
 // propertyLedger 是性質測試的空帳本：fxSettings 加上現金盤點用的系統子類別「未記錄的現金支出」。
 func propertyLedger(t *testing.T) rules.Ledger {
@@ -285,10 +290,21 @@ func assertCountsMatchBookBalance(t *testing.T, seed uint64, l rules.Ledger) {
 	}
 }
 
-// propertySend 在 l 上組裝 changes（1 次送出）並套用。輸入不合規則時不套用，回傳原本的記憶體帳本和 false。
-func propertySend(t *testing.T, seed uint64, l rules.Ledger, changes []rules.Change, at time.Time) (rules.Ledger, bool) {
+// propertySend 在 l 上組裝 changes（1 次送出，呼叫方的匯率是 rates，其他的回報取不到）並套用。
+// 輸入不合規則、或必要的市場匯率取不到時不套用，回傳原本的記憶體帳本和 false。
+func propertySend(t *testing.T, seed uint64, l rules.Ledger, rates market, changes []rules.Change, at time.Time) (rules.Ledger, bool) {
 	t.Helper()
-	commit, err := l.Assemble(savedAt(rules.AssembleInput{Changes: changes, Now: at, Rates: rules.Rates{Market: propertyRates}, Actor: "iphone"}))
+	in := savedAt(rules.AssembleInput{Changes: changes, Now: at, Rates: rules.Rates{Market: rates}, Actor: "iphone"})
+	commit, err := l.Assemble(in)
+	// 可省略的項目在第 2 輪，必要的在第 3 輪：每一輪都回報取不到。
+	for range 2 {
+		var missing *rules.MissingError
+		if !errors.As(err, &missing) {
+			break
+		}
+		in = withUnavailable(in, missing.Items)
+		commit, err = l.Assemble(in)
+	}
 	var input *rules.InputError
 	if errors.As(err, &input) {
 		return l, false
@@ -331,7 +347,7 @@ func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 				}
 			}
 			var ok bool
-			if l, ok = propertySend(t, seed, l, changes, fxNow.Add(time.Duration(i)*time.Minute)); ok {
+			if l, ok = propertySend(t, seed, l, propertyRates, changes, fxNow.Add(time.Duration(i)*time.Minute)); ok {
 				sent++
 			}
 		}
@@ -368,7 +384,7 @@ func TestAddingInAnyOrderGivesTheSameLedger(t *testing.T) {
 			l := propertyLedger(t)
 			for i, c := range all {
 				var ok bool
-				if l, ok = propertySend(t, seed, l, []rules.Change{c}, fxNow.Add(time.Duration(i)*time.Hour)); !ok {
+				if l, ok = propertySend(t, seed, l, everyDayRates, []rules.Change{c}, fxNow.Add(time.Duration(i)*time.Hour)); !ok {
 					t.Fatalf("種子 %d：新增 %+v 不合規則", seed, c)
 				}
 			}
