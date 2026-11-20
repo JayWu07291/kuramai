@@ -183,28 +183,29 @@ func TestForeignTransferAmountsHaveTwoDecimals(t *testing.T) {
 	})
 }
 
-// foreign-income.test.ts「台幣金額 = 原幣 × 當下的換匯成本，換匯成本不變，計入月收入」。
-func TestForeignIncomeUsesTheCurrentFxCostAndKeepsIt(t *testing.T) {
+// 外幣收入是流入來源（ADR-0011）：台幣金額用交易日的市場匯率 1000 × 0.2134 = 213，不是估算，計入月收入。
+// 它進池，之後的換匯成本改變：(14500 + 213) ÷ 51000 × 1000 = 288。
+func TestForeignIncomeUsesTheMarketRateAndChangesTheFxCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500, 50000*yen))
-	_, l = fxSend(t, l, nil,
+	_, l = fxSend(t, l, jpyOn("2027-04-02", 21_340_000),
 		rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-04-02", 1000*yen)},
 		payLunch("pay", "2027-04-03", 1000*yen),
 	)
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 290, orig: 1000 * yen, rate: 29_000_000},
-		{subcategory: "salary", amount: -290, orig: -1000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_300_000},
+		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_300_000},
 	})
-	if got := homeOf(t, l, "pay"); got != 290 {
-		t.Errorf("收入之後的付款是 %d，要 290：外幣收入不改變換匯成本", got)
+	if got := homeOf(t, l, "pay"); got != 288 {
+		t.Errorf("收入之後的付款是 %d，要 288", got)
 	}
 }
 
-// foreign-income.test.ts「還沒有換匯成本時用交易日匯率估算，標成估算」。
-func TestForeignIncomeWithoutFxCostIsEstimated(t *testing.T) {
+// 還沒有換匯成本時，外幣收入也用交易日的市場匯率，不標成估算。
+func TestForeignIncomeWithoutFxCostIsNotAnEstimate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-04-02", 1000*yen)})
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
-		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
+		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_300_000},
+		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_300_000},
 	})
 }
 

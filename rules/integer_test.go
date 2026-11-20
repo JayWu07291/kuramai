@@ -77,30 +77,41 @@ func TestFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T) {
 	})
 }
 
-// 同一次送出、同一天的換匯和付款：付款的建立時間比較早，先算付款，那時池是空的，改用市場匯率估算。
+// onlyOneThousandYen 是記憶體帳本：3/31 用 300 台幣換 1,000 日圓。之後同一天付 2 筆 1,000 日圓時，
+// 先算的用換匯成本 300，後算的是未補足，用市場匯率 0.21 估算成 210。
+func onlyOneThousandYen(t *testing.T) rules.Ledger {
+	t.Helper()
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-03-31", 300, 1000*yen))
+	return l
+}
+
+// 同一次送出、同一天的 2 筆付款：建立時間比較早的先算，不依送出裡的順序。
 func TestSameDayOrderFollowsTheCreatedAtPassedIn(t *testing.T) {
 	early, late := fxNow.Add(-2*time.Hour), fxNow.Add(-time.Hour)
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-01", 21_000_000),
-		rules.NewTransaction{TxID: "ex", Entry: exchangeIn("2027-04-01", 14500, 50000*yen), CreatedAt: late},
-		rules.NewTransaction{TxID: "pay", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: early},
+	_, l := fxSend(t, onlyOneThousandYen(t), jpyOn("2027-04-01", 21_000_000),
+		rules.NewTransaction{TxID: "late", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: late},
+		rules.NewTransaction{TxID: "early", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: early},
 	)
-	if got := homeOf(t, l, "pay"); got != 210 {
-		t.Errorf("付款是 %d 台幣，要 210（先算付款，用市場匯率）", got)
+	if got := homeOf(t, l, "early"); got != 300 {
+		t.Errorf("先建立的付款是 %d 台幣，要 300（先算，用換匯成本）", got)
 	}
-	pay, _ := l.Transaction("pay")
+	if got := homeOf(t, l, "late"); got != 210 {
+		t.Errorf("後建立的付款是 %d 台幣，要 210（後算，用市場匯率）", got)
+	}
+	pay, _ := l.Transaction("early")
 	if want := early.UTC().Format(time.RFC3339); pay.CreatedAt != want {
 		t.Errorf("建立時間是 %s，要 %s", pay.CreatedAt, want)
 	}
 }
 
-// 建立時間相同時依 id：「a-pay」排在「b-ex」前面，先算付款。
+// 建立時間相同時依 id：「a-pay」排在「b-pay」前面，先算。
 func TestSameCreatedAtOrdersById(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-01", 21_000_000),
-		rules.NewTransaction{TxID: "b-ex", Entry: exchangeIn("2027-04-01", 14500, 50000*yen), CreatedAt: fxNow},
+	_, l := fxSend(t, onlyOneThousandYen(t), jpyOn("2027-04-01", 21_000_000),
+		rules.NewTransaction{TxID: "b-pay", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: fxNow},
 		rules.NewTransaction{TxID: "a-pay", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: fxNow},
 	)
-	if got := homeOf(t, l, "a-pay"); got != 210 {
-		t.Errorf("付款是 %d 台幣，要 210（先算付款，用市場匯率）", got)
+	if got := homeOf(t, l, "a-pay"); got != 300 {
+		t.Errorf("a-pay 是 %d 台幣，要 300（先算，用換匯成本）", got)
 	}
 }
 

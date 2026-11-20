@@ -64,54 +64,48 @@ func TestDeletingOneAccountsExchangeRevaluesTheOtherAccount(t *testing.T) {
 	assertAudit(t, auditOf(t, commit, "fromB"), map[string][2]string{"homeAmount": {"283", "290"}})
 }
 
-// refundAfterExchange 是記憶體帳本：6/1 用 14,500 台幣換 50,000 日圓，6/2 退稅 1,000 日圓存進現金（JPY）。
-func refundAfterExchange(t *testing.T) rules.Ledger {
-	t.Helper()
-	_, l := fxSend(t, fxLedger(t), nil,
+// 外幣收入的台幣金額是交易日的市場匯率的最終值：修改或刪除較早的兌換時，它不是連帶交易。
+func TestForeignIncomeIsNotRevaluedWhenAnEarlierExchangeChanges(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 21_340_000),
 		exchangeInto("ex", "2027-06-01", 14500, 50000*yen),
 		rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 1000*yen)},
 	)
-	return l
+	for name, c := range map[string]rules.Change{
+		"修改": rules.EditTransaction{TxID: "ex", Entry: exchangeIn("2027-06-01", 15000, 50000*yen), SeenVersion: 1},
+		"刪除": rules.DeleteTransaction{TxID: "ex", SeenVersion: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			commit, l := fxSend(t, l, nil, c)
+			if len(commit.Rows.Transactions) != 1 {
+				t.Errorf("送出了 %d 筆交易列，要只有兌換", len(commit.Rows.Transactions))
+			}
+			if got := abs(homeOf(t, l, "refund")); got != 213 {
+				t.Errorf("退稅的台幣金額是 %d，要 213", got)
+			}
+		})
+	}
 }
 
-// foreign-income.test.ts「修改較早的兌換後，之後的外幣收入重新計算，月收入跟著改」。
-func TestEditingAnEarlierExchangeRevaluesTheLaterIncome(t *testing.T) {
-	_, l := fxSend(t, refundAfterExchange(t), nil, rules.EditTransaction{TxID: "ex", Entry: exchangeIn("2027-06-01", 15000, 50000*yen), SeenVersion: 1})
-	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 300, orig: 1000 * yen, rate: 30_000_000},
-		{subcategory: "salary", amount: -300, orig: -1000 * yen, rate: 30_000_000},
-	})
-}
-
-// foreign-income.test.ts「刪除較早的兌換後，之後的外幣收入改用市場匯率並標成估算」。
-func TestDeletingAnEarlierExchangeEstimatesTheLaterIncome(t *testing.T) {
-	_, l := fxSend(t, refundAfterExchange(t), jpyOn("2027-06-02", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
-	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
-		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
-	})
-}
-
-// foreign-income.test.ts「之後才補記較早的兌換，估算的外幣收入改依換匯成本計算」。
-func TestBackfillingAnEarlierExchangeRevaluesTheEstimatedIncome(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 1000*yen)})
-	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-06-01", 14500, 50000*yen))
-	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 290, orig: 1000 * yen, rate: 29_000_000},
-		{subcategory: "salary", amount: -290, orig: -1000 * yen, rate: 29_000_000},
-	})
-}
-
-// foreign-income.test.ts「外幣收入讓之後的付款用的換匯成本不變」：收入在前、付款已記，補記收入後付款不是連帶交易。
-func TestForeignIncomeDoesNotChangeTheLaterPayment(t *testing.T) {
+// 補記較早的外幣收入後，它進池，之後的付款成為連帶交易：3000 × 0.2134 = 640，(14500 + 640) ÷ 53000 × 1000 = 286。
+func TestBackfilledForeignIncomeRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex", "2027-06-01", 14500, 50000*yen),
 		payLunch("pay", "2027-06-05", 1000*yen),
 	)
-	commit, _ := fxSend(t, l, nil, rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 3000*yen)})
-	if len(commit.Rows.Transactions) != 1 {
-		t.Errorf("送出了 %d 筆交易列，要只有新的收入", len(commit.Rows.Transactions))
+	commit, l := fxSend(t, l, jpyOn("2027-06-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 3000*yen)})
+	if len(commit.Rows.Transactions) != 2 {
+		t.Errorf("送出了 %d 筆交易列，要新的收入和連帶的付款", len(commit.Rows.Transactions))
 	}
+	if got := homeOf(t, l, "pay"); got != 286 {
+		t.Errorf("付款的台幣金額是 %d，要 286", got)
+	}
+}
+
+func abs(n int64) int64 {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // foreign-deposit.test.ts「剩下的外幣換回台幣後，原幣餘額和台幣成本歸零，差額記成匯兌損益」：日圓活存 2,100 台幣換 10,000 日圓，換回 2,000。

@@ -114,16 +114,21 @@ func TestForeignCashCountDifferenceIsValuedAtTheFxCost(t *testing.T) {
 	})
 }
 
-// 錢包比帳上多 500 日圓：差額 −500，台幣 −145。
-func TestForeignCashCountSurplusIsNegative(t *testing.T) {
+// 錢包比帳上多 500 日圓：差額 −500 是流入來源，用交易日的市場匯率 500 × 0.2134 = 107，不是估算，並進池。
+func TestForeignCashCountSurplusUsesTheMarketRateAndEntersThePool(t *testing.T) {
 	_, l := fxSend(t, fxCountLedger(t), nil, exchangeInto("ex", "2027-09-03", 14500, 50000*yen))
-	_, l = fxSend(t, l, nil, countJPY("count", "2027-09-04", 50500*yen))
-	if got := homeOf(t, l, "count"); got != -145 {
-		t.Errorf("台幣差額是 %d，要 −145", got)
+	_, l = fxSend(t, l, jpyOn("2027-09-04", 21_340_000), countJPY("count", "2027-09-04", 50500*yen))
+	assertFxPostings(t, l, "count", []fxPosting{
+		{subcategory: rules.UnrecordedCashID, amount: -107, orig: -500 * yen, rate: 21_400_000},
+		{account: jpyCash.ID, amount: 107, orig: 500 * yen, rate: 21_400_000},
+	})
+	if pool, _ := l.FxCost("JPY", "2027-09-04"); pool != (rules.FxPool{Balance: 50500 * yen, Cost: 14607}) {
+		t.Errorf("盤點後的池是 %+v，要 50,500 日圓、14,607 台幣", pool)
 	}
 }
 
-// 盤點之後的付款依盤點後的換匯成本重算：盤點時只剩 1000 日圓，之後付的 1500 日圓不夠，改用市場匯率 1500 × 0.2134。
+// 盤點之後的付款依盤點後的換匯成本重算：盤點短少 1,000 日圓（依換匯成本 2,500），池剩 1,000 日圓、2,500 台幣。
+// 之後付的 1,500 日圓：池付 1,000 日圓是 2,500，不夠的 500 日圓用市場匯率 500 × 0.2134 = 107，共 2,607。
 func TestPaymentAfterAForeignCashCountIsRevalued(t *testing.T) {
 	_, l := fxSend(t, fxCountLedger(t), nil,
 		exchangeInto("ex1", "2027-09-05", 1000, 1000*yen),
@@ -134,8 +139,8 @@ func TestPaymentAfterAForeignCashCountIsRevalued(t *testing.T) {
 		t.Fatalf("盤點前付款的台幣金額是 %d，要 3750", got)
 	}
 	_, l = fxSend(t, l, jpyOn("2027-09-07", 21_340_000), countJPY("count", "2027-09-06", 1000*yen))
-	if got := homeOf(t, l, "lunch"); got != 320 {
-		t.Errorf("盤點後付款的台幣金額是 %d，要 320", got)
+	if got := homeOf(t, l, "lunch"); got != 2607 {
+		t.Errorf("盤點後付款的台幣金額是 %d，要 2607", got)
 	}
 }
 
@@ -154,7 +159,7 @@ func TestForeignRecountIsRevaluedAtTheFxCost(t *testing.T) {
 	})
 }
 
-// 刪除盤點後，之後的付款依換匯成本重算：盤點把 2000 日圓扣到 1000，刪掉後付 1500 日圓又夠了，(1000 + 4000) ÷ 2000 × 1500。
+// 刪除盤點後，之後的付款依換匯成本重算：盤點把 2000 日圓扣到 1000，付 1500 日圓是 2,607（見上一個測試）；刪掉後又夠了，(1000 + 4000) ÷ 2000 × 1500。
 func TestPaymentAfterADeletedForeignCashCountIsRevalued(t *testing.T) {
 	_, l := fxSend(t, fxCountLedger(t), jpyOn("2027-09-12", 21_340_000),
 		exchangeInto("ex1", "2027-09-10", 1000, 1000*yen),
@@ -162,8 +167,8 @@ func TestPaymentAfterADeletedForeignCashCountIsRevalued(t *testing.T) {
 		countJPY("count", "2027-09-11", 1000*yen),
 		payLunch("lunch", "2027-09-12", 1500*yen),
 	)
-	if got := homeOf(t, l, "lunch"); got != 320 {
-		t.Fatalf("刪除盤點前付款的台幣金額是 %d，要 320", got)
+	if got := homeOf(t, l, "lunch"); got != 2607 {
+		t.Fatalf("刪除盤點前付款的台幣金額是 %d，要 2607", got)
 	}
 	_, l = fxSend(t, l, nil, rules.DeleteTransaction{TxID: "count", SeenVersion: 1})
 	assertFxPostings(t, l, "lunch", []fxPosting{

@@ -117,7 +117,7 @@ type built struct {
 	method   *PaymentMethod
 	postings []PostingRow
 	snapshot snapshot
-	// input 是交易列的輸入 JSON（見 input.go），含市場匯率 rate。
+	// input 是交易列的輸入 JSON（見 input.go），不含市場匯率：row 加上 rate。
 	input json.RawMessage
 	rate  *int64
 	// needsRate：金額需要交易日的市場匯率（估算）。pending：需要、但輸入裡沒有，是「待補算」。
@@ -134,7 +134,7 @@ func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
 		Note:          b.note,
 		PaymentMethod: b.method,
 		ActualAmount:  b.actual,
-		Input:         b.input,
+		Input:         withMarketRate(b.input, b.rate),
 		PendingFill:   b.pending,
 		CreatedAt:     createdAt,
 		UpdatedAt:     updatedAt,
@@ -160,7 +160,7 @@ func build(e Entry, u usable) (built, error) {
 	if err != nil {
 		return b, err
 	}
-	b.rate, b.input = u.rate, withMarketRate(b.input, u.rate)
+	b.rate = u.rate
 	b.needsRate, b.pending = use.needed, use.needed && u.rate == nil
 	if b.pending {
 		for i := range b.postings {
@@ -300,7 +300,7 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 }
 
 // atFxCost 把一組原幣的分錄（Amount 是帶正負號的原幣金額）的原幣金額移到 OrigAmount，台幣金額先記 0：
-// 台幣金額由 valuedPair 依換匯成本填入。
+// 台幣金額由 spend、receive 或 moved 填入。
 func atFxCost(currency string, postings []PostingRow) []PostingRow {
 	for i := range postings {
 		orig := postings[i].Amount
@@ -348,9 +348,9 @@ func buildExpense(e Expense, h usable) (built, error) {
 	}
 	switch c.mode {
 	case ModeFxCost:
-		// 付款帳戶那筆依換匯成本計算。
-		h.counted(e.PaymentAccountID, e.Date)
-		postings = h.valuedPair(e.Currency, e.Date, postings, 1)
+		// 付款帳戶那筆是流出：依換匯成本，不夠的部分是未補足。
+		counted := h.counted(e.PaymentAccountID, e.Date)
+		postings = h.spend(e.Currency, e.Amount, counted, atFxCost(e.Currency, postings), pair(1))
 	case ModeEstimate:
 		postings = atMarketRate(e.Currency, postings, h)
 	case ModePaid:
@@ -387,9 +387,9 @@ func buildIncome(e Income, h usable) (built, error) {
 	}
 	switch c.mode {
 	case ModeFxCost:
-		// 外幣收入（退稅、利息）用當下的換匯成本換算，換匯成本不變（ADR-0007）。
-		h.counted(e.PaymentAccountID, e.Date)
-		postings = h.valuedPair(e.Currency, e.Date, postings, 0)
+		// 外幣收入（退稅、利息）是流入來源，用交易日的市場匯率，不是估算（ADR-0011）。
+		counted := h.counted(e.PaymentAccountID, e.Date)
+		postings = h.receive(e.Currency, e.Amount, counted, atFxCost(e.Currency, postings), pair(0))
 	case ModeEstimate:
 		// 外幣存進台幣銀行帳戶，例如退稅退到簽帳金融卡。
 		postings = atMarketRate(e.Currency, postings, h)
@@ -442,31 +442,46 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 	}
 	switch {
 	case rule.Mode == ModeMoved:
-		// 同幣別外幣帳戶之間：金額是原幣，台幣金額依當下的換匯成本換算，換匯成本不變（ADR-0007）。
+		// 同幣別外幣帳戶之間：金額是原幣，不進出池（ADR-0011）。有換匯成本時用換匯成本，沒有時用市場匯率估算，
+		// 等下一筆流入來源用它的匯率改寫。
 		// 轉出帳戶的開帳日不晚於轉帳、轉入帳戶的晚於轉帳時，只有轉出那邊算進池，當成一般的流出：
-		// 轉過去的錢已經算在轉入帳戶的期初餘額裡。其他情況依轉入的原幣換算。
+		// 轉過去的錢已經算在轉入帳戶的期初餘額裡。反過來時只有轉入那邊算進池：用換匯成本時依換匯成本進池，
+		// 換匯成本不變；用市場匯率估算時不進池，和未補足的估算相同（ADR-0011）。
 		fromIn, toIn := h.counted(e.FromAccountID, e.Date), h.counted(e.ToAccountID, e.Date)
-		leg := 0
-		if fromIn && !toIn {
-			leg = 1
+		postings = atFxCost(from.Currency, postings)
+		switch {
+		case fromIn && !toIn:
+			postings = h.spend(from.Currency, e.Amount, true, postings, pair(1))
+		case fromIn && toIn && h.pool(from.Currency).balance <= 0:
+			// 沒有換匯成本：用市場匯率估算，等下一筆流入來源改寫。
+			postings = h.await(from.Currency, e.Amount, postings)
+		default:
+			v := h.moved(from.Currency, e.Amount)
+			pair(0)(postings, v)
+			if toIn && !fromIn && !v.estimate {
+				h.addInflow(from.Currency, e.Amount, v.amount)
+			}
 		}
-		postings = h.valuedPair(from.Currency, e.Date, postings, leg)
 	case rule.Mode == ModeExchange && from.Currency == HomeCurrency:
-		// GLOSSARY「兌換」：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，原幣金額記換到的外幣。這筆是換匯成本的來源。
+		// GLOSSARY「兌換」：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，原幣金額記換到的外幣。這筆是台幣金額固定的流入來源。
 		postings[0].OrigCurrency, postings[0].OrigAmount, postings[0].FxRate = &to.Currency, &e.ToAmount, rateOf(e.Amount, e.ToAmount)
+		if h.inPool(e.ToAccountID, e.Date) {
+			h.addInflow(to.Currency, e.ToAmount, e.Amount)
+		}
 	case rule.Mode == ModeExchange:
 		// 外幣換回台幣（ADR-0006）：台幣帳戶 +實收台幣，外幣帳戶依換匯成本扣，差額記在系統子類別「匯兌損益」，計入月支出。
 		if _, ok := find(h.Subcategories, func(s Subcategory) bool { return s.ID == FxGainLossID }); !ok {
 			return built{}, fmt.Errorf("找不到系統子類別「匯兌損益」（%s）", FxGainLossID)
 		}
+		// 外幣帳戶那筆是流出：依換匯成本，不夠的部分是未補足。
 		gainLoss, orig := FxGainLossID, -e.Amount
-		h.counted(e.FromAccountID, e.Date)
-		v := h.valued(from.Currency, e.Date, orig)
+		counted := h.counted(e.FromAccountID, e.Date)
 		postings = []PostingRow{
 			{PaymentAccountID: &e.ToAccountID, Amount: e.ToAmount},
-			{PaymentAccountID: &e.FromAccountID, Amount: v.amount, OrigCurrency: &from.Currency, OrigAmount: &orig, FxRate: v.rate, IsEstimate: v.estimate},
-			{SubcategoryID: &gainLoss, Amount: -(e.ToAmount + v.amount)},
+			{PaymentAccountID: &e.FromAccountID, OrigCurrency: &from.Currency, OrigAmount: &orig},
+			{SubcategoryID: &gainLoss},
 		}
+		postings = h.spend(from.Currency, e.Amount, counted, postings, exchangedBack(e.ToAmount))
 	}
 	return built{
 		kind:     KindTransfer,
@@ -477,6 +492,14 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 		snapshot: transferSnapshot(e),
 		input:    encodeInput(e),
 	}, nil
+}
+
+// exchangedBack 是外幣換回台幣的 setter：外幣帳戶那筆（第 2 筆）記 v，匯兌損益（第 3 筆）是實收台幣 toAmount 和它的差額。
+func exchangedBack(toAmount int64) setter {
+	return func(postings []PostingRow, v fxValue) {
+		postings[1].Amount, postings[1].FxRate, postings[1].IsEstimate = v.amount, v.rate, v.estimate
+		postings[2].Amount = -(toAmount + v.amount)
+	}
 }
 
 // transferSnapshot：換到的金額（toAmount）只有兌換有，沒有時不放進快照。
