@@ -27,7 +27,9 @@
 6. 在 source 中找到「Kuramai 測試」或「Kuramai」，按安裝。
 7. 回到主畫面，打開 APP。畫面顯示版本和 build 號。
 
-「Sources」和「+」的位置：未確認（2026-11-20 第一次加入 source 時記錄）。
+2026-11-20 使用者照這些步驟加入 source，安裝成功（#232）。
+
+重裝同一個 APP 不佔用新的 App ID（使用者在 SideStore 的「View App IDs」確認，#232）。
 
 ## 更新
 
@@ -36,6 +38,8 @@
 3. 打開 APP，確認畫面上的 build 號是新的號碼。
 
 Agent 在 PR 寫明「測試」APP 的分支和 build 號。最後建置的分支生效。
+
+「測試」APP 每次建置的版本號都不同，例如 `0.1.3`（build 3）。SideStore 只在版本號變大時顯示更新。
 
 SideStore 沒有顯示更新時：
 
