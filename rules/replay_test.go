@@ -218,6 +218,24 @@ func (g gen) cashCount(account string) rules.Entry {
 	return rules.CashCount{Date: g.date(), PaymentAccountID: account, ActualAmount: actual}
 }
 
+// openingEntry 是日圓帳戶 account 的期初餘額：開帳日隨機，原幣可以是 0（台幣成本也是 0）。
+func (g gen) openingEntry(account string) rules.OpeningBalance {
+	orig := int64(g.r.IntN(3)) * 1000 * yen
+	return rules.OpeningBalance{Date: g.date(), PaymentAccountID: account, Amount: orig / yen / 4, OrigAmount: orig}
+}
+
+// opening 是之後補記一個日圓帳戶的開帳日：帳戶還沒有期初餘額時新增，有時修改它。
+// 開帳日晚於帳戶上已經有的交易時，那些交易不算進池（例如轉出帳戶早於開帳日的同幣別轉帳）。
+func (g gen) opening(l rules.Ledger) rules.Change {
+	account := g.pick(jpyCash.ID, jpyBank.ID)
+	e := g.openingEntry(account)
+	id := rules.OpeningTxID(account)
+	if tx, ok := l.Transaction(id); ok && tx.DeletedAt == nil {
+		return rules.EditTransaction{TxID: id, Entry: e, SeenVersion: tx.Version}
+	}
+	return rules.NewTransaction{TxID: id, Entry: e}
+}
+
 func (g gen) entry() rules.Entry {
 	switch g.r.IntN(6) {
 	case 0, 1:
@@ -237,6 +255,9 @@ func (g gen) change(t *testing.T, l rules.Ledger, n int) rules.Change {
 			live = append(live, tx)
 		}
 	}
+	if g.r.IntN(10) == 0 {
+		return g.opening(l)
+	}
 	if len(live) == 0 || g.r.IntN(5) < 3 {
 		return rules.NewTransaction{TxID: fmt.Sprintf("tx-%03d", n), Entry: g.entry()}
 	}
@@ -246,6 +267,12 @@ func (g gen) change(t *testing.T, l rules.Ledger, n int) rules.Change {
 	}
 	var e rules.Entry
 	switch rules.Kind(target.Kind) {
+	case rules.KindOpeningBalance:
+		old, err := rules.Decode(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e = g.openingEntry(old.(rules.OpeningBalance).PaymentAccountID)
 	case rules.KindTransfer:
 		e = g.transfer()
 	case rules.KindCashCount:
@@ -258,6 +285,14 @@ func (g gen) change(t *testing.T, l rules.Ledger, n int) rules.Change {
 		e = g.categorized()
 	}
 	return rules.EditTransaction{TxID: target.ID, Entry: e, SeenVersion: target.Version}
+}
+
+// openingDateOf 是付款帳戶 account 的開帳日：沒有期初餘額（或已刪除）時是空字串。
+func openingDateOf(l rules.Ledger, account string) string {
+	if tx, ok := l.Transaction(rules.OpeningTxID(account)); ok && tx.DeletedAt == nil {
+		return tx.Date
+	}
+	return ""
 }
 
 // assertCountsMatchBookBalance 檢查盤點的性質：每個現金帳戶每個盤點日的最後一筆盤點（依建立時間，再依 id），
@@ -280,6 +315,10 @@ func assertCountsMatchBookBalance(t *testing.T, seed uint64, l rules.Ledger) {
 		}
 	}
 	for k, tx := range last {
+		// 帳上餘額只算開帳日當天和之後的分錄：早於開帳日的盤點不比。
+		if k.date < openingDateOf(l, k.account) {
+			continue
+		}
 		got, err := l.BookBalance(k.account, k.date, "")
 		if err != nil {
 			t.Fatal(err)
@@ -291,9 +330,13 @@ func assertCountsMatchBookBalance(t *testing.T, seed uint64, l rules.Ledger) {
 }
 
 // assertPoolInvariants 檢查日圓的池在每一天結束時的不變式（ADR-0011）：原幣餘額和台幣成本不是負數；
-// 原幣餘額等於日圓帳戶的原幣餘額加總，加總是負數時池是 0。例外：待補算的外幣流入（收入、盤點多出來的差額）還沒進池。
+// 原幣餘額等於日圓帳戶的原幣餘額加總，加總是負數時池是 0。例外：
+//   - 待補算的外幣流入（收入、盤點多出來的差額）還沒進池：從加總扣掉。
+//   - 開帳日之前轉進來的同幣別轉帳等流入改寫時還沒進池，改寫後才進池。哪一天改寫要照重放的順序算，
+//     所以那天和之前有這種轉帳時，只檢查上下界：扣掉這些轉帳全部的原幣，到一筆都不扣。
 func assertPoolInvariants(t *testing.T, seed uint64, l rules.Ledger) {
 	t.Helper()
+	opening := map[string]string{jpyCash.ID: openingDateOf(l, jpyCash.ID), jpyBank.ID: openingDateOf(l, jpyBank.ID)}
 	for d := 1; d <= 8; d++ {
 		date := fmt.Sprintf("2027-03-%02d", d)
 		pool, err := l.FxCost("JPY", date)
@@ -317,16 +360,44 @@ func assertPoolInvariants(t *testing.T, seed uint64, l rules.Ledger) {
 			}
 			var in int64
 			for _, p := range tx.Postings {
-				if p.PaymentAccountID != nil && (*p.PaymentAccountID == jpyCash.ID || *p.PaymentAccountID == jpyBank.ID) {
+				// 早於帳戶開帳日的分錄不在帳上餘額裡，不用扣。
+				if p.PaymentAccountID == nil {
+					continue
+				}
+				if open, ok := opening[*p.PaymentAccountID]; ok && tx.Date >= open {
 					in += *p.OrigAmount
 				}
 			}
 			sum -= max(in, 0)
 		}
-		if want := max(sum, 0); pool.Balance != want {
-			t.Errorf("種子 %d：%s 的池的原幣餘額是 %d，日圓帳戶的加總是 %d", seed, date, pool.Balance, sum)
+		outside := preOpeningTransfersIn(t, l, opening, date)
+		if low, high := max(sum-outside, 0), max(sum, 0); pool.Balance < low || pool.Balance > high {
+			t.Errorf("種子 %d：%s 的池的原幣餘額是 %d，日圓帳戶的加總是 %d，開帳日之前轉進來的轉帳是 %d", seed, date, pool.Balance, sum, outside)
 		}
 	}
+}
+
+// preOpeningTransfersIn 是交易日不晚於 date、轉出帳戶早於開帳日、轉入帳戶不早於開帳日的日圓帳戶之間的轉帳的原幣加總。
+// opening 是帳戶 → 開帳日（沒有時是空字串）。
+func preOpeningTransfersIn(t *testing.T, l rules.Ledger, opening map[string]string, date string) int64 {
+	t.Helper()
+	var sum int64
+	for _, tx := range l.Transactions() {
+		if tx.DeletedAt != nil || rules.Kind(tx.Kind) != rules.KindTransfer || tx.Date > date {
+			continue
+		}
+		e, err := rules.Decode(tx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr := e.(rules.Transfer)
+		from, okFrom := opening[tr.FromAccountID]
+		to, okTo := opening[tr.ToAccountID]
+		if okFrom && okTo && tx.Date < from && tx.Date >= to {
+			sum += tr.Amount
+		}
+	}
+	return sum
 }
 
 // propertySend 在 l 上組裝 changes（1 次送出，呼叫方的匯率是 rates，其他的回報取不到）並套用。
@@ -388,6 +459,7 @@ func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 			var ok bool
 			if l, ok = propertySend(t, seed, l, propertyRates, changes, fxNow.Add(time.Duration(i)*time.Minute)); ok {
 				sent++
+				assertPoolInvariants(t, seed, l)
 			}
 		}
 		// 大部分的送出要合規則，性質才有意義。
@@ -407,7 +479,6 @@ func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 			t.Errorf("種子 %d：組裝再套用和重放的結果不同的交易是 %v", seed, got)
 		}
 		assertCountsMatchBookBalance(t, seed, l)
-		assertPoolInvariants(t, seed, l)
 	}
 }
 
