@@ -241,7 +241,7 @@ func (s *memSecrets) Delete(key string) error {
 	return nil
 }
 
-// browser 是假的 Safari：記下打開的網址。visit 照著網址走到 Access，回傳 Access 轉回 APP 的回呼網址。
+// browser 是假的瀏覽器：記下打開的網址。visit 照著網址走到 Access，回傳 Access 轉回 APP 的回呼網址。
 type browser struct {
 	t      *testing.T
 	opened []string
