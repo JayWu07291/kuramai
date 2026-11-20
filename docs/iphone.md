@@ -1,0 +1,99 @@
+# iPhone APP 的安裝、更新和續簽
+
+這份說明寫給使用者。內容是 Kuramai 的 iPhone APP 怎麼首次安裝、怎麼更新、怎麼續簽，以及出問題時怎麼處理。
+
+## 術語
+
+- **「正式」APP**：連正式環境的 APP。主畫面的名稱是「Kuramai」。
+- **「測試」APP**：連測試環境的 APP。主畫面的名稱是「Kuramai 測試」，圖示是橘色底。只放假資料。
+- **source**：SideStore 的 APP 清單網址。2 個 APP 都在同一個 source。
+- **續簽**：SideStore 用免費 Apple ID 重新簽章。免費簽章 7 天到期，到期後 APP 打不開。
+
+## 共同條件
+
+- 免費 Apple ID 同時只能裝 3 個 APP：SideStore、「正式」、「測試」。這支 iPhone 不得再側載其他 APP。
+- 需要第 4 個 APP 時，必須先刪除「測試」。
+- source 的網址：`https://pub-redacted.r2.dev/ios/source.json`
+
+## 首次安裝
+
+已經裝好 SideStore 時，從第 4 步開始。
+
+1. 在 Windows 用 iloader 安裝 SideStore 到 iPhone。
+2. 用 iloader 的「Manage Pairing File」→「Place」，把 pairing file 放到 iPhone。
+3. 在 SideStore 登入 Apple ID。登入出現 `-80045` 時，照「故障處理」的 `-80045` 修正。
+4. 在 SideStore 的「Sources」分頁按「+」。
+5. 貼上 source 的網址，按加入。
+6. 在 source 中找到「Kuramai 測試」或「Kuramai」，按安裝。
+7. 回到主畫面，打開 APP。畫面顯示版本和 build 號。
+
+「Sources」和「+」的位置：未確認（2026-11-20 第一次加入 source 時記錄）。
+
+## 更新
+
+1. 打開 SideStore 的「My Apps」分頁。
+2. 有新版時，APP 旁邊出現「Update」。按「Update」。
+3. 打開 APP，確認畫面上的 build 號是新的號碼。
+
+Agent 在 PR 寫明「測試」APP 的分支和 build 號。最後建置的分支生效。
+
+SideStore 沒有顯示更新時：
+
+1. 在 Safari 打開 PR 寫的 `.ipa` 網址。
+2. 下載完成後，按分享，選 SideStore。
+3. SideStore 安裝這個 `.ipa`。
+
+## 續簽的捷徑
+
+「捷徑」的個人自動化在每週一和週四 21:00 執行。新的 APP 不用另外設定。
+
+1. 與 Cloudflare One 中斷連線。
+2. 連線 LocalDevVPN。
+3. 執行 SideStore 的「Refresh All Apps」。
+4. 與 LocalDevVPN 中斷連線。
+5. 連線 Cloudflare One。
+
+續簽需要 Wi-Fi。不需要電腦。
+
+> 捷徑執行失敗時，必須在當天手動續簽。週四那次失敗時，下週一的執行剛好在到期日，沒有餘裕。
+
+## 故障處理
+
+### 捷徑失敗
+
+1. 連線 Wi-Fi。
+2. 與 Cloudflare One 中斷連線，連線 LocalDevVPN。
+3. 打開 SideStore 的「My Apps」，按「Refresh All」。
+4. 與 LocalDevVPN 中斷連線，連線 Cloudflare One。
+
+### iOS 更新後，SideStore 不能續簽
+
+SideStore 顯示「could not determine this device's UUID」時，pairing file 不見了。
+
+1. 在 Windows 打開 iloader。
+2. 用「Manage Pairing File」→「Place」，重新放 pairing file。
+3. 回到 SideStore，按「Refresh All」。
+
+> 不得在 iloader 按「Delete Stored Pairing」。按了之後，必須重新放 pairing file。
+
+### Apple ID 登入出現 `-80045`
+
+照 SideStore#1675 修改 Anisette 設定：
+
+1. 關閉「On-Device Anisette」。
+2. Anisette 伺服器選「SideStore (New)」。
+3. 關閉「Auto Rotation」。
+4. 按「Fetch」，再按「Save as Overrides」。
+5. 按「Reset adi.pb」。
+6. 重新登入 Apple ID。
+
+### APP 安裝失敗，說名稱不合法
+
+APP 的英文名稱必須是 ASCII。這是建置的問題，不是 iPhone 的問題。把錯誤截圖給 Agent。
+
+## 來源
+
+- #133：SideStore 的安裝、`-80045`、pairing file。
+- #142：續簽的捷徑。
+- #144、#229：建置、source、APP 名稱。
+- #232：source 的網址，第一次經 source 安裝和更新的結果。

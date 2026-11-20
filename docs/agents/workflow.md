@@ -40,6 +40,21 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
   - SideStore FAQ: a free Apple ID holds 3 apps at once, SideStore itself included. AltStore FAQ: at most 10 App IDs a week, and each extension takes one more.
   - Unconfirmed: whether reinstalling the same bundle ID takes a new App ID. Check SideStore's "View App IDs".
 
+### Building the 「測試」 app
+
+Build it only when the PR needs a device check: macOS minutes are limited. The workflow is `.github/workflows/ios.yml`; what it does and why is in `docs/agents/mygo.md`.
+
+1. Push the branch.
+2. `gh workflow run ios.yml --ref <branch>`. The workflow must already exist on `main`.
+3. `gh run watch <run id>` until it ends. The run's summary lists the version, the build number (the run number), the `.ipa` URL and the source URL.
+4. Write in the PR's 「需要你做的事」: the branch, the build number, and what to check on the iPhone. The user updates in SideStore (`docs/iphone.md`).
+
+- The last build wins: one 「測試」 app serves every branch, like the test Worker. Tell the user which branch you build.
+- Deploy the branch's Worker first (`pnpm deploy:test`) when the app needs it.
+- 「正式」 builds from an `ios-v<major>.<minor>.<patch>` tag. Ask the user before pushing the tag.
+- **macOS minutes**: about 193 a month; one build takes about 1 minute (#144). `gh` cannot read the month's usage (no `user` scope). When the minutes run out, stop building 「測試」 this month; only 「正式」 tags still build. Say so in the PR, and leave the device check for next month.
+- A failed build: read the failing step's log with `gh run view <run id> --log-failed`. A build that fails twice in the same step is a stop-and-ask.
+
 ## Review
 
 1. Run the `code-review` skill before opening the PR.

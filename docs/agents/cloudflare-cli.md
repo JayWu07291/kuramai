@@ -115,6 +115,23 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 - The hook reads only command text. It splits chained commands and subshells, joins `\` line continuations, judges every quoted string that contains a space as a command of its own (so `bash -lc "…"`, `pwsh -Command "…"` and `kero send <pane> "…"` are covered, and a quoted `cf deploy` in a `grep` also asks), and matches D1 IDs in any case, with or without dashes. It misses `curl` to the Cloudflare API, and a command wrapped in another script or alias. For those, the rule is the same: anything that changes production waits for the user.
 - Claude Code reads hooks when a session starts. A change to the hook script applies at once; a change to its entry in `.claude/settings.json` needs a new session or a review in `/hooks`.
 
+## R2
+
+One public bucket holds the apps' builds (#144, created 2026-11-20 in #232). Windows uses other paths in the same bucket later.
+
+| | Value |
+|---|---|
+| Bucket | `apps-bucket`, location hint `apac` |
+| Public URL | `https://pub-redacted.r2.dev` (the bucket's r2.dev domain; rate-limited, enough for one user) |
+| SideStore source | `ios/source.json`: one source, one entry per app, newest build only |
+| 「測試」 | `ios/test/kuramai-test-<version>-<build>.ipa`, `ios/test/icon.png` |
+| 「正式」 | `ios/prod/kuramai-<version>-<build>.ipa`, `ios/prod/icon.png` |
+
+- **Upload**: only `.github/workflows/ios.yml`. It PUTs through R2's S3 API (`https://<account id>.r2.cloudflarestorage.com/apps-bucket/<key>`) with `curl --aws-sigv4`, so the runner needs no extra tool. Then it reads `ios/source.json` from the public URL, replaces its own app's entry with `jq`, and uploads it with `Cache-Control: no-cache`. The workflow's concurrency group `ios-publish` keeps 2 builds from rewriting the source at once.
+- **Credentials**: GitHub secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, from an R2 account API token with "Object Read & Write" on `apps-bucket` only (named `apps-ci-upload`). The account ID is the repo variable `CLOUDFLARE_ACCOUNT_ID`. The local `cf auth login` token cannot create API tokens (403 on `cf accounts tokens create` and `cf user tokens create`), so the user creates a new one in the dashboard (R2 → Manage API tokens), then sets both secrets with `gh secret set`. Ask the user first: it is a change outside the repo.
+- **Reading**: `curl` the public URL. `cf r2 objects` works with the local login for anything else; deleting an object is a change outside the repo, so ask first.
+- Old `.ipa` files stay: they are the rollback path (see "Rollback").
+
 ## Rollback
 
 Three layers, from cheapest to last resort.
@@ -122,7 +139,7 @@ Three layers, from cheapest to last resort.
 1. **Worker code.** `scripts/deploy.ts` records the current version ID. On a bad deploy, switch back to it directly: `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<ID>","percentage":100}]'` (tried on `kuramai-test` in #167; `--strategy` is required). A secret change also creates a version, so the recorded ID can be that one.
 2. **D1.** `scripts/deploy.ts` records the Time Travel bookmark before the migration. If data breaks, restore with `cf d1 time-travel restore <D1 ID> --bookmark <bookmark>`. A restore drops every write after the bookmark, so ask the user before restoring. On the Free plan Time Travel reaches back 7 days (30 on Workers Paid; D1 docs, Time Travel).
    - Migrations are additive only: new tables, new columns. A migration that drops or renames goes in its own later PR, after the code that stops using the old shape is deployed. Then the previous code always runs on the new schema, and layer 1 always works.
-3. **App.** Windows "正式": reinstall the previous tag's build from R2. iPhone: reinstall the previous build through SideStore.
+3. **App.** Windows "正式": reinstall the previous tag's build from R2. iPhone: the source lists only the newest build, but every `.ipa` stays in R2 under its build number (see "R2"). Open the previous one's URL in Safari and share it to SideStore.
 
 ## Local tools
 
