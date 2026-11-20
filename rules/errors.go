@@ -26,7 +26,8 @@ const (
 	// ID 是付款帳戶 id，用依付款帳戶讀交易補讀（WithAccount）。
 	MissingAccount MissingKind = "account"
 	// MissingMarketRate：組裝需要（幣別 ID, 交易日 Date）的市場匯率，呼叫方沒有帶，也沒有回報取不到（見 market_rate.go）。
-	// 呼叫方取得後放進 Rates.Market，取不到時放進 Rates.Unavailable。Required 是「必要」：連帶交易和補算的；
+	// 呼叫方取得後放進 Rates.Market，取不到時放進 Rates.Unavailable。Required 是「必要」：補算的，和已經有金額、
+	// 現在需要市場匯率、輸入裡沒有的交易的（連帶交易，或沒改交易日和幣別、改完變成不足額的修改）；
 	// 否則是「可省略」：新交易和改了交易日或幣別的交易的。
 	MissingMarketRate MissingKind = "market_rate"
 )

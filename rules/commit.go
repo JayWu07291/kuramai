@@ -274,8 +274,7 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 		}
 	}
 	need := &missing{}
-	var unavailable []RateDay
-	// fresh 是市場匯率換成呼叫方帶的交易：它們不再問（ask）。filled 是補算的交易的市場匯率。
+	// fresh 是市場匯率換成呼叫方帶的交易：它們不再要求必要的匯率（requireRate）。filled 是補算的交易的市場匯率。
 	adopt, target, fresh, filled := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]*int64{}
 	for _, s := range steps {
 		if s.op != opNew {
@@ -289,13 +288,8 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 			touch(old)
 			// 補算待補算的交易：市場匯率是必要的項目。
 			if day, ok := marketDayOf(old, accounts); ok && s.op == opFill && s.before.PendingFill {
-				switch rate := rates.lookup(day); {
-				case rate != nil:
+				if rate := need.required(rates, day); rate != nil {
 					filled[s.id] = rate
-				case rates.unavailable(day):
-					unavailable = append(unavailable, day)
-				default:
-					need.rate(day, true)
 				}
 			}
 		}
@@ -317,9 +311,6 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 		if s.op != opDelete {
 			adopt[s.id] = true
 		}
-	}
-	if len(unavailable) > 0 {
-		return nil, rateUnavailable(unavailable)
 	}
 	for c := range sc.currencies {
 		if !l.currencies[c] {
@@ -357,8 +348,9 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 			rate = r
 		}
 		// 原本是待補算的交易維持待補算：呼叫方帶的匯率只用在新交易、改了交易日或幣別的交易、補算。
-		ask := !fresh[t.ID] && !l.txs[t.ID].PendingFill
-		txs = append(txs, replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID], rate: rate, ask: ask})
+		// 已經有金額、現在需要市場匯率的交易（連帶交易，或沒改交易日和幣別的修改）要求必要的匯率。
+		requireRate := !fresh[t.ID] && !l.txs[t.ID].PendingFill
+		txs = append(txs, replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID], rate: rate, requireRate: requireRate})
 	}
 	return walk(txs, set, rates, openingsOf(entries), sc)
 }
