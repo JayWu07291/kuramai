@@ -225,7 +225,7 @@ func (c *Client) revoke(ctx context.Context, s session) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if res, err := c.http.Do(req); err == nil {
-		res.Body.Close()
+		_ = res.Body.Close()
 	}
 }
 
@@ -259,10 +259,10 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	token, err := t.c.refresh(req.Context(), s.AccessToken)
 	if err != nil {
-		res.Body.Close()
+		_ = res.Body.Close()
 		return nil, err
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	return t.c.send(req, token)
 }
 
@@ -425,7 +425,7 @@ func (c *Client) doJSON(req *http.Request, out any) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
 		return err
