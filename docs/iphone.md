@@ -43,7 +43,7 @@ Agent 在 PR 寫明「測試」APP 的分支和 build 號。最後建置的分�
 
 SideStore 沒有顯示更新時：
 
-1. 在 Safari 打開 PR 寫的 `.ipa` 網址。
+1. 在瀏覽器打開 PR 寫的 `.ipa` 網址。
 2. 下載完成後，按分享，選 SideStore。
 3. SideStore 安裝這個 `.ipa`。
 
@@ -63,11 +63,11 @@ SideStore 沒有顯示更新時：
 
 ## 登入
 
-第一次打開 APP 時，APP 顯示「用 Safari 登入」。
+第一次打開 APP 時，APP 顯示「用瀏覽器登入」。
 
-1. 按「用 Safari 登入」。Safari 打開 Cloudflare Access 的登入頁。
+1. 按「用瀏覽器登入」。瀏覽器打開 Cloudflare Access 的登入頁。
 2. 用你的帳號登入。
-3. Safari 問「要在 APP 中打開嗎」時，按「打開」。APP 顯示帳戶頁。
+3. 瀏覽器問要不要在 APP 中打開時，按「打開」。APP 顯示帳戶頁。
 
 關掉 APP 再打開時，不用再登入。
 
@@ -77,7 +77,7 @@ SideStore 沒有顯示更新時：
 
 ### APP 顯示「需要重新登入」
 
-登入已過期。按「用 Safari 登入」，再登入 1 次。
+登入已過期。按「用瀏覽器登入」，再登入 1 次。
 
 ### 捷徑失敗
 
