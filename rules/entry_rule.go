@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // 記帳規則：一筆交易能不能這樣記、台幣金額怎麼來。從 worker/src/entry-rules.ts 移植，訊息相同。
@@ -50,7 +51,18 @@ const (
 	CodeBeforeOpeningDate ErrorCode = "BEFORE_OPENING_DATE"
 	// CodeNotDeletable：期初餘額不能刪除，要歸零時把金額改成 0。
 	CodeNotDeletable ErrorCode = "NOT_DELETABLE"
+	// CodeMarketRateUnavailable：必要的市場匯率（補算、連帶交易需要的）呼叫方回報取不到，這次操作失敗。
+	CodeMarketRateUnavailable ErrorCode = "MARKET_RATE_UNAVAILABLE"
 )
+
+// rateUnavailable 是必要的市場匯率 days 取不到的錯誤。
+func rateUnavailable(days []RateDay) *InputError {
+	parts := make([]string, len(days))
+	for i, d := range days {
+		parts[i] = d.Currency + " " + d.Date
+	}
+	return inputError(CodeMarketRateUnavailable, "取不到這些市場匯率，這次修改需要它們，請稍後再試："+strings.Join(parts, "、"))
+}
 
 // InputError 是不合規則的輸入。Message 是給使用者看的訊息。
 type InputError struct {

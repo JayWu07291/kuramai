@@ -44,14 +44,6 @@ func (NewTransaction) change()    {}
 func (EditTransaction) change()   {}
 func (DeleteTransaction) change() {}
 
-// Rates 是呼叫方取得的匯率。
-type Rates struct {
-	// Market 是幣別 → 交易日（YYYY-MM-DD）→ 市場匯率（1 單位外幣的台幣）。台幣銀行帳戶付或收外幣時，
-	// 和外幣帳戶沒有換匯成本或原幣餘額不夠時，用交易日的市場匯率估算；沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
-	// 記憶體帳本的交易中已經估算過的那一天，不用再帶：組裝沿用它的匯率。
-	Market map[string]map[string]int64
-}
-
 // Commit 是送出的內容中由規則套件決定的部分：targets 和 rows。
 // commitId 和 ledgerVersion 由同步套件填入。
 type Commit struct {
@@ -140,34 +132,38 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{}, Merchants: []MerchantRow{},
 	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
-	// rates 是呼叫方帶的匯率，加上記憶體帳本中估算金額用過的匯率（見 withStoredRates）。
-	rates := withStoredRates(in.Rates, l)
+	rates := in.Rates
 	// set 是目前為止的設定：帳戶、分類、標籤的修改套用後更新它，後面的修改看得到（見 settings.go）。
 	set := l.settings
 	settingsChanges := settings{commit: &commit, set: &set, at: stamp, seen: map[string]bool{}}
 	// work 是組裝中的記憶體帳本：修改依序放進它的輸入，重放再算出結果。
 	work := l.clone()
-	check := func() usable { return usable{Settings: set, rates: rates, openings: work.openingOf} }
+	check := func() usable { return usable{Settings: set, openings: work.openingOf} }
 	var steps []step
 	for _, c := range in.Changes {
 		var err error
 		switch c := c.(type) {
 		case NewTransaction:
 			created := c.CreatedAt.UTC().Format(time.RFC3339)
+			// 新交易的市場匯率是呼叫方帶的。
+			u := check()
+			day, fresh := marketDayOf(c.Entry, accountsByID(set))
+			if fresh {
+				u.rate = rates.lookup(day)
+			}
 			var b built
-			if b, err = checkNew(c, check()); err == nil {
+			if b, err = checkNew(c, u); err == nil {
 				work.txs[c.TxID] = StoredTransaction{TransactionRow: b.row(c.TxID, created, created)}
-				steps = append(steps, step{op: opNew, id: c.TxID, created: created})
+				steps = append(steps, step{op: opNew, id: c.TxID, created: created, day: day, fresh: fresh})
 				// 只有新增的交易更新店家的偏好：修改的可能是幾個月前的交易，例如補備註，不是「上次」。
 				settingsChanges.useMerchant(b)
 			}
 		case EditTransaction:
 			before := l.txs[c.TxID]
-			var b built
-			var old Entry
-			if b, old, err = checkEdit(before, c.Entry, check()); err == nil {
-				work.txs[c.TxID] = StoredTransaction{TransactionRow: b.row(c.TxID, before.CreatedAt, stamp), Version: before.Version}
-				steps = append(steps, step{op: opEdit, id: c.TxID, before: before, old: old})
+			var e edited
+			if e, err = checkEdit(before, c.Entry, check(), rates); err == nil {
+				work.txs[c.TxID] = StoredTransaction{TransactionRow: e.b.row(c.TxID, before.CreatedAt, stamp), Version: before.Version}
+				steps = append(steps, step{op: opEdit, id: c.TxID, before: before, old: e.old, day: e.day, fresh: e.fresh})
 			}
 		case DeleteTransaction:
 			before := l.txs[c.TxID]
@@ -253,10 +249,15 @@ type step struct {
 	// before 是修改、刪除、補算的交易在記憶體帳本中的內容，old 是修改的交易原本的內容（解碼出的）。
 	before StoredTransaction
 	old    Entry
+	// day 是新增或修改後的交易的市場匯率的（幣別, 交易日）。fresh：市場匯率換成呼叫方帶的（新交易、改了交易日或幣別），
+	// 是可省略的項目。
+	day   RateDay
+	fresh bool
 }
 
 // replayChanges 是組裝的第 2 步：重放目標交易送出前和送出後碰到的幣別和現金帳戶，回傳採用的結果（依重放的順序）。
-// w 是放進修改後的記憶體帳本，l 是原本的。範圍內的幣別或帳戶在記憶體帳本中不完整時回傳 *MissingError（第 2 輪）。
+// w 是放進修改後的記憶體帳本，l 是原本的。範圍內的幣別或帳戶在記憶體帳本中不完整、或缺少新交易和補算的市場匯率時，
+// 回傳 *MissingError（第 2 輪）；連帶交易缺少市場匯率時，重放回傳第 3 輪（見 walk）。
 // 重放的交易是範圍內的全部交易，和目標交易、補算的交易。不依賴狀態的交易只在自己是目標交易時採用（見 walk）。
 func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates) ([]walked, error) {
 	accounts := accountsByID(set)
@@ -272,7 +273,10 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 			}
 		}
 	}
-	adopt, target := map[string]bool{}, map[string]bool{}
+	need := &missing{}
+	var unavailable []RateDay
+	// fresh 是市場匯率換成呼叫方帶的交易：它們不再問（ask）。filled 是補算的交易的市場匯率。
+	adopt, target, fresh, filled := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]*int64{}
 	for _, s := range steps {
 		if s.op != opNew {
 			old := s.old
@@ -283,6 +287,24 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 				}
 			}
 			touch(old)
+			// 補算待補算的交易：市場匯率是必要的項目。
+			if day, ok := marketDayOf(old, accounts); ok && s.op == opFill && s.before.PendingFill {
+				switch rate := rates.lookup(day); {
+				case rate != nil:
+					filled[s.id] = rate
+				case rates.unavailable(day):
+					unavailable = append(unavailable, day)
+				default:
+					need.rate(day, true)
+				}
+			}
+		}
+		// 新交易、改了交易日或幣別的交易：市場匯率是可省略的項目。
+		if s.fresh {
+			fresh[s.id] = true
+			if rates.lookup(s.day) == nil && !rates.unavailable(s.day) {
+				need.rate(s.day, false)
+			}
 		}
 		if s.op == opNew || s.op == opEdit {
 			e, err := Decode(w.txs[s.id])
@@ -296,7 +318,9 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 			adopt[s.id] = true
 		}
 	}
-	need := &missing{}
+	if len(unavailable) > 0 {
+		return nil, rateUnavailable(unavailable)
+	}
 	for c := range sc.currencies {
 		if !l.currencies[c] {
 			need.currency(c)
@@ -328,7 +352,13 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 		if !adopt[t.ID] && !sc.touches(e, accounts) {
 			continue
 		}
-		txs = append(txs, replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID]})
+		rate := marketRateOf(t)
+		if r, ok := filled[t.ID]; ok {
+			rate = r
+		}
+		// 原本是待補算的交易維持待補算：呼叫方帶的匯率只用在新交易、改了交易日或幣別的交易、補算。
+		ask := !fresh[t.ID] && !l.txs[t.ID].PendingFill
+		txs = append(txs, replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID], rate: rate, ask: ask})
 	}
 	return walk(txs, set, rates, openingsOf(entries), sc)
 }
@@ -344,14 +374,19 @@ func (s *scope) touches(e Entry, accounts map[string]PaymentAccount) bool {
 }
 
 // addRevalued 把重放後結果變了的交易（連帶交易、補算的交易）放進送出：它不是目標交易，Worker 不改它的版本。
-// 交易列照讀到的內容，只換「待補算」：Worker 對它只寫輸入和「待補算」。分錄整組換成重放的。結果沒變時不送。
+// 交易列照讀到的內容，只換「待補算」和補上的市場匯率：Worker 對它只寫輸入和「待補算」。分錄整組換成重放的。
+// 結果和市場匯率都沒變時不送。
 func addRevalued(commit *Commit, before StoredTransaction, b built, a audit) {
 	after := b.stored(before.ID, before.CreatedAt, before.UpdatedAt, before.Version)
-	if sameResult(before, after) {
+	rated := !samePtr(marketRateOf(before), b.rate)
+	if sameResult(before, after) && !rated {
 		return
 	}
 	row := before.TransactionRow
 	row.PendingFill = after.PendingFill
+	if rated {
+		row.Input = after.Input
+	}
 	commit.Rows.Transactions = append(commit.Rows.Transactions, row)
 	commit.Rows.Postings = append(commit.Rows.Postings, b.postingsOf(before.ID)...)
 	if Kind(before.Kind) == KindCashCount {
@@ -437,26 +472,46 @@ func checkNew(c NewTransaction, u usable) (built, error) {
 	return build(c.Entry, u)
 }
 
-// checkEdit 檢查把 before（記憶體帳本中的目標交易）改成 entry 的內容，回傳檢查時的結果和 before 原本的內容。
-func checkEdit(before StoredTransaction, entry Entry, u usable) (built, Entry, error) {
+// edited 是檢查過的修改：檢查時的結果 b、before 原本的內容 old，和修改後的市場匯率的（幣別, 交易日）。
+// fresh：改了交易日或幣別，市場匯率換成呼叫方帶的。
+type edited struct {
+	b     built
+	old   Entry
+	day   RateDay
+	fresh bool
+}
+
+// checkEdit 檢查把 before（記憶體帳本中的目標交易）改成 entry 的內容。
+// 市場匯率：改了交易日或幣別時換成呼叫方帶的（rates），否則沿用輸入裡的，不換成較新的。
+func checkEdit(before StoredTransaction, entry Entry, u usable, rates Rates) (edited, error) {
 	if err := checkNotDeleted(before); err != nil {
-		return built{}, nil, err
+		return edited{}, err
 	}
 	// 先擋下種類互改，再檢查其他欄位，和舊 TS 的 resolveFields 相同。
 	if err := checkKindKept(Kind(before.Kind), entry); err != nil {
-		return built{}, nil, err
+		return edited{}, err
 	}
 	// 原本的內容只從輸入解碼，不從分錄反推。
 	old, err := Decode(before)
 	if err != nil {
-		return built{}, nil, err
+		return edited{}, err
 	}
 	if err := checkAccountKept(before.ID, old, entry); err != nil {
-		return built{}, nil, err
+		return edited{}, err
 	}
 	u.kept = keptOf(old)
+	accounts := accountsByID(u.Settings)
+	oldDay, hadDay := marketDayOf(old, accounts)
+	day, hasDay := marketDayOf(entry, accounts)
+	fresh := hasDay && (!hadDay || oldDay != day)
+	switch {
+	case fresh:
+		u.rate = rates.lookup(day)
+	case hasDay:
+		u.rate = marketRateOf(before)
+	}
 	b, err := build(entry, u)
-	return b, old, err
+	return edited{b: b, old: old, day: day, fresh: fresh}, err
 }
 
 // checkDelete 檢查刪除 before：已刪除的交易和期初餘額不能刪除。

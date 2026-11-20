@@ -80,8 +80,8 @@ func TestDeletingAnEarlierExchangeEstimatesTheLaterPayment(t *testing.T) {
 	)
 	commit, l := fxSend(t, l, jpyOn("2027-06-07", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_340_000, estimate: true},
-		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
+		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
 	})
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"290", "213"}, "isEstimate": {"false", "true"}})
 }

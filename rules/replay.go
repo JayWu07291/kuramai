@@ -95,10 +95,7 @@ func (u usable) counted(accountID, date string) bool {
 
 // valued 是原幣 orig（百分之一單位，流入為正）在交易日 date 依幣別 currency 的換匯成本換算的台幣金額，見 valuedAt。
 func (u usable) valued(currency, date string, orig int64) fxValue {
-	return valuedAt(orig, u.pool(currency), func() (int64, bool) {
-		rate, ok := u.rates.Market[currency][date]
-		return rate, ok
-	})
+	return valuedAt(orig, u.pool(currency), u.market)
 }
 
 // valuedPair 把 2 筆原幣的分錄（Amount 是帶正負號的原幣金額）改成依換匯成本計算的分錄：
@@ -124,6 +121,11 @@ type replayTx struct {
 	adopt bool
 	// target：這次修改的交易（新增、修改）：早於外幣帳戶開帳日時是輸入錯誤。
 	target bool
+	// rate 是編碼用的市場匯率：輸入裡的，或補算、新交易時呼叫方帶的。
+	rate *int64
+	// ask：金額需要市場匯率、rate 是 nil 時，改用呼叫方帶的（必要的項目，見 market_rate.go）。
+	// 原本是待補算的交易、新交易和改了交易日或幣別的交易不問：它們維持待補算。
+	ask bool
 }
 
 // walked 是重放採用的 1 筆結果，依重放的順序。
@@ -157,6 +159,8 @@ func (s *scope) covers(st *walkState) bool {
 
 // walk 依順序重放 txs，回傳採用的結果（依重放的順序）。順序是交易日；同一天期初餘額最先，現金盤點最後（帳上餘額算到當天結束），
 // 其餘依建立時間，再依 id。
+// 採用的交易需要呼叫方帶的市場匯率（ask）、呼叫方沒有帶時，走完後回傳 *MissingError（第 3 輪，必要的項目）；
+// 呼叫方回報取不到時，回傳 CodeMarketRateUnavailable 的 *InputError。
 func walk(txs []replayTx, s Settings, rates Rates, openings map[string]string, sc *scope) ([]walked, error) {
 	sort.SliceStable(txs, func(i, j int) bool {
 		a, b := txs[i].row, txs[j].row
@@ -174,9 +178,11 @@ func walk(txs []replayTx, s Settings, rates Rates, openings map[string]string, s
 	accounts := accountsByID(s)
 	state := newWalkState(openings)
 	var out []walked
+	need := &missing{}
+	var unavailable []RateDay
 	for _, tx := range txs {
 		state.reset()
-		u := usable{Settings: s, rates: rates, state: state}
+		u := usable{Settings: s, rate: tx.rate, state: state}
 		b, err := build(tx.entry, u)
 		if err != nil {
 			return nil, fmt.Errorf("重放交易 %s：%w", tx.row.ID, err)
@@ -187,9 +193,33 @@ func walk(txs []replayTx, s Settings, rates Rates, openings map[string]string, s
 		// 不依賴狀態的交易只在自己是目標交易時採用：規則改版後的送出不會產生大量連帶交易。
 		stateful := len(state.readCurrencies)+len(state.readAccounts) > 0
 		if tx.adopt || (stateful && sc.covers(state)) {
+			if b.pending && tx.ask {
+				// 已經有金額的交易現在需要市場匯率、輸入裡沒有：用呼叫方帶的，寫進它的輸入。不得把金額改成 0。
+				day, _ := marketDayOf(tx.entry, accounts)
+				switch rate := rates.lookup(day); {
+				case rate != nil:
+					state.reset()
+					u.rate = rate
+					if b, err = build(tx.entry, u); err != nil {
+						return nil, fmt.Errorf("重放交易 %s：%w", tx.row.ID, err)
+					}
+				case rates.unavailable(day):
+					if !slices.Contains(unavailable, day) {
+						unavailable = append(unavailable, day)
+					}
+				default:
+					need.rate(day, true)
+				}
+			}
 			out = append(out, walked{tx.row.ID, b})
 		}
 		state.add(tx.row.Date, b.postings, accounts)
+	}
+	if len(unavailable) > 0 {
+		return nil, rateUnavailable(unavailable)
+	}
+	if err := need.err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -218,8 +248,7 @@ func openingsOf(entries map[string]Entry) map[string]string {
 
 // Replay 從設定 s 和全部交易 txs 的輸入重算記憶體帳本（重放）：每個幣別和付款帳戶都是完整的，帳本版本號是 version。
 // txs 是全部的交易，包含已刪除的。每筆只讀 id、輸入、建立／修改／刪除時間和版本；交易列的結果欄位、分錄和「待補算」重算。
-// 已刪除的交易照原樣放進去，不重放。
-// 過渡做法：市場匯率放進輸入之前，估算金額沿用 txs 的分錄中用過的市場匯率（和組裝相同，見 withStoredRates）。
+// 已刪除的交易照原樣放進去，不重放。市場匯率只用輸入裡的：需要、輸入裡沒有的交易是待補算。
 func Replay(version int, s Settings, txs []StoredTransaction) (Ledger, error) {
 	l := NewLedger(version, s)
 	for _, c := range Currencies {
@@ -233,7 +262,6 @@ func Replay(version int, s Settings, txs []StoredTransaction) (Ledger, error) {
 	for _, t := range txs {
 		l.txs[t.ID] = t
 	}
-	rates := withStoredRates(Rates{}, l)
 	entries := map[string]Entry{}
 	var all []replayTx
 	for _, t := range l.live() {
@@ -242,9 +270,9 @@ func Replay(version int, s Settings, txs []StoredTransaction) (Ledger, error) {
 			return Ledger{}, err
 		}
 		entries[t.ID] = e
-		all = append(all, replayTx{row: t.TransactionRow, entry: e, adopt: true})
+		all = append(all, replayTx{row: t.TransactionRow, entry: e, adopt: true, rate: marketRateOf(t)})
 	}
-	results, err := walk(all, s, rates, openingsOf(entries), nil)
+	results, err := walk(all, s, Rates{}, openingsOf(entries), nil)
 	if err != nil {
 		return Ledger{}, err
 	}

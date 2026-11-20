@@ -1,6 +1,7 @@
 package seed_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -170,10 +171,16 @@ func TestSeedHasHundredsOfTransactionsUpToToday(t *testing.T) {
 func TestSeedCoversEveryKindOfData(t *testing.T) {
 	reqs := build(t)
 	r := merged(reqs)
-	var foreign, exchange, estimate, pending, transfer, merchant, archivedUsed, edited, deleted, cascaded, recounted bool
+	var foreign, exchange, estimate, pending, rated, transfer, merchant, archivedUsed, edited, deleted, cascaded, recounted bool
 	for _, tx := range r.transactions {
 		if tx.MerchantID != nil {
 			merchant = true
+		}
+		var input struct {
+			MarketRate *int64 `json:"marketRate"`
+		}
+		if json.Unmarshal(tx.Input, &input) == nil && input.MarketRate != nil {
+			rated = true
 		}
 		if tx.DeletedAt != nil {
 			deleted = true
@@ -231,7 +238,7 @@ func TestSeedCoversEveryKindOfData(t *testing.T) {
 		}
 	}
 	covered := map[string]bool{
-		"外幣": foreign, "兌換": exchange, "依市場匯率估算": estimate, "還沒有匯率的估算金額": pending,
+		"外幣": foreign, "兌換": exchange, "依市場匯率估算": estimate, "還沒有匯率的估算金額": pending, "輸入裡有市場匯率": rated,
 		"轉帳": transfer, "店家": merchant && r.merchants > 0, "封存的主類別底下有交易": archivedUsed,
 		"修改": edited, "刪除": deleted, "連帶交易": cascaded, "補記後差額重算的現金盤點": recounted,
 	}

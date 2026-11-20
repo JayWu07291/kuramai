@@ -28,8 +28,8 @@ type fxState struct{ balance, cost int64 }
 //   - 原幣餘額和台幣成本都是正的、原幣餘額也夠付時，依換匯成本：round(|原幣| × 台幣成本 ÷ 原幣餘額)；
 //     流入（收入、同幣別的轉帳）有換匯成本就用。fx_rate 是算出的台幣金額 ÷ 原幣。
 //   - 剛好用完時直接扣掉剩下的台幣成本，才不會留下進位的零頭。
-//   - 否則改用交易日的市場匯率估算：round(|原幣| × 匯率 ÷ 10^10)；沒有市場匯率時台幣金額先記 0。
-//     過渡做法：估算的 fx_rate 是市場匯率本身，withStoredRates 從它取回那一天的市場匯率。市場匯率放進輸入的 ticket（#212）改成台幣金額 ÷ 原幣。
+//   - 否則改用交易日的市場匯率估算：round(|原幣| × 匯率 ÷ 10^10)，fx_rate 也是台幣金額 ÷ 原幣；沒有市場匯率時台幣金額先記 0。
+//     market 只在估算時呼叫：它記下金額需要市場匯率（見 usable.market）。
 func valuedAt(orig int64, s fxState, market func() (int64, bool)) fxValue {
 	if s.balance > 0 && s.cost > 0 && -orig <= s.balance {
 		amount := -s.cost
@@ -39,7 +39,8 @@ func valuedAt(orig int64, s fxState, market func() (int64, bool)) fxValue {
 		return fxValue{amount: amount, rate: rateOf(amount, orig)}
 	}
 	if rate, ok := market(); ok {
-		return fxValue{amount: mulDivSigned(orig, rate, estimateDivisor), rate: &rate, estimate: true}
+		amount := mulDivSigned(orig, rate, estimateDivisor)
+		return fxValue{amount: amount, rate: rateOf(amount, orig), estimate: true}
 	}
 	return fxValue{estimate: true}
 }

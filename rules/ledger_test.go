@@ -33,7 +33,7 @@ func assertMissing(t *testing.T, err error, want ...rules.MissingItem) {
 }
 
 func assemble(l rules.Ledger, changes ...rules.Change) error {
-	_, err := l.Assemble(savedAt(rules.AssembleInput{Changes: changes, Now: now, Actor: "iphone"}))
+	_, err := assembleOptional(l, savedAt(rules.AssembleInput{Changes: changes, Now: now, Actor: "iphone"}))
 	return err
 }
 
