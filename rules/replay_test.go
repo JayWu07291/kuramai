@@ -332,11 +332,12 @@ func assertCountsMatchBookBalance(t *testing.T, seed uint64, l rules.Ledger) {
 // assertPoolInvariants 檢查日圓的池在每一天結束時的不變式（ADR-0011）：原幣餘額和台幣成本不是負數；
 // 原幣餘額等於日圓帳戶的原幣餘額加總，加總是負數時池是 0。例外：
 //   - 待補算的外幣流入（收入、盤點多出來的差額）還沒進池：從加總扣掉。
-//   - 開帳日之前轉進來的同幣別轉帳等流入改寫時還沒進池，改寫後才進池。哪一天改寫要照重放的順序算，
-//     所以那天和之前有這種轉帳時，只檢查上下界：扣掉這些轉帳全部的原幣，到一筆都不扣。
+//   - 開帳日之前轉進來的同幣別轉帳等流入補足時還沒進池，改寫後才進池。之後有流入來源的這種轉帳一定已經進池；
+//     沒有的可能還在等待，所以從加總扣掉其中某幾筆後要相等（見 mayWait）。
 func assertPoolInvariants(t *testing.T, seed uint64, l rules.Ledger) {
 	t.Helper()
 	opening := map[string]string{jpyCash.ID: openingDateOf(l, jpyCash.ID), jpyBank.ID: openingDateOf(l, jpyBank.ID)}
+	preOpening, inflows := preOpeningTransfers(t, l, opening), inflowSources(l, opening)
 	for d := 1; d <= 8; d++ {
 		date := fmt.Sprintf("2027-03-%02d", d)
 		pool, err := l.FxCost("JPY", date)
@@ -359,31 +360,46 @@ func assertPoolInvariants(t *testing.T, seed uint64, l rules.Ledger) {
 				continue
 			}
 			var in int64
+			jpyLegs := 0
 			for _, p := range tx.Postings {
-				// 早於帳戶開帳日的分錄不在帳上餘額裡，不用扣。
 				if p.PaymentAccountID == nil {
 					continue
 				}
-				if open, ok := opening[*p.PaymentAccountID]; ok && tx.Date >= open {
+				open, ok := opening[*p.PaymentAccountID]
+				if !ok {
+					continue
+				}
+				jpyLegs++
+				// 早於帳戶開帳日的分錄不在帳上餘額裡，不用扣。
+				if tx.Date >= open {
 					in += *p.OrigAmount
 				}
 			}
-			sum -= max(in, 0)
+			// 日圓帳戶之間的轉帳不是外幣流入：開帳日之前轉進來的轉帳由 mayWait 處理。
+			if jpyLegs == 1 {
+				sum -= max(in, 0)
+			}
 		}
-		outside := preOpeningTransfersIn(t, l, opening, date)
-		if low, high := max(sum-outside, 0), max(sum, 0); pool.Balance < low || pool.Balance > high {
-			t.Errorf("種子 %d：%s 的池的原幣餘額是 %d，日圓帳戶的加總是 %d，開帳日之前轉進來的轉帳是 %d", seed, date, pool.Balance, sum, outside)
+		waiting := mayWait(preOpening, inflows, date)
+		if !poolMatchesSomeWaiting(pool.Balance, sum, waiting) {
+			t.Errorf("種子 %d：%s 的池的原幣餘額是 %d，日圓帳戶的加總是 %d，可能還在等待的開帳日之前轉進來的轉帳是 %v", seed, date, pool.Balance, sum, waiting)
 		}
 	}
 }
 
-// preOpeningTransfersIn 是交易日不晚於 date、轉出帳戶早於開帳日、轉入帳戶不早於開帳日的日圓帳戶之間的轉帳的原幣加總。
-// opening 是帳戶 → 開帳日（沒有時是空字串）。
-func preOpeningTransfersIn(t *testing.T, l rules.Ledger, opening map[string]string, date string) int64 {
+// dated 是一筆交易的交易日和原幣。count：是現金盤點（在當天最後才算）。
+type dated struct {
+	date  string
+	orig  int64
+	count bool
+}
+
+// preOpeningTransfers 是轉出帳戶早於開帳日、轉入帳戶不早於開帳日的日圓帳戶之間的轉帳。opening 是帳戶 → 開帳日（沒有時是空字串）。
+func preOpeningTransfers(t *testing.T, l rules.Ledger, opening map[string]string) []dated {
 	t.Helper()
-	var sum int64
+	var out []dated
 	for _, tx := range l.Transactions() {
-		if tx.DeletedAt != nil || rules.Kind(tx.Kind) != rules.KindTransfer || tx.Date > date {
+		if tx.DeletedAt != nil || rules.Kind(tx.Kind) != rules.KindTransfer {
 			continue
 		}
 		e, err := rules.Decode(tx)
@@ -394,10 +410,78 @@ func preOpeningTransfersIn(t *testing.T, l rules.Ledger, opening map[string]stri
 		from, okFrom := opening[tr.FromAccountID]
 		to, okTo := opening[tr.ToAccountID]
 		if okFrom && okTo && tx.Date < from && tx.Date >= to {
-			sum += tr.Amount
+			out = append(out, dated{date: tx.Date, orig: tr.Amount})
 		}
 	}
-	return sum
+	return out
+}
+
+// inflowSources 是不是待補算的流入來源：期初餘額、兌換、外幣收入、盤點多出來的差額。
+// 認法：日圓帳戶上、不早於開帳日、原幣是正的分錄。日圓帳戶之間的轉帳不算。
+func inflowSources(l rules.Ledger, opening map[string]string) []dated {
+	var out []dated
+	for _, tx := range l.Transactions() {
+		if tx.DeletedAt != nil || tx.PendingFill {
+			continue
+		}
+		jpyLegs, in := 0, int64(0)
+		for _, p := range tx.Postings {
+			if p.PaymentAccountID == nil {
+				continue
+			}
+			open, ok := opening[*p.PaymentAccountID]
+			if !ok {
+				continue
+			}
+			jpyLegs++
+			if tx.Date >= open && *p.OrigAmount > 0 {
+				in += *p.OrigAmount
+			}
+		}
+		if jpyLegs == 1 && in > 0 {
+			out = append(out, dated{date: tx.Date, orig: in, count: rules.Kind(tx.Kind) == rules.KindCashCount})
+		}
+	}
+	return out
+}
+
+// mayWait 是 date 結束時可能還在等流入改寫的開帳日之前轉進來的轉帳：交易日不晚於 date，
+// 而且它之後到 date 結束都沒有流入來源（較晚的日子的，或同一天的盤點多出來的差額：盤點在當天最後算）。
+// 之後有流入來源的轉帳一定已經進池。沒有的可能依換匯成本進了池，也可能還在等待。
+func mayWait(transfers, inflows []dated, date string) []int64 {
+	var out []int64
+	for _, tr := range transfers {
+		if tr.date > date {
+			continue
+		}
+		rewritten := false
+		for _, in := range inflows {
+			if in.date <= date && (in.date > tr.date || (in.count && in.date == tr.date)) {
+				rewritten = true
+			}
+		}
+		if !rewritten {
+			out = append(out, tr.orig)
+		}
+	}
+	return out
+}
+
+// poolMatchesSomeWaiting：池的原幣餘額 balance 等於 max(加總 − 某幾筆等待中的轉帳的原幣, 0)。哪幾筆在等待，要照重放的順序算，
+// 所以試每一種組合。
+func poolMatchesSomeWaiting(balance, sum int64, waiting []int64) bool {
+	for mask := 0; mask < 1<<len(waiting); mask++ {
+		s := sum
+		for i, o := range waiting {
+			if mask&(1<<i) != 0 {
+				s -= o
+			}
+		}
+		if balance == max(s, 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // propertySend 在 l 上組裝 changes（1 次送出，呼叫方的匯率是 rates，其他的回報取不到）並套用。

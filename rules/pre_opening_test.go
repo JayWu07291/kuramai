@@ -20,7 +20,7 @@ func preOpeningLedger(t *testing.T, transferRates market) rules.Ledger {
 
 // issue 的例子：5/20 用 300 台幣換 1,000 日圓。兌換用自己的匯率改寫轉帳，轉帳是 300，不是估算。
 // 改寫後轉帳是流入來源，在兌換之前算：補足 5/6 的付款，付款是 300。之後才算兌換，池是 1,000 日圓、300 台幣。
-func TestTheNextInflowSourceRevaluesATransferFromBeforeTheOpeningDateAndItEntersThePool(t *testing.T) {
+func TestATransferFromBeforeTheOpeningDateEntersThePoolWhenTheNextInflowSourceRevaluesIt(t *testing.T) {
 	l := preOpeningLedger(t, jpyOn("2027-05-05", 21_000_000))
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-20", 300, 1000*yen))
 	assertFxPostings(t, l, "move", []fxPosting{
