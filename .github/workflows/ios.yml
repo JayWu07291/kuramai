@@ -14,14 +14,6 @@ on:
   workflow_dispatch:
   push:
     tags: ["ios-v*"]
-    # 暫時（#232）：workflow_dispatch 只能啟動 main 上已有的 workflow。
-    # 這個 PR 合併前用 push 建置，合併前刪除這 2 段。
-    branches: [feat/232-mygo-test-app]
-    paths:
-      - .github/workflows/ios.yml
-      - app/**
-      - go.mod
-      - go.sum
 
 permissions:
   contents: read
