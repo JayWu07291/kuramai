@@ -75,10 +75,16 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 		{SubcategoryID: &unrecorded, Amount: difference},
 		{PaymentAccountID: &e.PaymentAccountID, Amount: -difference},
 	}
-	// 外幣現金帳戶比的是原幣餘額，差額和付款一樣依換匯成本換算成台幣，由「未記錄的現金支出」吸收。
+	// 外幣現金帳戶比的是原幣餘額，差額的台幣金額由「未記錄的現金支出」吸收（ADR-0011）：
+	// 短少是流出，和付款一樣依換匯成本，不夠的部分是未補足；多出來是流入來源，用交易日的市場匯率。
 	if account.Currency != HomeCurrency {
-		u.counted(account.ID, e.Date)
-		b.postings = u.valuedPair(account.Currency, e.Date, b.postings, 1)
+		counted := u.counted(account.ID, e.Date)
+		postings := atFxCost(account.Currency, b.postings)
+		if difference > 0 {
+			b.postings = u.spend(account.Currency, difference, counted, postings, pair(1))
+		} else {
+			b.postings = u.receive(account.Currency, -difference, counted, postings, pair(1))
+		}
 	}
 	return b, nil
 }

@@ -50,11 +50,16 @@ func buildOpening(e OpeningBalance, u usable) (built, error) {
 	if foreign && e.OrigAmount == 0 && e.Amount != 0 {
 		return built{}, inputError(CodeInvalidAmount, "外幣帳戶的期初餘額要同時給原幣金額和台幣成本")
 	}
+	// 池的台幣成本不是負數（ADR-0011）。
+	if foreign && e.Amount < 0 {
+		return built{}, inputError(CodeInvalidAmount, "外幣帳戶的期初台幣成本不能是負的")
+	}
 	p := PostingRow{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount}
 	if foreign {
 		// 外幣腳，台幣金額固定，是換匯成本的來源（見 replay.go 的重放）。原幣是 0 時沒有匯率。
 		currency, orig := account.Currency, e.OrigAmount
 		p.OrigCurrency, p.OrigAmount, p.FxRate = &currency, &orig, rateOf(e.Amount, orig)
+		u.gain(currency, orig, e.Amount)
 	}
 	return built{
 		kind:     KindOpeningBalance,

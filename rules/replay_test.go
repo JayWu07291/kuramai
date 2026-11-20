@@ -290,6 +290,45 @@ func assertCountsMatchBookBalance(t *testing.T, seed uint64, l rules.Ledger) {
 	}
 }
 
+// assertPoolInvariants 檢查日圓的池在每一天結束時的不變式（ADR-0011）：原幣餘額和台幣成本不是負數；
+// 原幣餘額等於日圓帳戶的原幣餘額加總，加總是負數時池是 0。例外：待補算的外幣流入（收入、盤點多出來的差額）還沒進池。
+func assertPoolInvariants(t *testing.T, seed uint64, l rules.Ledger) {
+	t.Helper()
+	for d := 1; d <= 8; d++ {
+		date := fmt.Sprintf("2027-03-%02d", d)
+		pool, err := l.FxCost("JPY", date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pool.Balance < 0 || pool.Cost < 0 {
+			t.Errorf("種子 %d：%s 的池是 %+v，不能是負數", seed, date, pool)
+		}
+		var sum int64
+		for _, a := range []string{jpyCash.ID, jpyBank.ID} {
+			b, err := l.BookBalance(a, date, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum += b
+		}
+		for _, tx := range l.Transactions() {
+			if tx.DeletedAt != nil || !tx.PendingFill || tx.Date > date {
+				continue
+			}
+			var in int64
+			for _, p := range tx.Postings {
+				if p.PaymentAccountID != nil && (*p.PaymentAccountID == jpyCash.ID || *p.PaymentAccountID == jpyBank.ID) {
+					in += *p.OrigAmount
+				}
+			}
+			sum -= max(in, 0)
+		}
+		if want := max(sum, 0); pool.Balance != want {
+			t.Errorf("種子 %d：%s 的池的原幣餘額是 %d，日圓帳戶的加總是 %d", seed, date, pool.Balance, sum)
+		}
+	}
+}
+
 // propertySend 在 l 上組裝 changes（1 次送出，呼叫方的匯率是 rates，其他的回報取不到）並套用。
 // 輸入不合規則、或必要的市場匯率取不到時不套用，回傳原本的記憶體帳本和 false。
 func propertySend(t *testing.T, seed uint64, l rules.Ledger, rates market, changes []rules.Change, at time.Time) (rules.Ledger, bool) {
@@ -368,6 +407,7 @@ func TestAssembleAndApplyEqualsReplayingTheInputs(t *testing.T) {
 			t.Errorf("種子 %d：組裝再套用和重放的結果不同的交易是 %v", seed, got)
 		}
 		assertCountsMatchBookBalance(t, seed, l)
+		assertPoolInvariants(t, seed, l)
 	}
 }
 
@@ -397,6 +437,7 @@ func TestAddingInAnyOrderGivesTheSameLedger(t *testing.T) {
 			}
 		}
 		assertCountsMatchBookBalance(t, seed, ledgers[0])
+		assertPoolInvariants(t, seed, ledgers[0])
 		if len(ledgers[0].Transactions()) != len(all) {
 			t.Errorf("種子 %d：記憶體帳本有 %d 筆交易，要 %d 筆", seed, len(ledgers[0].Transactions()), len(all))
 		}
