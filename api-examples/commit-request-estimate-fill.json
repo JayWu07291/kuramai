@@ -17,17 +17,18 @@
         "deleted_at": null,
         "actual_amount": null,
         "input": {
-          "amount": 180000,
-          "currency": "JPY",
-          "date": "2026-11-11",
-          "homeAmount": 0,
-          "item": "拉麵",
           "kind": "expense",
+          "date": "2026-11-11",
+          "item": "拉麵",
           "merchantId": "",
           "note": "",
+          "subcategoryId": "lunch",
           "paymentAccountId": "esun",
           "paymentMethod": "card",
-          "subcategoryId": "lunch"
+          "amount": 180000,
+          "currency": "JPY",
+          "homeAmount": 0,
+          "marketRate": 21340000
         },
         "pending_fill": false
       }
@@ -40,7 +41,7 @@
         "amount": 384,
         "orig_currency": "JPY",
         "orig_amount": 180000,
-        "fx_rate": 21340000,
+        "fx_rate": 21333333,
         "is_estimate": true
       },
       {
@@ -50,7 +51,7 @@
         "amount": -384,
         "orig_currency": "JPY",
         "orig_amount": -180000,
-        "fx_rate": 21340000,
+        "fx_rate": 21333333,
         "is_estimate": true
       }
     ],

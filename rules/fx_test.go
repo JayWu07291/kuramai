@@ -203,8 +203,8 @@ func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
 func TestForeignExpenseWithoutFxCostIsEstimatedAtTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-03", 21_340_000), payLunch("pay", "2027-04-03", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_340_000, estimate: true},
-		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
+		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
 	})
 }
 
@@ -213,8 +213,8 @@ func TestForeignExpenseOverTheBalanceIsEstimatedAtTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-04", 290, 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-04-05", 21_340_000), payLunch("pay", "2027-04-05", 2000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 427, orig: 2000 * yen, rate: 21_340_000, estimate: true},
-		{account: "cash-jpy", amount: -427, orig: -2000 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 427, orig: 2000 * yen, rate: 21_350_000, estimate: true},
+		{account: "cash-jpy", amount: -427, orig: -2000 * yen, rate: 21_350_000, estimate: true},
 	})
 }
 

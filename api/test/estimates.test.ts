@@ -34,14 +34,16 @@ describe("GET /api/estimate-transactions", () => {
     await send(estimateFillRequest);
     expect(await read("/estimate-transactions")).toEqual({ ledgerVersion: 9, transactions: [] });
     const { transactions } = await read("/transactions?month=2026-11");
-    // 補算的交易不是目標交易：交易列只改待補算（和輸入），版本和修改時間不變。
+    // 補算的交易不是目標交易：交易列只改待補算和輸入（補上的市場匯率），版本和修改時間不變。
+    // 估算分錄的 fx_rate 是台幣金額 ÷ 原幣：384 ÷ 1,800 日圓。
     expect(transactions.find((t: { id: string }) => t.id === RAMEN)).toMatchObject({
       version: 1,
       updated_at: estimateRequest.rows.transactions[0].updated_at,
       pending_fill: false,
+      input: { marketRate: 21340000 },
       postings: [
-        { amount: 384, fx_rate: 21340000, is_estimate: true },
-        { amount: -384, fx_rate: 21340000, is_estimate: true },
+        { amount: 384, fx_rate: 21333333, is_estimate: true },
+        { amount: -384, fx_rate: 21333333, is_estimate: true },
       ],
     });
   });

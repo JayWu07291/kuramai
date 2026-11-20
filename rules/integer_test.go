@@ -47,20 +47,21 @@ func TestFxCostAmountIsExactWhenTheProductExceedsInt64(t *testing.T) {
 }
 
 // 估算金額 = round(|原幣| × 匯率 ÷ 10^10)：1,234,500 × 21,345,678 ÷ 10^10 = 2635.12…；100 × 150,000,000 ÷ 10^10 = 1.5 進位成 2。
+// fx_rate 是台幣金額 ÷ 原幣：2635 ÷ 12,345 = 0.21344674…；2 ÷ 1 = 2。
 func TestEstimateUsesTheIntegerMarketRate(t *testing.T) {
 	for _, c := range []struct {
-		name       string
-		orig, rate int64
-		want       int64
+		name         string
+		orig, rate   int64
+		want, fxRate int64
 	}{
-		{"捨去", 12345 * yen, 21_345_678, 2635},
-		{".5 往遠離 0 的方向進位", 1 * yen, 150_000_000, 2},
+		{"捨去", 12345 * yen, 21_345_678, 2635, 21_344_674},
+		{".5 往遠離 0 的方向進位", 1 * yen, 150_000_000, 2, 200_000_000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, l := fxSend(t, fxLedger(t), jpyOn("2027-01-03", c.rate), payByCard("pay", "2027-01-03", "JPY", c.orig))
 			assertFxPostings(t, l, "pay", []fxPosting{
-				{subcategory: "lunch", amount: c.want, orig: c.orig, rate: c.rate, estimate: true},
-				{account: "esun", amount: -c.want, orig: -c.orig, rate: c.rate, estimate: true},
+				{subcategory: "lunch", amount: c.want, orig: c.orig, rate: c.fxRate, estimate: true},
+				{account: "esun", amount: -c.want, orig: -c.orig, rate: c.fxRate, estimate: true},
 			})
 		})
 	}

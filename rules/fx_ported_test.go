@@ -87,8 +87,8 @@ func TestEditingAnEarlierExchangeRevaluesTheLaterIncome(t *testing.T) {
 func TestDeletingAnEarlierExchangeEstimatesTheLaterIncome(t *testing.T) {
 	_, l := fxSend(t, refundAfterExchange(t), jpyOn("2027-06-02", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_340_000, estimate: true},
-		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_340_000, estimate: true},
+		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
+		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
 	})
 }
 

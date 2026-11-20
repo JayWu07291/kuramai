@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -114,13 +115,46 @@ func send(t *testing.T, l rules.Ledger, changes ...rules.Change) (rules.Commit, 
 }
 
 // sendInput 在 l 上組裝 in 並套用：組裝失敗時測試失敗。新的帳本版本號是原本的加 1，和 Worker 回 200 時相同。
+// in.Rates 是呼叫方取得的全部匯率：「缺少」只列出可省略的市場匯率時，回報它們取不到，再組裝 1 次（見 withUnavailable）。
 func sendInput(t *testing.T, l rules.Ledger, in rules.AssembleInput) (rules.Commit, rules.Ledger) {
 	t.Helper()
-	c, err := l.Assemble(savedAt(in))
+	c, err := assembleOptional(l, savedAt(in))
 	if err != nil {
 		t.Fatalf("組裝失敗：%v", err)
 	}
 	return c, l.Apply(c, l.Version()+1)
+}
+
+// assembleOptional 組裝 in。「缺少」列出可省略的市場匯率時，回報它們取不到，再組裝 1 次：
+// 和同步套件取不到匯率時相同。其他項目（幣別、帳戶、必要的市場匯率）照樣回傳「缺少」。
+func assembleOptional(l rules.Ledger, in rules.AssembleInput) (rules.Commit, error) {
+	c, err := l.Assemble(in)
+	var missing *rules.MissingError
+	if !errors.As(err, &missing) {
+		return c, err
+	}
+	var optional []rules.MissingItem
+	for _, it := range missing.Items {
+		if it.Kind == rules.MissingMarketRate && !it.Required {
+			optional = append(optional, it)
+		}
+	}
+	if len(optional) == 0 {
+		return c, err
+	}
+	return l.Assemble(withUnavailable(in, optional))
+}
+
+// withUnavailable 是 in 加上回報取不到的市場匯率：items 中市場匯率的項目。
+func withUnavailable(in rules.AssembleInput, items []rules.MissingItem) rules.AssembleInput {
+	in.Rates.Unavailable = append([]rules.RateDay{}, in.Rates.Unavailable...)
+	for _, it := range items {
+		if it.Kind != rules.MissingMarketRate {
+			continue
+		}
+		in.Rates.Unavailable = append(in.Rates.Unavailable, rules.RateDay{Currency: it.ID, Date: it.Date})
+	}
+	return in
 }
 
 // request 是在設定 s、還沒有交易的記憶體帳本上的一次組裝：只檢查設定的規則和輸入錯誤的測試用。
@@ -132,7 +166,7 @@ type request struct {
 // assembleRequest 組裝 r，不套用。
 func assembleRequest(t *testing.T, r request) (rules.Commit, error) {
 	t.Helper()
-	return ledgerOf(t, r.s).Assemble(savedAt(rules.AssembleInput{Changes: r.changes, Now: now, Actor: "iphone"}))
+	return assembleOptional(ledgerOf(t, r.s), savedAt(rules.AssembleInput{Changes: r.changes, Now: now, Actor: "iphone"}))
 }
 
 // savedAt 補上新交易的建立時間：沒寫建立時間的新交易當成在 in.Now 按下儲存。

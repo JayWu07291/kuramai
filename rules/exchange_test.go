@@ -203,8 +203,8 @@ func TestForeignIncomeUsesTheCurrentFxCostAndKeepsIt(t *testing.T) {
 func TestForeignIncomeWithoutFxCostIsEstimated(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-04-02", 1000*yen)})
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_340_000, estimate: true},
-		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_340_000, estimate: true},
+		{account: "cash-jpy", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
+		{subcategory: "salary", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
 	})
 }
 
