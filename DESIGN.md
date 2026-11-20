@@ -1,0 +1,59 @@
+# DESIGN.md
+
+How the native apps (iPhone, Windows) look. Appearance only: behaviour lives in `GLOSSARY.md`, the issues and the tests. Format: the 8 sections of Google's DESIGN.md spec (#128 decision 4) plus 2 platform sections. This is the development-period look (#231 L); values and YAML tokens come in the polish period. The PWA keeps its own design system (`docs/agents/design-system.md`) until the switch.
+
+Conflict rules (#128 decision 3): an ADR or `GLOSSARY.md` beats this doc. A rule MyGO cannot draw becomes the simplest thing MyGO can, recorded here as a deviation.
+
+## Overview
+
+Plain and clear: MyGO's built-in default theme, unchanged, light or dark following the system. Every screen reads its colors and sizes from `c.Theme()`, so a later theme change reaches every screen at once.
+
+## Colors
+
+- Only theme colors: `Text`, `TextMuted` (secondary text), `Accent` (primary buttons, the selected tab), `Danger`, `Success`, `Border`, `Background`, `Surface`.
+- Expense is `Danger`, income is `Success`. A sign or a word always goes with the color.
+- Errors are `Danger` text.
+
+## Typography
+
+The theme's font. Sizes in use: 28 bold (page title), 20 bold (prompt heading), 17 (rows, buttons' neighbours), 13 (secondary lines: original-currency balance, section labels), 11 (tab labels).
+
+Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`).
+
+## Layout
+
+Spacing comes from `t.Space(n)` (n × the theme's 4 DIP unit). Page padding is `Space(4)` sideways and `Space(3)` vertically; rows use the same. Tap targets are at least 44 high.
+
+## Elevation & Depth
+
+Flat: dividers (`ui.Divider`) separate rows and the tab bar. No shadows of our own.
+
+## Shapes
+
+The theme's `Radius`, unchanged.
+
+## Components
+
+Built-in MyGO widgets first. Each own component gets one line here (name: purpose).
+
+- Tab bar (`app/ios/layout.go`, `tabBar`): bottom row of icon-over-label tabs; selected tab in `Accent`, the others `TextMuted`.
+- Account row (`accountRows`): name on the left; balance on the right with the original-currency balance under it in `TextMuted`.
+
+Icons: Remix Icon line SVGs (Apache-2.0, v4.6.0 from `unpkg.com/remixicon@4.6.0/icons/`), stored in `app/ios/icons/remix/` and drawn with `ui.Icon`, which takes the text color. Category icon codes stay as in `worker/src/category-style.ts`.
+
+## Do's and Don'ts
+
+- Do keep the screen spare: one title, the content, the next action.
+- Do pair every color meaning with a sign or a word.
+- Do use only MyGO's built-in animations, and only for transitions.
+- Don't use frosted glass or liquid glass, emoji, decorative illustrations, or decorative animation.
+
+## iPhone
+
+- Content lays out inside the safe area (MyGO's root does this); a bottom input rises with the keyboard by upstream design (`docs/agents/mygo.md`, deviation 4c).
+- Deviation: the tab bar is drawn by the app, not `mygo.NewTabs`. iOS draws UIKit's tab bar in liquid glass, which the Don'ts rule out.
+- Check layouts at 402×874 in `ui.NewTester`; the look and feel only the user can check on the 「測試」 app.
+
+## Windows
+
+Empty until the Windows spec.
