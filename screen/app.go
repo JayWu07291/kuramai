@@ -94,7 +94,11 @@ func (p AccountsPage) NeedsRead() bool { return !p.Loaded && !p.Loading && p.Err
 func (a *App) AccountsLoading() { a.Accounts.Loading = true }
 
 // AccountsRead 在讀完帳戶頁時呼叫。需要重新登入時，APP 轉到「需要重新登入」。
+// 不在已登入階段時（讀取中登出了）丟掉結果。
 func (a *App) AccountsRead(acc Accounts, err error) {
+	if a.Phase != PhaseReady {
+		return
+	}
 	a.Accounts.Loading = false
 	switch {
 	case IsLoginRequired(err):

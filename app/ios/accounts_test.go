@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/auth"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
@@ -126,5 +127,19 @@ func TestSettingsTabShowsVersionAndLogout(t *testing.T) {
 	}
 	if _, ok := tt.Find("登出"); !ok {
 		t.Error("沒有「登出」")
+	}
+}
+
+func TestAccountsReadThatEndsAfterLogoutKeepsTheLoginScreen(t *testing.T) {
+	a := &app{state: screen.New(true)}
+	a.state.AccountsLoading()
+	a.state.AuthStarted()
+	a.state.LogoutFinished(nil)
+	// 登出前送出的讀取在登出後才失敗：Worker 收到的已經是沒有 token 的請求。
+	a.state.AccountsRead(screen.Accounts{}, auth.ErrLoginRequired)
+
+	tt := ui.NewTester(a.view, 402, 874)
+	if tt.HasText("需要重新登入") {
+		t.Error("登出後顯示「需要重新登入」")
 	}
 }

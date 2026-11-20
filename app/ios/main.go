@@ -57,7 +57,7 @@ func main() {
 		a.win.Update(func() { a.openURL(raw) })
 	})
 	mygo.App.WhenReady(func() {
-		// Secrets（Keychain）在 APP 準備好後才讀：Run 之前 MyGO 的 backend 還沒建立。
+		// 畫面狀態在視窗建立前從 Secrets（Keychain）讀登入狀態。
 		a.state = screen.New(login.LoggedIn())
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
 		a.win.Update(func() {
