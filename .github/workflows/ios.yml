@@ -99,7 +99,7 @@ jobs:
           echo "BUILD_NUMBER=$RUN_NUMBER" >> "$GITHUB_ENV"
 
       # mygo.json 的 name 必須是 ASCII：SideStore 拿它當 App ID 的名稱（#229）。
-      # 中文名稱放在 zh-Hant.lproj。build 號和 Worker 網址用 -X 寫進 main。
+      # 中文名稱放在 zh-Hant.lproj。build 號、Worker 網址和登入回呼的 scheme 用 -X 寫進 main。
       - name: 寫入 APP 的設定
         run: |
           jq --arg name "$APP_NAME" --arg slug "$APP_SLUG" --arg id "$APP_IDENTIFIER" \
@@ -111,7 +111,7 @@ jobs:
           mv mygo.json.new mygo.json
           printf '"CFBundleDisplayName" = "%s";\n"CFBundleName" = "%s";\n' "$APP_DISPLAY_NAME" "$APP_DISPLAY_NAME" \
             > resources/zh-Hant.lproj/InfoPlist.strings
-          echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.workerURL=$WORKER_URL" >> "$GITHUB_ENV"
+          echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.workerURL=$WORKER_URL -X main.urlScheme=$APP_SCHEME" >> "$GITHUB_ENV"
           cat mygo.json resources/zh-Hant.lproj/InfoPlist.strings
 
       # 本機 patch（#230，docs/agents/mygo.md 的 Local patch）：複製上游模組，套用 patch，
