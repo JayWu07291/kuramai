@@ -52,14 +52,14 @@ func (a *app) loginView(c *ui.Context) {
 		} else {
 			ui.Text(c, "用 Safari 登入 Cloudflare Access，登入後會回到 APP。").TextColor(t.TextMuted)
 		}
-		if ui.PrimaryButton(c, "用 Safari 登入").Height(44).Disabled(a.state.LoggingIn).Clicked() {
+		if ui.PrimaryButton(c, "用 Safari 登入").Height(44).Disabled(a.state.AuthBusy).Clicked() {
 			a.login()
 		}
-		if a.state.LoggingIn {
+		if a.state.AuthBusy {
 			ui.Spinner(c).Label("登入中")
 		}
-		if a.state.LoginError != "" {
-			ui.Text(c, "登入失敗："+a.state.LoginError).TextColor(t.Danger)
+		if a.state.AuthError != "" {
+			ui.Text(c, "登入失敗："+a.state.AuthError).TextColor(t.Danger)
 		}
 	})
 }
@@ -68,7 +68,7 @@ func (a *app) loginView(c *ui.Context) {
 func (a *app) accountsView(c *ui.Context) {
 	t := c.Theme()
 	p := a.state.Accounts
-	if !p.Loaded && !p.Loading && p.Error == "" {
+	if p.NeedsRead() {
 		a.readAccounts()
 	}
 	ui.Column(c).Fill().Children(func() {
@@ -117,8 +117,11 @@ func (a *app) settingsView(c *ui.Context) {
 	ui.Column(c).Fill().Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
 		ui.Text(c, "設定").FontSize(28).Bold()
 		a.about.view(c)
-		if ui.Button(c, "登出").Height(44).Disabled(a.state.LoggingIn).Clicked() {
+		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy).Clicked() {
 			a.logout()
+		}
+		if a.state.AuthError != "" {
+			ui.Text(c, "登出失敗："+a.state.AuthError).TextColor(t.Danger)
 		}
 	})
 }

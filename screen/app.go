@@ -25,10 +25,10 @@ const (
 type App struct {
 	Phase Phase
 	Tab   Tab
-	// LoggingIn 是登入進行中：瀏覽器已打開，或正在換 token。
-	LoggingIn bool
-	// LoginError 是上次登入失敗的原因，空字串是沒有。
-	LoginError string
+	// AuthBusy 是登入或登出進行中：正在打開瀏覽器、換 token 或刪除登入資料。
+	AuthBusy bool
+	// AuthError 是上次登入或登出失敗的原因，空字串是沒有。
+	AuthError string
 
 	Accounts AccountsPage
 }
@@ -50,36 +50,45 @@ func New(loggedIn bool) App {
 	return App{Phase: PhaseLogin}
 }
 
-// LoginStarted 在開始登入時呼叫。
-func (a *App) LoginStarted() {
-	a.LoggingIn, a.LoginError = true, ""
+// AuthStarted 在開始登入、處理回呼或登出時呼叫。
+func (a *App) AuthStarted() {
+	a.AuthBusy, a.AuthError = true, ""
 }
 
 // BrowserOpened 在打開瀏覽器後呼叫：登入等回呼網址再繼續，使用者也可能不登入就回到 APP，
 // 所以按鈕先恢復可按。失敗時 err 是原因。
 func (a *App) BrowserOpened(err error) {
-	a.LoggingIn = false
-	if err != nil {
-		a.LoginError = err.Error()
-	}
+	a.authDone(err)
 }
 
-// LoginFinished 在登入結束時呼叫：成功時 err 是 nil。
+// LoginFinished 在處理完回呼時呼叫：成功時 err 是 nil。
 func (a *App) LoginFinished(err error) {
-	a.LoggingIn = false
-	if err != nil {
-		a.LoginError = err.Error()
-		return
+	if a.authDone(err) {
+		a.Phase, a.Tab = PhaseReady, TabAccounts
+		a.Accounts = AccountsPage{}
 	}
-	a.LoginError = ""
-	a.Phase, a.Tab = PhaseReady, TabAccounts
-	a.Accounts = AccountsPage{}
 }
 
-// LoggedOut 在登出後呼叫：清掉畫面上的帳戶資料。
-func (a *App) LoggedOut() {
-	*a = App{Phase: PhaseLogin}
+// LogoutFinished 在登出結束時呼叫：成功時清掉畫面上的帳戶資料，失敗時留在原畫面顯示原因。
+func (a *App) LogoutFinished(err error) {
+	if a.authDone(err) {
+		*a = App{Phase: PhaseLogin}
+	}
 }
+
+// authDone 結束登入或登出，回報是否成功。
+func (a *App) authDone(err error) bool {
+	a.AuthBusy = false
+	if err != nil {
+		a.AuthError = err.Error()
+		return false
+	}
+	a.AuthError = ""
+	return true
+}
+
+// NeedsRead 回報帳戶頁是不是還沒讀過：沒有內容、沒在讀，也沒有失敗。失敗後由使用者按「重新讀取」。
+func (p AccountsPage) NeedsRead() bool { return !p.Loaded && !p.Loading && p.Error == "" }
 
 // AccountsLoading 在開始讀帳戶頁時呼叫。
 func (a *App) AccountsLoading() { a.Accounts.Loading = true }

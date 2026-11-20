@@ -16,7 +16,7 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 
 ## Typography
 
-The theme's font. Sizes in use: 28 bold (page title), 20 bold (prompt heading), 17 (rows, buttons' neighbours), 13 (secondary lines: original-currency balance, section labels), 11 (tab labels).
+The theme's font. Sizes in use: 28 bold (page title), 24 (tab icons), 20 bold (prompt heading), 17 (rows and the version line), 13 (secondary lines: original-currency balance, section labels, the Worker URL), 11 (tab labels).
 
 Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`).
 

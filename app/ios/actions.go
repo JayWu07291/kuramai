@@ -39,7 +39,7 @@ func (a *app) background(work func(ctx context.Context) error, done func(err err
 
 // login 註冊 client（第一次）並打開 Safari。登入在 callback 完成。
 func (a *app) login() {
-	a.state.LoginStarted()
+	a.state.AuthStarted()
 	a.background(a.auth.Login, a.state.BrowserOpened)
 }
 
@@ -51,7 +51,11 @@ func (a *app) openURL(raw string) {
 	}
 	switch u.Host {
 	case "oauth":
-		a.state.LoginStarted()
+		// 已登入時的回呼是舊的（例如重複按了登入），state 必定不符，不處理。
+		if a.state.Phase == screen.PhaseReady {
+			return
+		}
+		a.state.AuthStarted()
 		a.background(func(ctx context.Context) error { return a.auth.HandleCallback(ctx, raw) }, a.state.LoginFinished)
 	}
 }
@@ -70,14 +74,8 @@ func (a *app) readAccounts() {
 
 // logout 刪除登入資料。畫面快取和佇列還沒有（同步套件的 ticket）。
 func (a *app) logout() {
-	a.state.LoginStarted()
-	a.background(a.auth.Logout, func(err error) {
-		if err != nil {
-			a.state.LoginFinished(err)
-			return
-		}
-		a.state.LoggedOut()
-	})
+	a.state.AuthStarted()
+	a.background(a.auth.Logout, a.state.LogoutFinished)
 }
 
 // mygoSecrets 把 mygo.Secrets 接到登入套件：mygo.ErrSecretNotFound 換成 auth.ErrNoSecret。

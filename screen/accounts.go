@@ -14,7 +14,6 @@ import (
 // AccountRow 是帳戶頁的 1 列。Balance 是台幣餘額；外幣帳戶另有 Orig，是原幣餘額，台幣帳戶是空字串。
 type AccountRow struct {
 	ID, Name string
-	Currency string
 	Balance  string
 	Orig     string
 }
@@ -44,7 +43,7 @@ func ReadAccounts(ctx context.Context, api API) (Accounts, error) {
 	var out Accounts
 	for _, a := range accounts {
 		b := byID[a.ID]
-		row := AccountRow{ID: a.ID, Name: a.Name, Currency: a.Currency, Balance: FormatAmount(b.Amount, rules.HomeCurrency)}
+		row := AccountRow{ID: a.ID, Name: a.Name, Balance: FormatAmount(b.Amount, rules.HomeCurrency)}
 		if a.Currency != rules.HomeCurrency {
 			var orig int64
 			if b.OrigAmount != nil {
