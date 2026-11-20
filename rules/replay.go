@@ -136,7 +136,7 @@ func (u usable) counted(accountID, date string) bool {
 	return true
 }
 
-// inPool：外幣帳戶 accountID 上、交易日 date 的分錄算進池，不記下開帳日：台幣換外幣的兌換早於開帳日時不擋。
+// inPool 和 counted 相同，但不記下開帳日，所以目標交易早於開帳日時不擋：台幣換外幣的兌換用它。
 func (u usable) inPool(accountID, date string) bool {
 	return u.state == nil || date >= u.state.openings[accountID]
 }
@@ -165,18 +165,18 @@ func (u usable) spend(currency string, orig int64, counted bool, postings []Post
 func (u usable) receive(currency string, orig int64, counted bool, postings []PostingRow, set setter) []PostingRow {
 	var v fxValue
 	if r, ok := u.market(); ok {
-		home := mulDivSigned(orig, r, estimateDivisor)
-		v = fxValue{amount: home, rate: rateOf(home, orig)}
+		v = atRate(orig, r)
 		if counted && u.state != nil {
-			u.state.in = &inflow{currency: currency, orig: orig, home: home}
+			u.state.in = &inflow{currency: currency, orig: orig, home: v.amount}
 		}
 	}
 	set(postings, v)
 	return postings
 }
 
-// gain 記下台幣金額固定的流入來源（期初餘額、台幣換外幣的兌換）：原幣 orig、台幣金額 home。
-func (u usable) gain(currency string, orig, home int64) {
+// addInflow 記下台幣金額固定的流入來源（期初餘額、台幣換外幣的兌換）：原幣 orig、台幣金額 home。
+// 開帳日之前轉進來的同幣別轉帳依換匯成本進池時也用它（見 buildTransfer）。
+func (u usable) addInflow(currency string, orig, home int64) {
 	if u.state != nil && orig > 0 {
 		u.state.in = &inflow{currency: currency, orig: orig, home: home}
 	}
@@ -190,10 +190,17 @@ func (u usable) moved(currency string, orig int64) fxValue {
 		return fxValue{amount: amount, rate: rateOf(amount, orig)}
 	}
 	if r, ok := u.market(); ok {
-		amount := mulDivSigned(orig, r, estimateDivisor)
-		return fxValue{amount: amount, rate: rateOf(amount, orig), estimate: true}
+		v := atRate(orig, r)
+		v.estimate = true
+		return v
 	}
 	return fxValue{estimate: true}
+}
+
+// atRate 是原幣 orig（帶正負號）依市場匯率 rate 的台幣金額 round(|原幣| × 匯率 ÷ 10^10) 和它的 fx_rate，不標成估算。
+func atRate(orig, rate int64) fxValue {
+	amount := mulDivSigned(orig, rate, estimateDivisor)
+	return fxValue{amount: amount, rate: rateOf(amount, orig)}
 }
 
 // replayTx 是重放的 1 筆交易。
