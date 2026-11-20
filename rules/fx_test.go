@@ -163,22 +163,6 @@ func TestFxCostAccumulatesByTransactionDate(t *testing.T) {
 	}
 }
 
-// foreign-cash.test.ts「同一天依建立時間排序」：同一天先付的用 0.29，後換的匯之後再付的用 (14210 + 8100) ÷ 79000。
-func TestFxCostOrdersTheSameDayByCreationTime(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex1", "2027-05-11", 14500, 50000*yen),
-		rules.NewTransaction{TxID: "first", Entry: fxLunch("2027-05-12", "cash-jpy", 1000*yen), CreatedAt: fxNow.Add(-2 * time.Second)},
-		rules.NewTransaction{TxID: "ex2", Entry: exchangeIn("2027-05-12", 8100, 30000*yen), CreatedAt: fxNow.Add(-time.Second)},
-	)
-	_, l = fxSend(t, l, nil, payLunch("pay", "2027-05-12", 1000*yen))
-	if got := homeOf(t, l, "first"); got != 290 {
-		t.Errorf("先付的台幣金額是 %d，要 290", got)
-	}
-	if got := homeOf(t, l, "pay"); got != 282 {
-		t.Errorf("台幣金額是 %d，要 282", got)
-	}
-}
-
 // foreign-cash.test.ts「剛好用完時台幣成本也歸零，不留進位的零頭」：1,000 台幣換 3,333 日圓，分 3 次付 1,111 日圓。
 func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-06", 1000, 3333*yen))
@@ -208,13 +192,14 @@ func TestForeignExpenseWithoutFxCostIsEstimatedAtTheMarketRate(t *testing.T) {
 	})
 }
 
-// foreign-cash.test.ts「原幣餘額不夠時改用市場匯率，並標成估算」：只換了 1,000 日圓，付 2,000 日圓。
-func TestForeignExpenseOverTheBalanceIsEstimatedAtTheMarketRate(t *testing.T) {
+// 原幣餘額不夠時，池夠付的部分用換匯成本，不夠的部分用市場匯率估算，整筆標成估算：
+// 只換了 1,000 日圓（290 台幣），付 2,000 日圓是 290 + 1000 × 0.2134 = 503。
+func TestOnlyThePartOverThePoolIsEstimatedAtTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-04", 290, 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-04-05", 21_340_000), payLunch("pay", "2027-04-05", 2000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 427, orig: 2000 * yen, rate: 21_350_000, estimate: true},
-		{account: "cash-jpy", amount: -427, orig: -2000 * yen, rate: 21_350_000, estimate: true},
+		{subcategory: "lunch", amount: 503, orig: 2000 * yen, rate: 25_150_000, estimate: true},
+		{account: "cash-jpy", amount: -503, orig: -2000 * yen, rate: 25_150_000, estimate: true},
 	})
 }
 

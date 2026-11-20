@@ -203,36 +203,33 @@ type FxPool struct {
 	Cost    int64
 }
 
-// FxCost 是幣別 currency 在 date 當天結束時的池。早於外幣帳戶開帳日的分錄不算（和重放相同）。
-// 這個幣別的交易不完整時回傳 *MissingError。
+// FxCost 是幣別 currency 在 date 當天結束時的池：重放這個幣別到那天為止的交易（ADR-0011）。
+// 池的原幣餘額和台幣成本都不是負數：這個幣別所有帳戶的原幣餘額加總是負數時，池是 0，負的部分是未補足。
+// 早於外幣帳戶開帳日的交易不算，待補算的外幣收入還沒進池。這個幣別的交易不完整時回傳 *MissingError。
 func (l Ledger) FxCost(currency, date string) (FxPool, error) {
 	if !l.currencies[currency] {
 		return FxPool{}, &MissingError{Items: []MissingItem{{Kind: MissingCurrency, ID: currency}}}
 	}
-	currencyOf := l.currencyOf()
-	var pool FxPool
+	accounts := accountsByID(l.settings)
+	entries := map[string]Entry{}
+	var txs []replayTx
 	for _, t := range l.live() {
-		if t.Date > date {
+		e, err := Decode(t)
+		if err != nil {
+			return FxPool{}, err
+		}
+		entries[t.ID] = e
+		if t.Date > date || !slices.ContainsFunc(accountsOf(e), func(id string) bool { return accounts[id].Currency == currency }) {
 			continue
 		}
-		for _, p := range t.Postings {
-			if p.PaymentAccountID == nil || currencyOf[*p.PaymentAccountID] != currency || t.Date < l.openingDate(*p.PaymentAccountID) {
-				continue
-			}
-			pool.Balance += sideOf(p.OrigAmount, p.Amount)
-			pool.Cost += p.Amount
-		}
+		txs = append(txs, replayTx{row: t.TransactionRow, entry: e, rate: marketRateOf(t)})
 	}
-	return pool, nil
-}
-
-// currencyOf 是付款帳戶 id → 幣別。
-func (l Ledger) currencyOf() map[string]string {
-	out := map[string]string{}
-	for _, a := range l.settings.PaymentAccounts {
-		out[a.ID] = a.Currency
+	_, state, err := walk(txs, l.settings, Rates{}, openingsOf(entries), nil)
+	if err != nil {
+		return FxPool{}, err
 	}
-	return out
+	p := state.poolOf(currency)
+	return FxPool{Balance: p.balance, Cost: p.cost}, nil
 }
 
 // live 是帳本中沒有刪除的交易，依 id 排序：結果不依 map 的順序。
