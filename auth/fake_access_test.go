@@ -267,7 +267,7 @@ func (b *browser) visit() string {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusFound {
 		b.t.Fatalf("authorize 回 %d", res.StatusCode)
 	}
@@ -292,7 +292,7 @@ func ping(t *testing.T, c *auth.Client, f *fakeAccess) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	return res.StatusCode, nil
 }
 
@@ -330,7 +330,7 @@ func tokenDown(f *fakeAccess) http.Handler {
 	next := f.srv.Config.Handler
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
-			http.Error(w, "unavailable", 503)
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		next.ServeHTTP(w, r)
