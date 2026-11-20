@@ -23,10 +23,13 @@ When upstream falls short, work around it in the project's code first. If you ca
 
 ## Project patterns
 
-One line per pattern. Detail goes in the Go doc comment; screen components go in `DESIGN.md` (a later ticket of #231 creates it).
+One line per pattern. Detail goes in the Go doc comment; screen components go in `DESIGN.md`.
 
-- Layout: `app/ios/` is the iPhone app (`package main`, `mygo.json`, `resources/`, `icons/`). Shared packages must not import it (#231 C).
-- Build-time values: the build number and the Worker URL reach `package main` through `MYGO_LDFLAGS` (`-X main.buildNumber=…`, `-X main.workerURL=…`). MyGO has no API for `CFBundleVersion`; `mygo.App.Version()` returns `CFBundleShortVersionString`.
+- Layout: `app/ios/` is the iPhone app (`package main`, `mygo.json`, `resources/`, `icons/`): `layout.go` draws, `actions.go` runs background work. The shared packages are `auth/` (login package) and `screen/` (screen state); they import neither `app/` nor MyGO, checked by `screen/imports_test.go` (#231 C).
+- State: `screen.App` changes only on the main thread. Network work runs in a goroutine and hands its result back through `Window.Update` (`app.background`).
+- URLs: `OnOpenURL` is registered before `Run`, buffers URLs that arrive before the window, and dispatches by host (`oauth` → `auth.Client.HandleCallback`).
+- Secrets: `mygo.Secrets` is read only after `WhenReady`; `app/ios/actions.go` maps `mygo.ErrSecretNotFound` to `auth.ErrNoSecret`.
+- Build-time values: the build number, the Worker URL and the URL scheme reach `package main` through `MYGO_LDFLAGS` (`-X main.buildNumber=…`, `-X main.workerURL=…`, `-X main.urlScheme=…`). MyGO has no API for `CFBundleVersion`; `mygo.App.Version()` returns `CFBundleShortVersionString`.
 - Version numbers: SideStore 0.6.4 offers an update only when `major.minor.patch` grows; it ignores the build number (`InstalledApp.hasUpdate`; #232 saw no update from `0.1.0` build 1 to `0.1.0` build 2). So 「測試」 builds as `<major>.<minor>.<run number>` from `mygo.json`'s `version`, and 「正式」 tags must raise the version.
 - Never hard-code the bundle ID: SideStore appends `.` and the team ID (for Keychain and App Group names too).
 - `mygo.json` `name` is ASCII; the Chinese home-screen name lives in `resources/zh-Hant.lproj/InfoPlist.strings` (#229). CI rewrites both per app in `.github/workflows/ios.yml` (step 「寫入 APP 的設定」).
