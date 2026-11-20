@@ -25,6 +25,9 @@ Before writing a test: the seams (Go rules package, new Worker API, and the old 
 ### UI design
 Before changing any screen under `web/`: the "ledger paper" (帳本紙) design system, the 402×874 browser check, and when the design system or the audit needs updating. See `docs/agents/ui-changes.md`.
 
+### MyGO
+Before writing iPhone or Windows app code, using a MyGO API for the first time, or upgrading MyGO: where to read MyGO, the project's patterns, the known deviations and the local patch. See `docs/agents/mygo.md`. The user's iPhone guide is `docs/iphone.md`.
+
 ### Production checks
 Before changing sign-in, the service worker, the API client, or the iPhone home-screen layout: what the local preview cannot show and how to check it after deploying. See `docs/agents/production-checks.md`.
 
