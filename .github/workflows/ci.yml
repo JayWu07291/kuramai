@@ -41,12 +41,12 @@ jobs:
           node-version: 24
           cache: pnpm
       # Go 的版本讀 go.mod。快取只放 go vet、go test、go build 的編譯結果，同一個 PR 再推時讀得到。
-      # 根目錄的 module 沒有依賴、沒有 go.sum，所以快取依 go.mod。
+      # 根目錄的 module 依賴 MyGO（#232），快取依 go.sum。
       - uses: actions/setup-go@v5
         if: steps.code.outputs.run == 'true'
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.mod
+          cache-dependency-path: go.sum
       # golangci-lint 下載官方執行檔，不用 go tool 從原始碼編譯：快取只有同一個 PR 讀得到，
       # 每個新 PR 都要重新編譯，佔掉約 2 分鐘。版本從 tools/go.mod 讀，和本機的 go tool 是同一版。
       - name: 下載 golangci-lint
