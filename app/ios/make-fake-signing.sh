@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 假簽章（#229 的做法 1）：產生自簽的程式碼簽章憑證和假的 provisioning profile，讓上游 MyGO 的
 # `mygo build -platform ios` 照常簽章。之後由 SideStore 用免費 Apple ID 重新簽章。
-# APP 加入需要 entitlement 的插件時，profile 的 Entitlements 要加上同一個鍵：
+# APP 加入需要 entitlement 的插件時，profile 的 Entitlements 必須加上同一個鍵：
 # 上游的 signingEntitlements 會檢查。
 #
 # 用法：make-fake-signing.sh <輸出資料夾>
