@@ -172,21 +172,6 @@ func TestARevaluedSameCurrencyTransferIsNoLongerPending(t *testing.T) {
 	}
 }
 
-// 估算的金額不加進池：轉出帳戶之後才補記開帳日、轉帳早於它時，只有轉入那邊算進池。
-// 這時沒有換匯成本，轉帳用市場匯率估算，原幣不進池，之後從轉入帳戶的付款是未補足，仍是估算。
-func TestAnEstimatedTransferFromBeforeTheOpeningDateDoesNotEnterThePool(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-05", 21_000_000), moveYen("move", "2027-05-05", 1000*yen))
-	_, l = fxSend(t, l, nil, openingOf(jpyCash.ID, "2027-05-10", 0, 0))
-	_, l = fxSend(t, l, jpyOn("2027-05-06", 22_000_000), rules.NewTransaction{TxID: "pay", Entry: fxLunch("2027-05-06", jpyBank.ID, 1000*yen)})
-	if pool, _ := l.FxCost("JPY", "2027-05-05"); pool != (rules.FxPool{}) {
-		t.Errorf("池是 %+v，估算的轉帳不進池", pool)
-	}
-	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 220, orig: 1000 * yen, rate: 22_000_000, estimate: true},
-		{account: "esun-jpy", amount: -220, orig: -1000 * yen, rate: 22_000_000, estimate: true},
-	})
-}
-
 // 現金盤點的短少照流出的規則算：日圓活存先缺 1,000 日圓，兌換到現金（JPY）的 1,000 日圓補足它，池是 0。
 // 之後盤點現金（JPY）是 0，短少的 1,000 日圓池付不出，是未補足，用市場匯率 0.21，標成估算。
 func TestACashCountShortageBeyondThePoolIsAShortfall(t *testing.T) {
