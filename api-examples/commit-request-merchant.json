@@ -32,7 +32,8 @@
           "paymentMethod": "card",
           "amount": 800,
           "currency": "TWD",
-          "homeAmount": 0
+          "homeAmount": 0,
+          "marketRate": null
         },
         "pending_fill": false
       }

@@ -32,7 +32,8 @@
           "paymentMethod": "cash",
           "amount": 100,
           "currency": "TWD",
-          "homeAmount": 0
+          "homeAmount": 0,
+          "marketRate": null
         },
         "pending_fill": false
       },
@@ -52,7 +53,8 @@
           "kind": "cash_count",
           "date": "2026-11-11",
           "paymentAccountId": "cash",
-          "actualAmount": 900
+          "actualAmount": 900,
+          "marketRate": null
         },
         "pending_fill": false
       }

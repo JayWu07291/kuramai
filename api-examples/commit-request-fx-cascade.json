@@ -30,7 +30,8 @@
           "fromAccountId": "esun",
           "toAccountId": "cash-jpy",
           "amount": 14500,
-          "toAmount": 5000000
+          "toAmount": 5000000,
+          "marketRate": null
         },
         "pending_fill": false
       },
@@ -57,7 +58,8 @@
           "paymentMethod": "cash",
           "amount": 100000,
           "currency": "JPY",
-          "homeAmount": 0
+          "homeAmount": 0,
+          "marketRate": 21340000
         },
         "pending_fill": false
       }
