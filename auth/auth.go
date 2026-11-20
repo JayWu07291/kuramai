@@ -59,7 +59,7 @@ type Config struct {
 // 存在 Secrets 的 2 個 key。
 const (
 	sessionKey = "auth-session"
-	// pendingKey 存進行中的登入。存在 Secrets 而不是記憶體：使用者在 Safari 登入時，iOS 可能結束 APP。
+	// pendingKey 存進行中的登入。存在 Secrets 而不是記憶體：使用者在瀏覽器登入時，iOS 可能結束 APP。
 	pendingKey = "auth-pending"
 )
 
