@@ -45,8 +45,8 @@ jobs:
       PUBLIC_URL: https://pub-8ba43eb309f84ae8b75adc02b8998272.r2.dev
       R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -94,7 +94,7 @@ jobs:
               echo "APP_ICON=icons/test.png"
               echo "WORKER_URL=https://kuramai-test.azabu-mai.workers.dev"
               echo "R2_PREFIX=ios/test"
-              echo "APP_DESCRIPTION=記帳 APP 的測試版，連測試環境。分支：$REF_NAME。"
+              echo "APP_DESCRIPTION=記帳 APP 的測試版，連測試環境。分支：${REF_NAME}。"
             } >> "$GITHUB_ENV"
           fi
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
@@ -165,7 +165,7 @@ jobs:
           plutil -p "$plist"
           check() {
             actual=$(plutil -extract "$1" raw -o - "$plist")
-            if [ "$actual" != "$2" ]; then echo "$1 是 $actual，應該是 $2"; exit 1; fi
+            if [ "$actual" != "$2" ]; then echo "$1 是 ${actual}，應該是 $2"; exit 1; fi
           }
           check CFBundleIdentifier "$APP_IDENTIFIER"
           check CFBundleShortVersionString "$APP_VERSION"
@@ -173,7 +173,7 @@ jobs:
           check CFBundleURLTypes.0.CFBundleURLSchemes.0 "$APP_SCHEME"
           strings="$app/zh-Hant.lproj/InfoPlist.strings"
           display=$(plutil -extract CFBundleDisplayName raw -o - "$strings")
-          if [ "$display" != "$APP_DISPLAY_NAME" ]; then echo "主畫面的名稱是 $display，應該是 $APP_DISPLAY_NAME"; exit 1; fi
+          if [ "$display" != "$APP_DISPLAY_NAME" ]; then echo "主畫面的名稱是 ${display}，應該是 $APP_DISPLAY_NAME"; exit 1; fi
           echo "IPA=$ipa" >> "$GITHUB_ENV"
 
       - name: 上傳到 R2，更新 SideStore source
@@ -227,7 +227,7 @@ jobs:
           put ios/source.json "$new" application/json "no-cache"
 
           {
-            echo "### $APP_DISPLAY_NAME $APP_VERSION（build $BUILD_NUMBER）"
+            echo "### $APP_DISPLAY_NAME ${APP_VERSION}（build ${BUILD_NUMBER}）"
             echo
             echo "- 分支或 tag：\`${GITHUB_REF_NAME}\`"
             echo "- .ipa：$PUBLIC_URL/$ipa_key"
