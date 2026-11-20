@@ -1,0 +1,14 @@
+{
+  "name": "kuramai test",
+  "slug": "kuramai-test",
+  "identifier": "io.github.jaywu07291.kuramai.test",
+  "version": "0.1.0",
+  "icon": "icons/test.png",
+  "urlSchemes": ["kuramai-test"],
+  "ios": {
+    "buildNumber": "0",
+    "infoPlist": {
+      "CFBundleLocalizations": ["en", "zh-Hant"]
+    }
+  }
+}

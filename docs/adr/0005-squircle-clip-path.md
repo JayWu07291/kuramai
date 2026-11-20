@@ -1,5 +1,7 @@
 # 平滑圓角用 figma-squircle 算路徑、clip-path 裁切
 
+> **被 [ADR-0014](0014-mygo-native-apps-upstream-sidestore.md) 取代**：iPhone 和 Windows 改用 MyGO 原生 APP。這份 ADR 只適用於 PWA，改版上線時和 PWA 一起刪除。
+
 使用者希望介面的圓角和 iOS 一樣平滑（squircle），而且主要在 iPhone 上用。CSS 已經有標準寫法 `corner-shape: squircle`，Chrome 和 Edge 從 139 版開始支援；但 iOS 上所有瀏覽器都用 WebKit，WebKit 目前只在 Safari Technology Preview 有實驗性支援，正式版還不支援，也沒有公布時程。因此決定用 `figma-squircle` 依元素的實際尺寸算出平滑路徑（平滑度 0.6，接近 iOS），再用 `clip-path: path()` 裁切，iPhone 上現在就看得到平滑圓角。
 
 ## Considered Options
