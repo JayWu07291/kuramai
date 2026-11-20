@@ -18,9 +18,10 @@ import (
 
 // fxPool 是重放中一個幣別的池，和還沒補足的流出（依重放的順序，最早的在前）。
 // 池的原幣餘額大於 0 時沒有未補足：未補足只在池用完時產生，之後的流入來源先補足它，剩下的才加進池。
+// waiting 是等流入補足的同幣別轉帳（outflow.waits）。
 type fxPool struct {
 	fxState
-	shortfalls []*outflow
+	shortfalls, waiting []*outflow
 }
 
 // walkState 是重放走到某筆交易時的狀態。
@@ -63,17 +64,28 @@ func (s *walkState) poolOf(currency string) *fxPool {
 //   - 流出：池付掉夠付的部分；未補足排進佇列，不加進池。
 //   - 流入來源：先補足最早的未補足，被補足的部分的台幣金額依原幣分攤這筆流入的台幣金額，剩下的加進池。
 //     最後一部分拿剩下的台幣金額：流入的台幣金額 = 補足的部分 + 加進池的部分。
+//   - 等流入補足的同幣別轉帳：不進出池。下一筆流入來源用它的匯率（台幣金額 ÷ 原幣）改寫轉帳，不消耗它的原幣。
 func (s *walkState) flow() {
 	if o := s.out; o != nil {
 		p := s.poolOf(o.currency)
-		p.balance -= o.covered
-		p.cost -= o.paid
-		if o.short > 0 {
-			p.shortfalls = append(p.shortfalls, o)
+		switch {
+		case o.waits:
+			p.waiting = append(p.waiting, o)
+		default:
+			p.balance -= o.covered
+			p.cost -= o.paid
+			if o.short > 0 {
+				p.shortfalls = append(p.shortfalls, o)
+			}
 		}
 	}
 	if in := s.in; in != nil {
 		p := s.poolOf(in.currency)
+		for _, w := range p.waiting {
+			w.filled = int64(mulDivRound(uint64(w.short), uint64(in.home), uint64(in.orig)))
+			w.short = 0
+		}
+		p.waiting = nil
 		orig, home := in.orig, in.home
 		for len(p.shortfalls) > 0 && orig > 0 {
 			o := p.shortfalls[0]
@@ -195,6 +207,21 @@ func (u usable) moved(currency string, orig int64) fxValue {
 		return v
 	}
 	return fxValue{estimate: true}
+}
+
+// await 是兩邊都算進池、池沒有原幣餘額時的同幣別轉帳 orig（正數）：用市場匯率估算，等下一筆流入來源改寫（outflow.waits）。
+// postings 是 [轉入, 轉出]。
+func (u usable) await(currency string, orig int64, postings []PostingRow) []PostingRow {
+	o := &outflow{currency: currency, orig: orig, short: orig, set: pair(1), waits: true}
+	var rate *int64
+	if r, ok := u.market(); ok {
+		rate = &r
+	}
+	o.set(postings, o.value(rate))
+	if u.state != nil {
+		u.state.out = o
+	}
+	return postings
 }
 
 // atRate 是原幣 orig（帶正負號）依市場匯率 rate 的台幣金額 round(|原幣| × 匯率 ÷ 10^10) 和它的 fx_rate，不標成估算。
