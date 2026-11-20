@@ -10,8 +10,10 @@ import (
 )
 
 // 外幣的送出範例（api-examples/commit-request-fx*.json），接縫 2 依序送出：
-//  1. commit-request-fx.json：新增付款帳戶現金（JPY），用它付 1,000 日圓的拉麵。還沒有換匯成本，依市場匯率 0.2134 估算成 213。
-//  2. commit-request-fx-cascade.json：補記一筆更早的兌換，玉山 14,500 台幣換 50,000 日圓。拉麵成為連帶交易，改依換匯成本 0.29 算成 290。
+//  1. commit-request-fx.json：新增付款帳戶現金（JPY），用它付 1,000 日圓的拉麵。池是空的，1,000 日圓全部是未補足，
+//     依市場匯率 0.2134 估算成 213（ADR-0011）。
+//  2. commit-request-fx-cascade.json：補記一筆更早的兌換，玉山 14,500 台幣換 50,000 日圓。兌換排在拉麵之前，拉麵不再是未補足，
+//     成為連帶交易，改依換匯成本 0.29 算成 290。
 const (
 	fxRamenID    = "3c7e9a51-8d2f-4b6a-9e1c-5f0a2d4b8c63"
 	fxExchangeID = "7f1b4d92-6a3e-4c8f-b5d0-2e9a8c1f6b47"
