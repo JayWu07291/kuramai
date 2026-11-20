@@ -83,7 +83,10 @@ jobs:
               echo "APP_DESCRIPTION=記帳 APP。"
             } >> "$GITHUB_ENV"
           else
-            version=$(jq -r .version mygo.json)
+            # SideStore 0.6.4 只比較版本號的「主.次.修訂」，不看 build 號
+            # （InstalledApp.hasUpdate）。所以「測試」的修訂號也用 run number，每次建置都是新版。
+            base=$(jq -r .version mygo.json)
+            version="${base%.*}.${RUN_NUMBER}"
             {
               echo "CHANNEL=test"
               echo "APP_IDENTIFIER=io.github.jaywu07291.kuramai.test"
@@ -207,7 +210,7 @@ jobs:
             *) echo "讀 source.json 收到 $status"; exit 1 ;;
           esac
 
-          # SideStore 用 version 加 buildVersion 判斷有沒有更新（SideStore 0.6.4 的 InstalledApp.matches）。
+          # SideStore 0.6.4 用 version 判斷有沒有更新（見「決定『正式』或『測試』」）。buildVersion 是 build 號。
           # 每個 APP 只留最新的 1 個版本。
           app_json=$(jq -n \
             --arg name "$APP_DISPLAY_NAME" --arg id "$APP_IDENTIFIER" --arg desc "$APP_DESCRIPTION" \
