@@ -99,7 +99,7 @@ func TestRejectedWorkerReadShowsLoginRequired(t *testing.T) {
 	if !tt.HasText("需要重新登入") {
 		t.Errorf("texts %q", tt.Texts())
 	}
-	if _, ok := tt.Find("用 Safari 登入"); !ok {
+	if _, ok := tt.Find("用瀏覽器登入"); !ok {
 		t.Error("沒有登入的按鈕")
 	}
 }
@@ -107,7 +107,7 @@ func TestRejectedWorkerReadShowsLoginRequired(t *testing.T) {
 func TestFirstLaunchShowsLoginWithoutLoginRequired(t *testing.T) {
 	a := &app{state: screen.New(false)}
 	tt := ui.NewTester(a.view, 402, 874)
-	if _, ok := tt.Find("用 Safari 登入"); !ok {
+	if _, ok := tt.Find("用瀏覽器登入"); !ok {
 		t.Errorf("沒有登入的按鈕：texts %q", tt.Texts())
 	}
 	if tt.HasText("需要重新登入") {
