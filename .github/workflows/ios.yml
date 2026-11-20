@@ -1,0 +1,235 @@
+# iPhone APP 的建置和發布（#144、#229、#230、#232）。
+#
+# - 「測試」：Agent 對分支手動觸發，只在 PR 需要實機檢查時：
+#     gh workflow run ios.yml --ref <分支>
+#   最後建置的分支生效。
+# - 「正式」：推送 ios-v<版本> tag。推送前必須先問使用者。
+#
+# 產物放在 R2 公開 bucket apps-bucket：「測試」在 ios/test/，「正式」在 ios/prod/，
+# 2 個 APP 共用 1 個 SideStore source（ios/source.json）。見 docs/agents/cloudflare-cli.md 的 R2。
+# macOS 額度每月約 193 分鐘，1 次約 1 分鐘。用完時的做法見 docs/agents/workflow.md。
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["ios-v*"]
+    # 暫時（#232）：workflow_dispatch 只能啟動 main 上已有的 workflow。
+    # 這個 PR 合併前用 push 建置，合併前刪除這 2 段。
+    branches: [feat/232-mygo-test-app]
+    paths:
+      - .github/workflows/ios.yml
+      - app/**
+      - go.mod
+      - go.sum
+
+permissions:
+  contents: read
+
+# source.json 是讀出、改寫、再上傳，所以 2 個建置不能同時發布。
+concurrency:
+  group: ios-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        # 明寫 shell: bash 才有 pipefail（#229）：mygo build | tee 失敗時 step 也要失敗。
+        shell: bash
+        working-directory: app/ios
+    env:
+      BUCKET: apps-bucket
+      PUBLIC_URL: https://pub-redacted.r2.dev
+      R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: 環境
+        run: |
+          sw_vers
+          xcodebuild -version
+          go version
+          go list -m github.com/egoist/mygo
+
+      # 「正式」和「測試」的差別全在這裡（#231 N 節的表）。之後的 step 只讀這些環境變數。
+      - name: 決定「正式」或「測試」
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            version=${REF_NAME#ios-v}
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "tag 必須是 ios-v<主>.<次>.<修訂>，收到 $REF_NAME"; exit 1
+            fi
+            {
+              echo "CHANNEL=prod"
+              echo "APP_IDENTIFIER=io.github.jaywu07291.kuramai"
+              echo "APP_NAME=Kuramai"
+              echo "APP_SLUG=kuramai"
+              echo "APP_DISPLAY_NAME=Kuramai"
+              echo "APP_SCHEME=kuramai"
+              echo "APP_ICON=icons/prod.png"
+              echo "WORKER_URL=https://kuramai.example.workers.dev"
+              echo "R2_PREFIX=ios/prod"
+              echo "APP_DESCRIPTION=記帳 APP。"
+            } >> "$GITHUB_ENV"
+          else
+            version=$(jq -r .version mygo.json)
+            {
+              echo "CHANNEL=test"
+              echo "APP_IDENTIFIER=io.github.jaywu07291.kuramai.test"
+              echo "APP_NAME=kuramai test"
+              echo "APP_SLUG=kuramai-test"
+              echo "APP_DISPLAY_NAME=Kuramai 測試"
+              echo "APP_SCHEME=kuramai-test"
+              echo "APP_ICON=icons/test.png"
+              echo "WORKER_URL=https://kuramai-test.example.workers.dev"
+              echo "R2_PREFIX=ios/test"
+              echo "APP_DESCRIPTION=記帳 APP 的測試版，連測試環境。分支：$REF_NAME。"
+            } >> "$GITHUB_ENV"
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$RUN_NUMBER" >> "$GITHUB_ENV"
+
+      # mygo.json 的 name 必須是 ASCII：SideStore 拿它當 App ID 的名稱（#229）。
+      # 中文名稱放在 zh-Hant.lproj。build 號和 Worker 網址用 -X 寫進 main。
+      - name: 寫入 APP 的設定
+        run: |
+          jq --arg name "$APP_NAME" --arg slug "$APP_SLUG" --arg id "$APP_IDENTIFIER" \
+             --arg version "$APP_VERSION" --arg icon "$APP_ICON" --arg scheme "$APP_SCHEME" \
+             --arg build "$BUILD_NUMBER" \
+             '.name = $name | .slug = $slug | .identifier = $id | .version = $version
+              | .icon = $icon | .urlSchemes = [$scheme] | .ios.buildNumber = $build' \
+             mygo.json > mygo.json.new
+          mv mygo.json.new mygo.json
+          printf '"CFBundleDisplayName" = "%s";\n"CFBundleName" = "%s";\n' "$APP_DISPLAY_NAME" "$APP_DISPLAY_NAME" \
+            > resources/zh-Hant.lproj/InfoPlist.strings
+          echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.workerURL=$WORKER_URL" >> "$GITHUB_ENV"
+          cat mygo.json resources/zh-Hant.lproj/InfoPlist.strings
+
+      # 本機 patch（#230，docs/agents/mygo.md 的 Local patch）：複製上游模組，套用 patch，
+      # replace 只在 runner 上，不提交。go test 不依賴 patch，patch 自己的測試只在這裡執行。
+      - name: 套用本機 patch
+        run: |
+          go mod download github.com/egoist/mygo
+          src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)
+          dst="$RUNNER_TEMP/mygo"
+          cp -R "$src" "$dst"
+          chmod -R u+w "$dst"
+          patch -d "$dst" -p1 < ../mygo-fixes.patch
+          go mod edit -replace "github.com/egoist/mygo=$dst"
+          (cd "$dst" && go test ./ui -run 'Touch|Fling|Pan')
+
+      # 假簽章（#229 的做法 1）。之後由 SideStore 用免費 Apple ID 重新簽章。
+      - name: 假 profile 加自簽憑證
+        run: |
+          work="$RUNNER_TEMP/fake"
+          keychain_password=$(openssl rand -hex 12)
+          P12_PASSWORD="$keychain_password" bash make-fake-signing.sh "$work" | tee "$RUNNER_TEMP/fake.txt"
+          uuid=$(sed -n 's/^uuid=//p' "$RUNNER_TEMP/fake.txt")
+
+          keychain="$RUNNER_TEMP/fake.keychain-db"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$work/identity.p12" -k "$keychain" -P "$keychain_password" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$work/cert.pem"
+          security find-identity -v -p codesigning
+
+          dir="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$dir"
+          cp "$work/fake.mobileprovision" "$dir/$uuid.mobileprovision"
+
+      - name: 建置
+        run: go tool mygo build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: 檢查 .ipa
+        run: |
+          ipa="dist/ios-arm64/$APP_SLUG-$APP_VERSION.ipa"
+          unpacked="$RUNNER_TEMP/ipa"
+          unzip -q "$ipa" -d "$unpacked"
+          app=$(ls -d "$unpacked"/Payload/*.app)
+          plist="$app/Info.plist"
+          plutil -p "$plist"
+          check() {
+            actual=$(plutil -extract "$1" raw -o - "$plist")
+            if [ "$actual" != "$2" ]; then echo "$1 是 $actual，應該是 $2"; exit 1; fi
+          }
+          check CFBundleIdentifier "$APP_IDENTIFIER"
+          check CFBundleShortVersionString "$APP_VERSION"
+          check CFBundleVersion "$BUILD_NUMBER"
+          check CFBundleURLTypes.0.CFBundleURLSchemes.0 "$APP_SCHEME"
+          strings="$app/zh-Hant.lproj/InfoPlist.strings"
+          display=$(plutil -extract CFBundleDisplayName raw -o - "$strings")
+          if [ "$display" != "$APP_DISPLAY_NAME" ]; then echo "主畫面的名稱是 $display，應該是 $APP_DISPLAY_NAME"; exit 1; fi
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      - name: 上傳到 R2，更新 SideStore source
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$ACCOUNT_ID" ]; then
+            echo "缺少 secret R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY 或 variable CLOUDFLARE_ACCOUNT_ID（docs/agents/cloudflare-cli.md 的 R2）"
+            exit 1
+          fi
+          # R2 的 S3 API。curl 自己簽 SigV4，不需要另外裝工具。
+          put() { # <key> <file> <content-type> <cache-control>
+            curl -sSf --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
+              -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" -H "Content-Type: $3" -H "Cache-Control: $4" \
+              -T "$2" "$R2_ENDPOINT/$BUCKET/$1" -o /dev/null
+          }
+
+          # 每個 build 一個檔名，SideStore 和快取不會拿到舊檔。
+          ipa_key="$R2_PREFIX/$APP_SLUG-$APP_VERSION-$BUILD_NUMBER.ipa"
+          icon_key="$R2_PREFIX/icon.png"
+          put "$ipa_key" "$IPA" application/octet-stream "public, max-age=31536000, immutable"
+          put "$icon_key" "$APP_ICON" image/png "no-cache"
+
+          old="$RUNNER_TEMP/source-old.json"
+          status=$(curl -sS -o "$old" -w '%{http_code}' -H "Cache-Control: no-cache" "$PUBLIC_URL/ios/source.json")
+          case "$status" in
+            200) ;;
+            404) echo '{"apps":[]}' > "$old" ;;
+            *) echo "讀 source.json 收到 $status"; exit 1 ;;
+          esac
+
+          # SideStore 用 version 加 buildVersion 判斷有沒有更新（SideStore 0.6.4 的 InstalledApp.matches）。
+          # 每個 APP 只留最新的 1 個版本。
+          app_json=$(jq -n \
+            --arg name "$APP_DISPLAY_NAME" --arg id "$APP_IDENTIFIER" --arg desc "$APP_DESCRIPTION" \
+            --arg icon "$PUBLIC_URL/$icon_key" --arg version "$APP_VERSION" --arg build "$BUILD_NUMBER" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$PUBLIC_URL/$ipa_key" \
+            --argjson size "$(stat -f%z "$IPA")" --arg sha "$(shasum -a 256 "$IPA" | cut -d' ' -f1)" \
+            '{name: $name, bundleIdentifier: $id, developerName: "JayWu07291", localizedDescription: $desc,
+              iconURL: $icon,
+              versions: [{version: $version, buildVersion: $build, date: $date, downloadURL: $url,
+                          size: $size, sha256: $sha, minOSVersion: "17.0"}]}')
+          new="$RUNNER_TEMP/source.json"
+          jq --arg id "$APP_IDENTIFIER" --argjson app "$app_json" --arg src "$PUBLIC_URL/ios/source.json" \
+            '{name: "Kuramai", identifier: "io.github.jaywu07291.kuramai.source", sourceURL: $src,
+              apps: ([.apps[] | select(.bundleIdentifier != $id)] + [$app] | sort_by(.bundleIdentifier)),
+              news: []}' "$old" > "$new"
+          cat "$new"
+          put ios/source.json "$new" application/json "no-cache"
+
+          {
+            echo "### $APP_DISPLAY_NAME $APP_VERSION（build $BUILD_NUMBER）"
+            echo
+            echo "- 分支或 tag：\`${GITHUB_REF_NAME}\`"
+            echo "- .ipa：$PUBLIC_URL/$ipa_key"
+            echo "- SideStore source：$PUBLIC_URL/ios/source.json"
+          } >> "$GITHUB_STEP_SUMMARY"
