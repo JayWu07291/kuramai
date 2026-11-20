@@ -117,8 +117,11 @@ type built struct {
 	method   *PaymentMethod
 	postings []PostingRow
 	snapshot snapshot
-	// input 是交易列的輸入 JSON（見 input.go）。
+	// input 是交易列的輸入 JSON（見 input.go），含市場匯率 rate。
 	input json.RawMessage
+	rate  *int64
+	// needsRate：金額需要交易日的市場匯率（估算）。pending：需要、但輸入裡沒有，是「待補算」。
+	needsRate, pending bool
 }
 
 func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
@@ -132,7 +135,7 @@ func (b built) row(txID, createdAt, updatedAt string) TransactionRow {
 		PaymentMethod: b.method,
 		ActualAmount:  b.actual,
 		Input:         b.input,
-		PendingFill:   pendingOf(b.postings),
+		PendingFill:   b.pending,
 		CreatedAt:     createdAt,
 		UpdatedAt:     updatedAt,
 	}
@@ -149,15 +152,36 @@ func (b built) postingsOf(txID string) []PostingRow {
 
 // build 檢查交易內容合不合規則，並算出結果。不合規則時回傳 *InputError。
 // u.kept 是修改時交易原本記在上面的付款帳戶和子類別：它們封存了也可以留著，封存的帳戶和子類別上的舊交易才改得了。新增時是 nil。
-// 任何一部分待補算時，整筆的 fx_rate 是 null。
+// u.rate 是這筆交易的市場匯率，寫進輸入。待補算時，整筆的 fx_rate 是 null。
 func build(e Entry, u usable) (built, error) {
+	use := &rateUse{}
+	u.use = use
 	b, err := buildEntry(e, u)
-	if err == nil && pendingOf(b.postings) {
+	if err != nil {
+		return b, err
+	}
+	b.rate, b.input = u.rate, withMarketRate(b.input, u.rate)
+	b.needsRate, b.pending = use.needed, use.needed && u.rate == nil
+	if b.pending {
 		for i := range b.postings {
 			b.postings[i].FxRate = nil
 		}
 	}
-	return b, err
+	return b, nil
+}
+
+// rateUse 記編碼有沒有用到市場匯率。
+type rateUse struct{ needed bool }
+
+// market 是這筆交易的市場匯率，並記下金額需要它。沒有時回傳 false：台幣金額先記 0，交易是待補算。
+func (u usable) market() (int64, bool) {
+	if u.use != nil {
+		u.use.needed = true
+	}
+	if u.rate == nil {
+		return 0, false
+	}
+	return *u.rate, true
 }
 
 func buildEntry(e Entry, u usable) (built, error) {
@@ -193,12 +217,13 @@ func checkCommon(date string, amount int64) error {
 //     封存的主類別底下的子類別也算封存（GLOSSARY「封存」）。依狀態計算的金額先記 0，結果不用。
 //   - 重放（state 不是 nil）：只編碼，不檢查封存和開帳日。依換匯成本的金額和現金盤點的差額讀 state。
 //
-// Settings 是這個修改看到的設定：前面的修改套用後的。rates 是估算金額用的市場匯率。
+// Settings 是這個修改看到的設定：前面的修改套用後的。rate 是這筆交易的市場匯率（見 market_rate.go），nil 是沒有。
 // openings 是檢查現金盤點的盤點日用的開帳日（檢查時用）。
 type usable struct {
 	Settings
 	kept     map[string]bool
-	rates    Rates
+	rate     *int64
+	use      *rateUse
 	state    *walkState
 	openings func(accountID string) (string, bool)
 }
@@ -285,17 +310,17 @@ func atFxCost(currency string, postings []PostingRow) []PostingRow {
 }
 
 // atMarketRate 把一組台幣銀行帳戶上的外幣分錄（Amount 是帶正負號的原幣金額）改成估算金額（GLOSSARY「估算金額」）：
-// 兩邊都記原幣金額和交易日的市場匯率，標成估算。台幣金額依絕對值四捨五入，正負兩邊一樣大，加總為 0。
-// 沒有那一天的匯率時，台幣金額先記 0，匯率是 null，由估算金額的補算（FillEstimate）補上。
-func atMarketRate(currency, date string, postings []PostingRow, rates Rates) []PostingRow {
-	rate, ok := rates.Market[currency][date]
+// 兩邊都記原幣金額，標成估算，fx_rate 是台幣金額 ÷ 原幣。台幣金額依絕對值四捨五入，正負兩邊一樣大，加總為 0。
+// 沒有交易日的市場匯率時，台幣金額先記 0，fx_rate 是 null，由估算金額的補算（FillEstimate）補上。
+func atMarketRate(currency string, postings []PostingRow, u usable) []PostingRow {
+	rate, ok := u.market()
 	for i := range postings {
 		p := &postings[i]
 		orig := p.Amount
 		p.Amount, p.OrigCurrency, p.OrigAmount, p.IsEstimate = 0, &currency, &orig, true
 		if ok {
-			// 過渡做法：fx_rate 是市場匯率本身，見 valuedAt。
-			p.Amount, p.FxRate = mulDivSigned(orig, rate, estimateDivisor), &rate
+			p.Amount = mulDivSigned(orig, rate, estimateDivisor)
+			p.FxRate = rateOf(p.Amount, orig)
 		}
 	}
 	return postings
@@ -327,7 +352,7 @@ func buildExpense(e Expense, h usable) (built, error) {
 		h.counted(e.PaymentAccountID, e.Date)
 		postings = h.valuedPair(e.Currency, e.Date, postings, 1)
 	case ModeEstimate:
-		postings = atMarketRate(e.Currency, e.Date, postings, h.rates)
+		postings = atMarketRate(e.Currency, postings, h)
 	case ModePaid:
 		// GLOSSARY「電子支付」：照 App 顯示的實際台幣金額記，匯率 = 台幣 ÷ 原幣；只有子類別那邊記原幣金額。
 		postings = []PostingRow{
@@ -367,7 +392,7 @@ func buildIncome(e Income, h usable) (built, error) {
 		postings = h.valuedPair(e.Currency, e.Date, postings, 0)
 	case ModeEstimate:
 		// 外幣存進台幣銀行帳戶，例如退稅退到簽帳金融卡。
-		postings = atMarketRate(e.Currency, e.Date, postings, h.rates)
+		postings = atMarketRate(e.Currency, postings, h)
 	}
 	return built{
 		kind:     KindIncome,

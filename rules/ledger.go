@@ -3,6 +3,7 @@ package rules
 import (
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -262,9 +263,18 @@ func (l Ledger) openingOf(accountID string) (string, bool) {
 	return l.openingDate(accountID), true
 }
 
-// missing 收集組裝中缺少的幣別和帳戶：組裝走完能確定的部分後，一次回報這一輪的全部項目。
+// missing 收集組裝中缺少的幣別、帳戶和市場匯率：組裝走完能確定的部分後，一次回報這一輪的全部項目。
 type missing struct {
 	currencies, accounts map[string]bool
+	// rates 是缺少的市場匯率 → 是不是必要的。同一天既必要又可省略時是必要。
+	rates map[RateDay]bool
+}
+
+func (m *missing) rate(d RateDay, required bool) {
+	if m.rates == nil {
+		m.rates = map[RateDay]bool{}
+	}
+	m.rates[d] = m.rates[d] || required
 }
 
 func (m *missing) currency(c string) {
@@ -281,7 +291,7 @@ func (m *missing) account(id string) {
 	m.accounts[id] = true
 }
 
-// err 是收集到的項目：幣別在前、帳戶在後，各依代碼排序。沒有缺少時是 nil。
+// err 是收集到的項目：幣別、帳戶、市場匯率，各依代碼（市場匯率依幣別、再依交易日）排序。沒有缺少時是 nil。
 func (m *missing) err() error {
 	var items []MissingItem
 	for _, c := range slices.Sorted(maps.Keys(m.currencies)) {
@@ -289,6 +299,15 @@ func (m *missing) err() error {
 	}
 	for _, a := range slices.Sorted(maps.Keys(m.accounts)) {
 		items = append(items, MissingItem{Kind: MissingAccount, ID: a})
+	}
+	days := slices.SortedFunc(maps.Keys(m.rates), func(a, b RateDay) int {
+		if a.Currency != b.Currency {
+			return strings.Compare(a.Currency, b.Currency)
+		}
+		return strings.Compare(a.Date, b.Date)
+	})
+	for _, d := range days {
+		items = append(items, MissingItem{Kind: MissingMarketRate, ID: d.Currency, Date: d.Date, Required: m.rates[d]})
 	}
 	if len(items) == 0 {
 		return nil

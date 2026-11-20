@@ -6,9 +6,9 @@ import (
 	"slices"
 )
 
-// InputOf 是內容 e 存進交易列的輸入 JSON，給測試寫讀到的交易用。e 要是補過預設值的內容。
+// InputOf 是內容 e 存進交易列的輸入 JSON（市場匯率是 null），給測試寫讀到的交易用。e 要是補過預設值的內容。
 func InputOf(e Entry) json.RawMessage {
-	return encodeInput(e)
+	return withMarketRate(encodeInput(e), nil)
 }
 
 // Transaction 是記憶體帳本中 id 是 id 的交易，給測試檢查套用後的帳本用：對外的查詢只有帳上餘額和換匯成本。
