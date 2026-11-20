@@ -1,0 +1,4 @@
+/* 中文 iPhone 主畫面上的名稱。CI 依「正式」或「測試」改寫這個檔（.github/workflows/ios.yml）。 */
+/* mygo.json 的 name 必須是 ASCII：SideStore 拿它當 App ID 的名稱（#229）。 */
+"CFBundleDisplayName" = "Kuramai 測試";
+"CFBundleName" = "Kuramai 測試";

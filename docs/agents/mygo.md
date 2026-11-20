@@ -1,0 +1,68 @@
+# MyGO
+
+How to use MyGO in the iPhone and Windows apps. The rules come from #228 (8 rules), the local patch from #230, the build from #229. ADR-0014 records why the apps use upstream MyGO.
+
+## Sources
+
+- **Pinned source is the truth.** Read MyGO in the Go module cache at the version `go.mod` pins (`go list -m -f '{{.Dir}}' github.com/egoist/mygo`), and its `docs/`. For phones read `docs/mobile/`; for `ui` read `docs/ui/`, starting with `docs/ui/testing.md`.
+- The website and `llms.txt` only help find a page. Read the page in the module cache.
+- **Order of trust**: a device test beats the code, and the code beats the docs. When they disagree, add a Known deviation.
+- Upstream is `egoist/mygo`, release tags only, never a `main` pseudo-version and never a fork. The CLI is pinned with `tool github.com/egoist/mygo/cmd/mygo` in the same `go.mod`: run it as `go tool mygo`.
+
+## When to consult
+
+You must read the pinned source:
+
+- before using a MyGO API the apps do not use yet;
+- when MyGO behaves other than you expected;
+- in an issue that upgrades MyGO.
+
+Never write a MyGO API from memory.
+
+When upstream falls short, work around it in the project's code first. If you cannot, stop and ask the user. Do not fork MyGO. A fix that can only live inside MyGO goes in the local patch below, and only with the user's approval.
+
+## Project patterns
+
+One line per pattern. Detail goes in the Go doc comment; screen components go in `DESIGN.md` (a later ticket of #231 creates it).
+
+- Layout: `app/ios/` is the iPhone app (`package main`, `mygo.json`, `resources/`, `icons/`). Shared packages must not import it (#231 C).
+- Build-time values: the build number and the Worker URL reach `package main` through `MYGO_LDFLAGS` (`-X main.buildNumber=…`, `-X main.workerURL=…`). MyGO has no API for `CFBundleVersion`; `mygo.App.Version()` returns `CFBundleShortVersionString`.
+- Version numbers: SideStore 0.6.4 offers an update only when `major.minor.patch` grows; it ignores the build number (`InstalledApp.hasUpdate`; #232 saw no update from `0.1.0` build 1 to `0.1.0` build 2). So 「測試」 builds as `<major>.<minor>.<run number>` from `mygo.json`'s `version`, and 「正式」 tags must raise the version.
+- Never hard-code the bundle ID: SideStore appends `.` and the team ID (for Keychain and App Group names too).
+- `mygo.json` `name` is ASCII; the Chinese home-screen name lives in `resources/zh-Hant.lproj/InfoPlist.strings` (#229). CI rewrites both per app in `.github/workflows/ios.yml` (step 「寫入 APP 的設定」).
+- Screen behaviour is tested with `ui.NewTester` in `go test` (seam rules in `docs/agents/testing.md`). These tests must not depend on the local patch: `go test ./...` runs on unpatched MyGO.
+- An app plugin that needs an entitlement needs the same key in the fake profile's `Entitlements` (`app/ios/make-fake-signing.sh`): upstream's `signingEntitlements` checks it.
+
+## Known deviations
+
+Only confirmed behaviour. Each entry has 4 fields.
+
+### 4c. A bottom input rises with the keyboard when an upper input takes focus
+
+| Field | |
+|---|---|
+| Expected and actual | Expected (#133): tapping an input at the top leaves a bottom-pinned input where it is. Actual: the bottom input rises above the keyboard; the tapped input stays put and visible. Upstream's safe area includes the keyboard, and the root lays content out inside the safe area (`ui/context.go`, `SafeArea`), so this is upstream's design. The user decided not to change it (#230). |
+| Where confirmed | MyGO `v0.10.0`, iPhone, iOS 27.0.1, 2026-11-20 (#230 build 3, again in builds 4 and 5). |
+| Workaround | None. |
+| How to recheck | In the 「測試」 app with a bottom-pinned input: keyboard down, tap the top input. Record whether the bottom input rises and whether the top one moves or is covered. |
+
+## Local patch
+
+`app/mygo-fixes.patch` fixes 2 upstream bugs of `v0.10.0`. It is build 5 of #230. Only the iOS build applies it (`.github/workflows/ios.yml`, step 「套用本機 patch」): copy the pinned module to `$RUNNER_TEMP`, `patch -p1`, `go mod edit -replace` on the runner, then `go test ./ui -run 'Touch|Fling|Pan'` in the patched copy. `go.mod` never commits the `replace`, and `pnpm check` runs on unpatched MyGO. Applying it to the Windows build is out of scope until the Windows spec.
+
+| Fix | Symptom | Cause | Files | On upgrade |
+|---|---|---|---|---|
+| Keyboard type | Tapping straight from one input to another keeps the old keyboard (text keyboard on a decimal input). | Go moves the focus and raises `show` in one `setTextInput`. Swift takes the `becomeFirstResponder()` branch, a no-op for the current first responder, and never reaches `reloadInputViews()`. | `internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift`: when already first responder and the traits or the input changed, call `reloadInputViews()` after `becomeFirstResponder()`. | No upstream issue or fix as of 2026-11-20. Keep it until upstream fixes it; check it still applies. |
+| Catching a fling | A second flick during a fling stops the scroll instead of continuing it. | `ui/touch.go` `PointerDown` stops the fling and sets `swallow`, which drops every later move of that finger. | `ui/touch.go`, `ui/touch_test.go`: upstream commit `76516b5` (issue #2003, PR #2005) verbatim. No acceleration on repeated flicks. | Delete this part when the new release contains `76516b5`. |
+
+On every MyGO upgrade (#228 rule 7):
+
+1. Read the release notes for breaking changes.
+2. Recheck each Known deviation; delete fixed ones with their workaround code.
+3. Check the patch still applies, and delete parts upstream fixed.
+4. Run the iOS build: the fake-signing build must still pass (#229).
+5. Ask the user to recheck on the 「測試」 app what only an iPhone shows.
+
+## Keeping this doc current
+
+A PR that changes a pattern, a workaround or the patch updates this doc in the same PR (#228 rule 8).

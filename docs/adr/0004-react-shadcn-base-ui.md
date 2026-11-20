@@ -1,5 +1,7 @@
 # PWA 用 React 和 shadcn/ui（Base UI 版），不自己刻 UI 組件
 
+> **被 [ADR-0014](0014-mygo-native-apps-upstream-sidestore.md) 取代**：iPhone 和 Windows 改用 MyGO 原生 APP。這份 ADR 只適用於 PWA，改版上線時和 PWA 一起刪除。
+
 規格原本選了 Preact，畫面也是手寫 CSS。這樣每張有畫面的 ticket 都要重新做按鈕、分頁、底部面板這些基本組件，而且大部分主流組件庫都是為 React 寫的，用在 Preact 上要靠 `preact/compat`，偶爾會出相容性問題。因此決定把 PWA 換成 React，並以 shadcn/ui 作為 UI 組件來源：底層用 Base UI，樣式用 Tailwind CSS，從記帳頁或其他畫面往上滑出的底部面板一律用 shadcn/ui 的 Drawer。圖示原本沿用 Lucide，後來改用 Remix Icon（`@remixicon/react`），見下方 Consequences。
 
 決定時參考了 2025～2026 年 Reddit（r/reactjs、r/webdev）的討論。shadcn/ui 和 Mantine 是討論度最高的兩個；shadcn/ui 的組件原始碼直接放在專案裡，記帳頁這種手機風格的版面可以直接改，不會被組件庫的預設樣式綁住。
