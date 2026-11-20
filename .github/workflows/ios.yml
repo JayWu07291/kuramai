@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        # 明寫 shell: bash 才有 pipefail（#229）：mygo build | tee 失敗時 step 也要失敗。
+        # 明寫 shell: bash 才有 pipefail（#229）：mygo build | tee 失敗時，step 必須失敗。
         shell: bash
         working-directory: app/ios
     env:
@@ -86,6 +86,9 @@ jobs:
             # SideStore 0.6.4 只比較版本號的「主.次.修訂」，不看 build 號
             # （InstalledApp.hasUpdate）。所以「測試」的修訂號也用 run number，每次建置都是新版。
             base=$(jq -r .version mygo.json)
+            if ! [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "mygo.json 的 version 必須是 <主>.<次>.<修訂>，收到 $base"; exit 1
+            fi
             version="${base%.*}.${RUN_NUMBER}"
             {
               echo "CHANNEL=test"
@@ -167,16 +170,16 @@ jobs:
           plist="$app/Info.plist"
           plutil -p "$plist"
           check() {
-            actual=$(plutil -extract "$1" raw -o - "$plist")
-            if [ "$actual" != "$2" ]; then echo "$1 是 ${actual}，應該是 $2"; exit 1; fi
+            actual=$(plutil -extract "$1" raw -o - "$plist" 2>/dev/null) || actual="（沒有這個鍵）"
+            if [ "$actual" != "$2" ]; then echo "$1 是 ${actual}，預期是 $2"; exit 1; fi
           }
           check CFBundleIdentifier "$APP_IDENTIFIER"
           check CFBundleShortVersionString "$APP_VERSION"
           check CFBundleVersion "$BUILD_NUMBER"
           check CFBundleURLTypes.0.CFBundleURLSchemes.0 "$APP_SCHEME"
           strings="$app/zh-Hant.lproj/InfoPlist.strings"
-          display=$(plutil -extract CFBundleDisplayName raw -o - "$strings")
-          if [ "$display" != "$APP_DISPLAY_NAME" ]; then echo "主畫面的名稱是 ${display}，應該是 $APP_DISPLAY_NAME"; exit 1; fi
+          display=$(plutil -extract CFBundleDisplayName raw -o - "$strings" 2>/dev/null) || display="（沒有這個鍵）"
+          if [ "$display" != "$APP_DISPLAY_NAME" ]; then echo "主畫面的名稱是 ${display}，預期是 $APP_DISPLAY_NAME"; exit 1; fi
           echo "IPA=$ipa" >> "$GITHUB_ENV"
 
       - name: 上傳到 R2，更新 SideStore source
@@ -202,8 +205,11 @@ jobs:
           put "$ipa_key" "$IPA" application/octet-stream "public, max-age=31536000, immutable"
           put "$icon_key" "$APP_ICON" image/png "no-cache"
 
+          # 從 S3 API 讀，不從公開網址讀：r2.dev 給的舊檔會讓另一個 APP 的項目消失。
           old="$RUNNER_TEMP/source-old.json"
-          status=$(curl -sS -o "$old" -w '%{http_code}' -H "Cache-Control: no-cache" "$PUBLIC_URL/ios/source.json")
+          status=$(curl -sS --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
+            -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+            -o "$old" -w '%{http_code}' "$R2_ENDPOINT/$BUCKET/ios/source.json")
           case "$status" in
             200) ;;
             404) echo '{"apps":[]}' > "$old" ;;
