@@ -352,7 +352,8 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 		requireRate := !fresh[t.ID] && !l.txs[t.ID].PendingFill
 		txs = append(txs, replayTx{row: t.TransactionRow, entry: e, adopt: adopt[t.ID], target: target[t.ID], rate: rate, requireRate: requireRate})
 	}
-	return walk(txs, set, rates, openingsOf(entries), sc)
+	results, _, err := walk(txs, set, rates, openingsOf(entries), sc)
+	return results, err
 }
 
 // touches：內容 e 記在範圍內的幣別的外幣帳戶上，或範圍內的現金帳戶上。

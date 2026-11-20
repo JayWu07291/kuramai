@@ -117,31 +117,31 @@ func TestFillingAPendingEstimateUsesTheMarketRateOfTheTransactionDate(t *testing
 }
 
 // 驗收 2：補算時，受影響的月彙總和換匯成本一起更新。
-// 7/1 用現金（JPY）付 1,000 日圓時還沒有換匯成本，也沒有匯率：台幣金額先記 0。7/2 郵局 14,500 台幣換 50,000 日圓。
-// 補算前，8/1 的付款依換匯成本 14500 ÷ 49000 算成 296。補算 7/1 為 1000 × 0.2134 = 213 後，
-// 換匯成本變成 (14500 − 213) ÷ 49000，8/1 的付款成為連帶交易，改成 292。
-func TestFillingAnEstimateOnAForeignAccountRevaluesTheLaterTransactions(t *testing.T) {
+// 7/1 郵局 14,500 台幣換 50,000 日圓。7/2 退稅 10,000 日圓存進現金（JPY）時沒有匯率：台幣金額先記 0，是待補算，不進池。
+// 補算前，8/1 的付款依換匯成本 14500 ÷ 50000 算成 290。補算 7/2 為 10000 × 0.2134 = 2,134 後，退稅進池，
+// 換匯成本變成 (14500 + 2134) ÷ 60000，8/1 的付款成為連帶交易，改成 277。
+func TestFillingAPendingForeignIncomeAddsItToThePool(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		payLunch("pending", "2027-07-01", 1000*yen),
-		exchangeInto("ex", "2027-07-02", 14500, 50000*yen),
+		exchangeInto("ex", "2027-07-01", 14500, 50000*yen),
+		rules.NewTransaction{TxID: "pending", Entry: refundOf("2027-07-02", 10000*yen)},
 		payLunch("later", "2027-08-01", 1000*yen),
 	)
-	if got := homeOf(t, l, "later"); got != 296 {
-		t.Fatalf("補算前 8/1 的付款是 %d，要 296", got)
+	if got := homeOf(t, l, "later"); got != 290 {
+		t.Fatalf("補算前 8/1 的付款是 %d，要 290：待補算的外幣收入不進池", got)
 	}
-	commit, l := fxSend(t, l, jpyOn("2027-07-01", 21_340_000), rules.FillEstimate{TxID: "pending"})
+	commit, l := fxSend(t, l, jpyOn("2027-07-02", 21_340_000), rules.FillEstimate{TxID: "pending"})
 	assertFxPostings(t, l, "pending", []fxPosting{
-		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
-		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
+		{account: "cash-jpy", amount: 2134, orig: 10000 * yen, rate: 21_340_000},
+		{subcategory: "salary", amount: -2134, orig: -10000 * yen, rate: 21_340_000},
 	})
-	if got := homeOf(t, l, "later"); got != 292 {
-		t.Errorf("8/1 的付款是 %d，要 292", got)
+	if got := homeOf(t, l, "later"); got != 277 {
+		t.Errorf("8/1 的付款是 %d，要 277", got)
 	}
 	if len(commit.Targets) != 0 {
 		t.Errorf("targets 是 %+v，補算的交易和連帶交易都不是目標交易", commit.Targets)
 	}
-	assertAudit(t, auditOf(t, commit, "pending"), map[string][2]string{"homeAmount": {"0", "213"}})
-	assertAudit(t, auditOf(t, commit, "later"), map[string][2]string{"homeAmount": {"296", "292"}})
+	assertAudit(t, auditOf(t, commit, "pending"), map[string][2]string{"homeAmount": {"0", "2134"}})
+	assertAudit(t, auditOf(t, commit, "later"), map[string][2]string{"homeAmount": {"290", "277"}})
 	for _, r := range commit.Rows.AuditLog {
 		want := map[string]string{"pending": "估算金額補算", "later": "換匯成本重算"}[r.TxID]
 		if r.Reason != want {
