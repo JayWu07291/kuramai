@@ -172,7 +172,7 @@ func (c *Client) HandleCallback(ctx context.Context, raw string) error {
 		return ErrStateMismatch
 	}
 	// state 用過 1 次就作廢，同一個回呼不能再用。
-	if err := c.cfg.Secrets.Delete(pendingKey); err != nil && !errors.Is(err, ErrNoSecret) {
+	if err := c.deleteSecret(pendingKey); err != nil {
 		return err
 	}
 	if e := q.Get("error"); e != "" {
@@ -205,7 +205,7 @@ func (c *Client) Logout(ctx context.Context) error {
 		cancel()
 	}
 	for _, key := range []string{sessionKey, pendingKey} {
-		if err := c.cfg.Secrets.Delete(key); err != nil && !errors.Is(err, ErrNoSecret) {
+		if err := c.deleteSecret(key); err != nil {
 			return err
 		}
 	}
@@ -282,7 +282,9 @@ func (c *Client) send(req *http.Request, token string) (*http.Response, error) {
 
 // refresh 用 refresh token 換新的 access token，回傳新的 access token。
 // stale 是收到 401 的 access token：Secrets 裡已經是別的 token 時，表示另一個請求剛更新過，直接用它。
-// 同時只有 1 個更新：rotation 後舊的 refresh token 可能立刻失效，2 個請求同時更新會讓其中 1 個被拒。
+// 同時只有 1 個更新，讓每次 rotation 都從最新的 refresh token 開始。2026-11-20 在 kuramai-test 實測（#233）：
+// rotation 後舊的 refresh token 仍能 refresh（200），所以拿到新 token 後、存進 Secrets 前當掉也不會登出。
+// 這是 Access 目前的行為，不是保證：程式不依賴它。
 func (c *Client) refresh(ctx context.Context, stale string) (string, error) {
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
@@ -480,4 +482,12 @@ func trim(b []byte) string {
 		s = s[:200] + "…"
 	}
 	return s
+}
+
+// deleteSecret 刪除 key。key 本來就不存在不算錯誤。
+func (c *Client) deleteSecret(key string) error {
+	if err := c.cfg.Secrets.Delete(key); err != nil && !errors.Is(err, ErrNoSecret) {
+		return err
+	}
+	return nil
 }
