@@ -444,24 +444,24 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 	case rule.Mode == ModeMoved:
 		// 同幣別外幣帳戶之間：金額是原幣，不進出池（ADR-0011）。有換匯成本時用換匯成本，沒有時用市場匯率估算。
 		// 轉出帳戶的開帳日不晚於轉帳、轉入帳戶的晚於轉帳時，只有轉出那邊算進池，當成一般的流出：
-		// 轉過去的錢已經算在轉入帳戶的期初餘額裡。反過來時只有轉入那邊算進池，當成流入。
+		// 轉過去的錢已經算在轉入帳戶的期初餘額裡。反過來時只有轉入那邊算進池：用換匯成本時依換匯成本進池，
+		// 換匯成本不變；用市場匯率估算時不進池，和未補足的估算相同（ADR-0011）。
 		fromIn, toIn := h.counted(e.FromAccountID, e.Date), h.counted(e.ToAccountID, e.Date)
 		postings = atFxCost(from.Currency, postings)
-		switch {
-		case fromIn && !toIn:
+		if fromIn && !toIn {
 			postings = h.spend(from.Currency, e.Amount, true, postings, pair(1))
-		default:
+		} else {
 			v := h.moved(from.Currency, e.Amount)
 			pair(0)(postings, v)
-			if toIn && !fromIn && v.rate != nil {
-				h.gain(from.Currency, e.Amount, v.amount)
+			if toIn && !fromIn && !v.estimate {
+				h.addInflow(from.Currency, e.Amount, v.amount)
 			}
 		}
 	case rule.Mode == ModeExchange && from.Currency == HomeCurrency:
 		// GLOSSARY「兌換」：台幣帳戶 −實付台幣，外幣帳戶 +同樣的台幣金額，原幣金額記換到的外幣。這筆是台幣金額固定的流入來源。
 		postings[0].OrigCurrency, postings[0].OrigAmount, postings[0].FxRate = &to.Currency, &e.ToAmount, rateOf(e.Amount, e.ToAmount)
 		if h.inPool(e.ToAccountID, e.Date) {
-			h.gain(to.Currency, e.ToAmount, e.Amount)
+			h.addInflow(to.Currency, e.ToAmount, e.Amount)
 		}
 	case rule.Mode == ModeExchange:
 		// 外幣換回台幣（ADR-0006）：台幣帳戶 +實收台幣，外幣帳戶依換匯成本扣，差額記在系統子類別「匯兌損益」，計入月支出。
