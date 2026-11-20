@@ -29,7 +29,8 @@
         "paymentMethod": "cash",
         "amount": 200,
         "currency": "TWD",
-        "homeAmount": 0
+        "homeAmount": 0,
+        "marketRate": null
       },
       "pending_fill": false,
       "postings": [
@@ -77,7 +78,8 @@
         "paymentMethod": "cash",
         "amount": 320,
         "currency": "TWD",
-        "homeAmount": 0
+        "homeAmount": 0,
+        "marketRate": null
       },
       "pending_fill": false,
       "postings": [
