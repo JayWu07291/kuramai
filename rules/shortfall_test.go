@@ -131,7 +131,7 @@ func TestTheOpeningBalanceFillsBeforeOtherSameDayInflowSources(t *testing.T) {
 	}
 }
 
-// 同幣別帳戶之間的轉帳不進出池：還沒有換匯成本時用市場匯率 0.21，標成估算，池仍是 0；之後的流入來源不補足它。
+// 同幣別帳戶之間的轉帳不進出池：還沒有換匯成本時用市場匯率 0.21，標成估算，池仍是 0。
 func TestASameCurrencyTransferWithoutFxCostIsEstimatedAndLeavesThePool(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, openingOf(jpyCash.ID, "2027-05-01", 0, 0))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), moveYen("move", "2027-05-02", 1000*yen))
@@ -139,9 +139,36 @@ func TestASameCurrencyTransferWithoutFxCostIsEstimatedAndLeavesThePool(t *testin
 		{account: "esun-jpy", amount: 210, orig: 1000 * yen, rate: 21_000_000, estimate: true},
 		{account: "cash-jpy", amount: -210, orig: -1000 * yen, rate: 21_000_000, estimate: true},
 	})
+	if pool, _ := l.FxCost("JPY", "2027-05-02"); pool != (rules.FxPool{}) {
+		t.Errorf("池是 %+v，轉帳不進出池", pool)
+	}
+}
+
+// 沒有換匯成本時的同幣別轉帳等流入補足：之後的第 1 筆流入來源用它的匯率改寫轉帳，轉帳不再是估算。
+// 轉帳不消耗那筆流入的原幣：300 台幣換 1,000 日圓後，轉帳是 300，池是 1,000 日圓、300 台幣。
+func TestTheNextInflowSourceRevaluesAnEstimatedSameCurrencyTransfer(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), nil, openingOf(jpyCash.ID, "2027-05-01", 0, 0))
+	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), moveYen("move", "2027-05-02", 1000*yen))
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-03", 300, 1000*yen))
+	assertFxPostings(t, l, "move", []fxPosting{
+		{account: "esun-jpy", amount: 300, orig: 1000 * yen, rate: 30_000_000},
+		{account: "cash-jpy", amount: -300, orig: -1000 * yen, rate: 30_000_000},
+	})
 	if pool, _ := l.FxCost("JPY", "2027-05-03"); pool != (rules.FxPool{Balance: 1000 * yen, Cost: 300}) {
 		t.Errorf("池是 %+v，要只有兌換的 1,000 日圓、300 台幣", pool)
+	}
+}
+
+// 等流入補足的轉帳沒有市場匯率時是待補算；之後的流入來源改寫它後，不再是待補算。
+func TestARevaluedSameCurrencyTransferIsNoLongerPending(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), nil, openingOf(jpyCash.ID, "2027-05-01", 0, 0))
+	_, l = fxSend(t, l, nil, moveYen("move", "2027-05-02", 1000*yen))
+	if move, _ := l.Transaction("move"); !move.PendingFill {
+		t.Fatal("沒有市場匯率、沒有換匯成本的轉帳要是待補算")
+	}
+	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-03", 300, 1000*yen))
+	if move, _ := l.Transaction("move"); move.PendingFill {
+		t.Error("流入來源改寫後不再是待補算")
 	}
 }
 

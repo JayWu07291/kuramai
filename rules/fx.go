@@ -61,10 +61,14 @@ func pair(leg int) setter {
 // outflow 是一筆流出在池裡的情況。orig 是付出的原幣（正數）。covered 是池夠付的部分，paid 是它依換匯成本的台幣金額。
 // short 是還沒補足的原幣（未補足），filled 是之後的流入來源補足的部分的台幣金額。
 // 重放走完後依最後的 short 算出台幣金額（value），用 set 改寫分錄。
+//
+// waits 是沒有換匯成本時同幣別帳戶之間的轉帳：它不進出池，整筆等流入補足。之後的第 1 筆流入來源用自己的匯率改寫它，
+// 不消耗那筆流入的原幣（見 walkState.flow）。
 type outflow struct {
 	currency                           string
 	orig, covered, paid, filled, short int64
 	set                                setter
+	waits                              bool
 }
 
 // value 是流出的台幣金額：paid + filled + 未補足依市場匯率 rate 的估算 round(short × 匯率 ÷ 10^10)。
