@@ -445,20 +445,21 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 		// 同幣別外幣帳戶之間：金額是原幣，不進出池（ADR-0011）。有換匯成本時用換匯成本，沒有時用市場匯率估算，
 		// 等下一筆流入來源用它的匯率改寫。
 		// 轉出帳戶的開帳日不晚於轉帳、轉入帳戶的晚於轉帳時，只有轉出那邊算進池，當成一般的流出：
-		// 轉過去的錢已經算在轉入帳戶的期初餘額裡。反過來時只有轉入那邊算進池：用換匯成本時依換匯成本進池，
-		// 換匯成本不變；用市場匯率估算時不進池，和未補足的估算相同（ADR-0011）。
+		// 轉過去的錢已經算在轉入帳戶的期初餘額裡。反過來時只有轉入那邊算進池：有換匯成本時依換匯成本進池，
+		// 換匯成本不變；沒有時用市場匯率估算、不進池，等下一筆流入來源改寫，改寫後進池（ADR-0011）。
 		fromIn, toIn := h.counted(e.FromAccountID, e.Date), h.counted(e.ToAccountID, e.Date)
 		postings = atFxCost(from.Currency, postings)
 		switch {
 		case fromIn && !toIn:
 			postings = h.spend(from.Currency, e.Amount, true, postings, pair(1))
-		case fromIn && toIn && h.pool(from.Currency).balance <= 0:
+		case toIn && h.pool(from.Currency).balance <= 0:
 			// 沒有換匯成本：用市場匯率估算，等下一筆流入來源改寫。
-			postings = h.await(from.Currency, e.Amount, postings)
+			postings = h.await(from.Currency, e.Amount, !fromIn, postings)
 		default:
 			v := h.moved(from.Currency, e.Amount)
 			pair(0)(postings, v)
-			if toIn && !fromIn && !v.estimate {
+			// 走到這裡、只有轉入那邊算進池時，池有原幣餘額：v 依換匯成本，不是估算。
+			if toIn && !fromIn {
 				h.addInflow(from.Currency, e.Amount, v.amount)
 			}
 		}

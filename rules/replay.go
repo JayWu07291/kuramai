@@ -65,6 +65,7 @@ func (s *walkState) poolOf(currency string) *fxPool {
 //   - 流入來源：先補足最早的未補足，被補足的部分的台幣金額依原幣分攤這筆流入的台幣金額，剩下的加進池。
 //     最後一部分拿剩下的台幣金額：流入的台幣金額 = 補足的部分 + 加進池的部分。
 //   - 等流入補足的同幣別轉帳：不進出池。下一筆流入來源用它的匯率（台幣金額 ÷ 原幣）改寫轉帳，不消耗它的原幣。
+//     轉出帳戶早於開帳日的轉帳（outflow.enters）改寫後是流入來源，在那筆流入之前進池。
 func (s *walkState) flow() {
 	if o := s.out; o != nil {
 		p := s.poolOf(o.currency)
@@ -84,27 +85,36 @@ func (s *walkState) flow() {
 		for _, w := range p.waiting {
 			w.filled = int64(mulDivRound(uint64(w.short), uint64(in.home), uint64(in.orig)))
 			w.short = 0
+			// 開帳日之前轉進來的轉帳改寫後是流入來源，在這筆流入之前算。
+			if w.enters {
+				p.receive(w.orig, w.filled)
+			}
 		}
 		p.waiting = nil
-		orig, home := in.orig, in.home
-		for len(p.shortfalls) > 0 && orig > 0 {
-			o := p.shortfalls[0]
-			part := min(o.short, orig)
-			share := home
-			if part != orig {
-				share = int64(mulDivRound(uint64(part), uint64(home), uint64(orig)))
-			}
-			o.short -= part
-			o.filled += share
-			orig -= part
-			home -= share
-			if o.short == 0 {
-				p.shortfalls = p.shortfalls[1:]
-			}
-		}
-		p.balance += orig
-		p.cost += home
+		p.receive(in.orig, in.home)
 	}
+}
+
+// receive 是池收到一筆流入來源（原幣 orig、台幣金額 home）：先補足最早的未補足，被補足的部分的台幣金額依原幣分攤 home，
+// 剩下的加進池。最後一部分拿剩下的台幣金額：home = 補足的部分 + 加進池的部分。
+func (p *fxPool) receive(orig, home int64) {
+	for len(p.shortfalls) > 0 && orig > 0 {
+		o := p.shortfalls[0]
+		part := min(o.short, orig)
+		share := home
+		if part != orig {
+			share = int64(mulDivRound(uint64(part), uint64(home), uint64(orig)))
+		}
+		o.short -= part
+		o.filled += share
+		orig -= part
+		home -= share
+		if o.short == 0 {
+			p.shortfalls = p.shortfalls[1:]
+		}
+	}
+	p.balance += orig
+	p.cost += home
 }
 
 // add 把一筆交易的分錄加進現金帳戶的帳上餘額。早於帳戶開帳日的分錄不算。池由 flow 維護。
@@ -209,10 +219,10 @@ func (u usable) moved(currency string, orig int64) fxValue {
 	return fxValue{estimate: true}
 }
 
-// await 是兩邊都算進池、池沒有原幣餘額時的同幣別轉帳 orig（正數）：用市場匯率估算，等下一筆流入來源改寫（outflow.waits）。
-// postings 是 [轉入, 轉出]。
-func (u usable) await(currency string, orig int64, postings []PostingRow) []PostingRow {
-	o := &outflow{currency: currency, orig: orig, short: orig, set: pair(1), waits: true}
+// await 是池沒有原幣餘額時的同幣別轉帳 orig（正數）：用市場匯率估算，等下一筆流入來源改寫（outflow.waits）。
+// enters 是轉出帳戶早於開帳日、只有轉入那邊算進池的轉帳：改寫後進池（outflow.enters）。postings 是 [轉入, 轉出]。
+func (u usable) await(currency string, orig int64, enters bool, postings []PostingRow) []PostingRow {
+	o := &outflow{currency: currency, orig: orig, short: orig, set: pair(1), waits: true, enters: enters}
 	var rate *int64
 	if r, ok := u.market(); ok {
 		rate = &r
