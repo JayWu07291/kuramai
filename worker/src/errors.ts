@@ -2,7 +2,6 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 export type ErrorBody = { error: { code: string; message: string } };
 
-/** 對外的錯誤：一律以 `{ error: { code, message } }` 回傳。 */
 export class ApiError extends Error {
   constructor(
     readonly status: ContentfulStatusCode,

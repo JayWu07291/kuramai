@@ -2,16 +2,10 @@ import { type Currency, estimate, HOME_CURRENCY } from "./currency";
 import { rateFor } from "./fx-rate";
 import { fillEstimate, fillPendingFxCosts } from "./ledger-write";
 
-// 測試和 index.ts 從這裡拿匯率模組。
 export { currencyApi, FX_TIMEOUT_MS, type FxSource, rateFor, setFxSource } from "./fx-rate";
 
 type PendingRow = { id: number; orig_currency: Currency; orig_amount: number; date: string };
 
-/**
- * 補算之前抓不到匯率的估算金額：分錄填上金額和匯率，月份彙總加上新的金額。
- * 讀取交易和彙總前呼叫。這裡只找出要補算的分錄、查匯率；寫入的語句和不重複計入的條件由 ledger-write.ts 的 fillEstimate 提供。
- * 外幣帳戶上的估算會牽動之後的換匯成本，改成整個帳戶重算（fillPendingFxCosts）。
- */
 export async function fillPendingEstimates(db: D1Database): Promise<void> {
   await fillPendingFxCosts(db);
   const { results } = await db

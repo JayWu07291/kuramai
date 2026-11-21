@@ -5,7 +5,6 @@ import { type AccessVerifier, jwtVerifier, setAccessVerifier } from "../src/acce
 import app from "../src/index";
 import { api, errorCode } from "./helpers";
 
-// 這個檔案測真的 JWT 驗證，只把 Access 團隊的公鑰換成本機產生的一組。
 const TEAM = `https://${env.ACCESS_TEAM_DOMAIN}`;
 let signingKey: CryptoKey;
 let strangerKey: CryptoKey;

@@ -31,7 +31,6 @@ async function auditOf(txId: string) {
   return results;
 }
 
-// 每個測試用自己的月份，避免和其他測試記的交易互相影響。
 describe("PATCH /api/transactions/:id", () => {
   it("修改後 version 加 1，列表和彙總都更新", async () => {
     const tx = await record({ date: "2023-01-10", amount: 120 });

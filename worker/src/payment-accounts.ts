@@ -5,29 +5,17 @@ import { OPENING_BALANCES, writeLedger } from "./ledger-write";
 import { encode } from "./postings";
 import { OPENING_BALANCE_KIND, type Source } from "./transaction-kinds";
 
-/** 帳戶頁的一列：付款帳戶和它的餘額。 */
 export type AccountBalance = PaymentAccount & {
   archived: boolean;
-  /**
-   * 期初餘額加上切換日當天和之後的分錄；沒設期初餘額時是所有分錄的加總。外幣帳戶是台幣成本 = 原幣餘額 × 這個幣別的
-   * 換匯成本，四捨五入到元，所以同幣別帳戶加起來可能和分錄的加總差一兩元；這個幣別沒有換匯成本時是分錄的加總。
-   */
   balance: number;
-  /** 期初餘額和切換日（期初餘額交易的交易日）。外幣帳戶的 origAmount 是期初的原幣金額，台幣帳戶是 null。 */
   openingBalance: { amount: number; origAmount: number | null; date: string } | null;
-  /**
-   * 外幣帳戶的原幣餘額（原幣金額的加總，和 balance 同一段期間）和這個幣別的換匯成本（同幣別所有外幣帳戶的
-   * 台幣成本加總 ÷ 原幣餘額加總）；這個幣別的原幣餘額不是正的時沒有換匯成本。台幣帳戶是 null。
-   */
   foreign: { amount: number; rate: number | null } | null;
 };
 
-/** 新增付款帳戶；幣別建立後不能修改。外幣帳戶可以是現金帳戶或銀行帳戶（外幣存款）。 */
 export type NewPaymentAccount = { name: string; isCash: boolean; currency: Currency };
 
 export type PaymentAccountPatch = { name?: string; archived?: boolean };
 
-/** amount 是台幣金額；外幣帳戶另外帶原幣金額 origAmount，amount 是它的台幣成本。 */
 export type OpeningBalanceInput = { amount: number; origAmount: number | null; date: string; source: Source };
 
 type BalanceRow = {
@@ -44,10 +32,6 @@ type BalanceRow = {
   opening_date: string | null;
 };
 
-/**
- * until 是 YYYY-MM-DD 時，餘額只算到那天為止（現金盤點的帳上餘額）；null 時算全部。exclude 是不算進去的交易
- * （修改盤點時的那筆盤點自己）。include 挑出要回傳的帳戶：換匯成本要看同幣別的所有外幣帳戶，所以全部讀出來再挑。
- */
 async function queryBalances(
   db: D1Database,
   until: string | null,
@@ -77,7 +61,6 @@ async function queryBalances(
     )
     .bind(until, exclude)
     .all<BalanceRow>();
-  // 同一個幣別的外幣帳戶共用一個換匯成本：這個幣別所有帳戶的台幣成本加總 ÷ 原幣餘額加總。
   const pools = new Map<string, { cost: number; orig: number }>();
   for (const r of results) {
     const pool = pools.get(r.currency) ?? { cost: 0, orig: 0 };
@@ -85,7 +68,6 @@ async function queryBalances(
   }
   return results.filter(include).map((r) => {
     const foreign = r.currency !== HOME_CURRENCY;
-    // 美元有兩位小數，加總後消掉浮點誤差。
     const origBalance = Math.round(r.orig_balance * 100) / 100;
     const pool = pools.get(r.currency)!;
     const poolOrig = Math.round(pool.orig * 100) / 100;
@@ -97,7 +79,6 @@ async function queryBalances(
       currency: r.currency,
       isCash: r.is_cash === 1,
       archived: r.archived_at !== null,
-      // 外幣帳戶的台幣成本 = 原幣餘額 × 這個幣別的換匯成本；沒有換匯成本時是分錄的加總。
       balance: rate === null ? r.balance : Math.round(origBalance * rate),
       openingBalance:
         r.opening_date === null
@@ -108,10 +89,8 @@ async function queryBalances(
   });
 }
 
-/** 所有付款帳戶的餘額，封存的排在最後（帳戶頁要列出它們，才能取消封存）。 */
 export const listBalances = (db: D1Database) => queryBalances(db, null, () => true);
 
-/** 一個付款帳戶和它的餘額；until、exclude 見 queryBalances。找不到時回傳 404。 */
 export async function requireBalance(
   db: D1Database,
   id: number,
@@ -123,7 +102,6 @@ export async function requireBalance(
   return account;
 }
 
-/** 付款帳戶的名稱不能重複（包含封存的），記帳頁和帳戶頁才分得出來。 */
 async function assertNameFree(db: D1Database, name: string, exceptId: number | null): Promise<void> {
   const row = await db
     .prepare("SELECT 1 FROM accounts WHERE type = 'asset' AND name = ? AND id IS NOT ?")
@@ -132,7 +110,6 @@ async function assertNameFree(db: D1Database, name: string, exceptId: number | n
   if (row) throw new ApiError(409, "DUPLICATE_ACCOUNT_NAME", `已經有叫「${name}」的付款帳戶`);
 }
 
-/** 新增付款帳戶，排在最後。 */
 export async function createPaymentAccount(db: D1Database, input: NewPaymentAccount): Promise<AccountBalance> {
   await assertNameFree(db, input.name, null);
   const row = await db
@@ -147,18 +124,15 @@ export async function createPaymentAccount(db: D1Database, input: NewPaymentAcco
   return requireBalance(db, row.id);
 }
 
-/** 改名、封存或取消封存。封存的付款帳戶不出現在記帳頁，舊交易照常顯示。 */
 export async function updatePaymentAccount(db: D1Database, id: number, patch: PaymentAccountPatch): Promise<AccountBalance> {
   const current = await requireBalance(db, id);
   if (patch.name !== undefined) await assertNameFree(db, patch.name, id);
   if (patch.archived && !current.archived) {
-    // 記帳頁至少要有一個付款帳戶可以選。
     const row = await db
       .prepare("SELECT COUNT(*) AS n FROM accounts WHERE type = 'asset' AND archived_at IS NULL")
       .first<{ n: number }>();
     if ((row?.n ?? 0) <= 1) throw new ApiError(409, "LAST_PAYMENT_ACCOUNT", "至少要留一個沒有封存的付款帳戶");
   }
-  // 已經封存的再封存一次，保留原本的封存時間。
   const archiving = patch.archived !== undefined && patch.archived !== current.archived;
   await db
     .prepare(
@@ -177,15 +151,8 @@ async function equityAccountId(db: D1Database): Promise<number> {
   return row.id;
 }
 
-/** 期初餘額交易的 id：一個付款帳戶一筆。兩個請求同時第一次設定時，後到的撞上主鍵，改成修改。 */
 const openingTxId = (accountId: number) => `opening-balance-${accountId}`;
 
-/**
- * 設定期初餘額和切換日：存成一筆期初餘額交易，付款帳戶 +金額、equity −金額，交易日是切換日。
- * 再次設定時修改同一筆，不會新增。和其他交易一樣計入月份彙總；首頁只讀支出和收入小類，月支出和月收入不受影響。
- * 外幣帳戶的付款帳戶那邊另外記原幣金額，是外幣腳但台幣金額固定：期初餘額是換匯成本的起點，切換日之後的付款跟著重算。
- * API 不帶版本，修改時的 version guard 用這個請求剛讀到的版本，擋住讀取到寫入之間被別的請求改掉的情況。
- */
 export async function setOpeningBalance(
   db: D1Database,
   id: number,
@@ -194,7 +161,6 @@ export async function setOpeningBalance(
 ): Promise<AccountBalance> {
   const txId = openingTxId(id);
   const result = await writeLedger(db, async () => {
-    // 先讀版本再讀期初餘額：兩次讀取之間被別的請求改掉時，版本已經過時，guard 會擋下來重讀。
     const version = await db.prepare("SELECT version FROM transactions WHERE id = ?").bind(txId).first<number>("version");
     const account = await requireBalance(db, id);
     const currency = account.currency as Currency;
@@ -211,11 +177,9 @@ export async function setOpeningBalance(
     });
     const header = { kind: OPENING_BALANCE_KIND, date: input.date, item: "期初餘額", note: null, paymentMethod: null, actualAmount: null };
     const common = { txId, source: input.source, header, entry };
-    // 兩次讀取之間別的請求剛第一次設定時 version 是 null：照新增寫，撞上主鍵後改走修改。
     if (!account.openingBalance || version === null) return { write: { op: "create", ...common }, context: null };
     return { write: { op: "update", ...common, version, versionFrom: "request" }, context: null };
   });
-  // 撞上主鍵表示別的請求剛第一次設定，重來一次會讀到它、改走修改；再撞一次就不是這種情況。
   if (result.outcome === "exists") {
     if (retried) throw new Error(`帳戶 ${id} 的期初餘額交易已經存在，卻讀不到期初餘額`);
     return setOpeningBalance(db, id, input, true);

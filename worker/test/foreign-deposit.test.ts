@@ -3,8 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
 import { api, balanceOf, bootstrap, errorCode, expense, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
-// 外幣存款帳戶（例如玉山的日圓活存）：和外幣現金共用同一套換匯成本，但它是銀行帳戶，
-// 可以刷卡、轉帳或電子支付，沒有現金盤點。市場匯率固定 0.2134，換匯成本刻意和它不同。
 const fakeSource: FxSource = async (currency) => {
   if (currency === "JPY") return 0.2134;
   throw new Error(`沒有 ${currency} 的匯率`);
@@ -18,7 +16,6 @@ beforeAll(async () => {
 });
 afterAll(() => setFxSource(restore));
 
-// 同一個幣別的外幣帳戶共用一個換匯成本：每個測試開始前把外幣帳戶上的交易都標成刪除，換匯成本從零算起。
 beforeEach(async () => {
   await env.DB.prepare(
     `UPDATE transactions SET deleted_at = ?1
@@ -40,7 +37,6 @@ async function created(body: unknown): Promise<any> {
   return res.json();
 }
 
-/** 從台幣帳戶結購日圓存入外幣存款帳戶：付出 twd 台幣、換到 jpy 日圓。 */
 const exchange = (from: number, to: number, twd: number, jpy: number, date: string) =>
   created(transfer({ fromAccountId: from, toAccountId: to, amount: twd, toAmount: jpy, date }));
 
@@ -101,7 +97,6 @@ describe("錢怎麼進出外幣存款帳戶", () => {
   it("用電子支付付款：台幣金額 = 原幣 × 這筆交易之前的換匯成本，不標成估算", async () => {
     const deposit = await jpyDeposit();
     await exchange((await newAccount()).id, deposit.id, 14500, 50000, "2029-03-01");
-    // 之後才結購的匯率比較高，不影響之前的付款。
     await exchange((await newAccount()).id, deposit.id, 3100, 10000, "2029-03-05");
     const before = await monthlyExpense("2029-03");
 
@@ -154,7 +149,6 @@ describe("錢怎麼進出外幣存款帳戶", () => {
     );
     const before = await monthlyExpense("2029-06");
 
-    // 剩下 10000 日圓的成本是 2900，只換回 2700。
     await exchange(deposit.id, twd.id, 10000, 2700, "2029-06-03");
 
     expect(await balanceOf(deposit.id)).toMatchObject({ balance: 0, foreign: { amount: 0, rate: null } });

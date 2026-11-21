@@ -95,7 +95,6 @@ describe("PATCH /api/accounts/:id", () => {
     expect((await bootstrapAccounts()).map((a: any) => a.id)).not.toContain(account.id);
     const month: any = await (await api("/transactions?month=2023-03")).json();
     expect(month.transactions.find((t: any) => t.id === tx.id).paymentAccount.id).toBe(account.id);
-    // 帳戶頁仍列出封存的帳戶，才能取消封存。
     expect((await balanceOf(account.id)).archived).toBe(true);
   });
 
