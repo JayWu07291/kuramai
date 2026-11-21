@@ -8,16 +8,12 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// Defaults 是新帳本的預設主類別、子類別和標籤：api/migrations/0005_default_categories.sql 寫入的列。
-// 種子資料的送出要把它們放進記憶體帳本的設定，規則套件才認得交易用到的子類別。
 type Defaults struct {
 	Categories    []rules.Category
 	Subcategories []rules.Subcategory
 	Tags          []rules.Tag
 }
 
-// ParseDefaults 從 0005 migration 的 SQL 讀出預設值，不在 Go 另外抄一份：migration 改了，種子資料跟著改。
-// 只認得那個檔案的寫法：每列一組 VALUES 的括號，字串用單引號，沒有逗號和跳脫的引號。
 func ParseDefaults(sql string) (Defaults, error) {
 	var d Defaults
 	table := ""
@@ -28,7 +24,6 @@ func ParseDefaults(sql string) (Defaults, error) {
 		}
 		if rest, ok := strings.CutPrefix(line, "INSERT INTO "); ok {
 			table, _, _ = strings.Cut(rest, " ")
-			// 單行的 INSERT（標籤）：VALUES 後面就是那一列。
 			_, line, _ = strings.Cut(line, " VALUES ")
 		}
 		start, end := strings.Index(line, "("), strings.LastIndex(line, ")")
@@ -60,7 +55,6 @@ func ParseDefaults(sql string) (Defaults, error) {
 func (d *Defaults) add(table string, v []string) error {
 	switch table {
 	case "categories":
-		// (id, kind, name, icon, color, sort_order)
 		if len(v) != 6 {
 			return fmt.Errorf("主類別要 6 個值，收到 %d 個", len(v))
 		}
@@ -68,7 +62,6 @@ func (d *Defaults) add(table string, v []string) error {
 		d.Categories = append(d.Categories, rules.Category{ID: v[0], Kind: rules.Kind(v[1]), Name: v[2], Icon: v[3], Color: v[4], SortOrder: order})
 		return err
 	case "subcategories":
-		// (id, category_id, name, icon, color, sort_order, is_system)
 		if len(v) != 7 {
 			return fmt.Errorf("子類別要 7 個值，收到 %d 個", len(v))
 		}
@@ -78,7 +71,6 @@ func (d *Defaults) add(table string, v []string) error {
 		})
 		return err
 	case "tags":
-		// (id, name, sort_order)
 		if len(v) != 3 {
 			return fmt.Errorf("標籤要 3 個值，收到 %d 個", len(v))
 		}

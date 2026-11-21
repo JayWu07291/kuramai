@@ -6,26 +6,22 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 虛構的店家，不用真實的店名或人名（ADR-0003）。
 var merchantNames = []string{
 	"巷口早餐店", "學餐便當", "老街牛肉麵", "轉角手搖飲", "社區超市", "二手書店", "線上課程平台",
 	"影音串流", "雲端硬碟", "街角拉麵屋", "車站紀念品店", "藥局",
 }
 
-// 日本旅行：第 4 個月的 9 日到 14 日。出發前換日圓，旅行中台幣的日常開銷暫停。
 const (
 	tripMonth    = 3
 	tripFirstDay = 9
 	tripLastDay  = 14
 )
 
-// dated 是還沒填交易日的交易內容。
 type dated struct {
 	date time.Time
 	e    rules.Entry
 }
 
-// entry 是填上交易日的交易內容。
 func (d dated) entry(date string) rules.Entry {
 	switch e := d.e.(type) {
 	case rules.Expense:
@@ -43,7 +39,6 @@ func (d dated) entry(date string) rules.Entry {
 
 func on(t time.Time, e rules.Entry) dated { return dated{t, e} }
 
-// twd 是台幣支出。merchant 是店家名稱，空字串表示沒有店家。
 func (g *generator) twd(item, subcategory, merchant string, account rules.PaymentAccount, method rules.PaymentMethod, amount int64) rules.Expense {
 	return rules.Expense{
 		Item: item, SubcategoryID: subcategory, MerchantID: g.merchants[merchant],
@@ -51,7 +46,6 @@ func (g *generator) twd(item, subcategory, merchant string, account rules.Paymen
 	}
 }
 
-// daily 是一天的日常開銷：早餐、午餐、晚餐、飲料，各有一定的機率。
 func (g *generator) daily(d time.Time) []dated {
 	var out []dated
 	if g.chance(0.4) {
@@ -77,7 +71,6 @@ func (g *generator) daily(d time.Time) []dated {
 	return out
 }
 
-// monthly 是每個月固定的收入、支出和轉帳。month 是第幾個月（0 開始）。
 func (g *generator) monthly(start time.Time, month int) []dated {
 	day := func(n int) time.Time { return start.AddDate(0, 0, n-1) }
 	out := []dated{
@@ -87,7 +80,6 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 48000, Currency: rules.HomeCurrency}),
 		on(day(5), rules.Transfer{Item: "轉入數位帳戶", FromAccountID: bank.ID, ToAccountID: digital.ID, Amount: 8000}),
 		on(day(6), rules.Transfer{Item: "提款", FromAccountID: bank.ID, ToAccountID: cash.ID, Amount: 5000}),
-		// 美元訂閱 2.99 美元（百分之一單位是 299）：台幣帳戶刷外幣，依交易日的市場匯率估算。
 		on(day(10), rules.Expense{
 			Item: "雲端硬碟月費", SubcategoryID: "cloud-services", MerchantID: g.merchants["雲端硬碟"],
 			PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard, Amount: 299, Currency: "USD",
@@ -99,7 +91,6 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 	if month%2 == 0 {
 		out = append(out, on(day(20), g.twd("水電瓦斯", "utilities", "", bank, rules.MethodTransfer, g.between(700, 1300))))
 	}
-	// 前 3 個月還在上課買書，之後封存主類別學習。
 	if month < 3 {
 		out = append(out, on(day(18), g.twd(g.pick([]string{"小說", "攝影入門", "日語文法"}), "books", "二手書店", cash, rules.MethodCash, g.between(150, 450))))
 	}
@@ -115,7 +106,6 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 	return out
 }
 
-// trip 是日本旅行：出發前兌換日圓、從日圓活存提領現金，旅行中用日圓付款，也有一筆用台幣帳戶刷卡（依市場匯率估算）。
 func (g *generator) trip(start time.Time) []dated {
 	day := func(n int) time.Time { return start.AddDate(0, 0, n-1) }
 	jpy := func(item, subcategory, merchant string, account rules.PaymentAccount, method rules.PaymentMethod, amount int64) rules.Expense {
