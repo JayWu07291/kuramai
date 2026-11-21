@@ -8,6 +8,8 @@
 - **Wrangler 一律回 `"ask"`**：測試環境只用 `cf`。`wrangler.jsonc` 沒有 `--env` 指定的環境時，Wrangler 沿用正式的 `ledger` 設定。
 - **`cf zero-trust` 寫了測試環境也回 `"ask"`**：Access 的應用程式、policy 和 service token 在 2 個環境共用的帳號。指令中的名稱看不出影響哪個環境的登入。hook 用 `zero-trust` 之後第一個認得的動詞判斷。參數剛好叫 `list` 或 `get` 時，hook 不得把寫入的指令當成唯讀。hook 認不得動詞時，回 `"ask"`。
 - **引號裡的字串也當成指令**：`bash -lc "…"`、`pwsh -Command "…"`、`kero send x "…"` 都把指令放在引號裡。hook 不列舉外層的程式。引號裡的指令只能把結果變成 `"ask"`，不擋外層的 `"allow"`，例如 `--sql "SELECT 1"`。
+- **heredoc 內文和訊息參數不當成指令**：commit 訊息、issue 內文和 `cat > f <<'EOF'` 寫的檔案常寫到 Cloudflare 指令，但不執行它們。11/19 到 11/21 的 17 個 session 中，hook 問了 26 次，其中 24 次是這類文字或讀取腳本的指令。使用者因此不看原因就許可。所以 hook 略過這 2 種文字：`cat > f`、`git commit -F -`、`gh … --body-file -` 讀的 heredoc 內文，以及 `--message`、`--title`、`--body`、`--notes` 的引號值和 `git commit` 中 `-m` 的引號值。`cf` 的 `-m` 是 `--mode`，所以 hook 只在 `git commit` 中略過 `-m`。略過的條件用白名單，不用黑名單：只列出確定不執行內文的寫法。heredoc 的 delimiter 也必須有引號（`<<'EOF'`）：沒有引號時，shell 執行內文中的 `$(…)` 和反引號。黑名單的版本在 review 中找到 18 種漏掉正式環境指令的寫法，例如 `bash<<EOF`、`eval "$(cat <<EOF …)"`、先寫 `x.sh` 再執行。指令中另外有 shell、`eval`、`source`、`xargs` 或直譯器時，hook 照樣判斷全部的 heredoc 內文。訊息參數的值有 `$(` 或反引號時，hook 也照樣判斷，因為 shell 會執行它。
+- **部署和重設腳本要被執行才算**：`cat scripts/deploy.ts` 只讀檔案。腳本是指令本身（`./scripts/deploy.ts`），或前面有 `node`、`tsx`、`bun`、`deno`、`ts-node`、`vite-node` 時，hook 才把 `deploy.ts` 和 `reset-db.ts` 當成雲端操作。
 - **串接的指令每一段都必須放行**：測試環境的指令串了其他指令時，hook 交給一般的權限規則。
 - **`pnpm deploy:prod` 和 Cloudflare MCP 的 `execute` 一律回 `"ask"`**：正式部署只用 `pnpm deploy:prod`。MCP 的 `execute` 能呼叫任何 Cloudflare API，看不出指向哪個環境。
 - **`--dry-run` 交給一般的權限規則**：它只在本機建置和檢查，不上傳。
