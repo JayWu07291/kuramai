@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { API_PORT_FILE, API_PORTS, firstFreePort, INSPECTOR_PORTS } from "./dev-ports.ts";
+import { API_PORT_FILE, API_PORTS, firstFreePort, INSPECTOR_PORTS, releasePortFile } from "./dev-ports.ts";
 
 const wrangler = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 const extra = process.argv.slice(2);
@@ -26,8 +26,9 @@ const child = spawn(process.execPath, [wrangler, "dev", "--port", String(port), 
 
 function cleanUp() {
   try {
-    if (readFileSync(API_PORT_FILE, "utf8") === String(port)) rmSync(API_PORT_FILE);
-  } catch {
+    releasePortFile(API_PORT_FILE, port);
+  } catch (err) {
+    console.error(`刪不掉 ${API_PORT_FILE}，Vite 的 /api 代理可能會連到舊的 port：`, err);
   }
 }
 
