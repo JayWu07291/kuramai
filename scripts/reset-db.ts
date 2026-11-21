@@ -3,12 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { parseEnv } from "node:util";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { ENVIRONMENTS, LOCAL_D1_ID, TEST } from "../api/environments.ts";
 import { firstFreePort, RESET_API_PORTS } from "./dev-ports.ts";
-import { API_DIR, cf, cfJson, run } from "./run.ts";
+import { API_DIR, CF_BIN, cf, cfJson, ROOT, run } from "./run.ts";
 
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const LOCAL_D1_STATE = `${API_DIR}.wrangler/state/v3/d1`;
 const DEV_VARS = `${API_DIR}.dev.vars`;
 const RESET_VARS = `${API_DIR}.reset.vars`;
@@ -130,9 +128,8 @@ if (target === "local") {
 }
 
 function startDev(port: number): ChildProcess {
-  const bin = fileURLToPath(new URL("../node_modules/cf/bin/cf", import.meta.url));
   console.log(`  cf dev：http://localhost:${port}`);
-  return spawn(process.execPath, [bin, "dev", "--mode", "development", "--port", String(port)], {
+  return spawn(process.execPath, [CF_BIN, "dev", "--mode", "development", "--port", String(port)], {
     cwd: API_DIR,
     stdio: ["ignore", "ignore", "inherit"],
     detached: process.platform !== "win32",
