@@ -28,7 +28,7 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
   - New Worker: the seam 2 test first.
   - The seams, their fakes and the old seams are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
-- Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the same steps as CI, in order: `tsc`, Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`.
+- Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the same steps as CI, in order, and stops at the first failure: `tsc`, `comments` (the comment ratchet, `scripts/comments.ts`), Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`. The `gofmt` check covers only the directories `go list ./...` prints: `gofmt -l .` also scans `node_modules` and `.claude/worktrees`.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
 - **Commits**: one commit per step of the issue, in the format in `CLAUDE.md`.
 - **Progress**: a long session keeps a checklist in the PR body.
