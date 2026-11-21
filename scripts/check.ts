@@ -18,19 +18,34 @@ function golangciLint() {
   else atRoot("go", ["tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."]);
 }
 
-const steps: [string, () => void][] = [
-  ["tsc", () => pnpm(["typecheck"])],
-  ["comments", () => atRoot(process.execPath, ["scripts/comments.ts"])],
-  ["Vitest", () => pnpm(["test"])],
-  ["gofmt", gofmt],
-  ["golangci-lint", golangciLint],
-  ["go vet", () => atRoot("go", ["vet", "./..."])],
-  ["go test", () => atRoot("go", ["test", "./..."])],
-  ["GOOS=windows go build", () => atRoot("go", ["build", "./..."], { env: { GOOS: "windows" } })],
-];
+type Step = [name: string, step: () => void];
 
-for (const [name, step] of steps) {
-  console.log(`\n▶ ${name}`);
-  step();
+const groups: Record<string, Step[]> = {
+  ts: [
+    ["tsc", () => pnpm(["typecheck"])],
+    ["comments", () => atRoot(process.execPath, ["scripts/comments.ts"])],
+    ["Vitest", () => pnpm(["test"])],
+  ],
+  go: [
+    ["gofmt", gofmt],
+    ["golangci-lint", golangciLint],
+    ["go vet", () => atRoot("go", ["vet", "./..."])],
+    ["go test", () => atRoot("go", ["test", "./..."])],
+    ["GOOS=windows go build", () => atRoot("go", ["build", "./..."], { env: { GOOS: "windows" } })],
+  ],
+};
+
+export function stepsFor(group?: string): Step[] {
+  if (group === undefined) return Object.values(groups).flat();
+  if (!Object.hasOwn(groups, group)) throw new Error(`不認得的群組 ${group}，可用的群組：${Object.keys(groups).join("、")}`);
+  return groups[group];
 }
-console.log("\n✓ pnpm check 全部通過");
+
+if (import.meta.main) {
+  const group = process.argv[2];
+  for (const [name, step] of stepsFor(group)) {
+    console.log(`\n▶ ${name}`);
+    step();
+  }
+  console.log(`\n✓ pnpm check${group ? ` ${group}` : ""} 全部通過`);
+}
