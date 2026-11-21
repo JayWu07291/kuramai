@@ -8,7 +8,6 @@ describe("首頁的月份放在網址", () => {
   it("切到 2026-09 之後網址帶著 month，重新掛載時仍是 2026-09", () => {
     const url = urlWithMonth(at("/"), "2026-09");
     expect(url).toBe("/?month=2026-09");
-    // 從其他頁面返回或登入回來，首頁重新掛載時只看得到網址。
     expect(monthFromUrl(at(url), "2026-10")).toBe("2026-09");
   });
 

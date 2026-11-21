@@ -1,22 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-// 帳本紙的設計規則（見 web/README.md「設計語言：帳本紙」）。
-// shadcn/ui 的 components/ui/ 是 CLI 產生的原始碼，外觀由頁面和 paper.tsx 覆寫，不在掃描範圍內。
 const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.ts", "!./components/ui/**"], {
   query: "?raw",
   import: "default",
   eager: true,
 });
 
-// 字級只用 12／14／16／22／28。
 const FONT_SIZE = /\btext-(?:xs|sm|base|lg|[2-9]?xl|\[[\d.]+(?:px|rem|em)\])(?![\w-])/g;
 const ALLOWED_FONT_SIZES = new Set(["text-xs", "text-sm", "text-base", "text-[22px]", "text-[28px]"]);
 
-// 字重只用 400 和 600。
 const FONT_WEIGHT = /\bfont-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b/g;
 const ALLOWED_FONT_WEIGHTS = new Set(["font-normal", "font-semibold"]);
 
-// 頁面用 paper.tsx 的 Sheet、PaperInput，不直接用底層的 Drawer、Input。
 const RAW_PAPER_IMPORT = /from\s+["']@\/components\/ui\/(?:drawer|input)["']/g;
 
 function violations(pattern: RegExp, allowed?: Set<string>, only?: (path: string) => boolean) {

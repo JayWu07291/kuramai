@@ -57,7 +57,6 @@ describe("外幣帳戶", () => {
   it("帳戶列的第二行是換匯成本", () => {
     expect(foreignDetail({ amount: 49000, rate: 0.29 }, 14210)).toBe("換匯成本 0.29");
     expect(foreignDetail({ amount: 0, rate: null }, 0)).toBe("還沒換匯");
-    // 換回台幣時用市場匯率估算過，原幣歸零後還剩一點台幣成本。
     expect(foreignDetail({ amount: 0, rate: null }, 12)).toBe("沒有換匯成本");
   });
 });

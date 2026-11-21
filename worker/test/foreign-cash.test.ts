@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
 import { api, balanceOf, bootstrap, errorCode, expense, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
-// 市場匯率固定 0.2134，換匯成本都刻意和它不同，才分得出用的是哪一個。failing 時抓不到匯率。
 let failing = false;
 const fakeSource: FxSource = async (currency) => {
   if (failing) throw new Error("匯率服務掛了");
@@ -22,8 +21,6 @@ beforeAll(async () => {
 });
 afterAll(() => setFxSource(restore));
 
-// 同一個幣別的外幣帳戶共用一個換匯成本，前一個測試留下的日圓會算進下一個測試的帳戶。
-// 每個測試開始前把外幣帳戶上的交易都標成刪除，換匯成本從零算起；月份彙總不動，測試都比前後的差。
 beforeEach(async () => {
   await env.DB.prepare(
     `UPDATE transactions SET deleted_at = ?1
@@ -41,7 +38,6 @@ const send = (method: string, path: string, body: unknown) =>
 const jpyCash = () => newAccount({ isCash: true, currency: "JPY" });
 const monthlyExpense = async (month: string): Promise<number> => (await summaryOf(month)).expense;
 
-/** 從一個新的台幣銀行帳戶換外幣：付出 twd 台幣、換到 jpy 日圓。 */
 async function exchange(to: number, twd: number, jpy: number, date: string, from?: number): Promise<any> {
   const tx = transfer({ fromAccountId: from ?? (await newAccount()).id, toAccountId: to, amount: twd, toAmount: jpy, date });
   const res = await postJson("/transactions", tx);
@@ -49,7 +45,6 @@ async function exchange(to: number, twd: number, jpy: number, date: string, from
   return res.json();
 }
 
-/** 用外幣現金付一筆午餐。 */
 async function pay(account: number, jpy: number, date: string): Promise<any> {
   const res = await postJson(
     "/transactions",
@@ -135,7 +130,6 @@ describe("兌換", () => {
     await exchange(jpy.id, 14500, 50000, "2027-02-02");
     await exchange(jpy.id, 8100, 30000, "2027-02-03");
 
-    // (14500 + 8100) ÷ (50000 + 30000)
     expect(await balanceOf(jpy.id)).toMatchObject({ balance: 22600, foreign: { amount: 80000, rate: 0.2825 } });
   });
 
@@ -167,7 +161,6 @@ describe("兌換", () => {
     await pay(jpy.id, 40000, "2027-03-02");
     const before = await monthlyExpense("2027-03");
 
-    // 剩下 10000 日圓的成本是 2900，只換回 2700。
     const res = await postJson(
       "/transactions",
       transfer({ fromAccountId: jpy.id, toAccountId: post.id, amount: 10000, toAmount: 2700, date: "2027-03-03" }),
@@ -193,7 +186,6 @@ describe("兌換", () => {
         transfer({ fromAccountId: jpy.id, toAccountId: (await newAccount()).id, amount: 10000, toAmount: 2800, date: "2027-03-05" }),
       );
 
-      // 10000 日圓的成本是 2900，只換回 2800。
       expect(await res.json()).toMatchObject({ kind: "transfer", fxGainLoss: { amount: 100, category: { name: "匯兌損益" } } });
     });
 
@@ -234,7 +226,6 @@ describe("兌換", () => {
         )
       ).json();
 
-      // 換匯成本從 0.29 改成 0.3：10000 日圓的成本變成 3000，只換回 2800。
       await send("PATCH", `/transactions/${first.id}`, { version: first.version, amount: 15000 });
 
       expect(await get(back.id)).toMatchObject({ fxGainLoss: { amount: 200 } });
@@ -272,7 +263,6 @@ describe("用外幣現金付錢", () => {
 
     const body = await pay(jpy.id, 1000, "2027-04-03");
 
-    // 1000 × 0.2134
     expect(body).toMatchObject({ amount: 213, isEstimate: true, foreign: { amount: 1000, rate: 0.2134 } });
   });
 
@@ -327,7 +317,6 @@ describe("用外幣現金付錢", () => {
     const second = await pay(jpy.id, 1000, "2027-05-12");
 
     expect(first.amount).toBe(290);
-    // (14210 + 8100) ÷ 79000 × 1000 = 282.4…
     expect(second.amount).toBe(282);
   });
 });
@@ -385,7 +374,6 @@ describe("切換日", () => {
 
   it("換匯成本重算只改了估算標記時也寫稽核紀錄", async () => {
     const jpy = await jpyCash();
-    // 1000 日圓換 213 台幣，換匯成本剛好等於市場匯率 0.213，付款金額不變、只有估算標記變。
     const payment = await pay(jpy.id, 1000, "2027-11-12");
     expect(payment).toMatchObject({ amount: 213, isEstimate: true });
 
@@ -441,12 +429,10 @@ describe("換匯成本重算", () => {
     const first = await pay(jpy.id, 1000, "2027-07-07");
     await exchange(jpy.id, 2000, 2000, "2027-07-08");
     const second = await pay(jpy.id, 1000, "2027-07-09");
-    // 剩下 2000 日圓、成本 667，加上 2000 日圓、成本 2000：(667 + 2000) ÷ 4000 × 1000
     expect(second.amount).toBe(667);
 
     await send("DELETE", `/transactions/${first.id}`, { version: first.version });
 
-    // (1000 + 2000) ÷ 5000 × 1000
     expect((await get(second.id)).amount).toBe(600);
   });
 
@@ -458,7 +444,6 @@ describe("換匯成本重算", () => {
 
     const res = await send("PATCH", `/transactions/${payment.id}`, { version: payment.version, date: "2027-08-04" });
 
-    // (1000 + 4000) ÷ 3000 × 1000
     expect(await res.json()).toMatchObject({ amount: 1667, isEstimate: false });
   });
 });
@@ -533,16 +518,13 @@ describe("外幣現金帳戶的現金盤點", () => {
     const payment = await pay(jpy.id, 1500, "2027-09-07");
     expect(payment).toMatchObject({ amount: 3750, isEstimate: false });
 
-    // 盤點時只剩 1000 日圓，之後付的 1500 日圓不夠，改用市場匯率。
     await postJson(`/accounts/${jpy.id}/cash-count`, { actualAmount: 1000, date: "2027-09-06", source: "web" });
 
-    // 1500 × 0.2134
     expect(await get(payment.id)).toMatchObject({ amount: 320, isEstimate: true });
   });
 });
 
 describe("同幣別的外幣帳戶", () => {
-  /** 同幣別外幣帳戶之間的轉帳，amount 是原幣金額。 */
   async function move(from: number, to: number, jpy: number, date: string): Promise<any> {
     const res = await postJson("/transactions", transfer({ fromAccountId: from, toAccountId: to, amount: jpy, date }));
     expect(res.status).toBe(201);
@@ -577,7 +559,6 @@ describe("同幣別的外幣帳戶", () => {
     await exchange(a.id, 14500, 50000, "2028-02-01");
     await exchange(b.id, 8100, 30000, "2028-02-02");
 
-    // (14500 + 8100) ÷ (50000 + 30000)
     expect(await balanceOf(a.id)).toMatchObject({ balance: 14125, foreign: { amount: 50000, rate: 0.2825 } });
     expect(await balanceOf(b.id)).toMatchObject({ balance: 8475, foreign: { amount: 30000, rate: 0.2825 } });
     expect((await pay(a.id, 1000, "2028-02-03")).amount).toBe(283);
@@ -703,7 +684,6 @@ describe("同幣別的外幣帳戶", () => {
     await exchange(a.id, 14500, 50000, "2028-07-01");
     await send("PUT", `/accounts/${b.id}/opening-balance`, { amount: 2000, origAmount: 10000, date: "2028-07-10", source: "web" });
 
-    // (14500 + 2000) ÷ (50000 + 10000)
     expect((await pay(b.id, 1000, "2028-07-11")).amount).toBe(275);
     const early = await postJson("/transactions", transfer({ fromAccountId: a.id, toAccountId: b.id, amount: 1000, date: "2028-07-05" }));
     expect(early.status).toBe(400);
@@ -716,10 +696,8 @@ describe("同幣別的外幣帳戶", () => {
     await exchange(a.id, 14500, 50000, "2028-08-01");
     await move(a.id, b.id, 10000, "2028-08-05");
 
-    // 切換日當天 b 的錢包裡就是轉過去的 10,000 日圓，期初的台幣成本另外給。
     await send("PUT", `/accounts/${b.id}/opening-balance`, { amount: 2000, origAmount: 10000, date: "2028-08-10", source: "web" });
 
-    // (11600 + 2000) ÷ (40000 + 10000)
     expect((await pay(b.id, 1000, "2028-08-11")).amount).toBe(272);
   });
 });

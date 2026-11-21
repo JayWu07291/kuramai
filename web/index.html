@@ -3,7 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- 帳本紙的背景色；有自訂配色時由下面的 script 和 src/palette-store.ts 換掉。 -->
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f3ec" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#22201d" />
     <link rel="icon" href="/favicon.png" type="image/png" />
@@ -11,9 +10,6 @@
     <meta name="apple-mobile-web-app-title" content="Ledger" />
     <title>Ledger</title>
     <script>
-      // 在第一個畫面之前套用配色，不能先閃一下預設配色再換。
-      // 讀的是 src/palette.ts 的 bootSnapshot()：系統淺色和深色時各自的結果都算好了，這裡只挑一組套上。
-      // 沒存過或讀不到（例如無痕模式）時用 styles.css 的帳本紙，深淺色跟著系統。
       (function () {
         var systemDark = matchMedia("(prefers-color-scheme: dark)").matches;
         var palette = null;

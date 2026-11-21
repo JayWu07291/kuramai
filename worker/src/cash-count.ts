@@ -8,33 +8,21 @@ import { CASH_COUNT_KIND, type Source } from "./transaction-kinds";
 import { requireTransaction, VersionConflict } from "./transaction-read";
 
 export type CashCountInput = {
-  /** 錢包裡實際的現金金額，幣別是帳戶的幣別。 */
   actualAmount: number;
-  /** 盤點日：差額記在這天，帳上餘額算到這天為止。 */
   date: string;
-  /** 只預覽帳上餘額和差額，不寫入。 */
   dryRun: boolean;
   source: Source;
 };
 
-/** 修改一筆現金盤點：改實際金額或盤點日，version 是用戶端看到的版本。 */
 export type RecountInput = CashCountInput & { version: number };
 
 export type CashCountResult = {
-  /** 盤點日當天結束時的帳上餘額；外幣帳戶是原幣餘額。修改時不算這筆盤點自己。 */
   bookBalance: number;
-  /** 帳上餘額 − 實際金額，幣別是帳戶的幣別；錢包比帳上多時是負的。 */
   difference: number;
-  /**
-   * 記成「未記錄的現金支出」的台幣金額：台幣帳戶就是 difference，外幣帳戶依盤點日的換匯成本換算
-   * （沒有換匯成本時用市場匯率）；市場匯率也抓不到時是 null，之後補算。
-   */
   homeDifference: number | null;
-  /** 記下的現金盤點交易；dryRun、差額為 0（修改時是刪掉了）時是 null。 */
   transactionId: string | null;
 };
 
-/** 系統小類「未記錄的現金支出」，現金盤點的差額記在這裡。 */
 async function unrecordedCashCategory(db: D1Database): Promise<number> {
   const row = await db
     .prepare("SELECT id FROM accounts WHERE type = 'expense' AND is_system = 1 AND name = '未記錄的現金支出'")
@@ -43,34 +31,18 @@ async function unrecordedCashCategory(db: D1Database): Promise<number> {
   return row.id;
 }
 
-/**
- * 盤點出的差額和要寫入的東西；差額是 0 時沒有 write。guard 是台幣帳戶讀到的帳上餘額，寫入（含修改後差額為 0 的刪除）
- * 都帶著它；外幣帳戶是 undefined。
- */
 type Count = Pick<CashCountResult, "bookBalance" | "difference"> & {
   accountId: number;
   guard: BookBalance | undefined;
   write: { header: LedgerHeader; entry: Encoded } | null;
 };
 
-/**
- * 記成「未記錄的現金支出」的台幣金額，由 codec 解碼。外幣帳戶抓不到市場匯率時是 null（台幣金額先記 0）。
- * postings 是換匯成本算完之後的分錄。
- */
 function homeDifferenceOf(write: NonNullable<Count["write"]>, postings: LedgerPosting[]): number | null {
   const fields = decode(write.header, { postings, roles: write.entry.roles });
   if (fields.kind !== CASH_COUNT_KIND) throw new Error(`現金盤點解碼成 ${fields.kind}`);
   return fields.home;
 }
 
-/**
- * 現金盤點（GLOSSARY「現金盤點」）：拿實際金額和盤點日的帳上餘額比，差額記成一筆 cash_count 交易，
- * 現金帳戶 −差額、「未記錄的現金支出」+差額，所以盤點後帳戶餘額等於實際金額，差額也計入月支出。
- * 帳上餘額和帳戶頁共用 queryBalances（期初餘額加上切換日之後的分錄），只是算到盤點日為止；修改時不算 editing 自己。
- * 外幣現金帳戶比的是原幣餘額，現金帳戶那邊是外幣腳，台幣金額和付款一樣依換匯成本計算，由「未記錄的現金支出」吸收差額。
- * 台幣帳戶把讀到的帳上餘額交給 writeLedger 當 guard，讀完到寫入之間同帳戶記進別的交易時重讀再算；
- * 外幣帳戶由換匯成本重算的 guard 擋住。
- */
 async function planCount(
   db: D1Database,
   accountId: number,
@@ -93,7 +65,6 @@ async function planCount(
   const guard = foreign ? undefined : { accountId, until: input.date, amount: bookBalance };
   if (difference === 0) return { accountId, bookBalance, difference, guard, write: null };
 
-  // 外幣帳戶的台幣金額由 writeLedger 依換匯成本填入。
   const entry = encode({ kind: CASH_COUNT_KIND, categoryId: await unrecordedCashCategory(db), account: { id: accountId, currency }, difference });
   return {
     accountId,
@@ -107,7 +78,6 @@ async function planCount(
   };
 }
 
-/** 新增一筆現金盤點：差額不是 0 時記下一筆交易，是 0 時不記。 */
 export async function countCash(db: D1Database, accountId: number, input: CashCountInput): Promise<CashCountResult> {
   const id = crypto.randomUUID();
   const result = await writeLedger(
@@ -124,7 +94,6 @@ export async function countCash(db: D1Database, accountId: number, input: CashCo
     case "skipped":
       return { bookBalance: result.context.bookBalance, difference: 0, homeDifference: 0, transactionId: null };
     case "exists":
-      // 用 crypto.randomUUID() 的 id 不會已經存在。
       throw new Error(`現金盤點 ${id} 已經存在`);
     case "written": {
       const { bookBalance, difference, write } = result.context;
@@ -140,10 +109,6 @@ export async function countCash(db: D1Database, accountId: number, input: CashCo
 
 const notCashCount = () => new ApiError(400, "NOT_CASH_COUNT", "這筆交易不是現金盤點");
 
-/**
- * 修改一筆現金盤點：改的是實際金額和盤點日，差額依新盤點日的帳上餘額（不含這筆）重算，所以盤點後的餘額仍等於
- * 實際金額。分錄整組換掉。重算出的差額是 0 時，這筆盤點沒有意義，直接刪除。
- */
 export async function recountCash(db: D1Database, id: string, input: RecountInput): Promise<CashCountResult> {
   const result = await writeLedger(
     db,

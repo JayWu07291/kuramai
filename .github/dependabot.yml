@@ -1,11 +1,5 @@
 version: 2
 updates:
-  # npm 只升級 cf，它釘確切版本（#125）。其他 npm 依賴目前不開升級 PR。
-  # cf 的升級常帶進新版 workerd：pnpm install 會因為 allowBuilds 沒有這個版本而失敗，
-  # 要在那張 PR 審查後，把新版本加進 pnpm-workspace.yaml 的 allowBuilds。
-  #
-  # pnpm 不自動升級：Dependabot 不會改 packageManager。要升級時，在 repo 執行
-  # pnpm self-update <版本>，它會一起改 package.json 的 packageManager 和 pnpm-lock.yaml。
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -15,17 +9,12 @@ updates:
     commit-message:
       prefix: build
 
-  # Go module：根目錄是規則套件和 APP，tools/ 釘 golangci-lint 的版本（#155）。
   - package-ecosystem: gomod
     directories:
       - /
       - /tools
     schedule:
       interval: weekly
-    # MyGO 不自動升級（#228 決定 3）：升級時另開 issue，確認本機 patch 和假簽章的建置。
-    # 只列 update-types，不寫整個套件都 ignore：GitHub 文件說 ignore 對版本更新和安全更新都有效。
-    # 列出 update-types 時安全更新會不會照常開 PR，文件沒有寫明（#232 未確認）。
-    # Dependabot alerts 不受 ignore 影響，安全通報照常出現。
     ignore:
       - dependency-name: github.com/egoist/mygo
         update-types:

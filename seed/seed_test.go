@@ -12,7 +12,6 @@ import (
 	"github.com/JayWu07291/kuramai/seed"
 )
 
-// today 是測試用的今天：種子資料涵蓋到這天為止的幾個月。
 var today = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 
 func defaults(t *testing.T) seed.Defaults {
@@ -37,7 +36,6 @@ func build(t *testing.T) []seed.Request {
 	return reqs
 }
 
-// rows 是全部送出的列接在一起。同一筆交易在後面的送出再出現時（修改、刪除、連帶交易），後面的列取代前面的。
 type rows struct {
 	transactions map[string]rules.TransactionRow
 	postings     map[string][]rules.PostingRow
@@ -54,7 +52,6 @@ func merged(reqs []seed.Request) rows {
 		}
 		for _, tx := range req.Rows.Transactions {
 			r.transactions[tx.ID] = tx
-			// 沒有刪除的交易列，分錄整組取代（差額是 0 的現金盤點沒有分錄）。刪除不送分錄：分錄留著，讀取時依 deleted_at 排除。
 			if tx.DeletedAt == nil {
 				r.postings[tx.ID] = sent[tx.ID]
 			}
@@ -80,7 +77,6 @@ func TestDefaultsAreTheDefaultCategoriesMigration(t *testing.T) {
 	}
 }
 
-// week 是交易日所在的週：月份和第幾週（1–7、8–14、15–21、22 到月底）。
 func week(date string) string {
 	day, _ := strconv.Atoi(date[8:10])
 	return fmt.Sprintf("%s/%d", date[:7], min((day-1)/7, 3))
@@ -88,7 +84,6 @@ func week(date string) string {
 
 func TestSeedIsOneCommitForSettingsAndOpeningThenOnePerWeek(t *testing.T) {
 	reqs := build(t)
-	// 2026-06 到 2026-10 各 4 週，2026-11 到 12 日是 2 週，加上第 1 個送出。
 	if len(reqs) != 1+5*4+2 {
 		t.Fatalf("種子資料有 %d 個送出，要 23 個", len(reqs))
 	}
@@ -101,7 +96,6 @@ func TestSeedIsOneCommitForSettingsAndOpeningThenOnePerWeek(t *testing.T) {
 			t.Errorf("第 1 個送出只放開帳，收到 %s（%s）", tx.ID, tx.Kind)
 		}
 	}
-	// 每個送出新增的交易，最晚的交易日落在下一週。補記的較早兌換的交易日比較早，不影響最晚的交易日。
 	seen := map[string]bool{}
 	for i, req := range reqs[1:] {
 		latest := ""
@@ -122,7 +116,6 @@ func TestSeedIsOneCommitForSettingsAndOpeningThenOnePerWeek(t *testing.T) {
 	}
 }
 
-// 送出依序寫入剛套用完 migration 的 D1：第 i 個送出讀到的帳本版本號是 i，最後的帳本版本號等於送出的數目。
 func TestSeedCommitsSendLedgerVersionsInOrderFromZero(t *testing.T) {
 	ids := map[string]bool{}
 	for i, req := range build(t) {
@@ -242,7 +235,6 @@ func TestSeedCoversEveryKindOfData(t *testing.T) {
 		"轉帳": transfer, "店家": merchant && r.merchants > 0, "封存的主類別底下有交易": archivedUsed,
 		"修改": edited, "刪除": deleted, "連帶交易": cascaded, "補記後差額重算的現金盤點": recounted,
 	}
-	// 每一項是一條規則：種子資料有這種資料。
 	for what, ok := range covered {
 		t.Run(what, func(t *testing.T) {
 			if !ok {

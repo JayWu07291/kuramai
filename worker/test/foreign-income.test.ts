@@ -3,8 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
 import { api, balanceOf, bootstrap, errorCode, income, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
-// 外幣收入（例如在日本申請的退稅以日圓退回，測試借用「薪資」小類）：存進外幣帳戶依換匯成本換算，存進台幣銀行帳戶是估算金額。
-// 市場匯率固定 0.2134，換匯成本刻意和它不同。
 const fakeSource: FxSource = async (currency) => {
   if (currency === "JPY") return 0.2134;
   throw new Error(`沒有 ${currency} 的匯率`);
@@ -18,7 +16,6 @@ beforeAll(async () => {
 });
 afterAll(() => setFxSource(restore));
 
-// 同一個幣別的外幣帳戶共用一個換匯成本：每個測試開始前把外幣帳戶上的交易都標成刪除，換匯成本從零算起。
 beforeEach(async () => {
   await env.DB.prepare(
     `UPDATE transactions SET deleted_at = ?1
@@ -41,11 +38,9 @@ async function created(body: unknown): Promise<any> {
   return res.json();
 }
 
-/** 從一個新的台幣銀行帳戶換日圓：付出 twd 台幣、換到 jpy 日圓。 */
 const exchange = async (to: number, twd: number, jpy: number, date: string) =>
   created(transfer({ fromAccountId: (await newAccount()).id, toAccountId: to, amount: twd, toAmount: jpy, date }));
 
-/** 一筆日圓的退稅收入。 */
 const refund = (account: number, jpy: number, date: string) =>
   created(income({ item: "退稅", categoryId: incomeCategoryId, paymentAccountId: account, currency: "JPY", amount: jpy, date }));
 
@@ -72,7 +67,6 @@ describe.each([
 
     const body = await refund(account.id, 1000, "2030-02-01");
 
-    // 1000 × 0.2134
     expect(body).toMatchObject({ amount: 213, isEstimate: true, foreign: { amount: 1000, rate: 0.2134 } });
   });
 

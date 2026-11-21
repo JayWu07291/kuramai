@@ -3,31 +3,24 @@ import { ApiError } from "./errors";
 import { fitMethod, type PaymentMethod } from "./payment";
 import type { CategoryKind } from "./transaction-kinds";
 
-/** 品項帶入的付款帳戶和付款方式；收入沒有付款方式。 */
 export type SuggestedPayment = { accountId: number; method: PaymentMethod | null };
 
 export type ItemSuggestion = {
   item: string;
-  /** 上次用這個品項記的金額（正的台幣元）。 */
   lastAmount: number;
-  /** 這個品項上次用的值；那個付款帳戶已封存時，改用全域上次用的值。 */
   payment: SuggestedPayment;
   hidden: boolean;
 };
 
 export type Suggestions = {
-  /** 常用品項列：最近 90 天用過、沒有隱藏的品項，最多 5 個。 */
   quick: ItemSuggestion[];
-  /** 「更多」清單：這個小類用過的所有品項，包括超過 90 天沒用和隱藏的。 */
   items: ItemSuggestion[];
-  /** 全域上次使用的付款帳戶和付款方式。 */
   lastPayment: SuggestedPayment;
 };
 
 const QUICK_LIMIT = 5;
 const RECENT_DAYS = 90;
 
-/** 台灣時間的今天往前推 days - 1 天，含今天共 days 天。 */
 function windowStart(days: number, now = Date.now()): string {
   const taipei = now + 8 * 3600_000;
   return new Date(taipei - (days - 1) * 86400_000).toISOString().slice(0, 10);
@@ -54,16 +47,10 @@ type ItemRow = {
   account_archived: number;
   is_cash: number;
   payment_method: PaymentMethod | null;
-  /** 最近 90 天的使用次數。 */
   recent: number;
   hidden: number;
 };
 
-/**
- * 某個小類的常用品項。排序依最近 90 天（依交易日）的使用次數，次數相同時最近用過的排前面。
- * 「上次」和全域上次使用一樣看建立時間不看交易日，補記舊交易也算上次使用。
- * 品項是小類名的交易（沒填品項）不列出，因為記帳頁的第一張永遠是小類名。
- */
 export async function loadSuggestions(db: D1Database, categoryId: number): Promise<Suggestions> {
   const category = await findCategory(db, categoryId);
   const [global, { results }] = await Promise.all([
@@ -97,7 +84,6 @@ export async function loadSuggestions(db: D1Database, categoryId: number): Promi
       .all<ItemRow>(),
   ]);
 
-  // 收入沒有付款方式。
   const payment = (accountId: number, method: PaymentMethod): SuggestedPayment => ({
     accountId,
     method: category.type === "income" ? null : method,
@@ -122,7 +108,6 @@ export async function loadSuggestions(db: D1Database, categoryId: number): Promi
 
 export type ItemPreference = { categoryId: number; item: string; hidden: boolean };
 
-/** 隱藏或取消隱藏某個小類底下的品項。還沒用過的品項也可以先設定。 */
 export async function saveItemPreference(db: D1Database, pref: ItemPreference): Promise<ItemPreference> {
   await findCategory(db, pref.categoryId);
   await db

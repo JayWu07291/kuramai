@@ -172,4 +172,8 @@ describe("棘輪", () => {
   it("baseline 一個檔案一行", () => {
     expect(formatBaseline({ "a.ts": ["x", "y"], "b.ts": ["z"] })).toBe('{\n  "a.ts": ["x","y"],\n  "b.ts": ["z"]\n}\n');
   });
+
+  it("沒有註解時 baseline 是 {}", () => {
+    expect(formatBaseline({})).toBe("{}\n");
+  });
 });

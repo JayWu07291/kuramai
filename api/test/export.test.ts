@@ -8,7 +8,6 @@ import { resetLedger } from "./ledger";
 const LUNCH = commitRequest.targets[0].txId;
 const DELETED_AT = "2026-11-12T10:00:00Z";
 
-/** 刪除送出範例的午餐（帳本版本號 9 → 10）：交易列帶 deleted_at，稽核紀錄記 deletedAt。分錄和月彙總不變。 */
 const deleteLunch = () =>
   postJson("/commit", {
     commitId: crypto.randomUUID(),
@@ -22,7 +21,6 @@ const deleteLunch = () =>
     },
   });
 
-/** 記下午餐（7 → 8），送出帳戶、分類、標籤、品項偏好、店家（8 → 9），再刪除午餐（9 → 10）。 */
 async function fillEveryTable() {
   expect((await postJson("/commit", commitRequest)).status).toBe(200);
   expect((await postJson("/commit", settingsRequest)).status).toBe(200);

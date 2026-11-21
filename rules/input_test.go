@@ -7,9 +7,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 交易的輸入存成交易列的 JSON（ADR-0013），rules.Decode 把記憶體帳本中的交易解回 Entry。
-
-// sentTransaction 在 l 上送出一筆新交易，回傳套用後記憶體帳本中的它。
 func sentTransaction(t *testing.T, l rules.Ledger, txID string, e rules.Entry) rules.StoredTransaction {
 	t.Helper()
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: txID, Entry: e})
@@ -55,7 +52,6 @@ func TestEveryKindOfTransactionDecodesToTheEntrySent(t *testing.T) {
 	}
 }
 
-// GLOSSARY「品項」：沒填品項時用子類別名。輸入存的是補過的品項，子類別改名後舊交易的品項不變。
 func TestBlankItemIsStoredAsTheSubcategoryNameAndSurvivesARename(t *testing.T) {
 	s := testSettings()
 	s.Categories = []rules.Category{catFood}
@@ -84,7 +80,6 @@ func TestTransactionWithoutInputDoesNotDecode(t *testing.T) {
 	}
 }
 
-// 「待補算」只有 1 個意思：交易需要市場匯率，輸入裡沒有。
 func TestTransactionNeedingAMissingMarketRateIsPendingFill(t *testing.T) {
 	cases := map[string]rules.Expense{
 		"台幣銀行帳戶刷外幣":  cardLunch("2027-06-01", "JPY", 180*yen),

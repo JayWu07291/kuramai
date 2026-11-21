@@ -4,7 +4,6 @@ import commitRequest from "../../api-examples/commit-request.json";
 import { api, errorCode, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 
-// 午餐（A）是送出範例的交易。晚餐（B）和宵夜（C）是這個檔案另外記的交易，內容和 api-examples/commit-409.json 一致。
 const LUNCH = commitRequest.targets[0].txId;
 const DINNER = "5b2e8c41-7a3d-4f9e-b6c0-1d8e2f4a9c73";
 const SNACK = "9a7d3e15-2c4b-4f81-8e6a-0b5c7d9f1e24";
@@ -15,14 +14,12 @@ type Target = { txId: string; version: number | null };
 
 const lunch: Tx = commitRequest.rows.transactions[0];
 
-/** 一筆台幣支出的分錄：午餐 +amount、現金 −amount。 */
 const postingsOf = (txId: string, amount: number): Posting[] =>
   commitRequest.rows.postings.map((p) => ({ ...p, tx_id: txId, amount: Math.sign(p.amount) * amount }));
 
 const send = (ledgerVersion: number, targets: Target[], transactions: Tx[], postings: Posting[] = []) =>
   postJson("/commit", { commitId: crypto.randomUUID(), ledgerVersion, targets, rows: { transactions, postings } });
 
-/** 交易列的輸入：午餐的輸入換掉品項和金額。 */
 const inputOf = (item: string, amount: number) => ({ ...lunch.input, item, amount });
 
 const dinner: Tx = {
@@ -34,7 +31,6 @@ const dinner: Tx = {
   input: inputOf("晚餐", 320),
 };
 
-/** 記下午餐（帳本版本號 7 → 8）和晚餐（8 → 9）。 */
 async function recordLunchAndDinner() {
   expect((await postJson("/commit", commitRequest)).status).toBe(200);
   expect((await send(8, [{ txId: DINNER, version: null }], [dinner], postingsOf(DINNER, 320))).status).toBe(200);
@@ -70,7 +66,6 @@ describe("修改和刪除交易", () => {
 
   it("帳本版本號過期時回 409，帶回每筆目標交易現在的版本和完整內容，已刪除的交易有 deleted_at", async () => {
     await recordLunchAndDinner();
-    // 另一台裝置在帳本版本號 9 改了午餐、刪了晚餐。
     const other = await send(
       9,
       [{ txId: LUNCH, version: 1 }, { txId: DINNER, version: 1 }],
@@ -78,7 +73,6 @@ describe("修改和刪除交易", () => {
       postingsOf(LUNCH, 200),
     );
     expect(other.status).toBe(200);
-    // 這台裝置也在帳本版本號 9 改了這 2 筆，又新增一筆宵夜。
     const snack: Tx = { ...lunch, id: SNACK, item: "宵夜" };
     const res = await send(
       9,

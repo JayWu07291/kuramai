@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import styles from "./styles.css?raw";
 
-/** styles.css 裡某個選擇器的那一段宣告。 */
 const ruleOf = (selector: string) => {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(styles)?.[1] ?? "";
 };
 
-// 像原生 App：畫面上的文字不能選取，長按不跳出拷貝的選單；只有輸入框可以（#78）。
 describe("文字選取", () => {
   it("整個 App 不能選取文字，iOS 長按不跳出選單", () => {
     const body = ruleOf("body");

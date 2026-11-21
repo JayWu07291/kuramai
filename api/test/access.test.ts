@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type AccessVerifier, jwtVerifier, setAccessVerifier } from "../src/access";
 import { api, errorCode } from "./helpers";
 
-// 這個檔案測真的 JWT 驗證，只把 Access 團隊的公鑰換成本機產生的一組。
 const TEAM = `https://${env.ACCESS_TEAM_DOMAIN}`;
 let signingKey: CryptoKey;
 let strangerKey: CryptoKey;
@@ -21,7 +20,6 @@ beforeAll(async () => {
 });
 afterAll(() => setAccessVerifier(restore));
 
-/** email 是 null 時 JWT 沒有 email：service token 的 JWT 只有 common_name（Client ID）。 */
 type Claims = { email?: string | null; common_name?: string; aud?: string; iss?: string; exp?: number | string };
 
 function token(claims: Claims = {}, key: CryptoKey = signingKey) {
@@ -78,7 +76,6 @@ describe("Access 登入驗證", () => {
   });
 });
 
-// 重設測試環境的指令用 service token 送出種子資料（#208）。service token 的 JWT 沒有 email，只有 common_name（Client ID）。
 describe("Access service token", () => {
   it("沒有 email 的 JWT 在 common_name 等於設定的 Client ID 時可以使用 API", async () => {
     expect((await withJwt({ email: null, common_name: env.ACCESS_SERVICE_CLIENT_ID })).status).toBe(200);
@@ -95,7 +92,6 @@ describe("Access service token", () => {
   });
 
   it("沒有設定 ACCESS_SERVICE_CLIENT_ID 時，沒有 email 的 JWT 一律回 403", async () => {
-    // 只有 kuramai-test 設這個秘密資料：正式環境沒有它，service token 一律不能用。
     const unset = { ...env, ACCESS_SERVICE_CLIENT_ID: undefined };
     for (const common_name of [env.ACCESS_SERVICE_CLIENT_ID, "", undefined]) {
       const request = new Request("https://kuramai.test/api/transactions", {

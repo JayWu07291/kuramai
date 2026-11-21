@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import html from "../index.html?raw";
 import { BOOT_KEY, DEFAULT_SETTINGS, type ThemeSettings, bootSnapshot, resolve, withOverride } from "./palette";
 
-// index.html 裡在第一個畫面之前套用配色的 inline script。
 const script = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
 
-/** 用假的 localStorage、matchMedia 和 document 跑那段 script，回傳它套上的結果。 */
 function boot({ stored, systemDark, storageThrows = false }: { stored?: string; systemDark: boolean; storageThrows?: boolean }) {
   const classes = new Set<string>();
   const vars: Record<string, string> = {};

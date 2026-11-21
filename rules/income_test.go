@@ -13,7 +13,6 @@ func salaryEntry() rules.Income {
 	return rules.Income{Date: "2026-11-05", Item: "十月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 30000, Currency: "TWD"}
 }
 
-// sendSalary 送出薪資 30000 元存進玉山（台幣銀行帳戶）。
 func sendSalary(t *testing.T) (rules.Commit, rules.Ledger) {
 	t.Helper()
 	return sendInput(t, emptyLedger(t), rules.AssembleInput{
@@ -51,7 +50,6 @@ func TestEditedIncomeAuditRecordsOnlyChangedFields(t *testing.T) {
 	})
 }
 
-// 舊 TS 允許支出改成收入（resolve-fields.test.ts「支出可以改成收入」）。付款方式從現金變成沒有。
 func TestExpenseCanBeEditedIntoIncome(t *testing.T) {
 	_, l := sendLunch(t)
 	commit, l := send(t, l, rules.EditTransaction{TxID: lunchID, SeenVersion: 1,

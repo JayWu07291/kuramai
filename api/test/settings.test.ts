@@ -15,13 +15,11 @@ const read = async (path: string) => {
   return res.json() as Promise<any>;
 };
 
-/** 讀取範例的狀態：送出範例的午餐（帳本版本號 7 → 8），再送出設定範例（8 → 9）。 */
 async function sendExamples() {
   expect((await postJson("/commit", commitRequest)).status).toBe(200);
   expect((await postJson("/commit", settingsRequest)).status).toBe(200);
 }
 
-/** 帳本版本號 version 時的送出：只帶 rows。 */
 const sendRows = (ledgerVersion: number, rows: Record<string, unknown[]>) =>
   postJson("/commit", { commitId: crypto.randomUUID(), ledgerVersion, targets: [], rows });
 
@@ -71,7 +69,6 @@ describe("POST /api/commit：帳戶、主類別、子類別、標籤、品項偏
     expect(balances.find((b: { payment_account_id: string }) => b.payment_account_id === "taishin").amount).toBe(-180);
   });
 
-  /** 從設定範例改出一個格式錯誤的請求（帳本版本號 7）。 */
   const broken = (edit: (rows: any) => void) => {
     const body = structuredClone(settingsRequest) as any;
     body.ledgerVersion = 7;

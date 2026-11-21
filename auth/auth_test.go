@@ -62,11 +62,9 @@ func TestLoginSendsOnlyS256CodeChallenge(t *testing.T) {
 	if q.Get("code_challenge_method") != "S256" {
 		t.Errorf("code_challenge_method %q", q.Get("code_challenge_method"))
 	}
-	// 43 字元是 SHA-256 的 base64url（沒有 padding）。
 	if len(q.Get("code_challenge")) != 43 {
 		t.Errorf("code_challenge %q", q.Get("code_challenge"))
 	}
-	// 假的 Access 只在 verifier 的 SHA-256 等於 challenge 時發 token。
 	if err := c.HandleCallback(t.Context(), b.visit()); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +104,6 @@ func TestA401AfterTheRefreshIsReturnedWithoutAnotherRefresh(t *testing.T) {
 	f := newFakeAccess(t)
 	c := loggedIn(t, f, newSecrets())
 	f.expireAccess()
-	// 假的 API 收到第 2 個請求前，也讓剛發的 access token 失效。
 	f.srv.Config.Handler = rejectAll(f)
 
 	status, err := ping(t, c, f)
@@ -128,7 +125,6 @@ func TestRotatedRefreshTokenIsKeptForTheNextRefresh(t *testing.T) {
 			t.Fatalf("第 %d 次 ping → %d %v", i+1, status, err)
 		}
 	}
-	// 重開 APP 後，用存下的新 refresh token 仍能更新。
 	f.expireAccess()
 	if status, err := ping(t, newClient(f, s, &browser{t: t}), f); err != nil || status != 200 {
 		t.Fatalf("重開後 ping → %d %v", status, err)

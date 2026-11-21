@@ -3,11 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
 import { api, bootstrap, errorCode, expense, newAccount, postJson, summaryOf, transfer } from "./helpers";
 
-// 假的匯率模組：記下被問了哪些幣別和日期，failing 時丟出錯誤。
 const RATES: Record<string, number> = { JPY: 0.2134, USD: 32.48 };
 let calls: string[] = [];
 let failing = false;
-/** 不回應：測逾時用。 */
 let hanging = false;
 const fakeSource: FxSource = async (currency, date) => {
   calls.push(`${currency} ${date}`);
@@ -32,7 +30,6 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM fx_failures");
 });
 
-/** 匯率服務恢復：清掉失敗紀錄，下次讀取不必等退避的 10 分鐘就會再抓。 */
 async function recover() {
   failing = false;
   await env.DB.exec("DELETE FROM fx_failures");
@@ -41,7 +38,6 @@ async function recover() {
 const send = (method: string, id: string, body: unknown) =>
   api(`/transactions/${id}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-/** 刷卡付外幣：記在一個新的台幣銀行帳戶上，交易日每個測試各自不同，匯率快取才不會互相影響。 */
 async function foreign(date: string, overrides: Record<string, unknown> = {}) {
   const account = await newAccount();
   const tx = expense({
@@ -71,7 +67,6 @@ describe("外幣交易的估算金額", () => {
     const { res, tx, body } = await foreign("2025-01-03", { amount: 180 });
 
     expect(res.status).toBe(201);
-    // 180 × 0.2134 = 38.412
     expect(body).toMatchObject({ amount: 38, isEstimate: true, foreign: { currency: "JPY", amount: 180, rate: 0.2134 } });
     expect(await postingsOf(tx.id)).toEqual([
       { amount: 38, orig_currency: "JPY", orig_amount: 180, fx_rate: 0.2134, is_estimate: 1 },
@@ -81,7 +76,6 @@ describe("外幣交易的估算金額", () => {
   });
 
   it("剛好在 .5 時正負兩邊一樣進位，分錄仍然平衡", async () => {
-    // 50 × 32.49 = 1624.5
     RATES.USD = 32.49;
     const { body, tx } = await foreign("2025-01-04", { currency: "USD", amount: 50 });
     RATES.USD = 32.48;
@@ -247,7 +241,6 @@ describe("匯率模組失敗時", () => {
       { amount: 0, orig_currency: "JPY", orig_amount: 180, fx_rate: null, is_estimate: 1 },
       { amount: 0, orig_currency: "JPY", orig_amount: -180, fx_rate: null, is_estimate: 1 },
     ]);
-    // 讀彙總時也會試著補算，這時候還是失敗。
     expect((await summaryOf("2025-06")).expense).toBe(before);
   });
 
@@ -426,7 +419,6 @@ describe("外幣只能從台幣銀行帳戶刷卡或轉帳支付", () => {
 
 describe("外幣金額可以有小數", () => {
   it("美元 9.99 依匯率估算成整數台幣，原幣金額照存", async () => {
-    // 9.99 × 32.48 = 324.4752
     const { res, body, tx } = await foreign("2024-03-01", { currency: "USD", amount: 9.99 });
 
     expect(res.status).toBe(201);

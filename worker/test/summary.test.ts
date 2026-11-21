@@ -6,7 +6,6 @@ beforeAll(async () => {
   accounts = await bootstrap();
 });
 
-// 每個測試用自己的月份，避免和其他測試記的交易互相影響。
 async function record(date: string, amount: number, category = "午餐") {
   const tx = expense({ categoryId: accounts.category(category).id, date, amount });
   const res = await postJson("/transactions", tx);

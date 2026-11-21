@@ -18,7 +18,6 @@ const send = (method: "PATCH" | "DELETE", id: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-/** 一個外幣現金帳戶；排在最後，不影響預設的付款帳戶。 */
 async function jpyCash(): Promise<number> {
   const row = await env.DB.prepare(
     "INSERT INTO accounts (type, name, currency, is_cash, sort_order) VALUES ('asset', ?, 'JPY', 1, 99) RETURNING id",
@@ -28,7 +27,6 @@ async function jpyCash(): Promise<number> {
   return row!.id;
 }
 
-// 每個測試用自己的月份，避免和其他測試記的交易互相影響。
 describe("POST /api/transactions 轉帳", () => {
   it("轉帳產生兩筆加總為 0 的分錄：轉入帳戶 +金額、轉出帳戶 −金額", async () => {
     const tx = transfer({ fromAccountId: post.id, toAccountId: cash.id, amount: 3000 });

@@ -6,10 +6,8 @@ import transactions200 from "../../api-examples/transactions-200.json";
 import { api, errorCode, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 
-/** 範例的帳本版本號是 7：把 D1 設成讀取範例時的狀態。 */
 beforeEach(() => resetLedger(commitRequest.ledgerVersion));
 
-/** 用讀取端點看 D1 現在的內容：送出被擋下時，帳本版本號和列表都不變。 */
 const month = async (m: string) => (await api(`/transactions?month=${m}`)).json();
 
 describe("POST /api/commit", () => {
@@ -27,7 +25,6 @@ describe("POST /api/commit", () => {
     expect(await month("2026-11")).toEqual({ ledgerVersion: 9, transactions: [] });
   });
 
-  /** 從送出範例改出一個格式錯誤的請求。 */
   const broken = (edit: (body: any) => void) => {
     const body = structuredClone(commitRequest) as any;
     edit(body);
@@ -45,7 +42,6 @@ describe("POST /api/commit", () => {
     ["交易有不認得的欄位", broken((b) => (b.rows.transactions[0].version = 3))],
     ["交易有和 Object 原型同名的欄位", broken((b) => (b.rows.transactions[0].toString = "x"))],
     ["交易日不是 YYYY-MM-DD", broken((b) => (b.rows.transactions[0].date = "2026/11/11"))],
-    // 輸入只檢查是 JSON 物件，內容由 Go 規則套件負責（ADR-0013）。
     ["交易的輸入是 JSON 字串，不是物件", broken((b) => (b.rows.transactions[0].input = JSON.stringify(b.rows.transactions[0].input)))],
     ["交易的輸入是陣列", broken((b) => (b.rows.transactions[0].input = []))],
     ["交易的輸入是 null", broken((b) => (b.rows.transactions[0].input = null))],
@@ -62,7 +58,6 @@ describe("POST /api/commit", () => {
     ["稽核紀錄有不認得的欄位", broken((b) => (b.rows.audit_log[0].id = 1))],
     ["稽核紀錄的交易不在這次送出", broken((b) => (b.rows.audit_log[0].tx_id = crypto.randomUUID()))],
     ["目標交易沒有交易列", broken((b) => b.targets.push({ txId: crypto.randomUUID(), version: null }))],
-    // 月彙總由 Worker 從分錄加總（ADR-0010），不由送出寫入。
     ["rows 帶月彙總", broken((b) => (b.rows.monthly_summary = [{ month: "2026-11", payment_account_id: "cash", subcategory_id: null, amount: -180 }]))],
   ];
 

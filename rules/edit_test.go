@@ -11,7 +11,6 @@ import (
 
 const lunchID = "0d9f3c1e-6b8a-4f6e-9c21-5a7e2b9d4f10"
 
-// dinnerEntry 是午餐改成的內容：2026-11-12 刷卡吃 250 元的晚餐。
 func dinnerEntry() rules.Expense {
 	return rules.Expense{
 		Date:             "2026-11-12",
@@ -24,7 +23,6 @@ func dinnerEntry() rules.Expense {
 	}
 }
 
-// editedLunch 送出午餐（版本 1），再在 windows 上把它改成晚餐。
 func editedLunch(t *testing.T) (rules.Commit, rules.Ledger) {
 	t.Helper()
 	_, l := sendLunch(t)
@@ -90,7 +88,6 @@ func TestEditedExpenseAuditRecordsOnlyChangedFields(t *testing.T) {
 	}
 }
 
-// deletedLunch 送出午餐，再刪除它。
 func deletedLunch(t *testing.T) (rules.Commit, rules.Ledger) {
 	t.Helper()
 	_, l := sendLunch(t)
@@ -104,9 +101,7 @@ func TestDeletedTransactionCannotBeEdited(t *testing.T) {
 	}
 }
 
-// 外幣支出才有 homeAmount。改成台幣後，新的快照沒有 homeAmount，變更列記成 null。
 func TestEditingForeignExpenseToTWDAuditsHomeAmountAsRemoved(t *testing.T) {
-	// 玉山刷 800 日圓，交易日的市場匯率 0.215：台幣 172 元。
 	_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: lunchID, Entry: cardLunch("2026-11-11", "JPY", 80000)}},
 		Now:     now,
@@ -170,7 +165,6 @@ func TestDeletedTransactionCannotBeDeletedAgain(t *testing.T) {
 	}
 }
 
-// 409 範例的晚餐已被另一台裝置刪除：依 id 讀進記憶體帳本後 DeletedAt 有值，不能再修改。
 func TestTransactionDeletedOnAnotherDeviceCannotBeEdited(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "api-examples", "commit-409.json"))
 	if err != nil {
@@ -196,7 +190,6 @@ func TestTransactionDeletedOnAnotherDeviceCannotBeEdited(t *testing.T) {
 	}
 }
 
-// assertLedgerPostings 檢查記憶體帳本中交易 txID 的分錄，依順序比對。
 func assertLedgerPostings(t *testing.T, l rules.Ledger, txID string, want []posting) {
 	t.Helper()
 	tx, ok := l.Transaction(txID)

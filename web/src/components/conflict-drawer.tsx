@@ -11,7 +11,6 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/compone
 
 type Row = { label: string; value: string };
 
-/** 支出、收入的金額：外幣交易寫原幣金額和估算，例如「−JPY 180（≈ NT$38）」。 */
 function categorizedAmount(tx: Exclude<Transaction, { kind: "transfer" }>): string {
   const sign = tx.kind === "income" ? "+" : "−";
   if (!tx.foreign) return `${sign}${formatAmount(tx.amount ?? 0)}`;
@@ -19,10 +18,6 @@ function categorizedAmount(tx: Exclude<Transaction, { kind: "transfer" }>): stri
   return `${sign}${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}（${twd}）`;
 }
 
-/**
- * 並排比較的欄位；支出、收入的金額帶正負號，轉帳不帶，沒有的值寫「—」。
- * 轉帳不能改成支出或收入，所以兩版的欄位一定對得上。
- */
 const rowsOf = (tx: Transaction): Row[] => [
   { label: "日期", value: formatDate(tx.date) },
   ...(tx.kind === "transfer"
@@ -30,7 +25,6 @@ const rowsOf = (tx: Transaction): Row[] => [
       { label: "品項", value: tx.item || "轉帳" },
       {
         label: "金額",
-        // 兌換寫出付出和換到的金額。
         value: tx.exchange
           ? `${tx.exchange.from.currency} ${formatAmount(tx.exchange.from.amount)} → ${tx.exchange.to.currency} ${formatAmount(tx.exchange.to.amount)}`
           : tx.amount.toLocaleString(),
@@ -48,10 +42,6 @@ const rowsOf = (tx: Transaction): Row[] => [
   { label: "標籤", value: tx.tags.length ? tx.tags.map((t) => `#${t.name}`).join(" ") : "—" },
 ];
 
-/**
- * 一個版本的白紙卡片，整張是點擊區。和另一版不同的欄位用墨水色加粗，相同的用淡色，一眼看出差在哪。
- * rows 是 null 時這一版是刪除。
- */
 function VersionCard({ title, rows, other, disabled, onKeep }: {
   title: string;
   rows: Row[] | null;
@@ -73,7 +63,6 @@ function VersionCard({ title, rows, other, disabled, onKeep }: {
       {rows ? (
         <dl className="flex flex-col gap-2">
           {rows.map((row, i) => {
-            // 另一版是刪除時沒得比，照一般字重顯示。
             const style = !other ? "" : other[i]?.value !== row.value ? "font-semibold" : "text-muted-foreground";
             return (
               <div key={row.label}>
@@ -91,14 +80,12 @@ function VersionCard({ title, rows, other, disabled, onKeep }: {
   );
 }
 
-/** 一筆衝突：這台裝置的版本和伺服器的版本並排。 */
 function ConflictChoice({ conflict, onResolve }: {
   conflict: Conflict;
   onResolve: (keep: Keep) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const { change, server } = conflict;
-  // 刪除沒有修改後的樣子；修改的 preview 一定有（記帳頁排入時就帶了），沒有時退回只顯示伺服器的欄位。
   const local = change.type === "delete" ? null : rowsOf(change.preview ?? server);
   const remote = rowsOf(server);
   const keep = async (choice: Keep) => {
@@ -118,10 +105,6 @@ function ConflictChoice({ conflict, onResolve }: {
   );
 }
 
-/**
- * 兩台裝置改了同一筆時，從底部滑出讓使用者選要保留哪一版。沒有「取消」：
- * 不選的話這台的變更送不出去，所以面板不能滑掉，一次處理一筆。
- */
 export function ConflictDrawer() {
   const [conflicts, resolve] = useConflicts();
   const sq = useSquircle<HTMLDivElement>(TOP_CORNERS);

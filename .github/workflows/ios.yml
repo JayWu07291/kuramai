@@ -1,13 +1,3 @@
-# iPhone APP 的建置和發布（#144、#229、#230、#232）。
-#
-# - 「測試」：Agent 對分支手動觸發，只在 PR 需要實機檢查時：
-#     gh workflow run ios.yml --ref <分支>
-#   最後建置的分支生效。
-# - 「正式」：推送 ios-v<版本> tag。推送前必須先問使用者。
-#
-# 產物放在 R2 公開 bucket kuramai-apps：「測試」在 ios/test/，「正式」在 ios/prod/，
-# 2 個 APP 共用 1 個 SideStore source（ios/source.json）。見 docs/agents/cloudflare-cli.md 的 R2。
-# macOS 額度每月約 193 分鐘，1 次約 1 分鐘。用完時的做法見 docs/agents/workflow.md。
 name: iOS
 
 on:
@@ -18,7 +8,6 @@ on:
 permissions:
   contents: read
 
-# source.json 是讀出、改寫、再上傳，所以 2 個建置不能同時發布。
 concurrency:
   group: ios-publish
   cancel-in-progress: false
@@ -29,7 +18,6 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        # 明寫 shell: bash 才有 pipefail（#229）：mygo build | tee 失敗時，step 必須失敗。
         shell: bash
         working-directory: app/ios
     env:
@@ -50,7 +38,6 @@ jobs:
           go version
           go list -m github.com/egoist/mygo
 
-      # 「正式」和「測試」的差別全在這裡（#231 N 節的表）。之後的 step 只讀這些環境變數。
       - name: 決定「正式」或「測試」
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -75,8 +62,6 @@ jobs:
               echo "APP_DESCRIPTION=記帳 APP。"
             } >> "$GITHUB_ENV"
           else
-            # SideStore 0.6.4 只比較版本號的「主.次.修訂」，不看 build 號
-            # （InstalledApp.hasUpdate）。所以「測試」的修訂號也用 run number，每次建置都是新版。
             base=$(jq -r .version mygo.json)
             if ! [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "mygo.json 的 version 必須是 <主>.<次>.<修訂>，收到 $base"; exit 1
@@ -98,8 +83,6 @@ jobs:
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=$RUN_NUMBER" >> "$GITHUB_ENV"
 
-      # mygo.json 的 name 必須是 ASCII：SideStore 拿它當 App ID 的名稱（#229）。
-      # 中文名稱放在 zh-Hant.lproj。build 號、Worker 網址和登入回呼的 scheme 用 -X 寫進 main。
       - name: 寫入 APP 的設定
         run: |
           jq --arg name "$APP_NAME" --arg slug "$APP_SLUG" --arg id "$APP_IDENTIFIER" \
@@ -114,8 +97,6 @@ jobs:
           echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.workerURL=$WORKER_URL -X main.urlScheme=$APP_SCHEME" >> "$GITHUB_ENV"
           cat mygo.json resources/zh-Hant.lproj/InfoPlist.strings
 
-      # 本機 patch（#230，docs/agents/mygo.md 的 Local patch）：複製上游模組，套用 patch，
-      # replace 只在 runner 上，不提交。go test 不依賴 patch，patch 自己的測試只在這裡執行。
       - name: 套用本機 patch
         run: |
           go mod download github.com/egoist/mygo
@@ -127,7 +108,6 @@ jobs:
           go mod edit -replace "github.com/egoist/mygo=$dst"
           (cd "$dst" && go test ./ui -run 'Touch|Fling|Pan')
 
-      # 假簽章（#229 的做法 1）。之後由 SideStore 用免費 Apple ID 重新簽章。
       - name: 假 profile 加自簽憑證
         run: |
           work="$RUNNER_TEMP/fake"
@@ -184,20 +164,17 @@ jobs:
             echo "缺少 secret R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY 或 variable CLOUDFLARE_ACCOUNT_ID（docs/agents/cloudflare-cli.md 的 R2）"
             exit 1
           fi
-          # R2 的 S3 API。curl 自己簽 SigV4，不需要另外裝工具。
-          put() { # <key> <file> <content-type> <cache-control>
+          put() {
             curl -sSf --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
               -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" -H "Content-Type: $3" -H "Cache-Control: $4" \
               -T "$2" "$R2_ENDPOINT/$BUCKET/$1" -o /dev/null
           }
 
-          # 每個 build 一個檔名，SideStore 和快取不會拿到舊檔。
           ipa_key="$R2_PREFIX/$APP_SLUG-$APP_VERSION-$BUILD_NUMBER.ipa"
           icon_key="$R2_PREFIX/icon.png"
           put "$ipa_key" "$IPA" application/octet-stream "public, max-age=31536000, immutable"
           put "$icon_key" "$APP_ICON" image/png "no-cache"
 
-          # 從 S3 API 讀，不從公開網址讀：r2.dev 給的舊檔會讓另一個 APP 的項目消失。
           old="$RUNNER_TEMP/source-old.json"
           status=$(curl -sS --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
             -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
@@ -208,8 +185,6 @@ jobs:
             *) echo "讀 source.json 收到 $status"; exit 1 ;;
           esac
 
-          # SideStore 0.6.4 用 version 判斷有沒有更新（見「決定『正式』或『測試』」）。buildVersion 是 build 號。
-          # 每個 APP 只留最新的 1 個版本。
           app_json=$(jq -n \
             --arg name "$APP_DISPLAY_NAME" --arg id "$APP_IDENTIFIER" --arg desc "$APP_DESCRIPTION" \
             --arg icon "$PUBLIC_URL/$icon_key" --arg version "$APP_VERSION" --arg build "$BUILD_NUMBER" \

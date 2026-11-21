@@ -13,7 +13,6 @@ func withdrawEntry() rules.Transfer {
 	return rules.Transfer{Date: "2026-11-08", Item: "ATM 提款", FromAccountID: "esun", ToAccountID: "cash", Amount: 3000}
 }
 
-// sendWithdraw 送出 ATM 從玉山領 3000 元到現金。
 func sendWithdraw(t *testing.T) (rules.Commit, rules.Ledger) {
 	t.Helper()
 	return sendInput(t, emptyLedger(t), rules.AssembleInput{
@@ -44,7 +43,6 @@ func TestNewTransferAuditRecordsAccountsAndAmount(t *testing.T) {
 	})
 }
 
-// transfers.test.ts「可以改金額和帳戶，分錄整組換掉」「寫入稽核紀錄，記下改了哪個帳戶」。
 func TestEditedTransferReplacesPostingsAndAuditsTheChangedAccount(t *testing.T) {
 	_, l := sendWithdraw(t)
 	commit, l := send(t, l, rules.EditTransaction{TxID: withdrawID, SeenVersion: 1,
@@ -56,7 +54,6 @@ func TestEditedTransferReplacesPostingsAndAuditsTheChangedAccount(t *testing.T) 
 	})
 }
 
-// postings.test.ts「快照：寫入後的快照，等於從 D1 讀回後的快照」：套用後的交易照原樣修改時，沒有任何欄位改變。
 func TestStoredTransactionEditedUnchangedHasNoAuditRows(t *testing.T) {
 	cases := []struct {
 		name  string

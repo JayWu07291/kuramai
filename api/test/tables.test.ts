@@ -2,9 +2,6 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { NOT_WRITTEN_BY_COMMIT, TABLES, d1Columns } from "../src/tables";
 
-// 這個測試直接讀 D1 的結構，不經過讀取端點：它比對的是資料表描述和 migration，不是 API 的行為。
-
-/** D1 和 migration 工具自己的資料表，不是帳本的資料表。 */
 const isInternal = (name: string) => name.startsWith("sqlite_") || name.startsWith("_cf_") || name === "d1_migrations";
 
 const columnsOf = async (table: string) =>

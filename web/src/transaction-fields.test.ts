@@ -4,9 +4,6 @@ import type { Bootstrap, EntryTransaction } from "./api";
 import { startEditing, submissionOf } from "./entry-draft";
 import { expenseTransaction } from "./test-fixtures";
 
-// 交易的每個可修改欄位，在記帳頁也要走完整條路：從交易開始的草稿帶得回來，送出的修改和離線預覽也帶得出來。
-// 新增欄位時，`covered` 的型別檢查會要求先把它加進情境；草稿或預覽漏掉它時，往返後的欄位就對不上。
-
 const accounts = [
   { id: 2, name: "郵局", icon: null, currency: "TWD", isCash: false },
   { id: 7, name: "日圓活存", icon: null, currency: "JPY", isCash: false },
@@ -33,11 +30,9 @@ const epay: NewCategorized = {
 };
 const exchange: NewTransfer = { ...common, kind: "transfer", item: "換日圓", fromAccountId: 2, toAccountId: 7, amount: 3000, toAmount: 13000 };
 
-// 新增欄位時這裡會型別錯誤：先在情境裡給它一個不是預設值的值。
 const covered: Record<keyof TransactionFields, unknown> = { ...epay, ...exchange };
 void covered;
 
-// 伺服器上的同一筆交易（讀回來的樣子）。
 const { category: _c, paymentAccount: _p, paymentMethod: _m, homeAmount: _h, isEstimate: _e, ...base } = expenseTransaction();
 const shared = { ...base, id: "a", date: "2026-10-20", note: "和朋友", tags: [{ id: 4, name: "旅行" }], version: 3 };
 const epayTx: CategorizedTransaction = {
@@ -64,7 +59,6 @@ const exchangeTx: TransferTransaction = {
   fxGainLoss: null,
 };
 
-/** 從交易開始草稿，不改任何東西就送出：回傳修改的欄位和離線預覽。 */
 function roundTrip(tx: EntryTransaction) {
   const change = submissionOf(startEditing(tx, bootstrap), { id: "unused", source: "mobile", now: "2026-10-20T00:00:00.000Z" });
   if (change?.type !== "update") throw new Error("沒有要送出的修改");

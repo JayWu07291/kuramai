@@ -19,7 +19,6 @@ async function record(overrides: Record<string, unknown>) {
   expect(res.status).toBe(201);
 }
 
-/** 先在現金帳戶記一筆期初餘額，帳上餘額才有東西可比。 */
 async function cashAccountWith(balance: number, date = "2026-10-01"): Promise<any> {
   const account = await newCashAccount();
   const res = await api(`/accounts/${account.id}/opening-balance`, {
@@ -211,7 +210,6 @@ describe("修改和刪除現金盤點", () => {
     send("PUT", `/transactions/${txId}/cash-count`, { source: "web", ...body });
   const get = async (txId: string): Promise<any> => (await api(`/transactions/${txId}`)).json();
 
-  /** 期初餘額 1000 的現金帳戶，在 date 盤點出 actualAmount。 */
   async function counted(actualAmount: number, date: string) {
     const account = await cashAccountWith(1000);
     const res = await count(account.id, { actualAmount, date });
@@ -251,7 +249,6 @@ describe("修改和刪除現金盤點", () => {
 
     const res = await recount(txId, { actualAmount: 900, date: "2026-12-03", version: 1 });
 
-    // 12/3 的帳上餘額是 1000 − 300，錢包比帳上多 200。
     expect(await res.json()).toMatchObject({ bookBalance: 700, difference: -200 });
     expect(await monthlyExpense("2026-11")).toBe(nov - 100);
     expect(await monthlyExpense("2026-12")).toBe(dec - 200);

@@ -4,9 +4,6 @@ import styles from "./styles.css?raw";
 
 const pages = import.meta.glob<string>("./pages/*Page.tsx", { query: "?raw", import: "default", eager: true });
 
-// iOS 26 起主畫面 App 一律畫在狀態列底下，iOS 27 還會在上緣蓋一層延伸到狀態列下方的模糊，標題列被糊掉（#69）。
-// 在 iPhone（iOS 27.0.1）上試過幾種做法，只有「標題列從螢幕最上緣開始、實心、黏在頂端」有效。
-// 本機瀏覽器看不出來，改壞了也不會發現，所以鎖住這些規則。
 describe("iOS 主畫面 App 的上緣（#69）", () => {
   const rule = /@utility page-header\s*\{([^}]*)\}/.exec(styles)?.[1] ?? "";
 
