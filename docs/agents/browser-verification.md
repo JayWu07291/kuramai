@@ -2,7 +2,7 @@
 
 How to check a changed screen in the built-in browser cheaply: measure with `window.__ledgerCheck()`, screenshot only to see the layout.
 
-1. **Start the preview.** Once per checkout, copy `.dev.vars.example` to `.dev.vars`: it turns on the localhost bypass of the Access check, without it every `/api` call returns 500 `ACCESS_NOT_CONFIGURED`. Then start `ledger-dev` (API) and, after it, `ledger-web` (Vite, hot reload, no service worker) from `.claude/launch.json`, and open the Vite URL: the API's own URL serves a built copy whose service worker keeps the old build.
+1. **Start the preview.** Once per checkout, copy `.dev.vars.example` to `.dev.vars`: it turns on the localhost bypass of the Access check, without it every `/api` call returns 500 `ACCESS_NOT_CONFIGURED`. The bypass takes only the value `true`, and only for requests to `localhost`, `127.0.0.1` or `[::1]`. `.dev.vars` is git-ignored and never deployed. Then start `ledger-dev` (API) and, after it, `ledger-web` (Vite, hot reload, no service worker) from `.claude/launch.json`, and open the Vite URL: the API's own URL serves a built copy whose service worker keeps the old build.
    - Ports are never fixed: each server takes the first free port from its fallback list in `scripts/dev-ports.ts` (API from 8787, Vite from 5174). Another program can hold a port (Parsec holds 8787 on the user's machine), and other projects' Vite servers often hold Vite's default 5173. Read the real URL from the server log (`API：http://localhost:…`, Vite's `Local:`).
    - `pnpm dev` writes its port to `.wrangler/dev-api-port` and Vite proxies `/api` there, so start the API first; restart `ledger-web` if Vite warns `port … 上沒有 API`.
    - A second API with its own data: the `ledger-dev-isolated` entry.

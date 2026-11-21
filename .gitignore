@@ -3,14 +3,10 @@ web/dist/
 .wrangler/
 .dev.vars
 
-# 預覽伺服器的本機設定，裡面有本機路徑
 .claude/launch.json
 
-# 部署精靈（scripts/deploy-wizard.sh）抓到的值，裡面有 Access 設定
 .deploy.vars
 
-# cf 從 cloudflare.config.ts 產生的型別
 .cloudflare/
 
-# 重設指令（scripts/reset-db.ts）送出測試環境種子資料的 service token（#208）
 .reset.vars

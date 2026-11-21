@@ -1,8 +1,5 @@
 name: PR body
 
-# 分支名稱帶 issue 號碼（<type>/<number>-<slug>）時，PR body 必須有 Closes #<number>，合併後 issue 才會自動關閉。
-# 只完成 issue 一部分的 PR 寫 Part of #<number>，issue 留著，等最後一個 PR 再寫 Closes。
-# 改 PR body 也會重跑，所以和跑測試的 CI 分開。
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
@@ -11,7 +8,7 @@ jobs:
   closes-issue:
     runs-on: ubuntu-latest
     steps:
-      - name: Check Closes #<issue>
+      - name: Check Closes
         env:
           HEAD_REF: ${{ github.head_ref }}
           BODY: ${{ github.event.pull_request.body }}
