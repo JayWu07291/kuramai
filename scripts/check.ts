@@ -1,11 +1,11 @@
-import { pnpm, ROOT, run } from "./run.ts";
+import { pnpm, ROOT, run, type RunOptions } from "./run.ts";
 
-const sh = (cmd: string, args: string[], options: { capture?: boolean; env?: Record<string, string> } = {}) =>
+const atRoot = (cmd: string, args: string[], options: RunOptions = {}) =>
   run(cmd, args, { cwd: ROOT, ...options });
 
 function gofmt() {
-  const dirs = sh("go", ["list", "-f", "{{.Dir}}", "./..."], { capture: true }).split(/\r?\n/).filter(Boolean);
-  const unformatted = sh("gofmt", ["-l", ...dirs], { capture: true }).trim();
+  const dirs = atRoot("go", ["list", "-f", "{{.Dir}}", "./..."], { capture: true }).split(/\r?\n/).filter(Boolean);
+  const unformatted = atRoot("gofmt", ["-l", ...dirs], { capture: true }).trim();
   if (unformatted) {
     console.error(`這些檔案要執行 gofmt -w：\n${unformatted}`);
     process.exit(1);
@@ -14,19 +14,19 @@ function gofmt() {
 
 function golangciLint() {
   const bin = process.env.GOLANGCI_LINT;
-  if (bin) sh(bin, ["run", "./..."]);
-  else sh("go", ["tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."]);
+  if (bin) atRoot(bin, ["run", "./..."]);
+  else atRoot("go", ["tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."]);
 }
 
 const steps: [string, () => void][] = [
   ["tsc", () => pnpm(["typecheck"])],
-  ["comments", () => sh(process.execPath, ["scripts/comments.ts"])],
+  ["comments", () => atRoot(process.execPath, ["scripts/comments.ts"])],
   ["Vitest", () => pnpm(["test"])],
   ["gofmt", gofmt],
   ["golangci-lint", golangciLint],
-  ["go vet", () => sh("go", ["vet", "./..."])],
-  ["go test", () => sh("go", ["test", "./..."])],
-  ["GOOS=windows go build", () => sh("go", ["build", "./..."], { env: { GOOS: "windows" } })],
+  ["go vet", () => atRoot("go", ["vet", "./..."])],
+  ["go test", () => atRoot("go", ["test", "./..."])],
+  ["GOOS=windows go build", () => atRoot("go", ["build", "./..."], { env: { GOOS: "windows" } })],
 ];
 
 for (const [name, step] of steps) {
