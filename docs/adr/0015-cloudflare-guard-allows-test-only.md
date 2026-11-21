@@ -8,6 +8,8 @@
 - **Wrangler 一律回 `"ask"`**：測試環境只用 `cf`。`wrangler.jsonc` 沒有 `--env` 指定的環境時，Wrangler 沿用正式的 `ledger` 設定。
 - **`cf zero-trust` 寫了測試環境也回 `"ask"`**：Access 的應用程式、policy 和 service token 在 2 個環境共用的帳號。指令中的名稱看不出影響哪個環境的登入。hook 用 `zero-trust` 之後第一個認得的動詞判斷。參數剛好叫 `list` 或 `get` 時，hook 不得把寫入的指令當成唯讀。hook 認不得動詞時，回 `"ask"`。
 - **引號裡的字串也當成指令**：`bash -lc "…"`、`pwsh -Command "…"`、`kero send x "…"` 都把指令放在引號裡。hook 不列舉外層的程式。引號裡的指令只能把結果變成 `"ask"`，不擋外層的 `"allow"`，例如 `--sql "SELECT 1"`。
+- **heredoc 內文和訊息參數不當成指令**：commit 訊息、issue 內文和 `cat > f <<'EOF'` 寫的檔案常寫到 Cloudflare 指令，但不執行它們。11/19 到 11/21 的 17 個 session 中，hook 問了 26 次，其中 24 次是這類文字或讀取腳本的指令。使用者因此不看原因就許可。所以 hook 略過 heredoc 內文和 `-m`、`--message`、`--title`、`--body`、`--notes` 的引號值。shell（`bash`、`sh`、`zsh`、`pwsh`）讀的 heredoc 內文照樣判斷，因為 shell 會執行它。
+- **部署和重設腳本要有執行它的程式才算**：`cat scripts/deploy.ts` 只讀檔案。hook 只在 `node`、`tsx`、`bun` 或 `deno` 出現在腳本之前時，才把 `deploy.ts` 和 `reset-db.ts` 當成雲端操作。
 - **串接的指令每一段都必須放行**：測試環境的指令串了其他指令時，hook 交給一般的權限規則。
 - **`pnpm deploy:prod` 和 Cloudflare MCP 的 `execute` 一律回 `"ask"`**：正式部署只用 `pnpm deploy:prod`。MCP 的 `execute` 能呼叫任何 Cloudflare API，看不出指向哪個環境。
 - **`--dry-run` 交給一般的權限規則**：它只在本機建置和檢查，不上傳。

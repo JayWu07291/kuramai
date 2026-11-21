@@ -10,6 +10,32 @@ const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id, "
 
 const joinContinuations = (command: string) => command.replace(/\\\r?\n/g, " ");
 
+const HEREDOC = /<<-?\s*(["']?)(\w+)\1/g;
+const SHELL = /(^|[\s;&|(])(bash|sh|zsh|pwsh|powershell)(\.exe)?(\s|$)/;
+
+function dropHeredocBodies(command: string): string {
+  const kept: string[] = [];
+  const lines = command.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    kept.push(line);
+    const delimiters = [...line.matchAll(HEREDOC)].map((m) => m[2]);
+    const keepBody = SHELL.test(line);
+    for (const delimiter of delimiters) {
+      while (i + 1 < lines.length && lines[i + 1].trim() !== delimiter) {
+        i++;
+        if (keepBody) kept.push(lines[i]);
+      }
+      i++;
+    }
+  }
+  return kept.join("\n");
+}
+
+const MESSAGE_ARGS = /(^|\s)(-m|--message|--title|--body|--notes)(\s+|=)("[^"]*"|'[^']*')/g;
+
+const dropMessages = (command: string) => command.replace(MESSAGE_ARGS, "$1$2$3''");
+
 const segments = (command: string) => command.split(/[;&|\n()`]+/).filter((s) => s.trim() !== "");
 
 const quotedCommands = (command: string) =>
@@ -27,9 +53,16 @@ function isCloudflareCli(ws: string[]): boolean {
   return ws.some((w) => /^(cf|wrangler)(\.cmd|\.exe|\.ps1)?$/.test(basename(w)));
 }
 
+const RUNNER = /^(node|tsx|bun|deno)(\.cmd|\.exe)?$/;
+
+function executedScript(ws: string[], name: string): number {
+  const at = ws.findIndex((w) => basename(w) === name);
+  return at > 0 && ws.slice(0, at).some((w) => RUNNER.test(basename(w))) ? at : -1;
+}
+
 function isCloudScript(ws: string[]): boolean {
-  if (ws.some((w) => basename(w) === "deploy.ts")) return true;
-  const reset = ws.findIndex((w) => basename(w) === "reset-db.ts");
+  if (executedScript(ws, "deploy.ts") >= 0) return true;
+  const reset = executedScript(ws, "reset-db.ts");
   return reset >= 0 && ws.slice(reset + 1).join(" ") !== "local";
 }
 
@@ -79,8 +112,9 @@ const CLOUDFLARE_MCP_EXECUTE = "mcp__plugin_cloudflare_cloudflare__execute";
 export function decide(call: ToolCall): Decision | undefined {
   if (call.tool_name === CLOUDFLARE_MCP_EXECUTE) return "ask";
   const command = typeof call.tool_input.command === "string" ? call.tool_input.command : "";
-  if (/\bdeploy:prod\b/.test(command)) return "ask";
-  return decideCommand(joinContinuations(command));
+  const text = dropMessages(dropHeredocBodies(command));
+  if (/\bdeploy:prod\b/.test(text)) return "ask";
+  return decideCommand(joinContinuations(text));
 }
 
 function decideCommand(command: string): Decision | undefined {

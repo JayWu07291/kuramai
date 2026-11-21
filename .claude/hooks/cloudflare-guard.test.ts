@@ -200,6 +200,39 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash('grep -rn "wrangler d1 list" docs')).toBeUndefined();
   });
 
+  it("讀取部署和重設腳本的指令交給一般的權限規則", () => {
+    expect(bash("cat scripts/run.ts scripts/deploy.ts scripts/reset-db.ts")).toBeUndefined();
+    expect(bash("cat -n scripts/reset-db.ts; sed -n 1,25p test/dev-ports.test.ts")).toBeUndefined();
+    expect(bash("git show main:scripts/deploy.ts > d.ts; npx prettier --check scripts/deploy.ts")).toBeUndefined();
+    expect(bash("git log --oneline -8 -- scripts/deploy.ts scripts/reset-db.ts")).toBeUndefined();
+  });
+
+  it("用其他方式執行部署腳本時照環境判斷", () => {
+    expect(bash("pnpm exec tsx scripts/deploy.ts kuramai")).toBe("ask");
+    expect(bash("node.exe ./scripts/deploy.ts")).toBe("ask");
+    expect(bash("timeout 300 node scripts/reset-db.ts kuramai")).toBe("ask");
+  });
+
+  it("寫進檔案或 commit 的 heredoc 內文不當成指令", () => {
+    const commit = "git commit -q -F - <<'EOF'\nrefactor(scripts): 改 cf 的錯誤處理\n\ncf 的 API 錯誤包含 migrations apply 和 deploy。\nEOF\ngit push";
+    expect(bash(commit)).toBeUndefined();
+    expect(bash('cat > issue.md <<"EOF"\n執行 cf deploy --mode kuramai 部署\nEOF')).toBeUndefined();
+    expect(bash("node - <<EOF2\nrun('cf', ['deploy']);\nEOF2")).toBeUndefined();
+    expect(bash("cat > a.md <<'A'\ncf deploy\nA\ncf deploy --mode kuramai")).toBe("ask");
+  });
+
+  it("交給 shell 執行的 heredoc 內文照樣判斷", () => {
+    expect(bash("bash <<'EOF'\ncf deploy --mode kuramai\nEOF")).toBe("ask");
+    expect(bash("sh -s <<EOF\npnpm deploy:prod\nEOF")).toBe("ask");
+    expect(bash("cat <<EOF | bash\ncf deploy\nEOF")).toBe("ask");
+  });
+
+  it("commit、PR 和 issue 的訊息參數不當成指令", () => {
+    expect(bash('git commit -q -m "fix(scripts): cf deploy 改成 --mode kuramai" -m "cf d1 query 的說明"')).toBeUndefined();
+    expect(bash("gh pr create --title 'docs: cf deploy' --body 'wrangler rollback (舊 Worker)'")).toBeUndefined();
+    expect(bash('git commit -m "x" && cf deploy --mode kuramai')).toBe("ask");
+  });
+
   it("同一段指令同時寫了測試和正式時要問", () => {
     expect(bash("cf deploy --mode kuramai-test --mode kuramai")).toBe("ask");
   });
