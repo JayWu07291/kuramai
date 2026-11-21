@@ -25,8 +25,8 @@ function query(d1Id: string, sql: string): Record<string, unknown>[] {
   const body = join(WORK_DIR, "query.json");
   writeFileSync(body, JSON.stringify({ sql }));
   const out = cfJson(TEST, ["d1", "query", d1Id, "--body", `@${body}`]);
-  const last = Array.isArray(out) ? (out.at(-1) as { results?: unknown; success?: unknown } | undefined) : undefined;
-  if (!last || last.success !== true || !Array.isArray(last.results)) fail(`讀不懂 cf d1 query 的輸出：\n${JSON.stringify(out)}`);
+  const last = Array.isArray(out) ? (out.at(-1) as { results?: unknown } | undefined) : undefined;
+  if (!last || !Array.isArray(last.results)) fail(`讀不懂 cf d1 query 的輸出：\n${JSON.stringify(out)}`);
   return last.results as Record<string, unknown>[];
 }
 
