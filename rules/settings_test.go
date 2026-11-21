@@ -8,8 +8,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// settingsExample 是送出範例 api-examples/commit-request-settings.json 的修改：
-// 新增付款帳戶台新、主類別寵物和底下的子類別飼料、標籤旅行、店家鼎泰豐，並隱藏午餐的品項便當。
 func settingsExample() request {
 	return categoryInput(
 		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "taishin", Name: "台新", Currency: "TWD", Icon: "landmark", SortOrder: 3}},
@@ -154,7 +152,6 @@ func TestPaymentAccountCurrencyMustBeSupported(t *testing.T) {
 }
 
 func TestCashAccountCannotBecomeBankAccount(t *testing.T) {
-	// 現金帳戶和銀行帳戶允許的付款方式不同，改了舊交易的付款方式就不合規則。
 	changed := twdCash
 	changed.IsCash = false
 	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: changed}))

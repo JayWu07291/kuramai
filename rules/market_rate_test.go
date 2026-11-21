@@ -7,9 +7,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 市場匯率是交易的輸入（ADR-0012）：一筆交易用過的市場匯率存在它的輸入 JSON 裡，之後重算都用同一個值。
-
-// 同一天有 2 筆刷卡的估算，匯率是 0.21 和 0.22。只改第 2 筆的備註後，它的台幣金額不變，稽核紀錄沒有金額的修改。
 func TestEditingTheNoteKeepsTheMarketRateOfTheInput(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("first", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-01", 22_000_000), payByCard("second", "2027-05-01", "JPY", 1000*yen))
@@ -22,7 +19,6 @@ func TestEditingTheNoteKeepsTheMarketRateOfTheInput(t *testing.T) {
 	assertAudit(t, auditOf(t, commit, "second"), map[string][2]string{"note": {"null", `"補備註"`}})
 }
 
-// 估算分錄的 fx_rate 是台幣金額 ÷ 原幣，不是市場匯率：1,800 日圓、匯率 0.2134，台幣金額 384，fx_rate 是 21,333,333。
 func TestEstimatePostingFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_340_000), payByCard("pay", "2027-05-01", "JPY", 1800*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
@@ -31,7 +27,6 @@ func TestEstimatePostingFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T)
 	})
 }
 
-// inputRate 是交易列的輸入 JSON 裡的市場匯率，null 時是 nil。
 func inputRate(t *testing.T, row rules.TransactionRow) *int64 {
 	t.Helper()
 	var v struct {
@@ -43,7 +38,6 @@ func inputRate(t *testing.T, row rules.TransactionRow) *int64 {
 	return v.MarketRate
 }
 
-// assertInputRate 檢查記憶體帳本中交易 txID 的輸入裡的市場匯率。want 是 0 時要是 null。
 func assertInputRate(t *testing.T, l rules.Ledger, txID string, want int64) {
 	t.Helper()
 	tx, _ := l.Transaction(txID)
@@ -56,7 +50,6 @@ func assertInputRate(t *testing.T, l rules.Ledger, txID string, want int64) {
 	}
 }
 
-// 呼叫方帶了匯率時，用換匯成本付款的交易也存下匯率：欄位的意思是記帳時取得的交易日市場匯率，有值不代表金額用了它。
 func TestFxCostPaymentStoresTheMarketRateTheCallerBrought(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 14500, 50000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), payLunch("pay", "2027-05-02", 1000*yen))
@@ -66,7 +59,6 @@ func TestFxCostPaymentStoresTheMarketRateTheCallerBrought(t *testing.T) {
 	assertInputRate(t, l, "pay", 21_000_000)
 }
 
-// 改了交易日時換掉市場匯率：5/1 依 0.21 估算的刷卡改到 5/2，用呼叫方帶的 5/2 的 0.22。
 func TestChangingTheDateReplacesTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 22_000_000),
@@ -77,7 +69,6 @@ func TestChangingTheDateReplacesTheMarketRate(t *testing.T) {
 	assertInputRate(t, l, "pay", 22_000_000)
 }
 
-// 改了其他欄位時不換市場匯率：原幣金額從 1,000 改成 2,000 日圓，呼叫方帶了 5/1 較新的 0.25，仍用輸入裡的 0.21。
 func TestChangingTheAmountKeepsTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-01", 25_000_000),
@@ -88,7 +79,6 @@ func TestChangingTheAmountKeepsTheMarketRate(t *testing.T) {
 	assertInputRate(t, l, "pay", 21_000_000)
 }
 
-// 呼叫方帶了較新的匯率時，已有匯率的交易金額不變：只改備註，送出沒有分錄的修改。
 func TestANewerRateDoesNotChangeATransactionThatHasARate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	e := cardLunch("2027-05-01", "JPY", 1000*yen)
@@ -102,8 +92,6 @@ func TestANewerRateDoesNotChangeATransactionThatHasARate(t *testing.T) {
 	}
 }
 
-// earlierExchangeThenPayment 是記憶體帳本：5/1 郵局 14,500 台幣換 50,000 日圓，5/3 用現金（JPY）付 1,000 日圓。
-// 記帳時取不到 5/3 的市場匯率：付款依換匯成本算成 290，輸入裡的市場匯率是 null。
 func earlierExchangeThenPayment(t *testing.T) rules.Ledger {
 	t.Helper()
 	_, l := fxSend(t, fxLedger(t), nil,
@@ -114,15 +102,12 @@ func earlierExchangeThenPayment(t *testing.T) rules.Ledger {
 	return l
 }
 
-// 刪除一筆較早的兌換、之後的付款需要市場匯率但輸入裡沒有時，組裝回「缺少」：那筆付款的（幣別, 交易日），標成必要。
-// 不把已經有金額的付款改成 0。
 func TestDeletingAnExchangeListsTheCascadesMissingRateAsRequired(t *testing.T) {
 	l := earlierExchangeThenPayment(t)
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.DeleteTransaction{TxID: "ex", SeenVersion: 1}}, Now: fxNow, Actor: "iphone"})
 	assertMissing(t, err, rules.MissingItem{Kind: rules.MissingMarketRate, ID: "JPY", Date: "2027-05-03", Required: true})
 }
 
-// 補上匯率後組裝成功，匯率寫進那筆連帶交易的輸入：1,000 × 0.2134 = 213。
 func TestTheRateSuppliedForACascadeIsWrittenIntoItsInput(t *testing.T) {
 	commit, l := fxSend(t, earlierExchangeThenPayment(t), jpyOn("2027-05-03", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
 	var row *rules.TransactionRow
@@ -142,7 +127,6 @@ func TestTheRateSuppliedForACascadeIsWrittenIntoItsInput(t *testing.T) {
 	}
 }
 
-// 必要的匯率回報成「取不到」時，組裝失敗。
 func TestARequiredRateReportedUnavailableFailsTheAssembly(t *testing.T) {
 	l := earlierExchangeThenPayment(t)
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.DeleteTransaction{TxID: "ex", SeenVersion: 1}}, Now: fxNow, Actor: "iphone",
@@ -150,7 +134,6 @@ func TestARequiredRateReportedUnavailableFailsTheAssembly(t *testing.T) {
 	assertInputError(t, err, rules.CodeMarketRateUnavailable, "")
 }
 
-// 可省略的匯率回報成「取不到」時，組裝繼續：需要匯率的交易成為待補算，不需要的交易不是待補算。輸入裡的市場匯率都是 null。
 func TestAnOptionalRateReportedUnavailableLeavesOnlyTheTransactionsNeedingItPending(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 14500, 50000*yen))
 	in := rules.AssembleInput{
@@ -171,7 +154,6 @@ func TestAnOptionalRateReportedUnavailableLeavesOnlyTheTransactionsNeedingItPend
 	}
 }
 
-// 新交易的可省略項目和幣別、帳戶的項目列在同一輪的清單。
 func TestANewTransactionsOptionalRateIsListedWithTheCurrencyAndTheAccount(t *testing.T) {
 	_, err := partialLedger(t, "JPY", jpyCash.ID).Assemble(savedAt(rules.AssembleInput{Now: now, Actor: "iphone", Changes: []rules.Change{
 		rules.NewTransaction{TxID: "ramen", Entry: fxLunch("2026-11-11", jpyCash.ID, 1200*yen)},
@@ -183,7 +165,6 @@ func TestANewTransactionsOptionalRateIsListedWithTheCurrencyAndTheAccount(t *tes
 	)
 }
 
-// 重放只用輸入裡的市場匯率：同一天的 2 筆估算各自保留 0.21 和 0.22。
 func TestReplayUsesTheMarketRateOfEachInput(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("first", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-01", 22_000_000), payByCard("second", "2027-05-01", "JPY", 1000*yen))
@@ -198,7 +179,6 @@ func TestReplayUsesTheMarketRateOfEachInput(t *testing.T) {
 	}
 }
 
-// 改了幣別時換掉市場匯率：5/1 依 0.21 估算的日圓刷卡改成美元，用呼叫方帶的 5/1 美元匯率 32.5。
 func TestChangingTheCurrencyReplacesTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, market{"USD": {"2027-05-01": 3_250_000_000}},
@@ -209,7 +189,6 @@ func TestChangingTheCurrencyReplacesTheMarketRate(t *testing.T) {
 	assertInputRate(t, l, "pay", 3_250_000_000)
 }
 
-// 補算的匯率是必要的：回報成「取不到」時，組裝失敗。
 func TestAFillWhoseRateIsReportedUnavailableFails(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-07-01", "JPY", 180*yen))
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.FillEstimate{TxID: "pay"}}, Now: fxNow, Actor: "iphone",
@@ -217,8 +196,6 @@ func TestAFillWhoseRateIsReportedUnavailableFails(t *testing.T) {
 	assertInputError(t, err, rules.CodeMarketRateUnavailable, "")
 }
 
-// 輸入裡沒有市場匯率、已經有金額的交易，改了金額後變成不足額：組裝回「缺少（必要）」，不把它改成 0。
-// 5/3 的付款 1,000 日圓依換匯成本算成 290；改成 60,000 日圓後超過原幣餘額 50,000，需要 5/3 的市場匯率。
 func TestAnEditThatMakesATransactionShortListsItsMissingRateAsRequired(t *testing.T) {
 	l := earlierExchangeThenPayment(t)
 	_, err := l.Assemble(rules.AssembleInput{Now: fxNow, Actor: "iphone", Changes: []rules.Change{

@@ -6,10 +6,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 估算金額（GLOSSARY「估算金額」）：台幣銀行帳戶付或收外幣，依交易日的市場匯率換算。
-// 金額照搬舊 TS（worker/test/fx.test.ts），原幣改成百分之一單位。
-
-// cardLunch 是用玉山（台幣銀行帳戶）刷卡付 orig（百分之一單位）的午餐。
 func cardLunch(date, currency string, orig int64) rules.Expense {
 	return rules.Expense{
 		Date: date, Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "esun",
@@ -21,7 +17,6 @@ func payByCard(id, date, currency string, orig int64) rules.Change {
 	return rules.NewTransaction{TxID: id, Entry: cardLunch(date, currency, orig)}
 }
 
-// fx.test.ts「台幣金額是原幣金額乘上交易日匯率，四捨五入成整數，並標成估算」：180 × 0.2134 = 38.412。
 func TestEstimatedExpenseIsTheOriginalAmountTimesTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-01-03", 21_340_000), payByCard("pay", "2027-01-03", "JPY", 180*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
@@ -30,7 +25,6 @@ func TestEstimatedExpenseIsTheOriginalAmountTimesTheMarketRate(t *testing.T) {
 	})
 }
 
-// fx.test.ts「剛好在 .5 時正負兩邊一樣進位，分錄仍然平衡」：50 × 32.49 = 1624.5。
 func TestEstimateRoundsBothSidesOfAHalfTheSameWay(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), market{"USD": {"2027-01-04": 3_249_000_000}}, payByCard("pay", "2027-01-04", "USD", 50*100))
 	assertFxPostings(t, l, "pay", []fxPosting{
@@ -39,8 +33,6 @@ func TestEstimateRoundsBothSidesOfAHalfTheSameWay(t *testing.T) {
 	})
 }
 
-// fx.test.ts「匯率模組失敗時，交易照樣存入，估算金額先留空，也不計入月支出」：
-// 沒有那一天的匯率時，台幣金額先記 0、匯率是 null，標成估算，等補算。
 func TestEstimateWithoutARateIsPending(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-06-01", "JPY", 180*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
@@ -55,7 +47,6 @@ func TestEstimateWithoutARateIsPending(t *testing.T) {
 	}
 }
 
-// foreign-income.test.ts「存進台幣帳戶是估算金額」：500 日圓退稅存進玉山，500 × 0.2134 = 106.7。
 func TestForeignIncomeIntoATwdBankIsAnEstimate(t *testing.T) {
 	refund := rules.Income{Date: "2027-03-01", Item: "退稅", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500 * yen, Currency: "JPY"}
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-03-01", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refund})
@@ -65,14 +56,12 @@ func TestForeignIncomeIntoATwdBankIsAnEstimate(t *testing.T) {
 	})
 }
 
-// cardLunchAt 是記憶體帳本：2027-12-01 用玉山刷 180 日圓的午餐，依 0.2134 估算成 38。
 func cardLunchAt(t *testing.T) rules.Ledger {
 	t.Helper()
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-12-01", 21_340_000), payByCard("pay", "2027-12-01", "JPY", 180*yen))
 	return l
 }
 
-// fx.test.ts「改原幣金額時重算估算金額，彙總跟著調整」：180 日圓改成 1,000 日圓，38 → 213。
 func TestEditingAnEstimateRecomputesItAtTheMarketRate(t *testing.T) {
 	commit, l := fxSend(t, cardLunchAt(t), jpyOn("2027-12-01", 21_340_000),
 		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-12-01", "JPY", 1000*yen), SeenVersion: 1})
@@ -82,7 +71,6 @@ func TestEditingAnEstimateRecomputesItAtTheMarketRate(t *testing.T) {
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"amount": {"18000", "100000"}, "homeAmount": {"38", "213"}})
 }
 
-// fx.test.ts「改回台幣時金額就是輸入的金額，不再是估算」。
 func TestEditingAnEstimateBackToTwdIsNoLongerAnEstimate(t *testing.T) {
 	_, l := fxSend(t, cardLunchAt(t), nil, rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-12-01", "TWD", 40), SeenVersion: 1})
 	assertFxPostings(t, l, "pay", []fxPosting{
@@ -91,8 +79,6 @@ func TestEditingAnEstimateBackToTwdIsNoLongerAnEstimate(t *testing.T) {
 	})
 }
 
-// 驗收 1：補算時，取得匯率後估算金額算出台幣金額，分錄加總為 0。
-// 補算的交易不是目標交易：使用者沒有改它，版本不變，和連帶交易相同。交易列照讀到的內容送出。
 func TestFillingAPendingEstimateUsesTheMarketRateOfTheTransactionDate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-07-01", "JPY", 180*yen))
 	pending, _ := l.Transaction("pay")
@@ -116,10 +102,6 @@ func TestFillingAPendingEstimateUsesTheMarketRateOfTheTransactionDate(t *testing
 	}
 }
 
-// 驗收 2：補算時，受影響的月彙總和換匯成本一起更新。
-// 7/1 郵局 14,500 台幣換 50,000 日圓。7/2 退稅 10,000 日圓存進現金（JPY）時沒有匯率：台幣金額先記 0，是待補算，不進池。
-// 補算前，8/1 的付款依換匯成本 14500 ÷ 50000 算成 290。補算 7/2 為 10000 × 0.2134 = 2,134 後，退稅進池，
-// 換匯成本變成 (14500 + 2134) ÷ 60000，8/1 的付款成為連帶交易，改成 277。
 func TestFillingAPendingForeignIncomeAddsItToThePool(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex", "2027-07-01", 14500, 50000*yen),
@@ -150,7 +132,6 @@ func TestFillingAPendingForeignIncomeAddsItToThePool(t *testing.T) {
 	}
 }
 
-// 補算的市場匯率是必要的項目：呼叫方沒有帶交易日的匯率時，組裝回「缺少」。
 func TestFillingWithoutTheRateOfTheTransactionDateIsMissingARequiredRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-07-01", "JPY", 180*yen))
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.FillEstimate{TxID: "pay"}}, Now: fxNow, Actor: "iphone",
@@ -158,7 +139,6 @@ func TestFillingWithoutTheRateOfTheTransactionDateIsMissingARequiredRate(t *test
 	assertMissing(t, err, rules.MissingItem{Kind: rules.MissingMarketRate, ID: "JPY", Date: "2027-07-01", Required: true})
 }
 
-// 已經不是待補算的交易，補算不送出任何內容。
 func TestFillingATransactionThatIsNotPendingSendsNothing(t *testing.T) {
 	commit, _ := fxSend(t, cardLunchAt(t), jpyOn("2027-12-01", 22_000_000), rules.FillEstimate{TxID: "pay"})
 	if n := len(commit.Rows.Transactions) + len(commit.Rows.Postings) + len(commit.Rows.AuditLog); n != 0 {
@@ -166,7 +146,6 @@ func TestFillingATransactionThatIsNotPendingSendsNothing(t *testing.T) {
 	}
 }
 
-// 同一筆交易不能在一次送出中同時是修改的目標和補算的交易。
 func TestFillingATransactionThatIsAlsoEditedIsADuplicate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-07-01", "JPY", 180*yen))
 	err := assemble(l,
@@ -178,8 +157,6 @@ func TestFillingATransactionThatIsAlsoEditedIsADuplicate(t *testing.T) {
 	}
 }
 
-// 補算只帶那一筆交易日的匯率。同幣別中更早已經用市場匯率估算的交易，沿用記憶體帳本中的匯率，不會被改回 0。
-// 6/1 已經依 0.21 估算成 210；補算 7/1 時 Rates 只有 7/1 的匯率。
 func TestFillingKeepsTheRateOfAnEarlierEstimate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-01", 21_000_000), payLunch("earlier", "2027-06-01", 1000*yen))
 	_, l = fxSend(t, l, nil, payLunch("pending", "2027-07-01", 1000*yen))
@@ -194,7 +171,6 @@ func TestFillingKeepsTheRateOfAnEarlierEstimate(t *testing.T) {
 	}
 }
 
-// 修改已經補算的估算（例如只改備註）時，Rates 沒有那一天的匯率，沿用記憶體帳本中的匯率，不會回到還沒補算。
 func TestEditingAnEstimateWithoutTheRateKeepsTheStoredRate(t *testing.T) {
 	e := cardLunch("2027-12-01", "JPY", 180*yen)
 	e.Note = "一蘭"

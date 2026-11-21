@@ -7,11 +7,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 換匯成本的不足額、補足和流入來源（ADR-0011）：池夠付的部分用換匯成本，不夠的部分是未補足，
-// 用交易日的市場匯率估算，不加進池。之後的流入來源先補足最早的未補足。
-
-// P1：5/1 付 49,000 日圓（市場匯率 0.21），5/2 用 11,000 台幣換 50,000 日圓，5/3 付 1,000 日圓。
-// 5/1 的 49,000 日圓由 5/2 的兌換補足：11000 × 49000 ÷ 50000 = 10,780。剩下的 1,000 日圓、220 台幣進池，5/3 是 220。
 func TestALaterExchangeFillsTheEarlierShortfall(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payLunch("pay1", "2027-05-01", 49000*yen))
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-02", 11000, 50000*yen))
@@ -25,7 +20,6 @@ func TestALaterExchangeFillsTheEarlierShortfall(t *testing.T) {
 	}
 }
 
-// P2：同一天換 50,000 日圓也付 1,000 日圓。同一天先算流入來源，2 種記帳順序的結果都是 220，都不是估算。
 func TestTheSameDayInflowSourceComesBeforeThePayment(t *testing.T) {
 	orders := map[string][2]time.Duration{"先記付款": {0, time.Second}, "先記兌換": {time.Second, 0}}
 	for name, o := range orders {
@@ -42,7 +36,6 @@ func TestTheSameDayInflowSourceComesBeforeThePayment(t *testing.T) {
 	}
 }
 
-// 未補足被補足後，那筆流出不再是估算：記帳時沒有市場匯率（待補算），之後的兌換補足全部後，它不再是待補算。
 func TestAFullyFilledShortfallIsNoLongerAnEstimate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payLunch("pay", "2027-05-01", 1000*yen))
 	if pay, _ := l.Transaction("pay"); !pay.PendingFill {
@@ -58,8 +51,6 @@ func TestAFullyFilledShortfallIsNoLongerAnEstimate(t *testing.T) {
 	}
 }
 
-// 一筆流出只要還有一部分未補足，整筆標成估算：未補足 2,000 日圓，之後的兌換只換到 1,000 日圓。
-// 補足的 1,000 日圓是 300，還沒補足的 1,000 日圓用市場匯率 0.21 是 210。
 func TestAPartlyFilledShortfallIsStillAnEstimate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payLunch("pay", "2027-05-01", 2000*yen))
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-02", 300, 1000*yen))
@@ -69,8 +60,6 @@ func TestAPartlyFilledShortfallIsStillAnEstimate(t *testing.T) {
 	})
 }
 
-// 流入的台幣金額 = 補足的部分 + 加進池的部分：1,000 台幣換 3,000 日圓，補足 1,000 日圓是 333，
-// 剩下的 2,000 日圓帶 667 台幣進池，加起來是 1,000，不因四捨五入少 1 元。
 func TestAnInflowIsSplitExactlyBetweenTheFillAndThePool(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payLunch("pay", "2027-05-01", 1000*yen))
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-02", 1000, 3000*yen))
@@ -82,7 +71,6 @@ func TestAnInflowIsSplitExactlyBetweenTheFillAndThePool(t *testing.T) {
 	}
 }
 
-// 未補足不加進池：池是 0，不是負數；這個幣別所有帳戶的原幣餘額加總是 −1,000 日圓，負的部分是未補足。
 func TestAShortfallLeavesThePoolAtZero(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 290, 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), payLunch("pay", "2027-05-02", 2000*yen))
@@ -91,7 +79,6 @@ func TestAShortfallLeavesThePoolAtZero(t *testing.T) {
 	}
 }
 
-// 補足不看時間距離，最早的未補足先補：5/1 和 5/3 各缺 1,000 日圓，6/1 換到的 1,000 日圓補足 5/1 的。
 func TestTheEarliestShortfallIsFilledFirst(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), market{"JPY": {"2027-05-01": 21_000_000, "2027-05-03": 21_000_000}},
 		payLunch("first", "2027-05-01", 1000*yen),
@@ -106,7 +93,6 @@ func TestTheEarliestShortfallIsFilledFirst(t *testing.T) {
 	}
 }
 
-// 待補算的外幣收入先不進池，也不補足別的交易：5/1 的付款缺 1,000 日圓，5/2 的退稅沒有市場匯率，付款仍是估算。
 func TestAPendingForeignIncomeFillsNoShortfall(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payLunch("pay", "2027-05-01", 1000*yen))
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-05-02", 1000*yen)})
@@ -119,8 +105,6 @@ func TestAPendingForeignIncomeFillsNoShortfall(t *testing.T) {
 	}
 }
 
-// 期初餘額在同一天的流入來源中最先算：12/31 日圓活存缺 1,000 日圓，1/1 先建立的兌換（4,000 台幣換 1,000 日圓）
-// 仍排在現金（JPY）的期初餘額（1,000 台幣、1,000 日圓）之後，所以由期初餘額補足，付款是 1,000。
 func TestTheOpeningBalanceFillsBeforeOtherSameDayInflowSources(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2026-12-31", 21_000_000),
 		rules.NewTransaction{TxID: "pay", Entry: fxLunch("2026-12-31", jpyBank.ID, 1000*yen)})
@@ -131,7 +115,6 @@ func TestTheOpeningBalanceFillsBeforeOtherSameDayInflowSources(t *testing.T) {
 	}
 }
 
-// 同幣別帳戶之間的轉帳不進出池：還沒有換匯成本時用市場匯率 0.21，標成估算，池仍是 0。
 func TestASameCurrencyTransferWithoutFxCostIsEstimatedAndLeavesThePool(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, openingOf(jpyCash.ID, "2027-05-01", 0, 0))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), moveYen("move", "2027-05-02", 1000*yen))
@@ -144,8 +127,6 @@ func TestASameCurrencyTransferWithoutFxCostIsEstimatedAndLeavesThePool(t *testin
 	}
 }
 
-// 沒有換匯成本時的同幣別轉帳等流入補足：之後的第 1 筆流入來源用它的匯率改寫轉帳，轉帳不再是估算。
-// 轉帳不消耗那筆流入的原幣：300 台幣換 1,000 日圓後，轉帳是 300，池是 1,000 日圓、300 台幣。
 func TestTheNextInflowSourceRevaluesAnEstimatedSameCurrencyTransfer(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, openingOf(jpyCash.ID, "2027-05-01", 0, 0))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), moveYen("move", "2027-05-02", 1000*yen))
@@ -159,7 +140,6 @@ func TestTheNextInflowSourceRevaluesAnEstimatedSameCurrencyTransfer(t *testing.T
 	}
 }
 
-// 等流入補足的轉帳沒有市場匯率時是待補算；之後的流入來源改寫它後，不再是待補算。
 func TestARevaluedSameCurrencyTransferIsNoLongerPending(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, openingOf(jpyCash.ID, "2027-05-01", 0, 0))
 	_, l = fxSend(t, l, nil, moveYen("move", "2027-05-02", 1000*yen))
@@ -172,8 +152,6 @@ func TestARevaluedSameCurrencyTransferIsNoLongerPending(t *testing.T) {
 	}
 }
 
-// 現金盤點的短少照流出的規則算：日圓活存先缺 1,000 日圓，兌換到現金（JPY）的 1,000 日圓補足它，池是 0。
-// 之後盤點現金（JPY）是 0，短少的 1,000 日圓池付不出，是未補足，用市場匯率 0.21，標成估算。
 func TestACashCountShortageBeyondThePoolIsAShortfall(t *testing.T) {
 	_, l := fxSend(t, fxCountLedger(t), jpyOn("2027-05-01", 21_000_000),
 		rules.NewTransaction{TxID: "pay", Entry: fxLunch("2027-05-01", jpyBank.ID, 1000*yen)},
@@ -186,7 +164,6 @@ func TestACashCountShortageBeyondThePoolIsAShortfall(t *testing.T) {
 	})
 }
 
-// 現金盤點排在當天的最後：同一天的付款和盤點，2 種記帳順序的結果相同。
 func TestTheCashCountComesLastOnItsDay(t *testing.T) {
 	orders := map[string][2]time.Duration{"先記付款": {0, time.Second}, "先記盤點": {time.Second, 0}}
 	for name, o := range orders {

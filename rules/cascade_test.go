@@ -7,16 +7,12 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 連帶交易（ADR-0008）：使用者沒有改它，但同一個幣別裡較早的交易改了，它的換匯成本跟著重算。
-
-// estimatedLunch 是 2027-07-05 用現金（JPY）付 1,000 日圓的午餐，當時沒有換匯成本，依市場匯率 0.2134 估算成 213。
 func estimatedLunch(t *testing.T) rules.Ledger {
 	t.Helper()
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-07-05", 21_340_000), payLunch("pay", "2027-07-05", 1000*yen))
 	return l
 }
 
-// foreign-cash.test.ts「補記一筆更早的兌換後，原本用市場匯率估算的付款改用換匯成本」。
 func TestBackfillingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, estimatedLunch(t), nil, exchangeInto("ex", "2027-07-01", 14500, 50000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
@@ -25,7 +21,6 @@ func TestBackfillingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 	})
 }
 
-// 連帶交易不是目標交易：不在 targets，交易列照讀到的內容送出（修改時間不變），Worker 才不會改它的版本。
 func TestCascadedTransactionsAreNotTargets(t *testing.T) {
 	l := estimatedLunch(t)
 	stored, _ := l.Transaction("pay")
@@ -44,7 +39,6 @@ func TestCascadedTransactionsAreNotTargets(t *testing.T) {
 	}
 }
 
-// foreign-cash.test.ts「換匯成本重算只改了估算標記時也寫稽核紀錄」：連帶交易的稽核紀錄記台幣金額和估算標記的變化。
 func TestCascadedTransactionAuditRecordsTheRevaluation(t *testing.T) {
 	commit, _ := fxSend(t, estimatedLunch(t), nil, exchangeInto("ex", "2027-07-01", 14500, 50000*yen))
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{
@@ -58,7 +52,6 @@ func TestCascadedTransactionAuditRecordsTheRevaluation(t *testing.T) {
 	}
 }
 
-// foreign-cash.test.ts「修改較早的兌換後，之後的付款重新計算，月份彙總和稽核紀錄也跟著改」：換匯成本從 0.29 改成 0.3。
 func TestEditingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex", "2027-06-01", 14500, 50000*yen),
@@ -72,7 +65,6 @@ func TestEditingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"290", "300"}})
 }
 
-// foreign-cash.test.ts「刪除較早的兌換後，之後的付款改用市場匯率並標成估算」。
 func TestDeletingAnEarlierExchangeEstimatesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex", "2027-06-06", 14500, 50000*yen),
@@ -86,8 +78,6 @@ func TestDeletingAnEarlierExchangeEstimatesTheLaterPayment(t *testing.T) {
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"290", "213"}, "isEstimate": {"false", "true"}})
 }
 
-// foreign-cash.test.ts「刪除較早的付款後，之後的付款依新的換匯成本重算」：
-// 原本剩 2,000 日圓、成本 667，加上 2,000 日圓、成本 2,000，付 1,000 日圓是 667；刪掉第一筆付款後是 (1000 + 2000) ÷ 5000 × 1000。
 func TestDeletingAnEarlierPaymentRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex1", "2027-07-06", 1000, 3000*yen),
@@ -104,7 +94,6 @@ func TestDeletingAnEarlierPaymentRevaluesTheLaterPayment(t *testing.T) {
 	}
 }
 
-// foreign-cash.test.ts「把付款改到更晚的交易日，也照新的順序重算」：(1000 + 4000) ÷ 3000 × 1000。
 func TestMovingAPaymentLaterRevaluesItInTheNewOrder(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex1", "2027-08-01", 1000, 1000*yen),
@@ -120,7 +109,6 @@ func TestMovingAPaymentLaterRevaluesItInTheNewOrder(t *testing.T) {
 	}
 }
 
-// 結果沒變的交易不送：新增一筆比較晚的付款，之前的付款不受影響。
 func TestUnaffectedEarlierTransactionsAreNotSent(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex", "2027-04-01", 14500, 50000*yen),
