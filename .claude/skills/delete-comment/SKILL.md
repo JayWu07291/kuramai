@@ -47,7 +47,7 @@ Done when: every decision row names its ADR and every excuse row names its issue
 
 1. `node scripts/comments.ts --delete <path>...` deletes every comment in the batch. It keeps the directives in `DIRECTIVES` (`scripts/comments.ts`); a new kind of directive goes into that list first.
 2. Run `gofmt -w` on changed Go files.
-3. Read the diff. Fix what the delete left behind: an empty `catch {}` block on several lines, a blank line before `}`, an empty JSX `{}`.
+3. Read the diff. Fix what the delete left behind: an empty `catch {}` block on several lines, a blank line before `}`, an empty `{ }` block.
 4. `node scripts/comments.ts --update` removes the deleted comments from the baseline. It never adds one.
 5. `pnpm check` is green.
 
