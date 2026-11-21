@@ -10,29 +10,34 @@ const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id, "
 
 const joinContinuations = (command: string) => command.replace(/\\\r?\n/g, " ");
 
-const HEREDOC = /<<-?\s*(["']?)(\w+)\1/g;
-const SHELL = /(^|[\s;&|(])(bash|sh|zsh|pwsh|powershell)(\.exe)?(\s|$)/;
+const HEREDOC = /(?<![<\w$(])<<(?!<)-?\s*(["']?)([A-Za-z_]\w*)\1/;
+const WRITES_TEXT = /^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|gh\s.*\s(-F|--body-file)\s*-)\s*$/;
+const EXECUTOR =
+  /(^|[\s;&|(`/\\])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}\//m;
 
-function dropHeredocBodies(command: string): string {
+function textHeredoc(line: string): string | undefined {
+  const m = HEREDOC.exec(line);
+  if (!m) return undefined;
+  const consumer = line.slice(0, m.index).split(/&&|\|\||;/).pop() ?? "";
+  const rest = line.slice(m.index + m[0].length);
+  return WRITES_TEXT.test(consumer) && !/[|<]/.test(rest) ? m[2] : undefined;
+}
+
+function dropTextHeredocs(command: string): string {
   const kept: string[] = [];
   const lines = command.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    kept.push(line);
-    const delimiters = [...line.matchAll(HEREDOC)].map((m) => m[2]);
-    const keepBody = SHELL.test(line);
-    for (const delimiter of delimiters) {
-      while (i + 1 < lines.length && lines[i + 1].trim() !== delimiter) {
-        i++;
-        if (keepBody) kept.push(lines[i]);
-      }
-      i++;
-    }
+    kept.push(lines[i]);
+    const delimiter = textHeredoc(lines[i]);
+    if (delimiter === undefined) continue;
+    while (i + 1 < lines.length && lines[i + 1].trim() !== delimiter) i++;
+    i++;
   }
-  return kept.join("\n");
+  const stripped = kept.join("\n");
+  return EXECUTOR.test(stripped) ? command : stripped;
 }
 
-const MESSAGE_ARGS = /(^|\s)(-m|--message|--title|--body|--notes)(\s+|=)("[^"]*"|'[^']*')/g;
+const MESSAGE_ARGS = /(^|\s)(-m|--message|--title|--body|--notes)(\s+|=)("(?:[^"`$]|\$(?!\())*"|'[^']*')/g;
 
 const dropMessages = (command: string) => command.replace(MESSAGE_ARGS, "$1$2$3''");
 
@@ -49,20 +54,25 @@ function words(segment: string): string[] {
 
 const basename = (w: string) => w.split(/[\\/]/).pop() ?? "";
 
+const program = (w: string) => basename(w).replace(/\.(cmd|exe|ps1)$/i, "");
+
 function isCloudflareCli(ws: string[]): boolean {
-  return ws.some((w) => /^(cf|wrangler)(\.cmd|\.exe|\.ps1)?$/.test(basename(w)));
+  return ws.some((w) => program(w) === "cf" || program(w) === "wrangler");
 }
 
-const RUNNER = /^(node|tsx|bun|deno)(\.cmd|\.exe)?$/;
+const LAUNCHERS = /^(npx|pnpm|exec|timeout|\d+)$/;
+const RUNNERS = new Set(["node", "tsx", "bun", "deno", "ts-node", "vite-node"]);
 
-function executedScript(ws: string[], name: string): number {
+function runScriptAt(ws: string[], name: string): number {
   const at = ws.findIndex((w) => basename(w) === name);
-  return at > 0 && ws.slice(0, at).some((w) => RUNNER.test(basename(w))) ? at : -1;
+  if (at < 0) return -1;
+  const before = ws.slice(0, at).filter((w) => !LAUNCHERS.test(w));
+  return before.length === 0 || before.some((w) => RUNNERS.has(program(w))) ? at : -1;
 }
 
 function isCloudScript(ws: string[]): boolean {
-  if (executedScript(ws, "deploy.ts") >= 0) return true;
-  const reset = executedScript(ws, "reset-db.ts");
+  if (runScriptAt(ws, "deploy.ts") >= 0) return true;
+  const reset = runScriptAt(ws, "reset-db.ts");
   return reset >= 0 && ws.slice(reset + 1).join(" ") !== "local";
 }
 
@@ -98,7 +108,7 @@ function decideSegment(segment: string): Decision | undefined {
   if (changesAccess(ws)) return "ask";
   const cloud = isCloudScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
   if (!cloud || ws.includes("--dry-run")) return undefined;
-  if (ws.some((w) => /^wrangler(\.cmd|\.exe|\.ps1)?$/.test(basename(w)))) return "ask";
+  if (ws.some((w) => program(w) === "wrangler")) return "ask";
   const test = ws.some((w) => TEST_TARGETS.has(normalize(w)));
   const production = ws.some((w) => PRODUCTION_TARGETS.has(normalize(w)));
   const otherD1 = ws.some((w) => D1_ID.test(w) && !TEST_TARGETS.has(normalize(w)));
@@ -112,7 +122,7 @@ const CLOUDFLARE_MCP_EXECUTE = "mcp__plugin_cloudflare_cloudflare__execute";
 export function decide(call: ToolCall): Decision | undefined {
   if (call.tool_name === CLOUDFLARE_MCP_EXECUTE) return "ask";
   const command = typeof call.tool_input.command === "string" ? call.tool_input.command : "";
-  const text = dropMessages(dropHeredocBodies(command));
+  const text = dropMessages(dropTextHeredocs(command));
   if (/\bdeploy:prod\b/.test(text)) return "ask";
   return decideCommand(joinContinuations(text));
 }
