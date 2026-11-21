@@ -6,9 +6,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 每種交易種類的不合法輸入：組裝回傳 InputError，不組出送出的內容。
-// 從 worker/test 的 transactions、income、transfers、payment、resolve-fields 移植。
-
 func newEntry(entry rules.Entry) request {
 	return request{s: testSettings(), changes: []rules.Change{rules.NewTransaction{TxID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Entry: entry}}}
 }
@@ -77,7 +74,6 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 	}
 }
 
-// payment.test.ts「沒帶付款方式時，用帳戶允許的第一個：現金帳戶是現金，銀行帳戶是刷卡」。
 func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing.T) {
 	for account, want := range map[string]rules.PaymentMethod{"cash": rules.MethodCash, "esun": rules.MethodCard} {
 		t.Run(account, func(t *testing.T) {
@@ -97,7 +93,6 @@ func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing
 	}
 }
 
-// 品項和備註去掉前後空白；備註只有空白時是沒填（validation.ts 的 item、note）。
 func TestItemAndNoteAreTrimmed(t *testing.T) {
 	e := lunch()
 	e.Item, e.Note = "  午餐 ", "   "
@@ -110,7 +105,6 @@ func TestItemAndNoteAreTrimmed(t *testing.T) {
 	}
 }
 
-// transfers.test.ts「轉帳不能改成支出，支出也不能改成轉帳」。
 func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -132,7 +126,6 @@ func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 	}
 }
 
-// resolveFields 先擋下種類互改，再檢查其他欄位：轉帳改成記錯子類別的支出時，原因是種類互改。
 func TestKindChangeIsReportedBeforeOtherProblems(t *testing.T) {
 	e := lunch()
 	e.SubcategoryID = "no-such"

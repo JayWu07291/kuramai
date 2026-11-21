@@ -7,7 +7,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 一筆用現金付的台幣午餐，和送出範例 api-examples/commit-request.json 是同一筆交易。
 func lunchInput() rules.AssembleInput {
 	return rules.AssembleInput{
 		Changes: []rules.Change{
@@ -47,7 +46,6 @@ func TestNewTWDExpensePostingsSumToZero(t *testing.T) {
 func TestAssembledCommitMatchesCommitRequestExample(t *testing.T) {
 	commit, _ := sendLunch(t)
 	want := readExample(t, "commit-request.json")
-	// commitId 和 ledgerVersion 由同步套件填入，不是規則套件的輸出。
 	delete(want, "commitId")
 	delete(want, "ledgerVersion")
 	assertShape(t, asJSON(t, commit), want)
@@ -67,7 +65,6 @@ func TestNewExpenseIsInTargetsWithNullVersion(t *testing.T) {
 	}
 }
 
-// auditOf 把稽核紀錄的變更列整理成 欄位 → [舊值, 新值]，值是 JSON 字串，沒有值時是 "<nil>"。
 func auditOf(t *testing.T, commit rules.Commit, txID string) map[string][2]string {
 	t.Helper()
 	out := map[string][2]string{}
@@ -128,7 +125,6 @@ func assertAudit(t *testing.T, got, want map[string][2]string) {
 	}
 }
 
-// sendLunch 在還沒有交易的記憶體帳本上送出午餐（lunchInput），回傳送出和套用後的記憶體帳本。
 func sendLunch(t *testing.T) (rules.Commit, rules.Ledger) {
 	t.Helper()
 	return sendInput(t, emptyLedger(t), lunchInput())

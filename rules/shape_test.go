@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// readExample 讀 api-examples/ 的 JSON 範例。範例是 Go 和 Worker 共用的送出形狀。
 func readExample(t *testing.T, name string) map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "api-examples", name))
@@ -24,7 +23,6 @@ func readExample(t *testing.T, name string) map[string]any {
 	return v
 }
 
-// asJSON 把值轉成 JSON 再讀回，得到和範例一樣的 map、slice 和基本型別。
 func asJSON(t *testing.T, v any) map[string]any {
 	t.Helper()
 	data, err := json.Marshal(v)
@@ -38,9 +36,6 @@ func asJSON(t *testing.T, v any) map[string]any {
 	return out
 }
 
-// shapeDiff 比對 got 和 want 的形狀：物件的鍵相同、每個值的 JSON 型別相同（null 只對 null）。
-// 陣列中 got 的每個元素要符合 want 中某一個元素的形狀（例如記在子類別和記在付款帳戶的分錄），
-// 都不符合時回報最接近的那個的不同處。回傳所有不同處，形狀相同時是空的。
 func shapeDiff(path string, got, want any) []string {
 	switch w := want.(type) {
 	case map[string]any:

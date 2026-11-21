@@ -6,10 +6,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 轉出帳戶早於開帳日、沒有換匯成本的同幣別轉帳等流入補足（#225、ADR-0011）。
-// 共同的情況：5/5 從現金（JPY）轉 1,000 日圓到日圓活存，之後補記現金（JPY）的開帳日 5/10，5/6 從日圓活存付 1,000 日圓。
-
-// preOpeningLedger 是上面的情況。transferRates 是送出轉帳時呼叫方帶的市場匯率，可以是 nil（轉帳是待補算）。
 func preOpeningLedger(t *testing.T, transferRates market) rules.Ledger {
 	t.Helper()
 	_, l := fxSend(t, fxLedger(t), transferRates, moveYen("move", "2027-05-05", 1000*yen))
@@ -18,8 +14,6 @@ func preOpeningLedger(t *testing.T, transferRates market) rules.Ledger {
 	return l
 }
 
-// issue 的例子：5/20 用 300 台幣換 1,000 日圓。兌換用自己的匯率改寫轉帳，轉帳是 300，不是估算。
-// 改寫後轉帳是流入來源，在兌換之前算：補足 5/6 的付款，付款是 300。之後才算兌換，池是 1,000 日圓、300 台幣。
 func TestATransferFromBeforeTheOpeningDateEntersThePoolWhenTheNextInflowSourceRevaluesIt(t *testing.T) {
 	l := preOpeningLedger(t, jpyOn("2027-05-05", 21_000_000))
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-20", 300, 1000*yen))
@@ -36,7 +30,6 @@ func TestATransferFromBeforeTheOpeningDateEntersThePoolWhenTheNextInflowSourceRe
 	}
 }
 
-// 改寫前，轉帳用市場匯率 0.21 估算，原幣不進池。之後從日圓活存的付款是未補足，用市場匯率 0.22 估算。
 func TestATransferFromBeforeTheOpeningDateIsEstimatedAndOutsideThePoolUntilRevalued(t *testing.T) {
 	l := preOpeningLedger(t, jpyOn("2027-05-05", 21_000_000))
 	assertFxPostings(t, l, "move", []fxPosting{
@@ -52,7 +45,6 @@ func TestATransferFromBeforeTheOpeningDateIsEstimatedAndOutsideThePoolUntilReval
 	}
 }
 
-// 沒有市場匯率時，轉帳是待補算；流入來源改寫後，不再是待補算。
 func TestARevaluedTransferFromBeforeTheOpeningDateIsNoLongerPending(t *testing.T) {
 	l := preOpeningLedger(t, nil)
 	if move, _ := l.Transaction("move"); !move.PendingFill {
@@ -64,8 +56,6 @@ func TestARevaluedTransferFromBeforeTheOpeningDateIsNoLongerPending(t *testing.T
 	}
 }
 
-// 待補算的外幣收入不是流入來源，不改寫轉帳：5/20 的退稅沒有市場匯率，轉帳仍是 210 的估算。
-// 補算退稅（0.3，300）後才改寫：轉帳是 300，它補足的 5/6 付款也是 300，兩筆都是連帶交易。
 func TestFillingAPendingForeignIncomeRevaluesATransferFromBeforeTheOpeningDate(t *testing.T) {
 	l := preOpeningLedger(t, jpyOn("2027-05-05", 21_000_000))
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-05-20", 1000*yen)})
@@ -89,7 +79,6 @@ func TestFillingAPendingForeignIncomeRevaluesATransferFromBeforeTheOpeningDate(t
 	}
 }
 
-// 刪除改寫它的兌換後，轉帳變回 210 的估算，原幣不進池。
 func TestDeletingTheRevaluingInflowMakesATransferFromBeforeTheOpeningDateAnEstimateAgain(t *testing.T) {
 	l := preOpeningLedger(t, jpyOn("2027-05-05", 21_000_000))
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-20", 300, 1000*yen))
@@ -103,7 +92,6 @@ func TestDeletingTheRevaluingInflowMakesATransferFromBeforeTheOpeningDateAnEstim
 	}
 }
 
-// 轉帳送出時沒有市場匯率、被兌換改寫後有了金額：刪除兌換時，組裝回「缺少」，轉帳的（幣別, 交易日）標成必要。
 func TestDeletingTheRevaluingInflowListsTheTransfersMissingRateAsRequired(t *testing.T) {
 	l := preOpeningLedger(t, nil)
 	_, l = fxSend(t, l, nil, exchangeInto("ex", "2027-05-20", 300, 1000*yen))

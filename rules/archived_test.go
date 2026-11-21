@@ -6,7 +6,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// archivedSettings 是玉山封存，主類別其他封存，子類別晚餐封存的設定。
 func archivedSettings() rules.Settings {
 	s := testSettings()
 	s.Categories = []rules.Category{catFood, {ID: "other", Kind: rules.KindExpense, Name: "其他", Archived: true}}
@@ -48,7 +47,6 @@ func TestEditedTransactionMayKeepItsArchivedSubcategoryAndPaymentAccount(t *test
 	open.PaymentAccounts = []rules.PaymentAccount{twdCash, twdBank}
 	open.Subcategories = []rules.Subcategory{subLunch, subDinner, subMisc}
 	dinner := rules.Expense{Date: "2026-11-10", Item: "晚餐", SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 300, Currency: "TWD"}
-	// 晚餐記在玉山上之後，玉山和晚餐才封存。
 	_, l := send(t, ledgerOf(t, open), rules.NewTransaction{TxID: "dinner", Entry: dinner})
 	archivedBank, archivedDinner := s.PaymentAccounts[1], s.Subcategories[1]
 	_, l = send(t, l, rules.SavePaymentAccount{Account: archivedBank}, rules.SaveSubcategory{Subcategory: archivedDinner})

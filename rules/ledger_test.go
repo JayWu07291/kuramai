@@ -20,7 +20,6 @@ func TestBookBalanceAfterApplyingCountsTheSentExpense(t *testing.T) {
 	}
 }
 
-// assertMissing 檢查 err 是 *MissingError，項目依順序是 want。
 func assertMissing(t *testing.T, err error, want ...rules.MissingItem) {
 	t.Helper()
 	var missing *rules.MissingError
@@ -50,7 +49,6 @@ func TestAssembleListsEveryTargetTransactionMissingFromTheLedger(t *testing.T) {
 	)
 }
 
-// partialLedger 是測試的設定、只有 except 以外的幣別和帳戶是完整的記憶體帳本。
 func partialLedger(t *testing.T, except ...string) rules.Ledger {
 	t.Helper()
 	skip := map[string]bool{}
@@ -99,7 +97,6 @@ func TestAssembleListsTheCurrencyAndTheAccountInTheSameRound(t *testing.T) {
 }
 
 func TestAssembleReportsTheAccountTheEditedTransactionLeaves(t *testing.T) {
-	// 原本記在現金帳戶上，改成銀行帳戶：送出前碰到的現金帳戶也要完整。
 	_, l := send(t, emptyLedger(t), rules.NewTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 180)})
 	stored, _ := l.Transaction("lunch")
 	partial, err := partialLedger(t, "cash").WithTransactions(0, []rules.StoredTransaction{stored})
@@ -128,7 +125,6 @@ func TestFxCostIsThePoolOfTheCurrencyAtTheEndOfTheDay(t *testing.T) {
 	for date, want := range map[string]rules.FxPool{
 		"2026-10-31": {},
 		"2026-11-01": {Balance: 1000000, Cost: 2200},
-		// 付 2,500 日圓，依換匯成本 0.22 是 550 台幣。
 		"2026-11-02": {Balance: 750000, Cost: 1650},
 	} {
 		got, err := l.FxCost("JPY", date)
@@ -144,7 +140,6 @@ func TestFxCostIsThePoolOfTheCurrencyAtTheEndOfTheDay(t *testing.T) {
 func TestAssembleReportsAConflictWhenTheTargetVersionChanged(t *testing.T) {
 	_, l := send(t, emptyLedger(t), rules.NewTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 180)})
 	_, l = send(t, l, rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 200), SeenVersion: 1})
-	// 這台排入時看到的是版本 1，別台已經改成版本 2。
 	err := assemble(l, rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 150), SeenVersion: 1})
 	var conflict *rules.ConflictError
 	if !errors.As(err, &conflict) {
@@ -223,7 +218,6 @@ func TestApplyKeepsTheVersionOfACascadedTransaction(t *testing.T) {
 	_, l := send(t, emptyLedger(t),
 		rules.NewTransaction{TxID: "pay", Entry: rules.Expense{Date: "2026-11-05", SubcategoryID: "lunch", PaymentAccountID: jpyBank.ID, Amount: 100000, Currency: "JPY"}},
 	)
-	// 補記一筆較早的兌換：付款是連帶交易，台幣金額跟著變，版本仍是 1。
 	c, l := send(t, l, rules.NewTransaction{TxID: "in", Entry: rules.Transfer{Date: "2026-11-01", FromAccountID: "esun", ToAccountID: jpyBank.ID, Amount: 2200, ToAmount: 1000000}})
 	if len(c.Targets) != 1 {
 		t.Fatalf("targets 是 %+v，要只有兌換", c.Targets)
@@ -237,7 +231,6 @@ func TestApplyKeepsTheVersionOfACascadedTransaction(t *testing.T) {
 func TestALaterChangeInTheSameCommitSeesTheSettingsOfAnEarlierOne(t *testing.T) {
 	wallet := rules.PaymentAccount{ID: "wallet", Name: "零錢包", Currency: "TWD", IsCash: true}
 	l := emptyLedger(t)
-	// 新的現金帳戶沒有交易：放進 0 筆並標成完整。
 	l, err := l.WithAccount(0, wallet.ID, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +242,6 @@ func TestALaterChangeInTheSameCommitSeesTheSettingsOfAnEarlierOne(t *testing.T) 
 	if balance, _ := l.BookBalance(wallet.ID, "2026-11-11", ""); balance != -60 {
 		t.Errorf("零錢包的帳上餘額是 %d，要 -60", balance)
 	}
-	// 同一次送出先封存子類別，後面的支出就不能記在它上面。
 	archived := rules.Subcategory{ID: "dinner", Kind: rules.KindExpense, Name: "晚餐", CategoryID: "food", Archived: true}
 	l2 := ledgerOf(t, rules.Settings{
 		PaymentAccounts: testSettings().PaymentAccounts,
@@ -260,8 +252,6 @@ func TestALaterChangeInTheSameCommitSeesTheSettingsOfAnEarlierOne(t *testing.T) 
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
-// 依 id 讀交易的範例（api-examples/transactions-by-id-200.json）放進記憶體帳本：
-// 午餐已被別台刪除（版本 2），排入時看到版本 1 的修改是衝突；晚餐記在現金上，第 2 輪要讀現金帳戶。
 func TestTransactionsReadByIDFeedTheLedger(t *testing.T) {
 	data, err := json.Marshal(readExample(t, "transactions-by-id-200.json"))
 	if err != nil {

@@ -10,17 +10,14 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 測試用的店家：鼎泰豐，還沒有記過交易。
 var dintaifung = rules.Merchant{ID: "dintaifung", Name: "鼎泰豐"}
 
-// merchantSettings 是有主類別、子類別和店家 merchants 的設定。
 func merchantSettings(merchants ...rules.Merchant) rules.Settings {
 	s := testSettings()
 	s.Categories, s.Subcategories, s.Merchants = allCategories, allSubs, merchants
 	return s
 }
 
-// merchantLedger 是有主類別、子類別和店家鼎泰豐的記憶體帳本。
 func merchantLedger(t *testing.T) rules.Ledger {
 	t.Helper()
 	return ledgerOf(t, merchantSettings(dintaifung))
@@ -40,7 +37,6 @@ func salaryFrom(merchantID string) rules.Income {
 	}
 }
 
-// recorded 在 merchantLedger 上送出 entry（交易 tx-1），回傳套用後記憶體帳本中的它。
 func recorded(t *testing.T, entry rules.Entry) rules.StoredTransaction {
 	t.Helper()
 	_, l := send(t, merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: entry})
@@ -121,7 +117,6 @@ func TestMerchantNeverUsedPrefillsNothing(t *testing.T) {
 	}
 }
 
-// dinnerRecorded 是記憶體帳本：店家鼎泰豐和全家，tx-1 是 11/10 在鼎泰豐的晚餐（版本 1）。
 func dinnerRecorded(t *testing.T) rules.Ledger {
 	t.Helper()
 	e := dinnerAt("dintaifung")
@@ -153,8 +148,6 @@ func TestChangingTheMerchantIsAudited(t *testing.T) {
 	}
 }
 
-// 送出範例 api-examples/commit-request-merchant.json：在送出範例（午餐）之後，
-// 在鼎泰豐刷玉山的卡吃午餐 800 元，品項不填。
 func TestAssembledMerchantCommitMatchesMerchantRequestExample(t *testing.T) {
 	_, l := sendInput(t, ledgerOf(t, merchantSettings(dintaifung)), lunchInput())
 	commit, _ := sendInput(t, l, rules.AssembleInput{
@@ -205,7 +198,6 @@ func TestRenamingAMerchantKeepsItsPrefill(t *testing.T) {
 
 func TestEditingAnOldTransactionKeepsTheMerchantPrefill(t *testing.T) {
 	l := dinnerRecorded(t)
-	// 之後在鼎泰豐記了別的：偏好是午餐、現金。
 	_, l = send(t, l, rules.NewTransaction{TxID: "tx-2", Entry: rules.Expense{Date: "2026-11-11", Item: "午餐", MerchantID: "dintaifung",
 		SubcategoryID: "lunch", PaymentAccountID: "cash", Amount: 200, Currency: "TWD"}})
 	e := dinnerAt("dintaifung")

@@ -6,8 +6,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 從 web/src/calculator.test.ts 移植。減號是 U+2212「−」，和畫面上顯示的一樣。
-
 func typeKeys(keys ...rules.CalcKey) string {
 	expr := ""
 	for _, k := range keys {
@@ -196,18 +194,15 @@ func TestForeignAmountBelowOneCentCannotBeSubmitted(t *testing.T) {
 	}
 }
 
-// 計算用精確的分數，不用 float64：1.005 剛好是 .5，進位成 1.01；10÷3×3 是 10。
 func TestSettleIsExact(t *testing.T) {
 	assertSettled(t, rules.Settle("1.005", "USD"), amount(101))
 	assertSettled(t, rules.Settle("10÷3×3", "TWD"), amount(10))
 }
 
-// 日圓的金額框沒有小數：177.6 日圓進位成 178 日圓，存成百分之一單位 17,800。
 func TestYenAmountsRoundToWholeYenAndAreStoredInHundredths(t *testing.T) {
 	assertSettled(t, rules.Settle("177.6", "JPY"), amount(17800))
 }
 
-// 外幣的上次金額是百分之一單位：1,250 是 12.5 美元，按 + 接在 12.5 後面算。
 func TestPressingAnOperatorContinuesFromAForeignLastAmount(t *testing.T) {
 	got := rules.PressAmount(rules.AmountInput{Currency: "USD", Last: last(1250)}, "+")
 	if got.Expr != "12.5+" || got.Last != nil {
