@@ -1,8 +1,3 @@
-// iPhone APP 的入口：登入、帳戶頁（只讀）和設定頁（#233）。
-//
-// 「正式」和「測試」用同一份程式碼。差別由建置時的環境變數決定（.github/workflows/ios.yml）：
-// mygo.json 的 bundle ID、名稱和 scheme，以及下面 3 個用 MYGO_LDFLAGS 的 -X 寫入的值。
-// 程式不得寫死 bundle ID：SideStore 會在後面加上 . 和 team ID。
 package main
 
 import (
@@ -16,15 +11,11 @@ import (
 )
 
 var (
-	// buildNumber 是 CI 的 run number，也是 Info.plist 的 CFBundleVersion。本機建置是 dev。
 	buildNumber = "dev"
-	// workerURL 是這個 APP 連的新 Worker。預設是測試環境，本機建置不會連到正式環境。
-	workerURL = "https://kuramai-test.azabu-mai.workers.dev"
-	// urlScheme 是 mygo.json 的 urlSchemes，登入的回呼是 <urlScheme>://oauth/callback（#139）。
-	urlScheme = "kuramai-test"
+	workerURL   = "https://kuramai-test.azabu-mai.workers.dev"
+	urlScheme   = "kuramai-test"
 )
 
-// about 是設定頁的 APP 資訊。
 type about struct{ version, build, worker string }
 
 func (a about) view(c *ui.Context) {
@@ -48,7 +39,6 @@ func main() {
 		auth:  login,
 		api:   screen.NewWorker(workerURL, login.HTTPClient()),
 	}
-	// 在 Run 之前註冊，才收得到冷啟動 APP 的網址。
 	mygo.App.OnOpenURL(func(raw string) {
 		if a.win == nil {
 			a.early = append(a.early, raw)
@@ -57,7 +47,6 @@ func main() {
 		a.win.Update(func() { a.openURL(raw) })
 	})
 	mygo.App.WhenReady(func() {
-		// 畫面狀態在視窗建立前從 Secrets（Keychain）讀登入狀態。
 		a.state = screen.New(login.LoggedIn())
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
 		a.win.Update(func() {
