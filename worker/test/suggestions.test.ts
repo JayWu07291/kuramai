@@ -7,7 +7,6 @@ beforeAll(async () => {
   accounts = await bootstrap();
 });
 
-/** 台灣時間 n 天前的交易日。 */
 const daysAgo = (n: number) => new Date(Date.now() + 8 * 3600_000 - n * 86400_000).toISOString().slice(0, 10);
 
 const suggestionsOf = async (categoryId: number): Promise<any> =>
@@ -19,7 +18,6 @@ const quickItems = async (categoryId: number) =>
 const putJson = (path: string, body: unknown) =>
   api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-/** 依序新增交易；後面的建立時間比較晚。 */
 async function record(...txs: Record<string, unknown>[]) {
   for (const tx of txs) {
     const res = await postJson("/transactions", tx);
@@ -41,7 +39,6 @@ describe("GET /api/suggestions：常用品項的排序", () => {
     const at = (item: string) => expense({ categoryId: id, item, date: daysAgo(3) });
     await record(at("鹹酥雞"), at("滷味"), at("麻辣燙"), at("滷味"), at("鹹酥雞"));
 
-    // 鹹酥雞、滷味各 2 次，鹹酥雞較晚用過。
     expect(await quickItems(id)).toEqual(["鹹酥雞", "滷味", "麻辣燙"]);
   });
 
@@ -166,7 +163,6 @@ describe("選了品項後的預設值", () => {
     const esun = accounts.paymentAccount("玉山綜存");
     await record(
       expense({ categoryId: id, item: "台鐵", amount: 87, paymentAccountId: post.id, paymentMethod: "card", date: daysAgo(5) }),
-      // 補記比較早的交易日，仍然是最後一次使用。
       expense({ categoryId: id, item: "台鐵", amount: 120, paymentAccountId: esun.id, paymentMethod: "transfer", date: daysAgo(30) }),
     );
 

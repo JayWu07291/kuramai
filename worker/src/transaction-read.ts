@@ -23,57 +23,35 @@ type TransactionBase = {
 
 export type CategorizedTransaction = TransactionBase & {
   kind: CategoryKind;
-  /** 正的台幣金額；支出或收入由 kind 區分。外幣交易還沒抓到匯率時是 null。 */
   amount: number | null;
-  /** 台幣金額是依市場匯率估算的。 */
   isEstimate: boolean;
-  /** 外幣交易的原幣金額；台幣交易是 null。 */
   foreign: ForeignAmount | null;
   category: { id: number; name: string; icon: string | null; color: string | null };
   paymentAccount: AccountRef;
-  /** 支出的付款方式；收入是 null。 */
   paymentMethod: PaymentMethod | null;
-  /** 從台幣銀行帳戶用電子支付付外幣時實際扣的台幣金額（和 amount 相同）；其他交易是 null。 */
   homeAmount: number | null;
 };
 
 export type TransferTransaction = TransactionBase & {
   kind: "transfer";
-  /** 正的台幣金額；兌換時是台幣那一邊的金額。 */
   amount: number;
   fromAccount: AccountRef;
   toAccount: AccountRef;
-  /** 兌換付出和換到的金額，rate 是 1 單位外幣換了多少台幣；同幣別的轉帳是 null。 */
   exchange: { from: ExchangeSide; to: ExchangeSide; rate: number } | null;
-  /**
-   * 同幣別外幣帳戶之間的轉帳：轉過去的原幣金額，rate 是換算台幣用的換匯成本（市場匯率還沒抓到時是 null）。
-   * 台幣帳戶之間的轉帳和兌換是 null。
-   */
   foreign: ForeignAmount | null;
-  /**
-   * 外幣換回台幣時記在「匯兌損益」的台幣金額（GLOSSARY「匯兌損益」）：換少了是正的，換多了是負的，計入月支出。
-   * category 是那個系統小類，首頁照支出畫出這一列。從分錄讀，換匯成本重算後跟著變。
-   * 其他轉帳是 null；外幣那邊的換匯成本還沒算出來時也是 null。
-   */
   fxGainLoss: { amount: number; category: CategorizedTransaction["category"] } | null;
 };
 
-/** 現金盤點（GLOSSARY「現金盤點」）：現金帳戶 −差額、「未記錄的現金支出」+差額。 */
 export type CashCountTransaction = TransactionBase & {
   kind: typeof CASH_COUNT_KIND;
-  /** 記成「未記錄的現金支出」的台幣金額，錢包比帳上多時是負的；外幣現金還沒抓到匯率時是 null。 */
   amount: number | null;
   isEstimate: boolean;
-  /** 外幣現金帳戶的差額，原幣金額和 amount 同號；台幣現金帳戶是 null。 */
   foreign: ForeignAmount | null;
   category: CategorizedTransaction["category"];
-  /** 盤點的現金帳戶。 */
   account: AccountRef;
-  /** 盤點時輸入的錢包實際金額，幣別是帳戶的幣別。 */
   actualAmount: number;
 };
 
-/** 使用者記的交易：可以用 PATCH 修改的那些。 */
 export type EntryTransaction = CategorizedTransaction | TransferTransaction;
 
 export type Transaction = EntryTransaction | CashCountTransaction;
@@ -96,10 +74,6 @@ type Row = PostingRow & {
   account_color: string | null;
 };
 
-/**
- * 依條件讀出交易（含分錄和標籤），排序為交易日由新到舊、同一天依建立時間由新到舊。
- * 期初餘額不是支出、收入或轉帳，不列出，也不能從交易的 API 修改或刪除。
- */
 async function queryTransactions(db: D1Database, where: string, ...binds: unknown[]): Promise<Transaction[]> {
   const { results } = await db
     .prepare(
@@ -127,7 +101,6 @@ async function queryTransactions(db: D1Database, where: string, ...binds: unknow
   return [...byId.values()].map((rows) => toTransaction(rows, tags.get(rows[0].id) ?? []));
 }
 
-/** 交易的分錄先由 codec 解碼成交易欄位，再補上名稱、圖示和標籤。 */
 function toTransaction(rows: Row[], tags: Tag[]): Transaction {
   const t = rows[0];
   const base = {
@@ -196,7 +169,6 @@ function toTransaction(rows: Row[], tags: Tag[]): Transaction {
   }
 }
 
-/** 一筆沒有刪除的交易。 */
 export async function getTransaction(db: D1Database, id: string): Promise<Transaction | null> {
   const [tx] = await queryTransactions(db, "t.id = ?", id);
   return tx ?? null;
@@ -204,14 +176,12 @@ export async function getTransaction(db: D1Database, id: string): Promise<Transa
 
 export const notFound = () => new ApiError(404, "NOT_FOUND", "找不到這筆交易，可能已經刪除");
 
-/** 一筆沒有刪除的交易，找不到時回傳 404。 */
 export async function requireTransaction(db: D1Database, id: string): Promise<Transaction> {
   const tx = await getTransaction(db, id);
   if (!tx) throw notFound();
   return tx;
 }
 
-/** 帶舊的 version 修改或刪除：409，附上伺服器目前的版本。 */
 export class VersionConflict extends ApiError {
   constructor(readonly current: Transaction) {
     super(409, "VERSION_CONFLICT", "這筆交易已經在別的地方改過，請重新載入");
@@ -222,7 +192,6 @@ export class VersionConflict extends ApiError {
   }
 }
 
-/** 某個月（YYYY-MM）依交易日歸屬的交易。 */
 export async function listTransactionsOfMonth(db: D1Database, month: string): Promise<Transaction[]> {
   const [year, m] = month.split("-").map(Number);
   const next = m === 12 ? `${year + 1}-01` : `${year}-${String(m + 1).padStart(2, "0")}`;

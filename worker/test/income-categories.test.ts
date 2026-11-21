@@ -28,7 +28,6 @@ async function record(tx: Record<string, unknown>) {
   return tx;
 }
 
-/** bootstrap 裡某個小類的樣子；不在 bootstrap 裡（例如封存了）時是 undefined。 */
 async function inBootstrap(id: number): Promise<any> {
   const body: any = await (await api("/bootstrap")).json();
   return [...body.expenseGroups, ...body.incomeGroups].flatMap((g: any) => g.categories).find((c: any) => c.id === id);

@@ -1,14 +1,10 @@
 export type MonthlySummary = {
   month: string;
-  /** 月支出：支出小類分錄的加總。 */
   expense: number;
-  /** 月收入：收入小類分錄加總的相反數（收入記在小類上是負的）。 */
   income: number;
-  /** 結餘：月收入 − 月支出。 */
   balance: number;
 };
 
-/** 某個月（YYYY-MM）的月支出、月收入和結餘，只讀 monthly_summary。 */
 export async function loadMonthlySummary(db: D1Database, month: string): Promise<MonthlySummary> {
   const row = await db
     .prepare(

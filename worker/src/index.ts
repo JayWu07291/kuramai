@@ -26,9 +26,7 @@ import {
 
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
-  // 每個 API 都要通過 Access 登入驗證，找不到的路徑也一樣。
   .use(requireAccess)
-  // PWA 發現 Access 登入過期時整頁導到這裡：Access 先帶去登入，回來後走到這裡，再轉回原本的畫面。
   .get("/auth/login", (c) => c.redirect(sameSitePath(c.req.query("next"))))
   .get("/bootstrap", async (c) => c.json(await loadBootstrap(c.env.DB)))
   .get("/accounts/balances", async (c) => {
@@ -45,7 +43,6 @@ const app = new Hono<{ Bindings: Bindings }>()
       return c.json(await createPaymentAccount(c.env.DB, input), 201);
     },
   )
-  // 付款帳戶和小類共用這個路徑；大類是固定的，不能修改。
   .patch(
     "/accounts/:id",
     validator("param", (param) => parseAccountId(param)),
@@ -70,7 +67,6 @@ const app = new Hono<{ Bindings: Bindings }>()
     validator("json", (body) => parseOpeningBalance(body)),
     async (c) => c.json(await setOpeningBalance(c.env.DB, c.req.valid("param").id, c.req.valid("json"))),
   )
-  // 現金盤點：dryRun 只預覽；差額不是 0 時記下一筆交易，回傳 201。
   .post(
     "/accounts/:id/cash-count",
     validator("param", (param) => parseAccountId(param)),
@@ -80,7 +76,6 @@ const app = new Hono<{ Bindings: Bindings }>()
       return c.json(result, result.transactionId ? 201 : 200);
     },
   )
-  // 記帳頁顯示「≈ NT$2,504・換匯成本」用：外幣帳戶在交易日之前，這個幣別的原幣餘額和換匯成本。
   .get(
     "/accounts/:id/fx-cost",
     validator("param", (param) => parseAccountId(param)),
@@ -111,7 +106,6 @@ const app = new Hono<{ Bindings: Bindings }>()
       return c.json(await loadMonthlySummary(c.env.DB, c.req.valid("query").month));
     },
   )
-  // 記帳頁即時顯示估算金額用：1 單位外幣在交易日等於多少台幣。
   .get(
     "/fx",
     validator("query", (query) => parseFxQuery(query)),
@@ -150,7 +144,6 @@ const app = new Hono<{ Bindings: Bindings }>()
     validator("json", (body) => parseTransactionPatch(body)),
     async (c) => c.json(await updateTransaction(c.env.DB, c.req.param("id"), c.req.valid("json"))),
   )
-  // 修改現金盤點：改實際金額和盤點日，dryRun 只預覽；重算出的差額是 0 時刪除這筆盤點。
   .put(
     "/transactions/:id/cash-count",
     validator("json", (body) => parseRecount(body)),

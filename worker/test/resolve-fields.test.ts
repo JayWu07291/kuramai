@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { resolveFields } from "../src/transaction-fields";
 import type { CategorizedTransaction, TransactionFields, TransferTransaction } from "../src/transactions";
 
-// 欄位組成規則的表格測試（#107）：新增（current 是 null）和修改共用 resolveFields。
-
 const LUNCH = 10;
 const SALARY = 11;
 const TWD_BANK = 1;
@@ -31,7 +29,6 @@ const base = {
 const account = (id: number) => ({ id, name: `帳戶 ${id}` });
 const category = (id: number) => ({ id, name: `小類 ${id}`, icon: null, color: null });
 
-/** 台幣銀行帳戶刷卡付的台幣支出。 */
 const twdExpense: CategorizedTransaction = {
   ...base,
   kind: "expense",
@@ -44,7 +41,6 @@ const twdExpense: CategorizedTransaction = {
   homeAmount: null,
 };
 
-/** 台幣銀行帳戶用電子支付付日圓 1000，實際扣台幣 220。 */
 const epayExpense: CategorizedTransaction = {
   ...twdExpense,
   amount: 220,
@@ -53,7 +49,6 @@ const epayExpense: CategorizedTransaction = {
   homeAmount: 220,
 };
 
-/** 台幣 3000 換日圓 13000。 */
 const exchange: TransferTransaction = {
   ...base,
   kind: "transfer",
@@ -145,7 +140,6 @@ describe("修改：沒帶的欄位沿用原本的值", () => {
     expect(resolveFields({ item: "沾麵" }, twdExpense)).toEqual({
       kind: "expense", date: "2021-03-04", item: "沾麵", note: "和朋友", tagIds: [7], amount: 250, currency: "TWD",
       categoryId: LUNCH, paymentAccountId: TWD_BANK,
-      // 付款方式沒帶時是 null，由 resolvePayment 沿用原本的付款方式或改用帳戶允許的。
       paymentMethod: null, homeAmount: null,
     });
   });

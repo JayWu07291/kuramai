@@ -5,10 +5,6 @@ import { defineConfig } from "vitest/config";
 
 const root = path.resolve(import.meta.dirname, "..");
 
-/**
- * wrangler 會讀開發者本機的 .dev.vars（沒有的話讀 .env），plugin 沒有選項關掉。
- * 把裡面出現的變數全部蓋成空字串，測試結果才不會跟著各人本機的檔案變。
- */
 function blankLocalVars(): Record<string, string> {
   const names = [".dev.vars", ".env", ".env.local"]
     .map((file) => path.join(root, file))

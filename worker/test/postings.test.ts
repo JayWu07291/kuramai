@@ -7,8 +7,6 @@ import {
   snapshotOf, type StoredPosting,
 } from "../src/postings";
 
-// 分錄 codec 的表格測試（#105）：每一種版型都檢查往返、角色一致、套用換匯成本和快照。
-
 const TWD_BANK = 1;
 const TWD_CASH = 2;
 const JPY_BANK = 3;
@@ -19,7 +17,6 @@ const UNRECORDED_CASH = 12;
 const FX_GAIN_LOSS = 13;
 const EQUITY = 20;
 
-/** 帳戶的類型和幣別：模擬從 D1 讀回分錄時 JOIN 到的帳戶。 */
 const ACCOUNTS: Record<number, Pick<StoredPosting, "accountType" | "accountCurrency">> = {
   [TWD_BANK]: { accountType: "asset", accountCurrency: "TWD" },
   [TWD_CASH]: { accountType: "asset", accountCurrency: "TWD" },
@@ -39,17 +36,10 @@ type Row = {
   name: string;
   fields: EntryFields;
   lookups?: Lookups;
-  /** 交易表頭的付款方式和現金盤點的實際金額。 */
   paymentMethod?: PaymentMethod | null;
   actualAmount?: number | null;
-  /** 編碼後解碼應得的欄位。 */
   decoded: DecodedFields;
-  /**
-   * 有外幣腳時套用的換匯成本，和套用後每個帳戶的台幣金額；沒有外幣腳時分錄不變。
-   * 台幣金額固定的交易（台幣換外幣、期初餘額），換匯成本算出的就是那個固定的金額。
-   */
   fx?: { value: FxValue; amounts: Record<number, number> };
-  /** 寫入後（套用換匯成本之後）的稽核快照。 */
   snapshot: AuditSnapshot;
 };
 
@@ -227,12 +217,10 @@ const headerOf = (row: Row) => ({
   actualAmount: row.actualAmount ?? null,
 });
 
-/** 寫進 D1 再讀回來：分錄加上帳戶的類型和幣別。 */
 const stored = (postings: LedgerPosting[]): StoredPosting[] => postings.map((p) => ({ ...p, ...ACCOUNTS[p.accountId] }));
 
 const sum = (postings: LedgerPosting[]) => postings.reduce((s, p) => s + p.amount, 0);
 
-/** 編碼欄位在解碼結果裡的對應：帳戶從 { id, currency } 變成 id，其他照原樣。 */
 function inputOf(fields: EntryFields): Partial<DecodedFields> {
   switch (fields.kind) {
     case "transfer": {

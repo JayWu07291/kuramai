@@ -4,51 +4,24 @@ import { ApiError } from "./errors";
 import { applyFxCost, assertBalanced, type PostingRow as StoredRow, type Role, storedEntry, storedPosting } from "./postings";
 import { OPENING_BALANCE_KIND } from "./transaction-kinds";
 
-/**
- * 一個幣別裡的一筆交易，依交易日、同一天依建立時間排序後重算換匯成本（GLOSSARY「換匯成本」）。
- * 同一個幣別的所有外幣帳戶合起來算一個換匯成本。期初餘額排在切換日當天的最前面。
- */
 export type FxEntry = {
   txId: string;
   date: string;
   createdAt: string;
   opening: boolean;
-  /** 外幣帳戶那一邊的原幣金額，流入為正。 */
   orig: number;
-  /** 台幣金額固定的分錄（期初餘額、換入外幣的兌換）；null 表示依換匯成本計算（付款、收入、換回台幣、現金盤點、同幣別的轉帳）。 */
   fixed: number | null;
-  /**
-   * 同幣別外幣帳戶之間的轉帳轉過去的原幣金額（正的），這時 orig 是 0：錢只是換了帳戶，
-   * 這個幣別的原幣總額和台幣成本都不變，台幣金額依當下的換匯成本換算。其他交易沒有這個欄位。
-   */
   moved?: number;
 };
 
-/** 外幣帳戶上的一邊分錄：先依帳戶的切換日篩選，再依交易合併成 FxEntry（見 entriesOf）。 */
 export type FxLeg = Omit<FxEntry, "moved"> & { accountId: number };
 
-/**
- * 帳戶那一邊的台幣金額（流入為正）、用的匯率，以及是不是改用市場匯率估算的。匯率是 null 表示市場匯率還沒抓到。
- * 同幣別的轉帳是轉過去的原幣金額換算的台幣（正的）。
- */
 export type FxValue = { amount: number; rate: number | null; isEstimate: boolean };
 
-/**
- * 某筆交易之前這個幣別的原幣餘額、換匯成本和台幣成本；原幣餘額或台幣成本不是正的時沒有換匯成本。
- * 台幣成本給「剛好用完」用（valueAtCost）。
- */
 export type FxState = { balance: number; rate: number | null; cost: number };
 
 const cents = (v: number) => Math.round(v * 100);
 
-/**
- * 一筆依換匯成本計算的交易用換匯成本換算的台幣金額（流入為正）。orig 是外幣帳戶那一邊的原幣金額，流入為正；
- * state 是這筆交易之前的狀態。Worker 的重算和記帳頁的「≈ NT$2,504・換匯成本」共用這條規則：
- * - 流入外幣帳戶（收入、同幣別外幣帳戶之間的轉帳）時，有換匯成本就用；
- * - 原幣餘額夠付時用換匯成本；
- * - 剛好用完時直接扣掉剩下的台幣成本，才不會留下進位的零頭。
- * 沒有換匯成本或原幣餘額不夠時是 null，改用交易日的市場匯率估算。
- */
 export function valueAtCost(orig: number, state: FxState): { amount: number; rate: number } | null {
   const { rate } = state;
   if (rate === null) return null;
@@ -64,12 +37,6 @@ const byOrder = (a: FxEntry, b: FxEntry) =>
   a.createdAt.localeCompare(b.createdAt) ||
   a.txId.localeCompare(b.txId);
 
-/**
- * 移動加權平均：依序走過分錄，原幣餘額和台幣成本各自加總，換匯成本 = 台幣成本 ÷ 原幣餘額。
- * 付款依付款之前的換匯成本換算；剛好用完時直接扣掉剩下的台幣成本，才不會留下進位的零頭。
- * 沒有換匯紀錄或原幣餘額不夠時，改用交易日的市場匯率估算（market 回傳 undefined 表示還沒查，記在 missing）。
- * before 是每筆分錄之前的狀態。
- */
 export function revalue(
   entries: FxEntry[],
   market: (date: string) => number | null | undefined,
@@ -77,7 +44,7 @@ export function revalue(
   const values = new Map<string, FxValue>();
   const before = new Map<string, FxState>();
   const missing = new Set<string>();
-  let balance = 0; // 原幣餘額，以分計，避免美元的小數累積誤差。
+  let balance = 0;
   let cost = 0;
   for (const e of [...entries].sort(byOrder)) {
     const orig = cents(e.orig);
@@ -116,14 +83,8 @@ function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   return groups;
 }
 
-/** 每個外幣帳戶的切換日（期初餘額的交易日）。 */
 const openingDates = (legs: FxLeg[]) => new Map(legs.filter((l) => l.opening).map((l) => [l.accountId, l.date]));
 
-/**
- * 依交易合併成重算用的分錄：只有一邊在這個幣別的就是那一邊；兩邊都在的是同幣別外幣帳戶之間的轉帳。
- * 切換日之前的舊交易不重算：早於那個帳戶切換日的那一邊不算。同幣別的轉帳只剩一邊時當成一般的流出或流入，
- * 例如轉入帳戶之後才設的切換日晚於轉帳，轉過去的錢已經算在它的期初餘額裡，轉出那邊照樣要算出去。
- */
 function entriesOf(legs: FxLeg[], openings: Map<number, string>): FxEntry[] {
   const byTx = groupBy(
     legs.filter((l) => l.date >= (openings.get(l.accountId) ?? "")),
@@ -145,15 +106,8 @@ function entriesOf(legs: FxLeg[], openings: Map<number, string>): FxEntry[] {
 
 type PostingRow = StoredRow & { id: number; tx_id: string; kind: string; date: string; created_at: string };
 
-/** 這個幣別的外幣帳戶（共用一個換匯成本）。 */
 const CURRENCY_ACCOUNTS = "SELECT id FROM accounts WHERE type = 'asset' AND currency = ?1";
 
-/**
- * 這個幣別所有外幣帳戶分錄的指紋：每筆分錄的 id、台幣金額、匯率、估算標記和交易版本，依分錄 id 串起來。
- * 重算是先讀分錄再寫，放在 batch 第一個的 guard 比對指紋，讀完到寫入之間有別的請求改了同幣別的任何一個帳戶
- * （新增、刪除、修改，或另一個重算只改了匯率或估算標記），就讓整個 batch 失敗（見 ledger-write.ts 的 isGuardFailure）。
- * 開頭的冒號讓指紋不是合法的 JSON，json() 才會失敗。
- */
 const FINGERPRINT = `
   SELECT ':' || COALESCE(group_concat(part, ','), '') AS fp FROM (
     SELECT p.id || '/' || p.amount || '/' || IFNULL(p.fx_rate, '') || '/' || p.is_estimate || '/' || t.version AS part
@@ -162,17 +116,11 @@ const FINGERPRINT = `
     ORDER BY p.id
   )`;
 
-/**
- * 外幣帳戶上的分錄是不是依換匯成本計算：付款、收入、現金盤點，和原幣流出的轉帳（換回台幣、同幣別轉帳的轉出那邊）。
- * 收入（退稅、利息）依當下的換匯成本換算，換匯成本不因此改變。期初餘額和換入外幣的兌換台幣金額固定。
- */
 export const isValued = (kind: string, orig: number) =>
   kind === "expense" || kind === "income" || kind === "cash_count" || (kind === "transfer" && orig < 0);
 
-/** 換匯成本的 guard 一直被別的請求搶先（重試用完）：回 503，同步模組會稍後重送。 */
 export const fxCostBusy = () => new ApiError(503, "FX_COST_BUSY", "同幣別的外幣帳戶剛好有別的變更，請稍後再試");
 
-/** 外幣腳在重算裡的樣子：台幣金額固定，或依換匯成本計算。 */
 function legOf(row: PostingRow): FxLeg {
   const orig = row.orig_amount ?? 0;
   return {
@@ -186,17 +134,11 @@ function legOf(row: PostingRow): FxLeg {
   };
 }
 
-/** 一筆交易讀回的分錄和 codec 推出的角色，rows[i] 的角色是 roles[i]。 */
 type StoredTx = { rows: PostingRow[]; roles: Role[] };
 
-/** 這筆交易在這個幣別的外幣腳。 */
 const legsIn = ({ rows, roles }: StoredTx, currency: Currency) =>
   rows.filter((r, i) => roles[i].fxLeg && r.account_currency === currency);
 
-/**
- * 這個幣別的外幣帳戶上每筆沒刪除的交易（含全部分錄和角色）、這個幣別的外幣腳，以及指紋。
- * 放在同一個 batch 讀，指紋和分錄才是同一個時間點的。
- */
 async function loadLegs(
   db: D1Database,
   currency: Currency,
@@ -226,45 +168,27 @@ async function loadLegs(
   };
 }
 
-/**
- * 寫入外幣帳戶的交易：legs 是這筆交易在這個幣別的外幣帳戶上的新樣子（同幣別的轉帳有兩邊），
- * 空的表示交易不再記在這個幣別的帳戶上（刪除、改帳戶）。
- */
 export type FxChange = { txId: string; legs: FxLeg[] };
 
-/**
- * 換匯成本重算後要改的一筆交易：改分錄、月份彙總和稽核紀錄（原因是「換匯成本重算」）由 ledger-write.ts 寫入。
- * postings 是要改的分錄，amount 是新的台幣金額、previous 是原本的；外幣分錄的匯率和估算標記改成 rate、isEstimate。
- */
 export type Revalued = {
   txId: string;
   date: string;
   postings: { id: number; accountId: number; amount: number; previous: number }[];
   rate: number | null;
   isEstimate: boolean;
-  /** 稽核紀錄：外幣帳戶那邊的台幣金額或估算標記變了的才有。 */
   audit: { field: "homeAmount" | "isEstimate"; oldValue: string; newValue: string }[];
 };
 
 export type Revaluation = {
-  /** 放在 batch 最前面。 */
   guard: D1PreparedStatement;
-  /** 寫入的交易本身依換匯成本算出的金額；台幣金額固定或不再記在這個幣別的帳戶上時是 null。 */
   own: FxValue | null;
-  /** 這個幣別裡其他要重算的交易。 */
   revalued: Revalued[];
 };
 
-/**
- * 外幣帳戶有交易新增、修改或刪除時，同幣別所有外幣帳戶裡依換匯成本計算的交易全部依序重算。重算過金額、匯率或
- * 估算標記變了的交易放進 revalued（小類那邊跟著改，分錄加總仍為 0），由 ledger-write.ts 和那筆交易放在同一個
- * D1 batch 寫入。每個帳戶切換日之前的舊交易不重算。
- */
 export async function planRevaluation(db: D1Database, currency: Currency, change: FxChange | null): Promise<Revaluation> {
   const { fingerprint, byTx, legs: loaded } = await loadLegs(db, currency);
   const legs = [...loaded.filter((l) => l.txId !== change?.txId), ...(change?.legs ?? [])];
   const openings = openingDates(legs);
-  // 切換日之前的交易不算換匯成本，依換匯成本計算的交易記在那之前會算不出台幣金額。
   for (const leg of change?.legs ?? []) {
     const since = openings.get(leg.accountId);
     const valued = leg.fixed === null || change!.legs.length > 1;
@@ -287,8 +211,6 @@ export async function planRevaluation(db: D1Database, currency: Currency, change
     const value = result.values.get(e.txId);
     const tx = byTx.get(e.txId);
     if (!value || !tx) continue;
-    // 外幣腳和吸收差額的分錄由 codec 套用。同幣別的轉帳兩邊都是外幣腳：轉入那邊 +台幣、轉出那邊 −同樣的台幣，
-    // 只剩一邊在切換日之後時（轉入帳戶的切換日比轉帳晚），算出的金額也一樣套到兩邊。
     const next = applyFxCost({ postings: tx.rows.map(storedPosting), roles: tx.roles }, value);
     const touched = tx.rows.flatMap((p, i) => {
       const changed =
@@ -298,7 +220,6 @@ export async function planRevaluation(db: D1Database, currency: Currency, change
     });
     if (touched.length === 0) continue;
     assertBalanced(next);
-    // 稽核紀錄看外幣帳戶那一邊；同幣別的轉帳兩邊的台幣金額只差正負號。
     const [account] = legsIn(tx, currency);
     if (!account) continue;
     const amount = next[tx.rows.indexOf(account)].amount;
@@ -327,14 +248,8 @@ export async function planRevaluation(db: D1Database, currency: Currency, change
   return { guard, own, revalued };
 }
 
-/** 探針：fxCostAt 插進去看狀態的假分錄，id 不會和交易的 UUID 撞。 */
 const PROBE = "\u0000probe";
 
-/**
- * 外幣帳戶在交易日之前，這個幣別的原幣餘額和換匯成本，記帳頁顯示「≈ NT$2,504・換匯成本」用。
- * 新的交易排在交易日當天最後；編輯時（txId）排在那筆交易原本的位置，也不算它自己。
- * 交易日早於這個帳戶的切換日時沒有換匯成本。
- */
 export async function fxCostAt(
   db: D1Database,
   accountId: number,
@@ -348,7 +263,6 @@ export async function fxCostAt(
   if (since && date < since) return { balance: 0, rate: null, cost: 0 };
   const createdAt = (txId !== null && byTx.get(txId)?.rows[0]?.created_at) || new Date().toISOString();
   const probe: FxEntry = { txId: PROBE, date, createdAt, opening: false, orig: 0, fixed: 0 };
-  // 只要探針之前的狀態，市場匯率不用真的查。
   const { before } = revalue([...entriesOf(legs.filter((l) => l.txId !== txId), openings), probe], () => null);
   return before.get(PROBE) ?? { balance: 0, rate: null, cost: 0 };
 }
