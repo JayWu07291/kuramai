@@ -79,7 +79,7 @@ CI (`.github/workflows/ci.yml`) has 3 jobs (#272, #275). GitHub bills each job r
 Shared steps live in composite actions under `.github/actions/`:
 
 - `code-changed` decides whether code changed. It runs right after checkout (`fetch-depth: 2`) in `ts` and `go`. On a PR it diffs the merge commit against its first parent; when every changed file is a doc (`*.md` or under `docs/`), every later step is skipped and the job still passes (#170, #155). A push to `main` always runs every step. New code needs no change to that rule; a new step in `ts` or `go` needs the same `if: steps.changes.outputs.code == 'true'`.
-- `setup-go` restores Go itself (`$RUNNER_TOOL_CACHE/go/<version>`, keyed by the `go` line in `go.mod`), runs `setup-go`, then restores the Go build and module cache. On a hit, `setup-go` logs "Found in cache" and downloads nothing; without the cache it downloads Go and spends about 15 seconds copying it into the tool cache.
+- `restore-go` restores Go itself (`$RUNNER_TOOL_CACHE/go/<version>`, keyed by the `go` line in `go.mod`, which must hold a full version such as `1.27.3`), runs `actions/setup-go`, then restores the Go build and module cache. On a hit, `actions/setup-go` logs "Found in cache" and downloads nothing; without the cache it downloads Go and spends about 15 seconds copying it into the tool cache.
 
 Vitest runs with `VITEST_MAX_WORKERS=4` in CI only. The runner has 2 vCPUs (`nproc`), so Vitest's default is 1 worker; the `api` and `worker` test files spend most of their time starting workerd, so more workers than CPUs still help. Measured Durations (#275): 1 → 66 s, 2 → 58 s, 3 → 49 s, 4 → 39–40 s, 6 → 43 s, 8 → 53 s. Local `pnpm check` keeps Vitest's default.
 

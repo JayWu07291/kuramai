@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/restore-go
         if: steps.changes.outputs.code == 'true'
       - if: steps.changes.outputs.code == 'true'
         run: pnpm install --frozen-lockfile
@@ -46,9 +46,9 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         with:
           node-version: 24
-      - id: setup-go
+      - id: restore-go
         if: steps.changes.outputs.code == 'true'
-        uses: ./.github/actions/setup-go
+        uses: ./.github/actions/restore-go
       - name: 讀 golangci-lint 的 cache
         id: lint-cache
         if: steps.changes.outputs.code == 'true'
@@ -75,19 +75,17 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         run: node scripts/check.ts go
       - name: 存 Go 本身的 cache
-        if: github.event_name == 'push' && steps.setup-go.outputs.toolchain-hit != 'true'
+        if: github.event_name == 'push' && steps.restore-go.outputs.toolchain-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ${{ steps.setup-go.outputs.toolchain-path }}
-          key: ${{ steps.setup-go.outputs.toolchain-key }}
+          path: ${{ steps.restore-go.outputs.toolchain-path }}
+          key: ${{ steps.restore-go.outputs.toolchain-key }}
       - name: 存 Go 的 build、module cache
         if: github.event_name == 'push'
         uses: actions/cache/save@v6
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ steps.setup-go.outputs.build-key }}
+          path: ${{ steps.restore-go.outputs.build-path }}
+          key: ${{ steps.restore-go.outputs.build-key }}
       - name: 存 golangci-lint 的 cache
         if: github.event_name == 'push'
         uses: actions/cache/save@v6
