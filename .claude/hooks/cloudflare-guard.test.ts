@@ -214,6 +214,8 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("./scripts/deploy.ts kuramai")).toBe("ask");
     expect(bash("npx ts-node scripts/deploy.ts kuramai")).toBe("ask");
     expect(bash("npx vite-node scripts/reset-db.ts kuramai")).toBe("ask");
+    expect(bash("npx -y tsx@4 scripts/deploy.ts")).toBe("ask");
+    expect(bash("pnpm dlx tsx@latest scripts/deploy.ts kuramai")).toBe("ask");
   });
 
   it("寫進檔案或 commit 的 heredoc 內文不當成指令", () => {
@@ -235,6 +237,10 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("cat > x.sh <<'EOF'\nnpx wrangler deploy\nEOF\nbash x.sh")).toBe("ask");
     expect(bash("node - <<EOF\nrequire('child_process').execSync('npx wrangler deploy')\nEOF")).toBe("ask");
     expect(bash("python - <<EOF\nimport os; os.system('cf deploy --mode kuramai')\nEOF")).toBe("ask");
+    expect(bash("cat > notes.md <<EOF\nVersion: $(cf deploy --mode kuramai)\nEOF")).toBe("ask");
+    expect(bash("git commit -F - <<EOF\nfix: x\n\n`npx wrangler deploy`\nEOF")).toBe("ask");
+    expect(bash("cat > x.sh <<'EOF'\nnpx wrangler deploy\nEOF\nchmod +x x.sh && scripts/x.sh")).toBe("ask");
+    expect(bash("cat > t.ts <<'EOF'\nexecSync('cf deploy')\nEOF\nnpx vite-node t.ts")).toBe("ask");
   });
 
   it("不是 heredoc 的 << 不略過後面的行", () => {
