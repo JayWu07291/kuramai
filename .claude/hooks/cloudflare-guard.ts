@@ -10,13 +10,13 @@ const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id, "
 
 const joinContinuations = (command: string) => command.replace(/\\\r?\n/g, " ");
 
-const HEREDOC = /(?<![<\w$(])<<(?!<)-?\s*(["']?)([A-Za-z_]\w*)\1/;
+const QUOTED_HEREDOC = /(?<![<\w$(])<<(?!<)-?\s*(["'])([A-Za-z_]\w*)\1/;
 const WRITES_TEXT = /^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|gh\s.*\s(-F|--body-file)\s*-)\s*$/;
 const EXECUTOR =
-  /(^|[\s;&|(`/\\])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}\//m;
+  /(^|[\s;&|(`/\\-])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}\/|\S\.sh(\s|$)/m;
 
 function textHeredoc(line: string): string | undefined {
-  const m = HEREDOC.exec(line);
+  const m = QUOTED_HEREDOC.exec(line);
   if (!m) return undefined;
   const consumer = line.slice(0, m.index).split(/&&|\|\||;/).pop() ?? "";
   const rest = line.slice(m.index + m[0].length);
@@ -54,7 +54,10 @@ function words(segment: string): string[] {
 
 const basename = (w: string) => w.split(/[\\/]/).pop() ?? "";
 
-const program = (w: string) => basename(w).replace(/\.(cmd|exe|ps1)$/i, "");
+const program = (w: string) =>
+  basename(w)
+    .replace(/@[^@]*$/, "")
+    .replace(/\.(cmd|exe|ps1)$/i, "");
 
 function isCloudflareCli(ws: string[]): boolean {
   return ws.some((w) => program(w) === "cf" || program(w) === "wrangler");
