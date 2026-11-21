@@ -70,14 +70,20 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 
 Work lands on `main` only through a PR; a ruleset blocks direct pushes and requires the `check` and `closes-issue` checks.
 
-CI (`.github/workflows/ci.yml`) has 4 jobs (#272):
+CI (`.github/workflows/ci.yml`) has 3 jobs (#272, #275). GitHub bills each job rounded up to a whole minute, so a short job of its own costs a full minute; #275 removed the old `changes` job for that reason.
 
-- `changes` decides whether code changed. When every changed file is a doc (`*.md` or under `docs/`), `ts` and `go` are skipped, and a docs-only PR passes without running them (#170, #155). New code needs no change to that rule.
 - `ts` runs `pnpm install` and `pnpm check ts`: `tsc`, `comments`, Vitest. It needs Go: `api/vitest.config.ts` runs `go run ./cmd/seed`.
 - `go` runs `node scripts/check.ts go`: the `gofmt` check, `golangci-lint`, `go vet`, `go test`, `GOOS=windows go build`. No `pnpm install`.
-- `check`, the check the ruleset requires, passes when `changes` passes and `ts` and `go` each pass or are skipped.
+- `check`, the check the ruleset requires, passes only when `ts` and `go` both pass.
 
-`ts` and `go` run in parallel. The step lists live in `scripts/check.ts`; `pnpm check` with no argument runs both groups in order. CI also runs on every push to `main`, and only that run saves the Go build cache and the golangci-lint cache, keyed by commit. A PR's cache scope cannot read another PR's cache, only `main`'s, so a PR restores the newest `main` cache and never saves its own.
+Shared steps live in composite actions under `.github/actions/`:
+
+- `code-changed` decides whether code changed. It runs right after checkout (`fetch-depth: 2`) in `ts` and `go`. On a PR it diffs the merge commit against its first parent; when every changed file is a doc (`*.md` or under `docs/`), every later step is skipped and the job still passes (#170, #155). A push to `main` always runs every step. New code needs no change to that rule; a new step in `ts` or `go` needs the same `if: steps.changes.outputs.code == 'true'`.
+- `setup-go` restores Go itself (`$RUNNER_TOOL_CACHE/go/<version>`, keyed by the `go` line in `go.mod`), runs `setup-go`, then restores the Go build and module cache. On a hit, `setup-go` logs "Found in cache" and downloads nothing; without the cache it downloads Go and spends about 15 seconds copying it into the tool cache.
+
+Vitest runs with `VITEST_MAX_WORKERS=4` in CI only. The runner has 2 vCPUs (`nproc`), so Vitest's default is 1 worker; the `api` and `worker` test files spend most of their time starting workerd, so more workers than CPUs still help. Measured Durations (#275): 1 → 66 s, 2 → 58 s, 3 → 49 s, 4 → 39–40 s, 6 → 43 s, 8 → 53 s. Local `pnpm check` keeps Vitest's default.
+
+`ts` and `go` run in parallel. The step lists live in `scripts/check.ts`; `pnpm check` with no argument runs both groups in order. CI also runs on every push to `main`, and only that run saves caches: the Go build cache and the golangci-lint cache keyed by commit, and Go itself once per version (only `go` saves them). A PR's cache scope cannot read another PR's cache, only `main`'s, so a PR restores the newest `main` cache and never saves its own.
 
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.

@@ -32,11 +32,7 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         run: pnpm check ts
         env:
-          VITEST_MAX_WORKERS: ${{ matrix.workers }}
-    strategy:
-      fail-fast: false
-      matrix:
-        workers: [4, 6, 8]
+          VITEST_MAX_WORKERS: 4
 
   go:
     runs-on: ubuntu-latest
@@ -46,7 +42,6 @@ jobs:
           fetch-depth: 2
       - id: changes
         uses: ./.github/actions/code-changed
-      - run: nproc
       - uses: actions/setup-node@v7
         if: steps.changes.outputs.code == 'true'
         with:
@@ -80,7 +75,7 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         run: node scripts/check.ts go
       - name: 存 Go 本身的 cache
-        if: steps.setup-go.outputs.toolchain-hit != 'true'
+        if: github.event_name == 'push' && steps.setup-go.outputs.toolchain-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ steps.setup-go.outputs.toolchain-path }}
