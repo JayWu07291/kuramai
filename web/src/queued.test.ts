@@ -79,7 +79,6 @@ describe("withQueued", () => {
   });
 });
 
-/** 10,000 JPY 換回 2,700 TWD，換匯成本是 2,900，匯兌損益 +200 計入月支出。 */
 const exchangeBack = (id: string, overrides: Partial<TransferTransaction> = {}) =>
   ({
     id,

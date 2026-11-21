@@ -22,6 +22,7 @@ Access 每次發 token 都換新的 refresh token（rotation，#135 在真的 Ac
   - 原因：Access 對沒有 token 的請求，可以轉到登入頁。
 - 登出時，套件請 Access 作廢 refresh token。連不到 Access 時，套件仍登出，不回報作廢失敗。
   - 原因：作廢只是多一層保護。refresh token 會自己過期。
+  - 套件不回報作廢的失敗：#263 追蹤這個做法。
 - Access 拒絕 refresh token 時（400 或 401，`invalid_grant`），套件刪掉 token，留下 `client_id`。
   - 下次登入不用再註冊 client。
   - 畫面顯示「需要重新登入」（`auth.ErrLoginRequired`）。

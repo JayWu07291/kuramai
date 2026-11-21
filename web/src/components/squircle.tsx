@@ -1,12 +1,7 @@
-// iOS 式的平滑圓角（squircle），做法和理由見 ADR-0005。
-// CSS 的 corner-shape: squircle 在 iPhone 的 WebKit 還沒有正式支援，所以用 figma-squircle
-// 依元素實際尺寸算出平滑路徑，再用 clip-path 裁切。外框、選中框會被 clip-path 裁掉，
-// 所以改用 <SquircleRing> 沿同一條路徑畫線。
 import { type FigmaSquircleParams, getSvgPath } from "figma-squircle";
 import { type CSSProperties, type RefCallback, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
-/** iOS 的圓角平滑度約 0.6。 */
 const SMOOTHING = 0.6;
 
 type Corners = Pick<FigmaSquircleParams, "topLeftCornerRadius" | "topRightCornerRadius" | "bottomRightCornerRadius" | "bottomLeftCornerRadius">;
@@ -40,11 +35,6 @@ export function useSquircle<T extends HTMLElement>(radius: number | Corners) {
   return { ref, style, shape };
 }
 
-/**
- * 沿平滑路徑畫出的框線。線的一半落在 clip-path 外會被裁掉，所以畫兩倍粗，
- * 看到的就是 width 的內框。放在 position: relative 的元素裡。
- * 加上 size-full：shadcn/ui 的按鈕會把沒寫 size-* 的 svg 縮成 16px。
- */
 export function SquircleRing({ shape, width = 2, dashed, className }: { shape: Shape | null; width?: number; dashed?: boolean; className?: string }) {
   if (!shape) return null;
   return (

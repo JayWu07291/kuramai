@@ -1,7 +1,5 @@
-// 測試用的交易：測試只寫它在意的欄位，其他用這裡的預設值。交易多了必填欄位時只改這裡。
 import type { CategorizedTransaction, NewCategorized } from "../../worker/src/transactions";
 
-/** 記帳頁送出的一筆台幣支出（POST /api/transactions 的內容）。 */
 export function newExpense(overrides: Partial<NewCategorized> = {}): NewCategorized {
   return {
     id: "a",
@@ -21,7 +19,6 @@ export function newExpense(overrides: Partial<NewCategorized> = {}): NewCategori
   };
 }
 
-/** 伺服器回傳的一筆台幣支出。 */
 export function expenseTransaction(overrides: Partial<CategorizedTransaction> = {}): CategorizedTransaction {
   return {
     id: "8f0c7d4e-1b2a-4c3d-9e8f-0a1b2c3d4e5f",

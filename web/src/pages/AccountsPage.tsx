@@ -13,7 +13,6 @@ import { Field, useSubmit } from "@/components/sheet-form";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup } from "@/components/ui/toggle-group";
 
-/** 付款帳戶的圖示：現金帳戶是錢包，銀行帳戶是銀行。底色是米色，和小類的彩色圖示分得出來。 */
 function AccountIcon({ isCash }: { isCash: boolean }) {
   const Icon = isCash ? RiWallet3Line : RiBankLine;
   return (
@@ -23,10 +22,6 @@ function AccountIcon({ isCash }: { isCash: boolean }) {
   );
 }
 
-/**
- * 帳戶列：圖示、名稱、期初餘額，右邊是餘額。整列是點擊區，點了打開帳戶設定。
- * 外幣帳戶的右邊是原幣餘額，下面一行 12px 的台幣成本；左邊第二行換成換匯成本（期初餘額在帳戶設定裡看）。
- */
 function AccountRow({ account, onOpen }: { account: AccountBalance; onOpen: () => void }) {
   const opening = account.openingBalance;
   const { foreign } = account;
@@ -62,7 +57,6 @@ function AccountRow({ account, onOpen }: { account: AccountBalance; onOpen: () =
   );
 }
 
-/** 新增付款帳戶：名稱、銀行或現金、幣別。銀行帳戶和現金都可以選外幣，幣別建立後不能改。 */
 function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState("");
   const [isCash, setIsCash] = useState(false);
@@ -103,10 +97,8 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
             <ChoiceToggle value="bank" on={!isCash} tall>銀行帳戶</ChoiceToggle>
             <ChoiceToggle value="cash" on={isCash} tall>現金</ChoiceToggle>
           </ToggleGroup>
-          {/* 兩種的說明都是一行，切換時面板高度不變。 */}
           <span className="text-xs text-muted-foreground">{methodRule(isCash)}</span>
         </div>
-        {/* 幣別一直都在，切換種類時面板高度不變。 */}
         <div className="flex flex-col gap-1.5">
           <span className="text-sm text-muted-foreground">幣別</span>
           <ToggleGroup
@@ -129,16 +121,10 @@ function NewAccountSheet({ open, onClose, onSaved }: { open: boolean; onClose: (
   );
 }
 
-/** 白紙底、44px 高的面板按鈕（盤點現金、封存）。 */
 const SHEET_BUTTON = "h-11 rounded-[12px] bg-card text-sm font-normal hover:bg-card";
 
-/** 能做現金盤點的帳戶：沒有封存的現金帳戶，外幣現金也可以；外幣存款帳戶沒有。 */
 const canCountCash = (account: AccountBalance | null) => account !== null && account.isCash && !account.archived;
 
-/**
- * 帳戶設定的期初餘額欄位的問題；沒問題時是 null。期初餘額可以不填，填了台幣就必須是整數；
- * 外幣帳戶的原幣金額和台幣成本要一起填，原幣金額最多兩位小數、不能是負數。
- */
 function openingProblem(foreign: boolean, amount: string, orig: string): string | null {
   if (amount.trim() !== "" && parseOpeningAmount(amount) === null) return foreign ? "台幣成本必須是整數" : "期初餘額必須是整數";
   if (!foreign) return null;
@@ -147,7 +133,6 @@ function openingProblem(foreign: boolean, amount: string, orig: string): string 
   return null;
 }
 
-/** 帳戶設定：改名、期初餘額和切換日、封存；現金帳戶還能打開現金盤點。 */
 function AccountSheet({ account, onClose, onSaved, onCountCash }: {
   account: AccountBalance | null;
   onClose: () => void;
@@ -156,7 +141,6 @@ function AccountSheet({ account, onClose, onSaved, onCountCash }: {
 }) {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
-  /** 外幣帳戶期初的原幣金額；amount 是它的台幣成本。 */
   const [orig, setOrig] = useState("");
   const [date, setDate] = useState(today());
   const [busy, run] = useSubmit(onSaved, onClose);
@@ -213,7 +197,6 @@ function AccountSheet({ account, onClose, onSaved, onCountCash }: {
         <Field label="名稱">
           <PaperInput value={name} onChange={(e) => setName(e.target.value)} maxLength={30} />
         </Field>
-        {/* 外幣帳戶的期初餘額同時給原幣金額和台幣成本，切換日放到下一排。 */}
         <div className="flex gap-3">
           {foreign && (
             <Field label={`期初 ${account.currency}`}>
@@ -248,17 +231,14 @@ function AccountSheet({ account, onClose, onSaved, onCountCash }: {
             <Field label="切換日">
               <PaperInput type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
             </Field>
-            {/* 和上一排對齊，切換日只佔一半寬。 */}
             <span className="flex-1" aria-hidden />
           </div>
         )}
-        {/* 固定一行的高度：出現錯誤時面板不會變高。 */}
         <p className={`h-4 truncate text-xs leading-4 ${amountProblem ? "text-destructive" : "text-muted-foreground"}`}>
           {amountProblem ??
             (foreign ? "切換日當天帳戶裡的外幣，和換到它們花的台幣" : "切換日當天的起始餘額，取自前一期月對帳單的期末餘額")}
         </p>
       </form>
-      {/* 欄位、盤點現金、封存各是一組：組和組之間 20px，封存和它的說明之間 8px。 */}
       {canCountCash(account) && (
         <Button variant="ghost" disabled={busy} className={`mt-2 ${SHEET_BUTTON}`} onClick={onCountCash}>
           盤點現金
@@ -288,7 +268,6 @@ export function AccountsPage({ navigate }: { navigate: Navigate }) {
   const [editing, setEditing] = useState<AccountBalance | null>(null);
   const [counting, setCounting] = useState<CashCountTarget | null>(null);
 
-  // 先顯示上次載入過的快取（離線時也看得到），再向 API 更新。
   const load = useCallback(() => {
     setError(null);
     sync

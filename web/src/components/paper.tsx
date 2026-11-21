@@ -6,10 +6,8 @@ import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { ToggleGroupItem } from "@/components/ui/toggle-group";
 
-/** 面板和 Drawer 的上緣：24px 平滑圓角，下緣貼齊畫面底部。 */
 export const TOP_CORNERS = { topLeftCornerRadius: 24, topRightCornerRadius: 24, bottomLeftCornerRadius: 0, bottomRightCornerRadius: 0 };
 
-/** 白紙卡片：平滑圓角，不加框線和陰影。 */
 export function PaperCard({ className, children }: { className?: string; children: ReactNode }) {
   const sq = useSquircle<HTMLElement>(18);
   return (
@@ -19,7 +17,6 @@ export function PaperCard({ className, children }: { className?: string; childre
   );
 }
 
-/** 輸入框：沒有外框；聚焦時畫內框（shadcn/ui 的外光暈會被 clip-path 裁掉）。 */
 export function PaperInput({ className, ...props }: ComponentProps<typeof Input>) {
   const sq = useSquircle<HTMLDivElement>(12);
   const [focused, setFocused] = useState(false);
@@ -36,7 +33,6 @@ export function PaperInput({ className, ...props }: ComponentProps<typeof Input>
   );
 }
 
-/** 白紙底的次要按鈕（例如「重設」）：平滑圓角、44px 高，不能按時降到 35%。 */
 export function PaperButton({ className, ...props }: ComponentProps<typeof Button>) {
   const sq = useSquircle<HTMLButtonElement>(12);
   return (
@@ -50,15 +46,10 @@ export function PaperButton({ className, ...props }: ComponentProps<typeof Butto
   );
 }
 
-/** 面板標題列右邊的按鈕（「完成」「儲存」）：墨水色的字，不是實心（實心只給頁面上唯一的主要動作）。 */
 export function SheetAction(props: ComponentProps<typeof Button>) {
   return <Button variant="ghost" className="h-11 rounded-[12px] px-3 text-sm font-semibold text-primary" {...props} />;
 }
 
-/**
- * 底部面板：上緣 24px 平滑圓角，米色底，白紙小卡才分得出來。
- * 標題列右邊是關閉面板的「完成」，action 可以換成別的按鈕（例如「儲存」）。
- */
 export function Sheet({ open, onClose, title, action, children }: {
   open: boolean;
   onClose: () => void;
@@ -84,16 +75,11 @@ export function Sheet({ open, onClose, title, action, children }: {
   );
 }
 
-/**
- * 底部面板裡的一個選項（標籤、付款帳戶、付款方式）：外觀和 Chip 一樣，不能選時變灰。
- * 標籤列因為標籤多，維持 32px；付款帳戶和付款方式用 tall，點擊區 44px。
- */
 export function ChoiceToggle({ value, on, disabled, tall, label, children }: {
   value: string;
   on: boolean;
   disabled?: boolean;
   tall?: boolean;
-  /** 只放圖示時的名稱（aria-label）。 */
   label?: string;
   children: ReactNode;
 }) {

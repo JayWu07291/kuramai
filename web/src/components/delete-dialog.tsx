@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 
-/** 刪除交易前的確認：白紙卡片、平滑圓角；只有「刪除」用朱紅，而且一定有文字。記帳頁和現金盤點面板共用。 */
 export function DeleteDialog({ open, onOpenChange, tx, deleting, onConfirm }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;

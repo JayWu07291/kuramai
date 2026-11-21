@@ -18,7 +18,6 @@ const MODES: { value: Mode; label: string }[] = [
 
 const SCHEME_LABEL = { light: "淺色", dark: "深色" };
 
-/** 顏色的圓形色塊。顏色是使用者挑的資料，用 inline style 套上；加一圈細線，和底色一樣時也看得到。 */
 function Swatch({ color, className }: { color: string; className?: string }) {
   return <span className={`flex-none rounded-full border ${className ?? "size-6"}`} style={{ backgroundColor: color }} />;
 }
@@ -33,18 +32,15 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   );
 }
 
-/** 改一種顏色：色盤或色碼，改了立刻套用到整個 App。 */
 function ColorSheet({ colorKey: key, open, onClose }: { colorKey: ColorKey; open: boolean; onClose: () => void }) {
   const { settings, scheme } = usePalette();
   const base = baseColors(settings.preset, scheme)[key];
   const override = settings.overrides[scheme][key];
   const current = override ?? base;
-  // 正在打的色碼；打到合法的色碼才套用，關掉面板時丟掉。
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? current;
   const invalid = draft !== null && normalizeHex(draft) === null;
 
-  // 挑回預設主題的顏色就等於重設，不留下一筆「已自訂」。
   const set = (value: string | null) => setPalette(withOverride(settings, scheme, key, value === base ? null : value));
   const close = () => {
     setDraft(null);
@@ -53,7 +49,6 @@ function ColorSheet({ colorKey: key, open, onClose }: { colorKey: ColorKey; open
 
   return (
     <Sheet open={open} onClose={close} title={`${COLOR_LABELS[key]}・${SCHEME_LABEL[scheme]}`}>
-      {/* 原生色盤蓋在色塊上，點色塊就打開。 */}
       <label className="relative flex h-11 items-center gap-3">
         <Swatch color={current} className="size-11" />
         <span className="flex-1 text-base">從色盤挑選</span>
@@ -85,7 +80,6 @@ function ColorSheet({ colorKey: key, open, onClose }: { colorKey: ColorKey; open
           }}
           onBlur={() => setDraft(null)}
         />
-        {/* 固定一行，打錯時換成錯誤，面板高度不變。 */}
         <span className={`text-xs ${invalid ? "text-destructive" : "text-muted-foreground"}`}>
           {invalid ? "色碼是 # 加 3 或 6 位 0～9、a～f" : `預設主題的顏色是 ${base}`}
         </span>
@@ -105,11 +99,9 @@ function ColorSheet({ colorKey: key, open, onClose }: { colorKey: ColorKey; open
 
 export function SettingsPage({ navigate }: { navigate: Navigate }) {
   const { settings, scheme } = usePalette();
-  // 關掉面板後保留最後一種顏色，面板滑出時標題不會跳掉。
   const [editing, setEditing] = useState<ColorKey>("background");
   const [open, setOpen] = useState(false);
   const preset = presetOf(settings.preset);
-  // OLED 純黑只有深色，選了它就固定用深色，模式不能選。
   const darkOnly = !preset.light;
   const base = baseColors(settings.preset, scheme);
   const overrides = settings.overrides[scheme];
@@ -156,7 +148,6 @@ export function SettingsPage({ navigate }: { navigate: Navigate }) {
           onValueChange={(v) => v.length > 0 && setPalette({ ...settings, preset: v[0] })}
         >
           {PRESETS.map((p) => {
-            // 色塊用這套主題目前會套用的那一組（OLED 純黑只有深色）。
             const colors = paletteOf(p, scheme);
             return (
               <ChoiceToggle key={p.id} value={p.id} on={p.id === preset.id} tall>

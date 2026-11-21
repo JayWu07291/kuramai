@@ -8,7 +8,6 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { ConflictDrawer } from "@/components/conflict-drawer";
 import { Toaster } from "@/components/ui/sonner";
 
-/** 頁面拿到的導覽：to 往下一層，back 回上一層（見 navigation.ts）。 */
 export type Navigate = Navigator;
 
 export function App() {
@@ -20,10 +19,8 @@ export function App() {
     return () => removeEventListener("popstate", onPop);
   }, []);
 
-  // 路由只看路徑；查詢參數（例如分類頁的 ?kind=income）由頁面自己讀。
   const [navigate] = useState(() => createNavigator(history, () => setPath(location.pathname)));
 
-  // 編輯交易：/transactions/<id>，和記帳頁共用同一個畫面。
   const editId = /^\/transactions\/([^/]+)$/.exec(path)?.[1];
   const page = editId ? (
     <EntryPage key={editId} navigate={navigate} editId={editId} />
@@ -41,9 +38,7 @@ export function App() {
   return (
     <>
       {page}
-      {/* 兩台裝置改了同一筆，背景送出收到 409 時選要保留哪一版。 */}
       <ConflictDrawer />
-      {/* 背景送出被伺服器拒絕時的提示。 */}
       <Toaster position="top-center" />
     </>
   );
