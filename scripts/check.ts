@@ -1,26 +1,11 @@
-import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process";
+import { pnpm, ROOT, run, type RunOptions } from "./run.ts";
 
-function run(cmd: string, args: string[], { env = {}, capture = false } = {}): string {
-  const options: SpawnSyncOptionsWithStringEncoding = {
-    stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit",
-    env: { ...process.env, ...env },
-    encoding: "utf8",
-  };
-  const result =
-    cmd === "pnpm"
-      ? spawnSync([cmd, ...args].join(" "), { ...options, shell: true })
-      : spawnSync(cmd, args, options);
-  if (result.status !== 0) {
-    if (result.error) console.error(result.error.message);
-    console.error(`\n✗ ${cmd} ${args.join(" ")} 失敗`);
-    process.exit(result.status || 1);
-  }
-  return result.stdout ?? "";
-}
+const atRoot = (cmd: string, args: string[], options: RunOptions = {}) =>
+  run(cmd, args, { cwd: ROOT, ...options });
 
 function gofmt() {
-  const dirs = run("go", ["list", "-f", "{{.Dir}}", "./..."], { capture: true }).split(/\r?\n/).filter(Boolean);
-  const unformatted = run("gofmt", ["-l", ...dirs], { capture: true }).trim();
+  const dirs = atRoot("go", ["list", "-f", "{{.Dir}}", "./..."], { capture: true }).split(/\r?\n/).filter(Boolean);
+  const unformatted = atRoot("gofmt", ["-l", ...dirs], { capture: true }).trim();
   if (unformatted) {
     console.error(`這些檔案要執行 gofmt -w：\n${unformatted}`);
     process.exit(1);
@@ -29,19 +14,19 @@ function gofmt() {
 
 function golangciLint() {
   const bin = process.env.GOLANGCI_LINT;
-  if (bin) run(bin, ["run", "./..."]);
-  else run("go", ["tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."]);
+  if (bin) atRoot(bin, ["run", "./..."]);
+  else atRoot("go", ["tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."]);
 }
 
 const steps: [string, () => void][] = [
-  ["tsc", () => run("pnpm", ["typecheck"])],
-  ["comments", () => run(process.execPath, ["scripts/comments.ts"])],
-  ["Vitest", () => run("pnpm", ["test"])],
+  ["tsc", () => pnpm(["typecheck"])],
+  ["comments", () => atRoot(process.execPath, ["scripts/comments.ts"])],
+  ["Vitest", () => pnpm(["test"])],
   ["gofmt", gofmt],
   ["golangci-lint", golangciLint],
-  ["go vet", () => run("go", ["vet", "./..."])],
-  ["go test", () => run("go", ["test", "./..."])],
-  ["GOOS=windows go build", () => run("go", ["build", "./..."], { env: { GOOS: "windows" } })],
+  ["go vet", () => atRoot("go", ["vet", "./..."])],
+  ["go test", () => atRoot("go", ["test", "./..."])],
+  ["GOOS=windows go build", () => atRoot("go", ["build", "./..."], { env: { GOOS: "windows" } })],
 ];
 
 for (const [name, step] of steps) {
