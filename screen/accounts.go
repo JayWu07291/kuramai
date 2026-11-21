@@ -11,19 +11,16 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// AccountRow 是帳戶頁的 1 列。Balance 是台幣餘額；外幣帳戶另有 Orig，是原幣餘額，台幣帳戶是空字串。
 type AccountRow struct {
 	ID, Name string
 	Balance  string
 	Orig     string
 }
 
-// Accounts 是帳戶頁的內容，依付款帳戶的順序。封存的帳戶另列。
 type Accounts struct {
 	Active, Archived []AccountRow
 }
 
-// ReadAccounts 讀付款帳戶和餘額，組成帳戶頁的內容。沒有餘額的帳戶是 0。
 func ReadAccounts(ctx context.Context, api API) (Accounts, error) {
 	accounts, err := api.PaymentAccounts(ctx)
 	if err != nil {
@@ -60,9 +57,6 @@ func ReadAccounts(ctx context.Context, api API) (Accounts, error) {
 	return out, nil
 }
 
-// FormatAmount 把儲存的金額寫成「幣別 金額」，例如「TWD -14,500」「JPY 49,000」「USD 10.50」。
-// 台幣的單位是元；外幣是百分之一單位（rules/fx.go），小數位照金額框（rules.DecimalsOf）。
-// 日圓的金額不是 100 的倍數時（不該發生）仍顯示 2 位小數，不吃掉零頭。
 func FormatAmount(amount int64, currency string) string {
 	sign := ""
 	if amount < 0 {
