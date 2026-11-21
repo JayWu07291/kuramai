@@ -37,7 +37,7 @@ func (a *app) background(work func(ctx context.Context) error, done func(err err
 	}()
 }
 
-// login 註冊 client（第一次）並打開 Safari。登入在 callback 完成。
+// login 註冊 client（第一次）並打開瀏覽器。登入在 callback 完成。
 func (a *app) login() {
 	a.state.AuthStarted()
 	a.background(a.auth.Login, a.state.BrowserOpened)

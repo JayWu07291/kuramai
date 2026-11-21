@@ -142,7 +142,7 @@ Three layers, from cheapest to last resort.
 1. **Worker code.** `scripts/deploy.ts` records the current version ID. On a bad deploy, switch back to it directly: `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<ID>","percentage":100}]'` (tried on `kuramai-test` in #167; `--strategy` is required). A secret change also creates a version, so the recorded ID can be that one.
 2. **D1.** `scripts/deploy.ts` records the Time Travel bookmark before the migration. If data breaks, restore with `cf d1 time-travel restore <D1 ID> --bookmark <bookmark>`. A restore drops every write after the bookmark, so ask the user before restoring. On the Free plan Time Travel reaches back 7 days (30 on Workers Paid; D1 docs, Time Travel).
    - Migrations are additive only: new tables, new columns. A migration that drops or renames goes in its own later PR, after the code that stops using the old shape is deployed. Then the previous code always runs on the new schema, and layer 1 always works.
-3. **App.** Windows "正式": reinstall the previous tag's build from R2. iPhone: the source lists only the newest build, but every `.ipa` stays in R2 under its build number (see "R2"). Open the previous one's URL in Safari and share it to SideStore.
+3. **App.** Windows "正式": reinstall the previous tag's build from R2. iPhone: the source lists only the newest build, but every `.ipa` stays in R2 under its build number (see "R2"). Open the previous one's URL in the browser and share it to SideStore.
 
 ## Local tools
 

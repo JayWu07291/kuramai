@@ -31,4 +31,4 @@ Facts from #69, tested on iOS 27.0.1:
 The login package's tests run against a fake Access (`auth/fake_access_test.go`). Only real Access shows what Access itself enforces: the `allowed_uris` of the environment, the token lifetimes, and whether a rotated refresh token dies at once. After a change to `auth/` or the URL scheme:
 
 1. `curl -s https://kuramai-test.example.workers.dev/.well-known/oauth-authorization-server` must print JSON with `"code_challenge_methods_supported":["S256"]`.
-2. Build the 「測試」 app (`docs/agents/workflow.md`) and ask the user to check on the iPhone: Safari sign-in returns to the app; a reopened app needs no sign-in; 登出 asks for sign-in again.
+2. Build the 「測試」 app (`docs/agents/workflow.md`) and ask the user to check on the iPhone: browser sign-in returns to the app; a reopened app needs no sign-in; 登出 asks for sign-in again.
