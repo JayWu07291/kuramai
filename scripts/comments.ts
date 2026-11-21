@@ -47,31 +47,44 @@ function babelRanges(source: string, plugins: ("typescript" | "jsx")[]): Found[]
   });
 }
 
-type Syntax = { lineMarker?: "//" | "#" | "--"; blockComments: boolean; rawStrings: boolean };
+type Syntax = {
+  lineMarker?: "//" | "#" | "--";
+  lineMarkerAt?: "anywhere" | "after-space" | "line-start";
+  blocks?: [string, string][];
+  quotes?: string;
+  rawQuotes?: string;
+  escapes?: boolean;
+};
 
-function startsLineComment(source: string, i: number, marker: Syntax["lineMarker"]): boolean {
-  if (!marker || !source.startsWith(marker, i)) return false;
-  return marker !== "#" || i === 0 || /\s/.test(source[i - 1]);
+function startsLineComment(source: string, i: number, { lineMarker, lineMarkerAt = "anywhere" }: Syntax): boolean {
+  if (!lineMarker || !source.startsWith(lineMarker, i)) return false;
+  const before = source.slice(source.lastIndexOf("\n", i - 1) + 1, i);
+  if (lineMarkerAt === "line-start") return before.trim() === "";
+  if (lineMarkerAt === "after-space") return i === 0 || /\s/.test(source[i - 1]);
+  return true;
 }
 
-function lexRanges(source: string, { lineMarker, blockComments, rawStrings }: Syntax): Found[] {
+function lexRanges(source: string, syntax: Syntax): Found[] {
+  const { blocks = [], quotes = "", rawQuotes = "", escapes = true } = syntax;
   const ranges: Found[] = [];
   let i = 0;
   while (i < source.length) {
-    if (startsLineComment(source, i, lineMarker)) {
+    const block = blocks.find(([open]) => source.startsWith(open, i));
+    if (startsLineComment(source, i, syntax)) {
       const end = source.indexOf("\n", i);
       const stop = end === -1 ? source.length : end;
       ranges.push({ range: [i, stop] });
       i = stop;
-    } else if (blockComments && source.startsWith("/*", i)) {
-      const end = source.indexOf("*/", i + 2);
-      const stop = end === -1 ? source.length : end + 2;
+    } else if (block) {
+      const end = source.indexOf(block[1], i + block[0].length);
+      const stop = end === -1 ? source.length : end + block[1].length;
       ranges.push({ range: [i, stop] });
       i = stop;
-    } else if (source[i] === '"' || source[i] === "'" || (rawStrings && source[i] === "`")) {
+    } else if (quotes.includes(source[i]) || rawQuotes.includes(source[i])) {
       const quote = source[i++];
-      while (i < source.length && source[i] !== quote && !(quote !== "`" && source[i] === "\n")) {
-        if (quote !== "`" && source[i] === "\\") i++;
+      const raw = rawQuotes.includes(quote);
+      while (i < source.length && source[i] !== quote && (raw || source[i] !== "\n")) {
+        if (!raw && escapes && source[i] === "\\") i++;
         i++;
       }
       i++;
@@ -82,16 +95,26 @@ function lexRanges(source: string, { lineMarker, blockComments, rawStrings }: Sy
   return ranges;
 }
 
+const C_BLOCK: [string, string] = ["/*", "*/"];
+const HASH: Syntax = { lineMarker: "#", lineMarkerAt: "after-space", quotes: `"'` };
+const C_LIKE: Syntax = { lineMarker: "//", blocks: [C_BLOCK], quotes: '"' };
+
 const SCANNERS: Record<string, (source: string) => Found[]> = {
   ts: (s) => babelRanges(s, ["typescript"]),
   tsx: (s) => babelRanges(s, ["typescript", "jsx"]),
-  go: (s) => lexRanges(s, { lineMarker: "//", blockComments: true, rawStrings: true }),
-  css: (s) => lexRanges(s, { blockComments: true, rawStrings: false }),
-  sql: (s) => lexRanges(s, { lineMarker: "--", blockComments: true, rawStrings: false }),
-  yml: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
-  yaml: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
-  sh: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
-  example: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
+  go: (s) => lexRanges(s, { lineMarker: "//", blocks: [C_BLOCK], quotes: `"'`, rawQuotes: "`" }),
+  css: (s) => lexRanges(s, { blocks: [C_BLOCK], quotes: `"'` }),
+  html: (s) => lexRanges(s, { lineMarker: "//", blocks: [C_BLOCK, ["<!--", "-->"]], quotes: `"'` }),
+  json: (s) => lexRanges(s, C_LIKE),
+  jsonc: (s) => lexRanges(s, C_LIKE),
+  strings: (s) => lexRanges(s, C_LIKE),
+  sql: (s) => lexRanges(s, { lineMarker: "--", blocks: [C_BLOCK], quotes: `"'`, escapes: false }),
+  yml: (s) => lexRanges(s, HASH),
+  yaml: (s) => lexRanges(s, HASH),
+  sh: (s) => lexRanges(s, HASH),
+  example: (s) => lexRanges(s, HASH),
+  gitignore: (s) => lexRanges(s, { lineMarker: "#", lineMarkerAt: "line-start" }),
+  gitattributes: (s) => lexRanges(s, { lineMarker: "#", lineMarkerAt: "line-start" }),
 };
 
 const GENERATED = new Set(["pnpm-lock.yaml"]);
