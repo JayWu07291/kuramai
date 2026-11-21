@@ -40,8 +40,48 @@ describe("找出註解", () => {
     expect(commentsIn("a.css", 'a { content: "/* x */"; } /* 是 */\n')).toHaveLength(1);
   });
 
+  const texts = (path: string, source: string) => commentsIn(path, source).map((c) => c.text);
+
+  it("YAML、shell 和 .example 的 # 在行首或空白後面時是註解", () => {
+    const source = "# 是\nrun: echo # 是\n  name: Check Closes #<issue>\nx=${v#prefix} ${#arr[@]} $#\n";
+    for (const path of ["a.yml", "a.yaml", "a.sh", ".dev.vars.example"]) {
+      expect(texts(path, source)).toEqual(["# 是", "# 是", "#<issue>"]);
+    }
+  });
+
+  it("YAML 和 shell 引號裡的 # 不算", () => {
+    expect(texts("a.yml", `a: "# 不是" '# 不是'\n`)).toEqual([]);
+  });
+
+  it("SQL 的 -- 和區塊註解都算", () => {
+    expect(texts("a.sql", "-- 是\nSELECT 1 /* 是 */;\n")).toEqual(["-- 是", "/* 是 */"]);
+  });
+
+  it("SQL 字串裡的註解記號不算，反斜線不跳脫引號", () => {
+    expect(texts("a.sql", "SELECT '--', \"/*\", 'C:\\' -- 是\n")).toEqual(["-- 是"]);
+  });
+
+  it("JSON、JSONC 和 .strings 的 // 和區塊註解都算，字串裡的不算", () => {
+    for (const path of ["a.json", "a.jsonc", "a.strings"]) {
+      expect(texts(path, '// 是\n{ "url": "http://x/*y*/" /* 是 */ }\n')).toEqual(["// 是", "/* 是 */"]);
+    }
+  });
+
+  it("HTML 的 <!-- --> 和內嵌 script 的 // 都算，屬性裡的網址不算", () => {
+    expect(texts("a.html", '<!-- 是 -->\n<a href="https://x">x</a>\n<script>\n  f(); // 是\n</script>\n')).toEqual(["<!-- 是 -->", "// 是"]);
+  });
+
+  it(".gitignore 的 # 只有在行首時是註解", () => {
+    expect(texts(".gitignore", "# 是\n  # 是\nfoo#bar\nbaz #qux\n")).toEqual(["# 是", "# 是"]);
+  });
+
+  it("shebang、shellcheck 和 yaml-language-server 的指令不算註解", () => {
+    expect(commentsIn("a.sh", "#!/usr/bin/env bash\n# shellcheck disable=SC2086\nx=1\n")).toEqual([]);
+    expect(commentsIn("a.yml", "# yaml-language-server: $schema=x.json\na: 1\n")).toEqual([]);
+  });
+
   it("不檢查的副檔名沒有註解", () => {
-    expect(commentsIn("a.yml", "# x\n")).toEqual([]);
+    expect(commentsIn("a.md", "# x\n")).toEqual([]);
   });
 });
 

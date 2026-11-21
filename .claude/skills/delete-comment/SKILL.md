@@ -37,6 +37,11 @@ Done when: every listed comment has a row.
 
 ## 3. Act on each kind
 
+- **Config files**:
+  - A comment in `.dev.vars.example` that shows a key to set (`# ACCESS_AUD=…`) is a decision record. The steps it stands for go in `docs/agents/browser-verification.md` (local run) or `docs/agents/cloudflare-cli.md` (deploy).
+  - A `#` after a space inside a YAML value is a comment too: `name: Check Closes #<issue>` names the step `Check Closes`. Deleting it leaves the value as YAML already reads it.
+  - A `#` line inside a YAML block scalar that is not a script (`body: |` with Markdown) is content, not a comment. Leave it out of `--delete` and fix the scanner first.
+  - D1 tracks applied migrations by file name only (`d1_migrations` has `id`, `name`, `applied_at`). Deleting a comment in an applied migration changes nothing in the database.
 - **Decision record**: first look in `docs/adr/` and `docs/agents/`. When a doc already records the decision, add only the missing "why" there or in an ADR. Otherwise write it into an ADR with the `domain-modeling` skill's format, in zh-TW by the `ste-zht` sentence rules. Group one area's decisions into one ADR per topic, not one ADR per comment. Every fact comes from the comment, the code or the cited issue.
 - **Excuse**: open one issue per shortcut with `gh issue create --label needs-triage` (format in `docs/agents/issue-tracker.md`). The issue lists every site of the shortcut, the fix, `會改的區域`, and acceptance criteria. The code stays as it is in this PR.
 - **Tautology, stale**: no action besides the delete.
@@ -46,7 +51,7 @@ Done when: every decision row names its ADR and every excuse row names its issue
 ## 4. Delete and lower the ratchet
 
 1. `node scripts/comments.ts --delete <path>...` deletes every comment in the batch. It keeps the directives in `DIRECTIVES` (`scripts/comments.ts`); a new kind of directive goes into that list first.
-2. Run `gofmt -w` on changed Go files.
+2. Check the changed files still parse: `gofmt -w` on Go, `bash -n` on shell. For YAML, read each changed workflow: a deleted `#` line inside a `run: |` block leaves the script's other lines as they were.
 3. Read the diff. Fix what the delete left behind: an empty `catch {}` block on several lines, a blank line before `}`, an empty `{ }` block.
 4. `node scripts/comments.ts --update` removes the deleted comments from the baseline. It never adds one.
 5. `pnpm check` is green.
