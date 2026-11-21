@@ -37,7 +37,11 @@ Done when: every listed comment has a row.
 
 ## 3. Act on each kind
 
-- **Config files**: a comment in `.dev.vars.example` that shows a key to set (`# ACCESS_AUD=…`) is template content, a decision record: the steps it stands for go in the doc that sets up the environment. A `#` after a space inside a YAML value is a comment too (`name: Check Closes #<issue>` names the step `Check Closes`); deleting it leaves the value as YAML already reads it. D1 tracks migrations by file name, so deleting a comment in an applied migration changes nothing in the database.
+- **Config files**:
+  - A comment in `.dev.vars.example` that shows a key to set (`# ACCESS_AUD=…`) is a decision record. The steps it stands for go in `docs/agents/browser-verification.md` (local run) or `docs/agents/cloudflare-cli.md` (deploy).
+  - A `#` after a space inside a YAML value is a comment too: `name: Check Closes #<issue>` names the step `Check Closes`. Deleting it leaves the value as YAML already reads it.
+  - A `#` line inside a YAML block scalar that is not a script (`body: |` with Markdown) is content, not a comment. Leave it out of `--delete` and fix the scanner first.
+  - D1 tracks applied migrations by file name only (`d1_migrations` has `id`, `name`, `applied_at`). Deleting a comment in an applied migration changes nothing in the database.
 - **Decision record**: first look in `docs/adr/` and `docs/agents/`. When a doc already records the decision, add only the missing "why" there or in an ADR. Otherwise write it into an ADR with the `domain-modeling` skill's format, in zh-TW by the `ste-zht` sentence rules. Group one area's decisions into one ADR per topic, not one ADR per comment. Every fact comes from the comment, the code or the cited issue.
 - **Excuse**: open one issue per shortcut with `gh issue create --label needs-triage` (format in `docs/agents/issue-tracker.md`). The issue lists every site of the shortcut, the fix, `會改的區域`, and acceptance criteria. The code stays as it is in this PR.
 - **Tautology, stale**: no action besides the delete.
