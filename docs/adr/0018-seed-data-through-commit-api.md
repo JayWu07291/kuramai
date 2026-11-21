@@ -21,4 +21,3 @@
 - 測試環境的送出經過 Access 的 service token（`api/.reset.vars`，git 不追蹤，#200 決定 5）。設定步驟在 `docs/agents/cloudflare-cli.md` 的「Seed data and reset」。
 - 預設的主類別、子類別和標籤由 `seed.ParseDefaults` 從 `api/migrations/0005_default_categories.sql` 讀出，Go 不另外抄一份。所以改了 migration 時，種子資料跟著改。
 - 亂數的種子固定。同一個「今天」產生的資料完全相同。
-- 今天的交易的建立時間不得晚於送出的時間：執行時，今天可以還不到 9 點。

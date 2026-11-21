@@ -4,6 +4,8 @@ Which tool drives which Worker, how each one deploys, how to roll back, and what
 
 - **New Worker**: the thin Worker from the Go migration. It uses `cf` from day one.
 - **Old Worker**: the current `ledger` Worker in `worker/`. It stays on Wrangler, together with `scripts/dev-api.ts` and `scripts/deploy-wizard.sh`, until the cutover (改版上線) deletes them. Its production secrets `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_AUD` (the Access application's Application Audience (AUD) Tag) and `ACCESS_ALLOWED_EMAILS` are set with `wrangler secret put <name>`; without any one of them the API refuses every request. The deploy steps (D1, Access, secrets, acceptance) are all in `bash scripts/deploy-wizard.sh` (#17); a rerun reuses the values in `.deploy.vars` (git-ignored).
+  - The `/wizard` skill generated it. The functions from the top through `finish` are the wizard library: do not hand-edit them.
+  - It creates the D1 with `--update-config=false`: otherwise Wrangler adds a second binding, reorders `wrangler.jsonc`, and the `DB` binding still has no `id`. The script writes `database_id` into the `DB` binding itself.
 
 ## New Worker on `cf`
 
