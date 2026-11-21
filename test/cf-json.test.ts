@@ -33,6 +33,11 @@ describe("讀 cf 的 JSON 輸出", () => {
     expect(() => readCfJson({ status: 1, stdout: "", stderr: API_ERROR }, [10007])).toThrow("[7500]");
   });
 
+  it("允許的錯誤碼和不允許的錯誤碼一起出現時停止", () => {
+    const stderr = `┌ APIError\n│ [10007] This Worker does not exist on your account.\n│ [7500] internal error\n└\n`;
+    expect(() => readCfJson({ status: 1, stdout: "", stderr }, [10007])).toThrow("[7500]");
+  });
+
   it("exit code 不是 0 時停止，就算 stdout 是 JSON", () => {
     expect(() => readCfJson({ status: 1, stdout: "[]", stderr: "" })).toThrow("exit code 1");
   });

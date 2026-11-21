@@ -19,8 +19,13 @@ function assertCleanMain() {
 type Deployments = { deployments: { versions: { version_id: string; percentage: number }[] }[] };
 
 function currentVersionId(worker: EnvironmentName): string | undefined {
-  const out = cfJson(worker, ["workers", "deployments", "list", "--worker", worker], [10007]) as Deployments | undefined;
-  return out?.deployments[0]?.versions.find((v) => v.percentage === 100)?.version_id;
+  const out = cfJson(worker, ["workers", "deployments", "list", "--worker", worker], [10007]) as Partial<Deployments> | undefined;
+  if (out === undefined) return undefined;
+  if (!Array.isArray(out.deployments)) {
+    console.error(`✗ cf workers deployments list 的輸出沒有 deployments：\n${JSON.stringify(out)}`);
+    process.exit(1);
+  }
+  return out.deployments[0]?.versions.find((v) => v.percentage === 100)?.version_id;
 }
 
 const name = process.argv[2] ?? "";
@@ -38,8 +43,8 @@ const previousVersion = currentVersionId(name);
 console.log(previousVersion ?? "（還沒部署過）");
 
 console.log("\n▶ ② D1 Time Travel 的 bookmark");
-const bookmarkOut = cfJson(name, ["d1", "time-travel", "get-bookmark", env.d1Id]) as { bookmark?: unknown } | null;
-const bookmark = bookmarkOut?.bookmark;
+const bookmarkOut = cfJson(name, ["d1", "time-travel", "get-bookmark", env.d1Id]) as { bookmark?: unknown };
+const bookmark = bookmarkOut.bookmark;
 if (typeof bookmark !== "string") {
   console.error(`✗ cf d1 time-travel get-bookmark 的輸出沒有 bookmark：\n${JSON.stringify(bookmarkOut)}`);
   process.exit(1);

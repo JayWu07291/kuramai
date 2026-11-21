@@ -19,15 +19,15 @@ export function run(cmd: string, args: string[], { capture = false, cwd = API_DI
 
 export type CfOutput = { status: number | null; stdout: string; stderr: string };
 
-const failed = (v: unknown) =>
+const reportsApiFailure = (v: unknown) =>
   typeof v === "object" &&
   v !== null &&
   (("success" in v && v.success === false) || ("errors" in v && Array.isArray(v.errors) && v.errors.length > 0));
 
 export function readCfJson({ status, stdout, stderr }: CfOutput, allowedCodes: number[] = []): unknown {
   if (stderr.includes("APIError")) {
-    const codes = [...stderr.matchAll(/\[(?:code: )?(\d+)\]/g)].map((m) => Number(m[1]));
-    if (codes.some((c) => allowedCodes.includes(c))) return undefined;
+    const codes = [...stderr.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+    if (codes.length > 0 && codes.every((c) => allowedCodes.includes(c))) return undefined;
     throw new Error(`cf 回了 API 錯誤：\n${stderr}`);
   }
   if (status !== 0) throw new Error(`cf 失敗（exit code ${status}）：\n${stdout}${stderr}`);
@@ -37,7 +37,7 @@ export function readCfJson({ status, stdout, stderr }: CfOutput, allowedCodes: n
   } catch {
     throw new Error(`cf 的輸出不是 JSON：\n${stdout}${stderr}`);
   }
-  if ((Array.isArray(json) ? json : [json]).some(failed)) throw new Error(`cf 回了 API 錯誤：\n${stdout}`);
+  if ((Array.isArray(json) ? json : [json]).some(reportsApiFailure)) throw new Error(`cf 回了 API 錯誤：\n${stdout}`);
   return json;
 }
 
