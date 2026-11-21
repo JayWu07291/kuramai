@@ -33,6 +33,6 @@
 
 - **本機啟動條件跟著文件走**：改了 `pnpm dev` 需要的東西（新的 env 變數、`.dev.vars`、migration、port），同一個 PR 要更新 `docs/agents/browser-verification.md` 的啟動步驟。漏掉的話，照文件做瀏覽器檢查的 agent 會直接撞到錯誤（例如 #49 加了 Access 驗證，沒有 `.dev.vars` 時本機 `/api` 全部回 500）。
 - **`#N` 指 GitHub 的 issue 或 PR 號碼**，不是 issue 標題前面的數字。標題前的「14：」是規格裡的工作順序，和號碼常常差 1～2 號（例如 #15 的標題是「14：外幣現金和兌換」）。寫 `#N` 前先用 `gh issue view N` 確認標題對得上。
-- **不寫註解**：程式碼不得有註解。檢查的副檔名是 `scripts/comments.ts` 的 `SCANNERS`。識別字說明程式碼做什麼。不明顯的決定寫進 ADR（`docs/adr/`），限制寫成測試和測試名稱。`pnpm check` 的 `comments` 步驟（`scripts/comments.ts`）擋下新的註解。
+- **不寫註解**：程式碼和設定檔都不得有註解。設定檔包含 GitHub Actions 的 YAML、shell 腳本、SQL migration 和 `.dev.vars.example`。檢查的副檔名是 `scripts/comments.ts` 的 `SCANNERS`。識別字說明程式碼做什麼。不明顯的決定寫進 ADR（`docs/adr/`），限制寫成測試和測試名稱。`pnpm check` 的 `comments` 步驟（`scripts/comments.ts`）擋下新的註解。
   - 舊的註解用棘輪逐步刪掉：`scripts/comment-baseline.json` 記下每則現有註解的雜湊。新的或改寫過的註解不在裡面，檢查會失敗。baseline 只能變少。刪註解的流程是 `/delete-comment` skill。
   - 編譯器和工具讀的指令不算註解，清單是 `scripts/comments.ts` 的 `DIRECTIVES`。
