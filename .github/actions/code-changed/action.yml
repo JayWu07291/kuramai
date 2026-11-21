@@ -1,0 +1,33 @@
+name: 改動有沒有程式碼
+description: >-
+  push 到 main 時一律回 true。PR 時比較 merge commit 和它的第 1 個 parent，
+  改動全是文件（*.md 或 docs/ 底下）時回 false。checkout 要用 fetch-depth 2。
+outputs:
+  code:
+    description: "'true' 表示要執行後面的步驟。"
+    value: ${{ steps.diff.outputs.code }}
+runs:
+  using: composite
+  steps:
+    - id: diff
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        if [ "$EVENT" != pull_request ]; then
+          echo "push 到 main：執行全部步驟，存下 cache 給 PR 讀。"
+          echo "code=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if ! git rev-parse --verify --quiet HEAD^2 > /dev/null; then
+          echo "HEAD 不是 merge commit，或 checkout 沒有用 fetch-depth 2。"
+          exit 1
+        fi
+        changed=$(git diff --name-only HEAD^1 HEAD)
+        echo "$changed"
+        if grep -qvE '(\.md$|^docs/)' <<< "$changed"; then
+          echo "code=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "改動全是文件，跳過後面的步驟。"
+          echo "code=false" >> "$GITHUB_OUTPUT"
+        fi
