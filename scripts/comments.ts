@@ -257,7 +257,9 @@ export function baselineFrom(current: Record<string, Comment[]>): Baseline {
 }
 
 export const formatBaseline = (baseline: Baseline) =>
-  `{\n${Object.entries(baseline)
+  Object.keys(baseline).length === 0
+    ? "{}\n"
+    : `{\n${Object.entries(baseline)
     .map(([file, hashes]) => `  ${JSON.stringify(file)}: ${JSON.stringify(hashes)}`)
     .join(",\n")}\n}\n`;
 
