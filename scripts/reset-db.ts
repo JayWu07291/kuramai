@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENVIRONMENTS, LOCAL_D1_ID, TEST } from "../api/environments.ts";
 import { firstFreePort, RESET_API_PORTS } from "./dev-ports.ts";
-import { API_DIR, cf, run } from "./run.ts";
+import { API_DIR, cf, cfJson, run } from "./run.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const LOCAL_D1_STATE = `${API_DIR}.wrangler/state/v3/d1`;
@@ -24,15 +24,9 @@ function fail(message: string): never {
 function query(d1Id: string, sql: string): Record<string, unknown>[] {
   const body = join(WORK_DIR, "query.json");
   writeFileSync(body, JSON.stringify({ sql }));
-  const out = cf(TEST, ["d1", "query", d1Id, "--body", `@${body}`], true);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(out);
-  } catch {
-    parsed = undefined;
-  }
-  const last = Array.isArray(parsed) ? (parsed.at(-1) as { results?: unknown; success?: unknown } | undefined) : undefined;
-  if (!last || last.success !== true || !Array.isArray(last.results)) fail(`讀不懂 cf d1 query 的輸出：\n${out}`);
+  const out = cfJson(TEST, ["d1", "query", d1Id, "--body", `@${body}`]);
+  const last = Array.isArray(out) ? (out.at(-1) as { results?: unknown; success?: unknown } | undefined) : undefined;
+  if (!last || last.success !== true || !Array.isArray(last.results)) fail(`讀不懂 cf d1 query 的輸出：\n${JSON.stringify(out)}`);
   return last.results as Record<string, unknown>[];
 }
 
