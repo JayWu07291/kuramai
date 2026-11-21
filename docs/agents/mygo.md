@@ -23,7 +23,7 @@ When upstream falls short, work around it in the project's code first. If you ca
 
 ## Project patterns
 
-One line per pattern. Detail goes in the Go doc comment; screen components go in `DESIGN.md`.
+One line per pattern. Detail goes in an ADR, never in a code comment (`CODING_STANDARDS.md`); screen components go in `DESIGN.md`.
 
 - Layout: `app/ios/` is the iPhone app (`package main`, `mygo.json`, `resources/`, `icons/`): `layout.go` draws, `actions.go` runs background work. The shared packages are `auth/` (login package) and `screen/` (screen state); they import neither `app/` nor MyGO, checked by `screen/imports_test.go` (#231 C).
 - State: `screen.App` changes only on the main thread. Network work runs in a goroutine and hands its result back through `Window.Update` (`app.background`).

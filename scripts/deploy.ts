@@ -1,13 +1,9 @@
-// `pnpm deploy:prod` 和 `pnpm deploy:test`：部署新 Worker（api/）到 1 個環境（#146 決定 6、7，#148 決定 4、5）。
-// 步驟：① 記錄目前的 Worker 版本 ID ② 記錄 D1 Time Travel 的 bookmark ③ 套用 D1 的 migration ④ 部署 Worker。
-// ① ② 是回復用的資料，最後印出回復指令。正式環境只能從乾淨、和 origin 同步的 main 部署。
 import { spawnSync } from "node:child_process";
 import { ENVIRONMENTS, PRODUCTION, isEnvironmentName, type EnvironmentName } from "../api/environments.ts";
 import { API_DIR, cf, run } from "./run.ts";
 
 const git = (args: string[]) => run("git", args, { capture: true, cwd: process.cwd() }).trim();
 
-/** 正式環境只從乾淨、和 origin/main 相同的 main 部署：其他 checkout 會把沒審查的改動送上正式環境（2026-10-26 的事故）。 */
 function assertCleanMain() {
   git(["fetch", "--quiet", "origin", "main"]);
   const problems = [
@@ -21,10 +17,6 @@ function assertCleanMain() {
   }
 }
 
-/**
- * 目前生效的版本 ID（deployments 的第 1 筆是最新的）。只有 Worker 不存在（API 錯誤 10007）時是 undefined；
- * 其他查詢失敗就停，不在沒有回復資料的情況下部署。`cf` 遇到 API 錯誤時 exit code 也可能是 0，所以看輸出判斷。
- */
 function currentVersionId(worker: EnvironmentName): string | undefined {
   const result = spawnSync(`pnpm exec cf workers deployments list --worker ${worker} --mode ${worker}`, {
     cwd: API_DIR,

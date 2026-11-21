@@ -1,6 +1,3 @@
-// seed 產生種子資料的送出（#168、#208）：go run ./cmd/seed -out <檔案>。
-// 由重設指令（scripts/reset-db.ts）和接縫 2 的種子資料測試呼叫，在 repo 根目錄執行。資料由規則套件算出，見 seed 套件。
-// 檔案是送出的 JSON 陣列，依序送到 `POST /api/commit`：第 i 個（0 開始）的 ledgerVersion 是 i。
 package main
 
 import (
@@ -9,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"time"
-	// Windows 沒有系統的時區資料庫，Asia/Taipei 要內建在執行檔裡。
 	_ "time/tzdata"
 
 	"github.com/JayWu07291/kuramai/seed"
@@ -30,7 +26,6 @@ func run(defaultsPath, out, today string) error {
 	if out == "" {
 		return fmt.Errorf("要用 -out 指定寫入的檔案")
 	}
-	// 「今天」是台灣的日期，和 APP 相同，不看這台電腦的時區。
 	taipei, err := time.LoadLocation("Asia/Taipei")
 	if err != nil {
 		return err
