@@ -5,9 +5,6 @@ import estimateTransactions200 from "../../api-examples/estimate-transactions-20
 import { api, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 
-// 估算金額的送出範例（rules/estimate_example_test.go 由 Go 規則套件產生）：
-// 1. commit-request-estimate.json：用玉山刷卡付 1,800 日圓的拉麵，還沒有匯率，台幣金額先記 0（帳本版本號 7 → 8）。
-// 2. commit-request-estimate-fill.json：取得匯率後補算成 384（8 → 9）。補算的交易不是目標交易。
 const RAMEN = estimateRequest.targets[0].txId;
 
 beforeEach(() => resetLedger(estimateRequest.ledgerVersion));
@@ -34,8 +31,6 @@ describe("GET /api/estimate-transactions", () => {
     await send(estimateFillRequest);
     expect(await read("/estimate-transactions")).toEqual({ ledgerVersion: 9, transactions: [] });
     const { transactions } = await read("/transactions?month=2026-11");
-    // 補算的交易不是目標交易：交易列只改待補算和輸入（補上的市場匯率），版本和修改時間不變。
-    // 估算分錄的 fx_rate 是台幣金額 ÷ 原幣：384 ÷ 1,800 日圓。
     expect(transactions.find((t: { id: string }) => t.id === RAMEN)).toMatchObject({
       version: 1,
       updated_at: estimateRequest.rows.transactions[0].updated_at,
@@ -62,7 +57,6 @@ describe("GET /api/estimate-transactions", () => {
   });
 
   it("只照交易列的待補算欄位篩選，不看分錄", async () => {
-    // 分錄是還沒補算的估算，但待補算是 false：不在結果中。
     const notFlagged = structuredClone(estimateRequest);
     notFlagged.rows.transactions[0].pending_fill = false;
     await send(notFlagged);
@@ -70,7 +64,6 @@ describe("GET /api/estimate-transactions", () => {
   });
 
   it("待補算是 true 的交易在結果中", async () => {
-    // 已經有匯率的分錄，但交易列標成待補算：照欄位列出。
     const flagged = structuredClone(estimateFillRequest);
     flagged.ledgerVersion = 7;
     flagged.targets = [{ txId: RAMEN, version: null }] as never;
@@ -83,7 +76,6 @@ describe("GET /api/estimate-transactions", () => {
   it("台幣交易和已經有匯率的估算不在結果中", async () => {
     const filled = structuredClone(estimateFillRequest);
     filled.ledgerVersion = 7;
-    // 補算的範例沒有目標交易：改成新增同一筆交易，直接寫入已經有匯率的估算。
     filled.targets = [{ txId: RAMEN, version: null }] as never;
     await send(filled);
     expect(await read("/estimate-transactions")).toEqual({ ledgerVersion: 8, transactions: [] });

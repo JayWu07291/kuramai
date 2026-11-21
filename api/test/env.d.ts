@@ -11,7 +11,6 @@ declare global {
 
 declare module "vitest" {
   export interface ProvidedContext {
-    /** 種子資料的送出的 JSON 陣列：vitest.config.ts 執行 `go run ./cmd/seed` 產生。 */
     seedCommits: string;
   }
 }

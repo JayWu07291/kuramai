@@ -5,9 +5,6 @@ import fxTransactions200 from "../../api-examples/fx-transactions-200.json";
 import { api, errorCode, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 
-// 外幣的送出範例（rules/fx_example_test.go 由 Go 規則套件產生）：
-// 1. commit-request-fx.json：新增現金（JPY），付 1,000 日圓的拉麵，依市場匯率估算成 213（帳本版本號 7 → 8）。
-// 2. commit-request-fx-cascade.json：補記更早的兌換，拉麵成為連帶交易，改依換匯成本算成 290（8 → 9）。
 const RAMEN = fxRequest.targets[0].txId;
 const EXCHANGE = fxCascadeRequest.targets[0].txId;
 
@@ -126,7 +123,6 @@ describe("GET /api/fx-transactions", () => {
 });
 
 describe("fx_rate", () => {
-  // fx_rate 是 × 10^8 的整數，D1 沿用 REAL 欄位存它（#211）。讀回時 JSON 不能變成 29000000.0 之類的小數。
   it("讀回的 fx_rate 是整數，JSON 中沒有小數點", async () => {
     await sendExamples();
     const res = await api("/transactions?month=2026-11");

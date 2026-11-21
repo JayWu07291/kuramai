@@ -1,8 +1,3 @@
--- 新帳本的預設值（#160）：13 個主類別和它們的子類別，包含 2 個系統子類別，和預設標籤「非必要」。
--- 名稱、圖示、順序沿用舊 Worker 的 worker/migrations 0001、0008、0011（收入子類別搬到主類別後重新編號，先後不變），顏色是 0002 的帳本紙大地色。
--- 這個檔案只有 INSERT：api/test/ledger.ts 重設帳本時重新執行它。
--- id 固定：兌換（#162）和現金盤點（#164）的規則會直接用系統子類別的 id（fx-gain-loss、unrecorded-cash）。
-
 INSERT INTO categories (id, kind, name, icon, color, sort_order) VALUES
   ('food', 'expense', '飲食', 'utensils', '#c2703d', 1),
   ('shopping', 'expense', '消費', 'shopping-bag', '#b5577a', 2),
@@ -18,7 +13,6 @@ INSERT INTO categories (id, kind, name, icon, color, sort_order) VALUES
   ('investment', 'income', '投資', 'trending-up', '#2f8aa3', 3),
   ('other-income', 'income', '其他', 'ellipsis', '#8a8174', 4);
 
--- 支出子類別的顏色和主類別相同。系統子類別排在其他的最後。
 INSERT INTO subcategories (id, category_id, name, icon, color, sort_order, is_system) VALUES
   ('breakfast', 'food', '早餐', 'egg-fried', '#c2703d', 1, 0),
   ('lunch', 'food', '午餐', 'utensils', '#c2703d', 2, 0),
@@ -55,5 +49,4 @@ INSERT INTO subcategories (id, category_id, name, icon, color, sort_order, is_sy
   ('family', 'other-income', '家人給', 'users', '#2f6f4e', 2, 0),
   ('other-income-misc', 'other-income', '其他', 'ellipsis', '#8a8174', 3, 0);
 
--- 預設標籤「非必要」排在記帳頁標籤面板的第一個。
 INSERT INTO tags (id, name, sort_order) VALUES ('non-essential', '非必要', 0);
