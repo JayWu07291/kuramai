@@ -40,8 +40,23 @@ describe("找出註解", () => {
     expect(commentsIn("a.css", 'a { content: "/* x */"; } /* 是 */\n')).toHaveLength(1);
   });
 
+  it("YAML、shell 和 .example 的 # 前面要是行首或空白，引號裡的不算", () => {
+    const source = ['# 是', 'run: echo "# 不是" # 是', "  name: Check Closes #<issue>", "x=${v#prefix} ${#arr[@]} $#"].join("\n");
+    for (const path of ["a.yml", "a.yaml", "a.sh", ".dev.vars.example"]) {
+      expect(commentsIn(path, source).map((c) => c.text)).toEqual(["# 是", "# 是", "#<issue>"]);
+    }
+  });
+
+  it("SQL 的 -- 和區塊註解都算，字串裡的不算", () => {
+    expect(commentsIn("a.sql", "-- 是\nSELECT '--', \"/*\" /* 是 */;\n").map((c) => c.text)).toEqual(["-- 是", "/* 是 */"]);
+  });
+
+  it("shebang 和 shellcheck 指令不算註解", () => {
+    expect(commentsIn("a.sh", "#!/usr/bin/env bash\n# shellcheck disable=SC2086\nx=1\n")).toEqual([]);
+  });
+
   it("不檢查的副檔名沒有註解", () => {
-    expect(commentsIn("a.yml", "# x\n")).toEqual([]);
+    expect(commentsIn("a.md", "# x\n")).toEqual([]);
   });
 });
 

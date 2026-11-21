@@ -8,7 +8,16 @@ export type Baseline = Record<string, string[]>;
 
 export const BASELINE = "scripts/comment-baseline.json";
 
-export const DIRECTIVES = [/^\/\/go:/, /^\/\/nolint\b/, /^\/\/ ?@ts-expect-error\b/, /^\/\/\/ <reference /, /^\/\/ Code generated .* DO NOT EDIT\.$/];
+export const DIRECTIVES = [
+  /^\/\/go:/,
+  /^\/\/nolint\b/,
+  /^\/\/ ?@ts-expect-error\b/,
+  /^\/\/\/ <reference /,
+  /^\/\/ Code generated .* DO NOT EDIT\.$/,
+  /^#!/,
+  /^# shellcheck /,
+  /^# yaml-language-server:/,
+];
 
 const isDirective = (text: string) => DIRECTIVES.some((pattern) => pattern.test(text.trim()));
 
@@ -38,16 +47,23 @@ function babelRanges(source: string, plugins: ("typescript" | "jsx")[]): Found[]
   });
 }
 
-function lexRanges(source: string, { lineComments, rawStrings }: { lineComments: boolean; rawStrings: boolean }): Found[] {
+type Syntax = { lineMarker?: "//" | "#" | "--"; blockComments: boolean; rawStrings: boolean };
+
+function startsLineComment(source: string, i: number, marker: Syntax["lineMarker"]): boolean {
+  if (!marker || !source.startsWith(marker, i)) return false;
+  return marker !== "#" || i === 0 || /\s/.test(source[i - 1]);
+}
+
+function lexRanges(source: string, { lineMarker, blockComments, rawStrings }: Syntax): Found[] {
   const ranges: Found[] = [];
   let i = 0;
   while (i < source.length) {
-    if (lineComments && source.startsWith("//", i)) {
+    if (startsLineComment(source, i, lineMarker)) {
       const end = source.indexOf("\n", i);
       const stop = end === -1 ? source.length : end;
       ranges.push({ range: [i, stop] });
       i = stop;
-    } else if (source.startsWith("/*", i)) {
+    } else if (blockComments && source.startsWith("/*", i)) {
       const end = source.indexOf("*/", i + 2);
       const stop = end === -1 ? source.length : end + 2;
       ranges.push({ range: [i, stop] });
@@ -69,9 +85,16 @@ function lexRanges(source: string, { lineComments, rawStrings }: { lineComments:
 const SCANNERS: Record<string, (source: string) => Found[]> = {
   ts: (s) => babelRanges(s, ["typescript"]),
   tsx: (s) => babelRanges(s, ["typescript", "jsx"]),
-  go: (s) => lexRanges(s, { lineComments: true, rawStrings: true }),
-  css: (s) => lexRanges(s, { lineComments: false, rawStrings: false }),
+  go: (s) => lexRanges(s, { lineMarker: "//", blockComments: true, rawStrings: true }),
+  css: (s) => lexRanges(s, { blockComments: true, rawStrings: false }),
+  sql: (s) => lexRanges(s, { lineMarker: "--", blockComments: true, rawStrings: false }),
+  yml: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
+  yaml: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
+  sh: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
+  example: (s) => lexRanges(s, { lineMarker: "#", blockComments: false, rawStrings: false }),
 };
+
+const GENERATED = new Set(["pnpm-lock.yaml"]);
 
 const scannerFor = (path: string) => SCANNERS[path.slice(path.lastIndexOf(".") + 1)];
 
@@ -145,7 +168,7 @@ export function lintedFiles(paths: string[] = []): string[] {
   const under = (f: string) => paths.length === 0 || paths.some((p) => f === p || f.startsWith(p.replace(/\/?$/, "/")));
   return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
     .split(/\r?\n/)
-    .filter((f) => scannerFor(f) && !f.startsWith(".claude/worktrees/") && under(f));
+    .filter((f) => scannerFor(f) && !GENERATED.has(f) && !f.startsWith(".claude/worktrees/") && under(f));
 }
 
 export function scanFiles(files: string[], read: (f: string) => string): Record<string, Comment[]> {
