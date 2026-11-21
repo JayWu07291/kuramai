@@ -5,7 +5,8 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 ## Sessions
 
 - **One issue, one session.** The user opens a fresh session and types `/implement <issue url>`. Planning stays in the wayfinder session.
-- **Subagents** are for review, bug hunts and research only. Code is written in the session that owns the issue; a session never starts another session to write code.
+- **Subagents** are for review, bug hunts and research only. Code is written in the session that owns the issue.
+- **A session starting a coding session**: only when the user asks. Start it in a worktree as its own Kero session (`kero new -n <name> -- claude --worktree <branch>`), so it never shares the main checkout. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports (`kero report`). The starting session watches nothing else: the user answers the new session directly.
 - **Parallel work** runs in a worktree: `claude --worktree <branch>`, created under `.claude/worktrees/`. Any test or typecheck config that matches files from the repo root must exclude `.claude/worktrees/`, or each worktree's copy is collected again. The current Vitest and `tsc` configs already do; Go skips dot-directories on its own. Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked.
 - **Sessions in the main checkout** share it, so run one coding session there at a time, and end with `git switch main && git pull --prune`. #102 left the checkout on its own branch, and the next check ran on that branch.
 
