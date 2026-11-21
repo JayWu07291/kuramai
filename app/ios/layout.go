@@ -48,11 +48,11 @@ func (a *app) loginView(c *ui.Context) {
 		ui.Text(c, "Kuramai").FontSize(28).Bold()
 		if a.state.Phase == screen.PhaseRelogin {
 			ui.Text(c, "需要重新登入").FontSize(20).Bold()
-			ui.Text(c, "登入已過期。請再用 Safari 登入 1 次。").TextColor(t.TextMuted)
+			ui.Text(c, "登入已過期。請再用瀏覽器登入 1 次。").TextColor(t.TextMuted)
 		} else {
-			ui.Text(c, "用 Safari 登入 Cloudflare Access，登入後會回到 APP。").TextColor(t.TextMuted)
+			ui.Text(c, "用瀏覽器登入 Cloudflare Access，登入後會回到 APP。").TextColor(t.TextMuted)
 		}
-		if ui.PrimaryButton(c, "用 Safari 登入").Height(44).Disabled(a.state.AuthBusy).Clicked() {
+		if ui.PrimaryButton(c, "用瀏覽器登入").Height(44).Disabled(a.state.AuthBusy).Clicked() {
 			a.login()
 		}
 		if a.state.AuthBusy {

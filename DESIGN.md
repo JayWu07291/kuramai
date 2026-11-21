@@ -45,6 +45,7 @@ Icons: Remix Icon line SVGs (Apache-2.0, v4.6.0 from `unpkg.com/remixicon@4.6.0/
 
 - Do keep the screen spare: one title, the content, the next action.
 - Do pair every color meaning with a sign or a word.
+- Do write 瀏覽器 (the browser) in screen text, docs and issues, never a browser's name: the app opens the system's default browser, and the user's iPhone default is Edge, not Safari. A browser's name stays only where a fact holds for that browser alone (ADR-0005's WebKit support).
 - Do use only MyGO's built-in animations, and only for transitions.
 - Don't use frosted glass or liquid glass, emoji, decorative illustrations, or decorative animation.
 
