@@ -7,7 +7,7 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 - **One issue, one session.** The user opens a fresh session and types `/implement <issue url>`. Planning stays in the wayfinder session.
 - **Subagents** are for review, bug hunts and research only. Code is written in the session that owns the issue.
 - **A session starting a coding session**: only when the user asks. The new session works in its own worktree, never in the main checkout. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports progress and questions to the user. The user answers the new session directly.
-- **Parallel work** runs in a worktree: `claude --worktree <branch>`, created under `.claude/worktrees/`. Any test or typecheck config that matches files from the repo root must exclude `.claude/worktrees/`, or each worktree's copy is collected again. The current Vitest and `tsc` configs already do; Go skips dot-directories on its own. Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked.
+- **Parallel work** runs in a worktree: `claude --worktree <branch>`, created under `.claude/worktrees/`. Any test or typecheck config that matches files from the repo root must exclude `.claude/worktrees/`, or each worktree's copy is collected again. The current Vitest and `tsc` configs already do; Go skips dot-directories on its own. Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked. A worktree session already runs in the worktree: use relative paths. A `cd` to the worktree's absolute path chained with a loop makes Claude Code refuse the command as too complex to verify (8 refusals in one session).
 - **Sessions in the main checkout** share it, so run one coding session there at a time, and end with `git switch main && git pull --prune`. #102 left the checkout on its own branch, and the next check ran on that branch.
 
 ## Areas
@@ -30,6 +30,7 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
   - The seams, their fakes and the old seams are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
 - Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the same steps as CI, in order, and stops at the first failure: `tsc`, `comments` (the comment ratchet, `scripts/comments.ts`), Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`. The `gofmt` check covers only the directories `go list ./...` prints: `gofmt -l .` also scans `node_modules` and `.claude/worktrees`.
+- After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`. A `go run …actionlint@<version>` downloads code at run time, and the auto mode classifier denies it.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
 - **Commits**: one commit per step of the issue, in the format in `CLAUDE.md`.
 - **Progress**: a long session keeps a checklist in the PR body.

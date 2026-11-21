@@ -200,6 +200,75 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash('grep -rn "wrangler d1 list" docs')).toBeUndefined();
   });
 
+  it("讀取部署和重設腳本的指令交給一般的權限規則", () => {
+    expect(bash("cat scripts/run.ts scripts/deploy.ts scripts/reset-db.ts")).toBeUndefined();
+    expect(bash("cat -n scripts/reset-db.ts; sed -n 1,25p test/dev-ports.test.ts")).toBeUndefined();
+    expect(bash("git show main:scripts/deploy.ts > d.ts; npx prettier --check scripts/deploy.ts")).toBeUndefined();
+    expect(bash("git log --oneline -8 -- scripts/deploy.ts scripts/reset-db.ts")).toBeUndefined();
+  });
+
+  it("用其他方式執行部署腳本時照環境判斷", () => {
+    expect(bash("pnpm exec tsx scripts/deploy.ts kuramai")).toBe("ask");
+    expect(bash("node.exe ./scripts/deploy.ts")).toBe("ask");
+    expect(bash("timeout 300 node scripts/reset-db.ts kuramai")).toBe("ask");
+    expect(bash("./scripts/deploy.ts kuramai")).toBe("ask");
+    expect(bash("npx ts-node scripts/deploy.ts kuramai")).toBe("ask");
+    expect(bash("npx vite-node scripts/reset-db.ts kuramai")).toBe("ask");
+    expect(bash("npx -y tsx@4 scripts/deploy.ts")).toBe("ask");
+    expect(bash("pnpm dlx tsx@latest scripts/deploy.ts kuramai")).toBe("ask");
+  });
+
+  it("寫進檔案或 commit 的 heredoc 內文不當成指令", () => {
+    const commit = "git commit -q -F - <<'EOF'\nrefactor(scripts): 改 cf 的錯誤處理\n\ncf 的 API 錯誤包含 migrations apply 和 deploy。\nEOF\ngit push";
+    expect(bash(commit)).toBeUndefined();
+    expect(bash('cat > issue.md <<"EOF"\n執行 cf deploy --mode kuramai 部署\nEOF')).toBeUndefined();
+    expect(bash("gh issue create --title t --body-file - <<'EOF'\n用 cf deploy 部署\nEOF")).toBeUndefined();
+    expect(bash("cat > a.md <<'A'\ncf deploy\nA\ncf deploy --mode kuramai")).toBe("ask");
+  });
+
+  it("可能被執行的 heredoc 內文照樣判斷", () => {
+    expect(bash("bash <<'EOF'\ncf deploy --mode kuramai\nEOF")).toBe("ask");
+    expect(bash("sh -s <<EOF\npnpm deploy:prod\nEOF")).toBe("ask");
+    expect(bash("cat <<EOF | bash\ncf deploy\nEOF")).toBe("ask");
+    expect(bash("bash<<EOF\ncf deploy --mode kuramai\nEOF")).toBe("ask");
+    expect(bash("/bin/bash <<EOF\ncf deploy --mode kuramai\nEOF")).toBe("ask");
+    expect(bash("eval \"$(cat <<'EOF'\nnpx wrangler deploy\nEOF\n)\"")).toBe("ask");
+    expect(bash("source /dev/stdin <<EOF\ncf deploy\nEOF")).toBe("ask");
+    expect(bash("cat > x.sh <<'EOF'\nnpx wrangler deploy\nEOF\nbash x.sh")).toBe("ask");
+    expect(bash("node - <<EOF\nrequire('child_process').execSync('npx wrangler deploy')\nEOF")).toBe("ask");
+    expect(bash("python - <<EOF\nimport os; os.system('cf deploy --mode kuramai')\nEOF")).toBe("ask");
+    expect(bash("cat > notes.md <<EOF\nVersion: $(cf deploy --mode kuramai)\nEOF")).toBe("ask");
+    expect(bash("git commit -F - <<EOF\nfix: x\n\n`npx wrangler deploy`\nEOF")).toBe("ask");
+    expect(bash("cat > x.sh <<'EOF'\nnpx wrangler deploy\nEOF\nchmod +x x.sh && scripts/x.sh")).toBe("ask");
+    expect(bash("cat > t.ts <<'EOF'\nexecSync('cf deploy')\nEOF\nnpx vite-node t.ts")).toBe("ask");
+  });
+
+  it("不是 heredoc 的 << 不略過後面的行", () => {
+    expect(bash("echo '<<X'\nnpx wrangler deploy")).toBe("ask");
+    expect(bash("echo $((1<<2))\nnpx wrangler deploy")).toBe("ask");
+    expect(bash("cat <<<EOF\ncf deploy --mode kuramai")).toBe("ask");
+  });
+
+  it("commit、PR 和 issue 的訊息參數不當成指令", () => {
+    expect(bash('git commit -q -m "fix(scripts): cf deploy 改成 --mode kuramai" -m "cf d1 query 的說明"')).toBeUndefined();
+    expect(bash("gh pr create --title 'docs: cf deploy' --body 'wrangler rollback (舊 Worker)'")).toBeUndefined();
+    expect(bash('git commit -m "x" && cf deploy --mode kuramai')).toBe("ask");
+  });
+
+  it("cf 的 -m 是 --mode，不當成訊息略過", () => {
+    expect(bash("cf deploy --mode kuramai-test -m 'kuramai'")).toBe("ask");
+    expect(bash('cf deploy -m "kuramai" --tag kuramai-test')).toBe("ask");
+    expect(bash("cf d1 execute kuramai-test --remote -m 'kuramai' --command 'DELETE FROM t'")).toBe("ask");
+    expect(bash('cf deploy -m "kuramai-test"')).toBe("allow");
+    expect(bash('git add -A && git commit -q -m "cf deploy" -m "kuramai" && cf deploy --mode kuramai-test')).toBeUndefined();
+  });
+
+  it("訊息參數裡的指令替換照樣判斷", () => {
+    expect(bash('git commit -m "$(npx wrangler deploy)"')).toBe("ask");
+    expect(bash('gh issue create --body "$(cf deploy --mode kuramai)"')).toBe("ask");
+    expect(bash('git commit -m "`pnpm deploy:prod`"')).toBe("ask");
+  });
+
   it("同一段指令同時寫了測試和正式時要問", () => {
     expect(bash("cf deploy --mode kuramai-test --mode kuramai")).toBe("ask");
   });

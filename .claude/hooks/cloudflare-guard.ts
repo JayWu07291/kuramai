@@ -10,6 +10,43 @@ const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id, "
 
 const joinContinuations = (command: string) => command.replace(/\\\r?\n/g, " ");
 
+const QUOTED_HEREDOC = /(?<![<\w$(])<<(?!<)-?\s*(["'])([A-Za-z_]\w*)\1/;
+const WRITES_TEXT = /^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|gh\s.*\s(-F|--body-file)\s*-)\s*$/;
+const EXECUTOR =
+  /(^|[\s;&|(`/\\-])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}\/|\S\.sh(\s|$)/m;
+
+function textHeredoc(line: string): string | undefined {
+  const m = QUOTED_HEREDOC.exec(line);
+  if (!m) return undefined;
+  const consumer = line.slice(0, m.index).split(/&&|\|\||;/).pop() ?? "";
+  const rest = line.slice(m.index + m[0].length);
+  return WRITES_TEXT.test(consumer) && !/[|<]/.test(rest) ? m[2] : undefined;
+}
+
+function dropTextHeredocs(command: string): string {
+  const kept: string[] = [];
+  const lines = command.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    kept.push(lines[i]);
+    const delimiter = textHeredoc(lines[i]);
+    if (delimiter === undefined) continue;
+    while (i + 1 < lines.length && lines[i + 1].trim() !== delimiter) i++;
+    i++;
+  }
+  const stripped = kept.join("\n");
+  return EXECUTOR.test(stripped) ? command : stripped;
+}
+
+const LITERAL = String.raw`("(?:[^"\x60$]|\$(?!\())*"|'[^']*')`;
+const MESSAGE_ARGS = new RegExp(String.raw`(^|\s)(--message|--title|--body|--notes)(\s+|=)` + LITERAL, "g");
+const GIT_COMMIT = /\bgit\s+(-\S+\s+)*commit\b[^;&|\n]*/g;
+const COMMIT_MESSAGE = new RegExp(String.raw`(\s-m)(\s+|=)` + LITERAL, "g");
+
+const dropMessages = (command: string) =>
+  command
+    .replace(GIT_COMMIT, (commit) => commit.replace(COMMIT_MESSAGE, "$1$2''"))
+    .replace(MESSAGE_ARGS, "$1$2$3''");
+
 const segments = (command: string) => command.split(/[;&|\n()`]+/).filter((s) => s.trim() !== "");
 
 const quotedCommands = (command: string) =>
@@ -23,13 +60,28 @@ function words(segment: string): string[] {
 
 const basename = (w: string) => w.split(/[\\/]/).pop() ?? "";
 
+const program = (w: string) =>
+  basename(w)
+    .replace(/@[^@]*$/, "")
+    .replace(/\.(cmd|exe|ps1)$/i, "");
+
 function isCloudflareCli(ws: string[]): boolean {
-  return ws.some((w) => /^(cf|wrangler)(\.cmd|\.exe|\.ps1)?$/.test(basename(w)));
+  return ws.some((w) => program(w) === "cf" || program(w) === "wrangler");
+}
+
+const LAUNCHERS = /^(npx|pnpm|exec|timeout|\d+)$/;
+const RUNNERS = new Set(["node", "tsx", "bun", "deno", "ts-node", "vite-node"]);
+
+function runScriptAt(ws: string[], name: string): number {
+  const at = ws.findIndex((w) => basename(w) === name);
+  if (at < 0) return -1;
+  const before = ws.slice(0, at).filter((w) => !LAUNCHERS.test(w));
+  return before.length === 0 || before.some((w) => RUNNERS.has(program(w))) ? at : -1;
 }
 
 function isCloudScript(ws: string[]): boolean {
-  if (ws.some((w) => basename(w) === "deploy.ts")) return true;
-  const reset = ws.findIndex((w) => basename(w) === "reset-db.ts");
+  if (runScriptAt(ws, "deploy.ts") >= 0) return true;
+  const reset = runScriptAt(ws, "reset-db.ts");
   return reset >= 0 && ws.slice(reset + 1).join(" ") !== "local";
 }
 
@@ -65,7 +117,7 @@ function decideSegment(segment: string): Decision | undefined {
   if (changesAccess(ws)) return "ask";
   const cloud = isCloudScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
   if (!cloud || ws.includes("--dry-run")) return undefined;
-  if (ws.some((w) => /^wrangler(\.cmd|\.exe|\.ps1)?$/.test(basename(w)))) return "ask";
+  if (ws.some((w) => program(w) === "wrangler")) return "ask";
   const test = ws.some((w) => TEST_TARGETS.has(normalize(w)));
   const production = ws.some((w) => PRODUCTION_TARGETS.has(normalize(w)));
   const otherD1 = ws.some((w) => D1_ID.test(w) && !TEST_TARGETS.has(normalize(w)));
@@ -79,8 +131,9 @@ const CLOUDFLARE_MCP_EXECUTE = "mcp__plugin_cloudflare_cloudflare__execute";
 export function decide(call: ToolCall): Decision | undefined {
   if (call.tool_name === CLOUDFLARE_MCP_EXECUTE) return "ask";
   const command = typeof call.tool_input.command === "string" ? call.tool_input.command : "";
-  if (/\bdeploy:prod\b/.test(command)) return "ask";
-  return decideCommand(joinContinuations(command));
+  const text = dropMessages(dropTextHeredocs(command));
+  if (/\bdeploy:prod\b/.test(text)) return "ask";
+  return decideCommand(joinContinuations(text));
 }
 
 function decideCommand(command: string): Decision | undefined {
