@@ -29,7 +29,7 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
   - New Worker: the seam 2 test first.
   - The seams, their fakes and the old seams are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
-- Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the same steps as CI, in order, and stops at the first failure: `tsc`, `comments` (the comment ratchet, `scripts/comments.ts`), Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`. `pnpm check ts` runs only the first 3 steps, `pnpm check go` only the Go steps. The `gofmt` check covers only the directories `go list ./...` prints: `gofmt -l .` also scans `node_modules` and `.claude/worktrees`.
+- Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the steps of CI's `ts` and `go` jobs one after another, and stops at the first failure: `tsc`, `comments` (the comment ratchet, `scripts/comments.ts`), Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`. `pnpm check ts` runs only the first 3 steps, `pnpm check go` only the Go steps. The `gofmt` check covers only the directories `go list ./...` prints: `gofmt -l .` also scans `node_modules` and `.claude/worktrees`.
 - After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`. A `go run …actionlint@<version>` downloads code at run time, and the auto mode classifier denies it.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
 - **Commits**: one commit per step of the issue, in the format in `CLAUDE.md`.
@@ -72,7 +72,7 @@ Work lands on `main` only through a PR; a ruleset blocks direct pushes and requi
 
 CI (`.github/workflows/ci.yml`) has 4 jobs (#272):
 
-- `changes` decides whether code changed. Every changed file is a doc (`*.md` or under `docs/`): `ts` and `go` are skipped, and a docs-only PR passes without running them (#170, #155). New code needs no change to that rule.
+- `changes` decides whether code changed. When every changed file is a doc (`*.md` or under `docs/`), `ts` and `go` are skipped, and a docs-only PR passes without running them (#170, #155). New code needs no change to that rule.
 - `ts` runs `pnpm install` and `pnpm check ts`: `tsc`, `comments`, Vitest. It needs Go: `api/vitest.config.ts` runs `go run ./cmd/seed`.
 - `go` runs `node scripts/check.ts go`: the `gofmt` check, `golangci-lint`, `go vet`, `go test`, `GOOS=windows go build`. No `pnpm install`.
 - `check`, the check the ruleset requires, passes when `changes` passes and `ts` and `go` each pass or are skipped.

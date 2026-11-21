@@ -43,7 +43,14 @@ export function stepsFor(group?: string): Step[] {
 
 if (import.meta.main) {
   const group = process.argv[2];
-  for (const [name, step] of stepsFor(group)) {
+  let steps: Step[];
+  try {
+    steps = stepsFor(group);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+  for (const [name, step] of steps) {
     console.log(`\n▶ ${name}`);
     step();
   }
