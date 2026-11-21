@@ -5,7 +5,7 @@ export const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const API_DIR = fileURLToPath(new URL("../api/", import.meta.url));
 export const CF_BIN = fileURLToPath(new URL("../node_modules/cf/bin/cf", import.meta.url));
 
-type RunOptions = { capture?: boolean; cwd?: string; env?: Record<string, string> };
+export type RunOptions = { capture?: boolean; cwd?: string; env?: Record<string, string> };
 
 function exitOnFailure(result: SpawnSyncReturns<string>, command: string): string {
   if (result.status !== 0) {
@@ -60,16 +60,19 @@ export function readCfJson({ status, stdout, stderr }: CfOutput, allowedCodes: n
   return json;
 }
 
-const cfArgs = (mode: string, args: string[]) => [CF_BIN, ...args, "--mode", mode];
-const cfLabel = (mode: string, args: string[]) => ["cf", ...args, "--mode", mode].join(" ");
+function cfCommand(mode: string, args: string[]) {
+  const withMode = [...args, "--mode", mode];
+  return { argv: [CF_BIN, ...withMode], label: ["cf", ...withMode].join(" ") };
+}
 
 export const cf = (mode: string, args: string[]) => {
-  exitOnFailure(spawnSync(process.execPath, cfArgs(mode, args), spawnOptions({})), cfLabel(mode, args));
+  const { argv, label } = cfCommand(mode, args);
+  exitOnFailure(spawnSync(process.execPath, argv, spawnOptions({})), label);
 };
 
 export function cfJson(mode: string, args: string[], allowedCodes: number[] = []): unknown {
-  const command = cfLabel(mode, args);
-  const { status, stdout, stderr } = spawnSync(process.execPath, cfArgs(mode, args), { cwd: API_DIR, encoding: "utf8" });
+  const { argv, label: command } = cfCommand(mode, args);
+  const { status, stdout, stderr } = spawnSync(process.execPath, argv, { cwd: API_DIR, encoding: "utf8" });
   try {
     return readCfJson({ status, stdout, stderr }, allowedCodes);
   } catch (err) {
