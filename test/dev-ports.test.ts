@@ -7,7 +7,6 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => new Promise((resolve) => s.close(resolve))));
 });
 
-/** 模擬別的程式占著 port：系統給一個空的 port，在 host 上 listen 住。 */
 async function occupy(host: string, port = 0): Promise<number> {
   const server = createServer();
   servers.push(server);
@@ -15,7 +14,6 @@ async function occupy(host: string, port = 0): Promise<number> {
   return (server.address() as { port: number }).port;
 }
 
-/** 系統給的一個空 port，馬上放掉。 */
 async function spare(): Promise<number> {
   const port = await occupy("127.0.0.1");
   await new Promise((resolve) => servers.pop()?.close(resolve));
