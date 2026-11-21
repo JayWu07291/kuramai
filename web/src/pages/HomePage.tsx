@@ -23,14 +23,12 @@ import { Button } from "@/components/ui/button";
 
 const HIDE_BALANCE_KEY = "ledger.hideBalance";
 
-/** 依交易日分組，保留 API 回傳的順序（新的在前）。 */
 function groupByDate(transactions: Transaction[]) {
   const days = new Map<string, Transaction[]>();
   for (const tx of transactions) days.set(tx.date, [...(days.get(tx.date) ?? []), tx]);
   return [...days];
 }
 
-/** 結餘是否隱藏，存在這台裝置上，重新打開 App 後維持原狀。 */
 function useBalanceHidden() {
   const [hidden, setHidden] = useState(() => {
     try {
@@ -42,22 +40,17 @@ function useBalanceHidden() {
   useEffect(() => {
     try {
       localStorage.setItem(HIDE_BALANCE_KEY, hidden ? "1" : "0");
-    } catch {
-      // 無痕視窗或封鎖網站資料時存不了，只影響下次打開的預設值。
-    }
+    } catch {}
   }, [hidden]);
   return [hidden, () => setHidden((h) => !h)] as const;
 }
 
-/** 帶正負號的金額：「−1,234」「+1,234」，0 不加符號。 */
 const formatSigned = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}${Math.abs(n).toLocaleString()}`;
 
-/** 交易列和當天合計的金額：收入用 income 加「+」，支出用 expense 加「−」。 */
 const SignedAmount = ({ value }: { value: number }) => (
   <span className={`tabular-nums ${value > 0 ? "text-income" : value < 0 ? "text-expense" : ""}`}>{formatSigned(value)}</span>
 );
 
-/** 月支出、月收入和中間顯示結餘的甜甜圈圖；點圓圈中間可以隱藏結餘。 */
 function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
   const [hidden, toggleHidden] = useBalanceHidden();
   const balance = summary?.balance ?? 0;
@@ -78,7 +71,6 @@ function SummaryCard({ summary }: { summary: MonthlySummary | null }) {
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             結餘 <EyeIcon className="size-3.5" />
           </span>
-          {/* 結餘是卡片的主數字，用 28px；太長會撐破圓心時退回 22px。 */}
           <span
             className={`tabular-nums ${balanceText.length > 7 ? "text-[22px] leading-7" : "text-[28px] leading-9"} ${
               hidden || balance === 0 ? "" : balance < 0 ? "text-expense" : "text-income"
@@ -111,22 +103,17 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
   const [data, setData] = useState<MonthData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [counting, setCounting] = useState<CashCountTarget | null>(null);
-  /** 修改或刪除現金盤點後加一，重新載入這個月。 */
   const [reloads, setReloads] = useState(0);
   const pending = usePendingChanges();
 
-  // 月份寫進網址，返回首頁或重新登入回來時才回得到這個月。用 replaceState 不新增紀錄，iOS 邊緣滑動的層級才不會亂。
   useEffect(() => {
     const url = urlWithMonth(location, month);
     if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, "", url);
   }, [month]);
 
-  // 先顯示上次載入過的快取（離線時也看得到），再向 API 更新。outbox 有增減（送出了一筆）也重新載入。
   useEffect(() => {
-    // 快速連按切換月份時，只採用目前這個月份的回應。
     let current = true;
     setError(null);
-    // 還在排隊的交易在向 API 讀取之前取：讀取途中才送出的那筆，伺服器回傳裡沒有時仍然算進來，不會閃掉。
     const snapshot = sync.pending();
     const load = async (): Promise<MonthData> => {
       const [summary, body] = await Promise.all([fetchSummary(month), fetchTransactions(month)]);
@@ -136,11 +123,9 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
       .cached(`month:${month}`, load, async (d, fromCache) => {
         const merged = withQueued(d, await snapshot);
         if (!current) return;
-        // 已經顯示這個月份時，不再用比較舊的快取蓋掉。
         setData((prev) => (fromCache && prev?.summary.month === month ? prev : merged));
       })
       .then(({ failed }) => {
-        // 有快取時更新失敗不會丟出。登入過期要讓使用者知道看到的是舊資料；離線等其他錯誤照舊只顯示快取。
         if (current && failed instanceof LoginRequired) setError(`${failed.message}；目前顯示的是上次載入的資料`);
       })
       .catch((err: Error) => current && setError(err.message));
@@ -150,24 +135,19 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
   }, [month, pending, reloads]);
 
   const open = (tx: Transaction) => {
-    // 現金盤點改的是實際金額，要即時算帳上餘額，所以在這裡打開盤點面板，而且要連線。
     if (tx.kind === "cash_count") {
       if (!navigator.onLine) return toast("現金盤點要連線才能修改");
       return setCounting({ account: { ...tx.account, currency: tx.foreign?.currency ?? HOME_CURRENCY }, editing: tx });
     }
-    // 排隊中的新增伺服器上還沒有，進編輯頁會讀不到。帶著這一筆過去，離線時編輯頁用它。
     if (pending.some((c) => c.type === "create" && c.id === tx.id)) return toast("這筆還在等待送出，送出後才能修改");
     navigate.to(`/transactions/${tx.id}`, { transaction: tx });
   };
 
-  // 還沒載入完的月份不顯示上個月份的資料。
   const shown = data?.summary.month === month ? data : null;
-  // 這個月全部都未對帳時（對帳上線前一定是這樣），每一列都有圓點等於沒有標示，所以只在混有已對帳的交易時才顯示。
   const showPending = shown?.transactions.some((tx) => tx.status !== "pending") ?? false;
 
   return (
     <main className="page flex flex-col gap-4 pb-[calc(96px+env(safe-area-inset-bottom))]">
-      {/* 月份和切換按鈕置中；左邊是帳戶頁，右邊是設定頁，兩邊一樣寬，月份才會在正中間。 */}
       <header className="page-header flex items-center gap-1 border-b-2 border-foreground">
         <Button variant="ghost" size="icon" className="-ml-2 size-11" aria-label="帳戶" onClick={() => navigate.to("/accounts")}>
           <RiBankLine className="size-6" />
@@ -209,12 +189,10 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
         </PaperCard>
       )}
 
-      {/* 每天一張卡片；每筆只有小類圖示、品項和金額。整列是點擊區，點了進編輯。 */}
       {shown && groupByDate(shown.transactions).map(([date, txs]) => (
         <PaperCard key={date}>
           <header className="flex justify-between border-b border-rule pt-3 pb-2 text-sm font-semibold">
             <span>{formatDate(date)}</span>
-            {/* 只有轉帳的那天沒有收支，不顯示合計；有匯兌損益的兌換算收支。 */}
             {txs.some((tx) => tx.kind !== "transfer" || hasFxGainLoss(tx)) && <SignedAmount value={dayTotal(txs)} />}
           </header>
           <ul>
@@ -241,18 +219,15 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                         <span className="truncate">{tx.item || tx.category.name}</span>
                       )}
                       {showPending && tx.status === "pending" && (
-                        // 用灰色：墨水色只留給畫面上唯一的主要動作（＋記一筆）。
                         <span className="size-1.5 flex-none rounded-full bg-muted-foreground" role="img" aria-label="未對帳" />
                       )}
                     </span>
                     {tx.kind === "transfer" ? (
-                      // 轉帳不是收入也不是支出：不加正負號，不用朱紅或松綠。同幣別外幣帳戶之間的轉帳寫原幣。
                       <span className="tabular-nums">
                         {tx.foreign ? `${tx.foreign.currency} ${formatAmount(tx.foreign.amount)}` : tx.amount.toLocaleString()}
                       </span>
                     ) : (
                       <span className="flex shrink-0 items-center gap-2">
-                        {/* 估算金額用 Badge 標示，不靠顏色區分；還沒抓到匯率時金額先寫「—」。 */}
                         {tx.isEstimate && (
                           <Badge variant="secondary" className="font-normal text-muted-foreground">估算</Badge>
                         )}
@@ -266,7 +241,6 @@ export function HomePage({ navigate }: { navigate: Navigate }) {
                   </button>
                 </li>
                 {tx.kind === "transfer" && tx.fxGainLoss && hasFxGainLoss(tx) && (
-                  // 外幣換回台幣的匯兌損益計入月支出，照支出另外畫一列，月支出和列表才對得上；它不是獨立的交易，點了打開那筆兌換。
                   <li className="border-b last:border-b-0">
                     <button
                       type="button"

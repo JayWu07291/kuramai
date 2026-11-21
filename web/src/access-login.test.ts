@@ -9,7 +9,6 @@ const memory = () => {
   };
 };
 
-/** 回傳固定 type 的假 fetch；同時記下呼叫時帶的 init。 */
 function fakeFetch(type: ResponseType) {
   const calls: (RequestInit | undefined)[] = [];
   const fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {

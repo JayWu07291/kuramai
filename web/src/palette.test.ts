@@ -48,7 +48,6 @@ describe("resolve", () => {
   });
 
   it("matches the variables in styles.css for ledger paper", () => {
-    // styles.css 是還沒套用配色前（和 JavaScript 載入前）的樣子，要和預設主題一樣，不然載入時會閃。
     for (const scheme of ["light", "dark"] as const) {
       const block = new RegExp(`${scheme === "light" ? ":root" : "\\.dark"} \\{([^}]*)\\}`).exec(styles)![1];
       const css = Object.fromEntries([...block.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]]));
@@ -86,7 +85,6 @@ describe("resolve", () => {
     expect(vars.destructive).toBe("#ff0000");
     expect(vars.foreground).toBe("#000000");
     expect(vars["card-foreground"]).toBe("#000000");
-    // 沒覆蓋的照預設主題。
     expect(vars.income).toBe(paper.light!.income);
   });
 

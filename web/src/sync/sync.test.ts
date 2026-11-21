@@ -5,11 +5,9 @@ import { type Change, type Conflict, createSync, type SyncOptions } from "./sync
 
 const change = (id: string): Change => ({ type: "create", id, body: newExpense({ id, amount: 87 }) });
 
-/** 跟真的 API 一樣用 UUID 去重：同一個 id 送第二次不會多一筆。 */
 function fakeApi() {
   const stored = new Map<string, NewTransaction>();
   const attempts: string[] = [];
-  /** 依序消耗：每次送出先拿掉第一個，"network" 是網路錯誤，數字是 HTTP 狀態碼，"lost" 是伺服器收到了但回應沒有回來。 */
   const failures: ("network" | "lost" | number)[] = [];
   const send = async ({ body }: Extract<Change, { type: "create" }>) => {
     attempts.push(body.id);
@@ -23,7 +21,6 @@ function fakeApi() {
 }
 
 const dbName = () => `ledger-${crypto.randomUUID()}`;
-/** 離線：每次都網路錯誤，退避等待也不會結束。 */
 const offline: Pick<SyncOptions, "send" | "wait"> = {
   send: async () => {
     throw new TypeError("Failed to fetch");
@@ -184,15 +181,12 @@ describe("同步模組", () => {
   });
 });
 
-/** 帶 version 的假 API：修改和刪除要帶伺服器目前的 version，不符時跟真的 API 一樣回 409 並附上目前的版本。 */
 function versionedApi() {
   const server = new Map<string, Transaction>();
   const sent: Change[] = [];
-  /** 依序消耗：每次送出先拿掉第一個 HTTP 狀態碼。 */
   const failures: number[] = [];
   const put = (id: string, version: number, item = "午餐") =>
     server.set(id, { id, item, amount: 87, version } as Transaction);
-  /** 別的裝置改了這筆：伺服器的 version 加一。 */
   const editElsewhere = (id: string, item: string) => {
     const tx = server.get(id)!;
     server.set(id, { ...tx, item, version: tx.version + 1 });
