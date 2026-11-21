@@ -54,4 +54,4 @@ CI 只在 PR 上跑。依賴只升級釘住版本的工具，其他依賴由人�
 - `scripts/tsconfig.json` 管 Node 直接執行的 TS（`scripts/`、`.claude/hooks/`）。
   - Node 只去掉型別，不編譯。
   - 所以 import 必須寫 `.ts` 副檔名。
-  - 程式碼不得用 enum 這類要編譯的語法（`erasableSyntaxOnly`）。
+  - 程式碼不得用要編譯的語法，例如 enum（`erasableSyntaxOnly` 擋下的全部語法）。

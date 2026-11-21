@@ -546,8 +546,7 @@ export function submissionOf(
   const common = { date: draft.date, note: draft.note.trim() || null, amount: d.amount, tagIds: draft.tagIds, source };
   const fields =
     kind === "transfer"
-      ?
-        { kind, ...common, item: draft.item.trim(), ...transfer, toAmount: d.exchange ? d.toAmount : null }
+      ? { kind, ...common, item: draft.item.trim(), ...transfer, toAmount: d.exchange ? d.toAmount : null }
       : {
           kind,
           ...common,
