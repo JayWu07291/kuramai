@@ -4,17 +4,9 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/*
- * 主題變數。組件和頁面裡的顏色只能用這裡的變數（Tailwind 色彩名稱如 bg-primary、text-expense），
- * 不能寫死色碼或用 Tailwind 內建色票，規則見 web/README.md。
- * 配色是帳本紙（每個變數的用途見 Ledger 設計系統的 tokens）：:root 是淺色，.dark 是深色。
- * 這是預設主題，也是 JavaScript 套用配色之前的樣子，所以要和 palette-presets.json 的帳本紙一致（palette.test.ts 會檢查）。
- * 設定頁選的預設主題和自訂顏色，由 palette-store.ts 寫在 <html> 的 inline style 蓋過這裡。
- */
 :root {
   color-scheme: light;
   --radius: 0.75rem;
-  /* 三層紙：background 米白紙、card 更白的紙片、secondary 略深的紙（面板和 Drawer）。 */
   --background: #f7f3ec;
   --foreground: #1f1c18;
   --card: #fffdf9;
@@ -27,7 +19,6 @@
   --secondary-foreground: #1f1c18;
   --muted: #efe9df;
   --muted-foreground: #6b6358;
-  /* 選中狀態的淺藍底（搭配 primary 內框），不是「強調色」。 */
   --accent: #e4e9f0;
   --accent-foreground: #1f3a5f;
   --destructive: #b3412e;
@@ -35,7 +26,6 @@
   --input: #e2d9cb;
   --ring: #1f3a5f;
   --overlay: rgb(31 28 24 / 0.35);
-  /* Ledger 自己的變數：支出色、收入色、較深的格線，以及 API 沒給顏色時的小類圖示底色。 */
   --expense: #b3412e;
   --income: #2f6f4e;
   --rule: #cbbfac;
@@ -111,11 +101,9 @@
   * {
     @apply border-border outline-ring/50;
   }
-  /* 整頁不彈性捲動：iOS 觸底再往下拉時整頁被拉動，黏在頂端的標題列會跟著被拉走（#69）。body 也要設。 */
   html {
     overscroll-behavior-y: none;
   }
-  /* 像原生 App：畫面上的文字不能選取，iOS 長按也不跳出拷貝、查詢的選單（#78）。 */
   body {
     @apply bg-background text-foreground;
     overscroll-behavior-y: none;
@@ -123,7 +111,6 @@
     user-select: none;
     -webkit-touch-callout: none;
   }
-  /* 輸入框照常可以選取、複製、貼上。要明確改回：舊版 iOS 在 body 設 none 時，輸入框會打不了字。 */
   input,
   textarea,
   [contenteditable="true"] {
@@ -133,13 +120,11 @@
   }
 }
 
-/* 換配色的那一瞬間關掉 transition，不然帶 transition 的元素會從舊配色淡成新配色（palette-store.ts）。 */
 .palette-switching,
 .palette-switching * {
   transition: none !important;
 }
 
-/* 頁面容器：置中、左右留白，並避開瀏海。底部留白由各頁面依版面自己決定。 */
 @utility page {
   min-height: 100dvh;
   max-width: 560px;
@@ -147,12 +132,6 @@
   padding: env(safe-area-inset-top) 16px 0;
 }
 
-/*
- * 每一頁的標題列（56px）：往上延伸到狀態列底下，從螢幕最上緣開始，實心底色，捲動時黏在頂端。
- * iOS 26 起主畫面 App 一律畫在狀態列底下，iOS 27 還會在上緣蓋一層延伸到狀態列下方的模糊；上緣是這種實心、
- * 黏住的元素時，iOS 改用它的顏色，標題列才不會被糊掉（#69，在 iOS 27.0.1 的 iPhone 上試過）。
- * 不在狀態列底下時（瀏覽器、Windows）env() 是 0，只是捲動時標題列黏在頂端。在 Drawer 的遮罩（z-50）之下。
- */
 @utility page-header {
   position: sticky;
   top: 0;

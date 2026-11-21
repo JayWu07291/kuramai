@@ -14,7 +14,6 @@ const read = async (path: string) => {
   return res.json() as Promise<any>;
 };
 
-/** 依序送出送出範例、設定範例（新增店家鼎泰豐）和店家範例（在鼎泰豐吃午餐），帳本版本號 7 → 10。 */
 async function sendExamples() {
   for (const body of [commitRequest, settingsRequest, merchantRequest]) {
     const res = await postJson("/commit", body);
@@ -45,7 +44,6 @@ describe("店家", () => {
     expect((await read("/merchants")).merchants).toEqual([{ ...merchant, name: "鼎泰豐信義店" }]);
   });
 
-  /** 從店家範例改出一個格式錯誤的請求（帳本版本號 9，先送出前 2 個範例）。 */
   const broken = (edit: (rows: any) => void) => {
     const body = structuredClone(merchantRequest) as any;
     edit(body.rows);

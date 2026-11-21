@@ -1,10 +1,8 @@
 import { bindings, defineConfig } from "cf/config";
 import { ENVIRONMENTS, LOCAL_D1_ID, isEnvironmentName } from "./environments.ts";
 
-/** 只在本機用的 mode：`cf dev` 和本機 D1 的 script 用 `development`（不能叫 `local`：`cf` 保留給 `.env.local`），Vitest 用自己的 `test`。 */
 const LOCAL_MODES = new Set(["development", "test"]);
 
-/** 每個環境都一樣的部分；名稱同時是 Worker 和 D1 的名稱。本機不設 ACCESS_TEAM_DOMAIN，由 `.dev.vars` 提供。 */
 function worker(name: string, d1Id: string, accessTeamDomain?: string) {
   return {
     worker: {
@@ -19,10 +17,6 @@ function worker(name: string, d1Id: string, accessTeamDomain?: string) {
   };
 }
 
-/**
- * `--mode` 決定環境：`kuramai`（正式）、`kuramai-test`（測試）、`development`（本機）。
- * 沒寫 `--mode` 時直接失敗，`cf deploy` 才不會用本機的設定部署到不明的地方。
- */
 export default defineConfig(({ mode }) => {
   if (mode !== undefined && isEnvironmentName(mode)) {
     const env = ENVIRONMENTS[mode];

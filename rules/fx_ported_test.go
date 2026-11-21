@@ -6,13 +6,10 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 舊 TS 換匯成本測試中，前面的檔案沒有移植到的部分。
-
 func refundOf(date string, orig int64) rules.Income {
 	return rules.Income{Date: date, Item: "退稅", SubcategoryID: "salary", PaymentAccountID: "cash-jpy", Amount: orig, Currency: "JPY"}
 }
 
-// foreign-cash.test.ts「台幣換外幣、同幣別外幣帳戶之間的轉帳、台幣帳戶之間的轉帳都沒有匯兌損益」。
 func TestOnlyExchangeBackHasFxGainLoss(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex0", "2027-03-07", 14500, 50000*yen))
 	commit, _ := fxSend(t, l, nil,
@@ -27,7 +24,6 @@ func TestOnlyExchangeBackHasFxGainLoss(t *testing.T) {
 	}
 }
 
-// foreign-cash.test.ts「修改和刪除同幣別的轉帳」：轉帳改成 20,000 日圓；刪掉後原幣和台幣成本都回到轉出的帳戶。
 func TestEditingAndDeletingASameCurrencyTransfer(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex", "2027-05-05", 14500, 50000*yen),
@@ -42,14 +38,12 @@ func TestEditingAndDeletingASameCurrencyTransfer(t *testing.T) {
 	})
 	assertAudit(t, auditOf(t, edited, "move"), map[string][2]string{"amount": {"1000000", "2000000"}})
 
-	// 刪掉轉帳後，日圓都回到現金（JPY），台幣成本也跟著回去。換匯成本依幣別共用，日圓活存之後的付款仍是 290，不是連帶交易。
 	deleted, _ := fxSend(t, l, nil, rules.DeleteTransaction{TxID: "move", SeenVersion: 1})
 	if len(deleted.Rows.Transactions) != 1 || len(deleted.Rows.Postings) != 0 {
 		t.Errorf("刪除只送轉帳的交易列，收到交易 %+v、分錄 %+v", deleted.Rows.Transactions, deleted.Rows.Postings)
 	}
 }
 
-// foreign-cash.test.ts「刪除其中一個帳戶較早的兌換後，另一個帳戶之後的付款也重算」：從 283 改回 290。
 func TestDeletingOneAccountsExchangeRevaluesTheOtherAccount(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex1", "2027-04-01", 14500, 50000*yen),
@@ -64,7 +58,6 @@ func TestDeletingOneAccountsExchangeRevaluesTheOtherAccount(t *testing.T) {
 	assertAudit(t, auditOf(t, commit, "fromB"), map[string][2]string{"homeAmount": {"283", "290"}})
 }
 
-// 外幣收入的台幣金額是交易日的市場匯率的最終值：修改或刪除較早的兌換時，它不是連帶交易。
 func TestForeignIncomeIsNotRevaluedWhenAnEarlierExchangeChanges(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 21_340_000),
 		exchangeInto("ex", "2027-06-01", 14500, 50000*yen),
@@ -86,7 +79,6 @@ func TestForeignIncomeIsNotRevaluedWhenAnEarlierExchangeChanges(t *testing.T) {
 	}
 }
 
-// 補記較早的外幣收入後，它進池，之後的付款成為連帶交易：3000 × 0.2134 = 640，(14500 + 640) ÷ 53000 × 1000 = 286。
 func TestBackfilledForeignIncomeRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
 		exchangeInto("ex", "2027-06-01", 14500, 50000*yen),
@@ -108,7 +100,6 @@ func abs(n int64) int64 {
 	return n
 }
 
-// foreign-deposit.test.ts「剩下的外幣換回台幣後，原幣餘額和台幣成本歸零，差額記成匯兌損益」：日圓活存 2,100 台幣換 10,000 日圓，換回 2,000。
 func TestExchangingBackAYenDepositClearsItsCost(t *testing.T) {
 	back := exchangeBack("2027-10-02", 10000*yen, 2000)
 	back.FromAccountID = "esun-jpy"

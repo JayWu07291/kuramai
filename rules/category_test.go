@@ -7,7 +7,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// settingsInput 是只送出帳戶、主類別、子類別、標籤或品項偏好的修改，設定是 testSettings。
 func settingsInput(changes ...rules.Change) request {
 	return request{s: testSettings(), changes: changes}
 }
@@ -17,7 +16,6 @@ func TestCategoryCannotBeDeleted(t *testing.T) {
 	assertInputError(t, err, rules.CodeArchiveInstead, "主類別不能刪除，不再使用時請改用封存")
 }
 
-// 測試用的主類別和子類別：飲食底下有午餐、晚餐，其他底下有雜項和系統子類別「匯兌損益」，薪水底下有薪資。
 var (
 	catFood       = rules.Category{ID: "food", Kind: rules.KindExpense, Name: "飲食"}
 	catOther      = rules.Category{ID: "other", Kind: rules.KindExpense, Name: "其他"}
@@ -48,7 +46,6 @@ func TestSubcategoriesOfArchivedCategoryAreNotSelectable(t *testing.T) {
 	}
 }
 
-// categoryInput 是只送出 changes 的帳本：主類別和子類別是 allCategories、allSubs。
 func categoryInput(changes ...rules.Change) request {
 	in := settingsInput(changes...)
 	in.s.Categories = allCategories
@@ -76,7 +73,6 @@ func TestCategoryNameMustBeUniqueWithinKind(t *testing.T) {
 }
 
 func TestExpenseAndIncomeCategoriesMayShareAName(t *testing.T) {
-	// 新帳本的支出和收入都有「其他」。
 	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "other-income", Kind: rules.KindIncome, Name: "其他"}}))
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +92,6 @@ func TestNewSubcategoryMustBeInAnExistingCategory(t *testing.T) {
 }
 
 func TestSubcategoryNameMustBeUniqueWithinKind(t *testing.T) {
-	// 記帳頁的圖示格不分主類別，同名就分不出來。
 	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "lunch2", CategoryID: "other", Name: "午餐"}}))
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「午餐」的支出子類別")
 }

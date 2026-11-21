@@ -9,10 +9,6 @@ beforeAll(async () => {
   lunchId = (await bootstrap()).category("午餐").id;
 });
 
-/**
- * 包一層 D1：前 times 次 batch 執行之前先跑 before，模擬 plan 讀完到 batch 寫入之間別的請求搶先寫入。
- * 回傳的 batches 是實際送出的 batch 次數。
- */
 function racingDb(db: D1Database, before: () => Promise<unknown>, times: number) {
   const meter = { batches: 0 };
   const raced = new Proxy(db, {
@@ -41,7 +37,6 @@ async function cashAccountWith(balance: number): Promise<any> {
   return account;
 }
 
-/** 在這個現金帳戶記一筆 amount 元的現金支出。 */
 const spend = (accountId: number, amount: number, date = "2026-10-10") => async () => {
   const res = await postJson(
     "/transactions",
@@ -52,7 +47,6 @@ const spend = (accountId: number, amount: number, date = "2026-10-10") => async 
 
 const input = { date: "2026-10-20", dryRun: false, source: "web" as const };
 
-/** 記一筆實際金額 actualAmount 的盤點，回傳它的 id 和目前版本。 */
 async function counted(accountId: number, actualAmount: number): Promise<{ id: string; version: number }> {
   const { transactionId } = await countCash(env.DB, accountId, { ...input, actualAmount });
   const tx: any = await (await api(`/transactions/${transactionId}`)).json();

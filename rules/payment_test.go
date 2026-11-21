@@ -7,8 +7,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 從 web/src 和 worker/src 的 payment.ts、worker/test/payment.test.ts 移植。
-
 func TestCashAccountAllowsOnlyCash(t *testing.T) {
 	if got := rules.AllowedMethods(true); !slices.Equal(got, []rules.PaymentMethod{rules.MethodCash}) {
 		t.Errorf("現金帳戶允許 %v，要只有現金", got)

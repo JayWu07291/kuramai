@@ -1,5 +1,3 @@
--- 所有帳戶都在 accounts：付款帳戶（asset）、支出小類（expense）、收入小類（income）、equity。
--- 大類是 is_group = 1、parent_id 為空的 expense 列；小類掛在大類底下，最多兩層。
 CREATE TABLE accounts (
   id INTEGER PRIMARY KEY,
   type TEXT NOT NULL CHECK (type IN ('asset', 'income', 'expense', 'equity')),
@@ -17,7 +15,6 @@ CREATE TABLE accounts (
 
 CREATE INDEX accounts_parent ON accounts(parent_id);
 
--- id 由用戶端產生（UUID），作為冪等鍵。date 是交易日（YYYY-MM-DD）。
 CREATE TABLE transactions (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -35,7 +32,6 @@ CREATE TABLE transactions (
 
 CREATE INDEX transactions_date ON transactions(date);
 
--- amount 是整數的台幣元。同一筆交易的分錄加總必須為 0，由 Worker 在寫入前檢查。
 CREATE TABLE postings (
   id INTEGER PRIMARY KEY,
   tx_id TEXT NOT NULL REFERENCES transactions(id),
@@ -50,8 +46,6 @@ CREATE TABLE postings (
 CREATE INDEX postings_tx ON postings(tx_id);
 CREATE INDEX postings_account ON postings(account_id);
 
--- 預設資料 --------------------------------------------------------------
-
 INSERT INTO accounts (type, is_group, name, icon, color, sort_order) VALUES
   ('expense', 1, '飲食', 'utensils', '#f59e0b', 1),
   ('expense', 1, '消費', 'shopping-bag', '#ec4899', 2),
@@ -63,7 +57,6 @@ INSERT INTO accounts (type, is_group, name, icon, color, sort_order) VALUES
   ('expense', 1, '數位', 'smartphone', '#06b6d4', 8),
   ('expense', 1, '其他', 'ellipsis', '#9ca3af', 9);
 
--- 暫定的支出小類：匯入簡單記帳的 CSV 後會重新整理。
 WITH c(grp, name, icon, sort_order) AS (VALUES
   ('飲食', '早餐', 'egg-fried', 1),
   ('飲食', '午餐', 'utensils', 2),
@@ -97,7 +90,6 @@ INSERT INTO accounts (type, parent_id, name, icon, color, sort_order)
 SELECT 'expense', g.id, c.name, c.icon, g.color, c.sort_order
 FROM c JOIN accounts g ON g.is_group = 1 AND g.name = c.grp;
 
--- 系統小類：現金盤點的差額記在這裡，不能刪除。
 INSERT INTO accounts (type, parent_id, is_system, name, icon, color, sort_order)
 SELECT 'expense', id, 1, '未記錄的現金支出', 'wallet', color, 99
 FROM accounts WHERE is_group = 1 AND name = '其他';

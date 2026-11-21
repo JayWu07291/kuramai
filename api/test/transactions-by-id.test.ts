@@ -11,7 +11,6 @@ const DINNER = "4b8e2d61-9c3f-4a7e-b5d1-8f2a6c0e3d97";
 
 const byId = (...ids: string[]) => api(`/transactions-by-id?${ids.map((id) => `id=${encodeURIComponent(id)}`).join("&")}`);
 
-/** 送出範例的午餐（7 → 8），再在同一個送出中刪除午餐、新增晚餐（8 → 9）。 */
 async function lunchDeletedAndDinnerAdded() {
   expect((await postJson("/commit", commitRequest)).status).toBe(200);
   const lunch = commitRequest.rows.transactions[0];

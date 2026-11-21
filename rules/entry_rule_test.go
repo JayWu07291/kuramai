@@ -8,8 +8,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 從 worker/test/entry-rules.test.ts 移植：每種交易可以記和不能記的帳戶、付款方式、幣別組合。
-
 var (
 	twdCashLock = &rules.CurrencyLock{Currency: "TWD", Reason: "付款帳戶是現金，只能記台幣", Fixed: false}
 	jpyCashLock = &rules.CurrencyLock{Currency: "JPY", Reason: "付款帳戶是現金（JPY），幣別固定為 JPY", Fixed: true}
@@ -17,7 +15,6 @@ var (
 	paidHome    = &rules.AmountBox{Currency: "TWD", Decimals: 0}
 )
 
-// incomeLock 是存入帳戶的幣別規則：原因寫「存入帳戶」。
 func incomeLock(l *rules.CurrencyLock, reason string) *rules.CurrencyLock {
 	c := *l
 	c.Reason = reason
@@ -83,7 +80,6 @@ func TestIncomeEntryRuleAllowsTheseCombinations(t *testing.T) {
 	}
 }
 
-// assertInputError 檢查 err 是代碼 code、訊息 message 的 InputError。message 是空字串時不比對訊息。
 func assertInputError(t *testing.T, err error, code rules.ErrorCode, message string) {
 	t.Helper()
 	var ie *rules.InputError

@@ -11,10 +11,6 @@ export type Category = {
   color: string | null;
 };
 
-/**
- * 大類底下的小類。系統小類（例如「未記錄的現金支出」）由系統使用，不出現在記帳頁。
- * uses 是最近 90 天的交易筆數，記帳頁的圖示格依它排序。
- */
 export type GroupedCategory = Category & { isSystem: boolean; uses: number };
 
 export type CategoryGroup = Category & { categories: GroupedCategory[] };
@@ -24,11 +20,9 @@ export type PaymentAccount = {
   name: string;
   icon: string | null;
   currency: string;
-  /** 現金帳戶只能用現金付款；其他付款帳戶是銀行帳戶，只能刷卡、轉帳或電子支付。 */
   isCash: boolean;
 };
 
-/** 記帳頁的預設值：支出用上一筆支出的付款帳戶和付款方式，收入用上一筆收入存入的帳戶。 */
 export type PaymentDefaults = {
   expense: { accountId: number; method: PaymentMethod };
   income: { accountId: number };
@@ -51,7 +45,6 @@ type AccountRow = Category & {
   currency: string;
 };
 
-/** 帳戶樹：支出和收入的大類 → 小類、付款帳戶，加上記帳頁的預設值和標籤。封存的帳戶不列出。 */
 export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
   const [tags, uses, expenseDefault, incomeDefault] = await Promise.all([
     listTags(db),
@@ -94,10 +87,6 @@ export async function loadBootstrap(db: D1Database): Promise<Bootstrap> {
   };
 }
 
-/**
- * 沒有封存的付款帳戶；不存在、不是付款帳戶或已封存時回傳 null。
- * includeArchived 時封存的也算：修改舊交易時，原本就記在封存帳戶上的那邊可以留著。
- */
 export async function findPaymentAccount(
   db: D1Database,
   id: number,
@@ -110,11 +99,6 @@ export async function findPaymentAccount(
   return row && { id: row.id, name: row.name, isCash: row.is_cash === 1, currency: row.currency };
 }
 
-/**
- * 全域上次使用的付款帳戶和付款方式：同種類（支出或收入）最後建立的那一筆交易用的。
- * 看建立時間不看交易日，補記舊交易也算上次使用。還沒有這種交易或那個帳戶已封存時，
- * 用排序第一個付款帳戶。付款方式不合帳戶的規則時，改用帳戶允許的第一個。
- */
 export async function defaultPayment(
   db: D1Database,
   kind: CategoryKind,

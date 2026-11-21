@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createNavigator, type HistoryPort } from "./navigation";
 
-/** 假的瀏覽紀錄：和瀏覽器一樣，push 會丟掉往前的紀錄，back 移到上一筆並觸發 popstate（這裡同步觸發）。 */
 class FakeHistory implements HistoryPort {
   entries: { path: string; state: unknown }[];
   index = 0;
@@ -19,7 +18,6 @@ class FakeHistory implements HistoryPort {
     return this.entries[this.index].path;
   }
 
-  /** 還能往上一頁滑幾次（iOS 從左緣往右滑）。 */
   get backSteps() {
     return this.index;
   }
@@ -122,7 +120,6 @@ describe("App 內的導覽（#70）", () => {
   it("重新整理後（深度記在 history.state）照樣回到上一層", () => {
     open("/").to("/accounts");
 
-    // 重新整理：同一筆紀錄，state 還在，導覽模組重新建立。
     const reloaded = createNavigator(history, () => shown.push(history.path));
     reloaded.back("/");
 

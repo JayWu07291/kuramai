@@ -8,10 +8,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-// 期初餘額和現金盤點的送出範例，接縫 2（api/test/cash-count.test.ts）依序送出：
-//  1. commit-request-opening.json：現金的期初餘額 1,000，開帳日 2026-11-01（帳本版本號 7 → 8）。
-//  2. commit-request-cash-count.json：2026-11-11 盤點現金，錢包 900，差額 100 記成未記錄的現金支出（8 → 9）。
-
 const countExampleID = "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36"
 
 func countExampleSettings() rules.Settings {
@@ -46,7 +42,6 @@ func TestAssembledOpeningMatchesOpeningRequestExample(t *testing.T) {
 	assertMatchesExample(t, commit, "commit-request-opening.json")
 }
 
-// 盤點在套用期初餘額後的記憶體帳本上組裝。
 func TestAssembledCashCountMatchesCashCountRequestExample(t *testing.T) {
 	_, l := sendInput(t, exampleLedger(t, countExampleSettings()), openingExample())
 	commit, _ := sendInput(t, l, cashCountExample())
@@ -55,7 +50,6 @@ func TestAssembledCashCountMatchesCashCountRequestExample(t *testing.T) {
 
 const countCascadeLunchID = "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58"
 
-// cashCountCascadeExample 補記盤點日之前的現金午餐 100：帳上餘額變成 900，盤點成為連帶交易，差額變成 0，沒有分錄。
 func cashCountCascadeExample() rules.AssembleInput {
 	return rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: countCascadeLunchID, Entry: rules.Expense{
@@ -67,7 +61,6 @@ func cashCountCascadeExample() rules.AssembleInput {
 	}
 }
 
-// 第 3 個範例（commit-request-cash-count-cascade.json，9 → 10）在套用前 2 個範例後的記憶體帳本上組裝。
 func TestAssembledCashCountCascadeMatchesCashCountCascadeRequestExample(t *testing.T) {
 	_, l := sendInput(t, exampleLedger(t, countExampleSettings()), openingExample())
 	_, l = sendInput(t, l, cashCountExample())
@@ -75,8 +68,6 @@ func TestAssembledCashCountCascadeMatchesCashCountCascadeRequestExample(t *testi
 	assertMatchesExample(t, commit, "commit-request-cash-count-cascade.json")
 }
 
-// 依付款帳戶讀到的交易（api-examples/account-transactions-200.json）放進記憶體帳本，
-// 讀到的期初餘額和盤點算出的帳上餘額是盤點後的實際金額 900。
 func TestAccountTransactionsExampleGivesTheBookBalance(t *testing.T) {
 	data, err := json.Marshal(readExample(t, "account-transactions-200.json"))
 	if err != nil {

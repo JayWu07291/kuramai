@@ -1,11 +1,3 @@
-// Package auth 是登入套件：用 Cloudflare Access 的 Managed OAuth 登入新 Worker（#231 I 節）。
-//
-// 流程：discovery → dynamic client registration（public client，沒有 client secret）→ 用瀏覽器走授權碼流程，
-// PKCE 只用 S256 → APP 收到回呼網址後換 token。之後的請求帶 `Authorization: Bearer oauth:…`；
-// 收到 401 時用 refresh token 更新 1 次再重送，refresh token 每次都換新的（rotation）。
-//
-// 只用標準函式庫的 net/http，不 import MyGO 或 iPhone 版面：Windows APP 之後用同一份程式。
-// 秘密資料的儲存（iPhone 是 mygo.Secrets）和打開瀏覽器由平台給。
 package auth
 
 import (
@@ -26,44 +18,31 @@ import (
 )
 
 var (
-	// ErrNoSecret 是 Secrets 找不到 key 時回傳的錯誤（可以包起來，用 errors.Is 判斷）。
-	ErrNoSecret = errors.New("auth: secret not found")
-	// ErrLoginRequired 表示沒有登入資料，或 refresh token 被拒：畫面顯示「需要重新登入」。
+	ErrNoSecret      = errors.New("auth: secret not found")
 	ErrLoginRequired = errors.New("auth: login required")
-	// ErrStateMismatch 表示回呼的 state 和送出的不同，或沒有進行中的登入。回呼被拒，不換 token。
 	ErrStateMismatch = errors.New("auth: callback state mismatch")
 )
 
-// Secrets 是秘密資料的儲存。iPhone 用 mygo.Secrets（Keychain）。找不到 key 時回 ErrNoSecret。
 type Secrets interface {
 	Get(key string) ([]byte, error)
 	Set(key string, value []byte) error
 	Delete(key string) error
 }
 
-// Config 是 New 的設定。
 type Config struct {
-	// Resource 是受 Access 保護的新 Worker，例如 https://kuramai-test.example.workers.dev。
-	Resource string
-	// RedirectURI 是回呼網址：「正式」是 kuramai://oauth/callback，「測試」是 kuramai-test://oauth/callback。
+	Resource    string
 	RedirectURI string
-	// ClientName 是註冊 client 時給 Access 的名稱。
-	ClientName string
-	Secrets    Secrets
-	// OpenBrowser 打開系統瀏覽器（iPhone 是 mygo.Shell.OpenExternal）。
+	ClientName  string
+	Secrets     Secrets
 	OpenBrowser func(url string) error
-	// HTTP 送出 Access 和 API 的請求。nil 時用有 30 秒逾時的 client。
-	HTTP *http.Client
+	HTTP        *http.Client
 }
 
-// 存在 Secrets 的 2 個 key。
 const (
 	sessionKey = "auth-session"
-	// pendingKey 存進行中的登入。存在 Secrets 而不是記憶體：使用者在瀏覽器登入時，iOS 可能結束 APP。
 	pendingKey = "auth-pending"
 )
 
-// session 是登入資料。
 type session struct {
 	ClientID     string    `json:"client_id"`
 	RedirectURI  string    `json:"redirect_uri"`
@@ -72,7 +51,6 @@ type session struct {
 	ExpiresAt    time.Time `json:"expires_at,omitzero"`
 }
 
-// pending 是送出授權請求後、等回呼時要記住的值。
 type pending struct {
 	ClientID string `json:"client_id"`
 	Verifier string `json:"verifier"`
@@ -87,18 +65,15 @@ type serverMeta struct {
 	CodeChallengeMethods  []string `json:"code_challenge_methods_supported"`
 }
 
-// Client 管登入資料和帶 token 的請求。可以同時從多個 goroutine 使用。
 type Client struct {
 	cfg  Config
 	http *http.Client
 
-	mu   sync.Mutex
-	meta *serverMeta
-	// refreshMu 讓同時只有 1 個 refresh。
+	mu        sync.Mutex
+	meta      *serverMeta
 	refreshMu sync.Mutex
 }
 
-// New 建立 Client。登入資料從 cfg.Secrets 讀，所以重開 APP 後仍是登入狀態。
 func New(cfg Config) *Client {
 	h := cfg.HTTP
 	if h == nil {
@@ -107,14 +82,11 @@ func New(cfg Config) *Client {
 	return &Client{cfg: cfg, http: h}
 }
 
-// LoggedIn 回報 Secrets 有沒有可用的登入資料（有 refresh token）。
 func (c *Client) LoggedIn() bool {
 	s, err := c.load()
 	return err == nil && s.RefreshToken != ""
 }
 
-// Login 開始登入：需要時註冊 client，記下 PKCE verifier 和 state，再打開瀏覽器。
-// 登入在 HandleCallback 收到回呼後完成。
 func (c *Client) Login(ctx context.Context) error {
 	m, err := c.metadata(ctx)
 	if err != nil {
@@ -153,8 +125,6 @@ func (c *Client) Login(ctx context.Context) error {
 	return c.cfg.OpenBrowser(m.AuthorizationEndpoint + "?" + q.Encode())
 }
 
-// HandleCallback 處理瀏覽器轉回 APP 的回呼網址：檢查 state，再用授權碼和 PKCE verifier 換 token。
-// state 不符或沒有進行中的登入時回 ErrStateMismatch，不換 token。
 func (c *Client) HandleCallback(ctx context.Context, raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -171,7 +141,6 @@ func (c *Client) HandleCallback(ctx context.Context, raw string) error {
 	if q.Get("state") == "" || q.Get("state") != p.State {
 		return ErrStateMismatch
 	}
-	// state 用過 1 次就作廢，同一個回呼不能再用。
 	if err := c.deleteSecret(pendingKey); err != nil {
 		return err
 	}
@@ -196,8 +165,6 @@ func (c *Client) HandleCallback(ctx context.Context, raw string) error {
 	return c.save(t.apply(session{ClientID: p.ClientID, RedirectURI: c.cfg.RedirectURI}))
 }
 
-// Logout 刪除 Secrets 的登入資料和進行中的登入。也請 Access 作廢 refresh token，
-// 但連不到 Access 時仍登出：作廢只是多一層保護，refresh token 會自己過期。
 func (c *Client) Logout(ctx context.Context) error {
 	if s, err := c.load(); err == nil && s.RefreshToken != "" {
 		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -212,7 +179,6 @@ func (c *Client) Logout(ctx context.Context) error {
 	return nil
 }
 
-// revoke 請 Access 作廢 refresh token。失敗時不回報，見 Logout。
 func (c *Client) revoke(ctx context.Context, s session) {
 	m, err := c.metadata(ctx)
 	if err != nil || m.RevocationEndpoint == "" {
@@ -229,8 +195,6 @@ func (c *Client) revoke(ctx context.Context, s session) {
 	}
 }
 
-// HTTPClient 回傳帶 token 的 HTTP client。沒有登入資料時，請求回 ErrLoginRequired（包在 *url.Error 裡）。
-// 不跟著轉址：Access 對沒有 token 的請求可能轉到登入頁。
 func (c *Client) HTTPClient() *http.Client {
 	return &http.Client{
 		Transport:     &transport{c: c},
@@ -253,7 +217,6 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil || res.StatusCode != http.StatusUnauthorized {
 		return res, err
 	}
-	// 401：access token 過期或無效。更新 1 次再重送；重送仍是 401 時照樣回傳，不再更新。
 	if req.Body != nil && req.GetBody == nil {
 		return res, nil
 	}
@@ -266,7 +229,6 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.c.send(req, token)
 }
 
-// send 帶 access token 送出 req 的複本。第 2 次送出時用 GetBody 重新取得內容。
 func (c *Client) send(req *http.Request, token string) (*http.Response, error) {
 	r := req.Clone(req.Context())
 	if req.Body != nil && req.GetBody != nil {
@@ -280,11 +242,6 @@ func (c *Client) send(req *http.Request, token string) (*http.Response, error) {
 	return c.base().RoundTrip(r)
 }
 
-// refresh 用 refresh token 換新的 access token，回傳新的 access token。
-// stale 是收到 401 的 access token：Secrets 裡已經是別的 token 時，表示另一個請求剛更新過，直接用它。
-// 同時只有 1 個更新，讓每次 rotation 都從最新的 refresh token 開始。2026-11-20 在 kuramai-test 實測（#233）：
-// rotation 後舊的 refresh token 仍能 refresh（200），所以拿到新 token 後、存進 Secrets 前當掉也不會登出。
-// 這是 Access 目前的行為，不是保證：程式不依賴它。
 func (c *Client) refresh(ctx context.Context, stale string) (string, error) {
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
@@ -310,7 +267,6 @@ func (c *Client) refresh(ctx context.Context, stale string) (string, error) {
 	})
 	var se *statusError
 	if errors.As(err, &se) && (se.status == http.StatusBadRequest || se.status == http.StatusUnauthorized) {
-		// Access 拒絕這個 refresh token（invalid_grant）：刪掉 token，留下 client_id，下次登入不用再註冊。
 		if err := c.save(session{ClientID: s.ClientID, RedirectURI: s.RedirectURI}); err != nil {
 			return "", err
 		}
@@ -388,7 +344,6 @@ type tokenResponse struct {
 	ExpiresIn    int    `json:"expires_in"`
 }
 
-// apply 把新的 token 放進 s。沒有回新的 refresh token 時沿用舊的。
 func (t tokenResponse) apply(s session) session {
 	s.AccessToken = t.AccessToken
 	if t.RefreshToken != "" {
@@ -398,7 +353,6 @@ func (t tokenResponse) apply(s session) session {
 	return s
 }
 
-// statusError 是 Access 回的非 2xx。
 type statusError struct {
 	status int
 	body   string
@@ -438,7 +392,6 @@ func (c *Client) doJSON(req *http.Request, out any) error {
 	return json.Unmarshal(body, out)
 }
 
-// load 讀登入資料。沒有登入資料時回 ErrLoginRequired。
 func (c *Client) load() (session, error) {
 	var s session
 	err := c.getJSON(sessionKey, &s)
@@ -475,7 +428,6 @@ func randomString(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// trim 截短錯誤訊息裡的回應內容。
 func trim(b []byte) string {
 	s := strings.TrimSpace(string(b))
 	if len(s) > 200 {
@@ -484,7 +436,6 @@ func trim(b []byte) string {
 	return s
 }
 
-// deleteSecret 刪除 key。key 本來就不存在不算錯誤。
 func (c *Client) deleteSecret(key string) error {
 	if err := c.cfg.Secrets.Delete(key); err != nil && !errors.Is(err, ErrNoSecret) {
 		return err

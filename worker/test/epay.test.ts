@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FxSource, setFxSource } from "../src/fx";
 import { api, bootstrap, errorCode, expense, newAccount, postingsOf, postJson, summaryOf, transfer } from "./helpers";
 
-// 市場匯率固定 0.2134；App 顯示的實際台幣金額刻意和它算出的估算金額不同，才分得出用的是哪一個。
 let failing = false;
 const fakeSource: FxSource = async (currency) => {
   if (failing) throw new Error("匯率服務掛了");
@@ -30,7 +29,6 @@ const send = (method: string, id: string, body: unknown) =>
 
 const get = async (id: string): Promise<any> => (await api(`/transactions/${id}`)).json();
 
-/** 從一個新的台幣銀行帳戶用電子支付付 1,000 JPY，App 顯示扣了 220 台幣。 */
 async function payJpy(overrides: Record<string, unknown> = {}) {
   const account = await newAccount();
   const tx = expense({
@@ -201,11 +199,9 @@ describe("修改電子支付付外幣的交易", () => {
 });
 
 describe("從外幣銀行帳戶用電子支付付款", () => {
-  /** 外幣銀行帳戶（外幣存款帳戶，例如日圓活存）。 */
   const jpyBank = async (): Promise<number> => (await newAccount({ isCash: false, currency: "JPY" })).id;
 
   beforeEach(async () => {
-    // 同幣別的外幣帳戶共用換匯成本，先把其他測試留在日圓帳戶上的交易標成刪除。
     await env.DB.prepare(
       `UPDATE transactions SET deleted_at = ?1
        WHERE deleted_at IS NULL AND id IN (

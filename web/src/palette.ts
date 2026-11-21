@@ -1,12 +1,8 @@
-// 配色：預設主題 + 使用者的自訂顏色 + 深淺色模式 → 實際套用的主題變數。
-// 這裡只做計算，不碰 DOM 和 localStorage（那些在 palette-store.ts）。
-// 預設主題的色碼放在 palette-presets.json：程式碼裡不寫死色碼（web/README.md），帳本紙要和 styles.css 一致。
 import presets from "./palette-presets.json";
 
 export type Mode = "light" | "dark" | "system";
 export type Scheme = "light" | "dark";
 
-/** 使用者可以自訂的八種顏色。 */
 export const COLOR_KEYS = [
   "background", "surface", "foreground", "mutedForeground", "border", "accent", "expense", "income",
 ] as const;
@@ -23,7 +19,6 @@ export const COLOR_LABELS: Record<ColorKey, string> = {
   income: "收入",
 };
 
-/** 預設主題的一組顏色，key 是 styles.css 的變數名稱（不含 --）。其他變數由這幾個推出來。 */
 type PresetPalette = Record<
   | "background" | "foreground" | "card" | "secondary" | "muted-foreground" | "primary" | "primary-foreground"
   | "accent" | "border" | "rule" | "expense" | "income" | "overlay",
@@ -32,7 +27,6 @@ type PresetPalette = Record<
 
 export type Preset = { id: string; name: string; light?: PresetPalette; dark: PresetPalette };
 
-/** 第一個是預設值。OLED 純黑只有深色。 */
 export const PRESETS: Preset[] = presets;
 
 export type Overrides = Partial<Record<ColorKey, string>>;
@@ -40,13 +34,11 @@ export type Overrides = Partial<Record<ColorKey, string>>;
 export type ThemeSettings = {
   mode: Mode;
   preset: string;
-  /** 深色和淺色的自訂值分開存，改了深色的背景不影響淺色。 */
   overrides: Record<Scheme, Overrides>;
 };
 
 export const DEFAULT_SETTINGS: ThemeSettings = { mode: "system", preset: PRESETS[0].id, overrides: { light: {}, dark: {} } };
 
-/** 找不到（例如舊版存的主題被拿掉了）時用第一套。 */
 export const presetOf = (id: string) => PRESETS.find((p) => p.id === id) ?? PRESETS[0];
 
 export function schemeOf(settings: ThemeSettings, systemDark: boolean): Scheme {
@@ -54,10 +46,8 @@ export function schemeOf(settings: ThemeSettings, systemDark: boolean): Scheme {
   return settings.mode === "system" ? (systemDark ? "dark" : "light") : settings.mode;
 }
 
-/** 這套主題在這個模式下的顏色；OLED 純黑只有深色。 */
 export const paletteOf = (preset: Preset, scheme: Scheme) => preset[scheme] ?? preset.dark;
 
-/** 預設主題裡，每一種可自訂顏色的值；設定頁拿來顯示和重設。 */
 export function baseColors(presetId: string, scheme: Scheme): Record<ColorKey, string> {
   const p = paletteOf(presetOf(presetId), scheme);
   return {
@@ -72,19 +62,13 @@ export function baseColors(presetId: string, scheme: Scheme): Record<ColorKey, s
   };
 }
 
-/** 跟著別的顏色走的淺色調，用 color-mix 在瀏覽器裡算。 */
 const mix = (color: string, percent: number, other: string) => `color-mix(in oklab, ${color} ${percent}%, ${other})`;
 
-/**
- * 實際套用的主題變數（key 不含 --）和 `<meta name="theme-color">` 的顏色。
- * 沒有自訂時和預設主題完全一樣；自訂了某個顏色，跟著它的淺色調（選中的底、面板、格線）才改用推算的。
- */
 export function resolve(settings: ThemeSettings, systemDark: boolean) {
   const scheme = schemeOf(settings, systemDark);
   const p = paletteOf(presetOf(settings.preset), scheme);
   const o = settings.overrides[scheme];
   const c = { ...baseColors(settings.preset, scheme), ...o };
-  // 面板（Drawer、記帳頁下方）是略深的紙；自訂了表面時，用表面帶一點墨色，白紙小卡放上去才分得出來。
   const panel = o.surface ? mix(c.surface, 90, c.foreground) : p.secondary;
 
   const vars: Record<string, string> = {
@@ -95,13 +79,11 @@ export function resolve(settings: ThemeSettings, systemDark: boolean) {
     popover: c.background,
     "popover-foreground": c.foreground,
     primary: c.accent,
-    // 自訂了強調色時，實心按鈕上的字改用背景色：預設主題裡兩者本來就很接近。
     "primary-foreground": o.accent ? c.background : p["primary-foreground"],
     secondary: panel,
     "secondary-foreground": c.foreground,
     muted: panel,
     "muted-foreground": c.mutedForeground,
-    // 選中狀態的底：強調色淡淡的一層。
     accent: o.accent ? mix(c.accent, 15, c.background) : p.accent,
     "accent-foreground": c.accent,
     destructive: c.expense,
@@ -111,36 +93,27 @@ export function resolve(settings: ThemeSettings, systemDark: boolean) {
     overlay: p.overlay,
     expense: c.expense,
     income: c.income,
-    // 較深的格線：邊框再加一點墨色。
     rule: o.border ? mix(c.border, 75, c.foreground) : p.rule,
   };
   return { scheme, vars, themeColor: c.background };
 }
 
-/** index.html 裡在第一個畫面之前套用配色的 script 讀的 key。 */
 export const BOOT_KEY = "ledger.paletteBoot";
 
-/**
- * 存給 index.html 的 script 用的快照：系統是淺色和深色時各自套用的結果都先算好，
- * 它只要看系統設定挑一組套上，不用知道預設主題、自訂值和模式。
- */
 export function bootSnapshot(settings: ThemeSettings) {
   return { systemLight: resolve(settings, false), systemDark: resolve(settings, true) };
 }
 
-/** 設定一個自訂顏色；value 是 null 時重設回預設主題的值。不改動傳進來的設定。 */
 export function withOverride(settings: ThemeSettings, scheme: Scheme, key: ColorKey, value: string | null): ThemeSettings {
   const { [key]: _, ...rest } = settings.overrides[scheme];
   const next = value === null ? rest : { ...rest, [key]: value };
   return { ...settings, overrides: { ...settings.overrides, [scheme]: next } };
 }
 
-/** 把深色和淺色的自訂顏色全部重設。 */
 export function withoutOverrides(settings: ThemeSettings): ThemeSettings {
   return { ...settings, overrides: { light: {}, dark: {} } };
 }
 
-/** `#rgb`、`#rrggbb`（可以不加 #）轉成小寫的 `#rrggbb`；不是色碼就回 null。 */
 export function normalizeHex(input: string): string | null {
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(input.trim());
   if (!m) return null;
@@ -148,7 +121,6 @@ export function normalizeHex(input: string): string | null {
   return `#${hex.toLowerCase()}`;
 }
 
-/** 讀 localStorage 裡存的設定；壞掉或不認得的部分一律用預設值。 */
 export function parseSettings(raw: string | null): ThemeSettings {
   let data: unknown;
   try {

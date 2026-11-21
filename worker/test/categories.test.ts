@@ -11,7 +11,6 @@ const patch = (id: number, body: unknown) =>
 
 const remove = (id: number) => api(`/accounts/${id}`, { method: "DELETE" });
 
-/** 每個測試用自己新增的小類，名稱不會和其他測試撞到。 */
 async function newCategory(group = "飲食", overrides: Record<string, unknown> = {}): Promise<any> {
   const res = await postJson("/accounts", {
     type: "expense",
@@ -25,7 +24,6 @@ async function newCategory(group = "飲食", overrides: Record<string, unknown> 
   return res.json();
 }
 
-/** 記帳頁的圖示格：bootstrap 裡某個大類底下的小類。 */
 async function gridOf(group: string): Promise<any[]> {
   const body: any = await (await api("/bootstrap")).json();
   return body.expenseGroups.find((g: any) => g.name === group).categories;
@@ -112,7 +110,6 @@ describe("PATCH /api/accounts/:id（小類）", () => {
   it("新增的小類排在系統小類之前，系統小類一直排在最後", async () => {
     const created = await newCategory("其他");
 
-    // 其他底下有「匯兌損益」和「未記錄的現金支出」兩個系統小類。
     const grid = await gridOf("其他");
     const firstSystem = grid.findIndex((c: any) => c.isSystem);
     expect(grid.slice(firstSystem).every((c: any) => c.isSystem)).toBe(true);

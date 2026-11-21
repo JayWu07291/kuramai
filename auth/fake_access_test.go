@@ -15,32 +15,21 @@ import (
 	"github.com/JayWu07291/kuramai/auth"
 )
 
-// fakeAccess 是假的 Cloudflare Access：Managed OAuth 的 discovery、registration、authorize、token、revoke，
-// 加上 1 個受保護的 API（/api/ping）。行為照 #135 在真的 Access 上看到的：public client 必須帶 PKCE，
-// 授權碼交換和 refresh 都回新的 refresh token（rotation），無效的 access token 回 401。
 type fakeAccess struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu sync.Mutex
-	// methods 是 discovery 回報的 PKCE 方法。
-	methods []string
-	// clients 是 client_id → redirect_uri。
-	clients map[string]string
-	// codes 是授權碼 → 換 token 需要的值。
-	codes map[string]grant
-	// access 是有效的 access token；refresh 是有效的 refresh token → client_id。
-	access  map[string]bool
-	refresh map[string]string
-	// refreshFails 讓 refresh 一律回 400 invalid_grant（refresh token 過期）。
-	refreshFails bool
-	// keepOldRefresh 讓 rotation 後舊的 refresh token 仍有效。
-	keepOldRefresh bool
-	// registrations、refreshes、tokenRequests 記下呼叫次數。
+	mu                       sync.Mutex
+	methods                  []string
+	clients                  map[string]string
+	codes                    map[string]grant
+	access                   map[string]bool
+	refresh                  map[string]string
+	refreshFails             bool
+	keepOldRefresh           bool
 	registrations, refreshes int
-	// apiAuth 是 /api/ping 收到的每個 Authorization header。
-	apiAuth []string
-	n       int
+	apiAuth                  []string
+	n                        int
 }
 
 type grant struct {
@@ -106,7 +95,6 @@ func (f *fakeAccess) register(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"client_id": id, "redirect_uris": body.RedirectURIs})
 }
 
-// authorize 當作使用者已在瀏覽器登入：直接 302 回 redirect_uri，帶授權碼和原本的 state。
 func (f *fakeAccess) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f.mu.Lock()
@@ -143,7 +131,6 @@ func (f *fakeAccess) token(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": "invalid_grant"})
 			return
 		}
-		// 假的 Access 只接受 S256：verifier 的 SHA-256 必須等於 challenge。
 		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 		if g.method != "S256" || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
 			writeJSON(w, 400, map[string]string{"error": "invalid_grant", "error_description": "PKCE verification failed"})
@@ -167,7 +154,6 @@ func (f *fakeAccess) token(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// issue 發新的 access token 和新的 refresh token。呼叫時已持有 f.mu。
 func (f *fakeAccess) issue(w http.ResponseWriter, clientID string) {
 	a, rt := f.next("access"), f.next("refresh")
 	f.access[a] = true
@@ -196,7 +182,6 @@ func (f *fakeAccess) ping(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"ok": "pong"})
 }
 
-// expireAccess 讓目前全部的 access token 失效，像 10 分鐘過後。
 func (f *fakeAccess) expireAccess() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -215,7 +200,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// memSecrets 是記憶體中的 auth.Secrets。同一個 memSecrets 給 2 個 auth.Client，就像關掉 APP 再打開。
 type memSecrets struct{ m map[string][]byte }
 
 func newSecrets() *memSecrets { return &memSecrets{m: map[string][]byte{}} }
@@ -241,7 +225,6 @@ func (s *memSecrets) Delete(key string) error {
 	return nil
 }
 
-// browser 是假的瀏覽器：記下打開的網址。visit 照著網址走到 Access，回傳 Access 轉回 APP 的回呼網址。
 type browser struct {
 	t      *testing.T
 	opened []string
@@ -296,7 +279,6 @@ func ping(t *testing.T, c *auth.Client, f *fakeAccess) (int, error) {
 	return res.StatusCode, nil
 }
 
-// loggedIn 走完整個登入流程，回傳已登入的 Client。
 func loggedIn(t *testing.T, f *fakeAccess, s auth.Secrets) *auth.Client {
 	t.Helper()
 	b := &browser{t: t}
@@ -310,7 +292,6 @@ func loggedIn(t *testing.T, f *fakeAccess, s auth.Secrets) *auth.Client {
 	return c
 }
 
-// rejectAll 讓 /api/ping 一律回 401，其他路徑照常。
 func rejectAll(f *fakeAccess) http.Handler {
 	next := f.srv.Config.Handler
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -325,7 +306,6 @@ func rejectAll(f *fakeAccess) http.Handler {
 	})
 }
 
-// tokenDown 讓 token endpoint 回 503，像 Access 暫時故障。refresh 仍算 1 次。
 func tokenDown(f *fakeAccess) http.Handler {
 	next := f.srv.Config.Handler
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

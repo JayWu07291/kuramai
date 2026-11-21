@@ -3,7 +3,11 @@
 Which tool drives which Worker, how each one deploys, how to roll back, and what the local Cloudflare tools can do. Decisions come from #125, #146 and #148.
 
 - **New Worker**: the thin Worker from the Go migration. It uses `cf` from day one.
-- **Old Worker**: the current `ledger` Worker in `worker/`. It stays on Wrangler, together with `scripts/dev-api.ts` and `scripts/deploy-wizard.sh`, until the cutover (改版上線) deletes them.
+- **Old Worker**: the current `ledger` Worker in `worker/`. It stays on Wrangler, together with `scripts/dev-api.ts` and `scripts/deploy-wizard.sh`, until the cutover (改版上線) deletes them. Its production secrets `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_AUD` (the Access application's Application Audience (AUD) Tag) and `ACCESS_ALLOWED_EMAILS` are set with `wrangler secret put <name>`; without any one of them the API refuses every request. The deploy steps (D1, Access, secrets, acceptance) are all in `bash scripts/deploy-wizard.sh` (#17), run with Git Bash from the repo root:
+  - The `/wizard` skill generated it. The functions from the top through `finish` are the wizard library: do not hand-edit them.
+  - Ctrl-C is safe. A rerun reuses the values saved in `.deploy.vars` (git-ignored) and skips the steps already done.
+  - In WSL (for example `bash` typed in PowerShell), `npx` is the Windows one and `node` is `node.exe`, so the script uses the `node` in `npx`'s folder.
+  - It creates the D1 with `--update-config=false`: otherwise Wrangler adds a second binding, reorders `wrangler.jsonc`, and the `DB` binding still has no `id`. The script writes `database_id` into the `DB` binding itself.
 
 ## New Worker on `cf`
 
@@ -63,7 +67,8 @@ Facts behind these steps (checked 2026-11-11, `cf` 1.0.0-beta.28):
 - `cf d1 query --local` has no local equivalent ("The local explorer API does not implement POST /d1/database/…/query"). Write local data through a migrations directory instead.
 - `workerd.exe` runs on this machine (Smart App Control is off).
 - On Windows, stopping `cf dev` (with `timeout`, or by stopping the agent's background task) stops only `pnpm`: the `cf`, `cf-wrangler.js` and `workerd.exe` processes keep running. The port stays taken, the next start moves to 8788, and `api/.wrangler/state` stays locked. Find them with `Get-CimInstance Win32_Process` (command line contains `cf\bin\cf" dev`) and ask the user before killing the tree. A clean way to stop it: run `pnpm api:dev` in a terminal that can receive keystrokes, and send `x` to end it; the port is free afterwards (#167).
-- `cf` is pinned to an exact version in `package.json`; Dependabot opens the upgrade PRs.
+- `cf` is pinned to an exact version in `package.json`; Dependabot opens the upgrade PRs. Its upgrades often bring a new `workerd`, which must be added to `allowBuilds` in `pnpm-workspace.yaml` (ADR-0021).
+- `api/` is its own pnpm workspace package: `cf dev` looks for the dev server only in the current directory's `package.json`.
 - Node: local machines run Node 26. `engines` sets only the floor `>=24.22.0`, so Workers Builds' default Node 24 still works. Raise the floor before 2028-04, or when Workers Builds changes its default.
 
 ### Still on Wrangler

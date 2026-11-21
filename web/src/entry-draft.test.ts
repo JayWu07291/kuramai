@@ -4,8 +4,6 @@ import { type Draft, type DraftAction, reduceDraft, startEditing, startNew, subm
 import { expenseTransaction } from "./test-fixtures";
 import { type FxEntry, revalue } from "../../worker/src/fx-cost";
 
-// 記帳草稿：從起點（網址或編輯中的交易）開始，經過動作，檢查畫面的決策、能不能存、要送出的交易和預覽。
-
 const accounts = [
   { id: 1, name: "現金", icon: null, currency: "TWD", isCash: true },
   { id: 2, name: "郵局", icon: null, currency: "TWD", isCash: false },
@@ -30,7 +28,6 @@ const DAY = "2026-10-20";
 const NOW = "2026-10-20T04:00:00.000Z";
 const meta = { id: "new-id", source: "mobile" as const, now: NOW };
 
-/** 依序套用動作；"123" 這種字串是依序按計算機鍵。 */
 function act(draft: Draft, ...actions: (DraftAction | string)[]): Draft {
   return actions.reduce<Draft>((d, a) => {
     if (typeof a !== "string") return reduceDraft(d, a);
@@ -125,7 +122,6 @@ describe("台幣支出", () => {
       "60",
       { type: "item", item: " 便當 " },
       { type: "note", note: " 和朋友 " },
-      // 連按兩次前一天。
       { type: "shiftDate", days: -1 },
       { type: "shiftDate", days: -1 },
       { type: "tagCreated", tag: { id: 9, name: "非必要" } },
@@ -188,7 +184,6 @@ describe("台幣銀行帳戶刷卡付 JPY", () => {
     const home = act(fresh(), { type: "pickItem", suggestion });
     expect(viewOf(home)).toMatchObject({ amounts: { value: "250", caption: "上次金額", empty: true }, canSave: true });
     expect(created(home).body).toMatchObject({ item: "拉麵", amount: 250, paymentMethod: "transfer" });
-    // 換成外幣、換小類或自己改品項時，上次金額就不算數。
     expect(viewOf(act(home, jpy)).canSave).toBe(false);
     expect(viewOf(act(home, { type: "category", categoryId: 11 })).canSave).toBe(false);
     expect(viewOf(act(home, { type: "item", item: "拉麵飯" })).canSave).toBe(false);
@@ -223,7 +218,6 @@ describe("從 JPY 帳戶付款", () => {
   });
 
   it("原幣餘額剛好用完：預覽的台幣金額和存檔後伺服器重算的一樣", () => {
-    // 換 3 次日圓、付 2 次，最後一筆把剩下的日圓剛好用完：不乘匯率，直接扣掉剩下的台幣成本。
     const entry = (txId: string, date: string, orig: number, fixed: number | null): FxEntry => ({
       txId, date, createdAt: `${date}T00:00:00Z`, opening: false, orig, fixed,
     });
@@ -466,7 +460,6 @@ describe("切換分頁", () => {
 
     const back = act(paid, { type: "kind", kind: "income" }, { type: "kind", kind: "expense" }, { type: "method", method: "epay" });
     expect(viewOf(back)).toMatchObject({ canSave: false, amounts: { boxes: [{ active: true }, { active: false, empty: true }] } });
-    // 計算機又輸入第一個金額框；台幣重新輸入後送出的是新的台幣金額，不是原本的 220。
     expect(viewOf(act(back, "5")).amounts).toMatchObject({ boxes: [{ value: "10,005" }, { value: "0" }] });
     expect(submissionOf(back, meta)).toBeNull();
     const { body, preview } = created(act(back, toSide, "2200"));

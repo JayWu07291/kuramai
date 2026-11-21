@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-// 登入過期時的重新登入（access-login.ts）靠兩件事，本機開發不經過 Access，壞了也看不出來（#53）。
 const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.ts"], {
   query: "?raw",
   import: "default",

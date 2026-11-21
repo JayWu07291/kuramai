@@ -7,15 +7,12 @@ import { api, errorCode, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 import { expectSummaryIsSumOfPostings, summaryOf } from "./summary";
 
-// 月彙總由 Worker 在送出的 batch 從分錄加總（ADR-0010）：每次送出後，受影響的月份等於該月分錄的加總。
-
 beforeEach(() => resetLedger(commitRequest.ledgerVersion));
 
 const LUNCH = commitRequest.targets[0].txId;
 const lunch = commitRequest.rows.transactions[0];
 const EDITED_AT = "2026-11-12T08:00:00Z";
 
-/** 帳本版本號 8 時修改或刪除送出範例的午餐。 */
 const sendLunch = (row: Partial<typeof lunch>, postings = commitRequest.rows.postings) =>
   postJson("/commit", {
     commitId: crypto.randomUUID(),
@@ -63,7 +60,6 @@ describe("月彙總等於分錄的加總", () => {
   it("連帶交易：它的交易日所在的月份也重算，外幣帳戶的格有原幣金額", async () => {
     await resetLedger(fxRequest.ledgerVersion);
     await ok(postJson("/commit", fxRequest));
-    // 補記的兌換在 10 月，連帶交易（拉麵）在 11 月：11 月沒有目標交易，仍要重算。
     const cascade = structuredClone(fxCascadeRequest);
     cascade.rows.transactions[0].date = "2026-10-10";
     await ok(postJson("/commit", cascade));

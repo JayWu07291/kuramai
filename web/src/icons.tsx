@@ -11,8 +11,6 @@ import {
 } from "@remixicon/react";
 import type { CategoryIconCode } from "../../worker/src/category-style";
 
-// 帳戶的 icon 欄位存的是 Ledger 自己的圖示代號（沿用最早 Lucide 的命名），在這裡對應到 Remix Icon。
-// 只匯入用得到的圖示，避免把整個圖示庫打包進來。分類管理能選的代號都要在這裡（型別會檢查）。
 const ICONS: Record<CategoryIconCode, RemixiconComponentType> = {
   "app-window": RiWindowLine, award: RiAwardLine, beer: RiBeerLine, bike: RiBikeLine, "book-open": RiBookOpenLine,
   briefcase: RiBriefcaseLine, "building-2": RiBuildingLine, bus: RiBusLine, cake: RiCake3Line, car: RiCarLine,
@@ -30,13 +28,11 @@ const ICONS: Record<CategoryIconCode, RemixiconComponentType> = {
   utensils: RiRestaurantLine, wallet: RiWallet3Line, zap: RiFlashlightLine,
 };
 
-/** 圖示代號對應的 Remix 圖示；找不到時是圓圈。 */
 export const iconOf = (icon: string | null): RemixiconComponentType =>
   (icon && ICONS[icon as CategoryIconCode]) || RiCheckboxBlankCircleLine;
 
 type Props = { icon: string | null; color: string | null };
 
-// 小類顏色是 API 帶來的資料，用 inline style 蓋過主題的預設底色。
 export function CategoryIcon({ icon, color }: Props) {
   const Icon = iconOf(icon);
   return (
@@ -49,10 +45,6 @@ export function CategoryIcon({ icon, color }: Props) {
   );
 }
 
-/**
- * 轉帳的圖示：和小類圖示一樣大，用次要色，和支出、收入的彩色圖示分得出來。
- * 底色預設是米色（放在白紙卡片上）；放在米色面板上時改用 bg-card。
- */
 export function TransferIcon({ className = "bg-secondary" }: { className?: string }) {
   return (
     <span className={`grid size-10 flex-none place-items-center rounded-full text-muted-foreground ${className}`}>
