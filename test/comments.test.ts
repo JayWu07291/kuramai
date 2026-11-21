@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentsIn, compare, countFiles, deleteComments, lowered } from "../scripts/comments.ts";
+import { baselineFrom, commentsIn, compare, deleteComments, formatBaseline, lowered, scanFiles } from "../scripts/comments.ts";
 
 const strip = (path: string, source: string) => deleteComments(source, commentsIn(path, source));
 
@@ -64,6 +64,17 @@ describe("刪除註解", () => {
     );
   });
 
+  it("JSX 以外的大括號留著", () => {
+    expect(strip("a.ts", "if (a) { /* x */ }\nfoo();\n")).toBe("if (a) { }\nfoo();\n");
+    expect(strip("a.tsx", "const o = { /* x */ };\nconst b = <i>{/* y */}</i>;\n")).toBe("const o = { };\nconst b = <i></i>;\n");
+    expect(strip("a.css", ".empty { /* x */ }\n.b { color: red; }\n")).toBe(".empty { }\n.b { color: red; }\n");
+    expect(strip("a.go", "package a\n\nfunc f() { /* x */ }\n")).toBe("package a\n\nfunc f() { }\n");
+  });
+
+  it("2 個字中間的註解刪掉後留 1 個空白，字不會連在一起", () => {
+    expect(strip("a.ts", "const a/* x */= 1;\nlet/* y */b = 2;\n")).toBe("const a= 1;\nlet b = 2;\n");
+  });
+
   it("刪掉後不留連續的空行，檔案開頭也不留空行", () => {
     expect(strip("a.ts", "// 檔頭\n\nimport a from 'a';\n\n// 區段\n\nconst b = a;\n")).toBe("import a from 'a';\n\nconst b = a;\n");
   });
@@ -74,26 +85,51 @@ describe("刪除註解", () => {
 });
 
 describe("棘輪", () => {
-  it("每個檔案的註解行數不能超過 baseline，新檔案的 baseline 是 0", () => {
-    const { grew, shrank } = compare({ "a.ts": 3 }, { "a.ts": 4, "b.ts": 1 });
-    expect(grew).toEqual(["a.ts: 3 → 4", "b.ts: 0 → 1"]);
-    expect(shrank).toEqual([]);
+  const scan = (files: Record<string, string>) => scanFiles(Object.keys(files), (f) => files[f]);
+  const texts = (found: Record<string, { text: string }[]>) =>
+    Object.fromEntries(Object.entries(found).map(([file, comments]) => [file, comments.map((c) => c.text)]));
+  const before = baselineFrom(scan({ "a.ts": "// 甲\nconst a = 1; // 乙\n", "b.ts": "// 丙\n" }));
+
+  it("baseline 裡的註解照常通過，換位置和縮排不算新的註解", () => {
+    const { added, removed } = compare(before, scan({ "a.ts": "const a = 1; // 乙\n\n    // 甲\n", "b.ts": "// 丙\n" }));
+    expect(added).toEqual({});
+    expect(removed).toEqual({});
+  });
+
+  it("新的註解不能加進來，即使同時刪掉 1 則舊的", () => {
+    const { added } = compare(before, scan({ "a.ts": "// 甲\nconst a = 1; // 新的\n", "b.ts": "// 丙\n", "c.ts": "// 新檔案\n" }));
+    expect(texts(added)).toEqual({ "a.ts": ["// 新的"], "c.ts": ["// 新檔案"] });
+  });
+
+  it("改寫舊的註解也算新的註解", () => {
+    const { added } = compare(before, scan({ "a.ts": "// 甲改\nconst a = 1; // 乙\n", "b.ts": "// 丙\n" }));
+    expect(texts(added)).toEqual({ "a.ts": ["// 甲改"] });
   });
 
   it("註解變少時要降低 baseline", () => {
-    expect(compare({ "a.ts": 3, "b.ts": 2 }, { "a.ts": 1 }).shrank).toEqual(["a.ts: 3 → 1", "b.ts: 2 → 0"]);
+    expect(compare(before, scan({ "a.ts": "// 甲\n" })).removed).toEqual({ "a.ts": 1, "b.ts": 1 });
   });
 
-  it("更新只會降低 baseline，不會加進新檔案或調高", () => {
-    expect(lowered({ "b.ts": 2, "a.ts": 3, "c.ts": 1 }, { "a.ts": 5, "b.ts": 1, "d.ts": 4 })).toEqual({ "a.ts": 3, "b.ts": 1 });
+  it("更新只會移除 baseline 的註解，不會加進新的", () => {
+    const next = lowered(before, scan({ "a.ts": "// 甲\n// 新的\n", "c.ts": "// 新檔案\n" }));
+    expect(next).toEqual(baselineFrom(scan({ "a.ts": "// 甲\n" })));
   });
 
-  it("算的是註解的行數，檔案不存在時略過", () => {
-    const files: Record<string, string> = { "a.ts": "/**\n * x\n */\nconst a = 1; // y\n" };
+  it("同樣的註解出現 2 次時，baseline 也記 2 次", () => {
+    const twice = baselineFrom(scan({ "a.ts": "// 甲\n// 甲\n" }));
+    expect(compare(twice, scan({ "a.ts": "// 甲\n// 甲\n// 甲\n" })).added["a.ts"]).toHaveLength(1);
+    expect(lowered(twice, scan({ "a.ts": "// 甲\n" }))["a.ts"]).toHaveLength(1);
+  });
+
+  it("檔案不存在時略過", () => {
     const read = (f: string) => {
-      if (f in files) return files[f];
+      if (f === "a.ts") return "// 甲\n";
       throw Object.assign(new Error("missing"), { code: "ENOENT" });
     };
-    expect(countFiles(["a.ts", "gone.ts"], read)).toEqual({ "a.ts": 4 });
+    expect(Object.keys(scanFiles(["a.ts", "gone.ts"], read))).toEqual(["a.ts"]);
+  });
+
+  it("baseline 一個檔案一行", () => {
+    expect(formatBaseline({ "a.ts": ["x", "y"], "b.ts": ["z"] })).toBe('{\n  "a.ts": ["x","y"],\n  "b.ts": ["z"]\n}\n');
   });
 });

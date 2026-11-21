@@ -35,7 +35,7 @@ function golangciLint() {
 
 const steps: [string, () => void][] = [
   ["tsc", () => run("pnpm", ["typecheck"])],
-  ["註解", () => run(process.execPath, ["scripts/comments.ts"])],
+  ["comments", () => run(process.execPath, ["scripts/comments.ts"])],
   ["Vitest", () => run("pnpm", ["test"])],
   ["gofmt", gofmt],
   ["golangci-lint", golangciLint],

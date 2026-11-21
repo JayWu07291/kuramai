@@ -84,6 +84,8 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 - Find a command with `cf cli search "<what you want to do>"` (its own advice) rather than walking `--help` level by level.
 - `cf d1 list` names the ID field `uuid`, and its `num_tables` is always `0`. For a database's real table count use `cf d1 get <ID>`. `cf d1 info` does not exist.
 - `cf d1 migrations list` and `cf d1 migrations apply` work against the remote database after `cf auth login`, with no 7403 error (#167 applied 3 migrations to `kuramai-test`). The 7403 belongs to Wrangler's OAuth token, which has no D1 permission. Outside a terminal, `apply` answers its own confirmation prompt with yes.
+- `cf` can exit 0 on an API error. A script that needs to know whether a call worked reads its output (#251).
+- `cf d1 query` prints `[{ results, success, meta }]`, one entry per statement (checked against `kuramai-test` on 2026-11-12).
 - An API token cannot be limited to one D1 database: `D1 Read`, `D1 Write` and `D1 Metadata Read` have only the account scope (`cf user tokens permission-groups list`). Protection between the two databases rests on the hook below.
 
 ## Deploying
@@ -93,6 +95,7 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 - It is disconnected from Workers Builds (the Git connection is cut in the dashboard, #170). Merging to `main` builds and deploys nothing.
 - To ship a change, ask the user, then deploy by hand from a clean, up-to-date `main`: `git switch main && git pull --prune`, `git status` clean, then `pnpm exec wrangler deploy` (its `build.command` builds `web/dist` first). Any other checkout ships whatever it holds: on 2026-10-26 a deploy from `fix/109` put unreviewed changes in production.
 - Local Wrangler cannot apply remote D1 migrations: `wrangler d1 migrations apply --remote` returns 7403 (the Wrangler OAuth token has no D1 permission). A new migration for the old Worker needs the user's own environment.
+- `wrangler.jsonc` has exactly one D1 binding, `DB`, with its `database_id` (`test/wrangler-config.test.ts`). When `wrangler d1 create` offers to edit the config, answer no: a yes adds a second, remote binding (#17). Without an ID the deploy reuses the last binding, and the remote binding sends local tests to the production database, where Access blocks them.
 - After deploying a change to sign-in, the service worker, or the API client, run the checks in `production-checks.md`.
 
 ### New Worker

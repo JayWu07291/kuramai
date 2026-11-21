@@ -6,14 +6,14 @@ disable-model-invocation: true
 
 # Delete comments
 
-The codebase carries no comments (`CODING_STANDARDS.md`). `scripts/comment-baseline.json` holds each file's remaining comment lines, and `pnpm check` fails when a file grows past it. Each run deletes one **batch**: every comment in one area, classified one by one. Follow `docs/agents/workflow.md` for the branch, commits, review and PR.
+The codebase carries no comments (`CODING_STANDARDS.md`). `scripts/comment-baseline.json` holds a hash of each remaining comment, and `pnpm check` fails on any comment outside it. Each run deletes one **batch**: every comment in one area, classified one by one. Follow `docs/agents/workflow.md` for the branch, commits, review and PR.
 
 ## 1. Pick the batch
 
 The user may name the area. Otherwise sum the baseline by top-level directory and take the smallest area left, or one subdirectory of a large area (`rules/`, `web/src/`, `worker/src/`), so the batch stays under about 150 comments:
 
 ```sh
-node -e 'const b=require("./scripts/comment-baseline.json");const s={};for(const[f,n]of Object.entries(b)){const k=f.split("/").slice(0,2).join("/");s[k]=(s[k]||0)+n}console.log(s)'
+node -e 'const b=require("./scripts/comment-baseline.json");const s={};for(const[f,n]of Object.entries(b)){const k=f.split("/").slice(0,2).join("/");s[k]=(s[k]||0)+n.length}console.log(s)'
 ```
 
 List the batch's comments with `node scripts/comments.ts --list <path>...`.
@@ -45,14 +45,14 @@ Done when: every decision row names its ADR and every excuse row names its issue
 
 ## 4. Delete and lower the ratchet
 
-1. `node scripts/comments.ts --delete <path>...` deletes every comment in the batch and keeps directives (`//go:embed`, `//go:build`, `//nolint`, `// @ts-expect-error`).
+1. `node scripts/comments.ts --delete <path>...` deletes every comment in the batch. It keeps the directives in `DIRECTIVES` (`scripts/comments.ts`); a new kind of directive goes into that list first.
 2. Run `gofmt -w` on changed Go files.
 3. Read the diff. Fix what the delete left behind: an empty `catch {}` block on several lines, a blank line before `}`, an empty JSX `{}`.
-4. `node scripts/comments.ts --update` lowers the baseline. It never raises a file or adds one.
+4. `node scripts/comments.ts --update` removes the deleted comments from the baseline. It never adds one.
 5. `pnpm check` is green.
 
 Done when: `node scripts/comments.ts --list <path>...` prints nothing and `pnpm check` passes.
 
 ## 5. Report
 
-The PR body (`pr` skill) has the classification table, the count per kind, the new ADRs and issues, and the comment lines left in the baseline. Put the PR number into the new issues' 背景 line.
+The PR body (`pr` skill) has the classification table, the count per kind, the new ADRs and issues, the comments left in the baseline, and the lines deleted. Put the PR number into the new issues' 背景 line.
