@@ -1,9 +1,5 @@
 package main
 
-// iPhone 版面：每個畫面的 MyGO 元件排列。只讀畫面狀態（a.state），操作交給 actions.go。
-// 外觀照 DESIGN.md 的開發期規則：MyGO 預設主題，不覆寫值；顏色和尺寸只從 c.Theme() 取；
-// 圖示是 Remix Icon 的線條版 SVG。分頁列自己畫：iOS 的 UITabBar 是液態玻璃（DESIGN.md 不要的樣式）。
-
 import (
 	_ "embed"
 
@@ -41,7 +37,6 @@ func (a *app) view(c *ui.Context) {
 	})
 }
 
-// loginView 是第一次打開、登出後和「需要重新登入」時的畫面。
 func (a *app) loginView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
@@ -64,7 +59,6 @@ func (a *app) loginView(c *ui.Context) {
 	})
 }
 
-// accountsView 是帳戶頁：每個付款帳戶和餘額，外幣帳戶加原幣餘額。只能看。
 func (a *app) accountsView(c *ui.Context) {
 	t := c.Theme()
 	p := a.state.Accounts
@@ -111,7 +105,6 @@ func accountRows(c *ui.Context, rows []screen.AccountRow) {
 	}
 }
 
-// settingsView 是設定頁：APP 的版本、build 號、連的 Worker，和「登出」。
 func (a *app) settingsView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Fill().Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
@@ -126,7 +119,6 @@ func (a *app) settingsView(c *ui.Context) {
 	})
 }
 
-// tabBar 是底部的分頁列。選中的分頁用 Accent 色。
 func (a *app) tabBar(c *ui.Context) {
 	t := c.Theme()
 	tab := func(c *ui.Context, which screen.Tab, label string, icon *ui.SVG) {

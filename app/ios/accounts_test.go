@@ -12,8 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// fakeWorker 是假的新 Worker，只回 api-examples/ 的檔案（docs/agents/testing.md 的接縫 3）。
-// balances-200.json 的 cash-jpy 是 commit-request-fx.json 建立的帳戶，所以付款帳戶的清單加上它。
 func fakeWorker(t *testing.T) *httptest.Server {
 	t.Helper()
 	var accounts struct {
@@ -58,7 +56,6 @@ func readExample(t *testing.T, name string, v any) {
 	}
 }
 
-// readyApp 是已登入、讀過帳戶頁的 APP。
 func readyApp(t *testing.T, worker string) *app {
 	t.Helper()
 	a := &app{state: screen.New(true)}
@@ -80,7 +77,6 @@ func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 func TestHomeCurrencyAccountShowsOnlyItsBalance(t *testing.T) {
 	a := readyApp(t, fakeWorker(t).URL)
 	tt := ui.NewTester(a.view, 402, 874)
-	// 玉山是台幣帳戶，餘額 -14,500；台新沒有分錄，餘額是 0。
 	for _, want := range []string{"玉山", "TWD -14,500", "台新", "TWD 0"} {
 		if !tt.HasText(want) {
 			t.Errorf("沒有 %q：texts %q", want, tt.Texts())
@@ -135,7 +131,6 @@ func TestAccountsReadThatEndsAfterLogoutKeepsTheLoginScreen(t *testing.T) {
 	a.state.AccountsLoading()
 	a.state.AuthStarted()
 	a.state.LogoutFinished(nil)
-	// 登出前送出的讀取在登出後才失敗：Worker 收到的已經是沒有 token 的請求。
 	a.state.AccountsRead(screen.Accounts{}, auth.ErrLoginRequired)
 
 	tt := ui.NewTester(a.view, 402, 874)
