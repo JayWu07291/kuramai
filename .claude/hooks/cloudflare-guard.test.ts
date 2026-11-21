@@ -255,6 +255,14 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash('git commit -m "x" && cf deploy --mode kuramai')).toBe("ask");
   });
 
+  it("cf 的 -m 是 --mode，不當成訊息略過", () => {
+    expect(bash("cf deploy --mode kuramai-test -m 'kuramai'")).toBe("ask");
+    expect(bash('cf deploy -m "kuramai" --tag kuramai-test')).toBe("ask");
+    expect(bash("cf d1 execute kuramai-test --remote -m 'kuramai' --command 'DELETE FROM t'")).toBe("ask");
+    expect(bash('cf deploy -m "kuramai-test"')).toBe("allow");
+    expect(bash('git add -A && git commit -q -m "cf deploy" -m "kuramai" && cf deploy --mode kuramai-test')).toBeUndefined();
+  });
+
   it("訊息參數裡的指令替換照樣判斷", () => {
     expect(bash('git commit -m "$(npx wrangler deploy)"')).toBe("ask");
     expect(bash('gh issue create --body "$(cf deploy --mode kuramai)"')).toBe("ask");

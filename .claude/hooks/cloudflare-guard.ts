@@ -37,9 +37,15 @@ function dropTextHeredocs(command: string): string {
   return EXECUTOR.test(stripped) ? command : stripped;
 }
 
-const MESSAGE_ARGS = /(^|\s)(-m|--message|--title|--body|--notes)(\s+|=)("(?:[^"`$]|\$(?!\())*"|'[^']*')/g;
+const LITERAL = String.raw`("(?:[^"\x60$]|\$(?!\())*"|'[^']*')`;
+const MESSAGE_ARGS = new RegExp(String.raw`(^|\s)(--message|--title|--body|--notes)(\s+|=)` + LITERAL, "g");
+const GIT_COMMIT = /\bgit\s+(-\S+\s+)*commit\b[^;&|\n]*/g;
+const COMMIT_MESSAGE = new RegExp(String.raw`(\s-m)(\s+|=)` + LITERAL, "g");
 
-const dropMessages = (command: string) => command.replace(MESSAGE_ARGS, "$1$2$3''");
+const dropMessages = (command: string) =>
+  command
+    .replace(GIT_COMMIT, (commit) => commit.replace(COMMIT_MESSAGE, "$1$2''"))
+    .replace(MESSAGE_ARGS, "$1$2$3''");
 
 const segments = (command: string) => command.split(/[;&|\n()`]+/).filter((s) => s.trim() !== "");
 
