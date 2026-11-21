@@ -87,7 +87,10 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 - Find a command with `cf cli search "<what you want to do>"` (its own advice) rather than walking `--help` level by level.
 - `cf d1 list` names the ID field `uuid`, and its `num_tables` is always `0`. For a database's real table count use `cf d1 get <ID>`. `cf d1 info` does not exist.
 - `cf d1 migrations list` and `cf d1 migrations apply` work against the remote database after `cf auth login`, with no 7403 error (#167 applied 3 migrations to `kuramai-test`). The 7403 belongs to Wrangler's OAuth token, which has no D1 permission. Outside a terminal, `apply` answers its own confirmation prompt with yes.
-- `cf` can exit 0 on an API error. A script that needs to know whether a call worked reads its output (#251).
+- **API errors.** `cf` prints an API error to stderr as an `APIError` box with the code in brackets (`[10007] This Worker does not exist on your account.`).
+  - On `cf` 1.0.0-beta.28 every API error tried exited 1 (2026-11-21, #251): `workers deployments list` (unknown Worker, bad token), `d1 time-travel get-bookmark` and `d1 query` (unknown D1, SQL error), `d1 migrations apply` (unknown D1) and `deploy` (bad token, via `CLOUDFLARE_API_TOKEN`).
+  - A step that reads `cf`'s JSON goes through `cfJson` in `scripts/run.ts`, the one place that parses it. It also reads stderr and the JSON itself, because this doc once said `cf` could exit 0 on an API error (not reproduced in #251). A caller can allow API error codes: `deploy.ts` allows `10007`, a Worker never deployed.
+  - The steps that print no JSON (`migrations apply`, `deploy`) go through `cf` in `scripts/run.ts` and check only the exit code. After a `cf` upgrade, recheck them with a bad `CLOUDFLARE_API_TOKEN`: the token fails before anything is written.
 - `cf d1 query` prints `[{ results, success, meta }]`, one entry per statement (checked against `kuramai-test` on 2026-11-12).
 - An API token cannot be limited to one D1 database: `D1 Read`, `D1 Write` and `D1 Metadata Read` have only the account scope (`cf user tokens permission-groups list`). Protection between the two databases rests on the hook below.
 
