@@ -260,8 +260,8 @@ export const formatBaseline = (baseline: Baseline) =>
   Object.keys(baseline).length === 0
     ? "{}\n"
     : `{\n${Object.entries(baseline)
-    .map(([file, hashes]) => `  ${JSON.stringify(file)}: ${JSON.stringify(hashes)}`)
-    .join(",\n")}\n}\n`;
+        .map(([file, hashes]) => `  ${JSON.stringify(file)}: ${JSON.stringify(hashes)}`)
+        .join(",\n")}\n}\n`;
 
 const total = (baseline: Baseline) => Object.values(baseline).reduce((n, hashes) => n + hashes.length, 0);
 

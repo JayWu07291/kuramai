@@ -17,7 +17,7 @@ Access 每次發 token 都換新的 refresh token（rotation，#135 在真的 Ac
 
 - 進行中的登入（PKCE verifier 和 state）存在 Secrets，不存在記憶體。
   - 原因：使用者在瀏覽器登入時，iOS 可以結束 APP。
-- state 用過 1 次就作廢。同一個回呼網址不能再用。
+- state 用過 1 次就作廢。同一個回呼網址不得再用。
 - 帶 token 的 HTTP client 不跟著轉址。
   - 原因：Access 對沒有 token 的請求，可以轉到登入頁。
 - 登出時，套件請 Access 作廢 refresh token。連不到 Access 時，套件仍登出，不回報作廢失敗。
