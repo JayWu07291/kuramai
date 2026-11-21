@@ -7,7 +7,6 @@ beforeEach(() => resetLedger(commitRequest.ledgerVersion));
 
 type Body = typeof commitRequest;
 
-/** 範例的午餐記 count 次：每筆是新的目標交易，帶自己的 2 筆分錄和稽核紀錄。 */
 function lunches(count: number, ids = Array.from({ length: count }, () => crypto.randomUUID())): Body {
   const [tx] = commitRequest.rows.transactions;
   const body = structuredClone(commitRequest);
@@ -23,7 +22,6 @@ const month = async () =>
 
 describe("POST /api/commit 大批送出", () => {
   it("參數超過 100 個的送出整批寫入，每筆交易帶它的分錄", async () => {
-    // 30 筆交易、60 筆分錄、稽核紀錄：每張資料表的參數都超過 100 個。
     const res = await postJson("/commit", lunches(30));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ledgerVersion: 8 });

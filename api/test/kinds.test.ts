@@ -4,9 +4,6 @@ import { api, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 import { expectSummaryIsSumOfPostings } from "./summary";
 
-// 每種交易種類的送出都能寫入，也能讀回。內容是 Go 規則套件為收入和轉帳組出的形狀（rules/income_test.go、rules/transfer_test.go）。
-// 支出由 commit.test.ts 的送出範例測。
-
 beforeEach(() => resetLedger(commitRequest.ledgerVersion));
 
 type Posting = { payment_account_id: string | null; subcategory_id: string | null; amount: number };
@@ -14,7 +11,6 @@ type Posting = { payment_account_id: string | null; subcategory_id: string | nul
 const SALARY = "5b2e8c41-7d3a-4e9f-b6c0-1a8d2f7e9c53";
 const WITHDRAW = "9a4c1f7e-2b6d-4e8a-8c3f-6d1e0b5a7f92";
 
-/** 一筆新增的台幣交易的送出：交易列和分錄。 */
 type Tx = { id: string; kind: string; date: string; item: string; payment_method: string | null; input: Record<string, unknown> };
 
 function commitOf(tx: Tx, postings: Posting[]) {

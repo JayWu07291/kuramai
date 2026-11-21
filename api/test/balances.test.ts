@@ -8,8 +8,6 @@ import { api, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 import { summaryOf } from "./summary";
 
-// 帳戶餘額是那個帳戶全部月份的月彙總加總（ADR-0010）：讀餘額不掃描分錄。
-
 beforeEach(() => resetLedger(commitRequest.ledgerVersion));
 
 const read = async (path: string) => {
@@ -29,7 +27,6 @@ type Exported = {
   payment_accounts: { id: string; currency: string }[];
 };
 
-/** 從匯出的全部分錄算出每個付款帳戶的餘額：沒有刪除的交易的分錄加總，外幣帳戶加上帳戶幣別的原幣金額加總。 */
 async function balancesFromPostings(): Promise<Balance[]> {
   const { transactions, payment_accounts } = (await read("/export")) as Exported;
   const postings = transactions.filter((t) => !t.deleted_at).flatMap((t) => t.postings);
