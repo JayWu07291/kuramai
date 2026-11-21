@@ -1,20 +1,39 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+export const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const API_DIR = fileURLToPath(new URL("../api/", import.meta.url));
+export const CF_BIN = fileURLToPath(new URL("../node_modules/cf/bin/cf", import.meta.url));
 
-export function run(cmd: string, args: string[], { capture = false, cwd = API_DIR } = {}): string {
-  const result = spawnSync([cmd, ...args].join(" "), {
-    cwd,
-    shell: true,
-    encoding: "utf8",
-    stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit",
-  });
+type RunOptions = { capture?: boolean; cwd?: string; env?: Record<string, string> };
+
+function exitOnFailure(result: SpawnSyncReturns<string>, command: string): string {
   if (result.status !== 0) {
-    console.error(`\n✗ ${cmd} ${args.join(" ")} 失敗`);
+    if (result.error) console.error(result.error.message);
+    console.error(`\n✗ ${command} 失敗`);
     process.exit(result.status || 1);
   }
   return result.stdout ?? "";
+}
+
+const spawnOptions = ({ capture = false, cwd = API_DIR, env = {} }: RunOptions): SpawnSyncOptionsWithStringEncoding => ({
+  cwd,
+  env: { ...process.env, ...env },
+  encoding: "utf8",
+  stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit",
+});
+
+export function run(cmd: string, args: string[], options: RunOptions = {}): string {
+  return exitOnFailure(spawnSync(cmd, args, spawnOptions(options)), [cmd, ...args].join(" "));
+}
+
+const SHELL_SAFE = /^[\w.:/=@-]+$/;
+
+export function pnpm(args: string[], options: RunOptions = {}): string {
+  const unsafe = args.find((a) => !SHELL_SAFE.test(a));
+  if (unsafe !== undefined) throw new Error(`pnpm 的參數經過 shell，不能有空白或 shell 符號：${JSON.stringify(unsafe)}`);
+  const command = ["pnpm", ...args].join(" ");
+  return exitOnFailure(spawnSync(command, { ...spawnOptions({ cwd: ROOT, ...options }), shell: true }), command);
 }
 
 export type CfOutput = { status: number | null; stdout: string; stderr: string };
@@ -41,16 +60,16 @@ export function readCfJson({ status, stdout, stderr }: CfOutput, allowedCodes: n
   return json;
 }
 
-const cfCommand = (mode: string, args: string[]) => ["pnpm", "exec", "cf", ...args, "--mode", mode];
+const cfArgs = (mode: string, args: string[]) => [CF_BIN, ...args, "--mode", mode];
+const cfLabel = (mode: string, args: string[]) => ["cf", ...args, "--mode", mode].join(" ");
 
 export const cf = (mode: string, args: string[]) => {
-  const [cmd, ...rest] = cfCommand(mode, args);
-  run(cmd, rest);
+  exitOnFailure(spawnSync(process.execPath, cfArgs(mode, args), spawnOptions({})), cfLabel(mode, args));
 };
 
 export function cfJson(mode: string, args: string[], allowedCodes: number[] = []): unknown {
-  const command = cfCommand(mode, args).join(" ");
-  const { status, stdout, stderr } = spawnSync(command, { cwd: API_DIR, shell: true, encoding: "utf8" });
+  const command = cfLabel(mode, args);
+  const { status, stdout, stderr } = spawnSync(process.execPath, cfArgs(mode, args), { cwd: API_DIR, encoding: "utf8" });
   try {
     return readCfJson({ status, stdout, stderr }, allowedCodes);
   } catch (err) {
