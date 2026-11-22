@@ -37,6 +37,7 @@ const (
 	CodeArchivedAccount           ErrorCode = "ARCHIVED_ACCOUNT"
 	CodeBeforeOpeningDate         ErrorCode = "BEFORE_OPENING_DATE"
 	CodeNotDeletable              ErrorCode = "NOT_DELETABLE"
+	CodeInvalidTag                ErrorCode = "INVALID_TAG"
 	CodeMarketRateUnavailable     ErrorCode = "MARKET_RATE_UNAVAILABLE"
 )
 

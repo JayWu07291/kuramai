@@ -1,6 +1,7 @@
 package syncer_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
@@ -19,6 +21,7 @@ var examples = map[string]string{
 	"/api/payment-accounts":      "payment-accounts-200.json",
 	"/api/categories":            "categories-200.json",
 	"/api/merchants":             "merchants-200.json",
+	"/api/tags":                  "tags-200.json",
 	"/api/balances":              "balances-200.json",
 	"/api/fx-transactions":       "fx-transactions-200.json",
 	"/api/account-transactions":  "account-transactions-200.json",
@@ -35,6 +38,15 @@ type fakeAPI struct {
 	paths   []string
 	before  func(path string)
 	broken  string
+	commits []commitRequest
+	answers []http.HandlerFunc
+}
+
+type commitRequest struct {
+	CommitID      string         `json:"commitId"`
+	LedgerVersion int            `json:"ledgerVersion"`
+	Targets       []rules.Target `json:"targets"`
+	Rows          rules.Rows     `json:"rows"`
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -46,6 +58,10 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == "/api/commit" {
+		f.commit(w, r)
+		return
+	}
 	name, ok := examples[r.URL.Path]
 	if !ok {
 		http.NotFound(w, r)
@@ -62,6 +78,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if before != nil {
 		before(r.URL.Path)
 	}
+	f.serve(w, http.StatusOK, name)
+}
+
+func (f *fakeAPI) serve(w http.ResponseWriter, code int, name string) {
 	var body map[string]json.RawMessage
 	data, err := os.ReadFile("../api-examples/" + name)
 	if err == nil {
@@ -76,7 +96,56 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body["ledgerVersion"], _ = json.Marshal(f.version)
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func (f *fakeAPI) commit(w http.ResponseWriter, r *http.Request) {
+	var body commitRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		f.t.Errorf("送出的內容不是 JSON：%v", err)
+	}
+	f.mu.Lock()
+	f.paths = append(f.paths, r.URL.Path)
+	f.commits = append(f.commits, body)
+	answer := f.accept
+	if len(f.answers) > 0 {
+		answer, f.answers = f.answers[0], f.answers[1:]
+	}
+	f.mu.Unlock()
+	answer(w, r)
+}
+
+func (f *fakeAPI) accept(w http.ResponseWriter, _ *http.Request) {
+	f.mu.Lock()
+	f.version++
+	f.mu.Unlock()
+	f.serve(w, http.StatusOK, "commit-200.json")
+}
+
+func (f *fakeAPI) stale(version int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		f.setVersion(version)
+		f.serve(w, http.StatusConflict, "commit-409.json")
+	}
+}
+
+func status(code int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+}
+
+func (f *fakeAPI) answer(answers ...http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers = answers
+}
+
+func (f *fakeAPI) takeCommits() []commitRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	commits := f.commits
+	f.commits = nil
+	return commits
 }
 
 func (f *fakeAPI) setVersion(v int) {
@@ -113,5 +182,7 @@ func newSync(t *testing.T, f *fakeAPI, dir string) *syncer.Sync {
 		HTTP:     http.DefaultClient,
 		CacheDir: dir,
 		Now:      func() time.Time { return time.Date(2026, 11, 12, 1, 0, 0, 0, time.UTC) },
+		Sleep:    func(context.Context, time.Duration) error { return nil },
+		Actor:    "iphone",
 	})
 }

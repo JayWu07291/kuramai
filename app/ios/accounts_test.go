@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,12 +20,14 @@ func fakeWorker(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	for path, name := range map[string]string{
-		"/api/transactions":     "transactions-200.json",
-		"/api/monthly-summary":  "monthly-summary-200.json",
-		"/api/payment-accounts": "payment-accounts-200.json",
-		"/api/categories":       "categories-200.json",
-		"/api/merchants":        "merchants-200.json",
-		"/api/balances":         "balances-200.json",
+		"/api/transactions":         "transactions-200.json",
+		"/api/monthly-summary":      "monthly-summary-200.json",
+		"/api/payment-accounts":     "payment-accounts-200.json",
+		"/api/categories":           "categories-200.json",
+		"/api/merchants":            "merchants-200.json",
+		"/api/balances":             "balances-200.json",
+		"/api/tags":                 "tags-200.json",
+		"/api/account-transactions": "account-transactions-200.json",
 	} {
 		var body map[string]json.RawMessage
 		readExample(t, name, &body)
@@ -74,11 +77,13 @@ func readExample(t *testing.T, name string, v any) {
 
 const today = "2026-11-12"
 
+func noon() time.Time { return time.Date(2026, 11, 12, 4, 0, 0, 0, time.UTC) }
+
 func newApp(t *testing.T, worker, cacheDir, dataDir string) *app {
 	t.Helper()
 	return &app{
 		state:   screen.New(true, true, today, screen.LoadPreferences(dataDir)),
-		sync:    syncer.New(syncer.Config{BaseURL: worker, HTTP: http.DefaultClient, CacheDir: cacheDir, Now: time.Now}),
+		sync:    syncer.New(syncer.Config{BaseURL: worker, HTTP: http.DefaultClient, CacheDir: cacheDir, Now: noon, Sleep: func(context.Context, time.Duration) error { return nil }, Actor: "iphone"}),
 		dataDir: dataDir,
 	}
 }
@@ -175,4 +180,15 @@ func TestAccountsReadThatEndsAfterLogoutKeepsTheLoginScreen(t *testing.T) {
 	if tt.HasText("需要重新登入") {
 		t.Error("登出後顯示「需要重新登入」")
 	}
+}
+
+func TestManyAccountsLeaveTheTabsInReach(t *testing.T) {
+	a := newApp(t, "http://127.0.0.1:1", t.TempDir(), t.TempDir())
+	a.state.Open(screen.TabAccounts)
+	var many []rules.PaymentAccount
+	for range 40 {
+		many = append(many, rules.PaymentAccount{ID: syncer.NewID(), Name: "帳戶", Currency: "TWD"})
+	}
+	a.state.AccountsRead(syncer.Accounts{PaymentAccounts: many}, nil)
+	click(t, ui.NewTester(a.view, 402, 874), "設定")
 }

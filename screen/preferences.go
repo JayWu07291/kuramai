@@ -6,13 +6,21 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
 const preferencesFile = "preferences.json"
 
 type Preferences struct {
-	HideBalance bool `json:"hideBalance"`
+	HideBalance bool    `json:"hideBalance"`
+	LastExpense LastUse `json:"lastExpense"`
+	LastIncome  LastUse `json:"lastIncome"`
+}
+
+type LastUse struct {
+	PaymentAccountID string              `json:"paymentAccountId"`
+	PaymentMethod    rules.PaymentMethod `json:"paymentMethod"`
 }
 
 func LoadPreferences(dir string) Preferences {

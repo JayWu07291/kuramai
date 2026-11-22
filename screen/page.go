@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"net/url"
+
+	"github.com/JayWu07291/kuramai/rules"
 )
 
 type Page[T any] struct {
@@ -28,16 +30,26 @@ func (p *Page[T]) show(content T, ok bool) {
 
 func (p *Page[T]) load() { p.Loading, p.Error = true, "" }
 
-func (p *Page[T]) finish(content T, err error) {
+func (p *Page[T]) stop(err error) {
 	p.Loading = false
 	if err != nil {
 		p.Error = errorText(err)
+	}
+}
+
+func (p *Page[T]) finish(content T, err error) {
+	p.stop(err)
+	if err != nil {
 		return
 	}
 	p.Loaded, p.Content, p.Error = true, content, ""
 }
 
 func errorText(err error) string {
+	var input *rules.InputError
+	if errors.As(err, &input) {
+		return input.Message
+	}
 	var sent *url.Error
 	var network net.Error
 	if errors.As(err, &sent) && errors.As(err, &network) {

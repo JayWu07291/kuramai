@@ -1,22 +1,51 @@
 package syncer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 
 	"github.com/JayWu07291/kuramai/auth"
 )
 
 type StatusError struct {
-	Path   string
-	Status int
+	Path    string
+	Status  int
+	Message string
 }
 
-func (e *StatusError) Error() string { return fmt.Sprintf("%s 回 %d", e.Path, e.Status) }
+func (e *StatusError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("%s 回 %d", e.Path, e.Status)
+}
+
+func (e *StatusError) temporary() bool {
+	return e.Status >= http.StatusInternalServerError || e.Status == http.StatusTooManyRequests
+}
+
+type networkError struct{ err error }
+
+func (e *networkError) Error() string { return e.err.Error() }
+
+func (e *networkError) Unwrap() error { return e.err }
+
+func (e *networkError) neverSent() bool {
+	var op *net.OpError
+	return errors.As(e.err, &op) && op.Op == "dial"
+}
+
+func isTemporary(err error) bool {
+	var network *networkError
+	var status *StatusError
+	return errors.As(err, &network) || errors.As(err, &status) && status.temporary()
+}
 
 func IsLoginRequired(err error) bool { return errors.Is(err, auth.ErrLoginRequired) }
 
@@ -24,7 +53,7 @@ const maxBody = 8 << 20
 
 func (s *Sync) fetch(ctx context.Context, path string) (entry, error) {
 	sent := s.cache.now()
-	body, err := s.get(ctx, path)
+	body, err := s.request(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return entry{}, err
 	}
@@ -41,22 +70,44 @@ func (s *Sync) fetch(ctx context.Context, path string) (entry, error) {
 	return entry{Format: cacheFormat, LedgerVersion: *head.LedgerVersion, Body: body}, nil
 }
 
-func (s *Sync) get(ctx context.Context, path string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+path, nil)
+func (s *Sync) request(ctx context.Context, method, path string, send []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, s.base+path, bytes.NewReader(send))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
+	if send != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	res, err := s.cfg.HTTP.Do(req)
-	if err != nil {
+	if IsLoginRequired(err) {
 		return nil, err
+	}
+	if err != nil {
+		return nil, &networkError{err}
 	}
 	defer func() { _ = res.Body.Close() }()
 	switch {
 	case res.StatusCode == http.StatusUnauthorized:
 		return nil, fmt.Errorf("%s：%w", path, auth.ErrLoginRequired)
 	case res.StatusCode != http.StatusOK:
-		return nil, &StatusError{Path: path, Status: res.StatusCode}
+		return nil, &StatusError{Path: path, Status: res.StatusCode, Message: messageOf(res.Body)}
 	}
-	return io.ReadAll(io.LimitReader(res.Body, maxBody))
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
+	if err != nil {
+		return nil, &networkError{err}
+	}
+	return body, nil
+}
+
+func messageOf(body io.Reader) string {
+	var v struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(body, maxBody)).Decode(&v) != nil {
+		return ""
+	}
+	return v.Error.Message
 }

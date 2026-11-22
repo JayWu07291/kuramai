@@ -3,6 +3,7 @@ package rules
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -54,28 +55,31 @@ type Expense struct {
 	Amount           int64         `json:"amount"`
 	Currency         string        `json:"currency"`
 	HomeAmount       int64         `json:"homeAmount"`
+	TagIDs           []string      `json:"tagIds,omitempty"`
 }
 
 type Income struct {
-	Date             string `json:"date"`
-	Item             string `json:"item"`
-	MerchantID       string `json:"merchantId"`
-	Note             string `json:"note"`
-	SubcategoryID    string `json:"subcategoryId"`
-	PaymentAccountID string `json:"paymentAccountId"`
-	Amount           int64  `json:"amount"`
-	Currency         string `json:"currency"`
+	Date             string   `json:"date"`
+	Item             string   `json:"item"`
+	MerchantID       string   `json:"merchantId"`
+	Note             string   `json:"note"`
+	SubcategoryID    string   `json:"subcategoryId"`
+	PaymentAccountID string   `json:"paymentAccountId"`
+	Amount           int64    `json:"amount"`
+	Currency         string   `json:"currency"`
+	TagIDs           []string `json:"tagIds,omitempty"`
 }
 
 type Transfer struct {
-	Date          string `json:"date"`
-	Item          string `json:"item"`
-	MerchantID    string `json:"merchantId"`
-	Note          string `json:"note"`
-	FromAccountID string `json:"fromAccountId"`
-	ToAccountID   string `json:"toAccountId"`
-	Amount        int64  `json:"amount"`
-	ToAmount      int64  `json:"toAmount"`
+	Date          string   `json:"date"`
+	Item          string   `json:"item"`
+	MerchantID    string   `json:"merchantId"`
+	Note          string   `json:"note"`
+	FromAccountID string   `json:"fromAccountId"`
+	ToAccountID   string   `json:"toAccountId"`
+	Amount        int64    `json:"amount"`
+	ToAmount      int64    `json:"toAmount"`
+	TagIDs        []string `json:"tagIds,omitempty"`
 }
 
 func (Expense) kind() Kind  { return KindExpense }
@@ -221,6 +225,27 @@ func (u usable) checkSubcategory(kind Kind, id string) (Subcategory, error) {
 	return Subcategory{}, inputError(CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
+func (u usable) checkTags(ids []string) ([]string, error) {
+	var out []string
+	for _, id := range ids {
+		if slices.Contains(out, id) {
+			continue
+		}
+		if _, ok := find(u.Tags, func(t Tag) bool { return t.ID == id }); !ok && u.state == nil {
+			return nil, inputError(CodeInvalidTag, "找不到這個標籤")
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func withTags(s snapshot, ids []string) snapshot {
+	if len(ids) > 0 {
+		s["tagIds"] = ids
+	}
+	return s
+}
+
 type categorized struct {
 	account     PaymentAccount
 	subcategory Subcategory
@@ -290,6 +315,9 @@ func buildExpense(e Expense, h usable) (built, error) {
 	if !paid && e.HomeAmount != 0 {
 		return built{}, inputError(CodeInvalidHomeAmount, "只有從台幣銀行帳戶用電子支付付外幣時才帶實際台幣金額")
 	}
+	if e.TagIDs, err = h.checkTags(e.TagIDs); err != nil {
+		return built{}, err
+	}
 	e.Item, e.Note = c.itemOf(e.Item), strings.TrimSpace(e.Note)
 	e.PaymentMethod = FitMethod(c.account.IsCash, e.PaymentMethod)
 	method := e.PaymentMethod
@@ -326,6 +354,9 @@ func buildExpense(e Expense, h usable) (built, error) {
 func buildIncome(e Income, h usable) (built, error) {
 	c, err := checkCategorized(KindIncome, e.Date, e.Amount, e.SubcategoryID, e.PaymentAccountID, e.MerchantID, "", e.Currency, h)
 	if err != nil {
+		return built{}, err
+	}
+	if e.TagIDs, err = h.checkTags(e.TagIDs); err != nil {
 		return built{}, err
 	}
 	e.Item, e.Note = c.itemOf(e.Item), strings.TrimSpace(e.Note)
@@ -377,6 +408,9 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 	}
 	if rule.Mode == ModeExchange && e.ToAmount <= 0 {
 		return built{}, inputError(CodeInvalidToAmount, fmt.Sprintf("轉出帳戶是 %s、轉入帳戶是 %s，兌換要帶換到的金額", from.Currency, to.Currency))
+	}
+	if e.TagIDs, err = h.checkTags(e.TagIDs); err != nil {
+		return built{}, err
 	}
 	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
 	postings := []PostingRow{
@@ -448,7 +482,7 @@ func transferSnapshot(e Transfer) snapshot {
 	if e.ToAmount != 0 {
 		s["toAmount"] = e.ToAmount
 	}
-	return s
+	return withTags(s, e.TagIDs)
 }
 
 func (b built) finalSnapshot(commit Commit, txID string) snapshot {
@@ -465,7 +499,7 @@ func (b built) finalSnapshot(commit Commit, txID string) snapshot {
 }
 
 func expenseSnapshot(e Expense) snapshot {
-	return snapshot{
+	return withTags(snapshot{
 		"kind":             KindExpense,
 		"date":             e.Date,
 		"item":             e.Item,
@@ -476,11 +510,11 @@ func expenseSnapshot(e Expense) snapshot {
 		"paymentMethod":    e.PaymentMethod,
 		"amount":           e.Amount,
 		"currency":         e.Currency,
-	}
+	}, e.TagIDs)
 }
 
 func incomeSnapshot(e Income) snapshot {
-	return snapshot{
+	return withTags(snapshot{
 		"kind":             KindIncome,
 		"date":             e.Date,
 		"item":             e.Item,
@@ -491,5 +525,5 @@ func incomeSnapshot(e Income) snapshot {
 		"paymentMethod":    nil,
 		"amount":           e.Amount,
 		"currency":         e.Currency,
-	}
+	}, e.TagIDs)
 }

@@ -33,6 +33,7 @@
           "amount": 800,
           "currency": "TWD",
           "homeAmount": 0,
+          "tagIds": ["non-essential"],
           "marketRate": null
         },
         "pending_fill": false
@@ -147,6 +148,15 @@
         "field": "subcategoryId",
         "old_value": null,
         "new_value": "\"lunch\"",
+        "reason": "新增",
+        "actor": "iphone",
+        "created_at": "2026-11-12T12:00:00Z"
+      },
+      {
+        "tx_id": "5e8a1c3f-2b7d-4e9a-8c6f-1d3b5a7e9c20",
+        "field": "tagIds",
+        "old_value": null,
+        "new_value": "[\"non-essential\"]",
         "reason": "新增",
         "actor": "iphone",
         "created_at": "2026-11-12T12:00:00Z"

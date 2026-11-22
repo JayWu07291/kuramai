@@ -11,8 +11,10 @@ import (
 )
 
 type SummaryCell struct {
-	SubcategoryID *string `json:"subcategory_id"`
-	Amount        int64   `json:"amount"`
+	PaymentAccountID *string `json:"payment_account_id"`
+	SubcategoryID    *string `json:"subcategory_id"`
+	Amount           int64   `json:"amount"`
+	OrigAmount       *int64  `json:"orig_amount"`
 }
 
 type Month struct {
@@ -25,11 +27,15 @@ const (
 	paymentAccountsPath = "/api/payment-accounts"
 	categoriesPath      = "/api/categories"
 	merchantsPath       = "/api/merchants"
+	tagsPath            = "/api/tags"
+	balancesPath        = "/api/balances"
+	transactionsPath    = "/api/transactions"
+	monthlySummaryPath  = "/api/monthly-summary"
 )
 
 func monthPaths(month string) []string {
 	q := "?" + url.Values{"month": {month}}.Encode()
-	return []string{"/api/transactions" + q, "/api/monthly-summary" + q, paymentAccountsPath, categoriesPath, merchantsPath}
+	return []string{transactionsPath + q, monthlySummaryPath + q, paymentAccountsPath, categoriesPath, merchantsPath}
 }
 
 func (s *Sync) CachedMonth(month string) (Month, bool) {
@@ -47,7 +53,12 @@ type screenBody struct {
 	Categories      []rules.CategoryRow       `json:"categories"`
 	Subcategories   []rules.SubcategoryRow    `json:"subcategories"`
 	Merchants       []rules.MerchantRow       `json:"merchants"`
+	Tags            []rules.TagRow            `json:"tags"`
 	Balances        []AccountBalance          `json:"balances"`
+}
+
+type ledgerVersionBody struct {
+	LedgerVersion int `json:"ledgerVersion"`
 }
 
 func decodeMonth(bodies []json.RawMessage) (Month, error) {
@@ -69,7 +80,7 @@ func decodeInto(v any, bodies []json.RawMessage) error {
 
 func settingsOf(b screenBody) rules.Settings {
 	return rules.SettingsOf(rules.Rows{
-		PaymentAccounts: b.PaymentAccounts, Categories: b.Categories, Subcategories: b.Subcategories, Merchants: b.Merchants,
+		PaymentAccounts: b.PaymentAccounts, Categories: b.Categories, Subcategories: b.Subcategories, Tags: b.Tags, Merchants: b.Merchants,
 	})
 }
 
@@ -90,7 +101,23 @@ func cached[T any](s *Sync, paths []string, decode func([]json.RawMessage) (T, e
 const maxRounds = 3
 
 func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]json.RawMessage) (T, error)) (T, error) {
-	var zero T
+	entries, _, err := s.readEntries(ctx, paths)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return decode(bodiesOf(entries))
+}
+
+func bodiesOf(entries []entry) []json.RawMessage {
+	bodies := make([]json.RawMessage, len(entries))
+	for i, e := range entries {
+		bodies[i] = e.Body
+	}
+	return bodies
+}
+
+func (s *Sync) readEntries(ctx context.Context, paths []string) (read []entry, oneVersion bool, err error) {
 	began := s.cache.now()
 	entries := map[string]entry{}
 	fetched := map[string]entry{}
@@ -105,7 +132,7 @@ func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]jso
 	}
 	first := slices.DeleteFunc(slices.Clone(paths[1:]), s.cache.isConfirmed)
 	if err := fetch(append(first, paths[0])); err != nil {
-		return zero, err
+		return nil, false, err
 	}
 	for range maxRounds {
 		var stale []string
@@ -118,17 +145,35 @@ func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]jso
 			}
 		}
 		if err := fetch(stale); err != nil {
-			return zero, err
+			return nil, false, err
 		}
 	}
-	if len(outdated()) == 0 {
+	oneVersion = len(outdated()) == 0
+	if oneVersion {
 		s.cache.store(began, fetched)
 	}
-	bodies := make([]json.RawMessage, len(paths))
-	for i, p := range paths {
-		bodies[i] = entries[p].Body
+	for _, p := range paths {
+		read = append(read, entries[p])
 	}
-	return decode(bodies)
+	return read, oneVersion, nil
+}
+
+var settingsPaths = []string{paymentAccountsPath, categoriesPath, merchantsPath, tagsPath}
+
+func (s *Sync) CachedSettings() (rules.Settings, bool) {
+	return cached(s, settingsPaths, decodeSettings)
+}
+
+func (s *Sync) ReadSettings(ctx context.Context) (rules.Settings, error) {
+	return read(ctx, s, settingsPaths, decodeSettings)
+}
+
+func decodeSettings(bodies []json.RawMessage) (rules.Settings, error) {
+	var b screenBody
+	if err := decodeInto(&b, bodies); err != nil {
+		return rules.Settings{}, err
+	}
+	return settingsOf(b), nil
 }
 
 func (s *Sync) fetchTogether(ctx context.Context, paths []string) (map[string]entry, error) {
@@ -164,11 +209,12 @@ type AccountBalance struct {
 }
 
 type Accounts struct {
+	LedgerVersion   int
 	PaymentAccounts []rules.PaymentAccount
 	Balances        []AccountBalance
 }
 
-var accountsPaths = []string{"/api/balances", paymentAccountsPath}
+var accountsPaths = []string{balancesPath, paymentAccountsPath}
 
 func (s *Sync) CachedAccounts() (Accounts, bool) {
 	return cached(s, accountsPaths, decodeAccounts)
@@ -183,5 +229,9 @@ func decodeAccounts(bodies []json.RawMessage) (Accounts, error) {
 	if err := decodeInto(&b, bodies); err != nil {
 		return Accounts{}, err
 	}
-	return Accounts{PaymentAccounts: settingsOf(b).PaymentAccounts, Balances: b.Balances}, nil
+	var head ledgerVersionBody
+	if err := json.Unmarshal(bodies[0], &head); err != nil {
+		return Accounts{}, err
+	}
+	return Accounts{LedgerVersion: head.LedgerVersion, PaymentAccounts: settingsOf(b).PaymentAccounts, Balances: b.Balances}, nil
 }

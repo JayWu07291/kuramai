@@ -13,7 +13,7 @@ func (a *app) homeView(c *ui.Context) {
 		a.readHome()
 	}
 	p := a.state.Home
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		a.monthBar(c)
 		readError(c, p.Error, p.Loaded)
 		if a.state.PreferencesError != "" {
@@ -22,11 +22,42 @@ func (a *app) homeView(c *ui.Context) {
 		a.totals(c)
 		ui.Divider(c)
 		ui.Scroll(c.Key("list-" + a.state.Month)).Fill().Children(func() {
+			for _, o := range a.state.Failed() {
+				a.failedEntry(c.Key(o), o)
+			}
 			if p.Loaded && len(p.Content.Days) == 0 {
 				ui.Text(c, "這個月還沒有交易").TextColor(t.TextMuted).Padding(t.Space(3), t.Space(4))
 			}
 			for _, d := range p.Content.Days {
 				homeDay(c.Key(d.Date), d)
+			}
+		})
+		ui.Column(c).FillWidth().Padding(t.Space(2), t.Space(4)).Children(func() {
+			if ui.PrimaryButton(c, "記一筆").Height(44).FillWidth().Clicked() {
+				a.state.OpenEntry(a.sync.Today())
+			}
+		})
+	})
+}
+
+func (a *app) failedEntry(c *ui.Context, o *screen.Outgoing) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Children(func() {
+		title, drop := "沒有存成：", "不存"
+		if o.Unconfirmed {
+			title, drop = "不知道有沒有存到：", "不再送"
+		}
+		ui.Text(c, title+o.Title).TextColor(t.Danger)
+		ui.Text(c, o.Error).FontSize(13).TextColor(t.Danger)
+		ui.Row(c).Gap(t.Space(2)).Children(func() {
+			if ui.Button(c, "再送 1 次").Height(44).Clicked() {
+				a.send(a.state.SendAgain(o))
+			}
+			if !o.Unconfirmed && ui.Button(c, "修改").Height(44).Clicked() {
+				a.state.EditFailed(o)
+			}
+			if ui.Button(c, drop).Height(44).Clicked() {
+				a.dropFailed(o)
 			}
 		})
 	})

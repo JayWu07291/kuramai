@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"fmt"
 
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
@@ -40,6 +41,10 @@ func (a *app) view(c *ui.Context) {
 		a.loginView(c)
 		return
 	}
+	if a.state.Entry != nil {
+		a.entryView(c.Key("entry"))
+		return
+	}
 	ui.Column(c).Fill().Children(func() {
 		switch a.state.Tab {
 		case screen.TabSettings:
@@ -48,6 +53,13 @@ func (a *app) view(c *ui.Context) {
 			a.accountsView(c.Key("accounts"))
 		default:
 			a.homeView(c.Key("home"))
+		}
+		if n := len(a.state.Failed()); n > 0 {
+			where := "首頁"
+			if a.state.Tab == screen.TabHome {
+				where = "列表最上面"
+			}
+			ui.Text(c, fmt.Sprintf("有 %d 筆沒有存成，請看%s。", n, where)).TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
 		}
 		ui.Divider(c)
 		a.tabBar(c)
@@ -82,7 +94,7 @@ func (a *app) accountsView(c *ui.Context) {
 		a.readAccounts()
 	}
 	p := a.state.Accounts
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4)).Children(func() {
 			ui.Text(c, "帳戶").FontSize(28).Bold()
 			ui.Spacer(c)
@@ -138,7 +150,7 @@ func accountRows(c *ui.Context, rows []screen.AccountRow) {
 
 func (a *app) settingsView(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Fill().Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
+	ui.Column(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
 		ui.Text(c, "設定").FontSize(28).Bold()
 		a.about.view(c)
 		if ui.Button(c, "清除快取").Height(44).Clicked() {
@@ -150,7 +162,10 @@ func (a *app) settingsView(c *ui.Context) {
 		if a.state.CacheError != "" {
 			ui.Text(c, "清除快取失敗："+a.state.CacheError).TextColor(t.Danger)
 		}
-		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy).Clicked() {
+		if n := a.state.Unsent(); n > 0 {
+			ui.Text(c, fmt.Sprintf("還有 %d 筆沒有存好。在首頁再送或放棄後，才能登出。", n)).TextColor(t.TextMuted)
+		}
+		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy || a.state.Unsent() > 0).Clicked() {
 			a.logout()
 		}
 		if a.state.AuthError != "" {
