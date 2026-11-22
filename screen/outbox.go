@@ -72,7 +72,7 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 
 func (a *App) SentMonthCached(p syncer.Preview, m syncer.Month, ok bool) {
 	switch {
-	case ok && p.In(m):
+	case ok && p.In(m, a.Month):
 		a.homeBase = m
 		a.redraw()
 	case p.Touches(a.Month):
