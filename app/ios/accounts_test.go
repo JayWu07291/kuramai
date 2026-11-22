@@ -6,43 +6,58 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/auth"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo/ui"
 )
 
 func fakeWorker(t *testing.T) *httptest.Server {
 	t.Helper()
-	var accounts struct {
-		LedgerVersion   int               `json:"ledgerVersion"`
-		PaymentAccounts []json.RawMessage `json:"payment_accounts"`
+	mux := http.NewServeMux()
+	for path, name := range map[string]string{
+		"/api/transactions":     "transactions-200.json",
+		"/api/monthly-summary":  "monthly-summary-200.json",
+		"/api/payment-accounts": "payment-accounts-200.json",
+		"/api/categories":       "categories-200.json",
+		"/api/merchants":        "merchants-200.json",
+		"/api/balances":         "balances-200.json",
+	} {
+		var body map[string]json.RawMessage
+		readExample(t, name, &body)
+		body["ledgerVersion"] = json.RawMessage("9")
+		if path == "/api/payment-accounts" {
+			body["payment_accounts"] = withFxAccount(t, body["payment_accounts"])
+		}
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(body)
+		})
 	}
-	readExample(t, "payment-accounts-200.json", &accounts)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func withFxAccount(t *testing.T, accounts json.RawMessage) json.RawMessage {
+	t.Helper()
+	var all []json.RawMessage
+	if err := json.Unmarshal(accounts, &all); err != nil {
+		t.Fatal(err)
+	}
 	var fx struct {
 		Rows struct {
 			PaymentAccounts []json.RawMessage `json:"payment_accounts"`
 		} `json:"rows"`
 	}
 	readExample(t, "commit-request-fx.json", &fx)
-	accounts.PaymentAccounts = append(accounts.PaymentAccounts, fx.Rows.PaymentAccounts...)
-	balances, err := os.ReadFile("../../api-examples/balances-200.json")
+	out, err := json.Marshal(append(all, fx.Rows.PaymentAccounts...))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/payment-accounts", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(accounts)
-	})
-	mux.HandleFunc("GET /api/balances", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(balances)
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	return out
 }
 
 func readExample(t *testing.T, name string, v any) {
@@ -56,16 +71,28 @@ func readExample(t *testing.T, name string, v any) {
 	}
 }
 
-func readyApp(t *testing.T, worker string) *app {
+const today = "2026-11-12"
+
+func newApp(t *testing.T, worker, cacheDir, dataDir string) *app {
 	t.Helper()
-	a := &app{state: screen.New(true)}
-	acc, err := screen.ReadAccounts(t.Context(), screen.NewWorker(worker, http.DefaultClient))
+	return &app{
+		state:   screen.New(true, today, screen.LoadPreferences(dataDir)),
+		sync:    syncer.New(syncer.Config{BaseURL: worker, HTTP: http.DefaultClient, CacheDir: cacheDir, Now: time.Now}),
+		dataDir: dataDir,
+	}
+}
+
+func accountsApp(t *testing.T, worker string) *app {
+	t.Helper()
+	a := newApp(t, worker, t.TempDir(), t.TempDir())
+	a.state.Open(screen.TabAccounts)
+	acc, err := a.sync.ReadAccounts(t.Context())
 	a.state.AccountsRead(acc, err)
 	return a
 }
 
 func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
-	a := readyApp(t, fakeWorker(t).URL)
+	a := accountsApp(t, fakeWorker(t).URL)
 	tt := ui.NewTester(a.view, 402, 874)
 	for _, want := range []string{"現金（JPY）", "TWD 14,210", "JPY 49,000"} {
 		if !tt.HasText(want) {
@@ -75,7 +102,7 @@ func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 }
 
 func TestHomeCurrencyAccountShowsOnlyItsBalance(t *testing.T) {
-	a := readyApp(t, fakeWorker(t).URL)
+	a := accountsApp(t, fakeWorker(t).URL)
 	tt := ui.NewTester(a.view, 402, 874)
 	for _, want := range []string{"玉山", "TWD -14,500", "台新", "TWD 0"} {
 		if !tt.HasText(want) {
@@ -89,7 +116,7 @@ func TestRejectedWorkerReadShowsLoginRequired(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	t.Cleanup(srv.Close)
-	a := readyApp(t, srv.URL)
+	a := accountsApp(t, srv.URL)
 
 	tt := ui.NewTester(a.view, 402, 874)
 	if !tt.HasText("需要重新登入") {
@@ -101,7 +128,7 @@ func TestRejectedWorkerReadShowsLoginRequired(t *testing.T) {
 }
 
 func TestFirstLaunchShowsLoginWithoutLoginRequired(t *testing.T) {
-	a := &app{state: screen.New(false)}
+	a := &app{state: screen.New(false, today, screen.Preferences{})}
 	tt := ui.NewTester(a.view, 402, 874)
 	if _, ok := tt.Find("用瀏覽器登入"); !ok {
 		t.Errorf("沒有登入的按鈕：texts %q", tt.Texts())
@@ -112,7 +139,7 @@ func TestFirstLaunchShowsLoginWithoutLoginRequired(t *testing.T) {
 }
 
 func TestSettingsTabShowsVersionAndLogout(t *testing.T) {
-	a := readyApp(t, fakeWorker(t).URL)
+	a := accountsApp(t, fakeWorker(t).URL)
 	a.about = about{version: "0.1.0", build: "12"}
 	tt := ui.NewTester(a.view, 402, 874)
 	if err := tt.Click("設定"); err != nil {
@@ -127,11 +154,11 @@ func TestSettingsTabShowsVersionAndLogout(t *testing.T) {
 }
 
 func TestAccountsReadThatEndsAfterLogoutKeepsTheLoginScreen(t *testing.T) {
-	a := &app{state: screen.New(true)}
+	a := &app{state: screen.New(true, today, screen.Preferences{})}
 	a.state.AccountsLoading()
 	a.state.AuthStarted()
 	a.state.LogoutFinished(nil)
-	a.state.AccountsRead(screen.Accounts{}, auth.ErrLoginRequired)
+	a.state.AccountsRead(syncer.Accounts{}, auth.ErrLoginRequired)
 
 	tt := ui.NewTester(a.view, 402, 874)
 	if tt.HasText("需要重新登入") {
