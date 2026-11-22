@@ -35,6 +35,7 @@ func entrySettings() rules.Settings {
 			{ID: "gone", CategoryID: "food", Kind: rules.KindExpense, Name: "封存的點心", Archived: true},
 			{ID: "bus", CategoryID: "transport", Kind: rules.KindExpense, Name: "公車"},
 			{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資"},
+			{ID: rules.FxGainLossID, CategoryID: "food", Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true},
 		},
 		Tags:      []rules.Tag{{ID: "non-essential", Name: "非必要"}, {ID: "trip", Name: "旅行"}},
 		Merchants: []rules.Merchant{{ID: "bakery", Name: "麵包店", Last: rules.Prefill{SubcategoryID: "bus", PaymentAccountID: "esun", Item: "可頌"}}},

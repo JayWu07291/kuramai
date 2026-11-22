@@ -112,6 +112,12 @@ func (a *app) saveEntry() {
 	}
 }
 
+func (a *app) deleteEntry() {
+	if sub, ok := a.state.EntryDelete(); ok {
+		a.send(sub)
+	}
+}
+
 func (a *app) entrySent(sub syncer.Submission, version int, err error) {
 	p, ok := a.state.EntrySent(sub.ID, version, err)
 	if !ok {
