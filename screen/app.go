@@ -34,11 +34,12 @@ type App struct {
 	CacheMessage, CacheError string
 
 	thisMonth string
+	online    bool
 }
 
-func New(loggedIn bool, today string, p Preferences) App {
+func New(loggedIn, online bool, today string, p Preferences) App {
 	month := MonthOf(today)
-	a := App{Phase: PhaseLogin, Month: month, thisMonth: month, Preferences: p}
+	a := App{Phase: PhaseLogin, Month: month, thisMonth: month, Preferences: p, online: online}
 	if loggedIn {
 		a.Phase = PhaseReady
 	}
@@ -66,7 +67,7 @@ func (a *App) LogoutFinished(err error) {
 }
 
 func (a *App) restart(phase Phase) {
-	*a = App{Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences}
+	*a = App{Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
 }
 
 func (a *App) authDone(err error) bool {
@@ -97,6 +98,12 @@ func (a *App) Reopen(today string) {
 	}
 	a.thisMonth = month
 	a.Open(a.Tab)
+}
+
+func (a *App) CameOnline(online bool) bool {
+	was := a.online
+	a.online = online
+	return online && !was
 }
 
 func (a *App) ShowMonth(month string) {
