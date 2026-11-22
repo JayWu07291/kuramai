@@ -586,6 +586,43 @@ func TestAReadAfterSendingReplacesWhatWasShown(t *testing.T) {
 	}
 }
 
+func TestAReadAfterLoggingInAgainReplacesWhatWasShown(t *testing.T) {
+	a, tt := homeWithEntry(t)
+	old, _ := a.sync.CachedMonth("2026-11")
+	a.state.HomeLoading()
+	a.state.HomeRead("2026-11", old, nil)
+	a.entrySent(saveEntry(t, a), 20, nil)
+	a.state.HomeLoading()
+	a.state.HomeRead("2026-11", syncer.Month{}, auth.ErrLoginRequired)
+	a.state.AuthStarted()
+	a.state.LoginFinished(nil)
+	a.state.HomeLoading()
+	a.state.HomeRead("2026-11", old, nil)
+	tt.Frame()
+	if tt.HasText("晚餐") {
+		t.Errorf("在另一台刪除的交易還在：%q", tt.Texts())
+	}
+}
+
+func TestAFailureIsVisibleWhenTheHomeListIsScrolled(t *testing.T) {
+	a, tt := homeWithEntry(t)
+	m, _ := a.sync.CachedMonth("2026-11")
+	for range 40 {
+		tx := transactions(t, lunchTx)[0]
+		tx.ID = syncer.NewID()
+		m.Transactions = append(m.Transactions, tx)
+	}
+	a.state.HomeRead("2026-11", m, nil)
+	sub := saveEntry(t, a)
+	tt.Frame()
+	tt.Scroll(200, 600, 0, 600)
+	a.entrySent(sub, 0, errors.New("連不上"))
+	tt.Frame()
+	if r, ok := tt.Find("有 1 筆沒有存成，請看列表最上面。"); !ok || r.H == 0 {
+		t.Errorf("看不到失敗的提示：%v", r)
+	}
+}
+
 func TestAReadStartedBeforeSendingDoesNotHideTheTransaction(t *testing.T) {
 	a, tt := homeWithEntry(t)
 	old, _ := a.sync.CachedMonth("2026-11")
