@@ -16,9 +16,9 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 
 ## Typography
 
-The theme's font. Sizes in use: 28 bold (page title), 24 (tab icons), 20 bold (prompt heading), 17 (rows and the version line), 13 (secondary lines: original-currency balance, section labels, the Worker URL), 11 (tab labels).
+The theme's font. Sizes in use: 28 bold (page title, the month on the home screen), 24 (tab icons), 20 bold (prompt heading), 17 (rows, totals and the version line), 13 (secondary lines: original-currency balance, section labels, day headers, 估算, the Worker URL), 11 (tab labels).
 
-Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`).
+Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`). Income and expense on the home screen also carry `+`: `TWD +48,000` (`screen.FormatSigned`). Transfers have no sign and the plain `Text` color.
 
 ## Layout
 
@@ -38,6 +38,9 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 
 - Tab bar (`app/ios/layout.go`, `tabBar`): bottom row of icon-over-label tabs; selected tab in `Accent`, the others `TextMuted`.
 - Account row (`accountRows`): name on the left; balance on the right with the original-currency balance under it in `TextMuted`.
+- Icon button (`iconButton`): a 44×44 `ui.Button` with only an icon and a `Label`.
+- Totals (`app/ios/home.go`, `totals`): 月支出, 月收入, 結餘, one line each; a hidden 結餘 reads `••••`, an unread month `—`.
+- Day header and transaction row (`homeDay`, `homeRow`): date and day total; title over a `TextMuted` detail on the left, amount over 估算 or the received amount on the right.
 
 Icons: Remix Icon line SVGs (Apache-2.0, v4.6.0 from `unpkg.com/remixicon@4.6.0/icons/`), stored in `app/ios/icons/remix/` and drawn with `ui.Icon`, which takes the text color. Category icon codes stay as in `worker/src/category-style.ts`.
 
