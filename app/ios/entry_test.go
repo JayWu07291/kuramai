@@ -307,6 +307,27 @@ func TestTheItemOfAMerchantIsNotInATransfer(t *testing.T) {
 	}
 }
 
+func TestSwitchingTheKindStartsWithTheAccountUsedLastForThatKind(t *testing.T) {
+	last := screen.Preferences{
+		LastExpense: screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay},
+		LastIncome:  screen.LastUse{PaymentAccountID: "cash"},
+	}
+	for name, chosen := range map[string]string{"沒有選": "午餐", "選過付款方式": "刷卡", "選過付款帳戶": "玉山"} {
+		t.Run(name, func(t *testing.T) {
+			a, tt := entryApp(t, last)
+			tap(t, tt, "9", "收起", chosen)
+			a.state.Entry.ChooseKind(rules.KindIncome)
+			if got := a.state.Entry.AccountID; got != "cash" {
+				t.Errorf("存入帳戶 %s，要 cash", got)
+			}
+			a.state.Entry.ChooseKind(rules.KindExpense)
+			if e := a.state.Entry; e.AccountID != "esun" || e.Method != rules.MethodEPay {
+				t.Errorf("付款帳戶 %s、付款方式 %s，要 esun、epay", e.AccountID, e.Method)
+			}
+		})
+	}
+}
+
 type sentCommit struct {
 	CommitID string     `json:"commitId"`
 	Rows     rules.Rows `json:"rows"`

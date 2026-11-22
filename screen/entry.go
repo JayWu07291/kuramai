@@ -30,7 +30,7 @@ type Entry struct {
 
 	settings      rules.Settings
 	last          Preferences
-	accountChosen bool
+	paymentChosen bool
 	prefilledItem string
 	submission    syncer.Submission
 }
@@ -48,13 +48,13 @@ func (e *Entry) use(s rules.Settings) {
 }
 
 func (e *Entry) fitAccount() {
-	if !e.accountChosen {
+	if !e.paymentChosen {
 		last := e.lastUse()
 		e.AccountID, e.Method = last.PaymentAccountID, last.PaymentMethod
 	}
 	if _, ok := e.account(); !ok {
 		e.AccountID = ""
-		if accounts := e.accounts(); len(accounts) > 0 && !e.accountChosen {
+		if accounts := e.accounts(); len(accounts) > 0 && !e.paymentChosen {
 			e.AccountID = accounts[0].ID
 		}
 	}
@@ -90,6 +90,7 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	}
 	e.Kind = k
 	e.CategoryID, e.SubcategoryID = "", ""
+	e.paymentChosen = false
 	if k == rules.KindTransfer {
 		e.ChooseMerchant("")
 	}
@@ -108,11 +109,11 @@ func (e *Entry) ChooseCategory(id string) {
 func (e *Entry) ChooseSubcategory(id string) { e.SubcategoryID = id }
 
 func (e *Entry) ChooseAccount(id string) {
-	e.AccountID, e.accountChosen = id, true
+	e.AccountID, e.paymentChosen = id, true
 	e.fitMethod()
 }
 
-func (e *Entry) ChooseMethod(m rules.PaymentMethod) { e.Method, e.accountChosen = m, true }
+func (e *Entry) ChooseMethod(m rules.PaymentMethod) { e.Method, e.paymentChosen = m, true }
 
 func (e *Entry) ChooseMerchant(id string) {
 	e.MerchantID = id
