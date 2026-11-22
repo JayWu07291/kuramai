@@ -8,6 +8,7 @@ import (
 
 	"github.com/JayWu07291/kuramai/auth"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo"
 )
 
@@ -16,8 +17,10 @@ type app struct {
 	state screen.App
 	about about
 	auth  *auth.Client
-	api   screen.API
+	sync  *syncer.Sync
 	early []string
+
+	dataDir string
 }
 
 func (a *app) background(work func(ctx context.Context) error, done func(err error)) {
@@ -52,21 +55,62 @@ func (a *app) openURL(raw string) {
 	}
 }
 
+func (a *app) readHome() {
+	month := a.state.Month
+	a.state.HomeCached(a.sync.CachedMonth(month))
+	if a.win == nil {
+		return
+	}
+	a.state.HomeLoading()
+	var m syncer.Month
+	a.background(func(ctx context.Context) (err error) {
+		m, err = a.sync.ReadMonth(ctx, month)
+		return err
+	}, func(err error) { a.state.HomeRead(month, m, err) })
+}
+
 func (a *app) readAccounts() {
-	if a.win == nil || a.state.Accounts.Loading {
+	a.state.AccountsCached(a.sync.CachedAccounts())
+	if a.win == nil {
 		return
 	}
 	a.state.AccountsLoading()
-	var acc screen.Accounts
+	var acc syncer.Accounts
 	a.background(func(ctx context.Context) (err error) {
-		acc, err = screen.ReadAccounts(ctx, a.api)
+		acc, err = a.sync.ReadAccounts(ctx)
 		return err
 	}, func(err error) { a.state.AccountsRead(acc, err) })
 }
 
+func (a *app) rereadHome() {
+	a.sync.ExpireCache()
+	a.readHome()
+}
+
+func (a *app) rereadAccounts() {
+	a.sync.ExpireCache()
+	a.readAccounts()
+}
+
+func (a *app) reopen() {
+	a.sync.ExpireCache()
+	a.win.Update(func() { a.state.Reopen(a.sync.Today()) })
+}
+
 func (a *app) logout() {
 	a.state.AuthStarted()
-	a.background(a.auth.Logout, a.state.LogoutFinished)
+	a.background(a.endLogin, a.state.LogoutFinished)
+}
+
+func (a *app) endLogin(ctx context.Context) error {
+	if err := a.auth.Logout(ctx); err != nil {
+		return err
+	}
+	return a.sync.ClearCache()
+}
+
+func (a *app) toggleBalance() {
+	a.state.ToggleBalance(func(p screen.Preferences) error { return p.Save(a.dataDir) })
 }
 
 type mygoSecrets struct{}

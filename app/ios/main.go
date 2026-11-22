@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/JayWu07291/kuramai/auth"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,6 +28,15 @@ func (a about) view(c *ui.Context) {
 	})
 }
 
+func dirOf(name mygo.PathName) string {
+	dir, err := mygo.App.Path(name)
+	if err != nil {
+		log.Print(err)
+		return ""
+	}
+	return dir
+}
+
 func main() {
 	login := auth.New(auth.Config{
 		Resource:    workerURL,
@@ -37,7 +48,6 @@ func main() {
 	a := &app{
 		about: about{version: mygo.App.Version(), build: buildNumber, worker: workerURL},
 		auth:  login,
-		api:   screen.NewWorker(workerURL, login.HTTPClient()),
 	}
 	mygo.App.OnOpenURL(func(raw string) {
 		if a.win == nil {
@@ -47,13 +57,26 @@ func main() {
 		a.win.Update(func() { a.openURL(raw) })
 	})
 	mygo.App.WhenReady(func() {
-		a.state = screen.New(login.LoggedIn())
+		a.dataDir = dirOf(mygo.PathUserData)
+		a.sync = syncer.New(syncer.Config{
+			BaseURL:  workerURL,
+			HTTP:     login.HTTPClient(),
+			CacheDir: dirOf(mygo.PathCache),
+			Now:      time.Now,
+		})
+		a.state = screen.New(login.LoggedIn(), mygo.Network.Status().Online, a.sync.Today(), screen.LoadPreferences(a.dataDir))
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
 		a.win.Update(func() {
 			for _, raw := range a.early {
 				a.openURL(raw)
 			}
 			a.early = nil
+		})
+		mygo.App.OnActivate(func(bool) { a.reopen() })
+		mygo.Network.OnChanged(func(s mygo.NetworkStatus) {
+			if a.state.CameOnline(s.Online) {
+				a.reopen()
+			}
 		})
 	})
 	if err := mygo.App.Run(); err != nil {

@@ -8,16 +8,31 @@ import (
 )
 
 var (
+	//go:embed icons/remix/home-5-line.svg
+	homeSVG []byte
 	//go:embed icons/remix/wallet-3-line.svg
 	walletSVG []byte
 	//go:embed icons/remix/settings-3-line.svg
 	settingsSVG []byte
 	//go:embed icons/remix/refresh-line.svg
 	refreshSVG []byte
+	//go:embed icons/remix/arrow-left-s-line.svg
+	previousSVG []byte
+	//go:embed icons/remix/arrow-right-s-line.svg
+	nextSVG []byte
+	//go:embed icons/remix/eye-line.svg
+	eyeSVG []byte
+	//go:embed icons/remix/eye-off-line.svg
+	eyeOffSVG []byte
 
+	homeIcon     = ui.MustParseSVG(homeSVG)
 	walletIcon   = ui.MustParseSVG(walletSVG)
 	settingsIcon = ui.MustParseSVG(settingsSVG)
 	refreshIcon  = ui.MustParseSVG(refreshSVG)
+	previousIcon = ui.MustParseSVG(previousSVG)
+	nextIcon     = ui.MustParseSVG(nextSVG)
+	eyeIcon      = ui.MustParseSVG(eyeSVG)
+	eyeOffIcon   = ui.MustParseSVG(eyeOffSVG)
 )
 
 func (a *app) view(c *ui.Context) {
@@ -29,8 +44,10 @@ func (a *app) view(c *ui.Context) {
 		switch a.state.Tab {
 		case screen.TabSettings:
 			a.settingsView(c.Key("settings"))
-		default:
+		case screen.TabAccounts:
 			a.accountsView(c.Key("accounts"))
+		default:
+			a.homeView(c.Key("home"))
 		}
 		ui.Divider(c)
 		a.tabBar(c)
@@ -61,23 +78,21 @@ func (a *app) loginView(c *ui.Context) {
 
 func (a *app) accountsView(c *ui.Context) {
 	t := c.Theme()
-	p := a.state.Accounts
-	if p.NeedsRead() {
+	if a.state.Accounts.NeedsRead() {
 		a.readAccounts()
 	}
+	p := a.state.Accounts
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4)).Children(func() {
 			ui.Text(c, "帳戶").FontSize(28).Bold()
 			ui.Spacer(c)
 			if p.Loading {
 				ui.Spinner(c).Label("讀取中")
-			} else if ui.Button(c, "").Label("重新讀取").Children(func() { ui.Icon(c, refreshIcon) }).Clicked() {
-				a.readAccounts()
+			} else if iconButton(c, "重新讀取", refreshIcon).Clicked() {
+				a.rereadAccounts()
 			}
 		})
-		if p.Error != "" {
-			ui.Text(c, "讀取失敗："+p.Error).TextColor(t.Danger).Padding(0, t.Space(4))
-		}
+		readError(c, p.Error, p.Loaded)
 		ui.Scroll(c.Key("list")).Fill().Children(func() {
 			accountRows(c.Key("active"), p.Content.Active)
 			if len(p.Content.Archived) > 0 {
@@ -86,6 +101,22 @@ func (a *app) accountsView(c *ui.Context) {
 			}
 		})
 	})
+}
+
+func iconButton(c *ui.Context, label string, icon *ui.SVG) ui.Element {
+	return ui.Button(c, "").Label(label).MinWidth(44).Height(44).Children(func() { ui.Icon(c, icon) })
+}
+
+func readError(c *ui.Context, message string, loaded bool) {
+	if message == "" {
+		return
+	}
+	t := c.Theme()
+	message = "讀取失敗：" + message + "。"
+	if loaded {
+		message += "現在顯示上次讀取的內容。"
+	}
+	ui.Text(c, message).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2))
 }
 
 func accountRows(c *ui.Context, rows []screen.AccountRow) {
@@ -110,6 +141,15 @@ func (a *app) settingsView(c *ui.Context) {
 	ui.Column(c).Fill().Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
 		ui.Text(c, "設定").FontSize(28).Bold()
 		a.about.view(c)
+		if ui.Button(c, "清除快取").Height(44).Clicked() {
+			a.state.CacheCleared(a.sync.ClearCache())
+		}
+		if a.state.CacheMessage != "" {
+			ui.Text(c, a.state.CacheMessage).TextColor(t.TextMuted)
+		}
+		if a.state.CacheError != "" {
+			ui.Text(c, "清除快取失敗："+a.state.CacheError).TextColor(t.Danger)
+		}
 		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy).Clicked() {
 			a.logout()
 		}
@@ -127,12 +167,13 @@ func (a *app) tabBar(c *ui.Context) {
 			color = t.Accent
 		}
 		ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(t.Space(0.5)).Padding(t.Space(2)).Label(label).
-			OnClick(func() { a.state.Tab = which }).Children(func() {
+			OnClick(func() { a.state.Open(which) }).Children(func() {
 			ui.Icon(c, icon).FontSize(24).TextColor(color)
 			ui.Text(c, label).FontSize(11).TextColor(color)
 		})
 	}
 	ui.Row(c).FillWidth().Children(func() {
+		tab(c.Key("tab-home"), screen.TabHome, "首頁", homeIcon)
 		tab(c.Key("tab-accounts"), screen.TabAccounts, "帳戶", walletIcon)
 		tab(c.Key("tab-settings"), screen.TabSettings, "設定", settingsIcon)
 	})

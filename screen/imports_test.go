@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func TestLoginAndScreenStateDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "github.com/JayWu07291/kuramai/auth", "github.com/JayWu07291/kuramai/screen").CombinedOutput()
+func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "github.com/JayWu07291/kuramai/auth", "github.com/JayWu07291/kuramai/screen", "github.com/JayWu07291/kuramai/syncer").CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list：%v\n%s", err, out)
 	}

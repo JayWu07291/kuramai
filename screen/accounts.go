@@ -2,13 +2,13 @@ package screen
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type AccountRow struct {
@@ -21,27 +21,23 @@ type Accounts struct {
 	Active, Archived []AccountRow
 }
 
-func ReadAccounts(ctx context.Context, api API) (Accounts, error) {
-	accounts, err := api.PaymentAccounts(ctx)
-	if err != nil {
-		return Accounts{}, err
-	}
-	balances, err := api.Balances(ctx)
-	if err != nil {
-		return Accounts{}, err
-	}
-	byID := map[string]Balance{}
-	for _, b := range balances {
+func BuildAccounts(read syncer.Accounts) Accounts {
+	byID := map[string]syncer.AccountBalance{}
+	for _, b := range read.Balances {
 		byID[b.PaymentAccountID] = b
 	}
-	slices.SortStableFunc(accounts, func(a, b PaymentAccount) int {
+	accounts := slices.Clone(read.PaymentAccounts)
+	slices.SortStableFunc(accounts, func(a, b rules.PaymentAccount) int {
 		return cmp.Or(cmp.Compare(a.SortOrder, b.SortOrder), cmp.Compare(a.ID, b.ID))
 	})
 	var out Accounts
 	for _, a := range accounts {
-		b := byID[a.ID]
-		row := AccountRow{ID: a.ID, Name: a.Name, Balance: FormatAmount(b.Amount, rules.HomeCurrency)}
-		if a.Currency != rules.HomeCurrency {
+		row := AccountRow{ID: a.ID, Name: a.Name, Balance: Unknown}
+		b, read := byID[a.ID]
+		if read {
+			row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
+		}
+		if read && a.Currency != rules.HomeCurrency {
 			var orig int64
 			if b.OrigAmount != nil {
 				orig = *b.OrigAmount
@@ -54,14 +50,25 @@ func ReadAccounts(ctx context.Context, api API) (Accounts, error) {
 			out.Active = append(out.Active, row)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func FormatAmount(amount int64, currency string) string {
+	return formatAmount(amount, currency, "")
+}
+
+func FormatSigned(amount int64, currency string) string {
+	return formatAmount(amount, currency, "+")
+}
+
+func formatAmount(amount int64, currency, plus string) string {
 	sign := ""
-	if amount < 0 {
+	switch {
+	case amount < 0:
 		sign = "-"
 		amount = -amount
+	case amount > 0:
+		sign = plus
 	}
 	whole, frac := amount, int64(0)
 	if currency != rules.HomeCurrency {
