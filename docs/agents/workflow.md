@@ -5,7 +5,7 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 ## Sessions
 
 - **One issue, one session up to the PR.** The user opens a fresh session and types `/implement <issue url>`. Planning stays in the wayfinder session. The session ends when the PR is open and, when the PR needs a device check, the 「測試」 app is built.
-- **After the PR**: new behaviour and fixes from the device check are done in a new session on the same PR. It switches to the PR's branch in place of steps 1–3 of Start, and starts from the PR body and `git diff main...HEAD`. The first session's report gives the exact text to type into it. In #235, the one feedback round done in the first session (29 calls) took 40% of its cache reads.
+- **After the PR**: new behaviour and fixes from the device check are done in a new session on the same PR. It switches to the PR's branch in place of steps 1–3 of Start, and starts from the PR body and `git diff main...HEAD`. The report of the session that ends gives the exact text to type into it. In #235, the one feedback round done in the first session (29 calls) took 40% of its cache reads.
 - **Subagents** are for review, bug hunts and research only. Code is written in a session that owns the issue or continues its PR.
 - **A session starting a coding session**: only when the user asks. The new session works in its own worktree, never in the main checkout. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports progress and questions to the user. The user answers the new session directly.
 - **Parallel work** runs in a worktree: `claude --worktree <branch>`, created under `.claude/worktrees/`. Any test or typecheck config that matches files from the repo root must exclude `.claude/worktrees/`, or each worktree's copy is collected again. The current Vitest and `tsc` configs already do; Go skips dot-directories on its own. Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked. A worktree session already runs in the worktree: use relative paths. A `cd` to the worktree's absolute path chained with a loop makes Claude Code refuse the command as too complex to verify (8 refusals in one session).
@@ -67,7 +67,7 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 2. Then dispatch 1 subagent to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」
 3. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and ask.
    - Commit each round's fixes as 1 commit. From round 2 on, the review covers only that commit (`git show HEAD`): give it with `SendMessage` to the subagent that hunted bugs in round 1.
-   - Skip round 3 when round 2's fix has a test that went red, then green, and changes only 1 place.
+   - Skip round 3, and count the review as done, when round 2's fix has a test that went red, then green, and changes only 1 place.
 
 **Dispatching**: every subagent prompt asks it to mark what it could not confirm and say where it looked. Check a subagent's evidence before using its answer.
 
@@ -92,7 +92,7 @@ Vitest runs with `VITEST_MAX_WORKERS=4` in CI only. The runner has 2 vCPUs (`npr
 
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.
-- **Auto-merge**: a PR whose Merge Danger says `Door: two-way` and that is not high-risk gets `gh pr merge --auto --merge`, run as its own command (`.claude/settings.json` allows exactly that command). Send exactly that text, run from the repo root: no `cd`, no `&&`, no PR number. Any other text misses the allow rule, and the auto mode classifier then denies it as "Merge Without Review" (#163). GitHub merges once CI passes and deletes the remote branch; move on without waiting. A one-way door gets no auto-merge: leave the merge to the user.
+- **Auto-merge**: a PR whose Merge Danger says `Door: two-way` and that is not high-risk and needs no device check gets `gh pr merge --auto --merge`, run as its own command (`.claude/settings.json` allows exactly that command). Send exactly that text, run from the repo root: no `cd`, no `&&`, no PR number. Any other text misses the allow rule, and the auto mode classifier then denies it as "Merge Without Review" (#163). GitHub merges once CI passes and deletes the remote branch; move on without waiting. For a one-way door or a device check, leave the merge to the user.
 - **High-risk changes** get no auto-merge: a D1 migration or schema change, sign-in, CI, a fork's version. Paste the evidence in the PR (test output, device screenshots, `curl` results) and leave the merge to the user.
 
 ## End-of-session report
