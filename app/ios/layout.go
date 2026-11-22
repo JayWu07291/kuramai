@@ -54,8 +54,12 @@ func (a *app) view(c *ui.Context) {
 		default:
 			a.homeView(c.Key("home"))
 		}
-		if n := len(a.state.Failed()); n > 0 && a.state.Tab != screen.TabHome {
-			ui.Text(c, fmt.Sprintf("有 %d 筆沒有存成，請看首頁。", n)).TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
+		if n := len(a.state.Failed()); n > 0 {
+			where := "首頁"
+			if a.state.Tab == screen.TabHome {
+				where = "列表最上面"
+			}
+			ui.Text(c, fmt.Sprintf("有 %d 筆沒有存成，請看%s。", n, where)).TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
 		}
 		ui.Divider(c)
 		a.tabBar(c)

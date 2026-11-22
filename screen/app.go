@@ -86,7 +86,7 @@ func (a *App) restart(phase Phase) {
 	if a.Phase == PhaseRelogin {
 		entry, editing, outgoing = a.Entry, a.editing, a.outgoing
 	}
-	*a = App{Entry: entry, editing: editing, outgoing: outgoing, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
+	*a = App{Entry: entry, editing: editing, outgoing: outgoing, homeLoads: a.homeLoads, accountsLoads: a.accountsLoads, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
 }
 
 func (a *App) authDone(err error) bool {
