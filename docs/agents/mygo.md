@@ -31,6 +31,7 @@ One line per pattern. Detail goes in an ADR, never in a code comment (`CODING_ST
 - Coming back to the front, coming online and 「重新讀取」 call `Sync.ExpireCache` first, so the whole screen is read again (ADR-0027).
 - Closing a screen from a click inside its own view: pass the content down as an argument (`entryView`), because the rest of that frame still draws after `screen.App` drops it.
 - A page above the tab bar is `FillWidth().Grow(1).Basis(0).MinHeight(0)`, not `Fill()`: a nested `Fill()` column keeps its content's height, so a long list pushes the tab bar off the window.
+- Text fields, chips, selects, dates and the calculator keypad: copy how `app/ios/entry.go` writes them. Read MyGO's own docs only in the cases under When to consult.
 - Input labels: `ui.Text` plus `LabelledBy` on the control, so `ui.NewTester` finds one element by that name and a tap on the label focuses the control.
 - Files: `mygo.App.Path` gives `PathCache` (screen cache) and `PathUserData` (`preferences.json`), called in `WhenReady`. Write files with `syncer.WriteFile` (temp file, fsync, rename).
 - URLs: `OnOpenURL` is registered before `Run`, so a cold launch by the callback URL still delivers it; it buffers URLs that arrive before the window, and dispatches by host (`oauth` → `auth.Client.HandleCallback`).
