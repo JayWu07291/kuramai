@@ -27,7 +27,7 @@ describe("店家", () => {
     const { transactions } = await read("/transactions?month=2026-11");
     const [sent] = merchantRequest.rows.transactions;
     const got = transactions.find((t: { id: string }) => t.id === sent.id);
-    expect(got).toMatchObject({ merchant_id: "dintaifung", item: "午餐" });
+    expect(got).toMatchObject({ merchant_id: "dintaifung", item: "午餐", input: sent.input });
     expect(transactions.find((t: { id: string }) => t.id === commitRequest.rows.transactions[0].id).merchant_id).toBeNull();
   });
 

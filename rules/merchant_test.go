@@ -149,11 +149,13 @@ func TestChangingTheMerchantIsAudited(t *testing.T) {
 }
 
 func TestAssembledMerchantCommitMatchesMerchantRequestExample(t *testing.T) {
-	_, l := sendInput(t, ledgerOf(t, merchantSettings(dintaifung)), lunchInput())
+	s := merchantSettings(dintaifung)
+	s.Tags = []rules.Tag{{ID: "non-essential", Name: "非必要"}}
+	_, l := sendInput(t, ledgerOf(t, s), lunchInput())
 	commit, _ := sendInput(t, l, rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: "5e8a1c3f-2b7d-4e9a-8c6f-1d3b5a7e9c20", Entry: rules.Expense{
 			Date: "2026-11-12", MerchantID: "dintaifung", SubcategoryID: "lunch",
-			PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800, Currency: "TWD",
+			PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800, Currency: "TWD", TagIDs: []string{"non-essential"},
 		}}},
 		Now:   time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC),
 		Actor: "iphone",
