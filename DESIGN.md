@@ -44,6 +44,7 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Amount box and keypad (`app/ios/entry.go`, `amountBox`, `keypad`): the typed expression in 28 bold on `Surface`, its total under it; a 4-column grid of `ui.Button` at the bottom, hidden while a text input has the focus.
 - Entry bar (`entryBar`): 取消, the title and 儲存 on one line above the scrolling fields.
 - Text field and date field (`input`, `dateField`): a 13 `TextMuted` label over a built-in `TextInput`, or over 前一天 / 後一天, the date and a `DateInput`.
+- Unsent entry (`app/ios/home.go`, `failedEntry`): above the totals, what was not saved and why in `Danger`, with 再送 1 次, 修改 and 不存. Saving itself shows no progress.
 - Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label.
 
 Icons: Remix Icon line SVGs (Apache-2.0, v4.6.0 from `unpkg.com/remixicon@4.6.0/icons/`), stored in `app/ios/icons/remix/` and drawn with `ui.Icon`, which takes the text color. Category icon codes stay as in `worker/src/category-style.ts`.

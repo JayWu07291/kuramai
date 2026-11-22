@@ -33,6 +33,7 @@ type Entry struct {
 	paymentChosen bool
 	prefilledItem string
 	submission    syncer.Submission
+	preview       syncer.Preview
 }
 
 type Choice struct{ ID, Name string }
@@ -268,28 +269,39 @@ func (e *Entry) content(amount int64) rules.Entry {
 	}
 }
 
-func (e *Entry) save(now time.Time) (syncer.Submission, bool) {
-	if e.Saving {
-		return syncer.Submission{}, false
+func (e *Entry) Title() string {
+	title := cmp.Or(e.Item, e.SubcategoryName())
+	if e.Kind == rules.KindTransfer {
+		title = cmp.Or(e.Item, "轉帳")
 	}
-	e.Error = ""
-	if !e.Unconfirmed {
-		settled := e.Amount.Settle()
-		switch {
-		case settled.Problem != "":
-			e.Error = settled.Problem
-		case !settled.HasAmount:
-			e.Error = "請輸入完整的金額"
-		}
-		if e.Error != "" {
-			return syncer.Submission{}, false
-		}
-		e.submission = syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{
-			rules.NewTransaction{TxID: syncer.NewID(), Entry: e.content(settled.Amount), CreatedAt: now},
-		}}
+	return title + " " + FormatAmount(e.Amount.Settle().Amount, e.Amount.Currency)
+}
+
+func (e *Entry) prepare(now time.Time) bool {
+	settled := e.Amount.Settle()
+	switch {
+	case settled.Problem != "":
+		e.Error = settled.Problem
+		return false
+	case !settled.HasAmount:
+		e.Error = "請輸入完整的金額"
+		return false
 	}
-	e.Saving = true
-	return e.submission, true
+	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{
+		rules.NewTransaction{TxID: syncer.NewID(), Entry: e.content(settled.Amount), CreatedAt: now},
+	}}
+	preview, err := syncer.NewPreview(e.settings, sub)
+	if err != nil {
+		e.Error = errorText(err)
+		return false
+	}
+	e.submission, e.preview = sub, preview
+	return true
+}
+
+func (e *Entry) start() syncer.Submission {
+	e.Saving, e.Error = true, ""
+	return e.submission
 }
 
 func (e *Entry) failed(err error) {
@@ -323,32 +335,79 @@ func (a *App) EntrySettingsRead(s rules.Settings, err error) {
 }
 
 func (a *App) entryUse() {
-	if a.Entry != nil && a.EntrySettings.Loaded && !a.Entry.Saving && !a.Entry.Unconfirmed {
+	if a.Entry != nil && a.EntrySettings.Loaded {
 		a.Entry.use(a.EntrySettings.Content)
 	}
 }
 
-func (a *App) EntrySave(now time.Time) (syncer.Submission, bool) {
-	if a.Entry == nil {
+func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Submission, bool) {
+	e := a.Entry
+	if e == nil || !e.prepare(now) {
 		return syncer.Submission{}, false
 	}
-	return a.Entry.save(now)
+	a.remember(e, save)
+	if !slices.Contains(a.Unsent, e) {
+		a.Unsent = append(a.Unsent, e)
+	}
+	a.Entry = nil
+	sub := e.start()
+	a.redraw()
+	return sub, true
 }
 
-func (a *App) EntrySent(id string, err error, save func(Preferences) error) {
+func (a *App) EntrySent(id string, err error) (syncer.Preview, bool) {
 	a.relogin(err)
-	e := a.Entry
-	if e == nil || e.submission.ID != id {
-		return
+	i := slices.IndexFunc(a.Unsent, func(e *Entry) bool { return e.Saving && e.submission.ID == id })
+	if i < 0 {
+		return syncer.Preview{}, false
 	}
+	e := a.Unsent[i]
+	a.Accounts.reopen()
 	if err != nil {
 		e.failed(err)
+		a.redraw()
+		return syncer.Preview{}, false
+	}
+	a.Unsent = slices.Delete(a.Unsent, i, i+1)
+	a.month = e.preview.Month(a.month, a.Month)
+	a.accounts = e.preview.Accounts(a.accounts)
+	a.redraw()
+	return e.preview, true
+}
+
+func (a *App) SentMonthCached(p syncer.Preview, m syncer.Month, ok bool) {
+	if !ok || !p.In(m) {
+		a.Home.reopen()
 		return
 	}
-	a.remember(e, save)
-	a.Entry = nil
-	a.Home.reopen()
-	a.Accounts.reopen()
+	a.month = m
+	a.redraw()
+}
+
+func (a *App) Failed() []*Entry {
+	var out []*Entry
+	for _, e := range a.Unsent {
+		if !e.Saving {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (a *App) SendAgain(e *Entry) syncer.Submission {
+	sub := e.start()
+	a.redraw()
+	return sub
+}
+
+func (a *App) EditUnsent(e *Entry) {
+	a.Entry = e
+	a.EntrySettings = Page[rules.Settings]{}
+}
+
+func (a *App) DropUnsent(e *Entry) {
+	a.Unsent = slices.DeleteFunc(a.Unsent, func(x *Entry) bool { return x == e })
+	a.redraw()
 }
 
 func (a *App) remember(e *Entry, save func(Preferences) error) {

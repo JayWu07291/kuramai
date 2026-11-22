@@ -27,7 +27,7 @@ func changedBy(c rules.Commit, before, after rules.Ledger) func(path string, bod
 				return monthAfter(txs, month, c, after)
 			})
 		case monthlySummaryPath:
-			err = rewrite(fields, "monthly_summary", func(cells []summaryCell) []summaryCell {
+			err = rewrite(fields, "monthly_summary", func(cells []SummaryCell) []SummaryCell {
 				return summaryAfter(cells, month, moves)
 			})
 		case balancesPath:
@@ -90,16 +90,9 @@ func monthAfter(txs []rules.StoredTransaction, month string, c rules.Commit, aft
 
 func monthOf(date string) string { return date[:len("2006-01")] }
 
-type summaryCell struct {
-	PaymentAccountID *string `json:"payment_account_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	Amount           int64   `json:"amount"`
-	OrigAmount       *int64  `json:"orig_amount"`
-}
-
 type move struct {
 	month string
-	summaryCell
+	SummaryCell
 }
 
 func movesOf(c rules.Commit, before, after rules.Ledger) []move {
@@ -113,7 +106,7 @@ func movesOf(c rules.Commit, before, after rules.Ledger) []move {
 			return
 		}
 		for _, p := range t.Postings {
-			m := move{monthOf(t.Date), summaryCell{PaymentAccountID: p.PaymentAccountID, SubcategoryID: p.SubcategoryID, Amount: sign * p.Amount}}
+			m := move{monthOf(t.Date), SummaryCell{PaymentAccountID: p.PaymentAccountID, SubcategoryID: p.SubcategoryID, Amount: sign * p.Amount}}
 			if p.PaymentAccountID != nil && currency[*p.PaymentAccountID] != rules.HomeCurrency {
 				var orig int64
 				if p.OrigAmount != nil && p.OrigCurrency != nil && *p.OrigCurrency == currency[*p.PaymentAccountID] {
@@ -133,16 +126,16 @@ func movesOf(c rules.Commit, before, after rules.Ledger) []move {
 	return moves
 }
 
-func summaryAfter(cells []summaryCell, month string, moves []move) []summaryCell {
+func summaryAfter(cells []SummaryCell, month string, moves []move) []SummaryCell {
 	for _, m := range moves {
 		if m.month != month {
 			continue
 		}
-		i := slices.IndexFunc(cells, func(c summaryCell) bool {
+		i := slices.IndexFunc(cells, func(c SummaryCell) bool {
 			return same(c.PaymentAccountID, m.PaymentAccountID) && same(c.SubcategoryID, m.SubcategoryID)
 		})
 		if i < 0 {
-			cells = append(cells, m.summaryCell)
+			cells = append(cells, m.SummaryCell)
 			continue
 		}
 		cells[i].Amount += m.Amount

@@ -1,6 +1,8 @@
 package screen
 
 import (
+	"slices"
+
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
 )
@@ -33,11 +35,15 @@ type App struct {
 
 	Entry         *Entry
 	EntrySettings Page[rules.Settings]
+	Unsent        []*Entry
 
 	Preferences      Preferences
 	PreferencesError string
 
 	CacheMessage, CacheError string
+
+	month    syncer.Month
+	accounts syncer.Accounts
 
 	thisMonth string
 	online    bool
@@ -74,10 +80,11 @@ func (a *App) LogoutFinished(err error) {
 
 func (a *App) restart(phase Phase) {
 	var entry *Entry
+	var unsent []*Entry
 	if a.Phase == PhaseRelogin {
-		entry = a.Entry
+		entry, unsent = a.Entry, a.Unsent
 	}
-	*a = App{Entry: entry, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
+	*a = App{Entry: entry, Unsent: unsent, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
 }
 
 func (a *App) authDone(err error) bool {
@@ -118,11 +125,14 @@ func (a *App) CameOnline(online bool) bool {
 }
 
 func (a *App) ShowMonth(month string) {
-	a.Month, a.Home = month, Page[Home]{}
+	a.Month, a.Home, a.month = month, Page[Home]{}, syncer.Month{}
 }
 
 func (a *App) HomeCached(m syncer.Month, ok bool) {
-	h, err := BuildHome(m)
+	if ok {
+		a.month = m
+	}
+	h, err := a.home()
 	a.Home.show(h, ok && err == nil)
 }
 
@@ -135,13 +145,17 @@ func (a *App) HomeRead(month string, m syncer.Month, err error) {
 	}
 	var h Home
 	if err == nil {
-		h, err = BuildHome(m)
+		a.month = m
+		h, err = a.home()
 	}
 	a.Home.finish(h, err)
 }
 
 func (a *App) AccountsCached(acc syncer.Accounts, ok bool) {
-	a.Accounts.show(BuildAccounts(acc), ok)
+	if ok {
+		a.accounts = acc
+	}
+	a.Accounts.show(a.accountRows(), ok)
 }
 
 func (a *App) AccountsLoading() { a.Accounts.load() }
@@ -151,7 +165,47 @@ func (a *App) AccountsRead(acc syncer.Accounts, err error) {
 	if a.Phase != PhaseReady {
 		return
 	}
-	a.Accounts.finish(BuildAccounts(acc), err)
+	if err == nil && !a.saving() {
+		a.accounts = acc
+	}
+	if a.saving() {
+		a.Accounts.keep(err)
+		return
+	}
+	a.Accounts.finish(a.accountRows(), err)
+}
+
+func (a *App) saving() bool {
+	return slices.ContainsFunc(a.Unsent, func(e *Entry) bool { return e.Saving })
+}
+
+func (a *App) home() (Home, error) {
+	m := a.month
+	for _, e := range a.Unsent {
+		if e.Saving {
+			m = e.preview.Month(m, a.Month)
+		}
+	}
+	return BuildHome(m)
+}
+
+func (a *App) accountRows() Accounts {
+	acc := a.accounts
+	for _, e := range a.Unsent {
+		if e.Saving {
+			acc = e.preview.Accounts(acc)
+		}
+	}
+	return BuildAccounts(acc)
+}
+
+func (a *App) redraw() {
+	if h, err := a.home(); a.Home.Loaded && err == nil {
+		a.Home.Content = h
+	}
+	if a.Accounts.Loaded {
+		a.Accounts.Content = a.accountRows()
+	}
 }
 
 func (a *App) relogin(err error) {
@@ -168,6 +222,7 @@ func (a *App) CacheCleared(err error) {
 	}
 	a.CacheMessage = "已清除快取"
 	a.Home, a.Accounts = Page[Home]{}, Page[Accounts]{}
+	a.month, a.accounts = syncer.Month{}, syncer.Accounts{}
 }
 
 func (a *App) ToggleBalance(save func(Preferences) error) {
