@@ -19,7 +19,9 @@ const (
 
 type Outgoing struct {
 	Title       string
+	Delete      bool
 	Unconfirmed bool
+	Conflict    bool
 	Error       string
 
 	state      outgoingState
@@ -44,11 +46,15 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Sub
 	}
 	e.Error = ""
 	a.remember(e, save)
+	a.queue(&Outgoing{Title: e.title(), entry: *e, submission: sub, preview: preview})
+	return sub, true
+}
+
+func (a *App) queue(o *Outgoing) {
 	a.remove(a.editing)
-	a.outgoing = append(a.outgoing, &Outgoing{Title: e.title(), entry: *e, submission: sub, preview: preview})
+	a.outgoing = append(a.outgoing, o)
 	a.CloseEntry()
 	a.redraw()
-	return sub, true
 }
 
 func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool) {
@@ -60,9 +66,14 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 	o := a.outgoing[i]
 	if err != nil {
 		var unconfirmed *syncer.UnconfirmedError
-		o.state, o.Error = outgoingFailed, errorText(err)
-		o.Unconfirmed = o.Unconfirmed || errors.As(err, &unconfirmed)
+		var conflict *rules.ConflictError
+		o.state, o.Error, o.Conflict = outgoingFailed, errorText(err), errors.As(err, &conflict)
+		o.Unconfirmed = errors.As(err, &unconfirmed)
+		if o.Conflict {
+			a.Home.reopen()
+		}
 	} else {
+		o.Unconfirmed = false
 		o.state, o.version, o.homeLoad, o.accountsLoad = outgoingSent, version, a.homeLoads, a.accountsLoads
 	}
 	a.Accounts.reopen()
@@ -72,7 +83,7 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 
 func (a *App) SentMonthCached(p syncer.Preview, m syncer.Month, ok bool) {
 	switch {
-	case ok && p.In(m):
+	case ok && p.AppliedTo(m, a.Month):
 		a.homeBase = m
 		a.redraw()
 	case p.Touches(a.Month):
@@ -108,8 +119,7 @@ func (a *App) SendAgain(o *Outgoing) syncer.Submission {
 
 func (a *App) EditFailed(o *Outgoing) {
 	e := o.entry
-	a.Entry, a.editing = &e, o
-	a.EntrySettings = Page[rules.Settings]{}
+	a.openEntry(&e, o)
 }
 
 func (a *App) DropFailed(o *Outgoing) {
@@ -125,15 +135,23 @@ func (a *App) sending() bool {
 	return slices.ContainsFunc(a.outgoing, func(o *Outgoing) bool { return o.state == outgoingSending })
 }
 
-func (a *App) home() (Home, error) {
+func (a *App) resultUnknown(id string) bool {
+	return slices.ContainsFunc(a.outgoing, func(o *Outgoing) bool {
+		return (o.state == outgoingSending || o.Unconfirmed) && o.preview.Has(id)
+	})
+}
+
+func (a *App) month() syncer.Month {
 	m := a.homeBase
 	for _, o := range a.outgoing {
 		if o.state != outgoingFailed && !o.homeDone {
 			m = o.preview.Month(m, a.Month)
 		}
 	}
-	return BuildHome(m)
+	return m
 }
+
+func (a *App) home() (Home, error) { return BuildHome(a.month()) }
 
 func (a *App) accountRows() Accounts {
 	acc := a.accountsBase

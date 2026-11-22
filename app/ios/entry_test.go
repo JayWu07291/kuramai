@@ -35,6 +35,7 @@ func entrySettings() rules.Settings {
 			{ID: "gone", CategoryID: "food", Kind: rules.KindExpense, Name: "封存的點心", Archived: true},
 			{ID: "bus", CategoryID: "transport", Kind: rules.KindExpense, Name: "公車"},
 			{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資"},
+			{ID: rules.FxGainLossID, CategoryID: "food", Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true},
 		},
 		Tags:      []rules.Tag{{ID: "non-essential", Name: "非必要"}, {ID: "trip", Name: "旅行"}},
 		Merchants: []rules.Merchant{{ID: "bakery", Name: "麵包店", Last: rules.Prefill{SubcategoryID: "bus", PaymentAccountID: "esun", Item: "可頌"}}},
@@ -157,7 +158,7 @@ func TestAnExpenseHasEverythingTheUserChose(t *testing.T) {
 	}
 }
 
-func sameEntry(a, b rules.Entry) bool {
+func sameEntry(a, b any) bool {
 	x, errX := json.Marshal(a)
 	y, errY := json.Marshal(b)
 	return errX == nil && errY == nil && string(x) == string(y)
@@ -718,7 +719,7 @@ func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
 		t.Error("不知道結果的交易可以修改")
 	}
 	again := a.state.SendAgain(a.state.Failed()[0])
-	a.entrySent(again, 0, errors.New("又失敗"))
+	a.entrySent(again, 0, unconfirmed(t))
 	if third := a.state.SendAgain(a.state.Failed()[0]); third.ID != first.ID || again.ID != first.ID {
 		t.Errorf("送出編號 %s、%s、%s", first.ID, again.ID, third.ID)
 	}

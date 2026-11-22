@@ -24,7 +24,8 @@ type Sync struct {
 	base  string
 	cache *cache
 
-	sending sync.Mutex
+	sending    sync.Mutex
+	unanswered map[string]attempt
 
 	ledgerMu sync.Mutex
 	ledger   *rules.Ledger
@@ -32,7 +33,7 @@ type Sync struct {
 }
 
 func New(cfg Config) *Sync {
-	return &Sync{cfg: cfg, base: strings.TrimSuffix(cfg.BaseURL, "/"), cache: newCache(cfg.CacheDir)}
+	return &Sync{cfg: cfg, base: strings.TrimSuffix(cfg.BaseURL, "/"), cache: newCache(cfg.CacheDir), unanswered: map[string]attempt{}}
 }
 
 func (s *Sync) ClearCache() error {

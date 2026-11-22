@@ -86,28 +86,58 @@ func (s *Sync) sendOnce(ctx context.Context, sub Submission, unknown *bool) (int
 
 func (s *Sync) tryLedger(ctx context.Context, sub Submission, unknown *bool) (int, error) {
 	began, dropped := s.cache.now(), s.droppedLedgers()
-	l, err := s.readLedger(ctx, began)
+	a, again := s.unanswered[sub.ID]
+	if !again {
+		var err error
+		if a, err = s.prepare(ctx, sub, began, dropped); err != nil {
+			return 0, err
+		}
+	}
+	*unknown = again
+	l := a.ledger
+	version, err := s.post(ctx, sub.ID, l.Version(), a.commit)
 	if err != nil {
+		switch {
+		case mayHaveArrived(err):
+			s.unanswered[sub.ID], *unknown = a, true
+		case rejected(err):
+			delete(s.unanswered, sub.ID)
+			*unknown = false
+		}
 		return 0, err
 	}
-	l, commit, err := s.assemble(ctx, l, sub.Changes)
-	if err != nil {
-		return 0, err
-	}
-	s.keepLedger(l, dropped)
-	version, err := s.post(ctx, sub.ID, l.Version(), commit)
-	if err != nil {
-		*unknown = *unknown || mayHaveArrived(err)
-		return 0, err
-	}
+	delete(s.unanswered, sub.ID)
 	if version != l.Version()+1 {
 		s.ExpireCache()
 		return version, nil
 	}
-	after := l.Apply(commit, version)
-	s.cache.advance(began, l.Version(), version, changedBy(commit, l, after))
+	after := l.Apply(a.commit, version)
+	s.cache.advance(began, l.Version(), version, changedBy(a.commit, l, after))
 	s.keepLedger(after, dropped)
 	return version, nil
+}
+
+type attempt struct {
+	ledger rules.Ledger
+	commit rules.Commit
+}
+
+func (s *Sync) prepare(ctx context.Context, sub Submission, began moment, dropped int) (attempt, error) {
+	l, err := s.readLedger(ctx, began)
+	if err != nil {
+		return attempt{}, err
+	}
+	l, commit, err := s.assemble(ctx, l, sub.Changes)
+	if err != nil {
+		return attempt{}, err
+	}
+	s.keepLedger(l, dropped)
+	return attempt{l, commit}, nil
+}
+
+func rejected(err error) bool {
+	var status *StatusError
+	return errors.Is(err, errStaleLedger) || errors.As(err, &status) && status.Status == http.StatusBadRequest
 }
 
 func mayHaveArrived(err error) bool {
