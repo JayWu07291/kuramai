@@ -29,7 +29,7 @@ func (a *app) homeView(c *ui.Context) {
 				ui.Text(c, "這個月還沒有交易").TextColor(t.TextMuted).Padding(t.Space(3), t.Space(4))
 			}
 			for _, d := range p.Content.Days {
-				homeDay(c.Key(d.Date), d)
+				a.homeDay(c.Key(d.Date), d)
 			}
 		})
 		ui.Column(c).FillWidth().Padding(t.Space(2), t.Space(4)).Children(func() {
@@ -44,16 +44,21 @@ func (a *app) failedEntry(c *ui.Context, o *screen.Outgoing) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Children(func() {
 		title, drop := "沒有存成：", "不存"
-		if o.Unconfirmed {
+		switch {
+		case o.Unconfirmed && o.Delete:
+			title, drop = "不知道有沒有刪除：", "不再送"
+		case o.Unconfirmed:
 			title, drop = "不知道有沒有存到：", "不再送"
+		case o.Delete:
+			title, drop = "沒有刪除：", "不刪除"
 		}
 		ui.Text(c, title+o.Title).TextColor(t.Danger)
 		ui.Text(c, o.Error).FontSize(13).TextColor(t.Danger)
 		ui.Row(c).Gap(t.Space(2)).Children(func() {
-			if ui.Button(c, "再送 1 次").Height(44).Clicked() {
+			if !o.Conflict && ui.Button(c, "再送 1 次").Height(44).Clicked() {
 				a.send(a.state.SendAgain(o))
 			}
-			if !o.Unconfirmed && ui.Button(c, "修改").Height(44).Clicked() {
+			if !o.Unconfirmed && !o.Conflict && !o.Delete && ui.Button(c, "修改").Height(44).Clicked() {
 				a.state.EditFailed(o)
 			}
 			if ui.Button(c, drop).Height(44).Clicked() {
@@ -128,7 +133,7 @@ func money(c *ui.Context, m screen.Money, size float32) {
 	ui.Text(c, m.Text).FontSize(size).TextColor(color).SingleLine().Shrink(0)
 }
 
-func homeDay(c *ui.Context, d screen.HomeDay) {
+func (a *app) homeDay(c *ui.Context, d screen.HomeDay) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4), t.Space(1)).Children(func() {
 		ui.Text(c, d.Label).FontSize(13).TextColor(t.TextMuted)
@@ -139,19 +144,23 @@ func homeDay(c *ui.Context, d screen.HomeDay) {
 	})
 	for _, r := range d.Rows {
 		k := c.Key(r.Key)
-		homeRow(k, r)
+		a.homeRow(k, r)
 		ui.Divider(k)
 	}
 }
 
-func homeRow(c *ui.Context, r screen.HomeRow) {
+func (a *app) homeRow(c *ui.Context, r screen.HomeRow) {
 	t := c.Theme()
 	note := func(text string) {
 		if text != "" {
 			ui.Text(c, text).FontSize(13).TextColor(t.TextMuted)
 		}
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
+	row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(3)).Padding(t.Space(3), t.Space(4))
+	if r.TxID != "" {
+		row = row.OnClick(func() { a.state.OpenTransaction(r.TxID) })
+	}
+	row.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
 			ui.Text(c, r.Title).FontSize(17)
 			note(r.Detail)

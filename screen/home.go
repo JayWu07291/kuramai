@@ -23,7 +23,7 @@ type Money struct {
 const Unknown = "—"
 
 type HomeRow struct {
-	Key           string
+	Key, TxID     string
 	Title, Detail string
 	Amount        Money
 	Received      string
@@ -116,7 +116,7 @@ func namesOf(s rules.Settings) names {
 }
 
 func rowsOf(t rules.StoredTransaction, n names) ([]HomeRow, error) {
-	row := HomeRow{Key: t.ID, Title: t.Item, Estimate: estimated(t)}
+	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item, Estimate: estimated(t)}
 	if t.MerchantID != nil && n.merchants[*t.MerchantID] != "" {
 		row.Title = n.merchants[*t.MerchantID] + "・" + t.Item
 	}
@@ -128,7 +128,7 @@ func rowsOf(t rules.StoredTransaction, n names) ([]HomeRow, error) {
 	case rules.Transfer:
 		return transferRows(t, e, row, n), nil
 	case rules.CashCount:
-		row.Detail = n.accounts[e.PaymentAccountID].Name
+		row.TxID, row.Detail = "", n.accounts[e.PaymentAccountID].Name
 		if len(t.Postings) == 0 {
 			row.Amount = Money{Text: "差額 0"}
 			return []HomeRow{row}, nil
@@ -154,7 +154,7 @@ func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n na
 	}
 	rows := []HomeRow{row}
 	if inSummary(t) {
-		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, Title: n.fxGainLoss, Amount: amountOf(t), Estimate: row.Estimate})
+		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, TxID: t.ID, Title: n.fxGainLoss, Amount: amountOf(t), Estimate: row.Estimate})
 	}
 	return rows
 }

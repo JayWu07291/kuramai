@@ -122,6 +122,10 @@ func (p Preview) continues(m Month, month string) bool {
 	return true
 }
 
+func (p Preview) Has(id string) bool {
+	return slices.ContainsFunc(p.commit.Rows.Transactions, func(row rules.TransactionRow) bool { return row.ID == id })
+}
+
 func (p Preview) Touches(month string) bool {
 	return slices.ContainsFunc(p.commit.Rows.Transactions, func(row rules.TransactionRow) bool {
 		old, existed := p.before.Transaction(row.ID)

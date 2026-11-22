@@ -26,6 +26,9 @@ type Entry struct {
 
 	Error string
 
+	AskingDelete bool
+
+	original      *original
 	settings      rules.Settings
 	last          Preferences
 	paymentChosen bool
@@ -87,9 +90,10 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	}
 	e.Kind = k
 	e.CategoryID, e.SubcategoryID = "", ""
+	e.Item, e.prefilledItem = "", ""
 	e.paymentChosen = false
 	if k == rules.KindTransfer {
-		e.ChooseMerchant("")
+		e.MerchantID = ""
 	}
 	e.fitAccount()
 	e.fitCategory()
@@ -107,6 +111,9 @@ func (e *Entry) ChooseSubcategory(id string) { e.SubcategoryID = id }
 
 func (e *Entry) ChooseAccount(id string) {
 	e.AccountID, e.paymentChosen = id, true
+	if a, ok := e.account(); ok && e.Kind == rules.KindTransfer {
+		e.Amount.Currency = a.Currency
+	}
 	e.fitMethod()
 }
 
@@ -114,6 +121,9 @@ func (e *Entry) ChooseMethod(m rules.PaymentMethod) { e.Method, e.paymentChosen 
 
 func (e *Entry) ChooseMerchant(id string) {
 	e.MerchantID = id
+	if e.Editing() {
+		return
+	}
 	if e.Item == e.prefilledItem {
 		e.Item = ""
 	}
@@ -148,7 +158,12 @@ func (e *Entry) ShiftDate(days int) {
 func (e *Entry) DateLabel() string { return dayLabel(e.Date) }
 
 func (e *Entry) selectable() []rules.Subcategory {
-	return rules.SelectableSubcategories(e.Kind, e.settings.Categories, e.settings.Subcategories)
+	out := rules.SelectableSubcategories(e.Kind, e.settings.Categories, e.settings.Subcategories)
+	recorded, ok := e.recordedSubcategory()
+	if ok && recorded.Kind == e.Kind && !slices.ContainsFunc(out, func(s rules.Subcategory) bool { return s.ID == recorded.ID }) {
+		out = append(out, recorded)
+	}
+	return out
 }
 
 func (e *Entry) Categories() []Choice {
@@ -187,7 +202,7 @@ func (e *Entry) SubcategoryName() string {
 func (e *Entry) accounts() []rules.PaymentAccount {
 	var out []rules.PaymentAccount
 	for _, a := range e.settings.PaymentAccounts {
-		if !a.Archived && a.Currency == rules.HomeCurrency {
+		if !a.Archived && a.Currency == rules.HomeCurrency || e.keepsAccount(a.ID) {
 			out = append(out, a)
 		}
 	}
@@ -248,27 +263,30 @@ func (e *Entry) Total() (text, problem string) {
 }
 
 func (e *Entry) content(amount int64) rules.Entry {
+	item := e.itemToSave()
 	switch e.Kind {
 	case rules.KindTransfer:
 		return rules.Transfer{
-			Date: e.Date, Item: e.Item, Note: e.Note, FromAccountID: e.AccountID, ToAccountID: e.ToAccountID, Amount: amount, TagIDs: e.TagIDs,
+			Date: e.Date, Item: item, Note: e.Note, FromAccountID: e.AccountID, ToAccountID: e.ToAccountID,
+			Amount: amount, ToAmount: e.secondAmount(), TagIDs: e.TagIDs,
 		}
 	case rules.KindIncome:
 		return rules.Income{
-			Date: e.Date, Item: e.Item, MerchantID: e.MerchantID, Note: e.Note, SubcategoryID: e.SubcategoryID,
+			Date: e.Date, Item: item, MerchantID: e.MerchantID, Note: e.Note, SubcategoryID: e.SubcategoryID,
 			PaymentAccountID: e.AccountID, Amount: amount, Currency: e.Amount.Currency, TagIDs: e.TagIDs,
 		}
 	}
 	return rules.Expense{
-		Date: e.Date, Item: e.Item, MerchantID: e.MerchantID, Note: e.Note, SubcategoryID: e.SubcategoryID,
-		PaymentAccountID: e.AccountID, PaymentMethod: e.Method, Amount: amount, Currency: e.Amount.Currency, TagIDs: e.TagIDs,
+		Date: e.Date, Item: item, MerchantID: e.MerchantID, Note: e.Note, SubcategoryID: e.SubcategoryID,
+		PaymentAccountID: e.AccountID, PaymentMethod: e.Method, Amount: amount, Currency: e.Amount.Currency,
+		HomeAmount: e.secondAmount(), TagIDs: e.TagIDs,
 	}
 }
 
 func (e *Entry) title() string {
-	title := cmp.Or(e.Item, e.SubcategoryName())
+	title := cmp.Or(e.itemToSave(), e.SubcategoryName())
 	if e.Kind == rules.KindTransfer {
-		title = cmp.Or(e.Item, "轉帳")
+		title = cmp.Or(e.itemToSave(), "轉帳")
 	}
 	return title + " " + FormatAmount(e.Amount.Settle().Amount, e.Amount.Currency)
 }
@@ -281,15 +299,26 @@ func (e *Entry) submit(now time.Time) (syncer.Submission, syncer.Preview, error)
 	case !settled.HasAmount:
 		return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入完整的金額")
 	}
-	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{
-		rules.NewTransaction{TxID: syncer.NewID(), Entry: e.content(settled.Amount), CreatedAt: now},
-	}}
-	preview, err := syncer.NewPreview(e.settings, sub)
+	content := e.content(settled.Amount)
+	if e.Editing() {
+		tx := e.original.tx
+		return e.prepare(rules.EditTransaction{TxID: tx.ID, Entry: content, SeenVersion: tx.Version}, tx)
+	}
+	return e.prepare(rules.NewTransaction{TxID: syncer.NewID(), Entry: content, CreatedAt: now})
+}
+
+func (e *Entry) prepare(c rules.Change, seen ...rules.StoredTransaction) (syncer.Submission, syncer.Preview, error) {
+	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{c}}
+	preview, err := syncer.NewPreview(e.settings, sub, seen...)
 	return sub, preview, err
 }
 
 func (a *App) OpenEntry(today string) {
-	a.Entry, a.editing = newEntry(today, a.Preferences), nil
+	a.openEntry(newEntry(today, a.Preferences), nil)
+}
+
+func (a *App) openEntry(e *Entry, failed *Outgoing) {
+	a.Entry, a.editing = e, failed
 	a.EntrySettings = Page[rules.Settings]{}
 }
 
@@ -318,6 +347,9 @@ func (a *App) entryUse() {
 }
 
 func (a *App) remember(e *Entry, save func(Preferences) error) {
+	if e.Editing() {
+		return
+	}
 	p := a.Preferences
 	switch e.Kind {
 	case rules.KindExpense:

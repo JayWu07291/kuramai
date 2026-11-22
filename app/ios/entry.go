@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var entryKinds = []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer}
+var kindNames = map[rules.Kind]string{rules.KindExpense: "支出", rules.KindIncome: "收入", rules.KindTransfer: "轉帳"}
 
 func (a *app) entryView(c *ui.Context) {
 	if a.state.EntrySettings.NeedsRead() {
@@ -17,26 +17,60 @@ func (a *app) entryView(c *ui.Context) {
 	}
 	e := a.state.Entry
 	ui.Column(c).Fill().Children(func() {
-		a.entryBar(c)
+		a.entryBar(c, e)
 		a.entryMessages(c, e)
 		ui.Scroll(c.Key("fields")).Fill().Children(func() {
 			entryFields(c.Key("form"), e)
+			if e.Editing() {
+				deleteField(c.Key("delete"), e)
+			}
 		})
 		if e.Keypad {
 			ui.Divider(c)
 			keypad(c.Key("keypad"), e)
 		}
 	})
+	a.deleteDialog(c.Key("asking"), e)
 }
 
-func (a *app) entryBar(c *ui.Context) {
+func (a *app) deleteDialog(c *ui.Context, e *screen.Entry) {
+	t := c.Theme()
+	ui.Modal(c, &e.AskingDelete, func() {
+		ui.Text(c, "刪除這筆交易？").FontSize(17).Bold()
+		ui.Text(c, "刪除後，它不會出現在列表，也不算進月支出和月收入。").TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().Gap(t.Space(2)).Justify(ui.End).Children(func() {
+			if ui.Button(c, "不刪除").Height(44).AutoFocus().Clicked() {
+				e.AskingDelete = false
+			}
+			if ui.Button(c, "刪除").Height(44).TextColor(t.Danger).Clicked() {
+				e.AskingDelete = false
+				a.deleteEntry()
+			}
+		})
+	})
+}
+
+func deleteField(c *ui.Context, e *screen.Entry) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Padding(t.Space(2), t.Space(4), t.Space(4)).Children(func() {
+		if ui.Button(c, "刪除這筆交易").Height(44).FillWidth().TextColor(t.Danger).Clicked() {
+			e.AskingDelete = true
+		}
+	})
+}
+
+func (a *app) entryBar(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Children(func() {
 		if ui.Button(c, "取消").Height(44).Clicked() {
 			a.state.CloseEntry()
 		}
 		ui.Spacer(c)
-		ui.Text(c, "記一筆").FontSize(20).Bold()
+		title := "記一筆"
+		if e.Editing() {
+			title = "修改交易"
+		}
+		ui.Text(c, title).FontSize(20).Bold()
 		ui.Spacer(c)
 		if a.state.EntrySettings.Loading && !a.state.EntrySettings.Loaded {
 			ui.Spinner(c).Label("讀取中")
@@ -58,9 +92,8 @@ func (a *app) entryMessages(c *ui.Context, e *screen.Entry) {
 func entryFields(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(t.Space(4)).Padding(t.Space(1), t.Space(4), t.Space(4)).Children(func() {
-		kind := slices.Index(entryKinds, e.Kind)
-		if ui.Segmented(c, &kind, "支出", "收入", "轉帳").FillEqually().Height(44).Label("種類").Changed() {
-			e.ChooseKind(entryKinds[kind])
+		if kinds := e.Kinds(); len(kinds) > 1 {
+			kindField(c.Key("kind"), e, kinds)
 		}
 		amountBox(c.Key("amount"), e)
 		if e.Kind != rules.KindTransfer {
@@ -75,6 +108,17 @@ func entryFields(c *ui.Context, e *screen.Entry) {
 			chips(c.Key("tags"), "標籤", tags, func(id string) bool { return slices.Contains(e.TagIDs, id) }, e.ToggleTag)
 		}
 	})
+}
+
+func kindField(c *ui.Context, e *screen.Entry, kinds []rules.Kind) {
+	var names []string
+	for _, k := range kinds {
+		names = append(names, kindNames[k])
+	}
+	kind := slices.Index(kinds, e.Kind)
+	if ui.Segmented(c, &kind, names...).FillEqually().Height(44).Label("種類").Changed() {
+		e.ChooseKind(kinds[kind])
+	}
 }
 
 func label(c *ui.Context, text string) ui.Element {
@@ -101,6 +145,9 @@ func amountBox(c *ui.Context, e *screen.Entry) {
 		}
 		if problem != "" {
 			ui.Text(c, problem).FontSize(13).TextColor(t.Danger).AlignSelf(ui.End)
+		}
+		if second := e.SecondAmount(); second != "" {
+			ui.Text(c, second).FontSize(17).TextColor(t.TextMuted).AlignSelf(ui.End)
 		}
 	})
 }
