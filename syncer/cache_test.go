@@ -1,15 +1,20 @@
 package syncer_test
 
 import (
+	"context"
+	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/auth"
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
@@ -424,4 +429,53 @@ func TestReadingAStaleScreenSendsItsStaleEndpointsTogether(t *testing.T) {
 	})
 	readMonth(t, s, november)
 	wantPaths(t, f, homePaths...)
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAFailedEndpointDoesNotCancelTheOthers(t *testing.T) {
+	f := newFakeAPI(t)
+	f.breakEndpoint("/api/merchants")
+	f.onRequest(func(string) { time.Sleep(100 * time.Millisecond) })
+	var answered, canceled atomic.Int32
+	s := syncer.New(syncer.Config{
+		BaseURL: f.srv.URL,
+		HTTP: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			res, err := http.DefaultTransport.RoundTrip(r)
+			if errors.Is(err, context.Canceled) {
+				canceled.Add(1)
+			}
+			answered.Add(1)
+			return res, err
+		})},
+		CacheDir: t.TempDir(),
+		Now:      time.Now,
+	})
+	if _, err := s.ReadMonth(t.Context(), november); err == nil {
+		t.Fatal("端點回 500 時讀取成功")
+	}
+	if answered.Load() != int32(len(homePaths)) || canceled.Load() != 0 {
+		t.Errorf("%d 個請求結束，%d 個被取消：進行中的 token 更新也會被取消", answered.Load(), canceled.Load())
+	}
+}
+
+func TestAReadWithAnyRejectedEndpointReportsLoginRequired(t *testing.T) {
+	f := newFakeAPI(t)
+	s := syncer.New(syncer.Config{
+		BaseURL: f.srv.URL,
+		HTTP: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/api/merchants" {
+				time.Sleep(50 * time.Millisecond)
+				return nil, auth.ErrLoginRequired
+			}
+			return nil, errors.New("連線中斷")
+		})},
+		CacheDir: t.TempDir(),
+		Now:      time.Now,
+	})
+	if _, err := s.ReadMonth(t.Context(), november); !syncer.IsLoginRequired(err) {
+		t.Errorf("回報 %v", err)
+	}
 }
