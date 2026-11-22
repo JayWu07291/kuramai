@@ -28,7 +28,8 @@ func editEntry(tx rules.StoredTransaction, s rules.Settings) (*Entry, error) {
 	}
 	o := &original{tx: tx}
 	e := &Entry{Kind: rules.Kind(tx.Kind), original: o, settings: s, paymentChosen: true}
-	amount, currency := int64(0), rules.HomeCurrency
+	var amount int64
+	var currency string
 	switch c := content.(type) {
 	case rules.Expense:
 		e.Date, e.Item, e.Note, e.TagIDs = c.Date, c.Item, c.Note, c.TagIDs
