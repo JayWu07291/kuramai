@@ -134,6 +134,7 @@ var everyDayRates = market{"JPY": {"2027-03-01": 21_000_000, "2027-03-02": 21_50
 func propertyLedger(t *testing.T) rules.Ledger {
 	t.Helper()
 	s := fxSettings()
+	s.Tags = []rules.Tag{{ID: "trip", Name: "旅行"}}
 	s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: rules.UnrecordedCashID, Kind: rules.KindExpense, Name: "未記錄的現金支出", IsSystem: true})
 	return ledgerOf(t, s)
 }
@@ -158,7 +159,9 @@ func (g gen) categorized() rules.Entry {
 	d := g.date()
 	switch g.r.IntN(5) {
 	case 0:
-		return expense(d, g.pick("lunch", "dinner"), g.pick(twdCash.ID, twdBank.ID), int64(50+g.r.IntN(500)))
+		e := expense(d, g.pick("lunch", "dinner"), g.pick(twdCash.ID, twdBank.ID), int64(50+g.r.IntN(500)))
+		e.TagIDs = []string{"trip"}[g.r.IntN(2):]
+		return e
 	case 1, 2:
 		return fxLunch(d, g.pick(jpyCash.ID, jpyBank.ID), int64(100+g.r.IntN(5000))*yen)
 	case 3:
