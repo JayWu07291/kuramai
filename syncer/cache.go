@@ -72,6 +72,12 @@ func (c *cache) loadCurrent(path string) (entry, bool) {
 	return e, ok && e.LedgerVersion == c.latest
 }
 
+func (c *cache) isConfirmed(path string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.confirmed[path]
+}
+
 func (c *cache) current(e entry) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

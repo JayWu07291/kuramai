@@ -77,7 +77,7 @@ const today = "2026-11-12"
 func newApp(t *testing.T, worker, cacheDir, dataDir string) *app {
 	t.Helper()
 	return &app{
-		state:   screen.New(true, today, screen.LoadPreferences(dataDir)),
+		state:   screen.New(true, true, today, screen.LoadPreferences(dataDir)),
 		sync:    syncer.New(syncer.Config{BaseURL: worker, HTTP: http.DefaultClient, CacheDir: cacheDir, Now: time.Now}),
 		dataDir: dataDir,
 	}
@@ -139,7 +139,7 @@ func TestRejectedWorkerReadShowsLoginRequired(t *testing.T) {
 }
 
 func TestFirstLaunchShowsLoginWithoutLoginRequired(t *testing.T) {
-	a := &app{state: screen.New(false, today, screen.Preferences{})}
+	a := &app{state: screen.New(false, true, today, screen.Preferences{})}
 	tt := ui.NewTester(a.view, 402, 874)
 	if _, ok := tt.Find("用瀏覽器登入"); !ok {
 		t.Errorf("沒有登入的按鈕：texts %q", tt.Texts())
@@ -165,7 +165,7 @@ func TestSettingsTabShowsVersionAndLogout(t *testing.T) {
 }
 
 func TestAccountsReadThatEndsAfterLogoutKeepsTheLoginScreen(t *testing.T) {
-	a := &app{state: screen.New(true, today, screen.Preferences{})}
+	a := &app{state: screen.New(true, true, today, screen.Preferences{})}
 	a.state.AccountsLoading()
 	a.state.AuthStarted()
 	a.state.LogoutFinished(nil)

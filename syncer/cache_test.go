@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/syncer"
 )
@@ -376,6 +378,50 @@ func TestAReadStartedBeforeTheCacheExpiredDoesNotCountAsRead(t *testing.T) {
 	f.onRequest(nil)
 	f.takePaths()
 
+	readMonth(t, s, november)
+	wantPaths(t, f, homePaths...)
+}
+
+func TestReadingTheWholeScreenSendsItsEndpointsTogether(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	var arrived sync.WaitGroup
+	arrived.Add(len(homePaths))
+	all := make(chan struct{})
+	go func() { arrived.Wait(); close(all) }()
+	f.onRequest(func(path string) {
+		arrived.Done()
+		select {
+		case <-all:
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s 等不到其他端點的請求", path)
+		}
+	})
+	readMonth(t, s, november)
+	wantPaths(t, f, homePaths...)
+}
+
+func TestReadingAStaleScreenSendsItsStaleEndpointsTogether(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	readMonth(t, s, november)
+	f.takePaths()
+	f.setVersion(9)
+	var arrived sync.WaitGroup
+	arrived.Add(len(homePaths) - 1)
+	all := make(chan struct{})
+	go func() { arrived.Wait(); close(all) }()
+	f.onRequest(func(path string) {
+		if path == "/api/transactions" {
+			return
+		}
+		arrived.Done()
+		select {
+		case <-all:
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s 等不到其他端點的請求", path)
+		}
+	})
 	readMonth(t, s, november)
 	wantPaths(t, f, homePaths...)
 }

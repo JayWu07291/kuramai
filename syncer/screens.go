@@ -3,7 +3,9 @@ package syncer
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
+	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -90,45 +92,69 @@ const maxRounds = 3
 func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]json.RawMessage) (T, error)) (T, error) {
 	var zero T
 	began := s.cache.now()
-	entries := make([]entry, len(paths))
+	entries := map[string]entry{}
 	fetched := map[string]entry{}
-	fetch := func(i int) (err error) {
-		entries[i], err = s.fetch(ctx, paths[i])
-		fetched[paths[i]] = entries[i]
+	fetch := func(paths []string) error {
+		got, err := s.fetchTogether(ctx, paths)
+		maps.Copy(entries, got)
+		maps.Copy(fetched, got)
 		return err
 	}
-	if err := fetch(0); err != nil {
+	outdated := func() []string {
+		return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return s.cache.current(entries[p]) })
+	}
+	first := slices.DeleteFunc(slices.Clone(paths[1:]), s.cache.isConfirmed)
+	if err := fetch(append(first, paths[0])); err != nil {
 		return zero, err
 	}
-	outdated := func() []int {
-		var out []int
-		for i, e := range entries {
-			if !s.cache.current(e) {
-				out = append(out, i)
+	for range maxRounds {
+		var stale []string
+		for _, p := range outdated() {
+			if e, ok := s.cache.loadCurrent(p); ok {
+				entries[p] = e
+				delete(fetched, p)
+			} else {
+				stale = append(stale, p)
 			}
 		}
-		return out
-	}
-	for range maxRounds {
-		for _, i := range outdated() {
-			if e, ok := s.cache.loadCurrent(paths[i]); ok {
-				entries[i] = e
-				delete(fetched, paths[i])
-				continue
-			}
-			if err := fetch(i); err != nil {
-				return zero, err
-			}
+		if err := fetch(stale); err != nil {
+			return zero, err
 		}
 	}
 	if len(outdated()) == 0 {
 		s.cache.store(began, fetched)
 	}
-	bodies := make([]json.RawMessage, len(entries))
-	for i, e := range entries {
-		bodies[i] = e.Body
+	bodies := make([]json.RawMessage, len(paths))
+	for i, p := range paths {
+		bodies[i] = entries[p].Body
 	}
 	return decode(bodies)
+}
+
+func (s *Sync) fetchTogether(ctx context.Context, paths []string) (map[string]entry, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type result struct {
+		path  string
+		entry entry
+		err   error
+	}
+	results := make(chan result, len(paths))
+	for _, p := range paths {
+		go func() {
+			e, err := s.fetch(ctx, p)
+			results <- result{p, e, err}
+		}()
+	}
+	out := map[string]entry{}
+	for range paths {
+		r := <-results
+		if r.err != nil {
+			return nil, r.err
+		}
+		out[r.path] = r.entry
+	}
+	return out, nil
 }
 
 type AccountBalance struct {

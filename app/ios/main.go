@@ -64,7 +64,7 @@ func main() {
 			CacheDir: dirOf(mygo.PathCache),
 			Now:      time.Now,
 		})
-		a.state = screen.New(login.LoggedIn(), a.sync.Today(), screen.LoadPreferences(a.dataDir))
+		a.state = screen.New(login.LoggedIn(), mygo.Network.Status().Online, a.sync.Today(), screen.LoadPreferences(a.dataDir))
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
 		a.win.Update(func() {
 			for _, raw := range a.early {
@@ -72,9 +72,9 @@ func main() {
 			}
 			a.early = nil
 		})
-		mygo.App.OnDidBecomeActive(a.reopen)
+		mygo.App.OnActivate(func(bool) { a.reopen() })
 		mygo.Network.OnChanged(func(s mygo.NetworkStatus) {
-			if s.Online {
+			if a.state.CameOnline(s.Online) {
 				a.reopen()
 			}
 		})
