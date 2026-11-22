@@ -50,19 +50,21 @@ const (
 		"input":{"kind":"income"},"postings":[{"payment_account_id":"esun","amount":48000},{"subcategory_id":"salary","amount":-48000}]}`
 	estimateTx = `{"id":"estimate","kind":"expense","date":"2026-11-11","item":"拉麵",
 		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":384,"is_estimate":true},{"payment_account_id":"esun","amount":-384,"is_estimate":true}]}`
-	pendingTx = `{"id":"pending","kind":"expense","date":"2026-11-11","item":"壽司","pending_fill":true,
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":0,"is_estimate":true},{"payment_account_id":"esun","amount":0,"is_estimate":true}]}`
 	zeroCountTx = `{"id":"count","kind":"cash_count","date":"2026-11-11","item":"現金盤點",
 		"input":{"kind":"cash_count","paymentAccountId":"cash","actualAmount":900},"postings":[]}`
-	exchangeTx = `{"id":"exchange","kind":"transfer","date":"2026-11-11","item":"換日圓",
-		"input":{"kind":"transfer","fromAccountId":"esun","toAccountId":"cash-jpy","amount":14500,"toAmount":5000000},
-		"postings":[{"payment_account_id":"cash-jpy","amount":14500},{"payment_account_id":"esun","amount":-14500}]}`
 	exchangeBackTx = `{"id":"back","kind":"transfer","date":"2026-11-11","item":"換回台幣",
 		"input":{"kind":"transfer","fromAccountId":"cash-jpy","toAccountId":"esun","amount":1000000,"toAmount":2800},
 		"postings":[{"payment_account_id":"esun","amount":2800},{"payment_account_id":"cash-jpy","amount":-2900},{"subcategory_id":"fx-gain-loss","amount":100}]}`
-	openingTx = `{"id":"opening-balance-cash","kind":"opening_balance","date":"2026-11-01","item":"期初餘額",
-		"input":{"kind":"opening_balance"},"postings":[{"payment_account_id":"cash","amount":1000}]}`
 )
+
+func exampleTransactions(t *testing.T, name string) []rules.StoredTransaction {
+	t.Helper()
+	var body struct {
+		Transactions []rules.StoredTransaction `json:"transactions"`
+	}
+	readExample(t, name, &body)
+	return body.Transactions
+}
 
 func cell(subcategory string, amount int64) syncer.SummaryCell {
 	return syncer.SummaryCell{SubcategoryID: &subcategory, Amount: amount}
@@ -121,8 +123,8 @@ func TestAnEstimateIsMarked(t *testing.T) {
 }
 
 func TestAnAmountWaitingForTheMarketRateShowsADash(t *testing.T) {
-	tt := homeTester(t, homeApp(t, syncer.Month{Transactions: transactions(t, pendingTx)}))
-	wantTexts(t, tt, "壽司", "—")
+	tt := homeTester(t, homeApp(t, syncer.Month{Transactions: exampleTransactions(t, "estimate-transactions-200.json")}))
+	wantTexts(t, tt, "拉麵", "—")
 }
 
 func TestACashCountWithNoDifferenceShowsDifferenceZero(t *testing.T) {
@@ -131,7 +133,7 @@ func TestACashCountWithNoDifferenceShowsDifferenceZero(t *testing.T) {
 }
 
 func TestATransferShowsBothAccountsWithoutASign(t *testing.T) {
-	tt := homeTester(t, homeApp(t, syncer.Month{Transactions: transactions(t, exchangeTx)}))
+	tt := homeTester(t, homeApp(t, syncer.Month{Transactions: exampleTransactions(t, "fx-transactions-200.json")}))
 	wantTexts(t, tt, "換日圓", "玉山 → 現金（JPY）", "TWD 14,500", "JPY 50,000")
 }
 
@@ -140,12 +142,16 @@ func TestAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
 	wantTexts(t, tt, "換回台幣", "JPY 10,000", "TWD 2,800", "匯兌損益", "TWD -100")
 }
 
+func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
+	wantTexts(t, homeTester(t, homeApp(t, syncer.Month{})), "這個月還沒有交易")
+}
+
 func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
-	tt := homeTester(t, homeApp(t, syncer.Month{Transactions: transactions(t, openingTx)}))
+	tt := homeTester(t, homeApp(t, syncer.Month{Transactions: exampleTransactions(t, "account-transactions-200.json")}))
 	if tt.HasText("期初餘額") {
 		t.Errorf("texts %q", tt.Texts())
 	}
-	wantTexts(t, tt, "這個月還沒有交易")
+	wantTexts(t, tt, "現金盤點", "TWD -100")
 }
 
 func TestSwitchingMonthsShowsThatMonthFromTheCache(t *testing.T) {
@@ -278,12 +284,14 @@ func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {
 	}
 }
 
-func TestANewMonthOpensAfterTheDateChanges(t *testing.T) {
+func TestReopeningInANewMonthShowsTheNewMonth(t *testing.T) {
 	a := newApp(t, "http://127.0.0.1:1", t.TempDir(), t.TempDir())
 	a.state.Reopen("2026-12-01")
 	wantTexts(t, homeTester(t, a), "2026 年 12 月")
+}
 
-	a = newApp(t, "http://127.0.0.1:1", t.TempDir(), t.TempDir())
+func TestReopeningKeepsAnEarlierMonthTheUserChose(t *testing.T) {
+	a := newApp(t, "http://127.0.0.1:1", t.TempDir(), t.TempDir())
 	a.state.ShowMonth("2026-09")
 	a.state.Reopen("2026-12-01")
 	wantTexts(t, homeTester(t, a), "2026 年 9 月")

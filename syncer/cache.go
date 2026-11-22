@@ -19,15 +19,16 @@ type entry struct {
 type cache struct {
 	dir string
 
-	mu      sync.Mutex
-	latest  int
-	cleared int
+	mu        sync.Mutex
+	latest    int
+	cleared   int
+	confirmed map[string]bool
 }
 
-type sending struct{ latest, cleared int }
+type moment struct{ latest, cleared int }
 
 func newCache(parent string) *cache {
-	c := &cache{}
+	c := &cache{confirmed: map[string]bool{}}
 	if parent != "" {
 		c.dir = filepath.Join(parent, "screens")
 	}
@@ -41,6 +42,10 @@ func (c *cache) file(path string) string {
 func (c *cache) load(path string) (entry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.loadLocked(path)
+}
+
+func (c *cache) loadLocked(path string) (entry, bool) {
 	if c.dir == "" {
 		return entry{}, false
 	}
@@ -50,10 +55,20 @@ func (c *cache) load(path string) (entry, bool) {
 		return entry{}, false
 	}
 	if e.Format != cacheFormat {
-		_ = c.clearLocked()
+		_ = c.deleteLocked()
 		return entry{}, false
 	}
 	return e, true
+}
+
+func (c *cache) loadCurrent(path string) (entry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.confirmed[path] {
+		return entry{}, false
+	}
+	e, ok := c.loadLocked(path)
+	return e, ok && e.LedgerVersion == c.latest
 }
 
 func (c *cache) current(e entry) bool {
@@ -62,41 +77,56 @@ func (c *cache) current(e entry) bool {
 	return e.Body != nil && e.LedgerVersion == c.latest
 }
 
-func (c *cache) sending() sending {
+func (c *cache) now() moment {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return sending{latest: c.latest, cleared: c.cleared}
+	return moment{latest: c.latest, cleared: c.cleared}
 }
 
-func (c *cache) observe(s sending, version int) {
+func (c *cache) observe(sent moment, version int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if version > c.latest || version < s.latest {
+	switch {
+	case version < sent.latest:
+		c.latest = version
+		_ = c.deleteLocked()
+	case version > c.latest:
 		c.latest = version
 	}
 }
 
-func (c *cache) store(s sending, path string, e entry) {
+func (c *cache) store(began moment, entries map[string]entry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.dir == "" || s.cleared != c.cleared || e.LedgerVersion != c.latest {
+	if c.dir == "" || began.cleared != c.cleared || os.MkdirAll(c.dir, 0o755) != nil {
 		return
 	}
-	data, err := json.Marshal(e)
-	if err != nil || os.MkdirAll(c.dir, 0o755) != nil {
-		return
+	for path, e := range entries {
+		if e.LedgerVersion != c.latest {
+			return
+		}
+		data, err := json.Marshal(e)
+		if err == nil && WriteFile(c.file(path), data) == nil {
+			c.confirmed[path] = true
+		}
 	}
-	_ = WriteFile(c.file(path), data)
+}
+
+func (c *cache) expire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.confirmed)
 }
 
 func (c *cache) clear() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.clearLocked()
+	c.cleared++
+	return c.deleteLocked()
 }
 
-func (c *cache) clearLocked() error {
-	c.cleared++
+func (c *cache) deleteLocked() error {
+	clear(c.confirmed)
 	if c.dir == "" {
 		return nil
 	}

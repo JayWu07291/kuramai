@@ -89,7 +89,7 @@ func (a *app) accountsView(c *ui.Context) {
 			if p.Loading {
 				ui.Spinner(c).Label("讀取中")
 			} else if iconButton(c, "重新讀取", refreshIcon).Clicked() {
-				a.readAccounts()
+				a.rereadAccounts()
 			}
 		})
 		readError(c, p.Error, p.Loaded)

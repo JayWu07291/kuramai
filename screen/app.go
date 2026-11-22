@@ -111,7 +111,8 @@ func (a *App) HomeCached(m syncer.Month, ok bool) {
 func (a *App) HomeLoading() { a.Home.load() }
 
 func (a *App) HomeRead(month string, m syncer.Month, err error) {
-	if a.leavesReady(err) || month != a.Month {
+	a.relogin(err)
+	if a.Phase != PhaseReady || month != a.Month {
 		return
 	}
 	var h Home
@@ -128,17 +129,17 @@ func (a *App) AccountsCached(acc syncer.Accounts, ok bool) {
 func (a *App) AccountsLoading() { a.Accounts.load() }
 
 func (a *App) AccountsRead(acc syncer.Accounts, err error) {
-	if a.leavesReady(err) {
+	a.relogin(err)
+	if a.Phase != PhaseReady {
 		return
 	}
 	a.Accounts.finish(BuildAccounts(acc), err)
 }
 
-func (a *App) leavesReady(err error) bool {
+func (a *App) relogin(err error) {
 	if a.Phase == PhaseReady && syncer.IsLoginRequired(err) {
 		a.Phase = PhaseRelogin
 	}
-	return a.Phase != PhaseReady
 }
 
 func (a *App) CacheCleared(err error) {

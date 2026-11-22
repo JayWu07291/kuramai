@@ -22,7 +22,7 @@ type Accounts struct {
 }
 
 func BuildAccounts(read syncer.Accounts) Accounts {
-	byID := map[string]syncer.Balance{}
+	byID := map[string]syncer.AccountBalance{}
 	for _, b := range read.Balances {
 		byID[b.PaymentAccountID] = b
 	}

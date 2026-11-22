@@ -28,3 +28,5 @@ func (s *Sync) ClearCache() error { return s.cache.clear() }
 var taiwan = time.FixedZone("Asia/Taipei", 8*60*60)
 
 func (s *Sync) Today() string { return s.cfg.Now().In(taiwan).Format(time.DateOnly) }
+
+func (s *Sync) ExpireCache() { s.cache.expire() }
