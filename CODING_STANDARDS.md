@@ -17,6 +17,10 @@
 - **Migrations are additive** (#146 decision 7): new tables and columns only. Avoid `CHECK` constraints that list values a rule may change (kinds, payment methods): SQLite cannot alter them without rebuilding the table.
 - **Responses follow their examples**: a PR that changes a request or response shape updates its file in `api-examples/` too.
 
+## APP screen state (`screen/`)
+
+- **One type with an explicit state for data being sent**: data that goes through sending, failed and sent is one type with a state field, kept apart from the form (e.g. `Outgoing` in `screen/outbox.go`). The form edits a copy.
+
 ## D1 寫入（舊 Worker `worker/`）
 
 - **先讀再寫要在同一個 batch 裡**：寫入要用到的值（金額、版本、分錄）如果在 `db.batch` 之前讀，讀完到寫入之間可能被別的請求改掉。改成在 batch 的語句裡用 SQL 讀（例如 `removeFromMonthlySummary` 用 `INSERT … SELECT` 讀分錄），或放一個會讓整個 batch 失敗的 guard（例如 `guardVersion`）。只有同一個請求內不會變的值可以先讀。
