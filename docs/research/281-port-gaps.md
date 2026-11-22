@@ -4,16 +4,18 @@
 
 ## 結論
 
-**找到 33 個漏列的項目（L1–L33）。使用者還沒有決定它們。** 5 個會讓功能不能用，或讓數字和規則不同（L1–L5）。其他是畫面的內容、資料的欄位和索引。
+**找到 43 個漏列的項目（L1–L43）。使用者還沒有決定它們。** 6 個會讓功能不能用，或讓數字和規則不同（L1–L5、L34）。其他是畫面的內容、資料的欄位和索引。
 
-另有 2 個行為被 #231 改過，但 #231 沒有寫理由（C1、C2）。它們不是漏列，使用者要確認。
+#231 另外改了 2 個行為，沒有寫理由（C1、C2）。它們不是漏列。使用者必須確認它們。
+
+#123 和 #231 的 A 節寫「基線是 PWA 第 1 階段的全部功能」。所以建議寫「不做」「延後」的項目是基線的例外，必須由使用者同意。
 
 #235 發現的 2 個漏列不再重複：交易的標籤已移植，子類別的使用次數在 #280。
 
 ## 範圍和方法
 
 - 舊程式：`worker/src`、`worker/migrations`、`web/src`。新程式：`api/`、`rules/`、`syncer/`、`screen/`、`app/ios/`、`auth/`。
-- 決策的來源：全部 issue 和 ADR，加上開著的 #231、#236–#245、#280。搜尋過 #113 以後的全部 issue 和 PR 的內文和留言。
+- 決策的來源：ADR；開著的 #231、#236–#245、#280；用關鍵字搜尋 #113 以後的 issue 和 PR 的內文和留言。#112 以前只讀和舊行為有關的 issue。
 - 端點數和欄位數用程式列出：端點 21 個（`worker/src/index.ts`），套用全部 migration 後有資料表 10 張、欄位 62 個。
 - 主要的調查方法是讀原始碼。L1、L2 用臨時的 Go 測試執行過，L32 用 SQLite 執行過。APP 沒有在實機上執行。
 - Windows APP 不在清單中。PWA 的功能在 Windows 上屬於 #123 的第 2 項。
@@ -21,27 +23,34 @@
 
 標記的意思：
 
-- **已移植**：新程式已經有。
-- **在 #N**：開著的 issue 寫到這個功能。「在 #N，沒寫」表示 issue 包含這個畫面，但沒有寫到這一點，另外列成漏列。
-- **不移植**：有 issue 或 ADR 說明不做。只有 PR 內文寫到的，標成漏列，並註明 PR。
-- **漏列**：新程式沒有，也沒有 issue 或 ADR 寫到。
-- **未確認**：證據不足，另外寫確認方法。
+- **已移植**：新程式已經有這個規則或 API。畫面另外標在 PWA 的表。
+- **在 #N**：開著的 issue 寫到這個功能。
+- **不移植**：有 issue 或 ADR 決定不做。只有 PR 內文寫到的，標成漏列，並註明 PR。
+- **漏列**：新程式沒有，或做法不同。開著的 issue 沒有寫到，也沒有 issue 或 ADR 決定不做。
+- **未確認**：證據不足。確認方法寫在最後一節。
+
+1 列只有一部分是漏列時，標記寫主要的部分，再寫漏列的編號。
 
 純粹的視覺（字級、間距、粗體、圓角）不逐項列。它們的來源是 `DESIGN.md` 和 #128 的打磨期。
 
 ## 漏列的項目
 
-「建議」是給使用者的選擇，不是決定。「併入 #N」表示在那張 issue 的內容加上這一點。
+「建議」是給使用者的選擇，不是決定。
+
+- 「併入 #N」：在那張 issue 的內容加上這一點。
+- 「不做」：使用者同意後，標成不移植，來源是這張 issue。
+- 「延後」：使用者同意後，由後面的規格決定。
 
 ### 功能不能用，或數字和規則不同
 
 | # | 漏列的項目 | 證據 | 建議 |
 |---|---|---|---|
 | L1 | **電子支付付外幣時，輸入實際台幣金額的框。** 沒有這個框時，這種交易存不了。 | 舊：`web/src/entry-draft.ts:438` 顯示原幣和台幣 2 個框，`:558` 送出 `homeAmount`。新：規則套件要求它（`rules/entry.go:312`），畫面沒有欄位（`screen/entry.go:262`）。#238 和 #231 的 L 節只寫「兌換的 2 個金額」。臨時測試：不帶 `HomeAmount` 時組裝回 `INVALID_HOME_AMOUNT`。 | 併入 #238 |
-| L2 | **帳戶頁外幣帳戶的台幣成本不符合 ADR-0007。** ADR-0007 寫「原幣餘額 × 這個幣別的換匯成本」。這一條沒有被 ADR-0011 取代。 | 舊：`worker/src/payment-accounts.ts:82`。新：`api/src/settings.ts:31` 加總月彙總，`screen/accounts.go:38` 直接顯示。臨時測試：14,500 TWD 換 50,000 JPY 到現金，8,100 TWD 換 30,000 JPY 到玉山。新程式是 14,500 和 8,100。照 ADR-0007 是 14,125 和 8,475。ADR-0009、ADR-0010 只寫餘額是加總，沒有提到 ADR-0007 的這一條。 | 開新 issue，和 L3 一起 |
+| L2 | **帳戶頁外幣帳戶的台幣成本不符合 ADR-0007。** ADR-0007 寫「原幣餘額 × 這個幣別的換匯成本」。ADR-0011 沒有取代這一條。 | 舊：`worker/src/payment-accounts.ts:82`。新：`api/src/settings.ts:31` 加總月彙總，`screen/accounts.go:38` 直接顯示。臨時測試：14,500 TWD 換 50,000 JPY 到現金，8,100 TWD 換 30,000 JPY 到玉山。新程式是 14,500 和 8,100。照 ADR-0007 是 14,125 和 8,475。ADR-0009、ADR-0010 只寫餘額是加總，沒有提到 ADR-0007 的這一條。 | 開新 issue，和 L3 一起 |
 | L3 | **帳戶頁顯示換匯成本。** | 舊：`web/src/pages/AccountsPage.tsx:40`、`web/src/accounts.ts:15`（#1 的故事 37、#44）。新：`screen/accounts.go:14` 沒有這個欄位。#231 的 L 節和 #241 只寫原幣餘額。 | 開新 issue，和 L2 一起 |
-| L4 | **新帳本的預設付款帳戶**：現金、郵局、玉山綜存、玉山交割。沒有付款帳戶時不能記帳。 | 舊：`worker/migrations/0001_init.sql:104`。新：`api/migrations/0005_default_categories.sql` 只有主類別、子類別、標籤。#160 只寫 13 個主類別。#241 可以手動新增。 | 不移植：使用者用 #241 的畫面新增。#245 的驗收加上這一步 |
+| L4 | **新帳本的預設付款帳戶**：現金、郵局、玉山綜存、玉山交割。沒有付款帳戶時不能記帳。 | 舊：`worker/migrations/0001_init.sql:104`。新：`api/migrations/0005_default_categories.sql` 只有主類別、子類別、標籤。#160 只寫 13 個主類別。#241 可以手動新增。 | 不做：使用者用 #241 的畫面新增。#245 的驗收加上這一步 |
 | L5 | **匯率請求的逾時（3 秒）和失敗後的等待（10 分鐘）。** #39 要求匯率服務沒有回應時，不拖慢讀取。 | 舊：`worker/src/fx-rate.ts:5`、`:7`。新：還沒有匯率來源。#231 的 G 節、#238、`docs/agents/testing.md` 的 Rate source 都沒有寫逾時。`syncer/send.go:40` 的 60 秒是整次送出的上限。#190 只說 Worker 不再需要它。 | 併入 #238 |
+| L34 | **同幣別外幣帳戶之間的轉帳。** 例：日圓活存領成現金（JPY）。現在的記帳頁選不到外幣帳戶。 | 舊：`web/src/entry-draft.ts:290`（#44）。新：規則已移植（`rules/entry_rule.go:156`），`screen/entry.go:187` 只列台幣帳戶。#238 只寫外幣的支出、收入和兌換。 | 併入 #238 |
 
 ### 記帳頁
 
@@ -51,23 +60,27 @@
 | L7 | 在記帳頁直接新增子類別，新增後自動選它。 | 舊：`web/src/pages/EntryPage.tsx:635`、`:815`、`:513`（#1 的故事 63、#30）。新：沒有。#242 只寫分類頁。 | 併入 #242 |
 | L8 | 在記帳頁直接新增標籤，新增後自動貼上。 | 舊：`web/src/pages/EntryPage.tsx:266`、`web/src/entry-draft.ts:246`（#1 的故事 18）。新：`app/ios/entry.go:74` 只能選。#242 寫新增標籤，沒有寫在記帳頁。 | 併入 #242 |
 | L9 | 儲存前顯示外幣換算的台幣金額：「≈ NT$…・估算」和「≈ NT$…・換匯成本」。 | 舊：`web/src/entry-draft.ts:446`、`web/src/fx.ts:7`、`:16`（#1 的故事 23、32）。新：沒有。規則套件有 `rules/ledger.go:179` 的 `FxCost` 可以用。#238 沒有寫。 | 併入 #238 |
-| L10 | 兌換時顯示換算的匯率。修改兌換時，另外顯示這筆的匯兌損益。 | 舊：`web/src/entry-draft.ts:454`、`web/src/fx.ts:24`、`:27`（#1 的故事 31、#77）。新：沒有。#238 只寫 2 個金額。 | 併入 #238 |
+| L10 | 兌換時顯示 2 個金額相除的「1 JPY = 0.29 TWD」。修改兌換時，另外顯示這筆的匯兌損益。 | 舊：`web/src/entry-draft.ts:454`、`web/src/fx.ts:24`、`:27`（#1 的故事 31、#77）。新：沒有。#238 只寫 2 個金額。 | 併入 #238 |
 | L11 | 常用品項和「更多」清單不列出和子類別同名的品項。品項不填時存成子類別名，所以沒有這個規則時，「午餐」會出現在午餐的常用品項。 | 舊：`worker/src/suggestions.ts:68` 的 `t.item <> ?2`。新：還沒有。#237 和 #231 的 J、K 節沒有寫。 | 併入 #237 |
 | L12 | 常用品項列的第一個晶片是子類別名，點它清除品項。 | 舊：`web/src/pages/EntryPage.tsx:697`。新：還沒有。#237 沒有寫。 | 併入 #237 |
 | L13 | 修改交易時，品項等於子類別名就當成沒填。所以改子類別時，品項會跟著換成新的子類別名。 | 舊：`web/src/entry-draft.ts:137`。新：還沒有。#236 寫用 `Decode` 帶入，`Decode` 回傳補過預設值的品項（ADR-0013）。 | 併入 #236 |
 | L14 | 刪除交易和現金盤點前，先確認 1 次。 | 舊：`web/src/components/delete-dialog.tsx:11`（#1 的故事 52）。新：還沒有。#236 和 #241 沒有寫確認。 | 併入 #236、#241 |
 | L15 | 選幣別時顯示中文名稱，例如「JPY 日圓」。 | 舊：`worker/src/currency.ts:3`、`web/src/pages/EntryPage.tsx:216`。新：`rules/style.go:9` 只有代碼。#238 沒有寫。 | 併入 #238 |
-| L16 | 交易日是今天時，日期前面加「今天」。 | 舊：`web/src/dates.ts:34`。新：`screen/month.go:30` 沒有。 | 不移植，或併入 #280 |
+| L16 | 交易日是今天時，前面加「今天」。 | 舊：`web/src/dates.ts:34`。新：`screen/month.go:30` 沒有。 | 併入 #236 |
+| L35 | 切換支出、收入、轉帳時，清除品項。不清除時，收入會存成支出的品項。 | 舊：`web/src/entry-draft.ts:202`。新：`screen/entry.go:84` 保留品項。 | 併入 #236 |
+| L36 | 改品項、改子類別、選外幣時，丟掉帶入的上次金額。不丟掉時，會存成別的品項的金額。 | 舊：`web/src/entry-draft.ts:166`、`:223`、`:226`、`:228`。新：還沒有。#237 只寫帶入。 | 併入 #237 |
+| L41 | 轉帳預設的轉入帳戶：第一個不是轉出帳戶的付款帳戶。 | 舊：`web/src/entry-draft.ts:75`。新：沒有預設。只有 PR #279 寫到，並記錄使用者同意維持現狀。 | 不做 |
+| L42 | 預設的付款帳戶和付款方式來自整本帳本，所以換裝置和重裝後仍然有。 | 舊：`worker/src/accounts.ts:102`。新：`screen/preferences.go:15` 只存在這台 iPhone。#231 的故事 40 沒有寫存在哪裡，只有 PR #279 寫到。 | 併入 #237：這台沒有紀錄時，用品項使用紀錄回應中的上次使用 |
 
 ### 首頁和全部畫面
 
 | # | 漏列的項目 | 證據 | 建議 |
 |---|---|---|---|
 | L17 | **子類別的圖示和顏色。** 首頁列表、記帳頁的子類別、帳戶頁的帳戶都沒有圖示。#242 讓使用者換圖示和顏色，但沒有畫面會顯示它們。 | 舊：`web/src/pages/HomePage.tsx:210`、`web/src/pages/EntryPage.tsx:91`、`web/src/pages/AccountsPage.tsx:16`（#1 的故事 2、47、60）。新：`screen/home.go:25`、`screen/entry.go:35`、`screen/accounts.go:14` 沒有圖示的欄位。#128 的決定 8 和 #231 的 L 節只寫圖示的代碼不改。 | 開新 issue，排在 #242 之前 |
-| L18 | 首頁的月支出和月收入甜甜圈圖。 | 舊：`web/src/components/balance-donut.tsx:7`（#1 的故事 45）。新：`app/ios/home.go:85` 是 3 行數字。#123 的甜甜圈圖是統計頁的主類別，不是這一個。 | 不移植：留到打磨期（#128） |
-| L19 | 交易的狀態 `status`（pending、cleared、reconciled、void），和首頁「未對帳」的點。舊的點只在有交易已對帳時才顯示。 | 舊：`worker/migrations/0001_init.sql:25`、`web/src/pages/HomePage.tsx:147`（#1 的故事 48、73）。新：`api/src/tables.ts:130` 沒有這個欄位。#123 的第 6 項是對帳，沒有寫狀態的欄位。 | 不移植：對帳的規格（#123 的第 6 項）決定 |
-| L20 | 重新登入後，首頁回到原本看的月份（#109）。從其他畫面返回時已經保留月份。 | 舊：`web/src/home-month.ts:5`、`web/src/access-login.ts:10`。新：`screen/app.go:89` 把月份改回當月。 | 開新 issue，或併入 #239 |
-| L21 | 從左緣往右滑，回到上一層（#70）。 | 舊：`web/src/navigation.ts:24`。新：記帳頁只有「取消」（`app/ios/entry.go:35`）。 | 不移植：留到打磨期（#128） |
+| L18 | 首頁的月支出和月收入甜甜圈圖。 | 舊：`web/src/components/balance-donut.tsx:7`（#1 的故事 45）。新：`app/ios/home.go:85` 是 3 行數字。#123 的甜甜圈圖是統計頁的主類別，不是這一個。 | 延後到打磨期（#128） |
+| L19 | 交易的狀態 `status`（pending、cleared、reconciled、void），和首頁「未對帳」的點。舊的點只在有交易已對帳時才顯示。 | 舊：`worker/migrations/0001_init.sql:25`、`web/src/pages/HomePage.tsx:147`（#1 的故事 48、73）。新：`api/src/tables.ts:130` 沒有這個欄位。#123 的第 6 項是對帳，沒有寫狀態的欄位。 | 延後到對帳的規格（#123 的第 6 項） |
+| L20 | 重新登入後，首頁回到原本看的月份（#109）。從其他畫面返回時已經保留月份。#140 決定過儲存「上次看的月份」，#231 沒有寫進規格。 | 舊：`web/src/home-month.ts:5`、`web/src/access-login.ts:10`。新：`screen/app.go:89` 把月份改回當月。 | 開新 issue，或併入 #239 |
+| L21 | 從左緣往右滑，回到上一層（#70）。 | 舊：`web/src/navigation.ts:24`。新：記帳頁只有「取消」（`app/ios/entry.go:35`）。 | 延後到打磨期（#128） |
 
 L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIKit 的左緣滑動。未確認：它的導覽列是否和 `DESIGN.md` 的「不用液態玻璃」衝突。確認方法：在「測試」APP 試 1 次。
 
@@ -75,28 +88,38 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 
 | # | 漏列的項目 | 證據 | 建議 |
 |---|---|---|---|
+| L37 | 新增付款帳戶時的預設圖示：現金是 `wallet`，銀行是 `landmark`。 | 舊：`worker/src/payment-accounts.ts:121`。新：`rules/settings.go:151` 只檢查收到的圖示。#241 沒有寫。 | 併入 #241 |
 | L22 | 帳戶列顯示期初餘額和開帳日，或「還沒設定期初餘額」。 | 舊：`web/src/pages/AccountsPage.tsx:41`。新：`screen/accounts.go:14` 沒有。#241 只寫設定。 | 併入 #241 |
-| L23 | 現金盤點在記入之前，先顯示帳上餘額和差額。 | 舊：`web/src/components/cash-count-sheet.tsx:47`、`:117`（#1 的故事 43）。新：還沒有畫面。規則套件有 `rules/ledger.go:155` 的 `BookBalance` 可以用。#241 只寫輸入實際金額和盤點日。 | 併入 #241 |
+| L23 | 現金盤點在記入之前，先顯示帳上餘額和差額。外幣帳戶另外顯示差額的台幣金額。 | 舊：`web/src/components/cash-count-sheet.tsx:47`、`:117`、`:133`（#1 的故事 43）。新：還沒有畫面。規則套件有 `rules/ledger.go:155` 的 `BookBalance` 可以用。#241 只寫輸入實際金額和盤點日。 | 併入 #241 |
 
 ### 分類和標籤
 
 | # | 漏列的項目 | 證據 | 建議 |
 |---|---|---|---|
-| L24 | 分類頁的子類別依使用次數排列。 | 舊：`web/src/pages/CategoriesPage.tsx:16`。新：還沒有。#280 只寫記帳頁。 | 不移植：分類頁照設定的順序 |
-| L25 | 新增的付款帳戶、子類別、標籤排在最後。搬移的子類別也排在最後。系統子類別一直排在最後。舊 Worker 自己算順序，新的 `sort_order` 由 APP 決定。新的標籤 id 是 UUID，順序相同時會亂排。 | 舊：`worker/src/categories.ts:109`、`:112`，`worker/src/payment-accounts.ts:118`，`worker/src/tags.ts:13`。新：`rules/settings.go:170`、`:243` 照收到的值寫入。PR #187 寫明沒有移植系統子類別的順序。#241、#242 沒有寫。 | 併入 #241、#242 |
+| L40 | 分類頁的 4 點：記帳頁的「管理」入口；支出和收入的分頁；系統子類別的說明文字；新增子類別時，預設用主類別的圖示和顏色。 | 舊：`web/src/pages/EntryPage.tsx:593`、`web/src/pages/CategoriesPage.tsx:101`、`:126`、`web/src/components/category-sheet.tsx:69`。新：還沒有。#242 沒有寫。 | 併入 #242 |
+| L24 | 分類頁的子類別依使用次數排列。 | 舊：`web/src/pages/CategoriesPage.tsx:16`。新：還沒有。#280 只寫記帳頁。 | 不做：分類頁照設定的順序 |
+| L25 | 新增的付款帳戶、子類別、標籤排在最後。搬移的子類別也排在最後。系統子類別一直排在最後。舊 Worker 自己算順序，新的 `sort_order` 由 APP 決定。新的標籤 id 是 UUID，順序相同時會亂排。 | 舊：`worker/src/categories.ts:109`、`:112`，`worker/src/payment-accounts.ts:118`，`worker/src/tags.ts:13`。新：`rules/settings.go:170`、`:243` 照收到的值寫入。PR #187 寫明沒有移植系統子類別的順序。#160 寫「照舊 TS 移植」。#241、#242 沒有寫。 | 併入 #241、#242 |
 | L26 | 子類別的取消封存，和「已封存」的清單。 | 舊：`web/src/pages/CategoriesPage.tsx:136`、`web/src/components/category-sheet.tsx:121`。新：規則套件可以（`rules/settings.go:210`）。`GLOSSARY.md` 的「封存」寫可以取消。#242 和 #231 的故事 77、78 只寫封存。 | 併入 #242 |
-| L27 | 新增同名的標籤時，直接用已有的那一個。新的規則回 `DUPLICATE_NAME`。 | 舊：`worker/src/tags.ts:10`。新：`rules/settings.go:258`。PR #179 的對照表寫要移植，PR #187 寫改成錯誤。沒有 issue 寫到。 | 不移植。L8 的畫面改成選已有的標籤 |
+| L27 | 新增同名的標籤時，直接用已有的那一個。新的規則回 `DUPLICATE_NAME`。 | 舊：`worker/src/tags.ts:10`。新：`rules/settings.go:258`。PR #179 的對照表寫要移植，PR #187 寫改成錯誤。#160 寫「照舊 TS 移植」。 | 不做：L8 的畫面改成選已有的標籤 |
+
+### 衝突和提示
+
+| # | 漏列的項目 | 證據 | 建議 |
+|---|---|---|---|
+| L38 | 有衝突時，面板自動跳出，而且不能關掉。 | 舊：`web/src/components/conflict-drawer.tsx:113`。新：還沒有。#240 寫使用者打開「衝突」的畫面。 | 併入 #240：由使用者決定是否自動跳出 |
+| L39 | 「衝突」的畫面標出不同的欄位，這台是刪除時顯示「刪除這筆交易」，並寫還有幾筆要選。 | 舊：`web/src/components/conflict-drawer.tsx:66`、`:76`、`:122`。新：還沒有。#240 只寫並排和二選一。 | 併入 #240 |
+| L43 | 帳戶、子類別、現金盤點存好後的提示，例如「已儲存」「刪除了這筆盤點」。 | 舊：`web/src/components/sheet-form.tsx:18`、`web/src/components/category-sheet.tsx:93`。新：還沒有。#241、#242 沒有寫。 | 併入 #241、#242 |
 
 ### 資料和 API
 
 | # | 漏列的項目 | 證據 | 建議 |
 |---|---|---|---|
-| L28 | `transactions.source`（mobile、web、statement）。稽核紀錄的操作者可以查裝置。「由對帳單產生」沒有欄位。 | 舊：`worker/migrations/0001_init.sql:26`（#1 的故事 73）。新：`api/src/tables.ts:130` 沒有。操作者在 `app/ios/main.go:66`。 | 不移植：對帳的規格決定 |
-| L29 | `accounts.institution`（機構）。舊程式只在 migration 寫入，沒有程式讀它。 | 舊：`worker/migrations/0001_init.sql:11`。新：`api/src/tables.ts:57` 沒有。 | 不移植：對帳的規格決定 |
-| L30 | `tags.created_at`。舊程式只寫入，沒有程式讀它。 | 舊：`worker/migrations/0004_tags.sql:5`。新：`api/src/tables.ts:103` 沒有。 | 不移植 |
-| L31 | 封存的時間 `accounts.archived_at`。新程式只存有沒有封存。 | 舊：`worker/migrations/0001_init.sql:13`。新：`api/migrations/0004_settings.sql:4`。只有 PR #187 寫到。 | 不移植：沒有畫面顯示時間 |
+| L28 | `transactions.source`（mobile、web、statement）。稽核紀錄的操作者可以查裝置。「由對帳單產生」沒有欄位。 | 舊：`worker/migrations/0001_init.sql:26`（#1 的故事 73）。新：`api/src/tables.ts:130` 沒有。操作者在 `app/ios/main.go:66`。 | 延後到對帳的規格（#123 的第 6 項） |
+| L29 | `accounts.institution`（機構）。舊程式只在 migration 寫入，沒有程式讀它。 | 舊：`worker/migrations/0001_init.sql:11`。新：`api/src/tables.ts:57` 沒有。 | 延後到對帳的規格（#123 的第 6 項） |
+| L30 | `tags.created_at`。舊程式只寫入，沒有程式讀它。 | 舊：`worker/migrations/0004_tags.sql:5`。新：`api/src/tables.ts:103` 沒有。 | 不做 |
+| L31 | 封存的時間 `accounts.archived_at`。新程式只存有沒有封存。 | 舊：`worker/migrations/0001_init.sql:13`。新：`api/migrations/0004_settings.sql:4`。只有 PR #187 寫到。 | 不做：沒有畫面顯示時間 |
 | L32 | 分錄依付款帳戶的索引 `postings_account`，和待補算的索引 `postings_pending_estimate`（#64）。`GET /account-transactions`、`/fx-transactions` 掃描整張 `postings`，`/estimate-transactions` 掃描整張 `transactions`。 | 舊：`worker/migrations/0001_init.sql:47`、`0012_pending_estimate_index.sql:1`。新：`api/migrations/` 沒有。#198 把它列成未確認。本機 SQLite 的 `EXPLAIN QUERY PLAN` 顯示 `SCAN ap`、`SCAN fp`、`SCAN t`。PR #190 寫明補算先不加。 | 開新 issue：1 個只新增索引的 migration |
-| L33 | 沒有這個端點時回 JSON 的 404。新 Worker 回 Hono 預設的純文字。 | 舊：`worker/src/index.ts:166`。新：`api/src/index.ts` 沒有 `notFound`。 | 不移植：APP 只呼叫存在的端點 |
+| L33 | 沒有這個端點時回 JSON 的 404。新 Worker 回 Hono 預設的純文字。 | 舊：`worker/src/index.ts:166`。新：`api/src/index.ts` 沒有 `notFound`。 | 不做：APP 只呼叫存在的端點 |
 
 ## 規格改過的行為
 
@@ -104,8 +127,8 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 
 | # | 舊程式 | 新程式 | 來源 |
 |---|---|---|---|
-| C1 | 常用品項依 90 天的使用次數排列，次數相同時最近用過的在前（`worker/src/suggestions.ts:81`）。 | 依最後使用的交易日由新到舊。 | #231 的 K 節、#237。**沒有寫理由，要確認。** PR #179 的對照表寫要照使用次數移植。 |
-| C2 | 「上次使用的付款帳戶和付款方式」支出和收入各 1 組（`worker/src/accounts.ts:102`、`worker/src/suggestions.ts:57`）。 | 品項使用紀錄的回應只有 1 組。 | #231 的 J 節、#237。**沒有寫理由，要確認。** 記帳頁的預設值仍是各 1 組（`screen/preferences.go:15`）。 |
+| C1 | 常用品項依 90 天的使用次數排列，次數相同時最近用過的在前（`worker/src/suggestions.ts:81`）。 | 依最後使用的交易日由新到舊。 | #231 的 K 節、#237。**沒有寫理由，必須確認。** PR #179 的對照表寫要照使用次數移植。 |
+| C2 | 「上次使用的付款帳戶和付款方式」支出和收入各 1 組（`worker/src/accounts.ts:102`、`worker/src/suggestions.ts:57`）。 | 品項使用紀錄的回應只有 1 組。 | #231 的 J 節、#237。**沒有寫理由，必須確認。** 記帳頁的預設值仍是各 1 組（`screen/preferences.go:15`）。 |
 | C3 | 上次的金額是台幣（`worker/src/suggestions.ts:62`）。 | 原幣。 | #231 的「這份規格自己決定的項目」2。 |
 | C4 | 差額 0 的現金盤點不記，修改成 0 時刪除（`worker/src/cash-count.ts:66`、`:121`）。 | 保留，顯示差額 0。 | #203 的故事 46、`GLOSSARY.md` 的「現金盤點」。 |
 | C5 | 月彙總含排隊中的交易（`web/src/queued.ts:8`）。 | 不含，顯示「另有 N 筆排隊中」。送出中的交易照樣算入。 | #140、ADR-0027。 |
@@ -116,6 +139,8 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 | C10 | 外幣一律 2 位小數（`worker/src/entry-rules.ts:57`）。 | JPY、KRW 沒有小數。 | #231 的故事 54。 |
 | C11 | 大類固定 13 個（`worker/src/categories.ts:20`）。 | 主類別可以新增、改名、封存。 | #126、#149。 |
 | C12 | 外幣收入用換匯成本，不足時整筆改用市場匯率（`worker/src/fx-cost.ts:54`）。 | 流入來源和未補足。 | ADR-0011。 |
+| C13 | 現金盤點的差額在存檔時固定（`worker/src/cash-count.ts:68`）。 | 補記較早的交易後，差額重算（`rules/cash_count.go:75`）。 | #203、`GLOSSARY.md` 的「現金盤點」。 |
+| C14 | 修改別台已刪除的交易時，回 404，移出佇列（`worker/src/ledger-write.ts:89`、`web/src/sync/sync.ts:152`）。 | 進入「衝突」。 | #231 的故事 103。 |
 
 ## 舊 Worker 的端點
 
@@ -126,7 +151,7 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 | 30 | `GET /auth/login` | 不移植 | ADR-0008（Worker 只提供 API）、#231 的 I 節。APP 用 `auth/` 登入。 |
 | 31 | `GET /bootstrap`：付款帳戶、主類別和子類別、標籤 | 已移植 | `api/src/index.ts:33`–`:35` |
 | 31 | `GET /bootstrap`：子類別的使用次數 | 在 #280 | — |
-| 31 | `GET /bootstrap`：預設的付款帳戶和付款方式 | 已移植 | `screen/preferences.go:15`，存在這台 iPhone。#231 的故事 40。 |
+| 31 | `GET /bootstrap`：預設的付款帳戶和付款方式 | 已移植 | `screen/preferences.go:15`，只存在這台 iPhone，見 L42。 |
 | 32 | `GET /accounts/balances`：餘額、原幣餘額 | 已移植 | `api/src/settings.ts:31`。開帳日見 C8。 |
 | 32 | `GET /accounts/balances`：台幣成本、換匯成本、期初餘額 | 漏列 | L2、L3、L22 |
 | 32、95、104、138 | 讀取時補算 | 在 #238 | ADR-0008：補算移到 APP。 |
@@ -142,7 +167,7 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 | 91 | `GET /transactions?month=` | 已移植 | `api/src/index.ts:27` |
 | 101 | `GET /summary?month=` | 已移植 | `api/src/index.ts:32`、`screen/home.go:75` |
 | 109 | `GET /fx` | 不移植 | #149（匯率來源可以直接呼叫時，不做轉發端點）、ADR-0012。畫面的用途見 L9，逾時見 L5。 |
-| 118 | `GET /suggestions` | 在 #237 | 沒寫的部分：L11、L12。改過的行為：C1–C3。 |
+| 118 | `GET /suggestions` | 在 #237 | 漏列的部分：L11、L12、L36。改過的行為：C1–C3。 |
 | 123 | `PUT /item-preferences` | 已移植 | `rules/settings.go:265`。畫面在 #237。 |
 | 128 | `POST /transactions` | 已移植 | `POST /commit`（`api/src/index.ts:40`）。外幣的畫面在 #238。UUID 的重送由送出編號取代（#165）。 |
 | 137 | `GET /transactions/:id` | 已移植 | `api/src/index.ts:31` |
@@ -223,12 +248,12 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 
 | 功能 | 舊的行 | 標記 | 新的位置或來源 |
 |---|---|---|---|
-| 支出、收入、轉帳 | 565–578 | 已移植 | `app/ios/entry.go:12` |
+| 支出、收入、轉帳 | 565–578 | 已移植 | `app/ios/entry.go:12`。切換時的品項見 L35。 |
 | 修改時不能在轉帳和收支之間切換 | 571 | 在 #236 | 規則已移植：`rules/commit.go:517`。 |
 | 子類別圖示格 | 630–637 | 已移植 | `app/ios/entry.go:124`。圖示見 L17，排列在 #280（C9）。 |
 | 預設選最常用的子類別 | draft 70 | 漏列 | L6 |
 | 新增子類別 | 635、815 | 漏列 | L7 |
-| 「管理」到分類頁 | 593–599 | 在 #242 | 入口由 #242 決定。 |
+| 「管理」到分類頁 | 593–599 | 漏列 | L40 |
 | 封存的子類別和付款帳戶不出現 | draft 63 | 已移植 | `rules/settings.go:284`、`screen/entry.go:187` |
 | 修改時選得到封存的子類別和帳戶 | draft 66 | 在 #236 | — |
 | 金額框、算式、錯誤 | 116–137 | 已移植 | `app/ios/entry.go:85`、`rules/calculator.go:144` |
@@ -239,21 +264,21 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 | 電子支付付外幣的 2 個金額框 | draft 438 | 漏列 | L1 |
 | 儲存前的台幣金額 | draft 446 | 漏列 | L9 |
 | 兌換的 2 個金額框 | draft 437 | 在 #238 | — |
-| 兌換的匯率、匯兌損益 | draft 454 | 漏列 | L10 |
-| 同幣別外幣帳戶之間的轉帳 | draft 290 | 在 #238 | 規則已移植：`rules/entry_rule.go:156`。 |
+| 兌換的「1 JPY = … TWD」、匯兌損益 | draft 454 | 漏列 | L10 |
+| 同幣別外幣帳戶之間的轉帳 | draft 290 | 漏列 | L34 |
 | 同一個帳戶、不同外幣之間的轉帳被擋下 | 652–655 | 已移植 | `rules/entry_rule.go:156`。改成按「儲存」時顯示。 |
 | 品項，沒填時用子類別名 | 682–689 | 已移植 | `app/ios/entry.go:159`、`rules/entry.go:255` |
-| 常用品項、「更多」、隱藏、上次的金額 | 692–706、367–407 | 在 #237 | 沒寫的部分：L11、L12。 |
-| 上次的金額只在按下時採用 | draft 229–236 | 在 #237 | 規則已移植：`rules/calculator.go:182`。 |
+| 常用品項、「更多」、隱藏、上次的金額 | 692–706、367–407 | 在 #237 | 漏列的部分：L11、L12。 |
+| 上次的金額只在按下時採用 | draft 229–236 | 在 #237 | 規則已移植：`rules/calculator.go:182`。丟掉上次的金額見 L36。 |
 | 付款帳戶、付款方式、現金帳戶只能用現金 | 283–334 | 已移植 | `app/ios/entry.go:169`、`rules/payment.go:34` |
-| 預設上次用的付款帳戶和付款方式 | draft 55 | 已移植 | `screen/entry.go:47` |
+| 預設上次用的付款帳戶和付款方式 | draft 55 | 已移植 | `screen/entry.go:47`。只存在這台 iPhone，見 L42。 |
 | 轉帳預設的轉出帳戶 | draft 73 | 已移植 | `screen/entry.go:61` |
-| 轉帳預設的轉入帳戶 | draft 73 | 不移植 | #235：PR #279 的「需要你做的事」記錄使用者同意。 |
+| 轉帳預設的轉入帳戶 | draft 73 | 漏列 | L41 |
 | 標籤，可以選多個 | 264 | 已移植 | `app/ios/entry.go:74`、`screen/entry.go:134` |
 | 新增標籤 | 266–277 | 漏列 | L8 |
 | 備註 | 840–850 | 已移植 | `app/ios/entry.go:73` |
 | 交易日、前一天、後一天、日曆 | 725–751、852–866 | 已移植 | `app/ios/entry.go:187` |
-| 日期的「今天」 | 740 | 漏列 | L16 |
+| 交易日的「今天」 | 740 | 漏列 | L16 |
 | 存檔後立刻回首頁，背景送出 | 531–544 | 已移植 | `screen/outbox.go:35` |
 | 離線時存檔 | 538 | 在 #239 | — |
 | 修改交易帶入原本的內容 | draft 113–142 | 在 #236 | 品項等於子類別名見 L13。 |
@@ -271,25 +296,25 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 | 換匯成本 | 40 | 漏列 | L3 |
 | 期初餘額和開帳日 | 41 | 漏列 | L22 |
 | 帳戶的圖示 | 16 | 漏列 | L17 |
-| 新增付款帳戶（名稱、種類、幣別） | 60–122 | 在 #241 | 幣別的中文名稱在舊的這一頁也沒有。 |
+| 新增付款帳戶（名稱、種類、幣別） | 60–122 | 在 #241 | 預設圖示見 L37。幣別的中文名稱在舊的這一頁也沒有。 |
 | 改名 | 170 | 在 #241 | — |
 | 設定期初餘額，外幣要原幣金額和台幣成本 | 128–134、200–236 | 在 #241 | 規則已移植：`rules/opening.go:22`。 |
 | 封存、取消封存、至少留 1 個 | 176–183 | 在 #241 | 規則已移植：`rules/settings.go:167`。 |
 | 現金盤點 | 242–246 | 在 #241 | 規則已移植：`rules/cash_count.go:20`。 |
-| 盤點前的帳上餘額和差額 | `cash-count-sheet.tsx` 47、117 | 漏列 | L23 |
-| 修改和刪除盤點 | `cash-count-sheet.tsx` 68–87 | 在 #241 | 確認見 L14。 |
+| 盤點前的帳上餘額、差額、台幣金額 | `cash-count-sheet.tsx` 47、117 | 漏列 | L23 |
+| 修改和刪除盤點 | `cash-count-sheet.tsx` 68–87 | 在 #241 | 確認見 L14。存好後的提示見 L43。 |
 
 ### 分類頁（`web/src/pages/CategoriesPage.tsx`）和子類別的面板
 
 | 功能 | 舊的行 | 標記 | 新的位置或來源 |
 |---|---|---|---|
-| 支出和收入的分頁 | 101 | 在 #242 | — |
+| 支出和收入的分頁 | 101 | 漏列 | L40 |
 | 主類別和子類別的清單 | 117–134 | 在 #242 | — |
 | 依使用次數排列 | 16 | 漏列 | L24 |
-| 系統子類別的說明、不能封存 | 126 | 在 #242 | 規則已移植：`rules/settings.go:232`。 |
+| 系統子類別不能封存 | 126 | 在 #242 | 規則已移植：`rules/settings.go:232`。說明文字見 L40。 |
 | 新增子類別 | 130 | 在 #242 | 順序見 L25。 |
 | 改名、搬移、圖示、顏色 | `category-sheet.tsx` 103–119 | 在 #242 | 規則已移植：`rules/settings.go:210`、`rules/style.go:11`、`:22`。 |
-| 新增時預設用主類別的圖示和顏色 | `category-sheet.tsx` 69、80 | 在 #242 | 由 #242 決定。 |
+| 新增時預設用主類別的圖示和顏色 | `category-sheet.tsx` 69、80 | 漏列 | L40 |
 | 封存 | `category-sheet.tsx` 120 | 在 #242 | — |
 | 取消封存、已封存的清單 | 136、`category-sheet.tsx` 121 | 漏列 | L26 |
 
@@ -306,16 +331,17 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 | 功能 | 舊的行 | 標記 | 新的位置或來源 |
 |---|---|---|---|
 | 2 個版本並排，二選一 | 101–104 | 在 #240 | — |
-| 標出不同的欄位 | 66 | 在 #240 | 屬於並排的畫面，由 #240 決定。 |
-| 這台是刪除時顯示「刪除這筆交易」 | 76 | 在 #240 | — |
-| 還有幾筆要選 | 122 | 在 #240 | 由 #240 決定。 |
+| 自動跳出，不能關掉 | 113 | 漏列 | L38 |
+| 標出不同的欄位 | 66 | 漏列 | L39 |
+| 這台是刪除時顯示「刪除這筆交易」 | 76 | 漏列 | L39 |
+| 還有幾筆要選 | 122 | 漏列 | L39 |
 
 ### 離線、登入和安裝
 
 | 功能 | 舊的位置 | 標記 | 新的位置或來源 |
 |---|---|---|---|
 | 離線佇列、依序送出 | `web/src/sync/sync.ts:135` | 在 #239 | — |
-| 退避重試 | `web/src/sync/sync.ts:41` | 已移植 | `syncer/send.go:34`。離線的做法在 #239。 |
+| 退避重試，最長等 60 秒，不放棄 | `web/src/sync/sync.ts:41` | 在 #239 | `syncer/send.go:34` 只重試 3 次（1、2、4 秒）。 |
 | 恢復連線時送出 | `web/src/offline.ts:33` | 在 #239 | — |
 | 被拒絕時的提示 | `web/src/offline.ts:26` | 已移植 | `app/ios/home.go:43`。見 C7。 |
 | 先顯示快取，再更新 | `web/src/sync/sync.ts:207` | 已移植 | `syncer/screens.go:41`（ADR-0027）。 |
@@ -325,10 +351,12 @@ L21 的補充：MyGO `v0.10.0` 的 `ui/router.go` 有 `SystemStack`，使用 UIK
 | 記錄在哪種裝置上操作 | `web/src/api.ts:34` | 已移植 | `app/ios/main.go:66`。見 L28。 |
 | 加到主畫面、離線打開、自動更新 | `web/vite.config.ts:24`–`:46` | 不移植 | ADR-0014：原生 APP，經 SideStore 更新。 |
 | 左緣滑動返回 | `web/src/navigation.ts:24` | 漏列 | L21 |
-| 只有輸入框的文字能選取、狀態列的模糊 | `web/src/styles.css:110`、`:135` | 不移植 | ADR-0014：這是瀏覽器的問題，原生 APP 沒有。 |
+| 狀態列的模糊不蓋住標題 | `web/src/styles.css:135` | 已移植 | #231 的故事 126，#230 在實機確認。 |
+| 只有輸入框的文字能選取（#78） | `web/src/styles.css:110` | 未確認 | 見「未確認」。 |
 
 ## 未確認
 
 - L32 的查詢計畫來自本機的 SQLite，不是 D1。確認方法：在本機 D1 執行 `EXPLAIN QUERY PLAN`，並讀 `meta.rows_read`。
+- 只有輸入框的文字能選取（#78）：沒有查過原生 APP 的文字能不能選取。確認方法：在「測試」APP 長按列表的文字。
 - L21 的導覽列外觀。確認方法寫在 L21 的補充。
 - 舊 PWA 沒有在瀏覽器中執行。功能的清單來自原始碼。
