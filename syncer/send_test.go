@@ -47,7 +47,7 @@ func submission(t *testing.T, e rules.Entry) syncer.Submission {
 
 func send(t *testing.T, s *syncer.Sync, e rules.Entry) {
 	t.Helper()
-	if err := s.Send(t.Context(), submission(t, e)); err != nil {
+	if _, err := s.Send(t.Context(), submission(t, e)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -75,6 +75,25 @@ func TestANewTransactionIsSentOnTheCurrentLedgerVersion(t *testing.T) {
 	}
 	if len(c.Targets) != 1 || c.Targets[0].Version != nil || len(c.Rows.Transactions) != 1 || c.Rows.Transactions[0].Item != "午餐" {
 		t.Errorf("目標 %+v、交易 %+v", c.Targets, c.Rows.Transactions)
+	}
+}
+
+func TestSendReturnsTheLedgerVersionThatHasTheTransaction(t *testing.T) {
+	f := newFakeAPI(t)
+	if got, err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, bankExpense())); err != nil || got != 9 {
+		t.Errorf("帳本版本號 %d：%v", got, err)
+	}
+}
+
+func TestCachedBalancesMoveToTheNewLedgerVersion(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	if got := readAccounts(t, s).LedgerVersion; got != 8 {
+		t.Errorf("讀到的餘額是版本 %d，要 8", got)
+	}
+	send(t, s, bankExpense())
+	if acc, _ := s.CachedAccounts(); acc.LedgerVersion != 9 {
+		t.Errorf("快取的餘額是版本 %d，要 9", acc.LedgerVersion)
 	}
 }
 
@@ -117,7 +136,7 @@ func TestMissingItemsAreReadThenAssembledAgain(t *testing.T) {
 
 func TestAnEditReadsItsTargetByIDThenAssemblesAgain(t *testing.T) {
 	f := newFakeAPI(t)
-	err := newSync(t, f, t.TempDir()).Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
+	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
 		rules.EditTransaction{TxID: "4b8e2d61-9c3f-4a7e-b5d1-8f2a6c0e3d97", Entry: cashExpense("2026-11-11", 200), SeenVersion: 1},
 	}})
 	if err != nil {
@@ -137,7 +156,7 @@ func TestASecondCommitAssemblesOnTheLedgerInMemory(t *testing.T) {
 	send(t, s, cashExpense("2026-11-10", 30))
 	f.takePaths()
 	f.takeCommits()
-	err := s.Send(t.Context(), syncer.Submission{ID: "second", Changes: []rules.Change{
+	_, err := s.Send(t.Context(), syncer.Submission{ID: "second", Changes: []rules.Change{
 		rules.NewTransaction{TxID: "second", Entry: cashExpense("2026-11-10", 20), CreatedAt: pressedSave(t)},
 	}})
 	if err != nil {
@@ -194,7 +213,7 @@ func TestALedgerThatKeepsChangingStopsTheSubmission(t *testing.T) {
 		answers = append(answers, f.stale(10+v))
 	}
 	f.answer(answers...)
-	err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, bankExpense()))
+	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, bankExpense()))
 	if err == nil || isUnconfirmed(err) {
 		t.Errorf("錯誤 %v", err)
 	}
@@ -247,7 +266,7 @@ func TestASubmissionWhoseResultIsUnknownKeepsItsIDWhenSentAgain(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	down := status(http.StatusBadGateway)
 	f.answer(down, down, down, down)
-	if err := s.Send(t.Context(), submission(t, bankExpense())); !isUnconfirmed(err) {
+	if _, err := s.Send(t.Context(), submission(t, bankExpense())); !isUnconfirmed(err) {
 		t.Fatalf("錯誤 %v，要 UnconfirmedError", err)
 	}
 	f.takeCommits()
@@ -262,7 +281,7 @@ func TestASubmissionThatNeverLeftIsNotUnconfirmed(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	send(t, s, bankExpense())
 	f.srv.Close()
-	err := s.Send(t.Context(), submission(t, bankExpense()))
+	_, err := s.Send(t.Context(), submission(t, bankExpense()))
 	if err == nil || isUnconfirmed(err) {
 		t.Errorf("錯誤 %v", err)
 	}
@@ -292,7 +311,7 @@ func TestAnInputErrorIsReturnedWithoutSending(t *testing.T) {
 	f := newFakeAPI(t)
 	e := bankExpense()
 	e.Amount = 0
-	err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, e))
+	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, e))
 	var input *rules.InputError
 	if !errors.As(err, &input) || input.Code != rules.CodeInvalidAmount {
 		t.Errorf("錯誤 %v", err)
@@ -308,7 +327,7 @@ func TestARejectedCommitIsNotRetriedAndShowsTheWorkersMessage(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":{"code":"VALIDATION_ERROR","message":"rows 有不認得的欄位"}}`))
 	})
-	err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, bankExpense()))
+	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, bankExpense()))
 	if err == nil || err.Error() != "rows 有不認得的欄位" || isUnconfirmed(err) {
 		t.Errorf("錯誤 %v", err)
 	}
@@ -318,7 +337,7 @@ func TestARejectedCommitIsNotRetriedAndShowsTheWorkersMessage(t *testing.T) {
 func TestARejectedLoginStopsTheSubmission(t *testing.T) {
 	f := newFakeAPI(t)
 	f.answer(status(http.StatusUnauthorized))
-	err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, bankExpense()))
+	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, bankExpense()))
 	if !errors.Is(err, auth.ErrLoginRequired) {
 		t.Errorf("錯誤 %v", err)
 	}
@@ -369,7 +388,7 @@ func TestTheCachedMonthKeepsNewestFirst(t *testing.T) {
 	readMonth(t, s, november)
 	newer, older := bankExpense(), bankExpense()
 	newer.Date, older.Date = "2026-11-12", "2026-11-01"
-	err := s.Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
+	_, err := s.Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
 		rules.NewTransaction{TxID: "older", Entry: older, CreatedAt: pressedSave(t)},
 		rules.NewTransaction{TxID: "newer", Entry: newer, CreatedAt: pressedSave(t)},
 		rules.NewTransaction{TxID: "same-day", Entry: bankExpense(), CreatedAt: pressedSave(t)},
@@ -403,7 +422,7 @@ func TestAnEditReplacesTheTransactionInTheCache(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	readMonth(t, s, november)
 	e := cashExpense("2026-11-11", 200)
-	err := s.Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
+	_, err := s.Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
 		rules.EditTransaction{TxID: "4b8e2d61-9c3f-4a7e-b5d1-8f2a6c0e3d97", Entry: e, SeenVersion: 1},
 	}})
 	if err != nil {
@@ -463,7 +482,7 @@ func TestABalanceThatWasNotReadIsNotGuessed(t *testing.T) {
 
 func TestItemsStillMissingAfterThreeReadsStopTheSubmission(t *testing.T) {
 	f := newFakeAPI(t)
-	err := newSync(t, f, t.TempDir()).Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
+	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
 		rules.DeleteTransaction{TxID: "no-such-transaction", SeenVersion: 1},
 	}})
 	var missing *rules.MissingError

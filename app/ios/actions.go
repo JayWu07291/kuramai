@@ -36,6 +36,16 @@ func (a *app) background(work func(ctx context.Context) error, done func(err err
 	}()
 }
 
+func (a *app) send(sub syncer.Submission) {
+	if a.win == nil {
+		return
+	}
+	go func() {
+		version, err := a.sync.Send(context.Background(), sub)
+		a.win.Update(func() { a.entrySent(sub, version, err) })
+	}()
+}
+
 func (a *app) login() {
 	a.state.AuthStarted()
 	a.background(a.auth.Login, a.state.BrowserOpened)
@@ -102,12 +112,8 @@ func (a *app) saveEntry() {
 	}
 }
 
-func (a *app) send(sub syncer.Submission) {
-	a.background(func(ctx context.Context) error { return a.sync.Send(ctx, sub) }, func(err error) { a.entrySent(sub, err) })
-}
-
-func (a *app) entrySent(sub syncer.Submission, err error) {
-	p, ok := a.state.EntrySent(sub.ID, err)
+func (a *app) entrySent(sub syncer.Submission, version int, err error) {
+	p, ok := a.state.EntrySent(sub.ID, version, err)
 	if !ok {
 		return
 	}
@@ -115,9 +121,9 @@ func (a *app) entrySent(sub syncer.Submission, err error) {
 	a.state.SentMonthCached(p, m, cached)
 }
 
-func (a *app) dropUnsent(e *screen.Entry) {
-	a.state.DropUnsent(e)
-	if e.Unconfirmed {
+func (a *app) dropFailed(o *screen.Outgoing) {
+	a.state.DropFailed(o)
+	if o.Unconfirmed {
 		a.rereadHome()
 	}
 }
