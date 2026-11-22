@@ -440,8 +440,9 @@ func TestABalanceReadWhileSendingDoesNotCountTheTransactionTwice(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "TWD -14,580")
 	a.state.EntrySent(sub.ID, nil)
-	tt.Frame()
-	wantTexts(t, tt, "TWD -14,580")
+	if got := a.state.Accounts.Content.Active[1].Balance; got != "TWD -14,580" {
+		t.Errorf("送出後玉山的餘額 %s", got)
+	}
 }
 
 func TestAReadThatAlreadyHasTheTransactionShowsItOnce(t *testing.T) {
