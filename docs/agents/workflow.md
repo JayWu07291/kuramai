@@ -4,8 +4,9 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 
 ## Sessions
 
-- **One issue, one session.** The user opens a fresh session and types `/implement <issue url>`. Planning stays in the wayfinder session.
-- **Subagents** are for review, bug hunts and research only. Code is written in the session that owns the issue.
+- **One issue, one session up to the PR.** The user opens a fresh session and types `/implement <issue url>`. Planning stays in the wayfinder session. The session ends when the PR is open and, when the PR needs a device check, the 「測試」 app is built.
+- **After the PR**: new behaviour and fixes from the device check are done in a new session on the same PR. It switches to the PR's branch in place of steps 1–3 of Start, and starts from the PR body and `git diff main...HEAD`. The first session's report gives the exact text to type into it. In #235, the one feedback round done in the first session (29 calls) took 40% of its cache reads.
+- **Subagents** are for review, bug hunts and research only. Code is written in a session that owns the issue or continues its PR.
 - **A session starting a coding session**: only when the user asks. The new session works in its own worktree, never in the main checkout. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports progress and questions to the user. The user answers the new session directly.
 - **Parallel work** runs in a worktree: `claude --worktree <branch>`, created under `.claude/worktrees/`. Any test or typecheck config that matches files from the repo root must exclude `.claude/worktrees/`, or each worktree's copy is collected again. The current Vitest and `tsc` configs already do; Go skips dot-directories on its own. Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked. A worktree session already runs in the worktree: use relative paths. A `cd` to the worktree's absolute path chained with a loop makes Claude Code refuse the command as too complex to verify (8 refusals in one session).
 - **Sessions in the main checkout** share it, so run one coding session there at a time, and end with `git switch main && git pull --prune`. #102 left the checkout on its own branch, and the next check ran on that branch.
@@ -21,9 +22,11 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 1. `git switch main && git pull --prune`, then delete merged branches: `git branch --format '%(refname:short) %(upstream:track)' | awk '$2=="[gone]"{print $1}' | xargs -r git branch -d`.
 2. Check `gh pr list --author @me` for a PR whose CI failed.
 3. Branch as `<type>/<issue-number>-<short-slug>` (e.g. `feat/12-entry-tags`), or `<type>/<short-slug>` for work without an issue.
+4. For a screen that waits for the network, write down 3 things before the code: what the screen becomes right after the tap, on success, and on failure. Ask the user for any of them the issue leaves out.
 
 ## Build
 
+- **Reading**: read a package's interface with `go doc -all ./<package>` first, then open only the files you will change and those whose internal behaviour you need. `rules/`, `syncer/` and `screen/` are 147 KB of non-test source and 22 KB of `go doc -all`. Of a parent spec, read only the sections the issue names.
 - **TDD** with the `tdd` skill, red before green:
   - Go rules package: every change, at seam 1 (the package's public API).
   - New Worker: the seam 2 test first.
@@ -63,6 +66,8 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 1. Run the `code-review` skill before opening the PR.
 2. Then dispatch 1 subagent to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」
 3. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and ask.
+   - Commit each round's fixes as 1 commit. From round 2 on, the review covers only that commit (`git show HEAD`): give it with `SendMessage` to the subagent that hunted bugs in round 1.
+   - Skip round 3 when round 2's fix has a test that went red, then green, and changes only 1 place.
 
 **Dispatching**: every subagent prompt asks it to mark what it could not confirm and say where it looked. Check a subagent's evidence before using its answer.
 
