@@ -40,6 +40,10 @@ func (a *app) view(c *ui.Context) {
 		a.loginView(c)
 		return
 	}
+	if a.state.Entry != nil {
+		a.entryView(c.Key("entry"))
+		return
+	}
 	ui.Column(c).Fill().Children(func() {
 		switch a.state.Tab {
 		case screen.TabSettings:

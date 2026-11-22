@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/auth"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo"
@@ -82,6 +83,38 @@ func (a *app) readAccounts() {
 	}, func(err error) { a.state.AccountsRead(acc, err) })
 }
 
+func (a *app) readEntrySettings() {
+	a.state.EntrySettingsCached(a.sync.CachedSettings())
+	if a.win == nil {
+		return
+	}
+	a.state.EntrySettingsLoading()
+	var s rules.Settings
+	a.background(func(ctx context.Context) (err error) {
+		s, err = a.sync.ReadSettings(ctx)
+		return err
+	}, func(err error) { a.state.EntrySettingsRead(s, err) })
+}
+
+func (a *app) saveEntry() {
+	sub, ok := a.state.EntrySave(time.Now())
+	if !ok {
+		return
+	}
+	a.background(func(ctx context.Context) error { return a.sync.Send(ctx, sub) }, func(err error) { a.entrySent(sub, err) })
+}
+
+func (a *app) entrySent(sub syncer.Submission, err error) {
+	a.state.EntrySent(sub.ID, err, a.savePreferences)
+}
+
+func (a *app) leaveEntry() {
+	a.state.CloseEntry()
+	a.rereadHome()
+}
+
+func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
+
 func (a *app) rereadHome() {
 	a.sync.ExpireCache()
 	a.readHome()
@@ -110,7 +143,7 @@ func (a *app) endLogin(ctx context.Context) error {
 }
 
 func (a *app) toggleBalance() {
-	a.state.ToggleBalance(func(p screen.Preferences) error { return p.Save(a.dataDir) })
+	a.state.ToggleBalance(a.savePreferences)
 }
 
 type mygoSecrets struct{}
