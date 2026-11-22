@@ -62,12 +62,15 @@ func assembleAlone(l rules.Ledger, changes []rules.Change) (rules.Ledger, rules.
 
 const (
 	beforeEveryTransaction = "0001-01-01"
-	ampleSupply            = 1000
+	ampleSupply            = 1_000_000
 )
 
 func withFxCostOf(t rules.StoredTransaction, l rules.Ledger) (rules.Ledger, error) {
+	if t.PendingFill {
+		return l, nil
+	}
 	for _, p := range t.Postings {
-		if p.PaymentAccountID == nil || p.OrigAmount == nil || *p.OrigAmount == 0 || p.Amount == 0 {
+		if p.PaymentAccountID == nil || p.OrigAmount == nil || *p.OrigAmount == 0 {
 			continue
 		}
 		account := *p.PaymentAccountID
@@ -103,7 +106,7 @@ func (p Preview) Month(m Month, month string) Month {
 	return m
 }
 
-func (p Preview) In(m Month, month string) bool {
+func (p Preview) AppliedTo(m Month, month string) bool {
 	return p.Touches(month) && !p.continues(m, month)
 }
 

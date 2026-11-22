@@ -13,10 +13,10 @@ type original struct {
 	accountIDs    []string
 	subcategoryID string
 	unfilledItem  string
-	second        secondAmount
+	second        recordedAmount
 }
 
-type secondAmount struct {
+type recordedAmount struct {
 	amount   int64
 	currency string
 }
@@ -35,7 +35,7 @@ func editEntry(tx rules.StoredTransaction, s rules.Settings) (*Entry, error) {
 		e.Date, e.Item, e.Note, e.TagIDs = c.Date, c.Item, c.Note, c.TagIDs
 		e.SubcategoryID, e.MerchantID, e.AccountID, e.Method = c.SubcategoryID, c.MerchantID, c.PaymentAccountID, c.PaymentMethod
 		amount, currency = c.Amount, c.Currency
-		o.accountIDs, o.second = []string{c.PaymentAccountID}, secondAmount{c.HomeAmount, rules.HomeCurrency}
+		o.accountIDs, o.second = []string{c.PaymentAccountID}, recordedAmount{c.HomeAmount, rules.HomeCurrency}
 	case rules.Income:
 		e.Date, e.Item, e.Note, e.TagIDs = c.Date, c.Item, c.Note, c.TagIDs
 		e.SubcategoryID, e.MerchantID, e.AccountID = c.SubcategoryID, c.MerchantID, c.PaymentAccountID
@@ -47,7 +47,7 @@ func editEntry(tx rules.StoredTransaction, s rules.Settings) (*Entry, error) {
 		from, _ := e.paymentAccount(c.FromAccountID)
 		to, _ := e.paymentAccount(c.ToAccountID)
 		amount, currency = c.Amount, from.Currency
-		o.accountIDs, o.second = []string{c.FromAccountID, c.ToAccountID}, secondAmount{c.ToAmount, to.Currency}
+		o.accountIDs, o.second = []string{c.FromAccountID, c.ToAccountID}, recordedAmount{c.ToAmount, to.Currency}
 	default:
 		return nil, fmt.Errorf("修改表單不能打開 %s 的交易", tx.Kind)
 	}
@@ -153,7 +153,7 @@ func (e *Entry) SecondAmount() string {
 func (a *App) OpenTransaction(id string) {
 	m := a.month()
 	i := slices.IndexFunc(m.Transactions, func(t rules.StoredTransaction) bool { return t.ID == id })
-	if i < 0 || a.sendingTransaction(id) {
+	if i < 0 || a.resultUnknown(id) {
 		return
 	}
 	e, err := editEntry(m.Transactions[i], m.Settings)
@@ -179,6 +179,6 @@ func (a *App) EntryDelete() (syncer.Submission, bool) {
 		e.Error = errorText(err)
 		return syncer.Submission{}, false
 	}
-	a.send(&Outgoing{Title: recorded.title(), Delete: true, entry: *e, submission: sub, preview: preview})
+	a.queue(&Outgoing{Title: recorded.title(), Delete: true, submission: sub, preview: preview})
 	return sub, true
 }

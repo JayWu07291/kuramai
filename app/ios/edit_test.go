@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"testing"
 
@@ -211,19 +212,44 @@ func TestSwitchingTheKindClearsTheItem(t *testing.T) {
 	}
 }
 
-func TestEditingSwitchesOnlyBetweenExpenseAndIncomeAndClearsTheItem(t *testing.T) {
-	a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
-	if _, ok := tt.Access("轉帳"); ok && slices.ContainsFunc(tt.AccessAll(), func(i ui.AccessInfo) bool { return i.Role == ui.RoleRadio && i.Name == "轉帳" }) {
-		t.Error("修改支出時可以切到轉帳")
+func kindChoices(tt *ui.Tester) []string {
+	var names []string
+	for _, i := range tt.AccessAll() {
+		if i.Role == ui.RoleRadio {
+			names = append(names, i.Name)
+		}
 	}
-	tap(t, tt, "收入", "薪資", "玉山")
+	return names
+}
+
+func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
+	_, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
+	if got := kindChoices(tt); !slices.Equal(got, []string{"支出", "收入"}) {
+		t.Errorf("修改支出時的種類 %q", got)
+	}
+	_, tt = editing(t, stored(t, "tx", 1, transfer(nil)), "提款")
+	if got := kindChoices(tt); len(got) != 0 {
+		t.Errorf("修改轉帳時的種類 %q", got)
+	}
+}
+
+func TestSwitchingTheKindOfAnEditedTransactionClearsTheItem(t *testing.T) {
+	a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
+	tap(t, tt, "收入", "薪資")
 	if got := edited(t, a).(rules.Income); got.Item != "" || got.SubcategoryID != "salary" || got.Amount != 240 {
 		t.Errorf("記下 %+v", got)
 	}
+}
 
-	_, tt = editing(t, stored(t, "tx", 1, transfer(nil)), "提款")
-	if slices.ContainsFunc(tt.AccessAll(), func(i ui.AccessInfo) bool { return i.Role == ui.RoleRadio }) {
-		t.Error("修改轉帳時可以切換種類")
+func TestSwitchingTheKindOfAnEditedTransactionKeepsItsAccountAndMethod(t *testing.T) {
+	a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
+	tap(t, tt, "收入")
+	if got := a.state.Entry.AccountID; got != "esun" {
+		t.Errorf("存入帳戶 %s，要 esun", got)
+	}
+	tap(t, tt, "支出", "午餐")
+	if got := edited(t, a).(rules.Expense); got.PaymentAccountID != "esun" || got.PaymentMethod != rules.MethodEPay {
+		t.Errorf("記下 %+v", got)
 	}
 }
 
@@ -268,7 +294,6 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 			wantTexts(t, tt, c.want...)
 			a.state.Entry.Note = "車站"
 			got := edited(t, a)
-			a.state.Entry = nil
 			withNote, err := json.Marshal(got)
 			if err != nil {
 				t.Fatal(err)
@@ -290,18 +315,12 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 				t.Fatal(err)
 			}
 			for k, v := range wanted {
-				if !sameJSON(fields[k], v) {
+				if !sameEntry(fields[k], v) {
 					t.Errorf("%s 變成 %v，要 %v", k, fields[k], v)
 				}
 			}
 		})
 	}
-}
-
-func sameJSON(a, b any) bool {
-	x, errX := json.Marshal(a)
-	y, errY := json.Marshal(b)
-	return errX == nil && errY == nil && string(x) == string(y)
 }
 
 func TestTheSecondAmountLeavesWhenTheAccountsHaveOneCurrency(t *testing.T) {
@@ -347,6 +366,21 @@ func TestATransactionBeingSentCannotBeOpened(t *testing.T) {
 	click(t, tt, "拉麵")
 	if a.state.Entry == nil {
 		t.Error("送出後打不開修改表單")
+	}
+}
+
+func TestATransactionWithAnUnknownResultCannotBeOpened(t *testing.T) {
+	a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
+	a.entrySent(saveEntry(t, a), 0, unconfirmed(t))
+	a.state.OpenTransaction("tx")
+	if a.state.Entry != nil {
+		t.Error("不知道結果的修改還在，卻打開了修改表單")
+	}
+	tt.Frame()
+	tap(t, tt, "不再送")
+	a.state.OpenTransaction("tx")
+	if a.state.Entry == nil {
+		t.Error("放棄後打不開修改表單")
 	}
 }
 
@@ -434,14 +468,16 @@ func TestADeleteWithAnUnknownResultSaysSo(t *testing.T) {
 	}
 }
 
+var conflictable = map[string]func(t *testing.T) (*app, *ui.Tester, syncer.Submission){
+	"修改": func(t *testing.T) (*app, *ui.Tester, syncer.Submission) {
+		a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
+		return a, tt, saveEntry(t, a)
+	},
+	"刪除": deleted,
+}
+
 func TestAConflictShowsAnErrorAndReadsTheMonthAgain(t *testing.T) {
-	for name, open := range map[string]func(t *testing.T) (*app, *ui.Tester, syncer.Submission){
-		"修改": func(t *testing.T) (*app, *ui.Tester, syncer.Submission) {
-			a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
-			return a, tt, saveEntry(t, a)
-		},
-		"刪除": deleted,
-	} {
+	for name, open := range conflictable {
 		t.Run(name, func(t *testing.T) {
 			a, tt, sub := open(t)
 			a.entrySent(sub, 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
@@ -450,6 +486,16 @@ func TestAConflictShowsAnErrorAndReadsTheMonthAgain(t *testing.T) {
 			}
 			tt.Frame()
 			wantTexts(t, tt, "另一台裝置改過或刪除了這筆交易")
+		})
+	}
+}
+
+func TestAConflictCanOnlyBeDropped(t *testing.T) {
+	for name, open := range conflictable {
+		t.Run(name, func(t *testing.T) {
+			a, tt, sub := open(t)
+			a.entrySent(sub, 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
+			tt.Frame()
 			for _, button := range []string{"再送 1 次", "修改"} {
 				if _, ok := tt.Find(button); ok {
 					t.Errorf("衝突有 %q", button)
@@ -459,14 +505,22 @@ func TestAConflictShowsAnErrorAndReadsTheMonthAgain(t *testing.T) {
 	}
 }
 
-func TestAnUnansweredEditThatTurnsOutToBeAConflictHasAKnownResult(t *testing.T) {
-	a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
-	sub := saveEntry(t, a)
-	a.entrySent(sub, 0, unconfirmed(t))
-	a.state.SendAgain(a.state.Failed()[0])
-	a.entrySent(sub, 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
-	tt.Frame()
-	wantTexts(t, tt, "沒有存成：拉麵 TWD 240")
+func TestAnUnansweredEditThatWasNeverWrittenHasAKnownResult(t *testing.T) {
+	for name, err := range map[string]error{
+		"衝突":   &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2},
+		"被拒絕":  &syncer.StatusError{Status: http.StatusBadRequest, Message: "格式錯誤"},
+		"輸入錯誤": &rules.InputError{Message: "付款帳戶已封存"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, tt := editing(t, stored(t, "tx", 1, expense(nil)), "拉麵")
+			sub := saveEntry(t, a)
+			a.entrySent(sub, 0, unconfirmed(t))
+			a.state.SendAgain(a.state.Failed()[0])
+			a.entrySent(sub, 0, err)
+			tt.Frame()
+			wantTexts(t, tt, "沒有存成：拉麵 TWD 240")
+		})
+	}
 }
 
 func TestAFailedEditCanBeChangedAndStillEditsTheSameTransaction(t *testing.T) {
