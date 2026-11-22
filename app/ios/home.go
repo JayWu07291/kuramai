@@ -1,0 +1,136 @@
+package main
+
+import (
+	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
+)
+
+const hiddenBalance = "••••"
+
+func (a *app) homeView(c *ui.Context) {
+	t := c.Theme()
+	if a.state.Home.NeedsRead() {
+		a.readHome()
+	}
+	p := a.state.Home
+	ui.Column(c).Fill().Children(func() {
+		a.monthBar(c)
+		readError(c, p.Error, p.Loaded)
+		if a.state.PreferencesError != "" {
+			ui.Text(c, "設定沒有存下來："+a.state.PreferencesError).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2))
+		}
+		a.totals(c)
+		ui.Divider(c)
+		ui.Scroll(c.Key("list-" + a.state.Month)).Fill().Children(func() {
+			if p.Loaded && len(p.Content.Days) == 0 {
+				ui.Text(c, "這個月還沒有交易").TextColor(t.TextMuted).Padding(t.Space(3), t.Space(4))
+			}
+			for _, d := range p.Content.Days {
+				homeDay(c.Key(d.Date), d)
+			}
+		})
+	})
+}
+
+func (a *app) monthBar(c *ui.Context) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Children(func() {
+		ui.Text(c, screen.MonthLabel(a.state.Month)).FontSize(28).Bold()
+		ui.Spacer(c)
+		if a.state.Home.Loading {
+			ui.Spinner(c).Label("讀取中")
+		} else if iconButton(c, "重新讀取", refreshIcon).Clicked() {
+			a.rereadHome()
+		}
+		if iconButton(c, "上個月", previousIcon).Clicked() {
+			a.state.ShowMonth(screen.ShiftMonth(a.state.Month, -1))
+		}
+		if iconButton(c, "下個月", nextIcon).Clicked() {
+			a.state.ShowMonth(screen.ShiftMonth(a.state.Month, 1))
+		}
+	})
+}
+
+func (a *app) totals(c *ui.Context) {
+	t := c.Theme()
+	h := a.state.Home.Content
+	if !a.state.Home.Loaded {
+		unknown := screen.Money{Text: screen.Unknown}
+		h.Expense, h.Income, h.Balance = unknown, unknown, unknown
+	}
+	if a.state.Preferences.HideBalance {
+		h.Balance = screen.Money{Text: hiddenBalance}
+	}
+	line := func(c *ui.Context, label string, m screen.Money, trailing func()) {
+		ui.Row(c).FillWidth().Height(44).AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
+			ui.Text(c, label).FontSize(17)
+			trailing()
+			ui.Spacer(c)
+			money(c, m, 17)
+		})
+	}
+	ui.Column(c).FillWidth().Padding(0, t.Space(4), t.Space(2)).Children(func() {
+		line(c.Key("expense"), "月支出", h.Expense, func() {})
+		line(c.Key("income"), "月收入", h.Income, func() {})
+		k := c.Key("balance")
+		line(k, "結餘", h.Balance, func() {
+			label, icon := "隱藏結餘", eyeIcon
+			if a.state.Preferences.HideBalance {
+				label, icon = "顯示結餘", eyeOffIcon
+			}
+			if iconButton(k, label, icon).Clicked() {
+				a.toggleBalance()
+			}
+		})
+	})
+}
+
+func money(c *ui.Context, m screen.Money, size float32) {
+	t := c.Theme()
+	color := t.Text
+	switch m.Tone {
+	case screen.ToneIncome:
+		color = t.Success
+	case screen.ToneExpense:
+		color = t.Danger
+	}
+	ui.Text(c, m.Text).FontSize(size).TextColor(color).SingleLine().Shrink(0)
+}
+
+func homeDay(c *ui.Context, d screen.HomeDay) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4), t.Space(1)).Children(func() {
+		ui.Text(c, d.Label).FontSize(13).TextColor(t.TextMuted)
+		ui.Spacer(c)
+		if d.Total != nil {
+			money(c, *d.Total, 13)
+		}
+	})
+	for _, r := range d.Rows {
+		k := c.Key(r.Key)
+		homeRow(k, r)
+		ui.Divider(k)
+	}
+}
+
+func homeRow(c *ui.Context, r screen.HomeRow) {
+	t := c.Theme()
+	note := func(text string) {
+		if text != "" {
+			ui.Text(c, text).FontSize(13).TextColor(t.TextMuted)
+		}
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
+			ui.Text(c, r.Title).FontSize(17)
+			note(r.Detail)
+		})
+		ui.Column(c).AlignItems(ui.End).Shrink(0).Gap(t.Space(0.5)).Children(func() {
+			money(c, r.Amount, 17)
+			note(r.Received)
+			if r.Estimate {
+				note("估算")
+			}
+		})
+	})
+}

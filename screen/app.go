@@ -1,5 +1,7 @@
 package screen
 
+import "github.com/JayWu07291/kuramai/syncer"
+
 type Phase int
 
 const (
@@ -11,7 +13,8 @@ const (
 type Tab int
 
 const (
-	TabAccounts Tab = iota
+	TabHome Tab = iota
+	TabAccounts
 	TabSettings
 )
 
@@ -21,21 +24,26 @@ type App struct {
 	AuthBusy  bool
 	AuthError string
 
-	Accounts AccountsPage
+	Month    string
+	Home     Page[Home]
+	Accounts Page[Accounts]
+
+	Preferences      Preferences
+	PreferencesError string
+
+	CacheMessage, CacheError string
+
+	thisMonth string
+	online    bool
 }
 
-type AccountsPage struct {
-	Loaded  bool
-	Loading bool
-	Content Accounts
-	Error   string
-}
-
-func New(loggedIn bool) App {
+func New(loggedIn, online bool, today string, p Preferences) App {
+	month := MonthOf(today)
+	a := App{Phase: PhaseLogin, Month: month, thisMonth: month, Preferences: p, online: online}
 	if loggedIn {
-		return App{Phase: PhaseReady}
+		a.Phase = PhaseReady
 	}
-	return App{Phase: PhaseLogin}
+	return a
 }
 
 func (a *App) AuthStarted() {
@@ -48,15 +56,18 @@ func (a *App) BrowserOpened(err error) {
 
 func (a *App) LoginFinished(err error) {
 	if a.authDone(err) {
-		a.Phase, a.Tab = PhaseReady, TabAccounts
-		a.Accounts = AccountsPage{}
+		a.restart(PhaseReady)
 	}
 }
 
 func (a *App) LogoutFinished(err error) {
 	if a.authDone(err) {
-		*a = App{Phase: PhaseLogin}
+		a.restart(PhaseLogin)
 	}
+}
+
+func (a *App) restart(phase Phase) {
+	*a = App{Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
 }
 
 func (a *App) authDone(err error) bool {
@@ -69,21 +80,89 @@ func (a *App) authDone(err error) bool {
 	return true
 }
 
-func (p AccountsPage) NeedsRead() bool { return !p.Loaded && !p.Loading && p.Error == "" }
+func (a *App) Open(tab Tab) {
+	a.Tab = tab
+	a.CacheMessage, a.CacheError = "", ""
+	switch tab {
+	case TabHome:
+		a.Home.reopen()
+	case TabAccounts:
+		a.Accounts.reopen()
+	}
+}
 
-func (a *App) AccountsLoading() { a.Accounts.Loading = true }
+func (a *App) Reopen(today string) {
+	month := MonthOf(today)
+	if a.Month == a.thisMonth && month != a.thisMonth {
+		a.ShowMonth(month)
+	}
+	a.thisMonth = month
+	a.Open(a.Tab)
+}
 
-func (a *App) AccountsRead(acc Accounts, err error) {
+func (a *App) CameOnline(online bool) bool {
+	was := a.online
+	a.online = online
+	return online && !was
+}
+
+func (a *App) ShowMonth(month string) {
+	a.Month, a.Home = month, Page[Home]{}
+}
+
+func (a *App) HomeCached(m syncer.Month, ok bool) {
+	h, err := BuildHome(m)
+	a.Home.show(h, ok && err == nil)
+}
+
+func (a *App) HomeLoading() { a.Home.load() }
+
+func (a *App) HomeRead(month string, m syncer.Month, err error) {
+	a.relogin(err)
+	if a.Phase != PhaseReady || month != a.Month {
+		return
+	}
+	var h Home
+	if err == nil {
+		h, err = BuildHome(m)
+	}
+	a.Home.finish(h, err)
+}
+
+func (a *App) AccountsCached(acc syncer.Accounts, ok bool) {
+	a.Accounts.show(BuildAccounts(acc), ok)
+}
+
+func (a *App) AccountsLoading() { a.Accounts.load() }
+
+func (a *App) AccountsRead(acc syncer.Accounts, err error) {
+	a.relogin(err)
 	if a.Phase != PhaseReady {
 		return
 	}
-	a.Accounts.Loading = false
-	switch {
-	case IsLoginRequired(err):
+	a.Accounts.finish(BuildAccounts(acc), err)
+}
+
+func (a *App) relogin(err error) {
+	if a.Phase == PhaseReady && syncer.IsLoginRequired(err) {
 		a.Phase = PhaseRelogin
-	case err != nil:
-		a.Accounts.Error = err.Error()
-	default:
-		a.Accounts = AccountsPage{Loaded: true, Content: acc}
+	}
+}
+
+func (a *App) CacheCleared(err error) {
+	a.CacheMessage, a.CacheError = "", ""
+	if err != nil {
+		a.CacheError = err.Error()
+		return
+	}
+	a.CacheMessage = "已清除快取"
+	a.Home, a.Accounts = Page[Home]{}, Page[Accounts]{}
+}
+
+func (a *App) ToggleBalance(save func(Preferences) error) {
+	a.Preferences.HideBalance = !a.Preferences.HideBalance
+	a.PreferencesError = ""
+	if err := save(a.Preferences); err != nil {
+		a.PreferencesError = err.Error()
 	}
 }
