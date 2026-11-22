@@ -91,7 +91,7 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	e.Kind = k
 	e.CategoryID, e.SubcategoryID = "", ""
 	e.Item, e.prefilledItem = "", ""
-	e.paymentChosen = false
+	e.paymentChosen = e.Editing()
 	if k == rules.KindTransfer {
 		e.MerchantID = ""
 	}

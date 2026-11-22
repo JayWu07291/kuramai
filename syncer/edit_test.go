@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -289,6 +290,21 @@ func TestAPreviewOfAForeignPaymentKeepsItsFxCost(t *testing.T) {
 				t.Errorf("預覽 %+v，要 %d", got.Postings, c.amount)
 			}
 		})
+	}
+}
+
+func TestAPreviewOfAPaymentThatCostNothingNeedsNoMarketRate(t *testing.T) {
+	s := newSync(t, newFakeAPI(t), t.TempDir())
+	ramen, entry := fxExample(t, s, rules.KindExpense)
+	e := entry.(rules.Expense)
+	e.Amount = 100
+	ramen.Input = []byte(strings.Replace(strings.Replace(string(ramen.Input), "100000", "100", 1), "21340000", "null", 1))
+	one, minusOne := int64(100), int64(-100)
+	ramen.Postings[0].Amount, ramen.Postings[0].OrigAmount = 0, &one
+	ramen.Postings[1].Amount, ramen.Postings[1].OrigAmount = 0, &minusOne
+	e.Note = "車站"
+	if got := previewedRow(t, s, ramen, e); got.PendingFill || got.Postings[0].Amount != 0 {
+		t.Errorf("預覽 %+v", got)
 	}
 }
 

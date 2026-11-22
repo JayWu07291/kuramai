@@ -46,11 +46,11 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Sub
 	}
 	e.Error = ""
 	a.remember(e, save)
-	a.send(&Outgoing{Title: e.title(), entry: *e, submission: sub, preview: preview})
+	a.queue(&Outgoing{Title: e.title(), entry: *e, submission: sub, preview: preview})
 	return sub, true
 }
 
-func (a *App) send(o *Outgoing) {
+func (a *App) queue(o *Outgoing) {
 	a.remove(a.editing)
 	a.outgoing = append(a.outgoing, o)
 	a.CloseEntry()
@@ -68,11 +68,12 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 		var unconfirmed *syncer.UnconfirmedError
 		var conflict *rules.ConflictError
 		o.state, o.Error, o.Conflict = outgoingFailed, errorText(err), errors.As(err, &conflict)
-		o.Unconfirmed = !o.Conflict && (o.Unconfirmed || errors.As(err, &unconfirmed))
+		o.Unconfirmed = errors.As(err, &unconfirmed)
 		if o.Conflict {
 			a.Home.reopen()
 		}
 	} else {
+		o.Unconfirmed = false
 		o.state, o.version, o.homeLoad, o.accountsLoad = outgoingSent, version, a.homeLoads, a.accountsLoads
 	}
 	a.Accounts.reopen()
@@ -82,7 +83,7 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 
 func (a *App) SentMonthCached(p syncer.Preview, m syncer.Month, ok bool) {
 	switch {
-	case ok && p.In(m, a.Month):
+	case ok && p.AppliedTo(m, a.Month):
 		a.homeBase = m
 		a.redraw()
 	case p.Touches(a.Month):
@@ -134,8 +135,10 @@ func (a *App) sending() bool {
 	return slices.ContainsFunc(a.outgoing, func(o *Outgoing) bool { return o.state == outgoingSending })
 }
 
-func (a *App) sendingTransaction(id string) bool {
-	return slices.ContainsFunc(a.outgoing, func(o *Outgoing) bool { return o.state == outgoingSending && o.preview.Has(id) })
+func (a *App) resultUnknown(id string) bool {
+	return slices.ContainsFunc(a.outgoing, func(o *Outgoing) bool {
+		return (o.state == outgoingSending || o.Unconfirmed) && o.preview.Has(id)
+	})
 }
 
 func (a *App) month() syncer.Month {
