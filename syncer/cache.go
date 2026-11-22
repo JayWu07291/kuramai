@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -123,6 +124,36 @@ func (c *cache) store(began moment, entries map[string]entry) {
 		data, err := json.Marshal(e)
 		if err == nil && WriteFile(c.file(path), data) == nil {
 			c.confirmed[path] = began.expired == c.expired
+		}
+	}
+}
+
+func (c *cache) advance(began moment, from, to int, change func(path string, body json.RawMessage) (json.RawMessage, error)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.latest = max(c.latest, to)
+	if c.dir == "" || began.cleared != c.cleared {
+		return
+	}
+	files, err := os.ReadDir(c.dir)
+	if err != nil {
+		return
+	}
+	for _, f := range files {
+		path, err := url.QueryUnescape(strings.TrimSuffix(f.Name(), ".json"))
+		if err != nil {
+			continue
+		}
+		e, ok := c.loadLocked(path)
+		if !ok || e.LedgerVersion != from {
+			continue
+		}
+		e.LedgerVersion = to
+		if e.Body, err = change(path, e.Body); err != nil {
+			continue
+		}
+		if data, err := json.Marshal(e); err == nil {
+			_ = WriteFile(c.file(path), data)
 		}
 	}
 }
