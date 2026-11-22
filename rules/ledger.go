@@ -107,6 +107,8 @@ func (l Ledger) Apply(c Commit, version int) Ledger {
 	return n
 }
 
+func SettingsOf(r Rows) Settings { return applySettings(Settings{}, r) }
+
 func applySettings(s Settings, r Rows) Settings {
 	for _, a := range r.PaymentAccounts {
 		s.PaymentAccounts = upsert(s.PaymentAccounts, PaymentAccount{

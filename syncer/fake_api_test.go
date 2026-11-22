@@ -34,6 +34,7 @@ type fakeAPI struct {
 	version int
 	paths   []string
 	before  func(path string)
+	broken  string
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -52,8 +53,12 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.paths = append(f.paths, r.URL.Path)
-	before := f.before
+	before, broken := f.before, f.broken
 	f.mu.Unlock()
+	if r.URL.Path == broken {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	if before != nil {
 		before(r.URL.Path)
 	}
@@ -84,6 +89,12 @@ func (f *fakeAPI) onRequest(fn func(path string)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.before = fn
+}
+
+func (f *fakeAPI) breakEndpoint(path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.broken = path
 }
 
 func (f *fakeAPI) takePaths() []string {

@@ -82,7 +82,18 @@ func (a *app) readAccounts() {
 	}, func(err error) { a.state.AccountsRead(acc, err) })
 }
 
+func (a *app) rereadHome() {
+	a.sync.ExpireCache()
+	a.readHome()
+}
+
+func (a *app) rereadAccounts() {
+	a.sync.ExpireCache()
+	a.readAccounts()
+}
+
 func (a *app) reopen() {
+	a.sync.ExpireCache()
 	a.win.Update(func() { a.state.Reopen(a.sync.Today()) })
 }
 

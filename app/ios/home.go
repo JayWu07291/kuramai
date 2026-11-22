@@ -23,7 +23,7 @@ func (a *app) homeView(c *ui.Context) {
 		ui.Divider(c)
 		ui.Scroll(c.Key("list-" + a.state.Month)).Fill().Children(func() {
 			if p.Loaded && len(p.Content.Days) == 0 {
-				ui.Text(c, "這個月還沒有交易").TextColor(t.TextMuted).Padding(t.Space(4))
+				ui.Text(c, "這個月還沒有交易").TextColor(t.TextMuted).Padding(t.Space(3), t.Space(4))
 			}
 			for _, d := range p.Content.Days {
 				homeDay(c.Key(d.Date), d)
@@ -40,7 +40,7 @@ func (a *app) monthBar(c *ui.Context) {
 		if a.state.Home.Loading {
 			ui.Spinner(c).Label("讀取中")
 		} else if iconButton(c, "重新讀取", refreshIcon).Clicked() {
-			a.readHome()
+			a.rereadHome()
 		}
 		if iconButton(c, "上個月", previousIcon).Clicked() {
 			a.state.ShowMonth(screen.ShiftMonth(a.state.Month, -1))

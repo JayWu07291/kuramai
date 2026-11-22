@@ -23,7 +23,7 @@ func IsLoginRequired(err error) bool { return errors.Is(err, auth.ErrLoginRequir
 const maxBody = 8 << 20
 
 func (s *Sync) fetch(ctx context.Context, path string) (entry, error) {
-	sent := s.cache.sending()
+	sent := s.cache.now()
 	body, err := s.get(ctx, path)
 	if err != nil {
 		return entry{}, err

@@ -1,6 +1,7 @@
 package syncer_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,14 +63,129 @@ func wantPaths(t *testing.T, f *fakeAPI, want ...string) {
 	}
 }
 
+var homePaths = []string{"/api/categories", "/api/merchants", "/api/monthly-summary", "/api/payment-accounts", "/api/transactions"}
+
 func TestOpeningAScreenAgainAtTheSameLedgerVersionReadsOnlyItsFirstEndpoint(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	readMonth(t, s, november)
+	f.takePaths()
+
+	readMonth(t, s, november)
+	wantPaths(t, f, "/api/transactions")
+}
+
+func TestAReopenedAppReadsTheWholeScreenEvenAtTheSameLedgerVersion(t *testing.T) {
 	f, dir := newFakeAPI(t), t.TempDir()
 	readMonth(t, newSync(t, f, dir), november)
 	f.takePaths()
 
-	reopened := newSync(t, f, dir)
-	readMonth(t, reopened, november)
-	wantPaths(t, f, "/api/transactions")
+	readMonth(t, newSync(t, f, dir), november)
+	wantPaths(t, f, homePaths...)
+}
+
+func TestExpiringTheCacheReadsTheWholeScreenButStillShowsItFirst(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	readMonth(t, s, november)
+	f.takePaths()
+
+	s.ExpireCache()
+	if _, ok := s.CachedMonth(november); !ok {
+		t.Error("過期的快取沒有先顯示")
+	}
+	readMonth(t, s, november)
+	wantPaths(t, f, homePaths...)
+}
+
+func TestALedgerRebuiltToTheVersionOfAnotherCacheDeletesTheCache(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	f.setVersion(24)
+	readMonth(t, s, "2026-10")
+	f.setVersion(25)
+	readMonth(t, s, november)
+	f.takePaths()
+
+	f.setVersion(24)
+	readMonth(t, s, "2026-10")
+	wantPaths(t, f, homePaths...)
+	if _, ok := s.CachedMonth(november); ok {
+		t.Error("帳本重建後還有舊帳本的月份")
+	}
+}
+
+func TestAReadCutOffHalfwayLeavesTheCachedScreenWhole(t *testing.T) {
+	f, dir := newFakeAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	readMonth(t, s, november)
+	before := cacheFiles(t, dir)
+
+	f.setVersion(9)
+	f.breakEndpoint("/api/categories")
+	if _, err := s.ReadMonth(t.Context(), november); err == nil {
+		t.Fatal("端點回 500 時讀取成功")
+	}
+	if after := cacheFiles(t, dir); !maps.Equal(before, after) {
+		t.Errorf("中斷的讀取改了快取：\n%v\n%v", before, after)
+	}
+}
+
+func cacheFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[f] = string(b)
+	}
+	return out
+}
+
+func TestABrokenCacheFileIsReadAgain(t *testing.T) {
+	f, dir := newFakeAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	readMonth(t, s, november)
+	overwrite(t, dir, "merchants", `{"led`)
+	f.takePaths()
+
+	if _, ok := s.CachedMonth(november); ok {
+		t.Error("讀了壞掉的快取")
+	}
+	readMonth(t, s, november)
+	wantPaths(t, f, "/api/merchants", "/api/transactions")
+	if _, ok := s.CachedMonth(november); !ok {
+		t.Error("重讀後沒有快取")
+	}
+}
+
+func overwrite(t *testing.T, dir, endpoint, content string) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*", "*"+endpoint+"*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("%s 的快取檔案 %v（%v）", endpoint, files, err)
+	}
+	if err := os.WriteFile(files[0], []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAReadThatMeetsAnotherCacheFormatIsCached(t *testing.T) {
+	f, dir := newFakeAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	readAccounts(t, s)
+	overwrite(t, dir, "payment-accounts", `{"format":0,"ledgerVersion":8,"body":{}}`)
+
+	readMonth(t, s, november)
+	if _, ok := s.CachedMonth(november); !ok {
+		t.Error("讀取遇到舊格式後，沒有寫進快取")
+	}
 }
 
 func TestANewerLedgerVersionMakesTheOtherCachesStale(t *testing.T) {
@@ -173,13 +289,7 @@ func TestACacheOfAnotherFormatIsDeletedWhole(t *testing.T) {
 	s := newSync(t, f, dir)
 	readMonth(t, s, november)
 	readAccounts(t, s)
-	files, err := filepath.Glob(filepath.Join(dir, "*", "*balances*"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("餘額的快取檔案 %v（%v）", files, err)
-	}
-	if err := os.WriteFile(files[0], []byte(`{"format":0,"ledgerVersion":8,"body":{}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	overwrite(t, dir, "balances", `{"format":0,"ledgerVersion":8,"body":{}}`)
 
 	reopened := newSync(t, f, dir)
 	if _, ok := reopened.CachedAccounts(); ok {
@@ -187,26 +297,6 @@ func TestACacheOfAnotherFormatIsDeletedWhole(t *testing.T) {
 	}
 	if _, ok := reopened.CachedMonth(november); ok {
 		t.Error("遇到舊格式時沒有刪除整個資料夾")
-	}
-}
-
-func TestABrokenCacheFileIsReadAgain(t *testing.T) {
-	f, dir := newFakeAPI(t), t.TempDir()
-	readMonth(t, newSync(t, f, dir), november)
-	files, err := filepath.Glob(filepath.Join(dir, "*", "*merchants*"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("店家的快取檔案 %v（%v）", files, err)
-	}
-	if err := os.WriteFile(files[0], []byte(`{"led`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f.takePaths()
-
-	s := newSync(t, f, dir)
-	readMonth(t, s, november)
-	wantPaths(t, f, "/api/merchants", "/api/transactions")
-	if _, ok := s.CachedMonth(november); !ok {
-		t.Error("重讀後沒有快取")
 	}
 }
 

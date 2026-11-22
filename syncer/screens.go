@@ -9,10 +9,8 @@ import (
 )
 
 type SummaryCell struct {
-	PaymentAccountID *string `json:"payment_account_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	Amount           int64   `json:"amount"`
-	OrigAmount       *int64  `json:"orig_amount"`
+	SubcategoryID *string `json:"subcategory_id"`
+	Amount        int64   `json:"amount"`
 }
 
 type Month struct {
@@ -47,7 +45,7 @@ type screenBody struct {
 	Categories      []rules.CategoryRow       `json:"categories"`
 	Subcategories   []rules.SubcategoryRow    `json:"subcategories"`
 	Merchants       []rules.MerchantRow       `json:"merchants"`
-	Balances        []Balance                 `json:"balances"`
+	Balances        []AccountBalance          `json:"balances"`
 }
 
 func decodeMonth(bodies []json.RawMessage) (Month, error) {
@@ -68,38 +66,9 @@ func decodeInto(v any, bodies []json.RawMessage) error {
 }
 
 func settingsOf(b screenBody) rules.Settings {
-	var s rules.Settings
-	for _, a := range b.PaymentAccounts {
-		s.PaymentAccounts = append(s.PaymentAccounts, rules.PaymentAccount{
-			ID: a.ID, Name: a.Name, Currency: a.Currency, IsCash: a.IsCash, Icon: text(a.Icon), SortOrder: a.SortOrder, Archived: a.Archived,
-		})
-	}
-	kinds := map[string]rules.Kind{}
-	for _, c := range b.Categories {
-		kinds[c.ID] = c.Kind
-		s.Categories = append(s.Categories, rules.Category{
-			ID: c.ID, Kind: c.Kind, Name: c.Name, Icon: text(c.Icon), Color: text(c.Color), SortOrder: c.SortOrder, Archived: c.Archived,
-		})
-	}
-	for _, c := range b.Subcategories {
-		s.Subcategories = append(s.Subcategories, rules.Subcategory{
-			ID: c.ID, CategoryID: c.CategoryID, Kind: kinds[c.CategoryID], Name: c.Name, Icon: text(c.Icon), Color: text(c.Color),
-			SortOrder: c.SortOrder, IsSystem: c.IsSystem, Archived: c.Archived,
-		})
-	}
-	for _, m := range b.Merchants {
-		s.Merchants = append(s.Merchants, rules.Merchant{ID: m.ID, Name: m.Name, Last: rules.Prefill{
-			SubcategoryID: text(m.LastSubcategoryID), PaymentAccountID: text(m.LastPaymentAccountID), Item: text(m.LastItem),
-		}})
-	}
-	return s
-}
-
-func text(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
+	return rules.SettingsOf(rules.Rows{
+		PaymentAccounts: b.PaymentAccounts, Categories: b.Categories, Subcategories: b.Subcategories, Merchants: b.Merchants,
+	})
 }
 
 func cached[T any](s *Sync, paths []string, decode func([]json.RawMessage) (T, error)) (T, bool) {
@@ -120,30 +89,39 @@ const maxRounds = 3
 
 func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]json.RawMessage) (T, error)) (T, error) {
 	var zero T
-	began := s.cache.sending()
+	began := s.cache.now()
 	entries := make([]entry, len(paths))
-	var err error
-	if entries[0], err = s.fetchScreen(ctx, began, paths[0]); err != nil {
+	fetched := map[string]entry{}
+	fetch := func(i int) (err error) {
+		entries[i], err = s.fetch(ctx, paths[i])
+		fetched[paths[i]] = entries[i]
+		return err
+	}
+	if err := fetch(0); err != nil {
 		return zero, err
 	}
-	for range maxRounds {
-		settled := true
-		for i, p := range paths {
-			if s.cache.current(entries[i]) {
-				continue
+	outdated := func() []int {
+		var out []int
+		for i, e := range entries {
+			if !s.cache.current(e) {
+				out = append(out, i)
 			}
-			if e, ok := s.cache.load(p); ok && s.cache.current(e) {
+		}
+		return out
+	}
+	for range maxRounds {
+		for _, i := range outdated() {
+			if e, ok := s.cache.loadCurrent(paths[i]); ok {
 				entries[i] = e
 				continue
 			}
-			settled = false
-			if entries[i], err = s.fetchScreen(ctx, began, p); err != nil {
+			if err := fetch(i); err != nil {
 				return zero, err
 			}
 		}
-		if settled {
-			break
-		}
+	}
+	if len(outdated()) == 0 {
+		s.cache.store(began, fetched)
 	}
 	bodies := make([]json.RawMessage, len(entries))
 	for i, e := range entries {
@@ -152,15 +130,7 @@ func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]jso
 	return decode(bodies)
 }
 
-func (s *Sync) fetchScreen(ctx context.Context, began sending, path string) (entry, error) {
-	e, err := s.fetch(ctx, path)
-	if err == nil {
-		s.cache.store(began, path, e)
-	}
-	return e, err
-}
-
-type Balance struct {
+type AccountBalance struct {
 	PaymentAccountID string `json:"payment_account_id"`
 	Amount           int64  `json:"amount"`
 	OrigAmount       *int64 `json:"orig_amount"`
@@ -168,7 +138,7 @@ type Balance struct {
 
 type Accounts struct {
 	PaymentAccounts []rules.PaymentAccount
-	Balances        []Balance
+	Balances        []AccountBalance
 }
 
 var accountsPaths = []string{"/api/balances", paymentAccountsPath}
