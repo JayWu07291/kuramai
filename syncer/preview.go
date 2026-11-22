@@ -47,6 +47,10 @@ func (p Preview) In(m Month) bool {
 	})
 }
 
+func (p Preview) Touches(month string) bool {
+	return slices.ContainsFunc(p.commit.Rows.Transactions, func(row rules.TransactionRow) bool { return monthOf(row.Date) == month })
+}
+
 func (p Preview) Accounts(a Accounts) Accounts {
 	a.Balances = balancesAfter(slices.Clone(a.Balances), p.moves)
 	return a

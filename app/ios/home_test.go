@@ -310,3 +310,13 @@ func TestAMonthWithAnUnknownSubcategoryIsNotShownAsWrongTotals(t *testing.T) {
 		t.Error("分類的快取比月彙總舊時，顯示了少算的金額")
 	}
 }
+
+func TestALongListLeavesTheTabsInReach(t *testing.T) {
+	var many []rules.StoredTransaction
+	for range 40 {
+		tx := transactions(t, lunchTx)[0]
+		tx.ID = syncer.NewID()
+		many = append(many, tx)
+	}
+	click(t, homeTester(t, homeApp(t, syncer.Month{Transactions: many})), "設定")
+}

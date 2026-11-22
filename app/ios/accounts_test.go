@@ -181,3 +181,14 @@ func TestAccountsReadThatEndsAfterLogoutKeepsTheLoginScreen(t *testing.T) {
 		t.Error("登出後顯示「需要重新登入」")
 	}
 }
+
+func TestManyAccountsLeaveTheTabsInReach(t *testing.T) {
+	a := newApp(t, "http://127.0.0.1:1", t.TempDir(), t.TempDir())
+	a.state.Open(screen.TabAccounts)
+	var many []rules.PaymentAccount
+	for range 40 {
+		many = append(many, rules.PaymentAccount{ID: syncer.NewID(), Name: "帳戶", Currency: "TWD"})
+	}
+	a.state.AccountsRead(syncer.Accounts{PaymentAccounts: many}, nil)
+	click(t, ui.NewTester(a.view, 402, 874), "設定")
+}

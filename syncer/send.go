@@ -37,21 +37,25 @@ const maxStale = 5
 
 var errStaleLedger = errors.New("帳本一直有新的送出，這次沒有送出，請稍後再試")
 
-func (s *Sync) Send(ctx context.Context, sub Submission) error {
+const sendTimeout = 60 * time.Second
+
+func (s *Sync) Send(ctx context.Context, sub Submission) (ledgerVersion int, err error) {
 	s.sending.Lock()
 	defer s.sending.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
 	unknown := false
-	err := s.sendOnce(ctx, sub, &unknown)
+	ledgerVersion, err = s.sendOnce(ctx, sub, &unknown)
 	for _, wait := range backoff {
 		if !isTemporary(err) || s.sleep(ctx, wait) != nil {
 			break
 		}
-		err = s.sendOnce(ctx, sub, &unknown)
+		ledgerVersion, err = s.sendOnce(ctx, sub, &unknown)
 	}
 	if err != nil && unknown {
-		return &UnconfirmedError{err}
+		return 0, &UnconfirmedError{err}
 	}
-	return err
+	return ledgerVersion, err
 }
 
 func (s *Sync) sleep(ctx context.Context, d time.Duration) error {
@@ -68,42 +72,42 @@ func (s *Sync) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (s *Sync) sendOnce(ctx context.Context, sub Submission, unknown *bool) error {
+func (s *Sync) sendOnce(ctx context.Context, sub Submission, unknown *bool) (int, error) {
 	for range maxStale {
-		err := s.tryLedger(ctx, sub, unknown)
+		version, err := s.tryLedger(ctx, sub, unknown)
 		var read *rules.LedgerVersionError
 		if !errors.Is(err, errStaleLedger) && !errors.As(err, &read) {
-			return err
+			return version, err
 		}
 		s.dropLedger()
 	}
-	return errStaleLedger
+	return 0, errStaleLedger
 }
 
-func (s *Sync) tryLedger(ctx context.Context, sub Submission, unknown *bool) error {
+func (s *Sync) tryLedger(ctx context.Context, sub Submission, unknown *bool) (int, error) {
 	began, dropped := s.cache.now(), s.droppedLedgers()
 	l, err := s.readLedger(ctx, began)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	l, commit, err := s.assemble(ctx, l, sub.Changes)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	s.keepLedger(l, dropped)
 	version, err := s.post(ctx, sub.ID, l.Version(), commit)
 	if err != nil {
 		*unknown = *unknown || mayHaveArrived(err)
-		return err
+		return 0, err
 	}
 	if version != l.Version()+1 {
 		s.ExpireCache()
-		return nil
+		return version, nil
 	}
 	after := l.Apply(commit, version)
 	s.cache.advance(began, l.Version(), version, changedBy(commit, l, after))
 	s.keepLedger(after, dropped)
-	return nil
+	return version, nil
 }
 
 func mayHaveArrived(err error) bool {

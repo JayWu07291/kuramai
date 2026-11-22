@@ -17,6 +17,10 @@ func changedBy(c rules.Commit, before, after rules.Ledger) func(path string, bod
 			return nil, err
 		}
 		month := u.Query().Get("month")
+		version, err := json.Marshal(after.Version())
+		if err != nil {
+			return nil, err
+		}
 		fields := map[string]json.RawMessage{}
 		if err := json.Unmarshal(body, &fields); err != nil {
 			return nil, err
@@ -48,6 +52,7 @@ func changedBy(c rules.Commit, before, after rules.Ledger) func(path string, bod
 		if err != nil {
 			return nil, err
 		}
+		fields["ledgerVersion"] = version
 		return json.Marshal(fields)
 	}
 }

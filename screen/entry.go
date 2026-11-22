@@ -24,16 +24,12 @@ type Entry struct {
 	Date          string
 	TagIDs        []string
 
-	Saving      bool
-	Unconfirmed bool
-	Error       string
+	Error string
 
 	settings      rules.Settings
 	last          Preferences
 	paymentChosen bool
 	prefilledItem string
-	submission    syncer.Submission
-	preview       syncer.Preview
 }
 
 type Choice struct{ ID, Name string }
@@ -269,7 +265,7 @@ func (e *Entry) content(amount int64) rules.Entry {
 	}
 }
 
-func (e *Entry) Title() string {
+func (e *Entry) title() string {
 	title := cmp.Or(e.Item, e.SubcategoryName())
 	if e.Kind == rules.KindTransfer {
 		title = cmp.Or(e.Item, "轉帳")
@@ -277,46 +273,27 @@ func (e *Entry) Title() string {
 	return title + " " + FormatAmount(e.Amount.Settle().Amount, e.Amount.Currency)
 }
 
-func (e *Entry) prepare(now time.Time) bool {
+func (e *Entry) submit(now time.Time) (syncer.Submission, syncer.Preview, error) {
 	settled := e.Amount.Settle()
 	switch {
 	case settled.Problem != "":
-		e.Error = settled.Problem
-		return false
+		return syncer.Submission{}, syncer.Preview{}, errors.New(settled.Problem)
 	case !settled.HasAmount:
-		e.Error = "請輸入完整的金額"
-		return false
+		return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入完整的金額")
 	}
 	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{
 		rules.NewTransaction{TxID: syncer.NewID(), Entry: e.content(settled.Amount), CreatedAt: now},
 	}}
 	preview, err := syncer.NewPreview(e.settings, sub)
-	if err != nil {
-		e.Error = errorText(err)
-		return false
-	}
-	e.submission, e.preview = sub, preview
-	return true
-}
-
-func (e *Entry) start() syncer.Submission {
-	e.Saving, e.Error = true, ""
-	return e.submission
-}
-
-func (e *Entry) failed(err error) {
-	e.Saving = false
-	var unconfirmed *syncer.UnconfirmedError
-	e.Unconfirmed = e.Unconfirmed || errors.As(err, &unconfirmed)
-	e.Error = errorText(err)
+	return sub, preview, err
 }
 
 func (a *App) OpenEntry(today string) {
-	a.Entry = newEntry(today, a.Preferences)
+	a.Entry, a.editing = newEntry(today, a.Preferences), nil
 	a.EntrySettings = Page[rules.Settings]{}
 }
 
-func (a *App) CloseEntry() { a.Entry = nil }
+func (a *App) CloseEntry() { a.Entry, a.editing = nil, nil }
 
 func (a *App) EntrySettingsCached(s rules.Settings, ok bool) {
 	a.EntrySettings.show(s, ok)
@@ -338,76 +315,6 @@ func (a *App) entryUse() {
 	if a.Entry != nil && a.EntrySettings.Loaded {
 		a.Entry.use(a.EntrySettings.Content)
 	}
-}
-
-func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Submission, bool) {
-	e := a.Entry
-	if e == nil || !e.prepare(now) {
-		return syncer.Submission{}, false
-	}
-	a.remember(e, save)
-	if !slices.Contains(a.Unsent, e) {
-		a.Unsent = append(a.Unsent, e)
-	}
-	a.Entry = nil
-	sub := e.start()
-	a.redraw()
-	return sub, true
-}
-
-func (a *App) EntrySent(id string, err error) (syncer.Preview, bool) {
-	a.relogin(err)
-	i := slices.IndexFunc(a.Unsent, func(e *Entry) bool { return e.Saving && e.submission.ID == id })
-	if i < 0 {
-		return syncer.Preview{}, false
-	}
-	e := a.Unsent[i]
-	a.Accounts.reopen()
-	if err != nil {
-		e.failed(err)
-		a.redraw()
-		return syncer.Preview{}, false
-	}
-	a.Unsent = slices.Delete(a.Unsent, i, i+1)
-	a.month = e.preview.Month(a.month, a.Month)
-	a.accounts = e.preview.Accounts(a.accounts)
-	a.redraw()
-	return e.preview, true
-}
-
-func (a *App) SentMonthCached(p syncer.Preview, m syncer.Month, ok bool) {
-	if !ok || !p.In(m) {
-		a.Home.reopen()
-		return
-	}
-	a.month = m
-	a.redraw()
-}
-
-func (a *App) Failed() []*Entry {
-	var out []*Entry
-	for _, e := range a.Unsent {
-		if !e.Saving {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-func (a *App) SendAgain(e *Entry) syncer.Submission {
-	sub := e.start()
-	a.redraw()
-	return sub
-}
-
-func (a *App) EditUnsent(e *Entry) {
-	a.Entry = e
-	a.EntrySettings = Page[rules.Settings]{}
-}
-
-func (a *App) DropUnsent(e *Entry) {
-	a.Unsent = slices.DeleteFunc(a.Unsent, func(x *Entry) bool { return x == e })
-	a.redraw()
 }
 
 func (a *App) remember(e *Entry, save func(Preferences) error) {

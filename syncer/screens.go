@@ -57,6 +57,10 @@ type screenBody struct {
 	Balances        []AccountBalance          `json:"balances"`
 }
 
+type ledgerVersionBody struct {
+	LedgerVersion int `json:"ledgerVersion"`
+}
+
 func decodeMonth(bodies []json.RawMessage) (Month, error) {
 	var b screenBody
 	if err := decodeInto(&b, bodies); err != nil {
@@ -205,6 +209,7 @@ type AccountBalance struct {
 }
 
 type Accounts struct {
+	LedgerVersion   int
 	PaymentAccounts []rules.PaymentAccount
 	Balances        []AccountBalance
 }
@@ -224,5 +229,9 @@ func decodeAccounts(bodies []json.RawMessage) (Accounts, error) {
 	if err := decodeInto(&b, bodies); err != nil {
 		return Accounts{}, err
 	}
-	return Accounts{PaymentAccounts: settingsOf(b).PaymentAccounts, Balances: b.Balances}, nil
+	var head ledgerVersionBody
+	if err := json.Unmarshal(bodies[0], &head); err != nil {
+		return Accounts{}, err
+	}
+	return Accounts{LedgerVersion: head.LedgerVersion, PaymentAccounts: settingsOf(b).PaymentAccounts, Balances: b.Balances}, nil
 }

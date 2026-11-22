@@ -376,8 +376,8 @@ func saveEntry(t *testing.T, a *app) syncer.Submission {
 func sendEntry(t *testing.T, a *app) {
 	t.Helper()
 	sub := saveEntry(t, a)
-	err := a.sync.Send(t.Context(), sub)
-	a.entrySent(sub, err)
+	version, err := a.sync.Send(t.Context(), sub)
+	a.entrySent(sub, version, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,8 +416,8 @@ func TestASentTransactionStaysOnTheHomeScreenWithoutReading(t *testing.T) {
 	sendEntry(t, a)
 	tt.Frame()
 	wantTexts(t, tt, "晚餐", "TWD -80", "TWD -260")
-	if a.state.Home.NeedsRead() || len(a.state.Unsent) != 0 {
-		t.Errorf("首頁要再讀 %v、還有 %d 筆沒有存好", a.state.Home.NeedsRead(), len(a.state.Unsent))
+	if a.state.Home.NeedsRead() || a.state.Unsent() != 0 {
+		t.Errorf("首頁要再讀 %v、還有 %d 筆沒有存好", a.state.Home.NeedsRead(), a.state.Unsent())
 	}
 }
 
@@ -432,23 +432,28 @@ func TestABalanceReadWhileSendingDoesNotCountTheTransactionTwice(t *testing.T) {
 	a, tt := homeWithEntry(t)
 	sub := saveEntry(t, a)
 	tap(t, tt, "帳戶")
-	if err := a.sync.Send(t.Context(), sub); err != nil {
+	version, err := a.sync.Send(t.Context(), sub)
+	if err != nil {
 		t.Fatal(err)
 	}
 	withTransaction, _ := a.sync.CachedAccounts()
 	a.state.AccountsRead(withTransaction, nil)
 	tt.Frame()
 	wantTexts(t, tt, "TWD -14,580")
-	a.state.EntrySent(sub.ID, nil)
+	a.state.EntrySent(sub.ID, version, nil)
 	if got := a.state.Accounts.Content.Active[1].Balance; got != "TWD -14,580" {
 		t.Errorf("送出後玉山的餘額 %s", got)
+	}
+	a.state.AccountsCached(withTransaction, true)
+	if got := a.state.Accounts.Content.Active[1].Balance; got != "TWD -14,580" {
+		t.Errorf("送出後讀快取，玉山的餘額 %s", got)
 	}
 }
 
 func TestAReadThatAlreadyHasTheTransactionShowsItOnce(t *testing.T) {
 	a, tt := homeWithEntry(t)
 	sub := saveEntry(t, a)
-	if err := a.sync.Send(t.Context(), sub); err != nil {
+	if _, err := a.sync.Send(t.Context(), sub); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := a.sync.CachedMonth("2026-11")
@@ -481,7 +486,7 @@ func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
 func failedEntry(t *testing.T, err error) (*app, *ui.Tester) {
 	t.Helper()
 	a, tt := homeWithEntry(t)
-	a.entrySent(saveEntry(t, a), err)
+	a.entrySent(saveEntry(t, a), 0, err)
 	tt.Frame()
 	return a, tt
 }
@@ -491,7 +496,7 @@ func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	tap(t, tt, "9", "收起", "儲存")
 	tt.Frame()
 	wantTexts(t, tt, "沒有存成：支出必須記在一個支出子類別上")
-	if len(a.state.Unsent) != 0 {
+	if a.state.Unsent() != 0 {
 		t.Error("還是送出了")
 	}
 	tap(t, tt, "取消")
@@ -516,23 +521,123 @@ func TestAFailedTransactionCanBeChangedAndSavedAgain(t *testing.T) {
 	tap(t, tt, "午餐", "儲存")
 	tt.Frame()
 	wantTexts(t, tt, "TWD -260")
-	if len(a.state.Unsent) != 1 || len(a.state.Failed()) != 0 {
-		t.Errorf("沒有存好的交易 %d 筆，失敗的 %d 筆", len(a.state.Unsent), len(a.state.Failed()))
+	if a.state.Unsent() != 1 || len(a.state.Failed()) != 0 {
+		t.Errorf("沒有存好的交易 %d 筆，失敗的 %d 筆", a.state.Unsent(), len(a.state.Failed()))
 	}
 }
 
 func TestLeavingAFailedTransactionsEntryKeepsItOnTheHomeScreen(t *testing.T) {
 	_, tt := failedEntry(t, &rules.InputError{Message: "子類別已封存"})
-	tap(t, tt, "修改", "取消")
+	tap(t, tt, "修改", "金額", "00", "取消")
 	tt.Frame()
-	wantTexts(t, tt, "沒有存成：晚餐 TWD 80")
+	wantTexts(t, tt, "沒有存成：晚餐 TWD 80", "子類別已封存")
+	if tt.HasText("TWD 8,000") {
+		t.Error("取消的修改留在首頁")
+	}
+	tap(t, tt, "修改")
+	tt.Frame()
+	if tt.HasText("8000") {
+		t.Error("取消的修改留在記帳頁")
+	}
+}
+
+func TestManyFailedTransactionsLeaveTheTabsAndTheNextEntryInReach(t *testing.T) {
+	a, tt := homeWithEntry(t)
+	for range 9 {
+		draft := *a.state.Entry
+		a.entrySent(saveEntry(t, a), 0, errors.New("連不上"))
+		a.state.OpenEntry(today)
+		a.state.Entry = &draft
+	}
+	a.state.CloseEntry()
+	tt.Frame()
+	click(t, tt, "設定")
+	click(t, tt, "首頁")
+	click(t, tt, "記一筆")
+}
+
+func TestASentTransactionStaysWhenTheCacheIsOfAnotherLedgerVersion(t *testing.T) {
+	a, tt := homeWithEntry(t)
+	sub := saveEntry(t, a)
+	a.entrySent(sub, 20, nil)
+	m, _ := a.sync.CachedMonth("2026-11")
+	a.state.HomeCached(m, true)
+	acc, _ := a.sync.CachedAccounts()
+	a.state.AccountsCached(acc, true)
+	tt.Frame()
+	wantTexts(t, tt, "晚餐", "TWD -260")
+	if got := a.state.Accounts.Content.Active[1].Balance; got != "TWD -14,580" {
+		t.Errorf("玉山的餘額 %s", got)
+	}
+}
+
+func TestAReadAfterSendingReplacesWhatWasShown(t *testing.T) {
+	a, tt := homeWithEntry(t)
+	old, _ := a.sync.CachedMonth("2026-11")
+	acc, _ := a.sync.CachedAccounts()
+	a.entrySent(saveEntry(t, a), 20, nil)
+	a.state.HomeLoading()
+	a.state.HomeRead("2026-11", old, nil)
+	a.state.AccountsLoading()
+	a.state.AccountsRead(acc, nil)
+	tt.Frame()
+	if tt.HasText("晚餐") || a.state.Accounts.Content.Active[1].Balance != "TWD -14,500" {
+		t.Errorf("在另一台刪除的交易還在：%q、%s", tt.Texts(), a.state.Accounts.Content.Active[1].Balance)
+	}
+}
+
+func TestAReadStartedBeforeSendingDoesNotHideTheTransaction(t *testing.T) {
+	a, tt := homeWithEntry(t)
+	old, _ := a.sync.CachedMonth("2026-11")
+	a.state.HomeLoading()
+	a.entrySent(saveEntry(t, a), 20, nil)
+	a.state.HomeRead("2026-11", old, nil)
+	tt.Frame()
+	wantTexts(t, tt, "晚餐", "TWD -260")
+}
+
+func TestABalanceCachedWhileSendingDoesNotCountTheTransactionTwice(t *testing.T) {
+	a, _ := homeWithEntry(t)
+	sub := saveEntry(t, a)
+	if _, err := a.sync.Send(t.Context(), sub); err != nil {
+		t.Fatal(err)
+	}
+	acc, _ := a.sync.CachedAccounts()
+	a.state.AccountsCached(acc, true)
+	if got := a.state.Accounts.Content.Active[1].Balance; got != "TWD -14,580" {
+		t.Errorf("玉山的餘額 %s", got)
+	}
+}
+
+func TestSendingAnUnknownResultAgainDoesNotCountTheBalanceTwice(t *testing.T) {
+	a, _ := homeWithEntry(t)
+	sub := saveEntry(t, a)
+	if _, err := a.sync.Send(t.Context(), sub); err != nil {
+		t.Fatal(err)
+	}
+	a.entrySent(sub, 0, unconfirmed(t))
+	acc, _ := a.sync.CachedAccounts()
+	a.state.AccountsRead(acc, nil)
+	a.state.SendAgain(a.state.Failed()[0])
+	if got := a.state.Accounts.Content.Active[1].Balance; got != "TWD -14,580" {
+		t.Errorf("玉山的餘額 %s", got)
+	}
+}
+
+func TestSavingIntoAnotherMonthDoesNotReadTheHomeScreen(t *testing.T) {
+	a, _ := homeWithEntry(t)
+	a.state.Entry.Date = "2026-10-31"
+	sendEntry(t, a)
+	if a.state.Home.NeedsRead() {
+		t.Error("記到別的月份後，首頁重讀")
+	}
 }
 
 func TestAFailedTransactionCanBeDropped(t *testing.T) {
 	a, tt := failedEntry(t, errors.New("連不上"))
 	tap(t, tt, "不存")
 	tt.Frame()
-	if len(a.state.Unsent) != 0 || tt.HasText("沒有存成") {
+	if a.state.Unsent() != 0 || tt.HasText("沒有存成") {
 		t.Errorf("texts %q", tt.Texts())
 	}
 }
@@ -543,7 +648,7 @@ func unconfirmed(t *testing.T) error {
 	defer srv.Close()
 	reads := fakeWorker(t)
 	s := newApp(t, proxy(t, reads, srv), t.TempDir(), t.TempDir()).sync
-	err := s.Send(t.Context(), syncer.Submission{ID: "x", Changes: []rules.Change{rules.NewTransaction{TxID: "x", CreatedAt: time.Now(), Entry: rules.Transfer{
+	_, err := s.Send(t.Context(), syncer.Submission{ID: "x", Changes: []rules.Change{rules.NewTransaction{TxID: "x", CreatedAt: time.Now(), Entry: rules.Transfer{
 		Date: today, FromAccountID: "esun", ToAccountID: "taishin", Amount: 1,
 	}}}})
 	var unconfirmed *syncer.UnconfirmedError
@@ -569,15 +674,15 @@ func proxy(t *testing.T, reads, writes *httptest.Server) string {
 func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
 	a, tt := homeWithEntry(t)
 	first := saveEntry(t, a)
-	a.entrySent(first, unconfirmed(t))
+	a.entrySent(first, 0, unconfirmed(t))
 	tt.Frame()
 	wantTexts(t, tt, "不知道有沒有存到：晚餐 TWD 80")
 	if _, ok := tt.Find("修改"); ok {
 		t.Error("不知道結果的交易可以修改")
 	}
-	again := a.state.SendAgain(a.state.Unsent[0])
-	a.entrySent(again, errors.New("又失敗"))
-	if third := a.state.SendAgain(a.state.Unsent[0]); third.ID != first.ID || again.ID != first.ID {
+	again := a.state.SendAgain(a.state.Failed()[0])
+	a.entrySent(again, 0, errors.New("又失敗"))
+	if third := a.state.SendAgain(a.state.Failed()[0]); third.ID != first.ID || again.ID != first.ID {
 		t.Errorf("送出編號 %s、%s、%s", first.ID, again.ID, third.ID)
 	}
 	tt.Frame()
@@ -588,7 +693,7 @@ func TestATransactionWithAnUnknownResultCanBeAbandoned(t *testing.T) {
 	a, tt := failedEntry(t, unconfirmed(t))
 	tap(t, tt, "不再送")
 	tt.Frame()
-	if len(a.state.Unsent) != 0 {
+	if a.state.Unsent() != 0 {
 		t.Error("還在")
 	}
 }
@@ -606,7 +711,7 @@ func TestLoggingOutWaitsForUnsentTransactions(t *testing.T) {
 	_, tt := failedEntry(t, errors.New("連不上"))
 	tap(t, tt, "設定")
 	tt.Frame()
-	wantTexts(t, tt, "還有 1 筆沒有存好。存好後才能登出。")
+	wantTexts(t, tt, "還有 1 筆沒有存好。在首頁再送或放棄後，才能登出。", "有 1 筆沒有存成，請看首頁。")
 }
 
 func TestLoggingOutDropsTheEntry(t *testing.T) {
