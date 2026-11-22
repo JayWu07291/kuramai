@@ -19,6 +19,9 @@ func (a *app) homeView(c *ui.Context) {
 		if a.state.PreferencesError != "" {
 			ui.Text(c, "設定沒有存下來："+a.state.PreferencesError).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2))
 		}
+		for _, e := range a.state.Failed() {
+			a.failedEntry(c.Key(e), e)
+		}
 		a.totals(c)
 		ui.Divider(c)
 		ui.Scroll(c.Key("list-" + a.state.Month)).Fill().Children(func() {
@@ -32,6 +35,29 @@ func (a *app) homeView(c *ui.Context) {
 		ui.Column(c).FillWidth().Padding(t.Space(2), t.Space(4)).Children(func() {
 			if ui.PrimaryButton(c, "記一筆").Height(44).FillWidth().Clicked() {
 				a.state.OpenEntry(a.sync.Today())
+			}
+		})
+	})
+}
+
+func (a *app) failedEntry(c *ui.Context, e *screen.Entry) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Gap(t.Space(2)).Padding(0, t.Space(4), t.Space(3)).Children(func() {
+		title, drop := "沒有存成：", "不存"
+		if e.Unconfirmed {
+			title, drop = "不知道有沒有存到：", "不再送"
+		}
+		ui.Text(c, title+e.Title()).TextColor(t.Danger)
+		ui.Text(c, e.Error).FontSize(13).TextColor(t.Danger)
+		ui.Row(c).Gap(t.Space(2)).Children(func() {
+			if ui.Button(c, "再送 1 次").Height(44).Clicked() {
+				a.send(a.state.SendAgain(e))
+			}
+			if !e.Unconfirmed && ui.Button(c, "修改").Height(44).Clicked() {
+				a.state.EditUnsent(e)
+			}
+			if ui.Button(c, drop).Height(44).Clicked() {
+				a.dropUnsent(e)
 			}
 		})
 	})

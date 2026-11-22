@@ -30,10 +30,16 @@ func (p *Page[T]) show(content T, ok bool) {
 
 func (p *Page[T]) load() { p.Loading, p.Error = true, "" }
 
-func (p *Page[T]) finish(content T, err error) {
+func (p *Page[T]) keep(err error) {
 	p.Loading = false
 	if err != nil {
 		p.Error = errorText(err)
+	}
+}
+
+func (p *Page[T]) finish(content T, err error) {
+	p.keep(err)
+	if err != nil {
 		return
 	}
 	p.Loaded, p.Content, p.Error = true, content, ""

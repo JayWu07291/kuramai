@@ -16,43 +16,32 @@ func (a *app) entryView(c *ui.Context) {
 		a.readEntrySettings()
 	}
 	e := a.state.Entry
-	locked := e.Saving || e.Unconfirmed
 	ui.Column(c).Fill().Children(func() {
-		a.entryBar(c, e)
+		a.entryBar(c)
 		a.entryMessages(c, e)
 		ui.Scroll(c.Key("fields")).Fill().Children(func() {
-			entryFields(c.Key("form"), e, locked)
+			entryFields(c.Key("form"), e)
 		})
-		if e.Keypad && !locked {
+		if e.Keypad {
 			ui.Divider(c)
 			keypad(c.Key("keypad"), e)
 		}
 	})
 }
 
-func (a *app) entryBar(c *ui.Context, e *screen.Entry) {
+func (a *app) entryBar(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Children(func() {
-		leave, save := "取消", "儲存"
-		if e.Unconfirmed {
-			leave, save = "不再送", "再送 1 次"
-		}
-		if ui.Button(c, leave).Height(44).Disabled(e.Saving).Clicked() {
-			if e.Unconfirmed {
-				a.leaveEntry()
-			} else {
-				a.state.CloseEntry()
-			}
+		if ui.Button(c, "取消").Height(44).Clicked() {
+			a.state.CloseEntry()
 		}
 		ui.Spacer(c)
 		ui.Text(c, "記一筆").FontSize(20).Bold()
 		ui.Spacer(c)
-		if e.Saving {
-			ui.Spinner(c).Label("儲存中")
-		} else if a.state.EntrySettings.Loading {
+		if a.state.EntrySettings.Loading && !a.state.EntrySettings.Loaded {
 			ui.Spinner(c).Label("讀取中")
 		}
-		if ui.PrimaryButton(c, save).Height(44).Disabled(e.Saving || !a.state.EntrySettings.Loaded && !e.Unconfirmed).Clicked() {
+		if ui.PrimaryButton(c, "儲存").Height(44).Disabled(!a.state.EntrySettings.Loaded).Clicked() {
 			a.saveEntry()
 		}
 	})
@@ -61,20 +50,14 @@ func (a *app) entryBar(c *ui.Context, e *screen.Entry) {
 func (a *app) entryMessages(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
 	readError(c, a.state.EntrySettings.Error, a.state.EntrySettings.Loaded)
-	message := func(text string) { ui.Text(c, text).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2)) }
-	switch {
-	case e.Saving || e.Error == "":
-	case e.Unconfirmed:
-		message("還不知道這筆有沒有存到。「再送 1 次」不會重複記帳。")
-		message("原因：" + e.Error)
-	default:
-		message("沒有存成：" + e.Error)
+	if e.Error != "" {
+		ui.Text(c, "沒有存成："+e.Error).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2))
 	}
 }
 
-func entryFields(c *ui.Context, e *screen.Entry, locked bool) {
+func entryFields(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(t.Space(4)).Padding(t.Space(1), t.Space(4), t.Space(4)).Disabled(locked).Children(func() {
+	ui.Column(c).FillWidth().Gap(t.Space(4)).Padding(t.Space(1), t.Space(4), t.Space(4)).Children(func() {
 		kind := slices.Index(entryKinds, e.Kind)
 		if ui.Segmented(c, &kind, "支出", "收入", "轉帳").FillEqually().Height(44).Label("種類").Changed() {
 			e.ChooseKind(entryKinds[kind])

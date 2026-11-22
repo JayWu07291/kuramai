@@ -11,8 +11,10 @@ import (
 )
 
 type SummaryCell struct {
-	SubcategoryID *string `json:"subcategory_id"`
-	Amount        int64   `json:"amount"`
+	PaymentAccountID *string `json:"payment_account_id"`
+	SubcategoryID    *string `json:"subcategory_id"`
+	Amount           int64   `json:"amount"`
+	OrigAmount       *int64  `json:"orig_amount"`
 }
 
 type Month struct {

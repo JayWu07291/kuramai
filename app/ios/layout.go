@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"fmt"
 
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
@@ -154,7 +155,10 @@ func (a *app) settingsView(c *ui.Context) {
 		if a.state.CacheError != "" {
 			ui.Text(c, "清除快取失敗："+a.state.CacheError).TextColor(t.Danger)
 		}
-		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy).Clicked() {
+		if n := len(a.state.Unsent); n > 0 {
+			ui.Text(c, fmt.Sprintf("還有 %d 筆沒有存好。存好後才能登出。", n)).TextColor(t.TextMuted)
+		}
+		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy || len(a.state.Unsent) > 0).Clicked() {
 			a.logout()
 		}
 		if a.state.AuthError != "" {

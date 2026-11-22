@@ -97,20 +97,29 @@ func (a *app) readEntrySettings() {
 }
 
 func (a *app) saveEntry() {
-	sub, ok := a.state.EntrySave(time.Now())
-	if !ok {
-		return
+	if sub, ok := a.state.EntrySave(time.Now(), a.savePreferences); ok {
+		a.send(sub)
 	}
+}
+
+func (a *app) send(sub syncer.Submission) {
 	a.background(func(ctx context.Context) error { return a.sync.Send(ctx, sub) }, func(err error) { a.entrySent(sub, err) })
 }
 
 func (a *app) entrySent(sub syncer.Submission, err error) {
-	a.state.EntrySent(sub.ID, err, a.savePreferences)
+	p, ok := a.state.EntrySent(sub.ID, err)
+	if !ok {
+		return
+	}
+	m, cached := a.sync.CachedMonth(a.state.Month)
+	a.state.SentMonthCached(p, m, cached)
 }
 
-func (a *app) leaveEntry() {
-	a.state.CloseEntry()
-	a.rereadHome()
+func (a *app) dropUnsent(e *screen.Entry) {
+	a.state.DropUnsent(e)
+	if e.Unconfirmed {
+		a.rereadHome()
+	}
 }
 
 func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
