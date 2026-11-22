@@ -59,7 +59,7 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red â†
 - **Temporary failures** (network error, 5xx, 429, in reads and in the commit): retried after 1, 2 and 4 seconds (`Config.Sleep`). Every other error returns at once.
 - **Unknown result**: when a commit may have reached the Worker without an answer, `Send` returns `*syncer.UnconfirmedError`. The caller keeps the submission and sends it again unchanged; the Worker answers a recorded commit id with its first response. A response version that is not the assembled version plus 1 means exactly that, so the ledger is dropped and the cache expires instead of being updated. A failed dial never reached the Worker.
 - **After a 200** the cache files at the assembled version move to the new one (ADR-0027): the month's transactions, monthly summary, balances and settings, including cascades. Files at another version stay as they are and are read again.
-- **Fakes**: the fake API's `answer` queues answers to `POST /api/commit` (`stale(version)` plays a 409, `status(code)` a failure); without one it accepts and raises its version. `takeCommits` returns what was sent.
+- **Fakes**: the fake API's `answer` queues answers to `POST /api/commit` (`stale(version)` plays a 409, `status(code)` a failure); without one it accepts and raises its version. The one answer no example has, a 400 with a message, is a JSON literal. `takeCommits` returns what was sent.
 
 ## Rate source
 
