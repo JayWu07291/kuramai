@@ -37,7 +37,7 @@ The theme's `Radius`, unchanged.
 Built-in MyGO widgets first. Each own component gets one line here (name: purpose).
 
 - Tab bar (`app/ios/layout.go`, `tabBar`): bottom row of icon-over-label tabs; selected tab in `Accent`, the others `TextMuted`.
-- Account row (`accountRows`): name on the left; balance on the right with the original-currency balance under it in `TextMuted`.
+- Account row (`accountRows`): name on the left; balance on the right with the original-currency balance under it in `TextMuted`; `—` when the balance has not been read.
 - Icon button (`iconButton`): a 44×44 `ui.Button` with only an icon and a `Label`.
 - Totals (`app/ios/home.go`, `totals`): 月支出, 月收入, 結餘, one line each; a hidden 結餘 reads `••••`, an unread month `—`.
 - Day header and transaction row (`homeDay`, `homeRow`): date and day total; title over a `TextMuted` detail on the left, amount over 估算 or the received amount on the right.

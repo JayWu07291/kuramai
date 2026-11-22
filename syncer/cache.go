@@ -22,10 +22,11 @@ type cache struct {
 	mu        sync.Mutex
 	latest    int
 	cleared   int
+	expired   int
 	confirmed map[string]bool
 }
 
-type moment struct{ latest, cleared int }
+type moment struct{ latest, cleared, expired int }
 
 func newCache(parent string) *cache {
 	c := &cache{confirmed: map[string]bool{}}
@@ -80,7 +81,7 @@ func (c *cache) current(e entry) bool {
 func (c *cache) now() moment {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return moment{latest: c.latest, cleared: c.cleared}
+	return moment{latest: c.latest, cleared: c.cleared, expired: c.expired}
 }
 
 func (c *cache) observe(sent moment, version int) {
@@ -98,16 +99,24 @@ func (c *cache) observe(sent moment, version int) {
 func (c *cache) store(began moment, entries map[string]entry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.dir == "" || began.cleared != c.cleared || os.MkdirAll(c.dir, 0o755) != nil {
+	if c.dir == "" || began.cleared != c.cleared {
 		return
 	}
 	for path, e := range entries {
 		if e.LedgerVersion != c.latest {
 			return
 		}
+		if old, ok := c.loadLocked(path); ok && old.LedgerVersion > c.latest {
+			_ = c.deleteLocked()
+		}
+	}
+	if os.MkdirAll(c.dir, 0o755) != nil {
+		return
+	}
+	for path, e := range entries {
 		data, err := json.Marshal(e)
 		if err == nil && WriteFile(c.file(path), data) == nil {
-			c.confirmed[path] = true
+			c.confirmed[path] = began.expired == c.expired
 		}
 	}
 }
@@ -115,6 +124,7 @@ func (c *cache) store(began moment, entries map[string]entry) {
 func (c *cache) expire() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.expired++
 	clear(c.confirmed)
 }
 

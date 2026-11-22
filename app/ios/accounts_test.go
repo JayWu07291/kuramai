@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/auth"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo/ui"
@@ -104,10 +105,20 @@ func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 func TestHomeCurrencyAccountShowsOnlyItsBalance(t *testing.T) {
 	a := accountsApp(t, fakeWorker(t).URL)
 	tt := ui.NewTester(a.view, 402, 874)
-	for _, want := range []string{"玉山", "TWD -14,500", "台新", "TWD 0"} {
+	for _, want := range []string{"玉山", "TWD -14,500", "現金", "TWD 0"} {
 		if !tt.HasText(want) {
 			t.Errorf("沒有 %q：texts %q", want, tt.Texts())
 		}
+	}
+}
+
+func TestAnAccountWithoutAReadBalanceShowsADash(t *testing.T) {
+	a := newApp(t, "http://127.0.0.1:1", t.TempDir(), t.TempDir())
+	a.state.Open(screen.TabAccounts)
+	a.state.AccountsRead(syncer.Accounts{PaymentAccounts: []rules.PaymentAccount{{ID: "new", Name: "新帳戶", Currency: "TWD"}}}, nil)
+	tt := ui.NewTester(a.view, 402, 874)
+	if !tt.HasText("—") || tt.HasText("TWD 0") {
+		t.Errorf("texts %q", tt.Texts())
 	}
 }
 
