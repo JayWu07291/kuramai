@@ -29,6 +29,13 @@ func NewLedger(version int, s Settings) Ledger {
 
 func (l Ledger) Version() int { return l.version }
 
+func (l Ledger) Settings() Settings { return l.settings }
+
+func (l Ledger) Transaction(id string) (StoredTransaction, bool) {
+	t, ok := l.txs[id]
+	return t, ok
+}
+
 func (l Ledger) clone() Ledger {
 	n := l
 	n.txs, n.currencies, n.accounts = maps.Clone(l.txs), maps.Clone(l.currencies), maps.Clone(l.accounts)

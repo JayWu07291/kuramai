@@ -134,6 +134,7 @@ var everyDayRates = market{"JPY": {"2027-03-01": 21_000_000, "2027-03-02": 21_50
 func propertyLedger(t *testing.T) rules.Ledger {
 	t.Helper()
 	s := fxSettings()
+	s.Tags = []rules.Tag{{ID: "trip", Name: "旅行"}}
 	s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: rules.UnrecordedCashID, Kind: rules.KindExpense, Name: "未記錄的現金支出", IsSystem: true})
 	return ledgerOf(t, s)
 }
@@ -154,17 +155,21 @@ func (g gen) pick(options ...string) string {
 	return options[g.r.IntN(len(options))]
 }
 
+func (g gen) tags() []string { return []string{"trip"}[g.r.IntN(2):] }
+
 func (g gen) categorized() rules.Entry {
 	d := g.date()
 	switch g.r.IntN(5) {
 	case 0:
-		return expense(d, g.pick("lunch", "dinner"), g.pick(twdCash.ID, twdBank.ID), int64(50+g.r.IntN(500)))
+		e := expense(d, g.pick("lunch", "dinner"), g.pick(twdCash.ID, twdBank.ID), int64(50+g.r.IntN(500)))
+		e.TagIDs = g.tags()
+		return e
 	case 1, 2:
 		return fxLunch(d, g.pick(jpyCash.ID, jpyBank.ID), int64(100+g.r.IntN(5000))*yen)
 	case 3:
 		return cardLunch(d, "JPY", int64(100+g.r.IntN(3000))*yen)
 	default:
-		return rules.Income{Date: d, SubcategoryID: "dividend", PaymentAccountID: jpyBank.ID, Amount: int64(100+g.r.IntN(2000)) * yen, Currency: "JPY"}
+		return rules.Income{Date: d, SubcategoryID: "dividend", PaymentAccountID: jpyBank.ID, Amount: int64(100+g.r.IntN(2000)) * yen, Currency: "JPY", TagIDs: g.tags()}
 	}
 }
 
@@ -183,7 +188,7 @@ func (g gen) transfer() rules.Entry {
 	case 3:
 		return rules.Transfer{Date: d, FromAccountID: g.pick(jpyCash.ID, jpyBank.ID), ToAccountID: twdBank.ID, Amount: orig / 4, ToAmount: orig / yen / 20}
 	default:
-		return rules.Transfer{Date: d, FromAccountID: twdCash.ID, ToAccountID: twdBank.ID, Amount: int64(100 + g.r.IntN(1000))}
+		return rules.Transfer{Date: d, FromAccountID: twdCash.ID, ToAccountID: twdBank.ID, Amount: int64(100 + g.r.IntN(1000)), TagIDs: g.tags()}
 	}
 }
 

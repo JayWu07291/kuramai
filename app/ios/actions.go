@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/auth"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo"
@@ -32,6 +33,16 @@ func (a *app) background(work func(ctx context.Context) error, done func(err err
 		defer cancel()
 		err := work(ctx)
 		a.win.Update(func() { done(err) })
+	}()
+}
+
+func (a *app) send(sub syncer.Submission) {
+	if a.win == nil {
+		return
+	}
+	go func() {
+		version, err := a.sync.Send(context.Background(), sub)
+		a.win.Update(func() { a.entrySent(sub, version, err) })
 	}()
 }
 
@@ -82,6 +93,43 @@ func (a *app) readAccounts() {
 	}, func(err error) { a.state.AccountsRead(acc, err) })
 }
 
+func (a *app) readEntrySettings() {
+	a.state.EntrySettingsCached(a.sync.CachedSettings())
+	if a.win == nil {
+		return
+	}
+	a.state.EntrySettingsLoading()
+	var s rules.Settings
+	a.background(func(ctx context.Context) (err error) {
+		s, err = a.sync.ReadSettings(ctx)
+		return err
+	}, func(err error) { a.state.EntrySettingsRead(s, err) })
+}
+
+func (a *app) saveEntry() {
+	if sub, ok := a.state.EntrySave(time.Now(), a.savePreferences); ok {
+		a.send(sub)
+	}
+}
+
+func (a *app) entrySent(sub syncer.Submission, version int, err error) {
+	p, ok := a.state.EntrySent(sub.ID, version, err)
+	if !ok {
+		return
+	}
+	m, cached := a.sync.CachedMonth(a.state.Month)
+	a.state.SentMonthCached(p, m, cached)
+}
+
+func (a *app) dropFailed(o *screen.Outgoing) {
+	a.state.DropFailed(o)
+	if o.Unconfirmed {
+		a.rereadHome()
+	}
+}
+
+func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
+
 func (a *app) rereadHome() {
 	a.sync.ExpireCache()
 	a.readHome()
@@ -110,7 +158,7 @@ func (a *app) endLogin(ctx context.Context) error {
 }
 
 func (a *app) toggleBalance() {
-	a.state.ToggleBalance(func(p screen.Preferences) error { return p.Save(a.dataDir) })
+	a.state.ToggleBalance(a.savePreferences)
 }
 
 type mygoSecrets struct{}

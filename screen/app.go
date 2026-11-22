@@ -1,6 +1,9 @@
 package screen
 
-import "github.com/JayWu07291/kuramai/syncer"
+import (
+	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/syncer"
+)
 
 type Phase int
 
@@ -28,10 +31,20 @@ type App struct {
 	Home     Page[Home]
 	Accounts Page[Accounts]
 
+	Entry         *Entry
+	EntrySettings Page[rules.Settings]
+
 	Preferences      Preferences
 	PreferencesError string
 
 	CacheMessage, CacheError string
+
+	homeBase                 syncer.Month
+	accountsBase             syncer.Accounts
+	homeLoads, accountsLoads int
+
+	outgoing []*Outgoing
+	editing  *Outgoing
 
 	thisMonth string
 	online    bool
@@ -67,7 +80,13 @@ func (a *App) LogoutFinished(err error) {
 }
 
 func (a *App) restart(phase Phase) {
-	*a = App{Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
+	var entry *Entry
+	var editing *Outgoing
+	var outgoing []*Outgoing
+	if a.Phase == PhaseRelogin {
+		entry, editing, outgoing = a.Entry, a.editing, a.outgoing
+	}
+	*a = App{Entry: entry, editing: editing, outgoing: outgoing, homeLoads: a.homeLoads, accountsLoads: a.accountsLoads, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
 }
 
 func (a *App) authDone(err error) bool {
@@ -97,6 +116,7 @@ func (a *App) Reopen(today string) {
 		a.ShowMonth(month)
 	}
 	a.thisMonth = month
+	a.EntrySettings.reopen()
 	a.Open(a.Tab)
 }
 
@@ -107,15 +127,21 @@ func (a *App) CameOnline(online bool) bool {
 }
 
 func (a *App) ShowMonth(month string) {
-	a.Month, a.Home = month, Page[Home]{}
+	a.Month, a.Home, a.homeBase = month, Page[Home]{}, syncer.Month{}
 }
 
 func (a *App) HomeCached(m syncer.Month, ok bool) {
-	h, err := BuildHome(m)
+	if ok {
+		a.homeBase = m
+	}
+	h, err := a.home()
 	a.Home.show(h, ok && err == nil)
 }
 
-func (a *App) HomeLoading() { a.Home.load() }
+func (a *App) HomeLoading() {
+	a.homeLoads++
+	a.Home.load()
+}
 
 func (a *App) HomeRead(month string, m syncer.Month, err error) {
 	a.relogin(err)
@@ -124,23 +150,39 @@ func (a *App) HomeRead(month string, m syncer.Month, err error) {
 	}
 	var h Home
 	if err == nil {
-		h, err = BuildHome(m)
+		a.homeBase = m
+		a.homeConfirmed()
+		h, err = a.home()
 	}
 	a.Home.finish(h, err)
 }
 
 func (a *App) AccountsCached(acc syncer.Accounts, ok bool) {
-	a.Accounts.show(BuildAccounts(acc), ok)
+	if ok && (!a.sending() || !a.Accounts.Loaded) {
+		a.accountsBase = acc
+	}
+	a.Accounts.show(a.accountRows(), ok)
 }
 
-func (a *App) AccountsLoading() { a.Accounts.load() }
+func (a *App) AccountsLoading() {
+	a.accountsLoads++
+	a.Accounts.load()
+}
 
 func (a *App) AccountsRead(acc syncer.Accounts, err error) {
 	a.relogin(err)
 	if a.Phase != PhaseReady {
 		return
 	}
-	a.Accounts.finish(BuildAccounts(acc), err)
+	if a.sending() {
+		a.Accounts.stop(err)
+		return
+	}
+	if err == nil {
+		a.accountsBase = acc
+		a.accountsConfirmed()
+	}
+	a.Accounts.finish(a.accountRows(), err)
 }
 
 func (a *App) relogin(err error) {
@@ -157,12 +199,11 @@ func (a *App) CacheCleared(err error) {
 	}
 	a.CacheMessage = "已清除快取"
 	a.Home, a.Accounts = Page[Home]{}, Page[Accounts]{}
+	a.homeBase, a.accountsBase = syncer.Month{}, syncer.Accounts{}
 }
 
 func (a *App) ToggleBalance(save func(Preferences) error) {
-	a.Preferences.HideBalance = !a.Preferences.HideBalance
-	a.PreferencesError = ""
-	if err := save(a.Preferences); err != nil {
-		a.PreferencesError = err.Error()
-	}
+	p := a.Preferences
+	p.HideBalance = !p.HideBalance
+	a.keep(p, save)
 }
