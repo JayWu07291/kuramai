@@ -56,6 +56,7 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 
 - The last build wins: one 「測試」 app serves every branch, like the test Worker. Tell the user which branch you build.
 - Deploy the branch's Worker first (`pnpm deploy:test`) when the app needs it.
+- Reset the test D1 (`pnpm api:db:reset:test`, "Seed data and reset" in `docs/agents/cloudflare-cli.md`) when the shape of a transaction's `input` changed after the last reset. In #236 the test D1 still had a seed from before ADR-0012, without `marketRate`, so every edit of a foreign transaction failed on the device. `cf d1 query` on `d1_migrations` (`applied_at`) shows when the last reset ran.
 - 「測試」's version is `<major>.<minor>.<build number>`; the build number is the run number (see `docs/agents/mygo.md`, "Version numbers").
 - 「正式」 builds from an `ios-v<major>.<minor>.<patch>` tag. Ask the user before pushing the tag. Each tag must raise the version, or SideStore offers no update.
 - **macOS minutes**: about 193 a month; one build takes about 1 minute (#144). `gh` cannot read the month's usage (no `user` scope). When the minutes run out, stop building 「測試」 this month; only 「正式」 tags still build. Say so in the PR, and leave the device check for next month.

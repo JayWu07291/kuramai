@@ -16,7 +16,7 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 
 ## Typography
 
-The theme's font. Sizes in use: 28 bold (page title, the month on the home screen, the amount box), 24 (tab icons), 20 bold (prompt heading, the entry page title), 17 (rows, totals and the version line), 13 (secondary lines: original-currency balance, section labels, day headers, why an entry was not saved, 估算, the Worker URL), 11 (tab labels).
+The theme's font. Sizes in use: 28 bold (page title, the month on the home screen, the amount box), 24 (tab icons), 20 bold (prompt heading, the entry page title), 17 (rows, totals, the second amount of an edited transaction and the version line), 13 (secondary lines: original-currency balance, section labels, day headers, why an entry was not saved, 估算, the Worker URL), 11 (tab labels).
 
 Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`). Income and expense on the home screen also carry `+`: `TWD +48,000` (`screen.FormatSigned`). Transfers have no sign and the plain `Text` color.
 
@@ -41,10 +41,12 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Icon button (`iconButton`): a 44×44 `ui.Button` with only an icon and a `Label`.
 - Totals (`app/ios/home.go`, `totals`): 月支出, 月收入, 結餘, one line each; a hidden 結餘 reads `••••`, an unread month `—`.
 - Day header and transaction row (`homeDay`, `homeRow`): date and day total; title over a `TextMuted` detail on the left, amount over 估算 or the received amount on the right.
-- Amount box and keypad (`app/ios/entry.go`, `amountBox`, `keypad`): the typed expression in 28 bold on `Surface`, its total under it; a 4-column grid of `ui.Button` at the bottom, hidden while a text input has the focus.
+- Amount box and keypad (`app/ios/entry.go`, `amountBox`, `keypad`): the typed expression in 28 bold on `Surface`, its total and, when editing an exchange or an e-payment abroad, the second amount under it; a 4-column grid of `ui.Button` at the bottom, hidden while a text input has the focus.
 - Entry bar (`entryBar`): 取消, the title and 儲存 on one line above the scrolling fields.
 - Text field and date field (`input`, `dateField`): a 13 `TextMuted` label over a built-in `TextInput`, or over 前一天 / 後一天, the date and a `DateInput`.
-- Failed entry (`app/ios/home.go`, `failedEntry`): at the top of the home list, what was not saved and why in `Danger`, with 再送 1 次, 修改 and 不存 (再送 1 次 and 不再送 when the result is unknown). Every tab shows a 17 `Danger` line above the tab bar. Saving itself shows no progress.
+- Delete button (`app/ios/entry.go`, `deleteField`): a full-width 44-high button in `Danger` text under the fields of an edited transaction.
+- Delete question (`deleteDialog`): a `ui.Modal` with a 17 bold question, what it means in `TextMuted`, then 不刪除 and 刪除 (`Danger`).
+- Failed entry (`app/ios/home.go`, `failedEntry`): at the top of the home list, what was not saved and why in `Danger`, with 再送 1 次, 修改 and 不存 (再送 1 次 and 不再送 when the result is unknown; no 修改 for a delete, whose last button is 不刪除; only the last button for a conflict). Every tab shows a 17 `Danger` line above the tab bar. Saving itself shows no progress.
 - Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label.
 
 Icons: Remix Icon line SVGs (Apache-2.0, v4.6.0 from `unpkg.com/remixicon@4.6.0/icons/`), stored in `app/ios/icons/remix/` and drawn with `ui.Icon`, which takes the text color. Category icon codes stay as in `worker/src/category-style.ts`.
