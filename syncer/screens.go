@@ -132,8 +132,6 @@ func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]jso
 }
 
 func (s *Sync) fetchTogether(ctx context.Context, paths []string) (map[string]entry, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	type result struct {
 		path  string
 		entry entry
@@ -147,14 +145,16 @@ func (s *Sync) fetchTogether(ctx context.Context, paths []string) (map[string]en
 		}()
 	}
 	out := map[string]entry{}
+	var err error
 	for range paths {
 		r := <-results
-		if r.err != nil {
-			return nil, r.err
+		if r.err == nil {
+			out[r.path] = r.entry
+		} else if err == nil || IsLoginRequired(r.err) {
+			err = r.err
 		}
-		out[r.path] = r.entry
 	}
-	return out, nil
+	return out, err
 }
 
 type AccountBalance struct {
