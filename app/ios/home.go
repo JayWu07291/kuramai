@@ -29,6 +29,11 @@ func (a *app) homeView(c *ui.Context) {
 				homeDay(c.Key(d.Date), d)
 			}
 		})
+		ui.Column(c).FillWidth().Padding(t.Space(2), t.Space(4)).Children(func() {
+			if ui.PrimaryButton(c, "記一筆").Height(44).FillWidth().Clicked() {
+				a.state.OpenEntry(a.sync.Today())
+			}
+		})
 	})
 }
 

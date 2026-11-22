@@ -63,6 +63,7 @@ func main() {
 			HTTP:     login.HTTPClient(),
 			CacheDir: dirOf(mygo.PathCache),
 			Now:      time.Now,
+			Actor:    "iphone",
 		})
 		a.state = screen.New(login.LoggedIn(), mygo.Network.Status().Online, a.sync.Today(), screen.LoadPreferences(a.dataDir))
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})

@@ -1,6 +1,9 @@
 package screen
 
-import "github.com/JayWu07291/kuramai/syncer"
+import (
+	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/syncer"
+)
 
 type Phase int
 
@@ -27,6 +30,9 @@ type App struct {
 	Month    string
 	Home     Page[Home]
 	Accounts Page[Accounts]
+
+	Entry         *Entry
+	EntrySettings Page[rules.Settings]
 
 	Preferences      Preferences
 	PreferencesError string
@@ -67,7 +73,11 @@ func (a *App) LogoutFinished(err error) {
 }
 
 func (a *App) restart(phase Phase) {
-	*a = App{Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
+	var entry *Entry
+	if a.Phase == PhaseRelogin {
+		entry = a.Entry
+	}
+	*a = App{Entry: entry, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
 }
 
 func (a *App) authDone(err error) bool {
@@ -97,6 +107,7 @@ func (a *App) Reopen(today string) {
 		a.ShowMonth(month)
 	}
 	a.thisMonth = month
+	a.EntrySettings.reopen()
 	a.Open(a.Tab)
 }
 
@@ -160,9 +171,7 @@ func (a *App) CacheCleared(err error) {
 }
 
 func (a *App) ToggleBalance(save func(Preferences) error) {
-	a.Preferences.HideBalance = !a.Preferences.HideBalance
-	a.PreferencesError = ""
-	if err := save(a.Preferences); err != nil {
-		a.PreferencesError = err.Error()
-	}
+	p := a.Preferences
+	p.HideBalance = !p.HideBalance
+	a.keep(p, save)
 }
