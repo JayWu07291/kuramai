@@ -113,6 +113,7 @@ func read[T any](ctx context.Context, s *Sync, paths []string, decode func([]jso
 		for _, i := range outdated() {
 			if e, ok := s.cache.loadCurrent(paths[i]); ok {
 				entries[i] = e
+				delete(fetched, paths[i])
 				continue
 			}
 			if err := fetch(i); err != nil {

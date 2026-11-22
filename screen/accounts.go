@@ -32,9 +32,12 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 	})
 	var out Accounts
 	for _, a := range accounts {
-		b := byID[a.ID]
-		row := AccountRow{ID: a.ID, Name: a.Name, Balance: FormatAmount(b.Amount, rules.HomeCurrency)}
-		if a.Currency != rules.HomeCurrency {
+		row := AccountRow{ID: a.ID, Name: a.Name, Balance: Unknown}
+		b, read := byID[a.ID]
+		if read {
+			row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
+		}
+		if read && a.Currency != rules.HomeCurrency {
 			var orig int64
 			if b.OrigAmount != nil {
 				orig = *b.OrigAmount

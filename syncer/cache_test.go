@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/syncer"
@@ -322,4 +323,59 @@ func TestReadsForCalculationAreNotCached(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTwoReadsAcrossACommitLeaveOneLedgerVersionInTheCache(t *testing.T) {
+	for range 20 {
+		f, dir := newFakeAPI(t), t.TempDir()
+		s := newSync(t, f, dir)
+		readMonth(t, s, november)
+		s.ExpireCache()
+		committed := false
+		f.onRequest(func(path string) {
+			if path == "/api/categories" && !committed {
+				committed = true
+				f.setVersion(9)
+				readAccounts(t, s)
+			}
+		})
+		readMonth(t, s, november)
+		for file, content := range cacheFiles(t, dir) {
+			if !strings.Contains(content, `"ledgerVersion":9,"body"`) {
+				t.Fatalf("%s 不是版本 9", file)
+			}
+		}
+	}
+}
+
+func TestALedgerRebuiltWhileTheAppWasClosedDeletesTheCache(t *testing.T) {
+	f, dir := newFakeAPI(t), t.TempDir()
+	f.setVersion(500)
+	readMonth(t, newSync(t, f, dir), "2026-10")
+
+	f.setVersion(23)
+	s := newSync(t, f, dir)
+	readMonth(t, s, november)
+	if _, ok := s.CachedMonth("2026-10"); ok {
+		t.Error("還有舊帳本的月份")
+	}
+	if _, ok := s.CachedMonth(november); !ok {
+		t.Error("新帳本的月份沒有寫進快取")
+	}
+}
+
+func TestAReadStartedBeforeTheCacheExpiredDoesNotCountAsRead(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	f.onRequest(func(path string) {
+		if path == "/api/merchants" {
+			s.ExpireCache()
+		}
+	})
+	readMonth(t, s, november)
+	f.onRequest(nil)
+	f.takePaths()
+
+	readMonth(t, s, november)
+	wantPaths(t, f, homePaths...)
 }
