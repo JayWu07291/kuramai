@@ -273,7 +273,9 @@ func TestASubmissionTheWorkerRecordedEarlierCountsAsSent(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	readMonth(t, s, november)
 	f.answer(f.stale(10), func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"ledgerVersion":9}`))
+		f.setVersion(9)
+		f.serve(w, http.StatusOK, "commit-200.json")
+		f.setVersion(10)
 	})
 	send(t, s, bankExpense())
 	if m := cachedMonth(t, s, november); len(m.Transactions) != 1 {
@@ -443,9 +445,34 @@ func TestATransferMovesBothCachedBalances(t *testing.T) {
 	f := newFakeAPI(t)
 	s := newSync(t, f, t.TempDir())
 	readAccounts(t, s)
+	send(t, s, rules.Transfer{Date: "2026-11-12", FromAccountID: "esun", ToAccountID: "cash", Amount: 500})
+	if got := balancesOf(t, s); got["esun"].Amount != -15000 || got["cash"].Amount != 500 {
+		t.Errorf("餘額 %+v", got)
+	}
+}
+
+func TestABalanceThatWasNotReadIsNotGuessed(t *testing.T) {
+	f := newFakeAPI(t)
+	s := newSync(t, f, t.TempDir())
+	readAccounts(t, s)
 	send(t, s, rules.Transfer{Date: "2026-11-12", FromAccountID: "esun", ToAccountID: "taishin", Amount: 500})
-	if got := balancesOf(t, s); got["esun"].Amount != -15000 || got["taishin"].Amount != 0 {
-		t.Errorf("餘額 %+v：範例沒有台新的餘額，沒有讀到的餘額不能猜", got)
+	if got, ok := balancesOf(t, s)["taishin"]; ok {
+		t.Errorf("台新的餘額 %+v", got)
+	}
+}
+
+func TestItemsStillMissingAfterThreeReadsStopTheSubmission(t *testing.T) {
+	f := newFakeAPI(t)
+	err := newSync(t, f, t.TempDir()).Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
+		rules.DeleteTransaction{TxID: "no-such-transaction", SeenVersion: 1},
+	}})
+	var missing *rules.MissingError
+	if !errors.As(err, &missing) {
+		t.Errorf("錯誤 %v，要 MissingError", err)
+	}
+	paths := f.takePaths()
+	if n := len(slices.DeleteFunc(paths, func(p string) bool { return p != "/api/transactions-by-id" })); n != 3 {
+		t.Errorf("依 id 讀 %d 次，要 3 次", n)
 	}
 }
 

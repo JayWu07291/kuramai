@@ -270,6 +270,43 @@ func TestANewerReadOfTheSettingsKeepsWhatTheUserChose(t *testing.T) {
 	}
 }
 
+func TestANewerReadOfTheSettingsKeepsThePaymentMethodOfTheDefaultAccount(t *testing.T) {
+	a, tt := entryApp(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard}})
+	tap(t, tt, "9", "收起", "電子支付")
+	a.state.EntrySettingsRead(entrySettings(), nil)
+	if got := saved(t, a).(rules.Expense); got.PaymentMethod != rules.MethodEPay {
+		t.Errorf("付款方式 %s，要電子支付", got.PaymentMethod)
+	}
+}
+
+func TestAChosenAccountArchivedElsewhereIsNotReplacedByAnother(t *testing.T) {
+	a, tt := entryApp(t, screen.Preferences{})
+	tap(t, tt, "9", "收起", "玉山")
+	s := entrySettings()
+	s.PaymentAccounts[1].Archived = true
+	a.state.EntrySettingsRead(s, nil)
+	if got := saved(t, a).(rules.Expense).PaymentAccountID; got != "" {
+		t.Errorf("付款帳戶 %q，要請使用者再選", got)
+	}
+}
+
+func TestTheItemOfAMerchantLeavesWithTheMerchant(t *testing.T) {
+	a, tt := entryApp(t, screen.Preferences{})
+	tap(t, tt, "9", "收起", "不填店家", "麵包店", "麵包店", "不填店家")
+	if got := saved(t, a).(rules.Expense); got.MerchantID != "" || got.Item != "" {
+		t.Errorf("店家 %q、品項 %q", got.MerchantID, got.Item)
+	}
+}
+
+func TestTheItemOfAMerchantIsNotInATransfer(t *testing.T) {
+	a, tt := entryApp(t, screen.Preferences{})
+	tap(t, tt, "9", "收起", "不填店家", "麵包店")
+	a.state.Entry.ChooseKind(rules.KindTransfer)
+	if got := saved(t, a).(rules.Transfer); got.Item != "" {
+		t.Errorf("品項 %q", got.Item)
+	}
+}
+
 type sentCommit struct {
 	CommitID string     `json:"commitId"`
 	Rows     rules.Rows `json:"rows"`
@@ -409,6 +446,10 @@ func TestAnEntryWithAnUnknownResultCannotBeEdited(t *testing.T) {
 	if a.state.Entry.SubcategoryID != before {
 		t.Error("不知道結果時可以改內容")
 	}
+}
+
+func TestAnEntryWithAnUnknownResultCanBeAbandoned(t *testing.T) {
+	_, tt := failedEntry(t, unconfirmed(t))
 	click(t, tt, "不再送")
 	tt.Frame()
 	wantTexts(t, tt, "月支出")

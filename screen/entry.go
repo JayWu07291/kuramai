@@ -52,8 +52,11 @@ func (e *Entry) fitAccount() {
 		last := e.lastUse()
 		e.AccountID, e.Method = last.PaymentAccountID, last.PaymentMethod
 	}
-	if accounts := e.accounts(); len(accounts) > 0 && !slices.ContainsFunc(accounts, func(a rules.PaymentAccount) bool { return a.ID == e.AccountID }) {
-		e.AccountID = accounts[0].ID
+	if _, ok := e.account(); !ok {
+		e.AccountID = ""
+		if accounts := e.accounts(); len(accounts) > 0 && !e.accountChosen {
+			e.AccountID = accounts[0].ID
+		}
 	}
 	e.fitMethod()
 }
@@ -87,6 +90,9 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	}
 	e.Kind = k
 	e.CategoryID, e.SubcategoryID = "", ""
+	if k == rules.KindTransfer {
+		e.ChooseMerchant("")
+	}
 	e.fitAccount()
 	e.fitCategory()
 }
@@ -106,8 +112,14 @@ func (e *Entry) ChooseAccount(id string) {
 	e.fitMethod()
 }
 
+func (e *Entry) ChooseMethod(m rules.PaymentMethod) { e.Method, e.accountChosen = m, true }
+
 func (e *Entry) ChooseMerchant(id string) {
 	e.MerchantID = id
+	if e.Item == e.prefilledItem {
+		e.Item = ""
+	}
+	e.prefilledItem = ""
 	p := rules.MerchantPrefill(id, e.settings)
 	if i := slices.IndexFunc(e.selectable(), func(s rules.Subcategory) bool { return s.ID == p.SubcategoryID }); i >= 0 {
 		s := e.selectable()[i]
@@ -116,7 +128,7 @@ func (e *Entry) ChooseMerchant(id string) {
 	if slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == p.PaymentAccountID }) {
 		e.ChooseAccount(p.PaymentAccountID)
 	}
-	if p.Item != "" && (e.Item == "" || e.Item == e.prefilledItem) {
+	if p.Item != "" && e.Item == "" {
 		e.Item, e.prefilledItem = p.Item, p.Item
 	}
 }

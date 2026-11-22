@@ -45,6 +45,8 @@ func (a *app) entryBar(c *ui.Context, e *screen.Entry) {
 			}
 		}
 		ui.Spacer(c)
+		ui.Text(c, "記一筆").FontSize(20).Bold()
+		ui.Spacer(c)
 		if e.Saving {
 			ui.Spinner(c).Label("儲存中")
 		} else if a.state.EntrySettings.Loading {
@@ -194,7 +196,7 @@ func accountFields(c *ui.Context, e *screen.Entry) {
 			for _, m := range methods {
 				choices = append(choices, screen.Choice{ID: string(m), Name: m.Label()})
 			}
-			chips(c.Key("method"), "付款方式", choices, func(id string) bool { return id == string(e.Method) }, func(id string) { e.Method = rules.PaymentMethod(id) })
+			chips(c.Key("method"), "付款方式", choices, func(id string) bool { return id == string(e.Method) }, func(id string) { e.ChooseMethod(rules.PaymentMethod(id)) })
 		}
 	})
 }

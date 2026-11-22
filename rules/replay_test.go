@@ -155,19 +155,21 @@ func (g gen) pick(options ...string) string {
 	return options[g.r.IntN(len(options))]
 }
 
+func (g gen) tags() []string { return []string{"trip"}[g.r.IntN(2):] }
+
 func (g gen) categorized() rules.Entry {
 	d := g.date()
 	switch g.r.IntN(5) {
 	case 0:
 		e := expense(d, g.pick("lunch", "dinner"), g.pick(twdCash.ID, twdBank.ID), int64(50+g.r.IntN(500)))
-		e.TagIDs = []string{"trip"}[g.r.IntN(2):]
+		e.TagIDs = g.tags()
 		return e
 	case 1, 2:
 		return fxLunch(d, g.pick(jpyCash.ID, jpyBank.ID), int64(100+g.r.IntN(5000))*yen)
 	case 3:
 		return cardLunch(d, "JPY", int64(100+g.r.IntN(3000))*yen)
 	default:
-		return rules.Income{Date: d, SubcategoryID: "dividend", PaymentAccountID: jpyBank.ID, Amount: int64(100+g.r.IntN(2000)) * yen, Currency: "JPY"}
+		return rules.Income{Date: d, SubcategoryID: "dividend", PaymentAccountID: jpyBank.ID, Amount: int64(100+g.r.IntN(2000)) * yen, Currency: "JPY", TagIDs: g.tags()}
 	}
 }
 
@@ -186,7 +188,7 @@ func (g gen) transfer() rules.Entry {
 	case 3:
 		return rules.Transfer{Date: d, FromAccountID: g.pick(jpyCash.ID, jpyBank.ID), ToAccountID: twdBank.ID, Amount: orig / 4, ToAmount: orig / yen / 20}
 	default:
-		return rules.Transfer{Date: d, FromAccountID: twdCash.ID, ToAccountID: twdBank.ID, Amount: int64(100 + g.r.IntN(1000))}
+		return rules.Transfer{Date: d, FromAccountID: twdCash.ID, ToAccountID: twdBank.ID, Amount: int64(100 + g.r.IntN(1000)), TagIDs: g.tags()}
 	}
 }
 
