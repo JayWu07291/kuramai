@@ -15,6 +15,7 @@ type AccountRow struct {
 	ID, Name string
 	Balance  string
 	Orig     string
+	FxCost   string
 }
 
 type Accounts struct {
@@ -33,16 +34,12 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 	var out Accounts
 	for _, a := range accounts {
 		row := AccountRow{ID: a.ID, Name: a.Name, Balance: Unknown}
-		b, read := byID[a.ID]
-		if read {
+		b, found := byID[a.ID]
+		if found {
 			row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
 		}
-		if read && a.Currency != rules.HomeCurrency {
-			var orig int64
-			if b.OrigAmount != nil {
-				orig = *b.OrigAmount
-			}
-			row.Orig = FormatAmount(orig, a.Currency)
+		if found && a.Currency != rules.HomeCurrency {
+			foreignRow(&row, a.Currency, b, read.FxPools)
 		}
 		if a.Archived {
 			out.Archived = append(out.Archived, row)
@@ -90,4 +87,35 @@ func groupThousands(digits string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+func foreignRow(row *AccountRow, currency string, b syncer.AccountBalance, pools map[string]rules.FxPool) {
+	var orig int64
+	if b.OrigAmount != nil {
+		orig = *b.OrigAmount
+	}
+	row.Orig = FormatAmount(orig, currency)
+	pool, calculated := pools[currency]
+	rate, exchanged := pool.Rate()
+	switch {
+	case !calculated:
+		row.Balance = Unknown
+	case exchanged:
+		row.Balance = FormatAmount(pool.CostOf(orig), rules.HomeCurrency)
+		row.FxCost = "換匯成本 " + formatRate(rate)
+	case orig == 0:
+		row.Balance = FormatAmount(0, rules.HomeCurrency)
+		row.FxCost = "還沒換匯"
+	default:
+		row.FxCost = "沒有換匯成本"
+	}
+}
+
+const shownRateScale = 10000
+
+func formatRate(rate int64) string {
+	const hidden = rules.RateScale / shownRateScale
+	shown := (rate + hidden/2) / hidden
+	s := fmt.Sprintf("%d.%04d", shown/shownRateScale, shown%shownRateScale)
+	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 }
