@@ -24,7 +24,6 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         with:
           node-version: 24
-          # self-hosted runner 的 pnpm store 本來就留在本地磁碟。
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - uses: ./.github/actions/restore-go
         if: steps.changes.outputs.code == 'true'

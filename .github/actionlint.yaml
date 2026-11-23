@@ -1,4 +1,3 @@
-# self-hosted runner 的自訂 label，見 docs/agents/workflow.md 的「Self-hosted runner」。
 self-hosted-runner:
   labels:
     - kuramai-wsl
