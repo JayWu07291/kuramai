@@ -123,3 +123,18 @@ func TestUsesReadIntoTheCacheOrderTheNextEntry(t *testing.T) {
 	a.EntrySettingsRead(st, err)
 	assertChosen(t, a.Entry, "food", "lunch")
 }
+
+func TestAFailedTransactionKeepsItsSubcategoryWhenOpenedAgain(t *testing.T) {
+	a, s := entryWithUses(t, nil)
+	press(a.Entry, "8", "0")
+	entrySent(a, s, save(t, a), 0, &rules.InputError{Message: "子類別已封存"})
+	a.EditFailed(a.Failed()[0])
+	st, err := s.ReadSettings(t.Context())
+	for i := range st.Subcategories {
+		if st.Subcategories[i].ID == "breakfast" {
+			st.Subcategories[i].Archived = true
+		}
+	}
+	a.EntrySettingsRead(st, err)
+	assertChosen(t, a.Entry, "food", "breakfast")
+}

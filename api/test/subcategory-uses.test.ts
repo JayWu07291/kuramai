@@ -93,7 +93,7 @@ describe("GET /api/subcategory-uses", () => {
     expect((await postJson("/commit", commitRequest)).status).toBe(200);
     await record(
       { subcategory: "lunch", date: "2026-11-05" },
-      { subcategory: "breakfast", date: "2026-11-06" },
+      { subcategory: "lunch", date: "2026-11-06" },
       { subcategory: "breakfast", date: "2026-11-07" },
       { kind: "income", subcategory: "salary", date: "2026-11-05" },
     );

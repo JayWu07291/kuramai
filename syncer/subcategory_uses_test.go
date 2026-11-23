@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var exampleCounts = map[string]int{"breakfast": 2, "lunch": 2, "salary": 1}
+var exampleCounts = map[string]int{"breakfast": 1, "lunch": 3, "salary": 1}
 
 func TestSubcategoryUsesAreReadFromTheFirstOf90DaysInTaiwan(t *testing.T) {
 	f := newFakeAPI(t)
@@ -43,5 +43,20 @@ func TestCachedSubcategoryUsesAreReadOfflineAfterTheSinceDateMoves(t *testing.T)
 	u, ok := nextDay.CachedSubcategoryUses()
 	if !ok || !maps.Equal(u.Counts, exampleCounts) {
 		t.Errorf("隔天離線時的快取 = %v %v，要 %v", u.Counts, ok, exampleCounts)
+	}
+}
+
+func TestASentTransactionDoesNotChangeTheCachedUses(t *testing.T) {
+	f, dir := newFakeAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	if _, err := s.ReadSubcategoryUses(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(t.Context(), submission(t, cashExpense("2026-11-12", 90))); err != nil {
+		t.Fatal(err)
+	}
+	u, ok := s.CachedSubcategoryUses()
+	if !ok || !maps.Equal(u.Counts, exampleCounts) {
+		t.Errorf("送出後的快取 = %v %v，要 %v", u.Counts, ok, exampleCounts)
 	}
 }

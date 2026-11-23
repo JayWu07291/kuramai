@@ -1,10 +1,14 @@
 import { validationError } from "./errors";
 import { readWithVersion } from "./settings";
 
+export function parseSince(since: string | undefined) {
+  if (!since || !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw validationError("since 要是 YYYY-MM-DD");
+  return since;
+}
+
 export function parseItemUsageQuery(subcategory: string | undefined, since: string | undefined) {
   if (!subcategory) throw validationError("subcategory 要是子類別的 id");
-  if (!since || !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw validationError("since 要是 YYYY-MM-DD");
-  return { subcategory, since };
+  return { subcategory, since: parseSince(since) };
 }
 
 type ItemRow = {
