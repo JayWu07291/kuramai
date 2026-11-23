@@ -1,7 +1,10 @@
 package syncer_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
@@ -81,4 +84,34 @@ func editOpening(accountID, date string, amount int64, seen int) rules.Change {
 	return rules.EditTransaction{TxID: rules.OpeningTxID(accountID), SeenVersion: seen, Entry: rules.OpeningBalance{
 		Date: date, PaymentAccountID: accountID, Amount: amount,
 	}}
+}
+
+func TestALedgerWithoutPaymentAccountsReadsNoOpeningBalances(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/balances":
+			_, _ = w.Write([]byte(`{"ledgerVersion":1,"balances":[]}`))
+		case "/api/payment-accounts":
+			_, _ = w.Write([]byte(`{"ledgerVersion":1,"payment_accounts":[]}`))
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := syncer.New(syncer.Config{BaseURL: srv.URL, HTTP: http.DefaultClient, CacheDir: t.TempDir(), Now: time.Now})
+	acc, err := s.ReadAccounts(t.Context())
+	if err != nil || acc.Openings == nil {
+		t.Errorf("沒有付款帳戶時讀到 %+v，錯誤 %v", acc.Openings, err)
+	}
+}
+
+func TestANewAccountKeepsTheCachedOpeningBalancesOfTheOthers(t *testing.T) {
+	f, dir := openingAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	readAccounts(t, s)
+	sendChange(t, s, rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "post", Name: "郵局", Currency: "TWD", Icon: "landmark", SortOrder: 4}})
+	acc, _ := newSync(t, f, dir).CachedAccounts()
+	if _, has := acc.Openings["post"]; acc.Openings["cash"] != cashOpening || has {
+		t.Errorf("快取的期初餘額 %+v，要現金的期初餘額，郵局沒有", acc.Openings)
+	}
 }

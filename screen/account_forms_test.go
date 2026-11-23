@@ -14,7 +14,7 @@ func savedAccount(t *testing.T, a *screen.App) rules.PaymentAccount {
 	t.Helper()
 	sub, ok := a.AccountSave()
 	if !ok {
-		t.Fatalf("不能儲存帳戶：%s", a.AccountForm.Error)
+		t.Fatalf("不能儲存帳戶：%s", a.AccountChange.Error)
 	}
 	return sub.Changes[0].(rules.SavePaymentAccount).Account
 }
@@ -104,7 +104,7 @@ func TestAccountChangesAreDisabledOffline(t *testing.T) {
 	if _, ok := a.AccountArchive(true); ok {
 		t.Error("離線時可以封存帳戶")
 	}
-	if a.AccountForm.Error == "" {
+	if a.AccountChange.Error == "" {
 		t.Error("離線時沒有說明要連線")
 	}
 }
@@ -148,7 +148,7 @@ func savedOpening(t *testing.T, a *screen.App) rules.Change {
 	t.Helper()
 	sub, ok := a.OpeningSave(noon())
 	if !ok {
-		t.Fatalf("不能儲存期初餘額：%s", a.OpeningForm.Error)
+		t.Fatalf("不能儲存期初餘額：%s", a.AccountChange.Error)
 	}
 	return sub.Changes[0]
 }
@@ -203,7 +203,38 @@ func TestOpeningBalanceCannotBeSetOffline(t *testing.T) {
 	a.OpenOpening("esun")
 	a.OpeningForm.Amount = "2000"
 	a.CameOnline(false)
-	if _, ok := a.OpeningSave(noon()); ok || a.OpeningForm.Error == "" {
-		t.Errorf("離線時可以儲存期初餘額（%q）", a.OpeningForm.Error)
+	if _, ok := a.OpeningSave(noon()); ok || a.AccountChange.Error == "" {
+		t.Errorf("離線時可以儲存期初餘額（%q）", a.AccountChange.Error)
+	}
+}
+
+func TestAnOpeningBalanceIsANumberWithAnOptionalMinusSign(t *testing.T) {
+	a := accountsApp(t, fakeworker.New(t).URL)
+	for text, want := range map[string]int64{"-1,500": -1500, "2000": 2000} {
+		a.OpenOpening("esun")
+		a.OpeningForm.Amount = text
+		if got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != want {
+			t.Errorf("%q 存成 %d，要 %d", text, got, want)
+		}
+	}
+	for _, text := range []string{"-100+50", "1-2", "12.5", ""} {
+		a.OpenOpening("esun")
+		a.OpeningForm.Amount = text
+		if _, ok := a.OpeningSave(noon()); ok {
+			t.Errorf("%q 可以儲存", text)
+		}
+	}
+}
+
+func TestAFailedAccountChangeKeepsTheFormOpenWithTheError(t *testing.T) {
+	a := accountsApp(t, fakeworker.New(t).URL)
+	a.OpenAccountForm("esun")
+	sub, _ := a.AccountArchive(true)
+	if a.AccountChange.State != screen.ChangeSending {
+		t.Fatalf("狀態 %v，要送出中", a.AccountChange.State)
+	}
+	a.AccountChangeSent(sub.ID, &rules.InputError{Message: "已經有叫「玉山」的付款帳戶"})
+	if c := a.AccountChange; c.State != screen.ChangeFailed || c.Error != "已經有叫「玉山」的付款帳戶" || a.AccountForm == nil {
+		t.Errorf("送出失敗後 %+v，表單 %v", c, a.AccountForm)
 	}
 }

@@ -2,6 +2,7 @@ package screen_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -40,7 +41,7 @@ func TestACashCountNeedsOnlyTheActualAmountAndTheCountDate(t *testing.T) {
 	a.CashCount.Actual = "800"
 	sub, ok := a.CashCountSave(noon())
 	if !ok {
-		t.Fatalf("不能儲存盤點：%s", a.CashCount.Error)
+		t.Fatalf("不能儲存盤點：%s", a.AccountChange.Error)
 	}
 	got := sub.Changes[0].(rules.NewTransaction)
 	if want := (rules.CashCount{Date: today, PaymentAccountID: "cash", ActualAmount: 800}); got.Entry != want || !got.CreatedAt.Equal(noon()) {
@@ -166,10 +167,24 @@ func TestCashCountIsDisabledOffline(t *testing.T) {
 	if _, ok := a.CashCountWanted(); ok {
 		t.Error("離線時要試算盤點")
 	}
-	if _, ok := a.CashCountSave(noon()); ok || a.CashCount.Error == "" {
-		t.Errorf("離線時可以記入盤點（%q）", a.CashCount.Error)
+	if _, ok := a.CashCountSave(noon()); ok || a.AccountChange.Error == "" {
+		t.Errorf("離線時可以記入盤點（%q）", a.AccountChange.Error)
 	}
 	if _, ok := a.CashCountDelete(); ok {
 		t.Error("離線時可以刪除盤點")
+	}
+}
+
+func TestAFailedTrialIsNotWantedAgain(t *testing.T) {
+	a := accountsApp(t, fakeworker.New(t).URL)
+	a.OpenCashCount("cash")
+	a.CashCount.Actual = "800"
+	trial, _ := a.CashCountWanted()
+	a.CashCountTried(trial, syncer.CashCountResult{}, errors.New("帳戶的交易讀不到"))
+	if _, again := a.CashCountWanted(); again {
+		t.Error("失敗的試算又要了一次")
+	}
+	if f := a.CashCount; f.TrialError() == "" || f.Difference() != screen.Unknown {
+		t.Errorf("試算失敗後，說明 %q，差額 %q", f.TrialError(), f.Difference())
 	}
 }
