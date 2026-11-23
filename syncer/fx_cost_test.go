@@ -109,3 +109,18 @@ func TestASentForeignPaymentMovesTheCachedFxCosts(t *testing.T) {
 	readAccounts(t, s)
 	wantPaths(t, f, "/api/balances")
 }
+
+func TestCachedFxCostsOfAnotherLedgerVersionThanTheBalancesAreNotGiven(t *testing.T) {
+	f, dir := fxAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	readAccounts(t, s)
+	f.setVersion(9)
+	f.breakEndpoint("/api/fx-transactions")
+	if _, err := s.ReadAccounts(t.Context()); err == nil {
+		t.Fatal("幣別的交易讀不到時沒有回錯誤")
+	}
+	acc, ok := newSync(t, f, dir).CachedAccounts()
+	if !ok || acc.LedgerVersion != 9 || acc.FxPools != nil {
+		t.Errorf("快取的餘額是版本 %d，池 %+v（%v）", acc.LedgerVersion, acc.FxPools, ok)
+	}
+}

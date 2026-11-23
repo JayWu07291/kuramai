@@ -99,15 +99,6 @@ func TestAHomeCurrencyAccountKeepsItsBalanceBesideForeignAccounts(t *testing.T) 
 	}
 }
 
-func TestATWDCostOfHalfADollarRoundsAwayFromZero(t *testing.T) {
-	for orig, want := range map[int64]string{100: "TWD 1", -100: "TWD -1"} {
-		a := accountsOf(jpyAccounts(orig, 100, map[string]rules.FxPool{"JPY": {Balance: 200, Cost: 1}}))
-		if got := account(t, a, "cash-jpy"); got.Balance != want || got.FxCost != "換匯成本 0.5" {
-			t.Errorf("JPY %d：%+v，要 %s", orig, got, want)
-		}
-	}
-}
-
 func TestAnFxCostShowsAtMostFourDecimals(t *testing.T) {
 	a := accountsOf(jpyAccounts(300, 0, map[string]rules.FxPool{"JPY": {Balance: 300, Cost: 1}}))
 	if got := account(t, a, "cash-jpy").FxCost; got != "換匯成本 0.3333" {

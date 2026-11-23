@@ -176,6 +176,20 @@ type FxPool struct {
 	Cost    int64
 }
 
+func (p FxPool) CostOf(orig int64) int64 {
+	if p.Balance <= 0 {
+		return 0
+	}
+	return mulDivSigned(orig, p.Cost, p.Balance)
+}
+
+func (p FxPool) Rate() (int64, bool) {
+	if p.Balance <= 0 {
+		return 0, false
+	}
+	return *rateOf(p.Cost, p.Balance), true
+}
+
 func (l Ledger) FxCost(currency, date string) (FxPool, error) {
 	if !l.currencies[currency] {
 		return FxPool{}, &MissingError{Items: []MissingItem{{Kind: MissingCurrency, ID: currency}}}

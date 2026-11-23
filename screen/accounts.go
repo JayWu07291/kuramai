@@ -3,7 +3,6 @@ package screen
 import (
 	"cmp"
 	"fmt"
-	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,12 +96,13 @@ func foreignRow(row *AccountRow, currency string, b syncer.AccountBalance, pools
 	}
 	row.Orig = FormatAmount(orig, currency)
 	pool, calculated := pools[currency]
+	rate, exchanged := pool.Rate()
 	switch {
 	case !calculated:
 		row.Balance = Unknown
-	case pool.Balance > 0:
-		row.Balance = FormatAmount(mulDivRound(orig, pool.Cost, pool.Balance), rules.HomeCurrency)
-		row.FxCost = "換匯成本 " + formatRate(mulDivRound(pool.Cost, 100*rateScale, pool.Balance))
+	case exchanged:
+		row.Balance = FormatAmount(pool.CostOf(orig), rules.HomeCurrency)
+		row.FxCost = "換匯成本 " + formatRate(rate)
 	case orig == 0:
 		row.Balance = FormatAmount(0, rules.HomeCurrency)
 		row.FxCost = "還沒換匯"
@@ -111,25 +111,11 @@ func foreignRow(row *AccountRow, currency string, b syncer.AccountBalance, pools
 	}
 }
 
-const rateDecimals = 4
+const shownRateScale = 10000
 
-const rateScale = 10000
-
-func formatRate(scaled int64) string {
-	s := fmt.Sprintf("%d.%0*d", scaled/rateScale, rateDecimals, scaled%rateScale)
+func formatRate(rate int64) string {
+	const hidden = rules.RateScale / shownRateScale
+	shown := (rate + hidden/2) / hidden
+	s := fmt.Sprintf("%d.%04d", shown/shownRateScale, shown%shownRateScale)
 	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
-}
-
-func mulDivRound(a, b, c int64) int64 {
-	n := new(big.Int).Mul(big.NewInt(a), big.NewInt(b))
-	d := big.NewInt(c)
-	q, r := new(big.Int).QuoRem(n, d, new(big.Int))
-	if new(big.Int).Abs(new(big.Int).Lsh(r, 1)).Cmp(new(big.Int).Abs(d)) >= 0 {
-		if n.Sign()*d.Sign() < 0 {
-			q.Sub(q, big.NewInt(1))
-		} else {
-			q.Add(q, big.NewInt(1))
-		}
-	}
-	return q.Int64()
 }
