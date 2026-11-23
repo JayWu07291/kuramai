@@ -40,7 +40,7 @@ func TestACommitFromAnotherDeviceCalculatesTheFxCostsAgain(t *testing.T) {
 	if acc := readAccounts(t, s); acc.FxPools["JPY"] != jpyPool {
 		t.Errorf("JPY 的池 %+v", acc.FxPools)
 	}
-	wantPaths(t, f, "/api/balances", "/api/categories", "/api/fx-transactions", "/api/merchants", "/api/payment-accounts", "/api/tags")
+	wantPaths(t, f, "/api/balances", "/api/categories", "/api/fx-transactions", "/api/merchants", "/api/payment-accounts", "/api/tags", "/api/transactions-by-id")
 }
 
 func TestFxCostsAndBalancesComeFromOneLedgerVersion(t *testing.T) {

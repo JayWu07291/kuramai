@@ -13,6 +13,7 @@ import (
 func New(t testing.TB) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
+	var accountTransactions http.Handler
 	for path, name := range map[string]string{
 		"/api/transactions":         "transactions-200.json",
 		"/api/monthly-summary":      "monthly-summary-200.json",
@@ -32,14 +33,67 @@ func New(t testing.TB) *httptest.Server {
 		if path == "/api/payment-accounts" {
 			body["payment_accounts"] = withFxAccount(t, body["payment_accounts"])
 		}
-		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+		serve := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(body)
 		})
+		if path == "/api/account-transactions" {
+			accountTransactions = serve
+			continue
+		}
+		mux.Handle("GET "+path, serve)
 	}
+	byID := exampleTransactions(t, "transactions-by-id-200.json", "account-transactions-200.json", "fx-transactions-200.json")
+	mux.HandleFunc("GET /api/transactions-by-id", func(w http.ResponseWriter, r *http.Request) {
+		var found []json.RawMessage
+		for _, id := range r.URL.Query()["id"] {
+			if tx, ok := byID[id]; ok {
+				found = append(found, tx)
+			}
+		}
+		writeTransactions(w, found)
+	})
+	fx := exampleTransactions(t, "fx-transactions-200.json")
+	mux.HandleFunc("GET /api/account-transactions", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("account") != "cash-jpy" {
+			accountTransactions.ServeHTTP(w, r)
+			return
+		}
+		var all []json.RawMessage
+		for _, tx := range fx {
+			all = append(all, tx)
+		}
+		writeTransactions(w, all)
+	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func exampleTransactions(t testing.TB, names ...string) map[string]json.RawMessage {
+	t.Helper()
+	out := map[string]json.RawMessage{}
+	for _, name := range names {
+		var body struct {
+			Transactions []json.RawMessage `json:"transactions"`
+		}
+		ReadExample(t, name, &body)
+		for _, tx := range body.Transactions {
+			var head struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(tx, &head); err != nil {
+				t.Fatal(err)
+			}
+			out[head.ID] = tx
+		}
+	}
+	return out
+}
+
+func writeTransactions(w http.ResponseWriter, txs []json.RawMessage) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ledgerVersion": 9, "transactions": txs})
 }
 
 func withFxAccount(t testing.TB, accounts json.RawMessage) json.RawMessage {

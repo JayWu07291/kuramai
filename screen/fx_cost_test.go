@@ -37,7 +37,7 @@ func accountsOf(acc syncer.Accounts) *screen.App {
 func TestAForeignAccountsTWDCostIsItsBalanceTimesTheCurrencysFxCost(t *testing.T) {
 	a := accountsOf(jpyAccounts(5000000, 3000000, map[string]rules.FxPool{"JPY": {Balance: 8000000, Cost: 22600}}))
 	for id, want := range map[string]screen.AccountRow{
-		"cash-jpy": {ID: "cash-jpy", Name: "現金（JPY）", Balance: "TWD 14,125", Orig: "JPY 50,000", FxCost: "換匯成本 0.2825"},
+		"cash-jpy": {ID: "cash-jpy", Name: "現金（JPY）", IsCash: true, Balance: "TWD 14,125", Orig: "JPY 50,000", FxCost: "換匯成本 0.2825"},
 		"esun-jpy": {ID: "esun-jpy", Name: "玉山（JPY）", Balance: "TWD 8,475", Orig: "JPY 30,000", FxCost: "換匯成本 0.2825"},
 	} {
 		if got := account(t, a, id); got != want {
@@ -94,7 +94,7 @@ func TestOfflineTheAccountsScreenUsesTheLastCalculatedFxCost(t *testing.T) {
 
 func TestAHomeCurrencyAccountKeepsItsBalanceBesideForeignAccounts(t *testing.T) {
 	a := accountsOf(jpyAccounts(5000000, 3000000, map[string]rules.FxPool{"JPY": {Balance: 8000000, Cost: 22600}}))
-	if got, want := account(t, a, "esun"), (screen.AccountRow{ID: "esun", Name: "玉山", Balance: "TWD -22,600"}); got != want {
+	if got, want := account(t, a, "esun"), (screen.AccountRow{ID: "esun", Name: "玉山", Balance: "TWD -22,600", Opening: screen.Unknown}); got != want {
 		t.Errorf("玉山 %+v，要 %+v", got, want)
 	}
 }

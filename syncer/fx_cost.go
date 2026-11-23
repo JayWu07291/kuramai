@@ -31,6 +31,7 @@ func (s *Sync) CachedAccounts() (Accounts, bool) {
 			acc.FxPools = b.Pools
 		}
 	}
+	acc.Openings, _ = s.cachedOpenings(acc.LedgerVersion, accountIDs(acc.PaymentAccounts))
 	return acc, true
 }
 
@@ -42,6 +43,9 @@ func (s *Sync) ReadAccounts(ctx context.Context) (Accounts, error) {
 			return Accounts{}, err
 		}
 		acc.FxPools, err = s.fxPools(ctx, acc, began, dropped)
+		if err == nil {
+			acc.Openings, err = s.openings(ctx, acc, began)
+		}
 		if errors.Is(err, errStaleLedger) && round < maxRounds {
 			continue
 		}
