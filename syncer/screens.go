@@ -212,17 +212,10 @@ type Accounts struct {
 	LedgerVersion   int
 	PaymentAccounts []rules.PaymentAccount
 	Balances        []AccountBalance
+	FxPools         map[string]rules.FxPool
 }
 
 var accountsPaths = []string{balancesPath, paymentAccountsPath}
-
-func (s *Sync) CachedAccounts() (Accounts, bool) {
-	return cached(s, accountsPaths, decodeAccounts)
-}
-
-func (s *Sync) ReadAccounts(ctx context.Context) (Accounts, error) {
-	return read(ctx, s, accountsPaths, decodeAccounts)
-}
 
 func decodeAccounts(bodies []json.RawMessage) (Accounts, error) {
 	var b screenBody
