@@ -63,18 +63,21 @@ func (s *Sync) openings(ctx context.Context, acc Accounts, began moment) (map[st
 			return o, nil
 		}
 	}
-	txIDs := make([]string, len(ids))
-	for i, id := range ids {
-		txIDs[i] = rules.OpeningTxID(id)
-	}
-	r, err := s.TransactionsByID(ctx, txIDs)
-	if err != nil {
-		return nil, err
-	}
-	if r.LedgerVersion != acc.LedgerVersion {
-		return nil, errStaleLedger
-	}
 	openings := map[string]Opening{}
+	var r Read
+	if len(ids) > 0 {
+		txIDs := make([]string, len(ids))
+		for i, id := range ids {
+			txIDs[i] = rules.OpeningTxID(id)
+		}
+		var err error
+		if r, err = s.TransactionsByID(ctx, txIDs); err != nil {
+			return nil, err
+		}
+		if r.LedgerVersion != acc.LedgerVersion {
+			return nil, errStaleLedger
+		}
+	}
 	for _, id := range ids {
 		i := slices.IndexFunc(r.Transactions, func(t rules.StoredTransaction) bool { return t.ID == rules.OpeningTxID(id) })
 		if i < 0 {
@@ -108,36 +111,37 @@ func openingOf(t rules.StoredTransaction) (Opening, bool) {
 }
 
 func rewriteOpenings(fields map[string]json.RawMessage, c rules.Commit, after rules.Ledger) error {
-	var accounts []string
-	if err := json.Unmarshal(fields["accounts"], &accounts); err != nil {
+	var b openingsBody
+	if err := json.Unmarshal(fields["accounts"], &b.Accounts); err != nil {
 		return err
 	}
-	return rewriteMap(fields, "openings", func(openings map[string]Opening) {
-		for _, id := range accounts {
-			txID := rules.OpeningTxID(id)
-			if !slices.ContainsFunc(c.Rows.Transactions, func(r rules.TransactionRow) bool { return r.ID == txID }) {
-				continue
-			}
-			t, _ := after.Transaction(txID)
-			if o, ok := openingOf(t); ok {
-				openings[id] = o
-			} else {
-				delete(openings, id)
-			}
+	if err := json.Unmarshal(fields["openings"], &b.Openings); err != nil {
+		return err
+	}
+	if b.Openings == nil {
+		b.Openings = map[string]Opening{}
+	}
+	for _, a := range c.Rows.PaymentAccounts {
+		if !slices.Contains(b.Accounts, a.ID) {
+			b.Accounts = append(b.Accounts, a.ID)
 		}
-	})
-}
-
-func rewriteMap[V any](fields map[string]json.RawMessage, name string, change func(map[string]V)) error {
-	m := map[string]V{}
-	if err := json.Unmarshal(fields[name], &m); err != nil {
+	}
+	for _, id := range b.Accounts {
+		txID := rules.OpeningTxID(id)
+		if !slices.ContainsFunc(c.Rows.Transactions, func(r rules.TransactionRow) bool { return r.ID == txID }) {
+			continue
+		}
+		t, _ := after.Transaction(txID)
+		if o, ok := openingOf(t); ok {
+			b.Openings[id] = o
+		} else {
+			delete(b.Openings, id)
+		}
+	}
+	var err error
+	if fields["accounts"], err = json.Marshal(b.Accounts); err != nil {
 		return err
 	}
-	if m == nil {
-		m = map[string]V{}
-	}
-	change(m)
-	var err error
-	fields[name], err = json.Marshal(m)
+	fields["openings"], err = json.Marshal(b.Openings)
 	return err
 }

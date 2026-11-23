@@ -57,7 +57,7 @@ func (s *Sync) tryCountOnce(ctx context.Context, trial CashCountTrial) (CashCoun
 	s.keepLedger(l, dropped)
 	r := CashCountResult{BookBalance: book, Difference: book - trial.Count.ActualAmount}
 	if !unrated && !pendingFill(commit, txID) {
-		home := unrecordedOf(commit, txID)
+		home := homeDifferenceOf(commit, txID)
 		r.HomeDifference = &home
 	}
 	return r, nil
@@ -86,7 +86,7 @@ func pendingFill(c rules.Commit, txID string) bool {
 	return false
 }
 
-func unrecordedOf(c rules.Commit, txID string) int64 {
+func homeDifferenceOf(c rules.Commit, txID string) int64 {
 	var home int64
 	for _, p := range c.Rows.Postings {
 		if p.TxID == txID && p.SubcategoryID != nil {

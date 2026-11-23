@@ -13,12 +13,15 @@ type CashCountForm struct {
 	Currency  string
 	Actual    string
 	Date      string
-	Error     string
-	Sending   bool
 
 	txID    string
 	version int
-	tried   map[syncer.CashCountTrial]syncer.CashCountResult
+	tried   map[syncer.CashCountTrial]trialResult
+}
+
+type trialResult struct {
+	syncer.CashCountResult
+	err string
 }
 
 func (f *CashCountForm) Editing() bool { return f.txID != "" }
@@ -33,17 +36,27 @@ func (f *CashCountForm) trial() (syncer.CashCountTrial, bool) {
 	}}, true
 }
 
-func (f *CashCountForm) result() (syncer.CashCountResult, bool) {
+func (f *CashCountForm) result() (trialResult, bool) {
 	t, ok := f.trial()
 	if !ok {
-		return syncer.CashCountResult{}, false
+		return trialResult{}, false
 	}
 	r, ok := f.tried[t]
 	return r, ok
 }
 
-func (f *CashCountForm) BookBalance() string {
+func (f *CashCountForm) succeeded() (syncer.CashCountResult, bool) {
 	r, ok := f.result()
+	return r.CashCountResult, ok && r.err == ""
+}
+
+func (f *CashCountForm) TrialError() string {
+	r, _ := f.result()
+	return r.err
+}
+
+func (f *CashCountForm) BookBalance() string {
+	r, ok := f.succeeded()
 	if !ok {
 		return Unknown
 	}
@@ -51,7 +64,7 @@ func (f *CashCountForm) BookBalance() string {
 }
 
 func (f *CashCountForm) Difference() string {
-	r, ok := f.result()
+	r, ok := f.succeeded()
 	if !ok {
 		return Unknown
 	}
@@ -59,7 +72,7 @@ func (f *CashCountForm) Difference() string {
 }
 
 func (f *CashCountForm) HomeDifference() string {
-	r, ok := f.result()
+	r, ok := f.succeeded()
 	switch {
 	case !ok:
 		return Unknown
@@ -77,6 +90,7 @@ func (a *App) OpenCashCount(accountID string) {
 		return
 	}
 	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Date: a.today}
+	a.openAccountChange()
 }
 
 func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
@@ -89,11 +103,12 @@ func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
 	if i < 0 {
 		return
 	}
-	currency := s.PaymentAccounts[i].Currency
+	account := s.PaymentAccounts[i]
 	a.CashCount = &CashCountForm{
-		AccountID: count.PaymentAccountID, Currency: currency, Actual: amountExpr(count.ActualAmount, currency), Date: count.Date,
+		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: amountText(count.ActualAmount, account.Currency), Date: count.Date,
 		txID: tx.ID, version: tx.Version,
 	}
+	a.openAccountChange()
 }
 
 func (a *App) CashCountWanted() (syncer.CashCountTrial, bool) {
@@ -115,15 +130,14 @@ func (a *App) CashCountTried(t syncer.CashCountTrial, r syncer.CashCountResult, 
 	if f == nil || f.AccountID != t.Count.PaymentAccountID || f.txID != t.TxID {
 		return
 	}
-	if err != nil {
-		f.Error = errorText(err)
-		return
-	}
-	f.Error = ""
 	if f.tried == nil {
-		f.tried = map[syncer.CashCountTrial]syncer.CashCountResult{}
+		f.tried = map[syncer.CashCountTrial]trialResult{}
 	}
-	f.tried[t] = r
+	result := trialResult{CashCountResult: r}
+	if err != nil {
+		result = trialResult{err: errorText(err)}
+	}
+	f.tried[t] = result
 }
 
 func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
@@ -133,14 +147,13 @@ func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
 	}
 	t, ok := f.trial()
 	if !ok {
-		f.Error = "請輸入錢包裡的現金"
-		return syncer.Submission{}, false
+		return a.changeFailed("請輸入錢包裡的現金")
 	}
-	var c rules.Change = rules.NewTransaction{TxID: syncer.NewID(), Entry: t.Count, CreatedAt: now}
-	if f.Editing() {
-		c = rules.EditTransaction{TxID: f.txID, Entry: t.Count, SeenVersion: f.version}
+	txID := f.txID
+	if !f.Editing() {
+		txID = syncer.NewID()
 	}
-	return a.sendAccountChange(&f.Error, &f.Sending, c)
+	return a.sendAccountChange(newOrEdit(txID, f.version, t.Count, now))
 }
 
 func (a *App) CashCountDelete() (syncer.Submission, bool) {
@@ -148,5 +161,5 @@ func (a *App) CashCountDelete() (syncer.Submission, bool) {
 	if f == nil || !f.Editing() {
 		return syncer.Submission{}, false
 	}
-	return a.sendAccountChange(&f.Error, &f.Sending, rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
+	return a.sendAccountChange(rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
 }
