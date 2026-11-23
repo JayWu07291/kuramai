@@ -10,98 +10,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ts:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: changes
-        uses: ./.github/actions/code-changed
-      - uses: pnpm/action-setup@v6
-        if: steps.changes.outputs.code == 'true'
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 24
-          cache: pnpm
-      - uses: ./.github/actions/restore-go
-        if: steps.changes.outputs.code == 'true'
-      - if: steps.changes.outputs.code == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.changes.outputs.code == 'true'
-        run: pnpm check ts
-        env:
-          VITEST_MAX_WORKERS: 4
-
-  go:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: changes
-        uses: ./.github/actions/code-changed
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 24
-      - id: restore-go
-        if: steps.changes.outputs.code == 'true'
-        uses: ./.github/actions/restore-go
-      - name: 讀 golangci-lint 的 cache
-        id: lint-cache
-        if: steps.changes.outputs.code == 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.cache/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ hashFiles('tools/go.mod', '.golangci.yml') }}-${{ github.sha }}
-          restore-keys: |
-            golangci-lint-${{ runner.os }}-${{ hashFiles('tools/go.mod', '.golangci.yml') }}-
-            golangci-lint-${{ runner.os }}-
-      - name: 下載 golangci-lint
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          version=$(awk '$1=="github.com/golangci/golangci-lint/v2"{print $2}' tools/go.mod)
-          if [ -z "$version" ]; then echo "tools/go.mod 找不到 golangci-lint 的版本"; exit 1; fi
-          name="golangci-lint-${version#v}-linux-amd64"
-          base="https://github.com/golangci/golangci-lint/releases/download/${version}"
-          dir="$RUNNER_TEMP/golangci-lint"
-          mkdir -p "$dir" && cd "$dir"
-          curl -sSfLO "$base/$name.tar.gz"
-          curl -sSfL "$base/golangci-lint-${version#v}-checksums.txt" | grep " $name.tar.gz\$" | sha256sum -c -
-          tar -xzf "$name.tar.gz"
-          echo "GOLANGCI_LINT=$dir/$name/golangci-lint" >> "$GITHUB_ENV"
-      - if: steps.changes.outputs.code == 'true'
-        run: node scripts/check.ts go
-      - name: 存 Go 本身的 cache
-        if: github.event_name == 'push' && steps.restore-go.outputs.toolchain-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ steps.restore-go.outputs.toolchain-path }}
-          key: ${{ steps.restore-go.outputs.toolchain-key }}
-      - name: 存 Go 的 build、module cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ steps.restore-go.outputs.build-path }}
-          key: ${{ steps.restore-go.outputs.build-key }}
-      - name: 存 golangci-lint 的 cache
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.cache/golangci-lint
-          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
-
   check:
-    needs: [ts, go]
-    if: always()
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, kuramai-wsl]
     steps:
-      - name: ts 和 go 都通過
-        env:
-          TS: ${{ needs.ts.result }}
-          GO: ${{ needs.go.result }}
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changes
+        uses: ./.github/actions/code-changed
+      - name: ts 和 go 同時檢查
+        if: steps.changes.outputs.code == 'true'
         run: |
-          echo "ts=$TS go=$GO"
-          if [ "$TS" != success ] || [ "$GO" != success ]; then exit 1; fi
+          PATH="$(go env GOROOT)/bin:$PATH"
+          go_log="$RUNNER_TEMP/go.log"
+          node scripts/check.ts go > "$go_log" 2>&1 &
+          go_pid=$!
+          ts=0
+          { pnpm install --frozen-lockfile && pnpm check ts; } || ts=$?
+          go=0
+          wait "$go_pid" || go=$?
+          echo
+          echo "========== go 的輸出 =========="
+          cat "$go_log"
+          echo
+          echo "ts=$ts go=$go"
+          [ "$ts" = 0 ] && [ "$go" = 0 ]

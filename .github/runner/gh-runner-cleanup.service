@@ -1,0 +1,6 @@
+[Unit]
+Description=Reset the caches of the kuramai GitHub Actions runners
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gh-runner-cleanup
