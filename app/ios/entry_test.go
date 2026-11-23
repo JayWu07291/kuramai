@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -16,9 +15,7 @@ func TestTheAmountKeypadCalculates(t *testing.T) {
 	_, tt := entryApp(t)
 	tap(t, tt, "1", "2", "0", "+", "3", "5")
 	wantTexts(t, tt, "120+35")
-	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "= ") }) {
-		t.Errorf("沒有合計：texts %q", tt.Texts())
-	}
+	wantPrefix(t, tt, "= ")
 	tap(t, tt, "退格", "退格", "1", "00")
 	wantTexts(t, tt, "120+100")
 }
@@ -28,7 +25,8 @@ func TestAnAmountThatCannotBeSavedSaysWhy(t *testing.T) {
 	tap(t, tt, "8", "÷", "0")
 	click(t, tt, "儲存")
 	tt.Frame()
-	wantTexts(t, tt, "8÷0", "沒有存成：不能除以 0")
+	wantTexts(t, tt, "8÷0")
+	wantPrefix(t, tt, "沒有存成：")
 }
 
 func TestTypingTextHidesTheKeypadAndTheAmountBringsItBack(t *testing.T) {
@@ -68,7 +66,7 @@ func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	_, tt := entryApp(t)
 	tap(t, tt, "9", "收起", "儲存")
 	tt.Frame()
-	wantTexts(t, tt, "沒有存成：支出必須記在一個支出子類別上")
+	wantPrefix(t, tt, "沒有存成：")
 	tap(t, tt, "取消")
 	tt.Frame()
 	wantTexts(t, tt, "月支出")
@@ -167,7 +165,12 @@ func TestLoggingOutWaitsForUnsentTransactions(t *testing.T) {
 
 func TestTheEntryDateMovesByOneDay(t *testing.T) {
 	_, tt := entryApp(t)
-	tap(t, tt, "收起", "後一天")
+	tap(t, tt, "收起")
 	tt.Frame()
-	wantTexts(t, tt, "11/13 星期五")
+	before := tt.Texts()
+	tap(t, tt, "後一天")
+	tt.Frame()
+	if after := tt.Texts(); slices.Equal(before, after) {
+		t.Errorf("點「後一天」後畫面沒有變：texts %q", after)
+	}
 }

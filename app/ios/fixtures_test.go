@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,6 +68,13 @@ func wantTexts(t *testing.T, tt *ui.Tester, want ...string) {
 		if !tt.HasText(w) {
 			t.Errorf("沒有 %q：texts %q", w, tt.Texts())
 		}
+	}
+}
+
+func wantPrefix(t *testing.T, tt *ui.Tester, prefix string) {
+	t.Helper()
+	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, prefix) }) {
+		t.Errorf("沒有 %q 開頭的文字：texts %q", prefix, tt.Texts())
 	}
 }
 
