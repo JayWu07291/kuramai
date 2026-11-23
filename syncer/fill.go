@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"errors"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -11,7 +12,7 @@ func (s *Sync) FillEstimates(ctx context.Context) (filled int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	var changes []rules.Change
+	var failed []error
 	for _, t := range r.Transactions {
 		currency, ok := origCurrencyOf(t)
 		if !t.PendingFill || !ok {
@@ -20,15 +21,14 @@ func (s *Sync) FillEstimates(ctx context.Context) (filled int, err error) {
 		if _, err := s.MarketRate(ctx, currency, t.Date); err != nil {
 			continue
 		}
-		changes = append(changes, rules.FillEstimate{TxID: t.ID})
+		sub := Submission{ID: NewID(), Changes: []rules.Change{rules.FillEstimate{TxID: t.ID}}}
+		if _, err := s.Send(ctx, sub); err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		filled++
 	}
-	if len(changes) == 0 {
-		return 0, nil
-	}
-	if _, err := s.Send(ctx, Submission{ID: NewID(), Changes: changes}); err != nil {
-		return 0, err
-	}
-	return len(changes), nil
+	return filled, errors.Join(failed...)
 }
 
 func origCurrencyOf(t rules.StoredTransaction) (string, bool) {
