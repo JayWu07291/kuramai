@@ -91,20 +91,21 @@ Vitest runs with `VITEST_MAX_WORKERS=4` in CI only. A GitHub-hosted runner has 2
 
 `ts` and `go` run in parallel. The step lists live in `scripts/check.ts`; `pnpm check` with no argument runs both groups in order. CI also runs on every push to `main`, and only that run saves caches: the Go build cache and the golangci-lint cache keyed by commit, and Go itself once per version (only `go` saves them). A PR's cache scope cannot read another PR's cache, only `main`'s, so a PR restores the newest `main` cache and never saves its own.
 
-### Self-hosted runner
-
-Since #288, `ci.yml` and `pr-body.yml` run on `runs-on: [self-hosted, kuramai-wsl]`, so they use no GitHub Actions minutes. `ios.yml` stays on `macos-latest`. The cache and Vitest notes above describe GitHub-hosted runners; they apply again if `runs-on` goes back to `ubuntu-latest`.
-
-- **Where**: the WSL distro `Ubuntu-Runner` (Ubuntu 24.04, 20 cores, 15 GB) on the user's Windows PC. It holds 2 runners, `wsl-runner-1` in `~/actions-runner` and `wsl-runner-2` in `~/actions-runner-2`, both systemd services (`actions.runner.JayWu07291-kuramai.wsl-runner-*`) running as user `gh-runner`. The Windows scheduled task `PC24x7-WSLRunnerKeepAlive` starts the distro at boot and keeps it running; without an attached `wsl.exe` process, WSL stops the distro and the runners with it.
-- **Offline**: when the PC is off or the distro is stopped, jobs queue and never fall back to GitHub. Check with `gh api repos/JayWu07291/kuramai/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`; start the distro with the scheduled task (`Start-ScheduledTask PC24x7-WSLRunnerKeepAlive`). Changing the distro or the task is outside the repo: ask the user first.
-- **No GitHub cache**: every `actions/cache` step and `setup-node`'s `cache` run only when `runner.environment == 'github-hosted'`. The local disk keeps Go, the pnpm store and the build caches between runs. Both runners share the `gh-runner` home, so `ts` and `go` restoring the same cache at once would extract into the same read-only `~/go/pkg/mod`.
-- **Labels**: `.github/actionlint.yaml` lists `kuramai-wsl`; add any new runner label there too.
-- **Packages** the runner needs beyond the runner itself: `git`, `curl`, `jq`, `build-essential`, `unzip`, `zstd`. Node, pnpm and Go come from their `setup-*` actions into each runner's `_work/_tool`.
-
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.
 - **Auto-merge**: a PR whose Merge Danger says `Door: two-way` and that is not high-risk and needs no device check gets `gh pr merge --auto --merge`, run as its own command (`.claude/settings.json` allows exactly that command). Send exactly that text, run from the repo root: no `cd`, no `&&`, no PR number. Any other text misses the allow rule, and the auto mode classifier then denies it as "Merge Without Review" (#163). GitHub merges once CI passes and deletes the remote branch; move on without waiting. For a one-way door or a device check, leave the merge to the user.
 - **High-risk changes** get no auto-merge: a D1 migration or schema change, sign-in, CI, a fork's version. Paste the evidence in the PR (test output, device screenshots, `curl` results) and leave the merge to the user.
+
+### Self-hosted runner
+
+Since #288, `ci.yml` and `pr-body.yml` run on `runs-on: [self-hosted, kuramai-wsl]`, so they use no GitHub Actions minutes. `ios.yml` stays on `macos-latest`. The billing, cache and Vitest notes above describe GitHub-hosted runners; they apply again if `runs-on` goes back to `ubuntu-latest`.
+
+- **Where**: the WSL distro `Ubuntu-Runner` (Ubuntu 24.04, 20 cores, 15 GB) on the user's Windows PC. It holds 2 runners, `wsl-runner-1` in `~/actions-runner` and `wsl-runner-2` in `~/actions-runner-2`, both systemd services (`actions.runner.JayWu07291-kuramai.wsl-runner-*`) running as user `gh-runner`. The Windows scheduled task `PC24x7-WSLRunnerKeepAlive` starts the distro at boot and keeps it running; without an attached `wsl.exe` process, WSL stops the distro and the runners with it.
+- **Offline**: when the PC is off or the distro is stopped, jobs queue and never fall back to GitHub. Check with `gh api repos/JayWu07291/kuramai/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`; start the distro with the scheduled task (`Start-ScheduledTask PC24x7-WSLRunnerKeepAlive`). Changing the distro or the task is outside the repo: ask the user first.
+- **One home per runner**: each runner's `.env` sets `HOME=<runner dir>/home` and `TMPDIR=<runner dir>/tmp`, so jobs on the 2 runners share no files. Two `go` jobs from different refs run at once; with a shared `/tmp`, the second golangci-lint fails with `parallel golangci-lint is running` (its lock file is `$TMPDIR/golangci-lint.lock`). `pnpm/action-setup` installs into `~/setup-pnpm`. A new runner needs the same 2 lines, then `systemctl restart` of its service.
+- **No GitHub cache**: every `actions/cache` step and `setup-node`'s `cache` run only when `runner.environment == 'github-hosted'`. Each runner's home keeps Go's build and module caches, the pnpm store and the golangci-lint cache between runs. Restoring a cache over them would extract into the read-only `~/go/pkg/mod`.
+- **Labels**: `.github/actionlint.yaml` lists `kuramai-wsl`; add any new runner label there too.
+- **Packages** the runner needs beyond the runner itself: `git`, `curl`, `jq`, `build-essential`, `unzip`, `zstd`. Node and Go come from their `setup-*` actions into each runner's `_work/_tool`; pnpm comes from `pnpm/action-setup` into `~/setup-pnpm`.
 
 ## End-of-session report
 
