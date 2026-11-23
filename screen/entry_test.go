@@ -76,7 +76,7 @@ func TestAnAmountThatCannotBeSavedSaysWhy(t *testing.T) {
 	}
 }
 
-func TestArchivedAndForeignChoicesAreNotShown(t *testing.T) {
+func TestArchivedChoicesAreNotShown(t *testing.T) {
 	e := newEntry(t, screen.Preferences{}).Entry
 	subcategories, accounts := names(e.Subcategories()), names(e.Accounts())
 	for _, want := range []string{"午餐", "晚餐"} {
@@ -84,10 +84,12 @@ func TestArchivedAndForeignChoicesAreNotShown(t *testing.T) {
 			t.Errorf("子類別沒有 %q：%q", want, subcategories)
 		}
 	}
-	if !slices.Contains(accounts, "玉山") {
-		t.Errorf("帳戶沒有玉山：%q", accounts)
+	for _, want := range []string{"玉山", "現金（JPY）"} {
+		if !slices.Contains(accounts, want) {
+			t.Errorf("帳戶沒有 %q：%q", want, accounts)
+		}
 	}
-	for _, name := range []string{"封存的點心", "舊帳戶", "現金（JPY）"} {
+	for _, name := range []string{"封存的點心", "舊帳戶"} {
 		if slices.Contains(subcategories, name) || slices.Contains(accounts, name) {
 			t.Errorf("有 %q", name)
 		}

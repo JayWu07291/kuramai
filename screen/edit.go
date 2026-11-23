@@ -13,6 +13,7 @@ type original struct {
 	accountIDs    []string
 	subcategoryID string
 	unfilledItem  string
+	amount        int64
 	second        recordedAmount
 }
 
@@ -52,6 +53,10 @@ func editEntry(tx rules.StoredTransaction, s rules.Settings) (*Entry, error) {
 		return nil, fmt.Errorf("修改表單不能打開 %s 的交易", tx.Kind)
 	}
 	e.Amount = rules.AmountInput{Currency: currency, Expr: amountExpr(amount, currency)}
+	e.currency, o.amount = currency, amount
+	if o.second.amount != 0 {
+		e.Second = rules.AmountInput{Currency: o.second.currency, Expr: amountExpr(o.second.amount, o.second.currency)}
+	}
 	o.subcategoryID = e.SubcategoryID
 	if sub, ok := e.recordedSubcategory(); ok {
 		e.CategoryID = sub.CategoryID
@@ -107,47 +112,6 @@ func (e *Entry) itemToSave() string {
 		return e.original.unfilledItem
 	}
 	return e.Item
-}
-
-func (e *Entry) secondAmount() int64 {
-	if !e.Editing() {
-		return 0
-	}
-	account, ok := e.paymentAccount(e.AccountID)
-	if !ok {
-		return 0
-	}
-	var allowed rules.EntryAllowed
-	var err error
-	if e.Kind == rules.KindTransfer {
-		to, found := e.paymentAccount(e.ToAccountID)
-		if !found {
-			return 0
-		}
-		allowed, err = rules.TransferRule(account, to)
-	} else {
-		method := e.Method
-		if e.Kind == rules.KindIncome {
-			method = ""
-		}
-		allowed, err = rules.CategorizedRule(e.Kind, account, method, e.Amount.Currency)
-	}
-	if err != nil || allowed.Second == nil || allowed.Second.Currency != e.original.second.currency {
-		return 0
-	}
-	return e.original.second.amount
-}
-
-func (e *Entry) SecondAmount() string {
-	amount := e.secondAmount()
-	if amount == 0 {
-		return ""
-	}
-	name := "實際台幣金額 "
-	if e.Kind == rules.KindTransfer {
-		name = "換到的金額 "
-	}
-	return name + FormatAmount(amount, e.original.second.currency)
 }
 
 func (a *App) OpenTransaction(id string) {
