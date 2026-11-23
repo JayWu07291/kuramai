@@ -1,3 +1,2 @@
 #!/usr/bin/env bash
-set -euo pipefail
-find "${TMPDIR:?}" -mindepth 1 -delete
+find "${TMPDIR:?}" -mindepth 1 -delete 2> /dev/null || true
