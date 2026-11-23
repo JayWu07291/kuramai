@@ -123,7 +123,7 @@ type attempt struct {
 }
 
 func (s *Sync) prepare(ctx context.Context, sub Submission, began moment, dropped int) (attempt, error) {
-	l, err := s.readLedger(ctx, began)
+	l, err := s.readLedger(ctx, began.latest, settingsPaths)
 	if err != nil {
 		return attempt{}, err
 	}
@@ -169,14 +169,14 @@ func (s *Sync) dropLedger() {
 	s.dropped++
 }
 
-func (s *Sync) readLedger(ctx context.Context, known moment) (rules.Ledger, error) {
+func (s *Sync) readLedger(ctx context.Context, version int, paths []string) (rules.Ledger, error) {
 	s.ledgerMu.Lock()
 	kept := s.ledger
 	s.ledgerMu.Unlock()
-	if kept != nil && kept.Version() == known.latest {
+	if kept != nil && kept.Version() == version {
 		return *kept, nil
 	}
-	entries, oneVersion, err := s.readEntries(ctx, settingsPaths)
+	entries, oneVersion, err := s.readEntries(ctx, paths)
 	if err != nil {
 		return rules.Ledger{}, err
 	}

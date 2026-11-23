@@ -13,7 +13,7 @@ const fxCostsPath = "fx-costs"
 
 const lastDate = "9999-12-31"
 
-var ledgerPaths = []string{categoriesPath, paymentAccountsPath, merchantsPath, tagsPath}
+var settingsPathsFromCategories = []string{categoriesPath, paymentAccountsPath, merchantsPath, tagsPath}
 
 type fxCostsBody struct {
 	LedgerVersion int                     `json:"ledgerVersion"`
@@ -25,7 +25,7 @@ func (s *Sync) CachedAccounts() (Accounts, bool) {
 	if !ok {
 		return acc, false
 	}
-	if e, found := s.cache.load(fxCostsPath); found {
+	if e, found := s.cache.load(fxCostsPath); found && e.LedgerVersion == acc.LedgerVersion {
 		var b fxCostsBody
 		if json.Unmarshal(e.Body, &b) == nil {
 			acc.FxPools = b.Pools
@@ -74,9 +74,12 @@ func (s *Sync) fxPools(ctx context.Context, acc Accounts, began moment, dropped 
 			return b.Pools, nil
 		}
 	}
-	l, err := s.ledgerAt(ctx, acc.LedgerVersion)
+	l, err := s.readLedger(ctx, acc.LedgerVersion, settingsPathsFromCategories)
 	if err != nil {
 		return nil, err
+	}
+	if l.Version() != acc.LedgerVersion {
+		return nil, errStaleLedger
 	}
 	pools := map[string]rules.FxPool{}
 	for _, c := range currencies {
@@ -117,27 +120,6 @@ func hasAll(pools map[string]rules.FxPool, currencies []string) bool {
 		}
 	}
 	return true
-}
-
-func (s *Sync) ledgerAt(ctx context.Context, version int) (rules.Ledger, error) {
-	s.ledgerMu.Lock()
-	kept := s.ledger
-	s.ledgerMu.Unlock()
-	if kept != nil && kept.Version() == version {
-		return *kept, nil
-	}
-	entries, oneVersion, err := s.readEntries(ctx, ledgerPaths)
-	if err != nil {
-		return rules.Ledger{}, err
-	}
-	if !oneVersion || entries[0].LedgerVersion != version {
-		return rules.Ledger{}, errStaleLedger
-	}
-	settings, err := decodeSettings(bodiesOf(entries))
-	if err != nil {
-		return rules.Ledger{}, err
-	}
-	return rules.NewLedger(version, settings), nil
 }
 
 func rewritePools(fields map[string]json.RawMessage, after rules.Ledger) error {
