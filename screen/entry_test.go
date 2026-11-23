@@ -12,7 +12,7 @@ import (
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
-func entryApp(t *testing.T) *screen.App {
+func workerEntry(t *testing.T) *screen.App {
 	t.Helper()
 	reads := newSync(t, fakeworker.New(t).URL)
 	a := newApp(screen.Preferences{})
@@ -28,7 +28,7 @@ func entryApp(t *testing.T) *screen.App {
 func TestSwitchingTheKindClearsTheItem(t *testing.T) {
 	for _, kind := range []rules.Kind{rules.KindIncome, rules.KindTransfer} {
 		t.Run(string(kind), func(t *testing.T) {
-			a := entryApp(t)
+			a := workerEntry(t)
 			a.Entry.Item = "拉麵"
 			a.Entry.ChooseKind(kind)
 			if got := a.Entry.Item; got != "" {
@@ -451,7 +451,7 @@ func TestLeavingAFailedTransactionsEntryKeepsItOnTheHomeScreen(t *testing.T) {
 
 func TestASentTransactionStaysWhenTheCacheIsOfAnotherLedgerVersion(t *testing.T) {
 	a, s := homeWithEntry(t)
-	sent(a, s, save(t, a), 20, nil)
+	entrySent(a, s, save(t, a), 20, nil)
 	a.HomeCached(s.CachedMonth("2026-11"))
 	a.AccountsCached(s.CachedAccounts())
 	row(t, a, "晚餐")
@@ -465,7 +465,7 @@ func TestAReadAfterSendingReplacesWhatWasShown(t *testing.T) {
 	a, s := homeWithEntry(t)
 	old, _ := s.CachedMonth("2026-11")
 	acc, _ := s.CachedAccounts()
-	sent(a, s, save(t, a), 20, nil)
+	entrySent(a, s, save(t, a), 20, nil)
 	a.HomeLoading()
 	a.HomeRead("2026-11", old, nil)
 	a.AccountsLoading()
@@ -480,7 +480,7 @@ func TestAReadAfterLoggingInAgainReplacesWhatWasShown(t *testing.T) {
 	old, _ := s.CachedMonth("2026-11")
 	a.HomeLoading()
 	a.HomeRead("2026-11", old, nil)
-	sent(a, s, save(t, a), 20, nil)
+	entrySent(a, s, save(t, a), 20, nil)
 	a.HomeLoading()
 	a.HomeRead("2026-11", syncer.Month{}, auth.ErrLoginRequired)
 	a.AuthStarted()
@@ -496,7 +496,7 @@ func TestAReadStartedBeforeSendingDoesNotHideTheTransaction(t *testing.T) {
 	a, s := homeWithEntry(t)
 	old, _ := s.CachedMonth("2026-11")
 	a.HomeLoading()
-	sent(a, s, save(t, a), 20, nil)
+	entrySent(a, s, save(t, a), 20, nil)
 	a.HomeRead("2026-11", old, nil)
 	row(t, a, "晚餐")
 	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
@@ -520,7 +520,7 @@ func TestSendingAnUnknownResultAgainDoesNotCountTheBalanceTwice(t *testing.T) {
 	if _, err := s.Send(t.Context(), sub); err != nil {
 		t.Fatal(err)
 	}
-	sent(a, s, sub, 0, unconfirmed(t))
+	entrySent(a, s, sub, 0, unconfirmed(t))
 	acc, _ := s.CachedAccounts()
 	a.AccountsRead(acc, nil)
 	a.SendAgain(a.Failed()[0])
@@ -549,12 +549,12 @@ func TestAFailedTransactionCanBeDropped(t *testing.T) {
 func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
 	a, s := homeWithEntry(t)
 	first := save(t, a)
-	sent(a, s, first, 0, unconfirmed(t))
+	entrySent(a, s, first, 0, unconfirmed(t))
 	if f := a.Failed(); len(f) != 1 || !f[0].Unconfirmed || f[0].Title != "晚餐 TWD 80" {
 		t.Fatalf("不知道結果的交易 %+v", f)
 	}
 	again := a.SendAgain(a.Failed()[0])
-	sent(a, s, again, 0, unconfirmed(t))
+	entrySent(a, s, again, 0, unconfirmed(t))
 	if third := a.SendAgain(a.Failed()[0]); third.ID != first.ID || again.ID != first.ID {
 		t.Errorf("送出編號 %s、%s、%s", first.ID, again.ID, third.ID)
 	}

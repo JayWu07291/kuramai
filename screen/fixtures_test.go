@@ -138,7 +138,7 @@ func workerSync(t *testing.T) (*syncer.Sync, func() []sentCommit) {
 	return newSync(t, srv.URL), func() []sentCommit { return commits }
 }
 
-func sent(a *screen.App, s *syncer.Sync, sub syncer.Submission, version int, err error) {
+func entrySent(a *screen.App, s *syncer.Sync, sub syncer.Submission, version int, err error) {
 	p, ok := a.EntrySent(sub.ID, version, err)
 	if !ok {
 		return
@@ -151,7 +151,7 @@ func send(t *testing.T, a *screen.App, s *syncer.Sync) {
 	t.Helper()
 	sub := save(t, a)
 	version, err := s.Send(t.Context(), sub)
-	sent(a, s, sub, version, err)
+	entrySent(a, s, sub, version, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func homeWithEntry(t *testing.T) (*screen.App, *syncer.Sync) {
 func failedEntry(t *testing.T, err error) (*screen.App, *syncer.Sync) {
 	t.Helper()
 	a, s := homeWithEntry(t)
-	sent(a, s, save(t, a), 0, err)
+	entrySent(a, s, save(t, a), 0, err)
 	return a, s
 }
 
@@ -243,4 +243,19 @@ func hasRow(a *screen.App, title string) bool {
 		}
 	}
 	return false
+}
+
+func showCached(a *screen.App, s *syncer.Sync) {
+	a.HomeCached(s.CachedMonth(a.Month))
+}
+
+func account(t *testing.T, a *screen.App, id string) screen.AccountRow {
+	t.Helper()
+	for _, r := range append(a.Accounts.Content.Active, a.Accounts.Content.Archived...) {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.Accounts.Content)
+	return screen.AccountRow{}
 }

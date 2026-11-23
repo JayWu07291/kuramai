@@ -22,17 +22,6 @@ func accountsApp(t *testing.T, worker string) *screen.App {
 	return a
 }
 
-func account(t *testing.T, a *screen.App, id string) screen.AccountRow {
-	t.Helper()
-	for _, r := range append(a.Accounts.Content.Active, a.Accounts.Content.Archived...) {
-		if r.ID == id {
-			return r
-		}
-	}
-	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.Accounts.Content)
-	return screen.AccountRow{}
-}
-
 func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	if r := account(t, a, "cash-jpy"); r.Name != "現金（JPY）" || r.Balance != "TWD 14,210" || r.Orig != "JPY 49,000" {
