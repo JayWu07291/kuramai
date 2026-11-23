@@ -1,8 +1,8 @@
 {
   "ledgerVersion": 9,
   "counts": {
-    "breakfast": 2,
-    "lunch": 2,
+    "breakfast": 1,
+    "lunch": 3,
     "salary": 1
   }
 }

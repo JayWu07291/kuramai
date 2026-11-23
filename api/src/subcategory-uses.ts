@@ -1,10 +1,4 @@
-import { validationError } from "./errors";
 import { readWithVersion } from "./settings";
-
-export function parseSince(since: string | undefined) {
-  if (!since || !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw validationError("since 要是 YYYY-MM-DD");
-  return since;
-}
 
 const COUNTS = `
 SELECT json_extract(t.input, '$.subcategoryId') AS subcategory_id, COUNT(*) AS count
