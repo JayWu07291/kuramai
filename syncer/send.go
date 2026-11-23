@@ -206,6 +206,7 @@ func (s *Sync) assemble(ctx context.Context, l rules.Ledger, changes []rules.Cha
 
 func (s *Sync) fill(ctx context.Context, l rules.Ledger, items []rules.MissingItem, rates *rules.Rates) (rules.Ledger, error) {
 	var ids []string
+	s.fetchRates(ctx, items, rates)
 	for _, it := range items {
 		var r Read
 		var err error
@@ -220,8 +221,6 @@ func (s *Sync) fill(ctx context.Context, l rules.Ledger, items []rules.MissingIt
 			if r, err = s.AccountTransactions(ctx, it.ID); err == nil {
 				l, err = l.WithAccount(r.LedgerVersion, it.ID, r.Transactions)
 			}
-		case rules.MissingMarketRate:
-			rates.Unavailable = append(rates.Unavailable, rules.RateDay{Currency: it.ID, Date: it.Date})
 		}
 		if err != nil {
 			return l, err

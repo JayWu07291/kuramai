@@ -30,8 +30,9 @@ var examples = map[string]string{
 }
 
 type fakeAPI struct {
-	t   *testing.T
-	srv *httptest.Server
+	t     *testing.T
+	srv   *httptest.Server
+	rates *fakeRates
 
 	mu      sync.Mutex
 	version int
@@ -52,7 +53,7 @@ type commitRequest struct {
 
 func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Helper()
-	f := &fakeAPI{t: t, version: 8}
+	f := &fakeAPI{t: t, version: 8, rates: newFakeRates(t)}
 	f.srv = httptest.NewServer(f)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -189,6 +190,7 @@ func newSync(t *testing.T, f *fakeAPI, dir string) *syncer.Sync {
 		Now:      func() time.Time { return time.Date(2026, 11, 12, 1, 0, 0, 0, time.UTC) },
 		Sleep:    func(context.Context, time.Duration) error { return nil },
 		Actor:    "iphone",
+		RateURLs: f.rates.urls(),
 	})
 }
 
