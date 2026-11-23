@@ -38,6 +38,7 @@ type fakeAPI struct {
 	paths   []string
 	before  func(path string)
 	broken  string
+	fx      bool
 	commits []commitRequest
 	answers []http.HandlerFunc
 }
@@ -94,7 +95,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, code int, name string) {
 	}
 	f.mu.Lock()
 	body["ledgerVersion"], _ = json.Marshal(f.version)
+	fx := f.fx
 	f.mu.Unlock()
+	if fx && name == "payment-accounts-200.json" {
+		body["payment_accounts"] = f.withFxAccount(body["payment_accounts"])
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
@@ -185,4 +190,31 @@ func newSync(t *testing.T, f *fakeAPI, dir string) *syncer.Sync {
 		Sleep:    func(context.Context, time.Duration) error { return nil },
 		Actor:    "iphone",
 	})
+}
+
+func (f *fakeAPI) addFxAccount() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fx = true
+}
+
+func (f *fakeAPI) withFxAccount(accounts json.RawMessage) json.RawMessage {
+	var all []json.RawMessage
+	var fx struct {
+		Rows struct {
+			PaymentAccounts []json.RawMessage `json:"payment_accounts"`
+		} `json:"rows"`
+	}
+	data, err := os.ReadFile("../api-examples/commit-request-fx.json")
+	if err == nil {
+		err = json.Unmarshal(data, &fx)
+	}
+	if err == nil {
+		err = json.Unmarshal(accounts, &all)
+	}
+	if err != nil {
+		f.t.Errorf("加不進外幣帳戶：%v", err)
+	}
+	out, _ := json.Marshal(append(all, fx.Rows.PaymentAccounts...))
+	return out
 }
