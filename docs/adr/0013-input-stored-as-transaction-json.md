@@ -13,7 +13,7 @@ ADR-0008 讓 APP 把輸入和結果一起送給 Worker，但交易沒有自己�
 - 修改 ADR-0008 的做法「D1 存輸入和結果」。D1 仍存兩者。輸入存在交易列的 `input`。分錄和交易列的其他欄位全部是結果。
 - 交易列的 `kind`、`date`、`item`、`note`、`payment_method`、`merchant_id`、`actual_amount` 是結果。它們只給 Worker 篩選和列表用。
 - `input` 是 1 層的 JSON 物件：`kind`，加上 `Entry` 的欄位。品項和付款方式存補過預設值的值。子類別改名後，舊交易的品項不變。
-- Worker 只檢查 `input` 是 JSON 物件，不讀它的內容。
+- 寫入時，Worker 只檢查 `input` 是 JSON 物件，不檢查它的內容。2 個讀取端點會讀 `input` 的欄位，見下面的「讀取端點讀 `input` 的欄位（#237、#280）」。
 - 解碼只讀 `input`。沒有 `input`、JSON 解不出來、或種類和交易列不同時，解碼回傳錯誤，不回傳猜的內容。稽核紀錄的舊值和修改的檢查都用解碼。
 - 「待補算」只有 1 個意思：交易需要市場匯率，輸入裡沒有。待補算列表只照 `pending_fill` 篩選。Worker 不從分錄判斷。
 - 連帶交易的交易列只寫 `input` 和 `pending_fill`。其他欄位、版本和 `updated_at` 不變。資料表描述把這 2 個欄位標成「連帶交易可寫」。
@@ -41,3 +41,17 @@ ADR-0008 讓 APP 把輸入和結果一起送給 Worker，但交易沒有自己�
 - 組裝檢查標籤存在，並去掉重複的 id。重放不檢查。
 - D1 沒有標籤的外鍵。標籤不能刪除，只能改名，所以 id 不會失效。
 - 接受的代價：之後依標籤統計時，Worker 要用 `json_each` 讀 `input`，或在那時加 1 張由 `input` 算出的表。
+
+## 讀取端點讀 `input` 的欄位（#237、#280）
+
+2 個讀取端點用 `json_extract` 讀 `input` 的欄位：
+
+- `GET /item-usage` 讀 `subcategoryId`、`amount`、`currency`、`paymentAccountId`、`paymentMethod`（#237）。
+- `GET /subcategory-uses` 讀 `subcategoryId`（#280）。
+
+原因：交易列沒有子類別的欄位。子類別只在 `input` 和分錄裡。上次的金額、幣別和付款方式是使用者的輸入，不是結果。為了這 2 個端點加欄位，要改 migration 和資料表描述。
+
+- 只有讀取端點讀 `input`。寫入時仍只檢查 `input` 是 JSON 物件。
+- 讀取端點只篩選、計數，或照原樣回傳欄位。它們不算金額，也不套用規則（ADR-0008）。
+- `input` 是 NULL 的舊交易，`json_extract` 回傳 NULL。這些交易不算進使用次數，也不出現在品項使用紀錄。
+- 接受的代價：`Entry` 的欄位改名時，要一起改這 2 個端點的 SQL。Worker 的測試（接縫 2）會抓到不一致。
