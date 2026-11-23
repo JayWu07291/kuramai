@@ -32,8 +32,8 @@ func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 func TestHomeCurrencyAccountShowsOnlyItsBalance(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	for id, want := range map[string]screen.AccountRow{
-		"esun": {ID: "esun", Name: "玉山", Balance: "TWD -14,500"},
-		"cash": {ID: "cash", Name: "現金", Balance: "TWD 0"},
+		"esun": {ID: "esun", Name: "玉山", Balance: "TWD -14,500", Opening: "還沒設定期初餘額"},
+		"cash": {ID: "cash", Name: "現金", IsCash: true, Balance: "TWD 0", Opening: "期初 TWD 1,000・2026-11-01"},
 	} {
 		if got := account(t, a, id); got != want {
 			t.Errorf("帳戶 %+v，要 %+v", got, want)

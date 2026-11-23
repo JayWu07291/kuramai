@@ -34,6 +34,11 @@ type App struct {
 	Entry         *Entry
 	EntrySettings Page[rules.Settings]
 
+	AccountForm   *AccountForm
+	OpeningForm   *OpeningForm
+	CashCount     *CashCountForm
+	AccountChange AccountChange
+
 	Preferences      Preferences
 	PreferencesError string
 

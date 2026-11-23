@@ -13,9 +13,11 @@ import (
 
 type AccountRow struct {
 	ID, Name string
+	IsCash   bool
 	Balance  string
 	Orig     string
 	FxCost   string
+	Opening  string
 }
 
 type Accounts struct {
@@ -33,7 +35,10 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 	})
 	var out Accounts
 	for _, a := range accounts {
-		row := AccountRow{ID: a.ID, Name: a.Name, Balance: Unknown}
+		row := AccountRow{ID: a.ID, Name: a.Name, IsCash: a.IsCash, Balance: Unknown}
+		if a.Currency == rules.HomeCurrency {
+			row.Opening = openingText(a, read.Openings)
+		}
 		b, found := byID[a.ID]
 		if found {
 			row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
@@ -48,6 +53,22 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 		}
 	}
 	return out
+}
+
+const noOpening = "還沒設定期初餘額"
+
+func openingText(a rules.PaymentAccount, openings map[string]syncer.Opening) string {
+	if openings == nil {
+		return Unknown
+	}
+	o, ok := openings[a.ID]
+	switch {
+	case !ok:
+		return noOpening
+	case a.Currency == rules.HomeCurrency:
+		return "期初 " + FormatAmount(o.Amount, rules.HomeCurrency) + "・" + o.Date
+	}
+	return "期初 " + FormatAmount(o.OrigAmount, a.Currency) + "・台幣成本 " + FormatAmount(o.Amount, rules.HomeCurrency) + "・" + o.Date
 }
 
 func FormatAmount(amount int64, currency string) string {
