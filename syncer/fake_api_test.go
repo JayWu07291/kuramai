@@ -27,6 +27,7 @@ var examples = map[string]string{
 	"/api/account-transactions":  "account-transactions-200.json",
 	"/api/transactions-by-id":    "transactions-by-id-200.json",
 	"/api/estimate-transactions": "estimate-transactions-200.json",
+	"/api/item-usage":            "item-usage-200.json",
 }
 
 type fakeAPI struct {
@@ -37,6 +38,7 @@ type fakeAPI struct {
 	mu      sync.Mutex
 	version int
 	paths   []string
+	queries map[string]string
 	before  func(path string)
 	broken  string
 	fx      bool
@@ -72,6 +74,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.paths = append(f.paths, r.URL.Path)
+	if f.queries == nil {
+		f.queries = map[string]string{}
+	}
+	f.queries[r.URL.Path] = r.URL.RawQuery
 	before, broken := f.before, f.broken
 	f.mu.Unlock()
 	if r.URL.Path == broken {
@@ -186,6 +192,12 @@ func (f *fakeAPI) breakEndpoint(path string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.broken = path
+}
+
+func (f *fakeAPI) lastQuery(path string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.queries[path]
 }
 
 func (f *fakeAPI) takePaths() []string {
