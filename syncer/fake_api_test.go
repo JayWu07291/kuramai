@@ -40,6 +40,7 @@ type fakeAPI struct {
 	before  func(path string)
 	broken  string
 	fx      bool
+	byID    string
 	commits []commitRequest
 	answers []http.HandlerFunc
 }
@@ -80,7 +81,22 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if before != nil {
 		before(r.URL.Path)
 	}
+	if r.URL.Path == "/api/transactions-by-id" && f.byIDFile() != "" {
+		name = f.byIDFile()
+	}
 	f.serve(w, http.StatusOK, name)
+}
+
+func (f *fakeAPI) serveByIDFrom(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.byID = name
+}
+
+func (f *fakeAPI) byIDFile() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.byID
 }
 
 func (f *fakeAPI) serve(w http.ResponseWriter, code int, name string) {
