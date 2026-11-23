@@ -2,8 +2,6 @@ package main
 
 import (
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/auth"
@@ -116,9 +114,7 @@ func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {
 	a := newApp(t, offline, t.TempDir(), filepath.Join(t.TempDir(), "沒有這個資料夾"))
 	tt := tester(a)
 	click(t, tt, "隱藏結餘")
-	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "設定沒有存下來：") }) {
-		t.Errorf("texts %q", tt.Texts())
-	}
+	wantPrefix(t, tt, "設定沒有存下來：")
 }
 
 func TestALongListLeavesTheTabsInReach(t *testing.T) {
