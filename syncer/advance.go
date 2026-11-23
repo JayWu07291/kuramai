@@ -48,6 +48,8 @@ func changedBy(c rules.Commit, before, after rules.Ledger) func(path string, bod
 			err = upsertRows(fields, "merchants", c.Rows.Merchants, func(r rules.MerchantRow) string { return r.ID })
 		case tagsPath:
 			err = upsertRows(fields, "tags", c.Rows.Tags, func(r rules.TagRow) string { return r.ID })
+		case fxCostsPath:
+			err = rewritePools(fields, after)
 		}
 		if err != nil {
 			return nil, err
