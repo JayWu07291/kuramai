@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -28,10 +29,16 @@ const needsOnline = "修改帳戶需要連線"
 
 func (a *App) CanChangeAccounts() bool { return a.online }
 
-func (a *App) openAccountChange() { a.AccountChange = AccountChange{} }
+func (a *App) openAccountChange() {
+	if a.AccountChange.State != ChangeSending {
+		a.AccountChange = AccountChange{}
+	}
+}
 
 func (a *App) changeFailed(text string) (syncer.Submission, bool) {
-	a.AccountChange = AccountChange{State: ChangeFailed, Error: text}
+	if a.AccountChange.State != ChangeSending {
+		a.AccountChange = AccountChange{State: ChangeFailed, Error: text}
+	}
 	return syncer.Submission{}, false
 }
 
@@ -53,9 +60,10 @@ func (a *App) AccountChangeSent(id string, err error) {
 	}
 	a.relogin(err)
 	if err != nil {
-		a.changeFailed(errorText(err))
+		a.AccountChange = AccountChange{State: ChangeFailed, Error: errorText(err)}
 		return
 	}
+	a.AccountChange = AccountChange{}
 	a.CloseAccountForms()
 	a.Accounts.reopen()
 	a.Home.reopen()
@@ -76,6 +84,7 @@ func newOrEdit(txID string, version int, e rules.Entry, now time.Time) rules.Cha
 
 func parseAmount(text, currency string) (int64, bool) {
 	text = strings.ReplaceAll(strings.TrimSpace(text), ",", "")
+	text = strings.Replace(text, "−", "-", 1)
 	negative := strings.HasPrefix(text, "-")
 	whole, frac, dotted := strings.Cut(strings.TrimPrefix(text, "-"), ".")
 	decimals := rules.DecimalsOf(currency)
@@ -88,7 +97,7 @@ func parseAmount(text, currency string) (int64, bool) {
 	}
 	frac += strings.Repeat("0", 2-len(frac))
 	n, err := strconv.ParseInt(whole, 10, 64)
-	if err != nil {
+	if err != nil || n > math.MaxInt64/scale-1 {
 		return 0, false
 	}
 	amount := n * scale
