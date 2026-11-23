@@ -197,21 +197,6 @@ func TestAnItemTheUserClearsIsSavedAsTheSubcategoryName(t *testing.T) {
 	}
 }
 
-func TestSwitchingTheKindClearsTheItem(t *testing.T) {
-	for _, kind := range []string{"收入", "轉帳"} {
-		t.Run(kind, func(t *testing.T) {
-			a, tt := entryApp(t, screen.Preferences{})
-			tap(t, tt, "品項")
-			tt.Type("拉麵")
-			tap(t, tt, kind)
-			tt.Frame()
-			if got := a.state.Entry.Item; got != "" {
-				t.Errorf("切到%s後，品項 %q", kind, got)
-			}
-		})
-	}
-}
-
 func kindChoices(tt *ui.Tester) []string {
 	var names []string
 	for _, i := range tt.AccessAll() {

@@ -2,78 +2,18 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/JayWu07291/kuramai/auth"
+	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo/ui"
 )
-
-func fakeWorker(t *testing.T) *httptest.Server {
-	t.Helper()
-	mux := http.NewServeMux()
-	for path, name := range map[string]string{
-		"/api/transactions":         "transactions-200.json",
-		"/api/monthly-summary":      "monthly-summary-200.json",
-		"/api/payment-accounts":     "payment-accounts-200.json",
-		"/api/categories":           "categories-200.json",
-		"/api/merchants":            "merchants-200.json",
-		"/api/balances":             "balances-200.json",
-		"/api/tags":                 "tags-200.json",
-		"/api/account-transactions": "account-transactions-200.json",
-	} {
-		var body map[string]json.RawMessage
-		readExample(t, name, &body)
-		body["ledgerVersion"] = json.RawMessage("9")
-		if path == "/api/payment-accounts" {
-			body["payment_accounts"] = withFxAccount(t, body["payment_accounts"])
-		}
-		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(body)
-		})
-	}
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-func withFxAccount(t *testing.T, accounts json.RawMessage) json.RawMessage {
-	t.Helper()
-	var all []json.RawMessage
-	if err := json.Unmarshal(accounts, &all); err != nil {
-		t.Fatal(err)
-	}
-	var fx struct {
-		Rows struct {
-			PaymentAccounts []json.RawMessage `json:"payment_accounts"`
-		} `json:"rows"`
-	}
-	readExample(t, "commit-request-fx.json", &fx)
-	out, err := json.Marshal(append(all, fx.Rows.PaymentAccounts...))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
-func readExample(t *testing.T, name string, v any) {
-	t.Helper()
-	b, err := os.ReadFile("../../api-examples/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(b, v); err != nil {
-		t.Fatal(err)
-	}
-}
 
 const today = "2026-11-12"
 
@@ -98,7 +38,7 @@ func accountsApp(t *testing.T, worker string) *app {
 }
 
 func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
-	a := accountsApp(t, fakeWorker(t).URL)
+	a := accountsApp(t, fakeworker.New(t).URL)
 	tt := ui.NewTester(a.view, 402, 874)
 	for _, want := range []string{"現金（JPY）", "TWD 14,210", "JPY 49,000"} {
 		if !tt.HasText(want) {
@@ -108,7 +48,7 @@ func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 }
 
 func TestHomeCurrencyAccountShowsOnlyItsBalance(t *testing.T) {
-	a := accountsApp(t, fakeWorker(t).URL)
+	a := accountsApp(t, fakeworker.New(t).URL)
 	tt := ui.NewTester(a.view, 402, 874)
 	for _, want := range []string{"玉山", "TWD -14,500", "現金", "TWD 0"} {
 		if !tt.HasText(want) {
@@ -155,7 +95,7 @@ func TestFirstLaunchShowsLoginWithoutLoginRequired(t *testing.T) {
 }
 
 func TestSettingsTabShowsVersionAndLogout(t *testing.T) {
-	a := accountsApp(t, fakeWorker(t).URL)
+	a := accountsApp(t, fakeworker.New(t).URL)
 	a.about = about{version: "0.1.0", build: "12"}
 	tt := ui.NewTester(a.view, 402, 874)
 	if err := tt.Click("設定"); err != nil {

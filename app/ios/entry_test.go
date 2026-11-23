@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/auth"
+	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
@@ -339,7 +340,7 @@ type sentCommit struct {
 
 func workerApp(t *testing.T) (*app, func() []sentCommit) {
 	t.Helper()
-	reads := fakeWorker(t)
+	reads := fakeworker.New(t)
 	var commits []sentCommit
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -684,7 +685,7 @@ func unconfirmed(t *testing.T) error {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
 	defer srv.Close()
-	reads := fakeWorker(t)
+	reads := fakeworker.New(t)
 	s := newApp(t, proxy(t, reads, srv), t.TempDir(), t.TempDir()).sync
 	_, err := s.Send(t.Context(), syncer.Submission{ID: "x", Changes: []rules.Change{rules.NewTransaction{TxID: "x", CreatedAt: time.Now(), Entry: rules.Transfer{
 		Date: today, FromAccountID: "esun", ToAccountID: "taishin", Amount: 1,
