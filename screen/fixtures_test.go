@@ -28,6 +28,7 @@ func newSync(t *testing.T, worker string) *syncer.Sync {
 		Now:      noon,
 		Sleep:    func(context.Context, time.Duration) error { return nil },
 		Actor:    "iphone",
+		RateURLs: []string{"http://127.0.0.1:1/{tag}/{code}.json"},
 	})
 }
 

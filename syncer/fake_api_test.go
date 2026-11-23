@@ -30,8 +30,9 @@ var examples = map[string]string{
 }
 
 type fakeAPI struct {
-	t   *testing.T
-	srv *httptest.Server
+	t     *testing.T
+	srv   *httptest.Server
+	rates *fakeRates
 
 	mu      sync.Mutex
 	version int
@@ -39,6 +40,7 @@ type fakeAPI struct {
 	before  func(path string)
 	broken  string
 	fx      bool
+	byID    string
 	commits []commitRequest
 	answers []http.HandlerFunc
 }
@@ -52,7 +54,7 @@ type commitRequest struct {
 
 func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Helper()
-	f := &fakeAPI{t: t, version: 8}
+	f := &fakeAPI{t: t, version: 8, rates: newFakeRates(t)}
 	f.srv = httptest.NewServer(f)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -79,7 +81,22 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if before != nil {
 		before(r.URL.Path)
 	}
+	if r.URL.Path == "/api/transactions-by-id" && f.byIDFile() != "" {
+		name = f.byIDFile()
+	}
 	f.serve(w, http.StatusOK, name)
+}
+
+func (f *fakeAPI) serveByIDFrom(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.byID = name
+}
+
+func (f *fakeAPI) byIDFile() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.byID
 }
 
 func (f *fakeAPI) serve(w http.ResponseWriter, code int, name string) {
@@ -189,6 +206,7 @@ func newSync(t *testing.T, f *fakeAPI, dir string) *syncer.Sync {
 		Now:      func() time.Time { return time.Date(2026, 11, 12, 1, 0, 0, 0, time.UTC) },
 		Sleep:    func(context.Context, time.Duration) error { return nil },
 		Actor:    "iphone",
+		RateURLs: f.rates.urls(),
 	})
 }
 

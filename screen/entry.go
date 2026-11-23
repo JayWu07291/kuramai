@@ -24,6 +24,9 @@ type Entry struct {
 	Date          string
 	TagIDs        []string
 
+	Second       rules.AmountInput
+	SecondActive bool
+
 	Error string
 
 	AskingDelete bool
@@ -33,12 +36,14 @@ type Entry struct {
 	last          Preferences
 	paymentChosen bool
 	prefilledItem string
+	currency      string
+	fx            entryFx
 }
 
 type Choice struct{ ID, Name string }
 
 func newEntry(today string, last Preferences) *Entry {
-	return &Entry{Kind: rules.KindExpense, Keypad: true, Date: today, last: last, Amount: rules.AmountInput{Currency: rules.HomeCurrency}}
+	return &Entry{Kind: rules.KindExpense, Keypad: true, Date: today, last: last, Amount: rules.AmountInput{Currency: rules.HomeCurrency}, currency: rules.HomeCurrency}
 }
 
 func (e *Entry) use(s rules.Settings) {
@@ -59,6 +64,7 @@ func (e *Entry) fitAccount() {
 		}
 	}
 	e.fitMethod()
+	e.fit()
 }
 
 func (e *Entry) lastUse() LastUse {
@@ -99,7 +105,16 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	e.fitCategory()
 }
 
-func (e *Entry) Press(key rules.CalcKey) { e.Amount = rules.PressAmount(e.Amount, key) }
+func (e *Entry) Press(key rules.CalcKey) {
+	box := &e.Amount
+	if e.SecondActive && e.HasSecond() {
+		box = &e.Second
+	}
+	if key == rules.KeyDot && box.Currency != rules.HomeCurrency && rules.DecimalsOf(box.Currency) == 0 {
+		return
+	}
+	*box = rules.PressAmount(*box, key)
+}
 
 func (e *Entry) ChooseCategory(id string) {
 	if id != e.CategoryID {
@@ -111,13 +126,14 @@ func (e *Entry) ChooseSubcategory(id string) { e.SubcategoryID = id }
 
 func (e *Entry) ChooseAccount(id string) {
 	e.AccountID, e.paymentChosen = id, true
-	if a, ok := e.account(); ok && e.Kind == rules.KindTransfer {
-		e.Amount.Currency = a.Currency
-	}
 	e.fitMethod()
+	e.fit()
 }
 
-func (e *Entry) ChooseMethod(m rules.PaymentMethod) { e.Method, e.paymentChosen = m, true }
+func (e *Entry) ChooseMethod(m rules.PaymentMethod) {
+	e.Method, e.paymentChosen = m, true
+	e.fit()
+}
 
 func (e *Entry) ChooseMerchant(id string) {
 	e.MerchantID = id
@@ -202,7 +218,7 @@ func (e *Entry) SubcategoryName() string {
 func (e *Entry) accounts() []rules.PaymentAccount {
 	var out []rules.PaymentAccount
 	for _, a := range e.settings.PaymentAccounts {
-		if !a.Archived && a.Currency == rules.HomeCurrency || e.keepsAccount(a.ID) {
+		if !a.Archived || e.keepsAccount(a.ID) {
 			out = append(out, a)
 		}
 	}
@@ -299,6 +315,15 @@ func (e *Entry) submit(now time.Time) (syncer.Submission, syncer.Preview, error)
 	case !settled.HasAmount:
 		return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入完整的金額")
 	}
+	if e.HasSecond() {
+		second := e.Second.Settle()
+		switch {
+		case second.Problem != "":
+			return syncer.Submission{}, syncer.Preview{}, errors.New(second.Problem)
+		case !second.HasAmount:
+			return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入" + e.SecondLabel())
+		}
+	}
 	content := e.content(settled.Amount)
 	if e.Editing() {
 		tx := e.original.tx
@@ -320,6 +345,7 @@ func (a *App) OpenEntry(today string) {
 func (a *App) openEntry(e *Entry, failed *Outgoing) {
 	a.Entry, a.editing = e, failed
 	a.EntrySettings = Page[rules.Settings]{}
+	a.entryFx()
 }
 
 func (a *App) CloseEntry() { a.Entry, a.editing = nil, nil }
