@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/JayWu07291/kuramai/auth"
+	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo/ui"
@@ -62,7 +63,7 @@ func exampleTransactions(t *testing.T, name string) []rules.StoredTransaction {
 	var body struct {
 		Transactions []rules.StoredTransaction `json:"transactions"`
 	}
-	readExample(t, name, &body)
+	fakeworker.ReadExample(t, name, &body)
 	return body.Transactions
 }
 
@@ -155,7 +156,7 @@ func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
 }
 
 func TestSwitchingMonthsShowsThatMonthFromTheCache(t *testing.T) {
-	srv := fakeWorker(t)
+	srv := fakeworker.New(t)
 	a := newApp(t, srv.URL, t.TempDir(), t.TempDir())
 	for _, month := range []string{"2026-10", "2026-11"} {
 		if _, err := a.sync.ReadMonth(t.Context(), month); err != nil {
@@ -205,7 +206,7 @@ func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 }
 
 func TestAFailedReadKeepsTheCachedMonth(t *testing.T) {
-	srv := fakeWorker(t)
+	srv := fakeworker.New(t)
 	a := newApp(t, srv.URL, t.TempDir(), t.TempDir())
 	if _, err := a.sync.ReadMonth(t.Context(), "2026-11"); err != nil {
 		t.Fatal(err)
@@ -231,7 +232,7 @@ func TestAMonthReadThatEndsAfterSwitchingIsNotShown(t *testing.T) {
 }
 
 func TestClearingTheCacheInSettingsLeavesNoCache(t *testing.T) {
-	a := newApp(t, fakeWorker(t).URL, t.TempDir(), t.TempDir())
+	a := newApp(t, fakeworker.New(t).URL, t.TempDir(), t.TempDir())
 	if _, err := a.sync.ReadMonth(t.Context(), "2026-11"); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func (m memSecrets) Set(key string, v []byte) error { m[key] = v; return nil }
 func (m memSecrets) Delete(key string) error { delete(m, key); return nil }
 
 func TestLoggingOutDeletesTheCache(t *testing.T) {
-	a := newApp(t, fakeWorker(t).URL, t.TempDir(), t.TempDir())
+	a := newApp(t, fakeworker.New(t).URL, t.TempDir(), t.TempDir())
 	a.auth = auth.New(auth.Config{Secrets: memSecrets{}})
 	if _, err := a.sync.ReadMonth(t.Context(), "2026-11"); err != nil {
 		t.Fatal(err)

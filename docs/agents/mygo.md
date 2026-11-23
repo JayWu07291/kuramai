@@ -42,7 +42,7 @@ One line per pattern. Detail goes in an ADR, never in a code comment (`CODING_ST
 - Version numbers: SideStore 0.6.4 offers an update only when `major.minor.patch` grows; it ignores the build number (`InstalledApp.hasUpdate`; #232 saw no update from `0.1.0` build 1 to `0.1.0` build 2). So 「測試」 builds as `<major>.<minor>.<run number>` from `mygo.json`'s `version`, and 「正式」 tags must raise the version.
 - Never hard-code the bundle ID: SideStore appends `.` and the team ID (for Keychain and App Group names too).
 - `mygo.json` `name` is ASCII; the Chinese home-screen name lives in `resources/zh-Hant.lproj/InfoPlist.strings` (#229). CI rewrites both per app in `.github/workflows/ios.yml` (step 「寫入 APP 的設定」).
-- Screen behaviour is tested with `ui.NewTester` in `go test` (seam rules in `docs/agents/testing.md`). These tests must not depend on the local patch: `go test ./...` runs on unpatched MyGO.
+- Screen layout is tested with `ui.NewTester` in `go test`, screen data and actions in `screen` (seam rules in `docs/agents/testing.md`). These tests must not depend on the local patch: `go test ./...` runs on unpatched MyGO.
 - An app plugin that needs an entitlement needs the same key in the fake profile's `Entitlements` (`app/ios/make-fake-signing.sh`): upstream's `signingEntitlements` checks it.
 
 ## Known deviations
