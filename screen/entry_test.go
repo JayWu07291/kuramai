@@ -14,9 +14,9 @@ import (
 
 const today = "2026-11-12"
 
-func newEntry(t *testing.T) *screen.App {
+func entryApp(t *testing.T) *screen.App {
 	t.Helper()
-	sync := syncer.New(syncer.Config{
+	reads := syncer.New(syncer.Config{
 		BaseURL:  fakeworker.New(t).URL,
 		HTTP:     http.DefaultClient,
 		CacheDir: t.TempDir(),
@@ -26,7 +26,7 @@ func newEntry(t *testing.T) *screen.App {
 	})
 	a := screen.New(true, true, today, screen.Preferences{})
 	a.OpenEntry(today)
-	s, err := sync.ReadSettings(t.Context())
+	s, err := reads.ReadSettings(t.Context())
 	a.EntrySettingsRead(s, err)
 	if a.Entry == nil || !a.EntrySettings.Loaded {
 		t.Fatalf("記一筆沒有讀到設定：%v", err)
@@ -37,7 +37,7 @@ func newEntry(t *testing.T) *screen.App {
 func TestSwitchingTheKindClearsTheItem(t *testing.T) {
 	for _, kind := range []rules.Kind{rules.KindIncome, rules.KindTransfer} {
 		t.Run(string(kind), func(t *testing.T) {
-			a := newEntry(t)
+			a := entryApp(t)
 			a.Entry.Item = "拉麵"
 			a.Entry.ChooseKind(kind)
 			if got := a.Entry.Item; got != "" {
