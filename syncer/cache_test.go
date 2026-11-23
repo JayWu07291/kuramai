@@ -205,7 +205,7 @@ func TestANewerLedgerVersionMakesTheOtherCachesStale(t *testing.T) {
 
 	f.setVersion(9)
 	readAccounts(t, s)
-	wantPaths(t, f, "/api/balances", "/api/payment-accounts")
+	wantPaths(t, f, "/api/balances", "/api/payment-accounts", "/api/transactions-by-id")
 
 	readMonth(t, s, november)
 	wantPaths(t, f, "/api/categories", "/api/merchants", "/api/monthly-summary", "/api/transactions")

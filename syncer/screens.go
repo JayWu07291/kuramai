@@ -213,6 +213,7 @@ type Accounts struct {
 	PaymentAccounts []rules.PaymentAccount
 	Balances        []AccountBalance
 	FxPools         map[string]rules.FxPool
+	Openings        map[string]Opening
 }
 
 var accountsPaths = []string{balancesPath, paymentAccountsPath}
