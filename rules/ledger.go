@@ -145,11 +145,12 @@ func applySettings(s Settings, r Rows) Settings {
 	return s
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return *s
+	return *p
 }
 
 func (l Ledger) BookBalance(accountID, date, exclude string) (int64, error) {
