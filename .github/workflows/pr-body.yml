@@ -6,7 +6,7 @@ on:
 
 jobs:
   closes-issue:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, kuramai-wsl]
     steps:
       - name: Check Closes
         env:

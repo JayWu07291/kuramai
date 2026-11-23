@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   ts:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, kuramai-wsl]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -24,7 +24,8 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         with:
           node-version: 24
-          cache: pnpm
+          # self-hosted runner 的 pnpm store 本來就留在本地磁碟。
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - uses: ./.github/actions/restore-go
         if: steps.changes.outputs.code == 'true'
       - if: steps.changes.outputs.code == 'true'
@@ -35,7 +36,7 @@ jobs:
           VITEST_MAX_WORKERS: 4
 
   go:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, kuramai-wsl]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,7 +52,7 @@ jobs:
         uses: ./.github/actions/restore-go
       - name: 讀 golangci-lint 的 cache
         id: lint-cache
-        if: steps.changes.outputs.code == 'true'
+        if: steps.changes.outputs.code == 'true' && runner.environment == 'github-hosted'
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/golangci-lint
@@ -75,19 +76,19 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         run: node scripts/check.ts go
       - name: 存 Go 本身的 cache
-        if: github.event_name == 'push' && steps.restore-go.outputs.toolchain-hit != 'true'
+        if: github.event_name == 'push' && runner.environment == 'github-hosted' && steps.restore-go.outputs.toolchain-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ steps.restore-go.outputs.toolchain-path }}
           key: ${{ steps.restore-go.outputs.toolchain-key }}
       - name: 存 Go 的 build、module cache
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && runner.environment == 'github-hosted'
         uses: actions/cache/save@v6
         with:
           path: ${{ steps.restore-go.outputs.build-path }}
           key: ${{ steps.restore-go.outputs.build-key }}
       - name: 存 golangci-lint 的 cache
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && runner.environment == 'github-hosted'
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/golangci-lint
@@ -96,7 +97,7 @@ jobs:
   check:
     needs: [ts, go]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, kuramai-wsl]
     steps:
       - name: ts 和 go 都通過
         env:
