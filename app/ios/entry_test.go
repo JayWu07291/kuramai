@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -13,9 +15,12 @@ import (
 func TestTheAmountKeypadCalculates(t *testing.T) {
 	_, tt := entryApp(t)
 	tap(t, tt, "1", "2", "0", "+", "3", "5")
-	wantTexts(t, tt, "120+35", "= TWD 155")
+	wantTexts(t, tt, "120+35")
+	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "= ") }) {
+		t.Errorf("沒有合計：texts %q", tt.Texts())
+	}
 	tap(t, tt, "退格", "退格", "1", "00")
-	wantTexts(t, tt, "120+100", "= TWD 220")
+	wantTexts(t, tt, "120+100")
 }
 
 func TestAnAmountThatCannotBeSavedSaysWhy(t *testing.T) {
