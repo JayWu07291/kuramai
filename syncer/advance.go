@@ -50,6 +50,10 @@ func changedBy(c rules.Commit, before, after rules.Ledger) func(path string, bod
 			err = upsertRows(fields, "tags", c.Rows.Tags, func(r rules.TagRow) string { return r.ID })
 		case fxCostsPath:
 			err = rewritePools(fields, after)
+		case itemUsagePath:
+			err = rewrite(fields, "items", func(items []rules.ItemUse) []rules.ItemUse {
+				return itemsAfter(items, u.Query().Get("subcategory"), c.Rows.ItemPreferences)
+			})
 		}
 		if err != nil {
 			return nil, err
