@@ -283,3 +283,12 @@ func TestARequiredRateThatCannotBeFetchedSaysWhichDayIsMissing(t *testing.T) {
 		t.Errorf("失敗 %+v", failed)
 	}
 }
+
+func TestATWDAmountWithDecimalsIsRounded(t *testing.T) {
+	a := fxEntry(t)
+	a.Entry.ChooseAccount("esun")
+	press(a.Entry, "9", ".", "5")
+	if got := savedEntry(t, a).(rules.Expense); got.Amount != 10 {
+		t.Errorf("記下 %d", got.Amount)
+	}
+}
