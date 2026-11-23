@@ -16,6 +16,7 @@ func savedAccount(t *testing.T, a *screen.App) rules.PaymentAccount {
 	if !ok {
 		t.Fatalf("不能儲存帳戶：%s", a.AccountChange.Error)
 	}
+	a.AccountChangeSent(sub.ID, nil)
 	return sub.Changes[0].(rules.SavePaymentAccount).Account
 }
 
@@ -150,6 +151,7 @@ func savedOpening(t *testing.T, a *screen.App) rules.Change {
 	if !ok {
 		t.Fatalf("不能儲存期初餘額：%s", a.AccountChange.Error)
 	}
+	a.AccountChangeSent(sub.ID, nil)
 	return sub.Changes[0]
 }
 
@@ -210,7 +212,7 @@ func TestOpeningBalanceCannotBeSetOffline(t *testing.T) {
 
 func TestAnOpeningBalanceIsANumberWithAnOptionalMinusSign(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
-	for text, want := range map[string]int64{"-1,500": -1500, "2000": 2000} {
+	for text, want := range map[string]int64{"-1,500": -1500, "−300": -300, "2000": 2000} {
 		a.OpenOpening("esun")
 		a.OpeningForm.Amount = text
 		if got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != want {
@@ -236,5 +238,46 @@ func TestAFailedAccountChangeKeepsTheFormOpenWithTheError(t *testing.T) {
 	a.AccountChangeSent(sub.ID, &rules.InputError{Message: "已經有叫「玉山」的付款帳戶"})
 	if c := a.AccountChange; c.State != screen.ChangeFailed || c.Error != "已經有叫「玉山」的付款帳戶" || a.AccountForm == nil {
 		t.Errorf("送出失敗後 %+v，表單 %v", c, a.AccountForm)
+	}
+}
+
+func TestAChangeSentAfterItsFormClosedStillRefreshesTheAccounts(t *testing.T) {
+	s, _ := workerSync(t)
+	a := newApp(screen.Preferences{})
+	a.Open(screen.TabAccounts)
+	a.AccountsRead(s.ReadAccounts(t.Context()))
+	a.AccountsCached(s.CachedAccounts())
+	if a.Accounts.NeedsRead() {
+		t.Fatal("顯示後帳戶頁仍要讀取")
+	}
+	a.OpenAccountForm("")
+	a.AccountForm.Name = "郵局"
+	sub, ok := a.AccountSave()
+	a.CloseAccountForms()
+	sendAccountChange(t, a, s, sub, ok)
+	if !a.Accounts.NeedsRead() {
+		t.Error("送出成功後，帳戶頁沒有重新讀取")
+	}
+}
+
+func TestOnlyOneAccountChangeIsSentAtATime(t *testing.T) {
+	a := accountsApp(t, fakeworker.New(t).URL)
+	a.OpenAccountForm("esun")
+	if _, ok := a.AccountArchive(true); !ok {
+		t.Fatal("不能封存")
+	}
+	a.OpenCashCount("cash")
+	a.CashCount.Actual = "800"
+	if _, ok := a.CashCountSave(noon()); ok {
+		t.Error("第 1 個修改還在送出中，第 2 個也送出了")
+	}
+}
+
+func TestAnAmountTooLargeToKeepIsRejected(t *testing.T) {
+	a := accountsApp(t, fakeworker.New(t).URL)
+	a.OpenOpening("cash-jpy")
+	a.OpeningForm.Orig, a.OpeningForm.Amount = "100000000000000000", "1"
+	if _, ok := a.OpeningSave(noon()); ok {
+		t.Error("超過範圍的原幣金額可以儲存")
 	}
 }
