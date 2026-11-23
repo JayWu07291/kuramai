@@ -10,59 +10,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ts:
-    runs-on: [self-hosted, kuramai-wsl]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: changes
-        uses: ./.github/actions/code-changed
-      - uses: pnpm/action-setup@v6
-        if: steps.changes.outputs.code == 'true'
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 24
-      - uses: actions/setup-go@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          go-version-file: go.mod
-          cache: false
-      - if: steps.changes.outputs.code == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.changes.outputs.code == 'true'
-        run: pnpm check ts
-
-  go:
-    runs-on: [self-hosted, kuramai-wsl]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: changes
-        uses: ./.github/actions/code-changed
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 24
-      - uses: actions/setup-go@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          go-version-file: go.mod
-          cache: false
-      - if: steps.changes.outputs.code == 'true'
-        run: node scripts/check.ts go
-
   check:
-    needs: [ts, go]
-    if: always()
     runs-on: [self-hosted, kuramai-wsl]
     steps:
-      - name: ts 和 go 都通過
-        env:
-          TS: ${{ needs.ts.result }}
-          GO: ${{ needs.go.result }}
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changes
+        uses: ./.github/actions/code-changed
+      - name: ts 和 go 同時檢查
+        if: steps.changes.outputs.code == 'true'
         run: |
-          echo "ts=$TS go=$GO"
-          if [ "$TS" != success ] || [ "$GO" != success ]; then exit 1; fi
+          PATH="$(go env GOROOT)/bin:$PATH"
+          go_log="$RUNNER_TEMP/go.log"
+          node scripts/check.ts go > "$go_log" 2>&1 &
+          go_pid=$!
+          ts=0
+          { pnpm install --frozen-lockfile && pnpm check ts; } || ts=$?
+          go=0
+          wait "$go_pid" || go=$?
+          echo
+          echo "========== go 的輸出 =========="
+          cat "$go_log"
+          echo
+          echo "ts=$ts go=$go"
+          [ "$ts" = 0 ] && [ "$go" = 0 ]
