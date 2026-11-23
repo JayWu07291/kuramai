@@ -15,7 +15,7 @@ runs:
         EVENT: ${{ github.event_name }}
       run: |
         if [ "$EVENT" != pull_request ]; then
-          echo "push 到 main：執行全部步驟，存下 cache 給 PR 讀。"
+          echo "push 到 main：執行全部步驟。"
           echo "code=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
