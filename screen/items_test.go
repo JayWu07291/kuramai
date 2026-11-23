@@ -195,3 +195,10 @@ func TestTheItemsOfASubcategoryReadEarlierAreShownOffline(t *testing.T) {
 	a.EntryItemsCached(sub, cachedUsage, cached)
 	assertItemRows(t, a.Entry.FrequentItems(), "午餐", "牛肉麵")
 }
+
+func TestAnArchivedAccountUsedLastOnThisIPhoneGivesWayToTheGlobalLastUse(t *testing.T) {
+	a, _ := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "closed", PaymentMethod: rules.MethodCash}})
+	if a.Entry.AccountID != "esun" || a.Entry.Method != rules.MethodCard {
+		t.Errorf("付款 = %s %s，要全域上次使用的 esun card", a.Entry.AccountID, a.Entry.Method)
+	}
+}

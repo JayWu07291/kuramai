@@ -71,3 +71,31 @@ func TestCachedItemUsageIsReadOfflineAfterTheSinceDateMoves(t *testing.T) {
 		t.Error("沒讀過的子類別在快取中")
 	}
 }
+
+func TestAnItemHiddenFromThisDeviceIsHiddenInTheCache(t *testing.T) {
+	f, dir := newFakeAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	if _, err := s.ReadItemUsage(t.Context(), "lunch"); err != nil {
+		t.Fatal(err)
+	}
+	hide := syncer.Submission{ID: commitID, Changes: []rules.Change{
+		rules.SaveItemPreference{SubcategoryID: "lunch", Item: "牛肉麵", Hidden: true},
+		rules.SaveItemPreference{SubcategoryID: "lunch", Item: "沙拉", Hidden: true},
+	}}
+	if _, err := s.Send(t.Context(), hide); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.Close()
+
+	u, ok := newSync(t, f, dir).CachedItemUsage("lunch")
+	if !ok {
+		t.Fatal("快取沒有品項使用紀錄")
+	}
+	hidden := map[string]bool{}
+	for _, i := range u.Items {
+		hidden[i.Item] = i.Hidden
+	}
+	if !hidden["牛肉麵"] || !hidden["沙拉"] || hidden["午餐"] {
+		t.Errorf("隱藏 = %v，要牛肉麵和沙拉隱藏、午餐沒有", hidden)
+	}
+}
