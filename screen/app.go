@@ -123,6 +123,7 @@ func (a *App) Reopen(today string) {
 func (a *App) CameOnline(online bool) bool {
 	was := a.online
 	a.online = online
+	a.entryFx()
 	return online && !was
 }
 
@@ -161,6 +162,7 @@ func (a *App) AccountsCached(acc syncer.Accounts, ok bool) {
 	if ok && (!a.sending() || !a.Accounts.Loaded) {
 		a.accountsBase = acc
 	}
+	a.entryFx()
 	a.Accounts.show(a.accountRows(), ok)
 }
 
@@ -181,6 +183,7 @@ func (a *App) AccountsRead(acc syncer.Accounts, err error) {
 	if err == nil {
 		a.accountsBase = acc
 		a.accountsConfirmed()
+		a.entryFx()
 	}
 	a.Accounts.finish(a.accountRows(), err)
 }

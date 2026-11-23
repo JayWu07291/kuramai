@@ -17,6 +17,10 @@ type Config struct {
 	Now      func() time.Time
 	Sleep    func(ctx context.Context, d time.Duration) error
 	Actor    string
+
+	RateURLs    []string
+	RateHTTP    *http.Client
+	RateTimeout time.Duration
 }
 
 type Sync struct {
@@ -30,10 +34,13 @@ type Sync struct {
 	ledgerMu sync.Mutex
 	ledger   *rules.Ledger
 	dropped  int
+
+	ratesMu sync.Mutex
+	rates   map[rules.RateDay]int64
 }
 
 func New(cfg Config) *Sync {
-	return &Sync{cfg: cfg, base: strings.TrimSuffix(cfg.BaseURL, "/"), cache: newCache(cfg.CacheDir), unanswered: map[string]attempt{}}
+	return &Sync{cfg: cfg, base: strings.TrimSuffix(cfg.BaseURL, "/"), cache: newCache(cfg.CacheDir), unanswered: map[string]attempt{}, rates: map[rules.RateDay]int64{}}
 }
 
 func (s *Sync) ClearCache() error {
