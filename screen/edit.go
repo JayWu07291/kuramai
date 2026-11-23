@@ -120,6 +120,10 @@ func (a *App) OpenTransaction(id string) {
 	if i < 0 || a.resultUnknown(id) {
 		return
 	}
+	if rules.Kind(m.Transactions[i].Kind) == rules.KindCashCount {
+		a.openRecordedCount(m.Transactions[i], m.Settings)
+		return
+	}
 	e, err := editEntry(m.Transactions[i], m.Settings)
 	if err != nil {
 		return
