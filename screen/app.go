@@ -34,6 +34,10 @@ type App struct {
 	Entry         *Entry
 	EntrySettings Page[rules.Settings]
 
+	AccountForm *AccountForm
+	OpeningForm *OpeningForm
+	CashCount   *CashCountForm
+
 	Preferences      Preferences
 	PreferencesError string
 
@@ -51,6 +55,7 @@ type App struct {
 	online    bool
 
 	itemPreferences map[string]rules.SaveItemPreference
+	accountChange   string
 }
 
 func New(loggedIn, online bool, today string, p Preferences) App {
