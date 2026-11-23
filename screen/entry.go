@@ -44,6 +44,10 @@ type Entry struct {
 	itemsFor      string
 	filled        *filledAmount
 	global        map[rules.Kind]LastUse
+
+	uses              rules.SubcategoryUses
+	usesShown         bool
+	subcategoryChosen bool
 }
 
 type Choice struct{ ID, Name string }
@@ -94,6 +98,13 @@ func (e *Entry) fitMethod() {
 }
 
 func (e *Entry) fitCategory() {
+	if !e.Editing() && !e.subcategoryChosen {
+		if s, ok := rules.MostUsedSubcategory(e.Kind, e.settings.Categories, e.settings.Subcategories, e.uses); ok {
+			e.CategoryID = s.CategoryID
+			e.setSubcategory(s.ID)
+			return
+		}
+	}
 	if slices.ContainsFunc(e.Categories(), func(c Choice) bool { return c.ID == e.CategoryID }) {
 		return
 	}
@@ -111,7 +122,7 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	e.forgetItems()
 	e.CategoryID, e.SubcategoryID = "", ""
 	e.Item, e.prefilledItem = "", ""
-	e.paymentChosen = e.Editing()
+	e.paymentChosen, e.subcategoryChosen = e.Editing(), false
 	if k == rules.KindTransfer {
 		e.MerchantID = ""
 	}
@@ -138,6 +149,11 @@ func (e *Entry) ChooseCategory(id string) {
 }
 
 func (e *Entry) ChooseSubcategory(id string) {
+	e.subcategoryChosen = true
+	e.setSubcategory(id)
+}
+
+func (e *Entry) setSubcategory(id string) {
 	if id != e.SubcategoryID {
 		e.forgetItems()
 	}
@@ -167,7 +183,8 @@ func (e *Entry) ChooseMerchant(id string) {
 	p := rules.MerchantPrefill(id, e.settings)
 	if i := slices.IndexFunc(e.selectable(), func(s rules.Subcategory) bool { return s.ID == p.SubcategoryID }); i >= 0 {
 		s := e.selectable()[i]
-		e.CategoryID, e.SubcategoryID = s.CategoryID, s.ID
+		e.CategoryID, e.subcategoryChosen = s.CategoryID, true
+		e.setSubcategory(s.ID)
 	}
 	if slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == p.PaymentAccountID }) {
 		e.ChooseAccount(p.PaymentAccountID)
@@ -194,7 +211,7 @@ func (e *Entry) ShiftDate(days int) {
 func (e *Entry) DateLabel() string { return dayLabel(e.Date) }
 
 func (e *Entry) selectable() []rules.Subcategory {
-	out := rules.SelectableSubcategories(e.Kind, e.settings.Categories, e.settings.Subcategories)
+	out := rules.SubcategoriesByUse(e.Kind, e.settings.Categories, e.settings.Subcategories, e.uses)
 	recorded, ok := e.recordedSubcategory()
 	if ok && recorded.Kind == e.Kind && !slices.ContainsFunc(out, func(s rules.Subcategory) bool { return s.ID == recorded.ID }) {
 		out = append(out, recorded)
