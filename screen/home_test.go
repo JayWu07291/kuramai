@@ -87,10 +87,6 @@ func wantMoney(t *testing.T, what string, got screen.Money, want string) {
 	}
 }
 
-func showCached(a *screen.App, s *syncer.Sync) {
-	a.HomeCached(s.CachedMonth(a.Month))
-}
-
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 	a := homeApp(t, syncer.Month{Summary: []syncer.SummaryCell{cell("lunch", 180), cell("salary", -48000)}})
 	if got := screen.MonthLabel(a.Month); got != "2026 年 11 月" {

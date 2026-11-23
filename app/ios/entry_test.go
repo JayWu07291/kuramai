@@ -19,14 +19,11 @@ func TestTheAmountKeypadCalculates(t *testing.T) {
 }
 
 func TestAnAmountThatCannotBeSavedSaysWhy(t *testing.T) {
-	a, tt := entryApp(t)
+	_, tt := entryApp(t)
 	tap(t, tt, "8", "÷", "0")
 	click(t, tt, "儲存")
 	tt.Frame()
-	wantTexts(t, tt, "不能除以 0", "沒有存成：不能除以 0")
-	if a.state.Entry == nil {
-		t.Error("記帳頁關掉了")
-	}
+	wantTexts(t, tt, "8÷0", "沒有存成：不能除以 0")
 }
 
 func TestTypingTextHidesTheKeypadAndTheAmountBringsItBack(t *testing.T) {
@@ -78,13 +75,13 @@ func TestATransactionThatFailedLeavesTheListAndShowsWhy(t *testing.T) {
 }
 
 func TestAFailedTransactionCanBeChangedAndSavedAgain(t *testing.T) {
-	a, tt := failedApp(t, nil)
+	_, tt := failedApp(t, nil)
 	tap(t, tt, "修改")
 	tt.Frame()
-	if a.state.Entry == nil {
-		t.Fatal("「修改」沒有打開記帳頁")
+	wantTexts(t, tt, "80")
+	if _, ok := tt.Find("儲存"); !ok {
+		t.Errorf("「修改」沒有打開記帳頁：texts %q", tt.Texts())
 	}
-	wantTexts(t, tt, "記一筆", "80")
 }
 
 func TestManyFailedTransactionsLeaveTheTabsAndTheNextEntryInReach(t *testing.T) {
@@ -134,12 +131,10 @@ func TestAFailureIsVisibleWhenTheHomeListIsScrolled(t *testing.T) {
 }
 
 func TestAFailedTransactionCanBeDropped(t *testing.T) {
-	a, tt := failedApp(t, nil)
+	_, tt := failedApp(t, nil)
 	tap(t, tt, "不存")
 	tt.Frame()
-	if a.state.Unsent() != 0 || tt.HasText("沒有存成") {
-		t.Errorf("texts %q", tt.Texts())
-	}
+	noTexts(t, tt, "沒有存成：晚餐 TWD 80", "有 1 筆沒有存成，請看列表最上面。")
 }
 
 func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
@@ -152,12 +147,10 @@ func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
 }
 
 func TestATransactionWithAnUnknownResultCanBeAbandoned(t *testing.T) {
-	a, tt := failedApp(t, func(o *screen.Outgoing) { o.Unconfirmed = true })
+	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Unconfirmed = true })
 	tap(t, tt, "不再送")
 	tt.Frame()
-	if a.state.Unsent() != 0 {
-		t.Error("還在")
-	}
+	noTexts(t, tt, "不知道有沒有存到：晚餐 TWD 80", "有 1 筆沒有存成，請看列表最上面。")
 }
 
 func TestLoggingOutWaitsForUnsentTransactions(t *testing.T) {

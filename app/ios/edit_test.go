@@ -114,11 +114,11 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 }
 
 func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
-	a, tt := homeShows(t, oneRow(screen.HomeRow{Title: "現金盤點", Detail: "現金", Amount: shown("差額 0")}))
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "現金盤點", Detail: "現金", Amount: shown("差額 0")}))
 	_ = tt.Click("現金盤點")
-	if a.state.Entry != nil {
-		t.Error("現金盤點打開了修改表單")
-	}
+	tt.Frame()
+	noTexts(t, tt, "修改交易")
+	wantTexts(t, tt, "月支出")
 }
 
 func deleting(t *testing.T) (*app, *ui.Tester) {
@@ -131,33 +131,28 @@ func deleting(t *testing.T) (*app, *ui.Tester) {
 }
 
 func TestCancellingTheDeleteKeepsTheTransaction(t *testing.T) {
-	a, tt := deleting(t)
+	_, tt := deleting(t)
 	click(t, tt, "不刪除")
 	tt.Frame()
-	if a.state.Entry == nil || a.state.Unsent() != 0 || tt.HasText("刪除這筆交易？") {
-		t.Errorf("表單 %v、沒有存好的 %d 筆", a.state.Entry, a.state.Unsent())
-	}
+	noTexts(t, tt, "刪除這筆交易？")
+	wantTexts(t, tt, "修改交易")
 }
 
 func TestADeletedTransactionLeavesTheHomeScreenBeforeItIsSent(t *testing.T) {
-	a, tt := deleting(t)
+	_, tt := deleting(t)
 	click(t, tt, "刪除")
 	tt.Frame()
-	if a.state.Entry != nil || a.state.Unsent() != 1 {
-		t.Errorf("表單 %v、沒有存好的 %d 筆", a.state.Entry, a.state.Unsent())
-	}
-	wantTexts(t, tt, "這個月還沒有交易")
+	noTexts(t, tt, "修改交易", "拉麵")
+	wantTexts(t, tt, "月支出", "這個月還沒有交易")
 }
 
 func TestADeleteThatFailedPutsTheTransactionBackAndShowsWhy(t *testing.T) {
-	a, tt := failedApp(t, func(o *screen.Outgoing) { o.Delete = true })
+	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Delete = true })
 	wantTexts(t, tt, "沒有刪除：晚餐 TWD 80", "連不上")
 	noButtons(t, tt, "修改")
 	tap(t, tt, "不刪除")
 	tt.Frame()
-	if a.state.Unsent() != 0 || tt.HasText("沒有刪除：晚餐 TWD 80") {
-		t.Errorf("texts %q", tt.Texts())
-	}
+	noTexts(t, tt, "沒有刪除：晚餐 TWD 80")
 }
 
 func TestADeleteWithAnUnknownResultSaysSo(t *testing.T) {

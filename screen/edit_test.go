@@ -362,7 +362,7 @@ func TestATransactionBeingSentCannotBeOpened(t *testing.T) {
 	if a.Entry != nil {
 		t.Error("送出中的交易打開了修改表單")
 	}
-	sent(a, s, sub, 10, nil)
+	entrySent(a, s, sub, 10, nil)
 	a.OpenTransaction("tx")
 	if a.Entry == nil {
 		t.Error("送出後打不開修改表單")
@@ -371,7 +371,7 @@ func TestATransactionBeingSentCannotBeOpened(t *testing.T) {
 
 func TestATransactionWithAnUnknownResultCannotBeOpened(t *testing.T) {
 	a, s := editing(t, stored(t, "tx", 1, expense(nil)))
-	sent(a, s, save(t, a), 0, unconfirmed(t))
+	entrySent(a, s, save(t, a), 0, unconfirmed(t))
 	a.OpenTransaction("tx")
 	if a.Entry != nil {
 		t.Error("不知道結果的修改還在，卻打開了修改表單")
@@ -443,7 +443,7 @@ func TestADeleteSendsTheVersionThatWasRead(t *testing.T) {
 
 func TestADeleteThatFailedPutsTheTransactionBackAndShowsWhy(t *testing.T) {
 	a, s, sub := deleted(t)
-	sent(a, s, sub, 0, errors.New("連不上"))
+	entrySent(a, s, sub, 0, errors.New("連不上"))
 	wantMoney(t, "午餐", row(t, a, "午餐").Amount, "TWD -180")
 	f := a.Failed()
 	if len(f) != 1 || !f[0].Delete || f[0].Unconfirmed || f[0].Title != "午餐 TWD 180" || f[0].Error != "連不上" {
@@ -457,7 +457,7 @@ func TestADeleteThatFailedPutsTheTransactionBackAndShowsWhy(t *testing.T) {
 
 func TestADeleteWithAnUnknownResultSaysSo(t *testing.T) {
 	a, s, sub := deleted(t)
-	sent(a, s, sub, 0, unconfirmed(t))
+	entrySent(a, s, sub, 0, unconfirmed(t))
 	if f := a.Failed(); len(f) != 1 || !f[0].Delete || !f[0].Unconfirmed || f[0].Title != "午餐 TWD 180" {
 		t.Errorf("不知道有沒有刪除的交易 %+v", f)
 	}
@@ -475,7 +475,7 @@ func TestAConflictShowsAnErrorAndReadsTheMonthAgain(t *testing.T) {
 	for name, open := range conflictable {
 		t.Run(name, func(t *testing.T) {
 			a, s, sub := open(t)
-			sent(a, s, sub, 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
+			entrySent(a, s, sub, 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
 			if !a.Home.NeedsRead() {
 				t.Error("衝突後首頁不重讀")
 			}
@@ -490,7 +490,7 @@ func TestAConflictCanOnlyBeDropped(t *testing.T) {
 	for name, open := range conflictable {
 		t.Run(name, func(t *testing.T) {
 			a, s, sub := open(t)
-			sent(a, s, sub, 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
+			entrySent(a, s, sub, 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
 			if f := a.Failed(); len(f) != 1 || !f[0].Conflict {
 				t.Errorf("衝突 %+v", f)
 			}
@@ -507,9 +507,9 @@ func TestAnUnansweredEditThatWasNeverWrittenHasAKnownResult(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, s := editing(t, stored(t, "tx", 1, expense(nil)))
 			sub := save(t, a)
-			sent(a, s, sub, 0, unconfirmed(t))
+			entrySent(a, s, sub, 0, unconfirmed(t))
 			a.SendAgain(a.Failed()[0])
-			sent(a, s, sub, 0, err)
+			entrySent(a, s, sub, 0, err)
 			if f := a.Failed(); len(f) != 1 || f[0].Unconfirmed || f[0].Delete || f[0].Title != "拉麵 TWD 240" {
 				t.Errorf("沒有存成的修改 %+v", f)
 			}
@@ -520,7 +520,7 @@ func TestAnUnansweredEditThatWasNeverWrittenHasAKnownResult(t *testing.T) {
 func TestAFailedEditCanBeChangedAndStillEditsTheSameTransaction(t *testing.T) {
 	a, s := editing(t, stored(t, "tx", 3, expense(nil)))
 	a.Entry.Note = "車站"
-	sent(a, s, save(t, a), 0, errors.New("連不上"))
+	entrySent(a, s, save(t, a), 0, errors.New("連不上"))
 	a.EditFailed(a.Failed()[0])
 	a.EntrySettingsRead(entrySettings(), nil)
 	if !a.Entry.Editing() || a.Entry.Note != "車站" {
