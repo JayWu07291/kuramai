@@ -73,6 +73,7 @@ func (e *Entry) SecondLabel() string {
 
 func (e *Entry) fit() {
 	e.fitCurrency()
+	e.dropLastAmountOfAnotherCurrency()
 	allowed, ok := e.allowed()
 	switch {
 	case !ok || allowed.Second == nil:

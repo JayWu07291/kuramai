@@ -31,6 +31,8 @@ type Entry struct {
 
 	AskingDelete bool
 
+	Items Page[rules.ItemUsage]
+
 	original      *original
 	settings      rules.Settings
 	last          Preferences
@@ -38,12 +40,16 @@ type Entry struct {
 	prefilledItem string
 	currency      string
 	fx            entryFx
+	today         string
+	itemsFor      string
+	filled        *filledAmount
+	global        map[rules.Kind]LastUse
 }
 
 type Choice struct{ ID, Name string }
 
 func newEntry(today string, last Preferences) *Entry {
-	return &Entry{Kind: rules.KindExpense, Keypad: true, Date: today, last: last, Amount: rules.AmountInput{Currency: rules.HomeCurrency}, currency: rules.HomeCurrency}
+	return &Entry{Kind: rules.KindExpense, Keypad: true, Date: today, today: today, last: last, Amount: rules.AmountInput{Currency: rules.HomeCurrency}, currency: rules.HomeCurrency}
 }
 
 func (e *Entry) use(s rules.Settings) {
@@ -68,10 +74,14 @@ func (e *Entry) fitAccount() {
 }
 
 func (e *Entry) lastUse() LastUse {
+	last := e.last.LastExpense
 	if e.Kind == rules.KindIncome {
-		return e.last.LastIncome
+		last = e.last.LastIncome
 	}
-	return e.last.LastExpense
+	if last.PaymentAccountID == "" {
+		return e.global[e.Kind]
+	}
+	return last
 }
 
 func (e *Entry) fitMethod() {
@@ -95,6 +105,7 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 		return
 	}
 	e.Kind = k
+	e.forgetItems()
 	e.CategoryID, e.SubcategoryID = "", ""
 	e.Item, e.prefilledItem = "", ""
 	e.paymentChosen = e.Editing()
@@ -118,11 +129,17 @@ func (e *Entry) Press(key rules.CalcKey) {
 
 func (e *Entry) ChooseCategory(id string) {
 	if id != e.CategoryID {
-		e.CategoryID, e.SubcategoryID = id, ""
+		e.CategoryID = id
+		e.ChooseSubcategory("")
 	}
 }
 
-func (e *Entry) ChooseSubcategory(id string) { e.SubcategoryID = id }
+func (e *Entry) ChooseSubcategory(id string) {
+	if id != e.SubcategoryID {
+		e.forgetItems()
+	}
+	e.SubcategoryID = id
+}
 
 func (e *Entry) ChooseAccount(id string) {
 	e.AccountID, e.paymentChosen = id, true
@@ -343,6 +360,9 @@ func (a *App) OpenEntry(today string) {
 }
 
 func (a *App) openEntry(e *Entry, failed *Outgoing) {
+	if e.today == "" {
+		e.today = a.today
+	}
 	a.Entry, a.editing = e, failed
 	a.EntrySettings = Page[rules.Settings]{}
 	a.entryFx()
