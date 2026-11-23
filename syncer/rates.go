@@ -27,10 +27,8 @@ const (
 
 var errRateNotFound = errors.New("匯率來源沒有這一天的匯率")
 
-type rateKey struct{ currency, date string }
-
 func (s *Sync) MarketRate(ctx context.Context, currency, date string) (int64, error) {
-	key := rateKey{currency, date}
+	key := rules.RateDay{Currency: currency, Date: date}
 	s.ratesMu.Lock()
 	rate, ok := s.rates[key]
 	s.ratesMu.Unlock()
@@ -133,7 +131,7 @@ func scaledRate(n json.Number) (int64, error) {
 	return rounded.Int64(), nil
 }
 
-func (s *Sync) fetchRates(ctx context.Context, items []rules.MissingItem, rates *rules.Rates) {
+func (s *Sync) fetchRates(ctx context.Context, items []rules.MissingItem, rates *rules.Rates) error {
 	var days []rules.RateDay
 	for _, it := range items {
 		if it.Kind == rules.MissingMarketRate {
@@ -147,6 +145,9 @@ func (s *Sync) fetchRates(ctx context.Context, items []rules.MissingItem, rates 
 		wg.Go(func() { got[i], failed[i] = s.MarketRate(ctx, d.Currency, d.Date) })
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	for i, d := range days {
 		if failed[i] != nil {
 			rates.Unavailable = append(rates.Unavailable, d)
@@ -160,4 +161,5 @@ func (s *Sync) fetchRates(ctx context.Context, items []rules.MissingItem, rates 
 		}
 		rates.Market[d.Currency][d.Date] = got[i]
 	}
+	return nil
 }

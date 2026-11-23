@@ -41,10 +41,10 @@ func (f *fakeRates) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	answer(w, r)
 }
 
-func (f *fakeRates) on(url, tag, code string, answer http.HandlerFunc) {
+func (f *fakeRates) on(source, tag, code string, answer http.HandlerFunc) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answers[fmt.Sprintf("/%s/%s/%s.min.json", url, tag, code)] = answer
+	f.answers[fmt.Sprintf("/%s/%s/%s.min.json", source, tag, code)] = answer
 }
 
 func (f *fakeRates) takeAsked() []string {

@@ -110,7 +110,7 @@ func (e *Entry) Press(key rules.CalcKey) {
 	if e.SecondActive && e.HasSecond() {
 		box = &e.Second
 	}
-	if key == rules.KeyDot && rules.DecimalsOf(box.Currency) == 0 {
+	if key == rules.KeyDot && box.Currency != rules.HomeCurrency && rules.DecimalsOf(box.Currency) == 0 {
 		return
 	}
 	*box = rules.PressAmount(*box, key)

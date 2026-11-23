@@ -68,18 +68,15 @@ func TestASnapshotFailingWithAnythingButNotFoundIsAnError(t *testing.T) {
 	}
 }
 
+func withoutTWD(w http.ResponseWriter, _ *http.Request) {
+	_, _ = w.Write([]byte(`{"date":"2026-11-11","jpy":{"usd":0.0065}}`))
+}
+
 func TestAResponseWithoutTWDIsAnError(t *testing.T) {
 	f := newFakeAPI(t)
-	f.rates.on("first", "2026-11-11", "jpy", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"date":"2026-11-11","jpy":{"usd":0.0065}}`))
-	})
-	f.rates.on("second", "2026-11-11", "jpy", twd("jpy", "0.2134"))
-	if got, err := marketRate(t, f, "2026-11-11"); err != nil || got != 21340000 {
-		t.Errorf("第 1 個網址沒有 twd 時，沒有改問第 2 個：匯率 %d，錯誤 %v", got, err)
-	}
-	f.rates.on("second", "2026-11-11", "jpy", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"date":"2026-11-11","jpy":{}}`))
-	})
+	f.rates.on("first", "2026-11-11", "jpy", withoutTWD)
+	f.rates.on("second", "2026-11-11", "jpy", withoutTWD)
+	f.rates.on("first", "latest", "jpy", twd("jpy", "0.2134"))
 	if got, err := marketRate(t, f, "2026-11-11"); err == nil {
 		t.Errorf("沒有 twd 時給了匯率 %d", got)
 	}

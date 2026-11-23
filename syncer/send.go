@@ -206,7 +206,9 @@ func (s *Sync) assemble(ctx context.Context, l rules.Ledger, changes []rules.Cha
 
 func (s *Sync) fill(ctx context.Context, l rules.Ledger, items []rules.MissingItem, rates *rules.Rates) (rules.Ledger, error) {
 	var ids []string
-	s.fetchRates(ctx, items, rates)
+	if err := s.fetchRates(ctx, items, rates); err != nil {
+		return l, err
+	}
 	for _, it := range items {
 		var r Read
 		var err error

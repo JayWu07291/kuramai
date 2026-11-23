@@ -12,8 +12,6 @@ var currencyNames = map[string]string{
 	"CNY": "人民幣", "HKD": "港幣", "GBP": "英鎊", "THB": "泰銖", "SGD": "新加坡幣",
 }
 
-type rateDay struct{ currency, date string }
-
 type rateResult struct {
 	rate   int64
 	failed bool
@@ -22,7 +20,7 @@ type rateResult struct {
 type entryFx struct {
 	pools  map[string]rules.FxPool
 	online bool
-	rates  map[rateDay]rateResult
+	rates  map[rules.RateDay]rateResult
 }
 
 const (
@@ -44,7 +42,7 @@ func (e *Entry) Currencies() []Choice {
 	}
 	out := make([]Choice, len(rules.Currencies))
 	for i, c := range rules.Currencies {
-		out[i] = Choice{c, c + " " + currencyNames[c]}
+		out[i] = Choice{c, strings.TrimSpace(c + " " + currencyNames[c])}
 	}
 	return out
 }
@@ -221,7 +219,9 @@ func estimate(orig, rate int64) int64 {
 	return n.Quo(n, den).Int64()
 }
 
-func (e *Entry) rateDay() rateDay { return rateDay{e.Amount.Currency, e.Date} }
+func (e *Entry) rateDay() rules.RateDay {
+	return rules.RateDay{Currency: e.Amount.Currency, Date: e.Date}
+}
 
 func (e *Entry) needsRate() bool {
 	switch e.conversion() {
@@ -257,6 +257,7 @@ func (e *Entry) ExchangeRate() string {
 		foreign, home, code = to, from, e.Second.Currency
 	}
 	n := new(big.Int).Mul(big.NewInt(home), big.NewInt(100*rules.RateScale))
+	n.Add(n, big.NewInt(foreign/2))
 	rate := n.Quo(n, big.NewInt(foreign)).Int64()
 	return "1 " + code + " = " + formatRate(rate) + " " + rules.HomeCurrency
 }
@@ -292,7 +293,7 @@ func (a *App) EntryRateRead(currency, date string, rate int64, err error) {
 		return
 	}
 	if a.Entry.fx.rates == nil {
-		a.Entry.fx.rates = map[rateDay]rateResult{}
+		a.Entry.fx.rates = map[rules.RateDay]rateResult{}
 	}
-	a.Entry.fx.rates[rateDay{currency, date}] = rateResult{rate: rate, failed: err != nil}
+	a.Entry.fx.rates[rules.RateDay{Currency: currency, Date: date}] = rateResult{rate: rate, failed: err != nil}
 }
