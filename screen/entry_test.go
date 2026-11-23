@@ -400,6 +400,7 @@ func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
 
 func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
+	a.Entry.ChooseSubcategory("")
 	a.Entry.Press("9")
 	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Error != "支出必須記在一個支出子類別上" {
 		t.Errorf("儲存 %v：%q", ok, a.Entry.Error)

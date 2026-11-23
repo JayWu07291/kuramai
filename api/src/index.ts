@@ -6,9 +6,10 @@ import { writeCommit } from "./commit";
 import type { Bindings } from "./env";
 import { readExport } from "./export";
 import { ApiError, validationError } from "./errors";
-import { parseItemUsageQuery, readItemUsage } from "./item-usage";
+import { parseItemUsageQuery, parseSince, readItemUsage } from "./item-usage";
 import { readMonthlySummary } from "./monthly-summary";
 import { listBalances, listCategories, listMerchants, listPaymentAccounts, listTags } from "./settings";
+import { readSubcategoryUses } from "./subcategory-uses";
 import {
   listAccountTransactions,
   listEstimateTransactions,
@@ -39,6 +40,7 @@ const app = new Hono<{ Bindings: Bindings }>()
     const { subcategory, since } = parseItemUsageQuery(c.req.query("subcategory"), c.req.query("since"));
     return c.json(await readItemUsage(c.env.DB, subcategory, since));
   })
+  .get("/subcategory-uses", async (c) => c.json(await readSubcategoryUses(c.env.DB, parseSince(c.req.query("since")))))
   .get("/balances", async (c) => c.json(await listBalances(c.env.DB)))
   .get("/export", async (c) => c.json(await readExport(c.env.DB)))
   .post(

@@ -119,6 +119,7 @@ func (a *App) SendAgain(o *Outgoing) syncer.Submission {
 
 func (a *App) EditFailed(o *Outgoing) {
 	e := o.entry
+	e.subcategoryChosen = true
 	a.openEntry(&e, o)
 }
 
