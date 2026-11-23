@@ -47,12 +47,15 @@ type App struct {
 	editing  *Outgoing
 
 	thisMonth string
+	today     string
 	online    bool
+
+	itemPreferences map[string]rules.SaveItemPreference
 }
 
 func New(loggedIn, online bool, today string, p Preferences) App {
 	month := MonthOf(today)
-	a := App{Phase: PhaseLogin, Month: month, thisMonth: month, Preferences: p, online: online}
+	a := App{Phase: PhaseLogin, Month: month, thisMonth: month, today: today, Preferences: p, online: online}
 	if loggedIn {
 		a.Phase = PhaseReady
 	}
@@ -86,7 +89,7 @@ func (a *App) restart(phase Phase) {
 	if a.Phase == PhaseRelogin {
 		entry, editing, outgoing = a.Entry, a.editing, a.outgoing
 	}
-	*a = App{Entry: entry, editing: editing, outgoing: outgoing, homeLoads: a.homeLoads, accountsLoads: a.accountsLoads, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, Preferences: a.Preferences, online: a.online}
+	*a = App{Entry: entry, editing: editing, outgoing: outgoing, homeLoads: a.homeLoads, accountsLoads: a.accountsLoads, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, today: a.today, Preferences: a.Preferences, online: a.online}
 }
 
 func (a *App) authDone(err error) bool {
