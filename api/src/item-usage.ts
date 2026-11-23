@@ -39,8 +39,7 @@ WHERE u.recency = 1
 UNION ALL
 SELECT p.item, NULL, 0, NULL, NULL, NULL, NULL, NULL, p.hidden
 FROM item_preferences p
-WHERE p.subcategory_id = ?1 AND p.item NOT IN (SELECT item FROM used)
-ORDER BY 1`;
+WHERE p.subcategory_id = ?1 AND p.item NOT IN (SELECT item FROM used)`;
 
 const LAST_PAYMENT = `
 SELECT json_extract(t.input, '$.paymentAccountId') AS payment_account_id, json_extract(t.input, '$.paymentMethod') AS payment_method

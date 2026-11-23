@@ -78,8 +78,11 @@ func (e *Entry) lastUse() LastUse {
 	if e.Kind == rules.KindIncome {
 		last = e.last.LastIncome
 	}
-	if last.PaymentAccountID == "" {
-		return e.global[e.Kind]
+	if slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == last.PaymentAccountID }) {
+		return last
+	}
+	if global, ok := e.global[e.Kind]; ok {
+		return global
 	}
 	return last
 }

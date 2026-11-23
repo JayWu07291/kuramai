@@ -116,7 +116,8 @@ type Usage = {
 const usage = async (subcategory: string, since: string) => {
   const res = await api(`/item-usage?subcategory=${subcategory}&since=${since}`);
   expect(res.status).toBe(200);
-  return (await res.json()) as Usage;
+  const body = (await res.json()) as Usage;
+  return { ...body, items: [...body.items].sort((a, b) => (a.item < b.item ? -1 : 1)) };
 };
 
 const itemOf = async (item: string, since = "2026-01-01", subcategory = "lunch") =>
