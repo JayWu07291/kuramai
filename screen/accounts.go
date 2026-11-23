@@ -3,6 +3,7 @@ package screen
 import (
 	"cmp"
 	"fmt"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ type AccountRow struct {
 	ID, Name string
 	Balance  string
 	Orig     string
+	FxCost   string
 }
 
 type Accounts struct {
@@ -33,16 +35,12 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 	var out Accounts
 	for _, a := range accounts {
 		row := AccountRow{ID: a.ID, Name: a.Name, Balance: Unknown}
-		b, read := byID[a.ID]
-		if read {
+		b, found := byID[a.ID]
+		if found {
 			row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
 		}
-		if read && a.Currency != rules.HomeCurrency {
-			var orig int64
-			if b.OrigAmount != nil {
-				orig = *b.OrigAmount
-			}
-			row.Orig = FormatAmount(orig, a.Currency)
+		if found && a.Currency != rules.HomeCurrency {
+			foreignRow(&row, a.Currency, b, read.FxPools)
 		}
 		if a.Archived {
 			out.Archived = append(out.Archived, row)
@@ -90,4 +88,48 @@ func groupThousands(digits string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+func foreignRow(row *AccountRow, currency string, b syncer.AccountBalance, pools map[string]rules.FxPool) {
+	var orig int64
+	if b.OrigAmount != nil {
+		orig = *b.OrigAmount
+	}
+	row.Orig = FormatAmount(orig, currency)
+	pool, calculated := pools[currency]
+	switch {
+	case !calculated:
+		row.Balance = Unknown
+	case pool.Balance > 0:
+		row.Balance = FormatAmount(mulDivRound(orig, pool.Cost, pool.Balance), rules.HomeCurrency)
+		row.FxCost = "換匯成本 " + formatRate(mulDivRound(pool.Cost, 100*rateScale, pool.Balance))
+	case orig == 0:
+		row.Balance = FormatAmount(0, rules.HomeCurrency)
+		row.FxCost = "還沒換匯"
+	default:
+		row.FxCost = "沒有換匯成本"
+	}
+}
+
+const rateDecimals = 4
+
+const rateScale = 10000
+
+func formatRate(scaled int64) string {
+	s := fmt.Sprintf("%d.%0*d", scaled/rateScale, rateDecimals, scaled%rateScale)
+	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
+}
+
+func mulDivRound(a, b, c int64) int64 {
+	n := new(big.Int).Mul(big.NewInt(a), big.NewInt(b))
+	d := big.NewInt(c)
+	q, r := new(big.Int).QuoRem(n, d, new(big.Int))
+	if new(big.Int).Abs(new(big.Int).Lsh(r, 1)).Cmp(new(big.Int).Abs(d)) >= 0 {
+		if n.Sign()*d.Sign() < 0 {
+			q.Sub(q, big.NewInt(1))
+		} else {
+			q.Add(q, big.NewInt(1))
+		}
+	}
+	return q.Int64()
 }
