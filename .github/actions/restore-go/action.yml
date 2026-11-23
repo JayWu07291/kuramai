@@ -2,6 +2,7 @@ name: 讀 Go 的 cache 並安裝 Go
 description: >-
   從 cache 讀 Go 本身（runner 的 tool cache）和 Go 的 build、module cache，再執行 actions/setup-go。
   只讀不存：存 cache 的步驟在 go job，只在 push 到 main 時執行。
+  self-hosted runner 不讀 cache：本地磁碟本來就留著，而且 ts 和 go 同時解壓到同一個 HOME 會衝突。
 outputs:
   toolchain-path:
     description: Go 本身在 tool cache 中的目錄。
@@ -40,6 +41,7 @@ runs:
         } >> "$GITHUB_OUTPUT"
     - name: 讀 Go 本身的 cache
       id: toolchain
+      if: runner.environment == 'github-hosted'
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.paths.outputs.toolchain }}
@@ -50,6 +52,7 @@ runs:
         cache: false
     - name: 讀 Go 的 build、module cache
       id: build
+      if: runner.environment == 'github-hosted'
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.paths.outputs.build }}
