@@ -58,7 +58,7 @@ func (f *fakeRates) takeAsked() []string {
 func twd(code, rate string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"date":"2026-11-11","%s":{"twd":%s,"usd":0.0065}}`, code, rate)
+		_, _ = fmt.Fprintf(w, `{"date":"2026-11-11","%s":{"twd":%s,"usd":0.0065}}`, code, rate)
 	}
 }
 
