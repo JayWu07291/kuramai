@@ -76,20 +76,15 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 
 Work lands on `main` only through a PR; a ruleset blocks direct pushes and requires the `check` and `closes-issue` checks.
 
-CI (`.github/workflows/ci.yml`) has 3 jobs (#272, #275). GitHub bills each job rounded up to a whole minute, so a short job of its own costs a full minute; #275 removed the old `changes` job for that reason.
+CI (`.github/workflows/ci.yml`) has 3 jobs, all on the self-hosted runners below.
 
 - `ts` runs `pnpm install` and `pnpm check ts`: `tsc`, `comments`, Vitest. It needs Go: `api/vitest.config.ts` runs `go run ./cmd/seed`.
-- `go` runs `node scripts/check.ts go`: the `gofmt` check, `golangci-lint`, `go vet`, `go test`, `GOOS=windows go build`. No `pnpm install`.
+- `go` runs `node scripts/check.ts go`: the `gofmt` check, `golangci-lint`, `go vet`, `go test`, `GOOS=windows go build`. No `pnpm install`. Without `GOLANGCI_LINT` set, `scripts/check.ts` runs golangci-lint with `go tool -modfile=tools/go.mod`; the runner's Go build cache keeps the compiled binary, so only the first run after the weekly reset builds it.
 - `check`, the check the ruleset requires, passes only when `ts` and `go` both pass.
 
-Shared steps live in composite actions under `.github/actions/`:
+`code-changed` (`.github/actions/code-changed`) decides whether code changed. It runs right after checkout (`fetch-depth: 2`) in `ts` and `go`. On a PR it diffs the merge commit against its first parent; when every changed file is a doc (`*.md` or under `docs/`), every later step is skipped and the job still passes (#170, #155). A push to `main` always runs every step. New code needs no change to that rule; a new step in `ts` or `go` needs the same `if: steps.changes.outputs.code == 'true'`.
 
-- `code-changed` decides whether code changed. It runs right after checkout (`fetch-depth: 2`) in `ts` and `go`. On a PR it diffs the merge commit against its first parent; when every changed file is a doc (`*.md` or under `docs/`), every later step is skipped and the job still passes (#170, #155). A push to `main` always runs every step. New code needs no change to that rule; a new step in `ts` or `go` needs the same `if: steps.changes.outputs.code == 'true'`.
-- `restore-go` restores Go itself (`$RUNNER_TOOL_CACHE/go/<version>`, keyed by the `go` line in `go.mod`, which must hold a full version such as `1.27.3`), runs `actions/setup-go`, then restores the Go build and module cache. On a hit, `actions/setup-go` logs "Found in cache" and downloads nothing; without the cache it downloads Go and spends about 15 seconds copying it into the tool cache.
-
-Vitest runs with `VITEST_MAX_WORKERS=4` in CI only. A GitHub-hosted runner has 2 vCPUs (`nproc`), so Vitest's default is 1 worker; the `api` and `worker` test files spend most of their time starting workerd, so more workers than CPUs still help. Measured Durations (#275): 1 → 66 s, 2 → 58 s, 3 → 49 s, 4 → 39–40 s, 6 → 43 s, 8 → 53 s, measured as parallel matrix jobs; a single `ts` job with 4 workers takes 54–56 s. Local `pnpm check` keeps Vitest's default.
-
-`ts` and `go` run in parallel. The step lists live in `scripts/check.ts`; `pnpm check` with no argument runs both groups in order. CI also runs on every push to `main`, and only that run saves caches: the Go build cache and the golangci-lint cache keyed by commit, and Go itself once per version (only `go` saves them). A PR's cache scope cannot read another PR's cache, only `main`'s, so a PR restores the newest `main` cache and never saves its own.
+`ts` and `go` run in parallel, one per runner. The step lists live in `scripts/check.ts`; `pnpm check` with no argument runs both groups in order. CI uses no GitHub cache (`actions/cache`, `setup-node`'s `cache`, `setup-go`'s `cache`): each runner keeps its caches on local disk. Restoring a GitHub cache over them would extract into the read-only `~/go/pkg/mod`.
 
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `/pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.
@@ -98,12 +93,16 @@ Vitest runs with `VITEST_MAX_WORKERS=4` in CI only. A GitHub-hosted runner has 2
 
 ### Self-hosted runner
 
-Since #288, `ci.yml` and `pr-body.yml` run on `runs-on: [self-hosted, kuramai-wsl]`, so they use no GitHub Actions minutes. `ios.yml` stays on `macos-latest`. The billing, cache and Vitest notes above describe GitHub-hosted runners; they apply again if `runs-on` goes back to `ubuntu-latest`.
+Since #288, `ci.yml` and `pr-body.yml` run on `runs-on: [self-hosted, kuramai-wsl]`, so they use no GitHub Actions minutes. `ios.yml` stays on `macos-latest`. Before #288, CI ran on 2-vCPU GitHub runners with GitHub caches and `VITEST_MAX_WORKERS=4` (#272, #275); moving back means restoring that setup from git history, not only changing `runs-on`.
 
 - **Where**: the WSL distro `RunnerDistro` (Ubuntu 24.04, 20 cores, 15 GB) on the user's Windows PC. It holds 2 runners, `wsl-runner-1` in `~/actions-runner` and `wsl-runner-2` in `~/actions-runner-2`, both systemd services (`actions.runner.JayWu07291-kuramai.wsl-runner-*`) running as user `gh-runner`. The Windows scheduled task `WSLRunnerKeepAlive` starts the distro at boot and keeps it running; without an attached `wsl.exe` process, WSL stops the distro and the runners with it.
 - **Offline**: when the PC is off or the distro is stopped, jobs queue and never fall back to GitHub. Check with `gh api repos/JayWu07291/kuramai/actions/runners --jq '.runners[]|"\(.name) \(.status)"'`; start the distro with the scheduled task (`Start-ScheduledTask WSLRunnerKeepAlive`). Changing the distro or the task is outside the repo: ask the user first.
-- **One home per runner**: each runner's `.env` sets `HOME=<runner dir>/home` and `TMPDIR=<runner dir>/tmp`, so jobs on the 2 runners share no files. Two `go` jobs from different refs run at once; with a shared `/tmp`, the second golangci-lint fails with `parallel golangci-lint is running` (its lock file is `$TMPDIR/golangci-lint.lock`). `pnpm/action-setup` installs into `~/setup-pnpm`. A new runner needs the same 2 lines, then `systemctl restart` of its service.
-- **No GitHub cache**: every `actions/cache` step and `setup-node`'s `cache` run only when `runner.environment == 'github-hosted'`. Each runner's home keeps Go's build and module caches, the pnpm store and the golangci-lint cache between runs. Restoring a cache over them would extract into the read-only `~/go/pkg/mod`.
+- **Setup files**: `.github/runner/` holds what runs in the distro. `install.sh` (as root) installs the cleanup script, the job hook and the timer, caps journald at 200 MB, and writes each runner's `.env`. The distro has automount off, so pipe the folder in: `tar -C .github/runner -cf - . | wsl.exe -d RunnerDistro -u root -- bash -c 'rm -rf /root/runner-setup && mkdir /root/runner-setup && tar -xf - -C /root/runner-setup && bash /root/runner-setup/install.sh'`. Run it again after editing any file there.
+- **One home per runner**: each runner's `.env` sets `HOME=<runner dir>/home` and `TMPDIR=<runner dir>/tmp`, so jobs on the 2 runners share no files. Two `go` jobs from different refs run at once; with a shared `/tmp`, the second golangci-lint fails with `parallel golangci-lint is running` (its lock file is `$TMPDIR/golangci-lint.lock`).
+- **Cleanup**: nothing on the runner grows for more than a week.
+  - After each job, `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` runs `job-completed.sh`, which empties the runner's `TMPDIR` (Vitest leaves `miniflare-assets-*` there).
+  - Every Sunday 04:00, `gh-runner-cleanup.timer` runs `cleanup.sh`. It waits up to 30 minutes for both runners to be idle, stops them, deletes `_work/_tool`, everything in each `home` and `tmp`, and `_diag` logs older than 7 days, then starts them again. The first CI after it downloads Node, pnpm and Go again and rebuilds golangci-lint.
+  - What stays: the runner itself and the `_work/kuramai` checkout, about 1.4 GB and 0.7 GB; the checkout is reused, not added to.
 - **Labels**: `.github/actionlint.yaml` lists `kuramai-wsl`; add any new runner label there too.
 - **Packages** the runner needs beyond the runner itself: `git`, `curl`, `jq`, `build-essential`, `unzip`, `zstd`. Node and Go come from their `setup-*` actions into each runner's `_work/_tool`; pnpm comes from `pnpm/action-setup` into `~/setup-pnpm`.
 
