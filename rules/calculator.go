@@ -61,7 +61,7 @@ func Press(expr string, key CalcKey) string {
 	case key == KeyBack:
 		return strings.TrimSuffix(expr, lastRune(expr))
 	case isOperator(k):
-		if expr == "" {
+		if DropTrailingOperator(expr) == "" {
 			return expr
 		}
 		return DropTrailingOperator(expr) + k
@@ -88,6 +88,18 @@ func Press(expr string, key CalcKey) string {
 }
 
 var tokenPattern = regexp.MustCompile(`\d+(?:\.\d*)?|[+−×÷]`)
+
+func wellFormed(expr string, tokens []string) bool {
+	if strings.Join(tokens, "") != expr {
+		return false
+	}
+	for i, tok := range tokens {
+		if isOperator(tok) != (i%2 == 1) {
+			return false
+		}
+	}
+	return true
+}
 
 func evaluate(tokens []string) (value *big.Rat, ok bool) {
 	num := func(s string) *big.Rat {
@@ -124,6 +136,8 @@ func evaluate(tokens []string) (value *big.Rat, ok bool) {
 	return value, true
 }
 
+const problemNotAboveZero = "金額要大於 0"
+
 type Settled struct {
 	Amount    int64
 	HasAmount bool
@@ -142,8 +156,11 @@ func pow10(n int) *big.Int {
 }
 
 func Settle(expr, currency string) Settled {
+	if strings.HasPrefix(expr, string(KeyMinus)) {
+		expr = "0" + expr
+	}
 	tokens := tokenPattern.FindAllString(expr, -1)
-	if len(tokens) == 0 || isOperator(tokens[len(tokens)-1]) {
+	if len(tokens) == 0 || !wellFormed(expr, tokens) || isOperator(tokens[len(tokens)-1]) {
 		return Settled{}
 	}
 	value, ok := evaluate(tokens)
@@ -159,7 +176,7 @@ func Settle(expr, currency string) Settled {
 	}
 	s := Settled{Amount: rounded.Int64(), HasAmount: true}
 	if s.Amount <= 0 {
-		s.Problem = "金額要大於 0"
+		s.Problem = problemNotAboveZero
 	}
 	return s
 }
@@ -168,6 +185,7 @@ type AmountInput struct {
 	Currency string
 	Expr     string
 	Last     *int64
+	Negative bool
 }
 
 func (in AmountInput) lastExpr() string {
@@ -176,24 +194,32 @@ func (in AmountInput) lastExpr() string {
 	if strings.Contains(s, ".") {
 		s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 	}
-	return s
+	return strings.Replace(s, "-", string(KeyMinus), 1)
 }
 
 func PressAmount(in AmountInput, key CalcKey) AmountInput {
-	if in.Last != nil && in.Expr == "" {
-		if key == KeyClear || key == KeyBack {
-			return AmountInput{Currency: in.Currency}
-		}
-		if isOperator(string(key)) {
-			return AmountInput{Currency: in.Currency, Expr: Press(in.lastExpr(), key)}
-		}
+	out := AmountInput{Currency: in.Currency, Negative: in.Negative}
+	untouched := in.Last != nil && in.Expr == ""
+	switch {
+	case untouched && (key == KeyClear || key == KeyBack):
+	case untouched && isOperator(string(key)):
+		out.Expr = Press(in.lastExpr(), key)
+	case in.Negative && in.Expr == "" && key == KeyMinus:
+		out.Expr = string(KeyMinus)
+	default:
+		out.Expr = Press(in.Expr, key)
 	}
-	return AmountInput{Currency: in.Currency, Expr: Press(in.Expr, key)}
+	return out
 }
 
 func (in AmountInput) Settle() Settled {
-	if in.Expr == "" && in.Last != nil {
-		return Settle(in.lastExpr(), in.Currency)
+	expr := in.Expr
+	if expr == "" && in.Last != nil {
+		expr = in.lastExpr()
 	}
-	return Settle(in.Expr, in.Currency)
+	s := Settle(expr, in.Currency)
+	if in.Negative && s.HasAmount && s.Problem == problemNotAboveZero {
+		s.Problem = ""
+	}
+	return s
 }

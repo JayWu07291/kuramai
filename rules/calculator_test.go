@@ -215,3 +215,53 @@ func TestSettleTooLargeCannotBeSubmitted(t *testing.T) {
 		t.Errorf("得到 %+v，要「金額太大」、沒有金額", got)
 	}
 }
+
+func pressAll(in rules.AmountInput, keys ...rules.CalcKey) rules.AmountInput {
+	for _, k := range keys {
+		in = rules.PressAmount(in, k)
+	}
+	return in
+}
+
+func TestAFieldThatAllowsNegativeStartsWithAMinus(t *testing.T) {
+	in := pressAll(rules.AmountInput{Currency: "TWD", Negative: true}, "−")
+	if in.Expr != "−" {
+		t.Fatalf("得到 %q，要 −", in.Expr)
+	}
+	in = pressAll(in, "+", "5", "0", "0", "+", "2", "0", "0")
+	if in.Expr != "−500+200" {
+		t.Fatalf("得到 %q，要 −500+200", in.Expr)
+	}
+	assertSettled(t, in.Settle(), amount(-300))
+}
+
+func TestAFieldThatAllowsNegativeAcceptsZero(t *testing.T) {
+	assertSettled(t, rules.AmountInput{Currency: "TWD", Negative: true, Expr: "0"}.Settle(), amount(0))
+}
+
+func TestAFieldWithoutNegativeIgnoresALeadingMinus(t *testing.T) {
+	if got := pressAll(rules.AmountInput{Currency: "TWD"}, "−", "5"); got.Expr != "5" {
+		t.Errorf("得到 %q，要 5", got.Expr)
+	}
+}
+
+func TestANegativeLastAmountContinuesWithTheMinusKey(t *testing.T) {
+	got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Negative: true, Last: last(-500)}, "+")
+	if got.Expr != "−500+" {
+		t.Errorf("得到 %q，要 −500+", got.Expr)
+	}
+}
+
+func TestSettleDoesNotPanicOnAMalformedExpression(t *testing.T) {
+	for _, expr := range []string{"+5", "×5", "−", "5.5.5", "1-2", "5 5"} {
+		t.Run(expr, func(t *testing.T) {
+			if got := rules.Settle(expr, "TWD"); got.HasAmount {
+				t.Errorf("得到 %+v，要沒有金額", got)
+			}
+		})
+	}
+}
+
+func TestSettleALeadingMinusIsANegativeNumber(t *testing.T) {
+	assertSettled(t, rules.Settle("−5×3", "TWD"), rules.Settled{Amount: -15, HasAmount: true, Problem: "金額要大於 0"})
+}
