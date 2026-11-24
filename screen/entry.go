@@ -48,6 +48,8 @@ type Entry struct {
 	uses              rules.SubcategoryUses
 	usesShown         bool
 	subcategoryChosen bool
+
+	shortcut *shortcut
 }
 
 type Choice struct{ ID, Name string }
@@ -72,6 +74,9 @@ func (e *Entry) fitAccount() {
 		if accounts := e.accounts(); len(accounts) > 0 && !e.paymentChosen {
 			e.AccountID = accounts[0].ID
 		}
+	}
+	if !e.paymentChosen {
+		e.useShortcut()
 	}
 	e.fitMethod()
 	e.fit()
