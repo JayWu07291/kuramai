@@ -148,7 +148,7 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 		o.state, o.Error = outgoingQueued, ""
 	default:
 		o.state, o.Error, o.Conflict = outgoingFailed, errorText(err), errors.As(err, &conflict)
-		o.Unconfirmed = false
+		o.Unconfirmed, o.theirs = false, rules.StoredTransaction{}
 		if o.Conflict {
 			o.theirs = conflict.Theirs
 			a.Home.reopen()
