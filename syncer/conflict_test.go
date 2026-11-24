@@ -78,7 +78,7 @@ func TestKeepingMineSendsTheItemOnTheirVersion(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, s, q, dir := conflicted(t, c)
-			if err := q.KeepMine(dinnerID); err != nil {
+			if _, _, err := q.KeepMine(dinnerID); err != nil {
 				t.Fatal(err)
 			}
 			if it := openQueue(t, dir).Items(); len(it) != 1 || seenOf(it[0].Change) != 1 {
@@ -110,7 +110,7 @@ func seenOf(c rules.Change) int {
 func TestKeepingMineOfAnEditOfADeletedTargetAddsItAgain(t *testing.T) {
 	mine := cashExpense("2026-11-11", 200)
 	f, s, q, _ := conflicted(t, rules.EditTransaction{TxID: lunchID, Entry: mine, SeenVersion: 1})
-	if err := q.KeepMine(lunchID); err != nil {
+	if _, _, err := q.KeepMine(lunchID); err != nil {
 		t.Fatal(err)
 	}
 	items := q.Items()
@@ -125,7 +125,7 @@ func TestKeepingMineOfAnEditOfADeletedTargetAddsItAgain(t *testing.T) {
 
 func TestKeepingMineOfADeleteOfADeletedTargetRemovesTheItem(t *testing.T) {
 	f, s, q, _ := conflicted(t, rules.DeleteTransaction{TxID: lunchID, SeenVersion: 1})
-	if err := q.KeepMine(lunchID); err != nil {
+	if _, _, err := q.KeepMine(lunchID); err != nil {
 		t.Fatal(err)
 	}
 	if err := sendQueue(t, s, q); err != nil || q.Len() != 0 || len(f.takeCommits()) != 0 {
@@ -149,7 +149,7 @@ func TestKeepingTheirsRemovesTheItem(t *testing.T) {
 func TestOnlyAConflictCanBeKept(t *testing.T) {
 	q := openQueue(t, t.TempDir())
 	put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 1})
-	if q.KeepMine(dinnerID) == nil || q.KeepTheirs(dinnerID) == nil || q.Len() != 1 {
+	if _, _, err := q.KeepMine(dinnerID); err == nil || q.KeepTheirs(dinnerID) == nil || q.Len() != 1 {
 		t.Errorf("不是衝突的項目也能選，佇列 %+v", q.Items())
 	}
 }
