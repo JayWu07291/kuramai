@@ -120,7 +120,7 @@ func TestTheRateSuppliedForACascadeIsWrittenIntoItsInput(t *testing.T) {
 		t.Fatal("送出沒有連帶交易 pay 的交易列")
 	}
 	if got := inputRate(t, *row); got == nil || *got != 0.2134 {
-		t.Errorf("連帶交易的輸入裡的市場匯率是 %v，要 21340000", got)
+		t.Errorf("連帶交易的輸入裡的市場匯率是 %v，要 0.2134", got)
 	}
 	if got := homeOf(t, l, "pay"); got != 213_400 {
 		t.Errorf("付款的台幣金額是 %d，要 213400", got)
