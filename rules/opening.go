@@ -32,13 +32,13 @@ func buildOpening(e OpeningBalance, u usable) (built, error) {
 		return built{}, inputError(CodeInvalidAmount, "台幣帳戶的期初餘額沒有原幣金額")
 	}
 	if e.OrigAmount < 0 {
-		return built{}, inputError(CodeInvalidAmount, "外幣帳戶的期初原幣金額不能是負的")
+		return built{}, negativeForeign("外幣帳戶的期初原幣金額")
 	}
 	if foreign && e.OrigAmount == 0 && e.Amount != 0 {
 		return built{}, inputError(CodeInvalidAmount, "外幣帳戶的期初餘額要同時給原幣金額和台幣成本")
 	}
 	if foreign && e.Amount < 0 && u.state == nil {
-		return built{}, inputError(CodeInvalidAmount, "外幣帳戶的期初台幣成本不能是負的")
+		return built{}, negativeForeign("外幣帳戶的期初台幣成本")
 	}
 	p := PostingRow{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount}
 	if foreign {

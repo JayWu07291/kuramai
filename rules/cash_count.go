@@ -21,15 +21,15 @@ func buildCashCount(e CashCount, u usable) (built, error) {
 	if _, err := time.Parse(time.DateOnly, e.Date); err != nil {
 		return built{}, inputError(CodeInvalidDate, "盤點日必須是 YYYY-MM-DD 格式的日期")
 	}
-	if e.ActualAmount < 0 {
-		return built{}, inputError(CodeInvalidAmount, "實際金額不能是負的")
-	}
 	account, ok := find(u.PaymentAccounts, func(a PaymentAccount) bool { return a.ID == e.PaymentAccountID })
 	if !ok {
 		return built{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個現金帳戶")
 	}
 	if !account.IsCash {
 		return built{}, inputError(CodeNotCashAccount, "只有現金帳戶能做現金盤點")
+	}
+	if account.Currency != HomeCurrency && e.ActualAmount < 0 {
+		return built{}, negativeForeign("外幣現金盤點的實際金額")
 	}
 	if u.state == nil {
 		if account.Archived {

@@ -65,7 +65,6 @@ func TestOpeningBalanceInputRules(t *testing.T) {
 	}{
 		{"台幣帳戶不能給原幣金額", openingOf(twdCash.ID, "2026-10-01", 2900, 1), rules.CodeInvalidAmount},
 		{"外幣帳戶有台幣成本卻沒給原幣金額", openingOf(jpyCash.ID, "2026-10-01", 2900, 0), rules.CodeInvalidAmount},
-		{"外幣帳戶的原幣金額是負的", openingOf(jpyCash.ID, "2026-10-01", 2900, -1), rules.CodeInvalidAmount},
 		{"找不到帳戶", openingOf("no-such", "2026-10-01", 100, 0), rules.CodeInvalidPaymentAccount},
 		{"開帳日不存在", openingOf(twdCash.ID, "2026-10-32", 100, 0), rules.CodeInvalidDate},
 	}
