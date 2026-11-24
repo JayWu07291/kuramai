@@ -16,6 +16,7 @@ const text = column<string>(isString);
 const nonEmpty = column<string>(isNonEmpty);
 const date = column<string>(isDate);
 const integer = column<number>(isInteger);
+const rate = column<number>((v) => typeof v === "number" && Number.isFinite(v) && v >= 0);
 const boolean: Column<boolean> = { check: isBoolean, toDb: (b) => (b ? 1 : 0), fromDb: (v) => v === 1 };
 
 type JsonObject = Record<string, unknown>;
@@ -159,7 +160,7 @@ export const POSTINGS = table({
     amount: integer,
     orig_currency: nullable(nonEmpty),
     orig_amount: nullable(integer),
-    fx_rate: nullable(integer),
+    fx_rate: nullable(rate),
     is_estimate: boolean,
   },
   rowId: "id",
