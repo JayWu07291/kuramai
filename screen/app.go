@@ -34,10 +34,17 @@ type App struct {
 	Entry         *Entry
 	EntrySettings Page[rules.Settings]
 
-	AccountForm    *AccountForm
-	OpeningForm    *OpeningForm
-	CashCount      *CashCountForm
-	accountSending *sendingChange
+	AccountForm   *AccountForm
+	OpeningForm   *OpeningForm
+	CashCount     *CashCountForm
+	changeSending *sendingChange
+
+	Categories      Page[Categories]
+	CategoryForm    *CategoryForm
+	SubcategoryForm *SubcategoryForm
+	TagForm         *NameForm
+	MerchantForm    *NameForm
+	settingsBase    rules.Settings
 
 	Preferences      Preferences
 	PreferencesError string
@@ -125,6 +132,7 @@ func (a *App) Reopen(today string) {
 	}
 	a.thisMonth = month
 	a.EntrySettings.reopen()
+	a.Categories.reopen()
 	a.Open(a.Tab)
 }
 
