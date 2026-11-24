@@ -27,6 +27,9 @@ type App struct {
 	AuthBusy  bool
 	AuthError string
 
+	// UpdateRequired: the Worker answered UPDATE_REQUIRED. Sending stops and the queue stays until the APP is updated.
+	UpdateRequired bool
+
 	Month    string
 	Home     Page[Home]
 	Accounts Page[Accounts]
@@ -133,7 +136,7 @@ func (a *App) restart(phase Phase) {
 	}
 	*a = App{
 		Entry: entry, editing: editing, outgoing: outgoing, queue: a.queue, homeLoads: a.homeLoads, accountsLoads: a.accountsLoads,
-		Phase: phase, Month: month, thisMonth: a.thisMonth, today: a.today, Preferences: a.Preferences, online: a.online, persist: a.persist,
+		Phase: phase, Month: month, UpdateRequired: a.UpdateRequired, thisMonth: a.thisMonth, today: a.today, Preferences: a.Preferences, online: a.online, persist: a.persist,
 	}
 	a.reloginMonth("")
 	if !relogin {
@@ -198,7 +201,7 @@ func (a *App) HomeLoading() {
 }
 
 func (a *App) HomeRead(month string, m syncer.Month, err error) {
-	a.relogin(err)
+	a.blocked(err)
 	if a.Phase != PhaseReady || month != a.Month {
 		return
 	}
@@ -225,7 +228,7 @@ func (a *App) AccountsLoading() {
 }
 
 func (a *App) AccountsRead(acc syncer.Accounts, err error) {
-	a.relogin(err)
+	a.blocked(err)
 	if a.Phase != PhaseReady {
 		return
 	}
@@ -241,7 +244,10 @@ func (a *App) AccountsRead(acc syncer.Accounts, err error) {
 	a.Accounts.finish(a.accountRows(), err)
 }
 
-func (a *App) relogin(err error) {
+func (a *App) blocked(err error) {
+	if syncer.IsUpdateRequired(err) {
+		a.UpdateRequired = true
+	}
 	if a.Phase == PhaseReady && syncer.IsLoginRequired(err) {
 		a.Phase = PhaseRelogin
 		a.reloginMonth(a.Month)

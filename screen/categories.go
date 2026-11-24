@@ -114,7 +114,7 @@ func (a *App) CategoriesCached(s rules.Settings, ok bool) {
 func (a *App) CategoriesLoading() { a.Categories.load() }
 
 func (a *App) CategoriesRead(s rules.Settings, err error) {
-	a.relogin(err)
+	a.blocked(err)
 	if a.Phase != PhaseReady {
 		return
 	}

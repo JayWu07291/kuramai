@@ -154,7 +154,7 @@ func (a *App) EntryItemsLoading() {
 }
 
 func (a *App) EntryItemsRead(subcategoryID string, u rules.ItemUsage, err error) {
-	a.relogin(err)
+	a.blocked(err)
 	if a.Phase != PhaseReady || !a.entryItems(subcategoryID) {
 		return
 	}
@@ -185,7 +185,7 @@ func (a *App) SetItemHidden(item string, hidden bool) (syncer.Submission, bool) 
 func (a *App) ItemHiddenSent(id string, err error) {
 	change, ok := a.itemPreferences[id]
 	delete(a.itemPreferences, id)
-	a.relogin(err)
+	a.blocked(err)
 	e := a.Entry
 	if !ok || e == nil || e.itemsFor != change.SubcategoryID {
 		return
