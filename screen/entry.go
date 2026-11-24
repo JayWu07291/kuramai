@@ -48,6 +48,8 @@ type Entry struct {
 	uses              rules.SubcategoryUses
 	usesShown         bool
 	subcategoryChosen bool
+
+	shortcut *shortcut
 }
 
 type Choice struct{ ID, Name string }
@@ -59,6 +61,7 @@ func newEntry(today string, last Preferences) *Entry {
 func (e *Entry) use(s rules.Settings) {
 	e.settings = ordered(s)
 	e.fitAccount()
+	e.useShortcut()
 	e.fitCategory()
 }
 
@@ -118,7 +121,7 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	if k == e.Kind {
 		return
 	}
-	e.Kind = k
+	e.Kind, e.shortcut = k, nil
 	e.forgetItems()
 	e.CategoryID, e.SubcategoryID = "", ""
 	e.Item, e.prefilledItem = "", ""
@@ -158,13 +161,13 @@ func (e *Entry) setSubcategory(id string) {
 }
 
 func (e *Entry) ChooseAccount(id string) {
-	e.AccountID, e.paymentChosen = id, true
+	e.AccountID, e.paymentChosen, e.shortcut = id, true, nil
 	e.fitMethod()
 	e.fit()
 }
 
 func (e *Entry) ChooseMethod(m rules.PaymentMethod) {
-	e.Method, e.paymentChosen = m, true
+	e.Method, e.paymentChosen, e.shortcut = m, true, nil
 	e.fit()
 }
 

@@ -1,0 +1,81 @@
+package screen
+
+import (
+	"cmp"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/JayWu07291/kuramai/rules"
+)
+
+var shortcutSchemes = []string{"kuramai", "kuramai-test"}
+
+var shortcutAmountPattern = regexp.MustCompile(`^(\d+)(?:\.(\d+))?$`)
+
+const shortcutAmountDigits = 9
+
+type shortcut struct {
+	accountKey string
+	method     rules.PaymentMethod
+}
+
+func (a *App) OpenShortcut(raw, today string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || !slices.Contains(shortcutSchemes, u.Scheme) || u.Host != "new" {
+		return false
+	}
+	q := u.Query()
+	e := newEntry(today, a.Preferences)
+	if k := rules.Kind(q.Get("kind")); k == rules.KindExpense || k == rules.KindIncome {
+		e.Kind = k
+	}
+	e.Amount.Expr = shortcutAmount(q.Get("amount"))
+	e.Item = strings.TrimSpace(q.Get("item"))
+	e.shortcut = &shortcut{accountKey: q.Get("account")}
+	if m := rules.PaymentMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {
+		e.shortcut.method = m
+	}
+	a.openEntry(e, nil)
+	return true
+}
+
+func shortcutAmount(raw string) string {
+	m := shortcutAmountPattern.FindStringSubmatch(raw)
+	if m == nil {
+		return ""
+	}
+	expr := cmp.Or(strings.TrimLeft(m[1], "0"), "0")
+	if frac := strings.TrimRight(m[2], "0"); frac != "" {
+		expr += "." + frac
+	}
+	if expr == "0" || len(strings.Replace(expr, ".", "", 1)) > shortcutAmountDigits {
+		return ""
+	}
+	return expr
+}
+
+func (e *Entry) useShortcut() {
+	s := e.shortcut
+	if s == nil {
+		return
+	}
+	accounts := e.accounts()
+	i := slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.Name == s.accountKey })
+	if i < 0 {
+		i = slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.ID == s.accountKey })
+	}
+	if i < 0 && s.method == "" {
+		return
+	}
+	if i >= 0 && accounts[i].ID != e.AccountID {
+		e.AccountID, e.Method = accounts[i].ID, ""
+	}
+	if s.method != "" {
+		e.Method = s.method
+	}
+	e.paymentChosen = true
+	e.fitMethod()
+	e.fit()
+}
