@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-const cacheFormat = 1
+const cacheFormat = 2
 
 type entry struct {
 	Format        int             `json:"format"`

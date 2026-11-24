@@ -88,10 +88,9 @@ var calcKeys = []calcKey{
 
 func keypad(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
-	noDot := !e.TakesDot()
 	ui.Grid(c).Columns(4).Gap(t.Space(1.5)).FillWidth().Padding(t.Space(2), t.Space(4)).Children(func() {
 		for _, k := range calcKeys {
-			if ui.Button(c.Key(k.name), k.name).Height(44).Disabled(k.key == rules.KeyDot && noDot).Clicked() {
+			if ui.Button(c.Key(k.name), k.name).Height(44).Clicked() {
 				e.Press(k.key)
 			}
 		}

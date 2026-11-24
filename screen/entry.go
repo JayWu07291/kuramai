@@ -135,8 +135,6 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 
 func (e *Entry) Press(key rules.CalcKey) { pressAmount(e.activeBox(), key) }
 
-func (e *Entry) TakesDot() bool { return takesDot(e.activeBox().Currency) }
-
 func (e *Entry) activeBox() *rules.AmountInput {
 	if e.SecondActive && e.HasSecond() {
 		return &e.Second

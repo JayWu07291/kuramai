@@ -32,8 +32,8 @@ describe("POST /api/commit 大批送出", () => {
     expect(summary).toEqual({
       ledgerVersion: 8,
       monthly_summary: [
-        { payment_account_id: null, subcategory_id: "lunch", amount: 5400, orig_amount: null },
-        { payment_account_id: "cash", subcategory_id: null, amount: -5400, orig_amount: null },
+        { payment_account_id: null, subcategory_id: "lunch", amount: 5_400_000, orig_amount: null },
+        { payment_account_id: "cash", subcategory_id: null, amount: -5_400_000, orig_amount: null },
       ],
     });
   });

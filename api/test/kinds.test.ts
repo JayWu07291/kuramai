@@ -41,11 +41,11 @@ const kinds = [
       date: "2026-11-05",
       item: "十月薪資",
       payment_method: null,
-      input: { kind: "income", date: "2026-11-05", item: "十月薪資", merchantId: "", note: "", subcategoryId: "salary", paymentAccountId: "esun", amount: 30000, currency: "TWD" },
+      input: { kind: "income", date: "2026-11-05", item: "十月薪資", merchantId: "", note: "", subcategoryId: "salary", paymentAccountId: "esun", amount: 30_000_000, currency: "TWD" },
     },
     postings: [
-      { payment_account_id: "esun", subcategory_id: null, amount: 30000 },
-      { payment_account_id: null, subcategory_id: "salary", amount: -30000 },
+      { payment_account_id: "esun", subcategory_id: null, amount: 30_000_000 },
+      { payment_account_id: null, subcategory_id: "salary", amount: -30_000_000 },
     ],
   },
   {
@@ -56,11 +56,11 @@ const kinds = [
       date: "2026-11-08",
       item: "ATM 提款",
       payment_method: null,
-      input: { kind: "transfer", date: "2026-11-08", item: "ATM 提款", merchantId: "", note: "", fromAccountId: "esun", toAccountId: "cash", amount: 3000, toAmount: 0 },
+      input: { kind: "transfer", date: "2026-11-08", item: "ATM 提款", merchantId: "", note: "", fromAccountId: "esun", toAccountId: "cash", amount: 3_000_000, toAmount: 0 },
     },
     postings: [
-      { payment_account_id: "cash", subcategory_id: null, amount: 3000 },
-      { payment_account_id: "esun", subcategory_id: null, amount: -3000 },
+      { payment_account_id: "cash", subcategory_id: null, amount: 3_000_000 },
+      { payment_account_id: "esun", subcategory_id: null, amount: -3_000_000 },
     ],
   },
 ];

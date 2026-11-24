@@ -29,8 +29,8 @@
           "note": "",
           "fromAccountId": "esun",
           "toAccountId": "cash-jpy",
-          "amount": 14500,
-          "toAmount": 5000000,
+          "amount": 14500000,
+          "toAmount": 50000000,
           "marketRate": null
         },
         "pending_fill": false
@@ -56,7 +56,7 @@
           "subcategoryId": "lunch",
           "paymentAccountId": "cash-jpy",
           "paymentMethod": "cash",
-          "amount": 100000,
+          "amount": 1000000,
           "currency": "JPY",
           "homeAmount": 0,
           "marketRate": 21340000
@@ -69,9 +69,9 @@
         "tx_id": "7f1b4d92-6a3e-4c8f-b5d0-2e9a8c1f6b47",
         "payment_account_id": "cash-jpy",
         "subcategory_id": null,
-        "amount": 14500,
+        "amount": 14500000,
         "orig_currency": "JPY",
-        "orig_amount": 5000000,
+        "orig_amount": 50000000,
         "fx_rate": 29000000,
         "is_estimate": false
       },
@@ -79,7 +79,7 @@
         "tx_id": "7f1b4d92-6a3e-4c8f-b5d0-2e9a8c1f6b47",
         "payment_account_id": "esun",
         "subcategory_id": null,
-        "amount": -14500,
+        "amount": -14500000,
         "orig_currency": null,
         "orig_amount": null,
         "fx_rate": null,
@@ -89,9 +89,9 @@
         "tx_id": "3c7e9a51-8d2f-4b6a-9e1c-5f0a2d4b8c63",
         "payment_account_id": null,
         "subcategory_id": "lunch",
-        "amount": 290,
+        "amount": 290000,
         "orig_currency": "JPY",
-        "orig_amount": 100000,
+        "orig_amount": 1000000,
         "fx_rate": 29000000,
         "is_estimate": false
       },
@@ -99,9 +99,9 @@
         "tx_id": "3c7e9a51-8d2f-4b6a-9e1c-5f0a2d4b8c63",
         "payment_account_id": "cash-jpy",
         "subcategory_id": null,
-        "amount": -290,
+        "amount": -290000,
         "orig_currency": "JPY",
-        "orig_amount": -100000,
+        "orig_amount": -1000000,
         "fx_rate": 29000000,
         "is_estimate": false
       }
@@ -111,7 +111,7 @@
         "tx_id": "7f1b4d92-6a3e-4c8f-b5d0-2e9a8c1f6b47",
         "field": "amount",
         "old_value": null,
-        "new_value": "14500",
+        "new_value": "14500000",
         "reason": "新增",
         "actor": "iphone",
         "created_at": "2026-11-12T09:00:00Z"
@@ -174,7 +174,7 @@
         "tx_id": "7f1b4d92-6a3e-4c8f-b5d0-2e9a8c1f6b47",
         "field": "toAmount",
         "old_value": null,
-        "new_value": "5000000",
+        "new_value": "50000000",
         "reason": "新增",
         "actor": "iphone",
         "created_at": "2026-11-12T09:00:00Z"
@@ -182,8 +182,8 @@
       {
         "tx_id": "3c7e9a51-8d2f-4b6a-9e1c-5f0a2d4b8c63",
         "field": "homeAmount",
-        "old_value": "213",
-        "new_value": "290",
+        "old_value": "213400",
+        "new_value": "290000",
         "reason": "換匯成本重算",
         "actor": "iphone",
         "created_at": "2026-11-12T09:00:00Z"

@@ -169,17 +169,17 @@ func TestSameDayPaymentAndCountGiveTheSameResultInEitherOrder(t *testing.T) {
 }
 
 func TestEarlierExchangeRevaluesAForeignCashCount(t *testing.T) {
-	_, l := fxSend(t, propertyLedger(t), nil, rules.NewTransaction{TxID: "ex-cash", Entry: exchangeIn("2027-03-01", 14500, 50000*yen)})
+	_, l := fxSend(t, propertyLedger(t), nil, rules.NewTransaction{TxID: "ex-cash", Entry: exchangeIn("2027-03-01", 14500*twd, 50000*yen)})
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: countID, Entry: rules.CashCount{Date: "2027-03-05", PaymentAccountID: jpyCash.ID, ActualAmount: 49000 * yen}})
-	if got := homeOf(t, l, countID); got != 290 {
-		t.Fatalf("盤點的台幣金額是 %d，要 290", got)
+	if got := homeOf(t, l, countID); got != 290*twd {
+		t.Fatalf("盤點的台幣金額是 %d，要 290000", got)
 	}
 	commit, l := fxSend(t, l, nil, rules.NewTransaction{TxID: "ex-bank", Entry: rules.Transfer{
-		Date: "2027-02-28", FromAccountID: post.ID, ToAccountID: jpyBank.ID, Amount: 20000, ToAmount: 50000 * yen,
+		Date: "2027-02-28", FromAccountID: post.ID, ToAccountID: jpyBank.ID, Amount: 20000 * twd, ToAmount: 50000 * yen,
 	}})
 	assertCascaded(t, commit, countID)
-	if got := homeOf(t, l, countID); got != 345 {
-		t.Errorf("盤點的台幣金額是 %d，要依新的換匯成本算成 345", got)
+	if got := homeOf(t, l, countID); got != 345*twd {
+		t.Errorf("盤點的台幣金額是 %d，要依新的換匯成本算成 345000", got)
 	}
 }
 

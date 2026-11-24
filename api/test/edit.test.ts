@@ -28,15 +28,15 @@ const dinner: Tx = {
   item: "晚餐",
   created_at: "2026-11-11T19:00:00Z",
   updated_at: "2026-11-11T19:00:00Z",
-  input: inputOf("晚餐", 320),
+  input: inputOf("晚餐", 320_000),
 };
 
 async function recordLunchAndDinner() {
   expect((await postJson("/commit", commitRequest)).status).toBe(200);
-  expect((await send(8, [{ txId: DINNER, version: null }], [dinner], postingsOf(DINNER, 320))).status).toBe(200);
+  expect((await send(8, [{ txId: DINNER, version: null }], [dinner], postingsOf(DINNER, 320_000))).status).toBe(200);
 }
 
-const editedLunch: Tx = { ...lunch, item: "午餐便當", updated_at: "2026-11-12T08:00:00Z", input: inputOf("午餐便當", 200) };
+const editedLunch: Tx = { ...lunch, item: "午餐便當", updated_at: "2026-11-12T08:00:00Z", input: inputOf("午餐便當", 200_000) };
 const deletedDinner: Tx = { ...dinner, updated_at: "2026-11-12T08:00:00Z", deleted_at: "2026-11-12T08:00:00Z" as never };
 
 type Listed = { ledgerVersion: number; transactions: { id: string; item: string; version: number; postings: { amount: number }[] }[] };
@@ -47,13 +47,13 @@ beforeEach(() => resetLedger(commitRequest.ledgerVersion));
 describe("修改和刪除交易", () => {
   it("修改成功時只有目標交易的版本加 1，舊分錄被整組取代", async () => {
     await recordLunchAndDinner();
-    const res = await send(9, [{ txId: LUNCH, version: 1 }], [editedLunch], postingsOf(LUNCH, 200));
+    const res = await send(9, [{ txId: LUNCH, version: 1 }], [editedLunch], postingsOf(LUNCH, 200_000));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ledgerVersion: 10 });
     const { transactions } = await month("2026-11");
     const byId = new Map(transactions.map((t) => [t.id, t]));
-    expect(byId.get(LUNCH)).toMatchObject({ item: "午餐便當", version: 2, postings: [{ amount: 200 }, { amount: -200 }] });
-    expect(byId.get(DINNER)).toMatchObject({ item: "晚餐", version: 1, postings: [{ amount: 320 }, { amount: -320 }] });
+    expect(byId.get(LUNCH)).toMatchObject({ item: "午餐便當", version: 2, postings: [{ amount: 200_000 }, { amount: -200_000 }] });
+    expect(byId.get(DINNER)).toMatchObject({ item: "晚餐", version: 1, postings: [{ amount: 320_000 }, { amount: -320_000 }] });
   });
 
   it("軟刪除的交易不出現在交易列表", async () => {
@@ -70,7 +70,7 @@ describe("修改和刪除交易", () => {
       9,
       [{ txId: LUNCH, version: 1 }, { txId: DINNER, version: 1 }],
       [editedLunch, deletedDinner],
-      postingsOf(LUNCH, 200),
+      postingsOf(LUNCH, 200_000),
     );
     expect(other.status).toBe(200);
     const snack: Tx = { ...lunch, id: SNACK, item: "宵夜" };
@@ -78,7 +78,7 @@ describe("修改和刪除交易", () => {
       9,
       [{ txId: LUNCH, version: 1 }, { txId: DINNER, version: 1 }, { txId: SNACK, version: null }],
       [{ ...lunch, item: "牛肉麵" }, { ...dinner, item: "火鍋" }, snack],
-      [...postingsOf(LUNCH, 250), ...postingsOf(DINNER, 600), ...postingsOf(SNACK, 90)],
+      [...postingsOf(LUNCH, 250_000), ...postingsOf(DINNER, 600_000), ...postingsOf(SNACK, 90_000)],
     );
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual(commit409);
@@ -87,11 +87,11 @@ describe("修改和刪除交易", () => {
 
   it("用 409 帶回的帳本版本號和交易版本重送時寫入", async () => {
     await recordLunchAndDinner();
-    expect((await send(9, [{ txId: LUNCH, version: 1 }], [editedLunch], postingsOf(LUNCH, 200))).status).toBe(200);
-    const stale = await send(9, [{ txId: LUNCH, version: 1 }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250));
+    expect((await send(9, [{ txId: LUNCH, version: 1 }], [editedLunch], postingsOf(LUNCH, 200_000))).status).toBe(200);
+    const stale = await send(9, [{ txId: LUNCH, version: 1 }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250_000));
     expect(stale.status).toBe(409);
     const { ledgerVersion, transactions } = (await stale.json()) as { ledgerVersion: number; transactions: { version: number }[] };
-    const res = await send(ledgerVersion, [{ txId: LUNCH, version: transactions[0].version }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250));
+    const res = await send(ledgerVersion, [{ txId: LUNCH, version: transactions[0].version }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250_000));
     expect(res.status).toBe(200);
     expect((await month("2026-11")).transactions.find((t) => t.id === LUNCH)).toMatchObject({ item: "牛肉麵", version: 3 });
   });
@@ -99,8 +99,8 @@ describe("修改和刪除交易", () => {
   it("帶同一個帳本版本號的 2 個送出同時抵達時，只有一個寫入", async () => {
     await recordLunchAndDinner();
     const statuses = await Promise.all([
-      send(9, [{ txId: LUNCH, version: 1 }], [editedLunch], postingsOf(LUNCH, 200)).then((r) => r.status),
-      send(9, [{ txId: LUNCH, version: 1 }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250)).then((r) => r.status),
+      send(9, [{ txId: LUNCH, version: 1 }], [editedLunch], postingsOf(LUNCH, 200_000)).then((r) => r.status),
+      send(9, [{ txId: LUNCH, version: 1 }], [{ ...lunch, item: "牛肉麵" }], postingsOf(LUNCH, 250_000)).then((r) => r.status),
     ]);
     expect(statuses.sort()).toEqual([200, 409]);
     const after = await month("2026-11");
@@ -110,7 +110,7 @@ describe("修改和刪除交易", () => {
 
   it("目標交易的版本和 D1 不同、帳本版本號卻一致時回 400，D1 沒有寫入", async () => {
     await recordLunchAndDinner();
-    const res = await send(9, [{ txId: LUNCH, version: 5 }], [editedLunch], postingsOf(LUNCH, 200));
+    const res = await send(9, [{ txId: LUNCH, version: 5 }], [editedLunch], postingsOf(LUNCH, 200_000));
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe("VALIDATION_ERROR");
     const after = await month("2026-11");

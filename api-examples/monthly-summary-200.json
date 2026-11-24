@@ -4,13 +4,13 @@
     {
       "payment_account_id": null,
       "subcategory_id": "lunch",
-      "amount": 180,
+      "amount": 180000,
       "orig_amount": null
     },
     {
       "payment_account_id": "cash",
       "subcategory_id": null,
-      "amount": -180,
+      "amount": -180000,
       "orig_amount": null
     }
   ]

@@ -47,7 +47,7 @@ type outflow struct {
 func (o *outflow) value(rate *int64) fxValue {
 	home := o.paid + o.filled
 	if o.short > 0 && rate != nil {
-		home += int64(mulDivRound(uint64(o.short), uint64(*rate), estimateDivisor))
+		home += int64(mulDivRound(uint64(o.short), uint64(*rate), RateScale))
 	}
 	return fxValue{amount: -home, rate: rateOf(home, o.orig), estimate: o.short > 0}
 }

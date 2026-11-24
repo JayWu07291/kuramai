@@ -24,36 +24,60 @@ func assertSettled(t *testing.T, got, want rules.Settled) {
 }
 
 func TestSettleAddsNumbers(t *testing.T) {
-	assertSettled(t, rules.Settle("87+87", "TWD"), amount(174))
+	assertSettled(t, rules.Settle("87+87"), amount(174_000))
 }
 
 func TestSettleMultipliesAndDividesBeforeAddingAndSubtracting(t *testing.T) {
-	assertSettled(t, rules.Settle("2+3×4", "TWD"), amount(14))
-	assertSettled(t, rules.Settle("100−20÷4", "TWD"), amount(95))
+	assertSettled(t, rules.Settle("2+3×4"), amount(14_000))
+	assertSettled(t, rules.Settle("100−20÷4"), amount(95_000))
 }
 
-func TestSettleRoundsTWDToWholeDollars(t *testing.T) {
-	assertSettled(t, rules.Settle("100÷3", "TWD"), amount(33))
-	assertSettled(t, rules.Settle("12.5", "TWD"), amount(13))
+func TestEveryCurrencyIsStoredInThousandths(t *testing.T) {
+	for _, c := range []struct {
+		currency, expr string
+		want           int64
+	}{
+		{"TWD", "100", 100_000},
+		{"JPY", "177", 177_000},
+		{"USD", "10.21", 10_210},
+	} {
+		t.Run(c.currency, func(t *testing.T) {
+			assertSettled(t, rules.AmountInput{Currency: c.currency, Expr: c.expr}.Settle(), amount(c.want))
+		})
+	}
+}
+
+func TestTWDAmountsKeepThreeDecimals(t *testing.T) {
+	assertSettled(t, rules.Settle("33.333"), amount(33_333))
+}
+
+func TestSettleRoundsToThousandths(t *testing.T) {
+	assertSettled(t, rules.Settle("100÷3"), amount(33_333))
+	assertSettled(t, rules.Settle("2÷3"), amount(667))
+}
+
+func TestSettleRoundsAHalfAwayFromZero(t *testing.T) {
+	assertSettled(t, rules.Settle("0.0005"), amount(1))
+	assertSettled(t, rules.AmountInput{Currency: "TWD", Negative: true, Expr: "−0.0005"}.Settle(), amount(-1))
 }
 
 func TestSettleWithoutInputHasNoAmountAndNoProblem(t *testing.T) {
-	assertSettled(t, rules.Settle("", "TWD"), rules.Settled{})
+	assertSettled(t, rules.Settle(""), rules.Settled{})
 }
 
 func TestSettleUnfinishedExpressionHasNoAmountAndNoProblem(t *testing.T) {
-	assertSettled(t, rules.Settle("87+", "TWD"), rules.Settled{})
+	assertSettled(t, rules.Settle("87+"), rules.Settled{})
 }
 
 func TestSettleDivisionByZeroCannotBeSubmitted(t *testing.T) {
-	assertSettled(t, rules.Settle("5÷0", "TWD"), rules.Settled{Problem: "不能除以 0"})
-	assertSettled(t, rules.Settle("5÷0+1", "TWD"), rules.Settled{Problem: "不能除以 0"})
+	assertSettled(t, rules.Settle("5÷0"), rules.Settled{Problem: "不能除以 0"})
+	assertSettled(t, rules.Settle("5÷0+1"), rules.Settled{Problem: "不能除以 0"})
 }
 
 func TestSettleResultMustBeAboveZero(t *testing.T) {
-	for _, expr := range []string{"5−8", "3−3", "0", "0.4"} {
+	for _, expr := range []string{"5−8", "3−3", "0", "0.0004"} {
 		t.Run(expr, func(t *testing.T) {
-			if got := rules.Settle(expr, "TWD").Problem; got != "金額要大於 0" {
+			if got := rules.Settle(expr).Problem; got != "金額要大於 0" {
 				t.Errorf("提示是 %q，要「金額要大於 0」", got)
 			}
 		})
@@ -119,6 +143,19 @@ func TestANumberHasNoExtraLeadingZeros(t *testing.T) {
 	}
 }
 
+func TestANumberHasAtMostThreeDecimals(t *testing.T) {
+	if got := typeKeys("1", ".", "2", "3", "4", "5"); got != "1.234" {
+		t.Errorf("得到 %q，要 1.234", got)
+	}
+}
+
+func TestANumberHasAtMostNineDigitsBeforeTheDecimalPoint(t *testing.T) {
+	nine := []rules.CalcKey{"9", "9", "9", "9", "9", "9", "9", "9", "9"}
+	if got := typeKeys(append(nine, ".", "9", "9", "9")...); got != "999999999.999" {
+		t.Errorf("得到 %q，要 999999999.999", got)
+	}
+}
+
 func TestANumberHasAtMostNineDigits(t *testing.T) {
 	nine := []rules.CalcKey{"9", "9", "9", "9", "9", "9", "9", "9", "9"}
 	if got := typeKeys(append(nine, "9")...); got != "999999999" {
@@ -146,14 +183,14 @@ func TestDropTrailingOperatorRemovesOnlyATrailingOperator(t *testing.T) {
 func last(n int64) *int64 { return &n }
 
 func TestPressingADigitReplacesTheLastAmount(t *testing.T) {
-	got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Last: last(177)}, "5")
+	got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Last: last(177_000)}, "5")
 	if got.Expr != "5" || got.Last != nil {
 		t.Errorf("得到 %+v，要 5、沒有上次金額", got)
 	}
 }
 
 func TestPressingAnOperatorContinuesFromTheLastAmount(t *testing.T) {
-	got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Last: last(177)}, "+")
+	got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Last: last(177_000)}, "+")
 	if got.Expr != "177+" || got.Last != nil {
 		t.Errorf("得到 %+v，要 177+", got)
 	}
@@ -161,7 +198,7 @@ func TestPressingAnOperatorContinuesFromTheLastAmount(t *testing.T) {
 
 func TestACAndBackClearTheLastAmount(t *testing.T) {
 	for _, key := range []rules.CalcKey{"AC", "back"} {
-		got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Last: last(177)}, key)
+		got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Last: last(177_000)}, key)
 		if got.Expr != "" || got.Last != nil {
 			t.Errorf("按 %s 得到 %+v，要清空", key, got)
 		}
@@ -176,42 +213,26 @@ func TestPressAmountWithoutLastAmountIsPress(t *testing.T) {
 }
 
 func TestAmountInputUsesTheLastAmountBeforeAnyInput(t *testing.T) {
-	assertSettled(t, rules.AmountInput{Currency: "TWD", Last: last(177)}.Settle(), amount(177))
-	assertSettled(t, rules.AmountInput{Currency: "TWD", Expr: "5"}.Settle(), amount(5))
+	assertSettled(t, rules.AmountInput{Currency: "TWD", Last: last(177_000)}.Settle(), amount(177_000))
+	assertSettled(t, rules.AmountInput{Currency: "TWD", Expr: "5"}.Settle(), amount(5_000))
 	assertSettled(t, rules.AmountInput{Currency: "TWD"}.Settle(), rules.Settled{})
 }
 
-func TestForeignAmountsRoundToTwoDecimals(t *testing.T) {
-	assertSettled(t, rules.Settle("12.5", "USD"), amount(1250))
-	assertSettled(t, rules.Settle("100÷3", "USD"), amount(3333))
-	assertSettled(t, rules.Settle("0.1+0.2", "USD"), amount(30))
-	assertSettled(t, rules.AmountInput{Currency: "USD", Expr: "9.99"}.Settle(), amount(999))
-}
-
-func TestForeignAmountBelowOneCentCannotBeSubmitted(t *testing.T) {
-	if got := rules.Settle("0.004", "USD").Problem; got != "金額要大於 0" {
-		t.Errorf("提示是 %q", got)
-	}
-}
-
 func TestSettleIsExact(t *testing.T) {
-	assertSettled(t, rules.Settle("1.005", "USD"), amount(101))
-	assertSettled(t, rules.Settle("10÷3×3", "TWD"), amount(10))
+	assertSettled(t, rules.Settle("1.0005"), amount(1001))
+	assertSettled(t, rules.Settle("10÷3×3"), amount(10_000))
+	assertSettled(t, rules.Settle("0.1+0.2"), amount(300))
 }
 
-func TestYenAmountsRoundToWholeYenAndAreStoredInHundredths(t *testing.T) {
-	assertSettled(t, rules.Settle("177.6", "JPY"), amount(17800))
-}
-
-func TestPressingAnOperatorContinuesFromAForeignLastAmount(t *testing.T) {
-	got := rules.PressAmount(rules.AmountInput{Currency: "USD", Last: last(1250)}, "+")
-	if got.Expr != "12.5+" || got.Last != nil {
-		t.Errorf("得到 %+v，要 12.5+", got)
+func TestPressingAnOperatorContinuesFromALastAmountWithDecimals(t *testing.T) {
+	got := rules.PressAmount(rules.AmountInput{Currency: "USD", Last: last(10_210)}, "+")
+	if got.Expr != "10.21+" || got.Last != nil {
+		t.Errorf("得到 %+v，要 10.21+", got)
 	}
 }
 
 func TestSettleTooLargeCannotBeSubmitted(t *testing.T) {
-	if got := rules.Settle("999999999×999999999×999999999", "TWD"); got.Problem != "金額太大" || got.HasAmount {
+	if got := rules.Settle("999999999×999999999×999999999"); got.Problem != "金額太大" || got.HasAmount {
 		t.Errorf("得到 %+v，要「金額太大」、沒有金額", got)
 	}
 }
@@ -235,7 +256,7 @@ func TestAFieldThatAllowsNegativeStartsWithAMinus(t *testing.T) {
 
 func TestAFieldThatAllowsNegativeSettlesALeadingMinusAsANegativeAmount(t *testing.T) {
 	in := pressAll(rules.AmountInput{Currency: "TWD", Negative: true}, "−", "5", "0", "0", "+", "2", "0", "0")
-	assertSettled(t, in.Settle(), amount(-300))
+	assertSettled(t, in.Settle(), amount(-300_000))
 }
 
 func TestAFieldThatAllowsNegativeAcceptsZero(t *testing.T) {
@@ -249,7 +270,7 @@ func TestAFieldWithoutNegativeIgnoresALeadingMinus(t *testing.T) {
 }
 
 func TestANegativeLastAmountContinuesWithTheMinusKey(t *testing.T) {
-	got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Negative: true, Last: last(-500)}, "+")
+	got := rules.PressAmount(rules.AmountInput{Currency: "TWD", Negative: true, Last: last(-500_000)}, "+")
 	if got.Expr != "−500+" {
 		t.Errorf("得到 %q，要 −500+", got.Expr)
 	}
@@ -258,7 +279,7 @@ func TestANegativeLastAmountContinuesWithTheMinusKey(t *testing.T) {
 func TestSettleDoesNotPanicOnAMalformedExpression(t *testing.T) {
 	for _, expr := range []string{"+5", "×5", "−", "5.5.5", "1-2", "5 5"} {
 		t.Run(expr, func(t *testing.T) {
-			if got := rules.Settle(expr, "TWD"); got.HasAmount {
+			if got := rules.Settle(expr); got.HasAmount {
 				t.Errorf("得到 %+v，要沒有金額", got)
 			}
 		})
@@ -266,5 +287,5 @@ func TestSettleDoesNotPanicOnAMalformedExpression(t *testing.T) {
 }
 
 func TestSettleALeadingMinusIsANegativeNumber(t *testing.T) {
-	assertSettled(t, rules.Settle("−5×3", "TWD"), rules.Settled{Amount: -15, HasAmount: true, Problem: "金額要大於 0"})
+	assertSettled(t, rules.Settle("−5×3"), rules.Settled{Amount: -15_000, HasAmount: true, Problem: "金額要大於 0"})
 }

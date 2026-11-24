@@ -69,7 +69,7 @@ func TestDiffIgnoresAFxRateDifference(t *testing.T) {
 
 func TestEditingAStatelessTransactionSendsNoCascade(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex", "2027-03-01", 14500, 50000*yen),
+		exchangeInto("ex", "2027-03-01", 14500*twd, 50000*yen),
 		rules.NewTransaction{TxID: "bank", Entry: expense("2027-03-02", "dinner", twdBank.ID, 500)},
 	)
 	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 99_900_000), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 99_900_000))
@@ -91,7 +91,7 @@ func TestEditingAStatelessTransactionSendsNoCascade(t *testing.T) {
 
 func TestEditingAForeignTransactionReplaysTheCurrency(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex", "2027-03-01", 14500, 50000*yen),
+		exchangeInto("ex", "2027-03-01", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-03-02", 1000*yen),
 	)
 	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 99_900_000), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 99_900_000))
@@ -100,14 +100,14 @@ func TestEditingAForeignTransactionReplaysTheCurrency(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, l = fxSend(t, l, nil, rules.EditTransaction{TxID: "pay", Entry: fxLunch("2027-03-02", jpyCash.ID, 2000*yen), SeenVersion: 1})
-	if got := homeOf(t, l, "lunch"); got != 290 {
-		t.Errorf("連帶交易的台幣金額是 %d，要依換匯成本重放成 290", got)
+	if got := homeOf(t, l, "lunch"); got != 290*twd {
+		t.Errorf("連帶交易的台幣金額是 %d，要依換匯成本重放成 290000", got)
 	}
 }
 
 func TestReplayIgnoresTheStoredResults(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex", "2027-03-01", 14500, 50000*yen),
+		exchangeInto("ex", "2027-03-01", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-03-02", 1000*yen),
 	)
 	txs := l.Transactions()

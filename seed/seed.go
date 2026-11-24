@@ -24,7 +24,7 @@ var (
 
 const archivedCategory = "learning"
 
-const yen = 100
+const milli = rules.AmountScale
 
 type generator struct {
 	rng       *rand.Rand
@@ -66,10 +66,10 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 	}
 	opening := first.Format(time.DateOnly)
 	for _, o := range []rules.OpeningBalance{
-		{Date: opening, PaymentAccountID: cash.ID, Amount: 3000},
-		{Date: opening, PaymentAccountID: bank.ID, Amount: 85000},
-		{Date: opening, PaymentAccountID: digital.ID, Amount: 12000},
-		{Date: opening, PaymentAccountID: jpyBank.ID, Amount: 4300, OrigAmount: 20000 * yen},
+		{Date: opening, PaymentAccountID: cash.ID, Amount: 3000 * milli},
+		{Date: opening, PaymentAccountID: bank.ID, Amount: 85000 * milli},
+		{Date: opening, PaymentAccountID: digital.ID, Amount: 12000 * milli},
+		{Date: opening, PaymentAccountID: jpyBank.ID, Amount: 4300 * milli, OrigAmount: 20000 * milli},
 	} {
 		changes = append(changes, rules.NewTransaction{TxID: rules.OpeningTxID(o.PaymentAccountID), Entry: o})
 	}
@@ -92,7 +92,7 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 	yesterday := last.AddDate(0, 0, -1)
 	entries = append(entries, dated{yesterday, rules.Expense{
 		Item: "藍牙耳機", SubcategoryID: "electronics", PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard,
-		Amount: 5980 * yen, Currency: "JPY", Note: "日本網站",
+		Amount: 5980 * milli, Currency: "JPY", Note: "日本網站",
 	}})
 	entries = slices.DeleteFunc(entries, func(e dated) bool { return e.date.Before(first) || e.date.After(last) })
 	slices.SortStableFunc(entries, func(a, b dated) int { return a.date.Compare(b.date) })
@@ -152,7 +152,7 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 				if month == tripMonth+1 {
 					changes = append(changes, rules.NewTransaction{TxID: g.uuid(), Entry: rules.Transfer{
 						Date: first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
-						FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800, ToAmount: 40000 * yen,
+						FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800 * milli, ToAmount: 40000 * milli,
 					}})
 				}
 			}
@@ -187,7 +187,7 @@ func corrections(previous []sentEntry) []rules.Change {
 		}
 		switch {
 		case !edited && e.SubcategoryID == "lunch":
-			e.Amount += 20
+			e.Amount += 20 * milli
 			e.Note = "加了滷蛋"
 			out = append(out, rules.EditTransaction{TxID: s.id, Entry: e, SeenVersion: 1})
 			edited = true
@@ -207,7 +207,7 @@ func (s *sender) cashCount(date string) (rules.Change, error) {
 		return nil, err
 	}
 	return rules.NewTransaction{TxID: s.g.uuid(), Entry: rules.CashCount{
-		Date: date, PaymentAccountID: cash.ID, ActualAmount: max(0, book-book%100),
+		Date: date, PaymentAccountID: cash.ID, ActualAmount: max(0, book-book%(100*milli)),
 	}}, nil
 }
 

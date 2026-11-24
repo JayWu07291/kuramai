@@ -18,7 +18,7 @@ func editConflict(t *testing.T) *screen.App {
 	t.Helper()
 	a, s := editing(t, stored(t, "tx", 1, expense(nil)))
 	press(a.Entry, "AC", "2", "0", "0")
-	conflictWith(t, a, s, save(t, a), stored(t, "tx", 2, expense(func(e *rules.Expense) { e.Amount, e.Note = 300, "車站" })))
+	conflictWith(t, a, s, save(t, a), stored(t, "tx", 2, expense(func(e *rules.Expense) { e.Amount, e.Note = 300_000, "車站" })))
 	return a
 }
 
@@ -69,7 +69,7 @@ func TestAConflictOfADeleteIsDeletingTheTransaction(t *testing.T) {
 	if !ok {
 		t.Fatal(a.Entry.Error)
 	}
-	conflictWith(t, a, s, sub, stored(t, "tx", 2, expense(func(e *rules.Expense) { e.Amount = 300 })))
+	conflictWith(t, a, s, sub, stored(t, "tx", 2, expense(func(e *rules.Expense) { e.Amount = 300_000 })))
 	c, _ := a.Conflict()
 	if c.MineNote != "刪除這筆交易" || field(t, c, "金額").Theirs != "TWD 300" {
 		t.Errorf("衝突 %+v", c)
