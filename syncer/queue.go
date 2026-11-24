@@ -19,6 +19,7 @@ type Item struct {
 	Change       rules.Change
 	Failed       string
 	Conflict     bool
+	Theirs       rules.StoredTransaction
 }
 
 func (it Item) TxID() string { return TxIDOf(it.Change) }
@@ -177,8 +178,58 @@ func (q *Queue) Retry(txID string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if i := q.index(txID); i >= 0 {
-		q.items[i].Failed, q.items[i].Conflict = "", false
+		q.items[i].Failed, q.items[i].Conflict, q.items[i].Theirs = "", false, rules.StoredTransaction{}
 	}
+}
+
+func (q *Queue) KeepMine(txID string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i, err := q.conflict(txID)
+	if err != nil {
+		return err
+	}
+	it := q.items[i]
+	items := slices.Clone(q.items)
+	if it.Theirs.DeletedAt != nil {
+		edit, ok := it.Change.(rules.EditTransaction)
+		if !ok {
+			return q.write(slices.Delete(items, i, i+1))
+		}
+		created, err := time.Parse(time.RFC3339, it.Theirs.CreatedAt)
+		if err != nil {
+			return fmt.Errorf("別台刪除的交易 %s 的建立時間讀不出來：%w", txID, err)
+		}
+		items[i] = Item{SubmissionID: NewID(), Change: rules.NewTransaction{TxID: NewID(), Entry: edit.Entry, CreatedAt: created}}
+		return q.write(items)
+	}
+	switch c := it.Change.(type) {
+	case rules.EditTransaction:
+		c.SeenVersion = it.Theirs.Version
+		items[i] = Item{SubmissionID: NewID(), Change: c}
+	case rules.DeleteTransaction:
+		c.SeenVersion = it.Theirs.Version
+		items[i] = Item{SubmissionID: NewID(), Change: c}
+	}
+	return q.write(items)
+}
+
+func (q *Queue) KeepTheirs(txID string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i, err := q.conflict(txID)
+	if err != nil {
+		return err
+	}
+	return q.write(slices.Delete(slices.Clone(q.items), i, i+1))
+}
+
+func (q *Queue) conflict(txID string) (int, error) {
+	i := q.index(txID)
+	if i < 0 || !q.items[i].Conflict {
+		return 0, fmt.Errorf("交易 %s 不是衝突", txID)
+	}
+	return i, nil
 }
 
 func (q *Queue) write(items []Item) error {
@@ -346,6 +397,9 @@ func (q *Queue) Sent(id string, err error) error {
 	}
 	var conflict *rules.ConflictError
 	q.items[i].Failed, q.items[i].Conflict = err.Error(), errors.As(err, &conflict)
+	if q.items[i].Conflict {
+		q.items[i].Theirs = conflict.Theirs
+	}
 	return nil
 }
 
