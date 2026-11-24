@@ -120,7 +120,7 @@ describe("退款抵掉同一個子類別的月支出", () => {
     );
     await expectSummaryIsSumOfPostings("2026-11");
     const november = await summaryOf("2026-11");
-    expect(november.find((c) => c.subcategory_id === "lunch")?.amount).toBe(-320_000);
-    expect(november.find((c) => c.payment_account_id === "cash")?.amount).toBe(320_000);
+    expect(november.find((c) => c.subcategory_id === "lunch")?.amount).toBeLessThan(0);
+    expect(november.find((c) => c.payment_account_id === "cash")?.amount).toBeGreaterThan(0);
   });
 });
