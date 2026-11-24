@@ -124,7 +124,7 @@ func (a *App) unsentOf(txID string) *Outgoing {
 }
 
 func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool) {
-	a.relogin(err)
+	a.blocked(err)
 	_ = a.queue.Sent(id, err)
 	i := slices.IndexFunc(a.outgoing, func(o *Outgoing) bool { return o.state != outgoingSent && o.submission.ID == id })
 	if i < 0 {
@@ -146,7 +146,7 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 		o.state, o.version, o.homeLoad, o.accountsLoad = outgoingSent, version, a.homeLoads, a.accountsLoads
 	case errors.As(err, &unconfirmed):
 		o.state, o.Error, o.Conflict, o.Unconfirmed = outgoingFailed, errorText(err), false, true
-	case syncer.IsTemporary(err) || syncer.IsLoginRequired(err):
+	case syncer.IsTemporary(err) || syncer.IsLoginRequired(err) || syncer.IsUpdateRequired(err):
 		for _, w := range a.outgoing {
 			if w.state == outgoingSending {
 				w.state = outgoingQueued

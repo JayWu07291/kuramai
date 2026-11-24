@@ -126,7 +126,7 @@ func (a *App) CashCountWanted() (syncer.CashCountTrial, bool) {
 }
 
 func (a *App) CashCountTried(t syncer.CashCountTrial, r syncer.CashCountResult, err error) {
-	a.relogin(err)
+	a.blocked(err)
 	f := a.CashCount
 	if f == nil || f.AccountID != t.Count.PaymentAccountID || f.txID != t.TxID {
 		return
