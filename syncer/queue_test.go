@@ -52,7 +52,7 @@ func TestAReopenedQueueHasTheSameItems(t *testing.T) {
 	dir := t.TempDir()
 	q := openQueue(t, dir)
 	put(t, q, newTx(t, txA, bankExpense()))
-	put(t, q, rules.EditTransaction{TxID: txB, Entry: cashExpense("2026-11-10", 30), SeenVersion: 4})
+	put(t, q, rules.EditTransaction{TxID: txB, Entry: cashExpense("2026-11-10", 30_000), SeenVersion: 4})
 	put(t, q, rules.DeleteTransaction{TxID: "d1", SeenVersion: 7})
 	if got, want := asJSON(t, openQueue(t, dir).Items()), asJSON(t, q.Items()); got != want {
 		t.Errorf("重開後 %s\n要 %s", got, want)
@@ -66,13 +66,13 @@ func TestANewTransactionEditedInTheQueueIsStillANew(t *testing.T) {
 	q := openQueue(t, t.TempDir())
 	put(t, q, newTx(t, txA, bankExpense()))
 	put(t, q, newTx(t, txB, bankExpense()))
-	edited := put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30), SeenVersion: 1})
+	edited := put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30_000), SeenVersion: 1})
 	items := q.Items()
 	got, ok := items[0].Change.(rules.NewTransaction)
 	if len(items) != 2 || !ok || got.TxID != txA || !got.CreatedAt.Equal(pressedSave(t)) {
 		t.Fatalf("佇列 %+v", items)
 	}
-	if asJSON(t, got.Entry) != asJSON(t, cashExpense("2026-11-10", 30)) || items[0].SubmissionID != edited.ID {
+	if asJSON(t, got.Entry) != asJSON(t, cashExpense("2026-11-10", 30_000)) || items[0].SubmissionID != edited.ID {
 		t.Errorf("內容 %+v、送出編號 %s", got.Entry, items[0].SubmissionID)
 	}
 }
@@ -105,8 +105,10 @@ func TestAQueueFileOfVersion1StillReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	written := bankExpense()
+	written.Amount = 250
 	want := []syncer.Item{
-		{SubmissionID: commitID, Change: newTx(t, txA, bankExpense())},
+		{SubmissionID: commitID, Change: newTx(t, txA, written)},
 		{SubmissionID: "s2", Change: rules.EditTransaction{TxID: txB, Entry: cashExpense("2026-11-10", 30), SeenVersion: 4}},
 		{SubmissionID: "s3", Change: rules.DeleteTransaction{TxID: "d1", SeenVersion: 7}},
 	}
@@ -147,7 +149,7 @@ func TestQueuedItemsAreSentInTheOrderTheyWereQueued(t *testing.T) {
 	f := newFakeAPI(t)
 	q := openQueue(t, t.TempDir())
 	first := put(t, q, newTx(t, txA, bankExpense()))
-	second := put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+	second := put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30_000)))
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +172,7 @@ func TestATemporaryFailureKeepsTheItemAndTheItemsAfterIt(t *testing.T) {
 			f.answer(answer, answer, answer, answer)
 			q := openQueue(t, t.TempDir())
 			first := put(t, q, newTx(t, txA, bankExpense()))
-			put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+			put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30_000)))
 			if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err == nil {
 				t.Error("沒有回報錯誤")
 			}
@@ -195,7 +197,7 @@ func TestARejectedItemIsMarkedFailedAndTheNextItemIsSent(t *testing.T) {
 	})
 	q := openQueue(t, t.TempDir())
 	put(t, q, newTx(t, txA, bankExpense()))
-	second := put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+	second := put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30_000)))
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {
 		t.Fatal(err)
 	}
@@ -256,8 +258,8 @@ func TestAnItemSentAgainAfterAStaleLedgerKeepsItsSubmissionID(t *testing.T) {
 func TestAnEditEditedInTheQueueKeepsTheVersionFirstSeen(t *testing.T) {
 	q := openQueue(t, t.TempDir())
 	put(t, q, rules.EditTransaction{TxID: txA, Entry: bankExpense(), SeenVersion: 4})
-	put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30), SeenVersion: 1})
-	want := rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30), SeenVersion: 4}
+	put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30_000), SeenVersion: 1})
+	want := rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30_000), SeenVersion: 4}
 	if items := q.Items(); len(items) != 1 || asJSON(t, items[0].Change) != asJSON(t, want) {
 		t.Errorf("佇列 %+v", items)
 	}
@@ -269,7 +271,7 @@ func TestAnEditOfAConflictedItemTakesTheVersionSeenNow(t *testing.T) {
 	if err := q.Sent(sub.ID, &rules.ConflictError{}); err != nil {
 		t.Fatal(err)
 	}
-	put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30), SeenVersion: 5})
+	put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30_000), SeenVersion: 5})
 	items := q.Items()
 	if got, ok := items[0].Change.(rules.EditTransaction); len(items) != 1 || !ok || got.SeenVersion != 5 || items[0].Conflict {
 		t.Errorf("佇列 %+v", items)
@@ -320,7 +322,7 @@ func TestARejectedLoginKeepsTheItemAndStops(t *testing.T) {
 	f.answer(status(http.StatusUnauthorized))
 	q := openQueue(t, t.TempDir())
 	put(t, q, newTx(t, txA, bankExpense()))
-	put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+	put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30_000)))
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err == nil {
 		t.Error("沒有回報錯誤")
 	}
@@ -334,7 +336,7 @@ func TestUpdateRequiredKeepsTheQueueAndStops(t *testing.T) {
 	f.answer(updateRequired)
 	q := openQueue(t, t.TempDir())
 	put(t, q, newTx(t, txA, bankExpense()))
-	put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+	put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30_000)))
 	before := asJSON(t, q.Items())
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); !syncer.IsUpdateRequired(err) {
 		t.Errorf("錯誤 %v，要需要更新", err)

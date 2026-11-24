@@ -56,7 +56,7 @@ func TestAnEditCarriesTheVersionSeenWhenItWasRead(t *testing.T) {
 	f := newFakeAPI(t)
 	s := newSync(t, f, t.TempDir())
 	dinner := byID(t, s, dinnerID)
-	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200))); err != nil {
+	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200_000))); err != nil {
 		t.Fatal(err)
 	}
 	if c := onlyCommit(t, f); len(c.Targets) != 1 || c.Targets[0].Version == nil || *c.Targets[0].Version != dinner.Version {
@@ -66,7 +66,9 @@ func TestAnEditCarriesTheVersionSeenWhenItWasRead(t *testing.T) {
 
 func TestATargetChangedOnAnotherDeviceIsAConflict(t *testing.T) {
 	for name, change := range map[string]func(rules.StoredTransaction) syncer.Submission{
-		"修改": func(tx rules.StoredTransaction) syncer.Submission { return editOf(tx, cashExpense("2026-11-11", 200)) },
+		"修改": func(tx rules.StoredTransaction) syncer.Submission {
+			return editOf(tx, cashExpense("2026-11-11", 200_000))
+		},
 		"刪除": deleteOf,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -123,14 +125,14 @@ func TestAnEditWhoseAnswerWasLostIsNotAConflictWithItself(t *testing.T) {
 	f.setVersion(9)
 	dinner := byID(t, s, dinnerID)
 	f.answer(lost(f), lost(f), lost(f), lost(f))
-	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200))); !isUnconfirmed(err) {
+	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200_000))); !isUnconfirmed(err) {
 		t.Fatalf("錯誤 %v，要 UnconfirmedError", err)
 	}
 	s.ExpireCache()
 	f.takePaths()
 	f.takeCommits()
 	f.answer(func(w http.ResponseWriter, _ *http.Request) { f.serve(w, http.StatusOK, "commit-200.json") })
-	version, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200)))
+	version, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200_000)))
 	if err != nil || version != 10 {
 		t.Errorf("版本 %d：%v", version, err)
 	}
@@ -147,7 +149,7 @@ func TestAnUnansweredEditTheWorkerNeverRecordedIsAssembledAgain(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	dinner := byID(t, s, dinnerID)
 	f.answer(status(http.StatusBadGateway), f.stale(10))
-	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200))); err != nil {
+	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200_000))); err != nil {
 		t.Fatal(err)
 	}
 	commits := f.takeCommits()
@@ -161,7 +163,7 @@ func TestAnUnansweredEditTheWorkerNeverRecordedFailsWithAKnownResult(t *testing.
 	s := newSync(t, f, t.TempDir())
 	dinner := byID(t, s, dinnerID)
 	f.answer(status(http.StatusBadGateway), f.stale(10), status(http.StatusBadRequest))
-	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200))); err == nil || isUnconfirmed(err) {
+	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200_000))); err == nil || isUnconfirmed(err) {
 		t.Errorf("錯誤 %v，要知道結果的錯誤", err)
 	}
 }
@@ -172,11 +174,11 @@ func TestAnUnansweredEditThatCannotBeSentAgainIsStillUnconfirmed(t *testing.T) {
 	dinner := byID(t, s, dinnerID)
 	down := status(http.StatusBadGateway)
 	f.answer(down, down, down, down)
-	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200))); !isUnconfirmed(err) {
+	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200_000))); !isUnconfirmed(err) {
 		t.Fatalf("錯誤 %v，要 UnconfirmedError", err)
 	}
 	f.srv.Close()
-	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200))); !isUnconfirmed(err) {
+	if _, err := s.Send(t.Context(), editOf(dinner, cashExpense("2026-11-11", 200_000))); !isUnconfirmed(err) {
 		t.Errorf("離線再送的錯誤 %v，要 UnconfirmedError", err)
 	}
 }
@@ -186,9 +188,9 @@ func TestAPreviewReplacesAnEditedTransaction(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	before := readMonth(t, s, november)
 	lunch := onlyTransaction(t, before)
-	p := previewSubmission(t, s, editOf(lunch, cashExpense("2026-11-10", 200)), lunch)
+	p := previewSubmission(t, s, editOf(lunch, cashExpense("2026-11-10", 200_000)), lunch)
 	m := p.Month(before, november)
-	if got := onlyTransaction(t, m); got.ID != lunch.ID || got.Date != "2026-11-10" || summaryOf(m, "lunch") != 200 {
+	if got := onlyTransaction(t, m); got.ID != lunch.ID || got.Date != "2026-11-10" || summaryOf(m, "lunch") != 200_000 {
 		t.Errorf("預覽的 11 月 %+v", m)
 	}
 }
@@ -213,12 +215,12 @@ func TestAPreviewMovesAnEditedTransactionToItsNewMonth(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	before := readMonth(t, s, november)
 	lunch := onlyTransaction(t, before)
-	p := previewSubmission(t, s, editOf(lunch, cashExpense("2026-10-31", 200)), lunch)
+	p := previewSubmission(t, s, editOf(lunch, cashExpense("2026-10-31", 200_000)), lunch)
 	if m := p.Month(before, november); len(m.Transactions) != 0 || summaryOf(m, "lunch") != 0 {
 		t.Errorf("11 月 %+v", m)
 	}
 	october := syncer.Month{Settings: before.Settings}
-	if m := p.Month(october, "2026-10"); len(m.Transactions) != 1 || summaryOf(m, "lunch") != 200 {
+	if m := p.Month(october, "2026-10"); len(m.Transactions) != 1 || summaryOf(m, "lunch") != 200_000 {
 		t.Errorf("10 月 %+v", m)
 	}
 	if !p.Touches(november) || !p.Touches("2026-10") {
@@ -231,12 +233,12 @@ func TestAPreviewLeavesATransactionOfAnotherVersion(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	before := readMonth(t, s, november)
 	lunch := onlyTransaction(t, before)
-	p := previewSubmission(t, s, editOf(lunch, cashExpense("2026-11-11", 200)), lunch)
+	p := previewSubmission(t, s, editOf(lunch, cashExpense("2026-11-11", 200_000)), lunch)
 	newer := before
 	newer.Transactions = slices.Clone(before.Transactions)
 	newer.Transactions[0].Version++
-	if m := p.Month(newer, november); summaryOf(m, "lunch") != 180 {
-		t.Errorf("午餐 %d，要維持 180", summaryOf(m, "lunch"))
+	if m := p.Month(newer, november); summaryOf(m, "lunch") != 180_000 {
+		t.Errorf("午餐 %d，要維持 180000", summaryOf(m, "lunch"))
 	}
 }
 
@@ -278,8 +280,8 @@ func TestAPreviewOfAForeignPaymentKeepsItsFxCost(t *testing.T) {
 		change func(*rules.Expense)
 		amount int64
 	}{
-		"改備註":   {func(e *rules.Expense) { e.Note = "車站" }, 290},
-		"金額變兩倍": {func(e *rules.Expense) { e.Amount *= 2 }, 580},
+		"改備註":   {func(e *rules.Expense) { e.Note = "車站" }, 290_000},
+		"金額變兩倍": {func(e *rules.Expense) { e.Amount *= 2 }, 580_000},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSync(t, newFakeAPI(t), t.TempDir())
@@ -297,9 +299,9 @@ func TestAPreviewOfAPaymentThatCostNothingNeedsNoMarketRate(t *testing.T) {
 	s := newSync(t, newFakeAPI(t), t.TempDir())
 	ramen, entry := fxExample(t, s, rules.KindExpense)
 	e := entry.(rules.Expense)
-	e.Amount = 100
-	ramen.Input = []byte(strings.Replace(strings.Replace(string(ramen.Input), "100000", "100", 1), "21340000", "null", 1))
-	one, minusOne := int64(100), int64(-100)
+	e.Amount = 1000
+	ramen.Input = []byte(strings.Replace(strings.Replace(string(ramen.Input), "1000000", "1000", 1), "21340000", "null", 1))
+	one, minusOne := int64(1000), int64(-1000)
 	ramen.Postings[0].Amount, ramen.Postings[0].OrigAmount = 0, &one
 	ramen.Postings[1].Amount, ramen.Postings[1].OrigAmount = 0, &minusOne
 	e.Note = "車站"
@@ -314,7 +316,7 @@ func TestAPreviewOfAnExchangeKeepsBothAmounts(t *testing.T) {
 	e := entry.(rules.Transfer)
 	e.Note = "機場"
 	got := previewedRow(t, s, exchange, e)
-	if got.Postings[0].Amount != 14500 || *got.Postings[0].OrigAmount != 5000000 {
+	if got.Postings[0].Amount != 14_500_000 || *got.Postings[0].OrigAmount != 50_000_000 {
 		t.Errorf("預覽 %+v", got.Postings)
 	}
 }

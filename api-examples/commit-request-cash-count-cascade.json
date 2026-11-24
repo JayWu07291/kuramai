@@ -30,7 +30,7 @@
           "subcategoryId": "lunch",
           "paymentAccountId": "cash",
           "paymentMethod": "cash",
-          "amount": 100,
+          "amount": 100000,
           "currency": "TWD",
           "homeAmount": 0,
           "marketRate": null
@@ -48,12 +48,12 @@
         "created_at": "2026-11-11T21:00:00Z",
         "updated_at": "2026-11-11T21:00:00Z",
         "deleted_at": null,
-        "actual_amount": 900,
+        "actual_amount": 900000,
         "input": {
           "kind": "cash_count",
           "date": "2026-11-11",
           "paymentAccountId": "cash",
-          "actualAmount": 900,
+          "actualAmount": 900000,
           "marketRate": null
         },
         "pending_fill": false
@@ -64,7 +64,7 @@
         "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
         "payment_account_id": null,
         "subcategory_id": "lunch",
-        "amount": 100,
+        "amount": 100000,
         "orig_currency": null,
         "orig_amount": null,
         "fx_rate": null,
@@ -74,7 +74,7 @@
         "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
         "payment_account_id": "cash",
         "subcategory_id": null,
-        "amount": -100,
+        "amount": -100000,
         "orig_currency": null,
         "orig_amount": null,
         "fx_rate": null,
@@ -86,7 +86,7 @@
         "tx_id": "b4e81f2c-7a93-4d5e-8c16-0f2a9d3e7b58",
         "field": "amount",
         "old_value": null,
-        "new_value": "100",
+        "new_value": "100000",
         "reason": "新增",
         "actor": "iphone",
         "created_at": "2026-11-12T09:00:00Z"
@@ -175,7 +175,7 @@
       {
         "tx_id": "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36",
         "field": "amount",
-        "old_value": "100",
+        "old_value": "100000",
         "new_value": "0",
         "reason": "盤點差額重算",
         "actor": "iphone",
@@ -184,8 +184,8 @@
       {
         "tx_id": "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36",
         "field": "bookBalance",
-        "old_value": "1000",
-        "new_value": "900",
+        "old_value": "1000000",
+        "new_value": "900000",
         "reason": "盤點差額重算",
         "actor": "iphone",
         "created_at": "2026-11-12T09:00:00Z"

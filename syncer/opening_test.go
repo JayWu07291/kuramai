@@ -10,7 +10,7 @@ import (
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
-var cashOpening = syncer.Opening{Date: "2026-11-01", Amount: 1000, Version: 1}
+var cashOpening = syncer.Opening{Date: "2026-11-01", Amount: 1_000_000, Version: 1}
 
 func openingAPI(t *testing.T) *fakeAPI {
 	t.Helper()
@@ -66,8 +66,8 @@ func TestASentOpeningBalanceMovesTheCachedOpenings(t *testing.T) {
 	f, dir := openingAPI(t), t.TempDir()
 	s := newSync(t, f, dir)
 	readAccounts(t, s)
-	sendChange(t, s, editOpening("cash", "2026-10-01", 2000, 1))
-	want := syncer.Opening{Date: "2026-10-01", Amount: 2000, Version: 2}
+	sendChange(t, s, editOpening("cash", "2026-10-01", 2_000_000, 1))
+	want := syncer.Opening{Date: "2026-10-01", Amount: 2_000_000, Version: 2}
 	if acc, _ := newSync(t, f, dir).CachedAccounts(); acc.LedgerVersion != 9 || acc.Openings["cash"] != want {
 		t.Errorf("版本 %d，期初餘額 %+v，要 %+v", acc.LedgerVersion, acc.Openings, want)
 	}

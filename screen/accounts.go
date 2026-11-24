@@ -89,15 +89,19 @@ func formatAmount(amount int64, currency, plus string) string {
 	case amount > 0:
 		sign = plus
 	}
-	whole, frac := amount, int64(0)
-	if currency != rules.HomeCurrency {
-		whole, frac = amount/100, amount%100
+	return currency + " " + sign + formatNumber(amount)
+}
+
+func formatNumber(amount int64) string {
+	sign := ""
+	if amount < 0 {
+		sign, amount = "-", -amount
 	}
-	s := groupThousands(strconv.FormatInt(whole, 10))
-	if currency != rules.HomeCurrency && (rules.DecimalsOf(currency) > 0 || frac != 0) {
-		s += fmt.Sprintf(".%02d", frac)
+	s := sign + groupThousands(strconv.FormatInt(amount/rules.AmountScale, 10))
+	if frac := amount % rules.AmountScale; frac != 0 {
+		s += strings.TrimRight(fmt.Sprintf(".%03d", frac), "0")
 	}
-	return currency + " " + sign + s
+	return s
 }
 
 func groupThousands(digits string) string {

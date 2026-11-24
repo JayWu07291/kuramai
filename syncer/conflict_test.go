@@ -28,7 +28,7 @@ func conflicted(t *testing.T, c rules.Change) (*fakeAPI, *syncer.Sync, *syncer.Q
 }
 
 func TestAnItemWhoseTargetChangedOnAnotherDeviceIsAConflictWithTheirVersion(t *testing.T) {
-	_, _, q, _ := conflicted(t, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 0})
+	_, _, q, _ := conflicted(t, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 0})
 	if it := q.Items()[0]; it.Theirs.ID != dinnerID || it.Theirs.Version != 1 {
 		t.Errorf("別台的版本 %+v，要晚餐的版本 1", it.Theirs)
 	}
@@ -37,8 +37,8 @@ func TestAnItemWhoseTargetChangedOnAnotherDeviceIsAConflictWithTheirVersion(t *t
 func TestAConflictDoesNotHoldBackTheItemsAfterIt(t *testing.T) {
 	f := newFakeAPI(t)
 	q := openQueue(t, t.TempDir())
-	put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 0})
-	next := put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+	put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 0})
+	next := put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30_000)))
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestAConflictDoesNotHoldBackTheItemsAfterIt(t *testing.T) {
 }
 
 func TestAnEditOfATargetDeletedOnAnotherDeviceIsAConflictThatCanOnlyBeDropped(t *testing.T) {
-	_, _, q, _ := conflicted(t, rules.EditTransaction{TxID: lunchID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 1})
+	_, _, q, _ := conflicted(t, rules.EditTransaction{TxID: lunchID, Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 1})
 	it := q.Items()[0]
 	if it.Theirs.DeletedAt == nil || it.CanKeepMine() {
 		t.Errorf("別台的版本 %+v，要已刪除、不能保留這台的", it.Theirs)
@@ -75,7 +75,7 @@ func TestAnItemWhoseTargetDidNotChangeIsSentAgainWithoutAConflict(t *testing.T) 
 	f := newFakeAPI(t)
 	f.answer(f.stale(9))
 	q := openQueue(t, t.TempDir())
-	sub := put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 1})
+	sub := put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 1})
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestAnItemWhoseTargetDidNotChangeIsSentAgainWithoutAConflict(t *testing.T) 
 
 func TestKeepingMineSendsTheItemOnTheirVersion(t *testing.T) {
 	for name, c := range map[string]rules.Change{
-		"修改": rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 0},
+		"修改": rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 0},
 		"刪除": rules.DeleteTransaction{TxID: dinnerID, SeenVersion: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -121,7 +121,7 @@ func seenOf(c rules.Change) int {
 }
 
 func TestKeepingTheirsRemovesTheItem(t *testing.T) {
-	f, s, q, dir := conflicted(t, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 0})
+	f, s, q, dir := conflicted(t, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 0})
 	if err := q.KeepTheirs(dinnerID); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestKeepingTheirsRemovesTheItem(t *testing.T) {
 
 func TestOnlyAConflictCanBeKept(t *testing.T) {
 	q := openQueue(t, t.TempDir())
-	put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 1})
+	put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 1})
 	if _, err := q.KeepMine(dinnerID); err == nil || q.KeepTheirs(dinnerID) == nil || q.Len() != 1 {
 		t.Errorf("不是衝突的項目也能選，佇列 %+v", q.Items())
 	}

@@ -44,16 +44,16 @@ func transactions(t *testing.T, jsons ...string) []rules.StoredTransaction {
 
 const (
 	lunchTx = `{"id":"lunch","kind":"expense","date":"2026-11-11","item":"小籠包","merchant_id":"dintaifung",
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":180},{"payment_account_id":"cash","amount":-180}]}`
+		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":180000},{"payment_account_id":"cash","amount":-180000}]}`
 	salaryTx = `{"id":"salary","kind":"income","date":"2026-11-05","item":"十一月薪資",
-		"input":{"kind":"income"},"postings":[{"payment_account_id":"esun","amount":48000},{"subcategory_id":"salary","amount":-48000}]}`
+		"input":{"kind":"income"},"postings":[{"payment_account_id":"esun","amount":48000000},{"subcategory_id":"salary","amount":-48000000}]}`
 	estimateTx = `{"id":"estimate","kind":"expense","date":"2026-11-11","item":"拉麵",
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":384,"is_estimate":true},{"payment_account_id":"esun","amount":-384,"is_estimate":true}]}`
+		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":384000,"is_estimate":true},{"payment_account_id":"esun","amount":-384000,"is_estimate":true}]}`
 	zeroCountTx = `{"id":"count","kind":"cash_count","date":"2026-11-11","item":"現金盤點",
-		"input":{"kind":"cash_count","paymentAccountId":"cash","actualAmount":900},"postings":[]}`
+		"input":{"kind":"cash_count","paymentAccountId":"cash","actualAmount":900000},"postings":[]}`
 	exchangeBackTx = `{"id":"back","kind":"transfer","date":"2026-11-11","item":"換回台幣",
-		"input":{"kind":"transfer","fromAccountId":"cash-jpy","toAccountId":"esun","amount":1000000,"toAmount":2800},
-		"postings":[{"payment_account_id":"esun","amount":2800},{"payment_account_id":"cash-jpy","amount":-2900},{"subcategory_id":"fx-gain-loss","amount":100}]}`
+		"input":{"kind":"transfer","fromAccountId":"cash-jpy","toAccountId":"esun","amount":10000000,"toAmount":2800000},
+		"postings":[{"payment_account_id":"esun","amount":2800000},{"payment_account_id":"cash-jpy","amount":-2900000},{"subcategory_id":"fx-gain-loss","amount":100000}]}`
 )
 
 func exampleTransactions(t *testing.T, name string) []rules.StoredTransaction {
@@ -88,7 +88,7 @@ func wantMoney(t *testing.T, what string, got screen.Money, want string) {
 }
 
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
-	a := homeApp(t, syncer.Month{Summary: []syncer.SummaryCell{cell("lunch", 180), cell("salary", -48000)}})
+	a := homeApp(t, syncer.Month{Summary: []syncer.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
 	if got := screen.MonthLabel(a.Month); got != "2026 年 11 月" {
 		t.Errorf("月份 %q", got)
 	}
@@ -206,7 +206,7 @@ func TestSwitchingMonthsShowsThatMonthFromTheCache(t *testing.T) {
 
 func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	dir := t.TempDir()
-	a := homeApp(t, syncer.Month{Summary: []syncer.SummaryCell{cell("lunch", 180), cell("salary", -48000)}})
+	a := homeApp(t, syncer.Month{Summary: []syncer.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
 	a.ToggleBalance(saveTo(dir))
 	if !a.Preferences.HideBalance {
 		t.Error("隱藏後還顯示結餘")
@@ -305,7 +305,7 @@ func TestARejectedMonthReadShowsLoginRequired(t *testing.T) {
 
 func TestAMonthWithAnUnknownSubcategoryIsNotShownAsWrongTotals(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.HomeCached(syncer.Month{Settings: homeSettings(), Summary: []syncer.SummaryCell{cell("new", 180)}}, true)
+	a.HomeCached(syncer.Month{Settings: homeSettings(), Summary: []syncer.SummaryCell{cell("new", 180_000)}}, true)
 	if a.Home.Loaded {
 		t.Error("分類的快取比月彙總舊時，顯示了少算的金額")
 	}

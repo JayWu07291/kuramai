@@ -48,7 +48,7 @@ func TestTheAmountKeypadCalculates(t *testing.T) {
 	if total, _ := a.Entry.Total(); a.Entry.Amount.Expr != "120+100" || total != "TWD 220" {
 		t.Errorf("算式 %q = %q", a.Entry.Amount.Expr, total)
 	}
-	if e := saved(t, a).(rules.Expense); e.Amount != 220 || e.Currency != "TWD" {
+	if e := saved(t, a).(rules.Expense); e.Amount != 220_000 || e.Currency != "TWD" {
 		t.Errorf("金額 %s %d", e.Currency, e.Amount)
 	}
 }
@@ -111,7 +111,7 @@ func TestAnExpenseHasEverythingTheUserChose(t *testing.T) {
 	e.Item, e.Note = "悠遊卡加值", "車站"
 	want := rules.Expense{
 		Date: "2026-11-11", Item: "悠遊卡加值", Note: "車站", SubcategoryID: "bus", PaymentAccountID: "esun",
-		PaymentMethod: rules.MethodEPay, Amount: 90, Currency: "TWD", TagIDs: []string{"trip"},
+		PaymentMethod: rules.MethodEPay, Amount: 90_000, Currency: "TWD", TagIDs: []string{"trip"},
 	}
 	if got := saved(t, a); !sameEntry(got, want) {
 		t.Errorf("記下 %+v，要 %+v", got, want)
@@ -127,7 +127,7 @@ func TestAnIncomeHasNoPaymentMethod(t *testing.T) {
 	if m := a.Entry.Methods(); len(m) != 0 {
 		t.Errorf("收入有付款方式 %q", m)
 	}
-	want := rules.Income{Date: today, SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500, Currency: "TWD"}
+	want := rules.Income{Date: today, SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500_000, Currency: "TWD"}
 	if got := saved(t, a); !sameEntry(got, want) {
 		t.Errorf("記下 %+v，要 %+v", got, want)
 	}
@@ -142,7 +142,7 @@ func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 	a.Entry.Press("7")
 	a.Entry.MerchantID = "bakery"
 	a.Entry.ToAccountID = "cash"
-	want := rules.Transfer{Date: today, FromAccountID: "esun", ToAccountID: "cash", Amount: 7}
+	want := rules.Transfer{Date: today, FromAccountID: "esun", ToAccountID: "cash", Amount: 7_000}
 	if got := saved(t, a); !sameEntry(got, want) {
 		t.Errorf("記下 %+v，要 %+v", got, want)
 	}
@@ -169,7 +169,7 @@ func TestAMerchantFillsTheSubcategoryAccountAndItem(t *testing.T) {
 	a.Entry.ChooseMerchant("bakery")
 	want := rules.Expense{
 		Date: today, Item: "可頌", MerchantID: "bakery", SubcategoryID: "bus", PaymentAccountID: "esun",
-		PaymentMethod: rules.MethodCard, Amount: 9, Currency: "TWD",
+		PaymentMethod: rules.MethodCard, Amount: 9_000, Currency: "TWD",
 	}
 	if got := saved(t, a); !sameEntry(got, want) {
 		t.Errorf("記下 %+v，要 %+v", got, want)

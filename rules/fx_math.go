@@ -7,8 +7,6 @@ import (
 
 const RateScale = 100_000_000
 
-const estimateDivisor = 100 * RateScale
-
 func mulDivSigned(orig, num, den int64) int64 {
 	n := int64(mulDivRound(uint64(abs(orig)), uint64(num), uint64(den)))
 	if orig < 0 {
@@ -33,6 +31,6 @@ func rateOf(home, orig int64) *int64 {
 	if orig == 0 {
 		return nil
 	}
-	rate := int64(mulDivRound(uint64(abs(home)), estimateDivisor, uint64(abs(orig))))
+	rate := int64(mulDivRound(uint64(abs(home)), RateScale, uint64(abs(orig))))
 	return &rate
 }

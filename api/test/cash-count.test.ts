@@ -28,13 +28,13 @@ describe("期初餘額和現金盤點的送出", () => {
     expect(await read("/balances")).toEqual({
       ledgerVersion: 8,
       balances: [
-        { payment_account_id: "cash", amount: 1000 },
+        { payment_account_id: "cash", amount: 1_000_000 },
         { payment_account_id: "esun", amount: 0 },
       ],
     });
     expect(await read("/monthly-summary?month=2026-11")).toEqual({
       ledgerVersion: 8,
-      monthly_summary: [{ payment_account_id: "cash", subcategory_id: null, amount: 1000, orig_amount: null }],
+      monthly_summary: [{ payment_account_id: "cash", subcategory_id: null, amount: 1_000_000, orig_amount: null }],
     });
   });
 
@@ -44,15 +44,15 @@ describe("期初餘額和現金盤點的送出", () => {
     expect(await read("/balances")).toEqual({
       ledgerVersion: 9,
       balances: [
-        { payment_account_id: "cash", amount: 900 },
+        { payment_account_id: "cash", amount: 900_000 },
         { payment_account_id: "esun", amount: 0 },
       ],
     });
     expect(await read("/monthly-summary?month=2026-11")).toEqual({
       ledgerVersion: 9,
       monthly_summary: [
-        { payment_account_id: null, subcategory_id: "unrecorded-cash", amount: 100, orig_amount: null },
-        { payment_account_id: "cash", subcategory_id: null, amount: 900, orig_amount: null },
+        { payment_account_id: null, subcategory_id: "unrecorded-cash", amount: 100_000, orig_amount: null },
+        { payment_account_id: "cash", subcategory_id: null, amount: 900_000, orig_amount: null },
       ],
     });
   });
@@ -61,7 +61,7 @@ describe("期初餘額和現金盤點的送出", () => {
     await send(openingRequest);
     await send(cashCountRequest);
     const { transactions } = await read("/transactions?month=2026-11");
-    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ kind: "cash_count", actual_amount: 900, version: 1 });
+    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ kind: "cash_count", actual_amount: 900_000, version: 1 });
   });
 
   it("修改現金盤點的實際金額：actual_amount 跟著覆寫", async () => {
@@ -71,12 +71,12 @@ describe("期初餘額和現金盤點的送出", () => {
     edited.commitId = crypto.randomUUID();
     edited.ledgerVersion = 9;
     edited.targets = [{ txId: COUNT, version: 1 as never }];
-    edited.rows.transactions[0].actual_amount = 950;
-    edited.rows.postings = edited.rows.postings.map((p) => ({ ...p, amount: Math.sign(p.amount) * 50 }));
+    edited.rows.transactions[0].actual_amount = 950_000;
+    edited.rows.postings = edited.rows.postings.map((p) => ({ ...p, amount: Math.sign(p.amount) * 50_000 }));
     edited.rows.audit_log = [];
     await send(edited);
     const { transactions } = await read("/transactions?month=2026-11");
-    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ actual_amount: 950, version: 2 });
+    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ actual_amount: 950_000, version: 2 });
   });
 });
 
@@ -84,15 +84,15 @@ describe("差額是 0 的現金盤點", () => {
   it("沒有分錄的現金盤點可以送出，交易列表回傳它", async () => {
     await send(openingRequest);
     const zero = structuredClone(cashCountRequest);
-    zero.rows.transactions[0].actual_amount = 1000;
-    zero.rows.transactions[0].input.actualAmount = 1000;
+    zero.rows.transactions[0].actual_amount = 1_000_000;
+    zero.rows.transactions[0].input.actualAmount = 1_000_000;
     zero.rows.postings = [];
-    const newValue: Record<string, string> = { actualAmount: "1000", amount: "0", bookBalance: "1000" };
+    const newValue: Record<string, string> = { actualAmount: "1000000", amount: "0", bookBalance: "1000000" };
     zero.rows.audit_log = zero.rows.audit_log.map((a) => ({ ...a, new_value: newValue[a.field] ?? a.new_value }));
     await send(zero);
     const { transactions } = await read("/transactions?month=2026-11");
-    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ kind: "cash_count", actual_amount: 1000, postings: [] });
-    expect((await read("/balances")).balances).toContainEqual({ payment_account_id: "cash", amount: 1000 });
+    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ kind: "cash_count", actual_amount: 1_000_000, postings: [] });
+    expect((await read("/balances")).balances).toContainEqual({ payment_account_id: "cash", amount: 1_000_000 });
     await expectSummaryIsSumOfPostings("2026-11");
   });
 
@@ -101,8 +101,8 @@ describe("差額是 0 的現金盤點", () => {
     await send(cashCountRequest);
     await send(cashCountCascadeRequest);
     const { transactions } = await read("/transactions?month=2026-11");
-    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ actual_amount: 900, version: 1, postings: [] });
-    expect((await read("/balances")).balances).toContainEqual({ payment_account_id: "cash", amount: 900 });
+    expect(transactions.find((t: { id: string }) => t.id === COUNT)).toMatchObject({ actual_amount: 900_000, version: 1, postings: [] });
+    expect((await read("/balances")).balances).toContainEqual({ payment_account_id: "cash", amount: 900_000 });
     await expectSummaryIsSumOfPostings("2026-11");
   });
 });

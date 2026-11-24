@@ -31,7 +31,7 @@ function rowsOf(use: Use) {
   let input: Record<string, unknown>;
   let postings;
   if (kind === "transfer") {
-    input = { ...base, fromAccountId: "esun", toAccountId: "cash", amount: 100, toAmount: 0 };
+    input = { ...base, fromAccountId: "esun", toAccountId: "cash", amount: 100_000, toAmount: 0 };
     postings = [posting("cash", null, 100), posting("esun", null, -100)];
   } else {
     const subcategory = use.subcategory ?? (kind === "income" ? "salary" : "lunch");
@@ -41,7 +41,7 @@ function rowsOf(use: Use) {
       subcategoryId: subcategory,
       paymentAccountId: "cash",
       ...(kind === "expense" ? { paymentMethod: "cash" } : {}),
-      amount: 100,
+      amount: 100_000,
       currency: "TWD",
       marketRate: null,
     };

@@ -30,7 +30,7 @@ func pressedSave(t *testing.T) time.Time {
 func bankExpense() rules.Expense {
 	return rules.Expense{
 		Date: "2026-11-11", SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard,
-		Amount: 250, Currency: "TWD", TagIDs: []string{"trip"},
+		Amount: 250_000, Currency: "TWD", TagIDs: []string{"trip"},
 	}
 }
 
@@ -125,19 +125,19 @@ func countDifference(c commitRequest) (int64, bool) {
 
 func TestMissingItemsAreReadThenAssembledAgain(t *testing.T) {
 	f := newFakeAPI(t)
-	send(t, newSync(t, f, t.TempDir()), cashExpense("2026-11-10", 30))
+	send(t, newSync(t, f, t.TempDir()), cashExpense("2026-11-10", 30_000))
 	if paths := f.takePaths(); !slices.Contains(paths, "/api/account-transactions") {
 		t.Errorf("讀取 %v，沒有照「缺少」讀現金帳戶", paths)
 	}
-	if got, ok := countDifference(onlyCommit(t, f)); !ok || got != 70 {
-		t.Errorf("盤點的差額 %d，要 70", got)
+	if got, ok := countDifference(onlyCommit(t, f)); !ok || got != 70_000 {
+		t.Errorf("盤點的差額 %d，要 70000", got)
 	}
 }
 
 func TestAnEditReadsItsTargetByIDThenAssemblesAgain(t *testing.T) {
 	f := newFakeAPI(t)
 	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
-		rules.EditTransaction{TxID: "4b8e2d61-9c3f-4a7e-b5d1-8f2a6c0e3d97", Entry: cashExpense("2026-11-11", 200), SeenVersion: 1},
+		rules.EditTransaction{TxID: "4b8e2d61-9c3f-4a7e-b5d1-8f2a6c0e3d97", Entry: cashExpense("2026-11-11", 200_000), SeenVersion: 1},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -153,11 +153,11 @@ func TestAnEditReadsItsTargetByIDThenAssemblesAgain(t *testing.T) {
 func TestASecondCommitAssemblesOnTheLedgerInMemory(t *testing.T) {
 	f := newFakeAPI(t)
 	s := newSync(t, f, t.TempDir())
-	send(t, s, cashExpense("2026-11-10", 30))
+	send(t, s, cashExpense("2026-11-10", 30_000))
 	f.takePaths()
 	f.takeCommits()
 	_, err := s.Send(t.Context(), syncer.Submission{ID: "second", Changes: []rules.Change{
-		rules.NewTransaction{TxID: "second", Entry: cashExpense("2026-11-10", 20), CreatedAt: pressedSave(t)},
+		rules.NewTransaction{TxID: "second", Entry: cashExpense("2026-11-10", 20_000), CreatedAt: pressedSave(t)},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -166,15 +166,15 @@ func TestASecondCommitAssemblesOnTheLedgerInMemory(t *testing.T) {
 		t.Errorf("端點 %v，要只有送出", paths)
 	}
 	c := onlyCommit(t, f)
-	if got, _ := countDifference(c); c.LedgerVersion != 9 || got != 50 {
-		t.Errorf("帳本版本號 %d、盤點的差額 %d，要 9、50", c.LedgerVersion, got)
+	if got, _ := countDifference(c); c.LedgerVersion != 9 || got != 50_000 {
+		t.Errorf("帳本版本號 %d、盤點的差額 %d，要 9、50000", c.LedgerVersion, got)
 	}
 }
 
 func TestAStaleLedgerIsReadAgainThenTheSameSubmissionIsSentAgain(t *testing.T) {
 	f := newFakeAPI(t)
 	f.answer(f.stale(10))
-	send(t, newSync(t, f, t.TempDir()), cashExpense("2026-11-10", 30))
+	send(t, newSync(t, f, t.TempDir()), cashExpense("2026-11-10", 30_000))
 	commits := f.takeCommits()
 	if len(commits) != 2 {
 		t.Fatalf("送出 %d 次，要 2 次", len(commits))
@@ -200,7 +200,7 @@ func TestAReadOfANewerLedgerDuringAssemblyReadsTheLedgerAgain(t *testing.T) {
 			f.setVersion(9)
 		}
 	})
-	send(t, newSync(t, f, t.TempDir()), cashExpense("2026-11-10", 30))
+	send(t, newSync(t, f, t.TempDir()), cashExpense("2026-11-10", 30_000))
 	if c := onlyCommit(t, f); c.LedgerVersion != 9 {
 		t.Errorf("帳本版本號 %d，要 9", c.LedgerVersion)
 	}
@@ -255,7 +255,7 @@ func TestAFailedReadIsRetriedWithBackoff(t *testing.T) {
 	f := newFakeAPI(t)
 	f.breakEndpoint("/api/account-transactions")
 	tries := 0
-	send(t, sleepingSync(f, t.TempDir(), func(time.Duration) { tries++; f.breakEndpoint("") }), cashExpense("2026-11-10", 30))
+	send(t, sleepingSync(f, t.TempDir(), func(time.Duration) { tries++; f.breakEndpoint("") }), cashExpense("2026-11-10", 30_000))
 	if tries != 1 {
 		t.Errorf("重試 %d 次，要 1 次", tries)
 	}
@@ -372,8 +372,8 @@ func TestASentTransactionIsInTheCachedMonthWithoutReadingAgain(t *testing.T) {
 	if len(m.Transactions) != 2 {
 		t.Fatalf("交易 %+v", m.Transactions)
 	}
-	if got := summaryOf(m, "lunch"); got != 430 {
-		t.Errorf("月彙總的午餐 %d，要 430", got)
+	if got := summaryOf(m, "lunch"); got != 430_000 {
+		t.Errorf("月彙總的午餐 %d，要 430000", got)
 	}
 	f.takePaths()
 	readMonth(t, s, november)
@@ -412,7 +412,7 @@ func TestATransactionOfAnotherMonthLeavesTheCachedMonth(t *testing.T) {
 	e := bankExpense()
 	e.Date = "2026-10-31"
 	send(t, s, e)
-	if m := cachedMonth(t, s, november); len(m.Transactions) != 1 || summaryOf(m, "lunch") != 180 {
+	if m := cachedMonth(t, s, november); len(m.Transactions) != 1 || summaryOf(m, "lunch") != 180_000 {
 		t.Errorf("11 月變成 %+v", m)
 	}
 }
@@ -421,15 +421,15 @@ func TestAnEditReplacesTheTransactionInTheCache(t *testing.T) {
 	f := newFakeAPI(t)
 	s := newSync(t, f, t.TempDir())
 	readMonth(t, s, november)
-	e := cashExpense("2026-11-11", 200)
+	e := cashExpense("2026-11-11", 200_000)
 	_, err := s.Send(t.Context(), syncer.Submission{ID: commitID, Changes: []rules.Change{
 		rules.EditTransaction{TxID: "4b8e2d61-9c3f-4a7e-b5d1-8f2a6c0e3d97", Entry: e, SeenVersion: 1},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := summaryOf(cachedMonth(t, s, november), "lunch"); got != 200 {
-		t.Errorf("月彙總的午餐 %d，要 180 - 180 + 200 = 200", got)
+	if got := summaryOf(cachedMonth(t, s, november), "lunch"); got != 200_000 {
+		t.Errorf("月彙總的午餐 %d，要 180000 - 180000 + 200000 = 200000", got)
 	}
 }
 
@@ -452,10 +452,10 @@ func TestASentTransactionMovesTheCachedBalances(t *testing.T) {
 	readAccounts(t, s)
 	send(t, s, bankExpense())
 	got := balancesOf(t, s)
-	if got["esun"].Amount != -14750 || got["cash"].Amount != 0 {
+	if got["esun"].Amount != -14_750_000 || got["cash"].Amount != 0 {
 		t.Errorf("餘額 %+v", got)
 	}
-	if jpy := got["cash-jpy"]; jpy.Amount != 14210 || jpy.OrigAmount == nil || *jpy.OrigAmount != 4900000 {
+	if jpy := got["cash-jpy"]; jpy.Amount != 14_210_000 || jpy.OrigAmount == nil || *jpy.OrigAmount != 49_000_000 {
 		t.Errorf("外幣帳戶的餘額 %+v", jpy)
 	}
 }
@@ -464,8 +464,8 @@ func TestATransferMovesBothCachedBalances(t *testing.T) {
 	f := newFakeAPI(t)
 	s := newSync(t, f, t.TempDir())
 	readAccounts(t, s)
-	send(t, s, rules.Transfer{Date: "2026-11-12", FromAccountID: "esun", ToAccountID: "cash", Amount: 500})
-	if got := balancesOf(t, s); got["esun"].Amount != -15000 || got["cash"].Amount != 500 {
+	send(t, s, rules.Transfer{Date: "2026-11-12", FromAccountID: "esun", ToAccountID: "cash", Amount: 500_000})
+	if got := balancesOf(t, s); got["esun"].Amount != -15_000_000 || got["cash"].Amount != 500_000 {
 		t.Errorf("餘額 %+v", got)
 	}
 }
@@ -499,9 +499,9 @@ func TestACascadedCashCountChangesTheCachedSummaryByItsDifference(t *testing.T) 
 	f := newFakeAPI(t)
 	s := newSync(t, f, t.TempDir())
 	readMonth(t, s, november)
-	send(t, s, cashExpense("2026-11-10", 30))
-	if got := summaryOf(cachedMonth(t, s, november), rules.UnrecordedCashID); got != -30 {
-		t.Errorf("未記錄的現金支出變動 %d，要 -30", got)
+	send(t, s, cashExpense("2026-11-10", 30_000))
+	if got := summaryOf(cachedMonth(t, s, november), rules.UnrecordedCashID); got != -30_000 {
+		t.Errorf("未記錄的現金支出變動 %d，要 -30000", got)
 	}
 }
 

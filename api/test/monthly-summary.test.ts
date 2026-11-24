@@ -45,9 +45,9 @@ describe("月彙總等於分錄的加總", () => {
 
   it("修改金額：那一格換成新的加總，不和舊值相加", async () => {
     await ok(postJson("/commit", commitRequest));
-    await ok(sendLunch({}, commitRequest.rows.postings.map((p) => ({ ...p, amount: Math.sign(p.amount) * 500 }))));
+    await ok(sendLunch({}, commitRequest.rows.postings.map((p) => ({ ...p, amount: Math.sign(p.amount) * 500_000 }))));
     await expectSummaryIsSumOfPostings("2026-11");
-    expect((await summaryOf("2026-11")).map((c) => c.amount)).toEqual([500, -500]);
+    expect((await summaryOf("2026-11")).map((c) => c.amount)).toEqual([500_000, -500_000]);
   });
 
   it("刪除交易：它的分錄不計入，沒有分錄的格沒有列", async () => {
@@ -68,8 +68,8 @@ describe("月彙總等於分錄的加總", () => {
     expect(november.find((c) => c.payment_account_id === "cash-jpy")).toEqual({
       payment_account_id: "cash-jpy",
       subcategory_id: null,
-      amount: -290,
-      orig_amount: -100000,
+      amount: -290_000,
+      orig_amount: -1_000_000,
     });
   });
 

@@ -24,7 +24,7 @@ func lunchItems(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
 	a, tt := entryApp(t)
 	a.state.Entry.ChooseSubcategory("lunch")
-	date, created, amount, currency := today, today+"T04:00:00Z", int64(160), "TWD"
+	date, created, amount, currency := today, today+"T04:00:00Z", int64(160_000), "TWD"
 	a.state.EntryItemsRead("lunch", rules.ItemUsage{Items: []rules.ItemUse{
 		{Item: "牛肉麵", Count: 3, LastDate: &date, LastCreatedAt: &created, LastAmount: &amount, LastCurrency: &currency},
 		{Item: "便當", Count: 1, LastDate: &date},
@@ -175,15 +175,15 @@ func TestTheCurrencyMenuShowsTheChosenCurrency(t *testing.T) {
 	}
 }
 
-func TestTheKeypadDotFollowsTheEntry(t *testing.T) {
+func TestTheKeypadDotCanBeTappedForEveryCurrency(t *testing.T) {
 	a, tt := entryApp(t)
 	if access(t, tt, ".").Disabled {
 		t.Error("TWD 的「.」停用")
 	}
 	a.state.Entry.ChooseAccount("cash-jpy")
 	tt.Frame()
-	if !access(t, tt, ".").Disabled {
-		t.Error("JPY 的「.」可以按")
+	if access(t, tt, ".").Disabled {
+		t.Error("JPY 的「.」停用")
 	}
 }
 

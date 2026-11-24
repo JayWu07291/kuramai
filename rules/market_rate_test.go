@@ -13,8 +13,8 @@ func TestEditingTheNoteKeepsTheMarketRateOfTheInput(t *testing.T) {
 	e := cardLunch("2027-05-01", "JPY", 1000*yen)
 	e.Note = "補備註"
 	commit, l := fxSend(t, l, nil, rules.EditTransaction{TxID: "second", Entry: e, SeenVersion: 1})
-	if got := homeOf(t, l, "second"); got != 220 {
-		t.Errorf("台幣金額是 %d，要 220", got)
+	if got := homeOf(t, l, "second"); got != 220*twd {
+		t.Errorf("台幣金額是 %d，要 220000", got)
 	}
 	assertAudit(t, auditOf(t, commit, "second"), map[string][2]string{"note": {"null", `"補備註"`}})
 }
@@ -22,8 +22,8 @@ func TestEditingTheNoteKeepsTheMarketRateOfTheInput(t *testing.T) {
 func TestEstimatePostingFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_340_000), payByCard("pay", "2027-05-01", "JPY", 1800*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 384, orig: 1800 * yen, rate: 21_333_333, estimate: true},
-		{account: "esun", amount: -384, orig: -1800 * yen, rate: 21_333_333, estimate: true},
+		{subcategory: "lunch", amount: 384_120, orig: 1800 * yen, rate: 21_340_000, estimate: true},
+		{account: "esun", amount: -384_120, orig: -1800 * yen, rate: 21_340_000, estimate: true},
 	})
 }
 
@@ -51,10 +51,10 @@ func assertInputRate(t *testing.T, l rules.Ledger, txID string, want int64) {
 }
 
 func TestFxCostPaymentStoresTheMarketRateTheCallerBrought(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 14500, 50000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 14500*twd, 50000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), payLunch("pay", "2027-05-02", 1000*yen))
-	if got := homeOf(t, l, "pay"); got != 290 {
-		t.Errorf("台幣金額是 %d，要依換匯成本 290", got)
+	if got := homeOf(t, l, "pay"); got != 290*twd {
+		t.Errorf("台幣金額是 %d，要依換匯成本 290000", got)
 	}
 	assertInputRate(t, l, "pay", 21_000_000)
 }
@@ -63,8 +63,8 @@ func TestChangingTheDateReplacesTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-02", 22_000_000),
 		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-02", "JPY", 1000*yen), SeenVersion: 1})
-	if got := homeOf(t, l, "pay"); got != 220 {
-		t.Errorf("台幣金額是 %d，要 220", got)
+	if got := homeOf(t, l, "pay"); got != 220*twd {
+		t.Errorf("台幣金額是 %d，要 220000", got)
 	}
 	assertInputRate(t, l, "pay", 22_000_000)
 }
@@ -73,8 +73,8 @@ func TestChangingTheAmountKeepsTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-05-01", 25_000_000),
 		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-01", "JPY", 2000*yen), SeenVersion: 1})
-	if got := homeOf(t, l, "pay"); got != 420 {
-		t.Errorf("台幣金額是 %d，要依 0.21 算成 420", got)
+	if got := homeOf(t, l, "pay"); got != 420*twd {
+		t.Errorf("台幣金額是 %d，要依 0.21 算成 420000", got)
 	}
 	assertInputRate(t, l, "pay", 21_000_000)
 }
@@ -84,8 +84,8 @@ func TestANewerRateDoesNotChangeATransactionThatHasARate(t *testing.T) {
 	e := cardLunch("2027-05-01", "JPY", 1000*yen)
 	e.Note = "一蘭"
 	commit, l := fxSend(t, l, jpyOn("2027-05-01", 25_000_000), rules.EditTransaction{TxID: "pay", Entry: e, SeenVersion: 1})
-	if got := homeOf(t, l, "pay"); got != 210 {
-		t.Errorf("台幣金額是 %d，要 210", got)
+	if got := homeOf(t, l, "pay"); got != 210*twd {
+		t.Errorf("台幣金額是 %d，要 210000", got)
 	}
 	if _, ok := auditOf(t, commit, "pay")["homeAmount"]; ok {
 		t.Error("稽核紀錄有台幣金額的修改")
@@ -95,7 +95,7 @@ func TestANewerRateDoesNotChangeATransactionThatHasARate(t *testing.T) {
 func earlierExchangeThenPayment(t *testing.T) rules.Ledger {
 	t.Helper()
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex", "2027-05-01", 14500, 50000*yen),
+		exchangeInto("ex", "2027-05-01", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-05-03", 1000*yen),
 	)
 	assertInputRate(t, l, "pay", 0)
@@ -122,8 +122,8 @@ func TestTheRateSuppliedForACascadeIsWrittenIntoItsInput(t *testing.T) {
 	if got := inputRate(t, *row); got == nil || *got != 21_340_000 {
 		t.Errorf("連帶交易的輸入裡的市場匯率是 %v，要 21340000", got)
 	}
-	if got := homeOf(t, l, "pay"); got != 213 {
-		t.Errorf("付款的台幣金額是 %d，要 213", got)
+	if got := homeOf(t, l, "pay"); got != 213_400 {
+		t.Errorf("付款的台幣金額是 %d，要 213400", got)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestARequiredRateReportedUnavailableFailsTheAssembly(t *testing.T) {
 }
 
 func TestAnOptionalRateReportedUnavailableLeavesOnlyTheTransactionsNeedingItPending(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 14500, 50000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 14500*twd, 50000*yen))
 	in := rules.AssembleInput{
 		Changes: []rules.Change{payByCard("card", "2027-05-03", "JPY", 1000*yen), payLunch("cash", "2027-05-03", 1000*yen)},
 		Now:     fxNow, Actor: "iphone",
@@ -172,7 +172,7 @@ func TestReplayUsesTheMarketRateOfEachInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]int64{"first": 210, "second": 220} {
+	for id, want := range map[string]int64{"first": 210 * twd, "second": 220 * twd} {
 		if got := homeOf(t, r, id); got != want {
 			t.Errorf("重放後 %s 的台幣金額是 %d，要 %d", id, got, want)
 		}
@@ -182,9 +182,9 @@ func TestReplayUsesTheMarketRateOfEachInput(t *testing.T) {
 func TestChangingTheCurrencyReplacesTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	_, l = fxSend(t, l, market{"USD": {"2027-05-01": 3_250_000_000}},
-		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-01", "USD", 10*100), SeenVersion: 1})
-	if got := homeOf(t, l, "pay"); got != 325 {
-		t.Errorf("台幣金額是 %d，要 10 × 32.5 = 325", got)
+		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-01", "USD", 10*usd), SeenVersion: 1})
+	if got := homeOf(t, l, "pay"); got != 325*twd {
+		t.Errorf("台幣金額是 %d，要 10 × 32.5 = 325000", got)
 	}
 	assertInputRate(t, l, "pay", 3_250_000_000)
 }

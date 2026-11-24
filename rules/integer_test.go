@@ -46,8 +46,8 @@ func TestEstimateUsesTheIntegerMarketRate(t *testing.T) {
 		orig, rate   int64
 		want, fxRate int64
 	}{
-		{"捨去", 12345 * yen, 21_345_678, 2635, 21_344_674},
-		{".5 往遠離 0 的方向進位", 1 * yen, 150_000_000, 2, 200_000_000},
+		{"捨去", 12345 * yen, 21_345_600, 2_635_114, 21_345_597},
+		{".5 往遠離 0 的方向進位", 1, 150_000_000, 2, 200_000_000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, l := fxSend(t, fxLedger(t), jpyOn("2027-01-03", c.rate), payByCard("pay", "2027-01-03", "JPY", c.orig))
@@ -60,17 +60,17 @@ func TestEstimateUsesTheIntegerMarketRate(t *testing.T) {
 }
 
 func TestFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 10000, 30000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 10000*twd, 30000*yen))
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 333, orig: 1000 * yen, rate: 33_300_000},
-		{account: "cash-jpy", amount: -333, orig: -1000 * yen, rate: 33_300_000},
+		{subcategory: "lunch", amount: 333_333, orig: 1000 * yen, rate: 33_333_300},
+		{account: "cash-jpy", amount: -333_333, orig: -1000 * yen, rate: 33_333_300},
 	})
 }
 
 func onlyOneThousandYen(t *testing.T) rules.Ledger {
 	t.Helper()
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-03-31", 300, 1000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-03-31", 300*twd, 1000*yen))
 	return l
 }
 
@@ -80,11 +80,11 @@ func TestSameDayOrderFollowsTheCreatedAtPassedIn(t *testing.T) {
 		rules.NewTransaction{TxID: "late", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: late},
 		rules.NewTransaction{TxID: "early", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: early},
 	)
-	if got := homeOf(t, l, "early"); got != 300 {
-		t.Errorf("先建立的付款是 %d 台幣，要 300（先算，用換匯成本）", got)
+	if got := homeOf(t, l, "early"); got != 300*twd {
+		t.Errorf("先建立的付款是 %d，要 300000（先算，用換匯成本）", got)
 	}
-	if got := homeOf(t, l, "late"); got != 210 {
-		t.Errorf("後建立的付款是 %d 台幣，要 210（後算，用市場匯率）", got)
+	if got := homeOf(t, l, "late"); got != 210*twd {
+		t.Errorf("後建立的付款是 %d，要 210000（後算，用市場匯率）", got)
 	}
 	pay, _ := l.Transaction("early")
 	if want := early.UTC().Format(time.RFC3339); pay.CreatedAt != want {
@@ -97,24 +97,7 @@ func TestSameCreatedAtOrdersById(t *testing.T) {
 		rules.NewTransaction{TxID: "b-pay", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: fxNow},
 		rules.NewTransaction{TxID: "a-pay", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: fxNow},
 	)
-	if got := homeOf(t, l, "a-pay"); got != 300 {
-		t.Errorf("a-pay 是 %d 台幣，要 300（先算，用換匯成本）", got)
+	if got := homeOf(t, l, "a-pay"); got != 300*twd {
+		t.Errorf("a-pay 是 %d，要 300000（先算，用換匯成本）", got)
 	}
-}
-
-func assertDecimals(t *testing.T, currencies []string, want int) {
-	t.Helper()
-	for _, currency := range currencies {
-		if got := rules.DecimalsOf(currency); got != want {
-			t.Errorf("%s 的小數位是 %d，要 %d", currency, got, want)
-		}
-	}
-}
-
-func TestTWDJPYAndKRWAmountBoxesHaveNoDecimals(t *testing.T) {
-	assertDecimals(t, []string{"TWD", "JPY", "KRW"}, 0)
-}
-
-func TestOtherForeignAmountBoxesHaveTwoDecimals(t *testing.T) {
-	assertDecimals(t, []string{"USD", "EUR", "CNY", "HKD", "GBP", "THB", "SGD"}, 2)
 }
