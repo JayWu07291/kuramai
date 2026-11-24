@@ -23,7 +23,7 @@ func moveYen(id, date string, orig int64) rules.Change {
 func TestExchangeIntoForeignRecordsTheTwdPaidOnBothSides(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-02-01", 14500*twd, 50000*yen))
 	assertFxPostings(t, l, "ex", []fxPosting{
-		{account: "cash-jpy", amount: 14500 * twd, orig: 50000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: 14500 * twd, orig: 50000 * yen, rate: 0.29},
 		{account: "post", amount: -14500 * twd},
 	})
 }
@@ -36,7 +36,7 @@ func TestExchangeBackRecordsTheDifferenceFromTheFxCostAsFxGainLoss(t *testing.T)
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "back", Entry: exchangeBack("2027-03-03", 10000*yen, 2700*twd)})
 	assertFxPostings(t, l, "back", []fxPosting{
 		{account: "post", amount: 2700 * twd},
-		{account: "cash-jpy", amount: -2900 * twd, orig: -10000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: -2900 * twd, orig: -10000 * yen, rate: 0.29},
 		{subcategory: rules.FxGainLossID, amount: 200 * twd},
 	})
 }
@@ -46,7 +46,7 @@ func TestExchangeBackForMoreThanTheFxCostIsANegativeGainLoss(t *testing.T) {
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "back", Entry: exchangeBack("2027-03-07", 10000*yen, 3000*twd)})
 	assertFxPostings(t, l, "back", []fxPosting{
 		{account: "post", amount: 3000 * twd},
-		{account: "cash-jpy", amount: -2900 * twd, orig: -10000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: -2900 * twd, orig: -10000 * yen, rate: 0.29},
 		{subcategory: rules.FxGainLossID, amount: -100 * twd},
 	})
 }
@@ -64,7 +64,7 @@ func TestFxGainLossFollowsTheRevaluedFxCost(t *testing.T) {
 	commit, l := fxSend(t, exchangedBack(t), nil, rules.EditTransaction{TxID: "ex", Entry: exchangeIn("2027-03-10", 15000*twd, 50000*yen), SeenVersion: 1})
 	assertFxPostings(t, l, "back", []fxPosting{
 		{account: "post", amount: 2800 * twd},
-		{account: "cash-jpy", amount: -3000 * twd, orig: -10000 * yen, rate: 30_000_000},
+		{account: "cash-jpy", amount: -3000 * twd, orig: -10000 * yen, rate: 0.3},
 		{subcategory: rules.FxGainLossID, amount: 200 * twd},
 	})
 	assertAudit(t, auditOf(t, commit, "back"), map[string][2]string{"homeAmount": {"2900000", "3000000"}})
@@ -116,8 +116,8 @@ func TestMovingYenBetweenAccountsUsesTheFxCost(t *testing.T) {
 		rules.NewTransaction{TxID: "pay", Entry: fxLunch("2027-01-03", "esun-jpy", 1000*yen)},
 	)
 	assertFxPostings(t, l, "move", []fxPosting{
-		{account: "esun-jpy", amount: 8700 * twd, orig: 30000 * yen, rate: 29_000_000},
-		{account: "cash-jpy", amount: -8700 * twd, orig: -30000 * yen, rate: 29_000_000},
+		{account: "esun-jpy", amount: 8700 * twd, orig: 30000 * yen, rate: 0.29},
+		{account: "cash-jpy", amount: -8700 * twd, orig: -30000 * yen, rate: 0.29},
 	})
 	if got := homeOf(t, l, "pay"); got != 290*twd {
 		t.Errorf("從日圓活存付的台幣金額是 %d，要 290000：轉帳不改變換匯成本", got)
@@ -143,8 +143,8 @@ func TestEditingAnExchangeRevaluesTheOtherYenAccount(t *testing.T) {
 	)
 	commit, l := fxSend(t, l, nil, rules.EditTransaction{TxID: "ex", Entry: exchangeIn("2027-03-01", 15000*twd, 50000*yen), SeenVersion: 1})
 	assertFxPostings(t, l, "move", []fxPosting{
-		{account: "esun-jpy", amount: 9000 * twd, orig: 30000 * yen, rate: 30_000_000},
-		{account: "cash-jpy", amount: -9000 * twd, orig: -30000 * yen, rate: 30_000_000},
+		{account: "esun-jpy", amount: 9000 * twd, orig: 30000 * yen, rate: 0.3},
+		{account: "cash-jpy", amount: -9000 * twd, orig: -30000 * yen, rate: 0.3},
 	})
 	if got := homeOf(t, l, "fromB"); got != 300*twd {
 		t.Errorf("日圓活存的付款是 %d，要 300000", got)
@@ -160,20 +160,20 @@ func TestForeignTransferAmountsRoundToThousandths(t *testing.T) {
 		rules.NewTransaction{TxID: "move", Entry: rules.Transfer{Date: "2027-05-04", FromAccountID: "cash-usd", ToAccountID: "cash-usd-2", Amount: 10_505}},
 	)
 	assertFxPostings(t, l, "move", []fxPosting{
-		{account: "cash-usd-2", amount: 341_413, orig: 10_505, rate: 3_250_004_760},
-		{account: "cash-usd", amount: -341_413, orig: -10_505, rate: 3_250_004_760},
+		{account: "cash-usd-2", amount: 341_413, orig: 10_505, rate: 341_413.0 / 10_505},
+		{account: "cash-usd", amount: -341_413, orig: -10_505, rate: 341_413.0 / 10_505},
 	})
 }
 
 func TestForeignIncomeUsesTheMarketRateAndChangesTheFxCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500*twd, 50000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-04-02", 21_340_000),
+	_, l = fxSend(t, l, jpyOn("2027-04-02", 0.2134),
 		rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-04-02", 1000*yen)},
 		payLunch("pay", "2027-04-03", 1000*yen),
 	)
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 213_400, orig: 1000 * yen, rate: 21_340_000},
-		{subcategory: "salary", amount: -213_400, orig: -1000 * yen, rate: 21_340_000},
+		{account: "cash-jpy", amount: 213_400, orig: 1000 * yen, rate: 0.2134},
+		{subcategory: "salary", amount: -213_400, orig: -1000 * yen, rate: 0.2134},
 	})
 	if got := homeOf(t, l, "pay"); got != 288_498 {
 		t.Errorf("收入之後的付款是 %d，要 288498", got)
@@ -181,10 +181,10 @@ func TestForeignIncomeUsesTheMarketRateAndChangesTheFxCost(t *testing.T) {
 }
 
 func TestForeignIncomeWithoutFxCostIsNotAnEstimate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-04-02", 1000*yen)})
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-02", 0.2134), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-04-02", 1000*yen)})
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "cash-jpy", amount: 213_400, orig: 1000 * yen, rate: 21_340_000},
-		{subcategory: "salary", amount: -213_400, orig: -1000 * yen, rate: 21_340_000},
+		{account: "cash-jpy", amount: 213_400, orig: 1000 * yen, rate: 0.2134},
+		{subcategory: "salary", amount: -213_400, orig: -1000 * yen, rate: 0.2134},
 	})
 }
 
@@ -196,7 +196,7 @@ func paidByEPay(home int64) rules.Expense {
 func TestEPayInForeignCurrencyFromATwdBankRecordsTheActualTwdAmount(t *testing.T) {
 	commit, l := fxSend(t, fxLedger(t), nil, rules.NewTransaction{TxID: "paid", Entry: paidByEPay(220 * twd)})
 	assertFxPostings(t, l, "paid", []fxPosting{
-		{subcategory: "lunch", amount: 220 * twd, orig: 1000 * yen, rate: 22_000_000},
+		{subcategory: "lunch", amount: 220 * twd, orig: 1000 * yen, rate: 0.22},
 		{account: "esun", amount: -220 * twd},
 	})
 	if got := auditOf(t, commit, "paid")["homeAmount"][1]; got != "220000" {
@@ -228,7 +228,7 @@ func TestEditingTheActualTwdAmountChangesTheRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, rules.NewTransaction{TxID: "paid", Entry: paidByEPay(220 * twd)})
 	commit, l := fxSend(t, l, nil, rules.EditTransaction{TxID: "paid", Entry: paidByEPay(250 * twd), SeenVersion: 1})
 	assertFxPostings(t, l, "paid", []fxPosting{
-		{subcategory: "lunch", amount: 250 * twd, orig: 1000 * yen, rate: 25_000_000},
+		{subcategory: "lunch", amount: 250 * twd, orig: 1000 * yen, rate: 0.25},
 		{account: "esun", amount: -250 * twd},
 	})
 	assertAudit(t, auditOf(t, commit, "paid"), map[string][2]string{"homeAmount": {"220000", "250000"}})
@@ -240,7 +240,7 @@ func TestEPayFromAYenDepositIsValuedAtTheFxCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeTo("ex", "2027-10-01", "esun-jpy", 2100*twd, 10000*yen))
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "pay", Entry: e})
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 210 * twd, orig: 1000 * yen, rate: 21_000_000},
-		{account: "esun-jpy", amount: -210 * twd, orig: -1000 * yen, rate: 21_000_000},
+		{subcategory: "lunch", amount: 210 * twd, orig: 1000 * yen, rate: 0.21},
+		{account: "esun-jpy", amount: -210 * twd, orig: -1000 * yen, rate: 0.21},
 	})
 }

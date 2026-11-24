@@ -1,7 +1,7 @@
 package rules
 
 type Rates struct {
-	Market      map[string]map[string]int64
+	Market      map[string]map[string]float64
 	Unavailable []RateDay
 }
 
@@ -10,7 +10,7 @@ type RateDay struct {
 	Date     string
 }
 
-func (r Rates) lookup(d RateDay) *int64 {
+func (r Rates) lookup(d RateDay) *float64 {
 	if rate, ok := r.Market[d.Currency][d.Date]; ok {
 		return &rate
 	}

@@ -78,7 +78,7 @@ type PostingRow struct {
 	Amount           int64   `json:"amount"`
 	OrigCurrency     *string `json:"orig_currency"`
 	OrigAmount       *int64  `json:"orig_amount"`
-	FxRate           *int64  `json:"fx_rate"`
+	FxRate           *float64 `json:"fx_rate"`
 	IsEstimate       bool    `json:"is_estimate"`
 }
 
@@ -221,7 +221,7 @@ func (w Ledger) replayChanges(l Ledger, steps []step, set Settings, rates Rates)
 		}
 	}
 	need := &missing{}
-	adopt, target, fresh, filled := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]*int64{}
+	adopt, target, fresh, filled := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]*float64{}
 	for _, s := range steps {
 		if s.op != opNew {
 			old := s.old

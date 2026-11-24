@@ -91,7 +91,7 @@ func TestTransactionNeedingAMissingMarketRateIsPendingFill(t *testing.T) {
 			if tx, _ := l.Transaction("pay"); !tx.PendingFill {
 				t.Error("沒有交易日的市場匯率時要是待補算")
 			}
-			_, l = fxSend(t, fxLedger(t), jpyOn("2027-06-01", 21_000_000), rules.NewTransaction{TxID: "pay", Entry: e})
+			_, l = fxSend(t, fxLedger(t), jpyOn("2027-06-01", 0.21), rules.NewTransaction{TxID: "pay", Entry: e})
 			if tx, _ := l.Transaction("pay"); tx.PendingFill {
 				t.Error("有交易日的市場匯率時不是待補算")
 			}
@@ -118,7 +118,7 @@ func TestFilledTransactionIsNoLongerPendingFill(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, l := fxSend(t, fxLedger(t), nil, rules.NewTransaction{TxID: "pay", Entry: e})
-			_, l = fxSend(t, l, jpyOn("2027-06-01", 21_000_000), rules.FillEstimate{TxID: "pay"})
+			_, l = fxSend(t, l, jpyOn("2027-06-01", 0.21), rules.FillEstimate{TxID: "pay"})
 			if tx, _ := l.Transaction("pay"); tx.PendingFill {
 				t.Error("補算後不是待補算")
 			}
