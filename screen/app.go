@@ -132,6 +132,7 @@ func (a *App) Reopen(today string) {
 	}
 	a.thisMonth = month
 	a.EntrySettings.reopen()
+	a.Categories.reopen()
 	a.Open(a.Tab)
 }
 

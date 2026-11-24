@@ -85,12 +85,7 @@ func categoryOf(categories []rules.Category, id string) (rules.Category, bool) {
 	return categories[i], true
 }
 
-func (a *App) settings() rules.Settings {
-	if a.Categories.Loaded {
-		return a.settingsBase
-	}
-	return a.EntrySettings.Content
-}
+func (a *App) settings() rules.Settings { return a.settingsBase }
 
 func (a *App) OpenCategoryForm(id string, kind rules.Kind) {
 	f := &CategoryForm{Kind: kind}
@@ -309,10 +304,8 @@ func applied(s rules.Settings, c rules.Change) (rules.Settings, error) {
 }
 
 func (a *App) settingsChanged(c rules.Change, forEntry bool) {
-	if a.Categories.Loaded {
-		a.settingsBase, _ = applied(a.settingsBase, c)
-		a.Categories.Content = BuildCategories(a.settingsBase)
-	}
+	s, _ := applied(a.settingsBase, c)
+	a.settingsRead(s)
 	if a.EntrySettings.Loaded {
 		a.EntrySettings.Content, _ = applied(a.EntrySettings.Content, c)
 		a.entryUse()

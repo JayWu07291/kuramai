@@ -13,12 +13,12 @@ type Categories struct {
 }
 
 type CategoryList struct {
-	Groups                []CategoryGroup
-	ArchivedGroups        []CategoryGroup
+	Categories            []CategoryRow
+	ArchivedCategories    []CategoryRow
 	ArchivedSubcategories []SubcategoryRow
 }
 
-type CategoryGroup struct {
+type CategoryRow struct {
 	ID, Name, Icon, Color string
 	CanArchive            bool
 	Subcategories         []SubcategoryRow
@@ -28,6 +28,7 @@ type SubcategoryRow struct {
 	ID, CategoryID     string
 	Name, Icon, Color  string
 	System, CanArchive bool
+	Archived           bool
 	Note, CategoryName string
 }
 
@@ -76,7 +77,7 @@ func categoryList(s rules.Settings, kind rules.Kind) CategoryList {
 		if c.Kind != kind {
 			continue
 		}
-		g := CategoryGroup{ID: c.ID, Name: c.Name, Icon: c.Icon, Color: c.Color, CanArchive: true}
+		g := CategoryRow{ID: c.ID, Name: c.Name, Icon: c.Icon, Color: c.Color, CanArchive: true}
 		for _, sub := range s.Subcategories {
 			if sub.CategoryID != c.ID {
 				continue
@@ -84,7 +85,7 @@ func categoryList(s rules.Settings, kind rules.Kind) CategoryList {
 			g.CanArchive = g.CanArchive && !sub.IsSystem
 			row := SubcategoryRow{
 				ID: sub.ID, CategoryID: c.ID, Name: sub.Name, Icon: sub.Icon, Color: sub.Color,
-				System: sub.IsSystem, CanArchive: !sub.IsSystem, Note: systemNotes[sub.ID], CategoryName: c.Name,
+				System: sub.IsSystem, CanArchive: !sub.IsSystem, Archived: sub.Archived, Note: systemNotes[sub.ID], CategoryName: c.Name,
 			}
 			if sub.Archived && !c.Archived {
 				out.ArchivedSubcategories = append(out.ArchivedSubcategories, row)
@@ -93,9 +94,9 @@ func categoryList(s rules.Settings, kind rules.Kind) CategoryList {
 			g.Subcategories = append(g.Subcategories, row)
 		}
 		if c.Archived {
-			out.ArchivedGroups = append(out.ArchivedGroups, g)
+			out.ArchivedCategories = append(out.ArchivedCategories, g)
 		} else {
-			out.Groups = append(out.Groups, g)
+			out.Categories = append(out.Categories, g)
 		}
 	}
 	return out
@@ -105,7 +106,7 @@ func (a *App) CanChangeCategories() bool { return a.online }
 
 func (a *App) CategoriesCached(s rules.Settings, ok bool) {
 	if ok {
-		a.settingsBase = s
+		a.settingsRead(s)
 	}
 	a.Categories.show(BuildCategories(a.settingsBase), ok)
 }
@@ -118,7 +119,14 @@ func (a *App) CategoriesRead(s rules.Settings, err error) {
 		return
 	}
 	if err == nil {
-		a.settingsBase = s
+		a.settingsRead(s)
 	}
 	a.Categories.finish(BuildCategories(a.settingsBase), err)
+}
+
+func (a *App) settingsRead(s rules.Settings) {
+	a.settingsBase = s
+	if a.Categories.Loaded {
+		a.Categories.Content = BuildCategories(s)
+	}
 }
