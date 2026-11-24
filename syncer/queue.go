@@ -21,13 +21,13 @@ type Item struct {
 	Conflict     bool
 }
 
-func (it Item) TxID() string { return txIDOf(it.Change) }
+func (it Item) TxID() string { return TxIDOf(it.Change) }
 
 func (it Item) Submission() Submission {
 	return Submission{ID: it.SubmissionID, Changes: []rules.Change{it.Change}}
 }
 
-func txIDOf(c rules.Change) string {
+func TxIDOf(c rules.Change) string {
 	switch c := c.(type) {
 	case rules.NewTransaction:
 		return c.TxID
@@ -45,6 +45,7 @@ type Queue struct {
 	items []Item
 
 	running sync.Mutex
+	sending string
 }
 
 const queueFile = "queue.json"
@@ -95,17 +96,23 @@ func (q *Queue) index(txID string) int {
 }
 
 func (q *Queue) Put(sub Submission) error {
-	if len(sub.Changes) != 1 || txIDOf(sub.Changes[0]) == "" {
+	if len(sub.Changes) != 1 || TxIDOf(sub.Changes[0]) == "" {
 		return errors.New("佇列只收 1 筆交易的新增、修改或刪除")
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	c := sub.Changes[0]
-	i := q.index(txIDOf(c))
+	i := q.index(TxIDOf(c))
 	if i < 0 {
 		return q.write(append(slices.Clone(q.items), Item{SubmissionID: sub.ID, Change: c}))
 	}
-	merged, keep := merge(q.items[i].Change, c)
+	if q.items[i].SubmissionID == q.sending {
+		return errors.New("這筆交易正在送出，送出後再改")
+	}
+	merged, keep, err := merge(q.items[i], c)
+	if err != nil {
+		return err
+	}
 	items := slices.Clone(q.items)
 	if !keep {
 		return q.write(slices.Delete(items, i, i+1))
@@ -114,26 +121,44 @@ func (q *Queue) Put(sub Submission) error {
 	return q.write(items)
 }
 
-func merge(queued, next rules.Change) (rules.Change, bool) {
-	switch q := queued.(type) {
+func merge(queued Item, next rules.Change) (rules.Change, bool, error) {
+	switch q := queued.Change.(type) {
 	case rules.NewTransaction:
 		switch n := next.(type) {
 		case rules.EditTransaction:
 			q.Entry = n.Entry
-			return q, true
+			return q, true, nil
 		case rules.DeleteTransaction:
-			return nil, false
+			return nil, false, nil
 		}
 	case rules.EditTransaction:
+		seen := q.SeenVersion
+		if queued.Conflict {
+			seen = seenVersionOf(next)
+		}
 		switch n := next.(type) {
 		case rules.EditTransaction:
-			q.Entry = n.Entry
-			return q, true
+			q.Entry, q.SeenVersion = n.Entry, seen
+			return q, true, nil
 		case rules.DeleteTransaction:
-			return rules.DeleteTransaction{TxID: q.TxID, SeenVersion: q.SeenVersion}, true
+			return rules.DeleteTransaction{TxID: q.TxID, SeenVersion: seen}, true, nil
+		}
+	case rules.DeleteTransaction:
+		if n, ok := next.(rules.DeleteTransaction); ok && queued.Conflict {
+			return n, true, nil
 		}
 	}
-	return next, true
+	return nil, false, errors.New("這筆交易已經排入刪除，不能再改")
+}
+
+func seenVersionOf(c rules.Change) int {
+	switch c := c.(type) {
+	case rules.EditTransaction:
+		return c.SeenVersion
+	case rules.DeleteTransaction:
+		return c.SeenVersion
+	}
+	return 0
 }
 
 func (q *Queue) Drop(txID string) error {
@@ -210,7 +235,7 @@ func encodeQueue(items []Item) ([]byte, error) {
 			line.Op, line.SeenVersion = opDelete, c.SeenVersion
 		}
 		if entry != nil {
-			kind, err := kindOf(entry)
+			kind, err := KindOf(entry)
 			if err != nil {
 				return nil, err
 			}
@@ -224,7 +249,7 @@ func encodeQueue(items []Item) ([]byte, error) {
 	return json.Marshal(doc)
 }
 
-func kindOf(e rules.Entry) (rules.Kind, error) {
+func KindOf(e rules.Entry) (rules.Kind, error) {
 	switch e.(type) {
 	case rules.Expense:
 		return rules.KindExpense, nil
@@ -277,11 +302,15 @@ func (l queueLine) item() (Item, error) {
 	it := Item{SubmissionID: l.SubmissionID}
 	var entry rules.Entry
 	if l.Op != opDelete {
-		input, err := json.Marshal(json.RawMessage(l.Input))
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(l.Input, &fields); err != nil || fields == nil {
+			return Item{}, fmt.Errorf("交易 %s 的輸入不是 JSON 物件：%v", l.TxID, err)
+		}
+		fields["kind"], _ = json.Marshal(l.Kind)
+		withKind, err := json.Marshal(fields)
 		if err != nil {
 			return Item{}, err
 		}
-		withKind := append([]byte(`{"kind":"`+string(l.Kind)+`",`), input[1:]...)
 		if entry, err = rules.Decode(rules.StoredTransaction{TransactionRow: rules.TransactionRow{ID: l.TxID, Kind: string(l.Kind), Input: withKind}}); err != nil {
 			return Item{}, err
 		}
@@ -305,6 +334,9 @@ func (l queueLine) item() (Item, error) {
 func (q *Queue) Sent(id string, err error) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.sending == id {
+		q.sending = ""
+	}
 	i := slices.IndexFunc(q.items, func(it Item) bool { return it.SubmissionID == id })
 	switch {
 	case i < 0 || err != nil && waits(err):
@@ -326,6 +358,7 @@ func (q *Queue) next(tried map[string]bool) (Item, bool) {
 	defer q.mu.Unlock()
 	for _, it := range q.items {
 		if it.Failed == "" && !it.Conflict && !tried[it.SubmissionID] {
+			q.sending = it.SubmissionID
 			return it, true
 		}
 	}
