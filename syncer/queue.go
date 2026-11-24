@@ -403,6 +403,7 @@ func (q *Queue) Sent(id string, err error) error {
 	}
 	var conflict *rules.ConflictError
 	q.items[i].Failed, q.items[i].Conflict = err.Error(), errors.As(err, &conflict)
+	q.items[i].Theirs = rules.StoredTransaction{}
 	if q.items[i].Conflict {
 		q.items[i].Theirs = conflict.Theirs
 	}

@@ -27,17 +27,20 @@ func conflicted(t *testing.T, c rules.Change) (*fakeAPI, *syncer.Sync, *syncer.Q
 	return f, s, q, dir
 }
 
-func TestAnItemWhoseTargetChangedOnAnotherDeviceIsAConflictAndTheNextItemIsSent(t *testing.T) {
+func TestAnItemWhoseTargetChangedOnAnotherDeviceIsAConflictWithTheirVersion(t *testing.T) {
+	_, _, q, _ := conflicted(t, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 0})
+	if it := q.Items()[0]; it.Theirs.ID != dinnerID || it.Theirs.Version != 1 {
+		t.Errorf("別台的版本 %+v，要晚餐的版本 1", it.Theirs)
+	}
+}
+
+func TestAConflictDoesNotHoldBackTheItemsAfterIt(t *testing.T) {
 	f := newFakeAPI(t)
 	q := openQueue(t, t.TempDir())
 	put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 0})
 	next := put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {
 		t.Fatal(err)
-	}
-	items := q.Items()
-	if len(items) != 1 || !items[0].Conflict || items[0].Theirs.ID != dinnerID || items[0].Theirs.Version != 1 {
-		t.Errorf("佇列 %+v，要晚餐衝突，別台是版本 1", items)
 	}
 	if got := commitIDs(f.takeCommits()); !slices.Equal(got, []string{next.ID}) {
 		t.Errorf("送出 %v，要只有後面的 %s", got, next.ID)

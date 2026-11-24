@@ -86,6 +86,8 @@ func (a *App) KeepMine() (syncer.Submission, bool) {
 	}
 	if !ok {
 		a.remove(o)
+		a.Home.reopen()
+		a.Accounts.reopen()
 		a.redraw()
 		return syncer.Submission{}, false
 	}
@@ -116,6 +118,7 @@ func (a *App) KeepTheirs() {
 	}
 	a.remove(o)
 	a.Home.reopen()
+	a.Accounts.reopen()
 	a.redraw()
 }
 
@@ -150,7 +153,7 @@ func valueOf(fields []labeled, label string) (string, bool) {
 
 var kindNames = map[rules.Kind]string{
 	rules.KindExpense: "支出", rules.KindIncome: "收入", rules.KindTransfer: "轉帳",
-	rules.KindCashCount: "盤點", rules.KindOpeningBalance: "期初餘額",
+	rules.KindCashCount: "現金盤點", rules.KindOpeningBalance: "期初餘額",
 }
 
 func fieldsOf(e rules.Entry, s rules.Settings) []labeled {
