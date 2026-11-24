@@ -66,7 +66,9 @@ func TestAnEditCarriesTheVersionSeenWhenItWasRead(t *testing.T) {
 
 func TestATargetChangedOnAnotherDeviceIsAConflict(t *testing.T) {
 	for name, change := range map[string]func(rules.StoredTransaction) syncer.Submission{
-		"修改": func(tx rules.StoredTransaction) syncer.Submission { return editOf(tx, cashExpense("2026-11-11", 200_000)) },
+		"修改": func(tx rules.StoredTransaction) syncer.Submission {
+			return editOf(tx, cashExpense("2026-11-11", 200_000))
+		},
 		"刪除": deleteOf,
 	} {
 		t.Run(name, func(t *testing.T) {

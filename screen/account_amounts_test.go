@@ -31,8 +31,8 @@ func TestAForeignOpeningBalanceIgnoresALeadingMinus(t *testing.T) {
 	a.OpenOpening("cash-jpy")
 	typeOpening(a.OpeningForm, "−10000", "−2900")
 	got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance)
-	if got.OrigAmount != 1000000 || got.Amount != 2900 {
-		t.Errorf("期初餘額 %+v，要 JPY 10,000 和台幣成本 2900", got)
+	if got.OrigAmount != 10_000_000 || got.Amount != 2_900_000 {
+		t.Errorf("期初餘額 %+v，要 JPY 10,000 和台幣成本 2,900", got)
 	}
 }
 
@@ -53,8 +53,8 @@ func TestACashCountAmountIsTypedOnTheCalculator(t *testing.T) {
 	if !ok {
 		t.Fatalf("不能儲存盤點：%s", a.CashCount.Change.Error)
 	}
-	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.CashCount).ActualAmount; got != 800 {
-		t.Errorf("實際金額 %d，要 800", got)
+	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.CashCount).ActualAmount; got != 800_000 {
+		t.Errorf("實際金額 %d，要 800000", got)
 	}
 }
 
@@ -71,7 +71,7 @@ func TestAReadNegativeOpeningBalanceIsPrefilledWithAMinus(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.AccountsRead(syncer.Accounts{
 		PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true}},
-		Openings:        map[string]syncer.Opening{"cash": {Date: "2026-11-01", Amount: -500, Version: 2}},
+		Openings:        map[string]syncer.Opening{"cash": {Date: "2026-11-01", Amount: -500_000, Version: 2}},
 	}, nil)
 	a.OpenOpening("cash")
 	if got := a.OpeningForm.Amount.Expr; got != "−500" {

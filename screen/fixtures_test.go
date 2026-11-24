@@ -196,7 +196,7 @@ func unconfirmed(t *testing.T) error {
 	reads := fakeworker.New(t)
 	s := newSync(t, proxy(t, reads, srv))
 	_, err := s.Send(t.Context(), syncer.Submission{ID: "x", Changes: []rules.Change{rules.NewTransaction{TxID: "x", CreatedAt: time.Now(), Entry: rules.Transfer{
-		Date: today, FromAccountID: "esun", ToAccountID: "taishin", Amount: 1,
+		Date: today, FromAccountID: "esun", ToAccountID: "taishin", Amount: 1_000,
 	}}}})
 	var unconfirmed *syncer.UnconfirmedError
 	if !errors.As(err, &unconfirmed) {

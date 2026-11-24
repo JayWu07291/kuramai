@@ -134,7 +134,7 @@ func TestForeignAccountShowsItsOpeningBalanceInItsSettings(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.AccountsRead(syncer.Accounts{
 		PaymentAccounts: []rules.PaymentAccount{{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true}},
-		Openings:        map[string]syncer.Opening{"cash-jpy": {Date: "2026-10-01", Amount: 2900, OrigAmount: 1000000}},
+		Openings:        map[string]syncer.Opening{"cash-jpy": {Date: "2026-10-01", Amount: 2_900_000, OrigAmount: 10_000_000}},
 	}, nil)
 	if got := account(t, a, "cash-jpy").Opening; got != "" {
 		t.Errorf("外幣帳戶的列顯示期初餘額 %q", got)
@@ -163,7 +163,7 @@ func TestSettingTheOpeningBalanceAgainEditsTheReadOne(t *testing.T) {
 	}
 	typeAmount(a.OpeningForm, "−500")
 	want := rules.EditTransaction{TxID: rules.OpeningTxID("cash"), SeenVersion: 1, Entry: rules.OpeningBalance{
-		Date: "2026-11-01", PaymentAccountID: "cash", Amount: -500,
+		Date: "2026-11-01", PaymentAccountID: "cash", Amount: -500_000,
 	}}
 	if got := savedOpening(t, a); !sameEntry(got, want) {
 		t.Errorf("送出 %+v，要 %+v", got, want)
@@ -175,7 +175,7 @@ func TestTheFirstOpeningBalanceIsANewTransaction(t *testing.T) {
 	a.OpenOpening("esun")
 	typeAmount(a.OpeningForm, "2000")
 	want := rules.NewTransaction{TxID: rules.OpeningTxID("esun"), CreatedAt: noon(), Entry: rules.OpeningBalance{
-		Date: today, PaymentAccountID: "esun", Amount: 2000,
+		Date: today, PaymentAccountID: "esun", Amount: 2_000_000,
 	}}
 	if got := savedOpening(t, a); !sameEntry(got, want) {
 		t.Errorf("送出 %+v，要 %+v", got, want)
@@ -187,8 +187,8 @@ func TestForeignOpeningBalanceHasAnOriginalAmountAndATWDCost(t *testing.T) {
 	a.OpenOpening("cash-jpy")
 	typeOpening(a.OpeningForm, "10000", "2900")
 	got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance)
-	if got.OrigAmount != 1000000 || got.Amount != 2900 {
-		t.Errorf("期初餘額 %+v，要 JPY 10,000 和台幣成本 2900", got)
+	if got.OrigAmount != 10_000_000 || got.Amount != 2_900_000 {
+		t.Errorf("期初餘額 %+v，要 JPY 10,000 和台幣成本 2,900", got)
 	}
 }
 
@@ -212,7 +212,7 @@ func TestOpeningBalanceCannotBeSetOffline(t *testing.T) {
 
 func TestAHomeCurrencyOpeningBalanceIsWhatTheCalculatorSettles(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
-	for text, want := range map[string]int64{"−1500": -1500, "−500+200": -300, "2000": 2000, "0": 0, "12.5": 13} {
+	for text, want := range map[string]int64{"−1500": -1_500_000, "−500+200": -300_000, "2000": 2_000_000, "0": 0, "12.5": 12_500} {
 		a.OpenOpening("esun")
 		typeAmount(a.OpeningForm, text)
 		if got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != want {

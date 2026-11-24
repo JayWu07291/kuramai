@@ -98,14 +98,7 @@ func newOrEdit(txID string, version int, e rules.Entry, now time.Time) rules.Cha
 }
 
 func pressAmount(box *rules.AmountInput, key rules.CalcKey) {
-	if key == rules.KeyDot && !takesDot(box.Currency) {
-		return
-	}
 	*box = rules.PressAmount(*box, key)
-}
-
-func takesDot(currency string) bool {
-	return currency == rules.HomeCurrency || rules.DecimalsOf(currency) > 0
 }
 
 func settledAmount(box rules.AmountInput) (int64, bool) {

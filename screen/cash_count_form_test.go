@@ -44,7 +44,7 @@ func TestACashCountNeedsOnlyTheActualAmountAndTheCountDate(t *testing.T) {
 		t.Fatalf("不能儲存盤點：%s", a.CashCount.Change.Error)
 	}
 	got := sub.Changes[0].(rules.NewTransaction)
-	if want := (rules.CashCount{Date: today, PaymentAccountID: "cash", ActualAmount: 800}); got.Entry != want || !got.CreatedAt.Equal(noon()) {
+	if want := (rules.CashCount{Date: today, PaymentAccountID: "cash", ActualAmount: 800_000}); got.Entry != want || !got.CreatedAt.Equal(noon()) {
 		t.Errorf("送出 %+v，要 %+v", got, want)
 	}
 }
@@ -117,7 +117,7 @@ func TestAForeignDifferenceWithoutATWDAmountShowsADash(t *testing.T) {
 	a.OpenCashCount("cash-jpy")
 	typeAmount(a.CashCount, "48000")
 	trial, _ := a.CashCountWanted()
-	a.CashCountTried(trial, syncer.CashCountResult{BookBalance: 4900000, Difference: 100000}, nil)
+	a.CashCountTried(trial, syncer.CashCountResult{BookBalance: 49_000_000, Difference: 1_000_000}, nil)
 	if f := a.CashCount; f.Difference() != "JPY 1,000" || f.HomeDifference() != screen.Unknown {
 		t.Errorf("差額 %q，台幣 %q，要 JPY 1,000 和「—」", f.Difference(), f.HomeDifference())
 	}
@@ -144,7 +144,7 @@ func TestARecordedCashCountOpensForEditing(t *testing.T) {
 		t.Errorf("試算 %+v，要修改這一筆", trial)
 	}
 	sub, _ := a.CashCountSave(noon())
-	want := rules.EditTransaction{TxID: exampleCountID, SeenVersion: 1, Entry: rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 950}}
+	want := rules.EditTransaction{TxID: exampleCountID, SeenVersion: 1, Entry: rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 950_000}}
 	if got := sub.Changes[0]; !sameEntry(got, want) {
 		t.Errorf("送出 %+v，要 %+v", got, want)
 	}

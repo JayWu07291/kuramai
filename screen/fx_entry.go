@@ -94,9 +94,6 @@ func (e *Entry) fitCurrency() {
 		return
 	}
 	e.Amount.Currency = currency
-	if rules.DecimalsOf(currency) == 0 && strings.Contains(e.Amount.Expr, ".") {
-		e.Amount.Expr = ""
-	}
 }
 
 func (e *Entry) allowed() (rules.EntryAllowed, bool) {
@@ -210,12 +207,12 @@ func (e *Entry) atMarketRate(home, orig int64, label string) string {
 }
 
 func approx(home int64, label string) string {
-	return "≈ NT$" + groupThousands(big.NewInt(home).String()) + "・" + label
+	return "≈ NT$" + formatNumber(home) + "・" + label
 }
 
 func estimate(orig, rate int64) int64 {
 	n := new(big.Int).Mul(big.NewInt(orig), big.NewInt(rate))
-	den := big.NewInt(100 * rules.RateScale)
+	den := big.NewInt(rules.RateScale)
 	n.Add(n, new(big.Int).Rsh(den, 1))
 	return n.Quo(n, den).Int64()
 }
@@ -257,7 +254,7 @@ func (e *Entry) ExchangeRate() string {
 	if code == rules.HomeCurrency {
 		foreign, home, code = to, from, e.Second.Currency
 	}
-	n := new(big.Int).Mul(big.NewInt(home), big.NewInt(100*rules.RateScale))
+	n := new(big.Int).Mul(big.NewInt(home), big.NewInt(rules.RateScale))
 	n.Add(n, big.NewInt(foreign/2))
 	rate := n.Quo(n, big.NewInt(foreign)).Int64()
 	return "1 " + code + " = " + formatRate(rate) + " " + rules.HomeCurrency
@@ -279,7 +276,7 @@ func (e *Entry) FxGainLoss() string {
 	if gain < 0 {
 		sign, gain = "−", -gain
 	}
-	return "匯兌損益 " + sign + "NT$" + groupThousands(big.NewInt(gain).String())
+	return "匯兌損益 " + sign + "NT$" + formatNumber(gain)
 }
 
 func (a *App) entryFx() {

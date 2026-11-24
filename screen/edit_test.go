@@ -55,7 +55,7 @@ func openedSettings() rules.Settings {
 func expense(change func(*rules.Expense)) rules.Expense {
 	e := rules.Expense{
 		Date: "2026-11-11", Item: "拉麵", SubcategoryID: "lunch", PaymentAccountID: "esun",
-		PaymentMethod: rules.MethodEPay, Amount: 240, Currency: "TWD",
+		PaymentMethod: rules.MethodEPay, Amount: 240_000, Currency: "TWD",
 	}
 	if change != nil {
 		change(&e)
@@ -64,7 +64,7 @@ func expense(change func(*rules.Expense)) rules.Expense {
 }
 
 func transfer(change func(*rules.Transfer)) rules.Transfer {
-	e := rules.Transfer{Date: "2026-11-11", Item: "提款", FromAccountID: "esun", ToAccountID: "cash", Amount: 5000}
+	e := rules.Transfer{Date: "2026-11-11", Item: "提款", FromAccountID: "esun", ToAccountID: "cash", Amount: 5_000_000}
 	if change != nil {
 		change(&e)
 	}
@@ -101,7 +101,7 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 		"支出": {expense(func(e *rules.Expense) {
 			e.Note, e.MerchantID, e.TagIDs = "和朋友", "bakery", []string{"trip"}
 		}), rules.KindExpense, "240", "11/11 星期三", "bakery"},
-		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", Note: "加班", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48000, Currency: "TWD"}, rules.KindIncome, "48000", "11/5 星期四", ""},
+		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", Note: "加班", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, rules.KindIncome, "48000", "11/5 星期四", ""},
 		"轉帳": {transfer(func(e *rules.Transfer) { e.Note = "車站" }), rules.KindTransfer, "5000", "11/11 星期三", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -223,7 +223,7 @@ func TestSwitchingTheKindOfAnEditedTransactionClearsTheItem(t *testing.T) {
 	a, _ := editing(t, stored(t, "tx", 1, expense(nil)))
 	a.Entry.ChooseKind(rules.KindIncome)
 	a.Entry.ChooseSubcategory("salary")
-	if got := edited(t, a).(rules.Income); got.Item != "" || got.SubcategoryID != "salary" || got.Amount != 240 {
+	if got := edited(t, a).(rules.Income); got.Item != "" || got.SubcategoryID != "salary" || got.Amount != 240_000 {
 		t.Errorf("記下 %+v", got)
 	}
 }
@@ -266,15 +266,15 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 		account                  string
 	}{
 		"外幣帳戶付款": {entry: expense(func(e *rules.Expense) {
-			e.PaymentAccountID, e.PaymentMethod, e.Amount, e.Currency = "cash-jpy", rules.MethodCash, 100000, "JPY"
+			e.PaymentAccountID, e.PaymentMethod, e.Amount, e.Currency = "cash-jpy", rules.MethodCash, 1_000_000, "JPY"
 		}), currency: "JPY", amount: "1000", account: "現金（JPY）"},
-		"估算":   {entry: expense(func(e *rules.Expense) { e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 180000, "JPY" }), currency: "JPY", amount: "1800"},
-		"電子支付": {entry: expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 100000, "JPY", 220 }), currency: "JPY", second: "實際台幣金額 TWD 220"},
+		"估算":   {entry: expense(func(e *rules.Expense) { e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 1_800_000, "JPY" }), currency: "JPY", amount: "1800"},
+		"電子支付": {entry: expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), currency: "JPY", second: "實際台幣金額 TWD 220"},
 		"兌換": {entry: transfer(func(e *rules.Transfer) {
-			e.Item, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", 14500, 5000000
+			e.Item, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", 14_500_000, 50_000_000
 		}), currency: "TWD", second: "換到的金額 JPY 50,000"},
 		"換回台幣": {entry: transfer(func(e *rules.Transfer) {
-			e.Item, e.FromAccountID, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", "esun", 1000000, 2800
+			e.Item, e.FromAccountID, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", "esun", 10_000_000, 2_800_000
 		}), currency: "JPY", second: "換到的金額 TWD 2,800"},
 	} {
 		t.Run(name, func(t *testing.T) {
