@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "UPDATE_REQUIRED",
+    "message": "APP 版本太舊，請更新 APP"
+  }
+}
