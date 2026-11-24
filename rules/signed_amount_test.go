@@ -1,6 +1,8 @@
 package rules_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -64,6 +66,9 @@ func TestNegativeAmountsOnForeignAccountsAreRejected(t *testing.T) {
 			_, l := fxSend(t, ledgerOf(t, s), nil, rules.NewTransaction{TxID: "ex", Entry: exchangeIn("2027-01-02", 290*twd, 1000*yen)})
 			err := assemble(l, change)
 			assertInputError(t, err, rules.CodeNegativeForeignAmount, "")
+			if ie := (*rules.InputError)(nil); errors.As(err, &ie) && !strings.HasSuffix(ie.Message, "不能是負數，因為換匯成本沒有負數的算法") {
+				t.Errorf("訊息 %q 沒有寫明原因", ie.Message)
+			}
 		})
 	}
 }
