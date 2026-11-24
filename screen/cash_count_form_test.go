@@ -38,10 +38,10 @@ func tryCount(t *testing.T, a *screen.App, s *syncer.Sync) {
 func TestACashCountNeedsOnlyTheActualAmountAndTheCountDate(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenCashCount("cash")
-	a.CashCount.Actual = "800"
+	typeAmount(a.CashCount, "800")
 	sub, ok := a.CashCountSave(noon())
 	if !ok {
-		t.Fatalf("不能儲存盤點：%s", a.AccountChange.Error)
+		t.Fatalf("不能儲存盤點：%s", a.CashCount.Change.Error)
 	}
 	got := sub.Changes[0].(rules.NewTransaction)
 	if want := (rules.CashCount{Date: today, PaymentAccountID: "cash", ActualAmount: 800}); got.Entry != want || !got.CreatedAt.Equal(noon()) {
@@ -55,7 +55,7 @@ func TestCashCountShowsTheBookBalanceAndTheDifferenceBeforeItIsRecorded(t *testi
 	if f := a.CashCount; f.BookBalance() != screen.Unknown || f.Difference() != screen.Unknown {
 		t.Errorf("試算前 %+v，要「—」", f)
 	}
-	a.CashCount.Actual = "800"
+	typeAmount(a.CashCount, "800")
 	tryCount(t, a, s)
 	if f := a.CashCount; f.BookBalance() != "TWD 900" || f.Difference() != "TWD 100" {
 		t.Errorf("帳上餘額 %q，差額 %q，要 TWD 900 和 TWD 100", f.BookBalance(), f.Difference())
@@ -68,9 +68,9 @@ func TestCashCountShowsTheBookBalanceAndTheDifferenceBeforeItIsRecorded(t *testi
 func TestAnotherActualAmountHidesTheEarlierTrial(t *testing.T) {
 	a, s := countApp(t)
 	a.OpenCashCount("cash")
-	a.CashCount.Actual = "800"
+	typeAmount(a.CashCount, "800")
 	tryCount(t, a, s)
-	a.CashCount.Actual = "700"
+	typeAmount(a.CashCount, "700")
 	if f := a.CashCount; f.Difference() != screen.Unknown {
 		t.Errorf("改了實際金額後，差額 %q，要「—」", f.Difference())
 	}
@@ -95,7 +95,7 @@ func triedForeignCount(t *testing.T, actual string) *screen.CashCountForm {
 	a := newApp(screen.Preferences{})
 	a.AccountsRead(s.ReadAccounts(t.Context()))
 	a.OpenCashCount("cash-jpy")
-	a.CashCount.Actual = actual
+	typeAmount(a.CashCount, actual)
 	tryCount(t, a, s)
 	return a.CashCount
 }
@@ -115,7 +115,7 @@ func TestForeignCashCountSurplusIsAtTheMarketRate(t *testing.T) {
 func TestAForeignDifferenceWithoutATWDAmountShowsADash(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenCashCount("cash-jpy")
-	a.CashCount.Actual = "48000"
+	typeAmount(a.CashCount, "48000")
 	trial, _ := a.CashCountWanted()
 	a.CashCountTried(trial, syncer.CashCountResult{BookBalance: 4900000, Difference: 100000}, nil)
 	if f := a.CashCount; f.Difference() != "JPY 1,000" || f.HomeDifference() != screen.Unknown {
@@ -135,10 +135,10 @@ func countHome(t *testing.T) *screen.App {
 
 func TestARecordedCashCountOpensForEditing(t *testing.T) {
 	a := countHome(t)
-	if f := a.CashCount; !f.Editing() || f.Actual != "900" || f.Date != "2026-11-11" || f.AccountID != "cash" {
+	if f := a.CashCount; !f.Editing() || f.Actual.Expr != "900" || f.Date != "2026-11-11" || f.AccountID != "cash" {
 		t.Fatalf("表單 %+v，要修改 2026-11-11 的 900", f)
 	}
-	a.CashCount.Actual = "950"
+	typeAmount(a.CashCount, "950")
 	trial, _ := a.CashCountWanted()
 	if trial.TxID != exampleCountID || trial.SeenVersion != 1 {
 		t.Errorf("試算 %+v，要修改這一筆", trial)
@@ -162,13 +162,13 @@ func TestDeletingACashCountSendsItsDeletion(t *testing.T) {
 func TestCashCountIsDisabledOffline(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenCashCount("cash")
-	a.CashCount.Actual = "800"
+	typeAmount(a.CashCount, "800")
 	a.CameOnline(false)
 	if _, ok := a.CashCountWanted(); ok {
 		t.Error("離線時要試算盤點")
 	}
-	if _, ok := a.CashCountSave(noon()); ok || a.AccountChange.Error == "" {
-		t.Errorf("離線時可以記入盤點（%q）", a.AccountChange.Error)
+	if _, ok := a.CashCountSave(noon()); ok || a.CashCount.Change.Error == "" {
+		t.Errorf("離線時可以記入盤點（%q）", a.CashCount.Change.Error)
 	}
 	if _, ok := a.CashCountDelete(); ok {
 		t.Error("離線時可以刪除盤點")
@@ -178,7 +178,7 @@ func TestCashCountIsDisabledOffline(t *testing.T) {
 func TestAFailedTrialIsNotWantedAgain(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenCashCount("cash")
-	a.CashCount.Actual = "800"
+	typeAmount(a.CashCount, "800")
 	trial, _ := a.CashCountWanted()
 	a.CashCountTried(trial, syncer.CashCountResult{}, errors.New("帳戶的交易讀不到"))
 	if _, again := a.CashCountWanted(); again {

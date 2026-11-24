@@ -14,6 +14,7 @@ type AccountForm struct {
 	Icon     string
 	Archived bool
 	Opening  string
+	Change   AccountChange
 
 	id        string
 	sortOrder int
@@ -68,7 +69,6 @@ func (a *App) OpenAccountForm(id string) {
 		}
 	}
 	a.AccountForm = f
-	a.openAccountChange()
 }
 
 func (a *App) AccountSave() (syncer.Submission, bool) {
@@ -85,7 +85,7 @@ func (a *App) AccountSave() (syncer.Submission, bool) {
 			account.Icon = defaultIcon(account.IsCash)
 		}
 	}
-	return a.sendAccountChange(rules.SavePaymentAccount{Account: account})
+	return a.sendAccountChange(&f.Change, rules.SavePaymentAccount{Account: account})
 }
 
 func (a *App) lastSortOrder() int {
@@ -106,5 +106,5 @@ func (a *App) AccountArchive(archived bool) (syncer.Submission, bool) {
 		return syncer.Submission{}, false
 	}
 	p.Archived = archived
-	return a.sendAccountChange(rules.SavePaymentAccount{Account: p})
+	return a.sendAccountChange(&f.Change, rules.SavePaymentAccount{Account: p})
 }

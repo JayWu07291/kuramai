@@ -8,16 +8,26 @@ import (
 )
 
 type OpeningForm struct {
-	AccountID string
-	Currency  string
-	Amount    string
-	Orig      string
-	Date      string
+	AccountID  string
+	Currency   string
+	Amount     rules.AmountInput
+	Orig       rules.AmountInput
+	CostActive bool
+	Date       string
+	Change     AccountChange
 
 	version int
 }
 
 func (f *OpeningForm) Foreign() bool { return f.Currency != rules.HomeCurrency }
+
+func (f *OpeningForm) Press(key rules.CalcKey) {
+	box := &f.Amount
+	if f.Foreign() && !f.CostActive {
+		box = &f.Orig
+	}
+	pressAmount(box, key)
+}
 
 func (a *App) OpenOpening(accountID string) {
 	p, ok := a.paymentAccount(accountID)
@@ -25,14 +35,18 @@ func (a *App) OpenOpening(accountID string) {
 		return
 	}
 	f := &OpeningForm{AccountID: p.ID, Currency: p.Currency, Date: a.today}
+	f.Amount = rules.AmountInput{Currency: rules.HomeCurrency, Negative: !f.Foreign()}
+	if f.Foreign() {
+		f.Orig = rules.AmountInput{Currency: p.Currency}
+	}
 	if o, found := a.accountsBase.Openings[p.ID]; found {
-		f.version, f.Date, f.Amount = o.Version, o.Date, amountText(o.Amount, rules.HomeCurrency)
+		f.version, f.Date = o.Version, o.Date
+		f.Amount = prefilled(o.Amount, rules.HomeCurrency, !f.Foreign())
 		if f.Foreign() {
-			f.Orig = amountText(o.OrigAmount, p.Currency)
+			f.Orig = prefilled(o.OrigAmount, p.Currency, false)
 		}
 	}
 	a.OpeningForm = f
-	a.openAccountChange()
 }
 
 func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
@@ -40,15 +54,15 @@ func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
 	if f == nil {
 		return syncer.Submission{}, false
 	}
-	amount, ok := parseAmount(f.Amount, rules.HomeCurrency)
+	amount, ok := settledAmount(f.Amount)
 	if !ok {
-		return a.changeFailed("請輸入期初餘額")
+		return a.changeFailed(&f.Change, "請輸入期初餘額")
 	}
 	e := rules.OpeningBalance{Date: f.Date, PaymentAccountID: f.AccountID, Amount: amount}
 	if f.Foreign() {
-		if e.OrigAmount, ok = parseAmount(f.Orig, f.Currency); !ok {
-			return a.changeFailed("請輸入期初的原幣金額")
+		if e.OrigAmount, ok = settledAmount(f.Orig); !ok {
+			return a.changeFailed(&f.Change, "請輸入期初的原幣金額")
 		}
 	}
-	return a.sendAccountChange(newOrEdit(rules.OpeningTxID(f.AccountID), f.version, e, now))
+	return a.sendAccountChange(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.version, e, now))
 }

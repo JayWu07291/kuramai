@@ -14,7 +14,7 @@ func savedAccount(t *testing.T, a *screen.App) rules.PaymentAccount {
 	t.Helper()
 	sub, ok := a.AccountSave()
 	if !ok {
-		t.Fatalf("不能儲存帳戶：%s", a.AccountChange.Error)
+		t.Fatalf("不能儲存帳戶：%s", a.AccountForm.Change.Error)
 	}
 	a.AccountChangeSent(sub.ID, nil)
 	return sub.Changes[0].(rules.SavePaymentAccount).Account
@@ -105,7 +105,7 @@ func TestAccountChangesAreDisabledOffline(t *testing.T) {
 	if _, ok := a.AccountArchive(true); ok {
 		t.Error("離線時可以封存帳戶")
 	}
-	if a.AccountChange.Error == "" {
+	if a.AccountForm.Change.Error == "" {
 		t.Error("離線時沒有說明要連線")
 	}
 }
@@ -149,7 +149,7 @@ func savedOpening(t *testing.T, a *screen.App) rules.Change {
 	t.Helper()
 	sub, ok := a.OpeningSave(noon())
 	if !ok {
-		t.Fatalf("不能儲存期初餘額：%s", a.AccountChange.Error)
+		t.Fatalf("不能儲存期初餘額：%s", a.OpeningForm.Change.Error)
 	}
 	a.AccountChangeSent(sub.ID, nil)
 	return sub.Changes[0]
@@ -158,10 +158,10 @@ func savedOpening(t *testing.T, a *screen.App) rules.Change {
 func TestSettingTheOpeningBalanceAgainEditsTheReadOne(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenOpening("cash")
-	if f := a.OpeningForm; f.Amount != "1000" || f.Date != "2026-11-01" {
+	if f := a.OpeningForm; f.Amount.Expr != "1000" || f.Date != "2026-11-01" {
 		t.Fatalf("表單 %+v，要讀到的 1000 和 2026-11-01", f)
 	}
-	a.OpeningForm.Amount = "-500"
+	typeAmount(a.OpeningForm, "−500")
 	want := rules.EditTransaction{TxID: rules.OpeningTxID("cash"), SeenVersion: 1, Entry: rules.OpeningBalance{
 		Date: "2026-11-01", PaymentAccountID: "cash", Amount: -500,
 	}}
@@ -173,7 +173,7 @@ func TestSettingTheOpeningBalanceAgainEditsTheReadOne(t *testing.T) {
 func TestTheFirstOpeningBalanceIsANewTransaction(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenOpening("esun")
-	a.OpeningForm.Amount = "2000"
+	typeAmount(a.OpeningForm, "2000")
 	want := rules.NewTransaction{TxID: rules.OpeningTxID("esun"), CreatedAt: noon(), Entry: rules.OpeningBalance{
 		Date: today, PaymentAccountID: "esun", Amount: 2000,
 	}}
@@ -185,7 +185,7 @@ func TestTheFirstOpeningBalanceIsANewTransaction(t *testing.T) {
 func TestForeignOpeningBalanceHasAnOriginalAmountAndATWDCost(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenOpening("cash-jpy")
-	a.OpeningForm.Orig, a.OpeningForm.Amount = "10000", "2900"
+	typeOpening(a.OpeningForm, "10000", "2900")
 	got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance)
 	if got.OrigAmount != 1000000 || got.Amount != 2900 {
 		t.Errorf("期初餘額 %+v，要 JPY 10,000 和台幣成本 2900", got)
@@ -203,25 +203,25 @@ func TestAnOpeningBalanceCannotBeSetBeforeItIsRead(t *testing.T) {
 func TestOpeningBalanceCannotBeSetOffline(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenOpening("esun")
-	a.OpeningForm.Amount = "2000"
+	typeAmount(a.OpeningForm, "2000")
 	a.CameOnline(false)
-	if _, ok := a.OpeningSave(noon()); ok || a.AccountChange.Error == "" {
-		t.Errorf("離線時可以儲存期初餘額（%q）", a.AccountChange.Error)
+	if _, ok := a.OpeningSave(noon()); ok || a.OpeningForm.Change.Error == "" {
+		t.Errorf("離線時可以儲存期初餘額（%q）", a.OpeningForm.Change.Error)
 	}
 }
 
-func TestAnOpeningBalanceIsANumberWithAnOptionalMinusSign(t *testing.T) {
+func TestAHomeCurrencyOpeningBalanceIsTypedOnTheCalculatorAndMayStartWithAMinus(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
-	for text, want := range map[string]int64{"-1,500": -1500, "−300": -300, "2000": 2000} {
+	for text, want := range map[string]int64{"−1500": -1500, "−500+200": -300, "2000": 2000, "0": 0, "12.5": 13} {
 		a.OpenOpening("esun")
-		a.OpeningForm.Amount = text
+		typeAmount(a.OpeningForm, text)
 		if got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != want {
 			t.Errorf("%q 存成 %d，要 %d", text, got, want)
 		}
 	}
-	for _, text := range []string{"-100+50", "1-2", "12.5", ""} {
+	for _, text := range []string{"", "−", "5+"} {
 		a.OpenOpening("esun")
-		a.OpeningForm.Amount = text
+		typeAmount(a.OpeningForm, text)
 		if _, ok := a.OpeningSave(noon()); ok {
 			t.Errorf("%q 可以儲存", text)
 		}
@@ -232,12 +232,15 @@ func TestAFailedAccountChangeKeepsTheFormOpenWithTheError(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenAccountForm("esun")
 	sub, _ := a.AccountArchive(true)
-	if a.AccountChange.State != screen.ChangeSending {
-		t.Fatalf("狀態 %v，要送出中", a.AccountChange.State)
+	if a.AccountForm.Change.State != screen.ChangeSending {
+		t.Fatalf("狀態 %v，要送出中", a.AccountForm.Change.State)
 	}
 	a.AccountChangeSent(sub.ID, &rules.InputError{Message: "已經有叫「玉山」的付款帳戶"})
-	if c := a.AccountChange; c.State != screen.ChangeFailed || c.Error != "已經有叫「玉山」的付款帳戶" || a.AccountForm == nil {
-		t.Errorf("送出失敗後 %+v，表單 %v", c, a.AccountForm)
+	if a.AccountForm == nil {
+		t.Fatal("送出失敗後，帳戶表單關閉了")
+	}
+	if c := a.AccountForm.Change; c.State != screen.ChangeFailed || c.Error != "已經有叫「玉山」的付款帳戶" {
+		t.Errorf("送出失敗後 %+v", c)
 	}
 }
 
@@ -267,7 +270,7 @@ func TestOnlyOneAccountChangeIsSentAtATime(t *testing.T) {
 		t.Fatal("不能封存")
 	}
 	a.OpenCashCount("cash")
-	a.CashCount.Actual = "800"
+	typeAmount(a.CashCount, "800")
 	if _, ok := a.CashCountSave(noon()); ok {
 		t.Error("第 1 個修改還在送出中，第 2 個也送出了")
 	}
@@ -276,7 +279,7 @@ func TestOnlyOneAccountChangeIsSentAtATime(t *testing.T) {
 func TestAnAmountTooLargeToKeepIsRejected(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenOpening("cash-jpy")
-	a.OpeningForm.Orig, a.OpeningForm.Amount = "100000000000000000", "1"
+	typeOpening(a.OpeningForm, "999999999×999999999", "1")
 	if _, ok := a.OpeningSave(noon()); ok {
 		t.Error("超過範圍的原幣金額可以儲存")
 	}
