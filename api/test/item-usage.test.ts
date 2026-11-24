@@ -22,7 +22,7 @@ type Use = {
 function rowsOf(use: Use) {
   const id = crypto.randomUUID();
   const kind = use.kind ?? "expense";
-  const amount = use.amount ?? 100;
+  const amount = use.amount ?? 100_000;
   const account = use.account ?? "cash";
   const method = kind === "income" ? null : (use.method ?? "cash");
   const subcategory = use.subcategory ?? (kind === "income" ? "salary" : "lunch");
@@ -132,13 +132,13 @@ describe("GET /api/item-usage", () => {
         item: "牛肉麵",
         date: "2026-11-05",
         createdAt: "2026-11-05T04:00:00Z",
-        amount: 150,
+        amount: 150_000,
       },
       {
         item: "牛肉麵",
         date: "2026-11-10",
         createdAt: "2026-11-12T01:00:00Z",
-        amount: 160,
+        amount: 160_000,
         account: "esun",
         method: "card",
       },
@@ -147,7 +147,7 @@ describe("GET /api/item-usage", () => {
         item: "十一月薪資",
         date: "2026-11-05",
         createdAt: "2026-11-05T09:00:00Z",
-        amount: 30000,
+        amount: 30_000_000,
         account: "esun",
       },
     );
@@ -168,20 +168,20 @@ describe("GET /api/item-usage", () => {
         item: "便當",
         date: "2026-11-09",
         createdAt: "2026-11-09T04:00:00Z",
-        amount: 90,
+        amount: 90_000,
       },
       {
         item: "便當",
         date: "2026-11-01",
         createdAt: "2026-11-10T04:00:00Z",
-        amount: 120,
+        amount: 120_000,
         account: "esun",
         method: "epay",
       },
     );
     expect(await itemOf("便當")).toMatchObject({
       last_created_at: "2026-11-10T04:00:00Z",
-      last_amount: 120,
+      last_amount: 120_000,
       last_currency: "TWD",
       last_payment_account_id: "esun",
       last_payment_method: "epay",
@@ -247,13 +247,13 @@ describe("GET /api/item-usage", () => {
         item: "便當",
         date: "2026-11-09",
         createdAt: "2026-11-09T04:00:00Z",
-        amount: 90,
+        amount: 90_000,
       },
       {
         item: "便當",
         date: "2026-11-10",
         createdAt: "2026-11-10T04:00:00Z",
-        amount: 120,
+        amount: 120_000,
         account: "esun",
         method: "card",
         deleted: true,
@@ -270,7 +270,7 @@ describe("GET /api/item-usage", () => {
     expect(got.items[0]).toMatchObject({
       count: 1,
       last_date: "2026-11-09",
-      last_amount: 90,
+      last_amount: 90_000,
     });
     expect(got.last_payment.expense).toEqual({
       payment_account_id: "cash",

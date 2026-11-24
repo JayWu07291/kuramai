@@ -37,8 +37,8 @@ describe("GET /api/estimate-transactions", () => {
       pending_fill: false,
       input: { marketRate: 21340000 },
       postings: [
-        { amount: 384, fx_rate: 21333333, is_estimate: true },
-        { amount: -384, fx_rate: 21333333, is_estimate: true },
+        { amount: 384_120, fx_rate: 21340000, is_estimate: true },
+        { amount: -384_120, fx_rate: 21340000, is_estimate: true },
       ],
     });
   });

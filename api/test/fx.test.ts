@@ -36,7 +36,7 @@ describe("連帶交易", () => {
     const { ledgerVersion, transactions } = await read("/transactions?month=2026-11");
     expect(ledgerVersion).toBe(9);
     const byId = new Map(transactions.map((t: { id: string }) => [t.id, t]));
-    expect(byId.get(RAMEN)).toMatchObject({ version: 1, postings: [{ amount: 290, is_estimate: false }, { amount: -290 }] });
+    expect(byId.get(RAMEN)).toMatchObject({ version: 1, postings: [{ amount: 290_000, is_estimate: false }, { amount: -290_000 }] });
     expect(byId.get(EXCHANGE)).toMatchObject({ version: 1 });
   });
 
