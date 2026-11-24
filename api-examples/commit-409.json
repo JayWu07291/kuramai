@@ -27,7 +27,7 @@
         "subcategoryId": "lunch",
         "paymentAccountId": "cash",
         "paymentMethod": "cash",
-        "amount": 200,
+        "amount": 200000,
         "currency": "TWD",
         "homeAmount": 0,
         "marketRate": null
@@ -37,7 +37,7 @@
         {
           "payment_account_id": null,
           "subcategory_id": "lunch",
-          "amount": 200,
+          "amount": 200000,
           "orig_currency": null,
           "orig_amount": null,
           "fx_rate": null,
@@ -46,7 +46,7 @@
         {
           "payment_account_id": "cash",
           "subcategory_id": null,
-          "amount": -200,
+          "amount": -200000,
           "orig_currency": null,
           "orig_amount": null,
           "fx_rate": null,
@@ -76,7 +76,7 @@
         "subcategoryId": "lunch",
         "paymentAccountId": "cash",
         "paymentMethod": "cash",
-        "amount": 320,
+        "amount": 320000,
         "currency": "TWD",
         "homeAmount": 0,
         "marketRate": null
@@ -86,7 +86,7 @@
         {
           "payment_account_id": null,
           "subcategory_id": "lunch",
-          "amount": 320,
+          "amount": 320000,
           "orig_currency": null,
           "orig_amount": null,
           "fx_rate": null,
@@ -95,7 +95,7 @@
         {
           "payment_account_id": "cash",
           "subcategory_id": null,
-          "amount": -320,
+          "amount": -320000,
           "orig_currency": null,
           "orig_amount": null,
           "fx_rate": null,

@@ -80,29 +80,19 @@ type CurrencyLock struct {
 
 type AmountBox struct {
 	Currency string
-	Decimals int
 }
 
 type EntryAllowed struct {
 	Mode     EntryMode
 	Lock     *CurrencyLock
 	Currency string
-	Decimals int
 	Second   *AmountBox
 }
 
-func DecimalsOf(currency string) int {
-	switch currency {
-	case HomeCurrency, "JPY", "KRW":
-		return 0
-	}
-	return 2
-}
-
 func allowed(mode EntryMode, lock *CurrencyLock, currency string, second string) EntryAllowed {
-	a := EntryAllowed{Mode: mode, Lock: lock, Currency: currency, Decimals: DecimalsOf(currency)}
+	a := EntryAllowed{Mode: mode, Lock: lock, Currency: currency}
 	if second != "" {
-		a.Second = &AmountBox{Currency: second, Decimals: DecimalsOf(second)}
+		a.Second = &AmountBox{Currency: second}
 	}
 	return a
 }

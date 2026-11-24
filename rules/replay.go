@@ -189,7 +189,7 @@ func (u usable) await(currency string, orig int64, enters bool, postings []Posti
 }
 
 func atRate(orig, rate int64) fxValue {
-	amount := mulDivSigned(orig, rate, estimateDivisor)
+	amount := mulDivSigned(orig, rate, RateScale)
 	return fxValue{amount: amount, rate: rateOf(amount, orig)}
 }
 

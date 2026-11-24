@@ -155,7 +155,7 @@ func TestAssembledMerchantCommitMatchesMerchantRequestExample(t *testing.T) {
 	commit, _ := sendInput(t, l, rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: "5e8a1c3f-2b7d-4e9a-8c6f-1d3b5a7e9c20", Entry: rules.Expense{
 			Date: "2026-11-12", MerchantID: "dintaifung", SubcategoryID: "lunch",
-			PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800, Currency: "TWD", TagIDs: []string{"non-essential"},
+			PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800 * twd, Currency: "TWD", TagIDs: []string{"non-essential"},
 		}}},
 		Now:   time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC),
 		Actor: "iphone",

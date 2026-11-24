@@ -7,12 +7,12 @@
     },
     {
       "payment_account_id": "esun",
-      "amount": -14500
+      "amount": -14500000
     },
     {
       "payment_account_id": "cash-jpy",
-      "amount": 14210,
-      "orig_amount": 4900000
+      "amount": 14210000,
+      "orig_amount": 49000000
     }
   ]
 }

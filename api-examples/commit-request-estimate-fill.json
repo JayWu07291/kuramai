@@ -25,7 +25,7 @@
           "subcategoryId": "lunch",
           "paymentAccountId": "esun",
           "paymentMethod": "card",
-          "amount": 180000,
+          "amount": 1800000,
           "currency": "JPY",
           "homeAmount": 0,
           "marketRate": 21340000
@@ -38,20 +38,20 @@
         "tx_id": "9b2d5e71-3c4a-4f8e-a6b1-7d0c2e9f4a58",
         "payment_account_id": null,
         "subcategory_id": "lunch",
-        "amount": 384,
+        "amount": 384120,
         "orig_currency": "JPY",
-        "orig_amount": 180000,
-        "fx_rate": 21333333,
+        "orig_amount": 1800000,
+        "fx_rate": 21340000,
         "is_estimate": true
       },
       {
         "tx_id": "9b2d5e71-3c4a-4f8e-a6b1-7d0c2e9f4a58",
         "payment_account_id": "esun",
         "subcategory_id": null,
-        "amount": -384,
+        "amount": -384120,
         "orig_currency": "JPY",
-        "orig_amount": -180000,
-        "fx_rate": 21333333,
+        "orig_amount": -1800000,
+        "fx_rate": 21340000,
         "is_estimate": true
       }
     ],
@@ -60,7 +60,7 @@
         "tx_id": "9b2d5e71-3c4a-4f8e-a6b1-7d0c2e9f4a58",
         "field": "homeAmount",
         "old_value": "0",
-        "new_value": "384",
+        "new_value": "384120",
         "reason": "估算金額補算",
         "actor": "iphone",
         "created_at": "2026-11-12T09:00:00Z"

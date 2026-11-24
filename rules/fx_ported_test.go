@@ -11,11 +11,11 @@ func refundOf(date string, orig int64) rules.Income {
 }
 
 func TestOnlyExchangeBackHasFxGainLoss(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex0", "2027-03-07", 14500, 50000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex0", "2027-03-07", 14500*twd, 50000*yen))
 	commit, _ := fxSend(t, l, nil,
-		exchangeInto("in", "2027-03-08", 14500, 50000*yen),
+		exchangeInto("in", "2027-03-08", 14500*twd, 50000*yen),
 		moveYen("move", "2027-03-09", 1000*yen),
-		rules.NewTransaction{TxID: "home", Entry: rules.Transfer{Date: "2027-03-09", FromAccountID: "esun", ToAccountID: "post", Amount: 500}},
+		rules.NewTransaction{TxID: "home", Entry: rules.Transfer{Date: "2027-03-09", FromAccountID: "esun", ToAccountID: "post", Amount: 500 * twd}},
 	)
 	for _, p := range commit.Rows.Postings {
 		if p.SubcategoryID != nil {
@@ -26,17 +26,17 @@ func TestOnlyExchangeBackHasFxGainLoss(t *testing.T) {
 
 func TestEditingAndDeletingASameCurrencyTransfer(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex", "2027-05-05", 14500, 50000*yen),
+		exchangeInto("ex", "2027-05-05", 14500*twd, 50000*yen),
 		moveYen("move", "2027-05-06", 10000*yen),
 		rules.NewTransaction{TxID: "pay", Entry: fxLunch("2027-05-07", "esun-jpy", 1000*yen)},
 	)
 	edited, el := fxSend(t, l, nil, rules.EditTransaction{TxID: "move", SeenVersion: 1,
 		Entry: rules.Transfer{Date: "2027-05-06", Item: "存錢", FromAccountID: "cash-jpy", ToAccountID: "esun-jpy", Amount: 20000 * yen}})
 	assertFxPostings(t, el, "move", []fxPosting{
-		{account: "esun-jpy", amount: 5800, orig: 20000 * yen, rate: 29_000_000},
-		{account: "cash-jpy", amount: -5800, orig: -20000 * yen, rate: 29_000_000},
+		{account: "esun-jpy", amount: 5800 * twd, orig: 20000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: -5800 * twd, orig: -20000 * yen, rate: 29_000_000},
 	})
-	assertAudit(t, auditOf(t, edited, "move"), map[string][2]string{"amount": {"1000000", "2000000"}})
+	assertAudit(t, auditOf(t, edited, "move"), map[string][2]string{"amount": {"10000000", "20000000"}})
 
 	deleted, _ := fxSend(t, l, nil, rules.DeleteTransaction{TxID: "move", SeenVersion: 1})
 	if len(deleted.Rows.Transactions) != 1 || len(deleted.Rows.Postings) != 0 {
@@ -46,25 +46,25 @@ func TestEditingAndDeletingASameCurrencyTransfer(t *testing.T) {
 
 func TestDeletingOneAccountsExchangeRevaluesTheOtherAccount(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex1", "2027-04-01", 14500, 50000*yen),
-		exchangeInto("ex2", "2027-04-02", 8100, 30000*yen),
+		exchangeInto("ex1", "2027-04-01", 14500*twd, 50000*yen),
+		exchangeInto("ex2", "2027-04-02", 8100*twd, 30000*yen),
 		moveYen("move", "2027-04-03", 30000*yen),
 		rules.NewTransaction{TxID: "fromB", Entry: fxLunch("2027-04-04", "esun-jpy", 1000*yen)},
 	)
 	commit, l := fxSend(t, l, nil, rules.DeleteTransaction{TxID: "ex2", SeenVersion: 1})
-	if got := homeOf(t, l, "fromB"); got != 290 {
-		t.Errorf("日圓活存的付款是 %d，要 290", got)
+	if got := homeOf(t, l, "fromB"); got != 290*twd {
+		t.Errorf("日圓活存的付款是 %d，要 290000", got)
 	}
-	assertAudit(t, auditOf(t, commit, "fromB"), map[string][2]string{"homeAmount": {"283", "290"}})
+	assertAudit(t, auditOf(t, commit, "fromB"), map[string][2]string{"homeAmount": {"282500", "290000"}})
 }
 
 func TestForeignIncomeIsNotRevaluedWhenAnEarlierExchangeChanges(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 21_340_000),
-		exchangeInto("ex", "2027-06-01", 14500, 50000*yen),
+		exchangeInto("ex", "2027-06-01", 14500*twd, 50000*yen),
 		rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 1000*yen)},
 	)
 	for name, c := range map[string]rules.Change{
-		"修改": rules.EditTransaction{TxID: "ex", Entry: exchangeIn("2027-06-01", 15000, 50000*yen), SeenVersion: 1},
+		"修改": rules.EditTransaction{TxID: "ex", Entry: exchangeIn("2027-06-01", 15000*twd, 50000*yen), SeenVersion: 1},
 		"刪除": rules.DeleteTransaction{TxID: "ex", SeenVersion: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -72,8 +72,8 @@ func TestForeignIncomeIsNotRevaluedWhenAnEarlierExchangeChanges(t *testing.T) {
 			if len(commit.Rows.Transactions) != 1 {
 				t.Errorf("送出了 %d 筆交易列，要只有兌換", len(commit.Rows.Transactions))
 			}
-			if got := abs(homeOf(t, l, "refund")); got != 213 {
-				t.Errorf("退稅的台幣金額是 %d，要 213", got)
+			if got := abs(homeOf(t, l, "refund")); got != 213_400 {
+				t.Errorf("退稅的台幣金額是 %d，要 213400", got)
 			}
 		})
 	}
@@ -81,15 +81,15 @@ func TestForeignIncomeIsNotRevaluedWhenAnEarlierExchangeChanges(t *testing.T) {
 
 func TestBackfilledForeignIncomeRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex", "2027-06-01", 14500, 50000*yen),
+		exchangeInto("ex", "2027-06-01", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-06-05", 1000*yen),
 	)
 	commit, l := fxSend(t, l, jpyOn("2027-06-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 3000*yen)})
 	if len(commit.Rows.Transactions) != 2 {
 		t.Errorf("送出了 %d 筆交易列，要新的收入和連帶的付款", len(commit.Rows.Transactions))
 	}
-	if got := homeOf(t, l, "pay"); got != 286 {
-		t.Errorf("付款的台幣金額是 %d，要 286", got)
+	if got := homeOf(t, l, "pay"); got != 285_664 {
+		t.Errorf("付款的台幣金額是 %d，要 285664", got)
 	}
 }
 
@@ -101,14 +101,14 @@ func abs(n int64) int64 {
 }
 
 func TestExchangingBackAYenDepositClearsItsCost(t *testing.T) {
-	back := exchangeBack("2027-10-02", 10000*yen, 2000)
+	back := exchangeBack("2027-10-02", 10000*yen, 2000*twd)
 	back.FromAccountID = "esun-jpy"
-	_, l := fxSend(t, fxLedger(t), nil, exchangeTo("ex", "2027-10-01", "esun-jpy", 2100, 10000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeTo("ex", "2027-10-01", "esun-jpy", 2100*twd, 10000*yen))
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "back", Entry: back})
 	assertFxPostings(t, l, "back", []fxPosting{
-		{account: "post", amount: 2000},
-		{account: "esun-jpy", amount: -2100, orig: -10000 * yen, rate: 21_000_000},
-		{subcategory: rules.FxGainLossID, amount: 100},
+		{account: "post", amount: 2000 * twd},
+		{account: "esun-jpy", amount: -2100 * twd, orig: -10000 * yen, rate: 21_000_000},
+		{subcategory: rules.FxGainLossID, amount: 100 * twd},
 	})
 	if pool, _ := l.FxCost("JPY", "2027-10-02"); pool != (rules.FxPool{}) {
 		t.Errorf("換回後的池是 %+v，要原幣餘額和台幣成本都是 0", pool)

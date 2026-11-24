@@ -103,16 +103,16 @@ func TestDeletedTransactionCannotBeEdited(t *testing.T) {
 
 func TestEditingForeignExpenseToTWDAuditsHomeAmountAsRemoved(t *testing.T) {
 	_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{
-		Changes: []rules.Change{rules.NewTransaction{TxID: lunchID, Entry: cardLunch("2026-11-11", "JPY", 80000)}},
+		Changes: []rules.Change{rules.NewTransaction{TxID: lunchID, Entry: cardLunch("2026-11-11", "JPY", 800*yen)}},
 		Now:     now,
 		Rates:   rules.Rates{Market: map[string]map[string]int64{"JPY": {"2026-11-11": 21_500_000}}},
 	})
 	commit, _ := send(t, l, rules.EditTransaction{TxID: lunchID, Entry: dinnerEntry(), SeenVersion: 1})
 	got := auditOf(t, commit, lunchID)
 	for field, want := range map[string][2]string{
-		"amount":     {`80000`, `250`},
+		"amount":     {`800000`, `250`},
 		"currency":   {`"JPY"`, `"TWD"`},
-		"homeAmount": {`172`, `null`},
+		"homeAmount": {`172000`, `null`},
 	} {
 		if got[field] != want {
 			t.Errorf("欄位 %s 的變更是 %v，要 %v", field, got[field], want)

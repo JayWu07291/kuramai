@@ -25,7 +25,7 @@
           "kind": "opening_balance",
           "date": "2026-11-01",
           "paymentAccountId": "cash",
-          "amount": 1000,
+          "amount": 1000000,
           "origAmount": 0,
           "marketRate": null
         },
@@ -37,7 +37,7 @@
         "tx_id": "opening-balance-cash",
         "payment_account_id": "cash",
         "subcategory_id": null,
-        "amount": 1000,
+        "amount": 1000000,
         "orig_currency": null,
         "orig_amount": null,
         "fx_rate": null,
@@ -49,7 +49,7 @@
         "tx_id": "opening-balance-cash",
         "field": "amount",
         "old_value": null,
-        "new_value": "1000",
+        "new_value": "1000000",
         "reason": "新增",
         "actor": "iphone",
         "created_at": "2026-11-01T09:00:00Z"

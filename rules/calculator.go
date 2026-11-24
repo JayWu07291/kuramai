@@ -20,8 +20,13 @@ const (
 )
 
 const (
-	maxDigits   = 9
-	operatorSet = "+−×÷"
+	maxWholeDigits = 9
+	operatorSet    = "+−×÷"
+)
+
+const (
+	AmountScale    = 1000
+	amountDecimals = 3
 )
 
 func isOperator(s string) bool {
@@ -81,7 +86,8 @@ func Press(expr string, key CalcKey) string {
 	for len(number) >= 2 && number[0] == '0' && number[1] >= '0' && number[1] <= '9' {
 		number = number[1:]
 	}
-	if len(strings.Replace(number, ".", "", 1)) > maxDigits {
+	whole, decimals, _ := strings.Cut(number, ".")
+	if len(whole) > maxWholeDigits || len(decimals) > amountDecimals {
 		return expr
 	}
 	return head + number
@@ -142,18 +148,17 @@ type Settled struct {
 	Problem   string
 }
 
-func storedDecimals(currency string) int {
-	if currency == HomeCurrency {
-		return 0
+func roundToUnits(value *big.Rat) *big.Int {
+	scaled := new(big.Rat).Mul(value, big.NewRat(AmountScale, 1))
+	half := big.NewRat(1, 2)
+	if scaled.Sign() < 0 {
+		half.Neg(half)
 	}
-	return 2
+	scaled.Add(scaled, half)
+	return new(big.Int).Quo(scaled.Num(), scaled.Denom())
 }
 
-func pow10(n int) *big.Int {
-	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil)
-}
-
-func Settle(expr, currency string) Settled {
+func Settle(expr string) Settled {
 	if strings.HasPrefix(expr, string(KeyMinus)) {
 		expr = "0" + expr
 	}
@@ -165,10 +170,7 @@ func Settle(expr, currency string) Settled {
 	if !ok {
 		return Settled{Problem: "不能除以 0"}
 	}
-	decimals := DecimalsOf(currency)
-	shifted := new(big.Rat).Add(new(big.Rat).Mul(value, new(big.Rat).SetInt(pow10(decimals))), big.NewRat(1, 2))
-	rounded := new(big.Int).Div(shifted.Num(), shifted.Denom())
-	rounded.Mul(rounded, pow10(storedDecimals(currency)-decimals))
+	rounded := roundToUnits(value)
 	if !rounded.IsInt64() {
 		return Settled{Problem: "金額太大"}
 	}
@@ -187,8 +189,7 @@ type AmountInput struct {
 }
 
 func (in AmountInput) lastExpr() string {
-	r := new(big.Rat).SetFrac(big.NewInt(*in.Last), pow10(storedDecimals(in.Currency)))
-	s := r.FloatString(storedDecimals(in.Currency))
+	s := new(big.Rat).SetFrac64(*in.Last, AmountScale).FloatString(amountDecimals)
 	if strings.Contains(s, ".") {
 		s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 	}
@@ -215,7 +216,7 @@ func (in AmountInput) Settle() Settled {
 	if expr == "" && in.Last != nil {
 		expr = in.lastExpr()
 	}
-	s := Settle(expr, in.Currency)
+	s := Settle(expr)
 	if in.Negative && s.HasAmount {
 		s.Problem = ""
 	}

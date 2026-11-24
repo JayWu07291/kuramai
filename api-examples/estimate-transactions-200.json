@@ -22,7 +22,7 @@
         "subcategoryId": "lunch",
         "paymentAccountId": "esun",
         "paymentMethod": "card",
-        "amount": 180000,
+        "amount": 1800000,
         "currency": "JPY",
         "homeAmount": 0,
         "marketRate": null
@@ -34,7 +34,7 @@
           "subcategory_id": "lunch",
           "amount": 0,
           "orig_currency": "JPY",
-          "orig_amount": 180000,
+          "orig_amount": 1800000,
           "fx_rate": null,
           "is_estimate": true
         },
@@ -43,7 +43,7 @@
           "subcategory_id": null,
           "amount": 0,
           "orig_currency": "JPY",
-          "orig_amount": -180000,
+          "orig_amount": -1800000,
           "fx_rate": null,
           "is_estimate": true
         }
