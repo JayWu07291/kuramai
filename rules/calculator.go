@@ -190,9 +190,7 @@ type AmountInput struct {
 
 func (in AmountInput) lastExpr() string {
 	s := new(big.Rat).SetFrac64(*in.Last, AmountScale).FloatString(amountDecimals)
-	if strings.Contains(s, ".") {
-		s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
-	}
+	s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 	return strings.Replace(s, "-", string(KeyMinus), 1)
 }
 
