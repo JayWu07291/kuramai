@@ -95,6 +95,12 @@ func (a *App) KeepMine() (syncer.Submission, bool) {
 	if o.theirs.DeletedAt == nil {
 		o.seen = []rules.StoredTransaction{o.theirs}
 	}
+	if added, ok := it.Change.(rules.NewTransaction); ok {
+		if e, err := queuedEntry(added.TxID, 0, added.Entry, a.settingsOf(o)); err == nil {
+			e.original = nil
+			o.entry = *e
+		}
+	}
 	if p, err := syncer.NewPreview(a.settingsOf(o), o.submission, o.seen...); err == nil {
 		o.preview = p
 	}
