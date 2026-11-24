@@ -44,6 +44,7 @@ type ConflictError struct {
 	TxID    string
 	Seen    int
 	Current int
+	Theirs  StoredTransaction
 }
 
 func (e *ConflictError) Error() string {
