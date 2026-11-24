@@ -19,9 +19,9 @@ func jpyAccounts(cashJPY, esunJPY int64, pools map[string]rules.FxPool) syncer.A
 			{ID: "esun-jpy", Name: "玉山（JPY）", Currency: "JPY", SortOrder: 3},
 		},
 		Balances: []syncer.AccountBalance{
-			{PaymentAccountID: "esun", Amount: -22600},
-			{PaymentAccountID: "cash-jpy", Amount: 14500, OrigAmount: orig(cashJPY)},
-			{PaymentAccountID: "esun-jpy", Amount: 8100, OrigAmount: orig(esunJPY)},
+			{PaymentAccountID: "esun", Amount: -22_600_000},
+			{PaymentAccountID: "cash-jpy", Amount: 14_500_000, OrigAmount: orig(cashJPY)},
+			{PaymentAccountID: "esun-jpy", Amount: 8_100_000, OrigAmount: orig(esunJPY)},
 		},
 		FxPools: pools,
 	}
@@ -35,7 +35,7 @@ func accountsOf(acc syncer.Accounts) *screen.App {
 }
 
 func TestAForeignAccountsTWDCostIsItsBalanceTimesTheCurrencysFxCost(t *testing.T) {
-	a := accountsOf(jpyAccounts(5000000, 3000000, map[string]rules.FxPool{"JPY": {Balance: 8000000, Cost: 22600}}))
+	a := accountsOf(jpyAccounts(50_000_000, 30_000_000, map[string]rules.FxPool{"JPY": {Balance: 80_000_000, Cost: 22_600_000}}))
 	for id, want := range map[string]screen.AccountRow{
 		"cash-jpy": {ID: "cash-jpy", Name: "現金（JPY）", IsCash: true, Balance: "TWD 14,125", Orig: "JPY 50,000", FxCost: "換匯成本 0.2825"},
 		"esun-jpy": {ID: "esun-jpy", Name: "玉山（JPY）", Balance: "TWD 8,475", Orig: "JPY 30,000", FxCost: "換匯成本 0.2825"},
@@ -47,7 +47,7 @@ func TestAForeignAccountsTWDCostIsItsBalanceTimesTheCurrencysFxCost(t *testing.T
 }
 
 func TestAForeignAccountSpentToZeroHasNoTWDCost(t *testing.T) {
-	a := accountsOf(jpyAccounts(0, 3000000, map[string]rules.FxPool{"JPY": {Balance: 3000000, Cost: 8475}}))
+	a := accountsOf(jpyAccounts(0, 30_000_000, map[string]rules.FxPool{"JPY": {Balance: 30_000_000, Cost: 8_475_000}}))
 	if got := account(t, a, "cash-jpy"); got.Balance != "TWD 0" || got.Orig != "JPY 0" || got.FxCost != "換匯成本 0.2825" {
 		t.Errorf("現金（JPY）%+v", got)
 	}
@@ -57,7 +57,7 @@ func TestAForeignAccountSpentToZeroHasNoTWDCost(t *testing.T) {
 }
 
 func TestAForeignBalanceWithoutAnFxCostShowsItsPostingsSum(t *testing.T) {
-	a := accountsOf(jpyAccounts(5000000, 0, map[string]rules.FxPool{"JPY": {}}))
+	a := accountsOf(jpyAccounts(50_000_000, 0, map[string]rules.FxPool{"JPY": {}}))
 	if got := account(t, a, "cash-jpy"); got.Balance != "TWD 14,500" || got.FxCost != "沒有換匯成本" {
 		t.Errorf("現金（JPY）%+v", got)
 	}
@@ -71,7 +71,7 @@ func TestAForeignAccountWithNeitherBalanceNorFxCostIsNotExchangedYet(t *testing.
 }
 
 func TestAForeignAccountWhoseFxCostWasNeverCalculatedShowsADash(t *testing.T) {
-	a := accountsOf(jpyAccounts(5000000, 3000000, nil))
+	a := accountsOf(jpyAccounts(50_000_000, 30_000_000, nil))
 	if got := account(t, a, "cash-jpy"); got.Balance != screen.Unknown || got.Orig != "JPY 50,000" {
 		t.Errorf("現金（JPY）%+v", got)
 	}
@@ -93,14 +93,14 @@ func TestOfflineTheAccountsScreenUsesTheLastCalculatedFxCost(t *testing.T) {
 }
 
 func TestAHomeCurrencyAccountKeepsItsBalanceBesideForeignAccounts(t *testing.T) {
-	a := accountsOf(jpyAccounts(5000000, 3000000, map[string]rules.FxPool{"JPY": {Balance: 8000000, Cost: 22600}}))
+	a := accountsOf(jpyAccounts(50_000_000, 30_000_000, map[string]rules.FxPool{"JPY": {Balance: 80_000_000, Cost: 22_600_000}}))
 	if got, want := account(t, a, "esun"), (screen.AccountRow{ID: "esun", Name: "玉山", Balance: "TWD -22,600", Opening: screen.Unknown}); got != want {
 		t.Errorf("玉山 %+v，要 %+v", got, want)
 	}
 }
 
 func TestAnFxCostShowsAtMostFourDecimals(t *testing.T) {
-	a := accountsOf(jpyAccounts(300, 0, map[string]rules.FxPool{"JPY": {Balance: 300, Cost: 1}}))
+	a := accountsOf(jpyAccounts(3000, 0, map[string]rules.FxPool{"JPY": {Balance: 3000, Cost: 1000}}))
 	if got := account(t, a, "cash-jpy").FxCost; got != "換匯成本 0.3333" {
 		t.Errorf("文字 %q", got)
 	}

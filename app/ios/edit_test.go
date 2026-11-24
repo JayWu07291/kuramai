@@ -39,7 +39,7 @@ func stored(t *testing.T, e rules.Entry, currencies ...string) rules.StoredTrans
 func expense(change func(*rules.Expense)) rules.Expense {
 	e := rules.Expense{
 		Date: "2026-11-11", Item: "拉麵", SubcategoryID: "lunch", PaymentAccountID: "esun",
-		PaymentMethod: rules.MethodEPay, Amount: 240, Currency: "TWD",
+		PaymentMethod: rules.MethodEPay, Amount: 240_000, Currency: "TWD",
 	}
 	if change != nil {
 		change(&e)
@@ -48,7 +48,7 @@ func expense(change func(*rules.Expense)) rules.Expense {
 }
 
 func transfer(change func(*rules.Transfer)) rules.Transfer {
-	e := rules.Transfer{Date: "2026-11-11", Item: "提款", FromAccountID: "esun", ToAccountID: "cash", Amount: 5000}
+	e := rules.Transfer{Date: "2026-11-11", Item: "提款", FromAccountID: "esun", ToAccountID: "cash", Amount: 5_000_000}
 	if change != nil {
 		change(&e)
 	}
@@ -76,7 +76,7 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 		want  []string
 	}{
 		"支出": {expense(func(e *rules.Expense) { e.MerchantID = "bakery" }), "麵包店・拉麵", []string{"修改交易", "240", "11/11 星期三", "麵包店", "付款帳戶"}},
-		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48000, Currency: "TWD"}, "十一月薪資", []string{"修改交易", "48000", "存入帳戶"}},
+		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, "十一月薪資", []string{"修改交易", "48000", "存入帳戶"}},
 		"轉帳": {transfer(nil), "提款", []string{"修改交易", "5000", "轉出帳戶", "轉入帳戶"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -108,7 +108,7 @@ func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
 }
 
 func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
-	tx := stored(t, expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 100000, "JPY", 220 }), "JPY")
+	tx := stored(t, expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), "JPY")
 	_, tt := editing(t, tx, "拉麵")
 	wantTexts(t, tt, "金額（JPY）", "1000", "實際台幣金額（TWD）", "220")
 }
