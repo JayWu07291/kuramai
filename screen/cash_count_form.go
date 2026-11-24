@@ -11,8 +11,9 @@ import (
 type CashCountForm struct {
 	AccountID string
 	Currency  string
-	Actual    string
+	Actual    rules.AmountInput
 	Date      string
+	Change    AccountChange
 
 	txID    string
 	version int
@@ -26,9 +27,11 @@ type trialResult struct {
 
 func (f *CashCountForm) Editing() bool { return f.txID != "" }
 
+func (f *CashCountForm) Press(key rules.CalcKey) { pressAmount(&f.Actual, key) }
+
 func (f *CashCountForm) trial() (syncer.CashCountTrial, bool) {
-	actual, ok := parseAmount(f.Actual, f.Currency)
-	if !ok || actual < 0 {
+	actual, ok := settledAmount(f.Actual)
+	if !ok {
 		return syncer.CashCountTrial{}, false
 	}
 	return syncer.CashCountTrial{TxID: f.txID, SeenVersion: f.version, Count: rules.CashCount{
@@ -89,8 +92,7 @@ func (a *App) OpenCashCount(accountID string) {
 	if !ok || !p.IsCash {
 		return
 	}
-	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Date: a.today}
-	a.openAccountChange()
+	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Actual: rules.AmountInput{Currency: p.Currency}, Date: a.today}
 }
 
 func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
@@ -105,10 +107,9 @@ func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
 	}
 	account := s.PaymentAccounts[i]
 	a.CashCount = &CashCountForm{
-		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: amountText(count.ActualAmount, account.Currency), Date: count.Date,
+		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: prefilled(count.ActualAmount, account.Currency, false), Date: count.Date,
 		txID: tx.ID, version: tx.Version,
 	}
-	a.openAccountChange()
 }
 
 func (a *App) CashCountWanted() (syncer.CashCountTrial, bool) {
@@ -147,13 +148,13 @@ func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
 	}
 	t, ok := f.trial()
 	if !ok {
-		return a.changeFailed("請輸入錢包裡的現金")
+		return a.changeFailed(&f.Change, "請輸入錢包裡的現金")
 	}
 	txID := f.txID
 	if !f.Editing() {
 		txID = syncer.NewID()
 	}
-	return a.sendAccountChange(newOrEdit(txID, f.version, t.Count, now))
+	return a.sendAccountChange(&f.Change, newOrEdit(txID, f.version, t.Count, now))
 }
 
 func (a *App) CashCountDelete() (syncer.Submission, bool) {
@@ -161,5 +162,5 @@ func (a *App) CashCountDelete() (syncer.Submission, bool) {
 	if f == nil || !f.Editing() {
 		return syncer.Submission{}, false
 	}
-	return a.sendAccountChange(rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
+	return a.sendAccountChange(&f.Change, rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
 }
