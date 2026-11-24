@@ -133,12 +133,15 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	e.fitCategory()
 }
 
-func (e *Entry) Press(key rules.CalcKey) {
-	box := &e.Amount
+func (e *Entry) Press(key rules.CalcKey) { pressAmount(e.activeBox(), key) }
+
+func (e *Entry) TakesDot() bool { return takesDot(e.activeBox().Currency) }
+
+func (e *Entry) activeBox() *rules.AmountInput {
 	if e.SecondActive && e.HasSecond() {
-		box = &e.Second
+		return &e.Second
 	}
-	pressAmount(box, key)
+	return &e.Amount
 }
 
 func (e *Entry) ChooseCategory(id string) {
