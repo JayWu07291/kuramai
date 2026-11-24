@@ -73,6 +73,22 @@ SideStore 沒有顯示更新時：
 
 登出：打開「設定」，按「登出」。下次打開 APP 時，必須再登入。
 
+## 用捷徑記一筆
+
+「捷徑」APP 可以打開記帳頁，並帶入金額、品項、帳戶和付款方式。APP 打開記帳頁後，你檢查內容，再按「儲存」。捷徑不會自己儲存。
+
+1. 在「捷徑」APP 新增捷徑。
+2. 加入「打開 URL」動作。
+3. 填入網址。「正式」APP 用 `kuramai://new`，「測試」APP 用 `kuramai-test://new`。
+4. 在網址後面加上要帶入的參數。例如：`kuramai://new?amount=120&item=拉麵&account=現金&method=cash`。
+
+| 參數 | 內容 | 例子 |
+|---|---|---|
+| `kind` | `expense`（支出）或 `income`（收入）。不寫或寫其他值時是支出。 | `kind=income` |
+| `amount` | 金額。只能有數字和 1 個小數點，最多 9 位數。格式不對時，金額是空的。 | `amount=120` |
+| `item` | 品項。 | `item=拉麵` |
+| `account` | 付款帳戶的名稱或 ID。找不到時，用上次的帳戶。 | `account=現金` |
+| `method` | 付款方式：`cash`（現金）、`card`（刷卡）、`transfer`（轉帳）、`epay`（電子支付）。 | `method=epay` |
 ## 離線時
 
 APP 把讀過的月份和帳戶存在這支 iPhone。離線時，APP 顯示上次讀取的內容。恢復連線時，APP 自動重讀。沒有讀過的月份顯示「—」。
