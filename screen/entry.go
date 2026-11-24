@@ -57,7 +57,7 @@ func newEntry(today string, last Preferences) *Entry {
 }
 
 func (e *Entry) use(s rules.Settings) {
-	e.settings = s
+	e.settings = ordered(s)
 	e.fitAccount()
 	e.fitCategory()
 }
@@ -389,6 +389,9 @@ func (a *App) CloseEntry() { a.Entry, a.editing = nil, nil }
 
 func (a *App) EntrySettingsCached(s rules.Settings, ok bool) {
 	a.EntrySettings.show(s, ok)
+	if ok {
+		a.settingsRead(s)
+	}
 	a.entryUse()
 }
 
@@ -400,6 +403,9 @@ func (a *App) EntrySettingsRead(s rules.Settings, err error) {
 		return
 	}
 	a.EntrySettings.finish(s, err)
+	if err == nil {
+		a.settingsRead(s)
+	}
 	a.entryUse()
 }
 

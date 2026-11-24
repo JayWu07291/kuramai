@@ -87,7 +87,7 @@ func TestASuccessfulChangeClosesOnlyTheFormThatSentIt(t *testing.T) {
 	sub, ok := a.AccountArchive(true)
 	a.OpenCashCount("cash")
 	typeAmount(a.CashCount, "800")
-	if !a.AccountChangeSending() {
+	if !a.ChangeSending() {
 		t.Fatal("封存沒有在送出中")
 	}
 	sendAccountChange(t, a, s, sub, ok)
@@ -104,7 +104,7 @@ func TestAFailedChangeShowsItsErrorOnlyOnTheFormThatSentIt(t *testing.T) {
 	a.OpenAccountForm("esun")
 	sub, _ := a.AccountArchive(true)
 	a.OpenCashCount("cash")
-	a.AccountChangeSent(sub.ID, errors.New("連不上"))
+	a.ChangeSent(sub.ID, errors.New("連不上"))
 	if a.AccountForm.Change.Error == "" {
 		t.Error("帳戶表單沒有顯示錯誤")
 	}
