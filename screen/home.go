@@ -184,7 +184,7 @@ func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n na
 	from, to := n.accounts[e.FromAccountID], n.accounts[e.ToAccountID]
 	exchange := from.Currency != to.Currency
 	row.Detail = from.Name + " → " + to.Name
-	row.Amount = Money{Text: FormatAmount(e.Amount, from.Currency)}
+	row.Amount = Money{Text: FormatAmount(rules.Signed(rules.KindTransfer, e.Amount), from.Currency)}
 	if exchange {
 		row.Received = FormatAmount(e.ToAmount, to.Currency)
 	}
