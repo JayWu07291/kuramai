@@ -411,7 +411,7 @@ func (q *Queue) Sent(id string, err error) error {
 }
 
 func waits(err error) bool {
-	return IsTemporary(err) || IsLoginRequired(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	return IsTemporary(err) || IsLoginRequired(err) || IsUpdateRequired(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func (q *Queue) next(tried map[string]bool) (Item, bool) {

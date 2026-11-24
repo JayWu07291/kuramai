@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { requireAccess } from "./access";
+import { requireApiVersion } from "./api-version";
 import { validator } from "hono/validator";
 import { writeCommit } from "./commit";
 import type { Bindings } from "./env";
@@ -26,6 +27,7 @@ import { parseCommit } from "./validation";
 const app = new Hono<{ Bindings: Bindings }>()
   .basePath("/api")
   .use(requireAccess)
+  .use(requireApiVersion)
   .get("/transactions", async (c) => c.json(await listTransactionsOfMonth(c.env.DB, parseMonth(c.req.query("month")))))
   .get("/fx-transactions", async (c) => c.json(await listFxTransactions(c.env.DB, parseForeignCurrency(c.req.query("currency")))))
   .get("/account-transactions", async (c) => c.json(await listAccountTransactions(c.env.DB, parseAccountId(c.req.query("account")))))

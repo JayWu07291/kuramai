@@ -9,9 +9,19 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 
 	"github.com/JayWu07291/kuramai/auth"
 )
+
+const (
+	APIVersion       = 1
+	APIVersionHeader = "Kuramai-Api-Version"
+)
+
+var ErrUpdateRequired = errors.New("APP 版本太舊，請更新 APP")
+
+func IsUpdateRequired(err error) bool { return errors.Is(err, ErrUpdateRequired) }
 
 type StatusError struct {
 	Path    string
@@ -78,6 +88,7 @@ func (s *Sync) request(ctx context.Context, method, path string, send []byte) ([
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set(APIVersionHeader, strconv.Itoa(APIVersion))
 	if send != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -93,7 +104,11 @@ func (s *Sync) request(ctx context.Context, method, path string, send []byte) ([
 	case res.StatusCode == http.StatusUnauthorized:
 		return nil, fmt.Errorf("%s：%w", path, auth.ErrLoginRequired)
 	case res.StatusCode != http.StatusOK:
-		return nil, &StatusError{Path: path, Status: res.StatusCode, Message: messageOf(res.Body)}
+		code, message := errorOf(res.Body)
+		if code == "UPDATE_REQUIRED" {
+			return nil, fmt.Errorf("%s：%w", path, ErrUpdateRequired)
+		}
+		return nil, &StatusError{Path: path, Status: res.StatusCode, Message: message}
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
 	if err != nil {
@@ -102,14 +117,15 @@ func (s *Sync) request(ctx context.Context, method, path string, send []byte) ([
 	return body, nil
 }
 
-func messageOf(body io.Reader) string {
+func errorOf(body io.Reader) (code, message string) {
 	var v struct {
 		Error struct {
+			Code    string `json:"code"`
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	if json.NewDecoder(io.LimitReader(body, maxBody)).Decode(&v) != nil {
-		return ""
+		return "", ""
 	}
-	return v.Error.Message
+	return v.Error.Code, v.Error.Message
 }

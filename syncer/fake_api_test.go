@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -64,6 +65,9 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if got := r.Header.Get(syncer.APIVersionHeader); got != strconv.Itoa(syncer.APIVersion) {
+		f.t.Errorf("%s %s 帶的 API 版本是 %q，要 %d", r.Method, r.URL.Path, got, syncer.APIVersion)
+	}
 	if r.Method == http.MethodPost && r.URL.Path == "/api/commit" {
 		f.commit(w, r)
 		return
@@ -157,6 +161,16 @@ func (f *fakeAPI) stale(version int) http.HandlerFunc {
 		f.setVersion(version)
 		f.serve(w, http.StatusConflict, "commit-409.json")
 	}
+}
+
+func updateRequired(w http.ResponseWriter, _ *http.Request) {
+	data, err := os.ReadFile("../api-examples/update-required-426.json")
+	if err != nil {
+		panic(err)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUpgradeRequired)
+	_, _ = w.Write(data)
 }
 
 func status(code int) http.HandlerFunc {

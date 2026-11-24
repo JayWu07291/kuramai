@@ -63,7 +63,7 @@ func (a *App) ChangeSent(id string, err error) {
 		return
 	}
 	a.changeSending = nil
-	a.relogin(err)
+	a.reloginOrUpdate(err)
 	if err != nil {
 		*sent.change = FormChange{State: ChangeFailed, Error: errorText(err)}
 		return
