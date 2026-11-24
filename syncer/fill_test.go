@@ -27,7 +27,7 @@ func TestAPendingTransactionIsFilledOnceItsRateArrives(t *testing.T) {
 		t.Fatalf("補算 %d 筆，錯誤 %v", filled, err)
 	}
 	row, rate := sentRow(t, f)
-	if row.ID != pendingID || row.PendingFill || rate == nil || *rate != 21340000 {
+	if row.ID != pendingID || row.PendingFill || rate == nil || *rate != 0.2134 {
 		t.Errorf("送出 %s，待補算 %v，市場匯率 %v", row.ID, row.PendingFill, rate)
 	}
 }

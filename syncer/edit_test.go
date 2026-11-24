@@ -300,7 +300,7 @@ func TestAPreviewOfAPaymentThatCostNothingNeedsNoMarketRate(t *testing.T) {
 	ramen, entry := fxExample(t, s, rules.KindExpense)
 	e := entry.(rules.Expense)
 	e.Amount = 1000
-	ramen.Input = []byte(strings.Replace(strings.Replace(string(ramen.Input), "1000000", "1000", 1), "21340000", "null", 1))
+	ramen.Input = []byte(strings.Replace(strings.Replace(string(ramen.Input), "1000000", "1000", 1), "0.2134", "null", 1))
 	one, minusOne := int64(1000), int64(-1000)
 	ramen.Postings[0].Amount, ramen.Postings[0].OrigAmount = 0, &one
 	ramen.Postings[1].Amount, ramen.Postings[1].OrigAmount = 0, &minusOne

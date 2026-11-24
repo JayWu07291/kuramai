@@ -137,11 +137,7 @@ func foreignRow(row *AccountRow, currency string, b syncer.AccountBalance, pools
 	}
 }
 
-const shownRateScale = 10000
-
-func formatRate(rate int64) string {
-	const hidden = rules.RateScale / shownRateScale
-	shown := (rate + hidden/2) / hidden
-	s := fmt.Sprintf("%d.%04d", shown/shownRateScale, shown%shownRateScale)
+func formatRate(rate float64) string {
+	s := strconv.FormatFloat(rate, 'f', 4, 64)
 	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 }

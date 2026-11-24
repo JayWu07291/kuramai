@@ -47,7 +47,7 @@ type outflow struct {
 func (o *outflow) value(rate *float64) fxValue {
 	home := o.paid + o.filled
 	if o.short > 0 && rate != nil {
-		home += mulRate(o.short, *rate)
+		home += MulRate(o.short, *rate)
 	}
 	return fxValue{amount: -home, rate: rateOf(home, o.orig), estimate: o.short > 0}
 }

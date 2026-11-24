@@ -1,7 +1,6 @@
 package screen
 
 import (
-	"math/big"
 	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -13,7 +12,7 @@ var currencyNames = map[string]string{
 }
 
 type rateResult struct {
-	rate   int64
+	rate   float64
 	failed bool
 }
 
@@ -203,18 +202,11 @@ func (e *Entry) atMarketRate(home, orig int64, label string) string {
 	case r.failed:
 		return filledLater
 	}
-	return approx(home+estimate(orig, r.rate), label)
+	return approx(home+rules.MulRate(orig, r.rate), label)
 }
 
 func approx(home int64, label string) string {
 	return "≈ NT$" + formatNumber(home) + "・" + label
-}
-
-func estimate(orig, rate int64) int64 {
-	n := new(big.Int).Mul(big.NewInt(orig), big.NewInt(rate))
-	den := big.NewInt(rules.RateScale)
-	n.Add(n, new(big.Int).Rsh(den, 1))
-	return n.Quo(n, den).Int64()
 }
 
 func (e *Entry) rateDay() rules.RateDay {
@@ -254,9 +246,7 @@ func (e *Entry) ExchangeRate() string {
 	if code == rules.HomeCurrency {
 		foreign, home, code = to, from, e.Second.Currency
 	}
-	n := new(big.Int).Mul(big.NewInt(home), big.NewInt(rules.RateScale))
-	n.Add(n, big.NewInt(foreign/2))
-	rate := n.Quo(n, big.NewInt(foreign)).Int64()
+	rate := float64(home) / float64(foreign)
 	return "1 " + code + " = " + formatRate(rate) + " " + rules.HomeCurrency
 }
 
@@ -286,7 +276,7 @@ func (a *App) entryFx() {
 	a.Entry.fx.pools, a.Entry.fx.online = a.accountsBase.FxPools, a.online
 }
 
-func (a *App) EntryRateRead(currency, date string, rate int64, err error) {
+func (a *App) EntryRateRead(currency, date string, rate float64, err error) {
 	if a.Entry == nil {
 		return
 	}
