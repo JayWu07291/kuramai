@@ -103,7 +103,7 @@ func pressAmount(box *rules.AmountInput, key rules.CalcKey) {
 
 func settledAmount(box rules.AmountInput) (int64, bool) {
 	s := box.Settle()
-	return s.Amount, s.HasAmount && (box.Negative || s.Amount >= 0)
+	return s.Amount, s.HasAmount
 }
 
 func prefilled(amount int64, currency string, negative bool) rules.AmountInput {

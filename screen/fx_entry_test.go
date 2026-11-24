@@ -289,3 +289,14 @@ func TestATWDAmountKeepsItsDecimals(t *testing.T) {
 		t.Errorf("記下 %d，要 9500", got.Amount)
 	}
 }
+
+func TestAForeignRefundOnAHomeAccountIsANegativeEstimate(t *testing.T) {
+	a := fxEntry(t)
+	a.Entry.ChooseAccount("esun")
+	a.Entry.ChooseCurrency("JPY")
+	press(a.Entry, "1", "0", "0", "0", rules.KeyMinus, "4", "0", "0", "0")
+	a.EntryRateRead("JPY", today, 0.2134, nil)
+	if got := a.Entry.Converted(); got != "≈ NT$-640.2・估算" {
+		t.Errorf("換算 %q", got)
+	}
+}

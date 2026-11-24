@@ -358,6 +358,7 @@ func (e *Entry) submit(now time.Time) (syncer.Submission, syncer.Preview, error)
 	switch {
 	case settled.Problem != "":
 		return syncer.Submission{}, syncer.Preview{}, errors.New(settled.Problem)
+	case e.Amount.Expr == "" && e.Amount.Last == nil:
 	case !settled.HasAmount:
 		return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入完整的金額")
 	}

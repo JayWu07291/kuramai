@@ -188,3 +188,27 @@ func TestAFailedTrialIsNotWantedAgain(t *testing.T) {
 		t.Errorf("試算失敗後，說明 %q，差額 %q", f.TrialError(), f.Difference())
 	}
 }
+
+func TestANegativeTWDCashCountIsTriedAndSaved(t *testing.T) {
+	a, s := countApp(t)
+	a.OpenCashCount("cash")
+	typeAmount(a.CashCount, "100−300")
+	tryCount(t, a, s)
+	if f := a.CashCount; f.Difference() != "TWD 1,100" {
+		t.Errorf("差額 %q，要 TWD 1,100", f.Difference())
+	}
+	sub, ok := a.CashCountSave(noon())
+	if !ok {
+		t.Fatalf("不能儲存盤點：%s", a.CashCount.Change.Error)
+	}
+	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.CashCount).ActualAmount; got != -200_000 {
+		t.Errorf("實際金額是 %d，要 -200000", got)
+	}
+}
+
+func TestANegativeForeignCashCountShowsWhyItIsRejected(t *testing.T) {
+	f := triedForeignCount(t, "100−300")
+	if got := f.TrialError(); got != "外幣現金盤點的實際金額不能是負數，因為換匯成本沒有負數的算法" {
+		t.Errorf("說明 %q", got)
+	}
+}

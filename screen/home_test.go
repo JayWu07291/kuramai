@@ -310,3 +310,14 @@ func TestAMonthWithAnUnknownSubcategoryIsNotShownAsWrongTotals(t *testing.T) {
 		t.Error("分類的快取比月彙總舊時，顯示了少算的金額")
 	}
 }
+
+const refundTx = `{"id":"refund","kind":"expense","date":"2026-11-11","item":"小籠包退款",
+	"input":{"kind":"expense","amount":-50000},"postings":[{"subcategory_id":"lunch","amount":-50000},{"payment_account_id":"cash","amount":50000}]}`
+
+func TestTheDayTotalIncludesARefund(t *testing.T) {
+	a := homeApp(t, syncer.Month{Transactions: transactions(t, lunchTx, refundTx)})
+	wantMoney(t, "退款", row(t, a, "小籠包退款").Amount, "TWD +50")
+	if day := a.Home.Content.Days[0]; day.Total == nil || day.Total.Text != "TWD -130" {
+		t.Errorf("11/11 的合計 %v，要 TWD -130", day.Total)
+	}
+}

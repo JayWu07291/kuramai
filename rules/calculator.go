@@ -174,11 +174,7 @@ func Settle(expr string) Settled {
 	if !rounded.IsInt64() {
 		return Settled{Problem: "金額太大"}
 	}
-	s := Settled{Amount: rounded.Int64(), HasAmount: true}
-	if s.Amount <= 0 {
-		s.Problem = "金額要大於 0"
-	}
-	return s
+	return Settled{Amount: rounded.Int64(), HasAmount: true}
 }
 
 type AmountInput struct {
@@ -214,9 +210,5 @@ func (in AmountInput) Settle() Settled {
 	if expr == "" && in.Last != nil {
 		expr = in.lastExpr()
 	}
-	s := Settle(expr)
-	if in.Negative && s.HasAmount {
-		s.Problem = ""
-	}
-	return s
+	return Settle(expr)
 }
