@@ -328,3 +328,34 @@ func TestARejectedLoginKeepsTheItemAndStops(t *testing.T) {
 		t.Errorf("佇列 %+v", items)
 	}
 }
+
+func TestUpdateRequiredKeepsTheQueueAndStops(t *testing.T) {
+	f := newFakeAPI(t)
+	f.answer(updateRequired)
+	q := openQueue(t, t.TempDir())
+	put(t, q, newTx(t, txA, bankExpense()))
+	put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+	before := asJSON(t, q.Items())
+	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); !syncer.IsUpdateRequired(err) {
+		t.Errorf("錯誤 %v，要需要更新", err)
+	}
+	if got := asJSON(t, q.Items()); got != before || len(f.takeCommits()) != 1 {
+		t.Errorf("佇列 %s，要 %s", got, before)
+	}
+}
+
+func TestAQueueKeptForAnUpdateIsSentAfterTheUpdate(t *testing.T) {
+	f := newFakeAPI(t)
+	f.answer(updateRequired)
+	dir := t.TempDir()
+	q := openQueue(t, dir)
+	put(t, q, newTx(t, txA, bankExpense()))
+	_ = sendQueue(t, newSync(t, f, t.TempDir()), q)
+	updated := openQueue(t, dir)
+	if err := sendQueue(t, newSync(t, f, t.TempDir()), updated); err != nil {
+		t.Fatal(err)
+	}
+	if items := updated.Items(); len(items) != 0 {
+		t.Errorf("更新後還排著 %+v", items)
+	}
+}
