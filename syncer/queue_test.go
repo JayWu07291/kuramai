@@ -339,8 +339,11 @@ func TestUpdateRequiredKeepsTheQueueAndStops(t *testing.T) {
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); !syncer.IsUpdateRequired(err) {
 		t.Errorf("錯誤 %v，要需要更新", err)
 	}
-	if got := asJSON(t, q.Items()); got != before || len(f.takeCommits()) != 1 {
+	if got := asJSON(t, q.Items()); got != before {
 		t.Errorf("佇列 %s，要 %s", got, before)
+	}
+	if n := len(f.takeCommits()); n != 1 {
+		t.Errorf("送出 %d 次，要 1 次", n)
 	}
 }
 

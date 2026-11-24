@@ -200,7 +200,7 @@ func (a *App) HomeLoading() {
 }
 
 func (a *App) HomeRead(month string, m syncer.Month, err error) {
-	a.blocked(err)
+	a.reloginOrUpdate(err)
 	if a.Phase != PhaseReady || month != a.Month {
 		return
 	}
@@ -227,7 +227,7 @@ func (a *App) AccountsLoading() {
 }
 
 func (a *App) AccountsRead(acc syncer.Accounts, err error) {
-	a.blocked(err)
+	a.reloginOrUpdate(err)
 	if a.Phase != PhaseReady {
 		return
 	}
@@ -243,7 +243,7 @@ func (a *App) AccountsRead(acc syncer.Accounts, err error) {
 	a.Accounts.finish(a.accountRows(), err)
 }
 
-func (a *App) blocked(err error) {
+func (a *App) reloginOrUpdate(err error) {
 	if syncer.IsUpdateRequired(err) {
 		a.UpdateRequired = true
 	}

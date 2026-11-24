@@ -124,7 +124,7 @@ func (a *App) unsentOf(txID string) *Outgoing {
 }
 
 func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool) {
-	a.blocked(err)
+	a.reloginOrUpdate(err)
 	_ = a.queue.Sent(id, err)
 	i := slices.IndexFunc(a.outgoing, func(o *Outgoing) bool { return o.state != outgoingSent && o.submission.ID == id })
 	if i < 0 {
