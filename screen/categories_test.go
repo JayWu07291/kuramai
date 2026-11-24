@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
 )
@@ -24,7 +25,7 @@ func subcategoryRow(t *testing.T, a *screen.App, id string) screen.SubcategoryRo
 	t.Helper()
 	c := a.Categories.Content
 	for _, list := range []screen.CategoryList{c.Expense, c.Income} {
-		for _, g := range append(list.Groups, list.ArchivedGroups...) {
+		for _, g := range append(list.Categories, list.ArchivedCategories...) {
 			for _, s := range g.Subcategories {
 				if s.ID == id {
 					return s
@@ -108,18 +109,18 @@ func TestAnArchivedCategoryLeavesItsSubcategoriesOutOfTheEntry(t *testing.T) {
 	}
 }
 
-func group(t *testing.T, list screen.CategoryList, id string) screen.CategoryGroup {
+func categoryRow(t *testing.T, list screen.CategoryList, id string) screen.CategoryRow {
 	t.Helper()
-	for _, g := range list.Groups {
+	for _, g := range list.Categories {
 		if g.ID == id {
 			return g
 		}
 	}
 	t.Fatalf("分類頁沒有主類別 %s：%+v", id, list)
-	return screen.CategoryGroup{}
+	return screen.CategoryRow{}
 }
 
-func subcategoryNames(g screen.CategoryGroup) []string {
+func subcategoryNames(g screen.CategoryRow) []string {
 	var out []string
 	for _, s := range g.Subcategories {
 		out = append(out, s.Name)
@@ -129,7 +130,7 @@ func subcategoryNames(g screen.CategoryGroup) []string {
 
 func TestACategoryWithASystemSubcategoryCannotBeArchived(t *testing.T) {
 	a, _ := categoriesApp(t)
-	if group(t, a.Categories.Content.Expense, "other").CanArchive {
+	if categoryRow(t, a.Categories.Content.Expense, "other").CanArchive {
 		t.Error("其他可以封存，要不能封存")
 	}
 	a.OpenCategoryForm("other", "")
@@ -208,7 +209,7 @@ func TestNewAndMovedSubcategoriesComeAfterTheOthersAndBeforeTheSystemOnes(t *tes
 	a.OpenSubcategoryForm("lunch", "")
 	a.SubcategoryForm.ChooseCategory("other")
 	sender(t, a, s)(a.SubcategorySave())
-	got := subcategoryNames(group(t, a.Categories.Content.Expense, "other"))
+	got := subcategoryNames(categoryRow(t, a.Categories.Content.Expense, "other"))
 	if want := []string{"雜項", "捐款", "午餐", "匯兌損益", "未記錄的現金支出"}; !slices.Equal(got, want) {
 		t.Errorf("其他的子類別 %v，要 %v", got, want)
 	}
@@ -275,8 +276,45 @@ func TestASystemSubcategoryComesLastWhateverItsSortOrder(t *testing.T) {
 	}
 	s.Subcategories[len(s.Subcategories)-1].SortOrder = 1
 	a.CategoriesRead(s, nil)
-	got := subcategoryNames(group(t, a.Categories.Content.Expense, "food"))
+	got := subcategoryNames(categoryRow(t, a.Categories.Content.Expense, "food"))
 	if want := []string{"午餐", "晚餐", "匯兌損益"}; !slices.Equal(got, want) {
 		t.Errorf("飲食的子類別 %v，要 %v", got, want)
+	}
+}
+
+func withPets(s rules.Settings) rules.Settings {
+	s.Categories = append(slices.Clone(s.Categories), rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Icon: "ellipsis", SortOrder: 9})
+	s.Subcategories = append(slices.Clone(s.Subcategories), rules.Subcategory{ID: "feed", CategoryID: "pet", Kind: rules.KindExpense, Name: "飼料", SortOrder: 1})
+	return s
+}
+
+func TestTheEntryAddsASubcategoryToACategoryOnlyItsNewerReadHas(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.CategoriesRead(entrySettings(), nil)
+	a.OpenEntry(today)
+	a.EntrySettingsRead(withPets(entrySettings()), nil)
+	a.Entry.ChooseCategory("pet")
+	a.EntryAddSubcategory()
+	if a.SubcategoryForm == nil || a.SubcategoryForm.CategoryID != "pet" {
+		t.Fatalf("在寵物底下新增子類別的表單 %+v，要開在寵物", a.SubcategoryForm)
+	}
+}
+
+func TestTheCategoriesPageReadsAgainWhenTheAppReopens(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.CategoriesCached(entrySettings(), true)
+	a.Reopen(today)
+	if !a.Categories.NeedsRead() {
+		t.Error("回到前景後，分類頁沒有重讀")
+	}
+}
+
+func TestAnArchivedSubcategoryInAnArchivedCategoryIsMarkedArchived(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	s := entrySettings()
+	s.Categories[0].Archived = true
+	a.CategoriesRead(s, nil)
+	if !subcategoryRow(t, a, "gone").Archived || subcategoryRow(t, a, "lunch").Archived {
+		t.Error("封存的主類別底下，分不出哪些子類別封存了")
 	}
 }
