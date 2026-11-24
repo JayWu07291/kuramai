@@ -47,17 +47,27 @@ func TestAConflictDoesNotHoldBackTheItemsAfterIt(t *testing.T) {
 	}
 }
 
-func TestAnItemWhoseTargetWasDeletedOnAnotherDeviceIsAConflict(t *testing.T) {
-	for name, c := range map[string]rules.Change{
-		"修改": rules.EditTransaction{TxID: lunchID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 1},
-		"刪除": rules.DeleteTransaction{TxID: lunchID, SeenVersion: 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, _, q, _ := conflicted(t, c)
-			if it := q.Items()[0]; it.Theirs.DeletedAt == nil || it.Theirs.Version != 2 {
-				t.Errorf("別台的版本 %+v，要已刪除的版本 2", it.Theirs)
-			}
-		})
+func TestAnEditOfATargetDeletedOnAnotherDeviceIsAConflictThatCanOnlyBeDropped(t *testing.T) {
+	_, _, q, _ := conflicted(t, rules.EditTransaction{TxID: lunchID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 1})
+	it := q.Items()[0]
+	if it.Theirs.DeletedAt == nil || it.CanKeepMine() {
+		t.Errorf("別台的版本 %+v，要已刪除、不能保留這台的", it.Theirs)
+	}
+	if _, err := q.KeepMine(lunchID); err == nil || q.Len() != 1 {
+		t.Errorf("保留了這台的修改，佇列 %+v", q.Items())
+	}
+}
+
+func TestADeleteOfATargetDeletedOnAnotherDeviceLeavesTheQueueWithoutAConflict(t *testing.T) {
+	f := newFakeAPI(t)
+	dir := t.TempDir()
+	q := openQueue(t, dir)
+	put(t, q, rules.DeleteTransaction{TxID: lunchID, SeenVersion: 1})
+	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {
+		t.Fatal(err)
+	}
+	if q.Len() != 0 || openQueue(t, dir).Len() != 0 || len(f.takeCommits()) != 0 {
+		t.Errorf("佇列 %+v，2 台都刪除了，不必再送", q.Items())
 	}
 }
 
@@ -81,7 +91,7 @@ func TestKeepingMineSendsTheItemOnTheirVersion(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, s, q, dir := conflicted(t, c)
-			if _, _, err := q.KeepMine(dinnerID); err != nil {
+			if _, err := q.KeepMine(dinnerID); err != nil {
 				t.Fatal(err)
 			}
 			if it := openQueue(t, dir).Items(); len(it) != 1 || seenOf(it[0].Change) != 1 {
@@ -110,32 +120,6 @@ func seenOf(c rules.Change) int {
 	return -1
 }
 
-func TestKeepingMineOfAnEditOfADeletedTargetAddsItAgain(t *testing.T) {
-	mine := cashExpense("2026-11-11", 200)
-	f, s, q, _ := conflicted(t, rules.EditTransaction{TxID: lunchID, Entry: mine, SeenVersion: 1})
-	if _, _, err := q.KeepMine(lunchID); err != nil {
-		t.Fatal(err)
-	}
-	items := q.Items()
-	added, ok := items[0].Change.(rules.NewTransaction)
-	if len(items) != 1 || !ok || added.TxID == lunchID || asJSON(t, added.Entry) != asJSON(t, mine) || added.CreatedAt.IsZero() {
-		t.Fatalf("佇列 %+v，要用新的 id 新增這台的版本", items)
-	}
-	if err := sendQueue(t, s, q); err != nil || q.Len() != 0 || len(f.takeCommits()) != 1 {
-		t.Errorf("錯誤 %v、佇列 %+v", err, q.Items())
-	}
-}
-
-func TestKeepingMineOfADeleteOfADeletedTargetRemovesTheItem(t *testing.T) {
-	f, s, q, _ := conflicted(t, rules.DeleteTransaction{TxID: lunchID, SeenVersion: 1})
-	if _, _, err := q.KeepMine(lunchID); err != nil {
-		t.Fatal(err)
-	}
-	if err := sendQueue(t, s, q); err != nil || q.Len() != 0 || len(f.takeCommits()) != 0 {
-		t.Errorf("錯誤 %v、佇列 %+v，別台已經刪除，不必再送", err, q.Items())
-	}
-}
-
 func TestKeepingTheirsRemovesTheItem(t *testing.T) {
 	f, s, q, dir := conflicted(t, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 0})
 	if err := q.KeepTheirs(dinnerID); err != nil {
@@ -152,7 +136,7 @@ func TestKeepingTheirsRemovesTheItem(t *testing.T) {
 func TestOnlyAConflictCanBeKept(t *testing.T) {
 	q := openQueue(t, t.TempDir())
 	put(t, q, rules.EditTransaction{TxID: dinnerID, Entry: cashExpense("2026-11-11", 200), SeenVersion: 1})
-	if _, _, err := q.KeepMine(dinnerID); err == nil || q.KeepTheirs(dinnerID) == nil || q.Len() != 1 {
+	if _, err := q.KeepMine(dinnerID); err == nil || q.KeepTheirs(dinnerID) == nil || q.Len() != 1 {
 		t.Errorf("不是衝突的項目也能選，佇列 %+v", q.Items())
 	}
 }
