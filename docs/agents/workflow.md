@@ -15,6 +15,8 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 
 Each implementation ticket has a line "會改的區域" naming the areas it changes (e.g. `rules/`, `worker/`, `app/ios/`). Tickets whose areas overlap are ordered with blocking.
 
+**Splitting a spec into tickets** follows ports and adapters, and this overrides the `to-tickets` skill's vertical slices. Core tickets come first: `rules/`, `syncer/`, `screen/`, the Worker, each tested at its seam with no GUI. Layout tickets (`app/ios/`, later the Windows app) come last, blocked by the core tickets they draw. A layout ticket only arranges what the screen state gives; when it needs more data, the gap goes back into a core ticket. #231 split this way: #237 and #238 (core), then #292 (layout).
+
 Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `docs/agents/`. An edit to them rides on the PR in progress. Rebase on `main` before pushing, resolve any conflict yourself, and say so in the PR.
 
 ## Start
