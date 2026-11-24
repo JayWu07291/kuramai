@@ -182,36 +182,42 @@ func (q *Queue) Retry(txID string) {
 	}
 }
 
-func (q *Queue) KeepMine(txID string) error {
+func (q *Queue) KeepMine(txID string) (kept Item, ok bool, err error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	i, err := q.conflict(txID)
 	if err != nil {
-		return err
+		return Item{}, false, err
 	}
 	it := q.items[i]
 	items := slices.Clone(q.items)
-	if it.Theirs.DeletedAt != nil {
-		edit, ok := it.Change.(rules.EditTransaction)
-		if !ok {
-			return q.write(slices.Delete(items, i, i+1))
+	kept = Item{SubmissionID: NewID()}
+	switch c := it.Change.(type) {
+	case rules.EditTransaction:
+		if it.Theirs.DeletedAt == nil {
+			c.SeenVersion = it.Theirs.Version
+			kept.Change = c
+			break
 		}
 		created, err := time.Parse(time.RFC3339, it.Theirs.CreatedAt)
 		if err != nil {
-			return fmt.Errorf("別台刪除的交易 %s 的建立時間讀不出來：%w", txID, err)
+			return Item{}, false, fmt.Errorf("別台刪除的交易 %s 的建立時間讀不出來：%w", txID, err)
 		}
-		items[i] = Item{SubmissionID: NewID(), Change: rules.NewTransaction{TxID: NewID(), Entry: edit.Entry, CreatedAt: created}}
-		return q.write(items)
-	}
-	switch c := it.Change.(type) {
-	case rules.EditTransaction:
-		c.SeenVersion = it.Theirs.Version
-		items[i] = Item{SubmissionID: NewID(), Change: c}
+		kept.Change = rules.NewTransaction{TxID: NewID(), Entry: c.Entry, CreatedAt: created}
 	case rules.DeleteTransaction:
+		if it.Theirs.DeletedAt != nil {
+			return Item{}, false, q.write(slices.Delete(items, i, i+1))
+		}
 		c.SeenVersion = it.Theirs.Version
-		items[i] = Item{SubmissionID: NewID(), Change: c}
+		kept.Change = c
+	default:
+		return Item{}, false, fmt.Errorf("交易 %s 的衝突不是修改或刪除", txID)
 	}
-	return q.write(items)
+	items[i] = kept
+	if err := q.write(items); err != nil {
+		return Item{}, false, err
+	}
+	return kept, true, nil
 }
 
 func (q *Queue) KeepTheirs(txID string) error {
