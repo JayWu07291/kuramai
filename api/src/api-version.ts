@@ -3,7 +3,6 @@ import { ApiError, validationError } from "./errors";
 
 export const API_VERSION_HEADER = "Kuramai-Api-Version";
 
-// Raise only when the Worker breaks the format, after the APPs that send the new version are out (docs/agents/cloudflare-cli.md).
 export const MIN_API_VERSION = 1;
 
 export const requireApiVersion: MiddlewareHandler = async (c, next) => {

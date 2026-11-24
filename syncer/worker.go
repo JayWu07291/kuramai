@@ -14,7 +14,6 @@ import (
 	"github.com/JayWu07291/kuramai/auth"
 )
 
-// APIVersion is the Worker format this APP speaks. The Worker answers UPDATE_REQUIRED below its minimum (api/src/api-version.ts).
 const (
 	APIVersion       = 1
 	APIVersionHeader = "Kuramai-Api-Version"
