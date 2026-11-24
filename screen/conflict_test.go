@@ -175,3 +175,19 @@ func TestKeepingMineOfATransactionDeletedOnAnotherDeviceAddsItAgain(t *testing.T
 		t.Errorf("還有衝突，或沒送出的 %d 筆", a.Unsent())
 	}
 }
+
+func TestATransactionAddedAgainAfterAConflictIsEditedAsANewOne(t *testing.T) {
+	a, s := editing(t, stored(t, "tx", 1, expense(nil)))
+	theirs := stored(t, "tx", 2, expense(nil))
+	deletedAt := "2026-11-12T08:00:00Z"
+	theirs.DeletedAt = &deletedAt
+	conflictWith(t, a, s, save(t, a), theirs)
+	sub, _ := a.KeepMine()
+	entrySent(a, s, sub, 0, &rules.InputError{Message: "付款帳戶已封存"})
+	a.EditFailed(a.Failed()[0])
+	a.EntrySettingsRead(entrySettings(), nil)
+	again := save(t, a)
+	if _, ok := again.Changes[0].(rules.NewTransaction); !ok || a.Unsent() != 1 {
+		t.Errorf("再改後送出 %+v、%d 筆沒送出，要只有 1 筆新增", again.Changes[0], a.Unsent())
+	}
+}
