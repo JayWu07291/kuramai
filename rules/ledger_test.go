@@ -145,8 +145,22 @@ func TestAssembleReportsAConflictWhenTheTargetVersionChanged(t *testing.T) {
 	if !errors.As(err, &conflict) {
 		t.Fatalf("錯誤是 %v，要 *ConflictError", err)
 	}
-	if *conflict != (rules.ConflictError{TxID: "lunch", Seen: 1, Current: 2}) {
+	if conflict.TxID != "lunch" || conflict.Seen != 1 || conflict.Current != 2 {
 		t.Errorf("衝突是 %+v", *conflict)
+	}
+}
+
+func TestAConflictCarriesTheTargetAsTheLedgerHasIt(t *testing.T) {
+	_, l := send(t, emptyLedger(t), rules.NewTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 180)})
+	_, l = send(t, l, rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 200), SeenVersion: 1})
+	err := assemble(l, rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-11", "lunch", "cash", 150), SeenVersion: 1})
+	var conflict *rules.ConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("錯誤是 %v，要 *ConflictError", err)
+	}
+	want, _ := l.Transaction("lunch")
+	if conflict.Theirs.Version != 2 || string(conflict.Theirs.Input) != string(want.Input) {
+		t.Errorf("別台的版本是 %+v，要 %+v", conflict.Theirs, want)
 	}
 }
 

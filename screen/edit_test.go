@@ -486,7 +486,7 @@ func TestAConflictShowsAnErrorAndReadsTheMonthAgain(t *testing.T) {
 	}
 }
 
-func TestAConflictCanOnlyBeDropped(t *testing.T) {
+func TestAConflictWaitsForTheUserToChooseAVersion(t *testing.T) {
 	for name, open := range conflictable {
 		t.Run(name, func(t *testing.T) {
 			a, s, sub := open(t)
