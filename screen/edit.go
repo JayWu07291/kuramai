@@ -27,6 +27,10 @@ func editEntry(tx rules.StoredTransaction, s rules.Settings) (*Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return entryOf(tx, content, s)
+}
+
+func entryOf(tx rules.StoredTransaction, content rules.Entry, s rules.Settings) (*Entry, error) {
 	o := &original{tx: tx}
 	e := &Entry{Kind: rules.Kind(tx.Kind), original: o, settings: s, paymentChosen: true}
 	var amount int64
@@ -115,7 +119,7 @@ func (e *Entry) itemToSave() string {
 }
 
 func (a *App) OpenTransaction(id string) {
-	m := a.month()
+	m, _ := a.month()
 	i := slices.IndexFunc(m.Transactions, func(t rules.StoredTransaction) bool { return t.ID == id })
 	if i < 0 || a.resultUnknown(id) {
 		return
@@ -147,6 +151,5 @@ func (a *App) EntryDelete() (syncer.Submission, bool) {
 		e.Error = errorText(err)
 		return syncer.Submission{}, false
 	}
-	a.queue(&Outgoing{Title: recorded.title(), Delete: true, submission: sub, preview: preview})
-	return sub, true
+	return a.put(&Outgoing{Title: recorded.title(), Delete: true, submission: sub, preview: preview, seen: []rules.StoredTransaction{tx}})
 }

@@ -540,3 +540,16 @@ func TestTheEditFormIsNotInTheNextNewEntry(t *testing.T) {
 		t.Errorf("新的一筆是修改 %v、品項 %q", a.Entry.Editing(), a.Entry.Item)
 	}
 }
+
+func TestAnEditAfterAConflictIsSentOnTheVersionReadAgain(t *testing.T) {
+	a, s := editing(t, stored(t, "tx", 1, expense(nil)))
+	entrySent(a, s, save(t, a), 0, &rules.ConflictError{TxID: "tx", Seen: 1, Current: 2})
+	a.HomeRead("2026-11", syncer.Month{Transactions: []rules.StoredTransaction{stored(t, "tx", 2, expense(nil))}, Settings: entrySettings()}, nil)
+	a.OpenTransaction("tx")
+	a.EntrySettingsRead(entrySettings(), nil)
+	press(a.Entry, "AC", "3", "0", "0")
+	sub := save(t, a)
+	if got, ok := sub.Changes[0].(rules.EditTransaction); !ok || got.SeenVersion != 2 || a.Unsent() != 1 {
+		t.Errorf("送出 %+v，沒有送出 %d 筆", sub.Changes[0], a.Unsent())
+	}
+}

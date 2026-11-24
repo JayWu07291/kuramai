@@ -22,6 +22,7 @@ type AccountRow struct {
 
 type Accounts struct {
 	Active, Archived []AccountRow
+	QueuedNote       string
 }
 
 func BuildAccounts(read syncer.Accounts) Accounts {

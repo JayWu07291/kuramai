@@ -2,6 +2,7 @@ package screen
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -15,6 +16,7 @@ const (
 	outgoingSending outgoingState = iota
 	outgoingFailed
 	outgoingSent
+	outgoingQueued
 )
 
 type Outgoing struct {
@@ -28,10 +30,28 @@ type Outgoing struct {
 	entry      Entry
 	submission syncer.Submission
 	preview    syncer.Preview
+	txID       string
+	seen       []rules.StoredTransaction
+	restored   bool
 
 	version                int
 	homeLoad, accountsLoad int
 	homeDone, accountsDone bool
+}
+
+const restoredTitle = "排隊中的交易"
+
+func (a *App) UseQueue(q *syncer.Queue) {
+	a.queue, a.outgoing = q, nil
+	for _, it := range q.Items() {
+		o := &Outgoing{Title: restoredTitle, state: outgoingQueued, submission: it.Submission(), txID: it.TxID(), restored: true}
+		_, o.Delete = it.Change.(rules.DeleteTransaction)
+		if it.Failed != "" || it.Conflict {
+			o.state, o.Error, o.Conflict = outgoingFailed, it.Failed, it.Conflict
+		}
+		a.outgoing = append(a.outgoing, o)
+	}
+	a.redraw()
 }
 
 func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Submission, bool) {
@@ -46,39 +66,106 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Sub
 	}
 	e.Error = ""
 	a.remember(e, save)
-	a.queue(&Outgoing{Title: e.title(), entry: *e, submission: sub, preview: preview})
-	return sub, true
+	return a.put(&Outgoing{Title: e.title(), entry: *e, submission: sub, preview: preview, seen: e.seen()})
 }
 
-func (a *App) queue(o *Outgoing) {
-	a.remove(a.editing)
-	a.outgoing = append(a.outgoing, o)
+func (e *Entry) seen() []rules.StoredTransaction {
+	if !e.Editing() || e.original.tx.Version == 0 {
+		return nil
+	}
+	return []rules.StoredTransaction{e.original.tx}
+}
+
+func (a *App) put(o *Outgoing) (syncer.Submission, bool) {
+	e := a.Entry
+	o.txID = syncer.TxIDOf(o.submission.Changes[0])
+	if a.editing != nil && a.editing.txID != o.txID {
+		if err := a.queue.Drop(a.editing.txID); err != nil {
+			e.Error = errorText(err)
+			return syncer.Submission{}, false
+		}
+		a.remove(a.editing)
+	}
+	if err := a.queue.Put(o.submission); err != nil {
+		e.Error = errorText(err)
+		return syncer.Submission{}, false
+	}
+	old := a.unsentOf(o.txID)
+	a.remove(old)
 	a.CloseEntry()
+	item, kept := a.queue.Item(o.txID)
+	if !kept {
+		a.redraw()
+		return syncer.Submission{}, false
+	}
+	if old != nil {
+		o.seen = old.seen
+		o.submission = item.Submission()
+		if p, err := syncer.NewPreview(e.settings, o.submission, o.seen...); err == nil {
+			o.preview = p
+		}
+	}
+	o.state = outgoingQueued
+	if a.online {
+		o.state = outgoingSending
+	}
+	a.outgoing = append(a.outgoing, o)
 	a.redraw()
+	return o.submission, true
+}
+
+func (a *App) unsentOf(txID string) *Outgoing {
+	i := slices.IndexFunc(a.outgoing, func(o *Outgoing) bool { return o.state != outgoingSent && o.txID == txID })
+	if i < 0 {
+		return nil
+	}
+	return a.outgoing[i]
 }
 
 func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool) {
 	a.relogin(err)
-	i := slices.IndexFunc(a.outgoing, func(o *Outgoing) bool { return o.state == outgoingSending && o.submission.ID == id })
+	_ = a.queue.Sent(id, err)
+	i := slices.IndexFunc(a.outgoing, func(o *Outgoing) bool { return o.state != outgoingSent && o.submission.ID == id })
 	if i < 0 {
 		return syncer.Preview{}, false
 	}
 	o := a.outgoing[i]
-	if err != nil {
-		var unconfirmed *syncer.UnconfirmedError
-		var conflict *rules.ConflictError
+	var unconfirmed *syncer.UnconfirmedError
+	var conflict *rules.ConflictError
+	switch {
+	case err == nil:
+		o.Unconfirmed, o.Error = false, ""
+		o.state, o.version, o.homeLoad, o.accountsLoad = outgoingSent, version, a.homeLoads, a.accountsLoads
+	case errors.As(err, &unconfirmed):
+		o.state, o.Error, o.Conflict, o.Unconfirmed = outgoingFailed, errorText(err), false, true
+	case syncer.IsTemporary(err) || syncer.IsLoginRequired(err):
+		for _, w := range a.outgoing {
+			if w.state == outgoingSending {
+				w.state = outgoingQueued
+			}
+		}
+		o.state, o.Error = outgoingQueued, ""
+	default:
 		o.state, o.Error, o.Conflict = outgoingFailed, errorText(err), errors.As(err, &conflict)
-		o.Unconfirmed = errors.As(err, &unconfirmed)
+		o.Unconfirmed = false
 		if o.Conflict {
 			a.Home.reopen()
 		}
-	} else {
-		o.Unconfirmed = false
-		o.state, o.version, o.homeLoad, o.accountsLoad = outgoingSent, version, a.homeLoads, a.accountsLoads
 	}
 	a.Accounts.reopen()
 	a.redraw()
 	return o.preview, err == nil
+}
+
+func (a *App) SendQueued() bool {
+	queued := false
+	for _, o := range a.outgoing {
+		if o.state == outgoingQueued {
+			o.state, queued = outgoingSending, true
+		}
+	}
+	a.redraw()
+	return queued
 }
 
 func (a *App) SentMonthCached(p syncer.Preview, m syncer.Month, ok bool) {
@@ -111,21 +198,69 @@ func (a *App) Unsent() int {
 	return n
 }
 
+func (a *App) queued() int {
+	n := 0
+	for _, o := range a.outgoing {
+		if o.state == outgoingQueued {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *App) queuedNote() string {
+	if n := a.queued(); n > 0 {
+		return fmt.Sprintf("另有 %d 筆排隊中", n)
+	}
+	return ""
+}
+
 func (a *App) SendAgain(o *Outgoing) syncer.Submission {
+	a.queue.Retry(o.txID)
 	o.state, o.Error = outgoingSending, ""
 	a.redraw()
 	return o.submission
 }
 
 func (a *App) EditFailed(o *Outgoing) {
+	a.restore(o, a.homeBase)
+	if o.restored {
+		return
+	}
 	e := o.entry
 	e.subcategoryChosen = true
 	a.openEntry(&e, o)
 }
 
 func (a *App) DropFailed(o *Outgoing) {
+	if err := a.queue.Drop(o.txID); err != nil {
+		o.Error = "丟棄不了：" + errorText(err)
+		return
+	}
 	a.remove(o)
 	a.redraw()
+}
+
+func (a *App) AskLogout() bool {
+	n := a.Unsent()
+	a.LogoutWarning = ""
+	if n == 0 {
+		return true
+	}
+	a.LogoutWarning = fmt.Sprintf("還有 %d 筆排隊中的交易沒送出", n)
+	return false
+}
+
+func (a *App) CancelLogout() { a.LogoutWarning = "" }
+
+func (a *App) DropQueueAndLogout() bool {
+	if err := a.queue.Clear(); err != nil {
+		a.LogoutWarning = "丟棄不了排隊中的交易：" + errorText(err)
+		return false
+	}
+	a.outgoing, a.LogoutWarning = nil, ""
+	a.redraw()
+	return true
 }
 
 func (a *App) remove(o *Outgoing) {
@@ -142,28 +277,84 @@ func (a *App) resultUnknown(id string) bool {
 	})
 }
 
-func (a *App) month() syncer.Month {
-	m := a.homeBase
-	for _, o := range a.outgoing {
-		if o.state != outgoingFailed && !o.homeDone {
-			m = o.preview.Month(m, a.Month)
+func (a *App) restore(o *Outgoing, m syncer.Month) {
+	if !o.restored || len(m.Settings.PaymentAccounts) == 0 {
+		return
+	}
+	var seen []rules.StoredTransaction
+	if i := slices.IndexFunc(m.Transactions, func(t rules.StoredTransaction) bool { return t.ID == o.txID }); i >= 0 {
+		seen = m.Transactions[i : i+1]
+	}
+	p, err := syncer.NewPreview(m.Settings, o.submission, seen...)
+	if err != nil {
+		return
+	}
+	var e *Entry
+	switch c := o.submission.Changes[0].(type) {
+	case rules.NewTransaction:
+		e, err = queuedEntry(c.TxID, 0, c.Entry, m.Settings)
+	case rules.EditTransaction:
+		e, err = queuedEntry(c.TxID, c.SeenVersion, c.Entry, m.Settings)
+	case rules.DeleteTransaction:
+		if len(seen) == 1 {
+			e, err = editEntry(seen[0], m.Settings)
 		}
 	}
-	return m
+	if err != nil {
+		return
+	}
+	o.preview, o.seen, o.restored = p, slices.Clone(seen), false
+	if e != nil {
+		o.entry, o.Title = *e, e.title()
+	}
 }
 
-func (a *App) home() (Home, error) { return BuildHome(a.month()) }
+func queuedEntry(id string, version int, content rules.Entry, s rules.Settings) (*Entry, error) {
+	kind, err := syncer.KindOf(content)
+	if err != nil {
+		return nil, err
+	}
+	return entryOf(rules.StoredTransaction{TransactionRow: rules.TransactionRow{ID: id, Kind: string(kind)}, Version: version}, content, s)
+}
+
+func (a *App) month() (syncer.Month, map[string]bool) {
+	m := a.homeBase
+	queued := map[string]bool{}
+	for _, o := range a.outgoing {
+		a.restore(o, a.homeBase)
+		if o.restored || o.state == outgoingFailed || o.homeDone {
+			continue
+		}
+		if o.state != outgoingQueued {
+			m = o.preview.Month(m, a.Month)
+			continue
+		}
+		summary := m.Summary
+		m = o.preview.Month(m, a.Month)
+		m.Summary, queued[o.txID] = summary, true
+	}
+	return m, queued
+}
+
+func (a *App) home() (Home, error) {
+	m, queued := a.month()
+	h, err := buildHome(m, queued, a.homeBase.Transactions)
+	h.QueuedNote = a.queuedNote()
+	return h, err
+}
 
 func (a *App) accountRows() Accounts {
 	acc := a.accountsBase
 	for _, o := range a.outgoing {
 		sending := o.state == outgoingSending && !o.Unconfirmed
 		newer := o.state == outgoingSent && !o.accountsDone && o.version > a.accountsBase.LedgerVersion
-		if sending || newer {
+		if !o.restored && (sending || newer) {
 			acc = o.preview.Accounts(acc)
 		}
 	}
-	return BuildAccounts(acc)
+	rows := BuildAccounts(acc)
+	rows.QueuedNote = a.queuedNote()
+	return rows
 }
 
 func (a *App) homeConfirmed() {

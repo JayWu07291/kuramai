@@ -2,6 +2,7 @@ package screen
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
@@ -28,27 +29,40 @@ type HomeRow struct {
 	Amount        Money
 	Received      string
 	Estimate      bool
+	Queued        bool
 }
+
+const calculatedOnline = "上線後計算"
 
 type HomeDay struct {
 	Date, Label string
 	Total       *Money
 	Rows        []HomeRow
+
+	sum int64
 }
 
 type Home struct {
 	Expense, Income, Balance Money
 	Days                     []HomeDay
+	QueuedNote               string
 }
 
-func BuildHome(m syncer.Month) (Home, error) {
+func BuildHome(m syncer.Month) (Home, error) { return buildHome(m, nil, nil) }
+
+func buildHome(m syncer.Month, queued map[string]bool, base []rules.StoredTransaction) (Home, error) {
 	expense, income, err := totals(m)
 	if err != nil {
 		return Home{}, err
 	}
 	h := Home{Expense: signed(-expense), Income: signed(income), Balance: signed(income - expense)}
 	names := namesOf(m.Settings)
-	var sum int64
+	cached := map[string][]rules.StoredTransaction{}
+	for _, t := range base {
+		if queued[t.ID] {
+			cached[t.Date] = append(cached[t.Date], t)
+		}
+	}
 	for _, t := range m.Transactions {
 		if t.Kind == string(rules.KindOpeningBalance) {
 			continue
@@ -57,19 +71,47 @@ func BuildHome(m syncer.Month) (Home, error) {
 		if err != nil {
 			return Home{}, err
 		}
+		if queued[t.ID] {
+			markQueued(rows, t)
+		}
 		if n := len(h.Days); n == 0 || h.Days[n-1].Date != t.Date {
 			h.Days = append(h.Days, HomeDay{Date: t.Date, Label: dayLabel(t.Date)})
-			sum = 0
+			for _, c := range cached[t.Date] {
+				count(&h.Days[len(h.Days)-1], c)
+			}
 		}
 		day := &h.Days[len(h.Days)-1]
 		day.Rows = append(day.Rows, rows...)
-		sum += contribution(t)
-		if day.Total != nil || inSummary(t) {
-			total := signed(sum)
-			day.Total = &total
+		if !queued[t.ID] {
+			count(day, t)
 		}
 	}
 	return h, nil
+}
+
+func count(day *HomeDay, t rules.StoredTransaction) {
+	if day.Total == nil && !inSummary(t) {
+		return
+	}
+	var sum int64
+	if day.Total != nil {
+		sum = day.sum
+	}
+	day.sum = sum + contribution(t)
+	total := signed(day.sum)
+	day.Total = &total
+}
+
+func markQueued(rows []HomeRow, t rules.StoredTransaction) {
+	foreign := t.PendingFill || slices.ContainsFunc(t.Postings, func(p rules.StoredPosting) bool {
+		return p.OrigCurrency != nil && *p.OrigCurrency != rules.HomeCurrency
+	})
+	for i := range rows {
+		rows[i].Queued = true
+		if foreign {
+			rows[i].Amount = Money{Text: calculatedOnline}
+		}
+	}
 }
 
 func totals(m syncer.Month) (expense, income int64, err error) {
