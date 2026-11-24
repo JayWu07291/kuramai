@@ -12,7 +12,7 @@ import (
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
-func marketRate(t *testing.T, f *fakeAPI, date string) (int64, error) {
+func marketRate(t *testing.T, f *fakeAPI, date string) (rules.Rate, error) {
 	t.Helper()
 	return newSync(t, f, t.TempDir()).MarketRate(t.Context(), "JPY", date)
 }
@@ -21,8 +21,8 @@ func TestAPastDateUsesThatDaysSnapshot(t *testing.T) {
 	f := newFakeAPI(t)
 	f.rates.on("first", "2026-11-11", "jpy", twd("jpy", "0.2134"))
 	f.rates.on("first", "latest", "jpy", twd("jpy", "0.3"))
-	if got, err := marketRate(t, f, "2026-11-11"); err != nil || got != 21340000 {
-		t.Errorf("匯率 %d，錯誤 %v", got, err)
+	if got, err := marketRate(t, f, "2026-11-11"); err != nil || got != 0.2134 {
+		t.Errorf("匯率 %v，錯誤 %v", got, err)
 	}
 }
 
@@ -32,8 +32,8 @@ func TestTodayAndFutureDatesUseLatest(t *testing.T) {
 			f := newFakeAPI(t)
 			f.rates.on("first", date, "jpy", twd("jpy", "0.3"))
 			f.rates.on("first", "latest", "jpy", twd("jpy", "0.2134"))
-			if got, err := marketRate(t, f, date); err != nil || got != 21340000 {
-				t.Errorf("匯率 %d，錯誤 %v", got, err)
+			if got, err := marketRate(t, f, date); err != nil || got != 0.2134 {
+				t.Errorf("匯率 %v，錯誤 %v", got, err)
 			}
 		})
 	}
@@ -42,8 +42,8 @@ func TestTodayAndFutureDatesUseLatest(t *testing.T) {
 func TestASnapshotMissingFromBothURLsUsesLatest(t *testing.T) {
 	f := newFakeAPI(t)
 	f.rates.on("second", "latest", "jpy", twd("jpy", "0.2134"))
-	if got, err := marketRate(t, f, "2024-01-05"); err != nil || got != 21340000 {
-		t.Errorf("匯率 %d，錯誤 %v", got, err)
+	if got, err := marketRate(t, f, "2024-01-05"); err != nil || got != 0.2134 {
+		t.Errorf("匯率 %v，錯誤 %v", got, err)
 	}
 }
 
@@ -51,8 +51,8 @@ func TestTheSecondURLIsTriedWhenTheFirstFails(t *testing.T) {
 	f := newFakeAPI(t)
 	f.rates.on("first", "2026-11-11", "jpy", status(http.StatusInternalServerError))
 	f.rates.on("second", "2026-11-11", "jpy", twd("jpy", "0.2134"))
-	if got, err := marketRate(t, f, "2026-11-11"); err != nil || got != 21340000 {
-		t.Errorf("匯率 %d，錯誤 %v", got, err)
+	if got, err := marketRate(t, f, "2026-11-11"); err != nil || got != 0.2134 {
+		t.Errorf("匯率 %v，錯誤 %v", got, err)
 	}
 }
 
@@ -61,7 +61,7 @@ func TestASnapshotFailingWithAnythingButNotFoundIsAnError(t *testing.T) {
 	f.rates.on("first", "2026-11-11", "jpy", status(http.StatusInternalServerError))
 	f.rates.on("first", "latest", "jpy", twd("jpy", "0.2134"))
 	if got, err := marketRate(t, f, "2026-11-11"); err == nil {
-		t.Errorf("用了 latest 的匯率 %d", got)
+		t.Errorf("用了 latest 的匯率 %v", got)
 	}
 	if asked := f.rates.takeAsked(); slices.Contains(asked, "/first/latest/jpy.min.json") {
 		t.Errorf("問了 latest：%q", asked)
@@ -78,7 +78,7 @@ func TestAResponseWithoutTWDIsAnError(t *testing.T) {
 	f.rates.on("second", "2026-11-11", "jpy", withoutTWD)
 	f.rates.on("first", "latest", "jpy", twd("jpy", "0.2134"))
 	if got, err := marketRate(t, f, "2026-11-11"); err == nil {
-		t.Errorf("沒有 twd 時給了匯率 %d", got)
+		t.Errorf("沒有 twd 時給了匯率 %v", got)
 	}
 }
 
@@ -89,7 +89,7 @@ func foreignExpense(date string) rules.Expense {
 	}
 }
 
-func sentRow(t *testing.T, f *fakeAPI) (row rules.TransactionRow, rate *int64) {
+func sentRow(t *testing.T, f *fakeAPI) (row rules.TransactionRow, rate *rules.Rate) {
 	t.Helper()
 	c := onlyCommit(t, f)
 	if len(c.Rows.Transactions) != 1 {
@@ -97,7 +97,7 @@ func sentRow(t *testing.T, f *fakeAPI) (row rules.TransactionRow, rate *int64) {
 	}
 	row = c.Rows.Transactions[0]
 	var input struct {
-		MarketRate *int64 `json:"marketRate"`
+		MarketRate *rules.Rate `json:"marketRate"`
 	}
 	if err := json.Unmarshal(row.Input, &input); err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestANewForeignTransactionCarriesTheFetchedMarketRate(t *testing.T) {
 	f := newFakeAPI(t)
 	f.rates.on("first", "2026-11-11", "jpy", twd("jpy", "0.2134"))
 	send(t, newSync(t, f, t.TempDir()), foreignExpense("2026-11-11"))
-	if row, rate := sentRow(t, f); row.PendingFill || rate == nil || *rate != 21340000 {
+	if row, rate := sentRow(t, f); row.PendingFill || rate == nil || *rate != 0.2134 {
 		t.Errorf("待補算 %v，市場匯率 %v", row.PendingFill, rate)
 	}
 }
@@ -138,8 +138,8 @@ func TestASilentFirstURLTimesOutAndTheSecondIsTried(t *testing.T) {
 	f.rates.on("first", "2026-11-11", "jpy", hang)
 	f.rates.on("second", "2026-11-11", "jpy", twd("jpy", "0.2134"))
 	got, err := timingSync(t, f, 50*time.Millisecond).MarketRate(t.Context(), "JPY", "2026-11-11")
-	if err != nil || got != 21340000 {
-		t.Errorf("匯率 %d，錯誤 %v", got, err)
+	if err != nil || got != 0.2134 {
+		t.Errorf("匯率 %v，錯誤 %v", got, err)
 	}
 }
 
@@ -154,5 +154,13 @@ func TestASendDoesNotWaitForSilentRateURLs(t *testing.T) {
 	}
 	if row, _ := sentRow(t, f); !row.PendingFill {
 		t.Error("沒有回應的匯率沒有讓交易待補算")
+	}
+}
+
+func TestTheFetchedRateIsKeptWithoutRounding(t *testing.T) {
+	f := newFakeAPI(t)
+	f.rates.on("first", "2026-11-11", "jpy", twd("jpy", "0.2156789012345"))
+	if got, err := marketRate(t, f, "2026-11-11"); err != nil || got != 0.2156789012345 {
+		t.Errorf("匯率 %v，錯誤 %v", got, err)
 	}
 }

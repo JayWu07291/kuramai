@@ -36,11 +36,11 @@ type Sync struct {
 	dropped  int
 
 	ratesMu sync.Mutex
-	rates   map[rules.RateDay]int64
+	rates   map[rules.RateDay]rules.Rate
 }
 
 func New(cfg Config) *Sync {
-	return &Sync{cfg: cfg, base: strings.TrimSuffix(cfg.BaseURL, "/"), cache: newCache(cfg.CacheDir), unanswered: map[string]attempt{}, rates: map[rules.RateDay]int64{}}
+	return &Sync{cfg: cfg, base: strings.TrimSuffix(cfg.BaseURL, "/"), cache: newCache(cfg.CacheDir), unanswered: map[string]attempt{}, rates: map[rules.RateDay]rules.Rate{}}
 }
 
 func (s *Sync) ClearCache() error {

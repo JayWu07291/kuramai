@@ -17,7 +17,7 @@ type StoredPosting struct {
 	Amount           int64   `json:"amount"`
 	OrigCurrency     *string `json:"orig_currency"`
 	OrigAmount       *int64  `json:"orig_amount"`
-	FxRate           *int64  `json:"fx_rate"`
+	FxRate           *Rate   `json:"fx_rate"`
 	IsEstimate       bool    `json:"is_estimate"`
 }
 

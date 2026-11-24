@@ -24,14 +24,14 @@ func TestATWDCostOfHalfAUnitRoundsAwayFromZero(t *testing.T) {
 	}
 }
 
-func TestAPoolsRateIsTWDPerForeignUnitInRateScale(t *testing.T) {
-	if got, ok := (rules.FxPool{Balance: 80_000_000, Cost: 22_600_000}).Rate(); !ok || got != 28250000 {
-		t.Errorf("換匯成本 %d（%v），要 0.2825 × 10^8", got, ok)
+func TestAPoolsRateIsTWDPerForeignUnit(t *testing.T) {
+	if got, ok := (rules.FxPool{Balance: 80_000_000, Cost: 22_600_000}).Rate(); !ok || got != 0.2825 {
+		t.Errorf("換匯成本 %v（%v），要 0.2825", got, ok)
 	}
 }
 
 func TestAnEmptyPoolHasNoRate(t *testing.T) {
 	if got, ok := (rules.FxPool{}).Rate(); ok {
-		t.Errorf("空的池有換匯成本 %d", got)
+		t.Errorf("空的池有換匯成本 %v", got)
 	}
 }

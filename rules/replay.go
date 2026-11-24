@@ -131,7 +131,7 @@ func (u usable) inPool(accountID, date string) bool {
 func (u usable) spend(currency string, orig int64, counted bool, postings []PostingRow, set setter) []PostingRow {
 	covered, paid := u.pool(currency).pay(orig)
 	o := &outflow{currency: currency, orig: orig, covered: covered, paid: paid, short: orig - covered, set: set}
-	var rate *int64
+	var rate *Rate
 	if o.short > 0 {
 		if r, ok := u.market(); ok {
 			rate = &r
@@ -177,7 +177,7 @@ func (u usable) moved(currency string, orig int64) fxValue {
 
 func (u usable) await(currency string, orig int64, enters bool, postings []PostingRow) []PostingRow {
 	o := &outflow{currency: currency, orig: orig, short: orig, set: pair(1), waits: true, enters: enters}
-	var rate *int64
+	var rate *Rate
 	if r, ok := u.market(); ok {
 		rate = &r
 	}
@@ -188,8 +188,8 @@ func (u usable) await(currency string, orig int64, enters bool, postings []Posti
 	return postings
 }
 
-func atRate(orig, rate int64) fxValue {
-	amount := mulDivSigned(orig, rate, RateScale)
+func atRate(orig int64, rate Rate) fxValue {
+	amount := MulRate(orig, rate)
 	return fxValue{amount: amount, rate: rateOf(amount, orig)}
 }
 
@@ -198,7 +198,7 @@ type replayTx struct {
 	entry       Entry
 	adopt       bool
 	target      bool
-	rate        *int64
+	rate        *Rate
 	requireRate bool
 }
 

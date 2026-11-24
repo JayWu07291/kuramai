@@ -9,15 +9,15 @@ import (
 
 func estimatedLunch(t *testing.T) rules.Ledger {
 	t.Helper()
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-07-05", 21_340_000), payLunch("pay", "2027-07-05", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-07-05", 0.2134), payLunch("pay", "2027-07-05", 1000*yen))
 	return l
 }
 
 func TestBackfillingAnEarlierExchangeRevaluesTheLaterPayment(t *testing.T) {
 	_, l := fxSend(t, estimatedLunch(t), nil, exchangeInto("ex", "2027-07-01", 14500*twd, 50000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 290 * twd, orig: 1000 * yen, rate: 29_000_000},
-		{account: "cash-jpy", amount: -290 * twd, orig: -1000 * yen, rate: 29_000_000},
+		{subcategory: "lunch", amount: 290 * twd, orig: 1000 * yen, rate: 0.29},
+		{account: "cash-jpy", amount: -290 * twd, orig: -1000 * yen, rate: 0.29},
 	})
 }
 
@@ -70,10 +70,10 @@ func TestDeletingAnEarlierExchangeEstimatesTheLaterPayment(t *testing.T) {
 		exchangeInto("ex", "2027-06-06", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-06-07", 1000*yen),
 	)
-	commit, l := fxSend(t, l, jpyOn("2027-06-07", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
+	commit, l := fxSend(t, l, jpyOn("2027-06-07", 0.2134), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 213_400, orig: 1000 * yen, rate: 21_340_000, estimate: true},
-		{account: "cash-jpy", amount: -213_400, orig: -1000 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 213_400, orig: 1000 * yen, rate: 0.2134, estimate: true},
+		{account: "cash-jpy", amount: -213_400, orig: -1000 * yen, rate: 0.2134, estimate: true},
 	})
 	assertAudit(t, auditOf(t, commit, "pay"), map[string][2]string{"homeAmount": {"290000", "213400"}, "isEstimate": {"false", "true"}})
 }

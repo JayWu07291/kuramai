@@ -148,7 +148,7 @@ func (a *app) readRate(currency, date string) {
 		a.ratesAsked = map[rules.RateDay]bool{}
 	}
 	a.ratesAsked[key] = true
-	var rate int64
+	var rate rules.Rate
 	a.background(func(ctx context.Context) (err error) {
 		rate, err = a.sync.MarketRate(ctx, currency, date)
 		return err

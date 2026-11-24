@@ -28,7 +28,7 @@
           "amount": 1800000,
           "currency": "JPY",
           "homeAmount": 0,
-          "marketRate": 21340000
+          "marketRate": 0.2134
         },
         "pending_fill": false
       }
@@ -41,7 +41,7 @@
         "amount": 384120,
         "orig_currency": "JPY",
         "orig_amount": 1800000,
-        "fx_rate": 21340000,
+        "fx_rate": 0.2134,
         "is_estimate": true
       },
       {
@@ -51,7 +51,7 @@
         "amount": -384120,
         "orig_currency": "JPY",
         "orig_amount": -1800000,
-        "fx_rate": 21340000,
+        "fx_rate": 0.2134,
         "is_estimate": true
       }
     ],

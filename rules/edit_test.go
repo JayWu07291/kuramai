@@ -105,7 +105,7 @@ func TestEditingForeignExpenseToTWDAuditsHomeAmountAsRemoved(t *testing.T) {
 	_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: lunchID, Entry: cardLunch("2026-11-11", "JPY", 800*yen)}},
 		Now:     now,
-		Rates:   rules.Rates{Market: map[string]map[string]int64{"JPY": {"2026-11-11": 21_500_000}}},
+		Rates:   rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": {"2026-11-11": 0.215}}},
 	})
 	commit, _ := send(t, l, rules.EditTransaction{TxID: lunchID, Entry: dinnerEntry(), SeenVersion: 1})
 	got := auditOf(t, commit, lunchID)

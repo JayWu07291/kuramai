@@ -21,7 +21,7 @@ func TestForeignOpeningBalanceRecordsOrigAmountAndHomeCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, openingOf(jpyCash.ID, "2027-01-01", 2900*twd, 10000*yen))
 	tx, _ := l.Transaction(rules.OpeningTxID(jpyCash.ID))
 	p := tx.Postings[0]
-	if len(tx.Postings) != 1 || p.Amount != 2900*twd || p.OrigAmount == nil || *p.OrigAmount != 10000*yen || p.FxRate == nil || *p.FxRate != 29_000_000 || p.IsEstimate {
+	if len(tx.Postings) != 1 || p.Amount != 2900*twd || p.OrigAmount == nil || *p.OrigAmount != 10000*yen || p.FxRate == nil || *p.FxRate != 0.29 || p.IsEstimate {
 		t.Errorf("分錄是 %+v，要現金（JPY）+2900000、原幣 10,000 日圓、匯率 0.29", tx.Postings)
 	}
 	if pool, _ := l.FxCost("JPY", "2027-01-01"); pool != (rules.FxPool{Balance: 10000 * yen, Cost: 2900 * twd}) {
@@ -87,8 +87,8 @@ func TestForeignCashCountDifferenceIsValuedAtTheFxCost(t *testing.T) {
 	_, l := fxSend(t, fxCountLedger(t), nil, exchangeInto("ex", "2027-09-01", 14500*twd, 50000*yen))
 	commit, l := fxSend(t, l, nil, countJPY("count", "2027-09-02", 49000*yen))
 	assertFxPostings(t, l, "count", []fxPosting{
-		{subcategory: rules.UnrecordedCashID, amount: 290 * twd, orig: 1000 * yen, rate: 29_000_000},
-		{account: jpyCash.ID, amount: -290 * twd, orig: -1000 * yen, rate: 29_000_000},
+		{subcategory: rules.UnrecordedCashID, amount: 290 * twd, orig: 1000 * yen, rate: 0.29},
+		{account: jpyCash.ID, amount: -290 * twd, orig: -1000 * yen, rate: 0.29},
 	})
 	assertAudit(t, auditOf(t, commit, "count"), map[string][2]string{
 		"kind":             {"<nil>", `"cash_count"`},
@@ -103,10 +103,10 @@ func TestForeignCashCountDifferenceIsValuedAtTheFxCost(t *testing.T) {
 
 func TestForeignCashCountSurplusUsesTheMarketRateAndEntersThePool(t *testing.T) {
 	_, l := fxSend(t, fxCountLedger(t), nil, exchangeInto("ex", "2027-09-03", 14500*twd, 50000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-09-04", 21_340_000), countJPY("count", "2027-09-04", 50500*yen))
+	_, l = fxSend(t, l, jpyOn("2027-09-04", 0.2134), countJPY("count", "2027-09-04", 50500*yen))
 	assertFxPostings(t, l, "count", []fxPosting{
-		{subcategory: rules.UnrecordedCashID, amount: -106_700, orig: -500 * yen, rate: 21_340_000},
-		{account: jpyCash.ID, amount: 106_700, orig: 500 * yen, rate: 21_340_000},
+		{subcategory: rules.UnrecordedCashID, amount: -106_700, orig: -500 * yen, rate: 0.2134},
+		{account: jpyCash.ID, amount: 106_700, orig: 500 * yen, rate: 0.2134},
 	})
 	if pool, _ := l.FxCost("JPY", "2027-09-04"); pool != (rules.FxPool{Balance: 50500 * yen, Cost: 14_606_700}) {
 		t.Errorf("盤點後的池是 %+v，要 50,500 日圓、14,606.7 台幣", pool)
@@ -122,7 +122,7 @@ func TestPaymentAfterAForeignCashCountIsRevalued(t *testing.T) {
 	if got := homeOf(t, l, "lunch"); got != 3750*twd {
 		t.Fatalf("盤點前付款的台幣金額是 %d，要 3750000", got)
 	}
-	_, l = fxSend(t, l, jpyOn("2027-09-07", 21_340_000), countJPY("count", "2027-09-06", 1000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-09-07", 0.2134), countJPY("count", "2027-09-06", 1000*yen))
 	if got := homeOf(t, l, "lunch"); got != 2_606_700 {
 		t.Errorf("盤點後付款的台幣金額是 %d，要 2606700", got)
 	}
@@ -143,7 +143,7 @@ func TestForeignRecountIsRevaluedAtTheFxCost(t *testing.T) {
 }
 
 func TestPaymentAfterADeletedForeignCashCountIsRevalued(t *testing.T) {
-	_, l := fxSend(t, fxCountLedger(t), jpyOn("2027-09-12", 21_340_000),
+	_, l := fxSend(t, fxCountLedger(t), jpyOn("2027-09-12", 0.2134),
 		exchangeInto("ex1", "2027-09-10", 1000*twd, 1000*yen),
 		exchangeInto("ex2", "2027-09-11", 4000*twd, 1000*yen),
 		countJPY("count", "2027-09-11", 1000*yen),
@@ -154,8 +154,8 @@ func TestPaymentAfterADeletedForeignCashCountIsRevalued(t *testing.T) {
 	}
 	_, l = fxSend(t, l, nil, rules.DeleteTransaction{TxID: "count", SeenVersion: 1})
 	assertFxPostings(t, l, "lunch", []fxPosting{
-		{subcategory: "lunch", amount: 3750 * twd, orig: 1500 * yen, rate: 250_000_000},
-		{account: "cash-jpy", amount: -3750 * twd, orig: -1500 * yen, rate: 250_000_000},
+		{subcategory: "lunch", amount: 3750 * twd, orig: 1500 * yen, rate: 2.5},
+		{account: "cash-jpy", amount: -3750 * twd, orig: -1500 * yen, rate: 2.5},
 	})
 }
 

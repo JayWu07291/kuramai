@@ -123,14 +123,16 @@ describe("GET /api/fx-transactions", () => {
 });
 
 describe("fx_rate", () => {
-  it("讀回的 fx_rate 是整數，JSON 中沒有小數點", async () => {
-    await sendExamples();
-    const res = await api("/transactions?month=2026-11");
-    expect(res.status).toBe(200);
-    const text = await res.text();
-    const rates = [...text.matchAll(/"fx_rate":([^,}]+)/g)].map((m) => m[1]);
-    expect(rates.filter((r) => r !== "null").length).toBeGreaterThan(0);
-    for (const r of rates) expect(r).toMatch(/^(null|\d+)$/);
-    expect(text).toContain('"fx_rate":29000000');
+  it("分錄的匯率存成 REAL，讀回來的值和送出的相同", async () => {
+    const rate = 0.2156789012345678;
+    const body = structuredClone(fxRequest);
+    for (const p of body.rows.postings) p.fx_rate = rate;
+    body.rows.transactions[0].input.marketRate = rate;
+    const res = await postJson("/commit", body);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const { transactions } = await read("/transactions?month=2026-11");
+    const ramen = transactions.find((t: { id: string }) => t.id === RAMEN);
+    expect(ramen.input.marketRate).toBe(rate);
+    expect(ramen.postings.map((p: { fx_rate: number }) => p.fx_rate)).toEqual([rate, rate]);
   });
 });

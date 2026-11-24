@@ -33,8 +33,8 @@ func TestEditingAndDeletingASameCurrencyTransfer(t *testing.T) {
 	edited, el := fxSend(t, l, nil, rules.EditTransaction{TxID: "move", SeenVersion: 1,
 		Entry: rules.Transfer{Date: "2027-05-06", Item: "存錢", FromAccountID: "cash-jpy", ToAccountID: "esun-jpy", Amount: 20000 * yen}})
 	assertFxPostings(t, el, "move", []fxPosting{
-		{account: "esun-jpy", amount: 5800 * twd, orig: 20000 * yen, rate: 29_000_000},
-		{account: "cash-jpy", amount: -5800 * twd, orig: -20000 * yen, rate: 29_000_000},
+		{account: "esun-jpy", amount: 5800 * twd, orig: 20000 * yen, rate: 0.29},
+		{account: "cash-jpy", amount: -5800 * twd, orig: -20000 * yen, rate: 0.29},
 	})
 	assertAudit(t, auditOf(t, edited, "move"), map[string][2]string{"amount": {"10000000", "20000000"}})
 
@@ -59,7 +59,7 @@ func TestDeletingOneAccountsExchangeRevaluesTheOtherAccount(t *testing.T) {
 }
 
 func TestForeignIncomeIsNotRevaluedWhenAnEarlierExchangeChanges(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 21_340_000),
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 0.2134),
 		exchangeInto("ex", "2027-06-01", 14500*twd, 50000*yen),
 		rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 1000*yen)},
 	)
@@ -84,7 +84,7 @@ func TestBackfilledForeignIncomeRevaluesTheLaterPayment(t *testing.T) {
 		exchangeInto("ex", "2027-06-01", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-06-05", 1000*yen),
 	)
-	commit, l := fxSend(t, l, jpyOn("2027-06-02", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 3000*yen)})
+	commit, l := fxSend(t, l, jpyOn("2027-06-02", 0.2134), rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 3000*yen)})
 	if len(commit.Rows.Transactions) != 2 {
 		t.Errorf("送出了 %d 筆交易列，要新的收入和連帶的付款", len(commit.Rows.Transactions))
 	}
@@ -107,7 +107,7 @@ func TestExchangingBackAYenDepositClearsItsCost(t *testing.T) {
 	_, l = fxSend(t, l, nil, rules.NewTransaction{TxID: "back", Entry: back})
 	assertFxPostings(t, l, "back", []fxPosting{
 		{account: "post", amount: 2000 * twd},
-		{account: "esun-jpy", amount: -2100 * twd, orig: -10000 * yen, rate: 21_000_000},
+		{account: "esun-jpy", amount: -2100 * twd, orig: -10000 * yen, rate: 0.21},
 		{subcategory: rules.FxGainLossID, amount: 100 * twd},
 	})
 	if pool, _ := l.FxCost("JPY", "2027-10-02"); pool != (rules.FxPool{}) {

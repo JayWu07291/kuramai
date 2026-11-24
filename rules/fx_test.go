@@ -15,9 +15,9 @@ const (
 
 var fxNow = time.Date(2027, 12, 1, 9, 0, 0, 0, time.UTC)
 
-type market = map[string]map[string]int64
+type market = map[string]map[string]rules.Rate
 
-func jpyOn(date string, rate int64) market {
+func jpyOn(date string, rate rules.Rate) market {
 	return market{"JPY": {date: rate}}
 }
 
@@ -62,7 +62,7 @@ func payLunch(id, date string, orig int64) rules.Change {
 type fxPosting struct {
 	account, subcategory string
 	amount, orig         int64
-	rate                 int64
+	rate                 rules.Rate
 	estimate             bool
 }
 
@@ -121,8 +121,8 @@ func TestForeignExpenseIsValuedAtTheFxCost(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500*twd, 50000*yen))
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 290 * twd, orig: 1000 * yen, rate: 29_000_000},
-		{account: "cash-jpy", amount: -290 * twd, orig: -1000 * yen, rate: 29_000_000},
+		{subcategory: "lunch", amount: 290 * twd, orig: 1000 * yen, rate: 0.29},
+		{account: "cash-jpy", amount: -290 * twd, orig: -1000 * yen, rate: 0.29},
 	})
 }
 
@@ -168,19 +168,19 @@ func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
 }
 
 func TestForeignExpenseWithoutFxCostIsEstimatedAtTheMarketRate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-03", 21_340_000), payLunch("pay", "2027-04-03", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-03", 0.2134), payLunch("pay", "2027-04-03", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 213_400, orig: 1000 * yen, rate: 21_340_000, estimate: true},
-		{account: "cash-jpy", amount: -213_400, orig: -1000 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 213_400, orig: 1000 * yen, rate: 0.2134, estimate: true},
+		{account: "cash-jpy", amount: -213_400, orig: -1000 * yen, rate: 0.2134, estimate: true},
 	})
 }
 
 func TestOnlyThePartOverThePoolIsEstimatedAtTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-04", 290*twd, 1000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-04-05", 21_340_000), payLunch("pay", "2027-04-05", 2000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-04-05", 0.2134), payLunch("pay", "2027-04-05", 2000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 503_400, orig: 2000 * yen, rate: 25_170_000, estimate: true},
-		{account: "cash-jpy", amount: -503_400, orig: -2000 * yen, rate: 25_170_000, estimate: true},
+		{subcategory: "lunch", amount: 503_400, orig: 2000 * yen, rate: 0.2517, estimate: true},
+		{account: "cash-jpy", amount: -503_400, orig: -2000 * yen, rate: 0.2517, estimate: true},
 	})
 }
 

@@ -35,10 +35,10 @@ describe("GET /api/estimate-transactions", () => {
       version: 1,
       updated_at: estimateRequest.rows.transactions[0].updated_at,
       pending_fill: false,
-      input: { marketRate: 21340000 },
+      input: { marketRate: 0.2134 },
       postings: [
-        { amount: 384_120, fx_rate: 21340000, is_estimate: true },
-        { amount: -384_120, fx_rate: 21340000, is_estimate: true },
+        { amount: 384_120, fx_rate: 0.2134, is_estimate: true },
+        { amount: -384_120, fx_rate: 0.2134, is_estimate: true },
       ],
     });
   });
