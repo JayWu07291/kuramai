@@ -379,8 +379,8 @@ func (l Ledger) checkTargets(changes []Change) error {
 			continue
 		}
 		id, _ := targetID(c)
-		if current := l.txs[id].Version; current != seen {
-			return &ConflictError{TxID: id, Seen: seen, Current: current}
+		if theirs := l.txs[id]; theirs.Version != seen {
+			return &ConflictError{TxID: id, Seen: seen, Current: theirs.Version, Theirs: theirs}
 		}
 	}
 	return nil

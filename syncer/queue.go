@@ -19,6 +19,7 @@ type Item struct {
 	Change       rules.Change
 	Failed       string
 	Conflict     bool
+	Theirs       rules.StoredTransaction
 }
 
 func (it Item) TxID() string { return TxIDOf(it.Change) }
@@ -177,8 +178,64 @@ func (q *Queue) Retry(txID string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if i := q.index(txID); i >= 0 {
-		q.items[i].Failed, q.items[i].Conflict = "", false
+		q.items[i].Failed, q.items[i].Conflict, q.items[i].Theirs = "", false, rules.StoredTransaction{}
 	}
+}
+
+func (it Item) CanKeepMine() bool { return it.Conflict && it.Theirs.DeletedAt == nil }
+
+func (q *Queue) KeepMine(txID string) (Item, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i, err := q.conflict(txID)
+	if err != nil {
+		return Item{}, err
+	}
+	it := q.items[i]
+	if !it.CanKeepMine() {
+		return Item{}, fmt.Errorf("別台已刪除交易 %s，只能保留別台的版本", txID)
+	}
+	kept := Item{SubmissionID: NewID()}
+	switch c := it.Change.(type) {
+	case rules.EditTransaction:
+		c.SeenVersion = it.Theirs.Version
+		kept.Change = c
+	case rules.DeleteTransaction:
+		c.SeenVersion = it.Theirs.Version
+		kept.Change = c
+	default:
+		return Item{}, fmt.Errorf("交易 %s 的衝突不是修改或刪除", txID)
+	}
+	items := slices.Clone(q.items)
+	items[i] = kept
+	if err := q.write(items); err != nil {
+		return Item{}, err
+	}
+	return kept, nil
+}
+
+func DeletedOnBothSides(c rules.Change, err error) bool {
+	var conflict *rules.ConflictError
+	_, deleting := c.(rules.DeleteTransaction)
+	return deleting && errors.As(err, &conflict) && conflict.Theirs.DeletedAt != nil
+}
+
+func (q *Queue) KeepTheirs(txID string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i, err := q.conflict(txID)
+	if err != nil {
+		return err
+	}
+	return q.write(slices.Delete(slices.Clone(q.items), i, i+1))
+}
+
+func (q *Queue) conflict(txID string) (int, error) {
+	i := q.index(txID)
+	if i < 0 || !q.items[i].Conflict {
+		return 0, fmt.Errorf("交易 %s 不是衝突", txID)
+	}
+	return i, nil
 }
 
 func (q *Queue) write(items []Item) error {
@@ -341,11 +398,15 @@ func (q *Queue) Sent(id string, err error) error {
 	switch {
 	case i < 0 || err != nil && waits(err):
 		return nil
-	case err == nil:
+	case err == nil || DeletedOnBothSides(q.items[i].Change, err):
 		return q.write(slices.Delete(slices.Clone(q.items), i, i+1))
 	}
 	var conflict *rules.ConflictError
 	q.items[i].Failed, q.items[i].Conflict = err.Error(), errors.As(err, &conflict)
+	q.items[i].Theirs = rules.StoredTransaction{}
+	if q.items[i].Conflict {
+		q.items[i].Theirs = conflict.Theirs
+	}
 	return nil
 }
 

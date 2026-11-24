@@ -32,6 +32,7 @@ type Outgoing struct {
 	preview    syncer.Preview
 	txID       string
 	seen       []rules.StoredTransaction
+	theirs     rules.StoredTransaction
 	restored   bool
 
 	version                int
@@ -47,7 +48,7 @@ func (a *App) UseQueue(q *syncer.Queue) {
 		o := &Outgoing{Title: restoredTitle, state: outgoingQueued, submission: it.Submission(), txID: it.TxID(), restored: true}
 		_, o.Delete = it.Change.(rules.DeleteTransaction)
 		if it.Failed != "" || it.Conflict {
-			o.state, o.Error, o.Conflict = outgoingFailed, it.Failed, it.Conflict
+			o.state, o.Error, o.Conflict, o.theirs = outgoingFailed, it.Failed, it.Conflict, it.Theirs
 		}
 		a.outgoing = append(a.outgoing, o)
 	}
@@ -130,6 +131,13 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 		return syncer.Preview{}, false
 	}
 	o := a.outgoing[i]
+	if syncer.DeletedOnBothSides(o.submission.Changes[0], err) {
+		a.remove(o)
+		a.Home.reopen()
+		a.Accounts.reopen()
+		a.redraw()
+		return syncer.Preview{}, false
+	}
 	var unconfirmed *syncer.UnconfirmedError
 	var conflict *rules.ConflictError
 	switch {
@@ -147,8 +155,9 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 		o.state, o.Error = outgoingQueued, ""
 	default:
 		o.state, o.Error, o.Conflict = outgoingFailed, errorText(err), errors.As(err, &conflict)
-		o.Unconfirmed = false
+		o.Unconfirmed, o.theirs = false, rules.StoredTransaction{}
 		if o.Conflict {
+			o.theirs = conflict.Theirs
 			a.Home.reopen()
 		}
 	}
