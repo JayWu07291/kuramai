@@ -52,7 +52,7 @@ func TestASentTransactionDoesNotChangeTheCachedUses(t *testing.T) {
 	if _, err := s.ReadSubcategoryUses(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(t.Context(), submission(t, cashExpense("2026-11-12", 90))); err != nil {
+	if _, err := s.Send(t.Context(), submission(t, cashExpense("2026-11-12", 90_000))); err != nil {
 		t.Fatal(err)
 	}
 	u, ok := s.CachedSubcategoryUses()

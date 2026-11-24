@@ -20,25 +20,25 @@ func tryCount(t *testing.T, s *syncer.Sync, trial syncer.CashCountTrial) syncer.
 
 func TestTryingACashCountSendsNothing(t *testing.T) {
 	f := openingAPI(t)
-	tryCount(t, newSync(t, f, t.TempDir()), syncer.CashCountTrial{Count: rules.CashCount{Date: "2026-11-12", PaymentAccountID: "cash", ActualAmount: 800}})
+	tryCount(t, newSync(t, f, t.TempDir()), syncer.CashCountTrial{Count: rules.CashCount{Date: "2026-11-12", PaymentAccountID: "cash", ActualAmount: 800_000}})
 	if commits := f.takeCommits(); len(commits) != 0 {
 		t.Errorf("試算送出了 %d 次", len(commits))
 	}
 }
 
 func TestTriedCashCountGivesTheBookBalanceAndTheDifference(t *testing.T) {
-	r := tryCount(t, newSync(t, openingAPI(t), t.TempDir()), syncer.CashCountTrial{Count: rules.CashCount{Date: "2026-11-12", PaymentAccountID: "cash", ActualAmount: 800}})
-	if r.BookBalance != 900 || r.Difference != 100 || r.HomeDifference == nil || *r.HomeDifference != 100 {
-		t.Errorf("試算 %+v，要帳上 900、差額 100、台幣 100", r)
+	r := tryCount(t, newSync(t, openingAPI(t), t.TempDir()), syncer.CashCountTrial{Count: rules.CashCount{Date: "2026-11-12", PaymentAccountID: "cash", ActualAmount: 800_000}})
+	if r.BookBalance != 900_000 || r.Difference != 100_000 || r.HomeDifference == nil || *r.HomeDifference != 100_000 {
+		t.Errorf("試算 %+v，要帳上 900000、差額 100000、台幣 100000", r)
 	}
 }
 
 func TestTriedRecountLeavesItselfOutOfTheBookBalance(t *testing.T) {
 	r := tryCount(t, newSync(t, openingAPI(t), t.TempDir()), syncer.CashCountTrial{
 		TxID: exampleCountID, SeenVersion: 1,
-		Count: rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 950},
+		Count: rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 950_000},
 	})
-	if r.BookBalance != 1000 || r.Difference != 50 {
-		t.Errorf("試算 %+v，要帳上 1000、差額 50", r)
+	if r.BookBalance != 1_000_000 || r.Difference != 50_000 {
+		t.Errorf("試算 %+v，要帳上 1000000、差額 50000", r)
 	}
 }

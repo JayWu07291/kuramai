@@ -13,7 +13,7 @@ func fxAPI(t *testing.T) *fakeAPI {
 	return f
 }
 
-var jpyPool = rules.FxPool{Balance: 4900000, Cost: 14210}
+var jpyPool = rules.FxPool{Balance: 49_000_000, Cost: 14_210_000}
 
 func TestReadAccountsGivesTheFxCostOfEachForeignCurrency(t *testing.T) {
 	acc := readAccounts(t, newSync(t, fxAPI(t), t.TempDir()))
@@ -99,9 +99,9 @@ func TestASentForeignPaymentMovesTheCachedFxCosts(t *testing.T) {
 	readAccounts(t, s)
 	send(t, s, rules.Expense{
 		Date: "2026-11-12", SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", PaymentMethod: rules.MethodCash,
-		Amount: 490000, Currency: "JPY",
+		Amount: 4_900_000, Currency: "JPY",
 	})
-	want := rules.FxPool{Balance: 4410000, Cost: 12789}
+	want := rules.FxPool{Balance: 44_100_000, Cost: 12_789_000}
 	if acc, _ := newSync(t, f, dir).CachedAccounts(); acc.LedgerVersion != 9 || acc.FxPools["JPY"] != want {
 		t.Errorf("版本 %d，池 %+v，要 %+v", acc.LedgerVersion, acc.FxPools, want)
 	}

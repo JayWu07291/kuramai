@@ -35,7 +35,7 @@ func TestAMonthReadOnceComesFromTheCacheOffline(t *testing.T) {
 	if len(m.Transactions) != 1 || m.Transactions[0].Item != "午餐" {
 		t.Errorf("交易 %+v", m.Transactions)
 	}
-	if len(m.Summary) != 2 || m.Summary[0].Amount != 180 {
+	if len(m.Summary) != 2 || m.Summary[0].Amount != 180_000 {
 		t.Errorf("月彙總 %+v", m.Summary)
 	}
 	if len(m.Settings.Subcategories) == 0 || len(m.Settings.PaymentAccounts) == 0 || len(m.Settings.Merchants) == 0 {
@@ -305,6 +305,22 @@ func TestACacheOfAnotherFormatIsDeletedWhole(t *testing.T) {
 	}
 	if _, ok := reopened.CachedMonth(november); ok {
 		t.Error("遇到舊格式時沒有刪除整個資料夾")
+	}
+}
+
+func TestACacheWrittenBeforeThousandthUnitsIsDeletedWhole(t *testing.T) {
+	f, dir := newFakeAPI(t), t.TempDir()
+	s := newSync(t, f, dir)
+	readMonth(t, s, november)
+	readAccounts(t, s)
+	overwrite(t, dir, "balances", `{"format":1,"ledgerVersion":8,"body":{"ledgerVersion":8,"balances":[]}}`)
+
+	reopened := newSync(t, f, dir)
+	if _, ok := reopened.CachedAccounts(); ok {
+		t.Error("讀了金額是舊單位的快取")
+	}
+	if _, ok := reopened.CachedMonth(november); ok {
+		t.Error("遇到金額是舊單位的快取時沒有刪除整個資料夾")
 	}
 }
 
