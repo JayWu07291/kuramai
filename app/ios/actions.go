@@ -24,7 +24,7 @@ type app struct {
 	dataDir string
 
 	showingMore bool
-	ratesAsked  map[string]bool
+	ratesAsked  map[rules.RateDay]bool
 }
 
 func (a *app) background(work func(ctx context.Context) error, done func(err error)) {
@@ -40,12 +40,20 @@ func (a *app) background(work func(ctx context.Context) error, done func(err err
 }
 
 func (a *app) send(sub syncer.Submission) {
+	a.commit(sub, func(version int, err error) { a.entrySent(sub, version, err) })
+}
+
+func (a *app) sendChange(sub syncer.Submission, done func(id string, err error)) {
+	a.commit(sub, func(_ int, err error) { done(sub.ID, err) })
+}
+
+func (a *app) commit(sub syncer.Submission, done func(version int, err error)) {
 	if a.win == nil {
 		return
 	}
 	go func() {
 		version, err := a.sync.Send(context.Background(), sub)
-		a.win.Update(func() { a.entrySent(sub, version, err) })
+		a.win.Update(func() { done(version, err) })
 	}()
 }
 
@@ -132,12 +140,12 @@ func (a *app) readItems(subcategoryID string) {
 }
 
 func (a *app) readRate(currency, date string) {
-	key := currency + " " + date
+	key := rules.RateDay{Currency: currency, Date: date}
 	if a.win == nil || a.auth == nil || a.ratesAsked[key] {
 		return
 	}
 	if a.ratesAsked == nil {
-		a.ratesAsked = map[string]bool{}
+		a.ratesAsked = map[rules.RateDay]bool{}
 	}
 	a.ratesAsked[key] = true
 	var rate int64
@@ -166,16 +174,6 @@ func (a *app) saveTag() {
 	if sub, ok := a.state.TagSave(); ok {
 		a.sendChange(sub, a.state.ChangeSent)
 	}
-}
-
-func (a *app) sendChange(sub syncer.Submission, done func(id string, err error)) {
-	if a.win == nil {
-		return
-	}
-	go func() {
-		_, err := a.sync.Send(context.Background(), sub)
-		a.win.Update(func() { done(sub.ID, err) })
-	}()
 }
 
 func (a *app) readEntrySettings() {

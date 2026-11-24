@@ -292,3 +292,14 @@ func TestATWDAmountWithDecimalsIsRounded(t *testing.T) {
 		t.Errorf("記下 %d", got.Amount)
 	}
 }
+
+func TestOnlyTWDAndCurrenciesWithDecimalsTakeTheDot(t *testing.T) {
+	a := fxEntry(t)
+	a.Entry.ChooseAccount("esun")
+	for currency, want := range map[string]bool{"TWD": true, "USD": true, "JPY": false, "KRW": false} {
+		a.Entry.ChooseCurrency(currency)
+		if got := a.Entry.TakesDot(); got != want {
+			t.Errorf("%s 收「.」%v，要 %v", currency, got, want)
+		}
+	}
+}
