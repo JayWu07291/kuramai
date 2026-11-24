@@ -20,7 +20,7 @@ func countExampleSettings() rules.Settings {
 func openingExample() rules.AssembleInput {
 	return rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: rules.OpeningTxID("cash"), Entry: rules.OpeningBalance{
-			Date: "2026-11-01", PaymentAccountID: "cash", Amount: 1000,
+			Date: "2026-11-01", PaymentAccountID: "cash", Amount: 1000 * twd,
 		}}},
 		Now:   time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC),
 		Actor: "iphone",
@@ -30,7 +30,7 @@ func openingExample() rules.AssembleInput {
 func cashCountExample() rules.AssembleInput {
 	return rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: countExampleID, Entry: rules.CashCount{
-			Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 900,
+			Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 900 * twd,
 		}}},
 		Now:   time.Date(2026, 11, 11, 21, 0, 0, 0, time.UTC),
 		Actor: "iphone",
@@ -54,7 +54,7 @@ func cashCountCascadeExample() rules.AssembleInput {
 	return rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: countCascadeLunchID, Entry: rules.Expense{
 			Date: "2026-11-05", Item: "便當", SubcategoryID: "lunch", PaymentAccountID: "cash",
-			PaymentMethod: rules.MethodCash, Amount: 100, Currency: rules.HomeCurrency,
+			PaymentMethod: rules.MethodCash, Amount: 100 * twd, Currency: rules.HomeCurrency,
 		}}},
 		Now:   time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
 		Actor: "iphone",
@@ -88,7 +88,7 @@ func TestAccountTransactionsExampleGivesTheBookBalance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if balance != 900 {
-		t.Errorf("帳上餘額是 %d，要 900", balance)
+	if balance != 900*twd {
+		t.Errorf("帳上餘額是 %d，要 900000", balance)
 	}
 }

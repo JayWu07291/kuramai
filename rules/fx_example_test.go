@@ -60,7 +60,7 @@ func fxExample() rules.AssembleInput {
 func fxCascadeExample() rules.AssembleInput {
 	return rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: fxExchangeID, Entry: rules.Transfer{
-			Date: "2026-11-10", Item: "換日圓", FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 14500, ToAmount: 50000 * yen,
+			Date: "2026-11-10", Item: "換日圓", FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 14500 * twd, ToAmount: 50000 * yen,
 		}}},
 		Now:   time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
 		Actor: "iphone",

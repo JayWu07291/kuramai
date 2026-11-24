@@ -35,7 +35,7 @@ func TestEveryKindOfTransactionDecodesToTheEntrySent(t *testing.T) {
 		"外幣支出": jpyLunch,
 		"收入":   rules.Income{Date: "2027-03-05", Item: "薪資", SubcategoryID: "salary", PaymentAccountID: twdBank.ID, Amount: 30000, Currency: rules.HomeCurrency},
 		"轉帳":   rules.Transfer{Date: "2027-03-08", Item: "ATM 提款", Note: "月初", FromAccountID: twdBank.ID, ToAccountID: twdCash.ID, Amount: 3000},
-		"兌換":   exchangeIn("2027-03-09", 14500, 50000*yen),
+		"兌換":   exchangeIn("2027-03-09", 14500*twd, 50000*yen),
 		"現金盤點": rules.CashCount{Date: "2027-03-10", PaymentAccountID: twdCash.ID, ActualAmount: 500},
 		"期初餘額": rules.OpeningBalance{Date: "2027-01-01", PaymentAccountID: jpyBank.ID, Amount: 2900, OrigAmount: 10000 * yen},
 	}
@@ -100,7 +100,7 @@ func TestTransactionNeedingAMissingMarketRateIsPendingFill(t *testing.T) {
 }
 
 func TestTransactionNotNeedingAMarketRateIsNotPendingFill(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500, 50000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500*twd, 50000*yen))
 	_, l = fxSend(t, l, nil,
 		rules.NewTransaction{TxID: "pay", Entry: fxLunch("2027-06-01", jpyCash.ID, 1000*yen)},
 		rules.NewTransaction{TxID: "twd", Entry: expense("2027-06-01", "lunch", twdCash.ID, 120)})

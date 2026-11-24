@@ -7,7 +7,11 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-const yen = 100
+const (
+	twd = 1000
+	yen = 1000
+	usd = 1000
+)
 
 var fxNow = time.Date(2027, 12, 1, 9, 0, 0, 0, time.UTC)
 
@@ -39,12 +43,12 @@ func fxSend(t *testing.T, l rules.Ledger, rates market, changes ...rules.Change)
 	})
 }
 
-func exchangeIn(date string, twd, orig int64) rules.Transfer {
-	return rules.Transfer{Date: date, Item: "換匯", FromAccountID: "post", ToAccountID: "cash-jpy", Amount: twd, ToAmount: orig}
+func exchangeIn(date string, home, orig int64) rules.Transfer {
+	return rules.Transfer{Date: date, Item: "換匯", FromAccountID: "post", ToAccountID: "cash-jpy", Amount: home, ToAmount: orig}
 }
 
-func exchangeInto(id, date string, twd, orig int64) rules.Change {
-	return rules.NewTransaction{TxID: id, Entry: exchangeIn(date, twd, orig)}
+func exchangeInto(id, date string, home, orig int64) rules.Change {
+	return rules.NewTransaction{TxID: id, Entry: exchangeIn(date, home, orig)}
 }
 
 func fxLunch(date, account string, orig int64) rules.Expense {
@@ -114,38 +118,38 @@ func homeOf(t *testing.T, l rules.Ledger, txID string) int64 {
 }
 
 func TestForeignExpenseIsValuedAtTheFxCost(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500, 50000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500*twd, 50000*yen))
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 290, orig: 1000 * yen, rate: 29_000_000},
-		{account: "cash-jpy", amount: -290, orig: -1000 * yen, rate: 29_000_000},
+		{subcategory: "lunch", amount: 290 * twd, orig: 1000 * yen, rate: 29_000_000},
+		{account: "cash-jpy", amount: -290 * twd, orig: -1000 * yen, rate: 29_000_000},
 	})
 }
 
 func TestFxCostIsTheMovingWeightedAverage(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex1", "2027-02-02", 14500, 50000*yen),
-		exchangeInto("ex2", "2027-02-03", 8100, 30000*yen),
+		exchangeInto("ex1", "2027-02-02", 14500*twd, 50000*yen),
+		exchangeInto("ex2", "2027-02-03", 8100*twd, 30000*yen),
 	)
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-02-04", 1000*yen))
-	if got := homeOf(t, l, "pay"); got != 283 {
-		t.Errorf("台幣金額是 %d，要 283", got)
+	if got := homeOf(t, l, "pay"); got != 282_500 {
+		t.Errorf("台幣金額是 %d，要 282500", got)
 	}
 }
 
 func TestFxCostAccumulatesByTransactionDate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil,
-		exchangeInto("ex1", "2027-05-01", 14500, 50000*yen),
-		exchangeInto("ex2", "2027-05-10", 8100, 30000*yen),
+		exchangeInto("ex1", "2027-05-01", 14500*twd, 50000*yen),
+		exchangeInto("ex2", "2027-05-10", 8100*twd, 30000*yen),
 	)
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-05-05", 1000*yen))
-	if got := homeOf(t, l, "pay"); got != 290 {
-		t.Errorf("台幣金額是 %d，要 290", got)
+	if got := homeOf(t, l, "pay"); got != 290*twd {
+		t.Errorf("台幣金額是 %d，要 290000", got)
 	}
 }
 
 func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-06", 1000, 3333*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-06", 1000*twd, 3333*yen))
 	_, l = fxSend(t, l, nil,
 		payLunch("pay1", "2027-04-07", 1111*yen),
 		payLunch("pay2", "2027-04-07", 1111*yen),
@@ -155,8 +159,8 @@ func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
 	for _, id := range []string{"pay1", "pay2", "pay3"} {
 		sum += homeOf(t, l, id)
 	}
-	if sum != 1000 {
-		t.Errorf("3 筆的台幣金額加起來是 %d，要 1000", sum)
+	if sum != 1000*twd {
+		t.Errorf("3 筆的台幣金額加起來是 %d，要 1000000", sum)
 	}
 	if pool, _ := l.FxCost("JPY", "2027-04-07"); pool != (rules.FxPool{}) {
 		t.Errorf("用完後的池是 %+v，要原幣餘額和台幣成本都是 0", pool)
@@ -166,17 +170,17 @@ func TestSpendingTheWholeBalanceUsesUpTheWholeCost(t *testing.T) {
 func TestForeignExpenseWithoutFxCostIsEstimatedAtTheMarketRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), jpyOn("2027-04-03", 21_340_000), payLunch("pay", "2027-04-03", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 213, orig: 1000 * yen, rate: 21_300_000, estimate: true},
-		{account: "cash-jpy", amount: -213, orig: -1000 * yen, rate: 21_300_000, estimate: true},
+		{subcategory: "lunch", amount: 213_400, orig: 1000 * yen, rate: 21_340_000, estimate: true},
+		{account: "cash-jpy", amount: -213_400, orig: -1000 * yen, rate: 21_340_000, estimate: true},
 	})
 }
 
 func TestOnlyThePartOverThePoolIsEstimatedAtTheMarketRate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-04", 290, 1000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-04", 290*twd, 1000*yen))
 	_, l = fxSend(t, l, jpyOn("2027-04-05", 21_340_000), payLunch("pay", "2027-04-05", 2000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 503, orig: 2000 * yen, rate: 25_150_000, estimate: true},
-		{account: "cash-jpy", amount: -503, orig: -2000 * yen, rate: 25_150_000, estimate: true},
+		{subcategory: "lunch", amount: 503_400, orig: 2000 * yen, rate: 25_170_000, estimate: true},
+		{account: "cash-jpy", amount: -503_400, orig: -2000 * yen, rate: 25_170_000, estimate: true},
 	})
 }
 
@@ -194,10 +198,10 @@ func TestForeignExpenseWithoutAnyRateIsAPendingEstimate(t *testing.T) {
 }
 
 func TestNewForeignExpenseAuditRecordsTheHomeAmount(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500, 50000*yen))
+	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 14500*twd, 50000*yen))
 	commit, _ := fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
 	got := auditOf(t, commit, "pay")
-	for field, want := range map[string]string{"amount": "100000", "currency": `"JPY"`, "homeAmount": "290"} {
+	for field, want := range map[string]string{"amount": "1000000", "currency": `"JPY"`, "homeAmount": "290000"} {
 		if got[field][1] != want {
 			t.Errorf("%s 的新值是 %s，要 %s", field, got[field][1], want)
 		}
