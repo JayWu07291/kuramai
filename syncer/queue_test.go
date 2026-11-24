@@ -252,3 +252,79 @@ func TestAnItemSentAgainAfterAStaleLedgerKeepsItsSubmissionID(t *testing.T) {
 		t.Errorf("送出 %v，要 2 次 %s", got, sub.ID)
 	}
 }
+
+func TestAnEditEditedInTheQueueKeepsTheVersionFirstSeen(t *testing.T) {
+	q := openQueue(t, t.TempDir())
+	put(t, q, rules.EditTransaction{TxID: txA, Entry: bankExpense(), SeenVersion: 4})
+	put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30), SeenVersion: 1})
+	want := rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30), SeenVersion: 4}
+	if items := q.Items(); len(items) != 1 || asJSON(t, items[0].Change) != asJSON(t, want) {
+		t.Errorf("佇列 %+v", items)
+	}
+}
+
+func TestAnEditOfAConflictedItemTakesTheVersionSeenNow(t *testing.T) {
+	q := openQueue(t, t.TempDir())
+	sub := put(t, q, rules.EditTransaction{TxID: txA, Entry: bankExpense(), SeenVersion: 3})
+	if err := q.Sent(sub.ID, &rules.ConflictError{}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, q, rules.EditTransaction{TxID: txA, Entry: cashExpense("2026-11-10", 30), SeenVersion: 5})
+	items := q.Items()
+	if got, ok := items[0].Change.(rules.EditTransaction); len(items) != 1 || !ok || got.SeenVersion != 5 || items[0].Conflict {
+		t.Errorf("佇列 %+v", items)
+	}
+}
+
+func TestADeleteOfAConflictedItemTakesTheVersionSeenNow(t *testing.T) {
+	q := openQueue(t, t.TempDir())
+	sub := put(t, q, rules.EditTransaction{TxID: txA, Entry: bankExpense(), SeenVersion: 3})
+	if err := q.Sent(sub.ID, &rules.ConflictError{}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, q, rules.DeleteTransaction{TxID: txA, SeenVersion: 5})
+	if items := q.Items(); len(items) != 1 || asJSON(t, items[0].Change) != asJSON(t, rules.DeleteTransaction{TxID: txA, SeenVersion: 5}) {
+		t.Errorf("佇列 %+v", items)
+	}
+}
+
+func TestAQueuedDeleteTakesNoOtherChange(t *testing.T) {
+	q := openQueue(t, t.TempDir())
+	put(t, q, rules.DeleteTransaction{TxID: txA, SeenVersion: 4})
+	err := q.Put(syncer.Submission{ID: "s", Changes: []rules.Change{rules.EditTransaction{TxID: txA, Entry: bankExpense(), SeenVersion: 4}}})
+	if _, ok := q.Items()[0].Change.(rules.DeleteTransaction); err == nil || !ok {
+		t.Errorf("錯誤 %v、佇列 %+v", err, q.Items())
+	}
+}
+
+func TestAnItemBeingSentTakesNoChange(t *testing.T) {
+	f := newFakeAPI(t)
+	q := openQueue(t, t.TempDir())
+	put(t, q, newTx(t, txA, bankExpense()))
+	var during error
+	f.onRequest(func(path string) {
+		if path == "/api/payment-accounts" && during == nil {
+			during = q.Put(syncer.Submission{ID: "s", Changes: []rules.Change{rules.DeleteTransaction{TxID: txA, SeenVersion: 1}}})
+		}
+	})
+	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {
+		t.Fatal(err)
+	}
+	if during == nil || q.Len() != 0 {
+		t.Errorf("送出中合併的錯誤 %v、佇列 %d 項", during, q.Len())
+	}
+}
+
+func TestARejectedLoginKeepsTheItemAndStops(t *testing.T) {
+	f := newFakeAPI(t)
+	f.answer(status(http.StatusUnauthorized))
+	q := openQueue(t, t.TempDir())
+	put(t, q, newTx(t, txA, bankExpense()))
+	put(t, q, newTx(t, txB, cashExpense("2026-11-10", 30)))
+	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err == nil {
+		t.Error("沒有回報錯誤")
+	}
+	if items := q.Items(); len(items) != 2 || items[0].Failed != "" || len(f.takeCommits()) != 1 {
+		t.Errorf("佇列 %+v", items)
+	}
+}

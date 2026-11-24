@@ -78,7 +78,7 @@ func (e *Entry) seen() []rules.StoredTransaction {
 
 func (a *App) put(o *Outgoing) (syncer.Submission, bool) {
 	e := a.Entry
-	o.txID = syncer.Item{Change: o.submission.Changes[0]}.TxID()
+	o.txID = syncer.TxIDOf(o.submission.Changes[0])
 	if a.editing != nil && a.editing.txID != o.txID {
 		if err := a.queue.Drop(a.editing.txID); err != nil {
 			e.Error = errorText(err)
@@ -158,14 +158,14 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 }
 
 func (a *App) SendQueued() bool {
-	any := false
+	queued := false
 	for _, o := range a.outgoing {
 		if o.state == outgoingQueued {
-			o.state, any = outgoingSending, true
+			o.state, queued = outgoingSending, true
 		}
 	}
 	a.redraw()
-	return any
+	return queued
 }
 
 func (a *App) SentMonthCached(p syncer.Preview, m syncer.Month, ok bool) {
@@ -233,7 +233,10 @@ func (a *App) EditFailed(o *Outgoing) {
 }
 
 func (a *App) DropFailed(o *Outgoing) {
-	_ = a.queue.Drop(o.txID)
+	if err := a.queue.Drop(o.txID); err != nil {
+		o.Error = "丟棄不了：" + errorText(err)
+		return
+	}
 	a.remove(o)
 	a.redraw()
 }
@@ -289,9 +292,9 @@ func (a *App) restore(o *Outgoing, m syncer.Month) {
 	var e *Entry
 	switch c := o.submission.Changes[0].(type) {
 	case rules.NewTransaction:
-		e, err = entryOf(rules.StoredTransaction{TransactionRow: rules.TransactionRow{ID: c.TxID, Kind: string(kindOf(c.Entry))}}, c.Entry, m.Settings)
+		e, err = queuedEntry(c.TxID, 0, c.Entry, m.Settings)
 	case rules.EditTransaction:
-		e, err = entryOf(rules.StoredTransaction{TransactionRow: rules.TransactionRow{ID: c.TxID, Kind: string(kindOf(c.Entry))}, Version: c.SeenVersion}, c.Entry, m.Settings)
+		e, err = queuedEntry(c.TxID, c.SeenVersion, c.Entry, m.Settings)
 	case rules.DeleteTransaction:
 		if len(seen) == 1 {
 			e, err = editEntry(seen[0], m.Settings)
@@ -306,14 +309,12 @@ func (a *App) restore(o *Outgoing, m syncer.Month) {
 	}
 }
 
-func kindOf(e rules.Entry) rules.Kind {
-	switch e.(type) {
-	case rules.Income:
-		return rules.KindIncome
-	case rules.Transfer:
-		return rules.KindTransfer
+func queuedEntry(id string, version int, content rules.Entry, s rules.Settings) (*Entry, error) {
+	kind, err := syncer.KindOf(content)
+	if err != nil {
+		return nil, err
 	}
-	return rules.KindExpense
+	return entryOf(rules.StoredTransaction{TransactionRow: rules.TransactionRow{ID: id, Kind: string(kind)}, Version: version}, content, s)
 }
 
 func (a *App) month() (syncer.Month, map[string]bool) {
