@@ -41,6 +41,8 @@ func (e *networkError) neverSent() bool {
 	return errors.As(e.err, &op) && op.Op == "dial"
 }
 
+func IsTemporary(err error) bool { return isTemporary(err) }
+
 func isTemporary(err error) bool {
 	var network *networkError
 	var status *StatusError

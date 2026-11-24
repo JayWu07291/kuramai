@@ -13,9 +13,10 @@ import (
 const preferencesFile = "preferences.json"
 
 type Preferences struct {
-	HideBalance bool    `json:"hideBalance"`
-	LastExpense LastUse `json:"lastExpense"`
-	LastIncome  LastUse `json:"lastIncome"`
+	HideBalance  bool    `json:"hideBalance"`
+	LastExpense  LastUse `json:"lastExpense"`
+	LastIncome   LastUse `json:"lastIncome"`
+	ReloginMonth string  `json:"reloginMonth,omitempty"`
 }
 
 type LastUse struct {
