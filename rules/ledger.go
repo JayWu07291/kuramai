@@ -184,7 +184,7 @@ func (p FxPool) CostOf(orig int64) int64 {
 	return mulDivSigned(orig, p.Cost, p.Balance)
 }
 
-func (p FxPool) Rate() (int64, bool) {
+func (p FxPool) Rate() (float64, bool) {
 	if p.Balance <= 0 {
 		return 0, false
 	}
@@ -248,7 +248,7 @@ type missing struct {
 	unavailable          []RateDay
 }
 
-func (m *missing) required(rates Rates, d RateDay) *int64 {
+func (m *missing) required(rates Rates, d RateDay) *float64 {
 	if rate := rates.lookup(d); rate != nil {
 		return rate
 	}

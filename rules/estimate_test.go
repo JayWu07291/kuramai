@@ -18,18 +18,18 @@ func payByCard(id, date, currency string, orig int64) rules.Change {
 }
 
 func TestEstimatedExpenseIsTheOriginalAmountTimesTheMarketRate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-01-03", 21_340_000), payByCard("pay", "2027-01-03", "JPY", 180*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-01-03", 0.2134), payByCard("pay", "2027-01-03", "JPY", 180*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 38_412, orig: 180 * yen, rate: 21_340_000, estimate: true},
-		{account: "esun", amount: -38_412, orig: -180 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 38_412, orig: 180 * yen, rate: 0.2134, estimate: true},
+		{account: "esun", amount: -38_412, orig: -180 * yen, rate: 0.2134, estimate: true},
 	})
 }
 
 func TestEstimateRoundsBothSidesOfAHalfTheSameWay(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), market{"USD": {"2027-01-04": 3_250_000_000}}, payByCard("pay", "2027-01-04", "USD", 5))
+	_, l := fxSend(t, fxLedger(t), market{"USD": {"2027-01-04": 32.5}}, payByCard("pay", "2027-01-04", "USD", 5))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 163, orig: 5, rate: 3_260_000_000, estimate: true},
-		{account: "esun", amount: -163, orig: -5, rate: 3_260_000_000, estimate: true},
+		{subcategory: "lunch", amount: 163, orig: 5, rate: 32.6, estimate: true},
+		{account: "esun", amount: -163, orig: -5, rate: 32.6, estimate: true},
 	})
 }
 
@@ -49,21 +49,21 @@ func TestEstimateWithoutARateIsPending(t *testing.T) {
 
 func TestForeignIncomeIntoATwdBankIsAnEstimate(t *testing.T) {
 	refund := rules.Income{Date: "2027-03-01", Item: "退稅", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500 * yen, Currency: "JPY"}
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-03-01", 21_340_000), rules.NewTransaction{TxID: "refund", Entry: refund})
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-03-01", 0.2134), rules.NewTransaction{TxID: "refund", Entry: refund})
 	assertFxPostings(t, l, "refund", []fxPosting{
-		{account: "esun", amount: 106_700, orig: 500 * yen, rate: 21_340_000, estimate: true},
-		{subcategory: "salary", amount: -106_700, orig: -500 * yen, rate: 21_340_000, estimate: true},
+		{account: "esun", amount: 106_700, orig: 500 * yen, rate: 0.2134, estimate: true},
+		{subcategory: "salary", amount: -106_700, orig: -500 * yen, rate: 0.2134, estimate: true},
 	})
 }
 
 func cardLunchAt(t *testing.T) rules.Ledger {
 	t.Helper()
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-12-01", 21_340_000), payByCard("pay", "2027-12-01", "JPY", 180*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-12-01", 0.2134), payByCard("pay", "2027-12-01", "JPY", 180*yen))
 	return l
 }
 
 func TestEditingAnEstimateRecomputesItAtTheMarketRate(t *testing.T) {
-	commit, l := fxSend(t, cardLunchAt(t), jpyOn("2027-12-01", 21_340_000),
+	commit, l := fxSend(t, cardLunchAt(t), jpyOn("2027-12-01", 0.2134),
 		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-12-01", "JPY", 1000*yen), SeenVersion: 1})
 	if got := homeOf(t, l, "pay"); got != 213_400 {
 		t.Errorf("台幣金額是 %d，要 213400", got)
@@ -82,10 +82,10 @@ func TestEditingAnEstimateBackToTwdIsNoLongerAnEstimate(t *testing.T) {
 func TestFillingAPendingEstimateUsesTheMarketRateOfTheTransactionDate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-07-01", "JPY", 180*yen))
 	pending, _ := l.Transaction("pay")
-	commit, l := fxSend(t, l, jpyOn("2027-07-01", 21_340_000), rules.FillEstimate{TxID: "pay"})
+	commit, l := fxSend(t, l, jpyOn("2027-07-01", 0.2134), rules.FillEstimate{TxID: "pay"})
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 38_412, orig: 180 * yen, rate: 21_340_000, estimate: true},
-		{account: "esun", amount: -38_412, orig: -180 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 38_412, orig: 180 * yen, rate: 0.2134, estimate: true},
+		{account: "esun", amount: -38_412, orig: -180 * yen, rate: 0.2134, estimate: true},
 	})
 	if len(commit.Targets) != 0 {
 		t.Errorf("targets 是 %+v，補算的交易不是目標交易", commit.Targets)
@@ -111,10 +111,10 @@ func TestFillingAPendingForeignIncomeAddsItToThePool(t *testing.T) {
 	if got := homeOf(t, l, "later"); got != 290*twd {
 		t.Fatalf("補算前 8/1 的付款是 %d，要 290000：待補算的外幣收入不進池", got)
 	}
-	commit, l := fxSend(t, l, jpyOn("2027-07-02", 21_340_000), rules.FillEstimate{TxID: "pending"})
+	commit, l := fxSend(t, l, jpyOn("2027-07-02", 0.2134), rules.FillEstimate{TxID: "pending"})
 	assertFxPostings(t, l, "pending", []fxPosting{
-		{account: "cash-jpy", amount: 2134 * twd, orig: 10000 * yen, rate: 21_340_000},
-		{subcategory: "salary", amount: -2134 * twd, orig: -10000 * yen, rate: 21_340_000},
+		{account: "cash-jpy", amount: 2134 * twd, orig: 10000 * yen, rate: 0.2134},
+		{subcategory: "salary", amount: -2134 * twd, orig: -10000 * yen, rate: 0.2134},
 	})
 	if got := homeOf(t, l, "later"); got != 277_233 {
 		t.Errorf("8/1 的付款是 %d，要 277233", got)
@@ -135,12 +135,12 @@ func TestFillingAPendingForeignIncomeAddsItToThePool(t *testing.T) {
 func TestFillingWithoutTheRateOfTheTransactionDateIsMissingARequiredRate(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-07-01", "JPY", 180*yen))
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.FillEstimate{TxID: "pay"}}, Now: fxNow, Actor: "iphone",
-		Rates: rules.Rates{Market: jpyOn("2027-07-02", 21_340_000)}})
+		Rates: rules.Rates{Market: jpyOn("2027-07-02", 0.2134)}})
 	assertMissing(t, err, rules.MissingItem{Kind: rules.MissingMarketRate, ID: "JPY", Date: "2027-07-01", Required: true})
 }
 
 func TestFillingATransactionThatIsNotPendingSendsNothing(t *testing.T) {
-	commit, _ := fxSend(t, cardLunchAt(t), jpyOn("2027-12-01", 22_000_000), rules.FillEstimate{TxID: "pay"})
+	commit, _ := fxSend(t, cardLunchAt(t), jpyOn("2027-12-01", 0.22), rules.FillEstimate{TxID: "pay"})
 	if n := len(commit.Rows.Transactions) + len(commit.Rows.Postings) + len(commit.Rows.AuditLog); n != 0 {
 		t.Errorf("送出了 %+v，要沒有內容", commit.Rows)
 	}
@@ -158,9 +158,9 @@ func TestFillingATransactionThatIsAlsoEditedIsADuplicate(t *testing.T) {
 }
 
 func TestFillingKeepsTheRateOfAnEarlierEstimate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-01", 21_000_000), payLunch("earlier", "2027-06-01", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-01", 0.21), payLunch("earlier", "2027-06-01", 1000*yen))
 	_, l = fxSend(t, l, nil, payLunch("pending", "2027-07-01", 1000*yen))
-	commit, l := fxSend(t, l, jpyOn("2027-07-01", 21_340_000), rules.FillEstimate{TxID: "pending"})
+	commit, l := fxSend(t, l, jpyOn("2027-07-01", 0.2134), rules.FillEstimate{TxID: "pending"})
 	for _, p := range commit.Rows.Postings {
 		if p.TxID == "earlier" {
 			t.Errorf("6/1 的估算成為連帶交易：%+v，要沿用 0.21", p)
@@ -176,7 +176,7 @@ func TestEditingAnEstimateWithoutTheRateKeepsTheStoredRate(t *testing.T) {
 	e.Note = "一蘭"
 	_, l := fxSend(t, cardLunchAt(t), nil, rules.EditTransaction{TxID: "pay", Entry: e, SeenVersion: 1})
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 38_412, orig: 180 * yen, rate: 21_340_000, estimate: true},
-		{account: "esun", amount: -38_412, orig: -180 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 38_412, orig: 180 * yen, rate: 0.2134, estimate: true},
+		{account: "esun", amount: -38_412, orig: -180 * yen, rate: 0.2134, estimate: true},
 	})
 }

@@ -16,7 +16,7 @@ func encodeInput(e Entry) json.RawMessage {
 	return append(out, body[1:]...)
 }
 
-func withMarketRate(input json.RawMessage, rate *int64) json.RawMessage {
+func withMarketRate(input json.RawMessage, rate *float64) json.RawMessage {
 	r, _ := json.Marshal(rate)
 	out := append([]byte{}, input[:len(input)-1]...)
 	out = append(out, `,"marketRate":`...)
@@ -24,9 +24,9 @@ func withMarketRate(input json.RawMessage, rate *int64) json.RawMessage {
 	return append(out, '}')
 }
 
-func marketRateOf(t StoredTransaction) *int64 {
+func marketRateOf(t StoredTransaction) *float64 {
 	var v struct {
-		MarketRate *int64 `json:"marketRate"`
+		MarketRate *float64 `json:"marketRate"`
 	}
 	if json.Unmarshal(t.Input, &v) != nil {
 		return nil

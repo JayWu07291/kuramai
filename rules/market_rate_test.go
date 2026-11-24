@@ -8,8 +8,8 @@ import (
 )
 
 func TestEditingTheNoteKeepsTheMarketRateOfTheInput(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("first", "2027-05-01", "JPY", 1000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-05-01", 22_000_000), payByCard("second", "2027-05-01", "JPY", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21), payByCard("first", "2027-05-01", "JPY", 1000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-05-01", 0.22), payByCard("second", "2027-05-01", "JPY", 1000*yen))
 	e := cardLunch("2027-05-01", "JPY", 1000*yen)
 	e.Note = "補備註"
 	commit, l := fxSend(t, l, nil, rules.EditTransaction{TxID: "second", Entry: e, SeenVersion: 1})
@@ -20,17 +20,17 @@ func TestEditingTheNoteKeepsTheMarketRateOfTheInput(t *testing.T) {
 }
 
 func TestEstimatePostingFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_340_000), payByCard("pay", "2027-05-01", "JPY", 1800*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.2134), payByCard("pay", "2027-05-01", "JPY", 1800*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 384_120, orig: 1800 * yen, rate: 21_340_000, estimate: true},
-		{account: "esun", amount: -384_120, orig: -1800 * yen, rate: 21_340_000, estimate: true},
+		{subcategory: "lunch", amount: 384_120, orig: 1800 * yen, rate: 0.2134, estimate: true},
+		{account: "esun", amount: -384_120, orig: -1800 * yen, rate: 0.2134, estimate: true},
 	})
 }
 
-func inputRate(t *testing.T, row rules.TransactionRow) *int64 {
+func inputRate(t *testing.T, row rules.TransactionRow) *float64 {
 	t.Helper()
 	var v struct {
-		MarketRate *int64 `json:"marketRate"`
+		MarketRate *float64 `json:"marketRate"`
 	}
 	if err := json.Unmarshal(row.Input, &v); err != nil {
 		t.Fatal(err)
@@ -38,52 +38,52 @@ func inputRate(t *testing.T, row rules.TransactionRow) *int64 {
 	return v.MarketRate
 }
 
-func assertInputRate(t *testing.T, l rules.Ledger, txID string, want int64) {
+func assertInputRate(t *testing.T, l rules.Ledger, txID string, want float64) {
 	t.Helper()
 	tx, _ := l.Transaction(txID)
 	got := inputRate(t, tx.TransactionRow)
 	switch {
 	case want == 0 && got != nil:
-		t.Errorf("%s 的市場匯率是 %d，要 null", txID, *got)
+		t.Errorf("%s 的市場匯率是 %v，要 null", txID, *got)
 	case want != 0 && (got == nil || *got != want):
-		t.Errorf("%s 的市場匯率是 %v，要 %d", txID, got, want)
+		t.Errorf("%s 的市場匯率是 %v，要 %v", txID, got, want)
 	}
 }
 
 func TestFxCostPaymentStoresTheMarketRateTheCallerBrought(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-05-01", 14500*twd, 50000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-05-02", 21_000_000), payLunch("pay", "2027-05-02", 1000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-05-02", 0.21), payLunch("pay", "2027-05-02", 1000*yen))
 	if got := homeOf(t, l, "pay"); got != 290*twd {
 		t.Errorf("台幣金額是 %d，要依換匯成本 290000", got)
 	}
-	assertInputRate(t, l, "pay", 21_000_000)
+	assertInputRate(t, l, "pay", 0.21)
 }
 
 func TestChangingTheDateReplacesTheMarketRate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-05-02", 22_000_000),
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-05-02", 0.22),
 		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-02", "JPY", 1000*yen), SeenVersion: 1})
 	if got := homeOf(t, l, "pay"); got != 220*twd {
 		t.Errorf("台幣金額是 %d，要 220000", got)
 	}
-	assertInputRate(t, l, "pay", 22_000_000)
+	assertInputRate(t, l, "pay", 0.22)
 }
 
 func TestChangingTheAmountKeepsTheMarketRate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-05-01", 25_000_000),
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-05-01", 0.25),
 		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-01", "JPY", 2000*yen), SeenVersion: 1})
 	if got := homeOf(t, l, "pay"); got != 420*twd {
 		t.Errorf("台幣金額是 %d，要依 0.21 算成 420000", got)
 	}
-	assertInputRate(t, l, "pay", 21_000_000)
+	assertInputRate(t, l, "pay", 0.21)
 }
 
 func TestANewerRateDoesNotChangeATransactionThatHasARate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
 	e := cardLunch("2027-05-01", "JPY", 1000*yen)
 	e.Note = "一蘭"
-	commit, l := fxSend(t, l, jpyOn("2027-05-01", 25_000_000), rules.EditTransaction{TxID: "pay", Entry: e, SeenVersion: 1})
+	commit, l := fxSend(t, l, jpyOn("2027-05-01", 0.25), rules.EditTransaction{TxID: "pay", Entry: e, SeenVersion: 1})
 	if got := homeOf(t, l, "pay"); got != 210*twd {
 		t.Errorf("台幣金額是 %d，要 210000", got)
 	}
@@ -98,7 +98,7 @@ func earlierExchangeThenPayment(t *testing.T) rules.Ledger {
 		exchangeInto("ex", "2027-05-01", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-05-03", 1000*yen),
 	)
-	assertInputRate(t, l, "pay", 0)
+	assertInputRate(t, l, "pay", 0.0)
 	return l
 }
 
@@ -109,7 +109,7 @@ func TestDeletingAnExchangeListsTheCascadesMissingRateAsRequired(t *testing.T) {
 }
 
 func TestTheRateSuppliedForACascadeIsWrittenIntoItsInput(t *testing.T) {
-	commit, l := fxSend(t, earlierExchangeThenPayment(t), jpyOn("2027-05-03", 21_340_000), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
+	commit, l := fxSend(t, earlierExchangeThenPayment(t), jpyOn("2027-05-03", 0.2134), rules.DeleteTransaction{TxID: "ex", SeenVersion: 1})
 	var row *rules.TransactionRow
 	for i := range commit.Rows.Transactions {
 		if commit.Rows.Transactions[i].ID == "pay" {
@@ -119,7 +119,7 @@ func TestTheRateSuppliedForACascadeIsWrittenIntoItsInput(t *testing.T) {
 	if row == nil {
 		t.Fatal("送出沒有連帶交易 pay 的交易列")
 	}
-	if got := inputRate(t, *row); got == nil || *got != 21_340_000 {
+	if got := inputRate(t, *row); got == nil || *got != 0.2134 {
 		t.Errorf("連帶交易的輸入裡的市場匯率是 %v，要 21340000", got)
 	}
 	if got := homeOf(t, l, "pay"); got != 213_400 {
@@ -150,7 +150,7 @@ func TestAnOptionalRateReportedUnavailableLeavesOnlyTheTransactionsNeedingItPend
 		if tx, _ := l.Transaction(id); tx.PendingFill != want {
 			t.Errorf("%s 的待補算是 %v，要 %v", id, tx.PendingFill, want)
 		}
-		assertInputRate(t, l, id, 0)
+		assertInputRate(t, l, id, 0.0)
 	}
 }
 
@@ -166,8 +166,8 @@ func TestANewTransactionsOptionalRateIsListedWithTheCurrencyAndTheAccount(t *tes
 }
 
 func TestReplayUsesTheMarketRateOfEachInput(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("first", "2027-05-01", "JPY", 1000*yen))
-	_, l = fxSend(t, l, jpyOn("2027-05-01", 22_000_000), payByCard("second", "2027-05-01", "JPY", 1000*yen))
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21), payByCard("first", "2027-05-01", "JPY", 1000*yen))
+	_, l = fxSend(t, l, jpyOn("2027-05-01", 0.22), payByCard("second", "2027-05-01", "JPY", 1000*yen))
 	r, err := rules.Replay(l.Version(), l.Settings(), l.Transactions())
 	if err != nil {
 		t.Fatal(err)
@@ -180,13 +180,13 @@ func TestReplayUsesTheMarketRateOfEachInput(t *testing.T) {
 }
 
 func TestChangingTheCurrencyReplacesTheMarketRate(t *testing.T) {
-	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 21_000_000), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
-	_, l = fxSend(t, l, market{"USD": {"2027-05-01": 3_250_000_000}},
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21), payByCard("pay", "2027-05-01", "JPY", 1000*yen))
+	_, l = fxSend(t, l, market{"USD": {"2027-05-01": 32.5}},
 		rules.EditTransaction{TxID: "pay", Entry: cardLunch("2027-05-01", "USD", 10*usd), SeenVersion: 1})
 	if got := homeOf(t, l, "pay"); got != 325*twd {
 		t.Errorf("台幣金額是 %d，要 10 × 32.5 = 325000", got)
 	}
-	assertInputRate(t, l, "pay", 3_250_000_000)
+	assertInputRate(t, l, "pay", 32.5)
 }
 
 func TestAFillWhoseRateIsReportedUnavailableFails(t *testing.T) {
@@ -202,4 +202,16 @@ func TestAnEditThatMakesATransactionShortListsItsMissingRateAsRequired(t *testin
 		rules.EditTransaction{TxID: "pay", Entry: fxLunch("2027-05-03", jpyCash.ID, 60000*yen), SeenVersion: 1},
 	}})
 	assertMissing(t, err, rules.MissingItem{Kind: rules.MissingMarketRate, ID: "JPY", Date: "2027-05-03", Required: true})
+}
+
+func TestReplayingAtTheStoredFloatRateGivesTheFirstResult(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21567), payByCard("pay", "2027-05-01", "JPY", 49000*yen))
+	first := homeOf(t, l, "pay")
+	e := cardLunch("2027-05-01", "JPY", 49000*yen)
+	e.Note = "一蘭"
+	_, l = fxSend(t, l, nil, rules.EditTransaction{TxID: "pay", Entry: e, SeenVersion: 1})
+	if got := homeOf(t, l, "pay"); first != 10_567_830 || got != first {
+		t.Errorf("改寫後的台幣金額是 %d，第 1 次是 %d", got, first)
+	}
+	assertInputRate(t, l, "pay", 0.21567)
 }
