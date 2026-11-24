@@ -27,10 +27,10 @@ func TestEstimatePostingFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T)
 	})
 }
 
-func inputRate(t *testing.T, row rules.TransactionRow) *float64 {
+func inputRate(t *testing.T, row rules.TransactionRow) *rules.Rate {
 	t.Helper()
 	var v struct {
-		MarketRate *float64 `json:"marketRate"`
+		MarketRate *rules.Rate `json:"marketRate"`
 	}
 	if err := json.Unmarshal(row.Input, &v); err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func inputRate(t *testing.T, row rules.TransactionRow) *float64 {
 	return v.MarketRate
 }
 
-func assertInputRate(t *testing.T, l rules.Ledger, txID string, want float64) {
+func assertInputRate(t *testing.T, l rules.Ledger, txID string, want rules.Rate) {
 	t.Helper()
 	tx, _ := l.Transaction(txID)
 	got := inputRate(t, tx.TransactionRow)

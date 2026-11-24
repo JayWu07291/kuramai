@@ -98,7 +98,7 @@ type built struct {
 	postings           []PostingRow
 	snapshot           snapshot
 	input              json.RawMessage
-	rate               *float64
+	rate               *Rate
 	needsRate, pending bool
 }
 
@@ -147,7 +147,7 @@ func build(e Entry, u usable) (built, error) {
 
 type rateUse struct{ needed bool }
 
-func (u usable) market() (float64, bool) {
+func (u usable) market() (Rate, bool) {
 	if u.use != nil {
 		u.use.needed = true
 	}
@@ -187,7 +187,7 @@ func checkCommon(date string, amount int64) error {
 type usable struct {
 	Settings
 	kept     map[string]bool
-	rate     *float64
+	rate     *Rate
 	use      *rateUse
 	state    *walkState
 	openings func(accountID string) (string, bool)

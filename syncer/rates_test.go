@@ -12,7 +12,7 @@ import (
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
-func marketRate(t *testing.T, f *fakeAPI, date string) (float64, error) {
+func marketRate(t *testing.T, f *fakeAPI, date string) (rules.Rate, error) {
 	t.Helper()
 	return newSync(t, f, t.TempDir()).MarketRate(t.Context(), "JPY", date)
 }
@@ -89,7 +89,7 @@ func foreignExpense(date string) rules.Expense {
 	}
 }
 
-func sentRow(t *testing.T, f *fakeAPI) (row rules.TransactionRow, rate *float64) {
+func sentRow(t *testing.T, f *fakeAPI) (row rules.TransactionRow, rate *rules.Rate) {
 	t.Helper()
 	c := onlyCommit(t, f)
 	if len(c.Rows.Transactions) != 1 {
@@ -97,7 +97,7 @@ func sentRow(t *testing.T, f *fakeAPI) (row rules.TransactionRow, rate *float64)
 	}
 	row = c.Rows.Transactions[0]
 	var input struct {
-		MarketRate *float64 `json:"marketRate"`
+		MarketRate *rules.Rate `json:"marketRate"`
 	}
 	if err := json.Unmarshal(row.Input, &input); err != nil {
 		t.Fatal(err)

@@ -27,7 +27,7 @@ func stored(t *testing.T, e rules.Entry, currencies ...string) rules.StoredTrans
 	}
 	commit, err := l.Assemble(rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: "tx", Entry: e, CreatedAt: noon()}}, Now: noon(),
-		Rates: rules.Rates{Market: map[string]map[string]float64{"JPY": {"2026-11-11": 0.21}}},
+		Rates: rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": {"2026-11-11": 0.21}}},
 	})
 	if err != nil {
 		t.Fatal(err)

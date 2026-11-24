@@ -15,9 +15,9 @@ const (
 
 var fxNow = time.Date(2027, 12, 1, 9, 0, 0, 0, time.UTC)
 
-type market = map[string]map[string]float64
+type market = map[string]map[string]rules.Rate
 
-func jpyOn(date string, rate float64) market {
+func jpyOn(date string, rate rules.Rate) market {
 	return market{"JPY": {date: rate}}
 }
 
@@ -62,7 +62,7 @@ func payLunch(id, date string, orig int64) rules.Change {
 type fxPosting struct {
 	account, subcategory string
 	amount, orig         int64
-	rate                 float64
+	rate                 rules.Rate
 	estimate             bool
 }
 

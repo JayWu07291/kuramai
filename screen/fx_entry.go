@@ -12,7 +12,7 @@ var currencyNames = map[string]string{
 }
 
 type rateResult struct {
-	rate   float64
+	rate   rules.Rate
 	failed bool
 }
 
@@ -246,7 +246,7 @@ func (e *Entry) ExchangeRate() string {
 	if code == rules.HomeCurrency {
 		foreign, home, code = to, from, e.Second.Currency
 	}
-	rate := float64(home) / float64(foreign)
+	rate := rules.Rate(float64(home) / float64(foreign))
 	return "1 " + code + " = " + formatRate(rate) + " " + rules.HomeCurrency
 }
 
@@ -276,7 +276,7 @@ func (a *App) entryFx() {
 	a.Entry.fx.pools, a.Entry.fx.online = a.accountsBase.FxPools, a.online
 }
 
-func (a *App) EntryRateRead(currency, date string, rate float64, err error) {
+func (a *App) EntryRateRead(currency, date string, rate rules.Rate, err error) {
 	if a.Entry == nil {
 		return
 	}
