@@ -27,10 +27,10 @@ func TestAPreviewPutsTheTransactionInItsMonthBeforeItIsSent(t *testing.T) {
 	s := newSync(t, f, t.TempDir())
 	before := readMonth(t, s, november)
 	m := previewOf(t, s, bankExpense()).Month(before, november)
-	if len(m.Transactions) != 2 || summaryOf(m, "lunch") != 430 {
+	if len(m.Transactions) != 2 || summaryOf(m, "lunch") != 430_000 {
 		t.Errorf("預覽的 11 月 %+v", m)
 	}
-	if len(before.Transactions) != 1 || summaryOf(before, "lunch") != 180 {
+	if len(before.Transactions) != 1 || summaryOf(before, "lunch") != 180_000 {
 		t.Errorf("預覽改了原本的內容 %+v", before)
 	}
 	if n := len(f.takeCommits()); n != 0 {
@@ -46,7 +46,7 @@ func TestAPreviewOfACashTransactionReadsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.takePaths()
-	if _, err := syncer.NewPreview(settings, submission(t, cashExpense("2026-11-10", 30))); err != nil {
+	if _, err := syncer.NewPreview(settings, submission(t, cashExpense("2026-11-10", 30_000))); err != nil {
 		t.Fatal(err)
 	}
 	if paths := f.takePaths(); len(paths) != 0 {
@@ -61,7 +61,7 @@ func TestAPreviewLeavesAMonthThatAlreadyHasTheTransaction(t *testing.T) {
 	p := previewOf(t, s, bankExpense())
 	send(t, s, bankExpense())
 	m := p.Month(cachedMonth(t, s, november), november)
-	if len(m.Transactions) != 2 || summaryOf(m, "lunch") != 430 {
+	if len(m.Transactions) != 2 || summaryOf(m, "lunch") != 430_000 {
 		t.Errorf("算了 2 次：%+v", m)
 	}
 }
@@ -72,7 +72,7 @@ func TestAPreviewLeavesAnotherMonth(t *testing.T) {
 	october := bankExpense()
 	october.Date = "2026-10-31"
 	m := previewOf(t, s, october).Month(readMonth(t, s, november), november)
-	if len(m.Transactions) != 1 || summaryOf(m, "lunch") != 180 {
+	if len(m.Transactions) != 1 || summaryOf(m, "lunch") != 180_000 {
 		t.Errorf("11 月變成 %+v", m)
 	}
 }
@@ -86,7 +86,7 @@ func TestAPreviewMovesTheBalances(t *testing.T) {
 		i := slices.IndexFunc(a.Balances, func(b syncer.AccountBalance) bool { return b.PaymentAccountID == "esun" })
 		return a.Balances[i].Amount
 	}
-	if balance(after) != -14750 || balance(before) != -14500 {
+	if balance(after) != -14_750_000 || balance(before) != -14_500_000 {
 		t.Errorf("玉山的餘額 %d，原本的內容 %d", balance(after), balance(before))
 	}
 }

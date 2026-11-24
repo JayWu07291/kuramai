@@ -85,7 +85,7 @@ func TestAResponseWithoutTWDIsAnError(t *testing.T) {
 func foreignExpense(date string) rules.Expense {
 	return rules.Expense{
 		Date: date, SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard,
-		Amount: 180000, Currency: "JPY",
+		Amount: 1_800_000, Currency: "JPY",
 	}
 }
 
