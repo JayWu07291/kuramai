@@ -17,6 +17,7 @@ const (
 	CodeInvalidPaymentAccount     ErrorCode = "INVALID_PAYMENT_ACCOUNT"
 	CodeInvalidSubcategory        ErrorCode = "INVALID_SUBCATEGORY"
 	CodeInvalidAmount             ErrorCode = "INVALID_AMOUNT"
+	CodeNegativeForeignAmount     ErrorCode = "NEGATIVE_FOREIGN_AMOUNT"
 	CodeInvalidDate               ErrorCode = "INVALID_DATE"
 	CodeKindChanged               ErrorCode = "KIND_CHANGED"
 	CodeArchiveInstead            ErrorCode = "ARCHIVE_INSTEAD"

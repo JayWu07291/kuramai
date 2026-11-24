@@ -100,3 +100,27 @@ describe("GET /api/monthly-summary", () => {
     }
   });
 });
+
+describe("退款抵掉同一個子類別的月支出", () => {
+  it("同月的退款比支出大：子類別的格是負數，帳戶的格是正數", async () => {
+    await ok(postJson("/commit", commitRequest));
+    const REFUND = "5b2e8d14-7c3a-4f9e-b6d1-0a4c9e2f7b38";
+    const rows = commitRequest.rows;
+    await ok(
+      postJson("/commit", {
+        commitId: crypto.randomUUID(),
+        ledgerVersion: 8,
+        targets: [{ txId: REFUND, version: null }],
+        rows: {
+          transactions: [{ ...lunch, id: REFUND, item: "午餐退款", input: { ...lunch.input, item: "午餐退款", amount: -500_000 } }],
+          postings: rows.postings.map((p) => ({ ...p, tx_id: REFUND, amount: p.amount > 0 ? -500_000 : 500_000 })),
+          audit_log: rows.audit_log.map((a) => ({ ...a, tx_id: REFUND })),
+        },
+      }),
+    );
+    await expectSummaryIsSumOfPostings("2026-11");
+    const november = await summaryOf("2026-11");
+    expect(november.find((c) => c.subcategory_id === "lunch")?.amount).toBeLessThan(0);
+    expect(november.find((c) => c.payment_account_id === "cash")?.amount).toBeGreaterThan(0);
+  });
+});

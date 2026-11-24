@@ -355,6 +355,9 @@ func (e *Entry) title() string {
 
 func (e *Entry) submit(now time.Time) (syncer.Submission, syncer.Preview, error) {
 	settled := e.Amount.Settle()
+	if untyped := e.Amount.Expr == "" && e.Amount.Last == nil; untyped {
+		settled = rules.Settled{Amount: 0, HasAmount: true}
+	}
 	switch {
 	case settled.Problem != "":
 		return syncer.Submission{}, syncer.Preview{}, errors.New(settled.Problem)

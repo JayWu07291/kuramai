@@ -140,7 +140,7 @@ func (e *Entry) SecondAmount() string {
 
 func (e *Entry) firstAmount() (int64, bool) {
 	settled := e.Amount.Settle()
-	return settled.Amount, settled.HasAmount && settled.Problem == "" && settled.Amount > 0
+	return settled.Amount, settled.HasAmount && settled.Problem == "" && settled.Amount != 0
 }
 
 type conversion int
@@ -171,7 +171,7 @@ func (e *Entry) Converted() string {
 	amount, ok := e.firstAmount()
 	c := e.conversion()
 	switch {
-	case !ok || c == noConversion:
+	case !ok || c == noConversion || amount < 0 && c != byEstimate:
 		return ""
 	case !e.fx.online:
 		return calculatedLater
@@ -239,7 +239,7 @@ func (e *Entry) ExchangeRate() string {
 	allowed, ok := e.allowed()
 	from, hasFrom := e.firstAmount()
 	to := e.secondAmount()
-	if !ok || allowed.Mode != rules.ModeExchange || !hasFrom || to <= 0 {
+	if !ok || allowed.Mode != rules.ModeExchange || !hasFrom || from < 0 || to <= 0 {
 		return ""
 	}
 	foreign, home, code := from, to, e.Amount.Currency

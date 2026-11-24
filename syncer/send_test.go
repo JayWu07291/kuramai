@@ -310,10 +310,10 @@ func TestASubmissionTheWorkerRecordedEarlierCountsAsSent(t *testing.T) {
 func TestAnInputErrorIsReturnedWithoutSending(t *testing.T) {
 	f := newFakeAPI(t)
 	e := bankExpense()
-	e.Amount = 0
+	e.Date = "2026-02-30"
 	_, err := newSync(t, f, t.TempDir()).Send(t.Context(), submission(t, e))
 	var input *rules.InputError
-	if !errors.As(err, &input) || input.Code != rules.CodeInvalidAmount {
+	if !errors.As(err, &input) || input.Code != rules.CodeInvalidDate {
 		t.Errorf("錯誤 %v", err)
 	}
 	if n := len(f.takeCommits()); n != 0 {

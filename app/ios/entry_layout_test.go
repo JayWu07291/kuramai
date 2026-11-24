@@ -227,6 +227,8 @@ func TestManySubcategoriesLeaveTheKindsAndSaveInReach(t *testing.T) {
 		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
 	}
 	a.state.EntrySettingsRead(s, nil)
+	a.state.Entry.Press("8")
+	a.state.Entry.Press(rules.KeyPlus)
 	tt.Frame()
 	click(t, tt, "儲存")
 	if a.state.Entry.Error == "" {

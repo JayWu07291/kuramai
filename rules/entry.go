@@ -18,6 +18,10 @@ const (
 	KindOpeningBalance Kind = "opening_balance"
 )
 
+var multipliers = map[Kind]int64{KindExpense: -1, KindIncome: 1, KindTransfer: 1}
+
+func Signed(kind Kind, amount int64) int64 { return multipliers[kind] * amount }
+
 type PaymentAccount struct {
 	ID        string
 	Name      string
@@ -174,12 +178,9 @@ func buildEntry(e Entry, u usable) (built, error) {
 	}
 }
 
-func checkCommon(date string, amount int64) error {
+func checkDate(date string) error {
 	if _, err := time.Parse(time.DateOnly, date); err != nil {
 		return inputError(CodeInvalidDate, "交易日必須是 YYYY-MM-DD 格式的日期")
-	}
-	if amount <= 0 {
-		return inputError(CodeInvalidAmount, "金額必須大於 0")
 	}
 	return nil
 }
@@ -260,7 +261,7 @@ func (c categorized) itemOf(item string) string {
 }
 
 func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accountID, merchantID string, method PaymentMethod, currency string, h usable) (categorized, error) {
-	if err := checkCommon(date, amount); err != nil {
+	if err := checkDate(date); err != nil {
 		return categorized{}, err
 	}
 	subcategory, err := h.checkSubcategory(kind, subcategoryID)
@@ -278,7 +279,14 @@ func checkCategorized(kind Kind, date string, amount int64, subcategoryID, accou
 	if err != nil {
 		return categorized{}, err
 	}
+	if rule.Mode == ModeFxCost && amount < 0 {
+		return categorized{}, negativeForeign(fmt.Sprintf("外幣帳戶「%s」上的金額", account.Name))
+	}
 	return categorized{account, subcategory, rule.Mode}, nil
+}
+
+func negativeForeign(what string) *InputError {
+	return inputError(CodeNegativeForeignAmount, what+"不能是負數，因為換匯成本沒有負數的算法")
 }
 
 func atFxCost(currency string, postings []PostingRow) []PostingRow {
@@ -309,7 +317,7 @@ func buildExpense(e Expense, h usable) (built, error) {
 		return built{}, err
 	}
 	paid := c.mode == ModePaid
-	if paid && e.HomeAmount <= 0 {
+	if paid && e.HomeAmount == 0 {
 		return built{}, inputError(CodeInvalidHomeAmount, "用電子支付付外幣時要帶 App 顯示的實際台幣金額")
 	}
 	if !paid && e.HomeAmount != 0 {
@@ -322,8 +330,8 @@ func buildExpense(e Expense, h usable) (built, error) {
 	e.PaymentMethod = FitMethod(c.account.IsCash, e.PaymentMethod)
 	method := e.PaymentMethod
 	postings := []PostingRow{
-		{SubcategoryID: &e.SubcategoryID, Amount: e.Amount},
-		{PaymentAccountID: &e.PaymentAccountID, Amount: -e.Amount},
+		{SubcategoryID: &e.SubcategoryID, Amount: -Signed(KindExpense, e.Amount)},
+		{PaymentAccountID: &e.PaymentAccountID, Amount: Signed(KindExpense, e.Amount)},
 	}
 	switch c.mode {
 	case ModeFxCost:
@@ -333,8 +341,8 @@ func buildExpense(e Expense, h usable) (built, error) {
 		postings = atMarketRate(e.Currency, postings, h)
 	case ModePaid:
 		postings = []PostingRow{
-			{SubcategoryID: &e.SubcategoryID, Amount: e.HomeAmount, OrigCurrency: &e.Currency, OrigAmount: &e.Amount, FxRate: rateOf(e.HomeAmount, e.Amount)},
-			{PaymentAccountID: &e.PaymentAccountID, Amount: -e.HomeAmount},
+			{SubcategoryID: &e.SubcategoryID, Amount: -Signed(KindExpense, e.HomeAmount), OrigCurrency: &e.Currency, OrigAmount: &e.Amount, FxRate: rateOf(e.HomeAmount, e.Amount)},
+			{PaymentAccountID: &e.PaymentAccountID, Amount: Signed(KindExpense, e.HomeAmount)},
 		}
 	}
 	return built{
@@ -361,8 +369,8 @@ func buildIncome(e Income, h usable) (built, error) {
 	}
 	e.Item, e.Note = c.itemOf(e.Item), strings.TrimSpace(e.Note)
 	postings := []PostingRow{
-		{PaymentAccountID: &e.PaymentAccountID, Amount: e.Amount},
-		{SubcategoryID: &e.SubcategoryID, Amount: -e.Amount},
+		{PaymentAccountID: &e.PaymentAccountID, Amount: Signed(KindIncome, e.Amount)},
+		{SubcategoryID: &e.SubcategoryID, Amount: -Signed(KindIncome, e.Amount)},
 	}
 	switch c.mode {
 	case ModeFxCost:
@@ -385,7 +393,7 @@ func buildIncome(e Income, h usable) (built, error) {
 }
 
 func buildTransfer(e Transfer, h usable) (built, error) {
-	if err := checkCommon(e.Date, e.Amount); err != nil {
+	if err := checkDate(e.Date); err != nil {
 		return built{}, err
 	}
 	if e.MerchantID != "" {
@@ -406,7 +414,13 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 	if rule.Mode != ModeExchange && e.ToAmount != 0 {
 		return built{}, inputError(CodeInvalidToAmount, "幣別相同的轉帳沒有換到的金額")
 	}
-	if rule.Mode == ModeExchange && e.ToAmount <= 0 {
+	if rule.Mode == ModeMoved && e.Amount < 0 {
+		return built{}, negativeForeign(from.Currency + " 帳戶之間轉帳的金額")
+	}
+	if rule.Mode == ModeExchange && (e.Amount < 0 || e.ToAmount < 0) {
+		return built{}, negativeForeign("兌換的金額")
+	}
+	if rule.Mode == ModeExchange && e.ToAmount == 0 {
 		return built{}, inputError(CodeInvalidToAmount, fmt.Sprintf("轉出帳戶是 %s、轉入帳戶是 %s，兌換要帶換到的金額", from.Currency, to.Currency))
 	}
 	if e.TagIDs, err = h.checkTags(e.TagIDs); err != nil {
@@ -414,8 +428,8 @@ func buildTransfer(e Transfer, h usable) (built, error) {
 	}
 	e.Item, e.Note = strings.TrimSpace(e.Item), strings.TrimSpace(e.Note)
 	postings := []PostingRow{
-		{PaymentAccountID: &e.ToAccountID, Amount: e.Amount},
-		{PaymentAccountID: &e.FromAccountID, Amount: -e.Amount},
+		{PaymentAccountID: &e.ToAccountID, Amount: Signed(KindTransfer, e.Amount)},
+		{PaymentAccountID: &e.FromAccountID, Amount: -Signed(KindTransfer, e.Amount)},
 	}
 	switch {
 	case rule.Mode == ModeMoved:
