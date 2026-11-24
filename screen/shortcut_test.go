@@ -1,8 +1,6 @@
 package screen_test
 
 import (
-	"maps"
-	"net/url"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -19,10 +17,20 @@ func openShortcut(t *testing.T, raw string) *screen.Entry {
 	return a.Entry
 }
 
+type filled struct {
+	amount, item, account string
+	kind                  rules.Kind
+	method                rules.PaymentMethod
+}
+
+func filledOf(e *screen.Entry) filled {
+	return filled{e.Amount.Expr, e.Item, e.AccountID, e.Kind, e.Method}
+}
+
 func TestAShortcutFillsTheNewEntry(t *testing.T) {
 	e := openShortcut(t, "kuramai://new?amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=expense&method=epay")
-	if e.Kind != rules.KindExpense || e.Amount.Expr != "120" || e.Item != "拉麵" || e.AccountID != "esun" || e.Method != rules.MethodEPay {
-		t.Errorf("種類 %s，金額 %q，品項 %q，帳戶 %s，付款方式 %s", e.Kind, e.Amount.Expr, e.Item, e.AccountID, e.Method)
+	if got, want := filledOf(e), (filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodEPay}); got != want {
+		t.Errorf("帶入 %+v，要 %+v", got, want)
 	}
 }
 
@@ -36,36 +44,82 @@ func TestAShortcutFindsTheAccountByNameOrID(t *testing.T) {
 	}
 }
 
+func TestAShortcutAccountMatchesANameBeforeAnID(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenShortcut("kuramai://new?account=esun", today)
+	s := entrySettings()
+	s.PaymentAccounts[0].Name = "esun"
+	a.EntrySettingsRead(s, nil)
+	if got := a.Entry.AccountID; got != "cash" {
+		t.Errorf("帳戶 %s，要名稱是 esun 的 cash", got)
+	}
+}
+
 func TestAShortcutIgnoresOnlyItsInvalidParameter(t *testing.T) {
-	valid := map[string]string{"amount": "120", "item": "拉麵", "account": "esun", "kind": "income", "method": "transfer"}
-	for name, c := range map[string]struct{ key, value string }{
-		"金額不是數字":   {"amount", "12a"},
-		"金額是 0":    {"amount", "0"},
-		"金額是負數":    {"amount", "-5"},
-		"金額超過 9 位": {"amount", "1234567890"},
-		"帳戶不存在":    {"account", "不存在"},
-		"帳戶已封存":    {"account", "old"},
-		"種類是轉帳":    {"kind", "transfer"},
-		"種類不存在":    {"kind", "gift"},
-		"付款方式不存在":  {"method", "bitcoin"},
+	const others = "&item=%E6%8B%89%E9%BA%B5&account=esun&kind=income&method=transfer"
+	for name, c := range map[string]struct {
+		query string
+		want  filled
+	}{
+		"金額不是數字時不帶入金額":   {"amount=12a" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額是 0 時不帶入金額":   {"amount=0" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額是負數時不帶入金額":    {"amount=-5" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額超過 9 位時不帶入金額": {"amount=1234567890" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"找不到的帳戶用預設帳戶":    {"amount=120&item=%E6%8B%89%E9%BA%B5&account=nope&kind=income&method=transfer", filled{"120", "拉麵", "cash", rules.KindIncome, rules.MethodCash}},
+		"封存的帳戶用預設帳戶":     {"amount=120&item=%E6%8B%89%E9%BA%B5&account=old&kind=income&method=transfer", filled{"120", "拉麵", "cash", rules.KindIncome, rules.MethodCash}},
+		"轉帳種類用支出":        {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=transfer&method=transfer", filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodTransfer}},
+		"不存在的種類用支出":      {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=gift&method=transfer", filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodTransfer}},
+		"不存在的付款方式用帳戶的預設": {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=income&method=bitcoin", filled{"120", "拉麵", "esun", rules.KindIncome, rules.MethodCard}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			q := url.Values{}
-			for k, v := range valid {
-				q.Set(k, v)
-			}
-			q.Set(c.key, c.value)
-			e := openShortcut(t, "kuramai://new?"+q.Encode())
-			want := map[string]string{"amount": "120", "item": "拉麵", "account": "esun", "kind": "income", "method": "transfer"}
-			want[c.key] = map[string]string{"amount": "", "account": "cash", "kind": "expense", "method": "card"}[c.key]
-			if c.key == "account" {
-				want["method"] = "cash"
-			}
-			got := map[string]string{"amount": e.Amount.Expr, "item": e.Item, "account": e.AccountID, "kind": string(e.Kind), "method": string(e.Method)}
-			if !maps.Equal(got, want) {
-				t.Errorf("帶入 %v，要 %v", got, want)
+			if got := filledOf(openShortcut(t, "kuramai://new?"+c.query)); got != c.want {
+				t.Errorf("帶入 %+v，要 %+v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestAShortcutAmountIsNormalizedLikeThePWA(t *testing.T) {
+	for raw, want := range map[string]string{
+		"0120":        "120",
+		"12.50":       "12.5",
+		"120.0":       "120",
+		"0.4":         "0.4",
+		"1234567.89":  "1234567.89",
+		"12.":         "",
+		".5":          "",
+		"1234567.891": "",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			if got := openShortcut(t, "kuramai://new?amount="+raw).Amount.Expr; got != want {
+				t.Errorf("金額 %q，要 %q", got, want)
+			}
+		})
+	}
+}
+
+func TestAShortcutAccountMissingFromTheCacheIsFoundInTheRead(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenShortcut("kuramai://new?account=esun&method=epay", today)
+	cached := entrySettings()
+	cached.PaymentAccounts = cached.PaymentAccounts[:1]
+	a.EntrySettingsCached(cached, true)
+	a.EntrySettingsRead(entrySettings(), nil)
+	if a.Entry.AccountID != "esun" || a.Entry.Method != rules.MethodEPay {
+		t.Errorf("帳戶 %s，付款方式 %s", a.Entry.AccountID, a.Entry.Method)
+	}
+}
+
+func TestAnAccountChosenBeforeTheReadIsKeptOverTheShortcut(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenShortcut("kuramai://new?account=esun", today)
+	cached := entrySettings()
+	cached.PaymentAccounts = cached.PaymentAccounts[:1]
+	a.EntrySettingsCached(cached, true)
+	a.Entry.ChooseAccount("cash")
+	a.EntrySettingsRead(entrySettings(), nil)
+	if got := a.Entry.AccountID; got != "cash" {
+		t.Errorf("帳戶 %s，要自己選的 cash", got)
 	}
 }
 
@@ -75,7 +129,7 @@ func TestATestAppShortcutFillsTheNewEntry(t *testing.T) {
 	}
 }
 
-func TestAnOtherURLOpensNoEntry(t *testing.T) {
+func TestAURLThatIsNotANewEntryShortcutOpensNoEntry(t *testing.T) {
 	for _, raw := range []string{"kuramai://oauth/callback?code=x", "https://example.com/new?amount=1", "kuramai:new"} {
 		a := newApp(screen.Preferences{})
 		if a.OpenShortcut(raw, today) || a.Entry != nil {

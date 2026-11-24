@@ -1,7 +1,9 @@
 package screen
 
 import (
+	"cmp"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -10,9 +12,13 @@ import (
 
 var shortcutSchemes = []string{"kuramai", "kuramai-test"}
 
+var shortcutAmountPattern = regexp.MustCompile(`^(\d+)(?:\.(\d+))?$`)
+
+const shortcutAmountDigits = 9
+
 type shortcut struct {
-	account string
-	method  rules.PaymentMethod
+	accountKey string
+	method     rules.PaymentMethod
 }
 
 func (a *App) OpenShortcut(raw, today string) bool {
@@ -27,7 +33,7 @@ func (a *App) OpenShortcut(raw, today string) bool {
 	}
 	e.Amount.Expr = shortcutAmount(q.Get("amount"))
 	e.Item = strings.TrimSpace(q.Get("item"))
-	e.shortcut = &shortcut{account: q.Get("account")}
+	e.shortcut = &shortcut{accountKey: q.Get("account")}
 	if m := rules.PaymentMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {
 		e.shortcut.method = m
 	}
@@ -36,14 +42,15 @@ func (a *App) OpenShortcut(raw, today string) bool {
 }
 
 func shortcutAmount(raw string) string {
-	expr := ""
-	for _, r := range raw {
-		if r != '.' && (r < '0' || r > '9') {
-			return ""
-		}
-		expr = rules.Press(expr, rules.CalcKey(string(r)))
+	m := shortcutAmountPattern.FindStringSubmatch(raw)
+	if m == nil {
+		return ""
 	}
-	if s := rules.Settle(expr, rules.HomeCurrency); expr != raw || s.Problem != "" {
+	expr := cmp.Or(strings.TrimLeft(m[1], "0"), "0")
+	if frac := strings.TrimRight(m[2], "0"); frac != "" {
+		expr += "." + frac
+	}
+	if expr == "0" || len(strings.Replace(expr, ".", "", 1)) > shortcutAmountDigits {
 		return ""
 	}
 	return expr
@@ -51,14 +58,16 @@ func shortcutAmount(raw string) string {
 
 func (e *Entry) useShortcut() {
 	s := e.shortcut
-	accounts := e.accounts()
-	if s == nil || len(accounts) == 0 {
+	if s == nil {
 		return
 	}
-	e.shortcut = nil
-	i := slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.Name == s.account })
+	accounts := e.accounts()
+	i := slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.Name == s.accountKey })
 	if i < 0 {
-		i = slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.ID == s.account })
+		i = slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.ID == s.accountKey })
+	}
+	if i < 0 && s.method == "" {
+		return
 	}
 	if i >= 0 && accounts[i].ID != e.AccountID {
 		e.AccountID, e.Method = accounts[i].ID, ""
@@ -66,5 +75,7 @@ func (e *Entry) useShortcut() {
 	if s.method != "" {
 		e.Method = s.method
 	}
-	e.paymentChosen = i >= 0 || s.method != ""
+	e.paymentChosen = true
+	e.fitMethod()
+	e.fit()
 }
