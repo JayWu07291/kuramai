@@ -131,6 +131,13 @@ func (a *App) EntrySent(id string, version int, err error) (syncer.Preview, bool
 		return syncer.Preview{}, false
 	}
 	o := a.outgoing[i]
+	if syncer.DeletedOnBothSides(o.submission.Changes[0], err) {
+		a.remove(o)
+		a.Home.reopen()
+		a.Accounts.reopen()
+		a.redraw()
+		return syncer.Preview{}, false
+	}
 	var unconfirmed *syncer.UnconfirmedError
 	var conflict *rules.ConflictError
 	switch {

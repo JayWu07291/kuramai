@@ -44,7 +44,7 @@ func TestAConflictShowsBothVersions(t *testing.T) {
 	if f := field(t, c, "子類別"); f.Mine != "午餐" || f.Theirs != "午餐" {
 		t.Errorf("子類別 %+v", f)
 	}
-	if c.MineNote != "" || c.TheirsNote != "" || c.Title != "拉麵 TWD 200" {
+	if c.MineNote != "" || c.TheirsNote != "" || !c.CanKeepMine || c.Title != "拉麵 TWD 200" {
 		t.Errorf("衝突 %+v", c)
 	}
 }
@@ -88,7 +88,7 @@ func TestAConflictWithATransactionDeletedOnAnotherDeviceSaysSo(t *testing.T) {
 	theirs.DeletedAt = &deletedAt
 	conflictWith(t, a, s, save(t, a), theirs)
 	c, _ := a.Conflict()
-	if c.TheirsNote != "別台已刪除這筆交易" || field(t, c, "金額").Theirs != "" {
+	if c.TheirsNote != "別台已刪除這筆交易" || field(t, c, "金額").Theirs != "" || c.CanKeepMine {
 		t.Errorf("衝突 %+v", c)
 	}
 }
@@ -161,33 +161,32 @@ func TestAFailureThatIsNotAConflictIsNotChosen(t *testing.T) {
 	}
 }
 
-func TestKeepingMineOfATransactionDeletedOnAnotherDeviceAddsItAgain(t *testing.T) {
+func TestAnEditOfATransactionDeletedOnAnotherDeviceCanOnlyBeDropped(t *testing.T) {
 	a, s := editing(t, stored(t, "tx", 1, expense(nil)))
 	theirs := stored(t, "tx", 2, expense(nil))
 	deletedAt := "2026-11-12T08:00:00Z"
 	theirs.DeletedAt = &deletedAt
 	conflictWith(t, a, s, save(t, a), theirs)
-	sub, _ := a.KeepMine()
-	if added, ok := sub.Changes[0].(rules.NewTransaction); !ok || added.TxID == "tx" {
-		t.Errorf("送出 %+v，要用新的 id 新增", sub)
+	if c, _ := a.Conflict(); c.CanKeepMine {
+		t.Error("別台已刪除，還能保留這台的版本")
 	}
-	if _, ok := a.Conflict(); ok || a.Unsent() != 1 {
-		t.Errorf("還有衝突，或沒送出的 %d 筆", a.Unsent())
+	if _, ok := a.KeepMine(); ok || len(a.Failed()) != 1 {
+		t.Errorf("保留了這台的修改，送出失敗 %d 筆", len(a.Failed()))
 	}
 }
 
-func TestATransactionAddedAgainAfterAConflictIsEditedAsANewOne(t *testing.T) {
+func TestADeleteOfATransactionDeletedOnAnotherDeviceIsNotAConflict(t *testing.T) {
 	a, s := editing(t, stored(t, "tx", 1, expense(nil)))
+	a.Entry.AskingDelete = true
+	sub, ok := a.EntryDelete()
+	if !ok {
+		t.Fatal(a.Entry.Error)
+	}
 	theirs := stored(t, "tx", 2, expense(nil))
 	deletedAt := "2026-11-12T08:00:00Z"
 	theirs.DeletedAt = &deletedAt
-	conflictWith(t, a, s, save(t, a), theirs)
-	sub, _ := a.KeepMine()
-	entrySent(a, s, sub, 0, &rules.InputError{Message: "付款帳戶已封存"})
-	a.EditFailed(a.Failed()[0])
-	a.EntrySettingsRead(entrySettings(), nil)
-	again := save(t, a)
-	if _, ok := again.Changes[0].(rules.NewTransaction); !ok || a.Unsent() != 1 {
-		t.Errorf("再改後送出 %+v、%d 筆沒送出，要只有 1 筆新增", again.Changes[0], a.Unsent())
+	conflictWith(t, a, s, sub, theirs)
+	if _, ok := a.Conflict(); ok || a.Unsent() != 0 || !a.Home.NeedsRead() {
+		t.Errorf("還有衝突，或沒送出的 %d 筆，或首頁不重讀", a.Unsent())
 	}
 }

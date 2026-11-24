@@ -18,6 +18,7 @@ type ConflictField struct {
 type Conflict struct {
 	Title                string
 	MineNote, TheirsNote string
+	CanKeepMine          bool
 	Fields               []ConflictField
 	Remaining            string
 }
@@ -44,15 +45,13 @@ func (a *App) Conflict() (Conflict, bool) {
 	}
 	o := all[0]
 	s := a.settingsOf(o)
-	c := Conflict{Title: o.Title}
+	c := Conflict{Title: o.Title, CanKeepMine: o.theirs.DeletedAt == nil}
 	if n := len(all) - 1; n > 0 {
 		c.Remaining = fmt.Sprintf("還有 %d 筆要選", n)
 	}
 	var mine, theirs []labeled
 	switch m := o.submission.Changes[0].(type) {
 	case rules.EditTransaction:
-		mine = fieldsOf(m.Entry, s)
-	case rules.NewTransaction:
 		mine = fieldsOf(m.Entry, s)
 	case rules.DeleteTransaction:
 		c.MineNote = deletingNote
@@ -79,28 +78,12 @@ func (a *App) KeepMine() (syncer.Submission, bool) {
 		return syncer.Submission{}, false
 	}
 	o := all[0]
-	it, ok, err := a.queue.KeepMine(o.txID)
+	it, err := a.queue.KeepMine(o.txID)
 	if err != nil {
 		o.Error = "保留不了：" + errorText(err)
 		return syncer.Submission{}, false
 	}
-	if !ok {
-		a.remove(o)
-		a.Home.reopen()
-		a.Accounts.reopen()
-		a.redraw()
-		return syncer.Submission{}, false
-	}
-	o.submission, o.txID, o.seen = it.Submission(), it.TxID(), nil
-	if o.theirs.DeletedAt == nil {
-		o.seen = []rules.StoredTransaction{o.theirs}
-	}
-	if added, ok := it.Change.(rules.NewTransaction); ok {
-		if e, err := queuedEntry(added.TxID, 0, added.Entry, a.settingsOf(o)); err == nil {
-			e.original = nil
-			o.entry = *e
-		}
-	}
+	o.submission, o.seen = it.Submission(), []rules.StoredTransaction{o.theirs}
 	if p, err := syncer.NewPreview(a.settingsOf(o), o.submission, o.seen...); err == nil {
 		o.preview = p
 	}
