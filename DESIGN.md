@@ -13,6 +13,7 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 - Only theme colors: `Text`, `TextMuted` (secondary text), `Accent` (primary buttons, the selected tab), `Danger`, `Success`, `Border`, `Background`, `Surface`.
 - Expense is `Danger`, income is `Success`. A sign or a word always goes with the color.
 - Errors are `Danger` text.
+- Exception: subcategory icons on the home screen and the categories page use the subcategory's own color (#286). Everywhere else, the entry page's subcategory chips included, icons take the text color.
 
 ## Typography
 
@@ -41,15 +42,19 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Icon button (`iconButton`): a 44×44 `ui.Button` with only an icon and a `Label`.
 - Totals (`app/ios/home.go`, `totals`): 月支出, 月收入, 結餘, one line each; a hidden 結餘 reads `••••`, an unread month `—`.
 - Day header and transaction row (`homeDay`, `homeRow`): date and day total; title over a `TextMuted` detail on the left, amount over 估算 or the received amount on the right.
-- Amount box and keypad (`app/ios/entry.go`, `amountBox`, `keypad`): the typed expression in 28 bold on `Surface`, its total and, when editing an exchange or an e-payment abroad, the second amount under it; a 4-column grid of `ui.Button` at the bottom, hidden while a text input has the focus.
-- Entry bar (`entryBar`): 取消, the title and 儲存 on one line above the scrolling fields.
+- Amount box and keypad (`app/ios/entry_amount.go`, `amountFields`, `amountBox`, `keypad`): a 幣別 `ui.Select` when the currency can be chosen; the typed expression in 28 bold on `Surface` and its total; for an exchange or an e-payment abroad from a TWD bank account, a second box, and the box the keypad types into has a 2-wide `Accent` border; under them in 13 `TextMuted`, the conversion note, the exchange rate and an edited exchange's gain or loss. A 4-column grid of `ui.Button` at the bottom, hidden while a text input has the focus; its `.` is disabled when `Entry.TakesDot` is false (JPY, KRW).
+- Entry bar (`app/ios/entry.go`, `entryBar`): 取消, the title and 儲存 on one line; the 種類 `ui.Segmented` under it. Both stay above the scrolling fields.
 - Text field and date field (`input`, `dateField`): a 13 `TextMuted` label over a built-in `TextInput`, or over 前一天 / 後一天, the date and a `DateInput`.
 - Delete button (`app/ios/entry.go`, `deleteField`): a full-width 44-high button in `Danger` text under the fields of an edited transaction.
 - Delete question (`deleteDialog`): a `ui.Modal` with a 17 bold question, what it means in `TextMuted`, then 不刪除 and 刪除 (`Danger`).
 - Failed entry (`app/ios/home.go`, `failedEntry`): at the top of the home list, what was not saved and why in `Danger`, with 再送 1 次, 修改 and 不存 (再送 1 次 and 不再送 when the result is unknown; no 修改 for a delete, whose last button is 不刪除; only the last button for a conflict). Every tab shows a 17 `Danger` line above the tab bar. Saving itself shows no progress.
-- Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label.
+- Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label; an add button (`addButton`, 「＋ 新增」) may end the row, disabled offline.
+- Subcategory chips (`subcategoryField`): chips with the subcategory's icon (20) before its name, in the order the screen state gives.
+- Frequent items (`itemField`): a chip row under the 品項 input; the first chip is the subcategory's name and clears the item, the last is 更多.
+- More items (`app/ios/entry_dialogs.go`, `moreItemsDialog`): a `ui.Modal` with every item, a hidden one in `TextMuted`, each with an eye icon button to hide or show it (disabled offline), and 關閉.
+- Name dialog (`nameDialog`): a `ui.Modal` with a 17 bold title, a 名稱 input, the error in `Danger`, then 不新增 and 新增; 新增子類別 adds the 主類別 chips.
 
-Icons: Remix Icon line SVGs (Apache-2.0, v4.6.0 from `unpkg.com/remixicon@4.6.0/icons/`), stored in `app/ios/icons/remix/` and drawn with `ui.Icon`, which takes the text color. Category icon codes stay as in `worker/src/category-style.ts`.
+Icons: Remix Icon line SVGs (Apache-2.0), drawn with `ui.Icon`, which takes the text color. Tab and button icons are v4.6.0 in `app/ios/icons/remix/`. Category icons are v4.9.0, the PWA's version, in `app/ios/icons/category/`, one file per code of `rules.Icons` named by the code, mapped as in `web/src/icons.tsx`; a subcategory without an icon shows `ellipsis`.
 
 ## Do's and Don'ts
 
