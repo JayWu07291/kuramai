@@ -196,7 +196,7 @@ func TestAPaymentPartlyUncoveredIsAnEstimate(t *testing.T) {
 	if got := a.Entry.Converted(); got != "≈ NT$…・估算" {
 		t.Errorf("匯率還沒取得時，換算 %q", got)
 	}
-	a.EntryRateRead("JPY", today, 21_340_000, nil)
+	a.EntryRateRead("JPY", today, 0.2134, nil)
 	if got := a.Entry.Converted(); got != "≈ NT$251.7・估算" {
 		t.Errorf("換算 %q", got)
 	}
@@ -210,7 +210,7 @@ func TestAForeignPaymentFromAHomeAccountIsAnEstimate(t *testing.T) {
 	a.Entry.ChooseAccount("esun")
 	a.Entry.ChooseCurrency("JPY")
 	press(a.Entry, "1", "0", "0", "0")
-	a.EntryRateRead("JPY", today, 21_340_000, nil)
+	a.EntryRateRead("JPY", today, 0.2134, nil)
 	if got := a.Entry.Converted(); got != "≈ NT$213.4・估算" {
 		t.Errorf("換算 %q", got)
 	}
@@ -224,7 +224,7 @@ func TestForeignIncomeIsAnEstimateOnlyInAHomeAccount(t *testing.T) {
 			a.Entry.ChooseAccount(account)
 			a.Entry.ChooseCurrency("JPY")
 			press(a.Entry, "1", "0", "0", "0")
-			a.EntryRateRead("JPY", today, 21_340_000, nil)
+			a.EntryRateRead("JPY", today, 0.2134, nil)
 			if got := a.Entry.Converted(); got != want {
 				t.Errorf("換算 %q，要 %q", got, want)
 			}

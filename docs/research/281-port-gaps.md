@@ -266,7 +266,7 @@
 | `transactions` | `status` | 不移植 | L19 |
 | `transactions` | `source` | 不移植 | L28 |
 | `transactions` | `actual_amount` | 已移植 | `api/src/tables.ts:130`。改成整數（#211）。 |
-| `postings` | `id`、`tx_id`、`amount`、`orig_currency`、`orig_amount`、`fx_rate`、`is_estimate` | 已移植 | `api/src/tables.ts:153`。`fx_rate` 改成 × 10^8 的整數（#211）。 |
+| `postings` | `id`、`tx_id`、`amount`、`orig_currency`、`orig_amount`、`fx_rate`、`is_estimate` | 已移植 | `api/src/tables.ts:153`。`fx_rate` 改成 × 10^8 的整數（#211），之後改成 float64（#315、ADR-0030）。 |
 | `postings` | `account_id` | 已移植 | `payment_account_id` 和 `subcategory_id` |
 | `monthly_summary` | `month`、`account_id`、`amount` | 已移植 | `api/migrations/0003_monthly_summary.sql:1`，另加 `orig_amount`（ADR-0010）。 |
 | `tags` | `id`、`name`、`sort_order` | 已移植 | `api/src/tables.ts:103`。`name` 的 UNIQUE 改由規則套件檢查（ADR-0023）。 |

@@ -23,7 +23,7 @@ func storedLunch(postings ...rules.StoredPosting) rules.StoredTransaction {
 	}
 }
 
-func jpyPosting(account, subcategory string, amount, orig, rate int64) rules.StoredPosting {
+func jpyPosting(account, subcategory string, amount, orig int64, rate rules.Rate) rules.StoredPosting {
 	currency := "JPY"
 	p := rules.StoredPosting{Amount: amount, OrigCurrency: &currency, OrigAmount: &orig, FxRate: &rate}
 	if account != "" {
@@ -44,24 +44,24 @@ func ledgerWith(t *testing.T, tx rules.StoredTransaction) rules.Ledger {
 }
 
 func TestDiffReportsATransactionWhoseOrigAmountDiffers(t *testing.T) {
-	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_000_000)))
-	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 900*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -900*yen, 29_000_000)))
+	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.29)))
+	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 900*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -900*yen, 0.29)))
 	if got := rules.Diff(a, b); !reflect.DeepEqual(got, []string{"lunch"}) {
 		t.Errorf("比對的結果是 %v，要 [lunch]", got)
 	}
 }
 
 func TestDiffReportsATransactionWhosePostingCountDiffers(t *testing.T) {
-	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_000_000)))
-	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000)))
+	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.29)))
+	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29)))
 	if got := rules.Diff(a, b); !reflect.DeepEqual(got, []string{"lunch"}) {
 		t.Errorf("比對的結果是 %v，要 [lunch]", got)
 	}
 }
 
 func TestDiffIgnoresAFxRateDifference(t *testing.T) {
-	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_000_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_000_000)))
-	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 29_010_000), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 29_010_000)))
+	a := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.29), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.29)))
+	b := ledgerWith(t, storedLunch(jpyPosting("", "lunch", 290, 1000*yen, 0.2901), jpyPosting(jpyCash.ID, "", -290, -1000*yen, 0.2901)))
 	if got := rules.Diff(a, b); len(got) != 0 {
 		t.Errorf("比對的結果是 %v，只有 fx_rate 不同時要沒有", got)
 	}
@@ -72,7 +72,7 @@ func TestEditingAStatelessTransactionSendsNoCascade(t *testing.T) {
 		exchangeInto("ex", "2027-03-01", 14500*twd, 50000*yen),
 		rules.NewTransaction{TxID: "bank", Entry: expense("2027-03-02", "dinner", twdBank.ID, 500)},
 	)
-	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 99_900_000), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 99_900_000))
+	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 0.999), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 0.999))
 	l, err := l.WithTransactions(l.Version(), []rules.StoredTransaction{stale})
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestEditingAForeignTransactionReplaysTheCurrency(t *testing.T) {
 		exchangeInto("ex", "2027-03-01", 14500*twd, 50000*yen),
 		payLunch("pay", "2027-03-02", 1000*yen),
 	)
-	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 99_900_000), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 99_900_000))
+	stale := storedLunch(jpyPosting("", "lunch", 999, 1000*yen, 0.999), jpyPosting(jpyCash.ID, "", -999, -1000*yen, 0.999))
 	l, err := l.WithTransactions(l.Version(), []rules.StoredTransaction{stale})
 	if err != nil {
 		t.Fatal(err)
@@ -126,10 +126,10 @@ func TestReplayIgnoresTheStoredResults(t *testing.T) {
 
 var propertySeeds = []uint64{1, 2, 3, 5, 8, 13, 21, 34}
 
-var propertyRates = market{"JPY": {"2027-03-01": 21_000_000, "2027-03-03": 22_000_000, "2027-03-05": 21_340_000, "2027-03-07": 23_000_000}}
+var propertyRates = market{"JPY": {"2027-03-01": 0.21, "2027-03-03": 0.22, "2027-03-05": 0.2134, "2027-03-07": 0.23}}
 
-var everyDayRates = market{"JPY": {"2027-03-01": 21_000_000, "2027-03-02": 21_500_000, "2027-03-03": 22_000_000, "2027-03-04": 21_800_000,
-	"2027-03-05": 21_340_000, "2027-03-06": 22_600_000, "2027-03-07": 23_000_000, "2027-03-08": 22_200_000}}
+var everyDayRates = market{"JPY": {"2027-03-01": 0.21, "2027-03-02": 0.215, "2027-03-03": 0.22, "2027-03-04": 0.218,
+	"2027-03-05": 0.2134, "2027-03-06": 0.226, "2027-03-07": 0.23, "2027-03-08": 0.222}}
 
 func propertyLedger(t *testing.T) rules.Ledger {
 	t.Helper()

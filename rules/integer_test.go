@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -40,14 +41,16 @@ func TestFxCostAmountIsExactWhenTheProductExceedsInt64(t *testing.T) {
 	}
 }
 
-func TestEstimateUsesTheIntegerMarketRate(t *testing.T) {
+func TestEstimateIsTheAmountTimesTheFloatRateRoundedOnce(t *testing.T) {
 	for _, c := range []struct {
-		name         string
-		orig, rate   int64
-		want, fxRate int64
+		name   string
+		orig   int64
+		rate   rules.Rate
+		want   int64
+		fxRate rules.Rate
 	}{
-		{"捨去", 12345 * yen, 21_345_600, 2_635_114, 21_345_597},
-		{".5 往遠離 0 的方向進位", 1, 150_000_000, 2, 200_000_000},
+		{"49,000 JPY × 0.21567", 49000 * yen, 0.21567, int64(math.Round(49_000_000 * 0.21567)), 0.21567},
+		{".5 往遠離 0 的方向進位", 1, 1.5, 2, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, l := fxSend(t, fxLedger(t), jpyOn("2027-01-03", c.rate), payByCard("pay", "2027-01-03", "JPY", c.orig))
@@ -63,8 +66,8 @@ func TestFxRateIsTheHomeAmountOverTheOriginalAmount(t *testing.T) {
 	_, l := fxSend(t, fxLedger(t), nil, exchangeInto("ex", "2027-04-01", 10000*twd, 30000*yen))
 	_, l = fxSend(t, l, nil, payLunch("pay", "2027-04-02", 1000*yen))
 	assertFxPostings(t, l, "pay", []fxPosting{
-		{subcategory: "lunch", amount: 333_333, orig: 1000 * yen, rate: 33_333_300},
-		{account: "cash-jpy", amount: -333_333, orig: -1000 * yen, rate: 33_333_300},
+		{subcategory: "lunch", amount: 333_333, orig: 1000 * yen, rate: 0.333333},
+		{account: "cash-jpy", amount: -333_333, orig: -1000 * yen, rate: 0.333333},
 	})
 }
 
@@ -76,7 +79,7 @@ func onlyOneThousandYen(t *testing.T) rules.Ledger {
 
 func TestSameDayOrderFollowsTheCreatedAtPassedIn(t *testing.T) {
 	early, late := fxNow.Add(-2*time.Hour), fxNow.Add(-time.Hour)
-	_, l := fxSend(t, onlyOneThousandYen(t), jpyOn("2027-04-01", 21_000_000),
+	_, l := fxSend(t, onlyOneThousandYen(t), jpyOn("2027-04-01", 0.21),
 		rules.NewTransaction{TxID: "late", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: late},
 		rules.NewTransaction{TxID: "early", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: early},
 	)
@@ -93,7 +96,7 @@ func TestSameDayOrderFollowsTheCreatedAtPassedIn(t *testing.T) {
 }
 
 func TestSameCreatedAtOrdersById(t *testing.T) {
-	_, l := fxSend(t, onlyOneThousandYen(t), jpyOn("2027-04-01", 21_000_000),
+	_, l := fxSend(t, onlyOneThousandYen(t), jpyOn("2027-04-01", 0.21),
 		rules.NewTransaction{TxID: "b-pay", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: fxNow},
 		rules.NewTransaction{TxID: "a-pay", Entry: fxLunch("2027-04-01", "cash-jpy", 1000*yen), CreatedAt: fxNow},
 	)
