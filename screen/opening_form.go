@@ -14,7 +14,7 @@ type OpeningForm struct {
 	Orig       rules.AmountInput
 	CostActive bool
 	Date       string
-	Change     AccountChange
+	Change     FormChange
 
 	version int
 }

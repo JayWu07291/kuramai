@@ -15,54 +15,63 @@ const (
 	ChangeFailed
 )
 
-type AccountChange struct {
+type FormChange struct {
 	State ChangeState
 	Error string
 }
 
 type sendingChange struct {
-	id     string
-	change *AccountChange
+	id       string
+	change   *FormChange
+	settings rules.Change
+	forEntry bool
 }
 
 const needsOnline = "修改帳戶需要連線"
 
 func (a *App) CanChangeAccounts() bool { return a.online }
 
-func (a *App) AccountChangeSending() bool { return a.accountSending != nil }
+func (a *App) ChangeSending() bool { return a.changeSending != nil }
 
-func (a *App) changeFailed(change *AccountChange, text string) (syncer.Submission, bool) {
-	if a.accountSending == nil {
-		*change = AccountChange{State: ChangeFailed, Error: text}
+func (a *App) changeFailed(change *FormChange, text string) (syncer.Submission, bool) {
+	if a.changeSending == nil {
+		*change = FormChange{State: ChangeFailed, Error: text}
 	}
 	return syncer.Submission{}, false
 }
 
-func (a *App) sendAccountChange(change *AccountChange, c rules.Change) (syncer.Submission, bool) {
+func (a *App) sendAccountChange(change *FormChange, c rules.Change) (syncer.Submission, bool) {
+	return a.sendChange(change, c, needsOnline)
+}
+
+func (a *App) sendChange(change *FormChange, c rules.Change, offline string) (syncer.Submission, bool) {
 	switch {
-	case a.accountSending != nil:
+	case a.changeSending != nil:
 		return syncer.Submission{}, false
 	case !a.online:
-		return a.changeFailed(change, needsOnline)
+		return a.changeFailed(change, offline)
 	}
 	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{c}}
-	*change = AccountChange{State: ChangeSending}
-	a.accountSending = &sendingChange{id: sub.ID, change: change}
+	*change = FormChange{State: ChangeSending}
+	a.changeSending = &sendingChange{id: sub.ID, change: change}
 	return sub, true
 }
 
-func (a *App) AccountChangeSent(id string, err error) {
-	sent := a.accountSending
+func (a *App) ChangeSent(id string, err error) {
+	sent := a.changeSending
 	if sent == nil || id != sent.id {
 		return
 	}
-	a.accountSending = nil
+	a.changeSending = nil
 	a.relogin(err)
 	if err != nil {
-		*sent.change = AccountChange{State: ChangeFailed, Error: errorText(err)}
+		*sent.change = FormChange{State: ChangeFailed, Error: errorText(err)}
 		return
 	}
-	*sent.change = AccountChange{}
+	*sent.change = FormChange{}
+	if sent.settings != nil {
+		a.settingsChanged(sent.settings, sent.forEntry)
+	}
 	switch {
 	case a.AccountForm != nil && &a.AccountForm.Change == sent.change:
 		a.AccountForm = nil
@@ -71,6 +80,7 @@ func (a *App) AccountChangeSent(id string, err error) {
 	case a.CashCount != nil && &a.CashCount.Change == sent.change:
 		a.CashCount = nil
 	}
+	a.closeCategoryForm(sent.change)
 	a.Accounts.reopen()
 	a.Home.reopen()
 	a.EntrySettings.reopen()
