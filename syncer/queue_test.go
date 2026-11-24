@@ -213,7 +213,7 @@ func TestARejectedItemIsMarkedFailedAndTheNextItemIsSent(t *testing.T) {
 func TestAnInputErrorMarksTheItemFailed(t *testing.T) {
 	f := newFakeAPI(t)
 	e := bankExpense()
-	e.Amount = 0
+	e.Date = "2026-02-30"
 	q := openQueue(t, t.TempDir())
 	put(t, q, newTx(t, txA, e))
 	if err := sendQueue(t, newSync(t, f, t.TempDir()), q); err != nil {

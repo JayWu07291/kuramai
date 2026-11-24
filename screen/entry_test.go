@@ -58,10 +58,8 @@ func TestAnAmountThatCannotBeSavedSaysWhy(t *testing.T) {
 		keys []rules.CalcKey
 		want string
 	}{
-		"沒有金額":  {nil, "請輸入完整的金額"},
 		"算式沒打完": {[]rules.CalcKey{"8", rules.KeyPlus}, "請輸入完整的金額"},
 		"除以 0":  {[]rules.CalcKey{"8", rules.KeyDivide, "0"}, "不能除以 0"},
-		"是 0":   {[]rules.CalcKey{"0"}, "金額要大於 0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})
@@ -613,5 +611,30 @@ func TestASubcategoryGivesItsIconCode(t *testing.T) {
 	}
 	if got := a.Entry.SubcategoryIcon("dinner"); got != "" {
 		t.Errorf("沒有圖示的晚餐 %q", got)
+	}
+}
+
+func TestOKOnANewEntryWithoutAnAmountSavesZero(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	if got := saved(t, a).(rules.Expense).Amount; got != 0 {
+		t.Errorf("金額是 %d，要 0", got)
+	}
+}
+
+func TestAZeroOrNegativeAmountIsSavedAsTyped(t *testing.T) {
+	for name, c := range map[string]struct {
+		keys []rules.CalcKey
+		want int64
+	}{
+		"0":    {[]rules.CalcKey{"0"}, 0},
+		"算出負數": {[]rules.CalcKey{"5", "0", rules.KeyMinus, "8", "0"}, -30_000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newEntry(t, screen.Preferences{})
+			press(a.Entry, c.keys...)
+			if got := saved(t, a).(rules.Expense).Amount; got != c.want {
+				t.Errorf("金額是 %d，要 %d", got, c.want)
+			}
+		})
 	}
 }

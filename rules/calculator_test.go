@@ -74,12 +74,10 @@ func TestSettleDivisionByZeroCannotBeSubmitted(t *testing.T) {
 	assertSettled(t, rules.Settle("5÷0+1"), rules.Settled{Problem: "不能除以 0"})
 }
 
-func TestSettleResultMustBeAboveZero(t *testing.T) {
-	for _, expr := range []string{"5−8", "3−3", "0", "0.0004"} {
+func TestSettleKeepsZeroAndNegativeResults(t *testing.T) {
+	for expr, want := range map[string]int64{"5−8": -3_000, "3−3": 0, "0": 0, "0.0004": 0} {
 		t.Run(expr, func(t *testing.T) {
-			if got := rules.Settle(expr).Problem; got != "金額要大於 0" {
-				t.Errorf("提示是 %q，要「金額要大於 0」", got)
-			}
+			assertSettled(t, rules.Settle(expr), rules.Settled{Amount: want, HasAmount: true})
 		})
 	}
 }
@@ -287,5 +285,5 @@ func TestSettleDoesNotPanicOnAMalformedExpression(t *testing.T) {
 }
 
 func TestSettleALeadingMinusIsANegativeNumber(t *testing.T) {
-	assertSettled(t, rules.Settle("−5×3"), rules.Settled{Amount: -15_000, HasAmount: true, Problem: "金額要大於 0"})
+	assertSettled(t, rules.Settle("−5×3"), rules.Settled{Amount: -15_000, HasAmount: true})
 }
