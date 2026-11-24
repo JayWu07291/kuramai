@@ -12,13 +12,13 @@ type StoredTransaction struct {
 }
 
 type StoredPosting struct {
-	PaymentAccountID *string `json:"payment_account_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	Amount           int64   `json:"amount"`
-	OrigCurrency     *string `json:"orig_currency"`
-	OrigAmount       *int64  `json:"orig_amount"`
+	PaymentAccountID *string  `json:"payment_account_id"`
+	SubcategoryID    *string  `json:"subcategory_id"`
+	Amount           int64    `json:"amount"`
+	OrigCurrency     *string  `json:"orig_currency"`
+	OrigAmount       *int64   `json:"orig_amount"`
 	FxRate           *float64 `json:"fx_rate"`
-	IsEstimate       bool    `json:"is_estimate"`
+	IsEstimate       bool     `json:"is_estimate"`
 }
 
 func (t StoredTransaction) postingRows() []*PostingRow {
