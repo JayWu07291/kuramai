@@ -22,6 +22,9 @@ type app struct {
 	early []string
 
 	dataDir string
+
+	showingMore bool
+	ratesAsked  map[rules.RateDay]bool
 }
 
 func (a *app) background(work func(ctx context.Context) error, done func(err error)) {
@@ -37,12 +40,20 @@ func (a *app) background(work func(ctx context.Context) error, done func(err err
 }
 
 func (a *app) send(sub syncer.Submission) {
+	a.commit(sub, func(version int, err error) { a.entrySent(sub, version, err) })
+}
+
+func (a *app) sendChange(sub syncer.Submission, done func(id string, err error)) {
+	a.commit(sub, func(_ int, err error) { done(sub.ID, err) })
+}
+
+func (a *app) commit(sub syncer.Submission, done func(version int, err error)) {
 	if a.win == nil {
 		return
 	}
 	go func() {
 		version, err := a.sync.Send(context.Background(), sub)
-		a.win.Update(func() { a.entrySent(sub, version, err) })
+		a.win.Update(func() { done(version, err) })
 	}()
 }
 
@@ -63,6 +74,9 @@ func (a *app) openURL(raw string) {
 		}
 		a.state.AuthStarted()
 		a.background(func(ctx context.Context) error { return a.auth.HandleCallback(ctx, raw) }, a.state.LoginFinished)
+	case "new":
+		a.showingMore = false
+		a.state.OpenShortcut(raw, a.sync.Today())
 	}
 }
 
@@ -91,6 +105,75 @@ func (a *app) readAccounts() {
 		acc, err = a.sync.ReadAccounts(ctx)
 		return err
 	}, func(err error) { a.state.AccountsRead(acc, err) })
+}
+
+func (a *app) readEntry() {
+	if !a.state.EntrySettings.Loaded {
+		a.readSubcategoryUses()
+		if a.state.Accounts.NeedsRead() {
+			a.readAccounts()
+		}
+	}
+	a.readEntrySettings()
+}
+
+func (a *app) readSubcategoryUses() {
+	a.state.EntrySubcategoryUsesCached(a.sync.CachedSubcategoryUses())
+	var u rules.SubcategoryUses
+	a.background(func(ctx context.Context) (err error) {
+		u, err = a.sync.ReadSubcategoryUses(ctx)
+		return err
+	}, func(err error) { a.state.EntrySubcategoryUsesRead(u, err) })
+}
+
+func (a *app) readItems(subcategoryID string) {
+	u, ok := a.sync.CachedItemUsage(subcategoryID)
+	a.state.EntryItemsCached(subcategoryID, u, ok)
+	if a.win == nil {
+		return
+	}
+	a.state.EntryItemsLoading()
+	a.background(func(ctx context.Context) (err error) {
+		u, err = a.sync.ReadItemUsage(ctx, subcategoryID)
+		return err
+	}, func(err error) { a.state.EntryItemsRead(subcategoryID, u, err) })
+}
+
+func (a *app) readRate(currency, date string) {
+	key := rules.RateDay{Currency: currency, Date: date}
+	if a.win == nil || a.auth == nil || a.ratesAsked[key] {
+		return
+	}
+	if a.ratesAsked == nil {
+		a.ratesAsked = map[rules.RateDay]bool{}
+	}
+	a.ratesAsked[key] = true
+	var rate int64
+	a.background(func(ctx context.Context) (err error) {
+		rate, err = a.sync.MarketRate(ctx, currency, date)
+		return err
+	}, func(err error) {
+		delete(a.ratesAsked, key)
+		a.state.EntryRateRead(currency, date, rate, err)
+	})
+}
+
+func (a *app) setItemHidden(item string, hidden bool) {
+	if sub, ok := a.state.SetItemHidden(item, hidden); ok {
+		a.sendChange(sub, a.state.ItemHiddenSent)
+	}
+}
+
+func (a *app) saveSubcategory() {
+	if sub, ok := a.state.SubcategorySave(); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) saveTag() {
+	if sub, ok := a.state.TagSave(); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
 }
 
 func (a *app) readEntrySettings() {

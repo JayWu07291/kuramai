@@ -133,12 +133,15 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	e.fitCategory()
 }
 
-func (e *Entry) Press(key rules.CalcKey) {
-	box := &e.Amount
+func (e *Entry) Press(key rules.CalcKey) { pressAmount(e.activeBox(), key) }
+
+func (e *Entry) TakesDot() bool { return takesDot(e.activeBox().Currency) }
+
+func (e *Entry) activeBox() *rules.AmountInput {
 	if e.SecondActive && e.HasSecond() {
-		box = &e.Second
+		return &e.Second
 	}
-	pressAmount(box, key)
+	return &e.Amount
 }
 
 func (e *Entry) ChooseCategory(id string) {
@@ -250,6 +253,14 @@ func (e *Entry) SubcategoryName() string {
 		}
 	}
 	return ""
+}
+
+func (e *Entry) SubcategoryIcon(id string) string {
+	i := slices.IndexFunc(e.settings.Subcategories, func(s rules.Subcategory) bool { return s.ID == id })
+	if i < 0 {
+		return ""
+	}
+	return e.settings.Subcategories[i].Icon
 }
 
 func (e *Entry) accounts() []rules.PaymentAccount {
