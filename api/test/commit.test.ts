@@ -58,7 +58,7 @@ describe("POST /api/commit", () => {
     ["稽核紀錄有不認得的欄位", broken((b) => (b.rows.audit_log[0].id = 1))],
     ["稽核紀錄的交易不在這次送出", broken((b) => (b.rows.audit_log[0].tx_id = crypto.randomUUID()))],
     ["目標交易沒有交易列", broken((b) => b.targets.push({ txId: crypto.randomUUID(), version: null }))],
-    ["rows 帶月彙總", broken((b) => (b.rows.monthly_summary = [{ month: "2026-11", payment_account_id: "cash", subcategory_id: null, amount: -180 }]))],
+    ["rows 帶月彙總", broken((b) => (b.rows.monthly_summary = [{ month: "2026-11", payment_account_id: "cash", subcategory_id: null, amount: -180_000 }]))],
   ];
 
   it("分錄的交易不是這次送出的目標交易時回 400，那筆交易的分錄不變", async () => {

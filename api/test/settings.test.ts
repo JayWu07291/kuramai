@@ -66,7 +66,7 @@ describe("POST /api/commit：帳戶、主類別、子類別、標籤、品項偏
     body.rows.postings[1].payment_account_id = "taishin";
     expect((await postJson("/commit", body)).status).toBe(200);
     const { balances } = await read("/balances");
-    expect(balances.find((b: { payment_account_id: string }) => b.payment_account_id === "taishin").amount).toBe(-180);
+    expect(balances.find((b: { payment_account_id: string }) => b.payment_account_id === "taishin").amount).toBe(-180_000);
   });
 
   const broken = (edit: (rows: any) => void) => {
