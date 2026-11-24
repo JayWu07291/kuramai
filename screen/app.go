@@ -46,6 +46,8 @@ type App struct {
 	MerchantForm    *NameForm
 	settingsBase    rules.Settings
 
+	LogoutWarning string
+
 	Preferences      Preferences
 	PreferencesError string
 
@@ -55,6 +57,7 @@ type App struct {
 	accountsBase             syncer.Accounts
 	homeLoads, accountsLoads int
 
+	queue    *syncer.Queue
 	outgoing []*Outgoing
 	editing  *Outgoing
 
@@ -63,15 +66,37 @@ type App struct {
 	online    bool
 
 	itemPreferences map[string]rules.SaveItemPreference
+	persist         func(Preferences) error
 }
 
 func New(loggedIn, online bool, today string, p Preferences) App {
 	month := MonthOf(today)
-	a := App{Phase: PhaseLogin, Month: month, thisMonth: month, today: today, Preferences: p, online: online}
+	queue, _ := syncer.OpenQueue("")
+	a := App{Phase: PhaseLogin, Month: month, thisMonth: month, today: today, Preferences: p, online: online, queue: queue}
 	if loggedIn {
 		a.Phase = PhaseReady
 	}
 	return a
+}
+
+func (a *App) KeepPreferences(save func(Preferences) error) {
+	a.persist = save
+	if a.Phase == PhaseReady {
+		a.reloginMonth("")
+	}
+}
+
+func (a *App) reloginMonth(month string) {
+	if a.Preferences.ReloginMonth == month {
+		return
+	}
+	p := a.Preferences
+	p.ReloginMonth = month
+	if a.persist == nil {
+		a.Preferences = p
+		return
+	}
+	a.keep(p, a.persist)
 }
 
 func (a *App) AuthStarted() {
@@ -98,10 +123,22 @@ func (a *App) restart(phase Phase) {
 	var entry *Entry
 	var editing *Outgoing
 	var outgoing []*Outgoing
-	if a.Phase == PhaseRelogin {
-		entry, editing, outgoing = a.Entry, a.editing, a.outgoing
+	month := a.thisMonth
+	relogin := a.Phase == PhaseRelogin
+	if relogin {
+		entry, editing, outgoing, month = a.Entry, a.editing, a.outgoing, a.Month
 	}
-	*a = App{Entry: entry, editing: editing, outgoing: outgoing, homeLoads: a.homeLoads, accountsLoads: a.accountsLoads, Phase: phase, Month: a.thisMonth, thisMonth: a.thisMonth, today: a.today, Preferences: a.Preferences, online: a.online}
+	if phase == PhaseReady && a.Preferences.ReloginMonth != "" && !relogin {
+		month = a.Preferences.ReloginMonth
+	}
+	*a = App{
+		Entry: entry, editing: editing, outgoing: outgoing, queue: a.queue, homeLoads: a.homeLoads, accountsLoads: a.accountsLoads,
+		Phase: phase, Month: month, thisMonth: a.thisMonth, today: a.today, Preferences: a.Preferences, online: a.online, persist: a.persist,
+	}
+	a.reloginMonth("")
+	if !relogin {
+		a.UseQueue(a.queue)
+	}
 }
 
 func (a *App) authDone(err error) bool {
@@ -207,6 +244,7 @@ func (a *App) AccountsRead(acc syncer.Accounts, err error) {
 func (a *App) relogin(err error) {
 	if a.Phase == PhaseReady && syncer.IsLoginRequired(err) {
 		a.Phase = PhaseRelogin
+		a.reloginMonth(a.Month)
 	}
 }
 

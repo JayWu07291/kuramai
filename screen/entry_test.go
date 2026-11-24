@@ -573,14 +573,15 @@ func TestATransactionWithAnUnknownResultCanBeAbandoned(t *testing.T) {
 }
 
 func TestARejectedLoginKeepsTheTransactionUntilTheUserLogsInAgain(t *testing.T) {
-	a, _ := failedEntry(t, auth.ErrLoginRequired)
+	a, s := failedEntry(t, auth.ErrLoginRequired)
 	if a.Phase != screen.PhaseRelogin {
 		t.Errorf("階段 %v，要重新登入", a.Phase)
 	}
 	a.AuthStarted()
 	a.LoginFinished(nil)
-	if f := a.Failed(); len(f) != 1 || f[0].Unconfirmed || f[0].Delete || f[0].Title != "晚餐 TWD 80" {
-		t.Errorf("重新登入後沒有存成的交易 %+v", f)
+	showCached(a, s)
+	if r := row(t, a, "晚餐"); !r.Queued || a.Unsent() != 1 || len(a.Failed()) != 0 {
+		t.Errorf("重新登入後 %+v，沒有送出 %d 筆，送出失敗 %d 筆", r, a.Unsent(), len(a.Failed()))
 	}
 }
 
