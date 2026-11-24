@@ -210,7 +210,7 @@ func TestOpeningBalanceCannotBeSetOffline(t *testing.T) {
 	}
 }
 
-func TestAHomeCurrencyOpeningBalanceIsTypedOnTheCalculatorAndMayStartWithAMinus(t *testing.T) {
+func TestAHomeCurrencyOpeningBalanceIsWhatTheCalculatorSettles(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	for text, want := range map[string]int64{"−1500": -1500, "−500+200": -300, "2000": 2000, "0": 0, "12.5": 13} {
 		a.OpenOpening("esun")
