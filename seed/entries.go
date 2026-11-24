@@ -42,7 +42,7 @@ func on(t time.Time, e rules.Entry) dated { return dated{t, e} }
 func (g *generator) twd(item, subcategory, merchant string, account rules.PaymentAccount, method rules.PaymentMethod, amount int64) rules.Expense {
 	return rules.Expense{
 		Item: item, SubcategoryID: subcategory, MerchantID: g.merchants[merchant],
-		PaymentAccountID: account.ID, PaymentMethod: method, Amount: amount * unit, Currency: rules.HomeCurrency,
+		PaymentAccountID: account.ID, PaymentMethod: method, Amount: amount * milli, Currency: rules.HomeCurrency,
 	}
 }
 
@@ -77,12 +77,12 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 		on(day(1), g.twd("房租", "rent", "", bank, rules.MethodTransfer, 12000)),
 		on(day(1), g.twd("通勤月票", "public-transit", "", digital, rules.MethodEPay, 1200)),
 		on(day(3), g.twd("影音串流月費", "subscriptions", "影音串流", digital, rules.MethodCard, 390)),
-		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 48000 * unit, Currency: rules.HomeCurrency}),
-		on(day(5), rules.Transfer{Item: "轉入數位帳戶", FromAccountID: bank.ID, ToAccountID: digital.ID, Amount: 8000 * unit}),
-		on(day(6), rules.Transfer{Item: "提款", FromAccountID: bank.ID, ToAccountID: cash.ID, Amount: 5000 * unit}),
+		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 48000 * milli, Currency: rules.HomeCurrency}),
+		on(day(5), rules.Transfer{Item: "轉入數位帳戶", FromAccountID: bank.ID, ToAccountID: digital.ID, Amount: 8000 * milli}),
+		on(day(6), rules.Transfer{Item: "提款", FromAccountID: bank.ID, ToAccountID: cash.ID, Amount: 5000 * milli}),
 		on(day(10), rules.Expense{
 			Item: "雲端硬碟月費", SubcategoryID: "cloud-services", MerchantID: g.merchants["雲端硬碟"],
-			PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard, Amount: 299 * unit / 100, Currency: "USD",
+			PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard, Amount: 299 * milli / 100, Currency: "USD",
 		}),
 		on(day(12), g.twd("日用品", "daily-goods", "社區超市", digital, rules.MethodEPay, g.between(300, 900))),
 		on(day(15), g.twd("電話費", "phone-bill", "", bank, rules.MethodCard, 599)),
@@ -98,7 +98,7 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 		out = append(out, on(day(8), g.twd("日語線上課", "courses", "線上課程平台", bank, rules.MethodCard, 2400)))
 	}
 	if month == 2 {
-		out = append(out, on(day(25), rules.Income{Item: "股利", SubcategoryID: "dividend", PaymentAccountID: bank.ID, Amount: 1250 * unit, Currency: rules.HomeCurrency}))
+		out = append(out, on(day(25), rules.Income{Item: "股利", SubcategoryID: "dividend", PaymentAccountID: bank.ID, Amount: 1250 * milli, Currency: rules.HomeCurrency}))
 	}
 	if month == 4 {
 		out = append(out, on(day(21), g.twd("感冒藥", "medicine", "藥局", cash, rules.MethodCash, 280)))
@@ -111,12 +111,12 @@ func (g *generator) trip(start time.Time) []dated {
 	jpy := func(item, subcategory, merchant string, account rules.PaymentAccount, method rules.PaymentMethod, amount int64) rules.Expense {
 		return rules.Expense{
 			Item: item, SubcategoryID: subcategory, MerchantID: g.merchants[merchant],
-			PaymentAccountID: account.ID, PaymentMethod: method, Amount: amount * unit, Currency: "JPY",
+			PaymentAccountID: account.ID, PaymentMethod: method, Amount: amount * milli, Currency: "JPY",
 		}
 	}
 	return []dated{
-		on(day(7), rules.Transfer{Item: "換日圓", FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 21000 * unit, ToAmount: 100000 * unit}),
-		on(day(8), rules.Transfer{Item: "提領日圓", FromAccountID: jpyBank.ID, ToAccountID: jpyCash.ID, Amount: 50000 * unit}),
+		on(day(7), rules.Transfer{Item: "換日圓", FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 21000 * milli, ToAmount: 100000 * milli}),
+		on(day(8), rules.Transfer{Item: "提領日圓", FromAccountID: jpyBank.ID, ToAccountID: jpyCash.ID, Amount: 50000 * milli}),
 		on(day(9), jpy("機場快線", "train", "", jpyCash, rules.MethodCash, 2500)),
 		on(day(9), jpy("拉麵", "dinner", "街角拉麵屋", jpyCash, rules.MethodCash, 1200)),
 		on(day(10), jpy("飯糰", "breakfast", "", jpyCash, rules.MethodCash, 450)),
