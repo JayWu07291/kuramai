@@ -27,7 +27,6 @@ type App struct {
 	AuthBusy  bool
 	AuthError string
 
-	// UpdateRequired: the Worker answered UPDATE_REQUIRED. Sending stops and the queue stays until the APP is updated.
 	UpdateRequired bool
 
 	Month    string
