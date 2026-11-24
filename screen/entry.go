@@ -57,7 +57,7 @@ func newEntry(today string, last Preferences) *Entry {
 }
 
 func (e *Entry) use(s rules.Settings) {
-	e.settings = s
+	e.settings = ordered(s)
 	e.fitAccount()
 	e.fitCategory()
 }

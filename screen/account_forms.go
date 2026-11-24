@@ -14,7 +14,7 @@ type AccountForm struct {
 	Icon     string
 	Archived bool
 	Opening  string
-	Change   AccountChange
+	Change   FormChange
 
 	id        string
 	sortOrder int

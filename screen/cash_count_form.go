@@ -13,7 +13,7 @@ type CashCountForm struct {
 	Currency  string
 	Actual    rules.AmountInput
 	Date      string
-	Change    AccountChange
+	Change    FormChange
 
 	txID    string
 	version int

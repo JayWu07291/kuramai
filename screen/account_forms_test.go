@@ -16,7 +16,7 @@ func savedAccount(t *testing.T, a *screen.App) rules.PaymentAccount {
 	if !ok {
 		t.Fatalf("不能儲存帳戶：%s", a.AccountForm.Change.Error)
 	}
-	a.AccountChangeSent(sub.ID, nil)
+	a.ChangeSent(sub.ID, nil)
 	return sub.Changes[0].(rules.SavePaymentAccount).Account
 }
 
@@ -69,7 +69,7 @@ func sendAccountChange(t *testing.T, a *screen.App, s *syncer.Sync, sub syncer.S
 		t.Fatal("沒有可以送出的修改")
 	}
 	_, err := s.Send(t.Context(), sub)
-	a.AccountChangeSent(sub.ID, err)
+	a.ChangeSent(sub.ID, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func savedOpening(t *testing.T, a *screen.App) rules.Change {
 	if !ok {
 		t.Fatalf("不能儲存期初餘額：%s", a.OpeningForm.Change.Error)
 	}
-	a.AccountChangeSent(sub.ID, nil)
+	a.ChangeSent(sub.ID, nil)
 	return sub.Changes[0]
 }
 
@@ -235,7 +235,7 @@ func TestAFailedAccountChangeKeepsTheFormOpenWithTheError(t *testing.T) {
 	if a.AccountForm.Change.State != screen.ChangeSending {
 		t.Fatalf("狀態 %v，要送出中", a.AccountForm.Change.State)
 	}
-	a.AccountChangeSent(sub.ID, &rules.InputError{Message: "已經有叫「玉山」的付款帳戶"})
+	a.ChangeSent(sub.ID, &rules.InputError{Message: "已經有叫「玉山」的付款帳戶"})
 	if a.AccountForm == nil {
 		t.Fatal("送出失敗後，帳戶表單關閉了")
 	}
