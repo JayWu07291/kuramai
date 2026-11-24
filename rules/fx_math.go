@@ -25,14 +25,14 @@ func mulDivRound(a, b, c uint64) uint64 {
 	return min(q, math.MaxInt64)
 }
 
-func mulRate(orig int64, rate float64) int64 {
-	return int64(math.Round(float64(orig) * rate))
-}
-
 func rateOf(home, orig int64) *float64 {
 	if orig == 0 {
 		return nil
 	}
 	rate := float64(abs(home)) / float64(abs(orig))
 	return &rate
+}
+
+func MulRate(orig int64, rate float64) int64 {
+	return int64(math.Round(float64(orig) * rate))
 }

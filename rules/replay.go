@@ -189,7 +189,7 @@ func (u usable) await(currency string, orig int64, enters bool, postings []Posti
 }
 
 func atRate(orig int64, rate float64) fxValue {
-	amount := mulRate(orig, rate)
+	amount := MulRate(orig, rate)
 	return fxValue{amount: amount, rate: rateOf(amount, orig)}
 }
 
