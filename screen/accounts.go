@@ -137,7 +137,7 @@ func foreignRow(row *AccountRow, currency string, b syncer.AccountBalance, pools
 	}
 }
 
-func formatRate(rate float64) string {
-	s := strconv.FormatFloat(rate, 'f', 4, 64)
+func formatRate(rate rules.Rate) string {
+	s := strconv.FormatFloat(float64(rate), 'f', 4, 64)
 	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 }

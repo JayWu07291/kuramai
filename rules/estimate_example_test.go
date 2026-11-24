@@ -55,7 +55,7 @@ func TestAssembledFillMatchesEstimateFillRequestExample(t *testing.T) {
 	commit, err := l.Assemble(rules.AssembleInput{
 		Changes: changes,
 		Now:     time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC),
-		Rates:   rules.Rates{Market: map[string]map[string]float64{"JPY": {"2026-11-11": 0.2134}}},
+		Rates:   rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": {"2026-11-11": 0.2134}}},
 		Actor:   "iphone",
 	})
 	if err != nil {

@@ -45,9 +45,9 @@ func TestEstimateIsTheAmountTimesTheFloatRateRoundedOnce(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		orig   int64
-		rate   float64
+		rate   rules.Rate
 		want   int64
-		fxRate float64
+		fxRate rules.Rate
 	}{
 		{"49,000 JPY × 0.21567", 49000 * yen, 0.21567, int64(math.Round(49_000_000 * 0.21567)), 0.21567},
 		{".5 往遠離 0 的方向進位", 1, 1.5, 2, 2},

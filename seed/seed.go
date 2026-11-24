@@ -265,13 +265,13 @@ func (s *sender) send(changes []rules.Change, now time.Time) error {
 }
 
 func marketRates(from, to time.Time) rules.Rates {
-	jpy, usdRates := map[string]float64{}, map[string]float64{}
+	jpy, usdRates := map[string]rules.Rate{}, map[string]rules.Rate{}
 	for d, i := from, int64(0); !d.After(to); d, i = d.AddDate(0, 0, 1), i+1 {
 		day := d.Format(time.DateOnly)
-		jpy[day] = float64(20_500+i%17*50) / 100_000
-		usdRates[day] = float64(3_180+i%11*5) / 100
+		jpy[day] = rules.Rate(20_500+i%17*50) / 100_000
+		usdRates[day] = rules.Rate(3_180+i%11*5) / 100
 	}
-	return rules.Rates{Market: map[string]map[string]float64{"JPY": jpy, "USD": usdRates}}
+	return rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": jpy, "USD": usdRates}}
 }
 
 func (g *generator) uuid() string {

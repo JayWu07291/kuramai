@@ -23,7 +23,7 @@ func storedLunch(postings ...rules.StoredPosting) rules.StoredTransaction {
 	}
 }
 
-func jpyPosting(account, subcategory string, amount, orig int64, rate float64) rules.StoredPosting {
+func jpyPosting(account, subcategory string, amount, orig int64, rate rules.Rate) rules.StoredPosting {
 	currency := "JPY"
 	p := rules.StoredPosting{Amount: amount, OrigCurrency: &currency, OrigAmount: &orig, FxRate: &rate}
 	if account != "" {

@@ -6,7 +6,7 @@ const reasonFxCost = "換匯成本重算"
 
 type fxValue struct {
 	amount   int64
-	rate     *float64
+	rate     *Rate
 	estimate bool
 }
 
@@ -44,7 +44,7 @@ type outflow struct {
 	waits, enters                      bool
 }
 
-func (o *outflow) value(rate *float64) fxValue {
+func (o *outflow) value(rate *Rate) fxValue {
 	home := o.paid + o.filled
 	if o.short > 0 && rate != nil {
 		home += MulRate(o.short, *rate)

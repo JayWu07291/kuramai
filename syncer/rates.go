@@ -26,7 +26,7 @@ const (
 
 var errRateNotFound = errors.New("匯率來源沒有這一天的匯率")
 
-func (s *Sync) MarketRate(ctx context.Context, currency, date string) (float64, error) {
+func (s *Sync) MarketRate(ctx context.Context, currency, date string) (rules.Rate, error) {
 	key := rules.RateDay{Currency: currency, Date: date}
 	s.ratesMu.Lock()
 	rate, ok := s.rates[key]
@@ -44,7 +44,7 @@ func (s *Sync) MarketRate(ctx context.Context, currency, date string) (float64, 
 	return rate, nil
 }
 
-func (s *Sync) fetchMarketRate(ctx context.Context, currency, date string) (float64, error) {
+func (s *Sync) fetchMarketRate(ctx context.Context, currency, date string) (rules.Rate, error) {
 	code := strings.ToLower(currency)
 	if date >= s.Today() {
 		return s.rateAt(ctx, latestTag, code)
@@ -56,7 +56,7 @@ func (s *Sync) fetchMarketRate(ctx context.Context, currency, date string) (floa
 	return rate, err
 }
 
-func (s *Sync) rateAt(ctx context.Context, tag, code string) (float64, error) {
+func (s *Sync) rateAt(ctx context.Context, tag, code string) (rules.Rate, error) {
 	urls := s.cfg.RateURLs
 	if len(urls) == 0 {
 		urls = rateURLs
@@ -74,7 +74,7 @@ func (s *Sync) rateAt(ctx context.Context, tag, code string) (float64, error) {
 	return 0, failed
 }
 
-func (s *Sync) rateFrom(ctx context.Context, url, code string) (float64, error) {
+func (s *Sync) rateFrom(ctx context.Context, url, code string) (rules.Rate, error) {
 	timeout := s.cfg.RateTimeout
 	if timeout <= 0 {
 		timeout = defaultRateTimeout
@@ -116,12 +116,12 @@ func (s *Sync) rateFrom(ctx context.Context, url, code string) (float64, error) 
 	return parseRate(twd)
 }
 
-func parseRate(n json.Number) (float64, error) {
+func parseRate(n json.Number) (rules.Rate, error) {
 	r, err := n.Float64()
 	if err != nil || !(r > 0) {
 		return 0, fmt.Errorf("匯率 %s 不是正數", n)
 	}
-	return r, nil
+	return rules.Rate(r), nil
 }
 
 func (s *Sync) fetchRates(ctx context.Context, items []rules.MissingItem, rates *rules.Rates) error {
@@ -131,7 +131,7 @@ func (s *Sync) fetchRates(ctx context.Context, items []rules.MissingItem, rates 
 			days = append(days, rules.RateDay{Currency: it.ID, Date: it.Date})
 		}
 	}
-	got := make([]float64, len(days))
+	got := make([]rules.Rate, len(days))
 	failed := make([]error, len(days))
 	var wg sync.WaitGroup
 	for i, d := range days {
@@ -147,10 +147,10 @@ func (s *Sync) fetchRates(ctx context.Context, items []rules.MissingItem, rates 
 			continue
 		}
 		if rates.Market == nil {
-			rates.Market = map[string]map[string]float64{}
+			rates.Market = map[string]map[string]rules.Rate{}
 		}
 		if rates.Market[d.Currency] == nil {
-			rates.Market[d.Currency] = map[string]float64{}
+			rates.Market[d.Currency] = map[string]rules.Rate{}
 		}
 		rates.Market[d.Currency][d.Date] = got[i]
 	}
