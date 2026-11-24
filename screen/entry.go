@@ -401,7 +401,7 @@ func (a *App) EntrySettingsCached(s rules.Settings, ok bool) {
 func (a *App) EntrySettingsLoading() { a.EntrySettings.load() }
 
 func (a *App) EntrySettingsRead(s rules.Settings, err error) {
-	a.blocked(err)
+	a.reloginOrUpdate(err)
 	if a.Phase != PhaseReady {
 		return
 	}
