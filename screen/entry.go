@@ -252,6 +252,14 @@ func (e *Entry) SubcategoryName() string {
 	return ""
 }
 
+func (e *Entry) SubcategoryIcon(id string) string {
+	i := slices.IndexFunc(e.settings.Subcategories, func(s rules.Subcategory) bool { return s.ID == id })
+	if i < 0 {
+		return ""
+	}
+	return e.settings.Subcategories[i].Icon
+}
+
 func (e *Entry) accounts() []rules.PaymentAccount {
 	var out []rules.PaymentAccount
 	for _, a := range e.settings.PaymentAccounts {

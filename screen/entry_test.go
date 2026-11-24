@@ -601,3 +601,17 @@ func TestTheEntryDateMovesByOneDay(t *testing.T) {
 		t.Errorf("交易日 %s（%s）", a.Entry.Date, a.Entry.DateLabel())
 	}
 }
+
+func TestASubcategoryGivesItsIconCode(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenEntry(today)
+	s := entrySettings()
+	s.Subcategories[0].Icon = "utensils"
+	a.EntrySettingsRead(s, nil)
+	if got := a.Entry.SubcategoryIcon("lunch"); got != "utensils" {
+		t.Errorf("午餐的圖示 %q", got)
+	}
+	if got := a.Entry.SubcategoryIcon("dinner"); got != "" {
+		t.Errorf("沒有圖示的晚餐 %q", got)
+	}
+}
