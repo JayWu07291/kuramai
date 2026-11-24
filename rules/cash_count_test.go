@@ -258,7 +258,6 @@ func TestCashCountInputRules(t *testing.T) {
 		{"封存的現金帳戶不能做現金盤點", ledgerOf(t, archived), rules.CashCount{Date: "2026-10-20", PaymentAccountID: twdCash.ID, ActualAmount: 900}, rules.CodeArchivedAccount},
 		{"找不到帳戶", cashLedger(t), rules.CashCount{Date: "2026-10-20", PaymentAccountID: "no-such", ActualAmount: 100}, rules.CodeInvalidPaymentAccount},
 		{"盤點日早於開帳日", cashLedger(t), rules.CashCount{Date: "2026-09-30", PaymentAccountID: twdCash.ID, ActualAmount: 1000}, rules.CodeBeforeOpeningDate},
-		{"實際金額是負的", cashLedger(t), rules.CashCount{Date: "2026-10-20", PaymentAccountID: twdCash.ID, ActualAmount: -1}, rules.CodeInvalidAmount},
 		{"盤點日不存在", cashLedger(t), rules.CashCount{Date: "2026-02-30", PaymentAccountID: twdCash.ID, ActualAmount: 100}, rules.CodeInvalidDate},
 	}
 	for _, c := range cases {

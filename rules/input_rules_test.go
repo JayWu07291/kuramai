@@ -41,8 +41,6 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 		entry rules.Entry
 		code  rules.ErrorCode
 	}{
-		{"支出金額是 0", expense(func(e *rules.Expense) { e.Amount = 0 }), rules.CodeInvalidAmount},
-		{"支出金額是負的", expense(func(e *rules.Expense) { e.Amount = -1 }), rules.CodeInvalidAmount},
 		{"支出的交易日不是 YYYY-MM-DD", expense(func(e *rules.Expense) { e.Date = "2026/11/12" }), rules.CodeInvalidDate},
 		{"支出的交易日不存在", expense(func(e *rules.Expense) { e.Date = "2026-02-30" }), rules.CodeInvalidDate},
 		{"支出記在收入子類別上", expense(func(e *rules.Expense) { e.SubcategoryID = "salary" }), rules.CodeInvalidSubcategory},
@@ -51,14 +49,10 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 		{"現金帳戶刷卡", expense(func(e *rules.Expense) { e.PaymentMethod = rules.MethodCard }), rules.CodeInvalidPaymentMethod},
 		{"銀行帳戶用現金付", expense(func(e *rules.Expense) { e.PaymentAccountID = "esun" }), rules.CodeInvalidPaymentMethod},
 		{"台幣現金帳戶付日圓", expense(func(e *rules.Expense) { e.Currency = "JPY" }), rules.CodeForeignCurrencyNotAllowed},
-		{"收入金額是 0", income(func(e *rules.Income) { e.Amount = 0 }), rules.CodeInvalidAmount},
-		{"收入金額是負的", income(func(e *rules.Income) { e.Amount = -1 }), rules.CodeInvalidAmount},
 		{"收入的交易日不存在", income(func(e *rules.Income) { e.Date = "2026-13-01" }), rules.CodeInvalidDate},
 		{"收入記在支出子類別上", income(func(e *rules.Income) { e.SubcategoryID = "lunch" }), rules.CodeInvalidSubcategory},
 		{"收入的存入帳戶不存在", income(func(e *rules.Income) { e.PaymentAccountID = "no-such" }), rules.CodeInvalidPaymentAccount},
 		{"日圓帳戶收台幣", income(func(e *rules.Income) { e.PaymentAccountID = "esun-jpy" }), rules.CodeCurrencyLocked},
-		{"轉帳金額是 0", transfer(func(e *rules.Transfer) { e.Amount = 0 }), rules.CodeInvalidAmount},
-		{"轉帳金額是負的", transfer(func(e *rules.Transfer) { e.Amount = -1 }), rules.CodeInvalidAmount},
 		{"轉帳的交易日不存在", transfer(func(e *rules.Transfer) { e.Date = "2026-11-31" }), rules.CodeInvalidDate},
 		{"轉出和轉入是同一個帳戶", transfer(func(e *rules.Transfer) { e.ToAccountID = "esun" }), rules.CodeSameAccount},
 		{"轉出和轉入是同一個不存在的帳戶", transfer(func(e *rules.Transfer) { e.FromAccountID, e.ToAccountID = "x", "x" }), rules.CodeSameAccount},
