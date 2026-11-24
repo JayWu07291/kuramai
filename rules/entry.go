@@ -296,8 +296,8 @@ func atMarketRate(currency string, postings []PostingRow, u usable) []PostingRow
 		orig := p.Amount
 		p.Amount, p.OrigCurrency, p.OrigAmount, p.IsEstimate = 0, &currency, &orig, true
 		if ok {
-			p.Amount = MulRate(orig, rate)
-			p.FxRate = rateOf(p.Amount, orig)
+			v := atRate(orig, rate)
+			p.Amount, p.FxRate = v.amount, v.rate
 		}
 	}
 	return postings

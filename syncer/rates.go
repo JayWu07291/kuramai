@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -119,7 +118,7 @@ func (s *Sync) rateFrom(ctx context.Context, url, code string) (float64, error) 
 
 func parseRate(n json.Number) (float64, error) {
 	r, err := n.Float64()
-	if err != nil || !(r > 0) || math.IsInf(r, 0) {
+	if err != nil || !(r > 0) {
 		return 0, fmt.Errorf("匯率 %s 不是正數", n)
 	}
 	return r, nil

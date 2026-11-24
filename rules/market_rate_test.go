@@ -215,3 +215,13 @@ func TestReplayingAtTheStoredFloatRateGivesTheFirstResult(t *testing.T) {
 	}
 	assertInputRate(t, l, "pay", 0.21567)
 }
+
+func TestFillingAtAFloatRateGivesTheSameResultAsANewTransaction(t *testing.T) {
+	_, direct := fxSend(t, fxLedger(t), jpyOn("2027-05-01", 0.21567), payByCard("pay", "2027-05-01", "JPY", 49000*yen))
+	_, filled := fxSend(t, fxLedger(t), nil, payByCard("pay", "2027-05-01", "JPY", 49000*yen))
+	_, filled = fxSend(t, filled, jpyOn("2027-05-01", 0.21567), rules.FillEstimate{TxID: "pay"})
+	if got, want := homeOf(t, filled, "pay"), homeOf(t, direct, "pay"); got != want || want != 10_567_830 {
+		t.Errorf("補算後的台幣金額是 %d，新增時算的是 %d，要 10567830", got, want)
+	}
+	assertInputRate(t, filled, "pay", 0.21567)
+}

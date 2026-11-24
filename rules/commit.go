@@ -72,14 +72,14 @@ type TransactionRow struct {
 }
 
 type PostingRow struct {
-	TxID             string  `json:"tx_id"`
-	PaymentAccountID *string `json:"payment_account_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	Amount           int64   `json:"amount"`
-	OrigCurrency     *string `json:"orig_currency"`
-	OrigAmount       *int64  `json:"orig_amount"`
+	TxID             string   `json:"tx_id"`
+	PaymentAccountID *string  `json:"payment_account_id"`
+	SubcategoryID    *string  `json:"subcategory_id"`
+	Amount           int64    `json:"amount"`
+	OrigCurrency     *string  `json:"orig_currency"`
+	OrigAmount       *int64   `json:"orig_amount"`
 	FxRate           *float64 `json:"fx_rate"`
-	IsEstimate       bool    `json:"is_estimate"`
+	IsEstimate       bool     `json:"is_estimate"`
 }
 
 func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
