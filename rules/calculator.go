@@ -136,8 +136,6 @@ func evaluate(tokens []string) (value *big.Rat, ok bool) {
 	return value, true
 }
 
-const problemNotAboveZero = "金額要大於 0"
-
 type Settled struct {
 	Amount    int64
 	HasAmount bool
@@ -176,7 +174,7 @@ func Settle(expr, currency string) Settled {
 	}
 	s := Settled{Amount: rounded.Int64(), HasAmount: true}
 	if s.Amount <= 0 {
-		s.Problem = problemNotAboveZero
+		s.Problem = "金額要大於 0"
 	}
 	return s
 }
@@ -218,7 +216,7 @@ func (in AmountInput) Settle() Settled {
 		expr = in.lastExpr()
 	}
 	s := Settle(expr, in.Currency)
-	if in.Negative && s.HasAmount && s.Problem == problemNotAboveZero {
+	if in.Negative && s.HasAmount {
 		s.Problem = ""
 	}
 	return s

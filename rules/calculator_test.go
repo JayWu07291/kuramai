@@ -228,10 +228,13 @@ func TestAFieldThatAllowsNegativeStartsWithAMinus(t *testing.T) {
 	if in.Expr != "−" {
 		t.Fatalf("得到 %q，要 −", in.Expr)
 	}
-	in = pressAll(in, "+", "5", "0", "0", "+", "2", "0", "0")
-	if in.Expr != "−500+200" {
-		t.Fatalf("得到 %q，要 −500+200", in.Expr)
+	if in = pressAll(in, "+", "×", "5", "0", "0"); in.Expr != "−500" {
+		t.Errorf("得到 %q，要 −500", in.Expr)
 	}
+}
+
+func TestAFieldThatAllowsNegativeSettlesALeadingMinusAsANegativeAmount(t *testing.T) {
+	in := pressAll(rules.AmountInput{Currency: "TWD", Negative: true}, "−", "5", "0", "0", "+", "2", "0", "0")
 	assertSettled(t, in.Settle(), amount(-300))
 }
 
