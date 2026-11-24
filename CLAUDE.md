@@ -14,7 +14,7 @@ Run Python through uv (`uv add`, `uv run pytest`), never conda.
 ## Topics
 
 ### Workflow
-One issue, one PR: where a session ends, branching, TDD, review, merging, high-risk changes and the end-of-session report. See `docs/agents/workflow.md`.
+One issue, one PR: how a spec splits into tickets, where a session ends, branching, TDD, review, merging, high-risk changes and the end-of-session report. See `docs/agents/workflow.md`.
 
 ### Testing
 Before writing a test: the seams (Go rules package, new Worker API, and the old seams kept until the switch), their fakes, the JSON examples in `api-examples/`, and what makes a good test. See `docs/agents/testing.md`.
@@ -29,7 +29,7 @@ Before changing any screen under `web/`: the "ledger paper" (帳本紙) design s
 Before writing iPhone or Windows app code, using a MyGO API for the first time, or upgrading MyGO: where to read MyGO, the project's patterns, the known deviations and the local patch. See `docs/agents/mygo.md`. The user's iPhone guide is `docs/iphone.md`.
 
 ### App design
-Before changing any iPhone or Windows app screen: the development-period look, the components and the styles to avoid. See `DESIGN.md`.
+Before changing any iPhone or Windows app screen: the reference screens (PWA page and design draft), the development-period look, the components and the styles to avoid. See `DESIGN.md`.
 
 ### Production checks
 Before changing sign-in, the service worker, the API client, or the iPhone home-screen layout: what the local preview cannot show and how to check it after deploying. See `docs/agents/production-checks.md`.
