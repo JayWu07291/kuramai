@@ -47,6 +47,8 @@ type Entry struct {
 
 	uses              rules.Uses
 	usesShown         bool
+	merchantTagUses   rules.MerchantTagUses
+	merchantTagShown  bool
 	subcategoryChosen bool
 
 	shortcut *shortcut
@@ -277,20 +279,14 @@ func (e *Entry) Methods() []rules.PaymentMethod {
 }
 
 func (e *Entry) Merchants() []Choice {
-	var out []Choice
-	for _, m := range e.settings.Merchants {
-		out = append(out, Choice{m.ID, m.Name})
-	}
-	return out
+	return merchantChoices(e.settings.Merchants, e.merchantTagUses.Merchants)
 }
 
-func (e *Entry) Tags() []Choice {
-	var out []Choice
-	for _, t := range e.settings.Tags {
-		out = append(out, Choice{t.ID, t.Name})
-	}
-	return out
-}
+func (e *Entry) FrequentMerchants() []Choice { return used(e.Merchants(), e.merchantTagUses.Merchants) }
+
+func (e *Entry) Tags() []Choice { return tagChoices(e.settings.Tags, e.merchantTagUses.Tags) }
+
+func (e *Entry) FrequentTags() []Choice { return used(e.Tags(), e.merchantTagUses.Tags) }
 
 func (e *Entry) content(amount int64) rules.Entry {
 	item := e.itemToSave()
