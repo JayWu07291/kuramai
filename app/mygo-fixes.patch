@@ -494,3 +494,55 @@ index 0000000..bfd8ae0
 +		t.Errorf("tapped %v", got)
 +	}
 +}
+diff --git a/ui/input.go b/ui/input.go
+index 4f21e4f..233a446 100644
+--- a/ui/input.go
++++ b/ui/input.go
+@@ -1729,6 +1729,12 @@ func (e *node) Hovered() bool {
+ 	if rt.insp.isForced(e.id, forceHover) {
+ 		return true
+ 	}
++	if rt.lastPointerTouch {
++		// A finger is no pointer hovering, as for the scrollbars
++		// (paint.go): a pinch moves the pointer to the middle of its two
++		// fingers, which lit what it passed.
++		return false
++	}
+ 	if !slices.Contains(rt.hover, e.id) {
+ 		return false
+ 	}
+diff --git a/ui/touch_hover_test.go b/ui/touch_hover_test.go
+new file mode 100644
+index 0000000..d03bf02
+--- /dev/null
++++ b/ui/touch_hover_test.go
+@@ -0,0 +1,29 @@
++package ui
++
++import "testing"
++
++// A finger hovers nothing: a pinch moves the pointer to the middle of its
++// two fingers, and the buttons it passed lit as it went. A mouse still
++// hovers.
++func TestTouchHoversNothing(t *testing.T) {
++	var a, b bool
++	tt := coreNewTester(func(c *context) {
++		coreRow(c).Children(func() {
++			a = coreButton(c, "A").Size(100, 40).Hovered()
++			b = coreButton(c, "B").Size(100, 40).Hovered()
++		})
++	}, 300, 100)
++	tt.Frame()
++	tt.FingerDown(50, 20)
++	tt.FingerCancel() // the pinch takes the press
++	tt.FingerMove(150, 20)
++	tt.Frame()
++	if a || b {
++		t.Errorf("a finger at B: A hovered %v, B hovered %v", a, b)
++	}
++	tt.Move(150, 20)
++	tt.Frame()
++	if !b {
++		t.Error("a mouse over B: B does not hover")
++	}
++}
