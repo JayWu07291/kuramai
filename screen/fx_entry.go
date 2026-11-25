@@ -6,9 +6,9 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-var currencyNames = map[string]string{
-	"TWD": "新台幣", "JPY": "日圓", "USD": "美元", "EUR": "歐元", "KRW": "韓元",
-	"CNY": "人民幣", "HKD": "港幣", "GBP": "英鎊", "THB": "泰銖", "SGD": "新加坡幣",
+var currencyLabels = map[string]string{
+	"TWD": "新台幣 $", "JPY": "日圓 ¥", "USD": "美元 $", "EUR": "歐元 €", "KRW": "韓元 ₩",
+	"CNY": "人民幣 ¥", "HKD": "港幣 $", "GBP": "英鎊 £", "THB": "泰銖 ฿", "SGD": "新加坡幣 $",
 }
 
 type rateResult struct {
@@ -41,7 +41,7 @@ func (e *Entry) Currencies() []Choice {
 	}
 	out := make([]Choice, len(rules.Currencies))
 	for i, c := range rules.Currencies {
-		out[i] = Choice{c, strings.TrimSpace(c + " " + currencyNames[c])}
+		out[i] = Choice{c, strings.TrimSpace(c + " " + currencyLabels[c])}
 	}
 	return out
 }

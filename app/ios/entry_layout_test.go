@@ -31,7 +31,6 @@ func lunchItems(t *testing.T) (*app, *ui.Tester) {
 		{Item: "鍋貼", Count: 1, LastDate: &date},
 	}}, nil)
 	tt.Frame()
-	tap(t, tt, "收起")
 	return a, tt
 }
 
@@ -75,8 +74,8 @@ func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "選 鍋貼")
 	tt.Frame()
-	if a.state.Entry.Item != "鍋貼" || a.showingMore {
-		t.Errorf("品項 %q，清單還開著 %v", a.state.Entry.Item, a.showingMore)
+	if a.state.Entry.Item != "鍋貼" || a.sheet != sheetNone {
+		t.Errorf("品項 %q，清單還開著 %v", a.state.Entry.Item, a.sheet)
 	}
 }
 
@@ -84,16 +83,14 @@ func TestOfflineTheAddButtonsAreDisabled(t *testing.T) {
 	a, tt := entryApp(t)
 	a.state.CameOnline(false)
 	tt.Frame()
-	for _, name := range []string{"新增子類別", "新增標籤"} {
-		if !access(t, tt, name).Disabled {
-			t.Errorf("離線時 %q 可以按", name)
-		}
+	if !access(t, tt, "新增子類別").Disabled {
+		t.Error("離線時「新增子類別」可以按")
 	}
 }
 
 func TestTheAddSubcategoryButtonOpensItsForm(t *testing.T) {
 	a, tt := entryApp(t)
-	tap(t, tt, "收起", "新增子類別")
+	tap(t, tt, "新增子類別")
 	tt.Frame()
 	if a.state.SubcategoryForm == nil {
 		t.Fatal("沒有新增子類別的表單")
@@ -101,25 +98,26 @@ func TestTheAddSubcategoryButtonOpensItsForm(t *testing.T) {
 	wantTexts(t, tt, "名稱", "不新增")
 }
 
-func TestTheAddTagFormSendsTheTypedName(t *testing.T) {
+func TestATagTypedInTheTagSheetIsSent(t *testing.T) {
 	a, tt := entryApp(t)
-	tap(t, tt, "收起", "新增標籤")
-	tt.Frame()
+	tap(t, tt, "標籤", "新的標籤")
 	tt.Type("出差")
-	click(t, tt, "新增")
+	tt.Frame()
+	click(t, tt, "新增標籤")
 	tt.Frame()
 	if f := a.state.TagForm; f == nil || f.Name != "出差" || f.Change.State != screen.ChangeSending {
 		t.Errorf("新增標籤後的表單 %+v", f)
 	}
+	wantTexts(t, tt, "新增中")
 }
 
-func TestNotAddingClosesTheForm(t *testing.T) {
+func TestNotAddingClosesTheSubcategoryForm(t *testing.T) {
 	a, tt := entryApp(t)
-	tap(t, tt, "收起", "新增標籤")
+	tap(t, tt, "新增子類別")
 	tt.Frame()
 	click(t, tt, "不新增")
 	tt.Frame()
-	if a.state.TagForm != nil {
+	if a.state.SubcategoryForm != nil {
 		t.Error("「不新增」沒有關掉表單")
 	}
 }
@@ -143,14 +141,12 @@ func TestTheSubcategoriesShowInTheOrderTheEntryGives(t *testing.T) {
 	}
 }
 
-func TestTheCurrencyMenuShowsTheChosenCurrency(t *testing.T) {
+func TestTheCurrencyButtonShowsTheChosenCurrency(t *testing.T) {
 	a, tt := entryApp(t)
 	a.state.Entry.ChooseAccount("esun")
 	a.state.Entry.ChooseCurrency("JPY")
 	tt.Frame()
-	if got, _ := tt.AccessByRole(ui.RolePopUpButton, "幣別"); got.Value != "JPY 日圓" {
-		t.Errorf("幣別 %+v", got)
-	}
+	access(t, tt, "幣別 JPY")
 }
 
 func TestTheKeypadDotCanBeTappedForEveryCurrency(t *testing.T) {
@@ -187,7 +183,7 @@ func TestTheConversionNoteIsShownBeforeSaving(t *testing.T) {
 
 func TestAnExchangeShowsItsRate(t *testing.T) {
 	a, tt := entryApp(t)
-	tap(t, tt, "收起", "轉帳")
+	tap(t, tt, "轉帳")
 	e := a.state.Entry
 	e.ChooseAccount("esun")
 	e.ChooseToAccount("cash-jpy")
@@ -196,7 +192,7 @@ func TestAnExchangeShowsItsRate(t *testing.T) {
 	wantPrefix(t, tt, "1 JPY = ")
 }
 
-func TestManySubcategoriesLeaveTheKindsAndSaveInReach(t *testing.T) {
+func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T) {
 	a := offlineApp(t)
 	tt := tester(a)
 	click(t, tt, "記一筆")
@@ -208,10 +204,23 @@ func TestManySubcategoriesLeaveTheKindsAndSaveInReach(t *testing.T) {
 	a.state.Entry.Press("8")
 	a.state.Entry.Press(screen.KeyPlus)
 	tt.Frame()
-	click(t, tt, "儲存")
+	tt.Scroll(200, 200, 0, 2000)
+	tt.Frame()
+	click(t, tt, "=")
 	if a.state.Entry.Amount.Display() != "16" {
-		t.Error("「儲存」沒有呼叫 EntrySave")
+		t.Error("「=」沒有按到計算機")
 	}
+	click(t, tt, "7")
+	if a.state.Entry.Amount.Display() != "7" {
+		t.Errorf("按「7」後金額 %q", a.state.Entry.Amount.Display())
+	}
+	click(t, tt, "標籤")
+	tt.Frame()
+	if a.sheet != sheetTags {
+		t.Error("「標籤」沒有打開 Bottom Sheet")
+	}
+	click(t, tt, "關閉")
+	tt.Frame()
 	click(t, tt, "收入")
 	if a.state.Entry.Kind != rules.KindIncome {
 		t.Errorf("點「收入」後是 %s", a.state.Entry.Kind)
@@ -224,7 +233,7 @@ func TestAShortcutURLOpensTheEntry(t *testing.T) {
 	a.openURL("kuramai-test://new?amount=120&item=%E6%8B%89%E9%BA%B5")
 	a.state.EntrySettingsRead(entrySettings(), nil)
 	tt.Frame()
-	wantTexts(t, tt, "記一筆", "120")
+	wantTexts(t, tt, "120")
 	if got, _ := tt.AccessByRole(ui.RoleTextField, "品項"); got.Value != "拉麵" {
 		t.Errorf("品項 %+v", got)
 	}
