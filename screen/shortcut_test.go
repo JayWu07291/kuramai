@@ -24,7 +24,7 @@ type filled struct {
 }
 
 func filledOf(e *screen.Entry) filled {
-	return filled{e.Amount.Expr, e.Item, e.AccountID, e.Kind, e.Method}
+	return filled{e.Amount.Display(), e.Item, e.AccountID, e.Kind, e.Method}
 }
 
 func TestAShortcutFillsTheNewEntry(t *testing.T) {
@@ -61,10 +61,10 @@ func TestAShortcutIgnoresOnlyItsInvalidParameter(t *testing.T) {
 		query string
 		want  filled
 	}{
-		"金額不是數字時不帶入金額":   {"amount=12a" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
-		"金額是 0 時不帶入金額":   {"amount=0" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
-		"金額是負數時不帶入金額":    {"amount=-5" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
-		"金額超過 9 位時不帶入金額": {"amount=1234567890" + others, filled{"", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額不是數字時不帶入金額":   {"amount=12a" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額是 0 時不帶入金額":   {"amount=0" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額是負數時不帶入金額":    {"amount=-5" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額超過 9 位時不帶入金額": {"amount=1234567890" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
 		"找不到的帳戶用預設帳戶":    {"amount=120&item=%E6%8B%89%E9%BA%B5&account=nope&kind=income&method=transfer", filled{"120", "拉麵", "cash", rules.KindIncome, rules.MethodCash}},
 		"封存的帳戶用預設帳戶":     {"amount=120&item=%E6%8B%89%E9%BA%B5&account=old&kind=income&method=transfer", filled{"120", "拉麵", "cash", rules.KindIncome, rules.MethodCash}},
 		"轉帳種類用支出":        {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=transfer&method=transfer", filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodTransfer}},
@@ -85,13 +85,13 @@ func TestAShortcutAmountIsNormalizedLikeThePWA(t *testing.T) {
 		"12.50":       "12.5",
 		"120.0":       "120",
 		"0.4":         "0.4",
-		"1234567.89":  "1234567.89",
-		"12.":         "",
-		".5":          "",
-		"1234567.891": "",
+		"1234567.89":  "1,234,567.89",
+		"12.":         "0",
+		".5":          "0",
+		"1234567.891": "0",
 	} {
 		t.Run(raw, func(t *testing.T) {
-			if got := openShortcut(t, "kuramai://new?amount="+raw).Amount.Expr; got != want {
+			if got := openShortcut(t, "kuramai://new?amount="+raw).Amount.Display(); got != want {
 				t.Errorf("金額 %q，要 %q", got, want)
 			}
 		})
@@ -124,8 +124,8 @@ func TestAnAccountChosenBeforeTheReadIsKeptOverTheShortcut(t *testing.T) {
 }
 
 func TestATestAppShortcutFillsTheNewEntry(t *testing.T) {
-	if e := openShortcut(t, "kuramai-test://new?amount=35"); e.Amount.Expr != "35" {
-		t.Errorf("金額 %q", e.Amount.Expr)
+	if e := openShortcut(t, "kuramai-test://new?amount=35"); e.Amount.Display() != "35" {
+		t.Errorf("金額 %q", e.Amount.Display())
 	}
 }
 

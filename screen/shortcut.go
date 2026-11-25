@@ -2,6 +2,7 @@ package screen
 
 import (
 	"cmp"
+	"math/big"
 	"net/url"
 	"regexp"
 	"slices"
@@ -31,7 +32,9 @@ func (a *App) OpenShortcut(raw, today string) bool {
 	if k := rules.Kind(q.Get("kind")); k == rules.KindExpense || k == rules.KindIncome {
 		e.Kind = k
 	}
-	e.Amount.Expr = shortcutAmount(q.Get("amount"))
+	if amount, ok := shortcutAmount(q.Get("amount")); ok {
+		e.Amount = showing(e.Amount.Currency, amount)
+	}
 	e.Item = strings.TrimSpace(q.Get("item"))
 	e.shortcut = &shortcut{accountKey: q.Get("account")}
 	if m := rules.PaymentMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {
@@ -41,19 +44,20 @@ func (a *App) OpenShortcut(raw, today string) bool {
 	return true
 }
 
-func shortcutAmount(raw string) string {
+func shortcutAmount(raw string) (int64, bool) {
 	m := shortcutAmountPattern.FindStringSubmatch(raw)
 	if m == nil {
-		return ""
+		return 0, false
 	}
 	expr := cmp.Or(strings.TrimLeft(m[1], "0"), "0")
 	if frac := strings.TrimRight(m[2], "0"); frac != "" {
 		expr += "." + frac
 	}
 	if expr == "0" || len(strings.Replace(expr, ".", "", 1)) > shortcutAmountDigits {
-		return ""
+		return 0, false
 	}
-	return expr
+	value, _ := new(big.Rat).SetString(expr)
+	return roundToUnits(value).Int64(), true
 }
 
 func (e *Entry) useShortcut() {

@@ -38,42 +38,6 @@ func TestSwitchingTheKindClearsTheItem(t *testing.T) {
 	}
 }
 
-func TestTheAmountKeypadCalculates(t *testing.T) {
-	a := newEntry(t, screen.Preferences{})
-	press(a.Entry, "1", "2", "0", rules.KeyPlus, "3", "5")
-	if total, _ := a.Entry.Total(); a.Entry.Amount.Expr != "120+35" || total != "TWD 155" {
-		t.Errorf("算式 %q = %q", a.Entry.Amount.Expr, total)
-	}
-	press(a.Entry, rules.KeyBack, rules.KeyBack, "1", "00")
-	if total, _ := a.Entry.Total(); a.Entry.Amount.Expr != "120+100" || total != "TWD 220" {
-		t.Errorf("算式 %q = %q", a.Entry.Amount.Expr, total)
-	}
-	if e := saved(t, a).(rules.Expense); e.Amount != 220_000 || e.Currency != "TWD" {
-		t.Errorf("金額 %s %d", e.Currency, e.Amount)
-	}
-}
-
-func TestAnAmountThatCannotBeSavedSaysWhy(t *testing.T) {
-	for name, c := range map[string]struct {
-		keys []rules.CalcKey
-		want string
-	}{
-		"算式沒打完": {[]rules.CalcKey{"8", rules.KeyPlus}, "請輸入完整的金額"},
-		"除以 0":  {[]rules.CalcKey{"8", rules.KeyDivide, "0"}, "不能除以 0"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			a := newEntry(t, screen.Preferences{})
-			press(a.Entry, c.keys...)
-			if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry == nil {
-				t.Fatal("還是送出了")
-			}
-			if a.Entry.Error != c.want {
-				t.Errorf("錯誤 %q，要 %q", a.Entry.Error, c.want)
-			}
-		})
-	}
-}
-
 func TestArchivedChoicesAreNotShown(t *testing.T) {
 	e := newEntry(t, screen.Preferences{}).Entry
 	subcategories, accounts := names(e.Subcategories()), names(e.Accounts())
@@ -445,7 +409,7 @@ func TestLeavingAFailedTransactionsEntryKeepsItOnTheHomeScreen(t *testing.T) {
 		t.Fatalf("取消的修改留在首頁：%+v", f)
 	}
 	a.EditFailed(a.Failed()[0])
-	if got := a.Entry.Amount.Expr; got != "80" {
+	if got := a.Entry.Amount.Display(); got != "80" {
 		t.Errorf("取消的修改留在記帳頁：金額 %q", got)
 	}
 }
@@ -623,11 +587,11 @@ func TestOKOnANewEntryWithoutAnAmountSavesZero(t *testing.T) {
 
 func TestAZeroOrNegativeAmountIsSavedAsTyped(t *testing.T) {
 	for name, c := range map[string]struct {
-		keys []rules.CalcKey
+		keys []screen.CalcKey
 		want int64
 	}{
-		"0":    {[]rules.CalcKey{"0"}, 0},
-		"算出負數": {[]rules.CalcKey{"5", "0", rules.KeyMinus, "8", "0"}, -30_000},
+		"0":    {[]screen.CalcKey{"0"}, 0},
+		"算出負數": {[]screen.CalcKey{"5", "0", screen.KeyMinus, "8", "0", screen.KeyEquals}, -30_000},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})

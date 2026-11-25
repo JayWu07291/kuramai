@@ -97,15 +97,17 @@ func newOrEdit(txID string, version int, e rules.Entry, now time.Time) rules.Cha
 	return rules.EditTransaction{TxID: txID, Entry: e, SeenVersion: version}
 }
 
-func pressAmount(box *rules.AmountInput, key rules.CalcKey) {
-	*box = rules.PressAmount(*box, key)
+func equalled(boxes ...*Calculator) bool {
+	pending := false
+	for _, b := range boxes {
+		if b.pending != "" {
+			b.Press(KeyEquals)
+			pending = true
+		}
+	}
+	return pending
 }
 
-func settledAmount(box rules.AmountInput) (int64, bool) {
-	s := box.Settle()
-	return s.Amount, s.HasAmount
-}
-
-func prefilled(amount int64, currency string, negative bool) rules.AmountInput {
-	return rules.AmountInput{Currency: currency, Expr: amountExpr(amount, currency), Negative: negative}
+func settledAmount(box Calculator) (int64, bool) {
+	return box.amount(), box.pending == ""
 }

@@ -14,7 +14,6 @@ type ItemRow struct {
 }
 
 type filledAmount struct {
-	expr     string
 	currency string
 }
 
@@ -81,9 +80,10 @@ func (e *Entry) ChooseItem(item string) {
 			e.ChooseMethod(c.PaymentMethod)
 		}
 	}
-	if c.Currency == e.Amount.Currency && e.Amount.Expr == "" {
-		e.Amount.Expr = amountExpr(c.Amount, c.Currency)
-		e.filled = &filledAmount{expr: e.Amount.Expr, currency: c.Currency}
+	if c.Currency == e.Amount.Currency && e.Amount.blank() {
+		e.Amount = showing(c.Currency, c.Amount)
+		e.Amount.dim = true
+		e.filled = &filledAmount{currency: c.Currency}
 	}
 }
 
@@ -96,8 +96,8 @@ func (e *Entry) TypeItem(text string) {
 }
 
 func (e *Entry) dropLastAmount() {
-	if e.filled != nil && e.Amount.Expr == e.filled.expr {
-		e.Amount.Expr = ""
+	if e.filled != nil && e.Amount.dim {
+		e.Amount = Calculator{Currency: e.Amount.Currency}
 	}
 	e.filled = nil
 }
