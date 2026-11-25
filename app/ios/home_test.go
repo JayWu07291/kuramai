@@ -28,12 +28,12 @@ func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 }
 
 func TestAForeignRowShowsTheHomeAmountUnderTheAmount(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "拉麵", Amount: shown("¥-49,000"), Home: "TWD -10,000 估算"}))
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "拉麵", Amount: shown("¥-49,000"), HomeNote: "TWD -10,000 估算"}))
 	wantTexts(t, tt, "拉麵", "¥-49,000", "TWD -10,000 估算")
 }
 
 func TestATransferShowsBothAccounts(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "換日圓", Detail: "玉山 → 現金（JPY）", Transfer: true, Amount: shown("¥50,000"), Home: "TWD 14,500"}))
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "換日圓", Detail: "玉山 → 現金（JPY）", Transfer: true, Amount: shown("¥50,000"), HomeNote: "TWD 14,500"}))
 	wantTexts(t, tt, "換日圓", "玉山 → 現金（JPY）", "¥50,000", "TWD 14,500")
 }
 
@@ -60,7 +60,7 @@ func TestEveryHomeRowHasAnIcon(t *testing.T) {
 	day := screen.HomeDay{Date: "2026-11-11", Label: "11/11 星期三", Rows: []screen.HomeRow{
 		{Key: "lunch", Title: "小籠包", Icon: "soup", Color: "#e11d48", Amount: shown("$-180")},
 		{Key: "plain", Title: "沒有圖示和顏色", Amount: shown("$-50")},
-		{Key: "exchange", Title: "換回台幣", Transfer: true, Amount: shown("¥10,000"), Home: "TWD 2,800"},
+		{Key: "exchange", Title: "換回台幣", Transfer: true, Amount: shown("¥10,000"), HomeNote: "TWD 2,800"},
 		{Key: "fx", Title: "匯兌損益", Icon: "repeat", Color: "#64748b", Amount: shown("$-100")},
 	}}
 	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{day}})
@@ -72,7 +72,7 @@ func TestEveryHomeRowHasAnIcon(t *testing.T) {
 }
 
 func TestAQueuedRowSaysSo(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "晚餐", Amount: shown("¥-1,000"), Home: "上線後計算", Queued: true}))
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "晚餐", Amount: shown("¥-1,000"), HomeNote: "上線後計算", Queued: true}))
 	wantTexts(t, tt, "晚餐", "上線後計算", "排隊中")
 }
 

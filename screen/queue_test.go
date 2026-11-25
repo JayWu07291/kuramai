@@ -97,7 +97,7 @@ func TestAQueuedForeignTransactionIsCalculatedOnline(t *testing.T) {
 	a.Entry.ChooseAccount("cash-jpy")
 	press(a.Entry, "AC", "1", "0", "0", "0")
 	save(t, a)
-	if r := row(t, a, "晚餐"); !r.Queued || r.Amount.Text != "¥-1,000" || r.Home != "上線後計算" {
+	if r := row(t, a, "晚餐"); !r.Queued || r.Amount.Text != "¥-1,000" || r.HomeNote != "上線後計算" {
 		t.Errorf("列 %+v", r)
 	}
 }
@@ -222,5 +222,17 @@ func TestOfflineCategoriesAndMerchantsCannotBeChanged(t *testing.T) {
 	a.MerchantForm.Name = "早餐店"
 	if _, ok := a.MerchantSave(); ok || a.MerchantForm.Change.Error == "" {
 		t.Error("離線時送出了店家")
+	}
+}
+
+func TestTheAppKnowsWhenItIsOffline(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.CameOnline(false)
+	if a.Online() {
+		t.Error("離線時說有連線")
+	}
+	a.CameOnline(true)
+	if !a.Online() {
+		t.Error("連線恢復後說離線")
 	}
 }

@@ -175,7 +175,7 @@ func (a *app) homeRow(c *ui.Context, r screen.HomeRow) {
 		})
 		ui.Column(c).AlignItems(ui.End).Shrink(0).Gap(t.Space(0.5)).Children(func() {
 			money(c, r.Amount, 17)
-			note(r.Home)
+			note(r.HomeNote)
 			if r.Queued {
 				note("排隊中")
 			}

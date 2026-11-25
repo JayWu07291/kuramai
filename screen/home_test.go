@@ -301,8 +301,8 @@ func TestTheDayTotalIncludesARefund(t *testing.T) {
 func wantRow(t *testing.T, a *screen.App, title, amount, home string) {
 	t.Helper()
 	r := row(t, a, title)
-	if r.Amount.Text != amount || r.Home != home || r.Amount.Tone != screen.ToneNone {
-		t.Errorf("%s：金額 %q（%v）、小字 %q，要 %q、%q、中性色", title, r.Amount.Text, r.Amount.Tone, r.Home, amount, home)
+	if r.Amount.Text != amount || r.HomeNote != home || r.Amount.Tone != screen.ToneNone {
+		t.Errorf("%s：金額 %q（%v）、小字 %q，要 %q、%q、中性色", title, r.Amount.Text, r.Amount.Tone, r.HomeNote, amount, home)
 	}
 }
 
@@ -382,4 +382,17 @@ func TestARowShowsItsSubcategoryIconAndColour(t *testing.T) {
 	if r := row(t, a, "換回台幣"); !r.Transfer {
 		t.Errorf("兌換 %+v", r)
 	}
+}
+
+const movedJPYTx = `{"id":"moved","kind":"transfer","date":"2026-11-11","item":"存日圓",
+	"input":{"kind":"transfer","fromAccountId":"cash-jpy","toAccountId":"bank-jpy","amount":20000000,"toAmount":0},
+	"postings":[{"payment_account_id":"bank-jpy","amount":5800000,"orig_currency":"JPY","orig_amount":20000000},
+	{"payment_account_id":"cash-jpy","amount":-5800000,"orig_currency":"JPY","orig_amount":-20000000}]}`
+
+func TestATransferBetweenForeignAccountsShowsTheAmountMoved(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	m := syncer.Month{Settings: homeSettings(), Transactions: transactions(t, movedJPYTx)}
+	m.Settings.PaymentAccounts = append(m.Settings.PaymentAccounts, rules.PaymentAccount{ID: "bank-jpy", Name: "銀行（JPY）", Currency: "JPY"})
+	a.HomeRead("2026-11", m, nil)
+	wantRow(t, a, "存日圓", "¥20,000", "TWD 5,800")
 }
