@@ -25,6 +25,31 @@ var (
 	eyeSVG []byte
 	//go:embed icons/remix/eye-off-line.svg
 	eyeOffSVG []byte
+	//go:embed icons/remix/delete-back-2-line.svg
+	backspaceSVG []byte
+	//go:embed icons/remix/bank-card-line.svg
+	cardSVG []byte
+	//go:embed icons/remix/price-tag-3-line.svg
+	tagSVG []byte
+	//go:embed icons/remix/sticky-note-line.svg
+	noteSVG []byte
+	//go:embed icons/remix/store-2-line.svg
+	storeSVG []byte
+	//go:embed icons/remix/add-line.svg
+	addSVG []byte
+	//go:embed icons/remix/delete-bin-line.svg
+	deleteSVG []byte
+	//go:embed icons/remix/arrow-left-right-line.svg
+	transferSVG []byte
+
+	backspaceIcon = ui.MustParseSVG(backspaceSVG)
+	cardIcon      = ui.MustParseSVG(cardSVG)
+	tagIcon       = ui.MustParseSVG(tagSVG)
+	noteIcon      = ui.MustParseSVG(noteSVG)
+	storeIcon     = ui.MustParseSVG(storeSVG)
+	addIcon       = ui.MustParseSVG(addSVG)
+	deleteIcon    = ui.MustParseSVG(deleteSVG)
+	transferIcon  = ui.MustParseSVG(transferSVG)
 
 	homeIcon     = ui.MustParseSVG(homeSVG)
 	walletIcon   = ui.MustParseSVG(walletSVG)
