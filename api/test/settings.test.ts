@@ -43,7 +43,7 @@ describe("預設的主類別和子類別", () => {
   });
 });
 
-describe("POST /api/commit：帳戶、主類別、子類別、標籤、品項偏好", () => {
+describe("POST /api/commit：帳戶、主類別、子類別、標籤", () => {
   it("2 次送出修改同一個付款帳戶時，後送出的值留下", async () => {
     const [account] = settingsRequest.rows.payment_accounts;
     expect((await sendRows(7, { payment_accounts: [{ ...account, id: "esun", name: "玉山綜存" }] })).status).toBe(200);

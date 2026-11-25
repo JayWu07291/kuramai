@@ -39,19 +39,13 @@ func (e *Entry) FrequentItems() []ItemRow {
 	if !ok {
 		return nil
 	}
-	out := []ItemRow{{Label: sub.Name}}
-	choices, _ := e.itemChoices()
-	return append(out, itemRowsOf(choices.Items)...)
+	return append([]ItemRow{{Label: sub.Name}}, e.MoreItems()...)
 }
 
 func (e *Entry) MoreItems() []ItemRow {
 	choices, _ := e.itemChoices()
-	return itemRowsOf(choices.Items)
-}
-
-func itemRowsOf(choices []rules.ItemChoice) []ItemRow {
 	var out []ItemRow
-	for _, c := range choices {
+	for _, c := range choices.Items {
 		out = append(out, ItemRow{Item: c.Item, Label: c.Item})
 	}
 	return out
