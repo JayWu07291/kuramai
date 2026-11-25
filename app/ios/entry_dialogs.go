@@ -13,7 +13,7 @@ func (a *app) moreItemsDialog(c *ui.Context, e *screen.Entry) {
 			ui.Text(c, e.Items.Error).TextColor(t.Danger)
 		}
 		ui.Scroll(c.Key("list")).FillWidth().MaxHeight(480).Children(func() {
-			for i, r := range e.MoreItems() {
+			for i, r := range e.FrequentItems() {
 				k := c.Key(i)
 				if ui.Button(k, r.Label).Label("選 " + r.Label).FillWidth().Height(44).Clicked() {
 					e.ChooseItem(r.Item)

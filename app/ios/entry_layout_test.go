@@ -43,13 +43,12 @@ func TestAFrequentItemChipChoosesTheItem(t *testing.T) {
 	}
 }
 
-func TestTheSubcategoryChipClearsTheItem(t *testing.T) {
+func TestTappingTheChosenItemChipClearsTheItem(t *testing.T) {
 	a, tt := lunchItems(t)
-	a.state.Entry.ChooseItem("便當")
-	tt.Frame()
-	tap(t, tt, "不填品項（午餐）")
+	tap(t, tt, "常用品項：牛肉麵")
+	tap(t, tt, "常用品項：牛肉麵")
 	if got := a.state.Entry.Item; got != "" {
-		t.Errorf("品項 %q", got)
+		t.Errorf("品項 %q，再按一次選了的晶片要清除", got)
 	}
 }
 

@@ -234,15 +234,15 @@ func (a *app) itemField(c *ui.Context, e *screen.Entry) {
 			for i, r := range frequent {
 				k := c.Key(i)
 				on := r.Item == e.Item
-				name := "常用品項：" + r.Label
-				if r.Item == "" {
-					name = "不填品項（" + r.Label + "）"
-				}
-				if ui.Toggle(k, &on, r.Label).Label(name).MinWidth(44).Height(44).Changed() {
-					e.ChooseItem(r.Item)
+				if ui.Toggle(k, &on, r.Label).Label("常用品項：" + r.Label).MinWidth(44).Height(44).Changed() {
+					if on {
+						e.ChooseItem(r.Item)
+					} else {
+						e.ChooseItem("")
+					}
 				}
 			}
-			if len(e.MoreItems()) > 0 && ui.Button(c, "更多").Label("更多品項").MinWidth(44).Height(44).Clicked() {
+			if ui.Button(c, "更多").Label("更多品項").MinWidth(44).Height(44).Clicked() {
 				e.Keypad, e.Items.Error, a.showingMore = false, "", true
 			}
 		})

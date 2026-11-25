@@ -52,8 +52,8 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Failed entry (`app/ios/home.go`, `failedEntry`): at the top of the home list, what was not saved and why in `Danger`, with 再送 1 次, 修改 and 不存 (再送 1 次 and 不再送 when the result is unknown; no 修改 for a delete, whose last button is 不刪除; only the last button for a conflict). Every tab shows a 17 `Danger` line above the tab bar. Saving itself shows no progress.
 - Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label; an add button (`addButton`, 「＋ 新增」) may end the row, disabled offline.
 - Subcategory chips (`subcategoryField`): chips with the subcategory's icon (20) before its name, every subcategory of the kind in the order the screen state gives, with no 主類別 chips.
-- Frequent items (`itemField`): a chip row under the 品項 input; the first chip is the subcategory's name and clears the item, the last is 更多.
-- More items (`app/ios/entry_dialogs.go`, `moreItemsDialog`): a `ui.Modal` with every item as a full-width button, then 關閉.
+- Frequent items (`itemField`): a chip row under the 品項 input with every used item in the order the screen state gives, the item named after the subcategory like any other; no chip is chosen on a new entry, tapping the chosen chip clears the item, and the last chip is 更多.
+- More items (`app/ios/entry_dialogs.go`, `moreItemsDialog`): a `ui.Modal` with the frequent items as full-width buttons, then 關閉.
 - Name dialog (`nameDialog`): a `ui.Modal` with a 17 bold title, a 名稱 input, the error in `Danger`, then 不新增 and 新增; 新增子類別 adds the 主類別 chips.
 
 Icons: Remix Icon line SVGs (Apache-2.0), drawn with `ui.Icon`, which takes the text color. Tab and button icons are v4.6.0 in `app/ios/icons/remix/`. Category icons are v4.9.0, the PWA's version, in `app/ios/icons/category/`, one file per code of `rules.Icons` named by the code, mapped as in `web/src/icons.tsx`; a subcategory without an icon shows `ellipsis`.
