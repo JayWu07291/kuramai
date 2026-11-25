@@ -93,9 +93,9 @@ func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 		t.Errorf("月份 %q", got)
 	}
 	h := a.Home.Content
-	wantMoney(t, "月支出", h.Expense, "TWD -180")
-	wantMoney(t, "月收入", h.Income, "TWD +48,000")
-	wantMoney(t, "結餘", h.Balance, "TWD +47,820")
+	wantMoney(t, "月支出", h.Expense, "$-180")
+	wantMoney(t, "月收入", h.Income, "$48,000")
+	wantMoney(t, "結餘", h.Balance, "$47,820")
 }
 
 func TestHomeGroupsTransactionsByTransactionDate(t *testing.T) {

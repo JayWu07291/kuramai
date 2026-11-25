@@ -57,7 +57,7 @@ func buildHome(m syncer.Month, queued map[string]bool, base []rules.StoredTransa
 	if err != nil {
 		return Home{}, err
 	}
-	h := Home{Expense: signed(-expense), Income: signed(income), Balance: signed(income - expense)}
+	h := Home{Expense: tonedBySymbol(-expense), Income: tonedBySymbol(income), Balance: tonedBySymbol(income - expense)}
 	names := namesOf(m.Settings)
 	cached := map[string][]rules.StoredTransaction{}
 	for _, t := range base {
@@ -288,10 +288,6 @@ func estimated(t rules.StoredTransaction) bool {
 		}
 	}
 	return false
-}
-
-func signed(amount int64) Money {
-	return withTone(Money{Text: FormatSigned(amount, rules.HomeCurrency)}, amount)
 }
 
 func tonedBySymbol(amount int64) Money {

@@ -14,7 +14,7 @@ import (
 func shown(text string) screen.Money { return screen.Money{Text: text} }
 
 func totals() screen.Home {
-	return screen.Home{Expense: shown("TWD -180"), Income: shown("TWD +48,000"), Balance: shown("TWD +47,820")}
+	return screen.Home{Expense: shown("$-180"), Income: shown("$48,000"), Balance: shown("$47,820")}
 }
 
 func oneRow(r screen.HomeRow) screen.Home {
@@ -24,7 +24,7 @@ func oneRow(r screen.HomeRow) screen.Home {
 
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 	_, tt := homeShows(t, totals())
-	wantTexts(t, tt, "2026 年 11 月", "月支出", "TWD -180", "月收入", "TWD +48,000", "結餘", "TWD +47,820")
+	wantTexts(t, tt, "2026 年 11 月", "月支出", "$-180", "月收入", "$48,000", "結餘", "$47,820")
 }
 
 func TestAForeignRowShowsTheHomeAmountUnderTheAmount(t *testing.T) {
@@ -99,7 +99,7 @@ func TestSwitchingMonthsShowsThatMonthFromTheCache(t *testing.T) {
 	_, tt := homeShows(t, totals())
 	click(t, tt, "上個月")
 	wantTexts(t, tt, "2026 年 10 月", "—")
-	noTexts(t, tt, "TWD -180")
+	noTexts(t, tt, "$-180")
 	click(t, tt, "下個月")
 	wantTexts(t, tt, "2026 年 11 月")
 }
@@ -107,14 +107,14 @@ func TestSwitchingMonthsShowsThatMonthFromTheCache(t *testing.T) {
 func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	_, tt := homeShows(t, totals())
 	click(t, tt, "隱藏結餘")
-	noTexts(t, tt, "TWD +47,820")
-	wantTexts(t, tt, "TWD -180", "TWD +48,000")
+	noTexts(t, tt, "$47,820")
+	wantTexts(t, tt, "$-180", "$48,000")
 	click(t, tt, "顯示結餘")
-	wantTexts(t, tt, "TWD +47,820")
+	wantTexts(t, tt, "$47,820")
 }
 
 func TestAFailedReadKeepsTheCachedMonth(t *testing.T) {
-	a, tt := homeShows(t, oneRow(screen.HomeRow{Title: "午餐", Amount: shown("TWD -180")}))
+	a, tt := homeShows(t, oneRow(screen.HomeRow{Title: "午餐", Amount: shown("$-180")}))
 	a.state.Home.Error = "連不上伺服器"
 	tt.Frame()
 	wantTexts(t, tt, "午餐", "讀取失敗：連不上伺服器。現在顯示上次讀取的內容。")
@@ -172,7 +172,7 @@ func TestALongListLeavesTheTabsInReach(t *testing.T) {
 	var rows []screen.HomeRow
 	for range 40 {
 		id := syncer.NewID()
-		rows = append(rows, screen.HomeRow{Key: id, TxID: id, Title: "小籠包", Amount: shown("TWD -180")})
+		rows = append(rows, screen.HomeRow{Key: id, TxID: id, Title: "小籠包", Amount: shown("$-180")})
 	}
 	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{{Date: "2026-11-11", Label: "11/11 星期三", Rows: rows}}})
 	click(t, tt, "設定")

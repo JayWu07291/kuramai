@@ -421,7 +421,7 @@ func TestADeletedTransactionLeavesTheHomeScreenBeforeItIsSent(t *testing.T) {
 	if len(a.Home.Content.Days) != 0 {
 		t.Errorf("列表 %+v", a.Home.Content.Days)
 	}
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD 0")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$0")
 }
 
 func deleted(t *testing.T) (*screen.App, *syncer.Sync, syncer.Submission) {

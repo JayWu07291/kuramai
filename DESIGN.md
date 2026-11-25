@@ -21,7 +21,7 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 
 The theme's font. Sizes in use: 28 bold (page title, the month on the home screen, the amount box), 24 (tab icons, subcategory cell icons), 22 (calculator keys), 20 bold (prompt heading, two amount boxes), 17 (rows, totals, entry tabs, the second amount of an edited transaction and the version line), 13 (secondary lines: original-currency balance, section labels, day headers, why an entry was not saved, 估算, the Worker URL), 11 (tab labels).
 
-Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`). The home screen's month totals also carry `+`: `TWD +48,000` (`screen.FormatSigned`). The home rows and day totals read "symbol, number", the input amount times its kind's multiplier, with no `+` and no code: `$-14,500`, `¥50,000` (ADR-0029, ADR-0030); a foreign row's TWD amount under it keeps the code (`TWD -10,000 估算`).
+Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`). The home screen's month totals, day totals and rows read "symbol, number" with no `+` and no code: `$-14,500`, `$48,000`, `¥50,000` (ADR-0029, ADR-0030); the rows take the input amount times its kind's multiplier; a foreign row's TWD amount under it keeps the code (`TWD -10,000 估算`).
 
 ## Layout
 

@@ -31,5 +31,4 @@ func TestEveryCurrencyUsesTheSameFormat(t *testing.T) {
 
 func TestANegativeAmountKeepsItsSignAfterTheCurrency(t *testing.T) {
 	assertFormatted(t, screen.FormatAmount(-14_500_000, "TWD"), "TWD -14,500")
-	assertFormatted(t, screen.FormatSigned(1_500, "TWD"), "TWD +1.5")
 }
