@@ -1,20 +1,49 @@
 package main
 
 import (
-	"slices"
+	"cmp"
 
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
 
-func amountFields(c *ui.Context, e *screen.Entry) {
+func (a *app) amountRow(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
 	second := e.HasSecond()
 	ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
-		currencyField(c.Key("currency"), e)
-		amountBox(c.Key("first"), "金額", e.Amount, second && !e.SecondActive, func() { e.ChooseSecond(false); e.Keypad = true })
-		if second {
-			amountBox(c.Key("second"), e.SecondLabel(), e.Second, e.SecondActive, func() { e.ChooseSecond(true); e.Keypad = true })
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
+			icon := transferIcon
+			if e.Kind != rules.KindTransfer {
+				icon = categoryIcon(e.SubcategoryIcon(e.SubcategoryID))
+			}
+			ui.Icon(c, icon).FontSize(24).Shrink(0)
+			if e.Kind != rules.KindTransfer {
+				a.currencyButton(c.Key("currency"), e)
+			}
+			first := amountBox(c.Key("first"), "金額", e.Amount, second && !e.SecondActive, second, func() { e.ChooseSecond(false); e.Keypad = true })
+			if a.itemDone {
+				first.Focus()
+				a.itemDone = false
+			}
+			if second {
+				amountBox(c.Key("second"), e.SecondLabel(), e.Second, e.SecondActive, true, func() { e.ChooseSecond(true); e.Keypad = true })
+			}
+			item := e.Item
+			input := ui.TextInput(c.Key("item"), &item).Label("品項").Placeholder(cmp.Or(e.SubcategoryName(), "品項")).Width(104).Shrink(0).Height(44).
+				ReturnKey(ui.ReturnDone)
+			if input.Focused() {
+				e.Keypad = false
+			}
+			if a.itemDone = input.Submitted(); a.itemDone {
+				e.Keypad = true
+			}
+			e.TypeItem(item)
+		})
+		for _, line := range []string{e.Amount.Problem(), e.Second.Problem()} {
+			if line != "" {
+				ui.Text(c, line).FontSize(13).TextColor(t.Danger).AlignSelf(ui.End)
+			}
 		}
 		for _, line := range []string{e.Converted(), e.ExchangeRate(), e.FxGainLoss()} {
 			if line != "" {
@@ -24,73 +53,31 @@ func amountFields(c *ui.Context, e *screen.Entry) {
 	})
 }
 
-func currencyField(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
+func (a *app) currencyButton(c *ui.Context, e *screen.Entry) {
 	currencies := e.Currencies()
-	if len(currencies) == 0 {
-		return
+	if ui.Button(c, e.Amount.Currency).Label("幣別 " + e.Amount.Currency).Height(44).Shrink(0).Disabled(len(currencies) == 0).Clicked() {
+		a.openCurrencyWheel(e)
 	}
-	var names []string
-	chosen := e.Amount.Currency
-	for _, cur := range currencies {
-		names = append(names, cur.Name)
-		if cur.ID == e.Amount.Currency {
-			chosen = cur.Name
-		}
-	}
-	ui.Column(c).FillWidth().Gap(t.Space(1)).Padding(0, 0, t.Space(2)).Children(func() {
-		caption := label(c, "幣別")
-		if ui.Select(c, &chosen, names).LabelledBy(caption).FillWidth().Height(44).Changed() {
-			if i := slices.IndexFunc(currencies, func(cur screen.Choice) bool { return cur.Name == chosen }); i >= 0 {
-				e.ChooseCurrency(currencies[i].ID)
-			}
-		}
-	})
 }
 
-func amountBox(c *ui.Context, name string, box screen.Calculator, active bool, choose func()) {
+func amountBox(c *ui.Context, name string, box screen.Calculator, active, small bool, choose func()) ui.Element {
 	t := c.Theme()
-	shown, color := box.Display(), t.Text
+	color := t.Text
 	if box.Dim() {
 		color = t.TextMuted
 	}
-	label(c, name+"（"+box.Currency+"）")
-	row := ui.Row(c).FillWidth().Height(52).AlignItems(ui.Center).Padding(0, t.Space(3)).Radius(t.Radius).Background(t.Surface)
+	size := float32(28)
+	if small {
+		size = 20
+	}
+	row := ui.Column(c).Grow(1).Basis(0).MinWidth(0).Height(52).Justify(ui.Center).AlignItems(ui.End).Padding(0, t.Space(2)).Radius(t.Radius).Background(t.Background)
 	if active {
 		row = row.Border(2, t.Accent)
 	}
-	row.Label(name).Focusable().OnClick(choose).Children(func() {
-		ui.Spacer(c)
-		ui.Text(c, shown).FontSize(28).Bold().TextColor(color).SingleLine()
-	})
-	if problem := box.Problem(); problem != "" {
-		ui.Text(c, problem).FontSize(13).TextColor(t.Danger).AlignSelf(ui.End)
-	}
-}
-
-type calcKey struct {
-	name string
-	key  screen.CalcKey
-}
-
-var calcKeys = []calcKey{
-	{"AC", screen.KeyClear}, {"退格", screen.KeyBack}, {"00", "00"}, {"÷", screen.KeyDivide},
-	{"7", "7"}, {"8", "8"}, {"9", "9"}, {"×", screen.KeyTimes},
-	{"4", "4"}, {"5", "5"}, {"6", "6"}, {"−", screen.KeyMinus},
-	{"1", "1"}, {"2", "2"}, {"3", "3"}, {"+", screen.KeyPlus},
-	{"0", "0"}, {".", screen.KeyDot},
-}
-
-func keypad(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	ui.Grid(c).Columns(4).Gap(t.Space(1.5)).FillWidth().Padding(t.Space(2), t.Space(4)).Children(func() {
-		for _, k := range calcKeys {
-			if ui.Button(c.Key(k.name), k.name).Height(44).Clicked() {
-				e.Press(k.key)
-			}
-		}
-		if ui.Button(c, "收起").Height(44).ColumnSpan(2).Clicked() {
-			e.Keypad = false
+	return row.Label(name).Focusable().OnClick(choose).Children(func() {
+		ui.Text(c, box.Display()).FontSize(size).Bold().TextColor(color).SingleLine()
+		if small {
+			ui.Text(c, name+" "+box.Currency).FontSize(11).TextColor(t.TextMuted).SingleLine()
 		}
 	})
 }

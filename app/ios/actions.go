@@ -11,6 +11,7 @@ import (
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 type app struct {
@@ -23,8 +24,13 @@ type app struct {
 
 	dataDir string
 
-	showingMore bool
-	ratesAsked  map[rules.RateDay]bool
+	sheet            entrySheet
+	itemDone         bool
+	newName          string
+	choosingCurrency bool
+	currencyWheel    ui.ScrollState
+	wheelIndex       int
+	ratesAsked       map[rules.RateDay]bool
 }
 
 func (a *app) background(work func(ctx context.Context) error, done func(err error)) {
@@ -75,7 +81,7 @@ func (a *app) openURL(raw string) {
 		a.state.AuthStarted()
 		a.background(func(ctx context.Context) error { return a.auth.HandleCallback(ctx, raw) }, a.state.LoginFinished)
 	case "new":
-		a.showingMore = false
+		a.sheet, a.choosingCurrency = sheetNone, false
 		a.state.OpenShortcut(raw, a.sync.Today())
 	}
 }
@@ -174,8 +180,14 @@ func (a *app) saveSubcategory() {
 	}
 }
 
-func (a *app) saveTag() {
-	if sub, ok := a.state.TagSave(); ok {
+func (a *app) addMerchant() {
+	if sub, ok := a.state.EntryNewMerchant(a.newName); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) addTag() {
+	if sub, ok := a.state.EntryNewTag(a.newName); ok {
 		a.sendChange(sub, a.state.ChangeSent)
 	}
 }

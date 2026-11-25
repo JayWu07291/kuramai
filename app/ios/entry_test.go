@@ -9,18 +9,19 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
 	a, tt := entryApp(t)
 	tap(t, tt, "1", "0", "0", "+", "2", "0", "×", "3")
-	click(t, tt, "儲存")
+	click(t, tt, "=")
 	tt.Frame()
 	wantTexts(t, tt, a.state.Entry.Amount.Display())
-	click(t, tt, "儲存")
+	click(t, tt, "OK")
 	tt.Frame()
 	if a.state.Entry != nil {
-		t.Fatalf("按了 2 次「儲存」，記帳頁還開著：%s", a.state.Entry.Error)
+		t.Fatalf("按了「=」和「OK」，記帳頁還開著：%s", a.state.Entry.Error)
 	}
 	if got := a.state.Unsent(); got != 1 {
 		t.Errorf("待送出 %d 筆，要 1 筆", got)
@@ -30,7 +31,7 @@ func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
 func TestDividingByZeroShowsWhy(t *testing.T) {
 	_, tt := entryApp(t)
 	tap(t, tt, "8", "÷", "0")
-	click(t, tt, "儲存")
+	click(t, tt, "=")
 	tt.Frame()
 	wantTexts(t, tt, "除數不能為零")
 }
@@ -54,7 +55,7 @@ func TestTypingTextHidesTheKeypadAndTheAmountBringsItBack(t *testing.T) {
 
 func TestAnIncomeHasNoPaymentMethod(t *testing.T) {
 	_, tt := entryApp(t)
-	tap(t, tt, "收起", "收入")
+	tap(t, tt, "收入", "付款")
 	tt.Frame()
 	wantTexts(t, tt, "存入帳戶")
 	noTexts(t, tt, "刷卡", "付款方式")
@@ -62,19 +63,19 @@ func TestAnIncomeHasNoPaymentMethod(t *testing.T) {
 
 func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 	_, tt := entryApp(t)
-	tap(t, tt, "收起", "轉帳")
+	tap(t, tt, "轉帳")
 	tt.Frame()
 	wantTexts(t, tt, "轉出帳戶", "轉入帳戶")
-	noTexts(t, tt, "店家", "子類別", "付款方式")
+	noTexts(t, tt, "店家", "新增子類別", "付款")
 }
 
 func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	a, tt := entryApp(t)
 	a.state.Entry.ChooseSubcategory("")
-	tap(t, tt, "9", "收起", "儲存")
+	tap(t, tt, "9", "OK")
 	tt.Frame()
 	wantPrefix(t, tt, "沒有存成：")
-	tap(t, tt, "取消")
+	tap(t, tt, "返回")
 	tt.Frame()
 	wantTexts(t, tt, "月支出")
 }
@@ -89,7 +90,7 @@ func TestAFailedTransactionCanBeChangedAndSavedAgain(t *testing.T) {
 	tap(t, tt, "修改")
 	tt.Frame()
 	wantTexts(t, tt, "80")
-	if _, ok := tt.Find("儲存"); !ok {
+	if _, ok := tt.Find("OK"); !ok {
 		t.Errorf("「修改」沒有打開記帳頁：texts %q", tt.Texts())
 	}
 }
@@ -172,12 +173,53 @@ func TestLoggingOutWaitsForUnsentTransactions(t *testing.T) {
 
 func TestTheEntryDateMovesByOneDay(t *testing.T) {
 	_, tt := entryApp(t)
-	tap(t, tt, "收起")
 	tt.Frame()
 	before := tt.Texts()
 	tap(t, tt, "後一天")
 	tt.Frame()
 	if after := tt.Texts(); slices.Equal(before, after) {
 		t.Errorf("點「後一天」後畫面沒有變：texts %q", after)
+	}
+}
+
+func TestTheKeypadComesBackWhenTheItemInputIsDone(t *testing.T) {
+	_, tt := entryApp(t)
+	tap(t, tt, "品項")
+	tt.Frame()
+	tt.Type("湯")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if tt.Focused("品項") {
+		t.Error("按「完成」後，品項還有焦點")
+	}
+	if _, ok := tt.Find("OK"); !ok {
+		t.Error("品項打完按「完成」後，沒有計算機和 OK")
+	}
+}
+
+func TestClosingTheEntryClosesItsSheet(t *testing.T) {
+	a, tt := entryApp(t)
+	click(t, tt, "標籤")
+	tt.Frame()
+	a.state.CloseEntry()
+	tt.Frame()
+	click(t, tt, "記一筆")
+	a.state.EntrySettingsRead(entrySettings(), nil)
+	tt.Frame()
+	if a.sheet != sheetNone {
+		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.sheet)
+	}
+}
+
+func TestThePanelChipsCanBeTappedWhileTypingTheItem(t *testing.T) {
+	a, tt := entryApp(t)
+	tap(t, tt, "品項")
+	tt.Type("湯")
+	tt.Frame()
+	click(t, tt, "標籤")
+	tt.Frame()
+	if a.sheet != sheetTags {
+		t.Errorf("打品項時點「標籤」，sheet %v", a.sheet)
 	}
 }
