@@ -158,12 +158,6 @@ func (a *app) readRate(currency, date string) {
 	})
 }
 
-func (a *app) setItemHidden(item string, hidden bool) {
-	if sub, ok := a.state.SetItemHidden(item, hidden); ok {
-		a.sendChange(sub, a.state.ItemHiddenSent)
-	}
-}
-
 func (a *app) saveSubcategory() {
 	if sub, ok := a.state.SubcategorySave(); ok {
 		a.sendChange(sub, a.state.ChangeSent)

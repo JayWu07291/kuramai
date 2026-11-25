@@ -1,7 +1,6 @@
 package screen_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -28,7 +27,6 @@ func lunchEntry(t *testing.T, p screen.Preferences) (*screen.App, *syncer.Sync) 
 	s, _ := workerSync(t)
 	a := newApp(p)
 	openEntry(t, a, s)
-	a.Entry.ChooseCategory("food")
 	a.Entry.ChooseSubcategory("lunch")
 	readItems(t, a, s)
 	return a, s
@@ -58,22 +56,23 @@ func TestChoosingAFrequentItemFillsItsLastAmountAccountAndMethod(t *testing.T) {
 	}
 }
 
-func TestTheFrequentRowStartsWithTheSubcategoryNameWhichClearsTheItem(t *testing.T) {
+func TestFrequentItemsAreTheUsedItemsInOrderOfUse(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{})
-	assertItemRows(t, a.Entry.FrequentItems(), "午餐", "牛肉麵")
-	a.Entry.ChooseItem("牛肉麵")
-	first := a.Entry.FrequentItems()[0]
-	a.Entry.ChooseItem(first.Item)
-	if a.Entry.Item != "" {
-		t.Errorf("品項 = %q，選子類別名後要清除", a.Entry.Item)
+	assertItemRows(t, a.Entry.FrequentItems(), "牛肉麵", "午餐")
+}
+
+func TestTheItemNamedAfterTheSubcategoryIsAFrequentItemLikeAnyOther(t *testing.T) {
+	a, _ := lunchEntry(t, screen.Preferences{})
+	rows := a.Entry.FrequentItems()
+	if i := slices.IndexFunc(rows, func(r screen.ItemRow) bool { return r.Label == "午餐" }); i < 0 || rows[i].Item != "午餐" {
+		t.Errorf("常用品項 %+v，「午餐」要是品項午餐", rows)
 	}
 }
 
-func TestMoreListsEveryItemOfTheSubcategory(t *testing.T) {
+func TestANewEntryChoosesNoItem(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{})
-	assertItemRows(t, a.Entry.MoreItems(), "牛肉麵", "午餐", "便當")
-	if more := a.Entry.MoreItems(); !more[2].Hidden {
-		t.Errorf("便當要標成隱藏：%+v", more)
+	if a.Entry.Item != "" {
+		t.Errorf("品項 = %q，新交易的品項要是空的", a.Entry.Item)
 	}
 }
 
@@ -132,7 +131,6 @@ func TestTheGlobalLastUseKeepsTheAccountTheUserChose(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	openEntry(t, a, s)
 	a.Entry.ChooseAccount("taishin")
-	a.Entry.ChooseCategory("food")
 	a.Entry.ChooseSubcategory("lunch")
 	readItems(t, a, s)
 	if a.Entry.AccountID != "taishin" {
@@ -140,60 +138,15 @@ func TestTheGlobalLastUseKeepsTheAccountTheUserChose(t *testing.T) {
 	}
 }
 
-func TestAHiddenItemLeavesTheFrequentItems(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
-	sub, ok := a.SetItemHidden("牛肉麵", true)
-	if !ok {
-		t.Fatalf("不能隱藏：%s", a.Entry.Items.Error)
-	}
-	change := sub.Changes[0].(rules.SaveItemPreference)
-	if change != (rules.SaveItemPreference{SubcategoryID: "lunch", Item: "牛肉麵", Hidden: true}) {
-		t.Errorf("送出 %+v", change)
-	}
-	a.ItemHiddenSent(sub.ID, nil)
-	assertItemRows(t, a.Entry.FrequentItems(), "午餐")
-}
-
-func TestAnUnhiddenItemComesBackToTheFrequentItems(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
-	sub, _ := a.SetItemHidden("牛肉麵", true)
-	a.ItemHiddenSent(sub.ID, nil)
-	sub, _ = a.SetItemHidden("牛肉麵", false)
-	a.ItemHiddenSent(sub.ID, nil)
-	assertItemRows(t, a.Entry.FrequentItems(), "午餐", "牛肉麵")
-}
-
-func TestAFailedHideKeepsTheItemAndSaysWhy(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
-	sub, _ := a.SetItemHidden("牛肉麵", true)
-	a.ItemHiddenSent(sub.ID, errors.New("伺服器發生錯誤"))
-	assertItemRows(t, a.Entry.FrequentItems(), "午餐", "牛肉麵")
-	if a.Entry.Items.Error != "伺服器發生錯誤" {
-		t.Errorf("錯誤 = %q", a.Entry.Items.Error)
-	}
-}
-
-func TestHidingAnItemNeedsTheNetwork(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
-	a.CameOnline(false)
-	if _, ok := a.SetItemHidden("牛肉麵", true); ok {
-		t.Fatal("離線時不能隱藏品項")
-	}
-	if a.Entry.Items.Error == "" {
-		t.Error("沒有說明需要連線")
-	}
-}
-
 func TestTheItemsOfASubcategoryReadEarlierAreShownOffline(t *testing.T) {
 	a, s := lunchEntry(t, screen.Preferences{})
 	a.CloseEntry()
 	openEntry(t, a, s)
-	a.Entry.ChooseCategory("food")
 	a.Entry.ChooseSubcategory("lunch")
 	sub, _ := a.Entry.ItemsWanted()
 	cachedUsage, cached := s.CachedItemUsage(sub)
 	a.EntryItemsCached(sub, cachedUsage, cached)
-	assertItemRows(t, a.Entry.FrequentItems(), "午餐", "牛肉麵")
+	assertItemRows(t, a.Entry.FrequentItems(), "牛肉麵", "午餐")
 }
 
 func TestAnArchivedAccountUsedLastOnThisIPhoneGivesWayToTheGlobalLastUse(t *testing.T) {

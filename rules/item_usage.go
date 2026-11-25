@@ -3,12 +3,6 @@ package rules
 import (
 	"cmp"
 	"slices"
-	"time"
-)
-
-const (
-	frequentDays  = 90
-	frequentLimit = 5
 )
 
 type ItemUse struct {
@@ -20,7 +14,6 @@ type ItemUse struct {
 	LastCurrency         *string        `json:"last_currency"`
 	LastPaymentAccountID *string        `json:"last_payment_account_id"`
 	LastPaymentMethod    *PaymentMethod `json:"last_payment_method"`
-	Hidden               bool           `json:"hidden"`
 }
 
 type LastPayment struct {
@@ -40,7 +33,6 @@ type ItemUsage struct {
 
 type ItemChoice struct {
 	Item             string
-	Hidden           bool
 	Used             bool
 	Amount           int64
 	Currency         string
@@ -49,20 +41,11 @@ type ItemChoice struct {
 }
 
 type ItemChoices struct {
-	Frequent []ItemChoice
-	More     []ItemChoice
-	Default  LastPayment
+	Items   []ItemChoice
+	Default LastPayment
 }
 
-func UsageSince(today string) string {
-	d, err := time.Parse(time.DateOnly, today)
-	if err != nil {
-		return today
-	}
-	return d.AddDate(0, 0, 1-frequentDays).Format(time.DateOnly)
-}
-
-func ItemChoicesOf(u ItemUsage, today string, sub Subcategory, accounts []PaymentAccount) ItemChoices {
+func ItemChoicesOf(u ItemUsage, sub Subcategory, accounts []PaymentAccount) ItemChoices {
 	global := u.LastPayment.Expense
 	if sub.Kind == KindIncome {
 		global = u.LastPayment.Income
@@ -71,10 +54,9 @@ func ItemChoicesOf(u ItemUsage, today string, sub Subcategory, accounts []Paymen
 	fallback := p.global(global)
 	uses := slices.Clone(u.Items)
 	slices.SortStableFunc(uses, byUse)
-	since := UsageSince(today)
-	out := ItemChoices{Frequent: []ItemChoice{}, More: []ItemChoice{}, Default: fallback}
+	out := ItemChoices{Items: []ItemChoice{}, Default: fallback}
 	for _, x := range uses {
-		c := ItemChoice{Item: x.Item, Hidden: x.Hidden, Used: x.LastCreatedAt != nil}
+		c := ItemChoice{Item: x.Item, Used: x.LastCreatedAt != nil}
 		c.PaymentAccountID, c.PaymentMethod = fallback.PaymentAccountID, fallback.PaymentMethod
 		if c.Used {
 			c.Amount, c.Currency = deref(x.LastAmount), deref(x.LastCurrency)
@@ -82,11 +64,7 @@ func ItemChoicesOf(u ItemUsage, today string, sub Subcategory, accounts []Paymen
 				c.PaymentAccountID, c.PaymentMethod = last.PaymentAccountID, last.PaymentMethod
 			}
 		}
-		out.More = append(out.More, c)
-		recent := x.LastDate != nil && *x.LastDate >= since
-		if recent && !x.Hidden && x.Item != sub.Name && len(out.Frequent) < frequentLimit {
-			out.Frequent = append(out.Frequent, c)
-		}
+		out.Items = append(out.Items, c)
 	}
 	return out
 }

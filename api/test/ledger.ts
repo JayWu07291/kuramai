@@ -24,7 +24,6 @@ export async function emptyLedger() {
     env.DB.prepare("DELETE FROM postings"),
     env.DB.prepare("DELETE FROM transactions"),
     env.DB.prepare("DELETE FROM merchants"),
-    env.DB.prepare("DELETE FROM item_preferences"),
     env.DB.prepare("DELETE FROM tags"),
     env.DB.prepare("DELETE FROM subcategories"),
     env.DB.prepare("DELETE FROM categories"),

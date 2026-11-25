@@ -176,7 +176,6 @@ func homeWithEntry(t *testing.T) (*screen.App, *syncer.Sync) {
 	a.AccountsRead(acc, err)
 	openEntry(t, a, s)
 	press(a.Entry, "8", "0")
-	a.Entry.ChooseCategory("food")
 	a.Entry.ChooseSubcategory("dinner")
 	a.Entry.ChooseAccount("esun")
 	return a, s

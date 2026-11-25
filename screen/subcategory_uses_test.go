@@ -10,9 +10,10 @@ import (
 )
 
 func usesOf(pairs ...any) rules.SubcategoryUses {
-	u := rules.SubcategoryUses{Counts: map[string]int{}}
+	u := rules.SubcategoryUses{Counts: map[string]int{}, LastCreatedAt: map[string]string{}}
 	for i := 0; i < len(pairs); i += 2 {
 		u.Counts[pairs[i].(string)] = pairs[i+1].(int)
+		u.LastCreatedAt[pairs[i].(string)] = "2026-11-01T04:00:00Z"
 	}
 	return u
 }
@@ -39,8 +40,9 @@ func readNewUses(t *testing.T, a *screen.App, u rules.SubcategoryUses) {
 
 func assertSubcategories(t *testing.T, e *screen.Entry, want ...string) {
 	t.Helper()
-	if got := names(e.Subcategories()); !slices.Equal(got, want) {
-		t.Errorf("子類別 = %v，要 %v", got, want)
+	got := names(e.Subcategories())
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("子類別 = %v，開頭要 %v", got, want)
 	}
 }
 
@@ -51,23 +53,28 @@ func assertChosen(t *testing.T, e *screen.Entry, category, subcategory string) {
 	}
 }
 
-func TestSubcategoriesAreInTheOrderOfTheirCachedUses(t *testing.T) {
-	cached := usesOf("dinner", 3, "lunch", 1)
+func TestSubcategoriesOfEveryCategoryAreInTheOrderOfTheirCachedUses(t *testing.T) {
+	cached := usesOf("dinner", 3, "taxi", 2, "lunch", 1)
 	a, _ := entryWithUses(t, &cached)
-	a.Entry.ChooseCategory("food")
-	assertSubcategories(t, a.Entry, "晚餐", "午餐", "早餐", "宵夜", "飲料", "零食")
+	assertSubcategories(t, a.Entry, "晚餐", "計程車", "午餐", "早餐", "宵夜")
+}
+
+func TestSubcategoriesWithEqualUsesPutTheLaterUsedFirst(t *testing.T) {
+	cached := usesOf("dinner", 2, "taxi", 2)
+	cached.LastCreatedAt["taxi"] = "2026-11-10T04:00:00Z"
+	a, _ := entryWithUses(t, &cached)
+	assertSubcategories(t, a.Entry, "計程車", "晚餐", "早餐")
 }
 
 func TestWithoutCachedUsesSubcategoriesAreInTheSettingsOrder(t *testing.T) {
 	a, _ := entryWithUses(t, nil)
-	assertSubcategories(t, a.Entry, "早餐", "午餐", "晚餐", "宵夜", "飲料", "零食")
+	assertSubcategories(t, a.Entry, "早餐", "午餐", "晚餐", "宵夜", "飲料", "零食", "日用品")
 }
 
 func TestUsesReadAfterOpeningDoNotReorderTheSubcategories(t *testing.T) {
 	cached := usesOf("dinner", 3)
 	a, _ := entryWithUses(t, &cached)
 	readNewUses(t, a, usesOf("snacks", 9))
-	a.Entry.ChooseCategory("food")
 	assertSubcategories(t, a.Entry, "晚餐", "早餐", "午餐", "宵夜", "飲料", "零食")
 }
 
@@ -104,7 +111,6 @@ func TestUsesReadAfterOpeningDoNotChooseAnotherSubcategory(t *testing.T) {
 func TestASettingsReadKeepsTheSubcategoryTheUserChose(t *testing.T) {
 	cached := usesOf("taxi", 4)
 	a, s := entryWithUses(t, &cached)
-	a.Entry.ChooseCategory("food")
 	a.Entry.ChooseSubcategory("lunch")
 	st, err := s.ReadSettings(t.Context())
 	a.EntrySettingsRead(st, err)
