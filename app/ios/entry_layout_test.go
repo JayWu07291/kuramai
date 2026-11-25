@@ -58,8 +58,8 @@ func TestTypingTheItemGoesThroughTypeItem(t *testing.T) {
 	tap(t, tt, "常用品項：牛肉麵", "品項")
 	tt.Type("湯")
 	tt.Frame()
-	if e := a.state.Entry; e.Amount.Expr != "" {
-		t.Errorf("打字後還有帶入的金額 %q：品項框沒有呼叫 TypeItem", e.Amount.Expr)
+	if e := a.state.Entry; e.Amount.Display() != "0" {
+		t.Errorf("打字後還有帶入的金額 %q：品項框沒有呼叫 TypeItem", e.Amount.Display())
 	}
 }
 
@@ -195,8 +195,8 @@ func TestTheSecondAmountBoxTakesTheKeypad(t *testing.T) {
 	e.ChooseCurrency("JPY")
 	tt.Frame()
 	tap(t, tt, "1", "實際台幣金額", "2")
-	if e.Amount.Expr != "1" || e.Second.Expr != "2" {
-		t.Errorf("金額 %q，實際台幣金額 %q", e.Amount.Expr, e.Second.Expr)
+	if e.Amount.Display() != "1" || e.Second.Display() != "2" {
+		t.Errorf("金額 %q，實際台幣金額 %q", e.Amount.Display(), e.Second.Display())
 	}
 }
 
@@ -228,10 +228,10 @@ func TestManySubcategoriesLeaveTheKindsAndSaveInReach(t *testing.T) {
 	}
 	a.state.EntrySettingsRead(s, nil)
 	a.state.Entry.Press("8")
-	a.state.Entry.Press(rules.KeyPlus)
+	a.state.Entry.Press(screen.KeyPlus)
 	tt.Frame()
 	click(t, tt, "儲存")
-	if a.state.Entry.Error == "" {
+	if a.state.Entry.Amount.Display() != "16" {
 		t.Error("「儲存」沒有呼叫 EntrySave")
 	}
 	click(t, tt, "收入")

@@ -11,22 +11,28 @@ import (
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
-func TestTheAmountKeypadCalculates(t *testing.T) {
-	_, tt := entryApp(t)
-	tap(t, tt, "1", "2", "0", "+", "3", "5")
-	wantTexts(t, tt, "120+35")
-	wantPrefix(t, tt, "= ")
-	tap(t, tt, "退格", "退格", "1", "00")
-	wantTexts(t, tt, "120+100")
+func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
+	a, tt := entryApp(t)
+	tap(t, tt, "1", "0", "0", "+", "2", "0", "×", "3")
+	click(t, tt, "儲存")
+	tt.Frame()
+	wantTexts(t, tt, a.state.Entry.Amount.Display())
+	click(t, tt, "儲存")
+	tt.Frame()
+	if a.state.Entry != nil {
+		t.Fatalf("按了 2 次「儲存」，記帳頁還開著：%s", a.state.Entry.Error)
+	}
+	if got := a.state.Unsent(); got != 1 {
+		t.Errorf("待送出 %d 筆，要 1 筆", got)
+	}
 }
 
-func TestAnAmountThatCannotBeSavedSaysWhy(t *testing.T) {
+func TestDividingByZeroShowsWhy(t *testing.T) {
 	_, tt := entryApp(t)
 	tap(t, tt, "8", "÷", "0")
 	click(t, tt, "儲存")
 	tt.Frame()
-	wantTexts(t, tt, "8÷0")
-	wantPrefix(t, tt, "沒有存成：")
+	wantTexts(t, tt, "除數不能為零")
 }
 
 func TestTypingTextHidesTheKeypadAndTheAmountBringsItBack(t *testing.T) {

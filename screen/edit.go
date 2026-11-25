@@ -56,10 +56,10 @@ func entryOf(tx rules.StoredTransaction, content rules.Entry, s rules.Settings) 
 	default:
 		return nil, fmt.Errorf("修改表單不能打開 %s 的交易", tx.Kind)
 	}
-	e.Amount = rules.AmountInput{Currency: currency, Expr: amountExpr(amount, currency)}
+	e.Amount = showing(currency, amount)
 	e.currency, o.amount = currency, amount
 	if o.second.amount != 0 {
-		e.Second = rules.AmountInput{Currency: o.second.currency, Expr: amountExpr(o.second.amount, o.second.currency)}
+		e.Second = showing(o.second.currency, o.second.amount)
 	}
 	o.subcategoryID = e.SubcategoryID
 	if sub, ok := e.recordedSubcategory(); ok {
@@ -69,11 +69,6 @@ func entryOf(tx rules.StoredTransaction, content rules.Entry, s rules.Settings) 
 		}
 	}
 	return e, nil
-}
-
-func amountExpr(amount int64, currency string) string {
-	continued := rules.PressAmount(rules.AmountInput{Currency: currency, Last: &amount}, rules.KeyPlus)
-	return rules.DropTrailingOperator(continued.Expr)
 }
 
 func (e *Entry) Editing() bool { return e.original != nil }

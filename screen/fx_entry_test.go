@@ -46,8 +46,8 @@ func TestChangingTheCurrencyKeepsAnAmountWithDecimals(t *testing.T) {
 	a.Entry.ChooseCurrency("USD")
 	press(a.Entry, "1", "2", ".", "5")
 	a.Entry.ChooseCurrency("JPY")
-	if a.Entry.Amount.Expr != "12.5" || a.Entry.Amount.Currency != "JPY" {
-		t.Errorf("JPY 的金額是 %q，要 12.5", a.Entry.Amount.Expr)
+	if a.Entry.Amount.Display() != "12.5" || a.Entry.Amount.Currency != "JPY" {
+		t.Errorf("JPY 的金額是 %q，要 12.5", a.Entry.Amount.Display())
 	}
 }
 
@@ -150,10 +150,10 @@ func TestEditingAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
 
 func TestAChangedExchangeBackShowsNoGainOrLoss(t *testing.T) {
 	for name, change := range map[string]func(*screen.Entry){
-		"金額": func(e *screen.Entry) { press(e, rules.KeyBack) },
+		"金額": func(e *screen.Entry) { press(e, screen.KeyBack) },
 		"換到的金額": func(e *screen.Entry) {
 			e.ChooseSecond(true)
-			press(e, rules.KeyBack)
+			press(e, screen.KeyBack)
 		},
 		"帳戶": func(e *screen.Entry) { e.ChooseToAccount("cash") },
 	} {
@@ -171,7 +171,7 @@ func pooled(a *screen.App, pool rules.FxPool) {
 	a.AccountsRead(syncer.Accounts{LedgerVersion: 9, FxPools: map[string]rules.FxPool{"JPY": pool}}, nil)
 }
 
-func yenPayment(t *testing.T, yen ...rules.CalcKey) *screen.App {
+func yenPayment(t *testing.T, yen ...screen.CalcKey) *screen.App {
 	t.Helper()
 	a := fxEntry(t)
 	a.Entry.ChooseAccount("cash-jpy")
@@ -294,7 +294,7 @@ func TestAForeignRefundOnAHomeAccountIsANegativeEstimate(t *testing.T) {
 	a := fxEntry(t)
 	a.Entry.ChooseAccount("esun")
 	a.Entry.ChooseCurrency("JPY")
-	press(a.Entry, "1", "0", "0", "0", rules.KeyMinus, "4", "0", "0", "0")
+	press(a.Entry, "1", "0", "0", "0", screen.KeyMinus, "4", "0", "0", "0", screen.KeyEquals)
 	a.EntryRateRead("JPY", today, 0.2134, nil)
 	if got := a.Entry.Converted(); got != "≈ NT$-640.2・估算" {
 		t.Errorf("換算 %q", got)

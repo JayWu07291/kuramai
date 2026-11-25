@@ -11,7 +11,7 @@ import (
 type CashCountForm struct {
 	AccountID string
 	Currency  string
-	Actual    rules.AmountInput
+	Actual    Calculator
 	Date      string
 	Change    FormChange
 
@@ -27,7 +27,7 @@ type trialResult struct {
 
 func (f *CashCountForm) Editing() bool { return f.txID != "" }
 
-func (f *CashCountForm) Press(key rules.CalcKey) { pressAmount(&f.Actual, key) }
+func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
 
 func (f *CashCountForm) trial() (syncer.CashCountTrial, bool) {
 	actual, ok := settledAmount(f.Actual)
@@ -92,7 +92,7 @@ func (a *App) OpenCashCount(accountID string) {
 	if !ok || !p.IsCash {
 		return
 	}
-	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Actual: rules.AmountInput{Currency: p.Currency}, Date: a.today}
+	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Actual: Calculator{Currency: p.Currency}, Date: a.today}
 }
 
 func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
@@ -107,7 +107,7 @@ func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
 	}
 	account := s.PaymentAccounts[i]
 	a.CashCount = &CashCountForm{
-		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: prefilled(count.ActualAmount, account.Currency, false), Date: count.Date,
+		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: showing(account.Currency, count.ActualAmount), Date: count.Date,
 		txID: tx.ID, version: tx.Version,
 	}
 }
@@ -144,6 +144,9 @@ func (a *App) CashCountTried(t syncer.CashCountTrial, r syncer.CashCountResult, 
 func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
 	f := a.CashCount
 	if f == nil {
+		return syncer.Submission{}, false
+	}
+	if equalled(&f.Actual) {
 		return syncer.Submission{}, false
 	}
 	t, ok := f.trial()
