@@ -44,8 +44,6 @@ func ordered(s rules.Settings) rules.Settings {
 	slices.SortStableFunc(s.Subcategories, func(a, b rules.Subcategory) int {
 		return cmp.Or(compareBool(a.IsSystem, b.IsSystem), cmp.Compare(a.SortOrder, b.SortOrder))
 	})
-	s.Tags = slices.Clone(s.Tags)
-	slices.SortStableFunc(s.Tags, func(a, b rules.Tag) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
 	return s
 }
 
@@ -59,16 +57,12 @@ func compareBool(a, b bool) int {
 	return -1
 }
 
-func BuildCategories(s rules.Settings) Categories {
+func BuildCategories(s rules.Settings, u rules.MerchantTagUses) Categories {
 	s = ordered(s)
-	out := Categories{Expense: categoryList(s, rules.KindExpense), Income: categoryList(s, rules.KindIncome)}
-	for _, t := range s.Tags {
-		out.Tags = append(out.Tags, Choice{t.ID, t.Name})
+	return Categories{
+		Expense: categoryList(s, rules.KindExpense), Income: categoryList(s, rules.KindIncome),
+		Tags: tagChoices(s.Tags, u.Tags), Merchants: merchantChoices(s.Merchants, u.Merchants),
 	}
-	for _, m := range s.Merchants {
-		out.Merchants = append(out.Merchants, Choice{m.ID, m.Name})
-	}
-	return out
 }
 
 func categoryList(s rules.Settings, kind rules.Kind) CategoryList {
@@ -108,7 +102,7 @@ func (a *App) CategoriesCached(s rules.Settings, ok bool) {
 	if ok {
 		a.settingsRead(s)
 	}
-	a.Categories.show(BuildCategories(a.settingsBase), ok)
+	a.Categories.show(BuildCategories(a.settingsBase, a.merchantTagUses), ok)
 }
 
 func (a *App) CategoriesLoading() { a.Categories.load() }
@@ -121,12 +115,12 @@ func (a *App) CategoriesRead(s rules.Settings, err error) {
 	if err == nil {
 		a.settingsRead(s)
 	}
-	a.Categories.finish(BuildCategories(a.settingsBase), err)
+	a.Categories.finish(BuildCategories(a.settingsBase, a.merchantTagUses), err)
 }
 
 func (a *App) settingsRead(s rules.Settings) {
 	a.settingsBase = s
 	if a.Categories.Loaded {
-		a.Categories.Content = BuildCategories(s)
+		a.Categories.Content = BuildCategories(s, a.merchantTagUses)
 	}
 }

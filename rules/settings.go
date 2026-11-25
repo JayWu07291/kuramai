@@ -18,9 +18,8 @@ type Category struct {
 }
 
 type Tag struct {
-	ID        string
-	Name      string
-	SortOrder int
+	ID   string
+	Name string
 }
 
 type SavePaymentAccount struct {
@@ -81,9 +80,8 @@ type SubcategoryRow struct {
 }
 
 type TagRow struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	SortOrder int    `json:"sort_order"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type settings struct {

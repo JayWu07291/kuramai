@@ -110,6 +110,7 @@ func (a *app) readAccounts() {
 func (a *app) readEntry() {
 	if !a.state.EntrySettings.Loaded {
 		a.readSubcategoryUses()
+		a.readMerchantTagUses()
 		if a.state.Accounts.NeedsRead() {
 			a.readAccounts()
 		}
@@ -119,11 +120,20 @@ func (a *app) readEntry() {
 
 func (a *app) readSubcategoryUses() {
 	a.state.EntrySubcategoryUsesCached(a.sync.CachedSubcategoryUses())
-	var u rules.SubcategoryUses
+	var u rules.Uses
 	a.background(func(ctx context.Context) (err error) {
 		u, err = a.sync.ReadSubcategoryUses(ctx)
 		return err
 	}, func(err error) { a.state.EntrySubcategoryUsesRead(u, err) })
+}
+
+func (a *app) readMerchantTagUses() {
+	a.state.MerchantTagUsesCached(a.sync.CachedMerchantTagUses())
+	var u rules.MerchantTagUses
+	a.background(func(ctx context.Context) (err error) {
+		u, err = a.sync.ReadMerchantTagUses(ctx)
+		return err
+	}, func(err error) { a.state.MerchantTagUsesRead(u, err) })
 }
 
 func (a *app) readItems(subcategoryID string) {

@@ -70,23 +70,7 @@ func ItemChoicesOf(u ItemUsage, sub Subcategory, accounts []PaymentAccount) Item
 }
 
 func byUse(a, b ItemUse) int {
-	return cmp.Or(
-		cmp.Compare(b.Count, a.Count),
-		compareLater(a.LastCreatedAt, b.LastCreatedAt),
-		cmp.Compare(a.Item, b.Item),
-	)
-}
-
-func compareLater(a, b *string) int {
-	switch {
-	case a == nil && b == nil:
-		return 0
-	case a == nil:
-		return 1
-	case b == nil:
-		return -1
-	}
-	return cmp.Compare(*b, *a)
+	return cmp.Or(compareUses(a.Count, b.Count, deref(a.LastCreatedAt), deref(b.LastCreatedAt)), cmp.Compare(a.Item, b.Item))
 }
 
 type payer struct {
