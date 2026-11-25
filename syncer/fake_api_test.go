@@ -30,6 +30,7 @@ var examples = map[string]string{
 	"/api/estimate-transactions": "estimate-transactions-200.json",
 	"/api/item-usage":            "item-usage-200.json",
 	"/api/subcategory-uses":      "subcategory-uses-200.json",
+	"/api/merchant-tag-uses":     "merchant-tag-uses-200.json",
 }
 
 type fakeAPI struct {
