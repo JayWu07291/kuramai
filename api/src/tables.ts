@@ -46,6 +46,7 @@ export type Table<N extends string = string, C extends Columns = Columns, R exte
   columns: C;
   readOnly: R;
   rowId?: string;
+  unused?: readonly string[];
   write: Write;
   cascade?: readonly string[];
   readAll: string;
@@ -103,9 +104,10 @@ export const SUBCATEGORIES = table({
 
 export const TAGS = table({
   name: "tags",
-  columns: { id: nonEmpty, name: nonEmpty, sort_order: integer },
+  columns: { id: nonEmpty, name: nonEmpty },
+  unused: ["sort_order"],
   write: { mode: "upsert", key: ["id"] },
-  readAll: "ORDER BY t.sort_order, t.id",
+  readAll: "ORDER BY t.id",
 });
 
 export const MERCHANTS = table({
@@ -197,7 +199,7 @@ export type RecordOf<T extends Table> = RowOf<T["columns"]> & RowOf<T["readOnly"
 
 export type CommitRows = { [T in AnyTable as T["name"]]: CommitRowOf<T>[] };
 
-export const d1Columns = (t: Table) => [...Object.keys(t.columns), ...Object.keys(t.readOnly), ...(t.rowId ? [t.rowId] : [])];
+export const d1Columns = (t: Table) => [...Object.keys(t.columns), ...Object.keys(t.readOnly), ...(t.rowId ? [t.rowId] : []), ...(t.unused ?? [])];
 
 export function selectColumns(t: Table, { alias, omit = [] }: { alias?: string; omit?: readonly string[] } = {}) {
   return [...Object.keys(t.columns), ...Object.keys(t.readOnly)]
