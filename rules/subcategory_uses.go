@@ -6,7 +6,8 @@ import (
 )
 
 type SubcategoryUses struct {
-	Counts map[string]int `json:"counts"`
+	Counts        map[string]int    `json:"counts"`
+	LastCreatedAt map[string]string `json:"last_created_at"`
 }
 
 func SubcategoriesByUse(kind Kind, categories []Category, subcategories []Subcategory, u SubcategoryUses) []Subcategory {
@@ -17,8 +18,9 @@ func SubcategoriesByUse(kind Kind, categories []Category, subcategories []Subcat
 	out := SelectableSubcategories(kind, categories, subcategories)
 	slices.SortStableFunc(out, func(a, b Subcategory) int {
 		return cmp.Or(
-			cmp.Compare(place[a.CategoryID], place[b.CategoryID]),
 			cmp.Compare(u.Counts[b.ID], u.Counts[a.ID]),
+			cmp.Compare(u.LastCreatedAt[b.ID], u.LastCreatedAt[a.ID]),
+			cmp.Compare(place[a.CategoryID], place[b.CategoryID]),
 		)
 	})
 	return out
@@ -29,11 +31,5 @@ func MostUsedSubcategory(kind Kind, categories []Category, subcategories []Subca
 	if len(subs) == 0 {
 		return Subcategory{}, false
 	}
-	best := subs[0]
-	for _, s := range subs[1:] {
-		if u.Counts[s.ID] > u.Counts[best.ID] {
-			best = s
-		}
-	}
-	return best, true
+	return subs[0], true
 }
