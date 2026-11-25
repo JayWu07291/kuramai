@@ -85,8 +85,7 @@ describe("POST /api/commit：帳戶、主類別、子類別、標籤、品項偏
     ["子類別的主類別不存在（外鍵）", broken((r) => (r.subcategories[0].category_id = "no-such-category"))],
     ["子類別的 is_system 的型別不是布林", broken((r) => (r.subcategories[0].is_system = null))],
     ["標籤缺少 name", broken((r) => delete r.tags[0].name)],
-    ["品項偏好的子類別不存在（外鍵）", broken((r) => (r.item_preferences[0].subcategory_id = "no-such-subcategory"))],
-    ["同一個品項偏好送 2 次", broken((r) => r.item_preferences.push({ ...r.item_preferences[0], hidden: false }))],
+    ["送了已經拿掉的品項偏好", broken((r) => (r.item_preferences = [{ subcategory_id: "lunch", item: "便當", hidden: true, updated_at: "2026-11-12T09:00:00Z" }]))],
   ];
 
   it.each(malformed)("格式錯誤時回 400，D1 沒有寫入：%s", async (_, body) => {
