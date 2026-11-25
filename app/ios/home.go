@@ -43,25 +43,25 @@ func (a *app) homeView(c *ui.Context) {
 func (a *app) failedEntry(c *ui.Context, o *screen.Outgoing) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Children(func() {
-		title, drop := "沒有存成：", "不存"
+		title := "送出失敗："
 		switch {
 		case o.Unconfirmed && o.Delete:
-			title, drop = "不知道有沒有刪除：", "不再送"
+			title = "不知道有沒有刪除："
 		case o.Unconfirmed:
-			title, drop = "不知道有沒有存到：", "不再送"
+			title = "不知道有沒有存到："
 		case o.Delete:
-			title, drop = "沒有刪除：", "不刪除"
+			title = "沒有刪除："
 		}
 		ui.Text(c, title+o.Title).TextColor(t.Danger)
 		ui.Text(c, o.Error).FontSize(13).TextColor(t.Danger)
 		ui.Row(c).Gap(t.Space(2)).Children(func() {
-			if !o.Conflict && ui.Button(c, "再送 1 次").Height(44).Clicked() {
-				a.send(a.state.SendAgain(o))
+			if ui.Button(c, "重試").Height(44).Clicked() {
+				a.sendAgain(o)
 			}
-			if !o.Unconfirmed && !o.Conflict && !o.Delete && ui.Button(c, "修改").Height(44).Clicked() {
+			if !o.Unconfirmed && !o.Delete && ui.Button(c, "修改").Height(44).Clicked() {
 				a.state.EditFailed(o)
 			}
-			if ui.Button(c, drop).Height(44).Clicked() {
+			if ui.Button(c, "丟棄").Height(44).TextColor(t.Danger).Clicked() {
 				a.dropFailed(o)
 			}
 		})
@@ -118,6 +118,9 @@ func (a *app) totals(c *ui.Context) {
 				a.toggleBalance()
 			}
 		})
+		if h.QueuedNote != "" {
+			ui.Text(c, h.QueuedNote).FontSize(13).TextColor(t.TextMuted)
+		}
 	})
 }
 
@@ -161,15 +164,20 @@ func (a *app) homeRow(c *ui.Context, r screen.HomeRow) {
 		row = row.OnClick(func() { a.state.OpenTransaction(r.TxID) })
 	}
 	row.Children(func() {
+		icon, color := categoryIcon(r.Icon), colorOf(t, r.Color)
+		if r.Transfer {
+			icon, color = transferIcon, t.Text
+		}
+		ui.Icon(c, icon).FontSize(24).TextColor(color).Shrink(0)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
 			ui.Text(c, r.Title).FontSize(17)
 			note(r.Detail)
 		})
 		ui.Column(c).AlignItems(ui.End).Shrink(0).Gap(t.Space(0.5)).Children(func() {
 			money(c, r.Amount, 17)
-			note(r.Received)
-			if r.Estimate {
-				note("估算")
+			note(r.HomeNote)
+			if r.Queued {
+				note("排隊中")
 			}
 		})
 	})

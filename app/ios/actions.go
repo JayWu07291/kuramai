@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"net/url"
 	"time"
 
@@ -20,6 +21,7 @@ type app struct {
 	about about
 	auth  *auth.Client
 	sync  *syncer.Sync
+	queue *syncer.Queue
 	early []string
 
 	dataDir string
@@ -130,10 +132,6 @@ func (a *app) background(work func(ctx context.Context) error, done func(err err
 	}()
 }
 
-func (a *app) send(sub syncer.Submission) {
-	a.commit(sub, func(version int, err error) { a.entrySent(sub, version, err) })
-}
-
 func (a *app) sendChange(sub syncer.Submission, done func(id string, err error)) {
 	a.commit(sub, func(_ int, err error) { done(sub.ID, err) })
 }
@@ -164,7 +162,10 @@ func (a *app) openURL(raw string) {
 			return
 		}
 		a.state.AuthStarted()
-		a.background(func(ctx context.Context) error { return a.auth.HandleCallback(ctx, raw) }, a.state.LoginFinished)
+		a.background(func(ctx context.Context) error { return a.auth.HandleCallback(ctx, raw) }, func(err error) {
+			a.state.LoginFinished(err)
+			a.connected()
+		})
 	case "new":
 		a.sheet, a.choosingCurrency = sheetNone, false
 		a.state.OpenShortcut(raw, a.sync.Today())
@@ -285,15 +286,58 @@ func (a *app) readEntrySettings() {
 }
 
 func (a *app) saveEntry() {
-	if sub, ok := a.state.EntrySave(time.Now(), a.savePreferences); ok {
-		a.send(sub)
+	if _, ok := a.state.EntrySave(time.Now(), a.savePreferences); ok {
+		a.sendQueue()
 	}
 }
 
 func (a *app) deleteEntry() {
-	if sub, ok := a.state.EntryDelete(); ok {
-		a.send(sub)
+	if _, ok := a.state.EntryDelete(); ok {
+		a.sendQueue()
 	}
+}
+
+func (a *app) sendQueue() {
+	if a.win == nil || a.queue == nil || a.state.Phase != screen.PhaseReady {
+		return
+	}
+	a.state.SendQueued()
+	go func() {
+		err := a.sync.SendQueue(context.Background(), a.queue, func(sub syncer.Submission, version int, err error) {
+			a.win.Update(func() { a.entrySent(sub, version, err) })
+		})
+		if err != nil {
+			log.Print(err)
+		}
+	}()
+}
+
+func (a *app) sendAgain(o *screen.Outgoing) {
+	a.state.SendAgain(o)
+	a.sendQueue()
+}
+
+func (a *app) keepMine() {
+	if _, ok := a.state.KeepMine(); ok {
+		a.sendQueue()
+	}
+}
+
+func (a *app) connected() {
+	if a.state.Phase != screen.PhaseReady {
+		return
+	}
+	a.sendQueue()
+	var filled int
+	a.background(func(ctx context.Context) (err error) {
+		filled, err = a.sync.FillEstimates(ctx)
+		return err
+	}, func(error) {
+		if filled > 0 {
+			a.sync.ExpireCache()
+			a.state.Reopen(a.sync.Today())
+		}
+	})
 }
 
 func (a *app) entrySent(sub syncer.Submission, version int, err error) {

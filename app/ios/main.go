@@ -37,6 +37,15 @@ func dirOf(name mygo.PathName) string {
 	return dir
 }
 
+func openQueue(dir string) *syncer.Queue {
+	q, err := syncer.OpenQueue(dir)
+	if err != nil {
+		log.Print(err)
+		q, _ = syncer.OpenQueue("")
+	}
+	return q
+}
+
 func main() {
 	login := auth.New(auth.Config{
 		Resource:    workerURL,
@@ -66,17 +75,25 @@ func main() {
 			Actor:    "iphone",
 		})
 		a.state = screen.New(login.LoggedIn(), mygo.Network.Status().Online, a.sync.Today(), screen.LoadPreferences(a.dataDir))
+		a.queue = openQueue(a.dataDir)
+		a.state.UseQueue(a.queue)
+		a.state.KeepPreferences(a.savePreferences)
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
 		a.win.Update(func() {
 			for _, raw := range a.early {
 				a.openURL(raw)
 			}
 			a.early = nil
+			a.connected()
 		})
-		mygo.App.OnActivate(func(bool) { a.reopen() })
+		mygo.App.OnActivate(func(bool) {
+			a.reopen()
+			a.win.Update(a.connected)
+		})
 		mygo.Network.OnChanged(func(s mygo.NetworkStatus) {
 			if a.state.CameOnline(s.Online) {
 				a.reopen()
+				a.win.Update(a.connected)
 			}
 		})
 	})

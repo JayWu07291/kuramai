@@ -75,6 +75,10 @@ func (a *app) view(c *ui.Context) {
 		return
 	}
 	a.sheet, a.choosingCurrency, a.itemDone = sheetNone, false, false
+	if k, ok := a.state.Conflict(); ok {
+		a.conflictView(c.Key("conflict"), k)
+		return
+	}
 	ui.Column(c).Fill().Children(func() {
 		switch a.state.Tab {
 		case screen.TabSettings:
@@ -89,7 +93,10 @@ func (a *app) view(c *ui.Context) {
 			if a.state.Tab == screen.TabHome {
 				where = "列表最上面"
 			}
-			ui.Text(c, fmt.Sprintf("有 %d 筆沒有存成，請看%s。", n, where)).TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
+			ui.Text(c, fmt.Sprintf("有 %d 筆送出失敗，請看%s。", n, where)).TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
+		}
+		if a.state.UpdateRequired {
+			ui.Text(c, "APP 版本太舊，請到 SideStore 更新。").TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
 		}
 		ui.Divider(c)
 		a.tabBar(c)
@@ -149,16 +156,34 @@ func (a *app) settingsView(c *ui.Context) {
 		if a.state.CacheError != "" {
 			ui.Text(c, "清除快取失敗："+a.state.CacheError).TextColor(t.Danger)
 		}
-		if n := a.state.Unsent(); n > 0 {
-			ui.Text(c, fmt.Sprintf("還有 %d 筆沒有存好。在首頁再送或放棄後，才能登出。", n)).TextColor(t.TextMuted)
-		}
-		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy || a.state.Unsent() > 0).Clicked() {
+		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy).Clicked() && a.state.AskLogout() {
 			a.logout()
 		}
 		if a.state.AuthError != "" {
 			ui.Text(c, "登出失敗："+a.state.AuthError).TextColor(t.Danger)
 		}
 	})
+	a.logoutDialog(c.Key("logout"))
+}
+
+func (a *app) logoutDialog(c *ui.Context) {
+	t := c.Theme()
+	open := a.state.LogoutWarning != ""
+	ui.Modal(c, &open, func() {
+		ui.Text(c, a.state.LogoutWarning).FontSize(17).Bold()
+		ui.Text(c, "登出時，排隊中的交易會丟棄。").TextColor(t.TextMuted)
+		ui.Column(c).FillWidth().Gap(t.Space(2)).Children(func() {
+			if ui.Button(c, "取消登出").Height(44).FillWidth().AutoFocus().Clicked() {
+				a.state.CancelLogout()
+			}
+			if ui.Button(c, "丟棄這些交易並登出").Height(44).FillWidth().TextColor(t.Danger).Clicked() && a.state.DropQueueAndLogout() {
+				a.logout()
+			}
+		})
+	})
+	if !open && a.state.LogoutWarning != "" {
+		a.state.CancelLogout()
+	}
 }
 
 func (a *app) tabBar(c *ui.Context) {
