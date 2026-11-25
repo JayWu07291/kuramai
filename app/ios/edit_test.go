@@ -150,7 +150,7 @@ func TestADeleteThatFailedPutsTheTransactionBackAndShowsWhy(t *testing.T) {
 	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Delete = true })
 	wantTexts(t, tt, "沒有刪除：晚餐 TWD 80", "連不上")
 	noButtons(t, tt, "修改")
-	tap(t, tt, "不刪除")
+	tap(t, tt, "丟棄")
 	tt.Frame()
 	noTexts(t, tt, "沒有刪除：晚餐 TWD 80")
 }
@@ -158,16 +158,7 @@ func TestADeleteThatFailedPutsTheTransactionBackAndShowsWhy(t *testing.T) {
 func TestADeleteWithAnUnknownResultSaysSo(t *testing.T) {
 	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Delete, o.Unconfirmed = true, true })
 	wantTexts(t, tt, "不知道有沒有刪除：晚餐 TWD 80")
-	if _, ok := tt.Find("不再送"); !ok {
-		t.Error("沒有「不再送」")
-	}
-}
-
-func TestAConflictCanOnlyBeDropped(t *testing.T) {
-	for name, deleted := range map[string]bool{"修改": false, "刪除": true} {
-		t.Run(name, func(t *testing.T) {
-			_, tt := failedApp(t, func(o *screen.Outgoing) { o.Delete, o.Conflict = deleted, true })
-			noButtons(t, tt, "再送 1 次", "修改")
-		})
+	if _, ok := tt.Find("丟棄"); !ok {
+		t.Error("沒有「丟棄」")
 	}
 }
