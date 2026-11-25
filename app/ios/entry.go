@@ -148,7 +148,7 @@ func gridCell(c *ui.Context, icon *ui.SVG, name string) {
 func transferAccounts(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(t.Space(3)).Padding(t.Space(1), t.Space(4), t.Space(2)).Children(func() {
-		chips(c.Key("from"), "轉出帳戶", e.Accounts(), func(id string) bool { return id == e.AccountID }, e.ChooseAccount, nil)
+		chips(c.Key("from"), accountTitle(e.Kind), e.Accounts(), func(id string) bool { return id == e.AccountID }, e.ChooseAccount, nil)
 		chips(c.Key("to"), "轉入帳戶", e.Accounts(), func(id string) bool { return id == e.ToAccountID }, e.ChooseToAccount, nil)
 	})
 }
@@ -253,12 +253,16 @@ func choiceName(choices []screen.Choice, id string) (string, bool) {
 func paymentText(e *screen.Entry) string {
 	name, ok := choiceName(e.Accounts(), e.AccountID)
 	if !ok {
-		name = map[rules.Kind]string{rules.KindExpense: "付款帳戶", rules.KindIncome: "存入帳戶"}[e.Kind]
+		name = accountTitle(e.Kind)
 	}
 	if len(e.Methods()) > 1 && e.Method != "" {
 		name += "・" + e.Method.Label()
 	}
 	return name
+}
+
+func accountTitle(k rules.Kind) string {
+	return map[rules.Kind]string{rules.KindExpense: "付款帳戶", rules.KindIncome: "存入帳戶", rules.KindTransfer: "轉出帳戶"}[k]
 }
 
 func tagText(e *screen.Entry) string {

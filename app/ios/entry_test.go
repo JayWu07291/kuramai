@@ -9,6 +9,7 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
@@ -172,12 +173,41 @@ func TestLoggingOutWaitsForUnsentTransactions(t *testing.T) {
 
 func TestTheEntryDateMovesByOneDay(t *testing.T) {
 	_, tt := entryApp(t)
-
 	tt.Frame()
 	before := tt.Texts()
 	tap(t, tt, "後一天")
 	tt.Frame()
 	if after := tt.Texts(); slices.Equal(before, after) {
 		t.Errorf("點「後一天」後畫面沒有變：texts %q", after)
+	}
+}
+
+func TestTheKeypadComesBackWhenTheItemInputIsDone(t *testing.T) {
+	_, tt := entryApp(t)
+	tap(t, tt, "品項")
+	tt.Frame()
+	tt.Type("湯")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if tt.Focused("品項") {
+		t.Error("按「完成」後，品項還有焦點")
+	}
+	if _, ok := tt.Find("OK"); !ok {
+		t.Error("品項打完按「完成」後，沒有計算機和 OK")
+	}
+}
+
+func TestClosingTheEntryClosesItsSheet(t *testing.T) {
+	a, tt := entryApp(t)
+	click(t, tt, "標籤")
+	tt.Frame()
+	a.state.CloseEntry()
+	tt.Frame()
+	click(t, tt, "記一筆")
+	a.state.EntrySettingsRead(entrySettings(), nil)
+	tt.Frame()
+	if a.sheet != sheetNone {
+		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.sheet)
 	}
 }

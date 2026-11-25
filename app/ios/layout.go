@@ -70,6 +70,7 @@ func (a *app) view(c *ui.Context) {
 		a.entryView(c.Key("entry"))
 		return
 	}
+	a.sheet, a.choosingCurrency, a.typingItem = sheetNone, false, false
 	ui.Column(c).Fill().Children(func() {
 		switch a.state.Tab {
 		case screen.TabSettings:

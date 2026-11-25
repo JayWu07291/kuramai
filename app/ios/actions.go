@@ -25,6 +25,8 @@ type app struct {
 	dataDir string
 
 	sheet            entrySheet
+	typingItem       bool
+	itemDone         bool
 	newName          string
 	choosingCurrency bool
 	currencyWheel    ui.ScrollState
