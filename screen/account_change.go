@@ -97,10 +97,10 @@ func newOrEdit(txID string, version int, e rules.Entry, now time.Time) rules.Cha
 	return rules.EditTransaction{TxID: txID, Entry: e, SeenVersion: version}
 }
 
-func equalled(boxes ...*Calculator) bool {
+func equalsWhereWaiting(boxes ...*Calculator) bool {
 	pending := false
 	for _, b := range boxes {
-		if b.pending != "" {
+		if b.waiting() {
 			b.Press(KeyEquals)
 			pending = true
 		}
@@ -109,5 +109,5 @@ func equalled(boxes ...*Calculator) bool {
 }
 
 func settledAmount(box Calculator) (int64, bool) {
-	return box.amount(), box.pending == ""
+	return box.amount(), !box.waiting()
 }

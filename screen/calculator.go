@@ -64,7 +64,7 @@ func (c Calculator) Display() string {
 func (c Calculator) Operator() CalcKey { return c.pending }
 
 func (c Calculator) OKText() string {
-	if c.pending != "" {
+	if c.waiting() {
 		return "="
 	}
 	return "OK"
@@ -74,7 +74,9 @@ func (c Calculator) Dim() bool { return c.dim }
 
 func (c Calculator) Problem() string { return c.problem }
 
-func (c Calculator) blank() bool { return c.text == "" && c.pending == "" }
+func (c Calculator) waiting() bool { return c.pending != "" }
+
+func (c Calculator) blank() bool { return c.text == "" && !c.waiting() }
 
 func (c Calculator) value() *big.Rat {
 	if c.exact != nil {
@@ -93,7 +95,7 @@ func (c *Calculator) Press(key CalcKey) {
 	c.dim, c.problem = false, ""
 	switch key {
 	case KeyClear:
-		*c = Calculator{Currency: c.Currency}
+		c.reset("")
 	case KeyBack:
 		c.back()
 	case KeyEquals:
@@ -108,7 +110,7 @@ func (c *Calculator) Press(key CalcKey) {
 }
 
 func (c *Calculator) equals() {
-	if c.pending == "" {
+	if !c.waiting() {
 		return
 	}
 	result, ok := calculate(c.prev, c.pending, c.value())
@@ -117,11 +119,11 @@ func (c *Calculator) equals() {
 }
 
 func (c *Calculator) operate(op CalcKey) {
-	if c.pending != "" && !c.typing {
+	if c.waiting() && !c.typing {
 		c.pending = op
 		return
 	}
-	if c.pending != "" {
+	if c.waiting() {
 		result, ok := calculate(c.prev, c.pending, c.value())
 		if !c.show(result, ok) {
 			return
@@ -139,8 +141,16 @@ func (c *Calculator) show(result *big.Rat, ok bool) bool {
 		}
 		problem = tooLarge
 	}
-	*c = Calculator{Currency: c.Currency, problem: problem}
+	c.reset(problem)
 	return false
+}
+
+func (c *Calculator) reset(problem string) {
+	*c = Calculator{Currency: c.Currency, problem: problem}
+}
+
+func (c *Calculator) typeText(text string) {
+	c.text, c.exact, c.typing = text, nil, true
 }
 
 func (c *Calculator) back() {
@@ -148,28 +158,31 @@ func (c *Calculator) back() {
 		return
 	}
 	text := c.text
-	if c.pending != "" && !c.typing {
+	if c.waiting() && !c.typing {
 		text = "0"
 	} else if text != "" {
 		_, size := utf8.DecodeLastRuneInString(text)
 		text = text[:len(text)-size]
 	}
-	if text == "" || text == "-" || text == "-0" {
+	if strings.Trim(text, "-0.") == "" {
+		text = strings.TrimPrefix(text, "-")
+	}
+	if text == "" {
 		text = "0"
 	}
-	c.text, c.exact, c.typing = text, nil, true
+	c.typeText(text)
 }
 
 func (c *Calculator) dot() {
-	current := c.typed()
+	current := c.typedSoFar()
 	if strings.Contains(current, ".") {
 		return
 	}
-	c.text, c.exact, c.typing = current+".", nil, true
+	c.typeText(current + ".")
 }
 
 func (c *Calculator) digits(d string) {
-	number := c.typed() + d
+	number := c.typedSoFar() + d
 	negative := strings.HasPrefix(number, "-")
 	number = strings.TrimPrefix(number, "-")
 	for len(number) >= 2 && number[0] == '0' && number[1] != '.' {
@@ -182,10 +195,10 @@ func (c *Calculator) digits(d string) {
 	if negative {
 		number = "-" + number
 	}
-	c.text, c.exact, c.typing = number, nil, true
+	c.typeText(number)
 }
 
-func (c Calculator) typed() string {
+func (c Calculator) typedSoFar() string {
 	if !c.typing || c.text == "" {
 		return "0"
 	}
