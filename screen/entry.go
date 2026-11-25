@@ -45,7 +45,7 @@ type Entry struct {
 	filledIn      string
 	global        map[rules.Kind]LastUse
 
-	uses              rules.Uses
+	subcategoryUses   rules.Uses
 	usesShown         bool
 	merchantTagUses   rules.MerchantTagUses
 	merchantTagShown  bool
@@ -104,7 +104,7 @@ func (e *Entry) fitMethod() {
 
 func (e *Entry) fitCategory() {
 	if !e.Editing() && !e.subcategoryChosen {
-		if s, ok := rules.MostUsedSubcategory(e.Kind, e.settings.Categories, e.settings.Subcategories, e.uses); ok {
+		if s, ok := rules.MostUsedSubcategory(e.Kind, e.settings.Categories, e.settings.Subcategories, e.subcategoryUses); ok {
 			e.setSubcategory(s.ID)
 			return
 		}
@@ -209,7 +209,7 @@ func (e *Entry) ShiftDate(days int) {
 func (e *Entry) DateLabel() string { return dayLabel(e.Date) }
 
 func (e *Entry) selectable() []rules.Subcategory {
-	out := rules.SubcategoriesByUse(e.Kind, e.settings.Categories, e.settings.Subcategories, e.uses)
+	out := rules.SubcategoriesByUse(e.Kind, e.settings.Categories, e.settings.Subcategories, e.subcategoryUses)
 	recorded, ok := e.recordedSubcategory()
 	if ok && recorded.Kind == e.Kind && !slices.ContainsFunc(out, func(s rules.Subcategory) bool { return s.ID == recorded.ID }) {
 		out = append(out, recorded)
@@ -282,11 +282,13 @@ func (e *Entry) Merchants() []Choice {
 	return merchantChoices(e.settings.Merchants, e.merchantTagUses.Merchants)
 }
 
-func (e *Entry) FrequentMerchants() []Choice { return used(e.Merchants(), e.merchantTagUses.Merchants) }
+func (e *Entry) FrequentMerchants() []Choice {
+	return usedOnly(e.Merchants(), e.merchantTagUses.Merchants)
+}
 
 func (e *Entry) Tags() []Choice { return tagChoices(e.settings.Tags, e.merchantTagUses.Tags) }
 
-func (e *Entry) FrequentTags() []Choice { return used(e.Tags(), e.merchantTagUses.Tags) }
+func (e *Entry) FrequentTags() []Choice { return usedOnly(e.Tags(), e.merchantTagUses.Tags) }
 
 func (e *Entry) content(amount int64) rules.Entry {
 	item := e.itemToSave()

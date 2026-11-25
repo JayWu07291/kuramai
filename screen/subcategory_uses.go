@@ -9,7 +9,7 @@ func (a *App) EntrySubcategoryUsesCached(u rules.Uses, ok bool) {
 	}
 	e.usesShown = true
 	if ok {
-		e.uses = u
+		e.subcategoryUses = u
 		e.fitCategory()
 	}
 }

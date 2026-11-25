@@ -7,11 +7,15 @@ const isUuid: Check = (v) =>
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-const checksOf = (t: Table): Record<string, Check> => Object.fromEntries(Object.entries(t.columns).map(([name, c]) => [name, c.check]));
+const checksOf = (columns: Table["columns"]): Record<string, Check> => Object.fromEntries(Object.entries(columns).map(([name, c]) => [name, c.check]));
 
-function parseRow<T>(value: unknown, fields: Record<string, Check>, where: string): T {
+function parseRow<T>(value: unknown, fields: Record<string, Check>, where: string, retired: Record<string, Check> = {}): T {
   if (!isObject(value)) throw validationError(`${where} 要是物件`);
   for (const key of Object.keys(value)) {
+    if (Object.hasOwn(retired, key)) {
+      if (!retired[key](value[key])) throw validationError(`${where}.${key} 的型別不對`);
+      continue;
+    }
     if (!Object.hasOwn(fields, key)) throw validationError(`${where} 有不認得的欄位 ${key}`);
   }
   for (const [key, check] of Object.entries(fields)) {
@@ -21,14 +25,14 @@ function parseRow<T>(value: unknown, fields: Record<string, Check>, where: strin
   return value as T;
 }
 
-function parseList<T>(value: unknown, fields: Record<string, Check>, where: string): T[] {
+function parseList<T>(value: unknown, fields: Record<string, Check>, where: string, retired?: Record<string, Check>): T[] {
   if (!Array.isArray(value)) throw validationError(`${where} 要是陣列`);
-  return value.map((row, i) => parseRow<T>(row, fields, `${where}[${i}]`));
+  return value.map((row, i) => parseRow<T>(row, fields, `${where}[${i}]`, retired));
 }
 
 function parseTable(t: Table, value: unknown): Record<string, unknown>[] {
   const where = `rows.${t.name}`;
-  const list = parseList<Record<string, unknown>>(value ?? [], checksOf(t), where);
+  const list = parseList<Record<string, unknown>>(value ?? [], checksOf(t.columns), where, checksOf(t.retired ?? {}));
   const w = t.write;
   if (w.mode !== "upsert") return list;
   const seen = new Set<string>();
@@ -60,7 +64,7 @@ export function parseCommit(body: unknown): CommitRequest {
   for (const name of Object.keys(given)) {
     if (!known.has(name)) throw validationError(`rows 有不認得的資料表 ${name}`);
   }
-  const transactions = parseList<CommitRows["transactions"][number]>(given.transactions ?? [], checksOf(TRANSACTIONS), "rows.transactions");
+  const transactions = parseList<CommitRows["transactions"][number]>(given.transactions ?? [], checksOf(TRANSACTIONS.columns), "rows.transactions");
   checkTargets(targets, transactions);
   const rows = Object.fromEntries(TABLES.map((t) => [t.name, t === TRANSACTIONS ? transactions : parseTable(t, given[t.name])])) as CommitRows;
   checkStrayRows(rows, new Set(transactions.map((t) => t.id)));
