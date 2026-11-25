@@ -252,7 +252,7 @@ func (a *App) MerchantSave() (syncer.Submission, bool) {
 	if !f.Editing() {
 		m.ID = syncer.NewID()
 	}
-	return a.sendSettingsChange(&f.Change, rules.SaveMerchant{Merchant: m}, false)
+	return a.sendSettingsChange(&f.Change, rules.SaveMerchant{Merchant: m}, f.forEntry)
 }
 
 func (a *App) CloseCategoryForms() {
@@ -311,6 +311,10 @@ func (a *App) settingsChanged(c rules.Change, forEntry bool) {
 		case rules.SaveTag:
 			if !slices.Contains(e.TagIDs, c.Tag.ID) {
 				e.ToggleTag(c.Tag.ID)
+			}
+		case rules.SaveMerchant:
+			if e.Kind != rules.KindTransfer {
+				e.ChooseMerchant(c.Merchant.ID)
 			}
 		}
 	}

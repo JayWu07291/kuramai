@@ -47,6 +47,7 @@ type App struct {
 	TagForm         *NameForm
 	MerchantForm    *NameForm
 	settingsBase    rules.Settings
+	merchantTagUses rules.MerchantTagUses
 
 	LogoutWarning string
 
