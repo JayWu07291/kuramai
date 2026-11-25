@@ -106,7 +106,7 @@ jobs:
           chmod -R u+w "$dst"
           patch -d "$dst" -p1 < ../mygo-fixes.patch
           go mod edit -replace "github.com/egoist/mygo=$dst"
-          (cd "$dst" && go test ./ui -run 'Touch|Fling|Pan')
+          (cd "$dst" && go test ./ui -run 'Touch|Fling|Pan' && go test ./internal/mobile -run 'Taps|Pinch|Scroll')
 
       - name: 假 profile 加自簽憑證
         run: |
