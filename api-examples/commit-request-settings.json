@@ -47,14 +47,6 @@
         "sort_order": 1
       }
     ],
-    "item_preferences": [
-      {
-        "subcategory_id": "lunch",
-        "item": "便當",
-        "hidden": true,
-        "updated_at": "2026-11-12T09:00:00Z"
-      }
-    ],
     "merchants": [
       {
         "id": "dintaifung",

@@ -104,7 +104,6 @@ type Item = {
   last_currency: string | null;
   last_payment_account_id: string | null;
   last_payment_method: string | null;
-  hidden: boolean;
 };
 
 type Usage = {
@@ -113,15 +112,14 @@ type Usage = {
   last_payment: typeof itemUsage200.last_payment;
 };
 
-const usage = async (subcategory: string, since: string) => {
-  const res = await api(`/item-usage?subcategory=${subcategory}&since=${since}`);
+const usage = async (subcategory: string) => {
+  const res = await api(`/item-usage?subcategory=${subcategory}`);
   expect(res.status).toBe(200);
   const body = (await res.json()) as Usage;
   return { ...body, items: [...body.items].sort((a, b) => (a.item < b.item ? -1 : 1)) };
 };
 
-const itemOf = async (item: string, since = "2026-01-01", subcategory = "lunch") =>
-  (await usage(subcategory, since)).items.find((i) => i.item === item);
+const itemOf = async (item: string, subcategory = "lunch") => (await usage(subcategory)).items.find((i) => i.item === item);
 
 describe("GET /api/item-usage", () => {
   it("回應符合讀取範例", async () => {
@@ -151,7 +149,7 @@ describe("GET /api/item-usage", () => {
         account: "esun",
       },
     );
-    expect(await usage("lunch", "2026-08-15")).toEqual(itemUsage200);
+    expect(await usage("lunch")).toEqual(itemUsage200);
   });
 
   it("最後使用的交易日是最晚的交易日", async () => {
@@ -188,12 +186,13 @@ describe("GET /api/item-usage", () => {
     });
   });
 
-  it("起算日當天的交易算 1 次，前一天的不算", async () => {
+  it("使用次數算全部期間，100 天前的交易也算", async () => {
     await record(
-      { item: "便當", date: "2026-08-14", createdAt: "2026-08-14T04:00:00Z" },
-      { item: "便當", date: "2026-08-15", createdAt: "2026-08-15T04:00:00Z" },
+      { item: "便當", date: "2025-03-01", createdAt: "2025-03-01T04:00:00Z" },
+      { item: "便當", date: "2026-08-04", createdAt: "2026-08-04T04:00:00Z" },
+      { item: "便當", date: "2026-11-12", createdAt: "2026-11-12T04:00:00Z" },
     );
-    expect((await itemOf("便當", "2026-08-15"))?.count).toBe(1);
+    expect((await itemOf("便當"))?.count).toBe(3);
   });
 
   it("全域上次使用的付款帳戶和付款方式，支出和收入各 1 組，收入沒有付款方式", async () => {
@@ -228,14 +227,14 @@ describe("GET /api/item-usage", () => {
         account: "esun",
       },
     );
-    expect((await usage("lunch", "2026-08-15")).last_payment).toEqual({
+    expect((await usage("lunch")).last_payment).toEqual({
       expense: { payment_account_id: "esun", payment_method: "transfer" },
       income: { payment_account_id: "esun" },
     });
   });
 
   it("沒有交易時，全域上次使用是 null", async () => {
-    expect((await usage("lunch", "2026-08-15")).last_payment).toEqual({
+    expect((await usage("lunch")).last_payment).toEqual({
       expense: null,
       income: null,
     });
@@ -265,7 +264,7 @@ describe("GET /api/item-usage", () => {
         deleted: true,
       },
     );
-    const got = await usage("lunch", "2026-08-15");
+    const got = await usage("lunch");
     expect(got.items.map((i) => i.item)).toEqual(["便當"]);
     expect(got.items[0]).toMatchObject({
       count: 1,
@@ -288,46 +287,11 @@ describe("GET /api/item-usage", () => {
       },
       { item: "", date: "2026-11-09", createdAt: "2026-11-09T05:00:00Z" },
     );
-    expect((await usage("lunch", "2026-08-15")).items).toEqual([]);
+    expect((await usage("lunch")).items).toEqual([]);
   });
 
-  it("有偏好但沒用過的品項也出現，隱藏的品項標成隱藏", async () => {
-    await record({
-      item: "便當",
-      date: "2026-11-09",
-      createdAt: "2026-11-09T04:00:00Z",
-    });
-    await send([], {
-      item_preferences: [
-        {
-          subcategory_id: "lunch",
-          item: "便當",
-          hidden: true,
-          updated_at: "2026-11-12T09:00:00Z",
-        },
-        {
-          subcategory_id: "lunch",
-          item: "沙拉",
-          hidden: false,
-          updated_at: "2026-11-12T09:00:00Z",
-        },
-        {
-          subcategory_id: "dinner",
-          item: "火鍋",
-          hidden: true,
-          updated_at: "2026-11-12T09:00:00Z",
-        },
-      ],
-    });
-    const items = (await usage("lunch", "2026-08-15")).items;
-    expect(items.map((i) => [i.item, i.hidden, i.count])).toEqual([
-      ["便當", true, 1],
-      ["沙拉", false, 0],
-    ]);
-  });
-
-  it("子類別或起算日格式不對時回 400", async () => {
-    for (const query of ["since=2026-08-15", "subcategory=lunch", "subcategory=lunch&since=2026-8-15", "subcategory=&since=2026-08-15"]) {
+  it("沒有子類別時回 400", async () => {
+    for (const query of ["", "subcategory="]) {
       const res = await api(`/item-usage?${query}`);
       expect(res.status, query).toBe(400);
       expect(await errorCode(res)).toBe("VALIDATION_ERROR");
