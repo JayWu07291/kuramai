@@ -28,7 +28,7 @@ func lunchItems(t *testing.T) (*app, *ui.Tester) {
 	a.state.EntryItemsRead("lunch", rules.ItemUsage{Items: []rules.ItemUse{
 		{Item: "牛肉麵", Count: 3, LastDate: &date, LastCreatedAt: &created, LastAmount: &amount, LastCurrency: &currency},
 		{Item: "便當", Count: 1, LastDate: &date},
-		{Item: "鍋貼", Count: 1, Hidden: true},
+		{Item: "鍋貼", Count: 1, LastDate: &date},
 	}}, nil)
 	tt.Frame()
 	tap(t, tt, "收起")
@@ -78,27 +78,6 @@ func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
 	tt.Frame()
 	if a.state.Entry.Item != "鍋貼" || a.showingMore {
 		t.Errorf("品項 %q，清單還開著 %v", a.state.Entry.Item, a.showingMore)
-	}
-}
-
-func TestOnlineTheHideButtonsCanBeTapped(t *testing.T) {
-	_, tt := lunchItems(t)
-	tap(t, tt, "更多品項")
-	tt.Frame()
-	for _, name := range []string{"隱藏 便當", "取消隱藏 鍋貼"} {
-		if access(t, tt, name).Disabled {
-			t.Errorf("連線時 %q 停用", name)
-		}
-	}
-}
-
-func TestOfflineTheHideButtonsAreDisabled(t *testing.T) {
-	a, tt := lunchItems(t)
-	a.state.CameOnline(false)
-	tap(t, tt, "更多品項")
-	tt.Frame()
-	if !access(t, tt, "隱藏 便當").Disabled {
-		t.Error("離線時「隱藏 便當」可以按")
 	}
 }
 

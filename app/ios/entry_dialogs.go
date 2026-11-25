@@ -7,7 +7,6 @@ import (
 
 func (a *app) moreItemsDialog(c *ui.Context, e *screen.Entry) {
 	t := c.Theme()
-	online := a.state.CanChangeCategories()
 	ui.Modal(c, &a.showingMore, func() {
 		ui.Text(c, "更多品項").FontSize(17).Bold()
 		if e.Items.Error != "" {
@@ -16,24 +15,12 @@ func (a *app) moreItemsDialog(c *ui.Context, e *screen.Entry) {
 		ui.Scroll(c.Key("list")).FillWidth().MaxHeight(480).Children(func() {
 			for i, r := range e.MoreItems() {
 				k := c.Key(i)
-				ui.Row(k).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-					color, toggle, icon := t.Text, "隱藏 "+r.Label, eyeOffIcon
-					if r.Hidden {
-						color, toggle, icon = t.TextMuted, "取消隱藏 "+r.Label, eyeIcon
-					}
-					if ui.Button(k, r.Label).Label("選 " + r.Label).TextColor(color).Grow(1).Height(44).Clicked() {
-						e.ChooseItem(r.Item)
-						a.showingMore = false
-					}
-					if iconButton(k, toggle, icon).Disabled(!online).Clicked() {
-						a.setItemHidden(r.Item, !r.Hidden)
-					}
-				})
+				if ui.Button(k, r.Label).Label("選 " + r.Label).FillWidth().Height(44).Clicked() {
+					e.ChooseItem(r.Item)
+					a.showingMore = false
+				}
 			}
 		})
-		if !online {
-			ui.Text(c, "隱藏品項需要連線").FontSize(13).TextColor(t.TextMuted)
-		}
 		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
 			if ui.Button(c, "關閉").Height(44).AutoFocus().Clicked() {
 				a.showingMore = false

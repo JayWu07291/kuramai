@@ -103,17 +103,16 @@ func (e *Entry) fitMethod() {
 func (e *Entry) fitCategory() {
 	if !e.Editing() && !e.subcategoryChosen {
 		if s, ok := rules.MostUsedSubcategory(e.Kind, e.settings.Categories, e.settings.Subcategories, e.uses); ok {
-			e.CategoryID = s.CategoryID
 			e.setSubcategory(s.ID)
 			return
 		}
 	}
-	if slices.ContainsFunc(e.Categories(), func(c Choice) bool { return c.ID == e.CategoryID }) {
+	if slices.ContainsFunc(e.selectable(), func(s rules.Subcategory) bool { return s.CategoryID == e.CategoryID }) {
 		return
 	}
 	e.CategoryID = ""
-	if c := e.Categories(); len(c) > 0 {
-		e.CategoryID = c[0].ID
+	if s := e.selectable(); len(s) > 0 {
+		e.CategoryID = s[0].CategoryID
 	}
 }
 
@@ -142,13 +141,6 @@ func (e *Entry) activeBox() *Calculator {
 	return &e.Amount
 }
 
-func (e *Entry) ChooseCategory(id string) {
-	if id != e.CategoryID {
-		e.CategoryID = id
-		e.ChooseSubcategory("")
-	}
-}
-
 func (e *Entry) ChooseSubcategory(id string) {
 	e.subcategoryChosen = true
 	e.setSubcategory(id)
@@ -159,6 +151,9 @@ func (e *Entry) setSubcategory(id string) {
 		e.forgetItems()
 	}
 	e.SubcategoryID = id
+	if s, ok := e.subcategory(); ok {
+		e.CategoryID = s.CategoryID
+	}
 }
 
 func (e *Entry) ChooseAccount(id string) {
@@ -184,7 +179,7 @@ func (e *Entry) ChooseMerchant(id string) {
 	p := rules.MerchantPrefill(id, e.settings)
 	if i := slices.IndexFunc(e.selectable(), func(s rules.Subcategory) bool { return s.ID == p.SubcategoryID }); i >= 0 {
 		s := e.selectable()[i]
-		e.CategoryID, e.subcategoryChosen = s.CategoryID, true
+		e.subcategoryChosen = true
 		e.setSubcategory(s.ID)
 	}
 	if slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == p.PaymentAccountID }) {
@@ -220,26 +215,10 @@ func (e *Entry) selectable() []rules.Subcategory {
 	return out
 }
 
-func (e *Entry) Categories() []Choice {
-	used := map[string]bool{}
-	for _, s := range e.selectable() {
-		used[s.CategoryID] = true
-	}
-	var out []Choice
-	for _, c := range e.settings.Categories {
-		if used[c.ID] {
-			out = append(out, Choice{c.ID, c.Name})
-		}
-	}
-	return out
-}
-
 func (e *Entry) Subcategories() []Choice {
 	var out []Choice
 	for _, s := range e.selectable() {
-		if s.CategoryID == e.CategoryID {
-			out = append(out, Choice{s.ID, s.Name})
-		}
+		out = append(out, Choice{s.ID, s.Name})
 	}
 	return out
 }

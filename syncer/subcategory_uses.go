@@ -3,7 +3,6 @@ package syncer
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -21,8 +20,7 @@ func (s *Sync) CachedSubcategoryUses() (rules.SubcategoryUses, bool) {
 
 func (s *Sync) ReadSubcategoryUses(ctx context.Context) (rules.SubcategoryUses, error) {
 	began := s.cache.now()
-	query := url.Values{"since": {rules.UsageSince(s.Today())}}
-	e, err := s.fetch(ctx, subcategoryUsesPath+"?"+query.Encode())
+	e, err := s.fetch(ctx, subcategoryUsesPath)
 	if err != nil {
 		return rules.SubcategoryUses{}, err
 	}
