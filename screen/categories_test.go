@@ -170,8 +170,7 @@ func TestATagAddedOnTheEntryIsOnIt(t *testing.T) {
 	a.EntryAddTag()
 	a.TagForm.Name = "露營"
 	sender(t, a, s)(a.TagSave())
-	tags := a.Entry.Tags()
-	if len(a.Entry.TagIDs) != 1 || a.Entry.TagIDs[0] != tags[len(tags)-1].ID {
+	if id := idOf(a.Entry.Tags(), "露營"); id == "" || !slices.Equal(a.Entry.TagIDs, []string{id}) {
 		t.Errorf("記帳頁貼的標籤 %v，要只有露營", a.Entry.TagIDs)
 	}
 }
@@ -211,8 +210,12 @@ func TestNewAndMovedSubcategoriesComeAfterTheOthersAndBeforeTheSystemOnes(t *tes
 	}
 }
 
-func TestANewTagComesLast(t *testing.T) {
-	a, s := entryWithCategories(t)
+func TestANewTagComesAfterTheUsedTagsAndInNameOrderAmongTheUnused(t *testing.T) {
+	a, s := categoriesApp(t)
+	a.OpenEntry(s.Today())
+	a.MerchantTagUsesCached(merchantTagUses(usesOf(), usesOf("non-essential", 1)), true)
+	st, err := s.ReadSettings(t.Context())
+	a.EntrySettingsRead(st, err)
 	a.OpenTagForm("")
 	a.TagForm.Name = "露營"
 	sender(t, a, s)(a.TagSave())

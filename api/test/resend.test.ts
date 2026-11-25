@@ -36,7 +36,7 @@ describe("POST /api/commit 重送", () => {
     const resendAfter = async (days: number) => {
       expect((await postJson("/commit", commitRequest)).status).toBe(200);
       vi.setSystemTime(start.getTime() + days * DAY);
-      const other = { commitId: crypto.randomUUID(), ledgerVersion: 8, targets: [], rows: { tags: [{ id: "trip", name: "旅行", sort_order: 1 }] } };
+      const other = { commitId: crypto.randomUUID(), ledgerVersion: 8, targets: [], rows: { tags: [{ id: "trip", name: "旅行" }] } };
       expect((await postJson("/commit", other)).status).toBe(200);
       return postJson("/commit", commitRequest);
     };

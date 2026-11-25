@@ -13,7 +13,7 @@ func settingsExample() request {
 		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "taishin", Name: "台新", Currency: "TWD", Icon: "landmark", SortOrder: 3}},
 		rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Icon: "heart", Color: "#c2703d", SortOrder: 10}},
 		rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "pet-food", CategoryID: "pet", Name: "飼料", Icon: "cookie", Color: "#c2703d", SortOrder: 1}},
-		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行", SortOrder: 1}},
+		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行"}},
 		rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐"}},
 	)
 }

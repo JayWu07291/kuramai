@@ -43,8 +43,7 @@
     "tags": [
       {
         "id": "trip",
-        "name": "旅行",
-        "sort_order": 1
+        "name": "旅行"
       }
     ],
     "merchants": [
