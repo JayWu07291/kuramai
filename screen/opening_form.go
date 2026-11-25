@@ -70,5 +70,17 @@ func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
 			return a.changeFailed(&f.Change, "請輸入期初的台幣成本")
 		}
 	}
+	if err := a.checkOpening(e, now); err != nil && a.online {
+		return a.changeFailed(&f.Change, errorText(err))
+	}
 	return a.sendAccountChange(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.version, e, now))
+}
+
+func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {
+	l, err := rules.Replay(0, rules.Settings{PaymentAccounts: a.accountsBase.PaymentAccounts}, nil)
+	if err != nil {
+		return err
+	}
+	_, err = l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: rules.OpeningTxID(e.PaymentAccountID), Entry: e, CreatedAt: now}}, Now: now})
+	return err
 }

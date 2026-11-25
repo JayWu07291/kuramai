@@ -2,6 +2,7 @@ package screen_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/internal/fakeworker"
@@ -282,5 +283,20 @@ func TestAnAmountTooLargeToKeepIsRejected(t *testing.T) {
 	typeOpening(a.OpeningForm, "999999999×999999999", "1")
 	if _, ok := a.OpeningSave(noon()); ok {
 		t.Error("超過範圍的原幣金額可以儲存")
+	}
+}
+
+func TestANegativeForeignOpeningBalanceShowsWhyItIsRejected(t *testing.T) {
+	const why = "不能是負數，因為換匯成本沒有負數的算法"
+	a := accountsApp(t, fakeworker.New(t).URL)
+	for _, amounts := range [][2]string{{"0−100=", "30"}, {"100", "0−30="}} {
+		a.OpenOpening("cash-jpy")
+		typeOpening(a.OpeningForm, amounts[0], amounts[1])
+		if _, ok := a.OpeningSave(noon()); ok {
+			t.Fatalf("%v 可以儲存", amounts)
+		}
+		if c := a.OpeningForm.Change; c.State != screen.ChangeFailed || !strings.HasSuffix(c.Error, why) {
+			t.Errorf("%v 的說明 %+v", amounts, c)
+		}
 	}
 }

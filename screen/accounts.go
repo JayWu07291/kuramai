@@ -13,6 +13,7 @@ import (
 
 type AccountRow struct {
 	ID, Name string
+	Icon     string
 	IsCash   bool
 	Balance  string
 	Orig     string
@@ -36,7 +37,7 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 	})
 	var out Accounts
 	for _, a := range accounts {
-		row := AccountRow{ID: a.ID, Name: a.Name, IsCash: a.IsCash, Balance: Unknown}
+		row := AccountRow{ID: a.ID, Name: a.Name, Icon: cmp.Or(a.Icon, defaultIcon(a.IsCash)), IsCash: a.IsCash, Balance: Unknown}
 		if a.Currency == rules.HomeCurrency {
 			row.Opening = openingText(a, read.Openings)
 		}

@@ -41,6 +41,8 @@ type App struct {
 	CashCount     *CashCountForm
 	changeSending *sendingChange
 
+	CategoriesOpen  bool
+	CategoriesKind  rules.Kind
 	Categories      Page[Categories]
 	CategoryForm    *CategoryForm
 	SubcategoryForm *SubcategoryForm
