@@ -269,14 +269,14 @@ func TestSavingReturnsToTheHomeScreenWithTheTransactionBeforeItIsSent(t *testing
 		t.Error("首頁在讀取")
 	}
 	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "$-80")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
 }
 
 func TestASentTransactionStaysOnTheHomeScreenWithoutReading(t *testing.T) {
 	a, s := homeWithEntry(t)
 	send(t, a, s)
 	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "$-80")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
 	if a.Home.NeedsRead() || a.Unsent() != 0 {
 		t.Errorf("首頁要再讀 %v、還有 %d 筆沒有存好", a.Home.NeedsRead(), a.Unsent())
 	}
@@ -322,7 +322,7 @@ func TestAReadThatAlreadyHasTheTransactionShowsItOnce(t *testing.T) {
 	}
 	m, _ := s.CachedMonth("2026-11")
 	a.HomeRead("2026-11", m, nil)
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
 }
 
 func TestTwoTransactionsCanBeSavedInARow(t *testing.T) {
@@ -335,7 +335,7 @@ func TestTwoTransactionsCanBeSavedInARow(t *testing.T) {
 	save(t, a)
 	row(t, a, "晚餐")
 	row(t, a, "宵夜")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -267")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-267")
 }
 
 func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
@@ -376,7 +376,7 @@ func TestATransactionThatFailedLeavesTheListAndShowsWhy(t *testing.T) {
 	if f := a.Failed(); len(f) != 1 || f[0].Title != "晚餐 TWD 80" || f[0].Error != "子類別已封存" {
 		t.Fatalf("沒有存成的交易 %+v", f)
 	}
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -180")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-180")
 	if hasRow(a, "晚餐") {
 		t.Error("沒有存成的交易還在列表")
 	}
@@ -389,7 +389,7 @@ func TestAFailedTransactionCanBeChangedAndSavedAgain(t *testing.T) {
 	a.EntrySettingsRead(st, err)
 	a.Entry.ChooseSubcategory("lunch")
 	save(t, a)
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
 	if a.Unsent() != 1 || len(a.Failed()) != 0 {
 		t.Errorf("沒有存好的交易 %d 筆，失敗的 %d 筆", a.Unsent(), len(a.Failed()))
 	}
@@ -415,7 +415,7 @@ func TestASentTransactionStaysWhenTheCacheIsOfAnotherLedgerVersion(t *testing.T)
 	a.HomeCached(s.CachedMonth("2026-11"))
 	a.AccountsCached(s.CachedAccounts())
 	row(t, a, "晚餐")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
 	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
 		t.Errorf("玉山的餘額 %s", got)
 	}
@@ -459,7 +459,7 @@ func TestAReadStartedBeforeSendingDoesNotHideTheTransaction(t *testing.T) {
 	entrySent(a, s, save(t, a), 20, nil)
 	a.HomeRead("2026-11", old, nil)
 	row(t, a, "晚餐")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
 }
 
 func TestABalanceCachedWhileSendingDoesNotCountTheTransactionTwice(t *testing.T) {
@@ -518,7 +518,7 @@ func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
 	if third := a.SendAgain(a.Failed()[0]); third.ID != first.ID || again.ID != first.ID {
 		t.Errorf("送出編號 %s、%s、%s", first.ID, again.ID, third.ID)
 	}
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
 }
 
 func TestATransactionWithAnUnknownResultCanBeAbandoned(t *testing.T) {

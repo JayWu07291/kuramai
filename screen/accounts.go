@@ -74,23 +74,7 @@ func openingText(a rules.PaymentAccount, openings map[string]syncer.Opening) str
 }
 
 func FormatAmount(amount int64, currency string) string {
-	return formatAmount(amount, currency, "")
-}
-
-func FormatSigned(amount int64, currency string) string {
-	return formatAmount(amount, currency, "+")
-}
-
-func formatAmount(amount int64, currency, plus string) string {
-	sign := ""
-	switch {
-	case amount < 0:
-		sign = "-"
-		amount = -amount
-	case amount > 0:
-		sign = plus
-	}
-	return currency + " " + sign + formatNumber(amount)
+	return currency + " " + formatNumber(amount)
 }
 
 func formatNumber(amount int64) string {
