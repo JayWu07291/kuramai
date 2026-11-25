@@ -32,9 +32,11 @@ func (a *app) amountRow(c *ui.Context, e *screen.Entry) {
 			item := e.Item
 			input := ui.TextInput(c.Key("item"), &item).Label("品項").Placeholder(cmp.Or(e.SubcategoryName(), "品項")).Width(104).Shrink(0).Height(44).
 				ReturnKey(ui.ReturnDone)
-			a.itemDone = input.Submitted()
-			if focused := input.Focused(); focused != a.typingItem {
-				e.Keypad, a.typingItem = !focused, focused
+			if input.Focused() {
+				e.Keypad = false
+			}
+			if a.itemDone = input.Submitted(); a.itemDone {
+				e.Keypad = true
 			}
 			e.TypeItem(item)
 		})

@@ -211,3 +211,15 @@ func TestClosingTheEntryClosesItsSheet(t *testing.T) {
 		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.sheet)
 	}
 }
+
+func TestThePanelChipsCanBeTappedWhileTypingTheItem(t *testing.T) {
+	a, tt := entryApp(t)
+	tap(t, tt, "品項")
+	tt.Type("湯")
+	tt.Frame()
+	click(t, tt, "標籤")
+	tt.Frame()
+	if a.sheet != sheetTags {
+		t.Errorf("打品項時點「標籤」，sheet %v", a.sheet)
+	}
+}
