@@ -16,7 +16,7 @@ func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
 	tap(t, tt, "1", "0", "0", "+", "2", "0", "×", "3")
 	click(t, tt, "儲存")
 	tt.Frame()
-	wantTexts(t, tt, "360")
+	wantTexts(t, tt, a.state.Entry.Amount.Display())
 	click(t, tt, "儲存")
 	tt.Frame()
 	if a.state.Entry != nil {

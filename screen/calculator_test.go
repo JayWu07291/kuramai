@@ -212,3 +212,24 @@ func TestTheOpeningBalanceAndCashCountFormsUseTheSameCalculator(t *testing.T) {
 		t.Errorf("期初餘額顯示 %q，要 -500", got)
 	}
 }
+
+func TestOKOnAFormSavesTheZeroItShows(t *testing.T) {
+	a, _ := countApp(t)
+	a.OpenCashCount("cash")
+	sub, ok := a.CashCountSave(noon())
+	if !ok {
+		t.Fatalf("顯示 %q，按 OK 不能儲存：%s", a.CashCount.Actual.Display(), a.CashCount.Change.Error)
+	}
+	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.CashCount).ActualAmount; got != 0 {
+		t.Errorf("實際金額 %d，要 0", got)
+	}
+}
+
+func TestAShortcutAmountKeepsAtMostThreeDecimals(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenShortcut("kuramai://new?amount=1.23456", today)
+	a.EntrySettingsRead(entrySettings(), nil)
+	if got := a.Entry.Amount.Display(); got != "1.235" {
+		t.Errorf("顯示 %q，要 1.235", got)
+	}
+}
