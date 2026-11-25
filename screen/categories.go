@@ -98,6 +98,19 @@ func categoryList(s rules.Settings, kind rules.Kind) CategoryList {
 
 func (a *App) CanChangeCategories() bool { return a.online }
 
+func (a *App) OpenCategories() {
+	a.CategoriesOpen, a.CategoriesKind = true, rules.KindExpense
+	if a.Entry != nil && a.Entry.Kind == rules.KindIncome {
+		a.CategoriesKind = rules.KindIncome
+	}
+	a.Categories.reopen()
+}
+
+func (a *App) CloseCategories() {
+	a.CategoriesOpen = false
+	a.CloseCategoryForms()
+}
+
 func (a *App) CategoriesCached(s rules.Settings, ok bool) {
 	if ok {
 		a.settingsRead(s)

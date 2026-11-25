@@ -66,6 +66,10 @@ func (a *app) view(c *ui.Context) {
 		a.loginView(c)
 		return
 	}
+	if a.state.CategoriesOpen {
+		a.categoriesView(c.Key("categories"))
+		return
+	}
 	if a.state.Entry != nil {
 		a.entryView(c.Key("entry"))
 		return
@@ -90,6 +94,7 @@ func (a *app) view(c *ui.Context) {
 		ui.Divider(c)
 		a.tabBar(c)
 	})
+	a.accountSheets(c.Key("account-sheets"))
 }
 
 func (a *app) loginView(c *ui.Context) {
@@ -114,33 +119,6 @@ func (a *app) loginView(c *ui.Context) {
 	})
 }
 
-func (a *app) accountsView(c *ui.Context) {
-	t := c.Theme()
-	if a.state.Accounts.NeedsRead() {
-		a.readAccounts()
-	}
-	p := a.state.Accounts
-	ui.Column(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4)).Children(func() {
-			ui.Text(c, "帳戶").FontSize(28).Bold()
-			ui.Spacer(c)
-			if p.Loading {
-				ui.Spinner(c).Label("讀取中")
-			} else if iconButton(c, "重新讀取", refreshIcon).Clicked() {
-				a.rereadAccounts()
-			}
-		})
-		readError(c, p.Error, p.Loaded)
-		ui.Scroll(c.Key("list")).Fill().Children(func() {
-			accountRows(c.Key("active"), p.Content.Active)
-			if len(p.Content.Archived) > 0 {
-				ui.Text(c, "已封存").FontSize(13).TextColor(t.TextMuted).Padding(t.Space(4), t.Space(4), t.Space(1))
-				accountRows(c.Key("archived"), p.Content.Archived)
-			}
-		})
-	})
-}
-
 func iconButton(c *ui.Context, label string, icon *ui.SVG) ui.Element {
 	return ui.Button(c, "").Label(label).MinWidth(44).Height(44).Children(func() { ui.Icon(c, icon) })
 }
@@ -155,23 +133,6 @@ func readError(c *ui.Context, message string, loaded bool) {
 		message += "現在顯示上次讀取的內容。"
 	}
 	ui.Text(c, message).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2))
-}
-
-func accountRows(c *ui.Context, rows []screen.AccountRow) {
-	t := c.Theme()
-	for _, r := range rows {
-		k := c.Key(r.ID)
-		ui.Row(k).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4)).Gap(t.Space(3)).Children(func() {
-			ui.Text(k, r.Name).FontSize(17).Grow(1)
-			ui.Column(k).AlignItems(ui.End).Gap(t.Space(0.5)).Children(func() {
-				ui.Text(k, r.Balance).FontSize(17)
-				if r.Orig != "" {
-					ui.Text(k, r.Orig).FontSize(13).TextColor(t.TextMuted)
-				}
-			})
-		})
-		ui.Divider(k)
-	}
 }
 
 func (a *app) settingsView(c *ui.Context) {

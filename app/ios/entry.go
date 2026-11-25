@@ -58,6 +58,10 @@ func (a *app) entryHeader(c *ui.Context, e *screen.Entry) {
 			if iconButton(c, "刪除這筆交易", deleteIcon).Clicked() {
 				e.AskingDelete = true
 			}
+		case e.Kind != rules.KindTransfer:
+			if ui.Button(c, "管理").Label("管理分類").MinWidth(44).Height(44).Clicked() {
+				a.openCategories()
+			}
 		default:
 			ui.Row(c).Width(44).Height(44)
 		}

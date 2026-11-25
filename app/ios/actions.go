@@ -31,6 +31,91 @@ type app struct {
 	currencyWheel    ui.ScrollState
 	wheelIndex       int
 	ratesAsked       map[rules.RateDay]bool
+
+	formAccount       string
+	askingCountDelete bool
+	countsAsked       map[syncer.CashCountTrial]bool
+
+	manageTab      manageTab
+	formArchived   bool
+	formArchivable bool
+}
+
+func (a *app) saveAccount() {
+	a.sendForm(a.state.AccountSave())
+}
+
+func (a *app) archiveAccount(archived bool) {
+	a.sendForm(a.state.AccountArchive(archived))
+}
+
+func (a *app) saveOpening() {
+	a.sendForm(a.state.OpeningSave(time.Now()))
+}
+
+func (a *app) saveCashCount() {
+	a.sendForm(a.state.CashCountSave(time.Now()))
+}
+
+func (a *app) deleteCashCount() {
+	a.sendForm(a.state.CashCountDelete())
+}
+
+func (a *app) tryCashCount(trial syncer.CashCountTrial) {
+	if a.win == nil || a.auth == nil || a.countsAsked[trial] {
+		return
+	}
+	if a.countsAsked == nil {
+		a.countsAsked = map[syncer.CashCountTrial]bool{}
+	}
+	a.countsAsked[trial] = true
+	var r syncer.CashCountResult
+	a.background(func(ctx context.Context) (err error) {
+		r, err = a.sync.TryCashCount(ctx, trial)
+		return err
+	}, func(err error) {
+		delete(a.countsAsked, trial)
+		a.state.CashCountTried(trial, r, err)
+	})
+}
+
+func (a *app) readCategories() {
+	a.readMerchantTagUses()
+	a.state.CategoriesCached(a.sync.CachedSettings())
+	if a.win == nil {
+		return
+	}
+	a.state.CategoriesLoading()
+	var s rules.Settings
+	a.background(func(ctx context.Context) (err error) {
+		s, err = a.sync.ReadSettings(ctx)
+		return err
+	}, func(err error) { a.state.CategoriesRead(s, err) })
+}
+
+func (a *app) rereadCategories() {
+	a.sync.ExpireCache()
+	a.readCategories()
+}
+
+func (a *app) saveCategory() {
+	a.sendForm(a.state.CategorySave())
+}
+
+func (a *app) archiveCategory(archived bool) {
+	a.sendForm(a.state.CategoryArchive(archived))
+}
+
+func (a *app) archiveSubcategory(archived bool) {
+	a.sendForm(a.state.SubcategoryArchive(archived))
+}
+
+func (a *app) saveTag() {
+	a.sendForm(a.state.TagSave())
+}
+
+func (a *app) saveMerchant() {
+	a.sendForm(a.state.MerchantSave())
 }
 
 func (a *app) background(work func(ctx context.Context) error, done func(err error)) {
@@ -175,21 +260,15 @@ func (a *app) readRate(currency, date string) {
 }
 
 func (a *app) saveSubcategory() {
-	if sub, ok := a.state.SubcategorySave(); ok {
-		a.sendChange(sub, a.state.ChangeSent)
-	}
+	a.sendForm(a.state.SubcategorySave())
 }
 
 func (a *app) addMerchant() {
-	if sub, ok := a.state.EntryNewMerchant(a.newName); ok {
-		a.sendChange(sub, a.state.ChangeSent)
-	}
+	a.sendForm(a.state.EntryNewMerchant(a.newName))
 }
 
 func (a *app) addTag() {
-	if sub, ok := a.state.EntryNewTag(a.newName); ok {
-		a.sendChange(sub, a.state.ChangeSent)
-	}
+	a.sendForm(a.state.EntryNewTag(a.newName))
 }
 
 func (a *app) readEntrySettings() {
@@ -282,4 +361,10 @@ func secretErr(err error) error {
 		return auth.ErrNoSecret
 	}
 	return err
+}
+
+func (a *app) sendForm(sub syncer.Submission, ok bool) {
+	if ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
 }
