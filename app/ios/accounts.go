@@ -131,7 +131,7 @@ func (a *app) accountForm(c *ui.Context, f *screen.AccountForm) {
 		if f.Opening != "" {
 			ui.Text(c, f.Opening).TextColor(t.TextMuted)
 		}
-		if ui.Button(c, "設定期初餘額").FillWidth().Height(44).Disabled(sending).Clicked() {
+		if ui.Button(c, "設定期初餘額").FillWidth().Height(44).Disabled(sending || f.Opening == screen.Unknown).Clicked() {
 			a.state.CloseAccountForms()
 			a.state.OpenOpening(a.formAccount)
 		}
@@ -140,19 +140,9 @@ func (a *app) accountForm(c *ui.Context, f *screen.AccountForm) {
 			a.state.OpenCashCount(a.formAccount)
 		}
 	}
-	saveText := "新增"
+	formActions(c.Key("actions"), f.Change, online, saveText(f.Editing()), f.Name != "", a.saveAccount)
 	if f.Editing() {
-		saveText = "儲存"
-	}
-	formActions(c.Key("actions"), f.Change, online, saveText, f.Name != "", a.saveAccount)
-	if f.Editing() {
-		archive := ui.Button(c, archiveText(f.Archived, "這個帳戶")).FillWidth().Height(44).Disabled(!online || sending)
-		if !f.Archived {
-			archive.TextColor(t.Danger)
-		}
-		if archive.Clicked() {
-			a.archiveAccount(!f.Archived)
-		}
+		archiveButton(c, f.Archived, "這個帳戶", online && !sending, a.archiveAccount)
 		why := "封存後記帳頁不能再選這個帳戶，舊交易照常顯示"
 		if f.Archived {
 			why = "取消封存後，記帳頁又可以選這個帳戶"

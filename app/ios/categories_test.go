@@ -58,7 +58,7 @@ func TestASystemSubcategoryHasANoteAndNoArchive(t *testing.T) {
 	noButtons(t, tt, "封存這個子類別")
 }
 
-func TestASubcategoryChangesItsNameIconColorAndCategory(t *testing.T) {
+func TestASubcategoryChoosesItsIconAndColor(t *testing.T) {
 	a, tt := categoriesShown(t, categorySettings())
 	tap(t, tt, "午餐")
 	wantTexts(t, tt, "子類別設定", "圖示", "顏色")
