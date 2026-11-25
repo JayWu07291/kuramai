@@ -30,7 +30,7 @@ type HomeRow struct {
 	Icon, Color   string
 	Transfer      bool
 	Amount        Money
-	Home          string
+	HomeNote      string
 	Queued        bool
 }
 
@@ -100,7 +100,7 @@ func count(day *HomeDay, t rules.StoredTransaction) {
 		sum = day.sum
 	}
 	day.sum = sum + contribution(t)
-	total := toned(day.sum)
+	total := tonedBySymbol(day.sum)
 	day.Total = &total
 }
 
@@ -111,7 +111,7 @@ func markQueued(rows []HomeRow, t rules.StoredTransaction) {
 	for i := range rows {
 		rows[i].Queued = true
 		if foreign {
-			rows[i].Home = calculatedOnline
+			rows[i].HomeNote = calculatedOnline
 		}
 	}
 }
@@ -181,7 +181,7 @@ func rowsOf(t rules.StoredTransaction, n names) ([]HomeRow, error) {
 		}
 	}
 	row.Icon, row.Color = n.style(subcategoryOf(t))
-	row.Amount, row.Home = entryAmount(t)
+	row.Amount, row.HomeNote = entryAmount(t)
 	return []HomeRow{row}, nil
 }
 
@@ -210,14 +210,14 @@ func entryAmount(t rules.StoredTransaction) (Money, string) {
 	if currency == rules.HomeCurrency {
 		return homeAmount(t), ""
 	}
-	return plain(orig, currency), homeNote(t, contribution(t))
+	return bySymbol(orig, currency), homeNote(t, contribution(t))
 }
 
 func homeAmount(t rules.StoredTransaction) Money {
 	if t.PendingFill {
 		return Money{Text: Unknown}
 	}
-	return plain(contribution(t), rules.HomeCurrency)
+	return bySymbol(contribution(t), rules.HomeCurrency)
 }
 
 func homeNote(t rules.StoredTransaction, amount int64) string {
@@ -237,14 +237,12 @@ func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n na
 	from, to := n.accounts[e.FromAccountID], n.accounts[e.ToAccountID]
 	exchange := from.Currency != to.Currency
 	row.Detail, row.Transfer = from.Name+" → "+to.Name, true
-	switch {
-	case to.Currency != rules.HomeCurrency:
-		row.Amount = plain(e.ToAmount, to.Currency)
-	default:
-		row.Amount = plain(rules.Signed(rules.KindTransfer, e.Amount), from.Currency)
+	row.Amount = bySymbol(rules.Signed(rules.KindTransfer, e.Amount), from.Currency)
+	if exchange && to.Currency != rules.HomeCurrency {
+		row.Amount = bySymbol(e.ToAmount, to.Currency)
 	}
 	if from.Currency != rules.HomeCurrency || to.Currency != rules.HomeCurrency {
-		row.Home = homeNote(t, postingOn(t, e.ToAccountID))
+		row.HomeNote = homeNote(t, postingOn(t, e.ToAccountID))
 	}
 	switch {
 	case row.Title == "" && exchange:
@@ -296,11 +294,11 @@ func signed(amount int64) Money {
 	return withTone(Money{Text: FormatSigned(amount, rules.HomeCurrency)}, amount)
 }
 
-func toned(amount int64) Money {
-	return withTone(plain(amount, rules.HomeCurrency), amount)
+func tonedBySymbol(amount int64) Money {
+	return withTone(bySymbol(amount, rules.HomeCurrency), amount)
 }
 
-func plain(amount int64, currency string) Money {
+func bySymbol(amount int64, currency string) Money {
 	return Money{Text: symbolOf(currency) + formatNumber(amount)}
 }
 

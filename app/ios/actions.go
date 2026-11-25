@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"net/url"
 	"time"
 
@@ -297,14 +298,17 @@ func (a *app) deleteEntry() {
 }
 
 func (a *app) sendQueue() {
-	if a.win == nil || a.queue == nil || a.state.Phase != screen.PhaseReady {
+	if a.win == nil || a.queue == nil || a.state.Phase != screen.PhaseReady || !a.state.Online() {
 		return
 	}
 	a.state.SendQueued()
 	go func() {
-		_ = a.sync.SendQueue(context.Background(), a.queue, func(sub syncer.Submission, version int, err error) {
+		err := a.sync.SendQueue(context.Background(), a.queue, func(sub syncer.Submission, version int, err error) {
 			a.win.Update(func() { a.entrySent(sub, version, err) })
 		})
+		if err != nil {
+			log.Print(err)
+		}
 	}()
 }
 
