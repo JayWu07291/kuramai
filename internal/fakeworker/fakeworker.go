@@ -26,6 +26,7 @@ func New(t testing.TB) *httptest.Server {
 		"/api/fx-transactions":      "fx-transactions-200.json",
 		"/api/item-usage":           "item-usage-200.json",
 		"/api/subcategory-uses":     "subcategory-uses-200.json",
+		"/api/merchant-tag-uses":    "merchant-tag-uses-200.json",
 	} {
 		var body map[string]json.RawMessage
 		ReadExample(t, name, &body)
