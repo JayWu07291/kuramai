@@ -31,6 +31,111 @@ type app struct {
 	currencyWheel    ui.ScrollState
 	wheelIndex       int
 	ratesAsked       map[rules.RateDay]bool
+
+	formAccount       string
+	askingCountDelete bool
+	countsAsked       map[syncer.CashCountTrial]bool
+
+	manageTab      manageTab
+	formArchived   bool
+	formArchivable bool
+}
+
+func (a *app) saveAccount() {
+	if sub, ok := a.state.AccountSave(); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) archiveAccount(archived bool) {
+	if sub, ok := a.state.AccountArchive(archived); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) saveOpening() {
+	if sub, ok := a.state.OpeningSave(time.Now()); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) saveCashCount() {
+	if sub, ok := a.state.CashCountSave(time.Now()); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) deleteCashCount() {
+	if sub, ok := a.state.CashCountDelete(); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) tryCashCount(trial syncer.CashCountTrial) {
+	if a.win == nil || a.auth == nil || a.countsAsked[trial] {
+		return
+	}
+	if a.countsAsked == nil {
+		a.countsAsked = map[syncer.CashCountTrial]bool{}
+	}
+	a.countsAsked[trial] = true
+	var r syncer.CashCountResult
+	a.background(func(ctx context.Context) (err error) {
+		r, err = a.sync.TryCashCount(ctx, trial)
+		return err
+	}, func(err error) {
+		delete(a.countsAsked, trial)
+		a.state.CashCountTried(trial, r, err)
+	})
+}
+
+func (a *app) readCategories() {
+	a.readMerchantTagUses()
+	a.state.CategoriesCached(a.sync.CachedSettings())
+	if a.win == nil {
+		return
+	}
+	a.state.CategoriesLoading()
+	var s rules.Settings
+	a.background(func(ctx context.Context) (err error) {
+		s, err = a.sync.ReadSettings(ctx)
+		return err
+	}, func(err error) { a.state.CategoriesRead(s, err) })
+}
+
+func (a *app) rereadCategories() {
+	a.sync.ExpireCache()
+	a.readCategories()
+}
+
+func (a *app) saveCategory() {
+	if sub, ok := a.state.CategorySave(); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) archiveCategory(archived bool) {
+	if sub, ok := a.state.CategoryArchive(archived); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) archiveSubcategory(archived bool) {
+	if sub, ok := a.state.SubcategoryArchive(archived); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) saveTag() {
+	if sub, ok := a.state.TagSave(); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
+}
+
+func (a *app) saveMerchant() {
+	if sub, ok := a.state.MerchantSave(); ok {
+		a.sendChange(sub, a.state.ChangeSent)
+	}
 }
 
 func (a *app) background(work func(ctx context.Context) error, done func(err error)) {
