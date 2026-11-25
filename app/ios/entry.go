@@ -167,7 +167,6 @@ func addButton(c *ui.Context, name string) ui.Element {
 func (a *app) subcategoryField(c *ui.Context, e *screen.Entry, online bool) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(t.Space(3)).Children(func() {
-		chips(c.Key("category"), "主類別", e.Categories(), func(id string) bool { return id == e.CategoryID }, e.ChooseCategory, nil)
 		ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
 			label(c, "子類別")
 			ui.Row(c).FillWidth().Wrap().Gap(t.Space(2)).Children(func() {

@@ -100,12 +100,9 @@ func TestAnArchivedCategoryLeavesItsSubcategoriesOutOfTheEntry(t *testing.T) {
 	sender(t, a, s)(a.CategoryArchive(true))
 	a.OpenEntry(today)
 	a.EntrySettingsCached(s.CachedSettings())
-	a.Entry.ChooseCategory("food")
-	if got := a.Entry.Subcategories(); len(got) != 0 {
-		t.Errorf("記帳頁還有飲食的子類別 %v", names(got))
-	}
-	if slices.Contains(names(a.Entry.Categories()), "飲食") {
-		t.Error("記帳頁還有飲食")
+	got := names(a.Entry.Subcategories())
+	if len(got) == 0 || slices.Contains(got, "早餐") || slices.Contains(got, "午餐") {
+		t.Errorf("記帳頁的子類別 %v，要有別的主類別的子類別，沒有飲食的", got)
 	}
 }
 
@@ -157,7 +154,6 @@ func TestANewTagAndANewMerchantAreChoicesOnTheEntry(t *testing.T) {
 
 func TestASubcategoryAddedOnTheEntryIsChosen(t *testing.T) {
 	a, s := entryWithCategories(t)
-	a.Entry.ChooseCategory("food")
 	a.EntryAddSubcategory()
 	a.SubcategoryForm.Name = "下午茶"
 	sender(t, a, s)(a.SubcategorySave())
@@ -238,7 +234,6 @@ func TestAnUnarchivedSubcategoryReturnsToTheEntry(t *testing.T) {
 	}
 	a.OpenSubcategoryForm("lunch", "")
 	sender(t, a, s)(a.SubcategoryArchive(false))
-	a.Entry.ChooseCategory("food")
 	if !slices.Contains(names(a.Entry.Subcategories()), "午餐") {
 		t.Errorf("記帳頁的子類別 %v，沒有午餐", names(a.Entry.Subcategories()))
 	}
@@ -293,7 +288,7 @@ func TestTheEntryAddsASubcategoryToACategoryOnlyItsNewerReadHas(t *testing.T) {
 	a.CategoriesRead(entrySettings(), nil)
 	a.OpenEntry(today)
 	a.EntrySettingsRead(withPets(entrySettings()), nil)
-	a.Entry.ChooseCategory("pet")
+	a.Entry.ChooseSubcategory("feed")
 	a.EntryAddSubcategory()
 	if a.SubcategoryForm == nil || a.SubcategoryForm.CategoryID != "pet" {
 		t.Fatalf("在寵物底下新增子類別的表單 %+v，要開在寵物", a.SubcategoryForm)

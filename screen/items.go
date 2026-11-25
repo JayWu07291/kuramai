@@ -4,13 +4,11 @@ import (
 	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type ItemRow struct {
-	Item   string
-	Label  string
-	Hidden bool
+	Item  string
+	Label string
 }
 
 func (e *Entry) ItemsWanted() (subcategoryID string, ok bool) {
@@ -33,7 +31,7 @@ func (e *Entry) itemChoices() (rules.ItemChoices, bool) {
 	if !ok || e.itemsFor != sub.ID || !e.Items.Loaded {
 		return rules.ItemChoices{}, false
 	}
-	return rules.ItemChoicesOf(e.Items.Content, e.today, sub, e.settings.PaymentAccounts), true
+	return rules.ItemChoicesOf(e.Items.Content, sub, e.settings.PaymentAccounts), true
 }
 
 func (e *Entry) FrequentItems() []ItemRow {
@@ -43,17 +41,18 @@ func (e *Entry) FrequentItems() []ItemRow {
 	}
 	out := []ItemRow{{Label: sub.Name}}
 	choices, _ := e.itemChoices()
-	for _, c := range choices.Frequent {
-		out = append(out, ItemRow{Item: c.Item, Label: c.Item})
-	}
-	return out
+	return append(out, itemRowsOf(choices.Items)...)
 }
 
 func (e *Entry) MoreItems() []ItemRow {
 	choices, _ := e.itemChoices()
+	return itemRowsOf(choices.Items)
+}
+
+func itemRowsOf(choices []rules.ItemChoice) []ItemRow {
 	var out []ItemRow
-	for _, c := range choices.More {
-		out = append(out, ItemRow{Item: c.Item, Label: c.Item, Hidden: c.Hidden})
+	for _, c := range choices {
+		out = append(out, ItemRow{Item: c.Item, Label: c.Item})
 	}
 	return out
 }
@@ -65,11 +64,11 @@ func (e *Entry) ChooseItem(item string) {
 		return
 	}
 	choices, _ := e.itemChoices()
-	i := slices.IndexFunc(choices.More, func(c rules.ItemChoice) bool { return c.Item == item })
-	if i < 0 || !choices.More[i].Used {
+	i := slices.IndexFunc(choices.Items, func(c rules.ItemChoice) bool { return c.Item == item })
+	if i < 0 || !choices.Items[i].Used {
 		return
 	}
-	c := choices.More[i]
+	c := choices.Items[i]
 	if slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == c.PaymentAccountID }) {
 		e.ChooseAccount(c.PaymentAccountID)
 		if c.PaymentMethod != "" {
@@ -157,45 +156,4 @@ func (a *App) EntryItemsRead(subcategoryID string, u rules.ItemUsage, err error)
 	a.Entry.Items.asked = true
 	a.Entry.Items.finish(u, err)
 	a.Entry.useGlobalLast()
-}
-
-func (a *App) SetItemHidden(item string, hidden bool) (syncer.Submission, bool) {
-	e := a.Entry
-	if e == nil || e.itemsFor == "" {
-		return syncer.Submission{}, false
-	}
-	if !a.online {
-		e.Items.Error = "隱藏品項需要連線"
-		return syncer.Submission{}, false
-	}
-	e.Items.Error = ""
-	change := rules.SaveItemPreference{SubcategoryID: e.itemsFor, Item: item, Hidden: hidden}
-	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{change}}
-	if a.itemPreferences == nil {
-		a.itemPreferences = map[string]rules.SaveItemPreference{}
-	}
-	a.itemPreferences[sub.ID] = change
-	return sub, true
-}
-
-func (a *App) ItemHiddenSent(id string, err error) {
-	change, ok := a.itemPreferences[id]
-	delete(a.itemPreferences, id)
-	a.reloginOrUpdate(err)
-	e := a.Entry
-	if !ok || e == nil || e.itemsFor != change.SubcategoryID {
-		return
-	}
-	if err != nil {
-		e.Items.Error = errorText(err)
-		return
-	}
-	items := e.Items.Content.Items
-	if i := slices.IndexFunc(items, func(x rules.ItemUse) bool { return x.Item == change.Item }); i >= 0 {
-		items = slices.Clone(items)
-		items[i].Hidden = change.Hidden
-	} else {
-		items = append(slices.Clone(items), rules.ItemUse{Item: change.Item, Hidden: change.Hidden})
-	}
-	e.Items.Content.Items = items
 }
