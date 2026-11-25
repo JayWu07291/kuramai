@@ -407,7 +407,7 @@ func TestCancellingTheDeleteKeepsTheTransaction(t *testing.T) {
 		t.Errorf("表單 %v、沒有存好的 %d 筆", a.Entry, a.Unsent())
 	}
 	a.CloseEntry()
-	wantMoney(t, "午餐", row(t, a, "午餐").Amount, "TWD -180")
+	wantMoney(t, "午餐", row(t, a, "午餐").Amount, "$-180")
 }
 
 func TestADeletedTransactionLeavesTheHomeScreenBeforeItIsSent(t *testing.T) {
@@ -421,7 +421,7 @@ func TestADeletedTransactionLeavesTheHomeScreenBeforeItIsSent(t *testing.T) {
 	if len(a.Home.Content.Days) != 0 {
 		t.Errorf("列表 %+v", a.Home.Content.Days)
 	}
-	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD 0")
+	wantMoney(t, "月支出", a.Home.Content.Expense, "$0")
 }
 
 func deleted(t *testing.T) (*screen.App, *syncer.Sync, syncer.Submission) {
@@ -444,7 +444,7 @@ func TestADeleteSendsTheVersionThatWasRead(t *testing.T) {
 func TestADeleteThatFailedPutsTheTransactionBackAndShowsWhy(t *testing.T) {
 	a, s, sub := deleted(t)
 	entrySent(a, s, sub, 0, errors.New("連不上"))
-	wantMoney(t, "午餐", row(t, a, "午餐").Amount, "TWD -180")
+	wantMoney(t, "午餐", row(t, a, "午餐").Amount, "$-180")
 	f := a.Failed()
 	if len(f) != 1 || !f[0].Delete || f[0].Unconfirmed || f[0].Title != "午餐 TWD 180" || f[0].Error != "連不上" {
 		t.Fatalf("沒有刪除的交易 %+v", f)
