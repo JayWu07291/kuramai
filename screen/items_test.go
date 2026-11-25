@@ -56,28 +56,24 @@ func TestChoosingAFrequentItemFillsItsLastAmountAccountAndMethod(t *testing.T) {
 	}
 }
 
-func TestTheFrequentRowStartsWithTheSubcategoryNameWhichClearsTheItem(t *testing.T) {
+func TestFrequentItemsAreTheUsedItemsInOrderOfUse(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{})
-	assertItemRows(t, a.Entry.FrequentItems(), "午餐", "牛肉麵", "午餐")
-	a.Entry.ChooseItem("牛肉麵")
-	first := a.Entry.FrequentItems()[0]
-	a.Entry.ChooseItem(first.Item)
-	if a.Entry.Item != "" {
-		t.Errorf("品項 = %q，選子類別名後要清除", a.Entry.Item)
-	}
+	assertItemRows(t, a.Entry.FrequentItems(), "牛肉麵", "午餐")
 }
 
-func TestFrequentItemsAreInOrderOfUseAndIncludeTheItemNamedAfterTheSubcategory(t *testing.T) {
+func TestTheItemNamedAfterTheSubcategoryIsAFrequentItemLikeAnyOther(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{})
 	rows := a.Entry.FrequentItems()
-	if len(rows) != 3 || rows[1].Item != "牛肉麵" || rows[2].Item != "午餐" {
-		t.Errorf("常用品項 %+v，要子類別名、牛肉麵（2 次）、午餐（1 次）", rows)
+	if i := slices.IndexFunc(rows, func(r screen.ItemRow) bool { return r.Label == "午餐" }); i < 0 || rows[i].Item != "午餐" {
+		t.Errorf("常用品項 %+v，「午餐」要是品項午餐", rows)
 	}
 }
 
-func TestMoreListsEveryItemOfTheSubcategoryInTheSameOrder(t *testing.T) {
+func TestANewEntryChoosesNoItem(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{})
-	assertItemRows(t, a.Entry.MoreItems(), "牛肉麵", "午餐")
+	if a.Entry.Item != "" {
+		t.Errorf("品項 = %q，新交易的品項要是空的", a.Entry.Item)
+	}
 }
 
 func TestTheLastAmountIsDropped(t *testing.T) {
@@ -150,7 +146,7 @@ func TestTheItemsOfASubcategoryReadEarlierAreShownOffline(t *testing.T) {
 	sub, _ := a.Entry.ItemsWanted()
 	cachedUsage, cached := s.CachedItemUsage(sub)
 	a.EntryItemsCached(sub, cachedUsage, cached)
-	assertItemRows(t, a.Entry.FrequentItems(), "午餐", "牛肉麵", "午餐")
+	assertItemRows(t, a.Entry.FrequentItems(), "牛肉麵", "午餐")
 }
 
 func TestAnArchivedAccountUsedLastOnThisIPhoneGivesWayToTheGlobalLastUse(t *testing.T) {

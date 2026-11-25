@@ -35,14 +35,6 @@ func (e *Entry) itemChoices() (rules.ItemChoices, bool) {
 }
 
 func (e *Entry) FrequentItems() []ItemRow {
-	sub, ok := e.subcategory()
-	if !ok {
-		return nil
-	}
-	return append([]ItemRow{{Label: sub.Name}}, e.MoreItems()...)
-}
-
-func (e *Entry) MoreItems() []ItemRow {
 	choices, _ := e.itemChoices()
 	var out []ItemRow
 	for _, c := range choices.Items {
