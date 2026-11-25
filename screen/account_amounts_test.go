@@ -93,3 +93,16 @@ func TestAFailedChangeShowsItsErrorOnlyOnTheFormThatSentIt(t *testing.T) {
 		t.Errorf("盤點表單是 %+v，要沒有錯誤", c)
 	}
 }
+
+func TestAForeignOpeningBalanceNeedsItsTWDCost(t *testing.T) {
+	a := accountsApp(t, fakeworker.New(t).URL)
+	a.OpenOpening("cash-jpy")
+	a.OpeningForm.CostActive = false
+	typeAmount(a.OpeningForm, "10000")
+	if _, ok := a.OpeningSave(noon()); ok {
+		t.Fatal("沒有輸入台幣成本就儲存了")
+	}
+	if got := a.OpeningForm.Change.Error; got != "請輸入期初的台幣成本" {
+		t.Errorf("錯誤 %q，要「請輸入期初的台幣成本」", got)
+	}
+}
