@@ -158,18 +158,7 @@ func usedRow(c *ui.Context, noun string, choices []screen.Choice, chosen func(id
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
 		label(c, "用過的"+noun)
-		chipRow(c, func() {
-			for _, choice := range choices {
-				k := c.Key(choice.ID)
-				on := chosen(choice.ID)
-				if ui.Toggle(k, &on, choice.Name).MinWidth(44).Height(44).Shrink(0).Changed() {
-					choose(choice.ID, on)
-				}
-			}
-			if ui.Button(c, "更多").Label("更多" + noun).MinWidth(44).Height(44).Shrink(0).Clicked() {
-				more()
-			}
-		})
+		usedChips{choices: choices, moreName: "更多" + noun, chosen: chosen, choose: choose, more: more}.draw(c)
 	})
 }
 

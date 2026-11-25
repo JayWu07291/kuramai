@@ -199,23 +199,24 @@ func (a *app) itemChips(c *ui.Context, e *screen.Entry) {
 	if e.Kind == rules.KindTransfer && e.ExchangeRate() != "" {
 		return
 	}
-	chipRow(c, func() {
-		for i, r := range e.FrequentItems() {
-			k := c.Key(i)
-			on := r.Item == e.Item
-			if ui.Toggle(k, &on, r.Label).Label("常用品項：" + r.Label).MinWidth(44).Height(44).Shrink(0).Changed() {
-				if on {
-					e.ChooseItem(r.Item)
-				} else {
-					e.ChooseItem("")
-				}
+	var items []screen.Choice
+	for _, r := range e.FrequentItems() {
+		items = append(items, screen.Choice{ID: r.Item, Name: r.Label})
+	}
+	usedChips{
+		choices: items, prefix: "常用品項：", moreName: "更多品項",
+		chosen: func(item string) bool { return item == e.Item },
+		choose: func(item string, on bool) {
+			if !on {
+				item = ""
 			}
-		}
-		if ui.Button(c, "更多").Label("更多品項").MinWidth(44).Height(44).Shrink(0).Clicked() {
+			e.ChooseItem(item)
+		},
+		more: func() {
 			e.Items.Error = ""
 			a.openSheet(e, sheetItems)
-		}
-	})
+		},
+	}.draw(c)
 }
 
 func (a *app) detailChips(c *ui.Context, e *screen.Entry) {

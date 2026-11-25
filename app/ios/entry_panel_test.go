@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,4 +213,38 @@ func TestTypingAnExistingMerchantChoosesItWithoutSending(t *testing.T) {
 	if a.state.Entry.MerchantID != "family" || a.state.MerchantForm != nil || a.sheet != sheetNone {
 		t.Errorf("店家 %q，表單 %+v，sheet %v", a.state.Entry.MerchantID, a.state.MerchantForm, a.sheet)
 	}
+}
+
+func TestTheItemRowShowsOnlyTheChipsThatFitAndMoreShowsEveryItem(t *testing.T) {
+	a, tt := entryApp(t)
+	a.state.Entry.ChooseSubcategory("lunch")
+	var uses []rules.ItemUse
+	for i := range 20 {
+		date := today
+		uses = append(uses, rules.ItemUse{Item: fmt.Sprint("便當", i), Count: 20 - i, LastDate: &date})
+	}
+	a.state.EntryItemsRead("lunch", rules.ItemUsage{Items: uses}, nil)
+	tt.Frame()
+	shown := 0
+	for _, info := range tt.AccessAll() {
+		if !strings.HasPrefix(info.Name, "常用品項：") {
+			continue
+		}
+		shown++
+		if b := info.Bounds; b.X < 0 || b.X+b.W > 402 {
+			t.Errorf("%q 超出視窗：%+v", info.Name, b)
+		}
+	}
+	if shown == 0 || shown == 20 {
+		t.Errorf("晶片列有 %d 個品項，要放得下的幾個", shown)
+	}
+	if !tt.HasText("便當0") || tt.HasText("便當19") {
+		t.Error("晶片列沒有照使用次數放用得最多的品項")
+	}
+	if b := access(t, tt, "更多品項").Bounds; b.X+b.W > 402 {
+		t.Errorf("「更多」超出視窗：%+v", b)
+	}
+	click(t, tt, "更多品項")
+	tt.Frame()
+	wantTexts(t, tt, "便當0", "便當19")
 }
