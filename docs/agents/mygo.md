@@ -60,12 +60,15 @@ Only confirmed behaviour. Each entry has 4 fields.
 
 ## Local patch
 
-`app/mygo-fixes.patch` fixes 2 upstream bugs of `v0.10.0`. It is build 5 of #230. Only the iOS build applies it (`.github/workflows/ios.yml`, step 「套用本機 patch」): copy the pinned module to `$RUNNER_TEMP`, `patch -p1`, `go mod edit -replace` on the runner, then `go test ./ui -run 'Touch|Fling|Pan'` in the patched copy. `go.mod` never commits the `replace`, and `pnpm check` runs on unpatched MyGO. Applying it to the Windows build is out of scope until the Windows spec.
+`app/mygo-fixes.patch` fixes 3 upstream bugs of `v0.10.0`: 2 from build 5 of #230, 1 from #320. Only the iOS build applies it (`.github/workflows/ios.yml`, step 「套用本機 patch」): copy the pinned module to `$RUNNER_TEMP`, `patch -p1`, `go mod edit -replace` on the runner, then `go test ./ui -run 'Touch|Fling|Pan'` and `go test ./internal/mobile -run 'Taps|Pinch|Scroll'` in the patched copy.
+
+To change the patch: copy the pinned module to the scratchpad, `chmod -R u+w`, apply the patch, `git init` and commit it there, edit, then append `git diff --cached` (after `git add -A`) to `app/mygo-fixes.patch`. Check it applies to a fresh copy and the tests above pass. `go.mod` never commits the `replace`, and `pnpm check` runs on unpatched MyGO. Applying it to the Windows build is out of scope until the Windows spec.
 
 | Fix | Symptom | Cause | Files | On upgrade |
 |---|---|---|---|---|
 | Keyboard type | Tapping straight from one input to another keeps the old keyboard (text keyboard on a decimal input). | Go moves the focus and raises `show` in one `setTextInput`. Swift takes the `becomeFirstResponder()` branch, a no-op for the current first responder, and never reaches `reloadInputViews()`. | `internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift`: when already first responder and the traits or the input changed, call `reloadInputViews()` after `becomeFirstResponder()`. | No upstream issue or fix as of 2026-11-20. Keep it until upstream fixes it; check it still applies. |
 | Catching a fling | A second flick during a fling stops the scroll instead of continuing it. | `ui/touch.go` `PointerDown` stops the fling and sets `swallow`, which drops every later move of that finger. | `ui/touch.go`, `ui/touch_test.go`: upstream commit `76516b5` (issue #2003, PR #2005) verbatim. No acceleration on repeated flicks. | Delete this part when the new release contains `76516b5`. |
+| Overlapping taps | Two or three calculator keys pressed at once, or typed quickly so the fingers overlap, type no digit at all (#320). | `internal/mobile/surface.go` `touch` takes a second finger for a pinch: it cancels the first finger's press, and the second never presses. | `internal/mobile/surface.go`, `internal/mobile/taps_test.go`: a finger that lands while the first is still a tap (moved less than `platform.TouchSlop`) waits. If either lifts first, each taps, in the order they landed; a third finger lands, the first taps. If either slides `TouchSlop` or further first, they pinch as before. A pinch whose fingers lift before they slide taps both. | No upstream issue or fix as of 2026-11-25 (upstream `main` still cancels). Keep it until upstream fixes it; check it still applies. |
 
 On every MyGO upgrade (#228 rule 7):
 

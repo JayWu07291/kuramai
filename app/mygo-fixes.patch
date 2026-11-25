@@ -196,3 +196,258 @@ index ec398c5..46c5ce3 100644
  // A scroll container reaching the bottom of the safe area goes on under
  // the bottom inset, as UIKit's under a floating tab bar, and scrolls as
  // far again; what does not scroll stays clear of the insets.
+diff --git a/internal/mobile/surface.go b/internal/mobile/surface.go
+index cece6e5..affe191 100644
+--- a/internal/mobile/surface.go
++++ b/internal/mobile/surface.go
+@@ -36,6 +36,13 @@ type surface struct {
+ 	touching  bool
+ 	fingers   map[int][2]float64
+ 	pinchDist float64
++	// pressAt is where and when the pointer landed. second is a finger
++	// that landed as the pointer still pressed (hasSecond), at secondAt:
++	// it taps once either lifts, or the two pinch once one slides.
++	pressAt   [3]float64
++	hasSecond bool
++	second    int
++	secondAt  [3]float64
+ 	// pinchAngle is the line between two fingers, once pinchTurning.
+ 	pinchAngle   float64
+ 	pinchTurning bool
+@@ -334,6 +341,20 @@ func (s *surface) touch(e *wire.TouchEvent) {
+ 			s.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.KeyF12})
+ 			return
+ 		}
++		if s.touching && s.hasSecond {
++			// A third finger: the first two were taps.
++			s.release(s.fingers[s.primary], e.Time)
++			s.press(s.second, s.secondAt)
++			s.second, s.secondAt = e.Pointer, [3]float64{e.X, e.Y, e.Time}
++			return
++		}
++		if s.touching && !s.slid(s.primary, s.pressAt) {
++			// A finger that lands while another still presses may tap, as
++			// on a keypad typed quickly, or pinch: it waits to tell.
++			s.hasSecond, s.second, s.secondAt = true, e.Pointer, [3]float64{e.X, e.Y, e.Time}
++			s.pinchDist = s.spread()
++			return
++		}
+ 		if len(s.fingers) == 2 {
+ 			s.pinchDist = s.spread()
+ 			if s.touching {
+@@ -345,19 +366,22 @@ func (s *surface) touch(e *wire.TouchEvent) {
+ 		if len(s.fingers) > 1 {
+ 			return
+ 		}
+-		s.primary, s.touching = e.Pointer, true
+-		if e.Time-s.lastTapTime < 0.3 && math.Hypot(e.X-s.lastTapX, e.Y-s.lastTapY) < 24 {
+-			s.taps++
+-		} else {
+-			s.taps = 1
+-		}
+-		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true})
+-		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true})
++		s.press(e.Pointer, [3]float64{e.X, e.Y, e.Time})
+ 	case "move":
+ 		if _, ok := s.fingers[e.Pointer]; !ok {
+ 			return
+ 		}
+ 		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
++		if s.hasSecond {
++			if !s.slid(s.primary, s.pressAt) && !s.slid(s.second, s.secondAt) {
++				return
++			}
++			// The two fingers went apart or along: they pinch from here.
++			s.hasSecond = false
++			s.cancel()
++			s.pinchDist = s.spread()
++			return
++		}
+ 		if len(s.fingers) == 2 {
+ 			d := s.spread()
+ 			if s.pinchDist > 0 && d > 0 {
+@@ -372,6 +396,23 @@ func (s *surface) touch(e *wire.TouchEvent) {
+ 			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true})
+ 		}
+ 	case "up", "cancel":
++		if s.hasSecond && (e.Pointer == s.primary || e.Pointer == s.second) {
++			// One of two fingers lifted before they pinched: each taps,
++			// the first first.
++			s.hasSecond = false
++			if _, ok := s.fingers[e.Pointer]; ok {
++				s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
++			}
++			if e.Phase == "cancel" {
++				s.cancel()
++			} else {
++				s.release(s.fingers[s.primary], e.Time)
++				s.press(s.second, s.secondAt)
++				if e.Pointer == s.second {
++					s.release(s.fingers[s.second], e.Time)
++				}
++			}
++		}
+ 		delete(s.fingers, e.Pointer)
+ 		if len(s.fingers) < 2 {
+ 			s.pinchDist = 0
+@@ -381,15 +422,41 @@ func (s *surface) touch(e *wire.TouchEvent) {
+ 		if !s.touching || e.Pointer != s.primary {
+ 			return
+ 		}
+-		s.touching = false
+ 		if e.Phase == "cancel" {
+ 			s.cancel()
+ 			return
+ 		}
+-		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true})
+-		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
+-		s.lastTapX, s.lastTapY, s.lastTapTime = e.X, e.Y, e.Time
++		s.release([2]float64{e.X, e.Y}, e.Time)
++	}
++}
++
++// press makes a finger that landed at at (x, y and time) the pointer, which
++// presses there.
++func (s *surface) press(pointer int, at [3]float64) {
++	x, y, t := at[0], at[1], at[2]
++	s.primary, s.touching, s.pressAt = pointer, true, at
++	if t-s.lastTapTime < 0.3 && math.Hypot(x-s.lastTapX, y-s.lastTapY) < 24 {
++		s.taps++
++	} else {
++		s.taps = 1
+ 	}
++	s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: x, Y: y, Touch: true})
++	s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: x, Y: y, Clicks: s.taps, Touch: true})
++}
++
++// release lets the pointer's press go at p at time t, which clicks.
++func (s *surface) release(p [2]float64, t float64) {
++	s.touching = false
++	s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: p[0], Y: p[1], Clicks: s.taps, Touch: true})
++	s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
++	s.lastTapX, s.lastTapY, s.lastTapTime = p[0], p[1], t
++}
++
++// slid reports whether a finger moved TouchSlop or further from where it
++// landed, at at.
++func (s *surface) slid(pointer int, at [3]float64) bool {
++	p, ok := s.fingers[pointer]
++	return ok && math.Hypot(p[0]-at[0], p[1]-at[1]) >= platform.TouchSlop
+ }
+ 
+ // cancel ends the finger's press without a click: it lets go far outside
+diff --git a/internal/mobile/taps_test.go b/internal/mobile/taps_test.go
+new file mode 100644
+index 0000000..fac662b
+--- /dev/null
++++ b/internal/mobile/taps_test.go
+@@ -0,0 +1,109 @@
++package mobile
++
++import (
++	"fmt"
++	"slices"
++	"testing"
++
++	"github.com/egoist/mygo/internal/mobile/wire"
++	"github.com/egoist/mygo/internal/platform"
++)
++
++// taps lists where the content was pressed and let go without a cancel: the
++// clicks it hears.
++func (w *surfaceEvents) taps() []string {
++	w.mu.Lock()
++	defer w.mu.Unlock()
++	var out []string
++	down := ""
++	for _, e := range w.events {
++		at := fmt.Sprintf("%g,%g", e.X, e.Y)
++		switch {
++		case e.Kind == platform.PointerDown:
++			down = at
++		case e.Kind == platform.PointerUp && !e.Canceled && down == at:
++			out = append(out, at)
++			down = ""
++		case e.Kind == platform.PointerUp:
++			down = ""
++		}
++	}
++	return out
++}
++
++// Fingers that touch at once each tap where they landed, in the order they
++// landed, as on the keys of a keypad typed quickly.
++func TestOverlappingTapsEachClick(t *testing.T) {
++	type step struct {
++		phase   string
++		pointer int
++	}
++	at := func(p int) (float64, float64) { return float64(p) * 60, 500 }
++	for name, steps := range map[string][]step{
++		"rolling":     {{"down", 1}, {"down", 2}, {"up", 1}, {"up", 2}},
++		"second ends": {{"down", 1}, {"down", 2}, {"up", 2}, {"up", 1}},
++		"three":       {{"down", 1}, {"down", 2}, {"down", 3}, {"up", 1}, {"up", 2}, {"up", 3}},
++	} {
++		t.Run(name, func(t *testing.T) {
++			b, h := startBackend(t)
++			w, wh := surfaceWindow(t, b, h)
++			var want []string
++			for _, s := range steps {
++				x, y := at(s.pointer)
++				if s.phase == "down" {
++					want = append(want, fmt.Sprintf("%g,%g", x, y))
++				}
++				onMain(b, func() {
++					w.s.touch(&wire.TouchEvent{ID: w.id, Pointer: s.pointer, Phase: s.phase, Kind: "touch", X: x, Y: y})
++				})
++			}
++			if got := wh.taps(); !slices.Equal(got, want) {
++				t.Errorf("taps %v, want %v", got, want)
++			}
++		})
++	}
++}
++
++// Two fingers that spread apart pinch, and tap nothing.
++func TestAPinchTapsNothing(t *testing.T) {
++	b, h := startBackend(t)
++	w, wh := surfaceWindow(t, b, h)
++	send := func(pointer int, phase string, x float64) {
++		onMain(b, func() {
++			w.s.touch(&wire.TouchEvent{ID: w.id, Pointer: pointer, Phase: phase, Kind: "touch", X: x, Y: 400})
++		})
++	}
++	send(1, "down", 180)
++	send(2, "down", 220)
++	for i := 1; i <= 5; i++ {
++		send(1, "move", 180-float64(i)*10)
++		send(2, "move", 220+float64(i)*10)
++	}
++	send(1, "up", 130)
++	send(2, "up", 270)
++	if got := wh.taps(); len(got) != 0 {
++		t.Errorf("a pinch tapped %v", got)
++	}
++	if n := wh.kinds(platform.PointerZoom); n == 0 {
++		t.Error("no zoom")
++	}
++}
++
++// A finger that lands as another scrolls taps nothing: the two pinch.
++func TestAFingerOnAScrollTapsNothing(t *testing.T) {
++	b, h := startBackend(t)
++	w, wh := surfaceWindow(t, b, h)
++	send := func(pointer int, phase string, y float64) {
++		onMain(b, func() {
++			w.s.touch(&wire.TouchEvent{ID: w.id, Pointer: pointer, Phase: phase, Kind: "touch", X: float64(pointer) * 60, Y: y})
++		})
++	}
++	send(1, "down", 500)
++	send(1, "move", 480)
++	send(2, "down", 500)
++	send(2, "up", 500)
++	send(1, "up", 480)
++	if got := wh.taps(); len(got) != 0 {
++		t.Errorf("tapped %v", got)
++	}
++}
