@@ -66,6 +66,9 @@ func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
 		if e.OrigAmount, ok = settledAmount(f.Orig); !ok {
 			return a.changeFailed(&f.Change, "請輸入期初的原幣金額")
 		}
+		if e.OrigAmount != 0 && f.Amount.blank() {
+			return a.changeFailed(&f.Change, "請輸入期初的台幣成本")
+		}
 	}
 	return a.sendAccountChange(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.version, e, now))
 }
