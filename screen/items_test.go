@@ -53,8 +53,8 @@ func TestChoosingAFrequentItemFillsItsLastAmountAccountAndMethod(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
 	a.Entry.ChooseItem("牛肉麵")
 	e := a.Entry
-	if e.Item != "牛肉麵" || e.Amount.Expr != "160" || e.AccountID != "esun" || e.Method != rules.MethodCard {
-		t.Errorf("品項 %q 金額 %q 帳戶 %s 方式 %s，要 牛肉麵 160 esun card", e.Item, e.Amount.Expr, e.AccountID, e.Method)
+	if e.Item != "牛肉麵" || e.Amount.Display() != "160" || e.AccountID != "esun" || e.Method != rules.MethodCard {
+		t.Errorf("品項 %q 金額 %q 帳戶 %s 方式 %s，要 牛肉麵 160 esun card", e.Item, e.Amount.Display(), e.AccountID, e.Method)
 	}
 }
 
@@ -88,8 +88,8 @@ func TestTheLastAmountIsDropped(t *testing.T) {
 			a, _ := lunchEntry(t, screen.Preferences{})
 			a.Entry.ChooseItem("牛肉麵")
 			change(a.Entry)
-			if a.Entry.Amount.Expr != "" {
-				t.Errorf("金額 = %q，要丟掉上次的金額", a.Entry.Amount.Expr)
+			if a.Entry.Amount.Display() != "0" {
+				t.Errorf("金額 = %q，要丟掉上次的金額", a.Entry.Amount.Display())
 			}
 		})
 	}
@@ -99,8 +99,8 @@ func TestAnAmountTheUserTypedIsNotReplacedByTheLastAmount(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{})
 	press(a.Entry, "9", "0")
 	a.Entry.ChooseItem("牛肉麵")
-	if a.Entry.Amount.Expr != "90" {
-		t.Errorf("金額 = %q，要留下使用者輸入的 90", a.Entry.Amount.Expr)
+	if a.Entry.Amount.Display() != "90" {
+		t.Errorf("金額 = %q，要留下使用者輸入的 90", a.Entry.Amount.Display())
 	}
 }
 
@@ -108,8 +108,8 @@ func TestAFrequentItemOfAnotherCurrencyFillsNoAmount(t *testing.T) {
 	a, _ := lunchEntry(t, screen.Preferences{})
 	a.Entry.ChooseCurrency("JPY")
 	a.Entry.ChooseItem("牛肉麵")
-	if a.Entry.Amount.Expr != "" || a.Entry.AccountID != "esun" {
-		t.Errorf("金額 %q 帳戶 %s，要不帶入金額、帳戶 esun", a.Entry.Amount.Expr, a.Entry.AccountID)
+	if a.Entry.Amount.Display() != "0" || a.Entry.AccountID != "esun" {
+		t.Errorf("金額 %q 帳戶 %s，要不帶入金額、帳戶 esun", a.Entry.Amount.Display(), a.Entry.AccountID)
 	}
 }
 

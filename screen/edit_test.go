@@ -101,14 +101,14 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 		"支出": {expense(func(e *rules.Expense) {
 			e.Note, e.MerchantID, e.TagIDs = "和朋友", "bakery", []string{"trip"}
 		}), rules.KindExpense, "240", "11/11 星期三", "bakery"},
-		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", Note: "加班", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, rules.KindIncome, "48000", "11/5 星期四", ""},
-		"轉帳": {transfer(func(e *rules.Transfer) { e.Note = "車站" }), rules.KindTransfer, "5000", "11/11 星期三", ""},
+		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", Note: "加班", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, rules.KindIncome, "48,000", "11/5 星期四", ""},
+		"轉帳": {transfer(func(e *rules.Transfer) { e.Note = "車站" }), rules.KindTransfer, "5,000", "11/11 星期三", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := editing(t, stored(t, "tx", 3, c.entry))
 			e := a.Entry
-			if !e.Editing() || e.Kind != c.kind || e.Amount.Expr != c.amount || e.DateLabel() != c.date || e.MerchantID != c.merchantID {
-				t.Errorf("修改 %v：種類 %s、金額 %q、交易日 %q、店家 %q", e.Editing(), e.Kind, e.Amount.Expr, e.DateLabel(), e.MerchantID)
+			if !e.Editing() || e.Kind != c.kind || e.Amount.Display() != c.amount || e.DateLabel() != c.date || e.MerchantID != c.merchantID {
+				t.Errorf("修改 %v：種類 %s、金額 %q、交易日 %q、店家 %q", e.Editing(), e.Kind, e.Amount.Display(), e.DateLabel(), e.MerchantID)
 			}
 			if got := edited(t, a); !sameEntry(got, c.entry) {
 				t.Errorf("沒有改就儲存，記下 %+v，要 %+v", got, c.entry)
@@ -267,8 +267,8 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 	}{
 		"外幣帳戶付款": {entry: expense(func(e *rules.Expense) {
 			e.PaymentAccountID, e.PaymentMethod, e.Amount, e.Currency = "cash-jpy", rules.MethodCash, 1_000_000, "JPY"
-		}), currency: "JPY", amount: "1000", account: "現金（JPY）"},
-		"估算":   {entry: expense(func(e *rules.Expense) { e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 1_800_000, "JPY" }), currency: "JPY", amount: "1800"},
+		}), currency: "JPY", amount: "1,000", account: "現金（JPY）"},
+		"估算":   {entry: expense(func(e *rules.Expense) { e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 1_800_000, "JPY" }), currency: "JPY", amount: "1,800"},
 		"電子支付": {entry: expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), currency: "JPY", second: "實際台幣金額 TWD 220"},
 		"兌換": {entry: transfer(func(e *rules.Transfer) {
 			e.Item, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", 14_500_000, 50_000_000
@@ -283,8 +283,8 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 			if e.Amount.Currency != c.currency {
 				t.Errorf("金額的幣別 %s，要 %s", e.Amount.Currency, c.currency)
 			}
-			if c.amount != "" && e.Amount.Expr != c.amount {
-				t.Errorf("金額 %q，要 %q", e.Amount.Expr, c.amount)
+			if c.amount != "" && e.Amount.Display() != c.amount {
+				t.Errorf("金額 %q，要 %q", e.Amount.Display(), c.amount)
 			}
 			if c.second != "" && e.SecondAmount() != c.second {
 				t.Errorf("第二個金額 %q，要 %q", e.SecondAmount(), c.second)

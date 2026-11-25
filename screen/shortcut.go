@@ -31,7 +31,7 @@ func (a *App) OpenShortcut(raw, today string) bool {
 	if k := rules.Kind(q.Get("kind")); k == rules.KindExpense || k == rules.KindIncome {
 		e.Kind = k
 	}
-	e.Amount.Expr = shortcutAmount(q.Get("amount"))
+	e.Amount.text = shortcutAmount(q.Get("amount"))
 	e.Item = strings.TrimSpace(q.Get("item"))
 	e.shortcut = &shortcut{accountKey: q.Get("account")}
 	if m := rules.PaymentMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {

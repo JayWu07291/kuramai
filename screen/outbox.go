@@ -60,6 +60,10 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Sub
 	if e == nil {
 		return syncer.Submission{}, false
 	}
+	if equalled(&e.Amount, &e.Second) {
+		e.Error = ""
+		return syncer.Submission{}, false
+	}
 	sub, preview, err := e.submit(now)
 	if err != nil {
 		e.Error = errorText(err)

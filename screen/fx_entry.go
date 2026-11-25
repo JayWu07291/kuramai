@@ -76,9 +76,9 @@ func (e *Entry) fit() {
 	allowed, ok := e.allowed()
 	switch {
 	case !ok || allowed.Second == nil:
-		e.Second, e.SecondActive = rules.AmountInput{}, false
+		e.Second, e.SecondActive = Calculator{}, false
 	case e.Second.Currency != allowed.Second.Currency:
-		e.Second = rules.AmountInput{Currency: allowed.Second.Currency}
+		e.Second = Calculator{Currency: allowed.Second.Currency}
 	}
 }
 
@@ -123,11 +123,7 @@ func (e *Entry) secondAmount() int64 {
 	if !ok || allowed.Second == nil || allowed.Second.Currency != e.Second.Currency {
 		return 0
 	}
-	settled := e.Second.Settle()
-	if !settled.HasAmount || settled.Problem != "" {
-		return 0
-	}
-	return settled.Amount
+	return e.Second.amount()
 }
 
 func (e *Entry) SecondAmount() string {
@@ -139,8 +135,8 @@ func (e *Entry) SecondAmount() string {
 }
 
 func (e *Entry) firstAmount() (int64, bool) {
-	settled := e.Amount.Settle()
-	return settled.Amount, settled.HasAmount && settled.Problem == "" && settled.Amount != 0
+	amount := e.Amount.amount()
+	return amount, amount != 0
 }
 
 type conversion int
