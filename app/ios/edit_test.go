@@ -75,9 +75,9 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 		title string
 		want  []string
 	}{
-		"支出": {expense(func(e *rules.Expense) { e.MerchantID = "bakery" }), "麵包店・拉麵", []string{"修改交易", "240", "11/11 星期三", "麵包店", "付款帳戶"}},
-		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, "十一月薪資", []string{"修改交易", "48,000", "存入帳戶"}},
-		"轉帳": {transfer(nil), "提款", []string{"修改交易", "5,000", "轉出帳戶", "轉入帳戶"}},
+		"支出": {expense(func(e *rules.Expense) { e.MerchantID = "bakery" }), "麵包店・拉麵", []string{"刪除這筆交易", "240", "11/11 星期三", "麵包店", "玉山・電子支付"}},
+		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, "十一月薪資", []string{"刪除這筆交易", "48,000", "玉山"}},
+		"轉帳": {transfer(nil), "提款", []string{"刪除這筆交易", "5,000", "轉出帳戶", "轉入帳戶"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, tt := editing(t, stored(t, c.entry), c.title)
@@ -89,7 +89,7 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 func kindChoices(tt *ui.Tester) []string {
 	var names []string
 	for _, i := range tt.AccessAll() {
-		if i.Role == ui.RoleRadio {
+		if i.Role == ui.RoleTab && !i.Disabled {
 			names = append(names, i.Name)
 		}
 	}
@@ -102,7 +102,7 @@ func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
 		t.Errorf("修改支出時的種類 %q", got)
 	}
 	_, tt = editing(t, stored(t, transfer(nil)), "提款")
-	if got := kindChoices(tt); len(got) != 0 {
+	if got := kindChoices(tt); !slices.Equal(got, []string{"轉帳"}) {
 		t.Errorf("修改轉帳時的種類 %q", got)
 	}
 }
@@ -110,14 +110,14 @@ func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
 func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 	tx := stored(t, expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), "JPY")
 	_, tt := editing(t, tx, "拉麵")
-	wantTexts(t, tt, "金額（JPY）", "1,000", "實際台幣金額（TWD）", "220")
+	wantTexts(t, tt, "金額 JPY", "1,000", "實際台幣金額 TWD", "220")
 }
 
 func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
 	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "現金盤點", Detail: "現金", Amount: shown("差額 0")}))
 	_ = tt.Click("現金盤點")
 	tt.Frame()
-	noTexts(t, tt, "修改交易")
+	noTexts(t, tt, "刪除這筆交易")
 	wantTexts(t, tt, "月支出")
 }
 
@@ -135,14 +135,14 @@ func TestCancellingTheDeleteKeepsTheTransaction(t *testing.T) {
 	click(t, tt, "不刪除")
 	tt.Frame()
 	noTexts(t, tt, "刪除這筆交易？")
-	wantTexts(t, tt, "修改交易")
+	wantTexts(t, tt, "刪除這筆交易")
 }
 
 func TestADeletedTransactionLeavesTheHomeScreenBeforeItIsSent(t *testing.T) {
 	_, tt := deleting(t)
 	click(t, tt, "刪除")
 	tt.Frame()
-	noTexts(t, tt, "修改交易", "拉麵")
+	noTexts(t, tt, "刪除這筆交易", "拉麵")
 	wantTexts(t, tt, "月支出", "這個月還沒有交易")
 }
 
