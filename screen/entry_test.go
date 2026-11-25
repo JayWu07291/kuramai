@@ -268,14 +268,14 @@ func TestSavingReturnsToTheHomeScreenWithTheTransactionBeforeItIsSent(t *testing
 	if a.Home.Loading {
 		t.Error("首頁在讀取")
 	}
-	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "TWD -80")
+	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "$-80")
 	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
 }
 
 func TestASentTransactionStaysOnTheHomeScreenWithoutReading(t *testing.T) {
 	a, s := homeWithEntry(t)
 	send(t, a, s)
-	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "TWD -80")
+	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "$-80")
 	wantMoney(t, "月支出", a.Home.Content.Expense, "TWD -260")
 	if a.Home.NeedsRead() || a.Unsent() != 0 {
 		t.Errorf("首頁要再讀 %v、還有 %d 筆沒有存好", a.Home.NeedsRead(), a.Unsent())

@@ -56,7 +56,7 @@ func neverSent(t *testing.T) error {
 
 func TestATransactionSavedOfflineIsQueuedAtOnce(t *testing.T) {
 	a, _, q := savedOffline(t)
-	if r := row(t, a, "晚餐"); !r.Queued || r.Amount.Text != "TWD -80" {
+	if r := row(t, a, "晚餐"); !r.Queued || r.Amount.Text != "$-80" {
 		t.Errorf("列 %+v，要排隊中、-80", r)
 	}
 	if len(a.Failed()) != 0 || q.Len() != 1 {
@@ -97,7 +97,7 @@ func TestAQueuedForeignTransactionIsCalculatedOnline(t *testing.T) {
 	a.Entry.ChooseAccount("cash-jpy")
 	press(a.Entry, "AC", "1", "0", "0", "0")
 	save(t, a)
-	if r := row(t, a, "晚餐"); !r.Queued || r.Amount.Text != "上線後計算" {
+	if r := row(t, a, "晚餐"); !r.Queued || r.Amount.Text != "¥-1,000" || r.Home != "上線後計算" {
 		t.Errorf("列 %+v", r)
 	}
 }
@@ -154,7 +154,7 @@ func TestAQueuedTransactionEditedOfflineStaysOneNewItem(t *testing.T) {
 	if len(items) != 1 || a.Unsent() != 1 {
 		t.Fatalf("佇列 %+v、沒有送出 %d 筆", items, a.Unsent())
 	}
-	if _, ok := items[0].Change.(rules.NewTransaction); !ok || row(t, a, "晚餐").Amount.Text != "TWD -95" {
+	if _, ok := items[0].Change.(rules.NewTransaction); !ok || row(t, a, "晚餐").Amount.Text != "$-95" {
 		t.Errorf("佇列 %+v、列 %+v", items, row(t, a, "晚餐"))
 	}
 }

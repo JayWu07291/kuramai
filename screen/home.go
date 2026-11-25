@@ -3,6 +3,7 @@ package screen
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
@@ -26,9 +27,10 @@ const Unknown = "—"
 type HomeRow struct {
 	Key, TxID     string
 	Title, Detail string
+	Icon, Color   string
+	Transfer      bool
 	Amount        Money
-	Received      string
-	Estimate      bool
+	Home          string
 	Queued        bool
 }
 
@@ -98,7 +100,7 @@ func count(day *HomeDay, t rules.StoredTransaction) {
 		sum = day.sum
 	}
 	day.sum = sum + contribution(t)
-	total := signed(day.sum)
+	total := toned(day.sum)
 	day.Total = &total
 }
 
@@ -109,7 +111,7 @@ func markQueued(rows []HomeRow, t rules.StoredTransaction) {
 	for i := range rows {
 		rows[i].Queued = true
 		if foreign {
-			rows[i].Amount = Money{Text: calculatedOnline}
+			rows[i].Home = calculatedOnline
 		}
 	}
 }
@@ -136,13 +138,14 @@ func totals(m syncer.Month) (expense, income int64, err error) {
 }
 
 type names struct {
-	accounts   map[string]rules.PaymentAccount
-	merchants  map[string]string
-	fxGainLoss string
+	accounts      map[string]rules.PaymentAccount
+	merchants     map[string]string
+	subcategories map[string]rules.Subcategory
+	fxGainLoss    string
 }
 
 func namesOf(s rules.Settings) names {
-	n := names{accounts: map[string]rules.PaymentAccount{}, merchants: map[string]string{}}
+	n := names{accounts: map[string]rules.PaymentAccount{}, merchants: map[string]string{}, subcategories: map[string]rules.Subcategory{}}
 	for _, a := range s.PaymentAccounts {
 		n.accounts[a.ID] = a
 	}
@@ -150,6 +153,7 @@ func namesOf(s rules.Settings) names {
 		n.merchants[m.ID] = m.Name
 	}
 	for _, c := range s.Subcategories {
+		n.subcategories[c.ID] = c
 		if c.ID == rules.FxGainLossID {
 			n.fxGainLoss = c.Name
 		}
@@ -158,7 +162,7 @@ func namesOf(s rules.Settings) names {
 }
 
 func rowsOf(t rules.StoredTransaction, n names) ([]HomeRow, error) {
-	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item, Estimate: estimated(t)}
+	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item}
 	if t.MerchantID != nil && n.merchants[*t.MerchantID] != "" {
 		row.Title = n.merchants[*t.MerchantID] + "・" + t.Item
 	}
@@ -176,17 +180,71 @@ func rowsOf(t rules.StoredTransaction, n names) ([]HomeRow, error) {
 			return []HomeRow{row}, nil
 		}
 	}
-	row.Amount = amountOf(t)
+	row.Icon, row.Color = n.style(subcategoryOf(t))
+	row.Amount, row.Home = entryAmount(t)
 	return []HomeRow{row}, nil
 }
+
+func (n names) style(subcategoryID string) (icon, color string) {
+	s := n.subcategories[subcategoryID]
+	return s.Icon, s.Color
+}
+
+func subcategoryOf(t rules.StoredTransaction) string {
+	for _, p := range t.Postings {
+		if p.SubcategoryID != nil {
+			return *p.SubcategoryID
+		}
+	}
+	return ""
+}
+
+func entryAmount(t rules.StoredTransaction) (Money, string) {
+	currency, orig := rules.HomeCurrency, int64(0)
+	for _, p := range t.Postings {
+		if p.SubcategoryID != nil && p.OrigCurrency != nil && *p.OrigCurrency != rules.HomeCurrency && p.OrigAmount != nil {
+			currency = *p.OrigCurrency
+			orig -= *p.OrigAmount
+		}
+	}
+	if currency == rules.HomeCurrency {
+		return homeAmount(t), ""
+	}
+	return plain(orig, currency), homeNote(t, contribution(t))
+}
+
+func homeAmount(t rules.StoredTransaction) Money {
+	if t.PendingFill {
+		return Money{Text: Unknown}
+	}
+	return plain(contribution(t), rules.HomeCurrency)
+}
+
+func homeNote(t rules.StoredTransaction, amount int64) string {
+	if t.PendingFill {
+		return rules.HomeCurrency + " " + Unknown
+	}
+	s := FormatAmount(amount, rules.HomeCurrency)
+	if estimated(t) {
+		s += " " + estimateNote
+	}
+	return s
+}
+
+const estimateNote = "估算"
 
 func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n names) []HomeRow {
 	from, to := n.accounts[e.FromAccountID], n.accounts[e.ToAccountID]
 	exchange := from.Currency != to.Currency
-	row.Detail = from.Name + " → " + to.Name
-	row.Amount = Money{Text: FormatAmount(rules.Signed(rules.KindTransfer, e.Amount), from.Currency)}
-	if exchange {
-		row.Received = FormatAmount(e.ToAmount, to.Currency)
+	row.Detail, row.Transfer = from.Name+" → "+to.Name, true
+	switch {
+	case to.Currency != rules.HomeCurrency:
+		row.Amount = plain(e.ToAmount, to.Currency)
+	default:
+		row.Amount = plain(rules.Signed(rules.KindTransfer, e.Amount), from.Currency)
+	}
+	if from.Currency != rules.HomeCurrency || to.Currency != rules.HomeCurrency {
+		row.Home = homeNote(t, postingOn(t, e.ToAccountID))
 	}
 	switch {
 	case row.Title == "" && exchange:
@@ -196,16 +254,19 @@ func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n na
 	}
 	rows := []HomeRow{row}
 	if inSummary(t) {
-		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, TxID: t.ID, Title: n.fxGainLoss, Amount: amountOf(t), Estimate: row.Estimate})
+		icon, color := n.style(rules.FxGainLossID)
+		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, TxID: t.ID, Title: n.fxGainLoss, Icon: icon, Color: color, Amount: homeAmount(t)})
 	}
 	return rows
 }
 
-func amountOf(t rules.StoredTransaction) Money {
-	if t.PendingFill {
-		return Money{Text: Unknown}
+func postingOn(t rules.StoredTransaction, accountID string) int64 {
+	for _, p := range t.Postings {
+		if p.PaymentAccountID != nil && *p.PaymentAccountID == accountID {
+			return p.Amount
+		}
 	}
-	return signed(contribution(t))
+	return 0
 }
 
 func contribution(t rules.StoredTransaction) int64 {
@@ -232,7 +293,26 @@ func estimated(t rules.StoredTransaction) bool {
 }
 
 func signed(amount int64) Money {
-	m := Money{Text: FormatSigned(amount, rules.HomeCurrency)}
+	return withTone(Money{Text: FormatSigned(amount, rules.HomeCurrency)}, amount)
+}
+
+func toned(amount int64) Money {
+	return withTone(plain(amount, rules.HomeCurrency), amount)
+}
+
+func plain(amount int64, currency string) Money {
+	return Money{Text: symbolOf(currency) + formatNumber(amount)}
+}
+
+func symbolOf(currency string) string {
+	label := currencyLabels[currency]
+	if i := strings.LastIndex(label, " "); i >= 0 {
+		return label[i+1:]
+	}
+	return currency + " "
+}
+
+func withTone(m Money, amount int64) Money {
 	switch {
 	case amount > 0:
 		m.Tone = ToneIncome
