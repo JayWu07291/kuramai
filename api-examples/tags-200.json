@@ -3,13 +3,11 @@
   "tags": [
     {
       "id": "non-essential",
-      "name": "非必要",
-      "sort_order": 0
+      "name": "非必要"
     },
     {
       "id": "trip",
-      "name": "旅行",
-      "sort_order": 1
+      "name": "旅行"
     }
   ]
 }
