@@ -29,8 +29,8 @@ var useSubcategories = []rules.Subcategory{
 	{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資", SortOrder: 1},
 }
 
-func countsOf(pairs ...any) rules.SubcategoryUses {
-	u := rules.SubcategoryUses{Counts: map[string]int{}, LastCreatedAt: map[string]string{}}
+func countsOf(pairs ...any) rules.Uses {
+	u := rules.Uses{Counts: map[string]int{}, LastCreatedAt: map[string]string{}}
 	for i := 0; i < len(pairs); i += 2 {
 		u.Counts[pairs[i].(string)] = pairs[i+1].(int)
 		u.LastCreatedAt[pairs[i].(string)] = "2026-11-01T04:00:00Z"
@@ -38,7 +38,7 @@ func countsOf(pairs ...any) rules.SubcategoryUses {
 	return u
 }
 
-func usedAt(u rules.SubcategoryUses, id, createdAt string) rules.SubcategoryUses {
+func usedAt(u rules.Uses, id, createdAt string) rules.Uses {
 	u.LastCreatedAt[id] = createdAt
 	return u
 }
@@ -110,7 +110,7 @@ func TestTheDefaultAmongEqualUsesIsTheLaterUsed(t *testing.T) {
 }
 
 func TestWithoutUsesTheDefaultIsTheFirstSubcategoryOfTheFirstCategory(t *testing.T) {
-	got, ok := rules.MostUsedSubcategory(rules.KindExpense, useCategories, useSubcategories, rules.SubcategoryUses{})
+	got, ok := rules.MostUsedSubcategory(rules.KindExpense, useCategories, useSubcategories, rules.Uses{})
 	if !ok || got.ID != "breakfast" {
 		t.Errorf("預設 = %s %v，要 breakfast", got.ID, ok)
 	}
@@ -134,12 +134,12 @@ func TestSubcategoryUsesMatchesTheReadExample(t *testing.T) {
 	dec.DisallowUnknownFields()
 	var body struct {
 		LedgerVersion int `json:"ledgerVersion"`
-		rules.SubcategoryUses
+		rules.Uses
 	}
 	if err := dec.Decode(&body); err != nil {
 		t.Fatalf("範例無法解析：%v", err)
 	}
 	want := readExample(t, "subcategory-uses-200.json")
 	delete(want, "ledgerVersion")
-	assertShape(t, asJSON(t, body.SubcategoryUses), want)
+	assertShape(t, asJSON(t, body.Uses), want)
 }

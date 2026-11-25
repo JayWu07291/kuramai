@@ -9,24 +9,24 @@ import (
 
 const subcategoryUsesPath = "/api/subcategory-uses"
 
-func (s *Sync) CachedSubcategoryUses() (rules.SubcategoryUses, bool) {
+func (s *Sync) CachedSubcategoryUses() (rules.Uses, bool) {
 	e, ok := s.cache.load(subcategoryUsesPath)
 	if !ok {
-		return rules.SubcategoryUses{}, false
+		return rules.Uses{}, false
 	}
-	var u rules.SubcategoryUses
+	var u rules.Uses
 	return u, json.Unmarshal(e.Body, &u) == nil
 }
 
-func (s *Sync) ReadSubcategoryUses(ctx context.Context) (rules.SubcategoryUses, error) {
+func (s *Sync) ReadSubcategoryUses(ctx context.Context) (rules.Uses, error) {
 	began := s.cache.now()
 	e, err := s.fetch(ctx, subcategoryUsesPath)
 	if err != nil {
-		return rules.SubcategoryUses{}, err
+		return rules.Uses{}, err
 	}
-	var u rules.SubcategoryUses
+	var u rules.Uses
 	if err := json.Unmarshal(e.Body, &u); err != nil {
-		return rules.SubcategoryUses{}, err
+		return rules.Uses{}, err
 	}
 	s.cache.store(began, map[string]entry{subcategoryUsesPath: e})
 	return u, nil
