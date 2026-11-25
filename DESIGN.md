@@ -13,7 +13,7 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 ## Colors
 
 - Only theme colors: `Text`, `TextMuted` (secondary text), `Accent` (primary buttons, the selected tab, the waiting calculator operator, a set chip value), `Danger`, `Success`, `Border`, `Background`, `Surface`.
-- Expense is `Danger`, income is `Success`. A sign or a word always goes with the color.
+- Expense is `Danger`, income is `Success`. A sign or a word always goes with the color. On the home screen only the month totals and the day totals have these colors (a day total by its sign, 0 in `Text`); every row's amount is `Text`.
 - Errors are `Danger` text.
 - Exception: subcategory icons on the home screen and the categories page use the subcategory's own color (#286). Everywhere else, the entry page's subcategory grid included, icons take the text color.
 
@@ -21,7 +21,7 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 
 The theme's font. Sizes in use: 28 bold (page title, the month on the home screen, the amount box), 24 (tab icons, subcategory cell icons), 22 (calculator keys), 20 bold (prompt heading, two amount boxes), 17 (rows, totals, entry tabs, the second amount of an edited transaction and the version line), 13 (secondary lines: original-currency balance, section labels, day headers, why an entry was not saved, 估算, the Worker URL), 11 (tab labels).
 
-Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`). Income and expense on the home screen also carry `+`: `TWD +48,000` (`screen.FormatSigned`). Transfers have no sign and the plain `Text` color.
+Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`). The home screen's month totals also carry `+`: `TWD +48,000` (`screen.FormatSigned`). The home rows and day totals read "symbol, number", the input amount times its kind's multiplier, with no `+` and no code: `$-14,500`, `¥50,000` (ADR-0029, ADR-0030); a foreign row's TWD amount under it keeps the code (`TWD -10,000 估算`).
 
 ## Layout
 
@@ -44,7 +44,7 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Account sheets (`accountSheets`): Bottom Sheets drawn over every tab, one at a time: 新增付款帳戶 or 帳戶設定 (名稱; on a new account the 種類 and 幣別 chips; on an existing one the currency, the opening balance, 設定期初餘額, 盤點現金 for an active cash account, 儲存, and 封存這個帳戶 in `Danger` or 取消封存), 期初餘額 (the amount box, 2 boxes 期初 and 台幣成本 on a foreign account, 開帳日, the calculator) and 現金盤點 (實際金額, 盤點日, 帳上餘額, 差額, 差額的台幣 on a foreign account, the calculator, 刪除這次盤點 behind a delete question). While a change is sent the sheet stays open with a spinner and its buttons disabled; offline they are disabled with a 13 `TextMuted` note.
 - Icon button (`iconButton`): a 44×44 `ui.Button` with only an icon and a `Label`.
 - Totals (`app/ios/home.go`, `totals`): 月支出, 月收入, 結餘, one line each; a hidden 結餘 reads `••••`, an unread month `—`.
-- Day header and transaction row (`homeDay`, `homeRow`): date and day total; title over a `TextMuted` detail on the left, amount over 估算 or the received amount on the right.
+- Day header and transaction row (`homeDay`, `homeRow`): date and day total; the icon (24; the subcategory's in its own color, `Text` without one; the transfer icon in `Text` on a transfer), title over a `TextMuted` detail, then the amount over the TWD amount (or 上線後計算) and 排隊中 in 13 `TextMuted`. Under the totals, 另有 N 筆排隊中 in 13 `TextMuted`.
 - Entry header (`app/ios/entry.go`, `entryHeader`, `kindTabs`): 返回 (an icon button), then the 支出, 收入 and 轉帳 tabs in the middle: 17, the chosen one `Accent` and bold over a 2-high `Accent` bar, the others `TextMuted`; a kind the transaction cannot change to is disabled. On the right: 刪除這筆交易 (an icon button) on an edited transaction, the spinner while the settings load, 管理 (opens the categories page), or nothing on a transfer.
 - Subcategory grid (`subcategoryGrid`): the scrolling top of the entry page, 4 columns of `ui.Toggle` cells, each the subcategory's icon (24) over its name (13), every subcategory of the kind in the order the screen state gives, with no 主類別; the last cell is 新增子類別, disabled offline. A transfer shows the 轉出帳戶 and 轉入帳戶 chips there instead.
 - Entry panel (`entryPanel`): fixed under the grid on `Surface`, top to bottom: the amount row, the item chip row, the detail chip row, the date row and the calculator. The calculator is hidden while a text input has the focus or a Bottom Sheet is open.
@@ -57,7 +57,10 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Entry sheets (`app/ios/entry_dialogs.go`, `entrySheets`): 付款帳戶和方式 (or 存入帳戶) with the account and method chips; 店家 and 標籤 with a 新的… input and 新增 on top, a row of the used ones under it, and 更多 opening 全部店家 or 全部標籤; 備註 with its input; 更多品項 with every used item as a full-width button. A merchant or an item chosen closes its sheet; tags stay open for several.
 - Currency wheel (`currencyDialog`): a `ui.Modal` in the middle with 幣別, a 5-row wheel that snaps a row to the middle (`ScrollSnap`), each row 「代碼 名稱 符號」 (the middle one bold on `Surface`, the others `TextMuted`), then 取消 and 選這個幣別. Tapping a row scrolls it to the middle.
 - Delete question (`deleteDialog`): a `ui.Modal` with a 17 bold question, what it means in `TextMuted`, then 不刪除 and 刪除 (`Danger`).
-- Failed entry (`app/ios/home.go`, `failedEntry`): at the top of the home list, what was not saved and why in `Danger`, with 再送 1 次, 修改 and 不存 (再送 1 次 and 不再送 when the result is unknown; no 修改 for a delete, whose last button is 不刪除; only the last button for a conflict). Every tab shows a 17 `Danger` line above the tab bar. Saving itself shows no progress.
+- Failed entry (`app/ios/home.go`, `failedEntry`): at the top of the home list, 送出失敗 (or 不知道有沒有存到, 沒有刪除) and why in `Danger`, with 重試, 修改 and 丟棄 (`Danger`); no 修改 when the result is unknown or for a delete. Every tab shows a 17 `Danger` line above the tab bar. Saving itself shows no progress.
+- Conflict page (`app/ios/conflict.go`, `conflictView`): drawn in place of the tabs while a conflict waits. 衝突 (28 bold), the transaction, a 13 `TextMuted` line and 還有 N 筆要選; then a scrolling list with 這台 and 別台 side by side: each field's label in 13 (`Accent` and 「・不同」 when the 2 differ, the values bold), or the 刪除這筆交易 and 別台已刪除這筆交易 notes in `Danger`. Fixed under it: 保留這台的版本 (`PrimaryButton`, disabled when the other device deleted it) and 保留別台的版本.
+- Logout question (`app/ios/layout.go`, `logoutDialog`): a `ui.Modal` with 還有 N 筆排隊中的交易沒送出 (17 bold), what logging out does in `TextMuted`, then 取消登出 and 丟棄這些交易並登出 (`Danger`), full width.
+- Update notice (`view`): APP 版本太舊，請到 SideStore 更新。 in `Danger` above the tab bar.
 - Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label.
 - Name dialog (`nameDialog`): a `ui.Modal` for 新增子類別, with a 17 bold title, a 名稱 input, the 主類別 chips, the error in `Danger`, then 不新增 and 新增.
 - Categories page (`app/ios/categories.go`, `categoriesView`): opened by 管理 on the entry header (not on a transfer); 返回, the title and 重新讀取, then 4 tabs drawn like the entry tabs: 支出, 收入, 標籤, 店家. A kind tab lists each 主類別 as a 13 `TextMuted` header row, its subcategories as rows with the icon in the subcategory's own color and a system note in 13 `TextMuted`, and 新增子類別; then 新增主類別 and 已封存. 標籤 and 店家 list names in the screen state's order under 新增標籤 or 新增店家. Every row opens its Bottom Sheet: 名稱, for a subcategory also the 主類別 chips, a 6-column icon grid in the chosen color and the 10 color swatches; 儲存 or 新增, and 封存 or 取消封存 except on a system subcategory.

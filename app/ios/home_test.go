@@ -8,6 +8,7 @@ import (
 	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
+	"github.com/egoist/mygo/ui"
 )
 
 func shown(text string) screen.Money { return screen.Money{Text: text} }
@@ -26,17 +27,67 @@ func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 	wantTexts(t, tt, "2026 年 11 月", "月支出", "TWD -180", "月收入", "TWD +48,000", "結餘", "TWD +47,820")
 }
 
-func TestAnEstimateIsMarked(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "拉麵", Amount: shown("TWD -384"), Estimate: true}))
-	wantTexts(t, tt, "拉麵", "TWD -384", "估算")
-
-	_, tt = homeShows(t, oneRow(screen.HomeRow{Title: "小籠包", Amount: shown("TWD -180")}))
-	noTexts(t, tt, "估算")
+func TestAForeignRowShowsTheHomeAmountUnderTheAmount(t *testing.T) {
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "拉麵", Amount: shown("¥-49,000"), Home: "TWD -10,000 估算"}))
+	wantTexts(t, tt, "拉麵", "¥-49,000", "TWD -10,000 估算")
 }
 
-func TestATransferShowsBothAccountsWithoutASign(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "換日圓", Detail: "玉山 → 現金（JPY）", Amount: shown("TWD 14,500"), Received: "JPY 50,000"}))
-	wantTexts(t, tt, "換日圓", "玉山 → 現金（JPY）", "TWD 14,500", "JPY 50,000")
+func TestATransferShowsBothAccounts(t *testing.T) {
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "換日圓", Detail: "玉山 → 現金（JPY）", Transfer: true, Amount: shown("¥50,000"), Home: "TWD 14,500"}))
+	wantTexts(t, tt, "換日圓", "玉山 → 現金（JPY）", "¥50,000", "TWD 14,500")
+}
+
+func drawnLeftOf(t *testing.T, tt *ui.Tester, title string) bool {
+	t.Helper()
+	r, ok := tt.Find(title)
+	if !ok {
+		t.Fatalf("沒有 %q", title)
+	}
+	img := tt.Image()
+	scale := float32(img.Bounds().Dx()) / 402
+	background := img.RGBAAt(1, int(r.Y*scale))
+	for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {
+		for x := 1; x < int((r.X-2)*scale); x++ {
+			if img.RGBAAt(x, y) != background {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestEveryHomeRowHasAnIcon(t *testing.T) {
+	day := screen.HomeDay{Date: "2026-11-11", Label: "11/11 星期三", Rows: []screen.HomeRow{
+		{Key: "lunch", Title: "小籠包", Icon: "soup", Color: "#e11d48", Amount: shown("$-180")},
+		{Key: "plain", Title: "沒有圖示和顏色", Amount: shown("$-50")},
+		{Key: "exchange", Title: "換回台幣", Transfer: true, Amount: shown("¥10,000"), Home: "TWD 2,800"},
+		{Key: "fx", Title: "匯兌損益", Icon: "repeat", Color: "#64748b", Amount: shown("$-100")},
+	}}
+	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{day}})
+	for _, r := range day.Rows {
+		if !drawnLeftOf(t, tt, r.Title) {
+			t.Errorf("%s 沒有圖示", r.Title)
+		}
+	}
+}
+
+func TestAQueuedRowSaysSo(t *testing.T) {
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "晚餐", Amount: shown("¥-1,000"), Home: "上線後計算", Queued: true}))
+	wantTexts(t, tt, "晚餐", "上線後計算", "排隊中")
+}
+
+func TestTheTotalsSayHowManyAreQueued(t *testing.T) {
+	h := totals()
+	h.QueuedNote = "另有 2 筆排隊中"
+	_, tt := homeShows(t, h)
+	wantTexts(t, tt, "另有 2 筆排隊中")
+}
+
+func TestUpdateRequiredSaysToUpdateInSideStore(t *testing.T) {
+	a, tt := homeShows(t, totals())
+	a.state.UpdateRequired = true
+	tt.Frame()
+	wantTexts(t, tt, "APP 版本太舊，請到 SideStore 更新。")
 }
 
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {

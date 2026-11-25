@@ -82,7 +82,7 @@ func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 
 func TestATransactionThatFailedLeavesTheListAndShowsWhy(t *testing.T) {
 	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Error = "子類別已封存" })
-	wantTexts(t, tt, "沒有存成：晚餐 TWD 80", "子類別已封存")
+	wantTexts(t, tt, "送出失敗：晚餐 TWD 80", "子類別已封存")
 }
 
 func TestAFailedTransactionCanBeChangedAndSavedAgain(t *testing.T) {
@@ -136,39 +136,61 @@ func TestAFailureIsVisibleWhenTheHomeListIsScrolled(t *testing.T) {
 	tt.Scroll(200, 600, 0, 600)
 	a.state.EntrySent(sub.ID, 0, errors.New("連不上"))
 	tt.Frame()
-	if r, ok := tt.Find("有 1 筆沒有存成，請看列表最上面。"); !ok || r.H == 0 {
+	if r, ok := tt.Find("有 1 筆送出失敗，請看列表最上面。"); !ok || r.H == 0 {
 		t.Errorf("看不到失敗的提示：%v", r)
 	}
 }
 
 func TestAFailedTransactionCanBeDropped(t *testing.T) {
 	_, tt := failedApp(t, nil)
-	tap(t, tt, "不存")
+	tap(t, tt, "丟棄")
 	tt.Frame()
-	noTexts(t, tt, "沒有存成：晚餐 TWD 80", "有 1 筆沒有存成，請看列表最上面。")
+	noTexts(t, tt, "送出失敗：晚餐 TWD 80", "有 1 筆送出失敗，請看列表最上面。")
 }
 
 func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
 	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Unconfirmed = true })
 	wantTexts(t, tt, "不知道有沒有存到：晚餐 TWD 80")
 	noButtons(t, tt, "修改")
-	if _, ok := tt.Find("再送 1 次"); !ok {
-		t.Error("沒有「再送 1 次」")
+	if _, ok := tt.Find("重試"); !ok {
+		t.Error("沒有「重試」")
 	}
 }
 
 func TestATransactionWithAnUnknownResultCanBeAbandoned(t *testing.T) {
 	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Unconfirmed = true })
-	tap(t, tt, "不再送")
+	tap(t, tt, "丟棄")
 	tt.Frame()
-	noTexts(t, tt, "不知道有沒有存到：晚餐 TWD 80", "有 1 筆沒有存成，請看列表最上面。")
+	noTexts(t, tt, "不知道有沒有存到：晚餐 TWD 80", "有 1 筆送出失敗，請看列表最上面。")
 }
 
-func TestLoggingOutWaitsForUnsentTransactions(t *testing.T) {
-	_, tt := failedApp(t, nil)
+func TestLoggingOutWithUnsentTransactionsAsksFirst(t *testing.T) {
+	a, tt := failedApp(t, nil)
 	tap(t, tt, "設定")
+	wantTexts(t, tt, "有 1 筆送出失敗，請看首頁。")
+	tap(t, tt, "登出")
 	tt.Frame()
-	wantTexts(t, tt, "還有 1 筆沒有存好。在首頁再送或放棄後，才能登出。", "有 1 筆沒有存成，請看首頁。")
+	wantTexts(t, tt, "還有 1 筆排隊中的交易沒送出")
+	tap(t, tt, "取消登出")
+	tt.Frame()
+	noTexts(t, tt, "還有 1 筆排隊中的交易沒送出")
+
+	tap(t, tt, "登出")
+	tt.Frame()
+	tap(t, tt, "丟棄這些交易並登出")
+	tt.Frame()
+	if a.state.Unsent() != 0 || a.state.LogoutWarning != "" {
+		t.Errorf("還有 %d 筆、警告 %q", a.state.Unsent(), a.state.LogoutWarning)
+	}
+}
+
+func TestAFailedTransactionCanBeRetried(t *testing.T) {
+	a, tt := failedApp(t, nil)
+	tap(t, tt, "重試")
+	tt.Frame()
+	if len(a.state.Failed()) != 0 || a.state.Unsent() != 1 {
+		t.Errorf("送出失敗 %d 筆、沒有送出 %d 筆", len(a.state.Failed()), a.state.Unsent())
+	}
 }
 
 func TestTheEntryDateMovesByOneDay(t *testing.T) {
