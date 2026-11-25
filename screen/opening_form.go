@@ -54,7 +54,7 @@ func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
 	if f == nil {
 		return syncer.Submission{}, false
 	}
-	if equalled(&f.Amount, &f.Orig) {
+	if equalsWhereWaiting(&f.Amount, &f.Orig) {
 		return syncer.Submission{}, false
 	}
 	amount, ok := settledAmount(f.Amount)

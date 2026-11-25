@@ -60,7 +60,7 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (syncer.Sub
 	if e == nil {
 		return syncer.Submission{}, false
 	}
-	if equalled(&e.Amount, &e.Second) {
+	if equalsWhereWaiting(&e.Amount, &e.Second) {
 		e.Error = ""
 		return syncer.Submission{}, false
 	}

@@ -196,7 +196,7 @@ func TestOKWhileAnOperatorWaitsIsEqualsAndDoesNotSave(t *testing.T) {
 	}
 }
 
-func TestTheOpeningBalanceAndCashCountFormsUseTheSameCalculator(t *testing.T) {
+func TestOKOnACashCountWhileAnOperatorWaitsIsEquals(t *testing.T) {
 	a, _ := countApp(t)
 	a.OpenCashCount("cash")
 	typeAmount(a.CashCount, "100+20×3")
@@ -206,6 +206,10 @@ func TestTheOpeningBalanceAndCashCountFormsUseTheSameCalculator(t *testing.T) {
 	if got := a.CashCount.Actual.Display(); got != "360" {
 		t.Errorf("盤點顯示 %q，要 360", got)
 	}
+}
+
+func TestANegativeOpeningBalanceIsTypedAsZeroMinusTheAmount(t *testing.T) {
+	a, _ := countApp(t)
 	a.OpenOpening("cash")
 	typeAmount(a.OpeningForm, "0−500=")
 	if got := a.OpeningForm.Amount.Display(); got != "-500" {
@@ -231,5 +235,29 @@ func TestAShortcutAmountKeepsAtMostThreeDecimals(t *testing.T) {
 	a.EntrySettingsRead(entrySettings(), nil)
 	if got := a.Entry.Amount.Display(); got != "1.235" {
 		t.Errorf("顯示 %q，要 1.235", got)
+	}
+}
+
+func TestBackspaceOnANegativeFractionDropsTheSignOfZero(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "0−0.5=")
+	a.Entry.Press(screen.KeyBack)
+	if got := a.Entry.Amount.Display(); got != "0." {
+		t.Errorf("⌫ 後顯示 %q，要 0.", got)
+	}
+}
+
+func TestAShortcutAmountThatRoundsToZeroLeavesTheLastAmountToFill(t *testing.T) {
+	s, _ := workerSync(t)
+	a := newApp(screen.Preferences{})
+	a.OpenShortcut("kuramai://new?amount=0.0004", s.Today())
+	st, err := s.ReadSettings(t.Context())
+	a.EntrySettingsRead(st, err)
+	a.Entry.ChooseCategory("food")
+	a.Entry.ChooseSubcategory("lunch")
+	readItems(t, a, s)
+	a.Entry.ChooseItem("牛肉麵")
+	if got := a.Entry.Amount.Display(); got != "160" {
+		t.Errorf("顯示 %q，要上次金額 160", got)
 	}
 }
