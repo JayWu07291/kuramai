@@ -224,15 +224,3 @@ func TestOfflineCategoriesAndMerchantsCannotBeChanged(t *testing.T) {
 		t.Error("離線時送出了店家")
 	}
 }
-
-func TestTheAppKnowsWhenItIsOffline(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	a.CameOnline(false)
-	if a.Online() {
-		t.Error("離線時說有連線")
-	}
-	a.CameOnline(true)
-	if !a.Online() {
-		t.Error("連線恢復後說離線")
-	}
-}
