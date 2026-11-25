@@ -12,14 +12,14 @@ Plain and clear: MyGO's built-in default theme, unchanged, light or dark followi
 
 ## Colors
 
-- Only theme colors: `Text`, `TextMuted` (secondary text), `Accent` (primary buttons, the selected tab), `Danger`, `Success`, `Border`, `Background`, `Surface`.
+- Only theme colors: `Text`, `TextMuted` (secondary text), `Accent` (primary buttons, the selected tab, the waiting calculator operator, a set chip value), `Danger`, `Success`, `Border`, `Background`, `Surface`.
 - Expense is `Danger`, income is `Success`. A sign or a word always goes with the color.
 - Errors are `Danger` text.
-- Exception: subcategory icons on the home screen and the categories page use the subcategory's own color (#286). Everywhere else, the entry page's subcategory chips included, icons take the text color.
+- Exception: subcategory icons on the home screen and the categories page use the subcategory's own color (#286). Everywhere else, the entry page's subcategory grid included, icons take the text color.
 
 ## Typography
 
-The theme's font. Sizes in use: 28 bold (page title, the month on the home screen, the amount box), 24 (tab icons), 20 bold (prompt heading, the entry page title), 17 (rows, totals, the second amount of an edited transaction and the version line), 13 (secondary lines: original-currency balance, section labels, day headers, why an entry was not saved, 估算, the Worker URL), 11 (tab labels).
+The theme's font. Sizes in use: 28 bold (page title, the month on the home screen, the amount box), 24 (tab icons, subcategory cell icons), 22 (calculator keys), 20 bold (prompt heading, two amount boxes), 17 (rows, totals, entry tabs, the second amount of an edited transaction and the version line), 13 (secondary lines: original-currency balance, section labels, day headers, why an entry was not saved, 估算, the Worker URL), 11 (tab labels).
 
 Amounts read "currency code, space, signed number": `TWD -14,500`, `JPY 49,000`, `USD 10.50` (`screen.FormatAmount`). Income and expense on the home screen also carry `+`: `TWD +48,000` (`screen.FormatSigned`). Transfers have no sign and the plain `Text` color.
 
@@ -44,19 +44,22 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Icon button (`iconButton`): a 44×44 `ui.Button` with only an icon and a `Label`.
 - Totals (`app/ios/home.go`, `totals`): 月支出, 月收入, 結餘, one line each; a hidden 結餘 reads `••••`, an unread month `—`.
 - Day header and transaction row (`homeDay`, `homeRow`): date and day total; title over a `TextMuted` detail on the left, amount over 估算 or the received amount on the right.
-- Amount box and keypad (`app/ios/entry_amount.go`, `amountFields`, `amountBox`, `keypad`): a 幣別 `ui.Select` when the currency can be chosen; the typed expression in 28 bold on `Surface` and its total; for an exchange or an e-payment abroad from a TWD bank account, a second box, and the box the keypad types into has a 2-wide `Accent` border; under them in 13 `TextMuted`, the conversion note, the exchange rate and an edited exchange's gain or loss. A 4-column grid of `ui.Button` at the bottom, hidden while a text input has the focus.
-- Entry bar (`app/ios/entry.go`, `entryBar`): 取消, the title and 儲存 on one line; the 種類 `ui.Segmented` under it. Both stay above the scrolling fields.
-- Text field and date field (`input`, `dateField`): a 13 `TextMuted` label over a built-in `TextInput`, or over 前一天 / 後一天, the date and a `DateInput`.
-- Delete button (`app/ios/entry.go`, `deleteField`): a full-width 44-high button in `Danger` text under the fields of an edited transaction.
+- Entry header (`app/ios/entry.go`, `entryHeader`, `kindTabs`): 返回 (an icon button), then the 支出, 收入 and 轉帳 tabs in the middle: 17, the chosen one `Accent` and bold over a 2-high `Accent` bar, the others `TextMuted`; a kind the transaction cannot change to is disabled. On the right: 刪除這筆交易 (an icon button) on an edited transaction, the spinner while the settings load, or nothing.
+- Subcategory grid (`subcategoryGrid`): the scrolling top of the entry page, 4 columns of `ui.Toggle` cells, each the subcategory's icon (24) over its name (13), every subcategory of the kind in the order the screen state gives, with no 主類別; the last cell is 新增子類別, disabled offline. A transfer shows the 轉出帳戶 and 轉入帳戶 chips there instead.
+- Entry panel (`entryPanel`): fixed under the grid on `Surface`, top to bottom: the amount row, the item chip row, the detail chip row, the date row and the calculator. The calculator is hidden while a text input has the focus or a Bottom Sheet is open.
+- Amount row (`app/ios/entry_amount.go`, `amountRow`, `amountBox`): the subcategory's icon (a transfer's icon on a transfer), the currency button (the code; disabled when the account fixes the currency; none on a transfer), the amount box and the 品項 input. The amount box is the number in 28 bold on `Background`, `TextMuted` while it is the last amount; for an exchange or an e-payment abroad from a TWD bank account, 2 boxes in 20 with their name and currency in 11, and the box the keypad types into has a 2-wide `Accent` border. Under the row, a problem in 13 `Danger`, and the conversion note, the exchange rate and an edited exchange's gain or loss in 13 `TextMuted`.
+- Chip rows (`itemChips`, `detailChips`, `chip`): one line that scrolls sideways. Items: every used item as a `ui.Toggle` (tapping the chosen one clears the item), then 更多. Details: 付款 (account, and the method when the account allows more than one), 店家, 標籤 and 備註, each a button with a `TextMuted` icon (17) and the value, in `Accent` when set.
+- Date row (`dateRow`): 前一天, the date in `TextMuted` and the `DateInput`, 後一天.
+- Calculator (`app/ios/calculator.go`, `calculator`): 5 columns of 44-high `ui.Button`s in 22: `7 8 9 ÷ AC`, `4 5 6 × ⌫`, `1 2 3 +`, `00 0 . −`; OK spans rows 3 and 4 as a `PrimaryButton` and reads 「=」 while an operator waits. Operators, AC and ⌫ are `Accent`; the waiting operator is lit (`Accent` background, `AccentText`). One component for every amount typed on the calculator; the opening balance and the cash count use it too (#293).
+- Bottom Sheet (`app/ios/sheet.go`, `bottomSheet`): our own, drawn in `ui.Overlay`, not the system sheet: a dimmed backdrop, then a panel on `Background` at the bottom with the title (17 bold) and 關閉, and its content scrolling under them. It keeps clear of the keyboard (`SafeArea`). A tap on the backdrop or Escape closes it.
+- Entry sheets (`app/ios/entry_dialogs.go`, `entrySheets`): 付款帳戶和方式 (or 存入帳戶) with the account and method chips; 店家 and 標籤 with a 新的… input and 新增 on top, a row of the used ones under it, and 更多 opening 全部店家 or 全部標籤; 備註 with its input; 更多品項 with every used item as a full-width button. A merchant or an item chosen closes its sheet; tags stay open for several.
+- Currency wheel (`currencyDialog`): a `ui.Modal` in the middle with 幣別, a 5-row wheel that snaps a row to the middle (`ScrollSnap`), each row 「代碼 名稱 符號」 (the middle one bold on `Surface`, the others `TextMuted`), then 取消 and 選這個幣別. Tapping a row scrolls it to the middle.
 - Delete question (`deleteDialog`): a `ui.Modal` with a 17 bold question, what it means in `TextMuted`, then 不刪除 and 刪除 (`Danger`).
 - Failed entry (`app/ios/home.go`, `failedEntry`): at the top of the home list, what was not saved and why in `Danger`, with 再送 1 次, 修改 and 不存 (再送 1 次 and 不再送 when the result is unknown; no 修改 for a delete, whose last button is 不刪除; only the last button for a conflict). Every tab shows a 17 `Danger` line above the tab bar. Saving itself shows no progress.
-- Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label; an add button (`addButton`, 「＋ 新增」) may end the row, disabled offline.
-- Subcategory chips (`subcategoryField`): chips with the subcategory's icon (20) before its name, every subcategory of the kind in the order the screen state gives, with no 主類別 chips.
-- Frequent items (`itemField`): a chip row under the 品項 input with every used item in the order the screen state gives, the item named after the subcategory like any other; no chip is chosen on a new entry, tapping the chosen chip clears the item, and the last chip is 更多.
-- More items (`app/ios/entry_dialogs.go`, `moreItemsDialog`): a `ui.Modal` with the frequent items as full-width buttons, then 關閉.
-- Name dialog (`nameDialog`): a `ui.Modal` with a 17 bold title, a 名稱 input, the error in `Danger`, then 不新增 and 新增; 新增子類別 adds the 主類別 chips.
+- Chips (`chips`): a wrapping row of `ui.Toggle`, one or several chosen, under a 13 `TextMuted` label.
+- Name dialog (`nameDialog`): a `ui.Modal` for 新增子類別, with a 17 bold title, a 名稱 input, the 主類別 chips, the error in `Danger`, then 不新增 and 新增.
 
-Icons: Remix Icon line SVGs (Apache-2.0), drawn with `ui.Icon`, which takes the text color. Tab and button icons are v4.6.0 in `app/ios/icons/remix/`. Category icons are v4.9.0, the PWA's version, in `app/ios/icons/category/`, one file per code of `rules.Icons` named by the code, mapped as in `web/src/icons.tsx`; a subcategory without an icon shows `ellipsis`.
+Icons: Remix Icon line SVGs (Apache-2.0), drawn with `ui.Icon`, which takes the text color. Tab and button icons are in `app/ios/icons/remix/`: v4.6.0, and v4.9.0 for those the entry page added in #321 (taken from `@remixicon/react`). Category icons are v4.9.0, the PWA's version, in `app/ios/icons/category/`, one file per code of `rules.Icons` named by the code, mapped as in `web/src/icons.tsx`; a subcategory without an icon shows `ellipsis`.
 
 ## Do's and Don'ts
 
