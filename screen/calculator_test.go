@@ -238,12 +238,16 @@ func TestAShortcutAmountKeepsAtMostThreeDecimals(t *testing.T) {
 	}
 }
 
-func TestBackspaceOnANegativeFractionDropsTheSignOfZero(t *testing.T) {
-	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "0−0.5=")
-	a.Entry.Press(screen.KeyBack)
-	if got := a.Entry.Amount.Display(); got != "0." {
-		t.Errorf("⌫ 後顯示 %q，要 0.", got)
+func TestBackspaceThatLeavesZeroGivesZero(t *testing.T) {
+	for name, keys := range map[string]string{"0.5": "0.5", "-0.5": "0−0.5="} {
+		t.Run(name, func(t *testing.T) {
+			a := newEntry(t, screen.Preferences{})
+			typeKeys(a.Entry, keys)
+			a.Entry.Press(screen.KeyBack)
+			if got := a.Entry.Amount.Display(); got != "0" {
+				t.Errorf("⌫ 後顯示 %q，要 0", got)
+			}
+		})
 	}
 }
 

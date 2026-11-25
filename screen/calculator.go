@@ -165,9 +165,6 @@ func (c *Calculator) back() {
 		text = text[:len(text)-size]
 	}
 	if strings.Trim(text, "-0.") == "" {
-		text = strings.TrimPrefix(text, "-")
-	}
-	if text == "" {
 		text = "0"
 	}
 	c.typeText(text)
