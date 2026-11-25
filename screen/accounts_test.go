@@ -32,8 +32,8 @@ func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 func TestHomeCurrencyAccountShowsOnlyItsBalance(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	for id, want := range map[string]screen.AccountRow{
-		"esun": {ID: "esun", Name: "玉山", Balance: "TWD -14,500", Opening: "還沒設定期初餘額"},
-		"cash": {ID: "cash", Name: "現金", IsCash: true, Balance: "TWD 0", Opening: "期初 TWD 1,000・2026-11-01"},
+		"esun": {ID: "esun", Name: "玉山", Icon: "landmark", Balance: "TWD -14,500", Opening: "還沒設定期初餘額"},
+		"cash": {ID: "cash", Name: "現金", Icon: "wallet", IsCash: true, Balance: "TWD 0", Opening: "期初 TWD 1,000・2026-11-01"},
 	} {
 		if got := account(t, a, id); got != want {
 			t.Errorf("帳戶 %+v，要 %+v", got, want)
@@ -74,5 +74,19 @@ func TestAccountsReadThatEndsAfterLogoutKeepsTheLoginScreen(t *testing.T) {
 	a.AccountsRead(syncer.Accounts{}, auth.ErrLoginRequired)
 	if a.Phase != screen.PhaseLogin {
 		t.Errorf("登出後階段 %v，要登入", a.Phase)
+	}
+}
+
+func TestAnAccountShowsItsIconOrTheDefaultOfItsKind(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.AccountsRead(syncer.Accounts{PaymentAccounts: []rules.PaymentAccount{
+		{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true},
+		{ID: "esun", Name: "玉山", Currency: "TWD"},
+		{ID: "trip", Name: "旅費", Currency: "TWD", Icon: "plane"},
+	}}, nil)
+	for id, want := range map[string]string{"cash": "wallet", "esun": "landmark", "trip": "plane"} {
+		if got := account(t, a, id).Icon; got != want {
+			t.Errorf("%s 的圖示 %q，要 %q", id, got, want)
+		}
 	}
 }

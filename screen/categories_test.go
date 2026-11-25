@@ -316,3 +316,24 @@ func TestAnArchivedSubcategoryInAnArchivedCategoryIsMarkedArchived(t *testing.T)
 		t.Error("封存的主類別底下，分不出哪些子類別封存了")
 	}
 }
+
+func TestManagingFromTheEntryOpensTheCategoriesOfItsKind(t *testing.T) {
+	for kind, want := range map[rules.Kind]rules.Kind{rules.KindExpense: rules.KindExpense, rules.KindIncome: rules.KindIncome, rules.KindTransfer: rules.KindExpense} {
+		a := newEntry(t, screen.Preferences{})
+		a.Entry.ChooseKind(kind)
+		a.OpenCategories()
+		if !a.CategoriesOpen || a.CategoriesKind != want || !a.Categories.NeedsRead() {
+			t.Errorf("%s 打開分類頁：打開 %v，分頁 %s，要讀取 %v", kind, a.CategoriesOpen, a.CategoriesKind, a.Categories.NeedsRead())
+		}
+	}
+}
+
+func TestClosingTheCategoriesGoesBackToTheEntry(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	a.OpenCategories()
+	a.OpenTagForm("")
+	a.CloseCategories()
+	if a.CategoriesOpen || a.Entry == nil || a.TagForm != nil {
+		t.Errorf("關閉後：分類頁 %v，記帳頁 %v，標籤表單 %v", a.CategoriesOpen, a.Entry != nil, a.TagForm != nil)
+	}
+}
