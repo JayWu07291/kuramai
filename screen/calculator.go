@@ -164,7 +164,10 @@ func (c *Calculator) back() {
 		_, size := utf8.DecodeLastRuneInString(text)
 		text = text[:len(text)-size]
 	}
-	if strings.Trim(text, "-0.") == "" {
+	if strings.Contains(text, ".") {
+		text = strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+	}
+	if text == "" || text == "-" || text == "-0" {
 		text = "0"
 	}
 	c.typeText(text)
