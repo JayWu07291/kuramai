@@ -2,17 +2,6 @@
   "ledgerVersion": 10,
   "items": [
     {
-      "item": "便當",
-      "last_date": null,
-      "count": 0,
-      "last_created_at": null,
-      "last_amount": null,
-      "last_currency": null,
-      "last_payment_account_id": null,
-      "last_payment_method": null,
-      "hidden": true
-    },
-    {
       "item": "午餐",
       "last_date": "2026-11-11",
       "count": 1,
@@ -20,8 +9,7 @@
       "last_amount": 180000,
       "last_currency": "TWD",
       "last_payment_account_id": "cash",
-      "last_payment_method": "cash",
-      "hidden": false
+      "last_payment_method": "cash"
     },
     {
       "item": "牛肉麵",
@@ -31,8 +19,7 @@
       "last_amount": 160000,
       "last_currency": "TWD",
       "last_payment_account_id": "esun",
-      "last_payment_method": "card",
-      "hidden": false
+      "last_payment_method": "card"
     }
   ],
   "last_payment": {

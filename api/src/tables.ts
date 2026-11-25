@@ -108,13 +108,6 @@ export const TAGS = table({
   readAll: "ORDER BY t.sort_order, t.id",
 });
 
-export const ITEM_PREFERENCES = table({
-  name: "item_preferences",
-  columns: { subcategory_id: nonEmpty, item: nonEmpty, hidden: boolean, updated_at: nonEmpty },
-  write: { mode: "upsert", key: ["subcategory_id", "item"] },
-  readAll: "ORDER BY t.subcategory_id, t.item",
-});
-
 export const MERCHANTS = table({
   name: "merchants",
   columns: {
@@ -189,7 +182,6 @@ export const TABLES = [
   CATEGORIES,
   SUBCATEGORIES,
   TAGS,
-  ITEM_PREFERENCES,
   MERCHANTS,
   TRANSACTIONS,
   POSTINGS,

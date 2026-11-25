@@ -20,11 +20,3 @@ CREATE TABLE tags (
   name TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
-
-CREATE TABLE item_preferences (
-  subcategory_id TEXT NOT NULL REFERENCES subcategories(id),
-  item TEXT NOT NULL,
-  hidden INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (subcategory_id, item)
-);

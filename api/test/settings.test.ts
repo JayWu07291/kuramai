@@ -43,7 +43,7 @@ describe("預設的主類別和子類別", () => {
   });
 });
 
-describe("POST /api/commit：帳戶、主類別、子類別、標籤、品項偏好", () => {
+describe("POST /api/commit：帳戶、主類別、子類別、標籤", () => {
   it("2 次送出修改同一個付款帳戶時，後送出的值留下", async () => {
     const [account] = settingsRequest.rows.payment_accounts;
     expect((await sendRows(7, { payment_accounts: [{ ...account, id: "esun", name: "玉山綜存" }] })).status).toBe(200);
@@ -85,8 +85,7 @@ describe("POST /api/commit：帳戶、主類別、子類別、標籤、品項偏
     ["子類別的主類別不存在（外鍵）", broken((r) => (r.subcategories[0].category_id = "no-such-category"))],
     ["子類別的 is_system 的型別不是布林", broken((r) => (r.subcategories[0].is_system = null))],
     ["標籤缺少 name", broken((r) => delete r.tags[0].name)],
-    ["品項偏好的子類別不存在（外鍵）", broken((r) => (r.item_preferences[0].subcategory_id = "no-such-subcategory"))],
-    ["同一個品項偏好送 2 次", broken((r) => r.item_preferences.push({ ...r.item_preferences[0], hidden: false }))],
+    ["送了已經拿掉的品項偏好", broken((r) => (r.item_preferences = [{ subcategory_id: "lunch", item: "便當", hidden: true, updated_at: "2026-11-12T09:00:00Z" }]))],
   ];
 
   it.each(malformed)("格式錯誤時回 400，D1 沒有寫入：%s", async (_, body) => {

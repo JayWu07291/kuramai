@@ -51,7 +51,6 @@ type Rows struct {
 	Categories      []CategoryRow       `json:"categories"`
 	Subcategories   []SubcategoryRow    `json:"subcategories"`
 	Tags            []TagRow            `json:"tags"`
-	ItemPreferences []ItemPreferenceRow `json:"item_preferences"`
 	Merchants       []MerchantRow       `json:"merchants"`
 }
 
@@ -92,7 +91,7 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 	commit := Commit{Targets: []Target{}, Rows: Rows{
 		Transactions: []TransactionRow{}, Postings: []PostingRow{}, AuditLog: []AuditRow{},
 		PaymentAccounts: []PaymentAccountRow{}, Categories: []CategoryRow{}, Subcategories: []SubcategoryRow{},
-		Tags: []TagRow{}, ItemPreferences: []ItemPreferenceRow{}, Merchants: []MerchantRow{},
+		Tags: []TagRow{}, Merchants: []MerchantRow{},
 	}}
 	stamp := in.Now.UTC().Format(time.RFC3339)
 	rates := in.Rates

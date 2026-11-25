@@ -4,5 +4,10 @@
     "breakfast": 1,
     "lunch": 3,
     "salary": 1
+  },
+  "last_created_at": {
+    "breakfast": "2026-11-07T04:00:00Z",
+    "lunch": "2026-11-11T12:30:00Z",
+    "salary": "2026-11-05T04:00:00Z"
   }
 }

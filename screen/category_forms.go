@@ -315,7 +315,6 @@ func (a *App) settingsChanged(c rules.Change, forEntry bool) {
 		switch c := c.(type) {
 		case rules.SaveSubcategory:
 			if sub := c.Subcategory; sub.Kind == e.Kind {
-				e.ChooseCategory(sub.CategoryID)
 				e.ChooseSubcategory(sub.ID)
 			}
 		case rules.SaveTag:

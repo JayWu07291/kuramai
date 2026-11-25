@@ -67,8 +67,7 @@ type App struct {
 	today     string
 	online    bool
 
-	itemPreferences map[string]rules.SaveItemPreference
-	persist         func(Preferences) error
+	persist func(Preferences) error
 }
 
 func New(loggedIn, online bool, today string, p Preferences) App {

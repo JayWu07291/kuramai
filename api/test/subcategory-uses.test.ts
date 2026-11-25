@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import commitRequest from "../../api-examples/commit-request.json";
 import subcategoryUses200 from "../../api-examples/subcategory-uses-200.json";
-import { api, errorCode, postJson } from "./helpers";
+import { api, postJson } from "./helpers";
 import { resetLedger } from "./ledger";
 
 beforeEach(() => resetLedger(commitRequest.ledgerVersion));
@@ -80,10 +80,10 @@ async function record(...uses: Use[]) {
   expect(res.status, await res.clone().text()).toBe(200);
 }
 
-type Uses = { ledgerVersion: number; counts: Record<string, number> };
+type Uses = { ledgerVersion: number; counts: Record<string, number>; last_created_at: Record<string, string> };
 
-const uses = async (since: string) => {
-  const res = await api(`/subcategory-uses?since=${since}`);
+const uses = async () => {
+  const res = await api("/subcategory-uses");
   expect(res.status).toBe(200);
   return (await res.json()) as Uses;
 };
@@ -97,34 +97,31 @@ describe("GET /api/subcategory-uses", () => {
       { subcategory: "breakfast", date: "2026-11-07" },
       { kind: "income", subcategory: "salary", date: "2026-11-05" },
     );
-    expect(await uses("2026-08-15")).toEqual(subcategoryUses200);
+    expect(await uses()).toEqual(subcategoryUses200);
   });
 
-  it("起算日當天的交易算，前一天的不算", async () => {
-    await record({ date: "2026-08-14" }, { date: "2026-08-15" }, { date: "2026-11-01" });
-    expect((await uses("2026-08-15")).counts).toEqual({ lunch: 2 });
+  it("使用次數算全部期間，100 天前的交易也算", async () => {
+    await record({ date: "2025-03-01" }, { date: "2026-08-04" }, { date: "2026-11-01" });
+    expect((await uses()).counts).toEqual({ lunch: 3 });
+  });
+
+  it("最後使用是建立時間最晚的交易", async () => {
+    await record({ date: "2026-11-01" }, { date: "2026-11-03" }, { subcategory: "dinner", date: "2026-11-02" });
+    expect((await uses()).last_created_at).toEqual({ lunch: "2026-11-03T04:00:00Z", dinner: "2026-11-02T04:00:00Z" });
   });
 
   it("刪除的交易不算", async () => {
     await record({ date: "2026-11-01" }, { date: "2026-11-02", deleted: true }, { subcategory: "dinner", date: "2026-11-02", deleted: true });
-    expect((await uses("2026-08-15")).counts).toEqual({ lunch: 1 });
+    expect((await uses()).counts).toEqual({ lunch: 1 });
   });
 
   it("轉帳不算", async () => {
     await record({ kind: "transfer", date: "2026-11-01" });
-    expect((await uses("2026-08-15")).counts).toEqual({});
+    expect((await uses()).counts).toEqual({});
   });
 
   it("支出和收入各算 1 次", async () => {
     await record({ date: "2026-11-01" }, { kind: "income", date: "2026-11-01" });
-    expect((await uses("2026-08-15")).counts).toEqual({ lunch: 1, salary: 1 });
-  });
-
-  it("起算日格式不對時回 400", async () => {
-    for (const query of ["", "since=2026-8-15", "since="]) {
-      const res = await api(`/subcategory-uses?${query}`);
-      expect(res.status, query).toBe(400);
-      expect(await errorCode(res)).toBe("VALIDATION_ERROR");
-    }
+    expect((await uses()).counts).toEqual({ lunch: 1, salary: 1 });
   });
 });
