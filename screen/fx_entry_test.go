@@ -51,11 +51,11 @@ func TestChangingTheCurrencyKeepsAnAmountWithDecimals(t *testing.T) {
 	}
 }
 
-func TestACurrencyChoiceShowsItsChineseName(t *testing.T) {
+func TestACurrencyChoiceShowsItsCodeChineseNameAndSymbol(t *testing.T) {
 	a := fxEntry(t)
 	a.Entry.ChooseAccount("esun")
 	got := names(a.Entry.Currencies())
-	for _, want := range []string{"TWD 新台幣", "JPY 日圓", "KRW 韓元"} {
+	for _, want := range []string{"TWD 新台幣 $", "JPY 日圓 ¥", "KRW 韓元 ₩", "GBP 英鎊 £"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("幣別沒有 %q：%q", want, got)
 		}
