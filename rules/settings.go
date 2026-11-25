@@ -43,18 +43,11 @@ type SaveTag struct {
 	Tag Tag
 }
 
-type SaveItemPreference struct {
-	SubcategoryID string
-	Item          string
-	Hidden        bool
-}
-
 func (SavePaymentAccount) change() {}
 func (SaveCategory) change()       {}
 func (DeleteCategory) change()     {}
 func (SaveSubcategory) change()    {}
 func (SaveTag) change()            {}
-func (SaveItemPreference) change() {}
 
 type PaymentAccountRow struct {
 	ID        string  `json:"id"`
@@ -93,13 +86,6 @@ type TagRow struct {
 	SortOrder int    `json:"sort_order"`
 }
 
-type ItemPreferenceRow struct {
-	SubcategoryID string `json:"subcategory_id"`
-	Item          string `json:"item"`
-	Hidden        bool   `json:"hidden"`
-	UpdatedAt     string `json:"updated_at"`
-}
-
 type settings struct {
 	commit    *Commit
 	set       *Settings
@@ -129,8 +115,6 @@ func (s *settings) apply(c Change) error {
 		return s.saveSubcategory(c.Subcategory)
 	case SaveTag:
 		return s.saveTag(c.Tag)
-	case SaveItemPreference:
-		return s.saveItemPreference(c)
 	case SaveMerchant:
 		return s.saveMerchant(c.Merchant)
 	}
@@ -259,25 +243,6 @@ func (s *settings) saveTag(t Tag) error {
 	}
 	s.set.Tags = upsert(s.set.Tags, t, func(x Tag) string { return x.ID })
 	s.commit.Rows.Tags = append(s.commit.Rows.Tags, TagRow(t))
-	return nil
-}
-
-func (s *settings) saveItemPreference(p SaveItemPreference) error {
-	var err error
-	if p.Item, err = nameOf(p.Item, "品項", 0); err != nil {
-		return err
-	}
-	if err := s.once("item_preferences", p.SubcategoryID+"\x00"+p.Item); err != nil {
-		return err
-	}
-	if _, ok := find(s.set.Subcategories, func(x Subcategory) bool {
-		return x.ID == p.SubcategoryID && !(usable{Settings: *s.set}).subcategoryArchived(x)
-	}); !ok {
-		return inputError(CodeInvalidSubcategory, "必須選擇一個子類別")
-	}
-	s.commit.Rows.ItemPreferences = append(s.commit.Rows.ItemPreferences, ItemPreferenceRow{
-		SubcategoryID: p.SubcategoryID, Item: p.Item, Hidden: p.Hidden, UpdatedAt: s.at,
-	})
 	return nil
 }
 

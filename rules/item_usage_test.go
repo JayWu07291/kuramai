@@ -11,8 +11,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-const usageToday = "2026-11-12"
-
 var lunchSub = rules.Subcategory{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐"}
 
 var salarySub = rules.Subcategory{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資"}
@@ -47,13 +45,12 @@ type use struct {
 	method    rules.PaymentMethod
 	amount    int64
 	currency  string
-	hidden    bool
 }
 
 func usageOf(uses ...use) rules.ItemUsage {
 	var u rules.ItemUsage
 	for _, x := range uses {
-		i := rules.ItemUse{Item: x.item, Count: x.count, Hidden: x.hidden}
+		i := rules.ItemUse{Item: x.item, Count: x.count}
 		if x.date != "" {
 			currency := x.currency
 			if currency == "" {
@@ -109,69 +106,45 @@ func assertNames(t *testing.T, got []rules.ItemChoice, want ...string) {
 	}
 }
 
-func TestUsageSinceIsTheFirstOf90DaysEndingToday(t *testing.T) {
-	for today, want := range map[string]string{"2026-11-12": "2026-08-15", "2026-03-01": "2025-12-02", "2024-03-01": "2023-12-03"} {
-		if got := rules.UsageSince(today); got != want {
-			t.Errorf("UsageSince(%s) = %s，要 %s", today, got, want)
-		}
-	}
+func TestItemsUsedLongAgoAreListed(t *testing.T) {
+	u := usageOf(use{item: "100 天前", date: "2026-08-04", count: 1})
+	got := rules.ItemChoicesOf(u, lunchSub, usageAccounts)
+	assertNames(t, got.Items, "100 天前")
 }
 
-func TestFrequentItemsIncludeDay90AndExcludeDay91(t *testing.T) {
-	u := usageOf(use{item: "第 90 天", date: "2026-08-15", count: 1}, use{item: "第 91 天", date: "2026-08-14", count: 0})
-	got := rules.ItemChoicesOf(u, usageToday, lunchSub, usageAccounts)
-	assertNames(t, got.Frequent, "第 90 天")
-}
-
-func TestFrequentItemsAreAtMost5(t *testing.T) {
+func TestItemsHaveNoLimit(t *testing.T) {
 	var uses []use
 	for i, name := range []string{"一", "二", "三", "四", "五", "六"} {
 		uses = append(uses, use{item: name, date: "2026-11-10", count: 10 - i})
 	}
-	got := rules.ItemChoicesOf(usageOf(uses...), usageToday, lunchSub, usageAccounts)
-	assertNames(t, got.Frequent, "一", "二", "三", "四", "五")
+	got := rules.ItemChoicesOf(usageOf(uses...), lunchSub, usageAccounts)
+	assertNames(t, got.Items, "一", "二", "三", "四", "五", "六")
 }
 
-func TestFrequentItemsWithMoreUsesComeFirst(t *testing.T) {
-	u := usageOf(use{item: "便當", date: "2026-11-10", count: 1}, use{item: "牛肉麵", date: "2026-11-01", count: 3})
-	got := rules.ItemChoicesOf(u, usageToday, lunchSub, usageAccounts)
-	assertNames(t, got.Frequent, "牛肉麵", "便當")
+func TestItemsWithMoreUsesComeFirst(t *testing.T) {
+	u := usageOf(use{item: "便當", date: "2026-11-10", count: 1}, use{item: "牛肉麵", date: "2025-01-01", count: 3})
+	got := rules.ItemChoicesOf(u, lunchSub, usageAccounts)
+	assertNames(t, got.Items, "牛肉麵", "便當")
 }
 
-func TestFrequentItemsWithEqualUsesPutTheLaterCreatedFirst(t *testing.T) {
+func TestItemsWithEqualUsesPutTheLaterCreatedFirst(t *testing.T) {
 	u := usageOf(
 		use{item: "便當", date: "2026-11-10", count: 2, createdAt: "2026-11-10T04:00:00Z"},
 		use{item: "牛肉麵", date: "2026-11-01", count: 2, createdAt: "2026-11-11T04:00:00Z"},
 	)
-	got := rules.ItemChoicesOf(u, usageToday, lunchSub, usageAccounts)
-	assertNames(t, got.Frequent, "牛肉麵", "便當")
+	got := rules.ItemChoicesOf(u, lunchSub, usageAccounts)
+	assertNames(t, got.Items, "牛肉麵", "便當")
 }
 
-func TestHiddenItemsAndTheSubcategoryNameAreNotFrequent(t *testing.T) {
-	u := usageOf(
-		use{item: "便當", date: "2026-11-10", count: 5, hidden: true},
-		use{item: "午餐", date: "2026-11-10", count: 4},
-		use{item: "牛肉麵", date: "2026-11-10", count: 1},
-	)
-	got := rules.ItemChoicesOf(u, usageToday, lunchSub, usageAccounts)
-	assertNames(t, got.Frequent, "牛肉麵")
-}
-
-func TestMoreListsEveryItemInFrequentOrderWithUnusedLast(t *testing.T) {
-	u := usageOf(
-		use{item: "沙拉"},
-		use{item: "便當", date: "2026-11-10", count: 5, hidden: true},
-		use{item: "舊品項", date: "2026-01-10", count: 0},
-		use{item: "午餐", date: "2026-11-10", count: 4},
-		use{item: "牛肉麵", date: "2026-11-10", count: 1},
-	)
-	got := rules.ItemChoicesOf(u, usageToday, lunchSub, usageAccounts)
-	assertNames(t, got.More, "便當", "午餐", "牛肉麵", "舊品項", "沙拉")
+func TestTheItemNamedAfterTheSubcategoryIsListed(t *testing.T) {
+	u := usageOf(use{item: "午餐", date: "2026-11-10", count: 4}, use{item: "牛肉麵", date: "2026-11-10", count: 1})
+	got := rules.ItemChoicesOf(u, lunchSub, usageAccounts)
+	assertNames(t, got.Items, "午餐", "牛肉麵")
 }
 
 func TestItemChoiceCarriesTheLastAmountAndPayment(t *testing.T) {
 	u := usageOf(use{item: "拉麵", date: "2026-11-10", count: 1, account: "esun", method: rules.MethodEPay, amount: 1200, currency: "JPY"})
-	got := choiceOf(t, rules.ItemChoicesOf(u, usageToday, lunchSub, usageAccounts).Frequent, "拉麵")
+	got := choiceOf(t, rules.ItemChoicesOf(u, lunchSub, usageAccounts).Items, "拉麵")
 	want := rules.ItemChoice{Item: "拉麵", Used: true, Amount: 1200, Currency: "JPY", PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}
 	if got != want {
 		t.Errorf("got %+v，要 %+v", got, want)
@@ -184,7 +157,7 @@ func TestArchivedLastAccountFallsBackToTheGlobalLastOfTheSameKind(t *testing.T) 
 		Expense: &rules.LastPayment{PaymentAccountID: "taishin", PaymentMethod: rules.MethodTransfer},
 		Income:  &rules.LastPayment{PaymentAccountID: "cash"},
 	}
-	got := choiceOf(t, rules.ItemChoicesOf(u, usageToday, lunchSub, archived(usageAccounts, "esun")).Frequent, "便當")
+	got := choiceOf(t, rules.ItemChoicesOf(u, lunchSub, archived(usageAccounts, "esun")).Items, "便當")
 	if got.PaymentAccountID != "taishin" || got.PaymentMethod != rules.MethodTransfer {
 		t.Errorf("付款 = %s %s，要 taishin transfer", got.PaymentAccountID, got.PaymentMethod)
 	}
@@ -197,8 +170,8 @@ func TestIncomeFallsBackToTheGlobalLastIncomeWithoutMethod(t *testing.T) {
 		Expense: &rules.LastPayment{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash},
 		Income:  &rules.LastPayment{PaymentAccountID: "taishin"},
 	}
-	got := rules.ItemChoicesOf(u, usageToday, salarySub, archived(usageAccounts, "esun"))
-	c := choiceOf(t, got.Frequent, "十一月薪資")
+	got := rules.ItemChoicesOf(u, salarySub, archived(usageAccounts, "esun"))
+	c := choiceOf(t, got.Items, "十一月薪資")
 	if c.PaymentAccountID != "taishin" || c.PaymentMethod != "" {
 		t.Errorf("付款 = %s %q，要 taishin 沒有付款方式", c.PaymentAccountID, c.PaymentMethod)
 	}
@@ -207,8 +180,8 @@ func TestIncomeFallsBackToTheGlobalLastIncomeWithoutMethod(t *testing.T) {
 func TestArchivedGlobalAccountFallsBackToTheFirstUnarchivedAccount(t *testing.T) {
 	u := usageOf(use{item: "便當", date: "2026-11-10", count: 1, account: "esun", method: rules.MethodCard})
 	u.LastPayment.Expense = &rules.LastPayment{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}
-	got := rules.ItemChoicesOf(u, usageToday, lunchSub, archived(usageAccounts, "esun", "cash"))
-	c := choiceOf(t, got.Frequent, "便當")
+	got := rules.ItemChoicesOf(u, lunchSub, archived(usageAccounts, "esun", "cash"))
+	c := choiceOf(t, got.Items, "便當")
 	if c.PaymentAccountID != "taishin" || c.PaymentMethod != rules.MethodCard {
 		t.Errorf("付款 = %s %s，要 taishin card", c.PaymentAccountID, c.PaymentMethod)
 	}
@@ -223,10 +196,10 @@ func TestDefaultPaymentIsTheGlobalLastOfTheSubcategoryKind(t *testing.T) {
 		Expense: &rules.LastPayment{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay},
 		Income:  &rules.LastPayment{PaymentAccountID: "taishin"},
 	}
-	if got := rules.ItemChoicesOf(u, usageToday, lunchSub, usageAccounts).Default; got != *u.LastPayment.Expense {
+	if got := rules.ItemChoicesOf(u, lunchSub, usageAccounts).Default; got != *u.LastPayment.Expense {
 		t.Errorf("支出的預設付款 = %+v", got)
 	}
-	if got := rules.ItemChoicesOf(u, usageToday, salarySub, usageAccounts).Default; got != *u.LastPayment.Income {
+	if got := rules.ItemChoicesOf(u, salarySub, usageAccounts).Default; got != *u.LastPayment.Income {
 		t.Errorf("收入的預設付款 = %+v", got)
 	}
 }

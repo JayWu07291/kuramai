@@ -14,7 +14,6 @@ func settingsExample() request {
 		rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Icon: "heart", Color: "#c2703d", SortOrder: 10}},
 		rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "pet-food", CategoryID: "pet", Name: "飼料", Icon: "cookie", Color: "#c2703d", SortOrder: 1}},
 		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行", SortOrder: 1}},
-		rules.SaveItemPreference{SubcategoryID: "lunch", Item: "便當", Hidden: true},
 		rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐"}},
 	)
 }
@@ -69,7 +68,6 @@ func TestNamesCannotBeEmpty(t *testing.T) {
 		"主類別":  rules.SaveCategory{Category: rules.Category{ID: "new", Kind: rules.KindExpense, Name: ""}},
 		"子類別":  rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "new", CategoryID: "food", Name: " "}},
 		"標籤":   rules.SaveTag{Tag: rules.Tag{ID: "new", Name: "\t"}},
-		"品項偏好": rules.SaveItemPreference{SubcategoryID: "lunch", Item: " "},
 		"店家":   rules.SaveMerchant{Merchant: rules.Merchant{ID: "new", Name: " "}},
 	}
 	for name, c := range cases {
@@ -88,15 +86,6 @@ func TestNamesAreTrimmed(t *testing.T) {
 	if got := commit.Rows.Tags[0].Name; got != "旅行" {
 		t.Errorf("標籤名稱是 %q，要去掉前後空白的 \"旅行\"", got)
 	}
-}
-
-func TestItemPreferenceNeedsAnUnarchivedSubcategory(t *testing.T) {
-	in := categoryInput(rules.SaveItemPreference{SubcategoryID: "lunch", Item: "便當", Hidden: true})
-	archived := subLunch
-	archived.Archived = true
-	in.s.Subcategories = []rules.Subcategory{archived}
-	_, err := assembleRequest(t, in)
-	assertInputError(t, err, rules.CodeInvalidSubcategory, "必須選擇一個子類別")
 }
 
 func TestSameRowCannotBeSavedTwiceInOneCommit(t *testing.T) {
@@ -173,13 +162,4 @@ func TestColorMustBeHexAndIsStoredInLowercase(t *testing.T) {
 	if got := *commit.Rows.Categories[0].Color; got != "#c2703d" {
 		t.Errorf("顏色存成 %q，要小寫的 #c2703d", got)
 	}
-}
-
-func TestItemPreferenceCannotUseSubcategoryOfArchivedCategory(t *testing.T) {
-	in := categoryInput(rules.SaveItemPreference{SubcategoryID: "lunch", Item: "便當", Hidden: true})
-	archivedFood := catFood
-	archivedFood.Archived = true
-	in.s.Categories = []rules.Category{archivedFood}
-	_, err := assembleRequest(t, in)
-	assertInputError(t, err, rules.CodeInvalidSubcategory, "必須選擇一個子類別")
 }

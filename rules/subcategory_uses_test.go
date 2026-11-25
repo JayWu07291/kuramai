@@ -30,10 +30,16 @@ var useSubcategories = []rules.Subcategory{
 }
 
 func countsOf(pairs ...any) rules.SubcategoryUses {
-	u := rules.SubcategoryUses{Counts: map[string]int{}}
+	u := rules.SubcategoryUses{Counts: map[string]int{}, LastCreatedAt: map[string]string{}}
 	for i := 0; i < len(pairs); i += 2 {
 		u.Counts[pairs[i].(string)] = pairs[i+1].(int)
+		u.LastCreatedAt[pairs[i].(string)] = "2026-11-01T04:00:00Z"
 	}
+	return u
+}
+
+func usedAt(u rules.SubcategoryUses, id, createdAt string) rules.SubcategoryUses {
+	u.LastCreatedAt[id] = createdAt
 	return u
 }
 
@@ -52,14 +58,22 @@ func assertOrder(t *testing.T, got []rules.Subcategory, want ...string) {
 	}
 }
 
-func TestSubcategoriesWithMoreUsesComeFirstWithinTheirCategory(t *testing.T) {
+func TestSubcategoriesWithMoreUsesComeFirstAcrossCategories(t *testing.T) {
 	got := rules.SubcategoriesByUse(rules.KindExpense, useCategories, useSubcategories, countsOf("dinner", 5, "lunch", 2, "breakfast", 1, "taxi", 3, "bus", 1))
-	assertOrder(t, got, "dinner", "lunch", "breakfast", "taxi", "bus", "misc")
+	assertOrder(t, got, "dinner", "taxi", "lunch", "breakfast", "bus", "misc")
 }
 
-func TestSubcategoriesWithEqualUsesKeepTheSettingsOrder(t *testing.T) {
-	got := rules.SubcategoriesByUse(rules.KindExpense, useCategories, useSubcategories, countsOf("dinner", 2, "breakfast", 2, "lunch", 2))
-	assertOrder(t, got, "breakfast", "lunch", "dinner", "bus", "taxi", "misc")
+func TestSubcategoriesWithEqualUsesPutTheLaterUsedFirst(t *testing.T) {
+	u := countsOf("dinner", 2, "breakfast", 2, "taxi", 2)
+	u = usedAt(u, "taxi", "2026-11-10T04:00:00Z")
+	u = usedAt(u, "breakfast", "2026-11-09T04:00:00Z")
+	got := rules.SubcategoriesByUse(rules.KindExpense, useCategories, useSubcategories, u)
+	assertOrder(t, got, "taxi", "breakfast", "dinner", "lunch", "bus", "misc")
+}
+
+func TestSubcategoriesWithEqualUsesAndLastUseKeepTheSettingsOrder(t *testing.T) {
+	got := rules.SubcategoriesByUse(rules.KindExpense, useCategories, useSubcategories, countsOf("taxi", 2, "breakfast", 2, "lunch", 2))
+	assertOrder(t, got, "breakfast", "lunch", "taxi", "dinner", "bus", "misc")
 }
 
 func TestUnusedSubcategoriesComeLast(t *testing.T) {
@@ -87,10 +101,11 @@ func TestTheMostUsedSubcategoryIsTheDefault(t *testing.T) {
 	}
 }
 
-func TestTheDefaultAmongEqualUsesIsTheFirstInTheSettingsOrder(t *testing.T) {
-	got, _ := rules.MostUsedSubcategory(rules.KindExpense, useCategories, useSubcategories, countsOf("taxi", 3, "dinner", 3))
-	if got.ID != "dinner" {
-		t.Errorf("預設 = %s，要 dinner", got.ID)
+func TestTheDefaultAmongEqualUsesIsTheLaterUsed(t *testing.T) {
+	u := usedAt(countsOf("dinner", 3, "taxi", 3), "taxi", "2026-11-10T04:00:00Z")
+	got, _ := rules.MostUsedSubcategory(rules.KindExpense, useCategories, useSubcategories, u)
+	if got.ID != "taxi" {
+		t.Errorf("預設 = %s，要 taxi", got.ID)
 	}
 }
 
