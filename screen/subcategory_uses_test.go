@@ -9,8 +9,8 @@ import (
 	"github.com/JayWu07291/kuramai/syncer"
 )
 
-func usesOf(pairs ...any) rules.SubcategoryUses {
-	u := rules.SubcategoryUses{Counts: map[string]int{}, LastCreatedAt: map[string]string{}}
+func usesOf(pairs ...any) rules.Uses {
+	u := rules.Uses{Counts: map[string]int{}, LastCreatedAt: map[string]string{}}
 	for i := 0; i < len(pairs); i += 2 {
 		u.Counts[pairs[i].(string)] = pairs[i+1].(int)
 		u.LastCreatedAt[pairs[i].(string)] = "2026-11-01T04:00:00Z"
@@ -18,7 +18,7 @@ func usesOf(pairs ...any) rules.SubcategoryUses {
 	return u
 }
 
-func entryWithUses(t *testing.T, cached *rules.SubcategoryUses) (*screen.App, *syncer.Sync) {
+func entryWithUses(t *testing.T, cached *rules.Uses) (*screen.App, *syncer.Sync) {
 	t.Helper()
 	s, _ := workerSync(t)
 	a := newApp(screen.Preferences{})
@@ -26,14 +26,14 @@ func entryWithUses(t *testing.T, cached *rules.SubcategoryUses) (*screen.App, *s
 	if cached != nil {
 		a.EntrySubcategoryUsesCached(*cached, true)
 	} else {
-		a.EntrySubcategoryUsesCached(rules.SubcategoryUses{}, false)
+		a.EntrySubcategoryUsesCached(rules.Uses{}, false)
 	}
 	st, err := s.ReadSettings(t.Context())
 	a.EntrySettingsRead(st, err)
 	return a, s
 }
 
-func readNewUses(t *testing.T, a *screen.App, u rules.SubcategoryUses) {
+func readNewUses(t *testing.T, a *screen.App, u rules.Uses) {
 	t.Helper()
 	a.EntrySubcategoryUsesRead(u, nil)
 }

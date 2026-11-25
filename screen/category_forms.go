@@ -70,9 +70,8 @@ type NameForm struct {
 	Name   string
 	Change FormChange
 
-	id        string
-	sortOrder int
-	forEntry  bool
+	id       string
+	forEntry bool
 }
 
 func (f *NameForm) Editing() bool { return f.id != "" }
@@ -210,7 +209,7 @@ func (a *App) OpenTagForm(id string) {
 	}
 	tags := a.settings().Tags
 	if i := slices.IndexFunc(tags, func(t rules.Tag) bool { return t.ID == id }); i >= 0 {
-		a.TagForm = &NameForm{Name: tags[i].Name, id: id, sortOrder: tags[i].SortOrder}
+		a.TagForm = &NameForm{Name: tags[i].Name, id: id}
 	}
 }
 
@@ -225,19 +224,11 @@ func (a *App) TagSave() (syncer.Submission, bool) {
 	if f == nil {
 		return syncer.Submission{}, false
 	}
-	t := rules.Tag{ID: f.id, Name: f.Name, SortOrder: f.sortOrder}
+	t := rules.Tag{ID: f.id, Name: f.Name}
 	if !f.Editing() {
-		t.ID, t.SortOrder = syncer.NewID(), a.lastTagOrder()+1
+		t.ID = syncer.NewID()
 	}
 	return a.sendSettingsChange(&f.Change, rules.SaveTag{Tag: t}, f.forEntry)
-}
-
-func (a *App) lastTagOrder() int {
-	last := -1
-	for _, t := range a.settings().Tags {
-		last = max(last, t.SortOrder)
-	}
-	return last
 }
 
 func (a *App) OpenMerchantForm(id string) {

@@ -74,9 +74,8 @@ func (d *Defaults) add(table string, v []string) error {
 		if len(v) != 3 {
 			return fmt.Errorf("標籤要 3 個值，收到 %d 個", len(v))
 		}
-		order, err := strconv.Atoi(v[2])
-		d.Tags = append(d.Tags, rules.Tag{ID: v[0], Name: v[1], SortOrder: order})
-		return err
+		d.Tags = append(d.Tags, rules.Tag{ID: v[0], Name: v[1]})
+		return nil
 	}
 	return fmt.Errorf("不認得的資料表 %q", table)
 }

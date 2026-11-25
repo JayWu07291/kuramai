@@ -45,7 +45,7 @@ type Entry struct {
 	filledIn      string
 	global        map[rules.Kind]LastUse
 
-	uses              rules.SubcategoryUses
+	uses              rules.Uses
 	usesShown         bool
 	subcategoryChosen bool
 

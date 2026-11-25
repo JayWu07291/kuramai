@@ -119,7 +119,7 @@ func (a *app) readEntry() {
 
 func (a *app) readSubcategoryUses() {
 	a.state.EntrySubcategoryUsesCached(a.sync.CachedSubcategoryUses())
-	var u rules.SubcategoryUses
+	var u rules.Uses
 	a.background(func(ctx context.Context) (err error) {
 		u, err = a.sync.ReadSubcategoryUses(ctx)
 		return err

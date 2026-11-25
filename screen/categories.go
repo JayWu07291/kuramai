@@ -44,8 +44,6 @@ func ordered(s rules.Settings) rules.Settings {
 	slices.SortStableFunc(s.Subcategories, func(a, b rules.Subcategory) int {
 		return cmp.Or(compareBool(a.IsSystem, b.IsSystem), cmp.Compare(a.SortOrder, b.SortOrder))
 	})
-	s.Tags = slices.Clone(s.Tags)
-	slices.SortStableFunc(s.Tags, func(a, b rules.Tag) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
 	return s
 }
 
