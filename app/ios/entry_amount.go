@@ -21,14 +21,20 @@ func (a *app) amountRow(c *ui.Context, e *screen.Entry) {
 			if e.Kind != rules.KindTransfer {
 				a.currencyButton(c.Key("currency"), e)
 			}
-			amountBox(c.Key("first"), "金額", e.Amount, second && !e.SecondActive, second, func() { e.ChooseSecond(false); e.Keypad = true })
+			first := amountBox(c.Key("first"), "金額", e.Amount, second && !e.SecondActive, second, func() { e.ChooseSecond(false); e.Keypad = true })
+			if a.itemDone {
+				first.Focus()
+				a.itemDone = false
+			}
 			if second {
 				amountBox(c.Key("second"), e.SecondLabel(), e.Second, e.SecondActive, true, func() { e.ChooseSecond(true); e.Keypad = true })
 			}
 			item := e.Item
-			if ui.TextInput(c.Key("item"), &item).Label("品項").Placeholder(cmp.Or(e.SubcategoryName(), "品項")).Width(104).Shrink(0).Height(44).
-				ReturnKey(ui.ReturnDone).Focused() {
-				e.Keypad = false
+			input := ui.TextInput(c.Key("item"), &item).Label("品項").Placeholder(cmp.Or(e.SubcategoryName(), "品項")).Width(104).Shrink(0).Height(44).
+				ReturnKey(ui.ReturnDone)
+			a.itemDone = input.Submitted()
+			if focused := input.Focused(); focused != a.typingItem {
+				e.Keypad, a.typingItem = !focused, focused
 			}
 			e.TypeItem(item)
 		})
@@ -52,7 +58,7 @@ func (a *app) currencyButton(c *ui.Context, e *screen.Entry) {
 	}
 }
 
-func amountBox(c *ui.Context, name string, box screen.Calculator, active, small bool, choose func()) {
+func amountBox(c *ui.Context, name string, box screen.Calculator, active, small bool, choose func()) ui.Element {
 	t := c.Theme()
 	color := t.Text
 	if box.Dim() {
@@ -66,7 +72,7 @@ func amountBox(c *ui.Context, name string, box screen.Calculator, active, small 
 	if active {
 		row = row.Border(2, t.Accent)
 	}
-	row.Label(name).Focusable().OnClick(choose).Children(func() {
+	return row.Label(name).Focusable().OnClick(choose).Children(func() {
 		ui.Text(c, box.Display()).FontSize(size).Bold().TextColor(color).SingleLine()
 		if small {
 			ui.Text(c, name+" "+box.Currency).FontSize(11).TextColor(t.TextMuted).SingleLine()

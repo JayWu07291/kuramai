@@ -63,8 +63,7 @@ func (a *app) entrySheets(c *ui.Context, e *screen.Entry) {
 }
 
 func paymentSheet(c *ui.Context, e *screen.Entry) {
-	from := map[rules.Kind]string{rules.KindExpense: "付款帳戶", rules.KindIncome: "存入帳戶"}[e.Kind]
-	chips(c.Key("account"), from, e.Accounts(), func(id string) bool { return id == e.AccountID }, e.ChooseAccount, nil)
+	chips(c.Key("account"), accountTitle(e.Kind), e.Accounts(), func(id string) bool { return id == e.AccountID }, e.ChooseAccount, nil)
 	if methods := e.Methods(); len(methods) > 0 {
 		var choices []screen.Choice
 		for _, m := range methods {

@@ -31,7 +31,6 @@ func lunchItems(t *testing.T) (*app, *ui.Tester) {
 		{Item: "鍋貼", Count: 1, LastDate: &date},
 	}}, nil)
 	tt.Frame()
-
 	return a, tt
 }
 

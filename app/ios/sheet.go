@@ -9,8 +9,8 @@ func bottomSheet(c *ui.Context, title string, close func(), body func()) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Justify(ui.End).Background(ui.RGBA(0, 0, 0, 0.3)).Modal()
 		back.Children(func() {
-			panel := ui.Column(c).FillWidth().MaxHeight(h-top-t.Space(10)).Gap(t.Space(3)).
-				Padding(t.Space(3), t.Space(4), t.Space(4)+bottom).Radius(t.Radius).Background(t.Background).
+			panel := ui.Column(c).FillWidth().MaxHeight(h-top-bottom-t.Space(10)).Margin(0, 0, bottom, 0).Gap(t.Space(3)).
+				Padding(t.Space(3), t.Space(4), t.Space(4)).Radius(t.Radius).Background(t.Background).
 				Role(ui.RoleDialog).Label(title)
 			panel.Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
