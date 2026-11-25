@@ -135,7 +135,7 @@ func countHome(t *testing.T) *screen.App {
 
 func TestARecordedCashCountOpensForEditing(t *testing.T) {
 	a := countHome(t)
-	if f := a.CashCount; !f.Editing() || f.Actual.Expr != "900" || f.Date != "2026-11-11" || f.AccountID != "cash" {
+	if f := a.CashCount; !f.Editing() || f.Actual.Display() != "900" || f.Date != "2026-11-11" || f.AccountID != "cash" {
 		t.Fatalf("表單 %+v，要修改 2026-11-11 的 900", f)
 	}
 	typeAmount(a.CashCount, "950")
@@ -192,7 +192,7 @@ func TestAFailedTrialIsNotWantedAgain(t *testing.T) {
 func TestANegativeTWDCashCountIsTriedAndSaved(t *testing.T) {
 	a, s := countApp(t)
 	a.OpenCashCount("cash")
-	typeAmount(a.CashCount, "100−300")
+	typeAmount(a.CashCount, "100−300=")
 	tryCount(t, a, s)
 	if f := a.CashCount; f.Difference() != "TWD 1,100" {
 		t.Errorf("差額 %q，要 TWD 1,100", f.Difference())
@@ -207,7 +207,7 @@ func TestANegativeTWDCashCountIsTriedAndSaved(t *testing.T) {
 }
 
 func TestANegativeForeignCashCountShowsWhyItIsRejected(t *testing.T) {
-	f := triedForeignCount(t, "100−300")
+	f := triedForeignCount(t, "100−300=")
 	if got := f.TrialError(); got != "外幣現金盤點的實際金額不能是負數，因為換匯成本沒有負數的算法" {
 		t.Errorf("說明 %q", got)
 	}

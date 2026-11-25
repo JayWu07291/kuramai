@@ -12,7 +12,7 @@ import (
 
 type Entry struct {
 	Kind          rules.Kind
-	Amount        rules.AmountInput
+	Amount        Calculator
 	Keypad        bool
 	CategoryID    string
 	SubcategoryID string
@@ -24,7 +24,7 @@ type Entry struct {
 	Date          string
 	TagIDs        []string
 
-	Second       rules.AmountInput
+	Second       Calculator
 	SecondActive bool
 
 	Error string
@@ -55,7 +55,7 @@ type Entry struct {
 type Choice struct{ ID, Name string }
 
 func newEntry(today string, last Preferences) *Entry {
-	return &Entry{Kind: rules.KindExpense, Keypad: true, Date: today, today: today, last: last, Amount: rules.AmountInput{Currency: rules.HomeCurrency}, currency: rules.HomeCurrency}
+	return &Entry{Kind: rules.KindExpense, Keypad: true, Date: today, today: today, last: last, Amount: Calculator{Currency: rules.HomeCurrency}, currency: rules.HomeCurrency}
 }
 
 func (e *Entry) use(s rules.Settings) {
@@ -133,9 +133,9 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	e.fitCategory()
 }
 
-func (e *Entry) Press(key rules.CalcKey) { pressAmount(e.activeBox(), key) }
+func (e *Entry) Press(key CalcKey) { e.activeBox().Press(key) }
 
-func (e *Entry) activeBox() *rules.AmountInput {
+func (e *Entry) activeBox() *Calculator {
 	if e.SecondActive && e.HasSecond() {
 		return &e.Second
 	}
@@ -313,17 +313,6 @@ func (e *Entry) Tags() []Choice {
 	return out
 }
 
-func (e *Entry) Total() (text, problem string) {
-	settled := e.Amount.Settle()
-	if rules.HasOperator(e.Amount.Expr) && settled.HasAmount && settled.Problem == "" {
-		text = FormatAmount(settled.Amount, e.Amount.Currency)
-	}
-	if settled.Problem != "" && e.Amount.Expr != "" && rules.HasOperator(e.Amount.Expr) {
-		problem = settled.Problem
-	}
-	return text, problem
-}
-
 func (e *Entry) content(amount int64) rules.Entry {
 	item := e.itemToSave()
 	switch e.Kind {
@@ -350,30 +339,14 @@ func (e *Entry) title() string {
 	if e.Kind == rules.KindTransfer {
 		title = cmp.Or(e.itemToSave(), "轉帳")
 	}
-	return title + " " + FormatAmount(e.Amount.Settle().Amount, e.Amount.Currency)
+	return title + " " + FormatAmount(e.Amount.amount(), e.Amount.Currency)
 }
 
 func (e *Entry) submit(now time.Time) (syncer.Submission, syncer.Preview, error) {
-	settled := e.Amount.Settle()
-	if untyped := e.Amount.Expr == "" && e.Amount.Last == nil; untyped {
-		settled = rules.Settled{Amount: 0, HasAmount: true}
+	if e.HasSecond() && e.Second.blank() {
+		return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入" + e.SecondLabel())
 	}
-	switch {
-	case settled.Problem != "":
-		return syncer.Submission{}, syncer.Preview{}, errors.New(settled.Problem)
-	case !settled.HasAmount:
-		return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入完整的金額")
-	}
-	if e.HasSecond() {
-		second := e.Second.Settle()
-		switch {
-		case second.Problem != "":
-			return syncer.Submission{}, syncer.Preview{}, errors.New(second.Problem)
-		case !second.HasAmount:
-			return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入" + e.SecondLabel())
-		}
-	}
-	content := e.content(settled.Amount)
+	content := e.content(e.Amount.amount())
 	if e.Editing() {
 		tx := e.original.tx
 		return e.prepare(rules.EditTransaction{TxID: tx.ID, Entry: content, SeenVersion: tx.Version}, tx)

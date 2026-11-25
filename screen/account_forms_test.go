@@ -158,10 +158,10 @@ func savedOpening(t *testing.T, a *screen.App) rules.Change {
 func TestSettingTheOpeningBalanceAgainEditsTheReadOne(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
 	a.OpenOpening("cash")
-	if f := a.OpeningForm; f.Amount.Expr != "1000" || f.Date != "2026-11-01" {
-		t.Fatalf("表單 %+v，要讀到的 1000 和 2026-11-01", f)
+	if f := a.OpeningForm; f.Amount.Display() != "1,000" || f.Date != "2026-11-01" {
+		t.Fatalf("表單 %+v，要讀到的 1,000 和 2026-11-01", f)
 	}
-	typeAmount(a.OpeningForm, "−500")
+	typeAmount(a.OpeningForm, "0−500=")
 	want := rules.EditTransaction{TxID: rules.OpeningTxID("cash"), SeenVersion: 1, Entry: rules.OpeningBalance{
 		Date: "2026-11-01", PaymentAccountID: "cash", Amount: -500_000,
 	}}
@@ -212,7 +212,7 @@ func TestOpeningBalanceCannotBeSetOffline(t *testing.T) {
 
 func TestAHomeCurrencyOpeningBalanceIsWhatTheCalculatorSettles(t *testing.T) {
 	a := accountsApp(t, fakeworker.New(t).URL)
-	for text, want := range map[string]int64{"−1500": -1_500_000, "−500+200": -300_000, "2000": 2_000_000, "0": 0, "12.5": 12_500} {
+	for text, want := range map[string]int64{"0−1500=": -1_500_000, "0−500+200=": -300_000, "2000": 2_000_000, "0": 0, "12.5": 12_500} {
 		a.OpenOpening("esun")
 		typeAmount(a.OpeningForm, text)
 		if got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != want {

@@ -1,0 +1,214 @@
+package screen_test
+
+import (
+	"testing"
+
+	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
+)
+
+func typeKeys(e *screen.Entry, keys string) {
+	for _, k := range keys {
+		e.Press(screen.CalcKey(string(k)))
+	}
+}
+
+func TestTheCalculatorWorksInTheOrderOfTheKeys(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "100+20×3=")
+	if got := a.Entry.Amount.Display(); got != "360" {
+		t.Errorf("顯示 %q，要 360", got)
+	}
+}
+
+func TestAnOperatorWhileOneIsWaitingShowsTheResult(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "100+20+")
+	if got := a.Entry.Amount.Display(); got != "120" {
+		t.Errorf("顯示 %q，要 120", got)
+	}
+}
+
+func TestTheLaterOfTwoOperatorsInARowIsUsed(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "100×+")
+	if got := a.Entry.Amount.Operator(); got != screen.KeyPlus {
+		t.Errorf("亮著的運算鍵 %q，要 +", got)
+	}
+	typeKeys(a.Entry, "20=")
+	if got := a.Entry.Amount.Display(); got != "120" {
+		t.Errorf("顯示 %q，要 120", got)
+	}
+}
+
+func TestEqualsRightAfterAnOperatorUsesTheNumberTwice(t *testing.T) {
+	for keys, want := range map[string]string{"100÷=": "1", "100×=": "10,000", "100+=": "200", "100−=": "0"} {
+		t.Run(keys, func(t *testing.T) {
+			a := newEntry(t, screen.Preferences{})
+			typeKeys(a.Entry, keys)
+			if got := a.Entry.Amount.Display(); got != want {
+				t.Errorf("顯示 %q，要 %q", got, want)
+			}
+		})
+	}
+}
+
+func TestAResultKeepsItsExactFractionUntilItIsShownOrSaved(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "100÷3×")
+	if got := a.Entry.Amount.Display(); got != "33.333" {
+		t.Errorf("100 ÷ 3 顯示 %q，要 33.333", got)
+	}
+	typeKeys(a.Entry, "3=")
+	if got := a.Entry.Amount.Display(); got != "100" {
+		t.Errorf("再 × 3 = 顯示 %q，要 100", got)
+	}
+}
+
+func TestEveryJustShownNumberTakesTheKeysAlike(t *testing.T) {
+	shown := map[string]struct {
+		show  func(t *testing.T) *screen.App
+		value string
+	}{
+		"剛打開": {func(t *testing.T) *screen.App { return newEntry(t, screen.Preferences{}) }, "0"},
+		"「=」的結果": {func(t *testing.T) *screen.App {
+			a := newEntry(t, screen.Preferences{})
+			typeKeys(a.Entry, "80+80=")
+			return a
+		}, "160"},
+		"常用品項的上次金額": {func(t *testing.T) *screen.App {
+			a, _ := lunchEntry(t, screen.Preferences{})
+			a.Entry.ChooseItem("牛肉麵")
+			return a
+		}, "160"},
+		"AC 以後": {func(t *testing.T) *screen.App {
+			a := newEntry(t, screen.Preferences{})
+			typeKeys(a.Entry, "75")
+			a.Entry.Press(screen.KeyClear)
+			return a
+		}, "0"},
+		"除以 0 以後": {func(t *testing.T) *screen.App {
+			a := newEntry(t, screen.Preferences{})
+			typeKeys(a.Entry, "8÷0=")
+			return a
+		}, "0"},
+	}
+	afterBack := map[string]string{"0": "0", "160": "16"}
+	afterPlusOne := map[string]string{"0": "1", "160": "161"}
+	afterPlusOneUnits := map[string]int64{"0": 1_000, "160": 161_000}
+	savedUnits := map[string]int64{"0": 0, "160": 160_000}
+	for name, s := range shown {
+		t.Run(name, func(t *testing.T) {
+			if got := s.show(t).Entry.Amount.Display(); got != s.value {
+				t.Fatalf("顯示 %q，要 %q", got, s.value)
+			}
+			a := s.show(t)
+			typeKeys(a.Entry, "7")
+			if got := a.Entry.Amount.Display(); got != "7" {
+				t.Errorf("數字鍵後顯示 %q，要 7：數字要取代顯示的數字", got)
+			}
+			a = s.show(t)
+			typeKeys(a.Entry, "+1=")
+			if got := a.Entry.Amount.Display(); got != afterPlusOne[s.value] {
+				t.Errorf("+1= 後顯示 %q，要 %q", got, afterPlusOne[s.value])
+			}
+			if got := saved(t, a).(rules.Expense).Amount; got != afterPlusOneUnits[s.value] {
+				t.Errorf("+1= 後存成 %d，要 %d", got, afterPlusOneUnits[s.value])
+			}
+			a = s.show(t)
+			a.Entry.Press(screen.KeyBack)
+			if got := a.Entry.Amount.Display(); got != afterBack[s.value] {
+				t.Errorf("⌫ 後顯示 %q，要 %q", got, afterBack[s.value])
+			}
+			a = s.show(t)
+			a.Entry.Press(screen.KeyClear)
+			if got := a.Entry.Amount.Display(); got != "0" {
+				t.Errorf("AC 後顯示 %q，要 0", got)
+			}
+			a = s.show(t)
+			if got := saved(t, a).(rules.Expense).Amount; got != savedUnits[s.value] {
+				t.Errorf("OK 存成 %d，要 %d", got, savedUnits[s.value])
+			}
+		})
+	}
+}
+
+func TestTheLastAmountOfAFrequentItemIsShownDim(t *testing.T) {
+	a, _ := lunchEntry(t, screen.Preferences{})
+	a.Entry.ChooseItem("牛肉麵")
+	if !a.Entry.Amount.Dim() {
+		t.Error("上次金額沒有淡色")
+	}
+	typeKeys(a.Entry, "+")
+	if a.Entry.Amount.Dim() {
+		t.Error("按了鍵以後還是淡色")
+	}
+}
+
+func TestBackspaceAfterAnOperatorKeepsTheOperator(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "100+")
+	a.Entry.Press(screen.KeyBack)
+	if got := a.Entry.Amount.Operator(); got != screen.KeyPlus {
+		t.Errorf("亮著的運算鍵 %q，要 +", got)
+	}
+	if got := a.Entry.Amount.Display(); got != "0" {
+		t.Errorf("顯示 %q，要 0", got)
+	}
+}
+
+func TestBackspaceOnASingleDigitNegativeNumberGivesZero(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "0−5=")
+	if got := a.Entry.Amount.Display(); got != "-5" {
+		t.Fatalf("0 − 5 = 顯示 %q，要 -5", got)
+	}
+	a.Entry.Press(screen.KeyBack)
+	if got := a.Entry.Amount.Display(); got != "0" {
+		t.Errorf("⌫ 後顯示 %q，要 0", got)
+	}
+}
+
+func TestDividingByZeroSaysSoAndStartsAgainFromZero(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	typeKeys(a.Entry, "8÷0=")
+	c := a.Entry.Amount
+	if c.Problem() != "除數不能為零" || c.Display() != "0" || c.Operator() != "" {
+		t.Errorf("錯誤 %q、顯示 %q、亮著的運算鍵 %q，要「除數不能為零」、0、沒有", c.Problem(), c.Display(), c.Operator())
+	}
+}
+
+func TestOKWhileAnOperatorWaitsIsEqualsAndDoesNotSave(t *testing.T) {
+	a := newEntry(t, screen.Preferences{})
+	a.Entry.ChooseSubcategory(a.Entry.Subcategories()[0].ID)
+	typeKeys(a.Entry, "8+")
+	if got := a.Entry.Amount.OKText(); got != "=" {
+		t.Errorf("OK 的文字 %q，要 =", got)
+	}
+	if _, ok := a.EntrySave(noon(), noSave); ok {
+		t.Fatal("有運算在等時按 OK 就儲存了")
+	}
+	if c := a.Entry.Amount; c.Display() != "16" || c.OKText() != "OK" || a.Entry.Error != "" {
+		t.Errorf("顯示 %q、OK 的文字 %q、錯誤 %q，要 16、OK、沒有錯誤", c.Display(), c.OKText(), a.Entry.Error)
+	}
+	if got := saved(t, a).(rules.Expense).Amount; got != 16_000 {
+		t.Errorf("再按 OK 存成 %d，要 16000", got)
+	}
+}
+
+func TestTheOpeningBalanceAndCashCountFormsUseTheSameCalculator(t *testing.T) {
+	a, _ := countApp(t)
+	a.OpenCashCount("cash")
+	typeAmount(a.CashCount, "100+20×3")
+	if _, ok := a.CashCountSave(noon()); ok {
+		t.Fatal("有運算在等時按 OK 就儲存了盤點")
+	}
+	if got := a.CashCount.Actual.Display(); got != "360" {
+		t.Errorf("盤點顯示 %q，要 360", got)
+	}
+	a.OpenOpening("cash")
+	typeAmount(a.OpeningForm, "0−500=")
+	if got := a.OpeningForm.Amount.Display(); got != "-500" {
+		t.Errorf("期初餘額顯示 %q，要 -500", got)
+	}
+}

@@ -77,7 +77,7 @@ func newEntry(t *testing.T, p screen.Preferences) *screen.App {
 	return a
 }
 
-func press(e *screen.Entry, keys ...rules.CalcKey) {
+func press(e *screen.Entry, keys ...screen.CalcKey) {
 	for _, k := range keys {
 		e.Press(k)
 	}

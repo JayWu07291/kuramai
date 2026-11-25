@@ -10,8 +10,8 @@ import (
 type OpeningForm struct {
 	AccountID  string
 	Currency   string
-	Amount     rules.AmountInput
-	Orig       rules.AmountInput
+	Amount     Calculator
+	Orig       Calculator
 	CostActive bool
 	Date       string
 	Change     FormChange
@@ -21,12 +21,12 @@ type OpeningForm struct {
 
 func (f *OpeningForm) Foreign() bool { return f.Currency != rules.HomeCurrency }
 
-func (f *OpeningForm) Press(key rules.CalcKey) {
+func (f *OpeningForm) Press(key CalcKey) {
 	box := &f.Amount
 	if f.Foreign() && !f.CostActive {
 		box = &f.Orig
 	}
-	pressAmount(box, key)
+	box.Press(key)
 }
 
 func (a *App) OpenOpening(accountID string) {
@@ -35,15 +35,15 @@ func (a *App) OpenOpening(accountID string) {
 		return
 	}
 	f := &OpeningForm{AccountID: p.ID, Currency: p.Currency, Date: a.today}
-	f.Amount = rules.AmountInput{Currency: rules.HomeCurrency, Negative: !f.Foreign()}
+	f.Amount = Calculator{Currency: rules.HomeCurrency}
 	if f.Foreign() {
-		f.Orig = rules.AmountInput{Currency: p.Currency}
+		f.Orig = Calculator{Currency: p.Currency}
 	}
 	if o, found := a.accountsBase.Openings[p.ID]; found {
 		f.version, f.Date = o.Version, o.Date
-		f.Amount = prefilled(o.Amount, rules.HomeCurrency, !f.Foreign())
+		f.Amount = showing(rules.HomeCurrency, o.Amount)
 		if f.Foreign() {
-			f.Orig = prefilled(o.OrigAmount, p.Currency, false)
+			f.Orig = showing(p.Currency, o.OrigAmount)
 		}
 	}
 	a.OpeningForm = f
@@ -52,6 +52,9 @@ func (a *App) OpenOpening(accountID string) {
 func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
 	f := a.OpeningForm
 	if f == nil {
+		return syncer.Submission{}, false
+	}
+	if equalled(&f.Amount, &f.Orig) {
 		return syncer.Submission{}, false
 	}
 	amount, ok := settledAmount(f.Amount)

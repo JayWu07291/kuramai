@@ -3,7 +3,6 @@ package main
 import (
 	"slices"
 
-	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
@@ -14,13 +13,6 @@ func amountFields(c *ui.Context, e *screen.Entry) {
 	ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
 		currencyField(c.Key("currency"), e)
 		amountBox(c.Key("first"), "金額", e.Amount, second && !e.SecondActive, func() { e.ChooseSecond(false); e.Keypad = true })
-		total, problem := e.Total()
-		if total != "" {
-			ui.Text(c, "= "+total).FontSize(17).TextColor(t.TextMuted).AlignSelf(ui.End)
-		}
-		if problem != "" {
-			ui.Text(c, problem).FontSize(13).TextColor(t.Danger).AlignSelf(ui.End)
-		}
 		if second {
 			amountBox(c.Key("second"), e.SecondLabel(), e.Second, e.SecondActive, func() { e.ChooseSecond(true); e.Keypad = true })
 		}
@@ -56,11 +48,11 @@ func currencyField(c *ui.Context, e *screen.Entry) {
 	})
 }
 
-func amountBox(c *ui.Context, name string, box rules.AmountInput, active bool, choose func()) {
+func amountBox(c *ui.Context, name string, box screen.Calculator, active bool, choose func()) {
 	t := c.Theme()
-	shown, color := box.Expr, t.Text
-	if shown == "" {
-		shown, color = "輸入金額", t.TextMuted
+	shown, color := box.Display(), t.Text
+	if box.Dim() {
+		color = t.TextMuted
 	}
 	label(c, name+"（"+box.Currency+"）")
 	row := ui.Row(c).FillWidth().Height(52).AlignItems(ui.Center).Padding(0, t.Space(3)).Radius(t.Radius).Background(t.Surface)
@@ -71,19 +63,22 @@ func amountBox(c *ui.Context, name string, box rules.AmountInput, active bool, c
 		ui.Spacer(c)
 		ui.Text(c, shown).FontSize(28).Bold().TextColor(color).SingleLine()
 	})
+	if problem := box.Problem(); problem != "" {
+		ui.Text(c, problem).FontSize(13).TextColor(t.Danger).AlignSelf(ui.End)
+	}
 }
 
 type calcKey struct {
 	name string
-	key  rules.CalcKey
+	key  screen.CalcKey
 }
 
 var calcKeys = []calcKey{
-	{"AC", rules.KeyClear}, {"退格", rules.KeyBack}, {"00", "00"}, {"÷", rules.KeyDivide},
-	{"7", "7"}, {"8", "8"}, {"9", "9"}, {"×", rules.KeyTimes},
-	{"4", "4"}, {"5", "5"}, {"6", "6"}, {"−", rules.KeyMinus},
-	{"1", "1"}, {"2", "2"}, {"3", "3"}, {"+", rules.KeyPlus},
-	{"0", "0"}, {".", rules.KeyDot},
+	{"AC", screen.KeyClear}, {"退格", screen.KeyBack}, {"00", "00"}, {"÷", screen.KeyDivide},
+	{"7", "7"}, {"8", "8"}, {"9", "9"}, {"×", screen.KeyTimes},
+	{"4", "4"}, {"5", "5"}, {"6", "6"}, {"−", screen.KeyMinus},
+	{"1", "1"}, {"2", "2"}, {"3", "3"}, {"+", screen.KeyPlus},
+	{"0", "0"}, {".", screen.KeyDot},
 }
 
 func keypad(c *ui.Context, e *screen.Entry) {
