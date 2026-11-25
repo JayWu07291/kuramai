@@ -57,7 +57,8 @@ func shortcutAmount(raw string) (int64, bool) {
 		return 0, false
 	}
 	value, _ := new(big.Rat).SetString(expr)
-	return roundToUnits(value).Int64(), true
+	amount := roundToUnits(value).Int64()
+	return amount, amount != 0
 }
 
 func (e *Entry) useShortcut() {

@@ -146,7 +146,7 @@ func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
 	if f == nil {
 		return syncer.Submission{}, false
 	}
-	if equalled(&f.Actual) {
+	if equalsWhereWaiting(&f.Actual) {
 		return syncer.Submission{}, false
 	}
 	t, ok := f.trial()

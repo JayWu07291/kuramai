@@ -42,7 +42,7 @@ type Entry struct {
 	fx            entryFx
 	today         string
 	itemsFor      string
-	filled        *filledAmount
+	filledIn      string
 	global        map[rules.Kind]LastUse
 
 	uses              rules.SubcategoryUses

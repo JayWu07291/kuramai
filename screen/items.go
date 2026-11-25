@@ -13,10 +13,6 @@ type ItemRow struct {
 	Hidden bool
 }
 
-type filledAmount struct {
-	currency string
-}
-
 func (e *Entry) ItemsWanted() (subcategoryID string, ok bool) {
 	if e.SubcategoryID == "" || e.Kind == rules.KindTransfer {
 		return "", false
@@ -83,7 +79,7 @@ func (e *Entry) ChooseItem(item string) {
 	if c.Currency == e.Amount.Currency && e.Amount.blank() {
 		e.Amount = showing(c.Currency, c.Amount)
 		e.Amount.dim = true
-		e.filled = &filledAmount{currency: c.Currency}
+		e.filledIn = c.Currency
 	}
 }
 
@@ -96,14 +92,14 @@ func (e *Entry) TypeItem(text string) {
 }
 
 func (e *Entry) dropLastAmount() {
-	if e.filled != nil && e.Amount.dim {
+	if e.filledIn != "" && e.Amount.dim {
 		e.Amount = Calculator{Currency: e.Amount.Currency}
 	}
-	e.filled = nil
+	e.filledIn = ""
 }
 
 func (e *Entry) dropLastAmountOfAnotherCurrency() {
-	if e.filled != nil && e.filled.currency != e.Amount.Currency {
+	if e.filledIn != "" && e.filledIn != e.Amount.Currency {
 		e.dropLastAmount()
 	}
 }
