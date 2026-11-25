@@ -109,5 +109,5 @@ func equalled(boxes ...*Calculator) bool {
 }
 
 func settledAmount(box Calculator) (int64, bool) {
-	return box.amount(), !box.blank() && box.pending == ""
+	return box.amount(), box.pending == ""
 }

@@ -219,7 +219,7 @@ func TestAHomeCurrencyOpeningBalanceIsWhatTheCalculatorSettles(t *testing.T) {
 			t.Errorf("%q 存成 %d，要 %d", text, got, want)
 		}
 	}
-	for _, text := range []string{"", "−", "5+"} {
+	for _, text := range []string{"−", "5+"} {
 		a.OpenOpening("esun")
 		typeAmount(a.OpeningForm, text)
 		if _, ok := a.OpeningSave(noon()); ok {
