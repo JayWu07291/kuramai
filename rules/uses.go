@@ -44,17 +44,19 @@ func MostUsedSubcategory(kind Kind, categories []Category, subcategories []Subca
 }
 
 func MerchantsByUse(merchants []Merchant, u Uses) []Merchant {
-	out := slices.Clone(merchants)
-	slices.SortStableFunc(out, func(a, b Merchant) int {
-		return cmp.Or(u.compare(a.ID, b.ID), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
-	})
-	return out
+	return byUseThenName(merchants, u, func(m Merchant) (string, string) { return m.ID, m.Name })
 }
 
 func TagsByUse(tags []Tag, u Uses) []Tag {
-	out := slices.Clone(tags)
-	slices.SortStableFunc(out, func(a, b Tag) int {
-		return cmp.Or(u.compare(a.ID, b.ID), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	return byUseThenName(tags, u, func(t Tag) (string, string) { return t.ID, t.Name })
+}
+
+func byUseThenName[T any](xs []T, u Uses, idName func(T) (string, string)) []T {
+	out := slices.Clone(xs)
+	slices.SortStableFunc(out, func(a, b T) int {
+		idA, nameA := idName(a)
+		idB, nameB := idName(b)
+		return cmp.Or(u.compare(idA, idB), cmp.Compare(nameA, nameB), cmp.Compare(idA, idB))
 	})
 	return out
 }

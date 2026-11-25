@@ -97,6 +97,20 @@ describe("POST /api/commit：帳戶、主類別、子類別、標籤", () => {
   });
 });
 
+describe("舊 APP 送出的標籤", () => {
+  it("帶 sort_order 時仍可寫入，sort_order 不寫入也不讀回", async () => {
+    const res = await sendRows(7, { tags: [{ id: "trip", name: "旅行", sort_order: 1 }] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await read("/tags")).tags).toContainEqual({ id: "trip", name: "旅行" });
+  });
+
+  it("sort_order 的型別不對時回 400", async () => {
+    const res = await sendRows(7, { tags: [{ id: "trip", name: "旅行", sort_order: "1" }] });
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("VALIDATION_ERROR");
+  });
+});
+
 describe("讀取端點", () => {
   it("付款帳戶的清單符合讀取範例", async () => {
     await sendExamples();

@@ -137,3 +137,11 @@ func TestCategoriesUseTheCachedUsesOffline(t *testing.T) {
 	a.MerchantTagUsesRead(rules.MerchantTagUses{}, errors.New("網路斷了"))
 	assertNamesEqual(t, "分類頁的標籤", a.Categories.Content.Tags, "旅行", "非必要")
 }
+
+func TestATransferTakesNoTypedMerchant(t *testing.T) {
+	a, _ := entryWithCategories(t)
+	a.Entry.ChooseKind(rules.KindTransfer)
+	if _, ok := a.EntryNewMerchant("鼎泰豐"); ok || a.Entry.MerchantID != "" {
+		t.Errorf("轉帳選了店家 %q", a.Entry.MerchantID)
+	}
+}

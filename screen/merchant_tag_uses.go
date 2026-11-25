@@ -24,7 +24,7 @@ func tagChoices(tags []rules.Tag, u rules.Uses) []Choice {
 	return out
 }
 
-func used(choices []Choice, u rules.Uses) []Choice {
+func usedOnly(choices []Choice, u rules.Uses) []Choice {
 	return slices.DeleteFunc(choices, func(c Choice) bool { return u.Counts[c.ID] == 0 })
 }
 
@@ -65,7 +65,7 @@ func choiceNamed(choices []Choice, name string) (Choice, bool) {
 func (a *App) EntryNewMerchant(name string) (syncer.Submission, bool) {
 	e := a.Entry
 	name = strings.TrimSpace(name)
-	if e == nil || name == "" {
+	if e == nil || name == "" || e.Kind == rules.KindTransfer {
 		return syncer.Submission{}, false
 	}
 	if m, ok := choiceNamed(e.Merchants(), name); ok {

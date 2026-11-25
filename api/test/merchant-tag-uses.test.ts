@@ -61,7 +61,7 @@ function rowsOf(use: Use) {
       },
       pending_fill: false,
     },
-    postings: [posting(null, "lunch", 100), posting("cash", null, -100)],
+    postings: [posting(null, "lunch", 100_000), posting("cash", null, -100_000)],
   };
 }
 
