@@ -298,7 +298,7 @@ func (a *app) deleteEntry() {
 }
 
 func (a *app) sendQueue() {
-	if a.win == nil || a.queue == nil || a.state.Phase != screen.PhaseReady || !a.state.Online() {
+	if a.win == nil || a.queue == nil || a.state.Phase != screen.PhaseReady {
 		return
 	}
 	a.state.SendQueued()

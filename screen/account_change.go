@@ -31,8 +31,6 @@ const needsOnline = "修改帳戶需要連線"
 
 func (a *App) CanChangeAccounts() bool { return a.online }
 
-func (a *App) Online() bool { return a.online }
-
 func (a *App) ChangeSending() bool { return a.changeSending != nil }
 
 func (a *App) changeFailed(change *FormChange, text string) (syncer.Submission, bool) {
