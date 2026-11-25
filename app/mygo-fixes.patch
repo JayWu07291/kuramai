@@ -197,38 +197,55 @@ index ec398c5..46c5ce3 100644
  // the bottom inset, as UIKit's under a floating tab bar, and scrolls as
  // far again; what does not scroll stays clear of the insets.
 diff --git a/internal/mobile/surface.go b/internal/mobile/surface.go
-index cece6e5..affe191 100644
+index cece6e5..71ab465 100644
 --- a/internal/mobile/surface.go
 +++ b/internal/mobile/surface.go
-@@ -36,6 +36,13 @@ type surface struct {
+@@ -36,6 +36,14 @@ type surface struct {
  	touching  bool
  	fingers   map[int][2]float64
  	pinchDist float64
-+	// pressAt is where and when the pointer landed. second is a finger
-+	// that landed as the pointer still pressed (hasSecond), at secondAt:
-+	// it taps once either lifts, or the two pinch once one slides.
-+	pressAt   [3]float64
++	// pressed is where and when the pointer landed. second is a finger
++	// that landed as the pointer still pressed (hasSecond): it taps once
++	// either lifts, or the two pinch once one slides.
++	pressed   landing
 +	hasSecond bool
-+	second    int
-+	secondAt  [3]float64
++	second    landing
++	// tapped are fingers still down that tapped already.
++	tapped map[int]bool
  	// pinchAngle is the line between two fingers, once pinchTurning.
  	pinchAngle   float64
  	pinchTurning bool
-@@ -334,6 +341,20 @@ func (s *surface) touch(e *wire.TouchEvent) {
+@@ -53,7 +61,7 @@ type surface struct {
+ }
+ 
+ func newSurface(w *window) *surface {
+-	return &surface{w: w, refresh: 60, fingers: map[int][2]float64{}}
++	return &surface{w: w, refresh: 60, fingers: map[int][2]float64{}, tapped: map[int]bool{}}
+ }
+ 
+ func (s *surface) send(ev platform.SurfaceEvent) bool {
+@@ -327,13 +335,26 @@ func (s *surface) touch(e *wire.TouchEvent) {
+ 	switch e.Phase {
+ 	case "down":
+ 		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
+-		if len(s.fingers) == 4 && s.w.devTools {
++		if len(s.fingers)+len(s.tapped) == 4 && s.w.devTools {
+ 			// Four fingers open the inspector, as F12 does: a phone has no such
+ 			// key, and the system and games keep fewer fingers to themselves.
+ 			s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.KeyF12})
  			s.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.KeyF12})
  			return
  		}
 +		if s.touching && s.hasSecond {
 +			// A third finger: the first two were taps.
-+			s.release(s.fingers[s.primary], e.Time)
-+			s.press(s.second, s.secondAt)
-+			s.second, s.secondAt = e.Pointer, [3]float64{e.X, e.Y, e.Time}
++			s.tapFirst(e.Time)
++			s.second = landing{e.Pointer, e.X, e.Y, e.Time}
 +			return
 +		}
-+		if s.touching && !s.slid(s.primary, s.pressAt) {
++		if s.touching && !s.slid(s.pressed) {
 +			// A finger that lands while another still presses may tap, as
 +			// on a keypad typed quickly, or pinch: it waits to tell.
-+			s.hasSecond, s.second, s.secondAt = true, e.Pointer, [3]float64{e.X, e.Y, e.Time}
++			s.hasSecond, s.second = true, landing{e.Pointer, e.X, e.Y, e.Time}
 +			s.pinchDist = s.spread()
 +			return
 +		}
@@ -247,14 +264,14 @@ index cece6e5..affe191 100644
 -		}
 -		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true})
 -		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true})
-+		s.press(e.Pointer, [3]float64{e.X, e.Y, e.Time})
++		s.press(landing{e.Pointer, e.X, e.Y, e.Time})
  	case "move":
  		if _, ok := s.fingers[e.Pointer]; !ok {
  			return
  		}
  		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
 +		if s.hasSecond {
-+			if !s.slid(s.primary, s.pressAt) && !s.slid(s.second, s.secondAt) {
++			if !s.slid(s.pressed) && !s.slid(s.second) {
 +				return
 +			}
 +			// The two fingers went apart or along: they pinch from here.
@@ -266,11 +283,15 @@ index cece6e5..affe191 100644
  		if len(s.fingers) == 2 {
  			d := s.spread()
  			if s.pinchDist > 0 && d > 0 {
-@@ -372,6 +396,23 @@ func (s *surface) touch(e *wire.TouchEvent) {
+@@ -372,6 +396,27 @@ func (s *surface) touch(e *wire.TouchEvent) {
  			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true})
  		}
  	case "up", "cancel":
-+		if s.hasSecond && (e.Pointer == s.primary || e.Pointer == s.second) {
++		if s.tapped[e.Pointer] {
++			delete(s.tapped, e.Pointer)
++			return
++		}
++		if s.hasSecond && (e.Pointer == s.primary || e.Pointer == s.second.pointer) {
 +			// One of two fingers lifted before they pinched: each taps,
 +			// the first first.
 +			s.hasSecond = false
@@ -280,17 +301,17 @@ index cece6e5..affe191 100644
 +			if e.Phase == "cancel" {
 +				s.cancel()
 +			} else {
-+				s.release(s.fingers[s.primary], e.Time)
-+				s.press(s.second, s.secondAt)
-+				if e.Pointer == s.second {
-+					s.release(s.fingers[s.second], e.Time)
++				s.tapFirst(e.Time)
++				delete(s.tapped, e.Pointer) // it lifted
++				if e.Pointer == s.primary {
++					s.release([2]float64{e.X, e.Y}, e.Time)
 +				}
 +			}
 +		}
  		delete(s.fingers, e.Pointer)
  		if len(s.fingers) < 2 {
  			s.pinchDist = 0
-@@ -381,15 +422,41 @@ func (s *surface) touch(e *wire.TouchEvent) {
+@@ -381,15 +426,55 @@ func (s *surface) touch(e *wire.TouchEvent) {
  		if !s.touching || e.Pointer != s.primary {
  			return
  		}
@@ -306,18 +327,22 @@ index cece6e5..affe191 100644
 +	}
 +}
 +
-+// press makes a finger that landed at at (x, y and time) the pointer, which
-+// presses there.
-+func (s *surface) press(pointer int, at [3]float64) {
-+	x, y, t := at[0], at[1], at[2]
-+	s.primary, s.touching, s.pressAt = pointer, true, at
-+	if t-s.lastTapTime < 0.3 && math.Hypot(x-s.lastTapX, y-s.lastTapY) < 24 {
++// landing is where and when a finger landed.
++type landing struct {
++	pointer int
++	x, y, t float64
++}
++
++// press makes a finger that landed the pointer, which presses there.
++func (s *surface) press(l landing) {
++	s.primary, s.touching, s.pressed = l.pointer, true, l
++	if l.t-s.lastTapTime < 0.3 && math.Hypot(l.x-s.lastTapX, l.y-s.lastTapY) < 24 {
 +		s.taps++
 +	} else {
 +		s.taps = 1
  	}
-+	s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: x, Y: y, Touch: true})
-+	s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: x, Y: y, Clicks: s.taps, Touch: true})
++	s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: l.x, Y: l.y, Touch: true})
++	s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: l.x, Y: l.y, Clicks: s.taps, Touch: true})
 +}
 +
 +// release lets the pointer's press go at p at time t, which clicks.
@@ -328,20 +353,30 @@ index cece6e5..affe191 100644
 +	s.lastTapX, s.lastTapY, s.lastTapTime = p[0], p[1], t
 +}
 +
-+// slid reports whether a finger moved TouchSlop or further from where it
-+// landed, at at.
-+func (s *surface) slid(pointer int, at [3]float64) bool {
-+	p, ok := s.fingers[pointer]
-+	return ok && math.Hypot(p[0]-at[0], p[1]-at[1]) >= platform.TouchSlop
++// tapFirst ends the pointer's press at time t with a click and makes the
++// second finger the pointer. The first finger, which may stay down, neither
++// pinches nor taps again.
++func (s *surface) tapFirst(t float64) {
++	s.release(s.fingers[s.primary], t)
++	delete(s.fingers, s.primary)
++	s.tapped[s.primary] = true
++	s.press(s.second)
++}
++
++// slid reports whether the finger that landed moved TouchSlop or further
++// from where it landed.
++func (s *surface) slid(l landing) bool {
++	p, ok := s.fingers[l.pointer]
++	return ok && math.Hypot(p[0]-l.x, p[1]-l.y) >= platform.TouchSlop
  }
  
  // cancel ends the finger's press without a click: it lets go far outside
 diff --git a/internal/mobile/taps_test.go b/internal/mobile/taps_test.go
 new file mode 100644
-index 0000000..fac662b
+index 0000000..bfd8ae0
 --- /dev/null
 +++ b/internal/mobile/taps_test.go
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,117 @@
 +package mobile
 +
 +import (
@@ -387,6 +422,9 @@ index 0000000..fac662b
 +		"rolling":     {{"down", 1}, {"down", 2}, {"up", 1}, {"up", 2}},
 +		"second ends": {{"down", 1}, {"down", 2}, {"up", 2}, {"up", 1}},
 +		"three":       {{"down", 1}, {"down", 2}, {"down", 3}, {"up", 1}, {"up", 2}, {"up", 3}},
++		"first held":  {{"down", 1}, {"down", 2}, {"up", 2}, {"down", 3}, {"up", 3}, {"up", 1}},
++		"first last":  {{"down", 1}, {"down", 2}, {"up", 2}, {"down", 3}, {"up", 1}, {"up", 3}},
++		"held on":     {{"down", 1}, {"down", 2}, {"down", 3}, {"up", 2}, {"up", 3}, {"down", 4}, {"up", 4}, {"up", 1}},
 +	} {
 +		t.Run(name, func(t *testing.T) {
 +			b, h := startBackend(t)
@@ -404,6 +442,11 @@ index 0000000..fac662b
 +			if got := wh.taps(); !slices.Equal(got, want) {
 +				t.Errorf("taps %v, want %v", got, want)
 +			}
++			onMain(b, func() {
++				if n := len(w.s.fingers) + len(w.s.tapped); n != 0 {
++					t.Errorf("%d fingers left down", n)
++				}
++			})
 +		})
 +	}
 +}
