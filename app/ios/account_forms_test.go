@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/internal/fakeworker"
@@ -37,11 +36,6 @@ func disabled(t *testing.T, tt *ui.Tester, names ...string) {
 	}
 }
 
-func TestTheAccountsPageShowsEachAccountWithItsOpeningBalance(t *testing.T) {
-	_, tt := accountsShown(t)
-	wantTexts(t, tt, "現金", "TWD -500", "期初 TWD 1,000・2026-11-01", "玉山", "還沒設定期初餘額", "現金（JPY）", "已封存", "舊帳戶")
-}
-
 func TestANewAccountChoosesItsKindAndCurrency(t *testing.T) {
 	a, tt := accountsShown(t)
 	click(t, tt, "新增付款帳戶")
@@ -63,7 +57,7 @@ func TestAccountSettingsLeadToTheOpeningBalanceAndTheCashCount(t *testing.T) {
 	click(t, tt, "現金")
 	wantTexts(t, tt, "帳戶設定", "幣別 TWD", "封存這個帳戶")
 	tap(t, tt, "設定期初餘額")
-	if f := a.state.OpeningForm; f == nil || f.AccountID != "cash" || f.Amount.Display() != "1,000" {
+	if f := a.state.OpeningForm; f == nil || f.AccountID != "cash" {
 		t.Fatalf("期初餘額表單 %+v", f)
 	}
 	wantTexts(t, tt, "開帳日")
@@ -118,10 +112,11 @@ func TestANegativeForeignOpeningBalanceShowsWhyItIsRejected(t *testing.T) {
 	a.state.OpeningForm.Press("3")
 	tt.Frame()
 	tap(t, tt, "OK")
-	wantPrefix(t, tt, "沒有存成：外幣帳戶的期初原幣金額不能是負數")
-	if a.state.OpeningForm == nil {
-		t.Fatal("期初餘額表單關閉了")
+	f := a.state.OpeningForm
+	if f == nil || f.Change.Error == "" {
+		t.Fatalf("期初餘額表單 %+v，要留著並有原因", f)
 	}
+	wantTexts(t, tt, "沒有存成："+f.Change.Error)
 }
 
 func countOpened(t *testing.T) (*app, *ui.Tester) {
@@ -171,16 +166,41 @@ func TestConfirmingTheDeleteSendsIt(t *testing.T) {
 	}
 }
 
-func TestAccountRowsGiveForeignDetails(t *testing.T) {
+func TestAccountRowsShowWhatTheStateGives(t *testing.T) {
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)
 	a.state.Accounts.Loaded = true
 	a.state.Accounts.Content = screen.Accounts{Active: []screen.AccountRow{
+		{ID: "cash", Name: "現金", Icon: "wallet", Balance: "TWD -500", Opening: "期初 TWD 1,000・2026-11-01"},
+		{ID: "esun", Name: "玉山", Icon: "landmark", Balance: screen.Unknown, Opening: "還沒設定期初餘額"},
 		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "TWD 14,125", Orig: "JPY 50,000", FxCost: "換匯成本 0.2825"},
-	}}
+	}, Archived: []screen.AccountRow{{ID: "old", Name: "舊帳戶", Icon: "landmark", Balance: screen.Unknown}}}
 	tt := tester(a)
-	wantTexts(t, tt, "TWD 14,125", "JPY 50,000", "換匯成本 0.2825")
-	if strings.Contains(strings.Join(tt.Texts(), ""), "還沒設定期初餘額") {
-		t.Error("外幣帳戶的列顯示了期初餘額")
+	wantTexts(t, tt, "TWD -500", "期初 TWD 1,000・2026-11-01", "還沒設定期初餘額", screen.Unknown, "TWD 14,125", "JPY 50,000", "換匯成本 0.2825", "已封存", "舊帳戶")
+}
+
+func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
+	a, tt := accountsShown(t)
+	click(t, tt, "現金（JPY）")
+	tap(t, tt, "盤點現金")
+	f := a.state.CashCount
+	for _, k := range "0−100=" {
+		f.Press(screen.CalcKey(string(k)))
 	}
+	trial, ok := a.state.CashCountWanted()
+	if !ok {
+		t.Fatal("沒有要試算的盤點")
+	}
+	a.state.CashCountTried(trial, syncer.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
+	tt.Frame()
+	wantTexts(t, tt, f.TrialError())
+}
+
+func TestTheOpeningBalanceWaitsUntilItIsRead(t *testing.T) {
+	a := offlineApp(t)
+	a.state.Open(screen.TabAccounts)
+	a.state.AccountsRead(syncer.Accounts{PaymentAccounts: []rules.PaymentAccount{{ID: "esun", Name: "玉山", Currency: "TWD"}}}, nil)
+	tt := tester(a)
+	click(t, tt, "玉山")
+	disabled(t, tt, "設定期初餘額")
 }

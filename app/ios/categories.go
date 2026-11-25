@@ -210,7 +210,7 @@ func (a *app) categorySheets(c *ui.Context) {
 			nameField(c.Key("name"), &f.Name)
 			formActions(c.Key("actions"), f.Change, online, saveText(f.Editing()), f.Name != "", a.saveCategory)
 			if f.Editing() && (a.formArchivable || a.formArchived) {
-				a.archiveButton(c, a.formArchived, "這個主類別", f.Change, a.archiveCategory)
+				archiveButton(c, a.formArchived, "這個主類別", a.canChange(f.Change), a.archiveCategory)
 			}
 		})
 	case s.SubcategoryForm != nil:
@@ -234,10 +234,9 @@ func saveText(editing bool) string {
 	return "新增"
 }
 
-func (a *app) archiveButton(c *ui.Context, archived bool, what string, change screen.FormChange, archive func(bool)) {
+func archiveButton(c *ui.Context, archived bool, what string, enabled bool, archive func(bool)) {
 	t := c.Theme()
-	b := ui.Button(c, archiveText(archived, what)).FillWidth().Height(44).
-		Disabled(!a.state.CanChangeCategories() || change.State == screen.ChangeSending)
+	b := ui.Button(c, archiveText(archived, what)).FillWidth().Height(44).Disabled(!enabled)
 	if !archived {
 		b.TextColor(t.Danger)
 	}
@@ -294,10 +293,14 @@ func (a *app) subcategoryForm(c *ui.Context, f *screen.SubcategoryForm) {
 	})
 	formActions(c.Key("actions"), f.Change, a.state.CanChangeCategories(), saveText(f.Editing()), f.Name != "", a.saveSubcategory)
 	if f.Editing() && !f.System {
-		a.archiveButton(c, f.Archived, "這個子類別", f.Change, a.archiveSubcategory)
+		archiveButton(c, f.Archived, "這個子類別", a.canChange(f.Change), a.archiveSubcategory)
 	}
 }
 
 func colorName(i int) string {
 	return "顏色 " + strconv.Itoa(i+1)
+}
+
+func (a *app) canChange(change screen.FormChange) bool {
+	return a.state.CanChangeCategories() && change.State != screen.ChangeSending
 }
