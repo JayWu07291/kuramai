@@ -146,9 +146,3 @@ export const REASONS: Record<Decision, string> = {
   allow: `明確指向測試環境（${TEST}）。`,
   ask: "可能碰到正式環境：沒寫環境、指向正式環境、pnpm deploy:prod 或 Cloudflare MCP 的 execute（#148 決定 11）。",
 };
-
-export async function readStdin(): Promise<string> {
-  let input = "";
-  for await (const chunk of process.stdin) input += chunk;
-  return input;
-}

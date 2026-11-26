@@ -11,10 +11,10 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 
 ### Worktrees
 
-- **One agent, one worktree, one branch.** Two agents never share a branch or a working directory, whether both are Claude Code, both Antigravity, or one of each. Parallel work and every new coding session run in their own worktree, never in the main checkout.
+- **One agent, one worktree, one branch.** Two agents never share a branch or a working directory, whether both are Claude Code, both Antigravity, or one of each. A coding session that another session or the user starts beside a running one runs in its own worktree.
 - Any test or typecheck config that matches files from the repo root must exclude the worktree folder (`.claude/worktrees/`), or each worktree's copy is collected again. Go skips dot-directories on its own.
 - Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked.
-- **The main checkout** stays on `main`. At most one coding session runs there, and it ends with `git switch main && git pull --prune`.
+- **The main checkout** holds at most one agent at a time. A session there ends with `git switch main && git pull --prune`, so the checkout is back on `main`.
 
 ### Claude Code only
 
@@ -69,7 +69,7 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 4. Write in the PR's 「需要你做的事」: the branch, the build number, and what to check on the iPhone. The user updates in SideStore (`docs/iphone.md`).
 
 - The last build wins: one 「測試」 app serves every branch, like the test Worker. Tell the user which branch you build.
-- Deploy the branch's Worker first (`pnpm deploy:test`) when the app needs it, and reset the test D1 when the input shape changed ("Seed data and reset" in `cloudflare-cli.md`).
+- Deploy the branch's Worker first (`pnpm deploy:test`) when the app needs it, and reset the test D1 when the input shape changed ("Seed data and reset" in `cloudflare-cli.md`). `cf d1 query` on `d1_migrations` (`applied_at`) shows when the last reset ran.
 - 「正式」 builds from an `ios-v<major>.<minor>.<patch>` tag. Ask the user before pushing the tag. Each tag must raise the version, or SideStore offers no update.
 - **macOS minutes**: about 193 a month, about 1 a build. `gh` cannot read the month's usage. When the minutes run out, stop building 「測試」 this month; only 「正式」 tags still build. Say so in the PR, and leave the device check for next month.
 - A failed build: read the failing step's log with `gh run view <run id> --log-failed`. A build that fails twice in the same step is a stop-and-ask.

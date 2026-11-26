@@ -1,4 +1,5 @@
-import { type Call, type Decision, decide, REASONS, readStdin } from "./rules.ts";
+import { type Call, type Decision, decide, REASONS } from "./rules.ts";
+import { readStdin } from "./stdin.ts";
 
 const CLOUDFLARE_MCP_EXECUTE = "mcp__plugin_cloudflare_cloudflare__execute";
 

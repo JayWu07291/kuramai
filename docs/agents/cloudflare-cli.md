@@ -35,6 +35,8 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 
 `pnpm api:db:reset:local` and `pnpm api:db:reset:test` (`scripts/reset-db.ts`) empty one D1, apply `api/migrations`, and send the seed (`go run ./cmd/seed`) through `POST /api/commit`, so the Worker's validation runs on it. The script has no production target.
 
+- The seed sends one commit per week, not per month: a month's commit went over the Workers Free CPU limit of 10 ms.
+
 - **Local**: stop `pnpm api:dev` first (`cf dev` locks the state on Windows). It needs `ACCESS_DEV_BYPASS=true` in `api/.dev.vars`.
 - **Test**: the reset posts to the deployed `kuramai-test` Worker, so run `pnpm deploy:test` first; the script never deploys. It needs no question to the user (fake data only), but tell the user first: it drops whatever the last branch wrote.
 - **Credentials** for the test Worker: `api/.reset.vars` (git-ignored) holds `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` of the Access service token `kuramai-test-reset` (expires 2027-11-19). It passes Access through the policy 「Service Auth: kuramai-test reset」, attached only to `kuramai-test`. The Worker accepts it only when `common_name` equals the secret `ACCESS_SERVICE_CLIENT_ID`, unset on `kuramai`.
@@ -51,6 +53,7 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 - **Migration order** (#148 decision 5): ① `pnpm deploy:test`, ② check the test environment with `curl` or the 「測試」 app, ③ merge the PR, ④ ask the user, then `pnpm deploy:prod`. Merging deploys nothing, so the production migration always runs before the production code.
 - **Migrations are additive only**: new tables and new columns. A drop or rename goes in its own later PR, after the code that stops using the old shape is deployed, so the previous code always runs on the new schema.
 - Neither Worker is connected to Workers Builds.
+- `engines` in `package.json` sets only the floor `>=24.22.0`, so Workers Builds' default Node 24 would still work. Raise the floor before 2028-04, or when Workers Builds changes its default.
 - After a `cf` upgrade, run `pnpm deploy:test` once with a bad `CLOUDFLARE_API_TOKEN`: `scripts/run.ts` checks only the exit code of `migrations apply` and `deploy`, and the token fails before anything is written.
 
 **After abandoning a branch** that applied a migration to the test D1:
