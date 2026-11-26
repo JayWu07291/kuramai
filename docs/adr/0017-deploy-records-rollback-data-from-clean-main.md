@@ -1,6 +1,6 @@
 # 部署腳本先記下回復資料，正式環境只從乾淨的 main 部署
 
-`scripts/deploy.ts` 部署新 Worker（`api/`）到 1 個環境。部署前，腳本記下回復用的資料：目前的 Worker 版本 ID 和 D1 Time Travel 的 bookmark。部署後，腳本印出回復指令。正式環境的部署必須從乾淨、和 `origin/main` 相同的 `main` 執行。（#146 決定 6、7，#148 決定 4、5）
+`scripts/deploy.ts` 部署 Worker（`api/`）到 1 個環境。部署前，腳本記下回復用的資料：目前的 Worker 版本 ID 和 D1 Time Travel 的 bookmark。部署後，腳本印出回復指令。正式環境的部署必須從乾淨、和 `origin/main` 相同的 `main` 執行。（#146 決定 6、7，#148 決定 4、5）
 
 理由：
 

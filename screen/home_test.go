@@ -396,3 +396,18 @@ func TestATransferBetweenForeignAccountsShowsTheAmountMoved(t *testing.T) {
 	a.HomeRead("2026-11", m, nil)
 	wantRow(t, a, "存日圓", "¥20,000", "TWD 5,800")
 }
+
+func TestTheMonthMovesAcrossYears(t *testing.T) {
+	for _, c := range []struct {
+		from  string
+		delta int
+		want  string
+	}{
+		{"2026-01", -1, "2025-12"},
+		{"2026-12", 1, "2027-01"},
+	} {
+		if got := screen.ShiftMonth(c.from, c.delta); got != c.want {
+			t.Errorf("%s 移動 %d 個月是 %s，要 %s", c.from, c.delta, got, c.want)
+		}
+	}
+}

@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type AccessVerifier, jwtVerifier, setAccessVerifier } from "../src/access";
+import app from "../src/index";
 import { api, errorCode } from "./helpers";
 
 const TEAM = `https://${env.ACCESS_TEAM_DOMAIN}`;
@@ -73,6 +74,51 @@ describe("Access 登入驗證", () => {
 
   it("找不到的路徑也要先通過 Access", async () => {
     expect((await api("/nope")).status).toBe(401);
+  });
+
+  it("白名單的 email 不分大小寫", async () => {
+    expect((await withJwt({ email: "Me@Example.COM" })).status).toBe(200);
+  });
+
+  it("不是 JWT 的字串回 401", async () => {
+    const res = await api("/transactions?month=2026-11", { headers: { "Cf-Access-Jwt-Assertion": "not-a-jwt" } });
+    expect(res.status).toBe(401);
+    expect(await errorCode(res)).toBe("INVALID_ACCESS_TOKEN");
+  });
+
+  it.each(["ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "ACCESS_ALLOWED_EMAILS"] as const)(
+    "沒有設定 %s 時一律拒絕，合法的 JWT 也一樣",
+    async (name) => {
+      const request = new Request("https://kuramai.test/api/transactions", {
+        headers: { "Cf-Access-Jwt-Assertion": await token() },
+      });
+      await expect(teamVerifier(request, { ...env, [name]: undefined })).rejects.toMatchObject({
+        status: 500,
+        code: "ACCESS_NOT_CONFIGURED",
+      });
+    },
+  );
+});
+
+describe("本機開發的繞過", () => {
+  const month = "/api/transactions?month=2026-11";
+  const status = async (host: string, bypass: string | undefined) =>
+    (await app.request(`http://${host}${month}`, {}, { ...env, ACCESS_DEV_BYPASS: bypass })).status;
+
+  it.each(["localhost:8787", "127.0.0.1:8787", "[::1]:8787"])("%s 加上 ACCESS_DEV_BYPASS=true 時不用 JWT", async (host) => {
+    expect(await status(host, "true")).toBe(200);
+  });
+
+  it("不是本機的網址不會繞過", async () => {
+    expect(await status("kuramai.test", "true")).toBe(401);
+  });
+
+  it("本機但沒有設定 ACCESS_DEV_BYPASS 時不會繞過", async () => {
+    expect(await status("localhost:8787", undefined)).toBe(401);
+  });
+
+  it.each(["1", "TRUE", "yes"])("ACCESS_DEV_BYPASS=%s 不會繞過：只認 true", async (bypass) => {
+    expect(await status("localhost:8787", bypass)).toBe(401);
   });
 });
 

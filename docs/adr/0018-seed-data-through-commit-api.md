@@ -1,6 +1,6 @@
 # 種子資料走真的寫入路徑，重設只收本機和測試環境
 
-`scripts/reset-db.ts` 把新 Worker 的 D1 重設成種子資料。種子資料由規則套件算出（`go run ./cmd/seed`），再依序送到 `POST /api/commit`，腳本不直接寫 SQL。重設只收本機和測試環境：正式環境的資料是真的。（#168、#208，#148 決定 2）
+`scripts/reset-db.ts` 把 Worker 的 D1 重設成種子資料。種子資料由規則套件算出（`go run ./cmd/seed`），再依序送到 `POST /api/commit`，腳本不直接寫 SQL。重設只收本機和測試環境：正式環境的資料是真的。（#168、#208，#148 決定 2）
 
 理由：
 

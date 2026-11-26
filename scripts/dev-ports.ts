@@ -1,21 +1,6 @@
-import { readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { fileURLToPath } from "node:url";
 
-export const API_PORTS = range(8787, 10);
-export const INSPECTOR_PORTS = range(9229, 10);
 export const RESET_API_PORTS = range(8797, 10);
-export const WEB_PORTS = range(5174, 10);
-
-export const API_PORT_FILE = fileURLToPath(new URL("../.wrangler/dev-api-port", import.meta.url));
-
-export function releasePortFile(file: string, port: number): void {
-  try {
-    if (readFileSync(file, "utf8") === String(port)) rmSync(file);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-  }
-}
 
 function range(start: number, count: number): number[] {
   return Array.from({ length: count }, (_, i) => start + i);

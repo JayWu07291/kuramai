@@ -21,6 +21,35 @@ func TestTheCalculatorWorksInTheOrderOfTheKeys(t *testing.T) {
 	}
 }
 
+func assertTyped(t *testing.T, typed map[string]string) {
+	t.Helper()
+	for keys, want := range typed {
+		t.Run(keys, func(t *testing.T) {
+			a := newEntry(t, screen.Preferences{})
+			typeKeys(a.Entry, keys)
+			if got := a.Entry.Amount.Display(); got != want {
+				t.Errorf("按 %s 顯示 %q，要 %q", keys, got, want)
+			}
+		})
+	}
+}
+
+func TestATypedNumberHasAtMostNineWholeDigitsAndThreeDecimals(t *testing.T) {
+	assertTyped(t, map[string]string{
+		"1234567890":   "123,456,789",
+		"9+1234567890": "123,456,789",
+		"1.23456":      "1.234",
+	})
+}
+
+func TestATypedNumberHasOneDecimalPoint(t *testing.T) {
+	assertTyped(t, map[string]string{"1.2.3": "1.23", ".5": "0.5"})
+}
+
+func TestATypedNumberDropsLeadingZeros(t *testing.T) {
+	assertTyped(t, map[string]string{"007": "7", "0.05": "0.05"})
+}
+
 func TestAnOperatorWhileOneIsWaitingShowsTheResult(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
 	typeKeys(a.Entry, "100+20+")

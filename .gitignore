@@ -1,11 +1,8 @@
 node_modules/
-web/dist/
 .wrangler/
 .dev.vars
 
 .claude/launch.json
-
-.deploy.vars
 
 .cloudflare/
 

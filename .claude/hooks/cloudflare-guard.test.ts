@@ -30,8 +30,8 @@ describe("Cloudflare 指令的 hook", () => {
   it("沒寫環境或指向正式的遠端 D1 操作要問", () => {
     expect(bash(`cf d1 migrations apply ${PROD_D1} --dir migrations`)).toBe("ask");
     expect(bash(`cf d1 query ${PROD_D1} --sql "DELETE FROM entries"`)).toBe("ask");
-    expect(bash("wrangler d1 execute ledger --remote --command 'SELECT 1'")).toBe("ask");
-    expect(bash("pnpm exec wrangler d1 migrations apply ledger --remote")).toBe("ask");
+    expect(bash("wrangler d1 execute kuramai --remote --command 'SELECT 1'")).toBe("ask");
+    expect(bash("pnpm exec wrangler d1 migrations apply kuramai --remote")).toBe("ask");
   });
 
   it("放行指向測試 D1 的遠端操作", () => {
@@ -59,7 +59,7 @@ describe("Cloudflare 指令的 hook", () => {
 
   it("本機 D1 的操作交給一般的權限規則", () => {
     expect(bash("cf d1 migrations apply 6b0c64a0-3f4e-4c2a-9a51-7d3e2f8b1c90 --local --dir migrations")).toBeUndefined();
-    expect(bash("wrangler d1 execute ledger --local --command 'SELECT 1'")).toBeUndefined();
+    expect(bash("wrangler d1 execute kuramai --local --command 'SELECT 1'")).toBeUndefined();
   });
 
   it("唯讀的 Cloudflare 指令交給一般的權限規則", () => {
@@ -106,8 +106,8 @@ describe("Cloudflare 指令的 hook", () => {
     expect(bash("cf deploy --mode kuramai-test & cf deploy")).toBe("ask");
   });
 
-  it("同一段同時寫了測試環境和舊的 ledger 時要問", () => {
-    expect(bash("wrangler d1 execute ledger --remote --command 'SELECT 1' --env kuramai-test")).toBe("ask");
+  it("同一段同時寫了測試環境和正式環境時要問", () => {
+    expect(bash("cf workers secrets bulk --worker kuramai --mode kuramai-test --body @s.json")).toBe("ask");
   });
 
   it("直接用 node 執行部署腳本時照環境判斷", () => {
@@ -144,9 +144,9 @@ describe("Cloudflare 指令的 hook", () => {
   });
 
   it("指向測試 D1 以外的 D1 ID 時要問，即使寫了測試環境", () => {
-    const oldLedgerD1 = "b58cedb9-ecd9-4a47-9296-575352e855b3";
-    expect(bash(`cf d1 query ${oldLedgerD1} --sql "DELETE FROM entries" --mode kuramai-test`)).toBe("ask");
-    expect(bash(`cf d1 migrations apply ${TEST_D1} ${oldLedgerD1} --mode kuramai-test`)).toBe("ask");
+    const otherD1 = "00000000-1111-4222-8333-444444444444";
+    expect(bash(`cf d1 query ${otherD1} --sql "DELETE FROM entries" --mode kuramai-test`)).toBe("ask");
+    expect(bash(`cf d1 migrations apply ${TEST_D1} ${otherD1} --mode kuramai-test`)).toBe("ask");
   });
 
   it("wrangler 的雲端操作一律要問：測試環境只用 cf", () => {
@@ -251,7 +251,7 @@ describe("Cloudflare 指令的 hook", () => {
 
   it("commit、PR 和 issue 的訊息參數不當成指令", () => {
     expect(bash('git commit -q -m "fix(scripts): cf deploy 改成 --mode kuramai" -m "cf d1 query 的說明"')).toBeUndefined();
-    expect(bash("gh pr create --title 'docs: cf deploy' --body 'wrangler rollback (舊 Worker)'")).toBeUndefined();
+    expect(bash("gh pr create --title 'docs: cf deploy' --body 'wrangler rollback (正式環境)'")).toBeUndefined();
     expect(bash('git commit -m "x" && cf deploy --mode kuramai')).toBe("ask");
   });
 
