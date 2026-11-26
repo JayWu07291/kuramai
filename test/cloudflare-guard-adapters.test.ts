@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { antigravityHook } from "../scripts/cloudflare-guard/antigravity.ts";
@@ -73,6 +74,16 @@ describe("hook 腳本的輸入和輸出", () => {
     const out = run("claude", JSON.stringify({ tool_name: "Bash", tool_input: { command: "git status" } }));
     expect(out.status).toBe(0);
     expect(out.stdout).toBe("");
+  });
+
+  it("Antigravity 在 .agents 目錄執行 hooks.json 的指令時輸出 force_ask", () => {
+    const agents = fileURLToPath(new URL("../.agents/", import.meta.url));
+    const config = JSON.parse(readFileSync(`${agents}hooks.json`, "utf8"));
+    const [cmd, ...args] = config["cloudflare-guard"].PreToolUse[0].hooks[0].command.split(" ");
+    const input = JSON.stringify({ toolCall: { name: "run_command", args: { CommandLine: "pnpm deploy:prod" } } });
+    const out = spawnSync(cmd === "node" ? process.execPath : cmd, args, { cwd: agents, input, encoding: "utf8" });
+    expect(out.status).toBe(0);
+    expect(JSON.parse(out.stdout).decision).toBe("force_ask");
   });
 
   it("Antigravity 要問時輸出 force_ask", () => {
