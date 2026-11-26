@@ -3,7 +3,7 @@
     "PreToolUse": [
       {
         "matcher": "run_command",
-        "hooks": [{ "type": "command", "command": "node scripts/cloudflare-guard/antigravity.ts", "timeout": 10 }]
+        "hooks": [{ "type": "command", "command": "node ../scripts/cloudflare-guard/antigravity.ts", "timeout": 10 }]
       }
     ]
   }
