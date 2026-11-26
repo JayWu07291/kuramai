@@ -1,6 +1,6 @@
 # DESIGN.md
 
-How the native apps (iPhone, Windows) look. Appearance only: behaviour lives in `GLOSSARY.md`, the issues and the tests. Format: the 8 sections of Google's DESIGN.md spec (#128 decision 4) plus 2 platform sections. This is the development-period look (#231 L); values and YAML tokens come in the polish period. The PWA keeps its own design system (`docs/agents/design-system.md`) until the switch.
+How the native apps (iPhone, Windows) look. Appearance only: behaviour lives in `GLOSSARY.md`, the issues and the tests. Format: the 8 sections of Google's DESIGN.md spec (#128 decision 4) plus 2 platform sections. This is the development-period look (#231 L); values and YAML tokens come in the polish period.
 
 Conflict rules (#128 decision 3): an ADR or `GLOSSARY.md` beats this doc. A rule MyGO cannot draw becomes the simplest thing MyGO can, recorded here as a deviation.
 
@@ -8,7 +8,7 @@ Conflict rules (#128 decision 3): an ADR or `GLOSSARY.md` beats this doc. A rule
 
 Plain and clear: MyGO's built-in default theme, unchanged, light or dark following the system. Every screen reads its colors and sizes from `c.Theme()`, so a later theme change reaches every screen at once.
 
-**Reference screens**: before laying out an app screen, read its PWA page in `web/src/pages/` and its artboard in the design draft (https://claude.ai/artifact/9RL3a6sR39izF2jsoUjNSH, `project/Paper-*.dc.html`; read it with the Artifact tool). Take their structure: what sits where, which parts scroll, which open a sheet. Colors, sizes and fonts stay this doc's (the user's rule after #292's device check, #231 comment of 2026-11-24). The polish period refines the rest.
+**Reference screens**: before laying out an app screen, read its artboard in the design draft (https://claude.ai/artifact/9RL3a6sR39izF2jsoUjNSH, `project/Paper-*.dc.html`; read it with the Artifact tool) and the current iPhone app's screens in `app/ios/`. Take their structure: what sits where, which parts scroll, which open a sheet. Colors, sizes and fonts stay this doc's (the user's rule after #292's device check, #231 comment of 2026-11-24). The polish period refines the rest.
 
 ## Colors
 
@@ -65,13 +65,13 @@ Built-in MyGO widgets first. Each own component gets one line here (name: purpos
 - Name dialog (`nameDialog`): a `ui.Modal` for 新增子類別, with a 17 bold title, a 名稱 input, the 主類別 chips, the error in `Danger`, then 不新增 and 新增.
 - Categories page (`app/ios/categories.go`, `categoriesView`): opened by 管理 on the entry header (not on a transfer); 返回, the title and 重新讀取, then 4 tabs drawn like the entry tabs: 支出, 收入, 標籤, 店家. A kind tab lists each 主類別 as a 13 `TextMuted` header row, its subcategories as rows with the icon in the subcategory's own color and a system note in 13 `TextMuted`, and 新增子類別; then 新增主類別 and 已封存. 標籤 and 店家 list names in the screen state's order under 新增標籤 or 新增店家. Every row opens its Bottom Sheet: 名稱, for a subcategory also the 主類別 chips, a 6-column icon grid in the chosen color and the 10 color swatches; 儲存 or 新增, and 封存 or 取消封存 except on a system subcategory.
 
-Icons: Remix Icon line SVGs (Apache-2.0), drawn with `ui.Icon`, which takes the text color. Tab and button icons are in `app/ios/icons/remix/`: v4.6.0, and v4.9.0 for those the entry page added in #321 (taken from `@remixicon/react`). Category icons are v4.9.0, the PWA's version, in `app/ios/icons/category/`, one file per code of `rules.Icons` named by the code, mapped as in `web/src/icons.tsx`; a subcategory without an icon shows `ellipsis`.
+Icons: Remix Icon line SVGs (Apache-2.0), drawn with `ui.Icon`, which takes the text color. Tab and button icons are in `app/ios/icons/remix/`: v4.6.0, and v4.9.0 for those the entry page added in #321 (taken from `@remixicon/react`). Category icons are v4.9.0 in `app/ios/icons/category/`, one file per code of `rules.Icons` named by the code; a subcategory without an icon shows `ellipsis`. Each code is this Remix icon (`<name>-line.svg`): `app-window` window, `award` award, `beer` beer, `bike` bike, `book-open` book-open, `briefcase` briefcase, `building-2` building, `bus` bus, `cake` cake-3, `car` car, `car-taxi-front` taxi, `cloud` cloud, `coffee` cup, `cookie` cookie, `cup-soda` drinks-2, `disc-3` album, `egg-fried` bread, `ellipsis` more, `film` film, `flower` flower, `fuel` gas-station, `gamepad-2` gamepad, `gift` gift, `graduation-cap` graduation-cap, `hand-coins` hand-coin, `heart` heart, `heart-pulse` heart-pulse, `hotel` hotel, `house` home-4, `landmark` bank, `laptop` macbook, `moon` moon, `music` music-2, `phone` phone, `pill` capsule, `plane` plane, `repeat` repeat, `scissors` scissors, `shirt` shirt, `shopping-bag` shopping-bag, `shopping-basket` shopping-basket, `shopping-cart` shopping-cart, `smartphone` smartphone, `soup` bowl, `sparkles` sparkling, `sprout` plant, `square-parking` parking, `stethoscope` stethoscope, `sticker` emoji-sticker, `store` store-2, `ticket` ticket, `train-front` train, `trending-up` stock, `tv` tv-2, `users` group, `utensils` restaurant, `wallet` wallet-3, `zap` flashlight.
 
 ## Do's and Don'ts
 
 - Do keep the screen spare: one title, the content, the next action.
 - Do pair every color meaning with a sign or a word.
-- Do write 瀏覽器 (the browser) in screen text, docs and issues, never a browser's name: the app opens the system's default browser, and the user's iPhone default is Edge, not Safari. A browser's name stays only where a fact holds for that browser alone (ADR-0005's WebKit support).
+- Do write 瀏覽器 (the browser) in screen text, docs and issues, never a browser's name: the app opens the system's default browser, and the user's iPhone default is Edge, not Safari. A browser's name stays only where a fact holds for that browser alone.
 - Do use only MyGO's built-in animations, and only for transitions.
 - Don't use frosted glass or liquid glass, emoji, decorative illustrations, or decorative animation.
 

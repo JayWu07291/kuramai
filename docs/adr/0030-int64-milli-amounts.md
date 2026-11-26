@@ -35,6 +35,5 @@
 
 - 範圍：Worker 的 JS 能精確表示 ±2^53 以內的整數，約 9 兆元，遠超過這個帳本。
 - 台幣的估算金額可以有小數，例如 `10,780.374`。對帳後由實際的台幣金額取代。
-- 新 Worker（`api/`）的 D1 欄位維持 `INTEGER`。但存的值的單位改了，所以 D1 必須重設：直接改舊的 migration，再重設。`item_preferences` 表也從 migration 刪掉，因為隱藏品項已經拿掉（#231 的補充留言）。這是第 1 版之前最後 1 次例外。之後的 migration 仍然只能新增（#146 決定 7）。
-- 舊的 `ledger` Worker（`worker/`）和 PWA（`web/`）不改，切換以前照舊。
+- Worker（`api/`）的 D1 欄位維持 `INTEGER`。但存的值的單位改了，所以 D1 必須重設：直接改舊的 migration，再重設。`item_preferences` 表也從 migration 刪掉，因為隱藏品項已經拿掉（#231 的補充留言）。這是第 1 版之前最後 1 次例外。之後的 migration 仍然只能新增（#146 決定 7）。
 - 測試和 `api-examples/` 的金額照新的單位改寫。`docs/agents/testing.md` 的「Amounts are integers end to end」一句在實作的 issue 裡改。
