@@ -22,29 +22,11 @@ export const DIRECTIVES = [
 const isDirective = (text: string) => DIRECTIVES.some((pattern) => pattern.test(text.trim()));
 
 type Range = [number, number];
-type Found = { range: Range; cut?: Range };
+type Found = { range: Range };
 
-const COMMENT_KEYS = new Set(["comments", "leadingComments", "trailingComments", "innerComments"]);
-
-function emptyJsxContainers(node: unknown, found: Range[] = []): Range[] {
-  if (Array.isArray(node)) {
-    for (const child of node) emptyJsxContainers(child, found);
-  } else if (node && typeof node === "object") {
-    const n = node as { type?: string; start?: number; end?: number; expression?: { type?: string } };
-    if (n.type === "JSXExpressionContainer" && n.expression?.type === "JSXEmptyExpression") found.push([n.start!, n.end!]);
-    for (const [key, child] of Object.entries(node)) if (!COMMENT_KEYS.has(key)) emptyJsxContainers(child, found);
-  }
-  return found;
-}
-
-function babelRanges(source: string, plugins: ("typescript" | "jsx")[]): Found[] {
-  const ast = parse(source, { sourceType: "module", plugins });
-  const containers = plugins.includes("jsx") ? emptyJsxContainers(ast.program) : [];
-  return (ast.comments ?? []).map((c) => {
-    const range: Range = [c.start!, c.end!];
-    const cut = containers.find(([start, end]) => start <= range[0] && range[1] <= end);
-    return { range, cut };
-  });
+function babelRanges(source: string): Found[] {
+  const ast = parse(source, { sourceType: "module", plugins: ["typescript"] });
+  return (ast.comments ?? []).map((c): Found => ({ range: [c.start!, c.end!] }));
 }
 
 type Syntax = {
@@ -100,19 +82,14 @@ const HASH: Syntax = { lineMarker: "#", lineMarkerAt: "after-space", quotes: `"'
 const C_LIKE: Syntax = { lineMarker: "//", blocks: [C_BLOCK], quotes: '"' };
 
 const SCANNERS: Record<string, (source: string) => Found[]> = {
-  ts: (s) => babelRanges(s, ["typescript"]),
-  tsx: (s) => babelRanges(s, ["typescript", "jsx"]),
+  ts: babelRanges,
   go: (s) => lexRanges(s, { lineMarker: "//", blocks: [C_BLOCK], quotes: `"'`, rawQuotes: "`" }),
-  css: (s) => lexRanges(s, { blocks: [C_BLOCK], quotes: `"'` }),
-  html: (s) => lexRanges(s, { lineMarker: "//", blocks: [C_BLOCK, ["<!--", "-->"]], quotes: `"'` }),
   json: (s) => lexRanges(s, C_LIKE),
-  jsonc: (s) => lexRanges(s, C_LIKE),
   strings: (s) => lexRanges(s, C_LIKE),
   sql: (s) => lexRanges(s, { lineMarker: "--", blocks: [C_BLOCK], quotes: `"'`, escapes: false }),
   yml: (s) => lexRanges(s, HASH),
   yaml: (s) => lexRanges(s, HASH),
   sh: (s) => lexRanges(s, HASH),
-  example: (s) => lexRanges(s, HASH),
   gitignore: (s) => lexRanges(s, { lineMarker: "#", lineMarkerAt: "line-start" }),
   gitattributes: (s) => lexRanges(s, { lineMarker: "#", lineMarkerAt: "line-start" }),
 };
@@ -143,13 +120,13 @@ export function commentsIn(path: string, source: string): Comment[] {
   if (!scan) return [];
   const starts = lineStarts(source);
   return scan(source)
-    .map(({ range: [start, end], cut }) => ({
+    .map(({ range: [start, end] }): Comment => ({
       start,
       end,
       line: lineOf(starts, start),
       endLine: lineOf(starts, end - 1),
       text: source.slice(start, end),
-      cut: cut ?? [start, end],
+      cut: [start, end],
     }))
     .filter((c) => !isDirective(c.text));
 }
