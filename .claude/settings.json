@@ -11,7 +11,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/cloudflare-guard.ts\"",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/cloudflare-guard/claude.ts\"",
             "timeout": 10
           }
         ]
