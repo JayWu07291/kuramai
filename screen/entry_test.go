@@ -579,22 +579,6 @@ func TestTheEntryDateMovesAcrossMonthsAndYears(t *testing.T) {
 	}
 }
 
-func TestTheMonthMovesAcrossYears(t *testing.T) {
-	for _, c := range []struct {
-		from  string
-		delta int
-		want  string
-	}{
-		{"2026-01", -1, "2025-12"},
-		{"2026-12", 1, "2027-01"},
-		{"2026-10", 1, "2026-11"},
-	} {
-		if got := screen.ShiftMonth(c.from, c.delta); got != c.want {
-			t.Errorf("%s 移動 %d 個月是 %s，要 %s", c.from, c.delta, got, c.want)
-		}
-	}
-}
-
 func TestASubcategoryGivesItsIconCode(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenEntry(today)

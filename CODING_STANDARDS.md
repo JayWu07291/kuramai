@@ -1,6 +1,6 @@
 # Coding standards
 
-審查時讀這份。這裡只放要靠判斷、工具擋不下來的規則；型別、測試、PR body 的 `Closes #N` 由 CI 檢查。名詞以 `GLOSSARY.md` 為準，畫面規則見 `DESIGN.md`。
+Read this when reviewing. It holds only the rules that need judgement and that tools cannot catch; types, tests and the `Closes #N` in a PR body are checked by CI. Terms follow `GLOSSARY.md`; screen rules are in `DESIGN.md`.
 
 ## Go rules package (`rules/`)
 
@@ -21,15 +21,15 @@
 
 - **One type with an explicit state for data being sent**: data that goes through sending, failed and sent is one type with a state field, kept apart from the form (e.g. `Outgoing` in `screen/outbox.go`). The form edits a copy.
 
-## 交易的欄位
+## Transaction fields
 
-- **新欄位走完整條路**：`rules.Entry` 加欄位時，`rules/input_test.go` 的 `TestEveryKindOfTransactionDecodesToTheEntrySent` 中有這個欄位的交易，要給它一個不是預設值的值。這個測試檢查送出的輸入解碼後和送出的相同（ADR-0013）。新欄位也要寫進稽核快照（`rules/entry.go` 的 `expenseSnapshot` 等）。
-- **只有部分交易有值的欄位**（例如 `toAmount`、`homeAmount`）：在稽核快照裡沒有值時不放（`transferSnapshot`、`rules/stored.go` 的 `withHomeAmount`），其他交易的稽核紀錄才不會多出欄位。
+- **A new field goes the whole way**: a field added to a `rules.Entry` gets a non-default value in every case of `TestEveryKindOfTransactionDecodesToTheEntrySent` (`rules/input_test.go`) whose kind has it; that test checks the sent input decodes back to itself (ADR-0013). The field also goes into the audit snapshot (`expenseSnapshot` and its siblings in `rules/entry.go`).
+- **A field only some transactions have** (e.g. `toAmount`, `homeAmount`) stays out of the audit snapshot when it has no value (`transferSnapshot`, `withHomeAmount` in `rules/stored.go`), so other transactions' audit rows gain no field.
 
-## 註解和文件
+## Comments and docs
 
-- **本機啟動條件跟著文件走**：改了 `pnpm api:dev` 需要的東西（新的 env 變數、`api/.dev.vars`、migration、port），同一個 PR 要更新 `docs/agents/cloudflare-cli.md` 的「Local run」。漏掉的話，照文件啟動的 agent 會直接撞到錯誤（例如沒有 `ACCESS_DEV_BYPASS` 時，本機 `/api` 全部回 401 或 500）。
-- **`#N` 指 GitHub 的 issue 或 PR 號碼**，不是 issue 標題前面的數字。標題前的「14：」是規格裡的工作順序，和號碼常常差 1～2 號（例如 #15 的標題是「14：外幣現金和兌換」）。寫 `#N` 前先用 `gh issue view N` 確認標題對得上。
-- **不寫註解**：程式碼和設定檔都不得有註解。設定檔包含 YAML、shell 腳本、SQL migration、JSON、`.strings` 和 `.gitignore`。完整的清單是 `scripts/comments.ts` 的 `SCANNERS`。產生的檔案（`pnpm-lock.yaml`）不檢查。識別字說明程式碼做什麼。不明顯的決定寫進 ADR（`docs/adr/`），限制寫成測試和測試名稱。`pnpm check` 的 `comments` 步驟（`scripts/comments.ts`）擋下新的註解。
-  - 舊的註解用棘輪逐步刪掉：`scripts/comment-baseline.json` 記下每則現有註解的雜湊。新的或改寫過的註解不在裡面，檢查會失敗。baseline 只能變少。唯一的例外：`SCANNERS` 加進新的檔案種類時，同一個 PR 把那些檔案現有的註解加進 baseline，原有的項目不得改動。刪註解的流程是 `/delete-comment` skill。
-  - 編譯器和工具讀的指令不算註解，清單是 `scripts/comments.ts` 的 `DIRECTIVES`。
+- **Local start-up follows the docs**: a change to what `pnpm api:dev` needs (a new env variable, `api/.dev.vars`, a migration, a port) updates "Local run" in `docs/agents/cloudflare-cli.md` in the same PR. Otherwise an agent following the doc hits the error at once (e.g. without `ACCESS_DEV_BYPASS` every local `/api` call returns 401 or 500).
+- **`#N` is a GitHub issue or PR number**, not the number in front of an issue title. The "14：" in a title is the spec's work order and is often 1–2 off the number (e.g. #15 is titled 「14：外幣現金和兌換」). Before writing `#N`, check the title with `gh issue view N`.
+- **No comments**: code and config files carry none. Config files include YAML, shell scripts, SQL migrations, JSON, `.strings` and `.gitignore`; the full list is `SCANNERS` in `scripts/comments.ts`. Generated files (`pnpm-lock.yaml`) are not checked. Identifiers say what the code does; a decision that is not obvious goes into an ADR (`docs/adr/`), a constraint into a test and its name. The `comments` step of `pnpm check` (`scripts/comments.ts`) blocks new comments.
+  - Old comments go through a ratchet: `scripts/comment-baseline.json` holds the hash of each existing comment. A new or rewritten comment is not in it and fails the check. The baseline only shrinks. One exception: when `SCANNERS` gains a file kind, the same PR adds those files' existing comments to the baseline and leaves the other entries as they are. Deleting comments follows the `/delete-comment` skill.
+  - Directives read by compilers and tools are not comments; the list is `DIRECTIVES` in `scripts/comments.ts`.

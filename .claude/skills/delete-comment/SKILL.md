@@ -38,7 +38,6 @@ Done when: every listed comment has a row.
 ## 3. Act on each kind
 
 - **Config files**:
-  - A comment in an env example file that shows a key to set (`# ACCESS_AUD=…`) is a decision record. The steps it stands for go in `docs/agents/cloudflare-cli.md` ("Local run" or "Deploying").
   - A `#` after a space inside a YAML value is a comment too: `name: Check Closes #<issue>` names the step `Check Closes`. Deleting it leaves the value as YAML already reads it.
   - A `#` line inside a YAML block scalar that is not a script (`body: |` with Markdown) is content, not a comment. Leave it out of `--delete` and fix the scanner first.
   - D1 tracks applied migrations by file name only (`d1_migrations` has `id`, `name`, `applied_at`). Deleting a comment in an applied migration changes nothing in the database.

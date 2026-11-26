@@ -21,16 +21,9 @@ func TestTheCalculatorWorksInTheOrderOfTheKeys(t *testing.T) {
 	}
 }
 
-func TestATypedNumberStaysWithinItsDigitsAndHasOneDecimalPoint(t *testing.T) {
-	for keys, want := range map[string]string{
-		"1234567890":   "123,456,789",
-		"1.23456":      "1.234",
-		"1.2.3":        "1.23",
-		".5":           "0.5",
-		"007":          "7",
-		"0.05":         "0.05",
-		"9+1234567890": "123,456,789",
-	} {
+func assertTyped(t *testing.T, typed map[string]string) {
+	t.Helper()
+	for keys, want := range typed {
 		t.Run(keys, func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})
 			typeKeys(a.Entry, keys)
@@ -39,6 +32,22 @@ func TestATypedNumberStaysWithinItsDigitsAndHasOneDecimalPoint(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestATypedNumberHasAtMostNineWholeDigitsAndThreeDecimals(t *testing.T) {
+	assertTyped(t, map[string]string{
+		"1234567890":   "123,456,789",
+		"9+1234567890": "123,456,789",
+		"1.23456":      "1.234",
+	})
+}
+
+func TestATypedNumberHasOneDecimalPoint(t *testing.T) {
+	assertTyped(t, map[string]string{"1.2.3": "1.23", ".5": "0.5"})
+}
+
+func TestATypedNumberDropsLeadingZeros(t *testing.T) {
+	assertTyped(t, map[string]string{"007": "7", "0.05": "0.05"})
 }
 
 func TestAnOperatorWhileOneIsWaitingShowsTheResult(t *testing.T) {
