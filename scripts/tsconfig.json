@@ -14,5 +14,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": [".", "../.claude/hooks", "../api/environments.ts"]
+  "include": [".", "../test", "../api/environments.ts"]
 }
