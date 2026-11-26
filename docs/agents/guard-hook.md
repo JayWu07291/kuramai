@@ -28,8 +28,8 @@ A change to a rule goes into `rules.ts` and its test, never into an adapter.
 | Input | `tool_name`, `tool_input.command` | `toolCall.name`, `toolCall.args.CommandLine` |
 | Allow | `permissionDecision: "allow"` | `decision: "auto_approve"` |
 | Ask | `permissionDecision: "ask"` | `decision: "force_ask"`, never `"ask"` |
-| Nothing to say | no output | `decision: "allow"` (defer to the next hook or the preset) |
-| Cloudflare MCP `execute` | the hook asks | turned off in `.agents/mcp_config.json` (`disabledTools`) |
+| Nothing to say | no output | `decision: "allow"`: "Allows the tool call to proceed, delegating to the next hook or default policy" (`hooks.md`) |
+| Cloudflare MCP `execute` | the hook asks | turned off in `.agents/mcp_config.json` (`disabledTools`): the hook covers only `run_command`, and Antigravity's docs do not give MCP tool names for a matcher |
 
 - Antigravity's `hooks.md` says `ask` "respects 'Always Allow' settings" and `force_ask` "always prompts, ignoring cached permissions". It does not say how either behaves under the Auto or Turbo preset (unconfirmed). Keep the Antigravity preset on Request Review so a broken hook still leaves a prompt.
 - Antigravity runs `node scripts/cloudflare-guard/antigravity.ts` with a relative path: its docs do not say the hook's working directory (unconfirmed). If the hook cannot start, the Request Review preset still asks.

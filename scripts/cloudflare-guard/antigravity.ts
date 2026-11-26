@@ -1,4 +1,5 @@
-import { type Decision, decide, REASONS, readStdin } from "./rules.ts";
+import { type Decision, decide, REASONS } from "./rules.ts";
+import { readStdin } from "./stdin.ts";
 
 type AntigravityInput = { toolCall?: { name?: unknown; args?: { CommandLine?: unknown } } };
 

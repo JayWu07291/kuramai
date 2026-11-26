@@ -11,9 +11,9 @@ const antigravity = (command: string) =>
   antigravityHook(JSON.stringify({ toolCall: { name: "run_command", args: { CommandLine: command, Cwd: "/repo" } } }))
     .decision;
 
-const SAME = { ask: "force_ask", allow: "auto_approve", none: "allow" } as const;
+const ANTIGRAVITY_DECISION = { ask: "force_ask", allow: "auto_approve", none: "allow" } as const;
 
-const COMMANDS: [command: string, expected: keyof typeof SAME][] = [
+const COMMANDS: [command: string, expected: keyof typeof ANTIGRAVITY_DECISION][] = [
   ["pnpm deploy:prod", "ask"],
   ["pnpm exec cf deploy --mode kuramai", "ask"],
   ["npx wrangler delete --name kuramai-not-a-worker", "ask"],
@@ -28,7 +28,7 @@ const COMMANDS: [command: string, expected: keyof typeof SAME][] = [
 describe("Cloudflare 防護 hook 的 2 個轉接層", () => {
   it.each(COMMANDS)("同一個指令在 2 邊得到同一個判斷：%s", (command, expected) => {
     expect(claude(command) ?? "none").toBe(expected);
-    expect(antigravity(command)).toBe(SAME[expected]);
+    expect(antigravity(command)).toBe(ANTIGRAVITY_DECISION[expected]);
   });
 
   it("Claude Code 的 PowerShell 工具照同一套規則", () => {
