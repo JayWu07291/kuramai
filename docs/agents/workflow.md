@@ -13,7 +13,7 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 
 ## Areas
 
-Each implementation ticket has a line "會改的區域" naming the areas it changes (e.g. `rules/`, `worker/`, `app/ios/`). Tickets whose areas overlap are ordered with blocking.
+Each implementation ticket has a line "會改的區域" naming the areas it changes (e.g. `rules/`, `api/`, `app/ios/`). Tickets whose areas overlap are ordered with blocking.
 
 **Splitting a spec into tickets** follows ports and adapters, and this overrides the `to-tickets` skill's vertical slices. Core tickets come first: `rules/`, `syncer/`, `screen/`, the Worker, each tested at its seam with no GUI. Layout tickets (`app/ios/`, later the Windows app) come last, blocked by the core tickets they draw. A layout ticket only arranges what the screen state gives; when it needs more data, the gap goes back into a core ticket. #231 split this way: #237 and #238 (core), then #292 (layout).
 
@@ -31,8 +31,8 @@ Shared docs are not an area: `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 - **Reading**: read a package's interface with `go doc -all ./<package>` first, then open only the files you will change and those whose internal behaviour you need. `rules/`, `syncer/` and `screen/` are 147 KB of non-test source and 22 KB of `go doc -all`. Of a parent spec, read only the sections the issue names.
 - **TDD** with the `tdd` skill, red before green:
   - Go rules package: every change, at seam 1 (the package's public API).
-  - New Worker: the seam 2 test first.
-  - The seams, their fakes and the old seams are in `docs/agents/testing.md`.
+  - Worker (`api/`): the seam 2 test first.
+  - The seams and their fakes are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
 - Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check` (`scripts/check.ts`) runs the steps of CI's `ts` and `go` groups one after another (CI runs the 2 groups at once), and stops at the first failure: `tsc`, `comments` (the comment ratchet, `scripts/comments.ts`), Vitest, the `gofmt` check, `golangci-lint`, `go vet`, `go test ./...`, `GOOS=windows go build ./...`. `pnpm check ts` runs only the first 3 steps, `pnpm check go` only the Go steps. The `gofmt` check covers only the directories `go list ./...` prints: `gofmt -l .` also scans `node_modules` and `.claude/worktrees`.
 - After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`. A `go run …actionlint@<version>` downloads code at run time, and the auto mode classifier denies it.

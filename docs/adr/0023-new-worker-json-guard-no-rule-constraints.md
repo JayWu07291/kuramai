@@ -1,6 +1,6 @@
-# 新 Worker 用 json() 讓 batch 失敗，D1 不放規則的限制
+# Worker 用 json() 讓 batch 失敗，D1 不放規則的限制
 
-新 Worker（`api/`）在 batch 中比對不符時，用 `json('guard failed')` 讓整個 batch 失敗：SQLite 只能在 trigger 中 `RAISE`，`json()` 收到不是 JSON 的字串時丟出錯誤。D1 不設規則的 UNIQUE 或 CHECK：名稱不得重複、幣別和種類不得改，都由規則套件決定（`CODING_STANDARDS.md` 的 Migrations are additive）。寫入的其他做法照 #138、#165 和 #200。
+Worker（`api/`）在 batch 中比對不符時，用 `json('guard failed')` 讓整個 batch 失敗：SQLite 只能在 trigger 中 `RAISE`，`json()` 收到不是 JSON 的字串時丟出錯誤。D1 不設規則的 UNIQUE 或 CHECK：名稱不得重複、幣別和種類不得改，都由規則套件決定（`CODING_STANDARDS.md` 的 Migrations are additive）。寫入的其他做法照 #138、#165 和 #200。
 
 ## Consequences
 
