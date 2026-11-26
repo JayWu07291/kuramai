@@ -1,8 +1,0 @@
-export type Bindings = {
-  DB: D1Database;
-  ASSETS: Fetcher;
-  ACCESS_TEAM_DOMAIN?: string;
-  ACCESS_AUD?: string;
-  ACCESS_ALLOWED_EMAILS?: string;
-  ACCESS_DEV_BYPASS?: string;
-};

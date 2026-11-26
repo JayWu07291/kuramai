@@ -79,7 +79,7 @@ func TestAShortcutIgnoresOnlyItsInvalidParameter(t *testing.T) {
 	}
 }
 
-func TestAShortcutAmountIsNormalizedLikeThePWA(t *testing.T) {
+func TestAShortcutAmountDropsExtraZerosAndTakesAtMostNineDigits(t *testing.T) {
 	for raw, want := range map[string]string{
 		"0120":        "120",
 		"12.50":       "12.5",

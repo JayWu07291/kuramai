@@ -1,6 +1,0 @@
-{
-  "files": [],
-  "compilerOptions": {
-    "paths": { "@/*": ["./web/src/*"] }
-  }
-}
