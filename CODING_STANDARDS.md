@@ -16,6 +16,9 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 - **One commit is one `db.batch()`**: the ledger version guard is the first statement and the version bump the last, so a stale commit writes nothing. Never read a value before the batch and write based on it. One exception: the commit's transaction dates before the write, which pick the months to rebuild, are read in the same read as the ledger version; a version different from the commit's is a 409, so the batch's own guard proves nothing changed in between (ADR-0010).
 - **Migrations are additive** (#146 decision 7): new tables and columns only. Avoid `CHECK` constraints that list values a rule may change (kinds, payment methods): SQLite cannot alter them without rebuilding the table.
 - **Responses follow their examples**: a PR that changes a request or response shape updates its file in `api-examples/` too.
+- **API version** (#243): the APPs send `Kuramai-Api-Version: <syncer.APIVersion>`; below `MIN_API_VERSION` (`api/src/api-version.ts`) the Worker answers 426 `UPDATE_REQUIRED`.
+  - Change the Worker by adding only: a new field or endpoint keeps every APP working and needs no version change.
+  - To break the format: ① raise `syncer.APIVersion` and make the APP speak both formats, ② publish the APPs (「正式」 tag) and wait until the user has updated each device, ③ then raise `MIN_API_VERSION` and deploy the Worker. The Worker first breaks every APP not yet updated.
 
 ## APP screen state (`screen/`)
 
@@ -28,7 +31,7 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 
 ## Comments and docs
 
-- **Local start-up follows the docs**: a change to what `pnpm api:dev` needs (a new env variable, `api/.dev.vars`, a migration, a port) updates "Local run" in `docs/agents/cloudflare-cli.md` in the same PR. Otherwise an agent following the doc hits the error at once (e.g. without `ACCESS_DEV_BYPASS` every local `/api` call returns 401 or 500).
+- **Local start-up follows the docs**: a change to what `pnpm api:dev` needs (a new env variable, `api/.dev.vars`, a migration, a port) updates "Local run" in `docs/agents/cloudflare-cli.md` in the same PR.
 - **`#N` is a GitHub issue or PR number**, not the number in front of an issue title. The "14：" in a title is the spec's work order and is often 1–2 off the number (e.g. #15 is titled 「14：外幣現金和兌換」). Before writing `#N`, check the title with `gh issue view N`.
 - **No comments**: code and config files carry none. Config files include YAML, shell scripts, SQL migrations, JSON, `.strings` and `.gitignore`; the full list is `SCANNERS` in `scripts/comments.ts`. Generated files (`pnpm-lock.yaml`) are not checked. Identifiers say what the code does; a decision that is not obvious goes into an ADR (`docs/adr/`), a constraint into a test and its name. The `comments` step of `pnpm check` (`scripts/comments.ts`) blocks new comments.
   - Old comments go through a ratchet: `scripts/comment-baseline.json` holds the hash of each existing comment. A new or rewritten comment is not in it and fails the check. The baseline only shrinks. One exception: when `SCANNERS` gains a file kind, the same PR adds those files' existing comments to the baseline and leaves the other entries as they are. Deleting comments follows the `/delete-comment` skill.
