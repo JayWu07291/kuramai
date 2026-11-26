@@ -1,6 +1,6 @@
 import { ENVIRONMENTS, PRODUCTION, TEST } from "../../api/environments.ts";
 
-export type ToolCall = { tool_name: string; tool_input: { command?: unknown } };
+export type Call = { kind: "shell"; command: unknown } | { kind: "cloudflare-mcp-execute" };
 export type Decision = "allow" | "ask";
 
 const normalize = (w: string) => w.toLowerCase().replaceAll("-", "");
@@ -126,11 +126,9 @@ function decideSegment(segment: string): Decision | undefined {
 
 const D1_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
-const CLOUDFLARE_MCP_EXECUTE = "mcp__plugin_cloudflare_cloudflare__execute";
-
-export function decide(call: ToolCall): Decision | undefined {
-  if (call.tool_name === CLOUDFLARE_MCP_EXECUTE) return "ask";
-  const command = typeof call.tool_input.command === "string" ? call.tool_input.command : "";
+export function decide(call: Call): Decision | undefined {
+  if (call.kind === "cloudflare-mcp-execute") return "ask";
+  const command = typeof call.command === "string" ? call.command : "";
   const text = dropMessages(dropTextHeredocs(command));
   if (/\bdeploy:prod\b/.test(text)) return "ask";
   return decideCommand(joinContinuations(text));
@@ -144,27 +142,7 @@ function decideCommand(command: string): Decision | undefined {
   return undefined;
 }
 
-const REASONS: Record<Decision, string> = {
+export const REASONS: Record<Decision, string> = {
   allow: `明確指向測試環境（${TEST}）。`,
   ask: "可能碰到正式環境：沒寫環境、指向正式環境、pnpm deploy:prod 或 Cloudflare MCP 的 execute（#148 決定 11）。",
 };
-
-async function main() {
-  let input = "";
-  for await (const chunk of process.stdin) input += chunk;
-  let decision: Decision | undefined;
-  try {
-    decision = decide(JSON.parse(input) as ToolCall);
-  } catch {
-    decision = "ask";
-  }
-  if (!decision) return;
-  const hookSpecificOutput = {
-    hookEventName: "PreToolUse",
-    permissionDecision: decision,
-    permissionDecisionReason: REASONS[decision],
-  };
-  process.stdout.write(JSON.stringify({ hookSpecificOutput }));
-}
-
-if (import.meta.main) await main();

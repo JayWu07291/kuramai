@@ -1,13 +1,11 @@
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENTS } from "../../api/environments.ts";
-import { decide } from "./cloudflare-guard.ts";
+import { ENVIRONMENTS } from "../api/environments.ts";
+import { decide } from "../scripts/cloudflare-guard/rules.ts";
 
 const PROD_D1 = ENVIRONMENTS.kuramai.d1Id;
 const TEST_D1 = ENVIRONMENTS["kuramai-test"].d1Id;
 
-const bash = (command: string) => decide({ tool_name: "Bash", tool_input: { command } });
+const bash = (command: string) => decide({ kind: "shell", command });
 
 describe("Cloudflare 指令的 hook", () => {
   it("放行明確部署到測試環境的指令", () => {
@@ -69,7 +67,7 @@ describe("Cloudflare 指令的 hook", () => {
   });
 
   it("Cloudflare MCP 的 execute 一律要問", () => {
-    expect(decide({ tool_name: "mcp__plugin_cloudflare_cloudflare__execute", tool_input: {} })).toBe("ask");
+    expect(decide({ kind: "cloudflare-mcp-execute" })).toBe("ask");
   });
 
   it("pnpm deploy:prod 一律要問", () => {
@@ -81,13 +79,6 @@ describe("Cloudflare 指令的 hook", () => {
   it("放行部署測試環境的 pnpm deploy:test", () => {
     expect(bash("pnpm deploy:test")).toBe("allow");
     expect(bash("pnpm deploy:test && pnpm deploy:prod")).toBe("ask");
-  });
-
-  it("PowerShell 工具的指令照同一套規則", () => {
-    const ps = (command: string) => decide({ tool_name: "PowerShell", tool_input: { command } });
-    expect(ps("pnpm exec cf deploy")).toBe("ask");
-    expect(ps("pnpm deploy:prod")).toBe("ask");
-    expect(ps("pnpm exec cf deploy --mode kuramai-test")).toBe("allow");
   });
 
   it("deploy:test 只在整段就是 pnpm deploy:test 時放行", () => {
@@ -271,27 +262,5 @@ describe("Cloudflare 指令的 hook", () => {
 
   it("同一段指令同時寫了測試和正式時要問", () => {
     expect(bash("cf deploy --mode kuramai-test --mode kuramai")).toBe("ask");
-  });
-});
-
-describe("hook 腳本的輸入和輸出", () => {
-  const script = fileURLToPath(new URL("./cloudflare-guard.ts", import.meta.url));
-  const run = (stdin: string) => spawnSync(process.execPath, [script], { input: stdin, encoding: "utf8" });
-
-  it("要問時輸出 PreToolUse 的 ask 決定", () => {
-    const out = run(JSON.stringify({ tool_name: "Bash", tool_input: { command: "pnpm deploy:prod" } }));
-    expect(out.status).toBe(0);
-    expect(JSON.parse(out.stdout).hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "ask" });
-  });
-
-  it("和 Cloudflare 無關時不輸出", () => {
-    const out = run(JSON.stringify({ tool_name: "Bash", tool_input: { command: "git status" } }));
-    expect(out.status).toBe(0);
-    expect(out.stdout).toBe("");
-  });
-
-  it("讀不懂輸入時要問", () => {
-    const out = run("not json");
-    expect(JSON.parse(out.stdout).hookSpecificOutput.permissionDecision).toBe("ask");
   });
 });
