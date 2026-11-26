@@ -6,7 +6,7 @@ export type Decision = "allow" | "ask";
 const normalize = (w: string) => w.toLowerCase().replaceAll("-", "");
 
 const TEST_TARGETS = new Set([TEST, ENVIRONMENTS[TEST].d1Id].map(normalize));
-const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id, "ledger"].map(normalize));
+const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id].map(normalize));
 
 const joinContinuations = (command: string) => command.replace(/\\\r?\n/g, " ");
 

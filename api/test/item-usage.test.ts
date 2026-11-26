@@ -8,7 +8,7 @@ import { resetLedger } from "./ledger";
 beforeEach(() => resetLedger(commitRequest.ledgerVersion));
 
 type Use = {
-  kind?: "expense" | "income";
+  kind?: "expense" | "income" | "transfer" | "opening_balance" | "cash_count";
   item: string;
   date: string;
   createdAt: string;
@@ -24,7 +24,7 @@ function rowsOf(use: Use) {
   const kind = use.kind ?? "expense";
   const amount = use.amount ?? 100_000;
   const account = use.account ?? "cash";
-  const method = kind === "income" ? null : (use.method ?? "cash");
+  const method = kind === "expense" ? (use.method ?? "cash") : null;
   const subcategory = use.subcategory ?? (kind === "income" ? "salary" : "lunch");
   const input = {
     kind,
@@ -229,6 +229,20 @@ describe("GET /api/item-usage", () => {
     );
     expect((await usage("lunch")).last_payment).toEqual({
       expense: { payment_account_id: "esun", payment_method: "transfer" },
+      income: { payment_account_id: "esun" },
+    });
+  });
+
+  it("轉帳、期初餘額和現金盤點不改變全域上次使用", async () => {
+    await record(
+      { item: "便當", date: "2026-11-09", createdAt: "2026-11-09T04:00:00Z", account: "esun", method: "card" },
+      { kind: "income", item: "薪資", date: "2026-11-05", createdAt: "2026-11-09T05:00:00Z", account: "esun" },
+      { kind: "transfer", item: "ATM 提款", date: "2026-11-10", createdAt: "2026-11-10T04:00:00Z" },
+      { kind: "opening_balance", item: "期初餘額", date: "2026-11-01", createdAt: "2026-11-11T04:00:00Z" },
+      { kind: "cash_count", item: "現金盤點", date: "2026-11-12", createdAt: "2026-11-12T04:00:00Z" },
+    );
+    expect((await usage("lunch")).last_payment).toEqual({
+      expense: { payment_account_id: "esun", payment_method: "card" },
       income: { payment_account_id: "esun" },
     });
   });

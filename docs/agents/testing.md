@@ -6,14 +6,14 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red ‚Ü
 
 1. **Behaviour through the seam.** Call the seam's public API. Internal functions and the shape of the SQL stay untested.
 2. **One rule per test.** The test name is that rule as one sentence in `GLOSSARY.md` terms, e.g. `TestNewTWDExpensePostingsSumToZero`. Go table-driven tests only when one rule has several inputs; each case name is still a rule.
-3. **Red before green**, one cycle at a time. The Go rules package is always test-first. The new Worker writes its seam 2 test before the code.
+3. **Red before green**, one cycle at a time. The Go rules package is always test-first. The Worker writes its seam 2 test before the code.
 
 ## Seams
 
 | Seam | Where and how | Fakes |
 |---|---|---|
 | 1: Go rules package (`rules/`) | `go test`, calling the package's exported functions. `rules.Ledger` is the main entry: assemble, then apply (see Ledger). | None. Today's date, rates and the ledger are arguments. |
-| 2: new Worker HTTP API | `api/test/*.test.ts`: Vitest with `@cloudflare/vitest-plugin`, requests through `SELF.fetch`, a real local D1 with `api/migrations`. Check D1's state through the read endpoints, not by querying tables; set up the ledger in `api/test/ledger.ts`: `resetLedger` re-runs the default-categories migration and writes the payment accounts through a commit. Write rows the commit cannot write yet directly there. | The Access verifier. The Worker does not forward rates (see Rate source). |
+| 2: Worker HTTP API (`api/`) | `api/test/*.test.ts`: Vitest with `@cloudflare/vitest-plugin`, requests through `SELF.fetch`, a real local D1 with `api/migrations`. Check D1's state through the read endpoints, not by querying tables; set up the ledger in `api/test/ledger.ts`: `resetLedger` re-runs the default-categories migration and writes the payment accounts through a commit. Write rows the commit cannot write yet directly there. | The Access verifier. The Worker does not forward rates (see Rate source). |
 | 3: the APPs' shared packages: sync package (`syncer/`), login package (`auth/`) | `go test`. See Screen cache, Sync loop and Login. | Sync package: a fake API that returns only the files in `api-examples/` (`syncer/fake_api_test.go`), a fake clock (`syncer.Config.Now`, and `Sleep` for the backoff), real files in `t.TempDir()`; the rules package is real. Login package: a fake Access built on `httptest` (`auth/fake_access_test.go`), Secrets in memory. |
 | 4: Windows-only Go packages | `go test` on Linux (CI is ubuntu). From stage 3 on. | Windows-only parts sit behind interfaces and are swapped for fakes. A seam 4 package imports neither the Windows API nor MyGO screens (#147 decision 3). |
 | 5: screen state (`screen/`) | `go test ./screen`, calling `screen.App` and `screen.Entry`, with a real `syncer.Sync` reading from the fake Worker (helpers in `screen/fixtures_test.go`). Imports neither MyGO nor `app/` (`screen/imports_test.go`). See Screen state and layout. | The shared fake Worker, `fakeworker.New` (`internal/fakeworker`): the read endpoints from `api-examples/` at ledger version 9, including `/api/fx-transactions`. `screen` and `app/ios` tests both use it. Only test files import it: `internal/fakeworker/imports_test.go` parses the source files itself, not `go list`, because `go test` caches a result against the files the test opens, and `pnpm check` runs without `-count=1`. |
@@ -61,7 +61,7 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red ‚Ü
 
 **Seed data**: `api/test/seed.test.ts` sends every commit from `go run ./cmd/seed` (today fixed at 2026-11-12) to the Worker in order, on a new ledger (`emptyLedger` in `api/test/ledger.ts`): each answers 200, and the final ledger version equals the commit count. The test runs in workerd and cannot run commands, so `api/vitest.config.ts` runs `go run ./cmd/seed` in Node and passes the JSON through Vitest's `provide` (`inject("seedCommits")`). Running the api tests therefore needs Go. The pool plugin also reads the local `api/.dev.vars` (`ACCESS_DEV_BYPASS`, for example) into the tests and has no option to stop it, so `api/vitest.config.ts` sets every variable in that file to an empty string: results never depend on a developer's local file. A change to a table descriptor or the validation that the seed breaks fails here. The seed's own rules (one commit per week, edits, deletes, cascades) are tested in `seed/seed_test.go`.
 
-**Access service token**: `api/test/access.test.ts` covers a JWT without `email`: it passes only when `common_name` equals `ACCESS_SERVICE_CLIENT_ID` (set in `api/vitest.config.ts`), and is always 403 when that secret is unset (the verifier is called with an `env` copy without it).
+**Access service token**: `api/test/access.test.ts` covers a JWT without `email`: it passes only when `common_name` equals `ACCESS_SERVICE_CLIENT_ID` (set in `api/vitest.config.ts`), and is always 403 when that secret is unset (the verifier is called with an `env` copy without it). The localhost bypass (`ACCESS_DEV_BYPASS`) is tested through `app.request` from `api/src/index.ts` with an `env` copy, because `SELF.fetch` always runs with the test bindings, where the bypass is blank.
 
 **JSON examples** in `api-examples/` are the contract between seams 1, 2 and 3: seam 1 checks `Ledger.Assemble` output against the request example's shape, seam 2 posts the request example and checks responses against the response examples, seam 3's fake API serves them. `balances-200.json` includes `cash-jpy`, the account `commit-request-fx.json` creates, so a fake serving the payment accounts appends that file's `rows.payment_accounts` (`internal/fakeworker`, `withFxAccount`). A change to a request or response shape changes its example in the same PR.
 
@@ -88,28 +88,19 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red ‚Ü
 
 ## Rate source
 
-The APPs fetch market rates straight from fawazahmed0 currency-api, the source the old Worker used. The Worker has no rate endpoint. Checked in #163 (2026-11-12) with `curl`, no `Origin`, default User-Agent: both URLs return 200 JSON with `Access-Control-Allow-Origin: *`, no API key. The README lists "No Rate limits" and asks clients to fall back to the second URL.
+The APPs fetch market rates straight from fawazahmed0 currency-api. The Worker has no rate endpoint. Checked in #163 (2026-11-12) with `curl`, no `Origin`, default User-Agent: both URLs return 200 JSON with `Access-Control-Allow-Origin: *`, no API key. The README lists "No Rate limits" and asks clients to fall back to the second URL.
 
 - What to fetch: the `MissingMarketRate` items of a `*MissingError`, each a (currency, transaction date). A rate it cannot get goes into `rules.Rates.Unavailable`, never into `Market` as a guess; `latest` stands in only under the rules below.
 - URLs: `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@<tag>/v1/currencies/<code>.min.json`, then `https://<tag>.currency-api.pages.dev/v1/currencies/<code>.min.json`. `<tag>` is `YYYY-MM-DD` or `latest`; `<code>` is lower case. The rate is `body[<code>].twd`, a JSON float; the sync package passes it to `rules.Rates` as a `rules.Rate`, not rounded.
-- Rules the sync package (seam 3) keeps from the old `worker/test/currency-api.test.ts`, deleted in #163:
+- Rules the sync package (seam 3) keeps:
   - A past transaction date uses that day's snapshot. Today, a future date, or a date where both URLs return 404 (before 2024-03, or not yet published) uses `latest`.
   - The first URL failing tries the second one.
   - That day's snapshot failing with anything other than 404 is an error. Do not substitute `latest`; retry later.
   - A response without `twd` is an error.
-- Each request has its own timeout (`Config.RateTimeout`, default 3 s). A timeout is a failure: the second URL is tried, and with both silent the rate goes into `Rates.Unavailable`, so an optional rate leaves the transaction pending fill long before the 60 s limit of the whole send. No waiting period after a failure (#281 L5).
+- Each request has its own timeout (`Config.RateTimeout`, default 3 s). A timeout is a failure: the second URL is tried, and with both silent the rate goes into `Rates.Unavailable`, so an optional rate leaves the transaction pending fill long before the 60 s limit of the whole send. No waiting period after a failure (#281).
 - `Sync.MarketRate` keeps each rate it got in memory for the life of the `Sync`; a failure is not kept.
 - Rate requests use `Config.RateHTTP` (default `http.DefaultClient`), never `Config.HTTP`: the Worker's client carries Access credentials.
 - Seam 3 fakes the rate source: `fakeRates` (`syncer/fake_rates_test.go`) serves `Config.RateURLs`, templates with `{tag}` and `{code}`; every `fakeAPI` has one (`f.rates`), answering 404 to anything not set with `on`. `hang` plays a URL that never answers. `serveByIDFrom` makes the fake's `/transactions-by-id` serve another example, e.g. the pending transaction of `estimate-transactions-200.json` for a fill. The `screen` tests point `RateURLs` at an unused port, so a test never reaches the real source. Seams 1 and 2 never call it: seam 1 takes rates as arguments (`rules.Rates`).
 - **Entry conversion (seam 5)**: the entry's „Äå‚âà NT$‚Ä¶„Äç line (`Entry.Converted`) uses the fx pools of the last accounts read (`AccountsRead`/`AccountsCached`) and the market rate the layout fetched: `Entry.RateWanted` names the (currency, date) to fetch with `Sync.MarketRate`, and `App.EntryRateRead` passes the result in. Screen tests give pools with a `syncer.Accounts` literal and rates with `EntryRateRead`.
 
 **Hook tests** (`.claude/hooks/`) are not a seam: Vitest, input is the command text, output is allow or `"ask"`.
-
-## Old seams
-
-The **old seams** test the old code and stay until the switch to the new APPs, then go with it:
-
-- **Old Worker HTTP API**: `worker/test/*.test.ts`, requests through `SELF.fetch` against a real local D1 with `worker/migrations`, the FX source and the Access verifier faked.
-- **PWA sync module**: `web/src/sync/sync.test.ts` and the other `web/src/*.test.ts`, with `fake-indexeddb`.
-
-Leave old test files unchanged, except where the map in the PR for #155 says to delete one. A ticket that ports a rule writes the new test at seam 1 or 2 and keeps the old one running. The file-by-file map of where each old test goes is in the PR for #155.

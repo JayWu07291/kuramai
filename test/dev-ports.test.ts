@@ -1,9 +1,6 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { firstFreePort, isFree, releasePortFile } from "../scripts/dev-ports.ts";
+import { firstFreePort, isFree } from "../scripts/dev-ports.ts";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -47,44 +44,5 @@ describe("本機開發伺服器的 port", () => {
     const taken = await occupy("0.0.0.0");
 
     await expect(firstFreePort([taken])).rejects.toThrow(String(taken));
-  });
-});
-
-describe("結束時清掉 port 檔", () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  });
-
-  function scratch(): string {
-    const dir = mkdtempSync(join(tmpdir(), "dev-port-"));
-    dirs.push(dir);
-    return dir;
-  }
-
-  it("檔案寫的是自己的 port 時刪掉", () => {
-    const file = join(scratch(), "dev-api-port");
-    writeFileSync(file, "8787");
-
-    releasePortFile(file, 8787);
-
-    expect(existsSync(file)).toBe(false);
-  });
-
-  it("檔案寫的是別人的 port 時留著", () => {
-    const file = join(scratch(), "dev-api-port");
-    writeFileSync(file, "8788");
-
-    releasePortFile(file, 8787);
-
-    expect(existsSync(file)).toBe(true);
-  });
-
-  it("檔案已經不在時不算錯", () => {
-    expect(() => releasePortFile(join(scratch(), "dev-api-port"), 8787)).not.toThrow();
-  });
-
-  it("其他錯誤丟出來", () => {
-    expect(() => releasePortFile(scratch(), 8787)).toThrow(/EISDIR/);
   });
 });

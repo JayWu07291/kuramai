@@ -1,13 +1,8 @@
 # Cloudflare CLI
 
-Which tool drives which Worker, how each one deploys, how to roll back, and what the local Cloudflare tools can do. Decisions come from #125, #146 and #148.
+How the Worker in `api/` runs, deploys and rolls back with `cf`, how the guard hook protects production, and what the local Cloudflare tools can do. Decisions come from #125, #146 and #148.
 
-- **New Worker**: the thin Worker from the Go migration. It uses `cf` from day one.
-- **Old Worker**: the current `ledger` Worker in `worker/`. It stays on Wrangler, together with `scripts/dev-api.ts` and `scripts/deploy-wizard.sh`, until the cutover (改版上線) deletes them. Its production secrets `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_AUD` (the Access application's Application Audience (AUD) Tag) and `ACCESS_ALLOWED_EMAILS` are set with `wrangler secret put <name>`; without any one of them the API refuses every request. The deploy steps (D1, Access, secrets, acceptance) are all in `bash scripts/deploy-wizard.sh` (#17); a rerun reuses the values in `.deploy.vars` (git-ignored).
-  - The `/wizard` skill generated it. The functions from the top through `finish` are the wizard library: do not hand-edit them.
-  - It creates the D1 with `--update-config=false`: otherwise Wrangler adds a second binding, reorders `wrangler.jsonc`, and the `DB` binding still has no `id`. The script writes `database_id` into the `DB` binding itself.
-
-## New Worker on `cf`
+## The Worker on `cf`
 
 - It lives in `api/`, a pnpm workspace package of its own: `cf dev` looks for a dev server (Wrangler) only in the `package.json` of the current directory, so `api/` needs its own. Run its scripts from the root as `pnpm api:dev`, or inside `api/` as `pnpm dev`.
 - Config is `api/cloudflare.config.ts` (`import { bindings, defineConfig } from "cf/config"`). It has no `wrangler.jsonc` or `wrangler.config.ts`, because it serves no assets. `cf` runs Wrangler underneath and writes generated types to `api/.cloudflare/` (git-ignored).
@@ -75,12 +70,12 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 
 | Item | Why | Recheck on each `cf` upgrade |
 |---|---|---|
-| Wrangler bundler | The bundler the new Worker uses needs Wrangler in the project, so `wrangler` stays in devDependencies | Can `cf` bundle the new Worker without Wrangler? |
+| Wrangler bundler | The bundler the Worker uses needs Wrangler in the project, so `wrangler` stays in `api/`'s devDependencies | Can `cf` bundle the Worker without Wrangler? |
 | `wrangler tail` | `cf` has no `tail` | Does `cf` stream a deployed Worker's logs? |
 
 #125 listed a third, conditional item: Workers Builds deploying with `cf build` + `cf deploy --prebuilt`, falling back to Wrangler on failure. #146 decision 6 replaced it with the manual `pnpm deploy:prod` below.
 
-`cf dev` lacks `--inspector-port` and `--persist-to`; the new Worker's dev scripts do not use them, so they are not a reason to keep Wrangler.
+`cf dev` lacks `--inspector-port` and `--persist-to`; the Worker's dev scripts do not use them, so they are not a reason to keep Wrangler.
 
 ### Using `cf`
 
@@ -96,31 +91,22 @@ Both are gaps found in the `cf` and Wrangler command comparison (#116).
 
 ## Deploying
 
-### Old `ledger` Worker
-
-- It is disconnected from Workers Builds (the Git connection is cut in the dashboard, #170). Merging to `main` builds and deploys nothing.
-- To ship a change, ask the user, then deploy by hand from a clean, up-to-date `main`: `git switch main && git pull --prune`, `git status` clean, then `pnpm exec wrangler deploy` (its `build.command` builds `web/dist` first). Any other checkout ships whatever it holds: on 2026-10-26 a deploy from `fix/109` put unreviewed changes in production.
-- Local Wrangler cannot apply remote D1 migrations: `wrangler d1 migrations apply --remote` returns 7403 (the Wrangler OAuth token has no D1 permission). A new migration for the old Worker needs the user's own environment.
-- `wrangler.jsonc` has exactly one D1 binding, `DB`, with its `database_id` (`test/wrangler-config.test.ts`). When `wrangler d1 create` offers to edit the config, answer no: a yes adds a second, remote binding (#17). Without an ID the deploy reuses the last binding, and the remote binding sends local tests to the production database, where Access blocks them.
-- After deploying a change to sign-in, the service worker, or the API client, run the checks in `production-checks.md`.
-
-### New Worker
-
 `scripts/deploy.ts` deploys one environment in 4 steps: ① record the current Worker version ID, ② record the D1 Time Travel bookmark, ③ apply the D1 migrations, ④ `cf deploy`. It ends by printing the rollback commands with the recorded values; copy them into the PR or the report.
 
 - **Test**: `pnpm deploy:test`, no need to ask. First tell the user which branch you deploy: there is one test environment, and the last deploy wins, so parallel worktrees overwrite each other.
 - **Production**: ask the user, then `pnpm deploy:prod` from `main`. The script refuses unless the checkout is on `main`, clean, and equal to `origin/main`.
+- **Sign-in**: after deploying a change to sign-in, run the checks in `production-checks.md`.
 - **Migration order** (#148 decision 5): ① `pnpm deploy:test` applies the migration to the test D1. ② Check the test environment with `curl` or the 「測試」 app. ③ Merge the PR. ④ Ask the user, then `pnpm deploy:prod`. Merging alone deploys nothing, so the production migration always runs before the production code. If the branch is abandoned, follow "After abandoning a branch" in "Seed data and reset".
 - **API version** (#243): the APPs send `Kuramai-Api-Version: <syncer.APIVersion>` on every Worker request. Below `MIN_API_VERSION` (`api/src/api-version.ts`) the Worker answers 426 with `UPDATE_REQUIRED` (`api-examples/update-required-426.json`); a request without the header is handled as usual (seed, `curl`, tests). The sync package then stops sending and keeps the queue, and the screen state sets `App.UpdateRequired`.
   - Change the Worker by adding only: a new field or endpoint keeps every APP working, and needs no version change.
   - When the Worker must break the format: ① raise `syncer.APIVersion` and make the APP speak both formats, ② publish the APPs (「正式」 tag, `docs/agents/workflow.md`) and wait until the user has updated each device, ③ then raise `MIN_API_VERSION` and deploy the Worker. Deploying the Worker first breaks every APP not yet updated, and the queue on those devices waits until they update.
-- Workers Builds: neither new Worker is connected to Git; `cf deploy` creates a Worker without a Builds connection. To use Builds as a fallback for a failing `cf` deploy, connect it in the dashboard with the deploy command `npx wrangler versions upload`: builds then upload versions without deploying them (Workers Builds docs, "Disconnecting builds"). The docs describe no manual trigger. Seen on the old Worker when it used Builds: its check run carries no build log, and the builds API answers 403 to the local OAuth token, so ask the user to paste the log from the dashboard.
+- Workers Builds: neither Worker is connected to Git; `cf deploy` creates a Worker without a Builds connection. To use Builds as a fallback for a failing `cf` deploy, connect it in the dashboard with the deploy command `npx wrangler versions upload`: builds then upload versions without deploying them (Workers Builds docs, "Disconnecting builds"). The docs describe no manual trigger. The builds API answers 403 to the local OAuth token, so ask the user to paste a build log from the dashboard.
 
 ### Hook
 
 `.claude/hooks/cloudflare-guard.ts` is a `PreToolUse` hook on Bash, PowerShell and the Cloudflare MCP `execute` (#148 decision 11). Its tests are `.claude/hooks/cloudflare-guard.test.ts`.
 
-- A `cf` or `wrangler` command that deploys, uploads or switches versions, touches a secret, restores, deletes, or writes a remote D1 (`--remote`, `migrations apply`, `execute`, `query`, `raw` without `--local`), or changes a D1 database (`d1 create`, `edit`, `undelete`) passes only when it is a `cf` command that names the test environment (`kuramai-test` or the test D1 ID), no production name, and no other D1 ID. Wrangler commands of this kind always ask: the test environment uses `cf` only, and `--env` falls back to the production `ledger` config. A chain passes only when every part passes; a test command chained with anything else goes to the normal permission rules. Everything else of that kind returns `"ask"`, including a command that names no environment. `--dry-run` and read-only commands go to the normal permission rules.
+- A `cf` or `wrangler` command that deploys, uploads or switches versions, touches a secret, restores, deletes, or writes a remote D1 (`--remote`, `migrations apply`, `execute`, `query`, `raw` without `--local`), or changes a D1 database (`d1 create`, `edit`, `undelete`) passes only when it is a `cf` command that names the test environment (`kuramai-test` or the test D1 ID), no production name, and no other D1 ID. Wrangler commands of this kind always ask: the test environment uses `cf` only. A chain passes only when every part passes; a test command chained with anything else goes to the normal permission rules. Everything else of that kind returns `"ask"`, including a command that names no environment. `--dry-run` and read-only commands go to the normal permission rules.
 - A `cf zero-trust` command always asks, unless its first known verb after `zero-trust` is `list` or `get`, or it has `--help` or `-h` (#208): Access applications, policies and service tokens live in the account both environments share, and a name in the command does not show which sign-in it changes.
 - `pnpm deploy:test` and `pnpm api:db:reset:test` pass; `pnpm deploy:prod` and the MCP `execute` always return `"ask"`. `scripts/deploy.ts` and `scripts/reset-db.ts` count when they are the command itself (`./scripts/deploy.ts`) or a runner (`node`, `tsx`, `bun`, `deno`, `ts-node`, `vite-node`) comes before them: `cat`, `grep` or `git show` on them go to the normal permission rules. `reset-db.ts` passes with `kuramai-test`, goes to the normal permission rules with `local`, and asks otherwise.
 - In auto mode an `"ask"` still shows the permission prompt with the hook's reason (checked by the user in #167).

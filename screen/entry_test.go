@@ -559,6 +559,26 @@ func TestTheEntryDateMovesByOneDay(t *testing.T) {
 	}
 }
 
+func TestTheEntryDateMovesAcrossMonthsAndYears(t *testing.T) {
+	for _, c := range []struct {
+		from string
+		days int
+		want string
+	}{
+		{"2026-03-01", -1, "2026-02-28"},
+		{"2028-02-28", 1, "2028-02-29"},
+		{"2026-12-31", 1, "2027-01-01"},
+		{"2027-01-01", -1, "2026-12-31"},
+	} {
+		a := newApp(screen.Preferences{})
+		a.OpenEntry(c.from)
+		a.Entry.ShiftDate(c.days)
+		if a.Entry.Date != c.want {
+			t.Errorf("%s 移動 %d 天是 %s，要 %s", c.from, c.days, a.Entry.Date, c.want)
+		}
+	}
+}
+
 func TestASubcategoryGivesItsIconCode(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenEntry(today)

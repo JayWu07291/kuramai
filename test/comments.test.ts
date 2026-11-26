@@ -21,10 +21,6 @@ describe("找出註解", () => {
     ]);
   });
 
-  it("TSX 的 JSX 註解也算", () => {
-    expect(commentsIn("a.tsx", "const a = <div>{/* x */}http://b</div>;")).toHaveLength(1);
-  });
-
   it("Go 的字串、rune 和 raw 字串裡的 // 不算", () => {
     const source = 'package a\n\nvar s = "//"\nvar r = \'/\'\nvar u = `\n// 不是\n`\n// 是\n';
     expect(commentsIn("a.go", source).map((c) => c.line)).toEqual([8]);
@@ -36,15 +32,11 @@ describe("找出註解", () => {
     expect(commentsIn("a.ts", "// @ts-expect-error\nconst a: number = '';\n")).toEqual([]);
   });
 
-  it("CSS 只有區塊註解", () => {
-    expect(commentsIn("a.css", 'a { content: "/* x */"; } /* 是 */\n')).toHaveLength(1);
-  });
-
   const texts = (path: string, source: string) => commentsIn(path, source).map((c) => c.text);
 
-  it("YAML、shell 和 .example 的 # 在行首或空白後面時是註解", () => {
+  it("YAML 和 shell 的 # 在行首或空白後面時是註解", () => {
     const source = "# 是\nrun: echo # 是\n  name: Check Closes #<issue>\nx=${v#prefix} ${#arr[@]} $#\n";
-    for (const path of ["a.yml", "a.yaml", "a.sh", ".dev.vars.example"]) {
+    for (const path of ["a.yml", "a.yaml", "a.sh"]) {
       expect(texts(path, source)).toEqual(["# 是", "# 是", "#<issue>"]);
     }
   });
@@ -61,14 +53,10 @@ describe("找出註解", () => {
     expect(texts("a.sql", "SELECT '--', \"/*\", 'C:\\' -- 是\n")).toEqual(["-- 是"]);
   });
 
-  it("JSON、JSONC 和 .strings 的 // 和區塊註解都算，字串裡的不算", () => {
-    for (const path of ["a.json", "a.jsonc", "a.strings"]) {
+  it("JSON 和 .strings 的 // 和區塊註解都算，字串裡的不算", () => {
+    for (const path of ["a.json", "a.strings"]) {
       expect(texts(path, '// 是\n{ "url": "http://x/*y*/" /* 是 */ }\n')).toEqual(["// 是", "/* 是 */"]);
     }
-  });
-
-  it("HTML 的 <!-- --> 和內嵌 script 的 // 都算，屬性裡的網址不算", () => {
-    expect(texts("a.html", '<!-- 是 -->\n<a href="https://x">x</a>\n<script>\n  f(); // 是\n</script>\n')).toEqual(["<!-- 是 -->", "// 是"]);
   });
 
   it(".gitignore 的 # 只有在行首時是註解", () => {
@@ -98,16 +86,8 @@ describe("刪除註解", () => {
     expect(strip("a.ts", "f(/* x */ 1);\n")).toBe("f(1);\n");
   });
 
-  it("JSX 的註解連同大括號刪掉", () => {
-    expect(strip("a.tsx", "const a = (\n  <div>\n    {/* x */}\n    <b />\n  </div>\n);\n")).toBe(
-      "const a = (\n  <div>\n    <b />\n  </div>\n);\n",
-    );
-  });
-
-  it("JSX 以外的大括號留著", () => {
+  it("註解外面的大括號留著", () => {
     expect(strip("a.ts", "if (a) { /* x */ }\nfoo();\n")).toBe("if (a) { }\nfoo();\n");
-    expect(strip("a.tsx", "const o = { /* x */ };\nconst b = <i>{/* y */}</i>;\n")).toBe("const o = { };\nconst b = <i></i>;\n");
-    expect(strip("a.css", ".empty { /* x */ }\n.b { color: red; }\n")).toBe(".empty { }\n.b { color: red; }\n");
     expect(strip("a.go", "package a\n\nfunc f() { /* x */ }\n")).toBe("package a\n\nfunc f() { }\n");
   });
 

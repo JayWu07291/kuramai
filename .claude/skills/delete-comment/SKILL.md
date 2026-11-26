@@ -10,7 +10,7 @@ The codebase carries no comments (`CODING_STANDARDS.md`). `scripts/comment-basel
 
 ## 1. Pick the batch
 
-The user may name the area. Otherwise sum the baseline by top-level directory and take the smallest area left, or one subdirectory of a large area (`rules/`, `web/src/`, `worker/src/`), so the batch stays under about 150 comments:
+The user may name the area. Otherwise sum the baseline by top-level directory and take the smallest area left, or one subdirectory of a large area (`rules/`, `screen/`, `api/src/`), so the batch stays under about 150 comments:
 
 ```sh
 node -e 'const b=require("./scripts/comment-baseline.json");const s={};for(const[f,n]of Object.entries(b)){const k=f.split("/").slice(0,2).join("/");s[k]=(s[k]||0)+n.length}console.log(s)'
@@ -38,7 +38,6 @@ Done when: every listed comment has a row.
 ## 3. Act on each kind
 
 - **Config files**:
-  - A comment in `.dev.vars.example` that shows a key to set (`# ACCESS_AUD=…`) is a decision record. The steps it stands for go in `docs/agents/browser-verification.md` (local run) or `docs/agents/cloudflare-cli.md` (deploy).
   - A `#` after a space inside a YAML value is a comment too: `name: Check Closes #<issue>` names the step `Check Closes`. Deleting it leaves the value as YAML already reads it.
   - A `#` line inside a YAML block scalar that is not a script (`body: |` with Markdown) is content, not a comment. Leave it out of `--delete` and fix the scanner first.
   - D1 tracks applied migrations by file name only (`d1_migrations` has `id`, `name`, `applied_at`). Deleting a comment in an applied migration changes nothing in the database.

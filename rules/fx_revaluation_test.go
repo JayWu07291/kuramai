@@ -93,6 +93,30 @@ func TestBackfilledForeignIncomeRevaluesTheLaterPayment(t *testing.T) {
 	}
 }
 
+func TestMovingAForeignIncomeToATwdBankTakesItOutOfThePool(t *testing.T) {
+	_, l := fxSend(t, fxLedger(t), jpyOn("2027-06-02", 0.2134),
+		exchangeInto("ex", "2027-06-01", 14500*twd, 50000*yen),
+		rules.NewTransaction{TxID: "refund", Entry: refundOf("2027-06-02", 3000*yen)},
+		payLunch("pay", "2027-06-05", 1000*yen),
+	)
+	moved := refundOf("2027-06-02", 3000*yen)
+	moved.PaymentAccountID = "esun"
+	commit, l := fxSend(t, l, nil, rules.EditTransaction{TxID: "refund", Entry: moved, SeenVersion: 1})
+	assertFxPostings(t, l, "refund", []fxPosting{
+		{account: "esun", amount: 640_200, orig: 3000 * yen, rate: 0.2134, estimate: true},
+		{subcategory: "salary", amount: -640_200, orig: -3000 * yen, rate: 0.2134, estimate: true},
+	})
+	if got := homeOf(t, l, "pay"); got != 290*twd {
+		t.Errorf("之後的付款是 %d，要 290000：收入不在日圓的池裡", got)
+	}
+	if len(commit.Rows.Transactions) != 2 {
+		t.Errorf("送出了 %d 筆交易列，要修改的收入和連帶的付款", len(commit.Rows.Transactions))
+	}
+	if pool, _ := l.FxCost("JPY", "2027-06-02"); pool.Balance != 50000*yen {
+		t.Errorf("日圓的池是 %+v，要原幣餘額 50000000", pool)
+	}
+}
+
 func abs(n int64) int64 {
 	if n < 0 {
 		return -n
