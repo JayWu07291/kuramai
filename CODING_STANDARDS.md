@@ -24,7 +24,7 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 ## Transaction fields
 
 - **A new field goes the whole way**: a field added to a `rules.Entry` gets a non-default value in every case of `TestEveryKindOfTransactionDecodesToTheEntrySent` (`rules/input_test.go`) whose kind has it; that test checks the sent input decodes back to itself (ADR-0013). The field also goes into the audit snapshot (`expenseSnapshot` and its siblings in `rules/entry.go`).
-- **A field only some transactions have** (e.g. `toAmount`, `homeAmount`) stays out of the audit snapshot when it has no value (`transferSnapshot`, `withHomeAmount` in `rules/stored.go`), so other transactions' audit rows gain no field.
+- **A field only some transactions have** (e.g. `toAmount`, `homeAmount`) stays out of the audit snapshot when it has no value (`transferSnapshot` in `rules/entry.go`, `withHomeAmount` in `rules/stored.go`), so other transactions' audit rows gain no field.
 
 ## Comments and docs
 
