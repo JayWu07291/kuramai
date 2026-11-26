@@ -1,6 +1,6 @@
 # Cloudflare 防護 hook 只放行明確指向測試環境的指令
 
-`.claude/hooks/cloudflare-guard.ts` 只對明確指向測試環境的 Cloudflare 指令回 `"allow"`，可能碰到正式環境的指令一律回 `"ask"`。`"allow"` 會略過一般的權限提示，所以放行的條件必須比要問的條件嚴。判斷規則在 `docs/agents/cloudflare-cli.md` 的 Hook 節，下面是規則背後不明顯的原因。（#148 決定 11、#208）
+`scripts/cloudflare-guard/rules.ts` 只對明確指向測試環境的 Cloudflare 指令回 `"allow"`，可能碰到正式環境的指令一律回 `"ask"`。`"allow"` 會略過一般的權限提示，所以放行的條件必須比要問的條件嚴。判斷規則在 `docs/agents/guard-hook.md`，下面是規則背後不明顯的原因。（#148 決定 11、#208）
 
 - **正式環境優先**：指令同時有測試環境和正式環境的字時，hook 當成正式環境。
 - **D1 的 ID 不分寫法**：`cf` 也收去掉連字號的 32 個十六進位字元，大小寫也可以不同。比對前，hook 把字轉成小寫並去掉連字號。
