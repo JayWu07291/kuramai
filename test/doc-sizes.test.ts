@@ -1,5 +1,20 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { docSizeProblems, isAgentDoc } from "../scripts/doc-sizes.ts";
+
+function importsFrom(file: string, seen = new Set<string>()): string[] {
+  if (seen.has(file)) return [];
+  seen.add(file);
+  const specifiers = [...readFileSync(file, "utf8").matchAll(/^import [^;]*? from "([^"]+)";/gm)].map((m) => m[1]);
+  return specifiers.flatMap((s) => (s.startsWith(".") ? importsFrom(join(dirname(file), s), seen) : [s]));
+}
+
+describe("CI 在 pnpm install 前執行 doc-sizes.ts", () => {
+  it("doc-sizes.ts 和它 import 的腳本只用 node 內建的模組", () => {
+    expect(importsFrom("scripts/doc-sizes.ts").filter((s) => !s.startsWith("node:"))).toEqual([]);
+  });
+});
 
 describe("哪些檔案是指引", () => {
   it("issue 列出的指引檔都算：AGENTS.md、CLAUDE.md、CODING_STANDARDS.md、docs/agents/*.md 和 runner 的 README", () => {

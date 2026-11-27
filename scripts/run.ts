@@ -1,9 +1,12 @@
-import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from "node:child_process";
+import { execFileSync, spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const API_DIR = fileURLToPath(new URL("../api/", import.meta.url));
 export const CF_BIN = fileURLToPath(new URL("../node_modules/cf/bin/cf", import.meta.url));
+
+export const repoFiles = () =>
+  execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" }).split(/\r?\n/);
 
 export type RunOptions = { capture?: boolean; cwd?: string; env?: Record<string, string> };
 
