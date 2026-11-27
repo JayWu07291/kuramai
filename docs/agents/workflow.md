@@ -86,7 +86,7 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 
 ## Merge
 
-Work lands on `main` only through a PR; a ruleset blocks direct pushes and requires the `check` and `closes-issue` checks. CI (`.github/workflows/ci.yml`) runs `scripts/check.ts` on the self-hosted runners (`.github/runner/README.md`). A PR whose every changed file is a doc (`*.md` or under `docs/`) skips the check step and still passes.
+Work lands on `main` only through a PR; a ruleset blocks direct pushes and requires the `check` and `closes-issue` checks. CI (`.github/workflows/ci.yml`) runs `scripts/check.ts` on the self-hosted runners (`.github/runner/README.md`). A PR whose every changed file is a doc (`*.md` or under `docs/`) skips the check step and still passes; the agent doc sizes (`scripts/doc-sizes.ts`) are checked on every PR.
 
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.

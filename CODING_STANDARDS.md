@@ -36,3 +36,18 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 - **No comments**: code and config files carry none. Config files include YAML, shell scripts, SQL migrations, JSON, `.strings` and `.gitignore`; the full list is `SCANNERS` in `scripts/comments.ts`. Generated files (`pnpm-lock.yaml`) are not checked. Identifiers say what the code does; a decision that is not obvious goes into an ADR (`docs/adr/`), a constraint into a test and its name. The `comments` step of `pnpm check` (`scripts/comments.ts`) blocks new comments.
   - Old comments go through a ratchet: `scripts/comment-baseline.json` holds the hash of each existing comment. A new or rewritten comment is not in it and fails the check. The baseline only shrinks. One exception: when `SCANNERS` gains a file kind, the same PR adds those files' existing comments to the baseline and leaves the other entries as they are. Deleting comments follows the `/delete-comment` skill.
   - Directives read by compilers and tools are not comments; the list is `DIRECTIVES` in `scripts/comments.ts`.
+- **Agent docs stay small**: the agent docs are `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `docs/agents/*.md` and `.github/runner/README.md` (`isAgentDoc` in `scripts/doc-sizes.ts`). Before adding a line to one, put the content in the first place in this table that fits:
+
+  | Content | Where it goes |
+  |---|---|
+  | A decision that is not obvious, and why | ADR (`docs/adr/`) |
+  | Behaviour and constraints | Tests and test names |
+  | What the code shows | The code, `go doc` |
+  | General usage a Cloudflare skill or the Cloudflare MCP covers | Nowhere; point to that skill |
+  | What happened, measured numbers | The PR body or the issue. The rule itself stays, with at most 1 issue number |
+  | Steps needed only in rare cases | A separate file, with a line in the `AGENTS.md` index saying when to read it |
+  | The project's own resources, scripts, rules and bans, and traps agents hit here that no Cloudflare skill or MCP covers | The agent doc |
+
+  - Sizes go through a ratchet: `scripts/doc-size-baseline.json` holds each agent doc's size in bytes, and the `doc sizes` step of `pnpm check` (`scripts/doc-sizes.ts`) compares them. A smaller doc lowers its entry in the same PR.
+  - An entry goes up, or a new doc gets an entry, only in a PR whose body says why the new content fits none of the other rows of the table.
+  - The 24,000-byte limit on `AGENTS.md` holds whatever its entry says.
