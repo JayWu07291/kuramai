@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { docSizeProblems, isGuide } from "../scripts/doc-sizes.ts";
+
+describe("哪些檔案是指引", () => {
+  it("根目錄的 3 份、docs/agents/ 底下的 .md 和 runner 的 README 是指引", () => {
+    for (const path of ["AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "docs/agents/workflow.md", ".github/runner/README.md"]) {
+      expect(isGuide(path), path).toBe(true);
+    }
+  });
+
+  it("其他文件、docs/agents/ 的子資料夾和 worktree 裡的副本不是指引", () => {
+    for (const path of ["README.md", "DESIGN.md", "GLOSSARY.md", "docs/iphone.md", "docs/agents/sub/a.md", "docs/agents/a.txt", ".claude/worktrees/x/AGENTS.md", "api/AGENTS.md"]) {
+      expect(isGuide(path), path).toBe(false);
+    }
+  });
+});
+
+describe("指引的大小基準", () => {
+  it("檔案比基準大時失敗，訊息寫出檔案、基準、現在的大小和規則的位置", () => {
+    const problems = docSizeProblems({ "docs/agents/workflow.md": 9840 }, { "docs/agents/workflow.md": 9900 });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("docs/agents/workflow.md");
+    expect(problems[0]).toContain("9840");
+    expect(problems[0]).toContain("9900");
+    expect(problems[0]).toContain("CODING_STANDARDS.md");
+  });
+
+  it("檔案比基準小時失敗，要求調低基準", () => {
+    const problems = docSizeProblems({ "AGENTS.md": 4364 }, { "AGENTS.md": 4000 });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("4364");
+    expect(problems[0]).toContain("4000");
+    expect(problems[0]).toContain("調低");
+  });
+
+  it("新的指引檔沒有基準時失敗，要求加上基準", () => {
+    const problems = docSizeProblems({}, { "docs/agents/new.md": 120 });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("docs/agents/new.md");
+    expect(problems[0]).toContain("120");
+    expect(problems[0]).toContain("加上");
+  });
+
+  it("基準中的檔案已不存在時失敗，要求刪除那一筆", () => {
+    const problems = docSizeProblems({ "docs/agents/old.md": 500 }, {});
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("docs/agents/old.md");
+    expect(problems[0]).toContain("500");
+    expect(problems[0]).toContain("刪除");
+  });
+
+  it("AGENTS.md 超過 24,000 bytes 時失敗，就算基準也調高了", () => {
+    const problems = docSizeProblems({ "AGENTS.md": 24001 }, { "AGENTS.md": 24001 });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("AGENTS.md");
+    expect(problems[0]).toContain("24000");
+    expect(problems[0]).toContain("24001");
+    expect(problems[0]).toContain("Antigravity");
+  });
+
+  it("AGENTS.md 剛好 24,000 bytes 時通過", () => {
+    expect(docSizeProblems({ "AGENTS.md": 24000 }, { "AGENTS.md": 24000 })).toEqual([]);
+  });
+
+  it("大小和基準相同時通過", () => {
+    expect(docSizeProblems({ "AGENTS.md": 4364 }, { "AGENTS.md": 4364 })).toEqual([]);
+  });
+});
