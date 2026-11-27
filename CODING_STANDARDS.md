@@ -36,3 +36,18 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 - **No comments**: code and config files carry none. Config files include YAML, shell scripts, SQL migrations, JSON, `.strings` and `.gitignore`; the full list is `SCANNERS` in `scripts/comments.ts`. Generated files (`pnpm-lock.yaml`) are not checked. Identifiers say what the code does; a decision that is not obvious goes into an ADR (`docs/adr/`), a constraint into a test and its name. The `comments` step of `pnpm check` (`scripts/comments.ts`) blocks new comments.
   - Old comments go through a ratchet: `scripts/comment-baseline.json` holds the hash of each existing comment. A new or rewritten comment is not in it and fails the check. The baseline only shrinks. One exception: when `SCANNERS` gains a file kind, the same PR adds those files' existing comments to the baseline and leaves the other entries as they are. Deleting comments follows the `/delete-comment` skill.
   - Directives read by compilers and tools are not comments; the list is `DIRECTIVES` in `scripts/comments.ts`.
+- **Agent docs stay small**: the agent docs are the files `isGuide` in `scripts/doc-sizes.ts` matches. Before adding a line to one, put the content in the first place in this table that fits:
+
+  | Content | Where it goes |
+  |---|---|
+  | A decision that is not obvious, and why | ADR (`docs/adr/`) |
+  | Behaviour and constraints | Tests and test names |
+  | What the code shows | The code, `go doc` |
+  | General usage a Cloudflare skill or the Cloudflare MCP covers | Nowhere; point to that skill |
+  | What happened, measured numbers | The PR body or the issue. The rule itself stays, with at most 1 issue number |
+  | Steps needed only in rare cases | A separate file, with a line in the `AGENTS.md` index saying when to read it |
+  | The project's own resources, scripts, rules and bans, and traps agents hit here | The agent doc |
+
+  - Sizes go through a ratchet: `scripts/doc-size-baseline.json` holds each agent doc's size in bytes. The `doc sizes` step of `pnpm check` fails when a doc is larger or smaller than its baseline, has no baseline, or is gone. The baseline only shrinks: a smaller doc lowers its entry in the same PR.
+  - A PR that raises an entry or adds a new doc says in its body why the new content fits none of the other rows of the table.
+  - `AGENTS.md` has a hard limit of 24,000 bytes: Antigravity truncates the rest. Raising the baseline does not lift it.
