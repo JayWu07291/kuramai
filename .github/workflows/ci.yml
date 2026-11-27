@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
+      - name: Agent 指引的大小
+        run: node scripts/doc-sizes.ts
       - id: changes
         uses: ./.github/actions/code-changed
       - name: ts 和 go 同時檢查
