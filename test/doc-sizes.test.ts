@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { docSizeProblems, isGuide } from "../scripts/doc-sizes.ts";
+import { docSizeProblems, isAgentDoc } from "../scripts/doc-sizes.ts";
 
 describe("哪些檔案是指引", () => {
-  it("根目錄的 3 份、docs/agents/ 底下的 .md 和 runner 的 README 是指引", () => {
+  it("issue 列出的指引檔都算：AGENTS.md、CLAUDE.md、CODING_STANDARDS.md、docs/agents/*.md 和 runner 的 README", () => {
     for (const path of ["AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "docs/agents/workflow.md", ".github/runner/README.md"]) {
-      expect(isGuide(path), path).toBe(true);
+      expect(isAgentDoc(path), path).toBe(true);
     }
   });
 
   it("其他文件、docs/agents/ 的子資料夾和 worktree 裡的副本不是指引", () => {
     for (const path of ["README.md", "DESIGN.md", "GLOSSARY.md", "docs/iphone.md", "docs/agents/sub/a.md", "docs/agents/a.txt", ".claude/worktrees/x/AGENTS.md", "api/AGENTS.md"]) {
-      expect(isGuide(path), path).toBe(false);
+      expect(isAgentDoc(path), path).toBe(false);
     }
   });
 });

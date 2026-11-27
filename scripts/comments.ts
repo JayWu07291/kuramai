@@ -164,11 +164,12 @@ export function deleteComments(source: string, comments: Comment[]): string {
   return s;
 }
 
+export const repoFiles = () =>
+  execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" }).split(/\r?\n/);
+
 export function lintedFiles(paths: string[] = []): string[] {
   const under = (f: string) => paths.length === 0 || paths.some((p) => f === p || f.startsWith(p.replace(/\/?$/, "/")));
-  return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
-    .split(/\r?\n/)
-    .filter((f) => scannerFor(f) && !GENERATED.has(f) && !f.startsWith(".claude/worktrees/") && under(f));
+  return repoFiles().filter((f) => scannerFor(f) && !GENERATED.has(f) && !f.startsWith(".claude/worktrees/") && under(f));
 }
 
 export function scanFiles(files: string[], read: (f: string) => string): Record<string, Comment[]> {
