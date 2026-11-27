@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "@babel/parser";
+import { repoFiles } from "./run.ts";
 
 export type Comment = { start: number; end: number; line: number; endLine: number; text: string; cut: Range };
 export type Baseline = Record<string, string[]>;
@@ -163,9 +163,6 @@ export function deleteComments(source: string, comments: Comment[]): string {
   }
   return s;
 }
-
-export const repoFiles = () =>
-  execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" }).split(/\r?\n/);
 
 export function lintedFiles(paths: string[] = []): string[] {
   const under = (f: string) => paths.length === 0 || paths.some((p) => f === p || f.startsWith(p.replace(/\/?$/, "/")));

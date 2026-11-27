@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { repoFiles } from "./comments.ts";
+import { repoFiles } from "./run.ts";
 
 export type Sizes = Record<string, number>;
 
