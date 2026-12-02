@@ -1,6 +1,6 @@
 # MyGO local patch and upgrades
 
-Read this doc before upgrading MyGO or changing the local patch. Everything else about MyGO is in `docs/agents/mygo.md`.
+Everything else about MyGO is in `docs/agents/mygo.md`.
 
 ## Local patch
 
