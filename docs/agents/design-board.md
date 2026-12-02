@@ -7,22 +7,30 @@ How a design ticket works on the Claude Design board. The Design type's own `SKI
 
 ## Files
 
-Each area has a page. Its screen is one component that draws every state from its props; each state is a small artboard that imports it.
+Each area has a page. Its screen is one component that holds the state and draws every state from its props through its parts; each state is a small artboard that imports the screen.
 
 | File | Holds |
 |---|---|
-| `K<Area>.dc.html` | The area's screen, every state, and the artboard of its default state: `KHome` 明細區, `KEntry` and `KCategories` 記帳區, `KAcct` 帳戶區, `KStats` 統計區 |
+| `K<Area>.dc.html` | The area's screen: state, logic, the layers too small to split, and the artboard of its default state: `KHome` 明細區, `KEntry` and `KCategories` 記帳區, `KAcct` 帳戶區, `KStats` 統計區 |
+| `K<Area><Part>.dc.html` | One or more whole layers of the screen, e.g. `KHomeTop` 頂欄, `KStatsBody` the scrolling tab, `KAcctSheet` 期初餘額、盤點、賣出. Its caption, shown when it stands alone on the board, names what it holds |
 | `K<Area>-<state>-dark.dc.html` | Each other state's artboard: a `dc-import` of the screen with that state's props |
 | `K<Area>Motion.dc.html` | The area's motion table |
-| Other `K*.dc.html` | Parts the screens import: rows, keypad, empty state |
+| `KRows`, `KAcctRows`, `KKeypad`, `KEmpty` | Parts several screens import: rows, keypad, empty state |
 | `<area>-data.js`, `*.css` | Sample data and styles; several areas load some of them |
 | `ds/kuramai/` | The board's installed copy of the Design System |
 | Page 「共用畫面」 (with `data.js`), `EntryR*` | Earlier rounds; no `K*` file imports them |
 
+The parts of a screen:
+
+- The screen returns its values as `out` and passes them to every part as `v`; a part draws `v`. `KAcctForm`, `KAcctSheet`, `KStatsBudget`, `KStatsForm` and `KStatsSheet` compute their own values from `v.ctx`, which carries the screen's logic as `host`.
+- A part is always imported, and its layers' `sc-if` sits inside it, so its file loads with the screen.
+- The import wraps a part in a plain `div`, so a part holds whole layers that are absolutely positioned in the screen's root.
+- A part's elements mount after the screen. Code that needs one of them at mount runs from its `ref`, as `KHome`'s `scrollRef` does.
+
 ## Reading
 
 - Read the type's `SKILL.md` and the Design System's `README.md` once per session; read its `tokens.json` only when a color or size changes.
-- Read only the files of the ticket's area. The screen components are large: search one for the part you change and read that range.
+- Read only the files of the ticket's area: the part you change, and the range of its screen that computes the values it draws (search the screen for the value's name).
 
 ## Changing the board
 
