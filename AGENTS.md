@@ -36,7 +36,7 @@ Before changing the Cloudflare guard hook, or when it asks about a command: what
 Before writing iPhone or Windows app code or using a MyGO API for the first time: where to read MyGO, the project's patterns and the known deviations. See `docs/agents/mygo.md`. Before upgrading MyGO or changing the local patch, also read `docs/agents/mygo-patch.md`. The user's iPhone guide is `docs/iphone.md`.
 
 ### App design
-Before changing any iPhone or Windows app screen: the reference screens (design draft and the current iPhone app), the development-period look, the components and the styles to avoid. See `DESIGN.md`.
+Before changing any iPhone or Windows app screen: the reference screens (the current iPhone app), the development-period look, the components and the styles to avoid. See `DESIGN.md`.
 
 ### Design board
 Before a design ticket on the Claude Design board: its files, what to read, how to change and publish, and when to check the screens. See `docs/agents/design-board.md`.
