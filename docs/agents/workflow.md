@@ -61,7 +61,7 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 
 ### Building the 「測試」 app
 
-Build it only when the PR needs a device check: macOS minutes are limited. The workflow is `.github/workflows/ios.yml`; what it does is in `docs/agents/mygo.md`.
+Build it only when the PR needs a device check: macOS minutes are limited. The workflow is `.github/workflows/ios.yml`; what it does is in `docs/agents/mygo-patch.md`.
 
 1. Push the branch.
 2. `gh workflow run ios.yml --ref <branch>`. The workflow must already exist on `main`.

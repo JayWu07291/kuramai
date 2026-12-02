@@ -1,6 +1,6 @@
 {
   ".github/runner/README.md": 2908,
-  "AGENTS.md": 4551,
+  "AGENTS.md": 4607,
   "CLAUDE.md": 11,
   "CODING_STANDARDS.md": 7145,
   "docs/agents/cloudflare-cli.md": 8833,
@@ -8,9 +8,10 @@
   "docs/agents/domain.md": 2042,
   "docs/agents/guard-hook.md": 3722,
   "docs/agents/issue-tracker.md": 5082,
-  "docs/agents/mygo.md": 12417,
+  "docs/agents/mygo-patch.md": 4063,
+  "docs/agents/mygo.md": 8917,
   "docs/agents/production-checks.md": 852,
-  "docs/agents/testing.md": 7709,
+  "docs/agents/testing.md": 7715,
   "docs/agents/triage-labels.md": 1045,
-  "docs/agents/workflow.md": 10035
+  "docs/agents/workflow.md": 10041
 }
