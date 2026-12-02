@@ -15,7 +15,7 @@ Each area has a page. Its screen is one component that draws every state from it
 | `K<Area>-<state>-dark.dc.html` | Each other state's artboard: a `dc-import` of the screen with that state's props |
 | `K<Area>Motion.dc.html` | The area's motion table |
 | Other `K*.dc.html` | Parts the screens import: rows, keypad, empty state |
-| `<area>-data.js`, `*.css` | Sample data and styles; several areas load each one |
+| `<area>-data.js`, `*.css` | Sample data and styles; several areas load some of them |
 | `ds/kuramai/` | The board's installed copy of the Design System |
 | Page 「共用畫面」 (with `data.js`), `EntryR*` | Earlier rounds; no `K*` file imports them |
 
@@ -35,7 +35,7 @@ Each area has a page. Its screen is one component that draws every state from it
 The type checks only when the user asks; the user asks for one check per turn (#368):
 
 1. Make the turn's changes and publish once.
-2. List the artboards to check: each changed file that is an artboard (a screen file is one), and every artboard that loads a changed file. Search the board for `name="<component>"`, `src="<file>"` and `href="<file>"`: `KEntry`, `KRows`, `KEmpty`, `KKeypad` and the data and style files are loaded across areas.
+2. List the artboards to check: each changed file that is an artboard (a screen file is one), and every artboard that loads a changed file, directly or through the files that import it. Search the board for `name="<component>"`, `src="<file>"` and `href="<file>"`, then search `name="<…>"` for each file found, until a search finds nothing new. `KEntry`, `KRows`, `KEmpty`, `KKeypad` and some data and style files reach other areas this way.
 3. Check them all in one `browser_batch`: for each, open `<board url>#artboard-<file name without .dc.html>`, or `#play-<the same name>` for an interaction the turn changed, then wait for the load, act and zoom.
 4. Fix what the check found, publish once more, and report.
 
