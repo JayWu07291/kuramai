@@ -1,9 +1,10 @@
 {
   ".github/runner/README.md": 2908,
-  "AGENTS.md": 4364,
+  "AGENTS.md": 4551,
   "CLAUDE.md": 11,
   "CODING_STANDARDS.md": 7145,
   "docs/agents/cloudflare-cli.md": 8833,
+  "docs/agents/design-board.md": 3182,
   "docs/agents/domain.md": 2042,
   "docs/agents/guard-hook.md": 3722,
   "docs/agents/issue-tracker.md": 5082,
