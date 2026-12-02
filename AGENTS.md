@@ -38,6 +38,9 @@ Before writing iPhone or Windows app code, using a MyGO API for the first time, 
 ### App design
 Before changing any iPhone or Windows app screen: the reference screens (design draft and the current iPhone app), the development-period look, the components and the styles to avoid. See `DESIGN.md`.
 
+### Design board
+Before a design ticket on the Claude Design board: its files, what to read, how to change and publish, and when to check the screens. See `docs/agents/design-board.md`.
+
 ### Production checks
 Before changing sign-in (`auth/`, the URL scheme or Access): what the local run cannot show and how to check it after deploying. See `docs/agents/production-checks.md`.
 
