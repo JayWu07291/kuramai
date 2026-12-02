@@ -8,7 +8,7 @@ Conflict rules (#128 decision 3): an ADR or `GLOSSARY.md` beats this doc. A rule
 
 Plain and clear: MyGO's built-in default theme, unchanged, light or dark following the system. Every screen reads its colors and sizes from `c.Theme()`, so a later theme change reaches every screen at once.
 
-**Reference screens**: before laying out an app screen, read its artboard in the design draft (https://claude.ai/artifact/9RL3a6sR39izF2jsoUjNSH, `project/Paper-*.dc.html`; read it with the Artifact tool) and, for a screen that exists, the current iPhone app's screen in `app/ios/`. Take their structure: what sits where, which parts scroll, which open a sheet. Colors, sizes and fonts stay this doc's (the user's rule after #292's device check, #231 comment of 2026-11-24). The polish period refines the rest.
+**Reference screens**: before laying out an app screen that exists, read the current iPhone app's screen in `app/ios/`. Take its structure: what sits where, which parts scroll, which open a sheet. Colors, sizes and fonts stay this doc's (the user's rule after #292's device check, #231 comment of 2026-11-24). The polish period refines the rest.
 
 ## Colors
 
