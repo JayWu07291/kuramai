@@ -61,7 +61,7 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 
 ### Building the 「測試」 app
 
-Build it only when the PR needs a device check: macOS minutes are limited. The workflow is `.github/workflows/ios.yml`; what it does is in `docs/agents/mygo-patch.md`.
+Build it only when the PR needs a device check: macOS minutes are limited. The workflow is `.github/workflows/ios.yml`; what it does is in `docs/agents/mygo.md`, and its patch step in `docs/agents/mygo-patch.md`.
 
 1. Push the branch.
 2. `gh workflow run ios.yml --ref <branch>`. The workflow must already exist on `main`.
@@ -76,7 +76,7 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 
 ## Review
 
-1. Before opening the PR, start both reviews at the same time: dispatch 1 subagent in the background to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」, then run the `code-review` skill while it works. Never wait for one to finish before starting the other.
+1. Before opening the PR, start both reviews at the same time: dispatch 1 subagent in the background to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」, then run the `code-review` skill while it works.
 2. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and ask.
    - Commit each round's fixes as 1 commit. From round 2 on, the review covers only that commit (`git show HEAD`), given to the subagent that hunted bugs in round 1.
    - Skip round 3, and count the review as done, when round 2's fix has a test that went red, then green, and changes only 1 place.

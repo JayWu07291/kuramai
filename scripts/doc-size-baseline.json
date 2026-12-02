@@ -8,10 +8,10 @@
   "docs/agents/domain.md": 2042,
   "docs/agents/guard-hook.md": 3722,
   "docs/agents/issue-tracker.md": 5082,
-  "docs/agents/mygo-patch.md": 4063,
-  "docs/agents/mygo.md": 8917,
+  "docs/agents/mygo-patch.md": 3998,
+  "docs/agents/mygo.md": 8874,
   "docs/agents/production-checks.md": 852,
   "docs/agents/testing.md": 7715,
   "docs/agents/triage-labels.md": 1045,
-  "docs/agents/workflow.md": 10041
+  "docs/agents/workflow.md": 10030
 }

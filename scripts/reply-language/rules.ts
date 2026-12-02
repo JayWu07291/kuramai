@@ -9,12 +9,12 @@ const FENCED_CODE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[\t ]*$|(?!
 const INLINE_CODE = /(`+)[^`]*?\1/g;
 const URL = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
 
-export const prose = (reply: string) => reply.replace(FENCED_CODE, " ").replace(INLINE_CODE, " ").replace(URL, " ");
+const withoutCodeAndUrls = (reply: string) => reply.replace(FENCED_CODE, " ").replace(INLINE_CODE, " ").replace(URL, " ");
 
 const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
 
-export function isMostlyEnglish(reply: string): boolean {
-  const text = prose(reply).trim();
+function isMostlyEnglish(reply: string): boolean {
+  const text = withoutCodeAndUrls(reply).trim();
   if ([...text].length < MIN_LENGTH) return false;
   return count(text, /[A-Za-z]/g) > LETTERS_PER_HAN * count(text, /\p{Script=Han}/gu);
 }

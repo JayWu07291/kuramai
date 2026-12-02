@@ -64,7 +64,7 @@ Only confirmed behaviour. Each entry has 4 fields.
 
 ## Local patch
 
-`app/mygo-fixes.patch` fixes upstream bugs, in the iOS build only; `pnpm check` runs on unpatched MyGO. Before upgrading MyGO or changing the patch, read `docs/agents/mygo-patch.md`: the fixes, how to change the patch, and the upgrade steps.
+`app/mygo-fixes.patch` fixes upstream bugs in the iOS build. Before upgrading MyGO or changing the patch, read `docs/agents/mygo-patch.md`: the fixes, how to change the patch, and the upgrade steps.
 
 ## Keeping this doc current
 
