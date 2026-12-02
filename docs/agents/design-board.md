@@ -12,10 +12,10 @@ Each area has a page. Its screen is one component that holds the state and draws
 | File | Holds |
 |---|---|
 | `K<Area>.dc.html` | The area's screen: state, logic, the layers too small to split, and the artboard of its default state: `KHome` 明細區, `KEntry` and `KCategories` 記帳區, `KAcct` 帳戶區, `KStats` 統計區 |
-| `K<Area><Part>.dc.html` | One or more whole layers of the screen, e.g. `KHomeTop` 頂欄, `KStatsBody` the scrolling tab, `KAcctSheet` 期初餘額、盤點、賣出. Its caption, shown when it stands alone on the board, names what it holds |
+| `K<Area><Part>.dc.html`, except the files of the rows below | One or more whole layers of the screen, e.g. `KHomeTop` 頂欄, `KStatsBody` the scrolling tab, `KAcctSheet` 期初餘額、盤點、賣出. Its caption, shown when it stands alone on the board, names what it holds |
 | `K<Area>-<state>-dark.dc.html` | Each other state's artboard: a `dc-import` of the screen with that state's props |
 | `K<Area>Motion.dc.html` | The area's motion table |
-| `KRows`, `KAcctRows`, `KKeypad`, `KEmpty` | Parts several screens import: rows, keypad, empty state |
+| `KRows`, `KAcctRows`, `KKeypad`, `KEmpty` | Parts that take their own props, not `v`: rows, keypad, empty state |
 | `<area>-data.js`, `*.css` | Sample data and styles; several areas load some of them |
 | `ds/kuramai/` | The board's installed copy of the Design System |
 | Page 「共用畫面」 (with `data.js`), `EntryR*` | Earlier rounds; no `K*` file imports them |
