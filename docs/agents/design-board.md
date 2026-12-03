@@ -1,6 +1,6 @@
 # Design board
 
-How a design ticket works on the Claude Design board. The Design type's own `SKILL.md` carries the mechanics; this doc adds what this repo needs. A **turn** runs from one message of the user's to the reply; the board's 「第 N 輪」 titles are design rounds, not turns. Design tickets run in Claude Code: Antigravity has no `claude-artifacts` MCP.
+How a design ticket works on the Claude Design board. The Design type's own `SKILL.md` carries the mechanics; this doc adds what this repo needs. A **turn** runs from one message of the user's to the reply; the board's 「第 N 輪」 titles are design rounds, not turns.
 
 - **Board**: 「Kuramai iPhone 畫面結構和跳轉方案」, https://claude.ai/artifact/8KDKsfYiiAUPwKfCKZNRVP (slug `3b3af44b-c310-452d-b440-6a3651d07016`).
 - **Design System**: 「Kuramai iPhone」, https://claude.ai/artifact/YXsQBuKq9FXrUQ6dHP9Rik. It is not the account default, so name it in every design request.
