@@ -12,9 +12,9 @@ Run Python through uv (`uv add`, `uv run pytest`), never conda.
 - **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting data, force-pushing, changing anything outside the repo, applying a D1 migration, or deploying to production by hand.
 
 ## Agents
-This file is the one rule file for every agent. Claude Code reads it through `CLAUDE.md` (`@AGENTS.md`); Antigravity reads it directly.
+This file is the one rule file for every agent. Claude Code and Antigravity both read it directly; the repo has no `CLAUDE.md`.
 
-- Project skills live in `.agents/skills/<name>/`. Claude Code reads only `.claude/skills/`, so each skill has a copy there; `pnpm check` fails when the 2 copies differ. Edit `.agents/skills/` and copy the folder over. A skill with `disable-model-invocation: true` is missing from the agent's skill list in both agents, but its `/` command works.
+- Project skills live in `.agents/skills/<name>/`. Claude Code reads only `.claude/skills/`, a git-tracked symlink to `../.agents/skills` (`test/skills.test.ts` checks it). Edit `.agents/skills/` only. A skill with `disable-model-invocation: true` is missing from the agent's skill list in both agents, but its `/` command works.
 - The other skills these docs name (`tdd`, `code-review`, `pr`, `ste-zht`, `writing-for-agents`, `domain-modeling` and the rest) are the user's own, installed per agent. An agent without one follows the doc's own steps and says in the report which skill it lacked.
 - Antigravity truncates a rule file after 24,000 bytes, and reads no `AGENTS.md` in subfolders. Keep this file under that size, and put rules here or in the topic docs below, never in a subfolder's `AGENTS.md`.
 

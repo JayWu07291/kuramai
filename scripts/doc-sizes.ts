@@ -8,7 +8,7 @@ const RULES_SECTION = "CODING_STANDARDS.md 的「Comments and docs」";
 const AGENTS_MD = "AGENTS.md";
 const AGENTS_MD_LIMIT = 24000;
 
-const AGENT_DOCS_OUTSIDE_DOCS_AGENTS = new Set([AGENTS_MD, "CLAUDE.md", "CODING_STANDARDS.md", ".github/runner/README.md"]);
+const AGENT_DOCS_OUTSIDE_DOCS_AGENTS = new Set([AGENTS_MD, "CODING_STANDARDS.md", ".github/runner/README.md"]);
 
 export const isAgentDoc = (path: string) => AGENT_DOCS_OUTSIDE_DOCS_AGENTS.has(path) || /^docs\/agents\/[^/]+\.md$/.test(path);
 

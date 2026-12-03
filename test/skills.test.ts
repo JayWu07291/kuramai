@@ -1,36 +1,42 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT } from "../scripts/run.ts";
-import { COPY, SOURCE, skillDiffs } from "../scripts/skills.ts";
+import { LINK, SKILLS, TARGET, skillLinkProblems } from "../scripts/skills.ts";
 
-function repoWith(files: Record<string, string>): string {
+function repo(): string {
   const root = mkdtempSync(join(tmpdir(), "skills-"));
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
-  }
+  mkdirSync(join(root, SKILLS, "a"), { recursive: true });
+  mkdirSync(dirname(join(root, LINK)), { recursive: true });
   return root;
 }
 
-describe("skill 的 2 份副本", () => {
-  it("2 份相同時沒有差異", () => {
-    const root = repoWith({ [`${SOURCE}/a/SKILL.md`]: "x", [`${COPY}/a/SKILL.md`]: "x" });
-    expect(skillDiffs(root)).toEqual([]);
+describe(".claude/skills 是指向 .agents/skills 的 symlink", () => {
+  it("symlink 指向 ../.agents/skills 時沒有問題", () => {
+    const root = repo();
+    symlinkSync(TARGET, join(root, LINK), "dir");
+    expect(skillLinkProblems(root)).toEqual([]);
   });
 
-  it("內容不同時列出那個檔案", () => {
-    const root = repoWith({ [`${SOURCE}/a/SKILL.md`]: "new", [`${COPY}/a/SKILL.md`]: "old" });
-    expect(skillDiffs(root)).toEqual([`${COPY}/a/SKILL.md 和 ${SOURCE}/a/SKILL.md 不同`]);
+  it("是一般資料夾時列出問題", () => {
+    const root = repo();
+    mkdirSync(join(root, LINK, "a"), { recursive: true });
+    expect(skillLinkProblems(root)).toEqual([`${LINK} 不是 symlink`]);
   });
 
-  it("少了副本或多了副本時都列出", () => {
-    const root = repoWith({ [`${SOURCE}/a/SKILL.md`]: "x", [`${COPY}/b/SKILL.md`]: "y" });
-    expect(skillDiffs(root)).toEqual([`${SOURCE}/a/SKILL.md 在 ${COPY} 沒有副本`, `${COPY}/b/SKILL.md 在 ${SOURCE} 沒有原檔`]);
+  it("指向別的地方時列出問題和實際的目標", () => {
+    const root = repo();
+    mkdirSync(join(root, "other"));
+    symlinkSync("../other", join(root, LINK), "dir");
+    expect(skillLinkProblems(root)).toEqual([`${LINK} 指向 ../other，應該指向 ${TARGET}`]);
   });
 
-  it("這個 repo 的 2 份相同", () => {
-    expect(skillDiffs(ROOT)).toEqual([]);
+  it("不存在時列出問題", () => {
+    expect(skillLinkProblems(repo())).toEqual([`${LINK} 不存在`]);
+  });
+
+  it("這個 repo 的 .claude/skills 指向 .agents/skills", () => {
+    expect(skillLinkProblems(ROOT)).toEqual([]);
   });
 });
