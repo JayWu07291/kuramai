@@ -17,8 +17,8 @@ describe("CI 在 pnpm install 前執行 doc-sizes.ts", () => {
 });
 
 describe("哪些檔案是指引", () => {
-  it("issue 列出的指引檔都算：AGENTS.md、CLAUDE.md、CODING_STANDARDS.md、docs/agents/*.md 和 runner 的 README", () => {
-    for (const path of ["AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "docs/agents/workflow.md", ".github/runner/README.md"]) {
+  it("issue 列出的指引檔都算：AGENTS.md、CODING_STANDARDS.md、docs/agents/*.md 和 runner 的 README", () => {
+    for (const path of ["AGENTS.md", "CODING_STANDARDS.md", "docs/agents/workflow.md", ".github/runner/README.md"]) {
       expect(isAgentDoc(path), path).toBe(true);
     }
   });

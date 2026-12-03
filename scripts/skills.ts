@@ -1,26 +1,20 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { lstatSync, readlinkSync } from "node:fs";
+import { join } from "node:path";
 
-export const SOURCE = ".agents/skills";
-export const COPY = ".claude/skills";
+export const SKILLS = ".agents/skills";
+export const LINK = ".claude/skills";
+export const TARGET = `../${SKILLS}`;
 
-function filesUnder(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).replaceAll("\\", "/"))
-    .sort();
-}
-
-export function skillDiffs(root: string): string[] {
-  const source = join(root, SOURCE);
-  const copy = join(root, COPY);
-  const paths = [...new Set([...filesUnder(source), ...filesUnder(copy)])].sort();
-  return paths.flatMap((path) => {
-    const a = join(source, path);
-    const b = join(copy, path);
-    if (!existsSync(a)) return [`${COPY}/${path} 在 ${SOURCE} 沒有原檔`];
-    if (!existsSync(b)) return [`${SOURCE}/${path} 在 ${COPY} 沒有副本`];
-    return readFileSync(a).equals(readFileSync(b)) ? [] : [`${COPY}/${path} 和 ${SOURCE}/${path} 不同`];
-  });
+export function skillLinkProblems(root: string): string[] {
+  const link = join(root, LINK);
+  let isLink: boolean;
+  try {
+    isLink = lstatSync(link).isSymbolicLink();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [`${LINK} 不存在`];
+    throw err;
+  }
+  if (!isLink) return [`${LINK} 不是 symlink`];
+  const target = readlinkSync(link).replaceAll("\\", "/");
+  return target === TARGET ? [] : [`${LINK} 指向 ${target}，應該指向 ${TARGET}`];
 }

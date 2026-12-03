@@ -36,7 +36,7 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 - **No comments**: code and config files carry none. Config files include YAML, shell scripts, SQL migrations, JSON, `.strings` and `.gitignore`; the full list is `SCANNERS` in `scripts/comments.ts`. Generated files (`pnpm-lock.yaml`) are not checked. Identifiers say what the code does; a decision that is not obvious goes into an ADR (`docs/adr/`), a constraint into a test and its name. The `comments` step of `pnpm check` (`scripts/comments.ts`) blocks new comments.
   - Old comments go through a ratchet: `scripts/comment-baseline.json` holds the hash of each existing comment. A new or rewritten comment is not in it and fails the check. The baseline only shrinks. One exception: when `SCANNERS` gains a file kind, the same PR adds those files' existing comments to the baseline and leaves the other entries as they are. Deleting comments follows the `/delete-comment` skill.
   - Directives read by compilers and tools are not comments; the list is `DIRECTIVES` in `scripts/comments.ts`.
-- **Agent docs stay small**: the agent docs are `AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, `docs/agents/*.md` and `.github/runner/README.md` (`isAgentDoc` in `scripts/doc-sizes.ts`). Before adding a line to one, put the content in the first place in this table that fits:
+- **Agent docs stay small**: the agent docs are `AGENTS.md`, `CODING_STANDARDS.md`, `docs/agents/*.md` and `.github/runner/README.md` (`isAgentDoc` in `scripts/doc-sizes.ts`). Before adding a line to one, put the content in the first place in this table that fits:
 
   | Content | Where it goes |
   |---|---|
