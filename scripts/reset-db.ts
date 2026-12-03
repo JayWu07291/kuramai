@@ -7,7 +7,7 @@ import { ENVIRONMENTS, LOCAL_D1_ID, TEST } from "../api/environments.ts";
 import { firstFreePort, RESET_API_PORTS } from "./dev-ports.ts";
 import { API_DIR, CF_BIN, cf, cfJson, ROOT, run } from "./run.ts";
 
-const LOCAL_D1_STATE = `${API_DIR}.wrangler/state/v3/d1`;
+const LOCAL_D1_STATE = `${API_DIR}.cloudflare/state/v3/d1`;
 const DEV_VARS = `${API_DIR}.dev.vars`;
 const RESET_VARS = `${API_DIR}.reset.vars`;
 
@@ -100,7 +100,7 @@ if (target === "local") {
     fail(`刪不掉 ${LOCAL_D1_STATE}：先停掉 pnpm api:dev 再重設。\n${String(err)}`);
   }
   console.log("\n▶ ③ 套用 migration");
-  cf("development", ["d1", "migrations", "apply", LOCAL_D1_ID, "--local", "--dir", "migrations", "--persist-to", ".wrangler/state"]);
+  cf("development", ["d1", "migrations", "apply", LOCAL_D1_ID, "--local", "--dir", "migrations"]);
   console.log("\n▶ ④ 送出種子資料");
   const port = await firstFreePort(RESET_API_PORTS);
   const dev = startDev(port);
