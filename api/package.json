@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev --mode development",
-    "db:migrate:local": "cf d1 migrations apply 6b0c64a0-3f4e-4c2a-9a51-7d3e2f8b1c90 --local --dir migrations --persist-to .wrangler/state --mode development",
+    "db:migrate:local": "cf d1 migrations apply 6b0c64a0-3f4e-4c2a-9a51-7d3e2f8b1c90 --local --dir migrations --mode development",
     "test": "vitest run"
   },
   "dependencies": {
@@ -15,6 +15,6 @@
     "@cloudflare/vitest-plugin": "^1.4.6",
     "@cloudflare/workers-types": "^5.20261021.1",
     "vitest": "4.1",
-    "wrangler": "^4.151.3"
+    "wrangler": "^4.170.0"
   }
 }
