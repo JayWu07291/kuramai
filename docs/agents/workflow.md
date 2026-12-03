@@ -5,15 +5,18 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 ## Sessions
 
 - **One issue, one session up to the PR.** Planning stays in the planning session. The session ends when the PR is open and, when the PR needs a device check, the 「測試」 app is built.
+  - Claude Code: start it as `/implement <issue url>`.
 - **After the PR**: new behaviour and fixes from the device check are done in a new session on the same PR. It switches to the PR's branch in place of steps 1–3 of Start, and starts from the PR body and `git diff main...HEAD`. The report of the session that ends gives the exact text to type into it.
 - **Subagents** are for review, bug hunts and research only. Code is written in a session that owns the issue or continues its PR.
-- **Starting another coding session**: only when the user asks. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports to the user. The user answers the new session directly. Claude Code starts a session as `/implement <issue url>`.
+- **Starting another coding session**: only when the user asks. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports to the user. The user answers the new session directly.
 - **This repo's rules win over a general skill's.** `/implement` ends with a commit; here the session goes on through Review and Merge until the PR is open. For `prototype` on a design ticket, see `design-board.md`.
 
 ### Worktrees
 
-- **One agent, one worktree, one branch.** Two agents never share a branch or a working directory, whether both are Claude Code, both Antigravity, or one of each. A coding session that another session or the user starts beside a running one runs in its own worktree. Claude Code: `claude --worktree <branch>` creates it under `.claude/worktrees/`.
-- A session in a worktree already runs there: use relative paths. Claude Code refuses a `cd` to the worktree's absolute path chained with other commands as too complex to verify.
+- **One agent, one worktree, one branch.** Two agents never share a branch or a working directory, whether both are Claude Code, both Antigravity, or one of each. A coding session that another session or the user starts beside a running one runs in its own worktree.
+  - Claude Code: `claude --worktree <branch>` creates it under `.claude/worktrees/`.
+- A session in a worktree already runs there: use relative paths.
+  - Claude Code refuses a `cd` to the worktree's absolute path chained with other commands as too complex to verify.
 - Any test or typecheck config that matches files from the repo root must exclude the worktree folder (`.claude/worktrees/`), or each worktree's copy is collected again. Go skips dot-directories on its own.
 - Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked.
 - **The main checkout** holds at most one agent at a time. A session there ends with `git switch main && git pull --prune`, so the checkout is back on `main`.
@@ -45,7 +48,7 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 - After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`, never `go run …actionlint@<version>` (it downloads code at run time; Claude Code's auto mode denies it).
 - **Multi-line scripts**, for every agent:
   - A few changes in 1 file: the agent's edit tool.
-  - Changes in many files, or many similar new files: write the script to a file in the scratchpad, then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).
+  - Changes in many files, or many similar new files: write the script to a file in a scratchpad folder outside the repo (Claude Code: the session's scratchpad), then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).
   - A heredoc only for a commit message of a few lines.
   - Why: a Claude Code worktree session refuses `python - <<EOF` and a multi-line `node -e`; Antigravity runs commands in PowerShell 7+, which has no heredoc.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.

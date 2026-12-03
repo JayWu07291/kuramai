@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 export const SKILLS = ".agents/skills";
 export const LINK = ".claude/skills";
-export const TARGET = "../.agents/skills";
+export const TARGET = `../${SKILLS}`;
 
 export function skillLinkProblems(root: string): string[] {
   const link = join(root, LINK);
