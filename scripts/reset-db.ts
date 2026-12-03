@@ -16,17 +16,27 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-export function testAccessHeaders(
+function readCredentials(source: Record<string, string | undefined>): { id: string; secret: string } {
+  return {
+    id: source.ACCESS_CLIENT_ID?.trim() ?? "",
+    secret: source.ACCESS_CLIENT_SECRET?.trim() ?? "",
+  };
+}
+
+function toAccessHeaders(id: string, secret: string): Record<string, string> {
+  return { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret };
+}
+
+export function loadTestAccessHeaders(
   env: NodeJS.ProcessEnv = process.env,
   resetVarsPath: string = RESET_VARS,
 ): Record<string, string> {
-  const envId = env.ACCESS_CLIENT_ID?.trim() ?? "";
-  const envSecret = env.ACCESS_CLIENT_SECRET?.trim() ?? "";
-  if (envId || envSecret) {
-    if (!envId || !envSecret) {
+  const fromEnv = readCredentials(env);
+  if (fromEnv.id || fromEnv.secret) {
+    if (!fromEnv.id || !fromEnv.secret) {
       throw new Error("環境變數 ACCESS_CLIENT_ID 和 ACCESS_CLIENT_SECRET 必須同時設定");
     }
-    return { "CF-Access-Client-Id": envId, "CF-Access-Client-Secret": envSecret };
+    return toAccessHeaders(fromEnv.id, fromEnv.secret);
   }
   if (!existsSync(resetVarsPath)) {
     throw new Error(`找不到環境變數 ACCESS_CLIENT_ID / ACCESS_CLIENT_SECRET，也找不到 ${resetVarsPath}。設定方式：
@@ -36,13 +46,11 @@ export function testAccessHeaders(
   4. 執行時透過環境變數注入（例如 op run），或建立 ${resetVarsPath}（git 不追蹤），寫入 ACCESS_CLIENT_ID=<Client ID> 和 ACCESS_CLIENT_SECRET=<Client Secret>。
 詳細步驟見 docs/agents/cloudflare-cli.md 的「Seed data and reset」。`);
   }
-  const vars = parseEnv(readFileSync(resetVarsPath, "utf8"));
-  const fileId = vars.ACCESS_CLIENT_ID?.trim() ?? "";
-  const fileSecret = vars.ACCESS_CLIENT_SECRET?.trim() ?? "";
-  if (!fileId || !fileSecret) {
+  const fromFile = readCredentials(parseEnv(readFileSync(resetVarsPath, "utf8")));
+  if (!fromFile.id || !fromFile.secret) {
     throw new Error(`${resetVarsPath} 要有 ACCESS_CLIENT_ID 和 ACCESS_CLIENT_SECRET`);
   }
-  return { "CF-Access-Client-Id": fileId, "CF-Access-Client-Secret": fileSecret };
+  return toAccessHeaders(fromFile.id, fromFile.secret);
 }
 
 function query(workDir: string, d1Id: string, sql: string): Record<string, unknown>[] {
@@ -100,7 +108,7 @@ async function main() {
   let accessHeaders: Record<string, string> = {};
   if (target === TEST) {
     try {
-      accessHeaders = testAccessHeaders();
+      accessHeaders = loadTestAccessHeaders();
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
     }
