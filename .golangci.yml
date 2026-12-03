@@ -20,11 +20,11 @@ linters:
               desc: "rules/ 是純函式：資料庫的資料由呼叫的人當參數傳進來（ADR-0008）"
     forbidigo:
       forbid:
-        - pattern: ^time\.Now$
-          msg: "rules/ 是純函式：今天的日期由呼叫的人當參數傳進來（ADR-0008）"
+        - pattern: ^time\.(Now|Since|Until)$
+          msg: "rules/ 是純函式：今天的日期和時間由呼叫的人當參數傳進來（ADR-0008）"
   exclusions:
     rules:
-      - path-except: ^rules/[^/]+\.go$
+      - path-except: (^|/)rules/[^/]+\.go$
         linters:
           - forbidigo
       - path: _test\.go$

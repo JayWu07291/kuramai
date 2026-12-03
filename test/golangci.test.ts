@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ROOT } from "../scripts/run.ts";
 
-const IMPURE = 'import (\n\t"database/sql"\n\t"net/http"\n\t"os"\n\t"time"\n)\n\nvar _ = sql.ErrNoRows\nvar _ = http.MethodGet\nvar _ = os.Getenv\n\nfunc Now() time.Time {\n\treturn time.Now()\n}\n';
+const IMPURE = 'import (\n\t"database/sql"\n\t"net/http"\n\t"os"\n\t"time"\n)\n\nvar _ = sql.ErrNoRows\nvar _ = http.MethodGet\nvar _ = os.Getenv\nvar _ = time.Since\n\nfunc Now() time.Time {\n\treturn time.Now()\n}\n';
 
 const FILES: Record<string, string> = {
   "go.mod": "module example.com/lint\n\ngo 1.27\n",
@@ -24,7 +24,7 @@ beforeAll(() => {
     writeFileSync(join(root, path), source);
   }
   copyFileSync(join(ROOT, ".golangci.yml"), join(root, ".golangci.yml"));
-  const result = spawnSync("go", ["tool", `-modfile=${join(ROOT, "tools/go.mod")}`, "golangci-lint", "run", "--output.text.path=stdout", "./..."], {
+  const result = spawnSync("go", ["tool", `-modfile=${join(ROOT, "tools/go.mod")}`, "golangci-lint", "run", "--allow-parallel-runners", "--output.text.path=stdout", "./..."], {
     cwd: root,
     encoding: "utf8",
   });
@@ -37,11 +37,12 @@ beforeAll(() => {
 }, 300_000);
 
 describe("rules/ 的非測試檔是純函式", () => {
-  it("擋下 time.Now、os、net/http 和 database/sql", () => {
+  it("擋下 time.Now、time.Since、os、net/http 和 database/sql", () => {
     expect(found.filter((f) => f.startsWith("rules/impure.go"))).toEqual([
       "rules/impure.go depguard",
       "rules/impure.go depguard",
       "rules/impure.go depguard",
+      "rules/impure.go forbidigo",
       "rules/impure.go forbidigo",
     ]);
   });
