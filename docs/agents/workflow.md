@@ -15,6 +15,7 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 
 - **One agent, one worktree, one branch.** Two agents never share a branch or a working directory, whether both are Claude Code, both Antigravity, or one of each. A coding session that another session or the user starts beside a running one runs in its own worktree.
   - Claude Code: `claude --worktree <branch>` creates it under `.claude/worktrees/`.
+  - Antigravity: start the conversation in the project's "New worktree mode"; a subagent gets its own worktree with the workspace option `branch`.
 - A session in a worktree already runs there: use relative paths.
   - Claude Code refuses a `cd` to the worktree's absolute path chained with other commands as too complex to verify.
 - Any test or typecheck config that matches files from the repo root must exclude the worktree folder (`.claude/worktrees/`), or each worktree's copy is collected again. Go skips dot-directories on its own.
@@ -48,7 +49,7 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 - After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`, never `go run …actionlint@<version>` (it downloads code at run time; Claude Code's auto mode denies it).
 - **Multi-line scripts**, for every agent:
   - A few changes in 1 file: the agent's edit tool.
-  - Changes in many files, or many similar new files: write the script to a file in a scratchpad folder outside the repo (Claude Code: the session's scratchpad), then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).
+  - Changes in many files, or many similar new files: write the script to a file in a scratchpad folder outside the repo (Claude Code: the session's scratchpad; Antigravity: the conversation's scratch directory, `<appData>/brain/<conversation id>/scratch`), then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).
   - A heredoc only for a commit message of a few lines.
   - Why: a Claude Code worktree session refuses `python - <<EOF` and a multi-line `node -e`; Antigravity runs commands in PowerShell 7+, which has no heredoc.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
@@ -82,7 +83,7 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 1. Before opening the PR, start both reviews at the same time: dispatch 1 subagent in the background to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」, then run the `code-review` skill while it works.
 2. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and ask.
    - Each round fixes every finding of that round, minor ones too. Only a finding that needs the user's decision goes into 「需要你做的事」.
-   - Commit each round's fixes as 1 commit. From round 2 on, the review covers only that commit (`git show HEAD`), given to the subagent that hunted bugs in round 1. Claude Code: send it with `SendMessage`.
+   - Commit each round's fixes as 1 commit. From round 2 on, the review covers only that commit (`git show HEAD`), given to the subagent that hunted bugs in round 1. Claude Code: send it with `SendMessage`. Antigravity: `send_message` to that subagent's conversation ID.
    - Skip round 3, and count the review as done, when round 2's fix has a test that went red, then green, and changes only 1 place.
 
 **Dispatching**: every subagent prompt asks it to mark what it could not confirm and say where it looked. Check a subagent's evidence before using its answer.

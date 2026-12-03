@@ -3,7 +3,7 @@
   "AGENTS.md": 4565,
   "CODING_STANDARDS.md": 7132,
   "docs/agents/cloudflare-cli.md": 8477,
-  "docs/agents/design-board.md": 4730,
+  "docs/agents/design-board.md": 4864,
   "docs/agents/domain.md": 2042,
   "docs/agents/guard-hook.md": 3617,
   "docs/agents/issue-tracker.md": 5082,
@@ -12,5 +12,5 @@
   "docs/agents/production-checks.md": 852,
   "docs/agents/testing.md": 7715,
   "docs/agents/triage-labels.md": 1045,
-  "docs/agents/workflow.md": 10762
+  "docs/agents/workflow.md": 11069
 }
