@@ -28,7 +28,7 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 2. `api/.dev.vars` (git-ignored) with `ACCESS_DEV_BYPASS=true`, and `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ACCESS_ALLOWED_EMAILS` set to any non-empty value.
 3. `pnpm api:dev`, then `curl 'http://localhost:8787/api/monthly-summary?month=<YYYY-MM>'` returns the seed's cells and a `ledgerVersion` equal to the commit count the reset printed.
 
-- On Windows, stopping `cf dev` with a timeout or by ending the agent's background task stops only `pnpm`: `cf`, `cf-wrangler.js` and `workerd.exe` keep the port and lock `api/.wrangler/state`. Run `pnpm api:dev` in a terminal that takes keystrokes and send `x` to end it. To find leftovers, look for command lines containing `cf\bin\cf" dev` (`Get-CimInstance Win32_Process`), and ask the user before killing the tree.
+- On Windows, stopping `cf dev` with a timeout or by ending the agent's background task stops only `pnpm`: `cf`, `cf-wrangler.js` and `workerd.exe` keep the port and lock `api/.cloudflare/state`. Run `pnpm api:dev` in a terminal that takes keystrokes and send `x` to end it. To find leftovers, look for command lines containing `cf\bin\cf" dev` (`Get-CimInstance Win32_Process`), and ask the user before killing the tree.
 - Windows Smart App Control blocks unsigned binaries (`應用程式控制原則已封鎖此檔案。`). A new `workerd` from a `cf` upgrade can hit it in `cf dev` and the Worker tests.
 
 ## Seed data and reset
@@ -59,15 +59,6 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 2. `pnpm deploy:test`.
 3. `pnpm api:db:reset:test`: the abandoned migration's tables are dropped with the rest.
 4. `curl` a read endpoint of the test Worker, or open the 「測試」 app, and check that it returns the seed.
-
-## Upgrading `cf`
-
-Dependabot opens the `cf` PRs (ADR-0021). On each one, in order:
-
-1. **`allowBuilds`**: `pnpm-workspace.yaml` lists every `workerd` version by name. Put each `workerd@` version that `pnpm-lock.yaml` now holds into the list, and drop the ones it no longer holds. A missing version fails `pnpm install` with `ERR_PNPM_IGNORED_BUILDS`, in CI too.
-2. **Release notes**: read every version between the old and the new one, and list each breaking change that touches what this repo runs: `api/cloudflare.config.ts`, `--mode`, `.env` files, `CLOUDFLARE_ACCOUNT_ID`, and the commands in `scripts/` and `api/package.json`. Write in the PR body why each one does or does not apply.
-3. **Checks**: `pnpm install`, then `pnpm check`. The Worker tests run the new `workerd`; see Smart App Control under Local run.
-4. **Bad token**: `CLOUDFLARE_API_TOKEN=bad pnpm deploy:test`. It passes when step ① fails with an API error and the script exits non-zero: `scripts/run.ts` checks only the exit code of `migrations apply` and `deploy`, and the token fails before anything is written.
 
 ## Rollback
 

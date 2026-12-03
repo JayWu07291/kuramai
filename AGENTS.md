@@ -27,7 +27,7 @@ One issue, one PR: how a spec splits into tickets, where a session ends, branchi
 Before writing a test: the seams (Go rules package, Worker API, sync and login packages, screen state), their fakes, the JSON examples in `api-examples/`, and what makes a good test. See `docs/agents/testing.md`.
 
 ### Cloudflare
-The Worker (`api/`): environments, `--mode`, local run, seed reset, deploying, migrations, upgrading `cf`, rollback and R2. See `docs/agents/cloudflare-cli.md`. For general `cf` and Wrangler usage, use the `cf-cli` and `wrangler` skills or the Cloudflare MCP `docs` tool.
+The Worker (`api/`): environments, `--mode`, local run, seed reset, deploying, migrations, rollback and R2. See `docs/agents/cloudflare-cli.md`. Before handling a `cf` upgrade PR, also read `docs/agents/cf-upgrade.md`. For general `cf` and Wrangler usage, use the `cf-cli` and `wrangler` skills or the Cloudflare MCP `docs` tool.
 
 ### Guard hook
 Before changing the Cloudflare guard hook, or when it asks about a command: what it guards and how Claude Code and Antigravity run it. See `docs/agents/guard-hook.md`.
