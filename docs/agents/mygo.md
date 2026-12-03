@@ -19,6 +19,8 @@ You must read the pinned source:
 
 Never write a MyGO API from memory.
 
+Before writing a workaround or changing the local patch, search `egoist/mygo`'s issues, PRs and commits. The report links what you found, or names the search terms when you found nothing.
+
 When upstream falls short, work around it in the project's code first. If you cannot, stop and ask the user. Do not fork MyGO. A fix that can only live inside MyGO goes in the local patch (`docs/agents/mygo-patch.md`), and only with the user's approval.
 
 ## Project patterns

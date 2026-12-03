@@ -31,6 +31,11 @@ The parts of a screen:
 
 - Read the type's `SKILL.md` and the Design System's `README.md` once per session; read its `tokens.json` only when a color or size changes.
 - Read only the files of the ticket's area: the part you change, and the range of its screen that computes the values it draws (search the screen for the value's name).
+- `artifact-type/dc-runtime.js` is minified: each line is long, so a line range does not limit what comes back. Download it to the scratchpad once, then take only about 200 characters around a name: `rg -o '.{0,200}<name>.{0,200}' <file>`.
+
+## The `prototype` skill
+
+On a design ticket the board is the output of `prototype`'s UI branch. Edit the board's files and publish them as below. Do not add a local route, and do not open a throwaway branch.
 
 ## Changing the board
 
