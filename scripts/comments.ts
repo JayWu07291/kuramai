@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "@babel/parser";
+import { type Baseline, formatBaseline, ratchet, scanFiles as scanWith, total } from "./ratchet.ts";
 import { repoFiles } from "./run.ts";
 
 export type Comment = { start: number; end: number; line: number; endLine: number; text: string; cut: Range };
-export type Baseline = Record<string, string[]>;
+export { formatBaseline };
 
 export const BASELINE = "scripts/comment-baseline.json";
 
@@ -169,76 +170,9 @@ export function lintedFiles(paths: string[] = []): string[] {
   return repoFiles().filter((f) => scannerFor(f) && !GENERATED.has(f) && !f.startsWith(".claude/worktrees/") && under(f));
 }
 
-export function scanFiles(files: string[], read: (f: string) => string): Record<string, Comment[]> {
-  const found: Record<string, Comment[]> = {};
-  for (const file of files) {
-    let source: string;
-    try {
-      source = read(file);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw err;
-    }
-    const comments = commentsIn(file, source);
-    if (comments.length > 0) found[file] = comments;
-  }
-  return found;
-}
+export const scanFiles = (files: string[], read: (f: string) => string) => scanWith(files, read, commentsIn);
 
-function without(from: string[], remove: string[]): string[] {
-  const left = [...from];
-  for (const hash of remove) {
-    const at = left.indexOf(hash);
-    if (at >= 0) left.splice(at, 1);
-  }
-  return left;
-}
-
-export function compare(baseline: Baseline, current: Record<string, Comment[]>) {
-  const added: Record<string, Comment[]> = {};
-  const removed: Record<string, number> = {};
-  for (const file of new Set([...Object.keys(baseline), ...Object.keys(current)])) {
-    const allowed = baseline[file] ?? [];
-    const comments = current[file] ?? [];
-    let budget = [...allowed];
-    const extra = comments.filter((c) => {
-      const hash = fingerprint(c);
-      if (!budget.includes(hash)) return true;
-      budget = without(budget, [hash]);
-      return false;
-    });
-    if (extra.length > 0) added[file] = extra;
-    if (budget.length > 0) removed[file] = budget.length;
-  }
-  return { added, removed };
-}
-
-export function lowered(baseline: Baseline, current: Record<string, Comment[]>): Baseline {
-  const next: Baseline = {};
-  for (const file of Object.keys(baseline).sort()) {
-    const hashes = (current[file] ?? []).map(fingerprint);
-    const kept = without(baseline[file], without(baseline[file], hashes)).sort();
-    if (kept.length > 0) next[file] = kept;
-  }
-  return next;
-}
-
-export function baselineFrom(current: Record<string, Comment[]>): Baseline {
-  return Object.fromEntries(
-    Object.keys(current)
-      .sort()
-      .map((file) => [file, current[file].map(fingerprint).sort()]),
-  );
-}
-
-export const formatBaseline = (baseline: Baseline) =>
-  Object.keys(baseline).length === 0
-    ? "{}\n"
-    : `{\n${Object.entries(baseline)
-        .map(([file, hashes]) => `  ${JSON.stringify(file)}: ${JSON.stringify(hashes)}`)
-        .join(",\n")}\n}\n`;
-
-const total = (baseline: Baseline) => Object.values(baseline).reduce((n, hashes) => n + hashes.length, 0);
+export const { compare, lowered, baselineFrom } = ratchet(fingerprint);
 
 function main([mode, ...paths]: string[]) {
   const read = (f: string) => readFileSync(f, "utf8");
