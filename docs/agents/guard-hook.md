@@ -31,8 +31,8 @@ A change to a rule goes into `rules.ts` and its test, never into an adapter.
 | Nothing to say | no output | `decision: "allow"`: "Allows the tool call to proceed, delegating to the next hook or default policy" (`hooks.md`) |
 | Cloudflare MCP `execute` | the hook asks | turned off in `.agents/mcp_config.json` (`disabledTools`): the hook covers only `run_command`, and Antigravity's docs do not give MCP tool names for a matcher |
 
-- Antigravity's `hooks.md` says `ask` "respects 'Always Allow' settings" and `force_ask` "always prompts, ignoring cached permissions". It does not say how either behaves under a preset. On Auto, `force_ask` shows the prompt with the hook's reason (the user's check on Windows). Turbo is unchecked.
-- Antigravity runs a hook in `.agents/`, not the workspace root (the user's check on Windows; its docs do not say), so `.agents/hooks.json` runs `node ../scripts/cloudflare-guard/antigravity.ts`. A test runs that command from `.agents/`.
-- A hook that exits non-zero blocks the command with the error, without a prompt (the user's check on Auto; its docs do not say).
+- Antigravity's `hooks.md` says `ask` "respects 'Always Allow' settings" and `force_ask` "always prompts, ignoring cached permissions". On Auto, `force_ask` shows the prompt with the hook's reason.
+- Antigravity runs a hook in `.agents/`, not the workspace root, so `.agents/hooks.json` runs `node ../scripts/cloudflare-guard/antigravity.ts`. A test runs that command from `.agents/`.
+- A hook that exits non-zero blocks the command with the error, without a prompt.
 - Auto can also prompt on its own. A prompt proves the hook works only when it shows the hook's reason.
 - Claude Code: in auto mode an `"ask"` still shows the prompt with the hook's reason. A change to the script applies at once; a change to its entry in `.claude/settings.json` needs a new session or a review in `/hooks`.

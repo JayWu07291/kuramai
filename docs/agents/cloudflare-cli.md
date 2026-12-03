@@ -52,8 +52,6 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 - **Sign-in**: after deploying a change to sign-in, run `production-checks.md`.
 - **Migration order** (#148 decision 5): ① `pnpm deploy:test`, ② check the test environment with `curl` or the 「測試」 app, ③ merge the PR, ④ ask the user, then `pnpm deploy:prod`. Merging deploys nothing, so the production migration always runs before the production code.
 - **Migrations are additive only**: new tables and new columns. A drop or rename goes in its own later PR, after the code that stops using the old shape is deployed, so the previous code always runs on the new schema.
-- Neither Worker is connected to Workers Builds.
-- `engines` in `package.json` sets only the floor `>=24.22.0`, so Workers Builds' default Node 24 would still work. Raise the floor before 2028-04, or when Workers Builds changes its default.
 - After a `cf` upgrade, run `pnpm deploy:test` once with a bad `CLOUDFLARE_API_TOKEN`: `scripts/run.ts` checks only the exit code of `migrations apply` and `deploy`, and the token fails before anything is written.
 
 **After abandoning a branch** that applied a migration to the test D1:
@@ -69,14 +67,14 @@ Three layers, from cheapest to last resort.
 
 1. **Worker code**: deploy the recorded version ID at 100 %: `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<ID>","percentage":100}]'`. A secret change also creates a version, so the recorded ID can be that one.
 2. **D1**: `cf d1 time-travel restore <D1 ID> --bookmark <bookmark>`. It drops every write after the bookmark: ask the user first. On the Free plan Time Travel reaches back 7 days.
-3. **App**: Windows 「正式」: reinstall the previous tag's build from R2. iPhone: open the previous `.ipa`'s R2 URL in the browser and share it to SideStore.
+3. **App**: the previous build stays in R2 (below); ask the user to reinstall it.
 
 ## R2
 
 | | Value |
 |---|---|
 | Bucket | `apps-bucket`, location hint `apac` |
-| Public URL | `https://pub-redacted.r2.dev` (rate-limited, enough for one user) |
+| Public URL | `https://pub-redacted.r2.dev` |
 | SideStore source | `ios/source.json`: one entry per app, newest build only |
 | 「測試」 | `ios/test/kuramai-test-<version>-<build>.ipa`, `ios/test/icon.png` |
 | 「正式」 | `ios/prod/kuramai-<version>-<build>.ipa`, `ios/prod/icon.png` |
