@@ -7,21 +7,16 @@ How an issue becomes a merged PR. The skills named here (`tdd`, `code-review`, `
 - **One issue, one session up to the PR.** Planning stays in the planning session. The session ends when the PR is open and, when the PR needs a device check, the 「測試」 app is built.
 - **After the PR**: new behaviour and fixes from the device check are done in a new session on the same PR. It switches to the PR's branch in place of steps 1–3 of Start, and starts from the PR body and `git diff main...HEAD`. The report of the session that ends gives the exact text to type into it.
 - **Subagents** are for review, bug hunts and research only. Code is written in a session that owns the issue or continues its PR.
-- **Starting another coding session**: only when the user asks. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports to the user. The user answers the new session directly.
+- **Starting another coding session**: only when the user asks. Its first message carries the whole task: the steps or skill to follow, the branch and PR rules, the stop-and-ask cases, and how it reports to the user. The user answers the new session directly. Claude Code starts a session as `/implement <issue url>`.
+- **This repo's rules win over a general skill's.** `/implement` ends with a commit; here the session goes on through Review and Merge until the PR is open. For `prototype` on a design ticket, see `design-board.md`.
 
 ### Worktrees
 
-- **One agent, one worktree, one branch.** Two agents never share a branch or a working directory, whether both are Claude Code, both Antigravity, or one of each. A coding session that another session or the user starts beside a running one runs in its own worktree.
+- **One agent, one worktree, one branch.** Two agents never share a branch or a working directory, whether both are Claude Code, both Antigravity, or one of each. A coding session that another session or the user starts beside a running one runs in its own worktree. Claude Code: `claude --worktree <branch>` creates it under `.claude/worktrees/`.
+- A session in a worktree already runs there: use relative paths. Claude Code refuses a `cd` to the worktree's absolute path chained with other commands as too complex to verify.
 - Any test or typecheck config that matches files from the repo root must exclude the worktree folder (`.claude/worktrees/`), or each worktree's copy is collected again. Go skips dot-directories on its own.
 - Remove a worktree with `git worktree remove` after its session ends: a running session keeps the folder locked.
 - **The main checkout** holds at most one agent at a time. A session there ends with `git switch main && git pull --prune`, so the checkout is back on `main`.
-
-### Claude Code only
-
-- Start a session as `/implement <issue url>`. A parallel session starts with `claude --worktree <branch>`, which creates the worktree under `.claude/worktrees/`.
-- A worktree session already runs in the worktree: use relative paths. A `cd` to the worktree's absolute path chained with other commands is refused as too complex to verify.
-- In review rounds 2 and 3, give the round's commit to the round 1 bug hunter with `SendMessage`.
-- The auto mode classifier denies `go run …@<version>` (it downloads code at run time) and any merge command other than the exact allowed one (see Merge).
 
 ## Areas
 
@@ -47,7 +42,12 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
   - The seams and their fakes are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
 - Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check ts` and `pnpm check go` run one group; the steps are in `scripts/check.ts`.
-- After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`, never `go run …actionlint@<version>`.
+- After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`, never `go run …actionlint@<version>` (it downloads code at run time; Claude Code's auto mode denies it).
+- **Multi-line scripts**, for every agent:
+  - A few changes in 1 file: the agent's edit tool.
+  - Changes in many files, or many similar new files: write the script to a file in the scratchpad, then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).
+  - A heredoc only for a commit message of a few lines.
+  - Why: a Claude Code worktree session refuses `python - <<EOF` and a multi-line `node -e`; Antigravity runs commands in PowerShell 7+, which has no heredoc.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.
 - **Commits**: one commit per step of the issue, in the format in `AGENTS.md`.
 - **Progress**: a long session keeps a checklist in the PR body.
@@ -78,7 +78,8 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 
 1. Before opening the PR, start both reviews at the same time: dispatch 1 subagent in the background to hunt bugs with exactly this prompt: 「只列出會擋下合併的問題。每一項寫檔案和行號、錯在哪裡、如何證明它會失敗。」, then run the `code-review` skill while it works.
 2. Fix and review again, at most 3 rounds. If round 3 still has findings, stop and ask.
-   - Commit each round's fixes as 1 commit. From round 2 on, the review covers only that commit (`git show HEAD`), given to the subagent that hunted bugs in round 1.
+   - Each round fixes every finding of that round, minor ones too. Only a finding that needs the user's decision goes into 「需要你做的事」.
+   - Commit each round's fixes as 1 commit. From round 2 on, the review covers only that commit (`git show HEAD`), given to the subagent that hunted bugs in round 1. Claude Code: send it with `SendMessage`.
    - Skip round 3, and count the review as done, when round 2's fix has a test that went red, then green, and changes only 1 place.
 
 **Dispatching**: every subagent prompt asks it to mark what it could not confirm and say where it looked. Check a subagent's evidence before using its answer.
@@ -89,7 +90,7 @@ Work lands on `main` only through a PR; a ruleset blocks direct pushes and requi
 
 - **Scope**: one issue is one PR. Small related fixes may share a PR that closes each issue (`Closes #71, Closes #72`). Split an issue into `Part of #N` PRs only when a human step sits between them (a `ready-for-human` issue, a deploy the user must try on the iPhone); the last PR says `Closes #N`.
 - **Open**: write the PR title and body with the `pr` skill (body has `Closes #<issue-number>`), then `git push -u origin <branch> && gh pr create --title "…" --body-file <file>`.
-- **Auto-merge**: a PR whose Merge Danger says `Door: two-way`, that is not high-risk and needs no device check, gets `gh pr merge --auto --merge`, run as its own command from the repo root: no `cd`, no `&&`, no PR number (`.claude/settings.json` allows exactly that text). GitHub merges once CI passes and deletes the remote branch; move on without waiting. For a one-way door or a device check, leave the merge to the user.
+- **Auto-merge**: a PR whose Merge Danger says `Door: two-way`, that is not high-risk and needs no device check, gets `gh pr merge --auto --merge`, run as its own command from the repo root: no `cd`, no `&&`, no PR number (`.claude/settings.json` allows exactly that text; Claude Code's auto mode denies any other merge command). GitHub merges once CI passes and deletes the remote branch; move on without waiting. For a one-way door or a device check, leave the merge to the user.
 - **High-risk changes** get no auto-merge: a D1 migration or schema change, sign-in, CI, a fork's version. Paste the evidence in the PR (test output, device screenshots, `curl` results) and leave the merge to the user.
 
 ## End-of-session report
