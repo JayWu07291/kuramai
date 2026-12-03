@@ -24,12 +24,15 @@ const groups: Record<string, Step[]> = {
   ts: [
     ["tsc", () => pnpm(["typecheck"])],
     ["comments", () => atRoot(process.execPath, ["scripts/comments.ts"])],
+    ["avoid words", () => atRoot(process.execPath, ["scripts/avoid-words.ts"])],
     ["doc sizes", () => atRoot(process.execPath, ["scripts/doc-sizes.ts"])],
     ["Vitest", () => pnpm(["test"])],
   ],
   go: [
     ["gofmt", gofmt],
     ["golangci-lint", golangciLint],
+    ["actionlint", () => atRoot("go", ["tool", "-modfile=tools/go.mod", "actionlint"])],
+    ["layout tests", () => atRoot("go", ["run", "./cmd/layoutcheck"])],
     ["go vet", () => atRoot("go", ["vet", "./..."])],
     ["go test", () => atRoot("go", ["test", "./..."])],
     ["GOOS=windows go build", () => atRoot("go", ["build", "./..."], { env: { GOOS: "windows" } })],
