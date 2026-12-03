@@ -46,7 +46,6 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
   - The seams and their fakes are in `docs/agents/testing.md`.
   - App layout: no TDD. Verify it with the screen check below.
 - Run `pnpm typecheck` (or `go vet ./...`) and single test files often, and `pnpm check` once at the end. `pnpm check ts` and `pnpm check go` run one group; the steps are in `scripts/check.ts`.
-- After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`, never `go run …actionlint@<version>` (it downloads code at run time; Claude Code's auto mode denies it).
 - **Multi-line scripts**, for every agent:
   - A few changes in 1 file: the agent's edit tool.
   - Changes in many files, or many similar new files: write the script to a file in a scratchpad folder outside the repo (Claude Code: the session's scratchpad; Antigravity: the conversation's scratch directory, `~/.gemini/antigravity/brain/<conversation id>/scratch`), then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).

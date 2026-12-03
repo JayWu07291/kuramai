@@ -30,6 +30,8 @@ const groups: Record<string, Step[]> = {
   go: [
     ["gofmt", gofmt],
     ["golangci-lint", golangciLint],
+    ["actionlint", () => atRoot("go", ["tool", "-modfile=tools/go.mod", "actionlint"])],
+    ["layout tests", () => atRoot("go", ["run", "./cmd/layoutcheck"])],
     ["go vet", () => atRoot("go", ["vet", "./..."])],
     ["go test", () => atRoot("go", ["test", "./..."])],
     ["GOOS=windows go build", () => atRoot("go", ["build", "./..."], { env: { GOOS: "windows" } })],

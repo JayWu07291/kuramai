@@ -5,7 +5,7 @@ const names = (group?: string) => stepsFor(group).map(([name]) => name);
 
 describe("pnpm check 的步驟", () => {
   it("沒有指定群組時，依序執行全部步驟", () => {
-    expect(names()).toEqual(["tsc", "comments", "doc sizes", "Vitest", "gofmt", "golangci-lint", "go vet", "go test", "GOOS=windows go build"]);
+    expect(names()).toEqual(["tsc", "comments", "doc sizes", "Vitest", "gofmt", "golangci-lint", "actionlint", "layout tests", "go vet", "go test", "GOOS=windows go build"]);
   });
 
   it("ts 只執行 TS 的步驟", () => {
@@ -13,7 +13,7 @@ describe("pnpm check 的步驟", () => {
   });
 
   it("go 只執行 Go 的步驟", () => {
-    expect(names("go")).toEqual(["gofmt", "golangci-lint", "go vet", "go test", "GOOS=windows go build"]);
+    expect(names("go")).toEqual(["gofmt", "golangci-lint", "actionlint", "layout tests", "go vet", "go test", "GOOS=windows go build"]);
   });
 
   it("不認得的群組時停止", () => {
