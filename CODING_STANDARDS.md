@@ -4,7 +4,6 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 
 ## Go rules package (`rules/`)
 
-- **Pure**: the package code reads no clock (`time.Now`), network, files, database or environment. Today's date, rates and history arrive as arguments (ADR-0008), so the result depends only on the input. Tests reading `api-examples/` are fine: that I/O is the test's.
 - **Identifiers use the current `GLOSSARY.md` terms**: 主類別 `Category`, 子類別 `Subcategory`, 店家 `Merchant`, 開帳日 `OpeningDate`, 分錄 `Posting`, 付款帳戶 `PaymentAccount`.
 - **The commit shape follows its example**: a PR that changes the shape of `Ledger.Assemble` output updates `api-examples/commit-request.json` too.
 - **Postings sum to zero**: when an amount is rounded, both sides of a transaction take the same absolute value (`TestEstimateRoundsBothSidesOfAHalfTheSameWay`). Round once and negate; rounding each side by itself breaks the sum at a half.
@@ -33,14 +32,19 @@ Read this when reviewing. It holds only the rules that need judgement and that t
 
 - **Local start-up follows the docs**: a change to what `pnpm api:dev` needs (a new env variable, `api/.dev.vars`, a migration, a port) updates "Local run" in `docs/agents/cloudflare-cli.md` in the same PR.
 - **`#N` is a GitHub issue or PR number**, not the number in front of an issue title. The "14：" in a title is the spec's work order and is often 1–2 off the number (e.g. #15 is titled 「14：外幣現金和兌換」). Before writing `#N`, check the title with `gh issue view N`.
-- **No comments**: code and config files carry none. Config files include YAML, shell scripts, SQL migrations, JSON, `.strings` and `.gitignore`; the full list is `SCANNERS` in `scripts/comments.ts`. Generated files (`pnpm-lock.yaml`) are not checked. Identifiers say what the code does; a decision that is not obvious goes into an ADR (`docs/adr/`), a constraint into a test and its name. The `comments` step of `pnpm check` (`scripts/comments.ts`) blocks new comments.
+- **No comments**: code and config files carry none. Config files include YAML, shell scripts, SQL migrations, JSON, `.strings` and `.gitignore`; the full list is `SCANNERS` in `scripts/comments.ts`. Generated files (`pnpm-lock.yaml`) are not checked. Identifiers say what the code does. The `comments` step of `pnpm check` (`scripts/comments.ts`) blocks new comments.
   - Old comments go through a ratchet: `scripts/comment-baseline.json` holds the hash of each existing comment. A new or rewritten comment is not in it and fails the check. The baseline only shrinks. One exception: when `SCANNERS` gains a file kind, the same PR adds those files' existing comments to the baseline and leaves the other entries as they are. Deleting comments follows the `/delete-comment` skill.
+  - What would have been a comment goes by its kind (the kinds are defined in `/delete-comment` step 2):
+    - **Decision record** that is hard to reverse, surprising without context, and the result of a real trade-off (all 3, as in `domain-modeling`): an ADR.
+    - **Decision record** that fails any of the 3: add it to an existing doc in `docs/adr/` or `docs/agents/` when one covers it; else a constraint becomes a test and its name; else it goes in the PR body.
+    - **Excuse**: 1 issue to remove the shortcut.
+    - **Tautology** and **Stale**: nowhere.
   - Directives read by compilers and tools are not comments; the list is `DIRECTIVES` in `scripts/comments.ts`.
 - **Agent docs stay small**: the agent docs are `AGENTS.md`, `CODING_STANDARDS.md`, `docs/agents/*.md` and `.github/runner/README.md` (`isAgentDoc` in `scripts/doc-sizes.ts`). Before adding a line to one, put the content in the first place in this table that fits:
 
   | Content | Where it goes |
   |---|---|
-  | A decision that is not obvious, and why | ADR (`docs/adr/`) |
+  | A decision that meets the 3 ADR conditions under "No comments", and why | ADR (`docs/adr/`) |
   | Behaviour and constraints | Tests and test names |
   | What the code shows | The code, `go doc` |
   | General usage a Cloudflare skill or the Cloudflare MCP covers | Nowhere; point to that skill |
