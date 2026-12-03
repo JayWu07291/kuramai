@@ -49,7 +49,7 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 - After changing `.github/workflows/`, run `go tool -modfile=tools/go.mod actionlint`, never `go run …actionlint@<version>` (it downloads code at run time; Claude Code's auto mode denies it).
 - **Multi-line scripts**, for every agent:
   - A few changes in 1 file: the agent's edit tool.
-  - Changes in many files, or many similar new files: write the script to a file in a scratchpad folder outside the repo (Claude Code: the session's scratchpad; Antigravity: the conversation's scratch directory, `<appData>/brain/<conversation id>/scratch`), then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).
+  - Changes in many files, or many similar new files: write the script to a file in a scratchpad folder outside the repo (Claude Code: the session's scratchpad; Antigravity: the conversation's scratch directory, `~/.gemini/antigravity/brain/<conversation id>/scratch`), then run `node <file>`. A Python script runs with `uv run` (`AGENTS.md`).
   - A heredoc only for a commit message of a few lines.
   - Why: a Claude Code worktree session refuses `python - <<EOF` and a multi-line `node -e`; Antigravity runs commands in PowerShell 7+, which has no heredoc.
 - A bug goes through `diagnosing-bugs`; an open design question goes through `prototype`.

@@ -31,7 +31,7 @@ The parts of a screen:
 
 - Read the type's `SKILL.md` and the Design System's `README.md` once per session; read its `tokens.json` only when a color or size changes.
 - Read only the files of the ticket's area: the part you change, and the range of its screen that computes the values it draws (search the screen for the value's name).
-- `artifact-type/dc-runtime.js` is minified: each line is long, so a line range does not limit what comes back. Download it once: `read_file` with `path` and no `offset` or `limit` saves the whole file under the scratchpad (`artifact-files/<slug>/artifact-type/dc-runtime.js`) and returns only its path. Then take only about 200 characters around a name: `rg -o '.{0,200}<name>.{0,200}' <file>`.
+- `artifact-type/dc-runtime.js` is minified: each line is long, so a line range does not limit what comes back. Download it once. Claude Code: `read_file` with `path` and no `offset` or `limit` saves the whole file under the scratchpad (`artifact-files/<slug>/artifact-type/dc-runtime.js`) and returns only its path. Antigravity: untested; check that the result is a saved file, not the text. Then take only about 200 characters around a name: `rg -o '.{0,200}<name>.{0,200}' <file>`.
 
 ## The `prototype` skill
 
