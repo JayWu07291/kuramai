@@ -49,14 +49,19 @@ func violations(path string, src []byte) ([]violation, error) {
 			continue
 		}
 		tainted := stateValues(fn.Body, info)
+		var reported []*ast.BlockStmt
+		inReported := func(n ast.Node) bool {
+			return slices.ContainsFunc(reported, func(b *ast.BlockStmt) bool { return b.Pos() <= n.Pos() && n.End() <= b.End() })
+		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.IfStmt:
 				if readsState(n.Cond, tainted) {
 					report(ifHeader(n))
+					reported = append(reported, n.Body)
 				}
 			case *ast.CallExpr:
-				if isFailure(n) && slices.ContainsFunc(n.Args, func(arg ast.Expr) bool { return readsState(arg, tainted) }) {
+				if isFailure(n) && !inReported(n) && slices.ContainsFunc(n.Args, func(arg ast.Expr) bool { return readsState(arg, tainted) }) {
 					report(n)
 				}
 			}
@@ -76,6 +81,9 @@ func ifHeader(n *ast.IfStmt) ast.Node {
 func isFailure(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
+		return false
+	}
+	if recv, ok := sel.X.(*ast.Ident); !ok || recv.Name != "t" {
 		return false
 	}
 	switch sel.Sel.Name {
@@ -142,7 +150,7 @@ func readsState(expr ast.Expr, tainted taint) bool {
 		}
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
-			if _, ok := n.X.(*ast.Ident); ok && n.Sel.Name == "state" {
+			if recv, ok := n.X.(*ast.Ident); ok && recv.Name == "a" && n.Sel.Name == "state" {
 				found = true
 				return false
 			}

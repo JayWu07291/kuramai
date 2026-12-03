@@ -38,6 +38,14 @@ func TestAFailureMessageShowingTheStateIsAViolation(t *testing.T) {
 	wantTexts(t, `if bad { t.Errorf("表單 %+v", a.state.AccountForm) }`, `t.Errorf("表單 %+v", a.state.AccountForm)`)
 }
 
+func TestTheFailureMessageOfAViolatingIfIsNotCountedAgain(t *testing.T) {
+	wantTexts(t, `if a.state.X != 1 { t.Errorf("%d", a.state.X) }`, "a.state.X != 1")
+}
+
+func TestOnlyTheAppsStateAndTheTestsFailuresCount(t *testing.T) {
+	wantTexts(t, "if b.state.X { r.Errorf(\"%v\", a.state.X) }")
+}
+
 func TestAValueTakenFromTheStateInTheIfIsAViolation(t *testing.T) {
 	wantTexts(t, `if f := a.state.OpeningForm; f == nil { t.Fatal("沒有表單") }`, "if f := a.state.OpeningForm; f == nil")
 }

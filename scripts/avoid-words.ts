@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "@babel/parser";
+import { type Baseline, formatBaseline, ratchet, scanFiles as scanWith, total } from "./ratchet.ts";
 import { repoFiles } from "./run.ts";
 
 export type Hit = { word: string; line: number; text: string };
-export type Baseline = Record<string, string[]>;
+export { formatBaseline };
 
 export const GLOSSARY = "GLOSSARY.md";
 export const BASELINE = "scripts/avoid-word-baseline.json";
@@ -94,74 +95,9 @@ export function scannedFiles(): string[] {
   return repoFiles().filter((f) => scannerFor(f) && !f.startsWith(".claude/worktrees/") && !f.startsWith("node_modules/"));
 }
 
-export function scanFiles(files: string[], read: (f: string) => string, words: string[]): Record<string, Hit[]> {
-  const found: Record<string, Hit[]> = {};
-  for (const file of files) {
-    let source: string;
-    try {
-      source = read(file);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw err;
-    }
-    const hits = hitsIn(file, source, words);
-    if (hits.length > 0) found[file] = hits;
-  }
-  return found;
-}
+export const scanFiles = (files: string[], read: (f: string) => string, words: string[]) => scanWith(files, read, (file, source) => hitsIn(file, source, words));
 
-function without(from: string[], remove: string[]): string[] {
-  const left = [...from];
-  for (const hash of remove) {
-    const at = left.indexOf(hash);
-    if (at >= 0) left.splice(at, 1);
-  }
-  return left;
-}
-
-export function compare(baseline: Baseline, current: Record<string, Hit[]>) {
-  const added: Record<string, Hit[]> = {};
-  const removed: Record<string, number> = {};
-  for (const file of new Set([...Object.keys(baseline), ...Object.keys(current)])) {
-    let budget = [...(baseline[file] ?? [])];
-    const extra = (current[file] ?? []).filter((h) => {
-      const hash = fingerprint(h);
-      if (!budget.includes(hash)) return true;
-      budget = without(budget, [hash]);
-      return false;
-    });
-    if (extra.length > 0) added[file] = extra;
-    if (budget.length > 0) removed[file] = budget.length;
-  }
-  return { added, removed };
-}
-
-export function lowered(baseline: Baseline, current: Record<string, Hit[]>): Baseline {
-  const next: Baseline = {};
-  for (const file of Object.keys(baseline).sort()) {
-    const hashes = (current[file] ?? []).map(fingerprint);
-    const kept = without(baseline[file], without(baseline[file], hashes)).sort();
-    if (kept.length > 0) next[file] = kept;
-  }
-  return next;
-}
-
-export function baselineFrom(current: Record<string, Hit[]>): Baseline {
-  return Object.fromEntries(
-    Object.keys(current)
-      .sort()
-      .map((file) => [file, current[file].map(fingerprint).sort()]),
-  );
-}
-
-export const formatBaseline = (baseline: Baseline) =>
-  Object.keys(baseline).length === 0
-    ? "{}\n"
-    : `{\n${Object.entries(baseline)
-        .map(([file, hashes]) => `  ${JSON.stringify(file)}: ${JSON.stringify(hashes)}`)
-        .join(",\n")}\n}\n`;
-
-const total = (baseline: Baseline) => Object.values(baseline).reduce((n, hashes) => n + hashes.length, 0);
+export const { compare, lowered, baselineFrom } = ratchet(fingerprint);
 
 const show = (found: Record<string, Hit[]>) => Object.entries(found).flatMap(([file, hits]) => hits.map((h) => `${file}:${h.line}\t${h.word}\t${h.text}`));
 
