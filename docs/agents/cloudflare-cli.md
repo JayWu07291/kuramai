@@ -67,7 +67,7 @@ Three layers, from cheapest to last resort.
 
 1. **Worker code**: deploy the recorded version ID at 100 %: `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<ID>","percentage":100}]'`. A secret change also creates a version, so the recorded ID can be that one.
 2. **D1**: `cf d1 time-travel restore <D1 ID> --bookmark <bookmark>`. It drops every write after the bookmark: ask the user first. On the Free plan Time Travel reaches back 7 days.
-3. **App**: the previous build stays in R2 (below); ask the user to reinstall it.
+3. **App**: the previous `.ipa` stays in R2 (below); ask the user to reinstall it.
 
 ## R2
 
