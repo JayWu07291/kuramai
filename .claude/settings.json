@@ -2,7 +2,7 @@
   "disableClaudeAiConnectors": true,
   "autoMemoryEnabled": false,
   "permissions": {
-    "allow": ["Bash(gh pr merge --auto --merge)"]
+    "allow": ["Bash(gh pr merge --auto --merge)", "Bash(pnpm api:db:reset:test)", "Bash(pnpm api:db:reset:local)"]
   },
   "hooks": {
     "PreToolUse": [
