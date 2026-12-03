@@ -52,7 +52,6 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 - **Sign-in**: after deploying a change to sign-in, run `production-checks.md`.
 - **Migration order** (#148 decision 5): ① `pnpm deploy:test`, ② check the test environment with `curl` or the 「測試」 app, ③ merge the PR, ④ ask the user, then `pnpm deploy:prod`. Merging deploys nothing, so the production migration always runs before the production code.
 - **Migrations are additive only**: new tables and new columns. A drop or rename goes in its own later PR, after the code that stops using the old shape is deployed, so the previous code always runs on the new schema.
-- After a `cf` upgrade, run `pnpm deploy:test` once with a bad `CLOUDFLARE_API_TOKEN`: `scripts/run.ts` checks only the exit code of `migrations apply` and `deploy`, and the token fails before anything is written.
 
 **After abandoning a branch** that applied a migration to the test D1:
 
@@ -60,6 +59,15 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 2. `pnpm deploy:test`.
 3. `pnpm api:db:reset:test`: the abandoned migration's tables are dropped with the rest.
 4. `curl` a read endpoint of the test Worker, or open the 「測試」 app, and check that it returns the seed.
+
+## Upgrading `cf`
+
+Dependabot opens the `cf` PRs (ADR-0021). On each one, in order:
+
+1. **`allowBuilds`**: `pnpm-workspace.yaml` lists every `workerd` version by name. Put each `workerd@` version that `pnpm-lock.yaml` now holds into the list, and drop the ones it no longer holds. A missing version fails `pnpm install` with `ERR_PNPM_IGNORED_BUILDS`, in CI too.
+2. **Release notes**: read every version between the old and the new one, and list each breaking change that touches what this repo runs: `api/cloudflare.config.ts`, `--mode`, `.env` files, `CLOUDFLARE_ACCOUNT_ID`, and the commands in `scripts/` and `api/package.json`. Write in the PR body why each one does or does not apply.
+3. **Checks**: `pnpm install`, then `pnpm check`. The Worker tests run the new `workerd`; see Smart App Control under Local run.
+4. **Bad token**: `CLOUDFLARE_API_TOKEN=bad pnpm deploy:test`. It passes when step ① fails with an API error and the script exits non-zero: `scripts/run.ts` checks only the exit code of `migrations apply` and `deploy`, and the token fails before anything is written.
 
 ## Rollback
 
