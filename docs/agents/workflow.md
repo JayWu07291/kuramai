@@ -40,6 +40,7 @@ Shared docs are not an area: `AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, 
 ## Build
 
 - **Reading**: read a package's interface with `go doc -all ./<package>` first, then open only the files you will change and those whose internal behaviour you need. Of a parent spec, read only the sections the issue names.
+  - One Go function: `go doc -u -src ./<package> <name>`. Without `-u`, `buildHome` silently prints only the exported `BuildHome`.
 - **TDD** with the `tdd` skill, red before green:
   - Go rules package: every change, at seam 1 (the package's public API).
   - Worker (`api/`): the seam 2 test first.
