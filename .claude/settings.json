@@ -7,7 +7,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|mcp__plugin_cloudflare_cloudflare__execute",
+        "matcher": "Bash|PowerShell|mcp__cloudflare__execute",
         "hooks": [
           {
             "type": "command",
@@ -29,6 +29,7 @@
       }
     ]
   },
+  "enabledMcpjsonServers": ["cloudflare"],
   "enabledPlugins": {
     "answer-me-with-html@answer-me-with-html": false
   },
@@ -42,28 +43,6 @@
     "keybindings-help": "off",
     "agent-reach": "user-invocable-only",
     "dataviz": "user-invocable-only",
-    "plugin_cloudflare_cloudflare:agents-sdk": "off",
-    "plugin_cloudflare_cloudflare:basin": "off",
-    "plugin_cloudflare_cloudflare:cf-cli": "off",
-    "plugin_cloudflare_cloudflare:cloudflare": "off",
-    "plugin_cloudflare_cloudflare:cloudflare-app-bootstrap": "off",
-    "plugin_cloudflare_cloudflare:cloudflare-email-service": "off",
-    "plugin_cloudflare_cloudflare:cloudflare-one": "off",
-    "plugin_cloudflare_cloudflare:cloudflare-one-migrations": "off",
-    "plugin_cloudflare_cloudflare:durable-objects": "off",
-    "plugin_cloudflare_cloudflare:frameworks-on-cloudflare": "off",
-    "plugin_cloudflare_cloudflare:gateway-workers": "off",
-    "plugin_cloudflare_cloudflare:k2": "off",
-    "plugin_cloudflare_cloudflare:nextjs-on-cloudflare": "off",
-    "plugin_cloudflare_cloudflare:sandbox-migrate-to-next": "off",
-    "plugin_cloudflare_cloudflare:sandbox-next": "off",
-    "plugin_cloudflare_cloudflare:sandbox-stable": "off",
-    "plugin_cloudflare_cloudflare:turnstile-spin": "off",
-    "plugin_cloudflare_cloudflare:web-perf": "off",
-    "plugin_cloudflare_cloudflare:workers-best-practices": "off",
-    "plugin_cloudflare_cloudflare:workers-development": "off",
-    "plugin_cloudflare_cloudflare:workers-profiling": "off",
-    "plugin_cloudflare_cloudflare:wrangler": "off",
     "anthropic-skills:docs": "user-invocable-only",
     "anthropic-skills:docx": "user-invocable-only",
     "anthropic-skills:pptx": "user-invocable-only",
