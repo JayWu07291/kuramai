@@ -24,6 +24,7 @@ const groups: Record<string, Step[]> = {
   ts: [
     ["tsc", () => pnpm(["typecheck"])],
     ["comments", () => atRoot(process.execPath, ["scripts/comments.ts"])],
+    ["avoid words", () => atRoot(process.execPath, ["scripts/avoid-words.ts"])],
     ["doc sizes", () => atRoot(process.execPath, ["scripts/doc-sizes.ts"])],
     ["Vitest", () => pnpm(["test"])],
   ],
