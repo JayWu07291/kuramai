@@ -38,12 +38,12 @@ describe("Cloudflare 指令的 hook", () => {
   });
 
   it("沒寫環境或指向正式的 secret 指令要問", () => {
-    expect(bash("cf workers secrets bulk --worker kuramai --body @s.json")).toBe("ask");
+    expect(bash("cf workers secrets bulk-edit --worker kuramai --body @s.json")).toBe("ask");
     expect(bash("wrangler secret put ACCESS_AUD")).toBe("ask");
   });
 
   it("放行指向測試 Worker 的 secret 指令", () => {
-    expect(bash("cf workers secrets bulk --worker kuramai-test --body @s.json")).toBe("allow");
+    expect(bash("cf workers secrets bulk-edit --worker kuramai-test --body @s.json")).toBe("allow");
   });
 
   it("切換版本、restore、刪除正式資源要問", () => {
@@ -98,7 +98,7 @@ describe("Cloudflare 指令的 hook", () => {
   });
 
   it("同一段同時寫了測試環境和正式環境時要問", () => {
-    expect(bash("cf workers secrets bulk --worker kuramai --mode kuramai-test --body @s.json")).toBe("ask");
+    expect(bash("cf workers secrets bulk-edit --worker kuramai --mode kuramai-test --body @s.json")).toBe("ask");
   });
 
   it("直接用 node 執行部署腳本時照環境判斷", () => {
