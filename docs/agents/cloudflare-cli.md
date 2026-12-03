@@ -1,6 +1,6 @@
 # Cloudflare
 
-This project's Cloudflare resources and the rules for changing them. General `cf` and Wrangler usage is in the `cf-cli` and `wrangler` skills and the Cloudflare MCP `docs` tool: read them before a `cf` command you have not run in this repo. The guard hook is in `guard-hook.md`.
+This project's Cloudflare resources and the rules for changing them. General `cf` and Wrangler usage is in the Cloudflare MCP's `cf-cli` and `wrangler` skills and its `docs` tool: read them before a `cf` command you have not run in this repo. The MCP (`.mcp.json`, `.agents/mcp_config.json`) is the only source of Cloudflare skills; a Cloudflare plugin adds a second copy at another version. The guard hook is in `guard-hook.md`.
 
 ## The Worker
 
@@ -65,8 +65,8 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 
 Three layers, from cheapest to last resort.
 
-1. **Worker code**: deploy the recorded version ID at 100 %: `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<ID>","percentage":100}]'`. A secret change also creates a version, so the recorded ID can be that one.
-2. **D1**: `cf d1 time-travel restore <D1 ID> --bookmark <bookmark>`. It drops every write after the bookmark: ask the user first. On the Free plan Time Travel reaches back 7 days.
+1. **Worker code**: run the `cf workers deployments create` command that `scripts/deploy.ts` printed.
+2. **D1**: run the `cf d1 time-travel restore` command that `scripts/deploy.ts` printed. It drops every write after the bookmark: ask the user first.
 3. **App**: the previous `.ipa` stays in R2 (below); ask the user to reinstall it.
 
 ## R2
