@@ -38,8 +38,16 @@ describe("Cloudflare 防護 hook 的 2 個轉接層", () => {
   });
 
   it("Claude Code 的 Cloudflare MCP execute 一律要問", () => {
-    const out = claudeHook(JSON.stringify({ tool_name: "mcp__plugin_cloudflare_cloudflare__execute", tool_input: {} }));
+    const out = claudeHook(JSON.stringify({ tool_name: "mcp__cloudflare__execute", tool_input: {} }));
     expect(out?.hookSpecificOutput.permissionDecision).toBe("ask");
+  });
+
+  it("hook 的 matcher 含有 .mcp.json 中 Cloudflare MCP 的 execute", () => {
+    const repoFile = (path: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8"));
+    const servers = repoFile(".mcp.json").mcpServers as Record<string, { url?: string }>;
+    const [name] = Object.entries(servers).find(([, s]) => s.url === "https://mcp.cloudflare.com/mcp") ?? [];
+    const matchers = (repoFile(".claude/settings.json").hooks.PreToolUse as { matcher: string }[]).flatMap((h) => h.matcher.split("|"));
+    expect(matchers).toContain(`mcp__${name}__execute`);
   });
 
   it("Antigravity 要問時回 force_ask，不回 ask，並附上理由", () => {
