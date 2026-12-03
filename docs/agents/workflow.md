@@ -66,7 +66,7 @@ Build it only when the PR needs a device check: macOS minutes are limited. The w
 1. Push the branch.
 2. `gh workflow run ios.yml --ref <branch>`. The workflow must already exist on `main`.
 3. `gh run watch <run id>` until it ends. The run's summary lists the version, the build number (the run number), the `.ipa` URL and the source URL.
-4. Write in the PR's 「需要你做的事」: the branch, the build number, and what to check on the iPhone. The user updates in SideStore (`docs/iphone.md`).
+4. Write in the PR's 「需要你做的事」: the branch, the build number, and what to check on the iPhone.
 
 - The last build wins: one 「測試」 app serves every branch, like the test Worker. Tell the user which branch you build.
 - Deploy the branch's Worker first (`pnpm deploy:test`) when the app needs it, and reset the test D1 when the input shape changed ("Seed data and reset" in `cloudflare-cli.md`). `cf d1 query` on `d1_migrations` (`applied_at`) shows when the last reset ran.
