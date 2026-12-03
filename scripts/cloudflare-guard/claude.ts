@@ -1,7 +1,7 @@
 import { type Call, type Decision, decide, REASONS } from "./rules.ts";
 import { readStdin } from "./stdin.ts";
 
-const CLOUDFLARE_MCP_EXECUTE = "mcp__plugin_cloudflare_cloudflare__execute";
+const CLOUDFLARE_MCP_EXECUTE = "mcp__cloudflare__execute";
 
 type ClaudeInput = { tool_name?: unknown; tool_input?: { command?: unknown } };
 
