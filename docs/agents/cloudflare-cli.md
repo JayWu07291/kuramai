@@ -39,8 +39,8 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 
 - **Local**: stop `pnpm api:dev` first (`cf dev` locks the state on Windows). It needs `ACCESS_DEV_BYPASS=true` in `api/.dev.vars`.
 - **Test**: the reset posts to the deployed `kuramai-test` Worker, so run `pnpm deploy:test` first; the script never deploys. It needs no question to the user (fake data only), but tell the user first: it drops whatever the last branch wrote.
-- **Credentials** for the test Worker: `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` of the Access service token `test-reset-token` (expires 2027-11-19), via env (e.g. `op run`) first, else `api/.reset.vars` (git-ignored). Passes policy 「Service Auth: kuramai-test reset」 on `kuramai-test` only; Worker checks `common_name` equals `ACCESS_SERVICE_CLIENT_ID` (unset on `kuramai`).
-- **New token** (expired or lost): ask the user first (an Access change). Create it with `{"name":"test-reset-token","duration":"8760h"}`, save the Client Secret to 1Password (or `api/.reset.vars`), never into the conversation, put the token ID in the policy's `include`, and set `ACCESS_SERVICE_CLIENT_ID` on `kuramai-test`.
+- **Credentials**: `api/.reset.op.env` (git-ignored) maps `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` to `op://` refs for `test-reset-token` (expires 2027-11-19); `pnpm api:db:reset:test` loads them via 1Password (Windows Hello). Direct runs read env, else `api/.reset.vars`. Policy 「Service Auth: kuramai-test reset」 (`kuramai-test` only); Worker checks `common_name` = `ACCESS_SERVICE_CLIENT_ID`.
+- **New token** (expired or lost): ask the user first (an Access change). Create it with `{"name":"test-reset-token","duration":"8760h"}`, save Client Secret to 1Password (never into the conversation), put the token ID in the policy's `include`, and set `ACCESS_SERVICE_CLIENT_ID` on `kuramai-test`.
 - Reset the test D1 when the shape of a transaction's `input` changed since the last reset: an old seed breaks edits on the device.
 
 ## Deploying
