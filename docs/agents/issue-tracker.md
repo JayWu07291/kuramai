@@ -47,8 +47,6 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Blocking**: see **Blocking** under Conventions.
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-- **Ask**: one decision per option. A rule an option would bring along gets its own question. A question about a fact only the user knows (what they own, what they use) offers no recommended answer.
+- **Ask**: one decision per option, so a picked option settles exactly what its question asked, at that question's scope; a rule the option would bring along gets its own question. A question about a fact only the user knows (what they own, what they use) offers no recommended answer.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
-  - Each decision in the answer names its source: 使用者說的 (the user's words), 使用者選的 (an option the user picked), or 模型決定的 (the agent's call under a rule, such as the Design System). The answer opens with the decisions, not with a blanket claim that the user made them all.
-  - A choice keeps the scope of its question: what the user picked for this ticket is recorded for this ticket, not as a standing rule.
-  - Why: a #362 option carried 「不照搬 REX 的配色」 into a standing rule the user never set; a #351 fact question carried the agent's guess into 「使用者只有台幣的投資」.
+  - The source sits on each decision in the answer: 使用者說的 (the user's words), 使用者選的 (an option the user picked, at its question's scope), or 模型依規則決定的 (the agent's call under a rule, such as the Design System). These labels stay in Chinese: the answer is written in zh-TW.
