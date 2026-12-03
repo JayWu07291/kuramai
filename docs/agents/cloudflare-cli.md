@@ -1,6 +1,6 @@
 # Cloudflare
 
-This project's Cloudflare resources and the rules for changing them. General `cf` and Wrangler usage is in the Cloudflare MCP's `cf-cli` and `wrangler` skills and its `docs` tool: read them before a `cf` command you have not run in this repo. The MCP is the only source of Cloudflare skills and tools; a Cloudflare plugin adds a second copy at another version. Claude Code connects through `.mcp.json`. Antigravity loads no skills from an MCP and its CLI ignores `.agents/mcp_config.json`, so it connects through the user's `~/.gemini/config/mcp_config.json` with `execute` in `disabledTools`, and uses the `docs` tool in place of the skills. The guard hook is in `guard-hook.md`.
+This project's Cloudflare resources and the rules for changing them. General `cf` and Wrangler usage is in the Cloudflare MCP's `cf-cli` and `wrangler` skills and its `docs` tool: read them before a `cf` command you have not run in this repo. The MCP is the only source of Cloudflare skills and tools; a Cloudflare plugin adds a second copy at another version. Antigravity reads MCP servers only from the user's `~/.gemini/config/mcp_config.json` and loads no skills from them: put the server from `.mcp.json` there with `"disabledTools": ["execute"]`, and use its `docs` tool in place of the skills. The guard hook is in `guard-hook.md`.
 
 ## The Worker
 
