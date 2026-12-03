@@ -9,7 +9,7 @@ Run Python through uv (`uv add`, `uv run pytest`), never conda.
 ## Done, continue, stop
 - **Done**: tests green, review has no open findings, the screen check passes when a screen changed, the PR is open.
 - **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
-- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting data, force-pushing, changing anything outside the repo, applying a D1 migration, or deploying to production by hand.
+- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting data (a reset of the local or test D1 does not count), force-pushing, changing anything outside the repo, applying a D1 migration, or deploying to production by hand.
 
 ## Agents
 This file is the one rule file for every agent. Claude Code and Antigravity both read it directly; the repo has no `CLAUDE.md`.
