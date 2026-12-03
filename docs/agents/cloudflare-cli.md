@@ -28,7 +28,7 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 2. `api/.dev.vars` (git-ignored) with `ACCESS_DEV_BYPASS=true`, and `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ACCESS_ALLOWED_EMAILS` set to any non-empty value.
 3. `pnpm api:dev`, then `curl 'http://localhost:8787/api/monthly-summary?month=<YYYY-MM>'` returns the seed's cells and a `ledgerVersion` equal to the commit count the reset printed.
 
-- On Windows, stopping `cf dev` with a timeout or by ending the agent's background task stops only `pnpm`: `cf`, `cf-wrangler.js` and `workerd.exe` keep the port and lock `api/.wrangler/state`. Run `pnpm api:dev` in a terminal that takes keystrokes and send `x` to end it. To find leftovers, look for command lines containing `cf\bin\cf" dev` (`Get-CimInstance Win32_Process`), and ask the user before killing the tree.
+- On Windows, stopping `cf dev` with a timeout or by ending the agent's background task stops only `pnpm`: `cf`, `cf-wrangler.js` and `workerd.exe` keep the port and lock `api/.cloudflare/state`. Run `pnpm api:dev` in a terminal that takes keystrokes and send `x` to end it. To find leftovers, look for command lines containing `cf\bin\cf" dev` (`Get-CimInstance Win32_Process`), and ask the user before killing the tree.
 - Windows Smart App Control blocks unsigned binaries (`應用程式控制原則已封鎖此檔案。`). A new `workerd` from a `cf` upgrade can hit it in `cf dev` and the Worker tests.
 
 ## Seed data and reset
@@ -52,7 +52,6 @@ This project's Cloudflare resources and the rules for changing them. General `cf
 - **Sign-in**: after deploying a change to sign-in, run `production-checks.md`.
 - **Migration order** (#148 decision 5): ① `pnpm deploy:test`, ② check the test environment with `curl` or the 「測試」 app, ③ merge the PR, ④ ask the user, then `pnpm deploy:prod`. Merging deploys nothing, so the production migration always runs before the production code.
 - **Migrations are additive only**: new tables and new columns. A drop or rename goes in its own later PR, after the code that stops using the old shape is deployed, so the previous code always runs on the new schema.
-- After a `cf` upgrade, run `pnpm deploy:test` once with a bad `CLOUDFLARE_API_TOKEN`: `scripts/run.ts` checks only the exit code of `migrations apply` and `deploy`, and the token fails before anything is written.
 
 **After abandoning a branch** that applied a migration to the test D1:
 
