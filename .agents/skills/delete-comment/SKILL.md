@@ -1,6 +1,6 @@
 ---
 name: delete-comment
-description: Delete one batch of the code comments the ratchet still allows, after moving decisions to ADRs and filing issues for hacks.
+description: Delete one batch of the code comments the ratchet still allows, after moving decisions where CODING_STANDARDS.md says and filing issues for hacks.
 disable-model-invocation: true
 ---
 
@@ -31,7 +31,7 @@ Read each file of the batch in full: a comment's kind depends on the code around
 
 A comment mixing kinds takes the kind that asks the most work (excuse, then decision record), and its other parts are handled too.
 
-Write the result as a table: `path:line`, kind, action (ADR number, issue number, or "delete"). It goes in the PR body.
+Write the result as a table: `path:line`, kind, action (ADR number, doc, test name, PR body, issue number, or "delete"). It goes in the PR body.
 
 Done when: every listed comment has a row.
 
@@ -41,11 +41,11 @@ Done when: every listed comment has a row.
   - A `#` after a space inside a YAML value is a comment too: `name: Check Closes #<issue>` names the step `Check Closes`. Deleting it leaves the value as YAML already reads it.
   - A `#` line inside a YAML block scalar that is not a script (`body: |` with Markdown) is content, not a comment. Leave it out of `--delete` and fix the scanner first.
   - D1 tracks applied migrations by file name only (`d1_migrations` has `id`, `name`, `applied_at`). Deleting a comment in an applied migration changes nothing in the database.
-- **Decision record**: first look in `docs/adr/` and `docs/agents/`. When a doc already records the decision, add only the missing "why" there or in an ADR. Otherwise write it into an ADR with the `domain-modeling` skill's format, in zh-TW by the `ste-zht` sentence rules. Group one area's decisions into one ADR per topic, not one ADR per comment. Every fact comes from the comment, the code or the cited issue.
+- **Decision record**: put it where the "No comments" rule in `CODING_STANDARDS.md` says. A new ADR uses the `domain-modeling` skill's format, in zh-TW by the `ste-zht` sentence rules. Group one area's decisions into one ADR per topic, not one ADR per comment. Every fact comes from the comment, the code or the cited issue.
 - **Excuse**: open one issue per shortcut with `gh issue create --label needs-triage` (format in `docs/agents/issue-tracker.md`). The issue lists every site of the shortcut, the fix, `會改的區域`, and acceptance criteria. The code stays as it is in this PR.
 - **Tautology, stale**: no action besides the delete.
 
-Done when: every decision row names its ADR and every excuse row names its issue.
+Done when: every decision row names where it went and every excuse row names its issue.
 
 ## 4. Delete and lower the ratchet
 

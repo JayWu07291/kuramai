@@ -151,7 +151,7 @@ func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
 	}
 	t, ok := f.trial()
 	if !ok {
-		return a.changeFailed(&f.Change, "請輸入錢包裡的現金")
+		return a.changeFailed(&f.Change, "請輸入手上的現金")
 	}
 	txID := f.txID
 	if !f.Editing() {

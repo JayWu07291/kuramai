@@ -48,7 +48,7 @@ Where tests go and what makes one worth keeping. The `tdd` skill runs the red â†
 - A layout test checks only what the view draws and which call a tap reaches, never a value the state calculates. It sets up its start state directly where it can, otherwise through the state API.
 - A new screen has 1 long-list test, which checks that the buttons outside the list and the tab bar can still be tapped (e.g. `TestALongListLeavesTheTabsInReach`).
 - Icons are not in the accessibility tree: check them by the frame's pixels (`drawnLeftOf`).
-- The `ui.NewTester` tests run in `pnpm check` on unpatched MyGO: they must not depend on the local patch (`docs/agents/mygo.md`).
+- The `ui.NewTester` tests run in `pnpm check` on unpatched MyGO: they must not depend on the local patch (`docs/agents/mygo-patch.md`).
 
 ## JSON examples
 

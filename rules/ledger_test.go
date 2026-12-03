@@ -243,7 +243,7 @@ func TestApplyKeepsTheVersionOfACascadedTransaction(t *testing.T) {
 }
 
 func TestALaterChangeInTheSameCommitSeesTheSettingsOfAnEarlierOne(t *testing.T) {
-	wallet := rules.PaymentAccount{ID: "wallet", Name: "零錢包", Currency: "TWD", IsCash: true}
+	wallet := rules.PaymentAccount{ID: "wallet", Name: "零用金", Currency: "TWD", IsCash: true}
 	l := emptyLedger(t)
 	l, err := l.WithAccount(0, wallet.ID, nil)
 	if err != nil {
@@ -254,7 +254,7 @@ func TestALaterChangeInTheSameCommitSeesTheSettingsOfAnEarlierOne(t *testing.T) 
 		rules.NewTransaction{TxID: "snack", Entry: expense("2026-11-11", "breakfast", wallet.ID, 60)},
 	)
 	if balance, _ := l.BookBalance(wallet.ID, "2026-11-11", ""); balance != -60 {
-		t.Errorf("零錢包的帳上餘額是 %d，要 -60", balance)
+		t.Errorf("零用金的帳上餘額是 %d，要 -60", balance)
 	}
 	archived := rules.Subcategory{ID: "dinner", Kind: rules.KindExpense, Name: "晚餐", CategoryID: "food", Archived: true}
 	l2 := ledgerOf(t, rules.Settings{

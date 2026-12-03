@@ -9,12 +9,12 @@ Run Python through uv (`uv add`, `uv run pytest`), never conda.
 ## Done, continue, stop
 - **Done**: tests green, review has no open findings, the screen check passes when a screen changed, the PR is open.
 - **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
-- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting data, force-pushing, changing anything outside the repo, applying a D1 migration, or deploying to production by hand.
+- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting data (a reset of the local or test D1 does not count), force-pushing, changing anything outside the repo, applying a D1 migration, or deploying to production by hand.
 
 ## Agents
-This file is the one rule file for every agent. Claude Code reads it through `CLAUDE.md` (`@AGENTS.md`); Antigravity reads it directly.
+This file is the one rule file for every agent. Claude Code and Antigravity both read it directly; the repo has no `CLAUDE.md`.
 
-- Project skills live in `.agents/skills/<name>/`. Claude Code reads only `.claude/skills/`, so each skill has a copy there; `pnpm check` fails when the 2 copies differ. Edit `.agents/skills/` and copy the folder over. A skill with `disable-model-invocation: true` is missing from the agent's skill list in both agents, but its `/` command works.
+- Project skills live in `.agents/skills/<name>/`. Claude Code reads only `.claude/skills/`, a git-tracked symlink to `../.agents/skills` (`test/skills.test.ts` checks it). Edit `.agents/skills/` only. A skill with `disable-model-invocation: true` is missing from the agent's skill list in both agents, but its `/` command works.
 - The other skills these docs name (`tdd`, `code-review`, `pr`, `ste-zht`, `writing-for-agents`, `domain-modeling` and the rest) are the user's own, installed per agent. An agent without one follows the doc's own steps and says in the report which skill it lacked.
 - Antigravity truncates a rule file after 24,000 bytes, and reads no `AGENTS.md` in subfolders. Keep this file under that size, and put rules here or in the topic docs below, never in a subfolder's `AGENTS.md`.
 
@@ -33,10 +33,13 @@ The Worker (`api/`): environments, `--mode`, local run, seed reset, deploying, m
 Before changing the Cloudflare guard hook, or when it asks about a command: what it guards and how Claude Code and Antigravity run it. See `docs/agents/guard-hook.md`.
 
 ### MyGO
-Before writing iPhone or Windows app code, using a MyGO API for the first time, or upgrading MyGO: where to read MyGO, the project's patterns, the known deviations and the local patch. See `docs/agents/mygo.md`. The user's iPhone guide is `docs/iphone.md`.
+Before writing iPhone or Windows app code or using a MyGO API for the first time: where to read MyGO, the project's patterns and the known deviations. See `docs/agents/mygo.md`. Before upgrading MyGO or changing the local patch, also read `docs/agents/mygo-patch.md`. The user's iPhone guide is `docs/iphone.md`.
 
 ### App design
-Before changing any iPhone or Windows app screen: the reference screens (design draft and the current iPhone app), the development-period look, the components and the styles to avoid. See `DESIGN.md`.
+Before changing any iPhone or Windows app screen: the reference screens (the current iPhone app), the development-period look, the components and the styles to avoid. See `DESIGN.md`.
+
+### Design board
+Before a design ticket on the Claude Design board: its files, what to read, how to change and publish, and when to check the screens. See `docs/agents/design-board.md`.
 
 ### Production checks
 Before changing sign-in (`auth/`, the URL scheme or Access): what the local run cannot show and how to check it after deploying. See `docs/agents/production-checks.md`.
