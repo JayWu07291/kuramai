@@ -333,7 +333,7 @@ func run(args []string) error {
 				lines = append(lines, fmt.Sprintf("%s:%d\t%s", f, v.Line, v.Text))
 			}
 		}
-		return fmt.Errorf("這些斷言比較 a.state 的值，不在 %s 裡。版面測試只檢查畫面畫出的東西和點擊到達的呼叫（docs/agents/testing.md）：\n%s", baselinePath, strings.Join(lines, "\n"))
+		return fmt.Errorf("這些斷言比較 a.state 的值，不在 %s 裡。版面測試只檢查畫面畫出的東西和點擊到達的呼叫：\n%s", baselinePath, strings.Join(lines, "\n"))
 	}
 	if len(removed) > 0 {
 		var lines []string

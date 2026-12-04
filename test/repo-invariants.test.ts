@@ -90,3 +90,40 @@ describe("禁用詞清單同步", () => {
     expect(fromJson).toEqual(fromGlossary);
   });
 });
+
+describe("Worker GET 端點契約範例同步", () => {
+  const indexSrc = read("api/src/index.ts");
+  const slugs = [...indexSrc.matchAll(/\.get\("\/([^"]+)"/g)].map((m) => m[1]);
+  const apiTests = readdirSync(join(ROOT, "api/test"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => read(`api/test/${f}`))
+    .join("\n");
+
+  it("每個 GET 端點在 api-examples/ 都有對應的 <slug>-200.json 並在 api/test/ 中引用", () => {
+    const missingFiles = slugs.filter((s) => !existsSync(join(ROOT, `api-examples/${s}-200.json`)));
+    const unreferenced = slugs.filter((s) => !apiTests.includes(`${s}-200.json`));
+    expect(missingFiles).toEqual([]);
+    expect(unreferenced).toEqual([]);
+  });
+});
+
+describe("腳本與檢查工具不指向已刪除的文件", () => {
+  const targets = [
+    ...readdirSync(join(ROOT, "scripts"))
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => `scripts/${f}`),
+    "cmd/layoutcheck/main.go",
+  ];
+
+  it("程式碼字串不引用不存在的 docs/agents/ 或 CODING_STANDARDS.md 路徑", () => {
+    const hits: string[] = [];
+    for (const file of targets) {
+      const src = read(file);
+      for (const m of src.matchAll(/\b(docs\/agents\/[a-z0-9-]+\.md|CODING_STANDARDS\.md)\b/g)) {
+        if (file === "scripts/doc-sizes.ts" && m[1] === "CODING_STANDARDS.md") continue;
+        if (!existsSync(join(ROOT, m[1]))) hits.push(`${file}: ${m[1]}`);
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+});

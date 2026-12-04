@@ -4,7 +4,7 @@ import { repoFiles } from "./run.ts";
 export type Sizes = Record<string, number>;
 
 const BASELINE = "scripts/doc-size-baseline.json";
-const RULES_SECTION = "CODING_STANDARDS.md 的「Comments and docs」";
+const RULES_SECTION = "先以 lint、型別或測試強制執行規則，再決定是否新增散文";
 const AGENTS_MD = "AGENTS.md";
 const AGENTS_MD_LIMIT = 24000;
 

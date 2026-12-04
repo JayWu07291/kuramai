@@ -37,7 +37,7 @@ describe("指引的大小基準", () => {
     expect(problems[0]).toContain("docs/agents/workflow.md");
     expect(problems[0]).toContain("9840");
     expect(problems[0]).toContain("9900");
-    expect(problems[0]).toContain("CODING_STANDARDS.md");
+    expect(problems[0]).toContain("測試");
   });
 
   it("檔案比基準小時失敗，要求調低基準", () => {
