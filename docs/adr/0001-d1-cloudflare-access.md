@@ -14,6 +14,6 @@
 ## Consequences
 
 - D1 的讀取額度依掃描的列數計算。所以畫面讀 `monthly_summary` 彙總表，大量分析一律在本機的匯出副本上執行。
-- D1 免費方案的 Time Travel 只保留 7 天。更早的資料靠每日備份：Worker 用 Cron Trigger 每天把完整匯出的 JSON 寫到 1 個私有 R2 bucket，保留最近 30 份。備份不加密，因為它和 D1 在同一個 Cloudflare 帳號裡，加密不會多擋住任何人。不能用公開的 `kuramai-apps` bucket。使用者另外用 CLI 手動匯出，複製到 Cloudflare 以外的地方。還原只能還原到空的 D1，經過 Worker。（#343、#353）
+- D1 免費方案的 Time Travel 只保留 7 天。更早的資料靠每日備份。Worker 用 Cron Trigger 每天把完整匯出的 JSON 寫到 1 個私有 R2 bucket。R2 保留最近 30 份。備份不加密，因為它和 D1 在同一個 Cloudflare 帳號裡，加密不會多擋住任何人。不能用公開的 `kuramai-apps` bucket。使用者另外用 CLI 手動匯出，複製到 Cloudflare 以外的地方。還原只能還原到空的 D1，經過 Worker。（#343、#353）
 - Worker 用 Hono，直接寫 SQL，不用 ORM。D1 和本機 DuckDB 分析用同一套資料表結構和 SQL。
 - 計算在哪裡執行、Worker 做什麼，由 ADR-0008 決定。
