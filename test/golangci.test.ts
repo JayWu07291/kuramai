@@ -7,12 +7,17 @@ import { ROOT } from "../scripts/run.ts";
 
 const IMPURE = 'import (\n\t"database/sql"\n\t"net/http"\n\t"os"\n\t"time"\n)\n\nvar _ = sql.ErrNoRows\nvar _ = http.MethodGet\nvar _ = os.Getenv\nvar _ = time.Since\n\nfunc Now() time.Time {\n\treturn time.Now()\n}\n';
 
+const APP_BANNED =
+  'package main\n\ntype mygoPkg struct{}\nfunc (mygoPkg) NewTabs() {}\nvar mygo mygoPkg\n\ntype uiPkg struct{}\nfunc (uiPkg) AlertDialog() {}\nvar ui uiPkg\n\ntype appHost struct{}\nfunc (appHost) OnDidBecomeActive() {}\n\nfunc Bad(h appHost) {\n\th.OnDidBecomeActive()\n\tmygo.NewTabs()\n\tui.AlertDialog()\n}\n';
+
 const FILES: Record<string, string> = {
   "go.mod": "module example.com/lint\n\ngo 1.27\n",
   "rules/impure.go": `package rules\n\n${IMPURE}`,
   "rules/pure.go": "package rules\n\nimport \"time\"\n\nfunc Day(t time.Time) time.Time {\n\treturn t.Truncate(24 * time.Hour)\n}\n",
   "rules/impure_test.go": `package rules\n\n${IMPURE.replace("func Now", "func testNow")}\nvar _ = testNow\n`,
   "screen/impure.go": `package screen\n\n${IMPURE}`,
+  "app/ios/banned.go": APP_BANNED,
+  "app/ios/banned_test.go": 'package main\n\nfunc testBad(h appHost) {\n\th.OnDidBecomeActive()\n\tmygo.NewTabs()\n\tui.AlertDialog()\n}\n\nvar _ = testBad\n',
 };
 
 let found: string[];
@@ -51,7 +56,15 @@ describe("rules/ 的非測試檔是純函式", () => {
     expect(found.filter((f) => f.startsWith("rules/pure.go"))).toEqual([]);
   });
 
-  it("rules/ 的測試檔和其他套件不檢查", () => {
-    expect(found.filter((f) => !f.startsWith("rules/impure.go"))).toEqual([]);
+  it("rules/ 的測試檔和其他套件不檢查純函式規則", () => {
+    expect(found.filter((f) => !f.startsWith("rules/impure.go") && !f.startsWith("app/ios/banned.go"))).toEqual([]);
+  });
+
+  it("app/ 擋下 OnDidBecomeActive、mygo.NewTabs 和 ui.AlertDialog", () => {
+    expect(found.filter((f) => f.startsWith("app/ios/banned.go"))).toEqual([
+      "app/ios/banned.go forbidigo",
+      "app/ios/banned.go forbidigo",
+      "app/ios/banned.go forbidigo",
+    ]);
   });
 });

@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -47,6 +48,89 @@ func TestEveryKindOfTransactionDecodesToTheEntrySent(t *testing.T) {
 			}
 			if got := decoded(t, sentTransaction(t, fxCountLedger(t), txID, e)); !reflect.DeepEqual(got, e) {
 				t.Errorf("解碼得到 %#v，送出的是 %#v", got, e)
+			}
+		})
+	}
+}
+
+func jsonFieldName(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	return name
+}
+
+func TestEveryEntryFieldRoundTripsAndIsAudited(t *testing.T) {
+	s := testSettings()
+	s.Subcategories = append(s.Subcategories,
+		rules.Subcategory{ID: rules.UnrecordedCashID, Kind: rules.KindExpense, IsSystem: true},
+		rules.Subcategory{ID: rules.FxGainLossID, Kind: rules.KindExpense, IsSystem: true},
+	)
+	s.Tags = []rules.Tag{{ID: "trip", Name: "旅行"}}
+	s.Merchants = []rules.Merchant{{ID: "shop", Name: "全聯"}}
+
+	epayFx := rules.Expense{
+		Date: "2027-03-01", Item: "拉麵", MerchantID: "shop", Note: "東京",
+		SubcategoryID: "lunch", PaymentAccountID: twdBank.ID, PaymentMethod: rules.MethodEPay,
+		Amount: 1000 * yen, Currency: "JPY", HomeAmount: 210 * twd, TagIDs: []string{"trip"},
+	}
+	income := rules.Income{
+		Date: "2027-03-05", Item: "薪資", MerchantID: "shop", Note: "三月",
+		SubcategoryID: "salary", PaymentAccountID: twdBank.ID,
+		Amount: 30000 * twd, Currency: rules.HomeCurrency, TagIDs: []string{"trip"},
+	}
+	exchange := rules.Transfer{
+		Date: "2027-03-09", Item: "換日圓", Note: "銀行",
+		FromAccountID: twdBank.ID, ToAccountID: jpyCash.ID,
+		Amount: 14500 * twd, ToAmount: 50000 * yen, TagIDs: []string{"trip"},
+	}
+	cashCount := rules.CashCount{Date: "2027-03-10", PaymentAccountID: twdCash.ID, ActualAmount: 500 * twd}
+	opening := rules.OpeningBalance{Date: "2027-01-01", PaymentAccountID: jpyBank.ID, Amount: 2900 * twd, OrigAmount: 10000 * yen}
+
+	cases := []struct {
+		name      string
+		entry     rules.Entry
+		skipZero  map[string]bool
+		skipAudit map[string]bool
+	}{
+		{name: "支出", entry: epayFx},
+		{name: "收入", entry: income},
+		{name: "轉帳", entry: exchange, skipZero: map[string]bool{"merchantId": true}, skipAudit: map[string]bool{"merchantId": true}},
+		{name: "現金盤點", entry: cashCount},
+		{name: "期初餘額", entry: opening},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rv := reflect.ValueOf(tc.entry)
+			rt := rv.Type()
+			var wantAudit []string
+			for i := range rt.NumField() {
+				f := rt.Field(i)
+				name := jsonFieldName(f)
+				if name == "" || name == "-" {
+					continue
+				}
+				if !tc.skipZero[name] && rv.Field(i).IsZero() {
+					t.Errorf("%s.%s 必須給非零值以驗證解碼與稽核", rt.Name(), f.Name)
+				}
+				if !tc.skipAudit[name] {
+					wantAudit = append(wantAudit, name)
+				}
+			}
+
+			txID := "tx"
+			if o, ok := tc.entry.(rules.OpeningBalance); ok {
+				txID = rules.OpeningTxID(o.PaymentAccountID)
+			}
+			commit, l := send(t, ledgerOf(t, s), rules.NewTransaction{TxID: txID, Entry: tc.entry})
+			tx, _ := l.Transaction(txID)
+			if got := decoded(t, tx); !reflect.DeepEqual(got, tc.entry) {
+				t.Errorf("解碼得到 %#v，送出的是 %#v", got, tc.entry)
+			}
+			audit := auditOf(t, commit, txID)
+			for _, field := range wantAudit {
+				if _, ok := audit[field]; !ok {
+					t.Errorf("%s 新增交易的稽核缺少欄位 %s", rt.Name(), field)
+				}
 			}
 		})
 	}

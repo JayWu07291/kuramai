@@ -58,7 +58,7 @@ console.log("\n▶ ④ 部署 Worker");
 cf(name, ["deploy"]);
 
 console.log(`\n✓ 已部署到 ${env.url}`);
-console.log("回復用的資料（docs/agents/cloudflare-cli.md 的 Rollback）：");
+console.log("回復用的資料：");
 if (previousVersion) {
   console.log(
     `  Worker：pnpm exec cf workers deployments create --worker ${name} --strategy percentage --versions '[{"version_id":"${previousVersion}","percentage":100}]'`,

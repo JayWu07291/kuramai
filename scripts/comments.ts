@@ -200,7 +200,7 @@ function main([mode, ...paths]: string[]) {
   const { added, removed } = compare(baseline, current);
   if (Object.keys(added).length > 0) {
     const lines = Object.entries(added).flatMap(([file, comments]) => comments.map((c) => `${file}:${c.line}\t${c.text.split("\n")[0]}`));
-    console.error(`這些註解不在 ${BASELINE} 裡。程式碼不寫註解：原因寫進 ADR、測試名稱或識別字（CODING_STANDARDS.md）。\n${lines.join("\n")}`);
+    console.error(`這些註解不在 ${BASELINE} 裡。程式碼不寫註解：改用清楚的識別字、型別或測試名稱表達意圖。\n${lines.join("\n")}`);
     process.exit(1);
   }
   if (Object.keys(removed).length > 0) {

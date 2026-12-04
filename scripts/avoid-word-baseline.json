@@ -1,5 +1,4 @@
 {
-  "DESIGN.md": ["34f1c1343a41"],
   "app/ios/account_forms_test.go": ["73fbc775ca9a","8ec2b34350ed","93eab7d6cbff","c9c7f94187b4"],
   "app/ios/categories_test.go": ["93eab7d6cbff"],
   "app/ios/entry_layout_test.go": ["a3fbc1620051","e5b62316fcd1"],
