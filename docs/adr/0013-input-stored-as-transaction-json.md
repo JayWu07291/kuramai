@@ -38,12 +38,10 @@ ADR-0008 讓 APP 把輸入和結果一起送給 Worker，但交易沒有自己�
 
 - 沒有標籤時，`input` 和稽核紀錄都沒有 `tagIds`。所以之前存的交易不用回填。
 - 組裝檢查標籤存在，並去掉重複的 id。重放不檢查。
-- D1 沒有標籤的外鍵。標籤不能刪除，只能改名，所以 id 不會失效。
+- D1 沒有標籤的外鍵。標籤不得刪除，只可以改名，所以 id 不會失效。
 - 接受的代價：之後依標籤統計時，Worker 要用 `json_each` 讀 `input`，或在那時加 1 張由 `input` 算出的表。
 
-## 讀取端點讀 `input` 的欄位（#237、#280）
-
-2 個讀取端點用 `json_extract` 讀 `input` 的欄位：
+## 讀取端點讀 `input` 的欄位（#237、#280）2 個讀取端點用 `json_extract` 讀 `input` 的欄位：
 
 - `GET /item-usage` 讀 `subcategoryId`、`amount`、`currency`、`paymentAccountId`、`paymentMethod`（#237）。
 - `GET /subcategory-uses` 讀 `subcategoryId`（#280）。

@@ -5,7 +5,7 @@
 理由：
 
 - 種子資料走真的寫入路徑，Worker 的格式檢查和月彙總也跑過 1 次。
-- 規則只有 1 份。種子資料不另外算一次分錄。
+- 規則只有 1 份。種子資料不另外算 1 次分錄。
 
 ## Consequences
 
@@ -19,5 +19,5 @@
   - 刪完後還有資料表時，腳本停止，不在沒清空的 D1 上套用 migration。
 - `cf d1 query` 的輸出讀不懂時，腳本停止，不當成沒有資料。
 - 測試環境的送出經過 Access 的 service token（`api/.reset.vars`，git 不追蹤，#200 決定 5）。設定步驟在 `docs/agents/cloudflare-cli.md` 的「Seed data and reset」。
-- 預設的主類別、子類別和標籤由 `seed.ParseDefaults` 從 `api/migrations/0005_default_categories.sql` 讀出，Go 不另外抄一份。所以改了 migration 時，種子資料跟著改。
+- 預設的主類別、子類別和標籤由 `seed.ParseDefaults` 從 `api/migrations/0005_default_categories.sql` 讀出，Go 不另外抄 1 份。所以改了 migration 時，種子資料跟著改。
 - 亂數的種子固定。同一個「今天」產生的資料完全相同。
