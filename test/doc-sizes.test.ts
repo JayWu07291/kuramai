@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { docSizeProblems, isAgentDoc } from "../scripts/doc-sizes.ts";
+import { docSizeProblems, forbiddenInstructionFiles, isAgentDoc } from "../scripts/doc-sizes.ts";
 
 function importsFrom(file: string, seen = new Set<string>()): string[] {
   if (seen.has(file)) return [];
@@ -79,5 +79,26 @@ describe("指引的大小基準", () => {
 
   it("大小和基準相同時通過", () => {
     expect(docSizeProblems({ "AGENTS.md": 4364 }, { "AGENTS.md": 4364 })).toEqual([]);
+  });
+});
+
+describe("禁止 CLAUDE.md 與子目錄 AGENTS.md", () => {
+  it("擋下根目錄與子目錄的 CLAUDE.md 及子目錄的 AGENTS.md", () => {
+    const problems = forbiddenInstructionFiles([
+      "AGENTS.md",
+      "CLAUDE.md",
+      "api/CLAUDE.md",
+      "api/AGENTS.md",
+      ".claude/worktrees/x/AGENTS.md",
+      ".claude/worktrees/x/CLAUDE.md",
+    ]);
+    expect(problems).toHaveLength(3);
+    expect(problems.some((p) => p.startsWith("CLAUDE.md："))).toBe(true);
+    expect(problems.some((p) => p.startsWith("api/CLAUDE.md："))).toBe(true);
+    expect(problems.some((p) => p.startsWith("api/AGENTS.md："))).toBe(true);
+  });
+
+  it("只有根目錄 AGENTS.md 時通過", () => {
+    expect(forbiddenInstructionFiles(["AGENTS.md", "docs/agents/workflow.md"])).toEqual([]);
   });
 });

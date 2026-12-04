@@ -12,6 +12,19 @@ const AGENT_DOCS_OUTSIDE_DOCS_AGENTS = new Set([AGENTS_MD, "CODING_STANDARDS.md"
 
 export const isAgentDoc = (path: string) => AGENT_DOCS_OUTSIDE_DOCS_AGENTS.has(path) || /^docs\/agents\/[^/]+\.md$/.test(path);
 
+export function forbiddenInstructionFiles(files: string[]): string[] {
+  const problems: string[] = [];
+  for (const file of files) {
+    if (file.startsWith(".claude/worktrees/")) continue;
+    if (file === "CLAUDE.md" || file.endsWith("/CLAUDE.md")) {
+      problems.push(`${file}：禁止建立 CLAUDE.md，統一寫在根目錄 AGENTS.md。`);
+    } else if (file.endsWith("/AGENTS.md")) {
+      problems.push(`${file}：禁止在子目錄建立 AGENTS.md（Antigravity 不讀子目錄規則檔）。`);
+    }
+  }
+  return problems.sort();
+}
+
 function problemFor(file: string, allowed: number | undefined, size: number | undefined): string | undefined {
   if (size === undefined) return `${file}：基準 ${allowed} bytes，檔案已不存在。在同一個 PR 從 ${BASELINE} 刪除這一筆。`;
   if (allowed === undefined) {
@@ -36,8 +49,8 @@ export function docSizeProblems(baseline: Sizes, sizes: Sizes): string[] {
   return problems;
 }
 
-function agentDocSizes(): Sizes {
-  const files = repoFiles().filter(isAgentDoc).sort();
+function agentDocSizes(allFiles: string[] = repoFiles()): Sizes {
+  const files = allFiles.filter(isAgentDoc).sort();
   const sizes: Sizes = {};
   for (const file of files) {
     try {
@@ -50,10 +63,11 @@ function agentDocSizes(): Sizes {
 }
 
 function main() {
+  const files = repoFiles();
   const baseline: Sizes = JSON.parse(readFileSync(BASELINE, "utf8"));
-  const problems = docSizeProblems(baseline, agentDocSizes());
+  const problems = [...forbiddenInstructionFiles(files), ...docSizeProblems(baseline, agentDocSizes(files))];
   if (problems.length > 0) {
-    console.error(`Agent 指引的大小和 ${BASELINE} 不符：\n${problems.join("\n")}`);
+    console.error(`Agent 指引檢查失敗：\n${problems.join("\n")}`);
     process.exit(1);
   }
   console.log(`Agent 指引 ${Object.keys(baseline).length} 份，大小都和基準相同。`);
