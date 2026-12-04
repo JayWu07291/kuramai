@@ -1,6 +1,6 @@
 # 本機腳本用 Node 寫，在 Windows 上照樣能跑
 
-`scripts/` 的腳本用 Node 直接執行的 TS 寫，不寫成 `package.json` 的一行指令。使用者在 Windows 上開發，CI 跑在 ubuntu。pnpm 在 Windows 用 `cmd` 執行 script，`GOOS=windows go build` 和 `$(gofmt -l …)` 在 `cmd` 不能用。
+`scripts/` 的腳本用 Node 直接執行的 TS 寫，不寫成 `package.json` 的 1 行指令。使用者在 Windows 上開發，CI 跑在 ubuntu。pnpm 在 Windows 用 `cmd` 執行 script，`GOOS=windows go build` 和 `$(gofmt -l …)` 在 `cmd` 不能用。
 
 ## Consequences
 
