@@ -22,9 +22,20 @@ linters:
       forbid:
         - pattern: ^time\.(Now|Since|Until)$
           msg: "rules/ 是純函式：今天的日期和時間由呼叫的人當參數傳進來（ADR-0008）"
+        - pattern: \.OnDidBecomeActive$
+          msg: "app/ 改用 App.OnActivate：iOS 在啟動和下拉控制中心都會送 OnDidBecomeActive"
+        - pattern: ^mygo\.NewTabs$
+          msg: "app/ 自行繪製 tabBar：iOS 的 UIKit tab bar 使用液態玻璃（DESIGN.md）"
+        - pattern: ^ui\.AlertDialog$
+          msg: "app/ 改用 ui.Modal 加 44 高按鈕：AlertDialog 的按鈕高度不足且預設聚焦最後一個動作"
   exclusions:
     rules:
       - path-except: (^|/)rules/[^/]+\.go$
+        text: "rules/ 是純函式"
+        linters:
+          - forbidigo
+      - path-except: (^|/)app/.+\.go$
+        text: "app/ "
         linters:
           - forbidigo
       - path: _test\.go$
