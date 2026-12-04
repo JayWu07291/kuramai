@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parse } from "@babel/parser";
 import { type Baseline, formatBaseline, ratchet, scanFiles as scanWith, total } from "./ratchet.ts";
 import { repoFiles } from "./run.ts";
@@ -8,8 +8,14 @@ export type Hit = { word: string; line: number; text: string };
 export { formatBaseline };
 
 export const GLOSSARY = "GLOSSARY.md";
+export const WORDS_LIST = "scripts/avoid-words-list.json";
 export const BASELINE = "scripts/avoid-word-baseline.json";
 const EXAMPLES = new Set([GLOSSARY, "test/avoid-words.test.ts"]);
+
+export function loadAvoidWords(read: (f: string) => string): string[] {
+  if (existsSync(GLOSSARY)) return avoidWords(read(GLOSSARY));
+  return JSON.parse(read(WORDS_LIST)) as string[];
+}
 
 export function avoidWords(glossary: string): string[] {
   const lines = glossary.split(/\r?\n/);
@@ -103,7 +109,7 @@ const show = (found: Record<string, Hit[]>) => Object.entries(found).flatMap(([f
 
 function main([mode]: string[]) {
   const read = (f: string) => readFileSync(f, "utf8");
-  const current = scanFiles(scannedFiles(), read, avoidWords(read(GLOSSARY)));
+  const current = scanFiles(scannedFiles(), read, loadAvoidWords(read));
   if (mode === "--list") {
     for (const line of show(current)) console.log(line);
     return;
