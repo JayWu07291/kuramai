@@ -53,4 +53,4 @@ OK 佔第 3、4 列。
 
 - 金額欄總是有 1 個數字，所以開頭沒有「−」。負數由 `0 − 500 =` 得到。
 - 規則套件不再解析算式字串。`Press`、`Settle` 和 `AmountInput.Negative` 由新的狀態取代。
-- 同時按好幾個鍵時，每個鍵都必須算到。原因要先診斷。只能在 MyGO 裡修時，修改加進本機 patch（`docs/agents/mygo.md`）。
+- 同時按好幾個鍵時，每個鍵都必須算到。必須先診斷原因。只能在 MyGO 裡修時，修改加進本機 patch（`docs/agents/mygo.md`）。
