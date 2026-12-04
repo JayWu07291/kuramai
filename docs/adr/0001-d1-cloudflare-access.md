@@ -1,6 +1,6 @@
 # D1 為唯一主資料，登入交給 Cloudflare Access
 
-系統必須完全免費，不得休眠。iPhone、Windows 和 CLI `kuramai` 都要能新增和修改交易。因此決定用 Cloudflare D1 當唯一的主資料。Worker 的網址用 `workers.dev`。登入由 Cloudflare Access 搭配 Google 帳號處理。資料只有 D1 1 份。本機只放 CLI 匯出的備份和分析用的副本。
+系統必須完全免費，不得休眠。iPhone、Windows 和 CLI `kuramai` 都必須能新增和修改交易。因此決定用 Cloudflare D1 當唯一的主資料。Worker 的網址用 `workers.dev`。登入由 Cloudflare Access 搭配 Google 帳號處理。資料只有 D1 1 份。本機只放 CLI 匯出的備份和分析用的副本。
 
 ## Considered Options
 
