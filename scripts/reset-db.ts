@@ -44,7 +44,7 @@ export function loadTestAccessHeaders(
   2. 在 ${TEST} 的 Access 應用程式加上「Service Auth」policy，只放這個 service token。
   3. 把 Worker 的秘密資料 ACCESS_SERVICE_CLIENT_ID 設成 Client ID（只設在 ${TEST}）。
   4. 執行時透過環境變數注入（例如 op run），或建立 ${resetVarsPath}（git 不追蹤），寫入 ACCESS_CLIENT_ID=<Client ID> 和 ACCESS_CLIENT_SECRET=<Client Secret>。
-詳細步驟見 docs/agents/cloudflare-cli.md 的「Seed data and reset」。`);
+請先設定 ACCESS_CLIENT_ID 與 ACCESS_CLIENT_SECRET（透過 op run 或 api/.reset.vars）。`);
   }
   const fromFile = readCredentials(parseEnv(readFileSync(resetVarsPath, "utf8")));
   if (!fromFile.id || !fromFile.secret) {
@@ -113,7 +113,7 @@ async function main() {
       fail(err instanceof Error ? err.message : String(err));
     }
   } else if (!existsSync(DEV_VARS) || !/^\s*ACCESS_DEV_BYPASS\s*=\s*"?true"?\s*$/m.test(readFileSync(DEV_VARS, "utf8"))) {
-    fail(`${DEV_VARS} 要有 ACCESS_DEV_BYPASS=true：本機重設不經過 Access 送出種子資料（見 docs/agents/cloudflare-cli.md 的「Local run」）`);
+    fail(`${DEV_VARS} 要有 ACCESS_DEV_BYPASS=true：本機重設不經過 Access 送出種子資料`);
   }
 
   const workDir = mkdtempSync(join(tmpdir(), "kuramai-reset-"));
