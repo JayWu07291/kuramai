@@ -1,4 +1,21 @@
-- Reply to the user and write commits in Traditional Chinese (zh-TW); keep code and identifiers in English.
-- Conventional Commits: `<type>(<scope>): <zh-TW subject>`.
-- Run `pnpm check` before finishing.
-- Stop and ask before deleting real data, force-pushing, changing anything outside this repo, applying a production D1 migration, or deploying to production.
+## Language
+- Write to the user in Traditional Chinese (zh-TW). Write issues, PR bodies, commit messages, `GLOSSARY.md` and ADRs in zh-TW by the `ste-zht` sentence rules R1–R17, with the structure from the `pr` skill for PR bodies and the `domain-modeling` skill for `GLOSSARY.md` and ADRs. Keep code, identifiers, commands and technical terms in English.
+- Write agent docs (`AGENTS.md`, `CODING_STANDARDS.md`, `docs/agents/`) in English, by the `writing-for-agents` skill.
+- Commits follow Conventional Commits: English type and scope, zh-TW subject and body, e.g. `feat(screen): 首頁頁首的月支出改用貨幣符號格式`. The body says what changed and why.
+
+## Done, continue, stop
+- **Done**: `pnpm check` green, review has no open findings, the screen check passes when a screen changed, the PR is open.
+- **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
+- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting real data (a reset of the local or test D1 does not count), force-pushing, changing anything outside the repo, applying a D1 migration, or deploying to production by hand.
+
+## Agent skills
+The skills these docs name (`tdd`, `code-review`, `pr`, `ste-zht`, `writing-for-agents`, `domain-modeling`, `wayfinder`, `triage`, `grilling`, `prototype`, `diagnosing-bugs`) are the user's own, installed per agent. An agent without one follows the doc's own steps and says in the report which skill it lacked.
+
+### Issue tracker
+Issues are tracked in GitHub Issues (JayWu07291/kuramai) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
