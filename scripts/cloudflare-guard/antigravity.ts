@@ -2,6 +2,7 @@ import { type Decision, decide, REASONS } from "./rules.ts";
 import { readStdin } from "./stdin.ts";
 
 const CLOUDFLARE_MCP_EXECUTE = "mcp__cloudflare__execute";
+const CLOUDFLARE_MCP_READONLY_TOOLS = new Set(["docs", "search", "whoami"]);
 const AUTO_APPROVE_COMMANDS = new Set(["pnpm api:db:reset:local", "gh pr merge --auto --merge"]);
 const AUTO_APPROVE_REASON = "符合專案自動放行白名單的單一指令。";
 
@@ -29,8 +30,10 @@ function handleCall(input: unknown): AntigravityOutput {
     const { ServerName, ToolName } = args;
     if (typeof ServerName !== "string" || ServerName.trim() === "") return OUTPUTS.ask;
     if (typeof ToolName !== "string" || ToolName.trim() === "") return OUTPUTS.ask;
-    if (ServerName === "cloudflare" && ToolName === "execute") {
-      return OUTPUTS[decide({ kind: "cloudflare-mcp-execute" }) ?? "ask"];
+    if (ServerName === "cloudflare") {
+      return CLOUDFLARE_MCP_READONLY_TOOLS.has(ToolName)
+        ? { decision: "allow" }
+        : OUTPUTS[decide({ kind: "cloudflare-mcp-execute" }) ?? "ask"];
     }
     return { decision: "allow" };
   }
