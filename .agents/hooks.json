@@ -2,7 +2,7 @@
   "cloudflare-guard": {
     "PreToolUse": [
       {
-        "matcher": "run_command",
+        "matcher": "run_command|call_mcp_tool|mcp__cloudflare__execute",
         "hooks": [{ "type": "command", "command": "node ../scripts/cloudflare-guard/antigravity.ts", "timeout": 10 }]
       }
     ]
