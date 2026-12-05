@@ -63,18 +63,23 @@ describe("Cloudflare 防護 hook 的 2 個轉接層", () => {
     expect(matchers).toEqual(expect.arrayContaining(["run_command", "call_mcp_tool", "mcp__cloudflare__execute"]));
   });
 
-  it("Antigravity 的 call_mcp_tool 攔截 Cloudflare execute，放行其他合法 MCP 呼叫", () => {
-    const cfExec = antigravityHook(
-      JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare", ToolName: "execute" } } }),
-    );
-    expect(cfExec.decision).toBe("force_ask");
-    expect(cfExec.reason).toContain("正式環境");
+  it("Antigravity 的 call_mcp_tool 只放行 Cloudflare 唯讀工具與其他合法 MCP 呼叫", () => {
+    for (const tool of ["execute", "d1_studio", "usage_alert", "submit_feedback"]) {
+      const out = antigravityHook(
+        JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare", ToolName: tool } } }),
+      );
+      expect(out.decision).toBe("force_ask");
+      expect(out.reason).toContain("正式環境");
+    }
 
-    expect(
-      antigravityHook(
-        JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare", ToolName: "search" } } }),
-      ).decision,
-    ).toBe("allow");
+    for (const tool of ["docs", "search", "whoami"]) {
+      expect(
+        antigravityHook(
+          JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare", ToolName: tool } } }),
+        ).decision,
+      ).toBe("allow");
+    }
+
     expect(
       antigravityHook(
         JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "other", ToolName: "execute" } } }),
