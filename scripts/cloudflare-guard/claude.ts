@@ -14,14 +14,7 @@ function callOf(input: ClaudeInput): Call {
   return { kind: "shell", command: input.tool_input?.command };
 }
 
-export function claudeHook(stdin: string): ClaudeOutput | undefined {
-  let decision: Decision | undefined;
-  try {
-    decision = decide(callOf(JSON.parse(stdin) as ClaudeInput));
-  } catch {
-    decision = "ask";
-  }
-  if (!decision) return undefined;
+function outputOf(decision: Decision): ClaudeOutput {
   return {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
@@ -31,7 +24,25 @@ export function claudeHook(stdin: string): ClaudeOutput | undefined {
   };
 }
 
+export function claudeHook(stdin: string): ClaudeOutput | undefined {
+  let decision: Decision | undefined;
+  try {
+    decision = decide(callOf(JSON.parse(stdin) as ClaudeInput));
+  } catch {
+    decision = "ask";
+  }
+  return decision ? outputOf(decision) : undefined;
+}
+
+export async function runClaudeHook(read: () => Promise<string> = readStdin): Promise<ClaudeOutput | undefined> {
+  try {
+    return claudeHook(await read());
+  } catch {
+    return outputOf("ask");
+  }
+}
+
 if (import.meta.main) {
-  const output = claudeHook(await readStdin());
+  const output = await runClaudeHook();
   if (output) process.stdout.write(JSON.stringify(output));
 }
