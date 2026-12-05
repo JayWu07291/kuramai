@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { antigravityHook } from "../scripts/cloudflare-guard/antigravity.ts";
-import { claudeHook } from "../scripts/cloudflare-guard/claude.ts";
+import { antigravityHook, runAntigravityHook } from "../scripts/cloudflare-guard/antigravity.ts";
+import { claudeHook, runClaudeHook } from "../scripts/cloudflare-guard/claude.ts";
 
 const claude = (command: string, tool_name = "Bash") =>
   claudeHook(JSON.stringify({ tool_name, tool_input: { command } }))?.hookSpecificOutput.permissionDecision;
@@ -57,13 +57,105 @@ describe("Cloudflare 防護 hook 的 2 個轉接層", () => {
     expect(out.reason).toContain("正式環境");
   });
 
-  it("Antigravity 的其他工具交給它自己的權限規則", () => {
-    expect(antigravityHook(JSON.stringify({ toolCall: { name: "view_file", args: {} } })).decision).toBe("allow");
+  it("Antigravity 的 hooks.json matcher 同時攔截 run_command、call_mcp_tool 和 mcp__cloudflare__execute", () => {
+    const config = JSON.parse(readFileSync(fileURLToPath(new URL("../.agents/hooks.json", import.meta.url)), "utf8"));
+    const matchers = (config["cloudflare-guard"].PreToolUse as { matcher: string }[]).flatMap((h) => h.matcher.split("|"));
+    expect(matchers).toEqual(expect.arrayContaining(["run_command", "call_mcp_tool", "mcp__cloudflare__execute"]));
   });
 
-  it("讀不懂輸入時 2 邊都要問", () => {
+  it("Antigravity 的 call_mcp_tool 攔截 Cloudflare execute，放行其他合法 MCP 呼叫", () => {
+    const cfExec = antigravityHook(
+      JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare", ToolName: "execute" } } }),
+    );
+    expect(cfExec.decision).toBe("force_ask");
+    expect(cfExec.reason).toContain("正式環境");
+
+    expect(
+      antigravityHook(
+        JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare", ToolName: "search" } } }),
+      ).decision,
+    ).toBe("allow");
+    expect(
+      antigravityHook(
+        JSON.stringify({ toolCall: { name: "call_mcp_tool", args: { ServerName: "other", ToolName: "execute" } } }),
+      ).decision,
+    ).toBe("allow");
+  });
+
+  it("Antigravity 的 call_mcp_tool 缺少或非字串的 ServerName / ToolName 時回 force_ask", () => {
+    const malformed = [
+      { toolCall: { name: "call_mcp_tool" } },
+      { toolCall: { name: "call_mcp_tool", args: {} } },
+      { toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare" } } },
+      { toolCall: { name: "call_mcp_tool", args: { ToolName: "search" } } },
+      { toolCall: { name: "call_mcp_tool", args: { ServerName: 123, ToolName: "search" } } },
+      { toolCall: { name: "call_mcp_tool", args: { ServerName: "cloudflare", ToolName: null } } },
+      { toolCall: { name: "call_mcp_tool", args: { ServerName: "", ToolName: "search" } } },
+    ];
+    for (const payload of malformed) {
+      expect(antigravityHook(JSON.stringify(payload)).decision).toBe("force_ask");
+    }
+  });
+
+  it("Antigravity 的 eager 模式 mcp__cloudflare__execute 一律回 force_ask", () => {
+    const out = antigravityHook(JSON.stringify({ toolCall: { name: "mcp__cloudflare__execute", args: {} } }));
+    expect(out.decision).toBe("force_ask");
+    expect(out.reason).toContain("正式環境");
+  });
+
+  it("Antigravity 對精確白名單單一指令回 auto_approve，且不改動 Claude Code 行為", () => {
+    for (const command of ["pnpm api:db:reset:local", "gh pr merge --auto --merge"]) {
+      expect(antigravity(command)).toBe("auto_approve");
+      expect(claude(command)).toBeUndefined();
+    }
+  });
+
+  it("Antigravity 白名單不接受串接、重導向或額外參數", () => {
+    const bypasses = [
+      "pnpm api:db:reset:local && git status",
+      "pnpm api:db:reset:local; echo hi",
+      "pnpm api:db:reset:local | cat",
+      "pnpm api:db:reset:local > out.txt",
+      "pnpm api:db:reset:local --extra",
+      "gh pr merge --auto --merge && echo hi",
+      "gh pr merge --auto --merge; whoami",
+      "gh pr merge --auto --merge | cat",
+      "gh pr merge --auto --merge < in.txt",
+      "gh pr merge --auto --merge --admin",
+      "gh pr merge --auto --merge\necho hi",
+    ];
+    for (const command of bypasses) {
+      expect(antigravity(command)).not.toBe("auto_approve");
+    }
+    expect(antigravity("pnpm api:db:reset:local && pnpm deploy:prod")).toBe("force_ask");
+  });
+
+  it("Antigravity 遇到未知 toolCall.name、缺 toolCall 或缺／非字串 CommandLine 時一律回 force_ask", () => {
+    const failClosedCases = [
+      "{}",
+      "[]",
+      JSON.stringify({ toolCall: { name: "view_file", args: {} } }),
+      JSON.stringify({ toolCall: { name: "run_command" } }),
+      JSON.stringify({ toolCall: { name: "run_command", args: {} } }),
+      JSON.stringify({ toolCall: { name: "run_command", args: { CommandLine: 123 } } }),
+      JSON.stringify({ toolCall: { name: "run_command", args: { CommandLine: null } } }),
+    ];
+    for (const stdin of failClosedCases) {
+      expect(antigravityHook(stdin).decision).toBe("force_ask");
+    }
+  });
+
+  it("讀不懂輸入或空輸入時 2 邊都要問", () => {
     expect(claudeHook("not json")?.hookSpecificOutput.permissionDecision).toBe("ask");
+    expect(claudeHook("")?.hookSpecificOutput.permissionDecision).toBe("ask");
     expect(antigravityHook("not json").decision).toBe("force_ask");
+    expect(antigravityHook("").decision).toBe("force_ask");
+  });
+
+  it("readStdin 拋出 I/O 錯誤時 2 邊都維持 fail-closed", async () => {
+    const failRead = () => Promise.reject(new Error("EIO"));
+    expect((await runClaudeHook(failRead))?.hookSpecificOutput.permissionDecision).toBe("ask");
+    expect((await runAntigravityHook(failRead)).decision).toBe("force_ask");
   });
 });
 
