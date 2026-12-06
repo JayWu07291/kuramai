@@ -8,3 +8,4 @@ node_modules/
 
 .reset.vars
 .reset.op.env
+.environments.local.json

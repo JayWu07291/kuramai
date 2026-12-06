@@ -1,0 +1,11 @@
+{
+  "accessTeamDomain": "<team>.cloudflareaccess.com",
+  "kuramai": {
+    "url": "https://kuramai.<subdomain>.workers.dev",
+    "d1Id": "<prod-d1-uuid>"
+  },
+  "kuramai-test": {
+    "url": "https://kuramai-test.<subdomain>.workers.dev",
+    "d1Id": "<test-d1-uuid>"
+  }
+}

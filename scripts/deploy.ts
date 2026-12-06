@@ -1,4 +1,4 @@
-import { ENVIRONMENTS, PRODUCTION, isEnvironmentName, type EnvironmentName } from "../api/environments.ts";
+import { ENVIRONMENT_NAMES, PRODUCTION, isEnvironmentName, loadEnvironment, type EnvironmentName } from "../api/environments.ts";
 import { cf, cfJson, run } from "./run.ts";
 
 const git = (args: string[]) => run("git", args, { capture: true, cwd: process.cwd() }).trim();
@@ -30,10 +30,10 @@ function currentVersionId(worker: EnvironmentName): string | undefined {
 
 const name = process.argv[2] ?? "";
 if (!isEnvironmentName(name)) {
-  console.error(`用法：node scripts/deploy.ts <${Object.keys(ENVIRONMENTS).join("|")}>`);
+  console.error(`用法：node scripts/deploy.ts <${ENVIRONMENT_NAMES.join("|")}>`);
   process.exit(1);
 }
-const env = ENVIRONMENTS[name];
+const env = loadEnvironment(name);
 
 if (name === PRODUCTION) assertCleanMain();
 console.log(`▶ 部署 ${git(["branch", "--show-current"]) || "(detached)"} @ ${git(["rev-parse", "--short", "HEAD"])} 到 ${name}`);

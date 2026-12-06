@@ -13,7 +13,7 @@
 
 - 免費 Apple ID 同時只能裝 3 個 APP：SideStore、「正式」、「測試」。這支 iPhone 不得再側載其他 APP。
 - 需要第 4 個 APP 時，必須先刪除「測試」。
-- source 的網址：`https://pub-8ba43eb309f84ae8b75adc02b8998272.r2.dev/ios/source.json`
+- source 的網址由使用者自行保存在私密筆記或密碼管理員（`<R2_PUBLIC_URL>/ios/source.json`，見 ADR-0036）。
 
 ## 首次安裝
 
@@ -27,9 +27,7 @@
 6. 在 source 中找到「Kuramai 測試」或「Kuramai」，按安裝。
 7. 回到主畫面，打開 APP。畫面顯示版本和 build 號。
 
-2026-11-20 使用者照這些步驟加入 source，安裝成功（#232）。
-
-重裝同一個 APP 不佔用新的 App ID（使用者在 SideStore 的「View App IDs」確認，#232）。
+重裝同一個 APP 不佔用新的 App ID。
 
 ## 更新
 
@@ -43,23 +41,23 @@ Agent 在 PR 寫明「測試」APP 的分支和 build 號。最後建置的分�
 
 SideStore 沒有顯示更新時：
 
-1. 在瀏覽器打開 PR 寫的 `.ipa` 網址。
+1. 在瀏覽器打開對應版本的 `.ipa` 網址。
 2. 下載完成後，按分享，選 SideStore。
 3. SideStore 安裝這個 `.ipa`。
 
 ## 續簽的捷徑
 
-「捷徑」的個人自動化在每週一和週四 21:00 執行。新的 APP 不用另外設定。
+在 iPhone 的「捷徑」設定個人自動化，每週固定排程執行 2 次（間隔不超過 4 天）。新的 APP 不用另外設定。
 
-1. 與 Cloudflare One 中斷連線。
+1. 若有啟用其他 VPN，先中斷連線。
 2. 連線 LocalDevVPN。
 3. 執行 SideStore 的「Refresh All Apps」。
 4. 與 LocalDevVPN 中斷連線。
-5. 連線 Cloudflare One。
+5. 若原本有使用其他 VPN，重新連線。
 
 續簽需要 Wi-Fi。不需要電腦。
 
-> 捷徑執行失敗時，必須在當天手動續簽。週四那次失敗時，下週一的執行剛好在到期日，沒有餘裕。
+> 捷徑執行失敗時，必須在當天手動續簽，避免超過 7 天簽章期限。
 
 ## 登入
 
@@ -105,9 +103,9 @@ APP 把讀過的月份和帳戶存在這支 iPhone。離線時，APP 顯示上�
 ### 捷徑失敗
 
 1. 連線 Wi-Fi。
-2. 與 Cloudflare One 中斷連線，連線 LocalDevVPN。
+2. 若有啟用其他 VPN，先中斷連線，再連線 LocalDevVPN。
 3. 打開 SideStore 的「My Apps」，按「Refresh All」。
-4. 與 LocalDevVPN 中斷連線，連線 Cloudflare One。
+4. 與 LocalDevVPN 中斷連線，並恢復原本的 VPN 連線。
 
 ### iOS 更新後，SideStore 不能續簽
 
@@ -133,10 +131,3 @@ SideStore 顯示「could not determine this device's UUID」時，pairing file �
 ### APP 安裝失敗，說名稱不合法
 
 APP 的英文名稱必須是 ASCII。這是建置的問題，不是 iPhone 的問題。把錯誤截圖給 Agent。
-
-## 來源
-
-- #133：SideStore 的安裝、`-80045`、pairing file。
-- #142：續簽的捷徑。
-- #144、#229：建置、source、APP 名稱。
-- #232：source 的網址，第一次經 source 安裝和更新的結果。

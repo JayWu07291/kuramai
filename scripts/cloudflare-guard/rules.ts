@@ -1,12 +1,20 @@
-import { ENVIRONMENTS, PRODUCTION, TEST } from "../../api/environments.ts";
+import { PRODUCTION, TEST, tryLoadEnvironments, type Environments } from "../../api/environments.ts";
 
 export type Call = { kind: "shell"; command: unknown } | { kind: "cloudflare-mcp-execute" };
 export type Decision = "allow" | "ask";
 
 const normalize = (w: string) => w.toLowerCase().replaceAll("-", "");
 
-const TEST_TARGETS = new Set([TEST, ENVIRONMENTS[TEST].d1Id].map(normalize));
-const PRODUCTION_TARGETS = new Set([PRODUCTION, ENVIRONMENTS[PRODUCTION].d1Id].map(normalize));
+type TargetSets = { test: Set<string>; production: Set<string> };
+
+function targetSetsFor(environments: Environments | undefined): TargetSets {
+  const testIds = environments ? [environments[TEST].d1Id] : [];
+  const prodIds = environments ? [environments[PRODUCTION].d1Id] : [];
+  return {
+    test: new Set([TEST, ...testIds].map(normalize)),
+    production: new Set([PRODUCTION, ...prodIds].map(normalize)),
+  };
+}
 
 const joinContinuations = (command: string) => command.replace(/\\\r?\n/g, " ");
 
@@ -111,36 +119,41 @@ function changesAccess(ws: string[]): boolean {
   return verb === undefined || !ZERO_TRUST_READS.has(verb);
 }
 
-function decideSegment(segment: string): Decision | undefined {
+const D1_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+
+function decideSegment(segment: string, targets: TargetSets): Decision | undefined {
   const ws = words(segment);
   if (isTestScript(ws)) return "allow";
   if (changesAccess(ws)) return "ask";
   const cloud = isCloudScript(ws) || (isCloudflareCli(ws) && touchesCloud(ws));
   if (!cloud || ws.includes("--dry-run")) return undefined;
   if (ws.some((w) => program(w) === "wrangler")) return "ask";
-  const test = ws.some((w) => TEST_TARGETS.has(normalize(w)));
-  const production = ws.some((w) => PRODUCTION_TARGETS.has(normalize(w)));
-  const otherD1 = ws.some((w) => D1_ID.test(w) && !TEST_TARGETS.has(normalize(w)));
+  const test = ws.some((w) => targets.test.has(normalize(w)));
+  const production = ws.some((w) => targets.production.has(normalize(w)));
+  const otherD1 = ws.some((w) => D1_ID.test(w) && !targets.test.has(normalize(w)));
   return test && !production && !otherD1 ? "allow" : "ask";
 }
 
-const D1_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
-
-export function decide(call: Call): Decision | undefined {
-  if (call.kind === "cloudflare-mcp-execute") return "ask";
-  const command = typeof call.command === "string" ? call.command : "";
-  const text = dropMessages(dropTextHeredocs(command));
-  if (/\bdeploy:prod\b/.test(text)) return "ask";
-  return decideCommand(joinContinuations(text));
-}
-
-function decideCommand(command: string): Decision | undefined {
-  if (quotedCommands(command).some((q) => decideCommand(q) === "ask")) return "ask";
-  const decisions = segments(command).map(decideSegment);
+function decideCommand(command: string, targets: TargetSets): Decision | undefined {
+  if (quotedCommands(command).some((q) => decideCommand(q, targets) === "ask")) return "ask";
+  const decisions = segments(command).map((s) => decideSegment(s, targets));
   if (decisions.includes("ask")) return "ask";
   if (decisions.length > 0 && decisions.every((d) => d === "allow")) return "allow";
   return undefined;
 }
+
+export function createDecider(environments: Environments | undefined) {
+  const targets = targetSetsFor(environments);
+  return (call: Call): Decision | undefined => {
+    if (call.kind === "cloudflare-mcp-execute") return "ask";
+    const command = typeof call.command === "string" ? call.command : "";
+    const text = dropMessages(dropTextHeredocs(command));
+    if (/\bdeploy:prod\b/.test(text)) return "ask";
+    return decideCommand(joinContinuations(text), targets);
+  };
+}
+
+export const decide = createDecider(tryLoadEnvironments());
 
 export const REASONS: Record<Decision, string> = {
   allow: `明確指向測試環境（${TEST}）。`,
