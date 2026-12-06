@@ -77,7 +77,7 @@ describe("D1 migration 僅限新增且不放業務 CHECK", () => {
 });
 
 describe("根目錄測試與掃描排除 .claude/worktrees/", () => {
-  it.each(["vitest.config.ts", "scripts/comments.ts", "scripts/avoid-words.ts", "scripts/doc-sizes.ts"])("%s 排除 .claude/worktrees/", (file) => {
+  it.each(["vitest.config.ts", "scripts/comments.ts", "scripts/avoid-words.ts", "scripts/doc-sizes.ts", "scripts/privacy-guard.ts"])("%s 排除 .claude/worktrees/", (file) => {
     expect(read(file)).toContain(".claude/worktrees/");
   });
 });
