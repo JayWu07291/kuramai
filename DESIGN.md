@@ -145,7 +145,7 @@ components:
 
 How the Kuramai iPhone app looks: tokens, rules and the reasons behind them. Behaviour lives in `GLOSSARY.md` and the specs; an ADR or `GLOSSARY.md` wins over this file.
 
-The throwaway prototype from #363 (one runnable `index.html`) shows every component and screen. It is a reference only and stays out of this repo: open it in a browser and use the phone. All five areas read and write one ledger, so a change in one area shows in the others. A rule here wins over the prototype where they differ. Each component below names its `<template id>` in the prototype.
+The prototype from #363 (one runnable `index.html`) shows every component and screen: open it in a browser and use the phone. All five areas read and write one ledger, so a change in one area shows in the others. A rule here wins over the prototype where they differ. Each component below names its `<template id>` in the prototype.
 
 ## Overview
 
