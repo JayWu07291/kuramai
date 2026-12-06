@@ -47,6 +47,14 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Blocking**: see **Blocking** under Conventions.
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-- **Ask**: one decision per option, so a picked option settles exactly what its question asked, at that question's scope; a rule the option would bring along gets its own question. A question about a fact only the user knows (what they own, what they use) offers no recommended answer.
+- **Ask**:
+  - One atomic decision per option and per yes/no question; split any bundled clause or implied rule into its own question.
+  - Ask facts only the user knows (hardware, encryption, concurrency habits, cloud services) first, with no recommended answer, before asking design questions that depend on them.
+  - Verify technical claims used to justify a recommendation (latency, binary size, feature support, concurrency, API limits) by inspecting source or running a minimal scratch benchmark on the real API path (never an empty `_` import) and cite the observed numbers; mark unverified claims `未實測` and exclude them from recommendations.
+  - Pair each high-cost architectural recommendation with one concrete failure scenario and its mitigation cost.
+- **Pre-confirm audit** (before presenting the final summary):
+  - Check new decisions with `rg` against `GLOSSARY.md`, `docs/adr/`, and core packages for conflicts.
+  - When superseding an ADR, verify line-by-line which standing rules inside it stay active.
+  - Verify both iPhone and Windows PC sides whenever a decision touches local files, paths, encryption, concurrency, backup, or test/prod isolation.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
-  - The source sits on each decision in the answer: 使用者說的 (the user's words), 使用者選的 (an option the user picked, at its question's scope), or 模型依規則決定的 (the agent's call under a rule, such as the Design System). These labels stay in Chinese: the answer is written in zh-TW. The labels replace any blanket line that the user made every decision.
+  - The source sits on each decision in the answer: 使用者說的 (the user's words), 使用者選的 (an option the user picked, at its question's scope), or 模型依規則決定的 (the agent's call under a cited repo rule with file path or ADR number; user preferences stated in conversation are `使用者說的`, never a blanket rule for unasked decisions). These labels stay in Chinese: the answer is written in zh-TW. The labels replace any blanket line that the user made every decision.
