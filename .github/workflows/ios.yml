@@ -209,6 +209,7 @@ jobs:
               iconURL: $icon,
               versions: [{version: $version, buildVersion: $build, date: $date, downloadURL: $url,
                           size: $size, sha256: $sha, minOSVersion: "17.0"}]}')
+          echo "spike #397：舊的 .ipa 大小 $(jq --arg id "$APP_IDENTIFIER" '[.apps[] | select(.bundleIdentifier == $id) | .versions[0].size][0]' "$old")，新的 $(stat -f%z "$IPA")"
           new="$RUNNER_TEMP/source.json"
           jq --arg id "$APP_IDENTIFIER" --argjson app "$app_json" --arg src "$public_url/ios/source.json" \
             '{name: "Kuramai", identifier: "io.github.jaywu07291.kuramai.source", sourceURL: $src,

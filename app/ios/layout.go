@@ -123,6 +123,7 @@ func (a *app) loginView(c *ui.Context) {
 		if a.state.AuthError != "" {
 			ui.Text(c, "登入失敗："+a.state.AuthError).TextColor(t.Danger)
 		}
+		a.spikeView(c.Key("spike"))
 	})
 }
 
@@ -147,6 +148,7 @@ func (a *app) settingsView(c *ui.Context) {
 	ui.Column(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
 		ui.Text(c, "設定").FontSize(28).Bold()
 		a.about.view(c)
+		a.spikeView(c.Key("spike"))
 		if ui.Button(c, "清除快取").Height(44).Clicked() {
 			a.state.CacheCleared(a.sync.ClearCache())
 		}

@@ -1,0 +1,35 @@
+name: spike-sqlite
+
+on:
+  push:
+    branches: [spike/mygo-sqlite]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: 第 1 次（cache 是空的）
+        run: |
+          ls -la ~/.cache/mygo/natives 2>&1 || true
+          start=$(date +%s.%N)
+          go test -count=1 -v ./spike/sqlitecheck
+          echo "耗時 $(echo "$(date +%s.%N) - $start" | bc) 秒"
+          ls -laR ~/.cache/mygo/natives
+      - name: 第 2 次
+        run: time go test -count=1 ./spike/sqlitecheck
+      - name: CLI，搬走 module cache 後
+        run: |
+          go build -o /tmp/cli/sqlitespike ./cmd/sqlitespike
+          (cd /tmp && ./cli/sqlitespike | tail -1)
+          mv "$(go env GOMODCACHE)" /tmp/modcache.gone
+          (cd /tmp && ./cli/sqlitespike | tail -2) || true
+          cp ~/.cache/mygo/natives/*/libSqlitecore.so /tmp/cli/
+          (cd /tmp && ./cli/sqlitespike | tail -1) || true
