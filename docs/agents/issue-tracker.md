@@ -2,8 +2,6 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
-This repo is public with collaborator-only issue and PR creation (ADR-0036); `scripts/privacy-guard.ts` checks PR text and repo files automatically.
-
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
