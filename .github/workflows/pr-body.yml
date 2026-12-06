@@ -11,6 +11,12 @@ jobs:
   closes-issue:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: Check Closes
         env:
           HEAD_REF: ${{ github.head_ref }}
@@ -29,3 +35,9 @@ jobs:
             echo "::error::PR body 缺少 Closes #${issue}（只完成一部分時寫 Part of #${issue}）（分支 $HEAD_REF）。用 gh pr edit 補上。"
             exit 1
           fi
+      - name: Check PR Privacy
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | node scripts/privacy-guard.ts --stdin "PR"

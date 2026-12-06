@@ -5,11 +5,11 @@ const names = (group?: string) => stepsFor(group).map(([name]) => name);
 
 describe("pnpm check 的步驟", () => {
   it("沒有指定群組時，依序執行全部步驟", () => {
-    expect(names()).toEqual(["tsc", "comments", "avoid words", "doc sizes", "Vitest", "gofmt", "golangci-lint", "actionlint", "layout tests", "go vet", "go test", "GOOS=windows go build"]);
+    expect(names()).toEqual(["tsc", "comments", "avoid words", "doc sizes", "privacy", "Vitest", "gofmt", "golangci-lint", "actionlint", "layout tests", "go vet", "go test", "GOOS=windows go build"]);
   });
 
   it("ts 只執行 TS 的步驟", () => {
-    expect(names("ts")).toEqual(["tsc", "comments", "avoid words", "doc sizes", "Vitest"]);
+    expect(names("ts")).toEqual(["tsc", "comments", "avoid words", "doc sizes", "privacy", "Vitest"]);
   });
 
   it("go 只執行 Go 的步驟", () => {
