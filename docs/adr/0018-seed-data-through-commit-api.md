@@ -18,6 +18,6 @@
   - 外鍵延到最後才檢查：全部刪完時，沒有違反外鍵的列。
   - 刪完後還有資料表時，腳本停止，不在沒清空的 D1 上套用 migration。
 - `cf d1 query` 的輸出讀不懂時，腳本停止，不當成沒有資料。
-- 測試環境的送出經過 Access 的 service token（`api/.reset.vars`，git 不追蹤，#200 決定 5）。設定步驟在 `docs/agents/cloudflare-cli.md` 的「Seed data and reset」。
+- 測試環境的送出經過 Access 的 service token，優先由環境變數（`op run --env-file=api/.reset.op.env`）注入，找不到時回退讀取 `api/.reset.vars`（兩者皆由 git 忽略，#200 決定 5、#384）。測試環境的 Worker 網址和 D1 ID 從 git 不追蹤的 `api/.environments.local.json` 讀取（ADR-0036）。
 - 預設的主類別、子類別和標籤由 `seed.ParseDefaults` 從 `api/migrations/0005_default_categories.sql` 讀出，Go 不另外抄 1 份。所以改了 migration 時，種子資料跟著改。
 - 亂數的種子固定。同一個「今天」產生的資料完全相同。

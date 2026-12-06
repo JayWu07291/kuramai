@@ -14,5 +14,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": [".", "../test", "../api/environments.ts"]
+  "include": [".", "../test", "../api/environments.ts", "../api/cloudflare.config.ts"]
 }

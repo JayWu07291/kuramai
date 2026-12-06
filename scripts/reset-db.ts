@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { parseEnv } from "node:util";
 import { join } from "node:path";
-import { ENVIRONMENTS, LOCAL_D1_ID, TEST } from "../api/environments.ts";
+import { LOCAL_D1_ID, TEST, loadEnvironment } from "../api/environments.ts";
 import { firstFreePort, RESET_API_PORTS } from "./dev-ports.ts";
 import { API_DIR, CF_BIN, cf, cfJson, ROOT, run } from "./run.ts";
 
@@ -148,7 +148,7 @@ async function main() {
     if (!ok) process.exit(1);
     console.log(`\n✓ 本機 D1 已重設成種子資料，帳本版本號 ${commits.length}。cf dev 已停止。`);
   } else {
-    const { d1Id, url } = ENVIRONMENTS[TEST];
+    const { d1Id, url } = loadEnvironment(TEST);
     console.log(`\n▶ ② 清空 ${TEST} 的 D1`);
     dropAllTables(workDir, d1Id);
     console.log("\n▶ ③ 套用 migration");

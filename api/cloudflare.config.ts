@@ -1,5 +1,5 @@
 import { bindings, defineConfig } from "cf/config";
-import { ENVIRONMENTS, LOCAL_D1_ID, isEnvironmentName } from "./environments.ts";
+import { LOCAL_D1_ID, isEnvironmentName, loadEnvironment } from "./environments.ts";
 
 const LOCAL_MODES = new Set(["development", "test"]);
 
@@ -19,7 +19,7 @@ function worker(name: string, d1Id: string, accessTeamDomain?: string) {
 
 export default defineConfig(({ mode }) => {
   if (mode !== undefined && isEnvironmentName(mode)) {
-    const env = ENVIRONMENTS[mode];
+    const env = loadEnvironment(mode);
     return worker(mode, env.d1Id, env.accessTeamDomain);
   }
   if (mode !== undefined && LOCAL_MODES.has(mode)) return worker("kuramai-local", LOCAL_D1_ID);

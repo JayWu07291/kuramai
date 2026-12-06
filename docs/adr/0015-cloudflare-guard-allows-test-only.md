@@ -1,8 +1,9 @@
 # Cloudflare 防護 hook 只放行明確指向測試環境的指令
 
-`scripts/cloudflare-guard/rules.ts` 只對明確指向測試環境的 Cloudflare 指令回 `"allow"`，可能碰到正式環境的指令一律回 `"ask"`。`"allow"` 會略過一般的權限提示，所以放行的條件必須比要問的條件嚴。判斷規則在 `docs/agents/guard-hook.md`，下面是規則背後不明顯的原因。（#148 決定 11、#208）
+`scripts/cloudflare-guard/rules.ts` 只對明確指向測試環境的 Cloudflare 指令回 `"allow"`，可能碰到正式環境的指令一律回 `"ask"`。`"allow"` 會略過一般的權限提示，所以放行的條件必須比要問的條件嚴。下面是規則背後不明顯的原因。（#148 決定 11、#208）
 
 - **正式環境優先**：指令同時有測試環境和正式環境的字時，hook 當成正式環境。
+- **D1 的 ID 從本機非追蹤檔讀取**：實際的正式和測試 D1 ID 存在 git 不追蹤的 `api/.environments.local.json`（ADR-0036）。檔案不存在或損壞時，hook 只認得環境名稱，任何遠端 D1 UUID 一律回 `"ask"`。
 - **D1 的 ID 不分寫法**：`cf` 也收去掉連字號的 32 個十六進位字元，大小寫也可以不同。比對前，hook 把字轉成小寫並去掉連字號。
 - **`cf d1` 看 ID，不看 `--mode`**：`--mode` 只決定 `cf` 讀哪份設定。`cf d1` 操作的是參數中的 ID。所以 hook 把測試 D1 以外的 ID 都當成正式環境。
 - **Wrangler 一律回 `"ask"`**：測試環境只用 `cf`。Wrangler 不讀 `api/cloudflare.config.ts` 的 `--mode`，所以 hook 從指令看不出 Wrangler 指向哪個環境。
@@ -14,5 +15,5 @@
 - **`pnpm deploy:prod` 和 Cloudflare MCP 的 `execute` 一律回 `"ask"`**：正式部署只用 `pnpm deploy:prod`。MCP 的 `execute` 能呼叫任何 Cloudflare API，看不出指向哪個環境。
 - **`--dry-run` 交給一般的權限規則**：它只在本機建置和檢查，不上傳。
 - **`reset-db.ts local` 交給一般的權限規則**：只寫 `local` 時，重設腳本只碰本機 D1。
-- **讀不懂輸入時回 `"ask"`**：Claude Code 從 stdin 送來工具呼叫的 JSON。JSON 解析失敗時，hook 回 `"ask"`。
+- **讀不懂輸入時回 `"ask"`**：Claude Code 或 Antigravity 從 stdin 送來工具呼叫的 JSON。JSON 解析失敗時，hook 回 `"ask"`。
 - **`kuramai` 指令另有唯讀白名單**：CLI 連到正式環境的子指令，只有確定唯讀的白名單交給一般的權限規則，其他的（包含 hook 認不得的）回 `"ask"`。理由見 ADR-0035。

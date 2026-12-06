@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENTS } from "../api/environments.ts";
-import { decide } from "../scripts/cloudflare-guard/rules.ts";
+import type { Environments } from "../api/environments.ts";
+import { createDecider } from "../scripts/cloudflare-guard/rules.ts";
 
-const PROD_D1 = ENVIRONMENTS.kuramai.d1Id;
-const TEST_D1 = ENVIRONMENTS["kuramai-test"].d1Id;
+const PROD_D1 = "11111111-1111-4111-8111-111111111111";
+const TEST_D1 = "22222222-2222-4222-8222-222222222222";
+const TEST_ENVIRONMENTS: Environments = {
+  kuramai: { url: "https://kuramai.example.com", d1Id: PROD_D1, accessTeamDomain: "team.cloudflareaccess.com" },
+  "kuramai-test": { url: "https://kuramai-test.example.com", d1Id: TEST_D1, accessTeamDomain: "team.cloudflareaccess.com" },
+};
 
+const decide = createDecider(TEST_ENVIRONMENTS);
 const bash = (command: string) => decide({ kind: "shell", command });
 
 describe("Cloudflare 指令的 hook", () => {
@@ -262,5 +267,11 @@ describe("Cloudflare 指令的 hook", () => {
 
   it("同一段指令同時寫了測試和正式時要問", () => {
     expect(bash("cf deploy --mode kuramai-test --mode kuramai")).toBe("ask");
+  });
+
+  it("缺少本機環境設定檔時，任何遠端 D1 UUID 都回 ask", () => {
+    const fallback = createDecider(undefined);
+    expect(fallback({ kind: "shell", command: `cf d1 query ${TEST_D1} --sql "SELECT 1" --mode kuramai-test` })).toBe("ask");
+    expect(fallback({ kind: "shell", command: "pnpm exec cf deploy --mode kuramai-test" })).toBe("allow");
   });
 });

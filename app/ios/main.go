@@ -14,7 +14,7 @@ import (
 
 var (
 	buildNumber = "dev"
-	workerURL   = "https://kuramai-test.example.workers.dev"
+	workerURL   = "http://localhost:8787"
 	urlScheme   = "kuramai-test"
 )
 
