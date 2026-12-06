@@ -20,10 +20,6 @@ jobs:
       run:
         shell: bash
         working-directory: app/ios
-    env:
-      BUCKET: apps-bucket
-      PUBLIC_URL: https://pub-redacted.r2.dev
-      R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -43,11 +39,16 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
+          PROD_WORKER_URL: ${{ secrets.PROD_WORKER_URL }}
+          TEST_WORKER_URL: ${{ secrets.TEST_WORKER_URL }}
         run: |
           if [ "$REF_TYPE" = tag ]; then
             version=${REF_NAME#ios-v}
             if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "tag 必須是 ios-v<主>.<次>.<修訂>，收到 $REF_NAME"; exit 1
+            fi
+            if [ -z "$PROD_WORKER_URL" ]; then
+              echo "缺少 secret PROD_WORKER_URL"; exit 1
             fi
             {
               echo "CHANNEL=prod"
@@ -57,7 +58,7 @@ jobs:
               echo "APP_DISPLAY_NAME=Kuramai"
               echo "APP_SCHEME=kuramai"
               echo "APP_ICON=icons/prod.png"
-              echo "WORKER_URL=https://kuramai.example.workers.dev"
+              echo "WORKER_URL=$PROD_WORKER_URL"
               echo "R2_PREFIX=ios/prod"
               echo "APP_DESCRIPTION=記帳 APP。"
             } >> "$GITHUB_ENV"
@@ -65,6 +66,9 @@ jobs:
             base=$(jq -r .version mygo.json)
             if ! [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "mygo.json 的 version 必須是 <主>.<次>.<修訂>，收到 $base"; exit 1
+            fi
+            if [ -z "$TEST_WORKER_URL" ]; then
+              echo "缺少 secret TEST_WORKER_URL"; exit 1
             fi
             version="${base%.*}.${RUN_NUMBER}"
             {
@@ -75,7 +79,7 @@ jobs:
               echo "APP_DISPLAY_NAME=Kuramai 測試"
               echo "APP_SCHEME=kuramai-test"
               echo "APP_ICON=icons/test.png"
-              echo "WORKER_URL=https://kuramai-test.example.workers.dev"
+              echo "WORKER_URL=$TEST_WORKER_URL"
               echo "R2_PREFIX=ios/test"
               echo "APP_DESCRIPTION=記帳 APP 的測試版，連測試環境。分支：${REF_NAME}。"
             } >> "$GITHUB_ENV"
@@ -121,7 +125,14 @@ jobs:
           security unlock-keychain -p "$keychain_password" "$keychain"
           security import "$work/identity.p12" -k "$keychain" -P "$keychain_password" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+          existing=()
+          while IFS= read -r k; do
+            k="${k#"${k%%[![:space:]]*}"}"
+            k="${k%\"}"
+            k="${k#\"}"
+            [ -n "$k" ] && existing+=("$k")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
 
           sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$work/cert.pem"
           security find-identity -v -p codesigning
@@ -158,16 +169,20 @@ jobs:
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUCKET: ${{ secrets.R2_BUCKET }}
+          PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
         run: |
-          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$ACCOUNT_ID" ]; then
-            echo "缺少 secret R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY 或 variable CLOUDFLARE_ACCOUNT_ID（docs/agents/cloudflare-cli.md 的 R2）"
+          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$ACCOUNT_ID" ] || [ -z "$BUCKET" ] || [ -z "$PUBLIC_URL" ]; then
+            echo "缺少 secret：R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、CLOUDFLARE_ACCOUNT_ID、R2_BUCKET 或 R2_PUBLIC_URL"
             exit 1
           fi
+          r2_endpoint="https://${ACCOUNT_ID}.r2.cloudflarestorage.com"
+          public_url="${PUBLIC_URL%/}"
           put() {
             curl -sSf --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
               -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" -H "Content-Type: $3" -H "Cache-Control: $4" \
-              -T "$2" "$R2_ENDPOINT/$BUCKET/$1" -o /dev/null
+              -T "$2" "$r2_endpoint/$BUCKET/$1" -o /dev/null
           }
 
           ipa_key="$R2_PREFIX/$APP_SLUG-$APP_VERSION-$BUILD_NUMBER.ipa"
@@ -178,7 +193,7 @@ jobs:
           old="$RUNNER_TEMP/source-old.json"
           status=$(curl -sS --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
             -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
-            -o "$old" -w '%{http_code}' "$R2_ENDPOINT/$BUCKET/ios/source.json")
+            -o "$old" -w '%{http_code}' "$r2_endpoint/$BUCKET/ios/source.json")
           case "$status" in
             200) ;;
             404) echo '{"apps":[]}' > "$old" ;;
@@ -187,25 +202,24 @@ jobs:
 
           app_json=$(jq -n \
             --arg name "$APP_DISPLAY_NAME" --arg id "$APP_IDENTIFIER" --arg desc "$APP_DESCRIPTION" \
-            --arg icon "$PUBLIC_URL/$icon_key" --arg version "$APP_VERSION" --arg build "$BUILD_NUMBER" \
-            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$PUBLIC_URL/$ipa_key" \
+            --arg icon "$public_url/$icon_key" --arg version "$APP_VERSION" --arg build "$BUILD_NUMBER" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$public_url/$ipa_key" \
             --argjson size "$(stat -f%z "$IPA")" --arg sha "$(shasum -a 256 "$IPA" | cut -d' ' -f1)" \
             '{name: $name, bundleIdentifier: $id, developerName: "JayWu07291", localizedDescription: $desc,
               iconURL: $icon,
               versions: [{version: $version, buildVersion: $build, date: $date, downloadURL: $url,
                           size: $size, sha256: $sha, minOSVersion: "17.0"}]}')
           new="$RUNNER_TEMP/source.json"
-          jq --arg id "$APP_IDENTIFIER" --argjson app "$app_json" --arg src "$PUBLIC_URL/ios/source.json" \
+          jq --arg id "$APP_IDENTIFIER" --argjson app "$app_json" --arg src "$public_url/ios/source.json" \
             '{name: "Kuramai", identifier: "io.github.jaywu07291.kuramai.source", sourceURL: $src,
               apps: ([.apps[] | select(.bundleIdentifier != $id)] + [$app] | sort_by(.bundleIdentifier)),
               news: []}' "$old" > "$new"
-          cat "$new"
           put ios/source.json "$new" application/json "no-cache"
 
           {
             echo "### $APP_DISPLAY_NAME ${APP_VERSION}（build ${BUILD_NUMBER}）"
             echo
             echo "- 分支或 tag：\`${GITHUB_REF_NAME}\`"
-            echo "- .ipa：$PUBLIC_URL/$ipa_key"
-            echo "- SideStore source：$PUBLIC_URL/ios/source.json"
+            echo "- R2 路徑：\`$ipa_key\`"
+            echo "- SideStore source：已更新 \`ios/source.json\`"
           } >> "$GITHUB_STEP_SUMMARY"

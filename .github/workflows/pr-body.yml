@@ -4,9 +4,12 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 
+permissions:
+  contents: read
+
 jobs:
   closes-issue:
-    runs-on: [self-hosted, kuramai-wsl]
+    runs-on: ubuntu-latest
     steps:
       - name: Check Closes
         env:

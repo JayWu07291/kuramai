@@ -2,6 +2,8 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+This repo is public and restricts issue and PR creation to collaborators, so every issue, PR, and comment is publicly readable. Keep personal emails, local paths, real bank names, Cloudflare account IDs, real `workers.dev`/`cloudflareaccess.com`/`r2.dev` URLs, D1 UUIDs, and private screenshots out of issues and PRs (ADR-0036).
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
