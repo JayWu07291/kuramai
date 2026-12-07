@@ -2,64 +2,74 @@ package main
 
 import (
 	"github.com/JayWu07291/kuramai/screen"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *app) conflictView(c *ui.Context, k screen.Conflict) {
-	t := c.Theme()
-	ui.Column(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Gap(t.Space(1)).Padding(t.Space(3), t.Space(4)).Children(func() {
-			ui.Text(c, "衝突").FontSize(28).Bold()
-			ui.Text(c, k.Title).FontSize(17)
-			ui.Text(c, "別台也改了這筆交易。選 1 個版本保留。").FontSize(13).TextColor(t.TextMuted)
-			if k.Remaining != "" {
-				ui.Text(c, k.Remaining).FontSize(13).TextColor(t.TextMuted)
-			}
-		})
-		ui.Divider(c)
-		ui.Scroll(c.Key("fields")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Row(c).FillWidth().Gap(t.Space(3)).Padding(t.Space(2), t.Space(4)).Children(func() {
-				ui.Text(c, "這台").FontSize(13).Bold().Grow(1).Basis(0)
-				ui.Text(c, "別台").FontSize(13).Bold().Grow(1).Basis(0)
+func (a *app) conflictView() {
+	t := ui.Current().Theme()
+	ui.Dynamic(func() {
+		a.rev.Get()
+		k, ok := a.state.Conflict()
+		if !ok {
+			return
+		}
+		ui.Column().Key("conflict").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
+				ui.Text("衝突").Style(s.FontSize(28), s.FontWeight(s.Bold))
+				ui.Text(k.Title).Style(s.FontSize(17))
+				ui.Text("別台也改了這筆交易。選 1 個版本保留。").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				if k.Remaining != "" {
+					ui.Text(k.Remaining).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				}
 			})
-			if k.MineNote != "" || k.TheirsNote != "" {
-				ui.Row(c.Key("notes")).FillWidth().Gap(t.Space(3)).Padding(t.Space(2), t.Space(4)).Children(func() {
-					ui.Text(c, k.MineNote).TextColor(t.Danger).Grow(1).Basis(0)
-					ui.Text(c, k.TheirsNote).TextColor(t.Danger).Grow(1).Basis(0)
+			ui.Divider()
+			ui.ScrollView().Key("fields").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Padding(t.Space(2), t.Space(4))).Children(func() {
+					ui.Text("這台").Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1), s.Basis(0))
+					ui.Text("別台").Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1), s.Basis(0))
 				})
-			}
-			for _, f := range k.Fields {
-				conflictField(c.Key(f.Label), f)
-			}
-		})
-		ui.Divider(c)
-		ui.Column(c).FillWidth().Gap(t.Space(2)).Padding(t.Space(2), t.Space(4)).Children(func() {
-			if ui.PrimaryButton(c, "保留這台的版本").Height(44).FillWidth().Disabled(!k.CanKeepMine).Clicked() {
-				a.keepMine()
-			}
-			if ui.Button(c, "保留別台的版本").Height(44).FillWidth().Clicked() {
-				a.state.KeepTheirs()
-			}
+				if k.MineNote != "" || k.TheirsNote != "" {
+					ui.Row().Key("notes").Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Padding(t.Space(2), t.Space(4))).Children(func() {
+						ui.Text(k.MineNote).Style(s.TextColor(s.Palette.Danger), s.Grow(1), s.Basis(0))
+						ui.Text(k.TheirsNote).Style(s.TextColor(s.Palette.Danger), s.Grow(1), s.Basis(0))
+					})
+				}
+				for _, f := range k.Fields {
+					conflictField(f)
+				}
+			})
+			ui.Divider()
+			ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Padding(t.Space(2), t.Space(4))).Children(func() {
+				ui.PrimaryButton("保留這台的版本").Style(s.Height(44), s.Width(s.Fill)).Disabled(!k.CanKeepMine).OnClick(func() {
+					a.keepMine()
+				})
+				ui.Button("保留別台的版本").Style(s.Height(44), s.Width(s.Fill)).OnClick(func() {
+					a.state.KeepTheirs()
+					a.bump()
+				})
+			})
 		})
 	})
 }
 
-func conflictField(c *ui.Context, f screen.ConflictField) {
-	t := c.Theme()
-	label, color := f.Label, t.TextMuted
+func conflictField(f screen.ConflictField) {
+	t := ui.Current().Theme()
+	label, color := f.Label, s.Palette.TextMuted
 	if f.Differs {
-		label, color = f.Label+"・不同", t.Accent
+		label, color = f.Label+"・不同", s.Palette.Accent
 	}
-	ui.Column(c).FillWidth().Gap(t.Space(0.5)).Padding(t.Space(2), t.Space(4)).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(color)
-		ui.Row(c).FillWidth().Gap(t.Space(3)).Children(func() {
+	ui.Column().Key(f.Label).Style(s.Width(s.Fill), s.Gap(t.Space(0.5)), s.Padding(t.Space(2), t.Space(4))).Children(func() {
+		ui.Text(label).Style(s.FontSize(13), s.TextColor(color))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
 			for _, v := range []string{f.Mine, f.Theirs} {
-				text := ui.Text(c, v).FontSize(17).Grow(1).Basis(0).MinWidth(0)
 				if f.Differs {
-					text.Bold()
+					ui.Text(v).Style(s.FontSize(17), s.FontWeight(s.Bold), s.Grow(1), s.Basis(0), s.MinWidth(0))
+				} else {
+					ui.Text(v).Style(s.FontSize(17), s.Grow(1), s.Basis(0), s.MinWidth(0))
 				}
 			}
 		})
 	})
-	ui.Divider(c)
+	ui.Divider()
 }

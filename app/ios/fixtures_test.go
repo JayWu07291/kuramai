@@ -35,16 +35,26 @@ func offlineApp(t *testing.T) *app {
 	return newApp(t, offline, t.TempDir(), t.TempDir())
 }
 
-func tester(a *app) *ui.Tester { return ui.NewTester(a.view, 402, 874) }
+type appTester struct {
+	*ui.Tester
+	app *app
+}
 
-func click(t *testing.T, tt *ui.Tester, name string) {
+func (t *appTester) Frame() {
+	t.app.bump()
+	t.Tester.Frame()
+}
+
+func tester(a *app) *appTester { return &appTester{Tester: ui.NewTester(a.view, 402, 874), app: a} }
+
+func click(t *testing.T, tt *appTester, name string) {
 	t.Helper()
 	if err := tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func tap(t *testing.T, tt *ui.Tester, names ...string) {
+func tap(t *testing.T, tt *appTester, names ...string) {
 	t.Helper()
 	for _, name := range names {
 		err := tt.Click(name)
@@ -53,7 +63,7 @@ func tap(t *testing.T, tt *ui.Tester, names ...string) {
 			if i >= 10 {
 				dy = -120
 			}
-			tt.Scroll(200, 300, 0, dy)
+			tt.Scroll(ui.Point{X: 200, Y: 300}, 0, dy)
 			err = tt.Click(name)
 		}
 		if err != nil {
@@ -62,7 +72,7 @@ func tap(t *testing.T, tt *ui.Tester, names ...string) {
 	}
 }
 
-func wantTexts(t *testing.T, tt *ui.Tester, want ...string) {
+func wantTexts(t *testing.T, tt *appTester, want ...string) {
 	t.Helper()
 	for _, w := range want {
 		if !tt.HasText(w) {
@@ -71,14 +81,14 @@ func wantTexts(t *testing.T, tt *ui.Tester, want ...string) {
 	}
 }
 
-func wantPrefix(t *testing.T, tt *ui.Tester, prefix string) {
+func wantPrefix(t *testing.T, tt *appTester, prefix string) {
 	t.Helper()
 	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, prefix) }) {
 		t.Errorf("沒有 %q 開頭的文字：texts %q", prefix, tt.Texts())
 	}
 }
 
-func noTexts(t *testing.T, tt *ui.Tester, absent ...string) {
+func noTexts(t *testing.T, tt *appTester, absent ...string) {
 	t.Helper()
 	for _, w := range absent {
 		if tt.HasText(w) {
@@ -87,7 +97,7 @@ func noTexts(t *testing.T, tt *ui.Tester, absent ...string) {
 	}
 }
 
-func noButtons(t *testing.T, tt *ui.Tester, names ...string) {
+func noButtons(t *testing.T, tt *appTester, names ...string) {
 	t.Helper()
 	for _, name := range names {
 		if _, ok := tt.Find(name); ok {
@@ -117,14 +127,14 @@ func entrySettings() rules.Settings {
 	}
 }
 
-func homeShows(t *testing.T, h screen.Home) (*app, *ui.Tester) {
+func homeShows(t *testing.T, h screen.Home) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	a.state.Home.Loaded, a.state.Home.Content = true, h
 	return a, tester(a)
 }
 
-func entryApp(t *testing.T) (*app, *ui.Tester) {
+func entryApp(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	tt := tester(a)
@@ -134,7 +144,7 @@ func entryApp(t *testing.T) (*app, *ui.Tester) {
 	return a, tt
 }
 
-func failedApp(t *testing.T, change func(o *screen.Outgoing)) (*app, *ui.Tester) {
+func failedApp(t *testing.T, change func(o *screen.Outgoing)) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
 	a.state.HomeRead("2026-11", syncer.Month{Settings: entrySettings()}, nil)

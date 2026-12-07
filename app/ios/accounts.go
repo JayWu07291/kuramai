@@ -5,72 +5,90 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *app) accountsView(c *ui.Context) {
-	t := c.Theme()
-	if a.state.Accounts.NeedsRead() {
-		a.readAccounts()
-	}
-	p := a.state.Accounts
-	ui.Column(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4)).Children(func() {
-			ui.Text(c, "帳戶").FontSize(28).Bold()
-			ui.Spacer(c)
-			if p.Loading {
-				ui.Spinner(c).Label("讀取中")
-			} else if iconButton(c.Key("reread"), "重新讀取", refreshIcon).Clicked() {
-				a.rereadAccounts()
-			}
-			if iconButton(c.Key("add"), "新增付款帳戶", addIcon).Disabled(!a.state.CanChangeAccounts()).Clicked() {
+func (a *app) accountsView() {
+	t := ui.Current().Theme()
+	ui.Watch(a.rev.Get, func(_, _ int) {
+		if a.state.Accounts.NeedsRead() {
+			a.readAccounts()
+			a.bump()
+		}
+	})
+	ui.Column().Key("accounts").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(t.Space(3), t.Space(4))).Children(func() {
+			ui.Text("帳戶").Style(s.FontSize(28), s.FontWeight(s.Bold))
+			ui.Spacer()
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.state.Accounts.Loading
+			}, func() {
+				ui.Spinner().Label("讀取中")
+			}, func() {
+				iconButton("重新讀取", refreshIcon).Key("refresh").OnClick(func() {
+					a.rereadAccounts()
+				})
+			})
+			iconButton("新增付款帳戶", addIcon).Key("add").Disabled(func() bool {
+				a.rev.Get()
+				return !a.state.CanChangeAccounts()
+			}).OnClick(func() {
 				a.openAccountForm("")
+			})
+		})
+		ui.Dynamic(func() {
+			a.rev.Get()
+			p := a.state.Accounts
+			readError(p.Error, p.Loaded)
+			offlineNote(a.state.CanChangeAccounts(), "離線中：修改帳戶需要連線")
+			if p.Content.QueuedNote != "" {
+				ui.Text(p.Content.QueuedNote).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, t.Space(4), t.Space(2)))
 			}
 		})
-		readError(c, p.Error, p.Loaded)
-		offlineNote(c, a.state.CanChangeAccounts(), "離線中：修改帳戶需要連線")
-		if p.Content.QueuedNote != "" {
-			ui.Text(c, p.Content.QueuedNote).FontSize(13).TextColor(t.TextMuted).Padding(0, t.Space(4), t.Space(2))
-		}
-		ui.Scroll(c.Key("list")).Fill().Children(func() {
-			a.accountRows(c.Key("active"), p.Content.Active)
-			if len(p.Content.Archived) > 0 {
-				ui.Text(c, "已封存").FontSize(13).TextColor(t.TextMuted).Padding(t.Space(4), t.Space(4), t.Space(1))
-				a.accountRows(c.Key("archived"), p.Content.Archived)
-			}
+		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Dynamic(func() {
+				a.rev.Get()
+				p := a.state.Accounts
+				a.accountRows("active", p.Content.Active)
+				if len(p.Content.Archived) > 0 {
+					ui.Text("已封存").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(4), t.Space(4), t.Space(1)))
+					a.accountRows("archived", p.Content.Archived)
+				}
+			})
 		})
 	})
 }
 
-func offlineNote(c *ui.Context, online bool, text string) {
+func offlineNote(online bool, text string) {
 	if !online {
-		t := c.Theme()
-		ui.Text(c, text).FontSize(13).TextColor(t.TextMuted).Padding(0, t.Space(4), t.Space(2))
+		t := ui.Current().Theme()
+		ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, t.Space(4), t.Space(2)))
 	}
 }
 
-func (a *app) accountRows(c *ui.Context, rows []screen.AccountRow) {
-	t := c.Theme()
+func (a *app) accountRows(group string, rows []screen.AccountRow) {
+	t := ui.Current().Theme()
 	for _, r := range rows {
-		k := c.Key(r.ID)
-		ui.Row(k).FillWidth().AlignItems(ui.Center).Padding(t.Space(3), t.Space(4)).Gap(t.Space(3)).
+		ui.Row().Key(group+"-"+r.ID).Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(t.Space(3), t.Space(4)), s.Gap(t.Space(3))).
 			Role(ui.RoleButton).Label(r.Name).Focusable().OnClick(func() { a.openAccountForm(r.ID) }).Children(func() {
-			ui.Icon(k, categoryIcon(r.Icon)).FontSize(24).TextColor(t.TextMuted).Shrink(0)
-			ui.Column(k).Grow(1).Basis(0).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
-				ui.Text(k, r.Name).FontSize(17)
+			ui.Icon(categoryIcon(r.Icon)).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
+				ui.Text(r.Name).Style(s.FontSize(17))
 				if detail := r.Opening + r.FxCost; detail != "" {
-					ui.Text(k, detail).FontSize(13).TextColor(t.TextMuted)
+					ui.Text(detail).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 				}
 			})
-			ui.Column(k).AlignItems(ui.End).Gap(t.Space(0.5)).Shrink(0).Children(func() {
-				ui.Text(k, r.Balance).FontSize(17).SingleLine()
+			ui.Column().Style(s.Align(s.End), s.Gap(t.Space(0.5)), s.NoShrink(true)).Children(func() {
+				ui.Text(r.Balance).Style(s.FontSize(17), s.SingleLine(true))
 				if r.Orig != "" {
-					ui.Text(k, r.Orig).FontSize(13).TextColor(t.TextMuted).SingleLine()
+					ui.Text(r.Orig).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 				}
 			})
-			ui.Icon(k, nextIcon).FontSize(17).TextColor(t.TextMuted).Shrink(0)
+			ui.Icon(nextIcon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		})
-		ui.Divider(k)
+		ui.Divider().Key("div-" + group + "-" + r.ID)
 	}
 }
 
@@ -78,77 +96,118 @@ func (a *app) openAccountForm(id string) {
 	a.state.CloseAccountForms()
 	a.formAccount = id
 	a.state.OpenAccountForm(id)
+	a.bump()
 }
 
-func (a *app) accountSheets(c *ui.Context) {
-	s := &a.state
-	if s.CashCount == nil {
-		a.askingCountDelete = false
-	}
+func (a *app) accountSheetKey() string {
+	a.rev.Get()
 	switch {
-	case s.CashCount != nil:
-		f := s.CashCount
-		if trial, ok := s.CashCountWanted(); ok {
+	case a.state.CashCount != nil:
+		return "cash-count"
+	case a.state.OpeningForm != nil:
+		return "opening"
+	case a.state.AccountForm != nil:
+		if a.state.AccountForm.Editing() {
+			return "account:" + a.formAccount
+		}
+		return "account:new"
+	}
+	return ""
+}
+
+func (a *app) accountSheets() {
+	ui.Watch(a.rev.Get, func(_, _ int) {
+		if trial, ok := a.state.CashCountWanted(); ok {
 			a.tryCashCount(trial)
 		}
-		closeCount := func() {
-			if !a.askingCountDelete {
-				s.CloseAccountForms()
+	})
+	ui.DynamicOn(a.accountSheetKey, func(key string) {
+		switch {
+		case key == "cash-count":
+			closeCount := func() {
+				if !a.askingCountDelete.Peek() {
+					a.state.CloseAccountForms()
+					a.bump()
+				}
 			}
+			bottomSheet("現金盤點", closeCount, func() { a.cashCountForm() })
+			a.countDeleteDialog()
+		case key == "opening":
+			bottomSheet("期初餘額", func() {
+				a.state.CloseAccountForms()
+				a.bump()
+			}, func() { a.openingForm() })
+		case key != "":
+			title := "新增付款帳戶"
+			if a.state.AccountForm != nil && a.state.AccountForm.Editing() {
+				title = "帳戶設定"
+			}
+			bottomSheet(title, func() {
+				a.state.CloseAccountForms()
+				a.bump()
+			}, func() { a.accountForm() })
 		}
-		bottomSheet(c, "現金盤點", closeCount, func() { a.cashCountForm(c, f) })
-		a.countDeleteDialog(c.Key("asking"))
-	case s.OpeningForm != nil:
-		f := s.OpeningForm
-		bottomSheet(c, "期初餘額", s.CloseAccountForms, func() { a.openingForm(c, f) })
-	case s.AccountForm != nil:
-		f := s.AccountForm
-		title := "新增付款帳戶"
-		if f.Editing() {
-			title = "帳戶設定"
-		}
-		bottomSheet(c, title, s.CloseAccountForms, func() { a.accountForm(c, f) })
-	}
+	})
 }
 
-func (a *app) accountForm(c *ui.Context, f *screen.AccountForm) {
-	t := c.Theme()
-	online := a.state.CanChangeAccounts()
-	sending := f.Change.State == screen.ChangeSending
-	nameField(c.Key("name"), &f.Name)
-	if !f.Editing() {
-		kinds := []screen.Choice{{ID: "bank", Name: "銀行帳戶"}, {ID: "cash", Name: "現金"}}
-		chips(c.Key("kind"), "種類", kinds, func(id string) bool { return (id == "cash") == f.IsCash }, func(id string) { f.ChooseCash(id == "cash") }, nil)
-		ui.Text(c, rules.MethodRule(f.IsCash)).FontSize(13).TextColor(t.TextMuted)
-		var currencies []screen.Choice
-		for _, code := range f.Currencies() {
-			currencies = append(currencies, screen.Choice{ID: code, Name: code})
-		}
-		chips(c.Key("currency"), "幣別", currencies, func(id string) bool { return id == f.Currency }, f.ChooseCurrency, nil)
-		ui.Text(c, "幣別建立後不能修改").FontSize(13).TextColor(t.TextMuted)
-	} else {
-		ui.Text(c, "幣別 "+f.Currency).TextColor(t.TextMuted)
-		if f.Opening != "" {
-			ui.Text(c, f.Opening).TextColor(t.TextMuted)
-		}
-		if ui.Button(c, "設定期初餘額").FillWidth().Height(44).Disabled(sending || f.Opening == screen.Unknown).Clicked() {
-			a.state.CloseAccountForms()
-			a.state.OpenOpening(a.formAccount)
-		}
-		if f.IsCash && !f.Archived && ui.Button(c, "盤點現金").FillWidth().Height(44).Disabled(sending).Clicked() {
-			a.state.CloseAccountForms()
-			a.state.OpenCashCount(a.formAccount)
-		}
+func (a *app) accountForm() {
+	f := a.state.AccountForm
+	if f == nil {
+		return
 	}
-	formActions(c.Key("actions"), f.Change, online, saveText(f.Editing()), f.Name != "", a.saveAccount)
-	if f.Editing() {
-		archiveButton(c, f.Archived, "這個帳戶", online && !sending, a.archiveAccount)
-		why := "封存後記帳頁不能再選這個帳戶，舊交易照常顯示"
-		if f.Archived {
-			why = "取消封存後，記帳頁又可以選這個帳戶"
+	nameField(&f.Name, a.rev, a.bump)
+	ui.Dynamic(func() {
+		a.rev.Get()
+		f := a.state.AccountForm
+		if f == nil {
+			return
 		}
-		ui.Text(c, why).FontSize(13).TextColor(t.TextMuted)
-	}
+		online := a.state.CanChangeAccounts()
+		sending := f.Change.State == screen.ChangeSending
+		if !f.Editing() {
+			kinds := []screen.Choice{{ID: "bank", Name: "銀行帳戶"}, {ID: "cash", Name: "現金"}}
+			chips("種類", kinds, func(id string) bool { return (id == "cash") == f.IsCash }, func(id string) {
+				f.ChooseCash(id == "cash")
+				a.bump()
+			}, nil)
+			ui.Text(rules.MethodRule(f.IsCash)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+			var currencies []screen.Choice
+			for _, code := range f.Currencies() {
+				currencies = append(currencies, screen.Choice{ID: code, Name: code})
+			}
+			chips("幣別", currencies, func(id string) bool { return id == f.Currency }, func(id string) {
+				f.ChooseCurrency(id)
+				a.bump()
+			}, nil)
+			ui.Text("幣別建立後不能修改").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		} else {
+			ui.Text("幣別 " + f.Currency).Style(s.TextColor(s.Palette.TextMuted))
+			if f.Opening != "" {
+				ui.Text(f.Opening).Style(s.TextColor(s.Palette.TextMuted))
+			}
+			ui.Button("設定期初餘額").Style(s.Width(s.Fill), s.Height(44)).Disabled(sending || f.Opening == screen.Unknown).OnClick(func() {
+				a.state.CloseAccountForms()
+				a.state.OpenOpening(a.formAccount)
+				a.bump()
+			})
+			if f.IsCash && !f.Archived {
+				ui.Button("盤點現金").Style(s.Width(s.Fill), s.Height(44)).Disabled(sending).OnClick(func() {
+					a.state.CloseAccountForms()
+					a.state.OpenCashCount(a.formAccount)
+					a.bump()
+				})
+			}
+		}
+		formActions(f.Change, online, saveText(f.Editing()), f.Name != "", a.saveAccount)
+		if f.Editing() {
+			archiveButton(f.Archived, "這個帳戶", online && !sending, a.archiveAccount)
+			why := "封存後記帳頁不能再選這個帳戶，舊交易照常顯示"
+			if f.Archived {
+				why = "取消封存後，記帳頁又可以選這個帳戶"
+			}
+			ui.Text(why).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		}
+	})
 }
 
 func archiveText(archived bool, what string) string {
@@ -158,128 +217,165 @@ func archiveText(archived bool, what string) string {
 	return "封存" + what
 }
 
-func nameField(c *ui.Context, name *string) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
-		caption := label(c, "名稱")
-		ui.TextInput(c, name).LabelledBy(caption).FillWidth().Height(44).ReturnKey(ui.ReturnDone)
-	})
-}
-
-func formActions(c *ui.Context, change screen.FormChange, online bool, saveText string, canSave bool, save func()) {
-	formChange(c, change, online)
-	sending := change.State == screen.ChangeSending
-	if ui.PrimaryButton(c, saveText).FillWidth().Height(44).Disabled(!online || sending || !canSave).Clicked() {
-		save()
-	}
-}
-
-func (a *app) openingForm(c *ui.Context, f *screen.OpeningForm) {
-	t := c.Theme()
-	online := a.state.CanChangeAccounts()
-	sending := f.Change.State == screen.ChangeSending
-	ui.Row(c).FillWidth().Gap(t.Space(2)).Children(func() {
-		if f.Foreign() {
-			amountBox(c.Key("orig"), "期初", f.Orig, !f.CostActive, true, func() { f.CostActive = false })
-			amountBox(c.Key("cost"), "台幣成本", f.Amount, f.CostActive, true, func() { f.CostActive = true })
-		} else {
-			amountBox(c.Key("amount"), "期初餘額", f.Amount, false, true, func() {})
+func nameField(name *string, rev *ui.Signal[int], onChange func()) {
+	t := ui.Current().Theme()
+	sig := ui.NewSignal(*name)
+	ui.Watch(rev.Get, func(_, _ int) {
+		if sig.Peek() != *name {
+			sig.Set(*name)
 		}
 	})
-	problems(c, f.Amount.Problem(), f.Orig.Problem())
-	help := "開帳日當天的起始餘額。負數用 0 − 金額 = 輸入"
-	if f.Foreign() {
-		help = "開帳日當天帳戶裡的外幣，和換到它們花的台幣"
-	}
-	ui.Text(c, help).FontSize(13).TextColor(t.TextMuted)
-	dateField(c.Key("date"), "開帳日", &f.Date)
-	formChange(c, f.Change, online)
-	box := f.Amount
-	if f.Foreign() && !f.CostActive {
-		box = f.Orig
-	}
-	calculator(c.Key("keypad"), box, f.Press, online && !sending, a.saveOpening)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+		caption := label("名稱")
+		ui.TextInput(sig).ReturnKey(ui.ReturnDone).OnChange(func() {
+			*name = sig.Peek()
+			onChange()
+		}).LabelledBy(caption).Style(s.Width(s.Fill), s.Height(44))
+	})
 }
 
-func problems(c *ui.Context, lines ...string) {
-	t := c.Theme()
+func formActions(change screen.FormChange, online bool, saveText string, canSave bool, save func()) {
+	formChange(change, online)
+	sending := change.State == screen.ChangeSending
+	ui.PrimaryButton(saveText).Style(s.Width(s.Fill), s.Height(44)).Disabled(!online || sending || !canSave).OnClick(save)
+}
+
+func (a *app) openingForm() {
+	t := ui.Current().Theme()
+	ui.Dynamic(func() {
+		a.rev.Get()
+		f := a.state.OpeningForm
+		if f == nil {
+			return
+		}
+		online := a.state.CanChangeAccounts()
+		sending := f.Change.State == screen.ChangeSending
+		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			if f.Foreign() {
+				staticAmountBox("期初", f.Orig, !f.CostActive, true, func() {
+					f.CostActive = false
+					a.bump()
+				})
+				staticAmountBox("台幣成本", f.Amount, f.CostActive, true, func() {
+					f.CostActive = true
+					a.bump()
+				})
+			} else {
+				staticAmountBox("期初餘額", f.Amount, false, true, func() {})
+			}
+		})
+		problems(f.Amount.Problem(), f.Orig.Problem())
+		help := "開帳日當天的起始餘額。負數用 0 − 金額 = 輸入"
+		if f.Foreign() {
+			help = "開帳日當天帳戶裡的外幣，和換到它們花的台幣"
+		}
+		ui.Text(help).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		dateField("開帳日", &f.Date, a.bump)
+		formChange(f.Change, online)
+		box := f.Amount
+		if f.Foreign() && !f.CostActive {
+			box = f.Orig
+		}
+		calculator(box, func(k screen.CalcKey) {
+			f.Press(k)
+			a.bump()
+		}, online && !sending, a.saveOpening)
+	})
+}
+
+func problems(lines ...string) {
 	for _, line := range lines {
 		if line != "" {
-			ui.Text(c, line).FontSize(13).TextColor(t.Danger)
+			ui.Text(line).Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
 		}
 	}
 }
 
-func formChange(c *ui.Context, change screen.FormChange, online bool) {
-	t := c.Theme()
+func formChange(change screen.FormChange, online bool) {
+	t := ui.Current().Theme()
 	switch {
 	case change.State == screen.ChangeFailed:
-		ui.Text(c, "沒有存成："+change.Error).TextColor(t.Danger)
+		ui.Text("沒有存成：" + change.Error).Style(s.TextColor(s.Palette.Danger))
 	case change.State == screen.ChangeSending:
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Label("送出中")
-			ui.Text(c, "送出中").TextColor(t.TextMuted)
+		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+			ui.Spinner().Label("送出中")
+			ui.Text("送出中").Style(s.TextColor(s.Palette.TextMuted))
 		})
 	case !online:
-		ui.Text(c, "離線中：修改需要連線").FontSize(13).TextColor(t.TextMuted)
+		ui.Text("離線中：修改需要連線").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	}
 }
 
-func dateField(c *ui.Context, name string, date *string) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-		caption := ui.Text(c, name).TextColor(t.TextMuted)
-		ui.Spacer(c)
-		if d, err := time.Parse(time.DateOnly, *date); err == nil && ui.DateInput(c, &d).LabelledBy(caption).Height(44).Changed() {
-			*date = d.Format(time.DateOnly)
-		}
-	})
-}
-
-func (a *app) cashCountForm(c *ui.Context, f *screen.CashCountForm) {
-	t := c.Theme()
-	online := a.state.CanChangeAccounts()
-	sending := f.Change.State == screen.ChangeSending
-	ui.Row(c).FillWidth().Children(func() { amountBox(c.Key("actual"), "實際金額", f.Actual, false, true, func() {}) })
-	problems(c, f.Actual.Problem(), f.TrialError())
-	dateField(c.Key("date"), "盤點日", &f.Date)
-	ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
-		line := func(name, value string) {
-			ui.Row(c.Key(name)).FillWidth().Children(func() {
-				ui.Text(c, name).TextColor(t.TextMuted)
-				ui.Spacer(c)
-				ui.Text(c, value).SingleLine()
+func dateField(name string, date *string, onChange func()) {
+	t := ui.Current().Theme()
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
+		caption := ui.Text(name).Style(s.TextColor(s.Palette.TextMuted))
+		ui.Spacer()
+		if d, err := time.Parse(time.DateOnly, *date); err == nil {
+			sig := ui.NewSignal(d)
+			ui.DateInput(sig).LabelledBy(caption).Style(s.Height(44)).OnChange(func() {
+				*date = sig.Peek().Format(time.DateOnly)
+				onChange()
 			})
 		}
-		line("帳上餘額", f.BookBalance())
-		line("差額", f.Difference())
-		if f.Currency != rules.HomeCurrency {
-			line("差額的台幣", f.HomeDifference())
-		}
 	})
-	formChange(c, f.Change, online)
-	calculator(c.Key("keypad"), f.Actual, f.Press, online && !sending, a.saveCashCount)
-	if f.Editing() && ui.Button(c, "刪除這次盤點").FillWidth().Height(44).TextColor(t.Danger).Disabled(!online || sending).Clicked() {
-		a.askingCountDelete = true
-	}
 }
 
-func (a *app) countDeleteDialog(c *ui.Context) {
-	t := c.Theme()
-	if !a.askingCountDelete {
-		return
-	}
-	ui.Modal(c, &a.askingCountDelete, func() {
-		ui.Text(c, "刪除這次盤點？").FontSize(17).Bold()
-		ui.Text(c, "刪除後，盤點的差額不再記入帳上。").TextColor(t.TextMuted)
-		ui.Row(c).FillWidth().Gap(t.Space(2)).Justify(ui.End).Children(func() {
-			if ui.Button(c, "不刪除").Height(44).AutoFocus().Clicked() {
-				a.askingCountDelete = false
+func (a *app) cashCountForm() {
+	t := ui.Current().Theme()
+	ui.Dynamic(func() {
+		a.rev.Get()
+		f := a.state.CashCount
+		if f == nil {
+			return
+		}
+		online := a.state.CanChangeAccounts()
+		sending := f.Change.State == screen.ChangeSending
+		ui.Row().Style(s.Width(s.Fill)).Children(func() {
+			staticAmountBox("實際金額", f.Actual, false, true, func() {})
+		})
+		problems(f.Actual.Problem(), f.TrialError())
+		dateField("盤點日", &f.Date, a.bump)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+			line := func(name, value string) {
+				ui.Row().Key(name).Style(s.Width(s.Fill)).Children(func() {
+					ui.Text(name).Style(s.TextColor(s.Palette.TextMuted))
+					ui.Spacer()
+					ui.Text(value).Style(s.SingleLine(true))
+				})
 			}
-			if ui.Button(c, "刪除").Height(44).TextColor(t.Danger).Clicked() {
-				a.askingCountDelete = false
+			line("帳上餘額", f.BookBalance())
+			line("差額", f.Difference())
+			if f.Currency != rules.HomeCurrency {
+				line("差額的台幣", f.HomeDifference())
+			}
+		})
+		formChange(f.Change, online)
+		calculator(f.Actual, func(k screen.CalcKey) {
+			f.Press(k)
+			a.bump()
+		}, online && !sending, a.saveCashCount)
+		if f.Editing() {
+			ui.Button("刪除這次盤點").Style(s.Width(s.Fill), s.Height(44), s.TextColor(s.Palette.Danger)).Disabled(!online || sending).OnClick(func() {
+				a.askingCountDelete.Set(true)
+			})
+		}
+	})
+}
+
+func (a *app) countDeleteDialog() {
+	t := ui.Current().Theme()
+	ui.Dialog(a.askingCountDelete, func(_ ui.Element) {
+		ui.Text("刪除這次盤點？").Style(s.FontSize(17), s.FontWeight(s.Bold))
+		ui.Text("刪除後，盤點的差額不再記入帳上。").Style(s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Justify(s.End)).Children(func() {
+			ui.Button("不刪除").Style(s.Height(44)).AutoFocus().OnClick(func() {
+				a.askingCountDelete.Set(false)
+			})
+			ui.Button("刪除").Style(s.Height(44), s.TextColor(s.Palette.Danger)).OnClick(func() {
+				a.askingCountDelete.Set(false)
 				a.deleteCashCount()
-			}
+			})
 		})
 	})
 }

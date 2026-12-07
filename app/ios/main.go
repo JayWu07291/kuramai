@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"time"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,11 +20,11 @@ var (
 
 type about struct{ version, build, worker string }
 
-func (a about) view(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Gap(t.Space(1)).Children(func() {
-		ui.Text(c, fmt.Sprintf("版本 %s（build %s）", a.version, a.build)).FontSize(17)
-		ui.Text(c, a.worker).FontSize(13).TextColor(t.TextMuted)
+func (a about) view() {
+	t := ui.Current().Theme()
+	ui.Column().Style(s.Gap(t.Space(1))).Children(func() {
+		ui.Textf("版本 %s（build %s）", a.version, a.build).Style(s.FontSize(17))
+		ui.Text(a.worker).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -90,8 +90,8 @@ func main() {
 			a.reopen()
 			a.win.Update(a.connected)
 		})
-		mygo.Network.OnChanged(func(s mygo.NetworkStatus) {
-			if a.state.CameOnline(s.Online) {
+		mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
+			if a.state.CameOnline(st.Online) {
 				a.reopen()
 				a.win.Update(a.connected)
 			}

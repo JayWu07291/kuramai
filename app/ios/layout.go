@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/JayWu07291/kuramai/screen"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -61,147 +62,247 @@ var (
 	eyeOffIcon   = ui.MustParseSVG(eyeOffSVG)
 )
 
-func (a *app) view(c *ui.Context) {
+type screenRoute int
+
+const (
+	routeLogin screenRoute = iota
+	routeCategories
+	routeEntry
+	routeConflict
+	routeMain
+)
+
+func (a *app) currentRoute() screenRoute {
+	a.rev.Get()
 	if a.state.Phase != screen.PhaseReady {
-		a.loginView(c)
-		return
+		return routeLogin
 	}
 	if a.state.CategoriesOpen {
-		a.categoriesView(c.Key("categories"))
-		return
+		return routeCategories
 	}
 	if a.state.Entry != nil {
-		a.entryView(c.Key("entry"))
-		return
+		return routeEntry
 	}
-	a.sheet, a.choosingCurrency, a.itemDone = sheetNone, false, false
-	if k, ok := a.state.Conflict(); ok {
-		a.conflictView(c.Key("conflict"), k)
-		return
+	if _, ok := a.state.Conflict(); ok {
+		return routeConflict
 	}
-	ui.Column(c).Fill().Children(func() {
-		switch a.state.Tab {
-		case screen.TabSettings:
-			a.settingsView(c.Key("settings"))
-		case screen.TabAccounts:
-			a.accountsView(c.Key("accounts"))
+	return routeMain
+}
+
+func (a *app) view() {
+	a.initSignals()
+	ui.DynamicOn(a.currentRoute, func(r screenRoute) {
+		switch r {
+		case routeLogin:
+			a.loginView()
+		case routeCategories:
+			a.categoriesView()
+		case routeEntry:
+			a.entryView()
+		case routeConflict:
+			a.conflictView()
 		default:
-			a.homeView(c.Key("home"))
+			a.mainView()
 		}
-		if n := len(a.state.Failed()); n > 0 {
-			where := "首頁"
-			if a.state.Tab == screen.TabHome {
-				where = "列表最上面"
+	})
+}
+
+func (a *app) mainView() {
+	t := ui.Current().Theme()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.DynamicOn(func() screen.Tab {
+			a.rev.Get()
+			return a.state.Tab
+		}, func(tab screen.Tab) {
+			switch tab {
+			case screen.TabSettings:
+				a.settingsView()
+			case screen.TabAccounts:
+				a.accountsView()
+			default:
+				a.homeView()
 			}
-			ui.Text(c, fmt.Sprintf("有 %d 筆送出失敗，請看%s。", n, where)).TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
-		}
-		if a.state.UpdateRequired {
-			ui.Text(c, "APP 版本太舊，請到 SideStore 更新。").TextColor(c.Theme().Danger).Padding(c.Theme().Space(2), c.Theme().Space(4))
-		}
-		ui.Divider(c)
-		a.tabBar(c)
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			return len(a.state.Failed()) > 0
+		}, func() {
+			ui.Text(func() string {
+				a.rev.Get()
+				where := "首頁"
+				if a.state.Tab == screen.TabHome {
+					where = "列表最上面"
+				}
+				return fmt.Sprintf("有 %d 筆送出失敗，請看%s。", len(a.state.Failed()), where)
+			}).Style(s.TextColor(s.Palette.Danger), s.Padding(t.Space(2), t.Space(4)))
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.state.UpdateRequired
+		}, func() {
+			ui.Text("APP 版本太舊，請到 SideStore 更新。").Style(s.TextColor(s.Palette.Danger), s.Padding(t.Space(2), t.Space(4)))
+		})
+		ui.Divider()
+		a.tabBar()
 	})
-	a.accountSheets(c.Key("account-sheets"))
+	a.accountSheets()
 }
 
-func (a *app) loginView(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
-		ui.Text(c, "Kuramai").FontSize(28).Bold()
-		if a.state.Phase == screen.PhaseRelogin {
-			ui.Text(c, "需要重新登入").FontSize(20).Bold()
-			ui.Text(c, "登入已過期。請再用瀏覽器登入 1 次。").TextColor(t.TextMuted)
-		} else {
-			ui.Text(c, "用瀏覽器登入 Cloudflare Access，登入後會回到 APP。").TextColor(t.TextMuted)
-		}
-		if ui.PrimaryButton(c, "用瀏覽器登入").Height(44).Disabled(a.state.AuthBusy).Clicked() {
+func (a *app) loginView() {
+	t := ui.Current().Theme()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(4))).Children(func() {
+		ui.Text("Kuramai").Style(s.FontSize(28), s.FontWeight(s.Bold))
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.state.Phase == screen.PhaseRelogin
+		}, func() {
+			ui.Text("需要重新登入").Style(s.FontSize(20), s.FontWeight(s.Bold))
+			ui.Text("登入已過期。請再用瀏覽器登入 1 次。").Style(s.TextColor(s.Palette.TextMuted))
+		}, func() {
+			ui.Text("用瀏覽器登入 Cloudflare Access，登入後會回到 APP。").Style(s.TextColor(s.Palette.TextMuted))
+		})
+		ui.PrimaryButton("用瀏覽器登入").Style(s.Height(44)).Disabled(func() bool {
+			a.rev.Get()
+			return a.state.AuthBusy
+		}).OnClick(func() {
 			a.login()
-		}
-		if a.state.AuthBusy {
-			ui.Spinner(c).Label("登入中")
-		}
-		if a.state.AuthError != "" {
-			ui.Text(c, "登入失敗："+a.state.AuthError).TextColor(t.Danger)
-		}
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.state.AuthBusy
+		}, func() {
+			ui.Spinner().Label("登入中")
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.state.AuthError != ""
+		}, func() {
+			ui.Text(func() string {
+				a.rev.Get()
+				return "登入失敗：" + a.state.AuthError
+			}).Style(s.TextColor(s.Palette.Danger))
+		})
 	})
 }
 
-func iconButton(c *ui.Context, label string, icon *ui.SVG) ui.Element {
-	return ui.Button(c, "").Label(label).MinWidth(44).Height(44).Children(func() { ui.Icon(c, icon) })
+func iconButton(label string, icon *ui.SVG) ui.Element {
+	return ui.Button("").Label(label).Style(s.MinWidth(44), s.Height(44)).Children(func() { ui.Icon(icon) })
 }
 
-func readError(c *ui.Context, message string, loaded bool) {
+func readError(message string, loaded bool) {
 	if message == "" {
 		return
 	}
-	t := c.Theme()
+	t := ui.Current().Theme()
 	message = "讀取失敗：" + message + "。"
 	if loaded {
 		message += "現在顯示上次讀取的內容。"
 	}
-	ui.Text(c, message).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2))
+	ui.Text(message).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
 }
 
-func (a *app) settingsView(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Gap(t.Space(3)).Padding(t.Space(3), t.Space(4)).Children(func() {
-		ui.Text(c, "設定").FontSize(28).Bold()
-		a.about.view(c)
-		if ui.Button(c, "清除快取").Height(44).Clicked() {
+func (a *app) settingsView() {
+	t := ui.Current().Theme()
+	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Gap(t.Space(3)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
+		ui.Text("設定").Style(s.FontSize(28), s.FontWeight(s.Bold))
+		a.about.view()
+		ui.Button("清除快取").Style(s.Height(44)).OnClick(func() {
 			a.state.CacheCleared(a.sync.ClearCache())
-		}
-		if a.state.CacheMessage != "" {
-			ui.Text(c, a.state.CacheMessage).TextColor(t.TextMuted)
-		}
-		if a.state.CacheError != "" {
-			ui.Text(c, "清除快取失敗："+a.state.CacheError).TextColor(t.Danger)
-		}
-		if ui.Button(c, "登出").Height(44).Disabled(a.state.AuthBusy).Clicked() && a.state.AskLogout() {
-			a.logout()
-		}
-		if a.state.AuthError != "" {
-			ui.Text(c, "登出失敗："+a.state.AuthError).TextColor(t.Danger)
-		}
-	})
-	a.logoutDialog(c.Key("logout"))
-}
-
-func (a *app) logoutDialog(c *ui.Context) {
-	t := c.Theme()
-	open := a.state.LogoutWarning != ""
-	ui.Modal(c, &open, func() {
-		ui.Text(c, a.state.LogoutWarning).FontSize(17).Bold()
-		ui.Text(c, "登出時，排隊中的交易會丟棄。").TextColor(t.TextMuted)
-		ui.Column(c).FillWidth().Gap(t.Space(2)).Children(func() {
-			if ui.Button(c, "取消登出").Height(44).FillWidth().AutoFocus().Clicked() {
-				a.state.CancelLogout()
-			}
-			if ui.Button(c, "丟棄這些交易並登出").Height(44).FillWidth().TextColor(t.Danger).Clicked() && a.state.DropQueueAndLogout() {
+			a.bump()
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.state.CacheMessage != ""
+		}, func() {
+			ui.Text(func() string {
+				a.rev.Get()
+				return a.state.CacheMessage
+			}).Style(s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.state.CacheError != ""
+		}, func() {
+			ui.Text(func() string {
+				a.rev.Get()
+				return "清除快取失敗：" + a.state.CacheError
+			}).Style(s.TextColor(s.Palette.Danger))
+		})
+		ui.Button("登出").Style(s.Height(44)).Disabled(func() bool {
+			a.rev.Get()
+			return a.state.AuthBusy
+		}).OnClick(func() {
+			if a.state.AskLogout() {
 				a.logout()
+				return
 			}
+			a.bump()
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.state.AuthError != ""
+		}, func() {
+			ui.Text(func() string {
+				a.rev.Get()
+				return "登出失敗：" + a.state.AuthError
+			}).Style(s.TextColor(s.Palette.Danger))
 		})
 	})
-	if !open && a.state.LogoutWarning != "" {
-		a.state.CancelLogout()
-	}
+	a.logoutDialog()
 }
 
-func (a *app) tabBar(c *ui.Context) {
-	t := c.Theme()
-	tab := func(c *ui.Context, which screen.Tab, label string, icon *ui.SVG) {
-		color := t.TextMuted
-		if a.state.Tab == which {
-			color = t.Accent
+func (a *app) logoutDialog() {
+	t := ui.Current().Theme()
+	ui.Watch(a.logoutOpen.Get, func(open, prev bool) {
+		if prev && !open && a.state.LogoutWarning != "" {
+			a.state.CancelLogout()
+			a.bump()
 		}
-		ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(t.Space(0.5)).Padding(t.Space(2)).Label(label).
-			OnClick(func() { a.state.Open(which) }).Children(func() {
-			ui.Icon(c, icon).FontSize(24).TextColor(color)
-			ui.Text(c, label).FontSize(11).TextColor(color)
+	})
+	ui.Dialog(a.logoutOpen, func(_ ui.Element) {
+		ui.Text(func() string {
+			a.rev.Get()
+			return a.state.LogoutWarning
+		}).Style(s.FontSize(17), s.FontWeight(s.Bold))
+		ui.Text("登出時，排隊中的交易會丟棄。").Style(s.TextColor(s.Palette.TextMuted))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			ui.Button("取消登出").Style(s.Height(44), s.Width(s.Fill)).AutoFocus().OnClick(func() {
+				a.state.CancelLogout()
+				a.bump()
+			})
+			ui.Button("丟棄這些交易並登出").Style(s.Height(44), s.Width(s.Fill), s.TextColor(s.Palette.Danger)).OnClick(func() {
+				if a.state.DropQueueAndLogout() {
+					a.logout()
+					return
+				}
+				a.bump()
+			})
+		})
+	})
+}
+
+func (a *app) tabBar() {
+	t := ui.Current().Theme()
+	tab := func(key string, which screen.Tab, label string, icon *ui.SVG) {
+		color := func() s.Color {
+			a.rev.Get()
+			if a.state.Tab == which {
+				return s.Palette.Accent
+			}
+			return s.Palette.TextMuted
+		}
+		ui.Column().Key(key).Style(s.Grow(1), s.Align(s.Center), s.Gap(t.Space(0.5)), s.Padding(t.Space(2))).Label(label).
+			OnClick(func() {
+				a.state.Open(which)
+				a.bump()
+			}).Children(func() {
+			ui.Icon(icon).Style(s.FontSize(24), s.TextColor(color))
+			ui.Text(label).Style(s.FontSize(11), s.TextColor(color))
 		})
 	}
-	ui.Row(c).FillWidth().Children(func() {
-		tab(c.Key("tab-home"), screen.TabHome, "首頁", homeIcon)
-		tab(c.Key("tab-accounts"), screen.TabAccounts, "帳戶", walletIcon)
-		tab(c.Key("tab-settings"), screen.TabSettings, "設定", settingsIcon)
+	ui.Row().Style(s.Width(s.Fill)).Children(func() {
+		tab("tab-home", screen.TabHome, "首頁", homeIcon)
+		tab("tab-accounts", screen.TabAccounts, "帳戶", walletIcon)
+		tab("tab-settings", screen.TabSettings, "設定", settingsIcon)
 	})
 }

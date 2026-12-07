@@ -6,10 +6,9 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/syncer"
-	"github.com/egoist/mygo/ui"
 )
 
-func conflictApp(t *testing.T, count int, item, note string, deleted bool) (*app, *ui.Tester) {
+func conflictApp(t *testing.T, count int, item, note string, deleted bool) (*app, *appTester) {
 	t.Helper()
 	a, tt := editing(t, stored(t, expense(nil)), "拉麵")
 	a.state.Entry.Press("AC")
@@ -71,7 +70,7 @@ func TestKeepingMyVersionLeavesTheConflict(t *testing.T) {
 func TestADeletedVersionCannotBeKeptOverByThisOne(t *testing.T) {
 	_, tt := conflictApp(t, 1, "晚餐", "", true)
 	wantTexts(t, tt, "別台已刪除這筆交易")
-	if info, ok := tt.Access("保留這台的版本"); !ok || !info.Disabled {
+	if info, ok := tt.AccessNamed("保留這台的版本"); !ok || !info.Disabled {
 		t.Errorf("「保留這台的版本」%+v", info)
 	}
 }

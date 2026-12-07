@@ -7,10 +7,9 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
-	"github.com/egoist/mygo/ui"
 )
 
-func accountsShown(t *testing.T) (*app, *ui.Tester) {
+func accountsShown(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)
@@ -27,7 +26,7 @@ func accountsShown(t *testing.T) (*app, *ui.Tester) {
 	return a, tester(a)
 }
 
-func disabled(t *testing.T, tt *ui.Tester, names ...string) {
+func disabled(t *testing.T, tt *appTester, names ...string) {
 	t.Helper()
 	for _, name := range names {
 		if !access(t, tt, name).Disabled {
@@ -119,7 +118,7 @@ func TestANegativeForeignOpeningBalanceShowsWhyItIsRejected(t *testing.T) {
 	wantTexts(t, tt, "沒有存成："+f.Change.Error)
 }
 
-func countOpened(t *testing.T) (*app, *ui.Tester) {
+func countOpened(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	var body struct {

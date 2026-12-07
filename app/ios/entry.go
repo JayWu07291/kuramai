@@ -8,166 +8,231 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var kindNames = map[rules.Kind]string{rules.KindExpense: "支出", rules.KindIncome: "收入", rules.KindTransfer: "轉帳"}
 
-func (a *app) entryView(c *ui.Context) {
-	if a.state.EntrySettings.NeedsRead() {
-		a.readEntry()
-	}
-	e := a.state.Entry
-	if id, ok := e.ItemsWanted(); ok {
-		a.readItems(id)
-	}
-	if currency, date, ok := e.RateWanted(); ok {
-		a.readRate(currency, date)
-	}
-	ui.Column(c).Fill().Children(func() {
-		a.entryHeader(c.Key("header"), e)
-		a.entryMessages(c, e)
-		ui.Scroll(c.Key("upper")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-			if e.Kind == rules.KindTransfer {
-				transferAccounts(c.Key("transfer"), e)
-			} else {
-				a.subcategoryGrid(c.Key("subcategories"), e)
-			}
-		})
-		a.entryPanel(c.Key("panel"), e)
+func (a *app) entryView() {
+	ui.Watch(a.rev.Get, func(_, _ int) {
+		if a.state.EntrySettings.NeedsRead() {
+			a.readEntry()
+			a.bump()
+		}
+		e := a.state.Entry
+		if e == nil {
+			return
+		}
+		if id, ok := e.ItemsWanted(); ok {
+			a.readItems(id)
+			a.bump()
+		}
+		if currency, date, ok := e.RateWanted(); ok {
+			a.readRate(currency, date)
+		}
 	})
-	a.deleteDialog(c.Key("asking"), e)
-	a.entrySheets(c.Key("sheets"), e)
-	a.currencyDialog(c.Key("currency-wheel"), e)
-	a.subcategoryDialog(c.Key("new-subcategory"))
+	ui.Column().Key("entry").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		a.entryHeader()
+		a.entryMessages()
+		ui.ScrollView().Key("upper").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.Dynamic(func() {
+				a.rev.Get()
+				e := a.state.Entry
+				if e == nil {
+					return
+				}
+				if e.Kind == rules.KindTransfer {
+					a.transferAccounts(e)
+				} else {
+					a.subcategoryGrid(e)
+				}
+			})
+		})
+		a.entryPanel()
+	})
+	a.deleteDialog()
+	a.entrySheets()
+	a.currencyDialog()
+	a.subcategoryDialog()
 }
 
-func (a *app) entryHeader(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(1), t.Space(2)).Children(func() {
-		if iconButton(c, "返回", previousIcon).Clicked() {
+func (a *app) entryHeader() {
+	t := ui.Current().Theme()
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(t.Space(1), t.Space(2))).Children(func() {
+		iconButton("返回", previousIcon).OnClick(func() {
 			a.state.CloseEntry()
-		}
-		ui.Row(c).Grow(1).Justify(ui.Center).Gap(t.Space(4)).Children(func() {
-			kindTabs(c, e)
+			a.bump()
 		})
-		switch {
-		case a.state.EntrySettings.Loading && !a.state.EntrySettings.Loaded:
-			ui.Row(c).Width(44).Height(44).Justify(ui.Center).AlignItems(ui.Center).Children(func() { ui.Spinner(c).Label("讀取中") })
-		case e.Editing():
-			if iconButton(c, "刪除這筆交易", deleteIcon).Clicked() {
-				e.AskingDelete = true
+		ui.Row().Style(s.Grow(1), s.Justify(s.Center), s.Gap(t.Space(4))).Children(func() {
+			a.kindTabs()
+		})
+		ui.Dynamic(func() {
+			a.rev.Get()
+			e := a.state.Entry
+			if e == nil {
+				return
 			}
-		case e.Kind != rules.KindTransfer:
-			if ui.Button(c, "管理").Label("管理分類").MinWidth(44).Height(44).Clicked() {
-				a.openCategories()
+			switch {
+			case a.state.EntrySettings.Loading && !a.state.EntrySettings.Loaded:
+				ui.Row().Style(s.Width(44), s.Height(44), s.Justify(s.Center), s.Align(s.Center)).Children(func() { ui.Spinner().Label("讀取中") })
+			case e.Editing():
+				iconButton("刪除這筆交易", deleteIcon).OnClick(func() {
+					e.AskingDelete = true
+					a.bump()
+				})
+			case e.Kind != rules.KindTransfer:
+				ui.Button("管理").Label("管理分類").Style(s.MinWidth(44), s.Height(44)).OnClick(func() {
+					a.openCategories()
+				})
+			default:
+				ui.Row().Style(s.Width(44), s.Height(44))
 			}
-		default:
-			ui.Row(c).Width(44).Height(44)
-		}
+		})
 	})
 }
 
-func kindTabs(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	kinds := e.Kinds()
+func (a *app) kindTabs() {
+	t := ui.Current().Theme()
 	for _, k := range []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer} {
-		on := k == e.Kind
-		tab := ui.Column(c.Key(k)).Height(44).Justify(ui.Center).AlignItems(ui.Center).Gap(t.Space(1)).Padding(0, t.Space(2)).
-			Role(ui.RoleTab).Label(kindNames[k]).Selected(on).Background(ui.Color{}).Focusable().Disabled(!slices.Contains(kinds, k))
+		on := func() bool {
+			a.rev.Get()
+			return a.state.Entry != nil && a.state.Entry.Kind == k
+		}
+		allowed := func() bool {
+			a.rev.Get()
+			return a.state.Entry != nil && slices.Contains(a.state.Entry.Kinds(), k)
+		}
+		tab := ui.Column().Key(k).Style(s.Height(44), s.Justify(s.Center), s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(0, t.Space(2)), s.Background(s.Transparent)).
+			Role(ui.RoleTab).Label(kindNames[k]).Selected(on).Focusable().Disabled(func() bool { return !allowed() })
 		tab.Children(func() {
-			color := t.TextMuted
-			if on {
-				color = t.Accent
-			}
-			text := ui.Text(c, kindNames[k]).FontSize(17).TextColor(color)
-			if on {
-				text.Bold()
-			}
-			bar := ui.Row(c).Width(28).Height(2)
-			if on {
-				bar.Background(t.Accent)
+			ui.Text(kindNames[k]).Style(s.FontSize(17), s.Dynamic(func() s.Attr {
+				if on() {
+					return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
+				}
+				return s.TextColor(s.Palette.TextMuted)
+			}))
+			ui.Row().Style(s.Width(28), s.Height(2), s.Dynamic(func() s.Attr {
+				if on() {
+					return s.Background(s.Palette.Accent)
+				}
+				return s.Attr{}
+			}))
+		})
+		tab.OnClick(func() {
+			e := a.state.Entry
+			if e != nil && slices.Contains(e.Kinds(), k) {
+				e.ChooseKind(k)
+				a.bump()
 			}
 		})
-		if tab.Clicked() && slices.Contains(kinds, k) {
-			e.ChooseKind(k)
-		}
 	}
 }
 
-func (a *app) deleteDialog(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	ui.Modal(c, &e.AskingDelete, func() {
-		ui.Text(c, "刪除這筆交易？").FontSize(17).Bold()
-		ui.Text(c, "刪除後，它不會出現在列表，也不算進月支出和月收入。").TextColor(t.TextMuted)
-		ui.Row(c).FillWidth().Gap(t.Space(2)).Justify(ui.End).Children(func() {
-			if ui.Button(c, "不刪除").Height(44).AutoFocus().Clicked() {
-				e.AskingDelete = false
-			}
-			if ui.Button(c, "刪除").Height(44).TextColor(t.Danger).Clicked() {
-				e.AskingDelete = false
+func (a *app) deleteDialog() {
+	t := ui.Current().Theme()
+	ui.Watch(a.deletingEntry.Get, func(open, prev bool) {
+		if prev && !open && a.state.Entry != nil && a.state.Entry.AskingDelete {
+			a.state.Entry.AskingDelete = false
+			a.bump()
+		}
+	})
+	ui.Dialog(a.deletingEntry, func(_ ui.Element) {
+		ui.Text("刪除這筆交易？").Style(s.FontSize(17), s.FontWeight(s.Bold))
+		ui.Text("刪除後，它不會出現在列表，也不算進月支出和月收入。").Style(s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Justify(s.End)).Children(func() {
+			ui.Button("不刪除").Style(s.Height(44)).AutoFocus().OnClick(func() {
+				if a.state.Entry != nil {
+					a.state.Entry.AskingDelete = false
+				}
+				a.bump()
+			})
+			ui.Button("刪除").Style(s.Height(44), s.TextColor(s.Palette.Danger)).OnClick(func() {
+				if a.state.Entry != nil {
+					a.state.Entry.AskingDelete = false
+				}
 				a.deleteEntry()
-			}
+			})
 		})
 	})
 }
 
-func (a *app) entryMessages(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	readError(c, a.state.EntrySettings.Error, a.state.EntrySettings.Loaded)
-	if e.Error != "" {
-		ui.Text(c, "沒有存成："+e.Error).TextColor(t.Danger).Padding(0, t.Space(4), t.Space(2))
-	}
+func (a *app) entryMessages() {
+	t := ui.Current().Theme()
+	ui.Dynamic(func() {
+		a.rev.Get()
+		readError(a.state.EntrySettings.Error, a.state.EntrySettings.Loaded)
+		if a.state.Entry != nil && a.state.Entry.Error != "" {
+			ui.Text("沒有存成："+a.state.Entry.Error).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
+		}
+	})
 }
 
-func (a *app) subcategoryGrid(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
+func (a *app) subcategoryGrid(e *screen.Entry) {
+	t := ui.Current().Theme()
 	online := a.state.CanChangeCategories()
-	ui.Grid(c).Columns(4).Gap(t.Space(1)).FillWidth().Padding(t.Space(1), t.Space(4), t.Space(2)).Children(func() {
-		for _, s := range e.Subcategories() {
-			k := c.Key(s.ID)
-			on := s.ID == e.SubcategoryID
-			if ui.Toggle(k, &on, "").Label(s.Name).FillWidth().MinHeight(64).Children(func() {
-				gridCell(k, categoryIcon(e.SubcategoryIcon(s.ID)), s.Name)
-			}).Changed() {
-				e.ChooseSubcategory(s.ID)
-			}
+	ui.Box().Style(s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(t.Space(1)), s.Width(s.Fill), s.Padding(t.Space(1), t.Space(4), t.Space(2))).Children(func() {
+		for _, sub := range e.Subcategories() {
+			on := ui.NewSignal(sub.ID == e.SubcategoryID)
+			ui.Toggle(on, "").Key(sub.ID).Label(sub.Name).Style(s.Width(s.Fill), s.MinHeight(64)).Children(func() {
+				gridCell(categoryIcon(e.SubcategoryIcon(sub.ID)), sub.Name)
+			}).OnChange(func() {
+				e.ChooseSubcategory(sub.ID)
+				a.bump()
+			})
 		}
-		if ui.Button(c, "").Label("新增子類別").FillWidth().MinHeight(64).Disabled(!online || e.CategoryID == "").Children(func() {
-			gridCell(c, addIcon, "新增")
-		}).Clicked() {
+		ui.Button("").Label("新增子類別").Style(s.Width(s.Fill), s.MinHeight(64)).Disabled(!online || e.CategoryID == "").Children(func() {
+			gridCell(addIcon, "新增")
+		}).OnClick(func() {
 			a.state.EntryAddSubcategory()
-		}
+			a.bump()
+		})
 	})
 }
 
-func gridCell(c *ui.Context, icon *ui.SVG, name string) {
-	t := c.Theme()
-	ui.Column(c).AlignItems(ui.Center).Gap(t.Space(1)).Padding(t.Space(2), 0).Children(func() {
-		ui.Icon(c, icon).FontSize(24)
-		ui.Text(c, name).FontSize(13).SingleLine()
+func gridCell(icon *ui.SVG, name string) {
+	t := ui.Current().Theme()
+	ui.Column().Style(s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(t.Space(2), 0)).Children(func() {
+		ui.Icon(icon).Style(s.FontSize(24))
+		ui.Text(name).Style(s.FontSize(13), s.SingleLine(true))
 	})
 }
 
-func transferAccounts(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(t.Space(3)).Padding(t.Space(1), t.Space(4), t.Space(2)).Children(func() {
-		chips(c.Key("from"), accountTitle(e.Kind), e.Accounts(), func(id string) bool { return id == e.AccountID }, e.ChooseAccount, nil)
-		chips(c.Key("to"), "轉入帳戶", e.Accounts(), func(id string) bool { return id == e.ToAccountID }, e.ChooseToAccount, nil)
+func (a *app) transferAccounts(e *screen.Entry) {
+	t := ui.Current().Theme()
+	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Padding(t.Space(1), t.Space(4), t.Space(2))).Children(func() {
+		chips(accountTitle(e.Kind), e.Accounts(), func(id string) bool { return id == e.AccountID }, func(id string) {
+			e.ChooseAccount(id)
+			a.bump()
+		}, nil)
+		chips("轉入帳戶", e.Accounts(), func(id string) bool { return id == e.ToAccountID }, func(id string) {
+			e.ChooseToAccount(id)
+			a.bump()
+		}, nil)
 	})
 }
 
-func (a *app) entryPanel(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	ui.Divider(c)
-	ui.Column(c).FillWidth().Gap(t.Space(2)).Padding(t.Space(3), t.Space(4)).Background(t.Surface).Children(func() {
-		a.amountRow(c.Key("amount"), e)
-		a.itemChips(c.Key("items"), e)
-		a.detailChips(c.Key("details"), e)
-		dateRow(c.Key("date"), e)
-		if e.Keypad {
-			calculator(c.Key("keypad"), activeBox(e), e.Press, a.state.EntrySettings.Loaded, a.saveEntry)
-		}
+func (a *app) entryPanel() {
+	t := ui.Current().Theme()
+	ui.Divider()
+	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Padding(t.Space(3), t.Space(4)), s.Background(s.Palette.Surface)).Children(func() {
+		a.amountRow()
+		ui.Dynamic(func() {
+			a.rev.Get()
+			e := a.state.Entry
+			if e == nil {
+				return
+			}
+			a.itemChips(e)
+			a.detailChips(e)
+			a.dateRow(e)
+			if e.Keypad {
+				calculator(activeBox(e), func(k screen.CalcKey) {
+					e.Press(k)
+					a.bump()
+				}, a.state.EntrySettings.Loaded, a.saveEntry)
+			}
+		})
 	})
 }
 
@@ -178,28 +243,28 @@ func activeBox(e *screen.Entry) screen.Calculator {
 	return e.Amount
 }
 
-func chipRow(c *ui.Context, children func()) {
-	t := c.Theme()
-	ui.ScrollHorizontal(c).FillWidth().Children(func() {
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(children)
+func chipRow(children func()) {
+	t := ui.Current().Theme()
+	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(children)
 	})
 }
 
-func chip(c *ui.Context, icon *ui.SVG, text, name string, set bool) ui.Element {
-	t := c.Theme()
-	color := t.Text
+func chip(icon *ui.SVG, text, name string, set bool) ui.Element {
+	t := ui.Current().Theme()
+	color := s.Palette.Text
 	if set {
-		color = t.Accent
+		color = s.Palette.Accent
 	}
-	return ui.Button(c, "").Label(name).MinWidth(44).Height(44).Shrink(0).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-			ui.Icon(c, icon).FontSize(17).TextColor(t.TextMuted)
-			ui.Text(c, text).TextColor(color).SingleLine().MaxWidth(160)
+	return ui.Button("").Label(name).Style(s.MinWidth(44), s.Height(44), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(t.Space(1))).Children(func() {
+			ui.Icon(icon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
+			ui.Text(text).Style(s.TextColor(color), s.SingleLine(true), s.MaxWidth(160))
 		})
 	})
 }
 
-func (a *app) itemChips(c *ui.Context, e *screen.Entry) {
+func (a *app) itemChips(e *screen.Entry) {
 	if e.Kind == rules.KindTransfer && e.ExchangeRate() != "" {
 		return
 	}
@@ -215,36 +280,37 @@ func (a *app) itemChips(c *ui.Context, e *screen.Entry) {
 				item = ""
 			}
 			e.ChooseItem(item)
+			a.bump()
 		},
 		more: func() {
 			e.Items.Error = ""
 			a.openSheet(e, sheetItems)
 		},
-	}.draw(c)
+	}.draw()
 }
 
-func (a *app) detailChips(c *ui.Context, e *screen.Entry) {
-	chipRow(c, func() {
+func (a *app) detailChips(e *screen.Entry) {
+	chipRow(func() {
 		if e.Kind != rules.KindTransfer {
-			if chip(c.Key("payment"), cardIcon, paymentText(e), "付款", false).Clicked() {
+			chip(cardIcon, paymentText(e), "付款", false).Key("payment").OnClick(func() {
 				a.openSheet(e, sheetPayment)
-			}
+			})
 			merchant, set := choiceName(e.Merchants(), e.MerchantID)
 			if !set {
 				merchant = "店家"
 			}
-			if chip(c.Key("merchant"), storeIcon, merchant, "店家", set).Clicked() {
+			chip(storeIcon, merchant, "店家", set).Key("merchant").OnClick(func() {
 				a.openSheet(e, sheetMerchant)
-			}
+			})
 		}
 		tags := tagText(e)
-		if chip(c.Key("tags"), tagIcon, cmp.Or(tags, "標籤"), "標籤", tags != "").Clicked() {
+		chip(tagIcon, cmp.Or(tags, "標籤"), "標籤", tags != "").Key("tags").OnClick(func() {
 			a.openSheet(e, sheetTags)
-		}
+		})
 		note := strings.TrimSpace(e.Note)
-		if chip(c.Key("note"), noteIcon, cmp.Or(note, "備註"), "備註", note != "").Clicked() {
+		chip(noteIcon, cmp.Or(note, "備註"), "備註", note != "").Key("note").OnClick(func() {
 			a.openSheet(e, sheetNote)
-		}
+		})
 	})
 }
 
@@ -280,40 +346,44 @@ func tagText(e *screen.Entry) string {
 	return strings.Join(names, " ")
 }
 
-func dateRow(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-		if iconButton(c, "前一天", previousIcon).Clicked() {
+func (a *app) dateRow(e *screen.Entry) {
+	t := ui.Current().Theme()
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
+		iconButton("前一天", previousIcon).OnClick(func() {
 			e.ShiftDate(-1)
+			a.bump()
+		})
+		ui.Spacer()
+		ui.Text(e.DateLabel()).Style(s.TextColor(s.Palette.TextMuted))
+		if d, err := time.Parse(time.DateOnly, e.Date); err == nil {
+			sig := ui.NewSignal(d)
+			ui.DateInput(sig).Label("選日期").Style(s.Height(44)).OnChange(func() {
+				e.Date = sig.Peek().Format(time.DateOnly)
+				a.bump()
+			})
 		}
-		ui.Spacer(c)
-		ui.Text(c, e.DateLabel()).TextColor(t.TextMuted)
-		if d, err := time.Parse(time.DateOnly, e.Date); err == nil && ui.DateInput(c, &d).Label("選日期").Height(44).Changed() {
-			e.Date = d.Format(time.DateOnly)
-		}
-		ui.Spacer(c)
-		if iconButton(c, "後一天", nextIcon).Clicked() {
+		ui.Spacer()
+		iconButton("後一天", nextIcon).OnClick(func() {
 			e.ShiftDate(1)
-		}
+			a.bump()
+		})
 	})
 }
 
-func label(c *ui.Context, text string) ui.Element {
-	t := c.Theme()
-	return ui.Text(c, text).FontSize(13).TextColor(t.TextMuted)
+func label(text string) ui.Element {
+	return ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 }
 
-func chips(c *ui.Context, title string, choices []screen.Choice, chosen func(id string) bool, choose func(id string), extra func()) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
-		label(c, title)
-		ui.Row(c).FillWidth().Wrap().Gap(t.Space(2)).Children(func() {
+func chips(title string, choices []screen.Choice, chosen func(id string) bool, choose func(id string), extra func()) {
+	t := ui.Current().Theme()
+	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+		label(title)
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(t.Space(2))).Children(func() {
 			for _, choice := range choices {
-				k := c.Key(choice.ID)
-				on := chosen(choice.ID)
-				if ui.Toggle(k, &on, choice.Name).MinWidth(44).Height(44).Changed() {
+				on := ui.NewSignal(chosen(choice.ID))
+				ui.Toggle(on, choice.Name).Key(choice.ID).Style(s.MinWidth(44), s.Height(44)).OnChange(func() {
 					choose(choice.ID)
-				}
+				})
 			}
 			if extra != nil {
 				extra()

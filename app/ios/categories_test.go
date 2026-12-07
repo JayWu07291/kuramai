@@ -19,7 +19,7 @@ func categorySettings() rules.Settings {
 	return s
 }
 
-func categoriesShown(t *testing.T, s rules.Settings) (*app, *ui.Tester) {
+func categoriesShown(t *testing.T, s rules.Settings) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
 	tap(t, tt, "管理分類")
@@ -133,7 +133,7 @@ func TestALongCategoryListLeavesTheTabsInReach(t *testing.T) {
 		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("sub-", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("子類別 ", i)})
 	}
 	a, tt := categoriesShown(t, s)
-	tt.Scroll(200, 500, 0, 3000)
+	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, 3000)
 	tt.Frame()
 	click(t, tt, "收入")
 	if a.state.CategoriesKind != rules.KindIncome {

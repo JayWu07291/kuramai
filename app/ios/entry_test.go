@@ -133,7 +133,7 @@ func TestAFailureIsVisibleWhenTheHomeListIsScrolled(t *testing.T) {
 		t.Fatalf("不能儲存：%s", a.state.Entry.Error)
 	}
 	tt.Frame()
-	tt.Scroll(200, 600, 0, 600)
+	tt.Scroll(ui.Point{X: 200, Y: 600}, 0, 600)
 	a.state.EntrySent(sub.ID, 0, errors.New("連不上"))
 	tt.Frame()
 	if r, ok := tt.Find("有 1 筆送出失敗，請看列表最上面。"); !ok || r.H == 0 {

@@ -8,7 +8,6 @@ import (
 	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/JayWu07291/kuramai/syncer"
-	"github.com/egoist/mygo/ui"
 )
 
 func shown(text string) screen.Money { return screen.Money{Text: text} }
@@ -37,7 +36,7 @@ func TestATransferShowsBothAccounts(t *testing.T) {
 	wantTexts(t, tt, "換日圓", "玉山 → 現金（JPY）", "¥50,000", "TWD 14,500")
 }
 
-func drawnLeftOf(t *testing.T, tt *ui.Tester, title string) bool {
+func drawnLeftOf(t *testing.T, tt *appTester, title string) bool {
 	t.Helper()
 	r, ok := tt.Find(title)
 	if !ok {
