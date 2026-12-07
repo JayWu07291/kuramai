@@ -341,7 +341,7 @@ index 0000000..ef3f8cc
 +import (
 +	"testing"
 +
-+	s "github.com/egoist/mygo/style"
++	"github.com/egoist/mygo/style"
 +)
 +
 +// A finger hovers nothing: a pinch moves the pointer to the middle of its
@@ -351,8 +351,8 @@ index 0000000..ef3f8cc
 +	var a, b bool
 +	tt := NewTester(func() {
 +		Row().Children(func() {
-+			Button("A").Style(s.Width(100), s.Height(40)).OnHover(func(in bool) { a = in })
-+			Button("B").Style(s.Width(100), s.Height(40)).OnHover(func(in bool) { b = in })
++			Button("A").Style(style.Width(100), style.Height(40)).OnHover(func(in bool) { a = in })
++			Button("B").Style(style.Width(100), style.Height(40)).OnHover(func(in bool) { b = in })
 +		})
 +	}, 300, 100)
 +	tt.Frame()
