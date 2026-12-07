@@ -1,6 +1,6 @@
 ---
 name: mygo-docs
-description: Look up pinned MyGo documentation and Go API signatures progressively via cmd/mygodocs. Use when checking MyGo widget options, style attributes, plugin guides, migration details, or exact Go signatures for the repo's go.mod version.
+description: Look up pinned MyGo documentation and Go API signatures progressively via cmd/mygodocs instead of grepping or reading module cache docs directly. Use whenever verifying MyGo widget options, dialogs, inputs, style attributes, animations, migration changes, or exact Go signatures, including as a lookup companion during mygo-maintenance UI work.
 ---
 
 # MyGo local documentation lookup
@@ -34,4 +34,4 @@ Complements `mygo-maintenance`: `mygo-maintenance` holds signal, lifetime, threa
    go run ./cmd/mygodocs doc mygo.<Symbol>
    ```
 
-5. **Converge.** Summarize only the confirmed API signatures, behavioral constraints, and exact source citations (`mygo@<version> docs/<path>:<start>-<end>`).
+5. **Converge early.** Stop querying as soon as the needed Go signatures and behavioral rules are confirmed (typically 2–6 `mygodocs` calls total). For UI changes, prefer existing patterns in `app/ios/` and verify remaining details with `go build` / `go test` instead of exhaustively inspecting adjacent widgets. Summarize only the confirmed API signatures, behavioral constraints, and exact source citations (`mygo@<version> docs/<path>:<start>-<end>`).
