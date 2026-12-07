@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func usedApp(t *testing.T) (*app, *ui.Tester) {
+func usedApp(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := newApp(t, fakeworker.New(t).URL, t.TempDir(), t.TempDir())
 	if _, err := a.sync.ReadMerchantTagUses(t.Context()); err != nil {
@@ -73,7 +73,7 @@ func TestATapOutsideTheSheetClosesIt(t *testing.T) {
 	click(t, tt, "更多品項")
 	tt.Frame()
 	wantTexts(t, tt, "牛肉麵", "便當", "鍋貼")
-	tt.ClickAt(200, 40)
+	tt.ClickAt(ui.Point{X: 200, Y: 40})
 	tt.Frame()
 	if a.sheet != sheetNone {
 		t.Errorf("點 Bottom Sheet 外面後 sheet %v", a.sheet)
@@ -138,7 +138,7 @@ func TestTheNoteTypedInItsSheetShowsOnItsChip(t *testing.T) {
 	wantTexts(t, tt, "和朋友")
 }
 
-func currencyWheel(t *testing.T) (*app, *ui.Tester) {
+func currencyWheel(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
 	a.state.Entry.ChooseAccount("esun")
@@ -167,7 +167,7 @@ func TestScrollingTheWheelChoosesTheCurrencyInTheMiddle(t *testing.T) {
 	if !ok {
 		t.Fatal("沒有 TWD 這一列")
 	}
-	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 2*wheelRow)
+	tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 2*wheelRow)
 	for range 60 {
 		tt.Advance(50 * time.Millisecond)
 	}

@@ -11,16 +11,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func access(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
+func access(t *testing.T, tt *appTester, name string) ui.AccessInfo {
 	t.Helper()
-	info, ok := tt.Access(name)
+	info, ok := tt.AccessNamed(name)
 	if !ok {
 		t.Fatalf("沒有 %q：texts %q", name, tt.Texts())
 	}
 	return info
 }
 
-func lunchItems(t *testing.T) (*app, *ui.Tester) {
+func lunchItems(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
 	a.state.Entry.ChooseSubcategory("lunch")
@@ -204,7 +204,7 @@ func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T)
 	a.state.Entry.Press("8")
 	a.state.Entry.Press(screen.KeyPlus)
 	tt.Frame()
-	tt.Scroll(200, 200, 0, 2000)
+	tt.Scroll(ui.Point{X: 200, Y: 200}, 0, 2000)
 	tt.Frame()
 	click(t, tt, "=")
 	if a.state.Entry.Amount.Display() != "16" {

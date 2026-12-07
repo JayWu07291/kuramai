@@ -1,8 +1,8 @@
 diff --git a/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift b/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift
-index 319a0ca..e2c4b54 100644
+index 594ac05..0c01463 100644
 --- a/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift
 +++ b/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift
-@@ -318,7 +318,12 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
+@@ -341,7 +341,12 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
          if selChanged { inputDelegate?.selectionDidChange(self) }
          if textChanged { inputDelegate?.textDidChange(self) }
          if editing && (!isFirstResponder || c.show != shows) {
@@ -15,192 +15,11 @@ index 319a0ca..e2c4b54 100644
          } else if !editing && wasEditing && isFirstResponder {
              resignFirstResponder()
          } else if editing && (traitsChanged || another) {
-diff --git a/ui/touch.go b/ui/touch.go
-index d25c44b..3d7f3f4 100644
---- a/ui/touch.go
-+++ b/ui/touch.go
-@@ -131,6 +131,10 @@ type touchPan struct {
- 	// swallow drops what the finger does: it went down to stop a fling,
- 	// which takes no tap.
- 	swallow bool
-+	// caught says it went down on a fling, which it stopped: past the
-+	// slop it pans as any finger does, as UIKit's scroll views follow
-+	// the finger that stops their deceleration.
-+	caught bool
- 	// waiting is a press held back until pressDelay passed (at), on what
- 	// scrolls, with its clicks.
- 	waiting bool
-@@ -192,7 +196,7 @@ func (rt *engine) touchEvent(ev platform.SurfaceEvent, x, y float32) bool {
- 		if rt.flinging.on {
- 			// A finger stops content flinging, and taps nothing.
- 			rt.flinging.on = false
--			t.swallow = true
-+			t.swallow, t.caught = true, true
- 			return true
- 		}
- 		t.holds = rt.longPressTarget(x, y)
-@@ -212,7 +216,10 @@ func (rt *engine) touchEvent(ev platform.SurfaceEvent, x, y float32) bool {
- 			return true
- 		}
- 		if t.swallow {
--			return true
-+			if !t.caught || math.Hypot(float64(x-t.x0), float64(y-t.y0)) < touchSlop {
-+				return true
-+			}
-+			t.swallow, t.caught = false, false
- 		}
- 		if t.dragging {
- 			return false
-@@ -845,8 +852,8 @@ func (rt *engine) flingStep(now time.Time) {
- 		return
- 	}
- 	ms := float32(now.Sub(f.at).Seconds() * 1000)
--	f.at = now
- 	if ms <= 0 {
-+		f.at = now
- 		rt.animating = true
- 		return
- 	}
-@@ -854,6 +861,14 @@ func (rt *engine) flingStep(now time.Time) {
- 	k := float32(math.Pow(flingDecay, float64(ms)))
- 	scale := (1 - k) / -float32(math.Log(flingDecay)) / 1000
- 	dx, dy := f.vx*scale, f.vy*scale
-+	if dx == 0 && dy == 0 {
-+		// Too soon after the last to move it (k rounds to 1): the time
-+		// adds up to the next frame, rather than ending the fling as if
-+		// it could go no further.
-+		rt.animating = true
-+		return
-+	}
-+	f.at = now
- 	f.vx, f.vy = f.vx*k, f.vy*k
- 	axes := Orientation(0)
- 	if f.vx != 0 {
-diff --git a/ui/touch_test.go b/ui/touch_test.go
-index ec398c5..46c5ce3 100644
---- a/ui/touch_test.go
-+++ b/ui/touch_test.go
-@@ -80,6 +80,115 @@ func TestTouchPans(t *testing.T) {
- 	}
- }
- 
-+// A finger that lands on a fling stops it and taps nothing, but pans once
-+// it moves past the slop, as UIKit's scroll views follow the finger that
-+// stops their deceleration: flicking again and again keeps the content
-+// going (#2003).
-+func TestTouchPansAfterCatchingFling(t *testing.T) {
-+	var s ScrollState
-+	clicks := 0
-+	tt := coreNewTester(func(c *context) {
-+		coreScroll(c).Fill().TrackScroll(&s).Children(func() {
-+			if coreBox(c).Height(5000).Shrink(0).Clicked() {
-+				clicks++
-+			}
-+		})
-+	}, 200, 200)
-+	flick := func() {
-+		tt.FingerDown(100, 150)
-+		tt.Advance(16 * time.Millisecond)
-+		tt.FingerMove(100, 100)
-+		tt.Advance(16 * time.Millisecond)
-+		tt.FingerUp(100, 40)
-+	}
-+	flick()
-+	// Whole frames (60 Hz), for the frame of the finger's landing not to
-+	// come too soon after the last, which TestTouchFlingSurvivesFrameTooSoon
-+	// tests.
-+	tt.Advance(3 * (time.Second / 60))
-+	if !tt.rt.flinging.on {
-+		t.Fatalf("no fling after a flick: at %v", s.Y)
-+	}
-+	// The finger stops it.
-+	tt.FingerDown(100, 150)
-+	caught := s.Y
-+	tt.Advance(50 * time.Millisecond)
-+	if tt.rt.flinging.on || s.Y != caught {
-+		t.Fatalf("the finger did not stop the fling: at %v, was %v", s.Y, caught)
-+	}
-+	// Within the slop it moves nothing; past it, the content follows it
-+	// from there.
-+	tt.FingerMove(100, 146)
-+	tt.FingerMove(100, 140)
-+	if s.Y != caught {
-+		t.Errorf("within and at the slop: at %v, was %v", s.Y, caught)
-+	}
-+	tt.Advance(16 * time.Millisecond)
-+	tt.FingerMove(100, 100)
-+	if s.Y != caught+40 {
-+		t.Errorf("dragged 40 up after catching the fling: at %v, want %v", s.Y, caught+40)
-+	}
-+	// Lifted as it moves, it flings again, and clicked nothing.
-+	tt.Advance(16 * time.Millisecond)
-+	tt.FingerUp(100, 40)
-+	if !tt.rt.flinging.on {
-+		t.Errorf("no fling after the second flick")
-+	}
-+	tt.Advance(10 * time.Second)
-+	if clicks != 0 {
-+		t.Errorf("flicks clicked: %d clicks", clicks)
-+	}
-+	// A finger that catches a fling and lifts without moving still taps
-+	// nothing, and stays swallowed within the slop.
-+	s.Y = 0
-+	tt.Frame()
-+	tt.Advance(time.Second)
-+	flick()
-+	tt.Advance(16 * time.Millisecond)
-+	tt.FingerDown(100, 100)
-+	tt.FingerMove(100, 95)
-+	stopped := s.Y
-+	tt.FingerUp(100, 95)
-+	tt.Advance(time.Second)
-+	if s.Y != stopped || clicks != 0 {
-+		t.Errorf("a tap on a fling: moved from %v to %v, %d clicks", stopped, s.Y, clicks)
-+	}
-+}
-+
-+// A frame too soon after the last to move a fling (its decay rounds to
-+// none in float32) leaves the fling going, its time adding up to the next
-+// frame, rather than ending it as if the content had reached its end
-+// (#2003).
-+func TestTouchFlingSurvivesFrameTooSoon(t *testing.T) {
-+	var s ScrollState
-+	tt := coreNewTester(func(c *context) {
-+		coreScroll(c).Fill().TrackScroll(&s).Children(func() {
-+			coreBox(c).Height(5000).Shrink(0)
-+		})
-+	}, 200, 200)
-+	tt.FingerDown(100, 150)
-+	tt.Advance(16 * time.Millisecond)
-+	tt.FingerMove(100, 100)
-+	tt.Advance(16 * time.Millisecond)
-+	tt.FingerUp(100, 40)
-+	f := &tt.rt.flinging
-+	if !f.on {
-+		t.Fatalf("no fling after a flick")
-+	}
-+	at, vy, was := f.at, f.vy, s.Y
-+	tt.rt.flingStep(at.Add(time.Nanosecond))
-+	if !f.on {
-+		t.Fatalf("a frame 1ns after the last ended the fling")
-+	}
-+	if f.at != at || f.vy != vy || s.Y != was {
-+		t.Errorf("a frame that moved nothing changed the fling: at %v (was %v), vy %v (was %v), scrolled to %v (was %v)", f.at, at, f.vy, vy, s.Y, was)
-+	}
-+	tt.Advance(50 * time.Millisecond)
-+	if s.Y <= was {
-+		t.Errorf("the fling did not go on: at %v, was %v", s.Y, was)
-+	}
-+}
-+
- // A scroll container reaching the bottom of the safe area goes on under
- // the bottom inset, as UIKit's under a floating tab bar, and scrolls as
- // far again; what does not scroll stays clear of the insets.
 diff --git a/internal/mobile/surface.go b/internal/mobile/surface.go
-index cece6e5..71ab465 100644
+index 2d6e119..936bed2 100644
 --- a/internal/mobile/surface.go
 +++ b/internal/mobile/surface.go
-@@ -36,6 +36,14 @@ type surface struct {
+@@ -39,6 +39,14 @@ type surface struct {
  	touching  bool
  	fingers   map[int][2]float64
  	pinchDist float64
@@ -215,8 +34,8 @@ index cece6e5..71ab465 100644
  	// pinchAngle is the line between two fingers, once pinchTurning.
  	pinchAngle   float64
  	pinchTurning bool
-@@ -53,7 +61,7 @@ type surface struct {
- }
+@@ -65,7 +73,7 @@ type surface struct {
+ var renewsOnResize = runtime.GOOS == "android"
  
  func newSurface(w *window) *surface {
 -	return &surface{w: w, refresh: 60, fingers: map[int][2]float64{}}
@@ -224,7 +43,7 @@ index cece6e5..71ab465 100644
  }
  
  func (s *surface) send(ev platform.SurfaceEvent) bool {
-@@ -327,13 +335,26 @@ func (s *surface) touch(e *wire.TouchEvent) {
+@@ -390,13 +398,26 @@ func (s *surface) touch(e *wire.TouchEvent) {
  	switch e.Phase {
  	case "down":
  		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
@@ -252,7 +71,7 @@ index cece6e5..71ab465 100644
  		if len(s.fingers) == 2 {
  			s.pinchDist = s.spread()
  			if s.touching {
-@@ -345,19 +366,22 @@ func (s *surface) touch(e *wire.TouchEvent) {
+@@ -408,19 +429,22 @@ func (s *surface) touch(e *wire.TouchEvent) {
  		if len(s.fingers) > 1 {
  			return
  		}
@@ -262,8 +81,8 @@ index cece6e5..71ab465 100644
 -		} else {
 -			s.taps = 1
 -		}
--		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true})
--		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true})
+-		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch})
+-		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch})
 +		s.press(landing{e.Pointer, e.X, e.Y, e.Time})
  	case "move":
  		if _, ok := s.fingers[e.Pointer]; !ok {
@@ -283,8 +102,8 @@ index cece6e5..71ab465 100644
  		if len(s.fingers) == 2 {
  			d := s.spread()
  			if s.pinchDist > 0 && d > 0 {
-@@ -372,6 +396,27 @@ func (s *surface) touch(e *wire.TouchEvent) {
- 			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true})
+@@ -435,6 +459,27 @@ func (s *surface) touch(e *wire.TouchEvent) {
+ 			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch})
  		}
  	case "up", "cancel":
 +		if s.tapped[e.Pointer] {
@@ -302,7 +121,7 @@ index cece6e5..71ab465 100644
 +				s.cancel()
 +			} else {
 +				s.tapFirst(e.Time)
-+				delete(s.tapped, e.Pointer) // it lifted
++				delete(s.tapped, e.Pointer)
 +				if e.Pointer == s.primary {
 +					s.release([2]float64{e.X, e.Y}, e.Time)
 +				}
@@ -311,7 +130,7 @@ index cece6e5..71ab465 100644
  		delete(s.fingers, e.Pointer)
  		if len(s.fingers) < 2 {
  			s.pinchDist = 0
-@@ -381,15 +426,55 @@ func (s *surface) touch(e *wire.TouchEvent) {
+@@ -444,15 +489,55 @@ func (s *surface) touch(e *wire.TouchEvent) {
  		if !s.touching || e.Pointer != s.primary {
  			return
  		}
@@ -320,7 +139,7 @@ index cece6e5..71ab465 100644
  			s.cancel()
  			return
  		}
--		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true})
+-		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch})
 -		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
 -		s.lastTapX, s.lastTapY, s.lastTapTime = e.X, e.Y, e.Time
 +		s.release([2]float64{e.X, e.Y}, e.Time)
@@ -341,14 +160,14 @@ index cece6e5..71ab465 100644
 +	} else {
 +		s.taps = 1
  	}
-+	s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: l.x, Y: l.y, Touch: true})
-+	s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: l.x, Y: l.y, Clicks: s.taps, Touch: true})
++	s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: l.x, Y: l.y, Touch: true, Pointer: platform.PointerTouch})
++	s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: l.x, Y: l.y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch})
 +}
 +
 +// release lets the pointer's press go at p at time t, which clicks.
 +func (s *surface) release(p [2]float64, t float64) {
 +	s.touching = false
-+	s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: p[0], Y: p[1], Clicks: s.taps, Touch: true})
++	s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: p[0], Y: p[1], Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch})
 +	s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
 +	s.lastTapX, s.lastTapY, s.lastTapTime = p[0], p[1], t
 +}
@@ -495,52 +314,56 @@ index 0000000..bfd8ae0
 +	}
 +}
 diff --git a/ui/input.go b/ui/input.go
-index 4f21e4f..233a446 100644
+index 9ffdc05..8889d13 100644
 --- a/ui/input.go
 +++ b/ui/input.go
-@@ -1729,6 +1729,12 @@ func (e *node) Hovered() bool {
- 	if rt.insp.isForced(e.id, forceHover) {
- 		return true
- 	}
-+	if rt.lastPointerTouch {
-+		// A finger is no pointer hovering, as for the scrollbars
-+		// (paint.go): a pinch moves the pointer to the middle of its two
-+		// fingers, which lit what it passed.
-+		return false
+@@ -624,6 +624,12 @@ func (e *engine) pressHover(p Point) {
+ 
+ // hoverAt moves the hover to what is at p.
+ func (e *engine) hoverAt(p Point) {
++	if e.lastTouch {
++		// A finger is no pointer hovering: a pinch moves the pointer to the
++		// middle of its two fingers, which lit what it passed.
++		e.setHover(0)
++		return
 +	}
- 	if !slices.Contains(rt.hover, e.id) {
- 		return false
- 	}
+ 	h, under := e.hitUnder(p)
+ 	// Over a scroll container's room where nothing takes the pointer, h
+ 	// is 0 and under the container: setHover would clear under only for
 diff --git a/ui/touch_hover_test.go b/ui/touch_hover_test.go
 new file mode 100644
-index 0000000..d03bf02
+index 0000000..ef3f8cc
 --- /dev/null
 +++ b/ui/touch_hover_test.go
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,33 @@
 +package ui
 +
-+import "testing"
++import (
++	"testing"
++
++	"github.com/egoist/mygo/style"
++)
 +
 +// A finger hovers nothing: a pinch moves the pointer to the middle of its
 +// two fingers, and the buttons it passed lit as it went. A mouse still
 +// hovers.
 +func TestTouchHoversNothing(t *testing.T) {
 +	var a, b bool
-+	tt := coreNewTester(func(c *context) {
-+		coreRow(c).Children(func() {
-+			a = coreButton(c, "A").Size(100, 40).Hovered()
-+			b = coreButton(c, "B").Size(100, 40).Hovered()
++	tt := NewTester(func() {
++		Row().Children(func() {
++			Button("A").Style(style.Width(100), style.Height(40)).OnHover(func(in bool) { a = in })
++			Button("B").Style(style.Width(100), style.Height(40)).OnHover(func(in bool) { b = in })
 +		})
 +	}, 300, 100)
 +	tt.Frame()
-+	tt.FingerDown(50, 20)
-+	tt.FingerCancel() // the pinch takes the press
-+	tt.FingerMove(150, 20)
++	tt.FingerDown(Point{X: 50, Y: 20})
++	tt.FingerCancel()
++	tt.FingerMove(Point{X: 150, Y: 20})
 +	tt.Frame()
 +	if a || b {
 +		t.Errorf("a finger at B: A hovered %v, B hovered %v", a, b)
 +	}
-+	tt.Move(150, 20)
++	tt.MoveTo(Point{X: 150, Y: 20})
 +	tt.Frame()
 +	if !b {
 +		t.Error("a mouse over B: B does not hover")

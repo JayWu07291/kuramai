@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/JayWu07291/kuramai/screen"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,40 +17,38 @@ type usedChips struct {
 	more     func()
 }
 
-func (u usedChips) draw(c *ui.Context) {
+func (u usedChips) draw() {
+	c := ui.Current()
 	t := c.Theme()
+	size := c.Size()
+	safe := c.SafeArea()
 	gap := t.Space(2)
-	moreWidth := chipWidth(c, "更多")
-	shown := fitChips(c, u.choices, moreWidth+gap, gap)
-	ui.Row(c).FillWidth().Gap(gap).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(gap).Children(func() {
-			for _, choice := range u.choices[:shown] {
-				k := c.Key(choice.ID)
-				on := u.chosen(choice.ID)
-				if ui.Toggle(k, &on, choice.Name).Label(u.prefix + choice.Name).Width(chipWidth(c, choice.Name)).Height(44).Shrink(0).Changed() {
-					u.choose(choice.ID, on)
+	moreWidth := chipWidth(t, "更多")
+	ui.Dynamic(func() {
+		shown := fitChips(t, size.Get().Width, safe.Get(), u.choices, moreWidth+gap, gap)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(gap)).Children(func() {
+				for _, choice := range u.choices[:shown] {
+					on := ui.NewSignal(u.chosen(choice.ID))
+					ui.Toggle(on, choice.Name).Key(choice.ID).Label(u.prefix+choice.Name).
+						Style(s.Width(chipWidth(t, choice.Name)), s.Height(44), s.NoShrink(true)).
+						OnChange(func() { u.choose(choice.ID, on.Peek()) })
 				}
-			}
+			})
+			ui.Button("更多").Label(u.moreName).Style(s.Width(moreWidth), s.Height(44), s.NoShrink(true)).OnClick(u.more)
 		})
-		if ui.Button(c, "更多").Label(u.moreName).Width(moreWidth).Height(44).Shrink(0).Clicked() {
-			u.more()
-		}
 	})
 }
 
-func chipWidth(c *ui.Context, name string) float32 {
-	t := c.Theme()
-	w, _ := c.MeasureText(0, ui.Span{Text: name, Size: t.FontSize})
+func chipWidth(t *ui.Theme, name string) float32 {
+	w := ui.ShapeText(name, s.FontSize(t.FontSize), 0).Width
 	return max(44, float32(math.Ceil(float64(w)))+2*t.Space(3.5)+2)
 }
 
-func fitChips(c *ui.Context, choices []screen.Choice, reserved, gap float32) int {
-	t := c.Theme()
-	w, _ := c.Size()
-	_, right, _, left := c.SafeArea()
-	room := w - left - right - 2*t.Space(4) - reserved
+func fitChips(t *ui.Theme, width float32, insets ui.Insets, choices []screen.Choice, reserved, gap float32) int {
+	room := width - insets.Left - insets.Right - 2*t.Space(4) - reserved
 	for i, choice := range choices {
-		room -= chipWidth(c, choice.Name) + gap
+		room -= chipWidth(t, choice.Name) + gap
 		if room < -gap {
 			return i
 		}

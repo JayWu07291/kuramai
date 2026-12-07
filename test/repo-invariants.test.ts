@@ -13,9 +13,9 @@ describe("go.mod 與 MyGO 釘版規則", () => {
     expect(goMod).not.toMatch(/^\s*replace\b/m);
   });
 
-  it("MyGO 釘在上游正式 release tag，且保留 CLI tool 宣告", () => {
+  it("MyGO 釘在上游 release 或 prerelease tag，且保留 CLI tool 宣告", () => {
     const req = goMod.match(/github\.com\/egoist\/mygo\s+(\S+)/);
-    expect(req?.[1]).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(req?.[1]).toMatch(/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
     expect(goMod).toMatch(/^\s*tool\s+github\.com\/egoist\/mygo\/cmd\/mygo\s*$/m);
   });
 });

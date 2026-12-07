@@ -55,7 +55,7 @@ func transfer(change func(*rules.Transfer)) rules.Transfer {
 	return e
 }
 
-func editing(t *testing.T, tx rules.StoredTransaction, title string) (*app, *ui.Tester) {
+func editing(t *testing.T, tx rules.StoredTransaction, title string) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	a.state.HomeRead("2026-11", syncer.Month{Transactions: []rules.StoredTransaction{tx}, Settings: entrySettings()}, nil)
@@ -86,7 +86,7 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 	}
 }
 
-func kindChoices(tt *ui.Tester) []string {
+func kindChoices(tt *appTester) []string {
 	var names []string
 	for _, i := range tt.AccessAll() {
 		if i.Role == ui.RoleTab && !i.Disabled {
@@ -121,7 +121,7 @@ func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
 	wantTexts(t, tt, "月支出")
 }
 
-func deleting(t *testing.T) (*app, *ui.Tester) {
+func deleting(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a, tt := editing(t, stored(t, expense(nil)), "拉麵")
 	tap(t, tt, "刪除這筆交易")

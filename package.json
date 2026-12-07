@@ -14,6 +14,7 @@
     "api:db:reset:local": "node scripts/reset-db.ts local",
     "api:db:reset:test": "op run --env-file=api/.reset.op.env -- node scripts/reset-db.ts kuramai-test",
     "check": "node scripts/check.ts",
+    "mygo:upgrade": "node scripts/upgrade-mygo.ts",
     "deploy:test": "node scripts/deploy.ts kuramai-test",
     "deploy:prod": "node scripts/deploy.ts kuramai"
   },

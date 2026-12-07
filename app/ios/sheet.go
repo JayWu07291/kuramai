@@ -1,32 +1,45 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func bottomSheet(c *ui.Context, title string, close func(), body func()) {
+func bottomSheet(title string, close func(), body func()) {
+	c := ui.Current()
 	t := c.Theme()
-	top, _, bottom, _ := c.SafeArea()
-	_, h := c.Size()
-	ui.Overlay(c, func() {
-		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Justify(ui.End).Background(ui.RGBA(0, 0, 0, 0.3)).Modal()
+	safe := c.SafeArea()
+	size := c.Size()
+	ui.Overlay(func() {
+		back := ui.Column().Style(
+			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Justify(s.End), s.Background(s.RGBA(0, 0, 0, 0.3)),
+		).Modal().OverlayShortcut(0, ui.KeyEscape, close)
 		back.Children(func() {
-			panel := ui.Column(c).FillWidth().MaxHeight(h-top-bottom-t.Space(10)).Margin(0, 0, bottom, 0).Gap(t.Space(3)).
-				Padding(t.Space(3), t.Space(4), t.Space(4)).Radius(t.Radius).Background(t.Background).
-				Role(ui.RoleDialog).Label(title)
+			panel := ui.Column().Style(
+				s.Width(s.Fill),
+				s.MaxHeight(func() s.Length {
+					in := safe.Get()
+					return s.Px(size.Get().Height - in.Top - in.Bottom - t.Space(10))
+				}),
+				s.Margin(func() s.Edges {
+					return s.Pad(0, 0, safe.Get().Bottom, 0)
+				}),
+				s.Gap(t.Space(3)),
+				s.Padding(t.Space(3), t.Space(4), t.Space(4)),
+				s.Radius(t.Radius),
+				s.Background(s.Palette.Background),
+			).Role(ui.RoleDialog).Label(title).OnPressOutside(close)
 			panel.Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(17).Bold()
-					ui.Spacer(c)
-					if ui.Button(c, "關閉").Height(44).Clicked() {
-						close()
-					}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(17), s.FontWeight(s.Bold))
+					ui.Spacer()
+					ui.Button("關閉").Style(s.Height(44)).OnClick(close)
 				})
-				ui.Scroll(c.Key("body")).FillWidth().Shrink(1).MinHeight(0).Children(func() {
-					ui.Column(c).FillWidth().Gap(t.Space(3)).Children(body)
+				ui.ScrollView().Key("body").Style(s.Width(s.Fill), s.Shrink(1), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(body)
 				})
 			})
-			if panel.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				close()
-			}
 		})
 	})
 }

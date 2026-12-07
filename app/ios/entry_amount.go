@@ -5,79 +5,217 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *app) amountRow(c *ui.Context, e *screen.Entry) {
-	t := c.Theme()
-	second := e.HasSecond()
-	ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-			icon := transferIcon
-			if e.Kind != rules.KindTransfer {
-				icon = categoryIcon(e.SubcategoryIcon(e.SubcategoryID))
+func (a *app) amountRow() {
+	t := ui.Current().Theme()
+	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
+			ui.Icon(func() *ui.SVG {
+				a.rev.Get()
+				e := a.state.Entry
+				if e == nil || e.Kind == rules.KindTransfer {
+					return transferIcon
+				}
+				return categoryIcon(e.SubcategoryIcon(e.SubcategoryID))
+			}).Style(s.FontSize(24), s.NoShrink(true))
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.state.Entry != nil && a.state.Entry.Kind != rules.KindTransfer
+			}, func() {
+				a.currencyButton()
+			})
+			var first ui.Element
+			a.liveAmountBox(
+				"first",
+				func() string { return "金額" },
+				func() screen.Calculator {
+					a.rev.Get()
+					if a.state.Entry == nil {
+						return screen.Calculator{}
+					}
+					return a.state.Entry.Amount
+				},
+				func() bool {
+					a.rev.Get()
+					e := a.state.Entry
+					return e != nil && e.HasSecond() && !e.SecondActive
+				},
+				func() bool {
+					a.rev.Get()
+					return a.state.Entry != nil && a.state.Entry.HasSecond()
+				},
+				func() {
+					if e := a.state.Entry; e != nil {
+						e.ChooseSecond(false)
+						e.Keypad = true
+						a.bump()
+					}
+				},
+			).Ref(&first)
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.state.Entry != nil && a.state.Entry.HasSecond()
+			}, func() {
+				a.liveAmountBox(
+					"second",
+					func() string {
+						a.rev.Get()
+						if a.state.Entry == nil {
+							return ""
+						}
+						return a.state.Entry.SecondLabel()
+					},
+					func() screen.Calculator {
+						a.rev.Get()
+						if a.state.Entry == nil {
+							return screen.Calculator{}
+						}
+						return a.state.Entry.Second
+					},
+					func() bool {
+						a.rev.Get()
+						return a.state.Entry != nil && a.state.Entry.SecondActive
+					},
+					func() bool { return true },
+					func() {
+						if e := a.state.Entry; e != nil {
+							e.ChooseSecond(true)
+							e.Keypad = true
+							a.bump()
+						}
+					},
+				)
+			})
+			var itemEl ui.Element
+			itemPlaceholder := func() string {
+				a.rev.Get()
+				if a.state.Entry == nil {
+					return "品項"
+				}
+				return cmp.Or(a.state.Entry.SubcategoryName(), "品項")
 			}
-			ui.Icon(c, icon).FontSize(24).Shrink(0)
-			if e.Kind != rules.KindTransfer {
-				a.currencyButton(c.Key("currency"), e)
-			}
-			first := amountBox(c.Key("first"), "金額", e.Amount, second && !e.SecondActive, second, func() { e.ChooseSecond(false); e.Keypad = true })
-			if a.itemDone {
+			ui.TextInput(a.itemText).Placeholder(itemPlaceholder).ReturnKey(ui.ReturnDone).OnChange(func() {
+				if e := a.state.Entry; e != nil {
+					e.TypeItem(a.itemText.Peek())
+					a.bump()
+				}
+			}).OnSubmit(func() {
+				if e := a.state.Entry; e != nil {
+					e.Keypad = true
+				}
 				first.Focus()
-				a.itemDone = false
-			}
-			if second {
-				amountBox(c.Key("second"), e.SecondLabel(), e.Second, e.SecondActive, true, func() { e.ChooseSecond(true); e.Keypad = true })
-			}
-			item := e.Item
-			input := ui.TextInput(c.Key("item"), &item).Label("品項").Placeholder(cmp.Or(e.SubcategoryName(), "品項")).Width(104).Shrink(0).Height(44).
-				ReturnKey(ui.ReturnDone)
-			if input.Focused() {
-				e.Keypad = false
-			}
-			if a.itemDone = input.Submitted(); a.itemDone {
-				e.Keypad = true
-			}
-			e.TypeItem(item)
+				a.bump()
+			}).Key("item").Label("品項").Style(s.Width(104), s.NoShrink(true), s.Height(44)).OnFocus(func(in bool) {
+				if in && a.state.Entry != nil && a.state.Entry.Keypad {
+					a.state.Entry.Keypad = false
+					a.bump()
+				}
+			}).Ref(&itemEl)
+			ui.Watch(itemPlaceholder, func(_, _ string) {
+				itemEl.Label("品項")
+			})
 		})
-		for _, line := range []string{e.Amount.Problem(), e.Second.Problem()} {
-			if line != "" {
-				ui.Text(c, line).FontSize(13).TextColor(t.Danger).AlignSelf(ui.End)
+		ui.Dynamic(func() {
+			a.rev.Get()
+			e := a.state.Entry
+			if e == nil {
+				return
 			}
+			for _, line := range []string{e.Amount.Problem(), e.Second.Problem()} {
+				if line != "" {
+					ui.Text(line).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.AlignSelf(s.End))
+				}
+			}
+			for _, line := range []string{e.Converted(), e.ExchangeRate(), e.FxGainLoss()} {
+				if line != "" {
+					ui.Text(line).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.End))
+				}
+			}
+		})
+	})
+}
+
+func (a *app) currencyButton() {
+	ui.Button(func() string {
+		a.rev.Get()
+		if a.state.Entry == nil {
+			return ""
 		}
-		for _, line := range []string{e.Converted(), e.ExchangeRate(), e.FxGainLoss()} {
-			if line != "" {
-				ui.Text(c, line).FontSize(13).TextColor(t.TextMuted).AlignSelf(ui.End)
-			}
+		return a.state.Entry.Amount.Currency
+	}).Key("currency").Label(func() string {
+		a.rev.Get()
+		if a.state.Entry == nil {
+			return "幣別"
+		}
+		return "幣別 " + a.state.Entry.Amount.Currency
+	}).Style(s.Height(44), s.NoShrink(true)).Disabled(func() bool {
+		a.rev.Get()
+		return a.state.Entry == nil || len(a.state.Entry.Currencies()) == 0
+	}).OnClick(func() {
+		if a.state.Entry != nil {
+			a.openCurrencyWheel(a.state.Entry)
 		}
 	})
 }
 
-func (a *app) currencyButton(c *ui.Context, e *screen.Entry) {
-	currencies := e.Currencies()
-	if ui.Button(c, e.Amount.Currency).Label("幣別 " + e.Amount.Currency).Height(44).Shrink(0).Disabled(len(currencies) == 0).Clicked() {
-		a.openCurrencyWheel(e)
-	}
+func (a *app) liveAmountBox(key string, name func() string, box func() screen.Calculator, active, small func() bool, choose func()) ui.Element {
+	t := ui.Current().Theme()
+	return ui.Column().Key(key).Style(
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(52),
+		s.Justify(s.Center), s.Align(s.End), s.Padding(0, t.Space(2)),
+		s.Radius(t.Radius), s.Background(s.Palette.Background),
+		s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
+			}
+			return s.Attr{}
+		}),
+	).Label(name).Focusable().OnClick(choose).Children(func() {
+		ui.Text(func() string { return box().Display() }).Style(
+			s.FontWeight(s.Bold), s.SingleLine(true),
+			s.Dynamic(func() s.Attr {
+				color := s.Palette.Text
+				if box().Dim() {
+					color = s.Palette.TextMuted
+				}
+				size := float32(28)
+				if small() {
+					size = 20
+				}
+				return s.Of(s.FontSize(size), s.TextColor(color))
+			}),
+		)
+		ui.Show(small, func() {
+			ui.Text(func() string { return name() + " " + box().Currency }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		})
+	})
 }
 
-func amountBox(c *ui.Context, name string, box screen.Calculator, active, small bool, choose func()) ui.Element {
-	t := c.Theme()
-	color := t.Text
+func staticAmountBox(name string, box screen.Calculator, active, small bool, choose func()) ui.Element {
+	t := ui.Current().Theme()
+	color := s.Palette.Text
 	if box.Dim() {
-		color = t.TextMuted
+		color = s.Palette.TextMuted
 	}
 	size := float32(28)
 	if small {
 		size = 20
 	}
-	row := ui.Column(c).Grow(1).Basis(0).MinWidth(0).Height(52).Justify(ui.Center).AlignItems(ui.End).Padding(0, t.Space(2)).Radius(t.Radius).Background(t.Background)
-	if active {
-		row = row.Border(2, t.Accent)
+	attrs := []s.Attr{
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(52),
+		s.Justify(s.Center), s.Align(s.End), s.Padding(0, t.Space(2)),
+		s.Radius(t.Radius), s.Background(s.Palette.Background),
 	}
-	return row.Label(name).Focusable().OnClick(choose).Children(func() {
-		ui.Text(c, box.Display()).FontSize(size).Bold().TextColor(color).SingleLine()
+	if active {
+		attrs = append(attrs, s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
+	}
+	return ui.Column().Key(name).Style(attrs...).Label(name).Focusable().OnClick(choose).Children(func() {
+		ui.Text(box.Display()).Style(s.FontSize(size), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
 		if small {
-			ui.Text(c, name+" "+box.Currency).FontSize(11).TextColor(t.TextMuted).SingleLine()
+			ui.Text(name+" "+box.Currency).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		}
 	})
 }
