@@ -72,7 +72,7 @@ func (a *App) OpeningSave(now time.Time) (Submission, bool) {
 	if err := a.checkOpening(e, now); err != nil {
 		return a.changeFailed(&f.Change, errorText(err))
 	}
-	return a.sendAccountChange(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.version, e, now))
+	return a.sendChange(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.version, e, now))
 }
 
 func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {

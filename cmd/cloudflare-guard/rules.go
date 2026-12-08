@@ -22,9 +22,8 @@ type Call struct {
 type Decision string
 
 const (
-	DecisionNone  Decision = ""
-	DecisionAllow Decision = "allow"
-	DecisionAsk   Decision = "ask"
+	DecisionNone Decision = ""
+	DecisionAsk  Decision = "ask"
 )
 
 const askReason = "可能修改雲端資源或觸及正式環境：非唯讀 Cloudflare／R2 操作、正式環境 kuramai 非唯讀子指令或缺少顯式 --env test（ADR-0015）。"
@@ -320,11 +319,20 @@ func kuramaiInvocation(ws []string) (int, bool) {
 	return -1, false
 }
 
+func isHelpOnly(ws []string) bool {
+	for _, w := range ws {
+		if w == "--help" || w == "-h" || w == "help" {
+			return true
+		}
+	}
+	return false
+}
+
 func decideKuramai(ws []string, idx int) Decision {
-	if isHelpOrDryRun(ws) {
+	args := ws[idx+1:]
+	if isHelpOnly(args) {
 		return DecisionNone
 	}
-	args := ws[idx+1:]
 	var envs []string
 	var positionals []string
 	for i := 0; i < len(args); i++ {
@@ -338,7 +346,18 @@ func decideKuramai(ws []string, idx int) Decision {
 			}
 			continue
 		}
+		if val, ok := strings.CutPrefix(a, "--env="); ok {
+			envs = append(envs, strings.ToLower(val))
+			continue
+		}
+		if val, ok := strings.CutPrefix(a, "-env="); ok {
+			envs = append(envs, strings.ToLower(val))
+			continue
+		}
 		if strings.HasPrefix(a, "-") {
+			if len(positionals) == 0 {
+				return DecisionAsk
+			}
 			continue
 		}
 		positionals = append(positionals, strings.ToLower(a))

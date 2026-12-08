@@ -1,14 +1,70 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/JayWu07291/kuramai/internal/checkutil"
 )
+
+func readRepoFile(root string) func(string) (string, error) {
+	return func(rel string) (string, error) {
+		b, err := os.ReadFile(filepath.Join(root, rel))
+		return string(b), err
+	}
+}
+
+type ratchetConfig[T any] struct {
+	baselinePath string
+	update       bool
+	fingerprint  func(T) string
+	formatItem   func(file string, item T) string
+	unit         string
+	updateUnit   string
+	addedTitle   string
+	removedTitle string
+	okLabel      string
+}
+
+func runRatchet[T any](root string, current map[string][]T, cfg ratchetConfig[T]) error {
+	raw, err := os.ReadFile(filepath.Join(root, cfg.baselinePath))
+	if err != nil {
+		return err
+	}
+	var base checkutil.Baseline
+	if err := json.Unmarshal(raw, &base); err != nil {
+		return err
+	}
+	if cfg.update {
+		next := checkutil.Lowered(base, current, cfg.fingerprint)
+		fmt.Printf("baseline：%d → %d %s\n", checkutil.Total(base), checkutil.Total(next), cfg.updateUnit)
+		return os.WriteFile(filepath.Join(root, cfg.baselinePath), []byte(checkutil.FormatBaseline(next)), 0o644)
+	}
+	added, removed := checkutil.Compare(base, current, cfg.fingerprint)
+	if len(added) > 0 {
+		var lines []string
+		for _, f := range sortedKeys(added) {
+			for _, item := range added[f] {
+				lines = append(lines, cfg.formatItem(f, item))
+			}
+		}
+		return fmt.Errorf("%s\n%s", cfg.addedTitle, strings.Join(lines, "\n"))
+	}
+	if len(removed) > 0 {
+		var lines []string
+		for _, f := range sortedKeys(removed) {
+			lines = append(lines, fmt.Sprintf("%s：少了 %d %s", f, removed[f], cfg.unit))
+		}
+		return fmt.Errorf("%s\n%s", cfg.removedTitle, strings.Join(lines, "\n"))
+	}
+	fmt.Printf("%s %d %s，都在 baseline 裡。\n", cfg.okLabel, checkutil.Total(base), cfg.unit)
+	return nil
+}
 
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))

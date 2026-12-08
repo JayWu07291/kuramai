@@ -212,16 +212,20 @@ func localSecretsFrom(cfg *privacyLocalConfig) []localSecret {
 	return out
 }
 
-func tryLoadPrivacyLocal(root string) []localSecret {
-	raw, err := os.ReadFile(filepath.Join(root, privacyLocalFile))
+func loadPrivacyLocal(root string) ([]localSecret, error) {
+	path := filepath.Join(root, privacyLocalFile)
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("讀取 %s 失敗：%w", privacyLocalFile, err)
 	}
 	var cfg privacyLocalConfig
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil
+		return nil, fmt.Errorf("%s 格式無效：%w", privacyLocalFile, err)
 	}
-	return localSecretsFrom(&cfg)
+	return localSecretsFrom(&cfg), nil
 }
 
 func forbiddenTrackedFiles(files []string) []privacyProblem {
@@ -309,7 +313,10 @@ func formatPrivacyProblems(problems []privacyProblem) string {
 }
 
 func runPrivacyGuard(root string, args []string) error {
-	secrets := tryLoadPrivacyLocal(root)
+	secrets, err := loadPrivacyLocal(root)
+	if err != nil {
+		return err
+	}
 	if len(args) > 0 && args[0] == "--stdin" {
 		label := "stdin"
 		if len(args) > 1 {
@@ -330,11 +337,7 @@ func runPrivacyGuard(root string, args []string) error {
 	if err != nil {
 		return err
 	}
-	read := func(rel string) (string, error) {
-		b, err := os.ReadFile(filepath.Join(root, rel))
-		return string(b), err
-	}
-	problems := scanRepoPrivacy(files, read, secrets)
+	problems := scanRepoPrivacy(files, readRepoFile(root), secrets)
 	if len(problems) > 0 {
 		return fmt.Errorf("隱私檢查失敗（ADR-0036）：\n%s", formatPrivacyProblems(problems))
 	}

@@ -166,7 +166,7 @@ jobs:
               exit 1
             fi
           fi
-          if grep -rlaF -e 'r2.cloudflarestorage.com' -e 'kuramai-pair:v1:' -e 'kuramai-key:v1:' "$app"; then
+          if grep -rlaE '[0-9a-fA-F]{32}\.r2\.cloudflarestorage\.com|kuramai-(pair|key):v1:[A-Za-z0-9_-]{16,}' "$app"; then
             echo ".app 裡出現了不應該打進去的 R2 端點或配對/金鑰字串"
             exit 1
           fi

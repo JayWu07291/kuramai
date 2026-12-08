@@ -227,11 +227,7 @@ func runAvoidWords(root string, args []string) error {
 	if err != nil {
 		return err
 	}
-	read := func(rel string) (string, error) {
-		b, err := os.ReadFile(filepath.Join(root, rel))
-		return string(b), err
-	}
-	current, err := checkutil.ScanFiles(avoidScannedFiles(allFiles), read, func(file, source string) []avoidHit {
+	current, err := checkutil.ScanFiles(avoidScannedFiles(allFiles), readRepoFile(root), func(file, source string) []avoidHit {
 		return avoidHitsIn(file, source, words)
 	})
 	if err != nil {
@@ -249,36 +245,17 @@ func runAvoidWords(root string, args []string) error {
 		}
 		return nil
 	}
-	raw, err := os.ReadFile(filepath.Join(root, avoidWordBaselinePath))
-	if err != nil {
-		return err
-	}
-	var base checkutil.Baseline
-	if err := json.Unmarshal(raw, &base); err != nil {
-		return err
-	}
-	if mode == "--update" {
-		next := checkutil.Lowered(base, current, avoidFingerprint)
-		fmt.Printf("baseline：%d → %d 處\n", checkutil.Total(base), checkutil.Total(next))
-		return os.WriteFile(filepath.Join(root, avoidWordBaselinePath), []byte(checkutil.FormatBaseline(next)), 0o644)
-	}
-	added, removed := checkutil.Compare(base, current, avoidFingerprint)
-	if len(added) > 0 {
-		var lines []string
-		for _, f := range sortedKeys(added) {
-			for _, h := range added[f] {
-				lines = append(lines, fmt.Sprintf("%s:%d\t%s\t%s", f, h.Line, h.Word, h.Text))
-			}
-		}
-		return fmt.Errorf("這些地方用了 %s 的 _Avoid_ 詞，不在 %s 裡。改用 %s 的詞：\n%s", glossaryPath, avoidWordBaselinePath, glossaryPath, strings.Join(lines, "\n"))
-	}
-	if len(removed) > 0 {
-		var lines []string
-		for _, f := range sortedKeys(removed) {
-			lines = append(lines, fmt.Sprintf("%s：少了 %d 處", f, removed[f]))
-		}
-		return fmt.Errorf("這些檔案的 _Avoid_ 詞變少了。執行 `go run ./cmd/check avoid-words --update`，從 %s 移除：\n%s", avoidWordBaselinePath, strings.Join(lines, "\n"))
-	}
-	fmt.Printf("_Avoid_ 詞 %d 處，都在 baseline 裡。\n", checkutil.Total(base))
-	return nil
+	return runRatchet(root, current, ratchetConfig[avoidHit]{
+		baselinePath: avoidWordBaselinePath,
+		update:       mode == "--update",
+		fingerprint:  avoidFingerprint,
+		formatItem: func(f string, h avoidHit) string {
+			return fmt.Sprintf("%s:%d\t%s\t%s", f, h.Line, h.Word, h.Text)
+		},
+		unit:         "處",
+		updateUnit:   "處",
+		addedTitle:   fmt.Sprintf("這些地方用了 %s 的 _Avoid_ 詞，不在 %s 裡。改用 %s 的詞：", glossaryPath, avoidWordBaselinePath, glossaryPath),
+		removedTitle: fmt.Sprintf("這些檔案的 _Avoid_ 詞變少了。執行 `go run ./cmd/check avoid-words --update`，從 %s 移除：", avoidWordBaselinePath),
+		okLabel:      "_Avoid_ 詞",
+	})
 }

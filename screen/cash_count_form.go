@@ -155,7 +155,7 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	if !f.Editing() {
 		txID = NewID()
 	}
-	return a.sendAccountChange(&f.Change, newOrEdit(txID, f.version, t.Count, now))
+	return a.sendChange(&f.Change, newOrEdit(txID, f.version, t.Count, now))
 }
 
 func (a *App) CashCountDelete() (Submission, bool) {
@@ -163,5 +163,5 @@ func (a *App) CashCountDelete() (Submission, bool) {
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
-	return a.sendAccountChange(&f.Change, rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
+	return a.sendChange(&f.Change, rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
 }

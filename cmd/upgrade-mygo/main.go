@@ -30,6 +30,13 @@ type commandStep struct {
 	args  []string
 }
 
+func parseLang(val string) (string, error) {
+	if val != "en" && val != "zh" {
+		return "", fmt.Errorf("--lang 只接受 en 或 zh，收到 %q", val)
+	}
+	return val, nil
+}
+
 func parseUpgradeArgs(argv []string) (upgradeOptions, error) {
 	opts := upgradeOptions{lang: "en"}
 	for i := 0; i < len(argv); i++ {
@@ -38,20 +45,22 @@ func parseUpgradeArgs(argv []string) (upgradeOptions, error) {
 		case arg == "--dry-run":
 			opts.dryRun = true
 		case arg == "--lang":
-			if i+1 >= len(argv) {
-				return opts, fmt.Errorf(`--lang 只接受 en 或 zh，收到 ""`)
+			val := ""
+			if i+1 < len(argv) {
+				i++
+				val = argv[i]
 			}
-			i++
-			if argv[i] != "en" && argv[i] != "zh" {
-				return opts, fmt.Errorf("--lang 只接受 en 或 zh，收到 %q", argv[i])
+			lang, err := parseLang(val)
+			if err != nil {
+				return opts, err
 			}
-			opts.lang = argv[i]
+			opts.lang = lang
 		case strings.HasPrefix(arg, "--lang="):
-			val := strings.TrimPrefix(arg, "--lang=")
-			if val != "en" && val != "zh" {
-				return opts, fmt.Errorf("--lang 只接受 en 或 zh，收到 %q", val)
+			lang, err := parseLang(strings.TrimPrefix(arg, "--lang="))
+			if err != nil {
+				return opts, err
 			}
-			opts.lang = val
+			opts.lang = lang
 		case strings.HasPrefix(arg, "-"):
 			return opts, fmt.Errorf("不認得的旗標 %s", arg)
 		case opts.version == "":

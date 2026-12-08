@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const cloudflareMCPExecute = "mcp__cloudflare__execute"
+const (
+	cloudflareMCPPrefix  = "mcp__cloudflare__"
+	cloudflareMCPExecute = "mcp__cloudflare__execute"
+)
 
 var (
 	cloudflareMCPReadonlyTools = map[string]bool{"docs": true, "search": true, "whoami": true}
@@ -45,26 +48,40 @@ func claudeHook(stdin string) *claudeOutput {
 	if err := json.Unmarshal([]byte(stdin), &in); err != nil {
 		return claudeAsk()
 	}
-	var call Call
-	if in.ToolName == cloudflareMCPExecute {
-		call = Call{Kind: CallCloudflareMCPExecute}
-	} else {
-		cmd, _ := in.ToolInput.Command.(string)
-		call = Call{Kind: CallShell, Command: cmd}
+	if in.ToolName == "" {
+		return claudeAsk()
 	}
-	if Decide(call) == DecisionAsk {
+	if tool, ok := strings.CutPrefix(in.ToolName, cloudflareMCPPrefix); ok {
+		if cloudflareMCPReadonlyTools[tool] {
+			return nil
+		}
+		return claudeAsk()
+	}
+	cmd, ok := in.ToolInput.Command.(string)
+	if !ok {
+		return claudeAsk()
+	}
+	if Decide(Call{Kind: CallShell, Command: cmd}) == DecisionAsk {
 		return claudeAsk()
 	}
 	return nil
 }
 
+type antigravityDecision string
+
+const (
+	antigravityAllow       antigravityDecision = "allow"
+	antigravityForceAsk    antigravityDecision = "force_ask"
+	antigravityAutoApprove antigravityDecision = "auto_approve"
+)
+
 type antigravityOutput struct {
-	Decision string `json:"decision"`
-	Reason   string `json:"reason,omitempty"`
+	Decision antigravityDecision `json:"decision"`
+	Reason   string              `json:"reason,omitempty"`
 }
 
 func antigravityAsk() antigravityOutput {
-	return antigravityOutput{Decision: "force_ask", Reason: askReason}
+	return antigravityOutput{Decision: antigravityForceAsk, Reason: askReason}
 }
 
 func antigravityHook(stdin string) antigravityOutput {
@@ -93,11 +110,11 @@ func antigravityHook(stdin string) antigravityOutput {
 		}
 		if serverName == "cloudflare" {
 			if cloudflareMCPReadonlyTools[toolName] {
-				return antigravityOutput{Decision: "allow"}
+				return antigravityOutput{Decision: antigravityAllow}
 			}
 			return antigravityAsk()
 		}
-		return antigravityOutput{Decision: "allow"}
+		return antigravityOutput{Decision: antigravityAllow}
 	}
 	if name == "run_command" {
 		if args == nil {
@@ -111,9 +128,9 @@ func antigravityHook(stdin string) antigravityOutput {
 			return antigravityAsk()
 		}
 		if autoApproveCommands[strings.TrimSpace(cmd)] {
-			return antigravityOutput{Decision: "auto_approve", Reason: autoApproveReason}
+			return antigravityOutput{Decision: antigravityAutoApprove, Reason: autoApproveReason}
 		}
-		return antigravityOutput{Decision: "allow"}
+		return antigravityOutput{Decision: antigravityAllow}
 	}
 	return antigravityAsk()
 }

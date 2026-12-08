@@ -70,6 +70,9 @@ func TestDecideKuramaiCLI(t *testing.T) {
 		{"explicit test chained with cloud write asks", "kuramai --env test sync && wrangler deploy", DecisionAsk},
 		{"go run cmd/kuramai prod sync asks", "go run ./cmd/kuramai --env prod sync", DecisionAsk},
 		{"go run cmd/kuramai test sync deferred", "go run ./cmd/kuramai --env test sync", DecisionNone},
+		{"kuramai unknown flag before subcommand asks", "kuramai --config list delete --env prod", DecisionAsk},
+		{"kuramai prod delete with dry-run still asks", "kuramai delete --env prod --dry-run", DecisionAsk},
+		{"kuramai help deferred", "kuramai --help", DecisionNone},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,6 +86,18 @@ func TestDecideKuramaiCLI(t *testing.T) {
 func TestAdapters(t *testing.T) {
 	if out := claudeHook(`{"tool_name":"mcp__cloudflare__execute"}`); out == nil || out.HookSpecificOutput.PermissionDecision != DecisionAsk {
 		t.Fatalf("claude mcp execute want ask, got %+v", out)
+	}
+	if out := claudeHook(`{"tool_name":"mcp__cloudflare__d1_delete"}`); out == nil || out.HookSpecificOutput.PermissionDecision != DecisionAsk {
+		t.Fatalf("claude non-readonly cloudflare mcp want ask, got %+v", out)
+	}
+	if out := claudeHook(`{"tool_name":"mcp__cloudflare__search"}`); out != nil {
+		t.Fatalf("claude readonly cloudflare mcp want nil, got %+v", out)
+	}
+	if out := claudeHook(`{}`); out == nil || out.HookSpecificOutput.PermissionDecision != DecisionAsk {
+		t.Fatalf("claude empty object want ask, got %+v", out)
+	}
+	if out := claudeHook(`{"tool_name":"Bash","tool_input":{"command":123}}`); out == nil || out.HookSpecificOutput.PermissionDecision != DecisionAsk {
+		t.Fatalf("claude non-string command want ask, got %+v", out)
 	}
 	if out := claudeHook(`not-json`); out == nil || out.HookSpecificOutput.PermissionDecision != DecisionAsk {
 		t.Fatalf("claude bad json want ask, got %+v", out)

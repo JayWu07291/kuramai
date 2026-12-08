@@ -7,7 +7,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|mcp__cloudflare__execute",
+        "matcher": "Bash|PowerShell|mcp__cloudflare__.*",
         "hooks": [
           {
             "type": "command",

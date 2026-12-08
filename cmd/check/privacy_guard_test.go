@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -92,5 +94,21 @@ func TestPrivacyForbiddenTrackedAndLocalSecrets(t *testing.T) {
 	selfProblems := privacyTextProblems(privacySelfTest, "leak: kuramai-prod-private and https://a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4.r2.cloudflarestorage.com", secrets)
 	if len(selfProblems) != 1 || !strings.Contains(selfProblems[0].Rule, "prodBucket") {
 		t.Fatalf("self test should skip static rules but still check local secrets, got %+v", selfProblems)
+	}
+}
+
+func TestLoadPrivacyLocalFailsOnMalformedJSON(t *testing.T) {
+	emptyDir := t.TempDir()
+	secrets, err := loadPrivacyLocal(emptyDir)
+	if err != nil || len(secrets) != 0 {
+		t.Fatalf("missing local file want nil, nil, got %+v, %v", secrets, err)
+	}
+
+	badDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badDir, privacyLocalFile), []byte("{bad json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPrivacyLocal(badDir); err == nil {
+		t.Fatal("malformed .privacy-local.json should return error")
 	}
 }

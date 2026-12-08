@@ -84,7 +84,7 @@ func (a *App) AccountSave() (Submission, bool) {
 			account.Icon = defaultIcon(account.IsCash)
 		}
 	}
-	return a.sendAccountChange(&f.Change, rules.SavePaymentAccount{Account: account})
+	return a.sendChange(&f.Change, rules.SavePaymentAccount{Account: account})
 }
 
 func (a *App) lastSortOrder() int {
@@ -105,5 +105,5 @@ func (a *App) AccountArchive(archived bool) (Submission, bool) {
 		return Submission{}, false
 	}
 	p.Archived = archived
-	return a.sendAccountChange(&f.Change, rules.SavePaymentAccount{Account: p})
+	return a.sendChange(&f.Change, rules.SavePaymentAccount{Account: p})
 }

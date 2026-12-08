@@ -65,22 +65,6 @@ func Lowered[T any](base Baseline, current map[string][]T, fp func(T) string) Ba
 	return next
 }
 
-func BaselineFrom[T any](current map[string][]T, fp func(T) string) Baseline {
-	b := Baseline{}
-	for f, items := range current {
-		if len(items) == 0 {
-			continue
-		}
-		hashes := make([]string, 0, len(items))
-		for _, item := range items {
-			hashes = append(hashes, fp(item))
-		}
-		sort.Strings(hashes)
-		b[f] = hashes
-	}
-	return b
-}
-
 func FormatBaseline(base Baseline) string {
 	if len(base) == 0 {
 		return "{}\n"

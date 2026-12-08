@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,11 +17,10 @@ import (
 const commentBaselinePath = "cmd/check/comment-baseline.json"
 
 type commentItem struct {
-	Start   int
-	End     int
-	Line    int
-	EndLine int
-	Text    string
+	Start int
+	End   int
+	Line  int
+	Text  string
 }
 
 var commentDirectives = []*regexp.Regexp{
@@ -44,9 +42,17 @@ func isCommentDirective(text string) bool {
 	return false
 }
 
+type lineMarkerMode int
+
+const (
+	markerAnywhere lineMarkerMode = iota
+	markerLineStart
+	markerAfterSpace
+)
+
 type commentSyntax struct {
 	lineMarker   string
-	lineMarkerAt string
+	lineMarkerAt lineMarkerMode
 	blocks       [][2]string
 	quotes       string
 	rawQuotes    string
@@ -55,11 +61,11 @@ type commentSyntax struct {
 
 var (
 	cBlock        = [2]string{"/*", "*/"}
-	hashSyntax    = commentSyntax{lineMarker: "#", lineMarkerAt: "after-space", quotes: `"'`, escapes: true}
+	hashSyntax    = commentSyntax{lineMarker: "#", lineMarkerAt: markerAfterSpace, quotes: `"'`, escapes: true}
 	cLikeSyntax   = commentSyntax{lineMarker: "//", blocks: [][2]string{cBlock}, quotes: `"`, escapes: true}
 	goSyntax      = commentSyntax{lineMarker: "//", blocks: [][2]string{cBlock}, quotes: `"'`, rawQuotes: "`", escapes: true}
 	sqlSyntax     = commentSyntax{lineMarker: "--", blocks: [][2]string{cBlock}, quotes: `"'`, escapes: false}
-	lineStartHash = commentSyntax{lineMarker: "#", lineMarkerAt: "line-start", escapes: true}
+	lineStartHash = commentSyntax{lineMarker: "#", lineMarkerAt: markerLineStart, escapes: true}
 )
 
 var commentScanners = map[string]commentSyntax{
@@ -92,10 +98,10 @@ func startsLineComment(source string, i int, syn commentSyntax) bool {
 		return false
 	}
 	switch syn.lineMarkerAt {
-	case "line-start":
+	case markerLineStart:
 		ls := strings.LastIndex(source[:i], "\n") + 1
 		return strings.TrimSpace(source[ls:i]) == ""
-	case "after-space":
+	case markerAfterSpace:
 		if i == 0 {
 			return true
 		}
@@ -194,16 +200,11 @@ func commentsIn(path, source string) []commentItem {
 		if isCommentDirective(text) {
 			continue
 		}
-		endIdx := r[1] - 1
-		if endIdx < r[0] {
-			endIdx = r[0]
-		}
 		out = append(out, commentItem{
-			Start:   r[0],
-			End:     r[1],
-			Line:    lineOfOffset(starts, r[0]),
-			EndLine: lineOfOffset(starts, endIdx),
-			Text:    text,
+			Start: r[0],
+			End:   r[1],
+			Line:  lineOfOffset(starts, r[0]),
+			Text:  text,
 		})
 	}
 	return out
@@ -308,10 +309,7 @@ func runComments(root string, args []string) error {
 	if err != nil {
 		return err
 	}
-	read := func(rel string) (string, error) {
-		b, err := os.ReadFile(filepath.Join(root, rel))
-		return string(b), err
-	}
+	read := readRepoFile(root)
 	mode := ""
 	var paths []string
 	if len(args) > 0 {
@@ -354,37 +352,18 @@ func runComments(root string, args []string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(filepath.Join(root, commentBaselinePath))
-	if err != nil {
-		return err
-	}
-	var base checkutil.Baseline
-	if err := json.Unmarshal(raw, &base); err != nil {
-		return err
-	}
-	if mode == "--update" {
-		next := checkutil.Lowered(base, current, commentFingerprint)
-		fmt.Printf("baseline：%d → %d 則註解\n", checkutil.Total(base), checkutil.Total(next))
-		return os.WriteFile(filepath.Join(root, commentBaselinePath), []byte(checkutil.FormatBaseline(next)), 0o644)
-	}
-	added, removed := checkutil.Compare(base, current, commentFingerprint)
-	if len(added) > 0 {
-		var lines []string
-		for _, f := range sortedKeys(added) {
-			for _, c := range added[f] {
-				firstLine, _, _ := strings.Cut(c.Text, "\n")
-				lines = append(lines, fmt.Sprintf("%s:%d\t%s", f, c.Line, firstLine))
-			}
-		}
-		return fmt.Errorf("這些註解不在 %s 裡。程式碼不寫註解：改用清楚的識別字、型別或測試名稱表達意圖。\n%s", commentBaselinePath, strings.Join(lines, "\n"))
-	}
-	if len(removed) > 0 {
-		var lines []string
-		for _, f := range sortedKeys(removed) {
-			lines = append(lines, fmt.Sprintf("%s：少了 %d 則", f, removed[f]))
-		}
-		return fmt.Errorf("這些檔案的註解變少了。執行 `go run ./cmd/check comments --update`，從 %s 移除：\n%s", commentBaselinePath, strings.Join(lines, "\n"))
-	}
-	fmt.Printf("註解 %d 則，都在 baseline 裡。\n", checkutil.Total(base))
-	return nil
+	return runRatchet(root, current, ratchetConfig[commentItem]{
+		baselinePath: commentBaselinePath,
+		update:       mode == "--update",
+		fingerprint:  commentFingerprint,
+		formatItem: func(f string, c commentItem) string {
+			firstLine, _, _ := strings.Cut(c.Text, "\n")
+			return fmt.Sprintf("%s:%d\t%s", f, c.Line, firstLine)
+		},
+		unit:         "則",
+		updateUnit:   "則註解",
+		addedTitle:   fmt.Sprintf("這些註解不在 %s 裡。程式碼不寫註解：改用清楚的識別字、型別或測試名稱表達意圖。", commentBaselinePath),
+		removedTitle: fmt.Sprintf("這些檔案的註解變少了。執行 `go run ./cmd/check comments --update`，從 %s 移除：", commentBaselinePath),
+		okLabel:      "註解",
+	})
 }
