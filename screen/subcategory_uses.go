@@ -14,6 +14,5 @@ func (a *App) EntrySubcategoryUsesCached(u rules.Uses, ok bool) {
 	}
 }
 
-func (a *App) EntrySubcategoryUsesRead(_ rules.Uses, err error) {
-	a.reloginOrUpdate(err)
+func (a *App) EntrySubcategoryUsesRead(_ rules.Uses, _ error) {
 }

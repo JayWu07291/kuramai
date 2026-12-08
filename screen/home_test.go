@@ -5,11 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/auth"
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 func homeSettings() rules.Settings {
@@ -51,25 +48,27 @@ const (
 		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":384000,"is_estimate":true},{"payment_account_id":"esun","amount":-384000,"is_estimate":true}]}`
 	zeroCountTx = `{"id":"count","kind":"cash_count","date":"2026-11-11","item":"現金盤點",
 		"input":{"kind":"cash_count","paymentAccountId":"cash","actualAmount":900000},"postings":[]}`
+	exchangeTx = `{"id":"exchange","kind":"transfer","date":"2026-11-11","item":"換日圓",
+		"input":{"kind":"transfer","fromAccountId":"esun","toAccountId":"cash-jpy","amount":14500000,"toAmount":50000000},
+		"postings":[{"payment_account_id":"esun","amount":-14500000},{"payment_account_id":"cash-jpy","amount":14500000,"orig_currency":"JPY","orig_amount":50000000}]}`
 	exchangeBackTx = `{"id":"back","kind":"transfer","date":"2026-11-11","item":"換回台幣",
 		"input":{"kind":"transfer","fromAccountId":"cash-jpy","toAccountId":"esun","amount":10000000,"toAmount":2800000},
 		"postings":[{"payment_account_id":"esun","amount":2800000},{"payment_account_id":"cash-jpy","amount":-2900000},{"subcategory_id":"fx-gain-loss","amount":100000}]}`
+	openingTx = `{"id":"opening-balance-cash","kind":"opening_balance","date":"2026-11-01","item":"期初餘額",
+		"input":{"kind":"opening_balance","paymentAccountId":"cash","amount":1000000},"postings":[{"payment_account_id":"cash","amount":1000000}]}`
+	shortfallCountTx = `{"id":"count-short","kind":"cash_count","date":"2026-11-11","item":"現金盤點",
+		"input":{"kind":"cash_count","paymentAccountId":"cash","actualAmount":900000},
+		"postings":[{"subcategory_id":"unrecorded-cash","amount":100000},{"payment_account_id":"cash","amount":-100000}]}`
+	pendingTx = `{"id":"pending","kind":"expense","date":"2026-11-11","item":"拉麵","pending_fill":true,
+		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":0,"orig_currency":"JPY","orig_amount":1800000,"is_estimate":true},
+		{"payment_account_id":"esun","amount":0,"is_estimate":true}]}`
 )
 
-func exampleTransactions(t *testing.T, name string) []rules.StoredTransaction {
-	t.Helper()
-	var body struct {
-		Transactions []rules.StoredTransaction `json:"transactions"`
-	}
-	fakeworker.ReadExample(t, name, &body)
-	return body.Transactions
+func cell(subcategory string, amount int64) screen.SummaryCell {
+	return screen.SummaryCell{SubcategoryID: &subcategory, Amount: amount}
 }
 
-func cell(subcategory string, amount int64) syncer.SummaryCell {
-	return syncer.SummaryCell{SubcategoryID: &subcategory, Amount: amount}
-}
-
-func homeApp(t *testing.T, m syncer.Month) *screen.App {
+func homeApp(t *testing.T, m screen.Month) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{})
 	m.Settings = homeSettings()
@@ -88,7 +87,7 @@ func wantMoney(t *testing.T, what string, got screen.Money, want string) {
 }
 
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
-	a := homeApp(t, syncer.Month{Summary: []syncer.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
+	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
 	if got := screen.MonthLabel(a.Month); got != "2026 年 11 月" {
 		t.Errorf("月份 %q", got)
 	}
@@ -99,7 +98,7 @@ func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 }
 
 func TestHomeGroupsTransactionsByTransactionDate(t *testing.T) {
-	a := homeApp(t, syncer.Month{Transactions: transactions(t, lunchTx, estimateTx, salaryTx)})
+	a := homeApp(t, screen.Month{Transactions: transactions(t, lunchTx, estimateTx, salaryTx)})
 	days := a.Home.Content.Days
 	if len(days) != 2 || days[0].Label != "11/11 星期三" || days[1].Label != "11/5 星期四" {
 		t.Fatalf("日期 %+v", days)
@@ -110,13 +109,13 @@ func TestHomeGroupsTransactionsByTransactionDate(t *testing.T) {
 }
 
 func TestARowShowsMerchantAndItemOrOnlyItem(t *testing.T) {
-	a := homeApp(t, syncer.Month{Transactions: transactions(t, lunchTx, salaryTx)})
+	a := homeApp(t, screen.Month{Transactions: transactions(t, lunchTx, salaryTx)})
 	row(t, a, "鼎泰豐・小籠包")
 	row(t, a, "十一月薪資")
 }
 
 func TestACashCountWithNoDifferenceShowsDifferenceZero(t *testing.T) {
-	a := homeApp(t, syncer.Month{Transactions: transactions(t, zeroCountTx)})
+	a := homeApp(t, screen.Month{Transactions: transactions(t, zeroCountTx)})
 	wantMoney(t, "現金盤點", row(t, a, "現金盤點").Amount, "差額 0")
 	if r := row(t, a, "現金盤點"); r.Icon != "" || r.Transfer {
 		t.Errorf("差額 0 的現金盤點有圖示 %+v", r)
@@ -124,72 +123,42 @@ func TestACashCountWithNoDifferenceShowsDifferenceZero(t *testing.T) {
 }
 
 func TestATransferShowsBothAccounts(t *testing.T) {
-	a := homeApp(t, syncer.Month{Transactions: exampleTransactions(t, "fx-transactions-200.json")})
+	a := homeApp(t, screen.Month{Transactions: transactions(t, exchangeTx)})
 	if r := row(t, a, "換日圓"); r.Detail != "玉山 → 現金（JPY）" || !r.Transfer {
 		t.Errorf("兌換 %+v", r)
 	}
 }
 
 func TestAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
-	a := homeApp(t, syncer.Month{Transactions: transactions(t, exchangeBackTx)})
+	a := homeApp(t, screen.Month{Transactions: transactions(t, exchangeBackTx)})
 	wantRow(t, a, "換回台幣", "¥10,000", "TWD 2,800")
 	wantRow(t, a, "匯兌損益", "$-100", "")
 }
 
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
-	a := homeApp(t, syncer.Month{})
+	a := homeApp(t, screen.Month{})
 	if len(a.Home.Content.Days) != 0 {
 		t.Errorf("沒有交易的月份有 %+v", a.Home.Content.Days)
 	}
 }
 
 func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
-	a := homeApp(t, syncer.Month{Transactions: exampleTransactions(t, "account-transactions-200.json")})
+	a := homeApp(t, screen.Month{Transactions: transactions(t, openingTx, shortfallCountTx)})
 	if hasRow(a, "期初餘額") {
 		t.Errorf("列表有期初餘額：%+v", allRows(a))
 	}
 	wantMoney(t, "現金盤點", row(t, a, "現金盤點").Amount, "$-100")
 }
 
-func TestSwitchingMonthsShowsThatMonthFromTheCache(t *testing.T) {
-	srv := fakeworker.New(t)
-	s := newSync(t, srv.URL)
-	for _, month := range []string{"2026-10", "2026-11"} {
-		if _, err := s.ReadMonth(t.Context(), month); err != nil {
-			t.Fatal(err)
-		}
-	}
-	srv.Close()
-
-	a := newApp(screen.Preferences{})
-	shows := func(label string, lunch bool) {
-		t.Helper()
-		showCached(a, s)
-		if got := screen.MonthLabel(a.Month); got != label {
-			t.Errorf("月份 %q，要 %q", got, label)
-		}
-		if a.Home.Loaded != lunch || hasRow(a, "午餐") != lunch {
-			t.Errorf("%s：讀到 %v，有午餐 %v", label, a.Home.Loaded, hasRow(a, "午餐"))
-		}
-	}
-	shows("2026 年 11 月", true)
-	a.ShowMonth(screen.ShiftMonth(a.Month, -1))
-	shows("2026 年 10 月", true)
-	a.ShowMonth(screen.ShiftMonth(a.Month, -1))
-	shows("2026 年 9 月", false)
-	a.ShowMonth(screen.ShiftMonth(a.Month, 1))
-	shows("2026 年 10 月", true)
-}
-
 func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	dir := t.TempDir()
-	a := homeApp(t, syncer.Month{Summary: []syncer.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
+	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
 	a.ToggleBalance(saveTo(dir))
 	if !a.Preferences.HideBalance {
 		t.Error("隱藏後還顯示結餘")
 	}
 
-	reopened := screen.New(true, true, today, screen.LoadPreferences(dir))
+	reopened := screen.New(true, today, screen.LoadPreferences(dir))
 	if !reopened.Preferences.HideBalance {
 		t.Error("重開後顯示結餘")
 	}
@@ -199,51 +168,12 @@ func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	}
 }
 
-func TestAFailedReadKeepsTheCachedMonth(t *testing.T) {
-	srv := fakeworker.New(t)
-	s := newSync(t, srv.URL)
-	if _, err := s.ReadMonth(t.Context(), "2026-11"); err != nil {
-		t.Fatal(err)
-	}
-	srv.Close()
-
-	a := newApp(screen.Preferences{})
-	showCached(a, s)
-	_, err := s.ReadMonth(t.Context(), "2026-11")
-	a.HomeRead("2026-11", syncer.Month{}, err)
-	if !a.Home.Loaded || !hasRow(a, "午餐") || a.Home.Error != "連不上伺服器" {
-		t.Errorf("讀到 %v、有午餐 %v、錯誤 %q", a.Home.Loaded, hasRow(a, "午餐"), a.Home.Error)
-	}
-}
-
 func TestAMonthReadThatEndsAfterSwitchingIsNotShown(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.ShowMonth(screen.ShiftMonth(a.Month, -1))
-	a.HomeRead("2026-11", syncer.Month{Settings: homeSettings(), Transactions: transactions(t, lunchTx)}, nil)
+	a.HomeRead("2026-11", screen.Month{Settings: homeSettings(), Transactions: transactions(t, lunchTx)}, nil)
 	if hasRow(a, "鼎泰豐・小籠包") {
 		t.Error("10 月的畫面顯示 11 月的交易")
-	}
-}
-
-func TestClearingTheCacheInSettingsLeavesNoCache(t *testing.T) {
-	s := newSync(t, fakeworker.New(t).URL)
-	if _, err := s.ReadMonth(t.Context(), "2026-11"); err != nil {
-		t.Fatal(err)
-	}
-	a := newApp(screen.Preferences{})
-	showCached(a, s)
-	a.Open(screen.TabSettings)
-	a.CacheCleared(s.ClearCache())
-	if a.CacheMessage != "已清除快取" {
-		t.Errorf("訊息 %q，錯誤 %q", a.CacheMessage, a.CacheError)
-	}
-	if _, ok := s.CachedMonth("2026-11"); ok {
-		t.Error("還有快取")
-	}
-	a.Open(screen.TabHome)
-	showCached(a, s)
-	if hasRow(a, "午餐") {
-		t.Error("首頁還顯示清除前的交易")
 	}
 }
 
@@ -272,19 +202,11 @@ func TestReopeningKeepsAnEarlierMonthTheUserChose(t *testing.T) {
 	}
 }
 
-func TestARejectedMonthReadShowsLoginRequired(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	a.HomeRead("2026-11", syncer.Month{}, auth.ErrLoginRequired)
-	if a.Phase != screen.PhaseRelogin {
-		t.Errorf("階段 %v，要重新登入", a.Phase)
-	}
-}
-
 func TestAMonthWithAnUnknownSubcategoryIsNotShownAsWrongTotals(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.HomeCached(syncer.Month{Settings: homeSettings(), Summary: []syncer.SummaryCell{cell("new", 180_000)}}, true)
+	a.HomeCached(screen.Month{Settings: homeSettings(), Summary: []screen.SummaryCell{cell("new", 180_000)}}, true)
 	if a.Home.Loaded {
-		t.Error("分類的快取比月彙總舊時，顯示了少算的金額")
+		t.Error("分類缺少子類別時，顯示了少算的金額")
 	}
 }
 
@@ -292,7 +214,7 @@ const refundTx = `{"id":"refund","kind":"expense","date":"2026-11-11","item":"�
 	"input":{"kind":"expense","amount":-50000},"postings":[{"subcategory_id":"lunch","amount":-50000},{"payment_account_id":"cash","amount":50000}]}`
 
 func TestTheDayTotalIncludesARefund(t *testing.T) {
-	a := homeApp(t, syncer.Month{Transactions: transactions(t, lunchTx, refundTx)})
+	a := homeApp(t, screen.Month{Transactions: transactions(t, lunchTx, refundTx)})
 	if day := a.Home.Content.Days[0]; day.Total == nil || day.Total.Text != "$-130" {
 		t.Errorf("11/11 的合計 %v，要 $-130", day.Total)
 	}
@@ -322,27 +244,21 @@ const (
 
 func TestEachHomeRowShowsTheInputAmountTimesItsMultiplier(t *testing.T) {
 	cases := map[string]struct {
-		tx, example, title, amount, home string
+		tx, title, amount, home string
 	}{
 		"支出":   {tx: lunchTx, title: "鼎泰豐・小籠包", amount: "$-180"},
 		"收入":   {tx: salaryTx, title: "十一月薪資", amount: "$48,000"},
-		"轉帳":   {example: "fx-transactions-200.json", title: "換日圓", amount: "¥50,000", home: "TWD 14,500"},
+		"轉帳":   {tx: exchangeTx, title: "換日圓", amount: "¥50,000", home: "TWD 14,500"},
 		"退款":   {tx: refundTx, title: "小籠包退款", amount: "$50"},
 		"外幣支出": {tx: foreignExpenseTx, title: "拉麵", amount: "¥-49,000", home: "TWD -10,000"},
 		"兌換":   {tx: exchangeBackTx, title: "換回台幣", amount: "¥10,000", home: "TWD 2,800"},
 		"估算":   {tx: foreignEstimateTx, title: "壽司", amount: "¥-49,000", home: "TWD -10,000 估算"},
-		"待補算":  {example: "estimate-transactions-200.json", title: "拉麵", amount: "¥-1,800", home: "TWD —"},
+		"待補算":  {tx: pendingTx, title: "拉麵", amount: "¥-1,800", home: "TWD —"},
 		"有小數":  {tx: decimalTx, title: "咖啡", amount: "$-3.25", home: "TWD -95.25 估算"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			var txs []rules.StoredTransaction
-			if c.example != "" {
-				txs = exampleTransactions(t, c.example)
-			} else {
-				txs = transactions(t, c.tx)
-			}
-			wantRow(t, homeApp(t, syncer.Month{Transactions: txs}), c.title, c.amount, c.home)
+			wantRow(t, homeApp(t, screen.Month{Transactions: transactions(t, c.tx)}), c.title, c.amount, c.home)
 		})
 	}
 }
@@ -359,7 +275,7 @@ func TestTheDayTotalIsColouredBySign(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			a := homeApp(t, syncer.Month{Transactions: transactions(t, c.txs...)})
+			a := homeApp(t, screen.Month{Transactions: transactions(t, c.txs...)})
 			if d := a.Home.Content.Days[0]; d.Total == nil || d.Total.Text != c.text || d.Total.Tone != c.tone {
 				t.Errorf("單日總數 %+v，要 %q、%v", d.Total, c.text, c.tone)
 			}
@@ -368,7 +284,7 @@ func TestTheDayTotalIsColouredBySign(t *testing.T) {
 }
 
 func TestARowShowsItsSubcategoryIconAndColour(t *testing.T) {
-	m := syncer.Month{Settings: homeSettings(), Transactions: transactions(t, lunchTx, exchangeBackTx)}
+	m := screen.Month{Settings: homeSettings(), Transactions: transactions(t, lunchTx, exchangeBackTx)}
 	m.Settings.Subcategories[0].Icon, m.Settings.Subcategories[0].Color = "soup", "#e11d48"
 	m.Settings.Subcategories[3].Icon, m.Settings.Subcategories[3].Color = "repeat", "#64748b"
 	a := newApp(screen.Preferences{})
@@ -391,7 +307,7 @@ const movedJPYTx = `{"id":"moved","kind":"transfer","date":"2026-11-11","item":"
 
 func TestATransferBetweenForeignAccountsShowsTheAmountMoved(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	m := syncer.Month{Settings: homeSettings(), Transactions: transactions(t, movedJPYTx)}
+	m := screen.Month{Settings: homeSettings(), Transactions: transactions(t, movedJPYTx)}
 	m.Settings.PaymentAccounts = append(m.Settings.PaymentAccounts, rules.PaymentAccount{ID: "bank-jpy", Name: "銀行（JPY）", Currency: "JPY"})
 	a.HomeRead("2026-11", m, nil)
 	wantRow(t, a, "存日圓", "¥20,000", "TWD 5,800")

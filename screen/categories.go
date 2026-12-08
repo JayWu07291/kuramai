@@ -96,7 +96,7 @@ func categoryList(s rules.Settings, kind rules.Kind) CategoryList {
 	return out
 }
 
-func (a *App) CanChangeCategories() bool { return a.online }
+func (a *App) CanChangeCategories() bool { return true }
 
 func (a *App) OpenCategories() {
 	a.CategoriesOpen, a.CategoriesKind = true, rules.KindExpense
@@ -121,10 +121,6 @@ func (a *App) CategoriesCached(s rules.Settings, ok bool) {
 func (a *App) CategoriesLoading() { a.Categories.load() }
 
 func (a *App) CategoriesRead(s rules.Settings, err error) {
-	a.reloginOrUpdate(err)
-	if a.Phase != PhaseReady {
-		return
-	}
 	if err == nil {
 		a.settingsRead(s)
 	}

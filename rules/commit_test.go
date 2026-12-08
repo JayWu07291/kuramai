@@ -43,14 +43,6 @@ func TestNewTWDExpensePostingsSumToZero(t *testing.T) {
 	}
 }
 
-func TestAssembledCommitMatchesCommitRequestExample(t *testing.T) {
-	commit, _ := sendLunch(t)
-	want := readExample(t, "commit-request.json")
-	delete(want, "commitId")
-	delete(want, "ledgerVersion")
-	assertShape(t, asJSON(t, commit), want)
-}
-
 func TestNewExpenseIsInTargetsWithNullVersion(t *testing.T) {
 	commit, _ := sendLunch(t)
 	if len(commit.Targets) != 1 {

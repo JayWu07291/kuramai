@@ -58,7 +58,6 @@ func (a *app) categoriesView() {
 			a.rev.Get()
 			p := a.state.Categories
 			readError(p.Error, p.Loaded)
-			offlineNote(a.state.CanChangeCategories(), "離線中：修改分類、標籤和店家需要連線")
 		})
 		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 			ui.Dynamic(func() {

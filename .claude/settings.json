@@ -2,16 +2,16 @@
   "disableClaudeAiConnectors": true,
   "autoMemoryEnabled": false,
   "permissions": {
-    "allow": ["Bash(gh pr merge --auto --merge)", "Bash(pnpm api:db:reset:test)", "Bash(pnpm api:db:reset:local)"]
+    "allow": ["Bash(gh pr merge --auto --merge)"]
   },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|mcp__cloudflare__execute",
+        "matcher": "Bash|PowerShell|mcp__cloudflare__.*",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/cloudflare-guard/claude.ts\"",
+            "command": "go run -C \"$CLAUDE_PROJECT_DIR\" ./cmd/cloudflare-guard claude",
             "timeout": 10
           }
         ]
@@ -22,7 +22,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/reply-language/claude.ts\"",
+            "command": "go run -C \"$CLAUDE_PROJECT_DIR\" ./cmd/reply-language",
             "timeout": 10
           }
         ]

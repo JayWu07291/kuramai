@@ -1,17 +1,14 @@
 package main
 
 import (
-	"context"
-	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,20 +16,19 @@ const today = "2026-11-12"
 
 func noon() time.Time { return time.Date(2026, 11, 12, 4, 0, 0, 0, time.UTC) }
 
-const offline = "http://127.0.0.1:1"
-
-func newApp(t *testing.T, worker, cacheDir, dataDir string) *app {
+func newApp(t *testing.T, dataDir string) *app {
 	t.Helper()
 	return &app{
-		state:   screen.New(true, true, today, screen.LoadPreferences(dataDir)),
-		sync:    syncer.New(syncer.Config{BaseURL: worker, HTTP: http.DefaultClient, CacheDir: cacheDir, Now: noon, Sleep: func(context.Context, time.Duration) error { return nil }, Actor: "iphone"}),
+		state:   screen.New(true, today, screen.LoadPreferences(dataDir)),
+		rates:   rates.New(rates.Config{Now: noon}),
+		now:     noon,
 		dataDir: dataDir,
 	}
 }
 
 func offlineApp(t *testing.T) *app {
 	t.Helper()
-	return newApp(t, offline, t.TempDir(), t.TempDir())
+	return newApp(t, t.TempDir())
 }
 
 type appTester struct {
@@ -140,26 +136,6 @@ func entryApp(t *testing.T) (*app, *appTester) {
 	tt := tester(a)
 	click(t, tt, "記一筆")
 	a.state.EntrySettingsRead(entrySettings(), nil)
-	tt.Frame()
-	return a, tt
-}
-
-func failedApp(t *testing.T, change func(o *screen.Outgoing)) (*app, *appTester) {
-	t.Helper()
-	a, tt := entryApp(t)
-	a.state.HomeRead("2026-11", syncer.Month{Settings: entrySettings()}, nil)
-	a.state.Entry.Press("8")
-	a.state.Entry.Press("0")
-	a.state.Entry.ChooseSubcategory("dinner")
-	a.state.Entry.ChooseAccount("esun")
-	sub, ok := a.state.EntrySave(noon(), a.savePreferences)
-	if !ok {
-		t.Fatalf("不能儲存：%s", a.state.Entry.Error)
-	}
-	a.state.EntrySent(sub.ID, 0, errors.New("連不上"))
-	if change != nil {
-		change(a.state.Failed()[0])
-	}
 	tt.Frame()
 	return a, tt
 }

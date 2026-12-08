@@ -145,7 +145,7 @@ components:
 
 How the Kuramai iPhone app looks: tokens, rules and the reasons behind them. Behaviour lives in `GLOSSARY.md` and the specs; an ADR or `GLOSSARY.md` wins over this file.
 
-The prototype from #363 (one runnable `index.html`) shows every component and screen: open it in a browser and use the phone. All five areas read and write one ledger, so a change in one area shows in the others. A rule here wins over the prototype where they differ. Each component below names its `<template id>` in the prototype.
+The prototype from #363 (one runnable `index.html`) shows every component and screen: open it in a browser and use the phone. All five areas read and write one ledger, so a change in one area shows in the others. For sync & backup, pairing, version divergence, snapshot history and the offline banner, #409 (`prototype/409-screen-updates`) overrides #363. A rule here wins over the prototypes where they differ. Each component below names its `<template id>` in the prototype.
 
 ## Overview
 
@@ -182,7 +182,7 @@ The tokens are the default themes: 藍調 for 淺色 (`colors.light`), 蔚藍漂
 - Typing: the keyboard takes the bottom and the content above it shrinks. A panel pinned to the bottom collapses to the row being typed into, with 完成 at its right; the rest dims. A dialog with an input centres in the space above the keyboard.
 - A row that scrolls sideways scrolls alone.
 - A form page puts each label above its field, pins the primary button 34 above the bottom edge, and slides the calculator up over the button while an amount is typed.
-- Offline, a control that writes to the server draws at 40% opacity and does nothing, and one centred `secondary` `text-muted` line under the top bar, with a cloud icon, says what is unavailable: 沒有網路・類別暫時不能修改. Where nothing is unavailable it reads 沒有網路. What can queue on the iPhone stays enabled.
+- Offline never disables any control. Only when paired with cloud sync and offline, one centred `secondary` `text-muted` line under the top bar, with a cloud icon, reads 沒有網路 (with the pending upload count when unsynced changes exist). Unpaired standalone shows no offline banner.
 
 ## Elevation & Depth
 
@@ -232,15 +232,15 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Tab switch | a tab in the capsule | content x; the selected background | ±402 from the new tab's side | 0 | ease-in-out 420 ms; the capsule stays |
 | Bottom Sheet opens / closes | tags, a count, a sale, an opening balance, a custom period | panel y; backdrop | panel height; 0 | 0; 0.4 | ease-out 400 ms / ease-in 300 ms; dragged down past 80 closes it |
 | Calculator opens / closes | an amount / OK on the last amount | panel y; the box's ring | panel height | 0; 2-wide `accent` | ease-out 400 ms / ease-in 250 ms |
-| Dialog appears / closes | delete, 放棄, archive, stop, logout, a date, a currency | position and scale; backdrop | the control, 0.16; 0 | centre, 1; 0.4 | continuity 400 ms / 300 ms back into the control |
+| Dialog appears / closes | delete, archive, stop, unpair, restore, a date, a currency | position and scale; backdrop | the control, 0.16; 0 | centre, 1; 0.4 | continuity 400 ms / 300 ms back into the control |
 | Menu opens / closes | its row or button | position and scale; options | the trigger, 0.2 | its place | continuity 400 ms, options from 160 ms 25 ms apart / 250 ms |
 | Indicator moves | a segment, a tab, a month, a day | the selected background or circle | old choice | new choice | ease-in-out 420 ms, stretching to 1.22 × 0.85 on the way |
 | Selection | a chip, a weekday, a date, a grid icon | fill or colour | `surface`; `text` | `accent` | ease-out-strong 150 ms |
-| Row leaves | a delete, a send, 放棄, an archive | opacity; then height | 1; its height | 0; 0 | ease-in 150 ms; height ease-in-out 250 ms, 100 ms later |
-| Toast | a save, a queue, a delete, a sign-in | y; opacity; blur | -12; 0; 8 | 0; 1; 0 | ease-out 200 ms; leaves after 1.4 s, ease-in 150 ms |
+| Row leaves | a delete, an archive | opacity; then height | 1; its height | 0; 0 | ease-in 150 ms; height ease-in-out 250 ms, 100 ms later |
+| Toast | a save, a delete, a pair, a sync | y; opacity; blur | -12; 0; 8 | 0; 1; 0 | ease-out 200 ms; leaves after 1.4 s, ease-in 150 ms |
 | Input refused | a taken name, an amount past its limit, a date past a rule | field x; ring; message | 0 | -8, 6, -3, 0; 2-wide `danger` | ease-out 300 ms; haptic error |
 | Empty state appears / leaves | nothing to show / content arrives | opacity; y | 0; 6 | 1; 0 | ease-out 300 ms / ease-in 180 ms |
-| Loading | first read, nothing cached | placeholder opacity | 0.45 | 1 and back | ease-in-out 1.2 s, repeating |
+| Loading | fetching remote R2 snapshot list | placeholder opacity | 0.45 | 1 and back | ease-in-out 1.2 s, repeating |
 | Capsules shrink / restore | scroll down past 24 / up | width, height, fill | 370 × 62 | one 60 round + | ease-in-out 350 ms |
 | Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll |
 | Colours change | appearance or theme | every colour | old | new | ease-in-out 250 ms, all at once |
@@ -252,10 +252,10 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 - A number next to Chinese takes a space on each side: 比 10 月, 3 筆.
 - Amounts are the currency symbol, then the signed number: `$-14,500`, `¥1,100`. TWD is `$`; a shared symbol takes a prefix: `US$`, `HK$`, `CN¥`. A converted amount is a `secondary` line under it: `≈ NT$1,450・估算`.
 - Dates: `2026 年 11 月`; under a year-month header `11/27 星期五`; alone `2026/11/27 星期五`, today `今日 2026/11/29 星期日`; a range `2026/11/01 – 2026/11/27`.
-- A button is a verb. A delete, archive, logout or stop is a secondary button with `danger` text.
-- A dialog asks one `headline` question with two buttons, the safe one first: 刪除這筆交易？ Logging out asks 登出並清除這台 iPhone 上的帳本？, or with a queue 登出會丟棄 N 筆排隊中的交易.
-- A failed send offers 重試, 修改 and 放棄.
-- An empty state names the state in its title (這個月還沒有交易, 讀不到這個月的帳), then one sentence: what happened, a reassurance (排隊的交易都還在) or the direct fix. It speaks plainly about what failed, what is safe and what to do next.
+- A button is a verb. A delete, archive, unpair or stop is a secondary button with `danger` text.
+- A dialog asks one `headline` question with two buttons, the safe one first: 刪除這筆交易？ Unpairing asks 解除雲端同步配對？ and explains it clears only the credentials in Keychain while keeping the local ledger intact.
+- An R2 `403` banner offers 重新配對; version divergence opens a two-choice decision page (改用雲端版本 or 以本機版本強制上傳).
+- An empty state names the state in its title (這個月還沒有交易, 尚未配對雲端同步), then one sentence: what happened, a reassurance (本機帳本不受影響) or the direct fix. It speaks plainly about what failed, what is safe and what to do next.
 - The only explanatory text is an empty state's sentence and one `secondary` `text-muted` line under a field that can't change later (建立後不能改).
 
 ## Components
@@ -278,7 +278,7 @@ The look of each component is in its template in the prototype; this list adds t
 - **Chart**: the ring has a 24 band with segments 3 apart, its centre holding the period's total and comparison. Switching ring and bars keeps the chart's height and the switch in place. Picking a segment dims the others to 0.35.
 - **Dialog**, **Bottom Sheet**, **Menu**: a dialog for a question or one value; a sheet for a short list to pick several from, with a 36×5 grabber; a menu for a few options next to their trigger.
 - **Empty state** (`KEmpty`): picture, title, description, button, leaving out what it does not need. Sizes: page, row, menu, picked by the space. The picture is a two-tone icon in `quiet` (the body at 38%) or a wireframe of the screen. 重試 carries a reload icon that turns while it retries, with the empty state staying.
-- **Loading**: placeholders in the shape of the content; a failed load puts its empty state in their place at the same size.
+- **Loading**: placeholders in the shape of the content when fetching the remote R2 snapshot list; a failed load puts its empty state in their place at the same size.
 - **Toast**: a capsule near the top with an `accent` check and one short line.
 - **Tab capsule**: floats `float-offset` above the bottom edge with 首頁, 統計, 記一筆, 帳戶, 設定. Scrolling down shrinks it to one 60 round `accent` +; scrolling up restores it. A new page covers it.
 - **Floating actions**: a page's actions (at most 2), each its own capsule `float-offset` above the bottom edge, 12 apart; they shrink to icons on scroll.

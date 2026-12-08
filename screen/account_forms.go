@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type AccountForm struct {
@@ -71,21 +70,21 @@ func (a *App) OpenAccountForm(id string) {
 	a.AccountForm = f
 }
 
-func (a *App) AccountSave() (syncer.Submission, bool) {
+func (a *App) AccountSave() (Submission, bool) {
 	f := a.AccountForm
 	if f == nil {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	account := rules.PaymentAccount{
 		ID: f.id, Name: f.Name, Currency: f.Currency, IsCash: f.IsCash, Icon: f.Icon, SortOrder: f.sortOrder, Archived: f.Archived,
 	}
 	if !f.Editing() {
-		account.ID, account.SortOrder = syncer.NewID(), a.lastSortOrder()+1
+		account.ID, account.SortOrder = NewID(), a.lastSortOrder()+1
 		if account.Icon == "" {
 			account.Icon = defaultIcon(account.IsCash)
 		}
 	}
-	return a.sendAccountChange(&f.Change, rules.SavePaymentAccount{Account: account})
+	return a.sendChange(&f.Change, rules.SavePaymentAccount{Account: account})
 }
 
 func (a *App) lastSortOrder() int {
@@ -96,15 +95,15 @@ func (a *App) lastSortOrder() int {
 	return last
 }
 
-func (a *App) AccountArchive(archived bool) (syncer.Submission, bool) {
+func (a *App) AccountArchive(archived bool) (Submission, bool) {
 	f := a.AccountForm
 	if f == nil || !f.Editing() {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	p, ok := a.paymentAccount(f.id)
 	if !ok {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	p.Archived = archived
-	return a.sendAccountChange(&f.Change, rules.SavePaymentAccount{Account: p})
+	return a.sendChange(&f.Change, rules.SavePaymentAccount{Account: p})
 }

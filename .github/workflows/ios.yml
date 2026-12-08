@@ -27,7 +27,7 @@ jobs:
         working-directory: app/ios
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -44,17 +44,11 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
-          PUBLISH: ${{ github.event_name == 'push' || inputs.publish == true }}
-          PROD_WORKER_URL: ${{ github.event_name == 'push' && secrets.PROD_WORKER_URL || '' }}
-          TEST_WORKER_URL: ${{ (github.event_name != 'push' && inputs.publish == true) && secrets.TEST_WORKER_URL || '' }}
         run: |
           if [ "$REF_TYPE" = tag ]; then
             version=${REF_NAME#ios-v}
             if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "tag 必須是 ios-v<主>.<次>.<修訂>，收到 $REF_NAME"; exit 1
-            fi
-            if [ -z "$PROD_WORKER_URL" ]; then
-              echo "缺少 secret PROD_WORKER_URL"; exit 1
             fi
             {
               echo "CHANNEL=prod"
@@ -64,7 +58,6 @@ jobs:
               echo "APP_DISPLAY_NAME=Kuramai"
               echo "APP_SCHEME=kuramai"
               echo "APP_ICON=icons/prod.png"
-              echo "WORKER_URL=$PROD_WORKER_URL"
               echo "R2_PREFIX=ios/prod"
               echo "APP_DESCRIPTION=記帳 APP。"
             } >> "$GITHUB_ENV"
@@ -72,14 +65,6 @@ jobs:
             base=$(jq -r .version mygo.json)
             if ! [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "mygo.json 的 version 必須是 <主>.<次>.<修訂>，收到 $base"; exit 1
-            fi
-            if [ "$PUBLISH" = true ]; then
-              if [ -z "$TEST_WORKER_URL" ]; then
-                echo "缺少 secret TEST_WORKER_URL"; exit 1
-              fi
-              worker_url="$TEST_WORKER_URL"
-            else
-              worker_url="http://localhost:8787"
             fi
             version="${base%.*}.${RUN_NUMBER}"
             {
@@ -90,9 +75,8 @@ jobs:
               echo "APP_DISPLAY_NAME=Kuramai 測試"
               echo "APP_SCHEME=kuramai-test"
               echo "APP_ICON=icons/test.png"
-              echo "WORKER_URL=$worker_url"
               echo "R2_PREFIX=ios/test"
-              echo "APP_DESCRIPTION=記帳 APP 的測試版，連測試環境。分支：${REF_NAME}。"
+              echo "APP_DESCRIPTION=記帳 APP 的測試版。分支：${REF_NAME}。"
             } >> "$GITHUB_ENV"
           fi
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
@@ -109,7 +93,7 @@ jobs:
           mv mygo.json.new mygo.json
           printf '"CFBundleDisplayName" = "%s";\n"CFBundleName" = "%s";\n' "$APP_DISPLAY_NAME" "$APP_DISPLAY_NAME" \
             > resources/zh-Hant.lproj/InfoPlist.strings
-          echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.workerURL=$WORKER_URL -X main.urlScheme=$APP_SCHEME" >> "$GITHUB_ENV"
+          echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.channel=$CHANNEL" >> "$GITHUB_ENV"
           cat mygo.json resources/zh-Hant.lproj/InfoPlist.strings
 
       - name: 套用本機 patch
@@ -171,12 +155,24 @@ jobs:
           check CFBundleShortVersionString "$APP_VERSION"
           check CFBundleVersion "$BUILD_NUMBER"
           check CFBundleURLTypes.0.CFBundleURLSchemes.0 "$APP_SCHEME"
+          cam=$(plutil -extract NSCameraUsageDescription raw -o - "$plist" 2>/dev/null) || cam=""
+          if [ -z "$cam" ]; then echo "缺少 NSCameraUsageDescription"; exit 1; fi
           strings="$app/zh-Hant.lproj/InfoPlist.strings"
           display=$(plutil -extract CFBundleDisplayName raw -o - "$strings" 2>/dev/null) || display="（沒有這個鍵）"
           if [ "$display" != "$APP_DISPLAY_NAME" ]; then echo "主畫面的名稱是 ${display}，預期是 $APP_DISPLAY_NAME"; exit 1; fi
+          if [ -d swift ]; then
+            if ! ls "$app"/Frameworks/*.framework >/dev/null 2>&1; then
+              echo "缺少 Swift 原生模組的 framework（.app/Frameworks/）"
+              exit 1
+            fi
+          fi
+          if grep -rlaE '[0-9a-fA-F]{32}\.r2\.cloudflarestorage\.com|kuramai-(pair|key):v1:[A-Za-z0-9_-]{16,}' "$app"; then
+            echo ".app 裡出現了不應該打進去的 R2 端點或配對/金鑰字串"
+            exit 1
+          fi
           echo "IPA=$ipa" >> "$GITHUB_ENV"
 
-      - name: 上傳試編 .ipa（Artifact，不含真實 URL）
+      - name: 上傳試編 .ipa（Artifact）
         if: github.event_name == 'workflow_dispatch' && inputs.publish != true
         uses: actions/upload-artifact@v4
         with:

@@ -7,7 +7,7 @@ import (
 )
 
 func TestAboutShowsVersionAndBuildNumber(t *testing.T) {
-	a := about{version: "0.1.0", build: "12", worker: "https://kuramai.example.com"}
+	a := about{version: "0.1.0", build: "12", channel: "test"}
 	tt := ui.NewTester(a.view, 402, 874)
 	if !tt.HasText("版本 0.1.0（build 12）") {
 		t.Errorf("texts %q", tt.Texts())

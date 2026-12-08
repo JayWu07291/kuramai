@@ -1,2 +1,0 @@
-ALTER TABLE transactions ADD COLUMN input TEXT;
-ALTER TABLE transactions ADD COLUMN pending_fill INTEGER NOT NULL DEFAULT 0;

@@ -2,12 +2,10 @@ package screen_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 func fxSettings() rules.Settings {
@@ -135,10 +133,9 @@ func TestAnExchangeShowsTheRateOfItsTwoAmounts(t *testing.T) {
 
 func exchangeBack(t *testing.T) *screen.App {
 	t.Helper()
-	a, _ := editing(t, stored(t, "tx", 1, rules.Transfer{
+	return editing(t, stored(t, "tx", 1, rules.Transfer{
 		Date: "2026-11-11", FromAccountID: "cash-jpy", ToAccountID: "esun", Amount: 10_000_000, ToAmount: 3_000_000,
 	}, "JPY"))
-	return a
 }
 
 func TestEditingAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
@@ -167,10 +164,6 @@ func TestAChangedExchangeBackShowsNoGainOrLoss(t *testing.T) {
 	}
 }
 
-func pooled(a *screen.App, pool rules.FxPool) {
-	a.AccountsRead(syncer.Accounts{LedgerVersion: 9, FxPools: map[string]rules.FxPool{"JPY": pool}}, nil)
-}
-
 func yenPayment(t *testing.T, yen ...screen.CalcKey) *screen.App {
 	t.Helper()
 	a := fxEntry(t)
@@ -179,25 +172,16 @@ func yenPayment(t *testing.T, yen ...screen.CalcKey) *screen.App {
 	return a
 }
 
-func TestAPaymentTheFxCostCoversShowsItsFxCost(t *testing.T) {
+func TestAForeignAccountPaymentUsesMarketRate(t *testing.T) {
 	a := yenPayment(t, "1", "0", "0", "0")
-	pooled(a, rules.FxPool{Balance: 50_000_000, Cost: 14_500_000})
-	if got := a.Entry.Converted(); got != "≈ NT$290・換匯成本" {
-		t.Errorf("換算 %q", got)
-	}
-}
-
-func TestAPaymentPartlyUncoveredIsAnEstimate(t *testing.T) {
-	a := yenPayment(t, "1", "0", "0", "0")
-	pooled(a, rules.FxPool{Balance: 500_000, Cost: 145_000})
 	if currency, date, ok := a.Entry.RateWanted(); !ok || currency != "JPY" || date != today {
 		t.Fatalf("要的匯率 %s %s %v", currency, date, ok)
 	}
-	if got := a.Entry.Converted(); got != "≈ NT$…・估算" {
+	if got := a.Entry.Converted(); got != "≈ NT$…・市場匯率" {
 		t.Errorf("匯率還沒取得時，換算 %q", got)
 	}
 	a.EntryRateRead("JPY", today, 0.2134, nil)
-	if got := a.Entry.Converted(); got != "≈ NT$251.7・估算" {
+	if got := a.Entry.Converted(); got != "≈ NT$213.4・市場匯率" {
 		t.Errorf("換算 %q", got)
 	}
 	if _, _, ok := a.Entry.RateWanted(); ok {
@@ -234,7 +218,6 @@ func TestForeignIncomeIsAnEstimateOnlyInAHomeAccount(t *testing.T) {
 
 func TestOfflineTheTWDAmountIsCalculatedLater(t *testing.T) {
 	a := yenPayment(t, "1", "0", "0", "0")
-	pooled(a, rules.FxPool{Balance: 50_000_000, Cost: 14_500_000})
 	a.CameOnline(false)
 	if got := a.Entry.Converted(); got != "上線後計算" {
 		t.Errorf("離線時換算 %q", got)
@@ -250,34 +233,6 @@ func TestAHomeCurrencyEntryShowsNoConversion(t *testing.T) {
 	press(a.Entry, "9", "0")
 	if got := a.Entry.Converted(); got != "" {
 		t.Errorf("換算 %q", got)
-	}
-}
-
-func requiredRateError(t *testing.T) error {
-	t.Helper()
-	tx := stored(t, "ramen", 1, expense(func(e *rules.Expense) {
-		e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 1_800_000, "JPY"
-	}))
-	tx.PendingFill = true
-	l, err := rules.NewLedger(9, openedSettings()).WithTransactions(9, []rules.StoredTransaction{tx})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = l.Assemble(rules.AssembleInput{
-		Changes: []rules.Change{rules.FillEstimate{TxID: "ramen"}}, Now: noon(),
-		Rates: rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: "2026-11-11"}}},
-	})
-	if err == nil {
-		t.Fatal("取不到必要的匯率，組裝成功")
-	}
-	return err
-}
-
-func TestARequiredRateThatCannotBeFetchedSaysWhichDayIsMissing(t *testing.T) {
-	a, _ := failedEntry(t, requiredRateError(t))
-	failed := a.Failed()
-	if len(failed) != 1 || !strings.Contains(failed[0].Error, "市場匯率") || !strings.Contains(failed[0].Error, "JPY 2026-11-11") {
-		t.Errorf("失敗 %+v", failed)
 	}
 }
 

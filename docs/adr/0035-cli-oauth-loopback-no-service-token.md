@@ -1,3 +1,9 @@
+---
+status: superseded by ADR-0040, ADR-0041
+---
+
+> 本決定已由 ADR-0040 與 ADR-0041 取代；保留條款已搬遷至 ADR-0040（DPAPI 不退明文、無憑證不開瀏覽器、寫入不要求互動確認文字）、ADR-0041（顯式 `--env prod|test` 無預設值、不讀環境變數）與 ADR-0015（`--env prod` 防護 hook 唯讀白名單）。
+
 # CLI 用 OAuth loopback 登入，正式環境不用 service token
 
 CLI `kuramai` 的匯入、類別、備份和還原都要連到正式環境的 Worker。CLI 用登入套件 `auth/` 走 OAuth PKCE，redirect 到 `http://127.0.0.1:<port>`，使用者在瀏覽器用 Google 帳號登入 Access。token 每個環境 1 個檔案，放在 `%APPDATA%\kuramai\`，用 DPAPI 加密。（#353）

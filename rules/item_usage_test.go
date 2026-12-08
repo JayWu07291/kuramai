@@ -1,10 +1,6 @@
 package rules_test
 
 import (
-	"bytes"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -202,23 +198,4 @@ func TestDefaultPaymentIsTheGlobalLastOfTheSubcategoryKind(t *testing.T) {
 	if got := rules.ItemChoicesOf(u, salarySub, usageAccounts).Default; got != *u.LastPayment.Income {
 		t.Errorf("收入的預設付款 = %+v", got)
 	}
-}
-
-func TestItemUsageMatchesTheReadExample(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "api-examples", "item-usage-200.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var body struct {
-		LedgerVersion int `json:"ledgerVersion"`
-		rules.ItemUsage
-	}
-	if err := dec.Decode(&body); err != nil {
-		t.Fatalf("範例無法解析：%v", err)
-	}
-	want := readExample(t, "item-usage-200.json")
-	delete(want, "ledgerVersion")
-	assertShape(t, asJSON(t, body.ItemUsage), want)
 }

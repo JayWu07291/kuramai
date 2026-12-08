@@ -1,0 +1,127 @@
+name: CLI
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["cli-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: 決定版本
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if ($env:REF_TYPE -eq 'tag') {
+            $version = $env:REF_NAME -replace '^cli-v', ''
+            if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+              throw "tag 必須是 cli-v<主>.<次>.<修訂>，收到 $env:REF_NAME"
+            }
+          } else {
+            $version = "0.0.$env:RUN_NUMBER"
+          }
+          "CLI_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 建置 kuramai.exe 與下載 Sqlitecore.dll
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'cli-stage'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          $exePath = Join-Path $stage 'kuramai.exe'
+          go build -trimpath -ldflags "-X main.version=$env:CLI_VERSION" -o $exePath ./cmd/kuramai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          go mod download github.com/egoist/mygo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $mygoDir = (go list -m -f '{{.Dir}}' github.com/egoist/mygo).Trim()
+          $manifestPath = Join-Path $mygoDir 'plugins/sqlite/internal/sqlitecore/mygo-plugin.json'
+          $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
+          $entry = $manifest.libraries[0].files.'windows-amd64'
+          if (-not $entry -or -not $entry.url -or -not $entry.sha256 -or -not $entry.name) {
+            throw "mygo-plugin.json 缺少 windows-amd64 的下載資訊：$manifestPath"
+          }
+
+          $dllPath = Join-Path $stage $entry.name
+          Invoke-WebRequest -Uri $entry.url -OutFile $dllPath
+          $gotHash = (Get-FileHash -Algorithm SHA256 -Path $dllPath).Hash.ToLowerInvariant()
+          if ($gotHash -ne $entry.sha256.ToLowerInvariant()) {
+            throw "$($entry.name) SHA-256 不符：收到 $gotHash，預期 $($entry.sha256)"
+          }
+
+          $exeHash = (Get-FileHash -Algorithm SHA256 -Path $exePath).Hash.ToLowerInvariant()
+          $sums = @(
+            "$exeHash  kuramai.exe"
+            "$gotHash  $($entry.name)"
+          )
+          $sumsPath = Join-Path $stage 'SHA256SUMS.txt'
+          [System.IO.File]::WriteAllText($sumsPath, ($sums -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+
+          $zipPath = Join-Path $env:RUNNER_TEMP 'kuramai-windows-amd64.zip'
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
+          "CLI_ZIP=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 隔離驗證解壓後的 kuramai.exe 與 Sqlitecore.dll
+        run: |
+          $gomodcache = (go env GOMODCACHE).Trim()
+          if ($gomodcache -and (Test-Path $gomodcache)) {
+            Move-Item -Path $gomodcache -Destination "$gomodcache.hidden"
+          }
+          $mygoCache = Join-Path $env:USERPROFILE '.cache/mygo'
+          if (Test-Path $mygoCache) {
+            Remove-Item -Recurse -Force $mygoCache
+          }
+          $localMygoCache = Join-Path $env:LOCALAPPDATA 'mygo'
+          if (Test-Path $localMygoCache) {
+            Remove-Item -Recurse -Force $localMygoCache
+          }
+          $verifyDir = Join-Path $env:RUNNER_TEMP 'cli-verify'
+          $verifyData = Join-Path $env:RUNNER_TEMP 'cli-verify-data'
+          New-Item -ItemType Directory -Force -Path $verifyData | Out-Null
+          Expand-Archive -Path $env:CLI_ZIP -DestinationPath $verifyDir -Force
+          $env:LOCALAPPDATA = $verifyData
+          Push-Location $verifyDir
+          try {
+            & (Join-Path $verifyDir 'kuramai.exe') list --env test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+
+      - name: 上傳試編 Artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuramai-windows-amd64-${{ env.CLI_VERSION }}
+          path: ${{ env.CLI_ZIP }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: 發布 GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create $env:TAG $env:CLI_ZIP --title "Kuramai CLI $env:CLI_VERSION" --generate-notes

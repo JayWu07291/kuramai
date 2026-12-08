@@ -4,7 +4,7 @@ iPhone 和 Windows 都用 MyGO 原生 APP。APP 依賴上游 `egoist/mygo` 的 r
 
 理由：
 
-- 規則套件是 Go（ADR-0008）。原生 APP 直接 import 它，規則只有 1 份。
+- 規則套件是 Go（ADR-0037）。原生 APP 直接 import 它，規則只有 1 份。
 - iPhone 原生 APP 的輸入、捲動和登入，在上游後端上實測通過（#230）。
 - 上游有正式 release。fork 已經刪除自己的手機後端，和上游相同（#227）。
 - 沒有 Mac 也能建置：GitHub Actions 的 macOS runner 用假簽章建置 `.ipa`，SideStore 安裝時重新簽章（#229）。
@@ -25,4 +25,4 @@ iPhone 和 Windows 都用 MyGO 原生 APP。APP 依賴上游 `egoist/mygo` 的 r
 - 免費 Apple ID 同時只能裝 3 個 APP：SideStore、「正式」、「測試」。iPhone 不再側載其他 APP。
 - APP 名稱的 Info.plist 值必須是 ASCII：SideStore 拿它當 App ID 的名稱。中文名稱用 `zh-Hant.lproj` 在地化。
 - 新版經 R2 上的 SideStore source 發布。使用者在 SideStore 按「更新」。
-- Repo 公開後，`.github/workflows/ios.yml` 不得硬編碼 Worker 網址、R2 bucket 名稱、R2 公開網址和 Cloudflare account ID，全部改由 GitHub Secrets 注入（ADR-0036）。`app/ios/main.go` 預設只連本機 `http://localhost:8787`。
+- Repo 公開後，`.github/workflows/ios.yml` 不得硬編碼任何私有 R2 設定、公開 R2 bucket 名稱、R2 公開網址和 Cloudflare account ID；上傳 SideStore source 使用的公開 R2 設定由 GitHub Secrets 注入（ADR-0036）。`ios.yml` 只以 `-ldflags` 注入非機密的 `main.channel`（`prod`／`test`）與 `main.buildNumber`，絕不內嵌私有同步設定（ADR-0040）；保留 `urlSchemes`（`kuramai`／`kuramai-test`）僅供 iOS「用捷徑記一筆」使用，並於解包 `.ipa` 時驗證 `NSCameraUsageDescription`、`CFBundleURLTypes`、Swift 原生模組與無私有字串（ADR-0021）。

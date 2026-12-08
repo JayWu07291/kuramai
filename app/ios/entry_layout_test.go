@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/auth"
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
@@ -79,15 +77,6 @@ func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
 	}
 }
 
-func TestOfflineTheAddButtonsAreDisabled(t *testing.T) {
-	a, tt := entryApp(t)
-	a.state.CameOnline(false)
-	tt.Frame()
-	if !access(t, tt, "新增子類別").Disabled {
-		t.Error("離線時「新增子類別」可以按")
-	}
-}
-
 func TestTheAddSubcategoryButtonOpensItsForm(t *testing.T) {
 	a, tt := entryApp(t)
 	tap(t, tt, "新增子類別")
@@ -123,12 +112,10 @@ func TestNotAddingClosesTheSubcategoryForm(t *testing.T) {
 }
 
 func TestTheSubcategoriesShowInTheOrderTheEntryGives(t *testing.T) {
-	a := newApp(t, fakeworker.New(t).URL, t.TempDir(), t.TempDir())
-	if _, err := a.sync.ReadSubcategoryUses(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	a := offlineApp(t)
 	tt := tester(a)
 	click(t, tt, "記一筆")
+	a.state.EntrySubcategoryUsesCached(rules.Uses{Counts: map[string]int{"lunch": 5, "dinner": 1}}, true)
 	s := entrySettings()
 	s.Subcategories[0], s.Subcategories[1] = s.Subcategories[1], s.Subcategories[0]
 	a.state.EntrySettingsRead(s, nil)
@@ -236,15 +223,5 @@ func TestAShortcutURLOpensTheEntry(t *testing.T) {
 	wantTexts(t, tt, "120")
 	if got, _ := tt.AccessByRole(ui.RoleTextField, "品項"); got.Value != "拉麵" {
 		t.Errorf("品項 %+v", got)
-	}
-}
-
-func TestTheLoginCallbackStillGoesToTheLoginPackage(t *testing.T) {
-	a := offlineApp(t)
-	a.state = screen.New(false, true, today, screen.Preferences{})
-	a.auth = auth.New(auth.Config{Secrets: memSecrets{}})
-	a.openURL("kuramai-test://oauth/callback?code=x&state=y")
-	if !a.state.AuthBusy || a.state.Entry != nil {
-		t.Errorf("登入中 %v，記帳頁 %v", a.state.AuthBusy, a.state.Entry != nil)
 	}
 }

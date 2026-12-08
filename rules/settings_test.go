@@ -1,35 +1,11 @@
 package rules_test
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
-
-func settingsExample() request {
-	return categoryInput(
-		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "taishin", Name: "台新", Currency: "TWD", Icon: "landmark", SortOrder: 3}},
-		rules.SaveCategory{Category: rules.Category{ID: "pet", Kind: rules.KindExpense, Name: "寵物", Icon: "heart", Color: "#c2703d", SortOrder: 10}},
-		rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "pet-food", CategoryID: "pet", Name: "飼料", Icon: "cookie", Color: "#c2703d", SortOrder: 1}},
-		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行"}},
-		rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐"}},
-	)
-}
-
-func TestAssembledSettingsMatchSettingsRequestExample(t *testing.T) {
-	commit, err := assembleRequest(t, settingsExample())
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := readExample(t, "commit-request-settings.json")
-	delete(want, "commitId")
-	delete(want, "ledgerVersion")
-	if got := asJSON(t, commit); !reflect.DeepEqual(got, want) {
-		t.Errorf("送出的內容和範例不同：\n收到 %v\n要 %v", got, want)
-	}
-}
 
 func TestPaymentAccountCurrencyCannotChange(t *testing.T) {
 	changed := twdBank

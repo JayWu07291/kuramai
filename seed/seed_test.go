@@ -3,7 +3,6 @@ package seed_test
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -16,15 +15,7 @@ var today = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 
 func defaults(t *testing.T) seed.Defaults {
 	t.Helper()
-	data, err := os.ReadFile("../api/migrations/0005_default_categories.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	d, err := seed.ParseDefaults(string(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return d
+	return seed.DefaultSettings()
 }
 
 func build(t *testing.T) []seed.Request {

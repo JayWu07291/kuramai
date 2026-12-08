@@ -40,7 +40,7 @@ func (a *App) OpenShortcut(raw, today string) bool {
 	if m := rules.PaymentMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {
 		e.shortcut.method = m
 	}
-	a.openEntry(e, nil)
+	a.openEntry(e)
 	return true
 }
 

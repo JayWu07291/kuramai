@@ -5,10 +5,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
-
-const needsOnlineForCategories = "修改分類、標籤和店家需要連線"
 
 type CategoryForm struct {
 	Kind   rules.Kind
@@ -98,23 +95,23 @@ func (a *App) OpenCategoryForm(id string, kind rules.Kind) {
 	a.CategoryForm = f
 }
 
-func (a *App) CategorySave() (syncer.Submission, bool) {
+func (a *App) CategorySave() (Submission, bool) {
 	f := a.CategoryForm
 	if f == nil {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	c := f.category
 	c.Name = f.Name
 	if !f.Editing() {
-		c = rules.Category{ID: syncer.NewID(), Kind: f.Kind, Name: f.Name, Icon: "ellipsis", SortOrder: a.lastCategoryOrder(f.Kind) + 1}
+		c = rules.Category{ID: NewID(), Kind: f.Kind, Name: f.Name, Icon: "ellipsis", SortOrder: a.lastCategoryOrder(f.Kind) + 1}
 	}
 	return a.sendSettingsChange(&f.Change, rules.SaveCategory{Category: c}, false)
 }
 
-func (a *App) CategoryArchive(archived bool) (syncer.Submission, bool) {
+func (a *App) CategoryArchive(archived bool) (Submission, bool) {
 	f := a.CategoryForm
 	if f == nil || !f.Editing() {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	c := f.category
 	c.Archived = archived
@@ -165,15 +162,15 @@ func (a *App) subcategoryForm(id, categoryID string) *SubcategoryForm {
 	return &SubcategoryForm{Kind: c.Kind, CategoryID: c.ID, Icon: c.Icon, Color: c.Color, categories: s.Categories}
 }
 
-func (a *App) SubcategorySave() (syncer.Submission, bool) {
+func (a *App) SubcategorySave() (Submission, bool) {
 	f := a.SubcategoryForm
 	if f == nil {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	sub := f.subcategory
 	sub.Name, sub.Icon, sub.Color = f.Name, f.Icon, f.Color
 	if !f.Editing() {
-		sub.ID, sub.Kind = syncer.NewID(), f.Kind
+		sub.ID, sub.Kind = NewID(), f.Kind
 	}
 	if !f.Editing() || sub.CategoryID != f.CategoryID {
 		sub.CategoryID, sub.SortOrder = f.CategoryID, a.lastSubcategoryOrder(f.CategoryID)+1
@@ -181,10 +178,10 @@ func (a *App) SubcategorySave() (syncer.Submission, bool) {
 	return a.sendSettingsChange(&f.Change, rules.SaveSubcategory{Subcategory: sub}, f.forEntry)
 }
 
-func (a *App) SubcategoryArchive(archived bool) (syncer.Submission, bool) {
+func (a *App) SubcategoryArchive(archived bool) (Submission, bool) {
 	f := a.SubcategoryForm
 	if f == nil || !f.Editing() {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	sub := f.subcategory
 	sub.Archived = archived
@@ -219,14 +216,14 @@ func (a *App) EntryAddTag() {
 	}
 }
 
-func (a *App) TagSave() (syncer.Submission, bool) {
+func (a *App) TagSave() (Submission, bool) {
 	f := a.TagForm
 	if f == nil {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	t := rules.Tag{ID: f.id, Name: f.Name}
 	if !f.Editing() {
-		t.ID = syncer.NewID()
+		t.ID = NewID()
 	}
 	return a.sendSettingsChange(&f.Change, rules.SaveTag{Tag: t}, f.forEntry)
 }
@@ -243,14 +240,14 @@ func (a *App) OpenMerchantForm(id string) {
 	}
 }
 
-func (a *App) MerchantSave() (syncer.Submission, bool) {
+func (a *App) MerchantSave() (Submission, bool) {
 	f := a.MerchantForm
 	if f == nil {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	m := rules.Merchant{ID: f.id, Name: f.Name}
 	if !f.Editing() {
-		m.ID = syncer.NewID()
+		m.ID = NewID()
 	}
 	return a.sendSettingsChange(&f.Change, rules.SaveMerchant{Merchant: m}, f.forEntry)
 }
@@ -272,13 +269,13 @@ func (a *App) closeCategoryForm(change *FormChange) {
 	}
 }
 
-func (a *App) sendSettingsChange(change *FormChange, c rules.Change, forEntry bool) (syncer.Submission, bool) {
-	if a.changeSending == nil && a.online {
+func (a *App) sendSettingsChange(change *FormChange, c rules.Change, forEntry bool) (Submission, bool) {
+	if a.changeSending == nil {
 		if _, err := applied(a.settings(), c); err != nil {
 			return a.changeFailed(change, errorText(err))
 		}
 	}
-	sub, ok := a.sendChange(change, c, needsOnlineForCategories)
+	sub, ok := a.sendChange(change, c)
 	if ok {
 		a.changeSending.settings, a.changeSending.forEntry = c, forEntry
 	}

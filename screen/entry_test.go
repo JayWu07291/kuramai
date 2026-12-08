@@ -1,34 +1,17 @@
 package screen_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/auth"
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
-
-func workerEntry(t *testing.T) *screen.App {
-	t.Helper()
-	reads := newSync(t, fakeworker.New(t).URL)
-	a := newApp(screen.Preferences{})
-	a.OpenEntry(today)
-	s, err := reads.ReadSettings(t.Context())
-	a.EntrySettingsRead(s, err)
-	if a.Entry == nil || !a.EntrySettings.Loaded {
-		t.Fatalf("記一筆沒有讀到設定：%v", err)
-	}
-	return a
-}
 
 func TestSwitchingTheKindClearsTheItem(t *testing.T) {
 	for _, kind := range []rules.Kind{rules.KindIncome, rules.KindTransfer} {
 		t.Run(string(kind), func(t *testing.T) {
-			a := workerEntry(t)
+			a := newEntry(t, screen.Preferences{})
 			a.Entry.Item = "拉麵"
 			a.Entry.ChooseKind(kind)
 			if got := a.Entry.Item; got != "" {
@@ -106,20 +89,6 @@ func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 	want := rules.Transfer{Date: today, FromAccountID: "esun", ToAccountID: "cash", Amount: 7_000}
 	if got := saved(t, a); !sameEntry(got, want) {
 		t.Errorf("記下 %+v，要 %+v", got, want)
-	}
-}
-
-func TestAnItemLeftEmptyIsSavedAsTheSubcategoryName(t *testing.T) {
-	s, commits := workerSync(t)
-	a := newApp(screen.Preferences{})
-	openEntry(t, a, s)
-	press(a.Entry, "8", "0")
-	a.Entry.ChooseSubcategory("lunch")
-	a.Entry.ChooseAccount("esun")
-	send(t, a, s)
-	c := commits()
-	if len(c) != 1 || c[0].Rows.Transactions[0].Item != "午餐" {
-		t.Errorf("送出 %+v", c)
 	}
 }
 
@@ -259,295 +228,31 @@ func TestSwitchingTheKindStartsWithTheAccountUsedLastForThatKind(t *testing.T) {
 	}
 }
 
-func TestSavingReturnsToTheHomeScreenWithTheTransactionBeforeItIsSent(t *testing.T) {
-	a, _ := homeWithEntry(t)
-	save(t, a)
-	if a.Entry != nil {
-		t.Error("記帳頁還開著")
-	}
-	if a.Home.Loading {
-		t.Error("首頁在讀取")
-	}
-	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "$-80")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
-}
-
-func TestASentTransactionStaysOnTheHomeScreenWithoutReading(t *testing.T) {
-	a, s := homeWithEntry(t)
-	send(t, a, s)
-	wantMoney(t, "晚餐", row(t, a, "晚餐").Amount, "$-80")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
-	if a.Home.NeedsRead() || a.Unsent() != 0 {
-		t.Errorf("首頁要再讀 %v、還有 %d 筆沒有存好", a.Home.NeedsRead(), a.Unsent())
-	}
-}
-
-func TestASavedTransactionMovesTheAccountsScreenBeforeItIsSent(t *testing.T) {
-	a, _ := homeWithEntry(t)
-	save(t, a)
-	a.Open(screen.TabAccounts)
-	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
-		t.Errorf("玉山的餘額 %s", got)
-	}
-}
-
-func TestABalanceReadWhileSendingDoesNotCountTheTransactionTwice(t *testing.T) {
-	a, s := homeWithEntry(t)
-	sub := save(t, a)
-	a.Open(screen.TabAccounts)
-	version, err := s.Send(t.Context(), sub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	withTransaction, _ := s.CachedAccounts()
-	a.AccountsRead(withTransaction, nil)
-	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
-		t.Errorf("送出中讀到的玉山餘額 %s", got)
-	}
-	a.EntrySent(sub.ID, version, nil)
-	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
-		t.Errorf("送出後玉山的餘額 %s", got)
-	}
-	a.AccountsCached(withTransaction, true)
-	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
-		t.Errorf("送出後讀快取，玉山的餘額 %s", got)
-	}
-}
-
-func TestAReadThatAlreadyHasTheTransactionShowsItOnce(t *testing.T) {
-	a, s := homeWithEntry(t)
-	sub := save(t, a)
-	if _, err := s.Send(t.Context(), sub); err != nil {
-		t.Fatal(err)
-	}
-	m, _ := s.CachedMonth("2026-11")
-	a.HomeRead("2026-11", m, nil)
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
-}
-
-func TestTwoTransactionsCanBeSavedInARow(t *testing.T) {
-	a, s := homeWithEntry(t)
-	save(t, a)
-	openEntry(t, a, s)
-	a.Entry.Press("7")
-	a.Entry.ChooseSubcategory("late-night")
-	a.Entry.ChooseAccount("esun")
-	save(t, a)
-	row(t, a, "晚餐")
-	row(t, a, "宵夜")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-267")
-}
-
 func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
-	s, _ := workerSync(t)
 	dir := t.TempDir()
-	a := newApp(screen.Preferences{})
-	openEntry(t, a, s)
+	a := newEntry(t, screen.Preferences{})
 	a.Entry.Press("8")
 	a.Entry.ChooseSubcategory("dinner")
-	a.Entry.ChooseAccount("taishin")
+	a.Entry.ChooseAccount("esun")
 	a.Entry.ChooseMethod(rules.MethodEPay)
 	if _, ok := a.EntrySave(noon(), saveTo(dir)); !ok {
 		t.Fatalf("不能儲存：%s", a.Entry.Error)
 	}
-	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "taishin", PaymentMethod: rules.MethodEPay}) {
+	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}) {
 		t.Errorf("記住 %+v", got)
 	}
 }
 
-func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
+func TestAnInputErrorIsShownInTheEntryWithoutClosing(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
 	a.Entry.ChooseSubcategory("")
 	a.Entry.Press("9")
 	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Error != "支出必須記在一個支出子類別上" {
 		t.Errorf("儲存 %v：%q", ok, a.Entry.Error)
 	}
-	if a.Unsent() != 0 {
-		t.Error("還是送出了")
-	}
 	a.CloseEntry()
 	if a.Entry != nil || a.Tab != screen.TabHome {
 		t.Errorf("取消後沒有回到首頁：分頁 %v", a.Tab)
-	}
-}
-
-func TestATransactionThatFailedLeavesTheListAndShowsWhy(t *testing.T) {
-	a, _ := failedEntry(t, &rules.InputError{Code: rules.CodeInvalidSubcategory, Message: "子類別已封存"})
-	if f := a.Failed(); len(f) != 1 || f[0].Title != "晚餐 TWD 80" || f[0].Error != "子類別已封存" {
-		t.Fatalf("沒有存成的交易 %+v", f)
-	}
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-180")
-	if hasRow(a, "晚餐") {
-		t.Error("沒有存成的交易還在列表")
-	}
-}
-
-func TestAFailedTransactionCanBeChangedAndSavedAgain(t *testing.T) {
-	a, s := failedEntry(t, &rules.InputError{Message: "子類別已封存"})
-	a.EditFailed(a.Failed()[0])
-	st, err := s.ReadSettings(t.Context())
-	a.EntrySettingsRead(st, err)
-	a.Entry.ChooseSubcategory("lunch")
-	save(t, a)
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
-	if a.Unsent() != 1 || len(a.Failed()) != 0 {
-		t.Errorf("沒有存好的交易 %d 筆，失敗的 %d 筆", a.Unsent(), len(a.Failed()))
-	}
-}
-
-func TestLeavingAFailedTransactionsEntryKeepsItOnTheHomeScreen(t *testing.T) {
-	a, _ := failedEntry(t, &rules.InputError{Message: "子類別已封存"})
-	a.EditFailed(a.Failed()[0])
-	a.Entry.Press("00")
-	a.CloseEntry()
-	if f := a.Failed(); len(f) != 1 || f[0].Title != "晚餐 TWD 80" || f[0].Error != "子類別已封存" {
-		t.Fatalf("取消的修改留在首頁：%+v", f)
-	}
-	a.EditFailed(a.Failed()[0])
-	if got := a.Entry.Amount.Display(); got != "80" {
-		t.Errorf("取消的修改留在記帳頁：金額 %q", got)
-	}
-}
-
-func TestASentTransactionStaysWhenTheCacheIsOfAnotherLedgerVersion(t *testing.T) {
-	a, s := homeWithEntry(t)
-	entrySent(a, s, save(t, a), 20, nil)
-	a.HomeCached(s.CachedMonth("2026-11"))
-	a.AccountsCached(s.CachedAccounts())
-	row(t, a, "晚餐")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
-	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
-		t.Errorf("玉山的餘額 %s", got)
-	}
-}
-
-func TestAReadAfterSendingReplacesWhatWasShown(t *testing.T) {
-	a, s := homeWithEntry(t)
-	old, _ := s.CachedMonth("2026-11")
-	acc, _ := s.CachedAccounts()
-	entrySent(a, s, save(t, a), 20, nil)
-	a.HomeLoading()
-	a.HomeRead("2026-11", old, nil)
-	a.AccountsLoading()
-	a.AccountsRead(acc, nil)
-	if hasRow(a, "晚餐") || account(t, a, "esun").Balance != "TWD -14,500" {
-		t.Errorf("在另一台刪除的交易還在：%+v、%s", allRows(a), account(t, a, "esun").Balance)
-	}
-}
-
-func TestAReadAfterLoggingInAgainReplacesWhatWasShown(t *testing.T) {
-	a, s := homeWithEntry(t)
-	old, _ := s.CachedMonth("2026-11")
-	a.HomeLoading()
-	a.HomeRead("2026-11", old, nil)
-	entrySent(a, s, save(t, a), 20, nil)
-	a.HomeLoading()
-	a.HomeRead("2026-11", syncer.Month{}, auth.ErrLoginRequired)
-	a.AuthStarted()
-	a.LoginFinished(nil)
-	a.HomeLoading()
-	a.HomeRead("2026-11", old, nil)
-	if hasRow(a, "晚餐") {
-		t.Errorf("在另一台刪除的交易還在：%+v", allRows(a))
-	}
-}
-
-func TestAReadStartedBeforeSendingDoesNotHideTheTransaction(t *testing.T) {
-	a, s := homeWithEntry(t)
-	old, _ := s.CachedMonth("2026-11")
-	a.HomeLoading()
-	entrySent(a, s, save(t, a), 20, nil)
-	a.HomeRead("2026-11", old, nil)
-	row(t, a, "晚餐")
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
-}
-
-func TestABalanceCachedWhileSendingDoesNotCountTheTransactionTwice(t *testing.T) {
-	a, s := homeWithEntry(t)
-	sub := save(t, a)
-	if _, err := s.Send(t.Context(), sub); err != nil {
-		t.Fatal(err)
-	}
-	a.AccountsCached(s.CachedAccounts())
-	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
-		t.Errorf("玉山的餘額 %s", got)
-	}
-}
-
-func TestSendingAnUnknownResultAgainDoesNotCountTheBalanceTwice(t *testing.T) {
-	a, s := homeWithEntry(t)
-	sub := save(t, a)
-	if _, err := s.Send(t.Context(), sub); err != nil {
-		t.Fatal(err)
-	}
-	entrySent(a, s, sub, 0, unconfirmed(t))
-	acc, _ := s.CachedAccounts()
-	a.AccountsRead(acc, nil)
-	a.SendAgain(a.Failed()[0])
-	if got := account(t, a, "esun").Balance; got != "TWD -14,580" {
-		t.Errorf("玉山的餘額 %s", got)
-	}
-}
-
-func TestSavingIntoAnotherMonthDoesNotReadTheHomeScreen(t *testing.T) {
-	a, s := homeWithEntry(t)
-	a.Entry.Date = "2026-10-31"
-	send(t, a, s)
-	if a.Home.NeedsRead() {
-		t.Error("記到別的月份後，首頁重讀")
-	}
-}
-
-func TestAFailedTransactionCanBeDropped(t *testing.T) {
-	a, _ := failedEntry(t, errors.New("連不上"))
-	a.DropFailed(a.Failed()[0])
-	if a.Unsent() != 0 || len(a.Failed()) != 0 {
-		t.Errorf("還有 %d 筆沒有存好", a.Unsent())
-	}
-}
-
-func TestAnUnknownResultSendsTheSameTransactionAgain(t *testing.T) {
-	a, s := homeWithEntry(t)
-	first := save(t, a)
-	entrySent(a, s, first, 0, unconfirmed(t))
-	if f := a.Failed(); len(f) != 1 || !f[0].Unconfirmed || f[0].Title != "晚餐 TWD 80" {
-		t.Fatalf("不知道結果的交易 %+v", f)
-	}
-	again := a.SendAgain(a.Failed()[0])
-	entrySent(a, s, again, 0, unconfirmed(t))
-	if third := a.SendAgain(a.Failed()[0]); third.ID != first.ID || again.ID != first.ID {
-		t.Errorf("送出編號 %s、%s、%s", first.ID, again.ID, third.ID)
-	}
-	wantMoney(t, "月支出", a.Home.Content.Expense, "$-260")
-}
-
-func TestATransactionWithAnUnknownResultCanBeAbandoned(t *testing.T) {
-	a, _ := failedEntry(t, unconfirmed(t))
-	a.DropFailed(a.Failed()[0])
-	if a.Unsent() != 0 {
-		t.Error("還在")
-	}
-}
-
-func TestARejectedLoginKeepsTheTransactionUntilTheUserLogsInAgain(t *testing.T) {
-	a, s := failedEntry(t, auth.ErrLoginRequired)
-	if a.Phase != screen.PhaseRelogin {
-		t.Errorf("階段 %v，要重新登入", a.Phase)
-	}
-	a.AuthStarted()
-	a.LoginFinished(nil)
-	showCached(a, s)
-	if r := row(t, a, "晚餐"); !r.Queued || a.Unsent() != 1 || len(a.Failed()) != 0 {
-		t.Errorf("重新登入後 %+v，沒有送出 %d 筆，送出失敗 %d 筆", r, a.Unsent(), len(a.Failed()))
-	}
-}
-
-func TestLoggingOutDropsTheEntry(t *testing.T) {
-	a := newEntry(t, screen.Preferences{})
-	a.AuthStarted()
-	a.LogoutFinished(nil)
-	if a.Entry != nil {
-		t.Error("登出後還有記帳頁的內容")
 	}
 }
 
@@ -583,7 +288,11 @@ func TestASubcategoryGivesItsIconCode(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenEntry(today)
 	s := entrySettings()
-	s.Subcategories[0].Icon = "utensils"
+	for i := range s.Subcategories {
+		if s.Subcategories[i].ID == "lunch" {
+			s.Subcategories[i].Icon = "utensils"
+		}
+	}
 	a.EntrySettingsRead(s, nil)
 	if got := a.Entry.SubcategoryIcon("lunch"); got != "utensils" {
 		t.Errorf("午餐的圖示 %q", got)

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	baselinePath = "scripts/layout-test-baseline.json"
+	baselinePath = "cmd/layoutcheck/baseline.json"
 	testGlob     = "app/ios/*_test.go"
 )
 

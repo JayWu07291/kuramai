@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type CashCountForm struct {
@@ -17,11 +16,11 @@ type CashCountForm struct {
 
 	txID    string
 	version int
-	tried   map[syncer.CashCountTrial]trialResult
+	tried   map[CashCountTrial]trialResult
 }
 
 type trialResult struct {
-	syncer.CashCountResult
+	CashCountResult
 	err string
 }
 
@@ -29,12 +28,12 @@ func (f *CashCountForm) Editing() bool { return f.txID != "" }
 
 func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
 
-func (f *CashCountForm) trial() (syncer.CashCountTrial, bool) {
+func (f *CashCountForm) trial() (CashCountTrial, bool) {
 	actual, ok := settledAmount(f.Actual)
 	if !ok {
-		return syncer.CashCountTrial{}, false
+		return CashCountTrial{}, false
 	}
-	return syncer.CashCountTrial{TxID: f.txID, SeenVersion: f.version, Count: rules.CashCount{
+	return CashCountTrial{TxID: f.txID, SeenVersion: f.version, Count: rules.CashCount{
 		Date: f.Date, PaymentAccountID: f.AccountID, ActualAmount: actual,
 	}}, true
 }
@@ -48,7 +47,7 @@ func (f *CashCountForm) result() (trialResult, bool) {
 	return r, ok
 }
 
-func (f *CashCountForm) succeeded() (syncer.CashCountResult, bool) {
+func (f *CashCountForm) succeeded() (CashCountResult, bool) {
 	r, ok := f.result()
 	return r.CashCountResult, ok && r.err == ""
 }
@@ -112,27 +111,26 @@ func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
 	}
 }
 
-func (a *App) CashCountWanted() (syncer.CashCountTrial, bool) {
+func (a *App) CashCountWanted() (CashCountTrial, bool) {
 	f := a.CashCount
-	if f == nil || !a.online {
-		return syncer.CashCountTrial{}, false
+	if f == nil {
+		return CashCountTrial{}, false
 	}
 	t, ok := f.trial()
 	if !ok {
-		return syncer.CashCountTrial{}, false
+		return CashCountTrial{}, false
 	}
 	_, tried := f.tried[t]
 	return t, !tried
 }
 
-func (a *App) CashCountTried(t syncer.CashCountTrial, r syncer.CashCountResult, err error) {
-	a.reloginOrUpdate(err)
+func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 	f := a.CashCount
 	if f == nil || f.AccountID != t.Count.PaymentAccountID || f.txID != t.TxID {
 		return
 	}
 	if f.tried == nil {
-		f.tried = map[syncer.CashCountTrial]trialResult{}
+		f.tried = map[CashCountTrial]trialResult{}
 	}
 	result := trialResult{CashCountResult: r}
 	if err != nil {
@@ -141,13 +139,13 @@ func (a *App) CashCountTried(t syncer.CashCountTrial, r syncer.CashCountResult, 
 	f.tried[t] = result
 }
 
-func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
+func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	f := a.CashCount
 	if f == nil {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	if equalsWhereWaiting(&f.Actual) {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	t, ok := f.trial()
 	if !ok {
@@ -155,15 +153,15 @@ func (a *App) CashCountSave(now time.Time) (syncer.Submission, bool) {
 	}
 	txID := f.txID
 	if !f.Editing() {
-		txID = syncer.NewID()
+		txID = NewID()
 	}
-	return a.sendAccountChange(&f.Change, newOrEdit(txID, f.version, t.Count, now))
+	return a.sendChange(&f.Change, newOrEdit(txID, f.version, t.Count, now))
 }
 
-func (a *App) CashCountDelete() (syncer.Submission, bool) {
+func (a *App) CashCountDelete() (Submission, bool) {
 	f := a.CashCount
 	if f == nil || !f.Editing() {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
-	return a.sendAccountChange(&f.Change, rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
+	return a.sendChange(&f.Change, rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
 }

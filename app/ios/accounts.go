@@ -42,10 +42,6 @@ func (a *app) accountsView() {
 			a.rev.Get()
 			p := a.state.Accounts
 			readError(p.Error, p.Loaded)
-			offlineNote(a.state.CanChangeAccounts(), "離線中：修改帳戶需要連線")
-			if p.Content.QueuedNote != "" {
-				ui.Text(p.Content.QueuedNote).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, t.Space(4), t.Space(2)))
-			}
 		})
 		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
@@ -61,13 +57,6 @@ func (a *app) accountsView() {
 	})
 }
 
-func offlineNote(online bool, text string) {
-	if !online {
-		t := ui.Current().Theme()
-		ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, t.Space(4), t.Space(2)))
-	}
-}
-
 func (a *app) accountRows(group string, rows []screen.AccountRow) {
 	t := ui.Current().Theme()
 	for _, r := range rows {
@@ -76,8 +65,8 @@ func (a *app) accountRows(group string, rows []screen.AccountRow) {
 			ui.Icon(categoryIcon(r.Icon)).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
 				ui.Text(r.Name).Style(s.FontSize(17))
-				if detail := r.Opening + r.FxCost; detail != "" {
-					ui.Text(detail).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				if r.Opening != "" {
+					ui.Text(r.Opening).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 				}
 			})
 			ui.Column().Style(s.Align(s.End), s.Gap(t.Space(0.5)), s.NoShrink(true)).Children(func() {

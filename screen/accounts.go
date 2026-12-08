@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type AccountRow struct {
@@ -17,17 +16,15 @@ type AccountRow struct {
 	IsCash   bool
 	Balance  string
 	Orig     string
-	FxCost   string
 	Opening  string
 }
 
 type Accounts struct {
 	Active, Archived []AccountRow
-	QueuedNote       string
 }
 
-func BuildAccounts(read syncer.Accounts) Accounts {
-	byID := map[string]syncer.AccountBalance{}
+func BuildAccounts(read AccountsData) Accounts {
+	byID := map[string]AccountBalance{}
 	for _, b := range read.Balances {
 		byID[b.PaymentAccountID] = b
 	}
@@ -43,10 +40,16 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 		}
 		b, found := byID[a.ID]
 		if found {
-			row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
-		}
-		if found && a.Currency != rules.HomeCurrency {
-			foreignRow(&row, a.Currency, b, read.FxPools)
+			if a.Currency == rules.HomeCurrency {
+				row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
+			} else {
+				var orig int64
+				if b.OrigAmount != nil {
+					orig = *b.OrigAmount
+				}
+				row.Balance = FormatAmount(orig, a.Currency)
+				row.Orig = FormatAmount(orig, a.Currency)
+			}
 		}
 		if a.Archived {
 			out.Archived = append(out.Archived, row)
@@ -59,7 +62,7 @@ func BuildAccounts(read syncer.Accounts) Accounts {
 
 const noOpening = "還沒設定期初餘額"
 
-func openingText(a rules.PaymentAccount, openings map[string]syncer.Opening) string {
+func openingText(a rules.PaymentAccount, openings map[string]Opening) string {
 	if openings == nil {
 		return Unknown
 	}
@@ -70,7 +73,7 @@ func openingText(a rules.PaymentAccount, openings map[string]syncer.Opening) str
 	case a.Currency == rules.HomeCurrency:
 		return "期初 " + FormatAmount(o.Amount, rules.HomeCurrency) + "・" + o.Date
 	}
-	return "期初 " + FormatAmount(o.OrigAmount, a.Currency) + "・台幣成本 " + FormatAmount(o.Amount, rules.HomeCurrency) + "・" + o.Date
+	return "期初 " + FormatAmount(o.OrigAmount, a.Currency) + "・" + o.Date
 }
 
 func FormatAmount(amount int64, currency string) string {
@@ -98,28 +101,6 @@ func groupThousands(digits string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
-}
-
-func foreignRow(row *AccountRow, currency string, b syncer.AccountBalance, pools map[string]rules.FxPool) {
-	var orig int64
-	if b.OrigAmount != nil {
-		orig = *b.OrigAmount
-	}
-	row.Orig = FormatAmount(orig, currency)
-	pool, calculated := pools[currency]
-	rate, exchanged := pool.Rate()
-	switch {
-	case !calculated:
-		row.Balance = Unknown
-	case exchanged:
-		row.Balance = FormatAmount(pool.CostOf(orig), rules.HomeCurrency)
-		row.FxCost = "換匯成本 " + formatRate(rate)
-	case orig == 0:
-		row.Balance = FormatAmount(0, rules.HomeCurrency)
-		row.FxCost = "還沒換匯"
-	default:
-		row.FxCost = "沒有換匯成本"
-	}
 }
 
 func formatRate(rate rules.Rate) string {

@@ -1,27 +1,26 @@
 package main
 
 import (
+	"encoding/json"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 func accountsShown(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)
-	a.state.AccountsRead(syncer.Accounts{
+	a.state.AccountsRead(screen.AccountsData{
 		PaymentAccounts: []rules.PaymentAccount{
 			{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true, SortOrder: 1},
 			{ID: "esun", Name: "玉山", Currency: "TWD", SortOrder: 2},
 			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true, SortOrder: 3},
 			{ID: "old", Name: "舊帳戶", Currency: "TWD", SortOrder: 4, Archived: true},
 		},
-		Balances: []syncer.AccountBalance{{PaymentAccountID: "cash", Amount: -500_000}},
-		Openings: map[string]syncer.Opening{"cash": {Date: "2026-11-01", Amount: 1_000_000, Version: 1}},
+		Balances: []screen.AccountBalance{{PaymentAccountID: "cash", Amount: -500_000}},
+		Openings: map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: 1_000_000, Version: 1}},
 	}, nil)
 	return a, tester(a)
 }
@@ -83,23 +82,6 @@ func TestAnArchivedAccountCanBeUnarchived(t *testing.T) {
 	}
 }
 
-func TestOfflineDisablesTheAccountChanges(t *testing.T) {
-	a, tt := accountsShown(t)
-	a.state.CameOnline(false)
-	tt.Frame()
-	wantTexts(t, tt, "離線中：修改帳戶需要連線")
-	disabled(t, tt, "新增付款帳戶")
-	click(t, tt, "現金")
-	disabled(t, tt, "儲存", "封存這個帳戶")
-	_ = tt.Click("儲存")
-	_ = tt.Click("封存這個帳戶")
-	if c := a.state.AccountForm.Change; c.State != screen.ChangeEditing {
-		t.Errorf("離線時按了停用的按鈕：%+v", c)
-	}
-	tap(t, tt, "盤點現金")
-	disabled(t, tt, "OK")
-}
-
 func TestANegativeForeignOpeningBalanceShowsWhyItIsRejected(t *testing.T) {
 	a, tt := accountsShown(t)
 	click(t, tt, "現金（JPY）")
@@ -121,18 +103,27 @@ func TestANegativeForeignOpeningBalanceShowsWhyItIsRejected(t *testing.T) {
 func countOpened(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
-	var body struct {
-		Transactions []rules.StoredTransaction `json:"transactions"`
+	var tx rules.StoredTransaction
+	raw := `{
+		"id": "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36",
+		"kind": "cash_count",
+		"date": "2026-11-11",
+		"item": "現金盤點",
+		"version": 1,
+		"created_at": "2026-11-11T21:00:00Z",
+		"updated_at": "2026-11-11T21:00:00Z",
+		"actual_amount": 900000,
+		"input": {"kind": "cash_count", "date": "2026-11-11", "paymentAccountId": "cash", "actualAmount": 900000},
+		"postings": [
+			{"subcategory_id": "unrecorded-cash", "amount": 100000},
+			{"payment_account_id": "cash", "amount": -100000}
+		]
+	}`
+	if err := json.Unmarshal([]byte(raw), &tx); err != nil {
+		t.Fatal(err)
 	}
-	fakeworker.ReadExample(t, "account-transactions-200.json", &body)
-	var id string
-	for _, tx := range body.Transactions {
-		if rules.Kind(tx.Kind) == rules.KindCashCount {
-			id = tx.ID
-		}
-	}
-	a.state.HomeRead("2026-11", syncer.Month{Transactions: body.Transactions, Settings: entrySettings()}, nil)
-	a.state.OpenTransaction(id)
+	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.StoredTransaction{tx}, Settings: entrySettings()}, nil)
+	a.state.OpenTransaction(tx.ID)
 	if a.state.CashCount == nil {
 		t.Fatal("點盤點沒有打開盤點表單")
 	}
@@ -172,10 +163,10 @@ func TestAccountRowsShowWhatTheStateGives(t *testing.T) {
 	a.state.Accounts.Content = screen.Accounts{Active: []screen.AccountRow{
 		{ID: "cash", Name: "現金", Icon: "wallet", Balance: "TWD -500", Opening: "期初 TWD 1,000・2026-11-01"},
 		{ID: "esun", Name: "玉山", Icon: "landmark", Balance: screen.Unknown, Opening: "還沒設定期初餘額"},
-		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "TWD 14,125", Orig: "JPY 50,000", FxCost: "換匯成本 0.2825"},
+		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "TWD 14,125", Orig: "JPY 50,000"},
 	}, Archived: []screen.AccountRow{{ID: "old", Name: "舊帳戶", Icon: "landmark", Balance: screen.Unknown}}}
 	tt := tester(a)
-	wantTexts(t, tt, "TWD -500", "期初 TWD 1,000・2026-11-01", "還沒設定期初餘額", screen.Unknown, "TWD 14,125", "JPY 50,000", "換匯成本 0.2825", "已封存", "舊帳戶")
+	wantTexts(t, tt, "TWD -500", "期初 TWD 1,000・2026-11-01", "還沒設定期初餘額", screen.Unknown, "TWD 14,125", "JPY 50,000", "已封存", "舊帳戶")
 }
 
 func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
@@ -190,7 +181,7 @@ func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	if !ok {
 		t.Fatal("沒有要試算的盤點")
 	}
-	a.state.CashCountTried(trial, syncer.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
+	a.state.CashCountTried(trial, screen.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
 	tt.Frame()
 	wantTexts(t, tt, f.TrialError())
 }
@@ -198,7 +189,7 @@ func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 func TestTheOpeningBalanceWaitsUntilItIsRead(t *testing.T) {
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)
-	a.state.AccountsRead(syncer.Accounts{PaymentAccounts: []rules.PaymentAccount{{ID: "esun", Name: "玉山", Currency: "TWD"}}}, nil)
+	a.state.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "esun", Name: "玉山", Currency: "TWD"}}}, nil)
 	tt := tester(a)
 	click(t, tt, "玉山")
 	disabled(t, tt, "設定期初餘額")

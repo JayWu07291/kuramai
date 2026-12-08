@@ -135,8 +135,7 @@ func (a *App) EntryItemsLoading() {
 }
 
 func (a *App) EntryItemsRead(subcategoryID string, u rules.ItemUsage, err error) {
-	a.reloginOrUpdate(err)
-	if a.Phase != PhaseReady || !a.entryItems(subcategoryID) {
+	if !a.entryItems(subcategoryID) {
 		return
 	}
 	a.Entry.Items.asked = true

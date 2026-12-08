@@ -1,11 +1,8 @@
 package rules_test
 
 import (
-	"encoding/json"
-	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -145,27 +142,6 @@ func TestChangingTheMerchantIsAudited(t *testing.T) {
 	}
 	if !slices.Equal(fields, []string{"merchantId"}) {
 		t.Errorf("稽核紀錄的欄位是 %v，要只有 merchantId", fields)
-	}
-}
-
-func TestAssembledMerchantCommitMatchesMerchantRequestExample(t *testing.T) {
-	s := merchantSettings(dintaifung)
-	s.Tags = []rules.Tag{{ID: "non-essential", Name: "非必要"}}
-	_, l := sendInput(t, ledgerOf(t, s), lunchInput())
-	commit, _ := sendInput(t, l, rules.AssembleInput{
-		Changes: []rules.Change{rules.NewTransaction{TxID: "5e8a1c3f-2b7d-4e9a-8c6f-1d3b5a7e9c20", Entry: rules.Expense{
-			Date: "2026-11-12", MerchantID: "dintaifung", SubcategoryID: "lunch",
-			PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 800 * twd, Currency: "TWD", TagIDs: []string{"non-essential"},
-		}}},
-		Now:   time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC),
-		Actor: "iphone",
-	})
-	want := readExample(t, "commit-request-merchant.json")
-	delete(want, "commitId")
-	delete(want, "ledgerVersion")
-	if got := asJSON(t, commit); !reflect.DeepEqual(got, want) {
-		data, _ := json.MarshalIndent(commit, "", "  ")
-		t.Errorf("送出的內容和範例不同，收到：\n%s", data)
 	}
 }
 

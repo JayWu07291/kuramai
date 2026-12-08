@@ -36,9 +36,6 @@ func (a *app) homeView() {
 				ui.Dynamic(func() {
 					a.rev.Get()
 					p := a.state.Home
-					for _, o := range a.state.Failed() {
-						a.failedEntry(o)
-					}
 					if p.Loaded && len(p.Content.Days) == 0 {
 						ui.Text("這個月還沒有交易").Style(s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(3), t.Space(4)))
 					}
@@ -50,39 +47,8 @@ func (a *app) homeView() {
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(2), t.Space(4))).Children(func() {
 			ui.PrimaryButton("記一筆").Style(s.Height(44), s.Width(s.Fill)).OnClick(func() {
-				a.state.OpenEntry(a.sync.Today())
+				a.state.OpenEntry(a.today())
 				a.bump()
-			})
-		})
-	})
-}
-
-func (a *app) failedEntry(o *screen.Outgoing) {
-	t := ui.Current().Theme()
-	ui.Column().Key(o).Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
-		title := "送出失敗："
-		switch {
-		case o.Unconfirmed && o.Delete:
-			title = "不知道有沒有刪除："
-		case o.Unconfirmed:
-			title = "不知道有沒有存到："
-		case o.Delete:
-			title = "沒有刪除："
-		}
-		ui.Text(title + o.Title).Style(s.TextColor(s.Palette.Danger))
-		ui.Text(o.Error).Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
-		ui.Row().Style(s.Gap(t.Space(2))).Children(func() {
-			ui.Button("重試").Style(s.Height(44)).OnClick(func() {
-				a.sendAgain(o)
-			})
-			if !o.Unconfirmed && !o.Delete {
-				ui.Button("修改").Style(s.Height(44)).OnClick(func() {
-					a.state.EditFailed(o)
-					a.bump()
-				})
-			}
-			ui.Button("丟棄").Style(s.Height(44), s.TextColor(s.Palette.Danger)).OnClick(func() {
-				a.dropFailed(o)
 			})
 		})
 	})
@@ -147,9 +113,6 @@ func (a *app) totals() {
 				a.toggleBalance()
 			})
 		})
-		if h.QueuedNote != "" {
-			ui.Text(h.QueuedNote).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-		}
 	})
 }
 
@@ -206,9 +169,6 @@ func (a *app) homeRow(r screen.HomeRow) {
 		ui.Column().Style(s.Align(s.End), s.NoShrink(true), s.Gap(t.Space(0.5))).Children(func() {
 			money(r.Amount, 17)
 			note(r.HomeNote)
-			if r.Queued {
-				note("排隊中")
-			}
 		})
 	})
 }

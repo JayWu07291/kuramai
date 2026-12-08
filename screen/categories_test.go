@@ -6,19 +6,13 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
-func categoriesApp(t *testing.T) (*screen.App, *syncer.Sync) {
+func categoriesApp(t *testing.T) *screen.App {
 	t.Helper()
-	s, _ := workerSync(t)
 	a := newApp(screen.Preferences{})
-	st, err := s.ReadSettings(t.Context())
-	a.CategoriesRead(st, err)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a, s
+	a.CategoriesRead(entrySettings(), nil)
+	return a
 }
 
 func subcategoryRow(t *testing.T, a *screen.App, id string) screen.SubcategoryRow {
@@ -43,7 +37,7 @@ func subcategoryRow(t *testing.T, a *screen.App, id string) screen.SubcategoryRo
 }
 
 func TestASystemSubcategoryCannotBeArchived(t *testing.T) {
-	a, _ := categoriesApp(t)
+	a := categoriesApp(t)
 	if subcategoryRow(t, a, "fx-gain-loss").CanArchive {
 		t.Error("匯兌損益可以封存，要不能封存")
 	}
@@ -56,17 +50,13 @@ func TestASystemSubcategoryCannotBeArchived(t *testing.T) {
 	}
 }
 
-func sender(t *testing.T, a *screen.App, s *syncer.Sync) func(syncer.Submission, bool) {
-	return func(sub syncer.Submission, ok bool) {
+func acceptChange(t *testing.T, a *screen.App) func(screen.Submission, bool) {
+	return func(sub screen.Submission, ok bool) {
 		t.Helper()
 		if !ok {
 			t.Fatalf("沒有可以送出的修改：%s", formErrors(a))
 		}
-		_, err := s.Send(t.Context(), sub)
-		a.ChangeSent(sub.ID, err)
-		if err != nil {
-			t.Fatal(err)
-		}
+		a.ChangeSent(sub.ID, nil)
 	}
 }
 
@@ -87,19 +77,18 @@ func formErrors(a *screen.App) string {
 	return out
 }
 
-func entryWithCategories(t *testing.T) (*screen.App, *syncer.Sync) {
+func entryWithCategories(t *testing.T) *screen.App {
 	t.Helper()
-	a, s := categoriesApp(t)
-	openEntry(t, a, s)
-	return a, s
+	a := categoriesApp(t)
+	a.OpenEntry(today)
+	a.EntrySettingsRead(entrySettings(), nil)
+	return a
 }
 
 func TestAnArchivedCategoryLeavesItsSubcategoriesOutOfTheEntry(t *testing.T) {
-	a, s := entryWithCategories(t)
+	a := entryWithCategories(t)
 	a.OpenCategoryForm("food", "")
-	sender(t, a, s)(a.CategoryArchive(true))
-	a.OpenEntry(today)
-	a.EntrySettingsCached(s.CachedSettings())
+	acceptChange(t, a)(a.CategoryArchive(true))
 	got := names(a.Entry.Subcategories())
 	if len(got) == 0 || slices.Contains(got, "早餐") || slices.Contains(got, "午餐") {
 		t.Errorf("記帳頁的子類別 %v，要有別的主類別的子類別，沒有飲食的", got)
@@ -126,7 +115,7 @@ func subcategoryNames(g screen.CategoryRow) []string {
 }
 
 func TestACategoryWithASystemSubcategoryCannotBeArchived(t *testing.T) {
-	a, _ := categoriesApp(t)
+	a := categoriesApp(t)
 	if categoryRow(t, a.Categories.Content.Expense, "other").CanArchive {
 		t.Error("其他可以封存，要不能封存")
 	}
@@ -137,13 +126,13 @@ func TestACategoryWithASystemSubcategoryCannotBeArchived(t *testing.T) {
 }
 
 func TestANewTagAndANewMerchantAreChoicesOnTheEntry(t *testing.T) {
-	a, s := entryWithCategories(t)
+	a := entryWithCategories(t)
 	a.OpenTagForm("")
 	a.TagForm.Name = "露營"
-	sender(t, a, s)(a.TagSave())
+	acceptChange(t, a)(a.TagSave())
 	a.OpenMerchantForm("")
 	a.MerchantForm.Name = "全聯"
-	sender(t, a, s)(a.MerchantSave())
+	acceptChange(t, a)(a.MerchantSave())
 	if !slices.Contains(names(a.Entry.Tags()), "露營") {
 		t.Errorf("記帳頁的標籤 %v，沒有露營", names(a.Entry.Tags()))
 	}
@@ -153,10 +142,10 @@ func TestANewTagAndANewMerchantAreChoicesOnTheEntry(t *testing.T) {
 }
 
 func TestASubcategoryAddedOnTheEntryIsChosen(t *testing.T) {
-	a, s := entryWithCategories(t)
+	a := entryWithCategories(t)
 	a.EntryAddSubcategory()
 	a.SubcategoryForm.Name = "下午茶"
-	sender(t, a, s)(a.SubcategorySave())
+	acceptChange(t, a)(a.SubcategorySave())
 	if a.SubcategoryForm != nil {
 		t.Error("子類別的表單沒有關上")
 	}
@@ -166,44 +155,23 @@ func TestASubcategoryAddedOnTheEntryIsChosen(t *testing.T) {
 }
 
 func TestATagAddedOnTheEntryIsOnIt(t *testing.T) {
-	a, s := entryWithCategories(t)
+	a := entryWithCategories(t)
 	a.EntryAddTag()
 	a.TagForm.Name = "露營"
-	sender(t, a, s)(a.TagSave())
+	acceptChange(t, a)(a.TagSave())
 	if id := idOf(a.Entry.Tags(), "露營"); id == "" || !slices.Equal(a.Entry.TagIDs, []string{id}) {
 		t.Errorf("記帳頁貼的標籤 %v，要只有露營", a.Entry.TagIDs)
 	}
 }
 
-func TestOfflineTheEntryCannotAddASubcategoryOrATag(t *testing.T) {
-	a, _ := entryWithCategories(t)
-	a.CameOnline(false)
-	if a.CanChangeCategories() {
-		t.Error("離線時可以修改分類")
-	}
-	a.EntryAddSubcategory()
-	a.SubcategoryForm.Name = "下午茶"
-	if _, ok := a.SubcategorySave(); ok {
-		t.Error("離線時送出了子類別")
-	}
-	a.EntryAddTag()
-	a.TagForm.Name = "露營"
-	if _, ok := a.TagSave(); ok {
-		t.Error("離線時送出了標籤")
-	}
-	if a.SubcategoryForm.Change.Error == "" || a.TagForm.Change.Error == "" {
-		t.Error("沒有說明需要連線")
-	}
-}
-
 func TestNewAndMovedSubcategoriesComeAfterTheOthersAndBeforeTheSystemOnes(t *testing.T) {
-	a, s := categoriesApp(t)
+	a := categoriesApp(t)
 	a.OpenSubcategoryForm("", "other")
 	a.SubcategoryForm.Name = "捐款"
-	sender(t, a, s)(a.SubcategorySave())
+	acceptChange(t, a)(a.SubcategorySave())
 	a.OpenSubcategoryForm("lunch", "")
 	a.SubcategoryForm.ChooseCategory("other")
-	sender(t, a, s)(a.SubcategorySave())
+	acceptChange(t, a)(a.SubcategorySave())
 	got := subcategoryNames(categoryRow(t, a.Categories.Content.Expense, "other"))
 	if want := []string{"雜項", "捐款", "午餐", "匯兌損益", "未記錄的現金支出"}; !slices.Equal(got, want) {
 		t.Errorf("其他的子類別 %v，要 %v", got, want)
@@ -211,14 +179,13 @@ func TestNewAndMovedSubcategoriesComeAfterTheOthersAndBeforeTheSystemOnes(t *tes
 }
 
 func TestANewTagComesAfterTheUsedTagsAndInNameOrderAmongTheUnused(t *testing.T) {
-	a, s := categoriesApp(t)
-	a.OpenEntry(s.Today())
+	a := categoriesApp(t)
+	a.OpenEntry(today)
 	a.MerchantTagUsesCached(merchantTagUses(usesOf(), usesOf("non-essential", 1)), true)
-	st, err := s.ReadSettings(t.Context())
-	a.EntrySettingsRead(st, err)
+	a.EntrySettingsRead(entrySettings(), nil)
 	a.OpenTagForm("")
 	a.TagForm.Name = "露營"
-	sender(t, a, s)(a.TagSave())
+	acceptChange(t, a)(a.TagSave())
 	want := []string{"非必要", "旅行", "露營"}
 	if got := names(a.Categories.Content.Tags); !slices.Equal(got, want) {
 		t.Errorf("分類頁的標籤 %v，要 %v", got, want)
@@ -229,21 +196,21 @@ func TestANewTagComesAfterTheUsedTagsAndInNameOrderAmongTheUnused(t *testing.T) 
 }
 
 func TestAnUnarchivedSubcategoryReturnsToTheEntry(t *testing.T) {
-	a, s := entryWithCategories(t)
+	a := entryWithCategories(t)
 	a.OpenSubcategoryForm("lunch", "")
-	sender(t, a, s)(a.SubcategoryArchive(true))
-	if got := a.Categories.Content.Expense.ArchivedSubcategories; len(got) != 1 || got[0].ID != "lunch" {
-		t.Errorf("已封存的子類別 %+v，要只有午餐", got)
+	acceptChange(t, a)(a.SubcategoryArchive(true))
+	if got := a.Categories.Content.Expense.ArchivedSubcategories; len(got) == 0 || !slices.ContainsFunc(got, func(r screen.SubcategoryRow) bool { return r.ID == "lunch" }) {
+		t.Errorf("已封存的子類別 %+v，要有午餐", got)
 	}
 	a.OpenSubcategoryForm("lunch", "")
-	sender(t, a, s)(a.SubcategoryArchive(false))
+	acceptChange(t, a)(a.SubcategoryArchive(false))
 	if !slices.Contains(names(a.Entry.Subcategories()), "午餐") {
 		t.Errorf("記帳頁的子類別 %v，沒有午餐", names(a.Entry.Subcategories()))
 	}
 }
 
 func TestANewSubcategoryTakesItsCategorysIconAndColor(t *testing.T) {
-	a, _ := categoriesApp(t)
+	a := categoriesApp(t)
 	a.OpenSubcategoryForm("", "food")
 	if f := a.SubcategoryForm; f.Icon != "utensils" || f.Color != "#c2703d" {
 		t.Errorf("新子類別的圖示 %q、顏色 %q，要飲食的 utensils、#c2703d", f.Icon, f.Color)
@@ -255,7 +222,7 @@ func TestANewSubcategoryTakesItsCategorysIconAndColor(t *testing.T) {
 }
 
 func TestASystemSubcategoryHasANote(t *testing.T) {
-	a, _ := categoriesApp(t)
+	a := categoriesApp(t)
 	for _, id := range []string{"fx-gain-loss", "unrecorded-cash"} {
 		if subcategoryRow(t, a, id).Note == "" {
 			t.Errorf("%s 沒有說明文字", id)
@@ -271,12 +238,14 @@ func TestASystemSubcategoryComesLastWhateverItsSortOrder(t *testing.T) {
 	s := entrySettings()
 	for i := range s.Subcategories {
 		s.Subcategories[i].SortOrder = 10 + i
+		if s.Subcategories[i].ID == rules.FxGainLossID {
+			s.Subcategories[i].SortOrder = 1
+		}
 	}
-	s.Subcategories[len(s.Subcategories)-1].SortOrder = 1
 	a.CategoriesRead(s, nil)
-	got := subcategoryNames(categoryRow(t, a.Categories.Content.Expense, "food"))
-	if want := []string{"午餐", "晚餐", "匯兌損益"}; !slices.Equal(got, want) {
-		t.Errorf("飲食的子類別 %v，要 %v", got, want)
+	got := subcategoryNames(categoryRow(t, a.Categories.Content.Expense, "other"))
+	if want := []string{"雜項", "匯兌損益", "未記錄的現金支出"}; !slices.Equal(got, want) {
+		t.Errorf("其他的子類別 %v，要 %v", got, want)
 	}
 }
 

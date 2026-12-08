@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type original struct {
@@ -114,9 +113,9 @@ func (e *Entry) itemToSave() string {
 }
 
 func (a *App) OpenTransaction(id string) {
-	m, _ := a.month()
+	m := a.homeBase
 	i := slices.IndexFunc(m.Transactions, func(t rules.StoredTransaction) bool { return t.ID == id })
-	if i < 0 || a.resultUnknown(id) {
+	if i < 0 {
 		return
 	}
 	if rules.Kind(m.Transactions[i].Kind) == rules.KindCashCount {
@@ -127,24 +126,20 @@ func (a *App) OpenTransaction(id string) {
 	if err != nil {
 		return
 	}
-	a.openEntry(e, nil)
+	a.openEntry(e)
 }
 
-func (a *App) EntryDelete() (syncer.Submission, bool) {
+func (a *App) EntryDelete() (Submission, bool) {
 	e := a.Entry
 	if e == nil || !e.Editing() {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	tx := e.original.tx
-	recorded, err := editEntry(tx, e.settings)
+	sub, err := e.prepare(rules.DeleteTransaction{TxID: tx.ID, SeenVersion: tx.Version}, tx)
 	if err != nil {
 		e.Error = errorText(err)
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
-	sub, preview, err := e.prepare(rules.DeleteTransaction{TxID: tx.ID, SeenVersion: tx.Version}, tx)
-	if err != nil {
-		e.Error = errorText(err)
-		return syncer.Submission{}, false
-	}
-	return a.put(&Outgoing{Title: recorded.title(), Delete: true, submission: sub, preview: preview, seen: []rules.StoredTransaction{tx}})
+	a.CloseEntry()
+	return sub, true
 }

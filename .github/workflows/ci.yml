@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ts:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -21,45 +21,14 @@ jobs:
           fetch-depth: 2
       - id: changes
         uses: ./.github/actions/code-changed
-      - uses: pnpm/action-setup@v6
-        if: steps.changes.outputs.code == 'true'
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 24
-          cache: pnpm
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.code != 'true'
-        with:
-          node-version: 24
-      - name: Agent 指引的大小
-        run: node scripts/doc-sizes.ts
-      - name: 隱私檢查
-        run: node scripts/privacy-guard.ts
-      - uses: ./.github/actions/restore-go
-        if: steps.changes.outputs.code == 'true'
-      - if: steps.changes.outputs.code == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.changes.outputs.code == 'true'
-        run: pnpm check ts
-        env:
-          VITEST_MAX_WORKERS: 4
-
-  go:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: changes
-        uses: ./.github/actions/code-changed
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 24
       - id: restore-go
-        if: steps.changes.outputs.code == 'true'
         uses: ./.github/actions/restore-go
+      - name: Agent 指引的大小
+        if: steps.changes.outputs.code != 'true'
+        run: go run ./cmd/check doc-sizes
+      - name: 隱私檢查
+        if: steps.changes.outputs.code != 'true'
+        run: go run ./cmd/check privacy-guard
       - name: 讀 golangci-lint 的 cache
         id: lint-cache
         if: steps.changes.outputs.code == 'true'
@@ -83,15 +52,16 @@ jobs:
           curl -sSfL "$base/golangci-lint-${version#v}-checksums.txt" | grep " $name.tar.gz\$" | sha256sum -c -
           tar -xzf "$name.tar.gz"
           echo "GOLANGCI_LINT=$dir/$name/golangci-lint" >> "$GITHUB_ENV"
-      - if: steps.changes.outputs.code == 'true'
-        run: node scripts/check.ts go
+      - name: 執行全部檢查
+        if: steps.changes.outputs.code == 'true'
+        run: go run ./cmd/check
       - name: 存 Go 本身的 cache
         if: github.event_name == 'push' && steps.changes.outputs.code == 'true' && steps.restore-go.outputs.toolchain-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ steps.restore-go.outputs.toolchain-path }}
           key: ${{ steps.restore-go.outputs.toolchain-key }}
-      - name: 存 Go 的 build、module cache
+      - name: 存 Go 的 build、module、MyGo native cache
         if: github.event_name == 'push' && steps.changes.outputs.code == 'true'
         uses: actions/cache/save@v6
         with:
@@ -103,16 +73,3 @@ jobs:
         with:
           path: ~/.cache/golangci-lint
           key: ${{ steps.lint-cache.outputs.cache-primary-key }}
-
-  check:
-    needs: [ts, go]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: ts 和 go 都通過
-        env:
-          TS: ${{ needs.ts.result }}
-          GO: ${{ needs.go.result }}
-        run: |
-          echo "ts=$TS go=$GO"
-          if [ "$TS" != success ] || [ "$GO" != success ]; then exit 1; fi
