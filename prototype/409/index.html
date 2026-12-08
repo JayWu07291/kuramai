@@ -1,0 +1,2654 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuramai #409 原型 — Local-First 受影響畫面改版（A / B / C 三套變體）</title>
+<!--
+  PROTOTYPE (throwaway): #409 受影響畫面的改版
+  Three structurally distinct variants (A / B / C) of the redesigned Local-First sync & backup screens,
+  switchable via ?variant=A|B|C and the floating bottom bar (or Left/Right arrow keys).
+  Strictly uses DESIGN.md tokens (402x874 DeviceFrame, 蔚藍漂流 dark / 藍調 light, 3 elevation levels, radii 8/12/20/28/36/999).
+-->
+<style>
+:root, [data-theme="dark"] {
+  --background: #0b161a;
+  --surface: #19272c;
+  --raised: #324045;
+  --border: #39464b;
+  --text: #cad9de;
+  --text-muted: #82959b;
+  --accent: #47bbdf;
+  --accent-text: #070e11;
+  --expense: #e88081;
+  --income: #76c598;
+  --danger: #fd9b9b;
+  --quiet: #9aa4b8;
+  --bar-mat: rgba(25, 39, 44, 0.72);
+  --disabled-primary-bg: color-mix(in srgb, #47bbdf 30%, #19272c);
+  --disabled-primary-fg: color-mix(in srgb, #cad9de 45%, #19272c);
+}
+[data-theme="light"] {
+  --background: #ffffff;
+  --surface: #f5f5f7;
+  --raised: #ffffff;
+  --border: #e3e3e6;
+  --text: #181818;
+  --text-muted: #6a6a6a;
+  --accent: #017bad;
+  --accent-text: #ffffff;
+  --expense: #b94642;
+  --income: #267543;
+  --danger: #d70015;
+  --quiet: #7a869d;
+  --bar-mat: rgba(245, 245, 247, 0.72);
+  --disabled-primary-bg: color-mix(in srgb, #017bad 30%, #f5f5f7);
+  --disabled-primary-fg: color-mix(in srgb, #181818 45%, #f5f5f7);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #050a0d;
+  color: #cad9de;
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px 20px 96px;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.btn-reset { all: unset; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.btn-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn-reset:disabled { cursor: default; opacity: 0.4; }
+
+/* ====== Device Frame (402x874) ====== */
+.phone-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 20px;
+}
+.phone-frame {
+  position: relative;
+  width: 402px;
+  height: 874px;
+  border-radius: 54px;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--text);
+  box-shadow: 0 0 0 10px #1a2226, 0 0 0 11px #2e393e;
+  flex-shrink: 0;
+  user-select: none;
+}
+.status-bar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 62px;
+  z-index: 90;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px 28px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.dynamic-island {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 126px;
+  height: 37px;
+  border-radius: 999px;
+  background: #000;
+  z-index: 95;
+  pointer-events: none;
+}
+.home-indicator {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 134px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text);
+  opacity: 0.35;
+  z-index: 95;
+  pointer-events: none;
+}
+.zones-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 88;
+  pointer-events: none;
+}
+.zone-hard { position: absolute; top: 0; left: 0; right: 0; height: 218px; background: rgba(253, 155, 155, 0.12); border-bottom: 1px dashed rgba(253, 155, 155, 0.5); }
+.zone-reach { position: absolute; top: 218px; left: 0; right: 0; height: 306px; background: rgba(223, 183, 111, 0.08); border-bottom: 1px dashed rgba(223, 183, 111, 0.5); }
+.zone-easy { position: absolute; top: 524px; left: 0; right: 0; height: 350px; background: rgba(118, 197, 152, 0.10); }
+.zone-label { position: absolute; right: 10px; bottom: 4px; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.65); color: #fff; }
+
+/* ====== App Surfaces & Typography ====== */
+.app-screen {
+  position: absolute;
+  inset: 0;
+  background: var(--background);
+  color: var(--text);
+  overflow: hidden;
+}
+.scroll-body {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 114px 16px 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.scroll-body.subpage { padding-bottom: 120px; }
+.scroll-body::-webkit-scrollbar { display: none; }
+
+.top-bar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 114px;
+  padding-top: 62px;
+  z-index: 30;
+  background: var(--bar-mat);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+.top-bar-inner {
+  height: 52px;
+  padding: 0 4px;
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
+  align-items: center;
+}
+.top-bar-title {
+  margin: 0;
+  text-align: center;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  border-radius: 999px;
+}
+.icon-btn:active { background: var(--surface); }
+
+/* Banners under top bar */
+.status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-muted);
+  text-align: center;
+}
+.status-banner.danger { color: var(--danger); }
+.status-banner .banner-act {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 4px 6px;
+}
+
+/* Cards & Grouped Rows */
+.section-wrap { display: flex; flex-direction: column; gap: 8px; }
+.section-title {
+  margin: 0 16px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.card {
+  background: var(--surface);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.card-pad { padding: 16px; }
+.row {
+  position: relative;
+  min-height: 52px;
+  padding: 12px 12px 12px 16px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 24px 1fr auto auto;
+  align-items: center;
+  column-gap: 12px;
+  text-align: left;
+  color: var(--text);
+}
+.row.no-icon { grid-template-columns: 1fr auto auto; }
+.row.clickable:active { background: color-mix(in srgb, var(--surface) 86%, var(--text)); }
+.row-title { font-size: 17px; line-height: 22px; font-weight: 500; }
+.row-sub { font-size: 13px; line-height: 18px; color: var(--text-muted); margin-top: 2px; }
+.row-val { font-size: 15px; line-height: 20px; color: var(--text-muted); text-align: right; }
+.row-val.danger { color: var(--danger); font-weight: 600; }
+.row-val.accent { color: var(--accent); font-weight: 600; }
+.row-val.ok { color: var(--income); }
+.row-divider {
+  position: absolute;
+  left: 52px; right: 16px; bottom: 0;
+  height: 1px;
+  background: var(--border);
+}
+.row.no-icon .row-divider { left: 16px; }
+
+/* Tags & Chips */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tag.accent { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--accent); }
+.tag.danger { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); color: var(--danger); }
+.tag.ok { background: color-mix(in srgb, var(--income) 18%, var(--surface)); color: var(--income); }
+.tag.muted { color: var(--text-muted); }
+
+.chip-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.chip-row::-webkit-scrollbar { display: none; }
+.chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.chip.selected { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+
+/* Buttons */
+.btn-primary {
+  width: 100%;
+  height: 50px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 17px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.btn-primary:disabled {
+  opacity: 1;
+  background: var(--disabled-primary-bg);
+  color: var(--disabled-primary-fg);
+}
+.btn-secondary {
+  width: 100%;
+  height: 50px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.btn-secondary.on-card { background: var(--raised); }
+.btn-danger {
+  width: 100%;
+  height: 50px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 17px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.btn-danger.on-card { background: var(--raised); }
+
+.pinned-bottom {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 34px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Segmented Control */
+.seg {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  padding: 4px;
+  background: var(--surface);
+  border-radius: 12px;
+  gap: 4px;
+}
+.seg-item {
+  height: 36px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.seg-item.active { background: var(--raised); color: var(--text); }
+
+/* Inputs */
+.field-label { font-size: 13px; color: var(--text-muted); margin-bottom: 6px; display: block; }
+.text-input, .text-area {
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  padding: 12px;
+  outline: none;
+}
+.on-card .text-input, .on-card .text-area { background: var(--raised); }
+.text-input:focus, .text-area:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.text-input.bad, .text-area.bad { box-shadow: inset 0 0 0 2px var(--danger); }
+.field-err { min-height: 18px; font-size: 13px; color: var(--danger); margin-top: 6px; }
+
+/* Empty state (KEmpty) */
+.k-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 24px 24px;
+  gap: 10px;
+}
+.k-empty-pic { color: var(--quiet); margin-bottom: 4px; }
+.k-empty-title { font-size: 17px; line-height: 22px; font-weight: 600; margin: 0; }
+.k-empty-desc { font-size: 15px; line-height: 20px; color: var(--text-muted); margin: 0; max-width: 280px; }
+
+/* Tab Capsule */
+.tab-capsule-wrap {
+  position: absolute;
+  left: 16px; right: 16px; bottom: 24px;
+  height: 62px;
+  z-index: 35;
+  display: flex;
+  justify-content: center;
+}
+.tab-capsule {
+  width: 370px;
+  height: 62px;
+  border-radius: 999px;
+  background: var(--bar-mat);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  padding: 4px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.tab-item {
+  position: relative;
+  border-radius: 999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 500;
+}
+.tab-item.current { background: var(--raised); color: var(--accent); }
+.tab-dot {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.tab-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tab-add-pill {
+  width: 56px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Modal / Dialog / Bottom Sheet */
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.48);
+  z-index: 60;
+}
+.dialog-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.dialog-box {
+  pointer-events: auto;
+  width: 310px;
+  background: var(--surface);
+  border-radius: 28px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dialog-title { margin: 6px 6px 0; font-size: 17px; line-height: 22px; font-weight: 600; }
+.dialog-desc { margin: 0 6px; font-size: 14px; line-height: 20px; color: var(--text-muted); }
+.dialog-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dialog-btn {
+  height: 48px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dialog-btn.accent { background: var(--accent); color: var(--accent-text); }
+.dialog-btn.danger { color: var(--danger); }
+
+.sheet-box {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 66;
+  background: var(--surface);
+  border-radius: 36px 36px 0 0;
+  padding: 12px 20px 38px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 82%;
+  overflow-y: auto;
+}
+.grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  margin: 0 auto 2px;
+  flex-shrink: 0;
+}
+
+/* Camera Viewfinder Mock (plugins/camera overlay) */
+.camera-view {
+  position: relative;
+  border-radius: 20px;
+  background: #060d10;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.camera-frame {
+  width: 176px;
+  height: 176px;
+  border-radius: 20px;
+  border: 2px solid var(--accent);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(71, 187, 223, 0.05);
+}
+.camera-full {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 42%, #13252c 0%, #050b0e 72%);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Toast */
+.toast-wrap {
+  position: absolute;
+  left: 16px; right: 16px; top: 72px;
+  z-index: 85;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.toast-pill {
+  min-height: 44px;
+  padding: 8px 18px 8px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Variant C 2-col tiles */
+.tile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tile-k { font-size: 13px; color: var(--text-muted); }
+.tile-v { font-size: 17px; font-weight: 600; line-height: 22px; }
+.tile-sub { font-size: 12px; color: var(--text-muted); line-height: 16px; }
+
+/* Alert card inside content */
+.alert-card {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.alert-card.accent-border { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+
+/* Spin animation for syncing */
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinning { animation: spin 1s linear infinite; }
+
+/* ====== Side Inspector & Scenario Panel ====== */
+.side-panel {
+  width: 440px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.panel-box {
+  background: #0f1b20;
+  border: 1px solid #24353c;
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel-h {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #e2edf1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.panel-desc { margin: 0; font-size: 13px; line-height: 19px; color: #8fa5ac; }
+.badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(71, 187, 223, 0.16);
+  color: #47bbdf;
+}
+.scenario-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.sc-btn {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #17272d;
+  border: 1px solid #283b43;
+  color: #cad9de;
+  font-size: 13px;
+  line-height: 17px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sc-btn:hover { border-color: #47bbdf; }
+.sc-btn.active { background: #1e3842; border-color: #47bbdf; }
+.sc-btn strong { font-size: 13px; color: #e8f3f7; }
+.sc-btn span { font-size: 11px; color: #8ba2aa; }
+
+.toggle-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.t-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #17272d;
+  border: 1px solid #283b43;
+  color: #cad9de;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.t-pill.on { background: #47bbdf; color: #070e11; border-color: #47bbdf; }
+
+.state-kv {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 6px 10px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.state-kv dt { color: #82959b; }
+.state-kv dd { margin: 0; color: #dce8ec; word-break: break-all; }
+
+.log-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 120px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: #9cb2ba;
+}
+.log-list li { padding: 4px 8px; border-radius: 8px; background: #142228; }
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.diff-table th, .diff-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid #203138;
+  vertical-align: top;
+}
+.diff-table th { color: #82959b; font-weight: 600; }
+
+/* ====== Floating Bottom Prototype Switcher (UI.md) ====== */
+.proto-switcher {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 999;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 999px;
+  background: #f2f7f9;
+  color: #0b161a;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255,255,255,0.6);
+}
+.proto-sw-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: #dce8ec;
+  color: #0b161a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  border: none;
+}
+.proto-sw-btn:hover { background: #47bbdf; color: #070e11; }
+.proto-sw-label {
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.proto-sw-hint {
+  font-size: 11px;
+  color: #4f646b;
+  padding-right: 10px;
+}
+</style>
+</head>
+<body>
+
+<div class="phone-wrap">
+  <div id="phone" class="phone-frame" data-theme="dark"></div>
+</div>
+
+<aside class="side-panel">
+  <div class="panel-box">
+    <h2 class="panel-h">
+      <span>#409 Local-First 畫面原型</span>
+      <span class="badge">PROTOTYPE</span>
+    </h2>
+    <p class="panel-desc">
+      比較 3 套結構不同的改版設計（底部浮動列或鍵盤 <kbd>←</kbd> <kbd>→</kbd> 切換）。左側 iPhone 畫面完全可點擊，右側快速切入各情境並即時檢視底層狀態。
+    </p>
+    <div class="toggle-row" id="env-toggles"></div>
+  </div>
+
+  <div class="panel-box">
+    <h2 class="panel-h">情境導覽（點擊直接切入狀態）</h2>
+    <div class="scenario-grid" id="scenarios"></div>
+  </div>
+
+  <div class="panel-box">
+    <h2 class="panel-h">三套變體的結構差異</h2>
+    <table class="diff-table">
+      <thead>
+        <tr><th>區域</th><th>A 分頁卡片流</th><th>B 單手熱區＋Sheet</th><th>C 資訊磚＋預覽確認</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>設定主頁</td><td>「同步與備份」1 列；移除快取</td><td>同 A；異常時頂欄下直接顯示動作橫幅</td><td>「同步與備份」+「歷史快照」2 列；其他留唯讀本機帳本大小</td></tr>
+        <tr><td>配對流程</td><td>推入頁＋分段切 QR / 貼上</td><td>直接開全螢幕相機＋底部貼上鈕</td><td>Sheet 選方式；貼上先預覽環境/key_id 再確認</td></tr>
+        <tr><td>版本分歧</td><td>推入獨立決策頁（上下兩卡）</td><td>不可誤觸關閉的 Bottom Sheet（左右對比）</td><td>帶安全保護清單的全螢幕決策頁</td></tr>
+        <tr><td>歷史快照</td><td>獨立列表頁＋確認對話框</td><td>列表點選開 Bottom Sheet 預覽詳情</td><td>帶篩選膠囊列表＋獨立舊金鑰匯入頁</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel-box">
+    <h2 class="panel-h">即時狀態（純記憶體模擬）</h2>
+    <dl class="state-kv" id="state-kv"></dl>
+    <ul class="log-list" id="state-log"></ul>
+  </div>
+</aside>
+
+<div class="proto-switcher" role="region" aria-label="原型變體切換">
+  <button class="proto-sw-btn" id="sw-prev" aria-label="上一個變體">←</button>
+  <span class="proto-sw-label" id="sw-label">A (分頁卡片流)</span>
+  <span class="proto-sw-hint">← / → 切換</span>
+  <button class="proto-sw-btn" id="sw-next" aria-label="下一個變體">→</button>
+</div>
+
+<script>
+(() => {
+  // ====== Icons (Remix-style 24x24 stroke=2) ======
+  const I = {
+    back: 'M15 18l-6-6 6-6',
+    next: 'M9 6l6 6-6 6',
+    close: 'M6 6l12 12M18 6L6 18',
+    check: 'M5 12l5 5L20 7',
+    home: 'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+    stats: 'M4 19h16M7 16v-5M12 16V8M17 16v-3',
+    plus: 'M12 5v14M5 12h14',
+    accounts: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
+    settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+    cloud: 'M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 7 8a4.5 4.5 0 0 0-.5 11z',
+    cloudOff: 'M2 2l20 20M9.3 5.3A6 6 0 0 1 18.4 10.1 4.5 4.5 0 0 1 20.5 17M6.5 19h11M6.5 19a4.5 4.5 0 0 1-1-8.9',
+    sync: 'M21 12a9 9 0 0 1-15.4 6.4M3 12a9 9 0 0 1 15.4-6.4M21 5v5h-5M3 19v-5h5',
+    qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM19 14h1v6h-6v-1',
+    paste: 'M9 4h6a1 1 0 0 1 1 1v2H8V5a1 1 0 0 1 1-1zM8 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2',
+    history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
+    key: 'M15 7a4 4 0 1 0-3.5 5.9L4 20.4V22h3v-2h2v-2h2l1.1-1.1A4 4 0 0 0 15 7z',
+    alert: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18.4A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0z',
+    fork: 'M6 4v16M18 4v6a4 4 0 0 1-4 4H6M18 4l-3 3M18 4l3 3',
+    repeat: 'M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3',
+    budget: 'M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+    tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
+    theme: 'M12 3a9 9 0 1 0 9 9c0-1.5-1.2-2.5-2.5-2.5H16a2 2 0 0 1-2-2V5.5C14 4.2 13.2 3 12 3z',
+    info: 'M12 16v-4M12 8h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+    db: 'M4 6c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+    flame: 'M12 2c1.5 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4.5 2.5-6 .5 1.5 1.5 2 2.5 2-1-2-.5-4.5 0-6z',
+    unlink: 'M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2M3 3l18 18',
+    lock: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z',
+    download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
+    upload: 'M12 15V3M7 8l5-5 5 5M5 21h14',
+    shield: 'M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4z',
+  };
+  function svg(path, size = 24, stroke = 2, cls = '') {
+    return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"></path></svg>`;
+  }
+
+  // ====== Variants ======
+  const VARIANTS = [
+    { key: 'Final', name: '定案組合（A版面＋B相機與快照預覽）' },
+    { key: 'A', name: '分頁卡片流' },
+    { key: 'B', name: '單手熱區＋Sheet' },
+    { key: 'C', name: '資訊磚＋預覽確認' },
+  ];
+  function readVariantFromURL() {
+    const p = new URLSearchParams(location.search).get('variant');
+    return VARIANTS.some(v => v.key === p) ? p : 'Final';
+  }
+
+  // ====== Initial Snapshots Data ======
+  const BASE_SNAPSHOTS = [
+    { seq: 43, time: '今日 15:10', day: '2026/12/08', size: '1.8 MB', keyId: 'k2', userVer: 6, note: '較新版本 APP 建立', txCount: 1848 },
+    { seq: 42, time: '今日 14:32', day: '2026/12/08', size: '1.8 MB', keyId: 'k2', userVer: 5, note: '目前同步版本', txCount: 1845 },
+    { seq: 41, time: '昨日 21:05', day: '2026/12/07', size: '1.8 MB', keyId: 'k2', userVer: 5, note: '自動備份', txCount: 1841 },
+    { seq: 40, time: '12/05 18:40', day: '2026/12/05', size: '1.7 MB', keyId: 'k1', userVer: 5, note: '換鎖前舊金鑰加密', txCount: 1829 },
+    { seq: 39, time: '12/01 09:12', day: '2026/12/01', size: '1.7 MB', keyId: 'k1', userVer: 5, note: '換鎖前舊金鑰加密', txCount: 1802 },
+  ];
+
+  const APP_SUPPORTED_USER_VER = 5;
+
+  // ====== App State ======
+  const state = {
+    variant: readVariantFromURL(),
+    dark: true,
+    channel: 'prod', // 'prod' | 'test'
+    showZones: false,
+    activeScenario: 'paired_ok',
+
+    // Navigation inside phone
+    tab: 'settings', // 'home' | 'settings' | 'recur' | 'categories' | 'budget'
+    page: 'sync', // null (root of tab) | 'sync' | 'pair' | 'conflict' | 'history' | 'recovery' | 'recur' | 'categories' | 'budget'
+    pairTab: 'qr', // for Variant A segmented control
+    pairInput: '',
+    pairErr: '',
+    pairPreview: null, // for Variant C parsed preview
+    historyFilter: 'all', // for Variant C
+    selectedSnap: null, // for Variant B bottom sheet or A/C dialog
+    recoveryInput: '',
+    recoveryErr: '',
+
+    // Overlays
+    dialog: null, // { kind, snap, title, desc, okLabel, okDanger, onOk }
+    sheet: null, // 'pair_pick' | 'conflict' | 'snap_detail' | 'paste_pair' | 'recovery_key'
+    cameraOpen: false, // for Variant B & C full-screen camera
+    toast: '',
+
+    // Core Local-First Sync State
+    paired: true,
+    syncState: 'synced', // 'unpaired' | 'synced' | 'syncing' | 'pending' | 'auth_403' | 'conflict_412' | 'conflict_first_pair'
+    online: true,
+    localSeq: 42,
+    remoteSeq: 42,
+    localTxCount: 1845,
+    remoteTxCount: 1845,
+    localUnsyncedCount: 0,
+    pendingFxCount: 0,
+    lastSyncTime: '今日 14:32',
+    activeKeyId: 'k2',
+    importedOldKeys: [], // e.g. ['k1']
+    tempBackupExists: false,
+    clipboardText: 'kuramai-pair:v1:eyJlbnYiOiJwcm9kIiwia2V5X2lkIjoiazIifQ',
+    localDbSize: '1.8 MB',
+    logs: ['已載入原型：已配對正常狀態（序號 #000042）'],
+  };
+
+  function log(msg) {
+    state.logs.unshift(`${new Date().toLocaleTimeString('zh-TW', { hour12: false })} ${msg}`);
+    if (state.logs.length > 12) state.logs.pop();
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    state.toast = msg;
+    render();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { state.toast = ''; render(); }, 2200);
+  }
+
+  function seqStr(n) { return '#' + String(n).padStart(6, '0'); }
+  function envLabel(ch) { return ch === 'prod' ? '正式' : '測試'; }
+
+  // ====== Scenarios ======
+  const SCENARIOS = [
+    {
+      id: 'fresh_install',
+      title: '1. 全新安裝（未配對）',
+      desc: '移除登入牆，首頁直接可記帳',
+      apply() {
+        state.paired = false;
+        state.syncState = 'unpaired';
+        state.online = true;
+        state.localSeq = 0;
+        state.remoteSeq = 42;
+        state.localTxCount = 0;
+        state.localUnsyncedCount = 0;
+        state.pendingFxCount = 0;
+        state.lastSyncTime = '尚未同步';
+        state.tab = 'home';
+        state.page = null;
+        state.dialog = null; state.sheet = null; state.cameraOpen = false;
+        log('切入：全新安裝（未配對，首頁直接可記帳）');
+      }
+    },
+    {
+      id: 'unpaired_sync_page',
+      title: '2. 同步與備份（未配對）',
+      desc: '查看 QR 掃描＋貼上配對入口',
+      apply() {
+        state.paired = false;
+        state.syncState = 'unpaired';
+        state.online = true;
+        state.localSeq = 0;
+        state.localTxCount = 2;
+        state.localUnsyncedCount = 2;
+        state.lastSyncTime = '尚未同步';
+        state.tab = 'settings';
+        state.page = 'sync';
+        state.pairInput = ''; state.pairErr = ''; state.pairPreview = null;
+        state.dialog = null; state.sheet = null; state.cameraOpen = false;
+        log('切入：同步與備份頁（未配對，本機已有 2 筆離線記帳）');
+      }
+    },
+    {
+      id: 'paired_ok',
+      title: '3. 已配對正常＋手動同步',
+      desc: '環境、時間、立即同步含補算',
+      apply() {
+        state.paired = true;
+        state.syncState = 'synced';
+        state.online = true;
+        state.localSeq = 42;
+        state.remoteSeq = 42;
+        state.localTxCount = 1845;
+        state.remoteTxCount = 1845;
+        state.localUnsyncedCount = 0;
+        state.pendingFxCount = 1;
+        state.lastSyncTime = '今日 14:32';
+        state.tab = 'settings';
+        state.page = 'sync';
+        state.dialog = null; state.sheet = null; state.cameraOpen = false;
+        log('切入：已配對正常（含 1 筆待補算外幣，按立即同步可測補算）');
+      }
+    },
+    {
+      id: 'offline_pending',
+      title: '4. 離線記帳（不再鎖設定）',
+      desc: '離線可改定期交易/類別/預算，待上傳',
+      apply() {
+        state.paired = true;
+        state.syncState = 'pending';
+        state.online = false;
+        state.localSeq = 42;
+        state.remoteSeq = 42;
+        state.localTxCount = 1848;
+        state.localUnsyncedCount = 3;
+        state.lastSyncTime = '今日 14:32';
+        state.tab = 'settings';
+        state.page = null;
+        state.dialog = null; state.sheet = null; state.cameraOpen = false;
+        log('切入：離線記帳（3 筆待上傳，設定與定期交易完全不鎖定）');
+      }
+    },
+    {
+      id: 'auth_403',
+      title: '5. R2 憑證失效（403）',
+      desc: '紅點＋橫幅＋保留本機離線記帳',
+      apply() {
+        state.paired = true;
+        state.syncState = 'auth_403';
+        state.online = true;
+        state.localSeq = 42;
+        state.localTxCount = 1846;
+        state.localUnsyncedCount = 1;
+        state.lastSyncTime = '昨日 21:05';
+        state.tab = 'settings';
+        state.page = 'sync';
+        state.dialog = null; state.sheet = null; state.cameraOpen = false;
+        log('切入：R2 403 憑證失效（停止自動重試，保留本機 SQLite）');
+      }
+    },
+    {
+      id: 'conflict_412',
+      title: '6. 版本分歧（上傳 412）',
+      desc: '日常分歧二選一提示畫面',
+      apply() {
+        state.paired = true;
+        state.syncState = 'conflict_412';
+        state.online = true;
+        state.localSeq = 42;
+        state.remoteSeq = 43;
+        state.localTxCount = 1847;
+        state.remoteTxCount = 1846;
+        state.localUnsyncedCount = 2;
+        state.tab = 'settings';
+        state.dialog = null; state.cameraOpen = false;
+        if (state.variant === 'B') { state.page = 'sync'; state.sheet = 'conflict'; }
+        else { state.page = 'conflict'; state.sheet = null; }
+        log('切入：上傳收到 412 版本分歧（本機基於 #000042，雲端已是 #000043）');
+      }
+    },
+    {
+      id: 'conflict_first_pair',
+      title: '7. 首次配對雙邊有資料',
+      desc: '本機離線記帳遇上 R2 既有快照',
+      apply() {
+        state.paired = true;
+        state.syncState = 'conflict_first_pair';
+        state.online = true;
+        state.localSeq = 0;
+        state.remoteSeq = 42;
+        state.localTxCount = 5;
+        state.remoteTxCount = 1845;
+        state.localUnsyncedCount = 5;
+        state.tab = 'settings';
+        state.dialog = null; state.cameraOpen = false;
+        if (state.variant === 'B') { state.page = 'sync'; state.sheet = 'conflict'; }
+        else { state.page = 'conflict'; state.sheet = null; }
+        log('切入：首次配對發現本機已有 5 筆離線資料且 R2 有 #000042');
+      }
+    },
+    {
+      id: 'history_restore',
+      title: '8. 歷史快照還原（3 案例）',
+      desc: '正常／換鎖舊金鑰／user_version 過高',
+      apply() {
+        state.paired = true;
+        state.syncState = 'synced';
+        state.online = true;
+        state.localSeq = 42;
+        state.remoteSeq = 42;
+        state.activeKeyId = 'k2';
+        state.importedOldKeys = [];
+        state.tab = 'settings';
+        state.page = 'history';
+        state.historyFilter = 'all';
+        state.selectedSnap = null;
+        state.dialog = null; state.sheet = null; state.cameraOpen = false;
+        log('切入：歷史快照頁（含 #43 版本過高、#42/#41 正常、#40/#39 需舊復原金鑰）');
+      }
+    },
+    {
+      id: 'unpair_confirm',
+      title: '9. 解除配對（保留本機）',
+      desc: '只清 Keychain、本機帳本不刪',
+      apply() {
+        state.paired = true;
+        state.syncState = 'synced';
+        state.online = true;
+        state.tab = 'settings';
+        state.page = 'sync';
+        state.sheet = null; state.cameraOpen = false;
+        openUnpairDialog();
+        log('切入：解除配對確認對話框');
+      }
+    },
+    {
+      id: 'settings_root',
+      title: '10. 設定主頁與 5 區簡化',
+      desc: '無快取頁、無離線鎖定、定期交易可改',
+      apply() {
+        state.paired = true;
+        state.syncState = 'pending';
+        state.online = false;
+        state.localUnsyncedCount = 2;
+        state.tab = 'settings';
+        state.page = null;
+        state.dialog = null; state.sheet = null; state.cameraOpen = false;
+        log('切入：設定主頁（離線下檢查移除快取列、定期交易與類別皆可點）');
+      }
+    },
+  ];
+
+  // ====== Domain Actions ======
+  function doLocalAddTx() {
+    state.localTxCount += 1;
+    state.localUnsyncedCount += 1;
+    if (!state.paired) {
+      showToast('已儲存至本機（未配對雲端）');
+      log(`本機記 1 筆交易（共 ${state.localTxCount} 筆，未配對）`);
+    } else if (!state.online) {
+      state.syncState = 'pending';
+      showToast('已儲存至本機（連網後自動上傳）');
+      log(`離線記 1 筆交易（待上傳 ${state.localUnsyncedCount} 筆）`);
+    } else if (state.syncState === 'auth_403') {
+      showToast('已儲存至本機（憑證失效暫停上傳）');
+      log(`憑證失效下本機記 1 筆交易（待重配後上傳）`);
+    } else {
+      state.syncState = 'syncing';
+      showToast('已儲存，背景上傳中…');
+      log('本機記 1 筆交易，觸發防抖自動上傳');
+      render();
+      setTimeout(() => {
+        if (state.syncState === 'syncing') {
+          state.localSeq += 1;
+          state.remoteSeq = Math.max(state.remoteSeq, state.localSeq);
+          state.remoteTxCount = state.localTxCount;
+          state.localUnsyncedCount = 0;
+          state.syncState = 'synced';
+          state.lastSyncTime = '剛剛';
+          log(`防抖上傳完成：新快照 ${seqStr(state.localSeq)}`);
+          showToast(`已備份 ${seqStr(state.localSeq)}`);
+        }
+      }, 750);
+    }
+    render();
+  }
+
+  function doManualSync() {
+    if (!state.paired) return;
+    if (!state.online) { showToast('沒有網路，無法同步'); return; }
+    if (state.syncState === 'auth_403') { showToast('憑證已失效，請重新配對'); return; }
+    if (state.syncState === 'conflict_412' || state.syncState === 'conflict_first_pair') {
+      openConflictUI();
+      return;
+    }
+    state.syncState = 'syncing';
+    log('手動點擊「立即同步」：拉取檢查 → 外幣補算 → 上傳');
+    render();
+    setTimeout(() => {
+      const fx = state.pendingFxCount;
+      state.pendingFxCount = 0;
+      if (state.localUnsyncedCount > 0 || fx > 0) {
+        state.localSeq += 1;
+        state.remoteSeq = state.localSeq;
+        state.remoteTxCount = state.localTxCount;
+        state.localUnsyncedCount = 0;
+      }
+      state.syncState = 'synced';
+      state.lastSyncTime = '剛剛';
+      const msg = fx > 0 ? `已同步・並補算 ${fx} 筆外幣交易` : '已完成同步';
+      log(`立即同步完成（${msg}，序號 ${seqStr(state.localSeq)}）`);
+      showToast(msg);
+    }, 800);
+  }
+
+  function parsePairString(raw) {
+    const s = (raw || '').trim();
+    if (!s.startsWith('kuramai-pair:v1:')) {
+      return { err: '配對碼格式錯誤，開頭須為 kuramai-pair:v1:' };
+    }
+    // Simulate env mismatch if string contains "test" while channel is prod, or vice versa
+    const isTestCode = s.includes('test') || s.includes('dGVzd');
+    const codeEnv = isTestCode ? 'test' : 'prod';
+    if (codeEnv !== state.channel) {
+      return { err: `環境不符：這是「${envLabel(codeEnv)}」配對碼，目前為「${envLabel(state.channel)}」APP` };
+    }
+    return { ok: true, env: codeEnv, keyId: 'k2', bucket: codeEnv === 'prod' ? 'kuramai-prod-private' : 'kuramai-test-private' };
+  }
+
+  function completePairing(fromClipboard) {
+    const hadLocalData = !state.paired && state.localTxCount > 0;
+    state.paired = true;
+    state.activeKeyId = 'k2';
+    state.cameraOpen = false;
+    state.sheet = null;
+    state.pairInput = '';
+    state.pairErr = '';
+    state.pairPreview = null;
+    if (fromClipboard) {
+      state.clipboardText = '（已由 APP 清空）';
+      log('匯入配對碼成功，已呼叫 mygo.Clipboard.Clear() 清空剪貼簿');
+    } else {
+      log('掃描 QR code 配對成功，已寫入 mygo.Secrets（Keychain）');
+    }
+
+    if (hadLocalData && state.remoteSeq > 0) {
+      state.syncState = 'conflict_first_pair';
+      state.remoteTxCount = 1845;
+      if (state.variant === 'B') { state.page = 'sync'; state.sheet = 'conflict'; }
+      else { state.page = 'conflict'; }
+      showToast('配對完成，請選擇帳本版本');
+    } else {
+      state.syncState = 'synced';
+      state.localSeq = Math.max(state.localSeq, 42);
+      state.remoteSeq = state.localSeq;
+      if (state.localTxCount === 0) state.localTxCount = 1845;
+      state.localUnsyncedCount = 0;
+      state.lastSyncTime = '剛剛';
+      state.page = 'sync';
+      showToast(fromClipboard ? '已配對並清空剪貼簿' : '已完成配對');
+    }
+    render();
+  }
+
+  function resolveConflict(choice) {
+    if (choice === 'cloud') {
+      state.tempBackupExists = true;
+      state.localSeq = state.remoteSeq;
+      state.localTxCount = state.remoteTxCount;
+      state.localUnsyncedCount = 0;
+      state.syncState = 'synced';
+      state.lastSyncTime = '剛剛';
+      state.sheet = null;
+      state.page = 'sync';
+      log(`分歧處理：改用雲端 ${seqStr(state.remoteSeq)}，本機舊檔已保留暫存備份`);
+      showToast('已切換為雲端版本（本機舊檔已備份）');
+    } else {
+      state.remoteSeq = Math.max(state.remoteSeq, state.localSeq) + 1;
+      state.localSeq = state.remoteSeq;
+      state.remoteTxCount = state.localTxCount;
+      state.localUnsyncedCount = 0;
+      state.syncState = 'synced';
+      state.lastSyncTime = '剛剛';
+      state.sheet = null;
+      state.page = 'sync';
+      log(`分歧處理：以本機版本強制上傳為下一序號 ${seqStr(state.localSeq)}（雲端原版留在歷史快照）`);
+      showToast(`已上傳本機版本為 ${seqStr(state.localSeq)}`);
+    }
+    render();
+  }
+
+  function openConflictUI() {
+    if (state.variant === 'B') {
+      state.page = 'sync';
+      state.sheet = 'conflict';
+    } else {
+      state.page = 'conflict';
+      state.sheet = null;
+    }
+    render();
+  }
+
+  function openUnpairDialog() {
+    state.dialog = {
+      kind: 'unpair',
+      title: '解除這台 iPhone 的同步配對？',
+      desc: '只會清除 Keychain 中的憑證與金鑰並停止雲端同步；本機帳本資料會完整保留，仍可繼續離線查看與記帳。',
+      okLabel: '解除配對',
+      okDanger: true,
+      onOk() {
+        state.paired = false;
+        state.syncState = 'unpaired';
+        state.lastSyncTime = '尚未同步';
+        state.dialog = null;
+        state.sheet = null;
+        state.page = 'sync';
+        log('已解除配對：清除 Keychain，保留本機 SQLite 帳本');
+        showToast('已解除配對，本機帳本已保留');
+        render();
+      }
+    };
+    render();
+  }
+
+  function onTapSnapshot(snap) {
+    state.selectedSnap = snap;
+    // Final & Variant B show bottom sheet preview first (Q6)
+    if (state.variant === 'B' || state.variant === 'Final') {
+      state.sheet = 'snap_detail';
+      render();
+      return;
+    }
+    executeSnapshotAction(snap);
+  }
+
+  function executeSnapshotAction(snap) {
+    // Case 1: PRAGMA user_version too high
+    if (snap.userVer > APP_SUPPORTED_USER_VER) {
+      state.sheet = null;
+      state.dialog = {
+        kind: 'too_new',
+        title: '需要更新 APP 才能還原',
+        desc: `快照 ${seqStr(snap.seq)} 的資料格式版本為 v${snap.userVer}，高於目前 APP 支援的 v${APP_SUPPORTED_USER_VER}。為避免損毀資料已拒絕覆寫，請先更新 APP。`,
+        okLabel: '前往 SideStore',
+        okDanger: false,
+        okAccent: true,
+        onOk() {
+          state.dialog = null;
+          log(`拒絕還原 ${seqStr(snap.seq)}（user_version ${snap.userVer} > ${APP_SUPPORTED_USER_VER}），引導開啟 SideStore`);
+          showToast('打開 SideStore 更新 APP');
+          render();
+        }
+      };
+      render();
+      return;
+    }
+    // Case 2: Old key required (key_id mismatch and not yet imported)
+    if (snap.keyId !== state.activeKeyId && !state.importedOldKeys.includes(snap.keyId)) {
+      state.recoveryInput = '';
+      state.recoveryErr = '';
+      if (state.variant === 'B' || state.variant === 'Final') {
+        state.sheet = 'recovery_key';
+      } else {
+        state.sheet = null;
+        state.page = 'recovery';
+      }
+      log(`快照 ${seqStr(snap.seq)} 使用換鎖前金鑰 ${snap.keyId}，引導匯入舊復原金鑰`);
+      render();
+      return;
+    }
+    // Case 3: Compatible snapshot -> confirm restore
+    state.sheet = null;
+    state.dialog = {
+      kind: 'restore_ok',
+      title: `還原快照 ${seqStr(snap.seq)}？`,
+      desc: `時間：${snap.day} ${snap.time}（${snap.txCount} 筆交易）。覆寫前會先驗證完整性並保留本機舊檔暫存備份；還原後將以新序號上傳至雲端。`,
+      okLabel: '還原',
+      okDanger: true,
+      onOk() {
+        state.tempBackupExists = true;
+        state.localTxCount = snap.txCount;
+        state.localSeq = state.remoteSeq + 1;
+        state.remoteSeq = state.localSeq;
+        state.lastSyncTime = '剛剛';
+        state.dialog = null;
+        state.page = 'sync';
+        log(`已還原歷史快照 ${seqStr(snap.seq)}（integrity_check 通過），並上傳新序號 ${seqStr(state.localSeq)}`);
+        showToast(`已還原 ${seqStr(snap.seq)}`);
+        render();
+      }
+    };
+    render();
+  }
+
+  function submitRecoveryKey() {
+    const s = (state.recoveryInput || '').trim();
+    const snap = state.selectedSnap;
+    if (!snap) return;
+    if (!s.startsWith(`kuramai-key:v1:${snap.keyId}:`)) {
+      state.recoveryErr = `請貼上對應 ${snap.keyId} 的復原金鑰（開頭為 kuramai-key:v1:${snap.keyId}:）`;
+      render();
+      return;
+    }
+    state.importedOldKeys.push(snap.keyId);
+    state.recoveryInput = '';
+    state.recoveryErr = '';
+    state.sheet = null;
+    state.page = 'history';
+    log(`已臨時匯入舊復原金鑰 ${snap.keyId}（只用於解密歷史快照，不覆蓋目前有效金鑰 ${state.activeKeyId}）`);
+    executeSnapshotAction(snap);
+  }
+
+  // ====== Render Helpers for Phone ======
+  function hasRedDot() {
+    return state.syncState === 'auth_403' || state.syncState === 'conflict_412' || state.syncState === 'conflict_first_pair';
+  }
+
+  function renderGlobalBanner(context) {
+    // context: 'home' | 'settings' | 'recur'
+    if (state.syncState === 'auth_403') {
+      return `
+        <div class="status-banner danger" role="status">
+          ${svg(I.alert, 18)}
+          <span>憑證已失效，請重新配對</span>
+          <button class="btn-reset banner-act" data-act="goto-pair">重新配對</button>
+        </div>`;
+    }
+    if (state.syncState === 'conflict_412' || state.syncState === 'conflict_first_pair') {
+      return `
+        <div class="status-banner danger" role="status">
+          ${svg(I.fork, 18)}
+          <span>雲端與本機版本分歧</span>
+          <button class="btn-reset banner-act" data-act="open-conflict">處理</button>
+        </div>`;
+    }
+    if (!state.online) {
+      // Q8: when unpaired, do not show offline banner on other tabs
+      if (!state.paired) return '';
+      const txt = state.localUnsyncedCount > 0
+        ? `沒有網路・${state.localUnsyncedCount} 筆待上傳`
+        : '沒有網路';
+      return `
+        <div class="status-banner" role="status">
+          ${svg(I.cloudOff, 18)}
+          <span>${txt}</span>
+        </div>`;
+    }
+    return '';
+  }
+
+  function renderTabCapsule(activeTab) {
+    const dot = hasRedDot() ? '<span class="tab-dot"></span>' : '';
+    return `
+      <nav class="tab-capsule-wrap" aria-label="分頁">
+        <div class="tab-capsule">
+          <button class="btn-reset tab-item ${activeTab === 'home' ? 'current' : ''}" data-act="tab-home">
+            ${svg(I.home, 22)}<span>首頁</span>
+          </button>
+          <button class="btn-reset tab-item" data-act="toast-keep">
+            ${svg(I.stats, 22)}<span>統計</span>
+          </button>
+          <button class="btn-reset tab-add" data-act="quick-add-tx" title="模擬本機記一筆">
+            <span class="tab-add-pill">${svg(I.plus, 24, 2.4)}</span>
+          </button>
+          <button class="btn-reset tab-item" data-act="toast-keep">
+            ${svg(I.accounts, 22)}<span>帳戶</span>
+          </button>
+          <button class="btn-reset tab-item ${activeTab === 'settings' ? 'current' : ''}" data-act="tab-settings">
+            ${svg(I.settings, 22)}<span>設定</span>${dot}
+          </button>
+        </div>
+      </nav>`;
+  }
+
+  function syncSummaryValue() {
+    if (!state.paired) return { text: '未配對', cls: '' };
+    if (state.syncState === 'auth_403') return { text: '憑證已失效', cls: 'danger' };
+    if (state.syncState === 'conflict_412' || state.syncState === 'conflict_first_pair') return { text: '版本分歧', cls: 'danger' };
+    if (state.syncState === 'syncing') return { text: '同步中…', cls: 'accent' };
+    if (state.localUnsyncedCount > 0) return { text: `${state.localUnsyncedCount} 筆待上傳`, cls: 'accent' };
+    return { text: state.lastSyncTime, cls: '' };
+  }
+
+  // ====== Screen: Home (to verify removal of login wall & offline queue) ======
+  function renderHomeScreen() {
+    const banner = renderGlobalBanner('home');
+    const isFresh = state.localTxCount === 0;
+    return `
+      <div class="top-bar">
+        <div class="top-bar-inner" style="padding: 0 12px">
+          <span style="display:flex;align-items:center;gap:4px;font-size:15px;font-weight:600;color:${isFresh ? 'var(--text-muted)' : 'var(--accent)'}">
+            ${svg(I.flame, 20)}<span class="num">${isFresh ? 0 : 12}</span>
+          </span>
+          <h1 class="top-bar-title">2026 年 12 月</h1>
+          <span style="display:flex;justify-content:flex-end;color:var(--text-muted);font-size:12px">Local</span>
+        </div>
+      </div>
+      <div class="scroll-body">
+        ${banner}
+        ${isFresh ? `
+          <div class="k-empty" style="padding-top: 84px">
+            <div class="k-empty-pic">${svg(I.accounts, 48, 1.6)}</div>
+            <h2 class="k-empty-title">還沒有付款帳戶</h2>
+            <p class="k-empty-desc">安裝後不需登入即可開始記帳。新增第 1 個付款帳戶，或到「設定 → 同步與備份」配對雲端。</p>
+            <div style="width: 220px; display:flex; flex-direction:column; gap:10px; margin-top: 12px">
+              <button class="btn-reset btn-primary" data-act="quick-add-tx">立即記一筆（示範）</button>
+              <button class="btn-reset btn-secondary" data-act="goto-sync">前往同步與備份</button>
+            </div>
+          </div>
+        ` : `
+          <div class="card card-pad" style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <div style="font-size:13px;color:var(--expense);margin-bottom:4px">月支出</div>
+              <div class="num" style="font-size:28px;font-weight:700;line-height:34px">$14,520</div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:13px;color:var(--text-muted);margin-bottom:4px">本機交易筆數</div>
+              <div class="num" style="font-size:17px;font-weight:600">${state.localTxCount} 筆</div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px">無載入骨架・無送出失敗佇列</div>
+            </div>
+          </div>
+          <div class="section-wrap">
+            <div class="section-title">12/08 星期二</div>
+            <div class="card">
+              <div class="row">
+                <span style="color:#e6a078">${svg(I.tag, 22)}</span>
+                <div>
+                  <div class="row-title">午餐・鼎泰豐</div>
+                  <div class="row-sub">Richart・刷卡${state.pendingFxCount ? '' : ''}</div>
+                </div>
+                <div class="num" style="font-size:17px;font-weight:500">$-480</div>
+                <span></span>
+                <span class="row-divider"></span>
+              </div>
+              <div class="row">
+                <span style="color:#62abe7">${svg(I.tag, 22)}</span>
+                <div>
+                  <div class="row-title">Amazon JP 書籍</div>
+                  <div class="row-sub">現金 (JPY)${state.pendingFxCount ? '・待補算' : '・≈ NT$660'}</div>
+                </div>
+                <div class="num" style="font-size:17px;font-weight:500">¥-3,200</div>
+                <span></span>
+              </div>
+            </div>
+          </div>
+          <div class="card card-pad" style="font-size:13px;line-height:19px;color:var(--text-muted)">
+            <strong style="color:var(--text);display:block;margin-bottom:4px">Local-First 首頁簡化重點</strong>
+            • 安裝後直接可記帳，移除「登入前沒有帳本資料」空白牆與「要先登入」對話框。<br>
+            • 本機 SQLite 即時讀取，移除首頁載入中骨架與「連不上伺服器」錯誤態。<br>
+            • 移除「送出失敗」區塊與「排隊中」列標記（點下方「＋」可立即測試本機寫入）。
+          </div>
+        `}
+      </div>
+      ${renderTabCapsule('home')}
+    `;
+  }
+
+  // ====== Screen: Settings Root (varies across A / B / C) ======
+  function renderSettingsRoot() {
+    const v = state.variant;
+    const sum = syncSummaryValue();
+    // Variant B emphasizes top-bar banner even on Settings root for 403/412/offline; A & C also show consistent banner
+    const banner = renderGlobalBanner('settings');
+    const isTest = state.channel === 'test';
+
+    let syncRows = `
+      <button class="btn-reset row clickable" data-act="goto-sync">
+        ${svg(I.cloud, 24)}
+        <span class="row-title">同步與備份</span>
+        <span class="row-val ${sum.cls}">${sum.text}</span>
+        ${svg(I.next, 16)}
+      </button>`;
+
+    if (v === 'C') {
+      syncRows = `
+        <button class="btn-reset row clickable" data-act="goto-sync">
+          ${svg(I.cloud, 24)}
+          <span class="row-title">同步與備份</span>
+          <span class="row-val ${sum.cls}">${sum.text}</span>
+          ${svg(I.next, 16)}
+          <span class="row-divider"></span>
+        </button>
+        <button class="btn-reset row clickable" data-act="goto-history" ${!state.paired ? 'disabled' : ''}>
+          ${svg(I.history, 24)}
+          <span class="row-title">歷史快照</span>
+          <span class="row-val num">${state.paired ? seqStr(state.remoteSeq) : '未配對'}</span>
+          ${svg(I.next, 16)}
+        </button>`;
+    }
+
+    const otherRows = v === 'C' ? `
+      <div class="row">
+        ${svg(I.db, 24)}
+        <span class="row-title">本機帳本</span>
+        <span class="row-val num">${state.localDbSize}・${state.localTxCount} 筆</span>
+        <span></span>
+        <span class="row-divider"></span>
+      </div>
+      <div class="row">
+        ${svg(I.info, 24)}
+        <span class="row-title">版本</span>
+        <span style="display:flex;align-items:center;gap:8px">
+          <span class="row-val num">0.2.0</span>
+          ${isTest ? '<span class="tag">測試</span>' : ''}
+        </span>
+        <span></span>
+      </div>` : `
+      <div class="row">
+        ${svg(I.info, 24)}
+        <span class="row-title">版本</span>
+        <span style="display:flex;align-items:center;gap:8px">
+          <span class="row-val num">0.2.0</span>
+          ${isTest ? '<span class="tag">測試</span>' : ''}
+        </span>
+        <span></span>
+      </div>`;
+
+    return `
+      <div class="top-bar">
+        <div class="top-bar-inner">
+          <span></span>
+          <h1 class="top-bar-title">設定</h1>
+          <span></span>
+        </div>
+      </div>
+      <div class="scroll-body">
+        ${banner}
+        <div class="section-wrap">
+          <div class="section-title">同步與備份</div>
+          <div class="card">${syncRows}</div>
+        </div>
+
+        <div class="section-wrap">
+          <div class="section-title">記帳</div>
+          <div class="card">
+            <button class="btn-reset row clickable" data-act="goto-recur">
+              ${svg(I.repeat, 24)}
+              <span class="row-title">定期交易</span>
+              <span class="row-val">${!state.online ? '離線可編輯' : ''}</span>
+              ${svg(I.next, 16)}
+              <span class="row-divider"></span>
+            </button>
+            <button class="btn-reset row clickable" data-act="toast-offline-ok">
+              ${svg(I.budget, 24)}
+              <span class="row-title">預算</span>
+              <span class="row-val"></span>
+              ${svg(I.next, 16)}
+              <span class="row-divider"></span>
+            </button>
+            <button class="btn-reset row clickable" data-act="toast-offline-ok">
+              ${svg(I.tag, 24)}
+              <span class="row-title">類別和標籤</span>
+              <span class="row-val"></span>
+              ${svg(I.next, 16)}
+            </button>
+          </div>
+        </div>
+
+        <div class="section-wrap">
+          <div class="section-title">外觀</div>
+          <div class="card">
+            <button class="btn-reset row clickable" data-act="toggle-theme">
+              ${svg(I.theme, 24)}
+              <span class="row-title">主題</span>
+              <span class="row-val">${state.dark ? '蔚藍漂流' : '藍調'}</span>
+              ${svg(I.next, 16)}
+            </button>
+          </div>
+        </div>
+
+        <div class="section-wrap">
+          <div class="section-title">其他</div>
+          <div class="card">${otherRows}</div>
+        </div>
+      </div>
+      ${renderTabCapsule('settings')}
+    `;
+  }
+
+  // ====== Screen: Recurring (demonstrating removal of offline lock & signed-out gate) ======
+  function renderRecurPage() {
+    return `
+      <div class="top-bar">
+        <div class="top-bar-inner">
+          <button class="btn-reset icon-btn" data-act="back-root" aria-label="返回">${svg(I.back, 24)}</button>
+          <h1 class="top-bar-title">定期交易</h1>
+          <button class="btn-reset icon-btn" data-act="toast-recur-add" aria-label="新增">${svg(I.plus, 24)}</button>
+        </div>
+      </div>
+      <div class="scroll-body subpage">
+        ${!state.online ? `
+          <div class="status-banner" role="status">
+            ${svg(I.cloudOff, 18)}
+            <span>沒有網路・規則可照常修改，到期補記待連網同步後執行</span>
+          </div>` : ''}
+        <div class="section-wrap">
+          <div class="section-title">進行中</div>
+          <div class="card">
+            <button class="btn-reset row clickable" data-act="toast-recur-add">
+              <span style="color:#af98e1">${svg(I.repeat, 22)}</span>
+              <div>
+                <div class="row-title">Spotify</div>
+                <div class="row-sub">每月 15 日・下一筆 12/15</div>
+              </div>
+              <span class="row-val num">$-149</span>
+              ${svg(I.next, 16)}
+            </button>
+          </div>
+        </div>
+        <div class="card card-pad" style="font-size:13px;line-height:19px;color:var(--text-muted)">
+          <strong style="color:var(--text);display:block;margin-bottom:4px">對比 #362 舊規格的簡化</strong>
+          • 移除「登入後顯示定期交易」空狀態與載入骨架。<br>
+          • 離線時右上角「＋」與表單「儲存」<strong>維持可用</strong>（本機 SQLite 直接寫入）。<br>
+          • 僅保留 ADR-0034 規則：到期自動補記仍於連網並完成 R2 拉取後執行。
+        </div>
+      </div>
+    `;
+  }
+
+  // ====== Screen: Sync & Backup (3 RADICALLY DIFFERENT VARIANTS) ======
+  function renderSyncPage() {
+    const v = state.variant;
+    const header = `
+      <div class="top-bar">
+        <div class="top-bar-inner">
+          <button class="btn-reset icon-btn" data-act="back-root" aria-label="返回">${svg(I.back, 24)}</button>
+          <h1 class="top-bar-title">同步與備份</h1>
+          <span></span>
+        </div>
+      </div>`;
+
+    const isSyncing = state.syncState === 'syncing';
+    const is403 = state.syncState === 'auth_403';
+    const isConflict = state.syncState === 'conflict_412' || state.syncState === 'conflict_first_pair';
+    const isPending = state.localUnsyncedCount > 0 && !is403 && !isConflict;
+
+    const statusBadgeText = !state.paired ? '僅存本機'
+      : is403 ? '憑證已失效'
+      : isConflict ? '版本分歧'
+      : isSyncing ? '同步中…'
+      : !state.online ? '離線（待上傳）'
+      : isPending ? `${state.localUnsyncedCount} 筆待上傳`
+      : '已同步';
+    const statusBadgeCls = is403 || isConflict ? 'danger' : isSyncing || isPending ? 'accent' : !state.paired || !state.online ? 'muted' : 'ok';
+
+    // ---------- FINAL & VARIANT A: 分頁卡片流（延續 #362 單欄卡片節奏） ----------
+    if (v === 'A' || v === 'Final') {
+      const qrAct = v === 'Final' ? 'open-camera-full' : 'open-pair-qr';
+      const pasteAct = v === 'Final' ? 'open-paste-sheet' : 'open-pair-paste';
+      if (!state.paired) {
+        return `${header}
+          <div class="scroll-body subpage">
+            <div class="k-empty" style="padding-top: 48px">
+              <div class="k-empty-pic">${svg(I.cloud, 52, 1.6)}</div>
+              <h2 class="k-empty-title">尚未配對雲端備份</h2>
+              <p class="k-empty-desc">帳本已安全存在這台 iPhone（${state.localTxCount} 筆交易）。配對 R2 後會自動端對端加密備份並與電腦同步。</p>
+            </div>
+            <div class="card">
+              <div class="row no-icon">
+                <span class="row-title">目前環境</span>
+                <span class="tag">${envLabel(state.channel)}</span>
+                <span></span>
+              </div>
+            </div>
+          </div>
+          <div class="pinned-bottom">
+            <button class="btn-reset btn-primary" data-act="${qrAct}">${svg(I.qr, 20)} 掃描 QR code 配對</button>
+            <button class="btn-reset btn-secondary" data-act="${pasteAct}">${svg(I.paste, 20)} 從剪貼簿貼上配對碼</button>
+          </div>`;
+      }
+
+      return `${header}
+        <div class="scroll-body subpage">
+          ${!state.online ? `<div class="status-banner">${svg(I.cloudOff, 18)}<span>沒有網路・新記的帳會在連網後自動上傳</span></div>` : ''}
+          <div class="card">
+            <div style="padding:16px; display:grid; grid-template-columns:44px 1fr auto; gap:12px; align-items:center">
+              <span style="width:44px;height:44px;border-radius:50%;background:var(--raised);display:flex;align-items:center;justify-content:center;color:${is403 || isConflict ? 'var(--danger)' : 'var(--accent)'}">
+                ${svg(is403 ? I.alert : isConflict ? I.fork : I.cloud, 22)}
+              </span>
+              <div>
+                <div style="font-size:17px;font-weight:600;line-height:22px">Cloudflare R2 加密同步</div>
+                <div style="font-size:13px;color:${is403 || isConflict ? 'var(--danger)' : 'var(--text-muted)'};margin-top:2px">
+                  ${is403 ? '憑證已失效，請重新配對（本機可照常記帳）' : isConflict ? '雲端與本機快照序號分歧，請二選一' : `最後同步：${state.lastSyncTime}`}
+                </div>
+              </div>
+              <span class="tag ${statusBadgeCls}">${statusBadgeText}</span>
+            </div>
+            <div class="row no-icon">
+              <span class="row-title">目前環境</span>
+              <span class="tag">${envLabel(state.channel)}</span>
+              <span></span>
+              <span class="row-divider"></span>
+            </div>
+            <div class="row no-icon">
+              <span class="row-title">已同步序號</span>
+              <span class="row-val mono">${seqStr(state.localSeq)}・金鑰 ${state.activeKeyId}</span>
+              <span></span>
+              ${state.localUnsyncedCount > 0 ? '<span class="row-divider"></span>' : ''}
+            </div>
+            ${state.localUnsyncedCount > 0 ? `
+              <div class="row no-icon">
+                <span class="row-title">待上傳變更</span>
+                <span class="row-val accent num">${state.localUnsyncedCount} 筆</span>
+                <span></span>
+              </div>` : ''}
+          </div>
+
+          ${is403 ? `
+            <button class="btn-reset btn-primary" data-act="${qrAct}">${svg(I.qr, 20)} 重新配對</button>
+          ` : isConflict ? `
+            <button class="btn-reset btn-primary" data-act="open-conflict">${svg(I.fork, 20)} 處理版本分歧</button>
+          ` : `
+            <button class="btn-reset btn-primary" data-act="manual-sync" ${(!state.online || isSyncing) ? 'disabled' : ''}>
+              ${svg(I.sync, 20, 2, isSyncing ? 'spinning' : '')} ${isSyncing ? '同步中…' : '立即同步'}
+            </button>
+          `}
+
+          <div class="section-wrap">
+            <div class="section-title">還原與憑證</div>
+            <div class="card">
+              <button class="btn-reset row clickable" data-act="goto-history" ${(!state.online || is403) ? 'disabled' : ''}>
+                ${svg(I.history, 24)}
+                <div>
+                  <div class="row-title">歷史快照還原</div>
+                  <div class="row-sub">從 R2 還原先前版本（含 30 天鎖定紀錄）</div>
+                </div>
+                <span class="row-val"></span>
+                ${svg(I.next, 16)}
+                <span class="row-divider"></span>
+              </button>
+              <button class="btn-reset row clickable" data-act="${qrAct}">
+                ${svg(I.qr, 24)}
+                <span class="row-title">重新配對</span>
+                <span class="row-val"></span>
+                ${svg(I.next, 16)}
+              </button>
+            </div>
+          </div>
+
+          <button class="btn-reset btn-danger" data-act="open-unpair">解除配對</button>
+        </div>`;
+    }
+
+    // ---------- VARIANT B: 單手熱區＋即時相機＋Bottom Sheet ----------
+    if (v === 'B') {
+      const heroColor = is403 || isConflict ? 'var(--danger)' : !state.paired ? 'var(--quiet)' : 'var(--accent)';
+      const heroTitle = !state.paired ? '目前僅存於這台 iPhone'
+        : is403 ? '憑證已失效，請重新配對'
+        : isConflict ? '偵測到版本分歧'
+        : isSyncing ? '正在同步加密快照…'
+        : !state.online ? '離線模式（待上傳）'
+        : '雲端加密備份運作中';
+      const heroSub = !state.paired
+        ? `本機已有 ${state.localTxCount} 筆交易・不需登入即可記帳`
+        : is403
+        ? '已暫停自動重試；本機帳本完整保留，可繼續離線記帳'
+        : `環境：${envLabel(state.channel)}・最後同步 ${state.lastSyncTime}・${seqStr(state.localSeq)}`;
+
+      return `${header}
+        <div class="scroll-body subpage" style="justify-content: space-between; padding-bottom: 144px">
+          <div style="display:flex;flex-direction:column;align-items:center;text-align:center;padding:28px 12px 12px;gap:10px">
+            <span style="width:68px;height:68px;border-radius:50%;background:var(--surface);display:flex;align-items:center;justify-content:center;color:${heroColor}">
+              ${svg(is403 ? I.alert : isConflict ? I.fork : !state.online ? I.cloudOff : I.cloud, 32, 1.8, isSyncing ? 'spinning' : '')}
+            </span>
+            <div style="font-size:20px;font-weight:700;line-height:26px">${heroTitle}</div>
+            <div style="font-size:13px;line-height:19px;color:var(--text-muted);max-width:300px">${heroSub}</div>
+            <div style="display:flex;gap:8px;margin-top:4px">
+              <span class="tag">${envLabel(state.channel)} APP</span>
+              <span class="tag ${statusBadgeCls}">${statusBadgeText}</span>
+              ${state.tempBackupExists ? '<span class="tag muted">已留本機暫存備份</span>' : ''}
+            </div>
+          </div>
+
+          <div class="section-wrap" style="margin-top:auto">
+            <div class="section-title">操作（單手熱區）</div>
+            <div class="card">
+              ${!state.paired ? `
+                <button class="btn-reset row clickable" data-act="open-paste-sheet">
+                  ${svg(I.paste, 24)}
+                  <span class="row-title">從剪貼簿貼上配對碼</span>
+                  <span class="row-val">1Password</span>
+                  ${svg(I.next, 16)}
+                </button>
+              ` : `
+                <button class="btn-reset row clickable" data-act="goto-history" ${(!state.online || is403) ? 'disabled' : ''}>
+                  ${svg(I.history, 24)}
+                  <span class="row-title">歷史快照還原</span>
+                  <span class="row-val num">最近 30 份</span>
+                  ${svg(I.next, 16)}
+                  <span class="row-divider"></span>
+                </button>
+                <button class="btn-reset row clickable" data-act="open-camera-full">
+                  ${svg(I.qr, 24)}
+                  <span class="row-title">掃描 QR code 重新配對</span>
+                  <span class="row-val"></span>
+                  ${svg(I.next, 16)}
+                  <span class="row-divider"></span>
+                </button>
+                <button class="btn-reset row clickable" data-act="open-unpair">
+                  <span style="color:var(--danger)">${svg(I.unlink, 24)}</span>
+                  <span class="row-title" style="color:var(--danger)">解除配對</span>
+                  <span class="row-val">保留本機帳本</span>
+                  <span></span>
+                </button>
+              `}
+            </div>
+          </div>
+        </div>
+        <div class="pinned-bottom">
+          ${!state.paired ? `
+            <button class="btn-reset btn-primary" data-act="open-camera-full">${svg(I.qr, 20)} 掃描電腦 QR code 配對</button>
+          ` : is403 ? `
+            <button class="btn-reset btn-primary" data-act="open-camera-full">${svg(I.qr, 20)} 立即重新配對</button>
+          ` : isConflict ? `
+            <button class="btn-reset btn-primary" data-act="open-conflict">${svg(I.fork, 20)} 檢視並解決版本分歧</button>
+          ` : `
+            <button class="btn-reset btn-primary" data-act="manual-sync" ${(!state.online || isSyncing) ? 'disabled' : ''}>
+              ${svg(I.sync, 20, 2, isSyncing ? 'spinning' : '')} ${isSyncing ? '同步中…' : '立即同步'}
+            </button>
+          `}
+        </div>`;
+    }
+
+    // ---------- VARIANT C: 儀表資訊磚＋預覽確認型 ----------
+    return `${header}
+      <div class="scroll-body subpage">
+        <div class="tile-grid">
+          <div class="tile">
+            <span class="tile-k">雲端狀態</span>
+            <span class="tile-v" style="color:${is403 || isConflict ? 'var(--danger)' : state.paired ? 'var(--accent)' : 'var(--text)'}">${statusBadgeText}</span>
+            <span class="tile-sub">${state.paired ? `最後同步：${state.lastSyncTime}` : '尚未連線至 R2'}</span>
+          </div>
+          <div class="tile">
+            <span class="tile-k">本機帳本（${envLabel(state.channel)}）</span>
+            <span class="tile-v num">${state.localTxCount} 筆</span>
+            <span class="tile-sub mono">${state.paired ? `${seqStr(state.localSeq)}・${state.activeKeyId}` : state.localDbSize}</span>
+          </div>
+        </div>
+
+        ${is403 ? `
+          <div class="alert-card">
+            <div style="display:flex;align-items:center;gap:8px;color:var(--danger);font-weight:600;font-size:15px">
+              ${svg(I.alert, 20)} R2 憑證已失效（403）
+            </div>
+            <div style="font-size:13px;line-height:19px;color:var(--text-muted)">
+              已停止自動重試以省電。這台 iPhone 的本機帳本不受影響，仍可離線查看與記帳；重新配對即可恢復同步。
+            </div>
+            <button class="btn-reset btn-primary" data-act="open-pair-sheet">選擇重新配對方式</button>
+          </div>` : ''}
+
+        ${isConflict ? `
+          <div class="alert-card">
+            <div style="display:flex;align-items:center;gap:8px;color:var(--danger);font-weight:600;font-size:15px">
+              ${svg(I.fork, 20)} ${state.syncState === 'conflict_first_pair' ? '首次配對發現雙邊都有資料' : '上傳衝突：版本已分歧（412）'}
+            </div>
+            <div style="font-size:13px;line-height:19px;color:var(--text-muted)">
+              系統絕不自動覆蓋。請選擇改用雲端快照，或將本機版本強制上傳為下一序號。
+            </div>
+            <button class="btn-reset btn-primary" data-act="open-conflict">前往版本二選一</button>
+          </div>` : ''}
+
+        ${!state.paired ? `
+          <div class="alert-card accent-border">
+            <div style="font-weight:600;font-size:15px">尚未啟用 R2 加密同步</div>
+            <div style="font-size:13px;line-height:19px;color:var(--text-muted)">
+              透過 PC CLI 終端機 QR code 或 1Password 剪貼簿貼上配對碼即可連線；公開 .ipa 不含任何私有憑證。
+            </div>
+            <button class="btn-reset btn-primary" data-act="open-pair-sheet">開始配對</button>
+          </div>` : `
+          <div class="section-wrap">
+            <div class="section-title">同步作業</div>
+            <div class="card">
+              <button class="btn-reset row clickable" data-act="manual-sync" ${(!state.online || is403 || isConflict || isSyncing) ? 'disabled' : ''}>
+                <span style="color:var(--accent)">${svg(I.sync, 22, 2, isSyncing ? 'spinning' : '')}</span>
+                <div>
+                  <div class="row-title">${isSyncing ? '同步中…' : '立即同步'}</div>
+                  <div class="row-sub">拉取檢查、補算待補算外幣並上傳變更</div>
+                </div>
+                <span class="row-val"></span>
+                <span></span>
+                <span class="row-divider"></span>
+              </button>
+              <button class="btn-reset row clickable" data-act="goto-history" ${(!state.online || is403) ? 'disabled' : ''}>
+                ${svg(I.history, 22)}
+                <div>
+                  <div class="row-title">瀏覽歷史快照</div>
+                  <div class="row-sub">還原舊版帳本或匯入換鎖前復原金鑰</div>
+                </div>
+                <span class="row-val"></span>
+                ${svg(I.next, 16)}
+              </button>
+            </div>
+          </div>
+
+          <div class="section-wrap">
+            <div class="section-title">配對與憑證</div>
+            <div class="card">
+              <button class="btn-reset row clickable" data-act="open-pair-sheet">
+                ${svg(I.qr, 22)}
+                <span class="row-title">重新配對（更換憑證／金鑰）</span>
+                <span class="row-val"></span>
+                ${svg(I.next, 16)}
+                <span class="row-divider"></span>
+              </button>
+              <button class="btn-reset row clickable" data-act="open-unpair">
+                <span style="color:var(--danger)">${svg(I.unlink, 22)}</span>
+                <div>
+                  <div class="row-title" style="color:var(--danger)">解除配對</div>
+                  <div class="row-sub">只清除 Keychain，保留本機帳本</div>
+                </div>
+                <span class="row-val"></span>
+                <span></span>
+              </button>
+            </div>
+          </div>
+        `}
+      </div>`;
+  }
+
+  // ====== Screen: Pair Page (Variant A segmented, Variant C preview-before-confirm) ======
+  function renderPairPage() {
+    const isA = state.variant === 'A';
+    return `
+      <div class="top-bar">
+        <div class="top-bar-inner">
+          <button class="btn-reset icon-btn" data-act="goto-sync" aria-label="返回">${svg(I.back, 24)}</button>
+          <h1 class="top-bar-title">${isA ? '配對裝置' : '貼上配對碼'}</h1>
+          <span></span>
+        </div>
+      </div>
+      <div class="scroll-body subpage">
+        ${isA ? `
+          <div class="seg">
+            <button class="btn-reset seg-item ${state.pairTab === 'qr' ? 'active' : ''}" data-act="pair-tab-qr">掃描 QR code</button>
+            <button class="btn-reset seg-item ${state.pairTab === 'paste' ? 'active' : ''}" data-act="pair-tab-paste">貼上配對碼</button>
+          </div>` : ''}
+
+        ${(isA && state.pairTab === 'qr') ? `
+          <div class="camera-view" style="height: 360px">
+            <div class="camera-frame">
+              <span style="font-size:12px;color:var(--accent);text-align:center;padding:8px">plugins/camera<br>對準 PC 終端機 QR</span>
+            </div>
+            <div style="font-size:13px;color:var(--text-muted)">目前 APP 環境：<strong style="color:var(--text)">${envLabel(state.channel)}</strong></div>
+          </div>
+          <div class="section-wrap">
+            <div class="section-title">原型模擬掃描結果</div>
+            <div class="card card-pad" style="display:flex;flex-direction:column;gap:8px">
+              <button class="btn-reset btn-primary" data-act="sim-qr-ok">模擬掃描正確（${envLabel(state.channel)}）QR</button>
+              <button class="btn-reset btn-secondary on-card" data-act="sim-qr-wrong-env">模擬掃描錯誤環境（${envLabel(state.channel === 'prod' ? 'test' : 'prod')}）QR</button>
+            </div>
+          </div>
+          ${state.pairErr ? `<div class="field-err" style="padding:0 4px">${state.pairErr}</div>` : ''}
+        ` : `
+          <div class="card card-pad on-card" style="display:flex;flex-direction:column;gap:10px">
+            <label class="field-label" for="pair-ta">配對字串（kuramai-pair:v1:...）</label>
+            <textarea id="pair-ta" class="text-area mono ${state.pairErr ? 'bad' : ''}" rows="4" placeholder="貼上從 PC CLI 或 1Password 複製的 kuramai-pair:v1: 字串">${state.pairInput}</textarea>
+            <div style="display:flex;gap:8px">
+              <button class="btn-reset chip" data-act="fill-clip-ok">填入正確剪貼簿</button>
+              <button class="btn-reset chip" data-act="fill-clip-wrong">填入錯誤環境</button>
+            </div>
+            <div class="field-err">${state.pairErr}</div>
+          </div>
+          <div style="font-size:13px;line-height:19px;color:var(--text-muted);padding:0 4px">
+            匯入成功後，APP 會自動清空系統剪貼簿（<span class="mono">Clipboard.Clear</span>）。
+          </div>
+          ${state.variant === 'C' && state.pairPreview ? `
+            <div class="card card-pad" style="border:1px solid var(--accent);display:flex;flex-direction:column;gap:6px">
+              <div style="font-size:14px;font-weight:600;color:var(--accent)">解析預覽（確認後才寫入 Keychain）</div>
+              <div style="font-size:13px;color:var(--text-muted)">目標環境：<strong style="color:var(--text)">${envLabel(state.pairPreview.env)}</strong>（符合目前 APP）</div>
+              <div style="font-size:13px;color:var(--text-muted)">Bucket：<span class="mono">${state.pairPreview.bucket}</span></div>
+              <div style="font-size:13px;color:var(--text-muted)">有效金鑰：<span class="mono">${state.pairPreview.keyId}</span></div>
+            </div>` : ''}
+        `}
+      </div>
+      ${(!isA || state.pairTab === 'paste') ? `
+        <div class="pinned-bottom">
+          ${state.variant === 'C' && !state.pairPreview ? `
+            <button class="btn-reset btn-primary" data-act="preview-pair-input">驗證並預覽配對碼</button>
+          ` : `
+            <button class="btn-reset btn-primary" data-act="submit-pair-input">確認配對並清空剪貼簿</button>
+          `}
+        </div>` : ''}
+    `;
+  }
+
+  // ====== Screen: Conflict Page (Variant A & C) ======
+  function renderConflictPage() {
+    const isFirst = state.syncState === 'conflict_first_pair';
+    const isC = state.variant === 'C';
+    return `
+      <div class="top-bar">
+        <div class="top-bar-inner">
+          <button class="btn-reset icon-btn" data-act="goto-sync" aria-label="返回">${svg(I.back, 24)}</button>
+          <h1 class="top-bar-title">${isFirst ? '首次配對版本選擇' : '版本分歧（412）'}</h1>
+          <span></span>
+        </div>
+      </div>
+      <div class="scroll-body subpage" style="padding-bottom: 164px">
+        <div style="font-size:15px;line-height:22px;color:var(--text-muted)">
+          ${isFirst
+            ? '這台 iPhone 已有離線記帳資料，且雲端 R2 也已有帳本快照。系統不會自動覆蓋，請二選一：'
+            : '上傳時發現雲端已有更新的快照（另一台裝置剛寫入）。系統不會自動合併或覆蓋，請二選一：'}
+        </div>
+
+        <div class="card card-pad" style="display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong style="font-size:16px">雲端最新版本（R2）</strong>
+            <span class="tag accent mono">${seqStr(state.remoteSeq)}</span>
+          </div>
+          <div style="font-size:13px;color:var(--text-muted)">共 ${state.remoteTxCount} 筆交易・今日 15:05 上傳</div>
+          <div style="font-size:13px;color:var(--income)">選擇此項時，本機舊檔會先保留為暫存備份再覆寫。</div>
+        </div>
+
+        <div class="card card-pad" style="display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong style="font-size:16px">這台 iPhone 本機版本</strong>
+            <span class="tag mono">${state.localSeq ? `基於 ${seqStr(state.localSeq)}` : '未曾同步'}</span>
+          </div>
+          <div style="font-size:13px;color:var(--text-muted)">共 ${state.localTxCount} 筆交易（含 ${state.localUnsyncedCount} 筆未上傳）</div>
+          <div style="font-size:13px;color:var(--text-muted)">選擇此項時，本機帳本將強制上傳為 <span class="mono">${seqStr(state.remoteSeq + 1)}</span>，雲端原版留在歷史快照不遺失。</div>
+        </div>
+
+        ${isC ? `
+          <div class="card card-pad" style="display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:19px;color:var(--text-muted)">
+            <strong style="color:var(--text)">安全保護說明</strong>
+            • 雲端快照受 30 天 Bucket Lock 保護，兩種選擇都不會刪除雲端歷史。<br>
+            • 切換雲端版本前，會先驗證 GCM 標籤與 <span class="mono">integrity_check</span>。
+          </div>` : ''}
+      </div>
+      <div class="pinned-bottom">
+        <button class="btn-reset btn-primary" data-act="resolve-cloud">${svg(I.download, 20)} 改用雲端版本（留本機備份）</button>
+        <button class="btn-reset btn-secondary" data-act="resolve-local">${svg(I.upload, 20)} 以本機版本強制上傳為 ${seqStr(state.remoteSeq + 1)}</button>
+      </div>
+    `;
+  }
+
+  // ====== Screen: History Snapshots ======
+  function renderHistoryPage() {
+    const v = state.variant;
+    let snaps = BASE_SNAPSHOTS;
+    if (v === 'C' && state.historyFilter === 'ready') {
+      snaps = snaps.filter(s => s.userVer <= APP_SUPPORTED_USER_VER && (s.keyId === state.activeKeyId || state.importedOldKeys.includes(s.keyId)));
+    } else if (v === 'C' && state.historyFilter === 'oldkey') {
+      snaps = snaps.filter(s => s.keyId !== state.activeKeyId && !state.importedOldKeys.includes(s.keyId));
+    }
+
+    const rowsHtml = snaps.map((s, idx) => {
+      const tooNew = s.userVer > APP_SUPPORTED_USER_VER;
+      const needKey = s.keyId !== state.activeKeyId && !state.importedOldKeys.includes(s.keyId);
+      const isCur = s.seq === state.localSeq;
+      const badge = tooNew ? '<span class="tag danger">需更新 APP</span>'
+        : needKey ? '<span class="tag accent">需舊金鑰</span>'
+        : isCur ? '<span class="tag ok">目前版本</span>'
+        : `<span class="tag muted mono">${s.keyId}</span>`;
+      return `
+        <button class="btn-reset row clickable" data-act="tap-snap" data-seq="${s.seq}">
+          <span style="color:${tooNew ? 'var(--danger)' : needKey ? 'var(--accent)' : 'var(--text-muted)'}">
+            ${svg(tooNew ? I.alert : needKey ? I.key : I.history, 22)}
+          </span>
+          <div>
+            <div class="row-title mono">${seqStr(s.seq)} <span style="font-weight:400;font-size:14px;color:var(--text-muted)">${s.time}</span></div>
+            <div class="row-sub">${s.day}・${s.txCount} 筆・v${s.userVer}・${s.size}</div>
+          </div>
+          ${badge}
+          ${svg(I.next, 16)}
+          ${idx < snaps.length - 1 ? '<span class="row-divider"></span>' : ''}
+        </button>`;
+    }).join('');
+
+    return `
+      <div class="top-bar">
+        <div class="top-bar-inner">
+          <button class="btn-reset icon-btn" data-act="goto-sync" aria-label="返回">${svg(I.back, 24)}</button>
+          <h1 class="top-bar-title">歷史快照</h1>
+          <span></span>
+        </div>
+      </div>
+      <div class="scroll-body subpage">
+        ${v === 'C' ? `
+          <div class="chip-row">
+            <button class="btn-reset chip ${state.historyFilter === 'all' ? 'selected' : ''}" data-act="hfilter-all">全部 (${BASE_SNAPSHOTS.length})</button>
+            <button class="btn-reset chip ${state.historyFilter === 'ready' ? 'selected' : ''}" data-act="hfilter-ready">可立即還原</button>
+            <button class="btn-reset chip ${state.historyFilter === 'oldkey' ? 'selected' : ''}" data-act="hfilter-oldkey">需舊復原金鑰</button>
+          </div>` : ''}
+        <div style="font-size:13px;line-height:19px;color:var(--text-muted);padding:0 4px">
+          正式環境保留最近 30 天鎖定快照。還原前會驗證 <span class="mono">integrity_check</span> 與資料格式版本（目前支援 v${APP_SUPPORTED_USER_VER}）。
+        </div>
+        <div class="section-wrap">
+          <div class="section-title">R2 加密快照（依序號新到舊）</div>
+          <div class="card">${rowsHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ====== Screen: Recovery Key Page (Variant A & C) ======
+  function renderRecoveryPage() {
+    const snap = state.selectedSnap || BASE_SNAPSHOTS[3];
+    return `
+      <div class="top-bar">
+        <div class="top-bar-inner">
+          <button class="btn-reset icon-btn" data-act="goto-history" aria-label="返回">${svg(I.back, 24)}</button>
+          <h1 class="top-bar-title">匯入舊復原金鑰</h1>
+          <span></span>
+        </div>
+      </div>
+      <div class="scroll-body subpage">
+        <div class="card card-pad" style="display:flex;flex-direction:column;gap:6px">
+          <div style="font-size:16px;font-weight:600">快照 <span class="mono">${seqStr(snap.seq)}</span> 使用舊金鑰 <span class="mono">${snap.keyId}</span></div>
+          <div style="font-size:13px;line-height:19px;color:var(--text-muted)">
+            此快照在換鎖前加密，不在目前配對金鑰（<span class="mono">${state.activeKeyId}</span>）內。請從 1Password 複製對應的舊復原金鑰貼上，僅用於本次解密還原，不會取代目前金鑰。
+          </div>
+        </div>
+        <div class="card card-pad on-card" style="display:flex;flex-direction:column;gap:10px">
+          <label class="field-label" for="rec-ta">舊復原金鑰（kuramai-key:v1:${snap.keyId}:...）</label>
+          <textarea id="rec-ta" class="text-area mono ${state.recoveryErr ? 'bad' : ''}" rows="3" placeholder="kuramai-key:v1:${snap.keyId}:XXXX-XXXX-...">${state.recoveryInput}</textarea>
+          <div style="display:flex;gap:8px">
+            <button class="btn-reset chip" data-act="fill-rec-ok">填入正確舊金鑰 (${snap.keyId})</button>
+            <button class="btn-reset chip" data-act="fill-rec-bad">填入錯誤金鑰</button>
+          </div>
+          <div class="field-err">${state.recoveryErr}</div>
+        </div>
+      </div>
+      <div class="pinned-bottom">
+        <button class="btn-reset btn-primary" data-act="submit-recovery">${svg(I.key, 20)} 驗證金鑰並繼續還原</button>
+      </div>
+    `;
+  }
+
+  // ====== Overlays: Full-screen Camera (B & C), Sheets, Dialogs ======
+  function renderOverlays() {
+    let html = '';
+
+    // Full-screen Camera (Variant B & C)
+    if (state.cameraOpen) {
+      html += `
+        <div class="camera-full">
+          <div class="top-bar" style="background:transparent;border-bottom:none">
+            <div class="top-bar-inner">
+              <button class="btn-reset icon-btn" data-act="close-camera" aria-label="關閉">${svg(I.close, 24)}</button>
+              <h1 class="top-bar-title">掃描 QR code</h1>
+              <span></span>
+            </div>
+          </div>
+          <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:114px 24px 160px">
+            <div class="camera-frame" style="width:220px;height:220px">
+              <span style="font-size:13px;color:var(--accent);text-align:center;line-height:18px">plugins/camera 即時預覽<br>對準 PC 終端機 QR code</span>
+            </div>
+            <div style="font-size:14px;color:var(--text-muted);text-align:center">
+              目標環境：<strong style="color:var(--text)">${envLabel(state.channel)}</strong>（不符會自動拒絕）
+            </div>
+            ${state.pairErr ? `<div style="font-size:13px;color:var(--danger);text-align:center;padding:8px 12px;background:var(--surface);border-radius:12px">${state.pairErr}</div>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+              <button class="btn-reset chip selected" data-act="sim-qr-ok">模擬掃到正確 QR</button>
+              <button class="btn-reset chip" data-act="sim-qr-wrong-env">模擬掃到錯誤環境</button>
+            </div>
+          </div>
+          <div class="pinned-bottom">
+            <button class="btn-reset btn-secondary" data-act="camera-to-paste">${svg(I.paste, 20)} 改用剪貼簿貼上配對碼</button>
+          </div>
+        </div>`;
+    }
+
+    // Bottom Sheets
+    if (state.sheet === 'pair_pick') {
+      html += `
+        <div class="scrim" data-act="close-sheet"></div>
+        <div class="sheet-box" role="dialog" aria-label="選擇配對方式">
+          <div class="grabber"></div>
+          <div style="font-size:17px;font-weight:600;text-align:center">選擇配對方式</div>
+          <button class="btn-reset btn-primary" data-act="open-camera-full">${svg(I.qr, 20)} 掃描 PC 終端機 QR code</button>
+          <button class="btn-reset btn-secondary on-card" data-act="open-pair-paste">${svg(I.paste, 20)} 從剪貼簿貼上配對碼</button>
+          <button class="btn-reset btn-secondary on-card" data-act="close-sheet">取消</button>
+        </div>`;
+    } else if (state.sheet === 'paste_pair') {
+      html += `
+        <div class="scrim" data-act="close-sheet"></div>
+        <div class="sheet-box on-card" role="dialog" aria-label="貼上配對碼">
+          <div class="grabber"></div>
+          <div style="font-size:17px;font-weight:600;text-align:center">從剪貼簿貼上配對碼</div>
+          <textarea id="pair-ta" class="text-area mono ${state.pairErr ? 'bad' : ''}" rows="3" placeholder="kuramai-pair:v1:...">${state.pairInput}</textarea>
+          <div style="display:flex;gap:8px">
+            <button class="btn-reset chip" data-act="fill-clip-ok">填入正確剪貼簿</button>
+            <button class="btn-reset chip" data-act="fill-clip-wrong">填入錯誤環境</button>
+          </div>
+          ${state.pairErr ? `<div class="field-err" style="margin-top:0">${state.pairErr}</div>` : '<div style="font-size:12px;color:var(--text-muted)">匯入成功後自動清空系統剪貼簿</div>'}
+          <button class="btn-reset btn-primary" data-act="submit-pair-input">配對並清空剪貼簿</button>
+        </div>`;
+    } else if (state.sheet === 'conflict') {
+      // Variant B: non-dismissable Bottom Sheet with side-by-side comparison
+      const isFirst = state.syncState === 'conflict_first_pair';
+      html += `
+        <div class="scrim"></div>
+        <div class="sheet-box" role="alertdialog" aria-label="版本分歧">
+          <div class="grabber"></div>
+          <div style="display:flex;align-items:center;justify-content:center;gap:8px;color:var(--danger);font-size:17px;font-weight:700">
+            ${svg(I.fork, 20)} ${isFirst ? '首次配對：雙邊都有帳本' : '版本分歧（412）'}
+          </div>
+          <div style="font-size:13px;line-height:19px;color:var(--text-muted);text-align:center">
+            系統絕不自動覆蓋。無論選哪一邊，另一份都會保留備份。
+          </div>
+          <div class="tile-grid">
+            <div class="tile" style="background:var(--raised)">
+              <span class="tile-k">雲端 R2</span>
+              <span class="tile-v mono">${seqStr(state.remoteSeq)}</span>
+              <span class="tile-sub">${state.remoteTxCount} 筆・今日 15:05</span>
+            </div>
+            <div class="tile" style="background:var(--raised)">
+              <span class="tile-k">這台 iPhone</span>
+              <span class="tile-v mono">${state.localSeq ? seqStr(state.localSeq) : '本機新建'}</span>
+              <span class="tile-sub">${state.localTxCount} 筆・${state.localUnsyncedCount} 筆未傳</span>
+            </div>
+          </div>
+          <button class="btn-reset btn-primary" data-act="resolve-cloud">${svg(I.download, 18)} 改用雲端（先留本機備份）</button>
+          <button class="btn-reset btn-secondary on-card" data-act="resolve-local">${svg(I.upload, 18)} 本機強制上傳為 ${seqStr(state.remoteSeq + 1)}</button>
+          <button class="btn-reset" data-act="close-sheet" style="height:36px;text-align:center;font-size:14px;color:var(--text-muted)">稍後處理（暫停上傳）</button>
+        </div>`;
+    } else if (state.sheet === 'snap_detail' && state.selectedSnap) {
+      // Variant B: inline preview sheet before restore
+      const s = state.selectedSnap;
+      const tooNew = s.userVer > APP_SUPPORTED_USER_VER;
+      const needKey = s.keyId !== state.activeKeyId && !state.importedOldKeys.includes(s.keyId);
+      html += `
+        <div class="scrim" data-act="close-sheet"></div>
+        <div class="sheet-box" role="dialog" aria-label="快照詳情">
+          <div class="grabber"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-size:18px;font-weight:700" class="mono">快照 ${seqStr(s.seq)}</span>
+            <span class="tag ${tooNew ? 'danger' : needKey ? 'accent' : 'ok'}">${tooNew ? '版本過高' : needKey ? '需舊金鑰' : '可還原'}</span>
+          </div>
+          <div class="card" style="background:var(--raised)">
+            <div class="row no-icon"><span class="row-title">備份時間</span><span class="row-val">${s.day} ${s.time}</span><span></span><span class="row-divider"></span></div>
+            <div class="row no-icon"><span class="row-title">交易筆數／大小</span><span class="row-val num">${s.txCount} 筆・${s.size}</span><span></span><span class="row-divider"></span></div>
+            <div class="row no-icon"><span class="row-title">加密金鑰／格式</span><span class="row-val mono">${s.keyId}・v${s.userVer}</span><span></span></div>
+          </div>
+          ${tooNew ? `
+            <div style="font-size:13px;color:var(--danger);line-height:19px">
+              此快照資料格式（v${s.userVer}）高於本機支援（v${APP_SUPPORTED_USER_VER}），已禁止覆寫以防損毀。
+            </div>
+            <button class="btn-reset btn-primary" data-act="snap-exec">前往 SideStore 更新 APP</button>
+          ` : needKey ? `
+            <div style="font-size:13px;color:var(--text-muted);line-height:19px">
+              換鎖前由舊金鑰 <span class="mono">${s.keyId}</span> 加密，需先從 1Password 匯入舊復原金鑰。
+            </div>
+            <button class="btn-reset btn-primary" data-act="snap-exec">${svg(I.key, 18)} 匯入舊復原金鑰</button>
+          ` : `
+            <button class="btn-reset btn-danger on-card" data-act="snap-exec">還原此快照（先留本機暫存備份）</button>
+          `}
+          <button class="btn-reset btn-secondary on-card" data-act="close-sheet">取消</button>
+        </div>`;
+    } else if (state.sheet === 'recovery_key' && state.selectedSnap) {
+      const s = state.selectedSnap;
+      html += `
+        <div class="scrim" data-act="close-sheet"></div>
+        <div class="sheet-box on-card" role="dialog" aria-label="匯入舊復原金鑰">
+          <div class="grabber"></div>
+          <div style="font-size:17px;font-weight:600;text-align:center">匯入舊復原金鑰（${s.keyId}）</div>
+          <div style="font-size:13px;color:var(--text-muted);text-align:center">僅用於解密快照 ${seqStr(s.seq)}，不影響目前金鑰 ${state.activeKeyId}</div>
+          <textarea id="rec-ta" class="text-area mono ${state.recoveryErr ? 'bad' : ''}" rows="3" placeholder="kuramai-key:v1:${s.keyId}:...">${state.recoveryInput}</textarea>
+          <div style="display:flex;gap:8px">
+            <button class="btn-reset chip" data-act="fill-rec-ok">填入正確舊金鑰</button>
+            <button class="btn-reset chip" data-act="fill-rec-bad">填入錯誤金鑰</button>
+          </div>
+          ${state.recoveryErr ? `<div class="field-err" style="margin-top:0">${state.recoveryErr}</div>` : ''}
+          <button class="btn-reset btn-primary" data-act="submit-recovery">驗證並還原</button>
+        </div>`;
+    }
+
+    // Standard Dialog
+    if (state.dialog) {
+      const d = state.dialog;
+      html += `
+        <div class="scrim" data-act="close-dlg"></div>
+        <div class="dialog-wrap">
+          <div class="dialog-box" role="alertdialog" aria-label="${d.title}">
+            <h2 class="dialog-title">${d.title}</h2>
+            <p class="dialog-desc">${d.desc}</p>
+            <div class="dialog-btns">
+              <button class="btn-reset dialog-btn" data-act="close-dlg">取消</button>
+              <button class="btn-reset dialog-btn ${d.okDanger ? 'danger' : d.okAccent ? 'accent' : ''}" data-act="confirm-dlg">${d.okLabel}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    // Toast
+    if (state.toast) {
+      html += `
+        <div class="toast-wrap">
+          <div class="toast-pill" role="status">
+            <span style="color:var(--accent)">${svg(I.check, 18, 2.4)}</span>
+            <span>${state.toast}</span>
+          </div>
+        </div>`;
+    }
+
+    return html;
+  }
+
+  // ====== Master Render ======
+  function renderPhone() {
+    const phone = document.getElementById('phone');
+    phone.setAttribute('data-theme', state.dark ? 'dark' : 'light');
+
+    let screenHtml = '';
+    if (state.tab === 'home' && !state.page) screenHtml = renderHomeScreen();
+    else if (state.page === 'sync') screenHtml = renderSyncPage();
+    else if (state.page === 'pair') screenHtml = renderPairPage();
+    else if (state.page === 'conflict') screenHtml = renderConflictPage();
+    else if (state.page === 'history') screenHtml = renderHistoryPage();
+    else if (state.page === 'recovery') screenHtml = renderRecoveryPage();
+    else if (state.page === 'recur') screenHtml = renderRecurPage();
+    else screenHtml = renderSettingsRoot();
+
+    const zonesHtml = state.showZones ? `
+      <div class="zones-overlay">
+        <div class="zone-hard"><span class="zone-label">難 0–218 (25%)</span></div>
+        <div class="zone-reach"><span class="zone-label">伸手 218–524 (35%)</span></div>
+        <div class="zone-easy"><span class="zone-label">容易 524–874 (40%)</span></div>
+      </div>` : '';
+
+    phone.innerHTML = `
+      <div class="status-bar">
+        <span class="num">22:41</span>
+        <span style="display:flex;gap:6px;align-items:center;font-size:12px">
+          <span>${state.online ? '5G' : '無網路'}</span>
+          <span>100%</span>
+        </span>
+      </div>
+      <div class="dynamic-island"></div>
+      <div class="app-screen">${screenHtml}</div>
+      ${renderOverlays()}
+      ${zonesHtml}
+      <div class="home-indicator"></div>
+    `;
+  }
+
+  function renderSidePanel() {
+    // Toggles
+    const toggles = document.getElementById('env-toggles');
+    toggles.innerHTML = `
+      <button class="t-pill ${state.dark ? 'on' : ''}" data-side="dark">${state.dark ? '深色：蔚藍漂流' : '淺色：藍調'}</button>
+      <button class="t-pill ${state.channel === 'test' ? 'on' : ''}" data-side="channel">APP：${envLabel(state.channel)} (${state.channel})</button>
+      <button class="t-pill ${!state.online ? 'on' : ''}" data-side="online">${state.online ? '有網路' : '沒有網路'}</button>
+      <button class="t-pill ${state.showZones ? 'on' : ''}" data-side="zones">單手熱區</button>
+      <button class="t-pill" data-side="add-tx">＋模擬本機記一筆</button>
+    `;
+
+    // Scenarios
+    const scWrap = document.getElementById('scenarios');
+    scWrap.innerHTML = SCENARIOS.map(s => `
+      <button class="sc-btn ${state.activeScenario === s.id ? 'active' : ''}" data-sc="${s.id}">
+        <strong>${s.title}</strong>
+        <span>${s.desc}</span>
+      </button>`).join('');
+
+    // State KV
+    const kv = document.getElementById('state-kv');
+    kv.innerHTML = `
+      <dt>目前變體</dt><dd><strong>${state.variant}</strong>（${VARIANTS.find(v => v.key === state.variant).name}）</dd>
+      <dt>配對／Keychain</dt><dd>${state.paired ? `已配對（key_id: ${state.activeKeyId}）` : '未配對（Keychain 空）'}</dd>
+      <dt>同步狀態</dt><dd class="mono">${state.syncState}（${state.online ? 'online' : 'offline'}）</dd>
+      <dt>本機／雲端序號</dt><dd class="mono">local ${state.localSeq ? seqStr(state.localSeq) : '無'} / R2 ${seqStr(state.remoteSeq)}</dd>
+      <dt>本機交易／待傳</dt><dd class="num">${state.localTxCount} 筆（待上傳 ${state.localUnsyncedCount} 筆，待補算外幣 ${state.pendingFxCount} 筆）</dd>
+      <dt>剪貼簿內容</dt><dd class="mono">${state.clipboardText}</dd>
+      <dt>暫存備份／舊金鑰</dt><dd>${state.tempBackupExists ? '已留本機暫存備份' : '無'} ／ 已匯入舊金鑰：${state.importedOldKeys.length ? state.importedOldKeys.join(', ') : '無'}</dd>
+    `;
+
+    // Logs
+    const logUl = document.getElementById('state-log');
+    logUl.innerHTML = state.logs.map(l => `<li>${l}</li>`).join('');
+
+    // Switcher bar
+    const curV = VARIANTS.find(v => v.key === state.variant);
+    document.getElementById('sw-label').textContent = `${curV.key} (${curV.name})`;
+  }
+
+  function render() {
+    renderPhone();
+    renderSidePanel();
+  }
+
+  // ====== Variant Switcher ======
+  function setVariant(nextKey) {
+    state.variant = nextKey;
+    const url = new URL(location.href);
+    url.searchParams.set('variant', nextKey);
+    try { history.replaceState(null, '', url); } catch (_) {}
+    // Keep conflict UI adapted to variant if currently inspecting conflict
+    if (state.page === 'conflict' || state.sheet === 'conflict') {
+      if (nextKey === 'B') { state.page = 'sync'; state.sheet = 'conflict'; }
+      else { state.page = 'conflict'; state.sheet = null; }
+    }
+    log(`切換原型變體 → ${nextKey}（${VARIANTS.find(v => v.key === nextKey).name}）`);
+    render();
+  }
+
+  function cycleVariant(delta) {
+    const idx = VARIANTS.findIndex(v => v.key === state.variant);
+    const next = VARIANTS[(idx + delta + VARIANTS.length) % VARIANTS.length];
+    setVariant(next.key);
+  }
+
+  document.getElementById('sw-prev').addEventListener('click', () => cycleVariant(-1));
+  document.getElementById('sw-next').addEventListener('click', () => cycleVariant(1));
+  window.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVariant(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVariant(1); }
+  });
+
+  // ====== Event Delegation ======
+  document.getElementById('phone').addEventListener('input', (e) => {
+    if (e.target.id === 'pair-ta') { state.pairInput = e.target.value; state.pairErr = ''; state.pairPreview = null; }
+    if (e.target.id === 'rec-ta') { state.recoveryInput = e.target.value; state.recoveryErr = ''; }
+  });
+
+  document.getElementById('phone').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled) return;
+    const act = btn.dataset.act;
+    switch (act) {
+      case 'tab-home': state.tab = 'home'; state.page = null; render(); break;
+      case 'tab-settings': state.tab = 'settings'; state.page = null; render(); break;
+      case 'quick-add-tx': doLocalAddTx(); break;
+      case 'toast-keep': showToast('此區維持 #363 既有設計，移除登入牆與離線鎖'); break;
+      case 'toast-offline-ok': showToast(state.online ? '正常開啟設定頁' : '離線仍可正常編輯（本機 SQLite）'); break;
+      case 'toast-recur-add': showToast(state.online ? '新增／編輯定期交易' : '離線仍可修改定期交易規則'); break;
+      case 'toggle-theme': state.dark = !state.dark; render(); break;
+      case 'back-root': state.page = null; render(); break;
+      case 'goto-sync': state.tab = 'settings'; state.page = 'sync'; state.sheet = null; state.cameraOpen = false; render(); break;
+      case 'goto-recur': state.page = 'recur'; render(); break;
+      case 'goto-history': state.page = 'history'; state.sheet = null; render(); break;
+      case 'goto-pair':
+        state.tab = 'settings';
+        state.pairErr = ''; state.pairPreview = null;
+        if (state.variant === 'B' || state.variant === 'Final') { state.page = 'sync'; state.cameraOpen = true; }
+        else if (state.variant === 'C') { state.page = 'sync'; state.sheet = 'pair_pick'; }
+        else { state.page = 'pair'; state.pairTab = 'qr'; }
+        render();
+        break;
+      case 'open-pair-qr': state.page = 'pair'; state.pairTab = 'qr'; state.pairErr = ''; render(); break;
+      case 'open-pair-paste': state.page = 'pair'; state.pairTab = 'paste'; state.pairErr = ''; state.pairPreview = null; state.sheet = null; render(); break;
+      case 'open-pair-sheet': state.sheet = 'pair_pick'; render(); break;
+      case 'open-paste-sheet': state.sheet = 'paste_pair'; state.pairErr = ''; render(); break;
+      case 'open-camera-full': state.sheet = null; state.cameraOpen = true; state.pairErr = ''; render(); break;
+      case 'close-camera': state.cameraOpen = false; state.pairErr = ''; render(); break;
+      case 'camera-to-paste':
+        state.cameraOpen = false; state.pairErr = '';
+        if (state.variant === 'B' || state.variant === 'Final') state.sheet = 'paste_pair';
+        else { state.page = 'pair'; state.pairTab = 'paste'; }
+        render();
+        break;
+      case 'pair-tab-qr': state.pairTab = 'qr'; state.pairErr = ''; render(); break;
+      case 'pair-tab-paste': state.pairTab = 'paste'; state.pairErr = ''; render(); break;
+      case 'sim-qr-ok': completePairing(false); break;
+      case 'sim-qr-wrong-env': {
+        const wrong = state.channel === 'prod' ? 'test' : 'prod';
+        state.pairErr = `環境不符：掃描到「${envLabel(wrong)}」QR code，目前為「${envLabel(state.channel)}」APP`;
+        log(`阻擋跨環境配對：${wrong} != ${state.channel}`);
+        render();
+        break;
+      }
+      case 'fill-clip-ok':
+        state.pairInput = state.channel === 'prod'
+          ? 'kuramai-pair:v1:eyJlbnYiOiJwcm9kIiwia2V5X2lkIjoiazIifQ'
+          : 'kuramai-pair:v1:eyJlbnYiOiJ0ZXN0Iiwia2V5X2lkIjoiazIifQ';
+        state.clipboardText = state.pairInput;
+        state.pairErr = ''; state.pairPreview = null;
+        render();
+        break;
+      case 'fill-clip-wrong':
+        state.pairInput = state.channel === 'prod'
+          ? 'kuramai-pair:v1:eyJlbnYiOiJ0ZXN0Iiwia2V5X2lkIjoiazIifQ'
+          : 'kuramai-pair:v1:eyJlbnYiOiJwcm9kIiwia2V5X2lkIjoiazIifQ';
+        state.pairErr = ''; state.pairPreview = null;
+        render();
+        break;
+      case 'preview-pair-input': {
+        const res = parsePairString(state.pairInput);
+        if (res.err) { state.pairErr = res.err; state.pairPreview = null; }
+        else { state.pairErr = ''; state.pairPreview = res; }
+        render();
+        break;
+      }
+      case 'submit-pair-input': {
+        const res = parsePairString(state.pairInput);
+        if (res.err) { state.pairErr = res.err; render(); break; }
+        completePairing(true);
+        break;
+      }
+      case 'manual-sync': doManualSync(); break;
+      case 'open-conflict': openConflictUI(); break;
+      case 'resolve-cloud': resolveConflict('cloud'); break;
+      case 'resolve-local': resolveConflict('local'); break;
+      case 'open-unpair': openUnpairDialog(); break;
+      case 'hfilter-all': state.historyFilter = 'all'; render(); break;
+      case 'hfilter-ready': state.historyFilter = 'ready'; render(); break;
+      case 'hfilter-oldkey': state.historyFilter = 'oldkey'; render(); break;
+      case 'tap-snap': {
+        const snap = BASE_SNAPSHOTS.find(x => x.seq === Number(btn.dataset.seq));
+        if (snap) onTapSnapshot(snap);
+        break;
+      }
+      case 'snap-exec':
+        if (state.selectedSnap) executeSnapshotAction(state.selectedSnap);
+        break;
+      case 'fill-rec-ok': {
+        const kid = (state.selectedSnap && state.selectedSnap.keyId) || 'k1';
+        state.recoveryInput = `kuramai-key:v1:${kid}:7F3A-9C21-B4D8-E052-CHECK9`;
+        state.recoveryErr = '';
+        render();
+        break;
+      }
+      case 'fill-rec-bad':
+        state.recoveryInput = 'kuramai-key:v1:k9:INVALID-KEY';
+        state.recoveryErr = '';
+        render();
+        break;
+      case 'submit-recovery': submitRecoveryKey(); break;
+      case 'close-sheet': state.sheet = null; render(); break;
+      case 'close-dlg': state.dialog = null; render(); break;
+      case 'confirm-dlg': if (state.dialog && state.dialog.onOk) state.dialog.onOk(); break;
+    }
+  });
+
+  document.getElementById('scenarios').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sc]');
+    if (!btn) return;
+    const sc = SCENARIOS.find(s => s.id === btn.dataset.sc);
+    if (!sc) return;
+    state.activeScenario = sc.id;
+    sc.apply();
+    render();
+  });
+
+  document.getElementById('env-toggles').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-side]');
+    if (!btn) return;
+    const k = btn.dataset.side;
+    if (k === 'dark') state.dark = !state.dark;
+    else if (k === 'channel') { state.channel = state.channel === 'prod' ? 'test' : 'prod'; log(`切換 APP 環境 → ${state.channel}`); }
+    else if (k === 'online') {
+      state.online = !state.online;
+      log(state.online ? '網路恢復連線' : '切換為無網路狀態');
+      if (state.online && state.paired && state.syncState === 'pending') {
+        showToast('恢復連網・可自動上傳待同步變更');
+      }
+    }
+    else if (k === 'zones') state.showZones = !state.showZones;
+    else if (k === 'add-tx') doLocalAddTx();
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
