@@ -8,7 +8,8 @@
   "ios": {
     "buildNumber": "0",
     "infoPlist": {
-      "CFBundleLocalizations": ["en", "zh-Hant"]
+      "CFBundleLocalizations": ["en", "zh-Hant"],
+      "NSCameraUsageDescription": "掃描配對 QR code 以設定雲端同步"
     }
   }
 }

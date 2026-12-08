@@ -1,3 +1,9 @@
+---
+status: superseded by ADR-0037, ADR-0038
+---
+
+> 本決定已由 ADR-0037 與 ADR-0038 取代；保留條款（新增交易使用一般 `INSERT` 不覆蓋、盤點實際金額另存 `actual_amount`）已搬遷至 ADR-0038。
+
 # Worker 用 json() 讓 batch 失敗，D1 不放規則的限制
 
 Worker（`api/`）在 batch 中比對不符時，用 `json('guard failed')` 讓整個 batch 失敗：SQLite 只能在 trigger 中 `RAISE`，`json()` 收到不是 JSON 的字串時丟出錯誤。D1 不設規則的 UNIQUE 或 CHECK：名稱不得重複、幣別和種類不得改，都由規則套件決定（`CODING_STANDARDS.md` 的 Migrations are additive）。寫入的其他做法照 #138、#165 和 #200。

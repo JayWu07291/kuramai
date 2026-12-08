@@ -1,12 +1,6 @@
 package seed
 
-import (
-	"fmt"
-	"strconv"
-	"strings"
-
-	"github.com/JayWu07291/kuramai/rules"
-)
+import "github.com/JayWu07291/kuramai/rules"
 
 type Defaults struct {
 	Categories    []rules.Category
@@ -14,68 +8,61 @@ type Defaults struct {
 	Tags          []rules.Tag
 }
 
-func ParseDefaults(sql string) (Defaults, error) {
-	var d Defaults
-	table := ""
-	for line := range strings.Lines(sql) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "--") {
-			continue
-		}
-		if rest, ok := strings.CutPrefix(line, "INSERT INTO "); ok {
-			table, _, _ = strings.Cut(rest, " ")
-			_, line, _ = strings.Cut(line, " VALUES ")
-		}
-		start, end := strings.Index(line, "("), strings.LastIndex(line, ")")
-		if start < 0 || end < start || !strings.Contains(line, "'") {
-			continue
-		}
-		values := strings.Split(line[start+1:end], ",")
-		for i, v := range values {
-			values[i] = strings.Trim(strings.TrimSpace(v), "'")
-		}
-		if err := d.add(table, values); err != nil {
-			return Defaults{}, fmt.Errorf("讀不懂 %q：%w", line, err)
-		}
+func DefaultSettings() Defaults {
+	return Defaults{
+		Categories: []rules.Category{
+			{ID: "food", Kind: rules.KindExpense, Name: "飲食", Icon: "utensils", Color: "#c2703d", SortOrder: 1},
+			{ID: "shopping", Kind: rules.KindExpense, Name: "消費", Icon: "shopping-bag", Color: "#b5577a", SortOrder: 2},
+			{ID: "entertainment", Kind: rules.KindExpense, Name: "娛樂", Icon: "gamepad-2", Color: "#7a5ea8", SortOrder: 3},
+			{ID: "transport", Kind: rules.KindExpense, Name: "交通", Icon: "train-front", Color: "#3f6fa3", SortOrder: 4},
+			{ID: "living", Kind: rules.KindExpense, Name: "生活", Icon: "house", Color: "#3e8c84", SortOrder: 5},
+			{ID: "learning", Kind: rules.KindExpense, Name: "學習", Icon: "book-open", Color: "#5f8a3a", SortOrder: 6},
+			{ID: "health", Kind: rules.KindExpense, Name: "健康", Icon: "heart-pulse", Color: "#b3412e", SortOrder: 7},
+			{ID: "digital", Kind: rules.KindExpense, Name: "數位", Icon: "smartphone", Color: "#2f8aa3", SortOrder: 8},
+			{ID: "other", Kind: rules.KindExpense, Name: "其他", Icon: "ellipsis", Color: "#8a8174", SortOrder: 9},
+			{ID: "pay", Kind: rules.KindIncome, Name: "薪水", Icon: "briefcase", Color: "#5f8a3a", SortOrder: 1},
+			{ID: "trade", Kind: rules.KindIncome, Name: "買賣", Icon: "hand-coins", Color: "#c2703d", SortOrder: 2},
+			{ID: "investment", Kind: rules.KindIncome, Name: "投資", Icon: "trending-up", Color: "#2f8aa3", SortOrder: 3},
+			{ID: "other-income", Kind: rules.KindIncome, Name: "其他", Icon: "ellipsis", Color: "#8a8174", SortOrder: 4},
+		},
+		Subcategories: []rules.Subcategory{
+			{ID: "breakfast", CategoryID: "food", Kind: rules.KindExpense, Name: "早餐", Icon: "egg-fried", Color: "#c2703d", SortOrder: 1},
+			{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐", Icon: "utensils", Color: "#c2703d", SortOrder: 2},
+			{ID: "dinner", CategoryID: "food", Kind: rules.KindExpense, Name: "晚餐", Icon: "soup", Color: "#c2703d", SortOrder: 3},
+			{ID: "late-night", CategoryID: "food", Kind: rules.KindExpense, Name: "宵夜", Icon: "moon", Color: "#c2703d", SortOrder: 4},
+			{ID: "drinks", CategoryID: "food", Kind: rules.KindExpense, Name: "飲料", Icon: "cup-soda", Color: "#c2703d", SortOrder: 5},
+			{ID: "snacks", CategoryID: "food", Kind: rules.KindExpense, Name: "零食", Icon: "cookie", Color: "#c2703d", SortOrder: 6},
+			{ID: "daily-goods", CategoryID: "shopping", Kind: rules.KindExpense, Name: "日用品", Icon: "shopping-basket", Color: "#b5577a", SortOrder: 1},
+			{ID: "clothing", CategoryID: "shopping", Kind: rules.KindExpense, Name: "衣物", Icon: "shirt", Color: "#b5577a", SortOrder: 2},
+			{ID: "electronics", CategoryID: "shopping", Kind: rules.KindExpense, Name: "3C", Icon: "laptop", Color: "#b5577a", SortOrder: 3},
+			{ID: "merch", CategoryID: "entertainment", Kind: rules.KindExpense, Name: "周邊", Icon: "sticker", Color: "#7a5ea8", SortOrder: 1},
+			{ID: "discs", CategoryID: "entertainment", Kind: rules.KindExpense, Name: "CD/碟片", Icon: "disc-3", Color: "#7a5ea8", SortOrder: 2},
+			{ID: "game-top-up", CategoryID: "entertainment", Kind: rules.KindExpense, Name: "遊戲儲值", Icon: "gamepad-2", Color: "#7a5ea8", SortOrder: 3},
+			{ID: "subscriptions", CategoryID: "entertainment", Kind: rules.KindExpense, Name: "訂閱", Icon: "repeat", Color: "#7a5ea8", SortOrder: 4},
+			{ID: "tickets", CategoryID: "entertainment", Kind: rules.KindExpense, Name: "門票", Icon: "ticket", Color: "#7a5ea8", SortOrder: 5},
+			{ID: "public-transit", CategoryID: "transport", Kind: rules.KindExpense, Name: "大眾運輸", Icon: "bus", Color: "#3f6fa3", SortOrder: 1},
+			{ID: "train", CategoryID: "transport", Kind: rules.KindExpense, Name: "火車", Icon: "train-front", Color: "#3f6fa3", SortOrder: 2},
+			{ID: "taxi", CategoryID: "transport", Kind: rules.KindExpense, Name: "計程車", Icon: "car-taxi-front", Color: "#3f6fa3", SortOrder: 3},
+			{ID: "rent", CategoryID: "living", Kind: rules.KindExpense, Name: "房租", Icon: "house", Color: "#3e8c84", SortOrder: 1},
+			{ID: "utilities", CategoryID: "living", Kind: rules.KindExpense, Name: "水電瓦斯", Icon: "zap", Color: "#3e8c84", SortOrder: 2},
+			{ID: "phone-bill", CategoryID: "living", Kind: rules.KindExpense, Name: "電話費", Icon: "phone", Color: "#3e8c84", SortOrder: 3},
+			{ID: "books", CategoryID: "learning", Kind: rules.KindExpense, Name: "書籍", Icon: "book-open", Color: "#5f8a3a", SortOrder: 1},
+			{ID: "courses", CategoryID: "learning", Kind: rules.KindExpense, Name: "課程", Icon: "graduation-cap", Color: "#5f8a3a", SortOrder: 2},
+			{ID: "medical", CategoryID: "health", Kind: rules.KindExpense, Name: "醫療", Icon: "stethoscope", Color: "#b3412e", SortOrder: 1},
+			{ID: "medicine", CategoryID: "health", Kind: rules.KindExpense, Name: "藥品", Icon: "pill", Color: "#b3412e", SortOrder: 2},
+			{ID: "software", CategoryID: "digital", Kind: rules.KindExpense, Name: "軟體", Icon: "app-window", Color: "#2f8aa3", SortOrder: 1},
+			{ID: "cloud-services", CategoryID: "digital", Kind: rules.KindExpense, Name: "雲端服務", Icon: "cloud", Color: "#2f8aa3", SortOrder: 2},
+			{ID: "misc", CategoryID: "other", Kind: rules.KindExpense, Name: "雜項", Icon: "ellipsis", Color: "#8a8174", SortOrder: 1},
+			{ID: "fx-gain-loss", CategoryID: "other", Kind: rules.KindExpense, Name: "匯兌損益", Icon: "repeat", Color: "#8a8174", SortOrder: 98, IsSystem: true},
+			{ID: "unrecorded-cash", CategoryID: "other", Kind: rules.KindExpense, Name: "未記錄的現金支出", Icon: "wallet", Color: "#8a8174", SortOrder: 99, IsSystem: true},
+			{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資", Icon: "briefcase", Color: "#5f8a3a", SortOrder: 1},
+			{ID: "dividend", CategoryID: "investment", Kind: rules.KindIncome, Name: "股利", Icon: "trending-up", Color: "#2f8aa3", SortOrder: 1},
+			{ID: "scholarship", CategoryID: "other-income", Kind: rules.KindIncome, Name: "獎學金", Icon: "award", Color: "#3e8c84", SortOrder: 1},
+			{ID: "family", CategoryID: "other-income", Kind: rules.KindIncome, Name: "家人給", Icon: "users", Color: "#2f6f4e", SortOrder: 2},
+			{ID: "other-income-misc", CategoryID: "other-income", Kind: rules.KindIncome, Name: "其他", Icon: "ellipsis", Color: "#8a8174", SortOrder: 3},
+		},
+		Tags: []rules.Tag{
+			{ID: "non-essential", Name: "非必要"},
+		},
 	}
-	kinds := map[string]rules.Kind{}
-	for _, c := range d.Categories {
-		kinds[c.ID] = c.Kind
-	}
-	for i, s := range d.Subcategories {
-		kind, ok := kinds[s.CategoryID]
-		if !ok {
-			return Defaults{}, fmt.Errorf("子類別 %s 的主類別 %s 不在預設值中", s.ID, s.CategoryID)
-		}
-		d.Subcategories[i].Kind = kind
-	}
-	return d, nil
-}
-
-func (d *Defaults) add(table string, v []string) error {
-	switch table {
-	case "categories":
-		if len(v) != 6 {
-			return fmt.Errorf("主類別要 6 個值，收到 %d 個", len(v))
-		}
-		order, err := strconv.Atoi(v[5])
-		d.Categories = append(d.Categories, rules.Category{ID: v[0], Kind: rules.Kind(v[1]), Name: v[2], Icon: v[3], Color: v[4], SortOrder: order})
-		return err
-	case "subcategories":
-		if len(v) != 7 {
-			return fmt.Errorf("子類別要 7 個值，收到 %d 個", len(v))
-		}
-		order, err := strconv.Atoi(v[5])
-		d.Subcategories = append(d.Subcategories, rules.Subcategory{
-			ID: v[0], CategoryID: v[1], Name: v[2], Icon: v[3], Color: v[4], SortOrder: order, IsSystem: v[6] == "1",
-		})
-		return err
-	case "tags":
-		if len(v) != 3 {
-			return fmt.Errorf("標籤要 3 個值，收到 %d 個", len(v))
-		}
-		d.Tags = append(d.Tags, rules.Tag{ID: v[0], Name: v[1]})
-		return nil
-	}
-	return fmt.Errorf("不認得的資料表 %q", table)
 }

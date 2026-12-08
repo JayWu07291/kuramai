@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 func merchantChoices(merchants []rules.Merchant, u rules.Uses) []Choice {
@@ -41,8 +40,7 @@ func (a *App) MerchantTagUsesCached(u rules.MerchantTagUses, ok bool) {
 }
 
 func (a *App) MerchantTagUsesRead(u rules.MerchantTagUses, err error) {
-	a.reloginOrUpdate(err)
-	if a.Phase == PhaseReady && err == nil {
+	if err == nil {
 		a.useMerchantTagUses(u)
 	}
 }
@@ -62,31 +60,31 @@ func choiceNamed(choices []Choice, name string) (Choice, bool) {
 	return choices[i], true
 }
 
-func (a *App) EntryNewMerchant(name string) (syncer.Submission, bool) {
+func (a *App) EntryNewMerchant(name string) (Submission, bool) {
 	e := a.Entry
 	name = strings.TrimSpace(name)
 	if e == nil || name == "" || e.Kind == rules.KindTransfer {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	if m, ok := choiceNamed(e.Merchants(), name); ok {
 		e.ChooseMerchant(m.ID)
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	a.MerchantForm = &NameForm{Name: name, forEntry: true}
 	return a.MerchantSave()
 }
 
-func (a *App) EntryNewTag(name string) (syncer.Submission, bool) {
+func (a *App) EntryNewTag(name string) (Submission, bool) {
 	e := a.Entry
 	name = strings.TrimSpace(name)
 	if e == nil || name == "" {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	if t, ok := choiceNamed(e.Tags(), name); ok {
 		if !slices.Contains(e.TagIDs, t.ID) {
 			e.ToggleTag(t.ID)
 		}
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	a.TagForm = &NameForm{Name: name, forEntry: true}
 	return a.TagSave()

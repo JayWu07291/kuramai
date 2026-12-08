@@ -1,9 +1,6 @@
 package rules_test
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -162,31 +159,6 @@ func TestDeletedTransactionCannotBeDeletedAgain(t *testing.T) {
 	_, l := deletedLunch(t)
 	if err := assemble(l, rules.DeleteTransaction{TxID: lunchID, SeenVersion: 2}); err == nil {
 		t.Error("刪除已刪除的交易要回傳錯誤")
-	}
-}
-
-func TestTransactionDeletedOnAnotherDeviceCannotBeEdited(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "api-examples", "commit-409.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var conflict struct {
-		LedgerVersion int                       `json:"ledgerVersion"`
-		Transactions  []rules.StoredTransaction `json:"transactions"`
-	}
-	if err := json.Unmarshal(data, &conflict); err != nil {
-		t.Fatal(err)
-	}
-	dinner := conflict.Transactions[1]
-	if dinner.DeletedAt == nil {
-		t.Fatal("409 範例的晚餐要有 deleted_at")
-	}
-	l, err := ledgerOf(t, testSettings()).WithTransactions(0, []rules.StoredTransaction{dinner})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := assemble(l, rules.EditTransaction{TxID: dinner.ID, Entry: dinnerEntry(), SeenVersion: dinner.Version}); err == nil {
-		t.Error("修改另一台裝置已刪除的交易要回傳錯誤")
 	}
 }
 

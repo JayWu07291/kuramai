@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type OpeningForm struct {
@@ -49,13 +48,13 @@ func (a *App) OpenOpening(accountID string) {
 	a.OpeningForm = f
 }
 
-func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
+func (a *App) OpeningSave(now time.Time) (Submission, bool) {
 	f := a.OpeningForm
 	if f == nil {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	if equalsWhereWaiting(&f.Amount, &f.Orig) {
-		return syncer.Submission{}, false
+		return Submission{}, false
 	}
 	amount, ok := settledAmount(f.Amount)
 	if !ok {
@@ -70,7 +69,7 @@ func (a *App) OpeningSave(now time.Time) (syncer.Submission, bool) {
 			return a.changeFailed(&f.Change, "請輸入期初的台幣成本")
 		}
 	}
-	if err := a.checkOpening(e, now); err != nil && a.online {
+	if err := a.checkOpening(e, now); err != nil {
 		return a.changeFailed(&f.Change, errorText(err))
 	}
 	return a.sendAccountChange(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.version, e, now))

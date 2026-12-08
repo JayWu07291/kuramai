@@ -7,16 +7,14 @@ import (
 	"path/filepath"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 const preferencesFile = "preferences.json"
 
 type Preferences struct {
-	HideBalance  bool    `json:"hideBalance"`
-	LastExpense  LastUse `json:"lastExpense"`
-	LastIncome   LastUse `json:"lastIncome"`
-	ReloginMonth string  `json:"reloginMonth,omitempty"`
+	HideBalance bool    `json:"hideBalance"`
+	LastExpense LastUse `json:"lastExpense"`
+	LastIncome  LastUse `json:"lastIncome"`
 }
 
 type LastUse struct {
@@ -41,5 +39,5 @@ func (p Preferences) Save(dir string) error {
 	if err != nil {
 		return err
 	}
-	return syncer.WriteFile(filepath.Join(dir, preferencesFile), data)
+	return writeFile(filepath.Join(dir, preferencesFile), data)
 }

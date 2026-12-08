@@ -6,30 +6,31 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
-func readItems(t *testing.T, a *screen.App, s *syncer.Sync) {
+func ptr[T any](v T) *T { return &v }
+
+func sampleLunchUsage() rules.ItemUsage {
+	return rules.ItemUsage{
+		Items: []rules.ItemUse{
+			{Item: "牛肉麵", Count: 3, LastAmount: ptr(int64(160_000)), LastCurrency: ptr("TWD"), LastPaymentAccountID: ptr("esun"), LastPaymentMethod: ptr(rules.MethodCard), LastCreatedAt: ptr("2026-11-11T04:00:00Z")},
+			{Item: "午餐", Count: 1, LastAmount: ptr(int64(120_000)), LastCurrency: ptr("TWD"), LastPaymentAccountID: ptr("cash"), LastPaymentMethod: ptr(rules.MethodCash), LastCreatedAt: ptr("2026-11-10T04:00:00Z")},
+		},
+		LastPayment: rules.LastPayments{Expense: &rules.LastPayment{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard}},
+	}
+}
+
+func lunchEntry(t *testing.T, p screen.Preferences) *screen.App {
 	t.Helper()
+	a := newEntry(t, p)
+	a.Entry.ChooseSubcategory("lunch")
 	sub, ok := a.Entry.ItemsWanted()
 	if !ok {
 		t.Fatal("選了子類別後，沒有要讀品項使用紀錄")
 	}
-	cachedUsage, cached := s.CachedItemUsage(sub)
-	a.EntryItemsCached(sub, cachedUsage, cached)
 	a.EntryItemsLoading()
-	u, err := s.ReadItemUsage(t.Context(), sub)
-	a.EntryItemsRead(sub, u, err)
-}
-
-func lunchEntry(t *testing.T, p screen.Preferences) (*screen.App, *syncer.Sync) {
-	t.Helper()
-	s, _ := workerSync(t)
-	a := newApp(p)
-	openEntry(t, a, s)
-	a.Entry.ChooseSubcategory("lunch")
-	readItems(t, a, s)
-	return a, s
+	a.EntryItemsRead(sub, sampleLunchUsage(), nil)
+	return a
 }
 
 func itemLabels(rows []screen.ItemRow) []string {
@@ -48,7 +49,7 @@ func assertItemRows(t *testing.T, got []screen.ItemRow, want ...string) {
 }
 
 func TestChoosingAFrequentItemFillsItsLastAmountAccountAndMethod(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
+	a := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
 	a.Entry.ChooseItem("牛肉麵")
 	e := a.Entry
 	if e.Item != "牛肉麵" || e.Amount.Display() != "160" || e.AccountID != "esun" || e.Method != rules.MethodCard {
@@ -57,12 +58,12 @@ func TestChoosingAFrequentItemFillsItsLastAmountAccountAndMethod(t *testing.T) {
 }
 
 func TestFrequentItemsAreTheUsedItemsInOrderOfUse(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
+	a := lunchEntry(t, screen.Preferences{})
 	assertItemRows(t, a.Entry.FrequentItems(), "牛肉麵", "午餐")
 }
 
 func TestTheItemNamedAfterTheSubcategoryIsAFrequentItemLikeAnyOther(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
+	a := lunchEntry(t, screen.Preferences{})
 	rows := a.Entry.FrequentItems()
 	if i := slices.IndexFunc(rows, func(r screen.ItemRow) bool { return r.Label == "午餐" }); i < 0 || rows[i].Item != "午餐" {
 		t.Errorf("常用品項 %+v，「午餐」要是品項午餐", rows)
@@ -70,7 +71,7 @@ func TestTheItemNamedAfterTheSubcategoryIsAFrequentItemLikeAnyOther(t *testing.T
 }
 
 func TestANewEntryChoosesNoItem(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
+	a := lunchEntry(t, screen.Preferences{})
 	if a.Entry.Item != "" {
 		t.Errorf("品項 = %q，新交易的品項要是空的", a.Entry.Item)
 	}
@@ -84,7 +85,7 @@ func TestTheLastAmountIsDropped(t *testing.T) {
 		"切換種類":    func(e *screen.Entry) { e.ChooseKind(rules.KindIncome) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, _ := lunchEntry(t, screen.Preferences{})
+			a := lunchEntry(t, screen.Preferences{})
 			a.Entry.ChooseItem("牛肉麵")
 			change(a.Entry)
 			if a.Entry.Amount.Display() != "0" {
@@ -95,7 +96,7 @@ func TestTheLastAmountIsDropped(t *testing.T) {
 }
 
 func TestAnAmountTheUserTypedIsNotReplacedByTheLastAmount(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
+	a := lunchEntry(t, screen.Preferences{})
 	press(a.Entry, "9", "0")
 	a.Entry.ChooseItem("牛肉麵")
 	if a.Entry.Amount.Display() != "90" {
@@ -104,7 +105,7 @@ func TestAnAmountTheUserTypedIsNotReplacedByTheLastAmount(t *testing.T) {
 }
 
 func TestAFrequentItemOfAnotherCurrencyFillsNoAmount(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
+	a := lunchEntry(t, screen.Preferences{})
 	a.Entry.ChooseCurrency("JPY")
 	a.Entry.ChooseItem("牛肉麵")
 	if a.Entry.Amount.Display() != "0" || a.Entry.AccountID != "esun" {
@@ -113,44 +114,31 @@ func TestAFrequentItemOfAnotherCurrencyFillsNoAmount(t *testing.T) {
 }
 
 func TestWithoutARecordOnThisIPhoneThePaymentIsTheGlobalLastUse(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
+	a := lunchEntry(t, screen.Preferences{})
 	if a.Entry.AccountID != "esun" || a.Entry.Method != rules.MethodCard {
 		t.Errorf("付款 = %s %s，要全域上次使用的 esun card", a.Entry.AccountID, a.Entry.Method)
 	}
 }
 
 func TestTheRecordOnThisIPhoneWinsOverTheGlobalLastUse(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
+	a := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
 	if a.Entry.AccountID != "cash" {
 		t.Errorf("帳戶 = %s，要這台上次使用的 cash", a.Entry.AccountID)
 	}
 }
 
 func TestTheGlobalLastUseKeepsTheAccountTheUserChose(t *testing.T) {
-	s, _ := workerSync(t)
-	a := newApp(screen.Preferences{})
-	openEntry(t, a, s)
-	a.Entry.ChooseAccount("taishin")
+	a := newEntry(t, screen.Preferences{})
+	a.Entry.ChooseAccount("cash")
 	a.Entry.ChooseSubcategory("lunch")
-	readItems(t, a, s)
-	if a.Entry.AccountID != "taishin" {
-		t.Errorf("帳戶 = %s，要使用者選的 taishin", a.Entry.AccountID)
+	a.EntryItemsRead("lunch", sampleLunchUsage(), nil)
+	if a.Entry.AccountID != "cash" {
+		t.Errorf("帳戶 = %s，要使用者選的 cash", a.Entry.AccountID)
 	}
 }
 
-func TestTheItemsOfASubcategoryReadEarlierAreShownOffline(t *testing.T) {
-	a, s := lunchEntry(t, screen.Preferences{})
-	a.CloseEntry()
-	openEntry(t, a, s)
-	a.Entry.ChooseSubcategory("lunch")
-	sub, _ := a.Entry.ItemsWanted()
-	cachedUsage, cached := s.CachedItemUsage(sub)
-	a.EntryItemsCached(sub, cachedUsage, cached)
-	assertItemRows(t, a.Entry.FrequentItems(), "牛肉麵", "午餐")
-}
-
 func TestAnArchivedAccountUsedLastOnThisIPhoneGivesWayToTheGlobalLastUse(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "closed", PaymentMethod: rules.MethodCash}})
+	a := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "old", PaymentMethod: rules.MethodCash}})
 	if a.Entry.AccountID != "esun" || a.Entry.Method != rules.MethodCard {
 		t.Errorf("付款 = %s %s，要全域上次使用的 esun card", a.Entry.AccountID, a.Entry.Method)
 	}

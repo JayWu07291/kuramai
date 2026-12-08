@@ -106,7 +106,7 @@ func TestEveryJustShownNumberTakesTheKeysAlike(t *testing.T) {
 			return a
 		}, "160"},
 		"常用品項的上次金額": {func(t *testing.T) *screen.App {
-			a, _ := lunchEntry(t, screen.Preferences{})
+			a := lunchEntry(t, screen.Preferences{})
 			a.Entry.ChooseItem("牛肉麵")
 			return a
 		}, "160"},
@@ -163,7 +163,7 @@ func TestEveryJustShownNumberTakesTheKeysAlike(t *testing.T) {
 }
 
 func TestTheLastAmountOfAFrequentItemIsShownDim(t *testing.T) {
-	a, _ := lunchEntry(t, screen.Preferences{})
+	a := lunchEntry(t, screen.Preferences{})
 	a.Entry.ChooseItem("牛肉麵")
 	if !a.Entry.Amount.Dim() {
 		t.Error("上次金額沒有淡色")
@@ -226,7 +226,7 @@ func TestOKWhileAnOperatorWaitsIsEqualsAndDoesNotSave(t *testing.T) {
 }
 
 func TestOKOnACashCountWhileAnOperatorWaitsIsEquals(t *testing.T) {
-	a, _ := countApp(t)
+	a := accountsApp(t)
 	a.OpenCashCount("cash")
 	typeAmount(a.CashCount, "100+20×3")
 	if _, ok := a.CashCountSave(noon()); ok {
@@ -238,7 +238,7 @@ func TestOKOnACashCountWhileAnOperatorWaitsIsEquals(t *testing.T) {
 }
 
 func TestANegativeOpeningBalanceIsTypedAsZeroMinusTheAmount(t *testing.T) {
-	a, _ := countApp(t)
+	a := accountsApp(t)
 	a.OpenOpening("cash")
 	typeAmount(a.OpeningForm, "0−500=")
 	if got := a.OpeningForm.Amount.Display(); got != "-500" {
@@ -247,7 +247,7 @@ func TestANegativeOpeningBalanceIsTypedAsZeroMinusTheAmount(t *testing.T) {
 }
 
 func TestOKOnAFormSavesTheZeroItShows(t *testing.T) {
-	a, _ := countApp(t)
+	a := accountsApp(t)
 	a.OpenCashCount("cash")
 	sub, ok := a.CashCountSave(noon())
 	if !ok {
@@ -283,13 +283,11 @@ func TestBackspaceDropsTrailingZerosAndTheDotAfterTheDecimalPoint(t *testing.T) 
 }
 
 func TestAShortcutAmountThatRoundsToZeroLeavesTheLastAmountToFill(t *testing.T) {
-	s, _ := workerSync(t)
 	a := newApp(screen.Preferences{})
-	a.OpenShortcut("kuramai://new?amount=0.0004", s.Today())
-	st, err := s.ReadSettings(t.Context())
-	a.EntrySettingsRead(st, err)
+	a.OpenShortcut("kuramai://new?amount=0.0004", today)
+	a.EntrySettingsRead(entrySettings(), nil)
 	a.Entry.ChooseSubcategory("lunch")
-	readItems(t, a, s)
+	a.EntryItemsRead("lunch", sampleLunchUsage(), nil)
 	a.Entry.ChooseItem("牛肉麵")
 	if got := a.Entry.Amount.Display(); got != "160" {
 		t.Errorf("顯示 %q，要上次金額 160", got)

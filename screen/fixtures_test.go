@@ -1,39 +1,20 @@
 package screen_test
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 const today = "2026-11-12"
 
 func noon() time.Time { return time.Date(2026, 11, 12, 4, 0, 0, 0, time.UTC) }
 
-func newSync(t *testing.T, worker string) *syncer.Sync {
-	t.Helper()
-	return syncer.New(syncer.Config{
-		BaseURL:  worker,
-		HTTP:     http.DefaultClient,
-		CacheDir: t.TempDir(),
-		Now:      noon,
-		Sleep:    func(context.Context, time.Duration) error { return nil },
-		Actor:    "iphone",
-		RateURLs: []string{"http://127.0.0.1:1/{tag}/{code}.json"},
-	})
-}
-
 func newApp(p screen.Preferences) *screen.App {
-	a := screen.New(true, true, today, p)
+	a := screen.New(true, today, p)
 	return &a
 }
 
@@ -52,20 +33,53 @@ func entrySettings() rules.Settings {
 			{ID: "old", Name: "舊帳戶", Currency: "TWD", SortOrder: 4, Archived: true},
 		},
 		Categories: []rules.Category{
-			{ID: "food", Kind: rules.KindExpense, Name: "飲食"},
-			{ID: "transport", Kind: rules.KindExpense, Name: "交通"},
-			{ID: "pay", Kind: rules.KindIncome, Name: "薪水"},
+			{ID: "food", Kind: rules.KindExpense, Name: "飲食", Icon: "utensils", Color: "#c2703d", SortOrder: 1},
+			{ID: "transport", Kind: rules.KindExpense, Name: "交通", Icon: "train-front", Color: "#3f6fa3", SortOrder: 2},
+			{ID: "other", Kind: rules.KindExpense, Name: "其他", Icon: "ellipsis", Color: "#8a8174", SortOrder: 9},
+			{ID: "pay", Kind: rules.KindIncome, Name: "薪水", Icon: "briefcase", Color: "#5f8a3a", SortOrder: 1},
+			{ID: "other-income", Kind: rules.KindIncome, Name: "其他", Icon: "ellipsis", Color: "#8a8174", SortOrder: 4},
 		},
 		Subcategories: []rules.Subcategory{
-			{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐"},
-			{ID: "dinner", CategoryID: "food", Kind: rules.KindExpense, Name: "晚餐"},
-			{ID: "gone", CategoryID: "food", Kind: rules.KindExpense, Name: "封存的點心", Archived: true},
-			{ID: "bus", CategoryID: "transport", Kind: rules.KindExpense, Name: "公車"},
-			{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資"},
-			{ID: rules.FxGainLossID, CategoryID: "food", Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true},
+			{ID: "breakfast", CategoryID: "food", Kind: rules.KindExpense, Name: "早餐", SortOrder: 1},
+			{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐", SortOrder: 2},
+			{ID: "dinner", CategoryID: "food", Kind: rules.KindExpense, Name: "晚餐", SortOrder: 3},
+			{ID: "late-night", CategoryID: "food", Kind: rules.KindExpense, Name: "宵夜", SortOrder: 4},
+			{ID: "drinks", CategoryID: "food", Kind: rules.KindExpense, Name: "飲料", SortOrder: 5},
+			{ID: "snacks", CategoryID: "food", Kind: rules.KindExpense, Name: "零食", SortOrder: 6},
+			{ID: "gone", CategoryID: "food", Kind: rules.KindExpense, Name: "封存的點心", Archived: true, SortOrder: 7},
+			{ID: "bus", CategoryID: "transport", Kind: rules.KindExpense, Name: "公車", SortOrder: 1},
+			{ID: "taxi", CategoryID: "transport", Kind: rules.KindExpense, Name: "計程車", SortOrder: 2},
+			{ID: "misc", CategoryID: "other", Kind: rules.KindExpense, Name: "雜項", SortOrder: 1},
+			{ID: rules.FxGainLossID, CategoryID: "other", Kind: rules.KindExpense, Name: "匯兌損益", SortOrder: 98, IsSystem: true},
+			{ID: rules.UnrecordedCashID, CategoryID: "other", Kind: rules.KindExpense, Name: "未記錄的現金支出", SortOrder: 99, IsSystem: true},
+			{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資", SortOrder: 1},
+			{ID: "family", CategoryID: "other-income", Kind: rules.KindIncome, Name: "家人給", SortOrder: 1},
 		},
-		Tags:      []rules.Tag{{ID: "non-essential", Name: "非必要"}, {ID: "trip", Name: "旅行"}},
-		Merchants: []rules.Merchant{{ID: "bakery", Name: "麵包店", Last: rules.Prefill{SubcategoryID: "bus", PaymentAccountID: "esun", Item: "可頌"}}},
+		Tags: []rules.Tag{{ID: "non-essential", Name: "非必要"}, {ID: "trip", Name: "旅行"}},
+		Merchants: []rules.Merchant{
+			{ID: "bakery", Name: "麵包店", Last: rules.Prefill{SubcategoryID: "bus", PaymentAccountID: "esun", Item: "可頌"}},
+			{ID: "dintaifung", Name: "鼎泰豐"},
+		},
+	}
+}
+
+func sampleAccountsData() screen.AccountsData {
+	origJPY := int64(49_000_000)
+	return screen.AccountsData{
+		LedgerVersion: 9,
+		PaymentAccounts: []rules.PaymentAccount{
+			{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true, SortOrder: 1},
+			{ID: "esun", Name: "玉山", Currency: "TWD", SortOrder: 2},
+			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true, SortOrder: 3},
+		},
+		Balances: []screen.AccountBalance{
+			{PaymentAccountID: "cash", Amount: 0},
+			{PaymentAccountID: "esun", Amount: -14_500_000},
+			{PaymentAccountID: "cash-jpy", Amount: 14_210_000, OrigAmount: &origJPY},
+		},
+		Openings: map[string]screen.Opening{
+			"cash": {Date: "2026-11-01", Amount: 1_000_000, Version: 1},
+		},
 	}
 }
 
@@ -91,7 +105,7 @@ func names(choices []screen.Choice) []string {
 	return out
 }
 
-func save(t *testing.T, a *screen.App) syncer.Submission {
+func save(t *testing.T, a *screen.App) screen.Submission {
 	t.Helper()
 	sub, ok := a.EntrySave(noon(), noSave)
 	if !ok {
@@ -112,109 +126,6 @@ func sameEntry(a, b any) bool {
 	x, errX := json.Marshal(a)
 	y, errY := json.Marshal(b)
 	return errX == nil && errY == nil && string(x) == string(y)
-}
-
-type sentCommit struct {
-	CommitID string     `json:"commitId"`
-	Rows     rules.Rows `json:"rows"`
-}
-
-func workerSync(t *testing.T) (*syncer.Sync, func() []sentCommit) {
-	t.Helper()
-	reads := fakeworker.New(t)
-	var commits []sentCommit
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			reads.Config.Handler.ServeHTTP(w, r)
-			return
-		}
-		var c sentCommit
-		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-			t.Error(err)
-		}
-		commits = append(commits, c)
-		_, _ = w.Write([]byte(`{"ledgerVersion":10}`))
-	}))
-	t.Cleanup(srv.Close)
-	return newSync(t, srv.URL), func() []sentCommit { return commits }
-}
-
-func entrySent(a *screen.App, s *syncer.Sync, sub syncer.Submission, version int, err error) {
-	p, ok := a.EntrySent(sub.ID, version, err)
-	if !ok {
-		return
-	}
-	m, cached := s.CachedMonth(a.Month)
-	a.SentMonthCached(p, m, cached)
-}
-
-func send(t *testing.T, a *screen.App, s *syncer.Sync) {
-	t.Helper()
-	sub := save(t, a)
-	version, err := s.Send(t.Context(), sub)
-	entrySent(a, s, sub, version, err)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func openEntry(t *testing.T, a *screen.App, s *syncer.Sync) {
-	t.Helper()
-	a.OpenEntry(s.Today())
-	st, err := s.ReadSettings(t.Context())
-	a.EntrySettingsRead(st, err)
-}
-
-func homeWithEntry(t *testing.T) (*screen.App, *syncer.Sync) {
-	t.Helper()
-	s, _ := workerSync(t)
-	a := newApp(screen.Preferences{})
-	m, err := s.ReadMonth(t.Context(), "2026-11")
-	a.HomeRead("2026-11", m, err)
-	showCached(a, s)
-	acc, err := s.ReadAccounts(t.Context())
-	a.AccountsRead(acc, err)
-	openEntry(t, a, s)
-	press(a.Entry, "8", "0")
-	a.Entry.ChooseSubcategory("dinner")
-	a.Entry.ChooseAccount("esun")
-	return a, s
-}
-
-func failedEntry(t *testing.T, err error) (*screen.App, *syncer.Sync) {
-	t.Helper()
-	a, s := homeWithEntry(t)
-	entrySent(a, s, save(t, a), 0, err)
-	return a, s
-}
-
-func unconfirmed(t *testing.T) error {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
-	defer srv.Close()
-	reads := fakeworker.New(t)
-	s := newSync(t, proxy(t, reads, srv))
-	_, err := s.Send(t.Context(), syncer.Submission{ID: "x", Changes: []rules.Change{rules.NewTransaction{TxID: "x", CreatedAt: time.Now(), Entry: rules.Transfer{
-		Date: today, FromAccountID: "esun", ToAccountID: "taishin", Amount: 1_000,
-	}}}})
-	var unconfirmed *syncer.UnconfirmedError
-	if !errors.As(err, &unconfirmed) {
-		t.Fatalf("錯誤 %v", err)
-	}
-	return err
-}
-
-func proxy(t *testing.T, reads, writes *httptest.Server) string {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			writes.Config.Handler.ServeHTTP(w, r)
-			return
-		}
-		reads.Config.Handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
 }
 
 func allRows(a *screen.App) []screen.HomeRow {
@@ -243,10 +154,6 @@ func hasRow(a *screen.App, title string) bool {
 		}
 	}
 	return false
-}
-
-func showCached(a *screen.App, s *syncer.Sync) {
-	a.HomeCached(s.CachedMonth(a.Month))
 }
 
 func account(t *testing.T, a *screen.App, id string) screen.AccountRow {

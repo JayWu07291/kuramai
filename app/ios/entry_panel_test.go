@@ -7,19 +7,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/egoist/mygo/ui"
 )
 
 func usedApp(t *testing.T) (*app, *appTester) {
 	t.Helper()
-	a := newApp(t, fakeworker.New(t).URL, t.TempDir(), t.TempDir())
-	if _, err := a.sync.ReadMerchantTagUses(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	a := offlineApp(t)
 	tt := tester(a)
 	click(t, tt, "記一筆")
+	a.state.MerchantTagUsesCached(rules.MerchantTagUses{
+		Merchants: rules.Uses{Counts: map[string]int{"seven": 3, "family": 1}},
+		Tags:      rules.Uses{Counts: map[string]int{"trip": 2, "work": 1}},
+	}, true)
 	s := entrySettings()
 	s.Merchants = append(slices.Clone(s.Merchants), rules.Merchant{ID: "seven", Name: "7-11"}, rules.Merchant{ID: "family", Name: "全家"})
 	s.Tags = append(slices.Clone(s.Tags), rules.Tag{ID: "work", Name: "出差"})

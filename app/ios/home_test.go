@@ -4,10 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/auth"
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 func shown(text string) screen.Money { return screen.Money{Text: text} }
@@ -70,25 +67,6 @@ func TestEveryHomeRowHasAnIcon(t *testing.T) {
 	}
 }
 
-func TestAQueuedRowSaysSo(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "晚餐", Amount: shown("¥-1,000"), HomeNote: "上線後計算", Queued: true}))
-	wantTexts(t, tt, "晚餐", "上線後計算", "排隊中")
-}
-
-func TestTheTotalsSayHowManyAreQueued(t *testing.T) {
-	h := totals()
-	h.QueuedNote = "另有 2 筆排隊中"
-	_, tt := homeShows(t, h)
-	wantTexts(t, tt, "另有 2 筆排隊中")
-}
-
-func TestUpdateRequiredSaysToUpdateInSideStore(t *testing.T) {
-	a, tt := homeShows(t, totals())
-	a.state.UpdateRequired = true
-	tt.Frame()
-	wantTexts(t, tt, "APP 版本太舊，請到 SideStore 更新。")
-}
-
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
 	_, tt := homeShows(t, screen.Home{})
 	wantTexts(t, tt, "這個月還沒有交易")
@@ -119,49 +97,8 @@ func TestAFailedReadKeepsTheCachedMonth(t *testing.T) {
 	wantTexts(t, tt, "午餐", "讀取失敗：連不上伺服器。現在顯示上次讀取的內容。")
 }
 
-func TestClearingTheCacheInSettingsLeavesNoCache(t *testing.T) {
-	a := newApp(t, fakeworker.New(t).URL, t.TempDir(), t.TempDir())
-	if _, err := a.sync.ReadMonth(t.Context(), "2026-11"); err != nil {
-		t.Fatal(err)
-	}
-	tt := tester(a)
-	click(t, tt, "設定")
-	click(t, tt, "清除快取")
-	wantTexts(t, tt, "已清除快取")
-	if _, ok := a.sync.CachedMonth("2026-11"); ok {
-		t.Error("還有快取")
-	}
-}
-
-type memSecrets map[string][]byte
-
-func (m memSecrets) Get(key string) ([]byte, error) {
-	if b, ok := m[key]; ok {
-		return b, nil
-	}
-	return nil, auth.ErrNoSecret
-}
-
-func (m memSecrets) Set(key string, v []byte) error { m[key] = v; return nil }
-
-func (m memSecrets) Delete(key string) error { delete(m, key); return nil }
-
-func TestLoggingOutDeletesTheCache(t *testing.T) {
-	a := newApp(t, fakeworker.New(t).URL, t.TempDir(), t.TempDir())
-	a.auth = auth.New(auth.Config{Secrets: memSecrets{}})
-	if _, err := a.sync.ReadMonth(t.Context(), "2026-11"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.endLogin(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := a.sync.CachedMonth("2026-11"); ok {
-		t.Error("登出後還有快取")
-	}
-}
-
 func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {
-	a := newApp(t, offline, t.TempDir(), filepath.Join(t.TempDir(), "沒有這個資料夾"))
+	a := newApp(t, filepath.Join(t.TempDir(), "沒有這個資料夾"))
 	tt := tester(a)
 	click(t, tt, "隱藏結餘")
 	wantPrefix(t, tt, "設定沒有存下來：")
@@ -170,7 +107,7 @@ func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {
 func TestALongListLeavesTheTabsInReach(t *testing.T) {
 	var rows []screen.HomeRow
 	for range 40 {
-		id := syncer.NewID()
+		id := screen.NewID()
 		rows = append(rows, screen.HomeRow{Key: id, TxID: id, Title: "小籠包", Amount: shown("$-180")})
 	}
 	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{{Date: "2026-11-11", Label: "11/11 星期三", Rows: rows}}})

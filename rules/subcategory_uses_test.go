@@ -1,10 +1,6 @@
 package rules_test
 
 import (
-	"bytes"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -123,23 +119,4 @@ func TestTheDefaultIsNeverArchivedOrSystem(t *testing.T) {
 	if got.ID != "bus" {
 		t.Errorf("預設 = %s，要 bus", got.ID)
 	}
-}
-
-func TestSubcategoryUsesMatchesTheReadExample(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "api-examples", "subcategory-uses-200.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var body struct {
-		LedgerVersion int `json:"ledgerVersion"`
-		rules.Uses
-	}
-	if err := dec.Decode(&body); err != nil {
-		t.Fatalf("範例無法解析：%v", err)
-	}
-	want := readExample(t, "subcategory-uses-200.json")
-	delete(want, "ledgerVersion")
-	assertShape(t, asJSON(t, body.Uses), want)
 }

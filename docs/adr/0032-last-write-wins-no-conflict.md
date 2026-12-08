@@ -1,3 +1,9 @@
+---
+status: superseded by ADR-0039
+---
+
+> 本決定已由 ADR-0039 取代（`audit_log` 與 `transactions.version` 由 ADR-0038 移除）；保留條款（目標交易已刪除時修改失敗）已搬遷至 ADR-0038。
+
 # 同一筆交易被 2 台裝置修改時，後送出的覆蓋
 
 kuramai 只有 1 個使用者。呼叫端是 iPhone APP 和 CLI `kuramai`，CLI 之後盡量做到 iPhone 能做的事。2 台裝置同時改同一筆交易很少發生。因此決定：同一筆交易由後送出的覆蓋先送出的，和帳戶、類別相同。沒有「衝突」的狀態和畫面。（#347）

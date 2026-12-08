@@ -1,20 +1,23 @@
 package rules_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
 
 func TestSettingsOfCategoryRowsGiveEachSubcategoryItsCategoryKind(t *testing.T) {
-	data, err := json.Marshal(readExample(t, "categories-200.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rows rules.Rows
-	if err := json.Unmarshal(data, &rows); err != nil {
-		t.Fatal(err)
+	rows := rules.Rows{
+		Categories: []rules.CategoryRow{
+			{ID: "food", Kind: rules.KindExpense, Name: "飲食"},
+			{ID: "pay", Kind: rules.KindIncome, Name: "薪水"},
+			{ID: "other", Kind: rules.KindExpense, Name: "其他"},
+		},
+		Subcategories: []rules.SubcategoryRow{
+			{ID: "lunch", CategoryID: "food", Name: "午餐"},
+			{ID: "salary", CategoryID: "pay", Name: "薪資"},
+			{ID: rules.FxGainLossID, CategoryID: "other", Name: "匯兌損益", IsSystem: true},
+		},
 	}
 	kinds := map[string]rules.Kind{}
 	for _, s := range rules.SettingsOf(rows).Subcategories {

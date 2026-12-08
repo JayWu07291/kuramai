@@ -1,14 +1,5 @@
 version: 2
 updates:
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    allow:
-      - dependency-name: cf
-    commit-message:
-      prefix: build
-
   - package-ecosystem: gomod
     directories:
       - /

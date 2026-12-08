@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type Entry struct {
@@ -311,46 +310,59 @@ func (e *Entry) content(amount int64) rules.Entry {
 	}
 }
 
-func (e *Entry) title() string {
-	title := cmp.Or(e.itemToSave(), e.SubcategoryName())
-	if e.Kind == rules.KindTransfer {
-		title = cmp.Or(e.itemToSave(), "轉帳")
-	}
-	return title + " " + FormatAmount(e.Amount.amount(), e.Amount.Currency)
-}
-
-func (e *Entry) submit(now time.Time) (syncer.Submission, syncer.Preview, error) {
+func (e *Entry) submit(now time.Time) (Submission, error) {
 	if e.HasSecond() && e.Second.blank() {
-		return syncer.Submission{}, syncer.Preview{}, errors.New("請輸入" + e.SecondLabel())
+		return Submission{}, errors.New("請輸入" + e.SecondLabel())
 	}
 	content := e.content(e.Amount.amount())
 	if e.Editing() {
 		tx := e.original.tx
 		return e.prepare(rules.EditTransaction{TxID: tx.ID, Entry: content, SeenVersion: tx.Version}, tx)
 	}
-	return e.prepare(rules.NewTransaction{TxID: syncer.NewID(), Entry: content, CreatedAt: now})
+	return e.prepare(rules.NewTransaction{TxID: NewID(), Entry: content, CreatedAt: now})
 }
 
-func (e *Entry) prepare(c rules.Change, seen ...rules.StoredTransaction) (syncer.Submission, syncer.Preview, error) {
-	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{c}}
-	preview, err := syncer.NewPreview(e.settings, sub, seen...)
-	return sub, preview, err
+func (e *Entry) prepare(c rules.Change, seen ...rules.StoredTransaction) (Submission, error) {
+	if err := validateChange(e.settings, c, seen...); err != nil {
+		return Submission{}, err
+	}
+	return Submission{ID: NewID(), Changes: []rules.Change{c}}, nil
+}
+
+func (a *App) EntrySave(now time.Time, save func(Preferences) error) (Submission, bool) {
+	e := a.Entry
+	if e == nil {
+		return Submission{}, false
+	}
+	if equalsWhereWaiting(&e.Amount, &e.Second) {
+		e.Error = ""
+		return Submission{}, false
+	}
+	sub, err := e.submit(now)
+	if err != nil {
+		e.Error = errorText(err)
+		return Submission{}, false
+	}
+	e.Error = ""
+	a.remember(e, save)
+	a.CloseEntry()
+	return sub, true
 }
 
 func (a *App) OpenEntry(today string) {
-	a.openEntry(newEntry(today, a.Preferences), nil)
+	a.openEntry(newEntry(today, a.Preferences))
 }
 
-func (a *App) openEntry(e *Entry, failed *Outgoing) {
+func (a *App) openEntry(e *Entry) {
 	if e.today == "" {
 		e.today = a.today
 	}
-	a.Entry, a.editing = e, failed
+	a.Entry = e
 	a.EntrySettings = Page[rules.Settings]{}
 	a.entryFx()
 }
 
-func (a *App) CloseEntry() { a.Entry, a.editing = nil, nil }
+func (a *App) CloseEntry() { a.Entry = nil }
 
 func (a *App) EntrySettingsCached(s rules.Settings, ok bool) {
 	a.EntrySettings.show(s, ok)
@@ -363,10 +375,6 @@ func (a *App) EntrySettingsCached(s rules.Settings, ok bool) {
 func (a *App) EntrySettingsLoading() { a.EntrySettings.load() }
 
 func (a *App) EntrySettingsRead(s rules.Settings, err error) {
-	a.reloginOrUpdate(err)
-	if a.Phase != PhaseReady {
-		return
-	}
 	a.EntrySettings.finish(s, err)
 	if err == nil {
 		a.settingsRead(s)

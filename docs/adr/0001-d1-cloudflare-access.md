@@ -1,3 +1,9 @@
+---
+status: superseded by ADR-0037, ADR-0039, ADR-0040
+---
+
+> 本決定已由 ADR-0037、ADR-0039 與 ADR-0040 取代；保留條款已搬遷至 ADR-0037（免費、不休眠、三端可讀寫）與 ADR-0039（私有備份不得共用公開 R2 bucket、CLI 手動匯出至 Cloudflare 以外）。
+
 # D1 為唯一主資料，登入交給 Cloudflare Access
 
 系統必須完全免費，不得休眠。iPhone、Windows 和 CLI `kuramai` 都必須能新增和修改交易。因此決定用 Cloudflare D1 當唯一的主資料。Worker 的網址用 `workers.dev`。登入由 Cloudflare Access 搭配 OAuth 帳號處理。資料只有 D1 1 份。本機只放 CLI 匯出的備份和分析用的副本。

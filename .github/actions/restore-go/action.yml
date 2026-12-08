@@ -1,7 +1,7 @@
 name: 讀 Go 的 cache 並安裝 Go
 description: >-
-  從 cache 讀 Go 本身（runner 的 tool cache）和 Go 的 build、module cache，再執行 actions/setup-go。
-  只讀不存：存 cache 的步驟在 go job，只在 push 到 main 時執行。
+  從 cache 讀 Go 本身（runner 的 tool cache）和 Go 的 build、module、MyGo native cache，再執行 actions/setup-go。
+  只讀不存：存 cache 的步驟在 check job，只在 push 到 main 時執行。
 outputs:
   toolchain-path:
     description: Go 本身在 tool cache 中的目錄。
@@ -13,10 +13,10 @@ outputs:
     description: "'true' 表示 Go 本身讀到 cache。"
     value: ${{ steps.toolchain.outputs.cache-hit }}
   build-path:
-    description: Go 的 build、module cache 的目錄，一行一個。
+    description: Go 的 build、module、MyGo native cache 的目錄，一行一個。
     value: ${{ steps.paths.outputs.build }}
   build-key:
-    description: Go 的 build、module cache 的 key。
+    description: Go 的 build、module、MyGo native cache 的 key。
     value: ${{ steps.build.outputs.cache-primary-key }}
 runs:
   using: composite
@@ -36,6 +36,7 @@ runs:
           echo "build<<EOF"
           echo "~/.cache/go-build"
           echo "~/go/pkg/mod"
+          echo "~/.cache/mygo/natives"
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
     - name: 讀 Go 本身的 cache
@@ -48,12 +49,12 @@ runs:
       with:
         go-version-file: go.mod
         cache: false
-    - name: 讀 Go 的 build、module cache
+    - name: 讀 Go 的 build、module、MyGo native cache
       id: build
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.paths.outputs.build }}
-        key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+        key: go-${{ runner.os }}-${{ hashFiles('go.sum', 'tools/go.sum') }}-${{ github.sha }}
         restore-keys: |
-          go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+          go-${{ runner.os }}-${{ hashFiles('go.sum', 'tools/go.sum') }}-
           go-${{ runner.os }}-

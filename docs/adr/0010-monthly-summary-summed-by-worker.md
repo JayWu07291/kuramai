@@ -1,3 +1,9 @@
+---
+status: superseded by ADR-0037
+---
+
+> 本決定已由 ADR-0037 取代；外幣帳戶原幣餘額規則已保留於 ADR-0031 與 ADR-0038。
+
 # 月彙總由 Worker 從分錄加總，餘額讀月彙總
 
 APP 算月彙總的新值、Worker 直接覆寫時，APP 必須讀每個受影響的月份，讀餘額時 Worker 掃描整張分錄表（#198）。因此決定 Worker 在寫入送出的同一個 batch，用 SQL 從分錄重算受影響的月份。帳戶餘額改成讀月彙總。`SUM` 和 `GROUP BY` 是 SQL 的讀寫，不是業務規則：Worker 仍沒有業務規則（ADR-0008）。（#205）

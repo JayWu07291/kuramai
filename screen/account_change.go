@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type ChangeState int
@@ -27,31 +26,26 @@ type sendingChange struct {
 	forEntry bool
 }
 
-const needsOnline = "修改帳戶需要連線"
-
-func (a *App) CanChangeAccounts() bool { return a.online }
+func (a *App) CanChangeAccounts() bool { return true }
 
 func (a *App) ChangeSending() bool { return a.changeSending != nil }
 
-func (a *App) changeFailed(change *FormChange, text string) (syncer.Submission, bool) {
+func (a *App) changeFailed(change *FormChange, text string) (Submission, bool) {
 	if a.changeSending == nil {
 		*change = FormChange{State: ChangeFailed, Error: text}
 	}
-	return syncer.Submission{}, false
+	return Submission{}, false
 }
 
-func (a *App) sendAccountChange(change *FormChange, c rules.Change) (syncer.Submission, bool) {
-	return a.sendChange(change, c, needsOnline)
+func (a *App) sendAccountChange(change *FormChange, c rules.Change) (Submission, bool) {
+	return a.sendChange(change, c)
 }
 
-func (a *App) sendChange(change *FormChange, c rules.Change, offline string) (syncer.Submission, bool) {
-	switch {
-	case a.changeSending != nil:
-		return syncer.Submission{}, false
-	case !a.online:
-		return a.changeFailed(change, offline)
+func (a *App) sendChange(change *FormChange, c rules.Change) (Submission, bool) {
+	if a.changeSending != nil {
+		return Submission{}, false
 	}
-	sub := syncer.Submission{ID: syncer.NewID(), Changes: []rules.Change{c}}
+	sub := Submission{ID: NewID(), Changes: []rules.Change{c}}
 	*change = FormChange{State: ChangeSending}
 	a.changeSending = &sendingChange{id: sub.ID, change: change}
 	return sub, true
@@ -63,7 +57,6 @@ func (a *App) ChangeSent(id string, err error) {
 		return
 	}
 	a.changeSending = nil
-	a.reloginOrUpdate(err)
 	if err != nil {
 		*sent.change = FormChange{State: ChangeFailed, Error: errorText(err)}
 		return

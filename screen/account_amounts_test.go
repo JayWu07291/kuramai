@@ -4,10 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/internal/fakeworker"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 )
 
 type keypad interface{ Press(screen.CalcKey) }
@@ -27,7 +25,7 @@ func typeOpening(f *screen.OpeningForm, orig, cost string) {
 }
 
 func TestACashCountAmountIsTypedOnTheCalculator(t *testing.T) {
-	a := accountsApp(t, fakeworker.New(t).URL)
+	a := accountsApp(t)
 	a.OpenCashCount("cash")
 	typeAmount(a.CashCount, "500+300=")
 	sub, ok := a.CashCountSave(noon())
@@ -40,7 +38,7 @@ func TestACashCountAmountIsTypedOnTheCalculator(t *testing.T) {
 }
 
 func TestAnUnfinishedCashCountAmountIsNotTried(t *testing.T) {
-	a := accountsApp(t, fakeworker.New(t).URL)
+	a := accountsApp(t)
 	a.OpenCashCount("cash")
 	typeAmount(a.CashCount, "800+")
 	if trial, ok := a.CashCountWanted(); ok {
@@ -50,9 +48,9 @@ func TestAnUnfinishedCashCountAmountIsNotTried(t *testing.T) {
 
 func TestAReadNegativeOpeningBalanceIsPrefilledAsANegativeNumber(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.AccountsRead(syncer.Accounts{
+	a.AccountsRead(screen.AccountsData{
 		PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true}},
-		Openings:        map[string]syncer.Opening{"cash": {Date: "2026-11-01", Amount: -500_000, Version: 2}},
+		Openings:        map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: -500_000, Version: 2}},
 	}, nil)
 	a.OpenOpening("cash")
 	if got := a.OpeningForm.Amount.Display(); got != "-500" {
@@ -61,17 +59,15 @@ func TestAReadNegativeOpeningBalanceIsPrefilledAsANegativeNumber(t *testing.T) {
 }
 
 func TestASuccessfulChangeClosesOnlyTheFormThatSentIt(t *testing.T) {
-	s, _ := workerSync(t)
-	a := newApp(screen.Preferences{})
-	a.AccountsRead(s.ReadAccounts(t.Context()))
+	a := accountsApp(t)
 	a.OpenAccountForm("esun")
 	sub, ok := a.AccountArchive(true)
 	a.OpenCashCount("cash")
 	typeAmount(a.CashCount, "800")
-	if !a.ChangeSending() {
+	if !ok || !a.ChangeSending() {
 		t.Fatal("封存沒有在送出中")
 	}
-	sendAccountChange(t, a, s, sub, ok)
+	a.ChangeSent(sub.ID, nil)
 	if a.AccountForm != nil {
 		t.Error("封存送出成功後，帳戶表單沒有關閉")
 	}
@@ -81,11 +77,11 @@ func TestASuccessfulChangeClosesOnlyTheFormThatSentIt(t *testing.T) {
 }
 
 func TestAFailedChangeShowsItsErrorOnlyOnTheFormThatSentIt(t *testing.T) {
-	a := accountsApp(t, fakeworker.New(t).URL)
+	a := accountsApp(t)
 	a.OpenAccountForm("esun")
 	sub, _ := a.AccountArchive(true)
 	a.OpenCashCount("cash")
-	a.ChangeSent(sub.ID, errors.New("連不上"))
+	a.ChangeSent(sub.ID, errors.New("寫入失敗"))
 	if a.AccountForm.Change.Error == "" {
 		t.Error("帳戶表單沒有顯示錯誤")
 	}
@@ -95,7 +91,7 @@ func TestAFailedChangeShowsItsErrorOnlyOnTheFormThatSentIt(t *testing.T) {
 }
 
 func TestAForeignOpeningBalanceNeedsItsTWDCost(t *testing.T) {
-	a := accountsApp(t, fakeworker.New(t).URL)
+	a := accountsApp(t)
 	a.OpenOpening("cash-jpy")
 	a.OpeningForm.CostActive = false
 	typeAmount(a.OpeningForm, "10000")

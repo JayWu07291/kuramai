@@ -1,11 +1,10 @@
-node_modules/
-.wrangler/
-.dev.vars
-
 .claude/launch.json
 
 .cloudflare/
 
-.reset.vars
-.reset.op.env
-.environments.local.json
+.privacy-local.json
+*.creds
+*.db
+*.db-wal
+*.db-shm
+*.enc

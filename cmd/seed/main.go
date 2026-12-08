@@ -12,17 +12,16 @@ import (
 )
 
 func main() {
-	defaults := flag.String("defaults", "api/migrations/0005_default_categories.sql", "預設主類別、子類別的 migration")
 	out := flag.String("out", "", "寫入送出的 JSON 檔案")
 	today := flag.String("today", "", "最後一天（YYYY-MM-DD），空字串表示今天")
 	flag.Parse()
-	if err := run(*defaults, *out, *today); err != nil {
+	if err := run(*out, *today); err != nil {
 		fmt.Fprintln(os.Stderr, "✗", err)
 		os.Exit(1)
 	}
 }
 
-func run(defaultsPath, out, today string) error {
+func run(out, today string) error {
 	if out == "" {
 		return fmt.Errorf("要用 -out 指定寫入的檔案")
 	}
@@ -38,15 +37,7 @@ func run(defaultsPath, out, today string) error {
 		}
 		now = day.Add(12 * time.Hour)
 	}
-	data, err := os.ReadFile(defaultsPath)
-	if err != nil {
-		return err
-	}
-	d, err := seed.ParseDefaults(string(data))
-	if err != nil {
-		return err
-	}
-	reqs, err := seed.Build(now, d)
+	reqs, err := seed.Build(now, seed.DefaultSettings())
 	if err != nil {
 		return err
 	}
@@ -57,13 +48,10 @@ func run(defaultsPath, out, today string) error {
 	if err := os.WriteFile(out, body, 0o644); err != nil {
 		return err
 	}
-	var txs, postings, audits int
+	var txs int
 	for _, r := range reqs {
 		txs += len(r.Rows.Transactions)
-		postings += len(r.Rows.Postings)
-		audits += len(r.Rows.AuditLog)
 	}
-	fmt.Printf("種子資料：%d 個送出（%d KB），交易列 %d、分錄 %d、稽核紀錄 %d（含修改和連帶交易重送的列）\n",
-		len(reqs), len(body)/1024, txs, postings, audits)
+	fmt.Printf("種子資料：%d 個送出（%d KB），交易列 %d\n", len(reqs), len(body)/1024, txs)
 	return nil
 }

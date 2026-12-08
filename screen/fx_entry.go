@@ -17,7 +17,6 @@ type rateResult struct {
 }
 
 type entryFx struct {
-	pools  map[string]rules.FxPool
 	online bool
 	rates  map[rules.RateDay]rateResult
 }
@@ -145,7 +144,6 @@ const (
 	noConversion conversion = iota
 	byEstimate
 	byMarketRate
-	byFxCost
 )
 
 func (e *Entry) conversion() conversion {
@@ -155,10 +153,8 @@ func (e *Entry) conversion() conversion {
 		return noConversion
 	case allowed.Mode == rules.ModeEstimate:
 		return byEstimate
-	case allowed.Mode == rules.ModeFxCost && e.Kind == rules.KindIncome:
+	case allowed.Mode == rules.ModeFxCost:
 		return byMarketRate
-	case allowed.Mode == rules.ModeFxCost && e.Kind == rules.KindExpense:
-		return byFxCost
 	}
 	return noConversion
 }
@@ -172,25 +168,13 @@ func (e *Entry) Converted() string {
 	case !e.fx.online:
 		return calculatedLater
 	case c == byEstimate:
-		return e.atMarketRate(0, amount, "估算")
-	case c == byMarketRate:
-		return e.atMarketRate(0, amount, "市場匯率")
+		return e.atMarketRate(amount, "估算")
+	default:
+		return e.atMarketRate(amount, "市場匯率")
 	}
-	pool, known := e.fx.pools[e.Amount.Currency]
-	switch {
-	case !known:
-		return "≈ NT$…・換匯成本"
-	case pool.Balance >= amount:
-		return approx(pool.CostOf(amount), "換匯成本")
-	}
-	covered, cost := max(pool.Balance, 0), int64(0)
-	if covered > 0 {
-		cost = pool.Cost
-	}
-	return e.atMarketRate(cost, amount-covered, "估算")
 }
 
-func (e *Entry) atMarketRate(home, orig int64, label string) string {
+func (e *Entry) atMarketRate(orig int64, label string) string {
 	r, known := e.fx.rates[e.rateDay()]
 	switch {
 	case !known:
@@ -198,7 +182,7 @@ func (e *Entry) atMarketRate(home, orig int64, label string) string {
 	case r.failed:
 		return filledLater
 	}
-	return approx(home+rules.MulRate(orig, r.rate), label)
+	return approx(rules.MulRate(orig, r.rate), label)
 }
 
 func approx(home int64, label string) string {
@@ -210,15 +194,8 @@ func (e *Entry) rateDay() rules.RateDay {
 }
 
 func (e *Entry) needsRate() bool {
-	switch e.conversion() {
-	case byEstimate, byMarketRate:
-		return true
-	case byFxCost:
-		amount, ok := e.firstAmount()
-		pool, known := e.fx.pools[e.Amount.Currency]
-		return ok && known && pool.Balance < amount
-	}
-	return false
+	c := e.conversion()
+	return c == byEstimate || c == byMarketRate
 }
 
 func (e *Entry) RateWanted() (currency, date string, ok bool) {
@@ -269,7 +246,7 @@ func (a *App) entryFx() {
 	if a.Entry == nil {
 		return
 	}
-	a.Entry.fx.pools, a.Entry.fx.online = a.accountsBase.FxPools, a.online
+	a.Entry.fx.online = a.online
 }
 
 func (a *App) EntryRateRead(currency, date string, rate rules.Rate, err error) {

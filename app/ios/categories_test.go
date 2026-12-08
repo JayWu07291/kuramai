@@ -110,23 +110,6 @@ func TestNewCategoriesTagsAndMerchantsOpenTheirForms(t *testing.T) {
 	}
 }
 
-func TestOfflineDisablesTheCategoryChanges(t *testing.T) {
-	a, tt := categoriesShown(t, categorySettings())
-	a.state.CameOnline(false)
-	tt.Frame()
-	wantTexts(t, tt, "離線中：修改分類、標籤和店家需要連線")
-	disabled(t, tt, "在「飲食」新增子類別")
-	tap(t, tt, "午餐")
-	disabled(t, tt, "儲存", "封存這個子類別")
-	_ = tt.Click("儲存")
-	if c := a.state.SubcategoryForm.Change; c.State != screen.ChangeEditing {
-		t.Errorf("離線時按了停用的按鈕：%+v", c)
-	}
-	click(t, tt, "關閉")
-	click(t, tt, "標籤")
-	disabled(t, tt, "新增標籤")
-}
-
 func TestALongCategoryListLeavesTheTabsInReach(t *testing.T) {
 	s := categorySettings()
 	for i := range 40 {

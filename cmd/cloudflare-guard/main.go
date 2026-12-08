@@ -1,0 +1,143 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+const cloudflareMCPExecute = "mcp__cloudflare__execute"
+
+var (
+	cloudflareMCPReadonlyTools = map[string]bool{"docs": true, "search": true, "whoami": true}
+	autoApproveCommands        = map[string]bool{"gh pr merge --auto --merge": true}
+)
+
+const autoApproveReason = "符合專案自動放行白名單的單一指令。"
+
+type claudeInput struct {
+	ToolName  string `json:"tool_name"`
+	ToolInput struct {
+		Command any `json:"command"`
+	} `json:"tool_input"`
+}
+
+type claudeOutput struct {
+	HookSpecificOutput struct {
+		HookEventName            string   `json:"hookEventName"`
+		PermissionDecision       Decision `json:"permissionDecision"`
+		PermissionDecisionReason string   `json:"permissionDecisionReason"`
+	} `json:"hookSpecificOutput"`
+}
+
+func claudeAsk() *claudeOutput {
+	var out claudeOutput
+	out.HookSpecificOutput.HookEventName = "PreToolUse"
+	out.HookSpecificOutput.PermissionDecision = DecisionAsk
+	out.HookSpecificOutput.PermissionDecisionReason = askReason
+	return &out
+}
+
+func claudeHook(stdin string) *claudeOutput {
+	var in claudeInput
+	if err := json.Unmarshal([]byte(stdin), &in); err != nil {
+		return claudeAsk()
+	}
+	var call Call
+	if in.ToolName == cloudflareMCPExecute {
+		call = Call{Kind: CallCloudflareMCPExecute}
+	} else {
+		cmd, _ := in.ToolInput.Command.(string)
+		call = Call{Kind: CallShell, Command: cmd}
+	}
+	if Decide(call) == DecisionAsk {
+		return claudeAsk()
+	}
+	return nil
+}
+
+type antigravityOutput struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+func antigravityAsk() antigravityOutput {
+	return antigravityOutput{Decision: "force_ask", Reason: askReason}
+}
+
+func antigravityHook(stdin string) antigravityOutput {
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(stdin), &raw); err != nil {
+		return antigravityAsk()
+	}
+	tc, ok := raw["toolCall"].(map[string]any)
+	if !ok {
+		return antigravityAsk()
+	}
+	name, _ := tc["name"].(string)
+	args, _ := tc["args"].(map[string]any)
+
+	if name == cloudflareMCPExecute {
+		return antigravityAsk()
+	}
+	if name == "call_mcp_tool" {
+		if args == nil {
+			return antigravityAsk()
+		}
+		serverName, ok1 := args["ServerName"].(string)
+		toolName, ok2 := args["ToolName"].(string)
+		if !ok1 || strings.TrimSpace(serverName) == "" || !ok2 || strings.TrimSpace(toolName) == "" {
+			return antigravityAsk()
+		}
+		if serverName == "cloudflare" {
+			if cloudflareMCPReadonlyTools[toolName] {
+				return antigravityOutput{Decision: "allow"}
+			}
+			return antigravityAsk()
+		}
+		return antigravityOutput{Decision: "allow"}
+	}
+	if name == "run_command" {
+		if args == nil {
+			return antigravityAsk()
+		}
+		cmd, ok := args["CommandLine"].(string)
+		if !ok {
+			return antigravityAsk()
+		}
+		if Decide(Call{Kind: CallShell, Command: cmd}) == DecisionAsk {
+			return antigravityAsk()
+		}
+		if autoApproveCommands[strings.TrimSpace(cmd)] {
+			return antigravityOutput{Decision: "auto_approve", Reason: autoApproveReason}
+		}
+		return antigravityOutput{Decision: "allow"}
+	}
+	return antigravityAsk()
+}
+
+func main() {
+	adapter := "claude"
+	if len(os.Args) > 1 {
+		adapter = os.Args[1]
+	}
+	raw, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		raw = nil
+	}
+	switch adapter {
+	case "claude":
+		if out := claudeHook(string(raw)); out != nil {
+			b, _ := json.Marshal(out)
+			_, _ = os.Stdout.Write(b)
+		}
+	case "antigravity":
+		b, _ := json.Marshal(antigravityHook(string(raw)))
+		_, _ = os.Stdout.Write(b)
+	default:
+		fmt.Fprintf(os.Stderr, "不認得的 adapter：%s\n", adapter)
+		os.Exit(1)
+	}
+}

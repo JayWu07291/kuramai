@@ -1,3 +1,9 @@
+---
+status: superseded by ADR-0040
+---
+
+> 本決定已由 ADR-0040 取代（移除 Cloudflare Access OAuth PKCE 登入套件）。
+
 # 登入套件的 refresh 同時只有 1 個，進行中的登入存在 Secrets
 
 登入套件（`auth/`）同時只做 1 個 refresh：Access 每次都換新的 refresh token（rotation），每次 rotation 必須從最新的 refresh token 開始。進行中的登入（PKCE verifier 和 state）存在 Secrets，不存在記憶體：使用者在瀏覽器登入時，iOS 可以結束 APP。流程照 #135 和 #231 I 節。

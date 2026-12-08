@@ -6,7 +6,6 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/syncer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -58,7 +57,7 @@ func transfer(change func(*rules.Transfer)) rules.Transfer {
 func editing(t *testing.T, tx rules.StoredTransaction, title string) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
-	a.state.HomeRead("2026-11", syncer.Month{Transactions: []rules.StoredTransaction{tx}, Settings: entrySettings()}, nil)
+	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.StoredTransaction{tx}, Settings: entrySettings()}, nil)
 	tt := tester(a)
 	click(t, tt, title)
 	a.state.EntrySettingsRead(entrySettings(), nil)
@@ -138,27 +137,10 @@ func TestCancellingTheDeleteKeepsTheTransaction(t *testing.T) {
 	wantTexts(t, tt, "刪除這筆交易")
 }
 
-func TestADeletedTransactionLeavesTheHomeScreenBeforeItIsSent(t *testing.T) {
+func TestConfirmingTheDeleteClosesTheEntry(t *testing.T) {
 	_, tt := deleting(t)
 	click(t, tt, "刪除")
 	tt.Frame()
-	noTexts(t, tt, "刪除這筆交易", "拉麵")
-	wantTexts(t, tt, "月支出", "這個月還沒有交易")
-}
-
-func TestADeleteThatFailedPutsTheTransactionBackAndShowsWhy(t *testing.T) {
-	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Delete = true })
-	wantTexts(t, tt, "沒有刪除：晚餐 TWD 80", "連不上")
-	noButtons(t, tt, "修改")
-	tap(t, tt, "丟棄")
-	tt.Frame()
-	noTexts(t, tt, "沒有刪除：晚餐 TWD 80")
-}
-
-func TestADeleteWithAnUnknownResultSaysSo(t *testing.T) {
-	_, tt := failedApp(t, func(o *screen.Outgoing) { o.Delete, o.Unconfirmed = true, true })
-	wantTexts(t, tt, "不知道有沒有刪除：晚餐 TWD 80")
-	if _, ok := tt.Find("丟棄"); !ok {
-		t.Error("沒有「丟棄」")
-	}
+	noTexts(t, tt, "刪除這筆交易")
+	wantTexts(t, tt, "月支出")
 }
