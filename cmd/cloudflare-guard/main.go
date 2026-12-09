@@ -61,7 +61,7 @@ func claudeHook(stdin string) *claudeOutput {
 	if !ok {
 		return claudeAsk()
 	}
-	if Decide(Call{Kind: CallShell, Command: cmd}) == DecisionAsk {
+	if Decide(Call{Kind: CallShell, Command: cmd, ProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}) == DecisionAsk {
 		return claudeAsk()
 	}
 	return nil
