@@ -17,13 +17,6 @@ func typeAmount(f keypad, keys string) {
 	}
 }
 
-func typeOpening(f *screen.OpeningForm, orig, cost string) {
-	f.CostActive = false
-	typeAmount(f, orig)
-	f.CostActive = true
-	typeAmount(f, cost)
-}
-
 func TestACashCountAmountIsTypedOnTheCalculator(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenCashCount("cash")
@@ -49,8 +42,8 @@ func TestAnUnfinishedCashCountAmountIsNotTried(t *testing.T) {
 func TestAReadNegativeOpeningBalanceIsPrefilledAsANegativeNumber(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.AccountsRead(screen.AccountsData{
-		PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true}},
-		Openings:        map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: -500_000, Version: 2}},
+		PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}},
+		Openings:        map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: -500_000}},
 	}, nil)
 	a.OpenOpening("cash")
 	if got := a.OpeningForm.Amount.Display(); got != "-500" {
@@ -90,15 +83,15 @@ func TestAFailedChangeShowsItsErrorOnlyOnTheFormThatSentIt(t *testing.T) {
 	}
 }
 
-func TestAForeignOpeningBalanceNeedsItsTWDCost(t *testing.T) {
+func TestAForeignOpeningBalanceIsTypedInItsOwnCurrency(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenOpening("cash-jpy")
-	a.OpeningForm.CostActive = false
 	typeAmount(a.OpeningForm, "10000")
-	if _, ok := a.OpeningSave(noon()); ok {
-		t.Fatal("沒有輸入台幣成本就儲存了")
+	sub, ok := a.OpeningSave(noon())
+	if !ok {
+		t.Fatalf("不能儲存：%s", a.OpeningForm.Change.Error)
 	}
-	if got := a.OpeningForm.Change.Error; got != "請輸入期初的台幣成本" {
-		t.Errorf("錯誤 %q，要「請輸入期初的台幣成本」", got)
+	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != 10_000_000 {
+		t.Errorf("期初餘額 %d，要 JPY 10,000", got)
 	}
 }

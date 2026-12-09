@@ -10,7 +10,7 @@ import (
 
 func fxSettings() rules.Settings {
 	s := entrySettings()
-	s.PaymentAccounts = append(slices.Clone(s.PaymentAccounts), rules.PaymentAccount{ID: "jpy-bank", Name: "日圓活存", Currency: "JPY", SortOrder: 5})
+	s.PaymentAccounts = append(slices.Clone(s.PaymentAccounts), rules.PaymentAccount{ID: "jpy-bank", Name: "日圓活存", Kind: rules.AccountBank, Currency: "JPY", SortOrder: 5})
 	return s
 }
 
@@ -133,7 +133,7 @@ func TestAnExchangeShowsTheRateOfItsTwoAmounts(t *testing.T) {
 
 func exchangeBack(t *testing.T) *screen.App {
 	t.Helper()
-	return editing(t, stored(t, "tx", 1, rules.Transfer{
+	return editing(t, stored(t, "tx", rules.Transfer{
 		Date: "2026-11-11", FromAccountID: "cash-jpy", ToAccountID: "esun", Amount: 10_000_000, ToAmount: 3_000_000,
 	}, "JPY"))
 }

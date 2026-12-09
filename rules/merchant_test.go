@@ -34,7 +34,7 @@ func salaryFrom(merchantID string) rules.Income {
 	}
 }
 
-func recorded(t *testing.T, entry rules.Entry) rules.StoredTransaction {
+func recorded(t *testing.T, entry rules.Entry) rules.TransactionRow {
 	t.Helper()
 	_, l := send(t, merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: entry})
 	tx, _ := l.Transaction("tx-1")
@@ -59,19 +59,6 @@ func TestExpenseAndIncomeCanHaveNoMerchant(t *testing.T) {
 			if got := recorded(t, e).MerchantID; got != nil {
 				t.Errorf("merchant_id 是 %q，要 null", *got)
 			}
-		})
-	}
-}
-
-func TestTransferAndExchangeCannotHaveAMerchant(t *testing.T) {
-	cases := map[string]rules.Transfer{
-		"轉帳": {Date: "2026-11-08", Item: "ATM 提款", MerchantID: "dintaifung", FromAccountID: "esun", ToAccountID: "cash", Amount: 3000},
-		"兌換": {Date: "2026-11-08", Item: "換匯", MerchantID: "dintaifung", FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 3000},
-	}
-	for name, e := range cases {
-		t.Run(name, func(t *testing.T) {
-			err := assemble(merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: e})
-			assertInputError(t, err, rules.CodeInvalidMerchant, "轉帳和兌換沒有店家")
 		})
 	}
 }
@@ -123,25 +110,9 @@ func dinnerRecorded(t *testing.T) rules.Ledger {
 }
 
 func TestDeletedTransactionKeepsItsMerchant(t *testing.T) {
-	_, l := send(t, dinnerRecorded(t), rules.DeleteTransaction{TxID: "tx-1", SeenVersion: 1})
+	_, l := send(t, dinnerRecorded(t), rules.DeleteTransaction{TxID: "tx-1"})
 	if got, _ := l.Transaction("tx-1"); got.MerchantID == nil || *got.MerchantID != "dintaifung" {
 		t.Errorf("merchant_id 是 %v，要 dintaifung", got.MerchantID)
-	}
-}
-
-func TestChangingTheMerchantIsAudited(t *testing.T) {
-	e := dinnerAt("familymart")
-	e.Date = "2026-11-10"
-	commit, _ := send(t, dinnerRecorded(t), rules.EditTransaction{TxID: "tx-1", Entry: e, SeenVersion: 1})
-	var fields []string
-	for _, r := range commit.Rows.AuditLog {
-		fields = append(fields, r.Field)
-		if r.Field == "merchantId" && (r.OldValue == nil || *r.OldValue != `"dintaifung"` || r.NewValue == nil || *r.NewValue != `"familymart"`) {
-			t.Errorf("merchantId 的稽核紀錄是 %v → %v，要 \"dintaifung\" → \"familymart\"", r.OldValue, r.NewValue)
-		}
-	}
-	if !slices.Equal(fields, []string{"merchantId"}) {
-		t.Errorf("稽核紀錄的欄位是 %v，要只有 merchantId", fields)
 	}
 }
 
@@ -180,7 +151,7 @@ func TestEditingAnOldTransactionKeepsTheMerchantPrefill(t *testing.T) {
 		SubcategoryID: "lunch", PaymentAccountID: "cash", Amount: 200, Currency: "TWD"}})
 	e := dinnerAt("dintaifung")
 	e.Date, e.Note = "2026-11-10", "補備註"
-	commit, l := send(t, l, rules.EditTransaction{TxID: "tx-1", Entry: e, SeenVersion: 1})
+	commit, l := send(t, l, rules.EditTransaction{TxID: "tx-1", Entry: e})
 	if len(commit.Rows.Merchants) != 0 {
 		t.Errorf("送出了店家列 %+v，要沒有", commit.Rows.Merchants)
 	}

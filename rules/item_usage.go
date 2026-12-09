@@ -79,7 +79,7 @@ type payer struct {
 }
 
 func (p payer) usable(last LastPayment) (LastPayment, bool) {
-	i := slices.IndexFunc(p.accounts, func(a PaymentAccount) bool { return a.ID == last.PaymentAccountID && !a.Archived })
+	i := slices.IndexFunc(p.accounts, func(a PaymentAccount) bool { return a.ID == last.PaymentAccountID && selectable(a) })
 	if i < 0 {
 		return LastPayment{}, false
 	}
@@ -90,7 +90,7 @@ func (p payer) fitted(a PaymentAccount, method PaymentMethod) LastPayment {
 	if p.kind == KindIncome {
 		return LastPayment{PaymentAccountID: a.ID}
 	}
-	return LastPayment{PaymentAccountID: a.ID, PaymentMethod: FitMethod(a.IsCash, method)}
+	return LastPayment{PaymentAccountID: a.ID, PaymentMethod: FitMethod(a.Kind, method)}
 }
 
 func (p payer) global(last *LastPayment) LastPayment {
@@ -101,7 +101,7 @@ func (p payer) global(last *LastPayment) LastPayment {
 		}
 		method = last.PaymentMethod
 	}
-	open := slices.DeleteFunc(slices.Clone(p.accounts), func(a PaymentAccount) bool { return a.Archived })
+	open := slices.DeleteFunc(slices.Clone(p.accounts), func(a PaymentAccount) bool { return !selectable(a) })
 	if len(open) == 0 {
 		return LastPayment{}
 	}
@@ -109,4 +109,8 @@ func (p payer) global(last *LastPayment) LastPayment {
 		return cmp.Or(cmp.Compare(a.SortOrder, b.SortOrder), cmp.Compare(a.ID, b.ID))
 	})
 	return p.fitted(first, method)
+}
+
+func selectable(a PaymentAccount) bool {
+	return !a.Archived && a.Kind != AccountInvestment
 }

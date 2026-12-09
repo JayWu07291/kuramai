@@ -17,14 +17,6 @@ type SaveMerchant struct {
 
 func (SaveMerchant) change() {}
 
-type MerchantRow struct {
-	ID                   string  `json:"id"`
-	Name                 string  `json:"name"`
-	LastSubcategoryID    *string `json:"last_subcategory_id"`
-	LastPaymentAccountID *string `json:"last_payment_account_id"`
-	LastItem             *string `json:"last_item"`
-}
-
 type Prefill struct {
 	SubcategoryID    string
 	PaymentAccountID string
@@ -45,18 +37,15 @@ func MerchantPrefill(merchantID string, s Settings) Prefill {
 	if sub, ok := find(s.Subcategories, func(x Subcategory) bool { return x.ID == m.Last.SubcategoryID }); ok && !u.subcategoryArchived(sub) {
 		p.SubcategoryID = sub.ID
 	}
-	if _, ok := u.paymentAccount(m.Last.PaymentAccountID); ok {
+	if a, ok := u.paymentAccount(m.Last.PaymentAccountID); ok && a.Kind != AccountInvestment {
 		p.PaymentAccountID = m.Last.PaymentAccountID
 	}
 	return p
 }
 
-func (s *settings) useMerchant(b built) {
-	if b.merchant == nil {
-		return
-	}
-	m, _ := merchantOf(*s.set, *b.merchant)
-	m.Last = b.last
+func (s *settings) useMerchant(id string, last Prefill) {
+	m, _ := merchantOf(*s.set, id)
+	m.Last = last
 	s.saveMerchantState(m)
 }
 
@@ -67,14 +56,11 @@ func (s *settings) saveMerchantState(m Merchant) {
 	}
 }
 
-func (s *settings) merchantRows() []MerchantRow {
-	rows := []MerchantRow{}
+func (s *settings) merchantRows() []Merchant {
+	var rows []Merchant
 	for _, id := range s.merchants {
 		m, _ := merchantOf(*s.set, id)
-		rows = append(rows, MerchantRow{
-			ID: m.ID, Name: m.Name,
-			LastSubcategoryID: optional(m.Last.SubcategoryID), LastPaymentAccountID: optional(m.Last.PaymentAccountID), LastItem: optional(m.Last.Item),
-		})
+		rows = append(rows, m)
 	}
 	return rows
 }

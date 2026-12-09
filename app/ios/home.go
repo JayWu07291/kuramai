@@ -157,7 +157,7 @@ func (a *app) homeRow(r screen.HomeRow) {
 		})
 	}
 	row.Children(func() {
-		icon, color := categoryIcon(r.Icon), colorOf(t, r.Color)
+		icon, color := categoryIcon(r.Icon), colorOf(t, r.Swatch)
 		if r.Transfer {
 			icon, color = transferIcon, s.Palette.Text
 		}

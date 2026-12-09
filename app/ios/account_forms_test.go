@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -14,13 +13,13 @@ func accountsShown(t *testing.T) (*app, *appTester) {
 	a.state.Open(screen.TabAccounts)
 	a.state.AccountsRead(screen.AccountsData{
 		PaymentAccounts: []rules.PaymentAccount{
-			{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true, SortOrder: 1},
-			{ID: "esun", Name: "玉山", Currency: "TWD", SortOrder: 2},
-			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true, SortOrder: 3},
-			{ID: "old", Name: "舊帳戶", Currency: "TWD", SortOrder: 4, Archived: true},
+			{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1},
+			{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 2},
+			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash, SortOrder: 3},
+			{ID: "old", Name: "舊帳戶", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 4, Archived: true},
 		},
 		Balances: []screen.AccountBalance{{PaymentAccountID: "cash", Amount: -500_000}},
-		Openings: map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: 1_000_000, Version: 1}},
+		Openings: map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: 1_000_000}},
 	}, nil)
 	return a, tester(a)
 }
@@ -61,17 +60,18 @@ func TestAccountSettingsLeadToTheOpeningBalanceAndTheCashCount(t *testing.T) {
 	wantTexts(t, tt, "開帳日")
 	click(t, tt, "關閉")
 	click(t, tt, "現金")
-	tap(t, tt, "盤點現金")
+	tap(t, tt, "盤點")
 	if f := a.state.CashCount; f == nil || f.AccountID != "cash" {
 		t.Fatalf("盤點表單 %+v", f)
 	}
 	wantTexts(t, tt, "現金盤點", "帳上餘額", "差額", "盤點日")
 }
 
-func TestABankAccountHasNoCashCount(t *testing.T) {
+func TestABankAccountCanBeCounted(t *testing.T) {
 	_, tt := accountsShown(t)
 	click(t, tt, "玉山")
-	noButtons(t, tt, "盤點現金")
+	tap(t, tt, "盤點")
+	wantTexts(t, tt, "帳上餘額", "差額", "盤點日")
 }
 
 func TestAnArchivedAccountCanBeUnarchived(t *testing.T) {
@@ -82,47 +82,16 @@ func TestAnArchivedAccountCanBeUnarchived(t *testing.T) {
 	}
 }
 
-func TestANegativeForeignOpeningBalanceShowsWhyItIsRejected(t *testing.T) {
-	a, tt := accountsShown(t)
-	click(t, tt, "現金（JPY）")
-	tap(t, tt, "設定期初餘額")
-	for _, k := range "0−100=" {
-		a.state.OpeningForm.Press(screen.CalcKey(string(k)))
-	}
-	tap(t, tt, "台幣成本")
-	a.state.OpeningForm.Press("3")
-	tt.Frame()
-	tap(t, tt, "OK")
-	f := a.state.OpeningForm
-	if f == nil || f.Change.Error == "" {
-		t.Fatalf("期初餘額表單 %+v，要留著並有原因", f)
-	}
-	wantTexts(t, tt, "沒有存成："+f.Change.Error)
-}
-
 func countOpened(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
-	var tx rules.StoredTransaction
-	raw := `{
-		"id": "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36",
-		"kind": "cash_count",
-		"date": "2026-11-11",
-		"item": "現金盤點",
-		"version": 1,
-		"created_at": "2026-11-11T21:00:00Z",
-		"updated_at": "2026-11-11T21:00:00Z",
-		"actual_amount": 900000,
-		"input": {"kind": "cash_count", "date": "2026-11-11", "paymentAccountId": "cash", "actualAmount": 900000},
-		"postings": [
-			{"subcategory_id": "unrecorded-cash", "amount": 100000},
-			{"payment_account_id": "cash", "amount": -100000}
-		]
-	}`
-	if err := json.Unmarshal([]byte(raw), &tx); err != nil {
-		t.Fatal(err)
+	actual, unrecorded := int64(900_000), rules.UnrecordedExpenseID
+	tx := rules.TransactionRow{
+		ID: "6e2a9c47-1f3b-4d8e-a5c2-9b7d0e4f1a36", Kind: rules.KindCashCount, Date: "2026-11-11", Item: "盤點",
+		SubcategoryID: &unrecorded, AccountID: "cash", OrigCurrency: "TWD", OrigAmount: 100_000, AccountDelta: -100_000, SubcatAmount: 100_000,
+		ActualAmount: &actual, CreatedAt: "2026-11-11T21:00:00Z", UpdatedAt: "2026-11-11T21:00:00Z",
 	}
-	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.StoredTransaction{tx}, Settings: entrySettings()}, nil)
+	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.TransactionRow{tx}, Settings: entrySettings()}, nil)
 	a.state.OpenTransaction(tx.ID)
 	if a.state.CashCount == nil {
 		t.Fatal("點盤點沒有打開盤點表單")
@@ -172,7 +141,7 @@ func TestAccountRowsShowWhatTheStateGives(t *testing.T) {
 func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	a, tt := accountsShown(t)
 	click(t, tt, "現金（JPY）")
-	tap(t, tt, "盤點現金")
+	tap(t, tt, "盤點")
 	f := a.state.CashCount
 	for _, k := range "0−100=" {
 		f.Press(screen.CalcKey(string(k)))

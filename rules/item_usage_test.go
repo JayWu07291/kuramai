@@ -12,9 +12,9 @@ var lunchSub = rules.Subcategory{ID: "lunch", CategoryID: "food", Kind: rules.Ki
 var salarySub = rules.Subcategory{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資"}
 
 var usageAccounts = []rules.PaymentAccount{
-	{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true, SortOrder: 1},
-	{ID: "esun", Name: "玉山", Currency: "TWD", SortOrder: 2},
-	{ID: "taishin", Name: "台新", Currency: "TWD", SortOrder: 3},
+	{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1},
+	{ID: "esun", Name: "玉山", Currency: "TWD", Kind: rules.AccountBank, SortOrder: 2},
+	{ID: "taishin", Name: "台新", Currency: "TWD", Kind: rules.AccountBank, SortOrder: 3},
 }
 
 func archived(accounts []rules.PaymentAccount, ids ...string) []rules.PaymentAccount {
@@ -150,11 +150,11 @@ func TestItemChoiceCarriesTheLastAmountAndPayment(t *testing.T) {
 func TestArchivedLastAccountFallsBackToTheGlobalLastOfTheSameKind(t *testing.T) {
 	u := usageOf(use{item: "便當", date: "2026-11-10", count: 1, account: "esun", method: rules.MethodEPay})
 	u.LastPayment = rules.LastPayments{
-		Expense: &rules.LastPayment{PaymentAccountID: "taishin", PaymentMethod: rules.MethodTransfer},
+		Expense: &rules.LastPayment{PaymentAccountID: "taishin", PaymentMethod: rules.MethodRemit},
 		Income:  &rules.LastPayment{PaymentAccountID: "cash"},
 	}
 	got := choiceOf(t, rules.ItemChoicesOf(u, lunchSub, archived(usageAccounts, "esun")).Items, "便當")
-	if got.PaymentAccountID != "taishin" || got.PaymentMethod != rules.MethodTransfer {
+	if got.PaymentAccountID != "taishin" || got.PaymentMethod != rules.MethodRemit {
 		t.Errorf("付款 = %s %s，要 taishin transfer", got.PaymentAccountID, got.PaymentMethod)
 	}
 }
@@ -197,5 +197,17 @@ func TestDefaultPaymentIsTheGlobalLastOfTheSubcategoryKind(t *testing.T) {
 	}
 	if got := rules.ItemChoicesOf(u, salarySub, usageAccounts).Default; got != *u.LastPayment.Income {
 		t.Errorf("收入的預設付款 = %+v", got)
+	}
+}
+
+func TestItemChoiceSkipsInvestmentAccounts(t *testing.T) {
+	accounts := append([]rules.PaymentAccount{{ID: "broker", Name: "證券", Currency: "TWD", Kind: rules.AccountInvestment, SortOrder: 0}}, usageAccounts...)
+	u := rules.ItemUsage{
+		Items:       []rules.ItemUse{{Item: "手續費", Count: 1, LastCreatedAt: ptr("2026-11-01T00:00:00Z"), LastAmount: ptr(int64(100)), LastCurrency: ptr("TWD"), LastPaymentAccountID: ptr("broker")}},
+		LastPayment: rules.LastPayments{Expense: &rules.LastPayment{PaymentAccountID: "broker"}},
+	}
+	got := rules.ItemChoicesOf(u, lunchSub, accounts)
+	if got.Default.PaymentAccountID != "cash" || got.Items[0].PaymentAccountID != "cash" {
+		t.Errorf("預設 %+v、品項 %+v，要都改用現金", got.Default, got.Items[0])
 	}
 }

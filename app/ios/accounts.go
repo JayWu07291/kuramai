@@ -154,12 +154,15 @@ func (a *app) accountForm() {
 		online := a.state.CanChangeAccounts()
 		sending := f.Change.State == screen.ChangeSending
 		if !f.Editing() {
-			kinds := []screen.Choice{{ID: "bank", Name: "銀行帳戶"}, {ID: "cash", Name: "現金"}}
-			chips("種類", kinds, func(id string) bool { return (id == "cash") == f.IsCash }, func(id string) {
-				f.ChooseCash(id == "cash")
+			var kinds []screen.Choice
+			for _, k := range f.Kinds() {
+				kinds = append(kinds, screen.Choice{ID: string(k), Name: k.Label()})
+			}
+			chips("種類", kinds, func(id string) bool { return id == string(f.Kind) }, func(id string) {
+				f.ChooseKind(rules.AccountKind(id))
 				a.bump()
 			}, nil)
-			ui.Text(rules.MethodRule(f.IsCash)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+			ui.Text(rules.MethodRule(f.Kind)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			var currencies []screen.Choice
 			for _, code := range f.Currencies() {
 				currencies = append(currencies, screen.Choice{ID: code, Name: code})
@@ -179,8 +182,8 @@ func (a *app) accountForm() {
 				a.state.OpenOpening(a.formAccount)
 				a.bump()
 			})
-			if f.IsCash && !f.Archived {
-				ui.Button("盤點現金").Style(s.Width(s.Fill), s.Height(44)).Disabled(sending).OnClick(func() {
+			if f.Kind != rules.AccountInvestment && !f.Archived {
+				ui.Button("盤點").Style(s.Width(s.Fill), s.Height(44)).Disabled(sending).OnClick(func() {
 					a.state.CloseAccountForms()
 					a.state.OpenCashCount(a.formAccount)
 					a.bump()
@@ -240,32 +243,17 @@ func (a *app) openingForm() {
 		online := a.state.CanChangeAccounts()
 		sending := f.Change.State == screen.ChangeSending
 		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			if f.Foreign() {
-				staticAmountBox("期初", f.Orig, !f.CostActive, true, func() {
-					f.CostActive = false
-					a.bump()
-				})
-				staticAmountBox("台幣成本", f.Amount, f.CostActive, true, func() {
-					f.CostActive = true
-					a.bump()
-				})
-			} else {
-				staticAmountBox("期初餘額", f.Amount, false, true, func() {})
-			}
+			staticAmountBox("期初餘額", f.Amount, false, true, func() {})
 		})
-		problems(f.Amount.Problem(), f.Orig.Problem())
+		problems(f.Amount.Problem())
 		help := "開帳日當天的起始餘額。負數用 0 − 金額 = 輸入"
 		if f.Foreign() {
-			help = "開帳日當天帳戶裡的外幣，和換到它們花的台幣"
+			help = "開帳日當天帳戶裡的外幣"
 		}
 		ui.Text(help).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		dateField("開帳日", &f.Date, a.bump)
 		formChange(f.Change, online)
-		box := f.Amount
-		if f.Foreign() && !f.CostActive {
-			box = f.Orig
-		}
-		calculator(box, func(k screen.CalcKey) {
+		calculator(f.Amount, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
 		}, online && !sending, a.saveOpening)

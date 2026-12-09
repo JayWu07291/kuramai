@@ -7,36 +7,38 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-func TestCashAccountAllowsOnlyCash(t *testing.T) {
-	if got := rules.AllowedMethods(true); !slices.Equal(got, []rules.PaymentMethod{rules.MethodCash}) {
-		t.Errorf("現金帳戶允許 %v，要只有現金", got)
+func TestEachAccountKindAllowsItsOwnPaymentMethods(t *testing.T) {
+	cases := map[rules.AccountKind][]rules.PaymentMethod{
+		rules.AccountCash:       {rules.MethodCash},
+		rules.AccountBank:       {rules.MethodCard, rules.MethodRemit, rules.MethodEPay},
+		rules.AccountICCard:     {rules.MethodTap},
+		rules.AccountInvestment: {},
 	}
-}
-
-func TestBankAccountAllowsCardTransferAndEPay(t *testing.T) {
-	want := []rules.PaymentMethod{rules.MethodCard, rules.MethodTransfer, rules.MethodEPay}
-	if got := rules.AllowedMethods(false); !slices.Equal(got, want) {
-		t.Errorf("銀行帳戶允許 %v，要 %v", got, want)
+	for kind, want := range cases {
+		if got := rules.AllowedMethods(kind); !slices.Equal(got, want) {
+			t.Errorf("%s 允許 %v，要 %v", kind, got, want)
+		}
 	}
 }
 
 func TestFitMethodKeepsAnAllowedMethodOrUsesTheFirstAllowed(t *testing.T) {
 	cases := []struct {
 		name   string
-		isCash bool
+		kind   rules.AccountKind
 		method rules.PaymentMethod
 		want   rules.PaymentMethod
 	}{
-		{"銀行帳戶沿用電子支付", false, rules.MethodEPay, rules.MethodEPay},
-		{"銀行帳戶沒有付款方式時用刷卡", false, "", rules.MethodCard},
-		{"銀行帳戶不能用現金，改用刷卡", false, rules.MethodCash, rules.MethodCard},
-		{"現金帳戶沒有付款方式時用現金", true, "", rules.MethodCash},
-		{"現金帳戶不能刷卡，改用現金", true, rules.MethodCard, rules.MethodCash},
+		{"銀行帳戶沿用電子支付", rules.AccountBank, rules.MethodEPay, rules.MethodEPay},
+		{"銀行帳戶沒有付款方式時用刷卡", rules.AccountBank, "", rules.MethodCard},
+		{"銀行帳戶不能用現金，改用刷卡", rules.AccountBank, rules.MethodCash, rules.MethodCard},
+		{"現金帳戶不能刷卡，改用現金", rules.AccountCash, rules.MethodCard, rules.MethodCash},
+		{"電子票證帳戶一律感應", rules.AccountICCard, rules.MethodCash, rules.MethodTap},
+		{"投資帳戶沒有付款方式", rules.AccountInvestment, rules.MethodCard, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := rules.FitMethod(c.isCash, c.method); got != c.want {
-				t.Errorf("得到 %s，要 %s", got, c.want)
+			if got := rules.FitMethod(c.kind, c.method); got != c.want {
+				t.Errorf("得到 %q，要 %q", got, c.want)
 			}
 		})
 	}
@@ -44,7 +46,7 @@ func TestFitMethodKeepsAnAllowedMethodOrUsesTheFirstAllowed(t *testing.T) {
 
 func TestPaymentMethodLabels(t *testing.T) {
 	want := map[rules.PaymentMethod]string{
-		rules.MethodCash: "現金", rules.MethodCard: "刷卡", rules.MethodTransfer: "轉帳", rules.MethodEPay: "電子支付",
+		rules.MethodCash: "現金", rules.MethodCard: "刷卡", rules.MethodRemit: "匯款", rules.MethodEPay: "電子支付", rules.MethodTap: "感應",
 	}
 	for m, label := range want {
 		if got := m.Label(); got != label {
@@ -54,10 +56,25 @@ func TestPaymentMethodLabels(t *testing.T) {
 }
 
 func TestMethodRuleExplainsTheAccountsRule(t *testing.T) {
-	if got := rules.MethodRule(true); got != "現金帳戶只能用現金付款" {
-		t.Errorf("現金帳戶的說明是 %q", got)
+	want := map[rules.AccountKind]string{
+		rules.AccountCash:       "現金帳戶只能用現金付款",
+		rules.AccountBank:       "銀行帳戶只能刷卡、匯款或電子支付",
+		rules.AccountICCard:     "電子票證帳戶只能感應付款",
+		rules.AccountInvestment: "投資帳戶不能記支出或收入",
 	}
-	if got := rules.MethodRule(false); got != "銀行帳戶只能刷卡、轉帳或電子支付" {
-		t.Errorf("銀行帳戶的說明是 %q", got)
+	for kind, rule := range want {
+		if got := rules.MethodRule(kind); got != rule {
+			t.Errorf("%s 的說明是 %q，要 %q", kind, got, rule)
+		}
 	}
+}
+
+func TestICCardPaysByTapAndInvestmentAccountCannotRecordExpenses(t *testing.T) {
+	e := expense("2026-11-12", "lunch", "easycard", 30*yen)
+	e.PaymentMethod = rules.MethodTap
+	if row := sentTransaction(t, emptyLedger(t), "tx", e); *row.PaymentMethod != rules.MethodTap || row.AccountDelta != -30*yen {
+		t.Errorf("悠遊卡支出是 %+v", row)
+	}
+	e.PaymentAccountID, e.PaymentMethod = "broker", ""
+	assertInputError(t, assemble(emptyLedger(t), newTx("tx", e)), rules.CodeInvalidPaymentAccount, "投資帳戶不能記支出或收入")
 }

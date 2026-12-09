@@ -25,7 +25,8 @@ const Unknown = "—"
 type HomeRow struct {
 	Key, TxID     string
 	Title, Detail string
-	Icon, Color   string
+	Icon          string
+	Swatch        int
 	Transfer      bool
 	Amount        Money
 	HomeNote      string
@@ -52,7 +53,7 @@ func BuildHome(m Month) (Home, error) {
 	h := Home{Expense: tonedBySymbol(-expense), Income: tonedBySymbol(income), Balance: tonedBySymbol(income - expense)}
 	names := namesOf(m.Settings)
 	for _, t := range m.Transactions {
-		if t.Kind == string(rules.KindOpeningBalance) {
+		if t.Kind == rules.KindOpeningBalance {
 			continue
 		}
 		rows, err := rowsOf(t, names)
@@ -69,7 +70,7 @@ func BuildHome(m Month) (Home, error) {
 	return h, nil
 }
 
-func count(day *HomeDay, t rules.StoredTransaction) {
+func count(day *HomeDay, t rules.TransactionRow) {
 	if day.Total == nil && !inSummary(t) {
 		return
 	}
@@ -88,16 +89,13 @@ func totals(m Month) (expense, income int64, err error) {
 		kinds[s.ID] = s.Kind
 	}
 	for _, c := range m.Summary {
-		if c.SubcategoryID == nil {
-			continue
-		}
-		switch kinds[*c.SubcategoryID] {
+		switch kinds[c.SubcategoryID] {
 		case rules.KindExpense:
 			expense += c.Amount
 		case rules.KindIncome:
-			income -= c.Amount
+			income += c.Amount
 		default:
-			return 0, 0, fmt.Errorf("月彙總的子類別 %s 不在分類中", *c.SubcategoryID)
+			return 0, 0, fmt.Errorf("月彙總的子類別 %s 不在分類中", c.SubcategoryID)
 		}
 	}
 	return expense, income, nil
@@ -127,12 +125,12 @@ func namesOf(s rules.Settings) names {
 	return n
 }
 
-func rowsOf(t rules.StoredTransaction, n names) ([]HomeRow, error) {
+func rowsOf(t rules.TransactionRow, n names) ([]HomeRow, error) {
 	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item}
 	if t.MerchantID != nil && n.merchants[*t.MerchantID] != "" {
 		row.Title = n.merchants[*t.MerchantID] + "・" + t.Item
 	}
-	e, err := rules.Decode(t)
+	e, err := rules.DecodeRow(t, n.accounts[t.AccountID].Currency)
 	if err != nil {
 		return nil, err
 	}
@@ -141,57 +139,52 @@ func rowsOf(t rules.StoredTransaction, n names) ([]HomeRow, error) {
 		return transferRows(t, e, row, n), nil
 	case rules.CashCount:
 		row.TxID, row.Detail = "", n.accounts[e.PaymentAccountID].Name
-		if len(t.Postings) == 0 {
+		if t.OrigAmount == 0 {
 			row.Amount = Money{Text: "差額 0"}
 			return []HomeRow{row}, nil
 		}
 	}
-	row.Icon, row.Color = n.style(subcategoryOf(t))
+	row.Icon, row.Swatch = n.style(subcategoryOf(t))
 	row.Amount, row.HomeNote = entryAmount(t)
 	return []HomeRow{row}, nil
 }
 
-func (n names) style(subcategoryID string) (icon, color string) {
+func (n names) style(subcategoryID string) (icon string, swatch int) {
 	s := n.subcategories[subcategoryID]
-	return s.Icon, s.Color
+	return s.Icon, s.Swatch
 }
 
-func subcategoryOf(t rules.StoredTransaction) string {
-	for _, p := range t.Postings {
-		if p.SubcategoryID != nil {
-			return *p.SubcategoryID
-		}
+func subcategoryOf(t rules.TransactionRow) string {
+	if t.SubcategoryID == nil {
+		return ""
 	}
-	return ""
+	return *t.SubcategoryID
 }
 
-func entryAmount(t rules.StoredTransaction) (Money, string) {
-	currency, orig := rules.HomeCurrency, int64(0)
-	for _, p := range t.Postings {
-		if p.SubcategoryID != nil && p.OrigCurrency != nil && *p.OrigCurrency != rules.HomeCurrency && p.OrigAmount != nil {
-			currency = *p.OrigCurrency
-			orig -= *p.OrigAmount
-		}
-	}
-	if currency == rules.HomeCurrency {
+func entryAmount(t rules.TransactionRow) (Money, string) {
+	if t.OrigCurrency == rules.HomeCurrency {
 		return homeAmount(t), ""
 	}
-	return bySymbol(orig, currency), homeNote(t, contribution(t))
+	orig := -t.OrigAmount
+	if t.Kind == rules.KindIncome {
+		orig = t.OrigAmount
+	}
+	return bySymbol(orig, t.OrigCurrency), homeNote(t, contribution(t))
 }
 
-func homeAmount(t rules.StoredTransaction) Money {
+func homeAmount(t rules.TransactionRow) Money {
 	if t.PendingFill {
 		return Money{Text: Unknown}
 	}
 	return bySymbol(contribution(t), rules.HomeCurrency)
 }
 
-func homeNote(t rules.StoredTransaction, amount int64) string {
+func homeNote(t rules.TransactionRow, amount int64) string {
 	if t.PendingFill {
 		return rules.HomeCurrency + " " + Unknown
 	}
 	s := FormatAmount(amount, rules.HomeCurrency)
-	if estimated(t) {
+	if t.IsEstimate {
 		s += " " + estimateNote
 	}
 	return s
@@ -199,7 +192,7 @@ func homeNote(t rules.StoredTransaction, amount int64) string {
 
 const estimateNote = "估算"
 
-func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n names) []HomeRow {
+func transferRows(t rules.TransactionRow, e rules.Transfer, row HomeRow, n names) []HomeRow {
 	from, to := n.accounts[e.FromAccountID], n.accounts[e.ToAccountID]
 	exchange := from.Currency != to.Currency
 	row.Detail, row.Transfer = from.Name+" → "+to.Name, true
@@ -207,8 +200,12 @@ func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n na
 	if exchange && to.Currency != rules.HomeCurrency {
 		row.Amount = bySymbol(e.ToAmount, to.Currency)
 	}
-	if from.Currency != rules.HomeCurrency || to.Currency != rules.HomeCurrency {
-		row.HomeNote = homeNote(t, postingOn(t, e.ToAccountID))
+	if exchange {
+		home := e.Amount
+		if to.Currency == rules.HomeCurrency {
+			home = e.ToAmount
+		}
+		row.HomeNote = homeNote(t, home)
 	}
 	switch {
 	case row.Title == "" && exchange:
@@ -218,42 +215,21 @@ func transferRows(t rules.StoredTransaction, e rules.Transfer, row HomeRow, n na
 	}
 	rows := []HomeRow{row}
 	if inSummary(t) {
-		icon, color := n.style(rules.FxGainLossID)
-		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, TxID: t.ID, Title: n.fxGainLoss, Icon: icon, Color: color, Amount: homeAmount(t)})
+		icon, swatch := n.style(rules.FxGainLossID)
+		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, TxID: t.ID, Title: n.fxGainLoss, Icon: icon, Swatch: swatch, Amount: homeAmount(t)})
 	}
 	return rows
 }
 
-func postingOn(t rules.StoredTransaction, accountID string) int64 {
-	for _, p := range t.Postings {
-		if p.PaymentAccountID != nil && *p.PaymentAccountID == accountID {
-			return p.Amount
-		}
+func contribution(t rules.TransactionRow) int64 {
+	if t.Kind == rules.KindIncome {
+		return t.SubcatAmount
 	}
-	return 0
+	return -t.SubcatAmount
 }
 
-func contribution(t rules.StoredTransaction) int64 {
-	var sum int64
-	for _, p := range t.Postings {
-		if p.SubcategoryID != nil {
-			sum -= p.Amount
-		}
-	}
-	return sum
-}
-
-func inSummary(t rules.StoredTransaction) bool {
-	return t.Kind != string(rules.KindTransfer) || contribution(t) != 0
-}
-
-func estimated(t rules.StoredTransaction) bool {
-	for _, p := range t.Postings {
-		if p.IsEstimate {
-			return true
-		}
-	}
-	return false
+func inSummary(t rules.TransactionRow) bool {
+	return t.Kind != rules.KindTransfer || t.SubcategoryID != nil
 }
 
 func tonedBySymbol(amount int64) Money {

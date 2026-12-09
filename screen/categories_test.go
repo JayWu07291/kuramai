@@ -212,18 +212,18 @@ func TestAnUnarchivedSubcategoryReturnsToTheEntry(t *testing.T) {
 func TestANewSubcategoryTakesItsCategorysIconAndColor(t *testing.T) {
 	a := categoriesApp(t)
 	a.OpenSubcategoryForm("", "food")
-	if f := a.SubcategoryForm; f.Icon != "utensils" || f.Color != "#c2703d" {
-		t.Errorf("新子類別的圖示 %q、顏色 %q，要飲食的 utensils、#c2703d", f.Icon, f.Color)
+	if f := a.SubcategoryForm; f.Icon != "utensils" || f.Swatch != 1 {
+		t.Errorf("新子類別的圖示 %q、色票 %d，要飲食的 utensils、1", f.Icon, f.Swatch)
 	}
 	a.SubcategoryForm.ChooseCategory("transport")
-	if f := a.SubcategoryForm; f.Icon != "train-front" || f.Color != "#3f6fa3" {
-		t.Errorf("換到交通後的圖示 %q、顏色 %q，要交通的 train-front、#3f6fa3", f.Icon, f.Color)
+	if f := a.SubcategoryForm; f.Icon != "train-front" || f.Swatch != 4 {
+		t.Errorf("換到交通後的圖示 %q、色票 %d，要交通的 train-front、4", f.Icon, f.Swatch)
 	}
 }
 
 func TestASystemSubcategoryHasANote(t *testing.T) {
 	a := categoriesApp(t)
-	for _, id := range []string{"fx-gain-loss", "unrecorded-cash"} {
+	for _, id := range []string{"fx-gain-loss", rules.UnrecordedExpenseID} {
 		if subcategoryRow(t, a, id).Note == "" {
 			t.Errorf("%s 沒有說明文字", id)
 		}

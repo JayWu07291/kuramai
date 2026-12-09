@@ -1,7 +1,6 @@
 package main
 
 import (
-	"regexp"
 	"strconv"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -192,7 +191,7 @@ func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 		a.state.OpenSubcategoryForm(sub.ID, "")
 		a.bump()
 	}).Children(func() {
-		ui.Icon(categoryIcon(sub.Icon)).Style(s.FontSize(24), s.TextColor(colorOf(t, sub.Color)), s.NoShrink(true))
+		ui.Icon(categoryIcon(sub.Icon)).Style(s.FontSize(24), s.TextColor(colorOf(t, sub.Swatch)), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
 			ui.Text(sub.Name).Style(s.FontSize(17))
 			if note != "" {
@@ -204,11 +203,11 @@ func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 	ui.Divider().Key("div-sub-" + sub.ID)
 }
 
-var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var swatches = []string{"#e6a078", "#d99cc8", "#af98e1", "#62abe7", "#5ac7c8", "#68c7b0", "#76c598", "#dfb76f", "#e88081", "#98acb3"}
 
-func colorOf(t *ui.Theme, color string) s.Color {
-	if hexColor.MatchString(color) {
-		return s.Hex(color)
+func colorOf(t *ui.Theme, swatch int) s.Color {
+	if swatch >= 1 && swatch <= len(swatches) {
+		return s.Hex(swatches[swatch-1])
 	}
 	return t.Text
 }
@@ -375,7 +374,7 @@ func (a *app) subcategoryForm() {
 				for _, code := range rules.Icons {
 					on := ui.NewSignal(code == f.Icon)
 					ui.Toggle(on, "").Key("icon-"+code).Label("圖示 "+code).Style(s.Width(s.Fill), s.Height(44)).Children(func() {
-						ui.Icon(categoryIcon(code)).Style(s.FontSize(24), s.TextColor(colorOf(t, f.Color)))
+						ui.Icon(categoryIcon(code)).Style(s.FontSize(24), s.TextColor(colorOf(t, f.Swatch)))
 					}).OnChange(func() {
 						f.Icon = code
 						a.bump()
@@ -386,12 +385,12 @@ func (a *app) subcategoryForm() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 			label("顏色")
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(t.Space(1))).Children(func() {
-				for i, color := range rules.Colors {
-					on := ui.NewSignal(color == f.Color)
+				for i, color := range swatches {
+					on := ui.NewSignal(i+1 == f.Swatch)
 					ui.Toggle(on, "").Key("color-"+color).Label(colorName(i)).Style(s.Width(44), s.Height(44)).Children(func() {
 						ui.Row().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(s.Hex(color)))
 					}).OnChange(func() {
-						f.Color = color
+						f.Swatch = i + 1
 						a.bump()
 					})
 				}

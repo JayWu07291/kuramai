@@ -1,0 +1,63 @@
+package rules
+
+const InvestGainLossID = "invest-gain-loss"
+
+func DefaultSettings() Settings {
+	return Settings{
+		Categories: []Category{
+			{ID: "food", Kind: KindExpense, Name: "飲食", Icon: "utensils", SortOrder: 1},
+			{ID: "shopping", Kind: KindExpense, Name: "消費", Icon: "shopping-bag", SortOrder: 2},
+			{ID: "entertainment", Kind: KindExpense, Name: "娛樂", Icon: "gamepad-2", SortOrder: 3},
+			{ID: "transport", Kind: KindExpense, Name: "交通", Icon: "train-front", SortOrder: 4},
+			{ID: "living", Kind: KindExpense, Name: "生活", Icon: "house", SortOrder: 5},
+			{ID: "learning", Kind: KindExpense, Name: "學習", Icon: "book-open", SortOrder: 6},
+			{ID: "health", Kind: KindExpense, Name: "健康", Icon: "heart-pulse", SortOrder: 7},
+			{ID: "digital", Kind: KindExpense, Name: "數位", Icon: "smartphone", SortOrder: 8},
+			{ID: "other", Kind: KindExpense, Name: "其他", Icon: "ellipsis", SortOrder: 9},
+			{ID: "pay", Kind: KindIncome, Name: "薪水", Icon: "briefcase", SortOrder: 1},
+			{ID: "trade", Kind: KindIncome, Name: "買賣", Icon: "hand-coins", SortOrder: 2},
+			{ID: "investment", Kind: KindIncome, Name: "投資", Icon: "trending-up", SortOrder: 3},
+			{ID: "other-income", Kind: KindIncome, Name: "其他", Icon: "ellipsis", SortOrder: 4},
+		},
+		Subcategories: []Subcategory{
+			{ID: "breakfast", CategoryID: "food", Kind: KindExpense, Name: "早餐", Icon: "egg-fried", Swatch: 1, SortOrder: 1},
+			{ID: "lunch", CategoryID: "food", Kind: KindExpense, Name: "午餐", Icon: "utensils", Swatch: 1, SortOrder: 2},
+			{ID: "dinner", CategoryID: "food", Kind: KindExpense, Name: "晚餐", Icon: "soup", Swatch: 1, SortOrder: 3},
+			{ID: "late-night", CategoryID: "food", Kind: KindExpense, Name: "宵夜", Icon: "moon", Swatch: 1, SortOrder: 4},
+			{ID: "drinks", CategoryID: "food", Kind: KindExpense, Name: "飲料", Icon: "cup-soda", Swatch: 1, SortOrder: 5},
+			{ID: "snacks", CategoryID: "food", Kind: KindExpense, Name: "零食", Icon: "cookie", Swatch: 1, SortOrder: 6},
+			{ID: "daily-goods", CategoryID: "shopping", Kind: KindExpense, Name: "日用品", Icon: "shopping-basket", Swatch: 2, SortOrder: 1},
+			{ID: "clothing", CategoryID: "shopping", Kind: KindExpense, Name: "衣物", Icon: "shirt", Swatch: 2, SortOrder: 2},
+			{ID: "electronics", CategoryID: "shopping", Kind: KindExpense, Name: "3C", Icon: "laptop", Swatch: 2, SortOrder: 3},
+			{ID: "merch", CategoryID: "entertainment", Kind: KindExpense, Name: "周邊", Icon: "sticker", Swatch: 3, SortOrder: 1},
+			{ID: "discs", CategoryID: "entertainment", Kind: KindExpense, Name: "CD/碟片", Icon: "disc-3", Swatch: 3, SortOrder: 2},
+			{ID: "game-top-up", CategoryID: "entertainment", Kind: KindExpense, Name: "遊戲儲值", Icon: "gamepad-2", Swatch: 3, SortOrder: 3},
+			{ID: "subscriptions", CategoryID: "entertainment", Kind: KindExpense, Name: "訂閱", Icon: "repeat", Swatch: 3, SortOrder: 4},
+			{ID: "tickets", CategoryID: "entertainment", Kind: KindExpense, Name: "門票", Icon: "ticket", Swatch: 3, SortOrder: 5},
+			{ID: "public-transit", CategoryID: "transport", Kind: KindExpense, Name: "大眾運輸", Icon: "bus", Swatch: 4, SortOrder: 1},
+			{ID: "train", CategoryID: "transport", Kind: KindExpense, Name: "火車", Icon: "train-front", Swatch: 4, SortOrder: 2},
+			{ID: "taxi", CategoryID: "transport", Kind: KindExpense, Name: "計程車", Icon: "car-taxi-front", Swatch: 4, SortOrder: 3},
+			{ID: "rent", CategoryID: "living", Kind: KindExpense, Name: "房租", Icon: "house", Swatch: 5, SortOrder: 1},
+			{ID: "utilities", CategoryID: "living", Kind: KindExpense, Name: "水電瓦斯", Icon: "zap", Swatch: 5, SortOrder: 2},
+			{ID: "phone-bill", CategoryID: "living", Kind: KindExpense, Name: "電話費", Icon: "phone", Swatch: 5, SortOrder: 3},
+			{ID: "books", CategoryID: "learning", Kind: KindExpense, Name: "書籍", Icon: "book-open", Swatch: 6, SortOrder: 1},
+			{ID: "courses", CategoryID: "learning", Kind: KindExpense, Name: "課程", Icon: "graduation-cap", Swatch: 6, SortOrder: 2},
+			{ID: "medical", CategoryID: "health", Kind: KindExpense, Name: "醫療", Icon: "stethoscope", Swatch: 7, SortOrder: 1},
+			{ID: "medicine", CategoryID: "health", Kind: KindExpense, Name: "藥品", Icon: "pill", Swatch: 7, SortOrder: 2},
+			{ID: "software", CategoryID: "digital", Kind: KindExpense, Name: "軟體", Icon: "app-window", Swatch: 8, SortOrder: 1},
+			{ID: "cloud-services", CategoryID: "digital", Kind: KindExpense, Name: "雲端服務", Icon: "cloud", Swatch: 8, SortOrder: 2},
+			{ID: "misc", CategoryID: "other", Kind: KindExpense, Name: "雜項", Icon: "ellipsis", Swatch: 10, SortOrder: 1},
+			{ID: FxGainLossID, CategoryID: "other", Kind: KindExpense, Name: "匯兌損益", Icon: "repeat", Swatch: 10, SortOrder: 98, IsSystem: true},
+			{ID: UnrecordedExpenseID, CategoryID: "other", Kind: KindExpense, Name: "未記錄的支出", Icon: "wallet", Swatch: 10, SortOrder: 99, IsSystem: true},
+			{ID: "salary", CategoryID: "pay", Kind: KindIncome, Name: "薪資", Icon: "briefcase", Swatch: 6, SortOrder: 1},
+			{ID: "dividend", CategoryID: "investment", Kind: KindIncome, Name: "股利", Icon: "trending-up", Swatch: 8, SortOrder: 1},
+			{ID: InvestGainLossID, CategoryID: "investment", Kind: KindIncome, Name: "投資損益", Icon: "trending-up", Swatch: 8, SortOrder: 99, IsSystem: true},
+			{ID: "scholarship", CategoryID: "other-income", Kind: KindIncome, Name: "獎學金", Icon: "award", Swatch: 10, SortOrder: 1},
+			{ID: "family", CategoryID: "other-income", Kind: KindIncome, Name: "家人給", Icon: "users", Swatch: 10, SortOrder: 2},
+			{ID: "other-income-misc", CategoryID: "other-income", Kind: KindIncome, Name: "其他", Icon: "ellipsis", Swatch: 10, SortOrder: 3},
+		},
+		Tags: []Tag{
+			{ID: "non-essential", Name: "非必要"},
+		},
+	}
+}

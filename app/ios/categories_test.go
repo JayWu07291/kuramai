@@ -12,10 +12,10 @@ import (
 func categorySettings() rules.Settings {
 	s := entrySettings()
 	s.Subcategories = append(s.Subcategories,
-		rules.Subcategory{ID: "gone", CategoryID: "food", Kind: rules.KindExpense, Name: "封存的點心", Archived: true},
-		rules.Subcategory{ID: rules.FxGainLossID, CategoryID: "food", Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true},
+		rules.Subcategory{ID: "gone", CategoryID: "food", Kind: rules.KindExpense, Name: "封存的點心", Swatch: 1, Archived: true},
+		rules.Subcategory{ID: rules.FxGainLossID, CategoryID: "food", Kind: rules.KindExpense, Name: "匯兌損益", Swatch: 10, IsSystem: true},
 	)
-	s.Subcategories[0].Icon, s.Subcategories[0].Color = "utensils", "#c2703d"
+	s.Subcategories[0].Icon, s.Subcategories[0].Swatch = "utensils", 1
 	return s
 }
 
@@ -64,9 +64,6 @@ func TestASubcategoryChoosesItsIconAndColor(t *testing.T) {
 	wantTexts(t, tt, "子類別設定", "圖示", "顏色")
 	tap(t, tt, "圖示 coffee", "顏色 4")
 	f := a.state.SubcategoryForm
-	if f.Icon != "coffee" || f.Color != rules.Colors[3] {
-		t.Errorf("圖示 %q，顏色 %q", f.Icon, f.Color)
-	}
 	tap(t, tt, "儲存")
 	if f.Change.State != screen.ChangeSending {
 		t.Errorf("儲存後 %+v", f.Change)

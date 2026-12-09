@@ -20,11 +20,11 @@ var (
 	catFood       = rules.Category{ID: "food", Kind: rules.KindExpense, Name: "飲食"}
 	catOther      = rules.Category{ID: "other", Kind: rules.KindExpense, Name: "其他"}
 	catPay        = rules.Category{ID: "pay", Kind: rules.KindIncome, Name: "薪水"}
-	subLunch      = rules.Subcategory{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐"}
-	subDinner     = rules.Subcategory{ID: "dinner", CategoryID: "food", Kind: rules.KindExpense, Name: "晚餐"}
-	subMisc       = rules.Subcategory{ID: "misc", CategoryID: "other", Kind: rules.KindExpense, Name: "雜項"}
-	subFxGain     = rules.Subcategory{ID: "fx-gain-loss", CategoryID: "other", Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true}
-	subSalary     = rules.Subcategory{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資"}
+	subLunch      = rules.Subcategory{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐", Swatch: 1}
+	subDinner     = rules.Subcategory{ID: "dinner", CategoryID: "food", Kind: rules.KindExpense, Name: "晚餐", Swatch: 1}
+	subMisc       = rules.Subcategory{ID: "misc", CategoryID: "other", Kind: rules.KindExpense, Name: "雜項", Swatch: 1}
+	subFxGain     = rules.Subcategory{ID: "fx-gain-loss", CategoryID: "other", Kind: rules.KindExpense, Name: "匯兌損益", Swatch: 1, IsSystem: true}
+	subSalary     = rules.Subcategory{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資", Swatch: 1}
 	allCategories = []rules.Category{catFood, catOther, catPay}
 	allSubs       = []rules.Subcategory{subLunch, subDinner, subMisc, subFxGain, subSalary}
 )
@@ -87,12 +87,12 @@ func TestSubcategoryMustBeInACategoryOfItsKind(t *testing.T) {
 }
 
 func TestNewSubcategoryMustBeInAnExistingCategory(t *testing.T) {
-	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "x", CategoryID: "no-such", Name: "新的"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "x", CategoryID: "no-such", Name: "新的", Swatch: 1}}))
 	assertInputError(t, err, rules.CodeInvalidCategory, "子類別必須放在一個主類別底下")
 }
 
 func TestSubcategoryNameMustBeUniqueWithinKind(t *testing.T) {
-	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "lunch2", CategoryID: "other", Name: "午餐"}}))
+	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "lunch2", CategoryID: "other", Name: "午餐", Swatch: 1}}))
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「午餐」的支出子類別")
 }
 
@@ -117,7 +117,7 @@ func TestSystemSubcategoryStaysSystemWhenRenamed(t *testing.T) {
 }
 
 func TestNewSubcategoryIsNotSystem(t *testing.T) {
-	commit, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", IsSystem: true}}))
+	commit, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", Swatch: 1, IsSystem: true}}))
 	if err != nil {
 		t.Fatal(err)
 	}

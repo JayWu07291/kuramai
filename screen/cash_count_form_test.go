@@ -69,8 +69,8 @@ func TestAForeignDifferenceWithoutATWDAmountShowsADash(t *testing.T) {
 
 func countHome(t *testing.T) *screen.App {
 	t.Helper()
-	tx := stored(t, exampleCountID, 1, rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 900_000})
-	a := homeApp(t, screen.Month{Transactions: []rules.StoredTransaction{tx}})
+	tx := stored(t, exampleCountID, rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 900_000})
+	a := homeApp(t, screen.Month{Transactions: []rules.TransactionRow{tx}})
 	a.OpenTransaction(exampleCountID)
 	if a.CashCount == nil {
 		t.Fatal("點盤點沒有打開盤點表單")
@@ -85,11 +85,11 @@ func TestARecordedCashCountOpensForEditing(t *testing.T) {
 	}
 	typeAmount(a.CashCount, "950")
 	trial, _ := a.CashCountWanted()
-	if trial.TxID != exampleCountID || trial.SeenVersion != 1 {
+	if trial.TxID != exampleCountID {
 		t.Errorf("試算 %+v，要修改這一筆", trial)
 	}
 	sub, _ := a.CashCountSave(noon())
-	want := rules.EditTransaction{TxID: exampleCountID, SeenVersion: 1, Entry: rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 950_000}}
+	want := rules.EditTransaction{TxID: exampleCountID, Entry: rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 950_000}}
 	if got := sub.Changes[0]; !sameEntry(got, want) {
 		t.Errorf("送出 %+v，要 %+v", got, want)
 	}
@@ -98,7 +98,7 @@ func TestARecordedCashCountOpensForEditing(t *testing.T) {
 func TestDeletingACashCountSendsItsDeletion(t *testing.T) {
 	a := countHome(t)
 	sub, ok := a.CashCountDelete()
-	want := rules.DeleteTransaction{TxID: exampleCountID, SeenVersion: 1}
+	want := rules.DeleteTransaction{TxID: exampleCountID}
 	if !ok || sub.Changes[0] != want {
 		t.Errorf("送出 %+v（%v），要 %+v", sub.Changes, ok, want)
 	}

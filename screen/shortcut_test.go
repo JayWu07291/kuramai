@@ -61,14 +61,14 @@ func TestAShortcutIgnoresOnlyItsInvalidParameter(t *testing.T) {
 		query string
 		want  filled
 	}{
-		"金額不是數字時不帶入金額":   {"amount=12a" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
-		"金額是 0 時不帶入金額":   {"amount=0" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
-		"金額是負數時不帶入金額":    {"amount=-5" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
-		"金額超過 9 位時不帶入金額": {"amount=1234567890" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodTransfer}},
+		"金額不是數字時不帶入金額":   {"amount=12a" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodRemit}},
+		"金額是 0 時不帶入金額":   {"amount=0" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodRemit}},
+		"金額是負數時不帶入金額":    {"amount=-5" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodRemit}},
+		"金額超過 9 位時不帶入金額": {"amount=1234567890" + others, filled{"0", "拉麵", "esun", rules.KindIncome, rules.MethodRemit}},
 		"找不到的帳戶用預設帳戶":    {"amount=120&item=%E6%8B%89%E9%BA%B5&account=nope&kind=income&method=transfer", filled{"120", "拉麵", "cash", rules.KindIncome, rules.MethodCash}},
 		"封存的帳戶用預設帳戶":     {"amount=120&item=%E6%8B%89%E9%BA%B5&account=old&kind=income&method=transfer", filled{"120", "拉麵", "cash", rules.KindIncome, rules.MethodCash}},
-		"轉帳種類用支出":        {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=transfer&method=transfer", filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodTransfer}},
-		"不存在的種類用支出":      {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=gift&method=transfer", filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodTransfer}},
+		"轉帳種類用支出":        {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=transfer&method=transfer", filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodRemit}},
+		"不存在的種類用支出":      {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=gift&method=transfer", filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodRemit}},
 		"不存在的付款方式用帳戶的預設": {"amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&kind=income&method=bitcoin", filled{"120", "拉麵", "esun", rules.KindIncome, rules.MethodCard}},
 	} {
 		t.Run(name, func(t *testing.T) {

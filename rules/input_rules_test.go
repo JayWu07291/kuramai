@@ -77,11 +77,8 @@ func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := commit.Rows.Transactions[0].PaymentMethod; got == nil || *got != want {
+			if got := commit.Rows.InsertTransactions[0].PaymentMethod; got == nil || *got != want {
 				t.Errorf("付款方式是 %v，要 %s", got, want)
-			}
-			if got := auditOf(t, commit, "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13")["paymentMethod"][1]; got != `"`+string(want)+`"` {
-				t.Errorf("稽核紀錄的付款方式是 %s，要 %s", got, want)
 			}
 		})
 	}
@@ -94,7 +91,7 @@ func TestItemAndNoteAreTrimmed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := commit.Rows.Transactions[0]; got.Item != "午餐" || got.Note != nil {
+	if got := commit.Rows.InsertTransactions[0]; got.Item != "午餐" || got.Note != nil {
 		t.Errorf("品項是 %q、備註是 %v，要「午餐」和沒填", got.Item, got.Note)
 	}
 }
@@ -106,15 +103,15 @@ func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 		id    string
 		entry rules.Entry
 	}{
-		{"轉帳改成支出", sendWithdraw, withdrawID, rules.Expense{Date: "2026-11-08", Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 3000, Currency: "TWD"}},
-		{"轉帳改成收入", sendWithdraw, withdrawID, salary()},
-		{"支出改成轉帳", sendLunch, lunchID, withdraw()},
-		{"收入改成轉帳", sendSalary, salaryID, withdraw()},
+		{"轉帳改成支出", sent(withdraw()), "tx", rules.Expense{Date: "2026-11-08", Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 3000, Currency: "TWD"}},
+		{"轉帳改成收入", sent(withdraw()), "tx", salary()},
+		{"支出改成轉帳", sent(lunch()), "tx", withdraw()},
+		{"收入改成轉帳", sent(salary()), "tx", withdraw()},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, l := c.sent(t)
-			err := assemble(l, rules.EditTransaction{TxID: c.id, Entry: c.entry, SeenVersion: 1})
+			err := assemble(l, rules.EditTransaction{TxID: c.id, Entry: c.entry})
 			assertInputError(t, err, rules.CodeKindChanged, "轉帳不能改成支出或收入，支出和收入也不能改成轉帳")
 		})
 	}
@@ -123,7 +120,13 @@ func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 func TestKindChangeIsReportedBeforeOtherProblems(t *testing.T) {
 	e := lunch()
 	e.SubcategoryID = "no-such"
-	_, l := sendWithdraw(t)
-	err := assemble(l, rules.EditTransaction{TxID: withdrawID, Entry: e, SeenVersion: 1})
+	_, l := sent(withdraw())(t)
+	err := assemble(l, rules.EditTransaction{TxID: "tx", Entry: e})
 	assertInputError(t, err, rules.CodeKindChanged, "")
+}
+
+func sent(e rules.Entry) func(*testing.T) (rules.Commit, rules.Ledger) {
+	return func(t *testing.T) (rules.Commit, rules.Ledger) {
+		return send(t, emptyLedger(t), newTx("tx", e))
+	}
 }

@@ -37,7 +37,7 @@ func (a *App) OpenShortcut(raw, today string) bool {
 	}
 	e.Item = strings.TrimSpace(q.Get("item"))
 	e.shortcut = &shortcut{accountKey: q.Get("account")}
-	if m := rules.PaymentMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {
+	if m := shortcutMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {
 		e.shortcut.method = m
 	}
 	a.openEntry(e)
@@ -83,4 +83,11 @@ func (e *Entry) useShortcut() {
 	e.paymentChosen = true
 	e.fitMethod()
 	e.fit()
+}
+
+func shortcutMethod(raw string) rules.PaymentMethod {
+	if raw == "transfer" {
+		return rules.MethodRemit
+	}
+	return rules.PaymentMethod(raw)
 }

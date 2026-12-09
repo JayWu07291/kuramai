@@ -9,21 +9,9 @@ import (
 	"github.com/JayWu07291/kuramai/screen"
 )
 
-func stored(t *testing.T, id string, version int, e rules.Entry, currencies ...string) rules.StoredTransaction {
+func stored(t *testing.T, id string, e rules.Entry, _ ...string) rules.TransactionRow {
 	t.Helper()
 	l := rules.NewLedger(0, openedSettings())
-	for _, a := range openedSettings().PaymentAccounts {
-		var err error
-		if l, err = l.WithAccount(0, a.ID, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, c := range currencies {
-		var err error
-		if l, err = l.WithCurrency(0, c, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
 	commit, err := l.Assemble(rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: id, Entry: e, CreatedAt: noon()}}, Now: noon(),
 		Rates: rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": {"2026-11-11": 0.21}}},
@@ -32,7 +20,6 @@ func stored(t *testing.T, id string, version int, e rules.Entry, currencies ...s
 		t.Fatal(err)
 	}
 	tx, _ := l.Apply(commit, 1).Transaction(id)
-	tx.Version = version
 	return tx
 }
 
@@ -68,10 +55,10 @@ func transfer(change func(*rules.Transfer)) rules.Transfer {
 	return e
 }
 
-func editing(t *testing.T, tx rules.StoredTransaction) *screen.App {
+func editing(t *testing.T, tx rules.TransactionRow) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
-	a.HomeRead("2026-11", screen.Month{Transactions: []rules.StoredTransaction{tx}, Settings: entrySettings()}, nil)
+	a.HomeRead("2026-11", screen.Month{Transactions: []rules.TransactionRow{tx}, Settings: entrySettings()}, nil)
 	a.OpenTransaction(tx.ID)
 	a.EntrySettingsRead(entrySettings(), nil)
 	if a.Entry == nil {
@@ -100,7 +87,7 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 		"轉帳": {transfer(func(e *rules.Transfer) { e.Note = "車站" }), rules.KindTransfer, "5,000", "11/11 星期三", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := editing(t, stored(t, "tx", 3, c.entry))
+			a := editing(t, stored(t, "tx", c.entry))
 			e := a.Entry
 			if !e.Editing() || e.Kind != c.kind || e.Amount.Display() != c.amount || e.DateLabel() != c.date || e.MerchantID != c.merchantID {
 				t.Errorf("修改 %v：種類 %s、金額 %q、交易日 %q、店家 %q", e.Editing(), e.Kind, e.Amount.Display(), e.DateLabel(), e.MerchantID)
@@ -112,18 +99,8 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 	}
 }
 
-func TestAnEditSendsTheVersionThatWasRead(t *testing.T) {
-	a := editing(t, stored(t, "tx", 3, expense(nil)))
-	a.HomeRead("2026-11", screen.Month{Transactions: []rules.StoredTransaction{stored(t, "tx", 4, expense(nil))}, Settings: entrySettings()}, nil)
-	a.Entry.Note = "車站"
-	sub := save(t, a)
-	if got, ok := sub.Changes[0].(rules.EditTransaction); !ok || got.TxID != "tx" || got.SeenVersion != 3 {
-		t.Errorf("送出 %+v", sub.Changes[0])
-	}
-}
-
 func TestEditingOffersTheArchivedSubcategoryAndAccountOfTheTransaction(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(func(e *rules.Expense) {
+	a := editing(t, stored(t, "tx", expense(func(e *rules.Expense) {
 		e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod = "gone", "old", rules.MethodCard
 	})))
 	e := a.Entry
@@ -134,22 +111,22 @@ func TestEditingOffersTheArchivedSubcategoryAndAccountOfTheTransaction(t *testin
 	e.ChooseSubcategory("gone")
 	e.ChooseAccount("esun")
 	e.ChooseAccount("old")
-	e.ChooseMethod(rules.MethodTransfer)
+	e.ChooseMethod(rules.MethodRemit)
 	got := edited(t, a).(rules.Expense)
-	if got.SubcategoryID != "gone" || got.PaymentAccountID != "old" || got.PaymentMethod != rules.MethodTransfer {
+	if got.SubcategoryID != "gone" || got.PaymentAccountID != "old" || got.PaymentMethod != rules.MethodRemit {
 		t.Errorf("記下 %+v", got)
 	}
 }
 
 func TestEditingOffersTheArchivedAccountsOfATransfer(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, transfer(func(e *rules.Transfer) { e.ToAccountID = "old" })))
+	a := editing(t, stored(t, "tx", transfer(func(e *rules.Transfer) { e.ToAccountID = "old" })))
 	if got := edited(t, a).(rules.Transfer); got.ToAccountID != "old" {
 		t.Errorf("記下 %+v", got)
 	}
 }
 
 func TestAnArchivedSubcategoryIsStillOfferedAfterSwitchingTheKindAndBack(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(func(e *rules.Expense) { e.SubcategoryID = "gone" })))
+	a := editing(t, stored(t, "tx", expense(func(e *rules.Expense) { e.SubcategoryID = "gone" })))
 	a.Entry.ChooseKind(rules.KindIncome)
 	a.Entry.ChooseKind(rules.KindExpense)
 	if got := names(a.Entry.Subcategories()); !slices.Contains(got, "封存的點心") {
@@ -158,7 +135,7 @@ func TestAnArchivedSubcategoryIsStillOfferedAfterSwitchingTheKindAndBack(t *test
 }
 
 func TestAnItemEqualToItsSubcategoryNameIsEmptyAndFollowsTheSubcategory(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(func(e *rules.Expense) { e.Item = "" })))
+	a := editing(t, stored(t, "tx", expense(func(e *rules.Expense) { e.Item = "" })))
 	if got := a.Entry.Item; got != "" {
 		t.Errorf("品項框 %q，要空的", got)
 	}
@@ -195,11 +172,11 @@ func TestAnItemStaysWhenItsSubcategoryWasRenamed(t *testing.T) {
 
 func homeOf(t *testing.T, s rules.Settings) screen.Month {
 	t.Helper()
-	return screen.Month{Transactions: []rules.StoredTransaction{stored(t, "tx", 1, expense(func(e *rules.Expense) { e.Item = "" }))}, Settings: s}
+	return screen.Month{Transactions: []rules.TransactionRow{stored(t, "tx", expense(func(e *rules.Expense) { e.Item = "" }))}, Settings: s}
 }
 
 func TestAnItemTheUserClearsIsSavedAsTheSubcategoryName(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	a.Entry.Item = ""
 	if got := edited(t, a).(rules.Expense).Item; got != "" {
 		t.Errorf("品項 %q，要空的，由組裝補成子類別名", got)
@@ -207,18 +184,18 @@ func TestAnItemTheUserClearsIsSavedAsTheSubcategoryName(t *testing.T) {
 }
 
 func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	if got := a.Entry.Kinds(); !slices.Equal(got, []rules.Kind{rules.KindExpense, rules.KindIncome}) {
 		t.Errorf("修改支出時的種類 %q", got)
 	}
-	a = editing(t, stored(t, "tx", 1, transfer(nil)))
+	a = editing(t, stored(t, "tx", transfer(nil)))
 	if got := a.Entry.Kinds(); !slices.Equal(got, []rules.Kind{rules.KindTransfer}) {
 		t.Errorf("修改轉帳時的種類 %q", got)
 	}
 }
 
 func TestSwitchingTheKindOfAnEditedTransactionClearsTheItem(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	a.Entry.ChooseKind(rules.KindIncome)
 	a.Entry.ChooseSubcategory("salary")
 	if got := edited(t, a).(rules.Income); got.Item != "" || got.SubcategoryID != "salary" || got.Amount != 240_000 {
@@ -227,7 +204,7 @@ func TestSwitchingTheKindOfAnEditedTransactionClearsTheItem(t *testing.T) {
 }
 
 func TestSwitchingTheKindOfAnEditedTransactionKeepsItsAccountAndMethod(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	a.Entry.ChooseKind(rules.KindIncome)
 	if got := a.Entry.AccountID; got != "esun" {
 		t.Errorf("存入帳戶 %s，要 esun", got)
@@ -240,7 +217,7 @@ func TestSwitchingTheKindOfAnEditedTransactionKeepsItsAccountAndMethod(t *testin
 }
 
 func TestEditingKeepsTheOtherFieldsWhenTheMerchantChanges(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	a.Entry.ChooseMerchant("bakery")
 	want := expense(func(e *rules.Expense) { e.MerchantID = "bakery" })
 	if got := edited(t, a); !sameEntry(got, want) {
@@ -249,7 +226,7 @@ func TestEditingKeepsTheOtherFieldsWhenTheMerchantChanges(t *testing.T) {
 }
 
 func TestAnEditDoesNotChangeTheAccountUsedLast(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	before := a.Preferences
 	edited(t, a)
 	if a.Preferences != before {
@@ -276,7 +253,7 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 		}), currency: "JPY", second: "換到的金額 TWD 2,800"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := editing(t, stored(t, "tx", 1, c.entry, "JPY"))
+			a := editing(t, stored(t, "tx", c.entry, "JPY"))
 			e := a.Entry
 			if e.Amount.Currency != c.currency {
 				t.Errorf("金額的幣別 %s，要 %s", e.Amount.Currency, c.currency)
@@ -300,10 +277,10 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 			if err := json.Unmarshal(withNote, &fields); err != nil {
 				t.Fatal(err)
 			}
-			if fields["note"] != "車站" {
-				t.Errorf("備註 %v", fields["note"])
+			if fields["Note"] != "車站" {
+				t.Errorf("備註 %v", fields["Note"])
 			}
-			fields["note"] = ""
+			fields["Note"] = ""
 			want, err := json.Marshal(c.entry)
 			if err != nil {
 				t.Fatal(err)
@@ -322,7 +299,7 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 }
 
 func TestTheSecondAmountLeavesWhenTheAccountsHaveOneCurrency(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, transfer(func(e *rules.Transfer) {
+	a := editing(t, stored(t, "tx", transfer(func(e *rules.Transfer) {
 		e.ToAccountID, e.Amount, e.ToAmount = "cash-jpy", 14500, 5000000
 	}), "JPY"))
 	a.Entry.ToAccountID = "cash"
@@ -332,7 +309,7 @@ func TestTheSecondAmountLeavesWhenTheAccountsHaveOneCurrency(t *testing.T) {
 }
 
 func TestTheSecondAmountIsNotUsedForAnotherCurrency(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, transfer(func(e *rules.Transfer) {
+	a := editing(t, stored(t, "tx", transfer(func(e *rules.Transfer) {
 		e.ToAccountID, e.Amount, e.ToAmount = "cash-jpy", 14500, 5000000
 	}), "JPY"))
 	a.Entry.ChooseAccount("cash-jpy")
@@ -344,7 +321,7 @@ func TestTheSecondAmountIsNotUsedForAnotherCurrency(t *testing.T) {
 
 func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
 	a := homeApp(t, screen.Month{Transactions: transactions(t, zeroCountTx)})
-	if r := row(t, a, "現金盤點"); r.TxID != "" {
+	if r := row(t, a, "盤點"); r.TxID != "" {
 		t.Errorf("現金盤點的列可以打開 %s", r.TxID)
 	}
 	a.OpenTransaction("count")
@@ -354,7 +331,7 @@ func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
 }
 
 func TestDeletingATransactionProducesDeleteChange(t *testing.T) {
-	a := editing(t, stored(t, "tx", 2, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	a.Entry.AskingDelete = true
 	sub, ok := a.EntryDelete()
 	if !ok {
@@ -363,13 +340,13 @@ func TestDeletingATransactionProducesDeleteChange(t *testing.T) {
 	if a.Entry != nil {
 		t.Error("刪除後表單沒有關閉")
 	}
-	if got, ok := sub.Changes[0].(rules.DeleteTransaction); !ok || got.TxID != "tx" || got.SeenVersion != 2 {
+	if got, ok := sub.Changes[0].(rules.DeleteTransaction); !ok || got.TxID != "tx" {
 		t.Errorf("送出 %+v", sub.Changes[0])
 	}
 }
 
 func TestTheEditFormIsNotInTheNextNewEntry(t *testing.T) {
-	a := editing(t, stored(t, "tx", 1, expense(nil)))
+	a := editing(t, stored(t, "tx", expense(nil)))
 	a.CloseEntry()
 	a.OpenEntry(today)
 	if a.Entry.Editing() || a.Entry.Item != "" {

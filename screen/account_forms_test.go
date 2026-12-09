@@ -41,12 +41,12 @@ func TestANewAccountChoosesItsCurrency(t *testing.T) {
 
 func TestANewAccountHasTheDefaultIconOfItsKind(t *testing.T) {
 	a := accountsApp(t)
-	for isCash, want := range map[bool]string{true: "wallet", false: "landmark"} {
+	for kind, want := range map[rules.AccountKind]string{rules.AccountCash: "wallet", rules.AccountBank: "landmark", rules.AccountICCard: "wallet"} {
 		a.OpenAccountForm("")
 		a.AccountForm.Name = "新帳戶"
-		a.AccountForm.ChooseCash(isCash)
-		if got := savedAccount(t, a); got.Icon != want || got.IsCash != isCash {
-			t.Errorf("現金帳戶 %v 的圖示 %q，要 %q", isCash, got.Icon, want)
+		a.AccountForm.ChooseKind(kind)
+		if got := savedAccount(t, a); got.Icon != want || got.Kind != kind {
+			t.Errorf("%s 的圖示 %q，要 %q", kind, got.Icon, want)
 		}
 	}
 }
@@ -88,7 +88,7 @@ func TestHomeCurrencyAccountShowsItsOpeningBalanceAndOpeningDate(t *testing.T) {
 
 func TestAnAccountWithoutReadOpeningBalancesShowsADash(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true}}}, nil)
+	a.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}}}, nil)
 	if got := account(t, a, "cash").Opening; got != screen.Unknown {
 		t.Errorf("期初餘額 %q，要 %q", got, screen.Unknown)
 	}
@@ -97,8 +97,8 @@ func TestAnAccountWithoutReadOpeningBalancesShowsADash(t *testing.T) {
 func TestForeignAccountShowsItsOpeningBalanceInItsSettings(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.AccountsRead(screen.AccountsData{
-		PaymentAccounts: []rules.PaymentAccount{{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true}},
-		Openings:        map[string]screen.Opening{"cash-jpy": {Date: "2026-10-01", Amount: 2_900_000, OrigAmount: 10_000_000}},
+		PaymentAccounts: []rules.PaymentAccount{{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash}},
+		Openings:        map[string]screen.Opening{"cash-jpy": {Date: "2026-10-01", Amount: 10_000_000}},
 	}, nil)
 	if got := account(t, a, "cash-jpy").Opening; got != "" {
 		t.Errorf("外幣帳戶的列顯示期初餘額 %q", got)
@@ -126,7 +126,7 @@ func TestSettingTheOpeningBalanceAgainEditsTheReadOne(t *testing.T) {
 		t.Fatalf("表單 %+v，要讀到的 1,000 和 2026-11-01", f)
 	}
 	typeAmount(a.OpeningForm, "0−500=")
-	want := rules.EditTransaction{TxID: rules.OpeningTxID("cash"), SeenVersion: 1, Entry: rules.OpeningBalance{
+	want := rules.EditTransaction{TxID: rules.OpeningTxID("cash"), Entry: rules.OpeningBalance{
 		Date: "2026-11-01", PaymentAccountID: "cash", Amount: -500_000,
 	}}
 	if got := savedOpening(t, a); !sameEntry(got, want) {
@@ -146,19 +146,9 @@ func TestTheFirstOpeningBalanceIsANewTransaction(t *testing.T) {
 	}
 }
 
-func TestForeignOpeningBalanceHasAnOriginalAmountAndATWDCost(t *testing.T) {
-	a := accountsApp(t)
-	a.OpenOpening("cash-jpy")
-	typeOpening(a.OpeningForm, "10000", "2900")
-	got := savedOpening(t, a).(rules.NewTransaction).Entry.(rules.OpeningBalance)
-	if got.OrigAmount != 10_000_000 || got.Amount != 2_900_000 {
-		t.Errorf("期初餘額 %+v，要 JPY 10,000 和台幣成本 2,900", got)
-	}
-}
-
 func TestAnOpeningBalanceCannotBeSetBeforeItIsRead(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true}}}, nil)
+	a.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}}}, nil)
 	if a.OpenOpening("cash"); a.OpeningForm != nil {
 		t.Error("沒有讀到期初餘額時打開了期初餘額表單")
 	}
@@ -233,7 +223,7 @@ func TestOnlyOneAccountChangeIsSentAtATime(t *testing.T) {
 func TestAnAmountTooLargeToKeepIsRejected(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenOpening("cash-jpy")
-	typeOpening(a.OpeningForm, "999999999×999999999", "1")
+	typeAmount(a.OpeningForm, "999999999×999999999")
 	if _, ok := a.OpeningSave(noon()); ok {
 		t.Error("超過範圍的原幣金額可以儲存")
 	}
