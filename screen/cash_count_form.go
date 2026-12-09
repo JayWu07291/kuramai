@@ -14,9 +14,8 @@ type CashCountForm struct {
 	Date      string
 	Change    FormChange
 
-	txID    string
-	version int
-	tried   map[CashCountTrial]trialResult
+	txID  string
+	tried map[CashCountTrial]trialResult
 }
 
 type trialResult struct {
@@ -33,7 +32,7 @@ func (f *CashCountForm) trial() (CashCountTrial, bool) {
 	if !ok {
 		return CashCountTrial{}, false
 	}
-	return CashCountTrial{TxID: f.txID, SeenVersion: f.version, Count: rules.CashCount{
+	return CashCountTrial{TxID: f.txID, Count: rules.CashCount{
 		Date: f.Date, PaymentAccountID: f.AccountID, ActualAmount: actual,
 	}}, true
 }
@@ -88,14 +87,14 @@ func (f *CashCountForm) HomeDifference() string {
 
 func (a *App) OpenCashCount(accountID string) {
 	p, ok := a.paymentAccount(accountID)
-	if !ok || !p.IsCash {
+	if !ok || p.Kind == rules.AccountInvestment {
 		return
 	}
 	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Actual: Calculator{Currency: p.Currency}, Date: a.today}
 }
 
-func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
-	content, err := rules.Decode(tx)
+func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
+	content, err := rules.DecodeRow(tx, "")
 	count, ok := content.(rules.CashCount)
 	if err != nil || !ok {
 		return
@@ -107,7 +106,7 @@ func (a *App) openRecordedCount(tx rules.StoredTransaction, s rules.Settings) {
 	account := s.PaymentAccounts[i]
 	a.CashCount = &CashCountForm{
 		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: showing(account.Currency, count.ActualAmount), Date: count.Date,
-		txID: tx.ID, version: tx.Version,
+		txID: tx.ID,
 	}
 }
 
@@ -155,7 +154,7 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	if !f.Editing() {
 		txID = NewID()
 	}
-	return a.sendChange(&f.Change, newOrEdit(txID, f.version, t.Count, now))
+	return a.sendChange(&f.Change, newOrEdit(txID, f.Editing(), t.Count, now))
 }
 
 func (a *App) CashCountDelete() (Submission, bool) {
@@ -163,5 +162,5 @@ func (a *App) CashCountDelete() (Submission, bool) {
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
-	return a.sendChange(&f.Change, rules.DeleteTransaction{TxID: f.txID, SeenVersion: f.version})
+	return a.sendChange(&f.Change, rules.DeleteTransaction{TxID: f.txID})
 }

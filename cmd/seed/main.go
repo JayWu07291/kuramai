@@ -50,7 +50,7 @@ func run(out, today string) error {
 	}
 	var txs int
 	for _, r := range reqs {
-		txs += len(r.Rows.Transactions)
+		txs += len(r.Rows.InsertTransactions) + len(r.Rows.UpdateTransactions)
 	}
 	fmt.Printf("種子資料：%d 個送出（%d KB），交易列 %d\n", len(reqs), len(body)/1024, txs)
 	return nil

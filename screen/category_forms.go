@@ -22,7 +22,7 @@ type SubcategoryForm struct {
 	CategoryID string
 	Name       string
 	Icon       string
-	Color      string
+	Swatch     int
 	Archived   bool
 	System     bool
 	Note       string
@@ -58,8 +58,8 @@ func (f *SubcategoryForm) ChooseCategory(id string) {
 	if f.Icon == from.Icon {
 		f.Icon = to.Icon
 	}
-	if f.Color == from.Color {
-		f.Color = to.Color
+	if f.Swatch == CategorySwatch(f.categories, from.ID) {
+		f.Swatch = CategorySwatch(f.categories, to.ID)
 	}
 }
 
@@ -151,7 +151,7 @@ func (a *App) subcategoryForm(id, categoryID string) *SubcategoryForm {
 		}
 		sub := s.Subcategories[i]
 		return &SubcategoryForm{
-			Kind: sub.Kind, CategoryID: sub.CategoryID, Name: sub.Name, Icon: sub.Icon, Color: sub.Color,
+			Kind: sub.Kind, CategoryID: sub.CategoryID, Name: sub.Name, Icon: sub.Icon, Swatch: sub.Swatch,
 			Archived: sub.Archived, System: sub.IsSystem, Note: systemNotes[sub.ID], subcategory: sub, categories: s.Categories,
 		}
 	}
@@ -159,7 +159,7 @@ func (a *App) subcategoryForm(id, categoryID string) *SubcategoryForm {
 	if !ok || c.Archived {
 		return nil
 	}
-	return &SubcategoryForm{Kind: c.Kind, CategoryID: c.ID, Icon: c.Icon, Color: c.Color, categories: s.Categories}
+	return &SubcategoryForm{Kind: c.Kind, CategoryID: c.ID, Icon: c.Icon, Swatch: CategorySwatch(s.Categories, c.ID), categories: s.Categories}
 }
 
 func (a *App) SubcategorySave() (Submission, bool) {
@@ -168,7 +168,7 @@ func (a *App) SubcategorySave() (Submission, bool) {
 		return Submission{}, false
 	}
 	sub := f.subcategory
-	sub.Name, sub.Icon, sub.Color = f.Name, f.Icon, f.Color
+	sub.Name, sub.Icon, sub.Swatch = f.Name, f.Icon, f.Swatch
 	if !f.Editing() {
 		sub.ID, sub.Kind = NewID(), f.Kind
 	}

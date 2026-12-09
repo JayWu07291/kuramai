@@ -153,7 +153,7 @@ func (e *Entry) conversion() conversion {
 		return noConversion
 	case allowed.Mode == rules.ModeEstimate:
 		return byEstimate
-	case allowed.Mode == rules.ModeFxCost:
+	case allowed.Mode == rules.ModeForeignAccount:
 		return byMarketRate
 	}
 	return noConversion

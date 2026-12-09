@@ -97,7 +97,7 @@ func (e *Entry) lastUse() LastUse {
 
 func (e *Entry) fitMethod() {
 	if a, ok := e.account(); ok {
-		e.Method = rules.FitMethod(a.IsCash, e.Method)
+		e.Method = rules.FitMethod(a.Kind, e.Method)
 	}
 }
 
@@ -272,7 +272,7 @@ func (e *Entry) Accounts() []Choice {
 
 func (e *Entry) Methods() []rules.PaymentMethod {
 	if a, ok := e.account(); ok && e.Kind == rules.KindExpense {
-		return rules.AllowedMethods(a.IsCash)
+		return rules.AllowedMethods(a.Kind)
 	}
 	return nil
 }
@@ -317,12 +317,12 @@ func (e *Entry) submit(now time.Time) (Submission, error) {
 	content := e.content(e.Amount.amount())
 	if e.Editing() {
 		tx := e.original.tx
-		return e.prepare(rules.EditTransaction{TxID: tx.ID, Entry: content, SeenVersion: tx.Version}, tx)
+		return e.prepare(rules.EditTransaction{TxID: tx.ID, Entry: content}, tx)
 	}
 	return e.prepare(rules.NewTransaction{TxID: NewID(), Entry: content, CreatedAt: now})
 }
 
-func (e *Entry) prepare(c rules.Change, seen ...rules.StoredTransaction) (Submission, error) {
+func (e *Entry) prepare(c rules.Change, seen ...rules.TransactionRow) (Submission, error) {
 	if err := validateChange(e.settings, c, seen...); err != nil {
 		return Submission{}, err
 	}

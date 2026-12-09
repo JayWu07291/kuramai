@@ -74,7 +74,7 @@ func (g *generator) daily(d time.Time) []dated {
 func (g *generator) monthly(start time.Time, month int) []dated {
 	day := func(n int) time.Time { return start.AddDate(0, 0, n-1) }
 	out := []dated{
-		on(day(1), g.twd("房租", "rent", "", bank, rules.MethodTransfer, 12000)),
+		on(day(1), g.twd("房租", "rent", "", bank, rules.MethodRemit, 12000)),
 		on(day(1), g.twd("通勤月票", "public-transit", "", digital, rules.MethodEPay, 1200)),
 		on(day(3), g.twd("影音串流月費", "subscriptions", "影音串流", digital, rules.MethodCard, 390)),
 		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 48000 * milli, Currency: rules.HomeCurrency}),
@@ -89,7 +89,7 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 		on(day(26), g.twd("日用品", "daily-goods", "社區超市", digital, rules.MethodEPay, g.between(300, 900))),
 	}
 	if month%2 == 0 {
-		out = append(out, on(day(20), g.twd("水電瓦斯", "utilities", "", bank, rules.MethodTransfer, g.between(700, 1300))))
+		out = append(out, on(day(20), g.twd("水電瓦斯", "utilities", "", bank, rules.MethodRemit, g.between(700, 1300))))
 	}
 	if month < 3 {
 		out = append(out, on(day(18), g.twd(g.pick([]string{"小說", "攝影入門", "日語文法"}), "books", "二手書店", cash, rules.MethodCash, g.between(150, 450))))

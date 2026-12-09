@@ -54,10 +54,10 @@ func drawnLeftOf(t *testing.T, tt *appTester, title string) bool {
 
 func TestEveryHomeRowHasAnIcon(t *testing.T) {
 	day := screen.HomeDay{Date: "2026-11-11", Label: "11/11 星期三", Rows: []screen.HomeRow{
-		{Key: "lunch", Title: "小籠包", Icon: "soup", Color: "#e11d48", Amount: shown("$-180")},
+		{Key: "lunch", Title: "小籠包", Icon: "soup", Amount: shown("$-180")},
 		{Key: "plain", Title: "沒有圖示和顏色", Amount: shown("$-50")},
 		{Key: "exchange", Title: "換回台幣", Transfer: true, Amount: shown("¥10,000"), HomeNote: "TWD 2,800"},
-		{Key: "fx", Title: "匯兌損益", Icon: "repeat", Color: "#64748b", Amount: shown("$-100")},
+		{Key: "fx", Title: "匯兌損益", Icon: "repeat", Amount: shown("$-100")},
 	}}
 	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{day}})
 	for _, r := range day.Rows {

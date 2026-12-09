@@ -12,7 +12,6 @@ type Category struct {
 	Kind      Kind
 	Name      string
 	Icon      string
-	Color     string
 	SortOrder int
 	Archived  bool
 }
@@ -23,7 +22,8 @@ type Tag struct {
 }
 
 type SavePaymentAccount struct {
-	Account PaymentAccount
+	Account          PaymentAccount
+	AllowArchiveLast bool
 }
 
 type SaveCategory struct {
@@ -48,46 +48,9 @@ func (DeleteCategory) change()     {}
 func (SaveSubcategory) change()    {}
 func (SaveTag) change()            {}
 
-type PaymentAccountRow struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	Currency  string  `json:"currency"`
-	IsCash    bool    `json:"is_cash"`
-	Icon      *string `json:"icon"`
-	SortOrder int     `json:"sort_order"`
-	Archived  bool    `json:"archived"`
-}
-
-type CategoryRow struct {
-	ID        string  `json:"id"`
-	Kind      Kind    `json:"kind"`
-	Name      string  `json:"name"`
-	Icon      *string `json:"icon"`
-	Color     *string `json:"color"`
-	SortOrder int     `json:"sort_order"`
-	Archived  bool    `json:"archived"`
-}
-
-type SubcategoryRow struct {
-	ID         string  `json:"id"`
-	CategoryID string  `json:"category_id"`
-	Name       string  `json:"name"`
-	Icon       *string `json:"icon"`
-	Color      *string `json:"color"`
-	SortOrder  int     `json:"sort_order"`
-	IsSystem   bool    `json:"is_system"`
-	Archived   bool    `json:"archived"`
-}
-
-type TagRow struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 type settings struct {
 	commit    *Commit
 	set       *Settings
-	at        string
 	seen      map[string]bool
 	merchants []string
 }
@@ -104,7 +67,7 @@ func (s *settings) once(table, key string) error {
 func (s *settings) apply(c Change) error {
 	switch c := c.(type) {
 	case SavePaymentAccount:
-		return s.savePaymentAccount(c.Account)
+		return s.savePaymentAccount(c.Account, c.AllowArchiveLast)
 	case SaveCategory:
 		return s.saveCategory(c.Category)
 	case DeleteCategory:
@@ -119,13 +82,16 @@ func (s *settings) apply(c Change) error {
 	return fmt.Errorf("不支援的修改：%T", c)
 }
 
-func (s *settings) savePaymentAccount(a PaymentAccount) error {
+func (s *settings) savePaymentAccount(a PaymentAccount, allowArchiveLast bool) error {
 	if err := s.once("payment_accounts", a.ID); err != nil {
 		return err
 	}
 	var err error
 	if a.Name, err = nameOf(a.Name, "付款帳戶", 30); err != nil {
 		return err
+	}
+	if !a.Kind.valid() {
+		return inputError(CodeInvalidAccountKind, "付款帳戶的種類只有現金帳戶（cash）、銀行帳戶（bank）、電子票證帳戶（ic_card）、投資帳戶（investment）")
 	}
 	if !slices.Contains(Currencies, a.Currency) {
 		return inputError(CodeUnsupportedCurrency, "不支援這個幣別")
@@ -134,25 +100,48 @@ func (s *settings) savePaymentAccount(a PaymentAccount) error {
 		return err
 	}
 	current, exists := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == a.ID })
+	if exists && current.Kind != a.Kind {
+		return inputError(CodeAccountKindChanged, "付款帳戶的種類建立後不能修改")
+	}
 	if exists && current.Currency != a.Currency {
 		return inputError(CodeCurrencyChanged, "付款帳戶的幣別建立後不能修改")
 	}
-	if exists && current.IsCash != a.IsCash {
-		return inputError(CodeCashChanged, "現金帳戶和銀行帳戶建立後不能互換")
+	if exists && current.SettlementAccountID != a.SettlementAccountID {
+		return inputError(CodeSettlementChanged, "投資帳戶的交割帳戶建立後不能修改")
+	}
+	if !exists {
+		if err := s.checkSettlement(a); err != nil {
+			return err
+		}
 	}
 	if _, dup := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && x.Name == a.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的付款帳戶", a.Name))
 	}
-	if a.Archived && !current.Archived {
+	if a.Archived && !current.Archived && !allowArchiveLast {
 		_, other := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && !x.Archived })
 		if !other {
 			return inputError(CodeLastPaymentAccount, "至少要留一個沒有封存的付款帳戶")
 		}
 	}
 	s.set.PaymentAccounts = upsert(s.set.PaymentAccounts, a, func(x PaymentAccount) string { return x.ID })
-	s.commit.Rows.PaymentAccounts = append(s.commit.Rows.PaymentAccounts, PaymentAccountRow{
-		ID: a.ID, Name: a.Name, Currency: a.Currency, IsCash: a.IsCash, Icon: optional(a.Icon), SortOrder: a.SortOrder, Archived: a.Archived,
-	})
+	s.commit.Rows.PaymentAccounts = append(s.commit.Rows.PaymentAccounts, a)
+	return nil
+}
+
+func (s *settings) checkSettlement(a PaymentAccount) error {
+	if a.Kind != AccountInvestment {
+		if a.SettlementAccountID != "" {
+			return inputError(CodeInvalidSettlementAccount, "只有投資帳戶有交割帳戶")
+		}
+		return nil
+	}
+	if a.Currency != HomeCurrency {
+		return inputError(CodeUnsupportedCurrency, "投資帳戶只能是台幣")
+	}
+	settlement, ok := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == a.SettlementAccountID })
+	if !ok || settlement.Kind != AccountBank || settlement.Currency != HomeCurrency || settlement.Archived {
+		return inputError(CodeInvalidSettlementAccount, "投資帳戶的交割帳戶必須是沒有封存的台幣銀行帳戶")
+	}
 	return nil
 }
 
@@ -164,7 +153,7 @@ func (s *settings) saveCategory(c Category) error {
 	if c.Name, err = nameOf(c.Name, "主類別", 12); err != nil {
 		return err
 	}
-	if c.Color, err = lookOf(c.Icon, c.Color); err != nil {
+	if err := checkIcon(c.Icon); err != nil {
 		return err
 	}
 	if c.Kind != KindExpense && c.Kind != KindIncome {
@@ -183,9 +172,7 @@ func (s *settings) saveCategory(c Category) error {
 		}
 	}
 	s.set.Categories = upsert(s.set.Categories, c, func(x Category) string { return x.ID })
-	s.commit.Rows.Categories = append(s.commit.Rows.Categories, CategoryRow{
-		ID: c.ID, Kind: c.Kind, Name: c.Name, Icon: optional(c.Icon), Color: optional(c.Color), SortOrder: c.SortOrder, Archived: c.Archived,
-	})
+	s.commit.Rows.Categories = append(s.commit.Rows.Categories, c)
 	return nil
 }
 
@@ -197,7 +184,10 @@ func (s *settings) saveSubcategory(sub Subcategory) error {
 	if sub.Name, err = nameOf(sub.Name, "子類別", 12); err != nil {
 		return err
 	}
-	if sub.Color, err = lookOf(sub.Icon, sub.Color); err != nil {
+	if err := checkIcon(sub.Icon); err != nil {
+		return err
+	}
+	if err := checkSwatch(sub.Swatch); err != nil {
 		return err
 	}
 	category, ok := find(s.set.Categories, func(c Category) bool { return c.ID == sub.CategoryID })
@@ -221,10 +211,7 @@ func (s *settings) saveSubcategory(sub Subcategory) error {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的%s子類別", sub.Name, kindLabel(sub.Kind)))
 	}
 	s.set.Subcategories = upsert(s.set.Subcategories, sub, func(x Subcategory) string { return x.ID })
-	s.commit.Rows.Subcategories = append(s.commit.Rows.Subcategories, SubcategoryRow{
-		ID: sub.ID, CategoryID: sub.CategoryID, Name: sub.Name, Icon: optional(sub.Icon), Color: optional(sub.Color),
-		SortOrder: sub.SortOrder, IsSystem: sub.IsSystem, Archived: sub.Archived,
-	})
+	s.commit.Rows.Subcategories = append(s.commit.Rows.Subcategories, sub)
 	return nil
 }
 
@@ -240,7 +227,7 @@ func (s *settings) saveTag(t Tag) error {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的標籤", t.Name))
 	}
 	s.set.Tags = upsert(s.set.Tags, t, func(x Tag) string { return x.ID })
-	s.commit.Rows.Tags = append(s.commit.Rows.Tags, TagRow(t))
+	s.commit.Rows.Tags = append(s.commit.Rows.Tags, t)
 	return nil
 }
 
@@ -299,11 +286,4 @@ func nameOf(name, what string, limit int) (string, error) {
 		return "", inputError(CodeInvalidName, fmt.Sprintf("%s的名稱最多 %d 個字", what, limit))
 	}
 	return name, nil
-}
-
-func lookOf(icon, color string) (string, error) {
-	if err := checkIcon(icon); err != nil {
-		return "", err
-	}
-	return colorOf(color)
 }

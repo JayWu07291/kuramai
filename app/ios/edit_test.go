@@ -9,21 +9,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func stored(t *testing.T, e rules.Entry, currencies ...string) rules.StoredTransaction {
+func stored(t *testing.T, e rules.Entry, _ ...string) rules.TransactionRow {
 	t.Helper()
 	l := rules.NewLedger(0, entrySettings())
-	for _, a := range entrySettings().PaymentAccounts {
-		var err error
-		if l, err = l.WithAccount(0, a.ID, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, c := range currencies {
-		var err error
-		if l, err = l.WithCurrency(0, c, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
 	commit, err := l.Assemble(rules.AssembleInput{
 		Changes: []rules.Change{rules.NewTransaction{TxID: "tx", Entry: e, CreatedAt: noon()}}, Now: noon(),
 		Rates: rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": {"2026-11-11": 0.21}}},
@@ -54,10 +42,10 @@ func transfer(change func(*rules.Transfer)) rules.Transfer {
 	return e
 }
 
-func editing(t *testing.T, tx rules.StoredTransaction, title string) (*app, *appTester) {
+func editing(t *testing.T, tx rules.TransactionRow, title string) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
-	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.StoredTransaction{tx}, Settings: entrySettings()}, nil)
+	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.TransactionRow{tx}, Settings: entrySettings()}, nil)
 	tt := tester(a)
 	click(t, tt, title)
 	a.state.EntrySettingsRead(entrySettings(), nil)

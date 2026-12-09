@@ -9,50 +9,17 @@ import (
 )
 
 var (
-	twdCash = rules.PaymentAccount{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true}
-	twdBank = rules.PaymentAccount{ID: "esun", Name: "玉山", Currency: "TWD", IsCash: false}
-	post    = rules.PaymentAccount{ID: "post", Name: "郵局", Currency: "TWD", IsCash: false}
-	jpyCash = rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true}
-	jpyBank = rules.PaymentAccount{ID: "esun-jpy", Name: "玉山日圓活存", Currency: "JPY", IsCash: false}
-	usdCash = rules.PaymentAccount{ID: "cash-usd", Name: "現金（USD）", Currency: "USD", IsCash: true}
+	twdCash  = rules.PaymentAccount{ID: "cash", Name: "現金", Kind: rules.AccountCash, Currency: "TWD"}
+	twdBank  = rules.PaymentAccount{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD"}
+	post     = rules.PaymentAccount{ID: "post", Name: "郵局", Kind: rules.AccountBank, Currency: "TWD"}
+	jpyCash  = rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Kind: rules.AccountCash, Currency: "JPY"}
+	jpyBank  = rules.PaymentAccount{ID: "esun-jpy", Name: "玉山日圓活存", Kind: rules.AccountBank, Currency: "JPY"}
+	usdCash  = rules.PaymentAccount{ID: "cash-usd", Name: "現金（USD）", Kind: rules.AccountCash, Currency: "USD"}
+	easyCard = rules.PaymentAccount{ID: "easycard", Name: "悠遊卡", Kind: rules.AccountICCard, Currency: "TWD"}
+	broker   = rules.PaymentAccount{ID: "broker", Name: "證券", Kind: rules.AccountInvestment, Currency: "TWD", SettlementAccountID: "esun"}
 )
 
-type posting struct {
-	account, subcategory string
-	amount               int64
-}
-
-func assertPostings(t *testing.T, commit rules.Commit, txID string, want []posting) {
-	t.Helper()
-	var got []posting
-	var sum int64
-	for _, p := range commit.Rows.Postings {
-		if p.TxID != txID {
-			continue
-		}
-		g := posting{amount: p.Amount}
-		if p.PaymentAccountID != nil {
-			g.account = *p.PaymentAccountID
-		}
-		if p.SubcategoryID != nil {
-			g.subcategory = *p.SubcategoryID
-		}
-		got = append(got, g)
-		sum += p.Amount
-	}
-	if sum != 0 {
-		t.Errorf("分錄加總是 %d，要 0", sum)
-	}
-	if len(got) != len(want) {
-		t.Fatalf("分錄是 %+v，要 %+v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("分錄是 %+v，要 %+v", got, want)
-			return
-		}
-	}
-}
+const yen = rules.AmountScale
 
 func expense(date, subcategory, account string, amount int64) rules.Expense {
 	return rules.Expense{
@@ -65,35 +32,22 @@ var now = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 
 func testSettings() rules.Settings {
 	return rules.Settings{
-		PaymentAccounts: []rules.PaymentAccount{twdCash, twdBank, post, jpyCash, jpyBank, usdCash},
+		PaymentAccounts: []rules.PaymentAccount{twdCash, twdBank, post, jpyCash, jpyBank, usdCash, easyCard, broker},
 		Subcategories: []rules.Subcategory{
 			{ID: "breakfast", Kind: rules.KindExpense},
 			{ID: "lunch", Kind: rules.KindExpense},
 			{ID: "dinner", Kind: rules.KindExpense},
 			{ID: "salary", Kind: rules.KindIncome},
 			{ID: "dividend", Kind: rules.KindIncome},
+			{ID: rules.FxGainLossID, Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true},
+			{ID: rules.UnrecordedExpenseID, Kind: rules.KindExpense, Name: "未記錄的支出", IsSystem: true},
 		},
 	}
 }
 
 func ledgerOf(t *testing.T, s rules.Settings) rules.Ledger {
 	t.Helper()
-	l := rules.NewLedger(0, s)
-	var err error
-	for _, c := range rules.Currencies {
-		if c == rules.HomeCurrency {
-			continue
-		}
-		if l, err = l.WithCurrency(0, c, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, a := range s.PaymentAccounts {
-		if l, err = l.WithAccount(0, a.ID, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return l
+	return rules.NewLedger(0, s)
 }
 
 func emptyLedger(t *testing.T) rules.Ledger {
@@ -103,7 +57,7 @@ func emptyLedger(t *testing.T) rules.Ledger {
 
 func send(t *testing.T, l rules.Ledger, changes ...rules.Change) (rules.Commit, rules.Ledger) {
 	t.Helper()
-	return sendInput(t, l, rules.AssembleInput{Changes: changes, Now: now, Actor: "iphone"})
+	return sendInput(t, l, rules.AssembleInput{Changes: changes, Now: now})
 }
 
 func sendInput(t *testing.T, l rules.Ledger, in rules.AssembleInput) (rules.Commit, rules.Ledger) {
@@ -121,27 +75,16 @@ func assembleOptional(l rules.Ledger, in rules.AssembleInput) (rules.Commit, err
 	if !errors.As(err, &missing) {
 		return c, err
 	}
-	var optional []rules.MissingItem
 	for _, it := range missing.Items {
-		if it.Kind == rules.MissingMarketRate && !it.Required {
-			optional = append(optional, it)
+		if it.Required {
+			return c, err
 		}
 	}
-	if len(optional) == 0 {
-		return c, err
-	}
-	return l.Assemble(withUnavailable(in, optional))
-}
-
-func withUnavailable(in rules.AssembleInput, items []rules.MissingItem) rules.AssembleInput {
 	in.Rates.Unavailable = append([]rules.RateDay{}, in.Rates.Unavailable...)
-	for _, it := range items {
-		if it.Kind != rules.MissingMarketRate {
-			continue
-		}
+	for _, it := range missing.Items {
 		in.Rates.Unavailable = append(in.Rates.Unavailable, rules.RateDay{Currency: it.ID, Date: it.Date})
 	}
-	return in
+	return l.Assemble(in)
 }
 
 type request struct {
@@ -151,7 +94,7 @@ type request struct {
 
 func assembleRequest(t *testing.T, r request) (rules.Commit, error) {
 	t.Helper()
-	return assembleOptional(ledgerOf(t, r.s), savedAt(rules.AssembleInput{Changes: r.changes, Now: now, Actor: "iphone"}))
+	return assembleOptional(ledgerOf(t, r.s), savedAt(rules.AssembleInput{Changes: r.changes, Now: now}))
 }
 
 func savedAt(in rules.AssembleInput) rules.AssembleInput {
@@ -165,4 +108,41 @@ func savedAt(in rules.AssembleInput) rules.AssembleInput {
 	}
 	in.Changes = changes
 	return in
+}
+
+func rateOn(currency, date string, rate rules.Rate) rules.Rates {
+	return rules.Rates{Market: map[string]map[string]rules.Rate{currency: {date: rate}}}
+}
+
+func rowOf(t *testing.T, l rules.Ledger, id string) rules.TransactionRow {
+	t.Helper()
+	r, ok := l.Transaction(id)
+	if !ok {
+		t.Fatalf("找不到交易 %s", id)
+	}
+	return r
+}
+
+func newTx(id string, e rules.Entry) rules.NewTransaction {
+	return rules.NewTransaction{TxID: id, Entry: e}
+}
+
+func assemble(l rules.Ledger, changes ...rules.Change) error {
+	_, err := assembleOptional(l, savedAt(rules.AssembleInput{Changes: changes, Now: now}))
+	return err
+}
+
+func sentTransaction(t *testing.T, l rules.Ledger, id string, e rules.Entry) rules.TransactionRow {
+	t.Helper()
+	_, l = send(t, l, newTx(id, e))
+	return rowOf(t, l, id)
+}
+
+func decoded(t *testing.T, row rules.TransactionRow) rules.Entry {
+	t.Helper()
+	e, err := rules.DecodeRow(row, rules.HomeCurrency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
 }

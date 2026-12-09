@@ -9,7 +9,7 @@ import (
 type AccountForm struct {
 	Name     string
 	Currency string
-	IsCash   bool
+	Kind     rules.AccountKind
 	Icon     string
 	Archived bool
 	Opening  string
@@ -34,15 +34,22 @@ func (f *AccountForm) ChooseCurrency(code string) {
 	}
 }
 
-func (f *AccountForm) ChooseCash(isCash bool) {
-	if !f.Editing() {
-		f.IsCash = isCash
+func (f *AccountForm) Kinds() []rules.AccountKind {
+	return []rules.AccountKind{rules.AccountCash, rules.AccountBank, rules.AccountICCard}
+}
+
+func (f *AccountForm) ChooseKind(kind rules.AccountKind) {
+	if !f.Editing() && slices.Contains(f.Kinds(), kind) {
+		f.Kind = kind
 	}
 }
 
-func defaultIcon(isCash bool) string {
-	if isCash {
+func defaultIcon(kind rules.AccountKind) string {
+	switch kind {
+	case rules.AccountCash, rules.AccountICCard:
 		return "wallet"
+	case rules.AccountInvestment:
+		return "trending-up"
 	}
 	return "landmark"
 }
@@ -56,14 +63,14 @@ func (a *App) paymentAccount(id string) (rules.PaymentAccount, bool) {
 }
 
 func (a *App) OpenAccountForm(id string) {
-	f := &AccountForm{Currency: rules.HomeCurrency}
+	f := &AccountForm{Currency: rules.HomeCurrency, Kind: rules.AccountCash}
 	if id != "" {
 		p, ok := a.paymentAccount(id)
 		if !ok {
 			return
 		}
 		f = &AccountForm{
-			Name: p.Name, Currency: p.Currency, IsCash: p.IsCash, Icon: p.Icon, Archived: p.Archived,
+			Name: p.Name, Currency: p.Currency, Kind: p.Kind, Icon: p.Icon, Archived: p.Archived,
 			Opening: openingText(p, a.accountsBase.Openings), id: p.ID, sortOrder: p.SortOrder,
 		}
 	}
@@ -76,12 +83,12 @@ func (a *App) AccountSave() (Submission, bool) {
 		return Submission{}, false
 	}
 	account := rules.PaymentAccount{
-		ID: f.id, Name: f.Name, Currency: f.Currency, IsCash: f.IsCash, Icon: f.Icon, SortOrder: f.sortOrder, Archived: f.Archived,
+		ID: f.id, Name: f.Name, Kind: f.Kind, Currency: f.Currency, Icon: f.Icon, SortOrder: f.sortOrder, Archived: f.Archived,
 	}
 	if !f.Editing() {
 		account.ID, account.SortOrder = NewID(), a.lastSortOrder()+1
 		if account.Icon == "" {
-			account.Icon = defaultIcon(account.IsCash)
+			account.Icon = defaultIcon(account.Kind)
 		}
 	}
 	return a.sendChange(&f.Change, rules.SavePaymentAccount{Account: account})

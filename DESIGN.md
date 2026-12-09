@@ -163,6 +163,34 @@ The tokens are the default themes: 藍調 for 淺色 (`colors.light`), 蔚藍漂
 - A subcategory stores a swatch number and takes that swatch in the theme in use: in lists, on the categories page and in charts. In a grid to pick from, its icon takes `text`.
 - A main category has no color of its own. In a chart it takes the swatch of its place in the user's order of main categories (expense and income counted apart): `swatch-1`, `4`, `2`, `6`, `3`, `10`, `7`, `9`, `5`, `8` in turn, so neighbours differ and a category keeps its color in every period.
 
+### Built-in Themes & Derived Colors
+
+Besides the two default themes above (`default-dark` 蔚藍漂流, `default-light` 藍調), the app ships 11 built-in themes (7 dark, 4 light; 13 total, defined in `screen/themes.go`). All text pairs reach 4.5:1 and all swatches reach 3:1 on `background` and `surface`.
+
+| ID | Name | Mode | `background` | `surface` | `border` | `text` | `text-muted` | `accent` | `accent-text` | `expense` | `income` | `danger` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `lantiao-dark` | 藍調 | dark | `#0d1a22` | `#213039` | `#32424c` | `#d3e2eb` | `#8e9fab` | `#4cd2e2` | `#040c12` | `#cd8e93` | `#8dd09f` | `#ed838f` |
+| `juniper` | 墨竹 | dark | `#0c1612` | `#1a2620` | `#2c3933` | `#d5e2db` | `#93a39b` | `#7ad4a5` | `#0e1914` | `#dc999e` | `#8ec899` | `#eb817f` |
+| `amber` | 琥珀夜 | dark | `#19120c` | `#29211a` | `#3c342c` | `#e5dcd4` | `#a79c92` | `#f5b75b` | `#1b150e` | `#dc999e` | `#8ec899` | `#eb817f` |
+| `wisteria` | 紫藤 | dark | `#15121b` | `#24212b` | `#37333e` | `#dfdce7` | `#a09caa` | `#dda7ea` | `#17141d` | `#dc999e` | `#8ec899` | `#eb817f` |
+| `graphite` | 石墨 | dark | `#121416` | `#202326` | `#333639` | `#dbdee1` | `#9b9fa3` | `#66d5ba` | `#141619` | `#dc999e` | `#8ec899` | `#eb817f` |
+| `midnight` | 午夜藍 | dark | `#0d1321` | `#1b2333` | `#2d3547` | `#d5def1` | `#949fb6` | `#91c1ff` | `#0f1624` | `#dc999e` | `#8ec899` | `#eb817f` |
+| `terracotta` | 赤陶夜 | dark | `#1a110e` | `#2b201c` | `#3e332f` | `#e7dbd7` | `#aa9b96` | `#f1a366` | `#1d1411` | `#dc999e` | `#8ec899` | `#eb817f` |
+| `paper` | 宣紙 | light | `#fdfaf3` | `#f3eee3` | `#e1dacd` | `#241f13` | `#706858` | `#4b6ab3` | `#fefbf7` | `#a74541` | `#317a45` | `#c52c2a` |
+| `sky` | 晴空 | light | `#f6fbfe` | `#e7f0f5` | `#d2dce3` | `#182126` | `#5f6b73` | `#0071b3` | `#f9fcff` | `#a74541` | `#317a45` | `#c52c2a` |
+| `tundra` | 苔原 | light | `#f7fbf7` | `#eaf1ea` | `#d5ddd5` | `#1a211a` | `#626c62` | `#267b4c` | `#fafdfa` | `#a74541` | `#317a45` | `#c52c2a` |
+| `lilac` | 薄霧紫 | light | `#faf9ff` | `#efedf6` | `#dbd9e4` | `#201e27` | `#696773` | `#775cb8` | `#fcfbff` | `#a74541` | `#317a45` | `#c52c2a` |
+
+- **Built-in swatch sets (`swatch-1`..`swatch-10`)**:
+  - 7 dark built-ins (including `lantiao-dark`, contrast ≥ 4.53:1): `#bd8c6b`, `#bf8596`, `#9f8ec0`, `#799bc6`, `#60a3b8`, `#5da7a2`, `#72a684`, `#8ea16d`, `#c2877d`, `#a29784`.
+  - 4 light built-ins (contrast ≥ 3.26:1): `#a67351`, `#a86c7e`, `#8775a9`, `#5f82b0`, `#428ba1`, `#3d908b`, `#578f6b`, `#758953`, `#ab6e64`, `#887f70`.
+- **Derived colors** (sRGB linear interpolation `mix(base, target, p) = (1 - p) * base + p * target`):
+  - `raised`: `mix(surface, text, 14%)` (`default-light` exception: `#ffffff`).
+  - `button-primary-disabled`: background `mix(surface, accent, 30%)`; text `mix(surface, text, 45%)`.
+  - `quiet`: `#9aa4b8` (dark) / `#7a869d` (light).
+  - `pressed`: `mix(element-bg, text, 14%)` (`surface` for rows, `raised` for calculator keys).
+  - `focus`: 2px `accent` ring drawn by the input/control.
+
 ## Typography
 
 - The system font, which draws Chinese in PingFang TC. The user cannot change the font or its size.

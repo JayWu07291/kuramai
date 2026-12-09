@@ -50,10 +50,6 @@ func errorText(err error) string {
 	if errors.As(err, &input) {
 		return input.Message
 	}
-	var conflict *rules.ConflictError
-	if errors.As(err, &conflict) {
-		return "另一台裝置改過或刪除了這筆交易"
-	}
 	var sent *url.Error
 	var network net.Error
 	if errors.As(err, &sent) && errors.As(err, &network) {

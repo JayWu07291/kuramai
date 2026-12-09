@@ -79,11 +79,11 @@ func (a *App) CloseAccountForms() {
 	a.AccountForm, a.OpeningForm, a.CashCount = nil, nil, nil
 }
 
-func newOrEdit(txID string, version int, e rules.Entry, now time.Time) rules.Change {
-	if version == 0 {
+func newOrEdit(txID string, recorded bool, e rules.Entry, now time.Time) rules.Change {
+	if !recorded {
 		return rules.NewTransaction{TxID: txID, Entry: e, CreatedAt: now}
 	}
-	return rules.EditTransaction{TxID: txID, Entry: e, SeenVersion: version}
+	return rules.EditTransaction{TxID: txID, Entry: e}
 }
 
 func equalsWhereWaiting(boxes ...*Calculator) bool {

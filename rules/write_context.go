@@ -1,0 +1,247 @@
+package rules
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+type BalanceKey struct {
+	AccountID   string
+	Date        string
+	ExcludeTxID string
+}
+
+type WriteContext struct {
+	Targets           map[string]TransactionRow
+	OpeningDates      map[string]string
+	EarliestLiveDates map[string]string
+	BalancesBefore    map[BalanceKey]int64
+	LaterCashCounts   map[string][]TransactionRow
+}
+
+func (c WriteContext) empty() bool {
+	return c.Targets == nil && c.OpeningDates == nil && c.EarliestLiveDates == nil && c.BalancesBefore == nil && c.LaterCashCounts == nil
+}
+
+type position struct {
+	date    string
+	rank    int
+	created string
+	id      string
+}
+
+func rankOf(k Kind) int {
+	switch k {
+	case KindOpeningBalance:
+		return 0
+	case KindCashCount:
+		return 2
+	}
+	return 1
+}
+
+func positionOf(r TransactionRow) position {
+	return position{date: r.Date, rank: rankOf(r.Kind), created: r.CreatedAt, id: r.ID}
+}
+
+func (p position) compare(q position) int {
+	return cmp.Or(strings.Compare(p.date, q.date), cmp.Compare(p.rank, q.rank), strings.Compare(p.created, q.created), strings.Compare(p.id, q.id))
+}
+
+func (p position) before(q position) bool { return p.compare(q) < 0 }
+
+type view struct {
+	l   Ledger
+	ctx WriteContext
+}
+
+func (v view) memory() bool { return v.ctx.empty() }
+
+func (v view) target(id string) (TransactionRow, bool) {
+	if !v.memory() {
+		t, ok := v.ctx.Targets[id]
+		return t, ok
+	}
+	t, ok := v.l.txs[id]
+	return t, ok
+}
+
+func (v view) openingDate(accountID string) string {
+	if !v.memory() {
+		return v.ctx.OpeningDates[accountID]
+	}
+	if t, ok := v.l.txs[OpeningTxID(accountID)]; ok && t.live() {
+		return t.Date
+	}
+	return ""
+}
+
+func (v view) earliestLive(accountID string) string {
+	if !v.memory() {
+		return v.ctx.EarliestLiveDates[accountID]
+	}
+	earliest := ""
+	for _, t := range v.l.txs {
+		if t.live() && t.Kind != KindOpeningBalance && slices.Contains(t.accounts(), accountID) && (earliest == "" || t.Date < earliest) {
+			earliest = t.Date
+		}
+	}
+	return earliest
+}
+
+func (v view) balance(k BalanceKey, at position) (int64, error) {
+	if !v.memory() {
+		b, ok := v.ctx.BalancesBefore[k]
+		if !ok {
+			return 0, fmt.Errorf("寫入上下文缺少帳上餘額：帳戶 %s、日期 %s、排除 %q", k.AccountID, k.Date, k.ExcludeTxID)
+		}
+		return b, nil
+	}
+	var b int64
+	for _, t := range v.l.txs {
+		if t.live() && t.ID != k.ExcludeTxID && positionOf(t).before(at) {
+			b += t.DeltaOn(k.AccountID)
+		}
+	}
+	return b, nil
+}
+
+func (v view) laterCashCounts(accountID, from string) []TransactionRow {
+	var out []TransactionRow
+	if !v.memory() {
+		for _, t := range v.ctx.LaterCashCounts[accountID] {
+			if t.Date >= from {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	for _, t := range v.l.txs {
+		if t.live() && t.Kind == KindCashCount && t.AccountID == accountID && t.Date >= from {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (a *assembly) pendingDelta(accountID, self string, at position) int64 {
+	var s int64
+	for _, r := range a.rows {
+		if r.now.ID == self {
+			continue
+		}
+		if r.now.live() && positionOf(r.now).before(at) {
+			s += r.now.DeltaOn(accountID)
+		}
+		if r.old != nil && r.old.live() && positionOf(*r.old).before(at) {
+			s -= r.old.DeltaOn(accountID)
+		}
+	}
+	return s
+}
+
+func (a *assembly) recountCashCounts() error {
+	affected := map[string]string{}
+	touch := func(r TransactionRow) {
+		for _, id := range r.accounts() {
+			if d, ok := affected[id]; !ok || r.Date < d {
+				affected[id] = r.Date
+			}
+		}
+	}
+	for _, r := range a.rows {
+		touch(r.now)
+		if r.old != nil {
+			touch(*r.old)
+		}
+	}
+	for _, j := range a.jobs {
+		touch(TransactionRow{AccountID: j.entry.PaymentAccountID, Date: j.entry.Date})
+		if j.old != nil {
+			touch(*j.old)
+		}
+	}
+	jobs := slices.Clone(a.jobs)
+	for _, id := range sortedKeys(affected) {
+		for _, t := range a.v.laterCashCounts(id, affected[id]) {
+			if a.targets[t.ID] || slices.ContainsFunc(jobs, func(j countJob) bool { return j.id == t.ID }) {
+				continue
+			}
+			old := t
+			jobs = append(jobs, countJob{id: t.ID, old: &old})
+		}
+	}
+	slices.SortStableFunc(jobs, func(x, y countJob) int { return x.at().compare(y.at()) })
+	for _, j := range jobs {
+		at := j.at()
+		base, err := a.v.balance(j.key(), at)
+		if err != nil {
+			return err
+		}
+		book := base + a.pendingDelta(j.account(), j.id, at)
+		if j.entry == nil {
+			a.recount(*j.old, book)
+			continue
+		}
+		if err := a.countEntry(j, book); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *assembly) countEntry(j countJob, book int64) error {
+	u := a.usable()
+	u.book = book
+	if j.old != nil {
+		u.kept = map[string]bool{j.old.AccountID: true}
+		old, err := a.decode(*j.old)
+		if err != nil {
+			return err
+		}
+		u.rate = a.keptRate(*j.old, old, *j.entry)
+	} else if day, ok := marketDayOf(*j.entry, a.accounts()); ok {
+		u.rate = a.need.optional(a.rates, day)
+	}
+	b, err := build(*j.entry, u)
+	if err != nil {
+		return err
+	}
+	row := b.row
+	row.ID, row.CreatedAt, row.UpdatedAt = j.id, j.created, a.stamp
+	if j.insert {
+		row.UpdatedAt = j.created
+	}
+	if j.old != nil {
+		row.RecurringID, row.ScheduledDate = j.old.RecurringID, j.old.ScheduledDate
+	}
+	if err := a.checkOpening(row); err != nil {
+		return err
+	}
+	a.rows = append(a.rows, changed{old: j.old, now: row, insert: j.insert, tags: true})
+	return nil
+}
+
+func (a *assembly) recount(old TransactionRow, book int64) {
+	if book-*old.ActualAmount == old.OrigAmount {
+		return
+	}
+	rate := old.MarketRate
+	if rate == nil && foreign(old.OrigCurrency) {
+		rate = a.need.required(a.rates, RateDay{Currency: old.OrigCurrency, Date: old.Date})
+	}
+	row := countRow(old, book, rate)
+	row.UpdatedAt = a.stamp
+	a.rows = append(a.rows, changed{old: &old, now: row})
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}

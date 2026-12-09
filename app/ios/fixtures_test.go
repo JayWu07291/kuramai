@@ -105,9 +105,9 @@ func noButtons(t *testing.T, tt *appTester, names ...string) {
 func entrySettings() rules.Settings {
 	return rules.Settings{
 		PaymentAccounts: []rules.PaymentAccount{
-			{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true, SortOrder: 1},
-			{ID: "esun", Name: "玉山", Currency: "TWD", SortOrder: 2},
-			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true, SortOrder: 3},
+			{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1},
+			{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 2},
+			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash, SortOrder: 3},
 		},
 		Categories: []rules.Category{
 			{ID: "food", Kind: rules.KindExpense, Name: "飲食"},

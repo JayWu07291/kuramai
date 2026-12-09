@@ -1,10 +1,6 @@
 package rules
 
-import (
-	"regexp"
-	"slices"
-	"strings"
-)
+import "slices"
 
 var Currencies = []string{"TWD", "JPY", "USD", "EUR", "KRW", "CNY", "HKD", "GBP", "THB", "SGD"}
 
@@ -19,9 +15,7 @@ var Icons = []string{
 	"wallet", "landmark", "ellipsis",
 }
 
-var Colors = []string{"#c2703d", "#b5577a", "#7a5ea8", "#3f6fa3", "#2f8aa3", "#3e8c84", "#2f6f4e", "#5f8a3a", "#b3412e", "#8a8174"}
-
-var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+const SwatchCount = 10
 
 func checkIcon(icon string) error {
 	if icon != "" && !slices.Contains(Icons, icon) {
@@ -30,9 +24,9 @@ func checkIcon(icon string) error {
 	return nil
 }
 
-func colorOf(color string) (string, error) {
-	if color != "" && !hexColor.MatchString(color) {
-		return "", inputError(CodeInvalidColor, "顏色必須是 #rrggbb 格式")
+func checkSwatch(swatch int) error {
+	if swatch < 1 || swatch > SwatchCount {
+		return inputError(CodeInvalidSwatch, "色票號碼必須是 1 到 10")
 	}
-	return strings.ToLower(color), nil
+	return nil
 }

@@ -12,42 +12,35 @@ import (
 )
 
 type SummaryCell struct {
-	PaymentAccountID *string `json:"payment_account_id"`
-	SubcategoryID    *string `json:"subcategory_id"`
-	Amount           int64   `json:"amount"`
-	OrigAmount       *int64  `json:"orig_amount"`
+	SubcategoryID string
+	Amount        int64
 }
 
 type Month struct {
-	Transactions []rules.StoredTransaction
+	Transactions []rules.TransactionRow
 	Summary      []SummaryCell
 	Settings     rules.Settings
 }
 
 type AccountBalance struct {
-	PaymentAccountID string `json:"payment_account_id"`
-	Amount           int64  `json:"amount"`
-	OrigAmount       *int64 `json:"orig_amount"`
+	PaymentAccountID string
+	Amount           int64
 }
 
 type Opening struct {
-	Date       string
-	Amount     int64
-	OrigAmount int64
-	Version    int
+	Date   string
+	Amount int64
 }
 
 type AccountsData struct {
-	LedgerVersion   int
 	PaymentAccounts []rules.PaymentAccount
 	Balances        []AccountBalance
 	Openings        map[string]Opening
 }
 
 type CashCountTrial struct {
-	TxID        string
-	SeenVersion int
-	Count       rules.CashCount
+	TxID  string
+	Count rules.CashCount
 }
 
 type CashCountResult struct {
@@ -92,34 +85,17 @@ func writeFile(path string, data []byte) error {
 	return nil
 }
 
-func validateChange(s rules.Settings, c rules.Change, seen ...rules.StoredTransaction) error {
-	l, err := rules.Replay(0, s, seen)
-	if err != nil {
+func validateChange(s rules.Settings, c rules.Change, seen ...rules.TransactionRow) error {
+	l := rules.NewLedger(0, s).WithTransactions(seen...)
+	in := rules.AssembleInput{Changes: []rules.Change{c}, Now: time.Unix(0, 0)}
+	_, err := l.Assemble(in)
+	var missing *rules.MissingError
+	if !errors.As(err, &missing) {
 		return err
 	}
-	var rates rules.Rates
-	for range 5 {
-		_, err = l.Assemble(rules.AssembleInput{Changes: []rules.Change{c}, Now: time.Unix(0, 0), Rates: rates})
-		var missing *rules.MissingError
-		if !errors.As(err, &missing) {
-			return err
-		}
-		for _, item := range missing.Items {
-			switch item.Kind {
-			case rules.MissingCurrency:
-				l, err = l.WithCurrency(0, item.ID, nil)
-			case rules.MissingAccount:
-				l, err = l.WithAccount(0, item.ID, nil)
-			case rules.MissingMarketRate:
-				rates.Unavailable = append(rates.Unavailable, rules.RateDay{Currency: item.ID, Date: item.Date})
-				err = nil
-			default:
-				return err
-			}
-			if err != nil {
-				return err
-			}
-		}
+	for _, item := range missing.Items {
+		in.Rates.Unavailable = append(in.Rates.Unavailable, rules.RateDay{Currency: item.ID, Date: item.Date})
 	}
+	_, err = l.Assemble(in)
 	return err
 }

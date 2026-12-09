@@ -31,15 +31,15 @@ func TestExpenseEntryRuleAllowsTheseCombinations(t *testing.T) {
 	}{
 		{"台幣現金用現金付台幣", twdCash, rules.MethodCash, "TWD", rules.EntryAllowed{Mode: rules.ModeHome, Lock: twdCashLock, Currency: "TWD"}},
 		{"台幣銀行刷卡付台幣", twdBank, rules.MethodCard, "TWD", rules.EntryAllowed{Mode: rules.ModeHome, Currency: "TWD"}},
-		{"台幣銀行轉帳付台幣", twdBank, rules.MethodTransfer, "TWD", rules.EntryAllowed{Mode: rules.ModeHome, Currency: "TWD"}},
+		{"台幣銀行轉帳付台幣", twdBank, rules.MethodRemit, "TWD", rules.EntryAllowed{Mode: rules.ModeHome, Currency: "TWD"}},
 		{"台幣銀行電子支付付台幣", twdBank, rules.MethodEPay, "TWD", rules.EntryAllowed{Mode: rules.ModeHome, Currency: "TWD"}},
 		{"台幣銀行刷卡付日圓是估算", twdBank, rules.MethodCard, "JPY", rules.EntryAllowed{Mode: rules.ModeEstimate, Currency: "JPY"}},
-		{"台幣銀行轉帳付美元是估算", twdBank, rules.MethodTransfer, "USD", rules.EntryAllowed{Mode: rules.ModeEstimate, Currency: "USD"}},
+		{"台幣銀行轉帳付美元是估算", twdBank, rules.MethodRemit, "USD", rules.EntryAllowed{Mode: rules.ModeEstimate, Currency: "USD"}},
 		{"台幣銀行電子支付付日圓照實記，第二個框是實際台幣金額", twdBank, rules.MethodEPay, "JPY", rules.EntryAllowed{Mode: rules.ModePaid, Currency: "JPY", Second: paidHome}},
-		{"日圓現金付日圓依換匯成本", jpyCash, rules.MethodCash, "JPY", rules.EntryAllowed{Mode: rules.ModeFxCost, Lock: jpyCashLock, Currency: "JPY"}},
-		{"日圓活存刷卡依換匯成本", jpyBank, rules.MethodCard, "JPY", rules.EntryAllowed{Mode: rules.ModeFxCost, Lock: jpyBankLock, Currency: "JPY"}},
-		{"日圓活存轉帳依換匯成本", jpyBank, rules.MethodTransfer, "JPY", rules.EntryAllowed{Mode: rules.ModeFxCost, Lock: jpyBankLock, Currency: "JPY"}},
-		{"日圓活存電子支付依換匯成本，不用輸入台幣", jpyBank, rules.MethodEPay, "JPY", rules.EntryAllowed{Mode: rules.ModeFxCost, Lock: jpyBankLock, Currency: "JPY"}},
+		{"日圓現金付日圓依自有市場匯率", jpyCash, rules.MethodCash, "JPY", rules.EntryAllowed{Mode: rules.ModeForeignAccount, Lock: jpyCashLock, Currency: "JPY"}},
+		{"日圓活存刷卡依自有市場匯率", jpyBank, rules.MethodCard, "JPY", rules.EntryAllowed{Mode: rules.ModeForeignAccount, Lock: jpyBankLock, Currency: "JPY"}},
+		{"日圓活存匯款依自有市場匯率", jpyBank, rules.MethodRemit, "JPY", rules.EntryAllowed{Mode: rules.ModeForeignAccount, Lock: jpyBankLock, Currency: "JPY"}},
+		{"日圓活存電子支付依自有市場匯率，不用輸入台幣", jpyBank, rules.MethodEPay, "JPY", rules.EntryAllowed{Mode: rules.ModeForeignAccount, Lock: jpyBankLock, Currency: "JPY"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -64,8 +64,8 @@ func TestIncomeEntryRuleAllowsTheseCombinations(t *testing.T) {
 		{"存進台幣現金", twdCash, "TWD", rules.EntryAllowed{Mode: rules.ModeHome, Lock: incomeLock(twdCashLock, "存入帳戶是現金，只能記台幣"), Currency: "TWD"}},
 		{"存進台幣銀行", twdBank, "TWD", rules.EntryAllowed{Mode: rules.ModeHome, Currency: "TWD"}},
 		{"外幣存進台幣銀行是估算", twdBank, "JPY", rules.EntryAllowed{Mode: rules.ModeEstimate, Currency: "JPY"}},
-		{"存進日圓現金依換匯成本", jpyCash, "JPY", rules.EntryAllowed{Mode: rules.ModeFxCost, Lock: incomeLock(jpyCashLock, "存入帳戶是現金（JPY），幣別固定為 JPY"), Currency: "JPY"}},
-		{"存進日圓活存依換匯成本", jpyBank, "JPY", rules.EntryAllowed{Mode: rules.ModeFxCost, Lock: incomeLock(jpyBankLock, "存入帳戶是玉山日圓活存，幣別固定為 JPY"), Currency: "JPY"}},
+		{"存進日圓現金依自有市場匯率", jpyCash, "JPY", rules.EntryAllowed{Mode: rules.ModeForeignAccount, Lock: incomeLock(jpyCashLock, "存入帳戶是現金（JPY），幣別固定為 JPY"), Currency: "JPY"}},
+		{"存進日圓活存依自有市場匯率", jpyBank, "JPY", rules.EntryAllowed{Mode: rules.ModeForeignAccount, Lock: incomeLock(jpyBankLock, "存入帳戶是玉山日圓活存，幣別固定為 JPY"), Currency: "JPY"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -105,19 +105,19 @@ func TestCategorizedEntryRuleRejectsTheseCombinations(t *testing.T) {
 		message  string
 	}{
 		{"台幣現金刷卡", rules.KindExpense, twdCash, rules.MethodCard, "TWD", rules.CodeInvalidPaymentMethod, "現金帳戶只能用現金付款，不能用刷卡"},
-		{"台幣現金轉帳", rules.KindExpense, twdCash, rules.MethodTransfer, "TWD", rules.CodeInvalidPaymentMethod, "現金帳戶只能用現金付款，不能用轉帳"},
+		{"台幣現金轉帳", rules.KindExpense, twdCash, rules.MethodRemit, "TWD", rules.CodeInvalidPaymentMethod, "現金帳戶只能用現金付款，不能用匯款"},
 		{"外幣現金刷卡", rules.KindExpense, jpyCash, rules.MethodCard, "JPY", rules.CodeInvalidPaymentMethod, "現金帳戶只能用現金付款，不能用刷卡"},
 		{"外幣現金電子支付", rules.KindExpense, jpyCash, rules.MethodEPay, "JPY", rules.CodeInvalidPaymentMethod, "現金帳戶只能用現金付款，不能用電子支付"},
-		{"台幣銀行現金付款", rules.KindExpense, twdBank, rules.MethodCash, "TWD", rules.CodeInvalidPaymentMethod, "銀行帳戶只能刷卡、轉帳或電子支付，不能用現金"},
-		{"外幣銀行現金付款", rules.KindExpense, jpyBank, rules.MethodCash, "JPY", rules.CodeInvalidPaymentMethod, "銀行帳戶只能刷卡、轉帳或電子支付，不能用現金"},
+		{"台幣銀行現金付款", rules.KindExpense, twdBank, rules.MethodCash, "TWD", rules.CodeInvalidPaymentMethod, "銀行帳戶只能刷卡、匯款或電子支付，不能用現金"},
+		{"外幣銀行現金付款", rules.KindExpense, jpyBank, rules.MethodCash, "JPY", rules.CodeInvalidPaymentMethod, "銀行帳戶只能刷卡、匯款或電子支付，不能用現金"},
 		{"台幣現金付外幣", rules.KindExpense, twdCash, rules.MethodCash, "JPY", rules.CodeForeignCurrencyNotAllowed, "付款帳戶是現金，只能記台幣"},
 		{"台幣現金收外幣", rules.KindIncome, twdCash, "", "USD", rules.CodeForeignCurrencyNotAllowed, "存入帳戶是現金，只能記台幣"},
 		{"日圓帳戶付台幣", rules.KindExpense, jpyCash, rules.MethodCash, "TWD", rules.CodeCurrencyLocked, "付款帳戶是現金（JPY），幣別固定為 JPY"},
 		{"日圓帳戶付美元", rules.KindExpense, jpyBank, rules.MethodCard, "USD", rules.CodeCurrencyLocked, "付款帳戶是玉山日圓活存，幣別固定為 JPY"},
 		{"日圓帳戶收台幣", rules.KindIncome, jpyBank, "", "TWD", rules.CodeCurrencyLocked, "存入帳戶是玉山日圓活存，幣別固定為 JPY"},
 		{"付款方式和幣別都不對時，先說付款方式", rules.KindExpense, jpyCash, rules.MethodCard, "TWD", rules.CodeInvalidPaymentMethod, ""},
-		{"收入帶了付款方式", rules.KindIncome, twdBank, rules.MethodTransfer, "TWD", rules.CodeInvalidPaymentMethod, "收入沒有付款方式"},
-		{"ATM 不是付款方式", rules.KindExpense, twdBank, "atm", "TWD", rules.CodeInvalidPaymentMethod, "付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）、電子支付（epay）"},
+		{"收入帶了付款方式", rules.KindIncome, twdBank, rules.MethodRemit, "TWD", rules.CodeInvalidPaymentMethod, "收入沒有付款方式"},
+		{"ATM 不是付款方式", rules.KindExpense, twdBank, "atm", "TWD", rules.CodeInvalidPaymentMethod, "付款方式只有現金（cash）、刷卡（card）、匯款（remit）、電子支付（epay）、感應（tap）"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -1,7 +1,6 @@
 package screen_test
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -12,60 +11,49 @@ import (
 func homeSettings() rules.Settings {
 	return rules.Settings{
 		PaymentAccounts: []rules.PaymentAccount{
-			{ID: "cash", Name: "現金", Currency: "TWD", IsCash: true},
-			{ID: "esun", Name: "玉山", Currency: "TWD"},
-			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", IsCash: true},
+			{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash},
+			{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD"},
+			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash},
 		},
 		Subcategories: []rules.Subcategory{
 			{ID: "lunch", Kind: rules.KindExpense, Name: "午餐"},
 			{ID: "salary", Kind: rules.KindIncome, Name: "薪資"},
-			{ID: rules.UnrecordedCashID, Kind: rules.KindExpense, Name: "未記錄的現金支出"},
+			{ID: rules.UnrecordedExpenseID, Kind: rules.KindExpense, Name: "未記錄的現金支出"},
 			{ID: rules.FxGainLossID, Kind: rules.KindExpense, Name: "匯兌損益"},
 		},
 		Merchants: []rules.Merchant{{ID: "dintaifung", Name: "鼎泰豐"}},
 	}
 }
 
-func transactions(t *testing.T, jsons ...string) []rules.StoredTransaction {
+func transactions(t *testing.T, rows ...rules.TransactionRow) []rules.TransactionRow {
 	t.Helper()
-	var out []rules.StoredTransaction
-	for _, j := range jsons {
-		var tx rules.StoredTransaction
-		if err := json.Unmarshal([]byte(j), &tx); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, tx)
-	}
-	return out
+	return rows
 }
 
-const (
-	lunchTx = `{"id":"lunch","kind":"expense","date":"2026-11-11","item":"小籠包","merchant_id":"dintaifung",
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":180000},{"payment_account_id":"cash","amount":-180000}]}`
-	salaryTx = `{"id":"salary","kind":"income","date":"2026-11-05","item":"十一月薪資",
-		"input":{"kind":"income"},"postings":[{"payment_account_id":"esun","amount":48000000},{"subcategory_id":"salary","amount":-48000000}]}`
-	estimateTx = `{"id":"estimate","kind":"expense","date":"2026-11-11","item":"拉麵",
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":384000,"is_estimate":true},{"payment_account_id":"esun","amount":-384000,"is_estimate":true}]}`
-	zeroCountTx = `{"id":"count","kind":"cash_count","date":"2026-11-11","item":"現金盤點",
-		"input":{"kind":"cash_count","paymentAccountId":"cash","actualAmount":900000},"postings":[]}`
-	exchangeTx = `{"id":"exchange","kind":"transfer","date":"2026-11-11","item":"換日圓",
-		"input":{"kind":"transfer","fromAccountId":"esun","toAccountId":"cash-jpy","amount":14500000,"toAmount":50000000},
-		"postings":[{"payment_account_id":"esun","amount":-14500000},{"payment_account_id":"cash-jpy","amount":14500000,"orig_currency":"JPY","orig_amount":50000000}]}`
-	exchangeBackTx = `{"id":"back","kind":"transfer","date":"2026-11-11","item":"換回台幣",
-		"input":{"kind":"transfer","fromAccountId":"cash-jpy","toAccountId":"esun","amount":10000000,"toAmount":2800000},
-		"postings":[{"payment_account_id":"esun","amount":2800000},{"payment_account_id":"cash-jpy","amount":-2900000},{"subcategory_id":"fx-gain-loss","amount":100000}]}`
-	openingTx = `{"id":"opening-balance-cash","kind":"opening_balance","date":"2026-11-01","item":"期初餘額",
-		"input":{"kind":"opening_balance","paymentAccountId":"cash","amount":1000000},"postings":[{"payment_account_id":"cash","amount":1000000}]}`
-	shortfallCountTx = `{"id":"count-short","kind":"cash_count","date":"2026-11-11","item":"現金盤點",
-		"input":{"kind":"cash_count","paymentAccountId":"cash","actualAmount":900000},
-		"postings":[{"subcategory_id":"unrecorded-cash","amount":100000},{"payment_account_id":"cash","amount":-100000}]}`
-	pendingTx = `{"id":"pending","kind":"expense","date":"2026-11-11","item":"拉麵","pending_fill":true,
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":0,"orig_currency":"JPY","orig_amount":1800000,"is_estimate":true},
-		{"payment_account_id":"esun","amount":0,"is_estimate":true}]}`
+var (
+	lunchTx = rules.TransactionRow{ID: "lunch", Kind: rules.KindExpense, Date: "2026-11-11", Item: "小籠包", MerchantID: ptr("dintaifung"),
+		SubcategoryID: ptr("lunch"), AccountID: "cash", PaymentMethod: ptr(rules.MethodCash), OrigCurrency: "TWD", OrigAmount: 180_000, AccountDelta: -180_000, SubcatAmount: 180_000}
+	salaryTx = rules.TransactionRow{ID: "salary", Kind: rules.KindIncome, Date: "2026-11-05", Item: "十一月薪資",
+		SubcategoryID: ptr("salary"), AccountID: "esun", OrigCurrency: "TWD", OrigAmount: 48_000_000, AccountDelta: 48_000_000, SubcatAmount: 48_000_000}
+	estimateTx = rules.TransactionRow{ID: "estimate", Kind: rules.KindExpense, Date: "2026-11-11", Item: "拉麵", SubcategoryID: ptr("lunch"), AccountID: "esun",
+		PaymentMethod: ptr(rules.MethodCard), OrigCurrency: "JPY", OrigAmount: 1_800_000, AccountDelta: -384_000, SubcatAmount: 384_000, IsEstimate: true, MarketRate: ptr(rules.Rate(0.2133))}
+	zeroCountTx = rules.TransactionRow{ID: "count", Kind: rules.KindCashCount, Date: "2026-11-11", Item: "盤點", AccountID: "cash", OrigCurrency: "TWD", ActualAmount: ptr(int64(900_000))}
+	exchangeTx  = rules.TransactionRow{ID: "exchange", Kind: rules.KindTransfer, Date: "2026-11-11", Item: "換日圓", SubcategoryID: ptr(rules.FxGainLossID),
+		AccountID: "esun", ToAccountID: ptr("cash-jpy"), OrigCurrency: "TWD", OrigAmount: 14_500_000, ToOrigCurrency: ptr("JPY"), ToOrigAmount: ptr(int64(50_000_000)),
+		AccountDelta: -14_500_000, ToAccountDelta: ptr(int64(50_000_000)), MarketRate: ptr(rules.Rate(0.29))}
+	exchangeBackTx = rules.TransactionRow{ID: "back", Kind: rules.KindTransfer, Date: "2026-11-11", Item: "換回台幣", SubcategoryID: ptr(rules.FxGainLossID),
+		AccountID: "cash-jpy", ToAccountID: ptr("esun"), OrigCurrency: "JPY", OrigAmount: 10_000_000, ToOrigCurrency: ptr("TWD"), ToOrigAmount: ptr(int64(2_800_000)),
+		AccountDelta: -10_000_000, ToAccountDelta: ptr(int64(2_800_000)), SubcatAmount: 100_000, MarketRate: ptr(rules.Rate(0.29))}
+	openingTx = rules.TransactionRow{ID: "opening-balance-cash", Kind: rules.KindOpeningBalance, Date: "2026-11-01", Item: "期初餘額", AccountID: "cash",
+		OrigCurrency: "TWD", OrigAmount: 1_000_000, AccountDelta: 1_000_000}
+	shortfallCountTx = rules.TransactionRow{ID: "count-short", Kind: rules.KindCashCount, Date: "2026-11-11", Item: "盤點", SubcategoryID: ptr(rules.UnrecordedExpenseID),
+		AccountID: "cash", OrigCurrency: "TWD", OrigAmount: 100_000, AccountDelta: -100_000, SubcatAmount: 100_000, ActualAmount: ptr(int64(900_000))}
+	pendingTx = rules.TransactionRow{ID: "pending", Kind: rules.KindExpense, Date: "2026-11-11", Item: "拉麵", SubcategoryID: ptr("lunch"), AccountID: "esun",
+		PaymentMethod: ptr(rules.MethodCard), OrigCurrency: "JPY", OrigAmount: 1_800_000, IsEstimate: true, PendingFill: true}
 )
 
 func cell(subcategory string, amount int64) screen.SummaryCell {
-	return screen.SummaryCell{SubcategoryID: &subcategory, Amount: amount}
+	return screen.SummaryCell{SubcategoryID: subcategory, Amount: amount}
 }
 
 func homeApp(t *testing.T, m screen.Month) *screen.App {
@@ -87,7 +75,7 @@ func wantMoney(t *testing.T, what string, got screen.Money, want string) {
 }
 
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
-	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
+	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", 48_000_000)}})
 	if got := screen.MonthLabel(a.Month); got != "2026 年 11 月" {
 		t.Errorf("月份 %q", got)
 	}
@@ -116,8 +104,8 @@ func TestARowShowsMerchantAndItemOrOnlyItem(t *testing.T) {
 
 func TestACashCountWithNoDifferenceShowsDifferenceZero(t *testing.T) {
 	a := homeApp(t, screen.Month{Transactions: transactions(t, zeroCountTx)})
-	wantMoney(t, "現金盤點", row(t, a, "現金盤點").Amount, "差額 0")
-	if r := row(t, a, "現金盤點"); r.Icon != "" || r.Transfer {
+	wantMoney(t, "盤點", row(t, a, "盤點").Amount, "差額 0")
+	if r := row(t, a, "盤點"); r.Icon != "" || r.Transfer {
 		t.Errorf("差額 0 的現金盤點有圖示 %+v", r)
 	}
 }
@@ -147,12 +135,12 @@ func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
 	if hasRow(a, "期初餘額") {
 		t.Errorf("列表有期初餘額：%+v", allRows(a))
 	}
-	wantMoney(t, "現金盤點", row(t, a, "現金盤點").Amount, "$-100")
+	wantMoney(t, "盤點", row(t, a, "盤點").Amount, "$-100")
 }
 
 func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	dir := t.TempDir()
-	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", -48_000_000)}})
+	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", 48_000_000)}})
 	a.ToggleBalance(saveTo(dir))
 	if !a.Preferences.HideBalance {
 		t.Error("隱藏後還顯示結餘")
@@ -210,8 +198,8 @@ func TestAMonthWithAnUnknownSubcategoryIsNotShownAsWrongTotals(t *testing.T) {
 	}
 }
 
-const refundTx = `{"id":"refund","kind":"expense","date":"2026-11-11","item":"小籠包退款",
-	"input":{"kind":"expense","amount":-50000},"postings":[{"subcategory_id":"lunch","amount":-50000},{"payment_account_id":"cash","amount":50000}]}`
+var refundTx = rules.TransactionRow{ID: "refund", Kind: rules.KindExpense, Date: "2026-11-11", Item: "小籠包退款", SubcategoryID: ptr("lunch"), AccountID: "cash",
+	PaymentMethod: ptr(rules.MethodCash), OrigCurrency: "TWD", OrigAmount: -50_000, AccountDelta: 50_000, SubcatAmount: -50_000}
 
 func TestTheDayTotalIncludesARefund(t *testing.T) {
 	a := homeApp(t, screen.Month{Transactions: transactions(t, lunchTx, refundTx)})
@@ -228,23 +216,21 @@ func wantRow(t *testing.T, a *screen.App, title, amount, home string) {
 	}
 }
 
-const (
-	foreignExpenseTx = `{"id":"ramen","kind":"expense","date":"2026-11-11","item":"拉麵",
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":10000000,"orig_currency":"JPY","orig_amount":49000000},
-		{"payment_account_id":"cash-jpy","amount":-10000000,"orig_currency":"JPY","orig_amount":-49000000}]}`
-	foreignEstimateTx = `{"id":"sushi","kind":"expense","date":"2026-11-11","item":"壽司",
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":10000000,"orig_currency":"JPY","orig_amount":49000000,"is_estimate":true},
-		{"payment_account_id":"esun","amount":-10000000,"is_estimate":true}]}`
-	decimalTx = `{"id":"coffee","kind":"expense","date":"2026-11-11","item":"咖啡",
-		"input":{"kind":"expense"},"postings":[{"subcategory_id":"lunch","amount":95250,"orig_currency":"USD","orig_amount":3250,"is_estimate":true},
-		{"payment_account_id":"esun","amount":-95250,"is_estimate":true}]}`
-	zeroRefundTx = `{"id":"refund-all","kind":"expense","date":"2026-11-11","item":"全額退款",
-		"input":{"kind":"expense","amount":-180000},"postings":[{"subcategory_id":"lunch","amount":-180000},{"payment_account_id":"cash","amount":180000}]}`
+var (
+	foreignExpenseTx = rules.TransactionRow{ID: "ramen", Kind: rules.KindExpense, Date: "2026-11-11", Item: "拉麵", SubcategoryID: ptr("lunch"), AccountID: "cash-jpy",
+		PaymentMethod: ptr(rules.MethodCash), OrigCurrency: "JPY", OrigAmount: 49_000_000, AccountDelta: -49_000_000, SubcatAmount: 10_000_000, MarketRate: ptr(rules.Rate(0.204))}
+	foreignEstimateTx = rules.TransactionRow{ID: "sushi", Kind: rules.KindExpense, Date: "2026-11-11", Item: "壽司", SubcategoryID: ptr("lunch"), AccountID: "esun",
+		PaymentMethod: ptr(rules.MethodCard), OrigCurrency: "JPY", OrigAmount: 49_000_000, AccountDelta: -10_000_000, SubcatAmount: 10_000_000, IsEstimate: true, MarketRate: ptr(rules.Rate(0.204))}
+	decimalTx = rules.TransactionRow{ID: "coffee", Kind: rules.KindExpense, Date: "2026-11-11", Item: "咖啡", SubcategoryID: ptr("lunch"), AccountID: "esun",
+		PaymentMethod: ptr(rules.MethodCard), OrigCurrency: "USD", OrigAmount: 3_250, AccountDelta: -95_250, SubcatAmount: 95_250, IsEstimate: true, MarketRate: ptr(rules.Rate(29.3))}
+	zeroRefundTx = rules.TransactionRow{ID: "refund-all", Kind: rules.KindExpense, Date: "2026-11-11", Item: "全額退款", SubcategoryID: ptr("lunch"), AccountID: "cash",
+		PaymentMethod: ptr(rules.MethodCash), OrigCurrency: "TWD", OrigAmount: -180_000, AccountDelta: 180_000, SubcatAmount: -180_000}
 )
 
 func TestEachHomeRowShowsTheInputAmountTimesItsMultiplier(t *testing.T) {
 	cases := map[string]struct {
-		tx, title, amount, home string
+		tx                  rules.TransactionRow
+		title, amount, home string
 	}{
 		"支出":   {tx: lunchTx, title: "鼎泰豐・小籠包", amount: "$-180"},
 		"收入":   {tx: salaryTx, title: "十一月薪資", amount: "$48,000"},
@@ -265,13 +251,13 @@ func TestEachHomeRowShowsTheInputAmountTimesItsMultiplier(t *testing.T) {
 
 func TestTheDayTotalIsColouredBySign(t *testing.T) {
 	cases := map[string]struct {
-		txs  []string
+		txs  []rules.TransactionRow
 		text string
 		tone screen.Tone
 	}{
-		"負數": {txs: []string{lunchTx}, text: "$-180", tone: screen.ToneExpense},
-		"正數": {txs: []string{refundTx}, text: "$50", tone: screen.ToneIncome},
-		"0":  {txs: []string{lunchTx, zeroRefundTx}, text: "$0", tone: screen.ToneNone},
+		"負數": {txs: []rules.TransactionRow{lunchTx}, text: "$-180", tone: screen.ToneExpense},
+		"正數": {txs: []rules.TransactionRow{refundTx}, text: "$50", tone: screen.ToneIncome},
+		"0":  {txs: []rules.TransactionRow{lunchTx, zeroRefundTx}, text: "$0", tone: screen.ToneNone},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -285,14 +271,14 @@ func TestTheDayTotalIsColouredBySign(t *testing.T) {
 
 func TestARowShowsItsSubcategoryIconAndColour(t *testing.T) {
 	m := screen.Month{Settings: homeSettings(), Transactions: transactions(t, lunchTx, exchangeBackTx)}
-	m.Settings.Subcategories[0].Icon, m.Settings.Subcategories[0].Color = "soup", "#e11d48"
-	m.Settings.Subcategories[3].Icon, m.Settings.Subcategories[3].Color = "repeat", "#64748b"
+	m.Settings.Subcategories[0].Icon, m.Settings.Subcategories[0].Swatch = "soup", 3
+	m.Settings.Subcategories[3].Icon, m.Settings.Subcategories[3].Swatch = "repeat", 10
 	a := newApp(screen.Preferences{})
 	a.HomeRead("2026-11", m, nil)
-	if r := row(t, a, "鼎泰豐・小籠包"); r.Icon != "soup" || r.Color != "#e11d48" || r.Transfer {
+	if r := row(t, a, "鼎泰豐・小籠包"); r.Icon != "soup" || r.Swatch != 3 || r.Transfer {
 		t.Errorf("午餐 %+v", r)
 	}
-	if r := row(t, a, "匯兌損益"); r.Icon != "repeat" || r.Color != "#64748b" {
+	if r := row(t, a, "匯兌損益"); r.Icon != "repeat" || r.Swatch != 10 {
 		t.Errorf("匯兌損益 %+v", r)
 	}
 	if r := row(t, a, "換回台幣"); !r.Transfer {
@@ -300,17 +286,15 @@ func TestARowShowsItsSubcategoryIconAndColour(t *testing.T) {
 	}
 }
 
-const movedJPYTx = `{"id":"moved","kind":"transfer","date":"2026-11-11","item":"存日圓",
-	"input":{"kind":"transfer","fromAccountId":"cash-jpy","toAccountId":"bank-jpy","amount":20000000,"toAmount":0},
-	"postings":[{"payment_account_id":"bank-jpy","amount":5800000,"orig_currency":"JPY","orig_amount":20000000},
-	{"payment_account_id":"cash-jpy","amount":-5800000,"orig_currency":"JPY","orig_amount":-20000000}]}`
+var movedJPYTx = rules.TransactionRow{ID: "moved", Kind: rules.KindTransfer, Date: "2026-11-11", Item: "存日圓", AccountID: "cash-jpy", ToAccountID: ptr("bank-jpy"),
+	OrigCurrency: "JPY", OrigAmount: 20_000_000, AccountDelta: -20_000_000, ToAccountDelta: ptr(int64(20_000_000))}
 
 func TestATransferBetweenForeignAccountsShowsTheAmountMoved(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	m := screen.Month{Settings: homeSettings(), Transactions: transactions(t, movedJPYTx)}
-	m.Settings.PaymentAccounts = append(m.Settings.PaymentAccounts, rules.PaymentAccount{ID: "bank-jpy", Name: "銀行（JPY）", Currency: "JPY"})
+	m.Settings.PaymentAccounts = append(m.Settings.PaymentAccounts, rules.PaymentAccount{ID: "bank-jpy", Name: "銀行（JPY）", Kind: rules.AccountBank, Currency: "JPY"})
 	a.HomeRead("2026-11", m, nil)
-	wantRow(t, a, "存日圓", "¥20,000", "TWD 5,800")
+	wantRow(t, a, "存日圓", "¥20,000", "")
 }
 
 func TestTheMonthMovesAcrossYears(t *testing.T) {

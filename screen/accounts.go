@@ -13,7 +13,7 @@ import (
 type AccountRow struct {
 	ID, Name string
 	Icon     string
-	IsCash   bool
+	Kind     rules.AccountKind
 	Balance  string
 	Orig     string
 	Opening  string
@@ -34,21 +34,15 @@ func BuildAccounts(read AccountsData) Accounts {
 	})
 	var out Accounts
 	for _, a := range accounts {
-		row := AccountRow{ID: a.ID, Name: a.Name, Icon: cmp.Or(a.Icon, defaultIcon(a.IsCash)), IsCash: a.IsCash, Balance: Unknown}
+		row := AccountRow{ID: a.ID, Name: a.Name, Icon: cmp.Or(a.Icon, defaultIcon(a.Kind)), Kind: a.Kind, Balance: Unknown}
 		if a.Currency == rules.HomeCurrency {
 			row.Opening = openingText(a, read.Openings)
 		}
 		b, found := byID[a.ID]
 		if found {
-			if a.Currency == rules.HomeCurrency {
-				row.Balance = FormatAmount(b.Amount, rules.HomeCurrency)
-			} else {
-				var orig int64
-				if b.OrigAmount != nil {
-					orig = *b.OrigAmount
-				}
-				row.Balance = FormatAmount(orig, a.Currency)
-				row.Orig = FormatAmount(orig, a.Currency)
+			row.Balance = FormatAmount(b.Amount, a.Currency)
+			if a.Currency != rules.HomeCurrency {
+				row.Orig = row.Balance
 			}
 		}
 		if a.Archived {
@@ -70,10 +64,8 @@ func openingText(a rules.PaymentAccount, openings map[string]Opening) string {
 	switch {
 	case !ok:
 		return noOpening
-	case a.Currency == rules.HomeCurrency:
-		return "期初 " + FormatAmount(o.Amount, rules.HomeCurrency) + "・" + o.Date
 	}
-	return "期初 " + FormatAmount(o.OrigAmount, a.Currency) + "・" + o.Date
+	return "期初 " + FormatAmount(o.Amount, a.Currency) + "・" + o.Date
 }
 
 func FormatAmount(amount int64, currency string) string {

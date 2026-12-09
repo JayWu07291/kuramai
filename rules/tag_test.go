@@ -72,38 +72,13 @@ func TestATagIsKeptOnceWhenGivenTwice(t *testing.T) {
 	}
 }
 
-func tagAudit(commit rules.Commit, field string) *rules.AuditRow {
-	for _, row := range commit.Rows.AuditLog {
-		if row.Field == field {
-			return &row
-		}
-	}
-	return nil
-}
-
-func TestTheAuditLogRecordsATransactionsTags(t *testing.T) {
-	for name, e := range taggedEntries() {
-		t.Run(name, func(t *testing.T) {
-			commit, err := taggedLedger(t).Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: "tx", Entry: e, CreatedAt: now}}, Now: now, Actor: "iphone"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			row := tagAudit(commit, "tagIds")
-			if row == nil || row.NewValue == nil || *row.NewValue != `["trip","non-essential"]` {
-				t.Errorf("稽核紀錄是 %+v", row)
-			}
-		})
-	}
-}
-
-func TestTheAuditLogOfATransactionWithoutTagsHasNoTags(t *testing.T) {
-	commit, err := taggedLedger(t).Assemble(rules.AssembleInput{
-		Changes: []rules.Change{rules.NewTransaction{TxID: "tx", Entry: expense("2026-11-11", "lunch", "esun", 180), CreatedAt: now}}, Now: now, Actor: "iphone",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if row := tagAudit(commit, "tagIds"); row != nil {
-		t.Errorf("稽核紀錄是 %+v", row)
+func TestTheCommitWritesTheFullTagListOfAnEditedTransaction(t *testing.T) {
+	e := expense("2026-11-11", "lunch", "esun", 180)
+	e.TagIDs = []string{"trip"}
+	_, l := send(t, taggedLedger(t), newTx("tx", e))
+	e.TagIDs = nil
+	c, _ := send(t, l, rules.EditTransaction{TxID: "tx", Entry: e})
+	if got, ok := c.Rows.TxTags["tx"]; !ok || len(got) != 0 {
+		t.Errorf("tx_tags 是 %v（有 %v），要清成空的", got, ok)
 	}
 }

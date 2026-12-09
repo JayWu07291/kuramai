@@ -29,4 +29,4 @@
 - **接受的代價**：
   - CLI 必須以 zip 隨附 `Sqlitecore.dll` 發布（ADR-0021）。
   - 本機 SQLite 不做資料庫層加密；iPhone 仰賴 iOS 資料保護，PC 實體防護交由作業系統磁碟加密。
-  - 插件不得使用 `VACUUM INTO` 與 `ATTACH`；快照必須分頁 `Query` 匯出，或在寫入鎖內執行 `PRAGMA wal_checkpoint(TRUNCATE)` 後複製檔案（ADR-0039）。
+  - 插件不得使用 `VACUUM INTO` 與 `ATTACH`；快照必須分頁 `Query` 匯出，或在獨佔讀寫鎖（`RWMutex.Lock()`）內執行 `PRAGMA wal_checkpoint(TRUNCATE)` 並斷言 `busy == 0 && log == checkpointed` 後複製檔案（ADR-0039）。

@@ -17,7 +17,6 @@ const (
 	CodeInvalidPaymentAccount     ErrorCode = "INVALID_PAYMENT_ACCOUNT"
 	CodeInvalidSubcategory        ErrorCode = "INVALID_SUBCATEGORY"
 	CodeInvalidAmount             ErrorCode = "INVALID_AMOUNT"
-	CodeNegativeForeignAmount     ErrorCode = "NEGATIVE_FOREIGN_AMOUNT"
 	CodeInvalidDate               ErrorCode = "INVALID_DATE"
 	CodeKindChanged               ErrorCode = "KIND_CHANGED"
 	CodeArchiveInstead            ErrorCode = "ARCHIVE_INSTEAD"
@@ -28,15 +27,19 @@ const (
 	CodeDuplicateName             ErrorCode = "DUPLICATE_NAME"
 	CodeInvalidName               ErrorCode = "INVALID_NAME"
 	CodeUnsupportedCurrency       ErrorCode = "UNSUPPORTED_CURRENCY"
-	CodeCashChanged               ErrorCode = "CASH_CHANGED"
+	CodeInvalidAccountKind        ErrorCode = "INVALID_ACCOUNT_KIND"
+	CodeAccountKindChanged        ErrorCode = "ACCOUNT_KIND_CHANGED"
+	CodeInvalidSettlementAccount  ErrorCode = "INVALID_SETTLEMENT_ACCOUNT"
+	CodeSettlementChanged         ErrorCode = "SETTLEMENT_CHANGED"
 	CodeInvalidIcon               ErrorCode = "INVALID_ICON"
-	CodeInvalidColor              ErrorCode = "INVALID_COLOR"
+	CodeInvalidSwatch             ErrorCode = "INVALID_SWATCH"
 	CodeInvalidMerchant           ErrorCode = "INVALID_MERCHANT"
 	CodeInvalidHomeAmount         ErrorCode = "INVALID_HOME_AMOUNT"
 	CodeInvalidToAmount           ErrorCode = "INVALID_TO_AMOUNT"
-	CodeNotCashAccount            ErrorCode = "NOT_CASH_ACCOUNT"
+	CodeNotCountable              ErrorCode = "NOT_COUNTABLE"
 	CodeArchivedAccount           ErrorCode = "ARCHIVED_ACCOUNT"
 	CodeBeforeOpeningDate         ErrorCode = "BEFORE_OPENING_DATE"
+	CodeOpeningAfterTransaction   ErrorCode = "OPENING_AFTER_TRANSACTION"
 	CodeNotDeletable              ErrorCode = "NOT_DELETABLE"
 	CodeInvalidTag                ErrorCode = "INVALID_TAG"
 	CodeMarketRateUnavailable     ErrorCode = "MARKET_RATE_UNAVAILABLE"
@@ -64,13 +67,13 @@ func inputError(code ErrorCode, message string) *InputError {
 type EntryMode string
 
 const (
-	ModeHome     EntryMode = "home"
-	ModeEstimate EntryMode = "estimate"
-	ModePaid     EntryMode = "paid"
-	ModeFxCost   EntryMode = "fxCost"
-	ModeTransfer EntryMode = "transfer"
-	ModeMoved    EntryMode = "moved"
-	ModeExchange EntryMode = "exchange"
+	ModeHome           EntryMode = "home"
+	ModeEstimate       EntryMode = "estimate"
+	ModePaid           EntryMode = "paid"
+	ModeForeignAccount EntryMode = "foreignAccount"
+	ModeTransfer       EntryMode = "transfer"
+	ModeMoved          EntryMode = "moved"
+	ModeExchange       EntryMode = "exchange"
 )
 
 type CurrencyLock struct {
@@ -106,22 +109,25 @@ func CurrencyLockOf(kind Kind, account PaymentAccount) *CurrencyLock {
 	if account.Currency != HomeCurrency {
 		return &CurrencyLock{Currency: account.Currency, Reason: fmt.Sprintf("%s是%s，幣別固定為 %s", role, account.Name, account.Currency), Fixed: true}
 	}
-	if account.IsCash {
+	if account.Kind == AccountCash || account.Kind == AccountICCard {
 		return &CurrencyLock{Currency: HomeCurrency, Reason: fmt.Sprintf("%s是%s，只能記台幣", role, account.Name)}
 	}
 	return nil
 }
 
 func CategorizedRule(kind Kind, account PaymentAccount, method PaymentMethod, currency string) (EntryAllowed, error) {
+	if account.Kind == AccountInvestment {
+		return EntryAllowed{}, inputError(CodeInvalidPaymentAccount, MethodRule(AccountInvestment))
+	}
 	if method != "" {
 		if !method.valid() {
-			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, "付款方式只有現金（cash）、刷卡（card）、轉帳（transfer）、電子支付（epay）")
+			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, "付款方式只有現金（cash）、刷卡（card）、匯款（remit）、電子支付（epay）、感應（tap）")
 		}
 		if kind == KindIncome {
 			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, "收入沒有付款方式")
 		}
-		if !slices.Contains(AllowedMethods(account.IsCash), method) {
-			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, fmt.Sprintf("%s，不能用%s", MethodRule(account.IsCash), method.Label()))
+		if !slices.Contains(AllowedMethods(account.Kind), method) {
+			return EntryAllowed{}, inputError(CodeInvalidPaymentMethod, fmt.Sprintf("%s，不能用%s", MethodRule(account.Kind), method.Label()))
 		}
 	}
 	lock := CurrencyLockOf(kind, account)
@@ -134,7 +140,7 @@ func CategorizedRule(kind Kind, account PaymentAccount, method PaymentMethod, cu
 	}
 	switch {
 	case lock != nil && lock.Fixed:
-		return allowed(ModeFxCost, lock, currency, ""), nil
+		return allowed(ModeForeignAccount, lock, currency, ""), nil
 	case currency == HomeCurrency:
 		return allowed(ModeHome, lock, currency, ""), nil
 	case kind == KindExpense && method == MethodEPay:
@@ -147,6 +153,9 @@ func CategorizedRule(kind Kind, account PaymentAccount, method PaymentMethod, cu
 func TransferRule(from, to PaymentAccount) (EntryAllowed, error) {
 	if from.ID == to.ID {
 		return EntryAllowed{}, sameAccount()
+	}
+	if from.Kind == AccountInvestment || to.Kind == AccountInvestment {
+		return EntryAllowed{}, inputError(CodeInvalidPaymentAccount, "投資帳戶的買進和賣出不能用一般轉帳記")
 	}
 	if from.Currency == to.Currency {
 		mode := ModeMoved

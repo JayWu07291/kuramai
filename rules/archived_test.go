@@ -51,7 +51,7 @@ func TestEditedTransactionMayKeepItsArchivedSubcategoryAndPaymentAccount(t *test
 	archivedBank, archivedDinner := s.PaymentAccounts[1], s.Subcategories[1]
 	_, l = send(t, l, rules.SavePaymentAccount{Account: archivedBank}, rules.SaveSubcategory{Subcategory: archivedDinner})
 	dinner.Amount = 350
-	send(t, l, rules.EditTransaction{TxID: "dinner", Entry: dinner, SeenVersion: 1})
+	send(t, l, rules.EditTransaction{TxID: "dinner", Entry: dinner})
 }
 
 func TestEditedTransactionCannotMoveToAnotherArchivedSubcategoryOrPaymentAccount(t *testing.T) {
@@ -69,7 +69,7 @@ func TestEditedTransactionCannotMoveToAnotherArchivedSubcategoryOrPaymentAccount
 		"封存的付款帳戶": {expenseOn("lunch", "esun", rules.MethodCard), rules.CodeInvalidPaymentAccount},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assertInputError(t, assemble(l, rules.EditTransaction{TxID: "lunch", Entry: c.entry, SeenVersion: 1}), c.code, "")
+			assertInputError(t, assemble(l, rules.EditTransaction{TxID: "lunch", Entry: c.entry}), c.code, "")
 		})
 	}
 }

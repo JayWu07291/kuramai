@@ -8,7 +8,7 @@ import (
 )
 
 type original struct {
-	tx            rules.StoredTransaction
+	tx            rules.TransactionRow
 	accountIDs    []string
 	subcategoryID string
 	unfilledItem  string
@@ -21,17 +21,17 @@ type recordedAmount struct {
 	currency string
 }
 
-func editEntry(tx rules.StoredTransaction, s rules.Settings) (*Entry, error) {
-	content, err := rules.Decode(tx)
+func editEntry(tx rules.TransactionRow, s rules.Settings) (*Entry, error) {
+	content, err := rules.DecodeRow(tx, accountCurrency(s, tx.AccountID))
 	if err != nil {
 		return nil, err
 	}
 	return entryOf(tx, content, s)
 }
 
-func entryOf(tx rules.StoredTransaction, content rules.Entry, s rules.Settings) (*Entry, error) {
+func entryOf(tx rules.TransactionRow, content rules.Entry, s rules.Settings) (*Entry, error) {
 	o := &original{tx: tx}
-	e := &Entry{Kind: rules.Kind(tx.Kind), original: o, settings: s, paymentChosen: true}
+	e := &Entry{Kind: tx.Kind, original: o, settings: s, paymentChosen: true}
 	var amount int64
 	var currency string
 	switch c := content.(type) {
@@ -114,11 +114,11 @@ func (e *Entry) itemToSave() string {
 
 func (a *App) OpenTransaction(id string) {
 	m := a.homeBase
-	i := slices.IndexFunc(m.Transactions, func(t rules.StoredTransaction) bool { return t.ID == id })
+	i := slices.IndexFunc(m.Transactions, func(t rules.TransactionRow) bool { return t.ID == id })
 	if i < 0 {
 		return
 	}
-	if rules.Kind(m.Transactions[i].Kind) == rules.KindCashCount {
+	if m.Transactions[i].Kind == rules.KindCashCount {
 		a.openRecordedCount(m.Transactions[i], m.Settings)
 		return
 	}
@@ -135,11 +135,19 @@ func (a *App) EntryDelete() (Submission, bool) {
 		return Submission{}, false
 	}
 	tx := e.original.tx
-	sub, err := e.prepare(rules.DeleteTransaction{TxID: tx.ID, SeenVersion: tx.Version}, tx)
+	sub, err := e.prepare(rules.DeleteTransaction{TxID: tx.ID}, tx)
 	if err != nil {
 		e.Error = errorText(err)
 		return Submission{}, false
 	}
 	a.CloseEntry()
 	return sub, true
+}
+
+func accountCurrency(s rules.Settings, id string) string {
+	i := slices.IndexFunc(s.PaymentAccounts, func(a rules.PaymentAccount) bool { return a.ID == id })
+	if i < 0 {
+		return ""
+	}
+	return s.PaymentAccounts[i].Currency
 }

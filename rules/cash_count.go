@@ -1,107 +1,55 @@
 package rules
 
-import (
-	"fmt"
-	"time"
-)
+const UnrecordedExpenseID = "unrecorded-expense"
 
-const UnrecordedCashID = "unrecorded-cash"
-
-const cashCountItem = "現金盤點"
+const cashCountItem = "盤點"
 
 type CashCount struct {
-	Date             string `json:"date"`
-	PaymentAccountID string `json:"paymentAccountId"`
-	ActualAmount     int64  `json:"actualAmount"`
+	Date             string
+	PaymentAccountID string
+	ActualAmount     int64
 }
 
 func (CashCount) kind() Kind { return KindCashCount }
 
 func buildCashCount(e CashCount, u usable) (built, error) {
-	if _, err := time.Parse(time.DateOnly, e.Date); err != nil {
-		return built{}, inputError(CodeInvalidDate, "盤點日必須是 YYYY-MM-DD 格式的日期")
+	if err := checkDate(e.Date, "盤點日"); err != nil {
+		return built{}, err
 	}
 	account, ok := find(u.PaymentAccounts, func(a PaymentAccount) bool { return a.ID == e.PaymentAccountID })
 	if !ok {
-		return built{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個現金帳戶")
+		return built{}, inputError(CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
 	}
-	if !account.IsCash {
-		return built{}, inputError(CodeNotCashAccount, "只有現金帳戶能做現金盤點")
+	if account.Kind == AccountInvestment {
+		return built{}, inputError(CodeNotCountable, "投資帳戶不能盤點")
 	}
-	if account.Currency != HomeCurrency && e.ActualAmount < 0 {
-		return built{}, negativeForeign("外幣現金盤點的實際金額")
+	if account.Archived && !u.replay && !u.kept[account.ID] {
+		return built{}, inputError(CodeArchivedAccount, "封存的帳戶不能盤點，請先取消封存")
 	}
-	if u.state == nil {
-		if account.Archived {
-			return built{}, inputError(CodeArchivedAccount, "封存的帳戶不能做現金盤點，請先取消封存")
-		}
-		if opening, ok := u.openings(account.ID); ok && e.Date < opening {
-			return built{}, inputError(CodeBeforeOpeningDate, fmt.Sprintf("盤點日不能早於開帳日 %s", opening))
-		}
-	}
-	if _, ok := find(u.Subcategories, func(s Subcategory) bool { return s.ID == UnrecordedCashID }); !ok {
-		return built{}, fmt.Errorf("找不到系統子類別「未記錄的現金支出」（%s）", UnrecordedCashID)
+	if err := u.systemSubcategory(UnrecordedExpenseID, "未記錄的支出"); err != nil {
+		return built{}, err
 	}
 	actual := e.ActualAmount
-	difference := u.book(account.ID) - actual
-	b := built{
-		kind:     KindCashCount,
-		date:     e.Date,
-		item:     cashCountItem,
-		actual:   &actual,
-		snapshot: cashCountSnapshot(e, difference),
-		input:    encodeInput(e),
-	}
-	if difference == 0 {
-		return b, nil
-	}
-	unrecorded := UnrecordedCashID
-	b.postings = []PostingRow{
-		{SubcategoryID: &unrecorded, Amount: difference},
-		{PaymentAccountID: &e.PaymentAccountID, Amount: -difference},
-	}
-	if account.Currency != HomeCurrency {
-		counted := u.counted(account.ID, e.Date)
-		postings := atFxCost(account.Currency, b.postings)
-		if difference > 0 {
-			b.postings = u.spend(account.Currency, difference, counted, postings, pair(1))
-		} else {
-			b.postings = u.receive(account.Currency, -difference, counted, postings, pair(1))
-		}
-	}
-	return b, nil
+	return built{row: countRow(TransactionRow{
+		Kind: KindCashCount, Date: e.Date, Item: cashCountItem, AccountID: account.ID,
+		OrigCurrency: account.Currency, ActualAmount: &actual,
+	}, u.book, u.rate)}, nil
 }
 
-const reasonCountRecomputed = "盤點差額重算"
-
-func countDifference(t StoredTransaction) int64 {
-	for _, p := range t.Postings {
-		if p.SubcategoryID != nil {
-			return p.side()
-		}
+func countRow(row TransactionRow, book int64, rate *Rate) TransactionRow {
+	d := book - *row.ActualAmount
+	row.OrigAmount, row.AccountDelta, row.SubcategoryID = d, -d, nil
+	if d != 0 {
+		unrecorded := UnrecordedExpenseID
+		row.SubcategoryID = &unrecorded
 	}
-	return 0
-}
-
-func recountAudit(before, after StoredTransaction, a audit) []AuditRow {
-	old, now := countDifference(before), countDifference(after)
-	if old == now {
-		return nil
+	if !foreign(row.OrigCurrency) {
+		row.SubcatAmount = d
+		return row
 	}
-	actual := *before.ActualAmount
-	a.reason = reasonCountRecomputed
-	return auditChanges(before.ID,
-		snapshot{"amount": old, "bookBalance": actual + old},
-		snapshot{"amount": now, "bookBalance": actual + now}, a)
-}
-
-func cashCountSnapshot(e CashCount, difference int64) snapshot {
-	return snapshot{
-		"kind":             KindCashCount,
-		"date":             e.Date,
-		"paymentAccountId": e.PaymentAccountID,
-		"actualAmount":     e.ActualAmount,
-		"bookBalance":      e.ActualAmount + difference,
-		"amount":           difference,
+	row.MarketRate, row.SubcatAmount, row.PendingFill = rate, 0, rate == nil
+	if rate != nil {
+		row.SubcatAmount = MulRate(d, *rate)
 	}
+	return row
 }
