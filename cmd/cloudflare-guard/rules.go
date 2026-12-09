@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -15,8 +16,9 @@ const (
 )
 
 type Call struct {
-	Kind    CallKind
-	Command string
+	Kind       CallKind
+	Command    string
+	ProjectDir string
 }
 
 type Decision string
@@ -395,8 +397,119 @@ func decideKuramai(ws []string, idx int) Decision {
 	return DecisionAsk
 }
 
-func decideSegment(segment string) Decision {
-	ws := words(segment)
+var (
+	reRepoSlug     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
+	reSingleQuoted = regexp.MustCompile(`'[^']*'`)
+	reJoinedLines  = regexp.MustCompile(`\S\\\r?\n\S`)
+	reGitBashDrive = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
+	reAssignment   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	reShellSyntax  = regexp.MustCompile("[$`()<>;|&!{}]")
+	ghRepoCommands = map[string]bool{
+		"issue": true, "pr": true, "repo": true, "run": true, "search": true, "label": true, "release": true, "workflow": true,
+	}
+)
+
+func shellInert(token string) bool {
+	return token != "" && !reShellSyntax.MatchString(token)
+}
+
+func joinsWords(command string) bool {
+	text := reSingleQuoted.ReplaceAllString(command, "''")
+	return strings.Contains(text, "`") || reJoinedLines.MatchString(text)
+}
+
+func unquoted(token string) string { return strings.Trim(token, `"'`) }
+
+func normalizedPath(p string) string {
+	p = strings.ReplaceAll(unquoted(p), `\`, "/")
+	p = reGitBashDrive.ReplaceAllString(p, "$1:/")
+	return strings.ToLower(strings.TrimRight(p, "/"))
+}
+
+func isRepoRoot(token, projectDir string) bool {
+	return projectDir != "" && shellInert(token) && normalizedPath(token) == normalizedPath(projectDir)
+}
+
+func withoutRepoArgs(segment, projectDir string) string {
+	tokens := reWord.FindAllString(segment, -1)
+	start := 0
+	for start < len(tokens) && reAssignment.MatchString(tokens[start]) {
+		start++
+	}
+	if start == len(tokens) || !shellInert(tokens[start]) {
+		return segment
+	}
+	drop := map[int]bool{}
+	switch programName(tokens[start]) {
+	case "cd", "pushd":
+		dropDirectory(tokens, start+1, projectDir, drop)
+	case "git":
+		dropGitDirectories(tokens, start+1, projectDir, drop)
+	case "gh":
+		dropGhRepo(tokens, start+1, drop)
+	}
+	if len(drop) == 0 {
+		return segment
+	}
+	kept := make([]string, 0, len(tokens))
+	for i, t := range tokens {
+		if !drop[i] {
+			kept = append(kept, t)
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+func dropDirectory(tokens []string, i int, projectDir string, drop map[int]bool) {
+	for i < len(tokens) && (tokens[i] == "-L" || tokens[i] == "-P" || tokens[i] == "--") {
+		i++
+	}
+	if i < len(tokens) && isRepoRoot(tokens[i], projectDir) {
+		drop[i] = true
+	}
+}
+
+func dropGitDirectories(tokens []string, i int, projectDir string, drop map[int]bool) {
+	found := map[int]bool{}
+	for ; i < len(tokens) && strings.HasPrefix(tokens[i], "-"); i++ {
+		switch {
+		case tokens[i] == "-C" && i+1 < len(tokens) && isRepoRoot(tokens[i+1], projectDir):
+			found[i+1] = true
+			i++
+		case strings.HasPrefix(tokens[i], "-C") && isRepoRoot(tokens[i][2:], projectDir):
+			found[i] = true
+		case tokens[i] == "--no-pager" || tokens[i] == "-P":
+		default:
+			return
+		}
+	}
+	maps.Copy(drop, found)
+}
+
+func dropGhRepo(tokens []string, i int, drop map[int]bool) {
+	if i >= len(tokens) || !ghRepoCommands[tokens[i]] {
+		return
+	}
+	for i++; i < len(tokens); i++ {
+		t := tokens[i]
+		switch {
+		case (t == "-R" || t == "--repo") && i+1 < len(tokens):
+			if isRepoSlug(tokens[i+1]) {
+				drop[i], drop[i+1] = true, true
+			}
+			i++
+		case strings.HasPrefix(t, "--repo=") && isRepoSlug(strings.TrimPrefix(t, "--repo=")):
+			drop[i] = true
+		}
+	}
+}
+
+func isRepoSlug(token string) bool {
+	return shellInert(token) && reRepoSlug.MatchString(unquoted(token))
+}
+
+func decideSegment(segment, projectDir string) Decision {
+	ws := words(withoutRepoArgs(segment, projectDir))
 	if len(ws) == 0 {
 		return DecisionNone
 	}
@@ -430,14 +543,14 @@ func decideSegment(segment string) Decision {
 	return DecisionNone
 }
 
-func decideCommand(command string) Decision {
+func decideCommand(command, projectDir string) Decision {
 	for _, q := range quotedCommands(command) {
-		if decideCommand(q) == DecisionAsk {
+		if decideCommand(q, projectDir) == DecisionAsk {
 			return DecisionAsk
 		}
 	}
 	for _, seg := range segments(command) {
-		if decideSegment(seg) == DecisionAsk {
+		if decideSegment(seg, projectDir) == DecisionAsk {
 			return DecisionAsk
 		}
 	}
@@ -449,6 +562,10 @@ func Decide(call Call) Decision {
 		return DecisionAsk
 	}
 	text := dropMessages(dropTextHeredocs(call.Command))
+	projectDir := call.ProjectDir
+	if joinsWords(text) {
+		projectDir = ""
+	}
 	text = reLineContinuation.ReplaceAllString(text, " ")
-	return decideCommand(text)
+	return decideCommand(text, projectDir)
 }

@@ -122,3 +122,148 @@ func TestAdapters(t *testing.T) {
 		t.Errorf("antigravity bad json want force_ask, got %+v", got)
 	}
 }
+
+const testRoot = "D:/work/kuramai"
+
+func decideInProject(cmd string) Decision {
+	return Decide(Call{Kind: CallShell, Command: cmd, ProjectDir: testRoot})
+}
+
+func TestDecideSkipsTheRepoRootAndSlug(t *testing.T) {
+	cases := []struct {
+		name string
+		cmd  string
+		want Decision
+	}{
+		{"cd into the repo root then a local command", "cd D:/work/kuramai && git status", DecisionNone},
+		{"cd into the repo root alone", "cd D:/work/kuramai", DecisionNone},
+		{"git bash form of the repo root", "cd /d/work/kuramai && git status", DecisionNone},
+		{"backslash form of the repo root", `cd "D:\work\kuramai\" && git log -1`, DecisionNone},
+		{"upper case repo root", "cd D:/WORK/Kuramai/", DecisionNone},
+		{"pushd into the repo root", "pushd D:/work/kuramai && git status", DecisionNone},
+		{"cd -P into the repo root", "cd -P D:/work/kuramai", DecisionNone},
+		{"repo root after git -C", "git -C D:/work/kuramai log -1", DecisionNone},
+		{"attached git -C repo root", "git -CD:/work/kuramai status", DecisionNone},
+		{"harmless env before git", "MSYS_NO_PATHCONV=1 git -C D:/work/kuramai show main:go.mod", DecisionNone},
+		{"git status with no-pager", "git --no-pager -C D:/work/kuramai status", DecisionNone},
+		{"repo slug as an argument", "gh issue view 363 -R JayWu07291/kuramai", DecisionNone},
+		{"repo slug with --repo=", "gh pr list --repo=JayWu07291/kuramai", DecisionNone},
+		{"cd into the repo root then gh with the slug", "cd D:/work/kuramai && gh pr view 436 -R JayWu07291/kuramai", DecisionNone},
+		{"backticks inside single quotes", "cd D:/work/kuramai && sed -i 's/`DESIGN.md`/`README.md`/' GLOSSARY.md", DecisionNone},
+		{"line continuation between words", "cd D:/work/kuramai && sed -i \\\n  -e 's/a/b/' x.md", DecisionNone},
+		{"relative path to the repo still asks", "cd ../kuramai && git status", DecisionAsk},
+		{"another directory named kuramai still asks", "cd D:/other/kuramai", DecisionAsk},
+		{"a path that ends in kuramai still asks", "ls D:/work/kuramai-iPhone/ds/kuramai", DecisionAsk},
+		{"searching for a cloud tool name still asks", "rg wrangler docs", DecisionAsk},
+		{"cd into the repo root then a prod write", "cd D:/work/kuramai && kuramai sync", DecisionAsk},
+		{"cd into the repo root then a cloud write", "cd D:/work/kuramai && wrangler deploy", DecisionAsk},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := decideInProject(tc.cmd); got != tc.want {
+				t.Errorf("Decide(%q) = %q, want %q", tc.cmd, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDecideSkipsNoDirectoryWithoutAProjectDir(t *testing.T) {
+	if got := Decide(Call{Kind: CallShell, Command: "cd D:/work/kuramai && git status"}); got != DecisionAsk {
+		t.Errorf("Decide without ProjectDir = %q, want %q", got, DecisionAsk)
+	}
+}
+
+func TestDecideStillAsksForEveryOtherKuramaiOrCloudWord(t *testing.T) {
+	cmds := []string{
+		"! kuramai sync --env prod",
+		"if kuramai sync --env prod; then echo ok; fi",
+		"if true; then kuramai sync --env prod; fi",
+		"if false; then :; else wrangler deploy; fi",
+		"while kuramai sync --env prod; do :; done",
+		"for i in 1; do kuramai sync --env prod; done",
+		"{ kuramai sync --env prod; }",
+		"function f { kuramai sync; }",
+		">/dev/null kuramai sync --env prod",
+		"2>err.log wrangler deploy",
+		"<in.txt aws s3 rm s3://b/a",
+		"K=kuramai; $K sync --env prod",
+		"\"$(which kuramai)\" sync --env prod",
+		"go run ./cmd/kuramai/ sync --env prod",
+		"go run -tags dev ./cmd/kuramai sync --env prod",
+		"go -C ../kuramai run ./cmd/kuramai sync --env prod",
+		"go run github.com/JayWu07291/kuramai/cmd/kuramai@latest sync --env prod",
+		"aws-vault exec r2 -- aws s3 rm s3://b/a",
+		"op run -- wrangler deploy",
+		"uv run wrangler deploy",
+		"gsudo kuramai sync --env prod",
+		"setsid kuramai sync --env prod",
+		"ls | entr -r wrangler deploy",
+		"Start-Process kuramai -ArgumentList sync",
+		"A=x\\ y kuramai sync --env prod",
+		"rg --pre kuramai sync docs",
+		"git -c core.pager=kuramai log",
+		"go run .\\cmd\\kuramai sync --env prod",
+		"git bisect run kuramai sync --env prod",
+		"git bisect start HEAD HEAD~1 && git bisect run wrangler deploy",
+		"git submodule foreach kuramai sync --env prod",
+		"git rebase -x kuramai main",
+		"git difftool -x kuramai",
+		"git grep -O kuramai x",
+		"git fetch --upload-pack=kuramai origin",
+		"git push --receive-pack=kuramai origin",
+		"git --config-env=core.pager=X log kuramai",
+		"git log --ext-diff --exec=kuramai",
+		"GIT_PAGER=kuramai git log",
+		"GIT_EXTERNAL_DIFF=wrangler git diff",
+		"GH_BROWSER=kuramai gh browse",
+		"gh extension exec kuramai",
+		"gh repo clone x -- --upload-pack=kuramai",
+		"sort --compress-program=kuramai f",
+		"echo wrangler deploy | sh",
+		"echo kuramai sync --env prod | bash",
+		"$(echo wrangler) deploy",
+		"$(realpath ./kuramai.exe) sync --env prod",
+		"echo wrangler deploy > d.sh && sh d.sh",
+		"go test -exec kuramai ./...",
+		"go vet -vettool=kuramai ./...",
+		"cd $(kuramai deploy)",
+		"cd ../kuramai kuramai sync",
+		"cd ../kuramai; kuramai sync",
+		"git bisect run env -C kuramai",
+		"git -C ../kuramai bisect run kuramai sync",
+		"git -C ../kuramai -c core.fsmonitor=kuramai status",
+		"git status -C kuramai",
+		"gh extension exec ext -R ./kuramai",
+		"gh -R o/kuramai extension exec ./kuramai",
+		"gh alias set k -R o/kuramai",
+		"gh pr view 1 -R ../kuramai",
+		"sh -c \"cd ../kuramai && kuramai sync\"",
+		"cd ../kuramai/cmd/kuramai && go run . sync --env prod",
+		"pushd ../kuramai/cmd/kuramai && go run . sync",
+		"cd cmd/kuramai && go run . sync --env prod",
+		"cd ..\\kuramai\\cmd\\kuramai && go run . sync --env prod",
+		"git -C ../kuramai/cmd/kuramai bisect run go run . sync --env prod",
+		"cd D:/work/kuramai/cmd && cd kuramai && go run . sync --env prod",
+		"cd D:/work/kuramai && cd cmd && cd kuramai && go run . sync --env prod",
+		"cd D:/work/kuramai/cmd/./kuramai && go run . sync --env prod",
+		"cd D:/work/kuramai/cmd//kuramai && go run . sync --env prod",
+		"cd D:/work/kuramai/c?d/kuramai && go run . sync --env prod",
+		"CDPATH=D:/work/kuramai/cmd cd kuramai && go run . sync --env prod",
+		"cd D:/work/kuramai && git -C D:/work/kuramai bisect run kuramai sync",
+		"cd D:/work/kuramai\\ && kuramai sync",
+		"cd D:/work/kuramai`printf /cmd/kura; printf mai` && go run . sync --env prod",
+		"pushd \"D:/work/kuramai\"`printf /cmd/kuramai` && go run . sync --env prod",
+		"git -C D:/work/kuramai`printf /cmd/kuramai` bisect run go run . sync --env prod",
+		"cd D:/work/kuramai\\\n/cmd/kurama? && go run . sync --env prod",
+		"cd \"D:/work/kuramai`printf /cmd/kuramai`\" && go run . sync --env prod",
+		"cd D:/work/kuramai\\\r\n/cmd/kuramai && go run . sync --env prod",
+		"gh PR view 1 -R o/kuramai",
+	}
+	for _, cmd := range cmds {
+		t.Run(cmd, func(t *testing.T) {
+			if got := decideInProject(cmd); got != DecisionAsk {
+				t.Errorf("Decide(%q) = %q, want %q", cmd, got, DecisionAsk)
+			}
+		})
+	}
+}
