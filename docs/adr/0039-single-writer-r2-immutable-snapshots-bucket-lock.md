@@ -11,14 +11,14 @@
 ## Consequences
 
 - **快照格式與原子 CAS**：
-  - 快照在寫入互斥鎖內執行 `PRAGMA wal_checkpoint(TRUNCATE)` 後讀取 `.db` 檔，再經 `gzip` 與 `AES-256-GCM` 加密。
+  - 快照在獨佔讀寫鎖（`RWMutex.Lock()`）內執行 `PRAGMA wal_checkpoint(TRUNCATE)` 並斷言 `busy == 0 && log == checkpointed` 後讀取 `.db` 檔（複製後即釋放鎖），再經 `gzip` 與 `AES-256-GCM` 加密。
   - 純本機檔案不得上傳。
   - 上傳至不可變序號鍵 `snapshots/<補零序號>.enc`，用 `PutObject` 搭 `If-None-Match: *` 保證原子 CAS。
   - 拉取以 `ListObjectsV2`（含分頁）取得最大序號。
   - 還原前先在暫存檔驗證 GCM 標籤、`PRAGMA integrity_check` 與 `PRAGMA user_version`（版本過高時拒絕覆寫並提示更新），再原子替換本機 `.db`。
 - **30 天防破壞與清理**：
   - 正式私有 bucket 的 `snapshots/` 啟用 30 天 R2 Bucket Lock（無額外功能費），阻擋失竊裝置刪除或覆寫最近 30 天歷史。
-  - 不設 R2 Lifecycle；客戶端在上傳成功後刪除「已過 30 天鎖定期且超出最近 30 份」的舊快照，永遠保留最新快照。
+  - 不設 R2 Lifecycle；客戶端在上傳成功後以 best-effort 刪除「已過 30 天鎖定期（採 `> 31 天` 保守緩衝）且超出最近 30 份」的舊快照，永遠保留最新快照；清理 `DeleteObject` 收到 `403` 或任何錯誤不影響上傳結果，亦不觸發憑證失效狀態。
   - 私有同步 bucket 不得與 iOS 發布公開 R2 bucket 共用；使用者另以 CLI 手動匯出至 Cloudflare 以外備份（承接 ADR-0001）。
   - 測試環境使用獨立 bucket（不設 Bucket Lock，便於重設清空）與獨立 token。
 - **雙端同步時機**：

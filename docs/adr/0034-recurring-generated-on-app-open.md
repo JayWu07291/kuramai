@@ -1,6 +1,6 @@
 # 定期交易由 iPhone 打開時補上，不用 Cron，SQLite 加部分 UNIQUE 索引
 
-iPhone 打開或回到前景、有連線、完成 R2 拉取同步後，補上全部「排定日 ≤ 今天」、還沒產生的交易。今天是台灣時間（固定 UTC+8）的日期（ADR-0037）。離線時不產生。不用雲端 Cron 產生，維持單一 Go 規則與 Local-First 架構（#350、ADR-0037、ADR-0039）。
+iPhone 打開或回到前景、有連線、完成 R2 拉取同步後，補上全部「排定日 ≤ 今天」、還沒產生的交易。今天是台灣時間（固定 UTC+8）的日期（ADR-0037）。已配對裝置在離線時不產生；未配對單機裝置不經 R2 拉取，直接於本機補上到期交易。不用雲端 Cron 產生，維持單一 Go 規則與 Local-First 架構（#350、ADR-0037、ADR-0039）。
 
 防止重複的唯一鍵是「定期交易 + 排定日」。本機 SQLite 加上部分唯一索引 `UNIQUE(recurring_id, scheduled_date) WHERE recurring_id IS NOT NULL`（涵蓋軟刪除列，ADR-0038），同時由規則套件在產生前檢查，雙重防止重複產生。
 
