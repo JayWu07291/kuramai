@@ -16,14 +16,13 @@ func usedApp(t *testing.T) (*app, *appTester) {
 	a := offlineApp(t)
 	tt := tester(a)
 	click(t, tt, "記一筆")
-	a.state.MerchantTagUsesCached(rules.MerchantTagUses{
-		Merchants: rules.Uses{Counts: map[string]int{"seven": 3, "family": 1}},
-		Tags:      rules.Uses{Counts: map[string]int{"trip": 2, "work": 1}},
-	}, true)
 	s := entrySettings()
 	s.Merchants = append(slices.Clone(s.Merchants), rules.Merchant{ID: "seven", Name: "7-11"}, rules.Merchant{ID: "family", Name: "全家"})
 	s.Tags = append(slices.Clone(s.Tags), rules.Tag{ID: "work", Name: "出差"})
-	a.state.EntrySettingsRead(s, nil)
+	a.state.SetSettings(s, rules.Uses{}, rules.MerchantTagUses{
+		Merchants: rules.Uses{Counts: map[string]int{"seven": 3, "family": 1}},
+		Tags:      rules.Uses{Counts: map[string]int{"trip": 2, "work": 1}},
+	})
 	tt.Frame()
 	return a, tt
 }
@@ -223,7 +222,7 @@ func TestTheItemRowShowsOnlyTheChipsThatFitAndMoreShowsEveryItem(t *testing.T) {
 		date := today
 		uses = append(uses, rules.ItemUse{Item: fmt.Sprint("便當", i), Count: 20 - i, LastDate: &date})
 	}
-	a.state.EntryItemsRead("lunch", rules.ItemUsage{Items: uses}, nil)
+	a.state.SetItemUsage("lunch", rules.ItemUsage{Items: uses})
 	tt.Frame()
 	shown := 0
 	for _, info := range tt.AccessAll() {

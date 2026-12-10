@@ -292,13 +292,10 @@ func applied(s rules.Settings, c rules.Change) (rules.Settings, error) {
 }
 
 func (a *App) settingsChanged(c rules.Change, forEntry bool) {
-	s, _ := applied(a.settingsBase, c)
-	a.settingsRead(s)
-	if a.EntrySettings.Loaded {
-		a.EntrySettings.Content, _ = applied(a.EntrySettings.Content, c)
-		a.entryUse()
+	if a.settingsReady {
+		s, _ := applied(a.settingsBase, c)
+		a.SetSettings(s, a.subcategoryUses, a.merchantTagUses)
 	}
-	a.Categories.reopen()
 	if e := a.Entry; forEntry && e != nil {
 		switch c := c.(type) {
 		case rules.SaveSubcategory:

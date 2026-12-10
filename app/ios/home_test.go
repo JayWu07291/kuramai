@@ -24,13 +24,13 @@ func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 }
 
 func TestAForeignRowShowsTheHomeAmountUnderTheAmount(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "拉麵", Amount: shown("¥-49,000"), HomeNote: "TWD -10,000 估算"}))
-	wantTexts(t, tt, "拉麵", "¥-49,000", "TWD -10,000 估算")
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "拉麵", Amount: shown("¥-49,000"), HomeNote: "≈ NT$-10,000・估算"}))
+	wantTexts(t, tt, "拉麵", "¥-49,000", "≈ NT$-10,000・估算")
 }
 
 func TestATransferShowsBothAccounts(t *testing.T) {
-	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "換日圓", Detail: "玉山 → 現金（JPY）", Transfer: true, Amount: shown("¥50,000"), HomeNote: "TWD 14,500"}))
-	wantTexts(t, tt, "換日圓", "玉山 → 現金（JPY）", "¥50,000", "TWD 14,500")
+	_, tt := homeShows(t, oneRow(screen.HomeRow{Title: "換日圓", Detail: "玉山 → 現金（JPY）", Transfer: true, Amount: shown("¥50,000"), HomeNote: "≈ NT$14,500"}))
+	wantTexts(t, tt, "換日圓", "玉山 → 現金（JPY）", "¥50,000", "≈ NT$14,500")
 }
 
 func drawnLeftOf(t *testing.T, tt *appTester, title string) bool {
@@ -56,7 +56,7 @@ func TestEveryHomeRowHasAnIcon(t *testing.T) {
 	day := screen.HomeDay{Date: "2026-11-11", Label: "11/11 星期三", Rows: []screen.HomeRow{
 		{Key: "lunch", Title: "小籠包", Icon: "soup", Amount: shown("$-180")},
 		{Key: "plain", Title: "沒有圖示和顏色", Amount: shown("$-50")},
-		{Key: "exchange", Title: "換回台幣", Transfer: true, Amount: shown("¥10,000"), HomeNote: "TWD 2,800"},
+		{Key: "exchange", Title: "換回台幣", Transfer: true, Amount: shown("¥10,000"), HomeNote: "≈ NT$2,800"},
 		{Key: "fx", Title: "匯兌損益", Icon: "repeat", Amount: shown("$-100")},
 	}}
 	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{day}})
@@ -88,13 +88,6 @@ func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	wantTexts(t, tt, "$-180", "$48,000")
 	click(t, tt, "顯示結餘")
 	wantTexts(t, tt, "$47,820")
-}
-
-func TestAFailedReadKeepsTheCachedMonth(t *testing.T) {
-	a, tt := homeShows(t, oneRow(screen.HomeRow{Title: "午餐", Amount: shown("$-180")}))
-	a.state.Home.Error = "連不上伺服器"
-	tt.Frame()
-	wantTexts(t, tt, "午餐", "讀取失敗：連不上伺服器。現在顯示上次讀取的內容。")
 }
 
 func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {

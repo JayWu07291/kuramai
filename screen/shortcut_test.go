@@ -13,7 +13,7 @@ func openShortcut(t *testing.T, raw string) *screen.Entry {
 	if !a.OpenShortcut(raw, today) {
 		t.Fatalf("%s 沒有打開記一筆", raw)
 	}
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	return a.Entry
 }
 
@@ -49,7 +49,7 @@ func TestAShortcutAccountMatchesANameBeforeAnID(t *testing.T) {
 	a.OpenShortcut("kuramai://new?account=esun", today)
 	s := entrySettings()
 	s.PaymentAccounts[0].Name = "esun"
-	a.EntrySettingsRead(s, nil)
+	useSettings(a, s)
 	if got := a.Entry.AccountID; got != "cash" {
 		t.Errorf("帳戶 %s，要名稱是 esun 的 cash", got)
 	}
@@ -103,8 +103,8 @@ func TestAShortcutAccountMissingFromTheCacheIsFoundInTheRead(t *testing.T) {
 	a.OpenShortcut("kuramai://new?account=esun&method=epay", today)
 	cached := entrySettings()
 	cached.PaymentAccounts = cached.PaymentAccounts[:1]
-	a.EntrySettingsCached(cached, true)
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, cached)
+	useSettings(a, entrySettings())
 	if a.Entry.AccountID != "esun" || a.Entry.Method != rules.MethodEPay {
 		t.Errorf("帳戶 %s，付款方式 %s", a.Entry.AccountID, a.Entry.Method)
 	}
@@ -115,9 +115,9 @@ func TestAnAccountChosenBeforeTheReadIsKeptOverTheShortcut(t *testing.T) {
 	a.OpenShortcut("kuramai://new?account=esun", today)
 	cached := entrySettings()
 	cached.PaymentAccounts = cached.PaymentAccounts[:1]
-	a.EntrySettingsCached(cached, true)
+	useSettings(a, cached)
 	a.Entry.ChooseAccount("cash")
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	if got := a.Entry.AccountID; got != "cash" {
 		t.Errorf("帳戶 %s，要自己選的 cash", got)
 	}

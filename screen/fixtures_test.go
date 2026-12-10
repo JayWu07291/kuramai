@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
@@ -14,8 +15,12 @@ const today = "2026-11-12"
 func noon() time.Time { return time.Date(2026, 11, 12, 4, 0, 0, 0, time.UTC) }
 
 func newApp(p screen.Preferences) *screen.App {
-	a := screen.New(true, today, p)
+	a := screen.New(true, today, p, screen.DefaultThemeStore())
 	return &a
+}
+
+func useSettings(a *screen.App, s rules.Settings) {
+	a.SetSettings(s, rules.Uses{}, rules.MerchantTagUses{})
 }
 
 func noSave(screen.Preferences) error { return nil }
@@ -63,29 +68,39 @@ func entrySettings() rules.Settings {
 	}
 }
 
-func sampleAccountsData() screen.AccountsData {
-	return screen.AccountsData{
-		PaymentAccounts: []rules.PaymentAccount{
-			{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1},
-			{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 2},
-			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash, SortOrder: 3},
+func sampleAccountsData() view.AccountsData {
+	return view.AccountsData{
+		CashAndBank: []view.AccountSummary{
+			{Account: rules.PaymentAccount{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1}, Balance: 0, OpeningDate: "2026-11-01"},
+			{Account: rules.PaymentAccount{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 2}, Balance: -14_500_000},
 		},
-		Balances: []screen.AccountBalance{
-			{PaymentAccountID: "cash", Amount: 0},
-			{PaymentAccountID: "esun", Amount: -14_500_000},
-			{PaymentAccountID: "cash-jpy", Amount: 49_000_000},
-		},
-		Openings: map[string]screen.Opening{
-			"cash": {Date: "2026-11-01", Amount: 1_000_000},
+		Foreign: []view.AccountSummary{
+			{Account: rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash, SortOrder: 3}, Balance: 49_000_000},
 		},
 	}
+}
+
+func summaries(accounts ...rules.PaymentAccount) view.AccountsData {
+	var d view.AccountsData
+	for _, p := range accounts {
+		s := view.AccountSummary{Account: p}
+		switch {
+		case p.Archived:
+			d.Archived = append(d.Archived, s)
+		case p.Currency != rules.HomeCurrency:
+			d.Foreign = append(d.Foreign, s)
+		default:
+			d.CashAndBank = append(d.CashAndBank, s)
+		}
+	}
+	return d
 }
 
 func newEntry(t *testing.T, p screen.Preferences) *screen.App {
 	t.Helper()
 	a := newApp(p)
 	a.OpenEntry(today)
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	return a
 }
 
@@ -128,7 +143,7 @@ func sameEntry(a, b any) bool {
 
 func allRows(a *screen.App) []screen.HomeRow {
 	var out []screen.HomeRow
-	for _, d := range a.Home.Content.Days {
+	for _, d := range a.Home.Days {
 		out = append(out, d.Rows...)
 	}
 	return out
@@ -141,7 +156,7 @@ func row(t *testing.T, a *screen.App, title string) screen.HomeRow {
 			return r
 		}
 	}
-	t.Fatalf("首頁沒有 %q：%+v", title, a.Home.Content)
+	t.Fatalf("首頁沒有 %q：%+v", title, a.Home)
 	return screen.HomeRow{}
 }
 
@@ -156,11 +171,11 @@ func hasRow(a *screen.App, title string) bool {
 
 func account(t *testing.T, a *screen.App, id string) screen.AccountRow {
 	t.Helper()
-	for _, r := range append(a.Accounts.Content.Active, a.Accounts.Content.Archived...) {
+	for _, r := range append(a.Accounts.Active, a.Accounts.Archived...) {
 		if r.ID == id {
 			return r
 		}
 	}
-	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.Accounts.Content)
+	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.Accounts)
 	return screen.AccountRow{}
 }

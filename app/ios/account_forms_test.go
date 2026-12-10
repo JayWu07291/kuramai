@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
@@ -11,16 +12,14 @@ func accountsShown(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)
-	a.state.AccountsRead(screen.AccountsData{
-		PaymentAccounts: []rules.PaymentAccount{
-			{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1},
-			{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 2},
-			{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash, SortOrder: 3},
-			{ID: "old", Name: "舊帳戶", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 4, Archived: true},
+	a.state.SetAccounts(view.AccountsData{
+		CashAndBank: []view.AccountSummary{
+			{Account: rules.PaymentAccount{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1}, Balance: -500_000, OpeningDate: "2026-11-01"},
+			{Account: rules.PaymentAccount{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 2}},
 		},
-		Balances: []screen.AccountBalance{{PaymentAccountID: "cash", Amount: -500_000}},
-		Openings: map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: 1_000_000}},
-	}, nil)
+		Foreign:  []view.AccountSummary{{Account: rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash, SortOrder: 3}}},
+		Archived: []view.AccountSummary{{Account: rules.PaymentAccount{ID: "old", Name: "舊帳戶", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 4, Archived: true}}},
+	})
 	return a, tester(a)
 }
 
@@ -91,7 +90,8 @@ func countOpened(t *testing.T) (*app, *appTester) {
 		SubcategoryID: &unrecorded, AccountID: "cash", OrigCurrency: "TWD", OrigAmount: 100_000, AccountDelta: -100_000, SubcatAmount: 100_000,
 		ActualAmount: &actual, CreatedAt: "2026-11-11T21:00:00Z", UpdatedAt: "2026-11-11T21:00:00Z",
 	}
-	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.TransactionRow{tx}, Settings: entrySettings()}, nil)
+	a.state.SetSettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{})
+	a.state.SetHomeMonth(monthOf(tx))
 	a.state.OpenTransaction(tx.ID)
 	if a.state.CashCount == nil {
 		t.Fatal("點盤點沒有打開盤點表單")
@@ -128,14 +128,13 @@ func TestConfirmingTheDeleteSendsIt(t *testing.T) {
 func TestAccountRowsShowWhatTheStateGives(t *testing.T) {
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)
-	a.state.Accounts.Loaded = true
-	a.state.Accounts.Content = screen.Accounts{Active: []screen.AccountRow{
-		{ID: "cash", Name: "現金", Icon: "wallet", Balance: "TWD -500", Opening: "期初 TWD 1,000・2026-11-01"},
+	a.state.Accounts = screen.Accounts{Ready: true, Active: []screen.AccountRow{
+		{ID: "cash", Name: "現金", Icon: "wallet", Balance: "$-500", Opening: "開帳日 2026-11-01"},
 		{ID: "esun", Name: "玉山", Icon: "landmark", Balance: screen.Unknown, Opening: "還沒設定期初餘額"},
-		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "TWD 14,125", Orig: "JPY 50,000"},
+		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "$14,125", Orig: "¥50,000"},
 	}, Archived: []screen.AccountRow{{ID: "old", Name: "舊帳戶", Icon: "landmark", Balance: screen.Unknown}}}
 	tt := tester(a)
-	wantTexts(t, tt, "TWD -500", "期初 TWD 1,000・2026-11-01", "還沒設定期初餘額", screen.Unknown, "TWD 14,125", "JPY 50,000", "已封存", "舊帳戶")
+	wantTexts(t, tt, "$-500", "開帳日 2026-11-01", "還沒設定期初餘額", screen.Unknown, "$14,125", "¥50,000", "已封存", "舊帳戶")
 }
 
 func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
@@ -153,13 +152,4 @@ func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	a.state.CashCountTried(trial, screen.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
 	tt.Frame()
 	wantTexts(t, tt, f.TrialError())
-}
-
-func TestTheOpeningBalanceWaitsUntilItIsRead(t *testing.T) {
-	a := offlineApp(t)
-	a.state.Open(screen.TabAccounts)
-	a.state.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "esun", Name: "玉山", Currency: "TWD"}}}, nil)
-	tt := tester(a)
-	click(t, tt, "玉山")
-	disabled(t, tt, "設定期初餘額")
 }

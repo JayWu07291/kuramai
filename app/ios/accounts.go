@@ -11,25 +11,12 @@ import (
 
 func (a *app) accountsView() {
 	t := ui.Untrack(ui.Current().Theme)
-	ui.Watch(a.rev.Get, func(_, _ int) {
-		if a.state.Accounts.NeedsRead() {
-			a.readAccounts()
-			a.bump()
-		}
-	})
 	ui.Column().Key("accounts").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(t.Space(3), t.Space(4))).Children(func() {
 			ui.Text("帳戶").Style(s.FontSize(28), s.FontWeight(s.Bold))
 			ui.Spacer()
-			ui.Show(func() bool {
-				a.rev.Get()
-				return a.state.Accounts.Loading
-			}, func() {
-				ui.Spinner().Label("讀取中")
-			}, func() {
-				iconButton("重新讀取", refreshIcon).Key("refresh").OnClick(func() {
-					a.rereadAccounts()
-				})
+			iconButton("重新讀取", refreshIcon).Key("refresh").OnClick(func() {
+				a.reread()
 			})
 			iconButton("新增付款帳戶", addIcon).Key("add").Disabled(func() bool {
 				a.rev.Get()
@@ -38,19 +25,14 @@ func (a *app) accountsView() {
 				a.openAccountForm("")
 			})
 		})
-		ui.Dynamic(func() {
-			a.rev.Get()
-			p := a.state.Accounts
-			readError(p.Error, p.Loaded)
-		})
 		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
 				a.rev.Get()
 				p := a.state.Accounts
-				a.accountRows("active", p.Content.Active)
-				if len(p.Content.Archived) > 0 {
+				a.accountRows("active", p.Active)
+				if len(p.Archived) > 0 {
 					ui.Text("已封存").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(4), t.Space(4), t.Space(1)))
-					a.accountRows("archived", p.Content.Archived)
+					a.accountRows("archived", p.Archived)
 				}
 			})
 		})
@@ -177,7 +159,7 @@ func (a *app) accountForm() {
 			if f.Opening != "" {
 				ui.Text(f.Opening).Style(s.TextColor(s.Palette.TextMuted))
 			}
-			ui.Button("設定期初餘額").Style(s.Width(s.Fill), s.Height(44)).Disabled(sending || f.Opening == screen.Unknown).OnClick(func() {
+			ui.Button("設定期初餘額").Style(s.Width(s.Fill), s.Height(44)).Disabled(sending).OnClick(func() {
 				a.state.CloseAccountForms()
 				a.state.OpenOpening(a.formAccount)
 				a.bump()

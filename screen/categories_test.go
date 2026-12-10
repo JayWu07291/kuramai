@@ -11,13 +11,13 @@ import (
 func categoriesApp(t *testing.T) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{})
-	a.CategoriesRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	return a
 }
 
 func subcategoryRow(t *testing.T, a *screen.App, id string) screen.SubcategoryRow {
 	t.Helper()
-	c := a.Categories.Content
+	c := a.Categories
 	for _, list := range []screen.CategoryList{c.Expense, c.Income} {
 		for _, g := range append(list.Categories, list.ArchivedCategories...) {
 			for _, s := range g.Subcategories {
@@ -81,7 +81,7 @@ func entryWithCategories(t *testing.T) *screen.App {
 	t.Helper()
 	a := categoriesApp(t)
 	a.OpenEntry(today)
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	return a
 }
 
@@ -116,7 +116,7 @@ func subcategoryNames(g screen.CategoryRow) []string {
 
 func TestACategoryWithASystemSubcategoryCannotBeArchived(t *testing.T) {
 	a := categoriesApp(t)
-	if categoryRow(t, a.Categories.Content.Expense, "other").CanArchive {
+	if categoryRow(t, a.Categories.Expense, "other").CanArchive {
 		t.Error("其他可以封存，要不能封存")
 	}
 	a.OpenCategoryForm("other", "")
@@ -172,7 +172,7 @@ func TestNewAndMovedSubcategoriesComeAfterTheOthersAndBeforeTheSystemOnes(t *tes
 	a.OpenSubcategoryForm("lunch", "")
 	a.SubcategoryForm.ChooseCategory("other")
 	acceptChange(t, a)(a.SubcategorySave())
-	got := subcategoryNames(categoryRow(t, a.Categories.Content.Expense, "other"))
+	got := subcategoryNames(categoryRow(t, a.Categories.Expense, "other"))
 	if want := []string{"雜項", "捐款", "午餐", "匯兌損益", "未記錄的現金支出"}; !slices.Equal(got, want) {
 		t.Errorf("其他的子類別 %v，要 %v", got, want)
 	}
@@ -180,14 +180,13 @@ func TestNewAndMovedSubcategoriesComeAfterTheOthersAndBeforeTheSystemOnes(t *tes
 
 func TestANewTagComesAfterTheUsedTagsAndInNameOrderAmongTheUnused(t *testing.T) {
 	a := categoriesApp(t)
+	a.SetSettings(entrySettings(), rules.Uses{}, merchantTagUses(usesOf(), usesOf("non-essential", 1)))
 	a.OpenEntry(today)
-	a.MerchantTagUsesCached(merchantTagUses(usesOf(), usesOf("non-essential", 1)), true)
-	a.EntrySettingsRead(entrySettings(), nil)
 	a.OpenTagForm("")
 	a.TagForm.Name = "露營"
 	acceptChange(t, a)(a.TagSave())
 	want := []string{"非必要", "旅行", "露營"}
-	if got := names(a.Categories.Content.Tags); !slices.Equal(got, want) {
+	if got := names(a.Categories.Tags); !slices.Equal(got, want) {
 		t.Errorf("分類頁的標籤 %v，要 %v", got, want)
 	}
 	if got := names(a.Entry.Tags()); !slices.Equal(got, want) {
@@ -199,7 +198,7 @@ func TestAnUnarchivedSubcategoryReturnsToTheEntry(t *testing.T) {
 	a := entryWithCategories(t)
 	a.OpenSubcategoryForm("lunch", "")
 	acceptChange(t, a)(a.SubcategoryArchive(true))
-	if got := a.Categories.Content.Expense.ArchivedSubcategories; len(got) == 0 || !slices.ContainsFunc(got, func(r screen.SubcategoryRow) bool { return r.ID == "lunch" }) {
+	if got := a.Categories.Expense.ArchivedSubcategories; len(got) == 0 || !slices.ContainsFunc(got, func(r screen.SubcategoryRow) bool { return r.ID == "lunch" }) {
 		t.Errorf("已封存的子類別 %+v，要有午餐", got)
 	}
 	a.OpenSubcategoryForm("lunch", "")
@@ -242,8 +241,8 @@ func TestASystemSubcategoryComesLastWhateverItsSortOrder(t *testing.T) {
 			s.Subcategories[i].SortOrder = 1
 		}
 	}
-	a.CategoriesRead(s, nil)
-	got := subcategoryNames(categoryRow(t, a.Categories.Content.Expense, "other"))
+	useSettings(a, s)
+	got := subcategoryNames(categoryRow(t, a.Categories.Expense, "other"))
 	if want := []string{"雜項", "匯兌損益", "未記錄的現金支出"}; !slices.Equal(got, want) {
 		t.Errorf("其他的子類別 %v，要 %v", got, want)
 	}
@@ -257,9 +256,9 @@ func withPets(s rules.Settings) rules.Settings {
 
 func TestTheEntryAddsASubcategoryToACategoryOnlyItsNewerReadHas(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.CategoriesRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	a.OpenEntry(today)
-	a.EntrySettingsRead(withPets(entrySettings()), nil)
+	useSettings(a, withPets(entrySettings()))
 	a.Entry.ChooseSubcategory("feed")
 	a.EntryAddSubcategory()
 	if a.SubcategoryForm == nil || a.SubcategoryForm.CategoryID != "pet" {
@@ -267,20 +266,11 @@ func TestTheEntryAddsASubcategoryToACategoryOnlyItsNewerReadHas(t *testing.T) {
 	}
 }
 
-func TestTheCategoriesPageReadsAgainWhenTheAppReopens(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	a.CategoriesCached(entrySettings(), true)
-	a.Reopen(today)
-	if !a.Categories.NeedsRead() {
-		t.Error("回到前景後，分類頁沒有重讀")
-	}
-}
-
 func TestAnArchivedSubcategoryInAnArchivedCategoryIsMarkedArchived(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	s := entrySettings()
 	s.Categories[0].Archived = true
-	a.CategoriesRead(s, nil)
+	useSettings(a, s)
 	if !subcategoryRow(t, a, "gone").Archived || subcategoryRow(t, a, "lunch").Archived {
 		t.Error("封存的主類別底下，分不出哪些子類別封存了")
 	}
@@ -291,8 +281,8 @@ func TestManagingFromTheEntryOpensTheCategoriesOfItsKind(t *testing.T) {
 		a := newEntry(t, screen.Preferences{})
 		a.Entry.ChooseKind(kind)
 		a.OpenCategories()
-		if !a.CategoriesOpen || a.CategoriesKind != want || !a.Categories.NeedsRead() {
-			t.Errorf("%s 打開分類頁：打開 %v，分頁 %s，要讀取 %v", kind, a.CategoriesOpen, a.CategoriesKind, a.Categories.NeedsRead())
+		if !a.CategoriesOpen || a.CategoriesKind != want {
+			t.Errorf("%s 打開分類頁：打開 %v，分頁 %s", kind, a.CategoriesOpen, a.CategoriesKind)
 		}
 	}
 }

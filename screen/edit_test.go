@@ -58,9 +58,9 @@ func transfer(change func(*rules.Transfer)) rules.Transfer {
 func editing(t *testing.T, tx rules.TransactionRow) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
-	a.HomeRead("2026-11", screen.Month{Transactions: []rules.TransactionRow{tx}, Settings: entrySettings()}, nil)
+	useSettings(a, entrySettings())
+	a.SetHomeMonth(monthOf(tx))
 	a.OpenTransaction(tx.ID)
-	a.EntrySettingsRead(entrySettings(), nil)
 	if a.Entry == nil {
 		t.Fatal("打開交易，沒有打開修改表單")
 	}
@@ -153,26 +153,22 @@ func TestAnItemStaysWhenItsSubcategoryWasRenamed(t *testing.T) {
 		}
 	}
 	for name, read := range map[string]func(a *screen.App){
-		"打開前改名":   func(a *screen.App) { a.HomeRead("2026-11", homeOf(t, renamed), nil) },
+		"打開前改名":   func(a *screen.App) { useSettings(a, renamed) },
 		"打開後讀到改名": func(*screen.App) {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newApp(screen.Preferences{})
-			a.HomeRead("2026-11", homeOf(t, entrySettings()), nil)
+			useSettings(a, entrySettings())
+			a.SetHomeMonth(monthOf(stored(t, "tx", expense(func(e *rules.Expense) { e.Item = "" }))))
 			read(a)
 			a.OpenTransaction("tx")
-			a.EntrySettingsRead(renamed, nil)
+			useSettings(a, renamed)
 			a.Entry.Note = "車站"
 			if got := edited(t, a).(rules.Expense).Item; got != "午餐" {
 				t.Errorf("品項 %q，要午餐", got)
 			}
 		})
 	}
-}
-
-func homeOf(t *testing.T, s rules.Settings) screen.Month {
-	t.Helper()
-	return screen.Month{Transactions: []rules.TransactionRow{stored(t, "tx", expense(func(e *rules.Expense) { e.Item = "" }))}, Settings: s}
 }
 
 func TestAnItemTheUserClearsIsSavedAsTheSubcategoryName(t *testing.T) {
@@ -244,13 +240,13 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 			e.PaymentAccountID, e.PaymentMethod, e.Amount, e.Currency = "cash-jpy", rules.MethodCash, 1_000_000, "JPY"
 		}), currency: "JPY", amount: "1,000", account: "現金（JPY）"},
 		"估算":   {entry: expense(func(e *rules.Expense) { e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 1_800_000, "JPY" }), currency: "JPY", amount: "1,800"},
-		"電子支付": {entry: expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), currency: "JPY", second: "實際台幣金額 TWD 220"},
+		"電子支付": {entry: expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), currency: "JPY", second: "實際台幣金額 $220"},
 		"兌換": {entry: transfer(func(e *rules.Transfer) {
 			e.Item, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", 14_500_000, 50_000_000
-		}), currency: "TWD", second: "換到的金額 JPY 50,000"},
+		}), currency: "TWD", second: "換到的金額 ¥50,000"},
 		"換回台幣": {entry: transfer(func(e *rules.Transfer) {
 			e.Item, e.FromAccountID, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", "esun", 10_000_000, 2_800_000
-		}), currency: "JPY", second: "換到的金額 TWD 2,800"},
+		}), currency: "JPY", second: "換到的金額 $2,800"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := editing(t, stored(t, "tx", c.entry, "JPY"))
@@ -320,7 +316,7 @@ func TestTheSecondAmountIsNotUsedForAnotherCurrency(t *testing.T) {
 }
 
 func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, zeroCountTx)})
+	a := homeApp(t, monthOf(zeroCountTx))
 	if r := row(t, a, "盤點"); r.TxID != "" {
 		t.Errorf("現金盤點的列可以打開 %s", r.TxID)
 	}

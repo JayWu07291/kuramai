@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -20,56 +21,57 @@ type AccountRow struct {
 }
 
 type Accounts struct {
+	Ready            bool
 	Active, Archived []AccountRow
 }
 
-func BuildAccounts(read AccountsData) Accounts {
-	byID := map[string]AccountBalance{}
-	for _, b := range read.Balances {
-		byID[b.PaymentAccountID] = b
+func BuildAccounts(data view.AccountsData) Accounts {
+	out := Accounts{Ready: true}
+	for _, group := range activeGroups(data) {
+		for _, s := range sortedSummaries(group) {
+			out.Active = append(out.Active, accountRow(s))
+		}
 	}
-	accounts := slices.Clone(read.PaymentAccounts)
-	slices.SortStableFunc(accounts, func(a, b rules.PaymentAccount) int {
-		return cmp.Or(cmp.Compare(a.SortOrder, b.SortOrder), cmp.Compare(a.ID, b.ID))
-	})
-	var out Accounts
-	for _, a := range accounts {
-		row := AccountRow{ID: a.ID, Name: a.Name, Icon: cmp.Or(a.Icon, defaultIcon(a.Kind)), Kind: a.Kind, Balance: Unknown}
-		if a.Currency == rules.HomeCurrency {
-			row.Opening = openingText(a, read.Openings)
-		}
-		b, found := byID[a.ID]
-		if found {
-			row.Balance = FormatAmount(b.Amount, a.Currency)
-			if a.Currency != rules.HomeCurrency {
-				row.Orig = row.Balance
-			}
-		}
-		if a.Archived {
-			out.Archived = append(out.Archived, row)
-		} else {
-			out.Active = append(out.Active, row)
-		}
+	for _, s := range sortedSummaries(data.Archived) {
+		out.Archived = append(out.Archived, accountRow(s))
 	}
 	return out
 }
 
-const noOpening = "還沒設定期初餘額"
-
-func openingText(a rules.PaymentAccount, openings map[string]Opening) string {
-	if openings == nil {
-		return Unknown
-	}
-	o, ok := openings[a.ID]
-	switch {
-	case !ok:
-		return noOpening
-	}
-	return "期初 " + FormatAmount(o.Amount, a.Currency) + "・" + o.Date
+func sortedSummaries(list []view.AccountSummary) []view.AccountSummary {
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(a, b view.AccountSummary) int {
+		return cmp.Or(cmp.Compare(a.Account.SortOrder, b.Account.SortOrder), cmp.Compare(a.Account.ID, b.Account.ID))
+	})
+	return list
 }
 
-func FormatAmount(amount int64, currency string) string {
-	return currency + " " + formatNumber(amount)
+func accountRow(s view.AccountSummary) AccountRow {
+	a := s.Account
+	row := AccountRow{ID: a.ID, Name: a.Name, Icon: cmp.Or(a.Icon, defaultIcon(a.Kind)), Kind: a.Kind, Balance: FormatAmount(s.Balance, a.Currency)}
+	if a.Currency == rules.HomeCurrency {
+		row.Opening = openingText(s)
+	} else {
+		row.Orig = row.Balance
+	}
+	return row
+}
+
+const noOpening = "還沒設定期初餘額"
+
+func openingText(s view.AccountSummary) string {
+	if s.OpeningDate == "" {
+		return noOpening
+	}
+	return "開帳日 " + s.OpeningDate
+}
+
+func activeGroups(data view.AccountsData) [][]view.AccountSummary {
+	return [][]view.AccountSummary{data.CashAndBank, data.Foreign, data.ICCard, data.Investment}
+}
+
+func allSummaries(data view.AccountsData) []view.AccountSummary {
+	return slices.Concat(append(activeGroups(data), data.Archived)...)
 }
 
 func formatNumber(amount int64) string {

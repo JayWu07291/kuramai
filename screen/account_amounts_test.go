@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
@@ -41,10 +42,10 @@ func TestAnUnfinishedCashCountAmountIsNotTried(t *testing.T) {
 
 func TestAReadNegativeOpeningBalanceIsPrefilledAsANegativeNumber(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.AccountsRead(screen.AccountsData{
-		PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}},
-		Openings:        map[string]screen.Opening{"cash": {Date: "2026-11-01", Amount: -500_000}},
-	}, nil)
+	summary := view.AccountSummary{Account: rules.PaymentAccount{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}, OpeningDate: "2026-11-01"}
+	a.SetAccounts(view.AccountsData{CashAndBank: []view.AccountSummary{summary}})
+	opening := stored(t, rules.OpeningTxID("cash"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash", Amount: -500_000})
+	a.SetAccountDetail(view.AccountDetailData{Summary: summary, OpeningRow: &view.TransactionView{Row: opening}})
 	a.OpenOpening("cash")
 	if got := a.OpeningForm.Amount.Display(); got != "-500" {
 		t.Errorf("預先填入 %q，要 -500", got)
@@ -92,6 +93,6 @@ func TestAForeignOpeningBalanceIsTypedInItsOwnCurrency(t *testing.T) {
 		t.Fatalf("不能儲存：%s", a.OpeningForm.Change.Error)
 	}
 	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != 10_000_000 {
-		t.Errorf("期初餘額 %d，要 JPY 10,000", got)
+		t.Errorf("期初餘額 %d，要 ¥10,000", got)
 	}
 }

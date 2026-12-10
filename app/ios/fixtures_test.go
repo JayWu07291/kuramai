@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -19,7 +20,7 @@ func noon() time.Time { return time.Date(2026, 11, 12, 4, 0, 0, 0, time.UTC) }
 func newApp(t *testing.T, dataDir string) *app {
 	t.Helper()
 	return &app{
-		state:   screen.New(true, today, screen.LoadPreferences(dataDir)),
+		state:   screen.New(true, today, screen.LoadPreferences(dataDir), screen.LoadThemes(dataDir)),
 		rates:   rates.New(rates.Config{Now: noon}),
 		now:     noon,
 		dataDir: dataDir,
@@ -126,8 +127,25 @@ func entrySettings() rules.Settings {
 func homeShows(t *testing.T, h screen.Home) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
-	a.state.Home.Loaded, a.state.Home.Content = true, h
+	h.Ready = true
+	a.state.Home = h
 	return a, tester(a)
+}
+
+func useSettings(a *app, s rules.Settings) {
+	a.state.SetSettings(s, rules.Uses{}, rules.MerchantTagUses{})
+}
+
+func monthOf(rows ...rules.TransactionRow) view.HomeMonthData {
+	m := view.HomeMonthData{Month: "2026-11"}
+	for _, r := range rows {
+		if n := len(m.Days); n == 0 || m.Days[n-1].Date != r.Date {
+			m.Days = append(m.Days, view.DayGroup{Date: r.Date})
+		}
+		d := &m.Days[len(m.Days)-1]
+		d.Transactions = append(d.Transactions, view.TransactionView{Row: r})
+	}
+	return m
 }
 
 func entryApp(t *testing.T) (*app, *appTester) {
@@ -135,7 +153,7 @@ func entryApp(t *testing.T) (*app, *appTester) {
 	a := offlineApp(t)
 	tt := tester(a)
 	click(t, tt, "記一筆")
-	a.state.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	tt.Frame()
 	return a, tt
 }

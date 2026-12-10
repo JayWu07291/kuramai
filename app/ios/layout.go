@@ -125,18 +125,6 @@ func iconButton(label string, icon *ui.SVG) ui.Element {
 	return ui.Button("").Label(label).Style(s.MinWidth(44), s.Height(44)).Children(func() { ui.Icon(icon) })
 }
 
-func readError(message string, loaded bool) {
-	if message == "" {
-		return
-	}
-	t := ui.Current().Theme()
-	message = "讀取失敗：" + message + "。"
-	if loaded {
-		message += "現在顯示上次讀取的內容。"
-	}
-	ui.Text(message).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
-}
-
 func (a *app) settingsView() {
 	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Gap(t.Space(3)), s.Padding(t.Space(3), t.Space(4))).Children(func() {

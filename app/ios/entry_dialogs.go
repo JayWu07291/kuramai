@@ -200,9 +200,6 @@ func (a *app) tagSheet() {
 }
 
 func (a *app) itemSheet(e *screen.Entry) {
-	if e.Items.Error != "" {
-		ui.Text(e.Items.Error).Style(s.TextColor(s.Palette.Danger))
-	}
 	items := e.FrequentItems()
 	if len(items) == 0 {
 		ui.Text("這個子類別還沒有用過的品項").Style(s.TextColor(s.Palette.TextMuted))

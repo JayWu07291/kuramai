@@ -10,18 +10,13 @@ const hiddenBalance = "••••"
 
 func (a *app) homeView() {
 	t := ui.Untrack(ui.Current().Theme)
-	ui.Watch(a.rev.Get, func(_, _ int) {
-		if a.state.Home.NeedsRead() {
-			a.readHome()
-			a.bump()
-		}
-	})
 	ui.Column().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		a.monthBar()
 		ui.Dynamic(func() {
 			a.rev.Get()
-			p := a.state.Home
-			readError(p.Error, p.Loaded)
+			if msg := a.state.Home.Error; msg != "" {
+				ui.Text(msg).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
+			}
 			if a.state.PreferencesError != "" {
 				ui.Text("設定沒有存下來："+a.state.PreferencesError).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
 			}
@@ -35,11 +30,11 @@ func (a *app) homeView() {
 			ui.ScrollView().Key("list-"+month).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				ui.Dynamic(func() {
 					a.rev.Get()
-					p := a.state.Home
-					if p.Loaded && len(p.Content.Days) == 0 {
+					h := a.state.Home
+					if h.Ready && len(h.Days) == 0 {
 						ui.Text("這個月還沒有交易").Style(s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(3), t.Space(4)))
 					}
-					for _, d := range p.Content.Days {
+					for _, d := range h.Days {
 						a.homeDay(d)
 					}
 				})
@@ -62,31 +57,22 @@ func (a *app) monthBar() {
 			return screen.MonthLabel(a.state.Month)
 		}).Style(s.FontSize(28), s.FontWeight(s.Bold))
 		ui.Spacer()
-		ui.Show(func() bool {
-			a.rev.Get()
-			return a.state.Home.Loading
-		}, func() {
-			ui.Spinner().Label("讀取中")
-		}, func() {
-			iconButton("重新讀取", refreshIcon).OnClick(func() {
-				a.rereadHome()
-			})
+		iconButton("重新讀取", refreshIcon).OnClick(func() {
+			a.reread()
 		})
 		iconButton("上個月", previousIcon).OnClick(func() {
-			a.state.ShowMonth(screen.ShiftMonth(a.state.Month, -1))
-			a.bump()
+			a.showMonth(screen.ShiftMonth(a.state.Month, -1))
 		})
 		iconButton("下個月", nextIcon).OnClick(func() {
-			a.state.ShowMonth(screen.ShiftMonth(a.state.Month, 1))
-			a.bump()
+			a.showMonth(screen.ShiftMonth(a.state.Month, 1))
 		})
 	})
 }
 
 func (a *app) totals() {
 	t := ui.Current().Theme()
-	h := a.state.Home.Content
-	if !a.state.Home.Loaded {
+	h := a.state.Home
+	if !h.Ready {
 		unknown := screen.Money{Text: screen.Unknown}
 		h.Expense, h.Income, h.Balance = unknown, unknown, unknown
 	}

@@ -36,8 +36,8 @@ func TestCashCountShowsTheBookBalanceAndTheDifferenceBeforeItIsRecorded(t *testi
 		t.Fatal("沒有要試算的盤點")
 	}
 	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 900_000, Difference: 100_000}, nil)
-	if f := a.CashCount; f.BookBalance() != "TWD 900" || f.Difference() != "TWD 100" {
-		t.Errorf("帳上餘額 %q，差額 %q，要 TWD 900 和 TWD 100", f.BookBalance(), f.Difference())
+	if f := a.CashCount; f.BookBalance() != "$900" || f.Difference() != "$100" {
+		t.Errorf("帳上餘額 %q，差額 %q，要 $900 和 $100", f.BookBalance(), f.Difference())
 	}
 	if _, again := a.CashCountWanted(); again {
 		t.Error("同一個盤點又要試算")
@@ -62,15 +62,15 @@ func TestAForeignDifferenceWithoutATWDAmountShowsADash(t *testing.T) {
 	typeAmount(a.CashCount, "48000")
 	trial, _ := a.CashCountWanted()
 	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 49_000_000, Difference: 1_000_000}, nil)
-	if f := a.CashCount; f.Difference() != "JPY 1,000" || f.HomeDifference() != screen.Unknown {
-		t.Errorf("差額 %q，台幣 %q，要 JPY 1,000 和「—」", f.Difference(), f.HomeDifference())
+	if f := a.CashCount; f.Difference() != "¥1,000" || f.HomeDifference() != screen.Unknown {
+		t.Errorf("差額 %q，台幣 %q，要 ¥1,000 和「—」", f.Difference(), f.HomeDifference())
 	}
 }
 
 func countHome(t *testing.T) *screen.App {
 	t.Helper()
 	tx := stored(t, exampleCountID, rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 900_000})
-	a := homeApp(t, screen.Month{Transactions: []rules.TransactionRow{tx}})
+	a := homeApp(t, monthOf(tx))
 	a.OpenTransaction(exampleCountID)
 	if a.CashCount == nil {
 		t.Fatal("點盤點沒有打開盤點表單")
