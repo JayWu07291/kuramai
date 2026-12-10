@@ -160,12 +160,19 @@ jobs:
           strings="$app/zh-Hant.lproj/InfoPlist.strings"
           display=$(plutil -extract CFBundleDisplayName raw -o - "$strings" 2>/dev/null) || display="（沒有這個鍵）"
           if [ "$display" != "$APP_DISPLAY_NAME" ]; then echo "主畫面的名稱是 ${display}，預期是 $APP_DISPLAY_NAME"; exit 1; fi
-          if [ -d swift ]; then
-            if ! ls "$app"/Frameworks/*.framework >/dev/null 2>&1; then
-              echo "缺少 Swift 原生模組的 framework（.app/Frameworks/）"
+          shopt -s nullglob
+          packages=(*/swift/Package.swift)
+          shopt -u nullglob
+          if [ ${#packages[@]} -eq 0 ]; then echo "找不到 Swift 原生模組（app/ios/*/swift/Package.swift）"; exit 1; fi
+          for pkg in "${packages[@]}"; do
+            name=$(sed -n 's/^ *name: "\([^"]*\)",$/\1/p' "$pkg" | head -n 1)
+            if [ -z "$name" ]; then echo "$pkg 沒有 name"; exit 1; fi
+            if [ ! -d "$app/Frameworks/$name.framework" ]; then
+              echo "缺少 Swift 原生模組 $name 的 framework（.app/Frameworks/$name.framework）"
+              ls "$app/Frameworks" 2>/dev/null || echo "（.app/Frameworks/ 不存在）"
               exit 1
             fi
-          fi
+          done
           if grep -rlaE '[0-9a-fA-F]{32}\.r2\.cloudflarestorage\.com|kuramai-(pair|key):v1:[A-Za-z0-9_-]{16,}' "$app"; then
             echo ".app 裡出現了不應該打進去的 R2 端點或配對/金鑰字串"
             exit 1
