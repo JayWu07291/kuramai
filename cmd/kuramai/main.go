@@ -223,6 +223,8 @@ func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error 
 		return c.runBackup(ctx, args)
 	case "export":
 		return c.runExport(ctx, args)
+	case "import":
+		return c.runImport(ctx, args)
 	case "list":
 		return c.runList(ctx, args)
 	case "status":
@@ -258,10 +260,11 @@ func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
 }
 
 type envContext struct {
-	env   string
-	creds kuramaisync.CredStore
-	store *ledger.Store
-	coord *kuramaisync.Coordinator
+	env    string
+	dbPath string
+	creds  kuramaisync.CredStore
+	store  *ledger.Store
+	coord  *kuramaisync.Coordinator
 }
 
 func (c *cli) newCoordinator(dir string, credStore kuramaisync.CredStore, store kuramaisync.SnapshotStore) *kuramaisync.Coordinator {
@@ -296,10 +299,11 @@ func (c *cli) openEnv(ctx context.Context) (*envContext, error) {
 		return nil, err
 	}
 	return &envContext{
-		env:   c.env.val,
-		creds: credStore,
-		store: store,
-		coord: c.newCoordinator(dir, credStore, store),
+		env:    c.env.val,
+		dbPath: dbPath,
+		creds:  credStore,
+		store:  store,
+		coord:  c.newCoordinator(dir, credStore, store),
 	}, nil
 }
 
@@ -325,6 +329,7 @@ func printRootHelp(w io.Writer) {
   snapshots restore --seq N               還原指定序號快照（可帶 --recovery-key）
   backup --out <path>                     輸出完整本機 .db 備份檔
   export csv --out <path>                 輸出 UTF-8 無 BOM 之 12 欄交易 CSV
+  import simple-accounting --file <csv> --map <json> [--preview]  預覽或原子匯入簡單記帳 CSV
   list [--sync] [--month YYYY-MM] [--limit N]  列出交易
   status [--sync]                         顯示同步與帳本狀態
   categories list [--sync]                列出主類別與子類別（別名：category list）
