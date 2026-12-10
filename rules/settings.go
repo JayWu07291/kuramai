@@ -49,12 +49,22 @@ func (SaveSubcategory) change()    {}
 func (SaveTag) change()            {}
 
 type settings struct {
-	commit    *Commit
-	set       *Settings
-	seen      map[string]bool
-	merchants []string
-	rules     []string
-	opening   func(accountID string) string
+	commit        *Commit
+	set           *Settings
+	seen          map[string]bool
+	merchants     []string
+	rules         []string
+	openingDateOf func(accountID string) string
+}
+
+func (s *settings) accountName(id string) string {
+	a, _ := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == id })
+	return a.Name
+}
+
+func (s *settings) categoryOf(subcategoryID string) string {
+	sub, _ := find(s.set.Subcategories, func(x Subcategory) bool { return x.ID == subcategoryID })
+	return sub.CategoryID
 }
 
 func (s *settings) once(table, key string) error {
@@ -191,7 +201,7 @@ func (s *settings) saveCategory(c Category) error {
 	}
 	if c.Archived && !current.Archived {
 		if err := s.ruleUsing(func(r RecurringRule) bool {
-			return r.Kind != KindTransfer && s.subcategoryCategory(r.SubcategoryID) == c.ID
+			return r.Kind != KindTransfer && s.categoryOf(r.SubcategoryID) == c.ID
 		}); err != nil {
 			return err
 		}

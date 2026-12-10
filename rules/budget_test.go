@@ -58,17 +58,17 @@ func TestSavingABudgetChecksItAndKeepsIt(t *testing.T) {
 func TestBudgetUsageInTheCurrentMonth(t *testing.T) {
 	cases := map[string]struct {
 		spent, remaining, daily int64
-		level                   rules.BudgetLevel
+		alert                   int
 	}{
-		"用了 70%":  {7000 * yen, 3000 * yen, 300 * yen, rules.BudgetNormal},
-		"用了 80%":  {8000 * yen, 2000 * yen, 200 * yen, rules.BudgetNear},
-		"用了 100%": {10000 * yen, 0, 0, rules.BudgetReached},
-		"超出 2000": {12000 * yen, -2000 * yen, 0, rules.BudgetReached},
+		"用了 70%":  {7000 * yen, 3000 * yen, 300 * yen, 0},
+		"用了 80%":  {8000 * yen, 2000 * yen, 200 * yen, 80},
+		"用了 100%": {10000 * yen, 0, 0, 100},
+		"超出 2000": {12000 * yen, -2000 * yen, 0, 100},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := rules.UseBudget(10000*yen, c.spent, "2026-11", "2026-11-21")
-			want := rules.BudgetUsage{Budget: 10000 * yen, Spent: c.spent, Remaining: c.remaining, DailyAvailable: c.daily, Level: c.level}
+			got := rules.BudgetUsageOf(10000*yen, c.spent, "2026-11", "2026-11-21")
+			want := rules.BudgetUsage{Limit: 10000 * yen, Spent: c.spent, Remaining: c.remaining, DailyAvailable: c.daily, AlertLevel: c.alert}
 			if got != want {
 				t.Errorf("得到 %+v，要 %+v", got, want)
 			}
@@ -77,16 +77,16 @@ func TestBudgetUsageInTheCurrentMonth(t *testing.T) {
 }
 
 func TestBudgetDailyAvailableOutsideTheCurrentMonth(t *testing.T) {
-	if got := rules.UseBudget(3000*yen, 0, "2026-11", "2026-12-05"); got.DailyAvailable != 0 {
+	if got := rules.BudgetUsageOf(3000*yen, 0, "2026-11", "2026-12-05"); got.DailyAvailable != 0 {
 		t.Errorf("過去月份每日可用 %d，要 0", got.DailyAvailable)
 	}
-	if got := rules.UseBudget(3000*yen, 0, "2026-11", "2026-10-05"); got.DailyAvailable != 100*yen {
-		t.Errorf("未來月份每日可用 %d，要 100", got.DailyAvailable)
+	if got := rules.BudgetUsageOf(3000*yen, 600*yen, "2026-11", "2026-10-05"); got.DailyAvailable != 100*yen {
+		t.Errorf("未來月份每日可用 %d，要總預算 ÷ 30 = 100", got.DailyAvailable)
 	}
 }
 
-func TestNoBudgetHasNoLevel(t *testing.T) {
-	if got := rules.UseBudget(0, 500*yen, "2026-11", "2026-11-21"); got.Level != rules.BudgetUnset {
-		t.Errorf("沒有預算時等級是 %v，要 BudgetUnset", got.Level)
+func TestNoBudgetHasNoAlert(t *testing.T) {
+	if got := rules.BudgetUsageOf(0, 500*yen, "2026-11", "2026-11-21"); got.AlertLevel != 0 || got.DailyAvailable != 0 {
+		t.Errorf("沒有預算時是 %+v，要門檻 0、每日可用 0", got)
 	}
 }

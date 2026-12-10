@@ -68,7 +68,7 @@ func (s *settings) saveRecurringRule(r RecurringRule) error {
 		return err
 	}
 	for _, id := range r.accounts() {
-		if opening := s.opening(id); opening != "" && r.StartDate < opening {
+		if opening := s.openingDateOf(id); opening != "" && r.StartDate < opening {
 			return inputError(CodeBeforeOpeningDate, fmt.Sprintf("%s的開帳日是 %s，開始日不能比它早", s.accountName(id), opening))
 		}
 	}
@@ -89,7 +89,11 @@ func (s *settings) checkRuleContent(r *RecurringRule, current RecurringRule, exi
 		}
 		r.Currency, r.SubcategoryID, r.PaymentMethod, r.MerchantID = from.Currency, "", "", ""
 	case KindExpense:
-		if rule, err := CategorizedRule(KindExpense, accounts[r.AccountID], r.PaymentMethod, r.Currency); err == nil && rule.Mode == ModePaid {
+		rule, err := CategorizedRule(KindExpense, accounts[r.AccountID], r.PaymentMethod, r.Currency)
+		if err != nil {
+			return err
+		}
+		if rule.Mode == ModePaid {
 			return inputError(CodeInvalidPaymentMethod, "定期交易不能從台幣銀行帳戶用電子支付付外幣")
 		}
 	default:
@@ -116,15 +120,15 @@ func checkSchedule(r RecurringRule) error {
 	}
 	switch r.Freq {
 	case FreqWeekly:
-		if len(r.Weekdays) == 0 || len(sortedIn(r.Weekdays, 1, 7)) != len(slices.Compact(slices.Sorted(slices.Values(r.Weekdays)))) {
+		if !allIn(r.Weekdays, 1, 7) {
 			return bad("每週要選星期一到星期日中的幾天")
 		}
 	case FreqMonthly:
-		if len(r.MonthDays) == 0 || len(sortedIn(r.MonthDays, 1, 31)) != len(slices.Compact(slices.Sorted(slices.Values(r.MonthDays)))) {
+		if !allIn(r.MonthDays, 1, 31) {
 			return bad("每月要選 1 到 31 日中的幾天")
 		}
 	case FreqYearly:
-		if r.YearMonth < 1 || r.YearMonth > 12 || r.YearDay < 1 || r.YearDay > clampedDate(2000, time.Month(r.YearMonth), 31).Day() {
+		if r.YearMonth < 1 || r.YearMonth > 12 || r.YearDay < 1 || r.YearDay > longestMonth(time.Month(r.YearMonth)) {
 			return bad("每年要選 1 個存在的月日")
 		}
 	default:
@@ -149,13 +153,34 @@ func checkSchedule(r RecurringRule) error {
 	return nil
 }
 
-func (s *settings) stopRecurringRule(id string) error {
+func allIn(values []int, lo, hi int) bool {
+	return len(values) > 0 && !slices.ContainsFunc(values, func(v int) bool { return v < lo || v > hi })
+}
+
+func longestMonth(m time.Month) int {
+	const leapYear = 2000
+	return clampedDate(leapYear, m, 31).Day()
+}
+
+func (s *settings) changeRule(id string) (RecurringRule, error) {
 	if err := s.once("recurring_rules", id); err != nil {
-		return err
+		return RecurringRule{}, err
 	}
+	return s.existingRule(id)
+}
+
+func (s *settings) existingRule(id string) (RecurringRule, error) {
 	r, ok := s.rule(id)
 	if !ok {
-		return fmt.Errorf("找不到定期交易 %s", id)
+		return RecurringRule{}, fmt.Errorf("找不到定期交易 %s", id)
+	}
+	return r, nil
+}
+
+func (s *settings) stopRecurringRule(id string) error {
+	r, err := s.changeRule(id)
+	if err != nil {
+		return err
 	}
 	r.Stopped = true
 	s.putRule(r)
@@ -163,12 +188,9 @@ func (s *settings) stopRecurringRule(id string) error {
 }
 
 func (s *settings) resumeRecurringRule(c ResumeRecurringRule) error {
-	if err := s.once("recurring_rules", c.ID); err != nil {
+	r, err := s.changeRule(c.ID)
+	if err != nil {
 		return err
-	}
-	r, ok := s.rule(c.ID)
-	if !ok {
-		return fmt.Errorf("找不到定期交易 %s", c.ID)
 	}
 	if !r.Stopped {
 		return inputError(CodeInvalidRecurring, "定期交易沒有停止，不用重新開始")
@@ -198,12 +220,17 @@ func (s *settings) resumeRecurringRule(c ResumeRecurringRule) error {
 	return nil
 }
 
-func (s *settings) advance(id, date string) error {
-	r, ok := s.rule(id)
-	if !ok {
-		return fmt.Errorf("找不到定期交易 %s", id)
+type generation struct {
+	ruleID        string
+	scheduledDate string
+}
+
+func (s *settings) advance(g generation) error {
+	r, err := s.existingRule(g.ruleID)
+	if err != nil {
+		return err
 	}
-	r.LastGenerated = max(r.LastGenerated, date)
+	r.LastGenerated = max(r.LastGenerated, g.scheduledDate)
 	r.GeneratedCount++
 	s.putRule(r)
 	return nil
@@ -229,11 +256,6 @@ func (s *settings) recurringRows() []RecurringRule {
 	return out
 }
 
-func (s *settings) accountName(id string) string {
-	a, _ := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == id })
-	return a.Name
-}
-
 func (s *settings) ruleUsing(uses func(RecurringRule) bool) error {
 	for _, r := range s.set.RecurringRules {
 		if r.active() && uses(r) {
@@ -251,9 +273,4 @@ func (s *settings) ruleName(r RecurringRule) string {
 		return sub.Name
 	}
 	return "轉帳"
-}
-
-func (s *settings) subcategoryCategory(id string) string {
-	sub, _ := find(s.set.Subcategories, func(x Subcategory) bool { return x.ID == id })
-	return sub.CategoryID
 }

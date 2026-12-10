@@ -107,7 +107,7 @@ type assembly struct {
 	rows      []changed
 	jobs      []countJob
 	targets   map[string]bool
-	generated [][2]string
+	generated []generation
 }
 
 func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
@@ -122,7 +122,7 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 		l: l, v: view{l: l, ctx: in.Ctx}, set: &set, rates: in.Rates, need: &missing{},
 		stamp: in.Now.UTC().Format(time.RFC3339), openings: map[string]string{}, targets: targets,
 	}
-	sc.opening = a.openingOf
+	sc.openingDateOf = a.openingOf
 	for _, c := range in.Changes {
 		switch c := c.(type) {
 		case NewTransaction:
@@ -154,7 +154,7 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 		}
 	}
 	for _, g := range a.generated {
-		if err := sc.advance(g[0], g[1]); err != nil {
+		if err := sc.advance(g); err != nil {
 			return Commit{}, err
 		}
 	}
@@ -224,7 +224,7 @@ func (a *assembly) add(c NewTransaction, sc *settings) error {
 	}
 	a.rows = append(a.rows, changed{now: row, insert: true, tags: true})
 	if c.RecurringID != "" {
-		a.generated = append(a.generated, [2]string{c.RecurringID, c.ScheduledDate})
+		a.generated = append(a.generated, generation{ruleID: c.RecurringID, scheduledDate: c.ScheduledDate})
 	}
 	if row.MerchantID != nil {
 		sc.useMerchant(*row.MerchantID, b.last)

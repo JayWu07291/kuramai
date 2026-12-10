@@ -50,53 +50,43 @@ func (s *settings) saveBudget(b Budget) error {
 	return nil
 }
 
-type BudgetLevel string
-
 const (
-	BudgetUnset   BudgetLevel = "unset"
-	BudgetNormal  BudgetLevel = "normal"
-	BudgetNear    BudgetLevel = "near"
-	BudgetReached BudgetLevel = "reached"
+	BudgetNearAlert = 80
+	BudgetFullAlert = 100
 )
 
 type BudgetUsage struct {
-	Budget         int64
+	Limit          int64
 	Spent          int64
 	Remaining      int64
 	DailyAvailable int64
-	Level          BudgetLevel
+	AlertLevel     int
 }
 
-func UseBudget(budget, spent int64, month, today string) BudgetUsage {
-	u := BudgetUsage{Budget: budget, Spent: spent, Remaining: budget - spent}
+func BudgetUsageOf(limit, spent int64, month, today string) BudgetUsage {
+	u := BudgetUsage{Limit: limit, Spent: spent, Remaining: limit - spent}
 	switch {
-	case budget <= 0:
-		u.Level = BudgetUnset
-	case spent >= budget:
-		u.Level = BudgetReached
-	case spent*10 >= budget*8:
-		u.Level = BudgetNear
-	default:
-		u.Level = BudgetNormal
+	case limit <= 0:
+	case spent*100 >= limit*BudgetFullAlert:
+		u.AlertLevel = BudgetFullAlert
+	case spent*100 >= limit*BudgetNearAlert:
+		u.AlertLevel = BudgetNearAlert
 	}
-	if days := daysLeft(month, today); days > 0 && u.Remaining > 0 {
-		u.DailyAvailable = u.Remaining / int64(days)
+	first, err := time.Parse("2006-01", month)
+	day, err2 := time.Parse(time.DateOnly, today)
+	if err != nil || err2 != nil || limit <= 0 {
+		return u
+	}
+	end := first.AddDate(0, 1, 0)
+	switch {
+	case day.Before(first):
+		u.DailyAvailable = limit / int64(daysBetween(first, end))
+	case day.Before(end) && u.Remaining > 0:
+		u.DailyAvailable = u.Remaining / int64(daysBetween(day, end))
 	}
 	return u
 }
 
-func daysLeft(month, today string) int {
-	first, err := time.Parse("2006-01", month)
-	if err != nil {
-		return 0
-	}
-	end := first.AddDate(0, 1, 0)
-	day, err := time.Parse(time.DateOnly, today)
-	if err != nil || !day.Before(end) {
-		return 0
-	}
-	if day.Before(first) {
-		day = first
-	}
-	return int(end.Sub(day).Hours() / 24)
+func daysBetween(from, to time.Time) int {
+	return int(to.Sub(from).Hours() / 24)
 }

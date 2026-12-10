@@ -19,10 +19,11 @@ type WriteContext struct {
 	EarliestLiveDates map[string]string
 	BalancesBefore    map[BalanceKey]int64
 	LaterCashCounts   map[string][]TransactionRow
+	LaterSales        map[string][]TransactionRow
 }
 
 func (c WriteContext) empty() bool {
-	return c.Targets == nil && c.OpeningDates == nil && c.EarliestLiveDates == nil && c.BalancesBefore == nil && c.LaterCashCounts == nil
+	return c.Targets == nil && c.OpeningDates == nil && c.EarliestLiveDates == nil && c.BalancesBefore == nil && c.LaterCashCounts == nil && c.LaterSales == nil
 }
 
 type position struct {
@@ -123,6 +124,25 @@ func (v view) laterCashCounts(accountID, from string) []TransactionRow {
 			out = append(out, t)
 		}
 	}
+	return out
+}
+
+func (v view) laterSales(accountID, from string) []TransactionRow {
+	var out []TransactionRow
+	if !v.memory() {
+		for _, t := range v.ctx.LaterSales[accountID] {
+			if t.Date >= from {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	for _, t := range v.l.txs {
+		if t.live() && t.Kind == KindTransfer && t.AccountID == accountID && t.Date >= from {
+			out = append(out, t)
+		}
+	}
+	slices.SortFunc(out, func(x, y TransactionRow) int { return positionOf(x).compare(positionOf(y)) })
 	return out
 }
 

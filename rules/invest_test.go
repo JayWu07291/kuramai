@@ -149,3 +149,34 @@ func TestArchivingASettlementAccountInUseIsRefused(t *testing.T) {
 		t.Errorf("投資帳戶封存後，交割帳戶仍不能封存：%v", err)
 	}
 }
+
+func TestBuyingRejectsANegativeAmount(t *testing.T) {
+	assertInputError(t, assemble(emptyLedger(t), newTx("buy", buy(day, -yen))), rules.CodeInvalidAmount, "")
+}
+
+func TestChangingABuyThatALaterSaleNeedsIsRefused(t *testing.T) {
+	_, l := send(t, bought(t), newTx("sell", sell(day, 1000*yen, 1200*yen)))
+	for name, c := range map[string]rules.Change{
+		"刪除買進": rules.DeleteTransaction{TxID: "buy"},
+		"買進改少": rules.EditTransaction{TxID: "buy", Entry: buy("2026-11-02", 500*yen)},
+		"買進改晚": rules.EditTransaction{TxID: "buy", Entry: buy("2026-11-20", 1000*yen)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertInputError(t, assemble(l, c), rules.CodeInvalidSaleCost, "")
+		})
+	}
+	if err := assemble(l, rules.EditTransaction{TxID: "buy", Entry: buy("2026-11-02", 1500*yen)}); err != nil {
+		t.Errorf("買進改多被擋下：%v", err)
+	}
+}
+
+func TestChangingABuyChecksLaterSalesFromTheWriteContext(t *testing.T) {
+	_, l := send(t, bought(t), newTx("sell", sell(day, 1000*yen, 1200*yen)))
+	in := rules.AssembleInput{Changes: []rules.Change{rules.DeleteTransaction{TxID: "buy"}}, Now: now, Ctx: rules.WriteContext{
+		Targets:        map[string]rules.TransactionRow{"buy": rowOf(t, l, "buy")},
+		BalancesBefore: map[rules.BalanceKey]int64{{AccountID: "broker", Date: day, ExcludeTxID: "sell"}: 1000 * yen},
+		LaterSales:     map[string][]rules.TransactionRow{"broker": {rowOf(t, l, "sell")}},
+	}}
+	_, err := rules.NewLedger(1, testSettings()).Assemble(in)
+	assertInputError(t, err, rules.CodeInvalidSaleCost, "")
+}

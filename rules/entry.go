@@ -275,6 +275,11 @@ func buildTransfer(e Transfer, u usable) (built, error) {
 	if rule.Mode == ModeInvestSell {
 		return buildSale(e, row, u)
 	}
+	if rule.Mode == ModeInvestBuy {
+		if err := checkBuy(e); err != nil {
+			return built{}, err
+		}
+	}
 	if rule.Mode != ModeExchange {
 		in := Signed(KindTransfer, e.Amount)
 		row.ToAccountDelta = &in
