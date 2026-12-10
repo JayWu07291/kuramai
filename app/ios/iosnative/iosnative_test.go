@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-func TestNewBridgeIsUnsupportedOutsideIOS(t *testing.T) {
-	b, err := NewBridge()
-	if !errors.Is(err, errors.ErrUnsupported) {
-		t.Fatalf("NewBridge() = %v, %v; want errors.ErrUnsupported", b, err)
+func TestNewIsUnsupportedOutsideIOS(t *testing.T) {
+	b, err := New()
+	if b != nil || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("New() = %v, %v; want nil, errors.ErrUnsupported", b, err)
 	}
 }
