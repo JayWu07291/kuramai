@@ -2,7 +2,7 @@
   "cloudflare-guard": {
     "PreToolUse": [
       {
-        "matcher": "run_command|call_mcp_tool|mcp__cloudflare__execute",
+        "matcher": "run_command|call_mcp_tool|mcp__cloudflare__execute|mcp__.*fastsh.*",
         "hooks": [{ "type": "command", "command": "go run github.com/JayWu07291/kuramai/cmd/cloudflare-guard antigravity", "timeout": 10 }]
       }
     ]

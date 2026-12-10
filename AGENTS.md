@@ -9,7 +9,7 @@
 - **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting real data (a reset of the local or test ledger does not count), force-pushing, changing anything outside the repo, or modifying production R2 resources by hand.
 
 ## Agent skills
-- For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs`: look up pinned MyGo docs and Go signatures via `go run ./cmd/mygodocs` instead of reading, grepping, or sed-ing `GOMODCACHE` directly.
+- For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs`: look up pinned MyGo docs and Go signatures via `go run ./cmd/mygodocs` instead of reading, grepping, or sed-ing `GOMODCACHE` directly (including via `fastsh` MCP).
 The skills these docs name (`tdd`, `code-review`, `pr`, `ste-zht`, `writing-for-agents`, `domain-modeling`, `wayfinder`, `triage`, `grilling`, `prototype`, `diagnosing-bugs`) are the user's own, installed per agent. An agent without one follows the doc's own steps and says in the report which skill it lacked.
 
 ### Issue tracker
