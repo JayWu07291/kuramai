@@ -41,6 +41,7 @@ func testSettings() rules.Settings {
 			{ID: "dividend", Kind: rules.KindIncome},
 			{ID: rules.FxGainLossID, Kind: rules.KindExpense, Name: "匯兌損益", IsSystem: true},
 			{ID: rules.UnrecordedExpenseID, Kind: rules.KindExpense, Name: "未記錄的支出", IsSystem: true},
+			{ID: rules.InvestGainLossID, Kind: rules.KindIncome, Name: "投資損益", IsSystem: true},
 		},
 	}
 }

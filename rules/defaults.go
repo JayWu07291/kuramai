@@ -1,7 +1,5 @@
 package rules
 
-const InvestGainLossID = "invest-gain-loss"
-
 func DefaultSettings() Settings {
 	return Settings{
 		Categories: []Category{

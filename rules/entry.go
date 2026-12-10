@@ -257,7 +257,7 @@ func buildTransfer(e Transfer, u usable) (built, error) {
 	if err != nil {
 		return built{}, err
 	}
-	if rule.Mode != ModeExchange && e.ToAmount != 0 {
+	if rule.Mode != ModeExchange && rule.Mode != ModeInvestSell && e.ToAmount != 0 {
 		return built{}, inputError(CodeInvalidToAmount, "幣別相同的轉帳沒有換到的金額")
 	}
 	if rule.Mode == ModeExchange && e.ToAmount == 0 {
@@ -271,6 +271,9 @@ func buildTransfer(e Transfer, u usable) (built, error) {
 		Kind: KindTransfer, Date: e.Date, Item: strings.TrimSpace(e.Item), Note: optional(strings.TrimSpace(e.Note)),
 		AccountID: from.ID, ToAccountID: &to.ID, OrigCurrency: from.Currency, OrigAmount: e.Amount,
 		AccountDelta: -Signed(KindTransfer, e.Amount), TagIDs: tags,
+	}
+	if rule.Mode == ModeInvestSell {
+		return buildSale(e, row, u)
 	}
 	if rule.Mode != ModeExchange {
 		in := Signed(KindTransfer, e.Amount)
