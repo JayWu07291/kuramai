@@ -24,6 +24,10 @@ type signer struct {
 }
 
 func (s signer) sign(req *http.Request, payloadHash string, now time.Time) {
+	_, _ = s.signSteps(req, payloadHash, now)
+}
+
+func (s signer) signSteps(req *http.Request, payloadHash string, now time.Time) (canonical, toSign string) {
 	t := now.UTC()
 	amzDate := t.Format(amzDateLayout)
 	day := t.Format("20060102")
@@ -37,9 +41,9 @@ func (s signer) sign(req *http.Request, payloadHash string, now time.Time) {
 	req.URL.RawQuery = query
 	names, block := canonicalHeaders(req)
 
-	canonical := strings.Join([]string{req.Method, path, query, block, names, payloadHash}, "\n")
+	canonical = strings.Join([]string{req.Method, path, query, block, names, payloadHash}, "\n")
 	scope := strings.Join([]string{day, s.region, s.service, "aws4_request"}, "/")
-	toSign := strings.Join([]string{sigV4Algorithm, amzDate, scope, hexSHA256([]byte(canonical))}, "\n")
+	toSign = strings.Join([]string{sigV4Algorithm, amzDate, scope, hexSHA256([]byte(canonical))}, "\n")
 
 	key := hmacSHA256([]byte("AWS4"+s.secretAccessKey), day)
 	for _, part := range []string{s.region, s.service, "aws4_request"} {
@@ -47,6 +51,7 @@ func (s signer) sign(req *http.Request, payloadHash string, now time.Time) {
 	}
 	signature := hex.EncodeToString(hmacSHA256(key, toSign))
 	req.Header.Set("Authorization", sigV4Algorithm+" Credential="+s.accessKeyID+"/"+scope+",SignedHeaders="+names+",Signature="+signature)
+	return canonical, toSign
 }
 
 func canonicalURI(path string) string {

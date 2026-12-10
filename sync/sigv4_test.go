@@ -67,3 +67,37 @@ func TestSigV4MatchesTheAWSDocumentedS3Examples(t *testing.T) {
 		})
 	}
 }
+
+func TestSigV4BuildsTheDocumentedCanonicalRequestAndStringToSign(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, "https://examplebucket.s3.amazonaws.com/test.txt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-9")
+	emptyHash := hexSHA256(nil)
+	canonical, toSign := awsExampleSigner().signSteps(req, emptyHash, awsExampleTime)
+	wantCanonical := strings.Join([]string{
+		"GET",
+		"/test.txt",
+		"",
+		"host:examplebucket.s3.amazonaws.com",
+		"range:bytes=0-9",
+		"x-amz-content-sha256:" + emptyHash,
+		"x-amz-date:20130524T000000Z",
+		"",
+		"host;range;x-amz-content-sha256;x-amz-date",
+		emptyHash,
+	}, "\n")
+	if canonical != wantCanonical {
+		t.Errorf("canonical request\n得到 %s\n要   %s", canonical, wantCanonical)
+	}
+	wantToSign := strings.Join([]string{
+		"AWS4-HMAC-SHA256",
+		"20130524T000000Z",
+		"20130524/us-east-1/s3/aws4_request",
+		"7344ae5b7ee6c3e7e6b0fe0640412a37625d1fbfff95c48bbb2dc43964946972",
+	}, "\n")
+	if toSign != wantToSign {
+		t.Errorf("string to sign\n得到 %s\n要   %s", toSign, wantToSign)
+	}
+}

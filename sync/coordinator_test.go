@@ -606,3 +606,48 @@ func TestUnpairingClearsCredentialsAndCursorButKeepsTheLedger(t *testing.T) {
 		t.Errorf("解除配對後上傳得到 %v，要 ErrNotPaired", err)
 	}
 }
+
+func TestADivergenceKeepsWhyTheRemotePreviewFailed(t *testing.T) {
+	w := newWorld(t)
+	a := w.paired("a")
+	a.store.commit()
+	mustPush(t, a)
+	b := w.paired("b")
+	b.store.commit()
+	w.seed(2, fakeLedger{UserVersion: 2, Version: 7, TxCount: 7, Device: "newer"}, t0)
+	_, err := b.coord.Pull(bg)
+	if !errors.Is(err, ErrDiverged) || !errors.Is(err, ErrUnsupportedUserVersion) {
+		t.Fatalf("拉取得到 %v，要 ErrDiverged 加 ErrUnsupportedUserVersion", err)
+	}
+	st := state(t, b)
+	if st.Status != StatusDiverged || st.Divergence == nil || st.Divergence.PreviewError == "" || st.Divergence.RemotePreview.UserVersion != 2 {
+		t.Errorf("分歧狀態 %+v，要記下 user_version 2 與預覽錯誤", st.Divergence)
+	}
+	if got := b.store.current(); got.Version != 2 || got.Device != "a" {
+		t.Errorf("b 的帳本被改成 %+v", got)
+	}
+}
+
+func TestAConflictReportsDivergedWithoutAuthFailure(t *testing.T) {
+	_, b := divergedPair(t)
+	if _, err := b.coord.Push(bg); errors.Is(err, ErrAuthFailed) {
+		t.Errorf("分歧中上傳得到 %v，不得帶 ErrAuthFailed", err)
+	}
+}
+
+func TestRestoreStopsWithoutRequestsAfterA403(t *testing.T) {
+	w := newWorld(t)
+	seedHistory(w, 2, time.Hour)
+	d := w.paired("a")
+	w.srv.SetAccessKeyID("rotated-access")
+	if _, err := d.coord.Pull(bg); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("拉取得到 %v，要 ErrAuthFailed", err)
+	}
+	before := len(w.srv.Requests())
+	if err := d.coord.RestoreSnapshot(bg, 1, ""); !errors.Is(err, ErrAuthFailed) {
+		t.Errorf("還原得到 %v，要 ErrAuthFailed", err)
+	}
+	if after := len(w.srv.Requests()); after != before {
+		t.Errorf("憑證失效後還原又發出 %d 次請求", after-before)
+	}
+}

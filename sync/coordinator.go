@@ -64,6 +64,7 @@ type DivergenceInfo struct {
 	RemoteSeq     uint64          `json:"remote_seq"`
 	LocalTxCount  int             `json:"local_tx_count"`
 	RemotePreview SnapshotPreview `json:"remote_preview"`
+	PreviewError  string          `json:"preview_error,omitempty"`
 }
 
 type Resolution int
@@ -175,7 +176,7 @@ func (c *Coordinator) open() (session, SyncState, error) {
 	return session{creds: creds, client: c.client(creds)}, st, nil
 }
 
-func (c *Coordinator) fail(st SyncState, err error) error {
+func (c *Coordinator) recordAuthFailure(st SyncState, err error) error {
 	if errors.Is(err, ErrAuthFailed) && st.Status != StatusAuthFailed403 {
 		st.Status = StatusAuthFailed403
 		return errors.Join(err, c.saveState(st))
@@ -267,18 +268,21 @@ func (c *Coordinator) preview(ctx context.Context, s session, sum SnapshotSummar
 }
 
 func (c *Coordinator) diverge(ctx context.Context, s session, st SyncState, head SnapshotSummary) (*DivergenceInfo, error) {
-	preview, err := c.preview(ctx, s, head, nil)
-	if errors.Is(err, ErrAuthFailed) {
-		return nil, c.fail(st, err)
+	preview, perr := c.preview(ctx, s, head, nil)
+	if errors.Is(perr, ErrAuthFailed) {
+		return nil, c.recordAuthFailure(st, perr)
 	}
 	localTx, lerr := c.cfg.Store.LiveTxCount(ctx)
 	info := &DivergenceInfo{LocalSeq: st.SyncedSeq, RemoteSeq: head.Seq, LocalTxCount: localTx, RemotePreview: preview}
+	if perr != nil {
+		info.PreviewError = perr.Error()
+	}
 	st.Status = StatusDiverged
 	st.Divergence = info
 	if err := c.saveState(st); err != nil {
-		return info, err
+		return info, errors.Join(ErrDiverged, err)
 	}
-	return info, errors.Join(ErrDiverged, lerr)
+	return info, errors.Join(ErrDiverged, perr, lerr)
 }
 
 func (c *Coordinator) Pair(ctx context.Context, creds Credentials) (PullResult, error) {
@@ -326,7 +330,7 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 	}
 	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
 	if err != nil {
-		return PullResult{}, c.fail(st, err)
+		return PullResult{}, c.recordAuthFailure(st, err)
 	}
 	head := headSeq(snaps)
 	if head <= st.SyncedSeq {
@@ -342,7 +346,7 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 	}
 	raw, err := c.fetch(ctx, s.client, snaps[0].ObjectKey, currentKeys(s.creds, nil))
 	if err != nil {
-		return PullResult{}, c.fail(st, err)
+		return PullResult{}, c.recordAuthFailure(st, err)
 	}
 	if err := c.adopt(ctx, st, head, raw); err != nil {
 		return PullResult{}, err
@@ -392,18 +396,19 @@ func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq u
 	}
 	err = s.client.PutObjectIfNoneMatch(ctx, snapshotKey(seq), blob)
 	if errors.Is(err, ErrPreconditionFailed) {
+		head := SnapshotSummary{Seq: seq, ObjectKey: snapshotKey(seq)}
 		snaps, lerr := listSnapshots(ctx, s.client, snapshotPrefix)
-		if lerr != nil {
-			return PushResult{}, errors.Join(ErrDiverged, c.fail(st, lerr))
+		if errors.Is(lerr, ErrAuthFailed) {
+			return PushResult{}, c.recordAuthFailure(st, lerr)
 		}
-		if len(snaps) == 0 {
-			return PushResult{}, err
+		if lerr == nil && len(snaps) > 0 && snaps[0].Seq >= seq {
+			head = snaps[0]
 		}
-		_, derr := c.diverge(ctx, s, st, snaps[0])
-		return PushResult{}, errors.Join(ErrDiverged, derr)
+		_, derr := c.diverge(ctx, s, st, head)
+		return PushResult{}, derr
 	}
 	if err != nil {
-		return PushResult{}, c.fail(st, err)
+		return PushResult{}, c.recordAuthFailure(st, err)
 	}
 	if err := c.markSynced(st, seq, version); err != nil {
 		return PushResult{Uploaded: true, Seq: seq}, err
@@ -440,7 +445,7 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 	}
 	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
 	if err != nil {
-		return c.fail(st, err)
+		return c.recordAuthFailure(st, err)
 	}
 	switch choice {
 	case ResolveForcePushLocal:
@@ -452,7 +457,7 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 		}
 		raw, err := c.fetch(ctx, s.client, snaps[0].ObjectKey, currentKeys(s.creds, nil))
 		if err != nil {
-			return c.fail(st, err)
+			return c.recordAuthFailure(st, err)
 		}
 		return c.adopt(ctx, st, snaps[0].Seq, raw)
 	}
@@ -468,7 +473,7 @@ func (c *Coordinator) ListSnapshots(ctx context.Context) ([]SnapshotSummary, err
 	}
 	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
 	if err != nil {
-		return nil, c.fail(st, err)
+		return nil, c.recordAuthFailure(st, err)
 	}
 	return snaps, nil
 }
@@ -510,10 +515,10 @@ func (c *Coordinator) InspectSnapshot(ctx context.Context, seq uint64, extraKey 
 	}
 	sum, err := c.find(ctx, s, seq)
 	if err != nil {
-		return SnapshotPreview{}, c.fail(st, err)
+		return SnapshotPreview{}, c.recordAuthFailure(st, err)
 	}
 	p, err := c.preview(ctx, s, sum, extra)
-	return p, c.fail(st, err)
+	return p, c.recordAuthFailure(st, err)
 }
 
 func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey string) error {
@@ -527,16 +532,19 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 	if err != nil {
 		return err
 	}
+	if st.Status == StatusAuthFailed403 {
+		return ErrAuthFailed
+	}
 	raw, err := c.fetch(ctx, s.client, snapshotKey(seq), currentKeys(s.creds, extra))
 	if err != nil {
-		return c.fail(st, err)
+		return c.recordAuthFailure(st, err)
 	}
 	if _, _, err := c.cfg.Store.InspectBytes(ctx, raw, c.cfg.MaxUserVersion); err != nil {
 		return err
 	}
 	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
 	if err != nil {
-		return c.fail(st, err)
+		return c.recordAuthFailure(st, err)
 	}
 	next := headSeq(snaps) + 1
 	blob, err := SealSnapshot(raw, s.creds.KeyID, s.creds.Key, c.cfg.Rand)
@@ -544,7 +552,7 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 		return err
 	}
 	if err := s.client.PutObjectIfNoneMatch(ctx, snapshotKey(next), blob); err != nil {
-		return c.fail(st, err)
+		return c.recordAuthFailure(st, err)
 	}
 	if err := c.adopt(ctx, st, next, raw); err != nil {
 		return err
@@ -577,7 +585,7 @@ func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSec
 		if newToken {
 			return err
 		}
-		return c.fail(st, err)
+		return c.recordAuthFailure(st, err)
 	}
 	client := c.client(next)
 	snaps, err := listSnapshots(ctx, client, snapshotPrefix)

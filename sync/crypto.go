@@ -16,7 +16,10 @@ const (
 	keyIDSize       = 8
 	keySize         = 32
 	nonceSize       = 12
-	headerSize      = len(snapshotMagic) + 1 + keyIDSize + nonceSize
+	versionOffset   = len(snapshotMagic)
+	keyIDOffset     = versionOffset + 1
+	nonceOffset     = keyIDOffset + keyIDSize
+	headerSize      = nonceOffset + nonceSize
 )
 
 func NewSnapshotKey(r io.Reader) (keyID string, key []byte, err error) {
@@ -46,9 +49,9 @@ func SealSnapshot(rawDB []byte, keyID string, key []byte, r io.Reader) ([]byte, 
 	}
 	header := make([]byte, headerSize, headerSize+zipped.Len()+aead.Overhead())
 	copy(header, snapshotMagic)
-	header[4] = snapshotVersion
-	copy(header[5:], id)
-	nonce := header[5+keyIDSize:]
+	header[versionOffset] = snapshotVersion
+	copy(header[keyIDOffset:], id)
+	nonce := header[nonceOffset:]
 	if _, err := io.ReadFull(r, nonce); err != nil {
 		return nil, fmt.Errorf("產生 GCM nonce：%w", err)
 	}
@@ -56,13 +59,13 @@ func SealSnapshot(rawDB []byte, keyID string, key []byte, r io.Reader) ([]byte, 
 }
 
 func PeekKeyID(blob []byte) (string, error) {
-	if len(blob) < headerSize || string(blob[:4]) != snapshotMagic {
+	if len(blob) < headerSize || string(blob[:versionOffset]) != snapshotMagic {
 		return "", fmt.Errorf("快照檔頭不是 %s：%w", snapshotMagic, ErrCorruptSnapshot)
 	}
-	if blob[4] != snapshotVersion {
-		return "", fmt.Errorf("快照格式版本 %d 不認得：%w", blob[4], ErrCorruptSnapshot)
+	if blob[versionOffset] != snapshotVersion {
+		return "", fmt.Errorf("快照格式版本 %d 不認得：%w", blob[versionOffset], ErrCorruptSnapshot)
 	}
-	return hex.EncodeToString(blob[5 : 5+keyIDSize]), nil
+	return hex.EncodeToString(blob[keyIDOffset:nonceOffset]), nil
 }
 
 func OpenSnapshot(blob []byte, keys map[string][]byte) (rawDB []byte, keyID string, err error) {
@@ -79,7 +82,7 @@ func OpenSnapshot(blob []byte, keys map[string][]byte) (rawDB []byte, keyID stri
 		return nil, keyID, err
 	}
 	header := blob[:headerSize]
-	zipped, err := aead.Open(nil, header[5+keyIDSize:], blob[headerSize:], header)
+	zipped, err := aead.Open(nil, header[nonceOffset:], blob[headerSize:], header)
 	if err != nil {
 		return nil, keyID, fmt.Errorf("快照解密失敗：%w", ErrCorruptSnapshot)
 	}
