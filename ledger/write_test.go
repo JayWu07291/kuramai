@@ -253,3 +253,15 @@ func TestAnExistingTransactionIDCannotBeInsertedAgain(t *testing.T) {
 		t.Errorf("交易 a 的日期變成 %s", got)
 	}
 }
+
+func TestTwoNewSameDayCashCountsInOneCommitEachStopAtTheirOwnPlace(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(5), rules.Rates{}, count("middle", "2026-11-10", "cash", 800*k, at(5)))
+	mustCommit(t, s, at(8), rules.Rates{}, count("first", "2026-11-10", "cash", 900*k, at(3)), count("last", "2026-11-10", "cash", 600*k, at(7)))
+	want := map[string]int64{"first": 100 * k, "middle": 100 * k, "last": 200 * k}
+	for id, d := range want {
+		if got := txOf(t, s, id).OrigAmount; got != d {
+			t.Errorf("盤點 %s 差額 %d，要 %d", id, got, d)
+		}
+	}
+}

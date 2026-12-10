@@ -342,7 +342,7 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 			if !e.insert {
 				created = wctx.Targets[e.id].CreatedAt
 			}
-			need(rules.BalanceKey{AccountID: en.PaymentAccountID, Date: en.Date, ExcludeTxID: exclude}, cutoff(en.Date, created, e.id))
+			need(rules.BalanceKey{AccountID: en.PaymentAccountID, Date: en.Date, ExcludeTxID: e.id}, cutoff(en.Date, created, e.id))
 		case rules.Transfer:
 			if accounts[en.FromAccountID].Kind == rules.AccountInvestment {
 				k := rules.BalanceKey{AccountID: en.FromAccountID, Date: en.Date, ExcludeTxID: exclude}
