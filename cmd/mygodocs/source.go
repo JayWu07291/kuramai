@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/JayWu07291/kuramai/internal/atomicfile"
 )
 
 const mygoModule = "github.com/egoist/mygo"
@@ -223,41 +225,22 @@ func writeIndexWithFallback(primary, ver, lang string, idx *Index) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if err := atomicWriteFile(primary, data); err == nil {
+	if err := writeIndex(primary, data); err == nil {
 		return primary, nil
 	}
 	fallback := cacheFilePath(filepath.Join(os.TempDir(), "mygo-docs"), ver, lang)
 	if fallback == primary {
 		return "", errors.New("failed to write index cache")
 	}
-	if err := atomicWriteFile(fallback, data); err != nil {
+	if err := writeIndex(fallback, data); err != nil {
 		return "", err
 	}
 	return fallback, nil
 }
 
-func atomicWriteFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+func writeIndex(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "index-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	return nil
+	return atomicfile.Write(path, data)
 }

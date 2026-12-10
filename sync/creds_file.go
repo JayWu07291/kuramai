@@ -83,7 +83,7 @@ func (f *fileCredStore) Save(creds Credentials) error {
 	if err != nil {
 		return fmt.Errorf("加密憑證檔 %s：%w", path, err)
 	}
-	return writeFileAtomic(path, sealed)
+	return writePrivateFile(path, sealed)
 }
 
 func (f *fileCredStore) Delete(env string) error {

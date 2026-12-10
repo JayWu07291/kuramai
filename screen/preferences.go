@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/JayWu07291/kuramai/internal/atomicfile"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -39,5 +40,5 @@ func (p Preferences) Save(dir string) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(dir, preferencesFile), data)
+	return atomicfile.Write(filepath.Join(dir, preferencesFile), data)
 }
