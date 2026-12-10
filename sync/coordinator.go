@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	gosync "sync"
 	"time"
+
+	"github.com/JayWu07291/kuramai/internal/atomicfile"
 )
 
 const (
@@ -153,7 +156,7 @@ func (c *Coordinator) saveState(st SyncState) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(c.cfg.StateFile, raw)
+	return writePrivateFile(c.cfg.StateFile, raw)
 }
 
 func (c *Coordinator) client(creds Credentials) S3Client {
@@ -561,6 +564,13 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 	return nil
 }
 
+type rotationSource struct {
+	head    uint64
+	raw     []byte
+	version int64
+	adopt   bool
+}
+
 func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSecret string) (string, error) {
 	if (newTokenAccess == "") != (newTokenSecret == "") {
 		return "", errors.New("新 token 的 access key ID 與 secret 要同時提供或同時省略")
@@ -574,73 +584,95 @@ func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSec
 	if st.Status == StatusDiverged {
 		return "", ErrDiverged
 	}
-	next := s.creds
+	base := s.creds
 	newToken := newTokenAccess != ""
 	if newToken {
-		next.AccessKeyID, next.SecretAccessKey = newTokenAccess, newTokenSecret
+		base.AccessKeyID, base.SecretAccessKey = newTokenAccess, newTokenSecret
 	} else if st.Status == StatusAuthFailed403 {
 		return "", ErrAuthFailed
 	}
-	failure := func(err error) error {
-		if newToken {
-			return err
-		}
-		return c.recordAuthFailure(st, err)
+	client := c.client(base)
+	src, err := c.rotationSource(ctx, s.creds, st, client)
+	if err != nil {
+		return "", c.rotationFailure(st, newToken, err)
 	}
-	client := c.client(next)
+	next, recovery, err := c.uploadWithNewKey(ctx, client, base, src)
+	if err != nil {
+		return "", c.rotationFailure(st, newToken, err)
+	}
+	return recovery, c.commitRotation(ctx, st, client, next, src)
+}
+
+func (c *Coordinator) rotationFailure(st SyncState, newToken bool, err error) error {
+	if newToken {
+		return err
+	}
+	return c.recordAuthFailure(st, err)
+}
+
+func (c *Coordinator) rotationSource(ctx context.Context, current Credentials, st SyncState, client S3Client) (rotationSource, error) {
 	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
 	if err != nil {
-		return "", failure(err)
+		return rotationSource{}, err
 	}
-	head := headSeq(snaps)
+	src := rotationSource{head: headSeq(snaps)}
 	var remote []byte
-	if head > 0 {
-		if remote, err = c.fetch(ctx, client, snaps[0].ObjectKey, currentKeys(s.creds, nil)); err != nil {
-			return "", failure(err)
+	if src.head > 0 {
+		if remote, err = c.fetch(ctx, client, snaps[0].ObjectKey, currentKeys(current, nil)); err != nil {
+			return rotationSource{}, err
 		}
 	}
 	local, err := c.cfg.Store.LedgerVersion(ctx)
 	if err != nil {
-		return "", err
+		return rotationSource{}, err
 	}
-	adopt := head > st.SyncedSeq && local == st.SyncedLedgerVersion
-	if head > st.SyncedSeq && !adopt {
-		return "", fmt.Errorf("本機有未上傳的修改且雲端有較新的快照，請先同步並解決分歧：%w", ErrDiverged)
+	if src.head <= st.SyncedSeq {
+		src.raw, src.version, err = c.cfg.Store.SnapshotBytes(ctx)
+		return src, err
 	}
-	raw, version := remote, int64(0)
-	if adopt {
-		if _, _, err := c.cfg.Store.InspectBytes(ctx, raw, c.cfg.MaxUserVersion); err != nil {
-			return "", err
-		}
-	} else if raw, version, err = c.cfg.Store.SnapshotBytes(ctx); err != nil {
-		return "", err
+	if local != st.SyncedLedgerVersion {
+		return rotationSource{}, fmt.Errorf("本機有未上傳的修改且雲端有較新的快照，請先同步並解決分歧：%w", ErrDiverged)
 	}
+	if _, _, err := c.cfg.Store.InspectBytes(ctx, remote, c.cfg.MaxUserVersion); err != nil {
+		return rotationSource{}, err
+	}
+	src.raw, src.adopt = remote, true
+	return src, nil
+}
+
+func (c *Coordinator) uploadWithNewKey(ctx context.Context, client S3Client, base Credentials, src rotationSource) (Credentials, string, error) {
+	next := base
+	var err error
 	next.KeyID, next.Key, err = NewSnapshotKey(c.cfg.Rand)
 	if err != nil {
-		return "", err
+		return Credentials{}, "", err
 	}
 	recovery, err := EncodeRecoveryKey(next.KeyID, next.Key)
 	if err != nil {
-		return "", err
+		return Credentials{}, "", err
 	}
-	blob, err := SealSnapshot(raw, next.KeyID, next.Key, c.cfg.Rand)
+	blob, err := SealSnapshot(src.raw, next.KeyID, next.Key, c.cfg.Rand)
 	if err != nil {
-		return "", err
+		return Credentials{}, "", err
 	}
-	if err := client.PutObjectIfNoneMatch(ctx, snapshotKey(head+1), blob); err != nil {
-		return "", failure(err)
+	if err := client.PutObjectIfNoneMatch(ctx, snapshotKey(src.head+1), blob); err != nil {
+		return Credentials{}, "", err
 	}
+	return next, recovery, nil
+}
+
+func (c *Coordinator) commitRotation(ctx context.Context, st SyncState, client S3Client, next Credentials, src rotationSource) error {
 	if err := c.cfg.Creds.Save(next); err != nil {
-		return recovery, fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
+		return fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
 	}
-	if adopt {
-		return recovery, c.adopt(ctx, st, head+1, raw)
+	if src.adopt {
+		return c.adopt(ctx, st, src.head+1, src.raw)
 	}
-	if err := c.markSynced(st, head+1, version); err != nil {
-		return recovery, err
+	if err := c.markSynced(st, src.head+1, src.version); err != nil {
+		return err
 	}
 	c.cleanup(ctx, client)
-	return recovery, nil
+	return nil
 }
 
 func (c *Coordinator) Unpair() error {
@@ -653,4 +685,11 @@ func (c *Coordinator) Unpair() error {
 		return err
 	}
 	return nil
+}
+
+func writePrivateFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, data)
 }
