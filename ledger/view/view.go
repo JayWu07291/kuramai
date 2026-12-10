@@ -1,0 +1,199 @@
+package view
+
+import (
+	"context"
+	"errors"
+
+	"github.com/JayWu07291/kuramai/rules"
+)
+
+var ErrUnsupportedUserVersion = errors.New("unsupported sqlite user_version")
+
+type CommitResult struct {
+	LedgerVersion int64
+	TxIDs         []string
+}
+
+type PendingRateKey struct {
+	Date     string
+	Currency string
+}
+
+type TransactionView struct {
+	Row             rules.TransactionRow
+	CategoryID      string
+	CategoryName    string
+	SubcategoryName string
+	SubcategoryIcon string
+	Swatch          int
+	AccountName     string
+	ToAccountName   string
+	MerchantName    string
+	TagNames        []string
+}
+
+type DayGroup struct {
+	Date         string
+	NetAmount    int64
+	Transactions []TransactionView
+}
+
+type HomeMonthData struct {
+	Month      string
+	Expense    int64
+	Income     int64
+	Net        int64
+	Days       []DayGroup
+	MissingSub bool
+}
+
+type CalendarMonthData struct {
+	Month  string
+	DayNet map[string]int64
+}
+
+type StreakInfo struct {
+	Days          int
+	RecordedToday bool
+}
+
+type AccountSummary struct {
+	Account     rules.PaymentAccount
+	Balance     int64
+	OpeningDate string
+}
+
+type AccountsData struct {
+	CashAndBank []AccountSummary
+	Foreign     []AccountSummary
+	ICCard      []AccountSummary
+	Investment  []AccountSummary
+	Archived    []AccountSummary
+}
+
+type AccountMonthGroup struct {
+	Month        string
+	MonthNet     int64
+	Transactions []TransactionView
+}
+
+type AccountDetailData struct {
+	Summary     AccountSummary
+	OpeningRow  *TransactionView
+	MonthGroups []AccountMonthGroup
+}
+
+type StatsPeriod string
+
+const (
+	PeriodMonth    StatsPeriod = "month"
+	PeriodSixMonth StatsPeriod = "six_month"
+	PeriodYear     StatsPeriod = "year"
+	PeriodCustom   StatsPeriod = "custom"
+)
+
+type StatsQuery struct {
+	Tab       string
+	Period    StatsPeriod
+	Anchor    string
+	StartDate string
+	EndDate   string
+}
+
+type StatsDrillFilter struct {
+	Query         StatsQuery
+	CategoryID    string
+	SubcategoryID string
+	MerchantID    string
+	BalanceBucket string
+}
+
+type CategoryStat struct {
+	CategoryID    string
+	Name          string
+	Swatch        int
+	Amount        int64
+	Subcategories []SubcategoryStat
+}
+
+type SubcategoryStat struct {
+	SubcategoryID string
+	Name          string
+	Icon          string
+	Swatch        int
+	Amount        int64
+}
+
+type MerchantStat struct {
+	MerchantID string
+	Name       string
+	Count      int
+	Amount     int64
+}
+
+type BalancePoint struct {
+	Bucket  string
+	Income  int64
+	Expense int64
+	Net     int64
+}
+
+type StatsData struct {
+	Total       int64
+	PrevTotal   *int64
+	Categories  []CategoryStat
+	Merchants   []MerchantStat
+	BalanceLine []BalancePoint
+}
+
+type CategoryBudgetStatus struct {
+	CategoryID string
+	Name       string
+	Limit      int64
+	Spent      int64
+	Percent    float64
+}
+
+type BudgetStatus struct {
+	Month          string
+	TotalLimit     int64
+	TotalSpent     int64
+	Remaining      int64
+	DailyAvailable int64
+	AlertLevel     int
+	ByCategory     []CategoryBudgetStatus
+}
+
+type ExportRow struct {
+	Date            string
+	Kind            rules.Kind
+	CategoryName    string
+	SubcategoryName string
+	MerchantName    string
+	Item            string
+	TWDAmount       int64
+	OrigAmount      int64
+	OrigCurrency    string
+	AccountLabel    string
+	Tags            string
+	Note            string
+}
+
+type LedgerReader interface {
+	LedgerVersion(ctx context.Context) (int64, error)
+	Settings(ctx context.Context) (rules.Settings, error)
+	HomeMonth(ctx context.Context, month string) (HomeMonthData, error)
+	CalendarMonth(ctx context.Context, month string) (CalendarMonthData, error)
+	Search(ctx context.Context, query string, limit int) ([]TransactionView, error)
+	Streak(ctx context.Context, today string) (StreakInfo, error)
+	Accounts(ctx context.Context) (AccountsData, error)
+	AccountDetail(ctx context.Context, accountID string) (AccountDetailData, error)
+	AccountBalanceAt(ctx context.Context, accountID, date, excludeTxID string) (int64, error)
+	Stats(ctx context.Context, q StatsQuery) (StatsData, error)
+	StatsDrillDown(ctx context.Context, filter StatsDrillFilter) ([]TransactionView, error)
+	BudgetStatus(ctx context.Context, month, today string) (BudgetStatus, error)
+	RecurringList(ctx context.Context) ([]rules.RecurringRule, error)
+	ItemUsage(ctx context.Context, subcategoryID string) (rules.ItemUsage, error)
+	SubcategoryUses(ctx context.Context) (rules.Uses, error)
+	MerchantTagUses(ctx context.Context) (rules.MerchantTagUses, error)
+}
