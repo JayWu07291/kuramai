@@ -8,14 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	gosync "sync"
 	"time"
-
-	"github.com/JayWu07291/kuramai/internal/atomicfile"
 )
 
 const (
@@ -592,7 +589,7 @@ func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSec
 		return "", ErrAuthFailed
 	}
 	client := c.client(base)
-	src, err := c.rotationSource(ctx, s.creds, st, client)
+	src, err := c.loadRotationSource(ctx, s.creds, st, client)
 	if err != nil {
 		return "", c.rotationFailure(st, newToken, err)
 	}
@@ -610,7 +607,7 @@ func (c *Coordinator) rotationFailure(st SyncState, newToken bool, err error) er
 	return c.recordAuthFailure(st, err)
 }
 
-func (c *Coordinator) rotationSource(ctx context.Context, current Credentials, st SyncState, client S3Client) (rotationSource, error) {
+func (c *Coordinator) loadRotationSource(ctx context.Context, current Credentials, st SyncState, client S3Client) (rotationSource, error) {
 	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
 	if err != nil {
 		return rotationSource{}, err
@@ -685,11 +682,4 @@ func (c *Coordinator) Unpair() error {
 		return err
 	}
 	return nil
-}
-
-func writePrivateFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return atomicfile.Write(path, data)
 }
