@@ -50,11 +50,19 @@ var motions = map[string]motionToken{
 	"loading":             {duration: ms(1200), curve: easeInOut},
 }
 
+func motion(name string) motionToken {
+	m, ok := motions[name]
+	if !ok {
+		panic("DESIGN.md 沒有動效 " + name)
+	}
+	return m
+}
+
 func enterExit(in, out string, t ui.Transition) *ui.Transition {
-	i, o := motions[in], motions[out]
+	i, o := motion(in), motion(out)
 	t.Animation = i.animation()
 	t.ExitDuration, t.ExitEase = o.duration, o.ease()
 	return &t
 }
 
-var toastShown = motions["toast-enter"].duration + motions["toast-exit"].delay
+var toastShown = motion("toast-enter").duration + motion("toast-exit").delay

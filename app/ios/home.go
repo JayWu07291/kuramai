@@ -142,7 +142,7 @@ func (a *app) homeRow(r screen.HomeRow) {
 	row.Children(func() {
 		icon, color := categoryIcon(r.Icon), a.swatch(r.Swatch)
 		if r.Transfer {
-			icon, color = transferIcon, a.swatch(0)
+			icon, color = transferIcon, a.color(func(r roles) s.Color { return r.Text })
 		}
 		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {

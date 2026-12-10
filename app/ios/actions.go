@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"net/url"
 	"time"
 
@@ -31,7 +32,8 @@ type app struct {
 	online     bool
 	cancelPush func()
 	look       *ui.Signal[look]
-	toast      *ui.Signal[string]
+	toast      *ui.Signal[toastNote]
+	pushing    int
 
 	probing   bool
 	native    iosnative.Bridge
@@ -72,7 +74,7 @@ func (a *app) initSignals() {
 	}
 	a.rev = ui.NewSignal(0)
 	a.look = ui.NewSignal(lookOf(a.state.Themes))
-	a.toast = ui.NewSignal("")
+	a.toast = ui.NewSignal(toastNote{})
 	a.sheetSig = ui.NewSignal(a.sheet)
 	a.newName = ui.NewSignal("")
 	a.currencyOpen = ui.NewSignal(a.choosingCurrency)
@@ -213,10 +215,12 @@ func (a *app) readItems(subcategoryID string) {
 	a.io(func(ctx context.Context, b *backend) {
 		u, err = b.store.ItemUsage(ctx, subcategoryID)
 	}, func() {
-		delete(a.itemsAsked, subcategoryID)
-		if err == nil {
-			a.state.SetItemUsage(subcategoryID, u)
+		if err != nil {
+			log.Print(err)
+			return
 		}
+		delete(a.itemsAsked, subcategoryID)
+		a.state.SetItemUsage(subcategoryID, u)
 	})
 }
 

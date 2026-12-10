@@ -193,6 +193,25 @@ func TestLeavingTheFrontWithNothingToUploadStartsNoTask(t *testing.T) {
 
 func TestAReinstalledAppRestoresTheCloudLedgerWithoutDiverging(t *testing.T) {
 	_, creds := cloud(t)
+	pcPushesLunch(t, creds)
+
+	a, _ := startedApp(t, func(a *app) {
+		_ = a.creds.Save(creds)
+		stale := []byte(`{"synced_seq": 5, "synced_ledger_version": 9, "status": "none"}`)
+		if err := os.WriteFile(filepath.Join(a.dataDir, "test.sync_state.json"), stale, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if n := liveCount(t, a); n != 1 {
+		t.Fatalf("重裝後帳本有 %d 筆交易，要從雲端還原 1 筆", n)
+	}
+	if st, err := a.back.coord.State(); err != nil || st.Status != ksync.StatusNone || st.SyncedSeq != 1 {
+		t.Errorf("重裝後同步狀態 %+v，要沒有分歧且同步到 1 號快照", st)
+	}
+}
+
+func pcPushesLunch(t *testing.T, creds ksync.Credentials) {
+	t.Helper()
 	s := entrySettings()
 	pc, err := ledger.Open(bg, filepath.Join(t.TempDir(), "pc.db"), ledger.OpenOptions{Defaults: &s})
 	if err != nil {
@@ -213,19 +232,5 @@ func TestAReinstalledAppRestoresTheCloudLedgerWithoutDiverging(t *testing.T) {
 	}
 	if _, err := pcSync.Push(bg); err != nil {
 		t.Fatal(err)
-	}
-
-	a, _ := startedApp(t, func(a *app) {
-		_ = a.creds.Save(creds)
-		stale := []byte(`{"synced_seq": 5, "synced_ledger_version": 9, "status": "none"}`)
-		if err := os.WriteFile(filepath.Join(a.dataDir, "test.sync_state.json"), stale, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if n := liveCount(t, a); n != 1 {
-		t.Fatalf("重裝後帳本有 %d 筆交易，要從雲端還原 1 筆", n)
-	}
-	if st, err := a.back.coord.State(); err != nil || st.Status != ksync.StatusNone || st.SyncedSeq != 1 {
-		t.Errorf("重裝後同步狀態 %+v，要沒有分歧且同步到 1 號快照", st)
 	}
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"log"
 
-	"github.com/JayWu07291/kuramai/app/ios/iosnative"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo"
@@ -56,7 +55,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		a.dataDir = dirOf(mygo.PathUserData)
 		if a.about.testChannel() {
-			a.native, a.nativeErr = iosnative.New()
+			a.native, a.nativeErr = bridgeOf(a.platform)
 		}
 		a.online = a.platform.Online()
 		a.state = screen.New(a.online, a.today(), screen.LoadPreferences(a.dataDir), screen.LoadThemes(a.dataDir))

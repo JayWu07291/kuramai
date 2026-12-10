@@ -18,16 +18,22 @@ func (a *app) clock() time.Time {
 	return time.Now()
 }
 
+var errNoLedger = errors.New("帳本沒有打開")
+
 func (a *app) io(work func(ctx context.Context, b *backend), then func()) {
 	if a.run == nil {
 		return
 	}
+	opened := false
 	a.run.do(func(ctx context.Context) {
 		if a.back != nil {
+			opened = true
 			work(ctx, a.back)
 		}
 	}, func() {
-		then()
+		if opened {
+			then()
+		}
 		a.bump()
 	})
 }
@@ -78,7 +84,7 @@ func (a *app) syncFailed(err error) {
 		return
 	}
 	log.Print(err)
-	a.showToast("同步沒有完成：" + err.Error())
+	a.showError("同步沒有完成：" + err.Error())
 }
 
 func (a *app) reload() {
@@ -93,69 +99,94 @@ func (a *app) reread() {
 }
 
 func (a *app) write(sub screen.Submission, saved string, done func(error)) {
+	if a.run == nil {
+		done(errNoLedger)
+		return
+	}
 	month, now := a.state.Month, a.clock()
-	err := errors.New("帳本沒有打開")
+	err := errNoLedger
 	var r reading
-	a.io(func(ctx context.Context, b *backend) {
-		if err = b.commit(ctx, sub.Changes, now); err == nil {
-			r = b.read(ctx, month)
+	a.run.do(func(ctx context.Context) {
+		if a.back == nil {
+			return
+		}
+		if err = a.back.commit(ctx, sub.Changes, now); err == nil {
+			r = a.back.read(ctx, month)
 		}
 	}, func() {
 		done(err)
 		if err != nil {
-			a.showToast("沒有存成：" + err.Error())
-			return
+			a.showError("沒有存成：" + err.Error())
+		} else {
+			r.apply(&a.state)
+			if saved != "" {
+				a.showToast(saved)
+			}
+			a.wrote()
 		}
-		r.apply(&a.state)
-		if saved != "" {
-			a.showToast(saved)
-		}
-		a.wrote()
+		a.bump()
 	})
-	if a.run == nil {
-		done(err)
-	}
 }
 
 func (a *app) wrote() {
 	if !a.state.Sync.Paired || a.run == nil {
 		return
 	}
-	if a.cancelPush != nil {
-		a.cancelPush()
-	}
+	a.stopPush()
 	a.cancelPush = a.run.after(pushDelay, func() {
 		a.cancelPush = nil
 		a.pushNow(func() {})
 	})
 }
 
+func (a *app) stopPush() {
+	if a.cancelPush != nil {
+		a.cancelPush()
+		a.cancelPush = nil
+	}
+}
+
 func (a *app) pushNow(finished func()) {
 	month := a.state.Month
 	var r reading
 	var err error
-	a.io(func(ctx context.Context, b *backend) {
-		err = b.push(ctx)
-		r = b.read(ctx, month)
+	opened := false
+	a.pushing++
+	a.run.do(func(ctx context.Context) {
+		if a.back == nil {
+			return
+		}
+		opened = true
+		err = a.back.push(ctx)
+		r = a.back.read(ctx, month)
 	}, func() {
-		r.apply(&a.state)
-		a.syncFailed(err)
+		a.pushing--
+		if opened {
+			r.apply(&a.state)
+			a.syncFailed(err)
+		}
 		finished()
+		a.bump()
 	})
 }
 
 func (a *app) flush() {
-	if a.cancelPush == nil {
+	waiting := a.cancelPush != nil
+	if !waiting && a.pushing == 0 {
 		return
 	}
-	a.cancelPush()
-	a.cancelPush = nil
+	a.stopPush()
 	task := a.platform.BeginBackgroundTask("kuramai-sync")
-	a.pushNow(func() {
+	end := func() {
 		if err := task.Close(); err != nil {
 			log.Print(err)
 		}
-	})
+	}
+	if waiting {
+		a.pushNow(end)
+		return
+	}
+	a.run.do(func(context.Context) {}, end)
 }
 
 func (a *app) tryCashCount(t screen.CashCountTrial) {
@@ -167,14 +198,27 @@ func (a *app) tryCashCount(t screen.CashCountTrial) {
 }
 
 func (a *app) networkChanged(online bool) {
+	was := a.online
 	a.online = online
-	if a.state.CameOnline(online) {
+	a.state.CameOnline(online)
+	if online && !was {
 		a.syncNow()
 	}
 	a.bump()
 }
 
+type toastNote struct {
+	text   string
+	failed bool
+}
+
 func (a *app) showToast(text string) {
 	a.initSignals()
-	a.toast.Set(text)
+	a.toast.Set(toastNote{text: text})
+}
+
+func (a *app) showError(text string) {
+	a.initSignals()
+	a.platform.Haptic(HapticError)
+	a.toast.Set(toastNote{text: text, failed: true})
 }

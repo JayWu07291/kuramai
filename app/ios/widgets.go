@@ -81,11 +81,11 @@ var tabs = []tabItem{
 func (a *app) tabCapsule() {
 	c := ui.Current()
 	safe := c.SafeArea()
-	ui.Row().Key("tab-capsule").Style(
+	a.smoothFill(ui.Row().Key("tab-capsule").Style(
 		s.Position(s.Absolute), s.Left(func() s.Length { return s.Px((c.Size().Get().Width - capsuleWidth) / 2) }),
 		s.Bottom(func() s.Length { return s.Px(safe.Get().Bottom + floatOffset) }),
 		s.Width(capsuleWidth), s.Height(capsuleHeight), s.Padding(4), s.Align(s.Center),
-	).Role(ui.RoleTabList).Label("分頁").Children(func() {
+	).Role(ui.RoleTabList).Label("分頁"), surface, capsule).Children(func() {
 		for _, it := range tabs {
 			if it.tab == screen.TabEntry {
 				a.smoothFill(ui.Column().Key(it.key).Style(s.Width(56), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Margin(0, 4)).
@@ -113,7 +113,7 @@ func (a *app) tabCapsule() {
 						return r.Raised
 					}
 					return s.Transparent
-				})), ui.Animate(&ui.Transition{Animation: motions["indicator"].animation(), Colors: true}),
+				})), ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Colors: true}),
 			).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
 				a.state.Open(it.tab)
 				a.bump()
@@ -122,11 +122,6 @@ func (a *app) tabCapsule() {
 				ui.Text(it.label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(color))
 			})
 		}
-	}).Draw(func(p *ui.Painter, r ui.Rect) {
-		fill := a.look.Peek().of(p.Theme().Dark).Surface
-		p.Transform(ui.Translation(r.X, r.Y), func() {
-			p.FillPath(smoothPath(ui.Rect{W: r.W, H: r.H}, cornersOf([]float32{capsule})), fill)
-		})
 	})
 }
 
@@ -273,7 +268,7 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 								return r.Accent
 							}
 							return s.Transparent
-						})), ui.Animate(&ui.Transition{Animation: motions["selection"].animation(), Colors: true}),
+						})), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}),
 					).Role(ui.RoleButton).Label(date).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
 						ui.Text(date[8:]).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
 							switch {
@@ -328,13 +323,13 @@ func (a *app) toastHost() {
 	c := ui.Current()
 	safe := c.SafeArea()
 	var cancel func()
-	ui.Watch(a.toast.Get, func(text, _ string) {
+	ui.Watch(a.toast.Get, func(note, _ toastNote) {
 		if cancel != nil {
 			cancel()
 			cancel = nil
 		}
-		if text != "" {
-			cancel = c.After(toastShown, func() { a.toast.Set("") })
+		if note.text != "" {
+			cancel = c.After(toastShown, func() { a.toast.Set(toastNote{}) })
 		}
 	})
 	ui.OnCleanup(func() {
@@ -342,7 +337,7 @@ func (a *app) toastHost() {
 			cancel()
 		}
 	})
-	ui.Show(func() bool { return a.toast.Get() != "" }, func() {
+	ui.Show(func() bool { return a.toast.Get().text != "" }, func() {
 		ui.Overlay(func() {
 			a.smoothFill(ui.Row().Key("toast").Style(
 				s.Position(s.Absolute), s.Top(func() s.Length { return s.Px(safe.Get().Top + 8) }), s.AlignSelf(s.Center),
@@ -350,8 +345,18 @@ func (a *app) toastHost() {
 				ui.Animate(enterExit("toast-enter", "toast-exit", ui.Transition{Opacity: true, Pose: true})),
 				s.Enter(s.Opacity(0), s.Y(-12)), s.Exit(s.Opacity(0), s.Y(-12)),
 			).Role(ui.RoleStatus), surface, capsule).Children(func() {
-				ui.Icon(checkIcon).Style(s.FontSize(18), s.TextColor(a.color(accent)))
-				ui.Text(a.toast).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
+				ui.Icon(func() *ui.SVG {
+					if a.toast.Get().failed {
+						return warningIcon
+					}
+					return checkIcon
+				}).Style(s.FontSize(18), s.TextColor(a.color(func(r roles) s.Color {
+					if a.toast.Get().failed {
+						return r.Danger
+					}
+					return r.Accent
+				})))
+				ui.Text(func() string { return a.toast.Get().text }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
 			})
 		})
 	})

@@ -69,6 +69,14 @@ func (r *testRunner) after(d time.Duration, fn func()) func() {
 	return func() { tm.done = true }
 }
 
+func (r *testRunner) fireCancelled() {
+	timers := r.timers
+	r.timers = nil
+	for _, tm := range timers {
+		tm.fn()
+	}
+}
+
 func (r *testRunner) fire() {
 	timers := r.timers
 	r.timers = nil

@@ -172,6 +172,7 @@ func cornersOf(radii []float32) [4]float32 {
 
 func (a *app) smoothFill(el ui.Element, pick func(roles) s.Color, radii ...float32) ui.Element {
 	corners := cornersOf(radii)
+	ui.Watch(a.look.Get, func(_, _ look) { el.Repaint() })
 	return el.Draw(func(p *ui.Painter, r ui.Rect) {
 		fill := pick(a.look.Peek().of(p.Theme().Dark))
 		p.Transform(ui.Translation(r.X, r.Y), func() {
