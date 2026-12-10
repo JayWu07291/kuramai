@@ -7,7 +7,7 @@ import (
 
 func bottomSheet(title string, close func(), body func()) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	safe := c.SafeArea()
 	size := c.Size()
 	ui.Overlay(func() {

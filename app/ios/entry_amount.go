@@ -10,7 +10,7 @@ import (
 )
 
 func (a *app) amountRow() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
 			ui.Icon(func() *ui.SVG {
@@ -97,18 +97,20 @@ func (a *app) amountRow() {
 				}
 				return cmp.Or(a.state.Entry.SubcategoryName(), "品項")
 			}
-			ui.TextInput(a.itemText).Placeholder(itemPlaceholder).ReturnKey(ui.ReturnDone).OnChange(func() {
+			ui.TextInput(a.itemText).Placeholder(itemPlaceholder).ReturnKey(ui.ReturnDone).
+				OnSubmit(func() {
+					if e := a.state.Entry; e != nil {
+						e.Keypad = true
+					}
+					first.Focus()
+					a.bump()
+				}).OnChange(func() {
 				if e := a.state.Entry; e != nil {
 					e.TypeItem(a.itemText.Peek())
 					a.bump()
 				}
-			}).OnSubmit(func() {
-				if e := a.state.Entry; e != nil {
-					e.Keypad = true
-				}
-				first.Focus()
-				a.bump()
-			}).Key("item").Label("品項").Style(s.Width(104), s.NoShrink(true), s.Height(44)).OnFocus(func(in bool) {
+			}).
+				Key("item").Label("品項").Style(s.Width(104), s.NoShrink(true), s.Height(44)).OnFocus(func(in bool) {
 				if in && a.state.Entry != nil && a.state.Entry.Keypad {
 					a.state.Entry.Keypad = false
 					a.bump()
@@ -162,7 +164,7 @@ func (a *app) currencyButton() {
 }
 
 func (a *app) liveAmountBox(key string, name func() string, box func() screen.Calculator, active, small func() bool, choose func()) ui.Element {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	return ui.Column().Key(key).Style(
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(52),
 		s.Justify(s.Center), s.Align(s.End), s.Padding(0, t.Space(2)),
@@ -195,7 +197,7 @@ func (a *app) liveAmountBox(key string, name func() string, box func() screen.Ca
 }
 
 func staticAmountBox(name string, box screen.Calculator, active, small bool, choose func()) ui.Element {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	color := s.Palette.Text
 	if box.Dim() {
 		color = s.Palette.TextMuted

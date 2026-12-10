@@ -25,7 +25,7 @@ func (a *app) openCategories() {
 }
 
 func (a *app) categoriesView() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Watch(a.rev.Get, func(_, _ int) {
 		if a.state.Categories.NeedsRead() {
 			a.readCategories()
@@ -88,7 +88,7 @@ func (a *app) categoriesView() {
 }
 
 func (a *app) manageTabs() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	tab := func(key, name string, active func() bool, choose func()) {
 		el := ui.Column().Key(key).Style(s.Height(44), s.Justify(s.Center), s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(0, t.Space(2)), s.Background(s.Transparent)).
 			Role(ui.RoleTab).Label(name).Selected(active).Focusable()
@@ -191,7 +191,7 @@ func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 		a.state.OpenSubcategoryForm(sub.ID, "")
 		a.bump()
 	}).Children(func() {
-		ui.Icon(categoryIcon(sub.Icon)).Style(s.FontSize(24), s.TextColor(colorOf(t, sub.Swatch)), s.NoShrink(true))
+		ui.Icon(categoryIcon(sub.Icon)).Style(s.FontSize(24), s.TextColor(colorOf(sub.Swatch)), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
 			ui.Text(sub.Name).Style(s.FontSize(17))
 			if note != "" {
@@ -205,11 +205,11 @@ func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 
 var swatches = []string{"#e6a078", "#d99cc8", "#af98e1", "#62abe7", "#5ac7c8", "#68c7b0", "#76c598", "#dfb76f", "#e88081", "#98acb3"}
 
-func colorOf(t *ui.Theme, swatch int) s.Color {
+func colorOf(swatch int) s.Color {
 	if swatch >= 1 && swatch <= len(swatches) {
 		return s.Hex(swatches[swatch-1])
 	}
-	return t.Text
+	return s.Palette.Text
 }
 
 func (a *app) nameRows(noun string, choices []screen.Choice, open func(id string)) {
@@ -349,7 +349,6 @@ func (a *app) nameSheet(noun string, f *screen.NameForm, save func()) {
 }
 
 func (a *app) subcategoryForm() {
-	t := ui.Current().Theme()
 	f := a.state.SubcategoryForm
 	if f == nil {
 		return
@@ -360,6 +359,7 @@ func (a *app) subcategoryForm() {
 	nameField(&f.Name, a.rev, a.bump)
 	ui.Dynamic(func() {
 		a.rev.Get()
+		t := ui.Current().Theme()
 		f := a.state.SubcategoryForm
 		if f == nil {
 			return
@@ -374,7 +374,7 @@ func (a *app) subcategoryForm() {
 				for _, code := range rules.Icons {
 					on := ui.NewSignal(code == f.Icon)
 					ui.Toggle(on, "").Key("icon-"+code).Label("圖示 "+code).Style(s.Width(s.Fill), s.Height(44)).Children(func() {
-						ui.Icon(categoryIcon(code)).Style(s.FontSize(24), s.TextColor(colorOf(t, f.Swatch)))
+						ui.Icon(categoryIcon(code)).Style(s.FontSize(24), s.TextColor(colorOf(f.Swatch)))
 					}).OnChange(func() {
 						f.Icon = code
 						a.bump()

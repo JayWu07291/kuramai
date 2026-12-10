@@ -132,7 +132,7 @@ func readError(message string, loaded bool) {
 }
 
 func (a *app) settingsView() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Gap(t.Space(3)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
 		ui.Text("設定").Style(s.FontSize(28), s.FontWeight(s.Bold))
 		a.about.view()
@@ -140,7 +140,7 @@ func (a *app) settingsView() {
 }
 
 func (a *app) tabBar() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	tab := func(key string, which screen.Tab, label string, icon *ui.SVG) {
 		color := func() s.Color {
 			a.rev.Get()

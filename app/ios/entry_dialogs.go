@@ -90,14 +90,16 @@ func (a *app) entrySheets() {
 		case sheetNote:
 			noteSig := ui.NewSignal(e.Note)
 			bottomSheet("備註", a.closeSheet, func() {
-				ui.TextInput(noteSig).Placeholder("可以不填").ReturnKey(ui.ReturnDone).OnChange(func() {
+				ui.TextInput(noteSig).Placeholder("可以不填").ReturnKey(ui.ReturnDone).
+					OnSubmit(func() {
+						a.closeSheet()
+					}).OnChange(func() {
 					if cur := a.state.Entry; cur != nil {
 						cur.Note = noteSig.Peek()
 						a.bump()
 					}
-				}).OnSubmit(func() {
-					a.closeSheet()
-				}).Label("備註").Style(s.Width(s.Fill), s.Height(44)).AutoFocus()
+				}).
+					Label("備註").Style(s.Width(s.Fill), s.Height(44)).AutoFocus()
 			})
 		case sheetItems:
 			bottomSheet("更多品項", a.closeSheet, func() {
@@ -214,7 +216,7 @@ func (a *app) itemSheet(e *screen.Entry) {
 }
 
 func (a *app) nameInput(noun string, formFn func() *screen.NameForm, submit func()) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	sending := func() bool {
 		a.rev.Get()
 		f := formFn()
@@ -279,7 +281,7 @@ func (a *app) openCurrencyWheel(e *screen.Entry) {
 }
 
 func (a *app) currencyDialog() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Watch(a.currencyOpen.Get, func(open, _ bool) {
 		a.choosingCurrency = open
 	})
@@ -366,7 +368,7 @@ func (a *app) currencyDialog() {
 }
 
 func (a *app) subcategoryDialog() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Watch(a.subcatDialogOpen.Get, func(open, prev bool) {
 		if prev && !open && a.state.SubcategoryForm != nil && !a.state.SubcategoryForm.Editing() {
 			a.state.CloseCategoryForms()
