@@ -1,0 +1,196 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/JayWu07291/kuramai/ledger"
+	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rates"
+	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
+	ksync "github.com/JayWu07291/kuramai/sync"
+)
+
+const pushDelay = 3 * time.Second
+
+type backend struct {
+	env    string
+	dbPath string
+	store  *ledger.Store
+	coord  *ksync.Coordinator
+	creds  ksync.CredStore
+	rates  *rates.Client
+}
+
+type backendConfig struct {
+	env      string
+	dir      string
+	creds    ksync.CredStore
+	rates    *rates.Client
+	platform Platform
+	now      func() time.Time
+	defaults *rules.Settings
+}
+
+func openBackend(ctx context.Context, cfg backendConfig) (*backend, error) {
+	if cfg.dir == "" {
+		return nil, errors.New("這台裝置沒有存放帳本的資料夾")
+	}
+	if err := os.MkdirAll(cfg.dir, 0o700); err != nil {
+		return nil, err
+	}
+	dbPath := filepath.Join(cfg.dir, cfg.env+".db")
+	stateFile := filepath.Join(cfg.dir, cfg.env+".sync_state.json")
+	if _, err := os.Stat(dbPath); errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(stateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	defaults := cfg.defaults
+	if defaults == nil {
+		d := rules.DefaultSettings()
+		defaults = &d
+	}
+	store, err := ledger.Open(ctx, dbPath, ledger.OpenOptions{Defaults: defaults})
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.platform.ExcludeFromBackup(dbPath); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return nil, errors.Join(fmt.Errorf("帳本排除 iCloud 備份：%w", err), store.Close())
+	}
+	coord := ksync.NewCoordinator(ksync.CoordinatorConfig{
+		Env: cfg.env, Store: store, Creds: cfg.creds, StateFile: stateFile,
+		MaxUserVersion: ledger.CurrentUserVersion, Now: cfg.now,
+	})
+	return &backend{env: cfg.env, dbPath: dbPath, store: store, coord: coord, creds: cfg.creds, rates: cfg.rates}, nil
+}
+
+func (b *backend) paired() bool {
+	_, err := b.creds.Load(b.env)
+	return err == nil
+}
+
+func (b *backend) unsynced(ctx context.Context) (bool, error) {
+	st, err := b.coord.State()
+	if err != nil {
+		return false, err
+	}
+	v, err := b.store.LedgerVersion(ctx)
+	return v != st.SyncedLedgerVersion, err
+}
+
+func (b *backend) syncPipeline(ctx context.Context, online bool, today string, now time.Time) error {
+	paired := b.paired()
+	if paired {
+		if !online {
+			return nil
+		}
+		if _, err := b.coord.Pull(ctx); err != nil {
+			return err
+		}
+	}
+	if _, err := b.store.GenerateDueRecurring(ctx, today, now); err != nil {
+		return err
+	}
+	if online {
+		if _, err := ledger.FillPendingRates(ctx, b.store, b.rates, now); err != nil {
+			return err
+		}
+	}
+	if !paired {
+		return nil
+	}
+	return b.push(ctx)
+}
+
+func (b *backend) push(ctx context.Context) error {
+	if !b.paired() {
+		return nil
+	}
+	dirty, err := b.unsynced(ctx)
+	if err != nil || !dirty {
+		return err
+	}
+	_, err = b.coord.Push(ctx)
+	return err
+}
+
+func (b *backend) commit(ctx context.Context, changes []rules.Change, now time.Time) error {
+	var r rules.Rates
+	tried := map[rules.RateDay]bool{}
+	for {
+		_, err := b.store.Commit(ctx, changes, now, r)
+		var missing *rules.MissingError
+		if !errors.As(err, &missing) {
+			return err
+		}
+		var days []rules.RateDay
+		for _, it := range missing.Items {
+			if it.Kind != rules.MissingMarketRate {
+				return err
+			}
+			d := rules.RateDay{Currency: it.ID, Date: it.Date}
+			if !tried[d] {
+				tried[d] = true
+				days = append(days, d)
+			}
+		}
+		if len(days) == 0 {
+			return err
+		}
+		if ferr := b.rates.FetchBatch(ctx, days, &r); ferr != nil {
+			return ferr
+		}
+	}
+}
+
+type reading struct {
+	settings rules.Settings
+	subUses  rules.Uses
+	mtUses   rules.MerchantTagUses
+	home     view.HomeMonthData
+	accounts view.AccountsData
+	paired   bool
+	sync     ksync.SyncState
+	version  int64
+	err      error
+}
+
+func (b *backend) read(ctx context.Context, month string) reading {
+	var r reading
+	var errs [7]error
+	r.settings, errs[0] = b.store.Settings(ctx)
+	r.subUses, errs[1] = b.store.SubcategoryUses(ctx)
+	r.mtUses, errs[2] = b.store.MerchantTagUses(ctx)
+	r.home, errs[3] = b.store.HomeMonth(ctx, month)
+	r.accounts, errs[4] = b.store.Accounts(ctx)
+	r.sync, errs[5] = b.coord.State()
+	r.version, errs[6] = b.store.LedgerVersion(ctx)
+	r.paired = b.paired()
+	r.err = errors.Join(errs[:]...)
+	return r
+}
+
+func (r reading) apply(st *screen.App) {
+	if r.err != nil {
+		st.Home.Error = r.err.Error()
+		return
+	}
+	st.SetSettings(r.settings, r.subUses, r.mtUses)
+	st.SetHomeMonth(r.home)
+	st.SetAccounts(r.accounts)
+	st.SetSyncState(r.paired, r.sync, r.version)
+}
+
+func (b *backend) cashCount(ctx context.Context, t screen.CashCountTrial) (screen.CashCountResult, error) {
+	book, err := b.store.AccountBalanceAt(ctx, t.Count.PaymentAccountID, t.Count.Date, t.TxID)
+	if err != nil {
+		return screen.CashCountResult{}, err
+	}
+	return screen.CashCountResult{BookBalance: book, Difference: t.Count.ActualAmount - book}, nil
+}

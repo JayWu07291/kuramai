@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -173,7 +174,7 @@ func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 		a.state.OpenSubcategoryForm(sub.ID, "")
 		a.bump()
 	}).Children(func() {
-		ui.Icon(categoryIcon(sub.Icon)).Style(s.FontSize(24), s.TextColor(colorOf(sub.Swatch)), s.NoShrink(true))
+		ui.Icon(categoryIcon(sub.Icon)).Style(s.FontSize(24), s.TextColor(a.swatch(sub.Swatch)), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
 			ui.Text(sub.Name).Style(s.FontSize(17))
 			if note != "" {
@@ -183,15 +184,6 @@ func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 		ui.Icon(nextIcon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	})
 	ui.Divider().Key("div-sub-" + sub.ID)
-}
-
-var swatches = []string{"#e6a078", "#d99cc8", "#af98e1", "#62abe7", "#5ac7c8", "#68c7b0", "#76c598", "#dfb76f", "#e88081", "#98acb3"}
-
-func colorOf(swatch int) s.Color {
-	if swatch >= 1 && swatch <= len(swatches) {
-		return s.Hex(swatches[swatch-1])
-	}
-	return s.Palette.Text
 }
 
 func (a *app) nameRows(noun string, choices []screen.Choice, open func(id string)) {
@@ -257,7 +249,7 @@ func (a *app) categorySheets() {
 			if f.Editing() {
 				title = "主類別設定"
 			}
-			bottomSheet(title, closeForms, func() {
+			a.bottomSheet(title, closeForms, func() {
 				nameField(&f.Name, a.rev, a.bump)
 				ui.Dynamic(func() {
 					a.rev.Get()
@@ -281,7 +273,7 @@ func (a *app) categorySheets() {
 			if f.Editing() {
 				title = "子類別設定"
 			}
-			bottomSheet(title, closeForms, func() { a.subcategoryForm() })
+			a.bottomSheet(title, closeForms, func() { a.subcategoryForm() })
 		case "tag-new", "tag-edit":
 			if a.state.TagForm != nil {
 				a.nameSheet("標籤", a.state.TagForm, a.saveTag)
@@ -318,7 +310,7 @@ func (a *app) nameSheet(noun string, f *screen.NameForm, save func()) {
 	if f.Editing() {
 		title = noun + "改名"
 	}
-	bottomSheet(title, func() {
+	a.bottomSheet(title, func() {
 		a.state.CloseCategoryForms()
 		a.bump()
 	}, func() {
@@ -356,7 +348,7 @@ func (a *app) subcategoryForm() {
 				for _, code := range rules.Icons {
 					on := ui.NewSignal(code == f.Icon)
 					ui.Toggle(on, "").Key("icon-"+code).Label("圖示 "+code).Style(s.Width(s.Fill), s.Height(44)).Children(func() {
-						ui.Icon(categoryIcon(code)).Style(s.FontSize(24), s.TextColor(colorOf(f.Swatch)))
+						ui.Icon(categoryIcon(code)).Style(s.FontSize(24), s.TextColor(a.swatch(f.Swatch)))
 					}).OnChange(func() {
 						f.Icon = code
 						a.bump()
@@ -367,10 +359,10 @@ func (a *app) subcategoryForm() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
 			label("顏色")
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(t.Space(1))).Children(func() {
-				for i, color := range swatches {
+				for i := range len(roles{}.Swatches) {
 					on := ui.NewSignal(i+1 == f.Swatch)
-					ui.Toggle(on, "").Key("color-"+color).Label(colorName(i)).Style(s.Width(44), s.Height(44)).Children(func() {
-						ui.Row().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(s.Hex(color)))
+					ui.Toggle(on, "").Key(fmt.Sprint("color-", i+1)).Label(colorName(i)).Style(s.Width(44), s.Height(44)).Children(func() {
+						ui.Row().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(a.swatch(i+1)))
 					}).OnChange(func() {
 						f.Swatch = i + 1
 						a.bump()

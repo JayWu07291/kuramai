@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestEveryIconCodeHasOneSVG(t *testing.T) {
@@ -14,6 +15,24 @@ func TestEveryIconCodeHasOneSVG(t *testing.T) {
 	}
 	if len(categoryIcons) != len(rules.Icons) {
 		t.Errorf("有 %d 個 SVG，代碼有 %d 個", len(categoryIcons), len(rules.Icons))
+	}
+}
+
+func TestTheAreasNavigationAndSyncIconsAreEmbedded(t *testing.T) {
+	icons := map[string]*ui.SVG{
+		"pie-chart-2-line": statsIcon, "calendar-line": calendarIcon, "search-line": searchIcon, "fire-line": streakIcon,
+		"cloud-line": cloudIcon, "cloud-off-line": cloudOffIcon, "qr-code-line": qrIcon, "history-line": historyIcon,
+		"repeat-line": repeatIcon, "palette-line": paletteIcon, "check-line": checkIcon, "close-line": closeIcon,
+		"more-2-line": moreIcon, "arrow-up-down-line": sortIcon, "file-copy-line": copyIcon, "clipboard-line": pasteIcon,
+		"error-warning-line": warningIcon, "stock-line": stockIcon,
+	}
+	for name, icon := range icons {
+		if icon == nil || remixIcons[name] != icon {
+			t.Errorf("%s 沒有載入", name)
+		}
+	}
+	if len(remixIcons) != 16+18 {
+		t.Errorf("remix/ 有 %d 個圖示，要 34 個", len(remixIcons))
 	}
 }
 

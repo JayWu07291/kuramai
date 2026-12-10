@@ -9,19 +9,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-//go:embed icons/category/*.svg
-var categorySVGs embed.FS
+var (
+	//go:embed icons/category/*.svg
+	categorySVGs embed.FS
+	//go:embed icons/remix/*.svg
+	remixSVGs embed.FS
+)
 
-var categoryIcons = parseCategoryIcons()
+var (
+	categoryIcons = parseIcons(categorySVGs, "icons/category/*.svg")
+	remixIcons    = parseIcons(remixSVGs, "icons/remix/*.svg")
+)
 
-func parseCategoryIcons() map[string]*ui.SVG {
-	files, err := fs.Glob(categorySVGs, "icons/category/*.svg")
+func parseIcons(fsys embed.FS, pattern string) map[string]*ui.SVG {
+	files, err := fs.Glob(fsys, pattern)
 	if err != nil {
 		panic(err)
 	}
 	icons := map[string]*ui.SVG{}
 	for _, f := range files {
-		b, err := categorySVGs.ReadFile(f)
+		b, err := fsys.ReadFile(f)
 		if err != nil {
 			panic(err)
 		}
@@ -30,9 +37,55 @@ func parseCategoryIcons() map[string]*ui.SVG {
 	return icons
 }
 
+func remix(name string) *ui.SVG {
+	icon, ok := remixIcons[name]
+	if !ok {
+		panic("沒有 Remix 圖示 " + name)
+	}
+	return icon
+}
+
 func categoryIcon(code string) *ui.SVG {
 	if icon, ok := categoryIcons[code]; ok {
 		return icon
 	}
 	return categoryIcons["ellipsis"]
 }
+
+var (
+	homeIcon      = remix("home-5-line")
+	walletIcon    = remix("wallet-3-line")
+	settingsIcon  = remix("settings-3-line")
+	refreshIcon   = remix("refresh-line")
+	previousIcon  = remix("arrow-left-s-line")
+	nextIcon      = remix("arrow-right-s-line")
+	eyeIcon       = remix("eye-line")
+	eyeOffIcon    = remix("eye-off-line")
+	backspaceIcon = remix("delete-back-2-line")
+	cardIcon      = remix("bank-card-line")
+	tagIcon       = remix("price-tag-3-line")
+	noteIcon      = remix("sticky-note-line")
+	storeIcon     = remix("store-2-line")
+	addIcon       = remix("add-line")
+	deleteIcon    = remix("delete-bin-line")
+	transferIcon  = remix("arrow-left-right-line")
+
+	statsIcon    = remix("pie-chart-2-line")
+	calendarIcon = remix("calendar-line")
+	searchIcon   = remix("search-line")
+	streakIcon   = remix("fire-line")
+	cloudIcon    = remix("cloud-line")
+	cloudOffIcon = remix("cloud-off-line")
+	qrIcon       = remix("qr-code-line")
+	historyIcon  = remix("history-line")
+	repeatIcon   = remix("repeat-line")
+	paletteIcon  = remix("palette-line")
+	checkIcon    = remix("check-line")
+	closeIcon    = remix("close-line")
+	moreIcon     = remix("more-2-line")
+	sortIcon     = remix("arrow-up-down-line")
+	copyIcon     = remix("file-copy-line")
+	pasteIcon    = remix("clipboard-line")
+	warningIcon  = remix("error-warning-line")
+	stockIcon    = remix("stock-line")
+)

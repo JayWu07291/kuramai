@@ -8,6 +8,7 @@ import (
 
 func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
 	a, tt := homeShows(t, screen.Home{})
+	click(t, tt, "統計")
 	click(t, tt, "帳戶")
 	click(t, tt, "設定")
 	click(t, tt, "首頁")
@@ -16,6 +17,12 @@ func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "標籤")
 	click(t, tt, "關閉")
+	a.showToast("已儲存")
+	tt.Frame()
+	a.online = false
+	a.state.SetSyncState(true, a.state.Sync.State, 2)
+	a.state.CloseEntry()
+	tt.Frame()
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
 	}

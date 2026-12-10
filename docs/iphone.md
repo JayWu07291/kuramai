@@ -12,7 +12,6 @@
 ## 共同條件
 
 - 免費 Apple ID 同時只能裝 3 個 APP：SideStore、「正式」、「測試」。這支 iPhone 不得再側載其他 APP。
-- 需要第 4 個 APP 時，必須先刪除「測試」。
 - source 的網址由使用者自行保存在私密筆記或密碼管理員（`<R2_PUBLIC_URL>/ios/source.json`，見 ADR-0036）。
 
 ## 首次安裝
@@ -25,25 +24,17 @@
 4. 在 SideStore 的「Sources」分頁按「+」。
 5. 貼上 source 的網址，按加入。
 6. 在 source 中找到「Kuramai 測試」或「Kuramai」，按安裝。
-7. 回到主畫面，打開 APP。畫面顯示版本和 build 號。
+7. 回到主畫面，打開 APP。APP 直接開記帳頁。在「設定」可以看到版本和 build 號。
 
 重裝同一個 APP 不佔用新的 App ID。
 
 ## 更新
 
+Agent 把「測試」APP 發布到 source，並在 PR 寫明分支和 build 號。最後發布的分支生效。每次發布的版本號都變大，例如 `0.1.32`（build 32），所以 SideStore 會顯示更新。
+
 1. 打開 SideStore 的「My Apps」分頁。
-2. 有新版時，APP 旁邊出現「Update」。按「Update」。
-3. 打開 APP，確認畫面上的 build 號是新的號碼。
-
-Agent 在 PR 寫明「測試」APP 的分支和 build 號。最後建置的分支生效。
-
-「測試」APP 每次建置的版本號都不同，例如 `0.1.3`（build 3）。SideStore 只在版本號變大時顯示更新。
-
-SideStore 沒有顯示更新時：
-
-1. 在瀏覽器打開對應版本的 `.ipa` 網址。
-2. 下載完成後，按分享，選 SideStore。
-3. SideStore 安裝這個 `.ipa`。
+2. 按 APP 旁邊的「Update」。
+3. 打開 APP，在「設定」確認 build 號是新的號碼。
 
 ## 續簽的捷徑
 
@@ -71,7 +62,7 @@ SideStore 沒有顯示更新時：
 
 ## 用捷徑記一筆
 
-「捷徑」APP 可以打開記帳頁，並帶入金額、品項、帳戶和付款方式。APP 打開記帳頁後，你檢查內容，再按「儲存」。捷徑不會自己儲存。
+「捷徑」APP 可以打開記帳頁，並帶入金額、品項、帳戶和付款方式。APP 打開記帳頁後，你檢查內容，再按「OK」。捷徑不會自己儲存。
 
 1. 在「捷徑」APP 新增捷徑。
 2. 加入「打開 URL」動作。
@@ -84,7 +75,7 @@ SideStore 沒有顯示更新時：
 | `amount` | 金額。只能有數字和 1 個小數點，最多 9 位數。格式不對時，金額是空的。 | `amount=120` |
 | `item` | 品項。 | `item=拉麵` |
 | `account` | 付款帳戶的名稱或 ID。找不到時，用上次的帳戶。 | `account=現金` |
-| `method` | 付款方式：`cash`（現金）、`card`（刷卡）、`transfer`（轉帳）、`epay`（電子支付）。 | `method=epay` |
+| `method` | 付款方式：`cash`（現金）、`card`（刷卡）、`remit`（匯款）、`epay`（電子支付）、`tap`（感應）。舊捷徑的 `transfer` 也是匯款。 | `method=epay` |
 
 ## 離線時
 

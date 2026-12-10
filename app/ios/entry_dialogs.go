@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -54,7 +53,7 @@ func (a *app) entrySheets() {
 		}
 		switch sh {
 		case sheetPayment:
-			bottomSheet(map[rules.Kind]string{rules.KindExpense: "付款帳戶和方式", rules.KindIncome: "存入帳戶"}[e.Kind], a.closeSheet, func() {
+			a.bottomSheet(map[rules.Kind]string{rules.KindExpense: "付款帳戶和方式", rules.KindIncome: "存入帳戶"}[e.Kind], a.closeSheet, func() {
 				ui.Dynamic(func() {
 					a.rev.Get()
 					if cur := a.state.Entry; cur != nil {
@@ -63,9 +62,9 @@ func (a *app) entrySheets() {
 				})
 			})
 		case sheetMerchant:
-			bottomSheet("店家", a.closeSheet, func() { a.merchantSheet() })
+			a.bottomSheet("店家", a.closeSheet, func() { a.merchantSheet() })
 		case sheetAllMerchants:
-			bottomSheet("全部店家", a.closeSheet, func() {
+			a.bottomSheet("全部店家", a.closeSheet, func() {
 				ui.Dynamic(func() {
 					a.rev.Get()
 					if cur := a.state.Entry; cur != nil {
@@ -74,9 +73,9 @@ func (a *app) entrySheets() {
 				})
 			})
 		case sheetTags:
-			bottomSheet("標籤", a.closeSheet, func() { a.tagSheet() })
+			a.bottomSheet("標籤", a.closeSheet, func() { a.tagSheet() })
 		case sheetAllTags:
-			bottomSheet("全部標籤", a.closeSheet, func() {
+			a.bottomSheet("全部標籤", a.closeSheet, func() {
 				ui.Dynamic(func() {
 					a.rev.Get()
 					if cur := a.state.Entry; cur != nil {
@@ -89,7 +88,7 @@ func (a *app) entrySheets() {
 			})
 		case sheetNote:
 			noteSig := ui.NewSignal(e.Note)
-			bottomSheet("備註", a.closeSheet, func() {
+			a.bottomSheet("備註", a.closeSheet, func() {
 				ui.TextInput(noteSig).Placeholder("可以不填").ReturnKey(ui.ReturnDone).
 					OnSubmit(func() {
 						a.closeSheet()
@@ -102,7 +101,7 @@ func (a *app) entrySheets() {
 					Label("備註").Style(s.Width(s.Fill), s.Height(44)).AutoFocus()
 			})
 		case sheetItems:
-			bottomSheet("更多品項", a.closeSheet, func() {
+			a.bottomSheet("更多品項", a.closeSheet, func() {
 				ui.Dynamic(func() {
 					a.rev.Get()
 					if cur := a.state.Entry; cur != nil {
@@ -260,8 +259,6 @@ func usedRow(noun string, choices []screen.Choice, chosen func(id string) bool, 
 	})
 }
 
-const wheelRow = 44
-
 func (a *app) openCurrencyWheel(e *screen.Entry) {
 	a.initSignals()
 	currencies := e.Currencies()
@@ -291,63 +288,12 @@ func (a *app) currencyDialog() {
 		if len(currencies) == 0 {
 			return
 		}
-		wheel := a.currencyWheel
-		type wheelPos struct {
-			y         float32
-			scrolling bool
+		names := make([]string, len(currencies))
+		for i, cur := range currencies {
+			names[i] = cur.Name
 		}
-		programmatic := false
-		targetY := float32(0)
-		ui.Watch(func() wheelPos {
-			return wheelPos{y: wheel.Y(), scrolling: wheel.Scrolling()}
-		}, func(cur, prev wheelPos) {
-			if cur.scrolling {
-				return
-			}
-			if programmatic {
-				if math.Abs(float64(cur.y-targetY)) < 1 {
-					programmatic = false
-				}
-				return
-			}
-			if cur.y == prev.y && !prev.scrolling {
-				return
-			}
-			idx := min(max(int(math.Round(float64(cur.y/wheelRow))), 0), len(currencies)-1)
-			if a.wheelIndex.Peek() != idx {
-				a.wheelIndex.Set(idx)
-			}
-		})
 		ui.Text("幣別").Style(s.FontSize(17), s.FontWeight(s.Bold))
-		ui.ScrollView().Key("wheel").TrackScroll(wheel).ScrollSnap(s.SnapMandatory).OnScroll(func(ui.ScrollEvent) bool {
-			programmatic = false
-			return false
-		}).Style(s.Width(280), s.Height(5*wheelRow), s.Padding(2*wheelRow, 0)).Children(func() {
-			for i, cur := range currencies {
-				on := func() bool { return a.wheelIndex.Get() == i }
-				ui.Row().Key(cur.ID).Style(
-					s.Width(s.Fill), s.Height(wheelRow), s.Justify(s.Center), s.Align(s.Center), s.SnapAlign(s.Center),
-					s.Dynamic(func() s.Attr {
-						if on() {
-							return s.Of(s.Radius(t.Radius), s.Background(s.Palette.Surface))
-						}
-						return s.Attr{}
-					}),
-				).Role(ui.RoleOption).Label(cur.Name).Checked(on).Focusable().OnClick(func() {
-					a.wheelIndex.Set(i)
-					targetY = float32(i * wheelRow)
-					programmatic = true
-					wheel.ScrollTo(0, targetY, ui.Smooth)
-				}).Children(func() {
-					ui.Text(cur.Name).Style(s.FontSize(17), s.Dynamic(func() s.Attr {
-						if on() {
-							return s.FontWeight(s.Bold)
-						}
-						return s.TextColor(s.Palette.TextMuted)
-					}))
-				})
-			}
-		})
+		ui.Column().Style(s.Width(280)).Children(func() { wheelList(a.currencyWheel, a.wheelIndex, names) })
 		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Justify(s.End)).Children(func() {
 			ui.Button("取消").Style(s.Height(44)).OnClick(func() {
 				a.choosingCurrency = false
