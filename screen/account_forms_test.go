@@ -77,7 +77,7 @@ func TestAccountChangesWorkOffline(t *testing.T) {
 func TestHomeCurrencyAccountShowsItsOpeningBalanceAndOpeningDate(t *testing.T) {
 	a := accountsApp(t)
 	for id, want := range map[string]string{
-		"cash": "期初 TWD 1,000・2026-11-01",
+		"cash": "期初 $1,000・2026-11-01",
 		"esun": "還沒設定期初餘額",
 	} {
 		if got := account(t, a, id).Opening; got != want {
@@ -104,7 +104,7 @@ func TestForeignAccountShowsItsOpeningBalanceInItsSettings(t *testing.T) {
 		t.Errorf("外幣帳戶的列顯示期初餘額 %q", got)
 	}
 	a.OpenAccountForm("cash-jpy")
-	if got, want := a.AccountForm.Opening, "期初 JPY 10,000・2026-10-01"; got != want {
+	if got, want := a.AccountForm.Opening, "期初 ¥10,000・2026-10-01"; got != want {
 		t.Errorf("帳戶設定的期初餘額 %q，要 %q", got, want)
 	}
 }

@@ -92,6 +92,6 @@ func TestAForeignOpeningBalanceIsTypedInItsOwnCurrency(t *testing.T) {
 		t.Fatalf("不能儲存：%s", a.OpeningForm.Change.Error)
 	}
 	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.OpeningBalance).Amount; got != 10_000_000 {
-		t.Errorf("期初餘額 %d，要 JPY 10,000", got)
+		t.Errorf("期初餘額 %d，要 ¥10,000", got)
 	}
 }

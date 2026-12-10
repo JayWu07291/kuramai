@@ -12,10 +12,10 @@ func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
 	a.state.Open(screen.TabAccounts)
 	a.state.Accounts.Loaded = true
 	a.state.Accounts.Content = screen.Accounts{Active: []screen.AccountRow{
-		{ID: "esun", Name: "玉山", Balance: "TWD -14,500"},
-		{ID: "cash-jpy", Name: "現金（JPY）", Balance: "TWD 14,210", Orig: "JPY 49,000"},
+		{ID: "esun", Name: "玉山", Balance: "$-14,500"},
+		{ID: "cash-jpy", Name: "現金（JPY）", Balance: "$14,210", Orig: "¥49,000"},
 	}}
-	wantTexts(t, tester(a), "玉山", "TWD -14,500", "現金（JPY）", "TWD 14,210", "JPY 49,000")
+	wantTexts(t, tester(a), "玉山", "$-14,500", "現金（JPY）", "$14,210", "¥49,000")
 }
 
 func TestSettingsTabShowsVersionAndBuild(t *testing.T) {

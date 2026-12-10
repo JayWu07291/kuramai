@@ -2,7 +2,6 @@ package screen
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -181,13 +180,9 @@ func homeAmount(t rules.TransactionRow) Money {
 
 func homeNote(t rules.TransactionRow, amount int64) string {
 	if t.PendingFill {
-		return rules.HomeCurrency + " " + Unknown
+		return convertedHome + Unknown
 	}
-	s := FormatAmount(amount, rules.HomeCurrency)
-	if t.IsEstimate {
-		s += " " + estimateNote
-	}
-	return s
+	return FormatConverted(amount, t.IsEstimate)
 }
 
 const estimateNote = "估算"
@@ -237,15 +232,7 @@ func tonedBySymbol(amount int64) Money {
 }
 
 func bySymbol(amount int64, currency string) Money {
-	return Money{Text: symbolOf(currency) + formatNumber(amount)}
-}
-
-func symbolOf(currency string) string {
-	label := currencyLabels[currency]
-	if i := strings.LastIndex(label, " "); i >= 0 {
-		return label[i+1:]
-	}
-	return currency + " "
+	return Money{Text: FormatAmount(amount, currency)}
 }
 
 func withTone(m Money, amount int64) Money {

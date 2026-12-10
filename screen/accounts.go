@@ -68,10 +68,6 @@ func openingText(a rules.PaymentAccount, openings map[string]Opening) string {
 	return "期初 " + FormatAmount(o.Amount, a.Currency) + "・" + o.Date
 }
 
-func FormatAmount(amount int64, currency string) string {
-	return currency + " " + formatNumber(amount)
-}
-
 func formatNumber(amount int64) string {
 	sign := ""
 	if amount < 0 {

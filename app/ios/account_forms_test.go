@@ -130,12 +130,12 @@ func TestAccountRowsShowWhatTheStateGives(t *testing.T) {
 	a.state.Open(screen.TabAccounts)
 	a.state.Accounts.Loaded = true
 	a.state.Accounts.Content = screen.Accounts{Active: []screen.AccountRow{
-		{ID: "cash", Name: "現金", Icon: "wallet", Balance: "TWD -500", Opening: "期初 TWD 1,000・2026-11-01"},
+		{ID: "cash", Name: "現金", Icon: "wallet", Balance: "$-500", Opening: "期初 $1,000・2026-11-01"},
 		{ID: "esun", Name: "玉山", Icon: "landmark", Balance: screen.Unknown, Opening: "還沒設定期初餘額"},
-		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "TWD 14,125", Orig: "JPY 50,000"},
+		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "$14,125", Orig: "¥50,000"},
 	}, Archived: []screen.AccountRow{{ID: "old", Name: "舊帳戶", Icon: "landmark", Balance: screen.Unknown}}}
 	tt := tester(a)
-	wantTexts(t, tt, "TWD -500", "期初 TWD 1,000・2026-11-01", "還沒設定期初餘額", screen.Unknown, "TWD 14,125", "JPY 50,000", "已封存", "舊帳戶")
+	wantTexts(t, tt, "$-500", "期初 $1,000・2026-11-01", "還沒設定期初餘額", screen.Unknown, "$14,125", "¥50,000", "已封存", "舊帳戶")
 }
 
 func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {

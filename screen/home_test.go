@@ -119,7 +119,7 @@ func TestATransferShowsBothAccounts(t *testing.T) {
 
 func TestAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
 	a := homeApp(t, screen.Month{Transactions: transactions(t, exchangeBackTx)})
-	wantRow(t, a, "換回台幣", "¥10,000", "TWD 2,800")
+	wantRow(t, a, "換回台幣", "¥10,000", "≈ NT$2,800")
 	wantRow(t, a, "匯兌損益", "$-100", "")
 }
 
@@ -234,13 +234,13 @@ func TestEachHomeRowShowsTheInputAmountTimesItsMultiplier(t *testing.T) {
 	}{
 		"支出":   {tx: lunchTx, title: "鼎泰豐・小籠包", amount: "$-180"},
 		"收入":   {tx: salaryTx, title: "十一月薪資", amount: "$48,000"},
-		"轉帳":   {tx: exchangeTx, title: "換日圓", amount: "¥50,000", home: "TWD 14,500"},
+		"轉帳":   {tx: exchangeTx, title: "換日圓", amount: "¥50,000", home: "≈ NT$14,500"},
 		"退款":   {tx: refundTx, title: "小籠包退款", amount: "$50"},
-		"外幣支出": {tx: foreignExpenseTx, title: "拉麵", amount: "¥-49,000", home: "TWD -10,000"},
-		"兌換":   {tx: exchangeBackTx, title: "換回台幣", amount: "¥10,000", home: "TWD 2,800"},
-		"估算":   {tx: foreignEstimateTx, title: "壽司", amount: "¥-49,000", home: "TWD -10,000 估算"},
-		"待補算":  {tx: pendingTx, title: "拉麵", amount: "¥-1,800", home: "TWD —"},
-		"有小數":  {tx: decimalTx, title: "咖啡", amount: "$-3.25", home: "TWD -95.25 估算"},
+		"外幣支出": {tx: foreignExpenseTx, title: "拉麵", amount: "¥-49,000", home: "≈ NT$-10,000"},
+		"兌換":   {tx: exchangeBackTx, title: "換回台幣", amount: "¥10,000", home: "≈ NT$2,800"},
+		"估算":   {tx: foreignEstimateTx, title: "壽司", amount: "¥-49,000", home: "≈ NT$-10,000・估算"},
+		"待補算":  {tx: pendingTx, title: "拉麵", amount: "¥-1,800", home: "≈ NT$—"},
+		"有小數":  {tx: decimalTx, title: "咖啡", amount: "US$-3.25", home: "≈ NT$-95.25・估算"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
