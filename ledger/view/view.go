@@ -92,6 +92,12 @@ const (
 	PeriodCustom   StatsPeriod = "custom"
 )
 
+const (
+	TabExpense = "expense"
+	TabIncome  = "income"
+	TabBalance = "balance"
+)
+
 type StatsQuery struct {
 	Tab       string
 	Period    StatsPeriod

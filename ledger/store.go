@@ -23,6 +23,8 @@ type OpenOptions struct {
 	Defaults *rules.Settings
 }
 
+var _ view.LedgerReader = (*Store)(nil)
+
 type Store struct {
 	mu          sync.RWMutex
 	db          *sqlite.DB
