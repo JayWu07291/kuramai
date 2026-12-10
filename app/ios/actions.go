@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"net/url"
 	"time"
@@ -34,6 +35,9 @@ type app struct {
 	look       *ui.Signal[look]
 	toast      *ui.Signal[toastNote]
 	pushing    int
+	writing    int
+	background bool
+	bgTask     io.Closer
 
 	probing   bool
 	native    iosnative.Bridge
@@ -280,6 +284,7 @@ func (a *app) deleteEntry() {
 func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
 
 func (a *app) activate() {
+	a.background = false
 	a.state.Reopen(a.today())
 	a.syncNow()
 	a.bump()

@@ -62,6 +62,36 @@ func TestAReinstallStartedOfflineRestoresOnceOnlineWithNoWritesInBetween(t *test
 	}
 }
 
+func TestLeavingTheFrontWhileASaveIsWritingUploadsItInTheBackgroundTask(t *testing.T) {
+	srv, creds := cloud(t)
+	a, tt := startedApp(t, func(a *app) { _ = a.creds.Save(creds) })
+	before := len(snapshots(srv))
+	tap(t, tt, "午餐", "1", "2", "0", "OK")
+	a.flush()
+	p := a.platform.(*fakePlatform)
+	if len(p.tasks) != 1 {
+		t.Fatalf("存檔寫入中切到背景，背景任務 %q", p.tasks)
+	}
+	jobs(a).drain()
+	if n := len(snapshots(srv)); n != before+1 {
+		t.Errorf("切到背景時寫入的交易有 %d 個快照，要 %d 個", n, before+1)
+	}
+	if p.tasksEnded != 1 {
+		t.Errorf("上傳後結束 %d 個背景任務，要 1 個", p.tasksEnded)
+	}
+	if w := jobs(a).waiting(); len(w) > 0 {
+		t.Errorf("在背景還排了計時器 %v", w)
+	}
+}
+
+func TestABackgroundSyncFailureDoesNotVibrate(t *testing.T) {
+	a := offlineApp(t)
+	a.syncFailed(errNoLedger)
+	if p := a.platform.(*fakePlatform); len(p.haptics) > 0 {
+		t.Errorf("背景同步失敗時有觸覺回饋 %v", p.haptics)
+	}
+}
+
 func TestWithoutALedgerTheScreenKeepsItsDataAndASaveSaysWhy(t *testing.T) {
 	a, tt := entryApp(t)
 	a.reload()

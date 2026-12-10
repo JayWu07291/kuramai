@@ -106,6 +106,7 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 	month, now := a.state.Month, a.clock()
 	err := errNoLedger
 	var r reading
+	a.writing++
 	a.run.do(func(ctx context.Context) {
 		if a.back == nil {
 			return
@@ -114,8 +115,10 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 			r = a.back.read(ctx, month)
 		}
 	}, func() {
+		a.writing--
 		done(err)
 		if err != nil {
+			a.platform.Haptic(HapticError)
 			a.showError("沒有存成：" + err.Error())
 		} else {
 			r.apply(&a.state)
@@ -124,6 +127,7 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 			}
 			a.wrote()
 		}
+		a.settle()
 		a.bump()
 	})
 }
@@ -133,9 +137,13 @@ func (a *app) wrote() {
 		return
 	}
 	a.stopPush()
+	if a.background {
+		a.pushNow()
+		return
+	}
 	a.cancelPush = a.run.after(pushDelay, func() {
 		a.cancelPush = nil
-		a.pushNow(func() {})
+		a.pushNow()
 	})
 }
 
@@ -146,7 +154,7 @@ func (a *app) stopPush() {
 	}
 }
 
-func (a *app) pushNow(finished func()) {
+func (a *app) pushNow() {
 	month := a.state.Month
 	var r reading
 	var err error
@@ -165,28 +173,34 @@ func (a *app) pushNow(finished func()) {
 			r.apply(&a.state)
 			a.syncFailed(err)
 		}
-		finished()
+		a.settle()
 		a.bump()
 	})
 }
 
 func (a *app) flush() {
+	a.background = true
 	waiting := a.cancelPush != nil
-	if !waiting && a.pushing == 0 {
+	if !waiting && a.pushing == 0 && a.writing == 0 {
 		return
 	}
 	a.stopPush()
-	task := a.platform.BeginBackgroundTask("kuramai-sync")
-	end := func() {
-		if err := task.Close(); err != nil {
-			log.Print(err)
-		}
+	if a.bgTask == nil {
+		a.bgTask = a.platform.BeginBackgroundTask("kuramai-sync")
 	}
 	if waiting {
-		a.pushNow(end)
+		a.pushNow()
+	}
+}
+
+func (a *app) settle() {
+	if a.bgTask == nil || a.writing > 0 || a.pushing > 0 || a.cancelPush != nil {
 		return
 	}
-	a.run.do(func(context.Context) {}, end)
+	if err := a.bgTask.Close(); err != nil {
+		log.Print(err)
+	}
+	a.bgTask = nil
 }
 
 func (a *app) tryCashCount(t screen.CashCountTrial) {
@@ -219,6 +233,5 @@ func (a *app) showToast(text string) {
 
 func (a *app) showError(text string) {
 	a.initSignals()
-	a.platform.Haptic(HapticError)
 	a.toast.Set(toastNote{text: text, failed: true})
 }
