@@ -87,11 +87,8 @@ func (j countJob) account() string {
 }
 
 func (j countJob) key() BalanceKey {
-	switch {
-	case j.entry == nil:
+	if j.entry == nil {
 		return BalanceKey{AccountID: j.old.AccountID, Date: j.old.Date, ExcludeTxID: j.id}
-	case j.insert:
-		return BalanceKey{AccountID: j.entry.PaymentAccountID, Date: j.entry.Date}
 	}
 	return BalanceKey{AccountID: j.entry.PaymentAccountID, Date: j.entry.Date, ExcludeTxID: j.id}
 }
