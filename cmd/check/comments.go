@@ -25,6 +25,8 @@ type commentItem struct {
 
 var commentDirectives = []*regexp.Regexp{
 	regexp.MustCompile(`^//go:`),
+	regexp.MustCompile(`^//mygo:`),
+	regexp.MustCompile(`^// swift-tools-version:`),
 	regexp.MustCompile(`^//nolint\b`),
 	regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`),
 	regexp.MustCompile(`^#!`),
@@ -82,7 +84,7 @@ var commentScanners = map[string]commentSyntax{
 }
 
 func commentSyntaxFor(path string) (commentSyntax, bool) {
-	if strings.HasSuffix(path, ".mygo.swift") {
+	if strings.HasSuffix(path, ".mygo.swift") || strings.HasSuffix(path, "_native.go") {
 		return commentSyntax{}, false
 	}
 	dot := strings.LastIndex(path, ".")

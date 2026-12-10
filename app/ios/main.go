@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 
+	_ "github.com/JayWu07291/kuramai/app/ios/iosnative"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo"

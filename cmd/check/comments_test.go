@@ -23,6 +23,25 @@ func TestCommentsInGoAndSwift(t *testing.T) {
 	}
 }
 
+func TestCommentsSkipsMygoDirectives(t *testing.T) {
+	goSrc := "package a\n//mygo:native\ntype B interface {\n\t//mygo:mainthread\n\tF()\n}\n"
+	if got := commentsIn("app/ios/iosnative/iosnative.go", goSrc); len(got) != 0 {
+		t.Fatalf("//mygo: directives should be skipped, got %+v", got)
+	}
+
+	pkgSrc := "// swift-tools-version: 6.0\nimport PackageDescription\n"
+	if got := commentsIn("app/ios/iosnative/swift/Package.swift", pkgSrc); len(got) != 0 {
+		t.Fatalf("swift-tools-version should be skipped, got %+v", got)
+	}
+
+	if got := commentsIn("app/ios/iosnative/iosnative_native.go", "package a\n// generated\n"); len(got) != 0 {
+		t.Fatalf("*_native.go should be excluded, got %+v", got)
+	}
+	if got := commentsIn("app/ios/native.go", "package a\n// kept\n"); len(got) != 1 {
+		t.Fatalf("native.go is not generated and should be scanned, got %+v", got)
+	}
+}
+
 func TestDeleteComments(t *testing.T) {
 	src := "package a\n\n// remove me\nvar x = 1 // trailing\n"
 	got := deleteComments(src, commentsIn("a.go", src))
