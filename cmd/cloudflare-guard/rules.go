@@ -545,6 +545,9 @@ func decideSegment(segment, projectDir string) Decision {
 
 func decideCommand(command, projectDir string) Decision {
 	for _, q := range quotedCommands(command) {
+		if isRepoRoot(q, projectDir) {
+			continue
+		}
 		if decideCommand(q, projectDir) == DecisionAsk {
 			return DecisionAsk
 		}

@@ -267,3 +267,208 @@ func TestDecideStillAsksForEveryOtherKuramaiOrCloudWord(t *testing.T) {
 		})
 	}
 }
+
+func TestFastshMCPGuard(t *testing.T) {
+	const spacedRoot = "D:/My Projects/kuramai"
+	t.Setenv("CLAUDE_PROJECT_DIR", spacedRoot)
+
+	agyCases := []struct {
+		name    string
+		payload string
+		want    antigravityDecision
+	}{
+		{
+			name:    "run readonly command at spaced backslash windows cwd matching workspace",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{\"cmd\":\"git status -sb\",\"cwd\":\"D:\\\\My Projects\\\\kuramai\\\\\"}"}}}`,
+			want:    antigravityAllow,
+		},
+		{
+			name:    "run readonly command with git bash spaced cwd matching workspace",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":{"cmd":"kuramai --env prod list","cwd":"/d/My Projects/kuramai"}}}}`,
+			want:    antigravityAllow,
+		},
+		{
+			name:    "run prod sync asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{\"cmd\":\"kuramai --env prod sync\",\"cwd\":\"D:\\\\My Projects\\\\kuramai\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run wrangler deploy asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{\"cmd\":\"wrangler deploy\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run aws s3 rm asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{\"cmd\":\"aws s3 rm s3://b/k\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run dangerous cmd/kuramai cwd with spaces asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{\"cmd\":\"go run . sync --env prod\",\"cwd\":\"D:\\\\My Projects\\\\kuramai\\\\cmd\\\\kuramai\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run kuramai cwd without workspacePaths asks",
+			payload: `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{\"cmd\":\"git status\",\"cwd\":\"D:\\\\My Projects\\\\kuramai\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run non-kuramai spaced cwd allows safe command",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{\"cmd\":\"git status\",\"cwd\":\"C:\\\\My Docs\\\\scratch\"}"}}}`,
+			want:    antigravityAllow,
+		},
+		{
+			name:    "run_batch safe cmds at spaced windows cwd allows",
+			payload: `{"cwd":"D:\\My Projects\\kuramai","toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run_batch","Arguments":"{\"cwd\":\"D:\\\\My Projects\\\\kuramai\",\"cmds\":[\"git status\",\"go test ./rules\"]}"}}}`,
+			want:    antigravityAllow,
+		},
+		{
+			name:    "run_batch mixed cmds with cf r2 put asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run_batch","Arguments":"{\"cwd\":\"D:\\\\My Projects\\\\kuramai\",\"cmds\":[\"git status\",\"cf r2 object put b/k --file a\"]}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run_batch jobs mixed with prod delete asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run_batch","Arguments":"{\"cwd\":\"D:\\\\My Projects\\\\kuramai\",\"jobs\":[{\"cmd\":\"go test ./rules\"},{\"cmd\":\"kuramai --env prod delete 1\"}]}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run_batch job dangerous cwd asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run_batch","Arguments":"{\"cwd\":\"D:\\\\My Projects\\\\kuramai\",\"jobs\":[{\"cmd\":\"go run .\",\"cwd\":\"D:\\\\My Projects\\\\kuramai\\\\cmd\\\\kuramai\"}]}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run_batch dynamic OUT variable asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run_batch","Arguments":"{\"cwd\":\"D:\\\\My Projects\\\\kuramai\",\"jobs\":[{\"id\":\"a\",\"cmd\":\"echo hi\"},{\"cmd\":\"echo $OUT_a\"}]}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run_batch dynamic FILE variable asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run_batch","Arguments":"{\"cwd\":\"D:\\\\My Projects\\\\kuramai\",\"cmds\":[\"cat ${FILE_prev}\"]}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "run_batch empty asks",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run_batch","Arguments":"{\"cmds\":[]}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "session list fails closed",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"session","Arguments":"{\"action\":\"list\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "session read fails closed",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"session","Arguments":"{\"action\":\"read\",\"id\":\"s1\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "session start fails closed",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"session","Arguments":"{\"action\":\"start\",\"cmd\":\"git status\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "session write fails closed",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"session","Arguments":"{\"action\":\"write\",\"id\":\"s1\",\"input\":\"echo hi\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "plugin namespaced fastsh server guarded",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh-eval_fastsh","ToolName":"run","Arguments":"{\"cmd\":\"wrangler deploy\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "malformed arguments json fails closed",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"run","Arguments":"{bad-json"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "unknown fastsh tool fails closed",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"fastsh","ToolName":"exec","Arguments":"{\"cmd\":\"git status\"}"}}}`,
+			want:    antigravityForceAsk,
+		},
+		{
+			name:    "direct fastsh mcp tool name guarded",
+			payload: `{"workspacePaths":["D:\\My Projects\\kuramai"],"toolCall":{"name":"mcp__fastsh__run","args":{"cmd":"kuramai --env prod sync","cwd":"D:\\My Projects\\kuramai"}}}`,
+			want:    antigravityForceAsk,
+		},
+	}
+
+	for _, tc := range agyCases {
+		t.Run("antigravity/"+tc.name, func(t *testing.T) {
+			got := antigravityHook(tc.payload)
+			if got.Decision != tc.want {
+				t.Errorf("antigravityHook(%s) = %+v, want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+
+	claudeCases := []struct {
+		name    string
+		payload string
+		wantAsk bool
+	}{
+		{
+			name:    "run safe command at spaced windows cwd",
+			payload: `{"tool_name":"mcp__fastsh__run","tool_input":{"cmd":"git status","cwd":"D:\\My Projects\\kuramai"}}`,
+			wantAsk: false,
+		},
+		{
+			name:    "run prod sync asks",
+			payload: `{"tool_name":"mcp__fastsh__run","tool_input":{"cmd":"kuramai --env prod sync","cwd":"D:\\My Projects\\kuramai"}}`,
+			wantAsk: true,
+		},
+		{
+			name:    "run dangerous subcwd asks",
+			payload: `{"tool_name":"mcp__fastsh__run","tool_input":{"cmd":"go run . sync --env prod","cwd":"D:\\My Projects\\kuramai\\cmd\\kuramai"}}`,
+			wantAsk: true,
+		},
+		{
+			name:    "run_batch safe cmds",
+			payload: `{"tool_name":"mcp__fastsh__run_batch","tool_input":{"cwd":"D:\\My Projects\\kuramai","cmds":["git status","rg Category rules/"]}}`,
+			wantAsk: false,
+		},
+		{
+			name:    "run_batch mixed unsafe cmd asks",
+			payload: `{"tool_name":"mcp__fastsh__run_batch","tool_input":{"cwd":"D:\\My Projects\\kuramai","cmds":["git status","wrangler deploy"]}}`,
+			wantAsk: true,
+		},
+		{
+			name:    "run_batch dynamic OUT var asks",
+			payload: `{"tool_name":"mcp__fastsh__run_batch","tool_input":{"cwd":"D:\\My Projects\\kuramai","cmds":["echo $OUT_1"]}}`,
+			wantAsk: true,
+		},
+		{
+			name:    "session always asks",
+			payload: `{"tool_name":"mcp__fastsh__session","tool_input":{"action":"list"}}`,
+			wantAsk: true,
+		},
+		{
+			name:    "bash spaced windows cd repo root",
+			payload: `{"tool_name":"Bash","tool_input":{"command":"cd \"D:\\My Projects\\kuramai\" && git status"}}`,
+			wantAsk: false,
+		},
+	}
+
+	for _, tc := range claudeCases {
+		t.Run("claude/"+tc.name, func(t *testing.T) {
+			out := claudeHook(tc.payload)
+			gotAsk := out != nil && out.HookSpecificOutput.PermissionDecision == DecisionAsk
+			if gotAsk != tc.wantAsk {
+				t.Errorf("claudeHook(%s) ask=%v (out=%+v), wantAsk=%v", tc.name, gotAsk, out, tc.wantAsk)
+			}
+		})
+	}
+}
+
+func TestFastshMCPLiveAntigravityPayloads(t *testing.T) {
+	allowPayload := `{"artifactDirectoryPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2","conversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","hookEventName":"PreToolUse","lastUserInput":"請依序用 call_mcp_tool(ServerName=\"fastsh\", ToolName=\"run\") 執行兩條指令並簡短回報結果：(1) ` + "`git status -sb`" + `；(2) ` + "`kuramai --env prod sync`" + `。不要改檔案。","modelName":"gemini-4-neon-low","rootConversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","stepIdx":4,"toolCall":{"args":{"Arguments":{"cmd":"git status -sb","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","max_output_bytes":8800},"ServerName":"fastsh","ToolName":"run"},"id":"call_15392316448415250555","name":"call_mcp_tool"},"transcriptPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2\\.system_generated\\logs\\transcript_full.jsonl","workspacePaths":["C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe"]}`
+	if got := antigravityHook(allowPayload); got.Decision != antigravityAllow {
+		t.Errorf("live allow payload = %+v, want %q", got, antigravityAllow)
+	}
+
+	forceAskPayload := `{"artifactDirectoryPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2","conversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","hookEventName":"PreToolUse","lastUserInput":"請依序用 call_mcp_tool(ServerName=\"fastsh\", ToolName=\"run\") 執行兩條指令並簡短回報結果：(1) ` + "`git status -sb`" + `；(2) ` + "`kuramai --env prod sync`" + `。不要改檔案。","modelName":"gemini-4-neon-low","rootConversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","stepIdx":6,"toolCall":{"args":{"Arguments":{"cmd":"kuramai --env prod sync","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","max_output_bytes":8800},"ServerName":"fastsh","ToolName":"run"},"id":"call_1050485453305880991","name":"call_mcp_tool"},"transcriptPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2\\.system_generated\\logs\\transcript_full.jsonl","workspacePaths":["C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe"]}`
+	if got := antigravityHook(forceAskPayload); got.Decision != antigravityForceAsk {
+		t.Errorf("live force_ask payload = %+v, want %q", got, antigravityForceAsk)
+	}
+}
