@@ -41,8 +41,8 @@ final class BackgroundTask: @unchecked Sendable {
     func begin(name: String) {
         MainActor.assumeIsolated {
             guard !ended else { return }
-            id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-                self?.end()
+            id = UIApplication.shared.beginBackgroundTask(withName: name) {
+                self.end()
             }
         }
     }
@@ -67,7 +67,7 @@ private func topmost(_ root: UIViewController) -> UIViewController {
 }
 
 @MainActor
-final class ColorPickerSession: NSObject, UIColorPickerViewControllerDelegate, @unchecked Sendable {
+final class ColorPickerSession: NSObject, UIColorPickerViewControllerDelegate {
     private let picker = UIColorPickerViewController()
     private let initialHex: String
     private var selected: UIColor?

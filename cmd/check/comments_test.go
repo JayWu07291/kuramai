@@ -28,12 +28,16 @@ func TestCommentsSkipsMygoDirectives(t *testing.T) {
 	if got := commentsIn("app/ios/iosnative/iosnative.go", goSrc); len(got) != 0 {
 		t.Fatalf("//mygo: directives should be skipped, got %+v", got)
 	}
+}
 
+func TestCommentsSkipsSwiftToolsVersion(t *testing.T) {
 	pkgSrc := "// swift-tools-version: 6.0\nimport PackageDescription\n"
 	if got := commentsIn("app/ios/iosnative/swift/Package.swift", pkgSrc); len(got) != 0 {
 		t.Fatalf("swift-tools-version should be skipped, got %+v", got)
 	}
+}
 
+func TestCommentsExcludesGeneratedNativeGo(t *testing.T) {
 	if got := commentsIn("app/ios/iosnative/iosnative_native.go", "package a\n// generated\n"); len(got) != 0 {
 		t.Fatalf("*_native.go should be excluded, got %+v", got)
 	}
