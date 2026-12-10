@@ -67,10 +67,14 @@ const (
 	routeCategories screenRoute = iota
 	routeEntry
 	routeMain
+	routeProbe
 )
 
 func (a *app) currentRoute() screenRoute {
 	a.rev.Get()
+	if a.probing {
+		return routeProbe
+	}
 	if a.state.CategoriesOpen {
 		return routeCategories
 	}
@@ -88,6 +92,8 @@ func (a *app) view() {
 			a.categoriesView()
 		case routeEntry:
 			a.entryView()
+		case routeProbe:
+			a.probeView()
 		default:
 			a.mainView()
 		}
@@ -136,6 +142,9 @@ func (a *app) settingsView() {
 	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Gap(t.Space(3)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
 		ui.Text("設定").Style(s.FontSize(28), s.FontWeight(s.Bold))
 		a.about.view()
+		if a.about.channel == "test" {
+			ui.Button("原生能力檢查").Style(s.Height(44)).OnClick(a.openProbe)
+		}
 	})
 }
 

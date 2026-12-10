@@ -3,7 +3,7 @@ package main
 import (
 	"log"
 
-	_ "github.com/JayWu07291/kuramai/app/ios/iosnative"
+	"github.com/JayWu07291/kuramai/app/ios/iosnative"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo"
@@ -51,6 +51,9 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.dataDir = dirOf(mygo.PathUserData)
+		if b, err := iosnative.New(); err == nil {
+			a.native = b
+		}
 		a.state = screen.New(mygo.Network.Status().Online, a.today(), screen.LoadPreferences(a.dataDir))
 		a.state.KeepPreferences(a.savePreferences)
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})

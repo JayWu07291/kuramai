@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/JayWu07291/kuramai/app/ios/iosnative"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -22,6 +23,9 @@ type app struct {
 	early []string
 
 	dataDir string
+
+	probing bool
+	native  iosnative.Bridge
 
 	rev              *ui.Signal[int]
 	sheet            entrySheet

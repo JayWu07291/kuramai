@@ -172,6 +172,14 @@ jobs:
               ls "$app/Frameworks" 2>/dev/null || echo "（.app/Frameworks/ 不存在）"
               exit 1
             fi
+            if [ ! -f "$app/Frameworks/$name.framework/$name" ]; then
+              echo "$name.framework 裡沒有執行檔 $name"
+              exit 1
+            fi
+            if ! otool -L "$app/$(plutil -extract CFBundleExecutable raw -o - "$plist")" | grep -qF "$name.framework/$name"; then
+              echo "主程式沒有連結 $name.framework"
+              exit 1
+            fi
           done
           if grep -rlaE '[0-9a-fA-F]{32}\.r2\.cloudflarestorage\.com|kuramai-(pair|key):v1:[A-Za-z0-9_-]{16,}' "$app"; then
             echo ".app 裡出現了不應該打進去的 R2 端點或配對/金鑰字串"
