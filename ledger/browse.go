@@ -12,7 +12,7 @@ const defaultSearchLimit = 100
 
 func (s *Store) CalendarMonth(ctx context.Context, month string) (view.CalendarMonthData, error) {
 	out := view.CalendarMonthData{Month: month, DayNet: map[string]int64{}}
-	err := s.reading(ctx, func(q querier) error {
+	err := s.reading(func(q querier) error {
 		rows, err := q.Query(ctx, "SELECT t.date, COALESCE(SUM("+signedSQL+"), 0)"+`
 FROM transactions t LEFT JOIN subcategories s ON s.id = t.subcategory_id
 WHERE t.deleted_at IS NULL AND t.kind != 'opening_balance' AND t.date LIKE ? || '-%'
@@ -46,10 +46,13 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]view.Tra
 		limit = defaultSearchLimit
 	}
 	var out []view.TransactionView
-	err := s.reading(ctx, func(q querier) error {
-		txs, err := views(ctx, q, searchWhere, newestFirst+" LIMIT ?2", likePattern(query), int64(limit))
-		out = plain(txs)
-		return err
+	err := s.reading(func(q querier) error {
+		txs, err := loadViews(ctx, q, searchWhere, newestFirst+" LIMIT ?2", likePattern(query), int64(limit))
+		if err != nil {
+			return err
+		}
+		out = viewsOf(txs)
+		return nil
 	})
 	return out, err
 }
@@ -60,7 +63,7 @@ func (s *Store) Streak(ctx context.Context, today string) (view.StreakInfo, erro
 		return view.StreakInfo{}, err
 	}
 	var out view.StreakInfo
-	err = s.reading(ctx, func(q querier) error {
+	err = s.reading(func(q querier) error {
 		rows, err := q.Query(ctx, `SELECT DISTINCT date FROM transactions
 WHERE deleted_at IS NULL AND recurring_id IS NULL AND kind IN ('expense', 'income', 'transfer') AND date <= ?
 ORDER BY date DESC`, today)

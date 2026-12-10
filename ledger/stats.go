@@ -60,16 +60,17 @@ func periodOf(q view.StatsQuery) (span, *span, error) {
 
 func kindsOf(tab string) ([]any, error) {
 	switch tab {
-	case string(rules.KindExpense), string(rules.KindIncome):
+	case view.TabExpense, view.TabIncome:
 		return []any{tab}, nil
-	case "balance":
+	case view.TabBalance:
 		return []any{string(rules.KindExpense), string(rules.KindIncome)}, nil
 	}
 	return nil, fmt.Errorf("不認得的統計分頁 %q", tab)
 }
 
-const statsFrom = ` FROM transactions t JOIN subcategories s ON s.id = t.subcategory_id
-WHERE t.deleted_at IS NULL AND t.date BETWEEN ? AND ? AND s.kind IN (?, ?)`
+const statsWhere = "t.deleted_at IS NULL AND t.date BETWEEN ? AND ? AND s.kind IN (?, ?)"
+
+const statsFrom = " FROM transactions t JOIN subcategories s ON s.id = t.subcategory_id WHERE " + statsWhere
 
 func statsArgs(p span, kinds []any) []any {
 	args := []any{p.start, p.end}
@@ -86,7 +87,7 @@ func totalOf(ctx context.Context, q querier, tab string, p span) (int64, error) 
 		return 0, err
 	}
 	sum := "t.subcat_amount"
-	if tab == "balance" {
+	if tab == view.TabBalance {
 		sum = signedSQL
 	}
 	v, err := scalar(ctx, q, "SELECT COALESCE(SUM("+sum+"), 0)"+statsFrom, statsArgs(p, kinds)...)
@@ -99,7 +100,7 @@ func (s *Store) Stats(ctx context.Context, sq view.StatsQuery) (view.StatsData, 
 	if err != nil {
 		return out, err
 	}
-	err = s.reading(ctx, func(q querier) error {
+	err = s.reading(func(q querier) error {
 		if out.Total, err = totalOf(ctx, q, sq.Tab, p); err != nil {
 			return err
 		}
@@ -110,7 +111,7 @@ func (s *Store) Stats(ctx context.Context, sq view.StatsQuery) (view.StatsData, 
 			}
 			out.PrevTotal = &total
 		}
-		if sq.Tab == "balance" {
+		if sq.Tab == view.TabBalance {
 			out.BalanceLine, err = balanceLine(ctx, q, p)
 			return err
 		}
@@ -160,7 +161,7 @@ func categoryStats(ctx context.Context, q querier, tab string, p span) ([]view.C
 func merchantStats(ctx context.Context, q querier, tab string, p span) ([]view.MerchantStat, error) {
 	rows, err := q.Query(ctx, "SELECT t.merchant_id, m.name, COUNT(*), SUM(t.subcat_amount)"+
 		" FROM transactions t JOIN subcategories s ON s.id = t.subcategory_id JOIN merchants m ON m.id = t.merchant_id"+
-		" WHERE t.deleted_at IS NULL AND t.date BETWEEN ? AND ? AND s.kind = ? GROUP BY 1 ORDER BY 4 DESC, 2", p.start, p.end, tab)
+		" WHERE "+statsWhere+" GROUP BY 1 ORDER BY 4 DESC, 2", statsArgs(p, []any{tab})...)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +222,7 @@ func (s *Store) StatsDrillDown(ctx context.Context, f view.StatsDrillFilter) ([]
 	if err != nil {
 		return nil, err
 	}
-	conds := []string{"t.deleted_at IS NULL AND t.date BETWEEN ? AND ? AND s.kind IN (?, ?)"}
+	conds := []string{statsWhere}
 	args := statsArgs(p, kinds)
 	for _, c := range []struct{ sql, value string }{
 		{"s.category_id = ?1", f.CategoryID}, {"t.subcategory_id = ?1", f.SubcategoryID}, {"t.merchant_id = ?1", f.MerchantID},
@@ -234,14 +235,17 @@ func (s *Store) StatsDrillDown(ctx context.Context, f view.StatsDrillFilter) ([]
 	}
 	where := strings.Join(conds, " AND ")
 	order := "t.subcat_amount DESC, " + newestFirst
-	if f.Query.Tab == "balance" {
+	if f.Query.Tab == view.TabBalance {
 		order = newestFirst
 	}
 	var out []view.TransactionView
-	err = s.reading(ctx, func(q querier) error {
-		txs, err := views(ctx, q, where, order, args...)
-		out = plain(txs)
-		return err
+	err = s.reading(func(q querier) error {
+		txs, err := loadViews(ctx, q, where, order, args...)
+		if err != nil {
+			return err
+		}
+		out = viewsOf(txs)
+		return nil
 	})
 	return out, err
 }
@@ -253,7 +257,7 @@ func (s *Store) BudgetStatus(ctx context.Context, month, today string) (view.Bud
 		return out, fmt.Errorf("預算月份 %q 要是 YYYY-MM", month)
 	}
 	p := months(first, 1)
-	err = s.reading(ctx, func(q querier) error {
+	err = s.reading(func(q querier) error {
 		set, err := loadSettings(ctx, q)
 		if err != nil {
 			return err

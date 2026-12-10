@@ -25,7 +25,7 @@ func newID() string {
 
 func (s *Store) GenerateDueRecurring(ctx context.Context, today string, now time.Time) (int, error) {
 	var changes []rules.Change
-	err := s.reading(ctx, func(q querier) error {
+	err := s.reading(func(q querier) error {
 		list, err := loadRecurringRules(ctx, q)
 		if err != nil {
 			return err
@@ -77,14 +77,17 @@ func (s *Store) GenerateDueRecurring(ctx context.Context, today string, now time
 
 func (s *Store) PendingRateKeys(ctx context.Context) (map[view.PendingRateKey][]string, error) {
 	out := map[view.PendingRateKey][]string{}
-	err := s.reading(ctx, func(q querier) error {
-		rows, err := q.Query(ctx, `SELECT date, CASE WHEN orig_currency != 'TWD' THEN orig_currency ELSE to_orig_currency END, id
-FROM transactions WHERE deleted_at IS NULL AND pending_fill = 1 ORDER BY date, created_at, id`)
+	err := s.reading(func(q querier) error {
+		rows, err := q.Query(ctx, `SELECT date, CASE WHEN orig_currency != ? THEN orig_currency ELSE to_orig_currency END, id
+FROM transactions WHERE deleted_at IS NULL AND pending_fill = 1 ORDER BY date, created_at, id`, rules.HomeCurrency)
+		if err != nil {
+			return err
+		}
 		for _, v := range rows.Values {
 			key := view.PendingRateKey{Date: text(v[0]), Currency: text(v[1])}
 			out[key] = append(out[key], text(v[2]))
 		}
-		return err
+		return nil
 	})
 	return out, err
 }

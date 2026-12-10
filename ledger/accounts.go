@@ -10,7 +10,7 @@ import (
 
 const summariesSQL = `SELECT p.id, p.name, p.kind, p.currency, p.settlement_account_id, p.icon, p.sort_order, p.archived,
   (SELECT COALESCE(SUM(l.delta), 0) FROM v_account_ledger l WHERE l.payment_account_id = p.id),
-  (SELECT o.date FROM transactions o WHERE o.account_id = p.id AND o.kind = 'opening_balance' AND o.deleted_at IS NULL)
+  (SELECT MIN(o.date) FROM v_account_ledger o WHERE o.payment_account_id = p.id AND o.kind = 'opening_balance')
 FROM payment_accounts p`
 
 func summaries(ctx context.Context, q querier, where string, args ...any) ([]view.AccountSummary, error) {
@@ -33,8 +33,11 @@ func summaries(ctx context.Context, q querier, where string, args ...any) ([]vie
 
 func (s *Store) Accounts(ctx context.Context) (view.AccountsData, error) {
 	var out view.AccountsData
-	err := s.reading(ctx, func(q querier) error {
+	err := s.reading(func(q querier) error {
 		list, err := summaries(ctx, q, "")
+		if err != nil {
+			return err
+		}
 		for _, a := range list {
 			switch acc := a.Account; {
 			case acc.Archived:
@@ -49,14 +52,14 @@ func (s *Store) Accounts(ctx context.Context) (view.AccountsData, error) {
 				out.CashAndBank = append(out.CashAndBank, a)
 			}
 		}
-		return err
+		return nil
 	})
 	return out, err
 }
 
 func (s *Store) AccountDetail(ctx context.Context, accountID string) (view.AccountDetailData, error) {
 	var out view.AccountDetailData
-	err := s.reading(ctx, func(q querier) error {
+	err := s.reading(func(q querier) error {
 		list, err := summaries(ctx, q, "WHERE p.id = ?", accountID)
 		if err != nil {
 			return err
@@ -65,7 +68,7 @@ func (s *Store) AccountDetail(ctx context.Context, accountID string) (view.Accou
 			return fmt.Errorf("找不到付款帳戶 %s", accountID)
 		}
 		out.Summary = list[0]
-		opening, err := views(ctx, q, "t.id = ? AND t.deleted_at IS NULL", "t.id", rules.OpeningTxID(accountID))
+		opening, err := loadViews(ctx, q, "t.id IN (SELECT tx_id FROM v_account_ledger WHERE payment_account_id = ? AND kind = 'opening_balance')", "t.id", accountID)
 		if err != nil {
 			return err
 		}
@@ -77,7 +80,7 @@ WHERE payment_account_id = ? AND kind != 'opening_balance' GROUP BY 1 ORDER BY 1
 		if err != nil {
 			return err
 		}
-		txs, err := views(ctx, q, `t.id IN (SELECT tx_id FROM v_account_ledger WHERE payment_account_id = ? AND kind != 'opening_balance')`, newestFirst, accountID)
+		txs, err := loadViews(ctx, q, `t.id IN (SELECT tx_id FROM v_account_ledger WHERE payment_account_id = ? AND kind != 'opening_balance')`, newestFirst, accountID)
 		if err != nil {
 			return err
 		}

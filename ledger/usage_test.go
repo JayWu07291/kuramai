@@ -102,19 +102,21 @@ func TestExportTransactionsGivesTwelveColumnsPerLiveTransaction(t *testing.T) {
 		rules.NewTransaction{TxID: "a", CreatedAt: at(2), Entry: rules.Expense{Date: "2026-11-02", Item: "小籠包", Note: "好吃", MerchantID: "dtf", SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 250 * k, Currency: "TWD", TagIDs: []string{"trip", "non-essential"}}},
 		rules.NewTransaction{TxID: "b", CreatedAt: at(3), Entry: rules.Expense{Date: "2026-11-03", SubcategoryID: "dinner", PaymentAccountID: "cash-jpy", Amount: 1000 * k, Currency: "JPY"}},
 		rules.NewTransaction{TxID: "c", CreatedAt: at(4), Entry: rules.Transfer{Date: "2026-11-04", FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 100 * k, ToAmount: 500 * k}},
+		rules.NewTransaction{TxID: "d", CreatedAt: at(5), Entry: rules.Transfer{Date: "2026-11-05", FromAccountID: "esun", ToAccountID: "cash", Amount: 30 * k}},
 	)
 	got, err := s.ExportTransactions(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []view.ExportRow{
-		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "現金", TWDAmount: 1000 * k, OrigAmount: 1000 * k, OrigCurrency: "TWD"},
-		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "玉山", TWDAmount: 1000 * k, OrigAmount: 1000 * k, OrigCurrency: "TWD"},
-		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "現金（JPY）", TWDAmount: 0, OrigAmount: 1000 * k, OrigCurrency: "JPY"},
-		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "證券", TWDAmount: 1000 * k, OrigAmount: 1000 * k, OrigCurrency: "TWD"},
+		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "證券", OrigAmount: 1000 * k, OrigCurrency: "TWD"},
+		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "現金", OrigAmount: 1000 * k, OrigCurrency: "TWD"},
+		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "現金（JPY）", OrigAmount: 1000 * k, OrigCurrency: "JPY"},
+		{Date: "2026-11-01", Kind: rules.KindOpeningBalance, Item: "期初餘額", AccountLabel: "玉山", OrigAmount: 1000 * k, OrigCurrency: "TWD"},
 		{Date: "2026-11-02", Kind: rules.KindExpense, CategoryName: "飲食", SubcategoryName: "午餐", MerchantName: "鼎泰豐", Item: "小籠包", TWDAmount: 250 * k, OrigAmount: 250 * k, OrigCurrency: "TWD", AccountLabel: "玉山", Tags: "旅行, 非必要", Note: "好吃"},
 		{Date: "2026-11-03", Kind: rules.KindExpense, CategoryName: "飲食", SubcategoryName: "晚餐", Item: "晚餐", TWDAmount: 200 * k, OrigAmount: 1000 * k, OrigCurrency: "JPY", AccountLabel: "現金（JPY）"},
-		{Date: "2026-11-04", Kind: rules.KindTransfer, CategoryName: "其他", SubcategoryName: "匯兌損益", TWDAmount: 100 * k, OrigAmount: 100 * k, OrigCurrency: "TWD", AccountLabel: "玉山 -> 現金（JPY）"},
+		{Date: "2026-11-04", Kind: rules.KindTransfer, CategoryName: "其他", SubcategoryName: "匯兌損益", TWDAmount: -5 * k, OrigAmount: 100 * k, OrigCurrency: "TWD", AccountLabel: "玉山 -> 現金（JPY）"},
+		{Date: "2026-11-05", Kind: rules.KindTransfer, OrigAmount: 30 * k, OrigCurrency: "TWD", AccountLabel: "玉山 -> 現金"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("匯出 %d 列，要 %d 列：%+v", len(got), len(want), got)

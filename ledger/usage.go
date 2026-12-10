@@ -2,9 +2,7 @@ package ledger
 
 import (
 	"context"
-	"strings"
 
-	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -24,7 +22,7 @@ WHERE deleted_at IS NULL AND kind = ? ORDER BY created_at DESC, id DESC LIMIT 1`
 
 func (s *Store) ItemUsage(ctx context.Context, subcategoryID string) (rules.ItemUsage, error) {
 	var out rules.ItemUsage
-	err := s.reading(ctx, func(q querier) error {
+	err := s.reading(func(q querier) error {
 		rows, err := q.Query(ctx, itemUsageSQL, subcategoryID)
 		if err != nil {
 			return err
@@ -76,7 +74,7 @@ func usesOf(ctx context.Context, q querier, sql string) (rules.Uses, error) {
 
 func (s *Store) SubcategoryUses(ctx context.Context) (rules.Uses, error) {
 	var out rules.Uses
-	err := s.reading(ctx, func(q querier) (err error) {
+	err := s.reading(func(q querier) (err error) {
 		out, err = usesOf(ctx, q, `SELECT subcategory_id, COUNT(*), MAX(created_at) FROM transactions
 WHERE deleted_at IS NULL AND kind IN ('expense', 'income') GROUP BY 1`)
 		return err
@@ -86,7 +84,7 @@ WHERE deleted_at IS NULL AND kind IN ('expense', 'income') GROUP BY 1`)
 
 func (s *Store) MerchantTagUses(ctx context.Context) (rules.MerchantTagUses, error) {
 	var out rules.MerchantTagUses
-	err := s.reading(ctx, func(q querier) (err error) {
+	err := s.reading(func(q querier) (err error) {
 		if out.Merchants, err = usesOf(ctx, q, `SELECT merchant_id, COUNT(*), MAX(created_at) FROM transactions
 WHERE deleted_at IS NULL AND merchant_id IS NOT NULL GROUP BY 1`); err != nil {
 			return err
@@ -100,55 +98,9 @@ WHERE t.deleted_at IS NULL GROUP BY 1`)
 
 func (s *Store) RecurringList(ctx context.Context) ([]rules.RecurringRule, error) {
 	var out []rules.RecurringRule
-	err := s.reading(ctx, func(q querier) (err error) {
+	err := s.reading(func(q querier) (err error) {
 		out, err = loadRecurringRules(ctx, q)
 		return err
 	})
 	return out, err
-}
-
-func (s *Store) HasUserTransactions(ctx context.Context) (bool, error) {
-	v, err := s.read(ctx, `SELECT EXISTS (SELECT 1 FROM transactions
-WHERE deleted_at IS NULL AND kind IN ('expense', 'income', 'transfer', 'cash_count'))`)
-	return flag(v), err
-}
-
-func (s *Store) ExportTransactions(ctx context.Context) ([]view.ExportRow, error) {
-	var out []view.ExportRow
-	err := s.reading(ctx, func(q querier) error {
-		txs, err := views(ctx, q, "t.deleted_at IS NULL", "t.date, t.created_at, t.rowid")
-		for _, tx := range txs {
-			r := tx.Row
-			label := tx.AccountName
-			if r.ToAccountID != nil {
-				label += " -> " + tx.ToAccountName
-			}
-			out = append(out, view.ExportRow{
-				Date: r.Date, Kind: r.Kind, CategoryName: tx.CategoryName, SubcategoryName: tx.SubcategoryName,
-				MerchantName: tx.MerchantName, Item: r.Item, TWDAmount: homeAmountOf(r), OrigAmount: r.OrigAmount,
-				OrigCurrency: r.OrigCurrency, AccountLabel: label, Tags: strings.Join(tx.TagNames, ", "), Note: deref(r.Note),
-			})
-		}
-		return err
-	})
-	return out, err
-}
-
-func homeAmountOf(r rules.TransactionRow) int64 {
-	switch {
-	case r.Kind == rules.KindExpense || r.Kind == rules.KindIncome || r.Kind == rules.KindCashCount:
-		return r.SubcatAmount
-	case r.OrigCurrency == rules.HomeCurrency:
-		return r.OrigAmount
-	case r.ToOrigCurrency != nil && *r.ToOrigCurrency == rules.HomeCurrency:
-		return *r.ToOrigAmount
-	}
-	return 0
-}
-
-func deref(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }

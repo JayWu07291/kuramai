@@ -25,7 +25,7 @@ var viewColumns = func() string {
 	return strings.Join(cols, ", ") + ", s.category_id, c.name, s.name, s.icon, s.swatch, a.name, ta.name, m.name, " + signedSQL
 }()
 
-func (s *Store) reading(ctx context.Context, fn func(q querier) error) error {
+func (s *Store) reading(fn func(q querier) error) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	db, err := s.conn()
@@ -40,7 +40,7 @@ type txView struct {
 	net int64
 }
 
-func plain(txs []txView) []view.TransactionView {
+func viewsOf(txs []txView) []view.TransactionView {
 	out := make([]view.TransactionView, len(txs))
 	for i, tx := range txs {
 		out[i] = tx.TransactionView
@@ -48,7 +48,7 @@ func plain(txs []txView) []view.TransactionView {
 	return out
 }
 
-func views(ctx context.Context, q querier, where, order string, args ...any) ([]txView, error) {
+func loadViews(ctx context.Context, q querier, where, order string, args ...any) ([]txView, error) {
 	rows, err := q.Query(ctx, "SELECT "+viewColumns+viewFrom+" WHERE "+where+" ORDER BY "+order, args...)
 	if err != nil {
 		return nil, err
@@ -85,7 +85,7 @@ const newestFirst = "t.date DESC, t.created_at DESC, t.id DESC"
 
 func (s *Store) HomeMonth(ctx context.Context, month string) (view.HomeMonthData, error) {
 	out := view.HomeMonthData{Month: month}
-	err := s.reading(ctx, func(q querier) error {
+	err := s.reading(func(q querier) error {
 		rows, err := q.Query(ctx, `SELECT
   COALESCE(SUM(CASE s.kind WHEN 'expense' THEN t.subcat_amount END), 0),
   COALESCE(SUM(CASE s.kind WHEN 'income' THEN t.subcat_amount END), 0),
@@ -98,7 +98,7 @@ WHERE t.deleted_at IS NULL AND t.subcategory_id IS NOT NULL AND t.date LIKE ? ||
 		v := rows.Values[0]
 		out.Expense, out.Income, out.MissingSub = integer(v[0]), integer(v[1]), integer(v[2]) > 0
 		out.Net = out.Income - out.Expense
-		txs, err := views(ctx, q, "t.deleted_at IS NULL AND t.kind != 'opening_balance' AND t.date LIKE ? || '-%'", newestFirst, month)
+		txs, err := loadViews(ctx, q, "t.deleted_at IS NULL AND t.kind != 'opening_balance' AND t.date LIKE ? || '-%'", newestFirst, month)
 		if err != nil {
 			return err
 		}
