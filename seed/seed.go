@@ -21,7 +21,7 @@ var (
 	bank    = rules.PaymentAccount{ID: "bank", Name: "薪轉帳戶", Kind: rules.AccountBank, Currency: "TWD", Icon: "landmark", SortOrder: 2}
 	digital = rules.PaymentAccount{ID: "digital", Name: "數位帳戶", Kind: rules.AccountBank, Currency: "TWD", Icon: "smartphone", SortOrder: 3}
 	icCard  = rules.PaymentAccount{ID: "ic-card", Name: "悠遊卡", Kind: rules.AccountICCard, Currency: "TWD", Icon: "train-front", SortOrder: 4}
-	broker  = rules.PaymentAccount{ID: "broker", Name: "證券戶", Kind: rules.AccountInvestment, Currency: "TWD", SettlementAccountID: "bank", Icon: "trending-up", SortOrder: 5}
+	broker  = rules.PaymentAccount{ID: "broker", Name: "投資帳戶", Kind: rules.AccountInvestment, Currency: "TWD", SettlementAccountID: "bank", Icon: "trending-up", SortOrder: 5}
 	jpyBank = rules.PaymentAccount{ID: "bank-jpy", Name: "日圓活存", Kind: rules.AccountBank, Currency: "JPY", Icon: "landmark", SortOrder: 6}
 	jpyCash = rules.PaymentAccount{ID: "cash-jpy", Name: "日圓現金", Kind: rules.AccountCash, Currency: "JPY", Icon: "wallet", SortOrder: 7}
 	tripTag = rules.Tag{ID: "trip", Name: "旅行"}

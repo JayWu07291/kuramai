@@ -676,3 +676,78 @@ func TestCategoriesAddDisambiguatesValidatesAndPushesSnapshot(t *testing.T) {
 		t.Errorf("重複子類別名稱應回 %d，收到 %d", exitUsage, code)
 	}
 }
+
+func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.T) {
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+
+	rateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"jpy":{"twd":0.22}}`))
+	}))
+	t.Cleanup(rateSrv.Close)
+
+	h := newHarness(t)
+	h.rates = rates.New(rates.Config{
+		URLs: []string{rateSrv.URL + "/{tag}/{code}.json"},
+		Now:  func() time.Time { return h.now },
+	})
+
+	code, _, errOut := h.run("sync", "--env", "test")
+	if code != exitErr || !strings.Contains(errOut, "kuramai init --env test") {
+		t.Errorf("未配對 sync 應回 %d 並提示 init，得到 code=%d stderr=%s", exitErr, code, errOut)
+	}
+
+	if code, _, errOut := h.run("init", "--env", "test",
+		"--endpoint", srv.URL, "--bucket", srv.Bucket,
+		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
+		t.Fatalf("init = %d, stderr=%s", code, errOut)
+	}
+	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
+		t.Fatalf("初始 sync = %d, stderr=%s", code, errOut)
+	}
+
+	creds, err := h.creds.Load("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteBlob, err := kuramaisync.SealSnapshot([]byte("remote-dummy"), creds.KeyID, creds.Key, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Put("snapshots/0000000002.enc", r2fake.Object{Body: remoteBlob, LastModified: h.now})
+
+	s := openTestStore(t, filepath.Join(h.dir, "test.db"))
+	ctx := context.Background()
+	_, err = s.Commit(ctx, []rules.Change{
+		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "bank", Name: "銀行", Kind: rules.AccountBank, Currency: "TWD", Icon: "landmark"}},
+		rules.NewTransaction{TxID: rules.OpeningTxID("bank"), Entry: rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "bank", Amount: 50000 * rules.AmountScale}, CreatedAt: h.now},
+		rules.NewTransaction{TxID: "fx-div", Entry: rules.Expense{
+			Date: "2026-11-10", Item: "日圓待補算", SubcategoryID: "electronics",
+			PaymentAccountID: "bank", PaymentMethod: rules.MethodCard, Amount: 1000 * rules.AmountScale, Currency: "JPY",
+		}, CreatedAt: h.now},
+	}, h.now, rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: "2026-11-10"}}})
+	_ = s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if code, _, _ := h.run("sync", "--env", "test"); code != exitDiverged {
+		t.Fatalf("分歧 sync = %d, want %d", code, exitDiverged)
+	}
+	code, out, errOut := h.run("sync", "--env", "test", "--resolve", "force-push")
+	if code != exitOK {
+		t.Fatalf("force-push = %d, stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "補算外幣=1") || !strings.Contains(out, "上傳=true（seq=3）") {
+		t.Errorf("force-push 輸出應為單次補算並上傳 seq=3：%s", out)
+	}
+	if keys := srv.Keys(); len(keys) != 3 || keys[2] != "snapshots/0000000003.enc" {
+		t.Errorf("force-push 應只上傳一份 seq=3，遠端為 %v", keys)
+	}
+
+	srv.SetAccessKeyID("revoked")
+	code, _, errOut = h.run("sync", "--env", "test")
+	if code != exitAuthFailed || !strings.Contains(errOut, "rotate-key") {
+		t.Errorf("403 應回 %d 並提示更新憑證，得到 code=%d stderr=%s", exitAuthFailed, code, errOut)
+	}
+}

@@ -5,6 +5,7 @@ go 1.27.3
 require (
 	github.com/egoist/mygo v1.0.0-beta.10
 	golang.org/x/sys v0.48.0
+	rsc.io/qr v0.2.0
 )
 
 require (
@@ -19,7 +20,6 @@ require (
 	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
-	rsc.io/qr v0.2.0 // indirect
 )
 
 tool github.com/egoist/mygo/cmd/mygo

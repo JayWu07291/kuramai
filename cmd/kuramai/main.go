@@ -89,7 +89,12 @@ func (e *envFlag) Set(v string) error {
 	return nil
 }
 
-func consumeLeadingEnv(args []string, env *envFlag) ([]string, bool, error) {
+type cli struct {
+	env envFlag
+	d   deps
+}
+
+func (c *cli) consumeLeadingEnv(args []string) ([]string, bool, error) {
 	for len(args) > 0 {
 		a := args[0]
 		switch {
@@ -99,17 +104,17 @@ func consumeLeadingEnv(args []string, env *envFlag) ([]string, bool, error) {
 			if len(args) < 2 {
 				return nil, false, usageErrorf("--env 缺少值（必須是 prod 或 test）")
 			}
-			if err := env.Set(args[1]); err != nil {
+			if err := c.env.Set(args[1]); err != nil {
 				return nil, false, usageErrorf("%v", err)
 			}
 			args = args[2:]
 		case strings.HasPrefix(a, "--env="):
-			if err := env.Set(strings.TrimPrefix(a, "--env=")); err != nil {
+			if err := c.env.Set(strings.TrimPrefix(a, "--env=")); err != nil {
 				return nil, false, usageErrorf("%v", err)
 			}
 			args = args[1:]
 		case strings.HasPrefix(a, "-env="):
-			if err := env.Set(strings.TrimPrefix(a, "-env=")); err != nil {
+			if err := c.env.Set(strings.TrimPrefix(a, "-env=")); err != nil {
 				return nil, false, usageErrorf("%v", err)
 			}
 			args = args[1:]
@@ -127,8 +132,8 @@ func main() {
 }
 
 func execute(ctx context.Context, args []string, d deps) int {
-	var env envFlag
-	rest, help, err := consumeLeadingEnv(args, &env)
+	c := &cli{d: d}
+	rest, help, err := c.consumeLeadingEnv(args)
 	if err != nil {
 		_, _ = fmt.Fprintln(d.stderr, "✗", err)
 		return exitUsage
@@ -156,7 +161,7 @@ func execute(ctx context.Context, args []string, d deps) int {
 		return exitOK
 	}
 
-	err = dispatchSubcommand(ctx, subcmd, subargs, &env, d)
+	err = c.dispatch(ctx, subcmd, subargs)
 	if err == nil {
 		return exitOK
 	}
@@ -164,7 +169,21 @@ func execute(ctx context.Context, args []string, d deps) int {
 		return exitOK
 	}
 	_, _ = fmt.Fprintln(d.stderr, "✗", err)
+	c.printErrorHint(err)
 	return classifyExit(err)
+}
+
+func (c *cli) printErrorHint(err error) {
+	env := c.env.val
+	if env == "" {
+		env = "<prod|test>"
+	}
+	switch {
+	case errors.Is(err, kuramaisync.ErrNotPaired):
+		_, _ = fmt.Fprintf(c.d.stderr, "提示：%s 環境尚未配對憑證，請先執行 kuramai init --env %s。\n", env, env)
+	case errors.Is(err, kuramaisync.ErrAuthFailed):
+		_, _ = fmt.Fprintf(c.d.stderr, "提示：R2 憑證驗證失敗（403），本機帳本已保留。請執行 kuramai rotate-key --env %s --access-key <ID> --secret-key <SECRET> 或 kuramai init --env %s 更新憑證。\n", env, env)
+	}
 }
 
 func classifyExit(err error) int {
@@ -188,41 +207,41 @@ func classifyExit(err error) int {
 	}
 }
 
-func dispatchSubcommand(ctx context.Context, subcmd string, args []string, env *envFlag, d deps) error {
+func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error {
 	switch subcmd {
 	case "init":
-		return runInit(ctx, args, env, d)
+		return c.runInit(ctx, args)
 	case "pair":
-		return runPair(ctx, args, env, d)
+		return c.runPair(ctx, args)
 	case "rotate-key":
-		return runRotateKey(ctx, args, env, d)
+		return c.runRotateKey(ctx, args)
 	case "sync":
-		return runSync(ctx, args, env, d)
+		return c.runSync(ctx, args)
 	case "snapshots":
-		return runSnapshots(ctx, args, env, d)
+		return c.runSnapshots(ctx, args)
 	case "backup":
-		return runBackup(ctx, args, env, d)
+		return c.runBackup(ctx, args)
 	case "export":
-		return runExport(ctx, args, env, d)
+		return c.runExport(ctx, args)
 	case "list":
-		return runList(ctx, args, env, d)
+		return c.runList(ctx, args)
 	case "status":
-		return runStatus(ctx, args, env, d)
+		return c.runStatus(ctx, args)
 	case "categories", "category":
-		return runCategories(ctx, args, env, d)
+		return c.runCategories(ctx, args)
 	default:
 		return usageErrorf("不認得的子指令 %q（執行 kuramai help 查看可用指令）", subcmd)
 	}
 }
 
-func newSubFlagSet(name string, env *envFlag, d deps) *flag.FlagSet {
+func (c *cli) newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(d.stderr)
-	fs.Var(env, "env", "目標環境：prod 或 test（必填，不讀環境變數）")
+	fs.SetOutput(c.d.stderr)
+	fs.Var(&c.env, "env", "目標環境：prod 或 test（必填，不讀環境變數）")
 	return fs
 }
 
-func parseWithEnv(fs *flag.FlagSet, args []string, env *envFlag) error {
+func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return flag.ErrHelp
@@ -232,7 +251,7 @@ func parseWithEnv(fs *flag.FlagSet, args []string, env *envFlag) error {
 	if fs.NArg() > 0 {
 		return usageErrorf("不接受多餘參數：%v", fs.Args())
 	}
-	if env.val == "" {
+	if c.env.val == "" {
 		return usageErrorf("必須顯式指定 --env prod 或 --env test")
 	}
 	return nil
@@ -248,18 +267,19 @@ type envContext struct {
 	coord     *kuramaisync.Coordinator
 }
 
-func openEnv(ctx context.Context, env string, d deps) (*envContext, error) {
-	dir, err := d.dataDir()
+func (c *cli) openEnv(ctx context.Context) (*envContext, error) {
+	dir, err := c.d.dataDir()
 	if err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	credStore, err := d.credStore(dir)
+	credStore, err := c.d.credStore(dir)
 	if err != nil {
 		return nil, err
 	}
+	env := c.env.val
 	dbPath := filepath.Join(dir, env+".db")
 	stateFile := filepath.Join(dir, env+".sync_state.json")
 	defaults := rules.DefaultSettings()
@@ -271,11 +291,11 @@ func openEnv(ctx context.Context, env string, d deps) (*envContext, error) {
 		Env:            env,
 		Store:          store,
 		Creds:          credStore,
-		S3Factory:      d.s3Factory,
+		S3Factory:      c.d.s3Factory,
 		StateFile:      stateFile,
 		MaxUserVersion: ledger.CurrentUserVersion,
-		Now:            d.now,
-		Rand:           d.rand,
+		Now:            c.d.now,
+		Rand:           c.d.rand,
 	})
 	return &envContext{
 		env:       env,
