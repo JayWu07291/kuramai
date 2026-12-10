@@ -1,15 +1,20 @@
 package main
 
 import (
+	"context"
+	"io"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/app/ios/iosnative"
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	ksync "github.com/JayWu07291/kuramai/sync"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,11 +25,110 @@ func noon() time.Time { return time.Date(2026, 11, 12, 4, 0, 0, 0, time.UTC) }
 func newApp(t *testing.T, dataDir string) *app {
 	t.Helper()
 	return &app{
-		state:   screen.New(true, today, screen.LoadPreferences(dataDir), screen.LoadThemes(dataDir)),
-		rates:   rates.New(rates.Config{Now: noon}),
-		now:     noon,
-		dataDir: dataDir,
+		state:    screen.New(true, today, screen.LoadPreferences(dataDir), screen.LoadThemes(dataDir)),
+		about:    about{channel: "test"},
+		rates:    rates.New(rates.Config{Now: noon, URLs: []string{"http://127.0.0.1:1/{tag}/{code}"}}),
+		now:      noon,
+		dataDir:  dataDir,
+		platform: &fakePlatform{},
+		creds:    ksync.NewMemoryCredStore(),
+		run:      &testRunner{},
+		online:   true,
 	}
+}
+
+type testRunner struct {
+	jobs   []func()
+	timers []*testTimer
+}
+
+type testTimer struct {
+	d    time.Duration
+	fn   func()
+	done bool
+}
+
+func (r *testRunner) do(work func(ctx context.Context), then func()) {
+	r.jobs = append(r.jobs, func() {
+		work(context.Background())
+		then()
+	})
+}
+
+func (r *testRunner) drain() {
+	for len(r.jobs) > 0 {
+		job := r.jobs[0]
+		r.jobs = r.jobs[1:]
+		job()
+	}
+}
+
+func (r *testRunner) after(d time.Duration, fn func()) func() {
+	tm := &testTimer{d: d, fn: fn}
+	r.timers = append(r.timers, tm)
+	return func() { tm.done = true }
+}
+
+func (r *testRunner) fire() {
+	timers := r.timers
+	r.timers = nil
+	for _, tm := range timers {
+		if !tm.done {
+			tm.done = true
+			tm.fn()
+		}
+	}
+}
+
+func (r *testRunner) waiting() []time.Duration {
+	var out []time.Duration
+	for _, tm := range r.timers {
+		if !tm.done {
+			out = append(out, tm.d)
+		}
+	}
+	return out
+}
+
+type fakePlatform struct {
+	clipboard  string
+	cleared    int
+	offline    bool
+	haptics    []HapticKind
+	excluded   []string
+	tasks      []string
+	tasksEnded int
+	sideStore  int
+	netChanged func(bool)
+}
+
+func (p *fakePlatform) ClipboardRead() string      { return p.clipboard }
+func (p *fakePlatform) ClipboardWrite(text string) { p.clipboard = text }
+func (p *fakePlatform) ClipboardClear()            { p.clipboard = ""; p.cleared++ }
+func (p *fakePlatform) Online() bool               { return !p.offline }
+func (p *fakePlatform) Haptic(kind HapticKind)     { p.haptics = append(p.haptics, kind) }
+func (p *fakePlatform) OpenSideStore() error       { p.sideStore++; return nil }
+func (p *fakePlatform) ExcludeFromBackup(path string) error {
+	p.excluded = append(p.excluded, path)
+	return nil
+}
+
+func (p *fakePlatform) OnNetworkChanged(fn func(bool)) func() {
+	p.netChanged = fn
+	return func() { p.netChanged = nil }
+}
+
+func (p *fakePlatform) BeginBackgroundTask(name string) io.Closer {
+	p.tasks = append(p.tasks, name)
+	return closerFunc(func() error { p.tasksEnded++; return nil })
+}
+
+func (p *fakePlatform) PickColor(_ context.Context, _ *mygo.Window, initialHex string) (iosnative.ColorPick, error) {
+	return iosnative.ColorPick{Hex: initialHex}, nil
+}
+
+func (p *fakePlatform) OpenCameraScanner(*mygo.Window, func(string)) (func(), io.Closer, error) {
+	return func() {}, noTask, nil
 }
 
 func offlineApp(t *testing.T) *app {
@@ -115,9 +219,9 @@ func entrySettings() rules.Settings {
 			{ID: "pay", Kind: rules.KindIncome, Name: "薪水"},
 		},
 		Subcategories: []rules.Subcategory{
-			{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐"},
-			{ID: "dinner", CategoryID: "food", Kind: rules.KindExpense, Name: "晚餐"},
-			{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資"},
+			{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "午餐", Swatch: 1},
+			{ID: "dinner", CategoryID: "food", Kind: rules.KindExpense, Name: "晚餐", Swatch: 1},
+			{ID: "salary", CategoryID: "pay", Kind: rules.KindIncome, Name: "薪資", Swatch: 7},
 		},
 		Tags:      []rules.Tag{{ID: "trip", Name: "旅行"}},
 		Merchants: []rules.Merchant{{ID: "bakery", Name: "麵包店"}},

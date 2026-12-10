@@ -22,7 +22,6 @@ func (a *app) entryView() {
 		}
 		if id, ok := e.ItemsWanted(); ok {
 			a.readItems(id)
-			a.bump()
 		}
 		if currency, date, ok := e.RateWanted(); ok {
 			a.readRate(currency, date)
@@ -124,30 +123,23 @@ func (a *app) kindTabs() {
 }
 
 func (a *app) deleteDialog() {
-	t := ui.Untrack(ui.Current().Theme)
 	ui.Watch(a.deletingEntry.Get, func(open, prev bool) {
 		if prev && !open && a.state.Entry != nil && a.state.Entry.AskingDelete {
 			a.state.Entry.AskingDelete = false
 			a.bump()
 		}
 	})
-	ui.Dialog(a.deletingEntry, func(_ ui.Element) {
-		ui.Text("刪除這筆交易？").Style(s.FontSize(17), s.FontWeight(s.Bold))
-		ui.Text("刪除後，它不會出現在列表，也不算進月支出和月收入。").Style(s.TextColor(s.Palette.TextMuted))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Justify(s.End)).Children(func() {
-			ui.Button("不刪除").Style(s.Height(44)).AutoFocus().OnClick(func() {
-				if a.state.Entry != nil {
-					a.state.Entry.AskingDelete = false
-				}
-				a.bump()
-			})
-			ui.Button("刪除").Style(s.Height(44), s.TextColor(s.Palette.Danger)).OnClick(func() {
-				if a.state.Entry != nil {
-					a.state.Entry.AskingDelete = false
-				}
-				a.deleteEntry()
-			})
-		})
+	a.confirmDialog(a.deletingEntry, "刪除這筆交易？", "刪除後，它不會出現在列表，也不算進月支出和月收入。", "不刪除", "刪除", func() {
+		if a.state.Entry != nil {
+			a.state.Entry.AskingDelete = false
+		}
+		a.bump()
+	}, func() {
+		if a.state.Entry != nil {
+			a.state.Entry.AskingDelete = false
+		}
+		a.platform.Haptic(HapticWarning)
+		a.deleteEntry()
 	})
 }
 

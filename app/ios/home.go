@@ -38,12 +38,7 @@ func (a *app) homeView() {
 						a.homeDay(d)
 					}
 				})
-			})
-		})
-		ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(2), t.Space(4))).Children(func() {
-			ui.PrimaryButton("記一筆").Style(s.Height(44), s.Width(s.Fill)).OnClick(func() {
-				a.state.OpenEntry(a.today())
-				a.bump()
+				floatClearanceSpace()
 			})
 		})
 	})
@@ -84,7 +79,7 @@ func (a *app) totals() {
 			ui.Text(label).Style(s.FontSize(17))
 			trailing()
 			ui.Spacer()
-			money(m, 17)
+			a.money(m, 17)
 		})
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(4), t.Space(2))).Children(func() {
@@ -102,14 +97,16 @@ func (a *app) totals() {
 	})
 }
 
-func money(m screen.Money, size float32) {
-	color := s.Palette.Text
-	switch m.Tone {
-	case screen.ToneIncome:
-		color = s.Palette.Success
-	case screen.ToneExpense:
-		color = s.Palette.Danger
-	}
+func (a *app) money(m screen.Money, size float32) {
+	color := a.color(func(r roles) s.Color {
+		switch m.Tone {
+		case screen.ToneIncome:
+			return r.Income
+		case screen.ToneExpense:
+			return r.Expense
+		}
+		return r.Text
+	})
 	ui.Text(m.Text).Style(s.FontSize(size), s.TextColor(color), s.SingleLine(true), s.NoShrink(true))
 }
 
@@ -119,7 +116,7 @@ func (a *app) homeDay(d screen.HomeDay) {
 		ui.Text(d.Label).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		ui.Spacer()
 		if d.Total != nil {
-			money(*d.Total, 13)
+			a.money(*d.Total, 13)
 		}
 	})
 	for _, r := range d.Rows {
@@ -143,9 +140,9 @@ func (a *app) homeRow(r screen.HomeRow) {
 		})
 	}
 	row.Children(func() {
-		icon, color := categoryIcon(r.Icon), colorOf(r.Swatch)
+		icon, color := categoryIcon(r.Icon), a.swatch(r.Swatch)
 		if r.Transfer {
-			icon, color = transferIcon, s.Palette.Text
+			icon, color = transferIcon, a.swatch(0)
 		}
 		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
@@ -153,7 +150,7 @@ func (a *app) homeRow(r screen.HomeRow) {
 			note(r.Detail)
 		})
 		ui.Column().Style(s.Align(s.End), s.NoShrink(true), s.Gap(t.Space(0.5))).Children(func() {
-			money(r.Amount, 17)
+			a.money(r.Amount, 17)
 			note(r.HomeNote)
 		})
 	})

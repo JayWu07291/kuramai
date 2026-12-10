@@ -35,6 +35,7 @@ func (a *app) accountsView() {
 					a.accountRows("archived", p.Archived)
 				}
 			})
+			floatClearanceSpace()
 		})
 	})
 }
@@ -101,10 +102,10 @@ func (a *app) accountSheets() {
 					a.bump()
 				}
 			}
-			bottomSheet("現金盤點", closeCount, func() { a.cashCountForm() })
+			a.bottomSheet("現金盤點", closeCount, func() { a.cashCountForm() })
 			a.countDeleteDialog()
 		case key == "opening":
-			bottomSheet("期初餘額", func() {
+			a.bottomSheet("期初餘額", func() {
 				a.state.CloseAccountForms()
 				a.bump()
 			}, func() { a.openingForm() })
@@ -113,7 +114,7 @@ func (a *app) accountSheets() {
 			if a.state.AccountForm != nil && a.state.AccountForm.Editing() {
 				title = "帳戶設定"
 			}
-			bottomSheet(title, func() {
+			a.bottomSheet(title, func() {
 				a.state.CloseAccountForms()
 				a.bump()
 			}, func() { a.accountForm() })
@@ -252,16 +253,14 @@ func problems(lines ...string) {
 
 func formChange(change screen.FormChange, online bool) {
 	t := ui.Current().Theme()
-	switch {
-	case change.State == screen.ChangeFailed:
+	switch change.State {
+	case screen.ChangeFailed:
 		ui.Text("沒有存成：" + change.Error).Style(s.TextColor(s.Palette.Danger))
-	case change.State == screen.ChangeSending:
+	case screen.ChangeSending:
 		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
 			ui.Spinner().Label("送出中")
 			ui.Text("送出中").Style(s.TextColor(s.Palette.TextMuted))
 		})
-	case !online:
-		ui.Text("離線中：修改需要連線").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	}
 }
 
@@ -323,18 +322,11 @@ func (a *app) cashCountForm() {
 }
 
 func (a *app) countDeleteDialog() {
-	t := ui.Untrack(ui.Current().Theme)
-	ui.Dialog(a.askingCountDelete, func(_ ui.Element) {
-		ui.Text("刪除這次盤點？").Style(s.FontSize(17), s.FontWeight(s.Bold))
-		ui.Text("刪除後，盤點的差額不再記入帳上。").Style(s.TextColor(s.Palette.TextMuted))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Justify(s.End)).Children(func() {
-			ui.Button("不刪除").Style(s.Height(44)).AutoFocus().OnClick(func() {
-				a.askingCountDelete.Set(false)
-			})
-			ui.Button("刪除").Style(s.Height(44), s.TextColor(s.Palette.Danger)).OnClick(func() {
-				a.askingCountDelete.Set(false)
-				a.deleteCashCount()
-			})
-		})
+	a.confirmDialog(a.askingCountDelete, "刪除這次盤點？", "刪除後，盤點的差額不再記入帳上。", "不刪除", "刪除", func() {
+		a.askingCountDelete.Set(false)
+	}, func() {
+		a.askingCountDelete.Set(false)
+		a.platform.Haptic(HapticWarning)
+		a.deleteCashCount()
 	})
 }

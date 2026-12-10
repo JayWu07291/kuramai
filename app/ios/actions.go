@@ -6,11 +6,10 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/app/ios/iosnative"
-	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/seed"
+	ksync "github.com/JayWu07291/kuramai/sync"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,7 +22,16 @@ type app struct {
 	now   func() time.Time
 	early []string
 
-	dataDir string
+	dataDir    string
+	platform   Platform
+	creds      ksync.CredStore
+	run        runner
+	back       *backend
+	defaults   *rules.Settings
+	online     bool
+	cancelPush func()
+	look       *ui.Signal[look]
+	toast      *ui.Signal[string]
 
 	probing   bool
 	native    iosnative.Bridge
@@ -38,6 +46,7 @@ type app struct {
 	currencyWheel    *ui.ScrollState
 	wheelIndex       *ui.Signal[int]
 	ratesAsked       map[rules.RateDay]bool
+	itemsAsked       map[string]bool
 
 	formAccount       string
 	askingCountDelete *ui.Signal[bool]
@@ -62,6 +71,8 @@ func (a *app) initSignals() {
 		return
 	}
 	a.rev = ui.NewSignal(0)
+	a.look = ui.NewSignal(lookOf(a.state.Themes))
+	a.toast = ui.NewSignal("")
 	a.sheetSig = ui.NewSignal(a.sheet)
 	a.newName = ui.NewSignal("")
 	a.currencyOpen = ui.NewSignal(a.choosingCurrency)
@@ -129,12 +140,12 @@ func (a *app) archiveAccount(archived bool) {
 }
 
 func (a *app) saveOpening() {
-	a.sendForm(a.state.OpeningSave(time.Now()))
+	a.sendForm(a.state.OpeningSave(a.clock()))
 	a.bump()
 }
 
 func (a *app) saveCashCount() {
-	a.sendForm(a.state.CashCountSave(time.Now()))
+	a.sendForm(a.state.CashCountSave(a.clock()))
 	a.bump()
 }
 
@@ -143,34 +154,9 @@ func (a *app) deleteCashCount() {
 	a.bump()
 }
 
-func (a *app) tryCashCount(_ screen.CashCountTrial) {}
-
-func defaultSettings() rules.Settings {
-	d := seed.DefaultSettings()
-	return rules.Settings{
-		Categories:    d.Categories,
-		Subcategories: d.Subcategories,
-		Tags:          d.Tags,
-	}
-}
-
-func (a *app) refresh() {
-	if a.win == nil {
-		return
-	}
-	a.state.SetSettings(defaultSettings(), rules.Uses{}, rules.MerchantTagUses{})
-	a.state.SetHomeMonth(view.HomeMonthData{Month: a.state.Month})
-	a.state.SetAccounts(view.AccountsData{})
-}
-
-func (a *app) reread() {
-	a.refresh()
-	a.bump()
-}
-
 func (a *app) showMonth(month string) {
 	a.state.ShowMonth(month)
-	a.refresh()
+	a.reload()
 	a.bump()
 }
 
@@ -199,21 +185,6 @@ func (a *app) saveMerchant() {
 	a.bump()
 }
 
-func (a *app) background(work func(ctx context.Context) error, done func(err error)) {
-	if a.win == nil {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		err := work(ctx)
-		a.win.Update(func() {
-			done(err)
-			a.bump()
-		})
-	}()
-}
-
 func (a *app) openURL(raw string) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -230,12 +201,28 @@ func (a *app) openURL(raw string) {
 }
 
 func (a *app) readItems(subcategoryID string) {
-	a.state.SetItemUsage(subcategoryID, rules.ItemUsage{})
+	if a.itemsAsked[subcategoryID] {
+		return
+	}
+	if a.itemsAsked == nil {
+		a.itemsAsked = map[string]bool{}
+	}
+	a.itemsAsked[subcategoryID] = true
+	var u rules.ItemUsage
+	var err error
+	a.io(func(ctx context.Context, b *backend) {
+		u, err = b.store.ItemUsage(ctx, subcategoryID)
+	}, func() {
+		delete(a.itemsAsked, subcategoryID)
+		if err == nil {
+			a.state.SetItemUsage(subcategoryID, u)
+		}
+	})
 }
 
 func (a *app) readRate(currency, date string) {
 	key := rules.RateDay{Currency: currency, Date: date}
-	if a.win == nil || a.rates == nil || a.ratesAsked[key] {
+	if a.run == nil || a.rates == nil || a.ratesAsked[key] {
 		return
 	}
 	if a.ratesAsked == nil {
@@ -243,12 +230,13 @@ func (a *app) readRate(currency, date string) {
 	}
 	a.ratesAsked[key] = true
 	var rate rules.Rate
-	a.background(func(ctx context.Context) (err error) {
+	var err error
+	a.run.do(func(ctx context.Context) {
 		rate, err = a.rates.MarketRate(ctx, currency, date)
-		return err
-	}, func(err error) {
+	}, func() {
 		delete(a.ratesAsked, key)
 		a.state.EntryRateRead(currency, date, rate, err)
+		a.bump()
 	})
 }
 
@@ -270,26 +258,27 @@ func (a *app) addTag() {
 }
 
 func (a *app) saveEntry() {
-	_, _ = a.state.EntrySave(time.Now(), a.savePreferences)
+	sub, ok := a.state.EntrySave(a.clock(), a.savePreferences)
 	a.bump()
+	if ok {
+		a.write(sub, "已儲存", func(error) {})
+	}
 }
 
 func (a *app) deleteEntry() {
-	_, _ = a.state.EntryDelete()
+	sub, ok := a.state.EntryDelete()
 	a.bump()
+	if ok {
+		a.write(sub, "已刪除", func(error) {})
+	}
 }
 
 func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
 
-func (a *app) reopen() {
-	if a.win == nil {
-		return
-	}
-	a.win.Update(func() {
-		a.state.Reopen(a.today())
-		a.refresh()
-		a.bump()
-	})
+func (a *app) activate() {
+	a.state.Reopen(a.today())
+	a.syncNow()
+	a.bump()
 }
 
 func (a *app) toggleBalance() {
@@ -298,8 +287,8 @@ func (a *app) toggleBalance() {
 }
 
 func (a *app) sendForm(sub screen.Submission, ok bool) {
-	if !ok || a.win == nil {
+	if !ok {
 		return
 	}
-	a.state.ChangeSent(sub.ID, nil)
+	a.write(sub, "", func(err error) { a.state.ChangeSent(sub.ID, err) })
 }

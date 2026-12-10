@@ -41,8 +41,10 @@ func dirOf(name mygo.PathName) string {
 
 func main() {
 	a := &app{
-		about: about{version: mygo.App.Version(), build: buildNumber, channel: channel},
-		rates: rates.New(rates.Config{}),
+		about:    about{version: mygo.App.Version(), build: buildNumber, channel: channel},
+		rates:    rates.New(rates.Config{}),
+		platform: newPlatform(),
+		creds:    keychainCreds{secrets: mygo.Secrets},
 	}
 	mygo.App.OnOpenURL(func(raw string) {
 		if a.win == nil {
@@ -56,23 +58,27 @@ func main() {
 		if a.about.testChannel() {
 			a.native, a.nativeErr = iosnative.New()
 		}
-		a.state = screen.New(mygo.Network.Status().Online, a.today(), screen.LoadPreferences(a.dataDir), screen.LoadThemes(a.dataDir))
+		a.online = a.platform.Online()
+		a.state = screen.New(a.online, a.today(), screen.LoadPreferences(a.dataDir), screen.LoadThemes(a.dataDir))
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
+		update := func(fn func()) { a.win.Update(fn) }
+		a.run = newLiveRunner(update)
 		a.win.Update(func() {
+			a.start()
 			for _, raw := range a.early {
 				a.openURL(raw)
 			}
 			a.early = nil
-			a.refresh()
 			a.bump()
 		})
 		mygo.App.OnActivate(func(bool) {
-			a.reopen()
+			update(a.activate)
 		})
-		mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
-			if a.state.CameOnline(st.Online) {
-				a.reopen()
-			}
+		mygo.App.OnDidResignActive(func() {
+			update(a.flush)
+		})
+		a.platform.OnNetworkChanged(func(online bool) {
+			update(func() { a.networkChanged(online) })
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
