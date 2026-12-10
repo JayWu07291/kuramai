@@ -24,8 +24,9 @@ type app struct {
 
 	dataDir string
 
-	probing bool
-	native  iosnative.Bridge
+	probing   bool
+	native    iosnative.Bridge
+	nativeErr error
 
 	rev              *ui.Signal[int]
 	sheet            entrySheet

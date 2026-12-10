@@ -11,68 +11,138 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/seed"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/sqlite"
+)
+
+type Status int
+
+const (
+	Idle Status = iota
+	Running
+	Passed
+	Failed
+	Look
 )
 
 type Result struct {
-	OK     bool
+	Status Status
 	Detail string
 }
 
-func pass(format string, args ...any) Result {
-	return Result{OK: true, Detail: fmt.Sprintf(format, args...)}
+func (r Result) Text() string {
+	switch r.Status {
+	case Running:
+		return "執行中"
+	case Passed:
+		return "通過：" + r.Detail
+	case Failed:
+		return "失敗：" + r.Detail
+	case Look:
+		return "請目視確認：" + r.Detail
+	}
+	return r.Detail
 }
 
-func fail(step string, err error) Result { return Result{Detail: step + "：" + err.Error()} }
+func Pass(format string, args ...any) Result {
+	return Result{Status: Passed, Detail: fmt.Sprintf(format, args...)}
+}
 
-func closeWith(store *ledger.Store, r Result) Result {
-	if err := store.Close(); err != nil {
-		r.Detail += "；關閉：" + err.Error()
+func Fail(format string, args ...any) Result {
+	return Result{Status: Failed, Detail: fmt.Sprintf(format, args...)}
+}
+
+func Failure(step string, err error) Result { return Fail("%s：%v", step, err) }
+
+func Ask(format string, args ...any) Result {
+	return Result{Status: Look, Detail: fmt.Sprintf(format, args...)}
+}
+
+func removeDB(path string) error {
+	var errs []error
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
 	}
-	return r
+	return errors.Join(errs...)
 }
 
 func SQLite(ctx context.Context, dir string) Result {
 	path := filepath.Join(dir, "probe.db")
-	for _, p := range []string{path, path + "-wal", path + "-shm"} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fail("清掉上次的檔案", err)
-		}
+	if err := removeDB(path); err != nil {
+		return Failure("清掉上次的檔案", err)
 	}
+	r := sqliteSteps(ctx, path)
+	if err := removeDB(path); err != nil && r.Status == Passed {
+		return Failure("刪除測試檔", err)
+	}
+	return r
+}
+
+func sqliteSteps(ctx context.Context, path string) Result {
 	d := seed.DefaultSettings()
 	defaults := rules.Settings{Categories: d.Categories, Subcategories: d.Subcategories, Tags: d.Tags}
 	store, err := ledger.Open(ctx, path, ledger.OpenOptions{Defaults: &defaults})
 	if err != nil {
-		return fail("建庫", err)
+		return Failure("建庫", err)
 	}
 	settings, err := store.Settings(ctx)
 	if err != nil {
-		return closeWith(store, fail("讀取", err))
-	}
-	_, version, err := store.SnapshotBytes(ctx)
-	if err != nil {
-		return closeWith(store, fail("WAL checkpoint", err))
-	}
-	if info, err := os.Stat(path + "-wal"); err == nil && info.Size() != 0 {
-		return closeWith(store, Result{Detail: fmt.Sprintf("WAL checkpoint：-wal 還有 %d bytes", info.Size())})
+		return closeWith(store.Close, Failure("讀取", err))
 	}
 	if err := store.Close(); err != nil {
-		return fail("關閉", err)
+		return Failure("關閉", err)
+	}
+	const want = "kuramai-probe"
+	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{})
+	if err != nil {
+		return Failure("開啟寫入連線", err)
+	}
+	if _, err := db.Execute(ctx, "CREATE TABLE probe_rows (value TEXT NOT NULL)"); err != nil {
+		return closeWith(db.Close, Failure("建表", err))
+	}
+	if _, err := db.Execute(ctx, "INSERT INTO probe_rows VALUES (?)", want); err != nil {
+		return closeWith(db.Close, Failure("寫入", err))
+	}
+	if err := db.Close(); err != nil {
+		return Failure("關閉寫入連線", err)
 	}
 	store, err = ledger.Open(ctx, path, ledger.OpenOptions{})
 	if err != nil {
-		return fail("重開", err)
+		return Failure("重開", err)
 	}
-	again, err := store.LedgerVersion(ctx)
+	_, version, err := store.SnapshotBytes(ctx)
 	if err != nil {
-		return closeWith(store, fail("重開後讀取", err))
+		return closeWith(store.Close, Failure("WAL checkpoint", err))
 	}
-	if again != version {
-		return closeWith(store, Result{Detail: fmt.Sprintf("重開後 ledger_version 是 %d，關閉前是 %d", again, version)})
+	if info, err := os.Stat(path + "-wal"); err == nil && info.Size() != 0 {
+		return closeWith(store.Close, Fail("WAL checkpoint 後 -wal 還有 %d bytes", info.Size()))
 	}
 	if err := store.Close(); err != nil {
-		return fail("關閉", err)
+		return Failure("關閉", err)
 	}
-	return pass("%d 個子類別，ledger_version %d", len(settings.Subcategories), version)
+	db, err = sqlite.Open(ctx, path, sqlite.OpenOptions{ReadOnly: true})
+	if err != nil {
+		return Failure("重開讀取", err)
+	}
+	rows, err := db.Query(ctx, "SELECT value FROM probe_rows")
+	if err != nil {
+		return closeWith(db.Close, Failure("重開後讀取", err))
+	}
+	if err := db.Close(); err != nil {
+		return Failure("關閉讀取連線", err)
+	}
+	if len(rows.Values) != 1 || rows.Values[0][0] != want {
+		return Fail("重開後讀到 %v，寫入的是 %q", rows.Values, want)
+	}
+	return Pass("%d 個子類別，ledger_version %d，重開後讀回寫入的資料", len(settings.Subcategories), version)
+}
+
+func closeWith(close func() error, r Result) Result {
+	if err := close(); err != nil {
+		r.Detail += "；關閉：" + err.Error()
+	}
+	return r
 }
 
 type SecretStore interface {
@@ -83,29 +153,36 @@ type SecretStore interface {
 
 const secretKey = "probe"
 
-func Secrets(store SecretStore) Result {
+func Secrets(store SecretStore) (r Result) {
 	want := []byte("kuramai-probe")
 	err := store.Set(secretKey, want)
 	if errors.Is(err, errors.ErrUnsupported) {
-		return Result{Detail: "回傳 ErrUnsupported：需要在 iosnative 補 Swift Keychain wrapper，不得退回明文"}
+		return Fail("回傳 ErrUnsupported：需要在 iosnative 補 Swift Keychain wrapper，不得退回明文")
 	}
 	if err != nil {
-		return fail("寫入", err)
+		return Failure("寫入", err)
 	}
+	deleted := false
+	defer func() {
+		if !deleted {
+			_ = store.Delete(secretKey)
+		}
+	}()
 	got, err := store.Get(secretKey)
 	if err != nil {
-		return fail("讀取", err)
+		return Failure("讀取", err)
 	}
 	if string(got) != string(want) {
-		return Result{Detail: fmt.Sprintf("讀回 %q，寫入的是 %q", got, want)}
+		return Fail("讀回 %q，寫入的是 %q", got, want)
 	}
 	if err := store.Delete(secretKey); err != nil {
-		return fail("刪除", err)
+		return Failure("刪除", err)
 	}
+	deleted = true
 	if _, err := store.Get(secretKey); !errors.Is(err, mygo.ErrSecretNotFound) {
-		return Result{Detail: fmt.Sprintf("刪除後讀取應回傳 ErrSecretNotFound，收到 %v", err)}
+		return Fail("刪除後讀取應回傳 ErrSecretNotFound，收到 %v", err)
 	}
-	return pass("寫入、讀回、刪除都正常")
+	return Pass("寫入、讀回、刪除都正常")
 }
 
 type TextClipboard interface {
@@ -118,11 +195,43 @@ func Clipboard(cb TextClipboard) Result {
 	const want = "kuramai-probe"
 	cb.WriteText(want)
 	if got := cb.ReadText(); got != want {
-		return Result{Detail: fmt.Sprintf("寫入後讀回 %q，寫入的是 %q", got, want)}
+		return Fail("寫入後讀回 %q，寫入的是 %q", got, want)
 	}
 	cb.Clear()
 	if got := cb.ReadText(); got != "" {
-		return Result{Detail: fmt.Sprintf("Clear 後還讀得到 %q", got)}
+		return Fail("Clear 後還讀得到 %q", got)
 	}
-	return pass("寫入、讀回、清空都正常")
+	return Pass("寫入、讀回、清空都正常")
+}
+
+type BackupFlag interface {
+	ExcludeFromBackup(path string) error
+	IsExcludedFromBackup(path string) (bool, error)
+}
+
+func Backup(flag BackupFlag, dir string) Result {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return Failure("建立資料目錄", err)
+	}
+	path := filepath.Join(dir, "probe-backup.txt")
+	if err := os.WriteFile(path, []byte("probe"), 0o600); err != nil {
+		return Failure("寫入測試檔", err)
+	}
+	defer func() { _ = os.Remove(path) }()
+	if excluded, err := flag.IsExcludedFromBackup(path); err != nil {
+		return Failure("設定前讀取", err)
+	} else if excluded {
+		return Fail("新檔案在設定前就已排除備份，無法確認設定有效")
+	}
+	if err := flag.ExcludeFromBackup(path); err != nil {
+		return Failure("ExcludeFromBackup", err)
+	}
+	excluded, err := flag.IsExcludedFromBackup(path)
+	if err != nil {
+		return Failure("設定後讀取", err)
+	}
+	if !excluded {
+		return Fail("ExcludeFromBackup 沒有回傳錯誤，但讀回 isExcludedFromBackup 是 false")
+	}
+	return Pass("設定後讀回 isExcludedFromBackup 是 true")
 }

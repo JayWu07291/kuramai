@@ -15,6 +15,7 @@ type ColorPick struct {
 //mygo:native
 type Bridge interface {
 	ExcludeFromBackup(path string) error
+	IsExcludedFromBackup(path string) (bool, error)
 	BeginBackgroundTask(name string) io.Closer
 	//mygo:mainthread
 	PickColor(ctx context.Context, win *mygo.Window, initialHex string) (ColorPick, error)

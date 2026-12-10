@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JayWu07291/kuramai/app/ios/iosnative"
 )
 
 func eventually(t *testing.T, tt *appTester, text string) {
@@ -22,7 +24,16 @@ func openProbe(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	a.about.channel = "test"
+	a.native, a.nativeErr = iosnative.New()
 	tt := tester(a)
+	t.Cleanup(func() {
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("untracked signal reads: %v", u)
+		}
+		if s := tt.StaticEffects(); len(s) > 0 {
+			t.Errorf("static effects: %v", s)
+		}
+	})
 	click(t, tt, "設定")
 	click(t, tt, "原生能力檢查")
 	return a, tt
@@ -43,12 +54,6 @@ func TestTheProbeRunsSQLiteInTheDataDirectory(t *testing.T) {
 	wantTexts(t, tt, "原生能力檢查", "SQLite", "尚未執行")
 	tap(t, tt, "執行 SQLite")
 	eventually(t, tt, "通過")
-	if u := tt.Untracked(); len(u) > 0 {
-		t.Errorf("untracked signal reads: %v", u)
-	}
-	if s := tt.StaticEffects(); len(s) > 0 {
-		t.Errorf("static effects: %v", s)
-	}
 }
 
 func TestNativeChecksSayUnsupportedOffTheIPhone(t *testing.T) {

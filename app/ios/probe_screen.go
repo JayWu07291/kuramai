@@ -4,9 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/JayWu07291/kuramai/app/ios/iosnative"
@@ -33,20 +30,12 @@ func (a *app) closeProbe() {
 	a.bump()
 }
 
-func (a *app) bridge() (iosnative.Bridge, error) {
-	if a.native == nil {
-		return iosnative.New()
-	}
-	return a.native, nil
-}
-
-func (a *app) nativeCheck(fn func(b iosnative.Bridge) probe.Result) func(context.Context) probe.Result {
-	return func(context.Context) probe.Result {
-		b, err := a.bridge()
-		if err != nil {
-			return probe.Result{Detail: "iosnative：" + err.Error()}
+func (a *app) nativeCheck(fn func(ctx context.Context, b iosnative.Bridge) probe.Result) func(context.Context) probe.Result {
+	return func(ctx context.Context) probe.Result {
+		if a.native == nil {
+			return probe.Failure("iosnative", a.nativeErr)
 		}
-		return fn(b)
+		return fn(ctx, a.native)
 	}
 }
 
@@ -61,37 +50,24 @@ func (a *app) probeChecks() []probeCheck {
 		{name: "剪貼簿", hint: "寫入、讀回、mygo.Clipboard.Clear()", run: func(context.Context) probe.Result {
 			return probe.Clipboard(mygo.Clipboard)
 		}},
-		{name: "排除 iCloud 備份", hint: "對資料目錄設定 NSURLIsExcludedFromBackupKey", run: a.nativeCheck(func(b iosnative.Bridge) probe.Result {
-			dir := a.dataDir
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return probe.Result{Detail: "建立資料目錄：" + err.Error()}
-			}
-			path := filepath.Join(dir, "probe-backup.txt")
-			if err := os.WriteFile(path, []byte("probe"), 0o600); err != nil {
-				return probe.Result{Detail: "寫入測試檔：" + err.Error()}
-			}
-			defer func() { _ = os.Remove(path) }()
-			if err := b.ExcludeFromBackup(path); err != nil {
-				return probe.Result{Detail: "ExcludeFromBackup：" + err.Error()}
-			}
-			return probe.Result{OK: true, Detail: "ExcludeFromBackup 沒有回傳錯誤"}
+		{name: "排除 iCloud 備份", hint: "對資料目錄裡的測試檔設定 NSURLIsExcludedFromBackupKey 並讀回", run: a.nativeCheck(func(_ context.Context, b iosnative.Bridge) probe.Result {
+			return probe.Backup(b, a.dataDir)
 		})},
-		{name: "選色", hint: "UIColorPickerViewController，畫面上不應有透明度滑桿", run: a.nativeCheck(func(b iosnative.Bridge) probe.Result {
-			pick, err := b.PickColor(context.Background(), a.win, "#3366CC")
+		{name: "選色", hint: "UIColorPickerViewController", run: a.nativeCheck(func(ctx context.Context, b iosnative.Bridge) probe.Result {
+			pick, err := b.PickColor(ctx, a.win, "#3366CC")
 			if err != nil {
-				return probe.Result{Detail: "PickColor：" + err.Error()}
+				return probe.Failure("PickColor", err)
 			}
 			if !pick.Picked {
-				return probe.Result{OK: true, Detail: "關閉時沒有選色，回傳初始值 " + pick.Hex}
+				return probe.Ask("沒有選色就關閉，回傳初始值 %s；選色畫面不應有透明度滑桿", pick.Hex)
 			}
-			return probe.Result{OK: true, Detail: "選到 " + pick.Hex}
+			return probe.Ask("選到 %s；選色畫面不應有透明度滑桿", pick.Hex)
 		})},
 	}
 }
 
 func (a *app) probeView() {
-	c := ui.Current()
-	t := ui.Untrack(c.Theme)
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Key("probe").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(t.Space(1), t.Space(2))).Children(func() {
 			iconButton("返回", previousIcon).Key("back").OnClick(a.closeProbe)
@@ -111,40 +87,34 @@ func (a *app) probeView() {
 	})
 }
 
-func probeResultText(r probe.Result) string {
-	if r.OK {
-		return "通過：" + r.Detail
-	}
-	return "失敗：" + r.Detail
+func probeStatus(result *ui.Signal[probe.Result]) {
+	text := ui.NewMemo(func() string { return result.Get().Text() })
+	ui.Text(text).Style(s.Grow(1), s.Shrink(1), s.FontSize(13), s.TextColor(func() s.Color {
+		switch result.Get().Status {
+		case probe.Passed:
+			return s.Palette.Success
+		case probe.Failed:
+			return s.Palette.Danger
+		}
+		return s.Palette.TextMuted
+	}))
 }
 
 func probeRow(check probeCheck) {
 	c := ui.Current()
 	t := ui.Untrack(c.Theme)
-	status := ui.NewSignal("尚未執行")
-	running := ui.NewSignal(false)
+	result := ui.NewSignal(probe.Result{Detail: "尚未執行"})
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
 	probeSection(check.name, check.hint, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
-			ui.Text(status).Style(s.Grow(1), s.Shrink(1), s.FontSize(13), s.TextColor(func() s.Color {
-				switch {
-				case strings.HasPrefix(status.Get(), "通過"):
-					return s.Palette.Success
-				case strings.HasPrefix(status.Get(), "失敗"):
-					return s.Palette.Danger
-				}
-				return s.Palette.TextMuted
-			}))
-			ui.Button("執行").Label("執行 " + check.name).Style(s.Height(44)).Disabled(running.Get).OnClick(func() {
-				running.Set(true)
-				status.Set("執行中")
+			probeStatus(result)
+			running := func() bool { return result.Get().Status == probe.Running }
+			ui.Button("執行").Label("執行 " + check.name).Style(s.Height(44)).Disabled(running).OnClick(func() {
+				result.Set(probe.Result{Status: probe.Running})
 				go func() {
 					r := check.run(ctx)
-					c.Post(func() {
-						running.Set(false)
-						status.Set(probeResultText(r))
-					})
+					c.Post(func() { result.Set(r) })
 				}()
 			})
 		})
@@ -163,21 +133,20 @@ func probeSection(name, hint string, body func()) {
 func (a *app) cameraProbe() {
 	t := ui.Untrack(ui.Current().Theme)
 	scanning := ui.NewSignal(false)
-	code := ui.NewSignal("尚未掃描")
+	result := ui.NewSignal(probe.Result{Detail: "尚未掃描"})
 	probeSection("QR code 掃描", "plugins/camera，對準任一 QR code", func() {
-		ui.Text(code).Style(s.FontSize(13))
+		probeStatus(result)
 		ui.Show(scanning.Get, func() {
 			c := ui.Current()
 			cam, err := camera.New(a.win, camera.Options{OnCode: func(got camera.Code) {
-				c.Post(func() { code.Set("通過：讀到 " + got.Text) })
+				c.Post(func() { result.Set(probe.Pass("讀到 %s", got.Text)) })
 			}})
 			if err != nil {
-				ui.Text("失敗：camera.New："+err.Error()).Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
-				ui.Button("關閉相機").Style(s.Height(44)).OnClick(func() { scanning.Set(false) })
-				return
+				c.Post(func() { result.Set(probe.Failure("camera.New", err)) })
+			} else {
+				ui.OnCleanup(cam.Destroy)
+				ui.WebView(cam).Style(s.Width(s.Fill), s.Height(280), s.Radius(t.Radius))
 			}
-			ui.OnCleanup(cam.Destroy)
-			ui.WebView(cam).Style(s.Width(s.Fill), s.Height(280), s.Radius(t.Radius))
 			ui.Button("關閉相機").Style(s.Height(44)).OnClick(func() { scanning.Set(false) })
 		}, func() {
 			ui.Button("開啟相機").Style(s.Height(44)).OnClick(func() { scanning.Set(true) })
@@ -187,42 +156,51 @@ func (a *app) cameraProbe() {
 
 func (a *app) backgroundProbe() {
 	c := ui.Current()
-	status := ui.NewSignal("切到背景再回來，這裡會顯示經過的秒數")
+	result := ui.NewSignal(probe.Result{Detail: "切到背景再回來，這裡會顯示經過的時間"})
 	var task io.Closer
 	var left time.Time
-	offResign := mygo.App.OnDidResignActive(func() {
-		b, err := a.bridge()
-		if err != nil {
-			c.Post(func() { status.Set("失敗：iosnative：" + err.Error()) })
-			return
-		}
-		left = time.Now()
-		task = b.BeginBackgroundTask("kuramai-probe")
-	})
-	offActive := mygo.App.OnActivate(func(bool) {
+	end := func() error {
 		if task == nil {
-			return
+			return nil
 		}
 		err := task.Close()
 		task = nil
-		away := time.Since(left).Round(time.Second)
+		return err
+	}
+	offResign := mygo.App.OnDidResignActive(func() {
 		c.Post(func() {
-			if err != nil {
-				status.Set("失敗：結束背景任務：" + err.Error())
+			if a.native == nil {
+				result.Set(probe.Failure("iosnative", a.nativeErr))
 				return
 			}
-			status.Set(fmt.Sprintf("通過：OnDidResignActive 已觸發，BeginBackgroundTask 已開始並在 %s 後結束", away))
+			if err := end(); err != nil {
+				result.Set(probe.Failure("結束上一個背景任務", err))
+				return
+			}
+			left = time.Now()
+			task = a.native.BeginBackgroundTask("kuramai-probe")
+		})
+	})
+	offActive := mygo.App.OnActivate(func(bool) {
+		c.Post(func() {
+			if task == nil {
+				return
+			}
+			away := time.Since(left).Round(time.Second)
+			if err := end(); err != nil {
+				result.Set(probe.Failure("結束背景任務", err))
+				return
+			}
+			result.Set(probe.Ask("OnDidResignActive 已觸發並開始背景任務，%s 後回到前景時結束；App 應沒有被系統終止", away))
 		})
 	})
 	ui.OnCleanup(func() {
 		offResign()
 		offActive()
-		if task != nil {
-			_ = task.Close()
-		}
+		_ = end()
 	})
 	probeSection("背景任務", "OnDidResignActive 搭 BeginBackgroundTask", func() {
-		ui.Text(status).Style(s.FontSize(13))
+		probeStatus(result)
 	})
 }
 

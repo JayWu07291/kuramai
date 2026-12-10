@@ -51,8 +51,8 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.dataDir = dirOf(mygo.PathUserData)
-		if b, err := iosnative.New(); err == nil {
-			a.native = b
+		if a.about.channel == "test" {
+			a.native, a.nativeErr = iosnative.New()
 		}
 		a.state = screen.New(mygo.Network.Status().Online, a.today(), screen.LoadPreferences(a.dataDir))
 		a.state.KeepPreferences(a.savePreferences)
