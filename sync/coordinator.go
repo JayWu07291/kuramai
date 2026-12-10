@@ -1,0 +1,648 @@
+package sync
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	gosync "sync"
+	"time"
+)
+
+const (
+	snapshotPrefix  = "snapshots/"
+	keepSnapshots   = 30
+	lockGracePeriod = 31 * 24 * time.Hour
+	cleanupTimeout  = 15 * time.Second
+)
+
+var reSnapshotKey = regexp.MustCompile(`^snapshots/(\d{10})\.enc$`)
+
+func snapshotKey(seq uint64) string { return fmt.Sprintf("%s%010d.enc", snapshotPrefix, seq) }
+
+type SnapshotStore interface {
+	LedgerVersion(ctx context.Context) (int64, error)
+	LiveTxCount(ctx context.Context) (int, error)
+	SnapshotBytes(ctx context.Context) ([]byte, int64, error)
+	InspectBytes(ctx context.Context, rawDB []byte, maxUserVersion int) (userVersion int, txCount int, err error)
+	VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion int) (backupPath string, err error)
+}
+
+type SnapshotSummary struct {
+	Seq          uint64    `json:"seq"`
+	ObjectKey    string    `json:"object_key"`
+	LastModified time.Time `json:"last_modified"`
+	Size         int64     `json:"size"`
+}
+
+type SnapshotPreview struct {
+	SnapshotSummary
+	KeyID       string `json:"key_id"`
+	UserVersion int    `json:"user_version"`
+	TxCount     int    `json:"tx_count"`
+}
+
+type PullResult struct {
+	Updated    bool
+	RemoteSeq  uint64
+	Divergence *DivergenceInfo
+}
+
+type PushResult struct {
+	Uploaded bool
+	Seq      uint64
+}
+
+type DivergenceInfo struct {
+	LocalSeq      uint64          `json:"local_seq"`
+	RemoteSeq     uint64          `json:"remote_seq"`
+	LocalTxCount  int             `json:"local_tx_count"`
+	RemotePreview SnapshotPreview `json:"remote_preview"`
+}
+
+type Resolution int
+
+const (
+	ResolveUseRemote Resolution = iota
+	ResolveForcePushLocal
+)
+
+type SyncStatus string
+
+const (
+	StatusNone          SyncStatus = "none"
+	StatusAuthFailed403 SyncStatus = "auth_failed_403"
+	StatusDiverged      SyncStatus = "diverged"
+)
+
+type SyncState struct {
+	SyncedSeq           uint64          `json:"synced_seq"`
+	SyncedLedgerVersion int64           `json:"synced_ledger_version"`
+	LastSyncAt          string          `json:"last_sync_at"`
+	Status              SyncStatus      `json:"status"`
+	Divergence          *DivergenceInfo `json:"divergence"`
+}
+
+type CoordinatorConfig struct {
+	Env            string
+	Store          SnapshotStore
+	Creds          CredStore
+	S3Factory      func(S3Config) S3Client
+	StateFile      string
+	MaxUserVersion int
+	Now            func() time.Time
+	Rand           io.Reader
+}
+
+type Coordinator struct {
+	mu  gosync.Mutex
+	cfg CoordinatorConfig
+}
+
+type session struct {
+	creds  Credentials
+	client S3Client
+}
+
+func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
+	if cfg.S3Factory == nil {
+		cfg.S3Factory = NewS3Client
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Rand == nil {
+		cfg.Rand = rand.Reader
+	}
+	return &Coordinator{cfg: cfg}
+}
+
+func (c *Coordinator) State() (SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.loadState()
+}
+
+func (c *Coordinator) loadState() (SyncState, error) {
+	raw, err := os.ReadFile(c.cfg.StateFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return SyncState{Status: StatusNone}, nil
+	}
+	if err != nil {
+		return SyncState{}, err
+	}
+	var st SyncState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return SyncState{}, fmt.Errorf("同步狀態檔 %s 內容無效：%w", c.cfg.StateFile, err)
+	}
+	if st.Status == "" {
+		st.Status = StatusNone
+	}
+	return st, nil
+}
+
+func (c *Coordinator) saveState(st SyncState) error {
+	raw, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(c.cfg.StateFile, raw)
+}
+
+func (c *Coordinator) client(creds Credentials) S3Client {
+	return c.cfg.S3Factory(S3Config{
+		Endpoint: creds.Endpoint, Bucket: creds.Bucket,
+		AccessKeyID: creds.AccessKeyID, SecretAccessKey: creds.SecretAccessKey,
+		Now: c.cfg.Now,
+	})
+}
+
+func (c *Coordinator) open() (session, SyncState, error) {
+	creds, err := c.cfg.Creds.Load(c.cfg.Env)
+	if err != nil {
+		return session{}, SyncState{}, err
+	}
+	st, err := c.loadState()
+	if err != nil {
+		return session{}, SyncState{}, err
+	}
+	return session{creds: creds, client: c.client(creds)}, st, nil
+}
+
+func (c *Coordinator) fail(st SyncState, err error) error {
+	if errors.Is(err, ErrAuthFailed) && st.Status != StatusAuthFailed403 {
+		st.Status = StatusAuthFailed403
+		return errors.Join(err, c.saveState(st))
+	}
+	return err
+}
+
+func blocked(st SyncState) error {
+	switch st.Status {
+	case StatusDiverged:
+		return ErrDiverged
+	case StatusAuthFailed403:
+		return ErrAuthFailed
+	}
+	return nil
+}
+
+func (c *Coordinator) markSynced(st SyncState, seq uint64, version int64) error {
+	st.SyncedSeq = seq
+	st.SyncedLedgerVersion = version
+	st.LastSyncAt = c.cfg.Now().UTC().Format(time.RFC3339)
+	st.Status = StatusNone
+	st.Divergence = nil
+	return c.saveState(st)
+}
+
+func listSnapshots(ctx context.Context, client S3Client, prefix string) ([]SnapshotSummary, error) {
+	objs, err := client.ListObjectsV2(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	var out []SnapshotSummary
+	for _, o := range objs {
+		m := reSnapshotKey.FindStringSubmatch(o.Key)
+		if m == nil {
+			continue
+		}
+		seq, err := strconv.ParseUint(m[1], 10, 64)
+		if err != nil || seq == 0 {
+			continue
+		}
+		out = append(out, SnapshotSummary{Seq: seq, ObjectKey: o.Key, LastModified: o.LastModified, Size: o.Size})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Seq > out[j].Seq })
+	return out, nil
+}
+
+func headSeq(snaps []SnapshotSummary) uint64 {
+	if len(snaps) == 0 {
+		return 0
+	}
+	return snaps[0].Seq
+}
+
+func (c *Coordinator) fetch(ctx context.Context, client S3Client, key string, keys map[string][]byte) ([]byte, error) {
+	blob, err := client.GetObject(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	raw, _, err := OpenSnapshot(blob, keys)
+	return raw, err
+}
+
+func currentKeys(creds Credentials, extra map[string][]byte) map[string][]byte {
+	keys := map[string][]byte{creds.KeyID: creds.Key}
+	for id, k := range extra {
+		if _, ok := keys[id]; !ok {
+			keys[id] = k
+		}
+	}
+	return keys
+}
+
+func (c *Coordinator) preview(ctx context.Context, s session, sum SnapshotSummary, extra map[string][]byte) (SnapshotPreview, error) {
+	p := SnapshotPreview{SnapshotSummary: sum}
+	blob, err := s.client.GetObject(ctx, sum.ObjectKey)
+	if err != nil {
+		return p, err
+	}
+	if p.KeyID, err = PeekKeyID(blob); err != nil {
+		return p, err
+	}
+	raw, _, err := OpenSnapshot(blob, currentKeys(s.creds, extra))
+	if err != nil {
+		return p, err
+	}
+	p.UserVersion, p.TxCount, err = c.cfg.Store.InspectBytes(ctx, raw, c.cfg.MaxUserVersion)
+	return p, err
+}
+
+func (c *Coordinator) diverge(ctx context.Context, s session, st SyncState, head SnapshotSummary) (*DivergenceInfo, error) {
+	preview, err := c.preview(ctx, s, head, nil)
+	if errors.Is(err, ErrAuthFailed) {
+		return nil, c.fail(st, err)
+	}
+	localTx, lerr := c.cfg.Store.LiveTxCount(ctx)
+	info := &DivergenceInfo{LocalSeq: st.SyncedSeq, RemoteSeq: head.Seq, LocalTxCount: localTx, RemotePreview: preview}
+	st.Status = StatusDiverged
+	st.Divergence = info
+	if err := c.saveState(st); err != nil {
+		return info, err
+	}
+	return info, errors.Join(ErrDiverged, lerr)
+}
+
+func (c *Coordinator) Pair(ctx context.Context, creds Credentials) (PullResult, error) {
+	if creds.Env != c.cfg.Env {
+		return PullResult{}, fmt.Errorf("憑證是 %s 環境，這裡是 %s：%w", creds.Env, c.cfg.Env, ErrEnvMismatch)
+	}
+	if err := creds.Validate(); err != nil {
+		return PullResult{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.loadState()
+	if err != nil {
+		return PullResult{}, err
+	}
+	if err := c.cfg.Creds.Save(creds); err != nil {
+		return PullResult{}, err
+	}
+	if st.Status == StatusAuthFailed403 {
+		st.Status = StatusNone
+		if err := c.saveState(st); err != nil {
+			return PullResult{}, err
+		}
+	}
+	return c.pull(ctx, session{creds: creds, client: c.client(creds)}, st)
+}
+
+func (c *Coordinator) Pull(ctx context.Context) (PullResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil {
+		return PullResult{}, err
+	}
+	return c.pull(ctx, s, st)
+}
+
+func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullResult, error) {
+	if err := blocked(st); err != nil {
+		res := PullResult{RemoteSeq: st.SyncedSeq, Divergence: st.Divergence}
+		if st.Divergence != nil {
+			res.RemoteSeq = st.Divergence.RemoteSeq
+		}
+		return res, err
+	}
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	if err != nil {
+		return PullResult{}, c.fail(st, err)
+	}
+	head := headSeq(snaps)
+	if head <= st.SyncedSeq {
+		return PullResult{RemoteSeq: head}, nil
+	}
+	local, err := c.cfg.Store.LedgerVersion(ctx)
+	if err != nil {
+		return PullResult{}, err
+	}
+	if local != st.SyncedLedgerVersion {
+		info, err := c.diverge(ctx, s, st, snaps[0])
+		return PullResult{RemoteSeq: head, Divergence: info}, err
+	}
+	raw, err := c.fetch(ctx, s.client, snaps[0].ObjectKey, currentKeys(s.creds, nil))
+	if err != nil {
+		return PullResult{}, c.fail(st, err)
+	}
+	if err := c.adopt(ctx, st, head, raw); err != nil {
+		return PullResult{}, err
+	}
+	return PullResult{Updated: true, RemoteSeq: head}, nil
+}
+
+func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte) error {
+	if _, err := c.cfg.Store.VerifyAndSwap(ctx, raw, c.cfg.MaxUserVersion); err != nil {
+		return err
+	}
+	version, err := c.cfg.Store.LedgerVersion(ctx)
+	if err != nil {
+		return err
+	}
+	return c.markSynced(st, seq, version)
+}
+
+func (c *Coordinator) Push(ctx context.Context) (PushResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil {
+		return PushResult{}, err
+	}
+	if err := blocked(st); err != nil {
+		return PushResult{}, err
+	}
+	local, err := c.cfg.Store.LedgerVersion(ctx)
+	if err != nil {
+		return PushResult{}, err
+	}
+	if st.SyncedSeq > 0 && local == st.SyncedLedgerVersion {
+		return PushResult{Seq: st.SyncedSeq}, nil
+	}
+	return c.upload(ctx, s, st, st.SyncedSeq+1)
+}
+
+func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64) (PushResult, error) {
+	raw, version, err := c.cfg.Store.SnapshotBytes(ctx)
+	if err != nil {
+		return PushResult{}, err
+	}
+	blob, err := SealSnapshot(raw, s.creds.KeyID, s.creds.Key, c.cfg.Rand)
+	if err != nil {
+		return PushResult{}, err
+	}
+	err = s.client.PutObjectIfNoneMatch(ctx, snapshotKey(seq), blob)
+	if errors.Is(err, ErrPreconditionFailed) {
+		snaps, lerr := listSnapshots(ctx, s.client, snapshotPrefix)
+		if lerr != nil {
+			return PushResult{}, errors.Join(ErrDiverged, c.fail(st, lerr))
+		}
+		if len(snaps) == 0 {
+			return PushResult{}, err
+		}
+		_, derr := c.diverge(ctx, s, st, snaps[0])
+		return PushResult{}, errors.Join(ErrDiverged, derr)
+	}
+	if err != nil {
+		return PushResult{}, c.fail(st, err)
+	}
+	if err := c.markSynced(st, seq, version); err != nil {
+		return PushResult{Uploaded: true, Seq: seq}, err
+	}
+	c.cleanup(ctx, s.client)
+	return PushResult{Uploaded: true, Seq: seq}, nil
+}
+
+func (c *Coordinator) cleanup(ctx context.Context, client S3Client) {
+	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
+	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
+	if err != nil {
+		return
+	}
+	cutoff := c.cfg.Now().Add(-lockGracePeriod)
+	for i, s := range snaps {
+		if i < keepSnapshots || !s.LastModified.Before(cutoff) {
+			continue
+		}
+		_ = client.DeleteObject(ctx, s.ObjectKey)
+	}
+}
+
+func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil {
+		return err
+	}
+	if st.Status != StatusDiverged {
+		return fmt.Errorf("目前沒有版本分歧，狀態是 %s", st.Status)
+	}
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	if err != nil {
+		return c.fail(st, err)
+	}
+	switch choice {
+	case ResolveForcePushLocal:
+		_, err := c.upload(ctx, s, st, headSeq(snaps)+1)
+		return err
+	case ResolveUseRemote:
+		if len(snaps) == 0 {
+			return errors.New("雲端沒有快照可以改用")
+		}
+		raw, err := c.fetch(ctx, s.client, snaps[0].ObjectKey, currentKeys(s.creds, nil))
+		if err != nil {
+			return c.fail(st, err)
+		}
+		return c.adopt(ctx, st, snaps[0].Seq, raw)
+	}
+	return fmt.Errorf("不認得的分歧解決方式 %d", choice)
+}
+
+func (c *Coordinator) ListSnapshots(ctx context.Context) ([]SnapshotSummary, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil {
+		return nil, err
+	}
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	if err != nil {
+		return nil, c.fail(st, err)
+	}
+	return snaps, nil
+}
+
+func extraKeys(recoveryKey string) (map[string][]byte, error) {
+	if recoveryKey == "" {
+		return nil, nil
+	}
+	id, key, err := DecodeRecoveryKey(recoveryKey)
+	if err != nil {
+		return nil, err
+	}
+	return map[string][]byte{id: key}, nil
+}
+
+func (c *Coordinator) find(ctx context.Context, s session, seq uint64) (SnapshotSummary, error) {
+	snaps, err := listSnapshots(ctx, s.client, snapshotKey(seq))
+	if err != nil {
+		return SnapshotSummary{}, err
+	}
+	for _, sum := range snaps {
+		if sum.Seq == seq {
+			return sum, nil
+		}
+	}
+	return SnapshotSummary{}, fmt.Errorf("快照 %d：%w", seq, ErrObjectNotFound)
+}
+
+func (c *Coordinator) InspectSnapshot(ctx context.Context, seq uint64, extraKey string) (SnapshotPreview, error) {
+	extra, err := extraKeys(extraKey)
+	if err != nil {
+		return SnapshotPreview{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil {
+		return SnapshotPreview{}, err
+	}
+	sum, err := c.find(ctx, s, seq)
+	if err != nil {
+		return SnapshotPreview{}, c.fail(st, err)
+	}
+	p, err := c.preview(ctx, s, sum, extra)
+	return p, c.fail(st, err)
+}
+
+func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey string) error {
+	extra, err := extraKeys(extraKey)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil {
+		return err
+	}
+	raw, err := c.fetch(ctx, s.client, snapshotKey(seq), currentKeys(s.creds, extra))
+	if err != nil {
+		return c.fail(st, err)
+	}
+	if _, _, err := c.cfg.Store.InspectBytes(ctx, raw, c.cfg.MaxUserVersion); err != nil {
+		return err
+	}
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	if err != nil {
+		return c.fail(st, err)
+	}
+	next := headSeq(snaps) + 1
+	blob, err := SealSnapshot(raw, s.creds.KeyID, s.creds.Key, c.cfg.Rand)
+	if err != nil {
+		return err
+	}
+	if err := s.client.PutObjectIfNoneMatch(ctx, snapshotKey(next), blob); err != nil {
+		return c.fail(st, err)
+	}
+	if err := c.adopt(ctx, st, next, raw); err != nil {
+		return err
+	}
+	c.cleanup(ctx, s.client)
+	return nil
+}
+
+func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSecret string) (string, error) {
+	if (newTokenAccess == "") != (newTokenSecret == "") {
+		return "", errors.New("新 token 的 access key ID 與 secret 要同時提供或同時省略")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil {
+		return "", err
+	}
+	if st.Status == StatusDiverged {
+		return "", ErrDiverged
+	}
+	next := s.creds
+	newToken := newTokenAccess != ""
+	if newToken {
+		next.AccessKeyID, next.SecretAccessKey = newTokenAccess, newTokenSecret
+	} else if st.Status == StatusAuthFailed403 {
+		return "", ErrAuthFailed
+	}
+	failure := func(err error) error {
+		if newToken {
+			return err
+		}
+		return c.fail(st, err)
+	}
+	client := c.client(next)
+	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
+	if err != nil {
+		return "", failure(err)
+	}
+	head := headSeq(snaps)
+	var remote []byte
+	if head > 0 {
+		if remote, err = c.fetch(ctx, client, snaps[0].ObjectKey, currentKeys(s.creds, nil)); err != nil {
+			return "", failure(err)
+		}
+	}
+	local, err := c.cfg.Store.LedgerVersion(ctx)
+	if err != nil {
+		return "", err
+	}
+	adopt := head > st.SyncedSeq && local == st.SyncedLedgerVersion
+	if head > st.SyncedSeq && !adopt {
+		return "", fmt.Errorf("本機有未上傳的修改且雲端有較新的快照，請先同步並解決分歧：%w", ErrDiverged)
+	}
+	raw, version := remote, int64(0)
+	if adopt {
+		if _, _, err := c.cfg.Store.InspectBytes(ctx, raw, c.cfg.MaxUserVersion); err != nil {
+			return "", err
+		}
+	} else if raw, version, err = c.cfg.Store.SnapshotBytes(ctx); err != nil {
+		return "", err
+	}
+	next.KeyID, next.Key, err = NewSnapshotKey(c.cfg.Rand)
+	if err != nil {
+		return "", err
+	}
+	recovery, err := EncodeRecoveryKey(next.KeyID, next.Key)
+	if err != nil {
+		return "", err
+	}
+	blob, err := SealSnapshot(raw, next.KeyID, next.Key, c.cfg.Rand)
+	if err != nil {
+		return "", err
+	}
+	if err := client.PutObjectIfNoneMatch(ctx, snapshotKey(head+1), blob); err != nil {
+		return "", failure(err)
+	}
+	if err := c.cfg.Creds.Save(next); err != nil {
+		return recovery, fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
+	}
+	if adopt {
+		return recovery, c.adopt(ctx, st, head+1, raw)
+	}
+	if err := c.markSynced(st, head+1, version); err != nil {
+		return recovery, err
+	}
+	c.cleanup(ctx, client)
+	return recovery, nil
+}
+
+func (c *Coordinator) Unpair() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.cfg.Creds.Delete(c.cfg.Env); err != nil {
+		return err
+	}
+	if err := os.Remove(c.cfg.StateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
