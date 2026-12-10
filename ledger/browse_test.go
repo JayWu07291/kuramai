@@ -107,3 +107,38 @@ type streakWant struct {
 	days  int
 	today bool
 }
+
+func TestRecentTransactionsListsNewestFirstWithOptionalMonthAndLimit(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		spend("nov1", "2026-11-02", "cash", 50*k, at(1)),
+		spend("nov2", "2026-11-05", "cash", 80*k, at(2)),
+		spend("dec1", "2026-12-01", "cash", 90*k, at(3)),
+		spend("del", "2026-12-02", "cash", 10*k, at(4)),
+	)
+	mustCommit(t, s, at(5), rules.Rates{}, rules.DeleteTransaction{TxID: "del"})
+
+	recent, err := s.RecentTransactions(bg, "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, tx := range recent {
+		got = append(got, tx.Row.ID)
+	}
+	if !equalStrings(got, []string{"dec1", "nov2"}) {
+		t.Errorf("全部最近 2 筆得到 %v，要 [dec1 nov2]", got)
+	}
+
+	nov, err := s.RecentTransactions(bg, "2026-11", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotNov := []string{}
+	for _, tx := range nov {
+		gotNov = append(gotNov, tx.Row.ID)
+	}
+	if !equalStrings(gotNov, []string{"nov2", "nov1"}) {
+		t.Errorf("2026-11 得到 %v，要 [nov2 nov1]", gotNov)
+	}
+}

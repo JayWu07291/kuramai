@@ -1,0 +1,124 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/JayWu07291/kuramai/ledger"
+	"github.com/JayWu07291/kuramai/rules"
+	kuramaisync "github.com/JayWu07291/kuramai/sync"
+	"github.com/JayWu07291/kuramai/sync/r2fake"
+)
+
+func testDeps(t *testing.T, dir string, creds kuramaisync.CredStore) (deps, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	return deps{
+		stdout:    &stdout,
+		stderr:    &stderr,
+		dataDir:   func() (string, error) { return dir, nil },
+		credStore: func(string) (kuramaisync.CredStore, error) { return creds, nil },
+		s3Factory: kuramaisync.NewS3Client,
+		now:       func() time.Time { return time.Date(2026, 11, 12, 12, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60)) },
+		rand:      rand.Reader,
+	}, &stdout, &stderr
+}
+
+func TestSeedRejectsProdAndMissingEnv(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{"prod rejected", []string{"--env", "prod"}},
+		{"missing env rejected", []string{}},
+		{"unknown env rejected", []string{"--env", "staging"}},
+		{"bad today rejected", []string{"--env", "local", "--today", "not-a-date"}},
+		{"unknown flag rejected", []string{"--env", "local", "--bogus"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, stderr := testDeps(t, t.TempDir(), kuramaisync.NewMemoryCredStore())
+			if code := execute(context.Background(), tc.args, d); code != exitUsage {
+				t.Errorf("execute(%v) = %d, want %d (stderr=%s)", tc.args, code, exitUsage, stderr.String())
+			}
+		})
+	}
+}
+
+func TestSeedLocalWritesRealSQLiteWithoutTouchingR2(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "custom.db")
+	d, stdout, stderr := testDeps(t, dir, kuramaisync.NewMemoryCredStore())
+	code := execute(context.Background(), []string{"--env", "local", "--out", out, "--today", "2026-11-12"}, d)
+	if code != exitOK {
+		t.Fatalf("execute local = %d, stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "種子資料") {
+		t.Errorf("stdout 缺少摘要：%q", stdout.String())
+	}
+	defaults := rules.DefaultSettings()
+	store, err := ledger.Open(context.Background(), out, ledger.OpenOptions{Defaults: &defaults})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	n, err := store.LiveTxCount(context.Background())
+	if err != nil || n < 200 {
+		t.Errorf("LiveTxCount = %d (%v), want >= 200", n, err)
+	}
+}
+
+func TestSeedTestClearsFakeR2AndUploadsFreshSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: []byte("stale-1"), LastModified: time.Now()})
+	srv.Put("snapshots/0000000002.enc", r2fake.Object{Body: []byte("stale-2"), LastModified: time.Now()})
+
+	keyID, key, err := kuramaisync.NewSnapshotKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := kuramaisync.NewMemoryCredStore()
+	if err := creds.Save(kuramaisync.Credentials{
+		Env: "test", Endpoint: srv.URL, Bucket: srv.Bucket,
+		AccessKeyID: "test-access", SecretAccessKey: "test-secret",
+		KeyID: keyID, Key: key,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	d, _, stderr := testDeps(t, dir, creds)
+	code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d)
+	if code != exitOK {
+		t.Fatalf("execute test = %d, stderr=%s", code, stderr.String())
+	}
+
+	keys := srv.Keys()
+	if len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
+		t.Fatalf("測試 R2 快照鍵 = %v, want [snapshots/0000000001.enc]", keys)
+	}
+	obj, ok := srv.Get("snapshots/0000000001.enc")
+	if !ok {
+		t.Fatal("缺少 snapshots/0000000001.enc")
+	}
+	raw, _, err := kuramaisync.OpenSnapshot(obj.Body, map[string][]byte{keyID: key})
+	if err != nil {
+		t.Fatalf("新上傳的快照解不開：%v", err)
+	}
+	defaults := rules.DefaultSettings()
+	verifyStore, err := ledger.Open(context.Background(), filepath.Join(t.TempDir(), "verify.db"), ledger.OpenOptions{Defaults: &defaults})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = verifyStore.Close() }()
+	_, txCount, err := verifyStore.InspectBytes(context.Background(), raw, ledger.CurrentUserVersion)
+	if err != nil || txCount < 200 {
+		t.Errorf("快照檢驗 txCount=%d (%v), want >= 200", txCount, err)
+	}
+}

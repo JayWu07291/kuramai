@@ -39,10 +39,11 @@ func (d dated) entry(date string) rules.Entry {
 
 func on(t time.Time, e rules.Entry) dated { return dated{t, e} }
 
-func (g *generator) twd(item, subcategory, merchant string, account rules.PaymentAccount, method rules.PaymentMethod, amount int64) rules.Expense {
+func (g *generator) twd(item, subcategory, merchant string, account rules.PaymentAccount, method rules.PaymentMethod, amount int64, tags ...string) rules.Expense {
 	return rules.Expense{
 		Item: item, SubcategoryID: subcategory, MerchantID: g.merchants[merchant],
 		PaymentAccountID: account.ID, PaymentMethod: method, Amount: amount * milli, Currency: rules.HomeCurrency,
+		TagIDs: tags,
 	}
 }
 
@@ -50,6 +51,9 @@ func (g *generator) daily(d time.Time) []dated {
 	var out []dated
 	if g.chance(0.4) {
 		out = append(out, on(d, g.twd(g.pick([]string{"蛋餅", "鐵板麵", "三明治", "飯糰"}), "breakfast", "巷口早餐店", cash, rules.MethodCash, g.between(45, 85))))
+	}
+	if g.chance(0.45) {
+		out = append(out, on(d, g.twd(g.pick([]string{"捷運", "公車"}), "public-transit", "", icCard, rules.MethodTap, g.between(15, 35))))
 	}
 	if g.chance(0.75) {
 		if g.chance(0.6) {
@@ -66,7 +70,7 @@ func (g *generator) daily(d time.Time) []dated {
 		out = append(out, on(d, g.twd(g.pick([]string{"水餃", "炒飯", "義大利麵", "火鍋"}), "dinner", "", account, method, g.between(100, 280))))
 	}
 	if g.chance(0.25) {
-		out = append(out, on(d, g.twd(g.pick([]string{"珍珠奶茶", "紅茶拿鐵", "綠茶"}), "drinks", "轉角手搖飲", digital, rules.MethodEPay, g.between(45, 75))))
+		out = append(out, on(d, g.twd(g.pick([]string{"珍珠奶茶", "紅茶拿鐵", "綠茶"}), "drinks", "轉角手搖飲", digital, rules.MethodEPay, g.between(45, 75), "non-essential")))
 	}
 	return out
 }
@@ -75,10 +79,8 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 	day := func(n int) time.Time { return start.AddDate(0, 0, n-1) }
 	out := []dated{
 		on(day(1), g.twd("房租", "rent", "", bank, rules.MethodRemit, 12000)),
-		on(day(1), g.twd("通勤月票", "public-transit", "", digital, rules.MethodEPay, 1200)),
-		on(day(3), g.twd("影音串流月費", "subscriptions", "影音串流", digital, rules.MethodCard, 390)),
+		on(day(2), rules.Transfer{Item: "悠遊卡加值", FromAccountID: cash.ID, ToAccountID: icCard.ID, Amount: 500 * milli}),
 		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 48000 * milli, Currency: rules.HomeCurrency}),
-		on(day(5), rules.Transfer{Item: "轉入數位帳戶", FromAccountID: bank.ID, ToAccountID: digital.ID, Amount: 8000 * milli}),
 		on(day(6), rules.Transfer{Item: "提款", FromAccountID: bank.ID, ToAccountID: cash.ID, Amount: 5000 * milli}),
 		on(day(10), rules.Expense{
 			Item: "雲端硬碟月費", SubcategoryID: "cloud-services", MerchantID: g.merchants["雲端硬碟"],
@@ -95,10 +97,16 @@ func (g *generator) monthly(start time.Time, month int) []dated {
 		out = append(out, on(day(18), g.twd(g.pick([]string{"小說", "攝影入門", "日語文法"}), "books", "二手書店", cash, rules.MethodCash, g.between(150, 450))))
 	}
 	if month == 1 {
-		out = append(out, on(day(8), g.twd("日語線上課", "courses", "線上課程平台", bank, rules.MethodCard, 2400)))
+		out = append(out,
+			on(day(8), g.twd("日語線上課", "courses", "線上課程平台", bank, rules.MethodCard, 2400)),
+			on(day(16), rules.Transfer{Item: "買進指數 ETF", FromAccountID: bank.ID, ToAccountID: broker.ID, Amount: 20000 * milli}),
+		)
 	}
 	if month == 2 {
 		out = append(out, on(day(25), rules.Income{Item: "股利", SubcategoryID: "dividend", PaymentAccountID: bank.ID, Amount: 1250 * milli, Currency: rules.HomeCurrency}))
+	}
+	if month == 3 {
+		out = append(out, on(day(20), rules.Transfer{Item: "賣出指數 ETF", FromAccountID: broker.ID, ToAccountID: bank.ID, Amount: 15000 * milli, ToAmount: 18500 * milli}))
 	}
 	if month == 4 {
 		out = append(out, on(day(21), g.twd("感冒藥", "medicine", "藥局", cash, rules.MethodCash, 280)))
@@ -112,11 +120,12 @@ func (g *generator) trip(start time.Time) []dated {
 		return rules.Expense{
 			Item: item, SubcategoryID: subcategory, MerchantID: g.merchants[merchant],
 			PaymentAccountID: account.ID, PaymentMethod: method, Amount: amount * milli, Currency: "JPY",
+			TagIDs: []string{tripTag.ID},
 		}
 	}
 	return []dated{
-		on(day(7), rules.Transfer{Item: "換日圓", FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 21000 * milli, ToAmount: 100000 * milli}),
-		on(day(8), rules.Transfer{Item: "提領日圓", FromAccountID: jpyBank.ID, ToAccountID: jpyCash.ID, Amount: 50000 * milli}),
+		on(day(7), rules.Transfer{Item: "換日圓", FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 21000 * milli, ToAmount: 100000 * milli, TagIDs: []string{tripTag.ID}}),
+		on(day(8), rules.Transfer{Item: "提領日圓", FromAccountID: jpyBank.ID, ToAccountID: jpyCash.ID, Amount: 50000 * milli, TagIDs: []string{tripTag.ID}}),
 		on(day(9), jpy("機場快線", "train", "", jpyCash, rules.MethodCash, 2500)),
 		on(day(9), jpy("拉麵", "dinner", "街角拉麵屋", jpyCash, rules.MethodCash, 1200)),
 		on(day(10), jpy("飯糰", "breakfast", "", jpyCash, rules.MethodCash, 450)),
@@ -126,7 +135,10 @@ func (g *generator) trip(start time.Time) []dated {
 		on(day(11), jpy("外套", "clothing", "", jpyBank, rules.MethodCard, 8900)),
 		on(day(12), jpy("新幹線", "train", "", jpyBank, rules.MethodCard, 14170)),
 		on(day(12), jpy("便當", "lunch", "", jpyCash, rules.MethodCash, 1100)),
-		on(day(13), jpy("咖哩飯", "dinner", "", jpyCash, rules.MethodCash, 1350)),
+		on(day(13), rules.Expense{
+			Item: "居酒屋晚餐", SubcategoryID: "dinner", PaymentAccountID: digital.ID, PaymentMethod: rules.MethodEPay,
+			Amount: 3500 * milli, Currency: "JPY", HomeAmount: 735 * milli, TagIDs: []string{tripTag.ID, "non-essential"},
+		}),
 		on(day(14), jpy("伴手禮", "snacks", "車站紀念品店", jpyCash, rules.MethodCash, 3200)),
 		on(day(14), jpy("機場快線", "train", "", jpyCash, rules.MethodCash, 2500)),
 	}

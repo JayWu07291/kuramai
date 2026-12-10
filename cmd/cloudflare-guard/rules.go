@@ -197,7 +197,7 @@ var (
 	rcloneReads      = map[string]bool{"ls": true, "lsl": true, "lsd": true, "lsf": true, "lsjson": true, "size": true, "check": true, "hashsum": true, "md5sum": true, "sha1sum": true, "cat": true, "tree": true, "about": true, "listremotes": true, "version": true}
 	awsS3Reads       = map[string]bool{"ls": true, "presign": true}
 	kuramaiReadCmds  = map[string]bool{"list": true, "show": true, "get": true, "search": true, "balance": true, "balances": true, "summary": true, "status": true, "version": true, "help": true}
-	kuramaiReadGroup = map[string]bool{"accounts": true, "categories": true, "merchants": true, "tags": true, "snapshots": true}
+	kuramaiReadGroup = map[string]bool{"accounts": true, "categories": true, "category": true, "merchants": true, "tags": true, "snapshots": true}
 	kuramaiWriteSubs = map[string]bool{"add": true, "new": true, "create": true, "edit": true, "update": true, "set": true, "delete": true, "rm": true, "remove": true, "archive": true, "unarchive": true, "rename": true, "restore": true, "clear": true, "reset": true}
 )
 
