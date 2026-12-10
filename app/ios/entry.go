@@ -58,7 +58,7 @@ func (a *app) entryView() {
 }
 
 func (a *app) entryHeader() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(t.Space(1), t.Space(2))).Children(func() {
 		iconButton("返回", previousIcon).OnClick(func() {
 			a.state.CloseEntry()
@@ -93,7 +93,7 @@ func (a *app) entryHeader() {
 }
 
 func (a *app) kindTabs() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	for _, k := range []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer} {
 		on := func() bool {
 			a.rev.Get()
@@ -130,7 +130,7 @@ func (a *app) kindTabs() {
 }
 
 func (a *app) deleteDialog() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Watch(a.deletingEntry.Get, func(open, prev bool) {
 		if prev && !open && a.state.Entry != nil && a.state.Entry.AskingDelete {
 			a.state.Entry.AskingDelete = false
@@ -158,9 +158,9 @@ func (a *app) deleteDialog() {
 }
 
 func (a *app) entryMessages() {
-	t := ui.Current().Theme()
 	ui.Dynamic(func() {
 		a.rev.Get()
+		t := ui.Current().Theme()
 		readError(a.state.EntrySettings.Error, a.state.EntrySettings.Loaded)
 		if a.state.Entry != nil && a.state.Entry.Error != "" {
 			ui.Text("沒有存成："+a.state.Entry.Error).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
@@ -191,7 +191,7 @@ func (a *app) subcategoryGrid(e *screen.Entry) {
 }
 
 func gridCell(icon *ui.SVG, name string) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Style(s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(t.Space(2), 0)).Children(func() {
 		ui.Icon(icon).Style(s.FontSize(24))
 		ui.Text(name).Style(s.FontSize(13), s.SingleLine(true))
@@ -213,7 +213,7 @@ func (a *app) transferAccounts(e *screen.Entry) {
 }
 
 func (a *app) entryPanel() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Divider()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Padding(t.Space(3), t.Space(4)), s.Background(s.Palette.Surface)).Children(func() {
 		a.amountRow()
@@ -251,7 +251,7 @@ func chipRow(children func()) {
 }
 
 func chip(icon *ui.SVG, text, name string, set bool) ui.Element {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	color := s.Palette.Text
 	if set {
 		color = s.Palette.Accent

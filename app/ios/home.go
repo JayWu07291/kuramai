@@ -9,7 +9,7 @@ import (
 const hiddenBalance = "••••"
 
 func (a *app) homeView() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Watch(a.rev.Get, func(_, _ int) {
 		if a.state.Home.NeedsRead() {
 			a.readHome()
@@ -55,7 +55,7 @@ func (a *app) homeView() {
 }
 
 func (a *app) monthBar() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
 		ui.Text(func() string {
 			a.rev.Get()
@@ -157,7 +157,7 @@ func (a *app) homeRow(r screen.HomeRow) {
 		})
 	}
 	row.Children(func() {
-		icon, color := categoryIcon(r.Icon), colorOf(t, r.Swatch)
+		icon, color := categoryIcon(r.Icon), colorOf(r.Swatch)
 		if r.Transfer {
 			icon, color = transferIcon, s.Palette.Text
 		}

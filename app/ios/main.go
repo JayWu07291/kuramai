@@ -18,7 +18,7 @@ var (
 type about struct{ version, build, channel string }
 
 func (a about) view() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Style(s.Gap(t.Space(1))).Children(func() {
 		ui.Textf("版本 %s（build %s）", a.version, a.build).Style(s.FontSize(17))
 		if a.channel != "" {

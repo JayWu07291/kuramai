@@ -10,7 +10,7 @@ import (
 )
 
 func (a *app) accountsView() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Watch(a.rev.Get, func(_, _ int) {
 		if a.state.Accounts.NeedsRead() {
 			a.readAccounts()
@@ -210,7 +210,7 @@ func archiveText(archived bool, what string) string {
 }
 
 func nameField(name *string, rev *ui.Signal[int], onChange func()) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	sig := ui.NewSignal(*name)
 	ui.Watch(rev.Get, func(_, _ int) {
 		if sig.Peek() != *name {
@@ -233,9 +233,9 @@ func formActions(change screen.FormChange, online bool, saveText string, canSave
 }
 
 func (a *app) openingForm() {
-	t := ui.Current().Theme()
 	ui.Dynamic(func() {
 		a.rev.Get()
+		t := ui.Current().Theme()
 		f := a.state.OpeningForm
 		if f == nil {
 			return
@@ -299,9 +299,9 @@ func dateField(name string, date *string, onChange func()) {
 }
 
 func (a *app) cashCountForm() {
-	t := ui.Current().Theme()
 	ui.Dynamic(func() {
 		a.rev.Get()
+		t := ui.Current().Theme()
 		f := a.state.CashCount
 		if f == nil {
 			return
@@ -341,7 +341,7 @@ func (a *app) cashCountForm() {
 }
 
 func (a *app) countDeleteDialog() {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Dialog(a.askingCountDelete, func(_ ui.Element) {
 		ui.Text("刪除這次盤點？").Style(s.FontSize(17), s.FontWeight(s.Bold))
 		ui.Text("刪除後，盤點的差額不再記入帳上。").Style(s.TextColor(s.Palette.TextMuted))

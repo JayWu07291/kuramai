@@ -1,8 +1,8 @@
 diff --git a/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift b/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift
-index 594ac05..0c01463 100644
+index 55b8e03..f235b5d 100644
 --- a/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift
 +++ b/internal/mobile/ios/Sources/MyGoHost/SurfaceWindow.swift
-@@ -341,7 +341,12 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
+@@ -388,7 +388,12 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
          if selChanged { inputDelegate?.selectionDidChange(self) }
          if textChanged { inputDelegate?.textDidChange(self) }
          if editing && (!isFirstResponder || c.show != shows) {
@@ -16,7 +16,7 @@ index 594ac05..0c01463 100644
              resignFirstResponder()
          } else if editing && (traitsChanged || another) {
 diff --git a/internal/mobile/surface.go b/internal/mobile/surface.go
-index 2d6e119..936bed2 100644
+index 17bea63..bbea4d3 100644
 --- a/internal/mobile/surface.go
 +++ b/internal/mobile/surface.go
 @@ -39,6 +39,14 @@ type surface struct {
@@ -314,7 +314,7 @@ index 0000000..bfd8ae0
 +	}
 +}
 diff --git a/ui/input.go b/ui/input.go
-index 9ffdc05..8889d13 100644
+index e8d1dfd..bded9f6 100644
 --- a/ui/input.go
 +++ b/ui/input.go
 @@ -624,6 +624,12 @@ func (e *engine) pressHover(p Point) {
@@ -332,7 +332,7 @@ index 9ffdc05..8889d13 100644
  	// is 0 and under the container: setHover would clear under only for
 diff --git a/ui/touch_hover_test.go b/ui/touch_hover_test.go
 new file mode 100644
-index 0000000..ef3f8cc
+index 0000000..8aa8d46
 --- /dev/null
 +++ b/ui/touch_hover_test.go
 @@ -0,0 +1,33 @@
