@@ -3,7 +3,7 @@ package main
 import (
 	"log"
 
-	_ "github.com/JayWu07291/kuramai/app/ios/iosnative"
+	"github.com/JayWu07291/kuramai/app/ios/iosnative"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo"
@@ -17,6 +17,8 @@ var (
 )
 
 type about struct{ version, build, channel string }
+
+func (a about) testChannel() bool { return a.channel == "test" }
 
 func (a about) view() {
 	t := ui.Untrack(ui.Current().Theme)
@@ -51,6 +53,9 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.dataDir = dirOf(mygo.PathUserData)
+		if a.about.testChannel() {
+			a.native, a.nativeErr = iosnative.New()
+		}
 		a.state = screen.New(mygo.Network.Status().Online, a.today(), screen.LoadPreferences(a.dataDir))
 		a.state.KeepPreferences(a.savePreferences)
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
