@@ -33,7 +33,7 @@ func (e *Entry) Currencies() []Choice {
 	}
 	out := make([]Choice, len(rules.Currencies))
 	for i, c := range rules.Currencies {
-		out[i] = Choice{c, c + " " + currencyLabel(c)}
+		out[i] = Choice{c, currencyLabel(c)}
 	}
 	return out
 }

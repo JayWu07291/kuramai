@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,8 +78,8 @@ var (
 
 func BuiltinThemes() []Theme {
 	return []Theme{
-		{ID: "default-dark", Name: "蔚藍漂流", Mode: "dark", Group: groupDefault, Colors: map[string]string{"background": "#0b161a", "surface": "#19272c", "border": "#39464b", "text": "#cad9de", "text-muted": "#82959b", "accent": "#47bbdf", "accent-text": "#070e11", "expense": "#e88081", "income": "#76c598", "danger": "#fd9b9b"}, Swatches: defaultDarkSwatches},
-		{ID: "default-light", Name: "藍調", Mode: "light", Group: groupDefault, Colors: map[string]string{"background": "#ffffff", "surface": "#f5f5f7", "border": "#e3e3e6", "text": "#181818", "text-muted": "#6a6a6a", "accent": "#017bad", "accent-text": "#ffffff", "expense": "#b94642", "income": "#267543", "danger": "#d70015"}, Swatches: defaultLightSwatches},
+		{ID: defaultDarkID, Name: "蔚藍漂流", Mode: "dark", Group: groupDefault, Colors: map[string]string{"background": "#0b161a", "surface": "#19272c", "border": "#39464b", "text": "#cad9de", "text-muted": "#82959b", "accent": "#47bbdf", "accent-text": "#070e11", "expense": "#e88081", "income": "#76c598", "danger": "#fd9b9b"}, Swatches: defaultDarkSwatches},
+		{ID: defaultLightID, Name: "藍調", Mode: "light", Group: groupDefault, Colors: map[string]string{"background": "#ffffff", "surface": "#f5f5f7", "border": "#e3e3e6", "text": "#181818", "text-muted": "#6a6a6a", "accent": "#017bad", "accent-text": "#ffffff", "expense": "#b94642", "income": "#267543", "danger": "#d70015"}, Swatches: defaultLightSwatches},
 		{ID: "lantiao-dark", Name: "藍調", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#0d1a22", "surface": "#213039", "border": "#32424c", "text": "#d3e2eb", "text-muted": "#8e9fab", "accent": "#4cd2e2", "accent-text": "#040c12", "expense": "#cd8e93", "income": "#8dd09f", "danger": "#ed838f"}, Swatches: darkSwatches},
 		{ID: "juniper", Name: "墨竹", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#0c1612", "surface": "#1a2620", "border": "#2c3933", "text": "#d5e2db", "text-muted": "#93a39b", "accent": "#7ad4a5", "accent-text": "#0e1914", "expense": "#dc999e", "income": "#8ec899", "danger": "#eb817f"}, Swatches: darkSwatches},
 		{ID: "amber", Name: "琥珀夜", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#19120c", "surface": "#29211a", "border": "#3c342c", "text": "#e5dcd4", "text-muted": "#a79c92", "accent": "#f5b75b", "accent-text": "#1b150e", "expense": "#dc999e", "income": "#8ec899", "danger": "#eb817f"}, Swatches: darkSwatches},
@@ -106,10 +107,38 @@ func LoadThemes(dir string) ThemeStore {
 	if json.Unmarshal(data, &s) != nil {
 		return DefaultThemeStore()
 	}
+	return s.valid()
+}
+
+func (s ThemeStore) valid() ThemeStore {
+	d := DefaultThemeStore()
+	if !slices.Contains([]AppearanceMode{AppearanceSystem, AppearanceLight, AppearanceDark}, s.Appearance) {
+		s.Appearance = d.Appearance
+	}
+	s.LightThemeID = cmp.Or(s.LightThemeID, d.LightThemeID)
+	s.DarkThemeID = cmp.Or(s.DarkThemeID, d.DarkThemeID)
+	s.CustomThemes = slices.DeleteFunc(s.CustomThemes, func(t Theme) bool { return !wellFormed(t) })
 	for i := range s.CustomThemes {
 		s.CustomThemes[i].Group = GroupCustom
 	}
 	return s
+}
+
+func wellFormed(t Theme) bool {
+	if t.ID == "" || (t.Mode != string(AppearanceLight) && t.Mode != string(AppearanceDark)) {
+		return false
+	}
+	for _, k := range ThemeColorKeys {
+		if !hexColor.MatchString(t.Colors[k]) {
+			return false
+		}
+	}
+	for _, c := range t.Swatches {
+		if !hexColor.MatchString(c) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s ThemeStore) Save(dir string) error {
@@ -180,6 +209,15 @@ func rgbOf(hex string) [3]uint8 {
 
 func swatchKey(i int) string { return fmt.Sprintf("swatch-%d", i+1) }
 
+func themeTextKeys() [20]string {
+	var keys [20]string
+	copy(keys[:], ThemeColorKeys[:])
+	for i := range 10 {
+		keys[len(ThemeColorKeys)+i] = swatchKey(i)
+	}
+	return keys
+}
+
 func ExportThemeText(t Theme) string {
 	var b strings.Builder
 	for _, k := range ThemeColorKeys {
@@ -194,15 +232,14 @@ func ExportThemeText(t Theme) string {
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func ParseThemeText(raw string) (colors map[string]string, swatches [10]string, errLine int, err error) {
+	keys := themeTextKeys()
 	slot := map[string]int{}
-	for i, k := range ThemeColorKeys {
+	for i, k := range keys {
 		slot[k] = i
 	}
-	for i := range swatches {
-		slot[swatchKey(i)] = len(ThemeColorKeys) + i
-	}
-	var values [20]string
-	lines := strings.Split(strings.TrimRight(raw, "\r\n"), "\n")
+	var values [len(keys)]string
+	raw = strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
+	lines := strings.Split(raw, "\n")
 	for n, line := range lines {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
@@ -221,11 +258,7 @@ func ParseThemeText(raw string) (colors map[string]string, swatches [10]string, 
 	}
 	for i, v := range values {
 		if v == "" {
-			key := ThemeColorKeys[min(i, len(ThemeColorKeys)-1)]
-			if i >= len(ThemeColorKeys) {
-				key = swatchKey(i - len(ThemeColorKeys))
-			}
-			return nil, swatches, len(lines) + 1, fmt.Errorf("缺少 %s", key)
+			return nil, swatches, len(lines) + 1, fmt.Errorf("缺少 %s", keys[i])
 		}
 	}
 	colors = map[string]string{}

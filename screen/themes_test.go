@@ -119,6 +119,7 @@ func TestPastedThemeTextRejectsTheWholeTextAtTheBadLine(t *testing.T) {
 		"註解":       {with(2, "# border"), 3},
 		"缺一行":      {strings.Join(good[:19], "\n"), 20},
 		"沒有等號":     {with(10, "swatch-1 #123456"), 11},
+		"結尾空行":     {strings.Join(good, "\n") + "\n\n", 21},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, line, err := screen.ParseThemeText(c.raw)
@@ -162,6 +163,31 @@ func TestThemeStoreSurvivesASaveAndStartsAtTheDefaults(t *testing.T) {
 	}
 	if got := screen.LoadThemes(dir); !equalStores(got, screen.DefaultThemeStore()) {
 		t.Errorf("themes.json 壞掉時讀到 %+v", got)
+	}
+}
+
+func TestABrokenCustomThemeIsDroppedWhenLoaded(t *testing.T) {
+	dir := t.TempDir()
+	good := builtin(t, "amber")
+	good.ID, good.Group = "mine", "custom"
+	broken := good
+	broken.ID, broken.Colors = "broken", maps.Clone(good.Colors)
+	delete(broken.Colors, "accent")
+	badSwatch := good
+	badSwatch.ID = "bad-swatch"
+	badSwatch.Swatches[4] = "red"
+	if err := (screen.ThemeStore{Appearance: "neon", DarkThemeID: "broken", CustomThemes: []screen.Theme{good, broken, badSwatch}}).Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	s := screen.LoadThemes(dir)
+	if len(s.CustomThemes) != 1 || s.CustomThemes[0].ID != "mine" {
+		t.Errorf("讀到的自訂主題 %+v，要只留下 mine", s.CustomThemes)
+	}
+	if s.Appearance != screen.AppearanceSystem || s.LightThemeID != "default-light" {
+		t.Errorf("外觀 %q、淺色主題 %q，要跟隨系統和 default-light", s.Appearance, s.LightThemeID)
+	}
+	if d := screen.DeriveColors(s.Active(true)); d.Raised == "" {
+		t.Error("壞掉的主題被刪掉後，深色主題沒有衍生色")
 	}
 }
 

@@ -27,7 +27,7 @@ type Accounts struct {
 
 func BuildAccounts(data view.AccountsData) Accounts {
 	out := Accounts{Ready: true}
-	for _, group := range [][]view.AccountSummary{data.CashAndBank, data.Foreign, data.ICCard, data.Investment} {
+	for _, group := range activeGroups(data) {
 		for _, s := range sortedSummaries(group) {
 			out.Active = append(out.Active, accountRow(s))
 		}
@@ -66,8 +66,12 @@ func openingText(s view.AccountSummary) string {
 	return "開帳日 " + s.OpeningDate
 }
 
+func activeGroups(data view.AccountsData) [][]view.AccountSummary {
+	return [][]view.AccountSummary{data.CashAndBank, data.Foreign, data.ICCard, data.Investment}
+}
+
 func allSummaries(data view.AccountsData) []view.AccountSummary {
-	return slices.Concat(data.CashAndBank, data.Foreign, data.ICCard, data.Investment, data.Archived)
+	return slices.Concat(append(activeGroups(data), data.Archived)...)
 }
 
 func formatNumber(amount int64) string {

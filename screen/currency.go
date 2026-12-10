@@ -1,18 +1,15 @@
 package screen
 
-var currencySymbols = map[string]string{
-	"TWD": "$", "USD": "US$", "HKD": "HK$", "CNY": "CN¥", "JPY": "¥",
-	"SGD": "SG$", "EUR": "€", "GBP": "£", "THB": "฿", "KRW": "₩",
-}
+type currencyInfo struct{ Symbol, Name string }
 
-var currencyNames = map[string]string{
-	"TWD": "新台幣", "JPY": "日圓", "USD": "美元", "EUR": "歐元", "KRW": "韓元",
-	"CNY": "人民幣", "HKD": "港幣", "GBP": "英鎊", "THB": "泰銖", "SGD": "新加坡幣",
+var currencies = map[string]currencyInfo{
+	"TWD": {"$", "新台幣"}, "USD": {"US$", "美元"}, "HKD": {"HK$", "港幣"}, "CNY": {"CN¥", "人民幣"}, "JPY": {"¥", "日圓"},
+	"SGD": {"SG$", "新加坡幣"}, "EUR": {"€", "歐元"}, "GBP": {"£", "英鎊"}, "THB": {"฿", "泰銖"}, "KRW": {"₩", "韓元"},
 }
 
 func CurrencySymbol(currency string) string {
-	if s, ok := currencySymbols[currency]; ok {
-		return s
+	if c, ok := currencies[currency]; ok {
+		return c.Symbol
 	}
 	return currency + " "
 }
@@ -32,5 +29,9 @@ func FormatConverted(amount int64, estimate bool) string {
 }
 
 func currencyLabel(code string) string {
-	return currencyNames[code] + " " + CurrencySymbol(code)
+	c, ok := currencies[code]
+	if !ok {
+		return code
+	}
+	return code + " " + c.Name + " " + c.Symbol
 }
