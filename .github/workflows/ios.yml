@@ -176,8 +176,9 @@ jobs:
               echo "$name.framework 裡沒有執行檔 $name"
               exit 1
             fi
-            if ! otool -L "$app/$(plutil -extract CFBundleExecutable raw -o - "$plist")" | grep -qF "$name.framework/$name"; then
-              echo "主程式沒有連結 $name.framework"
+            archs=$(lipo -archs "$app/Frameworks/$name.framework/$name") || archs=""
+            if [[ " $archs " != *" arm64 "* ]]; then
+              echo "$name.framework 的執行檔不是 arm64（lipo 讀到：${archs:-無法讀取}）"
               exit 1
             fi
           done
