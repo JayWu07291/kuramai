@@ -747,7 +747,21 @@ func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.
 
 	srv.SetAccessKeyID("revoked")
 	code, _, errOut = h.run("sync", "--env", "test")
-	if code != exitAuthFailed || !strings.Contains(errOut, "rotate-key") {
-		t.Errorf("403 應回 %d 並提示更新憑證，得到 code=%d stderr=%s", exitAuthFailed, code, errOut)
+	if code != exitAuthFailed || !strings.Contains(errOut, "rotate-key") || strings.Contains(errOut, "kuramai init") {
+		t.Errorf("403 應回 %d 並只提示 rotate-key，得到 code=%d stderr=%s", exitAuthFailed, code, errOut)
+	}
+
+	fresh := newHarness(t)
+	srv.SetAccessKeyID("test-access")
+	if code, _, errOut := fresh.run("init", "--env", "test",
+		"--endpoint", srv.URL, "--bucket", srv.Bucket,
+		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
+		t.Fatalf("fresh init = %d, stderr=%s", code, errOut)
+	}
+	if code, _, errOut := fresh.run("snapshots", "list", "--env", "test"); code != exitOK {
+		t.Fatalf("fresh snapshots list = %d, stderr=%s", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(fresh.dir, "test.db")); !os.IsNotExist(err) {
+		t.Errorf("snapshots list 不得建立本機 .db 檔")
 	}
 }

@@ -111,7 +111,7 @@ func execute(ctx context.Context, args []string, d deps) int {
 			_, _ = fmt.Fprintln(d.stderr, "提示：請先執行 kuramai init --env test 設定測試環境 R2 憑證。")
 			return exitErr
 		case errors.Is(err, kuramaisync.ErrAuthFailed):
-			_, _ = fmt.Fprintln(d.stderr, "提示：測試環境 R2 憑證失效（403），請執行 kuramai rotate-key --env test --access-key <ID> --secret-key <SECRET> 或 kuramai init --env test 更新憑證。")
+			_, _ = fmt.Fprintln(d.stderr, "提示：測試環境 R2 憑證失效（403），請執行 kuramai rotate-key --env test --access-key <ID> --secret-key <SECRET> 更新憑證。")
 			return exitAuthFailed
 		case errors.Is(err, kuramaisync.ErrDiverged), errors.Is(err, kuramaisync.ErrPreconditionFailed):
 			return exitDiverged

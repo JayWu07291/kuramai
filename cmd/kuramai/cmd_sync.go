@@ -56,9 +56,7 @@ func (c *cli) syncNormal(ctx context.Context, ec *envContext) error {
 	}
 	pushRes, err := ec.coord.Push(ctx)
 	if err != nil {
-		if errors.Is(err, kuramaisync.ErrDiverged) || errors.Is(err, kuramaisync.ErrPreconditionFailed) {
-			c.printDivergenceHint(ec)
-		}
+		c.hintIfDiverged(ec, err)
 		return err
 	}
 	_, _ = fmt.Fprintf(c.d.stdout, "同步完成（%s）：拉取更新=%t，補算外幣=%d，上傳=%t（seq=%d）\n",
@@ -79,9 +77,7 @@ func (c *cli) syncForcePush(ctx context.Context, ec *envContext) error {
 		return err
 	}
 	if err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveForcePushLocal); err != nil {
-		if errors.Is(err, kuramaisync.ErrDiverged) || errors.Is(err, kuramaisync.ErrPreconditionFailed) {
-			c.printDivergenceHint(ec)
-		}
+		c.hintIfDiverged(ec, err)
 		return err
 	}
 	after, err := ec.coord.State()
@@ -95,9 +91,7 @@ func (c *cli) syncForcePush(ctx context.Context, ec *envContext) error {
 
 func (c *cli) syncUseRemote(ctx context.Context, ec *envContext) error {
 	if err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveUseRemote); err != nil {
-		if errors.Is(err, kuramaisync.ErrDiverged) || errors.Is(err, kuramaisync.ErrPreconditionFailed) {
-			c.printDivergenceHint(ec)
-		}
+		c.hintIfDiverged(ec, err)
 		return err
 	}
 	filled, err := ledger.FillPendingRates(ctx, ec.store, c.d.rateFetcher(), c.d.now())
@@ -113,9 +107,7 @@ func (c *cli) syncUseRemote(ctx context.Context, ec *envContext) error {
 	if filled > 0 {
 		pushRes, err := ec.coord.Push(ctx)
 		if err != nil {
-			if errors.Is(err, kuramaisync.ErrDiverged) || errors.Is(err, kuramaisync.ErrPreconditionFailed) {
-				c.printDivergenceHint(ec)
-			}
+			c.hintIfDiverged(ec, err)
 			return err
 		}
 		uploaded = pushRes.Uploaded
@@ -126,8 +118,11 @@ func (c *cli) syncUseRemote(ctx context.Context, ec *envContext) error {
 	return nil
 }
 
-func (c *cli) printDivergenceHint(ec *envContext) {
-	if st, err := ec.coord.State(); err == nil {
+func (c *cli) hintIfDiverged(ec *envContext, err error) {
+	if !errors.Is(err, kuramaisync.ErrDiverged) && !errors.Is(err, kuramaisync.ErrPreconditionFailed) {
+		return
+	}
+	if st, serr := ec.coord.State(); serr == nil {
 		c.printDivergenceSummary(ec.env, st.Divergence)
 	}
 }
@@ -170,13 +165,17 @@ func (c *cli) runSnapshotsList(ctx context.Context, args []string) error {
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	ec, err := c.openEnv(ctx)
+	dir, err := c.d.dataDir()
 	if err != nil {
 		return err
 	}
-	defer ec.close()
+	credStore, err := c.d.credStore(dir)
+	if err != nil {
+		return err
+	}
+	coord := c.newCoordinator(dir, credStore, nil)
 
-	snaps, err := ec.coord.ListSnapshots(ctx)
+	snaps, err := coord.ListSnapshots(ctx)
 	if err != nil {
 		return err
 	}

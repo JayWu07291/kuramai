@@ -16,12 +16,12 @@ import (
 
 const defaultListLimit = 50
 
-func (c *cli) openForRead(ctx context.Context, doSync bool) (*envContext, error) {
+func (c *cli) openEnvMaybePull(ctx context.Context, pull bool) (*envContext, error) {
 	ec, err := c.openEnv(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if doSync {
+	if pull {
 		if pullRes, err := ec.coord.Pull(ctx); err != nil {
 			if errors.Is(err, kuramaisync.ErrDiverged) {
 				c.printDivergenceSummary(ec.env, pullRes.Divergence)
@@ -50,7 +50,7 @@ func (c *cli) runList(ctx context.Context, args []string) error {
 		return usageErrorf("--limit 必須是正整數，收到 %d", *limit)
 	}
 
-	ec, err := c.openForRead(ctx, *doSync)
+	ec, err := c.openEnvMaybePull(ctx, *doSync)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func (c *cli) runStatus(ctx context.Context, args []string) error {
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	ec, err := c.openForRead(ctx, *doSync)
+	ec, err := c.openEnvMaybePull(ctx, *doSync)
 	if err != nil {
 		return err
 	}
@@ -148,7 +148,7 @@ func (c *cli) runCategoriesList(ctx context.Context, args []string) error {
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	ec, err := c.openForRead(ctx, *doSync)
+	ec, err := c.openEnvMaybePull(ctx, *doSync)
 	if err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (c *cli) runCategoriesAdd(ctx context.Context, args []string) error {
 		return usageErrorf("--swatch 必須是 1 到 %d，收到 %d", rules.SwatchCount, *swatch)
 	}
 
-	ec, err := c.openForRead(ctx, true)
+	ec, err := c.openEnvMaybePull(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -265,9 +265,7 @@ func (c *cli) runCategoriesAdd(ctx context.Context, args []string) error {
 	}
 	pushRes, err := ec.coord.Push(ctx)
 	if err != nil {
-		if errors.Is(err, kuramaisync.ErrDiverged) || errors.Is(err, kuramaisync.ErrPreconditionFailed) {
-			c.printDivergenceHint(ec)
-		}
+		c.hintIfDiverged(ec, err)
 		return err
 	}
 	_, _ = fmt.Fprintf(c.d.stdout, "已新增子類別 %s（id=%s，主類別=%s/%s，swatch=%d），已上傳快照 seq=%d。\n",

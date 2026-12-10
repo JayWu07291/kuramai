@@ -182,7 +182,7 @@ func (c *cli) printErrorHint(err error) {
 	case errors.Is(err, kuramaisync.ErrNotPaired):
 		_, _ = fmt.Fprintf(c.d.stderr, "提示：%s 環境尚未配對憑證，請先執行 kuramai init --env %s。\n", env, env)
 	case errors.Is(err, kuramaisync.ErrAuthFailed):
-		_, _ = fmt.Fprintf(c.d.stderr, "提示：R2 憑證驗證失敗（403），本機帳本已保留。請執行 kuramai rotate-key --env %s --access-key <ID> --secret-key <SECRET> 或 kuramai init --env %s 更新憑證。\n", env, env)
+		_, _ = fmt.Fprintf(c.d.stderr, "提示：R2 憑證驗證失敗（403），本機帳本已保留。請執行 kuramai rotate-key --env %s --access-key <ID> --secret-key <SECRET> 更新憑證。\n", env)
 	}
 }
 
@@ -258,13 +258,23 @@ func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
 }
 
 type envContext struct {
-	env       string
-	dir       string
-	dbPath    string
-	stateFile string
-	creds     kuramaisync.CredStore
-	store     *ledger.Store
-	coord     *kuramaisync.Coordinator
+	env   string
+	creds kuramaisync.CredStore
+	store *ledger.Store
+	coord *kuramaisync.Coordinator
+}
+
+func (c *cli) newCoordinator(dir string, credStore kuramaisync.CredStore, store kuramaisync.SnapshotStore) *kuramaisync.Coordinator {
+	return kuramaisync.NewCoordinator(kuramaisync.CoordinatorConfig{
+		Env:            c.env.val,
+		Store:          store,
+		Creds:          credStore,
+		S3Factory:      c.d.s3Factory,
+		StateFile:      filepath.Join(dir, c.env.val+".sync_state.json"),
+		MaxUserVersion: ledger.CurrentUserVersion,
+		Now:            c.d.now,
+		Rand:           c.d.rand,
+	})
 }
 
 func (c *cli) openEnv(ctx context.Context) (*envContext, error) {
@@ -279,32 +289,17 @@ func (c *cli) openEnv(ctx context.Context) (*envContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	env := c.env.val
-	dbPath := filepath.Join(dir, env+".db")
-	stateFile := filepath.Join(dir, env+".sync_state.json")
+	dbPath := filepath.Join(dir, c.env.val+".db")
 	defaults := rules.DefaultSettings()
 	store, err := ledger.Open(ctx, dbPath, ledger.OpenOptions{Defaults: &defaults})
 	if err != nil {
 		return nil, err
 	}
-	coord := kuramaisync.NewCoordinator(kuramaisync.CoordinatorConfig{
-		Env:            env,
-		Store:          store,
-		Creds:          credStore,
-		S3Factory:      c.d.s3Factory,
-		StateFile:      stateFile,
-		MaxUserVersion: ledger.CurrentUserVersion,
-		Now:            c.d.now,
-		Rand:           c.d.rand,
-	})
 	return &envContext{
-		env:       env,
-		dir:       dir,
-		dbPath:    dbPath,
-		stateFile: stateFile,
-		creds:     credStore,
-		store:     store,
-		coord:     coord,
+		env:   c.env.val,
+		creds: credStore,
+		store: store,
+		coord: c.newCoordinator(dir, credStore, store),
 	}, nil
 }
 
