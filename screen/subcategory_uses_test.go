@@ -21,18 +21,17 @@ func entryWithUses(t *testing.T, cached *rules.Uses) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{})
 	a.OpenEntry(today)
+	var u rules.Uses
 	if cached != nil {
-		a.EntrySubcategoryUsesCached(*cached, true)
-	} else {
-		a.EntrySubcategoryUsesCached(rules.Uses{}, false)
+		u = *cached
 	}
-	a.EntrySettingsRead(entrySettings(), nil)
+	a.SetSettings(entrySettings(), u, rules.MerchantTagUses{})
 	return a
 }
 
 func readNewUses(t *testing.T, a *screen.App, u rules.Uses) {
 	t.Helper()
-	a.EntrySubcategoryUsesRead(u, nil)
+	a.SetSettings(entrySettings(), u, rules.MerchantTagUses{})
 }
 
 func assertSubcategories(t *testing.T, e *screen.Entry, want ...string) {
@@ -109,6 +108,6 @@ func TestASettingsReadKeepsTheSubcategoryTheUserChose(t *testing.T) {
 	cached := usesOf("taxi", 4)
 	a := entryWithUses(t, &cached)
 	a.Entry.ChooseSubcategory("lunch")
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	assertChosen(t, a.Entry, "food", "lunch")
 }

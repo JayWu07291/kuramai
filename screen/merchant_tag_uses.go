@@ -27,31 +27,6 @@ func usedOnly(choices []Choice, u rules.Uses) []Choice {
 	return slices.DeleteFunc(choices, func(c Choice) bool { return u.Counts[c.ID] == 0 })
 }
 
-func (a *App) MerchantTagUsesCached(u rules.MerchantTagUses, ok bool) {
-	if e := a.Entry; e != nil && !e.merchantTagShown {
-		e.merchantTagShown = true
-		if ok {
-			e.merchantTagUses = u
-		}
-	}
-	if ok {
-		a.useMerchantTagUses(u)
-	}
-}
-
-func (a *App) MerchantTagUsesRead(u rules.MerchantTagUses, err error) {
-	if err == nil {
-		a.useMerchantTagUses(u)
-	}
-}
-
-func (a *App) useMerchantTagUses(u rules.MerchantTagUses) {
-	a.merchantTagUses = u
-	if a.Categories.Loaded {
-		a.Categories.Content = BuildCategories(a.settingsBase, u)
-	}
-}
-
 func choiceNamed(choices []Choice, name string) (Choice, bool) {
 	i := slices.IndexFunc(choices, func(c Choice) bool { return c.Name == name })
 	if i < 0 {

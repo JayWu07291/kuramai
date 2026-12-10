@@ -3,6 +3,7 @@ package screen_test
 import (
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
@@ -77,7 +78,7 @@ func TestAccountChangesWorkOffline(t *testing.T) {
 func TestHomeCurrencyAccountShowsItsOpeningBalanceAndOpeningDate(t *testing.T) {
 	a := accountsApp(t)
 	for id, want := range map[string]string{
-		"cash": "期初 $1,000・2026-11-01",
+		"cash": "開帳日 2026-11-01",
 		"esun": "還沒設定期初餘額",
 	} {
 		if got := account(t, a, id).Opening; got != want {
@@ -86,25 +87,17 @@ func TestHomeCurrencyAccountShowsItsOpeningBalanceAndOpeningDate(t *testing.T) {
 	}
 }
 
-func TestAnAccountWithoutReadOpeningBalancesShowsADash(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	a.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}}}, nil)
-	if got := account(t, a, "cash").Opening; got != screen.Unknown {
-		t.Errorf("期初餘額 %q，要 %q", got, screen.Unknown)
-	}
-}
-
 func TestForeignAccountShowsItsOpeningBalanceInItsSettings(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.AccountsRead(screen.AccountsData{
-		PaymentAccounts: []rules.PaymentAccount{{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash}},
-		Openings:        map[string]screen.Opening{"cash-jpy": {Date: "2026-10-01", Amount: 10_000_000}},
-	}, nil)
+	a.SetAccounts(view.AccountsData{Foreign: []view.AccountSummary{{
+		Account:     rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash},
+		OpeningDate: "2026-10-01",
+	}}})
 	if got := account(t, a, "cash-jpy").Opening; got != "" {
 		t.Errorf("外幣帳戶的列顯示期初餘額 %q", got)
 	}
 	a.OpenAccountForm("cash-jpy")
-	if got, want := a.AccountForm.Opening, "期初 ¥10,000・2026-10-01"; got != want {
+	if got, want := a.AccountForm.Opening, "開帳日 2026-10-01"; got != want {
 		t.Errorf("帳戶設定的期初餘額 %q，要 %q", got, want)
 	}
 }
@@ -121,6 +114,8 @@ func savedOpening(t *testing.T, a *screen.App) rules.Change {
 
 func TestSettingTheOpeningBalanceAgainEditsTheReadOne(t *testing.T) {
 	a := accountsApp(t)
+	opening := stored(t, rules.OpeningTxID("cash"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash", Amount: 1_000_000})
+	a.SetAccountDetail(view.AccountDetailData{Summary: sampleAccountsData().CashAndBank[0], OpeningRow: &view.TransactionView{Row: opening}})
 	a.OpenOpening("cash")
 	if f := a.OpeningForm; f.Amount.Display() != "1,000" || f.Date != "2026-11-01" {
 		t.Fatalf("表單 %+v，要讀到的 1,000 和 2026-11-01", f)
@@ -146,11 +141,10 @@ func TestTheFirstOpeningBalanceIsANewTransaction(t *testing.T) {
 	}
 }
 
-func TestAnOpeningBalanceCannotBeSetBeforeItIsRead(t *testing.T) {
+func TestAnOpeningBalanceCannotBeSetBeforeTheAccountsArrive(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.AccountsRead(screen.AccountsData{PaymentAccounts: []rules.PaymentAccount{{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}}}, nil)
 	if a.OpenOpening("cash"); a.OpeningForm != nil {
-		t.Error("沒有讀到期初餘額時打開了期初餘額表單")
+		t.Error("還沒收到帳戶時打開了期初餘額表單")
 	}
 }
 
@@ -185,25 +179,6 @@ func TestAFailedAccountChangeKeepsTheFormOpenWithTheError(t *testing.T) {
 	}
 	if c := a.AccountForm.Change; c.State != screen.ChangeFailed || c.Error != "已經有叫「玉山」的付款帳戶" {
 		t.Errorf("送出失敗後 %+v", c)
-	}
-}
-
-func TestAChangeSentAfterItsFormClosedStillRefreshesTheAccounts(t *testing.T) {
-	a := accountsApp(t)
-	a.AccountsCached(sampleAccountsData(), true)
-	if a.Accounts.NeedsRead() {
-		t.Fatal("顯示後帳戶頁仍要讀取")
-	}
-	a.OpenAccountForm("")
-	a.AccountForm.Name = "郵局"
-	sub, ok := a.AccountSave()
-	if !ok {
-		t.Fatal("不能儲存帳戶")
-	}
-	a.CloseAccountForms()
-	a.ChangeSent(sub.ID, nil)
-	if !a.Accounts.NeedsRead() {
-		t.Error("送出成功後，帳戶頁沒有重新讀取")
 	}
 }
 

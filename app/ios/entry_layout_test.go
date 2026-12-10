@@ -23,11 +23,11 @@ func lunchItems(t *testing.T) (*app, *appTester) {
 	a, tt := entryApp(t)
 	a.state.Entry.ChooseSubcategory("lunch")
 	date, created, amount, currency := today, today+"T04:00:00Z", int64(160_000), "TWD"
-	a.state.EntryItemsRead("lunch", rules.ItemUsage{Items: []rules.ItemUse{
+	a.state.SetItemUsage("lunch", rules.ItemUsage{Items: []rules.ItemUse{
 		{Item: "牛肉麵", Count: 3, LastDate: &date, LastCreatedAt: &created, LastAmount: &amount, LastCurrency: &currency},
 		{Item: "便當", Count: 1, LastDate: &date},
 		{Item: "鍋貼", Count: 1, LastDate: &date},
-	}}, nil)
+	}})
 	tt.Frame()
 	return a, tt
 }
@@ -115,10 +115,9 @@ func TestTheSubcategoriesShowInTheOrderTheEntryGives(t *testing.T) {
 	a := offlineApp(t)
 	tt := tester(a)
 	click(t, tt, "記一筆")
-	a.state.EntrySubcategoryUsesCached(rules.Uses{Counts: map[string]int{"lunch": 5, "dinner": 1}}, true)
 	s := entrySettings()
 	s.Subcategories[0], s.Subcategories[1] = s.Subcategories[1], s.Subcategories[0]
-	a.state.EntrySettingsRead(s, nil)
+	a.state.SetSettings(s, rules.Uses{Counts: map[string]int{"lunch": 5, "dinner": 1}}, rules.MerchantTagUses{})
 	tt.Frame()
 	if first := a.state.Entry.Subcategories()[0].Name; first != "午餐" {
 		t.Fatalf("打開記帳頁時沒有用快取的使用次數：第 1 個子類別 %q", first)
@@ -187,7 +186,7 @@ func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T)
 	for i := range 40 {
 		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
 	}
-	a.state.EntrySettingsRead(s, nil)
+	useSettings(a, s)
 	a.state.Entry.Press("8")
 	a.state.Entry.Press(screen.KeyPlus)
 	tt.Frame()
@@ -218,7 +217,7 @@ func TestAShortcutURLOpensTheEntry(t *testing.T) {
 	a := offlineApp(t)
 	tt := tester(a)
 	a.openURL("kuramai-test://new?amount=120&item=%E6%8B%89%E9%BA%B5")
-	a.state.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	tt.Frame()
 	wantTexts(t, tt, "120")
 	if got, _ := tt.AccessByRole(ui.RoleTextField, "品項"); got.Value != "拉麵" {

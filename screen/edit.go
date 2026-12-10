@@ -113,20 +113,30 @@ func (e *Entry) itemToSave() string {
 }
 
 func (a *App) OpenTransaction(id string) {
-	m := a.homeBase
-	i := slices.IndexFunc(m.Transactions, func(t rules.TransactionRow) bool { return t.ID == id })
-	if i < 0 {
+	tx, ok := a.homeTransaction(id)
+	if !ok || !a.settingsReady {
 		return
 	}
-	if m.Transactions[i].Kind == rules.KindCashCount {
-		a.openRecordedCount(m.Transactions[i], m.Settings)
+	if tx.Kind == rules.KindCashCount {
+		a.openRecordedCount(tx, a.settingsBase)
 		return
 	}
-	e, err := editEntry(m.Transactions[i], m.Settings)
+	e, err := editEntry(tx, a.settingsBase)
 	if err != nil {
 		return
 	}
 	a.openEntry(e)
+}
+
+func (a *App) homeTransaction(id string) (rules.TransactionRow, bool) {
+	for _, d := range a.homeData.Days {
+		for _, tv := range d.Transactions {
+			if tv.Row.ID == id {
+				return tv.Row, true
+			}
+		}
+	}
+	return rules.TransactionRow{}, false
 }
 
 func (a *App) EntryDelete() (Submission, bool) {

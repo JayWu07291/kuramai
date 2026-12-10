@@ -151,7 +151,7 @@ func TestANewerReadOfTheSettingsKeepsWhatTheUserChose(t *testing.T) {
 	a.Entry.ChooseSubcategory("bus")
 	a.Entry.ChooseAccount("esun")
 	a.Entry.ChooseMethod(rules.MethodEPay)
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	if got := saved(t, a).(rules.Expense); got.SubcategoryID != "bus" || got.PaymentAccountID != "esun" || got.PaymentMethod != rules.MethodEPay {
 		t.Errorf("記下 %+v", got)
 	}
@@ -161,7 +161,7 @@ func TestANewerReadOfTheSettingsKeepsThePaymentMethodOfTheDefaultAccount(t *test
 	a := newEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard}})
 	a.Entry.Press("9")
 	a.Entry.ChooseMethod(rules.MethodEPay)
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	if got := saved(t, a).(rules.Expense); got.PaymentMethod != rules.MethodEPay {
 		t.Errorf("付款方式 %s，要電子支付", got.PaymentMethod)
 	}
@@ -173,7 +173,7 @@ func TestAChosenAccountArchivedElsewhereIsNotReplacedByAnother(t *testing.T) {
 	a.Entry.ChooseAccount("esun")
 	s := entrySettings()
 	s.PaymentAccounts[1].Archived = true
-	a.EntrySettingsRead(s, nil)
+	useSettings(a, s)
 	a.Entry.ChooseSubcategory("lunch")
 	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Error != "必須選擇一個付款帳戶" {
 		t.Errorf("儲存 %v：%q", ok, a.Entry.Error)
@@ -293,7 +293,7 @@ func TestASubcategoryGivesItsIconCode(t *testing.T) {
 			s.Subcategories[i].Icon = "utensils"
 		}
 	}
-	a.EntrySettingsRead(s, nil)
+	useSettings(a, s)
 	if got := a.Entry.SubcategoryIcon("lunch"); got != "utensils" {
 		t.Errorf("午餐的圖示 %q", got)
 	}

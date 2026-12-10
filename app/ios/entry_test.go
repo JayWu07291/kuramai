@@ -107,7 +107,7 @@ func TestClosingTheEntryClosesItsSheet(t *testing.T) {
 	a.state.CloseEntry()
 	tt.Frame()
 	click(t, tt, "記一筆")
-	a.state.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	tt.Frame()
 	if a.sheet != sheetNone {
 		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.sheet)

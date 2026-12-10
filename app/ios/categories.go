@@ -26,12 +26,6 @@ func (a *app) openCategories() {
 
 func (a *app) categoriesView() {
 	t := ui.Untrack(ui.Current().Theme)
-	ui.Watch(a.rev.Get, func(_, _ int) {
-		if a.state.Categories.NeedsRead() {
-			a.readCategories()
-			a.bump()
-		}
-	})
 	ui.Column().Key("categories").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(t.Space(1), t.Space(2))).Children(func() {
 			iconButton("返回", previousIcon).Key("back").OnClick(func() {
@@ -40,24 +34,12 @@ func (a *app) categoriesView() {
 			})
 			ui.Text("分類").Style(s.FontSize(28), s.FontWeight(s.Bold))
 			ui.Spacer()
-			ui.Show(func() bool {
-				a.rev.Get()
-				return a.state.Categories.Loading
-			}, func() {
-				ui.Row().Style(s.Width(44), s.Height(44), s.Justify(s.Center), s.Align(s.Center)).Children(func() { ui.Spinner().Label("讀取中") })
-			}, func() {
-				iconButton("重新讀取", refreshIcon).Key("refresh").OnClick(func() {
-					a.rereadCategories()
-				})
+			iconButton("重新讀取", refreshIcon).Key("refresh").OnClick(func() {
+				a.reread()
 			})
 		})
 		ui.Row().Key("tabs").Style(s.Width(s.Fill), s.Justify(s.Center), s.Gap(t.Space(4))).Children(func() { a.manageTabs() })
 		ui.Divider()
-		ui.Dynamic(func() {
-			a.rev.Get()
-			p := a.state.Categories
-			readError(p.Error, p.Loaded)
-		})
 		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 			ui.Dynamic(func() {
 				a.rev.Get()
@@ -65,19 +47,19 @@ func (a *app) categoriesView() {
 				p := a.state.Categories
 				switch tab {
 				case manageTags:
-					a.nameRows("標籤", p.Content.Tags, func(id string) {
+					a.nameRows("標籤", p.Tags, func(id string) {
 						a.state.OpenTagForm(id)
 						a.bump()
 					})
 				case manageMerchants:
-					a.nameRows("店家", p.Content.Merchants, func(id string) {
+					a.nameRows("店家", p.Merchants, func(id string) {
 						a.state.OpenMerchantForm(id)
 						a.bump()
 					})
 				default:
-					list := p.Content.Expense
+					list := p.Expense
 					if a.state.CategoriesKind == rules.KindIncome {
-						list = p.Content.Income
+						list = p.Income
 					}
 					a.categoryList(list)
 				}

@@ -3,6 +3,7 @@ package screen
 import (
 	"slices"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -54,24 +55,39 @@ func defaultIcon(kind rules.AccountKind) string {
 	return "landmark"
 }
 
-func (a *App) paymentAccount(id string) (rules.PaymentAccount, bool) {
-	i := slices.IndexFunc(a.accountsBase.PaymentAccounts, func(p rules.PaymentAccount) bool { return p.ID == id })
+func (a *App) accountSummary(id string) (view.AccountSummary, bool) {
+	all := allSummaries(a.accountsData)
+	i := slices.IndexFunc(all, func(s view.AccountSummary) bool { return s.Account.ID == id })
 	if i < 0 {
-		return rules.PaymentAccount{}, false
+		return view.AccountSummary{}, false
 	}
-	return a.accountsBase.PaymentAccounts[i], true
+	return all[i], true
+}
+
+func (a *App) paymentAccounts() []rules.PaymentAccount {
+	var out []rules.PaymentAccount
+	for _, s := range allSummaries(a.accountsData) {
+		out = append(out, s.Account)
+	}
+	return out
+}
+
+func (a *App) paymentAccount(id string) (rules.PaymentAccount, bool) {
+	s, ok := a.accountSummary(id)
+	return s.Account, ok
 }
 
 func (a *App) OpenAccountForm(id string) {
 	f := &AccountForm{Currency: rules.HomeCurrency, Kind: rules.AccountCash}
 	if id != "" {
-		p, ok := a.paymentAccount(id)
+		s, ok := a.accountSummary(id)
 		if !ok {
 			return
 		}
+		p := s.Account
 		f = &AccountForm{
 			Name: p.Name, Currency: p.Currency, Kind: p.Kind, Icon: p.Icon, Archived: p.Archived,
-			Opening: openingText(p, a.accountsBase.Openings), id: p.ID, sortOrder: p.SortOrder,
+			Opening: openingText(s), id: p.ID, sortOrder: p.SortOrder,
 		}
 	}
 	a.AccountForm = f
@@ -96,8 +112,8 @@ func (a *App) AccountSave() (Submission, bool) {
 
 func (a *App) lastSortOrder() int {
 	last := 0
-	for _, p := range a.accountsBase.PaymentAccounts {
-		last = max(last, p.SortOrder)
+	for _, s := range allSummaries(a.accountsData) {
+		last = max(last, s.Account.SortOrder)
 	}
 	return last
 }

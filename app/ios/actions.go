@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/app/ios/iosnative"
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -153,16 +154,23 @@ func defaultSettings() rules.Settings {
 	}
 }
 
-func (a *app) readCategories() {
-	a.state.CategoriesCached(rules.Settings{}, false)
+func (a *app) refresh() {
 	if a.win == nil {
 		return
 	}
-	a.state.CategoriesRead(defaultSettings(), nil)
+	a.state.SetSettings(defaultSettings(), rules.Uses{}, rules.MerchantTagUses{})
+	a.state.SetHomeMonth(view.HomeMonthData{Month: a.state.Month})
+	a.state.SetAccounts(view.AccountsData{})
 }
 
-func (a *app) rereadCategories() {
-	a.readCategories()
+func (a *app) reread() {
+	a.refresh()
+	a.bump()
+}
+
+func (a *app) showMonth(month string) {
+	a.state.ShowMonth(month)
+	a.refresh()
 	a.bump()
 }
 
@@ -221,28 +229,8 @@ func (a *app) openURL(raw string) {
 	}
 }
 
-func (a *app) readHome() {
-	a.state.HomeCached(screen.Month{}, false)
-	if a.win == nil {
-		return
-	}
-	a.state.HomeRead(a.state.Month, screen.Month{Settings: defaultSettings()}, nil)
-}
-
-func (a *app) readAccounts() {
-	a.state.AccountsCached(screen.AccountsData{}, false)
-	if a.win == nil {
-		return
-	}
-	a.state.AccountsRead(screen.AccountsData{}, nil)
-}
-
-func (a *app) readEntry() {
-	a.readEntrySettings()
-}
-
 func (a *app) readItems(subcategoryID string) {
-	a.state.EntryItemsCached(subcategoryID, rules.ItemUsage{}, false)
+	a.state.SetItemUsage(subcategoryID, rules.ItemUsage{})
 }
 
 func (a *app) readRate(currency, date string) {
@@ -281,14 +269,6 @@ func (a *app) addTag() {
 	a.bump()
 }
 
-func (a *app) readEntrySettings() {
-	a.state.EntrySettingsCached(rules.Settings{}, false)
-	if a.win == nil {
-		return
-	}
-	a.state.EntrySettingsRead(defaultSettings(), nil)
-}
-
 func (a *app) saveEntry() {
 	_, _ = a.state.EntrySave(time.Now(), a.savePreferences)
 	a.bump()
@@ -301,22 +281,13 @@ func (a *app) deleteEntry() {
 
 func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
 
-func (a *app) rereadHome() {
-	a.readHome()
-	a.bump()
-}
-
-func (a *app) rereadAccounts() {
-	a.readAccounts()
-	a.bump()
-}
-
 func (a *app) reopen() {
 	if a.win == nil {
 		return
 	}
 	a.win.Update(func() {
 		a.state.Reopen(a.today())
+		a.refresh()
 		a.bump()
 	})
 }

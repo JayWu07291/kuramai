@@ -1,8 +1,9 @@
 package screen
 
 import (
-	"fmt"
+	"errors"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -35,69 +36,43 @@ type HomeDay struct {
 	Date, Label string
 	Total       *Money
 	Rows        []HomeRow
-
-	sum int64
 }
 
 type Home struct {
+	Ready                    bool
+	Error                    string
 	Expense, Income, Balance Money
 	Days                     []HomeDay
 }
 
-func BuildHome(m Month) (Home, error) {
-	expense, income, err := totals(m)
-	if err != nil {
-		return Home{}, err
+var errMissingSubcategory = errors.New("有交易的子類別不在分類中，這個月的金額先不顯示")
+
+func BuildHome(data view.HomeMonthData, s rules.Settings) (Home, error) {
+	if data.MissingSub {
+		return Home{}, errMissingSubcategory
 	}
-	h := Home{Expense: tonedBySymbol(-expense), Income: tonedBySymbol(income), Balance: tonedBySymbol(income - expense)}
-	names := namesOf(m.Settings)
-	for _, t := range m.Transactions {
-		if t.Kind == rules.KindOpeningBalance {
-			continue
+	h := Home{Ready: true, Expense: tonedBySymbol(-data.Expense), Income: tonedBySymbol(data.Income), Balance: tonedBySymbol(data.Net)}
+	names := namesOf(s)
+	for _, d := range data.Days {
+		day := HomeDay{Date: d.Date, Label: dayLabel(d.Date)}
+		for _, tv := range d.Transactions {
+			t := tv.Row
+			if t.Kind == rules.KindOpeningBalance {
+				continue
+			}
+			rows, err := rowsOf(t, names)
+			if err != nil {
+				return Home{}, err
+			}
+			day.Rows = append(day.Rows, rows...)
+			if inSummary(t) && day.Total == nil {
+				total := tonedBySymbol(d.NetAmount)
+				day.Total = &total
+			}
 		}
-		rows, err := rowsOf(t, names)
-		if err != nil {
-			return Home{}, err
-		}
-		if n := len(h.Days); n == 0 || h.Days[n-1].Date != t.Date {
-			h.Days = append(h.Days, HomeDay{Date: t.Date, Label: dayLabel(t.Date)})
-		}
-		day := &h.Days[len(h.Days)-1]
-		day.Rows = append(day.Rows, rows...)
-		count(day, t)
+		h.Days = append(h.Days, day)
 	}
 	return h, nil
-}
-
-func count(day *HomeDay, t rules.TransactionRow) {
-	if day.Total == nil && !inSummary(t) {
-		return
-	}
-	var sum int64
-	if day.Total != nil {
-		sum = day.sum
-	}
-	day.sum = sum + contribution(t)
-	total := tonedBySymbol(day.sum)
-	day.Total = &total
-}
-
-func totals(m Month) (expense, income int64, err error) {
-	kinds := map[string]rules.Kind{}
-	for _, s := range m.Settings.Subcategories {
-		kinds[s.ID] = s.Kind
-	}
-	for _, c := range m.Summary {
-		switch kinds[c.SubcategoryID] {
-		case rules.KindExpense:
-			expense += c.Amount
-		case rules.KindIncome:
-			income += c.Amount
-		default:
-			return 0, 0, fmt.Errorf("月彙總的子類別 %s 不在分類中", c.SubcategoryID)
-		}
-	}
-	return expense, income, nil
 }
 
 type names struct {

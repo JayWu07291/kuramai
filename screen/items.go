@@ -15,7 +15,7 @@ func (e *Entry) ItemsWanted() (subcategoryID string, ok bool) {
 	if e.SubcategoryID == "" || e.Kind == rules.KindTransfer {
 		return "", false
 	}
-	return e.SubcategoryID, e.itemsFor != e.SubcategoryID || e.Items.NeedsRead()
+	return e.SubcategoryID, e.itemsFor != e.SubcategoryID
 }
 
 func (e *Entry) subcategory() (rules.Subcategory, bool) {
@@ -28,10 +28,10 @@ func (e *Entry) subcategory() (rules.Subcategory, bool) {
 
 func (e *Entry) itemChoices() (rules.ItemChoices, bool) {
 	sub, ok := e.subcategory()
-	if !ok || e.itemsFor != sub.ID || !e.Items.Loaded {
+	if !ok || e.itemsFor != sub.ID || !e.ItemsReady {
 		return rules.ItemChoices{}, false
 	}
-	return rules.ItemChoicesOf(e.Items.Content, sub, e.settings.PaymentAccounts), true
+	return rules.ItemChoicesOf(e.Items, sub, e.settings.PaymentAccounts), true
 }
 
 func (e *Entry) FrequentItems() []ItemRow {
@@ -91,7 +91,7 @@ func (e *Entry) dropLastAmountOfAnotherCurrency() {
 
 func (e *Entry) forgetItems() {
 	e.dropLastAmount()
-	e.Items, e.itemsFor = Page[rules.ItemUsage]{}, ""
+	e.Items, e.ItemsReady, e.itemsFor = rules.ItemUsage{}, false, ""
 }
 
 func (e *Entry) useGlobalLast() {
@@ -109,36 +109,11 @@ func (e *Entry) useGlobalLast() {
 	}
 }
 
-func (a *App) entryItems(subcategoryID string) bool {
+func (a *App) SetItemUsage(subcategoryID string, u rules.ItemUsage) {
 	e := a.Entry
 	if e == nil || e.SubcategoryID != subcategoryID {
-		return false
-	}
-	if e.itemsFor != subcategoryID {
-		e.Items, e.itemsFor = Page[rules.ItemUsage]{}, subcategoryID
-	}
-	return true
-}
-
-func (a *App) EntryItemsCached(subcategoryID string, u rules.ItemUsage, ok bool) {
-	if !a.entryItems(subcategoryID) {
 		return
 	}
-	a.Entry.Items.show(u, ok)
-	a.Entry.useGlobalLast()
-}
-
-func (a *App) EntryItemsLoading() {
-	if a.Entry != nil {
-		a.Entry.Items.load()
-	}
-}
-
-func (a *App) EntryItemsRead(subcategoryID string, u rules.ItemUsage, err error) {
-	if !a.entryItems(subcategoryID) {
-		return
-	}
-	a.Entry.Items.asked = true
-	a.Entry.Items.finish(u, err)
-	a.Entry.useGlobalLast()
+	e.Items, e.ItemsReady, e.itemsFor = u, true, subcategoryID
+	e.useGlobalLast()
 }

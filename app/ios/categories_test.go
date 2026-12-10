@@ -26,7 +26,7 @@ func categoriesShown(t *testing.T, s rules.Settings) (*app, *appTester) {
 	if !a.state.CategoriesOpen {
 		t.Fatal("「管理」沒有打開分類頁")
 	}
-	a.state.CategoriesRead(s, nil)
+	useSettings(a, s)
 	tt.Frame()
 	return a, tt
 }

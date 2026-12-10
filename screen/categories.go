@@ -8,6 +8,7 @@ import (
 )
 
 type Categories struct {
+	Ready           bool
 	Expense, Income CategoryList
 	Tags, Merchants []Choice
 }
@@ -62,6 +63,7 @@ func compareBool(a, b bool) int {
 func BuildCategories(s rules.Settings, u rules.MerchantTagUses) Categories {
 	s = ordered(s)
 	return Categories{
+		Ready:   true,
 		Expense: categoryList(s, rules.KindExpense), Income: categoryList(s, rules.KindIncome),
 		Tags: tagChoices(s.Tags, u.Tags), Merchants: merchantChoices(s.Merchants, u.Merchants),
 	}
@@ -105,35 +107,11 @@ func (a *App) OpenCategories() {
 	if a.Entry != nil && a.Entry.Kind == rules.KindIncome {
 		a.CategoriesKind = rules.KindIncome
 	}
-	a.Categories.reopen()
 }
 
 func (a *App) CloseCategories() {
 	a.CategoriesOpen = false
 	a.CloseCategoryForms()
-}
-
-func (a *App) CategoriesCached(s rules.Settings, ok bool) {
-	if ok {
-		a.settingsRead(s)
-	}
-	a.Categories.show(BuildCategories(a.settingsBase, a.merchantTagUses), ok)
-}
-
-func (a *App) CategoriesLoading() { a.Categories.load() }
-
-func (a *App) CategoriesRead(s rules.Settings, err error) {
-	if err == nil {
-		a.settingsRead(s)
-	}
-	a.Categories.finish(BuildCategories(a.settingsBase, a.merchantTagUses), err)
-}
-
-func (a *App) settingsRead(s rules.Settings) {
-	a.settingsBase = s
-	if a.Categories.Loaded {
-		a.Categories.Content = BuildCategories(s, a.merchantTagUses)
-	}
 }
 
 var categorySwatches = []int{1, 4, 2, 6, 3, 10, 7, 9, 5, 8}

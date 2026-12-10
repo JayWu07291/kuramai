@@ -261,7 +261,7 @@ func TestOKOnAFormSavesTheZeroItShows(t *testing.T) {
 func TestAShortcutAmountKeepsAtMostThreeDecimals(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenShortcut("kuramai://new?amount=1.23456", today)
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	if got := a.Entry.Amount.Display(); got != "1.235" {
 		t.Errorf("顯示 %q，要 1.235", got)
 	}
@@ -285,9 +285,9 @@ func TestBackspaceDropsTrailingZerosAndTheDotAfterTheDecimalPoint(t *testing.T) 
 func TestAShortcutAmountThatRoundsToZeroLeavesTheLastAmountToFill(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenShortcut("kuramai://new?amount=0.0004", today)
-	a.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	a.Entry.ChooseSubcategory("lunch")
-	a.EntryItemsRead("lunch", sampleLunchUsage(), nil)
+	a.SetItemUsage("lunch", sampleLunchUsage())
 	a.Entry.ChooseItem("牛肉麵")
 	if got := a.Entry.Amount.Display(); got != "160" {
 		t.Errorf("顯示 %q，要上次金額 160", got)

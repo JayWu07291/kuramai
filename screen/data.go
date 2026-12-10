@@ -4,37 +4,13 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
-
-type SummaryCell struct {
-	SubcategoryID string
-	Amount        int64
-}
-
-type Month struct {
-	Transactions []rules.TransactionRow
-	Summary      []SummaryCell
-	Settings     rules.Settings
-}
-
-type AccountBalance struct {
-	PaymentAccountID string
-	Amount           int64
-}
-
-type Opening struct {
-	Date   string
-	Amount int64
-}
-
-type AccountsData struct {
-	PaymentAccounts []rules.PaymentAccount
-	Balances        []AccountBalance
-	Openings        map[string]Opening
-}
 
 type CashCountTrial struct {
 	TxID  string
@@ -62,15 +38,32 @@ func NewID() string {
 
 func validateChange(s rules.Settings, c rules.Change, seen ...rules.TransactionRow) error {
 	l := rules.NewLedger(0, s).WithTransactions(seen...)
-	in := rules.AssembleInput{Changes: []rules.Change{c}, Now: time.Unix(0, 0)}
-	_, err := l.Assemble(in)
+	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{c}, Now: time.Unix(0, 0)})
 	var missing *rules.MissingError
 	if !errors.As(err, &missing) {
 		return err
 	}
+	var required []string
 	for _, item := range missing.Items {
-		in.Rates.Unavailable = append(in.Rates.Unavailable, rules.RateDay{Currency: item.ID, Date: item.Date})
+		if item.Required {
+			required = append(required, item.ID+" "+item.Date)
+		}
 	}
-	_, err = l.Assemble(in)
-	return err
+	if len(required) > 0 {
+		return &rules.InputError{Code: rules.CodeMarketRateUnavailable, Message: "取不到這些市場匯率，這次修改需要它們，請稍後再試：" + strings.Join(required, "、")}
+	}
+	return nil
+}
+
+func errorText(err error) string {
+	var input *rules.InputError
+	if errors.As(err, &input) {
+		return input.Message
+	}
+	var sent *url.Error
+	var network net.Error
+	if errors.As(err, &sent) && errors.As(err, &network) {
+		return "連不上伺服器"
+	}
+	return err.Error()
 }

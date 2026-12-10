@@ -30,7 +30,8 @@ type Entry struct {
 
 	AskingDelete bool
 
-	Items Page[rules.ItemUsage]
+	Items      rules.ItemUsage
+	ItemsReady bool
 
 	original      *original
 	settings      rules.Settings
@@ -47,7 +48,6 @@ type Entry struct {
 	subcategoryUses   rules.Uses
 	usesShown         bool
 	merchantTagUses   rules.MerchantTagUses
-	merchantTagShown  bool
 	subcategoryChosen bool
 
 	shortcut *shortcut
@@ -358,34 +358,22 @@ func (a *App) openEntry(e *Entry) {
 		e.today = a.today
 	}
 	a.Entry = e
-	a.EntrySettings = Page[rules.Settings]{}
 	a.entryFx()
+	a.entryUse()
 }
 
 func (a *App) CloseEntry() { a.Entry = nil }
 
-func (a *App) EntrySettingsCached(s rules.Settings, ok bool) {
-	a.EntrySettings.show(s, ok)
-	if ok {
-		a.settingsRead(s)
-	}
-	a.entryUse()
-}
-
-func (a *App) EntrySettingsLoading() { a.EntrySettings.load() }
-
-func (a *App) EntrySettingsRead(s rules.Settings, err error) {
-	a.EntrySettings.finish(s, err)
-	if err == nil {
-		a.settingsRead(s)
-	}
-	a.entryUse()
-}
-
 func (a *App) entryUse() {
-	if a.Entry != nil && a.EntrySettings.Loaded {
-		a.Entry.use(a.EntrySettings.Content)
+	e := a.Entry
+	if e == nil || !a.settingsReady {
+		return
 	}
+	if !e.usesShown {
+		e.usesShown = true
+		e.subcategoryUses, e.merchantTagUses = a.subcategoryUses, a.merchantTagUses
+	}
+	e.use(a.settingsBase)
 }
 
 func (a *App) remember(e *Entry, save func(Preferences) error) {

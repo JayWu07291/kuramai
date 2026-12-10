@@ -18,7 +18,7 @@ func fxEntry(t *testing.T) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{})
 	a.OpenEntry(today)
-	a.EntrySettingsRead(fxSettings(), nil)
+	useSettings(a, fxSettings())
 	a.Entry.ChooseSubcategory("lunch")
 	return a
 }

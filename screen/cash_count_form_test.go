@@ -70,7 +70,7 @@ func TestAForeignDifferenceWithoutATWDAmountShowsADash(t *testing.T) {
 func countHome(t *testing.T) *screen.App {
 	t.Helper()
 	tx := stored(t, exampleCountID, rules.CashCount{Date: "2026-11-11", PaymentAccountID: "cash", ActualAmount: 900_000})
-	a := homeApp(t, screen.Month{Transactions: []rules.TransactionRow{tx}})
+	a := homeApp(t, monthOf(tx))
 	a.OpenTransaction(exampleCountID)
 	if a.CashCount == nil {
 		t.Fatal("點盤點沒有打開盤點表單")

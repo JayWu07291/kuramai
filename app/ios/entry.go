@@ -16,10 +16,6 @@ var kindNames = map[rules.Kind]string{rules.KindExpense: "支出", rules.KindInc
 
 func (a *app) entryView() {
 	ui.Watch(a.rev.Get, func(_, _ int) {
-		if a.state.EntrySettings.NeedsRead() {
-			a.readEntry()
-			a.bump()
-		}
 		e := a.state.Entry
 		if e == nil {
 			return
@@ -74,8 +70,6 @@ func (a *app) entryHeader() {
 				return
 			}
 			switch {
-			case a.state.EntrySettings.Loading && !a.state.EntrySettings.Loaded:
-				ui.Row().Style(s.Width(44), s.Height(44), s.Justify(s.Center), s.Align(s.Center)).Children(func() { ui.Spinner().Label("讀取中") })
 			case e.Editing():
 				iconButton("刪除這筆交易", deleteIcon).OnClick(func() {
 					e.AskingDelete = true
@@ -161,7 +155,6 @@ func (a *app) entryMessages() {
 	ui.Dynamic(func() {
 		a.rev.Get()
 		t := ui.Current().Theme()
-		readError(a.state.EntrySettings.Error, a.state.EntrySettings.Loaded)
 		if a.state.Entry != nil && a.state.Entry.Error != "" {
 			ui.Text("沒有存成："+a.state.Entry.Error).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
 		}
@@ -230,7 +223,7 @@ func (a *app) entryPanel() {
 				calculator(activeBox(e), func(k screen.CalcKey) {
 					e.Press(k)
 					a.bump()
-				}, a.state.EntrySettings.Loaded, a.saveEntry)
+				}, a.state.SettingsReady(), a.saveEntry)
 			}
 		})
 	})
@@ -283,7 +276,6 @@ func (a *app) itemChips(e *screen.Entry) {
 			a.bump()
 		},
 		more: func() {
-			e.Items.Error = ""
 			a.openSheet(e, sheetItems)
 		},
 	}.draw()

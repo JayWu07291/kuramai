@@ -45,10 +45,10 @@ func transfer(change func(*rules.Transfer)) rules.Transfer {
 func editing(t *testing.T, tx rules.TransactionRow, title string) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
-	a.state.HomeRead("2026-11", screen.Month{Transactions: []rules.TransactionRow{tx}, Settings: entrySettings()}, nil)
+	useSettings(a, entrySettings())
+	a.state.SetHomeMonth(monthOf(tx))
 	tt := tester(a)
 	click(t, tt, title)
-	a.state.EntrySettingsRead(entrySettings(), nil)
 	tt.Frame()
 	if a.state.Entry == nil {
 		t.Fatal("點了交易，沒有打開修改表單")

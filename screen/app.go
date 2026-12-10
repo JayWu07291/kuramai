@@ -1,11 +1,16 @@
 package screen
 
-import "github.com/JayWu07291/kuramai/rules"
+import (
+	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rules"
+)
 
 type Tab int
 
 const (
 	TabHome Tab = iota
+	TabStats
+	TabEntry
 	TabAccounts
 	TabSettings
 )
@@ -14,11 +19,10 @@ type App struct {
 	Tab Tab
 
 	Month    string
-	Home     Page[Home]
-	Accounts Page[Accounts]
+	Home     Home
+	Accounts Accounts
 
-	Entry         *Entry
-	EntrySettings Page[rules.Settings]
+	Entry *Entry
 
 	AccountForm   *AccountForm
 	OpeningForm   *OpeningForm
@@ -27,45 +31,50 @@ type App struct {
 
 	CategoriesOpen  bool
 	CategoriesKind  rules.Kind
-	Categories      Page[Categories]
+	Categories      Categories
 	CategoryForm    *CategoryForm
 	SubcategoryForm *SubcategoryForm
 	TagForm         *NameForm
 	MerchantForm    *NameForm
-	settingsBase    rules.Settings
-	merchantTagUses rules.MerchantTagUses
+
+	Calendar      view.CalendarMonthData
+	Search        SearchResults
+	Streak        view.StreakInfo
+	AccountDetail *view.AccountDetailData
+	Stats         StatsResults
+	StatsDrill    StatsDrillResults
+	Budget        *view.BudgetStatus
+	Recurring     []rules.RecurringRule
+	Sync          SyncStatus
+	Snapshots     SnapshotList
 
 	Preferences      Preferences
 	PreferencesError string
+	Themes           ThemeStore
 
-	homeBase     Month
-	accountsBase AccountsData
+	settingsBase    rules.Settings
+	settingsReady   bool
+	subcategoryUses rules.Uses
+	merchantTagUses rules.MerchantTagUses
+	homeData        view.HomeMonthData
+	homeReceived    bool
+	accountsData    view.AccountsData
 
 	thisMonth string
 	today     string
 	online    bool
-
-	persist func(Preferences) error
 }
 
-func New(online bool, today string, p Preferences) App {
+func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 	month := MonthOf(today)
-	return App{Month: month, thisMonth: month, today: today, Preferences: p, online: online}
-}
-
-func (a *App) KeepPreferences(save func(Preferences) error) {
-	a.persist = save
+	return App{Month: month, thisMonth: month, today: today, Preferences: prefs, Themes: themes, online: online}
 }
 
 func (a *App) Open(tab Tab) {
 	a.Tab = tab
-	switch tab {
-	case TabHome:
-		a.Home.reopen()
-	case TabAccounts:
-		a.Accounts.reopen()
-	}
 }
+
+func (a *App) Today() string { return a.today }
 
 func (a *App) Reopen(today string) {
 	month := MonthOf(today)
@@ -74,9 +83,6 @@ func (a *App) Reopen(today string) {
 	}
 	a.thisMonth = month
 	a.today = today
-	a.EntrySettings.reopen()
-	a.Categories.reopen()
-	a.Open(a.Tab)
 }
 
 func (a *App) CameOnline(online bool) bool {
@@ -87,49 +93,41 @@ func (a *App) CameOnline(online bool) bool {
 }
 
 func (a *App) ShowMonth(month string) {
-	a.Month, a.Home, a.homeBase = month, Page[Home]{}, Month{}
+	a.Month, a.Home, a.homeData, a.homeReceived = month, Home{}, view.HomeMonthData{}, false
 }
 
-func (a *App) HomeCached(m Month, ok bool) {
-	if ok {
-		a.homeBase = m
-	}
-	h, err := BuildHome(a.homeBase)
-	a.Home.show(h, ok && err == nil)
+func (a *App) SettingsReady() bool { return a.settingsReady }
+
+func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
+	a.settingsBase, a.settingsReady = s, true
+	a.subcategoryUses, a.merchantTagUses = subUses, mtUses
+	a.Categories = BuildCategories(s, mtUses)
+	a.entryUse()
+	a.buildHome()
 }
 
-func (a *App) HomeLoading() {
-	a.Home.load()
-}
-
-func (a *App) HomeRead(month string, m Month, err error) {
-	if month != a.Month {
+func (a *App) SetHomeMonth(data view.HomeMonthData) {
+	if data.Month != a.Month {
 		return
 	}
-	var h Home
-	if err == nil {
-		a.homeBase = m
-		h, err = BuildHome(m)
-	}
-	a.Home.finish(h, err)
+	a.homeData, a.homeReceived = data, true
+	a.buildHome()
 }
 
-func (a *App) AccountsCached(acc AccountsData, ok bool) {
-	if ok {
-		a.accountsBase = acc
+func (a *App) buildHome() {
+	if !a.homeReceived {
+		return
 	}
-	a.Accounts.show(BuildAccounts(a.accountsBase), ok)
+	h, err := BuildHome(a.homeData, a.settingsBase)
+	if err != nil {
+		h = Home{Error: errorText(err)}
+	}
+	a.Home = h
 }
 
-func (a *App) AccountsLoading() {
-	a.Accounts.load()
-}
-
-func (a *App) AccountsRead(acc AccountsData, err error) {
-	if err == nil {
-		a.accountsBase = acc
-	}
-	a.Accounts.finish(BuildAccounts(a.accountsBase), err)
+func (a *App) SetAccounts(data view.AccountsData) {
+	a.accountsData = data
+	a.Accounts = BuildAccounts(data)
 }
 
 func (a *App) ToggleBalance(save func(Preferences) error) {

@@ -56,14 +56,14 @@ func main() {
 		if a.about.testChannel() {
 			a.native, a.nativeErr = iosnative.New()
 		}
-		a.state = screen.New(mygo.Network.Status().Online, a.today(), screen.LoadPreferences(a.dataDir))
-		a.state.KeepPreferences(a.savePreferences)
+		a.state = screen.New(mygo.Network.Status().Online, a.today(), screen.LoadPreferences(a.dataDir), screen.LoadThemes(a.dataDir))
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
 		a.win.Update(func() {
 			for _, raw := range a.early {
 				a.openURL(raw)
 			}
 			a.early = nil
+			a.refresh()
 			a.bump()
 		})
 		mygo.App.OnActivate(func(bool) {

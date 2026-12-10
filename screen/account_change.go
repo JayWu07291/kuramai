@@ -70,9 +70,6 @@ func (a *App) ChangeSent(id string, err error) {
 		a.CashCount = nil
 	}
 	a.closeCategoryForm(sent.change)
-	a.Accounts.reopen()
-	a.Home.reopen()
-	a.EntrySettings.reopen()
 }
 
 func (a *App) CloseAccountForms() {

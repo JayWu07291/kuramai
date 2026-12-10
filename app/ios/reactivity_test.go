@@ -12,7 +12,7 @@ func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
 	click(t, tt, "設定")
 	click(t, tt, "首頁")
 	click(t, tt, "記一筆")
-	a.state.EntrySettingsRead(entrySettings(), nil)
+	useSettings(a, entrySettings())
 	tt.Frame()
 	click(t, tt, "標籤")
 	click(t, tt, "關閉")

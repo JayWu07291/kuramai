@@ -28,8 +28,7 @@ func lunchEntry(t *testing.T, p screen.Preferences) *screen.App {
 	if !ok {
 		t.Fatal("選了子類別後，沒有要讀品項使用紀錄")
 	}
-	a.EntryItemsLoading()
-	a.EntryItemsRead(sub, sampleLunchUsage(), nil)
+	a.SetItemUsage(sub, sampleLunchUsage())
 	return a
 }
 
@@ -131,7 +130,7 @@ func TestTheGlobalLastUseKeepsTheAccountTheUserChose(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
 	a.Entry.ChooseAccount("cash")
 	a.Entry.ChooseSubcategory("lunch")
-	a.EntryItemsRead("lunch", sampleLunchUsage(), nil)
+	a.SetItemUsage("lunch", sampleLunchUsage())
 	if a.Entry.AccountID != "cash" {
 		t.Errorf("帳戶 = %s，要使用者選的 cash", a.Entry.AccountID)
 	}

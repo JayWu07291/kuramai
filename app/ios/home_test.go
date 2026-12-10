@@ -90,13 +90,6 @@ func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	wantTexts(t, tt, "$47,820")
 }
 
-func TestAFailedReadKeepsTheCachedMonth(t *testing.T) {
-	a, tt := homeShows(t, oneRow(screen.HomeRow{Title: "午餐", Amount: shown("$-180")}))
-	a.state.Home.Error = "連不上伺服器"
-	tt.Frame()
-	wantTexts(t, tt, "午餐", "讀取失敗：連不上伺服器。現在顯示上次讀取的內容。")
-}
-
 func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {
 	a := newApp(t, filepath.Join(t.TempDir(), "沒有這個資料夾"))
 	tt := tester(a)

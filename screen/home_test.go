@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
@@ -25,9 +26,26 @@ func homeSettings() rules.Settings {
 	}
 }
 
-func transactions(t *testing.T, rows ...rules.TransactionRow) []rules.TransactionRow {
-	t.Helper()
-	return rows
+func monthOf(rows ...rules.TransactionRow) view.HomeMonthData {
+	m := view.HomeMonthData{Month: "2026-11"}
+	for _, r := range rows {
+		if r.Kind == rules.KindOpeningBalance {
+			continue
+		}
+		if n := len(m.Days); n == 0 || m.Days[n-1].Date != r.Date {
+			m.Days = append(m.Days, view.DayGroup{Date: r.Date})
+		}
+		d := &m.Days[len(m.Days)-1]
+		d.Transactions = append(d.Transactions, view.TransactionView{Row: r})
+		if r.SubcategoryID != nil {
+			d.NetAmount += rules.Signed(r.Kind, r.SubcatAmount)
+		}
+	}
+	return m
+}
+
+func monthTotals(expense, income int64) view.HomeMonthData {
+	return view.HomeMonthData{Month: "2026-11", Expense: expense, Income: income, Net: income - expense}
 }
 
 var (
@@ -52,17 +70,18 @@ var (
 		PaymentMethod: ptr(rules.MethodCard), OrigCurrency: "JPY", OrigAmount: 1_800_000, IsEstimate: true, PendingFill: true}
 )
 
-func cell(subcategory string, amount int64) screen.SummaryCell {
-	return screen.SummaryCell{SubcategoryID: subcategory, Amount: amount}
+func homeApp(t *testing.T, m view.HomeMonthData) *screen.App {
+	t.Helper()
+	return homeAppWith(t, homeSettings(), m)
 }
 
-func homeApp(t *testing.T, m screen.Month) *screen.App {
+func homeAppWith(t *testing.T, s rules.Settings, m view.HomeMonthData) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{})
-	m.Settings = homeSettings()
-	a.HomeRead("2026-11", m, nil)
-	if !a.Home.Loaded {
-		t.Fatalf("首頁沒有讀到：%s", a.Home.Error)
+	useSettings(a, s)
+	a.SetHomeMonth(m)
+	if !a.Home.Ready {
+		t.Fatalf("首頁沒有顯示：%s", a.Home.Error)
 	}
 	return a
 }
@@ -75,19 +94,19 @@ func wantMoney(t *testing.T, what string, got screen.Money, want string) {
 }
 
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
-	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", 48_000_000)}})
+	a := homeApp(t, monthTotals(180_000, 48_000_000))
 	if got := screen.MonthLabel(a.Month); got != "2026 年 11 月" {
 		t.Errorf("月份 %q", got)
 	}
-	h := a.Home.Content
+	h := a.Home
 	wantMoney(t, "月支出", h.Expense, "$-180")
 	wantMoney(t, "月收入", h.Income, "$48,000")
 	wantMoney(t, "結餘", h.Balance, "$47,820")
 }
 
 func TestHomeGroupsTransactionsByTransactionDate(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, lunchTx, estimateTx, salaryTx)})
-	days := a.Home.Content.Days
+	a := homeApp(t, monthOf(lunchTx, estimateTx, salaryTx))
+	days := a.Home.Days
 	if len(days) != 2 || days[0].Label != "11/11 星期三" || days[1].Label != "11/5 星期四" {
 		t.Fatalf("日期 %+v", days)
 	}
@@ -97,13 +116,13 @@ func TestHomeGroupsTransactionsByTransactionDate(t *testing.T) {
 }
 
 func TestARowShowsMerchantAndItemOrOnlyItem(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, lunchTx, salaryTx)})
+	a := homeApp(t, monthOf(lunchTx, salaryTx))
 	row(t, a, "鼎泰豐・小籠包")
 	row(t, a, "十一月薪資")
 }
 
 func TestACashCountWithNoDifferenceShowsDifferenceZero(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, zeroCountTx)})
+	a := homeApp(t, monthOf(zeroCountTx))
 	wantMoney(t, "盤點", row(t, a, "盤點").Amount, "差額 0")
 	if r := row(t, a, "盤點"); r.Icon != "" || r.Transfer {
 		t.Errorf("差額 0 的現金盤點有圖示 %+v", r)
@@ -111,27 +130,27 @@ func TestACashCountWithNoDifferenceShowsDifferenceZero(t *testing.T) {
 }
 
 func TestATransferShowsBothAccounts(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, exchangeTx)})
+	a := homeApp(t, monthOf(exchangeTx))
 	if r := row(t, a, "換日圓"); r.Detail != "玉山 → 現金（JPY）" || !r.Transfer {
 		t.Errorf("兌換 %+v", r)
 	}
 }
 
 func TestAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, exchangeBackTx)})
+	a := homeApp(t, monthOf(exchangeBackTx))
 	wantRow(t, a, "換回台幣", "¥10,000", "≈ NT$2,800")
 	wantRow(t, a, "匯兌損益", "$-100", "")
 }
 
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
-	a := homeApp(t, screen.Month{})
-	if len(a.Home.Content.Days) != 0 {
-		t.Errorf("沒有交易的月份有 %+v", a.Home.Content.Days)
+	a := homeApp(t, monthOf())
+	if len(a.Home.Days) != 0 {
+		t.Errorf("沒有交易的月份有 %+v", a.Home.Days)
 	}
 }
 
 func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, openingTx, shortfallCountTx)})
+	a := homeApp(t, monthOf(openingTx, shortfallCountTx))
 	if hasRow(a, "期初餘額") {
 		t.Errorf("列表有期初餘額：%+v", allRows(a))
 	}
@@ -140,13 +159,13 @@ func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
 
 func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 	dir := t.TempDir()
-	a := homeApp(t, screen.Month{Summary: []screen.SummaryCell{cell("lunch", 180_000), cell("salary", 48_000_000)}})
+	a := homeApp(t, monthTotals(180_000, 48_000_000))
 	a.ToggleBalance(saveTo(dir))
 	if !a.Preferences.HideBalance {
 		t.Error("隱藏後還顯示結餘")
 	}
 
-	reopened := screen.New(true, today, screen.LoadPreferences(dir))
+	reopened := screen.New(true, today, screen.LoadPreferences(dir), screen.DefaultThemeStore())
 	if !reopened.Preferences.HideBalance {
 		t.Error("重開後顯示結餘")
 	}
@@ -159,7 +178,8 @@ func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
 func TestAMonthReadThatEndsAfterSwitchingIsNotShown(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.ShowMonth(screen.ShiftMonth(a.Month, -1))
-	a.HomeRead("2026-11", screen.Month{Settings: homeSettings(), Transactions: transactions(t, lunchTx)}, nil)
+	useSettings(a, homeSettings())
+	a.SetHomeMonth(monthOf(lunchTx))
 	if hasRow(a, "鼎泰豐・小籠包") {
 		t.Error("10 月的畫面顯示 11 月的交易")
 	}
@@ -192,9 +212,10 @@ func TestReopeningKeepsAnEarlierMonthTheUserChose(t *testing.T) {
 
 func TestAMonthWithAnUnknownSubcategoryIsNotShownAsWrongTotals(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.HomeCached(screen.Month{Settings: homeSettings(), Summary: []screen.SummaryCell{cell("new", 180_000)}}, true)
-	if a.Home.Loaded {
-		t.Error("分類缺少子類別時，顯示了少算的金額")
+	useSettings(a, homeSettings())
+	a.SetHomeMonth(view.HomeMonthData{Month: "2026-11", Expense: 180_000, MissingSub: true})
+	if a.Home.Ready || a.Home.Error == "" {
+		t.Errorf("分類缺少子類別時，首頁是 %+v，要不顯示金額並說明原因", a.Home)
 	}
 }
 
@@ -202,8 +223,8 @@ var refundTx = rules.TransactionRow{ID: "refund", Kind: rules.KindExpense, Date:
 	PaymentMethod: ptr(rules.MethodCash), OrigCurrency: "TWD", OrigAmount: -50_000, AccountDelta: 50_000, SubcatAmount: -50_000}
 
 func TestTheDayTotalIncludesARefund(t *testing.T) {
-	a := homeApp(t, screen.Month{Transactions: transactions(t, lunchTx, refundTx)})
-	if day := a.Home.Content.Days[0]; day.Total == nil || day.Total.Text != "$-130" {
+	a := homeApp(t, monthOf(lunchTx, refundTx))
+	if day := a.Home.Days[0]; day.Total == nil || day.Total.Text != "$-130" {
 		t.Errorf("11/11 的合計 %v，要 $-130", day.Total)
 	}
 }
@@ -244,7 +265,7 @@ func TestEachHomeRowShowsTheInputAmountTimesItsMultiplier(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			wantRow(t, homeApp(t, screen.Month{Transactions: transactions(t, c.tx)}), c.title, c.amount, c.home)
+			wantRow(t, homeApp(t, monthOf(c.tx)), c.title, c.amount, c.home)
 		})
 	}
 }
@@ -261,8 +282,8 @@ func TestTheDayTotalIsColouredBySign(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			a := homeApp(t, screen.Month{Transactions: transactions(t, c.txs...)})
-			if d := a.Home.Content.Days[0]; d.Total == nil || d.Total.Text != c.text || d.Total.Tone != c.tone {
+			a := homeApp(t, monthOf(c.txs...))
+			if d := a.Home.Days[0]; d.Total == nil || d.Total.Text != c.text || d.Total.Tone != c.tone {
 				t.Errorf("單日總數 %+v，要 %q、%v", d.Total, c.text, c.tone)
 			}
 		})
@@ -270,11 +291,10 @@ func TestTheDayTotalIsColouredBySign(t *testing.T) {
 }
 
 func TestARowShowsItsSubcategoryIconAndColour(t *testing.T) {
-	m := screen.Month{Settings: homeSettings(), Transactions: transactions(t, lunchTx, exchangeBackTx)}
-	m.Settings.Subcategories[0].Icon, m.Settings.Subcategories[0].Swatch = "soup", 3
-	m.Settings.Subcategories[3].Icon, m.Settings.Subcategories[3].Swatch = "repeat", 10
-	a := newApp(screen.Preferences{})
-	a.HomeRead("2026-11", m, nil)
+	s := homeSettings()
+	s.Subcategories[0].Icon, s.Subcategories[0].Swatch = "soup", 3
+	s.Subcategories[3].Icon, s.Subcategories[3].Swatch = "repeat", 10
+	a := homeAppWith(t, s, monthOf(lunchTx, exchangeBackTx))
 	if r := row(t, a, "鼎泰豐・小籠包"); r.Icon != "soup" || r.Swatch != 3 || r.Transfer {
 		t.Errorf("午餐 %+v", r)
 	}
@@ -290,10 +310,9 @@ var movedJPYTx = rules.TransactionRow{ID: "moved", Kind: rules.KindTransfer, Dat
 	OrigCurrency: "JPY", OrigAmount: 20_000_000, AccountDelta: -20_000_000, ToAccountDelta: ptr(int64(20_000_000))}
 
 func TestATransferBetweenForeignAccountsShowsTheAmountMoved(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	m := screen.Month{Settings: homeSettings(), Transactions: transactions(t, movedJPYTx)}
-	m.Settings.PaymentAccounts = append(m.Settings.PaymentAccounts, rules.PaymentAccount{ID: "bank-jpy", Name: "銀行（JPY）", Kind: rules.AccountBank, Currency: "JPY"})
-	a.HomeRead("2026-11", m, nil)
+	s := homeSettings()
+	s.PaymentAccounts = append(s.PaymentAccounts, rules.PaymentAccount{ID: "bank-jpy", Name: "銀行（JPY）", Kind: rules.AccountBank, Currency: "JPY"})
+	a := homeAppWith(t, s, monthOf(movedJPYTx))
 	wantRow(t, a, "存日圓", "¥20,000", "")
 }
 

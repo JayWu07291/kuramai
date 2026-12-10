@@ -1,7 +1,6 @@
 package screen_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -22,10 +21,9 @@ func addMerchant(t *testing.T, a *screen.App, name string) {
 
 func entryWithMerchantTagUses(t *testing.T, u rules.MerchantTagUses) *screen.App {
 	t.Helper()
-	a := categoriesApp(t)
+	a := newApp(screen.Preferences{})
+	a.SetSettings(entrySettings(), rules.Uses{}, u)
 	a.OpenEntry(today)
-	a.MerchantTagUsesCached(u, true)
-	a.EntrySettingsRead(entrySettings(), nil)
 	addMerchant(t, a, "全聯")
 	addMerchant(t, a, "全家")
 	return a
@@ -61,8 +59,7 @@ func TestEntryFrequentMerchantsAndTagsAreTheUsedOnes(t *testing.T) {
 
 func TestAReadAfterOpeningDoesNotReorderTheEntryMerchantsAndTags(t *testing.T) {
 	a := entryWithMerchantTagUses(t, merchantTagUses(usesOf("dintaifung", 2), usesOf("trip", 3)))
-	a.MerchantTagUsesCached(merchantTagUses(usesOf(), usesOf("non-essential", 9)), true)
-	a.MerchantTagUsesRead(merchantTagUses(usesOf(), usesOf("non-essential", 9)), nil)
+	a.SetSettings(entrySettings(), rules.Uses{}, merchantTagUses(usesOf(), usesOf("non-essential", 9)))
 	assertNamesEqual(t, "標籤", a.Entry.Tags(), "旅行", "非必要")
 }
 
@@ -70,7 +67,7 @@ func TestANewMerchantTypedOnTheEntryIsChosenAndSaved(t *testing.T) {
 	a := entryWithCategories(t)
 	acceptChange(t, a)(a.EntryNewMerchant("全聯"))
 	got := saved(t, a).(rules.Expense).MerchantID
-	if got == "" || got != idOf(a.Categories.Content.Merchants, "全聯") {
+	if got == "" || got != idOf(a.Categories.Merchants, "全聯") {
 		t.Errorf("存的店家 %q，要新增的全聯", got)
 	}
 }
@@ -90,7 +87,7 @@ func TestANewTagTypedOnTheEntryIsOnItAndSaved(t *testing.T) {
 	a := entryWithCategories(t)
 	acceptChange(t, a)(a.EntryNewTag("露營"))
 	got := saved(t, a).(rules.Expense).TagIDs
-	if id := idOf(a.Categories.Content.Tags, "露營"); id == "" || !slices.Equal(got, []string{id}) {
+	if id := idOf(a.Categories.Tags, "露營"); id == "" || !slices.Equal(got, []string{id}) {
 		t.Errorf("存的標籤 %v，要只有新增的露營", got)
 	}
 }
@@ -109,20 +106,14 @@ func TestTheTypedNameOfATagPutsItOnWithoutSending(t *testing.T) {
 }
 
 func TestCategoriesListTagsAndMerchantsInTheOrderOfUses(t *testing.T) {
-	a := categoriesApp(t)
-	addMerchant(t, a, "全聯")
-	a.MerchantTagUsesRead(merchantTagUses(usesOf("dintaifung", 1), usesOf("non-essential", 2, "trip", 1)), nil)
-	assertNamesEqual(t, "分類頁的標籤", a.Categories.Content.Tags, "非必要", "旅行")
-	assertNamesEqual(t, "分類頁的店家", a.Categories.Content.Merchants, "鼎泰豐", "全聯", "麵包店")
-	a.MerchantTagUsesRead(merchantTagUses(usesOf(), usesOf("trip", 1)), nil)
-	assertNamesEqual(t, "再讀以後分類頁的標籤", a.Categories.Content.Tags, "旅行", "非必要")
-}
-
-func TestCategoriesUseTheCachedUsesOffline(t *testing.T) {
-	a := categoriesApp(t)
-	a.MerchantTagUsesCached(merchantTagUses(usesOf(), usesOf("trip", 1)), true)
-	a.MerchantTagUsesRead(rules.MerchantTagUses{}, errors.New("讀取失敗"))
-	assertNamesEqual(t, "分類頁的標籤", a.Categories.Content.Tags, "旅行", "非必要")
+	a := newApp(screen.Preferences{})
+	s := entrySettings()
+	s.Merchants = append(s.Merchants, rules.Merchant{ID: "pxmart", Name: "全聯"})
+	a.SetSettings(s, rules.Uses{}, merchantTagUses(usesOf("dintaifung", 1), usesOf("non-essential", 2, "trip", 1)))
+	assertNamesEqual(t, "分類頁的標籤", a.Categories.Tags, "非必要", "旅行")
+	assertNamesEqual(t, "分類頁的店家", a.Categories.Merchants, "鼎泰豐", "全聯", "麵包店")
+	a.SetSettings(s, rules.Uses{}, merchantTagUses(usesOf(), usesOf("trip", 1)))
+	assertNamesEqual(t, "再讀以後分類頁的標籤", a.Categories.Tags, "旅行", "非必要")
 }
 
 func TestATransferTakesNoTypedMerchant(t *testing.T) {

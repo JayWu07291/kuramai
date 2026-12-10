@@ -21,16 +21,29 @@ func (f *OpeningForm) Foreign() bool { return f.Currency != rules.HomeCurrency }
 func (f *OpeningForm) Press(key CalcKey) { f.Amount.Press(key) }
 
 func (a *App) OpenOpening(accountID string) {
-	p, ok := a.paymentAccount(accountID)
-	if !ok || a.accountsBase.Openings == nil {
+	s, ok := a.accountSummary(accountID)
+	if !ok {
 		return
 	}
+	p := s.Account
 	f := &OpeningForm{AccountID: p.ID, Currency: p.Currency, Date: a.today, Amount: Calculator{Currency: p.Currency}}
-	if o, found := a.accountsBase.Openings[p.ID]; found {
-		f.recorded, f.Date = true, o.Date
-		f.Amount = showing(p.Currency, o.Amount)
+	if s.OpeningDate != "" {
+		f.recorded, f.Date = true, s.OpeningDate
+		if amount, ok := a.openingAmount(p); ok {
+			f.Amount = showing(p.Currency, amount)
+		}
 	}
 	a.OpeningForm = f
+}
+
+func (a *App) openingAmount(p rules.PaymentAccount) (int64, bool) {
+	d := a.AccountDetail
+	if d == nil || d.Summary.Account.ID != p.ID || d.OpeningRow == nil {
+		return 0, false
+	}
+	e, err := rules.DecodeRow(d.OpeningRow.Row, p.Currency)
+	o, ok := e.(rules.OpeningBalance)
+	return o.Amount, err == nil && ok
 }
 
 func (a *App) OpeningSave(now time.Time) (Submission, bool) {
@@ -53,7 +66,7 @@ func (a *App) OpeningSave(now time.Time) (Submission, bool) {
 }
 
 func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {
-	l := rules.NewLedger(0, rules.Settings{PaymentAccounts: a.accountsBase.PaymentAccounts})
+	l := rules.NewLedger(0, rules.Settings{PaymentAccounts: a.paymentAccounts()})
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: rules.OpeningTxID(e.PaymentAccountID), Entry: e, CreatedAt: now}}, Now: now})
 	return err
 }
