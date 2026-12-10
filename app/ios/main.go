@@ -18,6 +18,8 @@ var (
 
 type about struct{ version, build, channel string }
 
+func (a about) testChannel() bool { return a.channel == "test" }
+
 func (a about) view() {
 	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Style(s.Gap(t.Space(1))).Children(func() {
@@ -51,7 +53,7 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.dataDir = dirOf(mygo.PathUserData)
-		if a.about.channel == "test" {
+		if a.about.testChannel() {
 			a.native, a.nativeErr = iosnative.New()
 		}
 		a.state = screen.New(mygo.Network.Status().Online, a.today(), screen.LoadPreferences(a.dataDir))

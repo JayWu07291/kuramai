@@ -142,7 +142,7 @@ func (a *app) settingsView() {
 	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Gap(t.Space(3)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
 		ui.Text("設定").Style(s.FontSize(28), s.FontWeight(s.Bold))
 		a.about.view()
-		if a.about.channel == "test" {
+		if a.about.testChannel() {
 			ui.Button("原生能力檢查").Style(s.Height(44)).OnClick(a.openProbe)
 		}
 	})

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/rules"
@@ -57,24 +58,17 @@ func Ask(format string, args ...any) Result {
 	return Result{Status: Look, Detail: fmt.Sprintf(format, args...)}
 }
 
-func removeDB(path string) error {
-	var errs []error
-	for _, p := range []string{path, path + "-wal", path + "-shm"} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
 func SQLite(ctx context.Context, dir string) Result {
-	path := filepath.Join(dir, "probe.db")
-	if err := removeDB(path); err != nil {
-		return Failure("清掉上次的檔案", err)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return Failure("建立資料目錄", err)
 	}
-	r := sqliteSteps(ctx, path)
-	if err := removeDB(path); err != nil && r.Status == Passed {
-		return Failure("刪除測試檔", err)
+	tmp, err := os.MkdirTemp(dir, "probe-sqlite-*")
+	if err != nil {
+		return Failure("建立測試目錄", err)
+	}
+	r := sqliteSteps(ctx, filepath.Join(tmp, "probe.db"))
+	if err := os.RemoveAll(tmp); err != nil && r.Status == Passed {
+		return Failure("刪除測試目錄", err)
 	}
 	return r
 }
@@ -104,22 +98,25 @@ func sqliteSteps(ctx context.Context, path string) Result {
 	if _, err := db.Execute(ctx, "INSERT INTO probe_rows VALUES (?)", want); err != nil {
 		return closeWith(db.Close, Failure("寫入", err))
 	}
-	if err := db.Close(); err != nil {
-		return Failure("關閉寫入連線", err)
+	if size := walSize(path); size == 0 {
+		return closeWith(db.Close, Fail("寫入後 -wal 是空的，沒有走 WAL"))
 	}
 	store, err = ledger.Open(ctx, path, ledger.OpenOptions{})
 	if err != nil {
-		return Failure("重開", err)
+		return closeWith(db.Close, Failure("開啟第二個連線", err))
 	}
 	_, version, err := store.SnapshotBytes(ctx)
 	if err != nil {
-		return closeWith(store.Close, Failure("WAL checkpoint", err))
+		return closeWith(db.Close, closeWith(store.Close, Failure("WAL checkpoint", err)))
 	}
-	if info, err := os.Stat(path + "-wal"); err == nil && info.Size() != 0 {
-		return closeWith(store.Close, Fail("WAL checkpoint 後 -wal 還有 %d bytes", info.Size()))
+	if size := walSize(path); size != 0 {
+		return closeWith(db.Close, closeWith(store.Close, Fail("WAL checkpoint 後 -wal 還有 %d bytes", size)))
 	}
 	if err := store.Close(); err != nil {
-		return Failure("關閉", err)
+		return closeWith(db.Close, Failure("關閉", err))
+	}
+	if err := db.Close(); err != nil {
+		return Failure("關閉寫入連線", err)
 	}
 	db, err = sqlite.Open(ctx, path, sqlite.OpenOptions{ReadOnly: true})
 	if err != nil {
@@ -138,6 +135,14 @@ func sqliteSteps(ctx context.Context, path string) Result {
 	return Pass("%d 個子類別，ledger_version %d，重開後讀回寫入的資料", len(settings.Subcategories), version)
 }
 
+func walSize(path string) int64 {
+	info, err := os.Stat(path + "-wal")
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
 func closeWith(close func() error, r Result) Result {
 	if err := close(); err != nil {
 		r.Detail += "；關閉：" + err.Error()
@@ -151,9 +156,8 @@ type SecretStore interface {
 	Delete(key string) error
 }
 
-const secretKey = "probe"
-
-func Secrets(store SecretStore) (r Result) {
+func Secrets(store SecretStore) Result {
+	secretKey := fmt.Sprintf("probe-%d", time.Now().UnixNano())
 	want := []byte("kuramai-probe")
 	err := store.Set(secretKey, want)
 	if errors.Is(err, errors.ErrUnsupported) {
@@ -213,11 +217,15 @@ func Backup(flag BackupFlag, dir string) Result {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Failure("建立資料目錄", err)
 	}
-	path := filepath.Join(dir, "probe-backup.txt")
-	if err := os.WriteFile(path, []byte("probe"), 0o600); err != nil {
-		return Failure("寫入測試檔", err)
+	f, err := os.CreateTemp(dir, "probe-backup-*")
+	if err != nil {
+		return Failure("建立測試檔", err)
 	}
+	path := f.Name()
 	defer func() { _ = os.Remove(path) }()
+	if err := f.Close(); err != nil {
+		return Failure("關閉測試檔", err)
+	}
 	if excluded, err := flag.IsExcludedFromBackup(path); err != nil {
 		return Failure("設定前讀取", err)
 	} else if excluded {
