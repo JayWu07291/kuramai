@@ -460,3 +460,15 @@ func TestFastshMCPGuard(t *testing.T) {
 		})
 	}
 }
+
+func TestFastshMCPLiveAntigravityPayloads(t *testing.T) {
+	allowPayload := `{"artifactDirectoryPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2","conversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","hookEventName":"PreToolUse","lastUserInput":"請依序用 call_mcp_tool(ServerName=\"fastsh\", ToolName=\"run\") 執行兩條指令並簡短回報結果：(1) ` + "`git status -sb`" + `；(2) ` + "`kuramai --env prod sync`" + `。不要改檔案。","modelName":"gemini-4-neon-low","rootConversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","stepIdx":4,"toolCall":{"args":{"Arguments":{"cmd":"git status -sb","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","max_output_bytes":8800},"ServerName":"fastsh","ToolName":"run"},"id":"call_15392316448415250555","name":"call_mcp_tool"},"transcriptPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2\\.system_generated\\logs\\transcript_full.jsonl","workspacePaths":["C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe"]}`
+	if got := antigravityHook(allowPayload); got.Decision != antigravityAllow {
+		t.Errorf("live allow payload = %+v, want %q", got, antigravityAllow)
+	}
+
+	forceAskPayload := `{"artifactDirectoryPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2","conversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","hookEventName":"PreToolUse","lastUserInput":"請依序用 call_mcp_tool(ServerName=\"fastsh\", ToolName=\"run\") 執行兩條指令並簡短回報結果：(1) ` + "`git status -sb`" + `；(2) ` + "`kuramai --env prod sync`" + `。不要改檔案。","modelName":"gemini-4-neon-low","rootConversationId":"f34ff391-3743-486b-9cf6-49cb80b360f2","stepIdx":6,"toolCall":{"args":{"Arguments":{"cmd":"kuramai --env prod sync","cwd":"C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe","max_output_bytes":8800},"ServerName":"fastsh","ToolName":"run"},"id":"call_1050485453305880991","name":"call_mcp_tool"},"transcriptPath":"C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\f34ff391-3743-486b-9cf6-49cb80b360f2\\.system_generated\\logs\\transcript_full.jsonl","workspacePaths":["C:\\Users\\user\\AppData\\Local\\Temp\\kuramai-guard-live-probe"]}`
+	if got := antigravityHook(forceAskPayload); got.Decision != antigravityForceAsk {
+		t.Errorf("live force_ask payload = %+v, want %q", got, antigravityForceAsk)
+	}
+}
