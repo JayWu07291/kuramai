@@ -49,10 +49,22 @@ func (SaveSubcategory) change()    {}
 func (SaveTag) change()            {}
 
 type settings struct {
-	commit    *Commit
-	set       *Settings
-	seen      map[string]bool
-	merchants []string
+	commit        *Commit
+	set           *Settings
+	seen          map[string]bool
+	merchants     []string
+	rules         []string
+	openingDateOf func(accountID string) string
+}
+
+func (s *settings) accountName(id string) string {
+	a, _ := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID == id })
+	return a.Name
+}
+
+func (s *settings) categoryOf(subcategoryID string) string {
+	sub, _ := find(s.set.Subcategories, func(x Subcategory) bool { return x.ID == subcategoryID })
+	return sub.CategoryID
 }
 
 func (s *settings) once(table, key string) error {
@@ -78,6 +90,14 @@ func (s *settings) apply(c Change) error {
 		return s.saveTag(c.Tag)
 	case SaveMerchant:
 		return s.saveMerchant(c.Merchant)
+	case SaveRecurringRule:
+		return s.saveRecurringRule(c.Rule)
+	case StopRecurringRule:
+		return s.stopRecurringRule(c.ID)
+	case ResumeRecurringRule:
+		return s.resumeRecurringRule(c)
+	case SaveBudget:
+		return s.saveBudget(c.Budget)
 	}
 	return fmt.Errorf("不支援的修改：%T", c)
 }
@@ -116,6 +136,14 @@ func (s *settings) savePaymentAccount(a PaymentAccount, allowArchiveLast bool) e
 	}
 	if _, dup := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && x.Name == a.Name }); dup {
 		return inputError(CodeDuplicateName, fmt.Sprintf("已經有叫「%s」的付款帳戶", a.Name))
+	}
+	if a.Archived && !current.Archived {
+		if user, ok := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return !x.Archived && x.SettlementAccountID == a.ID }); ok {
+			return inputError(CodeAccountInUse, fmt.Sprintf("%s是%s的交割帳戶，要先封存%s", a.Name, user.Name, user.Name))
+		}
+		if err := s.ruleUsing(func(r RecurringRule) bool { return slices.Contains(r.accounts(), a.ID) }); err != nil {
+			return err
+		}
 	}
 	if a.Archived && !current.Archived && !allowArchiveLast {
 		_, other := find(s.set.PaymentAccounts, func(x PaymentAccount) bool { return x.ID != a.ID && !x.Archived })
@@ -171,6 +199,13 @@ func (s *settings) saveCategory(c Category) error {
 			return inputError(CodeSystemSubcategory, c.Name+"底下有系統子類別，不能封存")
 		}
 	}
+	if c.Archived && !current.Archived {
+		if err := s.ruleUsing(func(r RecurringRule) bool {
+			return r.Kind != KindTransfer && s.categoryOf(r.SubcategoryID) == c.ID
+		}); err != nil {
+			return err
+		}
+	}
 	s.set.Categories = upsert(s.set.Categories, c, func(x Category) string { return x.ID })
 	s.commit.Rows.Categories = append(s.commit.Rows.Categories, c)
 	return nil
@@ -203,6 +238,11 @@ func (s *settings) saveSubcategory(sub Subcategory) error {
 	sub.IsSystem = current.IsSystem
 	if sub.IsSystem && sub.Archived {
 		return inputError(CodeSystemSubcategory, sub.Name+"是系統子類別，不能封存")
+	}
+	if sub.Archived && !current.Archived {
+		if err := s.ruleUsing(func(r RecurringRule) bool { return r.Kind != KindTransfer && r.SubcategoryID == sub.ID }); err != nil {
+			return err
+		}
 	}
 	if sub.IsSystem && category.Archived {
 		return inputError(CodeSystemSubcategory, sub.Name+"是系統子類別，不能放在封存的主類別底下")

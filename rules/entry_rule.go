@@ -43,6 +43,13 @@ const (
 	CodeNotDeletable              ErrorCode = "NOT_DELETABLE"
 	CodeInvalidTag                ErrorCode = "INVALID_TAG"
 	CodeMarketRateUnavailable     ErrorCode = "MARKET_RATE_UNAVAILABLE"
+	CodeInvalidSaleCost           ErrorCode = "INVALID_SALE_COST"
+	CodeAccountInUse              ErrorCode = "ACCOUNT_IN_USE"
+	CodeInvalidRecurring          ErrorCode = "INVALID_RECURRING"
+	CodeRecurringInUse            ErrorCode = "RECURRING_IN_USE"
+	CodeRecurringEnded            ErrorCode = "RECURRING_ENDED"
+	CodeBudgetExceeded            ErrorCode = "BUDGET_EXCEEDED"
+	CodeInvalidBudget             ErrorCode = "INVALID_BUDGET"
 )
 
 func rateUnavailable(days []RateDay) *InputError {
@@ -155,7 +162,7 @@ func TransferRule(from, to PaymentAccount) (EntryAllowed, error) {
 		return EntryAllowed{}, sameAccount()
 	}
 	if from.Kind == AccountInvestment || to.Kind == AccountInvestment {
-		return EntryAllowed{}, inputError(CodeInvalidPaymentAccount, "投資帳戶的買進和賣出不能用一般轉帳記")
+		return investRule(from, to)
 	}
 	if from.Currency == to.Currency {
 		mode := ModeMoved

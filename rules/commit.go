@@ -46,6 +46,8 @@ type Rows struct {
 	Subcategories      []Subcategory
 	Tags               []Tag
 	Merchants          []Merchant
+	RecurringRules     []RecurringRule
+	Budget             *Budget
 }
 
 type AssembleInput struct {
@@ -95,16 +97,17 @@ func (j countJob) key() BalanceKey {
 }
 
 type assembly struct {
-	l        Ledger
-	v        view
-	set      *Settings
-	rates    Rates
-	need     *missing
-	stamp    string
-	openings map[string]string
-	rows     []changed
-	jobs     []countJob
-	targets  map[string]bool
+	l         Ledger
+	v         view
+	set       *Settings
+	rates     Rates
+	need      *missing
+	stamp     string
+	openings  map[string]string
+	rows      []changed
+	jobs      []countJob
+	targets   map[string]bool
+	generated []generation
 }
 
 func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
@@ -119,6 +122,7 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 		l: l, v: view{l: l, ctx: in.Ctx}, set: &set, rates: in.Rates, need: &missing{},
 		stamp: in.Now.UTC().Format(time.RFC3339), openings: map[string]string{}, targets: targets,
 	}
+	sc.openingDateOf = a.openingOf
 	for _, c := range in.Changes {
 		switch c := c.(type) {
 		case NewTransaction:
@@ -149,6 +153,14 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 			return Commit{}, err
 		}
 	}
+	for _, g := range a.generated {
+		if err := sc.advance(g); err != nil {
+			return Commit{}, err
+		}
+	}
+	if err := a.checkSales(); err != nil {
+		return Commit{}, err
+	}
 	if err := a.recountCashCounts(); err != nil {
 		return Commit{}, err
 	}
@@ -169,6 +181,7 @@ func (l Ledger) Assemble(in AssembleInput) (Commit, error) {
 		}
 	}
 	commit.Rows.Merchants = sc.merchantRows()
+	commit.Rows.RecurringRules = sc.recurringRows()
 	return commit, nil
 }
 
@@ -210,6 +223,9 @@ func (a *assembly) add(c NewTransaction, sc *settings) error {
 		return err
 	}
 	a.rows = append(a.rows, changed{now: row, insert: true, tags: true})
+	if c.RecurringID != "" {
+		a.generated = append(a.generated, generation{ruleID: c.RecurringID, scheduledDate: c.ScheduledDate})
+	}
 	if row.MerchantID != nil {
 		sc.useMerchant(*row.MerchantID, b.last)
 	}

@@ -12,6 +12,8 @@ type Settings struct {
 	Subcategories   []Subcategory
 	Tags            []Tag
 	Merchants       []Merchant
+	RecurringRules  []RecurringRule
+	Budget          Budget
 }
 
 type Ledger struct {
@@ -88,6 +90,12 @@ func applySettings(s Settings, r Rows) Settings {
 	}
 	for _, m := range r.Merchants {
 		s.Merchants = upsert(s.Merchants, m, func(x Merchant) string { return x.ID })
+	}
+	for _, rule := range r.RecurringRules {
+		s.RecurringRules = upsert(s.RecurringRules, rule, func(x RecurringRule) string { return x.ID })
+	}
+	if r.Budget != nil {
+		s.Budget = *r.Budget
 	}
 	return s
 }
