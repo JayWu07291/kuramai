@@ -214,3 +214,42 @@ func TestAFailingBatchRollsBackTheWholeSequence(t *testing.T) {
 		t.Errorf("ledger_version 是 %d，要維持 1", v)
 	}
 }
+
+func TestANewCashCountCreatedEarlierStopsBeforeLaterSameDayCounts(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(5), rules.Rates{}, count("later", "2026-11-10", "cash", 700*k, at(5)))
+	mustCommit(t, s, at(6), rules.Rates{}, count("earlier", "2026-11-10", "cash", 900*k, at(3)))
+	if got := txOf(t, s, "earlier").OrigAmount; got != 100*k {
+		t.Errorf("較早建立的盤點差額 %d，要 %d（帳上 1000、實際 900）", got, 100*k)
+	}
+	if got := txOf(t, s, "later").OrigAmount; got != 200*k {
+		t.Errorf("較晚建立的盤點差額 %d，要 %d（帳上 900、實際 700）", got, 200*k)
+	}
+}
+
+func TestAMissingLedgerVersionRowFailsClosed(t *testing.T) {
+	s, _ := newStore(t)
+	if _, err := s.db.Execute(bg, "DELETE FROM ledger_meta"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Commit(bg, []rules.Change{spend("a", "2026-11-02", "cash", k, at(1))}, at(1), rules.Rates{}); err == nil {
+		t.Fatal("沒有 ledger_meta 時寫入沒有錯誤")
+	}
+	if n, _ := s.LiveTxCount(bg); n != 4 {
+		t.Errorf("寫入失敗後有 %d 筆交易，要維持 4 筆", n)
+	}
+}
+
+func TestAnExistingTransactionIDCannotBeInsertedAgain(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{}, spend("a", "2026-11-02", "cash", k, at(1)))
+	if _, err := s.Commit(bg, []rules.Change{spend("a", "2026-11-03", "cash", 2*k, at(2))}, at(2), rules.Rates{}); err == nil {
+		t.Fatal("重複的交易 ID 沒有錯誤")
+	}
+	if v, _ := s.LedgerVersion(bg); v != 2 {
+		t.Errorf("ledger_version 是 %d，要維持 2", v)
+	}
+	if got := txOf(t, s, "a").Date; got != "2026-11-02" {
+		t.Errorf("交易 a 的日期變成 %s", got)
+	}
+}

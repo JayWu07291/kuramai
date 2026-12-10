@@ -60,7 +60,7 @@ func (p *stepper) live(match func(rules.TransactionRow) bool) (rules.Transaction
 
 func (p *stepper) change() (rules.Change, bool) {
 	id := fmt.Sprintf("tx-%03d", p.step)
-	created := at(10 + p.step)
+	created := at(10 + p.rnd.IntN(p.step+1))
 	amount := int64(1+p.rnd.IntN(300)) * k
 	newTx := func(e rules.Entry) (rules.Change, bool) {
 		return rules.NewTransaction{TxID: id, CreatedAt: created, Entry: e}, true
@@ -85,7 +85,9 @@ func (p *stepper) change() (rules.Change, bool) {
 	case 7:
 		return newTx(rules.Transfer{Date: p.date(), FromAccountID: "broker", ToAccountID: "esun", Amount: amount / 2, ToAmount: amount})
 	case 8:
-		row, ok := p.live(func(r rules.TransactionRow) bool { return r.Kind == rules.KindExpense || r.Kind == rules.KindIncome })
+		row, ok := p.live(func(r rules.TransactionRow) bool {
+			return r.Kind == rules.KindExpense || r.Kind == rules.KindIncome || r.Kind == rules.KindCashCount
+		})
 		if !ok {
 			return nil, false
 		}
@@ -103,6 +105,9 @@ func (p *stepper) change() (rules.Change, bool) {
 			return rules.EditTransaction{TxID: row.ID, Entry: e}, true
 		case rules.Income:
 			e.Date, e.Amount = p.date(), amount
+			return rules.EditTransaction{TxID: row.ID, Entry: e}, true
+		case rules.CashCount:
+			e.Date, e.ActualAmount = p.date(), int64(p.rnd.IntN(2000))*k
 			return rules.EditTransaction{TxID: row.ID, Entry: e}, true
 		}
 	case 9:

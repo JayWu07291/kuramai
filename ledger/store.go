@@ -14,6 +14,11 @@ import (
 
 const busyTimeout = 5 * time.Second
 
+const (
+	ledgerVersionSQL = "SELECT ledger_version FROM ledger_meta WHERE id = 1"
+	liveTxCountSQL   = "SELECT COUNT(*) FROM transactions WHERE deleted_at IS NULL"
+)
+
 type OpenOptions struct {
 	Defaults *rules.Settings
 }
@@ -132,7 +137,7 @@ func (s *Store) read(ctx context.Context, sql string, args ...any) (any, error) 
 }
 
 func (s *Store) LedgerVersion(ctx context.Context) (int64, error) {
-	v, err := s.read(ctx, "SELECT ledger_version FROM ledger_meta WHERE id = 1")
+	v, err := s.read(ctx, ledgerVersionSQL)
 	return integer(v), err
 }
 
@@ -142,7 +147,7 @@ func (s *Store) UserVersion(ctx context.Context) (int, error) {
 }
 
 func (s *Store) LiveTxCount(ctx context.Context) (int, error) {
-	v, err := s.read(ctx, "SELECT COUNT(*) FROM transactions WHERE deleted_at IS NULL")
+	v, err := s.read(ctx, liveTxCountSQL)
 	return int(integer(v)), err
 }
 

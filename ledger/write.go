@@ -75,7 +75,7 @@ func (s *Store) plan(ctx context.Context, batches [][]rules.Change, now time.Tim
 	if err != nil {
 		return plan{}, err
 	}
-	v, err := scalar(ctx, db, "SELECT ledger_version FROM ledger_meta WHERE id = 1")
+	v, err := scalar(ctx, db, ledgerVersionSQL)
 	if err != nil {
 		return plan{}, err
 	}
@@ -85,7 +85,7 @@ func (s *Store) plan(ctx context.Context, batches [][]rules.Change, now time.Tim
 		return plan{}, err
 	}
 	l := rules.NewLedger(p.version, set)
-	src := &source{q: db, overlay: map[string]rules.TransactionRow{}, base: map[string]*rules.TransactionRow{}}
+	src := newSource(db)
 	seen := map[string]bool{}
 	for _, batch := range batches {
 		wctx, err := src.context(ctx, l.Settings(), batch)
@@ -126,15 +126,14 @@ func (s *Store) NeededCashCountRates(ctx context.Context, changes []rules.Change
 	if err != nil {
 		return nil, err
 	}
-	src := &source{q: db, overlay: map[string]rules.TransactionRow{}, base: map[string]*rules.TransactionRow{}}
-	wctx, err := src.context(ctx, set, changes)
+	wctx, err := newSource(db).context(ctx, set, changes)
 	if err != nil {
 		return nil, err
 	}
 	keys := map[view.PendingRateKey]bool{}
 	for _, counts := range wctx.LaterCashCounts {
 		for _, c := range counts {
-			if c.OrigCurrency != rules.HomeCurrency && c.MarketRate == nil {
+			if _, changed := wctx.Targets[c.ID]; !changed && c.OrigCurrency != rules.HomeCurrency && c.MarketRate == nil {
 				keys[view.PendingRateKey{Date: c.Date, Currency: c.OrigCurrency}] = true
 			}
 		}
@@ -148,6 +147,10 @@ type source struct {
 	q       querier
 	overlay map[string]rules.TransactionRow
 	base    map[string]*rules.TransactionRow
+}
+
+func newSource(q querier) *source {
+	return &source{q: q, overlay: map[string]rules.TransactionRow{}, base: map[string]*rules.TransactionRow{}}
 }
 
 func (src *source) remember(ctx context.Context, r rules.Rows) error {
@@ -234,17 +237,18 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 	}
 	var targetIDs []string
 	type entryChange struct {
-		id     string
-		entry  rules.Entry
-		insert bool
+		id      string
+		entry   rules.Entry
+		insert  bool
+		created string
 	}
 	var entries []entryChange
 	for _, c := range changes {
 		switch c := c.(type) {
 		case rules.NewTransaction:
-			entries = append(entries, entryChange{c.TxID, c.Entry, true})
+			entries = append(entries, entryChange{c.TxID, c.Entry, true, c.CreatedAt.UTC().Format(time.RFC3339)})
 		case rules.EditTransaction:
-			entries = append(entries, entryChange{c.TxID, c.Entry, false})
+			entries = append(entries, entryChange{id: c.TxID, entry: c.Entry})
 			targetIDs = append(targetIDs, c.TxID)
 		case rules.DeleteTransaction:
 			targetIDs = append(targetIDs, c.TxID)
@@ -281,13 +285,19 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 			}
 		}
 	}
-	counts := map[string]rules.TransactionRow{}
-	for _, t := range wctx.Targets {
-		if t.Kind == rules.KindCashCount {
-			counts[t.ID] = t
-		}
+	dayEnd := func(k rules.BalanceKey) position {
+		return position{date: k.Date, rank: rankOf(rules.KindCashCount) + 1}
+	}
+	cutoff := func(date, created, id string) position {
+		return position{date: date, rank: rankOf(rules.KindCashCount), created: created, id: id}
 	}
 	var keys []rules.BalanceKey
+	positions := map[rules.BalanceKey]position{}
+	need := func(k rules.BalanceKey, at position) {
+		if _, ok := positions[k]; !ok {
+			keys, positions[k] = append(keys, k), at
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(from)) {
 		date := from[id]
 		later, err := loadTxs(ctx, src.q, "deleted_at IS NULL AND kind = 'cash_count' AND account_id = ? AND date >= ?", id, date)
@@ -301,8 +311,7 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 			wctx.LaterCashCounts[id] = later
 		}
 		for _, c := range later {
-			counts[c.ID] = c
-			keys = append(keys, rules.BalanceKey{AccountID: id, Date: c.Date, ExcludeTxID: c.ID})
+			need(rules.BalanceKey{AccountID: id, Date: c.Date, ExcludeTxID: c.ID}, cutoff(c.Date, c.CreatedAt, c.ID))
 		}
 		if accounts[id].Kind != rules.AccountInvestment {
 			continue
@@ -318,7 +327,8 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 			wctx.LaterSales[id] = sales
 		}
 		for _, sale := range sales {
-			keys = append(keys, rules.BalanceKey{AccountID: id, Date: sale.Date, ExcludeTxID: sale.ID})
+			k := rules.BalanceKey{AccountID: id, Date: sale.Date, ExcludeTxID: sale.ID}
+			need(k, dayEnd(k))
 		}
 	}
 	for _, e := range entries {
@@ -328,18 +338,20 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 		}
 		switch en := e.entry.(type) {
 		case rules.CashCount:
-			keys = append(keys, rules.BalanceKey{AccountID: en.PaymentAccountID, Date: en.Date, ExcludeTxID: exclude})
+			created := e.created
+			if !e.insert {
+				created = wctx.Targets[e.id].CreatedAt
+			}
+			need(rules.BalanceKey{AccountID: en.PaymentAccountID, Date: en.Date, ExcludeTxID: exclude}, cutoff(en.Date, created, e.id))
 		case rules.Transfer:
 			if accounts[en.FromAccountID].Kind == rules.AccountInvestment {
-				keys = append(keys, rules.BalanceKey{AccountID: en.FromAccountID, Date: en.Date, ExcludeTxID: exclude})
+				k := rules.BalanceKey{AccountID: en.FromAccountID, Date: en.Date, ExcludeTxID: exclude}
+				need(k, dayEnd(k))
 			}
 		}
 	}
 	for _, k := range keys {
-		if _, done := wctx.BalancesBefore[k]; done {
-			continue
-		}
-		b, err := src.balance(ctx, k, counts)
+		b, err := src.balance(ctx, k, positions[k])
 		if err != nil {
 			return wctx, err
 		}
@@ -443,15 +455,13 @@ func (p position) compare(q position) int {
 	return cmp.Or(strings.Compare(p.date, q.date), cmp.Compare(p.rank, q.rank), strings.Compare(p.created, q.created), strings.Compare(p.id, q.id))
 }
 
-func (src *source) balance(ctx context.Context, k rules.BalanceKey, counts map[string]rules.TransactionRow) (int64, error) {
-	at := position{date: k.Date, rank: rankOf(rules.KindCashCount) + 1}
+func (src *source) balance(ctx context.Context, k rules.BalanceKey, at position) (int64, error) {
 	sql := "SELECT COALESCE(SUM(delta), 0) FROM v_account_ledger WHERE payment_account_id = ? AND tx_id != ? AND date <= ?"
 	args := []any{k.AccountID, k.ExcludeTxID, k.Date}
-	if c, ok := counts[k.ExcludeTxID]; ok && k.ExcludeTxID != "" {
-		at = position{date: k.Date, rank: rankOf(rules.KindCashCount), created: c.CreatedAt, id: c.ID}
+	if at.rank == rankOf(rules.KindCashCount) {
 		sql = `SELECT COALESCE(SUM(delta), 0) FROM v_account_ledger WHERE payment_account_id = ? AND tx_id != ?
 AND (date < ? OR (date = ? AND (kind != 'cash_count' OR created_at < ? OR (created_at = ? AND tx_id < ?))))`
-		args = []any{k.AccountID, k.ExcludeTxID, k.Date, k.Date, c.CreatedAt, c.CreatedAt, c.ID}
+		args = []any{k.AccountID, k.ExcludeTxID, k.Date, k.Date, at.created, at.created, at.id}
 	}
 	v, err := scalar(ctx, src.q, sql, args...)
 	if err != nil {

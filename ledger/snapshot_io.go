@@ -24,7 +24,7 @@ func (s *Store) SnapshotBytes(ctx context.Context) ([]byte, int64, error) {
 	if err := checkpoint(ctx, db); err != nil {
 		return nil, 0, err
 	}
-	v, err := scalar(ctx, db, "SELECT ledger_version FROM ledger_meta WHERE id = 1")
+	v, err := scalar(ctx, db, ledgerVersionSQL)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -111,7 +111,7 @@ func inspectFile(ctx context.Context, path string, maxUserVersion int) (userVers
 	if userVersion < 1 {
 		return userVersion, 0, fmt.Errorf("快照的 user_version 是 %d，不是 Kuramai 帳本", userVersion)
 	}
-	n, err := scalar(ctx, db, "SELECT COUNT(*) FROM transactions WHERE deleted_at IS NULL")
+	n, err := scalar(ctx, db, liveTxCountSQL)
 	if err != nil {
 		return userVersion, 0, err
 	}
@@ -133,8 +133,6 @@ func (s *Store) VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion 
 	if _, _, err := inspectFile(ctx, tmp, maxUserVersion); err != nil {
 		return "", err
 	}
-	_ = os.Remove(tmp + "-wal")
-	_ = os.Remove(tmp + "-shm")
 	if err := checkpoint(ctx, db); err != nil {
 		return "", err
 	}
