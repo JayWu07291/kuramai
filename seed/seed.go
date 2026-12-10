@@ -1,12 +1,14 @@
 package seed
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -18,35 +20,40 @@ var (
 	cash    = rules.PaymentAccount{ID: "cash", Name: "現金", Kind: rules.AccountCash, Currency: "TWD", Icon: "wallet", SortOrder: 1}
 	bank    = rules.PaymentAccount{ID: "bank", Name: "薪轉帳戶", Kind: rules.AccountBank, Currency: "TWD", Icon: "landmark", SortOrder: 2}
 	digital = rules.PaymentAccount{ID: "digital", Name: "數位帳戶", Kind: rules.AccountBank, Currency: "TWD", Icon: "smartphone", SortOrder: 3}
-	jpyBank = rules.PaymentAccount{ID: "bank-jpy", Name: "日圓活存", Kind: rules.AccountBank, Currency: "JPY", Icon: "landmark", SortOrder: 4}
-	jpyCash = rules.PaymentAccount{ID: "cash-jpy", Name: "日圓現金", Kind: rules.AccountCash, Currency: "JPY", Icon: "wallet", SortOrder: 5}
+	icCard  = rules.PaymentAccount{ID: "ic-card", Name: "悠遊卡", Kind: rules.AccountICCard, Currency: "TWD", Icon: "train-front", SortOrder: 4}
+	broker  = rules.PaymentAccount{ID: "broker", Name: "投資帳戶", Kind: rules.AccountInvestment, Currency: "TWD", SettlementAccountID: "bank", Icon: "trending-up", SortOrder: 5}
+	jpyBank = rules.PaymentAccount{ID: "bank-jpy", Name: "日圓活存", Kind: rules.AccountBank, Currency: "JPY", Icon: "landmark", SortOrder: 6}
+	jpyCash = rules.PaymentAccount{ID: "cash-jpy", Name: "日圓現金", Kind: rules.AccountCash, Currency: "JPY", Icon: "wallet", SortOrder: 7}
+	tripTag = rules.Tag{ID: "trip", Name: "旅行"}
 )
 
 const archivedCategory = "learning"
 
 const milli = rules.AmountScale
 
+type Summary struct {
+	Commits       int
+	Transactions  int
+	LedgerVersion int64
+}
+
 type generator struct {
 	rng       *rand.Rand
 	merchants map[string]string
 }
 
-type Request struct {
-	CommitID      string `json:"commitId"`
-	LedgerVersion int    `json:"ledgerVersion"`
-	rules.Commit
-}
-
 var weekStarts = []int{1, 8, 15, 22}
 
-func Build(today time.Time, defaults Defaults) ([]Request, error) {
+func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summary, error) {
 	g := &generator{rng: rand.New(rand.NewPCG(168, 168)), merchants: map[string]string{}}
 	first := time.Date(today.Year(), today.Month()-Months+1, 1, 0, 0, 0, 0, time.UTC)
 	last := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	s := &sender{
-		g:      g,
-		ledger: rules.NewLedger(0, rules.Settings{Categories: defaults.Categories, Subcategories: defaults.Subcategories, Tags: defaults.Tags}),
-		rates:  marketRates(first, last.AddDate(0, 0, -pendingDays)),
+	defaults := DefaultSettings()
+	s := &writer{
+		ctx:   ctx,
+		store: store,
+		g:     g,
+		rates: marketRates(first, last.AddDate(0, 0, -pendingDays)),
 	}
 	at := func(d time.Time) time.Time {
 		if !d.Before(last) {
@@ -56,9 +63,10 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 	}
 
 	var changes []rules.Change
-	for _, a := range []rules.PaymentAccount{cash, bank, digital, jpyBank, jpyCash} {
+	for _, a := range []rules.PaymentAccount{cash, bank, digital, icCard, broker, jpyBank, jpyCash} {
 		changes = append(changes, rules.SavePaymentAccount{Account: a})
 	}
+	changes = append(changes, rules.SaveTag{Tag: tripTag})
 	for _, name := range merchantNames {
 		id := g.uuid()
 		g.merchants[name] = id
@@ -69,12 +77,38 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 		{Date: opening, PaymentAccountID: cash.ID, Amount: 3000 * milli},
 		{Date: opening, PaymentAccountID: bank.ID, Amount: 85000 * milli},
 		{Date: opening, PaymentAccountID: digital.ID, Amount: 12000 * milli},
+		{Date: opening, PaymentAccountID: icCard.ID, Amount: 500 * milli},
+		{Date: opening, PaymentAccountID: broker.ID, Amount: 100000 * milli},
 		{Date: opening, PaymentAccountID: jpyBank.ID, Amount: 20000 * milli},
+		{Date: opening, PaymentAccountID: jpyCash.ID, Amount: 0},
 	} {
 		changes = append(changes, rules.NewTransaction{TxID: rules.OpeningTxID(o.PaymentAccountID), Entry: o})
 	}
+	changes = append(changes,
+		rules.SaveBudget{Budget: rules.Budget{
+			Total: 45000 * milli,
+			ByCategory: map[string]int64{
+				"food":          12000 * milli,
+				"shopping":      8000 * milli,
+				"transport":     4000 * milli,
+				"entertainment": 5000 * milli,
+			},
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-streaming", Kind: rules.KindExpense, SubcategoryID: "subscriptions",
+			AccountID: digital.ID, PaymentMethod: rules.MethodCard, MerchantID: g.merchants["影音串流"],
+			Item: "影音串流月費", Amount: 390 * milli, Currency: rules.HomeCurrency,
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{3}, StartDate: opening, EndKind: rules.EndNever,
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-digital-transfer", Kind: rules.KindTransfer,
+			AccountID: bank.ID, ToAccountID: digital.ID,
+			Item: "定期轉入數位帳戶", Amount: 8000 * milli, Currency: rules.HomeCurrency,
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{5}, StartDate: opening, EndKind: rules.EndNever,
+		}},
+	)
 	if err := s.send(changes, at(first)); err != nil {
-		return nil, err
+		return Summary{}, err
 	}
 
 	var entries []dated
@@ -112,16 +146,16 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 			}
 			changes = nil
 			sendAt := at(end)
-			var day, base time.Time
+			var curDay, base time.Time
 			step, nth := time.Minute, 0
 			for _, e := range entries {
 				if e.date.Before(start) || e.date.After(end) {
 					continue
 				}
-				if !e.date.Equal(day) {
-					day, nth = e.date, 0
-					base, step = time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, today.Location()), time.Minute
-					if !day.Before(last) {
+				if !e.date.Equal(curDay) {
+					curDay, nth = e.date, 0
+					base, step = time.Date(curDay.Year(), curDay.Month(), curDay.Day(), 9, 0, 0, 0, today.Location()), time.Minute
+					if !curDay.Before(last) {
 						base, step = sendAt.Add(-time.Hour), time.Second
 					}
 				}
@@ -136,7 +170,11 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 				countDate := monthStart.AddDate(0, 0, -1).Format(time.DateOnly)
 				switch w {
 				case 0:
-					changes = append(changes, s.cashCount(countDate))
+					cc, err := s.cashCount(countDate)
+					if err != nil {
+						return Summary{}, err
+					}
+					changes = append(changes, cc)
 				case 1:
 					forgot := g.twd("補記：夜市小吃", "late-night", "", cash, rules.MethodCash, 180)
 					forgot.Date = monthStart.AddDate(0, -1, 15).Format(time.DateOnly)
@@ -161,11 +199,26 @@ func Build(today time.Time, defaults Defaults) ([]Request, error) {
 				}
 			}
 			if err := s.send(changes, sendAt); err != nil {
-				return nil, err
+				return Summary{}, err
 			}
 		}
 	}
-	return s.sent, nil
+
+	if n, err := store.GenerateDueRecurring(ctx, last.Format(time.DateOnly), today); err != nil {
+		return Summary{}, fmt.Errorf("產生定期交易：%w", err)
+	} else if n > 0 {
+		s.commits++
+	}
+
+	ver, err := store.LedgerVersion(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	txs, err := store.LiveTxCount(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	return Summary{Commits: s.commits, Transactions: txs, LedgerVersion: ver}, nil
 }
 
 type sentEntry struct {
@@ -197,25 +250,27 @@ func corrections(previous []sentEntry) []rules.Change {
 
 const countMonth = 1
 
-func (s *sender) cashCount(date string) rules.Change {
-	book := s.ledger.BookBalance(cash.ID)
-	return rules.NewTransaction{TxID: s.g.uuid(), Entry: rules.CashCount{
-		Date: date, PaymentAccountID: cash.ID, ActualAmount: max(0, book-book%(100*milli)),
-	}}
-}
-
 const maxReads = 5
 
-type sender struct {
-	g      *generator
-	ledger rules.Ledger
-	rates  rules.Rates
-	sent   []Request
+type writer struct {
+	ctx     context.Context
+	store   *ledger.Store
+	g       *generator
+	rates   rules.Rates
+	commits int
 }
 
-func (s *sender) send(changes []rules.Change, now time.Time) error {
-	version := len(s.sent)
-	l := s.ledger
+func (w *writer) cashCount(date string) (rules.Change, error) {
+	book, err := w.store.AccountBalanceAt(w.ctx, cash.ID, date, "")
+	if err != nil {
+		return nil, err
+	}
+	return rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.CashCount{
+		Date: date, PaymentAccountID: cash.ID, ActualAmount: max(0, book-book%(100*milli)),
+	}}, nil
+}
+
+func (w *writer) send(changes []rules.Change, now time.Time) error {
 	added := 0
 	for i, c := range changes {
 		if n, ok := c.(rules.NewTransaction); ok && n.CreatedAt.IsZero() {
@@ -224,9 +279,9 @@ func (s *sender) send(changes []rules.Change, now time.Time) error {
 			added++
 		}
 	}
-	rates := s.rates
+	rates := w.rates
 	for range maxReads {
-		commit, err := l.Assemble(rules.AssembleInput{Changes: changes, Now: now, Rates: rates})
+		_, err := w.store.Commit(w.ctx, changes, now, rates)
 		var missing *rules.MissingError
 		if errors.As(err, &missing) {
 			for _, item := range missing.Items {
@@ -235,13 +290,12 @@ func (s *sender) send(changes []rules.Change, now time.Time) error {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("規則套件擋下第 %d 個送出：%w", version+1, err)
+			return fmt.Errorf("規則套件擋下第 %d 個送出：%w", w.commits+1, err)
 		}
-		s.sent = append(s.sent, Request{CommitID: s.g.uuid(), LedgerVersion: version, Commit: commit})
-		s.ledger = l.Apply(commit, int64(version+1))
+		w.commits++
 		return nil
 	}
-	return fmt.Errorf("第 %d 個送出補讀 %d 輪後還缺少匯率", version+1, maxReads)
+	return fmt.Errorf("第 %d 個送出補讀 %d 輪後還缺少匯率", w.commits+1, maxReads)
 }
 
 func marketRates(from, to time.Time) rules.Rates {

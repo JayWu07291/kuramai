@@ -1,6 +1,9 @@
 package ledger
 
-const userVersion = 1
+const (
+	CurrentUserVersion = 1
+	userVersion        = CurrentUserVersion
+)
 
 var schemaV1 = []string{
 	`CREATE TABLE ledger_meta (

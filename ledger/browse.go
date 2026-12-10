@@ -57,6 +57,29 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]view.Tra
 	return out, err
 }
 
+func (s *Store) RecentTransactions(ctx context.Context, month string, limit int) ([]view.TransactionView, error) {
+	if limit <= 0 {
+		limit = defaultSearchLimit
+	}
+	var out []view.TransactionView
+	err := s.reading(func(q querier) error {
+		where := "t.deleted_at IS NULL AND t.kind != 'opening_balance'"
+		args := []any{}
+		if month != "" {
+			where += " AND t.date LIKE ? || '-%'"
+			args = append(args, month)
+		}
+		args = append(args, int64(limit))
+		txs, err := loadViews(ctx, q, where, newestFirst+" LIMIT ?", args...)
+		if err != nil {
+			return err
+		}
+		out = viewsOf(txs)
+		return nil
+	})
+	return out, err
+}
+
 func (s *Store) Streak(ctx context.Context, today string) (view.StreakInfo, error) {
 	day, err := time.Parse(time.DateOnly, today)
 	if err != nil {
