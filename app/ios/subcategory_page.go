@@ -70,8 +70,7 @@ func (a *app) subcategoryPage() {
 								return r.Text
 							})))
 						})
-						a.field(name, "名稱", "名稱，例如：宵夜", func() bool { return problem() != "" }, false).ReturnKey(ui.ReturnDone).
-							Style(s.Grow(1), s.Basis(0), s.Width(s.Auto))
+						a.field(name, fieldSpec{label: "名稱", placeholder: "名稱，例如：宵夜", bad: func() bool { return problem() != "" }, grow: true}).ReturnKey(ui.ReturnDone)
 					})
 					ui.Text(problem).Style(s.Height(16), s.FontSize(13), s.TextColor(s.Palette.Danger), s.Padding(0, 0, 0, 64))
 					cardTitle("主類別")

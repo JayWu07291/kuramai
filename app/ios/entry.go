@@ -29,20 +29,24 @@ func (a *app) entryView() {
 	ui.Column().Key("entry").Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
 		a.entryBar()
 		a.entryMessages()
-		ui.ScrollView().Key("upper").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			ui.Dynamic(func() {
-				a.rev.Get()
-				e := a.state.Entry
-				if e == nil {
-					return
-				}
-				if e.Kind == rules.KindTransfer {
-					a.transferCells(e)
-				} else {
-					a.subcategoryGrid(e)
-				}
+		ui.Box().Key("upper").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+			a.kindSlide("upper", nil, func() {
+				ui.ScrollView().Key("grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Dynamic(func() {
+						a.rev.Get()
+						e := a.state.Entry
+						if e == nil {
+							return
+						}
+						if e.Kind == rules.KindTransfer {
+							a.transferCells(e)
+						} else {
+							a.subcategoryGrid(e)
+						}
+					})
+					ui.Column().Key("under-form").Style(s.Width(s.Fill), s.Height(formSpace), s.NoShrink(true))
+				})
 			})
-			ui.Column().Key("under-form").Style(s.Width(s.Fill), s.Height(formSpace), s.NoShrink(true))
 		})
 		a.entryForm()
 		a.entryPad()
@@ -85,8 +89,9 @@ func (a *app) entryBar() {
 }
 
 func (a *app) kindTabs() {
+	order := []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer}
 	var segs []segment
-	for _, k := range []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer} {
+	for _, k := range order {
 		segs = append(segs, segment{
 			key: string(k), label: kindNames[k],
 			on: func() bool {
@@ -99,6 +104,7 @@ func (a *app) kindTabs() {
 			},
 			pick: func() {
 				if e := a.state.Entry; e != nil {
+					a.kindDir.Set(direction(slices.Index(order, e.Kind), slices.Index(order, k)))
 					e.ChooseKind(k)
 					a.bump()
 				}

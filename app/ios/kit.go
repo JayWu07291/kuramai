@@ -21,6 +21,13 @@ const (
 
 func raised(r roles) s.Color { return r.Raised }
 
+func direction(from, to int) float32 {
+	if to < from {
+		return -1
+	}
+	return 1
+}
+
 func (a *app) bareIcon(label string, icon *ui.SVG, size float32, color func() s.Color, act func()) ui.Element {
 	el := ui.Row().Key(label).Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
 		s.Pressed(s.Opacity(0.5))).Role(ui.RoleButton).Label(label).Focusable().OnClick(act)
@@ -89,11 +96,10 @@ func (a *app) segmented(name string, width func() float32, segs []segment) {
 	box := ui.Row().Key(name).Style(s.Position(s.Relative), s.Padding(4), s.NoShrink(true), s.AlignSelf(s.Center),
 		s.Width(func() s.Length { return s.Px(width()*n + 8) })).Role(ui.RoleTabList).Label(name)
 	a.smoothFill(box, surface, inputRadius).Children(func() {
-		ui.Row().Key("indicator").Style(s.Position(s.Absolute), s.Top(4), s.Height(segmentHeight),
+		a.smoothBox(ui.Row().Key("indicator").Style(s.Position(s.Absolute), s.Top(4), s.Height(segmentHeight),
 			s.Width(func() s.Length { return s.Px(width()) }),
 			s.Left(func() s.Length { return s.Px(4 + width()*index()) }),
-			s.Radius(segmentRadius), s.Background(a.color(raised)),
-			ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Size: true}))
+			ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Size: true})), raised, nil, segmentRadius)
 		for _, sg := range segs {
 			off := func() bool { return sg.off != nil && sg.off() }
 			ui.Row().Key(sg.key).Style(s.Width(func() s.Length { return s.Px(width()) }), s.Height(segmentHeight),
@@ -184,8 +190,8 @@ func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
 	if h == 0 {
 		h = listRow
 	}
-	row.Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative), s.Background(s.Palette.Surface),
-		s.Pressed(s.Background(s.Palette.SurfacePressed))).Role(ui.RoleButton).Label(it.title).Focusable()
+	row.Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
+		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(it.title).Focusable()
 	if it.checked != nil {
 		row.Checked(it.checked)
 	}
@@ -236,23 +242,39 @@ func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
 	})
 }
 
-func (a *app) field(value *ui.Signal[string], label, placeholder string, bad func() bool, panel bool) *ui.TextInputElement {
-	in := ui.TextInputBase(value)
-	in.Placeholder(placeholder).Label(label)
-	in.Style(s.Width(s.Fill), s.Height(48), s.Padding(0, 12), s.FontSize(17), s.Radius(inputRadius),
-		s.Background(a.color(func(r roles) s.Color {
-			if panel {
-				return r.Raised
-			}
-			return r.Surface
-		})),
-		s.Focused(s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
-		s.Dynamic(func() s.Attr {
-			if bad != nil && bad() {
-				return s.Of(s.BorderWidth(2), s.BorderColor(s.Palette.Danger))
-			}
-			return s.Attr{}
-		}))
+type fieldSpec struct {
+	label, placeholder string
+	bad                func() bool
+	panel, grow, ring  bool
+}
+
+func (a *app) field(value *ui.Signal[string], f fieldSpec) *ui.TextInputElement {
+	focused := ui.NewSignal(false)
+	size := []s.Attr{s.Width(s.Fill)}
+	if f.grow {
+		size = []s.Attr{s.Grow(1), s.Basis(0), s.MinWidth(0)}
+	}
+	box := ui.Row().Key("field-" + f.label).Style(append(size, s.Height(48), s.Padding(0, 12), s.Align(s.Center))...)
+	fill := surface
+	if f.panel {
+		fill = raised
+	}
+	a.smoothBox(box, fill, func() ringKind {
+		switch {
+		case f.bad != nil && f.bad():
+			return ringDanger
+		case f.ring || focused.Get():
+			return ringAccent
+		}
+		return ringNone
+	}, inputRadius)
+	var in *ui.TextInputElement
+	box.Children(func() {
+		in = ui.TextInputBase(value)
+		in.Placeholder(f.placeholder).Label(f.label)
+		in.Style(s.Grow(1), s.Height(48), s.FontSize(17), s.Background(s.Transparent))
+		in.OnFocus(func(on bool) { focused.Set(on) })
+	})
 	return in
 }
 
@@ -312,7 +334,7 @@ func (a *app) nameDialog(open *ui.Signal[bool], title, placeholder string, value
 	ui.Dialog(open, func(panel ui.Element) {
 		a.dialogPanel(panel, dialogWidth)
 		dialogTitle(title)
-		a.field(value, title, placeholder, func() bool { return problem() != "" }, true).ReturnKey(ui.ReturnDone).OnSubmit(func() {
+		a.field(value, fieldSpec{label: title, placeholder: placeholder, bad: func() bool { return problem() != "" }, panel: true}).ReturnKey(ui.ReturnDone).OnSubmit(func() {
 			if problem() == "" && value.Peek() != "" {
 				ok()
 			}

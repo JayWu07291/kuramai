@@ -225,3 +225,47 @@ func TestAShortcutURLOpensTheEntry(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "$120", "拉麵")
 }
+
+func TestANewTagClosesItsDialogWithoutCallingItTaken(t *testing.T) {
+	_, tt := entryApp(t)
+	hidePad(t, tt)
+	tap(t, tt, "標籤", "新增標籤")
+	tt.Type("出差")
+	tt.Frame()
+	click(t, tt, "新增")
+	tt.Frame()
+	noTexts(t, tt, "已有這個標籤", "例如：旅行-大阪")
+}
+
+func TestPressingDoneFinishesTypingBeforeTheKeyboardMovesAnything(t *testing.T) {
+	a, tt := entryApp(t)
+	tap(t, tt, "品項")
+	tt.Advance(settleTime)
+	r, ok := tt.Find("完成")
+	if !ok {
+		t.Fatal("沒有「完成」")
+	}
+	tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
+	tt.Frame()
+	if sh := a.sheetSig.Peek(); sh != sheetNone {
+		t.Errorf("按下「完成」後 sheet %v，要馬上收起", sh)
+	}
+}
+
+func TestTheFormPanelTakesTheTapsOverTheGridBehindIt(t *testing.T) {
+	a, tt := entryApp(t)
+	s := entrySettings()
+	for i := range 40 {
+		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
+	}
+	useSettings(a, s)
+	tt.Frame()
+	tt.Advance(settleTime)
+	before := access(t, tt, "午餐").Checked
+	amount := access(t, tt, "金額").Bounds
+	tt.ClickAt(ui.Point{X: 340, Y: amount.Y - 6})
+	tt.Frame()
+	if access(t, tt, "午餐").Checked != before {
+		t.Error("點表單面板的空白處，選到了後面的子類別")
+	}
+}

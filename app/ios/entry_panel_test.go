@@ -165,21 +165,27 @@ func TestTheCurrencyChosenOnTheWheelShowsInTheAmountRow(t *testing.T) {
 	access(t, tt, "幣別 JPY")
 }
 
-func TestScrollingTheWheelChoosesTheCurrencyInTheMiddle(t *testing.T) {
+func TestDraggingTheWheelChoosesTheCurrencyInTheMiddle(t *testing.T) {
 	a, tt := currencyWheel(t)
+	tt.Advance(settleTime)
 	r, ok := tt.Find("TWD 新台幣 $")
 	if !ok {
 		t.Fatal("沒有 TWD 這一列")
 	}
-	tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 2*wheelRow)
-	for range 60 {
-		tt.Advance(50 * time.Millisecond)
+	at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.Press(at, 0)
+	for dy := float32(4); dy <= 2*wheelRow; dy += 4 {
+		tt.MoveTo(ui.Point{X: at.X, Y: at.Y - dy})
+		tt.Tester.Frame()
 	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Release(ui.Point{X: at.X, Y: at.Y - 2*wheelRow})
+	tt.Advance(2 * time.Second)
 	tt.Frame()
 	click(t, tt, "選這個幣別")
 	tt.Frame()
 	if got := a.state.Entry.Amount.Currency; got != "USD" {
-		t.Errorf("往下捲 2 列後選到 %s，要 USD", got)
+		t.Errorf("往上拖 2 列後選到 %s，要 USD", got)
 	}
 }
 

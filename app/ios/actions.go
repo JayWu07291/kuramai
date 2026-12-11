@@ -43,19 +43,20 @@ type app struct {
 	native    iosnative.Bridge
 	nativeErr error
 
-	rev           *ui.Signal[int]
-	sheetSig      *ui.Signal[entrySheet]
-	newName       *ui.Signal[string]
-	currencyOpen  *ui.Signal[bool]
-	currencyWheel *ui.ScrollState
-	wheelIndex    *ui.Signal[int]
-	ratesAsked    map[rules.RateDay]bool
-	itemsAsked    map[string]bool
+	rev          *ui.Signal[int]
+	sheetSig     *ui.Signal[entrySheet]
+	newName      *ui.Signal[string]
+	currencyOpen *ui.Signal[bool]
+	wheelIndex   *ui.Signal[int]
+	ratesAsked   map[rules.RateDay]bool
+	itemsAsked   map[string]bool
 
 	formAccount       string
 	askingCountDelete *ui.Signal[bool]
 
 	manageTab     *ui.Signal[manageTab]
+	kindDir       *ui.Signal[float32]
+	tabDir        *ui.Signal[float32]
 	openSwipe     *ui.Signal[string]
 	showArchived  *ui.Signal[bool]
 	deletingEntry *ui.Signal[bool]
@@ -82,10 +83,11 @@ func (a *app) initSignals() {
 	a.sheetSig = ui.NewSignal(sheetNone)
 	a.newName = ui.NewSignal("")
 	a.currencyOpen = ui.NewSignal(false)
-	a.currencyWheel = ui.NewScrollState()
 	a.wheelIndex = ui.NewSignal(0)
 	a.askingCountDelete = ui.NewSignal(false)
 	a.manageTab = ui.NewSignal(manageKind)
+	a.kindDir = ui.NewSignal(float32(1))
+	a.tabDir = ui.NewSignal(float32(1))
 	a.openSwipe = ui.NewSignal("")
 	a.showArchived = ui.NewSignal(false)
 	a.newTagOpen = ui.NewSignal(false)

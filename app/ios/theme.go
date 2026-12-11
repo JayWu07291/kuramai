@@ -170,6 +170,53 @@ func cornersOf(radii []float32) [4]float32 {
 	return [4]float32{r, r, r, r}
 }
 
+type ringKind int
+
+const (
+	ringNone ringKind = iota
+	ringAccent
+	ringDanger
+)
+
+func (a *app) smoothBox(el ui.Element, fill func(roles) s.Color, ring func() ringKind, radius float32) ui.Element {
+	corners := cornersOf([]float32{radius})
+	if ring == nil {
+		ring = func() ringKind { return ringNone }
+	}
+	ui.Watch(func() struct {
+		l look
+		r ringKind
+	} {
+		return struct {
+			l look
+			r ringKind
+		}{a.look.Get(), ring()}
+	}, func(_, _ struct {
+		l look
+		r ringKind
+	}) {
+		el.Repaint()
+	})
+	return el.Draw(func(p *ui.Painter, r ui.Rect) {
+		colors := a.look.Peek().of(p.Theme().Dark)
+		p.Transform(ui.Translation(r.X, r.Y), func() {
+			p.FillPath(smoothPath(ui.Rect{W: r.W, H: r.H}, corners), fill(colors))
+			kind := ui.Untrack(ring)
+			if kind == ringNone {
+				return
+			}
+			color := colors.Accent
+			if kind == ringDanger {
+				color = colors.Danger
+			}
+			inset := cornersOf([]float32{radius - 1})
+			p.Transform(ui.Translation(1, 1), func() {
+				p.StrokePath(smoothPath(ui.Rect{W: r.W - 2, H: r.H - 2}, inset), 2, color)
+			})
+		})
+	})
+}
+
 func (a *app) smoothFill(el ui.Element, pick func(roles) s.Color, radii ...float32) ui.Element {
 	corners := cornersOf(radii)
 	ui.Watch(a.look.Get, func(_, _ look) { el.Repaint() })

@@ -66,7 +66,7 @@ func TestLeavingTheFrontWhileASaveIsWritingUploadsItInTheBackgroundTask(t *testi
 	srv, creds := cloud(t)
 	a, tt := startedApp(t, func(a *app) { _ = a.creds.Save(creds) })
 	before := len(snapshots(srv))
-	tap(t, tt, "午餐", "1", "2", "0", "OK")
+	tap(t, tt, "記一筆", "午餐", "1", "2", "0", "OK")
 	a.flush()
 	p := a.platform.(*fakePlatform)
 	if len(p.tasks) != 1 {

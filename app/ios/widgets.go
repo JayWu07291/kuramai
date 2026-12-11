@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
@@ -115,14 +116,25 @@ func (a *app) tabCapsule() {
 					return s.Transparent
 				})), ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Colors: true}),
 			).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
-				a.state.Open(it.tab)
-				a.bump()
+				a.openTab(it.tab)
 			}).Children(func() {
 				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))
 				ui.Text(it.label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(color))
 			})
 		}
 	})
+}
+
+func (a *app) openTab(tab screen.Tab) {
+	if tab == a.state.Tab {
+		return
+	}
+	at := func(t screen.Tab) int {
+		return slices.IndexFunc(tabs, func(it tabItem) bool { return it.tab == t })
+	}
+	a.tabDir.Set(direction(at(a.state.Tab), at(tab)))
+	a.state.Open(tab)
+	a.bump()
 }
 
 type floatingAction struct {
@@ -163,56 +175,46 @@ func (a *app) confirmDialog(open *ui.Signal[bool], question, detail, keep, act s
 
 const wheelRow = 44
 
-func wheelList(scroll *ui.ScrollState, index *ui.Signal[int], choices []screen.Choice) {
-	programmatic := false
-	targetY := float32(0)
-	type wheelPos struct {
-		y         float32
-		scrolling bool
-	}
-	ui.Watch(func() wheelPos {
-		return wheelPos{y: scroll.Y(), scrolling: scroll.Scrolling()}
-	}, func(cur, prev wheelPos) {
-		if cur.scrolling {
-			return
-		}
-		if programmatic {
-			if abs32(cur.y-targetY) < 1 {
-				programmatic = false
-			}
-			return
-		}
-		if cur.y == prev.y && !prev.scrolling {
-			return
-		}
-		idx := min(max(int(cur.y/wheelRow+0.5), 0), len(choices)-1)
-		if index.Peek() != idx {
-			index.Set(idx)
-		}
-	})
-	ui.Box().Key("wheel-frame").Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Position(s.Relative)).Children(func() {
+func wheelList(index *ui.Signal[int], choices []screen.Choice) {
+	last := float32(len(choices) - 1)
+	at := func(i int) ui.Point { return ui.Point{Y: -float32(i) * wheelRow} }
+	offset := ui.NewSignal(at(index.Peek()))
+	shown := ui.NewSignal(offset.Peek())
+	nearest := func(p ui.Point) int { return int(min(max(-p.Y/wheelRow+0.5, 0), last+0.5)) }
+	pressY := float32(0)
+	ui.Box().Key("wheel-frame").Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
 		ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow),
 			s.Radius(capsule), s.Background(s.Palette.SurfacePressed))
-		ui.ScrollView().Key("wheel").TrackScroll(scroll).ScrollSnap(s.SnapMandatory).OnScroll(func(ui.ScrollEvent) bool {
-			programmatic = false
-			return false
-		}).Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Padding(2*wheelRow, 0)).Children(func() {
-			for i, c := range choices {
-				on := func() bool { return index.Get() == i }
-				ui.Row().Key(c.ID).Style(
-					s.Width(s.Fill), s.Height(wheelRow), s.Justify(s.Center), s.Align(s.Center), s.Gap(8), s.SnapAlign(s.Center),
-					s.Dynamic(func() s.Attr {
-						if on() {
-							return s.Attr{}
-						}
-						return s.Opacity(0.45)
-					}),
-				).Role(ui.RoleOption).Label(c.Name).Checked(on).Focusable().OnClick(func() {
+		ui.Column().Key("wheel").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow)).
+			Draggable(offset, ui.DraggableOptions{
+				Axis:   s.Vertical,
+				Bounds: &ui.Rect{Y: -last * wheelRow, H: last * wheelRow},
+				Snap:   func(p ui.Point) ui.Point { return at(nearest(p)) },
+				Shown:  shown,
+				OnSettle: func(p ui.Point) {
+					if i := nearest(p); index.Peek() != i {
+						index.Set(i)
+					}
+				},
+			}).OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				pressY = ev.Window.Y
+			case ui.PointerRelease:
+				if abs32(ev.Window.Y-pressY) < 6 {
+					i := int(min(max(ev.Y/wheelRow, 0), last))
 					index.Set(i)
-					targetY = float32(i * wheelRow)
-					programmatic = true
-					scroll.ScrollTo(0, targetY, ui.Smooth)
-				}).Children(func() {
+					offset.Set(at(i))
+				}
+			}
+		}).Children(func() {
+			for i, c := range choices {
+				ui.Row().Key(c.ID).Style(
+					s.Width(s.Fill), s.Height(wheelRow), s.Justify(s.Center), s.Align(s.Center), s.Gap(8),
+					s.Opacity(func() float32 {
+						return 1 - 0.55*min(abs32(-shown.Get().Y/wheelRow-float32(i)), 1)
+					}),
+				).Role(ui.RoleOption).Label(c.Name).Checked(func() bool { return index.Get() == i }).Children(func() {
 					ui.Text(c.ID).Style(s.Width(44), s.FontSize(17), s.FontWeight(s.Semibold))
 					ui.Text(screen.CurrencyName(c.ID)).Style(s.Width(64), s.FontSize(17))
 				})

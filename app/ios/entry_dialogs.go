@@ -253,7 +253,7 @@ func (a *app) newTagDialog() {
 	}
 	a.nameDialog(a.newTagOpen, "新增標籤", "例如：旅行-大阪", a.newName, problem, "新增", func() {
 		a.addTag()
-		if a.state.TagForm == nil {
+		if f := a.state.TagForm; f == nil || f.Change.State != screen.ChangeFailed {
 			a.newTagOpen.Set(false)
 			a.newName.Set("")
 		}
@@ -293,7 +293,7 @@ func (a *app) typingPanel(sh entrySheet) {
 								a.bump()
 							}
 						})
-						a.field(a.itemText, "品項", placeholder, nil, true).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus().Style(s.Grow(1), s.Basis(0), s.Width(s.Auto), s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
+						a.field(a.itemText, fieldSpec{label: "品項", placeholder: placeholder, panel: true, grow: true, ring: true}).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
 					} else {
 						ui.Icon(noteIcon).Style(s.FontSize(22), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 						note := ui.NewSignal(e.Note)
@@ -303,10 +303,14 @@ func (a *app) typingPanel(sh entrySheet) {
 								a.bump()
 							}
 						})
-						a.field(note, "備註", "備註", nil, true).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus().Style(s.Grow(1), s.Basis(0), s.Width(s.Auto), s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
+						a.field(note, fieldSpec{label: "備註", placeholder: "備註", panel: true, grow: true, ring: true}).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
 					}
 					ui.Row().Key("done").Style(s.Height(tapTarget), s.Padding(0, 4), s.Align(s.Center), s.NoShrink(true)).
-						Role(ui.RoleButton).Label("完成").Focusable().OnClick(done).Children(func() {
+						Role(ui.RoleButton).Label("完成").Focusable().OnPress(func(down bool) {
+						if down {
+							done()
+						}
+					}).OnClick(done).Children(func() {
 						ui.Text("完成").Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 					})
 				})
@@ -344,8 +348,6 @@ func (a *app) openCurrencyWheel(e *screen.Entry) {
 	}
 	i := max(slices.IndexFunc(currencies, func(c screen.Choice) bool { return c.ID == e.Amount.Currency }), 0)
 	a.wheelIndex.Set(i)
-	a.currencyWheel = ui.NewScrollState()
-	a.currencyWheel.ScrollTo(0, float32(i*wheelRow))
 	a.currencyOpen.Set(true)
 	a.bump()
 }
@@ -362,7 +364,7 @@ func (a *app) currencyDialog() {
 		}
 		a.dialogPanel(panel, dialogWidth)
 		dialogTitle("幣別")
-		ui.Column().Style(s.Width(s.Fill)).Children(func() { wheelList(a.currencyWheel, a.wheelIndex, currencies) })
+		ui.Column().Style(s.Width(s.Fill)).Children(func() { wheelList(a.wheelIndex, currencies) })
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			a.pill("取消", false, false, nil, func() { a.currencyOpen.Set(false) })
 			a.pill("確定", true, false, nil, func() {

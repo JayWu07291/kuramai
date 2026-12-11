@@ -292,5 +292,6 @@ func entryApp(t *testing.T) (*app, *appTester) {
 	click(t, tt, "記一筆")
 	useSettings(a, entrySettings())
 	tt.Frame()
+	tt.Advance(settleTime)
 	return a, tt
 }

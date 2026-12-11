@@ -24,43 +24,81 @@ func (a *app) entryForm() {
 		s.Position(s.Absolute), s.Left(0), s.Right(0),
 		s.Bottom(func() s.Length { return s.Px(-safe.Get().Bottom) }),
 		s.Padding(func() s.Edges { return s.Pad(12, pageX, max(safe.Get().Bottom, 16), pageX) }),
-		s.MinHeight(func() s.Length { return s.Px(formHeight + max(safe.Get().Bottom, 16)) }),
-		s.Gap(8),
 		s.Dynamic(func() s.Attr {
 			if a.sheetSig.Get().typing() {
 				return s.Opacity(0)
 			}
 			return s.Attr{}
 		}),
-	)
+	).OnPointer(func(ui.PointerEvent) {})
 	a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
-		ui.Dynamic(func() {
+		ui.Box().Key("form-pages").Style(s.Width(s.Fill), s.Position(s.Relative), s.Overflow(s.Clip), s.Height(func() s.Length {
 			a.rev.Get()
-			e := a.state.Entry
-			if e == nil {
-				return
+			h := float32(formHeight - 12)
+			if e := a.state.Entry; e != nil && e.Kind != rules.KindTransfer && e.HasSecond() {
+				h += formRow + 8
 			}
-			if e.Kind == rules.KindTransfer {
-				a.transferAmounts(e)
-				a.itemBox(e, 44, true)
-			} else {
-				a.amountRow(e)
-				if e.HasSecond() {
-					a.paidRow(e)
-				}
-				a.itemChips(e)
-			}
-			a.datePill(e)
-			a.formRows(e)
-			ui.Column().Key("push-ok").Style(s.Grow(1))
-			ui.Row().Style(s.Width(s.Fill), s.Margin(2, 0, 0)).Children(func() {
-				a.pill("OK", true, false, func() bool {
+			return s.Px(h)
+		})).Children(func() {
+			a.kindSlide("form", []s.Attr{s.Gap(8)}, func() {
+				ui.Dynamic(func() {
 					a.rev.Get()
-					return !a.state.SettingsReady()
-				}, a.saveEntry).Label("儲存")
+					e := a.state.Entry
+					if e == nil {
+						return
+					}
+					if e.Kind == rules.KindTransfer {
+						a.transferAmounts(e)
+						a.itemBox(e, 44, true)
+					} else {
+						a.amountRow(e)
+						if e.HasSecond() {
+							a.paidRow(e)
+						}
+						a.itemChips(e)
+					}
+					a.datePill(e)
+					a.formRows(e)
+					ui.Column().Key("push-ok").Style(s.Grow(1))
+					ui.Row().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+						a.pill("OK", true, false, func() bool {
+							a.rev.Get()
+							return !a.state.SettingsReady()
+						}, a.saveEntry).Label("儲存")
+					})
+				})
 			})
 		})
 	})
+}
+
+func (a *app) entryKind() rules.Kind {
+	a.rev.Get()
+	if a.state.Entry == nil {
+		return ""
+	}
+	return a.state.Entry.Kind
+}
+
+func (a *app) kindSlide(key string, attrs []s.Attr, page func()) {
+	first := true
+	ui.DynamicOn(a.entryKind, func(k rules.Kind) {
+		style := append([]s.Attr{s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)}, attrs...)
+		style = append(style, slideAcross(a.kindDir, !first)...)
+		first = false
+		ui.Column().Key(key + "-" + string(k)).Style(style...).Children(page)
+	})
+}
+
+func slideAcross(dir *ui.Signal[float32], enter bool) []s.Attr {
+	attrs := []s.Attr{
+		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Pose: true}),
+		s.Dynamic(func() s.Attr { return s.Exit(s.TranslatePercent(-100*dir.Get(), 0)) }),
+	}
+	if enter {
+		attrs = append(attrs, s.Enter(s.TranslatePercent(100*dir.Peek(), 0)))
+	}
+	return attrs
 }
 
 func (a *app) amountRow(e *screen.Entry) {
@@ -95,8 +133,8 @@ func (a *app) paidRow(e *screen.Entry) {
 }
 
 func (a *app) currencyTag(code string, open bool, choose func()) {
-	el := ui.Row().Key("currency").Style(s.Width(48), s.Height(28), s.Radius(tagRadius), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
-		s.Background(a.color(raised))).Role(ui.RoleButton).Label("幣別 " + code)
+	el := a.smoothBox(ui.Row().Key("currency").Style(s.Width(48), s.Height(28), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)),
+		raised, nil, tagRadius).Role(ui.RoleButton).Label("幣別 " + code)
 	if open {
 		el.Focusable().OnClick(choose)
 	} else {
@@ -122,17 +160,17 @@ func (a *app) amountBox(b amountBox) {
 	}
 	symbol := cmp.Or(b.symbol, screen.CurrencySymbol(b.box.Currency))
 	blank := b.box.Display() == "0" && b.box.Operator() == ""
-	attrs := []s.Attr{s.Height(h), s.Padding(0, 12), s.Justify(s.Center), s.Align(s.Start), s.Radius(inputRadius), s.Overflow(s.Clip),
-		s.Background(a.color(raised))}
+	attrs := []s.Attr{s.Height(h), s.Padding(0, 12), s.Justify(s.Center), s.Align(s.Start), s.Overflow(s.Clip)}
 	if b.width > 0 {
 		attrs = append(attrs, s.Width(b.width), s.NoShrink(true))
 	} else {
 		attrs = append(attrs, s.Grow(1), s.Basis(0), s.MinWidth(0))
 	}
+	ring := ringNone
 	if b.active {
-		attrs = append(attrs, s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
+		ring = ringAccent
 	}
-	el := ui.Column().Key(b.key).Style(attrs...).Label(b.label)
+	el := a.smoothBox(ui.Column().Key(b.key).Style(attrs...), raised, func() ringKind { return ring }, inputRadius).Label(b.label)
 	if b.choose != nil {
 		el.Role(ui.RoleButton).Focusable().OnClick(b.choose)
 	}
@@ -157,13 +195,13 @@ func (a *app) itemBox(e *screen.Entry, height float32, full bool) {
 	if e.Kind != rules.KindTransfer {
 		placeholder = cmp.Or(e.SubcategoryName(), "品項")
 	}
-	attrs := []s.Attr{s.Height(height), s.Padding(0, 12), s.Align(s.Center), s.Radius(inputRadius), s.Background(a.color(raised)), s.MinWidth(0)}
+	attrs := []s.Attr{s.Height(height), s.Padding(0, 12), s.Align(s.Center), s.MinWidth(0)}
 	if full {
 		attrs = append(attrs, s.Width(s.Fill), s.NoShrink(true))
 	} else {
 		attrs = append(attrs, s.Grow(1), s.Basis(0))
 	}
-	ui.Row().Key("item").Style(attrs...).Role(ui.RoleButton).Label("品項").Focusable().OnClick(func() {
+	a.smoothBox(ui.Row().Key("item").Style(attrs...), raised, nil, inputRadius).Role(ui.RoleButton).Label("品項").Focusable().OnClick(func() {
 		a.openSheet(e, sheetItemText)
 	}).Children(func() {
 		text, color := e.Item, s.Palette.Text

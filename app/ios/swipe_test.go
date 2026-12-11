@@ -29,7 +29,7 @@ func swipeLeft(t *testing.T, tt *appTester, name string) {
 func managedLedger(t *testing.T) *appTester {
 	t.Helper()
 	a, tt := startedApp(t, func(*app) {})
-	tap(t, tt, "類別和標籤")
+	tap(t, tt, "記一筆", "類別和標籤")
 	tt.Frame()
 	return &appTester{Tester: tt.Tester, app: a}
 }
