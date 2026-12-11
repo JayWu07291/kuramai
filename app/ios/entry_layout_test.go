@@ -154,9 +154,9 @@ func TestTheSecondAmountBoxTakesTheKeypad(t *testing.T) {
 	e.ChooseMethod(rules.MethodEPay)
 	e.ChooseCurrency("JPY")
 	tt.Frame()
-	tap(t, tt, "1", "實際台幣金額", "2")
+	tap(t, tt, "1", "實際扣款 NT$", "2")
 	if e.Amount.Display() != "1" || e.Second.Display() != "2" {
-		t.Errorf("金額 %q，實際台幣金額 %q", e.Amount.Display(), e.Second.Display())
+		t.Errorf("金額 %q，實際扣款 %q", e.Amount.Display(), e.Second.Display())
 	}
 }
 

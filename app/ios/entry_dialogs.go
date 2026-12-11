@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -101,11 +102,14 @@ func (a *app) entrySheets() {
 					Label("備註").Style(s.Width(s.Fill), s.Height(44)).AutoFocus()
 			})
 		case sheetItems:
+			query := ui.NewSignal("")
 			a.bottomSheet("更多品項", a.closeSheet, func() {
+				ui.TextInput(query).Placeholder("搜尋品項").ReturnKey(ui.ReturnSearch).
+					Label("搜尋品項").Style(s.Width(s.Fill), s.Height(44))
 				ui.Dynamic(func() {
 					a.rev.Get()
 					if cur := a.state.Entry; cur != nil {
-						a.itemSheet(cur)
+						a.itemSheet(cur, query.Get())
 					}
 				})
 			})
@@ -116,6 +120,10 @@ func (a *app) entrySheets() {
 func (a *app) paymentSheet(e *screen.Entry) {
 	chips(accountTitle(e.Kind), e.Accounts(), func(id string) bool { return id == e.AccountID }, func(id string) {
 		e.ChooseAccount(id)
+		if !e.NeedsMethod() {
+			a.closeSheet()
+			return
+		}
 		a.bump()
 	}, nil)
 	if methods := e.Methods(); len(methods) > 0 {
@@ -125,7 +133,7 @@ func (a *app) paymentSheet(e *screen.Entry) {
 		}
 		chips("付款方式", choices, func(id string) bool { return id == string(e.Method) }, func(id string) {
 			e.ChooseMethod(rules.PaymentMethod(id))
-			a.bump()
+			a.closeSheet()
 		}, nil)
 	}
 }
@@ -198,10 +206,13 @@ func (a *app) tagSheet() {
 	})
 }
 
-func (a *app) itemSheet(e *screen.Entry) {
-	items := e.FrequentItems()
-	if len(items) == 0 {
+func (a *app) itemSheet(e *screen.Entry, query string) {
+	items := e.SearchItems(query)
+	switch {
+	case len(e.FrequentItems()) == 0:
 		ui.Text("這個子類別還沒有用過的品項").Style(s.TextColor(s.Palette.TextMuted))
+	case len(items) == 0:
+		ui.Text("沒有符合「" + strings.TrimSpace(query) + "」的品項").Style(s.TextColor(s.Palette.TextMuted))
 	}
 	for i, r := range items {
 		ui.Button(r.Label).Key(i).Label("選 "+r.Label).Selected(r.Item == e.Item).Style(s.Width(s.Fill), s.Height(44)).OnClick(func() {

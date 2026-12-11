@@ -97,7 +97,7 @@ func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
 func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 	tx := stored(t, expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), "JPY")
 	_, tt := editing(t, tx, "拉麵")
-	wantTexts(t, tt, "金額 JPY", "1,000", "實際台幣金額 TWD", "220")
+	wantTexts(t, tt, "金額 JPY", "1,000", "實際扣款 NT$ TWD", "220")
 }
 
 func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {

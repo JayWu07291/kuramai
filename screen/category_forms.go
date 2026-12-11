@@ -188,6 +188,17 @@ func (a *App) SubcategoryArchive(archived bool) (Submission, bool) {
 	return a.sendSettingsChange(&f.Change, rules.SaveSubcategory{Subcategory: sub}, false)
 }
 
+func (a *App) SubcategorySetArchived(id string, archived bool) (Submission, bool) {
+	subs := a.settings().Subcategories
+	i := slices.IndexFunc(subs, func(s rules.Subcategory) bool { return s.ID == id })
+	if i < 0 {
+		return Submission{}, false
+	}
+	sub := subs[i]
+	sub.Archived = archived
+	return a.sendSettingsChange(&a.CategoriesChange, rules.SaveSubcategory{Subcategory: sub}, false)
+}
+
 func (a *App) lastSubcategoryOrder(categoryID string) int {
 	last := 0
 	for _, s := range a.settings().Subcategories {

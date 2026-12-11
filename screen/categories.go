@@ -11,7 +11,13 @@ type Categories struct {
 	Ready           bool
 	Expense, Income CategoryList
 	Tags, Merchants []Choice
+
+	uses rules.MerchantTagUses
 }
+
+func (c Categories) TagUses(id string) int { return c.uses.Tags.Counts[id] }
+
+func (c Categories) MerchantUses(id string) int { return c.uses.Merchants.Counts[id] }
 
 type CategoryList struct {
 	Categories            []CategoryRow
@@ -66,6 +72,7 @@ func BuildCategories(s rules.Settings, u rules.MerchantTagUses) Categories {
 		Ready:   true,
 		Expense: categoryList(s, rules.KindExpense), Income: categoryList(s, rules.KindIncome),
 		Tags: tagChoices(s.Tags, u.Tags), Merchants: merchantChoices(s.Merchants, u.Merchants),
+		uses: u,
 	}
 }
 

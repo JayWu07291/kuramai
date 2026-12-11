@@ -48,12 +48,12 @@ func (a *app) categoriesView() {
 				p := a.state.Categories
 				switch tab {
 				case manageTags:
-					a.nameRows("標籤", p.Tags, func(id string) {
+					a.nameRows("標籤", p.Tags, p.TagUses, func(id string) {
 						a.state.OpenTagForm(id)
 						a.bump()
 					})
 				case manageMerchants:
-					a.nameRows("店家", p.Merchants, func(id string) {
+					a.nameRows("店家", p.Merchants, p.MerchantUses, func(id string) {
 						a.state.OpenMerchantForm(id)
 						a.bump()
 					})
@@ -169,7 +169,12 @@ func (a *app) categoryHeader(g screen.CategoryRow, archived bool) {
 
 func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 	t := ui.Current().Theme()
-	ui.Row().Key("sub-"+sub.ID).Style(s.Width(s.Fill), s.MinHeight(56), s.Align(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(2), t.Space(4))).
+	row := ui.Row().Key("sub-" + sub.ID)
+	if sub.CanArchive {
+		text := archiveText(sub.Archived, "")
+		row = swipeAction(a.swiped, "swipe-"+sub.ID, text+" "+sub.Name, text, !sub.Archived, func() { a.swipeArchive(sub) })
+	}
+	row.Style(s.Width(s.Fill), s.MinHeight(56), s.Align(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(2), t.Space(4))).
 		Role(ui.RoleButton).Label(sub.Name).Focusable().OnClick(func() {
 		a.state.OpenSubcategoryForm(sub.ID, "")
 		a.bump()
@@ -186,7 +191,7 @@ func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 	ui.Divider().Key("div-sub-" + sub.ID)
 }
 
-func (a *app) nameRows(noun string, choices []screen.Choice, open func(id string)) {
+func (a *app) nameRows(noun string, choices []screen.Choice, uses func(id string) int, open func(id string)) {
 	t := ui.Current().Theme()
 	ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(3), t.Space(4))).Children(func() {
 		ui.Button("新增"+noun).Style(s.Width(s.Fill), s.Height(44)).Disabled(!a.state.CanChangeCategories()).OnClick(func() {
@@ -200,6 +205,7 @@ func (a *app) nameRows(noun string, choices []screen.Choice, open func(id string
 		ui.Row().Key(ch.ID).Style(s.Width(s.Fill), s.MinHeight(44), s.Align(s.Center), s.Padding(t.Space(3), t.Space(4))).
 			Role(ui.RoleButton).Label(noun + " " + ch.Name).Focusable().OnClick(func() { open(ch.ID) }).Children(func() {
 			ui.Text(ch.Name).Style(s.FontSize(17), s.Grow(1))
+			ui.Text(fmt.Sprintf("用過 %d 次", uses(ch.ID))).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			ui.Icon(nextIcon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Divider().Key("div-" + ch.ID)

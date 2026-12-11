@@ -58,6 +58,7 @@ type app struct {
 	askingCountDelete *ui.Signal[bool]
 
 	manageTab        *ui.Signal[manageTab]
+	swiped           *ui.Signal[string]
 	formArchived     bool
 	formArchivable   bool
 	deletingEntry    *ui.Signal[bool]
@@ -86,6 +87,7 @@ func (a *app) initSignals() {
 	a.wheelIndex = ui.NewSignal(0)
 	a.askingCountDelete = ui.NewSignal(false)
 	a.manageTab = ui.NewSignal(manageKind)
+	a.swiped = ui.NewSignal("")
 	item := ""
 	delEntry := false
 	subOpen := false
@@ -178,6 +180,16 @@ func (a *app) archiveCategory(archived bool) {
 
 func (a *app) archiveSubcategory(archived bool) {
 	a.sendForm(a.state.SubcategoryArchive(archived))
+	a.bump()
+}
+
+func (a *app) swipeArchive(sub screen.SubcategoryRow) {
+	submission, ok := a.state.SubcategorySetArchived(sub.ID, !sub.Archived)
+	if c := a.state.CategoriesChange; !ok && c.State == screen.ChangeFailed {
+		a.platform.Haptic(HapticError)
+		a.showError("沒有" + archiveText(sub.Archived, "") + "：" + c.Error)
+	}
+	a.sendForm(submission, ok)
 	a.bump()
 }
 

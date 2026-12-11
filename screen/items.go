@@ -2,6 +2,7 @@ package screen
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -43,6 +44,13 @@ func (e *Entry) FrequentItems() []ItemRow {
 	return out
 }
 
+func (e *Entry) SearchItems(query string) []ItemRow {
+	query = strings.ToLower(strings.TrimSpace(query))
+	return slices.DeleteFunc(e.FrequentItems(), func(r ItemRow) bool {
+		return !strings.Contains(strings.ToLower(r.Item), query)
+	})
+}
+
 func (e *Entry) ChooseItem(item string) {
 	e.Item, e.prefilledItem = item, ""
 	e.dropLastAmount()
@@ -66,6 +74,7 @@ func (e *Entry) ChooseItem(item string) {
 		e.Amount.dim = true
 		e.filledIn = c.Currency
 	}
+	e.fillSecond()
 }
 
 func (e *Entry) TypeItem(text string) {
