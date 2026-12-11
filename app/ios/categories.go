@@ -169,10 +169,12 @@ func (a *app) categoryHeader(g screen.CategoryRow, archived bool) {
 
 func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
 	t := ui.Current().Theme()
-	row := ui.Row().Key("sub-" + sub.ID)
+	var row ui.Element
 	if sub.CanArchive {
 		text := archiveText(sub.Archived, "")
-		row = swipeAction(a.swiped, "swipe-"+sub.ID, text+" "+sub.Name, text, !sub.Archived, func() { a.swipeArchive(sub) })
+		row = swipeAction(a.openSwipe, "swipe-"+sub.ID, text+" "+sub.Name, text, !sub.Archived, func() { a.swipeArchive(sub) })
+	} else {
+		row = ui.Row().Key("sub-" + sub.ID)
 	}
 	row.Style(s.Width(s.Fill), s.MinHeight(56), s.Align(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(2), t.Space(4))).
 		Role(ui.RoleButton).Label(sub.Name).Focusable().OnClick(func() {

@@ -31,6 +31,7 @@ func (a *app) amountRow() {
 			a.liveAmountBox(
 				"first",
 				func() string { return "金額" },
+				func() string { return "金額 " + a.firstBox().Currency },
 				func() screen.Calculator {
 					a.rev.Get()
 					if a.state.Entry == nil {
@@ -67,6 +68,13 @@ func (a *app) amountRow() {
 							return ""
 						}
 						return a.state.Entry.SecondLabel()
+					},
+					func() string {
+						a.rev.Get()
+						if a.state.Entry == nil {
+							return ""
+						}
+						return a.state.Entry.SecondCaption()
 					},
 					func() screen.Calculator {
 						a.rev.Get()
@@ -163,7 +171,7 @@ func (a *app) currencyButton() {
 	})
 }
 
-func (a *app) liveAmountBox(key string, name func() string, box func() screen.Calculator, active, small func() bool, choose func()) ui.Element {
+func (a *app) liveAmountBox(key string, name, caption func() string, box func() screen.Calculator, active, small func() bool, choose func()) ui.Element {
 	t := ui.Untrack(ui.Current().Theme)
 	return ui.Column().Key(key).Style(
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(52),
@@ -191,9 +199,17 @@ func (a *app) liveAmountBox(key string, name func() string, box func() screen.Ca
 			}),
 		)
 		ui.Show(small, func() {
-			ui.Text(func() string { return name() + " " + box().Currency }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			ui.Text(caption).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
 	})
+}
+
+func (a *app) firstBox() screen.Calculator {
+	a.rev.Get()
+	if a.state.Entry == nil {
+		return screen.Calculator{}
+	}
+	return a.state.Entry.Amount
 }
 
 func staticAmountBox(name string, box screen.Calculator, active, small bool, choose func()) ui.Element {

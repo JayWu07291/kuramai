@@ -64,13 +64,20 @@ func (e *Entry) SecondLabel() string {
 
 const paidLabel = "實際扣款 NT$"
 
+func (e *Entry) SecondCaption() string {
+	if e.paid() {
+		return paidLabel
+	}
+	return e.SecondLabel() + " " + e.Second.Currency
+}
+
 func (e *Entry) paid() bool {
 	allowed, ok := e.allowed()
 	return ok && allowed.Mode == rules.ModePaid
 }
 
 func (e *Entry) fillSecond() {
-	if !e.paid() || !e.Second.blank() && !e.Second.dim {
+	if !e.paid() || e.secondTyped || !e.Second.blank() && !e.Second.dim {
 		return
 	}
 	e.Second = Calculator{Currency: e.Second.Currency}
@@ -89,9 +96,9 @@ func (e *Entry) fit() {
 	allowed, ok := e.allowed()
 	switch {
 	case !ok || allowed.Second == nil:
-		e.Second, e.SecondActive = Calculator{}, false
+		e.Second, e.SecondActive, e.secondTyped = Calculator{}, false, false
 	case e.Second.Currency != allowed.Second.Currency:
-		e.Second = Calculator{Currency: allowed.Second.Currency}
+		e.Second, e.secondTyped = Calculator{Currency: allowed.Second.Currency}, false
 	}
 	e.fillSecond()
 }

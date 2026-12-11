@@ -25,6 +25,7 @@ type Entry struct {
 
 	Second       Calculator
 	SecondActive bool
+	secondTyped  bool
 
 	Error string
 
@@ -134,7 +135,9 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 }
 
 func (e *Entry) Press(key CalcKey) {
-	e.activeBox().Press(key)
+	box := e.activeBox()
+	e.secondTyped = e.secondTyped || box == &e.Second
+	box.Press(key)
 	e.fillSecond()
 }
 

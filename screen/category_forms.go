@@ -183,9 +183,12 @@ func (a *App) SubcategoryArchive(archived bool) (Submission, bool) {
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
-	sub := f.subcategory
+	return a.setArchived(&f.Change, f.subcategory, archived)
+}
+
+func (a *App) setArchived(change *FormChange, sub rules.Subcategory, archived bool) (Submission, bool) {
 	sub.Archived = archived
-	return a.sendSettingsChange(&f.Change, rules.SaveSubcategory{Subcategory: sub}, false)
+	return a.sendSettingsChange(change, rules.SaveSubcategory{Subcategory: sub}, false)
 }
 
 func (a *App) SubcategorySetArchived(id string, archived bool) (Submission, bool) {
@@ -194,9 +197,7 @@ func (a *App) SubcategorySetArchived(id string, archived bool) (Submission, bool
 	if i < 0 {
 		return Submission{}, false
 	}
-	sub := subs[i]
-	sub.Archived = archived
-	return a.sendSettingsChange(&a.CategoriesChange, rules.SaveSubcategory{Subcategory: sub}, false)
+	return a.setArchived(&a.CategoriesChange, subs[i], archived)
 }
 
 func (a *App) lastSubcategoryOrder(categoryID string) int {

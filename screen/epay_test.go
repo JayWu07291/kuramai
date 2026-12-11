@@ -52,6 +52,25 @@ func TestOKOnTheAmountMovesToTheTWDTakenAndOKThereSaves(t *testing.T) {
 	}
 }
 
+func TestClearingTheTWDTakenLeavesItBlank(t *testing.T) {
+	a := yenEPay(t)
+	a.EntryRateRead("JPY", today, 0.215, nil)
+	a.Entry.ChooseSecond(true)
+	press(a.Entry, screen.KeyClear)
+	a.Entry.ChooseSecond(false)
+	press(a.Entry, "0")
+	if got := a.Entry.Second.Display(); got != "0" || a.Entry.Second.Dim() {
+		t.Errorf("清掉的實際扣款 %q，淡色 %v，要留空", got, a.Entry.Second.Dim())
+	}
+}
+
+func TestTheTWDTakenCaptionNamesNTDollarsOnce(t *testing.T) {
+	a := yenEPay(t)
+	if got := a.Entry.SecondCaption(); got != "實際扣款 NT$" {
+		t.Errorf("說明 %q", got)
+	}
+}
+
 func TestATypedTWDTakenStaysWhenTheAmountChanges(t *testing.T) {
 	a := yenEPay(t)
 	a.EntryRateRead("JPY", today, 0.215, nil)

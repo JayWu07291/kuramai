@@ -75,7 +75,7 @@ Agent 把「測試」APP 發布到 source，並在 PR 寫明分支和 build 號�
 | `amount` | 金額。只能有數字和 1 個小數點，最多 9 位數。格式不對時，金額是空的。 | `amount=120` |
 | `item` | 品項。 | `item=拉麵` |
 | `account` | 付款帳戶的名稱或 ID。找不到時，用上次的帳戶。 | `account=現金` |
-| `method` | 付款方式：`cash`（現金）、`card`（刷卡）、`remit`（匯款）、`epay`（電子支付）、`tap`（感應）。舊捷徑的 `transfer` 也是匯款。 | `method=epay` |
+| `method` | 付款方式：`cash`（現金）、`card`（刷卡）、`remit`（匯款）、`epay`（電子支付）、`tap`（感應）。舊捷徑的 `transfer` 也是匯款。現金帳戶只能用現金，銀行帳戶能用刷卡、匯款、電子支付，電子票證帳戶只能用感應。帳戶不能用這個付款方式時，用帳戶的第 1 種付款方式。 | `method=epay` |
 
 ## 離線時
 

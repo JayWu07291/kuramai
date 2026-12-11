@@ -58,7 +58,7 @@ type app struct {
 	askingCountDelete *ui.Signal[bool]
 
 	manageTab        *ui.Signal[manageTab]
-	swiped           *ui.Signal[string]
+	openSwipe        *ui.Signal[string]
 	formArchived     bool
 	formArchivable   bool
 	deletingEntry    *ui.Signal[bool]
@@ -87,7 +87,7 @@ func (a *app) initSignals() {
 	a.wheelIndex = ui.NewSignal(0)
 	a.askingCountDelete = ui.NewSignal(false)
 	a.manageTab = ui.NewSignal(manageKind)
-	a.swiped = ui.NewSignal("")
+	a.openSwipe = ui.NewSignal("")
 	item := ""
 	delEntry := false
 	subOpen := false
