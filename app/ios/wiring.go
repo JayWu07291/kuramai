@@ -39,7 +39,6 @@ func (a *app) io(work func(ctx context.Context, b *backend), then func()) {
 }
 
 func (a *app) start() {
-	a.state.OpenEntry(a.today())
 	online, month, today, now := a.online, a.state.Month, a.today(), a.clock()
 	var r reading
 	var openErr, syncErr error

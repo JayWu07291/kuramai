@@ -197,14 +197,14 @@ func TestMonthGridPicksADay(t *testing.T) {
 		a.initSignals()
 		a.monthGrid("2026-11", picked.Get, func() string { return today }, picked.Set)
 	}, 402, 874)
-	if !tt.Checked("2026-11-12") {
+	if !tt.Checked("11 月 12 日") {
 		t.Error("選的日子沒有標出來")
 	}
-	if err := tt.Click("2026-11-20"); err != nil {
+	if err := tt.Click("11 月 20 日"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if picked.Peek() != "2026-11-20" || !tt.Checked("2026-11-20") || tt.Checked("2026-11-12") {
+	if picked.Peek() != "2026-11-20" || !tt.Checked("11 月 20 日") || tt.Checked("11 月 12 日") {
 		t.Errorf("點 11/20 後選的是 %s", picked.Peek())
 	}
 	for _, w := range weekdayNames {

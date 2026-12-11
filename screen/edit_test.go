@@ -240,7 +240,7 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 			e.PaymentAccountID, e.PaymentMethod, e.Amount, e.Currency = "cash-jpy", rules.MethodCash, 1_000_000, "JPY"
 		}), currency: "JPY", amount: "1,000", account: "現金（JPY）"},
 		"估算":   {entry: expense(func(e *rules.Expense) { e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 1_800_000, "JPY" }), currency: "JPY", amount: "1,800"},
-		"電子支付": {entry: expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), currency: "JPY", second: "實際台幣金額 $220"},
+		"電子支付": {entry: expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), currency: "JPY", second: "實際扣款 NT$220"},
 		"兌換": {entry: transfer(func(e *rules.Transfer) {
 			e.Item, e.ToAccountID, e.Amount, e.ToAmount = "拉麵", "cash-jpy", 14_500_000, 50_000_000
 		}), currency: "TWD", second: "換到的金額 ¥50,000"},

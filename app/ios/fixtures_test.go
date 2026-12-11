@@ -156,8 +156,32 @@ func (t *appTester) Frame() {
 
 func tester(a *app) *appTester { return &appTester{Tester: ui.NewTester(a.view, 402, 874), app: a} }
 
+const settleTime = 600 * time.Millisecond
+
+func hidePad(t *testing.T, tt *appTester) {
+	t.Helper()
+	tt.Advance(settleTime)
+	r, ok := tt.Find("往下滑關掉計算機")
+	if !ok {
+		t.Fatalf("沒有計算機的拉桿：texts %q", tt.Texts())
+	}
+	at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.Press(at, 0)
+	for dy := float32(10); dy <= 200; dy += 10 {
+		tt.MoveTo(ui.Point{X: at.X, Y: at.Y + dy})
+		tt.Tester.Frame()
+	}
+	tt.Release(ui.Point{X: at.X, Y: at.Y + 200})
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if _, ok := tt.Find("AC"); ok {
+		t.Fatal("往下拉計算機後，計算機還在")
+	}
+}
+
 func click(t *testing.T, tt *appTester, name string) {
 	t.Helper()
+	tt.Advance(settleTime)
 	if err := tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +190,7 @@ func click(t *testing.T, tt *appTester, name string) {
 func tap(t *testing.T, tt *appTester, names ...string) {
 	t.Helper()
 	for _, name := range names {
+		tt.Advance(settleTime)
 		err := tt.Click(name)
 		for i := 0; err != nil && i < 20; i++ {
 			dy := float32(120)
@@ -267,5 +292,6 @@ func entryApp(t *testing.T) (*app, *appTester) {
 	click(t, tt, "記一筆")
 	useSettings(a, entrySettings())
 	tt.Frame()
+	tt.Advance(settleTime)
 	return a, tt
 }

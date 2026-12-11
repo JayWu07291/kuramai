@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
@@ -21,6 +23,7 @@ const (
 	dialogRadius   = 28
 	cardRadius     = 20
 	capsule        = 999
+	circle         = -50
 	monthDay       = 40
 )
 
@@ -31,9 +34,7 @@ func topBar(title string, back func(), trailing func()) {
 	ui.Row().Key("top-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(tapTarget*2), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
 			if back != nil {
-				ui.Button("").Label("返回").Style(s.Width(tapTarget), s.Height(tapTarget), s.Background(s.Transparent)).OnClick(back).Children(func() {
-					ui.Icon(previousIcon).Style(s.FontSize(24))
-				})
+				iconButton("返回", previousIcon).OnClick(back)
 			}
 		})
 		ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
@@ -107,22 +108,32 @@ func (a *app) tabCapsule() {
 				}
 				return r.TextMuted
 			})
-			ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2),
-				s.Radius(capsule), s.Background(a.color(func(r roles) s.Color {
+			a.smoothBox(ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)),
+				func(r roles) s.Color {
 					if on() {
 						return r.Raised
 					}
 					return s.Transparent
-				})), ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Colors: true}),
-			).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
-				a.state.Open(it.tab)
-				a.bump()
+				}, nil, capsule).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
+				a.openTab(it.tab)
 			}).Children(func() {
 				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))
 				ui.Text(it.label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(color))
 			})
 		}
 	})
+}
+
+func (a *app) openTab(tab screen.Tab) {
+	if tab == a.state.Tab {
+		return
+	}
+	at := func(t screen.Tab) int {
+		return slices.IndexFunc(tabs, func(it tabItem) bool { return it.tab == t })
+	}
+	a.tabPager.push(tabKey(tab), direction(at(a.state.Tab), at(tab)))
+	a.state.Open(tab)
+	a.bump()
 }
 
 type floatingAction struct {
@@ -149,77 +160,65 @@ func (a *app) floatingActions(actions ...floatingAction) {
 
 func (a *app) confirmDialog(open *ui.Signal[bool], question, detail, keep, act string, onKeep, onAct func()) {
 	ui.Dialog(open, func(panel ui.Element) {
-		a.smoothFill(panel.Style(s.Width(300), s.Padding(pageX), s.Gap(12), s.Background(s.Transparent),
-			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true, Pose: true})),
-			s.Enter(s.Opacity(0), s.Scale(0.16)), s.Exit(s.Opacity(0), s.Scale(0.16))), surface, dialogRadius)
-		ui.Text(question).Style(s.FontSize(17), s.FontWeight(s.Semibold))
+		a.dialogPanel(panel, dialogWidth)
+		dialogTitle(question)
 		if detail != "" {
 			ui.Text(detail).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Button(keep).Style(s.Grow(1), s.Basis(0), s.Height(50), s.Radius(capsule)).AutoFocus().OnClick(onKeep)
-			ui.Button(act).Style(s.Grow(1), s.Basis(0), s.Height(50), s.Radius(capsule), s.TextColor(s.Palette.Danger)).OnClick(onAct)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Margin(4, 0, 0)).Children(func() {
+			a.pill(keep, false, false, nil, onKeep)
+			a.pill(act, false, true, nil, onAct)
 		})
 	})
 }
 
 const wheelRow = 44
 
-func wheelList(scroll *ui.ScrollState, index *ui.Signal[int], names []string) {
-	programmatic := false
-	targetY := float32(0)
-	type wheelPos struct {
-		y         float32
-		scrolling bool
-	}
-	ui.Watch(func() wheelPos {
-		return wheelPos{y: scroll.Y(), scrolling: scroll.Scrolling()}
-	}, func(cur, prev wheelPos) {
-		if cur.scrolling {
-			return
-		}
-		if programmatic {
-			if abs32(cur.y-targetY) < 1 {
-				programmatic = false
+func (a *app) wheelList(index *ui.Signal[int], choices []screen.Choice) {
+	last := float32(len(choices) - 1)
+	at := func(i int) ui.Point { return ui.Point{Y: -float32(i) * wheelRow} }
+	offset := ui.NewSignal(at(index.Peek()))
+	shown := ui.NewSignal(offset.Peek())
+	nearest := func(p ui.Point) int { return int(min(max(-p.Y/wheelRow+0.5, 0), last+0.5)) }
+	pressY := float32(0)
+	ui.Box().Key("wheel-frame").Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+		a.smoothBox(ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow)),
+			raised, nil, capsule)
+		ui.Column().Key("wheel").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow)).
+			Draggable(offset, ui.DraggableOptions{
+				Axis:   s.Vertical,
+				Bounds: &ui.Rect{Y: -last * wheelRow, H: last * wheelRow},
+				Snap:   func(p ui.Point) ui.Point { return at(nearest(p)) },
+				Shown:  shown,
+				OnSettle: func(p ui.Point) {
+					if i := nearest(p); index.Peek() != i {
+						index.Set(i)
+					}
+				},
+			}).OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				pressY = ev.Window.Y
+			case ui.PointerRelease:
+				if abs32(ev.Window.Y-pressY) < 6 {
+					i := int(min(max(ev.Y/wheelRow, 0), last))
+					index.Set(i)
+					offset.Set(at(i))
+				}
 			}
-			return
-		}
-		if cur.y == prev.y && !prev.scrolling {
-			return
-		}
-		idx := min(max(int(cur.y/wheelRow+0.5), 0), len(names)-1)
-		if index.Peek() != idx {
-			index.Set(idx)
-		}
-	})
-	ui.ScrollView().Key("wheel").TrackScroll(scroll).ScrollSnap(s.SnapMandatory).OnScroll(func(ui.ScrollEvent) bool {
-		programmatic = false
-		return false
-	}).Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Padding(2*wheelRow, 0)).Children(func() {
-		for i, name := range names {
-			on := func() bool { return index.Get() == i }
-			ui.Row().Key(name).Style(
-				s.Width(s.Fill), s.Height(wheelRow), s.Justify(s.Center), s.Align(s.Center), s.SnapAlign(s.Center), s.Radius(capsule),
-				s.Dynamic(func() s.Attr {
-					if on() {
-						return s.Background(s.Palette.SurfacePressed)
-					}
-					return s.Attr{}
-				}),
-			).Role(ui.RoleOption).Label(name).Checked(on).Focusable().OnClick(func() {
-				index.Set(i)
-				targetY = float32(i * wheelRow)
-				programmatic = true
-				scroll.ScrollTo(0, targetY, ui.Smooth)
-			}).Children(func() {
-				ui.Text(name).Style(s.FontSize(17), s.Dynamic(func() s.Attr {
-					if on() {
-						return s.FontWeight(s.Semibold)
-					}
-					return s.TextColor(s.Palette.TextMuted)
-				}))
-			})
-		}
+		}).Children(func() {
+			for i, c := range choices {
+				ui.Row().Key(c.ID).Style(
+					s.Width(s.Fill), s.Height(wheelRow), s.Justify(s.Center), s.Align(s.Center), s.Gap(8),
+					s.Opacity(func() float32 {
+						return 1 - 0.55*min(abs32(-shown.Get().Y/wheelRow-float32(i)), 1)
+					}),
+				).Role(ui.RoleOption).Label(c.Name).Checked(func() bool { return index.Get() == i }).Children(func() {
+					ui.Text(c.ID).Style(s.Width(44), s.FontSize(17), s.FontWeight(s.Semibold))
+					ui.Text(screen.CurrencyName(c.ID)).Style(s.Width(64), s.FontSize(17))
+				})
+			}
+		})
 	})
 }
 
@@ -228,6 +227,14 @@ func abs32(v float32) float32 {
 		return -v
 	}
 	return v
+}
+
+func dayName(date string) string {
+	d, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return date
+	}
+	return fmt.Sprintf("%d 月 %d 日", d.Month(), d.Day())
 }
 
 var weekdayNames = [7]string{"日", "一", "二", "三", "四", "五", "六"}
@@ -248,29 +255,29 @@ func monthWeeks(month string) [6][7]string {
 
 func (a *app) monthGrid(month string, picked, today func() string, pick func(date string)) {
 	weeks := monthWeeks(month)
-	ui.Column().Key("month-"+month).Style(s.Width(7*monthDay+6*8), s.Gap(4)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+	days := s.Columns(s.Repeat(7, s.Fr(1)))
+	ui.Column().Key("month-"+month).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), days).Children(func() {
 			for _, name := range weekdayNames {
-				ui.Text(name).Style(s.Width(monthDay), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		for w, week := range weeks {
-			ui.Row().Key(fmt.Sprint("week-", w)).Style(s.Width(s.Fill), s.Height(monthDay), s.Gap(8)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
+			for w, week := range weeks {
 				for i, date := range week {
 					if date == "" {
-						ui.Column().Key(fmt.Sprint("blank-", w, "-", i)).Style(s.Width(monthDay), s.Height(monthDay))
+						ui.Row().Key(fmt.Sprint("blank-", w, "-", i))
 						continue
 					}
 					on := func() bool { return picked() == date }
-					ui.Column().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center),
-						s.Background(a.color(func(r roles) s.Color {
+					a.smoothBox(ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Justify(s.Center), s.Align(s.Center)),
+						func(r roles) s.Color {
 							if on() {
 								return r.Accent
 							}
 							return s.Transparent
-						})), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}),
-					).Role(ui.RoleButton).Label(date).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
-						ui.Text(date[8:]).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
+						}, nil, circle).Role(ui.RoleButton).Label(dayName(date)).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
+						ui.Text(strings.TrimPrefix(date[8:], "0")).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
 							switch {
 							case on():
 								return r.AccentText
@@ -278,11 +285,16 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 								return r.Accent
 							}
 							return r.Text
-						})))
+						})), s.Dynamic(func() s.Attr {
+							if on() || today() == date {
+								return s.FontWeight(s.Semibold)
+							}
+							return s.Attr{}
+						}))
 					})
 				}
-			})
-		}
+			}
+		})
 	})
 }
 
@@ -314,7 +326,9 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 			ui.Text(description).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
 		}
 		if action != nil {
-			ui.Button(action.label).Style(s.Height(50), s.Padding(0, 20), s.Radius(capsule)).OnClick(action.do)
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+				a.pillOf(action.label, pillPrimary, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto))
+			})
 		}
 	})
 }

@@ -18,6 +18,8 @@ func FormatAmount(amount int64, currency string) string {
 	return CurrencySymbol(currency) + formatNumber(amount)
 }
 
+func CurrencyName(code string) string { return currencies[code].Name }
+
 const convertedHome = "≈ NT$"
 
 func FormatConverted(amount int64, estimate bool) string {

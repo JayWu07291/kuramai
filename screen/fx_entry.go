@@ -59,7 +59,35 @@ func (e *Entry) SecondLabel() string {
 	if e.Kind == rules.KindTransfer {
 		return "換到的金額"
 	}
-	return "實際台幣金額"
+	return paidLabel
+}
+
+const paidLabel = "實際扣款 NT$"
+
+func (e *Entry) SecondCaption() string {
+	if e.paid() {
+		return paidLabel
+	}
+	return e.SecondLabel() + " " + e.Second.Currency
+}
+
+func (e *Entry) paid() bool {
+	allowed, ok := e.allowed()
+	return ok && allowed.Mode == rules.ModePaid
+}
+
+func (e *Entry) fillSecond() {
+	if !e.paid() || e.secondTyped || !e.Second.blank() && !e.Second.dim {
+		return
+	}
+	e.Second = Calculator{Currency: e.Second.Currency}
+	amount, ok := e.firstAmount()
+	r, known := e.fx.rates[e.rateDay()]
+	if !ok || !known || r.failed {
+		return
+	}
+	e.Second = showing(e.Second.Currency, rules.MulRate(amount, r.rate))
+	e.Second.dim = true
 }
 
 func (e *Entry) fit() {
@@ -68,10 +96,11 @@ func (e *Entry) fit() {
 	allowed, ok := e.allowed()
 	switch {
 	case !ok || allowed.Second == nil:
-		e.Second, e.SecondActive = Calculator{}, false
+		e.Second, e.SecondActive, e.secondTyped = Calculator{}, false, false
 	case e.Second.Currency != allowed.Second.Currency:
-		e.Second = Calculator{Currency: allowed.Second.Currency}
+		e.Second, e.secondTyped = Calculator{Currency: allowed.Second.Currency}, false
 	}
+	e.fillSecond()
 }
 
 func (e *Entry) fitCurrency() {
@@ -122,6 +151,9 @@ func (e *Entry) SecondAmount() string {
 	amount := e.secondAmount()
 	if amount == 0 {
 		return ""
+	}
+	if e.paid() {
+		return paidLabel + formatNumber(amount)
 	}
 	return e.SecondLabel() + " " + FormatAmount(amount, e.Second.Currency)
 }
@@ -188,7 +220,7 @@ func (e *Entry) rateDay() rules.RateDay {
 
 func (e *Entry) needsRate() bool {
 	c := e.conversion()
-	return c == byEstimate || c == byMarketRate
+	return c == byEstimate || c == byMarketRate || e.paid()
 }
 
 func (e *Entry) RateWanted() (currency, date string, ok bool) {
@@ -250,4 +282,5 @@ func (a *App) EntryRateRead(currency, date string, rate rules.Rate, err error) {
 		a.Entry.fx.rates = map[rules.RateDay]rateResult{}
 	}
 	a.Entry.fx.rates[rules.RateDay{Currency: currency, Date: date}] = rateResult{rate: rate, failed: err != nil}
+	a.Entry.fillSecond()
 }

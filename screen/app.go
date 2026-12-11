@@ -29,13 +29,14 @@ type App struct {
 	CashCount     *CashCountForm
 	changeSending *sendingChange
 
-	CategoriesOpen  bool
-	CategoriesKind  rules.Kind
-	Categories      Categories
-	CategoryForm    *CategoryForm
-	SubcategoryForm *SubcategoryForm
-	TagForm         *NameForm
-	MerchantForm    *NameForm
+	CategoriesOpen   bool
+	CategoriesKind   rules.Kind
+	Categories       Categories
+	CategoryForm     *CategoryForm
+	SubcategoryForm  *SubcategoryForm
+	TagForm          *NameForm
+	MerchantForm     *NameForm
+	CategoriesChange FormChange
 
 	Calendar      view.CalendarMonthData
 	Search        SearchResults

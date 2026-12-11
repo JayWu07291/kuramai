@@ -63,7 +63,7 @@ func TestTheMoreListShowsEveryItem(t *testing.T) {
 	_, tt := lunchItems(t)
 	tap(t, tt, "更多品項")
 	tt.Frame()
-	wantTexts(t, tt, "更多品項", "牛肉麵", "便當", "鍋貼")
+	wantTexts(t, tt, "午餐的品項", "牛肉麵", "便當", "鍋貼", "上次 $160・現金")
 }
 
 func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
@@ -72,8 +72,11 @@ func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "選 鍋貼")
 	tt.Frame()
-	if a.state.Entry.Item != "鍋貼" || a.sheet != sheetNone {
-		t.Errorf("品項 %q，清單還開著 %v", a.state.Entry.Item, a.sheet)
+	if sh := a.sheetSig.Peek(); sh != sheetNone {
+		t.Errorf("選了品項後清單還開著 %v", sh)
+	}
+	if !access(t, tt, "常用品項：鍋貼").Checked {
+		t.Error("選了鍋貼，常用品項的鍋貼沒有選起來")
 	}
 }
 
@@ -84,27 +87,27 @@ func TestTheAddSubcategoryButtonOpensItsForm(t *testing.T) {
 	if a.state.SubcategoryForm == nil {
 		t.Fatal("沒有新增子類別的表單")
 	}
-	wantTexts(t, tt, "名稱", "不新增")
+	wantTexts(t, tt, "新增子類別", "名稱", "主類別", "顏色", "圖示")
 }
 
 func TestATagTypedInTheTagSheetIsSent(t *testing.T) {
 	a, tt := entryApp(t)
-	tap(t, tt, "標籤", "新的標籤")
+	hidePad(t, tt)
+	tap(t, tt, "標籤", "新增標籤")
 	tt.Type("出差")
 	tt.Frame()
-	click(t, tt, "新增標籤")
+	click(t, tt, "新增")
 	tt.Frame()
 	if f := a.state.TagForm; f == nil || f.Name != "出差" || f.Change.State != screen.ChangeSending {
 		t.Errorf("新增標籤後的表單 %+v", f)
 	}
-	wantTexts(t, tt, "新增中")
 }
 
 func TestNotAddingClosesTheSubcategoryForm(t *testing.T) {
 	a, tt := entryApp(t)
 	tap(t, tt, "新增子類別")
 	tt.Frame()
-	click(t, tt, "不新增")
+	click(t, tt, "返回")
 	tt.Frame()
 	if a.state.SubcategoryForm != nil {
 		t.Error("「不新增」沒有關掉表單")
@@ -154,9 +157,9 @@ func TestTheSecondAmountBoxTakesTheKeypad(t *testing.T) {
 	e.ChooseMethod(rules.MethodEPay)
 	e.ChooseCurrency("JPY")
 	tt.Frame()
-	tap(t, tt, "1", "實際台幣金額", "2")
+	tap(t, tt, "1", "實際扣款 NT$", "2")
 	if e.Amount.Display() != "1" || e.Second.Display() != "2" {
-		t.Errorf("金額 %q，實際台幣金額 %q", e.Amount.Display(), e.Second.Display())
+		t.Errorf("金額 %q，實際扣款 %q", e.Amount.Display(), e.Second.Display())
 	}
 }
 
@@ -200,9 +203,10 @@ func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T)
 	if a.state.Entry.Amount.Display() != "7" {
 		t.Errorf("按「7」後金額 %q", a.state.Entry.Amount.Display())
 	}
+	hidePad(t, tt)
 	click(t, tt, "標籤")
 	tt.Frame()
-	if a.sheet != sheetTags {
+	if a.sheetSig.Peek() != sheetTags {
 		t.Error("「標籤」沒有打開 Bottom Sheet")
 	}
 	click(t, tt, "關閉")
@@ -219,8 +223,49 @@ func TestAShortcutURLOpensTheEntry(t *testing.T) {
 	a.openURL("kuramai-test://new?amount=120&item=%E6%8B%89%E9%BA%B5")
 	useSettings(a, entrySettings())
 	tt.Frame()
-	wantTexts(t, tt, "120")
-	if got, _ := tt.AccessByRole(ui.RoleTextField, "品項"); got.Value != "拉麵" {
-		t.Errorf("品項 %+v", got)
+	wantTexts(t, tt, "$120", "拉麵")
+}
+
+func TestANewTagClosesItsDialogWithoutCallingItTaken(t *testing.T) {
+	_, tt := entryApp(t)
+	hidePad(t, tt)
+	tap(t, tt, "標籤", "新增標籤")
+	tt.Type("出差")
+	tt.Frame()
+	click(t, tt, "新增")
+	tt.Frame()
+	noTexts(t, tt, "已有這個標籤", "例如：旅行-大阪")
+}
+
+func TestPressingDoneFinishesTypingBeforeTheKeyboardMovesAnything(t *testing.T) {
+	a, tt := entryApp(t)
+	tap(t, tt, "品項")
+	tt.Advance(settleTime)
+	r, ok := tt.Find("完成")
+	if !ok {
+		t.Fatal("沒有「完成」")
+	}
+	tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
+	tt.Frame()
+	if sh := a.sheetSig.Peek(); sh != sheetNone {
+		t.Errorf("按下「完成」後 sheet %v，要馬上收起", sh)
+	}
+}
+
+func TestTheFormPanelTakesTheTapsOverTheGridBehindIt(t *testing.T) {
+	a, tt := entryApp(t)
+	s := entrySettings()
+	for i := range 40 {
+		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
+	}
+	useSettings(a, s)
+	tt.Frame()
+	tt.Advance(settleTime)
+	before := access(t, tt, "午餐").Checked
+	amount := access(t, tt, "金額").Bounds
+	tt.ClickAt(ui.Point{X: 340, Y: amount.Y - 6})
+	tt.Frame()
+	if access(t, tt, "午餐").Checked != before {
+		t.Error("點表單面板的空白處，選到了後面的子類別")
 	}
 }

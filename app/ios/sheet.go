@@ -24,20 +24,18 @@ func (a *app) bottomSheet(title string, close func(), body func()) {
 					return s.Px(size.Get().Height - in.Top - t.Space(10))
 				}),
 				s.Padding(func() s.Edges {
-					return s.Pad(8, 24, safe.Get().Bottom+16, 24)
+					return s.Pad(8, pageX, max(safe.Get().Bottom, 16), pageX)
 				}),
-				s.Gap(t.Space(3)),
+				s.Gap(12),
 				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
 				s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100)),
 			).Role(ui.RoleDialog).Label(title).OnPressOutside(close)
 			a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0)
 			panel.Children(func() {
-				ui.Column().Key("grabber").Style(s.Width(36), s.Height(5), s.Radius(capsule), s.AlignSelf(s.Center),
-					s.Background(s.Palette.Border))
+				a.smoothBox(ui.Row().Key("grabber").Style(s.Width(36), s.Height(5), s.AlignSelf(s.Center)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					ui.Text(title).Style(s.FontSize(17), s.FontWeight(s.Semibold))
-					ui.Spacer()
-					ui.Button("關閉").Style(s.Height(tapTarget), s.Radius(capsule)).OnClick(close)
+					ui.Text(title).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold))
+					a.bareIcon("關閉", closeIcon, 22, nil, close)
 				})
 				ui.ScrollView().Key("body").Style(s.Width(s.Fill), s.Shrink(1), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(body)

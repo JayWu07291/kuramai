@@ -64,7 +64,7 @@ func liveCount(t *testing.T, a *app) int {
 
 func recordLunch(t *testing.T, a *app, tt *appTester) {
 	t.Helper()
-	tap(t, tt, "午餐", "1", "2", "0", "OK")
+	tap(t, tt, "記一筆", "午餐", "1", "2", "0", "OK")
 	tt.Frame()
 	if _, ok := tt.Find("OK"); ok {
 		t.Fatalf("記帳頁沒有關：texts %q", tt.Texts())
@@ -73,17 +73,17 @@ func recordLunch(t *testing.T, a *app, tt *appTester) {
 	tt.Frame()
 }
 
-func TestTheAppOpensOnTheEntryPageWithoutSigningIn(t *testing.T) {
+func TestTheAppOpensOnTheHomePageWithoutSigningIn(t *testing.T) {
 	a := offlineApp(t)
 	tt := tester(a)
 	a.start()
 	tt.Frame()
-	if _, ok := tt.Find("OK"); !ok {
-		t.Fatalf("啟動後沒有開記帳頁：texts %q", tt.Texts())
-	}
+	wantTexts(t, tt, "月支出")
+	noButtons(t, tt, "儲存")
 	jobs(a).drain()
 	t.Cleanup(func() { _ = a.back.store.Close() })
 	tt.Frame()
+	tap(t, tt, "記一筆")
 	wantTexts(t, tt, "早餐", "午餐")
 	if p := a.platform.(*fakePlatform); !slices.Contains(p.excluded, filepath.Join(a.dataDir, "test.db")) {
 		t.Errorf("帳本沒有排除 iCloud 備份：%q", p.excluded)

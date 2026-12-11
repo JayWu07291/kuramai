@@ -1,0 +1,76 @@
+package main
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+const swipeActionWidth = 72
+
+type swipe struct {
+	key, label, text string
+	icon             *ui.SVG
+	muted            bool
+	line             float32
+	act              func()
+}
+
+func (a *app) swipeRow(sw swipe) ui.Element {
+	open := a.openSwipe
+	at := ui.Point{}
+	if open.Peek() == sw.key {
+		at.X = -swipeActionWidth
+	}
+	offset := ui.NewSignal(at)
+	shown := ui.NewSignal(at)
+	moved := func() bool { return shown.Get().X < 0 }
+	var row ui.Element
+	ui.Box().Key(sw.key).Style(s.Width(s.Fill), s.Height(listRow), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
+		color := a.color(func(r roles) s.Color {
+			if sw.muted {
+				return r.TextMuted
+			}
+			return r.Text
+		})
+		ui.Column().Key("action").Style(
+			s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(swipeActionWidth),
+			s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Background(a.color(raised)),
+			s.Dynamic(func() s.Attr {
+				if moved() {
+					return s.Attr{}
+				}
+				return s.Opacity(0)
+			}),
+		).Role(ui.RoleButton).Label(sw.label).Focusable().OnClick(func() {
+			open.Set("")
+			offset.Set(ui.Point{})
+			sw.act()
+		}).Children(func() {
+			ui.Icon(sw.icon).Style(s.FontSize(20), s.TextColor(color))
+			ui.Text(sw.text).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(color))
+		})
+		row = ui.Row().Key("row").Style(s.Background(a.color(func(r roles) s.Color {
+			if moved() {
+				return r.Surface
+			}
+			return s.Transparent
+		}))).Draggable(offset, ui.DraggableOptions{
+			Axis:   s.Horizontal,
+			Shown:  shown,
+			Bounds: &ui.Rect{X: -swipeActionWidth, W: swipeActionWidth},
+			Snap:   ui.Nearest(ui.Point{}, ui.Point{X: -swipeActionWidth}),
+			OnSettle: func(p ui.Point) {
+				switch {
+				case p.X < 0:
+					open.Set(sw.key)
+				case open.Peek() == sw.key:
+					open.Set("")
+				}
+			},
+		})
+		if sw.line > 0 {
+			hairline(sw.line)
+		}
+	})
+	return row
+}

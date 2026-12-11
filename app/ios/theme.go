@@ -99,6 +99,10 @@ func (a *app) swatch(n int) func() s.Color {
 }
 
 func smoothPath(r ui.Rect, radii [4]float32) *ui.Path {
+	return ui.MustParsePath(smoothPathData(r, radii))
+}
+
+func smoothPathData(r ui.Rect, radii [4]float32) string {
 	w, h := float64(r.W), float64(r.H)
 	budget := min(w, h) / 2
 	type corner struct{ a, b, c, d, p, arc, radius float64 }
@@ -108,7 +112,7 @@ func smoothPath(r ui.Rect, radii [4]float32) *ui.Path {
 		if radius <= 0 {
 			continue
 		}
-		sm := min(smoothing, budget/radius-1)
+		sm := max(0, min(smoothing, budget/radius-1))
 		p := min((1+sm)*radius, budget)
 		arcMeasure := 90 * (1 - sm)
 		arc := math.Sin(rad2(arcMeasure/2)) * radius * math.Sqrt2
@@ -153,8 +157,7 @@ func smoothPath(r ui.Rect, radii [4]float32) *ui.Path {
 		f("c %g %g %g %g %g %g ", tl.c, -tl.d, tl.b+tl.c, -tl.d, tl.a+tl.b+tl.c, -tl.d)
 	}
 	sb.WriteString("Z")
-	path := ui.MustParsePath(sb.String())
-	return path
+	return sb.String()
 }
 
 func rad2(deg float64) float64 { return deg * math.Pi / 180 }
@@ -168,6 +171,75 @@ func cornersOf(radii []float32) [4]float32 {
 	}
 	r := radii[0]
 	return [4]float32{r, r, r, r}
+}
+
+type ringKind int
+
+const (
+	ringNone ringKind = iota
+	ringAccent
+	ringDanger
+	ringText
+)
+
+type boxPaint struct {
+	fill s.Color
+	ring ringKind
+}
+
+func radiusIn(radius float32, r ui.Rect) float32 {
+	if radius < 0 {
+		return min(r.W, r.H) * -radius / 100
+	}
+	return radius
+}
+
+func (a *app) smoothBox(el ui.Element, fill func(roles) s.Color, ring func() ringKind, radius float32, ringWidth ...float32) ui.Element {
+	width := float32(2)
+	if len(ringWidth) > 0 {
+		width = ringWidth[0]
+	}
+	c := ui.Current()
+	color := ui.AnimateColorTo(func() s.Color { return fill(a.look.Get().of(c.Theme().Dark)) }, motion("selection").animation())
+	paint := func() boxPaint {
+		p := boxPaint{fill: color.Get()}
+		if ring != nil {
+			p.ring = ring()
+		}
+		return p
+	}
+	ui.Watch(paint, func(_, _ boxPaint) { el.Repaint() })
+	return el.Draw(func(p *ui.Painter, r ui.Rect) {
+		colors := a.look.Peek().of(p.Theme().Dark)
+		now := ui.Untrack(paint)
+		radius := radiusIn(radius, r)
+		corners := cornersOf([]float32{radius})
+		p.Transform(ui.Translation(r.X, r.Y), func() {
+			p.FillPath(smoothPath(ui.Rect{W: r.W, H: r.H}, corners), now.fill)
+			color, ok := map[ringKind]s.Color{ringAccent: colors.Accent, ringDanger: colors.Danger, ringText: colors.Text}[now.ring]
+			if !ok {
+				return
+			}
+			half := width / 2
+			inset := cornersOf([]float32{radius - half})
+			p.Transform(ui.Translation(half, half), func() {
+				p.StrokePath(smoothPath(ui.Rect{W: r.W - width, H: r.H - width}, inset), width, color)
+			})
+		})
+	})
+}
+
+func (a *app) cornerMask(el ui.Element, behind func(roles) s.Color, radius float32) ui.Element {
+	corners := cornersOf([]float32{radius})
+	ui.Watch(a.look.Get, func(_, _ look) { el.Repaint() })
+	return el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		color := behind(a.look.Peek().of(p.Theme().Dark))
+		p.Transform(ui.Translation(r.X, r.Y), func() {
+			frame := fmt.Sprintf("M 0 0 L %g 0 L %g %g L 0 %g Z ", r.W, r.W, r.H, r.H)
+			shape := ui.MustParsePath(frame + smoothPathData(ui.Rect{W: r.W, H: r.H}, corners)).FillRule(ui.EvenOdd)
+			p.FillPath(shape, color)
+		})
+	})
 }
 
 func (a *app) smoothFill(el ui.Element, pick func(roles) s.Color, radii ...float32) ui.Element {

@@ -2,13 +2,15 @@ package screen
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
 
 type ItemRow struct {
-	Item  string
-	Label string
+	Item   string
+	Label  string
+	Detail string
 }
 
 func (e *Entry) ItemsWanted() (subcategoryID string, ok bool) {
@@ -38,9 +40,16 @@ func (e *Entry) FrequentItems() []ItemRow {
 	choices, _ := e.itemChoices()
 	var out []ItemRow
 	for _, c := range choices.Items {
-		out = append(out, ItemRow{Item: c.Item, Label: c.Item})
+		out = append(out, ItemRow{Item: c.Item, Label: c.Item, Detail: e.lastUseNote(c)})
 	}
 	return out
+}
+
+func (e *Entry) SearchItems(query string) []ItemRow {
+	query = strings.ToLower(strings.TrimSpace(query))
+	return slices.DeleteFunc(e.FrequentItems(), func(r ItemRow) bool {
+		return !strings.Contains(strings.ToLower(r.Item), query)
+	})
 }
 
 func (e *Entry) ChooseItem(item string) {
@@ -66,6 +75,7 @@ func (e *Entry) ChooseItem(item string) {
 		e.Amount.dim = true
 		e.filledIn = c.Currency
 	}
+	e.fillSecond()
 }
 
 func (e *Entry) TypeItem(text string) {

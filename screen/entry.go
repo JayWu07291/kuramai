@@ -25,6 +25,7 @@ type Entry struct {
 
 	Second       Calculator
 	SecondActive bool
+	secondTyped  bool
 
 	Error string
 
@@ -133,7 +134,12 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 	e.fitCategory()
 }
 
-func (e *Entry) Press(key CalcKey) { e.activeBox().Press(key) }
+func (e *Entry) Press(key CalcKey) {
+	box := e.activeBox()
+	e.secondTyped = e.secondTyped || box == &e.Second
+	box.Press(key)
+	e.fillSecond()
+}
 
 func (e *Entry) activeBox() *Calculator {
 	if e.SecondActive && e.HasSecond() {
@@ -203,6 +209,7 @@ func (e *Entry) ShiftDate(days int) {
 	if d, err := time.Parse(time.DateOnly, e.Date); err == nil {
 		e.Date = d.AddDate(0, 0, days).Format(time.DateOnly)
 	}
+	e.fillSecond()
 }
 
 func (e *Entry) DateLabel() string { return dayLabel(e.Date) }
@@ -277,6 +284,8 @@ func (e *Entry) Methods() []rules.PaymentMethod {
 	return nil
 }
 
+func (e *Entry) NeedsMethod() bool { return len(e.Methods()) > 1 }
+
 func (e *Entry) Merchants() []Choice {
 	return merchantChoices(e.settings.Merchants, e.merchantTagUses.Merchants)
 }
@@ -336,6 +345,10 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (Submission
 	}
 	if equalsWhereWaiting(&e.Amount, &e.Second) {
 		e.Error = ""
+		return Submission{}, false
+	}
+	if e.paid() && !e.SecondActive && (e.Second.blank() || e.Second.dim) {
+		e.Error, e.SecondActive = "", true
 		return Submission{}, false
 	}
 	sub, err := e.submit(now)

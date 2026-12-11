@@ -2,6 +2,7 @@ package screen
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -28,9 +29,10 @@ type SubcategoryForm struct {
 	Note       string
 	Change     FormChange
 
-	subcategory rules.Subcategory
-	categories  []rules.Category
-	forEntry    bool
+	subcategory   rules.Subcategory
+	categories    []rules.Category
+	subcategories []rules.Subcategory
+	forEntry      bool
 }
 
 func (f *SubcategoryForm) Editing() bool { return f.subcategory.ID != "" }
@@ -43,6 +45,20 @@ func (f *SubcategoryForm) Categories() []Choice {
 		}
 	}
 	return out
+}
+
+func (f *SubcategoryForm) Taken() string {
+	name := strings.TrimSpace(f.Name)
+	if name == "" {
+		return ""
+	}
+	for _, s := range f.subcategories {
+		if s.ID != f.subcategory.ID && s.CategoryID == f.CategoryID && s.Name == name {
+			c, _ := categoryOf(f.categories, f.CategoryID)
+			return "「" + c.Name + "」裡已有「" + name + "」"
+		}
+	}
+	return ""
 }
 
 func (f *SubcategoryForm) ChooseCategory(id string) {
@@ -113,9 +129,20 @@ func (a *App) CategoryArchive(archived bool) (Submission, bool) {
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
-	c := f.category
+	return a.archiveCategory(&f.Change, f.category, archived)
+}
+
+func (a *App) CategorySetArchived(id string, archived bool) (Submission, bool) {
+	c, ok := categoryOf(a.settings().Categories, id)
+	if !ok {
+		return Submission{}, false
+	}
+	return a.archiveCategory(&a.CategoriesChange, c, archived)
+}
+
+func (a *App) archiveCategory(change *FormChange, c rules.Category, archived bool) (Submission, bool) {
 	c.Archived = archived
-	return a.sendSettingsChange(&f.Change, rules.SaveCategory{Category: c}, false)
+	return a.sendSettingsChange(change, rules.SaveCategory{Category: c}, false)
 }
 
 func (a *App) lastCategoryOrder(kind rules.Kind) int {
@@ -136,10 +163,24 @@ func (a *App) EntryAddSubcategory() {
 	if a.Entry == nil {
 		return
 	}
-	if f := a.subcategoryForm("", a.Entry.CategoryID); f != nil && f.Kind == a.Entry.Kind {
+	categoryID := a.Entry.CategoryID
+	if categoryID == "" {
+		categoryID = a.firstCategory(a.Entry.Kind)
+	}
+	if f := a.subcategoryForm("", categoryID); f != nil && f.Kind == a.Entry.Kind {
 		f.forEntry = true
 		a.SubcategoryForm = f
 	}
+}
+
+func (a *App) firstCategory(kind rules.Kind) string {
+	first := rules.Category{}
+	for _, c := range a.settings().Categories {
+		if c.Kind == kind && !c.Archived && (first.ID == "" || c.SortOrder < first.SortOrder) {
+			first = c
+		}
+	}
+	return first.ID
 }
 
 func (a *App) subcategoryForm(id, categoryID string) *SubcategoryForm {
@@ -153,13 +194,14 @@ func (a *App) subcategoryForm(id, categoryID string) *SubcategoryForm {
 		return &SubcategoryForm{
 			Kind: sub.Kind, CategoryID: sub.CategoryID, Name: sub.Name, Icon: sub.Icon, Swatch: sub.Swatch,
 			Archived: sub.Archived, System: sub.IsSystem, Note: systemNotes[sub.ID], subcategory: sub, categories: s.Categories,
+			subcategories: s.Subcategories,
 		}
 	}
 	c, ok := categoryOf(s.Categories, categoryID)
 	if !ok || c.Archived {
 		return nil
 	}
-	return &SubcategoryForm{Kind: c.Kind, CategoryID: c.ID, Icon: c.Icon, Swatch: CategorySwatch(s.Categories, c.ID), categories: s.Categories}
+	return &SubcategoryForm{Kind: c.Kind, CategoryID: c.ID, Icon: c.Icon, Swatch: CategorySwatch(s.Categories, c.ID), categories: s.Categories, subcategories: s.Subcategories}
 }
 
 func (a *App) SubcategorySave() (Submission, bool) {
@@ -183,9 +225,21 @@ func (a *App) SubcategoryArchive(archived bool) (Submission, bool) {
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
-	sub := f.subcategory
+	return a.setArchived(&f.Change, f.subcategory, archived)
+}
+
+func (a *App) setArchived(change *FormChange, sub rules.Subcategory, archived bool) (Submission, bool) {
 	sub.Archived = archived
-	return a.sendSettingsChange(&f.Change, rules.SaveSubcategory{Subcategory: sub}, false)
+	return a.sendSettingsChange(change, rules.SaveSubcategory{Subcategory: sub}, false)
+}
+
+func (a *App) SubcategorySetArchived(id string, archived bool) (Submission, bool) {
+	subs := a.settings().Subcategories
+	i := slices.IndexFunc(subs, func(s rules.Subcategory) bool { return s.ID == id })
+	if i < 0 {
+		return Submission{}, false
+	}
+	return a.setArchived(&a.CategoriesChange, subs[i], archived)
 }
 
 func (a *App) lastSubcategoryOrder(categoryID string) int {

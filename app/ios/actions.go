@@ -43,26 +43,27 @@ type app struct {
 	native    iosnative.Bridge
 	nativeErr error
 
-	rev              *ui.Signal[int]
-	sheet            entrySheet
-	sheetSig         *ui.Signal[entrySheet]
-	newName          *ui.Signal[string]
-	choosingCurrency bool
-	currencyOpen     *ui.Signal[bool]
-	currencyWheel    *ui.ScrollState
-	wheelIndex       *ui.Signal[int]
-	ratesAsked       map[rules.RateDay]bool
-	itemsAsked       map[string]bool
+	rev          *ui.Signal[int]
+	sheetSig     *ui.Signal[entrySheet]
+	newName      *ui.Signal[string]
+	currencyOpen *ui.Signal[bool]
+	wheelIndex   *ui.Signal[int]
+	ratesAsked   map[rules.RateDay]bool
+	itemsAsked   map[string]bool
 
 	formAccount       string
 	askingCountDelete *ui.Signal[bool]
 
-	manageTab        *ui.Signal[manageTab]
-	formArchived     bool
-	formArchivable   bool
-	deletingEntry    *ui.Signal[bool]
-	subcatDialogOpen *ui.Signal[bool]
-	itemText         *ui.Signal[string]
+	manageTab     *ui.Signal[manageTab]
+	kindPager     *pager
+	tabPager      *pager
+	openSwipe     *ui.Signal[string]
+	showArchived  *ui.Signal[bool]
+	deletingEntry *ui.Signal[bool]
+	newTagOpen    *ui.Signal[bool]
+	dateOpen      *ui.Signal[bool]
+	dateMonth     *ui.Signal[string]
+	itemText      *ui.Signal[string]
 }
 
 func (a *app) today() string {
@@ -79,42 +80,37 @@ func (a *app) initSignals() {
 	a.rev = ui.NewSignal(0)
 	a.look = ui.NewSignal(lookOf(a.state.Themes))
 	a.toast = ui.NewSignal(toastNote{})
-	a.sheetSig = ui.NewSignal(a.sheet)
+	a.sheetSig = ui.NewSignal(sheetNone)
 	a.newName = ui.NewSignal("")
-	a.currencyOpen = ui.NewSignal(a.choosingCurrency)
-	a.currencyWheel = ui.NewScrollState()
+	a.currencyOpen = ui.NewSignal(false)
 	a.wheelIndex = ui.NewSignal(0)
 	a.askingCountDelete = ui.NewSignal(false)
 	a.manageTab = ui.NewSignal(manageKind)
+	a.openSwipe = ui.NewSignal("")
+	a.showArchived = ui.NewSignal(false)
+	a.newTagOpen = ui.NewSignal(false)
+	a.dateOpen = ui.NewSignal(false)
+	a.dateMonth = ui.NewSignal("")
 	item := ""
 	delEntry := false
-	subOpen := false
 	if a.state.Entry != nil {
 		item = a.state.Entry.Item
 		delEntry = a.state.Entry.AskingDelete
-		subOpen = a.state.SubcategoryForm != nil && !a.state.SubcategoryForm.Editing()
 	}
 	a.itemText = ui.NewSignal(item)
 	a.deletingEntry = ui.NewSignal(delEntry)
-	a.subcatDialogOpen = ui.NewSignal(subOpen)
 }
 
 func (a *app) bump() {
 	a.initSignals()
 	if a.state.Entry == nil {
-		a.sheet = sheetNone
 		if a.sheetSig.Peek() != sheetNone {
 			a.sheetSig.Set(sheetNone)
 		}
-		a.choosingCurrency = false
-		if a.currencyOpen.Peek() {
-			a.currencyOpen.Set(false)
-		}
-		if a.deletingEntry.Peek() {
-			a.deletingEntry.Set(false)
-		}
-		if a.subcatDialogOpen.Peek() {
-			a.subcatDialogOpen.Set(false)
+		for _, open := range []*ui.Signal[bool]{a.currencyOpen, a.deletingEntry, a.newTagOpen, a.dateOpen} {
+			if open.Peek() {
+				open.Set(false)
+			}
 		}
 	} else {
 		e := a.state.Entry
@@ -123,10 +119,6 @@ func (a *app) bump() {
 		}
 		if a.deletingEntry.Peek() != e.AskingDelete {
 			a.deletingEntry.Set(e.AskingDelete)
-		}
-		subOpen := a.state.SubcategoryForm != nil && !a.state.SubcategoryForm.Editing()
-		if a.subcatDialogOpen.Peek() != subOpen {
-			a.subcatDialogOpen.Set(subOpen)
 		}
 	}
 	if a.state.CashCount == nil && a.askingCountDelete.Peek() {
@@ -171,13 +163,28 @@ func (a *app) saveCategory() {
 	a.bump()
 }
 
-func (a *app) archiveCategory(archived bool) {
-	a.sendForm(a.state.CategoryArchive(archived))
+func (a *app) archiveSubcategory(archived bool) {
+	a.sendForm(a.state.SubcategoryArchive(archived))
 	a.bump()
 }
 
-func (a *app) archiveSubcategory(archived bool) {
-	a.sendForm(a.state.SubcategoryArchive(archived))
+func (a *app) swipeArchive(sub screen.SubcategoryRow) {
+	submission, ok := a.state.SubcategorySetArchived(sub.ID, !sub.Archived)
+	if c := a.state.CategoriesChange; !ok && c.State == screen.ChangeFailed {
+		a.platform.Haptic(HapticError)
+		a.showError("沒有" + archiveText(sub.Archived, "") + "：" + c.Error)
+	}
+	a.sendForm(submission, ok)
+	a.bump()
+}
+
+func (a *app) setCategoryArchived(g screen.CategoryRow, archived bool) {
+	submission, ok := a.state.CategorySetArchived(g.ID, archived)
+	if c := a.state.CategoriesChange; !ok && c.State == screen.ChangeFailed {
+		a.platform.Haptic(HapticError)
+		a.showError("沒有" + archiveText(!archived, "") + "：" + c.Error)
+	}
+	a.sendForm(submission, ok)
 	a.bump()
 }
 
@@ -198,7 +205,6 @@ func (a *app) openURL(raw string) {
 	}
 	if u.Host == "new" {
 		a.initSignals()
-		a.sheet, a.choosingCurrency = sheetNone, false
 		a.sheetSig.Set(sheetNone)
 		a.currencyOpen.Set(false)
 		a.state.OpenShortcut(raw, a.today())
