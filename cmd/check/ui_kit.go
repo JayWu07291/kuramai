@@ -38,29 +38,44 @@ func uiKitProblems(path string, src []byte) ([]string, error) {
 		return nil, err
 	}
 	names := map[string]string{}
+	var dotted []string
 	for _, imp := range file.Imports {
 		p, _ := strconv.Unquote(imp.Path.Value)
 		name := p[strings.LastIndex(p, "/")+1:]
 		if imp.Name != nil {
 			name = imp.Name.Name
 		}
+		if name == "." {
+			dotted = append(dotted, p)
+			continue
+		}
 		names[name] = p
 	}
 	var problems []string
-	ast.Inspect(file, func(n ast.Node) bool {
-		sel, ok := n.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		pkg, ok := sel.X.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		if why, banned := uiKitBanned[names[pkg.Name]][sel.Sel.Name]; banned {
-			problems = append(problems, fmt.Sprintf("%s:%d: %s.%s：%s", path, fset.Position(sel.Pos()).Line, pkg.Name, sel.Sel.Name, why))
+	report := func(pos token.Pos, shown, why string) {
+		problems = append(problems, fmt.Sprintf("%s:%d: %s：%s", path, fset.Position(pos).Line, shown, why))
+	}
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if pkg, ok := n.X.(*ast.Ident); ok {
+				if why, banned := uiKitBanned[names[pkg.Name]][n.Sel.Name]; banned {
+					report(n.Pos(), pkg.Name+"."+n.Sel.Name, why)
+				}
+			}
+			ast.Inspect(n.X, visit)
+			return false
+		case *ast.Ident:
+			for _, p := range dotted {
+				if why, banned := uiKitBanned[p][n.Name]; banned {
+					report(n.Pos(), n.Name, why)
+				}
+			}
 		}
 		return true
-	})
+	}
+	ast.Inspect(file, visit)
 	return problems, nil
 }
 

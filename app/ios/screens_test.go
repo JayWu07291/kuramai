@@ -26,7 +26,9 @@ type motionStrip struct {
 	act  string
 }
 
-var motionFrames = []time.Duration{0, 105, 210, 315, 420}
+const testerFrame = 16 * time.Millisecond
+
+var motionFrames = []time.Duration{0, 105 * time.Millisecond, 210 * time.Millisecond, 315 * time.Millisecond, 420 * time.Millisecond}
 
 func screenHome(t *testing.T) *appTester {
 	day := screen.HomeDay{Date: "2026-11-11", Label: "11/11 星期三", Rows: []screen.HomeRow{
@@ -39,36 +41,50 @@ func screenHome(t *testing.T) *appTester {
 
 func screenApp(t *testing.T) *appTester { return tester(offlineApp(t)) }
 
+func screenTab(name string) func(t *testing.T) *appTester {
+	return func(t *testing.T) *appTester {
+		tt := screenApp(t)
+		tap(t, tt, name)
+		return tt
+	}
+}
+
 func screenEntry(t *testing.T, steps ...string) *appTester {
 	_, tt := entryApp(t)
 	hidePad(t, tt)
-	for _, s := range steps {
-		click(t, tt, s)
-	}
+	tap(t, tt, steps...)
 	return tt
 }
 
 func screenCategories(t *testing.T, steps ...string) *appTester {
 	_, tt := categoriesShown(t, categorySettings())
-	for _, s := range steps {
-		click(t, tt, s)
-	}
+	tap(t, tt, steps...)
+	return tt
+}
+
+func screenAccounts(t *testing.T, steps ...string) *appTester {
+	_, tt := accountsShown(t)
+	tap(t, tt, steps...)
 	return tt
 }
 
 func stills() []still {
 	return []still{
 		{"home", screenHome},
-		{"stats", func(t *testing.T) *appTester { tt := screenApp(t); click(t, tt, "統計"); return tt }},
-		{"accounts", func(t *testing.T) *appTester { tt := screenApp(t); click(t, tt, "帳戶"); return tt }},
-		{"settings", func(t *testing.T) *appTester { tt := screenApp(t); click(t, tt, "設定"); return tt }},
+		{"stats", screenTab("統計")},
+		{"accounts", func(t *testing.T) *appTester { return screenAccounts(t) }},
+		{"account-form", func(t *testing.T) *appTester { return screenAccounts(t, "新增付款帳戶") }},
+		{"settings", screenTab("設定")},
 		{"entry-calculator", func(t *testing.T) *appTester { _, tt := entryApp(t); return tt }},
 		{"entry-expense", func(t *testing.T) *appTester { return screenEntry(t) }},
 		{"entry-income", func(t *testing.T) *appTester { return screenEntry(t, "收入") }},
 		{"entry-transfer", func(t *testing.T) *appTester { return screenEntry(t, "轉帳") }},
-		{"entry-date", func(t *testing.T) *appTester {
+		{"entry-date-dialog", func(t *testing.T) *appTester {
 			return screenEntry(t, "交易日 今日 2026/11/12 星期四，選擇日期")
 		}},
+		{"entry-tag-sheet", func(t *testing.T) *appTester { return screenEntry(t, "標籤") }},
+		{"entry-new-tag-dialog", func(t *testing.T) *appTester { return screenEntry(t, "標籤", "新增標籤") }},
+		{"entry-payment-page", func(t *testing.T) *appTester { return screenEntry(t, "付款") }},
 		{"categories-expense", func(t *testing.T) *appTester { return screenCategories(t) }},
 		{"categories-income", func(t *testing.T) *appTester { return screenCategories(t, "收入") }},
 		{"categories-merchants", func(t *testing.T) *appTester { return screenCategories(t, "店家") }},
@@ -134,8 +150,10 @@ func TestScreenCheck(t *testing.T) {
 			var frames []*image.RGBA
 			at := time.Duration(0)
 			for _, f := range motionFrames {
-				tt.Advance(f*time.Millisecond - at)
-				at = f * time.Millisecond
+				if f > at {
+					tt.Advance(f - at - testerFrame)
+					at = f
+				}
 				frames = append(frames, tt.Image())
 			}
 			savePNG(t, filepath.Join(dir, "motion-"+m.name+".png"), strip(frames))

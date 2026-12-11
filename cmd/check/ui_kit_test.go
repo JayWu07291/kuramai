@@ -34,6 +34,24 @@ func view() {
 	}
 }
 
+func TestUIKitFindsDotImports(t *testing.T) {
+	src := `package main
+
+import . "github.com/egoist/mygo/ui"
+
+func view() {
+	Button("存檔")
+}
+`
+	got, err := uiKitProblems("app/ios/view.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !strings.HasPrefix(got[0], "app/ios/view.go:6: Button") {
+		t.Errorf("dot import 的 Button 找到 %q，要 1 處", got)
+	}
+}
+
 func TestUIKitFollowsTheImportName(t *testing.T) {
 	src := `package main
 
