@@ -135,6 +135,7 @@ func allSteps() []checkStep {
 		{name: "avoid words", run: func(root string) error { return runAvoidWords(root, nil) }},
 		{name: "doc sizes", run: runDocSizes},
 		{name: "privacy", run: func(root string) error { return runPrivacyGuard(root, nil) }},
+		{name: "ui kit", run: runUIKit},
 		{name: "gofmt", run: runGofmt},
 		{name: "golangci-lint", run: runGolangciLint},
 		{name: "actionlint", run: func(root string) error {
@@ -162,8 +163,10 @@ func dispatch(root string, args []string) error {
 			return runDocSizes(root)
 		case "privacy-guard":
 			return runPrivacyGuard(root, args[1:])
+		case "ui-kit":
+			return runUIKit(root)
 		default:
-			return fmt.Errorf("不認得的子指令 %s，可用：comments、avoid-words、doc-sizes、privacy-guard", args[0])
+			return fmt.Errorf("不認得的子指令 %s，可用：comments、avoid-words、doc-sizes、privacy-guard、ui-kit", args[0])
 		}
 	}
 	for _, step := range allSteps() {
