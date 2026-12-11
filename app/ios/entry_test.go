@@ -64,6 +64,7 @@ func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 	_, tt := entryApp(t)
 	tap(t, tt, "轉帳")
 	tt.Frame()
+	tt.Advance(settleTime)
 	wantTexts(t, tt, "轉出", "轉入", "對調轉出和轉入")
 	noTexts(t, tt, "店家", "新增子類別", "付款")
 }

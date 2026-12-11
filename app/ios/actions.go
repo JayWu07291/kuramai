@@ -55,8 +55,8 @@ type app struct {
 	askingCountDelete *ui.Signal[bool]
 
 	manageTab     *ui.Signal[manageTab]
-	kindDir       *ui.Signal[float32]
-	tabDir        *ui.Signal[float32]
+	kindPager     *pager
+	tabPager      *pager
 	openSwipe     *ui.Signal[string]
 	showArchived  *ui.Signal[bool]
 	deletingEntry *ui.Signal[bool]
@@ -86,8 +86,6 @@ func (a *app) initSignals() {
 	a.wheelIndex = ui.NewSignal(0)
 	a.askingCountDelete = ui.NewSignal(false)
 	a.manageTab = ui.NewSignal(manageKind)
-	a.kindDir = ui.NewSignal(float32(1))
-	a.tabDir = ui.NewSignal(float32(1))
 	a.openSwipe = ui.NewSignal("")
 	a.showArchived = ui.NewSignal(false)
 	a.newTagOpen = ui.NewSignal(false)

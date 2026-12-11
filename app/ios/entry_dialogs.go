@@ -364,7 +364,7 @@ func (a *app) currencyDialog() {
 		}
 		a.dialogPanel(panel, dialogWidth)
 		dialogTitle("幣別")
-		ui.Column().Style(s.Width(s.Fill)).Children(func() { wheelList(a.wheelIndex, currencies) })
+		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.wheelList(a.wheelIndex, currencies) })
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			a.pill("取消", false, false, nil, func() { a.currencyOpen.Set(false) })
 			a.pill("確定", true, false, nil, func() {
@@ -388,30 +388,38 @@ const datePickerWidth = 7*44 + 2*16
 func (a *app) dateDialog() {
 	ui.Dialog(a.dateOpen, func(panel ui.Element) {
 		a.dialogPanel(panel, datePickerWidth)
-		ui.Dynamic(func() {
+		a.monthPanel(a.dateMonth, func() string {
 			a.rev.Get()
-			e := a.state.Entry
-			month := a.dateMonth.Get()
-			if e == nil {
-				return
+			if e := a.state.Entry; e != nil {
+				return e.Date
 			}
-			pick := func(date string) {
-				a.platform.Haptic(HapticSelection)
+			return ""
+		}, func(date string) {
+			if e := a.state.Entry; e != nil {
 				e.ChooseDate(date)
-				a.dateOpen.Set(false)
-				a.bump()
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-				ui.Text(screen.MonthLabel(month)).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.Padding(0, 0, 0, 8))
-				ui.Row().Key("today").Style(s.Height(tapTarget), s.Padding(0, 8), s.Align(s.Center)).Role(ui.RoleButton).Label("今日").Focusable().OnClick(func() {
-					pick(a.state.Today())
-				}).Children(func() {
-					ui.Text("今日").Style(s.FontSize(17), s.TextColor(s.Palette.Accent))
-				})
-				a.bareIcon("上個月", previousIcon, 20, nil, func() { a.dateMonth.Set(screen.ShiftMonth(month, -1)) })
-				a.bareIcon("下個月", nextIcon, 20, nil, func() { a.dateMonth.Set(screen.ShiftMonth(month, 1)) })
-			})
-			a.monthGrid(month, func() string { return e.Date }, a.state.Today, pick)
+			a.dateOpen.Set(false)
+			a.bump()
 		})
+	})
+}
+
+func (a *app) monthPanel(month *ui.Signal[string], picked func() string, pick func(date string)) {
+	choose := func(date string) {
+		a.platform.Haptic(HapticSelection)
+		pick(date)
+	}
+	ui.DynamicOn(month.Get, func(m string) {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text(screen.MonthLabel(m)).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.Padding(0, 0, 0, 8))
+			ui.Row().Key("today").Style(s.Height(tapTarget), s.Padding(0, 8), s.Align(s.Center)).Role(ui.RoleButton).Label("今日").Focusable().OnClick(func() {
+				choose(a.state.Today())
+			}).Children(func() {
+				ui.Text("今日").Style(s.FontSize(17), s.TextColor(s.Palette.Accent))
+			})
+			a.bareIcon("上個月", previousIcon, 20, nil, func() { month.Set(screen.ShiftMonth(m, -1)) })
+			a.bareIcon("下個月", nextIcon, 20, nil, func() { month.Set(screen.ShiftMonth(m, 1)) })
+		})
+		a.monthGrid(m, picked, a.state.Today, choose)
 	})
 }

@@ -40,32 +40,25 @@ func (a *app) entryForm() {
 			}
 			return s.Px(h)
 		})).Children(func() {
-			a.kindSlide("form", []s.Attr{s.Gap(8)}, func() {
-				ui.Dynamic(func() {
-					a.rev.Get()
-					e := a.state.Entry
-					if e == nil {
-						return
+			a.kindPages([]s.Attr{s.Gap(8)}, func(e *screen.Entry) {
+				if e.Kind == rules.KindTransfer {
+					a.transferAmounts(e)
+					a.itemBox(e, 44, true)
+				} else {
+					a.amountRow(e)
+					if e.HasSecond() {
+						a.paidRow(e)
 					}
-					if e.Kind == rules.KindTransfer {
-						a.transferAmounts(e)
-						a.itemBox(e, 44, true)
-					} else {
-						a.amountRow(e)
-						if e.HasSecond() {
-							a.paidRow(e)
-						}
-						a.itemChips(e)
-					}
-					a.datePill(e)
-					a.formRows(e)
-					ui.Column().Key("push-ok").Style(s.Grow(1))
-					ui.Row().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
-						a.pill("OK", true, false, func() bool {
-							a.rev.Get()
-							return !a.state.SettingsReady()
-						}, a.saveEntry).Label("儲存")
-					})
+					a.itemChips(e)
+				}
+				a.datePill(e)
+				a.formRows(e)
+				ui.Column().Key("push-ok").Style(s.Grow(1))
+				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+					a.pill("OK", true, false, func() bool {
+						a.rev.Get()
+						return !a.state.SettingsReady()
+					}, a.saveEntry).Label("儲存")
 				})
 			})
 		})
@@ -80,25 +73,18 @@ func (a *app) entryKind() rules.Kind {
 	return a.state.Entry.Kind
 }
 
-func (a *app) kindSlide(key string, attrs []s.Attr, page func()) {
-	first := true
-	ui.DynamicOn(a.entryKind, func(k rules.Kind) {
-		style := append([]s.Attr{s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)}, attrs...)
-		style = append(style, slideAcross(a.kindDir, !first)...)
-		first = false
-		ui.Column().Key(key + "-" + string(k)).Style(style...).Children(page)
-	})
-}
+var entryKinds = []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer}
 
-func slideAcross(dir *ui.Signal[float32], enter bool) []s.Attr {
-	attrs := []s.Attr{
-		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Pose: true}),
-		s.Dynamic(func() s.Attr { return s.Exit(s.TranslatePercent(-100*dir.Get(), 0)) }),
+func (a *app) kindPages(attrs []s.Attr, body func(e *screen.Entry)) {
+	for _, k := range entryKinds {
+		a.kindPager.page(string(k), attrs, func() {
+			a.kindPager.whileCurrent(string(k), a.rev.Get, func() {
+				if e := a.state.Entry; e != nil {
+					body(e)
+				}
+			})
+		})
 	}
-	if enter {
-		attrs = append(attrs, s.Enter(s.TranslatePercent(100*dir.Peek(), 0)))
-	}
-	return attrs
 }
 
 func (a *app) amountRow(e *screen.Entry) {
@@ -262,7 +248,7 @@ func (a *app) itemChips(e *screen.Entry) {
 }
 
 func (a *app) datePill(e *screen.Entry) {
-	a.smoothFill(ui.Row().Key("date").Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.Radius(capsule), s.NoShrink(true)), raised, capsule).Children(func() {
+	a.smoothFill(ui.Row().Key("date").Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)), raised, capsule).Children(func() {
 		a.bareIcon("前一天", previousIcon, 18, nil, func() {
 			e.ShiftDate(-1)
 			a.bump()
@@ -400,7 +386,7 @@ func (a *app) entryPad() {
 		})
 		a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
 			ui.Row().Key("grabber").Style(s.Width(s.Fill), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).Label("往下滑關掉計算機").Children(func() {
-				ui.Row().Style(s.Width(36), s.Height(5), s.Radius(capsule), s.Background(s.Palette.TextMuted))
+				a.smoothBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
 			ui.Dynamic(func() {
 				a.rev.Get()

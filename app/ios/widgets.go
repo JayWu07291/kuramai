@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
@@ -22,6 +23,7 @@ const (
 	dialogRadius   = 28
 	cardRadius     = 20
 	capsule        = 999
+	circle         = 999
 	monthDay       = 40
 )
 
@@ -32,9 +34,7 @@ func topBar(title string, back func(), trailing func()) {
 	ui.Row().Key("top-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(tapTarget*2), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
 			if back != nil {
-				ui.Button("").Label("返回").Style(s.Width(tapTarget), s.Height(tapTarget), s.Background(s.Transparent)).OnClick(back).Children(func() {
-					ui.Icon(previousIcon).Style(s.FontSize(24))
-				})
+				iconButton("返回", previousIcon).OnClick(back)
 			}
 		})
 		ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
@@ -108,14 +108,13 @@ func (a *app) tabCapsule() {
 				}
 				return r.TextMuted
 			})
-			ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2),
-				s.Radius(capsule), s.Background(a.color(func(r roles) s.Color {
+			a.smoothBox(ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)),
+				func(r roles) s.Color {
 					if on() {
 						return r.Raised
 					}
 					return s.Transparent
-				})), ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Colors: true}),
-			).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
+				}, nil, capsule).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
 				a.openTab(it.tab)
 			}).Children(func() {
 				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))
@@ -132,7 +131,7 @@ func (a *app) openTab(tab screen.Tab) {
 	at := func(t screen.Tab) int {
 		return slices.IndexFunc(tabs, func(it tabItem) bool { return it.tab == t })
 	}
-	a.tabDir.Set(direction(at(a.state.Tab), at(tab)))
+	a.tabPager.push(tabKey(tab), direction(at(a.state.Tab), at(tab)))
 	a.state.Open(tab)
 	a.bump()
 }
@@ -175,7 +174,7 @@ func (a *app) confirmDialog(open *ui.Signal[bool], question, detail, keep, act s
 
 const wheelRow = 44
 
-func wheelList(index *ui.Signal[int], choices []screen.Choice) {
+func (a *app) wheelList(index *ui.Signal[int], choices []screen.Choice) {
 	last := float32(len(choices) - 1)
 	at := func(i int) ui.Point { return ui.Point{Y: -float32(i) * wheelRow} }
 	offset := ui.NewSignal(at(index.Peek()))
@@ -183,8 +182,8 @@ func wheelList(index *ui.Signal[int], choices []screen.Choice) {
 	nearest := func(p ui.Point) int { return int(min(max(-p.Y/wheelRow+0.5, 0), last+0.5)) }
 	pressY := float32(0)
 	ui.Box().Key("wheel-frame").Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
-		ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow),
-			s.Radius(capsule), s.Background(s.Palette.SurfacePressed))
+		a.smoothBox(ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow)),
+			raised, nil, capsule)
 		ui.Column().Key("wheel").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow)).
 			Draggable(offset, ui.DraggableOptions{
 				Axis:   s.Vertical,
@@ -271,15 +270,14 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 						continue
 					}
 					on := func() bool { return picked() == date }
-					ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center),
-						s.Background(a.color(func(r roles) s.Color {
+					a.smoothBox(ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Justify(s.Center), s.Align(s.Center)),
+						func(r roles) s.Color {
 							if on() {
 								return r.Accent
 							}
 							return s.Transparent
-						})), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}),
-					).Role(ui.RoleButton).Label(dayName(date)).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
-						ui.Text(date[8:]).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
+						}, nil, circle).Role(ui.RoleButton).Label(dayName(date)).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
+						ui.Text(strings.TrimPrefix(date[8:], "0")).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
 							switch {
 							case on():
 								return r.AccentText
@@ -328,7 +326,9 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 			ui.Text(description).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
 		}
 		if action != nil {
-			ui.Button(action.label).Style(s.Height(50), s.Padding(0, 20), s.Radius(capsule)).OnClick(action.do)
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+				a.pillOf(action.label, pillPrimary, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto))
+			})
 		}
 	})
 }

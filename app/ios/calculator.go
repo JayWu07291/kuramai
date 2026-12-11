@@ -35,16 +35,15 @@ func (a *app) calculator(box screen.Calculator, press func(screen.CalcKey), canS
 		ok := box.OKText()
 		equals := box.Operator() != ""
 		off := !equals && !canSave
-		ui.Row().Key("ok").Style(
-			s.Width(keySize), s.Height(2*keySize+keyGap), s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center),
+		a.smoothBox(ui.Row().Key("ok").Style(
+			s.Width(keySize), s.Height(2*keySize+keyGap), s.Justify(s.Center), s.Align(s.Center),
 			s.Pressed(s.Opacity(0.8)), s.RowStart(3), s.ColumnStart(5), s.RowSpan(2),
-			s.Background(a.color(func(r roles) s.Color {
-				if off {
-					return r.PrimaryDisabled
-				}
-				return r.Accent
-			})),
-		).Role(ui.RoleButton).Label(ok).Disabled(off).Focusable().OnClick(func() {
+		), func(r roles) s.Color {
+			if off {
+				return r.PrimaryDisabled
+			}
+			return r.Accent
+		}, nil, capsule).Role(ui.RoleButton).Label(ok).Disabled(off).Focusable().OnClick(func() {
 			switch {
 			case equals:
 				press(screen.KeyEquals)
@@ -74,14 +73,13 @@ func (a *app) calcButton(k calcKey, operator screen.CalcKey, row, col int) ui.El
 		}
 		return r.Text
 	})
-	el := ui.Row().Key(k.name).Style(s.Width(keySize), s.Height(keySize), s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center),
-		s.Pressed(s.Opacity(0.7)), s.RowStart(row), s.ColumnStart(col),
-		s.Background(a.color(func(r roles) s.Color {
-			if on {
-				return r.Accent
-			}
-			return r.Raised
-		}))).Role(ui.RoleButton).Label(k.name).Focusable()
+	el := a.smoothBox(ui.Row().Key(k.name).Style(s.Width(keySize), s.Height(keySize), s.Justify(s.Center), s.Align(s.Center),
+		s.Pressed(s.Opacity(0.7)), s.RowStart(row), s.ColumnStart(col)), func(r roles) s.Color {
+		if on {
+			return r.Accent
+		}
+		return r.Raised
+	}, nil, circle).Role(ui.RoleButton).Label(k.name).Focusable()
 	if operatorKey {
 		el.Checked(on)
 	}

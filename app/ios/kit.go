@@ -30,7 +30,7 @@ func direction(from, to int) float32 {
 
 func (a *app) bareIcon(label string, icon *ui.SVG, size float32, color func() s.Color, act func()) ui.Element {
 	el := ui.Row().Key(label).Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
-		s.Pressed(s.Opacity(0.5))).Role(ui.RoleButton).Label(label).Focusable().OnClick(act)
+		s.Pressed(s.Opacity(0.5)), s.Disabled(s.Opacity(0.4))).Role(ui.RoleButton).Label(label).Focusable().OnClick(act)
 	el.Children(func() {
 		attrs := []s.Attr{s.FontSize(size)}
 		if color != nil {
@@ -131,16 +131,15 @@ func (a *app) chip(key, text string, on func() bool, panel bool, pick func()) ui
 	el := ui.Row().Key(key).Style(s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)).
 		Role(ui.RoleButton).Label(text).Checked(on).Focusable().OnClick(pick)
 	el.Children(func() {
-		ui.Row().Style(s.Height(chipHeight), s.Padding(0, 12), s.Align(s.Center), s.Radius(capsule),
-			s.Background(a.color(func(r roles) s.Color {
-				switch {
-				case on():
-					return r.Accent
-				case panel:
-					return r.Raised
-				}
-				return r.Surface
-			})), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true})).Children(func() {
+		a.smoothBox(ui.Row().Style(s.Height(chipHeight), s.Padding(0, 12), s.Align(s.Center)), func(r roles) s.Color {
+			switch {
+			case on():
+				return r.Accent
+			case panel:
+				return r.Raised
+			}
+			return r.Surface
+		}, nil, capsule).Children(func() {
 			ui.Text(text).Style(s.FontSize(15), s.SingleLine(true), s.TextColor(a.color(func(r roles) s.Color {
 				if on() {
 					return r.AccentText
@@ -161,7 +160,8 @@ func cardTitle(text string) {
 }
 
 func (a *app) card(key string, body func()) ui.Element {
-	el := ui.Column().Key(key).Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(cardRadius), s.Overflow(s.Clip))
+	el := ui.Column().Key(key).Style(s.Width(s.Fill), s.NoShrink(true), s.Overflow(s.Clip))
+	a.cornerMask(el, func(r roles) s.Color { return r.Background }, cardRadius)
 	return a.smoothFill(el, surface, cardRadius).Children(body)
 }
 
@@ -279,33 +279,51 @@ func (a *app) field(value *ui.Signal[string], f fieldSpec) *ui.TextInputElement 
 }
 
 func (a *app) searchField(value *ui.Signal[string], placeholder string) {
-	a.smoothFill(ui.Row().Key("search").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.Radius(capsule), s.NoShrink(true)), surface, capsule).Children(func() {
+	a.smoothFill(ui.Row().Key("search").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.NoShrink(true)), surface, capsule).Children(func() {
 		ui.Icon(searchIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
 		ui.TextInputBase(value).Placeholder(placeholder).ReturnKey(ui.ReturnSearch).Label(placeholder).Style(s.Grow(1), s.Height(tapTarget), s.FontSize(17))
 	})
 }
 
+type pillKind int
+
+const (
+	pillPrimary pillKind = iota
+	pillPanel
+	pillPage
+)
+
 func (a *app) pill(label string, primary, danger bool, off func() bool, act func()) ui.Element {
+	kind := pillPanel
+	if primary {
+		kind = pillPrimary
+	}
+	return a.pillOf(label, kind, danger, off, act)
+}
+
+func (a *app) pillOf(label string, kind pillKind, danger bool, off func() bool, act func()) ui.Element {
 	if off == nil {
 		off = func() bool { return false }
 	}
-	el := ui.Row().Key(label).Style(s.Height(50), s.Grow(1), s.Basis(0), s.Justify(s.Center), s.Align(s.Center), s.Radius(capsule),
-		s.Pressed(s.Opacity(0.8)),
-		s.Background(a.color(func(r roles) s.Color {
-			switch {
-			case primary && off():
-				return r.PrimaryDisabled
-			case primary:
-				return r.Accent
-			}
-			return r.Raised
-		}))).Role(ui.RoleButton).Label(label).Disabled(off).Focusable().OnClick(func() {
+	primary := kind == pillPrimary
+	el := a.smoothBox(ui.Row().Key(label).Style(s.Height(50), s.Grow(1), s.Basis(0), s.Padding(0, 20), s.Justify(s.Center), s.Align(s.Center),
+		s.Pressed(s.Opacity(0.8))), func(r roles) s.Color {
+		switch {
+		case primary && off():
+			return r.PrimaryDisabled
+		case primary:
+			return r.Accent
+		case kind == pillPage:
+			return r.Surface
+		}
+		return r.Raised
+	}, nil, capsule).Role(ui.RoleButton).Label(label).Disabled(off).Focusable().OnClick(func() {
 		if !off() {
 			act()
 		}
 	})
 	el.Children(func() {
-		ui.Text(label).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(a.color(func(r roles) s.Color {
+		ui.Text(label).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(a.color(func(r roles) s.Color {
 			switch {
 			case primary && off():
 				return r.PrimaryDisabledText

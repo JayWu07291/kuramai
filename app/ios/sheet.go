@@ -32,8 +32,7 @@ func (a *app) bottomSheet(title string, close func(), body func()) {
 			).Role(ui.RoleDialog).Label(title).OnPressOutside(close)
 			a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0)
 			panel.Children(func() {
-				ui.Row().Key("grabber").Style(s.Width(36), s.Height(5), s.Radius(capsule), s.AlignSelf(s.Center),
-					s.Background(s.Palette.TextMuted))
+				a.smoothBox(ui.Row().Key("grabber").Style(s.Width(36), s.Height(5), s.AlignSelf(s.Center)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 					ui.Text(title).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold))
 					a.bareIcon("關閉", closeIcon, 22, nil, close)

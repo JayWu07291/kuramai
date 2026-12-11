@@ -112,17 +112,19 @@ func (a *app) subcategoryPage() {
 								for i := range len(roles{}.Swatches) {
 									n := i + 1
 									on := n == f.Swatch
-									ring := ui.Row().Key(fmt.Sprint("color-", n)).Style(s.Width(swatchSize+2*(ringGap+ringWidth)), s.Height(swatchSize+2*(ringGap+ringWidth)),
-										s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center))
-									if on {
-										ring.Style(s.BorderWidth(ringWidth), s.BorderColor(s.Palette.Accent))
-									}
+									ring := a.smoothBox(ui.Row().Key(fmt.Sprint("color-", n)).Style(s.Width(swatchSize+2*(ringGap+ringWidth)), s.Height(swatchSize+2*(ringGap+ringWidth)),
+										s.Justify(s.Center), s.Align(s.Center)), func(roles) s.Color { return s.Transparent }, func() ringKind {
+										if on {
+											return ringAccent
+										}
+										return ringNone
+									}, circle, ringWidth)
 									ring.Role(ui.RoleButton).Label(colorName(i)).Checked(on).Focusable().OnClick(func() {
 										a.platform.Haptic(HapticSelection)
 										f.Swatch = n
 										a.bump()
 									}).Children(func() {
-										ui.Row().Style(s.Width(swatchSize), s.Height(swatchSize), s.Radius(capsule), s.Background(a.swatch(n)))
+										a.smoothBox(ui.Row().Style(s.Width(swatchSize), s.Height(swatchSize)), func(r roles) s.Color { return r.Swatches[n-1] }, nil, circle)
 									})
 								}
 							})
@@ -176,10 +178,10 @@ const (
 func (a *app) subcategoryArchive(f *screen.SubcategoryForm) {
 	ui.Column().Key("archive").Style(s.Width(s.Fill), s.Gap(8), s.Margin(16, 0, 0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
-			a.pill(archiveText(f.Archived, ""), false, !f.Archived, func() bool {
+			a.pillOf(archiveText(f.Archived, ""), pillPage, !f.Archived, func() bool {
 				a.rev.Get()
 				return f.System || !a.canChange(f.Change)
-			}, func() { a.archiveSubcategory(!f.Archived) }).Style(s.Background(s.Palette.Surface))
+			}, func() { a.archiveSubcategory(!f.Archived) })
 		})
 		note := f.Note
 		if f.System {
