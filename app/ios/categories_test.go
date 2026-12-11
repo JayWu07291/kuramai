@@ -38,6 +38,7 @@ func TestManageOpensTheCategoriesOfTheEntrysKind(t *testing.T) {
 	tap(t, tt, "顯示已封存")
 	wantTexts(t, tt, "封存的點心")
 	click(t, tt, "收入")
+	tt.Advance(settleTime)
 	wantTexts(t, tt, "薪水", "薪資")
 	noButtons(t, tt, "封存 午餐")
 	click(t, tt, "標籤")

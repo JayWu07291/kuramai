@@ -18,7 +18,7 @@ const (
 	formLine     = 36
 )
 
-func (a *app) entryForm() {
+func (a *app) entryForm(key string) {
 	safe := ui.Current().SafeArea()
 	panel := ui.Column().Key("form").Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0),
@@ -32,15 +32,12 @@ func (a *app) entryForm() {
 		}),
 	).OnPointer(func(ui.PointerEvent) {})
 	a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
-		ui.Box().Key("form-pages").Style(s.Width(s.Fill), s.Position(s.Relative), s.Overflow(s.Clip), s.Height(func() s.Length {
-			a.rev.Get()
+		a.kindBody(key, func(e *screen.Entry) {
 			h := float32(formHeight - 12)
-			if e := a.state.Entry; e != nil && e.Kind != rules.KindTransfer && e.HasSecond() {
+			if e.Kind != rules.KindTransfer && e.HasSecond() {
 				h += formRow + 8
 			}
-			return s.Px(h)
-		})).Children(func() {
-			a.kindPages([]s.Attr{s.Gap(8)}, func(e *screen.Entry) {
+			ui.Column().Key("form-body").Style(s.Width(s.Fill), s.Height(h), s.Gap(8)).Children(func() {
 				if e.Kind == rules.KindTransfer {
 					a.transferAmounts(e)
 					a.itemBox(e, 44, true)
@@ -75,22 +72,18 @@ func (a *app) entryKind() rules.Kind {
 
 var entryKinds = []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer}
 
-func (a *app) kindPages(attrs []s.Attr, body func(e *screen.Entry)) {
-	for _, k := range entryKinds {
-		a.kindPager.page(string(k), attrs, func() {
-			a.kindPager.whileCurrent(string(k), a.rev.Get, func() {
-				if e := a.state.Entry; e != nil {
-					body(e)
-				}
-			})
-		})
-	}
+func (a *app) kindBody(key string, body func(e *screen.Entry)) {
+	a.kindPager.whileCurrent(key, a.rev.Get, func() {
+		if e := a.state.Entry; e != nil {
+			body(e)
+		}
+	})
 }
 
 func (a *app) amountRow(e *screen.Entry) {
 	ui.Row().Key("amount-row").Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
 		ui.Icon(categoryIcon(e.SubcategoryIcon(e.SubcategoryID))).Style(s.FontSize(24), s.TextColor(s.Palette.Accent), s.NoShrink(true))
-		a.currencyTag(e.Amount.Currency, len(e.Currencies()) > 0, func() { a.openCurrencyWheel(e) })
+		a.currencyTag("currency", e.Amount.Currency, len(e.Currencies()) > 0, func() { a.openCurrencyWheel(e) })
 		sub, bad := e.Converted(), false
 		if p := e.Amount.Problem(); p != "" {
 			sub, bad = p, true
@@ -118,8 +111,8 @@ func (a *app) paidRow(e *screen.Entry) {
 	})
 }
 
-func (a *app) currencyTag(code string, open bool, choose func()) {
-	el := a.smoothBox(ui.Row().Key("currency").Style(s.Width(48), s.Height(28), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)),
+func (a *app) currencyTag(key, code string, open bool, choose func()) {
+	el := a.smoothBox(ui.Row().Key(key).Style(s.Width(48), s.Height(28), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)),
 		raised, nil, tagRadius).Role(ui.RoleButton).Label("幣別 " + code)
 	if open {
 		el.Focusable().OnClick(choose)
@@ -200,7 +193,7 @@ func (a *app) itemBox(e *screen.Entry, height float32, full bool) {
 
 func (a *app) transferAmounts(e *screen.Entry) {
 	ui.Row().Key("transfer-amounts").Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
-		a.currencyTag(e.Amount.Currency, false, nil)
+		a.currencyTag("currency", e.Amount.Currency, false, nil)
 		a.amountBox(amountBox{key: "first", label: "金額", box: e.Amount, sub: cmp.Or(e.Amount.Problem(), e.FxGainLoss(), " "), bad: e.Amount.Problem() != "", active: e.Keypad && !e.SecondActive, height: formRow, choose: func() {
 			e.ChooseSecond(false)
 			e.Keypad = true
@@ -208,7 +201,7 @@ func (a *app) transferAmounts(e *screen.Entry) {
 		}})
 		ui.Icon(transferIcon).Style(s.FontSize(22), s.TextColor(s.Palette.TextMuted), s.Width(24), s.NoShrink(true))
 		if e.HasSecond() {
-			a.currencyTag(e.Second.Currency, false, nil)
+			a.currencyTag("second-currency", e.Second.Currency, false, nil)
 			a.amountBox(amountBox{key: "second", label: e.SecondLabel(), box: e.Second, sub: cmp.Or(e.Second.Problem(), e.ExchangeRate(), " "), bad: e.Second.Problem() != "", active: e.Keypad && e.SecondActive, height: formRow, choose: func() {
 				e.ChooseSecond(true)
 				e.Keypad = true
@@ -216,7 +209,7 @@ func (a *app) transferAmounts(e *screen.Entry) {
 			}})
 			return
 		}
-		a.currencyTag(e.Amount.Currency, false, nil)
+		a.currencyTag("second-currency", e.Amount.Currency, false, nil)
 		a.amountBox(amountBox{key: "second", label: "轉入金額", box: e.Amount, sub: " ", mirror: true, height: formRow})
 	})
 }
@@ -353,7 +346,7 @@ func activeBox(e *screen.Entry) screen.Calculator {
 	return e.Amount
 }
 
-func (a *app) entryPad() {
+func (a *app) entryPad(key string) {
 	safe := ui.Current().SafeArea()
 	ui.Show(func() bool {
 		a.rev.Get()
@@ -388,12 +381,7 @@ func (a *app) entryPad() {
 			ui.Row().Key("grabber").Style(s.Width(s.Fill), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).Label("往下滑關掉計算機").Children(func() {
 				a.smoothBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
-			ui.Dynamic(func() {
-				a.rev.Get()
-				e := a.state.Entry
-				if e == nil {
-					return
-				}
+			a.kindBody(key, func(e *screen.Entry) {
 				a.calculator(activeBox(e), func(k screen.CalcKey) {
 					e.Press(k)
 					a.bump()

@@ -35,20 +35,27 @@ func (a *app) entryView() {
 	ui.Column().Key("entry").Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
 		a.entryBar()
 		a.entryMessages()
-		ui.Box().Key("upper").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
-			a.kindPages(nil, func(e *screen.Entry) {
-				ui.ScrollView().Key("grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					if e.Kind == rules.KindTransfer {
-						a.transferCells(e)
-					} else {
-						a.subcategoryGrid(e)
-					}
-					ui.Column().Key("under-form").Style(s.Width(s.Fill), s.Height(formSpace), s.NoShrink(true))
+		ui.Box().Key("kind-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
+			for _, k := range entryKinds {
+				key := string(k)
+				a.kindPager.page(key, nil, func() {
+					ui.Box().Key("upper").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+						a.kindBody(key, func(e *screen.Entry) {
+							ui.ScrollView().Key("grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+								if e.Kind == rules.KindTransfer {
+									a.transferCells(e)
+								} else {
+									a.subcategoryGrid(e)
+								}
+								ui.Column().Key("under-form").Style(s.Width(s.Fill), s.Height(formSpace), s.NoShrink(true))
+							})
+						})
+					})
+					a.entryForm(key)
+					a.entryPad(key)
 				})
-			})
+			}
 		})
-		a.entryForm()
-		a.entryPad()
 	})
 	a.deleteDialog()
 	a.entrySheets()

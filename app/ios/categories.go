@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -55,21 +56,48 @@ func (a *app) kindList() screen.CategoryList {
 	return a.state.Categories.Expense
 }
 
+var manageKeys = []string{string(rules.KindExpense), string(rules.KindIncome), "merchants", "tags"}
+
+func (a *app) manageKey() string {
+	a.rev.Get()
+	switch a.manageTab.Get() {
+	case manageMerchants:
+		return "merchants"
+	case manageTags:
+		return "tags"
+	}
+	return string(a.state.CategoriesKind)
+}
+
 func (a *app) categoriesContent() {
-	ui.Row().Key("tabs").Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() { a.manageTabs() })
+	pg := newPager(ui.Untrack(a.manageKey))
+	ui.Watch(a.manageKey, func(k, _ string) {
+		if k != pg.current.Peek() {
+			pg.jump(k)
+		}
+	})
+	ui.Row().Key("tabs").Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() { a.manageTabs(pg) })
 	a.offlineBanner()
+	ui.Box().Key("manage-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
+		for _, key := range manageKeys {
+			pg.page(key, nil, func() { a.managePage(pg, key) })
+		}
+	})
+	a.categoryDialogs()
+}
+
+func (a *app) managePage(pg *pager, key string) {
 	ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(bottomPad(8, 16))).Children(func() {
-			ui.Dynamic(func() {
-				a.rev.Get()
+			pg.whileCurrent(key, a.rev.Get, func() {
 				p := a.state.Categories
-				switch a.manageTab.Get() {
-				case manageTags:
+				switch key {
+				case "tags":
 					a.nameRows("標籤", tagIcon, p.Tags, p.TagUses, func(id string) {
 						a.state.OpenTagForm(id)
 						a.bump()
 					})
-				case manageMerchants:
+				case "merchants":
 					a.nameRows("店家", storeIcon, p.Merchants, p.MerchantUses, func(id string) {
 						a.state.OpenMerchantForm(id)
 						a.bump()
@@ -80,7 +108,6 @@ func (a *app) categoriesContent() {
 			})
 		})
 	})
-	a.categoryDialogs()
 }
 
 func (a *app) addButton() {
@@ -153,7 +180,10 @@ func (a *app) menu(anchor ui.Element, open *ui.Signal[bool], items []menuItem) {
 	})
 }
 
-func (a *app) manageTabs() {
+func (a *app) manageTabs(pg *pager) {
+	push := func(key string) {
+		pg.push(key, direction(slices.Index(manageKeys, pg.current.Peek()), slices.Index(manageKeys, key)))
+	}
 	size := ui.Current().Size()
 	width := func() float32 { return (size.Get().Width - 2*pageX - 8) / 4 }
 	kindTab := func(k rules.Kind) segment {
@@ -163,6 +193,7 @@ func (a *app) manageTabs() {
 				return a.manageTab.Get() == manageKind && a.state.CategoriesKind == k
 			},
 			pick: func() {
+				push(string(k))
 				a.manageTab.Set(manageKind)
 				a.state.CategoriesKind = k
 				a.bump()
@@ -171,7 +202,7 @@ func (a *app) manageTabs() {
 	nameTab := func(key, label string, tab manageTab) segment {
 		return segment{key: key, label: label,
 			on:   func() bool { return a.manageTab.Get() == tab },
-			pick: func() { a.manageTab.Set(tab); a.bump() }}
+			pick: func() { push(key); a.manageTab.Set(tab); a.bump() }}
 	}
 	a.segmented("種類", width, []segment{
 		kindTab(rules.KindExpense), kindTab(rules.KindIncome),
