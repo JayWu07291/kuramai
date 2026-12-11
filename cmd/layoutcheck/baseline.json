@@ -2,7 +2,7 @@
   "app/ios/account_forms_test.go": ["15f2f22bc60a","68a1e560349b","815cbf9dc377","9d120857392c","b459f00d27dd","b56a22f377c2","c07d8d358b5d","ea3e90c6875f"],
   "app/ios/categories_test.go": ["239e3f2195bc","2dc2926c5c9c","4c302e645828","b1e7c780d6c5","bec44a21acea","f96a120740e1"],
   "app/ios/edit_test.go": ["7caba9a1ea39"],
-  "app/ios/entry_layout_test.go": ["1a58bedfc115","2108c78ea24b","2e7286a7ba7b","36c21d1072e8","5b0ac1c9313c","5c31d3238bb5","5db66da748b5","7f4bc98bdf6e","8f038f752f40","980e46594807","ae86c3cd9d33","e65d95f04836"],
-  "app/ios/entry_panel_test.go": ["180b1dbaf18a","49d3bb3781a2","59c217552b0a","86da81c7aab2","a0bd326c4376","bc6f03d4ac55","cafb40417b8f"],
+  "app/ios/entry_layout_test.go": ["1a58bedfc115","2108c78ea24b","2e7286a7ba7b","36c21d1072e8","5b0ac1c9313c","5c31d3238bb5","7f4bc98bdf6e","8f038f752f40","980e46594807","ae86c3cd9d33","e65d95f04836"],
+  "app/ios/entry_panel_test.go": ["86da81c7aab2","a0bd326c4376","bc6f03d4ac55"],
   "app/ios/entry_test.go": ["96d3787fa7f6"]
 }

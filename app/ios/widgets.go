@@ -228,6 +228,14 @@ func abs32(v float32) float32 {
 	return v
 }
 
+func dayName(date string) string {
+	d, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return date
+	}
+	return fmt.Sprintf("%d 月 %d 日", d.Month(), d.Day())
+}
+
 var weekdayNames = [7]string{"日", "一", "二", "三", "四", "五", "六"}
 
 func monthWeeks(month string) [6][7]string {
@@ -246,28 +254,29 @@ func monthWeeks(month string) [6][7]string {
 
 func (a *app) monthGrid(month string, picked, today func() string, pick func(date string)) {
 	weeks := monthWeeks(month)
-	ui.Column().Key("month-"+month).Style(s.Width(7*monthDay+6*8), s.Gap(4)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+	days := s.Columns(s.Repeat(7, s.Fr(1)))
+	ui.Column().Key("month-"+month).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), days).Children(func() {
 			for _, name := range weekdayNames {
-				ui.Text(name).Style(s.Width(monthDay), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		for w, week := range weeks {
-			ui.Row().Key(fmt.Sprint("week-", w)).Style(s.Width(s.Fill), s.Height(monthDay), s.Gap(8)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
+			for w, week := range weeks {
 				for i, date := range week {
 					if date == "" {
-						ui.Column().Key(fmt.Sprint("blank-", w, "-", i)).Style(s.Width(monthDay), s.Height(monthDay))
+						ui.Row().Key(fmt.Sprint("blank-", w, "-", i))
 						continue
 					}
 					on := func() bool { return picked() == date }
-					ui.Column().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center),
+					ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center),
 						s.Background(a.color(func(r roles) s.Color {
 							if on() {
 								return r.Accent
 							}
 							return s.Transparent
 						})), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}),
-					).Role(ui.RoleButton).Label(date).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
+					).Role(ui.RoleButton).Label(dayName(date)).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
 						ui.Text(date[8:]).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
 							switch {
 							case on():
@@ -276,11 +285,16 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 								return r.Accent
 							}
 							return r.Text
-						})))
+						})), s.Dynamic(func() s.Attr {
+							if on() || today() == date {
+								return s.FontWeight(s.Semibold)
+							}
+							return s.Attr{}
+						}))
 					})
 				}
-			})
-		}
+			}
+		})
 	})
 }
 

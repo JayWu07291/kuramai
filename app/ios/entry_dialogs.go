@@ -1,10 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -30,14 +28,12 @@ func (a *app) openSheet(e *screen.Entry, sh entrySheet) {
 	a.initSignals()
 	e.Keypad = false
 	a.newName.Set("")
-	a.sheet = sh
 	a.sheetSig.Set(sh)
 	a.bump()
 }
 
 func (a *app) closeSheet() {
 	a.initSignals()
-	a.sheet = sheetNone
 	a.sheetSig.Set(sheetNone)
 	if !a.state.ChangeSending() {
 		a.state.CloseCategoryForms()
@@ -268,7 +264,6 @@ func (a *app) typingPanel(sh entrySheet) {
 	safe := ui.Current().SafeArea()
 	e := a.state.Entry
 	done := func() {
-		a.sheet = sheetNone
 		a.sheetSig.Set(sheetNone)
 		if cur := a.state.Entry; cur != nil && sh == sheetItemText {
 			cur.Keypad = true
@@ -351,15 +346,11 @@ func (a *app) openCurrencyWheel(e *screen.Entry) {
 	a.wheelIndex.Set(i)
 	a.currencyWheel = ui.NewScrollState()
 	a.currencyWheel.ScrollTo(0, float32(i*wheelRow))
-	a.choosingCurrency = true
 	a.currencyOpen.Set(true)
 	a.bump()
 }
 
 func (a *app) currencyDialog() {
-	ui.Watch(a.currencyOpen.Get, func(open, _ bool) {
-		a.choosingCurrency = open
-	})
 	ui.Dialog(a.currencyOpen, func(panel ui.Element) {
 		e := a.state.Entry
 		if e == nil {
@@ -373,14 +364,10 @@ func (a *app) currencyDialog() {
 		dialogTitle("幣別")
 		ui.Column().Style(s.Width(s.Fill)).Children(func() { wheelList(a.currencyWheel, a.wheelIndex, currencies) })
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			a.pill("取消", false, false, nil, func() {
-				a.choosingCurrency = false
-				a.currencyOpen.Set(false)
-			})
+			a.pill("取消", false, false, nil, func() { a.currencyOpen.Set(false) })
 			a.pill("確定", true, false, nil, func() {
 				idx := min(max(a.wheelIndex.Peek(), 0), len(currencies)-1)
 				e.ChooseCurrency(currencies[idx].ID)
-				a.choosingCurrency = false
 				a.currencyOpen.Set(false)
 				a.bump()
 			}).Label("選這個幣別")
@@ -403,8 +390,7 @@ func (a *app) dateDialog() {
 			a.rev.Get()
 			e := a.state.Entry
 			month := a.dateMonth.Get()
-			first, err := time.Parse("2006-01", month)
-			if e == nil || err != nil {
+			if e == nil {
 				return
 			}
 			pick := func(date string) {
@@ -423,52 +409,7 @@ func (a *app) dateDialog() {
 				a.bareIcon("上個月", previousIcon, 20, nil, func() { a.dateMonth.Set(screen.ShiftMonth(month, -1)) })
 				a.bareIcon("下個月", nextIcon, 20, nil, func() { a.dateMonth.Set(screen.ShiftMonth(month, 1)) })
 			})
-			days := s.Columns(s.Repeat(7, s.Fr(1)))
-			ui.Box().Style(s.Width(s.Fill), days).Children(func() {
-				for _, name := range weekdayNames {
-					ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-				}
-			})
-			ui.Box().Key("days-"+month).Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
-				start := first.AddDate(0, 0, -int(first.Weekday()))
-				for i := range 42 {
-					d := start.AddDate(0, 0, i)
-					date := d.Format(time.DateOnly)
-					inMonth := d.Month() == first.Month()
-					on := date == e.Date
-					today := date == a.state.Today()
-					cell := ui.Row().Key(date).Style(s.Width(40), s.Height(40), s.Radius(capsule), s.Justify(s.Center), s.Align(s.Center),
-						s.Background(a.color(func(r roles) s.Color {
-							if on {
-								return r.Accent
-							}
-							return s.Transparent
-						})))
-					if inMonth {
-						cell.Role(ui.RoleButton).Label(fmt.Sprintf("%d 月 %d 日", d.Month(), d.Day())).Checked(on).Focusable().OnClick(func() { pick(date) })
-					}
-					cell.Children(func() {
-						attrs := []s.Attr{s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
-							switch {
-							case on:
-								return r.AccentText
-							case !inMonth:
-								return r.TextMuted
-							case today:
-								return r.Accent
-							}
-							return r.Text
-						}))}
-						if on || today {
-							attrs = append(attrs, s.FontWeight(s.Semibold))
-						}
-						if !inMonth {
-							attrs = append(attrs, s.Opacity(0.4))
-						}
-						ui.Text(fmt.Sprint(d.Day())).Style(attrs...)
-					})
-				}
-			})
+			a.monthGrid(month, func() string { return e.Date }, a.state.Today, pick)
 		})
 	})
 }

@@ -72,8 +72,11 @@ func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "選 鍋貼")
 	tt.Frame()
-	if a.state.Entry.Item != "鍋貼" || a.sheet != sheetNone {
-		t.Errorf("品項 %q，清單還開著 %v", a.state.Entry.Item, a.sheet)
+	if sh := a.sheetSig.Peek(); sh != sheetNone {
+		t.Errorf("選了品項後清單還開著 %v", sh)
+	}
+	if !access(t, tt, "常用品項：鍋貼").Checked {
+		t.Error("選了鍋貼，常用品項的鍋貼沒有選起來")
 	}
 }
 
@@ -203,7 +206,7 @@ func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T)
 	hidePad(t, tt)
 	click(t, tt, "標籤")
 	tt.Frame()
-	if a.sheet != sheetTags {
+	if a.sheetSig.Peek() != sheetTags {
 		t.Error("「標籤」沒有打開 Bottom Sheet")
 	}
 	click(t, tt, "關閉")

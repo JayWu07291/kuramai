@@ -116,8 +116,8 @@ func TestClosingTheEntryClosesItsSheet(t *testing.T) {
 	click(t, tt, "記一筆")
 	useSettings(a, entrySettings())
 	tt.Frame()
-	if a.sheet != sheetNone {
-		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.sheet)
+	if a.sheetSig.Peek() != sheetNone {
+		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.sheetSig.Peek())
 	}
 }
 
@@ -128,8 +128,8 @@ func TestATapAboveTheItemInputFinishesTyping(t *testing.T) {
 	tt.Frame()
 	tt.ClickAt(ui.Point{X: 200, Y: 200})
 	tt.Frame()
-	if a.sheet != sheetNone {
-		t.Errorf("點輸入列上面後 sheet %v", a.sheet)
+	if a.sheetSig.Peek() != sheetNone {
+		t.Errorf("點輸入列上面後 sheet %v", a.sheetSig.Peek())
 	}
 	wantTexts(t, tt, "湯", "AC")
 }

@@ -347,6 +347,13 @@ func (a *app) categoryDialogs() {
 		}
 		open := ui.NewSignal(true)
 		value := ui.NewSignal(*name)
+		ui.Watch(value.Get, func(text, _ string) {
+			if *name != text {
+				*name = text
+				a.bump()
+			}
+		})
+		attempted := ""
 		ui.Watch(open.Get, func(on, _ bool) {
 			if !on && a.openNameForm() == key {
 				a.state.CloseCategoryForms()
@@ -355,7 +362,7 @@ func (a *app) categoryDialogs() {
 		})
 		problem := func() string {
 			a.rev.Get()
-			if c := change(); c.State == screen.ChangeFailed && value.Get() == *name {
+			if c := change(); c.State == screen.ChangeFailed && value.Get() == attempted {
 				return "沒有存成：" + c.Error
 			}
 			return ""
@@ -364,7 +371,7 @@ func (a *app) categoryDialogs() {
 			if !a.canChange(change()) {
 				return
 			}
-			*name = value.Peek()
+			attempted = value.Peek()
 			save()
 		})
 	})

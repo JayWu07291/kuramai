@@ -27,8 +27,8 @@ func TestChoosingACashOrICCardAccountGoesBackToTheEntry(t *testing.T) {
 			a, tt := paymentApp(t)
 			click(t, tt, name)
 			tt.Frame()
-			if a.sheet != sheetNone {
-				t.Errorf("選 %s 後 sheet %v", name, a.sheet)
+			if a.sheetSig.Peek() != sheetNone {
+				t.Errorf("選 %s 後 sheet %v", name, a.sheetSig.Peek())
 			}
 			noTexts(t, tt, "付款帳戶和方式")
 			wantTexts(t, tt, name)
@@ -44,15 +44,15 @@ func TestABankAccountStaysForItsPaymentMethod(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "玉山")
 	tt.Frame()
-	if a.sheet != sheetPayment {
-		t.Fatalf("選銀行帳戶後 sheet %v", a.sheet)
+	if a.sheetSig.Peek() != sheetPayment {
+		t.Fatalf("選銀行帳戶後 sheet %v", a.sheetSig.Peek())
 	}
 	wantTexts(t, tt, "刷卡", "匯款", "電子支付")
 	noTexts(t, tt, "感應")
 	click(t, tt, "匯款")
 	tt.Frame()
-	if a.sheet != sheetNone {
-		t.Errorf("選匯款後 sheet %v", a.sheet)
+	if a.sheetSig.Peek() != sheetNone {
+		t.Errorf("選匯款後 sheet %v", a.sheetSig.Peek())
 	}
 	wantTexts(t, tt, "玉山・匯款")
 }
@@ -66,8 +66,8 @@ func TestChoosingTheIncomeAccountGoesBackToTheEntry(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "玉山")
 	tt.Frame()
-	if a.sheet != sheetNone {
-		t.Errorf("選存入帳戶後 sheet %v", a.sheet)
+	if a.sheetSig.Peek() != sheetNone {
+		t.Errorf("選存入帳戶後 sheet %v", a.sheetSig.Peek())
 	}
 	wantTexts(t, tt, "玉山")
 }

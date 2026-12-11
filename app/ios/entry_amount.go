@@ -132,9 +132,9 @@ func (a *app) amountBox(b amountBox) {
 	if b.active {
 		attrs = append(attrs, s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
 	}
-	el := ui.Column().Key(b.key).Style(attrs...).Role(ui.RoleButton).Label(b.label)
+	el := ui.Column().Key(b.key).Style(attrs...).Label(b.label)
 	if b.choose != nil {
-		el.Focusable().OnClick(b.choose)
+		el.Role(ui.RoleButton).Focusable().OnClick(b.choose)
 	}
 	el.Children(func() {
 		color := s.Palette.Text
@@ -376,31 +376,5 @@ func (a *app) entryPad() {
 				}, a.state.SettingsReady(), a.saveEntry)
 			})
 		})
-	})
-}
-
-func staticAmountBox(name string, box screen.Calculator, active, small bool, choose func()) ui.Element {
-	t := ui.Untrack(ui.Current().Theme)
-	color := s.Palette.Text
-	if box.Dim() {
-		color = s.Palette.TextMuted
-	}
-	size := float32(28)
-	if small {
-		size = 20
-	}
-	attrs := []s.Attr{
-		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(52),
-		s.Justify(s.Center), s.Align(s.End), s.Padding(0, t.Space(2)),
-		s.Radius(t.Radius), s.Background(s.Palette.Background),
-	}
-	if active {
-		attrs = append(attrs, s.BorderWidth(2), s.BorderColor(s.Palette.Accent))
-	}
-	return ui.Column().Key(name).Style(attrs...).Label(name).Focusable().OnClick(choose).Children(func() {
-		ui.Text(box.Display()).Style(s.FontSize(size), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
-		if small {
-			ui.Text(name+" "+box.Currency).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-		}
 	})
 }

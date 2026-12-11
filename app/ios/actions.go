@@ -43,16 +43,14 @@ type app struct {
 	native    iosnative.Bridge
 	nativeErr error
 
-	rev              *ui.Signal[int]
-	sheet            entrySheet
-	sheetSig         *ui.Signal[entrySheet]
-	newName          *ui.Signal[string]
-	choosingCurrency bool
-	currencyOpen     *ui.Signal[bool]
-	currencyWheel    *ui.ScrollState
-	wheelIndex       *ui.Signal[int]
-	ratesAsked       map[rules.RateDay]bool
-	itemsAsked       map[string]bool
+	rev           *ui.Signal[int]
+	sheetSig      *ui.Signal[entrySheet]
+	newName       *ui.Signal[string]
+	currencyOpen  *ui.Signal[bool]
+	currencyWheel *ui.ScrollState
+	wheelIndex    *ui.Signal[int]
+	ratesAsked    map[rules.RateDay]bool
+	itemsAsked    map[string]bool
 
 	formAccount       string
 	askingCountDelete *ui.Signal[bool]
@@ -81,9 +79,9 @@ func (a *app) initSignals() {
 	a.rev = ui.NewSignal(0)
 	a.look = ui.NewSignal(lookOf(a.state.Themes))
 	a.toast = ui.NewSignal(toastNote{})
-	a.sheetSig = ui.NewSignal(a.sheet)
+	a.sheetSig = ui.NewSignal(sheetNone)
 	a.newName = ui.NewSignal("")
-	a.currencyOpen = ui.NewSignal(a.choosingCurrency)
+	a.currencyOpen = ui.NewSignal(false)
 	a.currencyWheel = ui.NewScrollState()
 	a.wheelIndex = ui.NewSignal(0)
 	a.askingCountDelete = ui.NewSignal(false)
@@ -106,15 +104,10 @@ func (a *app) initSignals() {
 func (a *app) bump() {
 	a.initSignals()
 	if a.state.Entry == nil {
-		a.sheet = sheetNone
 		if a.sheetSig.Peek() != sheetNone {
 			a.sheetSig.Set(sheetNone)
 		}
-		a.choosingCurrency = false
-		if a.currencyOpen.Peek() {
-			a.currencyOpen.Set(false)
-		}
-		for _, open := range []*ui.Signal[bool]{a.deletingEntry, a.newTagOpen, a.dateOpen} {
+		for _, open := range []*ui.Signal[bool]{a.currencyOpen, a.deletingEntry, a.newTagOpen, a.dateOpen} {
 			if open.Peek() {
 				open.Set(false)
 			}
@@ -212,7 +205,6 @@ func (a *app) openURL(raw string) {
 	}
 	if u.Host == "new" {
 		a.initSignals()
-		a.sheet, a.choosingCurrency = sheetNone, false
 		a.sheetSig.Set(sheetNone)
 		a.currencyOpen.Set(false)
 		a.state.OpenShortcut(raw, a.today())

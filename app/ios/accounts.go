@@ -238,7 +238,7 @@ func (a *app) openingForm() {
 		online := a.state.CanChangeAccounts()
 		sending := f.Change.State == screen.ChangeSending
 		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			staticAmountBox("期初餘額", f.Amount, false, true, func() {})
+			a.amountBox(amountBox{key: "opening", label: "期初餘額", box: f.Amount, sub: "期初餘額 " + f.Amount.Currency})
 		})
 		problems(f.Amount.Problem())
 		help := "開帳日當天的起始餘額。負數用 0 − 金額 = 輸入"
@@ -302,7 +302,7 @@ func (a *app) cashCountForm() {
 		online := a.state.CanChangeAccounts()
 		sending := f.Change.State == screen.ChangeSending
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
-			staticAmountBox("實際金額", f.Actual, false, true, func() {})
+			a.amountBox(amountBox{key: "actual", label: "實際金額", box: f.Actual, sub: "實際金額 " + f.Actual.Currency})
 		})
 		problems(f.Actual.Problem(), f.TrialError())
 		dateField("盤點日", &f.Date, a.bump)
