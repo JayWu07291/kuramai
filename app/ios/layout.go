@@ -52,9 +52,6 @@ func (a *app) entryLayer() {
 		return a.state.Entry != nil
 	}, func() {
 		from := s.TranslatePercent(0, 100)
-		if a.state.Entry.Editing() {
-			from = s.TranslatePercent(100, 0)
-		}
 		ui.Overlay(func() {
 			ui.Column().Key("entry-layer").Style(
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),

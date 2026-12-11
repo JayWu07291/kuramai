@@ -187,15 +187,22 @@ type boxPaint struct {
 	ring ringKind
 }
 
+func radiusIn(radius float32, r ui.Rect) float32 {
+	if radius < 0 {
+		return min(r.W, r.H) * -radius / 100
+	}
+	return radius
+}
+
 func (a *app) smoothBox(el ui.Element, fill func(roles) s.Color, ring func() ringKind, radius float32, ringWidth ...float32) ui.Element {
-	corners := cornersOf([]float32{radius})
 	width := float32(2)
 	if len(ringWidth) > 0 {
 		width = ringWidth[0]
 	}
 	c := ui.Current()
+	color := ui.AnimateColorTo(func() s.Color { return fill(a.look.Get().of(c.Theme().Dark)) }, motion("selection").animation())
 	paint := func() boxPaint {
-		p := boxPaint{fill: fill(a.look.Get().of(c.Theme().Dark))}
+		p := boxPaint{fill: color.Get()}
 		if ring != nil {
 			p.ring = ring()
 		}
@@ -205,6 +212,8 @@ func (a *app) smoothBox(el ui.Element, fill func(roles) s.Color, ring func() rin
 	return el.Draw(func(p *ui.Painter, r ui.Rect) {
 		colors := a.look.Peek().of(p.Theme().Dark)
 		now := ui.Untrack(paint)
+		radius := radiusIn(radius, r)
+		corners := cornersOf([]float32{radius})
 		p.Transform(ui.Translation(r.X, r.Y), func() {
 			p.FillPath(smoothPath(ui.Rect{W: r.W, H: r.H}, corners), now.fill)
 			color, ok := map[ringKind]s.Color{ringAccent: colors.Accent, ringDanger: colors.Danger, ringText: colors.Text}[now.ring]

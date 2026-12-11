@@ -23,7 +23,7 @@ const (
 	dialogRadius   = 28
 	cardRadius     = 20
 	capsule        = 999
-	circle         = 999
+	circle         = -50
 	monthDay       = 40
 )
 

@@ -23,24 +23,56 @@ func (a *app) homeView() {
 			a.totals()
 		})
 		ui.Divider()
-		ui.DynamicOn(func() string {
-			a.rev.Get()
-			return a.state.Month
-		}, func(month string) {
-			ui.ScrollView().Key("list-"+month).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				ui.Dynamic(func() {
-					a.rev.Get()
-					h := a.state.Home
-					if h.Ready && len(h.Days) == 0 {
-						ui.Text("這個月還沒有交易").Style(s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(3), t.Space(4)))
+		a.monthPages(t)
+	})
+}
+
+func (a *app) month() string {
+	a.rev.Get()
+	return a.state.Month
+}
+
+func (a *app) monthPages(t *ui.Theme) {
+	pg := newPager("a")
+	ui.Watch(a.month, func(month, old string) {
+		if old == "" {
+			return
+		}
+		next := "a"
+		if pg.current.Peek() == "a" {
+			next = "b"
+		}
+		dir := float32(1)
+		if month < old {
+			dir = -1
+		}
+		pg.push(next, dir)
+	})
+	ui.Box().Key("months").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
+		for _, slot := range []string{"a", "b"} {
+			pg.page(slot, nil, func() {
+				shown := ""
+				ui.DynamicOn(func() string {
+					if pg.current.Get() == slot {
+						shown = a.month()
 					}
-					for _, d := range h.Days {
-						a.homeDay(d)
-					}
+					return shown
+				}, func(month string) {
+					ui.ScrollView().Key("list-"+month).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						pg.whileCurrent(slot, a.rev.Get, func() {
+							h := a.state.Home
+							if h.Ready && len(h.Days) == 0 {
+								ui.Text("這個月還沒有交易").Style(s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(3), t.Space(4)))
+							}
+							for _, d := range h.Days {
+								a.homeDay(d)
+							}
+						})
+						floatClearanceSpace()
+					})
 				})
-				floatClearanceSpace()
 			})
-		})
+		}
 	})
 }
 
@@ -111,7 +143,7 @@ func (a *app) money(m screen.Money, size float32) {
 }
 
 func (a *app) homeDay(d screen.HomeDay) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	ui.Row().Key("day-"+d.Label).Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(t.Space(3), t.Space(4), t.Space(1))).Children(func() {
 		ui.Text(d.Label).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		ui.Spacer()
@@ -126,7 +158,7 @@ func (a *app) homeDay(d screen.HomeDay) {
 }
 
 func (a *app) homeRow(r screen.HomeRow) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(ui.Current().Theme)
 	note := func(text string) {
 		if text != "" {
 			ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))

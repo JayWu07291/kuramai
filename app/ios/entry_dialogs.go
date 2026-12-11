@@ -264,6 +264,9 @@ func (a *app) typingPanel(sh entrySheet) {
 	safe := ui.Current().SafeArea()
 	e := a.state.Entry
 	done := func() {
+		if a.sheetSig.Peek() != sh {
+			return
+		}
 		a.sheetSig.Set(sheetNone)
 		if cur := a.state.Entry; cur != nil && sh == sheetItemText {
 			cur.Keypad = true
