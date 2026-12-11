@@ -25,14 +25,17 @@ func TestTheAreasNavigationAndSyncIconsAreEmbedded(t *testing.T) {
 		"repeat-line": repeatIcon, "palette-line": paletteIcon, "check-line": checkIcon, "close-line": closeIcon,
 		"more-2-line": moreIcon, "arrow-up-down-line": sortIcon, "file-copy-line": copyIcon, "clipboard-line": pasteIcon,
 		"error-warning-line": warningIcon, "stock-line": stockIcon,
+		"layout-grid-line": gridIcon, "lock-line": lockIcon, "arrow-down-s-line": downIcon, "pencil-line": pencilIcon,
+		"archive-line": archiveIcon, "inbox-unarchive-line": unarchiveIcon, "bank-line": bankIcon, "more-line": dotsIcon,
+		"list-unordered": listIcon,
 	}
 	for name, icon := range icons {
 		if icon == nil || remixIcons[name] != icon {
 			t.Errorf("%s 沒有載入", name)
 		}
 	}
-	if len(remixIcons) != 16+18 {
-		t.Errorf("remix/ 有 %d 個圖示，要 34 個", len(remixIcons))
+	if len(remixIcons) != 16+18+9 {
+		t.Errorf("remix/ 有 %d 個圖示，要 43 個", len(remixIcons))
 	}
 }
 

@@ -1,0 +1,326 @@
+package main
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	dialogWidth   = 300
+	iconLine      = 16 + 24 + 12
+	textLine      = 16
+	pageBarSide   = 52
+	inputRadius   = 12
+	segmentHeight = 36
+	segmentRadius = 8
+	formRow       = 52
+	listRow       = 56
+	chipHeight    = 32
+	tagRadius     = 8
+)
+
+func raised(r roles) s.Color { return r.Raised }
+
+func (a *app) bareIcon(label string, icon *ui.SVG, size float32, color func() s.Color, act func()) ui.Element {
+	el := ui.Row().Key(label).Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+		s.Pressed(s.Opacity(0.5))).Role(ui.RoleButton).Label(label).Focusable().OnClick(act)
+	el.Children(func() {
+		attrs := []s.Attr{s.FontSize(size)}
+		if color != nil {
+			attrs = append(attrs, s.TextColor(color))
+		}
+		ui.Icon(icon).Style(attrs...)
+	})
+	return el
+}
+
+func (a *app) pageBar(title string, back func(), trailing func()) {
+	ui.Row().Key("page-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
+			a.bareIcon("返回", previousIcon, 24, nil, back)
+		})
+		ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+			if trailing != nil {
+				trailing()
+			}
+		})
+	})
+}
+
+func (a *app) pushPage(key, title string, back func(), trailing func(), body func()) {
+	safe := ui.Current().SafeArea()
+	ui.Overlay(func() {
+		ui.Column().Key(key).Style(
+			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Background(s.Palette.Background),
+			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+			ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
+			s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
+		).Role(ui.RoleDialog).Label(title).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
+			a.pageBar(title, back, trailing)
+			body()
+		})
+	})
+}
+
+func bottomPad(top, extra float32) func() s.Edges {
+	safe := ui.Current().SafeArea()
+	return func() s.Edges { return s.Pad(top, pageX, max(safe.Get().Bottom, 16)+extra, pageX) }
+}
+
+type segment struct {
+	key, label string
+	on         func() bool
+	off        func() bool
+	pick       func()
+}
+
+func (a *app) segmented(name string, width func() float32, segs []segment) {
+	n := float32(len(segs))
+	index := func() float32 {
+		for i, sg := range segs {
+			if sg.on() {
+				return float32(i)
+			}
+		}
+		return 0
+	}
+	box := ui.Row().Key(name).Style(s.Position(s.Relative), s.Padding(4), s.NoShrink(true), s.AlignSelf(s.Center),
+		s.Width(func() s.Length { return s.Px(width()*n + 8) })).Role(ui.RoleTabList).Label(name)
+	a.smoothFill(box, surface, inputRadius).Children(func() {
+		ui.Row().Key("indicator").Style(s.Position(s.Absolute), s.Top(4), s.Height(segmentHeight),
+			s.Width(func() s.Length { return s.Px(width()) }),
+			s.Left(func() s.Length { return s.Px(4 + width()*index()) }),
+			s.Radius(segmentRadius), s.Background(a.color(raised)),
+			ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Size: true}))
+		for _, sg := range segs {
+			off := func() bool { return sg.off != nil && sg.off() }
+			ui.Row().Key(sg.key).Style(s.Width(func() s.Length { return s.Px(width()) }), s.Height(segmentHeight),
+				s.Justify(s.Center), s.Align(s.Center), s.Dynamic(func() s.Attr {
+					if off() {
+						return s.Opacity(0.4)
+					}
+					return s.Attr{}
+				})).
+				Role(ui.RoleTab).Label(sg.label).Checked(sg.on).Disabled(off).Focusable().OnClick(func() {
+				if off() || sg.on() {
+					return
+				}
+				a.platform.Haptic(HapticSelection)
+				sg.pick()
+			}).Children(func() {
+				ui.Text(sg.label).Style(s.FontSize(15), s.SingleLine(true), s.Dynamic(func() s.Attr {
+					if sg.on() {
+						return s.Of(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					}
+					return s.TextColor(s.Palette.TextMuted)
+				}))
+			})
+		}
+	})
+}
+
+func (a *app) chip(key, text string, on func() bool, panel bool, pick func()) ui.Element {
+	el := ui.Row().Key(key).Style(s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)).
+		Role(ui.RoleButton).Label(text).Checked(on).Focusable().OnClick(pick)
+	el.Children(func() {
+		ui.Row().Style(s.Height(chipHeight), s.Padding(0, 12), s.Align(s.Center), s.Radius(capsule),
+			s.Background(a.color(func(r roles) s.Color {
+				switch {
+				case on():
+					return r.Accent
+				case panel:
+					return r.Raised
+				}
+				return r.Surface
+			})), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true})).Children(func() {
+			ui.Text(text).Style(s.FontSize(15), s.SingleLine(true), s.TextColor(a.color(func(r roles) s.Color {
+				if on() {
+					return r.AccentText
+				}
+				return r.Text
+			})), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}))
+		})
+	})
+	return el
+}
+
+func sectionTitle(text string) ui.Element {
+	return ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+}
+
+func cardTitle(text string) {
+	sectionTitle(text).Style(s.Padding(0, 4))
+}
+
+func (a *app) card(key string, body func()) ui.Element {
+	el := ui.Column().Key(key).Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(cardRadius), s.Overflow(s.Clip))
+	return a.smoothFill(el, surface, cardRadius).Children(body)
+}
+
+func hairline(left float32) {
+	ui.Row().Style(s.Position(s.Absolute), s.Left(left), s.Right(16), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
+}
+
+type listItem struct {
+	key, title, detail, value string
+	icon                      *ui.SVG
+	iconColor                 func() s.Color
+	titleColor                func() s.Color
+	height                    float32
+	line                      float32
+	chevron, lock             bool
+	checked                   func() bool
+	open                      func()
+}
+
+func (a *app) listRow(it listItem) ui.Element {
+	return a.fillRow(ui.Row().Key(it.key), it)
+}
+
+func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
+	h := it.height
+	if h == 0 {
+		h = listRow
+	}
+	row.Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative), s.Background(s.Palette.Surface),
+		s.Pressed(s.Background(s.Palette.SurfacePressed))).Role(ui.RoleButton).Label(it.title).Focusable()
+	if it.checked != nil {
+		row.Checked(it.checked)
+	}
+	if it.open != nil {
+		row.OnClick(it.open)
+	}
+	return row.Children(func() {
+		if it.icon != nil {
+			color := it.iconColor
+			if color == nil {
+				color = a.color(func(r roles) s.Color { return r.TextMuted })
+			}
+			ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
+		}
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+			attrs := []s.Attr{s.FontSize(17), s.SingleLine(true)}
+			if it.detail != "" {
+				attrs = append(attrs, s.FontWeight(s.Medium))
+			}
+			if it.titleColor != nil {
+				attrs = append(attrs, s.TextColor(it.titleColor))
+			}
+			ui.Text(it.title).Style(attrs...)
+			if it.detail != "" {
+				ui.Text(it.detail).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			}
+		})
+		if it.value != "" {
+			ui.Text(it.value).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		}
+		if it.lock {
+			ui.Icon(lockIcon).Label("系統子類別").Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		}
+		if it.checked != nil {
+			ui.Icon(checkIcon).Style(s.FontSize(20), s.NoShrink(true), s.TextColor(a.color(func(r roles) s.Color {
+				if it.checked() {
+					return r.Accent
+				}
+				return s.Transparent
+			})))
+		}
+		if it.chevron {
+			ui.Icon(nextIcon).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		}
+		if it.line > 0 {
+			hairline(it.line)
+		}
+	})
+}
+
+func (a *app) field(value *ui.Signal[string], label, placeholder string, bad func() bool, panel bool) *ui.TextInputElement {
+	in := ui.TextInputBase(value)
+	in.Placeholder(placeholder).Label(label)
+	in.Style(s.Width(s.Fill), s.Height(48), s.Padding(0, 12), s.FontSize(17), s.Radius(inputRadius),
+		s.Background(a.color(func(r roles) s.Color {
+			if panel {
+				return r.Raised
+			}
+			return r.Surface
+		})),
+		s.Focused(s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
+		s.Dynamic(func() s.Attr {
+			if bad != nil && bad() {
+				return s.Of(s.BorderWidth(2), s.BorderColor(s.Palette.Danger))
+			}
+			return s.Attr{}
+		}))
+	return in
+}
+
+func (a *app) searchField(value *ui.Signal[string], placeholder string) {
+	a.smoothFill(ui.Row().Key("search").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.Radius(capsule), s.NoShrink(true)), surface, capsule).Children(func() {
+		ui.Icon(searchIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
+		ui.TextInputBase(value).Placeholder(placeholder).ReturnKey(ui.ReturnSearch).Label(placeholder).Style(s.Grow(1), s.Height(tapTarget), s.FontSize(17))
+	})
+}
+
+func (a *app) pill(label string, primary, danger bool, off func() bool, act func()) ui.Element {
+	if off == nil {
+		off = func() bool { return false }
+	}
+	el := ui.Row().Key(label).Style(s.Height(50), s.Grow(1), s.Basis(0), s.Justify(s.Center), s.Align(s.Center), s.Radius(capsule),
+		s.Pressed(s.Opacity(0.8)),
+		s.Background(a.color(func(r roles) s.Color {
+			switch {
+			case primary && off():
+				return r.PrimaryDisabled
+			case primary:
+				return r.Accent
+			}
+			return r.Raised
+		}))).Role(ui.RoleButton).Label(label).Disabled(off).Focusable().OnClick(func() {
+		if !off() {
+			act()
+		}
+	})
+	el.Children(func() {
+		ui.Text(label).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(a.color(func(r roles) s.Color {
+			switch {
+			case primary && off():
+				return r.PrimaryDisabledText
+			case primary:
+				return r.AccentText
+			case danger:
+				return r.Danger
+			}
+			return r.Text
+		})))
+	})
+	return el
+}
+
+func (a *app) dialogPanel(panel ui.Element, width float32) {
+	a.smoothFill(panel.Style(s.Width(width), s.Padding(16), s.Gap(12), s.Background(s.Transparent), s.BorderWidth(0), s.Shadow(s.BoxShadow{}),
+		ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true, Pose: true})),
+		s.Enter(s.Opacity(0), s.Scale(0.16)), s.Exit(s.Opacity(0), s.Scale(0.16))), surface, dialogRadius)
+}
+
+func dialogTitle(text string) {
+	ui.Text(text).Style(s.FontSize(17), s.FontWeight(s.Semibold))
+}
+
+func (a *app) nameDialog(open *ui.Signal[bool], title, placeholder string, value *ui.Signal[string], problem func() string, okLabel string, ok func()) {
+	ui.Dialog(open, func(panel ui.Element) {
+		a.dialogPanel(panel, dialogWidth)
+		dialogTitle(title)
+		a.field(value, title, placeholder, func() bool { return problem() != "" }, true).ReturnKey(ui.ReturnDone).OnSubmit(func() {
+			if problem() == "" && value.Peek() != "" {
+				ok()
+			}
+		}).AutoFocus()
+		ui.Text(problem).Style(s.Height(16), s.FontSize(13), s.TextColor(s.Palette.Danger))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			a.pill("取消", false, false, nil, func() { open.Set(false) })
+			a.pill(okLabel, true, false, func() bool { return problem() != "" || value.Get() == "" }, ok)
+		})
+	})
+}

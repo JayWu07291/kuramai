@@ -32,8 +32,8 @@ func TestTheEntryShowsEveryPartInsideTheWindow(t *testing.T) {
 	a.state.Entry.ChooseAccount("esun")
 	tt.Frame()
 	parts := []string{
-		"返回", "支出", "收入", "轉帳", "午餐", "新增子類別",
-		"幣別 TWD", "金額", "品項", "更多品項", "付款", "店家", "標籤", "備註", "前一天", "選日期", "後一天",
+		"關閉", "支出", "收入", "轉帳", "類別和標籤", "午餐", "新增子類別",
+		"幣別 TWD", "金額", "品項", "付款", "店家", "標籤", "備註", "前一天", "後一天", "儲存",
 	}
 	for _, row := range calcRows {
 		for _, k := range row {
@@ -48,30 +48,30 @@ func TestTheEntryShowsEveryPartInsideTheWindow(t *testing.T) {
 	}
 }
 
-func TestEachChipOfThePanelOpensItsSheet(t *testing.T) {
-	for chip, title := range map[string]string{"付款": "付款帳戶和方式", "店家": "用過的店家", "標籤": "用過的標籤", "更多品項": "這個子類別還沒有用過的品項"} {
-		t.Run(chip, func(t *testing.T) {
+func TestEachRowOfThePanelOpensItsPage(t *testing.T) {
+	for row, want := range map[string][2]string{"付款": {"帳戶", "返回"}, "店家": {"搜尋或新增店家", "返回"}, "標籤": {"新增標籤", "關閉"}} {
+		t.Run(row, func(t *testing.T) {
 			a, tt := entryApp(t)
-			click(t, tt, chip)
+			hidePad(t, tt)
+			click(t, tt, row)
 			tt.Frame()
-			wantTexts(t, tt, title)
-			if _, ok := tt.Find("AC"); ok {
-				t.Error("Bottom Sheet 打開時，計算機還在")
-			}
-			click(t, tt, "關閉")
+			wantTexts(t, tt, want[0])
+			click(t, tt, want[1])
 			tt.Frame()
-			if a.sheet != sheetNone || !a.state.Entry.Keypad {
-				t.Errorf("關閉後 sheet %v，計算機 %v", a.sheet, a.state.Entry.Keypad)
+			if a.sheet != sheetNone {
+				t.Errorf("關閉後 sheet %v", a.sheet)
 			}
+			wantTexts(t, tt, "付款", "店家", "標籤", "備註")
 		})
 	}
 }
 
 func TestATapOutsideTheSheetClosesIt(t *testing.T) {
-	a, tt := lunchItems(t)
-	click(t, tt, "更多品項")
+	a, tt := entryApp(t)
+	hidePad(t, tt)
+	click(t, tt, "標籤")
 	tt.Frame()
-	wantTexts(t, tt, "牛肉麵", "便當", "鍋貼")
+	wantTexts(t, tt, "旅行", "新增標籤")
 	tt.ClickAt(ui.Point{X: 200, Y: 40})
 	tt.Frame()
 	if a.sheet != sheetNone {
@@ -81,9 +81,10 @@ func TestATapOutsideTheSheetClosesIt(t *testing.T) {
 
 func TestAUsedMerchantChipChoosesTheMerchant(t *testing.T) {
 	a, tt := usedApp(t)
+	hidePad(t, tt)
 	click(t, tt, "店家")
 	tt.Frame()
-	click(t, tt, "7-11")
+	click(t, tt, "選 7-11")
 	tt.Frame()
 	if a.state.Entry.MerchantID != "seven" || a.sheet != sheetNone {
 		t.Errorf("店家 %q，sheet %v", a.state.Entry.MerchantID, a.sheet)
@@ -91,14 +92,15 @@ func TestAUsedMerchantChipChoosesTheMerchant(t *testing.T) {
 	wantTexts(t, tt, "7-11")
 }
 
-func TestTheMoreMerchantsSheetListsEveryMerchant(t *testing.T) {
+func TestTheMerchantPageListsEveryMerchantMostUsedFirst(t *testing.T) {
 	a, tt := usedApp(t)
+	hidePad(t, tt)
 	click(t, tt, "店家")
 	tt.Frame()
-	noTexts(t, tt, "麵包店")
-	click(t, tt, "更多店家")
-	tt.Frame()
-	wantTexts(t, tt, "全部店家", "7-11", "全家", "麵包店")
+	seven, family, bakery := access(t, tt, "選 7-11").Bounds, access(t, tt, "選 全家").Bounds, access(t, tt, "選 麵包店").Bounds
+	if seven.Y >= family.Y || family.Y >= bakery.Y {
+		t.Errorf("店家的順序 7-11 %v、全家 %v、麵包店 %v，要照用過的次數", seven.Y, family.Y, bakery.Y)
+	}
 	click(t, tt, "選 麵包店")
 	tt.Frame()
 	if a.state.Entry.MerchantID != "bakery" || a.sheet != sheetNone {
@@ -108,6 +110,7 @@ func TestTheMoreMerchantsSheetListsEveryMerchant(t *testing.T) {
 
 func TestUsedTagChipsChooseSeveralTags(t *testing.T) {
 	a, tt := usedApp(t)
+	hidePad(t, tt)
 	click(t, tt, "標籤")
 	tt.Frame()
 	click(t, tt, "旅行")
@@ -117,19 +120,20 @@ func TestUsedTagChipsChooseSeveralTags(t *testing.T) {
 	if got := a.state.Entry.TagIDs; !slices.Equal(got, []string{"trip", "work"}) {
 		t.Errorf("標籤 %q", got)
 	}
-	wantTexts(t, tt, "#旅行 #出差")
+	wantTexts(t, tt, "旅行、出差")
 }
 
 func TestTheNoteTypedInItsSheetShowsOnItsChip(t *testing.T) {
 	a, tt := entryApp(t)
+	hidePad(t, tt)
 	click(t, tt, "備註")
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleTextField, "備註"); !ok || !tt.Focused("備註") {
-		t.Fatal("備註的 Bottom Sheet 沒有輸入框，或輸入框沒有焦點")
+	if _, ok := tt.AccessByRole(ui.RoleTextField, "備註"); !ok {
+		t.Fatal("備註沒有輸入框")
 	}
 	tt.Type("和朋友")
 	tt.Frame()
-	click(t, tt, "關閉")
+	click(t, tt, "完成")
 	tt.Frame()
 	if a.state.Entry.Note != "和朋友" {
 		t.Errorf("備註 %q", a.state.Entry.Note)
@@ -194,7 +198,9 @@ func TestAPressedOperatorStaysLitAndOKBecomesEquals(t *testing.T) {
 	if !access(t, tt, "+").Checked || access(t, tt, "−").Checked {
 		t.Error("按了「+」，「+」沒有亮或別的運算鍵亮了")
 	}
-	noButtons(t, tt, "OK")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "OK"); ok {
+		t.Error("有運算時計算機還是 OK")
+	}
 	tap(t, tt, "2", "=")
 	if access(t, tt, "+").Checked {
 		t.Error("按了「=」，「+」還亮著")
@@ -204,10 +210,12 @@ func TestAPressedOperatorStaysLitAndOKBecomesEquals(t *testing.T) {
 
 func TestTypingAnExistingMerchantChoosesItWithoutSending(t *testing.T) {
 	a, tt := usedApp(t)
-	tap(t, tt, "店家", "新的店家")
+	hidePad(t, tt)
+	tap(t, tt, "店家", "搜尋或新增店家")
 	tt.Type("全家")
 	tt.Frame()
-	click(t, tt, "新增店家")
+	noButtons(t, tt, "新增「全家」")
+	click(t, tt, "選 全家")
 	tt.Frame()
 	if a.state.Entry.MerchantID != "family" || a.state.MerchantForm != nil || a.sheet != sheetNone {
 		t.Errorf("店家 %q，表單 %+v，sheet %v", a.state.Entry.MerchantID, a.state.MerchantForm, a.sheet)

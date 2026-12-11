@@ -20,7 +20,7 @@ func (a *app) currentRoute() screenRoute {
 	if a.probing {
 		return routeProbe
 	}
-	if a.state.CategoriesOpen {
+	if a.state.CategoriesOpen && a.state.Entry == nil {
 		return routeCategories
 	}
 	if a.state.Entry != nil {

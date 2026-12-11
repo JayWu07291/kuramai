@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -25,370 +24,355 @@ func (a *app) openCategories() {
 	a.bump()
 }
 
+func (a *app) closeCategories() {
+	a.state.CloseCategories()
+	a.bump()
+}
+
 func (a *app) categoriesView() {
-	t := ui.Untrack(ui.Current().Theme)
-	ui.Column().Key("categories").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(t.Space(1), t.Space(2))).Children(func() {
-			iconButton("返回", previousIcon).Key("back").OnClick(func() {
-				a.state.CloseCategories()
-				a.bump()
-			})
-			ui.Text("分類").Style(s.FontSize(28), s.FontWeight(s.Bold))
-			ui.Spacer()
-			iconButton("重新讀取", refreshIcon).Key("refresh").OnClick(func() {
-				a.reread()
-			})
-		})
-		ui.Row().Key("tabs").Style(s.Width(s.Fill), s.Justify(s.Center), s.Gap(t.Space(4))).Children(func() { a.manageTabs() })
-		ui.Divider()
-		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+	ui.Column().Key("categories").Style(s.Width(s.Fill), s.Height(s.Fill),
+		ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
+		s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0))).Children(func() {
+		a.pageBar("類別和標籤", a.closeCategories, a.addButton)
+		a.categoriesContent()
+	})
+	a.subcategoryPage()
+}
+
+func (a *app) categoriesOverEntry() {
+	ui.Show(func() bool {
+		a.rev.Get()
+		return a.state.CategoriesOpen
+	}, func() {
+		a.pushPage("categories", "類別和標籤", a.closeCategories, a.addButton, a.categoriesContent)
+	})
+}
+
+func (a *app) kindList() screen.CategoryList {
+	if a.state.CategoriesKind == rules.KindIncome {
+		return a.state.Categories.Income
+	}
+	return a.state.Categories.Expense
+}
+
+func (a *app) categoriesContent() {
+	ui.Row().Key("tabs").Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() { a.manageTabs() })
+	a.offlineBanner()
+	ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(bottomPad(8, 16))).Children(func() {
 			ui.Dynamic(func() {
 				a.rev.Get()
-				tab := a.manageTab.Get()
 				p := a.state.Categories
-				switch tab {
+				switch a.manageTab.Get() {
 				case manageTags:
-					a.nameRows("標籤", p.Tags, p.TagUses, func(id string) {
+					a.nameRows("標籤", tagIcon, p.Tags, p.TagUses, func(id string) {
 						a.state.OpenTagForm(id)
 						a.bump()
 					})
 				case manageMerchants:
-					a.nameRows("店家", p.Merchants, p.MerchantUses, func(id string) {
+					a.nameRows("店家", storeIcon, p.Merchants, p.MerchantUses, func(id string) {
 						a.state.OpenMerchantForm(id)
 						a.bump()
 					})
 				default:
-					list := p.Expense
-					if a.state.CategoriesKind == rules.KindIncome {
-						list = p.Income
-					}
-					a.categoryList(list)
+					a.categorySections(a.kindList())
 				}
 			})
 		})
 	})
-	a.categorySheets()
+	a.categoryDialogs()
+}
+
+func (a *app) addButton() {
+	ui.DynamicOn(a.manageTab.Get, func(tab manageTab) {
+		accentColor := a.color(accent)
+		switch tab {
+		case manageTags:
+			a.bareIcon("新增標籤", addIcon, 24, accentColor, func() {
+				a.state.OpenTagForm("")
+				a.bump()
+			})
+		case manageMerchants:
+			a.bareIcon("新增店家", addIcon, 24, accentColor, func() {
+				a.state.OpenMerchantForm("")
+				a.bump()
+			})
+		default:
+			open := ui.NewSignal(false)
+			btn := a.bareIcon("新增", addIcon, 24, accentColor, func() { open.Set(!open.Peek()) })
+			a.menu(btn, open, []menuItem{
+				{label: "新增子類別", act: func() {
+					list := a.kindList()
+					first := ""
+					if len(list.Categories) > 0 {
+						first = list.Categories[0].ID
+					}
+					a.state.OpenSubcategoryForm("", first)
+					a.bump()
+				}},
+				{label: "新增主類別", act: func() {
+					a.state.OpenCategoryForm("", a.state.CategoriesKind)
+					a.bump()
+				}},
+			})
+		}
+	})
+}
+
+type menuItem struct {
+	label, note string
+	off         bool
+	act         func()
+}
+
+func (a *app) menu(anchor ui.Element, open *ui.Signal[bool], items []menuItem) {
+	ui.Popover(anchor, open, func(panel ui.Element) {
+		a.smoothFill(panel.Style(s.Width(240), s.Padding(8, 0), s.Background(s.Transparent), s.BorderWidth(0), s.Shadow(s.BoxShadow{}),
+			ui.Animate(enterExit("grow-from-control", "menu-into-control", ui.Transition{Opacity: true, Pose: true})),
+			s.Enter(s.Opacity(0), s.Scale(0.2)), s.Exit(s.Opacity(0), s.Scale(0.2))), surface, cardRadius)
+		for _, it := range items {
+			ui.Column().Key(it.label).Style(s.Width(s.Fill), s.MinHeight(tapTarget), s.Padding(8, 16), s.Justify(s.Center), s.Gap(4),
+				s.Pressed(s.Background(s.Palette.SurfacePressed)), s.Dynamic(func() s.Attr {
+					if it.off {
+						return s.Opacity(0.4)
+					}
+					return s.Attr{}
+				})).Role(ui.RoleMenuItem).Label(it.label).Disabled(it.off).Focusable().OnClick(func() {
+				if it.off {
+					return
+				}
+				open.Set(false)
+				it.act()
+			}).Children(func() {
+				ui.Text(it.label).Style(s.FontSize(17))
+				if it.note != "" {
+					ui.Text(it.note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				}
+			})
+		}
+	})
 }
 
 func (a *app) manageTabs() {
-	t := ui.Untrack(ui.Current().Theme)
-	tab := func(key, name string, active func() bool, choose func()) {
-		el := ui.Column().Key(key).Style(s.Height(44), s.Justify(s.Center), s.Align(s.Center), s.Gap(t.Space(1)), s.Padding(0, t.Space(2)), s.Background(s.Transparent)).
-			Role(ui.RoleTab).Label(name).Selected(active).Focusable()
-		el.Children(func() {
-			ui.Text(name).Style(s.FontSize(17), s.Dynamic(func() s.Attr {
-				if active() {
-					return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
-				}
-				return s.TextColor(s.Palette.TextMuted)
-			}))
-			ui.Row().Style(s.Width(28), s.Height(2), s.Dynamic(func() s.Attr {
-				if active() {
-					return s.Background(s.Palette.Accent)
-				}
-				return s.Attr{}
-			}))
-		})
-		el.OnClick(choose)
-	}
-	for _, kind := range []rules.Kind{rules.KindExpense, rules.KindIncome} {
-		tab(string(kind), kindNames[kind], func() bool {
-			a.rev.Get()
-			return a.manageTab.Get() == manageKind && a.state.CategoriesKind == kind
-		}, func() {
-			a.manageTab.Set(manageKind)
-			a.state.CategoriesKind = kind
-			a.bump()
-		})
-	}
-	tab("tags", "標籤", func() bool { return a.manageTab.Get() == manageTags }, func() {
-		a.manageTab.Set(manageTags)
-		a.bump()
-	})
-	tab("merchants", "店家", func() bool { return a.manageTab.Get() == manageMerchants }, func() {
-		a.manageTab.Set(manageMerchants)
-		a.bump()
-	})
-}
-
-func (a *app) categoryList(list screen.CategoryList) {
-	t := ui.Current().Theme()
-	online := a.state.CanChangeCategories()
-	for _, g := range list.Categories {
-		a.categoryHeader(g, false)
-		for _, sub := range g.Subcategories {
-			a.subcategoryRow(sub, sub.Note)
-		}
-		ui.Column().Key("add-sub-"+g.ID).Style(s.Width(s.Fill), s.Padding(t.Space(2), t.Space(4))).Children(func() {
-			ui.Button("").Label("在「"+g.Name+"」新增子類別").Style(s.Width(s.Fill), s.Height(44)).Disabled(!online).Children(func() {
-				ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-					ui.Icon(addIcon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
-					ui.Text("新增子類別").Style(s.TextColor(s.Palette.TextMuted))
-				})
-			}).OnClick(func() {
-				a.state.OpenSubcategoryForm("", g.ID)
+	size := ui.Current().Size()
+	width := func() float32 { return (size.Get().Width - 2*pageX - 8) / 4 }
+	kindTab := func(k rules.Kind) segment {
+		return segment{key: string(k), label: kindNames[k],
+			on: func() bool {
+				a.rev.Get()
+				return a.manageTab.Get() == manageKind && a.state.CategoriesKind == k
+			},
+			pick: func() {
+				a.manageTab.Set(manageKind)
+				a.state.CategoriesKind = k
 				a.bump()
-			})
-		})
+			}}
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(3), t.Space(4))).Children(func() {
-		ui.Button("新增主類別").Style(s.Width(s.Fill), s.Height(44)).Disabled(!online).OnClick(func() {
-			a.formArchived, a.formArchivable = false, true
-			a.state.OpenCategoryForm("", a.state.CategoriesKind)
-			a.bump()
-		})
+	nameTab := func(key, label string, tab manageTab) segment {
+		return segment{key: key, label: label,
+			on:   func() bool { return a.manageTab.Get() == tab },
+			pick: func() { a.manageTab.Set(tab); a.bump() }}
+	}
+	a.segmented("種類", width, []segment{
+		kindTab(rules.KindExpense), kindTab(rules.KindIncome),
+		nameTab("merchants", "店家", manageMerchants), nameTab("tags", "標籤", manageTags),
 	})
-	if len(list.ArchivedCategories)+len(list.ArchivedSubcategories) == 0 {
-		return
-	}
-	ui.Text("已封存").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(4), t.Space(4), t.Space(1)))
-	for _, g := range list.ArchivedCategories {
-		a.categoryHeader(g, true)
-	}
-	for _, sub := range list.ArchivedSubcategories {
-		a.subcategoryRow(sub, sub.CategoryName)
-	}
 }
 
-func (a *app) categoryHeader(g screen.CategoryRow, archived bool) {
-	t := ui.Current().Theme()
-	ui.Row().Key("cat-"+g.ID).Style(s.Width(s.Fill), s.MinHeight(44), s.Align(s.Center), s.Gap(t.Space(2)), s.Padding(t.Space(3), t.Space(4), t.Space(1))).
-		Role(ui.RoleButton).Label("主類別 " + g.Name).Focusable().OnClick(func() {
-		a.formArchived, a.formArchivable = archived, g.CanArchive
-		a.state.OpenCategoryForm(g.ID, "")
-		a.bump()
-	}).Children(func() {
-		ui.Text(g.Name).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1))
-		if archived {
-			ui.Text("主類別").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+func groupHead(key, title string, first bool, trailing func()) {
+	top := float32(16)
+	if first {
+		top = 0
+	}
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(40), s.Margin(top, 0, 0), s.Padding(0, 0, 0, 4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		sectionTitle(title).Style(s.Grow(1))
+		if trailing != nil {
+			trailing()
 		}
-		ui.Icon(nextIcon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
 	})
-	ui.Divider().Key("div-cat-" + g.ID)
 }
 
-func (a *app) subcategoryRow(sub screen.SubcategoryRow, note string) {
-	t := ui.Current().Theme()
-	var row ui.Element
-	if sub.CanArchive {
-		text := archiveText(sub.Archived, "")
-		row = swipeAction(a.openSwipe, "swipe-"+sub.ID, text+" "+sub.Name, text, !sub.Archived, func() { a.swipeArchive(sub) })
-	} else {
-		row = ui.Row().Key("sub-" + sub.ID)
-	}
-	row.Style(s.Width(s.Fill), s.MinHeight(56), s.Align(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(2), t.Space(4))).
-		Role(ui.RoleButton).Label(sub.Name).Focusable().OnClick(func() {
-		a.state.OpenSubcategoryForm(sub.ID, "")
-		a.bump()
-	}).Children(func() {
-		ui.Icon(categoryIcon(sub.Icon)).Style(s.FontSize(24), s.TextColor(a.swatch(sub.Swatch)), s.NoShrink(true))
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
-			ui.Text(sub.Name).Style(s.FontSize(17))
-			if note != "" {
-				ui.Text(note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+func (a *app) categorySections(list screen.CategoryList) {
+	for i, g := range list.Categories {
+		groupHead("head-"+g.ID, g.Name, i == 0, func() { a.categoryMenu(g) })
+		a.card("card-"+g.ID, func() {
+			if len(g.Subcategories) == 0 {
+				ui.Row().Style(s.Width(s.Fill), s.Height(formRow), s.Padding(0, 16), s.Align(s.Center)).Children(func() {
+					ui.Text("沒有子類別").Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
+				})
+			}
+			for j, sub := range g.Subcategories {
+				a.subcategoryRow(sub, "", j < len(g.Subcategories)-1)
 			}
 		})
-		ui.Icon(nextIcon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-	})
-	ui.Divider().Key("div-sub-" + sub.ID)
-}
-
-func (a *app) nameRows(noun string, choices []screen.Choice, uses func(id string) int, open func(id string)) {
-	t := ui.Current().Theme()
-	ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(3), t.Space(4))).Children(func() {
-		ui.Button("新增"+noun).Style(s.Width(s.Fill), s.Height(44)).Disabled(!a.state.CanChangeCategories()).OnClick(func() {
-			open("")
+	}
+	archived := len(list.ArchivedCategories) + len(list.ArchivedSubcategories)
+	if archived == 0 {
+		return
+	}
+	groupHead("head-archived", "已封存", false, func() {
+		ui.Row().Key("toggle-archived").Style(s.Height(40), s.Padding(0, 4), s.Gap(4), s.Align(s.Center)).
+			Role(ui.RoleButton).Label("顯示已封存").Checked(a.showArchived.Get).Focusable().OnClick(func() { a.showArchived.Set(!a.showArchived.Peek()) }).Children(func() {
+			ui.Text(fmt.Sprintf("%d 個", archived)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(downIcon).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.Rotate(func() float32 {
+				if a.showArchived.Get() {
+					return 180
+				}
+				return 0
+			}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Pose: true}))
 		})
 	})
+	ui.Show(a.showArchived.Get, func() {
+		a.card("card-archived", func() {
+			n := 0
+			for _, g := range list.ArchivedCategories {
+				n++
+				row := a.swipeRow(swipe{key: "swipe-" + g.ID, label: "取消封存 " + g.Name, text: "取消封存", icon: unarchiveIcon, line: lineIf(n < archived), act: func() {
+					a.setCategoryArchived(g, false)
+				}})
+				a.fillRow(row, listItem{title: g.Name, detail: "主類別", icon: gridIcon, titleColor: a.color(func(r roles) s.Color { return r.TextMuted })})
+			}
+			for _, sub := range list.ArchivedSubcategories {
+				n++
+				a.subcategoryRow(sub, sub.CategoryName, n < archived)
+			}
+		})
+	})
+}
+
+func lineIf(on bool) float32 {
+	if on {
+		return iconLine
+	}
+	return 0
+}
+
+func (a *app) categoryMenu(g screen.CategoryRow) {
+	open := ui.NewSignal(false)
+	btn := a.bareIcon(g.Name+"的動作", dotsIcon, 20, a.color(func(r roles) s.Color { return r.TextMuted }), func() { open.Set(!open.Peek()) })
+	note := ""
+	if !g.CanArchive {
+		note = "含有系統子類別"
+	}
+	a.menu(btn, open, []menuItem{
+		{label: "改名", act: func() {
+			a.state.OpenCategoryForm(g.ID, "")
+			a.bump()
+		}},
+		{label: "封存", note: note, off: !g.CanArchive, act: func() {
+			a.setCategoryArchived(g, true)
+		}},
+	})
+}
+
+func (a *app) subcategoryRow(sub screen.SubcategoryRow, detail string, line bool) {
+	text, icon := archiveText(sub.Archived, ""), archiveIcon
+	if sub.Archived {
+		icon = unarchiveIcon
+	}
+	if sub.System {
+		text = "不能封存"
+	}
+	row := a.swipeRow(swipe{key: "swipe-" + sub.ID, label: text + " " + sub.Name, text: text, icon: icon, muted: sub.System, line: lineIf(line), act: func() {
+		if !sub.System {
+			a.swipeArchive(sub)
+		}
+	}})
+	titleColor := a.color(func(r roles) s.Color {
+		if sub.Archived {
+			return r.TextMuted
+		}
+		return r.Text
+	})
+	a.fillRow(row, listItem{title: sub.Name, detail: detail, icon: categoryIcon(sub.Icon), iconColor: a.swatch(sub.Swatch), titleColor: titleColor,
+		lock: sub.System, chevron: true, open: func() {
+			a.state.OpenSubcategoryForm(sub.ID, "")
+			a.bump()
+		}})
+}
+
+func (a *app) nameRows(noun string, icon *ui.SVG, choices []screen.Choice, uses func(id string) int, open func(id string)) {
 	if len(choices) == 0 {
-		ui.Text("還沒有"+noun).Style(s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(3), t.Space(4)))
+		desc := "記帳時選了店家，就會列在這裡。"
+		if noun == "標籤" {
+			desc = "記帳時貼上標籤，之後可以用它找交易。"
+		}
+		a.emptyState(emptyPage, icon, "還沒有"+noun, desc, &emptyAction{label: "新增" + noun, do: func() { open("") }})
+		return
 	}
-	for _, ch := range choices {
-		ui.Row().Key(ch.ID).Style(s.Width(s.Fill), s.MinHeight(44), s.Align(s.Center), s.Padding(t.Space(3), t.Space(4))).
-			Role(ui.RoleButton).Label(noun + " " + ch.Name).Focusable().OnClick(func() { open(ch.ID) }).Children(func() {
-			ui.Text(ch.Name).Style(s.FontSize(17), s.Grow(1))
-			ui.Text(fmt.Sprintf("用過 %d 次", uses(ch.ID))).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-			ui.Icon(nextIcon).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
-		})
-		ui.Divider().Key("div-" + ch.ID)
-	}
+	ui.Row().Style(s.Height(8))
+	a.card("names", func() {
+		for i, ch := range choices {
+			row := a.swipeRow(swipe{key: "swipe-" + ch.ID, label: "改名 " + ch.Name, text: "改名", icon: pencilIcon, line: lineIf(i < len(choices)-1), act: func() { open(ch.ID) }})
+			a.fillRow(row, listItem{title: ch.Name, detail: fmt.Sprintf("用過 %d 次", uses(ch.ID)), icon: icon, chevron: true, open: func() { open(ch.ID) }}).Label(noun + " " + ch.Name)
+		}
+	})
 }
 
-func (a *app) categorySheetKey() string {
+type nameFormKey struct {
+	noun    string
+	editing bool
+}
+
+func (a *app) openNameForm() nameFormKey {
 	a.rev.Get()
 	switch {
 	case a.state.CategoryForm != nil:
-		if a.state.CategoryForm.Editing() {
-			return "cat-edit"
-		}
-		return "cat-new"
-	case a.state.SubcategoryForm != nil:
-		if a.state.SubcategoryForm.Editing() {
-			return "sub-edit"
-		}
-		return "sub-new"
+		return nameFormKey{"主類別", a.state.CategoryForm.Editing()}
 	case a.state.TagForm != nil:
-		if a.state.TagForm.Editing() {
-			return "tag-edit"
-		}
-		return "tag-new"
+		return nameFormKey{"標籤", a.state.TagForm.Editing()}
 	case a.state.MerchantForm != nil:
-		if a.state.MerchantForm.Editing() {
-			return "merchant-edit"
-		}
-		return "merchant-new"
+		return nameFormKey{"店家", a.state.MerchantForm.Editing()}
 	}
-	return ""
+	return nameFormKey{}
 }
 
-func (a *app) categorySheets() {
-	closeForms := func() {
-		a.state.CloseCategoryForms()
-		a.bump()
-	}
-	ui.DynamicOn(a.categorySheetKey, func(key string) {
-		switch key {
-		case "cat-new", "cat-edit":
+func (a *app) categoryDialogs() {
+	ui.DynamicOn(a.openNameForm, func(key nameFormKey) {
+		var name *string
+		var change func() screen.FormChange
+		var save func()
+		switch key.noun {
+		case "主類別":
 			f := a.state.CategoryForm
-			if f == nil {
-				return
-			}
-			title := "新增主類別"
-			if f.Editing() {
-				title = "主類別設定"
-			}
-			a.bottomSheet(title, closeForms, func() {
-				nameField(&f.Name, a.rev, a.bump)
-				ui.Dynamic(func() {
-					a.rev.Get()
-					f := a.state.CategoryForm
-					if f == nil {
-						return
-					}
-					online := a.state.CanChangeCategories()
-					formActions(f.Change, online, saveText(f.Editing()), f.Name != "", a.saveCategory)
-					if f.Editing() && (a.formArchivable || a.formArchived) {
-						archiveButton(a.formArchived, "這個主類別", a.canChange(f.Change), a.archiveCategory)
-					}
-				})
-			})
-		case "sub-new", "sub-edit":
-			f := a.state.SubcategoryForm
-			if f == nil {
-				return
-			}
-			title := "新增子類別"
-			if f.Editing() {
-				title = "子類別設定"
-			}
-			a.bottomSheet(title, closeForms, func() { a.subcategoryForm() })
-		case "tag-new", "tag-edit":
-			if a.state.TagForm != nil {
-				a.nameSheet("標籤", a.state.TagForm, a.saveTag)
-			}
-		case "merchant-new", "merchant-edit":
-			if a.state.MerchantForm != nil {
-				a.nameSheet("店家", a.state.MerchantForm, a.saveMerchant)
-			}
-		}
-	})
-}
-
-func saveText(editing bool) string {
-	if editing {
-		return "儲存"
-	}
-	return "新增"
-}
-
-func archiveButton(archived bool, what string, enabled bool, archive func(bool)) {
-	btn := ui.Button(archiveText(archived, what))
-	if !archived {
-		btn.Style(s.Width(s.Fill), s.Height(44), s.TextColor(s.Palette.Danger))
-	} else {
-		btn.Style(s.Width(s.Fill), s.Height(44))
-	}
-	btn.Disabled(!enabled).OnClick(func() {
-		archive(!archived)
-	})
-}
-
-func (a *app) nameSheet(noun string, f *screen.NameForm, save func()) {
-	title := "新增" + noun
-	if f.Editing() {
-		title = noun + "改名"
-	}
-	a.bottomSheet(title, func() {
-		a.state.CloseCategoryForms()
-		a.bump()
-	}, func() {
-		nameField(&f.Name, a.rev, a.bump)
-		ui.Dynamic(func() {
-			a.rev.Get()
-			formActions(f.Change, a.state.CanChangeCategories(), saveText(f.Editing()), f.Name != "", save)
-		})
-	})
-}
-
-func (a *app) subcategoryForm() {
-	f := a.state.SubcategoryForm
-	if f == nil {
-		return
-	}
-	if f.Note != "" {
-		ui.Text(f.Note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-	}
-	nameField(&f.Name, a.rev, a.bump)
-	ui.Dynamic(func() {
-		a.rev.Get()
-		t := ui.Current().Theme()
-		f := a.state.SubcategoryForm
-		if f == nil {
+			name, change, save = &f.Name, func() screen.FormChange { return f.Change }, a.saveCategory
+		case "標籤":
+			f := a.state.TagForm
+			name, change, save = &f.Name, func() screen.FormChange { return f.Change }, a.saveTag
+		case "店家":
+			f := a.state.MerchantForm
+			name, change, save = &f.Name, func() screen.FormChange { return f.Change }, a.saveMerchant
+		default:
 			return
 		}
-		chips("主類別", f.Categories(), func(id string) bool { return id == f.CategoryID }, func(id string) {
-			f.ChooseCategory(id)
-			a.bump()
-		}, nil)
-		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-			label("圖示")
-			ui.Box().Style(s.Columns(s.Repeat(6, s.Fr(1))), s.Gap(t.Space(1)), s.Width(s.Fill)).Children(func() {
-				for _, code := range rules.Icons {
-					on := ui.NewSignal(code == f.Icon)
-					ui.Toggle(on, "").Key("icon-"+code).Label("圖示 "+code).Style(s.Width(s.Fill), s.Height(44)).Children(func() {
-						ui.Icon(categoryIcon(code)).Style(s.FontSize(24), s.TextColor(a.swatch(f.Swatch)))
-					}).OnChange(func() {
-						f.Icon = code
-						a.bump()
-					})
-				}
-			})
+		open := ui.NewSignal(true)
+		value := ui.NewSignal(*name)
+		ui.Watch(open.Get, func(on, _ bool) {
+			if !on && a.openNameForm() == key {
+				a.state.CloseCategoryForms()
+				a.bump()
+			}
 		})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-			label("顏色")
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(t.Space(1))).Children(func() {
-				for i := range len(roles{}.Swatches) {
-					on := ui.NewSignal(i+1 == f.Swatch)
-					ui.Toggle(on, "").Key(fmt.Sprint("color-", i+1)).Label(colorName(i)).Style(s.Width(44), s.Height(44)).Children(func() {
-						ui.Row().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(a.swatch(i+1)))
-					}).OnChange(func() {
-						f.Swatch = i + 1
-						a.bump()
-					})
-				}
-			})
-		})
-		formActions(f.Change, a.state.CanChangeCategories(), saveText(f.Editing()), f.Name != "", a.saveSubcategory)
-		if f.Editing() && !f.System {
-			archiveButton(f.Archived, "這個子類別", a.canChange(f.Change), a.archiveSubcategory)
+		problem := func() string {
+			a.rev.Get()
+			if c := change(); c.State == screen.ChangeFailed && value.Get() == *name {
+				return "沒有存成：" + c.Error
+			}
+			return ""
 		}
+		a.nameDialog(open, formTitle(key.editing, key.noun), "名稱", value, problem, saveText(key.editing), func() {
+			if !a.canChange(change()) {
+				return
+			}
+			*name = value.Peek()
+			save()
+		})
 	})
 }
 
-func colorName(i int) string {
-	return "顏色 " + strconv.Itoa(i+1)
-}
-
-func (a *app) canChange(change screen.FormChange) bool {
-	return a.state.CanChangeCategories() && change.State != screen.ChangeSending
+func formTitle(editing bool, noun string) string {
+	if editing {
+		return "修改" + noun
+	}
+	return "新增" + noun
 }

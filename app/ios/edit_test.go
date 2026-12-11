@@ -62,9 +62,9 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 		title string
 		want  []string
 	}{
-		"支出": {expense(func(e *rules.Expense) { e.MerchantID = "bakery" }), "麵包店・拉麵", []string{"刪除這筆交易", "240", "11/11 星期三", "麵包店", "玉山・電子支付"}},
-		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, "十一月薪資", []string{"刪除這筆交易", "48,000", "玉山"}},
-		"轉帳": {transfer(nil), "提款", []string{"刪除這筆交易", "5,000", "轉出帳戶", "轉入帳戶"}},
+		"支出": {expense(func(e *rules.Expense) { e.MerchantID = "bakery" }), "麵包店・拉麵", []string{"刪除這筆交易", "$240", "2026/11/11 星期三", "麵包店", "玉山・電子支付"}},
+		"收入": {rules.Income{Date: "2026-11-05", Item: "十一月薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 48_000_000, Currency: "TWD"}, "十一月薪資", []string{"刪除這筆交易", "$48,000", "玉山"}},
+		"轉帳": {transfer(nil), "提款", []string{"刪除這筆交易", "$5,000", "轉出", "轉入"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, tt := editing(t, stored(t, c.entry), c.title)
@@ -97,7 +97,7 @@ func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
 func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 	tx := stored(t, expense(func(e *rules.Expense) { e.Amount, e.Currency, e.HomeAmount = 1_000_000, "JPY", 220_000 }), "JPY")
 	_, tt := editing(t, tx, "拉麵")
-	wantTexts(t, tt, "金額 JPY", "1,000", "實際扣款 NT$", "220")
+	wantTexts(t, tt, "幣別 JPY", "¥1,000", "實際扣款 NT$", "$220")
 }
 
 func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
@@ -119,7 +119,7 @@ func deleting(t *testing.T) (*app, *appTester) {
 
 func TestCancellingTheDeleteKeepsTheTransaction(t *testing.T) {
 	_, tt := deleting(t)
-	click(t, tt, "不刪除")
+	click(t, tt, "取消")
 	tt.Frame()
 	noTexts(t, tt, "刪除這筆交易？")
 	wantTexts(t, tt, "刪除這筆交易")

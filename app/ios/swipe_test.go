@@ -10,6 +10,7 @@ import (
 
 func swipeLeft(t *testing.T, tt *appTester, name string) {
 	t.Helper()
+	tt.Advance(settleTime)
 	r, ok := tt.Find(name)
 	if !ok {
 		t.Fatalf("沒有 %q", name)
@@ -28,7 +29,7 @@ func swipeLeft(t *testing.T, tt *appTester, name string) {
 func managedLedger(t *testing.T) *appTester {
 	t.Helper()
 	a, tt := startedApp(t, func(*app) {})
-	tap(t, tt, "管理分類")
+	tap(t, tt, "類別和標籤")
 	tt.Frame()
 	return &appTester{Tester: tt.Tester, app: a}
 }
@@ -48,6 +49,7 @@ func TestSwipingASubcategoryLeftArchivesItAndSwipingAgainUnarchivesIt(t *testing
 	}
 	swipeAndTap(t, tt, "晚餐", "封存 晚餐")
 	wantTexts(t, tt, "已封存")
+	tap(t, tt, "顯示已封存")
 	if _, ok := tt.Find("取消封存 晚餐"); !ok {
 		t.Fatalf("封存後沒有取消封存：texts %q", tt.Texts())
 	}
@@ -58,10 +60,16 @@ func TestSwipingASubcategoryLeftArchivesItAndSwipingAgainUnarchivesIt(t *testing
 	noTexts(t, tt, "已封存")
 }
 
-func TestASystemSubcategoryHasNothingToSwipe(t *testing.T) {
-	_, tt := categoriesShown(t, categorySettings())
+func TestASystemSubcategorySwipesToCannotArchive(t *testing.T) {
+	a, tt := categoriesShown(t, categorySettings())
 	swipeLeft(t, tt, "匯兌損益")
 	noButtons(t, tt, "封存 匯兌損益")
+	before := len(jobs(a).jobs)
+	click(t, tt, "不能封存 匯兌損益")
+	tt.Frame()
+	if n := len(jobs(a).jobs) - before; n != 0 {
+		t.Errorf("按「不能封存」後送出 %d 個工作", n)
+	}
 }
 
 func TestASwipeBlockedByARecurringTransactionSaysWhy(t *testing.T) {

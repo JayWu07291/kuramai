@@ -26,6 +26,6 @@ func TestATagCanOnlyBeRenamed(t *testing.T) {
 	click(t, tt, "標籤")
 	tap(t, tt, "標籤 旅行")
 	tt.Frame()
-	wantTexts(t, tt, "標籤改名")
+	wantTexts(t, tt, "修改標籤")
 	noButtons(t, tt, "刪除", "刪除這個標籤", "封存這個標籤")
 }

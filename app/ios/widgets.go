@@ -149,23 +149,21 @@ func (a *app) floatingActions(actions ...floatingAction) {
 
 func (a *app) confirmDialog(open *ui.Signal[bool], question, detail, keep, act string, onKeep, onAct func()) {
 	ui.Dialog(open, func(panel ui.Element) {
-		a.smoothFill(panel.Style(s.Width(300), s.Padding(pageX), s.Gap(12), s.Background(s.Transparent),
-			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true, Pose: true})),
-			s.Enter(s.Opacity(0), s.Scale(0.16)), s.Exit(s.Opacity(0), s.Scale(0.16))), surface, dialogRadius)
-		ui.Text(question).Style(s.FontSize(17), s.FontWeight(s.Semibold))
+		a.dialogPanel(panel, dialogWidth)
+		dialogTitle(question)
 		if detail != "" {
 			ui.Text(detail).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Button(keep).Style(s.Grow(1), s.Basis(0), s.Height(50), s.Radius(capsule)).AutoFocus().OnClick(onKeep)
-			ui.Button(act).Style(s.Grow(1), s.Basis(0), s.Height(50), s.Radius(capsule), s.TextColor(s.Palette.Danger)).OnClick(onAct)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Margin(4, 0, 0)).Children(func() {
+			a.pill(keep, false, false, nil, onKeep)
+			a.pill(act, false, true, nil, onAct)
 		})
 	})
 }
 
 const wheelRow = 44
 
-func wheelList(scroll *ui.ScrollState, index *ui.Signal[int], names []string) {
+func wheelList(scroll *ui.ScrollState, index *ui.Signal[int], choices []screen.Choice) {
 	programmatic := false
 	targetY := float32(0)
 	type wheelPos struct {
@@ -187,39 +185,39 @@ func wheelList(scroll *ui.ScrollState, index *ui.Signal[int], names []string) {
 		if cur.y == prev.y && !prev.scrolling {
 			return
 		}
-		idx := min(max(int(cur.y/wheelRow+0.5), 0), len(names)-1)
+		idx := min(max(int(cur.y/wheelRow+0.5), 0), len(choices)-1)
 		if index.Peek() != idx {
 			index.Set(idx)
 		}
 	})
-	ui.ScrollView().Key("wheel").TrackScroll(scroll).ScrollSnap(s.SnapMandatory).OnScroll(func(ui.ScrollEvent) bool {
-		programmatic = false
-		return false
-	}).Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Padding(2*wheelRow, 0)).Children(func() {
-		for i, name := range names {
-			on := func() bool { return index.Get() == i }
-			ui.Row().Key(name).Style(
-				s.Width(s.Fill), s.Height(wheelRow), s.Justify(s.Center), s.Align(s.Center), s.SnapAlign(s.Center), s.Radius(capsule),
-				s.Dynamic(func() s.Attr {
-					if on() {
-						return s.Background(s.Palette.SurfacePressed)
-					}
-					return s.Attr{}
-				}),
-			).Role(ui.RoleOption).Label(name).Checked(on).Focusable().OnClick(func() {
-				index.Set(i)
-				targetY = float32(i * wheelRow)
-				programmatic = true
-				scroll.ScrollTo(0, targetY, ui.Smooth)
-			}).Children(func() {
-				ui.Text(name).Style(s.FontSize(17), s.Dynamic(func() s.Attr {
-					if on() {
-						return s.FontWeight(s.Semibold)
-					}
-					return s.TextColor(s.Palette.TextMuted)
-				}))
-			})
-		}
+	ui.Box().Key("wheel-frame").Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Position(s.Relative)).Children(func() {
+		ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow),
+			s.Radius(capsule), s.Background(s.Palette.SurfacePressed))
+		ui.ScrollView().Key("wheel").TrackScroll(scroll).ScrollSnap(s.SnapMandatory).OnScroll(func(ui.ScrollEvent) bool {
+			programmatic = false
+			return false
+		}).Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Padding(2*wheelRow, 0)).Children(func() {
+			for i, c := range choices {
+				on := func() bool { return index.Get() == i }
+				ui.Row().Key(c.ID).Style(
+					s.Width(s.Fill), s.Height(wheelRow), s.Justify(s.Center), s.Align(s.Center), s.Gap(8), s.SnapAlign(s.Center),
+					s.Dynamic(func() s.Attr {
+						if on() {
+							return s.Attr{}
+						}
+						return s.Opacity(0.45)
+					}),
+				).Role(ui.RoleOption).Label(c.Name).Checked(on).Focusable().OnClick(func() {
+					index.Set(i)
+					targetY = float32(i * wheelRow)
+					programmatic = true
+					scroll.ScrollTo(0, targetY, ui.Smooth)
+				}).Children(func() {
+					ui.Text(c.ID).Style(s.Width(44), s.FontSize(17), s.FontWeight(s.Semibold))
+					ui.Text(screen.CurrencyName(c.ID)).Style(s.Width(64), s.FontSize(17))
+				})
+			}
+		})
 	})
 }
 

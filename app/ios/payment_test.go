@@ -15,6 +15,7 @@ func paymentApp(t *testing.T) (*app, *appTester) {
 	useSettings(a, s)
 	a.state.Entry.ChooseAccount("esun")
 	tt.Frame()
+	hidePad(t, tt)
 	click(t, tt, "付款")
 	tt.Frame()
 	return a, tt
@@ -60,7 +61,8 @@ func TestChoosingTheIncomeAccountGoesBackToTheEntry(t *testing.T) {
 	a, tt := entryApp(t)
 	click(t, tt, "收入")
 	tt.Frame()
-	click(t, tt, "付款")
+	hidePad(t, tt)
+	click(t, tt, "存入")
 	tt.Frame()
 	click(t, tt, "玉山")
 	tt.Frame()

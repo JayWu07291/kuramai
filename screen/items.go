@@ -8,8 +8,9 @@ import (
 )
 
 type ItemRow struct {
-	Item  string
-	Label string
+	Item   string
+	Label  string
+	Detail string
 }
 
 func (e *Entry) ItemsWanted() (subcategoryID string, ok bool) {
@@ -39,7 +40,7 @@ func (e *Entry) FrequentItems() []ItemRow {
 	choices, _ := e.itemChoices()
 	var out []ItemRow
 	for _, c := range choices.Items {
-		out = append(out, ItemRow{Item: c.Item, Label: c.Item})
+		out = append(out, ItemRow{Item: c.Item, Label: c.Item, Detail: e.lastUseNote(c)})
 	}
 	return out
 }

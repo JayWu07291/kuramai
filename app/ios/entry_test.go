@@ -36,6 +36,9 @@ func TestTypingTextHidesTheKeypadAndTheAmountBringsItBack(t *testing.T) {
 	if _, ok := tt.Find("AC"); ok {
 		t.Error("打字時計算機鍵盤還在")
 	}
+	click(t, tt, "完成")
+	tt.Frame()
+	hidePad(t, tt)
 	tap(t, tt, "金額")
 	tt.Frame()
 	if _, ok := tt.Find("AC"); !ok {
@@ -48,9 +51,12 @@ func TestTypingTextHidesTheKeypadAndTheAmountBringsItBack(t *testing.T) {
 
 func TestAnIncomeHasNoPaymentMethod(t *testing.T) {
 	_, tt := entryApp(t)
-	tap(t, tt, "收入", "付款")
+	tap(t, tt, "收入")
 	tt.Frame()
-	wantTexts(t, tt, "存入帳戶")
+	hidePad(t, tt)
+	tap(t, tt, "存入")
+	tt.Frame()
+	wantTexts(t, tt, "存入", "帳戶", "玉山")
 	noTexts(t, tt, "刷卡", "付款方式")
 }
 
@@ -58,7 +64,7 @@ func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 	_, tt := entryApp(t)
 	tap(t, tt, "轉帳")
 	tt.Frame()
-	wantTexts(t, tt, "轉出帳戶", "轉入帳戶")
+	wantTexts(t, tt, "轉出", "轉入", "對調轉出和轉入")
 	noTexts(t, tt, "店家", "新增子類別", "付款")
 }
 
@@ -68,7 +74,7 @@ func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	tap(t, tt, "9", "OK")
 	tt.Frame()
 	wantPrefix(t, tt, "沒有存成：")
-	tap(t, tt, "返回")
+	tap(t, tt, "關閉")
 	tt.Frame()
 	wantTexts(t, tt, "月支出")
 }
@@ -102,6 +108,7 @@ func TestTheKeypadComesBackWhenTheItemInputIsDone(t *testing.T) {
 
 func TestClosingTheEntryClosesItsSheet(t *testing.T) {
 	a, tt := entryApp(t)
+	hidePad(t, tt)
 	click(t, tt, "標籤")
 	tt.Frame()
 	a.state.CloseEntry()
@@ -114,14 +121,15 @@ func TestClosingTheEntryClosesItsSheet(t *testing.T) {
 	}
 }
 
-func TestThePanelChipsCanBeTappedWhileTypingTheItem(t *testing.T) {
+func TestATapAboveTheItemInputFinishesTyping(t *testing.T) {
 	a, tt := entryApp(t)
 	tap(t, tt, "品項")
 	tt.Type("湯")
 	tt.Frame()
-	click(t, tt, "標籤")
+	tt.ClickAt(ui.Point{X: 200, Y: 200})
 	tt.Frame()
-	if a.sheet != sheetTags {
-		t.Errorf("打品項時點「標籤」，sheet %v", a.sheet)
+	if a.sheet != sheetNone {
+		t.Errorf("點輸入列上面後 sheet %v", a.sheet)
 	}
+	wantTexts(t, tt, "湯", "AC")
 }

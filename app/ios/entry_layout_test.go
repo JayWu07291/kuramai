@@ -63,7 +63,7 @@ func TestTheMoreListShowsEveryItem(t *testing.T) {
 	_, tt := lunchItems(t)
 	tap(t, tt, "更多品項")
 	tt.Frame()
-	wantTexts(t, tt, "更多品項", "牛肉麵", "便當", "鍋貼")
+	wantTexts(t, tt, "午餐的品項", "牛肉麵", "便當", "鍋貼", "上次 $160・現金")
 }
 
 func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
@@ -84,27 +84,27 @@ func TestTheAddSubcategoryButtonOpensItsForm(t *testing.T) {
 	if a.state.SubcategoryForm == nil {
 		t.Fatal("沒有新增子類別的表單")
 	}
-	wantTexts(t, tt, "名稱", "不新增")
+	wantTexts(t, tt, "新增子類別", "名稱", "主類別", "顏色", "圖示")
 }
 
 func TestATagTypedInTheTagSheetIsSent(t *testing.T) {
 	a, tt := entryApp(t)
-	tap(t, tt, "標籤", "新的標籤")
+	hidePad(t, tt)
+	tap(t, tt, "標籤", "新增標籤")
 	tt.Type("出差")
 	tt.Frame()
-	click(t, tt, "新增標籤")
+	click(t, tt, "新增")
 	tt.Frame()
 	if f := a.state.TagForm; f == nil || f.Name != "出差" || f.Change.State != screen.ChangeSending {
 		t.Errorf("新增標籤後的表單 %+v", f)
 	}
-	wantTexts(t, tt, "新增中")
 }
 
 func TestNotAddingClosesTheSubcategoryForm(t *testing.T) {
 	a, tt := entryApp(t)
 	tap(t, tt, "新增子類別")
 	tt.Frame()
-	click(t, tt, "不新增")
+	click(t, tt, "返回")
 	tt.Frame()
 	if a.state.SubcategoryForm != nil {
 		t.Error("「不新增」沒有關掉表單")
@@ -200,6 +200,7 @@ func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T)
 	if a.state.Entry.Amount.Display() != "7" {
 		t.Errorf("按「7」後金額 %q", a.state.Entry.Amount.Display())
 	}
+	hidePad(t, tt)
 	click(t, tt, "標籤")
 	tt.Frame()
 	if a.sheet != sheetTags {
@@ -219,8 +220,5 @@ func TestAShortcutURLOpensTheEntry(t *testing.T) {
 	a.openURL("kuramai-test://new?amount=120&item=%E6%8B%89%E9%BA%B5")
 	useSettings(a, entrySettings())
 	tt.Frame()
-	wantTexts(t, tt, "120")
-	if got, _ := tt.AccessByRole(ui.RoleTextField, "品項"); got.Value != "拉麵" {
-		t.Errorf("品項 %+v", got)
-	}
+	wantTexts(t, tt, "$120", "拉麵")
 }

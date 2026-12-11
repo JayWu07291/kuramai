@@ -57,13 +57,14 @@ type app struct {
 	formAccount       string
 	askingCountDelete *ui.Signal[bool]
 
-	manageTab        *ui.Signal[manageTab]
-	openSwipe        *ui.Signal[string]
-	formArchived     bool
-	formArchivable   bool
-	deletingEntry    *ui.Signal[bool]
-	subcatDialogOpen *ui.Signal[bool]
-	itemText         *ui.Signal[string]
+	manageTab     *ui.Signal[manageTab]
+	openSwipe     *ui.Signal[string]
+	showArchived  *ui.Signal[bool]
+	deletingEntry *ui.Signal[bool]
+	newTagOpen    *ui.Signal[bool]
+	dateOpen      *ui.Signal[bool]
+	dateMonth     *ui.Signal[string]
+	itemText      *ui.Signal[string]
 }
 
 func (a *app) today() string {
@@ -88,17 +89,18 @@ func (a *app) initSignals() {
 	a.askingCountDelete = ui.NewSignal(false)
 	a.manageTab = ui.NewSignal(manageKind)
 	a.openSwipe = ui.NewSignal("")
+	a.showArchived = ui.NewSignal(false)
+	a.newTagOpen = ui.NewSignal(false)
+	a.dateOpen = ui.NewSignal(false)
+	a.dateMonth = ui.NewSignal("")
 	item := ""
 	delEntry := false
-	subOpen := false
 	if a.state.Entry != nil {
 		item = a.state.Entry.Item
 		delEntry = a.state.Entry.AskingDelete
-		subOpen = a.state.SubcategoryForm != nil && !a.state.SubcategoryForm.Editing()
 	}
 	a.itemText = ui.NewSignal(item)
 	a.deletingEntry = ui.NewSignal(delEntry)
-	a.subcatDialogOpen = ui.NewSignal(subOpen)
 }
 
 func (a *app) bump() {
@@ -112,11 +114,10 @@ func (a *app) bump() {
 		if a.currencyOpen.Peek() {
 			a.currencyOpen.Set(false)
 		}
-		if a.deletingEntry.Peek() {
-			a.deletingEntry.Set(false)
-		}
-		if a.subcatDialogOpen.Peek() {
-			a.subcatDialogOpen.Set(false)
+		for _, open := range []*ui.Signal[bool]{a.deletingEntry, a.newTagOpen, a.dateOpen} {
+			if open.Peek() {
+				open.Set(false)
+			}
 		}
 	} else {
 		e := a.state.Entry
@@ -125,10 +126,6 @@ func (a *app) bump() {
 		}
 		if a.deletingEntry.Peek() != e.AskingDelete {
 			a.deletingEntry.Set(e.AskingDelete)
-		}
-		subOpen := a.state.SubcategoryForm != nil && !a.state.SubcategoryForm.Editing()
-		if a.subcatDialogOpen.Peek() != subOpen {
-			a.subcatDialogOpen.Set(subOpen)
 		}
 	}
 	if a.state.CashCount == nil && a.askingCountDelete.Peek() {
@@ -173,11 +170,6 @@ func (a *app) saveCategory() {
 	a.bump()
 }
 
-func (a *app) archiveCategory(archived bool) {
-	a.sendForm(a.state.CategoryArchive(archived))
-	a.bump()
-}
-
 func (a *app) archiveSubcategory(archived bool) {
 	a.sendForm(a.state.SubcategoryArchive(archived))
 	a.bump()
@@ -188,6 +180,16 @@ func (a *app) swipeArchive(sub screen.SubcategoryRow) {
 	if c := a.state.CategoriesChange; !ok && c.State == screen.ChangeFailed {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有" + archiveText(sub.Archived, "") + "：" + c.Error)
+	}
+	a.sendForm(submission, ok)
+	a.bump()
+}
+
+func (a *app) setCategoryArchived(g screen.CategoryRow, archived bool) {
+	submission, ok := a.state.CategorySetArchived(g.ID, archived)
+	if c := a.state.CategoriesChange; !ok && c.State == screen.ChangeFailed {
+		a.platform.Haptic(HapticError)
+		a.showError("沒有" + archiveText(!archived, "") + "：" + c.Error)
 	}
 	a.sendForm(submission, ok)
 	a.bump()

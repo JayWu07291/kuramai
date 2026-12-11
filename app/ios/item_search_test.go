@@ -15,7 +15,7 @@ func TestSearchingTheMoreListFindsAnItemAndBringsItsLastAmount(t *testing.T) {
 	if a.sheet != sheetNone {
 		t.Errorf("選了以後 sheet %v", a.sheet)
 	}
-	wantTexts(t, tt, "牛肉麵", "160")
+	wantTexts(t, tt, "牛肉麵", "$160")
 }
 
 func TestASearchWithNoMatchSaysSo(t *testing.T) {

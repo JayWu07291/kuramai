@@ -185,6 +185,18 @@ func (a *app) accountForm() {
 	})
 }
 
+func archiveButton(archived bool, what string, enabled bool, archive func(bool)) {
+	btn := ui.Button(archiveText(archived, what))
+	if !archived {
+		btn.Style(s.Width(s.Fill), s.Height(44), s.TextColor(s.Palette.Danger))
+	} else {
+		btn.Style(s.Width(s.Fill), s.Height(44))
+	}
+	btn.Disabled(!enabled).OnClick(func() {
+		archive(!archived)
+	})
+}
+
 func archiveText(archived bool, what string) string {
 	if archived {
 		return "取消封存"
@@ -236,7 +248,7 @@ func (a *app) openingForm() {
 		ui.Text(help).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		dateField("開帳日", &f.Date, a.bump)
 		formChange(f.Change, online)
-		calculator(f.Amount, func(k screen.CalcKey) {
+		a.calculator(f.Amount, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
 		}, online && !sending, a.saveOpening)
@@ -309,7 +321,7 @@ func (a *app) cashCountForm() {
 			}
 		})
 		formChange(f.Change, online)
-		calculator(f.Actual, func(k screen.CalcKey) {
+		a.calculator(f.Actual, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
 		}, online && !sending, a.saveCashCount)

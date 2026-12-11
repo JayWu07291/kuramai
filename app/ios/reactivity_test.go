@@ -15,6 +15,7 @@ func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
 	click(t, tt, "記一筆")
 	useSettings(a, entrySettings())
 	tt.Frame()
+	hidePad(t, tt)
 	click(t, tt, "標籤")
 	click(t, tt, "關閉")
 	a.showToast("已儲存")
