@@ -31,7 +31,7 @@ func (a *app) accountsView() {
 					}
 					if n := len(p.Archived); n > 0 {
 						a.card("archived-row", func() {
-							a.accountRowView(screen.AccountRow{ID: "archived", Name: "已封存", Amount: fmt.Sprint(n)}, archiveIcon, false, true, func() {
+							a.accountRowView(screen.AccountRow{ID: "archived", Name: "已封存", Amount: fmt.Sprint(n)}, archiveIcon, false, true, func(ui.Rect) {
 								a.archivedOpen.Set(true)
 							})
 						})
@@ -50,25 +50,28 @@ func (a *app) accountGroup(label string, rows []screen.AccountRow) {
 		}
 		a.card("card-"+label, func() {
 			for i, r := range rows {
-				a.accountRowView(r, accountIcon(r.Kind), i < len(rows)-1, false, func() { a.openAccount(r.ID) })
+				a.accountRowView(r, accountIcon(r.Kind), i < len(rows)-1, false, func(from ui.Rect) { a.openAccount(r.ID, from) })
 			}
 		})
 	})
 }
 
-func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool, open func()) {
+func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool, open func(from ui.Rect)) {
 	h := float32(singleRow)
 	if r.Note != "" || r.Sub != "" {
 		h = accountRowTall
 	}
-	label := r.Name
+	var label strings.Builder
+	label.WriteString(r.Name)
 	for _, part := range []string{r.Amount, r.Sub} {
 		if part != "" {
-			label += "，" + part
+			label.WriteString("，")
+			label.WriteString(part)
 		}
 	}
-	ui.Row().Key("account-"+r.ID).Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 12, 0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
-		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label).Focusable().OnClick(open).Children(func() {
+	row := ui.Row().Key("account-" + r.ID)
+	row.Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 12, 0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
+		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label.String()).Focusable().OnClick(func() { open(row.Bounds()) }).Children(func() {
 		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 			ui.Text(r.Name).Style(s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
@@ -93,7 +96,8 @@ func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool
 	})
 }
 
-func (a *app) openAccount(id string) {
+func (a *app) openAccount(id string, from ui.Rect) {
+	a.accountFrom = from
 	a.state.OpenAccount(id)
 	a.reload()
 	a.bump()
@@ -166,11 +170,24 @@ func (a *app) accountPage(id string) {
 	if p := ui.Untrack(page); p != nil {
 		title = p.Name
 	}
-	a.pushPage("account-page", title, a.closeAccount, func() {
+	scroll := ui.NewScrollState()
+	compact := ui.NewSignal(false)
+	lastY := float32(0)
+	ui.Watch(scroll.Y, func(y, _ float32) {
+		if abs32(y-lastY) < 12 {
+			return
+		}
+		shrink := y > lastY && y > 24
+		lastY = y
+		if compact.Peek() != shrink {
+			compact.Set(shrink)
+		}
+	})
+	a.pushPageFrom("account-page", title, a.accountFrom, a.closeAccount, func() {
 		a.bareIcon("帳戶設定", slidersIcon, 24, nil, func() { a.openAccountForm(id) })
 	}, func() {
 		ui.Box().Key("account-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
-			ui.ScrollView().Scrollbars(false).Key("account-scroll").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Key("account-scroll").TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				ui.Dynamic(func() {
 					p := page()
 					if p == nil {
@@ -205,7 +222,7 @@ func (a *app) accountPage(id string) {
 				for _, x := range p.Actions {
 					acts = append(acts, floatingAction{label: x.Label(), icon: actionIcon(x), do: func() { a.accountAct(x) }})
 				}
-				a.floatingActions(acts...)
+				a.shrinkingActions(compact.Get, acts...)
 			})
 		})
 	})
@@ -324,18 +341,27 @@ func (a *app) accountForm() {
 		if f == nil {
 			return
 		}
-		ui.Column().Key("account-save").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(8, 0))).Children(func() {
-			formChange(f.Change, true)
-			sending := f.Change.State == screen.ChangeSending
-			ui.Row().Style(s.Width(s.Fill)).Children(func() {
-				a.pillOf(saveText(f.Editing()), pillPrimary, false, func() bool { return sending || !f.CanSave() }, a.saveAccount)
-			})
-			if !f.Editing() && a.acctPad.Get() {
+		sending := f.Change.State == screen.ChangeSending
+		if !f.Editing() && a.acctPad.Get() {
+			panel := ui.Column().Key("opening-pad").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(0, 0)),
+				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})), s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100)))
+			a.rounded(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
+				ui.Row().Key("pad-grabber").Style(s.Width(s.Fill), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).
+					Role(ui.RoleButton).Label("收起計算機").Focusable().OnClick(func() { a.acctPad.Set(false) }).Children(func() {
+					a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
+				})
 				a.calculator(f.Opening, func(k screen.CalcKey) {
 					f.Press(k)
 					a.bump()
 				}, !sending, func() { a.acctPad.Set(false) })
-			}
+			})
+			return
+		}
+		ui.Column().Key("account-save").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(8, 0))).Children(func() {
+			formChange(f.Change, true)
+			ui.Row().Style(s.Width(s.Fill)).Children(func() {
+				a.pillOf(saveText(f.Editing()), pillPrimary, false, func() bool { return sending || !f.CanSave() }, a.saveAccount)
+			})
 		})
 	})
 }
@@ -424,7 +450,7 @@ func (a *app) newAccountFields(f *screen.AccountForm) {
 		})
 		problems(f.Opening.Problem())
 	})
-	a.dateField("開帳日", &f.OpeningDate, a.bump)
+	a.dateField("開帳日", &f.OpeningDate, true, a.bump)
 	if f.Kind == rules.AccountInvestment {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			sectionTitle("交割帳戶")
@@ -539,24 +565,14 @@ func (a *app) archiveDialog() {
 }
 
 func (a *app) accountCurrencyDialog() {
-	ui.Dialog(a.acctCurrencyOpen, func(panel ui.Element) {
-		var choices []screen.Choice
-		for _, c := range rules.Currencies {
-			choices = append(choices, screen.Choice{ID: c, Name: c + " " + screen.CurrencyName(c)})
+	var choices []screen.Choice
+	for _, c := range rules.Currencies {
+		choices = append(choices, screen.Choice{ID: c, Name: c + " " + screen.CurrencyName(c)})
+	}
+	a.currencyWheel(a.acctCurrencyOpen, a.acctWheel, func() []screen.Choice { return choices }, func(id string) {
+		if f := a.state.AccountForm; f != nil {
+			f.ChooseCurrency(id)
 		}
-		a.dialogPanel(panel, dialogWidth)
-		dialogTitle("幣別")
-		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.wheelList(a.acctWheel, choices) })
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			a.pill("取消", false, false, nil, func() { a.acctCurrencyOpen.Set(false) })
-			a.pill("確定", true, false, nil, func() {
-				if f := a.state.AccountForm; f != nil {
-					f.ChooseCurrency(choices[min(max(a.acctWheel.Peek(), 0), len(choices)-1)].ID)
-				}
-				a.acctCurrencyOpen.Set(false)
-				a.bump()
-			}).Label("選這個幣別")
-		})
 	})
 }
 
@@ -570,6 +586,10 @@ func (a *app) settlementPicker() {
 					return
 				}
 				choices := f.SettlementChoices()
+				if len(choices) == 0 {
+					a.emptyState(emptyPage, bankIcon, "沒有可以當交割帳戶的帳戶", "交割帳戶要是沒有封存的台幣銀行帳戶。", nil)
+					return
+				}
 				a.card("settle-card", func() {
 					for i, c := range choices {
 						line := float32(0)
@@ -611,13 +631,19 @@ func (a *app) openingForm() {
 			return
 		}
 		sending := f.Change.State == screen.ChangeSending
-		a.dateField("開帳日", &f.Date, a.bump)
+		a.dateField("開帳日", &f.Date, false, a.bump)
 		what := "開帳日當天的餘額"
+		if p := a.state.AccountPage; p != nil && p.Kind == rules.AccountInvestment {
+			what = "開帳日當天全部持股的成本"
+		}
 		if f.Foreign() {
 			what = "開帳日當天的餘額（" + screen.CurrencyName(f.Currency) + "）"
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			a.amountBox(amountBox{key: "opening", label: what, box: f.Amount, sub: what})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
+			sectionTitle(what)
+			ui.Row().Style(s.Width(s.Fill)).Children(func() {
+				a.amountBox(amountBox{key: "opening", label: what, box: f.Amount, active: true})
+			})
 		})
 		problems(f.Amount.Problem())
 		formChange(f.Change, true)
@@ -649,23 +675,42 @@ func formChange(change screen.FormChange, online bool) {
 	}
 }
 
-func (a *app) dateField(name string, date *string, onChange func()) {
+func (a *app) dateField(name string, date *string, onPage bool, onChange func()) {
 	open := ui.NewSignal(false)
 	month := ui.NewSignal(monthOfDate(*date))
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.Text(name).Style(s.Grow(1), s.TextColor(s.Palette.TextMuted))
-		a.roundedBox(ui.Row().Key("date-"+name).Style(s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(8)), raised, nil, capsule).
-			Role(ui.RoleButton).Label(name + " " + *date).Focusable().OnClick(func() {
-			month.Set(monthOfDate(*date))
-			open.Set(true)
-		}).Children(func() {
-			ui.Icon(calendarIcon).Style(s.FontSize(20), s.TextColor(s.Palette.TextMuted))
-			ui.Text(strings.ReplaceAll(*date, "-", "/")).Style(s.FontSize(17))
+	fill := raised
+	if onPage {
+		fill = surface
+	}
+	today := a.today()
+	shift := func(days int) {
+		next := screen.ShiftDay(*date, days)
+		if next > today {
+			return
+		}
+		*date = next
+		onChange()
+	}
+	ui.Column().Key("date-"+name).Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		sectionTitle(name)
+		a.rounded(ui.Row().Style(s.Width(s.Fill), s.Height(48), s.Align(s.Center)), fill, capsule).Children(func() {
+			a.bareIcon("前一天", previousIcon, 20, nil, func() { shift(-1) }).Style(s.Width(48), s.Height(48))
+			ui.Row().Key("date-text").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Center), s.Pressed(s.Opacity(0.6))).
+				Role(ui.RoleButton).Label(name + " " + screen.DateTitle(*date, today) + "，選擇日期").Focusable().OnClick(func() {
+				month.Set(monthOfDate(*date))
+				open.Set(true)
+			}).Children(func() {
+				ui.Text(screen.DateTitle(*date, today)).Style(s.FontSize(17), s.SingleLine(true))
+			})
+			a.bareIcon("後一天", nextIcon, 20, nil, func() { shift(1) }).Style(s.Width(48), s.Height(48)).Disabled(func() bool { return *date >= today })
 		})
 	})
 	ui.Dialog(open, func(panel ui.Element) {
 		a.dialogPanel(panel, datePickerWidth)
 		a.monthPanel(month, func() string { return *date }, func(d string) {
+			if d > today {
+				return
+			}
 			*date = d
 			open.Set(false)
 			onChange()
@@ -700,7 +745,7 @@ func (a *app) cashCountForm() {
 			return
 		}
 		sending := f.Change.State == screen.ChangeSending
-		a.dateField("盤點日", &f.Date, a.bump)
+		a.dateField("盤點日", &f.Date, false, a.bump)
 		what := "實際的餘額"
 		if p := a.state.AccountPage; p != nil && p.Kind == rules.AccountCash {
 			what = "實際的現金"
@@ -708,8 +753,11 @@ func (a *app) cashCountForm() {
 		if f.Currency != rules.HomeCurrency {
 			what += "（" + screen.CurrencyName(f.Currency) + "）"
 		}
-		ui.Row().Style(s.Width(s.Fill)).Children(func() {
-			a.amountBox(amountBox{key: "actual", label: what, box: f.Actual, sub: what})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			sectionTitle(what)
+			ui.Row().Style(s.Width(s.Fill)).Children(func() {
+				a.amountBox(amountBox{key: "actual", label: what, box: f.Actual, active: true})
+			})
 		})
 		problems(f.Actual.Problem(), f.TrialError())
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
@@ -724,15 +772,15 @@ func (a *app) cashCountForm() {
 			}
 		})
 		formChange(f.Change, true)
-		a.calculator(f.Actual, func(k screen.CalcKey) {
-			f.Press(k)
-			a.bump()
-		}, !sending, a.saveCashCount)
 		if f.Editing() {
 			a.wideButton("刪除這次盤點", true, sending, func() {
 				a.askingCountDelete.Set(true)
 			})
 		}
+		a.calculator(f.Actual, func(k screen.CalcKey) {
+			f.Press(k)
+			a.bump()
+		}, !sending && !f.Actual.Blank(), a.saveCashCount)
 	})
 }
 
@@ -754,7 +802,7 @@ func (a *app) sellForm() {
 			return
 		}
 		sending := f.Change.State == screen.ChangeSending
-		a.dateField("賣出日", &f.Date, a.bump)
+		a.dateField("賣出日", &f.Date, false, a.bump)
 		proceedsLabel := "實收（存入 " + f.SettlementName + "）"
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			sectionTitle(proceedsLabel)
@@ -792,9 +840,10 @@ func (a *app) sellForm() {
 		if f.CostActive {
 			box = f.Cost
 		}
+		missing := f.CostActive && (f.Proceeds.Blank() || f.Cost.Blank())
 		a.calculator(box, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
-		}, !sending, a.saveSale)
+		}, !sending && !missing, a.saveSale)
 	})
 }

@@ -30,16 +30,26 @@ func (e *Entry) ChooseDate(date string) {
 	e.fillSecond()
 }
 
-func (e *Entry) DateTitle() string {
-	t, err := time.Parse(time.DateOnly, e.Date)
+func (e *Entry) DateTitle() string { return DateTitle(e.Date, e.today) }
+
+func DateTitle(date, today string) string {
+	t, err := time.Parse(time.DateOnly, date)
 	if err != nil {
-		return e.Date
+		return date
 	}
 	title := fmt.Sprintf("%d/%02d/%02d 星期%s", t.Year(), int(t.Month()), t.Day(), weekdays[t.Weekday()])
-	if e.Date == e.today {
+	if date == today {
 		title = "今日 " + title
 	}
 	return title
+}
+
+func ShiftDay(date string, days int) string {
+	t, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return date
+	}
+	return t.AddDate(0, 0, days).Format(time.DateOnly)
 }
 
 func (e *Entry) MerchantNote(id string) string {

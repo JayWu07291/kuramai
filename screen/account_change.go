@@ -37,10 +37,6 @@ func (a *App) changeFailed(change *FormChange, text string) (Submission, bool) {
 	return Submission{}, false
 }
 
-func (a *App) sendChange(change *FormChange, c rules.Change) (Submission, bool) {
-	return a.sendChanges(change, c)
-}
-
 func (a *App) sendChanges(change *FormChange, cs ...rules.Change) (Submission, bool) {
 	if a.changeSending != nil {
 		return Submission{}, false

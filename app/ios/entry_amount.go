@@ -148,7 +148,10 @@ func (a *app) amountBox(b amountBox) {
 		attrs = append(attrs, s.Grow(1), s.Basis(0), s.MinWidth(0))
 	}
 	ring := ringNone
-	if b.active {
+	switch {
+	case b.bad:
+		ring = ringDanger
+	case b.active:
 		ring = ringAccent
 	}
 	fill := raised

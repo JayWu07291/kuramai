@@ -286,3 +286,37 @@ func TestAnAmountTooLargeToKeepIsRejected(t *testing.T) {
 		t.Error("超過範圍的原幣金額可以儲存")
 	}
 }
+
+func TestUnarchivingAnInvestmentNeedsItsSettlementAccountUnarchived(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetAccounts(summaries(
+		rules.PaymentAccount{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash},
+		rules.PaymentAccount{ID: "esun", Name: "玉山", Currency: "TWD", Kind: rules.AccountBank, Archived: true},
+		rules.PaymentAccount{ID: "yuanta", Name: "元大證券", Currency: "TWD", Kind: rules.AccountInvestment, SettlementAccountID: "esun", Archived: true},
+	))
+	a.OpenAccountForm("yuanta")
+	if _, ok := a.AccountArchive(false); ok {
+		t.Fatal("交割帳戶封存了，投資帳戶還是取消封存")
+	}
+	if got := a.AccountForm.Change.Error; got != "交割帳戶「玉山」已封存，要先取消封存它" {
+		t.Errorf("錯誤 %q", got)
+	}
+}
+
+func TestSwitchingBackFromInvestmentDropsTheSettlementAccount(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccountForm("")
+	a.AccountForm.Name = "零錢"
+	a.AccountForm.ChooseKind(rules.AccountInvestment)
+	a.AccountForm.ChooseKind(rules.AccountCash)
+	if got := savedAccount(t, a); got.SettlementAccountID != "" {
+		t.Errorf("現金帳戶帶了交割帳戶 %q", got.SettlementAccountID)
+	}
+}
+
+func TestARecordedOpeningBalanceWaitsForItsAmount(t *testing.T) {
+	a := accountsApp(t)
+	if a.OpenOpening("cash"); a.OpeningForm != nil {
+		t.Error("還沒讀到期初餘額的金額就打開了表單，儲存時會變成 0")
+	}
+}

@@ -63,6 +63,9 @@ func (f *AccountForm) ChooseKind(kind rules.AccountKind) {
 		return
 	}
 	f.Kind = kind
+	if kind != rules.AccountInvestment {
+		f.SettlementID, f.SettlementName = "", ""
+	}
 	if kind == rules.AccountInvestment {
 		f.Currency, f.Opening.Currency = rules.HomeCurrency, rules.HomeCurrency
 		if choices := f.SettlementChoices(); f.SettlementID == "" && len(choices) > 0 {
@@ -214,6 +217,9 @@ func (a *App) AccountArchive(archived bool) (Submission, bool) {
 	p, ok := a.paymentAccount(f.id)
 	if !ok {
 		return Submission{}, false
+	}
+	if settle, ok := a.paymentAccount(p.SettlementAccountID); ok && !archived && settle.Archived {
+		return a.changeFailed(&f.Change, "交割帳戶「"+settle.Name+"」已封存，要先取消封存它")
 	}
 	p.Archived = archived
 	return a.sendChanges(&f.Change, rules.SavePaymentAccount{Account: p})

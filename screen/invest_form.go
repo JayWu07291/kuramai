@@ -181,5 +181,5 @@ func (a *App) SellSave(now time.Time) (Submission, bool) {
 	if !f.Editing() {
 		txID = NewID()
 	}
-	return a.sendChange(&f.Change, newOrEdit(txID, f.Editing(), t, now))
+	return a.sendChanges(&f.Change, newOrEdit(txID, f.Editing(), t, now))
 }

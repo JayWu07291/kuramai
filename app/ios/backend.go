@@ -153,20 +153,21 @@ type readFor struct{ month, today, query, account string }
 
 type reading struct {
 	readFor
-	settings rules.Settings
-	subUses  rules.Uses
-	mtUses   rules.MerchantTagUses
-	home     view.HomeMonthData
-	accounts view.AccountsData
-	detail   *view.AccountDetailData
-	streak   view.StreakInfo
-	budget   view.BudgetStatus
-	found    screen.SearchResults
-	findErr  error
-	paired   bool
-	sync     ksync.SyncState
-	version  int64
-	err      error
+	settings  rules.Settings
+	subUses   rules.Uses
+	mtUses    rules.MerchantTagUses
+	home      view.HomeMonthData
+	accounts  view.AccountsData
+	detail    *view.AccountDetailData
+	detailErr error
+	streak    view.StreakInfo
+	budget    view.BudgetStatus
+	found     screen.SearchResults
+	findErr   error
+	paired    bool
+	sync      ksync.SyncState
+	version   int64
+	err       error
 }
 
 func (b *backend) read(ctx context.Context, f readFor) reading {
@@ -188,7 +189,9 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 		}
 	}
 	if f.account != "" {
-		if d, err := b.store.AccountDetail(ctx, f.account); err == nil {
+		if d, err := b.store.AccountDetail(ctx, f.account); err != nil {
+			r.detailErr = err
+		} else {
 			r.detail = &d
 		}
 	}
@@ -208,6 +211,7 @@ func (r reading) apply(st *screen.App) {
 	if r.detail != nil {
 		st.SetAccountDetail(*r.detail)
 	}
+	st.AccountDetailFailed(r.account, r.detailErr)
 	st.SetStreak(r.streak)
 	st.SetBudget(r.budget)
 	switch {

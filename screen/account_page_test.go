@@ -1,6 +1,7 @@
 package screen_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -213,5 +214,14 @@ func TestARowOnTheAccountPageOpensItsTransaction(t *testing.T) {
 	a.OpenTransaction("count")
 	if f := a.CashCount; f == nil || !f.Editing() {
 		t.Errorf("點盤點打開 %+v", f)
+	}
+}
+
+func TestAFailedDetailReadShowsOnTheAccountPage(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccount("cash")
+	a.AccountDetailFailed("cash", errors.New("讀不到"))
+	if p := a.AccountPage; p.Error != "讀不到" || p.Ready {
+		t.Errorf("帳戶頁 %+v", p)
 	}
 }

@@ -141,3 +141,23 @@ func TestArchivedAccountsAreListedApart(t *testing.T) {
 		}
 	}
 }
+
+func TestTodaysRatesAreAskedAgainAfterComingBackOnline(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetAccounts(groupedData())
+	a.TodayRatesWanted()
+	a.TodayRateFailed("JPY")
+	a.CameOnline(false)
+	a.CameOnline(true)
+	if got := a.TodayRatesWanted(); !sameEntry(got, []string{"JPY"}) {
+		t.Errorf("重新連線後要讀 %v，要 [JPY]", got)
+	}
+}
+
+func TestAnEmptyLedgerHasReadyAccounts(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetAccounts(view.AccountsData{})
+	if !a.Accounts.Ready {
+		t.Error("讀到沒有帳戶的帳本後，帳戶列表還沒準備好")
+	}
+}

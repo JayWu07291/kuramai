@@ -69,6 +69,8 @@ type App struct {
 	streakReceived  bool
 	accountsData    view.AccountsData
 	rates           todayRates
+	accountsRead    bool
+	detailError     string
 	accountPageID   string
 
 	thisMonth string
@@ -103,6 +105,9 @@ func (a *App) Reopen(today string) {
 func (a *App) CameOnline(online bool) bool {
 	was := a.online
 	a.online = online
+	if online && !was {
+		a.rates.asked = nil
+	}
 	a.entryFx()
 	return online && !was
 }
@@ -144,12 +149,12 @@ func (a *App) buildHome() {
 }
 
 func (a *App) SetAccounts(data view.AccountsData) {
-	a.accountsData = data
+	a.accountsData, a.accountsRead = data, true
 	a.buildAccounts()
 }
 
 func (a *App) buildAccounts() {
-	if a.Accounts.Ready || len(allSummaries(a.accountsData)) > 0 {
+	if a.accountsRead {
 		a.Accounts = BuildAccounts(a.accountsData, a.rates.known)
 	}
 	if a.accountPageID != "" {

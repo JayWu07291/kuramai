@@ -356,24 +356,32 @@ func (a *app) openCurrencyWheel(e *screen.Entry) {
 }
 
 func (a *app) currencyDialog() {
-	ui.Dialog(a.currencyOpen, func(panel ui.Element) {
-		e := a.state.Entry
-		if e == nil {
-			return
+	a.currencyWheel(a.currencyOpen, a.wheelIndex, func() []screen.Choice {
+		if e := a.state.Entry; e != nil {
+			return e.Currencies()
 		}
-		currencies := e.Currencies()
+		return nil
+	}, func(id string) {
+		if e := a.state.Entry; e != nil {
+			e.ChooseCurrency(id)
+		}
+	})
+}
+
+func (a *app) currencyWheel(open *ui.Signal[bool], index *ui.Signal[int], list func() []screen.Choice, pick func(id string)) {
+	ui.Dialog(open, func(panel ui.Element) {
+		currencies := list()
 		if len(currencies) == 0 {
 			return
 		}
 		a.dialogPanel(panel, dialogWidth)
 		dialogTitle("幣別")
-		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.wheelList(a.wheelIndex, currencies) })
+		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.wheelList(index, currencies) })
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			a.pill("取消", false, false, nil, func() { a.currencyOpen.Set(false) })
+			a.pill("取消", false, false, nil, func() { open.Set(false) })
 			a.pill("確定", true, false, nil, func() {
-				idx := min(max(a.wheelIndex.Peek(), 0), len(currencies)-1)
-				e.ChooseCurrency(currencies[idx].ID)
-				a.currencyOpen.Set(false)
+				pick(currencies[min(max(index.Peek(), 0), len(currencies)-1)].ID)
+				open.Set(false)
 				a.bump()
 			}).Label("選這個幣別")
 		})

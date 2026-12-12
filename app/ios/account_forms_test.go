@@ -12,6 +12,7 @@ func accountSettings() rules.Settings {
 	s := entrySettings()
 	s.PaymentAccounts = append(s.PaymentAccounts,
 		rules.PaymentAccount{ID: "old", Name: "舊帳戶", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 4, Archived: true},
+		rules.PaymentAccount{ID: "suica", Name: "Suica", Currency: "JPY", Kind: rules.AccountICCard, SortOrder: 6},
 		rules.PaymentAccount{ID: "yuanta", Name: "元大證券", Currency: "TWD", Kind: rules.AccountInvestment, SettlementAccountID: "esun", SortOrder: 5})
 	return s
 }
@@ -25,7 +26,8 @@ func accountsShown(t *testing.T) (*app, *appTester) {
 	a.state.SetAccounts(view.AccountsData{
 		CashAndBank: []view.AccountSummary{{Account: p[0], Balance: -500_000, OpeningDate: "2026-11-01"}, {Account: p[1]}},
 		Foreign:     []view.AccountSummary{{Account: p[2], Balance: 50_000_000}},
-		Investment:  []view.AccountSummary{{Account: p[4], Balance: 150_000_000}},
+		ICCard:      []view.AccountSummary{{Account: p[4], Balance: 2_000_000}},
+		Investment:  []view.AccountSummary{{Account: p[5], Balance: 150_000_000}},
 		Archived:    []view.AccountSummary{{Account: p[3]}},
 	})
 	return a, tester(a)
@@ -197,4 +199,14 @@ func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	a.state.CashCountTried(trial, screen.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
 	tt.Frame()
 	wantTexts(t, tt, f.TrialError())
+}
+
+func TestAnICCardCanBeCountedAndToppedUp(t *testing.T) {
+	_, tt := accountsShown(t)
+	tap(t, tt, "Suica，¥2,000")
+	if _, ok := tt.Find("加值"); !ok {
+		t.Error("電子票證的帳戶頁沒有加值")
+	}
+	tap(t, tt, "盤點")
+	wantTexts(t, tt, "帳上餘額", "實際的餘額（日圓）")
 }

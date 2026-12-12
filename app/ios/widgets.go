@@ -230,16 +230,33 @@ type floatingAction struct {
 }
 
 func (a *app) floatingActions(actions ...floatingAction) {
+	a.shrinkingActions(nil, actions...)
+}
+
+func (a *app) shrinkingActions(compact func() bool, actions ...floatingAction) {
+	if compact == nil {
+		compact = func() bool { return false }
+	}
 	safe := ui.Current().SafeArea()
 	ui.Row().Key("floating-actions").Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Justify(s.Center), s.Gap(12),
 		s.Bottom(floatBottom(safe)),
 	).Children(func() {
 		for _, act := range actions[:min(len(actions), 2)] {
-			a.rounded(ui.Row().Key(act.label).Style(s.Height(50), s.Padding(0, 20), s.Align(s.Center), s.Gap(8)).
+			a.rounded(ui.Row().Key(act.label).Style(s.Height(50), s.Align(s.Center),
+				s.Padding(func() s.Edges {
+					if compact() {
+						return s.Pad(0, 15)
+					}
+					return s.Pad(0, 20)
+				}),
+				ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Size: true})).
 				Role(ui.RoleButton).Label(act.label).Focusable().OnClick(act.do), surface, capsule).Children(func() {
 				ui.Icon(act.icon).Style(s.FontSize(24))
-				ui.Text(act.label).Style(s.FontSize(17), s.FontWeight(s.Semibold))
+				ui.Show(func() bool { return !compact() }, func() {
+					ui.Text(act.label).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.Margin(0, 0, 0, 8), s.SingleLine(true),
+						ui.Animate(enterExit("selection", "selection", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
+				})
 			})
 		}
 	})

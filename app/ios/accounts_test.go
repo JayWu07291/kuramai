@@ -10,7 +10,7 @@ import (
 
 func TestAccountsAreListedInGroupsWithoutATotal(t *testing.T) {
 	a, tt := accountsShown(t)
-	wantTexts(t, tt, "現金和銀行", "外幣", "投資", "現金", "$-500", "玉山", "現金（JPY）", "¥50,000", "元大證券", "成本", "交割帳戶 玉山")
+	wantTexts(t, tt, "現金和銀行", "外幣", "電子票證", "Suica", "投資", "現金", "$-500", "玉山", "現金（JPY）", "¥50,000", "元大證券", "成本", "交割帳戶 玉山")
 	noTexts(t, tt, "總資產")
 	a.state.SetTodayRate("JPY", 0.2)
 	tt.Frame()

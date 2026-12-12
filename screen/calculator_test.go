@@ -239,7 +239,7 @@ func TestOKOnACashCountWhileAnOperatorWaitsIsEquals(t *testing.T) {
 
 func TestANegativeOpeningBalanceIsTypedAsZeroMinusTheAmount(t *testing.T) {
 	a := accountsApp(t)
-	a.OpenOpening("cash")
+	a.OpenOpening("esun")
 	typeAmount(a.OpeningForm, "0−500=")
 	if got := a.OpeningForm.Amount.Display(); got != "-500" {
 		t.Errorf("期初餘額顯示 %q，要 -500", got)

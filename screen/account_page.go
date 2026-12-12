@@ -53,7 +53,7 @@ func (a *App) OpenAccount(id string) {
 	if _, ok := a.accountSummary(id); !ok {
 		return
 	}
-	a.accountPageID = id
+	a.accountPageID, a.detailError = id, ""
 	if a.AccountDetail != nil && a.AccountDetail.Summary.Account.ID != id {
 		a.AccountDetail = nil
 	}
@@ -68,7 +68,15 @@ func (a *App) SetAccountDetail(data view.AccountDetailData) {
 	if a.accountPageID != "" && data.Summary.Account.ID != a.accountPageID {
 		return
 	}
-	a.AccountDetail = &data
+	a.AccountDetail, a.detailError = &data, ""
+	a.buildAccountPage()
+}
+
+func (a *App) AccountDetailFailed(id string, err error) {
+	if id != a.accountPageID || err == nil {
+		return
+	}
+	a.detailError = errorText(err)
 	a.buildAccountPage()
 }
 
@@ -97,7 +105,8 @@ func (a *App) buildAccountPage() {
 	if !p.Archived {
 		page.Actions = actionsOf(p)
 	}
-	if d := a.AccountDetail; d != nil && d.Summary.Account.ID == p.ID {
+	page.Error = a.detailError
+	if d := a.AccountDetail; d != nil && d.Summary.Account.ID == p.ID && a.detailError == "" {
 		months, err := accountMonths(*d, p, namesOf(a.settingsBase))
 		page.Ready, page.Months = true, months
 		if err != nil {

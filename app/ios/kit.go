@@ -71,6 +71,34 @@ func (a *app) pushPage(key, title string, back func(), trailing func(), body fun
 	})
 }
 
+func (a *app) pushPageFrom(key, title string, from ui.Rect, back func(), trailing func(), body func()) {
+	if from.W == 0 {
+		a.pushPage(key, title, back, trailing, body)
+		return
+	}
+	c := ui.Current()
+	safe := c.SafeArea()
+	size := c.Size().Peek()
+	inset := s.ClipInset(s.Inset{Top: from.Y, Right: size.Width - from.X - from.W, Bottom: size.Height - from.Y - from.H, Left: from.X, Radius: cardRadius})
+	ui.Overlay(func() {
+		ui.Column().Key(key).Style(
+			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Background(s.Palette.Background),
+			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+			ui.Animate(enterExit("row-into-page", "page-into-row", ui.Transition{ClipInset: true})), s.Enter(inset), s.Exit(inset),
+		).Role(ui.RoleDialog).Label(title).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
+			in := motion("page-content-in")
+			fade := ui.NewAnimated(0, ui.Animation{Duration: in.duration, Delay: in.delay, Ease: in.ease(), NonMotion: true})
+			fade.Set(1)
+			ui.Column().Key("page-content").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), ui.LiveOpacity(fade),
+				ui.Animate(enterExit("page-content-in", "page-content-out", ui.Transition{Opacity: true})), s.Exit(s.Opacity(0))).Children(func() {
+				a.pageBar(title, back, trailing)
+				body()
+			})
+		})
+	})
+}
+
 func bottomPad(top, extra float32) func() s.Edges {
 	safe := ui.Current().SafeArea()
 	return func() s.Edges { return s.Pad(top, pageX, max(safe.Get().Bottom, 16)+extra, pageX) }

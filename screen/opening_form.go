@@ -28,10 +28,11 @@ func (a *App) OpenOpening(accountID string) {
 	p := s.Account
 	f := &OpeningForm{AccountID: p.ID, Currency: p.Currency, Date: a.today, Amount: Calculator{Currency: p.Currency}}
 	if s.OpeningDate != "" {
-		f.recorded, f.Date = true, s.OpeningDate
-		if amount, ok := a.openingAmount(p); ok {
-			f.Amount = showing(p.Currency, amount)
+		amount, ok := a.openingAmount(p)
+		if !ok {
+			return
 		}
+		f.recorded, f.Date, f.Amount = true, s.OpeningDate, showing(p.Currency, amount)
 	}
 	a.OpeningForm = f
 }
@@ -62,7 +63,7 @@ func (a *App) OpeningSave(now time.Time) (Submission, bool) {
 	if err := a.checkOpening(e, now); err != nil {
 		return a.changeFailed(&f.Change, errorText(err))
 	}
-	return a.sendChange(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.recorded, e, now))
+	return a.sendChanges(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.recorded, e, now))
 }
 
 func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {

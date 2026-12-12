@@ -54,6 +54,7 @@ type app struct {
 	acctWheel         *ui.Signal[int]
 	askingArchive     *ui.Signal[bool]
 	acctPad           *ui.Signal[bool]
+	accountFrom       ui.Rect
 
 	manageTab     *ui.Signal[manageTab]
 	kindPager     *pager
@@ -186,7 +187,13 @@ func (a *app) saveCashCount() {
 }
 
 func (a *app) saveSale() {
-	a.sendForm(a.state.SellSave(a.clock()))
+	sub, ok := a.state.SellSave(a.clock())
+	if f := a.state.SellForm; !ok && f != nil && f.Tried {
+		if _, bad := f.CostHint(); bad || f.ProceedsProblem() != "" {
+			a.platform.Haptic(HapticError)
+		}
+	}
+	a.sendForm(sub, ok)
 	a.bump()
 }
 
