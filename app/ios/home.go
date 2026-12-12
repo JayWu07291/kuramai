@@ -155,7 +155,7 @@ func (a *app) homeBody(pg *pager, slot string) {
 		switch stage {
 		case stageFailed:
 			ui.DynamicOn(func() string { return homeNow().Error }, func(msg string) {
-				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
+				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
 			})
 		case stageLoading:
 			a.homeSkeleton()

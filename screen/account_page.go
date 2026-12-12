@@ -245,11 +245,6 @@ func (a *App) AccountAct(x AccountAction) {
 		a.openTransfer(a.peerAccount(p, func(o rules.PaymentAccount) bool { return o.Currency == rules.HomeCurrency }), p.ID, "")
 	case ActionTopUp:
 		from := a.peerAccount(p, func(o rules.PaymentAccount) bool { return o.Currency == p.Currency && o.Kind != rules.AccountICCard })
-		if from == "" {
-			from = a.peerAccount(p, func(o rules.PaymentAccount) bool {
-				return o.Currency == rules.HomeCurrency && o.Kind == rules.AccountBank
-			})
-		}
 		a.openTransfer(from, p.ID, "加值")
 	case ActionBuy:
 		a.openTransfer(p.SettlementAccountID, p.ID, "買進")

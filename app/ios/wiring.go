@@ -85,6 +85,8 @@ func (a *app) start() {
 		syncErr = a.back.syncPipeline(ctx, online, today, now)
 		r = a.back.read(ctx, f)
 	}, func() {
+		a.openFailed = openErr != nil
+		a.retryDone()
 		if openErr != nil {
 			a.state.Home.Error = "帳本打不開：" + openErr.Error()
 			a.state.AccountsFailed(errors.New(a.state.Home.Error))
@@ -126,9 +128,35 @@ func (a *app) reload() {
 	a.io(func(ctx context.Context, b *backend) { r = b.read(ctx, f) }, func() { r.apply(&a.state) })
 }
 
-func (a *app) reread() {
-	a.reload()
-	a.bump()
+func (a *app) retryDone() {
+	if a.retrying != nil {
+		a.retrying.Set(false)
+	}
+}
+
+func (a *app) retry() {
+	if a.run == nil || a.retrying.Peek() {
+		return
+	}
+	a.retrying.Set(true)
+	if a.openFailed {
+		a.start()
+		return
+	}
+	f := a.readFor()
+	var r reading
+	read := false
+	a.run.do(func(ctx context.Context) {
+		if a.back != nil {
+			r, read = a.back.read(ctx, f), true
+		}
+	}, func() {
+		if read {
+			r.apply(&a.state)
+		}
+		a.retryDone()
+		a.bump()
+	})
 }
 
 func (a *app) write(sub screen.Submission, saved string, done func(error)) {

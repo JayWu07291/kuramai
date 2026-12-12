@@ -193,6 +193,25 @@ func TestAccountActionsOpenATransferWithThisAccount(t *testing.T) {
 	}
 }
 
+func TestATopUpWithoutAnAccountOfTheCardsCurrencyLeavesTheSourceOpen(t *testing.T) {
+	s := pageSettings()
+	for i, p := range s.PaymentAccounts {
+		if p.ID == "cash-jpy" {
+			s.PaymentAccounts[i].Archived = true
+		}
+	}
+	d := pageData()
+	d.Foreign = nil
+	a := newApp(screen.Preferences{})
+	useSettings(a, s)
+	a.SetAccounts(d)
+	a.OpenAccount("suica")
+	a.AccountAct(screen.ActionTopUp)
+	if e := a.Entry; e == nil || e.AccountID != "" || e.ToAccountID != "suica" || e.Item != "加值" {
+		t.Errorf("沒有日圓帳戶時加值打開 %+v，轉出帳戶要留空讓人選", e)
+	}
+}
+
 func TestTheCountActionOpensTheCashCount(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("esun")

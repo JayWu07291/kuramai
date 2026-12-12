@@ -479,6 +479,7 @@ type emptyAction struct {
 	label     string
 	icon      *ui.SVG
 	secondary bool
+	busy      func() bool
 	do        func()
 }
 
@@ -505,8 +506,9 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 				}
 				pill := a.pillOf(action.label, kind, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
 				if action.icon != nil {
+					spin := spinWhile(action.busy)
 					pill.Children(func() {
-						ui.Icon(action.icon).Key("icon").Style(s.FontSize(20), s.Order(-1))
+						ui.Icon(action.icon).Key("icon").Style(s.FontSize(20), s.Order(-1), s.Rotate(spin))
 					})
 				}
 			})
@@ -558,4 +560,20 @@ func (a *app) toastHost() {
 			})
 		})
 	})
+}
+
+func spinWhile(busy func() bool) func() float32 {
+	if busy == nil {
+		return func() float32 { return 0 }
+	}
+	turn := motion("loading")
+	angle := ui.NewAnimated(float32(0), ui.Animation{Duration: turn.duration, Ease: turn.ease()})
+	more := func() {
+		if busy() && angle.Settled() {
+			angle.Set(angle.Peek() + 360)
+		}
+	}
+	ui.Watch(busy, func(bool, bool) { more() })
+	ui.Watch(angle.Settled, func(bool, bool) { more() })
+	return angle.Get
 }

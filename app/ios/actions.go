@@ -78,6 +78,8 @@ type app struct {
 	deletingTx     string
 	leavingTx      *ui.Signal[string]
 	leavingAccount *ui.Signal[string]
+	retrying       *ui.Signal[bool]
+	openFailed     bool
 	capsuleMini    *ui.Signal[bool]
 	viewAnim       viewSwap
 	dayDir         float32
@@ -126,6 +128,7 @@ func (a *app) initSignals() {
 	a.askingTxDelete = ui.NewSignal(false)
 	a.leavingTx = ui.NewSignal("")
 	a.leavingAccount = ui.NewSignal("")
+	a.retrying = ui.NewSignal(false)
 	a.capsuleMini = ui.NewSignal(false)
 	item := ""
 	delEntry := false

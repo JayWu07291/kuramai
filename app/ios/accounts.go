@@ -25,7 +25,7 @@ func (a *app) accountsView() {
 				p := a.state.Accounts
 				ui.Column().Key("groups").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, pageX, 0)).Children(func() {
 					if p.Error != "" {
-						a.emptyState(emptyPage, warningIcon, "讀不到帳戶", p.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
+						a.emptyState(emptyPage, warningIcon, "讀不到帳戶", p.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
 						return
 					}
 					if p.Ready && len(p.Groups) == 0 {
@@ -230,7 +230,7 @@ func (a *app) accountPage(id string) {
 						}
 					})
 					if p.Error != "" {
-						a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", p.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
+						a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", p.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
 					}
 				})
 				a.cardList("account-months", "account-"+id, func() []cardItem {
