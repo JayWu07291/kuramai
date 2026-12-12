@@ -184,3 +184,13 @@ func TestEditingASaleKeepsItsItemNoteAndTags(t *testing.T) {
 		t.Errorf("修改後 %+v，要保留品項、備註和標籤", got)
 	}
 }
+
+func TestACostBeingReadIsNotAskedForAgain(t *testing.T) {
+	a := sellOpened(t)
+	if _, ok := a.SellCostWanted(); !ok {
+		t.Fatal("沒有要讀的成本")
+	}
+	if _, again := a.SellCostWanted(); again {
+		t.Error("還在讀的成本又要讀一次")
+	}
+}

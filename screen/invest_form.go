@@ -23,6 +23,7 @@ type SellForm struct {
 	txID     string
 	original rules.Transfer
 	costs    map[SaleTrial]saleCost
+	reading  map[SaleTrial]bool
 }
 
 type saleProblem int
@@ -52,6 +53,8 @@ func (f *SellForm) Press(key CalcKey) {
 	}
 	f.Proceeds.Press(key)
 }
+
+func (f *SellForm) Trial() SaleTrial { return f.trial() }
 
 func (f *SellForm) trial() SaleTrial {
 	return SaleTrial{AccountID: f.AccountID, Date: f.Date, TxID: f.txID}
@@ -148,8 +151,14 @@ func (a *App) SellCostWanted() (SaleTrial, bool) {
 		return SaleTrial{}, false
 	}
 	t := f.trial()
-	_, tried := f.costs[t]
-	return t, !tried
+	if _, tried := f.costs[t]; tried || f.reading[t] {
+		return t, false
+	}
+	if f.reading == nil {
+		f.reading = map[SaleTrial]bool{}
+	}
+	f.reading[t] = true
+	return t, true
 }
 
 func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
@@ -157,6 +166,7 @@ func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
+	delete(f.reading, t)
 	if f.costs == nil {
 		f.costs = map[SaleTrial]saleCost{}
 	}

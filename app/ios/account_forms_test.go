@@ -124,8 +124,7 @@ func TestADuplicateNameIsMarked(t *testing.T) {
 func TestASaleAboveTheCostShowsTheError(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "元大證券", "賣出")
-	trial, _ := a.state.SellCostWanted()
-	a.state.SellCostRead(trial, 150_000_000, nil)
+	a.state.SellCostRead(a.state.SellForm.Trial(), 150_000_000, nil)
 	tt.Frame()
 	wantTexts(t, tt, "實收（存入 玉山）", "賣出日的成本 $150,000", "投資損益")
 	f := a.state.SellForm
@@ -192,11 +191,7 @@ func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	for _, k := range "0−100=" {
 		f.Press(screen.CalcKey(string(k)))
 	}
-	trial, ok := a.state.CashCountWanted()
-	if !ok {
-		t.Fatal("沒有要試算的盤點")
-	}
-	a.state.CashCountTried(trial, screen.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
+	a.state.CashCountTried(f.Trial(), screen.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
 	tt.Frame()
 	wantTexts(t, tt, f.TrialError())
 }

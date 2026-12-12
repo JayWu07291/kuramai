@@ -119,23 +119,27 @@ func (a *app) edgeOverlay(pull *ui.Signal[ui.Point], back func()) {
 const (
 	edgeWidth  = 20
 	edgeReturn = 0.35
-	edgeThrow  = 0.1
 )
 
 func (a *app) edgeBack(pull *ui.Signal[ui.Point], back func()) {
 	width := ui.Current().Size().Peek().Width
+	limit := width * edgeReturn
 	offset := ui.NewSignal(ui.Point{})
+	past := false
+	ui.Watch(pull.Get, func(p, _ ui.Point) {
+		if over := p.X > limit; over != past {
+			past = over
+			a.platform.Haptic(HapticLight)
+		}
+	})
 	ui.Box().Key("edge-back").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(edgeWidth)).
 		Draggable(offset, ui.DraggableOptions{Axis: s.Horizontal, Shown: pull, Bounds: &ui.Rect{W: width}, Rigid: true,
 			Snap: func(p ui.Point) ui.Point {
-				if p.X > width*edgeReturn {
-					return ui.Point{X: width}
+				if p.X <= limit {
+					return ui.Point{}
 				}
-				return ui.Point{}
-			}, OnDragEnd: func(v ui.Point) {
-				if pull.Peek().X+v.X*edgeThrow > width*edgeReturn {
-					back()
-				}
+				ui.Current().After(0, back)
+				return ui.Point{X: width}
 			}})
 }
 

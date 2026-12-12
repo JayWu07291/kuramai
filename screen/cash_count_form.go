@@ -14,8 +14,9 @@ type CashCountForm struct {
 	Date      string
 	Change    FormChange
 
-	txID  string
-	tried map[CashCountTrial]trialResult
+	txID    string
+	tried   map[CashCountTrial]trialResult
+	reading map[CashCountTrial]bool
 }
 
 type trialResult struct {
@@ -26,6 +27,8 @@ type trialResult struct {
 func (f *CashCountForm) Editing() bool { return f.txID != "" }
 
 func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
+
+func (f *CashCountForm) Trial() CashCountTrial { return f.trial() }
 
 func (f *CashCountForm) trial() CashCountTrial {
 	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date}
@@ -141,8 +144,14 @@ func (a *App) CashCountWanted() (CashCountTrial, bool) {
 		return CashCountTrial{}, false
 	}
 	t := f.trial()
-	_, tried := f.tried[t]
-	return t, !tried
+	if _, tried := f.tried[t]; tried || f.reading[t] {
+		return t, false
+	}
+	if f.reading == nil {
+		f.reading = map[CashCountTrial]bool{}
+	}
+	f.reading[t] = true
+	return t, true
 }
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
@@ -150,6 +159,7 @@ func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
+	delete(f.reading, t)
 	if f.tried == nil {
 		f.tried = map[CashCountTrial]trialResult{}
 	}
@@ -169,8 +179,8 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 		return Submission{}, false
 	}
 	count, ok := f.counted()
-	if !ok {
-		return a.changeFailed(&f.Change, "請輸入手上的現金")
+	if !ok || f.Actual.blank() {
+		return a.changeFailed(&f.Change, "請輸入實際金額")
 	}
 	txID := f.txID
 	if !f.Editing() {

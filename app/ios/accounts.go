@@ -834,7 +834,7 @@ func (a *app) cashCountPad() {
 		a.calculator(f.Actual, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
-		}, !sending, a.saveCashCount)
+		}, !sending && !f.Actual.Blank(), a.saveCashCount)
 	})
 }
 

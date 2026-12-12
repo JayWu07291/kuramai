@@ -178,3 +178,15 @@ func TestACashCountSaysWhetherItHasADifference(t *testing.T) {
 		t.Error("有差額卻說沒有")
 	}
 }
+
+func TestABookBalanceBeingReadIsNotAskedForAgain(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenCashCount("cash")
+	if _, ok := a.CashCountWanted(); !ok {
+		t.Fatal("沒有要讀的帳上餘額")
+	}
+	typeAmount(a.CashCount, "5")
+	if _, again := a.CashCountWanted(); again {
+		t.Error("還在讀的帳上餘額又要讀一次")
+	}
+}
