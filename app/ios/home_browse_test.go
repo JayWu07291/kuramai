@@ -134,6 +134,18 @@ func TestTheCalendarShowsEachDayNetAndThePickedDay(t *testing.T) {
 	noTexts(t, tt, "這天沒有交易")
 }
 
+func TestThisMonthPicksTodayAgainInTheCalendar(t *testing.T) {
+	a := offlineApp(t)
+	useSettings(a, entrySettings())
+	a.state.SetHomeMonth(calendarMonth())
+	tt := tester(a)
+	click(t, tt, "切換到月曆")
+	click(t, tt, "11 月 11 日，-180")
+	pickMonth(t, tt, "本月")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "11/12 星期四")
+}
+
 func typeSearch(t *testing.T, tt *appTester, text string) {
 	t.Helper()
 	tt.Advance(settleTime)

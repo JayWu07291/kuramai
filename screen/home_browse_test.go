@@ -262,6 +262,15 @@ func TestASearchTotalSignsEachRowByItsSubcategoryKind(t *testing.T) {
 	}
 }
 
+func TestASearchWithAMissingSubcategoryShowsNoPartialTotal(t *testing.T) {
+	gone := lunchTx
+	gone.ID, gone.SubcategoryID = "gone", ptr("deleted")
+	a := searching(t, "小籠包", lunchTx, gone)
+	if a.Search.Error == "" || len(a.Search.Groups) != 0 {
+		t.Errorf("子類別不在分類中，搜尋卻顯示 %+v", a.Search)
+	}
+}
+
 func TestARefundHeavyMonthKeepsTheRingWithinOneTurn(t *testing.T) {
 	a := homeApp(t, view.HomeMonthData{Month: "2026-11", Expense: -9_999_000, Income: 10_000_000, Net: 19_999_000})
 	if r := a.Ring(); r.IncomeShare != 1 || r.ExpenseShare != 0 {

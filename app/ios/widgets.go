@@ -364,6 +364,7 @@ const (
 
 type emptyAction struct {
 	label     string
+	icon      *ui.SVG
 	secondary bool
 	do        func()
 }
@@ -389,7 +390,12 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 				if action.secondary {
 					kind = pillPage
 				}
-				a.pillOf(action.label, kind, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto))
+				pill := a.pillOf(action.label, kind, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
+				if action.icon != nil {
+					pill.Children(func() {
+						ui.Icon(action.icon).Key("icon").Style(s.FontSize(20), s.Order(-1))
+					})
+				}
 			})
 		}
 	})

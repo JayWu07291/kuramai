@@ -86,6 +86,12 @@ func stills() []still {
 	return []still{
 		{"home", screenHome},
 		{"home-ledger", screenLedgerHome},
+		{"home-error", func(t *testing.T) *appTester {
+			a := offlineApp(t)
+			useSettings(a, entrySettings())
+			a.state.SetHomeMonth(view.HomeMonthData{Month: "2026-11", MissingSub: true})
+			return tester(a)
+		}},
 		{"home-budget", func(t *testing.T) *appTester {
 			tt := screenLedgerHome(t)
 			tap(t, tt, "月結餘 $360，點一下切換到預算")

@@ -241,6 +241,10 @@ func (a *App) buildSearch() {
 	sums := map[string]int64{}
 	for _, tv := range r.Rows {
 		t := tv.Row
+		if _, ok := n.subcategories[subcategoryOf(t)]; t.SubcategoryID != nil && !ok {
+			*r = SearchResults{Query: r.Query, Rows: r.Rows, Ready: true, Error: errMissingSubcategoryInSearch.Error()}
+			return
+		}
 		month := MonthOf(t.Date)
 		rows, err := rowsOf(t, n)
 		if err != nil {
@@ -266,6 +270,8 @@ func (a *App) buildSearch() {
 	r.Count = fmt.Sprintf("%d 筆", len(r.Rows))
 	r.Total = "合計 " + FormatAmount(sum, rules.HomeCurrency)
 }
+
+var errMissingSubcategoryInSearch = errors.New("有交易的子類別不在分類中，搜尋結果的金額先不顯示")
 
 var errNotShown = errors.New("這筆交易不在畫面上，請重新讀取")
 

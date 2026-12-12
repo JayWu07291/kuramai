@@ -161,6 +161,7 @@ type reading struct {
 	streak   view.StreakInfo
 	budget   view.BudgetStatus
 	found    []view.TransactionView
+	findErr  error
 	paired   bool
 	sync     ksync.SyncState
 	version  int64
@@ -169,7 +170,7 @@ type reading struct {
 
 func (b *backend) read(ctx context.Context, f readFor) reading {
 	r := reading{readFor: f}
-	var errs [10]error
+	var errs [9]error
 	r.settings, errs[0] = b.store.Settings(ctx)
 	r.subUses, errs[1] = b.store.SubcategoryUses(ctx)
 	r.mtUses, errs[2] = b.store.MerchantTagUses(ctx)
@@ -180,7 +181,7 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 	r.streak, errs[7] = b.store.Streak(ctx, f.today)
 	r.budget, errs[8] = b.store.BudgetStatus(ctx, f.month, f.today)
 	if f.query != "" {
-		r.found, errs[9] = b.store.Search(ctx, f.query, ledger.NoLimit)
+		r.found, r.findErr = b.store.Search(ctx, f.query, ledger.NoLimit)
 	}
 	r.paired = b.paired()
 	r.err = errors.Join(errs[:]...)
@@ -197,7 +198,10 @@ func (r reading) apply(st *screen.App) {
 	st.SetAccounts(r.accounts)
 	st.SetStreak(r.streak)
 	st.SetBudget(r.budget)
-	if r.query != "" {
+	switch {
+	case r.findErr != nil:
+		st.SearchFailed(r.query, r.findErr)
+	case r.query != "":
 		st.SetSearchResults(r.query, r.found)
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)

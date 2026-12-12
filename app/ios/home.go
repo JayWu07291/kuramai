@@ -111,7 +111,7 @@ func (a *app) homeBody(pg *pager, slot string) {
 	}, func(sh homeShape) {
 		if sh.failed {
 			pg.whileCurrent(slot, a.rev.Get, func() {
-				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", a.state.Home.Error, &emptyAction{label: "重試", secondary: true, do: a.reread})
+				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", a.state.Home.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
 			})
 			return
 		}
@@ -337,7 +337,10 @@ func (a *app) pickMonth(month string) {
 	a.monthOpen.Set(false)
 	if month != a.state.Month {
 		a.showMonth(month)
+		return
 	}
+	a.state.PickDay("")
+	a.bump()
 }
 
 func (a *app) monthSummary(home func() screen.Home, ring func() screen.Ring) {
@@ -706,7 +709,7 @@ func (a *app) searchResults() {
 	case a.state.SearchQuery == "":
 		ui.Text("搜尋全部期間的交易").Style(s.Width(s.Fill), s.Padding(24, pageX), s.TextAlign(s.Center), s.FontSize(15), s.TextColor(s.Palette.TextMuted))
 	case r.Error != "":
-		a.emptyState(emptyPage, warningIcon, "搜尋不了", r.Error, &emptyAction{label: "重試", secondary: true, do: func() {
+		a.emptyState(emptyPage, warningIcon, "搜尋不了", r.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: func() {
 			a.state.Search.Ready = false
 			a.search(a.searchText.Peek())
 		}})
