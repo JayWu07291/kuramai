@@ -14,9 +14,9 @@ type CashCountForm struct {
 	Date      string
 	Change    FormChange
 
-	txID    string
-	tried   map[CashCountTrial]trialResult
-	reading map[CashCountTrial]bool
+	txID          string
+	ledgerVersion int64
+	tried         lookups[CashCountTrial, trialResult]
 }
 
 type trialResult struct {
@@ -31,7 +31,7 @@ func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
 func (f *CashCountForm) Trial() CashCountTrial { return f.trial() }
 
 func (f *CashCountForm) trial() CashCountTrial {
-	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date}
+	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date, LedgerVersion: f.ledgerVersion}
 }
 
 func (f *CashCountForm) counted() (rules.CashCount, bool) {
@@ -40,8 +40,7 @@ func (f *CashCountForm) counted() (rules.CashCount, bool) {
 }
 
 func (f *CashCountForm) result() (trialResult, bool) {
-	r, ok := f.tried[f.trial()]
-	return r, ok
+	return f.tried.get(f.trial())
 }
 
 func (f *CashCountForm) book() (CashCountResult, bool) {
@@ -118,7 +117,7 @@ func (a *App) OpenCashCount(accountID string) {
 	if !ok || p.Kind == rules.AccountInvestment {
 		return
 	}
-	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Actual: Calculator{Currency: p.Currency}, Date: a.today}
+	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Actual: Calculator{Currency: p.Currency}, Date: a.today, ledgerVersion: a.ledgerVersion}
 }
 
 func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
@@ -134,7 +133,7 @@ func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
 	account := s.PaymentAccounts[i]
 	a.CashCount = &CashCountForm{
 		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: showing(account.Currency, count.ActualAmount), Date: count.Date,
-		txID: tx.ID,
+		txID: tx.ID, ledgerVersion: a.ledgerVersion,
 	}
 }
 
@@ -144,14 +143,7 @@ func (a *App) CashCountWanted() (CashCountTrial, bool) {
 		return CashCountTrial{}, false
 	}
 	t := f.trial()
-	if _, tried := f.tried[t]; tried || f.reading[t] {
-		return t, false
-	}
-	if f.reading == nil {
-		f.reading = map[CashCountTrial]bool{}
-	}
-	f.reading[t] = true
-	return t, true
+	return t, f.tried.want(t)
 }
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
@@ -159,15 +151,11 @@ func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
-	delete(f.reading, t)
-	if f.tried == nil {
-		f.tried = map[CashCountTrial]trialResult{}
-	}
 	result := trialResult{CashCountResult: r}
 	if err != nil {
 		result = trialResult{err: errorText(err)}
 	}
-	f.tried[t] = result
+	f.tried.got(t, result)
 }
 
 func (a *App) CashCountSave(now time.Time) (Submission, bool) {

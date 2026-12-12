@@ -77,6 +77,7 @@ type app struct {
 	askingTxDelete *ui.Signal[bool]
 	deletingTx     string
 	leavingTx      *ui.Signal[string]
+	leavingAccount *ui.Signal[string]
 	capsuleMini    *ui.Signal[bool]
 	viewAnim       viewSwap
 	dayDir         float32
@@ -124,6 +125,7 @@ func (a *app) initSignals() {
 	a.searchText = ui.NewSignal(a.state.SearchQuery)
 	a.askingTxDelete = ui.NewSignal(false)
 	a.leavingTx = ui.NewSignal("")
+	a.leavingAccount = ui.NewSignal("")
 	a.capsuleMini = ui.NewSignal(false)
 	item := ""
 	delEntry := false
@@ -179,8 +181,41 @@ func (a *app) saveAccount() {
 }
 
 func (a *app) archiveAccount(archived bool) {
+	if archived {
+		a.archiveAndLeave()
+		return
+	}
 	a.sendSaved(archiveDone(archived))(a.state.AccountArchive(archived))
 	a.bump()
+}
+
+func (a *app) archiveAndLeave() {
+	id := a.formAccount
+	sub, ok := a.state.AccountArchive(true)
+	if !ok {
+		a.bump()
+		return
+	}
+	c := ui.Current()
+	leave := motion("row-collapse")
+	c.After(motion("dialog-into-control").duration, func() {
+		a.state.CloseAccountForms()
+		a.state.CloseAccount()
+		a.settleOpen.Set(false)
+		a.bump()
+		c.After(motion("page-into-row").duration, func() {
+			a.leavingAccount.Set(id)
+			c.After(leave.delay+leave.duration, func() {
+				a.write(sub, archiveDone(true), func(err error) {
+					if err == nil {
+						a.platform.Haptic(HapticSuccess)
+					}
+					a.state.ChangeSent(sub.ID, err)
+					a.leavingAccount.Set("")
+				})
+			})
+		})
+	})
 }
 
 func archiveDone(archived bool) string {

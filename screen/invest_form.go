@@ -8,6 +8,7 @@ import (
 
 type SaleTrial struct {
 	AccountID, Date, TxID string
+	LedgerVersion         int64
 }
 
 type SellForm struct {
@@ -20,10 +21,10 @@ type SellForm struct {
 	Tried          bool
 	Change         FormChange
 
-	txID     string
-	original rules.Transfer
-	costs    map[SaleTrial]saleCost
-	reading  map[SaleTrial]bool
+	txID          string
+	ledgerVersion int64
+	original      rules.Transfer
+	costs         lookups[SaleTrial, saleCost]
 }
 
 type saleProblem int
@@ -57,12 +58,11 @@ func (f *SellForm) Press(key CalcKey) {
 func (f *SellForm) Trial() SaleTrial { return f.trial() }
 
 func (f *SellForm) trial() SaleTrial {
-	return SaleTrial{AccountID: f.AccountID, Date: f.Date, TxID: f.txID}
+	return SaleTrial{AccountID: f.AccountID, Date: f.Date, TxID: f.txID, LedgerVersion: f.ledgerVersion}
 }
 
 func (f *SellForm) available() (saleCost, bool) {
-	c, ok := f.costs[f.trial()]
-	return c, ok
+	return f.costs.get(f.trial())
 }
 
 func (f *SellForm) CostError() string {
@@ -126,7 +126,7 @@ func (a *App) OpenSell(accountID string) {
 }
 
 func (a *App) sellFormOf(p rules.PaymentAccount, date string) *SellForm {
-	f := &SellForm{AccountID: p.ID, SettlementID: p.SettlementAccountID, Date: date,
+	f := &SellForm{AccountID: p.ID, SettlementID: p.SettlementAccountID, Date: date, ledgerVersion: a.ledgerVersion,
 		Proceeds: Calculator{Currency: rules.HomeCurrency}, Cost: Calculator{Currency: rules.HomeCurrency}}
 	if s, ok := a.paymentAccount(p.SettlementAccountID); ok {
 		f.SettlementName = s.Name
@@ -151,14 +151,7 @@ func (a *App) SellCostWanted() (SaleTrial, bool) {
 		return SaleTrial{}, false
 	}
 	t := f.trial()
-	if _, tried := f.costs[t]; tried || f.reading[t] {
-		return t, false
-	}
-	if f.reading == nil {
-		f.reading = map[SaleTrial]bool{}
-	}
-	f.reading[t] = true
-	return t, true
+	return t, f.costs.want(t)
 }
 
 func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
@@ -166,15 +159,11 @@ func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
-	delete(f.reading, t)
-	if f.costs == nil {
-		f.costs = map[SaleTrial]saleCost{}
-	}
 	c := saleCost{cost: cost}
 	if err != nil {
 		c = saleCost{err: errorText(err)}
 	}
-	f.costs[t] = c
+	f.costs.got(t, c)
 }
 
 func (a *App) SellSave(now time.Time) (Submission, bool) {

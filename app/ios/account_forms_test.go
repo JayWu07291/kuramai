@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -82,8 +83,18 @@ func TestAnAccountIsArchivedAfterAConfirmation(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "封存「玉山」？")
 	click(t, tt, "封存")
+	tt.Advance(settleTime)
+	noTexts(t, tt, "帳戶設定", "盤點")
+	wantTexts(t, tt, "現金和銀行")
+}
+
+func TestAnAccountPageThatFailsToReadOffersARetry(t *testing.T) {
+	a, tt := accountsShown(t)
+	tap(t, tt, "玉山")
+	a.state.AccountDetailFailed(a.state.AccountPageID(), errors.New("disk I/O error"))
+	a.bump()
 	tt.Frame()
-	wantTexts(t, tt, "送出中")
+	wantTexts(t, tt, "讀不到這個帳戶的交易", "重試")
 }
 
 func TestAnArchivedAccountCanBeUnarchived(t *testing.T) {

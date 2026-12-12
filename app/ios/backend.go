@@ -203,6 +203,8 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 func (r reading) apply(st *screen.App) {
 	if r.err != nil {
 		st.Home.Error = r.err.Error()
+		st.AccountsFailed(r.err)
+		st.AccountDetailFailed(r.account, r.err)
 		return
 	}
 	st.SetSettings(r.settings, r.subUses, r.mtUses)

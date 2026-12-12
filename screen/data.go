@@ -14,6 +14,7 @@ import (
 
 type CashCountTrial struct {
 	TxID, Currency, AccountID, Date string
+	LedgerVersion                   int64
 }
 
 type CashCountResult struct {

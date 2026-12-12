@@ -70,6 +70,7 @@ type App struct {
 	accountsData    view.AccountsData
 	rates           todayRates
 	accountsRead    bool
+	ledgerVersion   int64
 	detailError     string
 	accountPageID   string
 
@@ -150,8 +151,15 @@ func (a *App) buildHome() {
 
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.accountsData, a.accountsRead = data, true
+	a.Accounts.Error = ""
 	a.buildAccounts()
 	a.refreshOpeningText()
+}
+
+func (a *App) AccountsFailed(err error) {
+	if err != nil {
+		a.Accounts.Error = errorText(err)
+	}
 }
 
 func (a *App) buildAccounts() {

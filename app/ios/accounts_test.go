@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -17,6 +18,34 @@ func TestAccountsAreListedInGroupsWithoutATotal(t *testing.T) {
 	a.state.SetTodayRate("JPY", 0.2)
 	tt.Frame()
 	wantTexts(t, tt, "約 NT$10,000")
+}
+
+func TestAFailedAccountsReadOffersARetry(t *testing.T) {
+	a, tt := accountsShown(t)
+	a.state.AccountsFailed(errors.New("disk I/O error"))
+	a.bump()
+	tt.Frame()
+	wantTexts(t, tt, "讀不到帳戶", "重試")
+	noTexts(t, tt, "玉山")
+}
+
+func TestScrollingTheAccountsShrinksTheTabsToOneAddButton(t *testing.T) {
+	a := offlineApp(t)
+	a.state.Open(screen.TabAccounts)
+	var many []view.AccountSummary
+	for range 40 {
+		many = append(many, view.AccountSummary{Account: rules.PaymentAccount{ID: screen.NewID(), Name: "帳戶", Currency: "TWD"}})
+	}
+	a.state.SetAccounts(view.AccountsData{CashAndBank: many})
+	tt := tester(a)
+	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, 300)
+	tt.Advance(settleTime)
+	noButtons(t, tt, "統計", "設定")
+	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, -200)
+	tt.Advance(settleTime)
+	if _, ok := tt.Find("設定"); !ok {
+		t.Error("往上捲後膠囊沒有恢復")
+	}
 }
 
 func TestArchivedAccountsOpenOnTheirOwnPage(t *testing.T) {

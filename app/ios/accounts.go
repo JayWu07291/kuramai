@@ -17,11 +17,17 @@ func (a *app) accountsView() {
 		topBar("帳戶", nil, func() {
 			a.bareIcon("新增付款帳戶", addIcon, 24, nil, func() { a.openAccountForm("") })
 		})
-		ui.ScrollView().Scrollbars(false).Key("list").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		scroll := ui.NewScrollState()
+		shrinkOnScroll(scroll.Y, a.capsuleMini)
+		ui.ScrollView().Scrollbars(false).Key("list").TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
 				a.rev.Get()
 				p := a.state.Accounts
 				ui.Column().Key("groups").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, pageX, 0)).Children(func() {
+					if p.Error != "" {
+						a.emptyState(emptyPage, warningIcon, "讀不到帳戶", p.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
+						return
+					}
 					if p.Ready && len(p.Groups) == 0 {
 						a.emptyState(emptyPage, walletIcon, "還沒有付款帳戶", "新增現金或銀行帳戶後，就能記第 1 筆。",
 							&emptyAction{label: "新增付款帳戶", do: func() { a.openAccountForm("") }})
@@ -61,6 +67,20 @@ func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool
 	if r.Note != "" || r.Sub != "" {
 		h = accountRowTall
 	}
+	leaving := func() bool { return r.ID != "" && a.leavingAccount.Get() == r.ID }
+	ui.Column().Key("leave-"+r.ID).Style(s.Width(s.Fill), s.Overflow(s.Clip), s.NoShrink(true),
+		s.Height(func() s.Length {
+			if leaving() {
+				return s.Px(0)
+			}
+			return s.Px(h)
+		}),
+		ui.Animate(&ui.Transition{Animation: motion("row-collapse").animation(), Height: true})).Children(func() {
+		a.accountRowBody(r, icon, h, line, muted, leaving, open)
+	})
+}
+
+func (a *app) accountRowBody(r screen.AccountRow, icon *ui.SVG, h float32, line, muted bool, leaving func() bool, open func(from ui.Rect)) {
 	var label strings.Builder
 	label.WriteString(r.Name)
 	for _, part := range []string{r.Amount, r.Sub} {
@@ -70,7 +90,14 @@ func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool
 		}
 	}
 	row := ui.Row().Key("account-" + r.ID)
-	row.Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 12, 0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
+	row.Style(s.Width(s.Fill), s.Height(h), s.NoShrink(true), s.Padding(0, 12, 0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
+		s.Opacity(func() float32 {
+			if leaving() {
+				return 0
+			}
+			return 1
+		}),
+		ui.Animate(&ui.Transition{Animation: motion("row-fade-out").animation(), Opacity: true}),
 		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label.String()).Focusable().OnClick(func() { open(row.Bounds()) }).Children(func() {
 		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		fly := func(part string) []s.Attr {
@@ -184,17 +211,7 @@ func (a *app) accountPage(id string) {
 	}
 	scroll := ui.NewScrollState()
 	compact := ui.NewSignal(false)
-	lastY := float32(0)
-	ui.Watch(scroll.Y, func(y, _ float32) {
-		if abs32(y-lastY) < 12 {
-			return
-		}
-		shrink := y > lastY && y > 24
-		lastY = y
-		if compact.Peek() != shrink {
-			compact.Set(shrink)
-		}
-	})
+	shrinkOnScroll(scroll.Y, compact)
 	a.pushPageFrom("account-page", title, flyName, a.accountFrom, a.closeAccount, func() {
 		a.bareIcon("帳戶設定", slidersIcon, 24, nil, func() { a.openAccountForm(id) })
 	}, func() {
@@ -213,7 +230,7 @@ func (a *app) accountPage(id string) {
 						}
 					})
 					if p.Error != "" {
-						problems(p.Error)
+						a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", p.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
 					}
 				})
 				a.cardList("account-months", "account-"+id, func() []cardItem {

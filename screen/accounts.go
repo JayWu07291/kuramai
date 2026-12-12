@@ -28,6 +28,7 @@ type Accounts struct {
 	Ready    bool
 	Groups   []AccountGroup
 	Archived []AccountRow
+	Error    string
 }
 
 var accountGroupLabels = []string{"現金和銀行", "外幣", "電子票證", "投資"}

@@ -87,6 +87,7 @@ func (a *app) start() {
 	}, func() {
 		if openErr != nil {
 			a.state.Home.Error = "帳本打不開：" + openErr.Error()
+			a.state.AccountsFailed(errors.New(a.state.Home.Error))
 		} else {
 			r.apply(&a.state)
 			a.syncFailed(syncErr)

@@ -97,7 +97,7 @@ func (a *app) tabCapsule() {
 	c := ui.Current()
 	mini := func() bool {
 		a.rev.Get()
-		return a.capsuleMini.Get() && a.state.Tab == screen.TabHome
+		return a.capsuleMini.Get() && (a.state.Tab == screen.TabHome || a.state.Tab == screen.TabAccounts)
 	}
 	t := ui.AnimateTo(func() float32 {
 		if mini() {
