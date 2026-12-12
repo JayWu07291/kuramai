@@ -372,7 +372,7 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 					if net.Text != "" {
 						label += "，" + net.Text
 					}
-					ui.Column().Key("cell-"+date).Style(s.Align(s.Center), s.Gap(2), s.Padding(4, 0, 0), s.When(off, s.Opacity(0.4))).
+					ui.Column().Key("cell-"+date).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(2), s.Padding(4, 0, 0), s.When(off, s.Opacity(0.4))).
 						Role(ui.RoleButton).Label(label).Checked(on).Disabled(off).Focusable().OnClick(func() {
 						if !off {
 							pick(date)

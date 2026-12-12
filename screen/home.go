@@ -24,7 +24,7 @@ const Unknown = "—"
 
 type HomeRow struct {
 	Key, TxID     string
-	DeleteID      string
+	DeleteID, Of  string
 	Title, Detail string
 	Icon          string
 	Swatch        int
@@ -103,7 +103,7 @@ func namesOf(s rules.Settings) names {
 }
 
 func rowsOf(t rules.TransactionRow, n names) ([]HomeRow, error) {
-	row := HomeRow{Key: t.ID, TxID: t.ID, DeleteID: t.ID, Title: t.Item, Recurring: t.RecurringID != nil}
+	row := HomeRow{Key: t.ID, TxID: t.ID, DeleteID: t.ID, Of: t.ID, Title: t.Item, Recurring: t.RecurringID != nil}
 	if t.MerchantID != nil && n.merchants[*t.MerchantID] != "" {
 		row.Title = n.merchants[*t.MerchantID] + "・" + t.Item
 	}
@@ -189,7 +189,7 @@ func transferRows(t rules.TransactionRow, e rules.Transfer, row HomeRow, n names
 	rows := []HomeRow{row}
 	if inSummary(t) {
 		icon, swatch := n.style(rules.FxGainLossID)
-		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, TxID: t.ID, Title: n.fxGainLoss, Icon: icon, Swatch: swatch, Amount: homeAmount(t)})
+		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, Of: t.ID, Title: n.fxGainLoss, Icon: icon, Swatch: swatch, Amount: homeAmount(t)})
 	}
 	return rows
 }

@@ -174,6 +174,7 @@ func (a *app) deleteCashCount() {
 func (a *app) showMonth(month string) {
 	a.dayDir = 0
 	a.flyGen++
+	a.openSwipe.Set("")
 	a.state.ShowMonth(month)
 	a.reload()
 	a.bump()

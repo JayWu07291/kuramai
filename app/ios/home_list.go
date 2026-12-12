@@ -177,7 +177,7 @@ func (a *app) txRow(it cardItem) {
 	}
 	leaving := func() bool {
 		id := a.leavingTx.Get()
-		return id != "" && (r.DeleteID == id || r.TxID == id)
+		return id != "" && r.Of == id
 	}
 	radii := []float32{0}
 	if it.Last {

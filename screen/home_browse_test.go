@@ -326,6 +326,13 @@ func TestACashCountRowCanBeDeletedButNotOpened(t *testing.T) {
 	}
 }
 
+func TestTheGainOrLossRowOfAnExchangeOpensNothing(t *testing.T) {
+	a := homeApp(t, monthOf(exchangeBackTx))
+	if r := row(t, a, "匯兌損益"); r.TxID != "" || r.DeleteID != "" || r.Of != "back" {
+		t.Errorf("匯兌損益列 %+v，要不能打開、不能刪除、屬於兌換交易", r)
+	}
+}
+
 func TestARecurringTransactionRowIsMarked(t *testing.T) {
 	tx := lunchTx
 	tx.RecurringID = ptr("rent")

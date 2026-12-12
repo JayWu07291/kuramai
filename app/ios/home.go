@@ -257,7 +257,8 @@ func (a *app) homeBar(scrollY func() float32) {
 						label, icon = "切換到列表", listIcon
 					}
 					a.bareIcon(label, icon, 24, nil, func() {
-						a.monthOpen.Set(false)
+						a.closeMonths()
+						a.openSwipe.Set("")
 						a.viewAnim, a.dayDir = viewToList, 0
 						a.flyGen++
 						if !a.state.CalendarOpen {
@@ -315,8 +316,12 @@ func (a *app) streakChip(material func() float32) {
 func (a *app) monthTitle(compact func() bool) {
 	ui.Column().Key("month-title").Style(s.Height(48), s.Padding(0, 8), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Pressed(s.Opacity(0.6))).
 		Role(ui.RoleButton).Label(func() string { return screen.MonthLabel(a.month()) + "，選擇月份" }).Focusable().OnClick(func() {
+		if a.monthOpen.Peek() {
+			a.closeMonths()
+			return
+		}
 		a.pickYear.Set(yearOf(a.state.Month))
-		a.monthOpen.Update(func(open bool) bool { return !open })
+		a.monthOpen.Set(true)
 	}).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 			ui.Text(func() string { return screen.MonthLabel(a.month()) }).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
@@ -342,7 +347,7 @@ func (a *app) monthPicker() {
 	ui.Show(a.monthOpen.Get, func() {
 		ui.Row().Key("month-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.4)),
 			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).
-			OnClick(func() { a.monthOpen.Set(false) })
+			OnClick(a.closeMonths)
 		panel := ui.Column().Key("month-panel").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Padding(4, pageX, 16), s.Gap(12),
 			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true, Pose: true})),
 			s.Origin(0.5, 0), s.Enter(s.Opacity(0), s.Scale(0.16)), s.Exit(s.Opacity(0), s.Scale(0.16))).Role(ui.RoleDialog).Label("選擇月份")
@@ -418,6 +423,15 @@ func (a *app) monthCells(c *ui.Context) {
 			})
 		}
 	})
+}
+
+func (a *app) closeMonths() {
+	if a.cancelPick != nil {
+		a.cancelPick()
+		a.cancelPick = nil
+	}
+	a.monthTarget.Set("")
+	a.monthOpen.Set(false)
 }
 
 func (a *app) pickMonth(month string, today bool) {
@@ -685,13 +699,15 @@ func dayIndex(date string) int {
 }
 
 func (a *app) openSearch() {
-	a.monthOpen.Set(false)
+	a.closeMonths()
+	a.openSwipe.Set("")
 	a.capsuleMini.Set(false)
 	a.state.OpenSearch()
 	a.bump()
 }
 
 func (a *app) closeSearch() {
+	a.openSwipe.Set("")
 	a.state.CloseSearch()
 	a.searchText.Set("")
 	a.bump()
@@ -709,8 +725,8 @@ func (a *app) transactionSearch() {
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 				s.Background(s.Palette.Background),
 				s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
-				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
-				s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
+				ui.Animate(enterExit("view-fade", "page-content-out", ui.Transition{Opacity: true})),
+				s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
 			).Role(ui.RoleDialog).Label("搜尋").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeSearch).Children(func() {
 				ui.Row().Key("search-bar").Style(s.Width(s.Fill), s.Height(56), s.Align(s.Center), s.Gap(4), s.Padding(0, pageX, 0, 4), s.NoShrink(true)).Children(func() {
 					a.bareIcon("返回", previousIcon, 24, nil, a.closeSearch)
@@ -730,7 +746,13 @@ func (a *app) transactionSearch() {
 
 func (a *app) searchBox() {
 	focused := ui.NewSignal(false)
-	box := ui.Row().Key("search-field").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Padding(0, 0, 0, 12), s.Gap(8), s.Align(s.Center))
+	grow := motion("grow-from-control")
+	scale := ui.NewAnimated(float32(0.12), grow.animation())
+	fade := ui.NewAnimated(float32(0), ui.Animation{Duration: grow.duration, Ease: grow.ease(), NonMotion: true})
+	scale.Set(1)
+	fade.Set(1)
+	box := ui.Row().Key("search-field").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Padding(0, 0, 0, 12), s.Gap(8), s.Align(s.Center),
+		s.Origin(1, 0.5), ui.LivePose(ui.AnimatedPose{Scale: scale}), ui.LiveOpacity(fade))
 	a.smoothBox(box, surface, func() ringKind {
 		if focused.Get() {
 			return ringAccent

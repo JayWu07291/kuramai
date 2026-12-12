@@ -235,6 +235,31 @@ func TestTappingASwipedRowClosesItInsteadOfOpeningIt(t *testing.T) {
 	}
 }
 
+func TestClosingTheMonthPanelRightAfterAPickKeepsTheMonth(t *testing.T) {
+	_, tt := homeShows(t, totals())
+	openMonths(t, tt)
+	click(t, tt, "10 月")
+	tt.Advance(100 * time.Millisecond)
+	if err := tt.Click("2026 年 11 月，選擇月份"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "2026 年 11 月")
+	noTexts(t, tt, "2026 年 10 月")
+}
+
+func TestTheSearchFieldGrowsOutOfTheSearchButton(t *testing.T) {
+	_, tt := homeShows(t, totals())
+	button, _ := tt.Find("搜尋")
+	click(t, tt, "搜尋")
+	start, _ := tt.Find("搜尋交易")
+	tt.Advance(settleTime)
+	rest, _ := tt.Find("搜尋交易")
+	if start.W >= rest.W/2 || start.X+start.W < button.X {
+		t.Errorf("搜尋框一開始在 %+v，停在 %+v：要從右上角的搜尋鈕 %+v 長出", start, rest, button)
+	}
+}
+
 func typeSearch(t *testing.T, tt *appTester, text string) {
 	t.Helper()
 	tt.Advance(settleTime)
