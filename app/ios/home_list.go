@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
 	s "github.com/egoist/mygo/style"
@@ -174,7 +175,10 @@ func (a *app) txRow(it cardItem) {
 	if r.Detail == "" && r.HomeNote == "" {
 		height = singleRow
 	}
-	leaving := func() bool { return r.DeleteID != "" && a.leavingTx.Get() == r.DeleteID }
+	leaving := func() bool {
+		id := a.leavingTx.Get()
+		return id != "" && (r.DeleteID == id || r.TxID == id)
+	}
 	radii := []float32{0}
 	if it.Last {
 		radii = []float32{0, 0, cardRadius, cardRadius}
@@ -212,6 +216,10 @@ func (a *app) txRow(it cardItem) {
 			row.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Pressed(s.Opacity(0.6)))
 			if r.TxID != "" {
 				row.Role(ui.RoleButton).Label(r.Title).Focusable().OnClick(func() {
+					if a.openSwipe.Peek() != "" {
+						a.openSwipe.Set("")
+						return
+					}
 					a.flyScope = it.Scope
 					a.openRow(r, box.Bounds())
 				})
@@ -278,17 +286,20 @@ func (a *app) deleteTransaction() {
 		return
 	}
 	a.platform.Haptic(HapticWarning)
-	a.leaveThenWrite(id, sub)
+	a.leaveThenWrite(id, sub, 0)
 }
 
-func (a *app) leaveThenWrite(id string, sub screen.Submission) {
-	a.leavingTx.Set(id)
+func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Duration) {
+	c := ui.Current()
 	leave := motion("row-collapse")
-	ui.Current().After(leave.delay+leave.duration, func() {
-		a.write(sub, "已刪除", func(error) {
-			if a.leavingTx.Peek() == id {
-				a.leavingTx.Set("")
-			}
+	c.After(after, func() {
+		a.leavingTx.Set(id)
+		c.After(leave.delay+leave.duration, func() {
+			a.write(sub, "已刪除", func(error) {
+				if a.leavingTx.Peek() == id {
+					a.leavingTx.Set("")
+				}
+			})
 		})
 	})
 }

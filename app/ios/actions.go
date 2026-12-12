@@ -74,6 +74,7 @@ type app struct {
 	entryGrow      bool
 	flyGen         int
 	flyScope       string
+	cancelPick     func()
 }
 
 func (a *app) today() string {
@@ -307,7 +308,7 @@ func (a *app) deleteEntry() {
 	sub, ok := a.state.EntryDelete()
 	a.bump()
 	if ok {
-		a.leaveThenWrite(id, sub)
+		a.leaveThenWrite(id, sub, motion("page-into-row").duration)
 	}
 }
 

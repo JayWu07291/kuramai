@@ -206,6 +206,35 @@ func TestAnExpenseRowGrowsIntoTheEntryPage(t *testing.T) {
 	}
 }
 
+func TestPickingTheShownMonthAgainKeepsThePickedDay(t *testing.T) {
+	a := offlineApp(t)
+	useSettings(a, entrySettings())
+	a.state.SetHomeMonth(calendarMonth())
+	tt := tester(a)
+	click(t, tt, "切換到月曆")
+	click(t, tt, "11 月 11 日，-180")
+	pickMonth(t, tt, "11 月")
+	wantTexts(t, tt, "11/11 星期三")
+}
+
+func TestTappingASwipedRowClosesItInsteadOfOpeningIt(t *testing.T) {
+	a := offlineApp(t)
+	useSettings(a, entrySettings())
+	a.state.SetHomeMonth(calendarMonth())
+	tt := tester(a)
+	swipeLeft(t, tt, "小籠包")
+	click(t, tt, "小籠包")
+	tt.Advance(settleTime)
+	if _, ok := tt.Find("交易種類"); ok {
+		t.Error("滑開的列被點後打開了修改頁")
+	}
+	click(t, tt, "小籠包")
+	tt.Advance(settleTime)
+	if _, ok := tt.Find("交易種類"); !ok {
+		t.Error("收回後再點，沒有打開修改頁")
+	}
+}
+
 func typeSearch(t *testing.T, tt *appTester, text string) {
 	t.Helper()
 	tt.Advance(settleTime)

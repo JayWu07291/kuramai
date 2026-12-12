@@ -353,7 +353,7 @@ func (a *app) monthPicker() {
 				a.bareIcon("後一年", nextIcon, 20, nil, func() { a.pickYear.Update(func(y int) int { return y + 1 }) }).
 					Disabled(func() bool { return a.pickYear.Get() >= yearOf(a.state.ThisMonth()) })
 				ui.Spacer()
-				a.chip("this-month", "本月", func() bool { return false }, false, func() { a.pickMonth(a.state.ThisMonth()) })
+				a.chip("this-month", "本月", func() bool { return false }, false, func() { a.pickMonth(a.state.ThisMonth(), true) })
 			})
 			a.monthCells(c)
 		})
@@ -402,7 +402,7 @@ func (a *app) monthCells(c *ui.Context) {
 					return
 				}
 				a.platform.Haptic(HapticSelection)
-				a.pickMonth(ui.Untrack(month))
+				a.pickMonth(ui.Untrack(month), false)
 			}).Children(func() {
 				ui.Text(fmt.Sprintf("%d 月", i+1)).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
 					if on() {
@@ -420,15 +420,23 @@ func (a *app) monthCells(c *ui.Context) {
 	})
 }
 
-func (a *app) pickMonth(month string) {
+func (a *app) pickMonth(month string, today bool) {
+	if a.cancelPick != nil {
+		a.cancelPick()
+		a.cancelPick = nil
+	}
 	if month == a.state.Month {
+		a.monthTarget.Set("")
 		a.monthOpen.Set(false)
-		a.state.PickDay("")
-		a.bump()
+		if today {
+			a.state.PickDay("")
+			a.bump()
+		}
 		return
 	}
 	a.monthTarget.Set(month)
-	ui.Current().After(motion("dialog-into-control").duration, func() {
+	a.cancelPick = ui.Current().After(motion("indicator").duration, func() {
+		a.cancelPick = nil
 		a.monthOpen.Set(false)
 		a.monthTarget.Set("")
 		a.showMonth(month)
@@ -623,8 +631,10 @@ func (a *app) homeCalendar(pg *pager, slot string, home func() screen.Home) {
 	}
 	grid := []s.Attr{s.Width(s.Fill), s.Padding(0, pageX, 16)}
 	toCalendar := a.viewAnim == viewToCalendar
-	if toCalendar {
+	if h := ui.Untrack(home); toCalendar && len(h.Days) > 0 && h.Days[0].Date == ui.Untrack(calNow).Picked {
 		grid = append(grid, ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), ClipInset: true}), s.Enter(s.ClipInset(s.Inset{Bottom: 100, Percent: true})))
+	} else if toCalendar {
+		grid = append(grid, ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0)))
 	}
 	ui.Column().Key("calendar").Style(grid...).Children(func() {
 		ui.DynamicOn(notes, func(weeks [6][7]screen.CalendarDay) {

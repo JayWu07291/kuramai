@@ -70,7 +70,7 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 	rest := xOf(t, tt, "小籠包")
 	openMonths(t, tt)
 	click(t, tt, "10 月")
-	tt.Advance(motion("dialog-into-control").duration + 150*time.Millisecond)
+	tt.Advance(motion("indicator").duration + 150*time.Millisecond)
 	if x := xOf(t, tt, "小籠包"); x <= rest {
 		t.Errorf("換到 10 月的途中，11 月的清單在 %v，要往右離開 %v", x, rest)
 	}
@@ -79,7 +79,7 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 	tt.Frame()
 	openMonths(t, tt)
 	click(t, tt, "11 月")
-	tt.Advance(motion("dialog-into-control").duration + 150*time.Millisecond)
+	tt.Advance(motion("indicator").duration + 150*time.Millisecond)
 	if r, ok := tt.Find("十月薪資"); ok && r.X >= 0 {
 		t.Errorf("換到 11 月的途中，10 月的清單在 %v，要往左離開", r.X)
 	}

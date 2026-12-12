@@ -24,6 +24,11 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 	offset := ui.NewSignal(at)
 	shown := ui.NewSignal(at)
 	moved := func() bool { return shown.Get().X < 0 }
+	ui.Watch(open.Get, func(now, _ string) {
+		if now != sw.key && offset.Peek().X < 0 {
+			offset.Set(ui.Point{})
+		}
+	})
 	var row ui.Element
 	height := sw.height
 	if height == 0 {
