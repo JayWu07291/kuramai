@@ -105,7 +105,7 @@ func (a *app) monthPages(pg *pager, scrolls map[string]*ui.ScrollState, top func
 				}
 				return shown
 			}, func(month string) {
-				ui.ScrollView().Key("list-"+month).TrackScroll(scrolls[slot]).Style(s.Width(s.Fill), s.Height(s.Fill),
+				ui.ScrollView().Scrollbars(false).Key("list-"+month).TrackScroll(scrolls[slot]).Style(s.Width(s.Fill), s.Height(s.Fill),
 					s.Padding(func() s.Edges { return s.Pad(top(), 0, 0, 0) })).Children(func() {
 					a.homeBody(pg, slot)
 					floatClearanceSpace()
@@ -786,7 +786,7 @@ func (a *app) transactionSearch() {
 					a.bareIcon("返回", previousIcon, 24, nil, a.closeSearch)
 					a.searchBox()
 				})
-				ui.ScrollView().Key("search-results").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+				ui.ScrollView().Scrollbars(false).Key("search-results").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 					ui.Dynamic(func() {
 						a.rev.Get()
 						a.searchResults()

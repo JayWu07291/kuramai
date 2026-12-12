@@ -129,15 +129,18 @@ func (a *app) mainView() {
 	a.accountSheets()
 }
 
-const bottomFadeHeight = floatOffset + capsuleHeight + 24
+const (
+	bottomFadeHeight = floatOffset + capsuleHeight
+	bottomFadeBlur   = 6
+)
 
 func (a *app) bottomFade(safe ui.Reader[ui.Insets]) {
-	fade := &ui.LinearGradient{From: s.Transparent, To: s.RGB(0, 0, 0), Angle: 180, End: 0.7}
+	fade := &ui.LinearGradient{From: s.Transparent, To: s.RGB(0, 0, 0), Angle: 180}
 	ui.Box().Key("bottom-fade").PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0),
 		s.Bottom(0), s.Height(func() s.Length { return s.Px(bottomFadeHeight + safe.Get().Bottom) })).
-		Material(glass.Blur{Radius: materialBlur, Mask: fade}).Children(func() {
+		Material(glass.Blur{Radius: bottomFadeBlur, Mask: fade}).Children(func() {
 		ui.Row().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
-			s.Background(a.color(func(r roles) s.Color { return r.Background.Alpha(0.6) }))).
+			s.Background(a.color(func(r roles) s.Color { return r.Background.Alpha(0.4) }))).
 			Mask(ui.Mask{Image: *fade})
 	})
 }

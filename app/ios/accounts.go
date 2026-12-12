@@ -25,7 +25,7 @@ func (a *app) accountsView() {
 				a.openAccountForm("")
 			})
 		})
-		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Key("list").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
 				a.rev.Get()
 				p := a.state.Accounts

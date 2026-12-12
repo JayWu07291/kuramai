@@ -37,7 +37,7 @@ func (a *app) bottomSheet(title string, close func(), body func()) {
 					ui.Text(title).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold))
 					a.bareIcon("關閉", closeIcon, 22, nil, close)
 				})
-				ui.ScrollView().Key("body").Style(s.Width(s.Fill), s.Shrink(1), s.MinHeight(0)).Children(func() {
+				ui.ScrollView().Scrollbars(false).Key("body").Style(s.Width(s.Fill), s.Shrink(1), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(body)
 				})
 			})

@@ -63,7 +63,7 @@ func (a *app) entrySheets() {
 }
 
 func (a *app) pageList(body func()) {
-	ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(0, 16))).Children(body)
 	})
 }
@@ -133,7 +133,7 @@ func (a *app) searchPage(key, title, placeholder string, rows func(query string)
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() {
 			a.searchField(query, placeholder)
 		})
-		ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(bottomPad(0, 16))).Children(func() {
 				ui.Dynamic(func() {
 					a.rev.Get()
@@ -320,7 +320,7 @@ func (a *app) typingPanel(sh entrySheet) {
 				if sh != sheetItemText {
 					return
 				}
-				ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(tapTarget)).Children(func() {
+				ui.ScrollView().Scrollbars(false).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(tapTarget)).Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Dynamic(func() {
 							typed := strings.TrimSpace(a.itemText.Get())

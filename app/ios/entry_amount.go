@@ -230,7 +230,7 @@ func (a *app) transferAmounts(e *screen.Entry) {
 func (a *app) itemChips(e *screen.Entry) {
 	items := e.FrequentItems()
 	ui.Row().Key("item-chips").Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				for _, r := range items[:min(len(items), maxItemChips)] {
 					a.chip(r.Item, r.Label, func() bool { return r.Item == e.Item }, true, func() {

@@ -87,7 +87,7 @@ func (a *app) categoriesContent() {
 }
 
 func (a *app) managePage(pg *pager, key string) {
-	ui.ScrollView().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(bottomPad(8, 16))).Children(func() {
 			pg.whileCurrent(key, a.rev.Get, func() {
 				p := a.state.Categories

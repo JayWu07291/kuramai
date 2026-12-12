@@ -55,7 +55,7 @@ func (a *app) subcategoryPage() {
 			return ""
 		}
 		a.pushPage("subcategory", title, closeForm, nil, func() {
-			ui.ScrollView().Key("form").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Key("form").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(8, pageX, 16)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Height(64), s.Align(s.Center), s.Gap(12)).Children(func() {
 						a.rounded(ui.Row().Key("preview").Style(s.Width(52), s.Height(52), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)), surface, inputRadius).Children(func() {
