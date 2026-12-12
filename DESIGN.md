@@ -283,7 +283,7 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Top bar summary | scroll past 180 / back | the line's height; opacity | 0; 0 | 15; 1 | ease-out 200 ms |
 | Colours change | appearance or theme | every colour | old | new | ease-in-out 250 ms, all at once |
 | Streak +1 | the day's first entry, back on 首頁 | the count's scale and opacity | 0.6; 0.4 | 1; 1 | overshoot 300 ms |
-| List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; with no shared card everything fades ease-out 200 ms; beside a shared card the rest fades in ease-out 250 ms after 225 ms |
+| List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; with no shared card everything fades ease-out 200 ms; beside a shared card the rest fades in ease-out 250 ms after 225 ms; back to the list the calendar rolls up into its top the same way |
 | Day card changes | a day picked in the calendar | the card's x; opacity | ±32 from the side of the new day; 0 | 0; 1 | continuity 400 ms |
 | Ring switches | the ring on 首頁, new month totals | each segment's length; the balance and budget segments' opacity | old | new | ease-in-out 420 ms |
 

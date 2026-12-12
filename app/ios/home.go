@@ -657,12 +657,21 @@ func (a *app) homeCalendar(pg *pager, slot string, home func() screen.Home) {
 		}
 		return w
 	}
-	grid := []s.Attr{s.Width(s.Fill), s.Padding(0, pageX, 16)}
+	rolled := s.ClipInset(s.Inset{Bottom: 100, Percent: true})
+	unroll := motion("view-unroll")
+	shares := func(date string) bool {
+		h := ui.Untrack(home)
+		return len(h.Days) > 0 && h.Days[0].Date == date
+	}
 	toCalendar := a.viewAnim == viewToCalendar
-	if h := ui.Untrack(home); toCalendar && len(h.Days) > 0 && h.Days[0].Date == ui.Untrack(calNow).Picked {
-		grid = append(grid, ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), ClipInset: true}), s.Enter(s.ClipInset(s.Inset{Bottom: 100, Percent: true})))
-	} else if toCalendar {
-		grid = append(grid, ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0)))
+	grid := []s.Attr{s.Width(s.Fill), s.Padding(0, pageX, 16), s.Exit(rolled)}
+	switch {
+	case toCalendar && shares(ui.Untrack(calNow).Picked):
+		grid = append(grid, ui.Animate(&ui.Transition{Animation: unroll.animation(), ClipInset: true}), s.Enter(rolled))
+	case toCalendar:
+		grid = append(grid, ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true, ClipInset: true, ExitDuration: unroll.duration, ExitEase: unroll.ease()}), s.Enter(s.Opacity(0)))
+	default:
+		grid = append(grid, ui.Animate(&ui.Transition{Animation: unroll.animation(), ClipInset: true}))
 	}
 	ui.Column().Key("calendar").Style(grid...).Children(func() {
 		ui.DynamicOn(notes, func(weeks [6][7]screen.CalendarDay) {
@@ -689,15 +698,25 @@ func (a *app) homeCalendar(pg *pager, slot string, home func() screen.Home) {
 		})
 	})
 	ui.DynamicOn(func() string { return calNow().Picked }, func(date string) {
-		attrs := []s.Attr{s.Width(s.Fill)}
-		switch h := ui.Untrack(home); {
-		case a.dayDir != 0:
-			attrs = append(attrs, ui.Animate(&ui.Transition{Animation: motion("day-slide").animation(), Opacity: true, Pose: true}), s.Enter(s.X(32*a.dayDir), s.Opacity(0)))
-		case toCalendar && len(h.Days) > 0 && h.Days[0].Date == date:
-			attrs = append(attrs, ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), Pose: true}), s.Enter(s.Y(-calendarHeight)))
-		case toCalendar:
-			attrs = append(attrs, ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0)))
+		leave := ui.Transition{Opacity: true, Pose: true, ExitDuration: -1}
+		if !shares(date) {
+			leave.ExitDuration, leave.ExitEase = motion("view-fade").duration, motion("view-fade").ease()
 		}
+		attrs := []s.Attr{s.Width(s.Fill), s.Exit(s.Opacity(0))}
+		switch {
+		case a.dayDir != 0:
+			leave.Animation = motion("day-slide").animation()
+			attrs = append(attrs, s.Enter(s.X(32*a.dayDir), s.Opacity(0)))
+		case toCalendar && shares(date):
+			leave.Animation = unroll.animation()
+			attrs = append(attrs, s.Enter(s.Y(-calendarHeight)))
+		case toCalendar:
+			leave.Animation = motion("view-fade").animation()
+			attrs = append(attrs, s.Enter(s.Opacity(0)))
+		default:
+			leave.Animation = motion("view-fade").animation()
+		}
+		attrs = append(attrs, ui.Animate(&leave))
 		ui.Column().Key("picked-" + date).Style(attrs...).Children(func() {
 			a.cardList("picked-day", "day", func() []cardItem { return dayItems([]screen.HomeDay{calNow().Day}, "這天沒有交易") })
 		})
