@@ -64,20 +64,24 @@ func TestEditingATransferSlidesTheEntryUpFromTheBottom(t *testing.T) {
 	}
 }
 
-func TestTheNextMonthPushesTheListLeftAndThePreviousRight(t *testing.T) {
+func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 	day := screen.HomeDay{Date: "2026-11-11", Label: "11/11 星期三", Rows: []screen.HomeRow{{Key: "lunch", Title: "小籠包", Icon: "soup", Amount: shown("$-180")}}}
 	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{day}})
 	rest := xOf(t, tt, "小籠包")
-	click(t, tt, "下個月")
+	openMonths(t, tt)
+	click(t, tt, "10 月")
 	tt.Advance(150 * time.Millisecond)
-	if x := xOf(t, tt, "小籠包"); x >= rest {
-		t.Errorf("換到下個月的途中，這個月的清單在 %v，要往左離開 %v", x, rest)
+	if x := xOf(t, tt, "小籠包"); x <= rest {
+		t.Errorf("換到 10 月的途中，11 月的清單在 %v，要往右離開 %v", x, rest)
 	}
 	tt.Advance(settleTime)
-	click(t, tt, "上個月")
+	tt.app.state.Home = screen.Home{Ready: true, Days: []screen.HomeDay{{Date: "2026-10-05", Label: "10/5 星期一", Rows: []screen.HomeRow{{Key: "oct", Title: "十月薪資", Amount: shown("$1")}}}}}
+	tt.Frame()
+	openMonths(t, tt)
+	click(t, tt, "11 月")
 	tt.Advance(150 * time.Millisecond)
-	if r, ok := tt.Find("11/11 星期三"); ok && r.X <= 0 {
-		t.Errorf("換回上個月的途中，清單在 %v，要從左邊進來", r.X)
+	if r, ok := tt.Find("十月薪資"); ok && r.X >= 0 {
+		t.Errorf("換到 11 月的途中，10 月的清單在 %v，要往左離開", r.X)
 	}
 }
 

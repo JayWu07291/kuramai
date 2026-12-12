@@ -113,7 +113,7 @@ func (e *Entry) itemToSave() string {
 }
 
 func (a *App) OpenTransaction(id string) {
-	tx, ok := a.homeTransaction(id)
+	tx, ok := a.shownTransaction(id)
 	if !ok || !a.settingsReady {
 		return
 	}
@@ -126,17 +126,6 @@ func (a *App) OpenTransaction(id string) {
 		return
 	}
 	a.openEntry(e)
-}
-
-func (a *App) homeTransaction(id string) (rules.TransactionRow, bool) {
-	for _, d := range a.homeData.Days {
-		for _, tv := range d.Transactions {
-			if tv.Row.ID == id {
-				return tv.Row, true
-			}
-		}
-	}
-	return rules.TransactionRow{}, false
 }
 
 func (a *App) EntryDelete() (Submission, bool) {

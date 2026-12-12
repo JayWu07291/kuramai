@@ -34,6 +34,7 @@ type HomeRow struct {
 
 type HomeDay struct {
 	Date, Label string
+	Net         int64
 	Total       *Money
 	Rows        []HomeRow
 }
@@ -54,7 +55,7 @@ func BuildHome(data view.HomeMonthData, s rules.Settings) (Home, error) {
 	h := Home{Ready: true, Expense: tonedBySymbol(-data.Expense), Income: tonedBySymbol(data.Income), Balance: tonedBySymbol(data.Net)}
 	names := namesOf(s)
 	for _, d := range data.Days {
-		day := HomeDay{Date: d.Date, Label: dayLabel(d.Date)}
+		day := HomeDay{Date: d.Date, Label: dayLabel(d.Date), Net: d.NetAmount}
 		for _, tv := range d.Transactions {
 			t := tv.Row
 			if t.Kind == rules.KindOpeningBalance {

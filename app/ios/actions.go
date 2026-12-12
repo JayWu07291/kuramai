@@ -59,6 +59,12 @@ type app struct {
 	dateOpen      *ui.Signal[bool]
 	dateMonth     *ui.Signal[string]
 	itemText      *ui.Signal[string]
+
+	monthOpen      *ui.Signal[bool]
+	pickYear       *ui.Signal[string]
+	searchText     *ui.Signal[string]
+	askingTxDelete *ui.Signal[bool]
+	deletingTx     string
 }
 
 func (a *app) today() string {
@@ -86,6 +92,10 @@ func (a *app) initSignals() {
 	a.newTagOpen = ui.NewSignal(false)
 	a.dateOpen = ui.NewSignal(false)
 	a.dateMonth = ui.NewSignal("")
+	a.monthOpen = ui.NewSignal(false)
+	a.pickYear = ui.NewSignal("")
+	a.searchText = ui.NewSignal(a.state.SearchQuery)
+	a.askingTxDelete = ui.NewSignal(false)
 	item := ""
 	delEntry := false
 	if a.state.Entry != nil {
@@ -288,11 +298,6 @@ func (a *app) activate() {
 	a.background = false
 	a.state.Reopen(a.today())
 	a.syncNow()
-	a.bump()
-}
-
-func (a *app) toggleBalance() {
-	a.state.ToggleBalance(a.savePreferences)
 	a.bump()
 }
 

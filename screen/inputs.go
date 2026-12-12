@@ -7,8 +7,12 @@ import (
 )
 
 type SearchResults struct {
-	Query string
-	Rows  []view.TransactionView
+	Query        string
+	Rows         []view.TransactionView
+	Ready        bool
+	Count, Total string
+	Groups       []SearchGroup
+	Error        string
 }
 
 type StatsResults struct {
@@ -35,11 +39,7 @@ type SnapshotList struct {
 
 func (a *App) SetCalendarMonth(data view.CalendarMonthData) { a.Calendar = data }
 
-func (a *App) SetSearchResults(query string, rows []view.TransactionView) {
-	a.Search = SearchResults{Query: query, Rows: rows}
-}
-
-func (a *App) SetStreak(info view.StreakInfo) { a.Streak = info }
+func (a *App) SetStreak(info view.StreakInfo) { a.Streak, a.streakReceived = info, true }
 
 func (a *App) SetAccountDetail(data view.AccountDetailData) { a.AccountDetail = &data }
 

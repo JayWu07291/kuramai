@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/screen"
 )
 
@@ -35,8 +36,21 @@ func screenHome(t *testing.T) *appTester {
 		{Key: "lunch", Title: "小籠包", Detail: "現金", Icon: "soup", Amount: shown("$-180")},
 		{Key: "exchange", Title: "換日圓", Detail: "玉山 → 現金（JPY）", Transfer: true, Amount: shown("¥50,000"), HomeNote: "≈ NT$14,500"},
 	}}
-	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{day}})
+	h := totals()
+	h.Days = []screen.HomeDay{day}
+	_, tt := homeShows(t, h)
 	return tt
+}
+
+func screenLedgerHome(t *testing.T) *appTester {
+	a := offlineApp(t)
+	useSettings(a, entrySettings())
+	m := calendarMonth()
+	m.Income, m.Net = 540_000, 360_000
+	a.state.SetHomeMonth(m)
+	a.state.SetStreak(view.StreakInfo{Days: 5, RecordedToday: true})
+	a.state.SetBudget(view.BudgetStatus{Month: "2026-11", TotalLimit: 10_000_000, TotalSpent: 8_500_000, Remaining: 1_500_000, DailyAvailable: 78_000})
+	return tester(a)
 }
 
 func screenApp(t *testing.T) *appTester { return tester(offlineApp(t)) }
@@ -71,6 +85,19 @@ func screenAccounts(t *testing.T, steps ...string) *appTester {
 func stills() []still {
 	return []still{
 		{"home", screenHome},
+		{"home-ledger", screenLedgerHome},
+		{"home-budget", func(t *testing.T) *appTester {
+			tt := screenLedgerHome(t)
+			tap(t, tt, "月結餘 $360，點一下切換到預算")
+			return tt
+		}},
+		{"home-month-panel", func(t *testing.T) *appTester { tt := screenHome(t); openMonths(t, tt); return tt }},
+		{"home-calendar", func(t *testing.T) *appTester {
+			tt := screenLedgerHome(t)
+			tap(t, tt, "切換到月曆", "11 月 11 日，-180")
+			return tt
+		}},
+		{"home-search", func(t *testing.T) *appTester { tt := screenHome(t); tap(t, tt, "搜尋"); return tt }},
 		{"stats", screenTab("統計")},
 		{"accounts", func(t *testing.T) *appTester { return screenAccounts(t) }},
 		{"account-form", func(t *testing.T) *appTester { return screenAccounts(t, "新增付款帳戶") }},
@@ -95,7 +122,10 @@ func stills() []still {
 func motionStrips() []motionStrip {
 	return []motionStrip{
 		{"tab-switch", screenApp, "統計"},
-		{"month-switch", screenHome, "下個月"},
+		{"month-switch", func(t *testing.T) *appTester { tt := screenHome(t); openMonths(t, tt); return tt }, "10 月"},
+		{"month-panel", screenHome, "2026 年 11 月，選擇月份"},
+		{"home-calendar", screenHome, "切換到月曆"},
+		{"search-opens", screenHome, "搜尋"},
 		{"entry-opens", screenApp, "記一筆"},
 		{"entry-kind-switch", func(t *testing.T) *appTester { return screenEntry(t) }, "收入"},
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},

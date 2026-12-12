@@ -253,7 +253,17 @@ func monthWeeks(month string) [6][7]string {
 	return out
 }
 
-func (a *app) monthGrid(month string, picked, today func() string, pick func(date string)) {
+type dayCell struct {
+	row, size float32
+	note      func(date string) screen.Money
+	off       func(date string) bool
+}
+
+func (a *app) monthGrid(month string, picked, today func() string, pick func(date string), cells ...dayCell) {
+	cell := dayCell{row: tapTarget, size: monthDay}
+	if len(cells) > 0 {
+		cell = cells[0]
+	}
 	weeks := monthWeeks(month)
 	days := s.Columns(s.Repeat(7, s.Fr(1)))
 	ui.Column().Key("month-"+month).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
@@ -262,7 +272,11 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 				ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
+		align := s.Align(s.Center)
+		if cell.note != nil {
+			align = s.Align(s.Start)
+		}
+		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(cell.row))), s.JustifyItems(s.Center), align).Children(func() {
 			for w, week := range weeks {
 				for i, date := range week {
 					if date == "" {
@@ -270,31 +284,53 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 						continue
 					}
 					on := func() bool { return picked() == date }
-					a.smoothBox(ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Justify(s.Center), s.Align(s.Center)),
-						func(r roles) s.Color {
-							if on() {
-								return r.Accent
-							}
-							return s.Transparent
-						}, nil, circle).Role(ui.RoleButton).Label(dayName(date)).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
-						ui.Text(strings.TrimPrefix(date[8:], "0")).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
-							switch {
-							case on():
-								return r.AccentText
-							case today() == date:
-								return r.Accent
-							}
-							return r.Text
-						})), s.Dynamic(func() s.Attr {
-							if on() || today() == date {
-								return s.FontWeight(s.Semibold)
-							}
-							return s.Attr{}
-						}))
+					label := dayName(date)
+					if cell.note == nil {
+						a.dayDot(cell, date, on, today).Role(ui.RoleButton).Label(label).Checked(on).Focusable().OnClick(func() { pick(date) })
+						continue
+					}
+					off := cell.off != nil && cell.off(date)
+					net := cell.note(date)
+					if net.Text != "" {
+						label += "，" + net.Text
+					}
+					ui.Column().Key("cell-"+date).Style(s.Align(s.Center), s.Gap(2), s.Padding(4, 0, 0), s.When(off, s.Opacity(0.4))).
+						Role(ui.RoleButton).Label(label).Checked(on).Disabled(off).Focusable().OnClick(func() {
+						if !off {
+							pick(date)
+						}
+					}).Children(func() {
+						a.dayDot(cell, date, on, today)
+						a.money(net, 11)
 					})
 				}
 			}
 		})
+	})
+}
+
+func (a *app) dayDot(cell dayCell, date string, on func() bool, today func() string) ui.Element {
+	dot := ui.Row().Key(date).Style(s.Width(cell.size), s.Height(cell.size), s.Justify(s.Center), s.Align(s.Center))
+	return a.smoothBox(dot, func(r roles) s.Color {
+		if on() {
+			return r.Accent
+		}
+		return s.Transparent
+	}, nil, circle).Children(func() {
+		ui.Text(strings.TrimPrefix(date[8:], "0")).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
+			switch {
+			case on():
+				return r.AccentText
+			case today() == date:
+				return r.Accent
+			}
+			return r.Text
+		})), s.Dynamic(func() s.Attr {
+			if on() || today() == date {
+				return s.FontWeight(s.Semibold)
+			}
+			return s.Attr{}
+		}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}))
 	})
 }
 

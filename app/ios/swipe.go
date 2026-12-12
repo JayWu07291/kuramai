@@ -10,7 +10,7 @@ const swipeActionWidth = 72
 type swipe struct {
 	key, label, text string
 	icon             *ui.SVG
-	muted            bool
+	muted, danger    bool
 	line             float32
 	act              func()
 }
@@ -27,14 +27,21 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 	var row ui.Element
 	ui.Box().Key(sw.key).Style(s.Width(s.Fill), s.Height(listRow), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
 		color := a.color(func(r roles) s.Color {
-			if sw.muted {
+			switch {
+			case sw.danger:
+				return r.AccentText
+			case sw.muted:
 				return r.TextMuted
 			}
 			return r.Text
 		})
+		fill := raised
+		if sw.danger {
+			fill = func(r roles) s.Color { return r.Danger }
+		}
 		ui.Column().Key("action").Style(
 			s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(swipeActionWidth),
-			s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Background(a.color(raised)),
+			s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Background(a.color(fill)),
 			s.Dynamic(func() s.Attr {
 				if moved() {
 					return s.Attr{}
