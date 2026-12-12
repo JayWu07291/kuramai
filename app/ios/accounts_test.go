@@ -27,6 +27,22 @@ func TestAFailedAccountsReadOffersARetry(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "讀不到帳戶", "重試")
 	noTexts(t, tt, "玉山")
+	noButtons(t, tt, "新增付款帳戶")
+}
+
+func TestAccountsShowASkeletonWhileLoading(t *testing.T) {
+	a := offlineApp(t)
+	a.state.Open(screen.TabAccounts)
+	tt := tester(a)
+	wantTexts(t, tt, "載入中")
+	noButtons(t, tt, "新增付款帳戶")
+	a.state.SetAccounts(view.AccountsData{})
+	a.bump()
+	tt.Advance(settleTime)
+	noTexts(t, tt, "載入中")
+	if _, ok := tt.Find("新增付款帳戶"); !ok {
+		t.Error("讀到帳戶後沒有新增按鈕")
+	}
 }
 
 func TestScrollingTheAccountsShrinksTheTabsToOneAddButton(t *testing.T) {

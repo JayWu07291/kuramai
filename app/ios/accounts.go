@@ -15,7 +15,13 @@ const accountRowTall = 56
 func (a *app) accountsView() {
 	ui.Column().Key("accounts").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		topBar("帳戶", nil, func() {
-			a.bareIcon("新增付款帳戶", addIcon, 24, nil, func() { a.openAccountForm("") })
+			ui.Show(func() bool {
+				a.rev.Get()
+				p := a.state.Accounts
+				return p.Ready && p.Error == ""
+			}, func() {
+				a.bareIcon("新增付款帳戶", addIcon, 24, nil, func() { a.openAccountForm("") })
+			})
 		})
 		scroll := ui.NewScrollState()
 		shrinkOnScroll(scroll.Y, a.capsuleMini)
@@ -26,6 +32,10 @@ func (a *app) accountsView() {
 				ui.Column().Key("groups").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, pageX, 0)).Children(func() {
 					if p.Error != "" {
 						a.emptyState(emptyPage, warningIcon, "讀不到帳戶", p.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
+						return
+					}
+					if !p.Ready {
+						a.accountsSkeleton()
 						return
 					}
 					if p.Ready && len(p.Groups) == 0 {
@@ -46,6 +56,30 @@ func (a *app) accountsView() {
 			})
 			floatClearanceSpace()
 		})
+	})
+}
+
+func (a *app) accountsSkeleton() {
+	groups := []struct {
+		label float32
+		rows  []float32
+	}{{72, []float32{56, 104, 48}}, {40, []float32{88}}, {56, []float32{64, 56}}}
+	ui.Column().Key("skeleton").Style(s.Width(s.Fill), s.Gap(24), ui.LiveOpacity(loadingPulse())).Role(ui.RoleProgress).Label("載入中").Children(func() {
+		for g, group := range groups {
+			ui.Column().Key(fmt.Sprint("skeleton-group-", g)).Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				a.bone("label", group.label, 12, capsule, surface)
+				a.card(fmt.Sprint("skeleton-card-", g), func() {
+					for i, w := range group.rows {
+						ui.Row().Key(fmt.Sprint("bone-row-", i)).Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
+							a.bone("icon", 24, 24, 8, raised)
+							a.bone("name", w, 14, capsule, raised)
+							ui.Row().Style(s.Grow(1))
+							a.bone("amount", 64, 14, capsule, raised)
+						})
+					}
+				})
+			})
+		}
 	})
 }
 

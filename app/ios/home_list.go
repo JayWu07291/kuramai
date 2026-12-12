@@ -339,7 +339,7 @@ func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Durati
 	})
 }
 
-func (a *app) homeSkeleton() {
+func loadingPulse() *ui.Animated {
 	pulse := ui.NewAnimated(float32(1), ui.Animation{Duration: motion("loading").duration, Ease: motion("loading").ease(), NonMotion: true})
 	ui.Watch(pulse.Settled, func(rest, _ bool) {
 		if !rest {
@@ -352,10 +352,17 @@ func (a *app) homeSkeleton() {
 		}
 	})
 	pulse.Set(0.45)
+	return pulse
+}
+
+func (a *app) bone(key string, w, h, radius float32, fill func(roles) s.Color, attrs ...s.Attr) {
+	a.roundedBox(ui.Row().Key(key).Style(append([]s.Attr{s.Width(w), s.Height(h), s.NoShrink(true)}, attrs...)...), fill, nil, radius)
+}
+
+func (a *app) homeSkeleton() {
+	pulse := loadingPulse()
 	c := ui.Current()
-	bone := func(key string, w, h, radius float32, fill func(roles) s.Color, attrs ...s.Attr) {
-		a.roundedBox(ui.Row().Key(key).Style(append([]s.Attr{s.Width(w), s.Height(h), s.NoShrink(true)}, attrs...)...), fill, nil, radius)
-	}
+	bone := a.bone
 	ui.Column().Key("skeleton").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, 0, 0), ui.LiveOpacity(pulse)).Role(ui.RoleProgress).Label("載入中").Children(func() {
 		ui.Box().Key("skeleton-summary").Style(s.Width(s.Fill), s.Height(summaryHeight), s.Position(s.Relative)).Children(func() {
 			ui.Column().Style(s.Position(s.Absolute), s.Left(pageX), s.Top(0), s.Gap(6)).Children(func() {

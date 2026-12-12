@@ -113,6 +113,11 @@ func stills() []still {
 		{"home-search", func(t *testing.T) *appTester { tt := screenHome(t); tap(t, tt, "搜尋"); return tt }},
 		{"stats", screenTab("統計")},
 		{"accounts", func(t *testing.T) *appTester { return screenAccounts(t) }},
+		{"accounts-loading", func(t *testing.T) *appTester {
+			a := offlineApp(t)
+			a.state.Open(screen.TabAccounts)
+			return tester(a)
+		}},
 		{"account-form", func(t *testing.T) *appTester { return screenAccounts(t, "新增付款帳戶") }},
 		{"accounts-archived", func(t *testing.T) *appTester { return screenAccounts(t, "已封存，1") }},
 		{"account-page", func(t *testing.T) *appTester { return screenAccounts(t, "現金，$-500") }},
