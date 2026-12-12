@@ -10,6 +10,8 @@ import (
 
 const defaultSearchLimit = 100
 
+const NoLimit = -1
+
 func (s *Store) CalendarMonth(ctx context.Context, month string) (view.CalendarMonthData, error) {
 	out := view.CalendarMonthData{Month: month, DayNet: map[string]int64{}}
 	err := s.reading(func(q querier) error {
@@ -42,7 +44,7 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]view.Tra
 	if query == "" {
 		return []view.TransactionView{}, nil
 	}
-	if limit <= 0 {
+	if limit == 0 {
 		limit = defaultSearchLimit
 	}
 	var out []view.TransactionView

@@ -61,7 +61,7 @@ type app struct {
 	itemText      *ui.Signal[string]
 
 	monthOpen      *ui.Signal[bool]
-	pickYear       *ui.Signal[string]
+	pickYear       *ui.Signal[int]
 	searchText     *ui.Signal[string]
 	askingTxDelete *ui.Signal[bool]
 	deletingTx     string
@@ -93,7 +93,7 @@ func (a *app) initSignals() {
 	a.dateOpen = ui.NewSignal(false)
 	a.dateMonth = ui.NewSignal("")
 	a.monthOpen = ui.NewSignal(false)
-	a.pickYear = ui.NewSignal("")
+	a.pickYear = ui.NewSignal(0)
 	a.searchText = ui.NewSignal(a.state.SearchQuery)
 	a.askingTxDelete = ui.NewSignal(false)
 	item := ""

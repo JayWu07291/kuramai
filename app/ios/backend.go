@@ -180,7 +180,7 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 	r.streak, errs[7] = b.store.Streak(ctx, f.today)
 	r.budget, errs[8] = b.store.BudgetStatus(ctx, f.month, f.today)
 	if f.query != "" {
-		r.found, errs[9] = b.store.Search(ctx, f.query, 0)
+		r.found, errs[9] = b.store.Search(ctx, f.query, ledger.NoLimit)
 	}
 	r.paired = b.paired()
 	r.err = errors.Join(errs[:]...)

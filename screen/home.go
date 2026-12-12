@@ -28,6 +28,7 @@ type HomeRow struct {
 	Icon          string
 	Swatch        int
 	Transfer      bool
+	Recurring     bool
 	Amount        Money
 	HomeNote      string
 }
@@ -101,7 +102,7 @@ func namesOf(s rules.Settings) names {
 }
 
 func rowsOf(t rules.TransactionRow, n names) ([]HomeRow, error) {
-	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item}
+	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item, Recurring: t.RecurringID != nil}
 	if t.MerchantID != nil && n.merchants[*t.MerchantID] != "" {
 		row.Title = n.merchants[*t.MerchantID] + "・" + t.Item
 	}

@@ -21,6 +21,7 @@ const (
 	monthCell      = 44
 	calendarRow    = 56
 	calendarDot    = 32
+	singleRow      = 52
 )
 
 func (a *app) homeView() {
@@ -123,7 +124,7 @@ func (a *app) homeBar(scrollY func() float32) {
 	}
 	compact := func() bool {
 		a.rev.Get()
-		return scrollY() > compactAfter && a.state.Home.Ready && !a.state.CalendarOpen
+		return scrollY() > compactAfter && a.state.Home.Ready
 	}
 	ui.Box().Key("home-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
 		ui.Row().Key("bar-material").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
@@ -194,7 +195,7 @@ func (a *app) streakChip(material func() float32) {
 func (a *app) monthTitle(compact func() bool) {
 	ui.Column().Key("month-title").Style(s.Height(48), s.Padding(0, 8), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Pressed(s.Opacity(0.6))).
 		Role(ui.RoleButton).Label(func() string { return screen.MonthLabel(a.month()) + "，選擇月份" }).Focusable().OnClick(func() {
-		a.pickYear.Set(a.state.Month[:4])
+		a.pickYear.Set(yearOf(a.state.Month))
 		a.monthOpen.Update(func(open bool) bool { return !open })
 	}).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
@@ -227,10 +228,10 @@ func (a *app) monthPicker() {
 			s.Enter(s.Opacity(0), s.Y(-24), s.Scale(0.96)), s.Exit(s.Opacity(0), s.Y(-24), s.Scale(0.96))).Role(ui.RoleDialog).Label("選擇月份")
 		a.smoothFill(panel, raised, 0, 0, dialogRadius, dialogRadius).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
-				a.bareIcon("前一年", previousIcon, 20, nil, func() { a.pickYear.Set(shiftYear(a.pickYear.Peek(), -1)) }).Style(s.Margin(0, 0, 0, -12))
-				ui.Text(func() string { return a.pickYear.Get() + " 年" }).Style(s.FontSize(17), s.FontWeight(s.Semibold))
-				a.bareIcon("後一年", nextIcon, 20, nil, func() { a.pickYear.Set(shiftYear(a.pickYear.Peek(), 1)) }).
-					Disabled(func() bool { return a.pickYear.Get() >= a.state.ThisMonth()[:4] })
+				a.bareIcon("前一年", previousIcon, 20, nil, func() { a.pickYear.Update(func(y int) int { return y - 1 }) }).Style(s.Margin(0, 0, 0, -12))
+				ui.Textf("%d 年", a.pickYear).Style(s.FontSize(17), s.FontWeight(s.Semibold))
+				a.bareIcon("後一年", nextIcon, 20, nil, func() { a.pickYear.Update(func(y int) int { return y + 1 }) }).
+					Disabled(func() bool { return a.pickYear.Get() >= yearOf(a.state.ThisMonth()) })
 				ui.Spacer()
 				a.chip("this-month", "本月", func() bool { return false }, false, func() { a.pickMonth(a.state.ThisMonth()) })
 			})
@@ -239,19 +240,16 @@ func (a *app) monthPicker() {
 	})
 }
 
-func shiftYear(year string, delta int) string {
-	y, err := strconv.Atoi(year)
-	if err != nil {
-		return year
-	}
-	return strconv.Itoa(y + delta)
+func yearOf(month string) int {
+	y, _ := strconv.Atoi(month[:4])
+	return y
 }
 
 func (a *app) monthCells(c *ui.Context) {
 	cellWidth := func() float32 { return (c.Size().Get().Width - 2*pageX - 3*8) / 4 }
 	picked := func() int {
 		m := a.month()
-		if m[:4] != a.pickYear.Get() {
+		if yearOf(m) != a.pickYear.Get() {
 			return -1
 		}
 		n, _ := strconv.Atoi(m[5:])
@@ -271,7 +269,7 @@ func (a *app) monthCells(c *ui.Context) {
 			ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Opacity: true})), accent, nil, capsule)
 		for i := range 12 {
 			on := func() bool { return picked() == i }
-			month := func() string { return fmt.Sprintf("%s-%02d", a.pickYear.Get(), i+1) }
+			month := func() string { return fmt.Sprintf("%04d-%02d", a.pickYear.Get(), i+1) }
 			off := func() bool { return !a.state.CanShowMonth(month()) }
 			ui.Row().Key(fmt.Sprint("month-", i+1)).Style(s.Height(monthCell), s.Justify(s.Center), s.Align(s.Center), s.Disabled(s.Opacity(0.4))).
 				Role(ui.RoleButton).Label(fmt.Sprintf("%d 月", i+1)).Checked(on).Disabled(off).Focusable().OnClick(func() {
@@ -437,26 +435,36 @@ func (a *app) paintRing(p *ui.Painter, box ui.Rect, r screen.Ring) {
 
 func (a *app) dayCard(d screen.HomeDay, none string) {
 	a.card("day-"+d.Date, func() {
-		ui.Row().Key("head").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Text(d.Label).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+		a.cardHead(d.Label, func() {
 			if d.Total != nil {
 				a.money(*d.Total, 17)
 			}
 		})
 		if len(d.Rows) == 0 && none != "" {
 			ui.Row().Key("none").Style(s.Width(s.Fill), s.Height(listRow), s.Justify(s.Center), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
-				ui.Row().Style(s.Position(s.Absolute), s.Left(16), s.Right(16), s.Top(0), s.Height(1), s.Background(s.Palette.Border))
 				ui.Text(none).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
 			})
 		}
-		for i, r := range d.Rows {
-			line := float32(0)
-			if i < len(d.Rows)-1 {
-				line = iconLine
-			}
-			a.txRow(r, line)
-		}
+		a.txRows(d.Rows)
 	})
+}
+
+func (a *app) cardHead(title string, total func()) {
+	ui.Row().Key("head").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)).Children(func() {
+		ui.Text(title).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+		total()
+		hairline(16)
+	})
+}
+
+func (a *app) txRows(rows []screen.HomeRow) {
+	for i, r := range rows {
+		line := float32(0)
+		if i < len(rows)-1 {
+			line = iconLine
+		}
+		a.txRow(r, line)
+	}
 }
 
 func (a *app) money(m screen.Money, size float32) {
@@ -474,12 +482,16 @@ func (a *app) money(m screen.Money, size float32) {
 
 func (a *app) txRow(r screen.HomeRow, line float32) {
 	var row ui.Element
+	height := float32(listRow)
+	if r.Detail == "" && r.HomeNote == "" {
+		height = singleRow
+	}
 	if r.TxID != "" && r.Key == r.TxID {
-		row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, text: "刪除", icon: deleteIcon, danger: true, line: line, act: func() {
+		row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, text: "刪除", icon: deleteIcon, danger: true, line: line, height: height, act: func() {
 			a.askDelete(r.TxID)
 		}})
 	} else {
-		ui.Box().Key(r.Key).Style(s.Width(s.Fill), s.Height(listRow), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
+		ui.Box().Key(r.Key).Style(s.Width(s.Fill), s.Height(height), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
 			row = ui.Row().Key("row")
 			if line > 0 {
 				hairline(line)
@@ -508,7 +520,12 @@ func (a *app) txRowContent(r screen.HomeRow) {
 	}
 	ui.Icon(icon).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-		ui.Text(r.Title).Style(s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Text(r.Title).Style(s.Shrink(1), s.MinWidth(0), s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
+			if r.Recurring {
+				ui.Icon(repeatIcon).Label("定期交易").Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			}
+		})
 		note(r.Detail)
 	})
 	ui.Column().Style(s.Align(s.End), s.NoShrink(true)).Children(func() {
@@ -605,13 +622,19 @@ func (a *app) transactionSearch() {
 }
 
 func (a *app) searchBox() {
-	box := ui.Row().Key("search-field").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center))
-	a.smoothBox(box, surface, nil, inputRadius).Children(func() {
+	focused := ui.NewSignal(false)
+	box := ui.Row().Key("search-field").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Padding(0, 0, 0, 12), s.Gap(8), s.Align(s.Center))
+	a.smoothBox(box, surface, func() ringKind {
+		if focused.Get() {
+			return ringAccent
+		}
+		return ringNone
+	}, inputRadius).Children(func() {
 		ui.Icon(searchIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		ui.TextInputBase(a.searchText).Placeholder("品項、店家、備註、標籤").ReturnKey(ui.ReturnSearch).AutoFocus().Label("搜尋交易").
+		ui.TextInputBase(a.searchText).Placeholder("品項、店家、備註、標籤").ReturnKey(ui.ReturnSearch).AutoFocus().OnFocus(func(on bool) { focused.Set(on) }).Label("搜尋交易").
 			Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.FontSize(17), s.Background(s.Transparent))
 		ui.Show(func() bool { return a.searchText.Get() != "" }, func() {
-			a.bareIcon("清除", closeIcon, 18, a.color(func(r roles) s.Color { return r.TextMuted }), func() { a.searchText.Set("") }).Style(s.Width(36))
+			a.bareIcon("清除", closeIcon, 18, a.color(func(r roles) s.Color { return r.TextMuted }), func() { a.searchText.Set("") })
 		})
 	})
 }
@@ -628,7 +651,7 @@ func (a *app) searchResults() {
 		}})
 	case r.Ready && len(r.Groups) == 0:
 		a.emptyState(emptyPage, searchIcon, "沒有符合「"+a.state.SearchQuery+"」的交易", "試試店家、標籤或備註裡的字。", &emptyAction{label: "清除搜尋", do: func() { a.searchText.Set("") }})
-	case len(r.Groups) > 0:
+	case r.Ready && len(r.Groups) > 0:
 		ui.Row().Key("found").Style(s.Width(s.Fill), s.Padding(8, pageX, 16)).Children(func() {
 			ui.Text(r.Count).Style(s.Grow(1), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			ui.Text(r.Total).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
@@ -636,19 +659,15 @@ func (a *app) searchResults() {
 		ui.Column().Key("groups").Style(s.Width(s.Fill), s.Gap(16), s.Padding(0, pageX)).Children(func() {
 			for _, g := range r.Groups {
 				a.card("found-"+g.Key, func() {
-					ui.Row().Key("head").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
-						ui.Text(g.Head).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+					a.cardHead(g.Head, func() {
 						ui.Text(g.Total).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 					})
-					for i, row := range g.Rows {
-						line := float32(0)
-						if i < len(g.Rows)-1 {
-							line = iconLine
-						}
-						a.txRow(row, line)
-					}
+					a.txRows(g.Rows)
 				})
 			}
 		})
+		if r.More != "" {
+			ui.Text(r.More).Key("more").Style(s.Width(s.Fill), s.Padding(16, pageX), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		}
 	}
 }

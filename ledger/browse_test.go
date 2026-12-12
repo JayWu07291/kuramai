@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -140,5 +141,21 @@ func TestRecentTransactionsListsNewestFirstWithOptionalMonthAndLimit(t *testing.
 	}
 	if !equalStrings(gotNov, []string{"nov2", "nov1"}) {
 		t.Errorf("2026-11 得到 %v，要 [nov2 nov1]", gotNov)
+	}
+}
+
+func TestSearchWithNoLimitReturnsEveryMatch(t *testing.T) {
+	s, _ := newStore(t)
+	var changes []rules.Change
+	for i := range defaultSearchLimit + 5 {
+		changes = append(changes, spend(fmt.Sprint("lunch-", i), "2026-11-02", "cash", 1*k, at(i+1)))
+	}
+	mustCommit(t, s, at(1), rules.Rates{}, changes...)
+	got, err := s.Search(bg, "午餐", NoLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != defaultSearchLimit+5 {
+		t.Errorf("不限筆數的搜尋有 %d 筆，要 %d 筆", len(got), defaultSearchLimit+5)
 	}
 }

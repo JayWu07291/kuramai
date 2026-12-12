@@ -2,6 +2,7 @@ package screen_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -238,6 +239,41 @@ func TestResultsOfAnOlderQueryAreDropped(t *testing.T) {
 	a.SetSearchResults("小", []view.TransactionView{{Row: lunchTx}, {Row: refundTx}})
 	if a.Search.Ready {
 		t.Errorf("「小」的結果顯示在「小籠包」底下：%+v", a.Search)
+	}
+}
+
+func TestANewQueryHidesTheResultsOfTheLastOne(t *testing.T) {
+	a := searching(t, "小籠包", lunchTx)
+	a.SearchFor("拉麵")
+	if a.Search.Ready || len(a.Search.Groups) != 0 {
+		t.Errorf("換成「拉麵」後還留著「小籠包」的結果：%+v", a.Search)
+	}
+}
+
+func TestALongSearchListsTheNewestRowsButCountsEveryMatch(t *testing.T) {
+	var rows []rules.TransactionRow
+	for i := range screen.SearchShown + 3 {
+		r := lunchTx
+		r.ID = fmt.Sprint("lunch-", i)
+		rows = append(rows, r)
+	}
+	a := searching(t, "小籠包", rows...)
+	r := a.Search
+	shown := 0
+	for _, g := range r.Groups {
+		shown += len(g.Rows)
+	}
+	if shown != screen.SearchShown || r.Count != fmt.Sprintf("%d 筆", screen.SearchShown+3) || r.More != fmt.Sprintf("只列出最新的 %d 筆", screen.SearchShown) {
+		t.Errorf("列出 %d 筆、%q、%q", shown, r.Count, r.More)
+	}
+}
+
+func TestARecurringTransactionRowIsMarked(t *testing.T) {
+	tx := lunchTx
+	tx.RecurringID = ptr("rent")
+	a := homeApp(t, monthOf(tx))
+	if !row(t, a, "鼎泰豐・小籠包").Recurring {
+		t.Error("定期交易的列沒有標記")
 	}
 }
 

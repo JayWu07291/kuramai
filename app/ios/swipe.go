@@ -11,7 +11,7 @@ type swipe struct {
 	key, label, text string
 	icon             *ui.SVG
 	muted, danger    bool
-	line             float32
+	line, height     float32
 	act              func()
 }
 
@@ -25,7 +25,11 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 	shown := ui.NewSignal(at)
 	moved := func() bool { return shown.Get().X < 0 }
 	var row ui.Element
-	ui.Box().Key(sw.key).Style(s.Width(s.Fill), s.Height(listRow), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
+	height := sw.height
+	if height == 0 {
+		height = listRow
+	}
+	ui.Box().Key(sw.key).Style(s.Width(s.Fill), s.Height(height), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
 		color := a.color(func(r roles) s.Color {
 			switch {
 			case sw.danger:

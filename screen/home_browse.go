@@ -161,6 +161,8 @@ func shortNet(amount int64) Money {
 	return withTone(Money{Text: text}, amount)
 }
 
+const SearchShown = 200
+
 type SearchGroup struct {
 	Key, Head, Total string
 	Rows             []HomeRow
@@ -182,7 +184,7 @@ func (a *App) SearchFor(query string) (string, bool) {
 		a.Search = SearchResults{}
 		return "", false
 	}
-	a.Search.Ready = false
+	a.Search = SearchResults{}
 	return q, true
 }
 
@@ -211,21 +213,23 @@ func (a *App) buildSearch() {
 	var sum int64
 	counts := map[string]int{}
 	sums := map[string]int64{}
-	for _, tv := range r.Rows {
+	for i, tv := range r.Rows {
 		t := tv.Row
-		rows, err := rowsOf(t, n)
-		if err != nil {
-			r.Error = errorText(err)
-			continue
-		}
-		row := rows[0]
-		row.Detail = shortDate(t.Date)
 		month := MonthOf(t.Date)
-		if g := len(r.Groups); g == 0 || r.Groups[g-1].Key != month {
-			r.Groups = append(r.Groups, SearchGroup{Key: month, Head: MonthLabel(month)})
+		if i < SearchShown {
+			rows, err := rowsOf(t, n)
+			if err != nil {
+				r.Error = errorText(err)
+				continue
+			}
+			row := rows[0]
+			row.Detail = dayLabel(t.Date)
+			if g := len(r.Groups); g == 0 || r.Groups[g-1].Key != month {
+				r.Groups = append(r.Groups, SearchGroup{Key: month, Head: MonthLabel(month)})
+			}
+			g := &r.Groups[len(r.Groups)-1]
+			g.Rows = append(g.Rows, row)
 		}
-		g := &r.Groups[len(r.Groups)-1]
-		g.Rows = append(g.Rows, row)
 		var c int64
 		if t.SubcategoryID != nil && !t.PendingFill {
 			c = contribution(t)
@@ -239,10 +243,11 @@ func (a *App) buildSearch() {
 		g.Total = fmt.Sprintf("%d 筆・%s", counts[g.Key], FormatAmount(sums[g.Key], rules.HomeCurrency))
 	}
 	r.Count = fmt.Sprintf("%d 筆", len(r.Rows))
+	if len(r.Rows) > SearchShown {
+		r.More = fmt.Sprintf("只列出最新的 %d 筆", SearchShown)
+	}
 	r.Total = "合計 " + FormatAmount(sum, rules.HomeCurrency)
 }
-
-func shortDate(date string) string { return dayLabel(date) }
 
 var errNotShown = errors.New("這筆交易不在畫面上，請重新讀取")
 
