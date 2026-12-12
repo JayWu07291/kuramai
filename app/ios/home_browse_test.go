@@ -1,6 +1,8 @@
 package main
 
 import (
+	"image"
+	"image/color"
 	"slices"
 	"testing"
 	"time"
@@ -316,5 +318,32 @@ func TestTheTopBarSummaryIsOneLineTall(t *testing.T) {
 	}
 	if box.H > 20 || box.Y+box.H > topBarHeight {
 		t.Errorf("頂欄摘要在 %+v，要是 1 行、在頂欄裡", box)
+	}
+}
+
+func TestTheCalendarShowsOnlyTheWeeksOfItsMonth(t *testing.T) {
+	if got := calendarHeight("2026-11"); got != 18+4+5*calendarRow+16 {
+		t.Errorf("2026 年 11 月的月曆高 %g，要 5 週", got)
+	}
+	if got := calendarHeight("2026-08"); got != 18+4+6*calendarRow+16 {
+		t.Errorf("2026 年 8 月的月曆高 %g，要 6 週", got)
+	}
+}
+
+func TestTheMonthPanelShrinksBackIntoTheTitle(t *testing.T) {
+	_, tt := homeShows(t, totals())
+	openMonths(t, tt)
+	tt.Advance(settleTime)
+	open := tt.Image()
+	if err := tt.Click("2026 年 11 月，選擇月份"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(48 * time.Millisecond)
+	closing := tt.Image()
+	tt.Advance(settleTime)
+	closed := tt.Image()
+	at := func(img image.Image) color.RGBA { return color.RGBAModel.Convert(img.At(10, 600)).(color.RGBA) }
+	if at(closing) == at(open) || at(closing) == at(closed) {
+		t.Errorf("關月份格的途中遮罩是 %v，要介於打開 %v 和關上 %v 之間", at(closing), at(open), at(closed))
 	}
 }

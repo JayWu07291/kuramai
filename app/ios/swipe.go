@@ -66,7 +66,9 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 			sw.act()
 		}).Children(func() {
 			ui.Icon(sw.icon).Style(s.FontSize(20), s.TextColor(color))
-			ui.Text(sw.text).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(color))
+			if sw.text != "" {
+				ui.Text(sw.text).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(color))
+			}
 		})
 		row = ui.Row().Key("row").Style(s.Background(a.color(func(r roles) s.Color {
 			if moved() {

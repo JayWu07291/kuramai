@@ -9,7 +9,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const calendarHeight = 18 + 4 + 6*calendarRow + 16
+func calendarHeight(month string) float32 {
+	rows := 0
+	for _, week := range screen.MonthWeeks(month) {
+		if week != [7]string{} {
+			rows++
+		}
+	}
+	return float32(18 + 4 + rows*calendarRow + 16)
+}
 
 type cardPart int
 
@@ -202,7 +210,7 @@ func (a *app) txRow(it cardItem) {
 		a.rounded(box, surface, radii...).Children(func() {
 			var row ui.Element
 			if r.DeleteID != "" {
-				row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, text: "刪除", icon: deleteIcon, danger: true, held: true, line: it.Line, height: height, act: func() {
+				row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, icon: deleteIcon, danger: true, held: true, line: it.Line, height: height, act: func() {
 					a.askDelete(r.DeleteID)
 				}})
 			} else {

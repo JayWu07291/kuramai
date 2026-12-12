@@ -44,8 +44,26 @@ func (a *app) homeView(inset func() float32) {
 	barBottom := func() float32 { return inset() + topBarHeight }
 	ui.Box().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
 		a.monthPages(pg, scrolls, barBottom)
-		ui.Box().Key("month-layer").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(0),
-			s.Top(func() s.Length { return s.Px(barBottom()) })).Children(a.monthPicker)
+		layer := ui.NewSignal(false)
+		ui.Watch(a.monthOpen.Get, func(open, _ bool) {
+			if open {
+				layer.Set(true)
+				return
+			}
+			ui.Current().After(motion("dialog-into-control").duration, func() {
+				if !a.monthOpen.Peek() {
+					layer.Set(false)
+				}
+			})
+		})
+		ui.Box().Key("month-layer").Style(s.Position(s.Absolute), s.Left(0), s.Right(0),
+			s.Top(func() s.Length { return s.Px(barBottom()) }),
+			s.Height(func() s.Length {
+				if layer.Get() {
+					return s.Px(ui.Current().Size().Get().Height)
+				}
+				return s.Px(0)
+			})).Children(a.monthPicker)
 		a.homeBar(scrollY, inset)
 	})
 	a.transactionSearch()
@@ -186,7 +204,7 @@ func (a *app) homeList(home func() screen.Home) {
 		fade := []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
 		first, rest = fade, fade
 		if h := ui.Untrack(home); len(h.Days) > 0 && h.Days[0].Date == a.state.MonthCalendar().Picked {
-			first = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), Pose: true}), s.Enter(s.Y(calendarHeight))}
+			first = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), Pose: true}), s.Enter(s.Y(calendarHeight(a.state.Month)))}
 			rest = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-rest-in").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
 		}
 	}
@@ -709,7 +727,7 @@ func (a *app) homeCalendar(pg *pager, slot string, home func() screen.Home) {
 			attrs = append(attrs, s.Enter(s.X(32*a.dayDir), s.Opacity(0)))
 		case toCalendar && shares(date):
 			leave.Animation = unroll.animation()
-			attrs = append(attrs, s.Enter(s.Y(-calendarHeight)))
+			attrs = append(attrs, s.Enter(s.Y(-calendarHeight(ui.Untrack(a.month)))))
 		case toCalendar:
 			leave.Animation = motion("view-fade").animation()
 			attrs = append(attrs, s.Enter(s.Opacity(0)))

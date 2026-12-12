@@ -356,6 +356,9 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 				a.dayIndicator(weeks, cell, picked)
 			}
 			for w, week := range weeks {
+				if cell.note != nil && week == [7]string{} {
+					continue
+				}
 				for i, date := range week {
 					if date == "" {
 						ui.Row().Key(fmt.Sprint("blank-", w, "-", i))
