@@ -122,7 +122,7 @@ func (a *app) mainView() {
 			}
 		})
 		ui.Overlay(func() {
-			a.bottomFade(safe)
+			a.bottomFade()
 			a.tabCapsule()
 		})
 	})
@@ -134,10 +134,10 @@ const (
 	bottomFadeBlur   = 6
 )
 
-func (a *app) bottomFade(safe ui.Reader[ui.Insets]) {
+func (a *app) bottomFade() {
 	fade := &ui.LinearGradient{From: s.Transparent, To: s.RGB(0, 0, 0), Angle: 180}
 	ui.Box().Key("bottom-fade").PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0),
-		s.Bottom(0), s.Height(func() s.Length { return s.Px(bottomFadeHeight + safe.Get().Bottom) })).
+		s.Bottom(0), s.Height(bottomFadeHeight)).
 		Material(glass.Blur{Radius: bottomFadeBlur, Mask: fade}).Children(func() {
 		ui.Row().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 			s.Background(a.color(func(r roles) s.Color { return r.Background.Alpha(0.4) }))).
@@ -148,9 +148,7 @@ func (a *app) bottomFade(safe ui.Reader[ui.Insets]) {
 func tabKey(t screen.Tab) string { return fmt.Sprint("tab-", int(t)) }
 
 func floatClearanceSpace() {
-	safe := ui.Current().SafeArea()
-	ui.Column().Key("float-clearance").Style(s.Width(s.Fill), s.NoShrink(true),
-		s.Height(func() s.Length { return s.Px(floatClearance + safe.Get().Bottom) }))
+	ui.Column().Key("float-clearance").Style(s.Width(s.Fill), s.Height(floatClearance), s.NoShrink(true))
 }
 
 func (a *app) statsView() {
