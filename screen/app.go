@@ -164,7 +164,9 @@ func (a *App) AccountsFailed(err error) {
 
 func (a *App) buildAccounts() {
 	if a.accountsRead {
+		failed := a.Accounts.Error
 		a.Accounts = BuildAccounts(a.accountsData, a.rates.known)
+		a.Accounts.Error = failed
 	}
 	if a.accountPageID != "" {
 		a.buildAccountPage()

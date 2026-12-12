@@ -80,3 +80,25 @@ func TestAFailedReadShowsTheAccountsError(t *testing.T) {
 		t.Errorf("重讀成功後還有錯誤 %q", a.Accounts.Error)
 	}
 }
+
+func TestSavingAfterAFailedSaleCostReadReadsItAgain(t *testing.T) {
+	a := sellOpened(t)
+	trial, _ := a.SellCostWanted()
+	a.SellCostRead(trial, 0, errors.New("disk I/O error"))
+	typeSale(a, "32000", "30000")
+	if _, ok := a.SellSave(noon()); ok {
+		t.Fatal("沒讀到賣出日的成本也送出")
+	}
+	if _, again := a.SellCostWanted(); !again {
+		t.Error("讀取失敗後再按賣出，沒有重讀賣出日的成本")
+	}
+}
+
+func TestATodayRateKeepsTheAccountsError(t *testing.T) {
+	a := accountsApp(t)
+	a.AccountsFailed(errors.New("disk I/O error"))
+	a.SetTodayRate("JPY", 0.2)
+	if a.Accounts.Error == "" {
+		t.Error("匯率回來後，讀不到帳戶的錯誤不見了")
+	}
+}

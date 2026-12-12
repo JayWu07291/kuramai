@@ -24,6 +24,8 @@ func (l *lookups[K, V]) got(k K, v V) {
 	l.done[k] = v
 }
 
+func (l *lookups[K, V]) forget(k K) { delete(l.done, k) }
+
 func (l *lookups[K, V]) get(k K) (V, bool) {
 	v, ok := l.done[k]
 	return v, ok

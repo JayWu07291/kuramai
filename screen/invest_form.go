@@ -186,6 +186,7 @@ func (a *App) SellSave(now time.Time) (Submission, bool) {
 		return Submission{}, false
 	}
 	if c, ok := f.available(); !ok || c.err != "" {
+		f.costs.forget(f.trial())
 		return a.changeFailed(&f.Change, "還沒讀到賣出日的成本，請稍後再試")
 	}
 	proceeds, _ := settledAmount(f.Proceeds)
