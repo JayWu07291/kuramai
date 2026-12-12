@@ -239,22 +239,9 @@ func dayName(date string) string {
 
 var weekdayNames = [7]string{"日", "一", "二", "三", "四", "五", "六"}
 
-func monthWeeks(month string) [6][7]string {
-	var out [6][7]string
-	first, err := time.Parse("2006-01", month)
-	if err != nil {
-		return out
-	}
-	start := int(first.Weekday())
-	for d := first; d.Month() == first.Month(); d = d.AddDate(0, 0, 1) {
-		i := start + d.Day() - 1
-		out[i/7][i%7] = d.Format(time.DateOnly)
-	}
-	return out
-}
-
 type dayCell struct {
 	row, size float32
+	width     func() float32
 	note      func(date string) screen.Money
 	off       func(date string) bool
 }
@@ -264,7 +251,7 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 	if len(cells) > 0 {
 		cell = cells[0]
 	}
-	weeks := monthWeeks(month)
+	weeks := screen.MonthWeeks(month)
 	days := s.Columns(s.Repeat(7, s.Fr(1)))
 	ui.Column().Key("month-"+month).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), days).Children(func() {
@@ -276,7 +263,10 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 		if cell.note != nil {
 			align = s.Align(s.Start)
 		}
-		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(cell.row))), s.JustifyItems(s.Center), align).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(cell.row))), s.JustifyItems(s.Center), align, s.Position(s.Relative)).Children(func() {
+			if cell.width != nil {
+				a.dayIndicator(weeks, cell, picked)
+			}
 			for w, week := range weeks {
 				for i, date := range week {
 					if date == "" {
@@ -309,10 +299,41 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 	})
 }
 
+func (a *app) dayIndicator(weeks [6][7]string, cell dayCell, picked func() string) {
+	at := func() (int, int, bool) {
+		p := picked()
+		for w, week := range weeks {
+			for i, date := range week {
+				if date != "" && date == p {
+					return w, i, true
+				}
+			}
+		}
+		return 0, 0, false
+	}
+	a.smoothBox(ui.Row().Key("day-indicator").Style(s.Position(s.Absolute), s.Width(cell.size), s.Height(cell.size),
+		s.Left(func() s.Length {
+			_, col, _ := at()
+			w := cell.width() / 7
+			return s.Px(float32(col)*w + (w-cell.size)/2)
+		}),
+		s.Top(func() s.Length {
+			row, _, _ := at()
+			return s.Px(float32(row)*cell.row + 4)
+		}),
+		s.Opacity(func() float32 {
+			if _, _, ok := at(); ok {
+				return 1
+			}
+			return 0
+		}),
+		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Opacity: true})), accent, nil, circle)
+}
+
 func (a *app) dayDot(cell dayCell, date string, on func() bool, today func() string) ui.Element {
 	dot := ui.Row().Key(date).Style(s.Width(cell.size), s.Height(cell.size), s.Justify(s.Center), s.Align(s.Center))
 	return a.smoothBox(dot, func(r roles) s.Color {
-		if on() {
+		if on() && cell.width == nil {
 			return r.Accent
 		}
 		return s.Transparent
@@ -342,8 +363,9 @@ const (
 )
 
 type emptyAction struct {
-	label string
-	do    func()
+	label     string
+	secondary bool
+	do        func()
 }
 
 func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string, action *emptyAction) {
@@ -363,7 +385,11 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 		}
 		if action != nil {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-				a.pillOf(action.label, pillPrimary, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto))
+				kind := pillPrimary
+				if action.secondary {
+					kind = pillPage
+				}
+				a.pillOf(action.label, kind, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto))
 			})
 		}
 	})

@@ -13,14 +13,15 @@ import (
 
 type StreakChip struct {
 	Count, Label string
-	Today        bool
+	Days         int
+	Known, Today bool
 }
 
 func (a *App) StreakChip() StreakChip {
 	if !a.streakReceived {
 		return StreakChip{Count: "–", Label: "連續記帳天數還沒讀到"}
 	}
-	c := StreakChip{Count: strconv.Itoa(a.Streak.Days), Today: a.Streak.RecordedToday}
+	c := StreakChip{Count: strconv.Itoa(a.Streak.Days), Days: a.Streak.Days, Known: true, Today: a.Streak.RecordedToday}
 	c.Label = "連續記帳 " + c.Count + " 天，今天還沒記帳"
 	if c.Today {
 		c.Label = "連續記帳 " + c.Count + " 天，今天已記帳"
@@ -63,8 +64,9 @@ func (a *App) Ring() Ring {
 			return r
 		}
 		r.Big = a.Home.Balance.Text
-		if both := a.homeData.Expense + a.homeData.Income; both > 0 {
-			r.ExpenseShare = float32(a.homeData.Expense) / float32(both)
+		expense, income := max(0, a.homeData.Expense), max(0, a.homeData.Income)
+		if both := expense + income; both > 0 {
+			r.ExpenseShare = float32(expense) / float32(both)
 			r.IncomeShare = 1 - r.ExpenseShare
 		}
 		return r
@@ -137,17 +139,43 @@ func (a *App) MonthCalendar() Calendar {
 	if c.Day.Date == "" {
 		c.Day = HomeDay{Date: c.Picked, Label: dayLabel(c.Picked)}
 	}
-	first, err := time.Parse(monthLayout, a.Month)
+	for w, week := range MonthWeeks(a.Month) {
+		for i, date := range week {
+			if date == "" {
+				continue
+			}
+			day, _ := strconv.Atoi(date[8:])
+			c.Weeks[w][i] = CalendarDay{Date: date, Day: strconv.Itoa(day), Net: nets[date], Today: date == a.today, Future: date > a.today}
+		}
+	}
+	return c
+}
+
+func MonthWeeks(month string) [6][7]string {
+	var out [6][7]string
+	first, err := time.Parse(monthLayout, month)
 	if err != nil {
-		return c
+		return out
 	}
 	start := int(first.Weekday())
 	for d := first; d.Month() == first.Month(); d = d.AddDate(0, 0, 1) {
 		i := start + d.Day() - 1
-		date := d.Format(time.DateOnly)
-		c.Weeks[i/7][i%7] = CalendarDay{Date: date, Day: strconv.Itoa(d.Day()), Net: nets[date], Today: date == a.today, Future: date > a.today}
+		out[i/7][i%7] = d.Format(time.DateOnly)
 	}
-	return c
+	return out
+}
+
+func (n names) net(t rules.TransactionRow) int64 {
+	if t.SubcategoryID == nil {
+		return 0
+	}
+	switch n.subcategories[*t.SubcategoryID].Kind {
+	case rules.KindIncome:
+		return t.SubcatAmount
+	case rules.KindExpense:
+		return -t.SubcatAmount
+	}
+	return 0
 }
 
 func shortNet(amount int64) Money {
@@ -160,8 +188,6 @@ func shortNet(amount int64) Money {
 	}
 	return withTone(Money{Text: text}, amount)
 }
-
-const SearchShown = 200
 
 type SearchGroup struct {
 	Key, Head, Total string
@@ -213,27 +239,22 @@ func (a *App) buildSearch() {
 	var sum int64
 	counts := map[string]int{}
 	sums := map[string]int64{}
-	for i, tv := range r.Rows {
+	for _, tv := range r.Rows {
 		t := tv.Row
 		month := MonthOf(t.Date)
-		if i < SearchShown {
-			rows, err := rowsOf(t, n)
-			if err != nil {
-				r.Error = errorText(err)
-				continue
-			}
-			row := rows[0]
-			row.Detail = dayLabel(t.Date)
-			if g := len(r.Groups); g == 0 || r.Groups[g-1].Key != month {
-				r.Groups = append(r.Groups, SearchGroup{Key: month, Head: MonthLabel(month)})
-			}
-			g := &r.Groups[len(r.Groups)-1]
-			g.Rows = append(g.Rows, row)
+		rows, err := rowsOf(t, n)
+		if err != nil {
+			r.Error = errorText(err)
+			continue
 		}
-		var c int64
-		if t.SubcategoryID != nil && !t.PendingFill {
-			c = contribution(t)
+		row := rows[0]
+		row.Detail = dayLabel(t.Date)
+		if g := len(r.Groups); g == 0 || r.Groups[g-1].Key != month {
+			r.Groups = append(r.Groups, SearchGroup{Key: month, Head: MonthLabel(month)})
 		}
+		g := &r.Groups[len(r.Groups)-1]
+		g.Rows = append(g.Rows, row)
+		c := n.net(t)
 		counts[month]++
 		sums[month] += c
 		sum += c
@@ -243,9 +264,6 @@ func (a *App) buildSearch() {
 		g.Total = fmt.Sprintf("%d 筆・%s", counts[g.Key], FormatAmount(sums[g.Key], rules.HomeCurrency))
 	}
 	r.Count = fmt.Sprintf("%d 筆", len(r.Rows))
-	if len(r.Rows) > SearchShown {
-		r.More = fmt.Sprintf("只列出最新的 %d 筆", SearchShown)
-	}
 	r.Total = "合計 " + FormatAmount(sum, rules.HomeCurrency)
 }
 

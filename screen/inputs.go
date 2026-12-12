@@ -11,7 +11,6 @@ type SearchResults struct {
 	Rows         []view.TransactionView
 	Ready        bool
 	Count, Total string
-	More         string
 	Groups       []SearchGroup
 	Error        string
 }

@@ -180,11 +180,11 @@ func TestTheTabCapsuleIsDrawnAsACapsuleOnTheBackground(t *testing.T) {
 }
 
 func TestMonthGridLaysAMonthInSixWeeksFromSunday(t *testing.T) {
-	nov := monthWeeks("2026-11")
+	nov := screen.MonthWeeks("2026-11")
 	if nov[0][0] != "2026-11-01" || nov[4][1] != "2026-11-30" || nov[4][2] != "" || nov[5] != [7]string{} {
 		t.Errorf("2026 年 11 月排成 %v", nov)
 	}
-	aug := monthWeeks("2026-08")
+	aug := screen.MonthWeeks("2026-08")
 	if aug[0][5] != "" || aug[0][6] != "2026-08-01" || aug[5][1] != "2026-08-31" {
 		t.Errorf("2026 年 8 月排成 %v", aug)
 	}

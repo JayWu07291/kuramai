@@ -2,7 +2,6 @@ package screen_test
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -16,7 +15,7 @@ func TestTheStreakIsUnknownUntilItIsRead(t *testing.T) {
 		t.Errorf("還沒讀到連續記帳：%+v", c)
 	}
 	a.SetStreak(view.StreakInfo{Days: 4, RecordedToday: true})
-	if c := a.StreakChip(); c.Count != "4" || !c.Today || c.Label != "連續記帳 4 天，今天已記帳" {
+	if c := a.StreakChip(); c.Count != "4" || c.Days != 4 || !c.Known || !c.Today || c.Label != "連續記帳 4 天，今天已記帳" {
 		t.Errorf("今天記過帳：%+v", c)
 	}
 	a.SetStreak(view.StreakInfo{Days: 3})
@@ -250,21 +249,34 @@ func TestANewQueryHidesTheResultsOfTheLastOne(t *testing.T) {
 	}
 }
 
-func TestALongSearchListsTheNewestRowsButCountsEveryMatch(t *testing.T) {
-	var rows []rules.TransactionRow
-	for i := range screen.SearchShown + 3 {
-		r := lunchTx
-		r.ID = fmt.Sprint("lunch-", i)
-		rows = append(rows, r)
+func TestASearchTotalSignsEachRowByItsSubcategoryKind(t *testing.T) {
+	a := searching(t, "換回", exchangeBackTx)
+	if a.Search.Total != "合計 $-100" {
+		t.Errorf("匯兌損失的合計 %q，要 $-100", a.Search.Total)
 	}
-	a := searching(t, "小籠包", rows...)
-	r := a.Search
-	shown := 0
-	for _, g := range r.Groups {
-		shown += len(g.Rows)
+	gain := exchangeBackTx
+	gain.SubcategoryID = ptr("salary")
+	a = searching(t, "換回", gain)
+	if a.Search.Total != "合計 $100" {
+		t.Errorf("收入子類別的轉帳合計 %q，要 $100", a.Search.Total)
 	}
-	if shown != screen.SearchShown || r.Count != fmt.Sprintf("%d 筆", screen.SearchShown+3) || r.More != fmt.Sprintf("只列出最新的 %d 筆", screen.SearchShown) {
-		t.Errorf("列出 %d 筆、%q、%q", shown, r.Count, r.More)
+}
+
+func TestARefundHeavyMonthKeepsTheRingWithinOneTurn(t *testing.T) {
+	a := homeApp(t, view.HomeMonthData{Month: "2026-11", Expense: -9_999_000, Income: 10_000_000, Net: 19_999_000})
+	if r := a.Ring(); r.IncomeShare != 1 || r.ExpenseShare != 0 {
+		t.Errorf("支出是負數時，收入 %v、支出 %v，要 1、0", r.IncomeShare, r.ExpenseShare)
+	}
+}
+
+func TestACashCountRowCanBeDeletedButNotOpened(t *testing.T) {
+	a := homeApp(t, monthOf(shortfallCountTx))
+	r := row(t, a, "盤點")
+	if r.TxID != "" || r.DeleteID != "count-short" {
+		t.Errorf("盤點列 %+v，要不能打開、可以刪除", r)
+	}
+	if _, err := a.DeleteTransaction("count-short"); err != nil {
+		t.Errorf("刪除盤點：%v", err)
 	}
 }
 

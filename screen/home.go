@@ -24,6 +24,7 @@ const Unknown = "—"
 
 type HomeRow struct {
 	Key, TxID     string
+	DeleteID      string
 	Title, Detail string
 	Icon          string
 	Swatch        int
@@ -102,7 +103,7 @@ func namesOf(s rules.Settings) names {
 }
 
 func rowsOf(t rules.TransactionRow, n names) ([]HomeRow, error) {
-	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item, Recurring: t.RecurringID != nil}
+	row := HomeRow{Key: t.ID, TxID: t.ID, DeleteID: t.ID, Title: t.Item, Recurring: t.RecurringID != nil}
 	if t.MerchantID != nil && n.merchants[*t.MerchantID] != "" {
 		row.Title = n.merchants[*t.MerchantID] + "・" + t.Item
 	}

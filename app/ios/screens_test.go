@@ -126,6 +126,11 @@ func motionStrips() []motionStrip {
 		{"month-panel", screenHome, "2026 年 11 月，選擇月份"},
 		{"home-calendar", screenHome, "切換到月曆"},
 		{"search-opens", screenHome, "搜尋"},
+		{"calendar-day", func(t *testing.T) *appTester {
+			tt := screenLedgerHome(t)
+			tap(t, tt, "切換到月曆", "11 月 11 日，-180")
+			return tt
+		}, "11 月 4 日"},
 		{"entry-opens", screenApp, "記一筆"},
 		{"entry-kind-switch", func(t *testing.T) *appTester { return screenEntry(t) }, "收入"},
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},
