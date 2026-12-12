@@ -231,3 +231,21 @@ func TestClosingTheOpeningSheetReturnsToTheSettings(t *testing.T) {
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "帳戶設定", "封存這個帳戶")
 }
+
+func TestAnOpeningDateAfterTheFirstTransactionIsMarked(t *testing.T) {
+	a, tt := accountsShown(t)
+	tap(t, tt, "玉山")
+	lunch := rules.TransactionRow{ID: "lunch", Kind: rules.KindExpense, Date: "2026-11-05", Item: "午餐", SubcategoryID: new("lunch"), AccountID: "esun",
+		OrigCurrency: "TWD", OrigAmount: 100_000, AccountDelta: -100_000, SubcatAmount: 100_000}
+	a.state.SetAccountDetail(view.AccountDetailData{Summary: view.AccountSummary{Account: accountSettings().PaymentAccounts[1]},
+		MonthGroups: []view.AccountMonthGroup{{Month: "2026-11", Transactions: []view.TransactionView{{Row: lunch}}}}})
+	a.openOpening()
+	tt.Frame()
+	a.saveOpening()
+	tt.Frame()
+	wantTexts(t, tt, "第 1 筆交易在 11/5，開帳日不能比它晚")
+	p := a.platform.(*fakePlatform)
+	if n := len(p.haptics); n == 0 || p.haptics[n-1] != HapticError {
+		t.Errorf("震動 %v，要錯誤震動", p.haptics)
+	}
+}

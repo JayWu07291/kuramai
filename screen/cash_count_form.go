@@ -28,6 +28,13 @@ func (f *CashCountForm) Editing() bool { return f.txID != "" }
 func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
 
 func (f *CashCountForm) trial() (CashCountTrial, bool) {
+	if f.Actual.blank() {
+		return CashCountTrial{}, false
+	}
+	return f.counted()
+}
+
+func (f *CashCountForm) counted() (CashCountTrial, bool) {
 	actual, ok := settledAmount(f.Actual)
 	if !ok {
 		return CashCountTrial{}, false
@@ -83,6 +90,11 @@ func (f *CashCountForm) HomeDifference() string {
 		return Unknown
 	}
 	return FormatAmount(*r.HomeDifference, rules.HomeCurrency)
+}
+
+func (f *CashCountForm) HasDifference() bool {
+	r, ok := f.succeeded()
+	return ok && r.Difference != 0
 }
 
 func (f *CashCountForm) HomeBook() string {
@@ -162,7 +174,7 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	if equalsWhereWaiting(&f.Actual) {
 		return Submission{}, false
 	}
-	t, ok := f.trial()
+	t, ok := f.counted()
 	if !ok {
 		return a.changeFailed(&f.Change, "請輸入手上的現金")
 	}

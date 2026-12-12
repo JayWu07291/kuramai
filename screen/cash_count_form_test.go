@@ -129,3 +129,30 @@ func TestAForeignCashCountShowsTheBookBalanceInTWD(t *testing.T) {
 		t.Errorf("帳上餘額的台幣 %q", got)
 	}
 }
+
+func TestABlankCashCountIsNotTried(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenCashCount("cash")
+	if _, ok := a.CashCountWanted(); ok {
+		t.Error("還沒輸入實際金額就試算了")
+	}
+	typeAmount(a.CashCount, "0")
+	if _, ok := a.CashCountWanted(); !ok {
+		t.Error("輸入 0 以後沒有試算")
+	}
+}
+
+func TestACashCountSaysWhetherItHasADifference(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenCashCount("cash")
+	typeAmount(a.CashCount, "100")
+	trial, _ := a.CashCountWanted()
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 100_000}, nil)
+	if a.CashCount.HasDifference() {
+		t.Error("差額 0 被當成有差額")
+	}
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 50_000, Difference: 50_000}, nil)
+	if !a.CashCount.HasDifference() {
+		t.Error("有差額卻說沒有")
+	}
+}

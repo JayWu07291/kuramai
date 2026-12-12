@@ -157,19 +157,35 @@ func (a *App) OpenAccountForm(id string) {
 		p := s.Account
 		f = &AccountForm{
 			Name: p.Name, Currency: p.Currency, Kind: p.Kind, Icon: p.Icon, Archived: p.Archived, SettlementID: p.SettlementAccountID,
-			OpeningText: noOpening, id: p.ID, savedName: p.Name, sortOrder: p.SortOrder, others: f.others,
+			id: p.ID, savedName: p.Name, sortOrder: p.SortOrder, others: f.others,
 		}
 		if settle, ok := a.paymentAccount(p.SettlementAccountID); ok {
 			f.SettlementName = settle.Name
 		}
-		if s.OpeningDate != "" {
-			f.OpeningText = strings.ReplaceAll(s.OpeningDate, "-", "/")
-			if amount, ok := a.openingAmount(p); ok {
-				f.OpeningText = FormatAmount(amount, p.Currency) + "・" + f.OpeningText
-			}
-		}
+		f.OpeningText = a.openingText(s)
 	}
 	a.AccountForm = f
+}
+
+func (a *App) openingText(s view.AccountSummary) string {
+	if s.OpeningDate == "" {
+		return noOpening
+	}
+	text := strings.ReplaceAll(s.OpeningDate, "-", "/")
+	if amount, ok := a.openingAmount(s.Account); ok {
+		text = FormatAmount(amount, s.Account.Currency) + "・" + text
+	}
+	return text
+}
+
+func (a *App) refreshOpeningText() {
+	f := a.AccountForm
+	if f == nil || !f.Editing() {
+		return
+	}
+	if s, ok := a.accountSummary(f.id); ok {
+		f.OpeningText = a.openingText(s)
+	}
 }
 
 const noOpening = "還沒設定"

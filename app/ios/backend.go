@@ -224,7 +224,7 @@ func (r reading) apply(st *screen.App) {
 }
 
 func (b *backend) cashCount(ctx context.Context, t screen.CashCountTrial) (screen.CashCountResult, error) {
-	book, err := b.store.AccountBalanceAt(ctx, t.Count.PaymentAccountID, t.Count.Date, t.TxID)
+	book, err := b.store.CountBookBalance(ctx, t.Count.PaymentAccountID, t.Count.Date, t.TxID)
 	if err != nil {
 		return screen.CashCountResult{}, err
 	}

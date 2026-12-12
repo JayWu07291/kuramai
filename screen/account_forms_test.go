@@ -343,3 +343,42 @@ func TestTheOpeningLabelFollowsTheAccountKind(t *testing.T) {
 		t.Errorf("銀行帳戶 %q", got)
 	}
 }
+
+func cashWithLunch(t *testing.T) view.AccountDetailData {
+	opening := stored(t, rules.OpeningTxID("cash"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash", Amount: 1_000_000})
+	lunch := rules.TransactionRow{ID: "lunch", Kind: rules.KindExpense, Date: "2026-11-05", Item: "午餐", SubcategoryID: ptr("lunch"), AccountID: "cash",
+		OrigCurrency: "TWD", OrigAmount: 100_000, AccountDelta: -100_000, SubcatAmount: 100_000}
+	return view.AccountDetailData{Summary: pageData().CashAndBank[0], OpeningRow: &view.TransactionView{Row: opening},
+		MonthGroups: []view.AccountMonthGroup{{Month: "2026-11", Transactions: []view.TransactionView{{Row: lunch}}}}}
+}
+
+func TestTheSettingsShowTheOpeningBalanceJustSaved(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccount("cash")
+	a.SetAccountDetail(cashWithLunch(t))
+	a.OpenAccountForm("cash")
+	d := cashWithLunch(t)
+	d.OpeningRow.Row = stored(t, rules.OpeningTxID("cash"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash", Amount: 2_000_000})
+	a.SetAccountDetail(d)
+	if got := a.AccountForm.OpeningText; got != "$2,000・2026/11/01" {
+		t.Errorf("存了期初餘額以後，設定顯示 %q", got)
+	}
+}
+
+func TestAnOpeningDateAfterTheFirstTransactionIsRefused(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccount("cash")
+	a.SetAccountDetail(cashWithLunch(t))
+	a.OpenOpening("cash")
+	a.OpeningForm.Date = "2026-11-06"
+	if _, ok := a.OpeningSave(noon()); ok {
+		t.Fatal("開帳日比第 1 筆交易晚，還是送出了")
+	}
+	if got := a.OpeningForm.DateProblem(); got != "第 1 筆交易在 11/5，開帳日不能比它晚" {
+		t.Errorf("提示 %q", got)
+	}
+	a.OpeningForm.Date = "2026-11-05"
+	if got := a.OpeningForm.DateProblem(); got != "" {
+		t.Errorf("開帳日和第 1 筆交易同一天，提示 %q", got)
+	}
+}

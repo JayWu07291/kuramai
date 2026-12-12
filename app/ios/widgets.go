@@ -250,7 +250,7 @@ func (a *app) shrinkingActions(compact func() bool, actions ...floatingAction) {
 					}
 					return s.Pad(0, 20)
 				}),
-				ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Size: true})).
+				ui.Animate(&ui.Transition{Animation: motion("capsule-shrink").animation(), Size: true})).
 				Role(ui.RoleButton).Label(act.label).Focusable().OnClick(act.do), surface, capsule).Children(func() {
 				ui.Icon(act.icon).Style(s.FontSize(20), s.TextColor(a.color(accent)))
 				ui.Show(func() bool { return !compact() }, func() {

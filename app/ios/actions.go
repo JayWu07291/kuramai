@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/JayWu07291/kuramai/rates"
@@ -55,7 +56,8 @@ type app struct {
 	askingArchive     *ui.Signal[bool]
 	acctPad           *ui.Signal[bool]
 	accountFrom       ui.Rect
-	saleShake         *ui.Animated
+	saleShakes        [2]*ui.Animated
+	openingShake      *ui.Animated
 
 	manageTab     *ui.Signal[manageTab]
 	kindPager     *pager
@@ -168,41 +170,70 @@ func (a *app) bump() {
 }
 
 func (a *app) saveAccount() {
-	a.sendForm(a.state.AccountSave(a.clock()))
+	saved := "已儲存"
+	if f := a.state.AccountForm; f != nil && !f.Editing() {
+		saved = "已新增「" + strings.TrimSpace(f.Name) + "」"
+	}
+	a.sendSaved(saved)(a.state.AccountSave(a.clock()))
 	a.bump()
 }
 
 func (a *app) archiveAccount(archived bool) {
-	a.sendForm(a.state.AccountArchive(archived))
+	a.sendSaved(archiveDone(archived))(a.state.AccountArchive(archived))
 	a.bump()
 }
 
+func archiveDone(archived bool) string {
+	if archived {
+		return "已封存"
+	}
+	return "已取消封存"
+}
+
 func (a *app) saveOpening() {
-	a.sendForm(a.state.OpeningSave(a.clock()))
+	sub, ok := a.state.OpeningSave(a.clock())
+	if f := a.state.OpeningForm; !ok && f != nil && f.Tried && f.DateProblem() != "" {
+		a.platform.Haptic(HapticError)
+		refuse(a.openingShake)
+	}
+	a.sendSaved("已儲存")(sub, ok)
 	a.bump()
 }
 
 func (a *app) saveCashCount() {
-	a.sendForm(a.state.CashCountSave(a.clock()))
+	saved := "已盤點"
+	if f := a.state.CashCount; f != nil && f.Editing() {
+		saved = "已儲存"
+	}
+	a.sendSaved(saved)(a.state.CashCountSave(a.clock()))
 	a.bump()
 }
 
 func (a *app) saveSale() {
+	saved := "已賣出"
+	if f := a.state.SellForm; f != nil && f.Editing() {
+		saved = "已儲存"
+	}
 	sub, ok := a.state.SellSave(a.clock())
 	if f := a.state.SellForm; !ok && f != nil && f.Tried {
-		if _, bad := f.CostHint(); bad || f.ProceedsProblem() != "" {
+		_, costBad := f.CostHint()
+		proceedsBad := f.ProceedsProblem() != ""
+		if costBad || proceedsBad {
 			a.platform.Haptic(HapticError)
-			if bad {
-				refuse(a.saleShake)
-			}
+		}
+		if proceedsBad {
+			refuse(a.saleShakes[0])
+		}
+		if costBad {
+			refuse(a.saleShakes[1])
 		}
 	}
-	a.sendForm(sub, ok)
+	a.sendSaved(saved)(sub, ok)
 	a.bump()
 }
 
 func (a *app) deleteCashCount() {
-	a.sendForm(a.state.CashCountDelete())
+	a.sendSaved("已刪除")(a.state.CashCountDelete())
 	a.bump()
 }
 
@@ -355,6 +386,20 @@ func (a *app) activate() {
 	a.state.Reopen(a.today())
 	a.syncNow()
 	a.bump()
+}
+
+func (a *app) sendSaved(saved string) func(screen.Submission, bool) {
+	return func(sub screen.Submission, ok bool) {
+		if !ok {
+			return
+		}
+		a.write(sub, saved, func(err error) {
+			if err == nil {
+				a.platform.Haptic(HapticSuccess)
+			}
+			a.state.ChangeSent(sub.ID, err)
+		})
+	}
 }
 
 func (a *app) sendForm(sub screen.Submission, ok bool) {

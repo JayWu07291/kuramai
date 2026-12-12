@@ -151,6 +151,7 @@ func (a *App) buildHome() {
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.accountsData, a.accountsRead = data, true
 	a.buildAccounts()
+	a.refreshOpeningText()
 }
 
 func (a *App) buildAccounts() {

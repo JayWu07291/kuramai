@@ -70,6 +70,7 @@ func (a *App) SetAccountDetail(data view.AccountDetailData) {
 	}
 	a.AccountDetail, a.detailError = &data, ""
 	a.buildAccountPage()
+	a.refreshOpeningText()
 }
 
 func (a *App) AccountDetailFailed(id string, err error) {

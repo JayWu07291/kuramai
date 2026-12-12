@@ -62,19 +62,7 @@ func (a *app) pageBarOf(title func() string, titleAttrs []s.Attr, back func(), t
 }
 
 func (a *app) pushPage(key, title string, back func(), trailing func(), body func()) {
-	safe := ui.Current().SafeArea()
-	ui.Overlay(func() {
-		ui.Column().Key(key).Style(
-			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
-			s.Background(s.Palette.Background),
-			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
-			ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
-			s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
-		).Role(ui.RoleDialog).Label(title).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
-			a.pageBar(title, back, trailing)
-			body()
-		})
-	})
+	a.pushPageFrom(key, func() string { return title }, nil, ui.Rect{}, back, trailing, body)
 }
 
 func (a *app) pushPageFrom(key string, title func() string, titleAttrs []s.Attr, from ui.Rect, back func(), trailing func(), body func()) {

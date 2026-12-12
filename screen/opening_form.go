@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -13,7 +14,20 @@ type OpeningForm struct {
 	Date      string
 	Change    FormChange
 
+	Tried    bool
 	recorded bool
+	first    string
+}
+
+func (f *OpeningForm) DateProblem() string {
+	if f.first == "" || f.Date <= f.first {
+		return ""
+	}
+	t, err := time.Parse(time.DateOnly, f.first)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("第 1 筆交易在 %d/%d，開帳日不能比它晚", int(t.Month()), t.Day())
 }
 
 func (f *OpeningForm) Foreign() bool { return f.Currency != rules.HomeCurrency }
@@ -26,7 +40,7 @@ func (a *App) OpenOpening(accountID string) {
 		return
 	}
 	p := s.Account
-	f := &OpeningForm{AccountID: p.ID, Currency: p.Currency, Date: a.today, Amount: Calculator{Currency: p.Currency}}
+	f := &OpeningForm{AccountID: p.ID, Currency: p.Currency, Date: a.today, Amount: Calculator{Currency: p.Currency}, first: a.firstTransactionDate(p.ID)}
 	if s.OpeningDate != "" {
 		amount, ok := a.openingAmount(p)
 		if !ok {
@@ -59,6 +73,10 @@ func (a *App) OpeningSave(now time.Time) (Submission, bool) {
 	if !ok {
 		return a.changeFailed(&f.Change, "請輸入期初餘額")
 	}
+	if f.DateProblem() != "" {
+		f.Tried = true
+		return Submission{}, false
+	}
 	e := rules.OpeningBalance{Date: f.Date, PaymentAccountID: f.AccountID, Amount: amount}
 	if err := a.checkOpening(e, now); err != nil {
 		return a.changeFailed(&f.Change, errorText(err))
@@ -70,4 +88,20 @@ func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {
 	l := rules.NewLedger(0, rules.Settings{PaymentAccounts: a.paymentAccounts()})
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: rules.OpeningTxID(e.PaymentAccountID), Entry: e, CreatedAt: now}}, Now: now})
 	return err
+}
+
+func (a *App) firstTransactionDate(accountID string) string {
+	d := a.AccountDetail
+	if d == nil || d.Summary.Account.ID != accountID {
+		return ""
+	}
+	first := ""
+	for _, g := range d.MonthGroups {
+		for _, tv := range g.Transactions {
+			if first == "" || tv.Row.Date < first {
+				first = tv.Row.Date
+			}
+		}
+	}
+	return first
 }

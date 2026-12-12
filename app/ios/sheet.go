@@ -43,6 +43,7 @@ func (a *app) bottomSheetOf(spec sheetSpec) {
 				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
 				s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100)),
 			).Role(ui.RoleDialog).Label(title).OnPressOutside(close)
+			a.dragToDismiss(panel, close)
 			a.rounded(panel, surface, sheetRadius, sheetRadius, 0, 0)
 			panel.Children(func() {
 				a.roundedBox(ui.Row().Key("grabber").Style(s.Width(36), s.Height(5), s.AlignSelf(s.Center)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
@@ -62,4 +63,28 @@ func (a *app) bottomSheetOf(spec sheetSpec) {
 			})
 		})
 	})
+}
+
+const dragDismiss = 80
+
+func (a *app) dragToDismiss(el ui.Element, dismiss func()) {
+	offset := ui.NewSignal(ui.Point{})
+	shown := ui.NewSignal(ui.Point{})
+	past := false
+	ui.Watch(shown.Get, func(p, _ ui.Point) {
+		if over := p.Y > dragDismiss; over != past {
+			past = over
+			a.platform.Haptic(HapticLight)
+		}
+	})
+	el.Draggable(offset, ui.DraggableOptions{Axis: s.Vertical, Shown: shown, Bounds: &ui.Rect{H: dragDismiss * 8}, Snap: func(p ui.Point) ui.Point {
+		if p.Y > dragDismiss {
+			return ui.Point{Y: dragDismiss * 8}
+		}
+		return ui.Point{}
+	}, OnSettle: func(p ui.Point) {
+		if p.Y > 0 {
+			dismiss()
+		}
+	}})
 }

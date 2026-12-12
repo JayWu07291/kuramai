@@ -98,3 +98,21 @@ func TestAccountBalanceAtCountsUpToTheEndOfTheDayWithoutTheExcludedTransaction(t
 		}
 	}
 }
+
+func TestTheBookBalanceOfACountLeavesOutLaterCountsOfItsDay(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		spend("a", "2026-11-02", "cash", 100*k, at(1)),
+		count("early", "2026-11-02", "cash", 850*k, at(2)),
+		count("late", "2026-11-02", "cash", 800*k, at(3)),
+	)
+	for _, c := range []struct {
+		tx   string
+		want int64
+	}{{"early", 900 * k}, {"late", 850 * k}, {"", 800 * k}} {
+		got, err := s.CountBookBalance(bg, "cash", "2026-11-02", c.tx)
+		if err != nil || got != c.want {
+			t.Errorf("盤點 %q 的帳上餘額 %d（%v），要 %d", c.tx, got/k, err, c.want/k)
+		}
+	}
+}

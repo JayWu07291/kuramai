@@ -98,6 +98,17 @@ WHERE payment_account_id = ? AND kind != 'opening_balance' GROUP BY 1 ORDER BY 1
 	return out, err
 }
 
+func (s *Store) CountBookBalance(ctx context.Context, accountID, date, txID string) (int64, error) {
+	if txID == "" {
+		return s.AccountBalanceAt(ctx, accountID, date, "")
+	}
+	v, err := s.read(ctx, `SELECT COALESCE(SUM(delta), 0) FROM v_account_ledger l
+WHERE l.payment_account_id = ? AND l.tx_id != ? AND (l.date < ? OR (l.date = ? AND (l.kind != 'cash_count'
+OR l.created_at < (SELECT created_at FROM transactions WHERE id = ?)
+OR (l.created_at = (SELECT created_at FROM transactions WHERE id = ?) AND l.tx_id < ?))))`, accountID, txID, date, date, txID, txID, txID)
+	return integer(v), err
+}
+
 func (s *Store) AccountBalanceAt(ctx context.Context, accountID, date, excludeTxID string) (int64, error) {
 	v, err := s.read(ctx, `SELECT COALESCE(SUM(delta), 0) FROM v_account_ledger
 WHERE payment_account_id = ? AND date <= ? AND tx_id != ?`, accountID, date, excludeTxID)
