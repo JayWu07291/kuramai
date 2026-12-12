@@ -11,6 +11,7 @@ type swipe struct {
 	key, label, text string
 	icon             *ui.SVG
 	muted, danger    bool
+	held             bool
 	line, height     float32
 	act              func()
 }
@@ -58,8 +59,10 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 				return s.Opacity(0)
 			}),
 		).Role(ui.RoleButton).Label(sw.label).Focusable().OnClick(func() {
-			open.Set("")
-			offset.Set(ui.Point{})
+			if !sw.held {
+				open.Set("")
+				offset.Set(ui.Point{})
+			}
 			sw.act()
 		}).Children(func() {
 			ui.Icon(sw.icon).Style(s.FontSize(20), s.TextColor(color))

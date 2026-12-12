@@ -55,9 +55,12 @@ func (a *app) entryLayer() {
 			from := s.ClipInset(s.Inset{Top: r.Y, Right: size.Width - r.X - r.W, Bottom: size.Height - r.Y - r.H, Left: r.X, Radius: cardRadius})
 			motionAttrs = []s.Attr{ui.Animate(enterExit("row-into-page", "page-into-row", ui.Transition{ClipInset: true})), s.Enter(from), s.Exit(from)}
 			content = func() {
-				ui.Column().Key("entry-content").Style(s.Width(s.Fill), s.Height(s.Fill),
+				in := motion("page-content-in")
+				fade := ui.NewAnimated(0, ui.Animation{Duration: in.duration, Delay: in.delay, Ease: in.ease(), NonMotion: true})
+				fade.Set(1)
+				ui.Column().Key("entry-content").Style(s.Width(s.Fill), s.Height(s.Fill), ui.LiveOpacity(fade),
 					ui.Animate(enterExit("page-content-in", "page-content-out", ui.Transition{Opacity: true})),
-					s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).Children(a.entryView)
+					s.Exit(s.Opacity(0))).Children(a.entryView)
 			}
 		}
 		ui.Overlay(func() {
@@ -74,9 +77,17 @@ func (a *app) entryLayer() {
 }
 
 func (a *app) mainView() {
+	safe := ui.Current().SafeArea()
+	inset := func() float32 {
+		if a.bannerShown() {
+			return 0
+		}
+		return safe.Get().Top
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
 		a.offlineBanner()
-		ui.Box().Key("tab-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+		ui.Box().Key("tab-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip),
+			s.Margin(func() s.Edges { return s.Pad(-inset(), 0, 0, 0) })).Children(func() {
 			a.tabPager = newPager(tabKey(a.state.Tab))
 			ui.Watch(func() screen.Tab {
 				a.rev.Get()
@@ -91,16 +102,21 @@ func (a *app) mainView() {
 					continue
 				}
 				a.tabPager.page(tabKey(it.tab), nil, func() {
-					switch it.tab {
-					case screen.TabStats:
-						a.statsView()
-					case screen.TabSettings:
-						a.settingsView()
-					case screen.TabAccounts:
-						a.accountsView()
-					default:
-						a.homeView()
+					if it.tab == screen.TabHome {
+						a.homeView(inset)
+						return
 					}
+					ui.Column().Key("below-status").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0),
+						s.Padding(func() s.Edges { return s.Pad(inset(), 0, 0, 0) })).Children(func() {
+						switch it.tab {
+						case screen.TabStats:
+							a.statsView()
+						case screen.TabSettings:
+							a.settingsView()
+						default:
+							a.accountsView()
+						}
+					})
 				})
 			}
 		})

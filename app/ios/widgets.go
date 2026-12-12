@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,7 +24,7 @@ const (
 	dialogRadius   = 28
 	cardRadius     = 20
 	capsule        = 999
-	circle         = -50
+	circle         = capsule
 	monthDay       = 40
 )
 
@@ -46,11 +47,13 @@ func topBar(title string, back func(), trailing func()) {
 	})
 }
 
+func (a *app) bannerShown() bool {
+	a.rev.Get()
+	return a.state.Sync.Paired && !a.online
+}
+
 func (a *app) offlineBanner() {
-	ui.Show(func() bool {
-		a.rev.Get()
-		return a.state.Sync.Paired && !a.online
-	}, func() {
+	ui.Show(a.bannerShown, func() {
 		ui.Row().Key("offline").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Padding(4, pageX)).Children(func() {
 			ui.Icon(cloudOffIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
 			ui.Text(func() string {
@@ -79,7 +82,16 @@ var tabs = []tabItem{
 	{"tab-settings", screen.TabSettings, "設定", settingsIcon},
 }
 
-const capsuleMiniSize = 60
+const (
+	capsuleMiniSize = 60
+	materialBlur    = 20
+)
+
+func materialTint(r roles) s.Color { return r.Surface.Alpha(0.72) }
+
+func floatBottom(safe ui.Reader[ui.Insets]) func() s.Length {
+	return func() s.Length { return s.Px(floatOffset - safe.Get().Bottom) }
+}
 
 func (a *app) tabCapsule() {
 	c := ui.Current()
@@ -88,71 +100,57 @@ func (a *app) tabCapsule() {
 		a.rev.Get()
 		return a.capsuleMini.Get() && a.state.Tab == screen.TabHome
 	}
-	shrink := ui.Animate(&ui.Transition{Animation: motion("capsule-shrink").animation(), Size: true, Position: true})
-	width := func() float32 {
+	t := ui.AnimateTo(func() float32 {
 		if mini() {
-			return capsuleMiniSize
+			return 1
 		}
-		return capsuleWidth
-	}
-	bar := a.smoothFill(ui.Row().Key("tab-capsule").Style(
-		s.Position(s.Absolute), s.Left(func() s.Length { return s.Px((c.Size().Get().Width - width()) / 2) }),
-		s.Bottom(func() s.Length { return s.Px(safe.Get().Bottom + floatOffset) }),
+		return 0
+	}, motion("capsule-shrink").animation())
+	lerp := func(from, to float32) float32 { return from + (to-from)*t.Get() }
+	width := func() float32 { return lerp(capsuleWidth, capsuleMiniSize) }
+	height := func() float32 { return lerp(capsuleHeight, capsuleMiniSize) }
+	ui.Box().Key("tab-capsule").Style(
+		s.Position(s.Absolute), s.Bottom(floatBottom(safe)),
+		s.Left(func() s.Length { return s.Px((c.Size().Get().Width - width()) / 2) }),
 		s.Width(func() s.Length { return s.Px(width()) }),
-		s.Height(func() s.Length {
-			if mini() {
-				return s.Px(capsuleMiniSize)
-			}
-			return s.Px(capsuleHeight)
-		}),
-		s.Padding(func() s.Edges {
-			if mini() {
-				return s.Pad(0, 0, 0, 0)
-			}
-			return s.Pad(4, 4, 4, 4)
-		}), s.Align(s.Center), s.Justify(s.Center), shrink,
-	).Role(ui.RoleTabList).Label("分頁"), func(r roles) s.Color {
-		if a.capsuleMini.Peek() && a.state.Tab == screen.TabHome {
-			return r.Accent
+		s.Height(func() s.Length { return s.Px(height()) }),
+		s.Radius(capsule), s.Overflow(s.Clip),
+	).Role(ui.RoleTabList).Label("分頁").Material(glass.Blur{Radius: materialBlur}).Children(func() {
+		fill := func(key string, color func(roles) s.Color, opacity func() float32) {
+			ui.Row().Key(key).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Background(a.color(color)), ui.LiveOpacity(opacity))
 		}
-		return r.Surface
-	}, capsule)
-	ui.Watch(mini, func(bool, bool) { bar.Repaint() })
-	bar.Children(func() {
-		ui.Show(func() bool { return !mini() }, func() { a.tabIndicator() })
-		for _, it := range tabs {
-			if it.tab == screen.TabEntry {
-				a.smoothFill(ui.Column().Key(it.key).Style(
-					s.Width(func() s.Length {
-						if mini() {
-							return s.Px(capsuleMiniSize)
-						}
-						return s.Px(56)
-					}),
-					s.Height(func() s.Length {
-						if mini() {
-							return s.Px(capsuleMiniSize)
-						}
-						return s.Px(tapTarget)
-					}),
-					s.Margin(func() s.Edges {
-						if mini() {
-							return s.Pad(0, 0, 0, 0)
-						}
-						return s.Pad(0, 4, 0, 4)
-					}),
-					s.Justify(s.Center), s.Align(s.Center), shrink).
-					Role(ui.RoleButton).Label(it.label).Focusable().OnClick(func() {
-					a.capsuleMini.Set(false)
-					a.state.OpenEntry(a.today())
-					a.bump()
-				}), accent, capsule).Children(func() {
-					ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(a.color(func(r roles) s.Color { return r.AccentText })))
-				})
-				continue
+		fill("capsule-tint", materialTint, func() float32 { return 1 - t.Get() })
+		fill("capsule-accent", accent, t.Get)
+		ui.Row().Key("tab-row").Style(s.Position(s.Absolute), s.Width(capsuleWidth-8), s.Height(capsuleHeight-8),
+			s.Left(func() s.Length { return s.Px((width()-capsuleWidth)/2 + 4) }),
+			s.Top(func() s.Length { return s.Px((height()-capsuleHeight)/2 + 4) }),
+			s.Align(s.Center), ui.LiveOpacity(func() float32 { return 1 - t.Get() })).Children(func() {
+			a.tabIndicator()
+			for _, it := range tabs {
+				if it.tab == screen.TabEntry {
+					ui.Row().Style(s.Width(tabEntryWidth), s.Height(s.Fill), s.NoShrink(true))
+					continue
+				}
+				a.tabButton(it, mini)
 			}
-			ui.Show(func() bool { return !mini() }, func() { a.tabButton(it) })
-		}
+		})
+		entry := tabs[slices.IndexFunc(tabs, func(it tabItem) bool { return it.tab == screen.TabEntry })]
+		plusW := func() float32 { return lerp(56, capsuleMiniSize) }
+		plusH := func() float32 { return lerp(tapTarget, capsuleMiniSize) }
+		a.rounded(ui.Column().Key(entry.key).Style(s.Position(s.Absolute),
+			s.Left(func() s.Length { return s.Px((width() - plusW()) / 2) }),
+			s.Top(func() s.Length { return s.Px((height() - plusH()) / 2) }),
+			s.Width(func() s.Length { return s.Px(plusW()) }),
+			s.Height(func() s.Length { return s.Px(plusH()) }),
+			s.Justify(s.Center), s.Align(s.Center)).
+			Role(ui.RoleButton).Label(entry.label).Focusable().OnClick(func() {
+			a.capsuleMini.Set(false)
+			a.state.OpenEntry(a.today())
+			a.bump()
+		}), accent, capsule).Children(func() {
+			ui.Icon(entry.icon).Style(s.FontSize(26), s.TextColor(a.color(func(r roles) s.Color { return r.AccentText })))
+		})
 	})
 }
 
@@ -174,10 +172,10 @@ func (a *app) tabIndicator() {
 		return 0
 	}
 	slot := float32(capsuleWidth-8-tabEntryWidth) / 4
-	ui.Row().Key("tab-indicator").Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(slot),
+	ui.Row().Key("tab-indicator").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(slot),
 		s.Left(func() s.Length {
 			i := index()
-			x := 4 + float32(i)*slot
+			x := float32(i) * slot
 			if i >= 2 {
 				x += tabEntryWidth
 			}
@@ -188,27 +186,29 @@ func (a *app) tabIndicator() {
 	})
 }
 
-func (a *app) tabButton(it tabItem) {
-	{
-		{
-			on := func() bool {
-				a.rev.Get()
-				return a.state.Tab == it.tab
-			}
-			color := a.color(func(r roles) s.Color {
-				if on() {
-					return r.Accent
-				}
-				return r.TextMuted
-			})
-			ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
+func (a *app) tabButton(it tabItem, mini func() bool) {
+	on := func() bool {
+		a.rev.Get()
+		return a.state.Tab == it.tab
+	}
+	color := a.color(func(r roles) s.Color {
+		if on() {
+			return r.Accent
+		}
+		return r.TextMuted
+	})
+	ui.Row().Key(it.key+"-slot").Style(s.Grow(1), s.Basis(0), s.Height(s.Fill)).Children(func() {
+		ui.Show(func() bool { return !mini() }, func() {
+			ui.Column().Key(it.key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2),
+				ui.Animate(&ui.Transition{Animation: motion("capsule-shrink").animation(), Opacity: true}), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).
+				Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
 				a.openTab(it.tab)
 			}).Children(func() {
 				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))
 				ui.Text(it.label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(color))
 			})
-		}
-	}
+		})
+	})
 }
 
 func (a *app) openTab(tab screen.Tab) {
@@ -234,10 +234,10 @@ func (a *app) floatingActions(actions ...floatingAction) {
 	safe := ui.Current().SafeArea()
 	ui.Row().Key("floating-actions").Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Justify(s.Center), s.Gap(12),
-		s.Bottom(func() s.Length { return s.Px(safe.Get().Bottom + floatOffset) }),
+		s.Bottom(floatBottom(safe)),
 	).Children(func() {
 		for _, act := range actions[:min(len(actions), 2)] {
-			a.smoothFill(ui.Row().Key(act.label).Style(s.Height(50), s.Padding(0, 20), s.Align(s.Center), s.Gap(8)).
+			a.rounded(ui.Row().Key(act.label).Style(s.Height(50), s.Padding(0, 20), s.Align(s.Center), s.Gap(8)).
 				Role(ui.RoleButton).Label(act.label).Focusable().OnClick(act.do), surface, capsule).Children(func() {
 				ui.Icon(act.icon).Style(s.FontSize(24))
 				ui.Text(act.label).Style(s.FontSize(17), s.FontWeight(s.Semibold))
@@ -270,7 +270,7 @@ func (a *app) wheelList(index *ui.Signal[int], choices []screen.Choice) {
 	nearest := func(p ui.Point) int { return int(min(max(-p.Y/wheelRow+0.5, 0), last+0.5)) }
 	pressY := float32(0)
 	ui.Box().Key("wheel-frame").Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
-		a.smoothBox(ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow)),
+		a.roundedBox(ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow)),
 			raised, nil, capsule)
 		ui.Column().Key("wheel").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow)).
 			Draggable(offset, ui.DraggableOptions{
@@ -425,7 +425,7 @@ func (a *app) dayIndicator(weeks [6][7]string, cell dayCell, picked func() strin
 
 func (a *app) dayDot(cell dayCell, date string, on func() bool, today func() string) ui.Element {
 	dot := ui.Row().Key(date).Style(s.Width(cell.size), s.Height(cell.size), s.Justify(s.Center), s.Align(s.Center))
-	return a.smoothBox(dot, func(r roles) s.Color {
+	return a.roundedBox(dot, func(r roles) s.Color {
 		if on() && cell.width == nil {
 			return r.Accent
 		}
@@ -514,24 +514,27 @@ func (a *app) toastHost() {
 	})
 	ui.Show(func() bool { return a.toast.Get().text != "" }, func() {
 		ui.Overlay(func() {
-			a.smoothFill(ui.Row().Key("toast").Style(
-				s.Position(s.Absolute), s.Top(func() s.Length { return s.Px(safe.Get().Top + 8) }), s.AlignSelf(s.Center),
-				s.Left(pageX), s.Right(pageX), s.Height(tapTarget), s.Padding(0, 16), s.Gap(8), s.Align(s.Center), s.Justify(s.Center),
+			ui.Row().Key("toast-place").Style(
+				s.Position(s.Absolute), s.Top(func() s.Length { return s.Px(safe.Get().Top + topBarHeight + 8) }),
+				s.Left(0), s.Right(0), s.Justify(s.Center),
 				ui.Animate(enterExit("toast-enter", "toast-exit", ui.Transition{Opacity: true, Pose: true})),
 				s.Enter(s.Opacity(0), s.Y(-12)), s.Exit(s.Opacity(0), s.Y(-12)),
-			).Role(ui.RoleStatus), surface, capsule).Children(func() {
-				ui.Icon(func() *ui.SVG {
-					if a.toast.Get().failed {
-						return warningIcon
-					}
-					return checkIcon
-				}).Style(s.FontSize(18), s.TextColor(a.color(func(r roles) s.Color {
-					if a.toast.Get().failed {
-						return r.Danger
-					}
-					return r.Accent
-				})))
-				ui.Text(func() string { return a.toast.Get().text }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
+			).Children(func() {
+				a.rounded(ui.Row().Key("toast").Style(s.Height(tapTarget), s.Padding(0, 16), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).
+					Role(ui.RoleStatus), surface, capsule).Children(func() {
+					ui.Icon(func() *ui.SVG {
+						if a.toast.Get().failed {
+							return warningIcon
+						}
+						return checkIcon
+					}).Style(s.FontSize(18), s.TextColor(a.color(func(r roles) s.Color {
+						if a.toast.Get().failed {
+							return r.Danger
+						}
+						return r.Accent
+					})))
+					ui.Text(func() string { return a.toast.Get().text }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
+				})
 			})
 		})
 	})

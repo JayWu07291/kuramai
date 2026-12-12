@@ -6,8 +6,10 @@ import (
 	"strconv"
 
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/chart"
 )
 
 const (
@@ -24,7 +26,7 @@ const (
 	singleRow      = 52
 )
 
-func (a *app) homeView() {
+func (a *app) homeView(inset func() float32) {
 	pg := newPager("a")
 	scrolls := map[string]*ui.ScrollState{"a": ui.NewScrollState(), "b": ui.NewScrollState()}
 	scrollY := func() float32 { return scrolls[pg.current.Get()].Y() }
@@ -39,15 +41,20 @@ func (a *app) homeView() {
 			a.capsuleMini.Set(mini)
 		}
 	})
-	ui.Column().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-		a.homeBar(scrollY)
-		ui.Box().Key("home-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
-			a.monthPages(pg, scrolls)
-			a.monthPicker()
-		})
+	barBottom := func() float32 { return inset() + topBarHeight }
+	ui.Box().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+		a.monthPages(pg, scrolls, barBottom)
+		ui.Box().Key("month-layer").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(0),
+			s.Top(func() s.Length { return s.Px(barBottom()) })).Children(a.monthPicker)
+		a.homeBar(scrollY, inset)
 	})
 	a.transactionSearch()
-	a.confirmDialog(a.askingTxDelete, "刪除這筆交易？", "", "取消", "刪除", func() { a.askingTxDelete.Set(false) }, a.deleteTransaction)
+	a.confirmDialog(a.askingTxDelete, "刪除這筆交易？", "", "取消", "刪除", a.keepTransaction, a.deleteTransaction)
+	ui.Watch(a.askingTxDelete.Get, func(asking, was bool) {
+		if was && !asking && a.deletingTx != "" {
+			a.keepTransaction()
+		}
+	})
 }
 
 func (a *app) month() string {
@@ -55,7 +62,7 @@ func (a *app) month() string {
 	return a.state.Month
 }
 
-func (a *app) monthPages(pg *pager, scrolls map[string]*ui.ScrollState) {
+func (a *app) monthPages(pg *pager, scrolls map[string]*ui.ScrollState, top func() float32) {
 	ui.Watch(a.month, func(month, old string) {
 		if old == "" {
 			return
@@ -80,7 +87,8 @@ func (a *app) monthPages(pg *pager, scrolls map[string]*ui.ScrollState) {
 				}
 				return shown
 			}, func(month string) {
-				ui.ScrollView().Key("list-"+month).TrackScroll(scrolls[slot]).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.ScrollView().Key("list-"+month).TrackScroll(scrolls[slot]).Style(s.Width(s.Fill), s.Height(s.Fill),
+					s.Padding(func() s.Edges { return s.Pad(top(), 0, 0, 0) })).Children(func() {
 					a.homeBody(pg, slot)
 					floatClearanceSpace()
 				})
@@ -228,23 +236,24 @@ func (a *app) noTransactions() {
 	}})
 }
 
-func (a *app) homeBar(scrollY func() float32) {
+var barFade = ui.Animation{Duration: ms(120), Ease: ui.CubicBezier(0, 0, 1, 1), NonMotion: true}
+
+func (a *app) homeBar(scrollY func() float32, inset func() float32) {
 	material := func() float32 {
 		if a.monthOpen.Get() {
 			return 1
 		}
 		return min(1, max(0, scrollY())/barMaterial)
 	}
+	shown := ui.AnimateTo(material, barFade)
 	compact := func() bool {
 		a.rev.Get()
 		return scrollY() > compactAfter && a.state.Home.Ready
 	}
-	ui.Box().Key("home-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
-		ui.Row().Key("bar-material").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
-			s.Background(a.color(surface)), s.Opacity(material))
-		ui.Row().Key("bar-line").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1),
-			s.Background(s.Palette.Border), s.Opacity(material))
-		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Padding(0, 4, 0, pageX)).Children(func() {
+	ui.Box().Key("home-bar").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0),
+		s.Height(func() s.Length { return s.Px(inset() + topBarHeight) })).Children(func() {
+		a.barMaterial(shown)
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4, 0, pageX)).Children(func() {
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() { a.streakChip(material) })
 			a.monthTitle(compact)
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
@@ -275,6 +284,14 @@ func (a *app) homeBar(scrollY func() float32) {
 	})
 }
 
+func (a *app) barMaterial(shown *ui.Animated) {
+	ui.Box().Key("bar-material").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), ui.LiveOpacity(shown)).
+		Material(glass.Blur{Radius: materialBlur}).Children(func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Background(a.color(materialTint)))
+		ui.Row().Key("bar-line").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
+	})
+}
+
 func (a *app) streakChip(material func() float32) {
 	chip := func() screen.StreakChip {
 		a.rev.Get()
@@ -288,7 +305,7 @@ func (a *app) streakChip(material func() float32) {
 	})
 	el := ui.Row().Key("streak").Style(s.Height(chipHeight), s.Padding(0, 12, 0, 8), s.Gap(4), s.Align(s.Center)).
 		Role(ui.RoleImage).Label(func() string { return chip().Label })
-	a.smoothBox(el, func(r roles) s.Color {
+	a.roundedBox(el, func(r roles) s.Color {
 		if material() >= 0.5 {
 			return r.Raised
 		}
@@ -332,12 +349,21 @@ func (a *app) monthTitle(compact func() bool) {
 				return 0
 			}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Pose: true}))
 		})
-		ui.Show(compact, func() {
-			ui.Text(func() string {
-				a.rev.Get()
-				return a.state.Home.Summary()
-			}).Key("summary").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
-				ui.Animate(enterExit("empty-enter", "empty-exit", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
+		ui.Box().Key("summary-room").Style(s.Overflow(s.Clip),
+			s.Height(func() s.Length {
+				if compact() {
+					return s.Px(15)
+				}
+				return s.Px(0)
+			}),
+			ui.Animate(&ui.Transition{Animation: motion("compact-summary").animation(), Height: true})).Children(func() {
+			ui.Show(compact, func() {
+				ui.Text(func() string {
+					a.rev.Get()
+					return a.state.Home.Summary()
+				}).Key("summary").Style(s.FontSize(12), s.LineHeight(15), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
+					ui.Animate(&ui.Transition{Animation: motion("compact-summary").animation(), Opacity: true}), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
+			})
 		})
 	})
 }
@@ -345,13 +371,14 @@ func (a *app) monthTitle(compact func() bool) {
 func (a *app) monthPicker() {
 	c := ui.Current()
 	ui.Show(a.monthOpen.Get, func() {
-		ui.Row().Key("month-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.4)),
+		ui.Row().Key("month-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0),
+			s.Height(func() s.Length { return s.Px(c.Size().Get().Height) }), s.Background(s.RGBA(0, 0, 0, 0.4)),
 			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).
 			OnClick(a.closeMonths)
 		panel := ui.Column().Key("month-panel").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Padding(4, pageX, 16), s.Gap(12),
 			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true, Pose: true})),
 			s.Origin(0.5, 0), s.Enter(s.Opacity(0), s.Scale(0.16)), s.Exit(s.Opacity(0), s.Scale(0.16))).Role(ui.RoleDialog).Label("選擇月份")
-		a.smoothFill(panel, raised, 0, 0, dialogRadius, dialogRadius).Children(func() {
+		a.rounded(panel, raised, 0, 0, dialogRadius, dialogRadius).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
 				a.bareIcon("前一年", previousIcon, 20, nil, func() { a.pickYear.Update(func(y int) int { return y - 1 }) }).Style(s.Margin(0, 0, 0, -12))
 				ui.Textf("%d 年", a.pickYear).Style(s.FontSize(17), s.FontWeight(s.Semibold))
@@ -449,11 +476,11 @@ func (a *app) pickMonth(month string, today bool) {
 		return
 	}
 	a.monthTarget.Set(month)
+	a.showMonth(month)
 	a.cancelPick = ui.Current().After(motion("indicator").duration, func() {
 		a.cancelPick = nil
 		a.monthOpen.Set(false)
 		a.monthTarget.Set("")
-		a.showMonth(month)
 	})
 }
 
@@ -557,7 +584,7 @@ func (a *app) ring(ring func() screen.Ring) {
 		})))
 		ui.Row().Key("ring-dots").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(44), s.Justify(s.Center), s.Gap(6)).Children(func() {
 			for _, mode := range []screen.RingMode{screen.RingBalance, screen.RingBudget} {
-				a.smoothBox(ui.Row().Style(s.Width(6), s.Height(6)), func(r roles) s.Color {
+				a.roundedBox(ui.Row().Style(s.Width(6), s.Height(6)), func(r roles) s.Color {
 					if ring().Mode == mode {
 						return r.Text
 					}
@@ -573,39 +600,28 @@ type ringPaint struct {
 	over, empty            bool
 }
 
+var ringPad = ringSegmentGap / math.Hypot(ringRadius-ringBand/2, ringRadius+ringBand/2)
+
 func (a *app) paintRing(p *ui.Painter, box ui.Rect, r ringPaint) {
 	rl := ui.Untrack(a.look.Get).of(p.Theme().Dark)
 	cx, cy := box.X+box.W/2, box.Y+box.H/2
-	arc := func(from, to float32, color s.Color) {
-		if to <= from {
+	inner, outer := float32(ringRadius-ringBand/2), float32(ringRadius+ringBand/2)
+	turn := 2 * math.Pi
+	sector := func(from, to, pad float64, color s.Color) {
+		if to-from < 0.001 {
 			return
 		}
-		steps := max(2, int((to-from)*120))
-		path := new(ui.Path).Cap(ui.ButtCap)
-		for i := 0; i <= steps; i++ {
-			t := float64(from + (to-from)*float32(i)/float32(steps))
-			angle := t*2*math.Pi - math.Pi/2
-			x, y := cx+ringRadius*float32(math.Cos(angle)), cy+ringRadius*float32(math.Sin(angle))
-			if i == 0 {
-				path.MoveTo(x, y)
-			} else {
-				path.LineTo(x, y)
-			}
+		if to-from > 0.999 {
+			from, to, pad = 0, 1, 0
 		}
-		p.StrokePath(path, ringBand, color)
+		p.FillPath(chart.Sector(cx, cy, inner, outer, chart.Slice{Start: from * turn, End: to * turn, Pad: pad}), color)
 	}
-	p.StrokePath(new(ui.Path).Circle(cx, cy, ringRadius), ringBand, rl.Surface)
-	gap := float32(ringSegmentGap) / (2 * math.Pi * ringRadius)
-	balance := 1 - r.budget
-	income := min(max(r.income, 0), 1)
-	length := min(max(r.length, 0), 1)
+	sector(0, 1, 0, rl.Surface)
+	balance := float64(1 - r.budget)
+	income := float64(min(max(r.income, 0), 1))
+	length := float64(min(max(r.length, 0), 1))
 	if !r.empty && balance > 0 {
-		switch {
-		case income >= 0.999:
-			arc(0, 1, rl.Income.Alpha(balance))
-		case income > 0.001:
-			arc(gap/2, income-gap/2, rl.Income.Alpha(balance))
-		}
+		sector(0, income, ringPad, rl.Income.Alpha(float32(balance)))
 	}
 	target := rl.Accent
 	if r.over {
@@ -615,13 +631,11 @@ func (a *app) paintRing(p *ui.Painter, box ui.Rect, r ringPaint) {
 	if r.empty {
 		color = target.Alpha(r.budget)
 	}
-	switch {
-	case length >= 0.999:
-		arc(0, 1, color)
-	case length > 0.001:
-		trim := gap / 2 * balance
-		arc(1-length+trim, 1-trim, color)
+	pad := ringPad * balance
+	if income < 0.001 {
+		pad = 0
 	}
+	sector(1-length, 1, pad, color)
 }
 
 func (a *app) homeCalendar(pg *pager, slot string, home func() screen.Home) {
@@ -753,7 +767,7 @@ func (a *app) searchBox() {
 	fade.Set(1)
 	box := ui.Row().Key("search-field").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Padding(0, 0, 0, 12), s.Gap(8), s.Align(s.Center),
 		s.Origin(1, 0.5), ui.LivePose(ui.AnimatedPose{Scale: scale}), ui.LiveOpacity(fade))
-	a.smoothBox(box, surface, func() ringKind {
+	a.roundedBox(box, surface, func() ringKind {
 		if focused.Get() {
 			return ringAccent
 		}

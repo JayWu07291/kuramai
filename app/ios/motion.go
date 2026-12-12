@@ -56,6 +56,7 @@ var motions = map[string]motionToken{
 	"view-fade":           {duration: ms(200), curve: easeOut},
 	"view-rest-in":        {duration: ms(250), delay: ms(225), curve: easeOut},
 	"day-slide":           {duration: ms(400), curve: continuity},
+	"compact-summary":     {duration: ms(200), curve: easeOut},
 }
 
 func motion(name string) motionToken {

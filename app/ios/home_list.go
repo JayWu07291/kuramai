@@ -124,7 +124,7 @@ func (a *app) cardPart(it cardItem) {
 			if it.Last {
 				radii = []float32{cardRadius}
 			}
-			a.smoothFill(ui.Row().Key("head").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)), surface, radii...).Children(func() {
+			a.rounded(ui.Row().Key("head").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)), surface, radii...).Children(func() {
 				ui.Text(it.Head).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
 				if it.Total.Text != "" {
 					total := it.Total
@@ -141,7 +141,7 @@ func (a *app) cardPart(it cardItem) {
 		})
 	case partNone:
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, pageX)).Children(func() {
-			a.smoothFill(ui.Row().Key("none").Style(s.Width(s.Fill), s.Height(listRow), s.Justify(s.Center), s.Align(s.Center)), surface, 0, 0, cardRadius, cardRadius).Children(func() {
+			a.rounded(ui.Row().Key("none").Style(s.Width(s.Fill), s.Height(listRow), s.Justify(s.Center), s.Align(s.Center)), surface, 0, 0, cardRadius, cardRadius).Children(func() {
 				ui.Text(it.Head).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
 			})
 		})
@@ -199,10 +199,10 @@ func (a *app) txRow(it cardItem) {
 				return 1
 			}),
 			ui.Animate(&ui.Transition{Animation: motion("row-fade-out").animation(), Opacity: true}))
-		a.smoothFill(box, surface, radii...).Children(func() {
+		a.rounded(box, surface, radii...).Children(func() {
 			var row ui.Element
 			if r.DeleteID != "" {
-				row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, text: "刪除", icon: deleteIcon, danger: true, line: it.Line, height: height, act: func() {
+				row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, text: "刪除", icon: deleteIcon, danger: true, held: true, line: it.Line, height: height, act: func() {
 					a.askDelete(r.DeleteID)
 				}})
 			} else {
@@ -275,18 +275,25 @@ func (a *app) askDelete(txID string) {
 	a.askingTxDelete.Set(true)
 }
 
+func (a *app) keepTransaction() {
+	a.askingTxDelete.Set(false)
+	a.deletingTx = ""
+	a.openSwipe.Set("")
+}
+
 func (a *app) deleteTransaction() {
 	a.askingTxDelete.Set(false)
 	id := a.deletingTx
 	a.deletingTx = ""
 	sub, err := a.state.DeleteTransaction(id)
 	if err != nil {
+		a.openSwipe.Set("")
 		a.platform.Haptic(HapticError)
 		a.showError("沒有刪除：" + err.Error())
 		return
 	}
 	a.platform.Haptic(HapticWarning)
-	a.leaveThenWrite(id, sub, 0)
+	a.leaveThenWrite(id, sub, motion("dialog-into-control").duration)
 }
 
 func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Duration) {
@@ -299,6 +306,7 @@ func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Durati
 				if a.leavingTx.Peek() == id {
 					a.leavingTx.Set("")
 				}
+				a.openSwipe.Set("")
 			})
 		})
 	})
@@ -319,7 +327,7 @@ func (a *app) homeSkeleton() {
 	pulse.Set(0.45)
 	c := ui.Current()
 	bone := func(key string, w, h, radius float32, fill func(roles) s.Color, attrs ...s.Attr) {
-		a.smoothBox(ui.Row().Key(key).Style(append([]s.Attr{s.Width(w), s.Height(h), s.NoShrink(true)}, attrs...)...), fill, nil, radius)
+		a.roundedBox(ui.Row().Key(key).Style(append([]s.Attr{s.Width(w), s.Height(h), s.NoShrink(true)}, attrs...)...), fill, nil, radius)
 	}
 	ui.Column().Key("skeleton").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, 0, 0), ui.LiveOpacity(pulse)).Role(ui.RoleProgress).Label("載入中").Children(func() {
 		ui.Box().Key("skeleton-summary").Style(s.Width(s.Fill), s.Height(summaryHeight), s.Position(s.Relative)).Children(func() {
@@ -389,6 +397,7 @@ func (a *app) stretched(key func() int, fill func(roles) s.Color, radius float32
 			return 1
 		}
 	}
-	a.smoothBox(ui.Row().Key("stretch").Style(s.Width(s.Fill), s.Height(s.Fill), s.ScaleX(scale(1.22)), s.ScaleY(scale(0.85)),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: peak, Ease: ind.ease()}, Pose: true})), fill, nil, radius)
+	ui.Row().Key("stretch").Style(s.Width(s.Fill), s.Height(s.Fill), s.ScaleX(scale(1.22)), s.ScaleY(scale(0.85)),
+		s.Background(a.color(fill)), s.Radius(radius),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: peak, Ease: ind.ease()}, Pose: true}))
 }

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestUIKitFindsPlainRadiusAndDefaultWidgets(t *testing.T) {
+func TestUIKitFindsDefaultWidgets(t *testing.T) {
 	src := `package main
 
 import (
@@ -23,7 +23,7 @@ func view() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"app/ios/view.go:9: ui.Button", "app/ios/view.go:9: s.Radius", "app/ios/view.go:10: ui.Toggle"}
+	want := []string{"app/ios/view.go:9: ui.Button", "app/ios/view.go:10: ui.Toggle"}
 	if len(got) != len(want) {
 		t.Fatalf("找到 %q，要 %d 處", got, len(want))
 	}
@@ -55,15 +55,15 @@ func view() {
 func TestUIKitFollowsTheImportName(t *testing.T) {
 	src := `package main
 
-import st "github.com/egoist/mygo/style"
+import u "github.com/egoist/mygo/ui"
 
-var corner = st.Radius(8)
+var save = u.Button("存檔")
 `
 	got, err := uiKitProblems("app/ios/view.go", []byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 {
-		t.Errorf("別名 st 的 Radius 找到 %q，要 1 處", got)
+		t.Errorf("別名 u 的 Button 找到 %q，要 1 處", got)
 	}
 }

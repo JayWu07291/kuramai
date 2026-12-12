@@ -282,7 +282,7 @@ func (a *app) typingPanel(sh entrySheet) {
 				s.Bottom(func() s.Length { return s.Px(safe.Get().Bottom) }),
 				s.Padding(12, pageX, 8), s.Gap(4),
 				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})), s.Enter(s.Y(40)), s.Exit(s.Y(40)))
-			a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
+			a.rounded(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(8)).Children(func() {
 					if sh == sheetItemText {
 						ui.Icon(categoryIcon(e.SubcategoryIcon(e.SubcategoryID))).Style(s.FontSize(24), s.TextColor(s.Palette.Accent), s.NoShrink(true))

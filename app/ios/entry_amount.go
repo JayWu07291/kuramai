@@ -31,7 +31,7 @@ func (a *app) entryForm(key string) {
 			return s.Attr{}
 		}),
 	).OnPointer(func(ui.PointerEvent) {})
-	a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
+	a.rounded(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
 		a.kindBody(key, func(e *screen.Entry) {
 			h := float32(formHeight - 12)
 			if e.Kind != rules.KindTransfer && e.HasSecond() {
@@ -112,7 +112,7 @@ func (a *app) paidRow(e *screen.Entry) {
 }
 
 func (a *app) currencyTag(key, code string, open bool, choose func()) {
-	el := a.smoothBox(ui.Row().Key(key).Style(s.Width(48), s.Height(28), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)),
+	el := a.roundedBox(ui.Row().Key(key).Style(s.Width(48), s.Height(28), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)),
 		raised, nil, tagRadius).Role(ui.RoleButton).Label("幣別 " + code)
 	if open {
 		el.Focusable().OnClick(choose)
@@ -150,7 +150,7 @@ func (a *app) amountBox(b amountBox) {
 	if b.active {
 		ring = ringAccent
 	}
-	el := a.smoothBox(ui.Column().Key(b.key).Style(attrs...), raised, func() ringKind { return ring }, inputRadius).Label(b.label)
+	el := a.roundedBox(ui.Column().Key(b.key).Style(attrs...), raised, func() ringKind { return ring }, inputRadius).Label(b.label)
 	if b.choose != nil {
 		el.Role(ui.RoleButton).Focusable().OnClick(b.choose)
 	}
@@ -185,7 +185,7 @@ func (a *app) itemBox(e *screen.Entry, height float32, full bool) {
 	} else {
 		attrs = append(attrs, s.Grow(1), s.Basis(0))
 	}
-	a.smoothBox(ui.Row().Key("item").Style(attrs...), raised, nil, inputRadius).Role(ui.RoleButton).Label("品項").Focusable().OnClick(func() {
+	a.roundedBox(ui.Row().Key("item").Style(attrs...), raised, nil, inputRadius).Role(ui.RoleButton).Label("品項").Focusable().OnClick(func() {
 		a.openSheet(e, sheetItemText)
 	}).Children(func() {
 		text, color := e.Item, s.Palette.Text
@@ -254,7 +254,7 @@ func (a *app) itemChips(e *screen.Entry) {
 }
 
 func (a *app) datePill(e *screen.Entry) {
-	a.smoothFill(ui.Row().Key("date").Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)), raised, capsule).Children(func() {
+	a.rounded(ui.Row().Key("date").Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)), raised, capsule).Children(func() {
 		a.bareIcon("前一天", previousIcon, 18, nil, func() {
 			e.ShiftDate(-1)
 			a.bump()
@@ -390,9 +390,9 @@ func (a *app) entryPad(key string) {
 				}
 			},
 		})
-		a.smoothFill(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
+		a.rounded(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
 			ui.Row().Key("grabber").Style(s.Width(s.Fill), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).Label("往下滑關掉計算機").Children(func() {
-				a.smoothBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
+				a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
 			a.kindBody(key, func(e *screen.Entry) {
 				a.calculator(activeBox(e), func(k screen.CalcKey) {

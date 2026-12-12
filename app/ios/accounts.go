@@ -279,7 +279,7 @@ func (a *app) dateField(name string, date *string, onChange func()) {
 	month := ui.NewSignal(monthOfDate(*date))
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.Text(name).Style(s.Grow(1), s.TextColor(s.Palette.TextMuted))
-		a.smoothBox(ui.Row().Key("date-"+name).Style(s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(8)), raised, nil, capsule).
+		a.roundedBox(ui.Row().Key("date-"+name).Style(s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(8)), raised, nil, capsule).
 			Role(ui.RoleButton).Label(name + " " + *date).Focusable().OnClick(func() {
 			month.Set(monthOfDate(*date))
 			open.Set(true)

@@ -154,7 +154,7 @@ type menuItem struct {
 
 func (a *app) menu(anchor ui.Element, open *ui.Signal[bool], items []menuItem) {
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		a.smoothFill(panel.Style(s.Width(240), s.Padding(8, 0), s.Background(s.Transparent), s.BorderWidth(0), s.Shadow(s.BoxShadow{}),
+		a.rounded(panel.Style(s.Width(240), s.Padding(8, 0), s.Background(s.Transparent), s.BorderWidth(0), s.Shadow(s.BoxShadow{}),
 			ui.Animate(enterExit("grow-from-control", "menu-into-control", ui.Transition{Opacity: true, Pose: true})),
 			s.Enter(s.Opacity(0), s.Scale(0.2)), s.Exit(s.Opacity(0), s.Scale(0.2))), surface, cardRadius)
 		for _, it := range items {

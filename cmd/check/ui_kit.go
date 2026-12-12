@@ -15,13 +15,11 @@ import (
 
 const (
 	uiKitDir    = "app/ios/"
-	mygoStyle   = "github.com/egoist/mygo/style"
 	mygoUI      = "github.com/egoist/mygo/ui"
 	uiKitReason = "照 DESIGN.md 和 kuramai-iPhone/DECISIONS.md 用 app/ios 自繪的元件"
 )
 
 var uiKitBanned = map[string]map[string]string{
-	mygoStyle: {"Radius": "圓角一律平滑：改用 smoothBox、smoothFill 或 cornerMask，膠囊 capsule、正圓 circle"},
 	mygoUI: {
 		"Button":    "按鈕改用 pill 或 pillOf",
 		"Toggle":    "晶片改用 chip",

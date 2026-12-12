@@ -106,6 +106,7 @@ motion:
   view-fade: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
   view-rest-in: { duration: 250ms, delay: 225ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
   day-slide: { duration: 400ms, timingFunction: "cubic-bezier(.32, .72, 0, 1)" }
+  compact-summary: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
 components:
   window: { backgroundColor: "{colors.dark.background}", textColor: "{colors.dark.text}", typography: "{typography.body}" }
   button-primary: { backgroundColor: "{colors.dark.accent}", textColor: "{colors.dark.accent-text}", typography: "{typography.headline}", rounded: "{rounded.full}", height: 50px }
@@ -229,12 +230,12 @@ Besides the two default themes above (`default-dark` 蔚藍漂流, `default-ligh
 
 ## Shapes
 
-- The radius and the box decide the shape: below half the short side, a rounded rectangle with continuous corners (smoothing 60%, the figma-squircle path); at or above it, a capsule or a circle whose ends are true half circles.
-- A capsule's radius is written `999` and a circle's `50%`, so the shape never depends on a measured height.
+- The radius and the box decide the shape: below half the short side, a rounded rectangle with plain circular corners, MyGO's own `s.Radius`; at or above it, a capsule or a circle whose ends are true half circles. The app draws no continuous (squircle) corners of its own, so fills, clips, borders and the bar material all follow the same native corner.
+- A capsule's and a circle's radius is written `999`, so the shape never depends on a measured height.
 - Radii come from one base and one rule. The base is 12 (an input, the amount box, a box inside a card). A container's radius is 12 plus its padding to the boxes inside it: card and menu 20, dialog 28, Bottom Sheet 36. A box `p` in from a container of radius `R` takes `R − p`; below 8 the padding shrinks instead.
 - Every panel pinned to the bottom edge takes the sheet's 36 on its top corners only: the calculator, the entry page's form, the input row on the keyboard.
 - The one smaller radius is a tag's 8, for a small label in the middle of a row.
-- Buttons, chips, capsules and round keys are capsules or circles by the rule above. The prototype's `kp-pill` and `kl-pill` classes only approximate this rule in CSS.
+- Buttons, chips, capsules and round keys are capsules or circles by the rule above. The prototype's `corner-shape`, `kp-pill` and `kl-pill` are browser approximations; follow this section instead.
 
 ## Motion & Micro-interaction
 
@@ -278,7 +279,8 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Empty state appears / leaves | nothing to show / content arrives | opacity; y | 0; 6 | 1; 0 | ease-out 300 ms / ease-in 180 ms |
 | Loading | fetching remote R2 snapshot list | placeholder opacity | 0.45 | 1 and back | ease-in-out 1.2 s, repeating |
 | Capsules shrink / restore | scroll down past 24 / up | width, height, fill | 370 × 62 | one 60 round + | ease-in-out 350 ms |
-| Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll |
+| Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll, linear 120 ms |
+| Top bar summary | scroll past 180 / back | the line's height; opacity | 0; 0 | 15; 1 | ease-out 200 ms |
 | Colours change | appearance or theme | every colour | old | new | ease-in-out 250 ms, all at once |
 | Streak +1 | the day's first entry, back on 首頁 | the count's scale and opacity | 0.6; 0.4 | 1; 1 | overshoot 300 ms |
 | List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; with no shared card everything fades ease-out 200 ms; beside a shared card the rest fades in ease-out 250 ms after 225 ms |

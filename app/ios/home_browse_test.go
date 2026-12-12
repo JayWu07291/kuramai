@@ -80,7 +80,7 @@ func TestSwipingARowLeftDeletesItOnlyAfterConfirming(t *testing.T) {
 	if n := liveCount(t, a); n != 1 {
 		t.Fatalf("列還沒收起就刪除了，帳本有 %d 筆", n)
 	}
-	tt.Advance(settleTime)
+	tt.Advance(motion("dialog-into-control").duration + settleTime)
 	jobs(a).drain()
 	tt.Frame()
 	if n := liveCount(t, a); n != 0 {
@@ -235,17 +235,18 @@ func TestTappingASwipedRowClosesItInsteadOfOpeningIt(t *testing.T) {
 	}
 }
 
-func TestClosingTheMonthPanelRightAfterAPickKeepsTheMonth(t *testing.T) {
+func TestAPickedMonthSlidesInWhileTheIndicatorMoves(t *testing.T) {
 	_, tt := homeShows(t, totals())
 	openMonths(t, tt)
 	click(t, tt, "10 月")
 	tt.Advance(100 * time.Millisecond)
-	if err := tt.Click("2026 年 11 月，選擇月份"); err != nil {
+	wantTexts(t, tt, "2026 年 10 月", "本月")
+	if err := tt.Click("2026 年 10 月，選擇月份"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(settleTime)
-	wantTexts(t, tt, "2026 年 11 月")
-	noTexts(t, tt, "2026 年 10 月")
+	wantTexts(t, tt, "2026 年 10 月")
+	noTexts(t, tt, "2026 年 11 月", "本月")
 }
 
 func TestTheSearchFieldGrowsOutOfTheSearchButton(t *testing.T) {
