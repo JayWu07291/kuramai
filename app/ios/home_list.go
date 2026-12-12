@@ -10,13 +10,17 @@ import (
 )
 
 func calendarHeight(month string) float32 {
-	rows := 0
-	for _, week := range screen.MonthWeeks(month) {
+	return float32(18 + 4 + len(datedWeeks(screen.MonthWeeks(month)))*calendarRow + 16)
+}
+
+func datedWeeks(weeks [6][7]string) [][7]string {
+	var out [][7]string
+	for _, week := range weeks {
 		if week != [7]string{} {
-			rows++
+			out = append(out, week)
 		}
 	}
-	return float32(18 + 4 + rows*calendarRow + 16)
+	return out
 }
 
 type cardPart int
@@ -210,7 +214,7 @@ func (a *app) txRow(it cardItem) {
 		a.rounded(box, surface, radii...).Children(func() {
 			var row ui.Element
 			if r.DeleteID != "" {
-				row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, icon: deleteIcon, danger: true, held: true, line: it.Line, height: height, act: func() {
+				row = a.swipeRow(swipe{key: "swipe-" + r.Key, label: "刪除" + r.Title, icon: deleteIcon, danger: true, keepOpen: true, line: it.Line, height: height, act: func() {
 					a.askDelete(r.DeleteID)
 				}})
 			} else {
@@ -286,7 +290,12 @@ func (a *app) askDelete(txID string) {
 func (a *app) keepTransaction() {
 	a.askingTxDelete.Set(false)
 	a.deletingTx = ""
-	a.openSwipe.Set("")
+	open := a.openSwipe.Peek()
+	ui.Current().After(motion("dialog-into-control").duration, func() {
+		if a.openSwipe.Peek() == open {
+			a.openSwipe.Set("")
+		}
+	})
 }
 
 func (a *app) deleteTransaction() {
@@ -307,6 +316,7 @@ func (a *app) deleteTransaction() {
 func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Duration) {
 	c := ui.Current()
 	leave := motion("row-collapse")
+	open := a.openSwipe.Peek()
 	c.After(after, func() {
 		a.leavingTx.Set(id)
 		c.After(leave.delay+leave.duration, func() {
@@ -314,7 +324,9 @@ func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Durati
 				if a.leavingTx.Peek() == id {
 					a.leavingTx.Set("")
 				}
-				a.openSwipe.Set("")
+				if a.openSwipe.Peek() == open {
+					a.openSwipe.Set("")
+				}
 			})
 		})
 	})

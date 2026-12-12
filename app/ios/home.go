@@ -203,7 +203,7 @@ func (a *app) homeList(home func() screen.Home) {
 	if a.viewAnim == viewToList {
 		fade := []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
 		first, rest = fade, fade
-		if h := ui.Untrack(home); len(h.Days) > 0 && h.Days[0].Date == a.state.MonthCalendar().Picked {
+		if leadsWith(ui.Untrack(home), a.state.MonthCalendar().Picked) {
 			first = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), Pose: true}), s.Enter(s.Y(calendarHeight(a.state.Month)))}
 			rest = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-rest-in").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
 		}
@@ -230,6 +230,8 @@ func (a *app) homeList(home func() screen.Home) {
 		a.cardList("rest", "home", func() []cardItem { return gapped(dayItems(otherDays(home().Days), "")) })
 	})
 }
+
+func leadsWith(h screen.Home, date string) bool { return len(h.Days) > 0 && h.Days[0].Date == date }
 
 func firstDay(days []screen.HomeDay) []screen.HomeDay { return days[:min(len(days), 1)] }
 
@@ -448,7 +450,7 @@ func (a *app) monthCells(c *ui.Context) {
 			off := func() bool { return !a.state.CanShowMonth(month()) }
 			ui.Row().Key(fmt.Sprint("month-", i+1)).Style(s.Height(monthCell), s.Justify(s.Center), s.Align(s.Center), s.Disabled(s.Opacity(0.4))).
 				Role(ui.RoleButton).Label(fmt.Sprintf("%d 月", i+1)).Checked(on).Disabled(off).Focusable().OnClick(func() {
-				if off() {
+				if off() || a.cancelPick != nil {
 					return
 				}
 				a.platform.Haptic(HapticSelection)
@@ -677,19 +679,20 @@ func (a *app) homeCalendar(pg *pager, slot string, home func() screen.Home) {
 	}
 	rolled := s.ClipInset(s.Inset{Bottom: 100, Percent: true})
 	unroll := motion("view-unroll")
-	shares := func(date string) bool {
-		h := ui.Untrack(home)
-		return len(h.Days) > 0 && h.Days[0].Date == date
-	}
+	shares := func(date string) bool { return leadsWith(ui.Untrack(home), date) }
 	toCalendar := a.viewAnim == viewToCalendar
-	grid := []s.Attr{s.Width(s.Fill), s.Padding(0, pageX, 16), s.Exit(rolled)}
+	fade := motion("view-fade")
+	grid := []s.Attr{s.Width(s.Fill), s.Padding(0, pageX, 16), s.Dynamic(func() s.Attr {
+		if shares(calNow().Picked) {
+			return s.Of(ui.Animate(&ui.Transition{Animation: unroll.animation(), ClipInset: true, Opacity: true}), s.Exit(rolled))
+		}
+		return s.Of(ui.Animate(&ui.Transition{Animation: fade.animation(), ClipInset: true, Opacity: true}), s.Exit(s.Opacity(0)))
+	})}
 	switch {
 	case toCalendar && shares(ui.Untrack(calNow).Picked):
-		grid = append(grid, ui.Animate(&ui.Transition{Animation: unroll.animation(), ClipInset: true}), s.Enter(rolled))
+		grid = append(grid, s.Enter(rolled))
 	case toCalendar:
-		grid = append(grid, ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true, ClipInset: true, ExitDuration: unroll.duration, ExitEase: unroll.ease()}), s.Enter(s.Opacity(0)))
-	default:
-		grid = append(grid, ui.Animate(&ui.Transition{Animation: unroll.animation(), ClipInset: true}))
+		grid = append(grid, s.Enter(s.Opacity(0)))
 	}
 	ui.Column().Key("calendar").Style(grid...).Children(func() {
 		ui.DynamicOn(notes, func(weeks [6][7]screen.CalendarDay) {
