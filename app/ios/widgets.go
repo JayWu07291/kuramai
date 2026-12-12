@@ -89,15 +89,11 @@ const (
 
 func materialTint(r roles) s.Color { return r.Surface.Alpha(0.72) }
 
-func floatBottom(safe ui.Reader[ui.Insets]) func() s.Length {
-	return func() s.Length { return s.Px(floatOffset - safe.Get().Bottom) }
-}
-
 func (a *app) tabCapsule() {
 	c := ui.Current()
 	mini := func() bool {
 		a.rev.Get()
-		return a.capsuleMini.Get() && a.state.Tab == screen.TabHome
+		return a.capsuleMini.Get() && (a.state.Tab == screen.TabHome || a.state.Tab == screen.TabAccounts)
 	}
 	t := ui.AnimateTo(func() float32 {
 		if mini() {
@@ -230,16 +226,32 @@ type floatingAction struct {
 }
 
 func (a *app) floatingActions(actions ...floatingAction) {
-	safe := ui.Current().SafeArea()
+	a.shrinkingActions(nil, actions...)
+}
+
+func (a *app) shrinkingActions(compact func() bool, actions ...floatingAction) {
+	if compact == nil {
+		compact = func() bool { return false }
+	}
 	ui.Row().Key("floating-actions").Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Justify(s.Center), s.Gap(12),
-		s.Bottom(floatBottom(safe)),
+		s.Bottom(floatOffset),
 	).Children(func() {
 		for _, act := range actions[:min(len(actions), 2)] {
-			a.rounded(ui.Row().Key(act.label).Style(s.Height(50), s.Padding(0, 20), s.Align(s.Center), s.Gap(8)).
+			a.rounded(ui.Row().Key(act.label).Style(s.Height(50), s.Align(s.Center),
+				s.Padding(func() s.Edges {
+					if compact() {
+						return s.Pad(0, 15)
+					}
+					return s.Pad(0, 20)
+				}),
+				ui.Animate(&ui.Transition{Animation: motion("capsule-shrink").animation(), Size: true})).
 				Role(ui.RoleButton).Label(act.label).Focusable().OnClick(act.do), surface, capsule).Children(func() {
-				ui.Icon(act.icon).Style(s.FontSize(24))
-				ui.Text(act.label).Style(s.FontSize(17), s.FontWeight(s.Semibold))
+				ui.Icon(act.icon).Style(s.FontSize(20), s.TextColor(a.color(accent)))
+				ui.Show(func() bool { return !compact() }, func() {
+					ui.Text(act.label).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.Margin(0, 0, 0, 8), s.SingleLine(true),
+						ui.Animate(enterExit("selection", "selection", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
+				})
 			})
 		}
 	})
@@ -462,6 +474,7 @@ type emptyAction struct {
 	label     string
 	icon      *ui.SVG
 	secondary bool
+	busy      func() bool
 	do        func()
 }
 
@@ -488,8 +501,9 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 				}
 				pill := a.pillOf(action.label, kind, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
 				if action.icon != nil {
+					spin := spinWhile(action.busy)
 					pill.Children(func() {
-						ui.Icon(action.icon).Key("icon").Style(s.FontSize(20), s.Order(-1))
+						ui.Icon(action.icon).Key("icon").Style(s.FontSize(20), s.Order(-1), s.Rotate(spin))
 					})
 				}
 			})
@@ -541,4 +555,20 @@ func (a *app) toastHost() {
 			})
 		})
 	})
+}
+
+func spinWhile(busy func() bool) func() float32 {
+	if busy == nil {
+		return func() float32 { return 0 }
+	}
+	turn := motion("loading")
+	angle := ui.NewAnimated(float32(0), ui.Animation{Duration: turn.duration, Ease: turn.ease()})
+	more := func() {
+		if busy() && angle.Settled() {
+			angle.Set(angle.Peek() + 360)
+		}
+	}
+	ui.Watch(busy, func(bool, bool) { more() })
+	ui.Watch(angle.Settled, func(bool, bool) { more() })
+	return angle.Get
 }

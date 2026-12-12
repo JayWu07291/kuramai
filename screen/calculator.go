@@ -78,6 +78,8 @@ func (c Calculator) waiting() bool { return c.pending != "" }
 
 func (c Calculator) blank() bool { return c.text == "" && !c.waiting() }
 
+func (c Calculator) Blank() bool { return c.blank() }
+
 func (c Calculator) value() *big.Rat {
 	if c.exact != nil {
 		return c.exact

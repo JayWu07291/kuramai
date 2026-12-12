@@ -128,6 +128,10 @@ func (a *App) OpenTransaction(id string) {
 		a.openRecordedCount(tx, a.settingsBase)
 		return
 	}
+	if sale, ok := a.recordedSale(tx); ok {
+		a.openRecordedSale(tx, sale)
+		return
+	}
 	e, err := editEntry(tx, a.settingsBase)
 	if err != nil {
 		return
@@ -156,4 +160,14 @@ func accountCurrency(s rules.Settings, id string) string {
 		return ""
 	}
 	return s.PaymentAccounts[i].Currency
+}
+
+func (a *App) recordedSale(tx rules.TransactionRow) (rules.Transfer, bool) {
+	from, ok := a.paymentAccount(tx.AccountID)
+	if tx.Kind != rules.KindTransfer || !ok || from.Kind != rules.AccountInvestment {
+		return rules.Transfer{}, false
+	}
+	content, err := rules.DecodeRow(tx, from.Currency)
+	t, isTransfer := content.(rules.Transfer)
+	return t, err == nil && isTransfer
 }

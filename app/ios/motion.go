@@ -57,6 +57,17 @@ var motions = map[string]motionToken{
 	"view-rest-in":        {duration: ms(250), delay: ms(225), curve: easeOut},
 	"day-slide":           {duration: ms(400), curve: continuity},
 	"compact-summary":     {duration: ms(200), curve: easeOut},
+	"pad-out":             {duration: ms(250), curve: easeIn},
+	"refuse":              {duration: ms(300), curve: easeOut},
+}
+
+func refuse(x *ui.Animated) {
+	if x == nil {
+		return
+	}
+	ease := motion("refuse").ease()
+	step := motion("refuse").duration / 4
+	x.Play([]ui.Keyframe{{At: 0, Value: 0}, {At: step, Value: -8, Ease: ease}, {At: 2 * step, Value: 6, Ease: ease}, {At: 3 * step, Value: -3, Ease: ease}, {At: 4 * step, Value: 0, Ease: ease}})
 }
 
 func motion(name string) motionToken {

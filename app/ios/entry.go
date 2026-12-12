@@ -251,21 +251,3 @@ func (a *app) transferCells(e *screen.Entry) {
 		cells("to", e.ToAccountID, e.AccountID, e.ChooseToAccount)
 	})
 }
-
-func label(text string) ui.Element {
-	return ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-}
-
-func (a *app) chips(title string, choices []screen.Choice, chosen func(id string) bool, choose func(id string), extra func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-		label(title)
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
-			for _, choice := range choices {
-				a.chip(choice.ID, choice.Name, func() bool { return chosen(choice.ID) }, true, func() { choose(choice.ID) })
-			}
-			if extra != nil {
-				extra()
-			}
-		})
-	})
-}

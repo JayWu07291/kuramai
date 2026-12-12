@@ -113,7 +113,17 @@ func stills() []still {
 		{"home-search", func(t *testing.T) *appTester { tt := screenHome(t); tap(t, tt, "搜尋"); return tt }},
 		{"stats", screenTab("統計")},
 		{"accounts", func(t *testing.T) *appTester { return screenAccounts(t) }},
+		{"accounts-loading", func(t *testing.T) *appTester {
+			a := offlineApp(t)
+			a.state.Open(screen.TabAccounts)
+			return tester(a)
+		}},
 		{"account-form", func(t *testing.T) *appTester { return screenAccounts(t, "新增付款帳戶") }},
+		{"accounts-archived", func(t *testing.T) *appTester { return screenAccounts(t, "已封存，1") }},
+		{"account-page", func(t *testing.T) *appTester { return screenAccounts(t, "現金，$-500") }},
+		{"account-settings", func(t *testing.T) *appTester { return screenAccounts(t, "玉山", "帳戶設定") }},
+		{"account-count", func(t *testing.T) *appTester { return screenAccounts(t, "玉山", "盤點") }},
+		{"account-sell", func(t *testing.T) *appTester { return screenAccounts(t, "元大證券", "賣出") }},
 		{"settings", screenTab("設定")},
 		{"entry-calculator", func(t *testing.T) *appTester { _, tt := entryApp(t); return tt }},
 		{"entry-expense", func(t *testing.T) *appTester { return screenEntry(t) }},

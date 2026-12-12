@@ -329,7 +329,7 @@ func (a *App) sendSettingsChange(change *FormChange, c rules.Change, forEntry bo
 			return a.changeFailed(change, errorText(err))
 		}
 	}
-	sub, ok := a.sendChange(change, c)
+	sub, ok := a.sendChanges(change, c)
 	if ok {
 		a.changeSending.settings, a.changeSending.forEntry = c, forEntry
 	}

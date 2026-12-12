@@ -239,19 +239,23 @@ func TestOKOnACashCountWhileAnOperatorWaitsIsEquals(t *testing.T) {
 
 func TestANegativeOpeningBalanceIsTypedAsZeroMinusTheAmount(t *testing.T) {
 	a := accountsApp(t)
-	a.OpenOpening("cash")
+	a.OpenOpening("esun")
 	typeAmount(a.OpeningForm, "0−500=")
 	if got := a.OpeningForm.Amount.Display(); got != "-500" {
 		t.Errorf("期初餘額顯示 %q，要 -500", got)
 	}
 }
 
-func TestOKOnAFormSavesTheZeroItShows(t *testing.T) {
+func TestOKOnABlankCashCountSavesNothing(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenCashCount("cash")
+	if _, ok := a.CashCountSave(noon()); ok {
+		t.Fatal("實際金額空白也存了，會把帳上餘額全部記成未記錄的支出")
+	}
+	typeAmount(a.CashCount, "0")
 	sub, ok := a.CashCountSave(noon())
 	if !ok {
-		t.Fatalf("顯示 %q，按 OK 不能儲存：%s", a.CashCount.Actual.Display(), a.CashCount.Change.Error)
+		t.Fatalf("輸入 0 不能儲存：%s", a.CashCount.Change.Error)
 	}
 	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.CashCount).ActualAmount; got != 0 {
 		t.Errorf("實際金額 %d，要 0", got)

@@ -98,3 +98,42 @@ func TestAccountBalanceAtCountsUpToTheEndOfTheDayWithoutTheExcludedTransaction(t
 		}
 	}
 }
+
+func TestTheBookBalanceOfACountLeavesOutLaterCountsOfItsDay(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		spend("a", "2026-11-02", "cash", 100*k, at(1)),
+		count("early", "2026-11-02", "cash", 850*k, at(2)),
+		count("late", "2026-11-02", "cash", 800*k, at(3)),
+	)
+	for _, c := range []struct {
+		tx   string
+		want int64
+	}{{"early", 900 * k}, {"late", 850 * k}, {"", 800 * k}} {
+		got, err := s.CountBookBalance(bg, "cash", "2026-11-02", c.tx)
+		if err != nil || got != c.want {
+			t.Errorf("盤點 %q 的帳上餘額 %d（%v），要 %d", c.tx, got/k, err, c.want/k)
+		}
+	}
+}
+
+func TestTheBookBalanceOfAMovedCountStartsFromTheCountBeforeIt(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		spend("a", "2026-11-02", "cash", 100*k, at(1)),
+		count("mon", "2026-11-03", "cash", 850*k, at(2)),
+		count("tue", "2026-11-04", "cash", 800*k, at(3)),
+		spend("b", "2026-11-04", "cash", 30*k, at(4)),
+	)
+	got, err := s.CountBookBalance(bg, "cash", "2026-11-05", "mon")
+	if err != nil || got != 800*k {
+		t.Errorf("移到 11/5 的盤點，帳上餘額 %d（%v），要 11/4 盤點的 800", got/k, err)
+	}
+	mustCommit(t, s, at(5), rules.Rates{}, rules.EditTransaction{TxID: "mon", Entry: rules.CashCount{Date: "2026-11-05", PaymentAccountID: "cash", ActualAmount: 850 * k}})
+	if bal, err := s.AccountBalanceAt(bg, "cash", "2026-11-05", ""); err != nil || bal != 850*k {
+		t.Errorf("存檔後 11/5 的餘額 %d（%v），要 850", bal/k, err)
+	}
+	if bal, err := s.AccountBalanceAt(bg, "cash", "2026-11-04", ""); err != nil || bal != 800*k {
+		t.Errorf("存檔後 11/4 的餘額 %d（%v），要 800", bal/k, err)
+	}
+}

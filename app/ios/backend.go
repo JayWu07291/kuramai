@@ -149,23 +149,25 @@ func (b *backend) commit(ctx context.Context, changes []rules.Change, now time.T
 	}
 }
 
-type readFor struct{ month, today, query string }
+type readFor struct{ month, today, query, account string }
 
 type reading struct {
 	readFor
-	settings rules.Settings
-	subUses  rules.Uses
-	mtUses   rules.MerchantTagUses
-	home     view.HomeMonthData
-	accounts view.AccountsData
-	streak   view.StreakInfo
-	budget   view.BudgetStatus
-	found    screen.SearchResults
-	findErr  error
-	paired   bool
-	sync     ksync.SyncState
-	version  int64
-	err      error
+	settings  rules.Settings
+	subUses   rules.Uses
+	mtUses    rules.MerchantTagUses
+	home      view.HomeMonthData
+	accounts  view.AccountsData
+	detail    *view.AccountDetailData
+	detailErr error
+	streak    view.StreakInfo
+	budget    view.BudgetStatus
+	found     screen.SearchResults
+	findErr   error
+	paired    bool
+	sync      ksync.SyncState
+	version   int64
+	err       error
 }
 
 func (b *backend) read(ctx context.Context, f readFor) reading {
@@ -186,6 +188,13 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 			r.found = screen.BuildSearch(f.query, rows, r.settings)
 		}
 	}
+	if f.account != "" {
+		if d, err := b.store.AccountDetail(ctx, f.account); err != nil {
+			r.detailErr = err
+		} else {
+			r.detail = &d
+		}
+	}
 	r.paired = b.paired()
 	r.err = errors.Join(errs[:]...)
 	return r
@@ -194,11 +203,17 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 func (r reading) apply(st *screen.App) {
 	if r.err != nil {
 		st.Home.Error = r.err.Error()
+		st.AccountsFailed(r.err)
+		st.AccountDetailFailed(r.account, r.err)
 		return
 	}
 	st.SetSettings(r.settings, r.subUses, r.mtUses)
 	st.SetHomeMonth(r.home)
 	st.SetAccounts(r.accounts)
+	if r.detail != nil {
+		st.SetAccountDetail(*r.detail)
+	}
+	st.AccountDetailFailed(r.account, r.detailErr)
 	st.SetStreak(r.streak)
 	st.SetBudget(r.budget)
 	switch {
@@ -211,9 +226,15 @@ func (r reading) apply(st *screen.App) {
 }
 
 func (b *backend) cashCount(ctx context.Context, t screen.CashCountTrial) (screen.CashCountResult, error) {
-	book, err := b.store.AccountBalanceAt(ctx, t.Count.PaymentAccountID, t.Count.Date, t.TxID)
+	book, err := b.store.CountBookBalance(ctx, t.AccountID, t.Date, t.TxID)
 	if err != nil {
 		return screen.CashCountResult{}, err
 	}
-	return screen.CashCountResult{BookBalance: book, Difference: t.Count.ActualAmount - book}, nil
+	r := screen.CashCountResult{BookBalance: book}
+	if t.Currency != "" && t.Currency != rules.HomeCurrency && b.rates != nil {
+		if rate, err := b.rates.MarketRate(ctx, t.Currency, t.Date); err == nil {
+			r.Rate = &rate
+		}
+	}
+	return r, nil
 }

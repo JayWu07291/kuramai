@@ -226,10 +226,14 @@ func (a *app) txRow(it cardItem) {
 				})
 			}
 			row.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(12))
-			if r.TxID != "" {
+			if r.TxID != "" || r.Opening {
 				row.Role(ui.RoleButton).Label(r.Title).Focusable().OnClick(func() {
 					if a.openSwipe.Peek() != "" {
 						a.openSwipe.Set("")
+						return
+					}
+					if r.Opening {
+						a.openOpening()
 						return
 					}
 					a.flyScope = it.Scope
@@ -263,7 +267,10 @@ func (a *app) txRowContent(r screen.HomeRow, scope string, opened bool) {
 		}
 	}
 	icon, color := categoryIcon(r.Icon), a.swatch(r.Swatch)
-	if r.Transfer {
+	switch {
+	case r.Opening:
+		icon, color = flagIcon, a.color(func(r roles) s.Color { return r.TextMuted })
+	case r.Transfer:
 		icon, color = transferIcon, a.color(func(r roles) s.Color { return r.TextMuted })
 	}
 	ui.Icon(icon).Style(append([]s.Attr{s.FontSize(24), s.TextColor(color), s.NoShrink(true)}, fly("icon")...)...)
@@ -332,7 +339,7 @@ func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Durati
 	})
 }
 
-func (a *app) homeSkeleton() {
+func loadingPulse() *ui.Animated {
 	pulse := ui.NewAnimated(float32(1), ui.Animation{Duration: motion("loading").duration, Ease: motion("loading").ease(), NonMotion: true})
 	ui.Watch(pulse.Settled, func(rest, _ bool) {
 		if !rest {
@@ -345,10 +352,17 @@ func (a *app) homeSkeleton() {
 		}
 	})
 	pulse.Set(0.45)
+	return pulse
+}
+
+func (a *app) bone(key string, w, h, radius float32, fill func(roles) s.Color, attrs ...s.Attr) {
+	a.roundedBox(ui.Row().Key(key).Style(append([]s.Attr{s.Width(w), s.Height(h), s.NoShrink(true)}, attrs...)...), fill, nil, radius)
+}
+
+func (a *app) homeSkeleton() {
+	pulse := loadingPulse()
 	c := ui.Current()
-	bone := func(key string, w, h, radius float32, fill func(roles) s.Color, attrs ...s.Attr) {
-		a.roundedBox(ui.Row().Key(key).Style(append([]s.Attr{s.Width(w), s.Height(h), s.NoShrink(true)}, attrs...)...), fill, nil, radius)
-	}
+	bone := a.bone
 	ui.Column().Key("skeleton").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, 0, 0), ui.LiveOpacity(pulse)).Role(ui.RoleProgress).Label("載入中").Children(func() {
 		ui.Box().Key("skeleton-summary").Style(s.Width(s.Fill), s.Height(summaryHeight), s.Position(s.Relative)).Children(func() {
 			ui.Column().Style(s.Position(s.Absolute), s.Left(pageX), s.Top(0), s.Gap(6)).Children(func() {

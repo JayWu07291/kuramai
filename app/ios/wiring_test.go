@@ -90,6 +90,33 @@ func TestTheAppOpensOnTheHomePageWithoutSigningIn(t *testing.T) {
 	}
 }
 
+func TestRetryOpensALedgerThatFailedToOpen(t *testing.T) {
+	a := offlineApp(t)
+	s := entrySettings()
+	a.defaults = &s
+	good := a.dataDir
+	a.dataDir = filepath.Join(t.TempDir(), "not-a-folder")
+	if err := os.WriteFile(a.dataDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.state.Open(screen.TabAccounts)
+	tt := tester(a)
+	a.start()
+	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "讀不到帳戶", "重試")
+	a.dataDir = good
+	click(t, tt, "重試")
+	jobs(a).drain()
+	t.Cleanup(func() {
+		if a.back != nil {
+			_ = a.back.store.Close()
+		}
+	})
+	tt.Frame()
+	noTexts(t, tt, "讀不到帳戶")
+}
+
 func TestASavedEntryIsWrittenToTheLocalLedger(t *testing.T) {
 	a, tt := startedApp(t, func(*app) {})
 	recordLunch(t, a, tt)

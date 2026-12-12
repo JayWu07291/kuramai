@@ -13,14 +13,13 @@ import (
 )
 
 type CashCountTrial struct {
-	TxID  string
-	Count rules.CashCount
+	TxID, Currency, AccountID, Date string
+	LedgerVersion                   int64
 }
 
 type CashCountResult struct {
-	BookBalance    int64
-	Difference     int64
-	HomeDifference *int64
+	BookBalance int64
+	Rate        *rules.Rate
 }
 
 type Submission struct {
@@ -50,7 +49,7 @@ func validateChange(s rules.Settings, c rules.Change, seen ...rules.TransactionR
 		}
 	}
 	if len(required) > 0 {
-		return &rules.InputError{Code: rules.CodeMarketRateUnavailable, Message: "取不到這些市場匯率，這次修改需要它們，請稍後再試：" + strings.Join(required, "、")}
+		return &rules.InputError{Code: rules.CodeMarketRateUnavailable, Message: "取不到這些市場匯率，這次修改要用它們重算：" + strings.Join(required, "、") + "。請連上網路補算後再試"}
 	}
 	return nil
 }

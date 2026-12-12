@@ -99,3 +99,17 @@ func TestRecomputingAForeignCountWithoutARateIsRefused(t *testing.T) {
 		t.Fatalf("錯誤是 %v，要盤點日必要的市場匯率", err)
 	}
 }
+
+func TestMovingACountPastAnotherCountRecomputesBoth(t *testing.T) {
+	_, l := send(t, counted(t), newTx("count-2", rules.CashCount{Date: "2026-11-12", PaymentAccountID: "esun", ActualAmount: 800 * yen}))
+	_, l = send(t, l, rules.EditTransaction{TxID: "count", Entry: rules.CashCount{Date: "2026-11-15", PaymentAccountID: "esun", ActualAmount: 850 * yen}})
+	if second := rowOf(t, l, "count-2"); second.OrigAmount != 100*yen {
+		t.Errorf("11/12 的盤點差額是 %d，要 100", second.OrigAmount/yen)
+	}
+	if moved := rowOf(t, l, "count"); moved.OrigAmount != -50*yen {
+		t.Errorf("移到 11/15 的盤點差額是 %d，要 -50", moved.OrigAmount/yen)
+	}
+	if got := l.BookBalance("esun"); got != 850*yen {
+		t.Errorf("帳上餘額是 %d，要 850", got/yen)
+	}
+}

@@ -42,11 +42,17 @@ func (a *app) bareIcon(label string, icon *ui.SVG, size float32, color func() s.
 }
 
 func (a *app) pageBar(title string, back func(), trailing func()) {
+	a.pageBarOf(func() string { return title }, back, trailing)
+}
+
+func (a *app) pageBarOf(title func() string, back func(), trailing func()) {
 	ui.Row().Key("page-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
 			a.bareIcon("返回", previousIcon, 24, nil, back)
 		})
-		ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.Center)).Children(func() {
+			ui.Text(title).Style(s.Shrink(1), s.MinWidth(0), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+		})
 		ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			if trailing != nil {
 				trailing()
@@ -56,19 +62,59 @@ func (a *app) pageBar(title string, back func(), trailing func()) {
 }
 
 func (a *app) pushPage(key, title string, back func(), trailing func(), body func()) {
+	a.pushPageOf(key, func() string { return title }, back, trailing, body)
+}
+
+func (a *app) pushPageOf(key string, title func() string, back func(), trailing func(), body func()) {
+	pull := ui.NewSignal(ui.Point{})
+	follow := ui.NewAnimated(0, ui.Animation{})
+	ui.Watch(pull.Get, func(p, _ ui.Point) { follow.Jump(p.X) })
 	safe := ui.Current().SafeArea()
 	ui.Overlay(func() {
 		ui.Column().Key(key).Style(
 			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 			s.Background(s.Palette.Background),
 			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+			ui.LivePose(ui.AnimatedPose{X: follow}),
 			ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
 			s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
-		).Role(ui.RoleDialog).Label(title).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
-			a.pageBar(title, back, trailing)
+		).Role(ui.RoleDialog).Label(ui.Untrack(title)).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
+			a.pageBarOf(title, back, trailing)
 			body()
 		})
 	})
+	a.edgeOverlay(pull, back)
+}
+
+func (a *app) edgeOverlay(pull *ui.Signal[ui.Point], back func()) {
+	ui.Overlay(func() { a.edgeBack(pull, back) })
+}
+
+const (
+	edgeWidth  = 20
+	edgeReturn = 0.35
+)
+
+func (a *app) edgeBack(pull *ui.Signal[ui.Point], back func()) {
+	width := ui.Current().Size().Peek().Width
+	limit := width * edgeReturn
+	offset := ui.NewSignal(ui.Point{})
+	past := false
+	ui.Watch(pull.Get, func(p, _ ui.Point) {
+		if over := p.X > limit; over != past {
+			past = over
+			a.platform.Haptic(HapticLight)
+		}
+	})
+	ui.Box().Key("edge-back").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(edgeWidth)).
+		Draggable(offset, ui.DraggableOptions{Axis: s.Horizontal, Shown: pull, Bounds: &ui.Rect{W: width}, Rigid: true,
+			Snap: func(p ui.Point) ui.Point {
+				if p.X <= limit {
+					return ui.Point{}
+				}
+				ui.Current().After(0, back)
+				return ui.Point{X: width}
+			}})
 }
 
 func bottomPad(top, extra float32) func() s.Edges {

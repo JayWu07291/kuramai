@@ -30,17 +30,7 @@ func (a *app) homeView(inset func() float32) {
 	pg := newPager("a")
 	scrolls := map[string]*ui.ScrollState{"a": ui.NewScrollState(), "b": ui.NewScrollState()}
 	scrollY := func() float32 { return scrolls[pg.current.Get()].Y() }
-	lastY := float32(0)
-	ui.Watch(scrollY, func(y, _ float32) {
-		if abs32(y-lastY) < 12 {
-			return
-		}
-		mini := y > lastY && y > barMaterial
-		lastY = y
-		if a.capsuleMini.Peek() != mini {
-			a.capsuleMini.Set(mini)
-		}
-	})
+	shrinkOnScroll(scrollY, a.capsuleMini)
 	barBottom := func() float32 { return inset() + topBarHeight }
 	ui.Box().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
 		a.monthPages(pg, scrolls, barBottom)
@@ -165,7 +155,7 @@ func (a *app) homeBody(pg *pager, slot string) {
 		switch stage {
 		case stageFailed:
 			ui.DynamicOn(func() string { return homeNow().Error }, func(msg string) {
-				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
+				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
 			})
 		case stageLoading:
 			a.homeSkeleton()
@@ -871,6 +861,20 @@ func (a *app) searchResults() {
 				ui.Text(func() string { return found().Total }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			})
 			a.cardList("found-list", "search", func() []cardItem { return searchItems(found().Groups) })
+		}
+	})
+}
+
+func shrinkOnScroll(scrollY func() float32, shrunk *ui.Signal[bool]) {
+	lastY := float32(0)
+	ui.Watch(scrollY, func(y, _ float32) {
+		if abs32(y-lastY) < 12 {
+			return
+		}
+		shrink := y > lastY && y > barMaterial
+		lastY = y
+		if shrunk.Peek() != shrink {
+			shrunk.Set(shrink)
 		}
 	})
 }

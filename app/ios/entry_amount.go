@@ -128,6 +128,8 @@ type amountBox struct {
 	key, label, symbol, sub string
 	box                     screen.Calculator
 	bad, active, mirror     bool
+	onPage                  bool
+	shake                   *ui.Animated
 	fly                     bool
 	width, height           float32
 	choose                  func()
@@ -141,16 +143,26 @@ func (a *app) amountBox(b amountBox) {
 	symbol := cmp.Or(b.symbol, screen.CurrencySymbol(b.box.Currency))
 	blank := b.box.Display() == "0" && b.box.Operator() == ""
 	attrs := []s.Attr{s.Height(h), s.Padding(0, 12), s.Justify(s.Center), s.Align(s.Start), s.Overflow(s.Clip)}
+	if b.shake != nil {
+		attrs = append(attrs, ui.LivePose(ui.AnimatedPose{X: b.shake}))
+	}
 	if b.width > 0 {
 		attrs = append(attrs, s.Width(b.width), s.NoShrink(true))
 	} else {
 		attrs = append(attrs, s.Grow(1), s.Basis(0), s.MinWidth(0))
 	}
 	ring := ringNone
-	if b.active {
+	switch {
+	case b.bad:
+		ring = ringDanger
+	case b.active:
 		ring = ringAccent
 	}
-	el := a.roundedBox(ui.Column().Key(b.key).Style(attrs...), raised, func() ringKind { return ring }, inputRadius).Label(b.label)
+	fill := raised
+	if b.onPage {
+		fill = surface
+	}
+	el := a.roundedBox(ui.Column().Key(b.key).Style(attrs...), fill, func() ringKind { return ring }, inputRadius).Label(b.label)
 	if b.choose != nil {
 		el.Role(ui.RoleButton).Focusable().OnClick(b.choose)
 	}

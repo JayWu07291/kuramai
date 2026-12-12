@@ -42,7 +42,7 @@ func (a *app) io(work func(ctx context.Context, b *backend), then func()) {
 }
 
 func (a *app) readFor() readFor {
-	return readFor{month: a.state.Month, today: a.today(), query: a.state.SearchQuery}
+	return readFor{month: a.state.Month, today: a.today(), query: a.state.SearchQuery, account: a.state.AccountPageID()}
 }
 
 func (a *app) search(text string) {
@@ -85,8 +85,11 @@ func (a *app) start() {
 		syncErr = a.back.syncPipeline(ctx, online, today, now)
 		r = a.back.read(ctx, f)
 	}, func() {
+		a.openFailed = openErr != nil
+		a.retryDone()
 		if openErr != nil {
 			a.state.Home.Error = "帳本打不開：" + openErr.Error()
+			a.state.AccountsFailed(errors.New(a.state.Home.Error))
 		} else {
 			r.apply(&a.state)
 			a.syncFailed(syncErr)
@@ -125,9 +128,35 @@ func (a *app) reload() {
 	a.io(func(ctx context.Context, b *backend) { r = b.read(ctx, f) }, func() { r.apply(&a.state) })
 }
 
-func (a *app) reread() {
-	a.reload()
-	a.bump()
+func (a *app) retryDone() {
+	if a.retrying != nil {
+		a.retrying.Set(false)
+	}
+}
+
+func (a *app) retry() {
+	if a.run == nil || a.retrying.Peek() {
+		return
+	}
+	a.retrying.Set(true)
+	if a.openFailed {
+		a.start()
+		return
+	}
+	f := a.readFor()
+	var r reading
+	read := false
+	a.run.do(func(ctx context.Context) {
+		if a.back != nil {
+			r, read = a.back.read(ctx, f), true
+		}
+	}, func() {
+		if read {
+			r.apply(&a.state)
+		}
+		a.retryDone()
+		a.bump()
+	})
 }
 
 func (a *app) write(sub screen.Submission, saved string, done func(error)) {
@@ -240,6 +269,38 @@ func (a *app) tryCashCount(t screen.CashCountTrial) {
 	var err error
 	a.io(func(ctx context.Context, b *backend) { res, err = b.cashCount(ctx, t) }, func() {
 		a.state.CashCountTried(t, res, err)
+	})
+}
+
+func (a *app) readSaleCost(t screen.SaleTrial) {
+	var cost int64
+	var err error
+	a.io(func(ctx context.Context, b *backend) {
+		cost, err = b.store.AccountBalanceAt(ctx, t.AccountID, t.Date, t.TxID)
+	}, func() {
+		a.state.SellCostRead(t, cost, err)
+	})
+}
+
+func (a *app) readTodayRate(currency string) {
+	if a.run == nil || a.rates == nil {
+		return
+	}
+	today := a.today()
+	var rate rules.Rate
+	var err error
+	a.run.do(func(ctx context.Context) {
+		rate, err = a.rates.MarketRate(ctx, currency, today)
+	}, func() {
+		if a.today() != today {
+			return
+		}
+		if err != nil {
+			a.state.TodayRateFailed(currency)
+		} else {
+			a.state.SetTodayRate(currency, rate)
+		}
+		a.bump()
 	})
 }
 
