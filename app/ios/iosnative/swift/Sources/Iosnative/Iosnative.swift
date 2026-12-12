@@ -11,11 +11,6 @@ final class NativeBridge: Bridge {
         try url.setResourceValues(values)
     }
 
-    func isExcludedFromBackup(path: String) throws -> Bool {
-        let url = URL(fileURLWithPath: path)
-        return try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup ?? false
-    }
-
     func beginBackgroundTask(name: String) -> any Closer {
         let task = BackgroundTask()
         if Thread.isMainThread {
