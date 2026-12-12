@@ -14,6 +14,7 @@
 
 ## Agent skills
 - For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs`: look up pinned MyGo docs and Go signatures via `go run ./cmd/mygodocs` instead of reading, grepping, or sed-ing `GOMODCACHE` directly (including via `fastsh` MCP).
+- For `code-review`, run the Standards and Spec sub-agents as two parallel `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -s read-only --ephemeral -` calls (piping each prompt on stdin).
 The skills these docs name (`tdd`, `code-review`, `pr`, `ste-zht`, `writing-for-agents`, `domain-modeling`, `wayfinder`, `triage`, `grilling`, `prototype`, `diagnosing-bugs`) are the user's own, installed per agent. An agent without one follows the doc's own steps and says in the report which skill it lacked.
 
 ### Issue tracker
