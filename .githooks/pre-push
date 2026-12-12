@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+REPO_ROOT=$(git rev-parse --show-toplevel)
+TARGET_SHA=""
+
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "$local_sha" != "$ZERO_SHA" ]; then
+    TARGET_SHA="$local_sha"
+  fi
+done
+
+if [ -n "$TARGET_SHA" ]; then
+  node "$REPO_ROOT/scripts/sync-repomix.mjs" --commit "$TARGET_SHA"
+fi

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+BRANCH=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+if [ "$BRANCH" != "main" ]; then
+  exit 0
+fi
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+HEAD_SHA=$(git rev-parse HEAD)
+node "$REPO_ROOT/scripts/sync-repomix.mjs" --commit "$HEAD_SHA"

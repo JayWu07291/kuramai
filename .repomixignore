@@ -1,0 +1,46 @@
+# Lockfiles
+go.sum
+tools/go.sum
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# Go tests (excluded to keep web Gemini context compact around 300k tokens)
+**/*_test.go
+
+# Binary, media, font, and icon assets
+**/*.png
+**/*.jpg
+**/*.jpeg
+**/*.gif
+**/*.webp
+**/*.ico
+**/*.svg
+**/*.pdf
+**/*.woff
+**/*.woff2
+**/*.ttf
+**/*.otf
+
+# Build artifacts, archives, local databases, and patches
+dist/
+build/
+**/*.exe
+**/*.ipa
+**/*.dmg
+**/*.zip
+**/*.tar
+**/*.gz
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.patch
+
+# Local agent metadata
+.agents/**
+.claude/**
+
+# Repomix output files
+repomix-output.*
+kuramai-repomix.md
+kuramai-repomix.txt
