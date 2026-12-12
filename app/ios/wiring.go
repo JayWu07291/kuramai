@@ -9,6 +9,7 @@ import (
 
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
 )
@@ -50,14 +51,23 @@ func (a *app) search(text string) {
 	if !ok {
 		return
 	}
-	var rows []view.TransactionView
+	var found screen.SearchResults
 	var err error
-	a.io(func(ctx context.Context, b *backend) { rows, err = b.store.Search(ctx, q, ledger.NoLimit) }, func() {
+	a.io(func(ctx context.Context, b *backend) {
+		var rows []view.TransactionView
+		var set rules.Settings
+		if rows, err = b.store.Search(ctx, q, ledger.NoLimit); err != nil {
+			return
+		}
+		if set, err = b.store.Settings(ctx); err == nil {
+			found = screen.BuildSearch(q, rows, set)
+		}
+	}, func() {
 		if err != nil {
 			a.state.SearchFailed(q, err)
 			return
 		}
-		a.state.SetSearchResults(q, rows)
+		a.state.ShowSearch(found)
 	})
 }
 

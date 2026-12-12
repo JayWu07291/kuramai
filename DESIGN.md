@@ -98,6 +98,13 @@ motion:
   capsule-shrink: { duration: 350ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
   confirm: { duration: 300ms, timingFunction: "cubic-bezier(.34, 1.56, .64, 1)" }
   loading: { duration: 1200ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
+  page-content-in: { duration: 250ms, delay: 275ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  page-content-out: { duration: 150ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
+  row-fade-out: { duration: 150ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
+  row-collapse: { duration: 250ms, delay: 100ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
+  view-unroll: { duration: 450ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
+  view-fade: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  day-slide: { duration: 400ms, timingFunction: "cubic-bezier(.32, .72, 0, 1)" }
 components:
   window: { backgroundColor: "{colors.dark.background}", textColor: "{colors.dark.text}", typography: "{typography.body}" }
   button-primary: { backgroundColor: "{colors.dark.accent}", textColor: "{colors.dark.accent-text}", typography: "{typography.headline}", rounded: "{rounded.full}", height: 50px }
@@ -273,6 +280,9 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll |
 | Colours change | appearance or theme | every colour | old | new | ease-in-out 250 ms, all at once |
 | Streak +1 | the day's first entry, back on 首頁 | the count's scale and opacity | 0.6; 0.4 | 1; 1 | overshoot 300 ms |
+| List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; the rest ease-out 200 ms |
+| Day card changes | a day picked in the calendar | the card's x; opacity | ±32 from the side of the new day; 0 | 0; 1 | continuity 400 ms |
+| Ring switches | the ring on 首頁, new month totals | each segment's length; the balance and budget segments' opacity | old | new | ease-in-out 420 ms |
 
 ## Voice & Content Strategy
 

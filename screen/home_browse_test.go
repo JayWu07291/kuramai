@@ -271,6 +271,43 @@ func TestASearchWithAMissingSubcategoryShowsNoPartialTotal(t *testing.T) {
 	}
 }
 
+func TestAStartedLedgerWithoutPaymentAccountsSaysSo(t *testing.T) {
+	a := homeApp(t, monthOf())
+	if !a.HasPaymentAccounts() {
+		t.Fatal("有付款帳戶卻說沒有")
+	}
+	s := homeSettings()
+	for i := range s.PaymentAccounts {
+		s.PaymentAccounts[i].Archived = true
+	}
+	useSettings(a, s)
+	if a.HasPaymentAccounts() {
+		t.Error("付款帳戶都封存了，卻說有付款帳戶")
+	}
+}
+
+func TestSearchResultsBuiltElsewhereAreShownOnlyForTheirQuery(t *testing.T) {
+	a := homeApp(t, monthOf())
+	a.OpenSearch()
+	a.SearchFor("小籠包")
+	a.ShowSearch(screen.BuildSearch("小", []view.TransactionView{{Row: lunchTx}}, homeSettings()))
+	if a.Search.Ready {
+		t.Error("顯示了舊關鍵字的結果")
+	}
+	a.ShowSearch(screen.BuildSearch("小籠包", []view.TransactionView{{Row: lunchTx}}, homeSettings()))
+	if !a.Search.Ready || a.Search.Count != "1 筆" {
+		t.Errorf("搜尋 %+v", a.Search)
+	}
+}
+
+func TestAnEditedTransactionKnowsItsID(t *testing.T) {
+	a := homeApp(t, monthOf(lunchTx))
+	a.OpenTransaction("lunch")
+	if a.Entry == nil || a.Entry.TxID() != "lunch" {
+		t.Errorf("修改中的交易 %v", a.Entry)
+	}
+}
+
 func TestARefundHeavyMonthKeepsTheRingWithinOneTurn(t *testing.T) {
 	a := homeApp(t, view.HomeMonthData{Month: "2026-11", Expense: -9_999_000, Income: 10_000_000, Net: 19_999_000})
 	if r := a.Ring(); r.IncomeShare != 1 || r.ExpenseShare != 0 {

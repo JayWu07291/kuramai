@@ -78,7 +78,7 @@ func TestTheAppOpensOnTheHomePageWithoutSigningIn(t *testing.T) {
 	tt := tester(a)
 	a.start()
 	tt.Frame()
-	wantTexts(t, tt, "月支出")
+	wantTexts(t, tt, "2026 年 11 月", "載入中")
 	noButtons(t, tt, "儲存")
 	jobs(a).drain()
 	t.Cleanup(func() { _ = a.back.store.Close() })

@@ -111,7 +111,6 @@ func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.Mer
 	a.Categories = BuildCategories(s, mtUses)
 	a.entryUse()
 	a.buildHome()
-	a.buildSearch()
 }
 
 func (a *App) SetHomeMonth(data view.HomeMonthData) {
@@ -136,10 +135,4 @@ func (a *App) buildHome() {
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.accountsData = data
 	a.Accounts = BuildAccounts(data)
-}
-
-func (a *App) ToggleBalance(save func(Preferences) error) {
-	p := a.Preferences
-	p.HideBalance = !p.HideBalance
-	a.keep(p, save)
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
@@ -76,6 +77,10 @@ func TestSwipingARowLeftDeletesItOnlyAfterConfirming(t *testing.T) {
 	swipeLeft(t, tt, "午餐")
 	click(t, tt, "刪除午餐")
 	click(t, tt, "刪除")
+	if n := liveCount(t, a); n != 1 {
+		t.Fatalf("列還沒收起就刪除了，帳本有 %d 筆", n)
+	}
+	tt.Advance(settleTime)
 	jobs(a).drain()
 	tt.Frame()
 	if n := liveCount(t, a); n != 0 {
@@ -144,6 +149,61 @@ func TestThisMonthPicksTodayAgainInTheCalendar(t *testing.T) {
 	pickMonth(t, tt, "本月")
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "11/12 星期四")
+}
+
+func TestTheCalendarFollowsTheDateWhileTheAppStaysOpen(t *testing.T) {
+	a := offlineApp(t)
+	clock := noon()
+	a.rates = rates.New(rates.Config{Now: func() time.Time { return clock }, URLs: []string{"http://127.0.0.1:1/{tag}/{code}"}})
+	useSettings(a, entrySettings())
+	a.state.SetHomeMonth(calendarMonth())
+	tt := tester(a)
+	click(t, tt, "切換到月曆")
+	if err := tt.Click("11 月 13 日"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	noTexts(t, tt, "11/13 星期五")
+	clock = clock.Add(24 * time.Hour)
+	tt.Advance(dayCheck + time.Second)
+	a.state.SetHomeMonth(calendarMonth())
+	tt.Frame()
+	click(t, tt, "11 月 13 日")
+	tt.Frame()
+	wantTexts(t, tt, "11/13 星期五")
+}
+
+func TestScrollingDownShrinksTheTabsToOneAddButton(t *testing.T) {
+	_, tt := homeShows(t, longMonth(30))
+	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, 300)
+	tt.Advance(settleTime)
+	noButtons(t, tt, "統計", "設定")
+	if _, ok := tt.Find("記一筆"); !ok {
+		t.Fatal("膠囊縮小後沒有記一筆")
+	}
+	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, -200)
+	tt.Advance(settleTime)
+	if _, ok := tt.Find("設定"); !ok {
+		t.Error("往上捲後膠囊沒有恢復")
+	}
+}
+
+func TestAnExpenseRowGrowsIntoTheEntryPage(t *testing.T) {
+	a := offlineApp(t)
+	useSettings(a, entrySettings())
+	a.state.SetHomeMonth(calendarMonth())
+	tt := tester(a)
+	click(t, tt, "小籠包")
+	tt.Advance(100 * time.Millisecond)
+	mid, ok := tt.Find("交易種類")
+	if !ok {
+		t.Fatal("修改頁沒有打開")
+	}
+	tt.Advance(settleTime)
+	rest, _ := tt.Find("交易種類")
+	if mid.Y != rest.Y || mid.X != rest.X {
+		t.Errorf("展開途中修改頁在 (%v, %v)，停在 (%v, %v)：要在原地展開，不是滑進來", mid.X, mid.Y, rest.X, rest.Y)
+	}
 }
 
 func typeSearch(t *testing.T, tt *appTester, text string) {

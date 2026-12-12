@@ -67,8 +67,21 @@ func TestEveryHomeRowHasAnIcon(t *testing.T) {
 }
 
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
-	_, tt := homeShows(t, screen.Home{})
+	a, tt := homeShows(t, screen.Home{})
+	useSettings(a, entrySettings())
+	a.state.Home = screen.Home{Ready: true}
+	tt.Frame()
 	wantTexts(t, tt, "這個月還沒有交易")
+}
+
+func TestALedgerWithoutPaymentAccountsOffersToAddOne(t *testing.T) {
+	_, tt := homeShows(t, screen.Home{})
+	wantTexts(t, tt, "帳本還是空的")
+	click(t, tt, "新增付款帳戶")
+	tt.Advance(settleTime)
+	if _, ok := tt.Find("幣別建立後不能修改"); !ok {
+		t.Errorf("按新增付款帳戶後沒有打開帳戶的新增頁：texts %q", tt.Texts())
+	}
 }
 
 func openMonths(t *testing.T, tt *appTester) {
@@ -87,7 +100,7 @@ func TestPickingAMonthShowsThatMonthFromTheCache(t *testing.T) {
 	_, tt := homeShows(t, totals())
 	pickMonth(t, tt, "10 月")
 	tt.Advance(settleTime)
-	wantTexts(t, tt, "2026 年 10 月", "—")
+	wantTexts(t, tt, "2026 年 10 月", "載入中")
 	noTexts(t, tt, "$-180")
 	noButtons(t, tt, "選擇月份")
 }

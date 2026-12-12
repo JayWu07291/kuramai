@@ -82,13 +82,13 @@ func (a *app) kindBody(key string, body func(e *screen.Entry)) {
 
 func (a *app) amountRow(e *screen.Entry) {
 	ui.Row().Key("amount-row").Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-		ui.Icon(categoryIcon(e.SubcategoryIcon(e.SubcategoryID))).Style(s.FontSize(24), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+		ui.Icon(categoryIcon(e.SubcategoryIcon(e.SubcategoryID))).Style(append([]s.Attr{s.FontSize(24), s.TextColor(s.Palette.Accent), s.NoShrink(true)}, a.flyInto("icon")...)...)
 		a.currencyTag("currency", e.Amount.Currency, len(e.Currencies()) > 0, func() { a.openCurrencyWheel(e) })
 		sub, bad := e.Converted(), false
 		if p := e.Amount.Problem(); p != "" {
 			sub, bad = p, true
 		}
-		a.amountBox(amountBox{key: "first", label: "金額", box: e.Amount, sub: sub, bad: bad, active: e.Keypad && !e.SecondActive, width: 136, choose: func() {
+		a.amountBox(amountBox{key: "first", label: "金額", box: e.Amount, sub: sub, bad: bad, active: e.Keypad && !e.SecondActive, width: 136, fly: true, choose: func() {
 			e.ChooseSecond(false)
 			e.Keypad = true
 			a.bump()
@@ -128,6 +128,7 @@ type amountBox struct {
 	key, label, symbol, sub string
 	box                     screen.Calculator
 	bad, active, mirror     bool
+	fly                     bool
 	width, height           float32
 	choose                  func()
 }
@@ -158,7 +159,11 @@ func (a *app) amountBox(b amountBox) {
 		if blank || b.box.Dim() || b.mirror {
 			color = s.Palette.TextMuted
 		}
-		ui.Text(symbol+b.box.Display()).Style(s.FontSize(17), s.SingleLine(true), s.TextColor(color))
+		attrs := []s.Attr{s.FontSize(17), s.SingleLine(true), s.TextColor(color)}
+		if b.fly {
+			attrs = append(attrs, a.flyInto("amount")...)
+		}
+		ui.Text(symbol + b.box.Display()).Style(attrs...)
 		if b.sub != "" {
 			subColor := s.Palette.TextMuted
 			if b.bad {
@@ -187,8 +192,16 @@ func (a *app) itemBox(e *screen.Entry, height float32, full bool) {
 		if text == "" {
 			text, color = placeholder, s.Palette.TextMuted
 		}
-		ui.Text(text).Style(s.FontSize(17), s.SingleLine(true), s.TextColor(color))
+		ui.Text(text).Style(append([]s.Attr{s.FontSize(17), s.SingleLine(true), s.TextColor(color)}, a.flyInto("title")...)...)
 	})
+}
+
+func (a *app) flyInto(part string) []s.Attr {
+	e := a.state.Entry
+	if e == nil || !a.entryGrow || e.TxID() == "" {
+		return nil
+	}
+	return []s.Attr{flyFrom(a.flyScope, e.TxID(), part, "row-into-page")}
 }
 
 func (a *app) transferAmounts(e *screen.Entry) {

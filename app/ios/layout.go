@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
 	s "github.com/egoist/mygo/style"
@@ -28,6 +29,7 @@ func (a *app) view() {
 	c := ui.Current()
 	ui.Effect(func() { applyLook(c, a.look.Get()) })
 	a.toastHost()
+	a.watchDay(c)
 	ui.DynamicOn(a.currentRoute, func(r screenRoute) {
 		switch r {
 		case routeCategories:
@@ -45,18 +47,28 @@ func (a *app) entryLayer() {
 		a.rev.Get()
 		return a.state.Entry != nil
 	}, func() {
-		from := s.TranslatePercent(0, 100)
+		motionAttrs := []s.Attr{ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})), s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100))}
+		content := a.entryView
+		if a.entryGrow {
+			size := ui.Current().Size().Peek()
+			r := a.entryFrom
+			from := s.ClipInset(s.Inset{Top: r.Y, Right: size.Width - r.X - r.W, Bottom: size.Height - r.Y - r.H, Left: r.X, Radius: cardRadius})
+			motionAttrs = []s.Attr{ui.Animate(enterExit("row-into-page", "page-into-row", ui.Transition{ClipInset: true})), s.Enter(from), s.Exit(from)}
+			content = func() {
+				ui.Column().Key("entry-content").Style(s.Width(s.Fill), s.Height(s.Fill),
+					ui.Animate(enterExit("page-content-in", "page-content-out", ui.Transition{Opacity: true})),
+					s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).Children(a.entryView)
+			}
+		}
 		ui.Overlay(func() {
-			ui.Column().Key("entry-layer").Style(
+			ui.Column().Key("entry-layer").Style(append([]s.Attr{
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 				s.Background(s.Palette.Background),
 				s.Padding(func() s.Edges {
 					in := safe.Get()
 					return s.Pad(in.Top, 0, in.Bottom, 0)
 				}),
-				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
-				s.Enter(from), s.Exit(from),
-			).Role(ui.RoleDialog).Label("記帳").Modal().Children(a.entryView)
+			}, motionAttrs...)...).Role(ui.RoleDialog).Label("記帳").Modal().Children(content)
 		})
 	})
 }
@@ -125,4 +137,21 @@ func (a *app) settingsView() {
 			a.about.view()
 		})
 	})
+}
+
+const dayCheck = time.Minute
+
+func (a *app) watchDay(c *ui.Context) {
+	var cancel func()
+	var check func()
+	check = func() {
+		if today := a.today(); today != a.state.Today() {
+			a.state.Reopen(today)
+			a.reload()
+			a.bump()
+		}
+		cancel = c.After(dayCheck, check)
+	}
+	cancel = c.After(dayCheck, check)
+	ui.OnCleanup(func() { cancel() })
 }

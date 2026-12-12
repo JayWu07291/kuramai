@@ -43,7 +43,7 @@ const (
 type Ring struct {
 	Mode                      RingMode
 	Label, Big, Small         string
-	Danger, Muted             bool
+	Danger, Muted, Over       bool
 	ExpenseShare, IncomeShare float32
 	Used                      float32
 }
@@ -58,29 +58,34 @@ func (a *App) ToggleRing() {
 
 func (a *App) Ring() Ring {
 	r := Ring{Mode: a.RingMode, Big: Unknown}
-	if a.RingMode == RingBalance {
-		r.Label = "月結餘"
-		if !a.Home.Ready {
-			return r
-		}
-		r.Big = a.Home.Balance.Text
+	b := a.Budget
+	budgetShown := a.Home.Ready && b != nil && b.Month == a.Month
+	if a.Home.Ready {
 		expense, income := max(0, a.homeData.Expense), max(0, a.homeData.Income)
 		if both := expense + income; both > 0 {
 			r.ExpenseShare = float32(expense) / float32(both)
 			r.IncomeShare = 1 - r.ExpenseShare
 		}
+	}
+	if budgetShown && b.TotalLimit > 0 {
+		r.Used = min(1, float32(b.TotalSpent)/float32(b.TotalLimit))
+		r.Over = b.TotalSpent > b.TotalLimit
+	}
+	if a.RingMode == RingBalance {
+		r.Label = "月結餘"
+		if a.Home.Ready {
+			r.Big = a.Home.Balance.Text
+		}
 		return r
 	}
 	r.Label = "剩餘預算"
-	b := a.Budget
-	if !a.Home.Ready || b == nil || b.Month != a.Month {
+	if !budgetShown {
 		return r
 	}
 	if b.TotalLimit <= 0 {
 		r.Label, r.Big, r.Small, r.Muted = "預算", "還沒有預算", "在設定裡設定預算", true
 		return r
 	}
-	r.Used = min(1, float32(b.TotalSpent)/float32(b.TotalLimit))
 	limit := "預算 " + FormatAmount(b.TotalLimit, rules.HomeCurrency)
 	if b.TotalSpent > b.TotalLimit {
 		r.Label, r.Big, r.Small, r.Danger = "超出預算", FormatAmount(b.TotalSpent-b.TotalLimit, rules.HomeCurrency), limit, true
@@ -215,11 +220,25 @@ func (a *App) SearchFor(query string) (string, bool) {
 }
 
 func (a *App) SetSearchResults(query string, rows []view.TransactionView) {
-	if query != a.SearchQuery {
+	a.ShowSearch(BuildSearch(query, rows, a.settingsBase))
+}
+
+func (a *App) ShowSearch(r SearchResults) {
+	if r.Query != a.SearchQuery {
 		return
 	}
-	a.Search = SearchResults{Query: query, Rows: rows, Ready: true}
-	a.buildSearch()
+	a.Search = r
+}
+
+func (a *App) LedgerSettings() rules.Settings { return a.settingsBase }
+
+func (a *App) HasPaymentAccounts() bool {
+	for _, p := range a.settingsBase.PaymentAccounts {
+		if !p.Archived {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) SearchFailed(query string, err error) {
@@ -229,21 +248,17 @@ func (a *App) SearchFailed(query string, err error) {
 	a.Search = SearchResults{Query: query, Ready: true, Error: errorText(err)}
 }
 
-func (a *App) buildSearch() {
-	r := &a.Search
-	if !r.Ready || !a.settingsReady {
-		return
-	}
-	r.Groups, r.Error = nil, ""
-	n := namesOf(a.settingsBase)
+func BuildSearch(query string, rows []view.TransactionView, s rules.Settings) SearchResults {
+	out := SearchResults{Query: query, Rows: rows, Ready: true}
+	r := &out
+	n := namesOf(s)
 	var sum int64
 	counts := map[string]int{}
 	sums := map[string]int64{}
 	for _, tv := range r.Rows {
 		t := tv.Row
 		if _, ok := n.subcategories[subcategoryOf(t)]; t.SubcategoryID != nil && !ok {
-			*r = SearchResults{Query: r.Query, Rows: r.Rows, Ready: true, Error: errMissingSubcategoryInSearch.Error()}
-			return
+			return SearchResults{Query: query, Rows: rows, Ready: true, Error: errMissingSubcategoryInSearch.Error()}
 		}
 		month := MonthOf(t.Date)
 		rows, err := rowsOf(t, n)
@@ -269,6 +284,7 @@ func (a *App) buildSearch() {
 	}
 	r.Count = fmt.Sprintf("%d 筆", len(r.Rows))
 	r.Total = "合計 " + FormatAmount(sum, rules.HomeCurrency)
+	return out
 }
 
 var errMissingSubcategoryInSearch = errors.New("有交易的子類別不在分類中，搜尋結果的金額先不顯示")

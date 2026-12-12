@@ -160,7 +160,7 @@ type reading struct {
 	accounts view.AccountsData
 	streak   view.StreakInfo
 	budget   view.BudgetStatus
-	found    []view.TransactionView
+	found    screen.SearchResults
 	findErr  error
 	paired   bool
 	sync     ksync.SyncState
@@ -181,7 +181,10 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 	r.streak, errs[7] = b.store.Streak(ctx, f.today)
 	r.budget, errs[8] = b.store.BudgetStatus(ctx, f.month, f.today)
 	if f.query != "" {
-		r.found, r.findErr = b.store.Search(ctx, f.query, ledger.NoLimit)
+		var rows []view.TransactionView
+		if rows, r.findErr = b.store.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
+			r.found = screen.BuildSearch(f.query, rows, r.settings)
+		}
 	}
 	r.paired = b.paired()
 	r.err = errors.Join(errs[:]...)
@@ -202,7 +205,7 @@ func (r reading) apply(st *screen.App) {
 	case r.findErr != nil:
 		st.SearchFailed(r.query, r.findErr)
 	case r.query != "":
-		st.SetSearchResults(r.query, r.found)
+		st.ShowSearch(r.found)
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
 }

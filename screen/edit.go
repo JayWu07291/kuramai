@@ -72,6 +72,13 @@ func entryOf(tx rules.TransactionRow, content rules.Entry, s rules.Settings) (*E
 
 func (e *Entry) Editing() bool { return e.original != nil }
 
+func (e *Entry) TxID() string {
+	if e.original == nil {
+		return ""
+	}
+	return e.original.tx.ID
+}
+
 func (e *Entry) Kinds() []rules.Kind {
 	switch {
 	case !e.Editing():

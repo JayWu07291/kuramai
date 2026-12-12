@@ -86,6 +86,7 @@ func stills() []still {
 	return []still{
 		{"home", screenHome},
 		{"home-ledger", screenLedgerHome},
+		{"home-loading", func(t *testing.T) *appTester { return tester(offlineApp(t)) }},
 		{"home-error", func(t *testing.T) *appTester {
 			a := offlineApp(t)
 			useSettings(a, entrySettings())
@@ -132,6 +133,13 @@ func motionStrips() []motionStrip {
 		{"month-panel", screenHome, "2026 年 11 月，選擇月份"},
 		{"home-calendar", screenHome, "切換到月曆"},
 		{"search-opens", screenHome, "搜尋"},
+		{"row-into-page", screenLedgerHome, "小籠包"},
+		{"ring-switch", screenLedgerHome, "月結餘 $360，點一下切換到預算"},
+		{"calendar-to-list", func(t *testing.T) *appTester {
+			tt := screenLedgerHome(t)
+			tap(t, tt, "切換到月曆", "11 月 11 日，-180")
+			return tt
+		}, "切換到列表"},
 		{"calendar-day", func(t *testing.T) *appTester {
 			tt := screenLedgerHome(t)
 			tap(t, tt, "切換到月曆", "11 月 11 日，-180")

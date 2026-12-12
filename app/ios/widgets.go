@@ -79,18 +79,70 @@ var tabs = []tabItem{
 	{"tab-settings", screen.TabSettings, "設定", settingsIcon},
 }
 
+const capsuleMiniSize = 60
+
 func (a *app) tabCapsule() {
 	c := ui.Current()
 	safe := c.SafeArea()
-	a.smoothFill(ui.Row().Key("tab-capsule").Style(
-		s.Position(s.Absolute), s.Left(func() s.Length { return s.Px((c.Size().Get().Width - capsuleWidth) / 2) }),
+	mini := func() bool {
+		a.rev.Get()
+		return a.capsuleMini.Get() && a.state.Tab == screen.TabHome
+	}
+	shrink := ui.Animate(&ui.Transition{Animation: motion("capsule-shrink").animation(), Size: true, Position: true})
+	width := func() float32 {
+		if mini() {
+			return capsuleMiniSize
+		}
+		return capsuleWidth
+	}
+	bar := a.smoothFill(ui.Row().Key("tab-capsule").Style(
+		s.Position(s.Absolute), s.Left(func() s.Length { return s.Px((c.Size().Get().Width - width()) / 2) }),
 		s.Bottom(func() s.Length { return s.Px(safe.Get().Bottom + floatOffset) }),
-		s.Width(capsuleWidth), s.Height(capsuleHeight), s.Padding(4), s.Align(s.Center),
-	).Role(ui.RoleTabList).Label("分頁"), surface, capsule).Children(func() {
+		s.Width(func() s.Length { return s.Px(width()) }),
+		s.Height(func() s.Length {
+			if mini() {
+				return s.Px(capsuleMiniSize)
+			}
+			return s.Px(capsuleHeight)
+		}),
+		s.Padding(func() s.Edges {
+			if mini() {
+				return s.Pad(0, 0, 0, 0)
+			}
+			return s.Pad(4, 4, 4, 4)
+		}), s.Align(s.Center), s.Justify(s.Center), shrink,
+	).Role(ui.RoleTabList).Label("分頁"), func(r roles) s.Color {
+		if a.capsuleMini.Peek() && a.state.Tab == screen.TabHome {
+			return r.Accent
+		}
+		return r.Surface
+	}, capsule)
+	ui.Watch(mini, func(bool, bool) { bar.Repaint() })
+	bar.Children(func() {
 		for _, it := range tabs {
 			if it.tab == screen.TabEntry {
-				a.smoothFill(ui.Column().Key(it.key).Style(s.Width(56), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Margin(0, 4)).
+				a.smoothFill(ui.Column().Key(it.key).Style(
+					s.Width(func() s.Length {
+						if mini() {
+							return s.Px(capsuleMiniSize)
+						}
+						return s.Px(56)
+					}),
+					s.Height(func() s.Length {
+						if mini() {
+							return s.Px(capsuleMiniSize)
+						}
+						return s.Px(tapTarget)
+					}),
+					s.Margin(func() s.Edges {
+						if mini() {
+							return s.Pad(0, 0, 0, 0)
+						}
+						return s.Pad(0, 4, 0, 4)
+					}),
+					s.Justify(s.Center), s.Align(s.Center), shrink).
 					Role(ui.RoleButton).Label(it.label).Focusable().OnClick(func() {
+					a.capsuleMini.Set(false)
 					a.state.OpenEntry(a.today())
 					a.bump()
 				}), accent, capsule).Children(func() {
@@ -98,6 +150,14 @@ func (a *app) tabCapsule() {
 				})
 				continue
 			}
+			ui.Show(func() bool { return !mini() }, func() { a.tabButton(it) })
+		}
+	})
+}
+
+func (a *app) tabButton(it tabItem) {
+	{
+		{
 			on := func() bool {
 				a.rev.Get()
 				return a.state.Tab == it.tab
@@ -121,10 +181,11 @@ func (a *app) tabCapsule() {
 				ui.Text(it.label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(color))
 			})
 		}
-	})
+	}
 }
 
 func (a *app) openTab(tab screen.Tab) {
+	a.capsuleMini.Set(false)
 	if tab == a.state.Tab {
 		return
 	}
@@ -311,7 +372,7 @@ func (a *app) dayIndicator(weeks [6][7]string, cell dayCell, picked func() strin
 		}
 		return 0, 0, false
 	}
-	a.smoothBox(ui.Row().Key("day-indicator").Style(s.Position(s.Absolute), s.Width(cell.size), s.Height(cell.size),
+	ui.Row().Key("day-indicator").Style(s.Position(s.Absolute), s.Width(cell.size), s.Height(cell.size),
 		s.Left(func() s.Length {
 			_, col, _ := at()
 			w := cell.width() / 7
@@ -327,7 +388,12 @@ func (a *app) dayIndicator(weeks [6][7]string, cell dayCell, picked func() strin
 			}
 			return 0
 		}),
-		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Opacity: true})), accent, nil, circle)
+		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Opacity: true})).Children(func() {
+		a.stretched(func() int {
+			row, col, _ := at()
+			return row*7 + col
+		}, accent, circle)
+	})
 }
 
 func (a *app) dayDot(cell dayCell, date string, on func() bool, today func() string) ui.Element {

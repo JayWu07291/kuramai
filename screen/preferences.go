@@ -13,7 +13,6 @@ import (
 const preferencesFile = "preferences.json"
 
 type Preferences struct {
-	HideBalance bool    `json:"hideBalance"`
 	LastExpense LastUse `json:"lastExpense"`
 	LastIncome  LastUse `json:"lastIncome"`
 }

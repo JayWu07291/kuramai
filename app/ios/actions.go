@@ -65,6 +65,14 @@ type app struct {
 	searchText     *ui.Signal[string]
 	askingTxDelete *ui.Signal[bool]
 	deletingTx     string
+	leavingTx      *ui.Signal[string]
+	capsuleMini    *ui.Signal[bool]
+	viewAnim       viewSwap
+	dayDir         float32
+	entryFrom      ui.Rect
+	entryGrow      bool
+	flyGen         int
+	flyScope       string
 }
 
 func (a *app) today() string {
@@ -96,6 +104,8 @@ func (a *app) initSignals() {
 	a.pickYear = ui.NewSignal(0)
 	a.searchText = ui.NewSignal(a.state.SearchQuery)
 	a.askingTxDelete = ui.NewSignal(false)
+	a.leavingTx = ui.NewSignal("")
+	a.capsuleMini = ui.NewSignal(false)
 	item := ""
 	delEntry := false
 	if a.state.Entry != nil {
@@ -109,6 +119,7 @@ func (a *app) initSignals() {
 func (a *app) bump() {
 	a.initSignals()
 	if a.state.Entry == nil {
+		a.entryGrow = false
 		if a.sheetSig.Peek() != sheetNone {
 			a.sheetSig.Set(sheetNone)
 		}
@@ -158,6 +169,8 @@ func (a *app) deleteCashCount() {
 }
 
 func (a *app) showMonth(month string) {
+	a.dayDir = 0
+	a.flyGen++
 	a.state.ShowMonth(month)
 	a.reload()
 	a.bump()
