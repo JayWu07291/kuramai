@@ -305,3 +305,16 @@ func TestASearchWithNoMatchOffersToClearIt(t *testing.T) {
 	noTexts(t, tt, "搜尋全部期間的交易")
 	noButtons(t, tt, "搜尋交易")
 }
+
+func TestTheTopBarSummaryIsOneLineTall(t *testing.T) {
+	_, tt := homeShows(t, longMonth(30))
+	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, 400)
+	tt.Advance(settleTime)
+	box, ok := tt.Find("月支出 $-180・月收入 $48,000")
+	if !ok {
+		t.Fatal("捲過月彙總後頂欄沒有摘要")
+	}
+	if box.H > 20 || box.Y+box.H > topBarHeight {
+		t.Errorf("頂欄摘要在 %+v，要是 1 行、在頂欄裡", box)
+	}
+}

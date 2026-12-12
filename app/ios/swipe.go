@@ -50,7 +50,7 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 			fill = func(r roles) s.Color { return r.Danger }
 		}
 		ui.Column().Key("action").Style(
-			s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(swipeActionWidth),
+			s.Position(s.Absolute), s.Top(0), s.Bottom(min(sw.line, 1)), s.Right(0), s.Width(swipeActionWidth),
 			s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Background(a.color(fill)),
 			s.Dynamic(func() s.Attr {
 				if moved() {

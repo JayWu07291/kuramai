@@ -361,7 +361,7 @@ func (a *app) monthTitle(compact func() bool) {
 				ui.Text(func() string {
 					a.rev.Get()
 					return a.state.Home.Summary()
-				}).Key("summary").Style(s.FontSize(12), s.LineHeight(15), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
+				}).Key("summary").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
 					ui.Animate(&ui.Transition{Animation: motion("compact-summary").animation(), Opacity: true}), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
 			})
 		})

@@ -213,7 +213,7 @@ func (a *app) txRow(it cardItem) {
 					}
 				})
 			}
-			row.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Pressed(s.Opacity(0.6)))
+			row.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(12))
 			if r.TxID != "" {
 				row.Role(ui.RoleButton).Label(r.Title).Focusable().OnClick(func() {
 					if a.openSwipe.Peek() != "" {
