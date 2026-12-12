@@ -95,7 +95,6 @@ func floatBottom(safe ui.Reader[ui.Insets]) func() s.Length {
 
 func (a *app) tabCapsule() {
 	c := ui.Current()
-	safe := c.SafeArea()
 	mini := func() bool {
 		a.rev.Get()
 		return a.capsuleMini.Get() && a.state.Tab == screen.TabHome
@@ -110,7 +109,7 @@ func (a *app) tabCapsule() {
 	width := func() float32 { return lerp(capsuleWidth, capsuleMiniSize) }
 	height := func() float32 { return lerp(capsuleHeight, capsuleMiniSize) }
 	ui.Box().Key("tab-capsule").Style(
-		s.Position(s.Absolute), s.Bottom(floatBottom(safe)),
+		s.Position(s.Absolute), s.Bottom(floatOffset),
 		s.Left(func() s.Length { return s.Px((c.Size().Get().Width - width()) / 2) }),
 		s.Width(func() s.Length { return s.Px(width()) }),
 		s.Height(func() s.Length { return s.Px(height()) }),

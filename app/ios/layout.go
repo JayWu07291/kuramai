@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/plugins/glass"
 	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
@@ -87,7 +88,7 @@ func (a *app) mainView() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
 		a.offlineBanner()
 		ui.Box().Key("tab-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip),
-			s.Margin(func() s.Edges { return s.Pad(-inset(), 0, 0, 0) })).Children(func() {
+			s.Margin(func() s.Edges { return s.Pad(-inset(), 0, -safe.Get().Bottom, 0) })).Children(func() {
 			a.tabPager = newPager(tabKey(a.state.Tab))
 			ui.Watch(func() screen.Tab {
 				a.rev.Get()
@@ -120,15 +121,33 @@ func (a *app) mainView() {
 				})
 			}
 		})
-		a.tabCapsule()
+		ui.Overlay(func() {
+			a.bottomFade(safe)
+			a.tabCapsule()
+		})
 	})
 	a.accountSheets()
+}
+
+const bottomFadeHeight = floatOffset + capsuleHeight + 24
+
+func (a *app) bottomFade(safe ui.Reader[ui.Insets]) {
+	fade := &ui.LinearGradient{From: s.Transparent, To: s.RGB(0, 0, 0), Angle: 180, End: 0.7}
+	ui.Box().Key("bottom-fade").PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0),
+		s.Bottom(0), s.Height(func() s.Length { return s.Px(bottomFadeHeight + safe.Get().Bottom) })).
+		Material(glass.Blur{Radius: materialBlur, Mask: fade}).Children(func() {
+		ui.Row().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Background(a.color(func(r roles) s.Color { return r.Background.Alpha(0.6) }))).
+			Mask(ui.Mask{Image: *fade})
+	})
 }
 
 func tabKey(t screen.Tab) string { return fmt.Sprint("tab-", int(t)) }
 
 func floatClearanceSpace() {
-	ui.Column().Key("float-clearance").Style(s.Width(s.Fill), s.Height(floatClearance), s.NoShrink(true))
+	safe := ui.Current().SafeArea()
+	ui.Column().Key("float-clearance").Style(s.Width(s.Fill), s.NoShrink(true),
+		s.Height(func() s.Length { return s.Px(floatClearance + safe.Get().Bottom) }))
 }
 
 func (a *app) statsView() {

@@ -225,6 +225,7 @@ Besides the two default themes above (`default-dark` 蔚藍漂流, `default-ligh
 
 - Levels read by lightness, higher is lighter in both palettes: level 0 `background` (the window), level 1 `surface` (cards, panels, sheets, dialogs, controls on the window), level 2 `raised` (a control on a level-1 container, the selected segment and tab).
 - Bar material is `surface` at 72% with a 20 blur and saturate 180%, so content shows through dimly. It covers the top bar, the tab capsule, floating actions and the calculator; where blur is unavailable they take solid `surface`.
+- Under the tab capsule the tab pages fade into a progressive blur down to the screen's edge, from none at 146 above the bottom (plus the home indicator) to full at 70% of the way, with `background` at 60% fading in alongside, so a list shows it goes on below. It stays at the end of the list too.
 - An overlay (sheet, dialog, month panel) dims what is under it with black at 40%.
 - Depth stays within these three levels; the app draws no shadows.
 
