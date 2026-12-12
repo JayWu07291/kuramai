@@ -35,7 +35,7 @@ func (a *app) calculator(box screen.Calculator, press func(screen.CalcKey), canS
 		ok := box.OKText()
 		equals := box.Operator() != ""
 		off := !equals && !canSave
-		a.smoothBox(ui.Row().Key("ok").Style(
+		a.roundedBox(ui.Row().Key("ok").Style(
 			s.Width(keySize), s.Height(2*keySize+keyGap), s.Justify(s.Center), s.Align(s.Center),
 			s.Pressed(s.Opacity(0.8)), s.RowStart(3), s.ColumnStart(5), s.RowSpan(2),
 		), func(r roles) s.Color {
@@ -73,7 +73,7 @@ func (a *app) calcButton(k calcKey, operator screen.CalcKey, row, col int) ui.El
 		}
 		return r.Text
 	})
-	el := a.smoothBox(ui.Row().Key(k.name).Style(s.Width(keySize), s.Height(keySize), s.Justify(s.Center), s.Align(s.Center),
+	el := a.roundedBox(ui.Row().Key(k.name).Style(s.Width(keySize), s.Height(keySize), s.Justify(s.Center), s.Align(s.Center),
 		s.Pressed(s.Opacity(0.7)), s.RowStart(row), s.ColumnStart(col)), func(r roles) s.Color {
 		if on {
 			return r.Accent

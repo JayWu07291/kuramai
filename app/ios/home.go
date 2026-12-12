@@ -1,29 +1,77 @@
 package main
 
 import (
+	"fmt"
+	"math"
+	"strconv"
+
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/chart"
 )
 
-const hiddenBalance = "••••"
+const (
+	ringSize       = 208
+	ringRadius     = 92
+	ringBand       = 24
+	ringSegmentGap = 3
+	summaryHeight  = 216
+	barMaterial    = 24
+	compactAfter   = 180
+	monthCell      = 44
+	calendarRow    = 56
+	calendarDot    = 32
+	singleRow      = 52
+)
 
-func (a *app) homeView() {
-	t := ui.Untrack(ui.Current().Theme)
-	ui.Column().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-		a.monthBar()
-		ui.Dynamic(func() {
-			a.rev.Get()
-			if msg := a.state.Home.Error; msg != "" {
-				ui.Text(msg).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
+func (a *app) homeView(inset func() float32) {
+	pg := newPager("a")
+	scrolls := map[string]*ui.ScrollState{"a": ui.NewScrollState(), "b": ui.NewScrollState()}
+	scrollY := func() float32 { return scrolls[pg.current.Get()].Y() }
+	lastY := float32(0)
+	ui.Watch(scrollY, func(y, _ float32) {
+		if abs32(y-lastY) < 12 {
+			return
+		}
+		mini := y > lastY && y > barMaterial
+		lastY = y
+		if a.capsuleMini.Peek() != mini {
+			a.capsuleMini.Set(mini)
+		}
+	})
+	barBottom := func() float32 { return inset() + topBarHeight }
+	ui.Box().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+		a.monthPages(pg, scrolls, barBottom)
+		layer := ui.NewSignal(false)
+		ui.Watch(a.monthOpen.Get, func(open, _ bool) {
+			if open {
+				layer.Set(true)
+				return
 			}
-			if a.state.PreferencesError != "" {
-				ui.Text("設定沒有存下來："+a.state.PreferencesError).Style(s.TextColor(s.Palette.Danger), s.Padding(0, t.Space(4), t.Space(2)))
-			}
-			a.totals()
+			ui.Current().After(motion("dialog-into-control").duration, func() {
+				if !a.monthOpen.Peek() {
+					layer.Set(false)
+				}
+			})
 		})
-		ui.Divider()
-		a.monthPages(t)
+		ui.Box().Key("month-layer").Style(s.Position(s.Absolute), s.Left(0), s.Right(0),
+			s.Top(func() s.Length { return s.Px(barBottom()) }),
+			s.Height(func() s.Length {
+				if layer.Get() {
+					return s.Px(ui.Current().Size().Get().Height)
+				}
+				return s.Px(0)
+			})).Children(a.monthPicker)
+		a.homeBar(scrollY, inset)
+	})
+	a.transactionSearch()
+	a.confirmDialog(a.askingTxDelete, "刪除這筆交易？", "", "取消", "刪除", a.keepTransaction, a.deleteTransaction)
+	ui.Watch(a.askingTxDelete.Get, func(asking, was bool) {
+		if was && !asking && a.deletingTx != "" {
+			a.keepTransaction()
+		}
 	})
 }
 
@@ -32,8 +80,7 @@ func (a *app) month() string {
 	return a.state.Month
 }
 
-func (a *app) monthPages(t *ui.Theme) {
-	pg := newPager("a")
+func (a *app) monthPages(pg *pager, scrolls map[string]*ui.ScrollState, top func() float32) {
 	ui.Watch(a.month, func(month, old string) {
 		if old == "" {
 			return
@@ -42,148 +89,788 @@ func (a *app) monthPages(t *ui.Theme) {
 		if pg.current.Peek() == "a" {
 			next = "b"
 		}
+		scrolls[next].ScrollTo(0, 0)
 		dir := float32(1)
 		if month < old {
 			dir = -1
 		}
 		pg.push(next, dir)
 	})
-	ui.Box().Key("months").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
-		for _, slot := range []string{"a", "b"} {
-			pg.page(slot, nil, func() {
-				shown := ""
-				ui.DynamicOn(func() string {
-					if pg.current.Get() == slot {
-						shown = a.month()
-					}
-					return shown
-				}, func(month string) {
-					ui.ScrollView().Key("list-"+month).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-						pg.whileCurrent(slot, a.rev.Get, func() {
-							h := a.state.Home
-							if h.Ready && len(h.Days) == 0 {
-								ui.Text("這個月還沒有交易").Style(s.TextColor(s.Palette.TextMuted), s.Padding(t.Space(3), t.Space(4)))
-							}
-							for _, d := range h.Days {
-								a.homeDay(d)
-							}
-						})
-						floatClearanceSpace()
-					})
+	for _, slot := range []string{"a", "b"} {
+		pg.page(slot, nil, func() {
+			shown := ""
+			ui.DynamicOn(func() string {
+				if pg.current.Get() == slot {
+					shown = a.month()
+				}
+				return shown
+			}, func(month string) {
+				ui.ScrollView().Scrollbars(false).Key("list-"+month).TrackScroll(scrolls[slot]).Style(s.Width(s.Fill), s.Height(s.Fill),
+					s.Padding(func() s.Edges { return s.Pad(top(), 0, 0, 0) })).Children(func() {
+					a.homeBody(pg, slot)
+					floatClearanceSpace()
 				})
 			})
+		})
+	}
+}
+
+type viewSwap int
+
+const (
+	viewStill viewSwap = iota
+	viewToCalendar
+	viewToList
+)
+
+type homeStage int
+
+const (
+	stageLoading homeStage = iota
+	stageFailed
+	stageReady
+)
+
+func (a *app) homeBody(pg *pager, slot string) {
+	var home screen.Home
+	var ring screen.Ring
+	current := func() bool {
+		if pg.current.Get() != slot {
+			return false
+		}
+		a.rev.Get()
+		return true
+	}
+	homeNow := func() screen.Home {
+		if current() {
+			home = a.state.Home
+		}
+		return home
+	}
+	ringNow := func() screen.Ring {
+		if current() {
+			ring = a.state.Ring()
+		}
+		return ring
+	}
+	ui.DynamicOn(func() homeStage {
+		switch h := homeNow(); {
+		case h.Error != "":
+			return stageFailed
+		case !h.Ready:
+			return stageLoading
+		}
+		return stageReady
+	}, func(stage homeStage) {
+		switch stage {
+		case stageFailed:
+			ui.DynamicOn(func() string { return homeNow().Error }, func(msg string) {
+				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reread})
+			})
+		case stageLoading:
+			a.homeSkeleton()
+		default:
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.state.PreferencesError != ""
+			}, func() {
+				ui.Text(func() string {
+					a.rev.Get()
+					return "設定沒有存下來：" + a.state.PreferencesError
+				}).Style(s.TextColor(s.Palette.Danger), s.Padding(0, pageX, 8))
+			})
+			a.monthSummary(homeNow, ringNow)
+			ui.Column().Style(s.Width(s.Fill), s.Height(24), s.NoShrink(true))
+			open := false
+			ui.DynamicOn(func() bool {
+				if current() {
+					open = a.state.CalendarOpen
+				}
+				return open
+			}, func(calendar bool) {
+				if calendar {
+					a.homeCalendar(pg, slot, homeNow)
+					return
+				}
+				a.homeList(homeNow)
+			})
 		}
 	})
 }
 
-func (a *app) monthBar() {
-	t := ui.Untrack(ui.Current().Theme)
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(2)), s.Padding(t.Space(3), t.Space(4))).Children(func() {
-		ui.Text(func() string {
+func (a *app) homeList(home func() screen.Home) {
+	var first, rest []s.Attr
+	if a.viewAnim == viewToList {
+		fade := []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
+		first, rest = fade, fade
+		if leadsWith(ui.Untrack(home), a.state.MonthCalendar().Picked) {
+			first = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), Pose: true}), s.Enter(s.Y(calendarHeight(a.state.Month)))}
+			rest = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-rest-in").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
+		}
+	}
+	ui.Show(func() bool { return len(home().Days) == 0 }, func() {
+		ui.DynamicOn(func() bool {
 			a.rev.Get()
-			return screen.MonthLabel(a.state.Month)
-		}).Style(s.FontSize(28), s.FontWeight(s.Bold))
-		ui.Spacer()
-		iconButton("重新讀取", refreshIcon).OnClick(func() {
-			a.reread()
+			return a.state.HasPaymentAccounts()
+		}, func(has bool) {
+			if has {
+				a.noTransactions()
+				return
+			}
+			a.emptyState(emptyPage, walletIcon, "帳本還是空的", "先新增付款帳戶，就能記第 1 筆。", &emptyAction{label: "新增付款帳戶", do: func() {
+				a.openTab(screen.TabAccounts)
+				a.openAccountForm("")
+			}})
 		})
-		iconButton("上個月", previousIcon).OnClick(func() {
-			a.showMonth(screen.ShiftMonth(a.state.Month, -1))
-		})
-		iconButton("下個月", nextIcon).OnClick(func() {
-			a.showMonth(screen.ShiftMonth(a.state.Month, 1))
-		})
+	})
+	ui.Column().Key("first-day").Style(append([]s.Attr{s.Width(s.Fill)}, first...)...).Children(func() {
+		a.cardList("first", "home", func() []cardItem { return dayItems(firstDay(home().Days), "") })
+	})
+	ui.Column().Key("other-days").Style(append([]s.Attr{s.Width(s.Fill)}, rest...)...).Children(func() {
+		a.cardList("rest", "home", func() []cardItem { return gapped(dayItems(otherDays(home().Days), "")) })
 	})
 }
 
-func (a *app) totals() {
-	t := ui.Current().Theme()
-	h := a.state.Home
-	if !h.Ready {
-		unknown := screen.Money{Text: screen.Unknown}
-		h.Expense, h.Income, h.Balance = unknown, unknown, unknown
+func leadsWith(h screen.Home, date string) bool { return len(h.Days) > 0 && h.Days[0].Date == date }
+
+func firstDay(days []screen.HomeDay) []screen.HomeDay { return days[:min(len(days), 1)] }
+
+func otherDays(days []screen.HomeDay) []screen.HomeDay { return days[min(len(days), 1):] }
+
+func gapped(items []cardItem) []cardItem {
+	if len(items) > 0 {
+		items[0].Gap = true
 	}
-	if a.state.Preferences.HideBalance {
-		h.Balance = screen.Money{Text: hiddenBalance}
+	return items
+}
+
+func (a *app) noTransactions() {
+	month := a.state.Month
+	if month != a.state.ThisMonth() {
+		a.emptyState(emptyPage, listIcon, screen.MonthLabel(month)+"沒有交易", "", nil)
+		return
 	}
-	line := func(key, label string, m screen.Money, trailing func()) {
-		ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(44), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
-			ui.Text(label).Style(s.FontSize(17))
-			trailing()
-			ui.Spacer()
-			a.money(m, 17)
-		})
+	a.emptyState(emptyPage, listIcon, "這個月還沒有交易", "記下第 1 筆後，會照日期排在這裡。", &emptyAction{label: "記一筆", secondary: true, do: func() {
+		a.state.OpenEntry(a.today())
+		a.bump()
+	}})
+}
+
+var barFade = ui.Animation{Duration: ms(120), Ease: ui.CubicBezier(0, 0, 1, 1), NonMotion: true}
+
+func (a *app) homeBar(scrollY func() float32, inset func() float32) {
+	material := func() float32 {
+		if a.monthOpen.Get() {
+			return 1
+		}
+		return min(1, max(0, scrollY())/barMaterial)
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(4), t.Space(2))).Children(func() {
-		line("expense", "月支出", h.Expense, func() {})
-		line("income", "月收入", h.Income, func() {})
-		line("balance", "結餘", h.Balance, func() {
-			label, icon := "隱藏結餘", eyeIcon
-			if a.state.Preferences.HideBalance {
-				label, icon = "顯示結餘", eyeOffIcon
-			}
-			iconButton(label, icon).Key("toggle-balance").OnClick(func() {
-				a.toggleBalance()
+	shown := ui.AnimateTo(material, barFade)
+	compact := func() bool {
+		a.rev.Get()
+		return scrollY() > compactAfter && a.state.Home.Ready
+	}
+	ui.Box().Key("home-bar").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0),
+		s.Height(func() s.Length { return s.Px(inset() + topBarHeight) })).Children(func() {
+		a.barMaterial(shown)
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4, 0, pageX)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() { a.streakChip(material) })
+			a.monthTitle(compact)
+			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
+				ui.DynamicOn(func() bool {
+					a.rev.Get()
+					return a.state.CalendarOpen
+				}, func(open bool) {
+					label, icon := "切換到月曆", calendarIcon
+					if open {
+						label, icon = "切換到列表", listIcon
+					}
+					a.bareIcon(label, icon, 24, nil, func() {
+						a.closeMonths()
+						a.openSwipe.Set("")
+						a.viewAnim, a.dayDir = viewToList, 0
+						a.flyGen++
+						if !a.state.CalendarOpen {
+							a.viewAnim = viewToCalendar
+						}
+						a.state.ToggleCalendar()
+						a.bump()
+						ui.Current().After(motion("view-unroll").duration+motion("view-fade").duration, func() { a.viewAnim = viewStill })
+					})
+				})
+				a.bareIcon("搜尋", searchIcon, 24, nil, a.openSearch)
 			})
 		})
 	})
 }
 
-func (a *app) money(m screen.Money, size float32) {
+func (a *app) barMaterial(shown *ui.Animated) {
+	ui.Box().Key("bar-material").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), ui.LiveOpacity(shown)).
+		Material(glass.Blur{Radius: materialBlur}).Children(func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Background(a.color(materialTint)))
+		ui.Row().Key("bar-line").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
+	})
+}
+
+func (a *app) streakChip(material func() float32) {
+	chip := func() screen.StreakChip {
+		a.rev.Get()
+		return a.state.StreakChip()
+	}
 	color := a.color(func(r roles) s.Color {
-		switch m.Tone {
-		case screen.ToneIncome:
-			return r.Income
-		case screen.ToneExpense:
-			return r.Expense
+		if chip().Today {
+			return r.Accent
 		}
-		return r.Text
+		return r.TextMuted
 	})
-	ui.Text(m.Text).Style(s.FontSize(size), s.TextColor(color), s.SingleLine(true), s.NoShrink(true))
+	el := ui.Row().Key("streak").Style(s.Height(chipHeight), s.Padding(0, 12, 0, 8), s.Gap(4), s.Align(s.Center)).
+		Role(ui.RoleImage).Label(func() string { return chip().Label })
+	a.roundedBox(el, func(r roles) s.Color {
+		if material() >= 0.5 {
+			return r.Raised
+		}
+		return r.Surface
+	}, nil, capsule).Children(func() {
+		ui.Icon(streakIcon).Style(s.FontSize(18), s.TextColor(color))
+		var last screen.StreakChip
+		ui.DynamicOn(func() screen.StreakChip {
+			c := chip()
+			c.Label, c.Today = "", false
+			return c
+		}, func(c screen.StreakChip) {
+			grew := c.Known && last.Known && c.Days > last.Days
+			last = c
+			attrs := []s.Attr{s.FontSize(15), s.FontWeight(s.Semibold), s.MinWidth(10), s.TextAlign(s.Center), s.TextColor(color)}
+			if grew {
+				a.platform.Haptic(HapticSuccess)
+				attrs = append(attrs, ui.Animate(&ui.Transition{Animation: motion("confirm").animation(), Opacity: true, Pose: true}), s.Enter(s.Scale(0.6), s.Opacity(0.4)))
+			}
+			ui.Text(c.Count).Key("count-" + c.Count).Style(attrs...)
+		})
+	})
 }
 
-func (a *app) homeDay(d screen.HomeDay) {
-	t := ui.Untrack(ui.Current().Theme)
-	ui.Row().Key("day-"+d.Label).Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(t.Space(3), t.Space(4), t.Space(1))).Children(func() {
-		ui.Text(d.Label).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-		ui.Spacer()
-		if d.Total != nil {
-			a.money(*d.Total, 13)
+func (a *app) monthTitle(compact func() bool) {
+	ui.Column().Key("month-title").Style(s.Height(48), s.Padding(0, 8), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Pressed(s.Opacity(0.6))).
+		Role(ui.RoleButton).Label(func() string { return screen.MonthLabel(a.month()) + "，選擇月份" }).Focusable().OnClick(func() {
+		if a.monthOpen.Peek() {
+			a.closeMonths()
+			return
 		}
+		a.pickYear.Set(yearOf(a.state.Month))
+		a.monthOpen.Set(true)
+	}).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+			ui.Text(func() string { return screen.MonthLabel(a.month()) }).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+			ui.Icon(downIcon).Style(s.FontSize(14), s.Rotate(func() float32 {
+				if a.monthOpen.Get() {
+					return 180
+				}
+				return 0
+			}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Pose: true}))
+		})
+		ui.Box().Key("summary-room").Style(s.Overflow(s.Clip),
+			s.Height(func() s.Length {
+				if compact() {
+					return s.Px(15)
+				}
+				return s.Px(0)
+			}),
+			ui.Animate(&ui.Transition{Animation: motion("compact-summary").animation(), Height: true})).Children(func() {
+			ui.Show(compact, func() {
+				ui.Text(func() string {
+					a.rev.Get()
+					return a.state.Home.Summary()
+				}).Key("summary").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
+					ui.Animate(&ui.Transition{Animation: motion("compact-summary").animation(), Opacity: true}), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
+			})
+		})
 	})
-	for _, r := range d.Rows {
-		a.homeRow(r)
-		ui.Divider().Key("div-" + r.Key)
-	}
 }
 
-func (a *app) homeRow(r screen.HomeRow) {
-	t := ui.Untrack(ui.Current().Theme)
-	note := func(text string) {
-		if text != "" {
-			ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+func (a *app) monthPicker() {
+	c := ui.Current()
+	ui.Show(a.monthOpen.Get, func() {
+		ui.Row().Key("month-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0),
+			s.Height(func() s.Length { return s.Px(c.Size().Get().Height) }), s.Background(s.RGBA(0, 0, 0, 0.4)),
+			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).
+			OnClick(a.closeMonths)
+		panel := ui.Column().Key("month-panel").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Padding(4, pageX, 16), s.Gap(12),
+			ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true, Pose: true})),
+			s.Origin(0.5, 0), s.Enter(s.Opacity(0), s.Scale(0.16)), s.Exit(s.Opacity(0), s.Scale(0.16))).Role(ui.RoleDialog).Label("選擇月份")
+		a.rounded(panel, raised, 0, 0, dialogRadius, dialogRadius).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
+				a.bareIcon("前一年", previousIcon, 20, nil, func() { a.pickYear.Update(func(y int) int { return y - 1 }) }).Style(s.Margin(0, 0, 0, -12))
+				ui.Textf("%d 年", a.pickYear).Style(s.FontSize(17), s.FontWeight(s.Semibold))
+				a.bareIcon("後一年", nextIcon, 20, nil, func() { a.pickYear.Update(func(y int) int { return y + 1 }) }).
+					Disabled(func() bool { return a.pickYear.Get() >= yearOf(a.state.ThisMonth()) })
+				ui.Spacer()
+				a.chip("this-month", "本月", func() bool { return false }, false, func() { a.pickMonth(a.state.ThisMonth(), true) })
+			})
+			a.monthCells(c)
+		})
+	})
+}
+
+func yearOf(month string) int {
+	y, _ := strconv.Atoi(month[:4])
+	return y
+}
+
+func (a *app) monthCells(c *ui.Context) {
+	cellWidth := func() float32 { return (c.Size().Get().Width - 2*pageX - 3*8) / 4 }
+	picked := func() int {
+		m := a.month()
+		if t := a.monthTarget.Get(); t != "" {
+			m = t
 		}
+		if yearOf(m) != a.pickYear.Get() {
+			return -1
+		}
+		n, _ := strconv.Atoi(m[5:])
+		return n - 1
 	}
-	row := ui.Row().Key(r.Key).Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(3), t.Space(4)))
-	if r.TxID != "" {
-		row = row.OnClick(func() {
-			a.state.OpenTransaction(r.TxID)
+	ui.Box().Key("months").Style(s.Width(s.Fill), s.Position(s.Relative), s.Columns(s.Repeat(4, s.Fr(1))), s.AutoRows(s.Tracks(s.Fixed(monthCell))), s.Gap(8)).Children(func() {
+		ui.Row().Key("month-indicator").Style(s.Position(s.Absolute), s.Height(monthCell),
+			s.Width(func() s.Length { return s.Px(cellWidth()) }),
+			s.Left(func() s.Length { return s.Px(float32(max(picked(), 0)%4) * (cellWidth() + 8)) }),
+			s.Top(func() s.Length { return s.Px(float32(max(picked(), 0)/4) * (monthCell + 8)) }),
+			s.Opacity(func() float32 {
+				if picked() < 0 {
+					return 0
+				}
+				return 1
+			}),
+			ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Opacity: true})).Children(func() {
+			a.stretched(picked, accent, capsule)
+		})
+		for i := range 12 {
+			on := func() bool { return picked() == i }
+			month := func() string { return fmt.Sprintf("%04d-%02d", a.pickYear.Get(), i+1) }
+			off := func() bool { return !a.state.CanShowMonth(month()) }
+			ui.Row().Key(fmt.Sprint("month-", i+1)).Style(s.Height(monthCell), s.Justify(s.Center), s.Align(s.Center), s.Disabled(s.Opacity(0.4))).
+				Role(ui.RoleButton).Label(fmt.Sprintf("%d 月", i+1)).Checked(on).Disabled(off).Focusable().OnClick(func() {
+				if off() || a.cancelPick != nil {
+					return
+				}
+				a.platform.Haptic(HapticSelection)
+				a.pickMonth(ui.Untrack(month), false)
+			}).Children(func() {
+				ui.Text(fmt.Sprintf("%d 月", i+1)).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
+					if on() {
+						return r.AccentText
+					}
+					return r.Text
+				})), s.Dynamic(func() s.Attr {
+					if on() {
+						return s.FontWeight(s.Semibold)
+					}
+					return s.Attr{}
+				}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}))
+			})
+		}
+	})
+}
+
+func (a *app) closeMonths() {
+	if a.cancelPick != nil {
+		a.cancelPick()
+		a.cancelPick = nil
+	}
+	a.monthTarget.Set("")
+	a.monthOpen.Set(false)
+}
+
+func (a *app) pickMonth(month string, today bool) {
+	if a.cancelPick != nil {
+		a.cancelPick()
+		a.cancelPick = nil
+	}
+	if month == a.state.Month {
+		a.monthTarget.Set("")
+		a.monthOpen.Set(false)
+		if today {
+			a.state.PickDay("")
 			a.bump()
+		}
+		return
+	}
+	a.monthTarget.Set(month)
+	a.showMonth(month)
+	a.cancelPick = ui.Current().After(motion("indicator").duration, func() {
+		a.cancelPick = nil
+		a.monthOpen.Set(false)
+		a.monthTarget.Set("")
+	})
+}
+
+func (a *app) monthSummary(home func() screen.Home, ring func() screen.Ring) {
+	text := func(pick func(screen.Home) screen.Money) func() string {
+		return func() string {
+			h := home()
+			if !h.Ready {
+				return screen.Unknown
+			}
+			return pick(h).Text
+		}
+	}
+	total := func(key, label string, amount func() string, tone func(roles) s.Color, end bool) {
+		side := []s.Attr{s.Position(s.Absolute), s.Top(0)}
+		if end {
+			side = append(side, s.Right(0), s.Align(s.End))
+		} else {
+			side = append(side, s.Left(0))
+		}
+		ui.Column().Key(key).Style(side...).Children(func() {
+			ui.Text(label).Style(s.FontSize(17), s.TextColor(a.color(tone)))
+			ui.Text(amount).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
 		})
 	}
-	row.Children(func() {
-		icon, color := categoryIcon(r.Icon), a.swatch(r.Swatch)
-		if r.Transfer {
-			icon, color = transferIcon, a.color(func(r roles) s.Color { return r.Text })
+	ui.Column().Key("summary").Style(s.Width(s.Fill), s.Padding(4, pageX, 0), s.NoShrink(true)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(summaryHeight), s.Position(s.Relative)).Children(func() {
+			total("expense", "月支出", text(func(h screen.Home) screen.Money { return h.Expense }), func(r roles) s.Color { return r.Expense }, false)
+			total("income", "月收入", text(func(h screen.Home) screen.Money { return h.Income }), func(r roles) s.Color { return r.Income }, true)
+			a.ring(ring)
+		})
+	})
+}
+
+func (a *app) ring(ring func() screen.Ring) {
+	c := ui.Current()
+	label := func() string {
+		r := ring()
+		other := "預算"
+		if r.Mode == screen.RingBudget {
+			other = "結餘"
 		}
-		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
-			ui.Text(r.Title).Style(s.FontSize(17))
-			note(r.Detail)
+		return r.Label + " " + r.Big + "，點一下切換到" + other
+	}
+	switching := motion("indicator").animation()
+	income := ui.AnimateTo(func() float32 { return ring().IncomeShare }, switching)
+	budget := ui.AnimateTo(func() float32 {
+		if ring().Mode == screen.RingBudget {
+			return 1
+		}
+		return 0
+	}, switching)
+	length := ui.AnimateTo(func() float32 {
+		if r := ring(); r.Mode == screen.RingBudget {
+			return r.Used
+		} else {
+			return r.ExpenseShare
+		}
+	}, switching)
+	el := ui.Column().Key("ring").Style(s.Position(s.Absolute), s.Top(8), s.Width(ringSize), s.Height(ringSize),
+		s.Left(func() s.Length { return s.Px((c.Size().Get().Width - 2*pageX - ringSize) / 2) }),
+		s.Justify(s.Center), s.Align(s.Center), s.Pressed(s.Opacity(0.8))).
+		Role(ui.RoleButton).Label(label).Focusable().OnClick(func() {
+		a.platform.Haptic(HapticSelection)
+		a.state.ToggleRing()
+		a.bump()
+	})
+	el.Draw(func(p *ui.Painter, r ui.Rect) {
+		now := ui.Untrack(ring)
+		a.paintRing(p, r, ringPaint{income: income.Peek(), length: length.Peek(), budget: budget.Peek(), over: now.Over, empty: now.IncomeShare == 0 && now.ExpenseShare == 0})
+	})
+	ui.Effect(func() {
+		income.Get()
+		length.Get()
+		budget.Get()
+		ring()
+		a.look.Get()
+		el.Repaint()
+	})
+	el.Children(func() {
+		ui.Text(func() string { return ring().Label }).Style(s.Height(18), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		ui.Text(func() string { return ring().Big }).Style(s.Margin(4, 0, 0), s.SingleLine(true), s.Dynamic(func() s.Attr {
+			if ring().Muted {
+				return s.Of(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			}
+			return s.Of(s.FontSize(28), s.FontWeight(s.Bold))
+		}), s.TextColor(a.color(func(rl roles) s.Color {
+			switch r := ring(); {
+			case r.Danger:
+				return rl.Danger
+			case r.Muted:
+				return rl.TextMuted
+			}
+			return rl.Text
+		})))
+		ui.Text(func() string { return ring().Small }).Style(s.Height(18), s.Margin(4, 0, 0), s.FontSize(13), s.TextColor(a.color(func(rl roles) s.Color {
+			if ring().Danger {
+				return rl.Danger
+			}
+			return rl.TextMuted
+		})))
+		ui.Row().Key("ring-dots").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(44), s.Justify(s.Center), s.Gap(6)).Children(func() {
+			for _, mode := range []screen.RingMode{screen.RingBalance, screen.RingBudget} {
+				a.roundedBox(ui.Row().Style(s.Width(6), s.Height(6)), func(r roles) s.Color {
+					if ring().Mode == mode {
+						return r.Text
+					}
+					return r.Border
+				}, nil, circle)
+			}
 		})
-		ui.Column().Style(s.Align(s.End), s.NoShrink(true), s.Gap(t.Space(0.5))).Children(func() {
-			a.money(r.Amount, 17)
-			note(r.HomeNote)
+	})
+}
+
+type ringPaint struct {
+	income, length, budget float32
+	over, empty            bool
+}
+
+var ringPad = ringSegmentGap / math.Hypot(ringRadius-ringBand/2, ringRadius+ringBand/2)
+
+func (a *app) paintRing(p *ui.Painter, box ui.Rect, r ringPaint) {
+	rl := ui.Untrack(a.look.Get).of(p.Theme().Dark)
+	cx, cy := box.X+box.W/2, box.Y+box.H/2
+	inner, outer := float32(ringRadius-ringBand/2), float32(ringRadius+ringBand/2)
+	turn := 2 * math.Pi
+	sector := func(from, to, pad float64, color s.Color) {
+		if to-from < 0.001 {
+			return
+		}
+		if to-from > 0.999 {
+			from, to, pad = 0, 1, 0
+		}
+		p.FillPath(chart.Sector(cx, cy, inner, outer, chart.Slice{Start: from * turn, End: to * turn, Pad: pad}), color)
+	}
+	sector(0, 1, 0, rl.Surface)
+	balance := float64(1 - r.budget)
+	income := float64(min(max(r.income, 0), 1))
+	length := float64(min(max(r.length, 0), 1))
+	if !r.empty && balance > 0 {
+		sector(0, income, ringPad, rl.Income.Alpha(float32(balance)))
+	}
+	target := rl.Accent
+	if r.over {
+		target = rl.Danger
+	}
+	color := rl.Expense.Mix(target, r.budget)
+	if r.empty {
+		color = target.Alpha(r.budget)
+	}
+	pad := ringPad * balance
+	if income < 0.001 {
+		pad = 0
+	}
+	sector(1-length, 1, pad, color)
+}
+
+func (a *app) homeCalendar(pg *pager, slot string, home func() screen.Home) {
+	c := ui.Current()
+	var cal screen.Calendar
+	calNow := func() screen.Calendar {
+		if pg.current.Get() == slot {
+			a.rev.Get()
+			cal = a.state.MonthCalendar()
+		}
+		return cal
+	}
+	notes := func() [6][7]screen.CalendarDay {
+		w := calNow().Weeks
+		for i := range w {
+			for j := range w[i] {
+				w[i][j].Today = false
+			}
+		}
+		return w
+	}
+	rolled := s.ClipInset(s.Inset{Bottom: 100, Percent: true})
+	unroll := motion("view-unroll")
+	shares := func(date string) bool { return leadsWith(ui.Untrack(home), date) }
+	toCalendar := a.viewAnim == viewToCalendar
+	fade := motion("view-fade")
+	grid := []s.Attr{s.Width(s.Fill), s.Padding(0, pageX, 16), s.Dynamic(func() s.Attr {
+		if shares(calNow().Picked) {
+			return s.Of(ui.Animate(&ui.Transition{Animation: unroll.animation(), ClipInset: true, Opacity: true}), s.Exit(rolled))
+		}
+		return s.Of(ui.Animate(&ui.Transition{Animation: fade.animation(), ClipInset: true, Opacity: true}), s.Exit(s.Opacity(0)))
+	})}
+	switch {
+	case toCalendar && shares(ui.Untrack(calNow).Picked):
+		grid = append(grid, s.Enter(rolled))
+	case toCalendar:
+		grid = append(grid, s.Enter(s.Opacity(0)))
+	}
+	ui.Column().Key("calendar").Style(grid...).Children(func() {
+		ui.DynamicOn(notes, func(weeks [6][7]screen.CalendarDay) {
+			days := map[string]screen.CalendarDay{}
+			for _, w := range weeks {
+				for _, d := range w {
+					if d.Date != "" {
+						days[d.Date] = d
+					}
+				}
+			}
+			a.monthGrid(ui.Untrack(a.month), func() string { return calNow().Picked }, a.state.Today, func(date string) {
+				a.platform.Haptic(HapticSelection)
+				a.dayDir = direction(dayIndex(calNow().Picked), dayIndex(date))
+				a.flyGen++
+				a.state.PickDay(date)
+				a.bump()
+			}, dayCell{
+				row: calendarRow, size: calendarDot,
+				width: func() float32 { return c.Size().Get().Width - 2*pageX },
+				note:  func(date string) screen.Money { return days[date].Net },
+				off:   func(date string) bool { return days[date].Future },
+			})
 		})
+	})
+	ui.DynamicOn(func() string { return calNow().Picked }, func(date string) {
+		leave := ui.Transition{Opacity: true, Pose: true, ExitDuration: -1}
+		if !shares(date) {
+			leave.ExitDuration, leave.ExitEase = motion("view-fade").duration, motion("view-fade").ease()
+		}
+		attrs := []s.Attr{s.Width(s.Fill), s.Exit(s.Opacity(0))}
+		switch {
+		case a.dayDir != 0:
+			leave.Animation = motion("day-slide").animation()
+			attrs = append(attrs, s.Enter(s.X(32*a.dayDir), s.Opacity(0)))
+		case toCalendar && shares(date):
+			leave.Animation = unroll.animation()
+			attrs = append(attrs, s.Enter(s.Y(-calendarHeight(ui.Untrack(a.month)))))
+		case toCalendar:
+			leave.Animation = motion("view-fade").animation()
+			attrs = append(attrs, s.Enter(s.Opacity(0)))
+		default:
+			leave.Animation = motion("view-fade").animation()
+		}
+		attrs = append(attrs, ui.Animate(&leave))
+		ui.Column().Key("picked-" + date).Style(attrs...).Children(func() {
+			a.cardList("picked-day", "day", func() []cardItem { return dayItems([]screen.HomeDay{calNow().Day}, "這天沒有交易") })
+		})
+	})
+}
+
+func dayIndex(date string) int {
+	if len(date) < 10 {
+		return 0
+	}
+	n, _ := strconv.Atoi(date[8:10])
+	return n
+}
+
+func (a *app) openSearch() {
+	a.closeMonths()
+	a.openSwipe.Set("")
+	a.capsuleMini.Set(false)
+	a.state.OpenSearch()
+	a.bump()
+}
+
+func (a *app) closeSearch() {
+	a.openSwipe.Set("")
+	a.state.CloseSearch()
+	a.searchText.Set("")
+	a.bump()
+}
+
+func (a *app) transactionSearch() {
+	safe := ui.Current().SafeArea()
+	ui.Show(func() bool {
+		a.rev.Get()
+		return a.state.SearchOpen
+	}, func() {
+		ui.Watch(a.searchText.Get, func(text, _ string) { a.search(text) })
+		ui.Overlay(func() {
+			ui.Column().Key("search-page").Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Background(s.Palette.Background),
+				s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+				ui.Animate(enterExit("view-fade", "page-content-out", ui.Transition{Opacity: true})),
+				s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+			).Role(ui.RoleDialog).Label("搜尋").Modal().OverlayShortcut(0, ui.KeyEscape, a.closeSearch).Children(func() {
+				ui.Row().Key("search-bar").Style(s.Width(s.Fill), s.Height(56), s.Align(s.Center), s.Gap(4), s.Padding(0, pageX, 0, 4), s.NoShrink(true)).Children(func() {
+					a.bareIcon("返回", previousIcon, 24, nil, a.closeSearch)
+					a.searchBox()
+				})
+				ui.ScrollView().Scrollbars(false).Key("search-results").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+					ui.Dynamic(func() {
+						a.rev.Get()
+						a.searchResults()
+					})
+					ui.Column().Style(s.Width(s.Fill), s.Height(func() s.Length { return s.Px(max(safe.Get().Bottom, 16)) }), s.NoShrink(true))
+				})
+			})
+		})
+	})
+}
+
+func (a *app) searchBox() {
+	focused := ui.NewSignal(false)
+	grow := motion("grow-from-control")
+	scale := ui.NewAnimated(float32(0.12), grow.animation())
+	fade := ui.NewAnimated(float32(0), ui.Animation{Duration: grow.duration, Ease: grow.ease(), NonMotion: true})
+	scale.Set(1)
+	fade.Set(1)
+	box := ui.Row().Key("search-field").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Padding(0, 0, 0, 12), s.Gap(8), s.Align(s.Center),
+		s.Origin(1, 0.5), ui.LivePose(ui.AnimatedPose{Scale: scale}), ui.LiveOpacity(fade))
+	a.roundedBox(box, surface, func() ringKind {
+		if focused.Get() {
+			return ringAccent
+		}
+		return ringNone
+	}, inputRadius).Children(func() {
+		ui.Icon(searchIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		ui.TextInputBase(a.searchText).Placeholder("品項、店家、備註、標籤").ReturnKey(ui.ReturnSearch).AutoFocus().OnFocus(func(on bool) { focused.Set(on) }).Label("搜尋交易").
+			Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.FontSize(17), s.Background(s.Transparent))
+		ui.Show(func() bool { return a.searchText.Get() != "" }, func() {
+			a.bareIcon("清除", closeIcon, 18, a.color(func(r roles) s.Color { return r.TextMuted }), func() { a.searchText.Set("") })
+		})
+	})
+}
+
+type searchStage int
+
+const (
+	searchIdle searchStage = iota
+	searchWaiting
+	searchFailed
+	searchNone
+	searchFound
+)
+
+func (a *app) searchStage() searchStage {
+	a.rev.Get()
+	r := a.state.Search
+	switch {
+	case a.state.SearchQuery == "":
+		return searchIdle
+	case !r.Ready:
+		return searchWaiting
+	case r.Error != "":
+		return searchFailed
+	case len(r.Groups) == 0:
+		return searchNone
+	}
+	return searchFound
+}
+
+func (a *app) searchResults() {
+	ui.DynamicOn(a.searchStage, func(stage searchStage) {
+		r := a.state.Search
+		switch stage {
+		case searchIdle:
+			ui.Text("搜尋全部期間的交易").Style(s.Width(s.Fill), s.Padding(24, pageX), s.TextAlign(s.Center), s.FontSize(15), s.TextColor(s.Palette.TextMuted))
+		case searchFailed:
+			a.emptyState(emptyPage, warningIcon, "搜尋不了", r.Error, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: func() {
+				a.state.SearchFor("")
+				a.search(a.searchText.Peek())
+			}})
+		case searchNone:
+			a.emptyState(emptyPage, searchIcon, "沒有符合「"+a.state.SearchQuery+"」的交易", "試試店家、標籤或備註裡的字。", &emptyAction{label: "清除搜尋", secondary: true, do: func() { a.searchText.Set("") }})
+		case searchFound:
+			found := func() screen.SearchResults {
+				a.rev.Get()
+				return a.state.Search
+			}
+			ui.Row().Key("found").Style(s.Width(s.Fill), s.Padding(8, pageX, 16)).Children(func() {
+				ui.Text(func() string { return found().Count }).Style(s.Grow(1), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return found().Total }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+			})
+			a.cardList("found-list", "search", func() []cardItem { return searchItems(found().Groups) })
+		}
 	})
 }

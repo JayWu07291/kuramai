@@ -34,8 +34,8 @@ func TestTheAreasNavigationAndSyncIconsAreEmbedded(t *testing.T) {
 			t.Errorf("%s 沒有載入", name)
 		}
 	}
-	if len(remixIcons) != 16+18+9 {
-		t.Errorf("remix/ 有 %d 個圖示，要 43 個", len(remixIcons))
+	if len(remixIcons) != 14+18+9 {
+		t.Errorf("remix/ 有 %d 個圖示，要 41 個", len(remixIcons))
 	}
 }
 

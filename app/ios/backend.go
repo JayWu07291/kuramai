@@ -149,28 +149,43 @@ func (b *backend) commit(ctx context.Context, changes []rules.Change, now time.T
 	}
 }
 
+type readFor struct{ month, today, query string }
+
 type reading struct {
+	readFor
 	settings rules.Settings
 	subUses  rules.Uses
 	mtUses   rules.MerchantTagUses
 	home     view.HomeMonthData
 	accounts view.AccountsData
+	streak   view.StreakInfo
+	budget   view.BudgetStatus
+	found    screen.SearchResults
+	findErr  error
 	paired   bool
 	sync     ksync.SyncState
 	version  int64
 	err      error
 }
 
-func (b *backend) read(ctx context.Context, month string) reading {
-	var r reading
-	var errs [7]error
+func (b *backend) read(ctx context.Context, f readFor) reading {
+	r := reading{readFor: f}
+	var errs [9]error
 	r.settings, errs[0] = b.store.Settings(ctx)
 	r.subUses, errs[1] = b.store.SubcategoryUses(ctx)
 	r.mtUses, errs[2] = b.store.MerchantTagUses(ctx)
-	r.home, errs[3] = b.store.HomeMonth(ctx, month)
+	r.home, errs[3] = b.store.HomeMonth(ctx, f.month)
 	r.accounts, errs[4] = b.store.Accounts(ctx)
 	r.sync, errs[5] = b.coord.State()
 	r.version, errs[6] = b.store.LedgerVersion(ctx)
+	r.streak, errs[7] = b.store.Streak(ctx, f.today)
+	r.budget, errs[8] = b.store.BudgetStatus(ctx, f.month, f.today)
+	if f.query != "" {
+		var rows []view.TransactionView
+		if rows, r.findErr = b.store.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
+			r.found = screen.BuildSearch(f.query, rows, r.settings)
+		}
+	}
 	r.paired = b.paired()
 	r.err = errors.Join(errs[:]...)
 	return r
@@ -184,6 +199,14 @@ func (r reading) apply(st *screen.App) {
 	st.SetSettings(r.settings, r.subUses, r.mtUses)
 	st.SetHomeMonth(r.home)
 	st.SetAccounts(r.accounts)
+	st.SetStreak(r.streak)
+	st.SetBudget(r.budget)
+	switch {
+	case r.findErr != nil:
+		st.SearchFailed(r.query, r.findErr)
+	case r.query != "":
+		st.ShowSearch(r.found)
+	}
 	st.SetSyncState(r.paired, r.sync, r.version)
 }
 

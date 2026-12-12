@@ -40,7 +40,12 @@ type App struct {
 
 	Calendar      view.CalendarMonthData
 	Search        SearchResults
+	SearchOpen    bool
+	SearchQuery   string
 	Streak        view.StreakInfo
+	RingMode      RingMode
+	CalendarOpen  bool
+	PickedDay     string
 	AccountDetail *view.AccountDetailData
 	Stats         StatsResults
 	StatsDrill    StatsDrillResults
@@ -59,6 +64,7 @@ type App struct {
 	merchantTagUses rules.MerchantTagUses
 	homeData        view.HomeMonthData
 	homeReceived    bool
+	streakReceived  bool
 	accountsData    view.AccountsData
 
 	thisMonth string
@@ -94,7 +100,7 @@ func (a *App) CameOnline(online bool) bool {
 }
 
 func (a *App) ShowMonth(month string) {
-	a.Month, a.Home, a.homeData, a.homeReceived = month, Home{}, view.HomeMonthData{}, false
+	a.Month, a.Home, a.homeData, a.homeReceived, a.PickedDay = month, Home{}, view.HomeMonthData{}, false, ""
 }
 
 func (a *App) SettingsReady() bool { return a.settingsReady }
@@ -129,10 +135,4 @@ func (a *App) buildHome() {
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.accountsData = data
 	a.Accounts = BuildAccounts(data)
-}
-
-func (a *App) ToggleBalance(save func(Preferences) error) {
-	p := a.Preferences
-	p.HideBalance = !p.HideBalance
-	a.keep(p, save)
 }

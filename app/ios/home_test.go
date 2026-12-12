@@ -1,7 +1,6 @@
 package main
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/screen"
@@ -20,7 +19,7 @@ func oneRow(r screen.HomeRow) screen.Home {
 
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 	_, tt := homeShows(t, totals())
-	wantTexts(t, tt, "2026 年 11 月", "月支出", "$-180", "月收入", "$48,000", "結餘", "$47,820")
+	wantTexts(t, tt, "2026 年 11 月", "月支出", "$-180", "月收入", "$48,000", "月結餘", "$47,820")
 }
 
 func TestAForeignRowShowsTheHomeAmountUnderTheAmount(t *testing.T) {
@@ -68,33 +67,60 @@ func TestEveryHomeRowHasAnIcon(t *testing.T) {
 }
 
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
-	_, tt := homeShows(t, screen.Home{})
+	a, tt := homeShows(t, screen.Home{})
+	useSettings(a, entrySettings())
+	a.state.Home = screen.Home{Ready: true}
+	tt.Frame()
 	wantTexts(t, tt, "這個月還沒有交易")
 }
 
-func TestSwitchingMonthsShowsThatMonthFromTheCache(t *testing.T) {
+func TestALedgerWithoutPaymentAccountsOffersToAddOne(t *testing.T) {
+	_, tt := homeShows(t, screen.Home{})
+	wantTexts(t, tt, "帳本還是空的")
+	click(t, tt, "新增付款帳戶")
+	tt.Advance(settleTime)
+	if _, ok := tt.Find("幣別建立後不能修改"); !ok {
+		t.Errorf("按新增付款帳戶後沒有打開帳戶的新增頁：texts %q", tt.Texts())
+	}
+}
+
+func openMonths(t *testing.T, tt *appTester) {
+	t.Helper()
+	click(t, tt, screen.MonthLabel(tt.app.state.Month)+"，選擇月份")
+}
+
+func pickMonth(t *testing.T, tt *appTester, month string) {
+	t.Helper()
+	openMonths(t, tt)
+	click(t, tt, month)
+	tt.Advance(settleTime)
+	tt.Frame()
+}
+
+func TestPickingAMonthShowsThatMonthFromTheCache(t *testing.T) {
 	_, tt := homeShows(t, totals())
-	click(t, tt, "上個月")
-	wantTexts(t, tt, "2026 年 10 月", "—")
+	pickMonth(t, tt, "10 月")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "2026 年 10 月", "載入中")
 	noTexts(t, tt, "$-180")
-	click(t, tt, "下個月")
-	wantTexts(t, tt, "2026 年 11 月")
+	noButtons(t, tt, "選擇月份")
 }
 
-func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
+func TestTheMonthPanelTurnsToEarlierYearsButNotTheFuture(t *testing.T) {
 	_, tt := homeShows(t, totals())
-	click(t, tt, "隱藏結餘")
-	noTexts(t, tt, "$47,820")
-	wantTexts(t, tt, "$-180", "$48,000")
-	click(t, tt, "顯示結餘")
-	wantTexts(t, tt, "$47,820")
-}
-
-func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {
-	a := newApp(t, filepath.Join(t.TempDir(), "沒有這個資料夾"))
-	tt := tester(a)
-	click(t, tt, "隱藏結餘")
-	wantPrefix(t, tt, "設定沒有存下來：")
+	openMonths(t, tt)
+	if err := tt.Click("12 月"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	wantTexts(t, tt, "2026 年 11 月")
+	click(t, tt, "前一年")
+	click(t, tt, "12 月")
+	tt.Advance(settleTime)
+	tt.Frame()
+	wantTexts(t, tt, "2025 年 12 月")
+	pickMonth(t, tt, "本月")
+	wantTexts(t, tt, "2026 年 11 月")
 }
 
 func TestALongListLeavesTheTabsInReach(t *testing.T) {

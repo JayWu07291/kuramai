@@ -7,6 +7,9 @@ import (
 	"net"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger"
+	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
 )
@@ -38,8 +41,38 @@ func (a *app) io(work func(ctx context.Context, b *backend), then func()) {
 	})
 }
 
+func (a *app) readFor() readFor {
+	return readFor{month: a.state.Month, today: a.today(), query: a.state.SearchQuery}
+}
+
+func (a *app) search(text string) {
+	q, ok := a.state.SearchFor(text)
+	a.bump()
+	if !ok {
+		return
+	}
+	var found screen.SearchResults
+	var err error
+	a.io(func(ctx context.Context, b *backend) {
+		var rows []view.TransactionView
+		var set rules.Settings
+		if rows, err = b.store.Search(ctx, q, ledger.NoLimit); err != nil {
+			return
+		}
+		if set, err = b.store.Settings(ctx); err == nil {
+			found = screen.BuildSearch(q, rows, set)
+		}
+	}, func() {
+		if err != nil {
+			a.state.SearchFailed(q, err)
+			return
+		}
+		a.state.ShowSearch(found)
+	})
+}
+
 func (a *app) start() {
-	online, month, today, now := a.online, a.state.Month, a.today(), a.clock()
+	online, f, today, now := a.online, a.readFor(), a.today(), a.clock()
 	var r reading
 	var openErr, syncErr error
 	a.run.do(func(ctx context.Context) {
@@ -50,7 +83,7 @@ func (a *app) start() {
 			return
 		}
 		syncErr = a.back.syncPipeline(ctx, online, today, now)
-		r = a.back.read(ctx, month)
+		r = a.back.read(ctx, f)
 	}, func() {
 		if openErr != nil {
 			a.state.Home.Error = "帳本打不開：" + openErr.Error()
@@ -63,12 +96,12 @@ func (a *app) start() {
 }
 
 func (a *app) syncNow() {
-	online, month, today, now := a.online, a.state.Month, a.today(), a.clock()
+	online, f, today, now := a.online, a.readFor(), a.today(), a.clock()
 	var r reading
 	var err error
 	a.io(func(ctx context.Context, b *backend) {
 		err = b.syncPipeline(ctx, online, today, now)
-		r = b.read(ctx, month)
+		r = b.read(ctx, f)
 	}, func() {
 		r.apply(&a.state)
 		a.syncFailed(err)
@@ -87,9 +120,9 @@ func (a *app) syncFailed(err error) {
 }
 
 func (a *app) reload() {
-	month := a.state.Month
+	f := a.readFor()
 	var r reading
-	a.io(func(ctx context.Context, b *backend) { r = b.read(ctx, month) }, func() { r.apply(&a.state) })
+	a.io(func(ctx context.Context, b *backend) { r = b.read(ctx, f) }, func() { r.apply(&a.state) })
 }
 
 func (a *app) reread() {
@@ -102,7 +135,7 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 		done(errNoLedger)
 		return
 	}
-	month, now := a.state.Month, a.clock()
+	f, now := a.readFor(), a.clock()
 	err := errNoLedger
 	var r reading
 	a.writing++
@@ -111,7 +144,7 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 			return
 		}
 		if err = a.back.commit(ctx, sub.Changes, now); err == nil {
-			r = a.back.read(ctx, month)
+			r = a.back.read(ctx, f)
 		}
 	}, func() {
 		a.writing--
@@ -154,7 +187,7 @@ func (a *app) stopPush() {
 }
 
 func (a *app) pushNow() {
-	month := a.state.Month
+	f := a.readFor()
 	var r reading
 	var err error
 	opened := false
@@ -165,7 +198,7 @@ func (a *app) pushNow() {
 		}
 		opened = true
 		err = a.back.push(ctx)
-		r = a.back.read(ctx, month)
+		r = a.back.read(ctx, f)
 	}, func() {
 		a.pushing--
 		if opened {

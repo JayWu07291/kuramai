@@ -59,8 +59,6 @@ var (
 	refreshIcon   = remix("refresh-line")
 	previousIcon  = remix("arrow-left-s-line")
 	nextIcon      = remix("arrow-right-s-line")
-	eyeIcon       = remix("eye-line")
-	eyeOffIcon    = remix("eye-off-line")
 	backspaceIcon = remix("delete-back-2-line")
 	cardIcon      = remix("bank-card-line")
 	tagIcon       = remix("price-tag-3-line")

@@ -24,16 +24,19 @@ const Unknown = "—"
 
 type HomeRow struct {
 	Key, TxID     string
+	DeleteID, Of  string
 	Title, Detail string
 	Icon          string
 	Swatch        int
 	Transfer      bool
+	Recurring     bool
 	Amount        Money
 	HomeNote      string
 }
 
 type HomeDay struct {
 	Date, Label string
+	Net         int64
 	Total       *Money
 	Rows        []HomeRow
 }
@@ -54,7 +57,7 @@ func BuildHome(data view.HomeMonthData, s rules.Settings) (Home, error) {
 	h := Home{Ready: true, Expense: tonedBySymbol(-data.Expense), Income: tonedBySymbol(data.Income), Balance: tonedBySymbol(data.Net)}
 	names := namesOf(s)
 	for _, d := range data.Days {
-		day := HomeDay{Date: d.Date, Label: dayLabel(d.Date)}
+		day := HomeDay{Date: d.Date, Label: dayLabel(d.Date), Net: d.NetAmount}
 		for _, tv := range d.Transactions {
 			t := tv.Row
 			if t.Kind == rules.KindOpeningBalance {
@@ -100,7 +103,7 @@ func namesOf(s rules.Settings) names {
 }
 
 func rowsOf(t rules.TransactionRow, n names) ([]HomeRow, error) {
-	row := HomeRow{Key: t.ID, TxID: t.ID, Title: t.Item}
+	row := HomeRow{Key: t.ID, TxID: t.ID, DeleteID: t.ID, Of: t.ID, Title: t.Item, Recurring: t.RecurringID != nil}
 	if t.MerchantID != nil && n.merchants[*t.MerchantID] != "" {
 		row.Title = n.merchants[*t.MerchantID] + "・" + t.Item
 	}
@@ -186,7 +189,7 @@ func transferRows(t rules.TransactionRow, e rules.Transfer, row HomeRow, n names
 	rows := []HomeRow{row}
 	if inSummary(t) {
 		icon, swatch := n.style(rules.FxGainLossID)
-		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, TxID: t.ID, Title: n.fxGainLoss, Icon: icon, Swatch: swatch, Amount: homeAmount(t)})
+		rows = append(rows, HomeRow{Key: t.ID + "/" + rules.FxGainLossID, Of: t.ID, Title: n.fxGainLoss, Icon: icon, Swatch: swatch, Amount: homeAmount(t)})
 	}
 	return rows
 }

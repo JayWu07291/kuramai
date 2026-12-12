@@ -72,6 +72,13 @@ func entryOf(tx rules.TransactionRow, content rules.Entry, s rules.Settings) (*E
 
 func (e *Entry) Editing() bool { return e.original != nil }
 
+func (e *Entry) TxID() string {
+	if e.original == nil {
+		return ""
+	}
+	return e.original.tx.ID
+}
+
 func (e *Entry) Kinds() []rules.Kind {
 	switch {
 	case !e.Editing():
@@ -113,7 +120,7 @@ func (e *Entry) itemToSave() string {
 }
 
 func (a *App) OpenTransaction(id string) {
-	tx, ok := a.homeTransaction(id)
+	tx, ok := a.shownTransaction(id)
 	if !ok || !a.settingsReady {
 		return
 	}
@@ -126,17 +133,6 @@ func (a *App) OpenTransaction(id string) {
 		return
 	}
 	a.openEntry(e)
-}
-
-func (a *App) homeTransaction(id string) (rules.TransactionRow, bool) {
-	for _, d := range a.homeData.Days {
-		for _, tv := range d.Transactions {
-			if tv.Row.ID == id {
-				return tv.Row, true
-			}
-		}
-	}
-	return rules.TransactionRow{}, false
 }
 
 func (a *App) EntryDelete() (Submission, bool) {

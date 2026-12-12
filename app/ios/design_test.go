@@ -124,27 +124,32 @@ func TestTheWindowThemeTakesTheThemesColors(t *testing.T) {
 	}
 }
 
-func TestBoxesBelowHalfTheirSideHaveContinuousCornersAndCapsulesRoundEnds(t *testing.T) {
-	card := smoothPath(ui.Rect{W: 200, H: 100}, cornersOf([]float32{20}))
+func TestBoxesHaveRoundCornersAndCapsulesRoundEnds(t *testing.T) {
+	a := offlineApp(t)
+	a.state.Themes.Appearance = screen.AppearanceDark
+	tt := ui.NewTester(func() {
+		a.initSignals()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10), s.Gap(10), s.Background(s.RGB(0, 0, 0))).Children(func() {
+			a.rounded(ui.Row().Style(s.Width(200), s.Height(100)), func(roles) s.Color { return s.RGB(255, 255, 255) }, cardRadius)
+			a.rounded(ui.Row().Style(s.Width(200), s.Height(40)), func(roles) s.Color { return s.RGB(255, 255, 255) }, capsule)
+			a.rounded(ui.Row().Style(s.Width(200), s.Height(60)), func(roles) s.Color { return s.RGB(255, 255, 255) }, sheetRadius, sheetRadius, 0, 0)
+		})
+	}, 220, 260)
+	tt.Frame()
+	img := tt.Image()
+	white := func(x, y int) bool { c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA); return c.R > 200 }
 	for _, p := range []struct {
-		x, y float32
+		x, y int
 		in   bool
+		what string
 	}{
-		{1, 1, false}, {199, 1, false}, {199, 99, false}, {1, 99, false},
-		{100, 50, true}, {100, 0.5, true}, {0.5, 50, true},
-		{20, 0.08, false},
+		{11, 11, false, "方框的角"}, {110, 60, true, "方框中間"}, {14, 30, true, "方框的左邊"},
+		{12, 121, false, "膠囊的左端上角"}, {11, 140, true, "膠囊左端中間"},
+		{11, 171, false, "Bottom Sheet 上角"}, {11, 228, true, "Bottom Sheet 下角"},
 	} {
-		if got := card.Contains(p.x, p.y); got != p.in {
-			t.Errorf("圓角方框 (%g, %g) 在裡面是 %v，要 %v", p.x, p.y, got, p.in)
+		if got := white(p.x, p.y); got != p.in {
+			t.Errorf("%s (%d, %d) 有填色是 %v，要 %v", p.what, p.x, p.y, got, p.in)
 		}
-	}
-	pill := smoothPath(ui.Rect{W: 200, H: 40}, cornersOf([]float32{capsule}))
-	if !pill.Contains(20-13.5, 20-13.5) || pill.Contains(20-15, 20-15) || !pill.Contains(0.5, 20) {
-		t.Error("膠囊兩端不是半圓")
-	}
-	sheet := smoothPath(ui.Rect{W: 402, H: 300}, cornersOf([]float32{sheetRadius, sheetRadius, 0, 0}))
-	if sheet.Contains(1, 1) || !sheet.Contains(1, 299) || !sheet.Contains(401, 299) {
-		t.Error("Bottom Sheet 不是只有上面 2 個角是圓角")
 	}
 }
 
@@ -174,17 +179,17 @@ func TestTheTabCapsuleIsDrawnAsACapsuleOnTheBackground(t *testing.T) {
 	if c := px(box.X+2, box.Y+2); !near(c, "#0b161a") {
 		t.Errorf("膠囊外的角是 %v，要背景 #0b161a", c)
 	}
-	if c := px(box.X+3, box.Y+box.H/2); !near(c, "#19272c") {
-		t.Errorf("膠囊左端是 %v，要表面 #19272c", c)
+	if c := px(box.X+3, box.Y+box.H/2); !near(c, "#152227") {
+		t.Errorf("膠囊左端是 %v，要 72%% 的表面 #152227", c)
 	}
 }
 
 func TestMonthGridLaysAMonthInSixWeeksFromSunday(t *testing.T) {
-	nov := monthWeeks("2026-11")
+	nov := screen.MonthWeeks("2026-11")
 	if nov[0][0] != "2026-11-01" || nov[4][1] != "2026-11-30" || nov[4][2] != "" || nov[5] != [7]string{} {
 		t.Errorf("2026 年 11 月排成 %v", nov)
 	}
-	aug := monthWeeks("2026-08")
+	aug := screen.MonthWeeks("2026-08")
 	if aug[0][5] != "" || aug[0][6] != "2026-08-01" || aug[5][1] != "2026-08-31" {
 		t.Errorf("2026 年 8 月排成 %v", aug)
 	}

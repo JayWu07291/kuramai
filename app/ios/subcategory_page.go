@@ -55,10 +55,10 @@ func (a *app) subcategoryPage() {
 			return ""
 		}
 		a.pushPage("subcategory", title, closeForm, nil, func() {
-			ui.ScrollView().Key("form").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Key("form").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(8, pageX, 16)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Height(64), s.Align(s.Center), s.Gap(12)).Children(func() {
-						a.smoothFill(ui.Row().Key("preview").Style(s.Width(52), s.Height(52), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)), surface, inputRadius).Children(func() {
+						a.rounded(ui.Row().Key("preview").Style(s.Width(52), s.Height(52), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)), surface, inputRadius).Children(func() {
 							ui.Icon(func() *ui.SVG {
 								a.rev.Get()
 								return categoryIcon(f.Icon)
@@ -112,7 +112,7 @@ func (a *app) subcategoryPage() {
 								for i := range len(roles{}.Swatches) {
 									n := i + 1
 									on := n == f.Swatch
-									ring := a.smoothBox(ui.Row().Key(fmt.Sprint("color-", n)).Style(s.Width(swatchSize+2*(ringGap+ringWidth)), s.Height(swatchSize+2*(ringGap+ringWidth)),
+									ring := a.roundedBox(ui.Row().Key(fmt.Sprint("color-", n)).Style(s.Width(swatchSize+2*(ringGap+ringWidth)), s.Height(swatchSize+2*(ringGap+ringWidth)),
 										s.Justify(s.Center), s.Align(s.Center)), func(roles) s.Color { return s.Transparent }, func() ringKind {
 										if on {
 											return ringAccent
@@ -124,7 +124,7 @@ func (a *app) subcategoryPage() {
 										f.Swatch = n
 										a.bump()
 									}).Children(func() {
-										a.smoothBox(ui.Row().Style(s.Width(swatchSize), s.Height(swatchSize)), func(r roles) s.Color { return r.Swatches[n-1] }, nil, circle)
+										a.roundedBox(ui.Row().Style(s.Width(swatchSize), s.Height(swatchSize)), func(r roles) s.Color { return r.Swatches[n-1] }, nil, circle)
 									})
 								}
 							})

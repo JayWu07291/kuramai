@@ -98,6 +98,15 @@ motion:
   capsule-shrink: { duration: 350ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
   confirm: { duration: 300ms, timingFunction: "cubic-bezier(.34, 1.56, .64, 1)" }
   loading: { duration: 1200ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
+  page-content-in: { duration: 250ms, delay: 275ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  page-content-out: { duration: 150ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
+  row-fade-out: { duration: 150ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
+  row-collapse: { duration: 250ms, delay: 100ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
+  view-unroll: { duration: 450ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
+  view-fade: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  view-rest-in: { duration: 250ms, delay: 225ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  day-slide: { duration: 400ms, timingFunction: "cubic-bezier(.32, .72, 0, 1)" }
+  compact-summary: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
 components:
   window: { backgroundColor: "{colors.dark.background}", textColor: "{colors.dark.text}", typography: "{typography.body}" }
   button-primary: { backgroundColor: "{colors.dark.accent}", textColor: "{colors.dark.accent-text}", typography: "{typography.headline}", rounded: "{rounded.full}", height: 50px }
@@ -216,17 +225,19 @@ Besides the two default themes above (`default-dark` 蔚藍漂流, `default-ligh
 
 - Levels read by lightness, higher is lighter in both palettes: level 0 `background` (the window), level 1 `surface` (cards, panels, sheets, dialogs, controls on the window), level 2 `raised` (a control on a level-1 container, the selected segment and tab).
 - Bar material is `surface` at 72% with a 20 blur and saturate 180%, so content shows through dimly. It covers the top bar, the tab capsule, floating actions and the calculator; where blur is unavailable they take solid `surface`.
+- Under the tab capsule the tab pages fade into a light progressive blur down to the screen's edge: from none at the capsule's top (86 above the screen's bottom edge) to a 6 blur at the edge, with `background` at 40% fading in alongside, so a list shows it goes on below. It stays at the end of the list too.
+- Scroll containers show no scroll bars or indicators.
 - An overlay (sheet, dialog, month panel) dims what is under it with black at 40%.
 - Depth stays within these three levels; the app draws no shadows.
 
 ## Shapes
 
-- The radius and the box decide the shape: below half the short side, a rounded rectangle with continuous corners (smoothing 60%, the figma-squircle path); at or above it, a capsule or a circle whose ends are true half circles.
-- A capsule's radius is written `999` and a circle's `50%`, so the shape never depends on a measured height.
+- The radius and the box decide the shape: below half the short side, a rounded rectangle with plain circular corners, MyGO's own `s.Radius`; at or above it, a capsule or a circle whose ends are true half circles. The app draws no continuous (squircle) corners of its own, so fills, clips, borders and the bar material all follow the same native corner.
+- A capsule's and a circle's radius is written `999`, so the shape never depends on a measured height.
 - Radii come from one base and one rule. The base is 12 (an input, the amount box, a box inside a card). A container's radius is 12 plus its padding to the boxes inside it: card and menu 20, dialog 28, Bottom Sheet 36. A box `p` in from a container of radius `R` takes `R − p`; below 8 the padding shrinks instead.
 - Every panel pinned to the bottom edge takes the sheet's 36 on its top corners only: the calculator, the entry page's form, the input row on the keyboard.
 - The one smaller radius is a tag's 8, for a small label in the middle of a row.
-- Buttons, chips, capsules and round keys are capsules or circles by the rule above. The prototype's `kp-pill` and `kl-pill` classes only approximate this rule in CSS.
+- Buttons, chips, capsules and round keys are capsules or circles by the rule above. The prototype's `corner-shape`, `kp-pill` and `kl-pill` are browser approximations; follow this section instead.
 
 ## Motion & Micro-interaction
 
@@ -270,9 +281,13 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Empty state appears / leaves | nothing to show / content arrives | opacity; y | 0; 6 | 1; 0 | ease-out 300 ms / ease-in 180 ms |
 | Loading | fetching remote R2 snapshot list | placeholder opacity | 0.45 | 1 and back | ease-in-out 1.2 s, repeating |
 | Capsules shrink / restore | scroll down past 24 / up | width, height, fill | 370 × 62 | one 60 round + | ease-in-out 350 ms |
-| Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll |
+| Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll, linear 120 ms |
+| Top bar summary | scroll past 180 / back | the line's height; opacity | 0; 0 | 15; 1 | ease-out 200 ms |
 | Colours change | appearance or theme | every colour | old | new | ease-in-out 250 ms, all at once |
 | Streak +1 | the day's first entry, back on 首頁 | the count's scale and opacity | 0.6; 0.4 | 1; 1 | overshoot 300 ms |
+| List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; with no shared card everything fades ease-out 200 ms; beside a shared card the rest fades in ease-out 250 ms after 225 ms; back to the list the calendar rolls up into its top the same way |
+| Day card changes | a day picked in the calendar | the card's x; opacity | ±32 from the side of the new day; 0 | 0; 1 | continuity 400 ms |
+| Ring switches | the ring on 首頁, new month totals | each segment's length; the balance and budget segments' opacity | old | new | ease-in-out 420 ms |
 
 ## Voice & Content Strategy
 
@@ -298,9 +313,9 @@ The look of each component is in its template in the prototype; this list adds t
 - **Calculator** (`KKeypad`): 5 columns; operators in `accent`; the 2-row key reads OK, or = while the amount holds an operator. With several amounts, OK moves to the next and the last one closes it (or saves, in a sheet). A 36×5 grabber; drag down past 80 to close.
 - **Row** (`KRows`, `KAcctRows`): leading icon, title over an optional `row-detail`, the trailing value, then › when it opens a page. A hairline starts after the icon and stops 16 before the right edge. A value that can't change is `text-muted` with no ›.
 - **Grouped list**: rows in a card, cards 16 apart, the section title above the card. A card grouped by date carries the date and its total as its first row, 44 high.
-- **Swipe actions**: swiping a row left uncovers up to 2 actions of 72 wide inside its card; delete asks first.
+- **Swipe actions**: swiping a row left uncovers up to 2 actions of 72 wide inside its card; delete asks first. Delete shows only the trash icon on `danger`, with no word under it.
 - **Stepper**: a date is one capsule with ‹ › and 今日 before today; tapping the date opens the date picker. A number sits between − and + circles.
-- **Month grid**: 7 columns from 日 to 六, 6 weeks in a fixed box. Picked is an `accent` circle; today is `accent` text; a range joins its ends with `accent` at 16%. Its uses: the date picker (a dialog), the range calendar (a sheet), the schedule of 定期交易 (shows only), and the home calendar.
+- **Month grid**: 7 columns from 日 to 六, 6 weeks in a fixed box. Picked is an `accent` circle; today is `accent` text; a range joins its ends with `accent` at 16%. Its uses: the date picker (a dialog), the range calendar (a sheet), the schedule of 定期交易 (shows only), and the home calendar, which shows only the weeks of its month so the day's card sits right under it.
 - **Selection**, lightest first: a view (segment, tab) gets a `raised` background that slides; a value among values gets an `accent` fill; an icon in a grid turns `accent` and its label semibold (Remix icons are filled outlines, so their weight stays); a thing drawn in its own colors (a theme card, `KThemeCard`) gets a 3-wide `accent` ring 3 out.
 - **Wheel**: a dialog whose list snaps its middle row into a `raised` capsule; 確定 applies it.
 - **Chart**: the ring has a 24 band with segments 3 apart, its centre holding the period's total and comparison. Switching ring and bars keeps the chart's height and the switch in place. Picking a segment dims the others to 0.35.

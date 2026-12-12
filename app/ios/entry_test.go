@@ -18,7 +18,7 @@ func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
 	if a.state.Entry != nil {
 		t.Fatalf("按了「=」和「OK」，記帳頁還開著：%s", a.state.Entry.Error)
 	}
-	wantTexts(t, tt, "月支出")
+	wantTexts(t, tt, "2026 年 11 月")
 }
 
 func TestDividingByZeroShowsWhy(t *testing.T) {
@@ -77,7 +77,7 @@ func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	wantPrefix(t, tt, "沒有存成：")
 	tap(t, tt, "關閉")
 	tt.Frame()
-	wantTexts(t, tt, "月支出")
+	wantTexts(t, tt, "2026 年 11 月")
 }
 
 func TestTheEntryDateMovesByOneDay(t *testing.T) {

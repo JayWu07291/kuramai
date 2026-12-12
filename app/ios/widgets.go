@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,7 +24,7 @@ const (
 	dialogRadius   = 28
 	cardRadius     = 20
 	capsule        = 999
-	circle         = -50
+	circle         = capsule
 	monthDay       = 40
 )
 
@@ -46,11 +47,13 @@ func topBar(title string, back func(), trailing func()) {
 	})
 }
 
+func (a *app) bannerShown() bool {
+	a.rev.Get()
+	return a.state.Sync.Paired && !a.online
+}
+
 func (a *app) offlineBanner() {
-	ui.Show(func() bool {
-		a.rev.Get()
-		return a.state.Sync.Paired && !a.online
-	}, func() {
+	ui.Show(a.bannerShown, func() {
 		ui.Row().Key("offline").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Padding(4, pageX)).Children(func() {
 			ui.Icon(cloudOffIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
 			ui.Text(func() string {
@@ -79,52 +82,136 @@ var tabs = []tabItem{
 	{"tab-settings", screen.TabSettings, "設定", settingsIcon},
 }
 
+const (
+	capsuleMiniSize = 60
+	materialBlur    = 20
+)
+
+func materialTint(r roles) s.Color { return r.Surface.Alpha(0.72) }
+
+func floatBottom(safe ui.Reader[ui.Insets]) func() s.Length {
+	return func() s.Length { return s.Px(floatOffset - safe.Get().Bottom) }
+}
+
 func (a *app) tabCapsule() {
 	c := ui.Current()
-	safe := c.SafeArea()
-	a.smoothFill(ui.Row().Key("tab-capsule").Style(
-		s.Position(s.Absolute), s.Left(func() s.Length { return s.Px((c.Size().Get().Width - capsuleWidth) / 2) }),
-		s.Bottom(func() s.Length { return s.Px(safe.Get().Bottom + floatOffset) }),
-		s.Width(capsuleWidth), s.Height(capsuleHeight), s.Padding(4), s.Align(s.Center),
-	).Role(ui.RoleTabList).Label("分頁"), surface, capsule).Children(func() {
+	mini := func() bool {
+		a.rev.Get()
+		return a.capsuleMini.Get() && a.state.Tab == screen.TabHome
+	}
+	t := ui.AnimateTo(func() float32 {
+		if mini() {
+			return 1
+		}
+		return 0
+	}, motion("capsule-shrink").animation())
+	lerp := func(from, to float32) float32 { return from + (to-from)*t.Get() }
+	width := func() float32 { return lerp(capsuleWidth, capsuleMiniSize) }
+	height := func() float32 { return lerp(capsuleHeight, capsuleMiniSize) }
+	ui.Box().Key("tab-capsule").Style(
+		s.Position(s.Absolute), s.Bottom(floatOffset),
+		s.Left(func() s.Length { return s.Px((c.Size().Get().Width - width()) / 2) }),
+		s.Width(func() s.Length { return s.Px(width()) }),
+		s.Height(func() s.Length { return s.Px(height()) }),
+		s.Radius(capsule), s.Overflow(s.Clip),
+	).Role(ui.RoleTabList).Label("分頁").Material(glass.Blur{Radius: materialBlur}).Children(func() {
+		fill := func(key string, color func(roles) s.Color, opacity func() float32) {
+			ui.Row().Key(key).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Background(a.color(color)), ui.LiveOpacity(opacity))
+		}
+		fill("capsule-tint", materialTint, func() float32 { return 1 - t.Get() })
+		fill("capsule-accent", accent, t.Get)
+		ui.Row().Key("tab-row").Style(s.Position(s.Absolute), s.Width(capsuleWidth-8), s.Height(capsuleHeight-8),
+			s.Left(func() s.Length { return s.Px((width()-capsuleWidth)/2 + 4) }),
+			s.Top(func() s.Length { return s.Px((height()-capsuleHeight)/2 + 4) }),
+			s.Align(s.Center), ui.LiveOpacity(func() float32 { return 1 - t.Get() })).Children(func() {
+			a.tabIndicator()
+			for _, it := range tabs {
+				if it.tab == screen.TabEntry {
+					ui.Row().Style(s.Width(tabEntryWidth), s.Height(s.Fill), s.NoShrink(true))
+					continue
+				}
+				a.tabButton(it, mini)
+			}
+		})
+		entry := tabs[slices.IndexFunc(tabs, func(it tabItem) bool { return it.tab == screen.TabEntry })]
+		plusW := func() float32 { return lerp(56, capsuleMiniSize) }
+		plusH := func() float32 { return lerp(tapTarget, capsuleMiniSize) }
+		a.rounded(ui.Column().Key(entry.key).Style(s.Position(s.Absolute),
+			s.Left(func() s.Length { return s.Px((width() - plusW()) / 2) }),
+			s.Top(func() s.Length { return s.Px((height() - plusH()) / 2) }),
+			s.Width(func() s.Length { return s.Px(plusW()) }),
+			s.Height(func() s.Length { return s.Px(plusH()) }),
+			s.Justify(s.Center), s.Align(s.Center)).
+			Role(ui.RoleButton).Label(entry.label).Focusable().OnClick(func() {
+			a.capsuleMini.Set(false)
+			a.state.OpenEntry(a.today())
+			a.bump()
+		}), accent, capsule).Children(func() {
+			ui.Icon(entry.icon).Style(s.FontSize(26), s.TextColor(a.color(func(r roles) s.Color { return r.AccentText })))
+		})
+	})
+}
+
+const tabEntryWidth = 56 + 2*4
+
+func (a *app) tabIndicator() {
+	index := func() int {
+		a.rev.Get()
+		n := 0
 		for _, it := range tabs {
 			if it.tab == screen.TabEntry {
-				a.smoothFill(ui.Column().Key(it.key).Style(s.Width(56), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Margin(0, 4)).
-					Role(ui.RoleButton).Label(it.label).Focusable().OnClick(func() {
-					a.state.OpenEntry(a.today())
-					a.bump()
-				}), accent, capsule).Children(func() {
-					ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(a.color(func(r roles) s.Color { return r.AccentText })))
-				})
 				continue
 			}
-			on := func() bool {
-				a.rev.Get()
-				return a.state.Tab == it.tab
+			if it.tab == a.state.Tab {
+				return n
 			}
-			color := a.color(func(r roles) s.Color {
-				if on() {
-					return r.Accent
-				}
-				return r.TextMuted
-			})
-			a.smoothBox(ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)),
-				func(r roles) s.Color {
-					if on() {
-						return r.Raised
-					}
-					return s.Transparent
-				}, nil, capsule).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
+			n++
+		}
+		return 0
+	}
+	slot := float32(capsuleWidth-8-tabEntryWidth) / 4
+	ui.Row().Key("tab-indicator").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(slot),
+		s.Left(func() s.Length {
+			i := index()
+			x := float32(i) * slot
+			if i >= 2 {
+				x += tabEntryWidth
+			}
+			return s.Px(x)
+		}),
+		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true})).Children(func() {
+		a.stretched(index, raised, capsule)
+	})
+}
+
+func (a *app) tabButton(it tabItem, mini func() bool) {
+	on := func() bool {
+		a.rev.Get()
+		return a.state.Tab == it.tab
+	}
+	color := a.color(func(r roles) s.Color {
+		if on() {
+			return r.Accent
+		}
+		return r.TextMuted
+	})
+	ui.Row().Key(it.key+"-slot").Style(s.Grow(1), s.Basis(0), s.Height(s.Fill)).Children(func() {
+		ui.Show(func() bool { return !mini() }, func() {
+			ui.Column().Key(it.key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2),
+				ui.Animate(&ui.Transition{Animation: motion("capsule-shrink").animation(), Opacity: true}), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).
+				Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
 				a.openTab(it.tab)
 			}).Children(func() {
 				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))
 				ui.Text(it.label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(color))
 			})
-		}
+		})
 	})
 }
 
 func (a *app) openTab(tab screen.Tab) {
+	a.capsuleMini.Set(false)
 	if tab == a.state.Tab {
 		return
 	}
@@ -146,10 +233,10 @@ func (a *app) floatingActions(actions ...floatingAction) {
 	safe := ui.Current().SafeArea()
 	ui.Row().Key("floating-actions").Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Justify(s.Center), s.Gap(12),
-		s.Bottom(func() s.Length { return s.Px(safe.Get().Bottom + floatOffset) }),
+		s.Bottom(floatBottom(safe)),
 	).Children(func() {
 		for _, act := range actions[:min(len(actions), 2)] {
-			a.smoothFill(ui.Row().Key(act.label).Style(s.Height(50), s.Padding(0, 20), s.Align(s.Center), s.Gap(8)).
+			a.rounded(ui.Row().Key(act.label).Style(s.Height(50), s.Padding(0, 20), s.Align(s.Center), s.Gap(8)).
 				Role(ui.RoleButton).Label(act.label).Focusable().OnClick(act.do), surface, capsule).Children(func() {
 				ui.Icon(act.icon).Style(s.FontSize(24))
 				ui.Text(act.label).Style(s.FontSize(17), s.FontWeight(s.Semibold))
@@ -182,7 +269,7 @@ func (a *app) wheelList(index *ui.Signal[int], choices []screen.Choice) {
 	nearest := func(p ui.Point) int { return int(min(max(-p.Y/wheelRow+0.5, 0), last+0.5)) }
 	pressY := float32(0)
 	ui.Box().Key("wheel-frame").Style(s.Width(s.Fill), s.Height(5*wheelRow), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
-		a.smoothBox(ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow)),
+		a.roundedBox(ui.Row().Key("wheel-middle").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow), s.Height(wheelRow)),
 			raised, nil, capsule)
 		ui.Column().Key("wheel").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(2*wheelRow)).
 			Draggable(offset, ui.DraggableOptions{
@@ -239,22 +326,19 @@ func dayName(date string) string {
 
 var weekdayNames = [7]string{"日", "一", "二", "三", "四", "五", "六"}
 
-func monthWeeks(month string) [6][7]string {
-	var out [6][7]string
-	first, err := time.Parse("2006-01", month)
-	if err != nil {
-		return out
-	}
-	start := int(first.Weekday())
-	for d := first; d.Month() == first.Month(); d = d.AddDate(0, 0, 1) {
-		i := start + d.Day() - 1
-		out[i/7][i%7] = d.Format(time.DateOnly)
-	}
-	return out
+type dayCell struct {
+	row, size float32
+	width     func() float32
+	note      func(date string) screen.Money
+	off       func(date string) bool
 }
 
-func (a *app) monthGrid(month string, picked, today func() string, pick func(date string)) {
-	weeks := monthWeeks(month)
+func (a *app) monthGrid(month string, picked, today func() string, pick func(date string), cells ...dayCell) {
+	cell := dayCell{row: tapTarget, size: monthDay}
+	if len(cells) > 0 {
+		cell = cells[0]
+	}
+	weeks := screen.MonthWeeks(month)
 	days := s.Columns(s.Repeat(7, s.Fr(1)))
 	ui.Column().Key("month-"+month).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), days).Children(func() {
@@ -262,39 +346,108 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 				ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
-			for w, week := range weeks {
+		align := s.Align(s.Center)
+		if cell.note != nil {
+			align = s.Align(s.Start)
+		}
+		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(cell.row))), s.JustifyItems(s.Center), align, s.Position(s.Relative)).Children(func() {
+			if cell.width != nil {
+				a.dayIndicator(weeks, cell, picked)
+			}
+			shown := weeks[:]
+			if cell.note != nil {
+				shown = datedWeeks(weeks)
+			}
+			for w, week := range shown {
 				for i, date := range week {
 					if date == "" {
 						ui.Row().Key(fmt.Sprint("blank-", w, "-", i))
 						continue
 					}
 					on := func() bool { return picked() == date }
-					a.smoothBox(ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Justify(s.Center), s.Align(s.Center)),
-						func(r roles) s.Color {
-							if on() {
-								return r.Accent
-							}
-							return s.Transparent
-						}, nil, circle).Role(ui.RoleButton).Label(dayName(date)).Checked(on).Focusable().OnClick(func() { pick(date) }).Children(func() {
-						ui.Text(strings.TrimPrefix(date[8:], "0")).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
-							switch {
-							case on():
-								return r.AccentText
-							case today() == date:
-								return r.Accent
-							}
-							return r.Text
-						})), s.Dynamic(func() s.Attr {
-							if on() || today() == date {
-								return s.FontWeight(s.Semibold)
-							}
-							return s.Attr{}
-						}))
+					label := dayName(date)
+					if cell.note == nil {
+						a.dayDot(cell, date, on, today).Role(ui.RoleButton).Label(label).Checked(on).Focusable().OnClick(func() { pick(date) })
+						continue
+					}
+					off := cell.off != nil && cell.off(date)
+					net := cell.note(date)
+					if net.Text != "" {
+						label += "，" + net.Text
+					}
+					ui.Column().Key("cell-"+date).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(2), s.Padding(4, 0, 0), s.When(off, s.Opacity(0.4))).
+						Role(ui.RoleButton).Label(label).Checked(on).Disabled(off).Focusable().OnClick(func() {
+						if !off {
+							pick(date)
+						}
+					}).Children(func() {
+						a.dayDot(cell, date, on, today)
+						a.money(net, 11)
 					})
 				}
 			}
 		})
+	})
+}
+
+func (a *app) dayIndicator(weeks [6][7]string, cell dayCell, picked func() string) {
+	at := func() (int, int, bool) {
+		p := picked()
+		for w, week := range weeks {
+			for i, date := range week {
+				if date != "" && date == p {
+					return w, i, true
+				}
+			}
+		}
+		return 0, 0, false
+	}
+	ui.Row().Key("day-indicator").Style(s.Position(s.Absolute), s.Width(cell.size), s.Height(cell.size),
+		s.Left(func() s.Length {
+			_, col, _ := at()
+			w := cell.width() / 7
+			return s.Px(float32(col)*w + (w-cell.size)/2)
+		}),
+		s.Top(func() s.Length {
+			row, _, _ := at()
+			return s.Px(float32(row)*cell.row + 4)
+		}),
+		s.Opacity(func() float32 {
+			if _, _, ok := at(); ok {
+				return 1
+			}
+			return 0
+		}),
+		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Opacity: true})).Children(func() {
+		a.stretched(func() int {
+			row, col, _ := at()
+			return row*7 + col
+		}, accent, circle)
+	})
+}
+
+func (a *app) dayDot(cell dayCell, date string, on func() bool, today func() string) ui.Element {
+	dot := ui.Row().Key(date).Style(s.Width(cell.size), s.Height(cell.size), s.Justify(s.Center), s.Align(s.Center))
+	return a.roundedBox(dot, func(r roles) s.Color {
+		if on() && cell.width == nil {
+			return r.Accent
+		}
+		return s.Transparent
+	}, nil, circle).Children(func() {
+		ui.Text(strings.TrimPrefix(date[8:], "0")).Style(s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
+			switch {
+			case on():
+				return r.AccentText
+			case today() == date:
+				return r.Accent
+			}
+			return r.Text
+		})), s.Dynamic(func() s.Attr {
+			if on() || today() == date {
+				return s.FontWeight(s.Semibold)
+			}
+			return s.Attr{}
+		}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}))
 	})
 }
 
@@ -306,8 +459,10 @@ const (
 )
 
 type emptyAction struct {
-	label string
-	do    func()
+	label     string
+	icon      *ui.SVG
+	secondary bool
+	do        func()
 }
 
 func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string, action *emptyAction) {
@@ -327,7 +482,16 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 		}
 		if action != nil {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-				a.pillOf(action.label, pillPrimary, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto))
+				kind := pillPrimary
+				if action.secondary {
+					kind = pillPage
+				}
+				pill := a.pillOf(action.label, kind, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
+				if action.icon != nil {
+					pill.Children(func() {
+						ui.Icon(action.icon).Key("icon").Style(s.FontSize(20), s.Order(-1))
+					})
+				}
 			})
 		}
 	})
@@ -353,24 +517,27 @@ func (a *app) toastHost() {
 	})
 	ui.Show(func() bool { return a.toast.Get().text != "" }, func() {
 		ui.Overlay(func() {
-			a.smoothFill(ui.Row().Key("toast").Style(
-				s.Position(s.Absolute), s.Top(func() s.Length { return s.Px(safe.Get().Top + 8) }), s.AlignSelf(s.Center),
-				s.Left(pageX), s.Right(pageX), s.Height(tapTarget), s.Padding(0, 16), s.Gap(8), s.Align(s.Center), s.Justify(s.Center),
+			ui.Row().Key("toast-place").Style(
+				s.Position(s.Absolute), s.Top(func() s.Length { return s.Px(safe.Get().Top + topBarHeight + 8) }),
+				s.Left(0), s.Right(0), s.Justify(s.Center),
 				ui.Animate(enterExit("toast-enter", "toast-exit", ui.Transition{Opacity: true, Pose: true})),
 				s.Enter(s.Opacity(0), s.Y(-12)), s.Exit(s.Opacity(0), s.Y(-12)),
-			).Role(ui.RoleStatus), surface, capsule).Children(func() {
-				ui.Icon(func() *ui.SVG {
-					if a.toast.Get().failed {
-						return warningIcon
-					}
-					return checkIcon
-				}).Style(s.FontSize(18), s.TextColor(a.color(func(r roles) s.Color {
-					if a.toast.Get().failed {
-						return r.Danger
-					}
-					return r.Accent
-				})))
-				ui.Text(func() string { return a.toast.Get().text }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
+			).Children(func() {
+				a.rounded(ui.Row().Key("toast").Style(s.Height(tapTarget), s.Padding(0, 16), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).
+					Role(ui.RoleStatus), surface, capsule).Children(func() {
+					ui.Icon(func() *ui.SVG {
+						if a.toast.Get().failed {
+							return warningIcon
+						}
+						return checkIcon
+					}).Style(s.FontSize(18), s.TextColor(a.color(func(r roles) s.Color {
+						if a.toast.Get().failed {
+							return r.Danger
+						}
+						return r.Accent
+					})))
+					ui.Text(func() string { return a.toast.Get().text }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
+				})
 			})
 		})
 	})

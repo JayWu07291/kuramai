@@ -59,6 +59,22 @@ type app struct {
 	dateOpen      *ui.Signal[bool]
 	dateMonth     *ui.Signal[string]
 	itemText      *ui.Signal[string]
+
+	monthOpen      *ui.Signal[bool]
+	pickYear       *ui.Signal[int]
+	monthTarget    *ui.Signal[string]
+	searchText     *ui.Signal[string]
+	askingTxDelete *ui.Signal[bool]
+	deletingTx     string
+	leavingTx      *ui.Signal[string]
+	capsuleMini    *ui.Signal[bool]
+	viewAnim       viewSwap
+	dayDir         float32
+	entryFrom      ui.Rect
+	entryGrow      bool
+	flyGen         int
+	flyScope       string
+	cancelPick     func()
 }
 
 func (a *app) today() string {
@@ -86,6 +102,13 @@ func (a *app) initSignals() {
 	a.newTagOpen = ui.NewSignal(false)
 	a.dateOpen = ui.NewSignal(false)
 	a.dateMonth = ui.NewSignal("")
+	a.monthOpen = ui.NewSignal(false)
+	a.pickYear = ui.NewSignal(0)
+	a.monthTarget = ui.NewSignal("")
+	a.searchText = ui.NewSignal(a.state.SearchQuery)
+	a.askingTxDelete = ui.NewSignal(false)
+	a.leavingTx = ui.NewSignal("")
+	a.capsuleMini = ui.NewSignal(false)
 	item := ""
 	delEntry := false
 	if a.state.Entry != nil {
@@ -99,6 +122,7 @@ func (a *app) initSignals() {
 func (a *app) bump() {
 	a.initSignals()
 	if a.state.Entry == nil {
+		a.entryGrow = false
 		if a.sheetSig.Peek() != sheetNone {
 			a.sheetSig.Set(sheetNone)
 		}
@@ -148,6 +172,9 @@ func (a *app) deleteCashCount() {
 }
 
 func (a *app) showMonth(month string) {
+	a.dayDir = 0
+	a.flyGen++
+	a.openSwipe.Set("")
 	a.state.ShowMonth(month)
 	a.reload()
 	a.bump()
@@ -275,10 +302,14 @@ func (a *app) saveEntry() {
 }
 
 func (a *app) deleteEntry() {
+	id := ""
+	if e := a.state.Entry; e != nil {
+		id = e.TxID()
+	}
 	sub, ok := a.state.EntryDelete()
 	a.bump()
 	if ok {
-		a.write(sub, "已刪除", func(error) {})
+		a.leaveThenWrite(id, sub, motion("page-into-row").duration)
 	}
 }
 
@@ -288,11 +319,6 @@ func (a *app) activate() {
 	a.background = false
 	a.state.Reopen(a.today())
 	a.syncNow()
-	a.bump()
-}
-
-func (a *app) toggleBalance() {
-	a.state.ToggleBalance(a.savePreferences)
 	a.bump()
 }
 

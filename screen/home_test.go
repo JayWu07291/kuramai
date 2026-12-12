@@ -1,7 +1,6 @@
 package screen_test
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -157,24 +156,6 @@ func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
 	wantMoney(t, "盤點", row(t, a, "盤點").Amount, "$-100")
 }
 
-func TestTheBalanceStaysHiddenAfterReopening(t *testing.T) {
-	dir := t.TempDir()
-	a := homeApp(t, monthTotals(180_000, 48_000_000))
-	a.ToggleBalance(saveTo(dir))
-	if !a.Preferences.HideBalance {
-		t.Error("隱藏後還顯示結餘")
-	}
-
-	reopened := screen.New(true, today, screen.LoadPreferences(dir), screen.DefaultThemeStore())
-	if !reopened.Preferences.HideBalance {
-		t.Error("重開後顯示結餘")
-	}
-	reopened.ToggleBalance(saveTo(dir))
-	if reopened.Preferences.HideBalance {
-		t.Error("點顯示後還是隱藏")
-	}
-}
-
 func TestAMonthReadThatEndsAfterSwitchingIsNotShown(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.ShowMonth(screen.ShiftMonth(a.Month, -1))
@@ -182,14 +163,6 @@ func TestAMonthReadThatEndsAfterSwitchingIsNotShown(t *testing.T) {
 	a.SetHomeMonth(monthOf(lunchTx))
 	if hasRow(a, "鼎泰豐・小籠包") {
 		t.Error("10 月的畫面顯示 11 月的交易")
-	}
-}
-
-func TestTheBalanceSettingThatCannotBeSavedShowsAnError(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	a.ToggleBalance(saveTo(filepath.Join(t.TempDir(), "沒有這個資料夾")))
-	if a.PreferencesError == "" {
-		t.Error("設定沒有存下來，卻沒有錯誤")
 	}
 }
 

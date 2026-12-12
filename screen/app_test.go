@@ -56,6 +56,7 @@ func TestPendingUploadsAreTheLedgerVersionsNotYetSynced(t *testing.T) {
 
 func TestInjectedQueryResultsAreKeptForTheirScreens(t *testing.T) {
 	a := newApp(screen.Preferences{})
+	a.SearchFor("拉麵")
 	a.SetSearchResults("拉麵", []view.TransactionView{{Row: pendingTx}})
 	a.SetStreak(view.StreakInfo{Days: 3, RecordedToday: true})
 	a.SetBudget(view.BudgetStatus{Month: "2026-11", TotalLimit: 1_000_000})

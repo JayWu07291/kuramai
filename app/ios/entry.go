@@ -41,7 +41,7 @@ func (a *app) entryView() {
 				a.kindPager.page(key, nil, func() {
 					ui.Box().Key("upper").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 						a.kindBody(key, func(e *screen.Entry) {
-							ui.ScrollView().Key("grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+							ui.ScrollView().Scrollbars(false).Key("grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 								if e.Kind == rules.KindTransfer {
 									a.transferCells(e)
 								} else {

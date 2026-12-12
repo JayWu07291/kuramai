@@ -48,6 +48,15 @@ var motions = map[string]motionToken{
 	"capsule-shrink":      {duration: ms(350), curve: easeInOut},
 	"confirm":             {duration: ms(300), curve: overshoot},
 	"loading":             {duration: ms(1200), curve: easeInOut},
+	"page-content-in":     {duration: ms(250), delay: ms(275), curve: easeOut},
+	"page-content-out":    {duration: ms(150), curve: easeIn},
+	"row-fade-out":        {duration: ms(150), curve: easeIn},
+	"row-collapse":        {duration: ms(250), delay: ms(100), curve: easeInOut},
+	"view-unroll":         {duration: ms(450), curve: easeInOut},
+	"view-fade":           {duration: ms(200), curve: easeOut},
+	"view-rest-in":        {duration: ms(250), delay: ms(225), curve: easeOut},
+	"day-slide":           {duration: ms(400), curve: continuity},
+	"compact-summary":     {duration: ms(200), curve: easeOut},
 }
 
 func motion(name string) motionToken {

@@ -95,8 +95,8 @@ func (a *app) segmented(name string, width func() float32, segs []segment) {
 	}
 	box := ui.Row().Key(name).Style(s.Position(s.Relative), s.Padding(4), s.NoShrink(true), s.AlignSelf(s.Center),
 		s.Width(func() s.Length { return s.Px(width()*n + 8) })).Role(ui.RoleTabList).Label(name)
-	a.smoothFill(box, surface, inputRadius).Children(func() {
-		a.smoothBox(ui.Row().Key("indicator").Style(s.Position(s.Absolute), s.Top(4), s.Height(segmentHeight),
+	a.rounded(box, surface, inputRadius).Children(func() {
+		a.roundedBox(ui.Row().Key("indicator").Style(s.Position(s.Absolute), s.Top(4), s.Height(segmentHeight),
 			s.Width(func() s.Length { return s.Px(width()) }),
 			s.Left(func() s.Length { return s.Px(4 + width()*index()) }),
 			ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true, Size: true})), raised, nil, segmentRadius)
@@ -131,7 +131,7 @@ func (a *app) chip(key, text string, on func() bool, panel bool, pick func()) ui
 	el := ui.Row().Key(key).Style(s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)).
 		Role(ui.RoleButton).Label(text).Checked(on).Focusable().OnClick(pick)
 	el.Children(func() {
-		a.smoothBox(ui.Row().Style(s.Height(chipHeight), s.Padding(0, 12), s.Align(s.Center)), func(r roles) s.Color {
+		a.roundedBox(ui.Row().Style(s.Height(chipHeight), s.Padding(0, 12), s.Align(s.Center)), func(r roles) s.Color {
 			switch {
 			case on():
 				return r.Accent
@@ -161,8 +161,7 @@ func cardTitle(text string) {
 
 func (a *app) card(key string, body func()) ui.Element {
 	el := ui.Column().Key(key).Style(s.Width(s.Fill), s.NoShrink(true), s.Overflow(s.Clip))
-	a.cornerMask(el, func(r roles) s.Color { return r.Background }, cardRadius)
-	return a.smoothFill(el, surface, cardRadius).Children(body)
+	return a.rounded(el, surface, cardRadius).Children(body)
 }
 
 func hairline(left float32) {
@@ -259,7 +258,7 @@ func (a *app) field(value *ui.Signal[string], f fieldSpec) *ui.TextInputElement 
 	if f.panel {
 		fill = raised
 	}
-	a.smoothBox(box, fill, func() ringKind {
+	a.roundedBox(box, fill, func() ringKind {
 		switch {
 		case f.bad != nil && f.bad():
 			return ringDanger
@@ -279,7 +278,7 @@ func (a *app) field(value *ui.Signal[string], f fieldSpec) *ui.TextInputElement 
 }
 
 func (a *app) searchField(value *ui.Signal[string], placeholder string) {
-	a.smoothFill(ui.Row().Key("search").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.NoShrink(true)), surface, capsule).Children(func() {
+	a.rounded(ui.Row().Key("search").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.NoShrink(true)), surface, capsule).Children(func() {
 		ui.Icon(searchIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
 		ui.TextInputBase(value).Placeholder(placeholder).ReturnKey(ui.ReturnSearch).Label(placeholder).Style(s.Grow(1), s.Height(tapTarget), s.FontSize(17))
 	})
@@ -306,7 +305,7 @@ func (a *app) pillOf(label string, kind pillKind, danger bool, off func() bool, 
 		off = func() bool { return false }
 	}
 	primary := kind == pillPrimary
-	el := a.smoothBox(ui.Row().Key(label).Style(s.Height(50), s.Grow(1), s.Basis(0), s.Padding(0, 20), s.Justify(s.Center), s.Align(s.Center),
+	el := a.roundedBox(ui.Row().Key(label).Style(s.Height(50), s.Grow(1), s.Basis(0), s.Padding(0, 20), s.Justify(s.Center), s.Align(s.Center),
 		s.Pressed(s.Opacity(0.8))), func(r roles) s.Color {
 		switch {
 		case primary && off():
@@ -339,7 +338,7 @@ func (a *app) pillOf(label string, kind pillKind, danger bool, off func() bool, 
 }
 
 func (a *app) dialogPanel(panel ui.Element, width float32) {
-	a.smoothFill(panel.Style(s.Width(width), s.Padding(16), s.Gap(12), s.Background(s.Transparent), s.BorderWidth(0), s.Shadow(s.BoxShadow{}),
+	a.rounded(panel.Style(s.Width(width), s.Padding(16), s.Gap(12), s.Background(s.Transparent), s.BorderWidth(0), s.Shadow(s.BoxShadow{}),
 		ui.Animate(enterExit("grow-from-control", "dialog-into-control", ui.Transition{Opacity: true, Pose: true})),
 		s.Enter(s.Opacity(0), s.Scale(0.16)), s.Exit(s.Opacity(0), s.Scale(0.16))), surface, dialogRadius)
 }
