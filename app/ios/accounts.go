@@ -47,7 +47,7 @@ func (a *app) accountsView() {
 					}
 					if n := len(p.Archived); n > 0 {
 						a.card("archived-row", func() {
-							a.accountRowView(screen.AccountRow{ID: "archived", Name: "已封存", Amount: fmt.Sprint(n)}, archiveIcon, false, true, func(ui.Rect) {
+							a.accountRowView(screen.AccountRow{ID: "archived", Name: "已封存", Amount: fmt.Sprint(n)}, archiveIcon, false, true, func() {
 								a.archivedOpen.Set(true)
 							})
 						})
@@ -90,13 +90,13 @@ func (a *app) accountGroup(label string, rows []screen.AccountRow) {
 		}
 		a.card("card-"+label, func() {
 			for i, r := range rows {
-				a.accountRowView(r, accountIcon(r.Kind), i < len(rows)-1, false, func(from ui.Rect) { a.openAccount(r.ID, from) })
+				a.accountRowView(r, accountIcon(r.Kind), i < len(rows)-1, false, func() { a.openAccount(r.ID) })
 			}
 		})
 	})
 }
 
-func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool, open func(from ui.Rect)) {
+func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool, open func()) {
 	h := float32(singleRow)
 	if r.Note != "" || r.Sub != "" {
 		h = accountRowTall
@@ -114,7 +114,7 @@ func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool
 	})
 }
 
-func (a *app) accountRowBody(r screen.AccountRow, icon *ui.SVG, h float32, line, muted bool, leaving func() bool, open func(from ui.Rect)) {
+func (a *app) accountRowBody(r screen.AccountRow, icon *ui.SVG, h float32, line, muted bool, leaving func() bool, open func()) {
 	var label strings.Builder
 	label.WriteString(r.Name)
 	for _, part := range []string{r.Amount, r.Sub} {
@@ -132,22 +132,16 @@ func (a *app) accountRowBody(r screen.AccountRow, icon *ui.SVG, h float32, line,
 			return 1
 		}),
 		ui.Animate(&ui.Transition{Animation: motion("row-fade-out").animation(), Opacity: true}),
-		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label.String()).Focusable().OnClick(func() { open(row.Bounds()) }).Children(func() {
+		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label.String()).Focusable().OnClick(open).Children(func() {
 		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		fly := func(part string) []s.Attr {
-			if r.ID != a.flyAccount || a.state.AccountPageID() == r.ID {
-				return nil
-			}
-			return []s.Attr{flyFrom("account", r.ID, part, "page-into-row")}
-		}
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-			ui.Text(r.Name).Style(append([]s.Attr{s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true)}, fly("name")...)...)
+			ui.Text(r.Name).Style(s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
 			if r.Note != "" {
 				ui.Text(r.Note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
 		})
 		ui.Column().Style(s.Align(s.End), s.NoShrink(true)).Children(func() {
-			amount := append([]s.Attr{s.FontSize(17), s.SingleLine(true)}, fly("amount")...)
+			amount := []s.Attr{s.FontSize(17), s.SingleLine(true)}
 			if muted {
 				amount = append(amount, s.TextColor(s.Palette.TextMuted))
 			}
@@ -163,8 +157,7 @@ func (a *app) accountRowBody(r screen.AccountRow, icon *ui.SVG, h float32, line,
 	})
 }
 
-func (a *app) openAccount(id string, from ui.Rect) {
-	a.accountFrom, a.flyAccount = from, id
+func (a *app) openAccount(id string) {
 	a.state.OpenAccount(id)
 	a.reload()
 	a.bump()
@@ -173,12 +166,6 @@ func (a *app) openAccount(id string, from ui.Rect) {
 func (a *app) closeAccount() {
 	a.state.CloseAccount()
 	a.bump()
-	ui.Current().After(motion("page-into-row").duration, func() {
-		if a.state.AccountPageID() == "" {
-			a.flyAccount = ""
-			a.bump()
-		}
-	})
 }
 
 func (a *app) openAccountForm(id string) {
@@ -245,14 +232,10 @@ func (a *app) accountPage(id string) {
 		}
 		return ""
 	}
-	var flyName, flyAmount []s.Attr
-	if a.accountFrom.W > 0 {
-		flyName, flyAmount = []s.Attr{flyFrom("account", id, "name", "row-into-page")}, []s.Attr{flyFrom("account", id, "amount", "row-into-page")}
-	}
 	scroll := ui.NewScrollState()
 	compact := ui.NewSignal(false)
 	shrinkOnScroll(scroll.Y, compact)
-	a.pushPageFrom("account-page", title, flyName, a.accountFrom, a.closeAccount, func() {
+	a.pushPageOf("account-page", title, a.closeAccount, func() {
 		a.bareIcon("帳戶設定", slidersIcon, 24, nil, func() { a.openAccountForm(id) })
 	}, func() {
 		ui.Box().Key("account-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
@@ -264,7 +247,7 @@ func (a *app) accountPage(id string) {
 					}
 					ui.Column().Key("balance").Style(s.Width(s.Fill), s.Padding(8, pageX, 24), s.Gap(4)).Children(func() {
 						ui.Text(p.Label).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-						ui.Text(p.Big).Style(append([]s.Attr{s.FontSize(28), s.FontWeight(s.Bold), s.SingleLine(true)}, flyAmount...)...)
+						ui.Text(p.Big).Style(s.FontSize(28), s.FontWeight(s.Bold), s.SingleLine(true))
 						if p.Small != "" {
 							ui.Text(p.Small).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 						}

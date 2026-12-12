@@ -55,7 +55,6 @@ type app struct {
 	acctWheel         *ui.Signal[int]
 	askingArchive     *ui.Signal[bool]
 	acctPad           *ui.Signal[bool]
-	accountFrom       ui.Rect
 	saleShakes        [2]*ui.Animated
 	openingShake      *ui.Animated
 
@@ -79,7 +78,6 @@ type app struct {
 	leavingTx      *ui.Signal[string]
 	leavingAccount *ui.Signal[string]
 	retrying       *ui.Signal[bool]
-	flyAccount     string
 	openFailed     bool
 	capsuleMini    *ui.Signal[bool]
 	viewAnim       viewSwap
@@ -205,10 +203,9 @@ func (a *app) archiveAndLeave() {
 	c.After(motion("dialog-into-control").duration, func() {
 		a.state.CloseAccountForms()
 		a.state.CloseAccount()
-		a.flyAccount = ""
 		a.settleOpen.Set(false)
 		a.bump()
-		c.After(motion("page-into-row").duration, func() {
+		c.After(motion("slide-out").duration, func() {
 			a.leavingAccount.Set(id)
 			c.After(leave.delay+leave.duration, func() {
 				a.write(sub, archiveDone(true), func(err error) {

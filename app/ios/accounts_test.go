@@ -97,6 +97,21 @@ func TestFloatingActionsSitAtTheTabCapsuleHeight(t *testing.T) {
 	}
 }
 
+func TestAnAccountPagePushesInFromTheRight(t *testing.T) {
+	_, tt := accountsShown(t)
+	click(t, tt, "玉山，$0")
+	tt.Advance(100 * time.Millisecond)
+	mid, ok := tt.Find("帳戶設定")
+	if !ok {
+		t.Fatal("帳戶頁沒有打開")
+	}
+	tt.Advance(settleTime)
+	end, _ := tt.Find("帳戶設定")
+	if mid.X-end.X < 40 || mid.Y != end.Y {
+		t.Errorf("帳戶頁打開途中在 %v，停在 %v，要從右邊水平推進來", mid, end)
+	}
+}
+
 func TestArchivedAccountsOpenOnTheirOwnPage(t *testing.T) {
 	_, tt := accountsShown(t)
 	noTexts(t, tt, "舊帳戶")
