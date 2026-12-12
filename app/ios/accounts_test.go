@@ -64,6 +64,39 @@ func TestScrollingTheAccountsShrinksTheTabsToOneAddButton(t *testing.T) {
 	}
 }
 
+func TestAccountNamesLeaveWithTheirRowsOnATabSwitch(t *testing.T) {
+	_, tt := accountsShown(t)
+	tt.Advance(settleTime)
+	row, _ := tt.Find("玉山，$0")
+	name, _ := tt.Find("玉山")
+	click(t, tt, "設定")
+	tt.Advance(150 * time.Millisecond)
+	rowNow, ok := tt.Find("玉山，$0")
+	nameNow, ok2 := tt.Find("玉山")
+	if !ok || !ok2 {
+		t.Fatal("換頁一半時帳戶列已經不見")
+	}
+	if rowMoved, nameMoved := rowNow.X-row.X, nameNow.X-name.X; rowMoved == 0 || abs32(rowMoved-nameMoved) > 1 {
+		t.Errorf("換頁時列移了 %v，名稱移了 %v，要一起移", rowMoved, nameMoved)
+	}
+}
+
+func TestFloatingActionsSitAtTheTabCapsuleHeight(t *testing.T) {
+	_, tt := accountsShown(t)
+	tt.SetInsets(59, 0, 34, 0)
+	tt.Advance(settleTime)
+	tabs, _ := tt.Find("分頁")
+	tap(t, tt, "玉山")
+	tt.Advance(settleTime)
+	count, ok := tt.Find("盤點")
+	if !ok {
+		t.Fatal("帳戶頁沒有盤點")
+	}
+	if got, want := count.Y+count.H, tabs.Y+tabs.H; abs32(got-want) > 1 {
+		t.Errorf("盤點的底在 %v，分頁膠囊的底在 %v，要一樣高", got, want)
+	}
+}
+
 func TestArchivedAccountsOpenOnTheirOwnPage(t *testing.T) {
 	_, tt := accountsShown(t)
 	noTexts(t, tt, "舊帳戶")

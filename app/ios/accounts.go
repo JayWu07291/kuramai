@@ -135,7 +135,7 @@ func (a *app) accountRowBody(r screen.AccountRow, icon *ui.SVG, h float32, line,
 		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label.String()).Focusable().OnClick(func() { open(row.Bounds()) }).Children(func() {
 		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		fly := func(part string) []s.Attr {
-			if r.ID == "archived" || a.state.AccountPageID() == r.ID {
+			if r.ID != a.flyAccount || a.state.AccountPageID() == r.ID {
 				return nil
 			}
 			return []s.Attr{flyFrom("account", r.ID, part, "page-into-row")}
@@ -164,7 +164,7 @@ func (a *app) accountRowBody(r screen.AccountRow, icon *ui.SVG, h float32, line,
 }
 
 func (a *app) openAccount(id string, from ui.Rect) {
-	a.accountFrom = from
+	a.accountFrom, a.flyAccount = from, id
 	a.state.OpenAccount(id)
 	a.reload()
 	a.bump()
@@ -173,6 +173,12 @@ func (a *app) openAccount(id string, from ui.Rect) {
 func (a *app) closeAccount() {
 	a.state.CloseAccount()
 	a.bump()
+	ui.Current().After(motion("page-into-row").duration, func() {
+		if a.state.AccountPageID() == "" {
+			a.flyAccount = ""
+			a.bump()
+		}
+	})
 }
 
 func (a *app) openAccountForm(id string) {

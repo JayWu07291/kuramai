@@ -89,10 +89,6 @@ const (
 
 func materialTint(r roles) s.Color { return r.Surface.Alpha(0.72) }
 
-func floatBottom(safe ui.Reader[ui.Insets]) func() s.Length {
-	return func() s.Length { return s.Px(floatOffset - safe.Get().Bottom) }
-}
-
 func (a *app) tabCapsule() {
 	c := ui.Current()
 	mini := func() bool {
@@ -237,10 +233,9 @@ func (a *app) shrinkingActions(compact func() bool, actions ...floatingAction) {
 	if compact == nil {
 		compact = func() bool { return false }
 	}
-	safe := ui.Current().SafeArea()
 	ui.Row().Key("floating-actions").Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Justify(s.Center), s.Gap(12),
-		s.Bottom(floatBottom(safe)),
+		s.Bottom(floatOffset),
 	).Children(func() {
 		for _, act := range actions[:min(len(actions), 2)] {
 			a.rounded(ui.Row().Key(act.label).Style(s.Height(50), s.Align(s.Center),

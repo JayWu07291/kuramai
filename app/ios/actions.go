@@ -79,6 +79,7 @@ type app struct {
 	leavingTx      *ui.Signal[string]
 	leavingAccount *ui.Signal[string]
 	retrying       *ui.Signal[bool]
+	flyAccount     string
 	openFailed     bool
 	capsuleMini    *ui.Signal[bool]
 	viewAnim       viewSwap
@@ -204,6 +205,7 @@ func (a *app) archiveAndLeave() {
 	c.After(motion("dialog-into-control").duration, func() {
 		a.state.CloseAccountForms()
 		a.state.CloseAccount()
+		a.flyAccount = ""
 		a.settleOpen.Set(false)
 		a.bump()
 		c.After(motion("page-into-row").duration, func() {
