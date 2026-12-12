@@ -13,14 +13,10 @@ type screenRoute int
 const (
 	routeCategories screenRoute = iota
 	routeMain
-	routeProbe
 )
 
 func (a *app) currentRoute() screenRoute {
 	a.rev.Get()
-	if a.probing {
-		return routeProbe
-	}
 	if a.state.CategoriesOpen && a.state.Entry == nil {
 		return routeCategories
 	}
@@ -36,8 +32,6 @@ func (a *app) view() {
 		switch r {
 		case routeCategories:
 			a.categoriesView()
-		case routeProbe:
-			a.probeView()
 		default:
 			a.mainView()
 		}
@@ -129,9 +123,6 @@ func (a *app) settingsView() {
 		topBar("設定", nil, nil)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Padding(t.Space(3), pageX)).Children(func() {
 			a.about.view()
-			if a.about.testChannel() {
-				a.pillOf("原生能力檢查", pillPage, false, nil, a.openProbe).Style(s.Grow(0), s.Basis(s.Auto))
-			}
 		})
 	})
 }

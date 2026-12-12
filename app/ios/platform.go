@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	"github.com/JayWu07291/kuramai/app/ios/iosnative"
@@ -57,17 +56,6 @@ func (systemPlatform) Haptic(kind HapticKind) {
 	case HapticError:
 		mygo.Haptics.Error()
 	}
-}
-
-type bridged interface {
-	Bridge() (iosnative.Bridge, error)
-}
-
-func bridgeOf(p Platform) (iosnative.Bridge, error) {
-	if b, ok := p.(bridged); ok {
-		return b.Bridge()
-	}
-	return nil, errors.ErrUnsupported
 }
 
 type closerFunc func() error
