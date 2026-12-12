@@ -7,6 +7,8 @@ import { spawnSync } from "node:child_process";
 
 const PINNED_REPOMIX_VERSION = "1.19.0";
 const GIT_CONFIG_KEY = "kuramai.repomixOutput";
+const FIXED_PARTS = 3;
+const MAX_PART_BYTES = 380 * 1024;
 
 class SyncError extends Error {
   constructor(message, exitCode = 1) {
@@ -104,6 +106,15 @@ function resolveOutputPath(repoRoot, explicitOutput) {
   return path.resolve(res.stdout.trim());
 }
 
+function derivePartPaths(baseOutputPath) {
+  const parsed = path.parse(baseOutputPath);
+  const paths = [];
+  for (let i = 1; i <= FIXED_PARTS; i += 1) {
+    paths.push(path.join(parsed.dir, `${parsed.name}-${i}${parsed.ext}`));
+  }
+  return paths;
+}
+
 function checkTools() {
   const rmVer = runRepomix(["--version"], process.cwd());
   if (rmVer.status !== 0) {
@@ -141,38 +152,147 @@ function extractCommitArchive(repoRoot, fullSha, archiveDir) {
   }
 }
 
-function validateMarkdownFences(content) {
-  let inFence = false;
-  let fenceChar = "";
-  let fenceLen = 0;
-  let openLine = 0;
+function scanMarkdownLines(content, onLine) {
   const lines = content.split(/\r?\n/);
+  const state = { inFence: false, fenceChar: "", fenceLen: 0, openLine: 0 };
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    if (!inFence) {
+    if (onLine) {
+      onLine(line, i, state.inFence);
+    }
+    if (!state.inFence) {
       const m = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
-      if (m) {
-        if (m[1][0] === "`" && m[2].includes("`")) {
-          continue;
-        }
-        inFence = true;
-        fenceChar = m[1][0];
-        fenceLen = m[1].length;
-        openLine = i + 1;
+      if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
+        state.inFence = true;
+        state.fenceChar = m[1][0];
+        state.fenceLen = m[1].length;
+        state.openLine = i + 1;
       }
     } else {
       const m = line.match(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/);
-      if (m && m[1][0] === fenceChar && m[1].length >= fenceLen) {
-        inFence = false;
-        fenceChar = "";
-        fenceLen = 0;
+      if (m && m[1][0] === state.fenceChar && m[1].length >= state.fenceLen) {
+        state.inFence = false;
+        state.fenceChar = "";
+        state.fenceLen = 0;
       }
     }
   }
-  if (inFence) {
-    return `Unclosed Markdown code fence opened at line ${openLine}`;
+  return { lines, state };
+}
+
+function validateMarkdownFences(content) {
+  const { state } = scanMarkdownLines(content);
+  if (state.inFence) {
+    return `Unclosed Markdown code fence opened at line ${state.openLine}`;
   }
   return null;
+}
+
+function parsePackedEntries(fullMarkdown) {
+  let filesHeadingIdx = -1;
+  const entryStarts = [];
+
+  const { lines } = scanMarkdownLines(fullMarkdown, (line, idx, inFence) => {
+    if (inFence) return;
+    if (filesHeadingIdx === -1 && line === "# Files") {
+      filesHeadingIdx = idx;
+    } else if (filesHeadingIdx !== -1 && line.startsWith("## File: ")) {
+      entryStarts.push(idx);
+    }
+  });
+
+  if (filesHeadingIdx === -1 || entryStarts.length === 0) {
+    fail("無法解析 Repomix Markdown 內的 # Files 區塊結構。", 3);
+  }
+
+  const preamble = `${lines.slice(0, filesHeadingIdx + 1).join("\n")}\n\n`;
+  const entries = [];
+  for (let idx = 0; idx < entryStarts.length; idx += 1) {
+    const start = entryStarts[idx];
+    const end = idx + 1 < entryStarts.length ? entryStarts[idx + 1] : lines.length;
+    const text = lines.slice(start, end).join("\n").replace(/\n+$/, "\n");
+    const filePath = lines[start].slice("## File: ".length).trim();
+    entries.push({
+      filePath,
+      text,
+      bytes: Buffer.byteLength(text, "utf8"),
+    });
+  }
+  return { preamble, entries };
+}
+
+function partitionContiguous(entries, parts) {
+  if (entries.length < parts) {
+    const buckets = entries.map((e) => [e]);
+    while (buckets.length < parts) {
+      buckets.push([]);
+    }
+    return buckets;
+  }
+
+  const sizes = entries.map((e) => e.bytes);
+  let lo = Math.max(...sizes);
+  let hi = sizes.reduce((sum, s) => sum + s, 0);
+
+  const canSplit = (limit) => {
+    let count = 1;
+    let cur = 0;
+    for (const s of sizes) {
+      if (s > limit) return false;
+      if (cur + s > limit) {
+        count += 1;
+        cur = s;
+      } else {
+        cur += s;
+      }
+    }
+    return count <= parts;
+  };
+
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (canSplit(mid)) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+
+  const buckets = [[]];
+  let cur = 0;
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const remainingEntries = entries.length - i;
+    const remainingBuckets = parts - buckets.length;
+    const mustAdvance = remainingEntries === remainingBuckets;
+    const shouldAdvance =
+      buckets[buckets.length - 1].length > 0 &&
+      buckets.length < parts &&
+      (cur + entry.bytes > lo || mustAdvance);
+    if (shouldAdvance) {
+      buckets.push([]);
+      cur = 0;
+    }
+    buckets[buckets.length - 1].push(entry);
+    cur += entry.bytes;
+  }
+  return buckets;
+}
+
+function splitMarkdownIntoParts(fullMarkdown) {
+  const { preamble, entries } = parsePackedEntries(fullMarkdown);
+  const buckets = partitionContiguous(entries, FIXED_PARTS);
+
+  return buckets.map((bucket, idx) => {
+    const partNum = idx + 1;
+    const rangeLabel =
+      bucket.length > 0
+        ? `${bucket.length} files (${bucket[0].filePath} .. ${bucket[bucket.length - 1].filePath})`
+        : "0 files";
+    const banner = `> Split Part ${partNum}/${FIXED_PARTS} — ${rangeLabel}\n\n`;
+    const body = bucket.map((e) => e.text).join("\n");
+    return `${preamble}${banner}${body}`;
+  });
 }
 
 function sha256(buf) {
@@ -193,11 +313,17 @@ function writeInPlace(targetPath, dataBuf) {
   }
 }
 
-function formatSummary({ status, shortSha, bytes, tokens, hash, targetPath, reason }) {
-  const parts = [`[repomix-sync] status=${status}`, `commit=${shortSha}`];
+function formatKB(bytes) {
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+function formatSummary({ status, partLabel, shortSha, bytes, tokens, hash, targetPath, reason }) {
+  const parts = [`[repomix-sync] status=${status}`];
+  if (partLabel) parts.push(`part=${partLabel}`);
+  parts.push(`commit=${shortSha}`);
   if (reason) parts.push(`reason=${reason}`);
   if (typeof bytes === "number") {
-    parts.push(`size=${bytes}B (${(bytes / 1024).toFixed(1)} KB)`);
+    parts.push(`size=${bytes}B (${formatKB(bytes)})`);
   }
   if (tokens) parts.push(`tokens=${tokens}`);
   if (hash) parts.push(`sha256=${hash.slice(0, 12)}`);
@@ -211,21 +337,23 @@ function main() {
   const fullSha = resolveCommit(repoRoot, opts.commit);
   const shortSha = fullSha.slice(0, 7);
 
-  const targetPath = resolveOutputPath(repoRoot, opts.output);
-  if (!targetPath) {
+  const baseOutputPath = resolveOutputPath(repoRoot, opts.output);
+  if (!baseOutputPath) {
     fail(
       `未設定本地目標路徑，請執行：git config --local ${GIT_CONFIG_KEY} "<target-path>"`,
       4
     );
   }
 
-  const driveRoot = path.parse(targetPath).root;
+  const targetPaths = derivePartPaths(baseOutputPath);
+
+  const driveRoot = path.parse(baseOutputPath).root;
   if (!fs.existsSync(driveRoot)) {
     process.stderr.write(
       `[repomix-sync] WARN: Google Drive 磁碟未掛載（${driveRoot}），略過同步（不阻擋推送）。\n`
     );
     process.stdout.write(
-      formatSummary({ status: "SKIPPED", shortSha, reason: "unmounted", targetPath })
+      formatSummary({ status: "SKIPPED", shortSha, reason: "unmounted", targetPath: baseOutputPath })
     );
     return;
   }
@@ -259,11 +387,18 @@ function main() {
       fail(`Gitleaks 掃描偵測到疑似機密，中止同步與寫入：\n${combineOutput(glRes).trim()}`, 2);
     }
 
-    // Dynamically ensure the configured target output filename is excluded inside the temp archive.
-    const targetBasename = path.basename(targetPath);
-    const ignoreLines = fs.readFileSync(archivedIgnore, "utf8").split(/\r?\n/);
-    if (targetBasename && !ignoreLines.includes(targetBasename) && !ignoreLines.includes(`**/${targetBasename}`)) {
-      fs.appendFileSync(archivedIgnore, `\n# Configured target output\n${targetBasename}\n**/${targetBasename}\n`);
+    // Dynamically ensure all target output basenames are excluded inside the temp archive.
+    const ignoreLines = new Set(fs.readFileSync(archivedIgnore, "utf8").split(/\r?\n/));
+    const extraIgnores = [];
+    for (const p of [baseOutputPath, ...targetPaths]) {
+      const base = path.basename(p);
+      if (base && !ignoreLines.has(base) && !ignoreLines.has(`**/${base}`)) {
+        ignoreLines.add(base);
+        extraIgnores.push(base, `**/${base}`);
+      }
+    }
+    if (extraIgnores.length > 0) {
+      fs.appendFileSync(archivedIgnore, `\n# Configured target outputs\n${extraIgnores.join("\n")}\n`);
     }
 
     // Layer 2: Repomix (pinned version) + strict Secretlint verification.
@@ -288,38 +423,88 @@ function main() {
       fail(`Repomix 未產出暫存檔：${tempOutput}`, 3);
     }
 
-    const nextBuf = fs.readFileSync(tempOutput);
-    const fenceErr = validateMarkdownFences(nextBuf.toString("utf8"));
-    if (fenceErr) {
-      fail(`Markdown 結構檢查失敗：${fenceErr}`, 3);
+    const fullText = fs.readFileSync(tempOutput, "utf8");
+    const fullBufLen = Buffer.byteLength(fullText, "utf8");
+    const fullFenceErr = validateMarkdownFences(fullText);
+    if (fullFenceErr) {
+      fail(`Markdown 結構檢查失敗：${fullFenceErr}`, 3);
     }
 
-    if (!fs.existsSync(targetPath)) {
+    const partTexts = splitMarkdownIntoParts(fullText);
+    const partBuffers = partTexts.map((txt, idx) => {
+      const partErr = validateMarkdownFences(txt);
+      if (partErr) {
+        fail(`拆分檔 Part ${idx + 1}/${FIXED_PARTS} 的 Markdown 結構檢查失敗：${partErr}`, 3);
+      }
+      return Buffer.from(txt, "utf8");
+    });
+
+    const maxKb = Math.round(MAX_PART_BYTES / 1024);
+    const oversized = partBuffers
+      .map((buf, idx) => ({ idx: idx + 1, bytes: buf.length }))
+      .filter((item) => item.bytes > MAX_PART_BYTES);
+    if (oversized.length > 0) {
+      const detail = oversized
+        .map((o) => `Part ${o.idx}/${FIXED_PARTS}: ${formatKB(o.bytes)}`)
+        .join(", ");
       fail(
-        `目標檔不存在，拒絕新建以免改變 Google Drive fileId。請先建立目標空檔或檢查路徑：${targetPath}`,
+        `拆分結果超過單檔 ${maxKb} KB 上限（避免 Gemini 網頁版截斷），中止寫入：${detail}`,
+        3
+      );
+    }
+
+    // Verify every target file exists before writing any part so Google Drive fileIds stay intact.
+    const missingTargets = targetPaths.filter((p) => !fs.existsSync(p));
+    if (missingTargets.length > 0) {
+      fail(
+        `目標檔不存在，拒絕新建以免改變 Google Drive fileId。請先建立空檔或檢查路徑：\n${missingTargets.join("\n")}`,
         4
       );
     }
 
     const tokenMatch = rmCombined.match(/Total Tokens:\s*([\d,]+)\s*tokens/i);
-    const tokens = tokenMatch ? tokenMatch[1] : "unknown";
-    const nextHash = sha256(nextBuf);
-    const summaryBase = {
-      shortSha,
-      bytes: nextBuf.length,
-      tokens,
-      hash: nextHash,
-      targetPath,
-    };
+    const totalTokensStr = tokenMatch ? tokenMatch[1] : "unknown";
+    const totalTokensNum = tokenMatch ? Number.parseInt(tokenMatch[1].replace(/,/g, ""), 10) : null;
 
-    const prevBuf = fs.readFileSync(targetPath);
-    if (sha256(prevBuf) === nextHash) {
-      process.stdout.write(formatSummary({ status: "SKIPPED", ...summaryBase }));
-      return;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    let totalOutputBytes = 0;
+
+    for (let i = 0; i < FIXED_PARTS; i += 1) {
+      const targetPath = targetPaths[i];
+      const partBuf = partBuffers[i];
+      const partHash = sha256(partBuf);
+      totalOutputBytes += partBuf.length;
+
+      const partTokens =
+        totalTokensNum !== null
+          ? `~${Math.round((totalTokensNum * partBuf.length) / fullBufLen).toLocaleString("en-US")}`
+          : "unknown";
+
+      const summaryBase = {
+        partLabel: `${i + 1}/${FIXED_PARTS}`,
+        shortSha,
+        bytes: partBuf.length,
+        tokens: partTokens,
+        hash: partHash,
+        targetPath,
+      };
+
+      const prevBuf = fs.readFileSync(targetPath);
+      if (sha256(prevBuf) === partHash) {
+        skippedCount += 1;
+        process.stdout.write(formatSummary({ status: "SKIPPED", ...summaryBase }));
+      } else {
+        writeInPlace(targetPath, partBuf);
+        updatedCount += 1;
+        process.stdout.write(formatSummary({ status: "UPDATED", ...summaryBase }));
+      }
     }
 
-    writeInPlace(targetPath, nextBuf);
-    process.stdout.write(formatSummary({ status: "UPDATED", ...summaryBase }));
+    const overallStatus = updatedCount > 0 ? "UPDATED" : "SKIPPED";
+    process.stdout.write(
+      `[repomix-sync] status=${overallStatus} parts=${FIXED_PARTS} updated=${updatedCount} skipped=${skippedCount} commit=${shortSha} total_size=${totalOutputBytes}B (${formatKB(totalOutputBytes)}) source_tokens=${totalTokensStr}\n`
+    );
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
