@@ -17,8 +17,6 @@ var (
 
 type about struct{ version, build, channel string }
 
-func (a about) testChannel() bool { return a.channel == "test" }
-
 func (a about) view() {
 	t := ui.Untrack(ui.Current().Theme)
 	ui.Column().Style(s.Gap(t.Space(1))).Children(func() {
@@ -54,9 +52,6 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.dataDir = dirOf(mygo.PathUserData)
-		if a.about.testChannel() {
-			a.native, a.nativeErr = bridgeOf(a.platform)
-		}
 		a.online = a.platform.Online()
 		a.state = screen.New(a.online, a.today(), screen.LoadPreferences(a.dataDir), screen.LoadThemes(a.dataDir))
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})

@@ -24,8 +24,6 @@ func newPlatform() Platform {
 	return &livePlatform{bridge: b, bridgeErr: err}
 }
 
-func (p *livePlatform) Bridge() (iosnative.Bridge, error) { return p.bridge, p.bridgeErr }
-
 func (p *livePlatform) ExcludeFromBackup(path string) error {
 	if p.bridge == nil {
 		return p.bridgeErr

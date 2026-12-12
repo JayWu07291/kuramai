@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/JayWu07291/kuramai/app/ios/iosnative"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -38,10 +37,6 @@ type app struct {
 	writing    int
 	background bool
 	bgTask     io.Closer
-
-	probing   bool
-	native    iosnative.Bridge
-	nativeErr error
 
 	rev          *ui.Signal[int]
 	sheetSig     *ui.Signal[entrySheet]
