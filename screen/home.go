@@ -30,6 +30,7 @@ type HomeRow struct {
 	Swatch        int
 	Transfer      bool
 	Recurring     bool
+	Opening       bool
 	Amount        Money
 	HomeNote      string
 }

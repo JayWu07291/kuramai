@@ -79,7 +79,7 @@ func TestALedgerWithoutPaymentAccountsOffersToAddOne(t *testing.T) {
 	wantTexts(t, tt, "帳本還是空的")
 	click(t, tt, "新增付款帳戶")
 	tt.Advance(settleTime)
-	if _, ok := tt.Find("幣別建立後不能修改"); !ok {
+	if _, ok := tt.Find("建立後不能改"); !ok {
 		t.Errorf("按新增付款帳戶後沒有打開帳戶的新增頁：texts %q", tt.Texts())
 	}
 }

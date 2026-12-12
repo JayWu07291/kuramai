@@ -126,6 +126,7 @@ func (a *app) mainView() {
 			a.tabCapsule()
 		})
 	})
+	a.accountPages()
 	a.accountSheets()
 }
 

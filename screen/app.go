@@ -27,6 +27,7 @@ type App struct {
 	AccountForm   *AccountForm
 	OpeningForm   *OpeningForm
 	CashCount     *CashCountForm
+	SellForm      *SellForm
 	changeSending *sendingChange
 
 	CategoriesOpen   bool
@@ -47,6 +48,7 @@ type App struct {
 	CalendarOpen  bool
 	PickedDay     string
 	AccountDetail *view.AccountDetailData
+	AccountPage   *AccountPage
 	Stats         StatsResults
 	StatsDrill    StatsDrillResults
 	Budget        *view.BudgetStatus
@@ -66,6 +68,8 @@ type App struct {
 	homeReceived    bool
 	streakReceived  bool
 	accountsData    view.AccountsData
+	rates           todayRates
+	accountPageID   string
 
 	thisMonth string
 	today     string
@@ -88,6 +92,10 @@ func (a *App) Reopen(today string) {
 	if a.Month == a.thisMonth && month != a.thisMonth {
 		a.ShowMonth(month)
 	}
+	if today != a.today {
+		a.rates = todayRates{}
+		a.buildAccounts()
+	}
 	a.thisMonth = month
 	a.today = today
 }
@@ -109,6 +117,9 @@ func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.Mer
 	a.settingsBase, a.settingsReady = s, true
 	a.subcategoryUses, a.merchantTagUses = subUses, mtUses
 	a.Categories = BuildCategories(s, mtUses)
+	if a.accountPageID != "" {
+		a.buildAccountPage()
+	}
 	a.entryUse()
 	a.buildHome()
 }
@@ -134,5 +145,46 @@ func (a *App) buildHome() {
 
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.accountsData = data
-	a.Accounts = BuildAccounts(data)
+	a.buildAccounts()
+}
+
+func (a *App) buildAccounts() {
+	if a.Accounts.Ready || len(allSummaries(a.accountsData)) > 0 {
+		a.Accounts = BuildAccounts(a.accountsData, a.rates.known)
+	}
+	if a.accountPageID != "" {
+		a.buildAccountPage()
+	}
+}
+
+func (a *App) TodayRatesWanted() []string {
+	if !a.online {
+		return nil
+	}
+	var out []string
+	for _, s := range allSummaries(a.accountsData) {
+		c := s.Account.Currency
+		if c == rules.HomeCurrency || a.rates.asked[c] {
+			continue
+		}
+		if a.rates.asked == nil {
+			a.rates.asked = map[string]bool{}
+		}
+		a.rates.asked[c] = true
+		out = append(out, c)
+	}
+	return out
+}
+
+func (a *App) SetTodayRate(currency string, rate rules.Rate) {
+	if a.rates.known == nil {
+		a.rates.known = map[string]rules.Rate{}
+	}
+	a.rates.known[currency] = rate
+	a.buildAccounts()
+}
+
+func (a *App) TodayRateFailed(currency string) {
+	delete(a.rates.known, currency)
+	a.buildAccounts()
 }

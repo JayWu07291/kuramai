@@ -128,6 +128,7 @@ type amountBox struct {
 	key, label, symbol, sub string
 	box                     screen.Calculator
 	bad, active, mirror     bool
+	onPage                  bool
 	fly                     bool
 	width, height           float32
 	choose                  func()
@@ -150,7 +151,11 @@ func (a *app) amountBox(b amountBox) {
 	if b.active {
 		ring = ringAccent
 	}
-	el := a.roundedBox(ui.Column().Key(b.key).Style(attrs...), raised, func() ringKind { return ring }, inputRadius).Label(b.label)
+	fill := raised
+	if b.onPage {
+		fill = surface
+	}
+	el := a.roundedBox(ui.Column().Key(b.key).Style(attrs...), fill, func() ringKind { return ring }, inputRadius).Label(b.label)
 	if b.choose != nil {
 		el.Role(ui.RoleButton).Focusable().OnClick(b.choose)
 	}

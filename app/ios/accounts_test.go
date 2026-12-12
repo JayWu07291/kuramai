@@ -8,14 +8,20 @@ import (
 	"github.com/JayWu07291/kuramai/screen"
 )
 
-func TestForeignAccountShowsItsOriginalCurrencyBalance(t *testing.T) {
-	a := offlineApp(t)
-	a.state.Open(screen.TabAccounts)
-	a.state.Accounts = screen.Accounts{Ready: true, Active: []screen.AccountRow{
-		{ID: "esun", Name: "玉山", Balance: "$-14,500"},
-		{ID: "cash-jpy", Name: "現金（JPY）", Balance: "$14,210", Orig: "¥49,000"},
-	}}
-	wantTexts(t, tester(a), "玉山", "$-14,500", "現金（JPY）", "$14,210", "¥49,000")
+func TestAccountsAreListedInGroupsWithoutATotal(t *testing.T) {
+	a, tt := accountsShown(t)
+	wantTexts(t, tt, "現金和銀行", "外幣", "投資", "現金", "$-500", "玉山", "現金（JPY）", "¥50,000", "元大證券", "成本", "交割帳戶 玉山")
+	noTexts(t, tt, "總資產")
+	a.state.SetTodayRate("JPY", 0.2)
+	tt.Frame()
+	wantTexts(t, tt, "約 NT$10,000")
+}
+
+func TestArchivedAccountsOpenOnTheirOwnPage(t *testing.T) {
+	_, tt := accountsShown(t)
+	noTexts(t, tt, "舊帳戶")
+	tap(t, tt, "已封存，1")
+	wantTexts(t, tt, "舊帳戶")
 }
 
 func TestSettingsTabShowsVersionAndBuild(t *testing.T) {

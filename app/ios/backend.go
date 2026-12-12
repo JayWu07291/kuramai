@@ -149,7 +149,7 @@ func (b *backend) commit(ctx context.Context, changes []rules.Change, now time.T
 	}
 }
 
-type readFor struct{ month, today, query string }
+type readFor struct{ month, today, query, account string }
 
 type reading struct {
 	readFor
@@ -158,6 +158,7 @@ type reading struct {
 	mtUses   rules.MerchantTagUses
 	home     view.HomeMonthData
 	accounts view.AccountsData
+	detail   *view.AccountDetailData
 	streak   view.StreakInfo
 	budget   view.BudgetStatus
 	found    screen.SearchResults
@@ -186,6 +187,11 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 			r.found = screen.BuildSearch(f.query, rows, r.settings)
 		}
 	}
+	if f.account != "" {
+		if d, err := b.store.AccountDetail(ctx, f.account); err == nil {
+			r.detail = &d
+		}
+	}
 	r.paired = b.paired()
 	r.err = errors.Join(errs[:]...)
 	return r
@@ -199,6 +205,9 @@ func (r reading) apply(st *screen.App) {
 	st.SetSettings(r.settings, r.subUses, r.mtUses)
 	st.SetHomeMonth(r.home)
 	st.SetAccounts(r.accounts)
+	if r.detail != nil {
+		st.SetAccountDetail(*r.detail)
+	}
 	st.SetStreak(r.streak)
 	st.SetBudget(r.budget)
 	switch {

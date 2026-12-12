@@ -38,10 +38,14 @@ func (a *App) changeFailed(change *FormChange, text string) (Submission, bool) {
 }
 
 func (a *App) sendChange(change *FormChange, c rules.Change) (Submission, bool) {
+	return a.sendChanges(change, c)
+}
+
+func (a *App) sendChanges(change *FormChange, cs ...rules.Change) (Submission, bool) {
 	if a.changeSending != nil {
 		return Submission{}, false
 	}
-	sub := Submission{ID: NewID(), Changes: []rules.Change{c}}
+	sub := Submission{ID: NewID(), Changes: cs}
 	*change = FormChange{State: ChangeSending}
 	a.changeSending = &sendingChange{id: sub.ID, change: change}
 	return sub, true
@@ -68,12 +72,14 @@ func (a *App) ChangeSent(id string, err error) {
 		a.OpeningForm = nil
 	case a.CashCount != nil && &a.CashCount.Change == sent.change:
 		a.CashCount = nil
+	case a.SellForm != nil && &a.SellForm.Change == sent.change:
+		a.SellForm = nil
 	}
 	a.closeCategoryForm(sent.change)
 }
 
 func (a *App) CloseAccountForms() {
-	a.AccountForm, a.OpeningForm, a.CashCount = nil, nil, nil
+	a.AccountForm, a.OpeningForm, a.CashCount, a.SellForm = nil, nil, nil, nil
 }
 
 func newOrEdit(txID string, recorded bool, e rules.Entry, now time.Time) rules.Change {

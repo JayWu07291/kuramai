@@ -96,4 +96,11 @@ var (
 	bankIcon      = remix("bank-line")
 	dotsIcon      = remix("more-line")
 	listIcon      = remix("list-unordered")
+
+	buyIcon      = remix("arrow-up-line")
+	sellIcon     = remix("arrow-down-line")
+	exchangeIcon = remix("exchange-line")
+	flagIcon     = remix("flag-line")
+	slidersIcon  = remix("equalizer-line")
+	countIcon    = remix("scales-3-line")
 )

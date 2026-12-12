@@ -57,7 +57,7 @@ func rateUnavailable(days []RateDay) *InputError {
 	for i, d := range days {
 		parts[i] = d.Currency + " " + d.Date
 	}
-	return inputError(CodeMarketRateUnavailable, "取不到這些市場匯率，這次修改需要它們，請稍後再試："+strings.Join(parts, "、"))
+	return inputError(CodeMarketRateUnavailable, "取不到這些市場匯率，這次修改要用它們重算："+strings.Join(parts, "、")+"。請連上網路補算後再試")
 }
 
 type InputError struct {

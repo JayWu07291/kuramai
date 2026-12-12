@@ -48,6 +48,12 @@ type app struct {
 
 	formAccount       string
 	askingCountDelete *ui.Signal[bool]
+	archivedOpen      *ui.Signal[bool]
+	settleOpen        *ui.Signal[bool]
+	acctCurrencyOpen  *ui.Signal[bool]
+	acctWheel         *ui.Signal[int]
+	askingArchive     *ui.Signal[bool]
+	acctPad           *ui.Signal[bool]
 
 	manageTab     *ui.Signal[manageTab]
 	kindPager     *pager
@@ -96,6 +102,12 @@ func (a *app) initSignals() {
 	a.currencyOpen = ui.NewSignal(false)
 	a.wheelIndex = ui.NewSignal(0)
 	a.askingCountDelete = ui.NewSignal(false)
+	a.archivedOpen = ui.NewSignal(false)
+	a.settleOpen = ui.NewSignal(false)
+	a.acctCurrencyOpen = ui.NewSignal(false)
+	a.acctWheel = ui.NewSignal(0)
+	a.askingArchive = ui.NewSignal(false)
+	a.acctPad = ui.NewSignal(false)
 	a.manageTab = ui.NewSignal(manageKind)
 	a.openSwipe = ui.NewSignal("")
 	a.showArchived = ui.NewSignal(false)
@@ -143,11 +155,18 @@ func (a *app) bump() {
 	if a.state.CashCount == nil && a.askingCountDelete.Peek() {
 		a.askingCountDelete.Set(false)
 	}
+	if a.state.AccountForm == nil {
+		for _, open := range []*ui.Signal[bool]{a.askingArchive, a.settleOpen, a.acctCurrencyOpen, a.acctPad} {
+			if open.Peek() {
+				open.Set(false)
+			}
+		}
+	}
 	a.rev.Update(func(v int) int { return v + 1 })
 }
 
 func (a *app) saveAccount() {
-	a.sendForm(a.state.AccountSave())
+	a.sendForm(a.state.AccountSave(a.clock()))
 	a.bump()
 }
 
@@ -163,6 +182,11 @@ func (a *app) saveOpening() {
 
 func (a *app) saveCashCount() {
 	a.sendForm(a.state.CashCountSave(a.clock()))
+	a.bump()
+}
+
+func (a *app) saveSale() {
+	a.sendForm(a.state.SellSave(a.clock()))
 	a.bump()
 }
 

@@ -13,27 +13,48 @@ import (
 
 type AccountRow struct {
 	ID, Name string
-	Icon     string
 	Kind     rules.AccountKind
-	Balance  string
-	Orig     string
-	Opening  string
+	Amount   string
+	Sub      string
+	Note     string
+}
+
+type AccountGroup struct {
+	Label string
+	Rows  []AccountRow
 }
 
 type Accounts struct {
-	Ready            bool
-	Active, Archived []AccountRow
+	Ready    bool
+	Groups   []AccountGroup
+	Archived []AccountRow
 }
 
-func BuildAccounts(data view.AccountsData) Accounts {
+var accountGroupLabels = []string{"現金和銀行", "外幣", "電子票證", "投資"}
+
+type todayRates struct {
+	known map[string]rules.Rate
+	asked map[string]bool
+}
+
+func BuildAccounts(data view.AccountsData, rates map[string]rules.Rate) Accounts {
 	out := Accounts{Ready: true}
-	for _, group := range activeGroups(data) {
-		for _, s := range sortedSummaries(group) {
-			out.Active = append(out.Active, accountRow(s))
+	names := map[string]string{}
+	for _, s := range allSummaries(data) {
+		names[s.Account.ID] = s.Account.Name
+	}
+	for i, group := range activeGroups(data) {
+		if len(group) == 0 {
+			continue
 		}
+		g := AccountGroup{Label: accountGroupLabels[i]}
+		for _, s := range sortedSummaries(group) {
+			g.Rows = append(g.Rows, accountRow(s, rates, names))
+		}
+		out.Groups = append(out.Groups, g)
 	}
 	for _, s := range sortedSummaries(data.Archived) {
-		out.Archived = append(out.Archived, accountRow(s))
+		out.Archived = append(out.Archived, accountRow(s, rates, names))
 	}
 	return out
 }
@@ -46,24 +67,32 @@ func sortedSummaries(list []view.AccountSummary) []view.AccountSummary {
 	return list
 }
 
-func accountRow(s view.AccountSummary) AccountRow {
+func accountRow(s view.AccountSummary, rates map[string]rules.Rate, names map[string]string) AccountRow {
 	a := s.Account
-	row := AccountRow{ID: a.ID, Name: a.Name, Icon: cmp.Or(a.Icon, defaultIcon(a.Kind)), Kind: a.Kind, Balance: FormatAmount(s.Balance, a.Currency)}
-	if a.Currency == rules.HomeCurrency {
-		row.Opening = openingText(s)
-	} else {
-		row.Orig = row.Balance
+	row := AccountRow{ID: a.ID, Name: a.Name, Kind: a.Kind, Amount: FormatAmount(s.Balance, a.Currency)}
+	switch {
+	case a.Kind == rules.AccountInvestment:
+		row.Sub, row.Note = "成本", "交割帳戶 "+names[a.SettlementAccountID]
+	case a.Currency != rules.HomeCurrency:
+		row.Sub = aboutHome(s.Balance, a.Currency, rates)
 	}
 	return row
 }
 
-const noOpening = "還沒設定期初餘額"
-
-func openingText(s view.AccountSummary) string {
-	if s.OpeningDate == "" {
-		return noOpening
+func aboutHome(amount int64, currency string, rates map[string]rules.Rate) string {
+	rate, ok := rates[currency]
+	if !ok {
+		return ""
 	}
-	return "開帳日 " + s.OpeningDate
+	return "約 NT$" + formatNumber(wholeUnits(rules.MulRate(amount, rate)))
+}
+
+func wholeUnits(amount int64) int64 {
+	half := int64(rules.AmountScale / 2)
+	if amount < 0 {
+		return -wholeUnits(-amount)
+	}
+	return (amount + half) / rules.AmountScale * rules.AmountScale
 }
 
 func activeGroups(data view.AccountsData) [][]view.AccountSummary {

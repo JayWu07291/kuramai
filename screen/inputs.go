@@ -41,8 +41,6 @@ func (a *App) SetCalendarMonth(data view.CalendarMonthData) { a.Calendar = data 
 
 func (a *App) SetStreak(info view.StreakInfo) { a.Streak, a.streakReceived = info, true }
 
-func (a *App) SetAccountDetail(data view.AccountDetailData) { a.AccountDetail = &data }
-
 func (a *App) SetStats(query view.StatsQuery, data view.StatsData) {
 	a.Stats = StatsResults{Query: query, Data: data}
 }

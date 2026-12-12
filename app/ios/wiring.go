@@ -42,7 +42,7 @@ func (a *app) io(work func(ctx context.Context, b *backend), then func()) {
 }
 
 func (a *app) readFor() readFor {
-	return readFor{month: a.state.Month, today: a.today(), query: a.state.SearchQuery}
+	return readFor{month: a.state.Month, today: a.today(), query: a.state.SearchQuery, account: a.state.AccountPageID()}
 }
 
 func (a *app) search(text string) {
@@ -240,6 +240,35 @@ func (a *app) tryCashCount(t screen.CashCountTrial) {
 	var err error
 	a.io(func(ctx context.Context, b *backend) { res, err = b.cashCount(ctx, t) }, func() {
 		a.state.CashCountTried(t, res, err)
+	})
+}
+
+func (a *app) readSaleCost(t screen.SaleTrial) {
+	var cost int64
+	var err error
+	a.io(func(ctx context.Context, b *backend) {
+		cost, err = b.store.AccountBalanceAt(ctx, t.AccountID, t.Date, t.TxID)
+	}, func() {
+		a.state.SellCostRead(t, cost, err)
+	})
+}
+
+func (a *app) readTodayRate(currency string) {
+	if a.run == nil || a.rates == nil {
+		return
+	}
+	today := a.today()
+	var rate rules.Rate
+	var err error
+	a.run.do(func(ctx context.Context) {
+		rate, err = a.rates.MarketRate(ctx, currency, today)
+	}, func() {
+		if err != nil {
+			a.state.TodayRateFailed(currency)
+		} else {
+			a.state.SetTodayRate(currency, rate)
+		}
+		a.bump()
 	})
 }
 

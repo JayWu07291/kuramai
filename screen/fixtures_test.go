@@ -171,7 +171,11 @@ func hasRow(a *screen.App, title string) bool {
 
 func account(t *testing.T, a *screen.App, id string) screen.AccountRow {
 	t.Helper()
-	for _, r := range append(a.Accounts.Active, a.Accounts.Archived...) {
+	var all []screen.AccountRow
+	for _, g := range a.Accounts.Groups {
+		all = append(all, g.Rows...)
+	}
+	for _, r := range append(all, a.Accounts.Archived...) {
 		if r.ID == id {
 			return r
 		}

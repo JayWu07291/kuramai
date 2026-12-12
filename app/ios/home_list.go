@@ -226,10 +226,14 @@ func (a *app) txRow(it cardItem) {
 				})
 			}
 			row.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(12))
-			if r.TxID != "" {
+			if r.TxID != "" || r.Opening {
 				row.Role(ui.RoleButton).Label(r.Title).Focusable().OnClick(func() {
 					if a.openSwipe.Peek() != "" {
 						a.openSwipe.Set("")
+						return
+					}
+					if r.Opening {
+						a.openOpening()
 						return
 					}
 					a.flyScope = it.Scope
@@ -263,7 +267,10 @@ func (a *app) txRowContent(r screen.HomeRow, scope string, opened bool) {
 		}
 	}
 	icon, color := categoryIcon(r.Icon), a.swatch(r.Swatch)
-	if r.Transfer {
+	switch {
+	case r.Opening:
+		icon, color = flagIcon, a.color(func(r roles) s.Color { return r.TextMuted })
+	case r.Transfer:
 		icon, color = transferIcon, a.color(func(r roles) s.Color { return r.TextMuted })
 	}
 	ui.Icon(icon).Style(append([]s.Attr{s.FontSize(24), s.TextColor(color), s.NoShrink(true)}, fly("icon")...)...)

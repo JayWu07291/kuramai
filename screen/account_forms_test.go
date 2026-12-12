@@ -10,12 +10,122 @@ import (
 
 func savedAccount(t *testing.T, a *screen.App) rules.PaymentAccount {
 	t.Helper()
-	sub, ok := a.AccountSave()
+	sub, ok := a.AccountSave(noon())
 	if !ok {
 		t.Fatalf("不能儲存帳戶：%s", a.AccountForm.Change.Error)
 	}
 	a.ChangeSent(sub.ID, nil)
 	return sub.Changes[0].(rules.SavePaymentAccount).Account
+}
+
+func TestANewAccountCanBeOfFourKinds(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenAccountForm("")
+	var got []string
+	for _, k := range a.AccountForm.Kinds() {
+		got = append(got, screen.KindName(k))
+	}
+	if want := []string{"現金", "銀行", "電子票證", "投資"}; !sameEntry(got, want) {
+		t.Errorf("種類 %v，要 %v", got, want)
+	}
+}
+
+func TestANewInvestmentAccountIsInTWDWithAHomeBankForSettlement(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccountForm("")
+	f := a.AccountForm
+	f.Name = "富邦證券"
+	f.ChooseCurrency("JPY")
+	f.ChooseKind(rules.AccountInvestment)
+	if f.Currency != "TWD" || !sameEntry(f.Currencies(), []string{"TWD"}) {
+		t.Errorf("投資帳戶的幣別 %s，可選 %v，要只有 TWD", f.Currency, f.Currencies())
+	}
+	if got := names(f.SettlementChoices()); !sameEntry(got, []string{"玉山"}) {
+		t.Errorf("交割帳戶可選 %v，要只有沒封存的台幣銀行帳戶", got)
+	}
+	if got := savedAccount(t, a); got.SettlementAccountID != "esun" || got.Kind != rules.AccountInvestment || got.Currency != "TWD" {
+		t.Errorf("儲存的投資帳戶 %+v", got)
+	}
+}
+
+func TestAnInvestmentAccountNeedsAHomeBankAccount(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetAccounts(summaries(rules.PaymentAccount{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash}))
+	a.OpenAccountForm("")
+	a.AccountForm.Name = "富邦證券"
+	a.AccountForm.ChooseKind(rules.AccountInvestment)
+	if _, ok := a.AccountSave(noon()); ok {
+		t.Fatal("沒有交割帳戶的投資帳戶可以儲存")
+	}
+	if got := a.AccountForm.Change.Error; got != "要先有沒有封存的台幣銀行帳戶，才能當交割帳戶" {
+		t.Errorf("錯誤 %q", got)
+	}
+}
+
+func TestANewAccountSavesItsOpeningBalanceWithIt(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenAccountForm("")
+	f := a.AccountForm
+	f.Name = "郵局"
+	typeAmount(f, "2000")
+	f.OpeningDate = "2026-11-01"
+	sub, ok := a.AccountSave(noon())
+	if !ok || len(sub.Changes) != 2 {
+		t.Fatalf("送出 %+v，要帳戶和期初餘額 2 個修改", sub)
+	}
+	id := sub.Changes[0].(rules.SavePaymentAccount).Account.ID
+	want := rules.NewTransaction{TxID: rules.OpeningTxID(id), Entry: rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: id, Amount: 2_000_000}}
+	got, isNew := sub.Changes[1].(rules.NewTransaction)
+	if !isNew || got.TxID != want.TxID || !sameEntry(got.Entry, want.Entry) {
+		t.Errorf("期初餘額 %+v，要 %+v", sub.Changes[1], want)
+	}
+}
+
+func TestANewAccountOpensTodayWithNothingByDefault(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenAccountForm("")
+	if f := a.AccountForm; f.OpeningDate != today || f.Opening.Display() != "0" {
+		t.Errorf("新帳戶 開帳日 %s、期初餘額 %s，要今天和 0", f.OpeningDate, f.Opening.Display())
+	}
+}
+
+func TestAnAccountNameAlreadyUsedIsRejected(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenAccountForm("")
+	a.AccountForm.Name = "玉山 "
+	if !a.AccountForm.NameTaken() {
+		t.Error("「玉山」已經有了，沒有提示")
+	}
+	if _, ok := a.AccountSave(noon()); ok {
+		t.Error("重複的名稱可以儲存")
+	}
+	a.OpenAccountForm("esun")
+	if a.AccountForm.NameTaken() {
+		t.Error("帳戶自己的名稱被當成重複")
+	}
+}
+
+func TestAccountSettingsShowWhatCannotChange(t *testing.T) {
+	a := pageApp(t)
+	opening := stored(t, rules.OpeningTxID("cash"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash", Amount: 1_000_000})
+	a.OpenAccount("cash")
+	a.SetAccountDetail(view.AccountDetailData{Summary: pageData().CashAndBank[0], OpeningRow: &view.TransactionView{Row: opening}})
+	a.OpenAccountForm("cash")
+	f := a.AccountForm
+	if f.KindName() != "現金" || f.OpeningText != "$1,000・2026/11/01" || f.SettlementName != "" {
+		t.Errorf("帳戶設定 %+v", f)
+	}
+	if f.CanSave() {
+		t.Error("名稱沒改也可以儲存")
+	}
+	f.Name = "零錢"
+	if !f.CanSave() {
+		t.Error("改了名稱不能儲存")
+	}
+	a.OpenAccountForm("yuanta")
+	if got := a.AccountForm.SettlementName; got != "玉山" {
+		t.Errorf("投資帳戶的交割帳戶 %q", got)
+	}
 }
 
 func TestAnAccountsCurrencyCannotChangeAfterItIsCreated(t *testing.T) {
@@ -68,37 +178,10 @@ func TestAccountChangesWorkOffline(t *testing.T) {
 		t.Error("離線時應可修改本機帳戶")
 	}
 	a.OpenAccountForm("esun")
-	if sub, ok := a.AccountSave(); !ok {
+	if sub, ok := a.AccountSave(noon()); !ok {
 		t.Errorf("離線時不能儲存帳戶：%s", a.AccountForm.Change.Error)
 	} else {
 		a.ChangeSent(sub.ID, nil)
-	}
-}
-
-func TestHomeCurrencyAccountShowsItsOpeningBalanceAndOpeningDate(t *testing.T) {
-	a := accountsApp(t)
-	for id, want := range map[string]string{
-		"cash": "開帳日 2026-11-01",
-		"esun": "還沒設定期初餘額",
-	} {
-		if got := account(t, a, id).Opening; got != want {
-			t.Errorf("%s 的期初餘額 %q，要 %q", id, got, want)
-		}
-	}
-}
-
-func TestForeignAccountShowsItsOpeningBalanceInItsSettings(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	a.SetAccounts(view.AccountsData{Foreign: []view.AccountSummary{{
-		Account:     rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash},
-		OpeningDate: "2026-10-01",
-	}}})
-	if got := account(t, a, "cash-jpy").Opening; got != "" {
-		t.Errorf("外幣帳戶的列顯示期初餘額 %q", got)
-	}
-	a.OpenAccountForm("cash-jpy")
-	if got, want := a.AccountForm.Opening, "開帳日 2026-10-01"; got != want {
-		t.Errorf("帳戶設定的期初餘額 %q，要 %q", got, want)
 	}
 }
 

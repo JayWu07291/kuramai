@@ -8,17 +8,25 @@ import (
 	"github.com/JayWu07291/kuramai/screen"
 )
 
+func accountSettings() rules.Settings {
+	s := entrySettings()
+	s.PaymentAccounts = append(s.PaymentAccounts,
+		rules.PaymentAccount{ID: "old", Name: "舊帳戶", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 4, Archived: true},
+		rules.PaymentAccount{ID: "yuanta", Name: "元大證券", Currency: "TWD", Kind: rules.AccountInvestment, SettlementAccountID: "esun", SortOrder: 5})
+	return s
+}
+
 func accountsShown(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)
+	useSettings(a, accountSettings())
+	p := accountSettings().PaymentAccounts
 	a.state.SetAccounts(view.AccountsData{
-		CashAndBank: []view.AccountSummary{
-			{Account: rules.PaymentAccount{ID: "cash", Name: "現金", Currency: "TWD", Kind: rules.AccountCash, SortOrder: 1}, Balance: -500_000, OpeningDate: "2026-11-01"},
-			{Account: rules.PaymentAccount{ID: "esun", Name: "玉山", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 2}},
-		},
-		Foreign:  []view.AccountSummary{{Account: rules.PaymentAccount{ID: "cash-jpy", Name: "現金（JPY）", Currency: "JPY", Kind: rules.AccountCash, SortOrder: 3}}},
-		Archived: []view.AccountSummary{{Account: rules.PaymentAccount{ID: "old", Name: "舊帳戶", Kind: rules.AccountBank, Currency: "TWD", SortOrder: 4, Archived: true}}},
+		CashAndBank: []view.AccountSummary{{Account: p[0], Balance: -500_000, OpeningDate: "2026-11-01"}, {Account: p[1]}},
+		Foreign:     []view.AccountSummary{{Account: p[2], Balance: 50_000_000}},
+		Investment:  []view.AccountSummary{{Account: p[4], Balance: 150_000_000}},
+		Archived:    []view.AccountSummary{{Account: p[3]}},
 	})
 	return a, tester(a)
 }
@@ -32,53 +40,103 @@ func disabled(t *testing.T, tt *appTester, names ...string) {
 	}
 }
 
-func TestANewAccountChoosesItsKindAndCurrency(t *testing.T) {
+func TestAnAccountPageShowsItsBalanceAndActions(t *testing.T) {
 	a, tt := accountsShown(t)
-	click(t, tt, "新增付款帳戶")
-	wantTexts(t, tt, "幣別建立後不能修改")
-	click(t, tt, "名稱")
-	tt.Type("郵局")
-	tap(t, tt, "JPY", "新增")
-	f := a.state.AccountForm
-	if f == nil || f.Name != "郵局" || f.Currency != "JPY" || f.Change.State != screen.ChangeSending {
-		t.Fatalf("表單 %+v，要送出 JPY 的郵局", f)
-	}
+	tap(t, tt, "現金，$-500")
+	wantTexts(t, tt, "餘額")
+	lunch := rules.TransactionRow{ID: "lunch", Kind: rules.KindExpense, Date: "2026-11-11", Item: "小籠包", SubcategoryID: new("lunch"), AccountID: "cash",
+		OrigCurrency: "TWD", OrigAmount: 180_000, AccountDelta: -180_000, SubcatAmount: 180_000}
+	a.state.SetAccountDetail(view.AccountDetailData{Summary: view.AccountSummary{Account: accountSettings().PaymentAccounts[0], Balance: -500_000},
+		MonthGroups: []view.AccountMonthGroup{{Month: "2026-11", MonthNet: -180_000, Transactions: []view.TransactionView{{Row: lunch}}}}})
 	tt.Frame()
-	wantTexts(t, tt, "新增付款帳戶")
-	disabled(t, tt, "新增")
+	wantTexts(t, tt, "餘額", "2026 年 11 月", "小籠包", "11/11 星期三")
+	if _, ok := tt.Find("盤點"); !ok {
+		t.Error("帳戶頁沒有盤點")
+	}
+	if _, ok := tt.Find("轉帳"); !ok {
+		t.Error("帳戶頁沒有轉帳")
+	}
 }
 
-func TestAccountSettingsLeadToTheOpeningBalanceAndTheCashCount(t *testing.T) {
-	a, tt := accountsShown(t)
-	click(t, tt, "現金")
-	wantTexts(t, tt, "帳戶設定", "幣別 TWD", "封存這個帳戶")
-	tap(t, tt, "設定期初餘額")
-	if f := a.state.OpeningForm; f == nil || f.AccountID != "cash" {
-		t.Fatalf("期初餘額表單 %+v", f)
-	}
-	wantTexts(t, tt, "開帳日")
-	click(t, tt, "關閉")
-	click(t, tt, "現金")
-	tap(t, tt, "盤點")
-	if f := a.state.CashCount; f == nil || f.AccountID != "cash" {
-		t.Fatalf("盤點表單 %+v", f)
-	}
-	wantTexts(t, tt, "現金盤點", "帳上餘額", "差額", "盤點日")
-}
-
-func TestABankAccountCanBeCounted(t *testing.T) {
+func TestTheCountActionOpensTheCashCountSheet(t *testing.T) {
 	_, tt := accountsShown(t)
-	click(t, tt, "玉山")
-	tap(t, tt, "盤點")
-	wantTexts(t, tt, "帳上餘額", "差額", "盤點日")
+	tap(t, tt, "玉山", "盤點")
+	wantTexts(t, tt, "帳上餘額", "差額", "盤點日", "實際的餘額")
+}
+
+func TestTheTransferActionOpensTheEntryWithThisAccount(t *testing.T) {
+	_, tt := accountsShown(t)
+	tap(t, tt, "現金，$-500", "轉帳")
+	if _, ok := tt.Find("記帳"); !ok {
+		t.Error("按轉帳沒有打開記帳頁")
+	}
+}
+
+func TestAnAccountIsArchivedAfterAConfirmation(t *testing.T) {
+	_, tt := accountsShown(t)
+	tap(t, tt, "玉山", "帳戶設定")
+	wantTexts(t, tt, "帳戶設定", "種類", "銀行", "TWD 新台幣")
+	tap(t, tt, "封存這個帳戶")
+	tt.Frame()
+	wantTexts(t, tt, "封存「玉山」？")
+	click(t, tt, "封存")
+	tt.Frame()
+	wantTexts(t, tt, "送出中")
 }
 
 func TestAnArchivedAccountCanBeUnarchived(t *testing.T) {
 	a, tt := accountsShown(t)
-	tap(t, tt, "舊帳戶", "取消封存")
+	tap(t, tt, "已封存，1", "舊帳戶", "帳戶設定", "取消封存")
 	if f := a.state.AccountForm; f == nil || f.Change.State != screen.ChangeSending {
 		t.Errorf("取消封存沒有送出：%+v", f)
 	}
+}
+
+func TestANewInvestmentAccountChoosesItsSettlementAccount(t *testing.T) {
+	_, tt := accountsShown(t)
+	click(t, tt, "新增付款帳戶")
+	wantTexts(t, tt, "新增付款帳戶", "建立後不能改", "開帳日")
+	click(t, tt, "名稱")
+	tt.Type("富邦證券")
+	tap(t, tt, "投資")
+	wantTexts(t, tt, "投資帳戶只能用新台幣", "期初的成本")
+	tap(t, tt, "交割帳戶 玉山")
+	wantTexts(t, tt, "交割帳戶")
+	tap(t, tt, "玉山")
+	wantTexts(t, tt, "玉山")
+	click(t, tt, "新增")
+	tt.Frame()
+	wantTexts(t, tt, "送出中")
+}
+
+func TestADuplicateNameIsMarked(t *testing.T) {
+	_, tt := accountsShown(t)
+	click(t, tt, "新增付款帳戶")
+	click(t, tt, "名稱")
+	tt.Type("玉山")
+	tt.Frame()
+	wantTexts(t, tt, "已有這個名稱")
+	disabled(t, tt, "新增")
+}
+
+func TestASaleAboveTheCostShowsTheError(t *testing.T) {
+	a, tt := accountsShown(t)
+	tap(t, tt, "元大證券", "賣出")
+	trial, _ := a.state.SellCostWanted()
+	a.state.SellCostRead(trial, 150_000_000, nil)
+	tt.Frame()
+	wantTexts(t, tt, "實收（存入 玉山）", "賣出日的成本 $150,000", "投資損益")
+	f := a.state.SellForm
+	for _, k := range "200000" {
+		f.Press(screen.CalcKey(string(k)))
+	}
+	f.ChooseCost(true)
+	for _, k := range "160000" {
+		f.Press(screen.CalcKey(string(k)))
+	}
+	a.saveSale()
+	tt.Frame()
+	wantTexts(t, tt, "不能大於賣出日的成本 $150,000")
 }
 
 func countOpened(t *testing.T) (*app, *appTester) {
@@ -125,22 +183,9 @@ func TestConfirmingTheDeleteSendsIt(t *testing.T) {
 	}
 }
 
-func TestAccountRowsShowWhatTheStateGives(t *testing.T) {
-	a := offlineApp(t)
-	a.state.Open(screen.TabAccounts)
-	a.state.Accounts = screen.Accounts{Ready: true, Active: []screen.AccountRow{
-		{ID: "cash", Name: "現金", Icon: "wallet", Balance: "$-500", Opening: "開帳日 2026-11-01"},
-		{ID: "esun", Name: "玉山", Icon: "landmark", Balance: screen.Unknown, Opening: "還沒設定期初餘額"},
-		{ID: "cash-jpy", Name: "現金（JPY）", Icon: "wallet", Balance: "$14,125", Orig: "¥50,000"},
-	}, Archived: []screen.AccountRow{{ID: "old", Name: "舊帳戶", Icon: "landmark", Balance: screen.Unknown}}}
-	tt := tester(a)
-	wantTexts(t, tt, "$-500", "開帳日 2026-11-01", "還沒設定期初餘額", screen.Unknown, "$14,125", "¥50,000", "已封存", "舊帳戶")
-}
-
 func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	a, tt := accountsShown(t)
-	click(t, tt, "現金（JPY）")
-	tap(t, tt, "盤點")
+	tap(t, tt, "現金（JPY），¥50,000", "盤點")
 	f := a.state.CashCount
 	for _, k := range "0−100=" {
 		f.Press(screen.CalcKey(string(k)))

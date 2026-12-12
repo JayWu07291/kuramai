@@ -316,5 +316,14 @@ func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
 			return tv.Row, true
 		}
 	}
+	if d := a.AccountDetail; d != nil {
+		for _, g := range d.MonthGroups {
+			for _, tv := range g.Transactions {
+				if tv.Row.ID == id {
+					return tv.Row, true
+				}
+			}
+		}
+	}
 	return rules.TransactionRow{}, false
 }
