@@ -263,6 +263,9 @@ func (a *app) readTodayRate(currency string) {
 	a.run.do(func(ctx context.Context) {
 		rate, err = a.rates.MarketRate(ctx, currency, today)
 	}, func() {
+		if a.today() != today {
+			return
+		}
 		if err != nil {
 			a.state.TodayRateFailed(currency)
 		} else {

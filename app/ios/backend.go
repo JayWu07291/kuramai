@@ -228,5 +228,12 @@ func (b *backend) cashCount(ctx context.Context, t screen.CashCountTrial) (scree
 	if err != nil {
 		return screen.CashCountResult{}, err
 	}
-	return screen.CashCountResult{BookBalance: book, Difference: t.Count.ActualAmount - book}, nil
+	r := screen.CashCountResult{BookBalance: book, Difference: t.Count.ActualAmount - book}
+	if currency := t.Currency; currency != "" && currency != rules.HomeCurrency && b.rates != nil {
+		if rate, err := b.rates.MarketRate(ctx, currency, t.Count.Date); err == nil {
+			home, diff := rules.MulRate(r.BookBalance, rate), rules.MulRate(r.Difference, rate)
+			r.HomeBook, r.HomeDifference = &home, &diff
+		}
+	}
+	return r, nil
 }

@@ -74,6 +74,10 @@ func (a *App) ChangeSent(id string, err error) {
 	a.closeCategoryForm(sent.change)
 }
 
+func (a *App) CloseAccountSheets() {
+	a.OpeningForm, a.CashCount, a.SellForm = nil, nil, nil
+}
+
 func (a *App) CloseAccountForms() {
 	a.AccountForm, a.OpeningForm, a.CashCount, a.SellForm = nil, nil, nil, nil
 }

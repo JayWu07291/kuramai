@@ -42,11 +42,17 @@ func (a *app) bareIcon(label string, icon *ui.SVG, size float32, color func() s.
 }
 
 func (a *app) pageBar(title string, back func(), trailing func()) {
+	a.pageBarOf(func() string { return title }, nil, back, trailing)
+}
+
+func (a *app) pageBarOf(title func() string, titleAttrs []s.Attr, back func(), trailing func()) {
 	ui.Row().Key("page-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
 			a.bareIcon("返回", previousIcon, 24, nil, back)
 		})
-		ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.Center)).Children(func() {
+			ui.Text(title).Style(append([]s.Attr{s.Shrink(1), s.MinWidth(0), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true)}, titleAttrs...)...)
+		})
 		ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			if trailing != nil {
 				trailing()
@@ -71,9 +77,21 @@ func (a *app) pushPage(key, title string, back func(), trailing func(), body fun
 	})
 }
 
-func (a *app) pushPageFrom(key, title string, from ui.Rect, back func(), trailing func(), body func()) {
+func (a *app) pushPageFrom(key string, title func() string, titleAttrs []s.Attr, from ui.Rect, back func(), trailing func(), body func()) {
 	if from.W == 0 {
-		a.pushPage(key, title, back, trailing, body)
+		safe := ui.Current().SafeArea()
+		ui.Overlay(func() {
+			ui.Column().Key(key).Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Background(s.Palette.Background),
+				s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
+				s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
+			).Role(ui.RoleDialog).Label(ui.Untrack(title)).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
+				a.pageBarOf(title, nil, back, trailing)
+				body()
+			})
+		})
 		return
 	}
 	c := ui.Current()
@@ -86,13 +104,13 @@ func (a *app) pushPageFrom(key, title string, from ui.Rect, back func(), trailin
 			s.Background(s.Palette.Background),
 			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
 			ui.Animate(enterExit("row-into-page", "page-into-row", ui.Transition{ClipInset: true})), s.Enter(inset), s.Exit(inset),
-		).Role(ui.RoleDialog).Label(title).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
+		).Role(ui.RoleDialog).Label(ui.Untrack(title)).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
 			in := motion("page-content-in")
 			fade := ui.NewAnimated(0, ui.Animation{Duration: in.duration, Delay: in.delay, Ease: in.ease(), NonMotion: true})
 			fade.Set(1)
 			ui.Column().Key("page-content").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), ui.LiveOpacity(fade),
 				ui.Animate(enterExit("page-content-in", "page-content-out", ui.Transition{Opacity: true})), s.Exit(s.Opacity(0))).Children(func() {
-				a.pageBar(title, back, trailing)
+				a.pageBarOf(title, titleAttrs, back, trailing)
 				body()
 			})
 		})

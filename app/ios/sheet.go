@@ -5,7 +5,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type sheetSpec struct {
+	title    string
+	close    func()
+	trailing func()
+	body     func()
+	footer   func()
+}
+
 func (a *app) bottomSheet(title string, close func(), body func()) {
+	a.bottomSheetOf(sheetSpec{title: title, close: close, body: body})
+}
+
+func (a *app) bottomSheetOf(spec sheetSpec) {
+	title, close, body := spec.title, spec.close, spec.body
 	c := ui.Current()
 	t := ui.Untrack(c.Theme)
 	safe := c.SafeArea()
@@ -35,11 +48,17 @@ func (a *app) bottomSheet(title string, close func(), body func()) {
 				a.roundedBox(ui.Row().Key("grabber").Style(s.Width(36), s.Height(5), s.AlignSelf(s.Center)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 					ui.Text(title).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold))
+					if spec.trailing != nil {
+						spec.trailing()
+					}
 					a.bareIcon("關閉", closeIcon, 22, nil, close)
 				})
 				ui.ScrollView().Scrollbars(false).Key("body").Style(s.Width(s.Fill), s.Shrink(1), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(body)
 				})
+				if spec.footer != nil {
+					ui.Column().Key("footer").Style(s.Width(s.Fill), s.NoShrink(true)).Children(spec.footer)
+				}
 			})
 		})
 	})

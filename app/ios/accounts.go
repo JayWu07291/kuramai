@@ -10,7 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const accountRowTall = 56
+const (
+	accountRowTall = 56
+	padDismiss     = 80
+)
 
 func (a *app) accountsView() {
 	ui.Column().Key("accounts").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
@@ -73,14 +76,20 @@ func (a *app) accountRowView(r screen.AccountRow, icon *ui.SVG, line, muted bool
 	row.Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 12, 0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
 		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label.String()).Focusable().OnClick(func() { open(row.Bounds()) }).Children(func() {
 		ui.Icon(icon).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		fly := func(part string) []s.Attr {
+			if r.ID == "archived" || a.state.AccountPageID() == r.ID {
+				return nil
+			}
+			return []s.Attr{flyFrom("account", r.ID, part, "page-into-row")}
+		}
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-			ui.Text(r.Name).Style(s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
+			ui.Text(r.Name).Style(append([]s.Attr{s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true)}, fly("name")...)...)
 			if r.Note != "" {
 				ui.Text(r.Note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
 		})
 		ui.Column().Style(s.Align(s.End), s.NoShrink(true)).Children(func() {
-			amount := []s.Attr{s.FontSize(17), s.SingleLine(true)}
+			amount := append([]s.Attr{s.FontSize(17), s.SingleLine(true)}, fly("amount")...)
 			if muted {
 				amount = append(amount, s.TextColor(s.Palette.TextMuted))
 			}
@@ -166,9 +175,15 @@ func (a *app) accountPage(id string) {
 		a.rev.Get()
 		return a.state.AccountPage
 	}
-	title := ""
-	if p := ui.Untrack(page); p != nil {
-		title = p.Name
+	title := func() string {
+		if p := page(); p != nil {
+			return p.Name
+		}
+		return ""
+	}
+	var flyName, flyAmount []s.Attr
+	if a.accountFrom.W > 0 {
+		flyName, flyAmount = []s.Attr{flyFrom("account", id, "name", "row-into-page")}, []s.Attr{flyFrom("account", id, "amount", "row-into-page")}
 	}
 	scroll := ui.NewScrollState()
 	compact := ui.NewSignal(false)
@@ -183,7 +198,7 @@ func (a *app) accountPage(id string) {
 			compact.Set(shrink)
 		}
 	})
-	a.pushPageFrom("account-page", title, a.accountFrom, a.closeAccount, func() {
+	a.pushPageFrom("account-page", title, flyName, a.accountFrom, a.closeAccount, func() {
 		a.bareIcon("帳戶設定", slidersIcon, 24, nil, func() { a.openAccountForm(id) })
 	}, func() {
 		ui.Box().Key("account-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
@@ -195,7 +210,7 @@ func (a *app) accountPage(id string) {
 					}
 					ui.Column().Key("balance").Style(s.Width(s.Fill), s.Padding(8, pageX, 24), s.Gap(4)).Children(func() {
 						ui.Text(p.Label).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-						ui.Text(p.Big).Style(s.FontSize(28), s.FontWeight(s.Bold), s.SingleLine(true))
+						ui.Text(p.Big).Style(append([]s.Attr{s.FontSize(28), s.FontWeight(s.Bold), s.SingleLine(true)}, flyAmount...)...)
 						if p.Small != "" {
 							ui.Text(p.Small).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 						}
@@ -259,7 +274,7 @@ func (a *app) accountAct(x screen.AccountAction) {
 }
 
 func (a *app) openOpening() {
-	a.state.CloseAccountForms()
+	a.state.CloseAccountSheets()
 	a.state.OpenOpening(a.state.AccountPageID())
 	a.bump()
 }
@@ -290,7 +305,7 @@ func (a *app) accountSheets() {
 		}
 	})
 	closeSheet := func() {
-		a.state.CloseAccountForms()
+		a.state.CloseAccountSheets()
 		a.bump()
 	}
 	ui.DynamicOn(a.accountSheetKey, func(key string) {
@@ -301,16 +316,24 @@ func (a *app) accountSheets() {
 					closeSheet()
 				}
 			}
-			a.bottomSheet("盤點", closeCount, func() { a.cashCountForm() })
+			var trailing func()
+			if f := a.state.CashCount; f != nil && f.Editing() {
+				trailing = func() {
+					a.bareIcon("刪除這次盤點", deleteIcon, 22, a.color(func(r roles) s.Color { return r.Danger }), func() { a.askingCountDelete.Set(true) })
+				}
+			}
+			a.bottomSheetOf(sheetSpec{title: "盤點", close: closeCount, trailing: trailing, body: a.cashCountForm, footer: a.cashCountPad})
 			a.countDeleteDialog()
 		case "opening":
 			title := "期初餘額"
-			if p := a.state.AccountPage; p != nil && p.Kind == rules.AccountInvestment {
-				title = "期初的成本"
+			if p := a.state.AccountPage; p != nil {
+				title = screen.OpeningLabel(p.Kind)
 			}
-			a.bottomSheet(title, closeSheet, func() { a.openingForm() })
+			a.bottomSheetOf(sheetSpec{title: title, close: closeSheet, body: a.openingForm, footer: a.openingPad})
 		case "sell":
-			a.bottomSheet("賣出", closeSheet, func() { a.sellForm() })
+			shake := ui.NewAnimated(0, ui.Animation{})
+			a.saleShake = shake
+			a.bottomSheetOf(sheetSpec{title: "賣出", close: closeSheet, body: func() { a.sellForm(shake) }, footer: a.sellPad})
 		}
 	})
 }
@@ -343,8 +366,19 @@ func (a *app) accountForm() {
 		}
 		sending := f.Change.State == screen.ChangeSending
 		if !f.Editing() && a.acctPad.Get() {
+			drag := ui.NewSignal(ui.Point{})
 			panel := ui.Column().Key("opening-pad").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(0, 0)),
-				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})), s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100)))
+				ui.Animate(enterExit("slide-in", "pad-out", ui.Transition{Pose: true})), s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100))).
+				Draggable(drag, ui.DraggableOptions{Axis: s.Vertical, Bounds: &ui.Rect{H: padDismiss * 4}, Snap: func(p ui.Point) ui.Point {
+					if p.Y > padDismiss {
+						return ui.Point{Y: padDismiss * 4}
+					}
+					return ui.Point{}
+				}, OnSettle: func(p ui.Point) {
+					if p.Y > 0 {
+						a.acctPad.Set(false)
+					}
+				}})
 			a.rounded(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
 				ui.Row().Key("pad-grabber").Style(s.Width(s.Fill), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).
 					Role(ui.RoleButton).Label("收起計算機").Focusable().OnClick(func() { a.acctPad.Set(false) }).Children(func() {
@@ -437,12 +471,9 @@ func (a *app) newAccountFields(f *screen.AccountForm) {
 		sectionTitle(note)
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		label := "期初餘額"
-		switch {
-		case f.Kind == rules.AccountInvestment:
-			label = "期初的成本"
-		case f.Currency != rules.HomeCurrency:
-			label = "期初餘額（" + screen.CurrencyName(f.Currency) + "）"
+		label := screen.OpeningLabel(f.Kind)
+		if f.Kind != rules.AccountInvestment && f.Currency != rules.HomeCurrency {
+			label += "（" + screen.CurrencyName(f.Currency) + "）"
 		}
 		sectionTitle(label)
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
@@ -485,11 +516,7 @@ func (a *app) accountSettingsRows(f *screen.AccountForm) {
 		open         func()
 	}
 	rows := []row{{"種類", f.KindName(), nil}, {"幣別", f.Currency + " " + screen.CurrencyName(f.Currency), nil}}
-	opening := "期初餘額"
-	if f.Kind == rules.AccountInvestment {
-		opening = "期初的成本"
-	}
-	rows = append(rows, row{opening, f.OpeningText, a.openOpening})
+	rows = append(rows, row{screen.OpeningLabel(f.Kind), f.OpeningText, a.openOpening})
 	if f.Kind == rules.AccountInvestment {
 		rows = append(rows, row{"交割帳戶", f.SettlementName, nil})
 	}
@@ -609,12 +636,6 @@ func (a *app) settlementPicker() {
 	})
 }
 
-func (a *app) wideButton(label string, danger, off bool, act func()) {
-	ui.Row().Style(s.Width(s.Fill)).Children(func() {
-		a.pillOf(label, pillPanel, danger, func() bool { return off }, act)
-	})
-}
-
 func archiveText(archived bool, what string) string {
 	if archived {
 		return "取消封存"
@@ -630,7 +651,6 @@ func (a *app) openingForm() {
 		if f == nil {
 			return
 		}
-		sending := f.Change.State == screen.ChangeSending
 		a.dateField("開帳日", &f.Date, false, a.bump)
 		what := "開帳日當天的餘額"
 		if p := a.state.AccountPage; p != nil && p.Kind == rules.AccountInvestment {
@@ -647,10 +667,20 @@ func (a *app) openingForm() {
 		})
 		problems(f.Amount.Problem())
 		formChange(f.Change, true)
+	})
+}
+
+func (a *app) openingPad() {
+	ui.Dynamic(func() {
+		a.rev.Get()
+		f := a.state.OpeningForm
+		if f == nil {
+			return
+		}
 		a.calculator(f.Amount, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
-		}, !sending, a.saveOpening)
+		}, f.Change.State != screen.ChangeSending, a.saveOpening)
 	})
 }
 
@@ -725,7 +755,7 @@ func monthOfDate(date string) string {
 	return date[:7]
 }
 
-func valueLine(name, value, note string) {
+func valueLine(name, value, note, sub string) {
 	ui.Row().Key(name).Style(s.Width(s.Fill), s.MinHeight(tapTarget), s.Align(s.Center), s.Gap(12)).Children(func() {
 		ui.Column().Style(s.Grow(1)).Children(func() {
 			ui.Text(name).Style(s.FontSize(17))
@@ -733,7 +763,12 @@ func valueLine(name, value, note string) {
 				ui.Text(note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		ui.Text(value).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Column().Style(s.Align(s.End), s.NoShrink(true)).Children(func() {
+			ui.Text(value).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
+			if sub != "" {
+				ui.Text(sub).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			}
+		})
 	})
 }
 
@@ -744,7 +779,6 @@ func (a *app) cashCountForm() {
 		if f == nil {
 			return
 		}
-		sending := f.Change.State == screen.ChangeSending
 		a.dateField("盤點日", &f.Date, false, a.bump)
 		what := "實際的餘額"
 		if p := a.state.AccountPage; p != nil && p.Kind == rules.AccountCash {
@@ -761,22 +795,25 @@ func (a *app) cashCountForm() {
 		})
 		problems(f.Actual.Problem(), f.TrialError())
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			valueLine("帳上餘額", f.BookBalance(), "")
+			valueLine("帳上餘額", f.BookBalance(), "", f.HomeBook())
 			note := ""
 			if d := f.Difference(); d != screen.Unknown && d != screen.FormatAmount(0, f.Currency) {
 				note = "記成「未記錄的支出」"
 			}
-			valueLine("差額", f.Difference(), note)
-			if f.Currency != rules.HomeCurrency {
-				valueLine("差額的台幣", f.HomeDifference(), "")
-			}
+			valueLine("差額", f.Difference(), note, f.HomeDifferenceNote())
 		})
 		formChange(f.Change, true)
-		if f.Editing() {
-			a.wideButton("刪除這次盤點", true, sending, func() {
-				a.askingCountDelete.Set(true)
-			})
+	})
+}
+
+func (a *app) cashCountPad() {
+	ui.Dynamic(func() {
+		a.rev.Get()
+		f := a.state.CashCount
+		if f == nil {
+			return
 		}
+		sending := f.Change.State == screen.ChangeSending
 		a.calculator(f.Actual, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
@@ -794,20 +831,19 @@ func (a *app) countDeleteDialog() {
 	})
 }
 
-func (a *app) sellForm() {
+func (a *app) sellForm(shake *ui.Animated) {
 	ui.Dynamic(func() {
 		a.rev.Get()
 		f := a.state.SellForm
 		if f == nil {
 			return
 		}
-		sending := f.Change.State == screen.ChangeSending
 		a.dateField("賣出日", &f.Date, false, a.bump)
 		proceedsLabel := "實收（存入 " + f.SettlementName + "）"
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			sectionTitle(proceedsLabel)
 			ui.Row().Style(s.Width(s.Fill)).Children(func() {
-				a.amountBox(amountBox{key: "proceeds", label: proceedsLabel, box: f.Proceeds, active: !f.CostActive, choose: func() {
+				a.amountBox(amountBox{key: "proceeds", label: proceedsLabel, box: f.Proceeds, active: !f.CostActive, bad: f.ProceedsProblem() != "", choose: func() {
 					f.ChooseCost(false)
 					a.bump()
 				}})
@@ -818,7 +854,7 @@ func (a *app) sellForm() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			sectionTitle("賣掉的成本")
 			ui.Row().Style(s.Width(s.Fill)).Children(func() {
-				a.amountBox(amountBox{key: "cost", label: "賣掉的成本", box: f.Cost, active: f.CostActive, bad: bad, choose: func() {
+				a.amountBox(amountBox{key: "cost", label: "賣掉的成本", box: f.Cost, active: f.CostActive, bad: bad, shake: shake, choose: func() {
 					f.ChooseCost(true)
 					a.bump()
 				}})
@@ -834,8 +870,18 @@ func (a *app) sellForm() {
 		if f.GainLoss() != screen.Unknown {
 			note = "算進月收入"
 		}
-		valueLine("投資損益", f.GainLoss(), note)
+		valueLine("投資損益", f.GainLoss(), note, "")
 		formChange(f.Change, true)
+	})
+}
+
+func (a *app) sellPad() {
+	ui.Dynamic(func() {
+		a.rev.Get()
+		f := a.state.SellForm
+		if f == nil {
+			return
+		}
 		box := f.Proceeds
 		if f.CostActive {
 			box = f.Cost
@@ -844,6 +890,6 @@ func (a *app) sellForm() {
 		a.calculator(box, func(k screen.CalcKey) {
 			f.Press(k)
 			a.bump()
-		}, !sending && !missing, a.saveSale)
+		}, f.Change.State != screen.ChangeSending && !missing, a.saveSale)
 	})
 }

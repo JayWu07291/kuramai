@@ -320,3 +320,26 @@ func TestARecordedOpeningBalanceWaitsForItsAmount(t *testing.T) {
 		t.Error("還沒讀到期初餘額的金額就打開了表單，儲存時會變成 0")
 	}
 }
+
+func TestTheOpeningSheetKeepsTheAccountSettingsUnderIt(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenAccountForm("esun")
+	a.AccountForm.Name = "玉山 Richart"
+	a.OpenOpening("esun")
+	a.CloseAccountSheets()
+	if f := a.AccountForm; f == nil || f.Name != "玉山 Richart" {
+		t.Errorf("關掉期初餘額後，帳戶設定 %+v", f)
+	}
+	if a.OpeningForm != nil {
+		t.Error("期初餘額沒有關掉")
+	}
+}
+
+func TestTheOpeningLabelFollowsTheAccountKind(t *testing.T) {
+	if got := screen.OpeningLabel(rules.AccountInvestment); got != "期初的成本" {
+		t.Errorf("投資帳戶 %q", got)
+	}
+	if got := screen.OpeningLabel(rules.AccountBank); got != "期初餘額" {
+		t.Errorf("銀行帳戶 %q", got)
+	}
+}

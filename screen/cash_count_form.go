@@ -32,7 +32,7 @@ func (f *CashCountForm) trial() (CashCountTrial, bool) {
 	if !ok {
 		return CashCountTrial{}, false
 	}
-	return CashCountTrial{TxID: f.txID, Count: rules.CashCount{
+	return CashCountTrial{TxID: f.txID, Currency: f.Currency, Count: rules.CashCount{
 		Date: f.Date, PaymentAccountID: f.AccountID, ActualAmount: actual,
 	}}, true
 }
@@ -83,6 +83,22 @@ func (f *CashCountForm) HomeDifference() string {
 		return Unknown
 	}
 	return FormatAmount(*r.HomeDifference, rules.HomeCurrency)
+}
+
+func (f *CashCountForm) HomeBook() string {
+	r, ok := f.succeeded()
+	if !ok || f.Currency == rules.HomeCurrency || r.HomeBook == nil {
+		return ""
+	}
+	return FormatConverted(*r.HomeBook, false)
+}
+
+func (f *CashCountForm) HomeDifferenceNote() string {
+	r, ok := f.succeeded()
+	if !ok || f.Currency == rules.HomeCurrency || r.HomeDifference == nil || r.Difference == 0 {
+		return ""
+	}
+	return FormatConverted(*r.HomeDifference, false)
 }
 
 func (a *App) OpenCashCount(accountID string) {

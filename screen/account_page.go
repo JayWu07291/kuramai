@@ -150,11 +150,7 @@ func accountMonths(d view.AccountDetailData, p rules.PaymentAccount, n names) ([
 	if err != nil || !ok {
 		return out, err
 	}
-	title := "期初餘額"
-	if p.Kind == rules.AccountInvestment {
-		title = "期初的成本"
-	}
-	row := HomeRow{Key: o.ID, Of: o.ID, Title: title, Detail: dayLabel(o.Date), Opening: true, Amount: bySymbol(opening.Amount, p.Currency)}
+	row := HomeRow{Key: o.ID, Of: o.ID, Title: OpeningLabel(p.Kind), Detail: dayLabel(o.Date), Opening: true, Amount: bySymbol(opening.Amount, p.Currency)}
 	month := MonthOf(o.Date)
 	i := slices.IndexFunc(out, func(m AccountMonth) bool { return m.Month == month })
 	if i < 0 {

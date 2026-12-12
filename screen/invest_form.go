@@ -20,9 +20,18 @@ type SellForm struct {
 	Tried          bool
 	Change         FormChange
 
-	txID  string
-	costs map[SaleTrial]saleCost
+	txID     string
+	original rules.Transfer
+	costs    map[SaleTrial]saleCost
 }
+
+type saleProblem int
+
+const (
+	saleFine saleProblem = iota
+	saleNegativeCost
+	saleCostTooHigh
+)
 
 type saleCost struct {
 	cost int64
@@ -58,23 +67,26 @@ func (f *SellForm) CostError() string {
 	return c.err
 }
 
-func (f *SellForm) costProblem() string {
+func (f *SellForm) costProblem() (saleProblem, int64) {
 	cost, ok := settledAmount(f.Cost)
 	if !ok || f.Cost.blank() {
-		return ""
+		return saleFine, 0
 	}
 	if cost < 0 {
-		return "成本不能是負數"
+		return saleNegativeCost, 0
 	}
 	if c, known := f.available(); known && c.err == "" && cost > c.cost {
-		return "不能大於賣出日的成本 " + FormatAmount(c.cost, rules.HomeCurrency)
+		return saleCostTooHigh, c.cost
 	}
-	return ""
+	return saleFine, 0
 }
 
 func (f *SellForm) CostHint() (string, bool) {
-	if p := f.costProblem(); p != "" && (f.Tried || p == "成本不能是負數") {
-		return p, true
+	switch p, limit := f.costProblem(); {
+	case p == saleNegativeCost:
+		return "成本不能是負數", true
+	case p == saleCostTooHigh && f.Tried:
+		return "不能大於賣出日的成本 " + FormatAmount(limit, rules.HomeCurrency), true
 	}
 	c, ok := f.available()
 	if !ok || c.err != "" {
@@ -93,7 +105,10 @@ func (f *SellForm) ProceedsProblem() string {
 func (f *SellForm) GainLoss() string {
 	proceeds, okP := settledAmount(f.Proceeds)
 	cost, okC := settledAmount(f.Cost)
-	if !okP || !okC || f.Proceeds.blank() || f.Cost.blank() || f.costProblem() != "" || f.ProceedsProblem() != "" {
+	if !okP || !okC || f.Proceeds.blank() || f.Cost.blank() || f.ProceedsProblem() != "" {
+		return Unknown
+	}
+	if p, _ := f.costProblem(); p != saleFine {
 		return Unknown
 	}
 	return FormatAmount(proceeds-cost, rules.HomeCurrency)
@@ -122,7 +137,7 @@ func (a *App) openRecordedSale(tx rules.TransactionRow, t rules.Transfer) {
 		return
 	}
 	f := a.sellFormOf(p, t.Date)
-	f.txID, f.CostActive = tx.ID, true
+	f.txID, f.CostActive, f.original = tx.ID, true, t
 	f.Proceeds, f.Cost = showing(rules.HomeCurrency, t.ToAmount), showing(rules.HomeCurrency, t.Amount)
 	a.SellForm = f
 }
@@ -168,7 +183,7 @@ func (a *App) SellSave(now time.Time) (Submission, bool) {
 		return a.changeFailed(&f.Change, "請輸入實收和賣掉的成本")
 	}
 	f.Tried = true
-	if f.ProceedsProblem() != "" || f.costProblem() != "" {
+	if p, _ := f.costProblem(); p != saleFine || f.ProceedsProblem() != "" {
 		return Submission{}, false
 	}
 	if c, ok := f.available(); !ok || c.err != "" {
@@ -177,6 +192,9 @@ func (a *App) SellSave(now time.Time) (Submission, bool) {
 	proceeds, _ := settledAmount(f.Proceeds)
 	cost, _ := settledAmount(f.Cost)
 	t := rules.Transfer{Date: f.Date, Item: saleItem, FromAccountID: f.AccountID, ToAccountID: f.SettlementID, Amount: cost, ToAmount: proceeds}
+	if f.Editing() {
+		t.Item, t.Note, t.TagIDs = f.original.Item, f.original.Note, f.original.TagIDs
+	}
 	txID := f.txID
 	if !f.Editing() {
 		txID = NewID()

@@ -210,3 +210,24 @@ func TestAnICCardCanBeCountedAndToppedUp(t *testing.T) {
 	tap(t, tt, "盤點")
 	wantTexts(t, tt, "帳上餘額", "實際的餘額（日圓）")
 }
+
+func TestTheAccountPageTitleFollowsARename(t *testing.T) {
+	a, tt := accountsShown(t)
+	tap(t, tt, "玉山")
+	p := accountSettings().PaymentAccounts
+	p[1].Name = "玉山 Richart"
+	a.state.SetAccounts(view.AccountsData{CashAndBank: []view.AccountSummary{{Account: p[0]}, {Account: p[1]}}})
+	tt.Frame()
+	wantTexts(t, tt, "玉山 Richart")
+}
+
+func TestClosingTheOpeningSheetReturnsToTheSettings(t *testing.T) {
+	a, tt := accountsShown(t)
+	tap(t, tt, "玉山", "帳戶設定")
+	a.state.OpenOpening("esun")
+	a.bump()
+	tt.Frame()
+	click(t, tt, "關閉")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "帳戶設定", "封存這個帳戶")
+}

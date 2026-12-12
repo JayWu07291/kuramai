@@ -55,6 +55,7 @@ type app struct {
 	askingArchive     *ui.Signal[bool]
 	acctPad           *ui.Signal[bool]
 	accountFrom       ui.Rect
+	saleShake         *ui.Animated
 
 	manageTab     *ui.Signal[manageTab]
 	kindPager     *pager
@@ -191,6 +192,9 @@ func (a *app) saveSale() {
 	if f := a.state.SellForm; !ok && f != nil && f.Tried {
 		if _, bad := f.CostHint(); bad || f.ProceedsProblem() != "" {
 			a.platform.Haptic(HapticError)
+			if bad {
+				refuse(a.saleShake)
+			}
 		}
 	}
 	a.sendForm(sub, ok)

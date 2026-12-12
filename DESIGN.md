@@ -107,6 +107,8 @@ motion:
   view-rest-in: { duration: 250ms, delay: 225ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
   day-slide: { duration: 400ms, timingFunction: "cubic-bezier(.32, .72, 0, 1)" }
   compact-summary: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  pad-out: { duration: 250ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
+  refuse: { duration: 300ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
 components:
   window: { backgroundColor: "{colors.dark.background}", textColor: "{colors.dark.text}", typography: "{typography.body}" }
   button-primary: { backgroundColor: "{colors.dark.accent}", textColor: "{colors.dark.accent-text}", typography: "{typography.headline}", rounded: "{rounded.full}", height: 50px }

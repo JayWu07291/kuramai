@@ -129,6 +129,7 @@ type amountBox struct {
 	box                     screen.Calculator
 	bad, active, mirror     bool
 	onPage                  bool
+	shake                   *ui.Animated
 	fly                     bool
 	width, height           float32
 	choose                  func()
@@ -142,6 +143,9 @@ func (a *app) amountBox(b amountBox) {
 	symbol := cmp.Or(b.symbol, screen.CurrencySymbol(b.box.Currency))
 	blank := b.box.Display() == "0" && b.box.Operator() == ""
 	attrs := []s.Attr{s.Height(h), s.Padding(0, 12), s.Justify(s.Center), s.Align(s.Start), s.Overflow(s.Clip)}
+	if b.shake != nil {
+		attrs = append(attrs, ui.LivePose(ui.AnimatedPose{X: b.shake}))
+	}
 	if b.width > 0 {
 		attrs = append(attrs, s.Width(b.width), s.NoShrink(true))
 	} else {

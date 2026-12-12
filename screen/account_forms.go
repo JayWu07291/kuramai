@@ -36,6 +36,13 @@ func KindName(k rules.AccountKind) string { return kindNames[k] }
 
 func (f *AccountForm) KindName() string { return KindName(f.Kind) }
 
+func OpeningLabel(k rules.AccountKind) string {
+	if k == rules.AccountInvestment {
+		return "期初的成本"
+	}
+	return "期初餘額"
+}
+
 func (f *AccountForm) Editing() bool { return f.id != "" }
 
 func (f *AccountForm) Press(key CalcKey) { f.Opening.Press(key) }

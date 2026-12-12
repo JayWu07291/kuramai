@@ -161,3 +161,26 @@ func TestEditingASaleExcludesItFromTheCostOfItsDate(t *testing.T) {
 		t.Errorf("修改賣出送出 %+v", sub)
 	}
 }
+
+func TestEditingASaleKeepsItsItemNoteAndTags(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccount("yuanta")
+	note := "台積電"
+	sale := rules.TransactionRow{ID: "sale", Kind: rules.KindTransfer, Date: "2026-11-05", Item: "賣台積電", Note: &note, TagIDs: []string{"trip"}, SubcategoryID: ptr(rules.InvestGainLossID),
+		AccountID: "yuanta", ToAccountID: ptr("esun"), OrigCurrency: "TWD", OrigAmount: 30_000_000, AccountDelta: -30_000_000,
+		ToOrigCurrency: ptr("TWD"), ToOrigAmount: ptr(int64(32_000_000)), ToAccountDelta: ptr(int64(32_000_000)), SubcatAmount: 2_000_000}
+	a.SetAccountDetail(view.AccountDetailData{Summary: pageData().Investment[0], MonthGroups: []view.AccountMonthGroup{
+		{Month: "2026-11", Transactions: []view.TransactionView{{Row: sale}}},
+	}})
+	a.OpenTransaction("sale")
+	trial, _ := a.SellCostWanted()
+	a.SellCostRead(trial, 150_000_000, nil)
+	sub, ok := a.SellSave(noon())
+	if !ok {
+		t.Fatal("不能儲存")
+	}
+	got := sub.Changes[0].(rules.EditTransaction).Entry.(rules.Transfer)
+	if got.Item != "賣台積電" || got.Note != "台積電" || !sameEntry(got.TagIDs, []string{"trip"}) {
+		t.Errorf("修改後 %+v，要保留品項、備註和標籤", got)
+	}
+}

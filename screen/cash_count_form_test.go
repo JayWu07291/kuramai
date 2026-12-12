@@ -117,3 +117,15 @@ func TestAFailedTrialIsNotWantedAgain(t *testing.T) {
 		t.Errorf("試算失敗後，說明 %q，差額 %q", f.TrialError(), f.Difference())
 	}
 }
+
+func TestAForeignCashCountShowsTheBookBalanceInTWD(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenCashCount("cash-jpy")
+	typeAmount(a.CashCount, "40000")
+	trial, _ := a.CashCountWanted()
+	book, diff := int64(10_000_000), int64(2_100_000)
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 50_000_000, Difference: -10_000_000, HomeBook: &book, HomeDifference: &diff}, nil)
+	if got := a.CashCount.HomeBook(); got != "≈ NT$10,000" {
+		t.Errorf("帳上餘額的台幣 %q", got)
+	}
+}

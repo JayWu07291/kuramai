@@ -252,7 +252,7 @@ func (a *app) shrinkingActions(compact func() bool, actions ...floatingAction) {
 				}),
 				ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Size: true})).
 				Role(ui.RoleButton).Label(act.label).Focusable().OnClick(act.do), surface, capsule).Children(func() {
-				ui.Icon(act.icon).Style(s.FontSize(24))
+				ui.Icon(act.icon).Style(s.FontSize(20), s.TextColor(a.color(accent)))
 				ui.Show(func() bool { return !compact() }, func() {
 					ui.Text(act.label).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.Margin(0, 0, 0, 8), s.SingleLine(true),
 						ui.Animate(enterExit("selection", "selection", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
