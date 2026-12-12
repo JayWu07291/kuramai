@@ -119,6 +119,7 @@ func (a *app) tabCapsule() {
 	}, capsule)
 	ui.Watch(mini, func(bool, bool) { bar.Repaint() })
 	bar.Children(func() {
+		ui.Show(func() bool { return !mini() }, func() { a.tabIndicator() })
 		for _, it := range tabs {
 			if it.tab == screen.TabEntry {
 				a.smoothFill(ui.Column().Key(it.key).Style(
@@ -155,6 +156,38 @@ func (a *app) tabCapsule() {
 	})
 }
 
+const tabEntryWidth = 56 + 2*4
+
+func (a *app) tabIndicator() {
+	index := func() int {
+		a.rev.Get()
+		n := 0
+		for _, it := range tabs {
+			if it.tab == screen.TabEntry {
+				continue
+			}
+			if it.tab == a.state.Tab {
+				return n
+			}
+			n++
+		}
+		return 0
+	}
+	slot := float32(capsuleWidth-8-tabEntryWidth) / 4
+	ui.Row().Key("tab-indicator").Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(slot),
+		s.Left(func() s.Length {
+			i := index()
+			x := 4 + float32(i)*slot
+			if i >= 2 {
+				x += tabEntryWidth
+			}
+			return s.Px(x)
+		}),
+		ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Position: true})).Children(func() {
+		a.stretched(index, raised, capsule)
+	})
+}
+
 func (a *app) tabButton(it tabItem) {
 	{
 		{
@@ -168,13 +201,7 @@ func (a *app) tabButton(it tabItem) {
 				}
 				return r.TextMuted
 			})
-			a.smoothBox(ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)),
-				func(r roles) s.Color {
-					if on() {
-						return r.Raised
-					}
-					return s.Transparent
-				}, nil, capsule).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
+			ui.Column().Key(it.key).Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2)).Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
 				a.openTab(it.tab)
 			}).Children(func() {
 				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))

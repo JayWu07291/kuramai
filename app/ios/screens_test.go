@@ -87,6 +87,12 @@ func stills() []still {
 		{"home", screenHome},
 		{"home-ledger", screenLedgerHome},
 		{"home-loading", func(t *testing.T) *appTester { return tester(offlineApp(t)) }},
+		{"home-empty-month", func(t *testing.T) *appTester {
+			a := offlineApp(t)
+			useSettings(a, entrySettings())
+			a.state.SetHomeMonth(view.HomeMonthData{Month: "2026-11"})
+			return tester(a)
+		}},
 		{"home-error", func(t *testing.T) *appTester {
 			a := offlineApp(t)
 			useSettings(a, entrySettings())

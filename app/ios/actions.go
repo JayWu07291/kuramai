@@ -62,6 +62,7 @@ type app struct {
 
 	monthOpen      *ui.Signal[bool]
 	pickYear       *ui.Signal[int]
+	monthTarget    *ui.Signal[string]
 	searchText     *ui.Signal[string]
 	askingTxDelete *ui.Signal[bool]
 	deletingTx     string
@@ -102,6 +103,7 @@ func (a *app) initSignals() {
 	a.dateMonth = ui.NewSignal("")
 	a.monthOpen = ui.NewSignal(false)
 	a.pickYear = ui.NewSignal(0)
+	a.monthTarget = ui.NewSignal("")
 	a.searchText = ui.NewSignal(a.state.SearchQuery)
 	a.askingTxDelete = ui.NewSignal(false)
 	a.leavingTx = ui.NewSignal("")
@@ -298,10 +300,14 @@ func (a *app) saveEntry() {
 }
 
 func (a *app) deleteEntry() {
+	id := ""
+	if e := a.state.Entry; e != nil {
+		id = e.TxID()
+	}
 	sub, ok := a.state.EntryDelete()
 	a.bump()
 	if ok {
-		a.write(sub, "已刪除", func(error) {})
+		a.leaveThenWrite(id, sub)
 	}
 }
 

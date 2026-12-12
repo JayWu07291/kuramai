@@ -173,33 +173,47 @@ func (a *app) homeBody(pg *pager, slot string) {
 }
 
 func (a *app) homeList(home func() screen.Home) {
-	var enter []s.Attr
+	var first, rest []s.Attr
 	if a.viewAnim == viewToList {
-		h := ui.Untrack(home)
-		if len(h.Days) > 0 && h.Days[0].Date == a.state.MonthCalendar().Picked {
-			enter = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), Pose: true}), s.Enter(s.Y(calendarHeight))}
-		} else {
-			enter = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
+		fade := []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-fade").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
+		first, rest = fade, fade
+		if h := ui.Untrack(home); len(h.Days) > 0 && h.Days[0].Date == a.state.MonthCalendar().Picked {
+			first = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-unroll").animation(), Pose: true}), s.Enter(s.Y(calendarHeight))}
+			rest = []s.Attr{ui.Animate(&ui.Transition{Animation: motion("view-rest-in").animation(), Opacity: true}), s.Enter(s.Opacity(0))}
 		}
 	}
-	ui.Column().Key("list-view").Style(append([]s.Attr{s.Width(s.Fill)}, enter...)...).Children(func() {
-		ui.Show(func() bool { return len(home().Days) == 0 }, func() {
-			ui.DynamicOn(func() bool {
-				a.rev.Get()
-				return a.state.HasPaymentAccounts()
-			}, func(has bool) {
-				if has {
-					a.noTransactions()
-					return
-				}
-				a.emptyState(emptyPage, walletIcon, "帳本還是空的", "先新增付款帳戶，就能記第 1 筆。", &emptyAction{label: "新增付款帳戶", do: func() {
-					a.openTab(screen.TabAccounts)
-					a.openAccountForm("")
-				}})
-			})
+	ui.Show(func() bool { return len(home().Days) == 0 }, func() {
+		ui.DynamicOn(func() bool {
+			a.rev.Get()
+			return a.state.HasPaymentAccounts()
+		}, func(has bool) {
+			if has {
+				a.noTransactions()
+				return
+			}
+			a.emptyState(emptyPage, walletIcon, "帳本還是空的", "先新增付款帳戶，就能記第 1 筆。", &emptyAction{label: "新增付款帳戶", do: func() {
+				a.openTab(screen.TabAccounts)
+				a.openAccountForm("")
+			}})
 		})
-		a.cardList("days", "home", func() []cardItem { return dayItems(home().Days, "") })
 	})
+	ui.Column().Key("first-day").Style(append([]s.Attr{s.Width(s.Fill)}, first...)...).Children(func() {
+		a.cardList("first", "home", func() []cardItem { return dayItems(firstDay(home().Days), "") })
+	})
+	ui.Column().Key("other-days").Style(append([]s.Attr{s.Width(s.Fill)}, rest...)...).Children(func() {
+		a.cardList("rest", "home", func() []cardItem { return gapped(dayItems(otherDays(home().Days), "")) })
+	})
+}
+
+func firstDay(days []screen.HomeDay) []screen.HomeDay { return days[:min(len(days), 1)] }
+
+func otherDays(days []screen.HomeDay) []screen.HomeDay { return days[min(len(days), 1):] }
+
+func gapped(items []cardItem) []cardItem {
+	if len(items) > 0 {
+		items[0].Gap = true
+	}
+	return items
 }
 
 func (a *app) noTransactions() {
@@ -355,6 +369,9 @@ func (a *app) monthCells(c *ui.Context) {
 	cellWidth := func() float32 { return (c.Size().Get().Width - 2*pageX - 3*8) / 4 }
 	picked := func() int {
 		m := a.month()
+		if t := a.monthTarget.Get(); t != "" {
+			m = t
+		}
 		if yearOf(m) != a.pickYear.Get() {
 			return -1
 		}
@@ -404,13 +421,18 @@ func (a *app) monthCells(c *ui.Context) {
 }
 
 func (a *app) pickMonth(month string) {
-	a.monthOpen.Set(false)
-	if month != a.state.Month {
-		a.showMonth(month)
+	if month == a.state.Month {
+		a.monthOpen.Set(false)
+		a.state.PickDay("")
+		a.bump()
 		return
 	}
-	a.state.PickDay("")
-	a.bump()
+	a.monthTarget.Set(month)
+	ui.Current().After(motion("dialog-into-control").duration, func() {
+		a.monthOpen.Set(false)
+		a.monthTarget.Set("")
+		a.showMonth(month)
+	})
 }
 
 func (a *app) monthSummary(home func() screen.Home, ring func() screen.Ring) {
@@ -456,12 +478,18 @@ func (a *app) ring(ring func() screen.Ring) {
 	}
 	switching := motion("indicator").animation()
 	income := ui.AnimateTo(func() float32 { return ring().IncomeShare }, switching)
-	used := ui.AnimateTo(func() float32 { return ring().Used }, switching)
 	budget := ui.AnimateTo(func() float32 {
 		if ring().Mode == screen.RingBudget {
 			return 1
 		}
 		return 0
+	}, switching)
+	length := ui.AnimateTo(func() float32 {
+		if r := ring(); r.Mode == screen.RingBudget {
+			return r.Used
+		} else {
+			return r.ExpenseShare
+		}
 	}, switching)
 	el := ui.Column().Key("ring").Style(s.Position(s.Absolute), s.Top(8), s.Width(ringSize), s.Height(ringSize),
 		s.Left(func() s.Length { return s.Px((c.Size().Get().Width - 2*pageX - ringSize) / 2) }),
@@ -472,11 +500,12 @@ func (a *app) ring(ring func() screen.Ring) {
 		a.bump()
 	})
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
-		a.paintRing(p, r, ringPaint{income: income.Peek(), used: used.Peek(), budget: budget.Peek(), over: ui.Untrack(ring).Over})
+		now := ui.Untrack(ring)
+		a.paintRing(p, r, ringPaint{income: income.Peek(), length: length.Peek(), budget: budget.Peek(), over: now.Over, empty: now.IncomeShare == 0 && now.ExpenseShare == 0})
 	})
 	ui.Effect(func() {
 		income.Get()
-		used.Get()
+		length.Get()
 		budget.Get()
 		ring()
 		a.look.Get()
@@ -518,8 +547,8 @@ func (a *app) ring(ring func() screen.Ring) {
 }
 
 type ringPaint struct {
-	income, used, budget float32
-	over                 bool
+	income, length, budget float32
+	over, empty            bool
 }
 
 func (a *app) paintRing(p *ui.Painter, box ui.Rect, r ringPaint) {
@@ -545,26 +574,31 @@ func (a *app) paintRing(p *ui.Painter, box ui.Rect, r ringPaint) {
 	}
 	p.StrokePath(new(ui.Path).Circle(cx, cy, ringRadius), ringBand, rl.Surface)
 	gap := float32(ringSegmentGap) / (2 * math.Pi * ringRadius)
-	if balance := 1 - r.budget; balance > 0 {
-		income, expense := rl.Income.Alpha(balance), rl.Expense.Alpha(balance)
-		switch share := min(max(r.income, 0), 1); {
-		case share >= 0.999:
-			arc(0, 1, income)
-		case share <= 0.001 && r.income < 0.5:
-			if r.income > -1 {
-				arc(0, 1, expense)
-			}
-		default:
-			arc(gap/2, share-gap/2, income)
-			arc(share+gap/2, 1-gap/2, expense)
+	balance := 1 - r.budget
+	income := min(max(r.income, 0), 1)
+	length := min(max(r.length, 0), 1)
+	if !r.empty && balance > 0 {
+		switch {
+		case income >= 0.999:
+			arc(0, 1, rl.Income.Alpha(balance))
+		case income > 0.001:
+			arc(gap/2, income-gap/2, rl.Income.Alpha(balance))
 		}
 	}
-	if r.budget > 0 {
-		color := rl.Accent
-		if r.over {
-			color = rl.Danger
-		}
-		arc(0, min(max(r.used, 0), 1), color.Alpha(r.budget))
+	target := rl.Accent
+	if r.over {
+		target = rl.Danger
+	}
+	color := rl.Expense.Mix(target, r.budget)
+	if r.empty {
+		color = target.Alpha(r.budget)
+	}
+	switch {
+	case length >= 0.999:
+		arc(0, 1, color)
+	case length > 0.001:
+		trim := gap / 2 * balance
+		arc(1-length+trim, 1-trim, color)
 	}
 }
 
@@ -750,7 +784,7 @@ func (a *app) searchResults() {
 				ui.Text(func() string { return found().Count }).Style(s.Grow(1), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 				ui.Text(func() string { return found().Total }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			})
-			a.longCardList("found-list", "search", func() []cardItem { return searchItems(found().Groups) })
+			a.cardList("found-list", "search", func() []cardItem { return searchItems(found().Groups) })
 		}
 	})
 }

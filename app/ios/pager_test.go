@@ -70,7 +70,7 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 	rest := xOf(t, tt, "小籠包")
 	openMonths(t, tt)
 	click(t, tt, "10 月")
-	tt.Advance(150 * time.Millisecond)
+	tt.Advance(motion("dialog-into-control").duration + 150*time.Millisecond)
 	if x := xOf(t, tt, "小籠包"); x <= rest {
 		t.Errorf("換到 10 月的途中，11 月的清單在 %v，要往右離開 %v", x, rest)
 	}
@@ -79,33 +79,39 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 	tt.Frame()
 	openMonths(t, tt)
 	click(t, tt, "11 月")
-	tt.Advance(150 * time.Millisecond)
+	tt.Advance(motion("dialog-into-control").duration + 150*time.Millisecond)
 	if r, ok := tt.Find("十月薪資"); ok && r.X >= 0 {
 		t.Errorf("換到 11 月的途中，10 月的清單在 %v，要往左離開", r.X)
 	}
 }
 
-func TestASelectedTabFadesInsteadOfJumping(t *testing.T) {
+func TestTheSelectedTabBackgroundSlidesToTheNewTab(t *testing.T) {
 	a := offlineApp(t)
 	a.state.Themes.Appearance = screen.AppearanceDark
 	tt := tester(a)
 	tt.Frame()
-	box, ok := tt.Find("統計")
+	home, _ := tt.Find("首頁")
+	stats, ok := tt.Find("統計")
 	if !ok {
 		t.Fatal("找不到統計分頁")
 	}
-	px := func() color.RGBA {
+	px := func(x float32) color.RGBA {
 		img := tt.Image()
 		sc := float32(img.Bounds().Dx()) / 402
-		return img.RGBAAt(int((box.X+box.W/2)*sc), int((box.Y+4)*sc))
+		return img.RGBAAt(int(x*sc), int((stats.Y+4)*sc))
 	}
-	before := px()
+	homeX, statsX := home.X+home.W/2, stats.X+stats.W/2
+	selected, plain := px(homeX), px(statsX)
+	if selected == plain {
+		t.Fatal("選取的分頁和沒選的分頁同色")
+	}
 	click(t, tt, "統計")
-	tt.Advance(50 * time.Millisecond)
-	mid := px()
+	tt.Advance(motion("indicator").duration / 2)
+	if px(homeX) == selected && px(statsX) == plain {
+		t.Error("切換途中選取色還停在首頁，沒有滑動")
+	}
 	tt.Advance(settleTime)
-	after := px()
-	if before == after || mid == before || mid == after {
-		t.Errorf("選取色：之前 %v，途中 %v，之後 %v：要漸變", before, mid, after)
+	if px(statsX) != selected || px(homeX) != plain {
+		t.Errorf("切換後統計 %v、首頁 %v：選取色要移到統計", px(statsX), px(homeX))
 	}
 }

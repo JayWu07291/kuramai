@@ -54,6 +54,7 @@ var motions = map[string]motionToken{
 	"row-collapse":        {duration: ms(250), delay: ms(100), curve: easeInOut},
 	"view-unroll":         {duration: ms(450), curve: easeInOut},
 	"view-fade":           {duration: ms(200), curve: easeOut},
+	"view-rest-in":        {duration: ms(250), delay: ms(225), curve: easeOut},
 	"day-slide":           {duration: ms(400), curve: continuity},
 }
 

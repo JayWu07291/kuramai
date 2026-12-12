@@ -93,6 +93,7 @@ func pickMonth(t *testing.T, tt *appTester, month string) {
 	t.Helper()
 	openMonths(t, tt)
 	click(t, tt, month)
+	tt.Advance(settleTime)
 	tt.Frame()
 }
 
@@ -115,6 +116,7 @@ func TestTheMonthPanelTurnsToEarlierYearsButNotTheFuture(t *testing.T) {
 	wantTexts(t, tt, "2026 年 11 月")
 	click(t, tt, "前一年")
 	click(t, tt, "12 月")
+	tt.Advance(settleTime)
 	tt.Frame()
 	wantTexts(t, tt, "2025 年 12 月")
 	pickMonth(t, tt, "本月")

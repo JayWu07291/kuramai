@@ -88,13 +88,6 @@ func (a *app) markOpened(items []cardItem) []cardItem {
 
 const lazyRows = 80
 
-func (a *app) cardList(key, scope string, items func() []cardItem) {
-	scoped := a.scoped(scope, items)
-	ui.Column().Key(key).Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
-		ui.For(scoped, func(it cardItem) string { return it.Key }, a.cardPart)
-	})
-}
-
 func (a *app) scoped(scope string, items func() []cardItem) func() []cardItem {
 	gen := fmt.Sprint(scope, "-", a.flyGen)
 	return func() []cardItem {
@@ -106,7 +99,7 @@ func (a *app) scoped(scope string, items func() []cardItem) func() []cardItem {
 	}
 }
 
-func (a *app) longCardList(key, scope string, items func() []cardItem) {
+func (a *app) cardList(key, scope string, items func() []cardItem) {
 	long := false
 	scoped := a.scoped(scope, items)
 	ui.List(func() []cardItem {
@@ -285,10 +278,14 @@ func (a *app) deleteTransaction() {
 		return
 	}
 	a.platform.Haptic(HapticWarning)
+	a.leaveThenWrite(id, sub)
+}
+
+func (a *app) leaveThenWrite(id string, sub screen.Submission) {
 	a.leavingTx.Set(id)
 	leave := motion("row-collapse")
 	ui.Current().After(leave.delay+leave.duration, func() {
-		a.write(sub, "已刪除", func(err error) {
+		a.write(sub, "已刪除", func(error) {
 			if a.leavingTx.Peek() == id {
 				a.leavingTx.Set("")
 			}
@@ -361,7 +358,10 @@ func (a *app) stretched(key func() int, fill func(roles) s.Color, radius float32
 	}
 	ind := motion("indicator")
 	peak := ind.duration * 45 / 100
-	ui.Watch(key, func(_, _ int) {
+	ui.Watch(key, func(now, was int) {
+		if now == was {
+			return
+		}
 		stop()
 		on.Set(true)
 		cancel = c.After(peak, func() {

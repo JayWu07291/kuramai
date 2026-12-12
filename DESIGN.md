@@ -104,6 +104,7 @@ motion:
   row-collapse: { duration: 250ms, delay: 100ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
   view-unroll: { duration: 450ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
   view-fade: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  view-rest-in: { duration: 250ms, delay: 225ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
   day-slide: { duration: 400ms, timingFunction: "cubic-bezier(.32, .72, 0, 1)" }
 components:
   window: { backgroundColor: "{colors.dark.background}", textColor: "{colors.dark.text}", typography: "{typography.body}" }
@@ -280,7 +281,7 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll |
 | Colours change | appearance or theme | every colour | old | new | ease-in-out 250 ms, all at once |
 | Streak +1 | the day's first entry, back on 首頁 | the count's scale and opacity | 0.6; 0.4 | 1; 1 | overshoot 300 ms |
-| List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; the rest ease-out 200 ms |
+| List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; with no shared card everything fades ease-out 200 ms; beside a shared card the rest fades in ease-out 250 ms after 225 ms |
 | Day card changes | a day picked in the calendar | the card's x; opacity | ±32 from the side of the new day; 0 | 0; 1 | continuity 400 ms |
 | Ring switches | the ring on 首頁, new month totals | each segment's length; the balance and budget segments' opacity | old | new | ease-in-out 420 ms |
 
