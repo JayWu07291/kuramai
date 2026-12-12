@@ -35,24 +35,38 @@ func TestCashCountShowsTheBookBalanceAndTheDifferenceBeforeItIsRecorded(t *testi
 	if !ok {
 		t.Fatal("沒有要試算的盤點")
 	}
-	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 900_000, Difference: 100_000}, nil)
-	if f := a.CashCount; f.BookBalance() != "$900" || f.Difference() != "$100" {
-		t.Errorf("帳上餘額 %q，差額 %q，要 $900 和 $100", f.BookBalance(), f.Difference())
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 700_000}, nil)
+	if f := a.CashCount; f.BookBalance() != "$700" || f.Difference() != "$100" {
+		t.Errorf("帳上餘額 %q，差額 %q，要 $700 和 $100", f.BookBalance(), f.Difference())
 	}
 	if _, again := a.CashCountWanted(); again {
 		t.Error("同一個盤點又要試算")
 	}
 }
 
-func TestAnotherActualAmountHidesTheEarlierTrial(t *testing.T) {
+func TestAnotherActualAmountKeepsTheBookBalance(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenCashCount("cash")
 	typeAmount(a.CashCount, "800")
 	trial, _ := a.CashCountWanted()
-	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 900_000, Difference: 100_000}, nil)
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 900_000}, nil)
 	typeAmount(a.CashCount, "700")
-	if f := a.CashCount; f.Difference() != screen.Unknown {
-		t.Errorf("改了實際金額後，差額 %q，要「—」", f.Difference())
+	if _, again := a.CashCountWanted(); again {
+		t.Error("只改實際金額又要讀帳上餘額")
+	}
+	if f := a.CashCount; f.Difference() != "$-200" {
+		t.Errorf("改了實際金額後，差額 %q，要 $-200", f.Difference())
+	}
+}
+
+func TestAnotherDateReadsTheBookBalanceAgain(t *testing.T) {
+	a := accountsApp(t)
+	a.OpenCashCount("cash")
+	trial, _ := a.CashCountWanted()
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 900_000}, nil)
+	a.CashCount.Date = "2026-11-01"
+	if next, ok := a.CashCountWanted(); !ok || next.Date != "2026-11-01" {
+		t.Errorf("改了盤點日，要讀 %+v", next)
 	}
 }
 
@@ -61,7 +75,7 @@ func TestAForeignDifferenceWithoutATWDAmountShowsADash(t *testing.T) {
 	a.OpenCashCount("cash-jpy")
 	typeAmount(a.CashCount, "48000")
 	trial, _ := a.CashCountWanted()
-	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 49_000_000, Difference: 1_000_000}, nil)
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 47_000_000}, nil)
 	if f := a.CashCount; f.Difference() != "¥1,000" || f.HomeDifference() != screen.Unknown {
 		t.Errorf("差額 %q，台幣 %q，要 ¥1,000 和「—」", f.Difference(), f.HomeDifference())
 	}
@@ -123,22 +137,30 @@ func TestAForeignCashCountShowsTheBookBalanceInTWD(t *testing.T) {
 	a.OpenCashCount("cash-jpy")
 	typeAmount(a.CashCount, "40000")
 	trial, _ := a.CashCountWanted()
-	book, diff := int64(10_000_000), int64(2_100_000)
-	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 50_000_000, Difference: -10_000_000, HomeBook: &book, HomeDifference: &diff}, nil)
+	rate := rules.Rate(0.2)
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 50_000_000, Rate: &rate}, nil)
 	if got := a.CashCount.HomeBook(); got != "≈ NT$10,000" {
 		t.Errorf("帳上餘額的台幣 %q", got)
 	}
+	if got := a.CashCount.HomeDifferenceNote(); got != "≈ NT$-2,000" {
+		t.Errorf("差額的台幣 %q", got)
+	}
 }
 
-func TestABlankCashCountIsNotTried(t *testing.T) {
+func TestABlankCashCountShowsTheBookBalanceButNoDifference(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenCashCount("cash")
-	if _, ok := a.CashCountWanted(); ok {
-		t.Error("還沒輸入實際金額就試算了")
+	trial, ok := a.CashCountWanted()
+	if !ok {
+		t.Fatal("還沒輸入實際金額就不讀帳上餘額")
+	}
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 900_000}, nil)
+	if f := a.CashCount; f.BookBalance() != "$900" || f.Difference() != screen.Unknown || f.HasDifference() {
+		t.Errorf("空白時帳上餘額 %q、差額 %q，要 $900 和「—」", f.BookBalance(), f.Difference())
 	}
 	typeAmount(a.CashCount, "0")
-	if _, ok := a.CashCountWanted(); !ok {
-		t.Error("輸入 0 以後沒有試算")
+	if got := a.CashCount.Difference(); got != "$-900" {
+		t.Errorf("輸入 0 以後差額 %q，要 $-900", got)
 	}
 }
 
@@ -151,7 +173,7 @@ func TestACashCountSaysWhetherItHasADifference(t *testing.T) {
 	if a.CashCount.HasDifference() {
 		t.Error("差額 0 被當成有差額")
 	}
-	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 50_000, Difference: 50_000}, nil)
+	typeAmount(a.CashCount, "150")
 	if !a.CashCount.HasDifference() {
 		t.Error("有差額卻說沒有")
 	}

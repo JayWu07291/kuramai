@@ -194,13 +194,13 @@ func (a *assembly) recountCashCounts() error {
 		}
 	}
 	slices.SortStableFunc(jobs, func(x, y countJob) int { return x.at().compare(y.at()) })
-	for _, j := range jobs {
+	for i, j := range jobs {
 		at := j.at()
 		base, err := a.v.balance(j.key(), at)
 		if err != nil {
 			return err
 		}
-		book := base + a.pendingDelta(j.account(), j.id, at)
+		book := base + a.pendingDelta(j.account(), j.id, at) - movedLater(jobs[i+1:], j.account(), at)
 		if j.entry == nil {
 			a.recount(*j.old, book)
 			continue
@@ -210,6 +210,16 @@ func (a *assembly) recountCashCounts() error {
 		}
 	}
 	return nil
+}
+
+func movedLater(waiting []countJob, accountID string, at position) int64 {
+	var s int64
+	for _, k := range waiting {
+		if k.entry != nil && k.old != nil && k.old.live() && positionOf(*k.old).before(at) {
+			s += k.old.DeltaOn(accountID)
+		}
+	}
+	return s
 }
 
 func (a *assembly) countEntry(j countJob, book int64) error {

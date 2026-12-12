@@ -224,15 +224,14 @@ func (r reading) apply(st *screen.App) {
 }
 
 func (b *backend) cashCount(ctx context.Context, t screen.CashCountTrial) (screen.CashCountResult, error) {
-	book, err := b.store.CountBookBalance(ctx, t.Count.PaymentAccountID, t.Count.Date, t.TxID)
+	book, err := b.store.CountBookBalance(ctx, t.AccountID, t.Date, t.TxID)
 	if err != nil {
 		return screen.CashCountResult{}, err
 	}
-	r := screen.CashCountResult{BookBalance: book, Difference: t.Count.ActualAmount - book}
-	if currency := t.Currency; currency != "" && currency != rules.HomeCurrency && b.rates != nil {
-		if rate, err := b.rates.MarketRate(ctx, currency, t.Count.Date); err == nil {
-			home, diff := rules.MulRate(r.BookBalance, rate), rules.MulRate(r.Difference, rate)
-			r.HomeBook, r.HomeDifference = &home, &diff
+	r := screen.CashCountResult{BookBalance: book}
+	if t.Currency != "" && t.Currency != rules.HomeCurrency && b.rates != nil {
+		if rate, err := b.rates.MarketRate(ctx, t.Currency, t.Date); err == nil {
+			r.Rate = &rate
 		}
 	}
 	return r, nil

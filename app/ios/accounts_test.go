@@ -2,10 +2,12 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestAccountsAreListedInGroupsWithoutATotal(t *testing.T) {
@@ -41,4 +43,42 @@ func TestManyAccountsLeaveTheTabsInReach(t *testing.T) {
 	}
 	a.state.SetAccounts(view.AccountsData{CashAndBank: many})
 	click(t, tester(a), "設定")
+}
+
+func TestAPageReturnsWhenDraggedFromTheLeftEdge(t *testing.T) {
+	_, tt := accountsShown(t)
+	tap(t, tt, "已封存，1")
+	tt.Advance(settleTime)
+	before, _ := tt.Find("舊帳戶")
+	tt.FingerDown(ui.Point{X: 5, Y: 400})
+	tt.FingerMove(ui.Point{X: 55, Y: 400})
+	tt.FingerMove(ui.Point{X: 105, Y: 400})
+	tt.Frame()
+	moved, _ := tt.Find("舊帳戶")
+	if shift := moved.X - before.X; shift < 80 || shift > 120 {
+		t.Errorf("手指移了 100，頁面移了 %v", shift)
+	}
+	tt.FingerMove(ui.Point{X: 300, Y: 400})
+	tt.FingerUp(ui.Point{X: 300, Y: 400})
+	tt.Advance(settleTime)
+	noTexts(t, tt, "舊帳戶")
+}
+
+func TestAShortEdgeDragKeepsThePage(t *testing.T) {
+	_, tt := accountsShown(t)
+	tap(t, tt, "已封存，1")
+	tt.Advance(settleTime)
+	before, _ := tt.Find("舊帳戶")
+	tt.FingerDown(ui.Point{X: 5, Y: 400})
+	tt.Advance(100 * time.Millisecond)
+	tt.FingerMove(ui.Point{X: 40, Y: 400})
+	tt.Advance(100 * time.Millisecond)
+	tt.FingerMove(ui.Point{X: 60, Y: 400})
+	tt.Advance(200 * time.Millisecond)
+	tt.FingerUp(ui.Point{X: 60, Y: 400})
+	tt.Advance(2 * settleTime)
+	after, ok := tt.Find("舊帳戶")
+	if !ok || after.X != before.X {
+		t.Errorf("短短拖一下以後，頁面在 %v（%v），要回到 %v", after.X, ok, before.X)
+	}
 }

@@ -66,6 +66,9 @@ func (a *app) pushPage(key, title string, back func(), trailing func(), body fun
 }
 
 func (a *app) pushPageFrom(key string, title func() string, titleAttrs []s.Attr, from ui.Rect, back func(), trailing func(), body func()) {
+	pull := ui.NewSignal(ui.Point{})
+	follow := ui.NewAnimated(0, ui.Animation{})
+	ui.Watch(pull.Get, func(p, _ ui.Point) { follow.Jump(p.X) })
 	if from.W == 0 {
 		safe := ui.Current().SafeArea()
 		ui.Overlay(func() {
@@ -73,6 +76,7 @@ func (a *app) pushPageFrom(key string, title func() string, titleAttrs []s.Attr,
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 				s.Background(s.Palette.Background),
 				s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+				ui.LivePose(ui.AnimatedPose{X: follow}),
 				ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
 				s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
 			).Role(ui.RoleDialog).Label(ui.Untrack(title)).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
@@ -80,6 +84,7 @@ func (a *app) pushPageFrom(key string, title func() string, titleAttrs []s.Attr,
 				body()
 			})
 		})
+		a.edgeOverlay(pull, back)
 		return
 	}
 	c := ui.Current()
@@ -91,6 +96,7 @@ func (a *app) pushPageFrom(key string, title func() string, titleAttrs []s.Attr,
 			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 			s.Background(s.Palette.Background),
 			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+			ui.LivePose(ui.AnimatedPose{X: follow}),
 			ui.Animate(enterExit("row-into-page", "page-into-row", ui.Transition{ClipInset: true})), s.Enter(inset), s.Exit(inset),
 		).Role(ui.RoleDialog).Label(ui.Untrack(title)).Modal().OverlayShortcut(0, ui.KeyEscape, back).Children(func() {
 			in := motion("page-content-in")
@@ -103,6 +109,34 @@ func (a *app) pushPageFrom(key string, title func() string, titleAttrs []s.Attr,
 			})
 		})
 	})
+	a.edgeOverlay(pull, back)
+}
+
+func (a *app) edgeOverlay(pull *ui.Signal[ui.Point], back func()) {
+	ui.Overlay(func() { a.edgeBack(pull, back) })
+}
+
+const (
+	edgeWidth  = 20
+	edgeReturn = 0.35
+	edgeThrow  = 0.1
+)
+
+func (a *app) edgeBack(pull *ui.Signal[ui.Point], back func()) {
+	width := ui.Current().Size().Peek().Width
+	offset := ui.NewSignal(ui.Point{})
+	ui.Box().Key("edge-back").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(edgeWidth)).
+		Draggable(offset, ui.DraggableOptions{Axis: s.Horizontal, Shown: pull, Bounds: &ui.Rect{W: width}, Rigid: true,
+			Snap: func(p ui.Point) ui.Point {
+				if p.X > width*edgeReturn {
+					return ui.Point{X: width}
+				}
+				return ui.Point{}
+			}, OnDragEnd: func(v ui.Point) {
+				if pull.Peek().X+v.X*edgeThrow > width*edgeReturn {
+					back()
+				}
+			}})
 }
 
 func bottomPad(top, extra float32) func() s.Edges {

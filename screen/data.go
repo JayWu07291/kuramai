@@ -13,16 +13,12 @@ import (
 )
 
 type CashCountTrial struct {
-	TxID     string
-	Currency string
-	Count    rules.CashCount
+	TxID, Currency, AccountID, Date string
 }
 
 type CashCountResult struct {
-	BookBalance    int64
-	Difference     int64
-	HomeBook       *int64
-	HomeDifference *int64
+	BookBalance int64
+	Rate        *rules.Rate
 }
 
 type Submission struct {

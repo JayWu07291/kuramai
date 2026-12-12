@@ -27,35 +27,32 @@ func (f *CashCountForm) Editing() bool { return f.txID != "" }
 
 func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
 
-func (f *CashCountForm) trial() (CashCountTrial, bool) {
-	if f.Actual.blank() {
-		return CashCountTrial{}, false
-	}
-	return f.counted()
+func (f *CashCountForm) trial() CashCountTrial {
+	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date}
 }
 
-func (f *CashCountForm) counted() (CashCountTrial, bool) {
+func (f *CashCountForm) counted() (rules.CashCount, bool) {
 	actual, ok := settledAmount(f.Actual)
-	if !ok {
-		return CashCountTrial{}, false
-	}
-	return CashCountTrial{TxID: f.txID, Currency: f.Currency, Count: rules.CashCount{
-		Date: f.Date, PaymentAccountID: f.AccountID, ActualAmount: actual,
-	}}, true
+	return rules.CashCount{Date: f.Date, PaymentAccountID: f.AccountID, ActualAmount: actual}, ok
 }
 
 func (f *CashCountForm) result() (trialResult, bool) {
-	t, ok := f.trial()
-	if !ok {
-		return trialResult{}, false
-	}
-	r, ok := f.tried[t]
+	r, ok := f.tried[f.trial()]
 	return r, ok
 }
 
-func (f *CashCountForm) succeeded() (CashCountResult, bool) {
+func (f *CashCountForm) book() (CashCountResult, bool) {
 	r, ok := f.result()
 	return r.CashCountResult, ok && r.err == ""
+}
+
+func (f *CashCountForm) difference() (int64, CashCountResult, bool) {
+	r, ok := f.book()
+	actual, settled := settledAmount(f.Actual)
+	if !ok || !settled || f.Actual.blank() {
+		return 0, r, false
+	}
+	return actual - r.BookBalance, r, true
 }
 
 func (f *CashCountForm) TrialError() string {
@@ -64,7 +61,7 @@ func (f *CashCountForm) TrialError() string {
 }
 
 func (f *CashCountForm) BookBalance() string {
-	r, ok := f.succeeded()
+	r, ok := f.book()
 	if !ok {
 		return Unknown
 	}
@@ -72,45 +69,45 @@ func (f *CashCountForm) BookBalance() string {
 }
 
 func (f *CashCountForm) Difference() string {
-	r, ok := f.succeeded()
+	d, _, ok := f.difference()
 	if !ok {
 		return Unknown
 	}
-	return FormatAmount(r.Difference, f.Currency)
+	return FormatAmount(d, f.Currency)
 }
 
 func (f *CashCountForm) HomeDifference() string {
-	r, ok := f.succeeded()
+	d, r, ok := f.difference()
 	switch {
 	case !ok:
 		return Unknown
 	case f.Currency == rules.HomeCurrency:
-		return FormatAmount(r.Difference, rules.HomeCurrency)
-	case r.HomeDifference == nil:
+		return FormatAmount(d, rules.HomeCurrency)
+	case r.Rate == nil:
 		return Unknown
 	}
-	return FormatAmount(*r.HomeDifference, rules.HomeCurrency)
+	return FormatAmount(rules.MulRate(d, *r.Rate), rules.HomeCurrency)
 }
 
 func (f *CashCountForm) HasDifference() bool {
-	r, ok := f.succeeded()
-	return ok && r.Difference != 0
+	d, _, ok := f.difference()
+	return ok && d != 0
 }
 
 func (f *CashCountForm) HomeBook() string {
-	r, ok := f.succeeded()
-	if !ok || f.Currency == rules.HomeCurrency || r.HomeBook == nil {
+	r, ok := f.book()
+	if !ok || f.Currency == rules.HomeCurrency || r.Rate == nil {
 		return ""
 	}
-	return FormatConverted(*r.HomeBook, false)
+	return FormatConverted(rules.MulRate(r.BookBalance, *r.Rate), false)
 }
 
 func (f *CashCountForm) HomeDifferenceNote() string {
-	r, ok := f.succeeded()
-	if !ok || f.Currency == rules.HomeCurrency || r.HomeDifference == nil || r.Difference == 0 {
+	d, r, ok := f.difference()
+	if !ok || d == 0 || f.Currency == rules.HomeCurrency || r.Rate == nil {
 		return ""
 	}
-	return FormatConverted(*r.HomeDifference, false)
+	return FormatConverted(rules.MulRate(d, *r.Rate), false)
 }
 
 func (a *App) OpenCashCount(accountID string) {
@@ -143,17 +140,14 @@ func (a *App) CashCountWanted() (CashCountTrial, bool) {
 	if f == nil {
 		return CashCountTrial{}, false
 	}
-	t, ok := f.trial()
-	if !ok {
-		return CashCountTrial{}, false
-	}
+	t := f.trial()
 	_, tried := f.tried[t]
 	return t, !tried
 }
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 	f := a.CashCount
-	if f == nil || f.AccountID != t.Count.PaymentAccountID || f.txID != t.TxID {
+	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
 	if f.tried == nil {
@@ -174,7 +168,7 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	if equalsWhereWaiting(&f.Actual) {
 		return Submission{}, false
 	}
-	t, ok := f.counted()
+	count, ok := f.counted()
 	if !ok {
 		return a.changeFailed(&f.Change, "請輸入手上的現金")
 	}
@@ -182,7 +176,7 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	if !f.Editing() {
 		txID = NewID()
 	}
-	return a.sendChanges(&f.Change, newOrEdit(txID, f.Editing(), t.Count, now))
+	return a.sendChanges(&f.Change, newOrEdit(txID, f.Editing(), count, now))
 }
 
 func (a *App) CashCountDelete() (Submission, bool) {

@@ -465,7 +465,7 @@ func (a *app) newAccountFields(f *screen.AccountForm) {
 		}
 		sectionTitle(label)
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
-			a.amountBox(amountBox{key: "opening-amount", label: label, box: f.Opening, onPage: true, active: a.acctPad.Get(), choose: func() { a.acctPad.Set(true) }})
+			a.amountBox(amountBox{key: "opening-amount", label: label, box: f.Opening, onPage: true, bad: f.Opening.Problem() != "", active: a.acctPad.Get(), choose: func() { a.acctPad.Set(true) }})
 		})
 		problems(f.Opening.Problem())
 	})
@@ -871,7 +871,7 @@ func (a *app) sellForm(proceedsShake, shake *ui.Animated) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			sectionTitle("賣掉的成本")
 			ui.Row().Style(s.Width(s.Fill)).Children(func() {
-				a.amountBox(amountBox{key: "cost", label: "賣掉的成本", box: f.Cost, active: f.CostActive, bad: bad, shake: shake, choose: func() {
+				a.amountBox(amountBox{key: "cost", label: "賣掉的成本", box: f.Cost, active: f.CostActive, bad: bad || f.Cost.Problem() != "", shake: shake, choose: func() {
 					f.ChooseCost(true)
 					a.bump()
 				}})

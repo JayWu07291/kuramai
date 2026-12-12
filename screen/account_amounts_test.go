@@ -31,12 +31,14 @@ func TestACashCountAmountIsTypedOnTheCalculator(t *testing.T) {
 	}
 }
 
-func TestAnUnfinishedCashCountAmountIsNotTried(t *testing.T) {
+func TestAnUnfinishedCashCountAmountHasNoDifference(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenCashCount("cash")
+	trial, _ := a.CashCountWanted()
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 900_000}, nil)
 	typeAmount(a.CashCount, "800+")
-	if trial, ok := a.CashCountWanted(); ok {
-		t.Errorf("算式還沒結束就試算 %+v", trial)
+	if got := a.CashCount.Difference(); got != screen.Unknown {
+		t.Errorf("算式還沒結束，差額 %q，要「—」", got)
 	}
 }
 
