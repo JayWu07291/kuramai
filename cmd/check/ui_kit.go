@@ -29,8 +29,6 @@ var uiKitBanned = map[string]map[string]string{
 	},
 }
 
-var uiKitAllowed = map[string]bool{"app/ios/probe_screen.go": true}
-
 func uiKitProblems(path string, src []byte) ([]string, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
@@ -86,7 +84,7 @@ func runUIKit(root string) error {
 	}
 	var problems []string
 	for _, f := range files {
-		if !strings.HasPrefix(f, uiKitDir) || !strings.HasSuffix(f, ".go") || strings.HasSuffix(f, "_test.go") || uiKitAllowed[f] {
+		if !strings.HasPrefix(f, uiKitDir) || !strings.HasSuffix(f, ".go") || strings.HasSuffix(f, "_test.go") {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(root, f))
