@@ -136,9 +136,18 @@ func (a *app) reloadStats() {
 			r = statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
 		}
 	}, func() {
+		a.stats.busy.Set(false)
 		if errors.Is(r.err, view.ErrVersionConflict) {
 			return
 		}
 		r.apply(&a.state)
 	})
+}
+
+func (a *app) retryStats() {
+	if a.stats.busy.Peek() {
+		return
+	}
+	a.stats.busy.Set(true)
+	a.reloadStats()
 }

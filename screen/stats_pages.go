@@ -204,6 +204,11 @@ func drillGroups(p StatsPage, rows []view.TransactionView, s rules.Settings) ([]
 			return nil, errorText(err)
 		}
 		row := built[0]
+		if sub := subcategoryOf(t); t.Kind == rules.KindTransfer && sub != "" {
+			row = built[len(built)-1]
+			row.Title = n.subcategories[sub].Name
+			row.Icon, row.Swatch = n.style(sub)
+		}
 		row.DeleteID = ""
 		key := "amount"
 		if p.Bucket != "" {

@@ -97,6 +97,10 @@ func (a *App) Ring() Ring {
 		return r
 	}
 	r.Big, r.Small = FormatAmount(b.Remaining, rules.HomeCurrency), limit
+	if b.AlertLevel == rules.BudgetFullAlert {
+		r.Label, r.Danger = "剩餘預算・已用 "+percentText(b.TotalSpent, b.TotalLimit), true
+		return r
+	}
 	if b.AlertLevel == rules.BudgetNearAlert {
 		r.Near, r.Label = true, "剩餘預算・已用 "+percentText(b.TotalSpent, b.TotalLimit)
 	}

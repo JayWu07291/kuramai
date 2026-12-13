@@ -35,19 +35,20 @@ func (a *app) watchStats() {
 	})
 }
 
-func statsSlot(tab string, period view.StatsPeriod) int {
-	k := slices.IndexFunc(statsKinds, func(x struct{ tab, label string }) bool { return x.tab == tab })
-	p := slices.IndexFunc(statsPeriodNames, func(x struct {
+func statsOrder(tab string, period view.StatsPeriod) int {
+	kind := slices.IndexFunc(statsKinds, func(x struct{ tab, label string }) bool { return x.tab == tab })
+	place := slices.IndexFunc(statsPeriodNames, func(x struct {
 		period view.StatsPeriod
 		label  string
 	}) bool {
 		return x.period == period
 	})
-	return k*10 + p
+	return kind*len(statsPeriodNames) + place
 }
 
 func (a *app) statsView() {
 	scroll := ui.NewScrollState()
+	shrinkOnScroll(scroll.Y, a.capsuleMini)
 	material := ui.AnimateTo(func() float32 { return min(1, max(0, scroll.Y())/barMaterial) }, barFade)
 	ui.Box().Key("stats").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
 		ui.ScrollView().Scrollbars(false).Key("stats-scroll").TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(s.Fill),
@@ -72,7 +73,7 @@ func (a *app) statsView() {
 }
 
 func (a *app) chooseStatsTab(tab string) {
-	a.stats.dir = direction(statsSlot(ui.Untrack(a.state.StatsTab), view.PeriodMonth), statsSlot(tab, view.PeriodMonth))
+	a.stats.dir = direction(statsOrder(ui.Untrack(a.state.StatsTab), view.PeriodMonth), statsOrder(tab, view.PeriodMonth))
 	a.state.ChooseStatsTab(tab)
 }
 
@@ -82,7 +83,7 @@ func (a *app) chooseStatsPeriod(p view.StatsPeriod) {
 		a.state.OpenStatsRange()
 		return
 	}
-	a.stats.dir = direction(statsSlot(q.Tab, q.Period), statsSlot(q.Tab, p))
+	a.stats.dir = direction(statsOrder(q.Tab, q.Period), statsOrder(q.Tab, p))
 	a.state.ChooseStatsPeriod(p)
 }
 
@@ -98,7 +99,7 @@ func (a *app) statsControls() {
 		st := a.state.StatsStepper
 		ui.DynamicOn(func() bool { return st().Custom }, func(custom bool) {
 			if custom {
-				a.rounded(ui.Row().Key("custom-range").Style(s.Width(s.Fill), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Gap(6),
+				a.rounded(ui.Row().Key("custom-range").Style(s.Width(s.Fill), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Gap(8),
 					s.Pressed(s.Opacity(0.6))), surface, capsule).Role(ui.RoleButton).
 					Label(func() string { return "自訂期間：" + st().Label + "，點一下修改" }).Focusable().OnClick(a.state.OpenStatsRange).Children(func() {
 					ui.Text(func() string { return st().Label }).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(a.color(accent)))
@@ -121,12 +122,19 @@ func (a *app) statsControls() {
 			a.stepper("stats-stepper", func() string { return st().Label }, prev, next,
 				func() bool { return !st().CanPrev }, func() bool { return !st().CanNext },
 				func(d int) {
-					a.stats.dir = float32(d)
+					a.stats.step = float32(d)
 					a.state.StepStats(d)
 				})
 		})
 	})
 }
+
+func daySlide(dir float32) []s.Attr {
+	return []s.Attr{ui.Animate(&ui.Transition{Animation: motion("day-slide").animation(), Pose: true, Opacity: true}),
+		s.Enter(s.X(dayShift*dir), s.Opacity(0))}
+}
+
+const dayShift = 32
 
 func (a *app) stepper(key string, label, prev, next func() string, atMin, atMax func() bool, step func(int)) {
 	a.rounded(ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)), surface, capsule).Children(func() {
@@ -151,10 +159,14 @@ func (a *app) statsBody() {
 			a.statsSkeleton()
 		case screen.StatsFailed:
 			a.emptyState(emptyPage, warningIcon, "讀不到統計", ui.Untrack(a.state.StatsSummary).Error,
-				&emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reloadStats})
+				&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
 		case screen.StatsEmpty:
 			sum := ui.Untrack(a.state.StatsSummary)
-			a.emptyState(emptyPage, statsIcon, sum.EmptyTitle, sum.EmptyText, nil)
+			var act *emptyAction
+			if sum.NoLedger {
+				act = &emptyAction{label: "記一筆", do: func() { a.state.OpenEntry(a.today()) }}
+			}
+			a.emptyState(emptyPage, statsIcon, sum.EmptyTitle, sum.EmptyText, act)
 		default:
 			a.statsReady()
 		}
@@ -162,23 +174,26 @@ func (a *app) statsBody() {
 }
 
 func (a *app) statsSkeleton() {
-	ui.Column().Key("stats-skeleton").Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(24, pageX, 0), s.Gap(10)).Role(ui.RoleStatus).Label("載入中").Children(func() {
+	ui.Column().Key("stats-skeleton").Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(24, pageX, 0), s.Gap(8)).Role(ui.RoleStatus).Label("載入中").Children(func() {
 		a.bone("label", 72, 14, capsule, surface)
 		a.bone("total", 140, 28, capsule, surface)
-		a.bone("ring", ringSize, ringSize, circle, surface, s.Margin(22, 0, 0))
+		a.bone("ring", ringSize, ringSize, circle, surface, s.Margin(24, 0, 0))
 	})
 }
 
 func (a *app) statsReady() {
-	dir := a.stats.dir
-	a.stats.dir = 0
+	dir, step := a.stats.dir, a.stats.step
+	a.stats.dir, a.stats.step = 0, 0
 	slot := ui.Untrack(func() string {
 		q := a.state.StatsQuery()
 		return fmt.Sprint(q.Tab, q.Period)
 	})
 	attrs := []s.Attr{s.Width(s.Fill), s.NoShrink(true)}
-	if dir != 0 {
+	switch {
+	case dir != 0:
 		attrs = append(attrs, ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Pose: true}), s.Enter(s.TranslatePercent(100*dir, 0)))
+	case step != 0:
+		attrs = append(attrs, daySlide(step)...)
 	}
 	ui.Column().Key("stats-ready-" + slot).Style(attrs...).Children(func() {
 		ui.DynamicOn(a.state.StatsChart, func(mode screen.ChartMode) {
@@ -270,7 +285,7 @@ func (a *app) statsLegend() {
 
 func (a *app) legendItem(it screen.StatsLegendItem) {
 	label := it.Name + " " + it.Percent
-	el := ui.Row().Key("item").Style(s.Height(tapTarget), s.Padding(0, 8), s.Gap(10), s.Align(s.Center), s.MinWidth(0),
+	el := ui.Row().Key("item").Style(s.Height(tapTarget), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.MinWidth(0),
 		s.Opacity(func() float32 {
 			if it.Dim {
 				return 0.5
@@ -315,7 +330,7 @@ func (a *app) statsDetail() {
 	ui.Show(func() bool { return len(a.state.StatsRows()) > 0 }, func() {
 		ui.Column().Key("detail").Style(s.Width(s.Fill), s.Padding(16, pageX, 0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.Margin(0, -12, 0, 0)).Children(func() {
-				ui.Text(func() string { return kindTitle(a.state.StatsTab()) + "明細" }).Style(s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return screen.StatsTabName(a.state.StatsTab()) + "明細" }).Style(s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 				a.bareIcon("sort", sortIcon, 20, a.color(func(r roles) s.Color { return r.TextMuted }), func() {
 					a.platform.Haptic(HapticSelection)
 					a.state.ToggleStatsSort()
@@ -343,13 +358,6 @@ func (a *app) statsDetail() {
 	})
 }
 
-func kindTitle(tab string) string {
-	if tab == view.TabIncome {
-		return "收入"
-	}
-	return "支出"
-}
-
 func (a *app) statsMerchants() {
 	top := func() []screen.StatsRow { rows, _ := a.state.StatsMerchants(); return rows }
 	ui.Show(func() bool { return len(top()) > 0 }, func() {
@@ -357,7 +365,7 @@ func (a *app) statsMerchants() {
 			ui.Text("店家").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			a.card("merchants-card", func() {
 				ui.For(top, func(r screen.StatsRow) string { return r.ID }, func(r screen.StatsRow) {
-					a.statRow(statRowSpec{row: r, label: r.Name + " " + r.Amount, icon: storeIcon, line: iconLine,
+					a.statRow(statRowSpec{row: r, label: r.Name + " " + r.Amount, icon: storeIcon, line: func() float32 { return iconLine },
 						open: func() { a.state.OpenStatsPage(screen.StatsPage{Kind: screen.StatsPageList, MerchantID: r.ID}) }})
 				})
 				a.listRow(listItem{key: "all-merchants", title: "全部店家", height: singleRow, chevron: true,
@@ -375,7 +383,7 @@ type statRowSpec struct {
 	swatch  int
 	toned   bool
 	chevron bool
-	line    any
+	line    func() float32
 	open    func()
 }
 
@@ -419,17 +427,8 @@ func (a *app) statRow(sp statRowSpec) {
 		if sp.chevron {
 			ui.Icon(nextIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		}
-		switch line := sp.line.(type) {
-		case float32:
-			if line > 0 {
-				hairline(line)
-			}
-		case int:
-			if line > 0 {
-				hairline(float32(line))
-			}
-		case func() float32:
-			hairlineOf(line)
+		if sp.line != nil {
+			hairlineOf(sp.line)
 		}
 	})
 }

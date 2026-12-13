@@ -11,7 +11,10 @@ import (
 )
 
 type statsUI struct {
-	dir          float32
+	dir, step    float32
+	rangeStep    float32
+	budgetStep   float32
+	busy         *ui.Signal[bool]
 	askingDelete *ui.Signal[bool]
 	totalShake   *ui.Animated
 }
@@ -63,7 +66,7 @@ func (a *app) statsCategoryPage(p screen.StatsPage) {
 	a.pushPageOf("stats-category", func() string { return detail().Title }, a.state.CloseStatsPage, nil, func() {
 		a.statsPageScroll("category-scroll", func() {
 			a.statsHeader(detail)
-			ui.Row().Key("proportion").Style(s.Width(s.Fill), s.Height(12), s.Padding(0, pageX), s.Margin(20, 0, 0), s.Gap(2)).
+			ui.Row().Key("proportion").Style(s.Width(s.Fill), s.Height(12), s.Padding(0, pageX), s.Margin(20, 0, 0), s.Gap(4)).
 				Role(ui.RoleImage).Label(func() string {
 				var parts []string
 				for _, r := range detail().Rows {
@@ -115,7 +118,7 @@ func (a *app) statsListPage(p screen.StatsPage) {
 					})
 				case screen.StatsFailed:
 					a.emptyState(emptyPage, warningIcon, "讀不到交易", ui.Untrack(list).Error,
-						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reloadStats})
+						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
 				default:
 					a.cardList("stats-rows", fmt.Sprint("stats-", p), func() []cardItem { return searchItems(list().Groups) })
 				}
@@ -186,12 +189,14 @@ func (a *app) statsRangeSheet() {
 	ui.Row().Key("month-nav").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		a.bareIcon("上個月", previousIcon, 20, nil, func() {
 			if st().CanPrev {
+				a.stats.rangeStep = -1
 				a.state.StepRangeView(-1)
 			}
 		}).Disabled(func() bool { return !st().CanPrev })
 		ui.Text(func() string { return st().Label }).Style(s.Grow(1), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(s.Semibold))
 		a.bareIcon("下個月", nextIcon, 20, nil, func() {
 			if st().CanNext {
+				a.stats.rangeStep = 1
 				a.state.StepRangeView(1)
 			}
 		}).Disabled(func() bool { return !st().CanNext })
@@ -212,13 +217,18 @@ func slashed(date string) string {
 func (a *app) rangeGrid(d *screen.RangeDraft, month string) {
 	weeks := screen.MonthWeeks(month)
 	days := s.Columns(s.Repeat(7, s.Fr(1)))
-	ui.Column().Key("range-"+month).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+	attrs := []s.Attr{s.Width(s.Fill), s.Gap(4)}
+	if a.stats.rangeStep != 0 {
+		attrs = append(attrs, daySlide(a.stats.rangeStep)...)
+		a.stats.rangeStep = 0
+	}
+	ui.Column().Key("range-" + month).Style(attrs...).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), days).Children(func() {
 			for _, name := range weekdayNames {
 				ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(monthDay)))).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget)))).Children(func() {
 			for w, week := range weeks {
 				for i, date := range week {
 					if date == "" {
@@ -239,7 +249,7 @@ func (a *app) rangeDay(d *screen.RangeDraft, date string, col int) {
 	off := func() bool { return a.state.RangeDayOff(date) }
 	today := date == a.today()
 	day, _ := strconv.Atoi(date[8:])
-	cell := ui.Row().Key("day-"+date).Style(s.Width(s.Fill), s.Height(monthDay), s.Justify(s.Center), s.Align(s.Center), s.Position(s.Relative),
+	cell := ui.Row().Key("day-"+date).Style(s.Width(s.Fill), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Position(s.Relative),
 		s.Dynamic(func() s.Attr {
 			if off() {
 				return s.Opacity(0.4)
@@ -265,14 +275,14 @@ func (a *app) rangeDay(d *screen.RangeDraft, date string, col int) {
 				last := date == d.End.Peek() || col == 6
 				r := []float32{0, 0, 0, 0}
 				if first {
-					r[0], r[3] = monthDay/2, monthDay/2
+					r[0], r[3] = capsule, capsule
 				}
 				if last {
-					r[1], r[2] = monthDay/2, monthDay/2
+					r[1], r[2] = capsule, capsule
 				}
 				return r
 			}()
-			a.rounded(ui.Row().Key("strip").Style(s.Position(s.Absolute), s.Left(left), s.Right(right), s.Top(2), s.Bottom(2)),
+			a.rounded(ui.Row().Key("strip").Style(s.Position(s.Absolute), s.Left(left), s.Right(right), s.Top(4), s.Bottom(4)),
 				func(r roles) s.Color { return r.Accent.Alpha(0.16) }, radius...)
 		})
 		a.roundedBox(ui.Row().Key("dot").Style(s.Width(36), s.Height(36), s.Justify(s.Center), s.Align(s.Center)), func(r roles) s.Color {

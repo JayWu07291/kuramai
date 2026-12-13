@@ -44,7 +44,7 @@ func (a *app) budgetPage() {
 					})
 				case screen.StatsFailed:
 					a.emptyState(emptyPage, warningIcon, "讀不到預算", ui.Untrack(view).Error,
-						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: a.reloadStats})
+						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
 				case screen.StatsEmpty:
 					a.budgetStepper()
 					a.emptyState(emptyPage, budgetIcon, "還沒有預算", "設定每月的總預算後，首頁和統計會顯示還能花多少。",
@@ -61,7 +61,10 @@ func (a *app) budgetStepper() {
 	st := a.state.BudgetStepper
 	ui.Column().Key("budget-stepper").Style(s.Width(s.Fill), s.Padding(8, pageX, 0)).Children(func() {
 		a.stepper("budget-month", func() string { return st().Label }, func() string { return "上個月" }, func() string { return "下個月" },
-			func() bool { return !st().CanPrev }, func() bool { return !st().CanNext }, a.state.StepBudget)
+			func() bool { return !st().CanPrev }, func() bool { return !st().CanNext }, func(d int) {
+				a.stats.budgetStep = float32(d)
+				a.state.StepBudget(d)
+			})
 	})
 }
 
@@ -69,7 +72,12 @@ func (a *app) budgetReady(view func() screen.BudgetView) {
 	c := ui.Current()
 	ring := func() screen.BudgetRing { return view().Ring }
 	a.budgetStepper()
-	ui.Row().Key("budget-ring-place").Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(24, 0, 0)).Children(func() {
+	place := []s.Attr{s.Width(s.Fill), s.Justify(s.Center), s.Padding(24, 0, 0)}
+	if a.stats.budgetStep != 0 {
+		place = append(place, daySlide(a.stats.budgetStep)...)
+		a.stats.budgetStep = 0
+	}
+	ui.Row().Key("budget-ring-place").Style(place...).Children(func() {
 		used := ui.AnimateTo(func() float32 { return ring().Used }, motion("indicator").animation())
 		el := ui.Column().Key("budget-ring").Style(s.Width(ringSize), s.Height(ringSize), s.Justify(s.Center), s.Align(s.Center)).
 			Role(ui.RoleImage).Label(func() string { return ring().Label + " " + ring().Big })
@@ -84,12 +92,7 @@ func (a *app) budgetReady(view func() screen.BudgetView) {
 			el.Repaint()
 		})
 		el.Children(func() {
-			ui.Text(func() string { return ring().Label }).Style(s.Height(18), s.FontSize(13), s.Dynamic(func() s.Attr {
-				if ring().Near {
-					return s.Of(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-				}
-				return s.TextColor(s.Palette.TextMuted)
-			}))
+			ui.Text(func() string { return ring().Label }).Style(s.Height(18), s.FontSize(13), nearLabel(func() bool { return ring().Near }))
 			ui.Text(func() string { return ring().Big }).Style(s.Height(34), s.Margin(4, 0, 0), s.FontSize(28), s.FontWeight(s.Bold), s.SingleLine(true),
 				s.TextColor(a.color(func(r roles) s.Color {
 					if ring().Over {
@@ -133,7 +136,7 @@ func (a *app) budgetReady(view func() screen.BudgetView) {
 func (a *app) budgetRow(r screen.BudgetRow, line func() float32) {
 	ui.Row().Key("budget-"+r.ID).Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Position(s.Relative)).Children(func() {
 		ui.Icon(categoryIcon(r.Icon)).Style(s.FontSize(24), s.TextColor(a.swatch(r.Swatch)), s.NoShrink(true))
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(6)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(r.Name).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
 				ui.Text(r.Right).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))

@@ -121,7 +121,9 @@ func TestStatsPeriodsAndACustomRange(t *testing.T) {
 	click(t, tt, "前一年")
 	jobs(a).drain()
 	tt.Frame()
-	wantTexts(t, tt, "2025 年", "這段期間沒有支出")
+	if tt.HasExactText("2025 年") {
+		t.Error("第 1 筆交易在 2026 年，不能看 2025 年")
+	}
 	click(t, tt, "自訂")
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "自訂期間", "開始", "結束")

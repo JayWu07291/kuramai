@@ -184,6 +184,7 @@ func (a *app) initSignals() {
 	a.home.leavingTx = ui.NewSignal("")
 
 	a.stats.askingDelete = ui.NewSignal(false)
+	a.stats.busy = ui.NewSignal(false)
 }
 
 func (a *app) resetEntryOverlays() {

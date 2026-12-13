@@ -162,6 +162,8 @@ func (a *App) BudgetView() BudgetView {
 		switch {
 		case c.Spent > c.Limit:
 			row.Over, row.Note = true, "超出 "+statsMoney(c.Spent-c.Limit)
+		case c.Spent == c.Limit:
+			row.Over, row.Note = true, "已用 100%"
 		case c.Spent*100 >= c.Limit*rules.BudgetNearAlert:
 			row.Near, row.Note = true, "已用 "+strconv.Itoa(pc)+"%，剩 "+statsMoney(c.Limit-c.Spent)
 		default:
@@ -186,6 +188,10 @@ func budgetRing(b view.BudgetStatus, month, today string) BudgetRing {
 		return r
 	}
 	r.Big = statsMoney(b.Remaining)
+	if b.AlertLevel == rules.BudgetFullAlert {
+		r.Over, r.Label, r.Small = true, "剩餘預算・已用 "+percentText(b.TotalSpent, b.TotalLimit), "預算 "+statsMoney(b.TotalLimit)
+		return r
+	}
 	if b.AlertLevel == rules.BudgetNearAlert {
 		r.Near, r.Label = true, "剩餘預算・已用 "+percentText(b.TotalSpent, b.TotalLimit)
 	}

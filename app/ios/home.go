@@ -546,12 +546,7 @@ func (a *app) ring(ring func() screen.Ring) {
 		el.Repaint()
 	})
 	el.Children(func() {
-		ui.Text(func() string { return ring().Label }).Style(s.Height(18), s.FontSize(13), s.Dynamic(func() s.Attr {
-			if ring().Near {
-				return s.Of(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-			}
-			return s.TextColor(s.Palette.TextMuted)
-		}))
+		ui.Text(func() string { return ring().Label }).Style(s.Height(18), s.FontSize(13), nearLabel(func() bool { return ring().Near }))
 		ui.Text(func() string { return ring().Big }).Style(s.Margin(4, 0, 0), s.SingleLine(true), s.Dynamic(func() s.Attr {
 			if ring().Muted {
 				return s.Of(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
@@ -582,6 +577,15 @@ func (a *app) ring(ring func() screen.Ring) {
 				}, nil, circle)
 			}
 		})
+	})
+}
+
+func nearLabel(near func() bool) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if near() {
+			return s.Of(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+		}
+		return s.TextColor(s.Palette.TextMuted)
 	})
 }
 

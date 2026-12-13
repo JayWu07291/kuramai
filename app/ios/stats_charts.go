@@ -34,13 +34,13 @@ func (a *app) statsRing() {
 	c := ui.Current()
 	center := a.state.StatsCenter
 	ui.Row().Key("ring-place").Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(20, 0, 0)).Children(func() {
-		el := ui.Column().Key("stats-ring").Style(s.Width(ringSize), s.Height(ringSize), s.Justify(s.Center), s.Align(s.Center), s.Margin(14, 0, 0)).
+		el := ui.Column().Key("stats-ring").Style(s.Width(ringSize), s.Height(ringSize), s.Justify(s.Center), s.Align(s.Center), s.Margin(12, 0, 0)).
 			Role(ui.RoleImage).Label(func() string {
 			var parts []string
 			for _, sl := range a.state.StatsSlices() {
 				parts = append(parts, sl.Name+" "+sl.Percent)
 			}
-			return a.state.StatsStepper().Label + kindTitleOf(a.state.StatsTab()) + "的主類別比例：" + strings.Join(parts, "、")
+			return a.state.StatsStepper().Label + screen.StatsTabName(a.state.StatsTab()) + "的主類別比例：" + strings.Join(parts, "、")
 		})
 		el.Draw(func(p *ui.Painter, box ui.Rect) {
 			a.paintStatsRing(p, box, ui.Untrack(a.state.StatsSlices), ui.Untrack(a.state.StatsPicked))
@@ -58,16 +58,6 @@ func (a *app) statsRing() {
 			ui.Text(func() string { return center().Note }).Style(s.Height(18), s.Margin(4, 0, 0), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		})
 	})
-}
-
-func kindTitleOf(tab string) string {
-	switch tab {
-	case "income":
-		return "收入"
-	case "balance":
-		return "結餘"
-	}
-	return "支出"
 }
 
 func (a *app) paintStatsRing(p *ui.Painter, box ui.Rect, parts []screen.StatsSlice, picked string) {
@@ -135,14 +125,14 @@ func (a *app) statsBars() {
 				}
 				ui.Row().Key("bars").Style(s.Position(s.Absolute), s.Left(0), s.Right(barsAxis), s.Top(0), s.Height(barsPlot), s.Gap(gap), s.Align(s.End)).
 					Role(ui.RoleGroup).Label(func() string {
-					return a.state.StatsStepper().Label + kindTitleOf(a.state.StatsTab()) + "的主類別占比，依子類別分段，點一根看子類別"
+					return a.state.StatsStepper().Label + screen.StatsTabName(a.state.StatsTab()) + "的主類別占比，依子類別分段，點一根看子類別"
 				}).Children(func() {
 					for _, sl := range all {
 						a.statsBar(sl, top)
 					}
 				})
 			})
-			ui.Row().Key("ticks").Style(s.Width(s.Fill), s.Padding(0, barsAxis, 0, 0), s.Margin(6, 0, 0), s.Gap(gap)).Children(func() {
+			ui.Row().Key("ticks").Style(s.Width(s.Fill), s.Padding(0, barsAxis, 0, 0), s.Margin(8, 0, 0), s.Gap(gap)).Children(func() {
 				for _, sl := range all {
 					on := func() bool { return callout().ID == sl.ID }
 					ui.Text(sl.Name).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.Center), s.FontSize(13), s.SingleLine(true),
@@ -194,7 +184,7 @@ func scaleOf(points []screen.LinePoint, zoom float64) lineScale {
 	hi, lo := 1.0, 0.0
 	for _, p := range points {
 		hi = max(hi, dollars(p.Income), dollars(p.Expense), dollars(p.Net))
-		lo = min(lo, dollars(p.Net))
+		lo = min(lo, dollars(p.Income), dollars(p.Expense), dollars(p.Net))
 	}
 	hi, lo = hi/zoom, lo/zoom
 	span := hi - lo
@@ -304,8 +294,8 @@ func (a *app) statsLine() {
 				if it.on {
 					op = 1
 				}
-				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Opacity(op)).Children(func() {
-					ui.Row().Style(s.Width(18), s.Gap(2), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Opacity(op)).Children(func() {
+					ui.Row().Style(s.Width(20), s.Gap(4), s.Align(s.Center)).Children(func() {
 						dashes := 1
 						if it.on {
 							dashes = 3
@@ -318,7 +308,7 @@ func (a *app) statsLine() {
 				})
 			}
 		})
-		plot := ui.Box().Key("line-plot").Style(s.Width(s.Fill), s.Height(linePlot), s.Margin(10, 0, 0), s.Position(s.Relative)).
+		plot := ui.Box().Key("line-plot").Style(s.Width(s.Fill), s.Height(linePlot), s.Margin(12, 0, 0), s.Position(s.Relative)).
 			Role(ui.RoleImage).Label(func() string {
 			every := "每月"
 			if line().Daily {

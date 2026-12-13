@@ -45,6 +45,7 @@ type statsState struct {
 	pick      *ui.Signal[string]
 	prev      *ui.Signal[StatsResults]
 	first     *ui.Signal[string]
+	known     *ui.Signal[bool]
 	budget    *ui.Signal[*view.BudgetStatus]
 	pages     *ui.Signal[[]StatsPage]
 	draft     *ui.Signal[*RangeDraft]
@@ -62,6 +63,7 @@ func newStatsState(today string) statsState {
 		pick:      ui.NewSignal(""),
 		prev:      ui.NewSignalFunc(StatsResults{}, nil),
 		first:     ui.NewSignal(""),
+		known:     ui.NewSignal(false),
 		budget:    ui.NewSignal[*view.BudgetStatus](nil),
 		pages:     ui.NewSignalFunc([]StatsPage(nil), slices.Equal[[]StatsPage]),
 		draft:     ui.NewSignal[*RangeDraft](nil),
@@ -136,6 +138,9 @@ func (a *App) ApplyStatsRange(start, end string) {
 func (a *App) StatsRange() DateRange { return a.stats.span.Get() }
 
 func (a *App) StepStats(delta int) {
+	if delta < 0 && !ui.Untrack(a.StatsStepper).CanPrev {
+		return
+	}
 	switch a.stats.period.Peek() {
 	case view.PeriodMonth, view.PeriodSixMonth:
 		m := ShiftMonth(a.stats.month.Peek(), delta)
@@ -149,6 +154,25 @@ func (a *App) StepStats(delta int) {
 	a.stats.pick.Set("")
 }
 
+func (a *App) canStepBack(q view.StatsQuery) bool {
+	if !a.stats.known.Get() {
+		return true
+	}
+	first := a.stats.first.Get()
+	if first == "" {
+		return false
+	}
+	switch q.Period {
+	case view.PeriodMonth:
+		return q.Anchor > MonthOf(first)
+	case view.PeriodSixMonth:
+		return ShiftMonth(q.Anchor, -5) > MonthOf(first)
+	case view.PeriodYear:
+		return q.Anchor > first[:4]
+	}
+	return false
+}
+
 type StatsStepper struct {
 	Label            string
 	Custom           bool
@@ -157,7 +181,7 @@ type StatsStepper struct {
 
 func (a *App) StatsStepper() StatsStepper {
 	q := a.StatsQuery()
-	st := StatsStepper{Label: periodLabel(q), CanPrev: true}
+	st := StatsStepper{Label: periodLabel(q), CanPrev: a.canStepBack(q)}
 	switch q.Period {
 	case view.PeriodMonth, view.PeriodSixMonth:
 		st.CanNext = q.Anchor < a.thisMonth.Get()
@@ -254,6 +278,8 @@ func percent(part, total int64) int {
 
 func percentText(part, total int64) string { return strconv.Itoa(percent(part, total)) + "%" }
 
+func StatsTabName(tab string) string { return kindName(tab) }
+
 func kindName(tab string) string {
 	switch tab {
 	case view.TabIncome:
@@ -286,7 +312,10 @@ func (a *App) StatsFailed(q view.StatsQuery, err error) {
 	}
 }
 
-func (a *App) SetFirstTransactionDate(date string) { a.stats.first.Set(date) }
+func (a *App) SetFirstTransactionDate(date string) {
+	a.stats.first.Set(date)
+	a.stats.known.Set(true)
+}
 
 func (a *App) FirstTransactionDate() string { return a.stats.first.Get() }
 
@@ -310,6 +339,7 @@ func (a *App) statsPrevData() (view.StatsData, bool) {
 
 type StatsSummary struct {
 	Stage                 StatsStage
+	NoLedger              bool
 	Label, Total, Compare string
 	EmptyTitle, EmptyText string
 	Error                 string
@@ -335,6 +365,10 @@ func (a *App) StatsSummary() StatsSummary {
 		return s
 	case r.Error != "":
 		s.Stage, s.Error = StatsFailed, r.Error
+		return s
+	case statsEmpty(q, r.Data) && a.stats.known.Get() && a.stats.first.Get() == "":
+		s.Stage, s.NoLedger = StatsEmpty, true
+		s.EmptyTitle, s.EmptyText = "還沒有可以統計的交易", "記下第 1 筆支出或收入後，這裡會依類別統計。"
 		return s
 	case statsEmpty(q, r.Data):
 		s.Stage = StatsEmpty
@@ -413,8 +447,8 @@ func (a *App) StatsSlices() []StatsSlice {
 		}
 		sl := StatsSlice{ID: c.CategoryID, Name: c.Name, Swatch: c.Swatch, Amount: c.Amount, Share: float32(c.Amount) / float32(positive), Percent: percentText(c.Amount, r.Data.Total)}
 		for _, sub := range c.Subcategories {
-			if sub.Amount > 0 && r.Data.Total > 0 {
-				sl.Parts = append(sl.Parts, StatsPart{ID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Share: float32(sub.Amount) / float32(r.Data.Total)})
+			if sub.Amount > 0 {
+				sl.Parts = append(sl.Parts, StatsPart{ID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Share: float32(sub.Amount) / float32(positive)})
 			}
 		}
 		out = append(out, sl)
@@ -682,8 +716,12 @@ func (a *App) StatsBudgetRow() (StatsBudgetRow, bool) {
 		return StatsBudgetRow{Detail: "還沒有預算"}, true
 	}
 	row := StatsBudgetRow{Percent: percentText(b.TotalSpent, b.TotalLimit)}
-	if b.Remaining < 0 {
+	switch {
+	case b.Remaining < 0:
 		row.Detail, row.Danger = "超出 "+statsMoney(-b.Remaining), true
+		return row, true
+	case b.Remaining == 0:
+		row.Detail, row.Danger = "預算用完了", true
 		return row, true
 	}
 	row.Detail = "剩 " + statsMoney(b.Remaining) + "・每日可用 " + statsMoney(wholeDollars(b.DailyAvailable))
