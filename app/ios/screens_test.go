@@ -13,6 +13,7 @@ import (
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 const screensEnv = "KURAMAI_SCREENS"
@@ -109,6 +110,28 @@ func screenBudget(t *testing.T) *appTester {
 	return tt
 }
 
+func recurringRules() []rules.RecurringRule {
+	return []rules.RecurringRule{
+		{ID: "rent", Kind: rules.KindExpense, SubcategoryID: "lunch", AccountID: "esun", PaymentMethod: rules.MethodRemit, Item: "房租",
+			Amount: 15_000_000, Currency: "TWD", Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{5}, StartDate: "2026-01-05",
+			EndKind: rules.EndNever, LastGenerated: "2026-11-05", GeneratedCount: 11},
+		{ID: "salary", Kind: rules.KindIncome, SubcategoryID: "salary", AccountID: "esun", Amount: 50_000_000, Currency: "TWD",
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{25}, StartDate: "2026-11-25", EndKind: rules.EndCount, EndCount: 6},
+		{ID: "save", Kind: rules.KindTransfer, AccountID: "cash", ToAccountID: "esun", Item: "存錢", Amount: 1_000_000, Currency: "TWD",
+			Freq: rules.FreqWeekly, Interval: 2, Weekdays: []int{1, 4}, StartDate: "2026-11-02", EndKind: rules.EndNever, Stopped: true},
+	}
+}
+
+func screenRecurring(t *testing.T, list ...rules.RecurringRule) *appTester {
+	a := offlineApp(t)
+	s := entrySettings()
+	s.RecurringRules = list
+	useSettings(a, s)
+	tt := tester(a)
+	tap(t, tt, "設定", "定期交易")
+	return tt
+}
+
 func stills() []still {
 	return []still{
 		{"home", screenHome},
@@ -165,6 +188,41 @@ func stills() []still {
 		{"account-count", func(t *testing.T) *appTester { return screenAccounts(t, "玉山", "盤點") }},
 		{"account-sell", func(t *testing.T) *appTester { return screenAccounts(t, "元大證券", "賣出") }},
 		{"settings", screenTab("設定")},
+		{"recurring-empty", func(t *testing.T) *appTester { return screenRecurring(t) }},
+		{"recurring-list", func(t *testing.T) *appTester { return screenRecurring(t, recurringRules()...) }},
+		{"recurring-form", func(t *testing.T) *appTester {
+			tt := screenRecurring(t, recurringRules()...)
+			tap(t, tt, "房租，每月 5 日，下一筆 12/5")
+			return tt
+		}},
+		{"recurring-form-pad", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易", "金額 輸入金額", "6", "0")
+			return tt
+		}},
+		{"recurring-form-weekly", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易", "每週", "次數")
+			return tt
+		}},
+		{"recurring-form-stop", func(t *testing.T) *appTester {
+			tt := screenRecurring(t, recurringRules()...)
+			tap(t, tt, "房租，每月 5 日，下一筆 12/5", "停止")
+			tt.Scroll(ui.Point{X: 200, Y: 400}, 0, 2000)
+			return tt
+		}},
+		{"recurring-schedule", func(t *testing.T) *appTester {
+			tt := screenRecurring(t, recurringRules()...)
+			tap(t, tt, "房租，每月 5 日，下一筆 12/5", "下一次 2026/12/05 星期六，看之後的排定日")
+			return tt
+		}},
+		{"recurring-past-dialog", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易", "金額 輸入金額", "1", "2", "0", "OK")
+			tt.Advance(settleTime)
+			tap(t, tt, "前一天", "前一天", "新增")
+			return tt
+		}},
 		{"entry-calculator", func(t *testing.T) *appTester { _, tt := entryApp(t); return tt }},
 		{"entry-expense", func(t *testing.T) *appTester { return screenEntry(t) }},
 		{"entry-income", func(t *testing.T) *appTester { return screenEntry(t, "收入") }},
@@ -204,6 +262,24 @@ func motionStrips() []motionStrip {
 		{"entry-opens", screenApp, "記一筆"},
 		{"entry-kind-switch", func(t *testing.T) *appTester { return screenEntry(t) }, "收入"},
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},
+		{"recurring-push", screenTab("設定"), "定期交易"},
+		{"recurring-kind-switch", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易")
+			return tt
+		}, "轉帳"},
+		{"recurring-freq-switch", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易")
+			return tt
+		}, "每週"},
+		{"recurring-end-grow", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易", "每年")
+			tt.Scroll(ui.Point{X: 200, Y: 400}, 0, 2000)
+			tt.Advance(settleTime)
+			return tt
+		}, "到某天"},
 		{"categories-tab-switch", func(t *testing.T) *appTester { return screenCategories(t) }, "標籤"},
 		{"stats-kind-switch", func(t *testing.T) *appTester { return screenStats(t, "收入", "支出") }, "收入"},
 		{"stats-period-switch", func(t *testing.T) *appTester { return screenStats(t, "年", "月") }, "年"},

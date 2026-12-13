@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log"
 	"net"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
@@ -177,6 +179,7 @@ func (a *app) syncNow() {
 		}, func() {
 			if recCount > 0 {
 				delta.ledgerChanged = true
+				a.showToast("已記上 " + strconv.Itoa(recCount) + " 筆定期交易")
 			}
 			if recErr != nil {
 				finish(delta, recErr)
@@ -282,7 +285,8 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 		return
 	}
 	a.writing++
-	a.writeStep(&writeReq{sub: sub, saved: saved, done: done, now: a.clock(), tried: map[rules.RateDay]bool{}})
+	a.writeStep(&writeReq{sub: sub, saved: saved, done: done, now: a.clock(), tried: map[rules.RateDay]bool{},
+		rates: rules.Rates{Unavailable: slices.Clone(sub.Unavailable)}})
 }
 
 func (a *app) writeStep(req *writeReq) {
@@ -290,7 +294,7 @@ func (a *app) writeStep(req *writeReq) {
 	err := errNoLedger
 	var rd reading
 	var required []rules.RateDay
-	needsFill := false
+	needsFill := len(req.sub.Unavailable) > 0
 	a.run.doDB(func(ctx context.Context) {
 		b := a.backend()
 		if b == nil {

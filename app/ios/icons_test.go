@@ -30,15 +30,15 @@ func TestTheAreasNavigationAndSyncIconsAreEmbedded(t *testing.T) {
 		"list-unordered": listIcon,
 		"arrow-up-line":  buyIcon, "arrow-down-line": sellIcon, "exchange-line": exchangeIcon, "flag-line": flagIcon,
 		"equalizer-line": slidersIcon, "scales-3-line": countIcon,
-		"bar-chart-2-line": barsIcon, "focus-3-line": budgetIcon,
+		"bar-chart-2-line": barsIcon, "focus-3-line": budgetIcon, "copper-coin-line": coinIcon,
 	}
 	for name, icon := range icons {
 		if icon == nil || remixIcons[name] != icon {
 			t.Errorf("%s 沒有載入", name)
 		}
 	}
-	if len(remixIcons) != 14+18+9+6+2 {
-		t.Errorf("remix/ 有 %d 個圖示，要 49 個", len(remixIcons))
+	if len(remixIcons) != 14+18+9+6+2+1 {
+		t.Errorf("remix/ 有 %d 個圖示，要 50 個", len(remixIcons))
 	}
 }
 

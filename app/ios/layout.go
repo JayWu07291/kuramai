@@ -148,6 +148,7 @@ func (a *app) mainView() {
 	a.accountSheets()
 	a.statsPages()
 	a.budgetPages()
+	a.recurringPages()
 }
 
 const (
@@ -187,6 +188,7 @@ func (a *app) settingsView() {
 			ui.Column().Key("bookkeeping").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				cardTitle("記帳")
 				a.card("bookkeeping-card", func() {
+					a.listRow(listItem{key: "recurring", title: "定期交易", icon: repeatIcon, height: singleRow, chevron: true, line: iconLine, open: a.state.OpenRecurring})
 					a.listRow(listItem{key: "budget", title: "預算", icon: budgetIcon, height: singleRow, chevron: true, open: a.state.OpenBudget})
 				})
 			})

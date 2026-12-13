@@ -23,8 +23,9 @@ type CashCountResult struct {
 }
 
 type Submission struct {
-	ID      string
-	Changes []rules.Change
+	ID          string
+	Changes     []rules.Change
+	Unavailable []rules.RateDay
 }
 
 func NewID() string {

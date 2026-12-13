@@ -85,6 +85,9 @@ type App struct {
 	stats      statsState
 	budget     budgetState
 	BudgetForm *ui.Signal[*BudgetForm]
+
+	recurringOpen *ui.Signal[bool]
+	RecurringForm *ui.Signal[*RecurringForm]
 }
 
 func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
@@ -138,6 +141,8 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		stats:            newStatsState(today),
 		budget:           newBudgetState(today),
 		BudgetForm:       ui.NewSignal[*BudgetForm](nil),
+		recurringOpen:    ui.NewSignal(false),
+		RecurringForm:    ui.NewSignal[*RecurringForm](nil),
 	}
 }
 
@@ -200,6 +205,7 @@ func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.Mer
 	}
 	a.entryUse()
 	a.buildHome()
+	a.followRecurringCursor(s)
 }
 
 func (a *App) SetHomeMonth(data view.HomeMonthData) {
