@@ -64,6 +64,16 @@ func TestImportPreparedPreviewRejectsInvalidRulesAndSchema(t *testing.T) {
 		want string
 	}{
 		{
+			name: "unknown field in transaction reports row",
+			body: `{"version": 1, "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100, "merchantId": "seven"}]}`,
+			want: "transactions[1]",
+		},
+		{
+			name: "wrong type in transaction reports row",
+			body: `{"version": 1, "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100}, {"date": "2025-01-06", "kind": "expense", "subcategory_id": "lunch", "amount": 100, "tag_ids": "non-essential"}]}`,
+			want: "transactions[2]",
+		},
+		{
 			name: "bad version",
 			body: `{"version": 2, "transactions": []}`,
 			want: "不支援的匯入檔版本",
