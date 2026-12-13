@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 )
 
 const (
+	themeSectionGap   = 32
 	themeGridGap      = 12
 	themeGridRowExtra = 4
 	themeCardFrom     = 0.96
@@ -189,27 +191,46 @@ func (a *app) themePicker(mode string) {
 		themeScroll("theme-picker-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(32), s.Padding(16, pageX, 0)).Children(func() {
 				custom := func() []screen.Theme { return a.state.ThemeChoices(mode, screen.GroupCustom) }
-				ui.Show(func() bool { return len(custom()) > 0 }, func() { a.customThemes(custom) })
+				shown := map[string]bool{}
+				for _, th := range ui.Untrack(custom) {
+					shown[th.ID] = true
+				}
+				a.customThemes(custom, shown)
 				for _, g := range []struct{ title, group string }{{"預設", "default"}, {"內建", "builtin"}} {
-					themes := ui.Untrack(func() []screen.Theme { return a.state.ThemeChoices(mode, g.group) })
-					a.themeSection(g.title, func() string { return g.group }, func() []screen.Theme { return themes })
+					a.themeSection(g.title, ui.Untrack(func() []screen.Theme { return a.state.ThemeChoices(mode, g.group) }))
 				}
 			})
 		})
 	})
 }
 
-func (a *app) customThemes(custom func() []screen.Theme) {
-	shown := map[string]bool{}
-	for _, th := range ui.Untrack(custom) {
-		shown[themeKey(th)] = true
-	}
-	ui.Column().Key("section-自訂").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		cardTitle("自訂")
+func (a *app) customThemes(custom func() []screen.Theme, shown map[string]bool) {
+	empty := func() bool { return len(custom()) == 0 }
+	ui.Column().Key("section-自訂").Style(s.Width(s.Fill), s.Gap(8),
+		s.When(empty, s.Of(s.Height(0), s.Overflow(s.Clip), s.Margin(0, 0, -themeSectionGap)))).Children(func() {
+		ui.Show(func() bool { return !empty() }, func() { cardTitle("自訂") })
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(themeGridGap), s.Margin(0, 0, -themeGridRowExtra)).Children(func() {
-			ui.For(custom, themeKey, func(th screen.Theme) {
-				el := a.themeChoice(th)
-				if !shown[themeKey(th)] {
+			ids := ui.NewMemoFunc(func() []string {
+				var out []string
+				for _, th := range custom() {
+					out = append(out, th.ID)
+				}
+				return out
+			}, slices.Equal)
+			ui.For(ids.Get, func(id string) string { return id }, func(id string) {
+				last := screen.Theme{}
+				current := func() screen.Theme {
+					list := custom()
+					if i := slices.IndexFunc(list, func(x screen.Theme) bool { return x.ID == id }); i >= 0 {
+						last = list[i]
+					}
+					return last
+				}
+				el := ui.Column().Key(id)
+				el.Children(func() {
+					ui.DynamicOn(func() string { return themeKey(current()) }, func(string) { a.themeChoice(ui.Untrack(current)) })
+				})
+				if !shown[id] {
 					el.Style(s.Enter(s.Opacity(0), s.Scale(themeCardFrom)))
 				}
 				el.Style(s.Margin(0, 0, themeGridRowExtra), s.Exit(s.Opacity(0), s.Scale(themeCardFrom)),
@@ -219,20 +240,13 @@ func (a *app) customThemes(custom func() []screen.Theme) {
 	})
 }
 
-func (a *app) themeSection(title string, key func() string, themes func() []screen.Theme) {
+func (a *app) themeSection(title string, list []screen.Theme) {
 	ui.Column().Key("section-"+title).Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		cardTitle(title)
-		ui.DynamicOn(key, func(string) {
-			list := ui.Untrack(themes)
-			ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-				for i := 0; i < len(list); i += 2 {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-						for _, th := range list[i:min(i+2, len(list))] {
-							a.themeChoice(th)
-						}
-					})
-				}
-			})
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(themeGridGap), s.Margin(0, 0, -themeGridRowExtra)).Children(func() {
+			for _, th := range list {
+				a.themeChoice(th).Style(s.Margin(0, 0, themeGridRowExtra))
+			}
 		})
 	})
 }
@@ -294,6 +308,7 @@ const (
 )
 
 func (a *app) themeEditor(d *screen.ThemeDraft) {
+	c := ui.Current()
 	back := func() {
 		if ui.Untrack(d.Dirty) {
 			a.themeEdit.discard.Set(true)
@@ -301,7 +316,7 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 		}
 		a.state.CloseThemeDraft()
 	}
-	a.pushPageOf("theme-editor", d.Title, back, func() {
+	a.pushPageAsking("theme-editor", d.Title, back, d.Dirty, func() {
 		a.checkButton("儲存並套用", func() bool { return !d.CanSave() }, func() {
 			if a.state.SaveThemeDraft() {
 				a.platform.Haptic(HapticSuccess)
@@ -370,9 +385,12 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 	a.askDialog(a.themeEdit.remove, func() string { return "刪除「" + d.Label() + "」？" }, "", "刪除", true, func() {
 		a.themeEdit.remove.Set(false)
 		a.platform.Haptic(HapticWarning)
-		if name := a.state.DeleteThemeDraft(); name != "" {
+		id, name := d.ID, ui.Untrack(d.Label)
+		a.state.CloseThemeDraft()
+		c.After(motion("slide-out").duration, func() {
+			a.state.DeleteTheme(id)
 			a.showToast("已刪除「" + name + "」")
-		}
+		})
 	})
 }
 

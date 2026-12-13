@@ -73,6 +73,17 @@ func TestANewThemeCopiesTheThemeInUseAndSavesWithWarnings(t *testing.T) {
 	}
 }
 
+func TestAContrastJustUnderTheLimitNeverReadsAsTheLimit(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenThemePicker(false)
+	a.NewTheme()
+	d := a.ThemeDraft.Peek()
+	d.SetColor("text", "#777773")
+	if got := d.Warnings()["text"]; got != "在背景上的對比 4.49:1，低於 4.5:1" {
+		t.Errorf("文字的警告是 %q", got)
+	}
+}
+
 func TestAThemeNeedsANameToSave(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenThemePicker(false)
@@ -114,9 +125,10 @@ func TestEditingACustomThemeKeepsItAndDeletingItFallsBackToTheDefault(t *testing
 	}
 	a.EditTheme(dark.ID)
 	a.ThemeDraft.Peek().Name.Set(" 改名中 ")
-	if got := a.DeleteThemeDraft(); got != "改名中" {
-		t.Errorf("刪除回報的名稱是 %q，要和確認框一樣用草稿的名稱「改名中」", got)
+	if got := a.ThemeDraft.Peek().Label(); got != "改名中" {
+		t.Errorf("草稿的名稱是 %q，要「改名中」", got)
 	}
+	a.DeleteTheme(dark.ID)
 	st = a.Themes.Peek()
 	if len(st.CustomThemes) != 1 || st.DarkThemeID != "default-dark" || st.LightThemeID != light.ID {
 		t.Errorf("刪除使用中的深色主題後是 %+v", st)

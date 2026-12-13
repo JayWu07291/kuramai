@@ -293,13 +293,13 @@ func contrastIssues(t Theme) []contrastIssue {
 	var out []contrastIssue
 	for _, p := range textPairs {
 		if r := contrast(t.Colors[p[0]], t.Colors[p[1]]); r < textContrast {
-			out = append(out, contrastIssue{p[0], themeColorNames[p[0]], fmt.Sprintf("在%s上的對比 %.2f:1，低於 4.5:1", themeColorNames[p[1]], r)})
+			out = append(out, contrastIssue{p[0], themeColorNames[p[0]], fmt.Sprintf("在%s上的對比 %.2f:1，低於 4.5:1", themeColorNames[p[1]], floor2(r))})
 		}
 	}
 	for i, c := range t.Swatches {
 		for _, bg := range []string{"background", "surface"} {
 			if r := contrast(c, t.Colors[bg]); r < swatchContrast {
-				out = append(out, contrastIssue{swatchKey(i), fmt.Sprintf("色票 %d ", i+1), fmt.Sprintf("在%s上的對比 %.2f:1，低於 3:1", themeColorNames[bg], r)})
+				out = append(out, contrastIssue{swatchKey(i), fmt.Sprintf("色票 %d ", i+1), fmt.Sprintf("在%s上的對比 %.2f:1，低於 3:1", themeColorNames[bg], floor2(r))})
 			}
 		}
 	}
@@ -313,6 +313,8 @@ func ContrastWarnings(t Theme) []string {
 	}
 	return out
 }
+
+func floor2(r float64) float64 { return math.Floor(r*100) / 100 }
 
 func contrast(a, b string) float64 {
 	x, y := luminance(a), luminance(b)

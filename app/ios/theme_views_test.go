@@ -67,7 +67,7 @@ func TestANewThemeCopiesTheThemeInUseAndAppliesOnlyAfterTheCheck(t *testing.T) {
 	newDarkTheme(t, tt)
 	wantTexts(t, tt, "新增主題", "蔚藍漂流 副本", "名稱", "貼上主題", "複製主題", "顏色", "子類別色票", "次要文字", "色票 10")
 	retype(t, tt, "次要文字的色碼", "33444a")
-	wantTexts(t, tt, "在背景上的對比 1.81:1，低於 4.5:1")
+	wantTexts(t, tt, "在背景上的對比 1.80:1，低於 4.5:1")
 	if got := a.look.Peek().dark.TextMuted; got != s.Hex("#82959b") {
 		t.Fatalf("按 ✓ 之前次要文字已經換成 %v", got)
 	}
@@ -122,6 +122,50 @@ func TestLeavingAnEditedThemeAsksBeforeDiscarding(t *testing.T) {
 	}
 }
 
+func TestSwipingBackFromAnEditedThemeAsksAndKeepsThePageOnCancel(t *testing.T) {
+	_, tt := themeApp(t)
+	newDarkTheme(t, tt)
+	retype(t, tt, "背景的色碼", "000000")
+	tt.Advance(settleTime)
+	before, _ := tt.Find("背景的色碼")
+	tt.FingerDown(ui.Point{X: 5, Y: 400})
+	tt.FingerMove(ui.Point{X: 105, Y: 400})
+	tt.FingerMove(ui.Point{X: 300, Y: 400})
+	tt.FingerUp(ui.Point{X: 300, Y: 400})
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "放棄修改？")
+	tap(t, tt, "取消")
+	tt.Advance(settleTime)
+	after, ok := tt.Find("背景的色碼")
+	if !ok || after.X != before.X {
+		t.Errorf("取消後編輯頁在 %v（%v），要回到 %v", after.X, ok, before.X)
+	}
+}
+
+func TestANewCustomCardFadesInButAnEditedOneStays(t *testing.T) {
+	_, tt := themeApp(t)
+	newDarkTheme(t, tt)
+	click(t, tt, "儲存並套用")
+	tt.Advance(motion("slide-out").duration)
+	tt.Frame()
+	r, ok := tt.Find("蔚藍漂流 副本，使用中")
+	if !ok {
+		t.Fatalf("沒有新的主題卡：%q", tt.Texts())
+	}
+	if r.W >= themeCardW {
+		t.Errorf("新的主題卡沒有進場動畫：存檔後 300 ms 寬 %v", r.W)
+	}
+	tt.Advance(settleTime)
+	tap(t, tt, "編輯「蔚藍漂流 副本」")
+	retype(t, tt, "主色的色碼", "ff8800")
+	click(t, tt, "儲存並套用")
+	tt.Advance(motion("slide-out").duration)
+	tt.Frame()
+	if r, ok := tt.Find("蔚藍漂流 副本，使用中"); !ok || r.W != themeCardW {
+		t.Errorf("編輯後的主題卡寬 %v（%v），要停在 %d 不播進場動畫", r.W, ok, themeCardW)
+	}
+}
+
 func TestDeletingTheThemeInUseFallsBackToTheDefault(t *testing.T) {
 	a, tt := themeApp(t)
 	newDarkTheme(t, tt)
@@ -130,6 +174,7 @@ func TestDeletingTheThemeInUseFallsBackToTheDefault(t *testing.T) {
 	tap(t, tt, "刪除主題")
 	wantTexts(t, tt, "刪除「蔚藍漂流 副本」？")
 	tap(t, tt, "刪除")
+	tt.Advance(settleTime)
 	wantTexts(t, tt, "已刪除「蔚藍漂流 副本」")
 	jobs(a).drain()
 	if st := screen.LoadThemes(a.dataDir); len(st.CustomThemes) != 0 || st.DarkThemeID != "default-dark" {

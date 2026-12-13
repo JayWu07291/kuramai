@@ -251,20 +251,20 @@ func (d *ThemeDraft) Paste(raw string) bool {
 
 func (d *ThemeDraft) Text() string { return ExportThemeText(ui.Untrack(d.Theme)) }
 
-func (a *App) DeleteThemeDraft() string {
-	d := a.ThemeDraft.Peek()
-	if d == nil || !d.Editing() {
-		return ""
-	}
+func (a *App) DeleteTheme(id string) {
 	st := a.Themes.Peek()
-	st.CustomThemes = slices.DeleteFunc(slices.Clone(st.CustomThemes), func(t Theme) bool { return t.ID == d.ID })
-	if st.DarkThemeID == d.ID {
+	if indexOfTheme(st.CustomThemes, id) < 0 {
+		return
+	}
+	st.CustomThemes = slices.DeleteFunc(slices.Clone(st.CustomThemes), func(t Theme) bool { return t.ID == id })
+	if st.DarkThemeID == id {
 		st.DarkThemeID = defaultDarkID
 	}
-	if st.LightThemeID == d.ID {
+	if st.LightThemeID == id {
 		st.LightThemeID = defaultLightID
 	}
 	a.Themes.Set(st)
-	a.ThemeDraft.Set(nil)
-	return ui.Untrack(d.Label)
+	if d := a.ThemeDraft.Peek(); d != nil && d.ID == id {
+		a.ThemeDraft.Set(nil)
+	}
 }
