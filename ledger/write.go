@@ -212,7 +212,7 @@ func (src *source) merged(rows []rules.TransactionRow, keep func(rules.Transacti
 			out = append(out, r)
 		}
 	}
-	slices.SortFunc(out, func(a, b rules.TransactionRow) int { return rules.TxPositionOf(a).Compare(rules.TxPositionOf(b)) })
+	slices.SortFunc(out, rules.CompareTransactions)
 	return out
 }
 
@@ -304,9 +304,6 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 			}
 		}
 	}
-	dayEnd := func(k rules.BalanceKey) rules.TxPosition {
-		return rules.DayEndPosition(k.Date)
-	}
 	cutoff := func(date, created, id string) rules.TxPosition {
 		return rules.TxPositionAt(date, rules.KindCashCount, created, id)
 	}
@@ -347,7 +344,7 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 		}
 		for _, sale := range sales {
 			k := rules.BalanceKey{AccountID: id, Date: sale.Date, ExcludeTxID: sale.ID}
-			need(k, dayEnd(k))
+			need(k, rules.DayEndPosition(k.Date))
 		}
 	}
 	for _, e := range entries {
@@ -365,7 +362,7 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 		case rules.Transfer:
 			if accounts[en.FromAccountID].Kind == rules.AccountInvestment {
 				k := rules.BalanceKey{AccountID: en.FromAccountID, Date: en.Date, ExcludeTxID: exclude}
-				need(k, dayEnd(k))
+				need(k, rules.DayEndPosition(k.Date))
 			}
 		}
 	}

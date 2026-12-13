@@ -56,6 +56,15 @@ func TestFlushingUploadsWithoutRunningCleanup(t *testing.T) {
 	if len(reqs) != 1 || !strings.HasPrefix(reqs[0], "PUT ") {
 		t.Errorf("退背景 flush 上傳發出請求 %v，只應有 1 筆 PUT 不執行清理", reqs)
 	}
+	if st, err := a.back.coord.State(); err != nil || st.LastCleanupAt != "" {
+		t.Fatalf("退背景上傳不應寫入 LastCleanupAt：state=%+v err=%v", st, err)
+	}
+
+	a.activate()
+	jobs(a).drain()
+	if st, err := a.back.coord.State(); err != nil || st.LastCleanupAt == "" {
+		t.Errorf("回到前景同步後應補做清理並記錄 LastCleanupAt：state=%+v err=%v", st, err)
+	}
 }
 
 func TestAReinstallStartedOfflineRestoresOnceOnlineWithNoWritesInBetween(t *testing.T) {

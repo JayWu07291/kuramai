@@ -145,6 +145,7 @@ func (a *app) syncNow() {
 		return
 	}
 	online, today, now := a.state.Online(), a.today(), a.clock()
+	pushOpts := ksync.PushOptions{SkipCleanup: a.background}
 	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
 	var before syncSnap
 	var delta syncDelta
@@ -160,7 +161,7 @@ func (a *app) syncNow() {
 	}
 	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
 		before = b.captureSync()
-		delta, needRecurring, err = b.pullStep(ctx, online, now, hasRecurring, before)
+		delta, needRecurring, err = b.pullStep(ctx, online, now, hasRecurring, pushOpts, before)
 	}, func() {
 		if err != nil || !needRecurring {
 			finish(delta, err)
@@ -184,7 +185,7 @@ func (a *app) syncNow() {
 			}
 			var finalErr error
 			a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
-				delta, finalErr = b.finishSyncStep(ctx, online, now, before, delta)
+				delta, finalErr = b.finishSyncStep(ctx, online, now, pushOpts, before, delta)
 			}, func() {
 				finish(delta, finalErr)
 			})
@@ -435,12 +436,12 @@ func (a *app) ensureBgTask() {
 }
 
 func (a *app) pushNow() {
-	skipCleanup := a.background
+	opts := ksync.PushOptions{SkipCleanup: a.background}
 	var err error
 	changed := false
 	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
 		before := b.captureSync()
-		err = b.push(ctx, skipCleanup)
+		err = b.push(ctx, opts)
 		changed = b.syncChangedSince(before)
 	}, func() {
 		if changed {

@@ -61,6 +61,10 @@ func (p TxPosition) Compare(q TxPosition) int {
 
 func (p TxPosition) Before(q TxPosition) bool { return p.Compare(q) < 0 }
 
+func CompareTransactions(a, b TransactionRow) int {
+	return TxPositionOf(a).Compare(TxPositionOf(b))
+}
+
 type view struct {
 	l   Ledger
 	ctx WriteContext
@@ -150,7 +154,7 @@ func (v view) laterSales(accountID, from string) []TransactionRow {
 			out = append(out, t)
 		}
 	}
-	slices.SortFunc(out, func(x, y TransactionRow) int { return TxPositionOf(x).Compare(TxPositionOf(y)) })
+	slices.SortFunc(out, CompareTransactions)
 	return out
 }
 

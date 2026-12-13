@@ -106,7 +106,7 @@ func (b *backend) syncChangedSince(before syncSnap) bool {
 	return err == nil && (b.paired() != before.paired || !reflect.DeepEqual(before.state, after))
 }
 
-func (b *backend) pullStep(ctx context.Context, online bool, now time.Time, hasRecurring bool, before syncSnap) (syncDelta, bool, error) {
+func (b *backend) pullStep(ctx context.Context, online bool, now time.Time, hasRecurring bool, pushOpts ksync.PushOptions, before syncSnap) (syncDelta, bool, error) {
 	var d syncDelta
 	if before.paired {
 		if !online {
@@ -125,11 +125,11 @@ func (b *backend) pullStep(ctx context.Context, online bool, now time.Time, hasR
 		d.syncChanged = b.syncChangedSince(before)
 		return d, true, nil
 	}
-	d, err := b.finishSyncStep(ctx, online, now, before, d)
+	d, err := b.finishSyncStep(ctx, online, now, pushOpts, before, d)
 	return d, false, err
 }
 
-func (b *backend) finishSyncStep(ctx context.Context, online bool, now time.Time, before syncSnap, d syncDelta) (syncDelta, error) {
+func (b *backend) finishSyncStep(ctx context.Context, online bool, now time.Time, pushOpts ksync.PushOptions, before syncSnap, d syncDelta) (syncDelta, error) {
 	if online {
 		n, err := ledger.FillPendingRates(ctx, b.store, b.rates, now)
 		if n > 0 {
@@ -142,13 +142,16 @@ func (b *backend) finishSyncStep(ctx context.Context, online bool, now time.Time
 	}
 	var err error
 	if b.paired() {
-		err = b.push(ctx, false)
+		err = b.push(ctx, pushOpts)
+		if err == nil && online && !pushOpts.SkipCleanup {
+			b.coord.CleanupIfDue(ctx)
+		}
 	}
 	d.syncChanged = d.syncChanged || b.syncChangedSince(before)
 	return d, err
 }
 
-func (b *backend) push(ctx context.Context, skipCleanup bool) error {
+func (b *backend) push(ctx context.Context, opts ksync.PushOptions) error {
 	if !b.paired() {
 		return nil
 	}
@@ -156,7 +159,7 @@ func (b *backend) push(ctx context.Context, skipCleanup bool) error {
 	if err != nil || !dirty {
 		return err
 	}
-	_, err = b.coord.PushWithOptions(ctx, ksync.PushOptions{SkipCleanup: skipCleanup})
+	_, err = b.coord.PushWithOptions(ctx, opts)
 	return err
 }
 

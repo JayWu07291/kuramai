@@ -510,6 +510,31 @@ func TestPushWithSkipCleanupUploadsWithoutListingOrDeleting(t *testing.T) {
 	}
 }
 
+func TestCleanupIfDueRunsDeferredCleanupAndThrottlesWithin24Hours(t *testing.T) {
+	w := newWorld(t)
+	seedHistory(w, 34, 40*24*time.Hour)
+	d := w.paired("a")
+	d.store.commit()
+	if _, err := d.coord.PushWithOptions(bg, PushOptions{SkipCleanup: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.srv.Keys()); n != 35 {
+		t.Fatalf("跳過清理後剩下 %d 份，要 35 份", n)
+	}
+
+	d.coord.CleanupIfDue(bg)
+	keys := w.srv.Keys()
+	if len(keys) != 30 || keys[0] != snapshotKey(6) || keys[29] != snapshotKey(35) {
+		t.Errorf("補做清理後剩下 %d 份（%s..%s），要序號 6..35", len(keys), keys[0], keys[len(keys)-1])
+	}
+
+	before := len(w.srv.Requests())
+	d.coord.CleanupIfDue(bg)
+	if after := len(w.srv.Requests()); after != before {
+		t.Errorf("24 小時節流內再次 CleanupIfDue 發出 %d 次請求", after-before)
+	}
+}
+
 func TestListSnapshotsSkipsStrayObjectsAndSortsNewestFirst(t *testing.T) {
 	w := newWorld(t)
 	seedHistory(w, 3, time.Hour)

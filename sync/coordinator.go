@@ -414,7 +414,20 @@ func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (Pu
 	if st.SyncedSeq > 0 && local == st.SyncedLedgerVersion {
 		return PushResult{Seq: st.SyncedSeq}, nil
 	}
+	if !opts.SkipCleanup && !c.shouldCleanup(st) {
+		opts.SkipCleanup = true
+	}
 	return c.upload(ctx, s, st, st.SyncedSeq+1, opts)
+}
+
+func (c *Coordinator) CleanupIfDue(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil || blocked(st) != nil || st.SyncedSeq == 0 || !c.shouldCleanup(st) {
+		return
+	}
+	c.cleanup(ctx, s.client, st)
 }
 
 func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64, opts PushOptions) (PushResult, error) {
@@ -464,9 +477,6 @@ func (c *Coordinator) shouldCleanup(st SyncState) bool {
 }
 
 func (c *Coordinator) cleanup(ctx context.Context, client S3Client, st SyncState) {
-	if !c.shouldCleanup(st) {
-		return
-	}
 	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
 	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
