@@ -135,10 +135,6 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 	}
 }
 
-func readOSFile(path string) ([]byte, error) {
-	return os.ReadFile(path)
-}
-
 func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai import simple-accounting")
 	filePath := fs.String("file", "", "簡單記帳 CSV 檔案路徑（必填）")

@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,15 +36,13 @@ type preparedSubcategory struct {
 	SortOrder  int    `json:"sort_order"`
 }
 
-type preparedMerchant struct {
+type preparedNamedItem struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-type preparedTag struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
+type preparedMerchant = preparedNamedItem
+type preparedTag = preparedNamedItem
 
 type preparedTransaction struct {
 	Date          string          `json:"date"`
@@ -77,13 +77,10 @@ type preparedPlan struct {
 	expenseTotal       int64
 	incomeCount        int
 	incomeTotal        int64
+	openingAmount      int64
 	earliestDate       string
 	earliestDayStartTW time.Time
 	latestDate         string
-}
-
-func (p *preparedPlan) openingAmount() int64 {
-	return p.expenseTotal - p.incomeTotal
 }
 
 func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
@@ -114,11 +111,8 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 		}
 		now := c.d.now()
 		l := rules.NewLedger(0, defaults)
-		if _, err := l.Assemble(rules.AssembleInput{Changes: batches.batch1, Now: now}); err != nil {
-			if idx, ok := batches.findFailingPreparedRow(defaults, plan, now); ok {
-				return fmt.Errorf("預覽驗證失敗（第 %d 筆交易）：%w", idx, err)
-			}
-			return fmt.Errorf("預覽驗證失敗：%w", err)
+		if _, err := l.Assemble(rules.AssembleInput{Changes: batches.importChanges, Now: now}); err != nil {
+			return batches.describeFailure(defaults, plan, now, "預覽驗證失敗", err)
 		}
 		c.printPreparedPreview(plan)
 		return nil
@@ -162,12 +156,9 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 	}
 
 	now := c.d.now()
-	res, err := ec.store.CommitSequence(ctx, [][]rules.Change{batches.batch1, batches.batch2}, now, rules.Rates{})
+	res, err := ec.store.CommitSequence(ctx, [][]rules.Change{batches.importChanges, batches.archiveChanges}, now, rules.Rates{})
 	if err != nil {
-		if idx, ok := batches.findFailingPreparedRow(set, plan, now); ok {
-			return fmt.Errorf("第 %d 筆交易匯入失敗（已回滾）：%w", idx, err)
-		}
-		return fmt.Errorf("原子匯入失敗（已回滾）：%w", err)
+		return batches.describeFailure(set, plan, now, "原子匯入失敗（已回滾）", err)
 	}
 
 	pushRes, err := ec.coord.Push(ctx)
@@ -177,7 +168,7 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 	}
 
 	_, _ = fmt.Fprintf(c.d.stdout, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",
-		len(plan.rows), plan.expenseCount, formatMilli(plan.expenseTotal), plan.incomeCount, formatMilli(plan.incomeTotal), formatMilli(plan.openingAmount()))
+		len(plan.rows), plan.expenseCount, formatMilli(plan.expenseTotal), plan.incomeCount, formatMilli(plan.incomeTotal), formatMilli(plan.openingAmount))
 	_, _ = fmt.Fprintf(c.d.stdout, "已新增設定：子類別 %d、店家 %d、標籤 %d。\n",
 		batches.addedSubcategories, batches.addedMerchants, batches.addedTags)
 	_, _ = fmt.Fprintf(c.d.stdout, "本機備份：%s\n", backupPath)
@@ -186,10 +177,11 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 }
 
 func readPreparedFile(path string) (preparedImportFile, error) {
-	raw, err := readFileTrimBOM(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return preparedImportFile{}, fmt.Errorf("讀取匯入檔 %s：%w", path, err)
 	}
+	raw = bytes.TrimPrefix(raw, utf8BOM)
 	var pf preparedImportFile
 	if err := json.Unmarshal(raw, &pf); err != nil {
 		return preparedImportFile{}, usageErrorf("解析匯入檔 %s：%v", path, err)
@@ -200,12 +192,25 @@ func readPreparedFile(path string) (preparedImportFile, error) {
 	return pf, nil
 }
 
-func readFileTrimBOM(path string) ([]byte, error) {
-	raw, err := readOSFile(path)
-	if err != nil {
-		return nil, err
+func collectNamedItems(section string, items []preparedNamedItem, existingIDs map[string]bool) ([]preparedNamedItem, error) {
+	seen := make(map[string]bool, len(items))
+	out := make([]preparedNamedItem, 0, len(items))
+	for i, item := range items {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			return nil, usageErrorf("%s[%d] 缺少 id", section, i)
+		}
+		if seen[id] {
+			return nil, usageErrorf("%s 重複 id：%s", section, id)
+		}
+		seen[id] = true
+		existingIDs[id] = true
+		out = append(out, preparedNamedItem{
+			ID:   id,
+			Name: strings.TrimSpace(item.Name),
+		})
 	}
-	return bytes.TrimPrefix(raw, utf8BOM), nil
+	return out, nil
 }
 
 func buildPreparedPlan(pf preparedImportFile, existing rules.Settings) (*preparedPlan, error) {
@@ -260,44 +265,26 @@ func buildPreparedPlan(pf preparedImportFile, existing rules.Settings) (*prepare
 	for _, m := range existing.Merchants {
 		knownMerchants[m.ID] = true
 	}
-	seenNewMerchant := make(map[string]bool, len(pf.Merchants))
-	merchants := make([]rules.Merchant, 0, len(pf.Merchants))
-	for i, m := range pf.Merchants {
-		id := strings.TrimSpace(m.ID)
-		if id == "" {
-			return nil, usageErrorf("merchants[%d] 缺少 id", i)
-		}
-		if seenNewMerchant[id] {
-			return nil, usageErrorf("merchants 重複 id：%s", id)
-		}
-		seenNewMerchant[id] = true
-		knownMerchants[id] = true
-		merchants = append(merchants, rules.Merchant{
-			ID:   id,
-			Name: strings.TrimSpace(m.Name),
-		})
+	namedMerchants, err := collectNamedItems("merchants", pf.Merchants, knownMerchants)
+	if err != nil {
+		return nil, err
+	}
+	merchants := make([]rules.Merchant, len(namedMerchants))
+	for i, m := range namedMerchants {
+		merchants[i] = rules.Merchant{ID: m.ID, Name: m.Name}
 	}
 
 	knownTags := make(map[string]bool, len(existing.Tags)+len(pf.Tags))
 	for _, t := range existing.Tags {
 		knownTags[t.ID] = true
 	}
-	seenNewTag := make(map[string]bool, len(pf.Tags))
-	tags := make([]rules.Tag, 0, len(pf.Tags))
-	for i, t := range pf.Tags {
-		id := strings.TrimSpace(t.ID)
-		if id == "" {
-			return nil, usageErrorf("tags[%d] 缺少 id", i)
-		}
-		if seenNewTag[id] {
-			return nil, usageErrorf("tags 重複 id：%s", id)
-		}
-		seenNewTag[id] = true
-		knownTags[id] = true
-		tags = append(tags, rules.Tag{
-			ID:   id,
-			Name: strings.TrimSpace(t.Name),
-		})
+	namedTags, err := collectNamedItems("tags", pf.Tags, knownTags)
+	if err != nil {
+		return nil, err
+	}
+	tags := make([]rules.Tag, len(namedTags))
+	for i, t := range namedTags {
+		tags[i] = rules.Tag{ID: t.ID, Name: t.Name}
 	}
 
 	plan := &preparedPlan{
@@ -336,7 +323,7 @@ func buildPreparedPlan(pf preparedImportFile, existing rules.Settings) (*prepare
 		for _, rawTag := range tx.TagIDs {
 			tid := strings.TrimSpace(rawTag)
 			if tid == "" {
-				continue
+				return nil, usageErrorf("transactions[%d] 包含空白標籤 ID", rowNum)
 			}
 			if !knownTags[tid] {
 				return nil, usageErrorf("transactions[%d] 找不到標籤 %q", rowNum, tid)
@@ -360,10 +347,18 @@ func buildPreparedPlan(pf preparedImportFile, existing rules.Settings) (*prepare
 		})
 		if kind == rules.KindExpense {
 			plan.expenseCount++
-			plan.expenseTotal += amt
+			sum, ok := addInt64Checked(plan.expenseTotal, amt)
+			if !ok {
+				return nil, usageErrorf("transactions[%d] 支出合計超出範圍", rowNum)
+			}
+			plan.expenseTotal = sum
 		} else {
 			plan.incomeCount++
-			plan.incomeTotal += amt
+			sum, ok := addInt64Checked(plan.incomeTotal, amt)
+			if !ok {
+				return nil, usageErrorf("transactions[%d] 收入合計超出範圍", rowNum)
+			}
+			plan.incomeTotal = sum
 		}
 		if plan.earliestDate == "" || dateStr < plan.earliestDate {
 			plan.earliestDate = dateStr
@@ -374,6 +369,12 @@ func buildPreparedPlan(pf preparedImportFile, existing rules.Settings) (*prepare
 		}
 	}
 
+	opening, ok := subInt64Checked(plan.expenseTotal, plan.incomeTotal)
+	if !ok {
+		return nil, usageErrorf("期初餘額計算超出範圍")
+	}
+	plan.openingAmount = opening
+
 	slices.SortStableFunc(plan.rows, func(a, b preparedRow) int {
 		return cmp.Compare(a.date, b.date)
 	})
@@ -381,22 +382,52 @@ func buildPreparedPlan(pf preparedImportFile, existing rules.Settings) (*prepare
 	return plan, nil
 }
 
+func addInt64Checked(a, b int64) (int64, bool) {
+	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
+		return 0, false
+	}
+	return a + b, true
+}
+
+func subInt64Checked(a, b int64) (int64, bool) {
+	if (b < 0 && a > math.MaxInt64+b) || (b > 0 && a < math.MinInt64+b) {
+		return 0, false
+	}
+	return a - b, true
+}
+
 func parsePreparedAmount(raw json.RawMessage) (int64, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
 		return 0, fmt.Errorf("金額不能為空")
 	}
+	var s string
 	if strings.HasPrefix(trimmed, "\"") {
-		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return 0, err
 		}
-		return parseSimpleAccountingAmount(s)
+		s = strings.TrimSpace(s)
+	} else {
+		if _, err := strconv.ParseFloat(trimmed, 64); err != nil {
+			return 0, fmt.Errorf("無法解析金額 %q", trimmed)
+		}
+		s = trimmed
 	}
-	if _, err := strconv.ParseFloat(trimmed, 64); err != nil {
-		return 0, fmt.Errorf("無法解析金額 %q", trimmed)
+	neg := strings.HasPrefix(s, "-")
+	if neg {
+		s = strings.TrimSpace(strings.TrimPrefix(s, "-"))
+		if s == "" || strings.HasPrefix(s, "-") || strings.HasPrefix(s, "+") {
+			return 0, fmt.Errorf("金額格式錯誤 %q", string(raw))
+		}
 	}
-	return parseSimpleAccountingAmount(trimmed)
+	mag, err := parseSimpleAccountingAmount(s)
+	if err != nil {
+		return 0, err
+	}
+	if neg {
+		return -mag, nil
+	}
+	return mag, nil
 }
 
 func (c *cli) printPreparedPreview(p *preparedPlan) {
@@ -404,45 +435,50 @@ func (c *cli) printPreparedPreview(p *preparedPlan) {
 	_, _ = fmt.Fprintf(c.d.stdout, "  總筆數：%d（日期範圍：%s ～ %s）\n", len(p.rows), p.earliestDate, p.latestDate)
 	_, _ = fmt.Fprintf(c.d.stdout, "  支出：%d 筆，合計 %s\n", p.expenseCount, formatMilli(p.expenseTotal))
 	_, _ = fmt.Fprintf(c.d.stdout, "  收入：%d 筆，合計 %s\n", p.incomeCount, formatMilli(p.incomeTotal))
-	_, _ = fmt.Fprintf(c.d.stdout, "  「簡單記帳」開帳日：%s，期初餘額：%s（匯入後餘額 0）\n", p.earliestDate, formatMilli(p.openingAmount()))
+	_, _ = fmt.Fprintf(c.d.stdout, "  「簡單記帳」開帳日：%s，期初餘額：%s（匯入後餘額 0）\n", p.earliestDate, formatMilli(p.openingAmount))
 	_, _ = fmt.Fprintf(c.d.stdout, "  宣告設定：子類別 %d、店家 %d、標籤 %d\n", len(p.subcategories), len(p.merchants), len(p.tags))
-	_, _ = fmt.Fprintf(c.d.stdout, "  驗證狀態：格式與設定參照全部正常，可執行正式匯入。\n")
+	_, _ = fmt.Fprintf(c.d.stdout, "  驗證狀態：已依預設設定完成離線格式與 rules 驗證（正式匯入時會再以同步後的帳本設定重驗）。\n")
 }
 
 type preparedBatches struct {
 	account            rules.PaymentAccount
 	opening            rules.NewTransaction
 	setupChanges       []rules.Change
+	setupLabels        []string
 	txChanges          []rules.NewTransaction
-	batch1             []rules.Change
-	batch2             []rules.Change
+	importChanges      []rules.Change
+	archiveChanges     []rules.Change
 	addedSubcategories int
 	addedMerchants     int
 	addedTags          int
 }
 
 func (c *cli) buildPreparedBatches(set rules.Settings, plan *preparedPlan) (preparedBatches, error) {
-	existingSub := make(map[string]bool, len(set.Subcategories))
+	existingSub := make(map[string]rules.Subcategory, len(set.Subcategories))
 	maxSubOrder := make(map[string]int, len(set.Categories))
 	for _, sub := range set.Subcategories {
-		existingSub[sub.ID] = true
+		existingSub[sub.ID] = sub
 		if !sub.IsSystem && sub.SortOrder > maxSubOrder[sub.CategoryID] {
 			maxSubOrder[sub.CategoryID] = sub.SortOrder
 		}
 	}
-	existingTag := make(map[string]bool, len(set.Tags))
+	existingTag := make(map[string]rules.Tag, len(set.Tags))
 	for _, t := range set.Tags {
-		existingTag[t.ID] = true
+		existingTag[t.ID] = t
 	}
-	existingMerchant := make(map[string]bool, len(set.Merchants))
+	existingMerchant := make(map[string]rules.Merchant, len(set.Merchants))
 	for _, m := range set.Merchants {
-		existingMerchant[m.ID] = true
+		existingMerchant[m.ID] = m
 	}
 
 	var setupChanges []rules.Change
+	var setupLabels []string
 	addedSub, addedTag, addedMerchant := 0, 0, 0
-	for _, sub := range plan.subcategories {
-		if existingSub[sub.ID] {
+	for i, sub := range plan.subcategories {
+		if prev, ok := existingSub[sub.ID]; ok {
+			if prev.CategoryID != sub.CategoryID || prev.Kind != sub.Kind || prev.Name != sub.Name {
+				return preparedBatches{}, usageErrorf("subcategories[%d] (%s) 與帳本既有子類別設定衝突（既有：%s/%s）", i, sub.ID, prev.CategoryID, prev.Name)
+			}
 			continue
 		}
 		if sub.SortOrder <= 0 {
@@ -450,20 +486,29 @@ func (c *cli) buildPreparedBatches(set rules.Settings, plan *preparedPlan) (prep
 			sub.SortOrder = maxSubOrder[sub.CategoryID]
 		}
 		setupChanges = append(setupChanges, rules.SaveSubcategory{Subcategory: sub})
+		setupLabels = append(setupLabels, fmt.Sprintf("subcategories[%d] (%s)", i, sub.ID))
 		addedSub++
 	}
-	for _, tag := range plan.tags {
-		if existingTag[tag.ID] {
+	for i, tag := range plan.tags {
+		if prev, ok := existingTag[tag.ID]; ok {
+			if prev.Name != tag.Name {
+				return preparedBatches{}, usageErrorf("tags[%d] (%s) 與帳本既有標籤名稱衝突（既有：%s）", i, tag.ID, prev.Name)
+			}
 			continue
 		}
 		setupChanges = append(setupChanges, rules.SaveTag{Tag: tag})
+		setupLabels = append(setupLabels, fmt.Sprintf("tags[%d] (%s)", i, tag.ID))
 		addedTag++
 	}
-	for _, m := range plan.merchants {
-		if existingMerchant[m.ID] {
+	for i, m := range plan.merchants {
+		if prev, ok := existingMerchant[m.ID]; ok {
+			if prev.Name != m.Name {
+				return preparedBatches{}, usageErrorf("merchants[%d] (%s) 與帳本既有店家名稱衝突（既有：%s）", i, m.ID, prev.Name)
+			}
 			continue
 		}
 		setupChanges = append(setupChanges, rules.SaveMerchant{Merchant: m})
+		setupLabels = append(setupLabels, fmt.Sprintf("merchants[%d] (%s)", i, m.ID))
 		addedMerchant++
 	}
 
@@ -492,13 +537,13 @@ func (c *cli) buildPreparedBatches(set rules.Settings, plan *preparedPlan) (prep
 		Entry: rules.OpeningBalance{
 			Date:             plan.earliestDate,
 			PaymentAccountID: account.ID,
-			Amount:           plan.openingAmount(),
+			Amount:           plan.openingAmount,
 		},
 	}
 
-	batch1 := make([]rules.Change, 0, len(setupChanges)+2+len(plan.rows))
-	batch1 = append(batch1, setupChanges...)
-	batch1 = append(batch1, rules.SavePaymentAccount{Account: account}, openingChange)
+	importChanges := make([]rules.Change, 0, len(setupChanges)+2+len(plan.rows))
+	importChanges = append(importChanges, setupChanges...)
+	importChanges = append(importChanges, rules.SavePaymentAccount{Account: account}, openingChange)
 
 	txChanges := make([]rules.NewTransaction, 0, len(plan.rows))
 	dateCounts := make(map[string]int)
@@ -511,70 +556,78 @@ func (c *cli) buildPreparedBatches(set rules.Settings, plan *preparedPlan) (prep
 		if err != nil {
 			return preparedBatches{}, err
 		}
-		var entry rules.Entry
-		switch r.kind {
-		case rules.KindExpense:
-			entry = rules.Expense{
-				Date:             r.date,
-				Item:             r.item,
-				MerchantID:       r.merchantID,
-				Note:             r.note,
-				SubcategoryID:    r.subcategoryID,
-				PaymentAccountID: account.ID,
-				PaymentMethod:    rules.MethodCash,
-				Amount:           r.amount,
-				Currency:         rules.HomeCurrency,
-				TagIDs:           r.tagIDs,
-			}
-		case rules.KindIncome:
-			entry = rules.Income{
-				Date:             r.date,
-				Item:             r.item,
-				MerchantID:       r.merchantID,
-				Note:             r.note,
-				SubcategoryID:    r.subcategoryID,
-				PaymentAccountID: account.ID,
-				Amount:           r.amount,
-				Currency:         rules.HomeCurrency,
-				TagIDs:           r.tagIDs,
-			}
-		}
 		nt := rules.NewTransaction{
 			TxID:      txID,
 			CreatedAt: createdAt,
-			Entry:     entry,
+			Entry:     buildPreparedEntry(r, account.ID),
 		}
 		txChanges = append(txChanges, nt)
-		batch1 = append(batch1, nt)
+		importChanges = append(importChanges, nt)
 	}
 
 	archived := account
 	archived.Archived = true
-	batch2 := []rules.Change{rules.SavePaymentAccount{Account: archived, AllowArchiveLast: true}}
+	archiveChanges := []rules.Change{rules.SavePaymentAccount{Account: archived, AllowArchiveLast: true}}
 
 	return preparedBatches{
 		account:            account,
 		opening:            openingChange,
 		setupChanges:       setupChanges,
+		setupLabels:        setupLabels,
 		txChanges:          txChanges,
-		batch1:             batch1,
-		batch2:             batch2,
+		importChanges:      importChanges,
+		archiveChanges:     archiveChanges,
 		addedSubcategories: addedSub,
 		addedMerchants:     addedMerchant,
 		addedTags:          addedTag,
 	}, nil
 }
 
-func (b preparedBatches) findFailingPreparedRow(set rules.Settings, plan *preparedPlan, now time.Time) (int, bool) {
-	l := rules.NewLedger(0, set)
-	setupChanges := make([]rules.Change, 0, len(b.setupChanges)+2)
-	setupChanges = append(setupChanges, b.setupChanges...)
-	setupChanges = append(setupChanges, rules.SavePaymentAccount{Account: b.account}, b.opening)
-	setup, err := l.Assemble(rules.AssembleInput{Changes: setupChanges, Now: now})
-	if err != nil {
-		return 0, false
+func buildPreparedEntry(r preparedRow, accountID string) rules.Entry {
+	if r.kind == rules.KindIncome {
+		return rules.Income{
+			Date:             r.date,
+			Item:             r.item,
+			MerchantID:       r.merchantID,
+			Note:             r.note,
+			SubcategoryID:    r.subcategoryID,
+			PaymentAccountID: accountID,
+			Amount:           r.amount,
+			Currency:         rules.HomeCurrency,
+			TagIDs:           r.tagIDs,
+		}
 	}
-	l = l.Apply(setup, 0)
+	return rules.Expense{
+		Date:             r.date,
+		Item:             r.item,
+		MerchantID:       r.merchantID,
+		Note:             r.note,
+		SubcategoryID:    r.subcategoryID,
+		PaymentAccountID: accountID,
+		PaymentMethod:    rules.MethodCash,
+		Amount:           r.amount,
+		Currency:         rules.HomeCurrency,
+		TagIDs:           r.tagIDs,
+	}
+}
+
+func (b preparedBatches) describeFailure(set rules.Settings, plan *preparedPlan, now time.Time, prefix string, cause error) error {
+	l := rules.NewLedger(0, set)
+	for i, ch := range b.setupChanges {
+		commit, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{ch}, Now: now})
+		if err != nil {
+			return fmt.Errorf("%s（%s）：%w", prefix, b.setupLabels[i], err)
+		}
+		l = l.Apply(commit, 0)
+	}
+	acctCommit, err := l.Assemble(rules.AssembleInput{
+		Changes: []rules.Change{rules.SavePaymentAccount{Account: b.account}, b.opening},
+		Now:     now,
+	})
+	if err != nil {
+		return fmt.Errorf("%s（建立帳戶與期初餘額）：%w", prefix, err)
+	}
+	l = l.Apply(acctCommit, 0)
 
 	wctx := rules.WriteContext{
 		OpeningDates: map[string]string{b.account.ID: plan.earliestDate},
@@ -582,7 +635,7 @@ func (b preparedBatches) findFailingPreparedRow(set rules.Settings, plan *prepar
 	seenIDs := map[string]bool{b.opening.TxID: true}
 	for i, nt := range b.txChanges {
 		if seenIDs[nt.TxID] {
-			return plan.rows[i].index, true
+			return fmt.Errorf("%s（第 %d 筆交易）：%w", prefix, plan.rows[i].index, cause)
 		}
 		seenIDs[nt.TxID] = true
 		if _, err := l.Assemble(rules.AssembleInput{
@@ -590,8 +643,8 @@ func (b preparedBatches) findFailingPreparedRow(set rules.Settings, plan *prepar
 			Now:     now,
 			Ctx:     wctx,
 		}); err != nil {
-			return plan.rows[i].index, true
+			return fmt.Errorf("%s（第 %d 筆交易）：%w", prefix, plan.rows[i].index, err)
 		}
 	}
-	return 0, false
+	return fmt.Errorf("%s：%w", prefix, cause)
 }

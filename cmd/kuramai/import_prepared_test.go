@@ -79,9 +79,24 @@ func TestImportPreparedPreviewRejectsInvalidRulesAndSchema(t *testing.T) {
 			want: "找不到標籤",
 		},
 		{
+			name: "empty tag id rejected",
+			body: `{"version": 1, "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100, "tag_ids": [""]}]}`,
+			want: "包含空白標籤 ID",
+		},
+		{
+			name: "overflowing expense total rejected",
+			body: `{"version": 1, "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 5000000000000000}, {"date": "2025-01-06", "kind": "expense", "subcategory_id": "lunch", "amount": 5000000000000000}]}`,
+			want: "支出合計超出範圍",
+		},
+		{
+			name: "existing tag name mismatch rejected",
+			body: `{"version": 1, "tags": [{"id": "non-essential", "name": "改名衝突"}], "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100, "tag_ids": ["non-essential"]}]}`,
+			want: "與帳本既有標籤名稱衝突",
+		},
+		{
 			name: "invalid icon caught by rules dry-run",
 			body: `{"version": 1, "subcategories": [{"id": "bad", "category_id": "living", "kind": "expense", "name": "測試", "icon": "not-an-icon", "swatch": 1}], "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "bad", "amount": 100}]}`,
-			want: "圖示必須是分類管理裡的其中一個",
+			want: "subcategories[0] (bad)",
 		},
 		{
 			name: "duplicate merchant name caught by rules dry-run",
@@ -129,6 +144,7 @@ func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
     {"date": "2025-01-10", "kind": "expense", "subcategory_id": "lunch", "amount": 120, "item": "", "merchant_id": "seven", "tag_ids": ["non-essential"]},
     {"date": "2025-01-10", "kind": "expense", "subcategory_id": "medicine", "amount": 90, "item": "佳胃", "merchant_id": "jifa", "note": "常備藥"},
     {"date": "2025-01-11", "kind": "expense", "subcategory_id": "shipping", "amount": 350, "item": "Tenso 空運", "tag_ids": ["proxy", "non-essential"]},
+    {"date": "2025-01-11", "kind": "expense", "subcategory_id": "lunch", "amount": -50, "item": "餐點退款", "merchant_id": "seven"},
     {"date": "2025-01-12", "kind": "income", "subcategory_id": "resale", "amount": 200, "item": "舊鍵盤", "tag_ids": ["travel"]}
   ]
 }`
@@ -138,7 +154,7 @@ func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("匯入失敗 code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
-	if !strings.Contains(out, "已匯入 4 筆交易") || !strings.Contains(out, "子類別 2、店家 2、標籤 2") {
+	if !strings.Contains(out, "已匯入 5 筆交易") || !strings.Contains(out, "子類別 2、店家 2、標籤 2") {
 		t.Errorf("輸出不符合預期：\n%s", out)
 	}
 	requireSingleBackup(t, h.dir, "test.db.import.*.bak")
@@ -171,12 +187,12 @@ func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(txs) != 4 {
-		t.Fatalf("預期 4 筆存活交易，得到 %d", len(txs))
+	if len(txs) != 5 {
+		t.Fatalf("預期 5 筆存活交易，得到 %d", len(txs))
 	}
-	var foundSeven, foundJifa bool
+	var foundSeven, foundSevenRefund, foundJifa bool
 	for _, tx := range txs {
-		if tx.Row.MerchantID != nil && *tx.Row.MerchantID == "seven" {
+		if tx.Row.MerchantID != nil && *tx.Row.MerchantID == "seven" && tx.Row.OrigAmount == 120_000 {
 			foundSeven = true
 			if tx.Row.Item != "午餐" {
 				t.Errorf("7-11 空品項應自動填入子類別名「午餐」，得到 %q", tx.Row.Item)
@@ -185,6 +201,9 @@ func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
 				t.Errorf("7-11 標籤不符：%v", tx.Row.TagIDs)
 			}
 		}
+		if tx.Row.MerchantID != nil && *tx.Row.MerchantID == "seven" && tx.Row.OrigAmount == -50_000 {
+			foundSevenRefund = true
+		}
 		if tx.Row.MerchantID != nil && *tx.Row.MerchantID == "jifa" {
 			foundJifa = true
 			if tx.Row.Item != "佳胃" || tx.Row.Note == nil || *tx.Row.Note != "常備藥" {
@@ -192,8 +211,8 @@ func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
 			}
 		}
 	}
-	if !foundSeven || !foundJifa {
-		t.Errorf("缺少預期的店家交易：foundSeven=%v foundJifa=%v", foundSeven, foundJifa)
+	if !foundSeven || !foundSevenRefund || !foundJifa {
+		t.Errorf("缺少預期的店家交易：foundSeven=%v foundSevenRefund=%v foundJifa=%v", foundSeven, foundSevenRefund, foundJifa)
 	}
 
 	keys := srv.Keys()
