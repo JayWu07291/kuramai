@@ -125,8 +125,15 @@ func FillPendingRates(ctx context.Context, store *Store, fetcher RateFetcher, no
 	if len(changes) == 0 {
 		return 0, nil
 	}
-	if _, err := store.Commit(ctx, changes, now, rates); err != nil {
+	res, err := store.Commit(ctx, changes, now, rates)
+	if err != nil {
 		return 0, err
 	}
-	return len(changes), nil
+	filled := 0
+	for _, c := range changes {
+		if slices.Contains(res.TxIDs, c.(rules.FillEstimate).TxID) {
+			filled++
+		}
+	}
+	return filled, nil
 }

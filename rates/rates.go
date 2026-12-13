@@ -62,14 +62,19 @@ func (c *Client) Today() string {
 	return TodayAt(now())
 }
 
-func (c *Client) MarketRate(ctx context.Context, currency, date string) (rules.Rate, error) {
+func (c *Client) Cached(currency, date string) (rules.Rate, bool) {
 	key := rules.RateDay{Currency: currency, Date: date}
 	c.mu.Lock()
 	rate, ok := c.cache[key]
 	c.mu.Unlock()
-	if ok {
+	return rate, ok
+}
+
+func (c *Client) MarketRate(ctx context.Context, currency, date string) (rules.Rate, error) {
+	if rate, ok := c.Cached(currency, date); ok {
 		return rate, nil
 	}
+	key := rules.RateDay{Currency: currency, Date: date}
 	rate, err := c.fetchMarketRate(ctx, currency, date)
 	if err != nil {
 		return 0, fmt.Errorf("取不到 %s %s 的市場匯率：%w", currency, date, err)

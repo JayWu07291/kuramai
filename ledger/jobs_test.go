@@ -141,3 +141,40 @@ func TestFillPendingRatesFillsTheDatesItGotInOneCommitAndKeepsTheRest(t *testing
 		t.Errorf("全部取不到匯率時補算 %d 筆（%v），要 0 筆且不寫入", n, err)
 	}
 }
+
+type hookRateFetcher struct {
+	onFetch func()
+	rate    rules.Rate
+}
+
+func (h *hookRateFetcher) MarketRate(context.Context, string, string) (rules.Rate, error) {
+	if h.onFetch != nil {
+		h.onFetch()
+	}
+	return h.rate, nil
+}
+
+func TestOverlappingFillPendingRatesReturnsZeroWhenAlreadyFilled(t *testing.T) {
+	s, _ := newStore(t)
+	offline := rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: "2026-11-03"}}}
+	mustCommit(t, s, at(1), offline, rules.NewTransaction{
+		TxID: "jp-overlap", CreatedAt: at(1),
+		Entry: rules.Expense{Date: "2026-11-03", SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", Amount: 1000 * k, Currency: "JPY"},
+	})
+	firstDone := false
+	n, err := FillPendingRates(bg, s, &hookRateFetcher{
+		rate: 0.21,
+		onFetch: func() {
+			if firstDone {
+				return
+			}
+			firstDone = true
+			if got, ferr := FillPendingRates(bg, s, &fakeRates{rates: map[string]rules.Rate{"JPY@2026-11-03": 0.21}}, at(2)); ferr != nil || got != 1 {
+				t.Errorf("先完成的補算得到 %d（%v），要 1", got, ferr)
+			}
+		},
+	}, at(3))
+	if err != nil || n != 0 {
+		t.Errorf("重複補算應回傳 0（無實際變更），得到 %d（%v）", n, err)
+	}
+}

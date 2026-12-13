@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -47,6 +48,15 @@ func waitSignal(t *testing.T, ch <-chan struct{}, label string) {
 	case <-time.After(3 * time.Second):
 		t.Fatalf("等待 %s 逾時", label)
 	}
+}
+
+func closeStore(t *testing.T, a *app) {
+	t.Helper()
+	t.Cleanup(func() {
+		if a.back != nil {
+			_ = a.back.store.Close()
+		}
+	})
 }
 
 func blockingRateServer(t *testing.T) (srv *httptest.Server, started <-chan struct{}, release func()) {
@@ -117,11 +127,7 @@ func TestColdStartRendersLocalHomeBeforeBlockedNetworkResponds(t *testing.T) {
 	if err := a.creds.Save(creds); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if a.back != nil {
-			_ = a.back.store.Close()
-		}
-	})
+	closeStore(t, a)
 
 	tt := tester(a)
 	a.start()
@@ -186,11 +192,7 @@ func TestLocalWriteSearchAndCashCountDoNotBlockWhileNetworkHangs(t *testing.T) {
 	if err := a.creds.Save(creds); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if a.back != nil {
-			_ = a.back.store.Close()
-		}
-	})
+	closeStore(t, a)
 
 	tt := tester(a)
 	a.start()
@@ -254,11 +256,7 @@ func TestSyncPipelineSkipsReloadWhenNothingChangedAndOnlyUpdatesSyncOnDivergence
 	tt := tester(a)
 	a.start()
 	jobs(a).drain()
-	t.Cleanup(func() {
-		if a.back != nil {
-			_ = a.back.store.Close()
-		}
-	})
+	closeStore(t, a)
 	tt.Frame()
 	wantTexts(t, tt, "午餐")
 
@@ -268,7 +266,7 @@ func TestSyncPipelineSkipsReloadWhenNothingChangedAndOnlyUpdatesSyncOnDivergence
 		t.Errorf("雲端與本機都沒有變動時，syncPipeline 後還派送了 %d 個 dbWorker 任務", n)
 	}
 
-	pcPushesSecond(t, creds)
+	pcPushesSnack(t, creds)
 	a.syncNow()
 
 	tap(t, tt, "記一筆", "晚餐", "2", "0", "0", "OK")
@@ -289,7 +287,7 @@ func TestSyncPipelineSkipsReloadWhenNothingChangedAndOnlyUpdatesSyncOnDivergence
 	}
 }
 
-func pcPushesSecond(t *testing.T, creds ksync.Credentials) {
+func pcPushesSnack(t *testing.T, creds ksync.Credentials) {
 	t.Helper()
 	s := entrySettings()
 	pc, err := ledger.Open(context.Background(), filepath.Join(t.TempDir(), "pc2.db"), ledger.OpenOptions{Defaults: &s})
@@ -519,11 +517,7 @@ func TestForeignWriteMissingRateCommitsImmediatelyAndFillsInBackground(t *testin
 	a.defaults = &s
 	a.rates = rates.New(rates.Config{Now: noon, URLs: []string{rateSrv.URL + "/{tag}/{code}"}})
 	a.run = lr
-	t.Cleanup(func() {
-		if a.back != nil {
-			_ = a.back.store.Close()
-		}
-	})
+	closeStore(t, a)
 
 	tt := tester(a)
 	a.start()
@@ -578,11 +572,7 @@ func TestFlushingDuringColdStartProtectsSubsequentSyncNow(t *testing.T) {
 	s := entrySettings()
 	a.defaults = &s
 	_ = a.creds.Save(creds)
-	t.Cleanup(func() {
-		if a.back != nil {
-			_ = a.back.store.Close()
-		}
-	})
+	closeStore(t, a)
 	a.start()
 	a.flush()
 	jobs(a).drainDB()
@@ -594,6 +584,47 @@ func TestFlushingDuringColdStartProtectsSubsequentSyncNow(t *testing.T) {
 	if p.tasksEnded != 1 {
 		t.Errorf("syncNow 完成後結束 %d 個背景任務，要 1 個", p.tasksEnded)
 	}
+}
+
+func TestForeignWriteUsesCachedRateWithoutPendingFill(t *testing.T) {
+	rateSrv, _, releaseRate := blockingRateServer(t)
+	releaseRate()
+
+	a, tt := startedApp(t, func(a *app) {
+		a.rates = rates.New(rates.Config{Now: noon, URLs: []string{rateSrv.URL + "/{tag}/{code}"}})
+	})
+	if _, err := a.rates.MarketRate(bg, "JPY", today); err != nil {
+		t.Fatal(err)
+	}
+
+	jpySub := screen.Submission{
+		ID: screen.NewID(),
+		Changes: []rules.Change{rules.NewTransaction{
+			TxID: screen.NewID(), CreatedAt: noon(),
+			Entry: rules.Expense{
+				Date: today, SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", PaymentMethod: rules.MethodCash,
+				Item: "大阪章魚燒", Amount: 1_000_000, Currency: "JPY",
+			},
+		}},
+	}
+	var writeErr error
+	a.write(jpySub, "已儲存", func(err error) { writeErr = err })
+	jobs(a).drainDB()
+	tt.Frame()
+	if writeErr != nil {
+		t.Fatalf("已快取匯率的外幣寫入失敗：%v", writeErr)
+	}
+	if keys, err := a.back.store.PendingRateKeys(bg); err != nil || len(keys) != 0 {
+		t.Fatalf("已快取匯率不該寫成待補算：keys=%v err=%v", keys, err)
+	}
+	wantTexts(t, tt, "大阪章魚燒", "$-210")
+}
+
+func TestStaleMonthReadingErrorDoesNotOverwriteNewMonth(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	reading{readFor: readFor{month: "2026-10"}, err: errors.New("stale read error")}.apply(&a.state)
+	tt.Frame()
+	noTexts(t, tt, "讀不到這個月的帳")
 }
 
 func TestFlushingDuringSyncNowHoldsBackgroundTaskUntilSyncEnds(t *testing.T) {

@@ -29,6 +29,29 @@ func (s *Store) Commit(ctx context.Context, changes []rules.Change, now time.Tim
 	return s.CommitSequence(ctx, [][]rules.Change{changes}, now, rates)
 }
 
+func (s *Store) CommitAtVersion(ctx context.Context, changes []rules.Change, now time.Time, rates rules.Rates, expectedVersion int64) (view.CommitResult, error) {
+	p, err := s.plan(ctx, [][]rules.Change{changes}, now, rates)
+	if err != nil {
+		return view.CommitResult{}, err
+	}
+	if p.version != expectedVersion {
+		return view.CommitResult{}, fmt.Errorf("帳本版本是 %d，預期 %d：%w", p.version, expectedVersion, view.ErrVersionConflict)
+	}
+	if len(p.stmts) == 0 {
+		return view.CommitResult{LedgerVersion: p.version}, nil
+	}
+	if s.beforeWrite != nil {
+		s.beforeWrite()
+	}
+	if err := s.write(ctx, p); err != nil {
+		if errors.Is(err, errVersionMismatch) {
+			return view.CommitResult{}, fmt.Errorf("%w：%w", view.ErrVersionConflict, err)
+		}
+		return view.CommitResult{}, err
+	}
+	return view.CommitResult{LedgerVersion: p.version + 1, TxIDs: p.txIDs}, nil
+}
+
 func (s *Store) CommitSequence(ctx context.Context, batches [][]rules.Change, now time.Time, rates rules.Rates) (view.CommitResult, error) {
 	for attempt := 0; ; attempt++ {
 		p, err := s.plan(ctx, batches, now, rates)

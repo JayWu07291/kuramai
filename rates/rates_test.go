@@ -158,8 +158,14 @@ func TestTheFetchedRateIsKeptWithoutRoundingAndCachedInMemory(t *testing.T) {
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", twd("jpy", "0.2156789012345"))
 	c := newClient(f, 0)
+	if _, ok := c.Cached("JPY", "2026-11-11"); ok {
+		t.Fatal("抓取前不該有快取")
+	}
 	if got, err := c.MarketRate(t.Context(), "JPY", "2026-11-11"); err != nil || got != 0.2156789012345 {
 		t.Fatalf("匯率 %v，錯誤 %v", got, err)
+	}
+	if got, ok := c.Cached("JPY", "2026-11-11"); !ok || got != 0.2156789012345 {
+		t.Fatalf("Cached 回傳 (%v, %v)，要 (0.2156789012345, true)", got, ok)
 	}
 	if got, err := c.MarketRate(t.Context(), "JPY", "2026-11-11"); err != nil || got != 0.2156789012345 {
 		t.Fatalf("快取匯率 %v，錯誤 %v", got, err)

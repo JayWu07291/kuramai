@@ -12,6 +12,7 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
+	"github.com/egoist/mygo/ui"
 )
 
 func (a *app) clock() time.Time {
@@ -21,10 +22,7 @@ func (a *app) clock() time.Time {
 	return time.Now()
 }
 
-var (
-	errNoLedger      = errors.New("帳本沒有打開")
-	errWriteConflict = errors.New("帳本已變更，請重新儲存")
-)
+var errNoLedger = errors.New("帳本沒有打開")
 
 func (a *app) backend() *backend { return a.backPtr.Load() }
 
@@ -108,36 +106,91 @@ func (a *app) start() {
 	})
 }
 
+func (a *app) runNetTask(count *int, work func(ctx context.Context, b *backend), then func()) {
+	if a.run == nil {
+		return
+	}
+	opened := false
+	*count++
+	if a.background {
+		a.ensureBgTask()
+	}
+	a.run.doNet(func(ctx context.Context) {
+		if b := a.backend(); b != nil {
+			opened = true
+			work(ctx, b)
+		}
+	}, func() {
+		*count--
+		if opened {
+			then()
+		}
+		a.settle()
+	})
+}
+
 func (a *app) syncNow() {
 	if a.run == nil {
 		return
 	}
 	online, today, now := a.state.Online(), a.today(), a.clock()
+	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
+	var before syncSnap
 	var delta syncDelta
+	var needRecurring bool
 	var err error
-	opened := false
-	a.syncing++
-	if a.background {
-		a.ensureBgTask()
+	finish := func(d syncDelta, syncErr error) {
+		if d.ledgerChanged {
+			a.reload()
+		} else if d.syncChanged {
+			a.reloadSync()
+		}
+		a.syncFailed(syncErr)
 	}
-	a.run.doNet(func(ctx context.Context) {
-		b := a.backend()
-		if b == nil {
+	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+		before = b.captureSync()
+		delta, needRecurring, err = b.pullStep(ctx, online, now, hasRecurring, before)
+	}, func() {
+		if err != nil || !needRecurring {
+			finish(delta, err)
 			return
 		}
-		opened = true
-		delta, err = b.syncPipeline(ctx, online, today, now)
-	}, func() {
-		a.syncing--
-		if opened {
-			if delta.ledgerChanged {
-				a.reload()
-			} else if delta.syncChanged {
-				a.reloadSync()
-			}
-			a.syncFailed(err)
+		a.syncing++
+		if a.background {
+			a.ensureBgTask()
 		}
-		a.settle()
+		var recCount int
+		var recErr error
+		opened := false
+		a.run.doDB(func(ctx context.Context) {
+			b := a.backend()
+			if b == nil {
+				return
+			}
+			opened = true
+			recCount, recErr = b.store.GenerateDueRecurring(ctx, today, now)
+		}, func() {
+			a.syncing--
+			if !opened {
+				a.settle()
+				return
+			}
+			if recCount > 0 {
+				delta.ledgerChanged = true
+			}
+			if recErr != nil {
+				finish(delta, recErr)
+				a.settle()
+				return
+			}
+			var finalErr error
+			a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+				delta, finalErr = b.finishSyncStep(ctx, online, now, before, delta)
+			}, func() {
+				finish(delta, finalErr)
+			})
+			a.settle()
+		})
 	})
 }
 
@@ -245,32 +298,51 @@ func (a *app) writeStep(req *writeReq) {
 		if b == nil {
 			return
 		}
-		if req.retried && touchesExistingTx(req.sub.Changes) {
-			if curVer, verr := b.store.LedgerVersion(ctx); verr == nil && curVer != req.baseVer {
-				err = errWriteConflict
+		for {
+			if req.retried && touchesExistingTx(req.sub.Changes) {
+				_, err = b.store.CommitAtVersion(ctx, req.sub.Changes, req.now, req.rates, req.baseVer)
+			} else {
+				_, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates)
+			}
+			if err == nil {
+				rd = b.read(ctx, f)
 				return
 			}
-		}
-		if _, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates); err == nil {
-			rd = b.read(ctx, f)
-			return
-		}
-		optional, reqDays, ok := splitMissingRates(err, req.tried)
-		if !ok {
-			return
-		}
-		if len(reqDays) == 0 && len(optional) > 0 {
-			req.rates.Unavailable = append(req.rates.Unavailable, optional...)
-			if _, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates); err == nil {
-				needsFill = true
-				rd = b.read(ctx, f)
+			optional, reqDays, ok := splitMissingRates(err)
+			if !ok {
+				return
 			}
+			uncachedOpt, hitOpt := fillCachedRates(b.rates, optional, &req.rates)
+			uncachedReq, hitReq := fillCachedRates(b.rates, reqDays, &req.rates)
+			if hitOpt || hitReq {
+				continue
+			}
+			if len(uncachedReq) == 0 && len(uncachedOpt) > 0 {
+				req.rates.Unavailable = append(req.rates.Unavailable, uncachedOpt...)
+				needsFill = true
+				continue
+			}
+			var toFetch []rules.RateDay
+			for _, d := range uncachedReq {
+				if !req.tried[d] {
+					req.tried[d] = true
+					toFetch = append(toFetch, d)
+				}
+			}
+			if len(toFetch) == 0 {
+				return
+			}
+			if !req.retried {
+				var verr error
+				req.baseVer, verr = b.store.LedgerVersion(ctx)
+				if verr != nil {
+					err = verr
+					return
+				}
+			}
+			required = toFetch
 			return
 		}
-		if !req.retried {
-			req.baseVer, _ = b.store.LedgerVersion(ctx)
-		}
-		required = reqDays
 	}, func() {
 		if len(required) > 0 {
 			var ferr error
@@ -365,29 +437,12 @@ func (a *app) ensureBgTask() {
 }
 
 func (a *app) pushNow() {
-	if a.run == nil {
-		return
-	}
 	var err error
-	opened := false
-	a.pushing++
-	if a.background {
-		a.ensureBgTask()
-	}
-	a.run.doNet(func(ctx context.Context) {
-		b := a.backend()
-		if b == nil {
-			return
-		}
-		opened = true
+	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
 		err = b.push(ctx)
 	}, func() {
-		a.pushing--
-		if opened {
-			a.reloadSync()
-			a.syncFailed(err)
-		}
-		a.settle()
+		a.reloadSync()
+		a.syncFailed(err)
 	})
 }
 

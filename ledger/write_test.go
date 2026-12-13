@@ -265,3 +265,35 @@ func TestTwoNewSameDayCashCountsInOneCommitEachStopAtTheirOwnPlace(t *testing.T)
 		}
 	}
 }
+
+func TestCommitAtVersionRejectsStaleOrConcurrentVersionChange(t *testing.T) {
+	s, _ := newStore(t)
+	v0, err := s.LedgerVersion(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCommit(t, s, at(1), rules.Rates{}, spend("a", "2026-11-02", "cash", k, at(1)))
+	if _, err := s.CommitAtVersion(bg, []rules.Change{spend("b", "2026-11-03", "cash", k, at(2))}, at(2), rules.Rates{}, v0); !errors.Is(err, view.ErrVersionConflict) {
+		t.Fatalf("過期版本 CommitAtVersion 得到 %v，要 ErrVersionConflict", err)
+	}
+	v1, err := s.LedgerVersion(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raced := false
+	s.beforeWrite = func() {
+		if raced {
+			return
+		}
+		raced = true
+		mustCommit(t, s, at(3), rules.Rates{}, spend("other", "2026-11-03", "cash", k, at(3)))
+	}
+	if _, err := s.CommitAtVersion(bg, []rules.Change{spend("c", "2026-11-03", "cash", k, at(4))}, at(4), rules.Rates{}, v1); !errors.Is(err, view.ErrVersionConflict) {
+		t.Fatalf("併發變更時 CommitAtVersion 得到 %v，要 ErrVersionConflict", err)
+	}
+	s.beforeWrite = nil
+	v2, _ := s.LedgerVersion(bg)
+	if _, err := s.CommitAtVersion(bg, []rules.Change{spend("c", "2026-11-03", "cash", k, at(5))}, at(5), rules.Rates{}, v2); err != nil {
+		t.Fatalf("符合版本 CommitAtVersion 失敗：%v", err)
+	}
+}
