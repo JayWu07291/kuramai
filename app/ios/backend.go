@@ -46,6 +46,9 @@ func openBackend(ctx context.Context, cfg backendConfig) (*backend, error) {
 	if err := os.MkdirAll(cfg.dir, 0o700); err != nil {
 		return nil, err
 	}
+	if err := cfg.platform.ExcludeFromBackup(cfg.dir); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return nil, fmt.Errorf("帳本資料夾排除 iCloud 備份：%w", err)
+	}
 	dbPath := filepath.Join(cfg.dir, cfg.env+".db")
 	stateFile := filepath.Join(cfg.dir, cfg.env+".sync_state.json")
 	if _, err := os.Stat(dbPath); errors.Is(err, os.ErrNotExist) {
@@ -61,9 +64,6 @@ func openBackend(ctx context.Context, cfg backendConfig) (*backend, error) {
 	store, err := ledger.Open(ctx, dbPath, ledger.OpenOptions{Defaults: defaults})
 	if err != nil {
 		return nil, err
-	}
-	if err := cfg.platform.ExcludeFromBackup(dbPath); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-		return nil, errors.Join(fmt.Errorf("帳本排除 iCloud 備份：%w", err), store.Close())
 	}
 	coord := ksync.NewCoordinator(ksync.CoordinatorConfig{
 		Env: cfg.env, Store: store, Creds: cfg.creds, StateFile: stateFile,

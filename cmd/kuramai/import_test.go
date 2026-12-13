@@ -21,6 +21,15 @@ func writeFixtureFile(t *testing.T, dir, name string, content []byte) string {
 	return p
 }
 
+func requireSingleBackup(t *testing.T, dir, pattern string) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, pattern))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("應產生 1 份 %s，找到 %v（err=%v）", pattern, matches, err)
+	}
+	return matches[0]
+}
+
 func TestImportSimpleAccountingPreviewAndPrivacy(t *testing.T) {
 	h := newHarness(t)
 	fxDir := t.TempDir()
@@ -312,9 +321,9 @@ func TestImportSimpleAccountingAtomicImportAndSnapshotPush(t *testing.T) {
 		}
 	}
 
-	baks, err := filepath.Glob(filepath.Join(h.dir, "test.db.*.bak"))
-	if err != nil || len(baks) != 1 {
-		t.Fatalf("匯入前應備份 1 份本機 .db，找到 %v（err=%v）", baks, err)
+	backupPath := requireSingleBackup(t, h.dir, "test.db.import.*.bak")
+	if !strings.Contains(out, backupPath) {
+		t.Errorf("匯入輸出應回報本機備份路徑 %q：%s", backupPath, out)
 	}
 
 	if keys := srv.Keys(); len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
@@ -481,6 +490,8 @@ func TestImportSimpleAccountingPullsRemoteAndAllowsOpeningOrDeletedOnlyLedger(t 
 	if keys := srv.Keys(); len(keys) != 2 || keys[1] != "snapshots/0000000002.enc" {
 		t.Fatalf("應拉取 seq 1 並上傳 seq 2，收到 %v", keys)
 	}
+	requireSingleBackup(t, hLocal.dir, "test.db.swap.*.bak")
+	requireSingleBackup(t, hLocal.dir, "test.db.import.*.bak")
 }
 
 func TestImportSimpleAccountingRollsBackAllRowsOnMidBatchErrorAndReportsRowNumber(t *testing.T) {

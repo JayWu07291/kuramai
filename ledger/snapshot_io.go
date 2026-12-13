@@ -6,13 +6,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/JayWu07291/kuramai/internal/atomicfile"
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
-const checkpointAttempts = 3
+const (
+	checkpointAttempts    = 3
+	maxSwapBackups        = 3
+	swapBackupStampLayout = "20060102T150405.000000000Z"
+)
 
 func (s *Store) SnapshotBytes(ctx context.Context) ([]byte, int64, error) {
 	s.mu.Lock()
@@ -154,12 +161,12 @@ func (s *Store) VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion 
 			return "", 0, s.reopen(ctx, err)
 		}
 	}
-	backup := fmt.Sprintf("%s.%s.bak", s.path, time.Now().UTC().Format("20060102T150405.000000000Z"))
+	backup := nextSwapBackupPath(s.path, time.Now())
 	old, err := os.ReadFile(s.path)
 	if err != nil {
 		return "", 0, s.reopen(ctx, err)
 	}
-	if err := os.WriteFile(backup, old, 0o600); err != nil {
+	if err := atomicfile.Write(backup, old); err != nil {
 		return "", 0, s.reopen(ctx, err)
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
@@ -168,11 +175,68 @@ func (s *Store) VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion 
 	if err := s.reopen(ctx, nil); err != nil {
 		return backup, 0, err
 	}
+	rotateSwapBackups(s.path)
 	v, err := scalar(ctx, s.db, ledgerVersionSQL)
 	if err != nil {
 		return backup, 0, err
 	}
 	return backup, integer(v), nil
+}
+
+type swapBackupFile struct {
+	name string
+	ts   time.Time
+}
+
+func listSwapBackups(dbPath string) []swapBackupFile {
+	dir := filepath.Dir(dbPath)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	prefix := filepath.Base(dbPath) + ".swap."
+	const suffix = ".bak"
+	var found []swapBackupFile
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) || len(name) <= len(prefix)+len(suffix) {
+			continue
+		}
+		stamp := name[len(prefix) : len(name)-len(suffix)]
+		ts, err := time.Parse(swapBackupStampLayout, stamp)
+		if err != nil || ts.UTC().Format(swapBackupStampLayout) != stamp {
+			continue
+		}
+		found = append(found, swapBackupFile{name: name, ts: ts.UTC()})
+	}
+	slices.SortFunc(found, func(a, b swapBackupFile) int {
+		return a.ts.Compare(b.ts)
+	})
+	return found
+}
+
+func nextSwapBackupPath(dbPath string, now time.Time) string {
+	ts := now.UTC()
+	if existing := listSwapBackups(dbPath); len(existing) > 0 {
+		if latest := existing[len(existing)-1].ts; !ts.After(latest) {
+			ts = latest.Add(time.Nanosecond)
+		}
+	}
+	return fmt.Sprintf("%s.swap.%s.bak", dbPath, ts.Format(swapBackupStampLayout))
+}
+
+func rotateSwapBackups(dbPath string) {
+	found := listSwapBackups(dbPath)
+	if len(found) <= maxSwapBackups {
+		return
+	}
+	dir := filepath.Dir(dbPath)
+	for _, old := range found[:len(found)-maxSwapBackups] {
+		_ = os.Remove(filepath.Join(dir, old.name))
+	}
 }
 
 func (s *Store) reopen(ctx context.Context, cause error) error {
