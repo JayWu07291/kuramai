@@ -66,6 +66,10 @@ func (a *app) pushPage(key, title string, back func(), trailing func(), body fun
 }
 
 func (a *app) pushPageOf(key string, title func() string, back func(), trailing func(), body func()) {
+	a.pushPageAsking(key, title, back, nil, trailing, body)
+}
+
+func (a *app) pushPageAsking(key string, title func() string, back func(), asks func() bool, trailing func(), body func()) {
 	pull := ui.NewSignal(ui.Point{})
 	follow := ui.NewAnimated(0, ui.Animation{})
 	ui.Watch(pull.Get, func(p, _ ui.Point) { follow.Jump(p.X) })
@@ -83,11 +87,11 @@ func (a *app) pushPageOf(key string, title func() string, back func(), trailing 
 			body()
 		})
 	})
-	a.edgeOverlay(pull, back)
+	a.edgeOverlay(pull, back, asks)
 }
 
-func (a *app) edgeOverlay(pull *ui.Signal[ui.Point], back func()) {
-	ui.Overlay(func() { a.edgeBack(pull, back) })
+func (a *app) edgeOverlay(pull *ui.Signal[ui.Point], back func(), asks func() bool) {
+	ui.Overlay(func() { a.edgeBack(pull, back, asks) })
 }
 
 const (
@@ -95,7 +99,7 @@ const (
 	edgeReturn = 0.35
 )
 
-func (a *app) edgeBack(pull *ui.Signal[ui.Point], back func()) {
+func (a *app) edgeBack(pull *ui.Signal[ui.Point], back func(), asks func() bool) {
 	width := ui.Current().Size().Peek().Width
 	limit := width * edgeReturn
 	offset := ui.NewSignal(ui.Point{})
@@ -113,6 +117,9 @@ func (a *app) edgeBack(pull *ui.Signal[ui.Point], back func()) {
 					return ui.Point{}
 				}
 				ui.Current().After(0, back)
+				if asks != nil && ui.Untrack(asks) {
+					return ui.Point{}
+				}
 				return ui.Point{X: width}
 			}})
 }

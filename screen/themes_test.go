@@ -47,7 +47,7 @@ func TestDefaultThemesMatchTheDesignTokens(t *testing.T) {
 	if dark.Name != "蔚藍漂流" || dark.Colors["background"] != "#0b161a" || dark.Swatches[0] != "#e6a078" {
 		t.Errorf("預設深色是 %+v", dark)
 	}
-	if light.Name != "藍調" || light.Colors["accent"] != "#017bad" || light.Swatches[9] != "#7b7367" {
+	if light.Name != "藍調" || light.Colors["accent"] != "#0178a9" || light.Swatches[9] != "#7b7367" {
 		t.Errorf("預設淺色是 %+v", light)
 	}
 	if got := builtin(t, "juniper").Swatches[0]; got != "#bd8c6b" {

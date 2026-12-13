@@ -51,6 +51,8 @@ var motions = map[string]motionToken{
 	"page-content-in":     {duration: ms(250), delay: ms(275), curve: easeOut},
 	"page-content-out":    {duration: ms(150), curve: easeIn},
 	"row-fade-out":        {duration: ms(150), curve: easeIn},
+	"card-in":             {duration: ms(400), curve: easeOut},
+	"card-out":            {duration: ms(150), curve: easeIn},
 	"row-collapse":        {duration: ms(250), delay: ms(100), curve: easeInOut},
 	"view-unroll":         {duration: ms(450), curve: easeInOut},
 	"view-fade":           {duration: ms(200), curve: easeOut},

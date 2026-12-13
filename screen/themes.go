@@ -44,6 +44,8 @@ type Theme struct {
 	Swatches [10]string        `json:"swatches"`
 }
 
+func ThemeColorName(key string) string { return themeColorNames[key] }
+
 func (t Theme) Dark() bool { return t.Mode == string(AppearanceDark) }
 
 type ThemeStore struct {
@@ -79,7 +81,7 @@ var (
 func BuiltinThemes() []Theme {
 	return []Theme{
 		{ID: defaultDarkID, Name: "蔚藍漂流", Mode: "dark", Group: groupDefault, Colors: map[string]string{"background": "#0b161a", "surface": "#19272c", "border": "#39464b", "text": "#cad9de", "text-muted": "#82959b", "accent": "#47bbdf", "accent-text": "#070e11", "expense": "#e88081", "income": "#76c598", "danger": "#fd9b9b"}, Swatches: defaultDarkSwatches},
-		{ID: defaultLightID, Name: "藍調", Mode: "light", Group: groupDefault, Colors: map[string]string{"background": "#ffffff", "surface": "#f5f5f7", "border": "#e3e3e6", "text": "#181818", "text-muted": "#6a6a6a", "accent": "#017bad", "accent-text": "#ffffff", "expense": "#b94642", "income": "#267543", "danger": "#d70015"}, Swatches: defaultLightSwatches},
+		{ID: defaultLightID, Name: "藍調", Mode: "light", Group: groupDefault, Colors: map[string]string{"background": "#ffffff", "surface": "#f5f5f7", "border": "#e3e3e6", "text": "#181818", "text-muted": "#6a6a6a", "accent": "#0178a9", "accent-text": "#ffffff", "expense": "#b94642", "income": "#267543", "danger": "#d70015"}, Swatches: defaultLightSwatches},
 		{ID: "lantiao-dark", Name: "藍調", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#0d1a22", "surface": "#213039", "border": "#32424c", "text": "#d3e2eb", "text-muted": "#8e9fab", "accent": "#4cd2e2", "accent-text": "#040c12", "expense": "#cd8e93", "income": "#8dd09f", "danger": "#ed838f"}, Swatches: darkSwatches},
 		{ID: "juniper", Name: "墨竹", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#0c1612", "surface": "#1a2620", "border": "#2c3933", "text": "#d5e2db", "text-muted": "#93a39b", "accent": "#7ad4a5", "accent-text": "#0e1914", "expense": "#dc999e", "income": "#8ec899", "danger": "#eb817f"}, Swatches: darkSwatches},
 		{ID: "amber", Name: "琥珀夜", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#19120c", "surface": "#29211a", "border": "#3c342c", "text": "#e5dcd4", "text-muted": "#a79c92", "accent": "#f5b75b", "accent-text": "#1b150e", "expense": "#dc999e", "income": "#8ec899", "danger": "#eb817f"}, Swatches: darkSwatches},
@@ -209,7 +211,7 @@ func rgbOf(hex string) [3]uint8 {
 
 func swatchKey(i int) string { return fmt.Sprintf("swatch-%d", i+1) }
 
-func themeTextKeys() [20]string {
+func ThemeTextKeys() [20]string {
 	var keys [20]string
 	copy(keys[:], ThemeColorKeys[:])
 	for i := range 10 {
@@ -232,7 +234,7 @@ func ExportThemeText(t Theme) string {
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func ParseThemeText(raw string) (colors map[string]string, swatches [10]string, errLine int, err error) {
-	keys := themeTextKeys()
+	keys := ThemeTextKeys()
 	slot := map[string]int{}
 	for i, k := range keys {
 		slot[k] = i
@@ -280,25 +282,39 @@ var textPairs = [][2]string{
 	{"expense", "background"}, {"expense", "surface"},
 	{"income", "background"}, {"income", "surface"},
 	{"danger", "background"}, {"danger", "surface"},
-	{"accent", "background"}, {"accent-text", "accent"},
+	{"accent", "background"}, {"accent", "surface"}, {"accent-text", "accent"},
 }
 
-func ContrastWarnings(t Theme) []string {
-	var out []string
+type contrastIssue struct {
+	key, subject, detail string
+}
+
+func contrastIssues(t Theme) []contrastIssue {
+	var out []contrastIssue
 	for _, p := range textPairs {
 		if r := contrast(t.Colors[p[0]], t.Colors[p[1]]); r < textContrast {
-			out = append(out, fmt.Sprintf("%s在%s上的對比 %.2f:1，低於 4.5:1", themeColorNames[p[0]], themeColorNames[p[1]], r))
+			out = append(out, contrastIssue{p[0], themeColorNames[p[0]], fmt.Sprintf("在%s上的對比 %.2f:1，低於 4.5:1", themeColorNames[p[1]], floor2(r))})
 		}
 	}
 	for i, c := range t.Swatches {
 		for _, bg := range []string{"background", "surface"} {
 			if r := contrast(c, t.Colors[bg]); r < swatchContrast {
-				out = append(out, fmt.Sprintf("色票 %d 在%s上的對比 %.2f:1，低於 3:1", i+1, themeColorNames[bg], r))
+				out = append(out, contrastIssue{swatchKey(i), fmt.Sprintf("色票 %d ", i+1), fmt.Sprintf("在%s上的對比 %.2f:1，低於 3:1", themeColorNames[bg], floor2(r))})
 			}
 		}
 	}
 	return out
 }
+
+func ContrastWarnings(t Theme) []string {
+	var out []string
+	for _, w := range contrastIssues(t) {
+		out = append(out, w.subject+w.detail)
+	}
+	return out
+}
+
+func floor2(r float64) float64 { return math.Floor(r*100) / 100 }
 
 func contrast(a, b string) float64 {
 	x, y := luminance(a), luminance(b)

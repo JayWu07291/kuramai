@@ -9,6 +9,7 @@ import (
 type runner interface {
 	doDB(work func(ctx context.Context), then func())
 	doNet(work func(ctx context.Context), then func())
+	waitUser(work func(ctx context.Context), then func())
 	after(d time.Duration, fn func()) (cancel func())
 }
 
@@ -130,6 +131,13 @@ func (r *liveRunner) doDB(work func(ctx context.Context), then func()) {
 
 func (r *liveRunner) doNet(work func(ctx context.Context), then func()) {
 	r.net.do(work, then)
+}
+
+func (r *liveRunner) waitUser(work func(ctx context.Context), then func()) {
+	go func() {
+		work(context.Background())
+		r.post(then)
+	}()
 }
 
 func (r *liveRunner) after(d time.Duration, fn func()) func() {

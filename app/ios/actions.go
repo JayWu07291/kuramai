@@ -118,7 +118,7 @@ type app struct {
 	backPtr    atomic.Pointer[backend]
 	defaults   *rules.Settings
 	cancelPush func()
-	look       *ui.Signal[look]
+	look       *ui.Memo[look]
 	toast      *ui.Signal[toastNote]
 	pushing    int
 	syncing    int
@@ -139,6 +139,7 @@ type app struct {
 	home       homeUI
 	stats      statsUI
 	recurring  recurringUI
+	themeEdit  themeEditUI
 }
 
 func (a *app) today() string {
@@ -152,7 +153,7 @@ func (a *app) initSignals() {
 	if a.look != nil {
 		return
 	}
-	a.look = ui.NewSignal(lookOf(a.state.Themes.Peek()))
+	a.look = ui.NewMemo(func() look { return lookOf(a.state.Themes.Get()) })
 	a.toast = ui.NewSignal(toastNote{})
 	a.openSwipe = ui.NewSignal("")
 	a.retrying = ui.NewSignal(false)
@@ -188,6 +189,7 @@ func (a *app) initSignals() {
 	a.stats.busy = ui.NewSignal(false)
 
 	a.initRecurringSignals()
+	a.themeEdit = newThemeEditUI()
 }
 
 func (a *app) resetEntryOverlays() {

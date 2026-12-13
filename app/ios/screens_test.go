@@ -132,6 +132,12 @@ func screenRecurring(t *testing.T, list ...rules.RecurringRule) *appTester {
 	return tt
 }
 
+func screenThemes(t *testing.T, steps ...string) *appTester {
+	_, tt := themeApp(t)
+	tap(t, tt, steps...)
+	return tt
+}
+
 func stills() []still {
 	return []still{
 		{"home", screenHome},
@@ -223,6 +229,41 @@ func stills() []still {
 			tap(t, tt, "前一天", "前一天", "新增")
 			return tt
 		}},
+		{"theme-page", func(t *testing.T) *appTester { _, tt := themeApp(t); return tt }},
+		{"theme-picker", func(t *testing.T) *appTester { return screenThemes(t, "深色模式：蔚藍漂流") }},
+		{"theme-picker-custom", func(t *testing.T) *appTester {
+			return screenThemes(t, "深色模式：蔚藍漂流", "新增深色主題", "儲存並套用")
+		}},
+		{"theme-editor", func(t *testing.T) *appTester {
+			return screenThemes(t, "深色模式：蔚藍漂流", "新增深色主題")
+		}},
+		{"theme-editor-light", func(t *testing.T) *appTester {
+			return screenThemes(t, "淺色", "淺色模式：藍調", "新增淺色主題")
+		}},
+		{"theme-editor-warning", func(t *testing.T) *appTester {
+			tt := screenThemes(t, "深色模式：蔚藍漂流", "新增深色主題")
+			retype(t, tt, "次要文字的色碼", "33444a")
+			tt.Scroll(ui.Point{X: 200, Y: 400}, 0, 500)
+			return tt
+		}},
+		{"theme-editor-paste-error", func(t *testing.T) *appTester {
+			a, tt := themeApp(t)
+			a.platform.(*fakePlatform).clipboard = "background = #12345"
+			tap(t, tt, "深色模式：蔚藍漂流", "新增深色主題", "貼上主題", "套用")
+			return tt
+		}},
+		{"theme-paste", func(t *testing.T) *appTester {
+			a, tt := themeApp(t)
+			a.platform.(*fakePlatform).clipboard = screen.ExportThemeText(screen.BuiltinThemes()[7])
+			tap(t, tt, "深色模式：蔚藍漂流", "新增深色主題", "貼上主題")
+			return tt
+		}},
+		{"theme-discard-dialog", func(t *testing.T) *appTester {
+			tt := screenThemes(t, "深色模式：蔚藍漂流", "新增深色主題")
+			retype(t, tt, "背景的色碼", "000000")
+			tap(t, tt, "返回")
+			return tt
+		}},
 		{"entry-calculator", func(t *testing.T) *appTester { _, tt := entryApp(t); return tt }},
 		{"entry-expense", func(t *testing.T) *appTester { return screenEntry(t) }},
 		{"entry-income", func(t *testing.T) *appTester { return screenEntry(t, "收入") }},
@@ -263,6 +304,7 @@ func motionStrips() []motionStrip {
 		{"entry-kind-switch", func(t *testing.T) *appTester { return screenEntry(t) }, "收入"},
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},
 		{"recurring-push", screenTab("設定"), "定期交易"},
+		{"theme-push", func(t *testing.T) *appTester { return screenThemes(t) }, "深色模式：蔚藍漂流"},
 		{"recurring-kind-switch", func(t *testing.T) *appTester {
 			tt := screenRecurring(t)
 			tap(t, tt, "新增定期交易")
