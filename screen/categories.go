@@ -110,14 +110,16 @@ func categoryList(s rules.Settings, kind rules.Kind) CategoryList {
 func (a *App) CanChangeCategories() bool { return true }
 
 func (a *App) OpenCategories() {
-	a.CategoriesOpen, a.CategoriesKind = true, rules.KindExpense
-	if a.Entry != nil && a.Entry.Kind == rules.KindIncome {
-		a.CategoriesKind = rules.KindIncome
+	kind := rules.KindExpense
+	if e := a.Entry.Peek(); e != nil && e.Kind.Peek() == rules.KindIncome {
+		kind = rules.KindIncome
 	}
+	a.CategoriesKind.Set(kind)
+	a.CategoriesOpen.Set(true)
 }
 
 func (a *App) CloseCategories() {
-	a.CategoriesOpen = false
+	a.CategoriesOpen.Set(false)
 	a.CloseCategoryForms()
 }
 

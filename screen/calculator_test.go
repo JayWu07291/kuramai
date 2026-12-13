@@ -15,8 +15,8 @@ func typeKeys(e *screen.Entry, keys string) {
 
 func TestTheCalculatorWorksInTheOrderOfTheKeys(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "100+20×3=")
-	if got := a.Entry.Amount.Display(); got != "360" {
+	typeKeys(a.Entry.Get(), "100+20×3=")
+	if got := a.Entry.Get().Amount.Display(); got != "360" {
 		t.Errorf("顯示 %q，要 360", got)
 	}
 }
@@ -26,8 +26,8 @@ func assertTyped(t *testing.T, typed map[string]string) {
 	for keys, want := range typed {
 		t.Run(keys, func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})
-			typeKeys(a.Entry, keys)
-			if got := a.Entry.Amount.Display(); got != want {
+			typeKeys(a.Entry.Get(), keys)
+			if got := a.Entry.Get().Amount.Display(); got != want {
 				t.Errorf("按 %s 顯示 %q，要 %q", keys, got, want)
 			}
 		})
@@ -52,20 +52,20 @@ func TestATypedNumberDropsLeadingZeros(t *testing.T) {
 
 func TestAnOperatorWhileOneIsWaitingShowsTheResult(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "100+20+")
-	if got := a.Entry.Amount.Display(); got != "120" {
+	typeKeys(a.Entry.Get(), "100+20+")
+	if got := a.Entry.Get().Amount.Display(); got != "120" {
 		t.Errorf("顯示 %q，要 120", got)
 	}
 }
 
 func TestTheLaterOfTwoOperatorsInARowIsUsed(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "100×+")
-	if got := a.Entry.Amount.Operator(); got != screen.KeyPlus {
+	typeKeys(a.Entry.Get(), "100×+")
+	if got := a.Entry.Get().Amount.Operator(); got != screen.KeyPlus {
 		t.Errorf("亮著的運算鍵 %q，要 +", got)
 	}
-	typeKeys(a.Entry, "20=")
-	if got := a.Entry.Amount.Display(); got != "120" {
+	typeKeys(a.Entry.Get(), "20=")
+	if got := a.Entry.Get().Amount.Display(); got != "120" {
 		t.Errorf("顯示 %q，要 120", got)
 	}
 }
@@ -74,8 +74,8 @@ func TestEqualsRightAfterAnOperatorUsesTheNumberTwice(t *testing.T) {
 	for keys, want := range map[string]string{"100÷=": "1", "100×=": "10,000", "100+=": "200", "100−=": "0"} {
 		t.Run(keys, func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})
-			typeKeys(a.Entry, keys)
-			if got := a.Entry.Amount.Display(); got != want {
+			typeKeys(a.Entry.Get(), keys)
+			if got := a.Entry.Get().Amount.Display(); got != want {
 				t.Errorf("顯示 %q，要 %q", got, want)
 			}
 		})
@@ -84,12 +84,12 @@ func TestEqualsRightAfterAnOperatorUsesTheNumberTwice(t *testing.T) {
 
 func TestAResultKeepsItsExactFractionUntilItIsShownOrSaved(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "100÷3×")
-	if got := a.Entry.Amount.Display(); got != "33.333" {
+	typeKeys(a.Entry.Get(), "100÷3×")
+	if got := a.Entry.Get().Amount.Display(); got != "33.333" {
 		t.Errorf("100 ÷ 3 顯示 %q，要 33.333", got)
 	}
-	typeKeys(a.Entry, "3=")
-	if got := a.Entry.Amount.Display(); got != "100" {
+	typeKeys(a.Entry.Get(), "3=")
+	if got := a.Entry.Get().Amount.Display(); got != "100" {
 		t.Errorf("再 × 3 = 顯示 %q，要 100", got)
 	}
 }
@@ -102,23 +102,23 @@ func TestEveryJustShownNumberTakesTheKeysAlike(t *testing.T) {
 		"剛打開": {func(t *testing.T) *screen.App { return newEntry(t, screen.Preferences{}) }, "0"},
 		"「=」的結果": {func(t *testing.T) *screen.App {
 			a := newEntry(t, screen.Preferences{})
-			typeKeys(a.Entry, "80+80=")
+			typeKeys(a.Entry.Get(), "80+80=")
 			return a
 		}, "160"},
 		"常用品項的上次金額": {func(t *testing.T) *screen.App {
 			a := lunchEntry(t, screen.Preferences{})
-			a.Entry.ChooseItem("牛肉麵")
+			a.Entry.Get().ChooseItem("牛肉麵")
 			return a
 		}, "160"},
 		"AC 以後": {func(t *testing.T) *screen.App {
 			a := newEntry(t, screen.Preferences{})
-			typeKeys(a.Entry, "75")
-			a.Entry.Press(screen.KeyClear)
+			typeKeys(a.Entry.Get(), "75")
+			a.Entry.Get().Press(screen.KeyClear)
 			return a
 		}, "0"},
 		"除以 0 以後": {func(t *testing.T) *screen.App {
 			a := newEntry(t, screen.Preferences{})
-			typeKeys(a.Entry, "8÷0=")
+			typeKeys(a.Entry.Get(), "8÷0=")
 			return a
 		}, "0"},
 	}
@@ -128,30 +128,30 @@ func TestEveryJustShownNumberTakesTheKeysAlike(t *testing.T) {
 	savedUnits := map[string]int64{"0": 0, "160": 160_000}
 	for name, s := range shown {
 		t.Run(name, func(t *testing.T) {
-			if got := s.show(t).Entry.Amount.Display(); got != s.value {
+			if got := s.show(t).Entry.Get().Amount.Display(); got != s.value {
 				t.Fatalf("顯示 %q，要 %q", got, s.value)
 			}
 			a := s.show(t)
-			typeKeys(a.Entry, "7")
-			if got := a.Entry.Amount.Display(); got != "7" {
+			typeKeys(a.Entry.Get(), "7")
+			if got := a.Entry.Get().Amount.Display(); got != "7" {
 				t.Errorf("數字鍵後顯示 %q，要 7：數字要取代顯示的數字", got)
 			}
 			a = s.show(t)
-			typeKeys(a.Entry, "+1=")
-			if got := a.Entry.Amount.Display(); got != afterPlusOne[s.value] {
+			typeKeys(a.Entry.Get(), "+1=")
+			if got := a.Entry.Get().Amount.Display(); got != afterPlusOne[s.value] {
 				t.Errorf("+1= 後顯示 %q，要 %q", got, afterPlusOne[s.value])
 			}
 			if got := saved(t, a).(rules.Expense).Amount; got != afterPlusOneUnits[s.value] {
 				t.Errorf("+1= 後存成 %d，要 %d", got, afterPlusOneUnits[s.value])
 			}
 			a = s.show(t)
-			a.Entry.Press(screen.KeyBack)
-			if got := a.Entry.Amount.Display(); got != afterBack[s.value] {
+			a.Entry.Get().Press(screen.KeyBack)
+			if got := a.Entry.Get().Amount.Display(); got != afterBack[s.value] {
 				t.Errorf("⌫ 後顯示 %q，要 %q", got, afterBack[s.value])
 			}
 			a = s.show(t)
-			a.Entry.Press(screen.KeyClear)
-			if got := a.Entry.Amount.Display(); got != "0" {
+			a.Entry.Get().Press(screen.KeyClear)
+			if got := a.Entry.Get().Amount.Display(); got != "0" {
 				t.Errorf("AC 後顯示 %q，要 0", got)
 			}
 			a = s.show(t)
@@ -164,44 +164,44 @@ func TestEveryJustShownNumberTakesTheKeysAlike(t *testing.T) {
 
 func TestTheLastAmountOfAFrequentItemIsShownDim(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{})
-	a.Entry.ChooseItem("牛肉麵")
-	if !a.Entry.Amount.Dim() {
+	a.Entry.Get().ChooseItem("牛肉麵")
+	if !a.Entry.Get().Amount.Dim() {
 		t.Error("上次金額沒有淡色")
 	}
-	typeKeys(a.Entry, "+")
-	if a.Entry.Amount.Dim() {
+	typeKeys(a.Entry.Get(), "+")
+	if a.Entry.Get().Amount.Dim() {
 		t.Error("按了鍵以後還是淡色")
 	}
 }
 
 func TestBackspaceAfterAnOperatorKeepsTheOperator(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "100+")
-	a.Entry.Press(screen.KeyBack)
-	if got := a.Entry.Amount.Operator(); got != screen.KeyPlus {
+	typeKeys(a.Entry.Get(), "100+")
+	a.Entry.Get().Press(screen.KeyBack)
+	if got := a.Entry.Get().Amount.Operator(); got != screen.KeyPlus {
 		t.Errorf("亮著的運算鍵 %q，要 +", got)
 	}
-	if got := a.Entry.Amount.Display(); got != "0" {
+	if got := a.Entry.Get().Amount.Display(); got != "0" {
 		t.Errorf("顯示 %q，要 0", got)
 	}
 }
 
 func TestBackspaceOnASingleDigitNegativeNumberGivesZero(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "0−5=")
-	if got := a.Entry.Amount.Display(); got != "-5" {
+	typeKeys(a.Entry.Get(), "0−5=")
+	if got := a.Entry.Get().Amount.Display(); got != "-5" {
 		t.Fatalf("0 − 5 = 顯示 %q，要 -5", got)
 	}
-	a.Entry.Press(screen.KeyBack)
-	if got := a.Entry.Amount.Display(); got != "0" {
+	a.Entry.Get().Press(screen.KeyBack)
+	if got := a.Entry.Get().Amount.Display(); got != "0" {
 		t.Errorf("⌫ 後顯示 %q，要 0", got)
 	}
 }
 
 func TestDividingByZeroSaysSoAndStartsAgainFromZero(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	typeKeys(a.Entry, "8÷0=")
-	c := a.Entry.Amount
+	typeKeys(a.Entry.Get(), "8÷0=")
+	c := a.Entry.Get().Amount
 	if c.Problem() != "除數不能為零" || c.Display() != "0" || c.Operator() != "" {
 		t.Errorf("錯誤 %q、顯示 %q、亮著的運算鍵 %q，要「除數不能為零」、0、沒有", c.Problem(), c.Display(), c.Operator())
 	}
@@ -209,16 +209,16 @@ func TestDividingByZeroSaysSoAndStartsAgainFromZero(t *testing.T) {
 
 func TestOKWhileAnOperatorWaitsIsEqualsAndDoesNotSave(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.ChooseSubcategory(a.Entry.Subcategories()[0].ID)
-	typeKeys(a.Entry, "8+")
-	if got := a.Entry.Amount.OKText(); got != "=" {
+	a.Entry.Get().ChooseSubcategory(a.Entry.Get().Subcategories()[0].ID)
+	typeKeys(a.Entry.Get(), "8+")
+	if got := a.Entry.Get().Amount.OKText(); got != "=" {
 		t.Errorf("OK 的文字 %q，要 =", got)
 	}
 	if _, ok := a.EntrySave(noon(), noSave); ok {
 		t.Fatal("有運算在等時按 OK 就儲存了")
 	}
-	if c := a.Entry.Amount; c.Display() != "16" || c.OKText() != "OK" || a.Entry.Error != "" {
-		t.Errorf("顯示 %q、OK 的文字 %q、錯誤 %q，要 16、OK、沒有錯誤", c.Display(), c.OKText(), a.Entry.Error)
+	if c := a.Entry.Get().Amount; c.Display() != "16" || c.OKText() != "OK" || a.Entry.Get().Error.Get() != "" {
+		t.Errorf("顯示 %q、OK 的文字 %q、錯誤 %q，要 16、OK、沒有錯誤", c.Display(), c.OKText(), a.Entry.Get().Error.Get())
 	}
 	if got := saved(t, a).(rules.Expense).Amount; got != 16_000 {
 		t.Errorf("再按 OK 存成 %d，要 16000", got)
@@ -228,11 +228,11 @@ func TestOKWhileAnOperatorWaitsIsEqualsAndDoesNotSave(t *testing.T) {
 func TestOKOnACashCountWhileAnOperatorWaitsIsEquals(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenCashCount("cash")
-	typeAmount(a.CashCount, "100+20×3")
+	typeAmount(a.CashCount.Get(), "100+20×3")
 	if _, ok := a.CashCountSave(noon()); ok {
 		t.Fatal("有運算在等時按 OK 就儲存了盤點")
 	}
-	if got := a.CashCount.Actual.Display(); got != "360" {
+	if got := a.CashCount.Get().Actual.Display(); got != "360" {
 		t.Errorf("盤點顯示 %q，要 360", got)
 	}
 }
@@ -240,8 +240,8 @@ func TestOKOnACashCountWhileAnOperatorWaitsIsEquals(t *testing.T) {
 func TestANegativeOpeningBalanceIsTypedAsZeroMinusTheAmount(t *testing.T) {
 	a := accountsApp(t)
 	a.OpenOpening("esun")
-	typeAmount(a.OpeningForm, "0−500=")
-	if got := a.OpeningForm.Amount.Display(); got != "-500" {
+	typeAmount(a.OpeningForm.Get(), "0−500=")
+	if got := a.OpeningForm.Get().Amount.Display(); got != "-500" {
 		t.Errorf("期初餘額顯示 %q，要 -500", got)
 	}
 }
@@ -252,10 +252,10 @@ func TestOKOnABlankCashCountSavesNothing(t *testing.T) {
 	if _, ok := a.CashCountSave(noon()); ok {
 		t.Fatal("實際金額空白也存了，會把帳上餘額全部記成未記錄的支出")
 	}
-	typeAmount(a.CashCount, "0")
+	typeAmount(a.CashCount.Get(), "0")
 	sub, ok := a.CashCountSave(noon())
 	if !ok {
-		t.Fatalf("輸入 0 不能儲存：%s", a.CashCount.Change.Error)
+		t.Fatalf("輸入 0 不能儲存：%s", a.CashCount.Get().Change.Get().Error)
 	}
 	if got := sub.Changes[0].(rules.NewTransaction).Entry.(rules.CashCount).ActualAmount; got != 0 {
 		t.Errorf("實際金額 %d，要 0", got)
@@ -266,7 +266,7 @@ func TestAShortcutAmountKeepsAtMostThreeDecimals(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenShortcut("kuramai://new?amount=1.23456", today)
 	useSettings(a, entrySettings())
-	if got := a.Entry.Amount.Display(); got != "1.235" {
+	if got := a.Entry.Get().Amount.Display(); got != "1.235" {
 		t.Errorf("顯示 %q，要 1.235", got)
 	}
 }
@@ -277,9 +277,9 @@ func TestBackspaceDropsTrailingZerosAndTheDotAfterTheDecimalPoint(t *testing.T) 
 	} {
 		t.Run(keys, func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})
-			typeKeys(a.Entry, keys)
-			a.Entry.Press(screen.KeyBack)
-			if got := a.Entry.Amount.Display(); got != want {
+			typeKeys(a.Entry.Get(), keys)
+			a.Entry.Get().Press(screen.KeyBack)
+			if got := a.Entry.Get().Amount.Display(); got != want {
 				t.Errorf("⌫ 後顯示 %q，要 %q", got, want)
 			}
 		})
@@ -290,10 +290,10 @@ func TestAShortcutAmountThatRoundsToZeroLeavesTheLastAmountToFill(t *testing.T) 
 	a := newApp(screen.Preferences{})
 	a.OpenShortcut("kuramai://new?amount=0.0004", today)
 	useSettings(a, entrySettings())
-	a.Entry.ChooseSubcategory("lunch")
+	a.Entry.Get().ChooseSubcategory("lunch")
 	a.SetItemUsage("lunch", sampleLunchUsage())
-	a.Entry.ChooseItem("牛肉麵")
-	if got := a.Entry.Amount.Display(); got != "160" {
+	a.Entry.Get().ChooseItem("牛肉麵")
+	if got := a.Entry.Get().Amount.Display(); got != "160" {
 		t.Errorf("顯示 %q，要上次金額 160", got)
 	}
 }

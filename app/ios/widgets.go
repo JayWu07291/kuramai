@@ -48,8 +48,7 @@ func topBar(title string, back func(), trailing func()) {
 }
 
 func (a *app) bannerShown() bool {
-	a.rev.Get()
-	return a.state.Sync.Paired && !a.online
+	return a.state.Sync.Get().Paired && !a.state.Online()
 }
 
 func (a *app) offlineBanner() {
@@ -57,8 +56,7 @@ func (a *app) offlineBanner() {
 		ui.Row().Key("offline").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Padding(4, pageX)).Children(func() {
 			ui.Icon(cloudOffIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
 			ui.Text(func() string {
-				a.rev.Get()
-				if n := a.state.Sync.Pending; n > 0 {
+				if n := a.state.Sync.Get().Pending; n > 0 {
 					return fmt.Sprintf("沒有網路・%d 筆待上傳", n)
 				}
 				return "沒有網路"
@@ -92,8 +90,8 @@ func materialTint(r roles) s.Color { return r.Surface.Alpha(0.72) }
 func (a *app) tabCapsule() {
 	c := ui.Current()
 	mini := func() bool {
-		a.rev.Get()
-		return a.capsuleMini.Get() && (a.state.Tab == screen.TabHome || a.state.Tab == screen.TabAccounts)
+		tab := a.state.Tab.Get()
+		return a.capsuleMini.Get() && (tab == screen.TabHome || tab == screen.TabAccounts)
 	}
 	t := ui.AnimateTo(func() float32 {
 		if mini() {
@@ -142,7 +140,6 @@ func (a *app) tabCapsule() {
 			Role(ui.RoleButton).Label(entry.label).Focusable().OnClick(func() {
 			a.capsuleMini.Set(false)
 			a.state.OpenEntry(a.today())
-			a.bump()
 		}), accent, capsule).Children(func() {
 			ui.Icon(entry.icon).Style(s.FontSize(26), s.TextColor(a.color(func(r roles) s.Color { return r.AccentText })))
 		})
@@ -153,13 +150,13 @@ const tabEntryWidth = 56 + 2*4
 
 func (a *app) tabIndicator() {
 	index := func() int {
-		a.rev.Get()
+		cur := a.state.Tab.Get()
 		n := 0
 		for _, it := range tabs {
 			if it.tab == screen.TabEntry {
 				continue
 			}
-			if it.tab == a.state.Tab {
+			if it.tab == cur {
 				return n
 			}
 			n++
@@ -183,8 +180,7 @@ func (a *app) tabIndicator() {
 
 func (a *app) tabButton(it tabItem, mini func() bool) {
 	on := func() bool {
-		a.rev.Get()
-		return a.state.Tab == it.tab
+		return a.state.Tab.Get() == it.tab
 	}
 	color := a.color(func(r roles) s.Color {
 		if on() {
@@ -208,15 +204,15 @@ func (a *app) tabButton(it tabItem, mini func() bool) {
 
 func (a *app) openTab(tab screen.Tab) {
 	a.capsuleMini.Set(false)
-	if tab == a.state.Tab {
+	cur := a.state.Tab.Peek()
+	if tab == cur {
 		return
 	}
 	at := func(t screen.Tab) int {
 		return slices.IndexFunc(tabs, func(it tabItem) bool { return it.tab == t })
 	}
-	a.tabPager.push(tabKey(tab), direction(at(a.state.Tab), at(tab)))
+	a.tabPager.push(tabKey(tab), direction(at(cur), at(tab)))
 	a.state.Open(tab)
-	a.bump()
 }
 
 type floatingAction struct {
@@ -351,6 +347,8 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 		cell = cells[0]
 	}
 	weeks := screen.MonthWeeks(month)
+	pickedMemo := ui.NewMemo(picked)
+	sel := ui.NewSelector(pickedMemo)
 	days := s.Columns(s.Repeat(7, s.Fr(1)))
 	ui.Column().Key("month-"+month).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), days).Children(func() {
@@ -364,7 +362,7 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 		}
 		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(cell.row))), s.JustifyItems(s.Center), align, s.Position(s.Relative)).Children(func() {
 			if cell.width != nil {
-				a.dayIndicator(weeks, cell, picked)
+				a.dayIndicator(weeks, cell, pickedMemo.Get)
 			}
 			shown := weeks[:]
 			if cell.note != nil {
@@ -376,25 +374,34 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 						ui.Row().Key(fmt.Sprint("blank-", w, "-", i))
 						continue
 					}
-					on := func() bool { return picked() == date }
-					label := dayName(date)
+					on := func() bool { return sel.Is(date) }
 					if cell.note == nil {
-						a.dayDot(cell, date, on, today).Role(ui.RoleButton).Label(label).Checked(on).Focusable().OnClick(func() { pick(date) })
+						a.dayDot(cell, date, on, today).Role(ui.RoleButton).Label(dayName(date)).Checked(on).Focusable().OnClick(func() { pick(date) })
 						continue
 					}
-					off := cell.off != nil && cell.off(date)
-					net := cell.note(date)
-					if net.Text != "" {
-						label += "，" + net.Text
+					off := func() bool { return cell.off != nil && cell.off(date) }
+					net := func() screen.Money { return cell.note(date) }
+					label := func() string {
+						text := dayName(date)
+						if m := net(); m.Text != "" {
+							text += "，" + m.Text
+						}
+						return text
 					}
-					ui.Column().Key("cell-"+date).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(2), s.Padding(4, 0, 0), s.When(off, s.Opacity(0.4))).
+					ui.Column().Key("cell-"+date).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(4), s.Padding(4, 0, 0),
+						s.Dynamic(func() s.Attr {
+							if off() {
+								return s.Opacity(0.4)
+							}
+							return s.Attr{}
+						})).
 						Role(ui.RoleButton).Label(label).Checked(on).Disabled(off).Focusable().OnClick(func() {
-						if !off {
+						if !ui.Untrack(off) {
 							pick(date)
 						}
 					}).Children(func() {
 						a.dayDot(cell, date, on, today)
-						a.money(net, 11)
+						a.moneyOf(net, 11)
 					})
 				}
 			}

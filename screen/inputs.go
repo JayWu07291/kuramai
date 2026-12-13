@@ -37,36 +37,40 @@ type SnapshotList struct {
 	Error   string
 }
 
-func (a *App) SetCalendarMonth(data view.CalendarMonthData) { a.Calendar = data }
+func (a *App) SetCalendarMonth(data view.CalendarMonthData) { a.Calendar.Set(data) }
 
-func (a *App) SetStreak(info view.StreakInfo) { a.Streak, a.streakReceived = info, true }
+func (a *App) SetStreak(info view.StreakInfo) {
+	a.Streak.Set(info)
+	a.streakReceived.Set(true)
+}
 
 func (a *App) SetStats(query view.StatsQuery, data view.StatsData) {
-	a.Stats = StatsResults{Query: query, Data: data}
+	a.Stats.Set(StatsResults{Query: query, Data: data})
 }
 
 func (a *App) SetStatsDrillDown(filter view.StatsDrillFilter, rows []view.TransactionView) {
-	a.StatsDrill = StatsDrillResults{Filter: filter, Rows: rows}
+	a.StatsDrill.Set(StatsDrillResults{Filter: filter, Rows: rows})
 }
 
-func (a *App) SetBudget(status view.BudgetStatus) { a.Budget = &status }
+func (a *App) SetBudget(status view.BudgetStatus) { a.Budget.Set(&status) }
 
-func (a *App) SetRecurring(list []rules.RecurringRule) { a.Recurring = list }
+func (a *App) SetRecurring(list []rules.RecurringRule) { a.Recurring.Set(list) }
 
 func (a *App) SetSyncState(paired bool, state sync.SyncState, currentLedgerVersion int64) {
-	a.Sync = SyncStatus{Paired: paired, State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)}
+	a.Sync.Set(SyncStatus{Paired: paired, State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
 	a.ledgerVersion = currentLedgerVersion
-	if a.CashCount != nil {
-		a.CashCount.ledgerVersion = currentLedgerVersion
+	if f := a.CashCount.Peek(); f != nil {
+		f.ledgerVersion.Set(currentLedgerVersion)
 	}
-	if a.SellForm != nil {
-		a.SellForm.ledgerVersion = currentLedgerVersion
+	if f := a.SellForm.Peek(); f != nil {
+		f.ledgerVersion.Set(currentLedgerVersion)
 	}
 }
 
 func (a *App) SetSnapshots(list []sync.SnapshotSummary, loading bool, err error) {
-	a.Snapshots = SnapshotList{List: list, Loading: loading}
+	s := SnapshotList{List: list, Loading: loading}
 	if err != nil {
-		a.Snapshots.Error = errorText(err)
+		s.Error = errorText(err)
 	}
+	a.Snapshots.Set(s)
 }

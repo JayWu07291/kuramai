@@ -92,16 +92,19 @@ func TestAnAccountPageThatFailsToReadOffersARetry(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "玉山")
 	a.state.AccountDetailFailed(a.state.AccountPageID(), errors.New("disk I/O error"))
-	a.bump()
 	tt.Frame()
 	wantTexts(t, tt, "讀不到這個帳戶的交易", "重試")
 }
 
 func TestAnArchivedAccountCanBeUnarchived(t *testing.T) {
 	a, tt := accountsShown(t)
-	tap(t, tt, "已封存，1", "舊帳戶", "帳戶設定", "取消封存")
-	if f := a.state.AccountForm; f == nil || f.Change.State != screen.ChangeSending {
-		t.Errorf("取消封存沒有送出：%+v", f)
+	tap(t, tt, "已封存，1", "舊帳戶", "帳戶設定")
+	before := len(jobs(a).jobs)
+	tap(t, tt, "取消封存")
+	tt.Frame()
+	wantTexts(t, tt, "送出中")
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Errorf("取消封存送出 %d 個工作，要 1 個", n)
 	}
 }
 
@@ -135,10 +138,10 @@ func TestADuplicateNameIsMarked(t *testing.T) {
 func TestASaleAboveTheCostShowsTheError(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "元大證券", "賣出")
-	a.state.SellCostRead(a.state.SellForm.Trial(), 150_000_000, nil)
+	f := a.state.SellForm.Peek()
+	a.state.SellCostRead(f.Trial(), 150_000_000, nil)
 	tt.Frame()
 	wantTexts(t, tt, "實收（存入 玉山）", "賣出日的成本 $150,000", "投資損益")
-	f := a.state.SellForm
 	for _, k := range "200000" {
 		f.Press(screen.CalcKey(string(k)))
 	}
@@ -163,22 +166,24 @@ func countOpened(t *testing.T) (*app, *appTester) {
 	a.state.SetSettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{})
 	a.state.SetHomeMonth(monthOf(tx))
 	a.state.OpenTransaction(tx.ID)
-	if a.state.CashCount == nil {
+	tt := tester(a)
+	if _, ok := tt.Find("刪除這次盤點"); !ok {
 		t.Fatal("點盤點沒有打開盤點表單")
 	}
-	return a, tester(a)
+	return a, tt
 }
 
 func TestCancellingTheDeleteKeepsTheCashCount(t *testing.T) {
 	a, tt := countOpened(t)
+	before := len(jobs(a).jobs)
 	tap(t, tt, "刪除這次盤點")
 	tt.Frame()
 	wantTexts(t, tt, "刪除這次盤點？")
 	click(t, tt, "不刪除")
 	tt.Frame()
-	noTexts(t, tt, "刪除這次盤點？")
-	if f := a.state.CashCount; f == nil || f.Change.State != screen.ChangeEditing {
-		t.Fatalf("取消刪除後，盤點 %+v", f)
+	noTexts(t, tt, "刪除這次盤點？", "送出中")
+	if n := len(jobs(a).jobs) - before; n != 0 {
+		t.Fatalf("取消刪除後還送出 %d 個工作", n)
 	}
 	if _, ok := tt.Find("刪除這次盤點"); !ok {
 		t.Error("取消刪除後，盤點表單不見了")
@@ -187,24 +192,27 @@ func TestCancellingTheDeleteKeepsTheCashCount(t *testing.T) {
 
 func TestConfirmingTheDeleteSendsIt(t *testing.T) {
 	a, tt := countOpened(t)
+	before := len(jobs(a).jobs)
 	tap(t, tt, "刪除這次盤點")
 	tt.Frame()
 	click(t, tt, "刪除")
-	if f := a.state.CashCount; f == nil || f.Change.State != screen.ChangeSending {
-		t.Fatalf("確認刪除後，盤點 %+v", f)
+	tt.Frame()
+	wantTexts(t, tt, "送出中")
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Fatalf("確認刪除後送出 %d 個工作，要 1 個", n)
 	}
 }
 
 func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "現金（JPY），¥50,000", "盤點")
-	f := a.state.CashCount
+	f := a.state.CashCount.Peek()
 	for _, k := range "0−100=" {
 		f.Press(screen.CalcKey(string(k)))
 	}
 	a.state.CashCountTried(f.Trial(), screen.CashCountResult{}, &rules.InputError{Message: "外幣現金盤點的實際金額不能是負數"})
 	tt.Frame()
-	wantTexts(t, tt, f.TrialError())
+	wantTexts(t, tt, "外幣現金盤點的實際金額不能是負數")
 }
 
 func TestAnICCardCanBeCountedAndToppedUp(t *testing.T) {
@@ -231,7 +239,6 @@ func TestClosingTheOpeningSheetReturnsToTheSettings(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "玉山", "帳戶設定")
 	a.state.OpenOpening("esun")
-	a.bump()
 	tt.Frame()
 	click(t, tt, "關閉")
 	tt.Advance(settleTime)

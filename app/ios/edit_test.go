@@ -50,7 +50,7 @@ func editing(t *testing.T, tx rules.TransactionRow, title string) (*app, *appTes
 	tt := tester(a)
 	click(t, tt, title)
 	tt.Frame()
-	if a.state.Entry == nil {
+	if _, ok := tt.Find("刪除這筆交易"); !ok {
 		t.Fatal("點了交易，沒有打開修改表單")
 	}
 	return a, tt

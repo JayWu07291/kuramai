@@ -122,14 +122,14 @@ func save(t *testing.T, a *screen.App) screen.Submission {
 	t.Helper()
 	sub, ok := a.EntrySave(noon(), noSave)
 	if !ok {
-		t.Fatalf("不能儲存：%s", a.Entry.Error)
+		t.Fatalf("不能儲存：%s", a.Entry.Get().Error.Get())
 	}
 	return sub
 }
 
 func saved(t *testing.T, a *screen.App) rules.Entry {
 	t.Helper()
-	if e := a.Entry; e.SubcategoryID == "" && e.Kind != rules.KindTransfer {
+	if e := a.Entry.Get(); e.SubcategoryID.Get() == "" && e.Kind.Get() != rules.KindTransfer {
 		e.ChooseSubcategory(e.Subcategories()[0].ID)
 	}
 	return save(t, a).Changes[0].(rules.NewTransaction).Entry
@@ -143,7 +143,7 @@ func sameEntry(a, b any) bool {
 
 func allRows(a *screen.App) []screen.HomeRow {
 	var out []screen.HomeRow
-	for _, d := range a.Home.Days {
+	for _, d := range a.Home.Get().Days {
 		out = append(out, d.Rows...)
 	}
 	return out
@@ -156,7 +156,7 @@ func row(t *testing.T, a *screen.App, title string) screen.HomeRow {
 			return r
 		}
 	}
-	t.Fatalf("首頁沒有 %q：%+v", title, a.Home)
+	t.Fatalf("首頁沒有 %q：%+v", title, a.Home.Get())
 	return screen.HomeRow{}
 }
 
@@ -172,14 +172,14 @@ func hasRow(a *screen.App, title string) bool {
 func account(t *testing.T, a *screen.App, id string) screen.AccountRow {
 	t.Helper()
 	var all []screen.AccountRow
-	for _, g := range a.Accounts.Groups {
+	for _, g := range a.Accounts.Get().Groups {
 		all = append(all, g.Rows...)
 	}
-	for _, r := range append(all, a.Accounts.Archived...) {
+	for _, r := range append(all, a.Accounts.Get().Archived...) {
 		if r.ID == id {
 			return r
 		}
 	}
-	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.Accounts)
+	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.Accounts.Get())
 	return screen.AccountRow{}
 }

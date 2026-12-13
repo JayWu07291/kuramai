@@ -29,7 +29,7 @@ func usedApp(t *testing.T) (*app, *appTester) {
 
 func TestTheEntryShowsEveryPartInsideTheWindow(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.ChooseAccount("esun")
+	a.state.Entry.Peek().ChooseAccount("esun")
 	tt.Frame()
 	parts := []string{
 		"關閉", "支出", "收入", "轉帳", "類別和標籤", "午餐", "新增子類別",
@@ -58,8 +58,8 @@ func TestEachRowOfThePanelOpensItsPage(t *testing.T) {
 			wantTexts(t, tt, want[0])
 			click(t, tt, want[1])
 			tt.Frame()
-			if a.sheetSig.Peek() != sheetNone {
-				t.Errorf("關閉後 sheet %v", a.sheetSig.Peek())
+			if a.entry.sheet.Peek() != sheetNone {
+				t.Errorf("關閉後 sheet %v", a.entry.sheet.Peek())
 			}
 			wantTexts(t, tt, "付款", "店家", "標籤", "備註")
 		})
@@ -74,8 +74,8 @@ func TestATapOutsideTheSheetClosesIt(t *testing.T) {
 	wantTexts(t, tt, "旅行", "新增標籤")
 	tt.ClickAt(ui.Point{X: 200, Y: 40})
 	tt.Frame()
-	if a.sheetSig.Peek() != sheetNone {
-		t.Errorf("點 Bottom Sheet 外面後 sheet %v", a.sheetSig.Peek())
+	if a.entry.sheet.Peek() != sheetNone {
+		t.Errorf("點 Bottom Sheet 外面後 sheet %v", a.entry.sheet.Peek())
 	}
 }
 
@@ -86,7 +86,7 @@ func TestAUsedMerchantChipChoosesTheMerchant(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "選 7-11")
 	tt.Frame()
-	if sh := a.sheetSig.Peek(); sh != sheetNone {
+	if sh := a.entry.sheet.Peek(); sh != sheetNone {
 		t.Errorf("選了店家後 sheet %v", sh)
 	}
 	wantMerchant(t, tt, "7-11")
@@ -103,14 +103,14 @@ func TestTheMerchantPageListsEveryMerchantMostUsedFirst(t *testing.T) {
 	}
 	click(t, tt, "選 麵包店")
 	tt.Frame()
-	if sh := a.sheetSig.Peek(); sh != sheetNone {
+	if sh := a.entry.sheet.Peek(); sh != sheetNone {
 		t.Errorf("選了店家後 sheet %v", sh)
 	}
 	wantMerchant(t, tt, "麵包店")
 }
 
 func TestUsedTagChipsChooseSeveralTags(t *testing.T) {
-	a, tt := usedApp(t)
+	_, tt := usedApp(t)
 	hidePad(t, tt)
 	click(t, tt, "標籤")
 	tt.Frame()
@@ -118,14 +118,11 @@ func TestUsedTagChipsChooseSeveralTags(t *testing.T) {
 	click(t, tt, "出差")
 	click(t, tt, "關閉")
 	tt.Frame()
-	if got := a.state.Entry.TagIDs; !slices.Equal(got, []string{"trip", "work"}) {
-		t.Errorf("標籤 %q", got)
-	}
 	wantTexts(t, tt, "旅行、出差")
 }
 
 func TestTheNoteTypedInItsSheetShowsOnItsChip(t *testing.T) {
-	a, tt := entryApp(t)
+	_, tt := entryApp(t)
 	hidePad(t, tt)
 	click(t, tt, "備註")
 	tt.Frame()
@@ -136,16 +133,13 @@ func TestTheNoteTypedInItsSheetShowsOnItsChip(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "完成")
 	tt.Frame()
-	if a.state.Entry.Note != "和朋友" {
-		t.Errorf("備註 %q", a.state.Entry.Note)
-	}
 	wantTexts(t, tt, "和朋友")
 }
 
 func currencyWheel(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
-	a.state.Entry.ChooseAccount("esun")
+	a.state.Entry.Peek().ChooseAccount("esun")
 	tt.Frame()
 	click(t, tt, "幣別 TWD")
 	tt.Frame()
@@ -159,14 +153,14 @@ func TestTheCurrencyChosenOnTheWheelShowsInTheAmountRow(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "選這個幣別")
 	tt.Frame()
-	if a.currencyOpen.Peek() {
+	if a.entry.currencyOpen.Peek() {
 		t.Error("選了幣別，視窗還開著")
 	}
 	access(t, tt, "幣別 JPY")
 }
 
 func TestDraggingTheWheelChoosesTheCurrencyInTheMiddle(t *testing.T) {
-	a, tt := currencyWheel(t)
+	_, tt := currencyWheel(t)
 	tt.Advance(settleTime)
 	r, ok := tt.Find("TWD 新台幣 $")
 	if !ok {
@@ -184,9 +178,7 @@ func TestDraggingTheWheelChoosesTheCurrencyInTheMiddle(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "選這個幣別")
 	tt.Frame()
-	if got := a.state.Entry.Amount.Currency; got != "USD" {
-		t.Errorf("往上拖 2 列後選到 %s，要 USD", got)
-	}
+	access(t, tt, "幣別 USD")
 }
 
 func TestCancellingTheWheelKeepsTheCurrency(t *testing.T) {
@@ -194,7 +186,7 @@ func TestCancellingTheWheelKeepsTheCurrency(t *testing.T) {
 	click(t, tt, "JPY 日圓 ¥")
 	click(t, tt, "取消")
 	tt.Frame()
-	if a.currencyOpen.Peek() {
+	if a.entry.currencyOpen.Peek() {
 		t.Error("取消後幣別的視窗還開著")
 	}
 	access(t, tt, "幣別 TWD")
@@ -226,7 +218,7 @@ func TestTypingAnExistingMerchantChoosesItWithoutSending(t *testing.T) {
 	before := len(jobs(a).jobs)
 	click(t, tt, "選 全家")
 	tt.Frame()
-	if sh := a.sheetSig.Peek(); sh != sheetNone {
+	if sh := a.entry.sheet.Peek(); sh != sheetNone {
 		t.Errorf("選了店家後 sheet %v", sh)
 	}
 	if n := len(jobs(a).jobs) - before; n != 0 {
@@ -237,7 +229,7 @@ func TestTypingAnExistingMerchantChoosesItWithoutSending(t *testing.T) {
 
 func TestTheItemRowShowsOnlyTheChipsThatFitAndMoreShowsEveryItem(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.ChooseSubcategory("lunch")
+	a.state.Entry.Peek().ChooseSubcategory("lunch")
 	var uses []rules.ItemUse
 	for i := range 20 {
 		date := today
@@ -265,8 +257,11 @@ func TestTheItemRowShowsOnlyTheChipsThatFitAndMoreShowsEveryItem(t *testing.T) {
 		t.Errorf("「更多」超出視窗：%+v", b)
 	}
 	click(t, tt, "更多品項")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "便當0")
+	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, 1200)
 	tt.Frame()
-	wantTexts(t, tt, "便當0", "便當19")
+	wantTexts(t, tt, "便當19")
 }
 
 func wantMerchant(t *testing.T, tt *appTester, name string) {

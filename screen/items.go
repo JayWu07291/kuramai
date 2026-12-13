@@ -14,26 +14,29 @@ type ItemRow struct {
 }
 
 func (e *Entry) ItemsWanted() (subcategoryID string, ok bool) {
-	if e.SubcategoryID == "" || e.Kind == rules.KindTransfer {
+	subID := e.SubcategoryID.Get()
+	if subID == "" || e.Kind.Get() == rules.KindTransfer {
 		return "", false
 	}
-	return e.SubcategoryID, e.itemsFor != e.SubcategoryID
+	return subID, e.itemsFor.Get() != subID
 }
 
 func (e *Entry) subcategory() (rules.Subcategory, bool) {
-	i := slices.IndexFunc(e.settings.Subcategories, func(s rules.Subcategory) bool { return s.ID == e.SubcategoryID })
+	subs := e.settings.Get().Subcategories
+	subID := e.SubcategoryID.Get()
+	i := slices.IndexFunc(subs, func(s rules.Subcategory) bool { return s.ID == subID })
 	if i < 0 {
 		return rules.Subcategory{}, false
 	}
-	return e.settings.Subcategories[i], true
+	return subs[i], true
 }
 
 func (e *Entry) itemChoices() (rules.ItemChoices, bool) {
 	sub, ok := e.subcategory()
-	if !ok || e.itemsFor != sub.ID || !e.ItemsReady {
+	if !ok || e.itemsFor.Get() != sub.ID || !e.ItemsReady.Get() {
 		return rules.ItemChoices{}, false
 	}
-	return rules.ItemChoicesOf(e.Items, sub, e.settings.PaymentAccounts), true
+	return rules.ItemChoicesOf(e.Items.Get(), sub, e.settings.Get().PaymentAccounts), true
 }
 
 func (e *Entry) FrequentItems() []ItemRow {
@@ -53,7 +56,8 @@ func (e *Entry) SearchItems(query string) []ItemRow {
 }
 
 func (e *Entry) ChooseItem(item string) {
-	e.Item, e.prefilledItem = item, ""
+	e.Item.Set(item)
+	e.prefilledItem = ""
 	e.dropLastAmount()
 	if item == "" || e.Editing() {
 		return
@@ -70,38 +74,43 @@ func (e *Entry) ChooseItem(item string) {
 			e.ChooseMethod(c.PaymentMethod)
 		}
 	}
-	if c.Currency == e.Amount.Currency && e.Amount.blank() {
-		e.Amount = showing(c.Currency, c.Amount)
-		e.Amount.dim = true
+	if c.Currency == e.Amount.Currency.Peek() && e.Amount.blankPeek() {
+		e.Amount.setShowing(c.Currency, c.Amount, true)
 		e.filledIn = c.Currency
 	}
 	e.fillSecond()
 }
 
 func (e *Entry) TypeItem(text string) {
-	if text == e.Item {
+	if text == e.Item.Peek() {
 		return
 	}
-	e.Item = text
+	e.Item.Set(text)
+	e.dropLastAmount()
+}
+
+func (e *Entry) DropLastAmount() {
 	e.dropLastAmount()
 }
 
 func (e *Entry) dropLastAmount() {
-	if e.filledIn != "" && e.Amount.dim {
-		e.Amount = Calculator{Currency: e.Amount.Currency}
+	if e.filledIn != "" && e.Amount.dim.Peek() {
+		e.Amount.clearTo(e.Amount.Currency.Peek())
 	}
 	e.filledIn = ""
 }
 
 func (e *Entry) dropLastAmountOfAnotherCurrency() {
-	if e.filledIn != "" && e.filledIn != e.Amount.Currency {
+	if e.filledIn != "" && e.filledIn != e.Amount.Currency.Peek() {
 		e.dropLastAmount()
 	}
 }
 
 func (e *Entry) forgetItems() {
 	e.dropLastAmount()
-	e.Items, e.ItemsReady, e.itemsFor = rules.ItemUsage{}, false, ""
+	e.Items.Set(rules.ItemUsage{})
+	e.ItemsReady.Set(false)
+	e.itemsFor.Set("")
 }
 
 func (e *Entry) useGlobalLast() {
@@ -120,10 +129,12 @@ func (e *Entry) useGlobalLast() {
 }
 
 func (a *App) SetItemUsage(subcategoryID string, u rules.ItemUsage) {
-	e := a.Entry
-	if e == nil || e.SubcategoryID != subcategoryID {
+	e := a.Entry.Peek()
+	if e == nil || e.SubcategoryID.Peek() != subcategoryID {
 		return
 	}
-	e.Items, e.ItemsReady, e.itemsFor = u, true, subcategoryID
+	e.Items.Set(u)
+	e.ItemsReady.Set(true)
+	e.itemsFor.Set(subcategoryID)
 	e.useGlobalLast()
 }

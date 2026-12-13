@@ -33,7 +33,6 @@ func newApp(t *testing.T, dataDir string) *app {
 		platform: &fakePlatform{},
 		creds:    ksync.NewMemoryCredStore(),
 		run:      &testRunner{},
-		online:   true,
 	}
 }
 
@@ -150,7 +149,6 @@ type appTester struct {
 }
 
 func (t *appTester) Frame() {
-	t.app.bump()
 	t.Tester.Frame()
 }
 
@@ -265,7 +263,7 @@ func homeShows(t *testing.T, h screen.Home) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	h.Ready = true
-	a.state.Home = h
+	a.state.Home.Set(h)
 	return a, tester(a)
 }
 

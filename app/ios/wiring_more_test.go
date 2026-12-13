@@ -50,7 +50,7 @@ func TestAReinstallStartedOfflineRestoresOnceOnlineWithNoWritesInBetween(t *test
 	pcPushesLunch(t, creds)
 	a, _ := startedApp(t, func(a *app) {
 		_ = a.creds.Save(creds)
-		a.online = false
+		setOffline(a)
 	})
 	if n := liveCount(t, a); n != 0 {
 		t.Fatalf("離線啟動就有 %d 筆交易", n)

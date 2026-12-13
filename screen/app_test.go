@@ -21,8 +21,8 @@ func TestTheAppHasFiveTabs(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	for _, tab := range []screen.Tab{screen.TabHome, screen.TabStats, screen.TabEntry, screen.TabAccounts, screen.TabSettings} {
 		a.Open(tab)
-		if a.Tab != tab {
-			t.Errorf("打開分頁 %d，停在 %d", tab, a.Tab)
+		if a.Tab.Get() != tab {
+			t.Errorf("打開分頁 %d，停在 %d", tab, a.Tab.Get())
 		}
 	}
 	if screen.TabSettings != 4 {
@@ -32,13 +32,13 @@ func TestTheAppHasFiveTabs(t *testing.T) {
 
 func TestTheHomeWaitsForItsMonth(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	if a.Home.Ready {
+	if a.Home.Get().Ready {
 		t.Error("還沒收到這個月的資料，首頁就顯示了")
 	}
 	useSettings(a, homeSettings())
 	a.SetHomeMonth(monthTotals(180_000, 0))
-	if !a.Home.Ready || a.Home.Expense.Text != "$-180" {
-		t.Errorf("收到這個月的資料後，首頁是 %+v", a.Home)
+	if !a.Home.Get().Ready || a.Home.Get().Expense.Text != "$-180" {
+		t.Errorf("收到這個月的資料後，首頁是 %+v", a.Home.Get())
 	}
 }
 
@@ -48,8 +48,8 @@ func TestPendingUploadsAreTheLedgerVersionsNotYetSynced(t *testing.T) {
 		synced, current, want int64
 	}{{3, 7, 4}, {7, 7, 0}, {9, 7, 0}} {
 		a.SetSyncState(true, sync.SyncState{SyncedLedgerVersion: c.synced}, c.current)
-		if a.Sync.Pending != c.want || !a.Sync.Paired {
-			t.Errorf("已同步到 %d、現在 %d：待上傳 %d，要 %d", c.synced, c.current, a.Sync.Pending, c.want)
+		if a.Sync.Get().Pending != c.want || !a.Sync.Get().Paired {
+			t.Errorf("已同步到 %d、現在 %d：待上傳 %d，要 %d", c.synced, c.current, a.Sync.Get().Pending, c.want)
 		}
 	}
 }
@@ -60,7 +60,7 @@ func TestInjectedQueryResultsAreKeptForTheirScreens(t *testing.T) {
 	a.SetSearchResults("拉麵", []view.TransactionView{{Row: pendingTx}})
 	a.SetStreak(view.StreakInfo{Days: 3, RecordedToday: true})
 	a.SetBudget(view.BudgetStatus{Month: "2026-11", TotalLimit: 1_000_000})
-	if a.Search.Query != "拉麵" || len(a.Search.Rows) != 1 || a.Streak.Days != 3 || a.Budget == nil || a.Budget.TotalLimit != 1_000_000 {
-		t.Errorf("搜尋 %+v、連續記帳 %+v、預算 %+v", a.Search, a.Streak, a.Budget)
+	if a.Search.Get().Query != "拉麵" || len(a.Search.Get().Rows) != 1 || a.Streak.Get().Days != 3 || a.Budget.Get() == nil || a.Budget.Get().TotalLimit != 1_000_000 {
+		t.Errorf("搜尋 %+v、連續記帳 %+v、預算 %+v", a.Search.Get(), a.Streak.Get(), a.Budget.Get())
 	}
 }

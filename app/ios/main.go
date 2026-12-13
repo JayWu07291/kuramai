@@ -52,8 +52,7 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.dataDir = dirOf(mygo.PathUserData)
-		a.online = a.platform.Online()
-		a.state = screen.New(a.online, a.today(), screen.LoadPreferences(a.dataDir), screen.LoadThemes(a.dataDir))
+		a.state = screen.New(a.platform.Online(), a.today(), screen.LoadPreferences(a.dataDir), screen.LoadThemes(a.dataDir))
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Kuramai", Content: ui.View(a.view)})
 		update := func(fn func()) { a.win.Update(fn) }
 		a.run = newLiveRunner(update)
@@ -63,7 +62,6 @@ func main() {
 				a.openURL(raw)
 			}
 			a.early = nil
-			a.bump()
 		})
 		mygo.App.OnActivate(func(bool) {
 			update(a.activate)

@@ -28,14 +28,14 @@ func (a *App) OpenShortcut(raw, today string) bool {
 		return false
 	}
 	q := u.Query()
-	e := newEntry(today, a.Preferences)
+	e := newEntry(today, a.Preferences.Peek())
 	if k := rules.Kind(q.Get("kind")); k == rules.KindExpense || k == rules.KindIncome {
-		e.Kind = k
+		e.Kind.Set(k)
 	}
 	if amount, ok := shortcutAmount(q.Get("amount")); ok {
-		e.Amount = showing(e.Amount.Currency, amount)
+		e.Amount.setShowing(e.Amount.Currency.Peek(), amount, false)
 	}
-	e.Item = strings.TrimSpace(q.Get("item"))
+	e.Item.Set(strings.TrimSpace(q.Get("item")))
 	e.shortcut = &shortcut{accountKey: q.Get("account")}
 	if m := shortcutMethod(q.Get("method")); slices.Contains(rules.PaymentMethods, m) {
 		e.shortcut.method = m
@@ -74,11 +74,12 @@ func (e *Entry) useShortcut() {
 	if i < 0 && s.method == "" {
 		return
 	}
-	if i >= 0 && accounts[i].ID != e.AccountID {
-		e.AccountID, e.Method = accounts[i].ID, ""
+	if i >= 0 && accounts[i].ID != e.AccountID.Peek() {
+		e.AccountID.Set(accounts[i].ID)
+		e.Method.Set("")
 	}
 	if s.method != "" {
-		e.Method = s.method
+		e.Method.Set(s.method)
 	}
 	e.paymentChosen = true
 	e.fitMethod()

@@ -84,9 +84,13 @@ func (a *app) color(pick func(roles) s.Color) func() s.Color {
 }
 
 func (a *app) swatch(n int) func() s.Color {
+	return a.swatchOf(func() int { return n })
+}
+
+func (a *app) swatchOf(n func() int) func() s.Color {
 	return a.color(func(r roles) s.Color {
-		if n >= 1 && n <= len(r.Swatches) {
-			return r.Swatches[n-1]
+		if i := n(); i >= 1 && i <= len(r.Swatches) {
+			return r.Swatches[i-1]
 		}
 		return r.Text
 	})

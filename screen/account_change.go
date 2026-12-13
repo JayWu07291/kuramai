@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 type ChangeState int
@@ -21,7 +22,7 @@ type FormChange struct {
 
 type sendingChange struct {
 	id       string
-	change   *FormChange
+	change   *ui.Signal[FormChange]
 	settings rules.Change
 	forEntry bool
 }
@@ -30,19 +31,19 @@ func (a *App) CanChangeAccounts() bool { return true }
 
 func (a *App) ChangeSending() bool { return a.changeSending != nil }
 
-func (a *App) changeFailed(change *FormChange, text string) (Submission, bool) {
+func (a *App) changeFailed(change *ui.Signal[FormChange], text string) (Submission, bool) {
 	if a.changeSending == nil {
-		*change = FormChange{State: ChangeFailed, Error: text}
+		change.Set(FormChange{State: ChangeFailed, Error: text})
 	}
 	return Submission{}, false
 }
 
-func (a *App) sendChanges(change *FormChange, cs ...rules.Change) (Submission, bool) {
+func (a *App) sendChanges(change *ui.Signal[FormChange], cs ...rules.Change) (Submission, bool) {
 	if a.changeSending != nil {
 		return Submission{}, false
 	}
 	sub := Submission{ID: NewID(), Changes: cs}
-	*change = FormChange{State: ChangeSending}
+	change.Set(FormChange{State: ChangeSending})
 	a.changeSending = &sendingChange{id: sub.ID, change: change}
 	return sub, true
 }
@@ -54,32 +55,35 @@ func (a *App) ChangeSent(id string, err error) {
 	}
 	a.changeSending = nil
 	if err != nil {
-		*sent.change = FormChange{State: ChangeFailed, Error: errorText(err)}
+		sent.change.Set(FormChange{State: ChangeFailed, Error: errorText(err)})
 		return
 	}
-	*sent.change = FormChange{}
+	sent.change.Set(FormChange{})
 	if sent.settings != nil {
 		a.settingsChanged(sent.settings, sent.forEntry)
 	}
 	switch {
-	case a.AccountForm != nil && &a.AccountForm.Change == sent.change:
-		a.AccountForm = nil
-	case a.OpeningForm != nil && &a.OpeningForm.Change == sent.change:
-		a.OpeningForm = nil
-	case a.CashCount != nil && &a.CashCount.Change == sent.change:
-		a.CashCount = nil
-	case a.SellForm != nil && &a.SellForm.Change == sent.change:
-		a.SellForm = nil
+	case a.AccountForm.Peek() != nil && a.AccountForm.Peek().Change == sent.change:
+		a.AccountForm.Set(nil)
+	case a.OpeningForm.Peek() != nil && a.OpeningForm.Peek().Change == sent.change:
+		a.OpeningForm.Set(nil)
+	case a.CashCount.Peek() != nil && a.CashCount.Peek().Change == sent.change:
+		a.CashCount.Set(nil)
+	case a.SellForm.Peek() != nil && a.SellForm.Peek().Change == sent.change:
+		a.SellForm.Set(nil)
 	}
 	a.closeCategoryForm(sent.change)
 }
 
 func (a *App) CloseAccountSheets() {
-	a.OpeningForm, a.CashCount, a.SellForm = nil, nil, nil
+	a.OpeningForm.Set(nil)
+	a.CashCount.Set(nil)
+	a.SellForm.Set(nil)
 }
 
 func (a *App) CloseAccountForms() {
-	a.AccountForm, a.OpeningForm, a.CashCount, a.SellForm = nil, nil, nil, nil
+	a.AccountForm.Set(nil)
+	a.CloseAccountSheets()
 }
 
 func newOrEdit(txID string, recorded bool, e rules.Entry, now time.Time) rules.Change {
@@ -92,7 +96,7 @@ func newOrEdit(txID string, recorded bool, e rules.Entry, now time.Time) rules.C
 func equalsWhereWaiting(boxes ...*Calculator) bool {
 	pending := false
 	for _, b := range boxes {
-		if b.waiting() {
+		if b.waitingPeek() {
 			b.Press(KeyEquals)
 			pending = true
 		}
@@ -100,6 +104,6 @@ func equalsWhereWaiting(boxes ...*Calculator) bool {
 	return pending
 }
 
-func settledAmount(box Calculator) (int64, bool) {
+func settledAmount(box *Calculator) (int64, bool) {
 	return box.amount(), !box.waiting()
 }

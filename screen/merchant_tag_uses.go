@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 func merchantChoices(merchants []rules.Merchant, u rules.Uses) []Choice {
@@ -36,31 +37,31 @@ func choiceNamed(choices []Choice, name string) (Choice, bool) {
 }
 
 func (a *App) EntryNewMerchant(name string) (Submission, bool) {
-	e := a.Entry
+	e := a.Entry.Peek()
 	name = strings.TrimSpace(name)
-	if e == nil || name == "" || e.Kind == rules.KindTransfer {
+	if e == nil || name == "" || e.Kind.Peek() == rules.KindTransfer {
 		return Submission{}, false
 	}
 	if m, ok := choiceNamed(e.Merchants(), name); ok {
 		e.ChooseMerchant(m.ID)
 		return Submission{}, false
 	}
-	a.MerchantForm = &NameForm{Name: name, forEntry: true}
+	a.MerchantForm.Set(&NameForm{Name: ui.NewSignal(name), Change: ui.NewSignal(FormChange{}), forEntry: true})
 	return a.MerchantSave()
 }
 
 func (a *App) EntryNewTag(name string) (Submission, bool) {
-	e := a.Entry
+	e := a.Entry.Peek()
 	name = strings.TrimSpace(name)
 	if e == nil || name == "" {
 		return Submission{}, false
 	}
 	if t, ok := choiceNamed(e.Tags(), name); ok {
-		if !slices.Contains(e.TagIDs, t.ID) {
+		if !slices.Contains(e.TagIDs.Peek(), t.ID) {
 			e.ToggleTag(t.ID)
 		}
 		return Submission{}, false
 	}
-	a.TagForm = &NameForm{Name: name, forEntry: true}
+	a.TagForm.Set(&NameForm{Name: ui.NewSignal(name), Change: ui.NewSignal(FormChange{}), forEntry: true})
 	return a.TagSave()
 }

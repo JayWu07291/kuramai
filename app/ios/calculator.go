@@ -23,36 +23,49 @@ const (
 	keyGap  = 8
 )
 
-func (a *app) calculator(box screen.Calculator, press func(screen.CalcKey), canSave bool, save func()) {
+func (a *app) calculator(box func() *screen.Calculator, press func(screen.CalcKey), canSave func() bool, save func()) {
+	op := ui.NewMemo(func() screen.CalcKey {
+		if b := box(); b != nil {
+			return b.Operator()
+		}
+		return ""
+	})
+	opSel := ui.NewSelector(op)
+	equals := func() bool { return op.Get() != "" }
+	okText := func() string {
+		if b := box(); b != nil {
+			return b.OKText()
+		}
+		return "OK"
+	}
+	off := func() bool { return !equals() && !canSave() }
+
 	ui.Box().Key("keys").Style(s.Columns(s.Repeat(5, s.Fr(1))), s.AutoRows(s.Tracks(s.Fixed(keySize))), s.Gap(keyGap), s.JustifyItems(s.Center), s.Width(s.Fill)).Children(func() {
 		for row, keys := range calcRows {
 			for col, k := range keys {
-				a.calcButton(k, box.Operator(), row+1, col+1).OnClick(func() {
+				a.calcButton(k, opSel, row+1, col+1).OnClick(func() {
 					press(k.key)
 				})
 			}
 		}
-		ok := box.OKText()
-		equals := box.Operator() != ""
-		off := !equals && !canSave
 		a.roundedBox(ui.Row().Key("ok").Style(
 			s.Width(keySize), s.Height(2*keySize+keyGap), s.Justify(s.Center), s.Align(s.Center),
 			s.Pressed(s.Opacity(0.8)), s.RowStart(3), s.ColumnStart(5), s.RowSpan(2),
 		), func(r roles) s.Color {
-			if off {
+			if off() {
 				return r.PrimaryDisabled
 			}
 			return r.Accent
-		}, nil, capsule).Role(ui.RoleButton).Label(ok).Disabled(off).Focusable().OnClick(func() {
+		}, nil, capsule).Role(ui.RoleButton).Label(okText).Disabled(off).Focusable().OnClick(func() {
 			switch {
-			case equals:
+			case ui.Untrack(equals):
 				press(screen.KeyEquals)
-			case !off:
+			case !ui.Untrack(off):
 				save()
 			}
 		}).Children(func() {
-			ui.Text(ok).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(a.color(func(r roles) s.Color {
-				if off {
+			ui.Text(okText).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(a.color(func(r roles) s.Color {
+				if off() {
 					return r.PrimaryDisabledText
 				}
 				return r.AccentText
@@ -61,12 +74,12 @@ func (a *app) calculator(box screen.Calculator, press func(screen.CalcKey), canS
 	})
 }
 
-func (a *app) calcButton(k calcKey, operator screen.CalcKey, row, col int) ui.Element {
+func (a *app) calcButton(k calcKey, opSel *ui.Selector[screen.CalcKey], row, col int) ui.Element {
 	operatorKey := k.key == screen.KeyPlus || k.key == screen.KeyMinus || k.key == screen.KeyTimes || k.key == screen.KeyDivide
-	on := operatorKey && k.key == operator
+	on := func() bool { return operatorKey && opSel.Is(k.key) }
 	fg := a.color(func(r roles) s.Color {
 		switch {
-		case on:
+		case on():
 			return r.AccentText
 		case operatorKey || k.key == screen.KeyBack || k.key == screen.KeyClear:
 			return r.Accent
@@ -75,7 +88,7 @@ func (a *app) calcButton(k calcKey, operator screen.CalcKey, row, col int) ui.El
 	})
 	el := a.roundedBox(ui.Row().Key(k.name).Style(s.Width(keySize), s.Height(keySize), s.Justify(s.Center), s.Align(s.Center),
 		s.Pressed(s.Opacity(0.7)), s.RowStart(row), s.ColumnStart(col)), func(r roles) s.Color {
-		if on {
+		if on() {
 			return r.Accent
 		}
 		return r.Raised

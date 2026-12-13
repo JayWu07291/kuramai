@@ -2,10 +2,10 @@ package main
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/plugins/glass"
 	"time"
 
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -18,8 +18,7 @@ const (
 )
 
 func (a *app) currentRoute() screenRoute {
-	a.rev.Get()
-	if a.state.CategoriesOpen && a.state.Entry == nil {
+	if a.state.CategoriesOpen.Get() && a.state.Entry.Get() == nil {
 		return routeCategories
 	}
 	return routeMain
@@ -29,6 +28,21 @@ func (a *app) view() {
 	a.initSignals()
 	c := ui.Current()
 	ui.Effect(func() { applyLook(c, a.look.Get()) })
+	ui.Watch(a.state.Entry.Get, func(e, _ *screen.Entry) {
+		if e == nil {
+			a.resetEntryOverlays()
+		}
+	})
+	ui.Watch(a.state.CashCount.Get, func(f, _ *screen.CashCountForm) {
+		if f == nil {
+			a.accounts.askingDelete.Set(false)
+		}
+	})
+	ui.Watch(a.state.AccountForm.Get, func(f, _ *screen.AccountForm) {
+		if f == nil {
+			a.resetAccountFormOverlays()
+		}
+	})
 	a.toastHost()
 	a.watchDay(c)
 	ui.DynamicOn(a.currentRoute, func(r screenRoute) {
@@ -45,14 +59,20 @@ func (a *app) view() {
 func (a *app) entryLayer() {
 	safe := ui.Current().SafeArea()
 	ui.Show(func() bool {
-		a.rev.Get()
-		return a.state.Entry != nil
+		return a.state.Entry.Get() != nil
 	}, func() {
 		motionAttrs := []s.Attr{ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})), s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100))}
-		content := a.entryView
-		if a.entryGrow {
+		entryBody := func() {
+			ui.DynamicOn(a.state.Entry.Get, func(e *screen.Entry) {
+				if e != nil {
+					a.entryView(e)
+				}
+			})
+		}
+		content := entryBody
+		if a.entry.grow {
 			size := ui.Current().Size().Peek()
-			r := a.entryFrom
+			r := a.entry.from
 			from := s.ClipInset(s.Inset{Top: r.Y, Right: size.Width - r.X - r.W, Bottom: size.Height - r.Y - r.H, Left: r.X, Radius: cardRadius})
 			motionAttrs = []s.Attr{ui.Animate(enterExit("row-into-page", "page-into-row", ui.Transition{ClipInset: true})), s.Enter(from), s.Exit(from)}
 			content = func() {
@@ -61,7 +81,7 @@ func (a *app) entryLayer() {
 				fade.Set(1)
 				ui.Column().Key("entry-content").Style(s.Width(s.Fill), s.Height(s.Fill), ui.LiveOpacity(fade),
 					ui.Animate(enterExit("page-content-in", "page-content-out", ui.Transition{Opacity: true})),
-					s.Exit(s.Opacity(0))).Children(a.entryView)
+					s.Exit(s.Opacity(0))).Children(entryBody)
 			}
 		}
 		ui.Overlay(func() {
@@ -89,11 +109,8 @@ func (a *app) mainView() {
 		a.offlineBanner()
 		ui.Box().Key("tab-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip),
 			s.Margin(func() s.Edges { return s.Pad(-inset(), 0, -safe.Get().Bottom, 0) })).Children(func() {
-			a.tabPager = newPager(tabKey(a.state.Tab))
-			ui.Watch(func() screen.Tab {
-				a.rev.Get()
-				return a.state.Tab
-			}, func(tab, _ screen.Tab) {
+			a.tabPager = newPager(tabKey(a.state.Tab.Peek()))
+			ui.Watch(a.state.Tab.Get, func(tab, _ screen.Tab) {
 				if tabKey(tab) != a.tabPager.current.Peek() {
 					a.tabPager.jump(tabKey(tab))
 				}
@@ -182,10 +199,9 @@ func (a *app) watchDay(c *ui.Context) {
 	var cancel func()
 	var check func()
 	check = func() {
-		if today := a.today(); today != a.state.Today() {
+		if today := a.today(); today != ui.Untrack(a.state.Today) {
 			a.state.Reopen(today)
 			a.reload()
-			a.bump()
 		}
 		cancel = c.After(dayCheck, check)
 	}

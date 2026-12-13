@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,7 +31,7 @@ func categoriesShown(t *testing.T, s rules.Settings) (*app, *appTester) {
 }
 
 func TestManageOpensTheCategoriesOfTheEntrysKind(t *testing.T) {
-	a, tt := categoriesShown(t, categorySettings())
+	_, tt := categoriesShown(t, categorySettings())
 	wantTexts(t, tt, "類別和標籤", "飲食", "午餐", "晚餐", "已封存")
 	noTexts(t, tt, "封存的點心")
 	tap(t, tt, "顯示已封存")
@@ -46,18 +45,20 @@ func TestManageOpensTheCategoriesOfTheEntrysKind(t *testing.T) {
 	click(t, tt, "店家")
 	wantTexts(t, tt, "麵包店")
 	click(t, tt, "返回")
-	if a.state.CategoriesOpen || a.state.Entry == nil {
-		t.Errorf("返回後：分類頁 %v，記帳頁 %v", a.state.CategoriesOpen, a.state.Entry != nil)
+	tt.Advance(settleTime)
+	noTexts(t, tt, "顯示已封存", "麵包店")
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "類別和標籤"); ok {
+		t.Error("返回後類別和標籤頁還開著")
+	}
+	if _, ok := tt.Find("記帳"); !ok {
+		t.Error("返回後沒有回到記帳頁")
 	}
 }
 
 func TestASystemSubcategoryHasANoteAndNoArchive(t *testing.T) {
-	a, tt := categoriesShown(t, categorySettings())
+	_, tt := categoriesShown(t, categorySettings())
 	wantPrefix(t, tt, "系統子類別")
 	tap(t, tt, "匯兌損益")
-	if f := a.state.SubcategoryForm; f == nil || !f.System {
-		t.Fatalf("表單 %+v", f)
-	}
 	wantTexts(t, tt, "修改子類別", "系統子類別不能封存")
 	if !access(t, tt, "封存").Disabled {
 		t.Error("系統子類別的「封存」按得下去")
@@ -69,18 +70,24 @@ func TestASubcategoryChoosesItsIconAndColor(t *testing.T) {
 	tap(t, tt, "午餐")
 	wantTexts(t, tt, "修改子類別", "圖示", "顏色")
 	tap(t, tt, "圖示 coffee", "顏色 4")
-	f := a.state.SubcategoryForm
+	before := len(jobs(a).jobs)
 	tap(t, tt, "儲存")
-	if f.Change.State != screen.ChangeSending {
-		t.Errorf("儲存後 %+v", f.Change)
+	tt.Frame()
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Errorf("儲存送出 %d 個工作，要 1 個", n)
+	}
+	if !access(t, tt, "儲存").Disabled {
+		t.Error("送出中儲存按鈕按得下去")
 	}
 }
 
 func TestAnArchivedSubcategoryCanBeUnarchived(t *testing.T) {
 	a, tt := categoriesShown(t, categorySettings())
+	before := len(jobs(a).jobs)
 	tap(t, tt, "顯示已封存", "封存的點心", "取消封存")
-	if f := a.state.SubcategoryForm; f == nil || f.Change.State != screen.ChangeSending {
-		t.Errorf("取消封存沒有送出：%+v", f)
+	tt.Frame()
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Errorf("取消封存送出 %d 個工作，要 1 個", n)
 	}
 }
 
@@ -107,9 +114,11 @@ func TestNewCategoriesTagsAndMerchantsOpenTheirForms(t *testing.T) {
 	click(t, tt, "店家")
 	tap(t, tt, "新增店家")
 	tt.Type("早餐店")
+	before := len(jobs(a).jobs)
 	tap(t, tt, "新增")
-	if f := a.state.MerchantForm; f == nil || f.Change.State != screen.ChangeSending {
-		t.Fatalf("新增店家 %+v", f)
+	tt.Frame()
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Fatalf("新增店家送出 %d 個工作，要 1 個", n)
 	}
 }
 
@@ -118,13 +127,13 @@ func TestALongCategoryListLeavesTheTabsInReach(t *testing.T) {
 	for i := range 40 {
 		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("sub-", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("子類別 ", i)})
 	}
-	a, tt := categoriesShown(t, s)
+	_, tt := categoriesShown(t, s)
 	tt.Scroll(ui.Point{X: 200, Y: 500}, 0, 3000)
 	tt.Frame()
 	click(t, tt, "收入")
-	if a.state.CategoriesKind != rules.KindIncome {
-		t.Errorf("分頁 %s，要收入", a.state.CategoriesKind)
-	}
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "薪水", "薪資")
+	noTexts(t, tt, "飲食")
 	click(t, tt, "返回")
 }
 

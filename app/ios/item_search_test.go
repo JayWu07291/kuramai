@@ -12,8 +12,8 @@ func TestSearchingTheMoreListFindsAnItemAndBringsItsLastAmount(t *testing.T) {
 	noButtons(t, tt, "選 便當", "選 鍋貼")
 	click(t, tt, "選 牛肉麵")
 	tt.Frame()
-	if a.sheetSig.Peek() != sheetNone {
-		t.Errorf("選了以後 sheet %v", a.sheetSig.Peek())
+	if a.entry.sheet.Peek() != sheetNone {
+		t.Errorf("選了以後 sheet %v", a.entry.sheet.Peek())
 	}
 	wantTexts(t, tt, "牛肉麵", "$160")
 }

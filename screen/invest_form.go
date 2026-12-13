@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 type SaleTrial struct {
@@ -15,14 +16,14 @@ type SellForm struct {
 	AccountID      string
 	SettlementID   string
 	SettlementName string
-	Proceeds, Cost Calculator
-	CostActive     bool
-	Date           string
-	Tried          bool
-	Change         FormChange
+	Proceeds, Cost *Calculator
+	CostActive     *ui.Signal[bool]
+	Date           *ui.Signal[string]
+	Tried          *ui.Signal[bool]
+	Change         *ui.Signal[FormChange]
 
 	txID          string
-	ledgerVersion int64
+	ledgerVersion *ui.Signal[int64]
 	original      rules.Transfer
 	costs         lookups[SaleTrial, saleCost]
 }
@@ -44,11 +45,11 @@ const saleItem = "賣出"
 
 func (f *SellForm) Editing() bool { return f.txID != "" }
 
-func (f *SellForm) ChooseCost(on bool) { f.CostActive = on }
+func (f *SellForm) ChooseCost(on bool) { f.CostActive.Set(on) }
 
 func (f *SellForm) Press(key CalcKey) {
-	f.Tried = false
-	if f.CostActive {
+	f.Tried.Set(false)
+	if f.CostActive.Peek() {
 		f.Cost.Press(key)
 		return
 	}
@@ -57,8 +58,16 @@ func (f *SellForm) Press(key CalcKey) {
 
 func (f *SellForm) Trial() SaleTrial { return f.trial() }
 
+func (f *SellForm) UnaskedTrial() SaleTrial {
+	t := f.trial()
+	if !f.costs.needs(t) {
+		return SaleTrial{}
+	}
+	return t
+}
+
 func (f *SellForm) trial() SaleTrial {
-	return SaleTrial{AccountID: f.AccountID, Date: f.Date, TxID: f.txID, LedgerVersion: f.ledgerVersion}
+	return SaleTrial{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, LedgerVersion: f.ledgerVersion.Get()}
 }
 
 func (f *SellForm) available() (saleCost, bool) {
@@ -72,7 +81,7 @@ func (f *SellForm) CostError() string {
 
 func (f *SellForm) costProblem() (saleProblem, int64) {
 	cost, ok := settledAmount(f.Cost)
-	if !ok || f.Cost.blank() {
+	if !ok || f.Cost.Blank() {
 		return saleFine, 0
 	}
 	if cost < 0 {
@@ -88,7 +97,7 @@ func (f *SellForm) CostHint() (string, bool) {
 	switch p, limit := f.costProblem(); {
 	case p == saleNegativeCost:
 		return "成本不能是負數", true
-	case p == saleCostTooHigh && f.Tried:
+	case p == saleCostTooHigh && f.Tried.Get():
 		return "不能大於賣出日的成本 " + FormatAmount(limit, rules.HomeCurrency), true
 	}
 	c, ok := f.available()
@@ -99,7 +108,7 @@ func (f *SellForm) CostHint() (string, bool) {
 }
 
 func (f *SellForm) ProceedsProblem() string {
-	if proceeds, ok := settledAmount(f.Proceeds); ok && !f.Proceeds.blank() && proceeds < 0 {
+	if proceeds, ok := settledAmount(f.Proceeds); ok && !f.Proceeds.Blank() && proceeds < 0 {
 		return "實收金額不能是負數"
 	}
 	return ""
@@ -108,7 +117,7 @@ func (f *SellForm) ProceedsProblem() string {
 func (f *SellForm) GainLoss() string {
 	proceeds, okP := settledAmount(f.Proceeds)
 	cost, okC := settledAmount(f.Cost)
-	if !okP || !okC || f.Proceeds.blank() || f.Cost.blank() || f.ProceedsProblem() != "" {
+	if !okP || !okC || f.Proceeds.Blank() || f.Cost.Blank() || f.ProceedsProblem() != "" {
 		return Unknown
 	}
 	if p, _ := f.costProblem(); p != saleFine {
@@ -122,12 +131,22 @@ func (a *App) OpenSell(accountID string) {
 	if !ok || p.Kind != rules.AccountInvestment || p.Archived {
 		return
 	}
-	a.SellForm = a.sellFormOf(p, a.today)
+	a.SellForm.Set(a.sellFormOf(p, a.today.Peek()))
 }
 
 func (a *App) sellFormOf(p rules.PaymentAccount, date string) *SellForm {
-	f := &SellForm{AccountID: p.ID, SettlementID: p.SettlementAccountID, Date: date, ledgerVersion: a.ledgerVersion,
-		Proceeds: Calculator{Currency: rules.HomeCurrency}, Cost: Calculator{Currency: rules.HomeCurrency}}
+	f := &SellForm{
+		AccountID:     p.ID,
+		SettlementID:  p.SettlementAccountID,
+		Date:          ui.NewSignal(date),
+		CostActive:    ui.NewSignal(false),
+		Tried:         ui.NewSignal(false),
+		Change:        ui.NewSignal(FormChange{}),
+		ledgerVersion: ui.NewSignal(a.ledgerVersion),
+		Proceeds:      newCalculator(rules.HomeCurrency),
+		Cost:          newCalculator(rules.HomeCurrency),
+		costs:         newLookups[SaleTrial, saleCost](),
+	}
 	if s, ok := a.paymentAccount(p.SettlementAccountID); ok {
 		f.SettlementName = s.Name
 	}
@@ -140,22 +159,24 @@ func (a *App) openRecordedSale(tx rules.TransactionRow, t rules.Transfer) {
 		return
 	}
 	f := a.sellFormOf(p, t.Date)
-	f.txID, f.CostActive, f.original = tx.ID, true, t
-	f.Proceeds, f.Cost = showing(rules.HomeCurrency, t.ToAmount), showing(rules.HomeCurrency, t.Amount)
-	a.SellForm = f
+	f.txID, f.original = tx.ID, t
+	f.CostActive.Set(true)
+	f.Proceeds.setShowing(rules.HomeCurrency, t.ToAmount, false)
+	f.Cost.setShowing(rules.HomeCurrency, t.Amount, false)
+	a.SellForm.Set(f)
 }
 
 func (a *App) SellCostWanted() (SaleTrial, bool) {
-	f := a.SellForm
+	f := a.SellForm.Peek()
 	if f == nil {
 		return SaleTrial{}, false
 	}
-	t := f.trial()
+	t := SaleTrial{AccountID: f.AccountID, Date: f.Date.Peek(), TxID: f.txID, LedgerVersion: f.ledgerVersion.Peek()}
 	return t, f.costs.want(t)
 }
 
 func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
-	f := a.SellForm
+	f := a.SellForm.Peek()
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
@@ -167,31 +188,31 @@ func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
 }
 
 func (a *App) SellSave(now time.Time) (Submission, bool) {
-	f := a.SellForm
+	f := a.SellForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
-	if equalsWhereWaiting(&f.Proceeds, &f.Cost) {
+	if equalsWhereWaiting(f.Proceeds, f.Cost) {
 		return Submission{}, false
 	}
-	if !f.CostActive && f.Cost.blank() && !f.Proceeds.blank() {
-		f.CostActive = true
+	if !f.CostActive.Peek() && f.Cost.blankPeek() && !f.Proceeds.blankPeek() {
+		f.CostActive.Set(true)
 		return Submission{}, false
 	}
-	if f.Proceeds.blank() || f.Cost.blank() {
-		return a.changeFailed(&f.Change, "請輸入實收和賣掉的成本")
+	if f.Proceeds.blankPeek() || f.Cost.blankPeek() {
+		return a.changeFailed(f.Change, "請輸入實收和賣掉的成本")
 	}
-	f.Tried = true
+	f.Tried.Set(true)
 	if p, _ := f.costProblem(); p != saleFine || f.ProceedsProblem() != "" {
 		return Submission{}, false
 	}
 	if c, ok := f.available(); !ok || c.err != "" {
 		f.costs.forget(f.trial())
-		return a.changeFailed(&f.Change, "還沒讀到賣出日的成本，請稍後再試")
+		return a.changeFailed(f.Change, "還沒讀到賣出日的成本，請稍後再試")
 	}
 	proceeds, _ := settledAmount(f.Proceeds)
 	cost, _ := settledAmount(f.Cost)
-	t := rules.Transfer{Date: f.Date, Item: saleItem, FromAccountID: f.AccountID, ToAccountID: f.SettlementID, Amount: cost, ToAmount: proceeds}
+	t := rules.Transfer{Date: f.Date.Peek(), Item: saleItem, FromAccountID: f.AccountID, ToAccountID: f.SettlementID, Amount: cost, ToAmount: proceeds}
 	if f.Editing() {
 		t.Item, t.Note, t.TagIDs = f.original.Item, f.original.Note, f.original.TagIDs
 	}
@@ -199,5 +220,5 @@ func (a *App) SellSave(now time.Time) (Submission, bool) {
 	if !f.Editing() {
 		txID = NewID()
 	}
-	return a.sendChanges(&f.Change, newOrEdit(txID, f.Editing(), t, now))
+	return a.sendChanges(f.Change, newOrEdit(txID, f.Editing(), t, now))
 }

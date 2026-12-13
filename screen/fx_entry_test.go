@@ -19,7 +19,7 @@ func fxEntry(t *testing.T) *screen.App {
 	a := newApp(screen.Preferences{})
 	a.OpenEntry(today)
 	useSettings(a, fxSettings())
-	a.Entry.ChooseSubcategory("lunch")
+	a.Entry.Get().ChooseSubcategory("lunch")
 	return a
 }
 
@@ -30,9 +30,9 @@ func savedEntry(t *testing.T, a *screen.App) rules.Entry {
 
 func TestYenTakesDecimals(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("esun")
-	a.Entry.ChooseCurrency("JPY")
-	press(a.Entry, "1", "2", ".", "5")
+	a.Entry.Get().ChooseAccount("esun")
+	a.Entry.Get().ChooseCurrency("JPY")
+	press(a.Entry.Get(), "1", "2", ".", "5")
 	if got := savedEntry(t, a).(rules.Expense); got.Currency != "JPY" || got.Amount != 12_500 {
 		t.Errorf("記下 %s %d，要 JPY 12500", got.Currency, got.Amount)
 	}
@@ -40,19 +40,19 @@ func TestYenTakesDecimals(t *testing.T) {
 
 func TestChangingTheCurrencyKeepsAnAmountWithDecimals(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("esun")
-	a.Entry.ChooseCurrency("USD")
-	press(a.Entry, "1", "2", ".", "5")
-	a.Entry.ChooseCurrency("JPY")
-	if a.Entry.Amount.Display() != "12.5" || a.Entry.Amount.Currency != "JPY" {
-		t.Errorf("JPY 的金額是 %q，要 12.5", a.Entry.Amount.Display())
+	a.Entry.Get().ChooseAccount("esun")
+	a.Entry.Get().ChooseCurrency("USD")
+	press(a.Entry.Get(), "1", "2", ".", "5")
+	a.Entry.Get().ChooseCurrency("JPY")
+	if a.Entry.Get().Amount.Display() != "12.5" || a.Entry.Get().Amount.Currency.Get() != "JPY" {
+		t.Errorf("JPY 的金額是 %q，要 12.5", a.Entry.Get().Amount.Display())
 	}
 }
 
 func TestACurrencyChoiceShowsItsCodeChineseNameAndSymbol(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("esun")
-	got := names(a.Entry.Currencies())
+	a.Entry.Get().ChooseAccount("esun")
+	got := names(a.Entry.Get().Currencies())
 	for _, want := range []string{"TWD 新台幣 $", "JPY 日圓 ¥", "KRW 韓元 ₩", "GBP 英鎊 £"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("幣別沒有 %q：%q", want, got)
@@ -62,15 +62,15 @@ func TestACurrencyChoiceShowsItsCodeChineseNameAndSymbol(t *testing.T) {
 
 func TestAnAccountInAForeignCurrencyFixesTheCurrency(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("jpy-bank")
-	if a.Entry.Amount.Currency != "JPY" || a.Entry.Currencies() != nil {
-		t.Errorf("幣別 %s，可選 %q", a.Entry.Amount.Currency, names(a.Entry.Currencies()))
+	a.Entry.Get().ChooseAccount("jpy-bank")
+	if a.Entry.Get().Amount.Currency.Get() != "JPY" || a.Entry.Get().Currencies() != nil {
+		t.Errorf("幣別 %s，可選 %q", a.Entry.Get().Amount.Currency.Get(), names(a.Entry.Get().Currencies()))
 	}
 }
 
 func TestAForeignEPayFromAHomeBankAccountIsSavedWithItsTWDAmount(t *testing.T) {
 	a := fxEntry(t)
-	e := a.Entry
+	e := a.Entry.Get()
 	e.ChooseAccount("esun")
 	e.ChooseMethod(rules.MethodEPay)
 	e.ChooseCurrency("JPY")
@@ -85,7 +85,7 @@ func TestAForeignEPayFromAHomeBankAccountIsSavedWithItsTWDAmount(t *testing.T) {
 
 func TestAYenEPayFromAYenAccountIsSavedWithoutAHomeAmount(t *testing.T) {
 	a := fxEntry(t)
-	e := a.Entry
+	e := a.Entry.Get()
 	e.ChooseAccount("jpy-bank")
 	e.ChooseMethod(rules.MethodEPay)
 	if e.HasSecond() {
@@ -100,12 +100,12 @@ func TestAYenEPayFromAYenAccountIsSavedWithoutAHomeAmount(t *testing.T) {
 
 func TestAYenAccountCanTransferToYenCash(t *testing.T) {
 	a := fxEntry(t)
-	e := a.Entry
+	e := a.Entry.Get()
 	e.ChooseKind(rules.KindTransfer)
 	e.ChooseAccount("jpy-bank")
 	e.ChooseToAccount("cash-jpy")
-	if e.HasSecond() || e.Amount.Currency != "JPY" {
-		t.Errorf("第 2 個金額 %v，幣別 %s", e.HasSecond(), e.Amount.Currency)
+	if e.HasSecond() || e.Amount.Currency.Get() != "JPY" {
+		t.Errorf("第 2 個金額 %v，幣別 %s", e.HasSecond(), e.Amount.Currency.Get())
 	}
 	press(e, "5", "0", "0", "0")
 	got := savedEntry(t, a).(rules.Transfer)
@@ -116,7 +116,7 @@ func TestAYenAccountCanTransferToYenCash(t *testing.T) {
 
 func TestAnExchangeShowsTheRateOfItsTwoAmounts(t *testing.T) {
 	a := fxEntry(t)
-	e := a.Entry
+	e := a.Entry.Get()
 	e.ChooseKind(rules.KindTransfer)
 	e.ChooseAccount("esun")
 	e.ChooseToAccount("cash-jpy")
@@ -140,7 +140,7 @@ func exchangeBack(t *testing.T) *screen.App {
 
 func TestEditingAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
 	a := exchangeBack(t)
-	if got := a.Entry.FxGainLoss(); got != "匯兌損益 +NT$900" {
+	if got := a.Entry.Get().FxGainLoss(); got != "匯兌損益 +NT$900" {
 		t.Errorf("匯兌損益 %q", got)
 	}
 }
@@ -156,8 +156,8 @@ func TestAChangedExchangeBackShowsNoGainOrLoss(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := exchangeBack(t)
-			change(a.Entry)
-			if got := a.Entry.FxGainLoss(); got != "" {
+			change(a.Entry.Get())
+			if got := a.Entry.Get().FxGainLoss(); got != "" {
 				t.Errorf("匯兌損益 %q", got)
 			}
 		})
@@ -167,35 +167,35 @@ func TestAChangedExchangeBackShowsNoGainOrLoss(t *testing.T) {
 func yenPayment(t *testing.T, yen ...screen.CalcKey) *screen.App {
 	t.Helper()
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("cash-jpy")
-	press(a.Entry, yen...)
+	a.Entry.Get().ChooseAccount("cash-jpy")
+	press(a.Entry.Get(), yen...)
 	return a
 }
 
 func TestAForeignAccountPaymentUsesMarketRate(t *testing.T) {
 	a := yenPayment(t, "1", "0", "0", "0")
-	if currency, date, ok := a.Entry.RateWanted(); !ok || currency != "JPY" || date != today {
+	if currency, date, ok := a.Entry.Get().RateWanted(); !ok || currency != "JPY" || date != today {
 		t.Fatalf("要的匯率 %s %s %v", currency, date, ok)
 	}
-	if got := a.Entry.Converted(); got != "≈ NT$…・市場匯率" {
+	if got := a.Entry.Get().Converted(); got != "≈ NT$…・市場匯率" {
 		t.Errorf("匯率還沒取得時，換算 %q", got)
 	}
 	a.EntryRateRead("JPY", today, 0.2134, nil)
-	if got := a.Entry.Converted(); got != "≈ NT$213.4・市場匯率" {
+	if got := a.Entry.Get().Converted(); got != "≈ NT$213.4・市場匯率" {
 		t.Errorf("換算 %q", got)
 	}
-	if _, _, ok := a.Entry.RateWanted(); ok {
+	if _, _, ok := a.Entry.Get().RateWanted(); ok {
 		t.Error("取得匯率後還要匯率")
 	}
 }
 
 func TestAForeignPaymentFromAHomeAccountIsAnEstimate(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("esun")
-	a.Entry.ChooseCurrency("JPY")
-	press(a.Entry, "1", "0", "0", "0")
+	a.Entry.Get().ChooseAccount("esun")
+	a.Entry.Get().ChooseCurrency("JPY")
+	press(a.Entry.Get(), "1", "0", "0", "0")
 	a.EntryRateRead("JPY", today, 0.2134, nil)
-	if got := a.Entry.Converted(); got != "≈ NT$213.4・估算" {
+	if got := a.Entry.Get().Converted(); got != "≈ NT$213.4・估算" {
 		t.Errorf("換算 %q", got)
 	}
 }
@@ -204,12 +204,12 @@ func TestForeignIncomeIsAnEstimateOnlyInAHomeAccount(t *testing.T) {
 	for account, want := range map[string]string{"esun": "≈ NT$213.4・估算", "cash-jpy": "≈ NT$213.4・市場匯率"} {
 		t.Run(account, func(t *testing.T) {
 			a := fxEntry(t)
-			a.Entry.ChooseKind(rules.KindIncome)
-			a.Entry.ChooseAccount(account)
-			a.Entry.ChooseCurrency("JPY")
-			press(a.Entry, "1", "0", "0", "0")
+			a.Entry.Get().ChooseKind(rules.KindIncome)
+			a.Entry.Get().ChooseAccount(account)
+			a.Entry.Get().ChooseCurrency("JPY")
+			press(a.Entry.Get(), "1", "0", "0", "0")
 			a.EntryRateRead("JPY", today, 0.2134, nil)
-			if got := a.Entry.Converted(); got != want {
+			if got := a.Entry.Get().Converted(); got != want {
 				t.Errorf("換算 %q，要 %q", got, want)
 			}
 		})
@@ -219,27 +219,27 @@ func TestForeignIncomeIsAnEstimateOnlyInAHomeAccount(t *testing.T) {
 func TestOfflineTheTWDAmountIsCalculatedLater(t *testing.T) {
 	a := yenPayment(t, "1", "0", "0", "0")
 	a.CameOnline(false)
-	if got := a.Entry.Converted(); got != "上線後計算" {
+	if got := a.Entry.Get().Converted(); got != "上線後計算" {
 		t.Errorf("離線時換算 %q", got)
 	}
-	if _, _, ok := a.Entry.RateWanted(); ok {
+	if _, _, ok := a.Entry.Get().RateWanted(); ok {
 		t.Error("離線時還要匯率")
 	}
 }
 
 func TestAHomeCurrencyEntryShowsNoConversion(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("esun")
-	press(a.Entry, "9", "0")
-	if got := a.Entry.Converted(); got != "" {
+	a.Entry.Get().ChooseAccount("esun")
+	press(a.Entry.Get(), "9", "0")
+	if got := a.Entry.Get().Converted(); got != "" {
 		t.Errorf("換算 %q", got)
 	}
 }
 
 func TestATWDAmountKeepsItsDecimals(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("esun")
-	press(a.Entry, "9", ".", "5")
+	a.Entry.Get().ChooseAccount("esun")
+	press(a.Entry.Get(), "9", ".", "5")
 	if got := savedEntry(t, a).(rules.Expense); got.Amount != 9_500 {
 		t.Errorf("記下 %d，要 9500", got.Amount)
 	}
@@ -247,11 +247,11 @@ func TestATWDAmountKeepsItsDecimals(t *testing.T) {
 
 func TestAForeignRefundOnAHomeAccountIsANegativeEstimate(t *testing.T) {
 	a := fxEntry(t)
-	a.Entry.ChooseAccount("esun")
-	a.Entry.ChooseCurrency("JPY")
-	press(a.Entry, "1", "0", "0", "0", screen.KeyMinus, "4", "0", "0", "0", screen.KeyEquals)
+	a.Entry.Get().ChooseAccount("esun")
+	a.Entry.Get().ChooseCurrency("JPY")
+	press(a.Entry.Get(), "1", "0", "0", "0", screen.KeyMinus, "4", "0", "0", "0", screen.KeyEquals)
 	a.EntryRateRead("JPY", today, 0.2134, nil)
-	if got := a.Entry.Converted(); got != "≈ NT$-640.2・估算" {
+	if got := a.Entry.Get().Converted(); got != "≈ NT$-640.2・估算" {
 		t.Errorf("換算 %q", got)
 	}
 }

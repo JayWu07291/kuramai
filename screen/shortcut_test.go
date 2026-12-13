@@ -14,7 +14,7 @@ func openShortcut(t *testing.T, raw string) *screen.Entry {
 		t.Fatalf("%s 沒有打開記一筆", raw)
 	}
 	useSettings(a, entrySettings())
-	return a.Entry
+	return a.Entry.Get()
 }
 
 type filled struct {
@@ -24,7 +24,7 @@ type filled struct {
 }
 
 func filledOf(e *screen.Entry) filled {
-	return filled{e.Amount.Display(), e.Item, e.AccountID, e.Kind, e.Method}
+	return filled{e.Amount.Display(), e.Item.Get(), e.AccountID.Get(), e.Kind.Get(), e.Method.Get()}
 }
 
 func TestAShortcutFillsTheNewEntry(t *testing.T) {
@@ -37,8 +37,8 @@ func TestAShortcutFillsTheNewEntry(t *testing.T) {
 func TestAShortcutFindsTheAccountByNameOrID(t *testing.T) {
 	for _, key := range []string{"%E7%8E%89%E5%B1%B1", "esun"} {
 		t.Run(key, func(t *testing.T) {
-			if e := openShortcut(t, "kuramai://new?kind=income&account="+key); e.Kind != rules.KindIncome || e.AccountID != "esun" {
-				t.Errorf("種類 %s，帳戶 %s", e.Kind, e.AccountID)
+			if e := openShortcut(t, "kuramai://new?kind=income&account="+key); e.Kind.Get() != rules.KindIncome || e.AccountID.Get() != "esun" {
+				t.Errorf("種類 %s，帳戶 %s", e.Kind.Get(), e.AccountID.Get())
 			}
 		})
 	}
@@ -50,7 +50,7 @@ func TestAShortcutAccountMatchesANameBeforeAnID(t *testing.T) {
 	s := entrySettings()
 	s.PaymentAccounts[0].Name = "esun"
 	useSettings(a, s)
-	if got := a.Entry.AccountID; got != "cash" {
+	if got := a.Entry.Get().AccountID.Get(); got != "cash" {
 		t.Errorf("帳戶 %s，要名稱是 esun 的 cash", got)
 	}
 }
@@ -105,8 +105,8 @@ func TestAShortcutAccountMissingFromTheCacheIsFoundInTheRead(t *testing.T) {
 	cached.PaymentAccounts = cached.PaymentAccounts[:1]
 	useSettings(a, cached)
 	useSettings(a, entrySettings())
-	if a.Entry.AccountID != "esun" || a.Entry.Method != rules.MethodEPay {
-		t.Errorf("帳戶 %s，付款方式 %s", a.Entry.AccountID, a.Entry.Method)
+	if a.Entry.Get().AccountID.Get() != "esun" || a.Entry.Get().Method.Get() != rules.MethodEPay {
+		t.Errorf("帳戶 %s，付款方式 %s", a.Entry.Get().AccountID.Get(), a.Entry.Get().Method.Get())
 	}
 }
 
@@ -116,9 +116,9 @@ func TestAnAccountChosenBeforeTheReadIsKeptOverTheShortcut(t *testing.T) {
 	cached := entrySettings()
 	cached.PaymentAccounts = cached.PaymentAccounts[:1]
 	useSettings(a, cached)
-	a.Entry.ChooseAccount("cash")
+	a.Entry.Get().ChooseAccount("cash")
 	useSettings(a, entrySettings())
-	if got := a.Entry.AccountID; got != "cash" {
+	if got := a.Entry.Get().AccountID.Get(); got != "cash" {
 		t.Errorf("帳戶 %s，要自己選的 cash", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestATestAppShortcutFillsTheNewEntry(t *testing.T) {
 func TestAURLThatIsNotANewEntryShortcutOpensNoEntry(t *testing.T) {
 	for _, raw := range []string{"kuramai://oauth/callback?code=x", "https://example.com/new?amount=1", "kuramai:new"} {
 		a := newApp(screen.Preferences{})
-		if a.OpenShortcut(raw, today) || a.Entry != nil {
+		if a.OpenShortcut(raw, today) || a.Entry.Get() != nil {
 			t.Errorf("%s 打開了記一筆", raw)
 		}
 	}

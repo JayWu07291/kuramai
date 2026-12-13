@@ -86,8 +86,8 @@ func rowItems(rows []screen.HomeRow) []cardItem {
 }
 
 func (a *app) markOpened(items []cardItem) []cardItem {
-	e := a.state.Entry
-	if e == nil || !a.entryGrow {
+	e := a.state.Entry.Get()
+	if e == nil || !a.entry.grow {
 		return items
 	}
 	id := e.TxID()
@@ -102,7 +102,7 @@ func (a *app) markOpened(items []cardItem) []cardItem {
 const lazyRows = 80
 
 func (a *app) scoped(scope string, items func() []cardItem) func() []cardItem {
-	gen := fmt.Sprint(scope, "-", a.flyGen)
+	gen := fmt.Sprint(scope, "-", a.home.flyGen)
 	return func() []cardItem {
 		out := a.markOpened(items())
 		for i := range out {
@@ -163,8 +163,12 @@ func (a *app) cardPart(it cardItem) {
 }
 
 func (a *app) money(m screen.Money, size float32, extra ...s.Attr) {
+	a.moneyOf(func() screen.Money { return m }, size, extra...)
+}
+
+func (a *app) moneyOf(m func() screen.Money, size float32, extra ...s.Attr) {
 	color := a.color(func(r roles) s.Color {
-		switch m.Tone {
+		switch m().Tone {
 		case screen.ToneIncome:
 			return r.Income
 		case screen.ToneExpense:
@@ -172,7 +176,7 @@ func (a *app) money(m screen.Money, size float32, extra ...s.Attr) {
 		}
 		return r.Text
 	})
-	ui.Text(m.Text).Style(append([]s.Attr{s.FontSize(size), s.TextColor(color), s.SingleLine(true), s.NoShrink(true)}, extra...)...)
+	ui.Text(func() string { return m().Text }).Style(append([]s.Attr{s.FontSize(size), s.TextColor(color), s.SingleLine(true), s.NoShrink(true)}, extra...)...)
 }
 
 type flyKey struct{ scope, tx, part string }
@@ -188,7 +192,7 @@ func (a *app) txRow(it cardItem) {
 		height = singleRow
 	}
 	leaving := func() bool {
-		id := a.leavingTx.Get()
+		id := a.home.leavingTx.Get()
 		return id != "" && r.Of == id
 	}
 	radii := []float32{0}
@@ -236,7 +240,7 @@ func (a *app) txRow(it cardItem) {
 						a.openOpening()
 						return
 					}
-					a.flyScope = it.Scope
+					a.entry.flyScope = it.Scope
 					a.openRow(r, box.Bounds())
 				})
 			}
@@ -246,12 +250,11 @@ func (a *app) txRow(it cardItem) {
 }
 
 func (a *app) openRow(r screen.HomeRow, from ui.Rect) {
-	a.entryFrom, a.entryGrow = from, !r.Transfer
+	a.entry.from, a.entry.grow = from, !r.Transfer
 	a.state.OpenTransaction(r.TxID)
-	if a.state.Entry == nil {
-		a.entryGrow = false
+	if a.state.Entry.Peek() == nil {
+		a.entry.grow = false
 	}
-	a.bump()
 }
 
 func (a *app) txRowContent(r screen.HomeRow, scope string, opened bool) {
@@ -290,13 +293,13 @@ func (a *app) txRowContent(r screen.HomeRow, scope string, opened bool) {
 }
 
 func (a *app) askDelete(txID string) {
-	a.deletingTx = txID
-	a.askingTxDelete.Set(true)
+	a.home.deletingTx = txID
+	a.home.askingTxDelete.Set(true)
 }
 
 func (a *app) keepTransaction() {
-	a.askingTxDelete.Set(false)
-	a.deletingTx = ""
+	a.home.askingTxDelete.Set(false)
+	a.home.deletingTx = ""
 	open := a.openSwipe.Peek()
 	ui.Current().After(motion("dialog-into-control").duration, func() {
 		if a.openSwipe.Peek() == open {
@@ -306,9 +309,9 @@ func (a *app) keepTransaction() {
 }
 
 func (a *app) deleteTransaction() {
-	a.askingTxDelete.Set(false)
-	id := a.deletingTx
-	a.deletingTx = ""
+	a.home.askingTxDelete.Set(false)
+	id := a.home.deletingTx
+	a.home.deletingTx = ""
 	sub, err := a.state.DeleteTransaction(id)
 	if err != nil {
 		a.openSwipe.Set("")
@@ -325,11 +328,11 @@ func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Durati
 	leave := motion("row-collapse")
 	open := a.openSwipe.Peek()
 	c.After(after, func() {
-		a.leavingTx.Set(id)
+		a.home.leavingTx.Set(id)
 		c.After(leave.delay+leave.duration, func() {
 			a.write(sub, "已刪除", func(error) {
-				if a.leavingTx.Peek() == id {
-					a.leavingTx.Set("")
+				if a.home.leavingTx.Peek() == id {
+					a.home.leavingTx.Set("")
 				}
 				if a.openSwipe.Peek() == open {
 					a.openSwipe.Set("")

@@ -5,22 +5,24 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 type OpeningForm struct {
 	AccountID string
 	Currency  string
-	Amount    Calculator
-	Date      string
-	Change    FormChange
+	Amount    *Calculator
+	Date      *ui.Signal[string]
+	Change    *ui.Signal[FormChange]
 
-	Tried    bool
+	Tried    *ui.Signal[bool]
 	recorded bool
 	first    string
 }
 
 func (f *OpeningForm) DateProblem() string {
-	if f.first == "" || f.Date <= f.first {
+	date := f.Date.Get()
+	if f.first == "" || date <= f.first {
 		return ""
 	}
 	t, err := time.Parse(time.DateOnly, f.first)
@@ -40,19 +42,29 @@ func (a *App) OpenOpening(accountID string) {
 		return
 	}
 	p := s.Account
-	f := &OpeningForm{AccountID: p.ID, Currency: p.Currency, Date: a.today, Amount: Calculator{Currency: p.Currency}, first: a.firstTransactionDate(p.ID)}
+	f := &OpeningForm{
+		AccountID: p.ID,
+		Currency:  p.Currency,
+		Date:      ui.NewSignal(a.today.Peek()),
+		Amount:    newCalculator(p.Currency),
+		Change:    ui.NewSignal(FormChange{}),
+		Tried:     ui.NewSignal(false),
+		first:     a.firstTransactionDate(p.ID),
+	}
 	if s.OpeningDate != "" {
 		amount, ok := a.openingAmount(p)
 		if !ok {
 			return
 		}
-		f.recorded, f.Date, f.Amount = true, s.OpeningDate, showing(p.Currency, amount)
+		f.recorded = true
+		f.Date.Set(s.OpeningDate)
+		f.Amount.setShowing(p.Currency, amount, false)
 	}
-	a.OpeningForm = f
+	a.OpeningForm.Set(f)
 }
 
 func (a *App) openingAmount(p rules.PaymentAccount) (int64, bool) {
-	d := a.AccountDetail
+	d := a.AccountDetail.Peek()
 	if d == nil || d.Summary.Account.ID != p.ID || d.OpeningRow == nil {
 		return 0, false
 	}
@@ -62,26 +74,26 @@ func (a *App) openingAmount(p rules.PaymentAccount) (int64, bool) {
 }
 
 func (a *App) OpeningSave(now time.Time) (Submission, bool) {
-	f := a.OpeningForm
+	f := a.OpeningForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
-	if equalsWhereWaiting(&f.Amount) {
+	if equalsWhereWaiting(f.Amount) {
 		return Submission{}, false
 	}
 	amount, ok := settledAmount(f.Amount)
 	if !ok {
-		return a.changeFailed(&f.Change, "請輸入期初餘額")
+		return a.changeFailed(f.Change, "請輸入期初餘額")
 	}
 	if f.DateProblem() != "" {
-		f.Tried = true
+		f.Tried.Set(true)
 		return Submission{}, false
 	}
-	e := rules.OpeningBalance{Date: f.Date, PaymentAccountID: f.AccountID, Amount: amount}
+	e := rules.OpeningBalance{Date: f.Date.Peek(), PaymentAccountID: f.AccountID, Amount: amount}
 	if err := a.checkOpening(e, now); err != nil {
-		return a.changeFailed(&f.Change, errorText(err))
+		return a.changeFailed(f.Change, errorText(err))
 	}
-	return a.sendChanges(&f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.recorded, e, now))
+	return a.sendChanges(f.Change, newOrEdit(rules.OpeningTxID(f.AccountID), f.recorded, e, now))
 }
 
 func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {
@@ -91,7 +103,7 @@ func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {
 }
 
 func (a *App) firstTransactionDate(accountID string) string {
-	d := a.AccountDetail
+	d := a.AccountDetail.Peek()
 	if d == nil || d.Summary.Account.ID != accountID {
 		return ""
 	}

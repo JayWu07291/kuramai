@@ -74,13 +74,3 @@ func (pg *pager) page(key string, attrs []s.Attr, body func()) {
 		ui.Column().Key("page-" + key).Style(append(style, attrs...)...).Children(body)
 	})
 }
-
-func (pg *pager) whileCurrent(key string, rev func() int, body func()) {
-	last := 0
-	ui.DynamicOn(func() int {
-		if pg.current.Get() == key {
-			last = rev()
-		}
-		return last
-	}, func(int) { body() })
-}

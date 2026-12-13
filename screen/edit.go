@@ -31,23 +31,40 @@ func editEntry(tx rules.TransactionRow, s rules.Settings) (*Entry, error) {
 
 func entryOf(tx rules.TransactionRow, content rules.Entry, s rules.Settings) (*Entry, error) {
 	o := &original{tx: tx}
-	e := &Entry{Kind: tx.Kind, original: o, settings: s, paymentChosen: true}
+	e := initEntry(tx.Kind, false, "", "", Preferences{}, "")
+	e.original, e.paymentChosen = o, true
+	e.settings.Set(s)
 	var amount int64
 	var currency string
 	switch c := content.(type) {
 	case rules.Expense:
-		e.Date, e.Item, e.Note, e.TagIDs = c.Date, c.Item, c.Note, c.TagIDs
-		e.SubcategoryID, e.MerchantID, e.AccountID, e.Method = c.SubcategoryID, c.MerchantID, c.PaymentAccountID, c.PaymentMethod
+		e.Date.Set(c.Date)
+		e.Item.Set(c.Item)
+		e.Note.Set(c.Note)
+		e.TagIDs.Set(slices.Clone(c.TagIDs))
+		e.SubcategoryID.Set(c.SubcategoryID)
+		e.MerchantID.Set(c.MerchantID)
+		e.AccountID.Set(c.PaymentAccountID)
+		e.Method.Set(c.PaymentMethod)
 		amount, currency = c.Amount, c.Currency
 		o.accountIDs, o.second = []string{c.PaymentAccountID}, recordedAmount{c.HomeAmount, rules.HomeCurrency}
 	case rules.Income:
-		e.Date, e.Item, e.Note, e.TagIDs = c.Date, c.Item, c.Note, c.TagIDs
-		e.SubcategoryID, e.MerchantID, e.AccountID = c.SubcategoryID, c.MerchantID, c.PaymentAccountID
+		e.Date.Set(c.Date)
+		e.Item.Set(c.Item)
+		e.Note.Set(c.Note)
+		e.TagIDs.Set(slices.Clone(c.TagIDs))
+		e.SubcategoryID.Set(c.SubcategoryID)
+		e.MerchantID.Set(c.MerchantID)
+		e.AccountID.Set(c.PaymentAccountID)
 		amount, currency = c.Amount, c.Currency
 		o.accountIDs = []string{c.PaymentAccountID}
 	case rules.Transfer:
-		e.Date, e.Item, e.Note, e.TagIDs = c.Date, c.Item, c.Note, c.TagIDs
-		e.AccountID, e.ToAccountID = c.FromAccountID, c.ToAccountID
+		e.Date.Set(c.Date)
+		e.Item.Set(c.Item)
+		e.Note.Set(c.Note)
+		e.TagIDs.Set(slices.Clone(c.TagIDs))
+		e.AccountID.Set(c.FromAccountID)
+		e.ToAccountID.Set(c.ToAccountID)
 		from, _ := e.paymentAccount(c.FromAccountID)
 		to, _ := e.paymentAccount(c.ToAccountID)
 		amount, currency = c.Amount, from.Currency
@@ -55,16 +72,17 @@ func entryOf(tx rules.TransactionRow, content rules.Entry, s rules.Settings) (*E
 	default:
 		return nil, fmt.Errorf("修改表單不能打開 %s 的交易", tx.Kind)
 	}
-	e.Amount = showing(currency, amount)
+	e.Amount.setShowing(currency, amount, false)
 	e.currency, o.amount = currency, amount
 	if o.second.amount != 0 {
-		e.Second = showing(o.second.currency, o.second.amount)
+		e.Second.setShowing(o.second.currency, o.second.amount, false)
 	}
-	o.subcategoryID = e.SubcategoryID
+	o.subcategoryID = e.SubcategoryID.Peek()
 	if sub, ok := e.recordedSubcategory(); ok {
-		e.CategoryID = sub.CategoryID
-		if e.Item == sub.Name {
-			e.Item, o.unfilledItem = "", e.Item
+		e.CategoryID.Set(sub.CategoryID)
+		if e.Item.Peek() == sub.Name {
+			o.unfilledItem = e.Item.Peek()
+			e.Item.Set("")
 		}
 	}
 	return e, nil
@@ -83,7 +101,7 @@ func (e *Entry) Kinds() []rules.Kind {
 	switch {
 	case !e.Editing():
 		return []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer}
-	case e.Kind == rules.KindTransfer:
+	case e.Kind.Get() == rules.KindTransfer:
 		return []rules.Kind{rules.KindTransfer}
 	}
 	return []rules.Kind{rules.KindExpense, rules.KindIncome}
@@ -97,42 +115,45 @@ func (e *Entry) recordedSubcategory() (rules.Subcategory, bool) {
 	if !e.Editing() {
 		return rules.Subcategory{}, false
 	}
-	i := slices.IndexFunc(e.settings.Subcategories, func(s rules.Subcategory) bool { return s.ID == e.original.subcategoryID })
+	subs := e.settings.Get().Subcategories
+	i := slices.IndexFunc(subs, func(s rules.Subcategory) bool { return s.ID == e.original.subcategoryID })
 	if i < 0 {
 		return rules.Subcategory{}, false
 	}
-	return e.settings.Subcategories[i], true
+	return subs[i], true
 }
 
 func (e *Entry) paymentAccount(id string) (rules.PaymentAccount, bool) {
-	i := slices.IndexFunc(e.settings.PaymentAccounts, func(a rules.PaymentAccount) bool { return a.ID == id })
+	accounts := e.settings.Get().PaymentAccounts
+	i := slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.ID == id })
 	if i < 0 {
 		return rules.PaymentAccount{}, false
 	}
-	return e.settings.PaymentAccounts[i], true
+	return accounts[i], true
 }
 
 func (e *Entry) itemToSave() string {
-	if e.Editing() && e.Item == "" && e.SubcategoryID == e.original.subcategoryID {
+	if e.Editing() && e.Item.Peek() == "" && e.SubcategoryID.Peek() == e.original.subcategoryID {
 		return e.original.unfilledItem
 	}
-	return e.Item
+	return e.Item.Peek()
 }
 
 func (a *App) OpenTransaction(id string) {
 	tx, ok := a.shownTransaction(id)
-	if !ok || !a.settingsReady {
+	if !ok || !a.settingsReady.Peek() {
 		return
 	}
+	s := a.settingsBase.Peek()
 	if tx.Kind == rules.KindCashCount {
-		a.openRecordedCount(tx, a.settingsBase)
+		a.openRecordedCount(tx, s)
 		return
 	}
 	if sale, ok := a.recordedSale(tx); ok {
 		a.openRecordedSale(tx, sale)
 		return
 	}
-	e, err := editEntry(tx, a.settingsBase)
+	e, err := editEntry(tx, s)
 	if err != nil {
 		return
 	}
@@ -140,14 +161,14 @@ func (a *App) OpenTransaction(id string) {
 }
 
 func (a *App) EntryDelete() (Submission, bool) {
-	e := a.Entry
+	e := a.Entry.Peek()
 	if e == nil || !e.Editing() {
 		return Submission{}, false
 	}
 	tx := e.original.tx
 	sub, err := e.prepare(rules.DeleteTransaction{TxID: tx.ID}, tx)
 	if err != nil {
-		e.Error = errorText(err)
+		e.Error.Set(errorText(err))
 		return Submission{}, false
 	}
 	a.CloseEntry()

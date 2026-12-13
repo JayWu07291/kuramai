@@ -174,8 +174,12 @@ func (a *app) segmented(name string, width func() float32, segs []segment) {
 }
 
 func (a *app) chip(key, text string, on func() bool, panel bool, pick func()) ui.Element {
+	return a.chipOf(key, func() string { return text }, func() string { return text }, on, panel, pick)
+}
+
+func (a *app) chipOf(key string, text, label func() string, on func() bool, panel bool, pick func()) ui.Element {
 	el := ui.Row().Key(key).Style(s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)).
-		Role(ui.RoleButton).Label(text).Checked(on).Focusable().OnClick(pick)
+		Role(ui.RoleButton).Label(label).Checked(on).Focusable().OnClick(pick)
 	el.Children(func() {
 		a.roundedBox(ui.Row().Style(s.Height(chipHeight), s.Padding(0, 12), s.Align(s.Center)), func(r roles) s.Color {
 			switch {
@@ -214,14 +218,42 @@ func hairline(left float32) {
 	ui.Row().Style(s.Position(s.Absolute), s.Left(left), s.Right(16), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
 }
 
+func hairlineOf(left func() float32) {
+	ui.Show(func() bool { return left() > 0 }, func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(func() s.Length { return s.Px(left()) }), s.Right(16), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
+	})
+}
+
+func notLast[T any, K comparable](items func() []T, key func(T) K, id K) func() bool {
+	return func() bool {
+		all := items()
+		return len(all) > 0 && key(all[len(all)-1]) != id
+	}
+}
+
+func lineUnlessLast[T any, K comparable](items func() []T, key func(T) K, id K, inset float32) func() float32 {
+	more := notLast(items, key, id)
+	return func() float32 {
+		if !more() {
+			return 0
+		}
+		return inset
+	}
+}
+
 type listItem struct {
 	key, title, detail, value string
+	labelFn, titleFn          func() string
+	detailFn, valueFn         func() string
 	icon                      *ui.SVG
+	iconFn                    func() *ui.SVG
 	iconColor                 func() s.Color
 	titleColor                func() s.Color
 	height                    float32
 	line                      float32
+	lineFn                    func() float32
 	chevron, lock             bool
+	lockFn                    func() bool
 	checked                   func() bool
 	open                      func()
 }
@@ -236,7 +268,15 @@ func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
 		h = listRow
 	}
 	row.Style(s.Width(s.Fill), s.Height(h), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
-		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(it.title).Focusable()
+		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Focusable()
+	switch {
+	case it.labelFn != nil:
+		row.Label(it.labelFn)
+	case it.titleFn != nil:
+		row.Label(it.titleFn)
+	default:
+		row.Label(it.title)
+	}
 	if it.checked != nil {
 		row.Checked(it.checked)
 	}
@@ -244,30 +284,57 @@ func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
 		row.OnClick(it.open)
 	}
 	return row.Children(func() {
-		if it.icon != nil {
+		if it.iconFn != nil || it.icon != nil {
 			color := it.iconColor
 			if color == nil {
 				color = a.color(func(r roles) s.Color { return r.TextMuted })
 			}
-			ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
+			if it.iconFn != nil {
+				ui.Icon(it.iconFn).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
+			} else {
+				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color), s.NoShrink(true))
+			}
 		}
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 			attrs := []s.Attr{s.FontSize(17), s.SingleLine(true)}
-			if it.detail != "" {
+			if it.detailFn != nil {
+				attrs = append(attrs, s.Dynamic(func() s.Attr {
+					if it.detailFn() != "" {
+						return s.FontWeight(s.Medium)
+					}
+					return s.Attr{}
+				}))
+			} else if it.detail != "" {
 				attrs = append(attrs, s.FontWeight(s.Medium))
 			}
 			if it.titleColor != nil {
 				attrs = append(attrs, s.TextColor(it.titleColor))
 			}
-			ui.Text(it.title).Style(attrs...)
-			if it.detail != "" {
+			if it.titleFn != nil {
+				ui.Text(it.titleFn).Style(attrs...)
+			} else {
+				ui.Text(it.title).Style(attrs...)
+			}
+			if it.detailFn != nil {
+				ui.Show(func() bool { return it.detailFn() != "" }, func() {
+					ui.Text(it.detailFn).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				})
+			} else if it.detail != "" {
 				ui.Text(it.detail).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
 		})
-		if it.value != "" {
+		if it.valueFn != nil {
+			ui.Show(func() bool { return it.valueFn() != "" }, func() {
+				ui.Text(it.valueFn).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			})
+		} else if it.value != "" {
 			ui.Text(it.value).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		}
-		if it.lock {
+		if it.lockFn != nil {
+			ui.Show(it.lockFn, func() {
+				ui.Icon(lockIcon).Label("系統子類別").Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			})
+		} else if it.lock {
 			ui.Icon(lockIcon).Label("系統子類別").Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		}
 		if it.checked != nil {
@@ -281,7 +348,9 @@ func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
 		if it.chevron {
 			ui.Icon(nextIcon).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		}
-		if it.line > 0 {
+		if it.lineFn != nil {
+			hairlineOf(it.lineFn)
+		} else if it.line > 0 {
 			hairline(it.line)
 		}
 	})

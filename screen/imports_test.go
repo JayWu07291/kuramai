@@ -6,14 +6,40 @@ import (
 	"testing"
 )
 
-func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
-	out, err := exec.Command("go", "list", "-test", "-deps", "github.com/JayWu07291/kuramai/rates", "github.com/JayWu07291/kuramai/screen", "github.com/JayWu07291/kuramai/ledger/view", "github.com/JayWu07291/kuramai/sync", "github.com/JayWu07291/kuramai/sync/r2fake").CombinedOutput()
+func goList(t *testing.T, args ...string) []string {
+	t.Helper()
+	out, err := exec.Command("go", append([]string{"list"}, args...)...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list：%v\n%s", err, out)
+		t.Fatalf("go list %v：%v\n%s", args, err, out)
 	}
-	for _, dep := range strings.Fields(string(out)) {
+	return strings.Fields(string(out))
+}
+
+func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
+	noMyGo := []string{
+		"github.com/JayWu07291/kuramai/rates",
+		"github.com/JayWu07291/kuramai/ledger/view",
+		"github.com/JayWu07291/kuramai/sync",
+		"github.com/JayWu07291/kuramai/sync/r2fake",
+	}
+	for _, dep := range goList(t, append([]string{"-test", "-deps"}, noMyGo...)...) {
 		if strings.HasPrefix(dep, "github.com/JayWu07291/kuramai/app/") || strings.HasPrefix(dep, "github.com/egoist/mygo") {
-			t.Errorf("依賴 %s", dep)
+			t.Errorf("非 UI 共享套件不應依賴 %s", dep)
+		}
+	}
+
+	for _, dep := range goList(t, "-test", "-deps", "github.com/JayWu07291/kuramai/screen") {
+		if strings.HasPrefix(dep, "github.com/JayWu07291/kuramai/app/") {
+			t.Errorf("screen 不應依賴 %s", dep)
+		}
+		if dep == "github.com/egoist/mygo" {
+			t.Errorf("screen 不應依賴頂層套件 %s", dep)
+		}
+	}
+
+	for _, imp := range goList(t, "-f", `{{join .Imports "\n"}}{{"\n"}}{{join .TestImports "\n"}}{{"\n"}}{{join .XTestImports "\n"}}`, "github.com/JayWu07291/kuramai/screen") {
+		if strings.HasPrefix(imp, "github.com/egoist/mygo") && imp != "github.com/egoist/mygo/ui" {
+			t.Errorf("screen 只可匯入 github.com/egoist/mygo/ui，不得直接匯入 %s", imp)
 		}
 	}
 }

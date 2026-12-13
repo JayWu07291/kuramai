@@ -7,6 +7,7 @@ import (
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestTheStreakIsUnknownUntilItIsRead(t *testing.T) {
@@ -26,7 +27,7 @@ func TestTheStreakIsUnknownUntilItIsRead(t *testing.T) {
 
 func TestTheSummaryLineShowsTheMonthExpenseAndIncome(t *testing.T) {
 	a := homeApp(t, monthTotals(180_000, 48_000_000))
-	if got := a.Home.Summary(); got != "月支出 $-180・月收入 $48,000" {
+	if got := a.Home.Get().Summary(); got != "月支出 $-180・月收入 $48,000" {
 		t.Errorf("摘要行 %q", got)
 	}
 }
@@ -119,8 +120,8 @@ func TestTheCalendarPicksTodayInThisMonth(t *testing.T) {
 	a := homeApp(t, monthOf(lunchTx, salaryTx))
 	a.ToggleCalendar()
 	c := a.MonthCalendar()
-	if !a.CalendarOpen || c.Picked != today {
-		t.Fatalf("月曆打開 %v、選了 %q", a.CalendarOpen, c.Picked)
+	if !a.CalendarOpen.Get() || c.Picked != today {
+		t.Fatalf("月曆打開 %v、選了 %q", a.CalendarOpen.Get(), c.Picked)
 	}
 	if c.Day.Label != "11/12 星期四" || len(c.Day.Rows) != 0 {
 		t.Errorf("今天 %+v", c.Day)
@@ -175,6 +176,26 @@ func TestPickingADayShowsItsTransactions(t *testing.T) {
 	}
 }
 
+func TestMonthCalendarDaysDoesNotDependOnPickedDay(t *testing.T) {
+	a := homeApp(t, monthOf(lunchTx, salaryTx))
+	runs := 0
+	tt := ui.NewTester(func() {
+		ui.Effect(func() {
+			runs++
+			_ = a.MonthCalendarDays()
+		})
+	}, 100, 100)
+	tt.Frame()
+	before := runs
+	a.PickDay("2026-11-11")
+	tt.Frame()
+	a.PickDay("2026-11-05")
+	tt.Frame()
+	if runs != before {
+		t.Errorf("PickDay 觸發了 %d 次 MonthCalendarDays 重算，要為 0", runs-before)
+	}
+}
+
 func TestAnotherMonthPicksItsFirstDay(t *testing.T) {
 	a := homeApp(t, monthOf(lunchTx))
 	a.PickDay("2026-11-11")
@@ -195,7 +216,7 @@ func searching(t *testing.T, query string, rows ...rules.TransactionRow) *screen
 	for _, r := range rows {
 		views = append(views, view.TransactionView{Row: r})
 	}
-	a.SetSearchResults(a.SearchQuery, views)
+	a.SetSearchResults(a.SearchQuery.Get(), views)
 	return a
 }
 
@@ -207,9 +228,9 @@ var octoberLunchTx = func() rules.TransactionRow {
 
 func TestSearchResultsAreGroupedByMonthWithCountsAndTotals(t *testing.T) {
 	a := searching(t, " 小籠包 ", lunchTx, refundTx, octoberLunchTx)
-	r := a.Search
-	if a.SearchQuery != "小籠包" || !r.Ready || r.Count != "3 筆" || r.Total != "合計 $-310" {
-		t.Fatalf("搜尋 %q：%+v", a.SearchQuery, r)
+	r := a.Search.Get()
+	if a.SearchQuery.Get() != "小籠包" || !r.Ready || r.Count != "3 筆" || r.Total != "合計 $-310" {
+		t.Fatalf("搜尋 %q：%+v", a.SearchQuery.Get(), r)
 	}
 	if len(r.Groups) != 2 || r.Groups[0].Head != "2026 年 11 月" || r.Groups[0].Total != "2 筆・$-130" || r.Groups[1].Head != "2026 年 10 月" || r.Groups[1].Total != "1 筆・$-180" {
 		t.Fatalf("分組 %+v", r.Groups)
@@ -225,8 +246,8 @@ func TestAnEmptySearchIsNotSent(t *testing.T) {
 	if _, ok := a.SearchFor("   "); ok {
 		t.Error("只有空白也送出搜尋")
 	}
-	if a.Search.Ready || len(a.Search.Groups) != 0 {
-		t.Errorf("空白的搜尋 %+v", a.Search)
+	if a.Search.Get().Ready || len(a.Search.Get().Groups) != 0 {
+		t.Errorf("空白的搜尋 %+v", a.Search.Get())
 	}
 }
 
@@ -236,29 +257,29 @@ func TestResultsOfAnOlderQueryAreDropped(t *testing.T) {
 	a.SearchFor("小")
 	a.SearchFor("小籠包")
 	a.SetSearchResults("小", []view.TransactionView{{Row: lunchTx}, {Row: refundTx}})
-	if a.Search.Ready {
-		t.Errorf("「小」的結果顯示在「小籠包」底下：%+v", a.Search)
+	if a.Search.Get().Ready {
+		t.Errorf("「小」的結果顯示在「小籠包」底下：%+v", a.Search.Get())
 	}
 }
 
 func TestANewQueryHidesTheResultsOfTheLastOne(t *testing.T) {
 	a := searching(t, "小籠包", lunchTx)
 	a.SearchFor("拉麵")
-	if a.Search.Ready || len(a.Search.Groups) != 0 {
-		t.Errorf("換成「拉麵」後還留著「小籠包」的結果：%+v", a.Search)
+	if a.Search.Get().Ready || len(a.Search.Get().Groups) != 0 {
+		t.Errorf("換成「拉麵」後還留著「小籠包」的結果：%+v", a.Search.Get())
 	}
 }
 
 func TestASearchTotalSignsEachRowByItsSubcategoryKind(t *testing.T) {
 	a := searching(t, "換回", exchangeBackTx)
-	if a.Search.Total != "合計 $-100" {
-		t.Errorf("匯兌損失的合計 %q，要 $-100", a.Search.Total)
+	if a.Search.Get().Total != "合計 $-100" {
+		t.Errorf("匯兌損失的合計 %q，要 $-100", a.Search.Get().Total)
 	}
 	gain := exchangeBackTx
 	gain.SubcategoryID = ptr("salary")
 	a = searching(t, "換回", gain)
-	if a.Search.Total != "合計 $100" {
-		t.Errorf("收入子類別的轉帳合計 %q，要 $100", a.Search.Total)
+	if a.Search.Get().Total != "合計 $100" {
+		t.Errorf("收入子類別的轉帳合計 %q，要 $100", a.Search.Get().Total)
 	}
 }
 
@@ -266,8 +287,8 @@ func TestASearchWithAMissingSubcategoryShowsNoPartialTotal(t *testing.T) {
 	gone := lunchTx
 	gone.ID, gone.SubcategoryID = "gone", ptr("deleted")
 	a := searching(t, "小籠包", lunchTx, gone)
-	if a.Search.Error == "" || len(a.Search.Groups) != 0 {
-		t.Errorf("子類別不在分類中，搜尋卻顯示 %+v", a.Search)
+	if a.Search.Get().Error == "" || len(a.Search.Get().Groups) != 0 {
+		t.Errorf("子類別不在分類中，搜尋卻顯示 %+v", a.Search.Get())
 	}
 }
 
@@ -291,20 +312,20 @@ func TestSearchResultsBuiltElsewhereAreShownOnlyForTheirQuery(t *testing.T) {
 	a.OpenSearch()
 	a.SearchFor("小籠包")
 	a.ShowSearch(screen.BuildSearch("小", []view.TransactionView{{Row: lunchTx}}, homeSettings()))
-	if a.Search.Ready {
+	if a.Search.Get().Ready {
 		t.Error("顯示了舊關鍵字的結果")
 	}
 	a.ShowSearch(screen.BuildSearch("小籠包", []view.TransactionView{{Row: lunchTx}}, homeSettings()))
-	if !a.Search.Ready || a.Search.Count != "1 筆" {
-		t.Errorf("搜尋 %+v", a.Search)
+	if !a.Search.Get().Ready || a.Search.Get().Count != "1 筆" {
+		t.Errorf("搜尋 %+v", a.Search.Get())
 	}
 }
 
 func TestAnEditedTransactionKnowsItsID(t *testing.T) {
 	a := homeApp(t, monthOf(lunchTx))
 	a.OpenTransaction("lunch")
-	if a.Entry == nil || a.Entry.TxID() != "lunch" {
-		t.Errorf("修改中的交易 %v", a.Entry)
+	if a.Entry.Get() == nil || a.Entry.Get().TxID() != "lunch" {
+		t.Errorf("修改中的交易 %v", a.Entry.Get())
 	}
 }
 
@@ -345,16 +366,16 @@ func TestARecurringTransactionRowIsMarked(t *testing.T) {
 func TestASearchResultOpensItsEditPage(t *testing.T) {
 	a := searching(t, "小籠包", octoberLunchTx)
 	a.OpenTransaction("october")
-	if a.Entry == nil || !a.Entry.Editing() || a.Entry.Date != "2026-10-03" {
-		t.Errorf("點 10 月的搜尋結果後，記帳頁是 %+v", a.Entry)
+	if a.Entry.Get() == nil || !a.Entry.Get().Editing() || a.Entry.Get().Date.Get() != "2026-10-03" {
+		t.Errorf("點 10 月的搜尋結果後，記帳頁是 %+v", a.Entry.Get())
 	}
 }
 
 func TestClosingTheSearchForgetsTheQuery(t *testing.T) {
 	a := searching(t, "小籠包", lunchTx)
 	a.CloseSearch()
-	if a.SearchOpen || a.SearchQuery != "" || a.Search.Ready {
-		t.Errorf("關掉搜尋後 %v、%q、%+v", a.SearchOpen, a.SearchQuery, a.Search)
+	if a.SearchOpen.Get() || a.SearchQuery.Get() != "" || a.Search.Get().Ready {
+		t.Errorf("關掉搜尋後 %v、%q、%+v", a.SearchOpen.Get(), a.SearchQuery.Get(), a.Search.Get())
 	}
 }
 
@@ -364,8 +385,8 @@ func TestAFailedSearchSaysWhy(t *testing.T) {
 	a.SearchFor("小籠包")
 	a.SearchFailed("小", errors.New("舊的"))
 	a.SearchFailed("小籠包", errors.New("database is locked"))
-	if !a.Search.Ready || a.Search.Error != "database is locked" || len(a.Search.Groups) != 0 {
-		t.Errorf("搜尋失敗 %+v", a.Search)
+	if !a.Search.Get().Ready || a.Search.Get().Error != "database is locked" || len(a.Search.Get().Groups) != 0 {
+		t.Errorf("搜尋失敗 %+v", a.Search.Get())
 	}
 }
 

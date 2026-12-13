@@ -9,10 +9,14 @@ const swipeActionWidth = 72
 
 type swipe struct {
 	key, label, text string
+	labelFn, textFn  func() string
 	icon             *ui.SVG
+	iconFn           func() *ui.SVG
 	muted, danger    bool
+	mutedFn          func() bool
 	keepOpen         bool
 	line, height     float32
+	lineFn           func() float32
 	act              func()
 }
 
@@ -30,6 +34,18 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 			offset.Set(ui.Point{})
 		}
 	})
+	isMuted := func() bool {
+		if sw.mutedFn != nil {
+			return sw.mutedFn()
+		}
+		return sw.muted
+	}
+	lineOf := func() float32 {
+		if sw.lineFn != nil {
+			return sw.lineFn()
+		}
+		return sw.line
+	}
 	var row ui.Element
 	height := sw.height
 	if height == 0 {
@@ -40,7 +56,7 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 			switch {
 			case sw.danger:
 				return r.AccentText
-			case sw.muted:
+			case isMuted():
 				return r.TextMuted
 			}
 			return r.Text
@@ -49,8 +65,8 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 		if sw.danger {
 			fill = func(r roles) s.Color { return r.Danger }
 		}
-		ui.Column().Key("action").Style(
-			s.Position(s.Absolute), s.Top(0), s.Bottom(min(sw.line, 1)), s.Right(0), s.Width(swipeActionWidth),
+		actEl := ui.Column().Key("action").Style(
+			s.Position(s.Absolute), s.Top(0), s.Bottom(func() s.Length { return s.Px(min(lineOf(), 1)) }), s.Right(0), s.Width(swipeActionWidth),
 			s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Background(a.color(fill)),
 			s.Dynamic(func() s.Attr {
 				if moved() {
@@ -58,15 +74,30 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 				}
 				return s.Opacity(0)
 			}),
-		).Role(ui.RoleButton).Label(sw.label).Focusable().OnClick(func() {
+		).Role(ui.RoleButton).Focusable().OnClick(func() {
 			if !sw.keepOpen {
 				open.Set("")
 				offset.Set(ui.Point{})
 			}
 			sw.act()
-		}).Children(func() {
-			ui.Icon(sw.icon).Style(s.FontSize(20), s.TextColor(color))
-			if sw.text != "" {
+		})
+		if sw.labelFn != nil {
+			actEl.Label(sw.labelFn)
+		} else {
+			actEl.Label(sw.label)
+		}
+		actEl.Children(func() {
+			if sw.iconFn != nil {
+				ui.Icon(sw.iconFn).Style(s.FontSize(20), s.TextColor(color))
+			} else {
+				ui.Icon(sw.icon).Style(s.FontSize(20), s.TextColor(color))
+			}
+			switch {
+			case sw.textFn != nil:
+				ui.Show(func() bool { return sw.textFn() != "" }, func() {
+					ui.Text(sw.textFn).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(color))
+				})
+			case sw.text != "":
 				ui.Text(sw.text).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(color))
 			}
 		})
@@ -89,7 +120,9 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 				}
 			},
 		})
-		if sw.line > 0 {
+		if sw.lineFn != nil {
+			hairlineOf(sw.lineFn)
+		} else if sw.line > 0 {
 			hairline(sw.line)
 		}
 	})
