@@ -205,6 +205,8 @@ func motionStrips() []motionStrip {
 		{"entry-kind-switch", func(t *testing.T) *appTester { return screenEntry(t) }, "收入"},
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},
 		{"categories-tab-switch", func(t *testing.T) *appTester { return screenCategories(t) }, "標籤"},
+		{"stats-kind-switch", func(t *testing.T) *appTester { return screenStats(t, "收入", "支出") }, "收入"},
+		{"stats-period-switch", func(t *testing.T) *appTester { return screenStats(t, "年", "月") }, "年"},
 	}
 }
 

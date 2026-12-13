@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/screen"
@@ -46,45 +47,64 @@ func statsOrder(tab string, period view.StatsPeriod) int {
 	return kind*len(statsPeriodNames) + place
 }
 
+func statsKey(tab string, period view.StatsPeriod) string { return tab + "/" + string(period) }
+
+func statsKeyOrder(key string) int {
+	tab, period, _ := strings.Cut(key, "/")
+	return statsOrder(tab, view.StatsPeriod(period))
+}
+
 func (a *app) statsView() {
-	scroll := ui.NewScrollState()
-	shrinkOnScroll(scroll.Y, a.capsuleMini)
-	material := ui.AnimateTo(func() float32 { return min(1, max(0, scroll.Y())/barMaterial) }, barFade)
-	ui.Box().Key("stats").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
-		ui.ScrollView().Scrollbars(false).Key("stats-scroll").TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(s.Fill),
-			s.Padding(topBarHeight, 0, 0, 0)).Children(func() {
-			a.statsControls()
-			a.statsBody()
-			floatClearanceSpace()
+	current := func() string { return statsKey(a.state.StatsTab(), a.state.StatsPeriod()) }
+	pg := newPager(ui.Untrack(current))
+	scrolls := map[string]*ui.ScrollState{}
+	for _, k := range statsKinds {
+		for _, p := range statsPeriodNames {
+			scrolls[statsKey(k.tab, p.period)] = ui.NewScrollState()
+		}
+	}
+	shrinkOnScroll(func() float32 { return scrolls[pg.current.Get()].Y() }, a.capsuleMini)
+	ui.Watch(current, func(key, old string) {
+		if old == "" || key == pg.current.Peek() {
+			return
+		}
+		scrolls[key].ScrollTo(0, 0)
+		pg.push(key, direction(statsKeyOrder(old), statsKeyOrder(key)))
+	})
+	ui.Column().Key("stats").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.Row().Key("stats-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			var segs []segment
+			for _, k := range statsKinds {
+				segs = append(segs, segment{key: k.tab, label: k.label,
+					on:   func() bool { return a.state.StatsTab() == k.tab },
+					off:  func() bool { return !a.state.StatsLive() },
+					pick: func() { a.state.ChooseStatsTab(k.tab) }})
+			}
+			a.segmented("種類", func() float32 { return statsKindWidth }, segs)
 		})
-		ui.Box().Key("stats-bar").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Height(topBarHeight)).Children(func() {
-			a.barMaterial(material)
-			ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-				var segs []segment
-				for _, k := range statsKinds {
-					segs = append(segs, segment{key: k.tab, label: k.label,
-						on:   func() bool { return a.state.StatsTab() == k.tab },
-						off:  func() bool { return !a.state.StatsLive() },
-						pick: func() { a.chooseStatsTab(k.tab) }})
+		a.statsControls()
+		ui.Box().Key("stats-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+			for _, k := range statsKinds {
+				for _, p := range statsPeriodNames {
+					key := statsKey(k.tab, p.period)
+					l := a.state.StatsAt(k.tab, p.period)
+					pg.page(key, nil, func() {
+						ui.ScrollView().Scrollbars(false).Key("stats-scroll").TrackScroll(scrolls[key]).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+							a.statsBody(l)
+							floatClearanceSpace()
+						})
+					})
 				}
-				a.segmented("種類", func() float32 { return statsKindWidth }, segs)
-			})
+			}
 		})
 	})
 }
 
-func (a *app) chooseStatsTab(tab string) {
-	a.stats.dir = direction(statsOrder(ui.Untrack(a.state.StatsTab), view.PeriodMonth), statsOrder(tab, view.PeriodMonth))
-	a.state.ChooseStatsTab(tab)
-}
-
 func (a *app) chooseStatsPeriod(p view.StatsPeriod) {
-	q := ui.Untrack(a.state.StatsQuery)
 	if p == view.PeriodCustom {
 		a.state.OpenStatsRange()
 		return
 	}
-	a.stats.dir = direction(statsOrder(q.Tab, q.Period), statsOrder(q.Tab, p))
 	a.state.ChooseStatsPeriod(p)
 }
 
@@ -95,8 +115,6 @@ func (a *app) statsControls() {
 func (a *app) applyStatsRange() {
 	if ui.Untrack(a.state.StatsPeriod) == view.PeriodCustom {
 		a.stats.step = 1
-	} else {
-		a.stats.dir = 1
 	}
 	a.state.ApplyStatsRangeDraft()
 }
@@ -166,24 +184,33 @@ func (a *app) stepper(key string, label, prev, next func() string, atMin, atMax 
 	})
 }
 
-func (a *app) statsBody() {
-	ui.DynamicOn(func() screen.StatsStage { return a.state.StatsSummary().Stage }, func(stage screen.StatsStage) {
-		switch stage {
-		case screen.StatsLoading:
-			a.statsSkeleton()
-		case screen.StatsFailed:
-			a.emptyState(emptyPage, warningIcon, "讀不到統計", ui.Untrack(a.state.StatsSummary).Error,
-				&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
-		case screen.StatsEmpty:
-			sum := ui.Untrack(a.state.StatsSummary)
-			var act *emptyAction
-			if sum.NoLedger {
-				act = &emptyAction{label: "記一筆", do: func() { a.state.OpenEntry(a.today()) }}
-			}
-			a.emptyState(emptyPage, statsIcon, sum.EmptyTitle, sum.EmptyText, act)
-		default:
-			a.statsReady()
+func (a *app) statsBody(l screen.StatsLens) {
+	ui.DynamicOn(l.Query, func(q view.StatsQuery) {
+		attrs := []s.Attr{s.Width(s.Fill), s.NoShrink(true)}
+		if a.stats.step != 0 {
+			attrs = append(attrs, daySlide(a.stats.step)...)
+			a.stats.step = 0
 		}
+		ui.Column().Key(fmt.Sprint("stats-", q)).Style(attrs...).Children(func() {
+			ui.DynamicOn(func() screen.StatsStage { return l.Summary().Stage }, func(stage screen.StatsStage) {
+				switch stage {
+				case screen.StatsLoading:
+					a.statsSkeleton()
+				case screen.StatsFailed:
+					a.emptyState(emptyPage, warningIcon, "讀不到統計", ui.Untrack(l.Summary).Error,
+						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
+				case screen.StatsEmpty:
+					sum := ui.Untrack(l.Summary)
+					var act *emptyAction
+					if sum.NoLedger {
+						act = &emptyAction{label: "記一筆", do: func() { a.state.OpenEntry(a.today()) }}
+					}
+					a.emptyState(emptyPage, statsIcon, sum.EmptyTitle, sum.EmptyText, act)
+				default:
+					a.statsReady(l)
+				}
+			})
+		})
 	})
 }
 
@@ -199,40 +226,25 @@ func (a *app) statsSkeleton() {
 	})
 }
 
-func (a *app) statsReady() {
-	dir, step := a.stats.dir, a.stats.step
-	a.stats.dir, a.stats.step = 0, 0
-	slot := ui.Untrack(func() string {
-		q := a.state.StatsQuery()
-		return fmt.Sprint(q.Tab, q.Period)
+func (a *app) statsReady(l screen.StatsLens) {
+	ui.DynamicOn(l.Chart, func(mode screen.ChartMode) {
+		switch mode {
+		case screen.ChartLine:
+			a.statsSum(l)
+			a.statsLine(l)
+		default:
+			a.statsChartArea(l, mode)
+		}
 	})
-	attrs := []s.Attr{s.Width(s.Fill), s.NoShrink(true)}
-	switch {
-	case dir != 0:
-		attrs = append(attrs, ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Pose: true}), s.Enter(s.TranslatePercent(100*dir, 0)))
-	case step != 0:
-		attrs = append(attrs, daySlide(step)...)
-	}
-	ui.Column().Key("stats-ready-" + slot).Style(attrs...).Children(func() {
-		ui.DynamicOn(a.state.StatsChart, func(mode screen.ChartMode) {
-			switch mode {
-			case screen.ChartLine:
-				a.statsSum()
-				a.statsLine()
-			default:
-				a.statsChartArea(mode)
-			}
-		})
-		a.statsBudgetRow()
-		a.statsLegend()
-		a.statsBalanceList()
-		a.statsDetail()
-		a.statsMerchants()
-	})
+	a.statsBudgetRow(l)
+	a.statsLegend(l)
+	a.statsBalanceList(l)
+	a.statsDetail(l)
+	a.statsMerchants(l)
 }
 
-func (a *app) statsSum() {
-	sum := a.state.StatsSummary
+func (a *app) statsSum(l screen.StatsLens) {
+	sum := l.Summary
 	ui.Column().Key("stats-sum").Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(20, pageX, 0), s.Gap(4)).Children(func() {
 		ui.Text(func() string { return sum().Label }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		ui.Text(func() string { return sum().Total }).Style(s.FontSize(28), s.FontWeight(s.Bold), s.SingleLine(true))
@@ -240,16 +252,16 @@ func (a *app) statsSum() {
 	})
 }
 
-func (a *app) statsChartArea(mode screen.ChartMode) {
+func (a *app) statsChartArea(l screen.StatsLens, mode screen.ChartMode) {
 	ui.Box().Key("chart-area").Style(s.Width(s.Fill), s.Height(statsChartHeight), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
 		body := ui.Box().Key(fmt.Sprint("chart-", int(mode))).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 			ui.Animate(enterExit("view-fade", "view-fade", ui.Transition{Opacity: true})), s.Enter(s.Opacity(0)))
 		body.Children(func() {
 			if mode == screen.ChartRing {
-				a.statsRing()
+				a.statsRing(l)
 				return
 			}
-			a.statsBars()
+			a.statsBars(l)
 		})
 		label, icon := "改看長條圖", barsIcon
 		if mode == screen.ChartBars {
@@ -262,12 +274,12 @@ func (a *app) statsChartArea(mode screen.ChartMode) {
 	})
 }
 
-func (a *app) statsBudgetRow() {
-	ui.DynamicOn(func() bool { _, ok := a.state.StatsBudgetRow(); return ok }, func(shown bool) {
+func (a *app) statsBudgetRow(l screen.StatsLens) {
+	ui.DynamicOn(func() bool { _, ok := l.BudgetRow(); return ok }, func(shown bool) {
 		if !shown {
 			return
 		}
-		row := func() screen.StatsBudgetRow { r, _ := a.state.StatsBudgetRow(); return r }
+		row := func() screen.StatsBudgetRow { r, _ := l.BudgetRow(); return r }
 		tone := a.color(func(r roles) s.Color {
 			if row().Danger {
 				return r.Danger
@@ -289,11 +301,11 @@ func (a *app) statsBudgetRow() {
 	})
 }
 
-func (a *app) statsLegend() {
-	ui.Show(func() bool { return a.state.StatsChart() != screen.ChartLine && len(a.state.StatsLegend()) > 0 }, func() {
+func (a *app) statsLegend(l screen.StatsLens) {
+	ui.Show(func() bool { return l.Chart() != screen.ChartLine && len(l.Legend()) > 0 }, func() {
 		ui.Row().Key("legend-place").Style(s.Width(s.Fill), s.Padding(16, pageX, 0)).Children(func() {
 			a.rounded(ui.Box().Key("legend").Style(s.Width(s.Fill), s.Padding(8), s.Columns(s.Repeat(2, s.Fr(1)))), surface, cardRadius).Children(func() {
-				ui.For(a.state.StatsLegend, func(it screen.StatsLegendItem) string { return it.ID + "/" + it.SubcategoryID }, func(it screen.StatsLegendItem) {
+				ui.For(l.Legend, func(it screen.StatsLegendItem) string { return it.ID + "/" + it.SubcategoryID }, func(it screen.StatsLegendItem) {
 					a.legendItem(it)
 				})
 			})
@@ -329,12 +341,12 @@ func (a *app) legendItem(it screen.StatsLegendItem) {
 	})
 }
 
-func (a *app) statsBalanceList() {
-	ui.Show(func() bool { return len(a.state.StatsBalanceRows()) > 0 }, func() {
+func (a *app) statsBalanceList(l screen.StatsLens) {
+	ui.Show(func() bool { return len(l.BalanceRows()) > 0 }, func() {
 		ui.Column().Key("balance-list").Style(s.Width(s.Fill), s.Padding(16, pageX, 0), s.Gap(8)).Children(func() {
-			ui.Text(a.state.StatsBalanceTitle).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			ui.Text(l.BalanceTitle).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			a.card("balance-card", func() {
-				rows := a.state.StatsBalanceRows
+				rows := l.BalanceRows
 				ui.For(rows, func(r screen.StatsRow) string { return r.ID }, func(r screen.StatsRow) {
 					a.statRow(statRowSpec{row: r, label: r.Name, toned: true, chevron: true, line: lineUnlessLast(rows, func(x screen.StatsRow) string { return x.ID }, r.ID, textLine),
 						open: func() { a.state.OpenStatsPage(screen.StatsPage{Kind: screen.StatsPageList, Bucket: r.ID}) }})
@@ -344,11 +356,11 @@ func (a *app) statsBalanceList() {
 	})
 }
 
-func (a *app) statsDetail() {
-	ui.Show(func() bool { return len(a.state.StatsRows()) > 0 }, func() {
+func (a *app) statsDetail(l screen.StatsLens) {
+	ui.Show(func() bool { return len(l.Rows()) > 0 }, func() {
 		ui.Column().Key("detail").Style(s.Width(s.Fill), s.Padding(16, pageX, 0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.Margin(0, -12, 0, 0)).Children(func() {
-				ui.Text(func() string { return screen.StatsTabName(a.state.StatsTab()) + "明細" }).Style(s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return screen.StatsTabName(l.Tab()) + "明細" }).Style(s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 				a.bareIcon("sort", sortIcon, 20, a.color(func(r roles) s.Color { return r.TextMuted }), func() {
 					a.platform.Haptic(HapticSelection)
 					a.state.ToggleStatsSort()
@@ -365,7 +377,7 @@ func (a *app) statsDetail() {
 				}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Pose: true}))
 			})
 			a.card("detail-card", func() {
-				rows := a.state.StatsRows
+				rows := l.Rows
 				ui.For(rows, func(r screen.StatsRow) string { return r.ID }, func(r screen.StatsRow) {
 					a.statRow(statRowSpec{row: r, label: r.Name + " " + r.Amount, icon: categoryIcon(r.Icon), swatch: r.Swatch,
 						line: lineUnlessLast(rows, func(x screen.StatsRow) string { return x.ID }, r.ID, iconLine),
@@ -376,8 +388,8 @@ func (a *app) statsDetail() {
 	})
 }
 
-func (a *app) statsMerchants() {
-	top := func() []screen.StatsRow { rows, _ := a.state.StatsMerchants(); return rows }
+func (a *app) statsMerchants(l screen.StatsLens) {
+	top := func() []screen.StatsRow { rows, _ := l.Merchants(); return rows }
 	ui.Show(func() bool { return len(top()) > 0 }, func() {
 		ui.Column().Key("merchants").Style(s.Width(s.Fill), s.Padding(24, pageX, 0), s.Gap(8)).Children(func() {
 			ui.Text("店家").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
@@ -387,7 +399,7 @@ func (a *app) statsMerchants() {
 						open: func() { a.state.OpenStatsPage(screen.StatsPage{Kind: screen.StatsPageList, MerchantID: r.ID}) }})
 				})
 				a.listRow(listItem{key: "all-merchants", title: "全部店家", height: singleRow, chevron: true,
-					titleColor: a.color(accent), valueFn: func() string { _, n := a.state.StatsMerchants(); return n },
+					titleColor: a.color(accent), valueFn: func() string { _, n := l.Merchants(); return n },
 					open: func() { a.state.OpenStatsPage(screen.StatsPage{Kind: screen.StatsPageMerchants}) }}).Style(s.Padding(0, 12, 0, 16))
 			})
 		})

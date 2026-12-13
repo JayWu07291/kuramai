@@ -50,7 +50,7 @@ func (a *App) forgetDrill() {
 }
 
 func (a *App) prevCategory(id string) (view.CategoryStat, bool) {
-	prev, ok := a.statsPrevData()
+	prev, ok := a.lens().prevData()
 	if !ok {
 		return view.CategoryStat{}, false
 	}
@@ -63,7 +63,7 @@ func (a *App) prevCategory(id string) (view.CategoryStat, bool) {
 }
 
 func (a *App) statsCategory(id string) (view.StatsQuery, view.CategoryStat, bool) {
-	q, r, ok := a.statsNow()
+	q, r, ok := a.lens().now()
 	if !ok {
 		return q, view.CategoryStat{}, false
 	}
@@ -151,7 +151,7 @@ func (a *App) StatsList(p StatsPage) StatsList {
 	switch {
 	case p.Bucket != "":
 		l.Title, l.Label = bucketLabel(p.Bucket), "結餘"
-		if _, r, ok := a.statsNow(); ok {
+		if _, r, ok := a.lens().now(); ok {
 			for _, b := range r.Data.BalanceLine {
 				if b.Bucket == p.Bucket {
 					l.Big, l.Small = statsMoney(b.Net), "收入 "+statsMoney(b.Income)+"・支出 "+statsMoney(b.Expense)
@@ -160,8 +160,8 @@ func (a *App) StatsList(p StatsPage) StatsList {
 		}
 	case p.MerchantID != "":
 		l.Label = periodLabel(q) + "・店家"
-		if _, r, ok := a.statsNow(); ok {
-			prev, prevOK := a.statsPrevData()
+		if _, r, ok := a.lens().now(); ok {
+			prev, prevOK := a.lens().prevData()
 			for _, m := range r.Data.Merchants {
 				if m.MerchantID != p.MerchantID {
 					continue

@@ -30,23 +30,23 @@ func swatchOf(r roles, n int) s.Color {
 	return r.Text
 }
 
-func (a *app) statsRing() {
+func (a *app) statsRing(l screen.StatsLens) {
 	c := ui.Current()
-	center := a.state.StatsCenter
+	center := l.Center
 	ui.Row().Key("ring-place").Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(20, 0, 0)).Children(func() {
 		el := ui.Column().Key("stats-ring").Style(s.Width(ringSize), s.Height(ringSize), s.Justify(s.Center), s.Align(s.Center), s.Margin(12, 0, 0)).
 			Role(ui.RoleImage).Label(func() string {
 			var parts []string
-			for _, sl := range a.state.StatsSlices() {
+			for _, sl := range l.Slices() {
 				parts = append(parts, sl.Name+" "+sl.Percent)
 			}
-			return a.state.StatsStepper().Label + screen.StatsTabName(a.state.StatsTab()) + "的主類別比例：" + strings.Join(parts, "、")
+			return l.Label() + screen.StatsTabName(l.Tab()) + "的主類別比例：" + strings.Join(parts, "、")
 		})
 		el.Draw(func(p *ui.Painter, box ui.Rect) {
-			a.paintStatsRing(p, box, ui.Untrack(a.state.StatsSlices), ui.Untrack(a.state.StatsPicked))
+			a.paintStatsRing(p, box, ui.Untrack(l.Slices), ui.Untrack(a.state.StatsPicked))
 		})
 		ui.Effect(func() {
-			a.state.StatsSlices()
+			l.Slices()
 			a.state.StatsPicked()
 			a.look.Get()
 			c.Theme()
@@ -97,17 +97,17 @@ func barsTop(slices []screen.StatsSlice) float32 {
 	return min(100, max(20, float32(math.Ceil(float64(top)/20)*20)))
 }
 
-func (a *app) statsBars() {
-	callout := a.state.StatsCallout
+func (a *app) statsBars(l screen.StatsLens) {
+	callout := l.Callout
 	ui.Column().Key("stats-bars").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, pageX)).Children(func() {
 		ui.Row().Key("callout").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 52, 0, 0), s.Gap(8), s.Align(s.Center)).Role(ui.RoleStatus).Children(func() {
 			ui.Text(func() string { return callout().Name }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true))
 			ui.Text(func() string { return callout().Value }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
 		ui.DynamicOn(func() string {
-			return fmt.Sprint(a.state.StatsSlices())
+			return fmt.Sprint(l.Slices())
 		}, func(string) {
-			all := ui.Untrack(a.state.StatsSlices)
+			all := ui.Untrack(l.Slices)
 			top := barsTop(all)
 			gap := float32(20)
 			if len(all) > 5 {
@@ -125,10 +125,10 @@ func (a *app) statsBars() {
 				}
 				ui.Row().Key("bars").Style(s.Position(s.Absolute), s.Left(-gap/2), s.Right(barsAxis-gap/2), s.Top(0), s.Height(barsPlot), s.Align(s.End)).
 					Role(ui.RoleGroup).Label(func() string {
-					return a.state.StatsStepper().Label + screen.StatsTabName(a.state.StatsTab()) + "的主類別占比，依子類別分段，點一根看子類別"
+					return l.Label() + screen.StatsTabName(l.Tab()) + "的主類別占比，依子類別分段，點一根看子類別"
 				}).Children(func() {
 					for _, sl := range all {
-						a.statsBar(sl, top, gap)
+						a.statsBar(l, sl, top, gap)
 					}
 				})
 			})
@@ -148,8 +148,8 @@ func (a *app) statsBars() {
 	})
 }
 
-func (a *app) statsBar(sl screen.StatsSlice, top, gap float32) {
-	on := func() bool { return a.state.StatsCallout().ID == sl.ID }
+func (a *app) statsBar(l screen.StatsLens, sl screen.StatsSlice, top, gap float32) {
+	on := func() bool { return l.Callout().ID == sl.ID }
 	ui.Column().Key("bar-"+sl.ID).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(barsPlot), s.Justify(s.End), s.Padding(0, gap/2),
 		s.Opacity(func() float32 {
 			if p := a.state.StatsPicked(); p != "" && !on() {
@@ -274,10 +274,10 @@ func lineX(i, n int) float32 {
 	return float32(i) / float32(n-1) * lineWidth
 }
 
-func (a *app) statsLine() {
+func (a *app) statsLine(l screen.StatsLens) {
 	c := ui.Current()
 	zoom := ui.NewSignal(1.0)
-	line := a.state.StatsLine
+	line := l.Line
 	scale := func() lineScale { return scaleOf(line().Points, zoom.Get()) }
 	ui.Column().Key("stats-line").Style(s.Width(s.Fill), s.Height(statsLineHeight), s.Padding(0, pageX), s.Margin(12, 0, 0), s.NoShrink(true)).Children(func() {
 		ui.Row().Key("line-legend").Style(s.Height(22), s.Align(s.Center), s.Gap(16)).Children(func() {
@@ -314,7 +314,7 @@ func (a *app) statsLine() {
 			if line().Daily {
 				every = "每天"
 			}
-			return a.state.StatsStepper().Label + every + "的收入、支出和結餘"
+			return l.Label() + every + "的收入、支出和結餘"
 		}).OnPinch(func(pn ui.Pinch) {
 			z := min(maxLineZoom, max(1, zoom.Peek()*float64(pn.Scale)))
 			zoom.Set(z)

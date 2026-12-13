@@ -448,3 +448,23 @@ func TestAFailedBudgetReadShowsOnTheBudgetRow(t *testing.T) {
 		t.Errorf("讀到後恢復 %+v", r)
 	}
 }
+
+func TestEachKindAndPeriodKeepsItsOwnResults(t *testing.T) {
+	a := statsApp(t)
+	loaded(a, novExpense(), octExpense())
+	a.ChooseStatsTab(view.TabIncome)
+	a.SetStats(a.StatsQuery(), view.StatsData{Total: 48_000_000, Categories: []view.CategoryStat{{CategoryID: "pay", Name: "薪水", Amount: 48_000_000, Count: 1}}})
+	if s := a.StatsSummary(); s.Label != "總收入" || s.Total != "$48,000" {
+		t.Errorf("收入 %+v", s)
+	}
+	expense := a.StatsAt(view.TabExpense, view.PeriodMonth)
+	if s := expense.Summary(); s.Label != "總支出" || s.Total != "$820" || s.Compare != "比 10 月多 $320" {
+		t.Errorf("切到收入後，支出那一頁仍顯示自己的總計 %+v", s)
+	}
+	if r := expense.Rows(); len(r) != 3 || r[0].Name != "飲食" {
+		t.Errorf("支出那一頁的列 %+v", r)
+	}
+	if expense.Label() != "2026 年 11 月" || expense.Chart() != screen.ChartRing {
+		t.Errorf("支出那一頁 %q、%v", expense.Label(), expense.Chart())
+	}
+}

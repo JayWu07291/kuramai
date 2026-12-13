@@ -47,8 +47,10 @@ func TestTheStatsTabShowsTheMonthsExpenseByCategory(t *testing.T) {
 	click(t, tt, "收入")
 	jobs(a).drain()
 	tt.Frame()
+	wantTexts(t, tt, "總支出", "總收入")
+	tt.Advance(settleTime)
 	wantTexts(t, tt, "總收入", "$48,000", "薪水")
-	noTexts(t, tt, "麵包店")
+	noTexts(t, tt, "麵包店", "總支出")
 	assertCleanReactivity(t, tt.Tester)
 }
 

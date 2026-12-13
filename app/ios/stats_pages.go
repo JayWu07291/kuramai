@@ -11,7 +11,7 @@ import (
 )
 
 type statsUI struct {
-	dir, step    float32
+	step         float32
 	rangeStep    float32
 	budgetStep   float32
 	busy         *ui.Signal[bool]

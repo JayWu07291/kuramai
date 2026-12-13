@@ -3,6 +3,7 @@ package screen
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -43,7 +44,8 @@ type statsState struct {
 	charts    *ui.Signal[[4]ChartMode]
 	ascending *ui.Signal[bool]
 	pick      *ui.Signal[string]
-	prev      *ui.Signal[StatsResults]
+	results   *ui.Signal[map[view.StatsQuery]StatsResults]
+	order     []view.StatsQuery
 	first     *ui.Signal[string]
 	known     *ui.Signal[bool]
 	budget    *ui.Signal[*view.BudgetStatus]
@@ -62,7 +64,7 @@ func newStatsState(today string) statsState {
 		charts:    ui.NewSignal([4]ChartMode{ChartRing, ChartBars, ChartBars, ChartBars}),
 		ascending: ui.NewSignal(false),
 		pick:      ui.NewSignal(""),
-		prev:      ui.NewSignalFunc(StatsResults{}, nil),
+		results:   ui.NewSignalFunc(map[view.StatsQuery]StatsResults(nil), nil),
 		first:     ui.NewSignal(""),
 		known:     ui.NewSignal(false),
 		budget:    ui.NewSignal[*view.BudgetStatus](nil),
@@ -72,12 +74,59 @@ func newStatsState(today string) statsState {
 	}
 }
 
+type StatsLens struct {
+	a      *App
+	tab    string
+	period view.StatsPeriod
+}
+
+func (a *App) StatsAt(tab string, period view.StatsPeriod) StatsLens {
+	return StatsLens{a: a, tab: tab, period: period}
+}
+
+func (a *App) lens() StatsLens { return a.StatsAt(a.stats.tab.Get(), a.stats.period.Get()) }
+
+func (l StatsLens) Tab() string { return l.tab }
+
+func (l StatsLens) Label() string { return periodLabel(l.Query()) }
+
+func (a *App) StatsSummary() StatsSummary { return a.lens().Summary() }
+
+func (a *App) StatsChart() ChartMode { return a.lens().Chart() }
+
+func (a *App) StatsSlices() []StatsSlice { return a.lens().Slices() }
+
+func (a *App) StatsCenter() StatsCenter { return a.lens().Center() }
+
+func (a *App) StatsCallout() StatsCallout { return a.lens().Callout() }
+
+func (a *App) StatsLegend() []StatsLegendItem { return a.lens().Legend() }
+
+func (a *App) StatsRows() []StatsRow { return a.lens().Rows() }
+
+func (a *App) StatsMerchants() ([]StatsRow, string) { return a.lens().Merchants() }
+
+func (a *App) StatsAllMerchants() StatsDetail { return a.lens().AllMerchants() }
+
+func (a *App) StatsLine() StatsLine { return a.lens().Line() }
+
+func (a *App) StatsBalanceRows() []StatsRow { return a.lens().BalanceRows() }
+
+func (a *App) StatsBalanceTitle() string { return a.lens().BalanceTitle() }
+
+func (a *App) StatsBudgetRow() (StatsBudgetRow, bool) { return a.lens().BudgetRow() }
+
+func (a *App) StatsQuery() view.StatsQuery { return a.lens().Query() }
+
+func (a *App) StatsPrevQuery() (view.StatsQuery, bool) { return a.lens().PrevQuery() }
+
 func (a *App) StatsTab() string { return a.stats.tab.Get() }
 
 func (a *App) StatsPeriod() view.StatsPeriod { return a.stats.period.Get() }
 
-func (a *App) StatsQuery() view.StatsQuery {
-	q := view.StatsQuery{Tab: a.stats.tab.Get(), Period: a.stats.period.Get()}
+func (l StatsLens) Query() view.StatsQuery {
+	a := l.a
+	q := view.StatsQuery{Tab: l.tab, Period: l.period}
 	switch q.Period {
 	case view.PeriodMonth, view.PeriodSixMonth:
 		q.Anchor = a.stats.month.Get()
@@ -90,8 +139,9 @@ func (a *App) StatsQuery() view.StatsQuery {
 	return q
 }
 
-func (a *App) StatsPrevQuery() (view.StatsQuery, bool) {
-	q := a.StatsQuery()
+func (l StatsLens) PrevQuery() (view.StatsQuery, bool) {
+	a := l.a
+	q := l.Query()
 	if !a.hasHistory(q) {
 		return view.StatsQuery{}, false
 	}
@@ -344,26 +394,33 @@ func StatsTabName(tab string) string {
 	return "支出"
 }
 
-func (a *App) SetStats(q view.StatsQuery, data view.StatsData) {
-	r := StatsResults{Query: q, Data: data, Ready: true}
-	if q == ui.Untrack(a.StatsQuery) {
-		a.Stats.Set(r)
+const statsKept = 24
+
+func (a *App) keepStats(r StatsResults) {
+	cache := maps.Clone(a.stats.results.Peek())
+	if cache == nil {
+		cache = map[view.StatsQuery]StatsResults{}
 	}
-	prev := ui.Untrack(func() *view.StatsQuery {
-		if p, ok := a.StatsPrevQuery(); ok {
-			return &p
-		}
-		return nil
-	})
-	if prev != nil && *prev == q {
-		a.stats.prev.Set(r)
+	if _, ok := cache[r.Query]; !ok {
+		a.stats.order = append(a.stats.order, r.Query)
+	}
+	cache[r.Query] = r
+	for len(a.stats.order) > statsKept {
+		delete(cache, a.stats.order[0])
+		a.stats.order = a.stats.order[1:]
+	}
+	a.stats.results.Set(cache)
+	if r.Query == ui.Untrack(a.StatsQuery) {
+		a.Stats.Set(r)
 	}
 }
 
+func (a *App) SetStats(q view.StatsQuery, data view.StatsData) {
+	a.keepStats(StatsResults{Query: q, Data: data, Ready: true})
+}
+
 func (a *App) StatsFailed(q view.StatsQuery, err error) {
-	if q == ui.Untrack(a.StatsQuery) {
-		a.Stats.Set(StatsResults{Query: q, Ready: true, Error: errorText(err)})
-	}
+	a.keepStats(StatsResults{Query: q, Ready: true, Error: errorText(err)})
 }
 
 func (a *App) SetFirstTransactionDate(date string) {
@@ -387,16 +444,19 @@ func (a *App) StatsLive() bool {
 	return r.Ready && r.Error == "" && (!a.stats.known.Get() || a.stats.first.Get() != "")
 }
 
-func (a *App) statsNow() (view.StatsQuery, StatsResults, bool) {
-	q := a.StatsQuery()
-	r := a.Stats.Get()
-	return q, r, r.Ready && r.Query == q && r.Error == ""
+func (l StatsLens) now() (view.StatsQuery, StatsResults, bool) {
+	q := l.Query()
+	r := l.a.stats.results.Get()[q]
+	return q, r, r.Ready && r.Error == ""
 }
 
-func (a *App) statsPrevData() (view.StatsData, bool) {
-	p, ok := a.StatsPrevQuery()
-	r := a.stats.prev.Get()
-	return r.Data, ok && r.Ready && r.Query == p
+func (l StatsLens) prevData() (view.StatsData, bool) {
+	p, ok := l.PrevQuery()
+	if !ok {
+		return view.StatsData{}, false
+	}
+	r := l.a.stats.results.Get()[p]
+	return r.Data, r.Ready && r.Error == ""
 }
 
 type StatsSummary struct {
@@ -414,16 +474,17 @@ func statsEmpty(q view.StatsQuery, d view.StatsData) bool {
 	return d.Total == 0 && len(d.Categories) == 0
 }
 
-func (a *App) StatsSummary() StatsSummary {
-	q := a.StatsQuery()
-	r := a.Stats.Get()
+func (l StatsLens) Summary() StatsSummary {
+	a := l.a
+	q := l.Query()
+	r := a.stats.results.Get()[q]
 	name := StatsTabName(q.Tab)
 	s := StatsSummary{Label: "總" + name}
 	if q.Tab == view.TabBalance {
 		s.Label = name
 	}
 	switch {
-	case !r.Ready || r.Query != q:
+	case !r.Ready:
 		return s
 	case r.Error != "":
 		s.Stage, s.Error = StatsFailed, r.Error
@@ -444,17 +505,18 @@ func (a *App) StatsSummary() StatsSummary {
 		return s
 	}
 	s.Stage, s.Total = StatsReady, statsMoney(r.Data.Total)
-	if prev, ok := a.statsPrevData(); ok {
+	if prev, ok := l.prevData(); ok {
 		s.Compare = compareText(a.prevName(q), r.Data.Total-prev.Total)
 	}
 	return s
 }
 
-func (a *App) StatsChart() ChartMode {
-	if a.stats.tab.Get() == view.TabBalance {
+func (l StatsLens) Chart() ChartMode {
+	a := l.a
+	if l.tab == view.TabBalance {
 		return ChartLine
 	}
-	return a.stats.charts.Get()[slices.Index(statsPeriods, a.stats.period.Get())]
+	return a.stats.charts.Get()[slices.Index(statsPeriods, l.period)]
 }
 
 func (a *App) ToggleStatsChart() {
@@ -493,8 +555,8 @@ type StatsSlice struct {
 	Parts    []StatsPart
 }
 
-func (a *App) StatsSlices() []StatsSlice {
-	_, r, ok := a.statsNow()
+func (l StatsLens) Slices() []StatsSlice {
+	_, r, ok := l.now()
 	if !ok {
 		return nil
 	}
@@ -529,19 +591,20 @@ func positiveTotal(d view.StatsData) int64 {
 
 type StatsCenter struct{ Name, Amount, Note string }
 
-func (a *App) StatsCenter() StatsCenter {
-	q, r, ok := a.statsNow()
+func (l StatsLens) Center() StatsCenter {
+	a := l.a
+	q, r, ok := l.now()
 	if !ok {
 		return StatsCenter{}
 	}
 	pick := a.stats.pick.Get()
-	for _, sl := range a.StatsSlices() {
+	for _, sl := range l.Slices() {
 		if sl.ID == pick {
 			return StatsCenter{Name: sl.Name, Amount: statsMoney(sl.Amount), Note: sl.Percent}
 		}
 	}
 	c := StatsCenter{Name: "總" + StatsTabName(q.Tab), Amount: statsMoney(r.Data.Total)}
-	if prev, ok := a.statsPrevData(); ok {
+	if prev, ok := l.prevData(); ok {
 		c.Note = compareText(a.prevName(q), r.Data.Total-prev.Total)
 	}
 	return c
@@ -549,8 +612,9 @@ func (a *App) StatsCenter() StatsCenter {
 
 type StatsCallout struct{ ID, Name, Value string }
 
-func (a *App) statsFocus() (StatsSlice, bool) {
-	all := a.StatsSlices()
+func (l StatsLens) focus() (StatsSlice, bool) {
+	a := l.a
+	all := l.Slices()
 	if len(all) == 0 {
 		return StatsSlice{}, false
 	}
@@ -563,8 +627,8 @@ func (a *App) statsFocus() (StatsSlice, bool) {
 	return all[0], true
 }
 
-func (a *App) StatsCallout() StatsCallout {
-	sl, ok := a.statsFocus()
+func (l StatsLens) Callout() StatsCallout {
+	sl, ok := l.focus()
 	if !ok {
 		return StatsCallout{}
 	}
@@ -578,13 +642,14 @@ type StatsLegendItem struct {
 	Picked, Dim       bool
 }
 
-func (a *App) StatsLegend() []StatsLegendItem {
-	if _, _, ok := a.statsNow(); !ok {
+func (l StatsLens) Legend() []StatsLegendItem {
+	a := l.a
+	if _, _, ok := l.now(); !ok {
 		return nil
 	}
 	var out []StatsLegendItem
-	if a.StatsChart() == ChartBars {
-		focus, ok := a.statsFocus()
+	if l.Chart() == ChartBars {
+		focus, ok := l.focus()
 		if !ok {
 			return nil
 		}
@@ -594,7 +659,7 @@ func (a *App) StatsLegend() []StatsLegendItem {
 		return out
 	}
 	pick := a.stats.pick.Get()
-	for _, sl := range a.StatsSlices() {
+	for _, sl := range l.Slices() {
 		out = append(out, StatsLegendItem{ID: sl.ID, Name: sl.Name, Swatch: sl.Swatch, Percent: sl.Percent, Picked: sl.ID == pick, Dim: pick != "" && sl.ID != pick})
 	}
 	return out
@@ -627,12 +692,13 @@ func delta(prev, name string, amount, before int64, prevOK bool) (string, string
 	return deltaText(diff), name + compareText(prev, diff)
 }
 
-func (a *App) StatsRows() []StatsRow {
-	q, r, ok := a.statsNow()
+func (l StatsLens) Rows() []StatsRow {
+	a := l.a
+	q, r, ok := l.now()
 	if !ok || q.Tab == view.TabBalance {
 		return nil
 	}
-	prev, prevOK := a.statsPrevData()
+	prev, prevOK := l.prevData()
 	before := map[string]int64{}
 	for _, c := range prev.Categories {
 		before[c.CategoryID] = c.Amount
@@ -660,8 +726,9 @@ func (a *App) StatsRows() []StatsRow {
 	return out
 }
 
-func (a *App) merchantRows(q view.StatsQuery, list []view.MerchantStat) []StatsRow {
-	prev, prevOK := a.statsPrevData()
+func (l StatsLens) merchantRows(q view.StatsQuery, list []view.MerchantStat) []StatsRow {
+	a := l.a
+	prev, prevOK := l.prevData()
 	before := map[string]int64{}
 	for _, m := range prev.Merchants {
 		before[m.MerchantID] = m.Amount
@@ -677,13 +744,13 @@ func (a *App) merchantRows(q view.StatsQuery, list []view.MerchantStat) []StatsR
 
 const topMerchants = 5
 
-func (a *App) StatsMerchants() ([]StatsRow, string) {
-	q, r, ok := a.statsNow()
+func (l StatsLens) Merchants() ([]StatsRow, string) {
+	q, r, ok := l.now()
 	if !ok || q.Tab != view.TabExpense || len(r.Data.Merchants) == 0 {
 		return nil, ""
 	}
 	all := r.Data.Merchants
-	return a.merchantRows(q, all[:min(len(all), topMerchants)]), fmt.Sprintf("%d 家", len(all))
+	return l.merchantRows(q, all[:min(len(all), topMerchants)]), fmt.Sprintf("%d 家", len(all))
 }
 
 type StatsDetail struct {
@@ -692,8 +759,8 @@ type StatsDetail struct {
 	Rows                     []StatsRow
 }
 
-func (a *App) StatsAllMerchants() StatsDetail {
-	q, r, ok := a.statsNow()
+func (l StatsLens) AllMerchants() StatsDetail {
+	q, r, ok := l.now()
 	if !ok {
 		return StatsDetail{Title: "店家"}
 	}
@@ -705,7 +772,7 @@ func (a *App) StatsAllMerchants() StatsDetail {
 		Title: "店家",
 		Label: fmt.Sprintf("%s・%s・%d 家", periodLabel(q), StatsTabName(q.Tab), len(r.Data.Merchants)),
 		Big:   statsMoney(sum), Small: "有填店家的支出",
-		Rows: a.merchantRows(q, r.Data.Merchants),
+		Rows: l.merchantRows(q, r.Data.Merchants),
 	}
 }
 
@@ -719,8 +786,9 @@ type StatsLine struct {
 	Daily  bool
 }
 
-func (a *App) StatsLine() StatsLine {
-	_, r, ok := a.statsNow()
+func (l StatsLens) Line() StatsLine {
+	a := l.a
+	_, r, ok := l.now()
 	if !ok {
 		return StatsLine{}
 	}
@@ -743,8 +811,8 @@ func bucketLabel(bucket string) string {
 	return MonthLabel(bucket)
 }
 
-func (a *App) StatsBalanceRows() []StatsRow {
-	q, r, ok := a.statsNow()
+func (l StatsLens) BalanceRows() []StatsRow {
+	q, r, ok := l.now()
 	if !ok || q.Tab != view.TabBalance {
 		return nil
 	}
@@ -759,8 +827,8 @@ func (a *App) StatsBalanceRows() []StatsRow {
 	return out
 }
 
-func (a *App) StatsBalanceTitle() string {
-	if a.StatsLine().Daily {
+func (l StatsLens) BalanceTitle() string {
+	if l.Line().Daily {
 		return "每天的結餘"
 	}
 	return "每月的結餘"
@@ -771,8 +839,9 @@ type StatsBudgetRow struct {
 	Danger          bool
 }
 
-func (a *App) StatsBudgetRow() (StatsBudgetRow, bool) {
-	q, r, ok := a.statsNow()
+func (l StatsLens) BudgetRow() (StatsBudgetRow, bool) {
+	a := l.a
+	q, r, ok := l.now()
 	if !ok || q.Tab != view.TabExpense || q.Period != view.PeriodMonth || q.Anchor != a.thisMonth.Get() || statsEmpty(q, r.Data) {
 		return StatsBudgetRow{}, false
 	}
