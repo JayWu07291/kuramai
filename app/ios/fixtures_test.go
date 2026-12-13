@@ -52,18 +52,19 @@ type testTimer struct {
 	done bool
 }
 
-func (r *testRunner) doDB(work func(ctx context.Context), then func()) {
-	r.jobs = append(r.jobs, testJob{run: func() {
+func (r *testRunner) enqueue(net bool, work func(ctx context.Context), then func()) {
+	r.jobs = append(r.jobs, testJob{net: net, run: func() {
 		work(context.Background())
 		then()
 	}})
 }
 
+func (r *testRunner) doDB(work func(ctx context.Context), then func()) {
+	r.enqueue(false, work, then)
+}
+
 func (r *testRunner) doNet(work func(ctx context.Context), then func()) {
-	r.jobs = append(r.jobs, testJob{net: true, run: func() {
-		work(context.Background())
-		then()
-	}})
+	r.enqueue(true, work, then)
 }
 
 func (r *testRunner) drain() {

@@ -21,7 +21,10 @@ func (a *app) clock() time.Time {
 	return time.Now()
 }
 
-var errNoLedger = errors.New("帳本沒有打開")
+var (
+	errNoLedger      = errors.New("帳本沒有打開")
+	errWriteConflict = errors.New("帳本已變更，請重新儲存")
+)
 
 func (a *app) backend() *backend { return a.backPtr.Load() }
 
@@ -114,6 +117,9 @@ func (a *app) syncNow() {
 	var err error
 	opened := false
 	a.syncing++
+	if a.background {
+		a.ensureBgTask()
+	}
 	a.run.doNet(func(ctx context.Context) {
 		b := a.backend()
 		if b == nil {
@@ -198,32 +204,75 @@ func (a *app) retry() {
 	})
 }
 
+type writeReq struct {
+	sub     screen.Submission
+	saved   string
+	done    func(error)
+	now     time.Time
+	rates   rules.Rates
+	tried   map[rules.RateDay]bool
+	baseVer int64
+	retried bool
+}
+
+func touchesExistingTx(changes []rules.Change) bool {
+	for _, c := range changes {
+		switch c.(type) {
+		case rules.EditTransaction, rules.DeleteTransaction:
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 	if a.run == nil {
 		done(errNoLedger)
 		return
 	}
-	f, now := a.readFor(), a.clock()
 	a.writing++
-	a.writeWithRates(sub, saved, done, f, now, rules.Rates{}, map[rules.RateDay]bool{})
+	a.writeStep(&writeReq{sub: sub, saved: saved, done: done, now: a.clock(), tried: map[rules.RateDay]bool{}})
 }
 
-func (a *app) writeWithRates(sub screen.Submission, saved string, done func(error), f readFor, now time.Time, r rules.Rates, tried map[rules.RateDay]bool) {
+func (a *app) writeStep(req *writeReq) {
+	f := a.readFor()
 	err := errNoLedger
 	var rd reading
-	var days []rules.RateDay
+	var required []rules.RateDay
+	needsFill := false
 	a.run.doDB(func(ctx context.Context) {
 		b := a.backend()
 		if b == nil {
 			return
 		}
-		if _, err = b.store.Commit(ctx, sub.Changes, now, r); err == nil {
+		if req.retried && touchesExistingTx(req.sub.Changes) {
+			if curVer, verr := b.store.LedgerVersion(ctx); verr == nil && curVer != req.baseVer {
+				err = errWriteConflict
+				return
+			}
+		}
+		if _, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates); err == nil {
 			rd = b.read(ctx, f)
 			return
 		}
-		days, _ = missingRateDays(err, tried)
+		optional, reqDays, ok := splitMissingRates(err, req.tried)
+		if !ok {
+			return
+		}
+		if len(reqDays) == 0 && len(optional) > 0 {
+			req.rates.Unavailable = append(req.rates.Unavailable, optional...)
+			if _, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates); err == nil {
+				needsFill = true
+				rd = b.read(ctx, f)
+			}
+			return
+		}
+		if !req.retried {
+			req.baseVer, _ = b.store.LedgerVersion(ctx)
+		}
+		required = reqDays
 	}, func() {
-		if len(days) > 0 {
+		if len(required) > 0 {
 			var ferr error
 			a.run.doNet(func(ctx context.Context) {
 				b := a.backend()
@@ -231,34 +280,60 @@ func (a *app) writeWithRates(sub screen.Submission, saved string, done func(erro
 					ferr = err
 					return
 				}
-				ferr = b.rates.FetchBatch(ctx, days, &r)
+				ferr = b.rates.FetchBatch(ctx, required, &req.rates)
 			}, func() {
 				if ferr != nil {
-					a.finishWrite(ferr, rd, saved, done)
+					a.finishWrite(ferr, rd, req, false)
 					return
 				}
-				a.writeWithRates(sub, saved, done, f, now, r, tried)
+				req.retried = true
+				a.writeStep(req)
 			})
 			return
 		}
-		a.finishWrite(err, rd, saved, done)
+		a.finishWrite(err, rd, req, needsFill)
 	})
 }
 
-func (a *app) finishWrite(err error, r reading, saved string, done func(error)) {
+func (a *app) finishWrite(err error, r reading, req *writeReq, needsFill bool) {
 	a.writing--
-	done(err)
+	req.done(err)
 	if err != nil {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有存成：" + err.Error())
 	} else {
 		r.apply(&a.state)
-		if saved != "" {
-			a.showToast(saved)
+		if req.saved != "" {
+			a.showToast(req.saved)
 		}
 		a.wrote()
+		if needsFill && a.state.Online() {
+			a.fillPendingRates()
+		}
 	}
 	a.settle()
+}
+
+func (a *app) fillPendingRates() {
+	if a.run == nil {
+		return
+	}
+	now := a.clock()
+	filled := 0
+	a.run.doNet(func(ctx context.Context) {
+		b := a.backend()
+		if b == nil || b.rates == nil {
+			return
+		}
+		if n, err := ledger.FillPendingRates(ctx, b.store, b.rates, now); err == nil {
+			filled = n
+		}
+	}, func() {
+		if filled > 0 {
+			a.reload()
+			a.wrote()
+		}
+	})
 }
 
 func (a *app) wrote() {
@@ -283,6 +358,12 @@ func (a *app) stopPush() {
 	}
 }
 
+func (a *app) ensureBgTask() {
+	if a.bgTask == nil {
+		a.bgTask = a.platform.BeginBackgroundTask("kuramai-sync")
+	}
+}
+
 func (a *app) pushNow() {
 	if a.run == nil {
 		return
@@ -290,6 +371,9 @@ func (a *app) pushNow() {
 	var err error
 	opened := false
 	a.pushing++
+	if a.background {
+		a.ensureBgTask()
+	}
 	a.run.doNet(func(ctx context.Context) {
 		b := a.backend()
 		if b == nil {
@@ -315,9 +399,7 @@ func (a *app) flush() {
 		return
 	}
 	a.stopPush()
-	if a.bgTask == nil {
-		a.bgTask = a.platform.BeginBackgroundTask("kuramai-sync")
-	}
+	a.ensureBgTask()
 	pending := a.pending
 	a.pending = nil
 	for _, pw := range pending {

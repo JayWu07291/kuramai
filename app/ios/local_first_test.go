@@ -49,6 +49,26 @@ func waitSignal(t *testing.T, ch <-chan struct{}, label string) {
 	}
 }
 
+func blockingRateServer(t *testing.T) (srv *httptest.Server, started <-chan struct{}, release func()) {
+	t.Helper()
+	entered := make(chan struct{})
+	gate := make(chan struct{})
+	var enterOnce gosync.Once
+	var relOnce gosync.Once
+	release = func() { relOnce.Do(func() { close(gate) }) }
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		enterOnce.Do(func() { close(entered) })
+		<-gate
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"date":"2026-11-12","jpy":{"twd":0.21}}`))
+	}))
+	t.Cleanup(func() {
+		release()
+		srv.Close()
+	})
+	return srv, entered, release
+}
+
 func TestColdStartRendersLocalHomeBeforeBlockedNetworkResponds(t *testing.T) {
 	dir := t.TempDir()
 	s := entrySettings()
@@ -143,15 +163,7 @@ func TestLocalWriteSearchAndCashCountDoNotBlockWhileNetworkHangs(t *testing.T) {
 	}))
 	creds.Endpoint = proxy.URL
 
-	rateStarted := make(chan struct{})
-	rateRelease := make(chan struct{})
-	var rateOnce gosync.Once
-	rateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rateOnce.Do(func() { close(rateStarted) })
-		<-rateRelease
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"date":"2026-11-12","jpy":{"twd":0.21}}`))
-	}))
+	rateSrv, rateStarted, releaseRate := blockingRateServer(t)
 
 	post, waitUntil := liveMainLoop(t)
 	lr := newLiveRunner(post)
@@ -161,14 +173,9 @@ func TestLocalWriteSearchAndCashCountDoNotBlockWhileNetworkHangs(t *testing.T) {
 		default:
 			close(putRelease)
 		}
-		select {
-		case <-rateRelease:
-		default:
-			close(rateRelease)
-		}
+		releaseRate()
 		lr.close()
 		proxy.Close()
-		rateSrv.Close()
 	})
 
 	a := newApp(t, t.TempDir())
@@ -232,7 +239,7 @@ func TestLocalWriteSearchAndCashCountDoNotBlockWhileNetworkHangs(t *testing.T) {
 	})
 
 	close(putRelease)
-	close(rateRelease)
+	releaseRate()
 	lr.close()
 }
 
@@ -497,27 +504,14 @@ func TestFlushingDuringArchiveAccountAnimationCommitsAndUploadsInBackgroundTask(
 	}
 }
 
-func TestForeignWriteMissingRateOffloadsFetchWithoutBlockingDBWorker(t *testing.T) {
-	rateStarted := make(chan struct{})
-	rateRelease := make(chan struct{})
-	var rateOnce gosync.Once
-	rateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rateOnce.Do(func() { close(rateStarted) })
-		<-rateRelease
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"date":"2026-11-12","jpy":{"twd":0.21}}`))
-	}))
+func TestForeignWriteMissingRateCommitsImmediatelyAndFillsInBackground(t *testing.T) {
+	rateSrv, rateStarted, releaseRate := blockingRateServer(t)
 
 	post, waitUntil := liveMainLoop(t)
 	lr := newLiveRunner(post)
 	t.Cleanup(func() {
-		select {
-		case <-rateRelease:
-		default:
-			close(rateRelease)
-		}
+		releaseRate()
 		lr.close()
-		rateSrv.Close()
 	})
 
 	a := newApp(t, t.TempDir())
@@ -557,27 +551,49 @@ func TestForeignWriteMissingRateOffloadsFetchWithoutBlockingDBWorker(t *testing.
 		}},
 	}
 	a.write(jpySub, "已儲存", func(error) {})
-	waitUntil(3*time.Second, "缺匯率轉交 netWorker", func() bool {
-		select {
-		case <-rateStarted:
-			return true
-		default:
-			return false
-		}
+	waitUntil(3*time.Second, "外幣交易立即以待補算寫入本機", func() bool {
+		tt.Frame()
+		return liveCount(t, a) == 2 && tt.HasText("東京拉麵")
 	})
+	waitSignal(t, rateStarted, "背景補算開始抓匯率")
 
 	click(t, tt, "搜尋")
 	tt.Advance(settleTime)
 	tt.Type("本機咖啡")
-	waitUntil(3*time.Second, "抓匯率期間本機搜尋不被阻塞", func() bool {
+	waitUntil(3*time.Second, "背景補匯率期間本機搜尋不被阻塞", func() bool {
 		tt.Frame()
 		return tt.HasText("1 筆") && tt.HasText("本機咖啡")
 	})
 
-	close(rateRelease)
-	waitUntil(3*time.Second, "外幣交易補上匯率後寫入", func() bool {
-		return liveCount(t, a) == 2
+	releaseRate()
+	waitUntil(3*time.Second, "背景補算完成", func() bool {
+		keys, err := a.back.store.PendingRateKeys(bg)
+		return err == nil && len(keys) == 0
 	})
+}
+
+func TestFlushingDuringColdStartProtectsSubsequentSyncNow(t *testing.T) {
+	_, creds := cloud(t)
+	a := offlineApp(t)
+	s := entrySettings()
+	a.defaults = &s
+	_ = a.creds.Save(creds)
+	t.Cleanup(func() {
+		if a.back != nil {
+			_ = a.back.store.Close()
+		}
+	})
+	a.start()
+	a.flush()
+	jobs(a).drainDB()
+	p := a.platform.(*fakePlatform)
+	if len(p.tasks) != 1 || p.tasksEnded != 0 {
+		t.Fatalf("冷啟動途中退背景後啟動 syncNow，背景任務 %q，結束 %d 個", p.tasks, p.tasksEnded)
+	}
+	jobs(a).drain()
+	if p.tasksEnded != 1 {
+		t.Errorf("syncNow 完成後結束 %d 個背景任務，要 1 個", p.tasksEnded)
+	}
 }
 
 func TestFlushingDuringSyncNowHoldsBackgroundTaskUntilSyncEnds(t *testing.T) {

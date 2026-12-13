@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
@@ -21,12 +22,13 @@ import (
 const pushDelay = 3 * time.Second
 
 type backend struct {
-	env    string
-	dbPath string
-	store  *ledger.Store
-	coord  *ksync.Coordinator
-	creds  ksync.CredStore
-	rates  *rates.Client
+	env         string
+	dbPath      string
+	store       *ledger.Store
+	coord       *ksync.Coordinator
+	creds       ksync.CredStore
+	rates       *rates.Client
+	recurringMu sync.Mutex
 }
 
 type backendConfig struct {
@@ -116,7 +118,7 @@ func (b *backend) syncPipeline(ctx context.Context, online bool, today string, n
 			return finish(err)
 		}
 	}
-	if n, err := b.store.GenerateDueRecurring(ctx, today, now); err != nil {
+	if n, err := b.generateDueRecurring(ctx, today, now); err != nil {
 		return finish(err)
 	} else if n > 0 {
 		d.ledgerChanged = true
@@ -134,6 +136,12 @@ func (b *backend) syncPipeline(ctx context.Context, online bool, today string, n
 	return finish(b.push(ctx))
 }
 
+func (b *backend) generateDueRecurring(ctx context.Context, today string, now time.Time) (int, error) {
+	b.recurringMu.Lock()
+	defer b.recurringMu.Unlock()
+	return b.store.GenerateDueRecurring(ctx, today, now)
+}
+
 func (b *backend) push(ctx context.Context) error {
 	if !b.paired() {
 		return nil
@@ -146,38 +154,26 @@ func (b *backend) push(ctx context.Context) error {
 	return err
 }
 
-func missingRateDays(err error, tried map[rules.RateDay]bool) ([]rules.RateDay, bool) {
+func splitMissingRates(err error, tried map[rules.RateDay]bool) (optional, required []rules.RateDay, ok bool) {
 	var missing *rules.MissingError
 	if !errors.As(err, &missing) {
-		return nil, false
+		return nil, nil, false
 	}
-	var days []rules.RateDay
 	for _, it := range missing.Items {
 		if it.Kind != rules.MissingMarketRate {
-			return nil, false
+			return nil, nil, false
 		}
 		d := rules.RateDay{Currency: it.ID, Date: it.Date}
-		if !tried[d] {
-			tried[d] = true
-			days = append(days, d)
+		if it.Required {
+			if !tried[d] {
+				tried[d] = true
+				required = append(required, d)
+			}
+			continue
 		}
+		optional = append(optional, d)
 	}
-	return days, len(days) > 0
-}
-
-func (b *backend) commit(ctx context.Context, changes []rules.Change, now time.Time) error {
-	var r rules.Rates
-	tried := map[rules.RateDay]bool{}
-	for {
-		_, err := b.store.Commit(ctx, changes, now, r)
-		days, ok := missingRateDays(err, tried)
-		if !ok {
-			return err
-		}
-		if ferr := b.rates.FetchBatch(ctx, days, &r); ferr != nil {
-			return ferr
-		}
-	}
+	return optional, required, len(optional) > 0 || len(required) > 0
 }
 
 type readFor struct{ month, today, query, account string }
@@ -245,8 +241,11 @@ func (r reading) apply(st *screen.App) {
 		st.SetAccountDetail(*r.detail)
 	}
 	st.AccountDetailFailed(r.account, r.detailErr)
-	st.SetStreak(r.streak)
-	if r.month == st.Month.Peek() {
+	today := ui.Untrack(st.Today)
+	if r.today == today {
+		st.SetStreak(r.streak)
+	}
+	if r.month == st.Month.Peek() && r.today == today {
 		st.SetBudget(r.budget)
 	}
 	switch {
@@ -280,6 +279,7 @@ func (r syncReading) apply(st *screen.App) {
 
 type monthReading struct {
 	month  string
+	today  string
 	home   view.HomeMonthData
 	budget view.BudgetStatus
 	err    error
@@ -288,7 +288,7 @@ type monthReading struct {
 func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
 	home, err1 := b.store.HomeMonth(ctx, month)
 	budget, err2 := b.store.BudgetStatus(ctx, month, today)
-	return monthReading{month: month, home: home, budget: budget, err: errors.Join(err1, err2)}
+	return monthReading{month: month, today: today, home: home, budget: budget, err: errors.Join(err1, err2)}
 }
 
 func (r monthReading) apply(st *screen.App) {
@@ -300,7 +300,9 @@ func (r monthReading) apply(st *screen.App) {
 		return
 	}
 	st.SetHomeMonth(r.home)
-	st.SetBudget(r.budget)
+	if r.today == ui.Untrack(st.Today) {
+		st.SetBudget(r.budget)
+	}
 }
 
 type accountReading struct {
