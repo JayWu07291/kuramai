@@ -516,7 +516,7 @@ func TestPushWithSkipCleanupUploadsWithoutListingOrDeleting(t *testing.T) {
 	}
 }
 
-func TestCleanupIfDueRunsDeferredCleanupAndThrottlesWithin24Hours(t *testing.T) {
+func TestCleanupIfDueRunsDeferredCleanupOnlyOnce(t *testing.T) {
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	d := w.paired("a")
@@ -537,7 +537,43 @@ func TestCleanupIfDueRunsDeferredCleanupAndThrottlesWithin24Hours(t *testing.T) 
 	before := len(w.srv.Requests())
 	d.coord.CleanupIfDue(bg)
 	if after := len(w.srv.Requests()); after != before {
-		t.Errorf("24 小時節流內再次 CleanupIfDue 發出 %d 次請求", after-before)
+		t.Errorf("清除待清理旗標後再次 CleanupIfDue 發出 %d 次請求", after-before)
+	}
+}
+
+func TestCleanupIfDueThrottlesEvenWhenPendingWithin24Hours(t *testing.T) {
+	w := newWorld(t)
+	seedHistory(w, 34, 40*24*time.Hour)
+	d := w.paired("a")
+	d.store.commit()
+	mustPush(t, d)
+	assertSnapshotRange(t, w.srv.Keys(), 6, 35)
+
+	st := state(t, d)
+	st.CleanupPending = true
+	if err := d.coord.saveState(st); err != nil {
+		t.Fatal(err)
+	}
+
+	w.now = w.now.Add(23 * time.Hour)
+	before := len(w.srv.Requests())
+	d.coord.CleanupIfDue(bg)
+	if after := len(w.srv.Requests()); after != before {
+		t.Errorf("24 小時節流內即使 CleanupPending=true 仍發出 %d 次請求", after-before)
+	}
+	if !state(t, d).CleanupPending {
+		t.Error("節流跳過時不應清除 CleanupPending")
+	}
+
+	w.now = w.now.Add(2 * time.Hour)
+	d.store.commit()
+	if _, err := d.coord.PushWithOptions(bg, PushOptions{SkipCleanup: true}); err != nil {
+		t.Fatal(err)
+	}
+	d.coord.CleanupIfDue(bg)
+	assertSnapshotRange(t, w.srv.Keys(), 7, 36)
+	if state(t, d).CleanupPending {
+		t.Error("滿 24 小時補做清理後應清除 CleanupPending")
 	}
 }
 
@@ -783,6 +819,7 @@ func TestRestoreStopsWithoutRequestsAfterA403(t *testing.T) {
 type hookS3 struct {
 	S3Client
 	onGet func()
+	onPut func()
 }
 
 func (h *hookS3) GetObject(ctx context.Context, key string) ([]byte, error) {
@@ -790,6 +827,55 @@ func (h *hookS3) GetObject(ctx context.Context, key string) ([]byte, error) {
 		h.onGet()
 	}
 	return h.S3Client.GetObject(ctx, key)
+}
+
+func (h *hookS3) PutObjectIfNoneMatch(ctx context.Context, key string, body []byte) error {
+	err := h.S3Client.PutObjectIfNoneMatch(ctx, key, body)
+	if h.onPut != nil {
+		h.onPut()
+	}
+	return err
+}
+
+func TestPushReChecksSkipCleanupAfterPutCompletes(t *testing.T) {
+	w := newWorld(t)
+	seedHistory(w, 34, 40*24*time.Hour)
+	store := newFakeStore("a")
+	creds := NewMemoryCredStore()
+	stateFile := filepath.Join(t.TempDir(), "a.json")
+	inBackground := false
+	coord := NewCoordinator(CoordinatorConfig{
+		Env: "test", Store: store, Creds: creds, StateFile: stateFile, MaxUserVersion: 1, Now: func() time.Time { return w.now },
+		S3Factory: func(cfg S3Config) S3Client {
+			return &hookS3{
+				S3Client: NewS3Client(cfg),
+				onPut:    func() { inBackground = true },
+			}
+		},
+	})
+	if _, err := coord.Pair(bg, w.cfg); err != nil {
+		t.Fatal(err)
+	}
+	store.commit()
+	before := len(w.srv.Requests())
+	res, err := coord.PushWithOptions(bg, PushOptions{SkipCleanupFunc: func() bool { return inBackground }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Uploaded || res.Seq != 35 {
+		t.Fatalf("上傳結果 %+v，要 Uploaded=true Seq=35", res)
+	}
+	reqs := w.srv.Requests()[before:]
+	if len(reqs) != 1 || reqs[0][:4] != "PUT " {
+		t.Errorf("PUT 途中退背景發出請求 %v，只應有 1 筆 PUT 不執行清理", reqs)
+	}
+	if n := len(w.srv.Keys()); n != 35 {
+		t.Errorf("PUT 途中退背景應跳過清理，剩下 %d 份，要 35 份", n)
+	}
+	st, err := coord.State()
+	if err != nil || st.LastCleanupAt != "" || !st.CleanupPending {
+		t.Errorf("PUT 途中退背景後狀態 %+v（%v），要 LastCleanupAt 為空且 CleanupPending=true", st, err)
+	}
 }
 
 func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {

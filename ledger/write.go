@@ -463,12 +463,7 @@ AND (date < ? OR (date = ? AND (kind != 'cash_count' OR created_at < ? OR (creat
 		if id == k.ExcludeTxID {
 			continue
 		}
-		if now.DeletedAt == nil && rules.TxPositionOf(now).Before(at) {
-			b += now.DeltaOn(k.AccountID)
-		}
-		if old := src.base[id]; old != nil && old.DeletedAt == nil && rules.TxPositionOf(*old).Before(at) {
-			b -= old.DeltaOn(k.AccountID)
-		}
+		b += rules.DeltaBefore(src.base[id], now, k.AccountID, at)
 	}
 	return b, nil
 }

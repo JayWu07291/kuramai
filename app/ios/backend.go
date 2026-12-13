@@ -113,8 +113,12 @@ type syncStep struct {
 	before      syncSnap
 }
 
+func (s syncStep) isBackground() bool {
+	return s.skipCleanup != nil && s.skipCleanup()
+}
+
 func (s syncStep) pushOptions() ksync.PushOptions {
-	return ksync.PushOptions{SkipCleanup: s.skipCleanup != nil && s.skipCleanup()}
+	return ksync.PushOptions{SkipCleanupFunc: s.skipCleanup}
 }
 
 func (b *backend) pullStep(ctx context.Context, step syncStep, hasRecurring bool) (syncDelta, bool, error) {
@@ -153,10 +157,9 @@ func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta
 	}
 	var err error
 	if b.paired() {
-		opts := step.pushOptions()
 		var uploaded bool
-		uploaded, err = b.push(ctx, opts)
-		if err == nil && !uploaded && step.online && !opts.SkipCleanup {
+		uploaded, err = b.push(ctx, step.pushOptions())
+		if err == nil && !uploaded && step.online && !step.isBackground() {
 			b.coord.CleanupIfDue(ctx)
 		}
 	}

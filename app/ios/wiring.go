@@ -439,7 +439,7 @@ func (a *app) pushNow() {
 	changed := false
 	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
 		before := b.captureSync()
-		_, err = b.push(ctx, ksync.PushOptions{SkipCleanup: a.background.Load()})
+		_, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.background.Load})
 		changed = b.syncChangedSince(before)
 	}, func() {
 		if changed {

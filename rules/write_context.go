@@ -65,6 +65,17 @@ func CompareTransactions(a, b TransactionRow) int {
 	return TxPositionOf(a).Compare(TxPositionOf(b))
 }
 
+func DeltaBefore(old *TransactionRow, now TransactionRow, accountID string, at TxPosition) int64 {
+	var delta int64
+	if now.live() && TxPositionOf(now).Before(at) {
+		delta += now.DeltaOn(accountID)
+	}
+	if old != nil && old.live() && TxPositionOf(*old).Before(at) {
+		delta -= old.DeltaOn(accountID)
+	}
+	return delta
+}
+
 type view struct {
 	l   Ledger
 	ctx WriteContext
@@ -164,12 +175,7 @@ func (a *assembly) pendingDelta(accountID, self string, at TxPosition) int64 {
 		if r.now.ID == self {
 			continue
 		}
-		if r.now.live() && TxPositionOf(r.now).Before(at) {
-			s += r.now.DeltaOn(accountID)
-		}
-		if r.old != nil && r.old.live() && TxPositionOf(*r.old).Before(at) {
-			s -= r.old.DeltaOn(accountID)
-		}
+		s += DeltaBefore(r.old, r.now, accountID, at)
 	}
 	return s
 }

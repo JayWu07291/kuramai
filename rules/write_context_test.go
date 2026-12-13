@@ -111,3 +111,23 @@ func TestTxPositionOrdersByDateKindRankCreatedAtAndID(t *testing.T) {
 			rules.KindRank(rules.KindIncome), rules.KindRank(rules.KindTransfer), rules.KindRank(rules.KindCashCount))
 	}
 }
+
+func TestDeltaBeforeComputesLiveNetChangeStrictlyBeforeCutoff(t *testing.T) {
+	at := rules.TxPositionAt("2026-11-05", rules.KindCashCount, "2026-11-05T12:00:00Z", "c1")
+	del := "2026-11-05T13:00:00Z"
+	oldRow := rules.TransactionRow{ID: "t1", Kind: rules.KindExpense, Date: "2026-11-04", AccountID: "cash", AccountDelta: -100, CreatedAt: "2026-11-04T09:00:00Z"}
+	newRow := rules.TransactionRow{ID: "t1", Kind: rules.KindExpense, Date: "2026-11-04", AccountID: "cash", AccountDelta: -150, CreatedAt: "2026-11-04T09:00:00Z"}
+	if got := rules.DeltaBefore(&oldRow, newRow, "cash", at); got != -50 {
+		t.Errorf("修改盤點前支出得到差額 %d，要 -50", got)
+	}
+	deleted := newRow
+	deleted.DeletedAt = &del
+	if got := rules.DeltaBefore(&oldRow, deleted, "cash", at); got != 100 {
+		t.Errorf("軟刪除盤點前支出得到差額 %d，要 100", got)
+	}
+	movedAfter := newRow
+	movedAfter.Date = "2026-11-06"
+	if got := rules.DeltaBefore(&oldRow, movedAfter, "cash", at); got != 100 {
+		t.Errorf("移到盤點後得到差額 %d，要 100", got)
+	}
+}
