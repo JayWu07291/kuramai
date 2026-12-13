@@ -17,6 +17,10 @@ const (
 	pairPrefix   = "kuramai-pair:v1:"
 	keyPrefix    = "kuramai-key:v1:"
 	tagHeight    = 28
+	envTagW      = 52
+	sheetTagW    = 88
+	seqTagW      = 112
+	statusTagW   = 88
 	statusIcon   = 44
 	pasteAreaH   = 112
 	alertDot     = 8
@@ -44,8 +48,8 @@ func newSyncViewUI() syncViewUI {
 	return syncViewUI{pairing: ui.NewSignal(false), resolving: ui.NewSignal(false), askUnpair: ui.NewSignal(false), askRestore: ui.NewSignal(false)}
 }
 
-func (a *app) tag(text func() string, color func(roles) s.Color) {
-	a.rounded(ui.Row().Key("tag").Style(s.Height(tagHeight), s.Padding(0, 8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)), raised, tagRadius).Children(func() {
+func (a *app) tag(width float32, text func() string, color func(roles) s.Color) {
+	a.rounded(ui.Row().Key("tag").Style(s.Width(width), s.Height(tagHeight), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)), raised, tagRadius).Children(func() {
 		ui.Text(text).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(a.color(color)))
 	})
 }
@@ -76,7 +80,7 @@ func (a *app) versionRow() {
 		ui.Text("版本").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
 		ui.Text(fmt.Sprintf("%s（build %s）", a.about.version, a.about.build)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		if a.about.channel != "prod" {
-			a.tag(func() string { return "測試" }, textColor)
+			a.tag(envTagW, func() string { return "測試" }, textColor)
 		}
 	})
 }
@@ -152,7 +156,7 @@ func (a *app) widePill(label string, icon *ui.SVG, kind pillKind, danger bool, o
 func (a *app) envRow(line bool) {
 	ui.Row().Key("env").Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)).Children(func() {
 		ui.Text("目前環境").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
-		a.tag(func() string { return screen.EnvName(a.about.channel) }, textColor)
+		a.tag(envTagW, func() string { return screen.EnvName(a.about.channel) }, textColor)
 		if line {
 			hairline(16)
 		}
@@ -286,7 +290,7 @@ func (a *app) statusCard() {
 					return r.TextMuted
 				})))
 			})
-			a.tag(func() string { text, _ := a.syncBadge(); return text }, func(r roles) s.Color { _, c := a.syncBadge(); return c(r) })
+			a.tag(statusTagW, func() string { text, _ := a.syncBadge(); return text }, func(r roles) s.Color { _, c := a.syncBadge(); return c(r) })
 			hairline(16)
 		})
 		row := func(key, title string, value func() string, color func(roles) s.Color, font string, line func() float32) {
@@ -499,7 +503,7 @@ func (a *app) divergencePage() {
 						ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
 							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 								ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17), s.FontWeight(s.Semibold))
-								a.tag(seq, seqColor)
+								a.tag(seqTagW, seq, seqColor)
 							})
 							ui.Text(detail).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 							ui.Text(note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
@@ -643,7 +647,7 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 		return "讀取中", textColor
 	}
 	trailing := func() {
-		a.tag(func() string { t, _ := status(); return t }, func(r roles) s.Color { _, c := status(); return c(r) })
+		a.tag(sheetTagW, func() string { t, _ := status(); return t }, func(r roles) s.Color { _, c := status(); return c(r) })
 	}
 	a.bottomSheetOf(sheetSpec{title: sh.Title(), close: closeSheet, trailing: trailing, body: func() {
 		a.rounded(ui.Column().Key("facts").Style(s.Width(s.Fill), s.Overflow(s.Clip)), raised, cardRadius).Children(func() {
