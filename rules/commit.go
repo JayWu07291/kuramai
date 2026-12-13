@@ -72,11 +72,11 @@ type countJob struct {
 	insert  bool
 }
 
-func (j countJob) at() position {
+func (j countJob) at() TxPosition {
 	if j.entry != nil {
-		return position{date: j.entry.Date, rank: rankOf(KindCashCount), created: j.created, id: j.id}
+		return TxPositionAt(j.entry.Date, KindCashCount, j.created, j.id)
 	}
-	return positionOf(*j.old)
+	return TxPositionOf(*j.old)
 }
 
 func (j countJob) account() string {

@@ -142,13 +142,13 @@ func (b *backend) finishSyncStep(ctx context.Context, online bool, now time.Time
 	}
 	var err error
 	if b.paired() {
-		err = b.push(ctx)
+		err = b.push(ctx, false)
 	}
 	d.syncChanged = d.syncChanged || b.syncChangedSince(before)
 	return d, err
 }
 
-func (b *backend) push(ctx context.Context) error {
+func (b *backend) push(ctx context.Context, skipCleanup bool) error {
 	if !b.paired() {
 		return nil
 	}
@@ -156,7 +156,7 @@ func (b *backend) push(ctx context.Context) error {
 	if err != nil || !dirty {
 		return err
 	}
-	_, err = b.coord.Push(ctx)
+	_, err = b.coord.PushWithOptions(ctx, ksync.PushOptions{SkipCleanup: skipCleanup})
 	return err
 }
 

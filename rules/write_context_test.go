@@ -76,3 +76,38 @@ func TestAWriteContextOnlyReadsTargetsItWasGiven(t *testing.T) {
 		t.Fatal("寫入上下文沒有目標交易時，仍從記憶體帳本找到它")
 	}
 }
+
+func TestTxPositionOrdersByDateKindRankCreatedAtAndID(t *testing.T) {
+	ordered := []rules.TxPosition{
+		rules.TxPositionOf(rules.TransactionRow{ID: "prev-count", Kind: rules.KindCashCount, Date: "2026-11-01", CreatedAt: "2026-11-01T23:00:00Z"}),
+		rules.TxPositionOf(rules.TransactionRow{ID: "open", Kind: rules.KindOpeningBalance, Date: "2026-11-02", CreatedAt: "2026-11-02T12:00:00Z"}),
+		rules.TxPositionOf(rules.TransactionRow{ID: "tx-a", Kind: rules.KindExpense, Date: "2026-11-02", CreatedAt: "2026-11-02T09:00:00Z"}),
+		rules.TxPositionOf(rules.TransactionRow{ID: "tx-b", Kind: rules.KindIncome, Date: "2026-11-02", CreatedAt: "2026-11-02T09:00:00Z"}),
+		rules.TxPositionAt("2026-11-02", rules.KindTransfer, "2026-11-02T10:00:00Z", "tx-0"),
+		rules.TxPositionAt("2026-11-02", rules.KindCashCount, "2026-11-02T08:00:00Z", "c-1"),
+		rules.TxPositionAt("2026-11-02", rules.KindCashCount, "2026-11-02T08:00:00Z", "c-2"),
+		rules.DayEndPosition("2026-11-02"),
+		rules.TxPositionOf(rules.TransactionRow{ID: "next", Kind: rules.KindExpense, Date: "2026-11-03", CreatedAt: "2026-11-03T00:00:00Z"}),
+	}
+	for i := range ordered {
+		if ordered[i].Compare(ordered[i]) != 0 || ordered[i].Before(ordered[i]) {
+			t.Errorf("位置 %d 與自己比較應相等：%v", i, ordered[i])
+		}
+		for j := i + 1; j < len(ordered); j++ {
+			if !ordered[i].Before(ordered[j]) || ordered[i].Compare(ordered[j]) >= 0 {
+				t.Errorf("位置 %d (%+v) 應排在位置 %d (%+v) 之前", i, ordered[i], j, ordered[j])
+			}
+			if ordered[j].Before(ordered[i]) || ordered[j].Compare(ordered[i]) <= 0 {
+				t.Errorf("位置 %d (%+v) 應排在位置 %d (%+v) 之後", j, ordered[j], i, ordered[i])
+			}
+		}
+	}
+	if rules.KindRank(rules.KindOpeningBalance) >= rules.KindRank(rules.KindExpense) ||
+		rules.KindRank(rules.KindExpense) != rules.KindRank(rules.KindIncome) ||
+		rules.KindRank(rules.KindExpense) != rules.KindRank(rules.KindTransfer) ||
+		rules.KindRank(rules.KindExpense) >= rules.KindRank(rules.KindCashCount) {
+		t.Errorf("交易種類排序權重異常：opening=%d expense=%d income=%d transfer=%d count=%d",
+			rules.KindRank(rules.KindOpeningBalance), rules.KindRank(rules.KindExpense),
+			rules.KindRank(rules.KindIncome), rules.KindRank(rules.KindTransfer), rules.KindRank(rules.KindCashCount))
+	}
+}

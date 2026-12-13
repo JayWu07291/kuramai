@@ -27,7 +27,7 @@ linters:
         - pattern: ^mygo\.NewTabs$
           msg: "app/ 自行繪製 tabBar：iOS 的 UIKit tab bar 使用液態玻璃（DESIGN.md）"
         - pattern: ^ui\.AlertDialog$
-          msg: "app/ 改用 ui.Modal 加 44 高按鈕：AlertDialog 的按鈕高度不足且預設聚焦最後一個動作"
+          msg: "app/ 改用 ui.Dialog、confirmDialog 或 dialogPanel：AlertDialog 的按鈕高度不足且預設聚焦最後一個動作"
   exclusions:
     rules:
       - path-except: (^|/)rules/[^/]+\.go$

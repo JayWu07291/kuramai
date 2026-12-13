@@ -1,10 +1,14 @@
 package ledger
 
 import (
+	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/plugins/sqlite"
 )
 
 func earn(id, date, account string, amount int64, created time.Time) rules.NewTransaction {
@@ -75,4 +79,131 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+type recordedQuery struct {
+	sql  string
+	args []any
+}
+
+type recordingQuerier struct {
+	inner querier
+	txs   []recordedQuery
+}
+
+func (r *recordingQuerier) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
+	if strings.Contains(sql, "FROM transactions") {
+		r.txs = append(r.txs, recordedQuery{sql: sql, args: args})
+	}
+	return r.inner.Query(ctx, sql, args...)
+}
+
+func queryPlanDetails(t *testing.T, s *Store, sql string, args ...any) []string {
+	t.Helper()
+	rows, err := s.db.Query(bg, "EXPLAIN QUERY PLAN "+sql, args...)
+	if err != nil {
+		t.Fatalf("EXPLAIN QUERY PLAN 失敗：%v\nSQL: %s", err, sql)
+	}
+	var out []string
+	for _, v := range rows.Values {
+		out = append(out, text(v[3]))
+	}
+	return out
+}
+
+func TestMonthQueriesUseDateIndexRangeBeforeAndAfterAnalyze(t *testing.T) {
+	s, _ := newStore(t)
+	var changes []rules.Change
+	seq := 1
+	for _, ym := range []string{"2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04"} {
+		for d := 1; d <= 10; d++ {
+			date := fmt.Sprintf("%s-%02d", ym, d)
+			changes = append(changes, spend(fmt.Sprintf("tx-%s-%02d", ym, d), date, "cash", 100*k, at(seq)))
+			seq++
+		}
+	}
+	mustCommit(t, s, at(seq), rules.Rates{}, changes...)
+
+	capture := func(name string, wantCount int, fn func(q querier) error) []recordedQuery {
+		t.Helper()
+		rec := &recordingQuerier{inner: s.db}
+		if err := fn(rec); err != nil {
+			t.Fatalf("%s 失敗：%v", name, err)
+		}
+		if len(rec.txs) != wantCount {
+			t.Fatalf("%s 捕捉到 %d 條 transactions 查詢，要 %d 條", name, len(rec.txs), wantCount)
+		}
+		return rec.txs
+	}
+
+	cases := []struct {
+		name      string
+		wantCount int
+		run       func(q querier) error
+	}{
+		{"HomeMonth", 2, func(q querier) error { _, err := homeMonth(bg, q, "2027-02"); return err }},
+		{"CalendarMonth", 1, func(q querier) error { _, err := calendarMonth(bg, q, "2027-02"); return err }},
+		{"RecentTransactions", 1, func(q querier) error { _, err := recentTransactions(bg, q, "2027-02", 20); return err }},
+	}
+
+	assertPlans := func(phase string) {
+		for _, tc := range cases {
+			for i, q := range capture(tc.name, tc.wantCount, tc.run) {
+				details := queryPlanDetails(t, s, q.sql, q.args...)
+				joined := strings.Join(details, " | ")
+				if strings.Contains(joined, "SCAN") {
+					t.Errorf("%s %s[%d] 含 SCAN：%s", phase, tc.name, i, joined)
+				}
+				if !strings.Contains(joined, "USING INDEX idx_tx_live_date (date>") {
+					t.Errorf("%s %s[%d] 未使用 idx_tx_live_date 日期範圍：%s", phase, tc.name, i, joined)
+				}
+			}
+		}
+	}
+
+	assertPlans("ANALYZE 前")
+	if _, err := s.db.Execute(bg, "ANALYZE"); err != nil {
+		t.Fatal(err)
+	}
+	assertPlans("ANALYZE 後")
+}
+
+func TestMonthQueriesRejectInvalidMonthAndRespectMonthBoundaries(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		spend("jan31", "2028-01-31", "cash", 10*k, at(1)),
+		spend("feb01", "2028-02-01", "cash", 20*k, at(2)),
+		spend("feb29", "2028-02-29", "cash", 30*k, at(3)),
+		spend("mar01", "2028-03-01", "cash", 40*k, at(4)),
+	)
+	home, err := s.HomeMonth(bg, "2028-02")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home.Expense != 50*k || len(home.Days) != 2 {
+		t.Errorf("2028-02 HomeMonth 支出 %d、%d 天，要 50、2 天", home.Expense/k, len(home.Days))
+	}
+	cal, err := s.CalendarMonth(bg, "2028-02")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cal.DayNet) != 2 || cal.DayNet["2028-02-01"] != -20*k || cal.DayNet["2028-02-29"] != -30*k {
+		t.Errorf("2028-02 CalendarMonth 得到 %v", cal.DayNet)
+	}
+	recent, err := s.RecentTransactions(bg, "2028-02", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 2 || recent[0].Row.ID != "feb29" || recent[1].Row.ID != "feb01" {
+		t.Errorf("2028-02 RecentTransactions 得到 %+v", recent)
+	}
+	if _, err := s.HomeMonth(bg, "2028-2"); err == nil {
+		t.Error("HomeMonth 無效月份應回傳錯誤")
+	}
+	if _, err := s.CalendarMonth(bg, "bad"); err == nil {
+		t.Error("CalendarMonth 無效月份應回傳錯誤")
+	}
+	if _, err := s.RecentTransactions(bg, "bad", 10); err == nil {
+		t.Error("RecentTransactions 無效月份應回傳錯誤")
+	}
 }

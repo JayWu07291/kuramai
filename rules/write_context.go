@@ -26,14 +26,14 @@ func (c WriteContext) empty() bool {
 	return c.Targets == nil && c.OpeningDates == nil && c.EarliestLiveDates == nil && c.BalancesBefore == nil && c.LaterCashCounts == nil && c.LaterSales == nil
 }
 
-type position struct {
-	date    string
-	rank    int
-	created string
-	id      string
+type TxPosition struct {
+	Date      string
+	Rank      int
+	CreatedAt string
+	ID        string
 }
 
-func rankOf(k Kind) int {
+func KindRank(k Kind) int {
 	switch k {
 	case KindOpeningBalance:
 		return 0
@@ -43,15 +43,23 @@ func rankOf(k Kind) int {
 	return 1
 }
 
-func positionOf(r TransactionRow) position {
-	return position{date: r.Date, rank: rankOf(r.Kind), created: r.CreatedAt, id: r.ID}
+func TxPositionAt(date string, kind Kind, createdAt, id string) TxPosition {
+	return TxPosition{Date: date, Rank: KindRank(kind), CreatedAt: createdAt, ID: id}
 }
 
-func (p position) compare(q position) int {
-	return cmp.Or(strings.Compare(p.date, q.date), cmp.Compare(p.rank, q.rank), strings.Compare(p.created, q.created), strings.Compare(p.id, q.id))
+func TxPositionOf(r TransactionRow) TxPosition {
+	return TxPositionAt(r.Date, r.Kind, r.CreatedAt, r.ID)
 }
 
-func (p position) before(q position) bool { return p.compare(q) < 0 }
+func DayEndPosition(date string) TxPosition {
+	return TxPosition{Date: date, Rank: KindRank(KindCashCount) + 1}
+}
+
+func (p TxPosition) Compare(q TxPosition) int {
+	return cmp.Or(strings.Compare(p.Date, q.Date), cmp.Compare(p.Rank, q.Rank), strings.Compare(p.CreatedAt, q.CreatedAt), strings.Compare(p.ID, q.ID))
+}
+
+func (p TxPosition) Before(q TxPosition) bool { return p.Compare(q) < 0 }
 
 type view struct {
 	l   Ledger
@@ -92,7 +100,7 @@ func (v view) earliestLive(accountID string) string {
 	return earliest
 }
 
-func (v view) balance(k BalanceKey, at position) (int64, error) {
+func (v view) balance(k BalanceKey, at TxPosition) (int64, error) {
 	if !v.memory() {
 		b, ok := v.ctx.BalancesBefore[k]
 		if !ok {
@@ -102,7 +110,7 @@ func (v view) balance(k BalanceKey, at position) (int64, error) {
 	}
 	var b int64
 	for _, t := range v.l.txs {
-		if t.live() && t.ID != k.ExcludeTxID && positionOf(t).before(at) {
+		if t.live() && t.ID != k.ExcludeTxID && TxPositionOf(t).Before(at) {
 			b += t.DeltaOn(k.AccountID)
 		}
 	}
@@ -142,20 +150,20 @@ func (v view) laterSales(accountID, from string) []TransactionRow {
 			out = append(out, t)
 		}
 	}
-	slices.SortFunc(out, func(x, y TransactionRow) int { return positionOf(x).compare(positionOf(y)) })
+	slices.SortFunc(out, func(x, y TransactionRow) int { return TxPositionOf(x).Compare(TxPositionOf(y)) })
 	return out
 }
 
-func (a *assembly) pendingDelta(accountID, self string, at position) int64 {
+func (a *assembly) pendingDelta(accountID, self string, at TxPosition) int64 {
 	var s int64
 	for _, r := range a.rows {
 		if r.now.ID == self {
 			continue
 		}
-		if r.now.live() && positionOf(r.now).before(at) {
+		if r.now.live() && TxPositionOf(r.now).Before(at) {
 			s += r.now.DeltaOn(accountID)
 		}
-		if r.old != nil && r.old.live() && positionOf(*r.old).before(at) {
+		if r.old != nil && r.old.live() && TxPositionOf(*r.old).Before(at) {
 			s -= r.old.DeltaOn(accountID)
 		}
 	}
@@ -193,7 +201,7 @@ func (a *assembly) recountCashCounts() error {
 			jobs = append(jobs, countJob{id: t.ID, old: &old})
 		}
 	}
-	slices.SortStableFunc(jobs, func(x, y countJob) int { return x.at().compare(y.at()) })
+	slices.SortStableFunc(jobs, func(x, y countJob) int { return x.at().Compare(y.at()) })
 	for i, j := range jobs {
 		at := j.at()
 		base, err := a.v.balance(j.key(), at)
@@ -212,10 +220,10 @@ func (a *assembly) recountCashCounts() error {
 	return nil
 }
 
-func movedLater(waiting []countJob, accountID string, at position) int64 {
+func movedLater(waiting []countJob, accountID string, at TxPosition) int64 {
 	var s int64
 	for _, k := range waiting {
-		if k.entry != nil && k.old != nil && k.old.live() && positionOf(*k.old).before(at) {
+		if k.entry != nil && k.old != nil && k.old.live() && TxPositionOf(*k.old).Before(at) {
 			s += k.old.DeltaOn(accountID)
 		}
 	}

@@ -430,6 +430,86 @@ func TestALockedDeleteDoesNotFailThePushOrMarkAuthFailed(t *testing.T) {
 	}
 }
 
+func TestCleanupThrottlesWithin24HoursAndRunsAgainAfter24Hours(t *testing.T) {
+	w := newWorld(t)
+	seedHistory(w, 34, 40*24*time.Hour)
+	d := w.paired("a")
+	d.store.commit()
+	if res := mustPush(t, d); res.Seq != 35 {
+		t.Fatalf("第一次上傳序號 %d，要 35", res.Seq)
+	}
+	firstCleanupAt := w.now.UTC().Format(time.RFC3339)
+	if got := state(t, d).LastCleanupAt; got != firstCleanupAt {
+		t.Fatalf("第一次清理後 LastCleanupAt = %q，要 %q", got, firstCleanupAt)
+	}
+
+	w.now = w.now.Add(23*time.Hour + 59*time.Minute)
+	d.store.commit()
+	before := len(w.srv.Requests())
+	if res := mustPush(t, d); !res.Uploaded || res.Seq != 36 {
+		t.Fatalf("第二次上傳得到 %+v", res)
+	}
+	for _, r := range w.srv.Requests()[before:] {
+		if r[:4] != "PUT " {
+			t.Errorf("24 小時節流內第二次 Push 不該發出清理請求：%s", r)
+		}
+	}
+	if n := len(w.srv.Keys()); n != 31 {
+		t.Errorf("24 小時節流內剩下 %d 份，要 31 份", n)
+	}
+	if got := state(t, d).LastCleanupAt; got != firstCleanupAt {
+		t.Errorf("節流跳過清理後 LastCleanupAt 被改寫為 %q，要維持 %q", got, firstCleanupAt)
+	}
+
+	w.now = w.now.Add(2 * time.Minute)
+	d.store.commit()
+	if res := mustPush(t, d); !res.Uploaded || res.Seq != 37 {
+		t.Fatalf("第三次上傳得到 %+v", res)
+	}
+	keys := w.srv.Keys()
+	if len(keys) != 30 || keys[0] != snapshotKey(8) || keys[29] != snapshotKey(37) {
+		t.Errorf("滿 24 小時後剩下 %d 份（%s..%s），要序號 8..37", len(keys), keys[0], keys[len(keys)-1])
+	}
+	wantSecond := w.now.UTC().Format(time.RFC3339)
+	if got := state(t, d).LastCleanupAt; got != wantSecond {
+		t.Errorf("滿 24 小時清理後 LastCleanupAt = %q，要 %q", got, wantSecond)
+	}
+}
+
+func TestPushWithSkipCleanupUploadsWithoutListingOrDeleting(t *testing.T) {
+	w := newWorld(t)
+	seedHistory(w, 34, 40*24*time.Hour)
+	d := w.paired("a")
+	d.store.commit()
+	before := len(w.srv.Requests())
+	res, err := d.coord.PushWithOptions(bg, PushOptions{SkipCleanup: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Uploaded || res.Seq != 35 {
+		t.Fatalf("跳過清理上傳得到 %+v", res)
+	}
+	reqs := w.srv.Requests()[before:]
+	if len(reqs) != 1 || reqs[0][:4] != "PUT " {
+		t.Errorf("跳過清理上傳發出請求 %v，只應有 1 筆 PUT", reqs)
+	}
+	if n := len(w.srv.Keys()); n != 35 {
+		t.Errorf("跳過清理後剩下 %d 份，要 35 份", n)
+	}
+	if got := state(t, d).LastCleanupAt; got != "" {
+		t.Errorf("跳過清理不應寫入 LastCleanupAt，實際 %q", got)
+	}
+
+	d.store.commit()
+	if res := mustPush(t, d); !res.Uploaded || res.Seq != 36 {
+		t.Fatalf("後續一般上傳得到 %+v", res)
+	}
+	keys := w.srv.Keys()
+	if len(keys) != 30 || keys[0] != snapshotKey(7) || keys[29] != snapshotKey(36) {
+		t.Errorf("後續一般上傳後剩下 %d 份（%s..%s），要序號 7..36", len(keys), keys[0], keys[len(keys)-1])
+	}
+}
+
 func TestListSnapshotsSkipsStrayObjectsAndSortsNewestFirst(t *testing.T) {
 	w := newWorld(t)
 	seedHistory(w, 3, time.Hour)

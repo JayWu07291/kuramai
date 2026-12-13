@@ -98,6 +98,6 @@ func runUIKit(root string) error {
 	if len(problems) > 0 {
 		return fmt.Errorf("元件檢查失敗（%s）：\n%s", uiKitReason, strings.Join(problems, "\n"))
 	}
-	fmt.Println("app/ios 沒有用到 MyGo 預設外觀的元件或圓弧圓角。")
+	fmt.Println("app/ios 沒有用到 MyGo 預設外觀的元件。")
 	return nil
 }

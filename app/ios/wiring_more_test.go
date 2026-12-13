@@ -45,6 +45,19 @@ func TestAnUploadTimerThatFiresAfterTheFlushDoesNotUploadAgain(t *testing.T) {
 	}
 }
 
+func TestFlushingUploadsWithoutRunningCleanup(t *testing.T) {
+	srv, creds := cloud(t)
+	a, tt := startedApp(t, func(a *app) { _ = a.creds.Save(creds) })
+	recordLunch(t, a, tt)
+	before := len(srv.Requests())
+	a.flush()
+	jobs(a).drain()
+	reqs := srv.Requests()[before:]
+	if len(reqs) != 1 || !strings.HasPrefix(reqs[0], "PUT ") {
+		t.Errorf("退背景 flush 上傳發出請求 %v，只應有 1 筆 PUT 不執行清理", reqs)
+	}
+}
+
 func TestAReinstallStartedOfflineRestoresOnceOnlineWithNoWritesInBetween(t *testing.T) {
 	_, creds := cloud(t)
 	pcPushesLunch(t, creds)

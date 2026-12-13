@@ -435,11 +435,12 @@ func (a *app) ensureBgTask() {
 }
 
 func (a *app) pushNow() {
+	skipCleanup := a.background
 	var err error
 	changed := false
 	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
 		before := b.captureSync()
-		err = b.push(ctx)
+		err = b.push(ctx, skipCleanup)
 		changed = b.syncChangedSince(before)
 	}, func() {
 		if changed {
