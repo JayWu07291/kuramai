@@ -19,6 +19,7 @@ const (
 	snapshotPrefix  = "snapshots/"
 	keepSnapshots   = 30
 	lockGracePeriod = 31 * 24 * time.Hour
+	cleanupInterval = 24 * time.Hour
 	cleanupTimeout  = 15 * time.Second
 )
 
@@ -59,6 +60,15 @@ type PushResult struct {
 	Seq      uint64
 }
 
+type PushOptions struct {
+	SkipCleanup     bool
+	SkipCleanupFunc func() bool
+}
+
+func (o PushOptions) skipCleanup() bool {
+	return o.SkipCleanup || (o.SkipCleanupFunc != nil && o.SkipCleanupFunc())
+}
+
 type DivergenceInfo struct {
 	LocalSeq      uint64          `json:"local_seq"`
 	RemoteSeq     uint64          `json:"remote_seq"`
@@ -86,6 +96,8 @@ type SyncState struct {
 	SyncedSeq           uint64          `json:"synced_seq"`
 	SyncedLedgerVersion int64           `json:"synced_ledger_version"`
 	LastSyncAt          string          `json:"last_sync_at"`
+	LastCleanupAt       string          `json:"last_cleanup_at,omitempty"`
+	CleanupPending      bool            `json:"cleanup_pending,omitempty"`
 	Status              SyncStatus      `json:"status"`
 	Divergence          *DivergenceInfo `json:"divergence"`
 }
@@ -197,13 +209,13 @@ func blocked(st SyncState) error {
 	return nil
 }
 
-func (c *Coordinator) markSynced(st SyncState, seq uint64, version int64) error {
+func (c *Coordinator) markSynced(st SyncState, seq uint64, version int64) (SyncState, error) {
 	st.SyncedSeq = seq
 	st.SyncedLedgerVersion = version
 	st.LastSyncAt = c.cfg.Now().UTC().Format(time.RFC3339)
 	st.Status = StatusNone
 	st.Divergence = nil
-	return c.saveState(st)
+	return st, c.saveState(st)
 }
 
 func listSnapshots(ctx context.Context, client S3Client, prefix string) ([]SnapshotSummary, error) {
@@ -366,7 +378,7 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 		return PullResult{}, err
 	}
 	expected := st.SyncedLedgerVersion
-	swapped, err := c.adopt(ctx, st, head, raw, &expected)
+	swapped, _, err := c.adopt(ctx, st, head, raw, &expected)
 	if err != nil {
 		if errors.Is(err, ErrVersionConflict) {
 			preview, perr := c.previewFromBlob(ctx, s.creds, snaps[0], blob, nil)
@@ -378,15 +390,20 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 	return PullResult{Updated: true, RemoteSeq: head}, nil
 }
 
-func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte, expectedVersion *int64) (bool, error) {
+func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte, expectedVersion *int64) (bool, SyncState, error) {
 	_, version, err := c.cfg.Store.VerifyAndSwap(ctx, raw, c.cfg.MaxUserVersion, expectedVersion)
 	if err != nil {
-		return false, err
+		return false, st, err
 	}
-	return true, c.markSynced(st, seq, version)
+	st, err = c.markSynced(st, seq, version)
+	return true, st, err
 }
 
 func (c *Coordinator) Push(ctx context.Context) (PushResult, error) {
+	return c.PushWithOptions(ctx, PushOptions{})
+}
+
+func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (PushResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, st, err := c.open()
@@ -403,10 +420,20 @@ func (c *Coordinator) Push(ctx context.Context) (PushResult, error) {
 	if st.SyncedSeq > 0 && local == st.SyncedLedgerVersion {
 		return PushResult{Seq: st.SyncedSeq}, nil
 	}
-	return c.upload(ctx, s, st, st.SyncedSeq+1)
+	return c.upload(ctx, s, st, st.SyncedSeq+1, opts, false)
 }
 
-func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64) (PushResult, error) {
+func (c *Coordinator) CleanupIfDue(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, st, err := c.open()
+	if err != nil || blocked(st) != nil || !st.CleanupPending || !c.shouldCleanup(st) {
+		return
+	}
+	c.cleanup(ctx, s.client, st)
+}
+
+func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64, opts PushOptions, forceCleanup bool) (PushResult, error) {
 	raw, version, err := c.cfg.Store.SnapshotBytes(ctx)
 	if err != nil {
 		return PushResult{}, err
@@ -431,14 +458,36 @@ func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq u
 	if err != nil {
 		return PushResult{}, c.recordAuthFailure(st, err)
 	}
-	if err := c.markSynced(st, seq, version); err != nil {
+	runCleanup := forceCleanup
+	if !forceCleanup && c.shouldCleanup(st) {
+		if opts.skipCleanup() {
+			st.CleanupPending = true
+		} else {
+			runCleanup = true
+		}
+	}
+	st, err = c.markSynced(st, seq, version)
+	if err != nil {
 		return PushResult{Uploaded: true, Seq: seq}, err
 	}
-	c.cleanup(ctx, s.client)
+	if runCleanup {
+		c.cleanup(ctx, s.client, st)
+	}
 	return PushResult{Uploaded: true, Seq: seq}, nil
 }
 
-func (c *Coordinator) cleanup(ctx context.Context, client S3Client) {
+func (c *Coordinator) shouldCleanup(st SyncState) bool {
+	if st.LastCleanupAt == "" {
+		return true
+	}
+	last, err := time.Parse(time.RFC3339, st.LastCleanupAt)
+	if err != nil {
+		return true
+	}
+	return c.cfg.Now().Sub(last) >= cleanupInterval
+}
+
+func (c *Coordinator) cleanup(ctx context.Context, client S3Client, st SyncState) {
 	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
 	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
@@ -452,6 +501,9 @@ func (c *Coordinator) cleanup(ctx context.Context, client S3Client) {
 		}
 		_ = client.DeleteObject(ctx, s.ObjectKey)
 	}
+	st.CleanupPending = false
+	st.LastCleanupAt = c.cfg.Now().UTC().Format(time.RFC3339)
+	_ = c.saveState(st)
 }
 
 func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) error {
@@ -470,7 +522,7 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 	}
 	switch choice {
 	case ResolveForcePushLocal:
-		_, err := c.upload(ctx, s, st, headSeq(snaps)+1)
+		_, err := c.upload(ctx, s, st, headSeq(snaps)+1, PushOptions{}, true)
 		return err
 	case ResolveUseRemote:
 		if len(snaps) == 0 {
@@ -480,7 +532,7 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 		if err != nil {
 			return c.recordAuthFailure(st, err)
 		}
-		_, err = c.adopt(ctx, st, snaps[0].Seq, raw, nil)
+		_, _, err = c.adopt(ctx, st, snaps[0].Seq, raw, nil)
 		return err
 	}
 	return fmt.Errorf("不認得的分歧解決方式 %d", choice)
@@ -576,10 +628,11 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 	if err := s.client.PutObjectIfNoneMatch(ctx, snapshotKey(next), blob); err != nil {
 		return c.recordAuthFailure(st, err)
 	}
-	if _, err := c.adopt(ctx, st, next, raw, nil); err != nil {
+	_, st, err = c.adopt(ctx, st, next, raw, nil)
+	if err != nil {
 		return err
 	}
-	c.cleanup(ctx, s.client)
+	c.cleanup(ctx, s.client, st)
 	return nil
 }
 
@@ -685,13 +738,14 @@ func (c *Coordinator) commitRotation(ctx context.Context, st SyncState, client S
 		return fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
 	}
 	if src.adopt {
-		_, err := c.adopt(ctx, st, src.head+1, src.raw, nil)
+		_, _, err := c.adopt(ctx, st, src.head+1, src.raw, nil)
 		return err
 	}
-	if err := c.markSynced(st, src.head+1, src.version); err != nil {
+	st, err := c.markSynced(st, src.head+1, src.version)
+	if err != nil {
 		return err
 	}
-	c.cleanup(ctx, client)
+	c.cleanup(ctx, client, st)
 	return nil
 }
 

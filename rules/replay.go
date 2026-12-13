@@ -11,7 +11,7 @@ func Replay(version int64, s Settings, txs []TransactionRow) (Ledger, error) {
 	l := NewLedger(version, s)
 	accounts := accountsByID(s)
 	ordered := slices.Clone(txs)
-	slices.SortStableFunc(ordered, func(a, b TransactionRow) int { return positionOf(a).compare(positionOf(b)) })
+	slices.SortStableFunc(ordered, CompareTransactions)
 	books := map[string]int64{}
 	for _, t := range ordered {
 		if !t.live() {

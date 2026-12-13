@@ -81,31 +81,46 @@ func loadViews(ctx context.Context, q querier, where, order string, args ...any)
 	return out, nil
 }
 
-const newestFirst = "t.date DESC, t.created_at DESC, t.id DESC"
+const (
+	newestFirst          = "t.date DESC, t.created_at DESC, t.id DESC"
+	liveNonOpeningWhere  = "t.deleted_at IS NULL AND t.kind != 'opening_balance'"
+	monthNonOpeningWhere = liveNonOpeningWhere + " AND t.date BETWEEN ? AND ?"
+)
 
 func (s *Store) HomeMonth(ctx context.Context, month string) (view.HomeMonthData, error) {
-	out := view.HomeMonthData{Month: month}
+	var out view.HomeMonthData
 	err := s.reading(func(q querier) error {
-		rows, err := q.Query(ctx, `SELECT
+		var err error
+		out, err = homeMonth(ctx, q, month)
+		return err
+	})
+	return out, err
+}
+
+func homeMonth(ctx context.Context, q querier, month string) (view.HomeMonthData, error) {
+	out := view.HomeMonthData{Month: month}
+	p, err := monthSpan(month)
+	if err != nil {
+		return out, err
+	}
+	rows, err := q.Query(ctx, `SELECT
   COALESCE(SUM(CASE s.kind WHEN 'expense' THEN t.subcat_amount END), 0),
   COALESCE(SUM(CASE s.kind WHEN 'income' THEN t.subcat_amount END), 0),
   COUNT(CASE WHEN s.id IS NULL THEN 1 END)
 FROM transactions t LEFT JOIN subcategories s ON s.id = t.subcategory_id
-WHERE t.deleted_at IS NULL AND t.subcategory_id IS NOT NULL AND t.date LIKE ? || '-%'`, month)
-		if err != nil {
-			return err
-		}
-		v := rows.Values[0]
-		out.Expense, out.Income, out.MissingSub = integer(v[0]), integer(v[1]), integer(v[2]) > 0
-		out.Net = out.Income - out.Expense
-		txs, err := loadViews(ctx, q, "t.deleted_at IS NULL AND t.kind != 'opening_balance' AND t.date LIKE ? || '-%'", newestFirst, month)
-		if err != nil {
-			return err
-		}
-		out.Days = byDay(txs)
-		return nil
-	})
-	return out, err
+WHERE t.deleted_at IS NULL AND t.subcategory_id IS NOT NULL AND t.date BETWEEN ? AND ?`, p.start, p.end)
+	if err != nil {
+		return out, err
+	}
+	v := rows.Values[0]
+	out.Expense, out.Income, out.MissingSub = integer(v[0]), integer(v[1]), integer(v[2]) > 0
+	out.Net = out.Income - out.Expense
+	txs, err := loadViews(ctx, q, monthNonOpeningWhere, newestFirst, p.start, p.end)
+	if err != nil {
+		return out, err
+	}
+	out.Days = byDay(txs)
+	return out, nil
 }
 
 func byDay(txs []txView) []view.DayGroup {

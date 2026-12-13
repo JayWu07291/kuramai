@@ -212,7 +212,7 @@ func (src *source) merged(rows []rules.TransactionRow, keep func(rules.Transacti
 			out = append(out, r)
 		}
 	}
-	slices.SortFunc(out, func(a, b rules.TransactionRow) int { return positionOf(a).compare(positionOf(b)) })
+	slices.SortFunc(out, rules.CompareTransactions)
 	return out
 }
 
@@ -304,15 +304,12 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 			}
 		}
 	}
-	dayEnd := func(k rules.BalanceKey) position {
-		return position{date: k.Date, rank: rankOf(rules.KindCashCount) + 1}
-	}
-	cutoff := func(date, created, id string) position {
-		return position{date: date, rank: rankOf(rules.KindCashCount), created: created, id: id}
+	cutoff := func(date, created, id string) rules.TxPosition {
+		return rules.TxPositionAt(date, rules.KindCashCount, created, id)
 	}
 	var keys []rules.BalanceKey
-	positions := map[rules.BalanceKey]position{}
-	need := func(k rules.BalanceKey, at position) {
+	positions := map[rules.BalanceKey]rules.TxPosition{}
+	need := func(k rules.BalanceKey, at rules.TxPosition) {
 		if _, ok := positions[k]; !ok {
 			keys, positions[k] = append(keys, k), at
 		}
@@ -347,7 +344,7 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 		}
 		for _, sale := range sales {
 			k := rules.BalanceKey{AccountID: id, Date: sale.Date, ExcludeTxID: sale.ID}
-			need(k, dayEnd(k))
+			need(k, rules.DayEndPosition(k.Date))
 		}
 	}
 	for _, e := range entries {
@@ -365,7 +362,7 @@ func (src *source) context(ctx context.Context, set rules.Settings, changes []ru
 		case rules.Transfer:
 			if accounts[en.FromAccountID].Kind == rules.AccountInvestment {
 				k := rules.BalanceKey{AccountID: en.FromAccountID, Date: en.Date, ExcludeTxID: exclude}
-				need(k, dayEnd(k))
+				need(k, rules.DayEndPosition(k.Date))
 			}
 		}
 	}
@@ -449,38 +446,13 @@ WHERE payment_account_id = ? AND kind != 'opening_balance' ORDER BY date LIMIT ?
 	return nil
 }
 
-type position struct {
-	date    string
-	rank    int
-	created string
-	id      string
-}
-
-func rankOf(k rules.Kind) int {
-	switch k {
-	case rules.KindOpeningBalance:
-		return 0
-	case rules.KindCashCount:
-		return 2
-	}
-	return 1
-}
-
-func positionOf(r rules.TransactionRow) position {
-	return position{date: r.Date, rank: rankOf(r.Kind), created: r.CreatedAt, id: r.ID}
-}
-
-func (p position) compare(q position) int {
-	return cmp.Or(strings.Compare(p.date, q.date), cmp.Compare(p.rank, q.rank), strings.Compare(p.created, q.created), strings.Compare(p.id, q.id))
-}
-
-func (src *source) balance(ctx context.Context, k rules.BalanceKey, at position) (int64, error) {
+func (src *source) balance(ctx context.Context, k rules.BalanceKey, at rules.TxPosition) (int64, error) {
 	sql := "SELECT COALESCE(SUM(delta), 0) FROM v_account_ledger WHERE payment_account_id = ? AND tx_id != ? AND date <= ?"
 	args := []any{k.AccountID, k.ExcludeTxID, k.Date}
-	if at.rank == rankOf(rules.KindCashCount) {
+	if at.Rank == rules.KindRank(rules.KindCashCount) {
 		sql = `SELECT COALESCE(SUM(delta), 0) FROM v_account_ledger WHERE payment_account_id = ? AND tx_id != ?
 AND (date < ? OR (date = ? AND (kind != 'cash_count' OR created_at < ? OR (created_at = ? AND tx_id < ?))))`
-		args = []any{k.AccountID, k.ExcludeTxID, k.Date, k.Date, at.created, at.created, at.id}
+		args = []any{k.AccountID, k.ExcludeTxID, k.Date, k.Date, at.CreatedAt, at.CreatedAt, at.ID}
 	}
 	v, err := scalar(ctx, src.q, sql, args...)
 	if err != nil {
@@ -491,12 +463,7 @@ AND (date < ? OR (date = ? AND (kind != 'cash_count' OR created_at < ? OR (creat
 		if id == k.ExcludeTxID {
 			continue
 		}
-		if now.DeletedAt == nil && positionOf(now).compare(at) < 0 {
-			b += now.DeltaOn(k.AccountID)
-		}
-		if old := src.base[id]; old != nil && old.DeletedAt == nil && positionOf(*old).compare(at) < 0 {
-			b -= old.DeltaOn(k.AccountID)
-		}
+		b += rules.DeltaBefore(src.base[id], now, k.AccountID, at)
 	}
 	return b, nil
 }

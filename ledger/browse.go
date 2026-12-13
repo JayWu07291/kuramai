@@ -13,21 +13,32 @@ const defaultSearchLimit = 100
 const NoLimit = -1
 
 func (s *Store) CalendarMonth(ctx context.Context, month string) (view.CalendarMonthData, error) {
-	out := view.CalendarMonthData{Month: month, DayNet: map[string]int64{}}
+	var out view.CalendarMonthData
 	err := s.reading(func(q querier) error {
-		rows, err := q.Query(ctx, "SELECT t.date, COALESCE(SUM("+signedSQL+"), 0)"+`
-FROM transactions t LEFT JOIN subcategories s ON s.id = t.subcategory_id
-WHERE t.deleted_at IS NULL AND t.kind != 'opening_balance' AND t.date LIKE ? || '-%'
-GROUP BY t.date`, month)
-		if err != nil {
-			return err
-		}
-		for _, v := range rows.Values {
-			out.DayNet[text(v[0])] = integer(v[1])
-		}
-		return nil
+		var err error
+		out, err = calendarMonth(ctx, q, month)
+		return err
 	})
 	return out, err
+}
+
+func calendarMonth(ctx context.Context, q querier, month string) (view.CalendarMonthData, error) {
+	out := view.CalendarMonthData{Month: month, DayNet: map[string]int64{}}
+	p, err := monthSpan(month)
+	if err != nil {
+		return out, err
+	}
+	rows, err := q.Query(ctx, "SELECT t.date, COALESCE(SUM("+signedSQL+"), 0)"+`
+FROM transactions t LEFT JOIN subcategories s ON s.id = t.subcategory_id
+WHERE `+monthNonOpeningWhere+`
+GROUP BY t.date`, p.start, p.end)
+	if err != nil {
+		return out, err
+	}
+	for _, v := range rows.Values {
+		out.DayNet[text(v[0])] = integer(v[1])
+	}
+	return out, nil
 }
 
 func likePattern(query string) string {
@@ -60,26 +71,35 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]view.Tra
 }
 
 func (s *Store) RecentTransactions(ctx context.Context, month string, limit int) ([]view.TransactionView, error) {
+	var out []view.TransactionView
+	err := s.reading(func(q querier) error {
+		var err error
+		out, err = recentTransactions(ctx, q, month, limit)
+		return err
+	})
+	return out, err
+}
+
+func recentTransactions(ctx context.Context, q querier, month string, limit int) ([]view.TransactionView, error) {
 	if limit <= 0 {
 		limit = defaultSearchLimit
 	}
-	var out []view.TransactionView
-	err := s.reading(func(q querier) error {
-		where := "t.deleted_at IS NULL AND t.kind != 'opening_balance'"
-		args := []any{}
-		if month != "" {
-			where += " AND t.date LIKE ? || '-%'"
-			args = append(args, month)
-		}
-		args = append(args, int64(limit))
-		txs, err := loadViews(ctx, q, where, newestFirst+" LIMIT ?", args...)
+	where := liveNonOpeningWhere
+	args := []any{}
+	if month != "" {
+		p, err := monthSpan(month)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		out = viewsOf(txs)
-		return nil
-	})
-	return out, err
+		where = monthNonOpeningWhere
+		args = append(args, p.start, p.end)
+	}
+	args = append(args, int64(limit))
+	txs, err := loadViews(ctx, q, where, newestFirst+" LIMIT ?", args...)
+	if err != nil {
+		return nil, err
+	}
+	return viewsOf(txs), nil
 }
 
 func (s *Store) Streak(ctx context.Context, today string) (view.StreakInfo, error) {

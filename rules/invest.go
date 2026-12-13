@@ -83,7 +83,7 @@ func (a *assembly) checkSales() error {
 	}
 	for _, k := range sales {
 		r := byKey[k]
-		dayEnd := position{date: r.Date, rank: rankOf(KindCashCount) + 1}
+		dayEnd := DayEndPosition(r.Date)
 		base, err := a.v.balance(k, dayEnd)
 		if err != nil {
 			return err

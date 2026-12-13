@@ -22,6 +22,14 @@ func monthStart(anchor string) (time.Time, error) {
 	return time.Parse("2006-01", anchor)
 }
 
+func monthSpan(month string) (span, error) {
+	first, err := monthStart(month)
+	if err != nil {
+		return span{}, fmt.Errorf("月份 %q 要是 YYYY-MM", month)
+	}
+	return months(first, 1), nil
+}
+
 func months(first time.Time, n int) span {
 	return span{first.Format(time.DateOnly), first.AddDate(0, n, -1).Format(time.DateOnly)}
 }

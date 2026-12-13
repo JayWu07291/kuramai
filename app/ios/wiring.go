@@ -109,7 +109,7 @@ func (a *app) start() {
 func (a *app) runTask(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then func()) {
 	opened := false
 	*count++
-	if a.background {
+	if a.background.Load() {
 		a.ensureBgTask()
 	}
 	dispatch(func(ctx context.Context) {
@@ -146,7 +146,7 @@ func (a *app) syncNow() {
 	}
 	online, today, now := a.state.Online(), a.today(), a.clock()
 	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
-	var before syncSnap
+	step := syncStep{online: online, now: now, skipCleanup: a.background.Load}
 	var delta syncDelta
 	var needRecurring bool
 	var err error
@@ -159,8 +159,8 @@ func (a *app) syncNow() {
 		a.syncFailed(syncErr)
 	}
 	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
-		before = b.captureSync()
-		delta, needRecurring, err = b.pullStep(ctx, online, now, hasRecurring, before)
+		step.before = b.captureSync()
+		delta, needRecurring, err = b.pullStep(ctx, step, hasRecurring)
 	}, func() {
 		if err != nil || !needRecurring {
 			finish(delta, err)
@@ -184,7 +184,7 @@ func (a *app) syncNow() {
 			}
 			var finalErr error
 			a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
-				delta, finalErr = b.finishSyncStep(ctx, online, now, before, delta)
+				delta, finalErr = b.finishSyncStep(ctx, step, delta)
 			}, func() {
 				finish(delta, finalErr)
 			})
@@ -411,7 +411,7 @@ func (a *app) wrote() {
 		return
 	}
 	a.stopPush()
-	if a.background {
+	if a.background.Load() {
 		a.pushNow()
 		return
 	}
@@ -439,7 +439,7 @@ func (a *app) pushNow() {
 	changed := false
 	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
 		before := b.captureSync()
-		err = b.push(ctx)
+		_, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.background.Load})
 		changed = b.syncChangedSince(before)
 	}, func() {
 		if changed {
@@ -450,7 +450,7 @@ func (a *app) pushNow() {
 }
 
 func (a *app) flush() {
-	a.background = true
+	a.background.Store(true)
 	waiting := a.cancelPush != nil
 	hasPending := len(a.pending) > 0
 	if !hasPending && !waiting && a.pushing == 0 && a.syncing == 0 && a.writing == 0 {
