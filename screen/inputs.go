@@ -18,11 +18,15 @@ type SearchResults struct {
 type StatsResults struct {
 	Query view.StatsQuery
 	Data  view.StatsData
+	Ready bool
+	Error string
 }
 
 type StatsDrillResults struct {
 	Filter view.StatsDrillFilter
 	Rows   []view.TransactionView
+	Ready  bool
+	Error  string
 }
 
 type SyncStatus struct {
@@ -42,14 +46,6 @@ func (a *App) SetCalendarMonth(data view.CalendarMonthData) { a.Calendar.Set(dat
 func (a *App) SetStreak(info view.StreakInfo) {
 	a.Streak.Set(info)
 	a.streakReceived.Set(true)
-}
-
-func (a *App) SetStats(query view.StatsQuery, data view.StatsData) {
-	a.Stats.Set(StatsResults{Query: query, Data: data})
-}
-
-func (a *App) SetStatsDrillDown(filter view.StatsDrillFilter, rows []view.TransactionView) {
-	a.StatsDrill.Set(StatsDrillResults{Filter: filter, Rows: rows})
 }
 
 func (a *App) SetBudget(status view.BudgetStatus) { a.Budget.Set(&status) }

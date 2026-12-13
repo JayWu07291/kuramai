@@ -103,4 +103,6 @@ var (
 	flagIcon     = remix("flag-line")
 	slidersIcon  = remix("equalizer-line")
 	countIcon    = remix("scales-3-line")
+	barsIcon     = remix("bar-chart-2-line")
+	budgetIcon   = remix("focus-3-line")
 )

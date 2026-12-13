@@ -257,10 +257,11 @@ func TestAPageShowsAtMostTwoFloatingActions(t *testing.T) {
 	}
 }
 
-func TestTheStatsTabShowsItsEmptyState(t *testing.T) {
+func TestTheStatsTabShowsAPlaceholderUntilTheLedgerIsRead(t *testing.T) {
 	_, tt := homeShows(t, screen.Home{})
 	click(t, tt, "統計")
-	wantTexts(t, tt, "統計還沒有內容")
+	wantTexts(t, tt, "支出", "收入", "結餘", "載入中")
+	noTexts(t, tt, "近 6 個月")
 }
 
 func TestTheFiveAreasAreInTheTabCapsule(t *testing.T) {
