@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 
 const PINNED_REPOMIX_VERSION = "1.19.0";
 const GIT_CONFIG_KEY = "kuramai.repomixOutput";
-const FIXED_PARTS = 3;
+const FIXED_PARTS = 4;
 const MAX_PART_BYTES = 380 * 1024;
 
 class SyncError extends Error {
