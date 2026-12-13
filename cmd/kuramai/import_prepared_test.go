@@ -99,6 +99,21 @@ func TestImportPreparedPreviewRejectsInvalidRulesAndSchema(t *testing.T) {
 			want: "支出合計超出範圍",
 		},
 		{
+			name: "invalid utf-8 rejected",
+			body: "{\"version\": 1, \"transactions\": [{\"date\": \"2025-01-05\", \"kind\": \"expense\", \"subcategory_id\": \"lunch\", \"amount\": 100, \"item\": \"\xff\"}]}",
+			want: "不是有效的 UTF-8 編碼",
+		},
+		{
+			name: "existing subcategory invalid icon rejected",
+			body: `{"version": 1, "subcategories": [{"id": "lunch", "category_id": "food", "kind": "expense", "name": "午餐", "icon": "bogus-icon", "swatch": 1}], "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100}]}`,
+			want: "圖示無效",
+		},
+		{
+			name: "existing subcategory swatch mismatch rejected",
+			body: `{"version": 1, "subcategories": [{"id": "lunch", "category_id": "food", "kind": "expense", "name": "午餐", "icon": "utensils", "swatch": 9}], "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100}]}`,
+			want: "與帳本既有子類別設定衝突",
+		},
+		{
 			name: "existing tag name mismatch rejected",
 			body: `{"version": 1, "tags": [{"id": "non-essential", "name": "改名衝突"}], "transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100, "tag_ids": ["non-essential"]}]}`,
 			want: "與帳本既有標籤名稱衝突",

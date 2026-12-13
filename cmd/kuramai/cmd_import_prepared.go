@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -210,6 +211,9 @@ func readPreparedFile(path string) (preparedImportFile, error) {
 		return preparedImportFile{}, fmt.Errorf("讀取匯入檔 %s：%w", path, err)
 	}
 	raw = bytes.TrimPrefix(raw, utf8BOM)
+	if !utf8.Valid(raw) {
+		return preparedImportFile{}, usageErrorf("匯入檔不是有效的 UTF-8 編碼")
+	}
 	var envelope rawPreparedImportFile
 	if err := decodeStrictJSON(raw, &envelope); err != nil {
 		return preparedImportFile{}, usageErrorf("解析匯入檔 %s：%v", path, err)
@@ -519,7 +523,14 @@ func (c *cli) buildPreparedBatches(set rules.Settings, plan *preparedPlan) (prep
 	addedSub, addedTag, addedMerchant := 0, 0, 0
 	for i, sub := range plan.subcategories {
 		if prev, ok := existingSub[sub.ID]; ok {
-			if prev.CategoryID != sub.CategoryID || prev.Kind != sub.Kind || prev.Name != sub.Name {
+			if sub.Icon != "" && !slices.Contains(rules.Icons, sub.Icon) {
+				return preparedBatches{}, usageErrorf("subcategories[%d] (%s) 圖示無效：%q", i, sub.ID, sub.Icon)
+			}
+			if sub.Swatch < 1 || sub.Swatch > rules.SwatchCount {
+				return preparedBatches{}, usageErrorf("subcategories[%d] (%s) 色票號碼無效：%d", i, sub.ID, sub.Swatch)
+			}
+			if prev.CategoryID != sub.CategoryID || prev.Kind != sub.Kind || prev.Name != sub.Name ||
+				(sub.Icon != "" && prev.Icon != sub.Icon) || prev.Swatch != sub.Swatch {
 				return preparedBatches{}, usageErrorf("subcategories[%d] (%s) 與帳本既有子類別設定衝突（既有：%s/%s）", i, sub.ID, prev.CategoryID, prev.Name)
 			}
 			continue
