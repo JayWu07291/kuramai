@@ -370,6 +370,8 @@ func motionStrips() []motionStrip {
 		{"recurring-push", screenTab("設定"), "定期交易"},
 		{"theme-push", func(t *testing.T) *appTester { return screenThemes(t) }, "深色模式：蔚藍漂流"},
 		{"sync-push", screenTab("設定"), "同步與備份"},
+		{"sync-now-swap", func(t *testing.T) *appTester { return screenSync(t, pairedSetup) }, "立即同步"},
+		{"sync-camera-push", func(t *testing.T) *appTester { return screenSync(t, unpairedSetup) }, "掃描 QR code 配對"},
 		{"recurring-kind-switch", func(t *testing.T) *appTester {
 			tt := screenRecurring(t)
 			tap(t, tt, "新增定期交易")

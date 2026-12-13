@@ -15,6 +15,7 @@ import (
 
 const (
 	tagHeight    = 28
+	pillHeight   = 50
 	envTagW      = 52
 	sheetTagW    = 88
 	seqTagW      = 112
@@ -195,12 +196,16 @@ func (a *app) syncPages() {
 
 func (a *app) syncPage() {
 	a.pushPage("sync-page", "同步與備份", a.state.CloseSync, nil, func() {
-		ui.DynamicOn(func() bool { return a.state.Sync.Get().Paired }, func(paired bool) {
-			if paired {
-				a.pairedPage()
-				return
-			}
-			a.unpairedPage()
+		ui.Box().Key("sync-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
+			ui.DynamicOn(func() bool { return a.state.Sync.Get().Paired }, func(paired bool) {
+				ui.Column().Key(fmt.Sprint("paired-", paired)).Style(append(fillAttrs(), contentSwap()...)...).Children(func() {
+					if paired {
+						a.pairedPage()
+						return
+					}
+					a.unpairedPage()
+				})
+			})
 		})
 	})
 	a.confirmDialog(a.syncView.askUnpair, "解除雲端同步配對？", "只會清除 Keychain 裡的同步憑證和同步游標。本機帳本完整保留，可以繼續記帳。",
@@ -208,6 +213,25 @@ func (a *app) syncPage() {
 			a.syncView.askUnpair.Set(false)
 			a.unpair()
 		})
+}
+
+func fillAttrs() []s.Attr {
+	return []s.Attr{s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)}
+}
+
+func contentSwap() []s.Attr {
+	return []s.Attr{ui.Animate(enterExit("empty-enter", "empty-exit", ui.Transition{Opacity: true, Pose: true, AfterExits: true})),
+		s.Enter(s.Opacity(0), s.Y(6)), s.Exit(s.Opacity(0))}
+}
+
+func swapSlot[T comparable](key string, value func() T, body func(T)) {
+	ui.Box().Key(key).Style(s.Width(s.Fill), s.Height(pillHeight), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
+		ui.DynamicOn(value, func(v T) {
+			ui.Row().Key(fmt.Sprint(key, "-", v)).Style(append(fillAttrs(),
+				ui.Animate(enterExit("selection", "selection", ui.Transition{Opacity: true, AfterExits: true})),
+				s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))...).Children(func() { body(v) })
+		})
+	})
 }
 
 func (a *app) envCard() {
@@ -326,7 +350,7 @@ func (a *app) pairedPage() {
 				})
 			})
 			a.statusCard()
-			ui.DynamicOn(a.state.SyncAlert, func(alert screen.SyncAlert) {
+			swapSlot("main-action", a.state.SyncAlert, func(alert screen.SyncAlert) {
 				switch alert {
 				case screen.AlertAuth:
 					a.widePill("重新配對", qrIcon, pillPrimary, false, nil, func() { a.state.OpenPairing(screen.PairCamera) })
@@ -335,7 +359,7 @@ func (a *app) pairedPage() {
 				case screen.AlertUpdate:
 					a.widePill("前往 SideStore 更新", downIcon, pillPrimary, false, nil, a.openSideStore)
 				default:
-					ui.DynamicOn(a.state.Syncing, func(busy bool) {
+					swapSlot("sync-now", a.state.Syncing, func(busy bool) {
 						label := "立即同步"
 						if busy {
 							label = "同步中…"
@@ -391,11 +415,15 @@ const scanFrame = 220
 
 func (a *app) cameraPage() {
 	safe := ui.Current().SafeArea()
+	pull := ui.NewSignal(ui.Point{})
+	follow := ui.NewAnimated(0, ui.Animation{})
+	ui.Watch(pull.Get, func(p, _ ui.Point) { follow.Jump(p.X) })
 	ui.Overlay(func() {
 		ui.Column().Key("pair-camera").Style(
 			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 			s.Background(s.Palette.Background),
 			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+			ui.LivePose(ui.AnimatedPose{X: follow}),
 			ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
 			s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
 		).Role(ui.RoleDialog).Label("掃描 QR code").Modal().OverlayShortcut(0, ui.KeyEscape, a.state.ClosePairing).Children(func() {
@@ -426,6 +454,7 @@ func (a *app) cameraPage() {
 			})
 		})
 	})
+	a.edgeOverlay(pull, a.state.ClosePairing, nil)
 }
 
 func (a *app) scanned(text string) {
@@ -579,7 +608,7 @@ func (a *app) snapshotSkeleton() {
 				})
 			})
 		}
-	}).Label("載入中")
+	}).Label("載入中").Style(ui.Animate(enterExit("empty-enter", "empty-exit", ui.Transition{Opacity: true})), s.Exit(s.Opacity(0)))
 }
 
 func (a *app) snapshotList() {
@@ -590,7 +619,7 @@ func (a *app) snapshotList() {
 		}
 		return ""
 	})
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+	ui.Column().Key("snapshot-list").Style(append([]s.Attr{s.Width(s.Fill), s.Gap(8)}, contentSwap()...)...).Children(func() {
 		cardTitle("R2 加密快照，新的在前")
 		a.card("snapshot-card", func() {
 			ui.For(rows, func(r screen.SnapshotRow) string { return r.Title }, func(r screen.SnapshotRow) {
