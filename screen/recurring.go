@@ -320,10 +320,11 @@ type ruleCursor struct {
 	generated     int
 	stopped       bool
 	resumedFrom   string
+	start         string
 }
 
 func cursorOf(r rules.RecurringRule) ruleCursor {
-	return ruleCursor{lastGenerated: r.LastGenerated, generated: r.GeneratedCount, stopped: r.Stopped, resumedFrom: r.ResumedFrom}
+	return ruleCursor{lastGenerated: r.LastGenerated, generated: r.GeneratedCount, stopped: r.Stopped, resumedFrom: r.ResumedFrom, start: r.StartDate}
 }
 
 func (f *RecurringForm) Stopped() bool { return f.cursor.Get().stopped }
@@ -540,6 +541,8 @@ func (f *RecurringForm) MerchantText() string {
 	return "無"
 }
 
+func (f *RecurringForm) ItemBlank() bool { return strings.TrimSpace(f.Item.Get()) == "" }
+
 func (f *RecurringForm) ItemText() string { return cmp.Or(strings.TrimSpace(f.Item.Get()), "無") }
 
 func (f *RecurringForm) AmountText() string {
@@ -753,14 +756,20 @@ func (a *App) RecurringSave(now time.Time) (Submission, bool) {
 		return a.changeFailed(f.Change, errorText(err))
 	}
 	changes := []rules.Change{save}
+	var later []rules.RateDay
 	for _, d := range ui.Untrack(f.PastDates) {
 		e, err := r.EntryOn(d)
 		if err != nil {
 			return a.changeFailed(f.Change, errorText(err))
 		}
 		changes = append(changes, rules.NewTransaction{TxID: NewID(), Entry: e, CreatedAt: now, RecurringID: r.ID, ScheduledDate: d})
+		if r.Currency != rules.HomeCurrency {
+			later = append(later, rules.RateDay{Currency: r.Currency, Date: d})
+		}
 	}
-	return a.sendChanges(f.Change, changes...)
+	sub, ok := a.sendChanges(f.Change, changes...)
+	sub.Unavailable = later
+	return sub, ok
 }
 
 func (a *App) RecurringStop() (Submission, bool) {
@@ -776,6 +785,6 @@ func (a *App) RecurringResume() (Submission, bool) {
 	if f == nil || !f.Editing() || !ui.Untrack(f.Stopped) {
 		return Submission{}, false
 	}
-	from := max(ShiftDay(a.today.Peek(), 1), f.base.StartDate)
+	from := max(ShiftDay(a.today.Peek(), 1), f.cursor.Peek().start)
 	return a.sendChanges(f.Change, rules.ResumeRecurringRule{ID: f.ID, ResumedFrom: from})
 }

@@ -258,6 +258,13 @@ func motionStrips() []motionStrip {
 		{"entry-kind-switch", func(t *testing.T) *appTester { return screenEntry(t) }, "收入"},
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},
 		{"recurring-push", screenTab("設定"), "定期交易"},
+		{"recurring-end-grow", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易", "每年")
+			tt.Scroll(ui.Point{X: 200, Y: 400}, 0, 2000)
+			tt.Advance(settleTime)
+			return tt
+		}, "到某天"},
 		{"categories-tab-switch", func(t *testing.T) *appTester { return screenCategories(t) }, "標籤"},
 		{"stats-kind-switch", func(t *testing.T) *appTester { return screenStats(t, "收入", "支出") }, "收入"},
 		{"stats-period-switch", func(t *testing.T) *appTester { return screenStats(t, "年", "月") }, "年"},

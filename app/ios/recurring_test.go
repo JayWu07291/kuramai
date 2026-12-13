@@ -125,3 +125,34 @@ func TestRecurringPagesHaveNoUntrackedOrStaticEffects(t *testing.T) {
 	click(t, tt, "返回")
 	assertCleanReactivity(t, tt.Tester)
 }
+
+func TestTheScheduleFollowsTheNewDay(t *testing.T) {
+	a := offlineApp(t)
+	s := entrySettings()
+	s.RecurringRules = []rules.RecurringRule{{
+		ID: "rent", Kind: rules.KindExpense, SubcategoryID: "lunch", AccountID: "cash", PaymentMethod: rules.MethodCash,
+		Item: "房租", Amount: 1_000_000, Currency: "TWD", Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{5},
+		StartDate: "2026-11-01", EndKind: rules.EndNever, LastGenerated: "2026-11-05", GeneratedCount: 1,
+	}}
+	useSettings(a, s)
+	tt := tester(a)
+	openRecurring(t, tt)
+	tap(t, tt, "房租，每月 5 日，下一筆 12/5", "下一次 2026/12/05 星期六，看之後的排定日")
+	wantTexts(t, tt, "2026 年 12 月")
+	a.state.Reopen("2026-12-06")
+	tt.Frame()
+	tt.Advance(settleTime)
+	noTexts(t, tt, "2026 年 12 月")
+	wantTexts(t, tt, "2027 年 1 月", "2027 年 12 月")
+}
+
+func TestATransferWithNoAccountToReceiveSaysSo(t *testing.T) {
+	a := offlineApp(t)
+	useSettings(a, entrySettings())
+	tt := tester(a)
+	openRecurring(t, tt)
+	tap(t, tt, "新增定期交易", "轉帳", "轉出 現金", "現金（JPY）")
+	tt.Advance(settleTime)
+	tap(t, tt, "轉入 選擇帳戶")
+	wantTexts(t, tt, "沒有可以轉入的帳戶")
+}

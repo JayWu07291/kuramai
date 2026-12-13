@@ -268,7 +268,7 @@ func (a *app) recurringContent(f *screen.RecurringForm) {
 	to := contentRow{key: "rule-to", label: "轉入", value: f.ToAccountText, blank: never, icon: fixed(bankIcon), iconColor: muted, open: openPick(pickToAccount)}
 	merchant := contentRow{key: "rule-merchant", label: "店家", value: f.MerchantText, blank: func() bool { return f.Merchant.Get() == "" },
 		icon: fixed(storeIcon), iconColor: muted, open: openPick(pickMerchant)}
-	item := contentRow{key: "rule-item", label: "品項", value: f.ItemText, blank: func() bool { return f.ItemText() == "無" }, icon: fixed(listIcon), iconColor: muted,
+	item := contentRow{key: "rule-item", label: "品項", value: f.ItemText, blank: f.ItemBlank, icon: fixed(listIcon), iconColor: muted,
 		open: func() {
 			a.recurring.pad.Set(false)
 			a.recurring.itemDraft.Set(f.Item.Peek())
@@ -411,14 +411,20 @@ func (a *app) recurringEnd(f *screen.RecurringForm) {
 	}
 	a.segmented("結束", thirdWidth, segs)
 	ui.DynamicOn(f.EndKind.Get, func(end rules.RecurringEndKind) {
-		switch end {
-		case rules.EndUntil:
-			a.dateFieldUpTo("結束日", f.EndDate, true, false, nil, nil, f.EndProblem)
-		case rules.EndCount:
+		if end == rules.EndNever {
+			return
+		}
+		ui.Column().Key("end-"+string(end)).Style(s.Width(s.Fill), s.Overflow(s.Clip),
+			ui.Animate(&ui.Transition{Animation: fieldGrow(), Opacity: true}),
+			s.Enter(s.Collapse(true), s.Opacity(0)), s.Exit(s.Collapse(true), s.Opacity(0))).Children(func() {
+			if end == rules.EndUntil {
+				a.dateFieldUpTo("結束日", f.EndDate, true, false, nil, nil, f.EndProblem)
+				return
+			}
 			a.rounded(ui.Row().Key("count").Style(s.Width(s.Fill), s.Padding(0, 4, 0, 8)), surface, inputRadius).Children(func() {
 				a.countStepper("count-stepper", "共", 48, 72, f.CountText, "少 1 次", "多 1 次", func() bool { return f.EndCount.Get() <= f.MinCount() }, f.StepCount)
 			})
-		}
+		})
 	})
 }
 
@@ -465,7 +471,11 @@ func (a *app) recurringPicker(f *screen.RecurringForm) {
 			ui.DynamicOn(pick.Get, func(p recurringPick) {
 				switch p {
 				case pickSubcategory:
-					for _, g := range ui.Untrack(f.SubcategoryGroups) {
+					groups := ui.Untrack(f.SubcategoryGroups)
+					if len(groups) == 0 {
+						a.emptyState(emptyPage, gridIcon, "沒有可以選的子類別", "子類別都封存了。到「類別和標籤」取消封存或新增子類別。", nil)
+					}
+					for _, g := range groups {
 						ui.Column().Key("group-"+g.Name).Style(s.Width(s.Fill), s.Gap(8), s.Padding(16, pageX, 0)).Children(func() {
 							cardTitle(g.Name)
 							a.card("pick-"+g.Name, func() {
@@ -486,6 +496,10 @@ func (a *app) recurringPicker(f *screen.RecurringForm) {
 						choices, current, choose = f.MerchantChoices, f.Merchant.Get, f.ChooseMerchant
 					}
 					list := ui.Untrack(choices)
+					if len(list) == 0 {
+						a.emptyState(emptyPage, bankIcon, "沒有可以轉入的帳戶", "轉入帳戶要是另 1 個幣別相同、沒有封存的帳戶。", nil)
+						return
+					}
 					ui.Column().Style(s.Width(s.Fill), s.Padding(16, pageX, 0)).Children(func() {
 						a.card("pick-list", func() {
 							for i, c := range list {
@@ -510,47 +524,65 @@ func lineIf(more bool, inset float32) float32 {
 func (a *app) recurringSchedule(f *screen.RecurringForm) {
 	a.pushPage("recurring-schedule", "排定日", func() { a.recurring.schedule.Set(false) }, nil, func() {
 		a.statsPageScroll("schedule-scroll", func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(0, pageX)).Children(func() {
-				for _, m := range ui.Untrack(f.Schedule) {
-					on := map[string]bool{}
-					for _, d := range m.Dates {
-						on[d] = true
-					}
-					a.rounded(ui.Column().Key("sched-"+m.Month).Style(s.Width(s.Fill), s.Margin(16, 0, 0), s.Padding(12, 8, 8), s.Gap(4)).
-						Role(ui.RoleGroup).Label(m.Title), surface, cardRadius).Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
-							ui.Text(m.Title).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold))
-							ui.Text(m.Count).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-						})
-						days := s.Columns(s.Repeat(7, s.Fr(1)))
-						ui.Box().Style(s.Width(s.Fill), days).Children(func() {
-							for _, name := range weekdayNames {
-								ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-							}
-						})
-						ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
-							for w, week := range screen.MonthWeeks(m.Month) {
-								for i, date := range week {
-									if date == "" {
-										ui.Row().Key("blank-" + strconv.Itoa(w) + "-" + strconv.Itoa(i))
-										continue
-									}
-									label := dayName(date)
-									if on[date] {
-										label += "，排定日"
-									}
-									a.scheduleDot(date, on[date]).Label(label)
+			ui.DynamicOn(func() string { return scheduleKey(f.Schedule(), a.state.Today()) }, func(string) {
+				today := ui.Untrack(a.state.Today)
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, pageX)).Children(func() {
+					for _, m := range ui.Untrack(f.Schedule) {
+						on := map[string]bool{}
+						for _, d := range m.Dates {
+							on[d] = true
+						}
+						a.rounded(ui.Column().Key("sched-"+m.Month).Style(s.Width(s.Fill), s.Margin(16, 0, 0), s.Padding(12, 8, 8), s.Gap(4)).
+							Role(ui.RoleGroup).Label(m.Title), surface, cardRadius).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+								ui.Text(m.Title).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold))
+								ui.Text(m.Count).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+							})
+							days := s.Columns(s.Repeat(7, s.Fr(1)))
+							ui.Box().Style(s.Width(s.Fill), days).Children(func() {
+								for _, name := range weekdayNames {
+									ui.Text(name).Style(s.TextAlign(s.Center), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 								}
-							}
+							})
+							ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
+								for w, week := range screen.MonthWeeks(m.Month) {
+									for i, date := range week {
+										if date == "" {
+											ui.Row().Key("blank-" + strconv.Itoa(w) + "-" + strconv.Itoa(i))
+											continue
+										}
+										label := dayName(date)
+										if on[date] {
+											label += "，排定日"
+										}
+										a.scheduleDot(date, today, on[date]).Label(label)
+									}
+								}
+							})
 						})
-					})
-				}
+					}
+				})
 			})
 		})
 	})
 }
 
-func (a *app) scheduleDot(date string, on bool) ui.Element {
+func fieldGrow() ui.Animation {
+	row := motion("row-collapse")
+	return ui.Animation{Duration: row.duration, Ease: row.ease()}
+}
+
+func scheduleKey(months []screen.ScheduleMonth, today string) string {
+	var b strings.Builder
+	b.WriteString(today)
+	for _, m := range months {
+		b.WriteString("|")
+		b.WriteString(strings.Join(m.Dates, ","))
+	}
+	return b.String()
+}
+
+func (a *app) scheduleDot(date, todayDate string, on bool) ui.Element {
 	dot := ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Justify(s.Center), s.Align(s.Center)).Role(ui.RoleImage)
 	return a.roundedBox(dot, func(r roles) s.Color {
 		if on {
@@ -558,7 +590,7 @@ func (a *app) scheduleDot(date string, on bool) ui.Element {
 		}
 		return s.Transparent
 	}, nil, circle).Children(func() {
-		today := ui.Untrack(a.state.Today) == date
+		today := todayDate == date
 		attrs := []s.Attr{s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
 			switch {
 			case on:

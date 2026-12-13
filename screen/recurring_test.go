@@ -405,3 +405,53 @@ func TestAnEndDateBeforeTheStartIsMarkedOnTheField(t *testing.T) {
 		t.Errorf("不結束時還是 %q", f.EndProblem())
 	}
 }
+
+func TestForeignBackfillsAreLeftForTheRateFillLikeStartupGeneration(t *testing.T) {
+	a := recurringApp(t)
+	a.NewRecurring()
+	f := a.RecurringForm.Get()
+	f.ChooseAccount("cash-jpy")
+	typeRuleAmount(f, "1000")
+	f.Start.Set("2026-10-01")
+	sub := saveRecurring(t, a)
+	want := []rules.RateDay{{Currency: "JPY", Date: "2026-10-12"}, {Currency: "JPY", Date: "2026-11-12"}}
+	if len(sub.Unavailable) != 2 || sub.Unavailable[0] != want[0] || sub.Unavailable[1] != want[1] {
+		t.Errorf("補記的外幣交易要先待補算：%+v", sub.Unavailable)
+	}
+	b := recurringApp(t)
+	b.NewRecurring()
+	g := b.RecurringForm.Get()
+	typeRuleAmount(g, "100")
+	g.Start.Set("2026-10-01")
+	if sub := saveRecurring(t, b); len(sub.Unavailable) != 0 {
+		t.Errorf("台幣補記不用補算：%+v", sub.Unavailable)
+	}
+}
+
+func TestAnItemLiterallyNamedNoneIsStillAnItem(t *testing.T) {
+	a := recurringApp(t)
+	a.NewRecurring()
+	f := a.RecurringForm.Get()
+	if !f.ItemBlank() {
+		t.Error("沒有品項時要算空白")
+	}
+	f.Item.Set("無")
+	if f.ItemBlank() || f.ItemText() != "無" {
+		t.Errorf("品項叫「無」時算空白 %v", f.ItemBlank())
+	}
+}
+
+func TestRestartingUsesTheLatestStartDate(t *testing.T) {
+	stopped := rentRule()
+	stopped.Stopped = true
+	a := recurringApp(t, stopped)
+	a.EditRecurring("rent")
+	moved := stopped
+	moved.StartDate = "2026-12-01"
+	s := entrySettings()
+	s.RecurringRules = []rules.RecurringRule{moved}
+	useSettings(a, s)
+	if sub, ok := a.RecurringResume(); !ok || sub.Changes[0] != (rules.ResumeRecurringRule{ID: "rent", ResumedFrom: "2026-12-01"}) {
+		t.Errorf("別台把開始日改成 12/1 後重新開始 %+v", sub)
+	}
+}
