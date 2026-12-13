@@ -13,6 +13,7 @@ import (
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 const screensEnv = "KURAMAI_SCREENS"
@@ -197,6 +198,12 @@ func stills() []still {
 		{"recurring-form-weekly", func(t *testing.T) *appTester {
 			tt := screenRecurring(t)
 			tap(t, tt, "新增定期交易", "每週", "次數")
+			return tt
+		}},
+		{"recurring-form-stop", func(t *testing.T) *appTester {
+			tt := screenRecurring(t, recurringRules()...)
+			tap(t, tt, "房租，每月 5 日，下一筆 12/5", "停止")
+			tt.Scroll(ui.Point{X: 200, Y: 400}, 0, 2000)
 			return tt
 		}},
 		{"recurring-schedule", func(t *testing.T) *appTester {

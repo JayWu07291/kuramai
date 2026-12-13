@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -179,7 +180,7 @@ func (a *app) recurringForm(f *screen.RecurringForm) {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() { a.recurringContent(f) })
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() { a.recurringPeriod(f) })
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				a.dateFieldUpTo("開始日", f.Start, true, nil, nil, nil)
+				a.dateFieldUpTo("開始日", f.Start, true, true, nil, nil, nil)
 			})
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() { a.recurringEnd(f) })
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Margin(-8, 0, 0)).Children(func() {
@@ -191,9 +192,9 @@ func (a *app) recurringForm(f *screen.RecurringForm) {
 			if f.Editing() {
 				ui.Row().Style(s.Width(s.Fill), s.Margin(8, 0, 0)).Children(func() {
 					if f.Stopped {
-						a.pillOf("重新開始", pillPage, false, sending, a.resumeRecurring)
+						a.iconPill(a.pillOf("重新開始", pillPage, false, sending, a.resumeRecurring), repeatIcon, false)
 					} else {
-						a.pillOf("停止", pillPage, true, sending, func() { a.recurring.askingStop.Set(true) })
+						a.iconPill(a.pillOf("停止", pillPage, true, sending, func() { a.recurring.askingStop.Set(true) }), closeIcon, true)
 					}
 				})
 			}
@@ -226,6 +227,17 @@ func (a *app) recurringForm(f *screen.RecurringForm) {
 	})
 }
 
+func (a *app) iconPill(pill ui.Element, icon *ui.SVG, danger bool) {
+	pill.Style(s.Gap(8)).Children(func() {
+		ui.Icon(icon).Key("icon").Style(s.FontSize(20), s.Order(-1), s.TextColor(a.color(func(r roles) s.Color {
+			if danger {
+				return r.Danger
+			}
+			return r.Text
+		})))
+	})
+}
+
 func formLabel(text string) {
 	ui.Text(text).Style(s.Padding(0, 16), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 }
@@ -236,6 +248,7 @@ type contentRow struct {
 	blank      func() bool
 	icon       func() *ui.SVG
 	iconColor  func() s.Color
+	ring       func() bool
 	open       func()
 }
 
@@ -260,7 +273,7 @@ func (a *app) recurringContent(f *screen.RecurringForm) {
 			a.recurring.itemOpen.Set(true)
 		}}
 	amount := contentRow{key: "rule-amount", label: "金額", value: f.AmountText, blank: f.Amount.Blank, icon: fixed(cardIcon), iconColor: muted,
-		open: func() { a.recurring.pad.Set(true) }}
+		ring: a.recurring.pad.Get, open: func() { a.recurring.pad.Set(true) }}
 	a.card("recurring-content", func() {
 		ui.DynamicOn(func() bool { return f.Kind.Get() == rules.KindTransfer }, func(transfer bool) {
 			rows := []contentRow{sub, account, merchant, item, amount}
@@ -275,8 +288,14 @@ func (a *app) recurringContent(f *screen.RecurringForm) {
 }
 
 func (a *app) contentLine(r contentRow, line bool) {
-	ui.Row().Key(r.key).Style(s.Width(s.Fill), s.Height(formRow), s.Padding(0, 12, 0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
-		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(func() string { return r.label + " " + r.value() }).Focusable().OnClick(r.open).Children(func() {
+	row := ui.Row().Key(r.key).Style(s.Width(s.Fill), s.Height(formRow), s.Padding(0, 12, 0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
+		s.Pressed(s.Opacity(0.6)))
+	a.roundedBox(row, func(roles) s.Color { return s.Transparent }, func() ringKind {
+		if r.ring != nil && r.ring() {
+			return ringAccent
+		}
+		return ringNone
+	}, 0).Role(ui.RoleButton).Label(func() string { return r.label + " " + r.value() }).Focusable().OnClick(r.open).Children(func() {
 		ui.Icon(r.icon).Style(s.FontSize(24), s.TextColor(r.iconColor), s.NoShrink(true))
 		ui.Text(r.label).Style(s.Width(formLabelW), s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		ui.Text(r.value).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.End), s.FontSize(17), s.SingleLine(true), s.TextColor(a.color(func(rl roles) s.Color {
@@ -292,11 +311,11 @@ func (a *app) contentLine(r contentRow, line bool) {
 	})
 }
 
-func (a *app) countStepper(key, lead string, text func() string, down, up string, atMin func() bool, step func(int)) {
-	ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.Padding(0, 0, 0, 8)).Children(func() {
+func (a *app) countStepper(key, lead string, height, valueWidth float32, text func() string, down, up string, atMin func() bool, step func(int)) {
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(height), s.Align(s.Center), s.Padding(0, 0, 0, 8)).Children(func() {
 		ui.Text(lead).Style(s.Grow(1), s.FontSize(17))
 		a.stepButton(down, "−", atMin, func() { step(-1) })
-		ui.Text(text).Style(s.Width(88), s.TextAlign(s.Center), s.FontSize(17), s.SingleLine(true)).Role(ui.RoleStatus)
+		ui.Text(text).Style(s.Width(valueWidth), s.TextAlign(s.Center), s.FontSize(17), s.SingleLine(true)).Role(ui.RoleStatus)
 		a.stepButton(up, "+", func() bool { return false }, func() { step(1) })
 	})
 }
@@ -323,7 +342,7 @@ func (a *app) recurringPeriod(f *screen.RecurringForm) {
 	}
 	a.segmented("週期", thirdWidth, segs)
 	a.rounded(ui.Column().Key("period-card").Style(s.Width(s.Fill), s.Padding(4, 8, 8), s.Gap(4)), surface, cardRadius).Children(func() {
-		a.countStepper("interval", "間隔", f.IntervalText, "減 1", "加 1", func() bool { return f.Interval.Get() <= 1 }, f.StepInterval)
+		a.countStepper("interval", "間隔", tapTarget, 88, f.IntervalText, "減 1", "加 1", func() bool { return f.Interval.Get() <= 1 }, f.StepInterval)
 		ui.DynamicOn(f.Freq.Get, func(freq rules.RecurringFreq) {
 			switch freq {
 			case rules.FreqWeekly:
@@ -392,10 +411,10 @@ func (a *app) recurringEnd(f *screen.RecurringForm) {
 	ui.DynamicOn(f.EndKind.Get, func(end rules.RecurringEndKind) {
 		switch end {
 		case rules.EndUntil:
-			a.dateFieldUpTo("結束日", f.EndDate, true, nil, nil, nil)
+			a.dateFieldUpTo("結束日", f.EndDate, true, false, nil, nil, nil)
 		case rules.EndCount:
 			a.rounded(ui.Row().Key("count").Style(s.Width(s.Fill), s.Padding(0, 4, 0, 8)), surface, inputRadius).Children(func() {
-				a.countStepper("count-stepper", "共", f.CountText, "少 1 次", "多 1 次", func() bool { return f.EndCount.Get() <= f.MinCount() }, f.StepCount)
+				a.countStepper("count-stepper", "共", 48, 72, f.CountText, "少 1 次", "多 1 次", func() bool { return f.EndCount.Get() <= f.MinCount() }, f.StepCount)
 			})
 		}
 	})
@@ -450,7 +469,7 @@ func (a *app) recurringPicker(f *screen.RecurringForm) {
 							a.card("pick-"+g.Name, func() {
 								for i, c := range g.Choices {
 									a.listRow(listItem{key: c.ID, title: c.Name, icon: categoryIcon(c.Icon), iconColor: a.swatch(c.Swatch), height: singleRow,
-										line: lineIf(i < len(g.Choices)-1), checked: func() bool { return f.Subcategory.Get() == c.ID },
+										line: lineIf(i < len(g.Choices)-1, iconLine), checked: func() bool { return f.Subcategory.Get() == c.ID },
 										open: func() { f.ChooseSubcategory(c.ID); closePick() }})
 								}
 							})
@@ -468,7 +487,7 @@ func (a *app) recurringPicker(f *screen.RecurringForm) {
 					ui.Column().Style(s.Width(s.Fill), s.Padding(16, pageX, 0)).Children(func() {
 						a.card("pick-list", func() {
 							for i, c := range list {
-								a.listRow(listItem{key: "c-" + c.ID, title: c.Name, height: singleRow, line: lineIf(i < len(list)-1),
+								a.listRow(listItem{key: "c-" + c.ID, title: c.Name, height: singleRow, line: lineIf(i < len(list)-1, textLine),
 									checked: func() bool { return current() == c.ID }, open: func() { choose(c.ID); closePick() }})
 							}
 						})
@@ -479,9 +498,9 @@ func (a *app) recurringPicker(f *screen.RecurringForm) {
 	})
 }
 
-func lineIf(more bool) float32 {
+func lineIf(more bool, inset float32) float32 {
 	if more {
-		return textLine
+		return inset
 	}
 	return 0
 }
@@ -508,7 +527,7 @@ func (a *app) recurringSchedule(f *screen.RecurringForm) {
 							}
 						})
 						ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget))), s.JustifyItems(s.Center), s.Align(s.Center)).Children(func() {
-							for w, week := range datedWeeks(screen.MonthWeeks(m.Month)) {
+							for w, week := range screen.MonthWeeks(m.Month) {
 								for i, date := range week {
 									if date == "" {
 										ui.Row().Key("blank-" + strconv.Itoa(w) + "-" + strconv.Itoa(i))
@@ -518,7 +537,7 @@ func (a *app) recurringSchedule(f *screen.RecurringForm) {
 									if on[date] {
 										label += "，排定日"
 									}
-									a.dayDot(dayCell{row: tapTarget, size: monthDay}, date, func() bool { return on[date] }, a.state.Today).Role(ui.RoleImage).Label(label)
+									a.scheduleDot(date, on[date]).Label(label)
 								}
 							}
 						})
@@ -526,6 +545,31 @@ func (a *app) recurringSchedule(f *screen.RecurringForm) {
 				}
 			})
 		})
+	})
+}
+
+func (a *app) scheduleDot(date string, on bool) ui.Element {
+	dot := ui.Row().Key(date).Style(s.Width(monthDay), s.Height(monthDay), s.Justify(s.Center), s.Align(s.Center)).Role(ui.RoleImage)
+	return a.roundedBox(dot, func(r roles) s.Color {
+		if on {
+			return r.Accent
+		}
+		return s.Transparent
+	}, nil, circle).Children(func() {
+		today := ui.Untrack(a.state.Today) == date
+		attrs := []s.Attr{s.FontSize(17), s.TextColor(a.color(func(r roles) s.Color {
+			switch {
+			case on:
+				return r.AccentText
+			case today:
+				return r.Accent
+			}
+			return r.TextMuted
+		}))}
+		if on || today {
+			attrs = append(attrs, s.FontWeight(s.Semibold))
+		}
+		ui.Text(strings.TrimPrefix(date[8:], "0")).Style(attrs...)
 	})
 }
 

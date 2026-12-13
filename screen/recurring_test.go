@@ -285,3 +285,66 @@ func TestSwitchingAnEndlessRuleToAnEndDateStartsFromTheEndOfNextYear(t *testing.
 		t.Errorf("改成到某天後結束日 %s、下一次 %q", f.EndDate.Get(), f.NextText())
 	}
 }
+
+func TestEditingKeepsTheRuleCurrencyUntilTheAccountChanges(t *testing.T) {
+	r := rentRule()
+	r.ID, r.Item, r.PaymentMethod, r.Amount, r.Currency = "cloud", "雲端", rules.MethodCard, 10_000, "USD"
+	a := recurringApp(t, r)
+	a.EditRecurring("cloud")
+	f := a.RecurringForm.Get()
+	if f.AmountText() != screen.FormatAmount(-10_000, "USD") {
+		t.Errorf("美元訂閱的金額 %q", f.AmountText())
+	}
+	f.StepInterval(1)
+	if got := saveRecurring(t, a).Changes[0].(rules.SaveRecurringRule).Rule; got.Currency != "USD" || got.Amount != 10_000 {
+		t.Errorf("只改週期卻存成 %s %d", got.Currency, got.Amount)
+	}
+	b := recurringApp(t, r)
+	b.EditRecurring("cloud")
+	g := b.RecurringForm.Get()
+	g.ChooseAccount("cash")
+	if g.Rule().Currency != "TWD" {
+		t.Errorf("改成現金帳戶後幣別 %s", g.Rule().Currency)
+	}
+}
+
+func TestAnOpenFormFollowsTheCursorOfAnotherDevicesGeneration(t *testing.T) {
+	a := recurringApp(t, rentRule())
+	a.EditRecurring("rent")
+	f := a.RecurringForm.Get()
+	f.ToggleMonthDay(10)
+	if f.PastCount() != 1 {
+		t.Fatalf("加上 10 日後補記 %d 筆", f.PastCount())
+	}
+	moved := rentRule()
+	moved.LastGenerated, moved.GeneratedCount = "2026-11-10", 12
+	s := entrySettings()
+	s.RecurringRules = []rules.RecurringRule{moved}
+	useSettings(a, s)
+	if f.PastCount() != 0 || f.PastNote() != "已產生 12 次" {
+		t.Errorf("同步帶來 11/10 已產生後補記 %d 筆（%q）", f.PastCount(), f.PastNote())
+	}
+	if sub := saveRecurring(t, a); len(sub.Changes) != 1 {
+		t.Errorf("送出 %d 個變更，11/10 已產生過不能再補", len(sub.Changes))
+	}
+}
+
+func TestTheScheduleStartsAtTheNextScheduledDateEvenYearsAway(t *testing.T) {
+	a := recurringApp(t)
+	a.NewRecurring()
+	f := a.RecurringForm.Get()
+	f.Freq.Set(rules.FreqYearly)
+	f.StepInterval(4)
+	if months := f.Schedule(); len(months) != 1 || months[0].Month != "2031-11" || f.NextText() != "2031/11/12 星期三" {
+		t.Errorf("下一次在 5 年後的排定日 %+v（下一次 %q）", months, f.NextText())
+	}
+}
+
+func TestAnEndedRuleStillShowsItsEndCondition(t *testing.T) {
+	r := rentRule()
+	r.EndKind, r.EndCount = rules.EndCount, 11
+	g := recurringApp(t, r).RecurringGroups()
+	if d := g[0].Rows[0].Detail; d != "每月 5 日・已結束・剩 0 次" {
+		t.Errorf("已結束的列 %q", d)
+	}
+}

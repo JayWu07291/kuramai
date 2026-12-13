@@ -205,6 +205,7 @@ func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.Mer
 	}
 	a.entryUse()
 	a.buildHome()
+	a.followRecurringCursor(s)
 }
 
 func (a *App) SetHomeMonth(data view.HomeMonthData) {

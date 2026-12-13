@@ -823,10 +823,10 @@ func formChangeOf(change *ui.Signal[screen.FormChange]) {
 }
 
 func (a *app) dateField(name string, date *ui.Signal[string], onPage bool, onChange func(), problem func() string) {
-	a.dateFieldUpTo(name, date, onPage, a.state.Today, onChange, problem)
+	a.dateFieldUpTo(name, date, onPage, true, a.state.Today, onChange, problem)
 }
 
-func (a *app) dateFieldUpTo(name string, date *ui.Signal[string], onPage bool, latest func() string, onChange func(), problem func() string) {
+func (a *app) dateFieldUpTo(name string, date *ui.Signal[string], onPage, heading bool, latest func() string, onChange func(), problem func() string) {
 	open := ui.NewSignal(false)
 	month := ui.NewSignal(monthOfDate(date.Peek()))
 	ui.Watch(open.Get, func(on, _ bool) { a.accounts.dateDialogOpen = on })
@@ -854,7 +854,9 @@ func (a *app) dateFieldUpTo(name string, date *ui.Signal[string], onPage bool, l
 		return problem()
 	}
 	ui.Column().Key("date-"+name).Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		sectionTitle(name)
+		if heading {
+			sectionTitle(name)
+		}
 		pill := ui.Row().Style(s.Width(s.Fill), s.Height(48), s.Align(s.Center))
 		if name == "開帳日" && !onPage && a.accounts.openingShake != nil {
 			pill.Style(ui.LivePose(ui.AnimatedPose{X: a.accounts.openingShake}))

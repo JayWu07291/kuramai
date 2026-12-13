@@ -64,9 +64,9 @@ func (a *App) RecurringGroups() []RecurringGroup {
 			parts = append(parts, "已結束")
 		} else {
 			parts = append(parts, "下一筆 "+shortDate(next, a.today.Get()))
-			if end := endText(r); end != "" {
-				parts = append(parts, end)
-			}
+		}
+		if end := endText(r); end != "" {
+			parts = append(parts, end)
 		}
 		row.Detail = strings.Join(parts, "・")
 		active = append(active, running{row: row, next: next})
@@ -218,9 +218,9 @@ type RecurringForm struct {
 	EndDate     *ui.Signal[string]
 	EndCount    *ui.Signal[int]
 	Stopped     bool
-	Made        int
 	Change      *ui.Signal[FormChange]
 
+	cursor   *ui.Signal[ruleCursor]
 	base     rules.RecurringRule
 	settings rules.Settings
 	today    string
@@ -308,13 +308,36 @@ func newRecurringForm(s rules.Settings, today string, r rules.RecurringRule) *Re
 		EndDate:     ui.NewSignal(endDate),
 		EndCount:    ui.NewSignal(endCount),
 		Stopped:     r.Stopped,
-		Made:        r.GeneratedCount,
 		Change:      ui.NewSignal(FormChange{}),
+		cursor:      ui.NewSignal(cursorOf(r)),
 		base:        r,
 		settings:    s,
 		today:       today,
 	}
 }
+
+type ruleCursor struct {
+	lastGenerated string
+	generated     int
+}
+
+func cursorOf(r rules.RecurringRule) ruleCursor {
+	return ruleCursor{lastGenerated: r.LastGenerated, generated: r.GeneratedCount}
+}
+
+func (a *App) followRecurringCursor(s rules.Settings) {
+	f := a.RecurringForm.Peek()
+	if f == nil || !f.Editing() {
+		return
+	}
+	for _, r := range s.RecurringRules {
+		if r.ID == f.ID {
+			f.cursor.Set(cursorOf(r))
+		}
+	}
+}
+
+func (f *RecurringForm) made() int { return f.cursor.Get().generated }
 
 func twoDigits(n int) string {
 	if n < 10 {
@@ -472,7 +495,11 @@ func (f *RecurringForm) fitToAccount() {
 }
 
 func (f *RecurringForm) currency() string {
-	if p, ok := f.accounts()[f.Account.Get()]; ok {
+	id := f.Account.Get()
+	if id == f.base.AccountID && f.base.Currency != "" {
+		return f.base.Currency
+	}
+	if p, ok := f.accounts()[id]; ok {
 		return p.Currency
 	}
 	return rules.HomeCurrency
@@ -546,7 +573,7 @@ func (f *RecurringForm) ShiftYearDate(days int) {
 }
 func (f *RecurringForm) ShiftStart(days int)   { f.Start.Set(ShiftDay(f.Start.Peek(), days)) }
 func (f *RecurringForm) ShiftEndDate(days int) { f.EndDate.Set(ShiftDay(f.EndDate.Peek(), days)) }
-func (f *RecurringForm) MinCount() int         { return max(1, f.Made+1) }
+func (f *RecurringForm) MinCount() int         { return max(1, f.made()+1) }
 func (f *RecurringForm) StepCount(delta int) {
 	f.EndCount.Set(max(f.MinCount(), f.EndCount.Peek()+delta))
 }
@@ -562,6 +589,8 @@ func (f *RecurringForm) YearDateText() string {
 
 func (f *RecurringForm) Rule() rules.RecurringRule {
 	r := f.base
+	c := f.cursor.Get()
+	r.LastGenerated, r.GeneratedCount = c.lastGenerated, c.generated
 	r.ID = f.ID
 	r.Kind = f.Kind.Get()
 	r.AccountID = f.Account.Get()
@@ -634,8 +663,8 @@ func (f *RecurringForm) PastNote() string {
 		}
 		return "開始日在過去：儲存時補上 " + strconv.Itoa(n) + " 筆"
 	}
-	if f.Made > 0 {
-		return "已產生 " + strconv.Itoa(f.Made) + " 次"
+	if f.made() > 0 {
+		return "已產生 " + strconv.Itoa(f.made()) + " 次"
 	}
 	return ""
 }
@@ -672,7 +701,11 @@ func (f *RecurringForm) Schedule() []ScheduleMonth {
 		return nil
 	}
 	var out []ScheduleMonth
-	for _, d := range rules.PreviewScheduledDates(f.Rule(), f.scheduleFrom(), scheduleMonths, scheduleYears) {
+	next := f.next()
+	if next == "" {
+		return nil
+	}
+	for _, d := range rules.PreviewScheduledDates(f.Rule(), next, scheduleMonths, scheduleYears) {
 		month := MonthOf(d)
 		if n := len(out); n == 0 || out[n-1].Month != month {
 			out = append(out, ScheduleMonth{Month: month, Title: MonthLabel(month)})
