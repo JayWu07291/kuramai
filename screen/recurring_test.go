@@ -348,3 +348,60 @@ func TestAnEndedRuleStillShowsItsEndCondition(t *testing.T) {
 		t.Errorf("已結束的列 %q", d)
 	}
 }
+
+func TestAnOpenFormFollowsAStopFromAnotherDevice(t *testing.T) {
+	a := recurringApp(t, rentRule())
+	a.EditRecurring("rent")
+	f := a.RecurringForm.Get()
+	f.ToggleMonthDay(10)
+	stopped := rentRule()
+	stopped.Stopped = true
+	s := entrySettings()
+	s.RecurringRules = []rules.RecurringRule{stopped}
+	useSettings(a, s)
+	if !f.Stopped() || f.CanSave() || f.PastCount() != 0 || f.NextText() != "已停止" {
+		t.Errorf("別台停止後：停止 %v、能儲存 %v、補記 %d 筆、下一次 %q", f.Stopped(), f.CanSave(), f.PastCount(), f.NextText())
+	}
+	if _, ok := a.RecurringSave(noon()); ok {
+		t.Error("已停止的規則還能存並補記")
+	}
+}
+
+func TestAFormLeftOpenOvernightCountsWithTheNewDay(t *testing.T) {
+	a := recurringApp(t)
+	a.NewRecurring()
+	f := a.RecurringForm.Get()
+	typeRuleAmount(f, "100")
+	a.Reopen("2026-12-13")
+	if f.PastCount() != 1 || f.NextText() != "2027/01/12 星期二" {
+		t.Errorf("隔月打開後補記 %d 筆、下一次 %q，要補 12/12", f.PastCount(), f.NextText())
+	}
+}
+
+func TestATransferAlwaysUsesTheCurrencyOfItsAccounts(t *testing.T) {
+	r := rentRule()
+	r.ID, r.PaymentMethod, r.Amount, r.Currency = "cloud", rules.MethodCard, 10_000, "USD"
+	a := recurringApp(t, r)
+	a.EditRecurring("cloud")
+	f := a.RecurringForm.Get()
+	f.SetKind(rules.KindTransfer)
+	if f.Rule().Currency != "TWD" || f.AmountText() != "$10" {
+		t.Errorf("改成轉帳後幣別 %s、金額 %q", f.Rule().Currency, f.AmountText())
+	}
+}
+
+func TestAnEndDateBeforeTheStartIsMarkedOnTheField(t *testing.T) {
+	a := recurringApp(t)
+	a.NewRecurring()
+	f := a.RecurringForm.Get()
+	typeRuleAmount(f, "100")
+	f.EndKind.Set(rules.EndUntil)
+	f.EndDate.Set("2026-11-01")
+	if f.EndProblem() != "結束日不能早於開始日" || f.CanSave() {
+		t.Errorf("結束日早於開始日：%q（能儲存 %v）", f.EndProblem(), f.CanSave())
+	}
+	f.EndKind.Set(rules.EndNever)
+	if f.EndProblem() != "" || !f.CanSave() {
+		t.Errorf("不結束時還是 %q", f.EndProblem())
+	}
+}

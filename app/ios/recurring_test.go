@@ -60,7 +60,7 @@ func TestAPastStartDateAsksBeforeRecordingThePassedScheduledDates(t *testing.T) 
 	tap(t, tt, "前一天", "前一天")
 	wantTexts(t, tt, "開始日在過去：儲存時補上 1 筆")
 	tap(t, tt, "新增")
-	wantTexts(t, tt, "將產生 1 筆交易")
+	wantTexts(t, tt, "將產生 1 筆交易，要儲存嗎？")
 	if n := liveCount(t, a); n != 0 {
 		t.Fatalf("確認之前就寫入了 %d 筆", n)
 	}

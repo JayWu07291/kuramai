@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	scheduleMonths = 12
-	scheduleYears  = 3
-	nextLookYears  = 100
+	scheduleMonths  = 12
+	defaultEndCount = 12
+	scheduleYears   = 3
+	nextLookYears   = 100
 )
 
 type RecurringRow struct {
@@ -217,13 +218,12 @@ type RecurringForm struct {
 	EndKind     *ui.Signal[rules.RecurringEndKind]
 	EndDate     *ui.Signal[string]
 	EndCount    *ui.Signal[int]
-	Stopped     bool
 	Change      *ui.Signal[FormChange]
 
 	cursor   *ui.Signal[ruleCursor]
 	base     rules.RecurringRule
 	settings rules.Settings
-	today    string
+	today    *ui.Signal[string]
 }
 
 const yearDateYear = "2028"
@@ -236,9 +236,9 @@ func (a *App) NewRecurring() {
 	r := rules.RecurringRule{
 		Kind: rules.KindExpense, Freq: rules.FreqMonthly, Interval: 1, StartDate: start, EndKind: rules.EndNever,
 		Weekdays: []int{isoWeekday(t.Weekday())}, MonthDays: []int{t.Day()}, YearMonth: int(t.Month()), YearDay: t.Day(),
-		EndCount: scheduleMonths,
+		EndCount: defaultEndCount,
 	}
-	f := newRecurringForm(s, today, r)
+	f := newRecurringForm(s, a.today, r)
 	f.Subcategory.Set(f.firstSubcategory(rules.KindExpense))
 	if acc := f.AccountChoices(); len(acc) > 0 {
 		f.Account.Set(acc[0].ID)
@@ -250,7 +250,7 @@ func (a *App) EditRecurring(id string) {
 	s := a.settingsBase.Peek()
 	for _, r := range s.RecurringRules {
 		if r.ID == id {
-			f := newRecurringForm(s, a.today.Peek(), r)
+			f := newRecurringForm(s, a.today, r)
 			f.ID = r.ID
 			if r.Amount > 0 {
 				f.Amount.setShowing(r.Currency, r.Amount, false)
@@ -270,13 +270,13 @@ func defaultEndDate(today string) string {
 
 func isoWeekday(d time.Weekday) int { return (int(d)+6)%7 + 1 }
 
-func newRecurringForm(s rules.Settings, today string, r rules.RecurringRule) *RecurringForm {
+func newRecurringForm(s rules.Settings, today *ui.Signal[string], r rules.RecurringRule) *RecurringForm {
 	endDate, endCount := r.EndDate, r.EndCount
 	if endDate == "" {
-		endDate = defaultEndDate(today)
+		endDate = defaultEndDate(today.Peek())
 	}
 	if endCount < 1 {
-		endCount = max(scheduleMonths, r.GeneratedCount+1)
+		endCount = max(defaultEndCount, r.GeneratedCount+1)
 	}
 	weekdays, monthDays := r.Weekdays, r.MonthDays
 	t, _ := time.Parse(time.DateOnly, r.StartDate)
@@ -307,7 +307,6 @@ func newRecurringForm(s rules.Settings, today string, r rules.RecurringRule) *Re
 		EndKind:     ui.NewSignal(r.EndKind),
 		EndDate:     ui.NewSignal(endDate),
 		EndCount:    ui.NewSignal(endCount),
-		Stopped:     r.Stopped,
 		Change:      ui.NewSignal(FormChange{}),
 		cursor:      ui.NewSignal(cursorOf(r)),
 		base:        r,
@@ -319,11 +318,15 @@ func newRecurringForm(s rules.Settings, today string, r rules.RecurringRule) *Re
 type ruleCursor struct {
 	lastGenerated string
 	generated     int
+	stopped       bool
+	resumedFrom   string
 }
 
 func cursorOf(r rules.RecurringRule) ruleCursor {
-	return ruleCursor{lastGenerated: r.LastGenerated, generated: r.GeneratedCount}
+	return ruleCursor{lastGenerated: r.LastGenerated, generated: r.GeneratedCount, stopped: r.Stopped, resumedFrom: r.ResumedFrom}
 }
+
+func (f *RecurringForm) Stopped() bool { return f.cursor.Get().stopped }
 
 func (a *App) followRecurringCursor(s rules.Settings) {
 	f := a.RecurringForm.Peek()
@@ -496,7 +499,7 @@ func (f *RecurringForm) fitToAccount() {
 
 func (f *RecurringForm) currency() string {
 	id := f.Account.Get()
-	if id == f.base.AccountID && f.base.Currency != "" {
+	if id == f.base.AccountID && f.base.Currency != "" && f.Kind.Get() != rules.KindTransfer {
 		return f.base.Currency
 	}
 	if p, ok := f.accounts()[id]; ok {
@@ -571,9 +574,7 @@ func (f *RecurringForm) MonthDayOn(d int) bool { return slices.Contains(f.MonthD
 func (f *RecurringForm) ShiftYearDate(days int) {
 	f.YearDate.Set(yearDateYear + ShiftDay(f.YearDate.Peek(), days)[4:])
 }
-func (f *RecurringForm) ShiftStart(days int)   { f.Start.Set(ShiftDay(f.Start.Peek(), days)) }
-func (f *RecurringForm) ShiftEndDate(days int) { f.EndDate.Set(ShiftDay(f.EndDate.Peek(), days)) }
-func (f *RecurringForm) MinCount() int         { return max(1, f.made()+1) }
+func (f *RecurringForm) MinCount() int { return max(1, f.made()+1) }
 func (f *RecurringForm) StepCount(delta int) {
 	f.EndCount.Set(max(f.MinCount(), f.EndCount.Peek()+delta))
 }
@@ -590,7 +591,7 @@ func (f *RecurringForm) YearDateText() string {
 func (f *RecurringForm) Rule() rules.RecurringRule {
 	r := f.base
 	c := f.cursor.Get()
-	r.LastGenerated, r.GeneratedCount = c.lastGenerated, c.generated
+	r.LastGenerated, r.GeneratedCount, r.Stopped, r.ResumedFrom = c.lastGenerated, c.generated, c.stopped, c.resumedFrom
 	r.ID = f.ID
 	r.Kind = f.Kind.Get()
 	r.AccountID = f.Account.Get()
@@ -644,14 +645,14 @@ func (f *RecurringForm) daysPicked() bool {
 }
 
 func (f *RecurringForm) CanSave() bool {
-	return !f.Stopped && !f.Amount.Blank() && f.Amount.amount() > 0 && f.daysPicked() && f.Change.Get().State != ChangeSending
+	return !f.Stopped() && f.EndProblem() == "" && !f.Amount.Blank() && f.Amount.amount() > 0 && f.daysPicked() && f.Change.Get().State != ChangeSending
 }
 
 func (f *RecurringForm) PastDates() []string {
-	if f.Stopped || !f.daysPicked() {
+	if f.Stopped() || !f.daysPicked() {
 		return nil
 	}
-	return rules.DueScheduledDates(f.Rule(), f.today, nil)
+	return rules.DueScheduledDates(f.Rule(), f.today.Get(), nil)
 }
 
 func (f *RecurringForm) PastCount() int { return len(f.PastDates()) }
@@ -669,10 +670,17 @@ func (f *RecurringForm) PastNote() string {
 	return ""
 }
 
-func (f *RecurringForm) scheduleFrom() string { return max(ShiftDay(f.today, 1), f.Start.Get()) }
+func (f *RecurringForm) scheduleFrom() string { return max(ShiftDay(f.today.Get(), 1), f.Start.Get()) }
+
+func (f *RecurringForm) EndProblem() string {
+	if f.EndKind.Get() == rules.EndUntil && f.EndDate.Get() < f.Start.Get() {
+		return "結束日不能早於開始日"
+	}
+	return ""
+}
 
 func (f *RecurringForm) next() string {
-	if f.Stopped || !f.daysPicked() {
+	if f.Stopped() || !f.daysPicked() {
 		return ""
 	}
 	return nextScheduled(f.Rule(), f.scheduleFrom())
@@ -680,12 +688,12 @@ func (f *RecurringForm) next() string {
 
 func (f *RecurringForm) NextText() string {
 	switch next := f.next(); {
-	case f.Stopped:
+	case f.Stopped():
 		return "已停止"
 	case next == "":
 		return "沒有下一次"
 	default:
-		return DateTitle(next, f.today)
+		return DateTitle(next, f.today.Get())
 	}
 }
 
@@ -697,7 +705,7 @@ type ScheduleMonth struct {
 }
 
 func (f *RecurringForm) Schedule() []ScheduleMonth {
-	if f.Stopped || !f.daysPicked() {
+	if f.Stopped() || !f.daysPicked() {
 		return nil
 	}
 	var out []ScheduleMonth
@@ -730,7 +738,7 @@ func (f *RecurringForm) SaveToast() string {
 
 func (a *App) RecurringSave(now time.Time) (Submission, bool) {
 	f := a.RecurringForm.Peek()
-	if f == nil || f.Stopped {
+	if f == nil || ui.Untrack(f.Stopped) {
 		return Submission{}, false
 	}
 	if equalsWhereWaiting(f.Amount) || !ui.Untrack(f.CanSave) {
@@ -757,7 +765,7 @@ func (a *App) RecurringSave(now time.Time) (Submission, bool) {
 
 func (a *App) RecurringStop() (Submission, bool) {
 	f := a.RecurringForm.Peek()
-	if f == nil || !f.Editing() || f.Stopped {
+	if f == nil || !f.Editing() || ui.Untrack(f.Stopped) {
 		return Submission{}, false
 	}
 	return a.sendChanges(f.Change, rules.StopRecurringRule{ID: f.ID})
@@ -765,7 +773,7 @@ func (a *App) RecurringStop() (Submission, bool) {
 
 func (a *App) RecurringResume() (Submission, bool) {
 	f := a.RecurringForm.Peek()
-	if f == nil || !f.Editing() || !f.Stopped {
+	if f == nil || !f.Editing() || !ui.Untrack(f.Stopped) {
 		return Submission{}, false
 	}
 	from := max(ShiftDay(a.today.Peek(), 1), f.base.StartDate)

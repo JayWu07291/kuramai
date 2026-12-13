@@ -190,12 +190,14 @@ func (a *app) recurringForm(f *screen.RecurringForm) {
 				})
 			})
 			if f.Editing() {
-				ui.Row().Style(s.Width(s.Fill), s.Margin(8, 0, 0)).Children(func() {
-					if f.Stopped {
-						a.iconPill(a.pillOf("重新開始", pillPage, false, sending, a.resumeRecurring), repeatIcon, false)
-					} else {
-						a.iconPill(a.pillOf("停止", pillPage, true, sending, func() { a.recurring.askingStop.Set(true) }), closeIcon, true)
-					}
+				ui.DynamicOn(f.Stopped, func(stopped bool) {
+					ui.Row().Style(s.Width(s.Fill), s.Margin(8, 0, 0)).Children(func() {
+						if stopped {
+							a.iconPill(a.pillOf("重新開始", pillPage, false, sending, a.resumeRecurring), repeatIcon, false)
+						} else {
+							a.iconPill(a.pillOf("停止", pillPage, true, sending, func() { a.recurring.askingStop.Set(true) }), closeIcon, true)
+						}
+					})
 				})
 			}
 		})
@@ -391,7 +393,7 @@ func (a *app) dayToggle(label, text string, on func() bool, toggle func(), raise
 				}
 				return r.Text
 			})), s.Dynamic(func() s.Attr {
-				if on() {
+				if raisedOff || on() {
 					return s.FontWeight(s.Semibold)
 				}
 				return s.Attr{}
@@ -411,7 +413,7 @@ func (a *app) recurringEnd(f *screen.RecurringForm) {
 	ui.DynamicOn(f.EndKind.Get, func(end rules.RecurringEndKind) {
 		switch end {
 		case rules.EndUntil:
-			a.dateFieldUpTo("結束日", f.EndDate, true, false, nil, nil, nil)
+			a.dateFieldUpTo("結束日", f.EndDate, true, false, nil, nil, f.EndProblem)
 		case rules.EndCount:
 			a.rounded(ui.Row().Key("count").Style(s.Width(s.Fill), s.Padding(0, 4, 0, 8)), surface, inputRadius).Children(func() {
 				a.countStepper("count-stepper", "共", 48, 72, f.CountText, "少 1 次", "多 1 次", func() bool { return f.EndCount.Get() <= f.MinCount() }, f.StepCount)
@@ -574,7 +576,7 @@ func (a *app) scheduleDot(date string, on bool) ui.Element {
 }
 
 func (a *app) recurringDialogs(f *screen.RecurringForm) {
-	a.askDialog(a.recurring.askingPast, func() string { return "將產生 " + strconv.Itoa(f.PastCount()) + " 筆交易" },
+	a.askDialog(a.recurring.askingPast, func() string { return "將產生 " + strconv.Itoa(f.PastCount()) + " 筆交易，要儲存嗎？" },
 		"排定日已經過了的交易，儲存後立即記上。", "儲存", false, func() {
 			a.recurring.askingPast.Set(false)
 			a.sendRecurring()
