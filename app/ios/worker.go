@@ -14,6 +14,13 @@ type runner interface {
 
 const jobTimeout = 60 * time.Second
 
+func runJob(post func(func()), work func(ctx context.Context), then func()) {
+	ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+	defer cancel()
+	work(ctx)
+	post(then)
+}
+
 type dbWorker struct {
 	mu     sync.Mutex
 	wake   *sync.Cond
@@ -54,12 +61,7 @@ func (w *dbWorker) do(work func(ctx context.Context), then func()) {
 		w.mu.Unlock()
 		return
 	}
-	w.jobs = append(w.jobs, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
-		defer cancel()
-		work(ctx)
-		w.post(then)
-	})
+	w.jobs = append(w.jobs, func() { runJob(w.post, work, then) })
 	w.mu.Unlock()
 	w.wake.Signal()
 }
@@ -97,10 +99,7 @@ func (w *netWorker) do(work func(ctx context.Context), then func()) {
 	w.mu.Unlock()
 	go func() {
 		defer w.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
-		defer cancel()
-		work(ctx)
-		w.post(then)
+		runJob(w.post, work, then)
 	}()
 }
 

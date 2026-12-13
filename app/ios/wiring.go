@@ -44,23 +44,6 @@ func (a *app) ioDB(work func(ctx context.Context, b *backend), then func()) {
 	})
 }
 
-func (a *app) ioNet(work func(ctx context.Context, b *backend), then func()) {
-	if a.run == nil {
-		return
-	}
-	opened := false
-	a.run.doNet(func(ctx context.Context) {
-		if b := a.backend(); b != nil {
-			opened = true
-			work(ctx, b)
-		}
-	}, func() {
-		if opened {
-			then()
-		}
-	})
-}
-
 func (a *app) readFor() readFor {
 	return readFor{month: a.state.Month.Peek(), today: a.today(), query: a.state.SearchQuery.Peek(), account: a.state.AccountPageID()}
 }
@@ -123,18 +106,32 @@ func (a *app) start() {
 }
 
 func (a *app) syncNow() {
+	if a.run == nil {
+		return
+	}
 	online, today, now := a.state.Online(), a.today(), a.clock()
 	var delta syncDelta
 	var err error
-	a.ioNet(func(ctx context.Context, b *backend) {
+	opened := false
+	a.syncing++
+	a.run.doNet(func(ctx context.Context) {
+		b := a.backend()
+		if b == nil {
+			return
+		}
+		opened = true
 		delta, err = b.syncPipeline(ctx, online, today, now)
 	}, func() {
-		if delta.ledgerChanged {
-			a.reload()
-		} else if delta.syncChanged {
-			a.reloadSync()
+		a.syncing--
+		if opened {
+			if delta.ledgerChanged {
+				a.reload()
+			} else if delta.syncChanged {
+				a.reloadSync()
+			}
+			a.syncFailed(err)
 		}
-		a.syncFailed(err)
+		a.settle()
 	})
 }
 
@@ -207,32 +204,61 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 		return
 	}
 	f, now := a.readFor(), a.clock()
-	err := errNoLedger
-	var r reading
 	a.writing++
+	a.writeWithRates(sub, saved, done, f, now, rules.Rates{}, map[rules.RateDay]bool{})
+}
+
+func (a *app) writeWithRates(sub screen.Submission, saved string, done func(error), f readFor, now time.Time, r rules.Rates, tried map[rules.RateDay]bool) {
+	err := errNoLedger
+	var rd reading
+	var days []rules.RateDay
 	a.run.doDB(func(ctx context.Context) {
 		b := a.backend()
 		if b == nil {
 			return
 		}
-		if err = b.commit(ctx, sub.Changes, now); err == nil {
-			r = b.read(ctx, f)
+		if _, err = b.store.Commit(ctx, sub.Changes, now, r); err == nil {
+			rd = b.read(ctx, f)
+			return
 		}
+		days, _ = missingRateDays(err, tried)
 	}, func() {
-		a.writing--
-		done(err)
-		if err != nil {
-			a.platform.Haptic(HapticError)
-			a.showError("沒有存成：" + err.Error())
-		} else {
-			r.apply(&a.state)
-			if saved != "" {
-				a.showToast(saved)
-			}
-			a.wrote()
+		if len(days) > 0 {
+			var ferr error
+			a.run.doNet(func(ctx context.Context) {
+				b := a.backend()
+				if b == nil || b.rates == nil {
+					ferr = err
+					return
+				}
+				ferr = b.rates.FetchBatch(ctx, days, &r)
+			}, func() {
+				if ferr != nil {
+					a.finishWrite(ferr, rd, saved, done)
+					return
+				}
+				a.writeWithRates(sub, saved, done, f, now, r, tried)
+			})
+			return
 		}
-		a.settle()
+		a.finishWrite(err, rd, saved, done)
 	})
+}
+
+func (a *app) finishWrite(err error, r reading, saved string, done func(error)) {
+	a.writing--
+	done(err)
+	if err != nil {
+		a.platform.Haptic(HapticError)
+		a.showError("沒有存成：" + err.Error())
+	} else {
+		r.apply(&a.state)
+		if saved != "" {
+			a.showToast(saved)
+		}
+		a.wrote()
+	}
+	a.settle()
 }
 
 func (a *app) wrote() {
@@ -285,7 +311,7 @@ func (a *app) flush() {
 	a.background = true
 	waiting := a.cancelPush != nil
 	hasPending := len(a.pending) > 0
-	if !hasPending && !waiting && a.pushing == 0 && a.writing == 0 {
+	if !hasPending && !waiting && a.pushing == 0 && a.syncing == 0 && a.writing == 0 {
 		return
 	}
 	a.stopPush()
@@ -295,7 +321,7 @@ func (a *app) flush() {
 	pending := a.pending
 	a.pending = nil
 	for _, pw := range pending {
-		pw.flush()
+		pw.run()
 	}
 	if waiting {
 		a.pushNow()
@@ -304,7 +330,7 @@ func (a *app) flush() {
 }
 
 func (a *app) settle() {
-	if a.bgTask == nil || a.writing > 0 || a.pushing > 0 || a.cancelPush != nil || len(a.pending) > 0 {
+	if a.bgTask == nil || a.writing > 0 || a.pushing > 0 || a.syncing > 0 || a.cancelPush != nil || len(a.pending) > 0 {
 		return
 	}
 	if err := a.bgTask.Close(); err != nil {

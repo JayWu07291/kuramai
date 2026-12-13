@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sync"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
@@ -16,6 +15,7 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
+	"github.com/egoist/mygo/ui"
 )
 
 const pushDelay = 3 * time.Second
@@ -27,7 +27,6 @@ type backend struct {
 	coord  *ksync.Coordinator
 	creds  ksync.CredStore
 	rates  *rates.Client
-	syncMu sync.Mutex
 }
 
 type backendConfig struct {
@@ -93,8 +92,6 @@ type syncDelta struct {
 }
 
 func (b *backend) syncPipeline(ctx context.Context, online bool, today string, now time.Time) (syncDelta, error) {
-	b.syncMu.Lock()
-	defer b.syncMu.Unlock()
 	beforeSync, _ := b.coord.State()
 	beforePaired := b.paired()
 	var d syncDelta
@@ -134,16 +131,10 @@ func (b *backend) syncPipeline(ctx context.Context, online bool, today string, n
 	if !paired {
 		return finish(nil)
 	}
-	return finish(b.pushLocked(ctx))
+	return finish(b.push(ctx))
 }
 
 func (b *backend) push(ctx context.Context) error {
-	b.syncMu.Lock()
-	defer b.syncMu.Unlock()
-	return b.pushLocked(ctx)
-}
-
-func (b *backend) pushLocked(ctx context.Context) error {
 	if !b.paired() {
 		return nil
 	}
@@ -155,27 +146,32 @@ func (b *backend) pushLocked(ctx context.Context) error {
 	return err
 }
 
+func missingRateDays(err error, tried map[rules.RateDay]bool) ([]rules.RateDay, bool) {
+	var missing *rules.MissingError
+	if !errors.As(err, &missing) {
+		return nil, false
+	}
+	var days []rules.RateDay
+	for _, it := range missing.Items {
+		if it.Kind != rules.MissingMarketRate {
+			return nil, false
+		}
+		d := rules.RateDay{Currency: it.ID, Date: it.Date}
+		if !tried[d] {
+			tried[d] = true
+			days = append(days, d)
+		}
+	}
+	return days, len(days) > 0
+}
+
 func (b *backend) commit(ctx context.Context, changes []rules.Change, now time.Time) error {
 	var r rules.Rates
 	tried := map[rules.RateDay]bool{}
 	for {
 		_, err := b.store.Commit(ctx, changes, now, r)
-		var missing *rules.MissingError
-		if !errors.As(err, &missing) {
-			return err
-		}
-		var days []rules.RateDay
-		for _, it := range missing.Items {
-			if it.Kind != rules.MissingMarketRate {
-				return err
-			}
-			d := rules.RateDay{Currency: it.ID, Date: it.Date}
-			if !tried[d] {
-				tried[d] = true
-				days = append(days, d)
-			}
-		}
-		if len(days) == 0 {
+		days, ok := missingRateDays(err, tried)
+		if !ok {
 			return err
 		}
 		if ferr := b.rates.FetchBatch(ctx, days, &r); ferr != nil {
@@ -325,7 +321,7 @@ func (b *backend) readAccount(ctx context.Context, account string) accountReadin
 }
 
 func (r accountReading) apply(st *screen.App) {
-	if r.account == "" {
+	if r.account == "" || r.account != ui.Untrack(st.AccountPageID) {
 		return
 	}
 	if r.err != nil {

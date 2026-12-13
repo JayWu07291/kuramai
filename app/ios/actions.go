@@ -68,8 +68,38 @@ type homeUI struct {
 }
 
 type pendingWrite struct {
+	owner  *app
 	cancel func()
-	flush  func()
+	commit func()
+	done   bool
+}
+
+func (a *app) newPendingWrite(commit func()) *pendingWrite {
+	pw := &pendingWrite{owner: a, commit: commit}
+	a.pending = append(a.pending, pw)
+	return pw
+}
+
+func (pw *pendingWrite) after(c *ui.Context, d time.Duration, fn func()) {
+	pw.cancel = c.After(d, func() {
+		if pw.done {
+			return
+		}
+		fn()
+	})
+}
+
+func (pw *pendingWrite) run() {
+	if pw.done {
+		return
+	}
+	pw.done = true
+	if pw.cancel != nil {
+		pw.cancel()
+		pw.cancel = nil
+	}
+	pw.owner.pending = slices.DeleteFunc(pw.owner.pending, func(p *pendingWrite) bool { return p == pw })
+	pw.commit()
 }
 
 type app struct {
@@ -91,6 +121,7 @@ type app struct {
 	look       *ui.Signal[look]
 	toast      *ui.Signal[toastNote]
 	pushing    int
+	syncing    int
 	writing    int
 	pending    []*pendingWrite
 	background bool
@@ -183,14 +214,6 @@ func (a *app) archiveAccount(archived bool) {
 	a.sendSaved(archiveDone(archived))(a.state.AccountArchive(archived))
 }
 
-func (a *app) addPending(pw *pendingWrite) {
-	a.pending = append(a.pending, pw)
-}
-
-func (a *app) removePending(pw *pendingWrite) {
-	a.pending = slices.DeleteFunc(a.pending, func(p *pendingWrite) bool { return p == pw })
-}
-
 func (a *app) archiveAndLeave() {
 	id := a.accounts.formAccount
 	sub, ok := a.state.AccountArchive(true)
@@ -199,21 +222,18 @@ func (a *app) archiveAndLeave() {
 	}
 	c := ui.Current()
 	leave := motion("row-collapse")
-	var pw *pendingWrite
-	done := false
-	commit := func() {
-		if done {
+	closed := false
+	closeUI := func() {
+		if closed {
 			return
 		}
-		done = true
-		if pw.cancel != nil {
-			pw.cancel()
-			pw.cancel = nil
-		}
-		a.removePending(pw)
+		closed = true
 		a.state.CloseAccountForms()
 		a.state.CloseAccount()
 		a.accounts.settleOpen.Set(false)
+	}
+	pw := a.newPendingWrite(func() {
+		closeUI()
 		a.write(sub, archiveDone(true), func(err error) {
 			if err == nil {
 				a.platform.Haptic(HapticSuccess)
@@ -221,22 +241,12 @@ func (a *app) archiveAndLeave() {
 			a.state.ChangeSent(sub.ID, err)
 			a.accounts.leaving.Set("")
 		})
-	}
-	pw = &pendingWrite{flush: commit}
-	a.addPending(pw)
-	pw.cancel = c.After(motion("dialog-into-control").duration, func() {
-		if done {
-			return
-		}
-		a.state.CloseAccountForms()
-		a.state.CloseAccount()
-		a.accounts.settleOpen.Set(false)
-		pw.cancel = c.After(motion("slide-out").duration, func() {
-			if done {
-				return
-			}
+	})
+	pw.after(c, motion("dialog-into-control").duration, func() {
+		closeUI()
+		pw.after(c, motion("slide-out").duration, func() {
 			a.accounts.leaving.Set(id)
-			pw.cancel = c.After(leave.delay+leave.duration, commit)
+			pw.after(c, leave.delay+leave.duration, pw.run)
 		})
 	})
 }

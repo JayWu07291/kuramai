@@ -259,10 +259,16 @@ func (c *Coordinator) preview(ctx context.Context, s session, sum SnapshotSummar
 	if err != nil {
 		return p, err
 	}
+	return c.previewFromBlob(ctx, s.creds, sum, blob, extra)
+}
+
+func (c *Coordinator) previewFromBlob(ctx context.Context, creds Credentials, sum SnapshotSummary, blob []byte, extra map[string][]byte) (SnapshotPreview, error) {
+	p := SnapshotPreview{SnapshotSummary: sum}
+	var err error
 	if p.KeyID, err = PeekKeyID(blob); err != nil {
 		return p, err
 	}
-	raw, _, err := OpenSnapshot(blob, currentKeys(s.creds, extra))
+	raw, _, err := OpenSnapshot(blob, currentKeys(creds, extra))
 	if err != nil {
 		return p, err
 	}
@@ -275,6 +281,10 @@ func (c *Coordinator) diverge(ctx context.Context, s session, st SyncState, head
 	if errors.Is(perr, ErrAuthFailed) {
 		return nil, c.recordAuthFailure(st, perr)
 	}
+	return c.recordDivergence(ctx, st, head, preview, perr)
+}
+
+func (c *Coordinator) recordDivergence(ctx context.Context, st SyncState, head SnapshotSummary, preview SnapshotPreview, perr error) (*DivergenceInfo, error) {
 	localTx, lerr := c.cfg.Store.LiveTxCount(ctx)
 	info := &DivergenceInfo{LocalSeq: st.SyncedSeq, RemoteSeq: head.Seq, LocalTxCount: localTx, RemotePreview: preview}
 	if perr != nil {
@@ -347,27 +357,33 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 		info, err := c.diverge(ctx, s, st, snaps[0])
 		return PullResult{RemoteSeq: head, Divergence: info}, err
 	}
-	raw, err := c.fetch(ctx, s.client, snaps[0].ObjectKey, currentKeys(s.creds, nil))
+	blob, err := s.client.GetObject(ctx, snaps[0].ObjectKey)
 	if err != nil {
 		return PullResult{}, c.recordAuthFailure(st, err)
 	}
+	raw, _, err := OpenSnapshot(blob, currentKeys(s.creds, nil))
+	if err != nil {
+		return PullResult{}, err
+	}
 	expected := st.SyncedLedgerVersion
-	if err := c.adopt(ctx, st, head, raw, &expected); err != nil {
+	swapped, err := c.adopt(ctx, st, head, raw, &expected)
+	if err != nil {
 		if errors.Is(err, ErrVersionConflict) {
-			info, derr := c.diverge(ctx, s, st, snaps[0])
+			preview, perr := c.previewFromBlob(ctx, s.creds, snaps[0], blob, nil)
+			info, derr := c.recordDivergence(ctx, st, snaps[0], preview, perr)
 			return PullResult{RemoteSeq: head, Divergence: info}, derr
 		}
-		return PullResult{}, err
+		return PullResult{Updated: swapped, RemoteSeq: head}, err
 	}
 	return PullResult{Updated: true, RemoteSeq: head}, nil
 }
 
-func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte, expectedVersion *int64) error {
+func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte, expectedVersion *int64) (bool, error) {
 	_, version, err := c.cfg.Store.VerifyAndSwap(ctx, raw, c.cfg.MaxUserVersion, expectedVersion)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return c.markSynced(st, seq, version)
+	return true, c.markSynced(st, seq, version)
 }
 
 func (c *Coordinator) Push(ctx context.Context) (PushResult, error) {
@@ -464,7 +480,8 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 		if err != nil {
 			return c.recordAuthFailure(st, err)
 		}
-		return c.adopt(ctx, st, snaps[0].Seq, raw, nil)
+		_, err = c.adopt(ctx, st, snaps[0].Seq, raw, nil)
+		return err
 	}
 	return fmt.Errorf("不認得的分歧解決方式 %d", choice)
 }
@@ -559,7 +576,7 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 	if err := s.client.PutObjectIfNoneMatch(ctx, snapshotKey(next), blob); err != nil {
 		return c.recordAuthFailure(st, err)
 	}
-	if err := c.adopt(ctx, st, next, raw, nil); err != nil {
+	if _, err := c.adopt(ctx, st, next, raw, nil); err != nil {
 		return err
 	}
 	c.cleanup(ctx, s.client)
@@ -668,8 +685,8 @@ func (c *Coordinator) commitRotation(ctx context.Context, st SyncState, client S
 		return fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
 	}
 	if src.adopt {
-		expected := st.SyncedLedgerVersion
-		return c.adopt(ctx, st, src.head+1, src.raw, &expected)
+		_, err := c.adopt(ctx, st, src.head+1, src.raw, nil)
+		return err
 	}
 	if err := c.markSynced(st, src.head+1, src.version); err != nil {
 		return err

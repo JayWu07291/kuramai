@@ -678,6 +678,7 @@ func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
 	bState := filepath.Join(t.TempDir(), "b.json")
 	var hookOnce gosync.Once
 	commitOnGet := false
+	getCalls := 0
 	bCoord := NewCoordinator(CoordinatorConfig{
 		Env: "test", Store: bStore, Creds: bCreds, StateFile: bState, MaxUserVersion: 1, Now: func() time.Time { return w.now },
 		S3Factory: func(cfg S3Config) S3Client {
@@ -686,6 +687,7 @@ func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
 				return base
 			}
 			return &hookS3{S3Client: base, onGet: func() {
+				getCalls++
 				hookOnce.Do(func() { bStore.commit() })
 			}}
 		},
@@ -701,6 +703,9 @@ func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
 	res, err := bCoord.Pull(bg)
 	if !errors.Is(err, ErrDiverged) || res.Updated {
 		t.Fatalf("下載途中本機提交後拉取得到 %+v（%v），要 ErrDiverged 且不覆寫", res, err)
+	}
+	if getCalls != 1 {
+		t.Errorf("衝突時下載快照 %d 次，應沿用已下載快照只呼叫 1 次", getCalls)
 	}
 	if res.Divergence == nil || res.Divergence.LocalSeq != 1 || res.Divergence.RemoteSeq != 2 || res.Divergence.LocalTxCount != 2 {
 		t.Errorf("分歧資訊 %+v，要記錄 LocalSeq=1、RemoteSeq=2、LocalTxCount=2", res.Divergence)

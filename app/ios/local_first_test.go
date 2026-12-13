@@ -14,6 +14,7 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
+	"github.com/JayWu07291/kuramai/sync/r2fake"
 )
 
 func liveMainLoop(t *testing.T) (post func(func()), waitUntil func(timeout time.Duration, label string, cond func() bool)) {
@@ -398,6 +399,30 @@ func TestOpenAccountOnlyReadsSingleAccount(t *testing.T) {
 	noTexts(t, tt, "現金咖啡", "玉山電費")
 }
 
+func assertFlushedBackgroundWrite(t *testing.T, a *app, tt *appTester, srv *r2fake.Server, before int, action string) {
+	t.Helper()
+	a.flush()
+	p := a.platform.(*fakePlatform)
+	if len(p.tasks) != 1 || p.tasksEnded != 0 {
+		t.Fatalf("%s動畫中切背景，背景任務 %q，結束 %d 個", action, p.tasks, p.tasksEnded)
+	}
+	if jobs(a).dbQueued() == 0 {
+		t.Fatalf("切背景後沒有立刻送出本機%s寫入", action)
+	}
+	tt.Advance(2 * time.Second)
+	jobs(a).drain()
+	tt.Frame()
+	if n := len(snapshots(srv)); n != before+1 {
+		t.Errorf("切背景%s後有 %d 個快照，要 %d 個", action, n, before+1)
+	}
+	if p.tasksEnded != 1 {
+		t.Errorf("上傳完成後結束 %d 個背景任務，要 1 個", p.tasksEnded)
+	}
+	if w := jobs(a).waiting(); len(w) > 0 {
+		t.Errorf("在背景還排了防抖計時器 %v", w)
+	}
+}
+
 func TestFlushingDuringDeleteAnimationCommitsAndUploadsInBackgroundTask(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -424,30 +449,9 @@ func TestFlushingDuringDeleteAnimationCommitsAndUploadsInBackgroundTask(t *testi
 				t.Fatalf("退背景前不應提前刪除，帳本有 %d 筆", n)
 			}
 
-			a.flush()
-			p := a.platform.(*fakePlatform)
-			if len(p.tasks) != 1 || p.tasksEnded != 0 {
-				t.Fatalf("刪除動畫中切背景，背景任務 %q，結束 %d 個", p.tasks, p.tasksEnded)
-			}
-			if jobs(a).dbQueued() == 0 {
-				t.Fatal("切背景後沒有立刻送出本機刪除寫入")
-			}
-
-			tt.Advance(2 * time.Second)
-			jobs(a).drain()
-			tt.Frame()
-
+			assertFlushedBackgroundWrite(t, a, tt, srv, before, "刪除")
 			if n := liveCount(t, a); n != 0 {
 				t.Fatalf("切背景後交易沒有落盤刪除，仍剩 %d 筆", n)
-			}
-			if n := len(snapshots(srv)); n != before+1 {
-				t.Errorf("切背景刪除後有 %d 個快照，要 %d 個", n, before+1)
-			}
-			if p.tasksEnded != 1 {
-				t.Errorf("上傳完成後結束 %d 個背景任務，要 1 個", p.tasksEnded)
-			}
-			if w := jobs(a).waiting(); len(w) > 0 {
-				t.Errorf("在背景還排了防抖計時器 %v", w)
 			}
 		})
 	}
@@ -473,19 +477,7 @@ func TestFlushingDuringArchiveAccountAnimationCommitsAndUploadsInBackgroundTask(
 				tt.Advance(tc.advance)
 			}
 
-			a.flush()
-			p := a.platform.(*fakePlatform)
-			if len(p.tasks) != 1 || p.tasksEnded != 0 {
-				t.Fatalf("封存動畫中切背景，背景任務 %q，結束 %d 個", p.tasks, p.tasksEnded)
-			}
-			if jobs(a).dbQueued() == 0 {
-				t.Fatal("切背景後沒有立刻送出本機封存寫入")
-			}
-
-			tt.Advance(2 * time.Second)
-			jobs(a).drain()
-			tt.Frame()
-
+			assertFlushedBackgroundWrite(t, a, tt, srv, before, "封存")
 			set, err := a.back.store.Settings(bg)
 			if err != nil {
 				t.Fatal(err)
@@ -499,17 +491,123 @@ func TestFlushingDuringArchiveAccountAnimationCommitsAndUploadsInBackgroundTask(
 			if !archived {
 				t.Fatal("切背景後玉山帳戶沒有寫入封存狀態")
 			}
-			if n := len(snapshots(srv)); n != before+1 {
-				t.Errorf("切背景封存後有 %d 個快照，要 %d 個", n, before+1)
-			}
-			if p.tasksEnded != 1 {
-				t.Errorf("上傳完成後結束 %d 個背景任務，要 1 個", p.tasksEnded)
-			}
-			if w := jobs(a).waiting(); len(w) > 0 {
-				t.Errorf("在背景還排了防抖計時器 %v", w)
-			}
 			noTexts(t, tt, "帳戶設定", "盤點")
 			wantTexts(t, tt, "現金和銀行")
 		})
 	}
+}
+
+func TestForeignWriteMissingRateOffloadsFetchWithoutBlockingDBWorker(t *testing.T) {
+	rateStarted := make(chan struct{})
+	rateRelease := make(chan struct{})
+	var rateOnce gosync.Once
+	rateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rateOnce.Do(func() { close(rateStarted) })
+		<-rateRelease
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"date":"2026-11-12","jpy":{"twd":0.21}}`))
+	}))
+
+	post, waitUntil := liveMainLoop(t)
+	lr := newLiveRunner(post)
+	t.Cleanup(func() {
+		select {
+		case <-rateRelease:
+		default:
+			close(rateRelease)
+		}
+		lr.close()
+		rateSrv.Close()
+	})
+
+	a := newApp(t, t.TempDir())
+	s := entrySettings()
+	a.defaults = &s
+	a.rates = rates.New(rates.Config{Now: noon, URLs: []string{rateSrv.URL + "/{tag}/{code}"}})
+	a.run = lr
+	t.Cleanup(func() {
+		if a.back != nil {
+			_ = a.back.store.Close()
+		}
+	})
+
+	tt := tester(a)
+	a.start()
+	waitUntil(3*time.Second, "本機啟動完成", func() bool {
+		tt.Frame()
+		return !tt.HasText("載入中")
+	})
+
+	localTx := rules.NewTransaction{TxID: screen.NewID(), CreatedAt: noon(), Entry: rules.Expense{
+		Date: today, SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash,
+		Item: "本機咖啡", Amount: 100_000, Currency: "TWD",
+	}}
+	if _, err := a.back.store.Commit(bg, []rules.Change{localTx}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+
+	jpySub := screen.Submission{
+		ID: screen.NewID(),
+		Changes: []rules.Change{rules.NewTransaction{
+			TxID: screen.NewID(), CreatedAt: noon(),
+			Entry: rules.Expense{
+				Date: today, SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", PaymentMethod: rules.MethodCash,
+				Item: "東京拉麵", Amount: 1_000_000, Currency: "JPY",
+			},
+		}},
+	}
+	a.write(jpySub, "已儲存", func(error) {})
+	waitUntil(3*time.Second, "缺匯率轉交 netWorker", func() bool {
+		select {
+		case <-rateStarted:
+			return true
+		default:
+			return false
+		}
+	})
+
+	click(t, tt, "搜尋")
+	tt.Advance(settleTime)
+	tt.Type("本機咖啡")
+	waitUntil(3*time.Second, "抓匯率期間本機搜尋不被阻塞", func() bool {
+		tt.Frame()
+		return tt.HasText("1 筆") && tt.HasText("本機咖啡")
+	})
+
+	close(rateRelease)
+	waitUntil(3*time.Second, "外幣交易補上匯率後寫入", func() bool {
+		return liveCount(t, a) == 2
+	})
+}
+
+func TestFlushingDuringSyncNowHoldsBackgroundTaskUntilSyncEnds(t *testing.T) {
+	_, creds := cloud(t)
+	a, _ := startedApp(t, func(a *app) { _ = a.creds.Save(creds) })
+	a.syncNow()
+	a.flush()
+	p := a.platform.(*fakePlatform)
+	if len(p.tasks) != 1 || p.tasksEnded != 0 {
+		t.Fatalf("syncNow 進行中切背景，背景任務 %q，結束 %d 個", p.tasks, p.tasksEnded)
+	}
+	jobs(a).drain()
+	if p.tasksEnded != 1 {
+		t.Errorf("syncNow 完成後結束 %d 個背景任務，要 1 個", p.tasksEnded)
+	}
+}
+
+func TestOpeningAnotherAccountDuringArchiveAnimationKeepsTheNewAccountOpen(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	tap(t, tt, "帳戶", "玉山", "帳戶設定", "封存這個帳戶")
+	tt.Frame()
+	click(t, tt, "封存")
+	tt.Advance(motion("dialog-into-control").duration + 20*time.Millisecond)
+	tt.Frame()
+	tap(t, tt, "現金")
+	tt.Frame()
+	wantTexts(t, tt, "帳戶設定", "盤點")
+
+	tt.Advance(2 * time.Second)
+	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "帳戶設定", "盤點")
 }
