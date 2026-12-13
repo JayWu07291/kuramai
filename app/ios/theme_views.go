@@ -234,7 +234,7 @@ func (a *app) customThemes(custom func() []screen.Theme, shown map[string]bool) 
 					el.Style(s.Enter(s.Opacity(0), s.Scale(themeCardFrom)))
 				}
 				el.Style(s.Margin(0, 0, themeGridRowExtra), s.Exit(s.Opacity(0), s.Scale(themeCardFrom)),
-					ui.Animate(enterExit("slide-in", "row-fade-out", ui.Transition{Opacity: true, Pose: true})))
+					ui.Animate(enterExit("card-in", "card-out", ui.Transition{Opacity: true, Pose: true})))
 			})
 		})
 	})

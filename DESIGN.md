@@ -101,6 +101,8 @@ motion:
   page-content-in: { duration: 250ms, delay: 275ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
   page-content-out: { duration: 150ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
   row-fade-out: { duration: 150ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
+  card-in: { duration: 400ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
+  card-out: { duration: 150ms, timingFunction: "cubic-bezier(.42, 0, 1, 1)" }
   row-collapse: { duration: 250ms, delay: 100ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
   view-unroll: { duration: 450ms, timingFunction: "cubic-bezier(.42, 0, .58, 1)" }
   view-fade: { duration: 200ms, timingFunction: "cubic-bezier(0, 0, .58, 1)" }
@@ -285,7 +287,8 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Capsules shrink / restore | scroll down past 24 / up | width, height, fill | 370 × 62 | one 60 round + | ease-in-out 350 ms |
 | Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll, linear 120 ms |
 | Top bar summary | scroll past 180 / back | the line's height; opacity | 0; 0 | 15; 1 | ease-out 200 ms |
-| Colours change | appearance or theme | every colour | old | new | ease-in-out 250 ms, all at once |
+| Theme card appears / leaves | a saved new theme / a deleted one, after its page returns | opacity; scale | 0; 0.96 | 1; 1 | ease-out 400 ms / ease-in 150 ms; cards shown when the picker opens stay still |
+| Colours change | appearance or theme | every colour | old | new | at once, no transition: MyGO's `SetTheme` cannot animate |
 | Streak +1 | the day's first entry, back on 首頁 | the count's scale and opacity | 0.6; 0.4 | 1; 1 | overshoot 300 ms |
 | List ↔ calendar | the calendar or list button on 首頁 | the calendar's clip; the shared day card's y; the rest's opacity | clipped to its top; ∓ the calendar's height; 0 | whole; 0; 1 | ease-in-out 450 ms; with no shared card everything fades ease-out 200 ms; beside a shared card the rest fades in ease-out 250 ms after 225 ms; back to the list the calendar rolls up into its top the same way |
 | Day card changes | a day picked in the calendar | the card's x; opacity | ±32 from the side of the new day; 0 | 0; 1 | continuity 400 ms |
