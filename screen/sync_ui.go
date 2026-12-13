@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"strings"
 	"time"
 
@@ -17,6 +18,43 @@ type PairCode struct {
 	Creds          sync.Credentials
 	ClearClipboard bool
 	OK             bool
+}
+
+func IsPairCode(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), pairPrefix) }
+
+var syncErrors = []struct {
+	err  error
+	text string
+}{
+	{sync.ErrAuthFailed, "雲端拒絕這組憑證（403）"},
+	{sync.ErrObjectNotFound, "雲端找不到這份快照"},
+	{sync.ErrCorruptSnapshot, "快照損壞，或金鑰解不開"},
+	{sync.ErrCorruptRecoveryKey, "復原金鑰不完整"},
+	{sync.ErrPreconditionFailed, "雲端剛有新的版本，請再試一次"},
+	{sync.ErrNotPaired, "還沒有配對雲端同步"},
+	{sync.ErrUnsupportedUserVersion, "雲端帳本要用新版 APP 開啟"},
+}
+
+func SyncErrorText(err error) string {
+	for _, e := range syncErrors {
+		if errors.Is(err, e.err) {
+			return e.text
+		}
+	}
+	var network net.Error
+	if errors.As(err, &network) {
+		return "連不上雲端"
+	}
+	return errorText(err)
+}
+
+func syncErrorMessage(msg string) string {
+	for _, e := range syncErrors {
+		if strings.Contains(msg, e.err.Error()) {
+			return e.text
+		}
+	}
+	return msg
 }
 
 func EnvName(env string) string {
@@ -34,7 +72,7 @@ func otherEnv(env string) string {
 }
 
 func (a *App) ReadPairCode(text, clipboard, channel string) PairCode {
-	code := PairCode{ClearClipboard: strings.HasPrefix(strings.TrimSpace(clipboard), pairPrefix)}
+	code := PairCode{ClearClipboard: IsPairCode(clipboard)}
 	text = strings.TrimSpace(text)
 	creds, err := sync.DecodePair(text, channel)
 	switch {
@@ -128,7 +166,7 @@ func (a *App) SyncedSeq() string {
 	if st.SyncedSeq == 0 {
 		return "還沒有上傳"
 	}
-	return seqLabel(st.SyncedSeq)
+	return SeqLabel(st.SyncedSeq)
 }
 
 func (a *App) SetSyncing(on bool) { a.sync.syncing.Set(on) }
@@ -157,6 +195,8 @@ func (a *App) SyncAlert() SyncAlert {
 }
 
 func (a *App) SetNeedsUpdate(on bool) { a.sync.update.Set(on) }
+
+func (a *App) NeedsUpdate() bool { return a.sync.update.Get() }
 
 func (a *App) RetrySnapshots() {
 	l := a.Snapshots.Peek()
@@ -225,7 +265,7 @@ func (a *App) SyncBanner() SyncBanner {
 	return SyncBanner{Text: "沒有網路"}
 }
 
-func seqLabel(seq uint64) string { return fmt.Sprintf("#%06d", seq) }
+func SeqLabel(seq uint64) string { return fmt.Sprintf("#%06d", seq) }
 
 func sizeLabel(n int64) string {
 	switch {
@@ -248,7 +288,7 @@ func (a *App) SnapshotRows() []SnapshotRow {
 	list := a.Snapshots.Get().List
 	rows := make([]SnapshotRow, 0, len(list))
 	for _, s := range list {
-		rows = append(rows, SnapshotRow{Seq: s.Seq, Title: seqLabel(s.Seq), Current: s.Seq == synced,
+		rows = append(rows, SnapshotRow{Seq: s.Seq, Title: SeqLabel(s.Seq), Current: s.Seq == synced,
 			Detail: a.syncTime(s.LastModified.UTC().Format(time.RFC3339)) + "・" + sizeLabel(s.Size)})
 	}
 	return rows
@@ -291,7 +331,7 @@ func (a *App) PickSnapshot(sum sync.SnapshotSummary) {
 
 func (a *App) CloseSnapshot() { a.Snapshot.Set(nil) }
 
-func (sh *SnapshotSheet) Title() string { return "快照 " + seqLabel(sh.Summary.Seq) }
+func (sh *SnapshotSheet) Title() string { return "快照 " + SeqLabel(sh.Summary.Seq) }
 
 func (sh *SnapshotSheet) Key() string { return sh.key }
 
@@ -342,7 +382,7 @@ func (sh *SnapshotSheet) Inspected(key string, p sync.SnapshotPreview, err error
 	case errors.Is(err, sync.ErrUnsupportedUserVersion):
 		sh.Stage.Set(SnapshotTooNew)
 	default:
-		sh.Error.Set(errorText(err))
+		sh.Error.Set(SyncErrorText(err))
 		sh.Stage.Set(SnapshotFailed)
 	}
 }
@@ -360,8 +400,8 @@ func (a *App) Divergence() DivergenceView {
 	if info == nil {
 		return DivergenceView{}
 	}
-	d := DivergenceView{Remote: seqLabel(info.RemoteSeq), Next: seqLabel(info.RemoteSeq + 1), First: info.LocalSeq == 0,
-		Local: "基於 " + seqLabel(info.LocalSeq), LocalDetail: fmt.Sprintf("%d 筆交易", info.LocalTxCount)}
+	d := DivergenceView{Remote: SeqLabel(info.RemoteSeq), Next: SeqLabel(info.RemoteSeq + 1), First: info.LocalSeq == 0,
+		Local: "基於 " + SeqLabel(info.LocalSeq), LocalDetail: fmt.Sprintf("%d 筆交易", info.LocalTxCount)}
 	if d.First {
 		d.Local = "沒有同步過"
 	}
@@ -369,7 +409,7 @@ func (a *App) Divergence() DivergenceView {
 		d.LocalDetail += fmt.Sprintf("，%d 筆還沒上傳", st.Pending)
 	}
 	if info.PreviewError != "" {
-		d.RemoteDetail = "讀不到雲端的摘要：" + info.PreviewError
+		d.RemoteDetail = "讀不到雲端的摘要：" + syncErrorMessage(info.PreviewError)
 	} else {
 		p := info.RemotePreview
 		d.RemoteDetail = fmt.Sprintf("%d 筆交易・%s 上傳", p.TxCount, a.syncTime(p.LastModified.UTC().Format(time.RFC3339)))

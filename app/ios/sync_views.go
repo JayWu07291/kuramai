@@ -37,6 +37,7 @@ type syncViewUI struct {
 	resolving  *ui.Signal[bool]
 	askUnpair  *ui.Signal[bool]
 	askRestore *ui.Signal[bool]
+	listGen    int
 }
 
 func newSyncViewUI() syncViewUI {
@@ -240,11 +241,11 @@ func (a *app) syncBadge() (string, func(roles) s.Color) {
 	case a.state.Syncing():
 		return "同步中…", accent
 	case !a.state.Online():
-		return "離線", muted
+		return "離線", textColor
 	case st.Pending > 0:
 		return fmt.Sprintf("%d 筆待上傳", st.Pending), accent
 	}
-	return "已同步", muted
+	return "已同步", textColor
 }
 
 func (a *app) syncDetail() string {
@@ -316,6 +317,12 @@ func (a *app) statusCard() {
 func (a *app) pairedPage() {
 	themeScroll("paired-scroll", func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(16, pageX, 0)).Children(func() {
+			ui.Show(func() bool { return !a.state.Online() }, func() {
+				ui.Row().Key("offline-note").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(4)).Role(ui.RoleStatus).Children(func() {
+					ui.Icon(cloudOffIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
+					ui.Text("沒有網路・新記的帳會在連上網路後自動上傳").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				})
+			})
 			a.statusCard()
 			ui.DynamicOn(a.state.SyncAlert, func(alert screen.SyncAlert) {
 				switch alert {
@@ -369,7 +376,7 @@ func (a *app) retrySnapshots() {
 
 func (a *app) openPaste() {
 	text := a.platform.ClipboardRead()
-	if strings.HasPrefix(strings.TrimSpace(text), pairPrefix) {
+	if screen.IsPairCode(text) {
 		a.platform.ClipboardClear()
 	} else {
 		text = ""
@@ -378,26 +385,43 @@ func (a *app) openPaste() {
 	a.state.PairText.Set(strings.TrimSpace(text))
 }
 
+const scanFrame = 220
+
 func (a *app) cameraPage() {
-	a.pushPage("pair-camera", "掃描 QR code", a.state.ClosePairing, nil, func() {
-		render, closer, err := a.platform.OpenCameraScanner(a.win, a.scanned)
-		if err != nil {
-			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.Justify(s.Center)).Children(func() {
-				a.emptyState(emptyPage, warningIcon, "打不開相機", "請到 iPhone 的「設定」允許 Kuramai 使用相機，或改用剪貼簿貼上配對碼。", nil)
+	safe := ui.Current().SafeArea()
+	ui.Overlay(func() {
+		ui.Column().Key("pair-camera").Style(
+			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Background(s.Palette.Background),
+			s.Padding(func() s.Edges { return s.Pad(safe.Get().Top, 0, 0, 0) }),
+			ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})),
+			s.Enter(s.TranslatePercent(100, 0)), s.Exit(s.TranslatePercent(100, 0)),
+		).Role(ui.RoleDialog).Label("掃描 QR code").Modal().OverlayShortcut(0, ui.KeyEscape, a.state.ClosePairing).Children(func() {
+			ui.Row().Key("camera-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
+					a.bareIcon("關閉", closeIcon, 24, nil, a.state.ClosePairing)
+				})
+				ui.Text("掃描 QR code").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(s.Semibold))
+				ui.Row().Style(s.Width(pageBarSide), s.Height(tapTarget))
 			})
-		} else {
-			ui.OnCleanup(func() { _ = closer.Close() })
-			ui.Column().Key("viewfinder").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Padding(8, pageX)).Children(func() {
-				ui.Box().Key("preview").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.Radius(cardRadius), s.Overflow(s.Clip)).Children(render)
+			ui.Column().Key("viewfinder").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Padding(16, pageX),
+				s.Justify(s.Center), s.Align(s.Center), s.Gap(16)).Children(func() {
+				render, closer, err := a.platform.OpenCameraScanner(a.win, a.scanned)
+				if err != nil {
+					a.emptyState(emptyPage, warningIcon, "打不開相機", "請到 iPhone 的「設定」允許 Kuramai 使用相機，或改用剪貼簿貼上配對碼。", nil)
+					return
+				}
+				ui.OnCleanup(func() { _ = closer.Close() })
+				a.rounded(ui.Box().Key("preview").Style(s.Width(scanFrame), s.Height(scanFrame), s.Overflow(s.Clip), s.NoShrink(true)), raised, cardRadius).Children(render)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Text("對準電腦終端機上的 QR code").Style(s.FontSize(15), s.TextAlign(s.Center))
+					ui.Text("目前環境："+screen.EnvName(a.about.channel)+"，別的環境的配對碼會被拒絕").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
+					ui.Text(a.state.PairError).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center))
+				})
 			})
-			ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(0, pageX), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Text("對準電腦終端機上的 QR code").Style(s.FontSize(15), s.TextAlign(s.Center))
-				ui.Text("目前環境："+screen.EnvName(a.about.channel)+"，別的環境的配對碼會被拒絕").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
-				ui.Text(a.state.PairError).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center))
+			ui.Column().Key("camera-actions").Style(s.Width(s.Fill), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
+				a.widePill("改用剪貼簿貼上", pasteIcon, pillPage, false, nil, a.openPaste)
 			})
-		}
-		ui.Column().Key("camera-actions").Style(s.Width(s.Fill), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
-			a.widePill("改用剪貼簿貼上", pasteIcon, pillPage, false, nil, a.openPaste)
 		})
 	})
 }
@@ -429,7 +453,13 @@ func (a *app) pasteSheet() {
 		a.pairWith(code.Creds)
 	}
 	ui.Watch(a.state.PairText.Get, func(_, _ string) { a.state.PairError.Set("") })
-	a.bottomSheetOf(sheetSpec{title: "從剪貼簿貼上配對碼", close: a.state.ClosePairing, body: func() {
+	closeSheet := func() {
+		if screen.IsPairCode(a.platform.ClipboardRead()) {
+			a.platform.ClipboardClear()
+		}
+		a.state.ClosePairing()
+	}
+	a.bottomSheetOf(sheetSpec{title: "從剪貼簿貼上配對碼", close: closeSheet, body: func() {
 		a.codeBox("pair-box", "配對碼", pairPrefix+"…", a.state.PairText, func() bool { return a.state.PairError.Get() != "" }, shake)
 		ui.Text(func() string {
 			if msg := a.state.PairError.Get(); msg != "" {
@@ -482,6 +512,12 @@ func (a *app) divergencePage() {
 					func() string {
 						return "選這邊時，本機帳本會上傳成 " + view.Get().Next + "，雲端原本的版本留在歷史快照。"
 					}, textColor)
+				ui.Show(a.state.NeedsUpdate, func() {
+					ui.Column().Key("needs-update").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+						ui.Text("雲端版本要用新版 APP 開啟，這台 iPhone 不能改用它。").Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
+						a.widePill("前往 SideStore 更新", downIcon, pillPage, false, nil, a.openSideStore)
+					})
+				})
 			})
 		})
 		ui.Column().Key("divergence-actions").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
@@ -535,7 +571,7 @@ func (a *app) snapshotSkeleton() {
 		for i := range skeletonRows {
 			ui.Row().Key(fmt.Sprint("skeleton-", i)).Style(s.Width(s.Fill), s.Height(listRow), s.Padding(0, 16), s.Gap(12), s.Align(s.Center), ui.LiveOpacity(pulse.Get)).Children(func() {
 				a.rounded(ui.Row().Style(s.Width(24), s.Height(24)), raised, circle)
-				ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Gap(8)).Children(func() {
 					a.rounded(ui.Row().Style(s.Width(96), s.Height(14)), raised, tagRadius)
 					a.rounded(ui.Row().Style(s.Width(160), s.Height(10)), raised, tagRadius)
 				})
@@ -556,11 +592,13 @@ func (a *app) snapshotList() {
 		cardTitle("R2 加密快照，新的在前")
 		a.card("snapshot-card", func() {
 			ui.For(rows, func(r screen.SnapshotRow) string { return r.Title }, func(r screen.SnapshotRow) {
-				value := ""
-				if r.Current {
-					value = "目前版本"
+				current := func() string {
+					if a.state.Sync.Get().State.SyncedSeq == r.Seq {
+						return "目前版本"
+					}
+					return ""
 				}
-				a.listRow(listItem{key: r.Title, title: r.Title, detail: r.Detail, value: value, icon: historyIcon, chevron: true,
+				a.listRow(listItem{key: r.Title, title: r.Title, detail: r.Detail, valueFn: current, icon: historyIcon, chevron: true,
 					lineFn: func() float32 {
 						if last.Get() == r.Title {
 							return 0
@@ -602,7 +640,7 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 		case screen.SnapshotFailed:
 			return "讀不到", danger
 		}
-		return "讀取中", muted
+		return "讀取中", textColor
 	}
 	trailing := func() {
 		a.tag(func() string { t, _ := status(); return t }, func(r roles) s.Color { _, c := status(); return c(r) })
@@ -612,7 +650,7 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 			for i := range 3 {
 				ui.Row().Key(fmt.Sprint("fact-", i)).Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)).Children(func() {
 					ui.Text(func() string { return facts()[i].Name }).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
-					ui.Text(func() string { return facts()[i].Value }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+					ui.Text(func() string { return facts()[i].Value }).Style(s.FontSize(13), s.NoShrink(true))
 					if i < 2 {
 						hairline(16)
 					}
@@ -715,7 +753,7 @@ func (a *app) pairWith(creds ksync.Credentials) {
 			a.reloadSync()
 		default:
 			a.platform.Haptic(HapticError)
-			a.state.PairError.Set("沒有配對成功：" + err.Error())
+			a.state.PairError.Set("沒有配對成功：" + screen.SyncErrorText(err))
 			a.reloadSync()
 		}
 	})
@@ -751,10 +789,13 @@ func (a *app) resolve(choice ksync.Resolution) {
 		return
 	}
 	a.syncView.resolving.Set(true)
-	next := a.state.Divergence().Next
 	var err error
+	var seq uint64
 	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
-		err = b.coord.ResolveDivergence(ctx, choice)
+		if err = b.coord.ResolveDivergence(ctx, choice); err == nil {
+			st, _ := b.coord.State()
+			seq = st.SyncedSeq
+		}
 	}, func() {
 		a.syncView.resolving.Set(false)
 		if err != nil {
@@ -762,7 +803,7 @@ func (a *app) resolve(choice ksync.Resolution) {
 			if errors.Is(err, ksync.ErrUnsupportedUserVersion) {
 				a.state.SetNeedsUpdate(true)
 			} else {
-				a.showError("沒有完成：" + err.Error())
+				a.showError("沒有完成：" + screen.SyncErrorText(err))
 			}
 			a.reloadSync()
 			return
@@ -772,7 +813,7 @@ func (a *app) resolve(choice ksync.Resolution) {
 		if choice == ksync.ResolveUseRemote {
 			a.showToast("已改用雲端版本，本機舊檔已備份")
 		} else {
-			a.showToast("已把本機版本上傳成 " + next)
+			a.showToast("已把本機版本上傳成 " + screen.SeqLabel(seq))
 		}
 		a.reload()
 		a.syncNow()
@@ -780,11 +821,16 @@ func (a *app) resolve(choice ksync.Resolution) {
 }
 
 func (a *app) loadSnapshots() {
+	a.syncView.listGen++
+	gen := a.syncView.listGen
 	var list []ksync.SnapshotSummary
 	var err error
 	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
 		list, err = b.coord.ListSnapshots(ctx)
 	}, func() {
+		if gen != a.syncView.listGen || !a.state.SnapshotsOpen() {
+			return
+		}
 		a.state.SetSnapshots(list, false, err)
 		if err != nil {
 			a.reloadSync()
@@ -823,8 +869,9 @@ func (a *app) restoreSnapshot(sh *screen.SnapshotSheet) {
 		sh.Busy.Set(false)
 		if err != nil {
 			a.platform.Haptic(HapticError)
-			sh.Error.Set("沒有還原：" + err.Error())
+			sh.Error.Set("沒有還原：" + screen.SyncErrorText(err))
 			a.reloadSync()
+			a.wrote()
 			return
 		}
 		a.state.CloseSnapshots()
@@ -841,7 +888,7 @@ func (a *app) unpair() {
 		err = b.coord.Unpair()
 	}, func() {
 		if err != nil {
-			a.showError("沒有解除配對：" + err.Error())
+			a.showError("沒有解除配對：" + screen.SyncErrorText(err))
 		} else {
 			a.state.CloseSnapshots()
 			a.state.CloseDivergence()

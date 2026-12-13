@@ -474,3 +474,54 @@ func TestRetryingTheSnapshotListKeepsItsEmptyState(t *testing.T) {
 	wantTexts(t, tt, "讀不到歷史快照")
 	jobs(a).drain()
 }
+
+func TestClosingThePasteSheetStillTakesAPairCodeOffTheClipboard(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt := startedApp(t, func(*app) {})
+	openSyncPage(t, a, tt)
+	tap(t, tt, "從剪貼簿貼上配對碼")
+	p := a.platform.(*fakePlatform)
+	p.clipboard = pairCodeOf(t, creds)
+	tap(t, tt, "關閉")
+	if p.clipboard != "" {
+		t.Errorf("關掉貼上 Sheet 後剪貼簿還有配對碼 %q", p.clipboard)
+	}
+}
+
+func TestTheDivergencePageOffersAnUpdateWhenTheCloudNeedsANewerApp(t *testing.T) {
+	srv, creds := cloud(t)
+	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	a, tt := startedApp(t, func(*app) {})
+	recordLunch(t, a, tt)
+	openSyncPage(t, a, tt)
+	a.platform.(*fakePlatform).clipboard = pairCodeOf(t, creds)
+	tap(t, tt, "從剪貼簿貼上配對碼", "配對並清空剪貼簿")
+	jobs(a).drain()
+	tt.Frame()
+	tap(t, tt, "改用雲端版本")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "雲端版本要用新版 APP 開啟，這台 iPhone 不能改用它。")
+	tap(t, tt, "前往 SideStore 更新")
+	if p := a.platform.(*fakePlatform); p.sideStore != 1 {
+		t.Errorf("打開 SideStore %d 次，要 1 次", p.sideStore)
+	}
+	if n := liveCount(t, a); n != 1 {
+		t.Errorf("拒絕改用雲端後本機有 %d 筆，要保留 1 筆", n)
+	}
+}
+
+func TestThePairedSyncPageSaysWhenOffline(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt := startedApp(t, func(a *app) {
+		_ = a.creds.Save(creds)
+		setOffline(a)
+	})
+	openSyncPage(t, a, tt)
+	wantTexts(t, tt, "沒有網路・新記的帳會在連上網路後自動上傳")
+}

@@ -240,10 +240,10 @@ func TestTheDivergencePageComparesTheCloudAndThisPhone(t *testing.T) {
 	info2 := *info
 	info2.LocalSeq = 0
 	info2.RemotePreview = ksync.SnapshotPreview{}
-	info2.PreviewError = "corrupt snapshot"
+	info2.PreviewError = "連不上雲端"
 	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusDiverged, Divergence: &info2}, 7)
 	d = a.Divergence()
-	if d.Local != "沒有同步過" || !d.First || d.RemoteDetail != "讀不到雲端的摘要：corrupt snapshot" {
+	if d.Local != "沒有同步過" || !d.First || d.RemoteDetail != "讀不到雲端的摘要：連不上雲端" {
 		t.Errorf("首次配對的分歧頁是 %+v", d)
 	}
 }
@@ -280,5 +280,31 @@ func TestRetryingTheSnapshotListKeepsItsErrorUntilTheAnswer(t *testing.T) {
 func TestTheEnvironmentNamesItsChannel(t *testing.T) {
 	if screen.EnvName("prod") != "正式" || screen.EnvName("test") != "測試" {
 		t.Errorf("環境名稱是 %q、%q", screen.EnvName("prod"), screen.EnvName("test"))
+	}
+}
+
+func TestSyncErrorsReadInChinese(t *testing.T) {
+	cases := map[error]string{
+		ksync.ErrAuthFailed: "雲端拒絕這組憑證（403）",
+		fmt.Errorf("快照 3：%w", ksync.ErrObjectNotFound):  "雲端找不到這份快照",
+		fmt.Errorf("open：%w", ksync.ErrCorruptSnapshot): "快照損壞，或金鑰解不開",
+		errors.New("帳本打不開"):                             "帳本打不開",
+	}
+	for err, want := range cases {
+		if got := screen.SyncErrorText(err); got != want {
+			t.Errorf("%v 讀成 %q，要 %q", err, got, want)
+		}
+	}
+	a := newApp(screen.Preferences{})
+	info := &ksync.DivergenceInfo{RemoteSeq: 2, PreviewError: ksync.ErrCorruptSnapshot.Error()}
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusDiverged, Divergence: info}, 0)
+	if d := a.Divergence(); d.RemoteDetail != "讀不到雲端的摘要：快照損壞，或金鑰解不開" {
+		t.Errorf("讀不到雲端摘要時寫 %q", d.RemoteDetail)
+	}
+}
+
+func TestOnlyPairingTextCountsAsAPairCode(t *testing.T) {
+	if !screen.IsPairCode("  kuramai-pair:v1:test-x") || screen.IsPairCode("午餐") {
+		t.Error("配對碼辨識錯了")
 	}
 }
