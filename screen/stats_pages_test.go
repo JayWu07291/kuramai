@@ -153,3 +153,76 @@ func TestTheCustomPeriodSheetPicksARange(t *testing.T) {
 		t.Errorf("去年 %+v", q)
 	}
 }
+
+func TestApplyingANewCustomRangeClearsThePick(t *testing.T) {
+	a := statsApp(t)
+	a.ApplyStatsRange("2026-11-01", "2026-11-10")
+	a.PickStatsCategory("food")
+	a.ApplyStatsRange("2026-10-01", "2026-11-10")
+	if a.StatsPicked() != "" {
+		t.Error("套用新的自訂期間後要取消選取")
+	}
+}
+
+func TestDrillListsShowTheExchangeGainOrLossNotThePrincipal(t *testing.T) {
+	a := statsApp(t)
+	loaded(a, novExpense(), octExpense())
+	tx := stored(t, "fx", transfer(func(e *rules.Transfer) { e.ToAccountID, e.Amount, e.ToAmount = "cash-jpy", 14_700_000, 50_000_000 }))
+	page := screen.StatsPage{Kind: screen.StatsPageList, CategoryID: "other", SubcategoryID: rules.FxGainLossID}
+	a.OpenStatsPage(page)
+	f, _ := a.StatsDrillWanted()
+	a.SetStatsDrillDown(f, []view.TransactionView{{Row: tx}})
+	rows := a.StatsList(page).Groups[0].Rows
+	if len(rows) != 1 || rows[0].Title != "匯兌損益" || rows[0].Amount.Text == "$-14,700" || rows[0].Detail != "11/11 星期三" {
+		t.Errorf("兌換的鑽取列 %+v", rows)
+	}
+}
+
+func TestClosingTheDrillPagesForgetsTheirTransactions(t *testing.T) {
+	a := statsApp(t)
+	loaded(a, novExpense(), octExpense())
+	page := screen.StatsPage{Kind: screen.StatsPageList, CategoryID: "food", SubcategoryID: "lunch"}
+	a.OpenStatsPage(page)
+	f, _ := a.StatsDrillWanted()
+	a.SetStatsDrillDown(f, []view.TransactionView{spent(t, "big", "2026-11-03", "lunch", "", 300_000)})
+	a.CloseStatsPage()
+	a.OpenTransaction("big")
+	if a.Entry.Get() != nil {
+		t.Error("關掉鑽取頁後，不能再用它的舊交易打開表單")
+	}
+}
+
+func TestDrillRowsSignInvestmentGainsAsIncome(t *testing.T) {
+	a := statsApp(t)
+	s := entrySettings()
+	s.Categories = append(s.Categories, rules.Category{ID: "invest", Kind: rules.KindIncome, Name: "投資"})
+	s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: rules.InvestGainLossID, CategoryID: "invest", Kind: rules.KindIncome, Name: "投資損益", IsSystem: true})
+	useSettings(a, s)
+	a.ChooseStatsTab(view.TabIncome)
+	loaded(a, view.StatsData{Total: 500_000}, view.StatsData{})
+	sub := rules.InvestGainLossID
+	to := "broker"
+	tx := rules.TransactionRow{ID: "sell", Kind: rules.KindTransfer, Date: "2026-11-05", AccountID: "esun", ToAccountID: &to, SubcategoryID: &sub,
+		OrigCurrency: "TWD", OrigAmount: 2_000_000, SubcatAmount: 500_000}
+	page := screen.StatsPage{Kind: screen.StatsPageList, CategoryID: "invest", SubcategoryID: sub}
+	a.OpenStatsPage(page)
+	f, _ := a.StatsDrillWanted()
+	a.SetStatsDrillDown(f, []view.TransactionView{{Row: tx}})
+	l := a.StatsList(page)
+	if l.Error != "" || len(l.Groups) != 1 || l.Groups[0].Rows[0].Amount.Text != "$500" || l.Groups[0].Rows[0].Title != "投資損益" {
+		t.Errorf("投資損益的鑽取列 %+v", l)
+	}
+}
+
+func TestALateDrillReadAfterClosingThePageIsIgnored(t *testing.T) {
+	a := statsApp(t)
+	loaded(a, novExpense(), octExpense())
+	a.OpenStatsPage(screen.StatsPage{Kind: screen.StatsPageList, CategoryID: "food", SubcategoryID: "lunch"})
+	f, _ := a.StatsDrillWanted()
+	a.CloseStatsPage()
+	a.SetStatsDrillDown(f, []view.TransactionView{spent(t, "big", "2026-11-03", "lunch", "", 300_000)})
+	a.OpenTransaction("big")
+	if a.Entry.Get() != nil {
+		t.Error("關頁後才到的交易不能用來打開表單")
+	}
+}

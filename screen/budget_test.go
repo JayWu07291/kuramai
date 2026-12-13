@@ -218,3 +218,28 @@ func TestTheHomeRingWarnsAtEightyPercent(t *testing.T) {
 		t.Errorf("用了 40%% %+v", r)
 	}
 }
+
+func TestABudgetUsedUpExactlyIsFlaggedLikeOverspending(t *testing.T) {
+	a := homeApp(t, monthTotals(10_000_000, 0))
+	a.SetBudget(budgetOf(10_000_000, 10_000_000))
+	a.ToggleRing()
+	if r := a.Ring(); r.Label != "剩餘預算・已用 100%" || !r.Danger || r.Big != "$0" {
+		t.Errorf("首頁甜甜圈用完預算 %+v", r)
+	}
+	b := budgetApp(t)
+	st := budgetStatus(4_000_000, 1_000_000, 5_000_000)
+	b.SetBudgetPage("2026-11", st, otherSpent(5_000_000))
+	v := b.BudgetView()
+	if v.Ring.Label != "剩餘預算・已用 100%" || !v.Ring.Over {
+		t.Errorf("預算頁用完預算 %+v", v.Ring)
+	}
+	if r := v.Rows[0]; !r.Over || r.Note != "已用 100%" {
+		t.Errorf("飲食剛好用完 %+v", r)
+	}
+	s := statsApp(t)
+	loaded(s, novExpense(), octExpense())
+	s.SetThisMonthBudget(budgetOf(10_000_000, 10_000_000))
+	if r, _ := s.StatsBudgetRow(); r.Detail != "預算用完了" || !r.Danger || r.Percent != "100%" {
+		t.Errorf("統計的預算列 %+v", r)
+	}
+}

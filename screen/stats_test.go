@@ -301,3 +301,153 @@ func TestTheBudgetRowFollowsThisMonthsBudget(t *testing.T) {
 }
 
 var _ = rules.HomeCurrency
+
+func TestStatsStepNoFurtherBackThanTheFirstTransaction(t *testing.T) {
+	a := statsApp(t)
+	if !a.StatsStepper().CanPrev {
+		t.Error("還沒讀到第 1 筆交易日時可以往前")
+	}
+	a.SetFirstTransactionDate("2026-09-15")
+	a.StepStats(-2)
+	if st := a.StatsStepper(); st.Label != "2026 年 9 月" || st.CanPrev {
+		t.Errorf("第 1 筆交易的月份 %+v", st)
+	}
+	a.StepStats(-1)
+	if q := a.StatsQuery(); q.Anchor != "2026-09" {
+		t.Errorf("不能早於第 1 筆交易的月份 %+v", q)
+	}
+	a.ChooseStatsPeriod(view.PeriodYear)
+	if a.StatsStepper().CanPrev {
+		t.Error("第 1 筆交易在今年，不能看去年")
+	}
+	a.SetFirstTransactionDate("")
+	a.ChooseStatsPeriod(view.PeriodMonth)
+	if a.StatsStepper().CanPrev {
+		t.Error("空帳本不能往前")
+	}
+}
+
+func TestAnEmptyLedgerAsksForTheFirstEntry(t *testing.T) {
+	a := statsApp(t)
+	a.SetFirstTransactionDate("")
+	a.SetStats(a.StatsQuery(), view.StatsData{})
+	s := a.StatsSummary()
+	if s.Stage != screen.StatsEmpty || !s.NoLedger || s.EmptyTitle != "還沒有可以統計的交易" || s.EmptyText != "記下第 1 筆支出或收入後，這裡會依類別統計。" {
+		t.Errorf("空帳本 %+v", s)
+	}
+}
+
+func TestBarsStayWithinTheAxisWhenARefundSitsInsideACategory(t *testing.T) {
+	a := statsApp(t)
+	d := novExpense()
+	d.Categories[0].Subcategories[1].Amount = -350_000
+	d.Categories[0].Amount = 100_000
+	loaded(a, d, octExpense())
+	for _, sl := range a.StatsSlices() {
+		var sum float32
+		for _, p := range sl.Parts {
+			sum += p.Share
+		}
+		if sum > sl.Share+0.001 {
+			t.Errorf("%s 的分段合計 %v 超過它的占比 %v", sl.Name, sum, sl.Share)
+		}
+	}
+}
+
+func TestComparisonsNeedLedgerHistory(t *testing.T) {
+	a := statsApp(t)
+	a.SetFirstTransactionDate("2026-11-02")
+	loaded(a, novExpense(), octExpense())
+	if s := a.StatsSummary(); s.Compare != "" {
+		t.Errorf("10 月還沒有交易，不比較：%q", s.Compare)
+	}
+	if r := a.StatsRows(); r[0].Delta != "" {
+		t.Errorf("列也不比較：%+v", r[0])
+	}
+}
+
+func TestSixMonthsStartNoEarlierThanTheFirstTransaction(t *testing.T) {
+	a := statsApp(t)
+	a.SetFirstTransactionDate("2026-03-10")
+	a.StepStats(-8)
+	a.ChooseStatsPeriod(view.PeriodSixMonth)
+	if q := a.StatsQuery(); q.Anchor != "2026-08" {
+		t.Errorf("近 6 個月要從 3 月開始，結束月 %q", q.Anchor)
+	}
+}
+
+func TestZeroNetCategoriesStayInTheList(t *testing.T) {
+	a := statsApp(t)
+	d := novExpense()
+	d.Categories[2].Amount = 0
+	loaded(a, d, octExpense())
+	if r := a.StatsRows(); len(r) != 3 || r[2].Name != "其他" || r[2].Amount != "$0" {
+		t.Errorf("淨額 0 的主類別 %+v", r)
+	}
+}
+
+func TestBarsShareOnlyTheSpendingThatIsDrawn(t *testing.T) {
+	a := statsApp(t)
+	d := novExpense()
+	d.Total = 100_000
+	d.Categories[2].Amount, d.Categories[2].Subcategories[0].Amount = -750_000, -750_000
+	loaded(a, d, octExpense())
+	var sum float32
+	for _, sl := range a.StatsSlices() {
+		for _, p := range sl.Parts {
+			sum += p.Share
+		}
+	}
+	if sum < 0.999 || sum > 1.001 {
+		t.Errorf("長條分段合計 %v，要是 1", sum)
+	}
+}
+
+func TestBarLegendPercentsMatchTheSegments(t *testing.T) {
+	a := statsApp(t)
+	d := novExpense()
+	d.Categories[0].Subcategories[1].Amount = -350_000
+	d.Categories[0].Amount = 100_000
+	loaded(a, d, octExpense())
+	a.ToggleStatsChart()
+	a.PickStatsCategory("food")
+	sl := a.StatsSlices()[0]
+	if l := a.StatsLegend(); sl.ID != "food" || len(l) != 1 || l[0].Percent != "29%" || sl.Percent != "29%" {
+		t.Errorf("飲食只有午餐一段，佔 100/350：長條 %+v、圖例 %+v", sl, l)
+	}
+	p := a.StatsCategoryPage("food")
+	if p.Parts[0].Share != 1 || p.Rows[0].Detail != "2 筆・100%" {
+		t.Errorf("比例條 %+v 和列 %+v 要用同一個分母", p.Parts, p.Rows[0])
+	}
+}
+
+func TestTheBalanceLineStopsAtToday(t *testing.T) {
+	a := statsApp(t)
+	a.ChooseStatsTab(view.TabBalance)
+	var line []view.BalancePoint
+	for _, d := range []string{"2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14"} {
+		line = append(line, view.BalancePoint{Bucket: d})
+	}
+	a.SetStats(a.StatsQuery(), view.StatsData{BalanceLine: line})
+	if l := a.StatsLine(); len(l.Points) != 2 || l.Points[1].Bucket != today {
+		t.Errorf("這個月的折線畫到今天 %+v", l.Points)
+	}
+	a.ChooseStatsPeriod(view.PeriodYear)
+	a.SetStats(a.StatsQuery(), view.StatsData{BalanceLine: []view.BalancePoint{{Bucket: "2026-10"}, {Bucket: "2026-11"}, {Bucket: "2026-12"}}})
+	if l := a.StatsLine(); len(l.Points) != 2 {
+		t.Errorf("今年的折線畫到這個月 %+v", l.Points)
+	}
+}
+
+func TestAFailedBudgetReadShowsOnTheBudgetRow(t *testing.T) {
+	a := statsApp(t)
+	loaded(a, novExpense(), octExpense())
+	a.ThisMonthBudgetFailed(errors.New("磁碟壞了"))
+	if r, ok := a.StatsBudgetRow(); !ok || r.Detail != "讀不到預算" || r.Percent != "" {
+		t.Errorf("讀不到本月預算 %+v", r)
+	}
+	a.SetThisMonthBudget(budgetOf(10_000_000, 4_000_000))
+	if r, _ := a.StatsBudgetRow(); r.Detail == "讀不到預算" {
+		t.Errorf("讀到後恢復 %+v", r)
+	}
+}

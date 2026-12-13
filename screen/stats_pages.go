@@ -119,12 +119,23 @@ func (a *App) StatsDrillWanted() (view.StatsDrillFilter, bool) {
 	return view.StatsDrillFilter{}, false
 }
 
+func (a *App) drillStillWanted(filter view.StatsDrillFilter) bool {
+	return ui.Untrack(func() bool {
+		f, ok := a.StatsDrillWanted()
+		return ok && f == filter
+	})
+}
+
 func (a *App) SetStatsDrillDown(filter view.StatsDrillFilter, rows []view.TransactionView) {
-	a.StatsDrill.Set(StatsDrillResults{Filter: filter, Rows: rows, Ready: true})
+	if a.drillStillWanted(filter) {
+		a.StatsDrill.Set(StatsDrillResults{Filter: filter, Rows: rows, Ready: true})
+	}
 }
 
 func (a *App) StatsDrillFailed(filter view.StatsDrillFilter, err error) {
-	a.StatsDrill.Set(StatsDrillResults{Filter: filter, Ready: true, Error: errorText(err)})
+	if a.drillStillWanted(filter) {
+		a.StatsDrill.Set(StatsDrillResults{Filter: filter, Ready: true, Error: errorText(err)})
+	}
 }
 
 type StatsList struct {
