@@ -33,17 +33,18 @@ type entryUI struct {
 }
 
 type accountsUI struct {
-	formAccount  string
-	askingDelete *ui.Signal[bool]
-	archivedOpen *ui.Signal[bool]
-	settleOpen   *ui.Signal[bool]
-	currencyOpen *ui.Signal[bool]
-	wheel        *ui.Signal[int]
-	askingArch   *ui.Signal[bool]
-	pad          *ui.Signal[bool]
-	leaving      *ui.Signal[string]
-	saleShakes   [2]*ui.Animated
-	openingShake *ui.Animated
+	formAccount    string
+	askingDelete   *ui.Signal[bool]
+	archivedOpen   *ui.Signal[bool]
+	settleOpen     *ui.Signal[bool]
+	currencyOpen   *ui.Signal[bool]
+	wheel          *ui.Signal[int]
+	askingArch     *ui.Signal[bool]
+	pad            *ui.Signal[bool]
+	leaving        *ui.Signal[string]
+	saleShakes     [2]*ui.Animated
+	openingShake   *ui.Animated
+	dateDialogOpen bool
 }
 
 type categoriesUI struct {

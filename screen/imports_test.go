@@ -36,7 +36,7 @@ func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
 		}
 	}
 
-	directOut, err := exec.Command("go", "list", "-f", `{{join .Imports "\n"}}`, "github.com/JayWu07291/kuramai/screen").CombinedOutput()
+	directOut, err := exec.Command("go", "list", "-f", `{{join .Imports "\n"}}{{"\n"}}{{join .TestImports "\n"}}{{"\n"}}{{join .XTestImports "\n"}}`, "github.com/JayWu07291/kuramai/screen").CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list screen imports：%v\n%s", err, directOut)
 	}

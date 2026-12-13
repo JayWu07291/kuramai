@@ -110,11 +110,7 @@ func (a *app) accountGroupStore(label string, rows func() []screen.AccountRow) {
 		a.card("card-"+label, func() {
 			ui.ForStore(rows, func(r screen.AccountRow) string { return r.ID }, func(rSt *ui.Store[screen.AccountRow]) {
 				id := rSt.Peek().ID
-				line := func() bool {
-					all := rows()
-					return len(all) > 0 && all[len(all)-1].ID != id
-				}
-				a.accountRowStore(rSt, line, func() { a.openAccount(id) })
+				a.accountRowStore(rSt, notLast(rows, func(r screen.AccountRow) string { return r.ID }, id), func() { a.openAccount(id) })
 			})
 		})
 	})
@@ -409,17 +405,17 @@ func (a *app) accountSheets() {
 			}
 		}
 	})
+	closeSheet := func() {
+		if !a.accounts.askingDelete.Peek() && !a.accounts.dateDialogOpen {
+			a.state.CloseAccountSheets()
+		}
+	}
 	ui.DynamicOn(a.accountSheetKey, func(key string) {
 		switch key {
 		case "cash-count":
 			f := a.state.CashCount.Peek()
 			if f == nil {
 				return
-			}
-			closeCount := func() {
-				if !a.accounts.askingDelete.Peek() {
-					a.state.CloseAccountSheets()
-				}
 			}
 			var trailing func()
 			if f.Editing() {
@@ -428,7 +424,7 @@ func (a *app) accountSheets() {
 				}
 			}
 			a.bottomSheetOf(sheetSpec{
-				title: "盤點", close: closeCount, trailing: trailing,
+				title: "盤點", close: closeSheet, trailing: trailing,
 				body:   func() { a.cashCountForm(f) },
 				footer: func() { a.cashCountPad(f) },
 			})
@@ -444,7 +440,7 @@ func (a *app) accountSheets() {
 			}
 			a.accounts.openingShake = ui.NewAnimated(0, ui.Animation{})
 			a.bottomSheetOf(sheetSpec{
-				title: title, close: a.state.CloseAccountSheets,
+				title: title, close: closeSheet,
 				body:   func() { a.openingForm(f) },
 				footer: func() { a.openingPad(f) },
 			})
@@ -456,7 +452,7 @@ func (a *app) accountSheets() {
 			proceeds, cost := ui.NewAnimated(0, ui.Animation{}), ui.NewAnimated(0, ui.Animation{})
 			a.accounts.saleShakes = [2]*ui.Animated{proceeds, cost}
 			a.bottomSheetOf(sheetSpec{
-				title: "賣出", close: a.state.CloseAccountSheets,
+				title: "賣出", close: closeSheet,
 				body:   func() { a.sellForm(f, proceeds, cost) },
 				footer: func() { a.sellPad(f) },
 			})
@@ -829,6 +825,8 @@ func formChangeOf(change *ui.Signal[screen.FormChange]) {
 func (a *app) dateField(name string, date *ui.Signal[string], onPage bool, onChange func(), problem func() string) {
 	open := ui.NewSignal(false)
 	month := ui.NewSignal(monthOfDate(date.Peek()))
+	ui.Watch(open.Get, func(on, _ bool) { a.accounts.dateDialogOpen = on })
+	ui.OnCleanup(func() { a.accounts.dateDialogOpen = false })
 	fill := raised
 	if onPage {
 		fill = surface

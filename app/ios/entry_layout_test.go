@@ -51,7 +51,7 @@ func TestTappingTheChosenItemChipClearsTheItem(t *testing.T) {
 	wantTexts(t, tt, "$0")
 }
 
-func TestTypingTheItemGoesThroughTypeItem(t *testing.T) {
+func TestTypingTheItemClearsThePrefilledAmount(t *testing.T) {
 	_, tt := lunchItems(t)
 	tap(t, tt, "常用品項：牛肉麵", "品項")
 	tt.Type("湯")

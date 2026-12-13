@@ -7,6 +7,7 @@ import (
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestTheStreakIsUnknownUntilItIsRead(t *testing.T) {
@@ -172,6 +173,26 @@ func TestPickingADayShowsItsTransactions(t *testing.T) {
 	c := a.MonthCalendar()
 	if c.Picked != "2026-11-11" || len(c.Day.Rows) != 1 || c.Day.Rows[0].Title != "鼎泰豐・小籠包" || c.Day.Total == nil {
 		t.Errorf("11/11 %+v", c.Day)
+	}
+}
+
+func TestMonthCalendarDaysDoesNotDependOnPickedDay(t *testing.T) {
+	a := homeApp(t, monthOf(lunchTx, salaryTx))
+	runs := 0
+	tt := ui.NewTester(func() {
+		ui.Effect(func() {
+			runs++
+			_ = a.MonthCalendarDays()
+		})
+	}, 100, 100)
+	tt.Frame()
+	before := runs
+	a.PickDay("2026-11-11")
+	tt.Frame()
+	a.PickDay("2026-11-05")
+	tt.Frame()
+	if runs != before {
+		t.Errorf("PickDay 觸發了 %d 次 MonthCalendarDays 重算，要為 0", runs-before)
 	}
 }
 

@@ -244,14 +244,7 @@ func (a *App) buildAccounts() {
 	}
 }
 
-func (a *App) TodayRatesWatchKey() string {
-	online := a.online.Get()
-	today := a.today.Get()
-	data := a.accountsData.Get()
-	a.ratesVer.Get()
-	if !online {
-		return ""
-	}
+func (a *App) unaskedTodayRates(data view.AccountsData) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, s := range allSummaries(data) {
@@ -262,6 +255,18 @@ func (a *App) TodayRatesWatchKey() string {
 		seen[c] = true
 		out = append(out, c)
 	}
+	return out
+}
+
+func (a *App) TodayRatesWatchKey() string {
+	online := a.online.Get()
+	today := a.today.Get()
+	data := a.accountsData.Get()
+	a.ratesVer.Get()
+	if !online {
+		return ""
+	}
+	out := a.unaskedTodayRates(data)
 	if len(out) == 0 {
 		return ""
 	}
@@ -272,21 +277,17 @@ func (a *App) TodayRatesWanted() []string {
 	if !a.online.Peek() {
 		return nil
 	}
-	var out []string
-	for _, s := range allSummaries(a.accountsData.Peek()) {
-		c := s.Account.Currency
-		if c == rules.HomeCurrency || a.rates.asked[c] {
-			continue
-		}
-		if a.rates.asked == nil {
-			a.rates.asked = map[string]bool{}
-		}
+	out := a.unaskedTodayRates(a.accountsData.Peek())
+	if len(out) == 0 {
+		return nil
+	}
+	if a.rates.asked == nil {
+		a.rates.asked = map[string]bool{}
+	}
+	for _, c := range out {
 		a.rates.asked[c] = true
-		out = append(out, c)
 	}
-	if len(out) > 0 {
-		a.ratesVer.Update(func(n int) int { return n + 1 })
-	}
+	a.ratesVer.Update(func(n int) int { return n + 1 })
 	return out
 }
 

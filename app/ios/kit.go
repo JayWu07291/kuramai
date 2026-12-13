@@ -224,6 +224,23 @@ func hairlineOf(left func() float32) {
 	})
 }
 
+func notLast[T any, K comparable](items func() []T, key func(T) K, id K) func() bool {
+	return func() bool {
+		all := items()
+		return len(all) > 0 && key(all[len(all)-1]) != id
+	}
+}
+
+func lineUnlessLast[T any, K comparable](items func() []T, key func(T) K, id K, inset float32) func() float32 {
+	more := notLast(items, key, id)
+	return func() float32 {
+		if !more() {
+			return 0
+		}
+		return inset
+	}
+}
+
 type listItem struct {
 	key, title, detail, value string
 	labelFn, titleFn          func() string

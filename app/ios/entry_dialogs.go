@@ -81,17 +81,10 @@ func (a *app) paymentPage(e *screen.Entry) {
 						}
 						return ""
 					})
-					line := func() float32 {
-						accs := e.PayAccounts()
-						if len(accs) > 0 && accs[len(accs)-1].ID == id {
-							return 0
-						}
-						return iconLine
-					}
 					a.listRow(listItem{
 						key: id, titleFn: name.Get, valueFn: value.Get,
 						iconFn: func() *ui.SVG { return accountIcon(kind.Get()) },
-						height: formRow, lineFn: line,
+						height: formRow, lineFn: lineUnlessLast(e.PayAccounts, func(acc screen.AccountChoice) string { return acc.ID }, id, iconLine),
 						checked: func() bool { return acctSel.Is(id) },
 						open: func() {
 							a.platform.Haptic(HapticSelection)
@@ -109,15 +102,9 @@ func (a *app) paymentPage(e *screen.Entry) {
 				a.card("methods", func() {
 					ui.ForStore(e.Methods, func(m rules.PaymentMethod) rules.PaymentMethod { return m }, func(st *ui.Store[rules.PaymentMethod]) {
 						m := st.Peek()
-						line := func() float32 {
-							ms := e.Methods()
-							if len(ms) > 0 && ms[len(ms)-1] == m {
-								return 0
-							}
-							return textLine
-						}
 						a.listRow(listItem{
-							key: string(m), title: m.Label(), height: formRow, lineFn: line,
+							key: string(m), title: m.Label(), height: formRow,
+							lineFn:  lineUnlessLast(e.Methods, func(x rules.PaymentMethod) rules.PaymentMethod { return x }, m, textLine),
 							checked: func() bool { return methodSel.Is(m) },
 							open: func() {
 								a.platform.Haptic(HapticSelection)
@@ -152,15 +139,44 @@ type merchantListItem struct {
 
 func listBottomPad() func() s.Edges {
 	safe := ui.Current().SafeArea()
-	return func() s.Edges { return s.Pad(0, 0, max(safe.Get().Bottom, 16)+16, 0) }
+	return func() s.Edges { return s.Pad(0, 0, max(safe.Get().Bottom, 16), 0) }
+}
+
+func searchListPage[T any, K comparable](a *app, key, title, placeholder string, query *ui.Signal[string], above func(), items func() []T, itemKey func(T) K, rowLabel func(T) string, row func(T, ui.ListRow)) {
+	a.pushPage(key, title, a.closeSheet, nil, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() {
+			a.searchField(query, placeholder)
+		})
+		if above != nil {
+			above()
+		}
+		ui.Box().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.List(items, itemKey, row).RowHeight(60).RowLabel(rowLabel).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(listBottomPad()))
+		})
+	})
 }
 
 func (a *app) merchantPage(e *screen.Entry) {
 	query := ui.NewSignal("")
-	a.pushPage("merchants", "店家", a.closeSheet, nil, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() {
-			a.searchField(query, "搜尋或新增店家")
-		})
+	items := func() []merchantListItem {
+		q := strings.TrimSpace(query.Get())
+		merchants := e.Merchants()
+		var out []merchantListItem
+		if q == "" && e.MerchantID.Get() != "" {
+			out = append(out, merchantListItem{key: "none", title: "不填店家", kind: merchantRowNone})
+		}
+		if q != "" && !slices.ContainsFunc(merchants, func(m screen.Choice) bool { return m.Name == q }) {
+			out = append(out, merchantListItem{key: "new-" + q, id: q, title: "新增「" + q + "」", kind: merchantRowNew})
+		}
+		for _, m := range merchants {
+			if q != "" && !strings.Contains(strings.ToLower(m.Name), strings.ToLower(q)) {
+				continue
+			}
+			out = append(out, merchantListItem{key: m.ID, id: m.ID, title: m.Name, detail: e.MerchantNote(m.ID), kind: merchantRow})
+		}
+		return out
+	}
+	above := func() {
 		ui.Show(func() bool {
 			f := a.state.MerchantForm.Get()
 			return f != nil && f.Change.Get().State == screen.ChangeFailed
@@ -172,54 +188,37 @@ func (a *app) merchantPage(e *screen.Entry) {
 				return ""
 			}).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.Padding(4, pageX), s.NoShrink(true))
 		})
-		items := func() []merchantListItem {
-			q := strings.TrimSpace(query.Get())
-			merchants := e.Merchants()
-			var out []merchantListItem
-			if q == "" && e.MerchantID.Get() != "" {
-				out = append(out, merchantListItem{key: "none", title: "不填店家", kind: merchantRowNone})
-			}
-			if q != "" && !slices.ContainsFunc(merchants, func(m screen.Choice) bool { return m.Name == q }) {
-				out = append(out, merchantListItem{key: "new-" + q, id: q, title: "新增「" + q + "」", kind: merchantRowNew})
-			}
-			for _, m := range merchants {
-				if q != "" && !strings.Contains(strings.ToLower(m.Name), strings.ToLower(q)) {
-					continue
-				}
-				out = append(out, merchantListItem{key: m.ID, id: m.ID, title: m.Name, detail: e.MerchantNote(m.ID), kind: merchantRow})
-			}
-			return out
-		}
-		ui.Box().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			ui.List(items, func(it merchantListItem) string { return it.key }, func(it merchantListItem, _ ui.ListRow) {
-				switch it.kind {
-				case merchantRowNone:
-					a.plainRow(listItem{key: "none", title: it.title, icon: closeIcon, open: func() {
-						e.ChooseMerchant("")
+	}
+	searchListPage(a, "merchants", "店家", "搜尋或新增店家", query, above, items,
+		func(it merchantListItem) string { return it.key },
+		func(it merchantListItem) string { return it.title },
+		func(it merchantListItem, _ ui.ListRow) {
+			switch it.kind {
+			case merchantRowNone:
+				a.plainRow(listItem{key: "none", title: it.title, icon: closeIcon, open: func() {
+					e.ChooseMerchant("")
+					a.closeSheet()
+				}})
+			case merchantRowNew:
+				a.plainRow(listItem{key: "new", title: it.title, icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
+					a.entry.newName.Set(it.id)
+					a.addMerchant()
+					if a.state.MerchantForm.Peek() == nil {
 						a.closeSheet()
-					}})
-				case merchantRowNew:
-					a.plainRow(listItem{key: "new", title: it.title, icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
-						a.entry.newName.Set(it.id)
-						a.addMerchant()
-						if a.state.MerchantForm.Peek() == nil {
-							a.closeSheet()
-						}
-					}})
-				default:
-					a.plainRow(listItem{
-						key: it.id, title: it.title, detail: it.detail, icon: storeIcon,
-						iconColor: a.color(func(r roles) s.Color { return r.Text }),
-						checked:   func() bool { return it.id == e.MerchantID.Get() },
-						open: func() {
-							e.ChooseMerchant(it.id)
-							a.closeSheet()
-						},
-					}).Label("選 " + it.title)
-				}
-			}).RowHeight(60).RowLabel(func(it merchantListItem) string { return it.title }).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(listBottomPad()))
+					}
+				}})
+			default:
+				a.plainRow(listItem{
+					key: it.id, title: it.title, detail: it.detail, icon: storeIcon,
+					iconColor: a.color(func(r roles) s.Color { return r.Text }),
+					checked:   func() bool { return it.id == e.MerchantID.Get() },
+					open: func() {
+						e.ChooseMerchant(it.id)
+						a.closeSheet()
+					},
+				}).Label("選 " + it.title)
+			}
 		})
-	})
 }
 
 func (a *app) itemsPage(e *screen.Entry) {
@@ -229,10 +228,7 @@ func (a *app) itemsPage(e *screen.Entry) {
 	}
 	query := ui.NewSignal("")
 	items := func() []screen.ItemRow { return e.SearchItems(strings.TrimSpace(query.Get())) }
-	a.pushPage("items", title, a.closeSheet, nil, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() {
-			a.searchField(query, "搜尋品項")
-		})
+	above := func() {
 		ui.Show(func() bool { return len(e.FrequentItems()) == 0 }, func() {
 			a.emptyState(emptyRow, listIcon, "這個子類別還沒有用過的品項", "", nil)
 		})
@@ -241,19 +237,20 @@ func (a *app) itemsPage(e *screen.Entry) {
 				a.emptyState(emptyRow, searchIcon, "沒有符合「"+q+"」的品項", "", nil)
 			})
 		})
-		ui.Box().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			ui.List(items, func(r screen.ItemRow) string { return r.Item }, func(r screen.ItemRow, _ ui.ListRow) {
-				a.plainRow(listItem{
-					key: r.Item, title: r.Label, detail: r.Detail, icon: listIcon,
-					checked: func() bool { return r.Item == e.Item.Get() },
-					open: func() {
-						e.ChooseItem(r.Item)
-						a.closeSheet()
-					},
-				}).Label("選 " + r.Label)
-			}).RowHeight(60).RowLabel(func(r screen.ItemRow) string { return r.Label }).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(listBottomPad()))
+	}
+	searchListPage(a, "items", title, "搜尋品項", query, above, items,
+		func(r screen.ItemRow) string { return r.Item },
+		func(r screen.ItemRow) string { return r.Label },
+		func(r screen.ItemRow, _ ui.ListRow) {
+			a.plainRow(listItem{
+				key: r.Item, title: r.Label, detail: r.Detail, icon: listIcon,
+				checked: func() bool { return r.Item == e.Item.Get() },
+				open: func() {
+					e.ChooseItem(r.Item)
+					a.closeSheet()
+				},
+			}).Label("選 " + r.Label)
 		})
-	})
 }
 
 func (a *app) tagSheet(e *screen.Entry) {

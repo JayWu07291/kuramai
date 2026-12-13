@@ -244,14 +244,7 @@ func (a *app) categorySections(listFn func() screen.CategoryList) {
 			})
 			ui.ForStore(subs, func(sub screen.SubcategoryRow) string { return sub.ID }, func(subSt *ui.Store[screen.SubcategoryRow]) {
 				subID := subSt.Peek().ID
-				line := func() float32 {
-					all := subs.Get()
-					if len(all) > 0 && all[len(all)-1].ID == subID {
-						return 0
-					}
-					return iconLine
-				}
-				a.subcategoryRow(subSt, false, line)
+				a.subcategoryRow(subSt, false, lineUnlessLast(subs.Get, func(sub screen.SubcategoryRow) string { return sub.ID }, subID, iconLine))
 			})
 		})
 	})
@@ -297,14 +290,7 @@ func (a *app) categorySections(listFn func() screen.CategoryList) {
 				})
 				ui.ForStore(func() []screen.SubcategoryRow { return listFn().ArchivedSubcategories }, func(sub screen.SubcategoryRow) string { return sub.ID }, func(subSt *ui.Store[screen.SubcategoryRow]) {
 					subID := subSt.Peek().ID
-					line := func() float32 {
-						subs := listFn().ArchivedSubcategories
-						if len(subs) > 0 && subs[len(subs)-1].ID == subID {
-							return 0
-						}
-						return iconLine
-					}
-					a.subcategoryRow(subSt, true, line)
+					a.subcategoryRow(subSt, true, lineUnlessLast(func() []screen.SubcategoryRow { return listFn().ArchivedSubcategories }, func(sub screen.SubcategoryRow) string { return sub.ID }, subID, iconLine))
 				})
 			})
 		})
@@ -402,19 +388,12 @@ func (a *app) nameRows(noun string, icon *ui.SVG, choices func() []screen.Choice
 			ui.ForStore(choices, func(c screen.Choice) string { return c.ID }, func(st *ui.Store[screen.Choice]) {
 				id := st.Peek().ID
 				name := st.Select(func(c *screen.Choice) string { return c.Name })
-				line := func() float32 {
-					all := choices()
-					if len(all) > 0 && all[len(all)-1].ID == id {
-						return 0
-					}
-					return iconLine
-				}
 				row := a.swipeRow(swipe{
 					key:     "swipe-" + id,
 					labelFn: func() string { return "改名 " + name.Get() },
 					text:    "改名",
 					icon:    pencilIcon,
-					lineFn:  line,
+					lineFn:  lineUnlessLast(choices, func(c screen.Choice) string { return c.ID }, id, iconLine),
 					act:     func() { open(id) },
 				})
 				a.fillRow(row, listItem{

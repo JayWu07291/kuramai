@@ -81,10 +81,13 @@ func TestBackgroundUpdatesKeepDateFieldDialogAndCategoryMenuOpen(t *testing.T) {
 			CashAndBank: []view.AccountSummary{{Account: p[0], Balance: -600_000, OpeningDate: "2026-11-01"}, {Account: p[1], Balance: 100_000}},
 		})
 		a.state.SetSyncState(true, ksync.SyncState{SyncedLedgerVersion: 1}, 2)
-		tt.Frame()
+		tt.Advance(settleTime)
 		if _, ok := tt.Find("今日"); !ok {
 			t.Errorf("背景更新後 dateField Dialog 被關閉了：texts %q", tt.Texts())
 		}
+		click(t, tt, "11 月 10 日")
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "2026/11/10 星期二")
 		assertCleanReactivity(t, tt.Tester)
 	})
 
@@ -97,10 +100,13 @@ func TestBackgroundUpdatesKeepDateFieldDialogAndCategoryMenuOpen(t *testing.T) {
 		}
 		useSettings(a, categorySettings())
 		a.state.SetSyncState(true, ksync.SyncState{SyncedLedgerVersion: 1}, 2)
-		tt.Frame()
+		tt.Advance(settleTime)
 		if _, ok := tt.Find("改名"); !ok {
 			t.Errorf("背景更新後 categoryMenu Popover 被關閉了：texts %q", tt.Texts())
 		}
+		click(t, tt, "改名")
+		tt.Frame()
+		wantTexts(t, tt, "修改主類別")
 		assertCleanReactivity(t, tt.Tester)
 	})
 }
@@ -183,36 +189,6 @@ func TestDigitPressDoesNotRebuildGridScrollOrSubcategoryCells(t *testing.T) {
 	assertCleanReactivity(t, tt.Tester)
 }
 
-func calendarGridTester(a *app, noteReads *int) *ui.Tester {
-	a.state.Home.Set(screen.Home{
-		Ready: true,
-		Days:  []screen.HomeDay{{Date: "2026-11-11", Label: "11/11 星期三", Total: new(shown("$-180")), Net: -180_000}},
-	})
-	a.state.PickDay("2026-11-12")
-	dayInfo := func(date string) screen.CalendarDay {
-		for _, w := range a.state.MonthCalendarDays() {
-			for _, d := range w {
-				if d.Date == date {
-					return d
-				}
-			}
-		}
-		return screen.CalendarDay{}
-	}
-	return ui.NewTester(func() {
-		a.initSignals()
-		a.monthGrid("2026-11", a.state.PickedCalendarDay, func() string { return today }, a.state.PickDay, dayCell{
-			row: calendarRow, size: calendarDot,
-			width: func() float32 { return 360 },
-			note: func(date string) screen.Money {
-				*noteReads++
-				return dayInfo(date).Net
-			},
-			off: func(date string) bool { return dayInfo(date).Future },
-		})
-	}, 402, 400)
-}
-
 func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 	t.Run("subcategoryGrid", func(t *testing.T) {
 		_, tt := entryApp(t)
@@ -255,8 +231,23 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 
 	t.Run("monthGrid", func(t *testing.T) {
 		a := offlineApp(t)
+		picked := ui.NewSignal("2026-11-12")
 		noteReads := 0
-		tt := calendarGridTester(a, &noteReads)
+		tt := ui.NewTester(func() {
+			a.initSignals()
+			a.monthGrid("2026-11", picked.Get, func() string { return today }, picked.Set, dayCell{
+				row: calendarRow, size: calendarDot,
+				width: func() float32 { return 360 },
+				note: func(date string) screen.Money {
+					noteReads++
+					if date == "2026-11-11" {
+						return screen.Money{Text: "-180", Tone: screen.ToneExpense}
+					}
+					return screen.Money{}
+				},
+				off: func(date string) bool { return date > today },
+			})
+		}, 402, 400)
 		tt.Advance(settleTime)
 		readsBefore := noteReads
 		assertNoRebuild(t, tt, "monthGrid 切換選取", func() {
@@ -282,7 +273,9 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 		}, 402, 300)
 		tt.Advance(settleTime)
 		assertNoRebuild(t, tt, "monthCells 切換選取", func() {
-			a.home.monthTarget.Set("2026-10")
+			if err := tt.Click("10 月"); err != nil {
+				t.Fatal(err)
+			}
 		})
 		if !tt.Checked("10 月") || tt.Checked("11 月") {
 			t.Error("monthCells 選取狀態沒有切到 10 月")
