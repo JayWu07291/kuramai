@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -54,13 +55,16 @@ func (a *App) ThemeChoices(mode, group string) []Theme {
 	return slices.DeleteFunc(a.Themes.Get().Themes(), func(t Theme) bool { return t.Mode != mode || t.Group != group })
 }
 
+func indexOfTheme(list []Theme, id string) int {
+	return slices.IndexFunc(list, func(t Theme) bool { return t.ID == id })
+}
+
 func (s ThemeStore) find(id string) (Theme, bool) {
 	all := s.Themes()
-	i := slices.IndexFunc(all, func(t Theme) bool { return t.ID == id })
-	if i < 0 {
-		return Theme{}, false
+	if i := indexOfTheme(all, id); i >= 0 {
+		return all[i], true
 	}
-	return all[i], true
+	return Theme{}, false
 }
 
 func (a *App) ThemePicked(id string) bool {
@@ -152,6 +156,8 @@ func (d *ThemeDraft) Dirty() bool {
 	return d.Name.Get() != d.start.Name || !maps.Equal(d.Colors.Get(), d.start.Colors) || d.Swatches.Get() != d.start.Swatches
 }
 
+func (d *ThemeDraft) Label() string { return cmp.Or(strings.TrimSpace(d.Name.Get()), d.start.Name) }
+
 func (d *ThemeDraft) CanSave() bool { return strings.TrimSpace(d.Name.Get()) != "" }
 
 func (d *ThemeDraft) Warnings() map[string]string {
@@ -182,7 +188,7 @@ func (a *App) NewTheme() {
 }
 
 func (a *App) EditTheme(id string) {
-	i := slices.IndexFunc(a.Themes.Peek().CustomThemes, func(t Theme) bool { return t.ID == id })
+	i := indexOfTheme(a.Themes.Peek().CustomThemes, id)
 	if i < 0 {
 		return
 	}
@@ -195,7 +201,7 @@ func (a *App) CloseThemeDraft() { a.ThemeDraft.Set(nil) }
 func (s ThemeStore) newCustomID() string {
 	for n := 1; ; n++ {
 		id := "custom-" + strconv.Itoa(n)
-		if !slices.ContainsFunc(s.CustomThemes, func(t Theme) bool { return t.ID == id }) {
+		if indexOfTheme(s.CustomThemes, id) < 0 {
 			return id
 		}
 	}
@@ -219,7 +225,7 @@ func (a *App) SaveThemeDraft() bool {
 	t := ui.Untrack(d.Theme)
 	t.Colors = maps.Clone(t.Colors)
 	custom := slices.Clone(st.CustomThemes)
-	if i := slices.IndexFunc(custom, func(x Theme) bool { return x.ID == t.ID }); d.Editing() && i >= 0 {
+	if i := indexOfTheme(custom, t.ID); d.Editing() && i >= 0 {
 		custom[i] = t
 	} else {
 		t.ID = st.newCustomID()
@@ -260,5 +266,5 @@ func (a *App) DeleteThemeDraft() string {
 	}
 	a.Themes.Set(st)
 	a.ThemeDraft.Set(nil)
-	return d.start.Name
+	return ui.Untrack(d.Label)
 }

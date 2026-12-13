@@ -12,13 +12,17 @@ import (
 )
 
 const (
-	themeCardW      = 179
-	themeCardH      = 112
-	themeCardSmallW = 132
-	themeCardSmallH = 84
-	themeCardRing   = 3
-	themeCardInset  = 6
-	themeCardRadius = 22
+	themeGridGap      = 12
+	themeGridRowExtra = 4
+	themeCardFrom     = 0.96
+	themeCardPressed  = 0.97
+	themeCardW        = 179
+	themeCardH        = 112
+	themeCardSmallW   = 132
+	themeCardSmallH   = 84
+	themeCardRing     = 3
+	themeCardInset    = 6
+	themeCardRadius   = 22
 )
 
 func (a *app) saveThemesOnChange() {
@@ -185,19 +189,31 @@ func (a *app) themePicker(mode string) {
 		themeScroll("theme-picker-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(32), s.Padding(16, pageX, 0)).Children(func() {
 				custom := func() []screen.Theme { return a.state.ThemeChoices(mode, screen.GroupCustom) }
-				ui.Show(func() bool { return len(custom()) > 0 }, func() {
-					a.themeSection("自訂", func() string {
-						var keys []string
-						for _, th := range custom() {
-							keys = append(keys, themeKey(th))
-						}
-						return strings.Join(keys, "\n\n")
-					}, custom)
-				})
+				ui.Show(func() bool { return len(custom()) > 0 }, func() { a.customThemes(custom) })
 				for _, g := range []struct{ title, group string }{{"預設", "default"}, {"內建", "builtin"}} {
 					themes := ui.Untrack(func() []screen.Theme { return a.state.ThemeChoices(mode, g.group) })
 					a.themeSection(g.title, func() string { return g.group }, func() []screen.Theme { return themes })
 				}
+			})
+		})
+	})
+}
+
+func (a *app) customThemes(custom func() []screen.Theme) {
+	shown := map[string]bool{}
+	for _, th := range ui.Untrack(custom) {
+		shown[themeKey(th)] = true
+	}
+	ui.Column().Key("section-自訂").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		cardTitle("自訂")
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(themeGridGap), s.Margin(0, 0, -themeGridRowExtra)).Children(func() {
+			ui.For(custom, themeKey, func(th screen.Theme) {
+				el := a.themeChoice(th)
+				if !shown[themeKey(th)] {
+					el.Style(s.Enter(s.Opacity(0), s.Scale(themeCardFrom)))
+				}
+				el.Style(s.Margin(0, 0, themeGridRowExtra), s.Exit(s.Opacity(0), s.Scale(themeCardFrom)),
+					ui.Animate(enterExit("slide-in", "row-fade-out", ui.Transition{Opacity: true, Pose: true})))
 			})
 		})
 	})
@@ -221,10 +237,10 @@ func (a *app) themeSection(title string, key func() string, themes func() []scre
 	})
 }
 
-func (a *app) themeChoice(th screen.Theme) {
+func (a *app) themeChoice(th screen.Theme) ui.Element {
 	picked := func() bool { return a.state.ThemePicked(th.ID) }
-	ui.Column().Key(th.ID).Style(s.Width(themeCardW), s.Gap(8), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
-		card := ui.Box().Style(s.Pressed(s.Opacity(0.8))).Role(ui.RoleButton).
+	return ui.Column().Key(th.ID).Style(s.Width(themeCardW), s.Gap(8), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
+		card := ui.Box().Style(s.Pressed(s.Scale(themeCardPressed)), ui.Animate(&ui.Transition{Animation: motion("press").animation(), Pose: true})).Role(ui.RoleButton).
 			Label(func() string {
 				if picked() {
 					return th.Name + "，使用中"
@@ -351,7 +367,7 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 		a.themeEdit.discard.Set(false)
 		a.state.CloseThemeDraft()
 	})
-	a.askDialog(a.themeEdit.remove, func() string { return "刪除「" + d.Name.Get() + "」？" }, "", "刪除", true, func() {
+	a.askDialog(a.themeEdit.remove, func() string { return "刪除「" + d.Label() + "」？" }, "", "刪除", true, func() {
 		a.themeEdit.remove.Set(false)
 		a.platform.Haptic(HapticWarning)
 		if name := a.state.DeleteThemeDraft(); name != "" {
@@ -361,6 +377,8 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 }
 
 var themeTextKeys = screen.ThemeTextKeys()
+
+func hexText(color string) string { return strings.ToUpper(strings.TrimPrefix(color, "#")) }
 
 func hexDigits(v string) string {
 	var b strings.Builder
@@ -379,7 +397,7 @@ func (a *app) hexRow(d *screen.ThemeDraft, key, label string, warn func() string
 		fieldLabel = label + " 的色碼"
 	}
 	color := func() string { return d.Color(key) }
-	text := ui.NewSignal(strings.ToUpper(strings.TrimPrefix(ui.Untrack(color), "#")))
+	text := ui.NewSignal(hexText(ui.Untrack(color)))
 	focused := ui.NewSignal(false)
 	ui.Watch(text.Get, func(v, _ string) {
 		if clean := hexDigits(v); clean != v {
@@ -392,7 +410,7 @@ func (a *app) hexRow(d *screen.ThemeDraft, key, label string, warn func() string
 	})
 	ui.Watch(color, func(c, _ string) {
 		if !focused.Peek() {
-			text.Set(strings.ToUpper(strings.TrimPrefix(c, "#")))
+			text.Set(hexText(c))
 		}
 	})
 	ui.Row().Key(key).Style(s.Width(s.Fill), s.MinHeight(formRow), s.Padding(8, 8, 8, 16), s.Gap(8), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
@@ -419,7 +437,7 @@ func (a *app) hexRow(d *screen.ThemeDraft, key, label string, warn func() string
 			in.OnFocus(func(on bool) {
 				focused.Set(on)
 				if !on {
-					text.Set(strings.ToUpper(strings.TrimPrefix(d.Color(key), "#")))
+					text.Set(hexText(d.Color(key)))
 				}
 			})
 		})
@@ -440,11 +458,14 @@ func (a *app) pickColor(d *screen.ThemeDraft, key string) {
 	var pick iosnative.ColorPick
 	var err error
 	a.run.waitUser(func(ctx context.Context) { pick, err = a.platform.PickColor(ctx, win, from) }, func() {
+		if a.state.ThemeDraft.Peek() != d {
+			return
+		}
 		if err != nil {
 			a.showError("打不開顏色選擇器")
 			return
 		}
-		if pick.Picked && a.state.ThemeDraft.Peek() == d {
+		if pick.Picked {
 			d.SetColor(key, pick.Hex)
 		}
 	})

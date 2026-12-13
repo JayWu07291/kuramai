@@ -113,8 +113,9 @@ func TestEditingACustomThemeKeepsItAndDeletingItFallsBackToTheDefault(t *testing
 		t.Errorf("編輯後的自訂主題是 %+v", st.CustomThemes)
 	}
 	a.EditTheme(dark.ID)
-	if got := a.DeleteThemeDraft(); got != "夜" {
-		t.Errorf("刪除回報的名稱是 %q，要夜", got)
+	a.ThemeDraft.Peek().Name.Set(" 改名中 ")
+	if got := a.DeleteThemeDraft(); got != "改名中" {
+		t.Errorf("刪除回報的名稱是 %q，要和確認框一樣用草稿的名稱「改名中」", got)
 	}
 	st = a.Themes.Peek()
 	if len(st.CustomThemes) != 1 || st.DarkThemeID != "default-dark" || st.LightThemeID != light.ID {
