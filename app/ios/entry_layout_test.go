@@ -21,7 +21,7 @@ func access(t *testing.T, tt *appTester, name string) ui.AccessInfo {
 func lunchItems(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
-	a.state.Entry.ChooseSubcategory("lunch")
+	a.state.Entry.Peek().ChooseSubcategory("lunch")
 	date, created, amount, currency := today, today+"T04:00:00Z", int64(160_000), "TWD"
 	a.state.SetItemUsage("lunch", rules.ItemUsage{Items: []rules.ItemUse{
 		{Item: "牛肉麵", Count: 3, LastDate: &date, LastCreatedAt: &created, LastAmount: &amount, LastCurrency: &currency},
@@ -33,30 +33,31 @@ func lunchItems(t *testing.T) (*app, *appTester) {
 }
 
 func TestAFrequentItemChipChoosesTheItem(t *testing.T) {
-	a, tt := lunchItems(t)
+	_, tt := lunchItems(t)
 	tap(t, tt, "常用品項：牛肉麵")
-	if got := a.state.Entry.Item; got != "牛肉麵" {
-		t.Errorf("品項 %q", got)
+	if !access(t, tt, "常用品項：牛肉麵").Checked {
+		t.Error("常用品項牛肉麵沒有選起來")
 	}
+	wantTexts(t, tt, "牛肉麵", "$160")
 }
 
 func TestTappingTheChosenItemChipClearsTheItem(t *testing.T) {
-	a, tt := lunchItems(t)
+	_, tt := lunchItems(t)
 	tap(t, tt, "常用品項：牛肉麵")
 	tap(t, tt, "常用品項：牛肉麵")
-	if got := a.state.Entry.Item; got != "" {
-		t.Errorf("品項 %q，再按一次選了的晶片要清除", got)
+	if access(t, tt, "常用品項：牛肉麵").Checked {
+		t.Error("再按一次選了的晶片沒有清除")
 	}
+	wantTexts(t, tt, "$0")
 }
 
 func TestTypingTheItemGoesThroughTypeItem(t *testing.T) {
-	a, tt := lunchItems(t)
+	_, tt := lunchItems(t)
 	tap(t, tt, "常用品項：牛肉麵", "品項")
 	tt.Type("湯")
+	click(t, tt, "完成")
 	tt.Frame()
-	if e := a.state.Entry; e.Amount.Display() != "0" {
-		t.Errorf("打字後還有帶入的金額 %q：品項框沒有呼叫 TypeItem", e.Amount.Display())
-	}
+	wantTexts(t, tt, "$0")
 }
 
 func TestTheMoreListShowsEveryItem(t *testing.T) {
@@ -72,7 +73,7 @@ func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "選 鍋貼")
 	tt.Frame()
-	if sh := a.sheetSig.Peek(); sh != sheetNone {
+	if sh := a.entry.sheet.Peek(); sh != sheetNone {
 		t.Errorf("選了品項後清單還開著 %v", sh)
 	}
 	if !access(t, tt, "常用品項：鍋貼").Checked {
@@ -81,36 +82,35 @@ func TestAnItemInTheMoreListCanBeChosen(t *testing.T) {
 }
 
 func TestTheAddSubcategoryButtonOpensItsForm(t *testing.T) {
-	a, tt := entryApp(t)
+	_, tt := entryApp(t)
 	tap(t, tt, "新增子類別")
 	tt.Frame()
-	if a.state.SubcategoryForm == nil {
-		t.Fatal("沒有新增子類別的表單")
-	}
 	wantTexts(t, tt, "新增子類別", "名稱", "主類別", "顏色", "圖示")
 }
 
 func TestATagTypedInTheTagSheetIsSent(t *testing.T) {
 	a, tt := entryApp(t)
 	hidePad(t, tt)
+	before := len(jobs(a).jobs)
 	tap(t, tt, "標籤", "新增標籤")
 	tt.Type("出差")
 	tt.Frame()
 	click(t, tt, "新增")
 	tt.Frame()
-	if f := a.state.TagForm; f == nil || f.Name != "出差" || f.Change.State != screen.ChangeSending {
-		t.Errorf("新增標籤後的表單 %+v", f)
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Errorf("新增標籤送出 %d 個工作，要 1 個", n)
 	}
 }
 
 func TestNotAddingClosesTheSubcategoryForm(t *testing.T) {
-	a, tt := entryApp(t)
+	_, tt := entryApp(t)
 	tap(t, tt, "新增子類別")
 	tt.Frame()
 	click(t, tt, "返回")
-	tt.Frame()
-	if a.state.SubcategoryForm != nil {
-		t.Error("「不新增」沒有關掉表單")
+	tt.Advance(settleTime)
+	noTexts(t, tt, "主類別", "圖示")
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "新增子類別"); ok {
+		t.Error("返回後新增子類別頁還開著")
 	}
 }
 
@@ -122,9 +122,6 @@ func TestTheSubcategoriesShowInTheOrderTheEntryGives(t *testing.T) {
 	s.Subcategories[0], s.Subcategories[1] = s.Subcategories[1], s.Subcategories[0]
 	a.state.SetSettings(s, rules.Uses{Counts: map[string]int{"lunch": 5, "dinner": 1}}, rules.MerchantTagUses{})
 	tt.Frame()
-	if first := a.state.Entry.Subcategories()[0].Name; first != "午餐" {
-		t.Fatalf("打開記帳頁時沒有用快取的使用次數：第 1 個子類別 %q", first)
-	}
 	if lunch, dinner := access(t, tt, "午餐"), access(t, tt, "晚餐"); lunch.Bounds.X >= dinner.Bounds.X {
 		t.Errorf("午餐 %+v 沒有畫在晚餐 %+v 前面", lunch.Bounds, dinner.Bounds)
 	}
@@ -132,8 +129,8 @@ func TestTheSubcategoriesShowInTheOrderTheEntryGives(t *testing.T) {
 
 func TestTheCurrencyButtonShowsTheChosenCurrency(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.ChooseAccount("esun")
-	a.state.Entry.ChooseCurrency("JPY")
+	a.state.Entry.Peek().ChooseAccount("esun")
+	a.state.Entry.Peek().ChooseCurrency("JPY")
 	tt.Frame()
 	access(t, tt, "幣別 JPY")
 }
@@ -143,7 +140,7 @@ func TestTheKeypadDotCanBeTappedForEveryCurrency(t *testing.T) {
 	if access(t, tt, ".").Disabled {
 		t.Error("TWD 的「.」停用")
 	}
-	a.state.Entry.ChooseAccount("cash-jpy")
+	a.state.Entry.Peek().ChooseAccount("cash-jpy")
 	tt.Frame()
 	if access(t, tt, ".").Disabled {
 		t.Error("JPY 的「.」停用")
@@ -152,20 +149,18 @@ func TestTheKeypadDotCanBeTappedForEveryCurrency(t *testing.T) {
 
 func TestTheSecondAmountBoxTakesTheKeypad(t *testing.T) {
 	a, tt := entryApp(t)
-	e := a.state.Entry
+	e := a.state.Entry.Peek()
 	e.ChooseAccount("esun")
 	e.ChooseMethod(rules.MethodEPay)
 	e.ChooseCurrency("JPY")
 	tt.Frame()
 	tap(t, tt, "1", "實際扣款 NT$", "2")
-	if e.Amount.Display() != "1" || e.Second.Display() != "2" {
-		t.Errorf("金額 %q，實際扣款 %q", e.Amount.Display(), e.Second.Display())
-	}
+	wantTexts(t, tt, "¥1", "$2")
 }
 
 func TestTheConversionNoteIsShownBeforeSaving(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.ChooseAccount("cash-jpy")
+	a.state.Entry.Peek().ChooseAccount("cash-jpy")
 	tap(t, tt, "1", "0", "0", "0")
 	wantPrefix(t, tt, "≈ NT$")
 }
@@ -173,7 +168,7 @@ func TestTheConversionNoteIsShownBeforeSaving(t *testing.T) {
 func TestAnExchangeShowsItsRate(t *testing.T) {
 	a, tt := entryApp(t)
 	tap(t, tt, "轉帳")
-	e := a.state.Entry
+	e := a.state.Entry.Peek()
 	e.ChooseAccount("esun")
 	e.ChooseToAccount("cash-jpy")
 	tt.Frame()
@@ -190,31 +185,29 @@ func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T)
 		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
 	}
 	useSettings(a, s)
-	a.state.Entry.Press("8")
-	a.state.Entry.Press(screen.KeyPlus)
+	a.state.Entry.Peek().Press("8")
+	a.state.Entry.Peek().Press(screen.KeyPlus)
 	tt.Frame()
 	tt.Scroll(ui.Point{X: 200, Y: 200}, 0, 2000)
 	tt.Frame()
 	click(t, tt, "=")
-	if a.state.Entry.Amount.Display() != "16" {
-		t.Error("「=」沒有按到計算機")
-	}
+	tt.Frame()
+	wantTexts(t, tt, "$16")
 	click(t, tt, "7")
-	if a.state.Entry.Amount.Display() != "7" {
-		t.Errorf("按「7」後金額 %q", a.state.Entry.Amount.Display())
-	}
+	tt.Frame()
+	wantTexts(t, tt, "$7")
 	hidePad(t, tt)
 	click(t, tt, "標籤")
 	tt.Frame()
-	if a.sheetSig.Peek() != sheetTags {
+	if a.entry.sheet.Peek() != sheetTags {
 		t.Error("「標籤」沒有打開 Bottom Sheet")
 	}
 	click(t, tt, "關閉")
 	tt.Frame()
 	click(t, tt, "收入")
-	if a.state.Entry.Kind != rules.KindIncome {
-		t.Errorf("點「收入」後是 %s", a.state.Entry.Kind)
-	}
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "薪資")
+	noTexts(t, tt, "午餐")
 }
 
 func TestAShortcutURLOpensTheEntry(t *testing.T) {
@@ -247,7 +240,7 @@ func TestPressingDoneFinishesTypingBeforeTheKeyboardMovesAnything(t *testing.T) 
 	}
 	tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
 	tt.Frame()
-	if sh := a.sheetSig.Peek(); sh != sheetNone {
+	if sh := a.entry.sheet.Peek(); sh != sheetNone {
 		t.Errorf("按下「完成」後 sheet %v，要馬上收起", sh)
 	}
 }

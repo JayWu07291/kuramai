@@ -5,17 +5,18 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 type CashCountForm struct {
 	AccountID string
 	Currency  string
-	Actual    Calculator
-	Date      string
-	Change    FormChange
+	Actual    *Calculator
+	Date      *ui.Signal[string]
+	Change    *ui.Signal[FormChange]
 
 	txID          string
-	ledgerVersion int64
+	ledgerVersion *ui.Signal[int64]
 	tried         lookups[CashCountTrial, trialResult]
 }
 
@@ -31,12 +32,12 @@ func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
 func (f *CashCountForm) Trial() CashCountTrial { return f.trial() }
 
 func (f *CashCountForm) trial() CashCountTrial {
-	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date, LedgerVersion: f.ledgerVersion}
+	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Get(), LedgerVersion: f.ledgerVersion.Get()}
 }
 
 func (f *CashCountForm) counted() (rules.CashCount, bool) {
 	actual, ok := settledAmount(f.Actual)
-	return rules.CashCount{Date: f.Date, PaymentAccountID: f.AccountID, ActualAmount: actual}, ok
+	return rules.CashCount{Date: f.Date.Peek(), PaymentAccountID: f.AccountID, ActualAmount: actual}, ok
 }
 
 func (f *CashCountForm) result() (trialResult, bool) {
@@ -117,7 +118,15 @@ func (a *App) OpenCashCount(accountID string) {
 	if !ok || p.Kind == rules.AccountInvestment {
 		return
 	}
-	a.CashCount = &CashCountForm{AccountID: p.ID, Currency: p.Currency, Actual: Calculator{Currency: p.Currency}, Date: a.today, ledgerVersion: a.ledgerVersion}
+	a.CashCount.Set(&CashCountForm{
+		AccountID:     p.ID,
+		Currency:      p.Currency,
+		Actual:        newCalculator(p.Currency),
+		Date:          ui.NewSignal(a.today.Peek()),
+		Change:        ui.NewSignal(FormChange{}),
+		ledgerVersion: ui.NewSignal(a.ledgerVersion),
+		tried:         newLookups[CashCountTrial, trialResult](),
+	})
 }
 
 func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
@@ -131,23 +140,29 @@ func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
 		return
 	}
 	account := s.PaymentAccounts[i]
-	a.CashCount = &CashCountForm{
-		AccountID: count.PaymentAccountID, Currency: account.Currency, Actual: showing(account.Currency, count.ActualAmount), Date: count.Date,
-		txID: tx.ID, ledgerVersion: a.ledgerVersion,
-	}
+	a.CashCount.Set(&CashCountForm{
+		AccountID:     count.PaymentAccountID,
+		Currency:      account.Currency,
+		Actual:        showing(account.Currency, count.ActualAmount),
+		Date:          ui.NewSignal(count.Date),
+		Change:        ui.NewSignal(FormChange{}),
+		txID:          tx.ID,
+		ledgerVersion: ui.NewSignal(a.ledgerVersion),
+		tried:         newLookups[CashCountTrial, trialResult](),
+	})
 }
 
 func (a *App) CashCountWanted() (CashCountTrial, bool) {
-	f := a.CashCount
+	f := a.CashCount.Peek()
 	if f == nil {
 		return CashCountTrial{}, false
 	}
-	t := f.trial()
+	t := CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Peek(), LedgerVersion: f.ledgerVersion.Peek()}
 	return t, f.tried.want(t)
 }
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
-	f := a.CashCount
+	f := a.CashCount.Peek()
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
@@ -159,28 +174,28 @@ func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 }
 
 func (a *App) CashCountSave(now time.Time) (Submission, bool) {
-	f := a.CashCount
+	f := a.CashCount.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
-	if equalsWhereWaiting(&f.Actual) {
+	if equalsWhereWaiting(f.Actual) {
 		return Submission{}, false
 	}
 	count, ok := f.counted()
-	if !ok || f.Actual.blank() {
-		return a.changeFailed(&f.Change, "請輸入實際金額")
+	if !ok || f.Actual.blankPeek() {
+		return a.changeFailed(f.Change, "請輸入實際金額")
 	}
 	txID := f.txID
 	if !f.Editing() {
 		txID = NewID()
 	}
-	return a.sendChanges(&f.Change, newOrEdit(txID, f.Editing(), count, now))
+	return a.sendChanges(f.Change, newOrEdit(txID, f.Editing(), count, now))
 }
 
 func (a *App) CashCountDelete() (Submission, bool) {
-	f := a.CashCount
+	f := a.CashCount.Peek()
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
-	return a.sendChanges(&f.Change, rules.DeleteTransaction{TxID: f.txID})
+	return a.sendChanges(f.Change, rules.DeleteTransaction{TxID: f.txID})
 }

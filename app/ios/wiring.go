@@ -37,17 +37,15 @@ func (a *app) io(work func(ctx context.Context, b *backend), then func()) {
 		if opened {
 			then()
 		}
-		a.bump()
 	})
 }
 
 func (a *app) readFor() readFor {
-	return readFor{month: a.state.Month, today: a.today(), query: a.state.SearchQuery, account: a.state.AccountPageID()}
+	return readFor{month: a.state.Month.Peek(), today: a.today(), query: a.state.SearchQuery.Peek(), account: a.state.AccountPageID()}
 }
 
 func (a *app) search(text string) {
 	q, ok := a.state.SearchFor(text)
-	a.bump()
 	if !ok {
 		return
 	}
@@ -72,7 +70,7 @@ func (a *app) search(text string) {
 }
 
 func (a *app) start() {
-	online, f, today, now := a.online, a.readFor(), a.today(), a.clock()
+	online, f, today, now := a.state.Online(), a.readFor(), a.today(), a.clock()
 	var r reading
 	var openErr, syncErr error
 	a.run.do(func(ctx context.Context) {
@@ -88,18 +86,18 @@ func (a *app) start() {
 		a.openFailed = openErr != nil
 		a.retryDone()
 		if openErr != nil {
-			a.state.Home.Error = "帳本打不開：" + openErr.Error()
-			a.state.AccountsFailed(errors.New(a.state.Home.Error))
+			msg := "帳本打不開：" + openErr.Error()
+			a.state.SetHomeError(msg)
+			a.state.AccountsFailed(errors.New(msg))
 		} else {
 			r.apply(&a.state)
 			a.syncFailed(syncErr)
 		}
-		a.bump()
 	})
 }
 
 func (a *app) syncNow() {
-	online, f, today, now := a.online, a.readFor(), a.today(), a.clock()
+	online, f, today, now := a.state.Online(), a.readFor(), a.today(), a.clock()
 	var r reading
 	var err error
 	a.io(func(ctx context.Context, b *backend) {
@@ -155,7 +153,6 @@ func (a *app) retry() {
 			r.apply(&a.state)
 		}
 		a.retryDone()
-		a.bump()
 	})
 }
 
@@ -189,12 +186,11 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 			a.wrote()
 		}
 		a.settle()
-		a.bump()
 	})
 }
 
 func (a *app) wrote() {
-	if !a.state.Sync.Paired || a.run == nil {
+	if !a.state.Sync.Peek().Paired || a.run == nil {
 		return
 	}
 	a.stopPush()
@@ -235,7 +231,6 @@ func (a *app) pushNow() {
 			a.syncFailed(err)
 		}
 		a.settle()
-		a.bump()
 	})
 }
 
@@ -300,18 +295,13 @@ func (a *app) readTodayRate(currency string) {
 		} else {
 			a.state.SetTodayRate(currency, rate)
 		}
-		a.bump()
 	})
 }
 
 func (a *app) networkChanged(online bool) {
-	was := a.online
-	a.online = online
-	a.state.CameOnline(online)
-	if online && !was {
+	if a.state.CameOnline(online) {
 		a.syncNow()
 	}
-	a.bump()
 }
 
 type toastNote struct {

@@ -56,7 +56,7 @@ func TestAnAccountPageGroupsItsTransactionsByMonth(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("cash")
 	a.SetAccountDetail(cashDetail(t))
-	p := a.AccountPage
+	p := a.AccountPage.Get()
 	if p == nil || !p.Ready || p.Name != "現金" || p.Label != "餘額" || p.Big != "$0" {
 		t.Fatalf("帳戶頁 %+v", p)
 	}
@@ -75,13 +75,13 @@ func TestTheOpeningBalanceIsItsOwnRowAtTheEndOfItsMonth(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("cash")
 	a.SetAccountDetail(cashDetail(t))
-	rows := a.AccountPage.Months[1].Rows
+	rows := a.AccountPage.Get().Months[1].Rows
 	last := rows[len(rows)-1]
 	if !last.Opening || last.Title != "期初餘額" || last.Amount.Text != "$1,000" || last.Detail != "10/1 星期四" {
 		t.Errorf("期初餘額列 %+v", last)
 	}
-	if a.AccountPage.Months[1].Total.Text != "$-20" {
-		t.Errorf("10 月的結餘 %+v，不含期初餘額", a.AccountPage.Months[1].Total)
+	if a.AccountPage.Get().Months[1].Total.Text != "$-20" {
+		t.Errorf("10 月的結餘 %+v，不含期初餘額", a.AccountPage.Get().Months[1].Total)
 	}
 }
 
@@ -89,7 +89,7 @@ func TestACashCountRowShowsTheActualAmountAndTheDifference(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("cash")
 	a.SetAccountDetail(cashDetail(t))
-	r := a.AccountPage.Months[1].Rows[0]
+	r := a.AccountPage.Get().Months[1].Rows[0]
 	if r.Title != "盤點" || r.Detail != "10/20 星期二・實際 $980" || r.Amount.Text != "$-20" || r.TxID != "count" {
 		t.Errorf("盤點列 %+v", r)
 	}
@@ -105,7 +105,7 @@ func TestAnAccountPageOffersTheActionsOfItsKind(t *testing.T) {
 	} {
 		a.OpenAccount(id)
 		var got []string
-		for _, x := range a.AccountPage.Actions {
+		for _, x := range a.AccountPage.Get().Actions {
 			got = append(got, x.Label())
 		}
 		if !sameEntry(got, want) {
@@ -121,7 +121,7 @@ func TestAnArchivedAccountPageHasNoActions(t *testing.T) {
 	d.Archived = []view.AccountSummary{{Account: old}}
 	a.SetAccounts(d)
 	a.OpenAccount("old")
-	if p := a.AccountPage; len(p.Actions) != 0 || p.Small != "已封存" {
+	if p := a.AccountPage.Get(); len(p.Actions) != 0 || p.Small != "已封存" {
 		t.Errorf("已封存的帳戶頁 %+v", p)
 	}
 }
@@ -135,7 +135,7 @@ func TestAnInvestmentPageShowsItsCostAndEachSalesGainOrLoss(t *testing.T) {
 	a.SetAccountDetail(view.AccountDetailData{Summary: pageData().Investment[0], MonthGroups: []view.AccountMonthGroup{
 		{Month: "2026-11", MonthNet: -30_000_000, Transactions: []view.TransactionView{{Row: sale}}},
 	}})
-	p := a.AccountPage
+	p := a.AccountPage.Get()
 	if p.Label != "投入的成本" || p.Small != "交割帳戶 玉山" || p.Months[0].Total.Tone != screen.ToneNone {
 		t.Errorf("投資帳戶頁 %+v", p)
 	}
@@ -148,7 +148,7 @@ func TestAForeignAccountPageShowsTodaysEstimateAndRate(t *testing.T) {
 	a := pageApp(t)
 	a.SetTodayRate("JPY", 0.2094)
 	a.OpenAccount("cash-jpy")
-	if got, want := a.AccountPage.Small, "約 NT$10,261・今天的匯率 0.2094"; got != want {
+	if got, want := a.AccountPage.Get().Small, "約 NT$10,261・今天的匯率 0.2094"; got != want {
 		t.Errorf("外幣帳戶頁 %q，要 %q", got, want)
 	}
 }
@@ -157,7 +157,7 @@ func TestDetailOfAnotherAccountIsIgnored(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("esun")
 	a.SetAccountDetail(cashDetail(t))
-	if p := a.AccountPage; p.Name != "玉山" || p.Ready {
+	if p := a.AccountPage.Get(); p.Name != "玉山" || p.Ready {
 		t.Errorf("收到現金的明細後，玉山的帳戶頁 %+v", p)
 	}
 }
@@ -166,8 +166,8 @@ func TestClosingTheAccountPageForgetsIt(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("cash")
 	a.CloseAccount()
-	if a.AccountPage != nil || a.AccountPageID() != "" {
-		t.Errorf("關閉後帳戶頁 %+v", a.AccountPage)
+	if a.AccountPage.Get() != nil || a.AccountPageID() != "" {
+		t.Errorf("關閉後帳戶頁 %+v", a.AccountPage.Get())
 	}
 }
 
@@ -186,8 +186,8 @@ func TestAccountActionsOpenATransferWithThisAccount(t *testing.T) {
 		a := pageApp(t)
 		a.OpenAccount(c.id)
 		a.AccountAct(c.action)
-		e := a.Entry
-		if e == nil || e.Kind != rules.KindTransfer || e.AccountID != c.from || e.ToAccountID != c.to || e.Item != c.item {
+		e := a.Entry.Get()
+		if e == nil || e.Kind.Get() != rules.KindTransfer || e.AccountID.Get() != c.from || e.ToAccountID.Get() != c.to || e.Item.Get() != c.item {
 			t.Errorf("%s 的%s打開 %+v，要從 %s 到 %s、品項 %q", c.id, c.action.Label(), e, c.from, c.to, c.item)
 		}
 	}
@@ -207,7 +207,7 @@ func TestATopUpWithoutAnAccountOfTheCardsCurrencyLeavesTheSourceOpen(t *testing.
 	a.SetAccounts(d)
 	a.OpenAccount("suica")
 	a.AccountAct(screen.ActionTopUp)
-	if e := a.Entry; e == nil || e.AccountID != "" || e.ToAccountID != "suica" || e.Item != "加值" {
+	if e := a.Entry.Get(); e == nil || e.AccountID.Get() != "" || e.ToAccountID.Get() != "suica" || e.Item.Get() != "加值" {
 		t.Errorf("沒有日圓帳戶時加值打開 %+v，轉出帳戶要留空讓人選", e)
 	}
 }
@@ -216,7 +216,7 @@ func TestTheCountActionOpensTheCashCount(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("esun")
 	a.AccountAct(screen.ActionCount)
-	if f := a.CashCount; f == nil || f.AccountID != "esun" {
+	if f := a.CashCount.Get(); f == nil || f.AccountID != "esun" {
 		t.Errorf("盤點表單 %+v", f)
 	}
 }
@@ -226,12 +226,12 @@ func TestARowOnTheAccountPageOpensItsTransaction(t *testing.T) {
 	a.OpenAccount("cash")
 	a.SetAccountDetail(cashDetail(t))
 	a.OpenTransaction("lunch")
-	if e := a.Entry; e == nil || !e.Editing() || e.TxID() != "lunch" {
+	if e := a.Entry.Get(); e == nil || !e.Editing() || e.TxID() != "lunch" {
 		t.Fatalf("點小籠包打開 %+v", e)
 	}
 	a.CloseEntry()
 	a.OpenTransaction("count")
-	if f := a.CashCount; f == nil || !f.Editing() {
+	if f := a.CashCount.Get(); f == nil || !f.Editing() {
 		t.Errorf("點盤點打開 %+v", f)
 	}
 }
@@ -240,7 +240,7 @@ func TestAFailedDetailReadShowsOnTheAccountPage(t *testing.T) {
 	a := pageApp(t)
 	a.OpenAccount("cash")
 	a.AccountDetailFailed("cash", errors.New("讀不到"))
-	if p := a.AccountPage; p.Error != "讀不到" || p.Ready {
+	if p := a.AccountPage.Get(); p.Error != "讀不到" || p.Ready {
 		t.Errorf("帳戶頁 %+v", p)
 	}
 }

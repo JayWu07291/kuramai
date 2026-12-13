@@ -69,7 +69,7 @@ func TestEveryHomeRowHasAnIcon(t *testing.T) {
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
 	a, tt := homeShows(t, screen.Home{})
 	useSettings(a, entrySettings())
-	a.state.Home = screen.Home{Ready: true}
+	a.state.Home.Set(screen.Home{Ready: true})
 	tt.Frame()
 	wantTexts(t, tt, "這個月還沒有交易")
 }
@@ -86,7 +86,7 @@ func TestALedgerWithoutPaymentAccountsOffersToAddOne(t *testing.T) {
 
 func openMonths(t *testing.T, tt *appTester) {
 	t.Helper()
-	click(t, tt, screen.MonthLabel(tt.app.state.Month)+"，選擇月份")
+	click(t, tt, screen.MonthLabel(tt.app.state.Month.Peek())+"，選擇月份")
 }
 
 func pickMonth(t *testing.T, tt *appTester, month string) {

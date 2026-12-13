@@ -26,11 +26,11 @@ func (e *Entry) ChooseDate(date string) {
 	if _, err := time.Parse(time.DateOnly, date); err != nil {
 		return
 	}
-	e.Date = date
+	e.Date.Set(date)
 	e.fillSecond()
 }
 
-func (e *Entry) DateTitle() string { return DateTitle(e.Date, e.today) }
+func (e *Entry) DateTitle() string { return DateTitle(e.Date.Get(), e.today) }
 
 func DateTitle(date, today string) string {
 	t, err := time.Parse(time.DateOnly, date)
@@ -53,10 +53,11 @@ func ShiftDay(date string, days int) string {
 }
 
 func (e *Entry) MerchantNote(id string) string {
-	p := rules.MerchantPrefill(id, e.settings)
+	s := e.settings.Get()
+	p := rules.MerchantPrefill(id, s)
 	name := ""
-	if i := slices.IndexFunc(e.settings.Subcategories, func(s rules.Subcategory) bool { return s.ID == p.SubcategoryID }); i >= 0 {
-		name = e.settings.Subcategories[i].Name
+	if i := slices.IndexFunc(s.Subcategories, func(sub rules.Subcategory) bool { return sub.ID == p.SubcategoryID }); i >= 0 {
+		name = s.Subcategories[i].Name
 	}
 	switch {
 	case name != "" && p.Item != "":
@@ -74,8 +75,9 @@ func (e *Entry) lastUseNote(c rules.ItemChoice) string {
 		return ""
 	}
 	note := "上次 " + FormatAmount(c.Amount, c.Currency)
-	if i := slices.IndexFunc(e.settings.PaymentAccounts, func(a rules.PaymentAccount) bool { return a.ID == c.PaymentAccountID }); i >= 0 {
-		note += "・" + e.settings.PaymentAccounts[i].Name
+	accounts := e.settings.Get().PaymentAccounts
+	if i := slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.ID == c.PaymentAccountID }); i >= 0 {
+		note += "・" + accounts[i].Name
 	}
 	return note
 }

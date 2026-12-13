@@ -139,8 +139,13 @@ func TestAnUnpairedAppGeneratesDueRecurringTransactionsAsItStarts(t *testing.T) 
 	}
 }
 
+func setOffline(a *app) {
+	a.platform.(*fakePlatform).offline = true
+	a.state.CameOnline(false)
+}
+
 func TestOfflineDisablesNothingAndAStandaloneAppShowsNoBanner(t *testing.T) {
-	a, tt := startedApp(t, func(a *app) { a.platform.(*fakePlatform).offline = true; a.online = false })
+	a, tt := startedApp(t, setOffline)
 	recordLunch(t, a, tt)
 	if n := liveCount(t, a); n != 1 {
 		t.Fatalf("離線記帳後帳本有 %d 筆交易，要 1 筆", n)
@@ -156,8 +161,7 @@ func TestAPairedAppOfflineSaysSoWithTheUploadsWaiting(t *testing.T) {
 	srv, creds := cloud(t)
 	a, tt := startedApp(t, func(a *app) {
 		_ = a.creds.Save(creds)
-		a.platform.(*fakePlatform).offline = true
-		a.online = false
+		setOffline(a)
 	})
 	recordLunch(t, a, tt)
 	wantTexts(t, tt, "沒有網路・1 筆待上傳")

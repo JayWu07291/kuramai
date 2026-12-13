@@ -1,7 +1,10 @@
 package screen
 
 import (
+	"maps"
+
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 type rateResult struct {
@@ -10,8 +13,15 @@ type rateResult struct {
 }
 
 type entryFx struct {
-	online bool
-	rates  map[rules.RateDay]rateResult
+	online *ui.Signal[bool]
+	rates  *ui.Signal[map[rules.RateDay]rateResult]
+}
+
+func newEntryFx() entryFx {
+	return entryFx{
+		online: ui.NewSignal(false),
+		rates:  ui.NewSignalFunc(map[rules.RateDay]rateResult(nil), nil),
+	}
 }
 
 const (
@@ -21,14 +31,15 @@ const (
 
 func (e *Entry) CurrencyLock() *rules.CurrencyLock {
 	a, ok := e.account()
-	if !ok || e.Kind == rules.KindTransfer {
+	kind := e.Kind.Get()
+	if !ok || kind == rules.KindTransfer {
 		return nil
 	}
-	return rules.CurrencyLockOf(e.Kind, a)
+	return rules.CurrencyLockOf(kind, a)
 }
 
 func (e *Entry) Currencies() []Choice {
-	if e.Kind == rules.KindTransfer || e.CurrencyLock() != nil {
+	if e.Kind.Get() == rules.KindTransfer || e.CurrencyLock() != nil {
 		return nil
 	}
 	out := make([]Choice, len(rules.Currencies))
@@ -44,11 +55,11 @@ func (e *Entry) ChooseCurrency(code string) {
 }
 
 func (e *Entry) ChooseToAccount(id string) {
-	e.ToAccountID = id
+	e.ToAccountID.Set(id)
 	e.fit()
 }
 
-func (e *Entry) ChooseSecond(active bool) { e.SecondActive = active && e.HasSecond() }
+func (e *Entry) ChooseSecond(active bool) { e.SecondActive.Set(active && e.HasSecond()) }
 
 func (e *Entry) HasSecond() bool {
 	allowed, ok := e.allowed()
@@ -56,7 +67,7 @@ func (e *Entry) HasSecond() bool {
 }
 
 func (e *Entry) SecondLabel() string {
-	if e.Kind == rules.KindTransfer {
+	if e.Kind.Get() == rules.KindTransfer {
 		return "換到的金額"
 	}
 	return paidLabel
@@ -68,7 +79,7 @@ func (e *Entry) SecondCaption() string {
 	if e.paid() {
 		return paidLabel
 	}
-	return e.SecondLabel() + " " + e.Second.Currency
+	return e.SecondLabel() + " " + e.Second.Currency.Get()
 }
 
 func (e *Entry) paid() bool {
@@ -77,17 +88,17 @@ func (e *Entry) paid() bool {
 }
 
 func (e *Entry) fillSecond() {
-	if !e.paid() || e.secondTyped || !e.Second.blank() && !e.Second.dim {
+	if !e.paid() || e.secondTyped || !e.Second.blankPeek() && !e.Second.dim.Peek() {
 		return
 	}
-	e.Second = Calculator{Currency: e.Second.Currency}
+	secondCurr := e.Second.Currency.Peek()
+	e.Second.clearTo(secondCurr)
 	amount, ok := e.firstAmount()
-	r, known := e.fx.rates[e.rateDay()]
+	r, known := e.fx.rates.Peek()[e.rateDay()]
 	if !ok || !known || r.failed {
 		return
 	}
-	e.Second = showing(e.Second.Currency, rules.MulRate(amount, r.rate))
-	e.Second.dim = true
+	e.Second.setShowing(secondCurr, rules.MulRate(amount, r.rate), true)
 }
 
 func (e *Entry) fit() {
@@ -96,52 +107,56 @@ func (e *Entry) fit() {
 	allowed, ok := e.allowed()
 	switch {
 	case !ok || allowed.Second == nil:
-		e.Second, e.SecondActive, e.secondTyped = Calculator{}, false, false
-	case e.Second.Currency != allowed.Second.Currency:
-		e.Second, e.secondTyped = Calculator{Currency: allowed.Second.Currency}, false
+		e.Second.clearTo("")
+		e.SecondActive.Set(false)
+		e.secondTyped = false
+	case e.Second.Currency.Peek() != allowed.Second.Currency:
+		e.Second.clearTo(allowed.Second.Currency)
+		e.secondTyped = false
 	}
 	e.fillSecond()
 }
 
 func (e *Entry) fitCurrency() {
 	currency := e.currency
-	if a, ok := e.paymentAccount(e.AccountID); ok && e.Kind == rules.KindTransfer {
+	if a, ok := e.paymentAccount(e.AccountID.Peek()); ok && e.Kind.Peek() == rules.KindTransfer {
 		currency = a.Currency
 	} else if lock := e.CurrencyLock(); lock != nil {
 		currency = lock.Currency
 	}
-	if currency == "" || currency == e.Amount.Currency {
+	if currency == "" || currency == e.Amount.Currency.Peek() {
 		return
 	}
-	e.Amount.Currency = currency
+	e.Amount.Currency.Set(currency)
 }
 
 func (e *Entry) allowed() (rules.EntryAllowed, bool) {
-	account, ok := e.paymentAccount(e.AccountID)
+	account, ok := e.paymentAccount(e.AccountID.Get())
 	if !ok {
 		return rules.EntryAllowed{}, false
 	}
 	var allowed rules.EntryAllowed
 	var err error
-	if e.Kind == rules.KindTransfer {
-		to, found := e.paymentAccount(e.ToAccountID)
+	kind := e.Kind.Get()
+	if kind == rules.KindTransfer {
+		to, found := e.paymentAccount(e.ToAccountID.Get())
 		if !found {
 			return rules.EntryAllowed{}, false
 		}
 		allowed, err = rules.TransferRule(account, to)
 	} else {
-		method := e.Method
-		if e.Kind == rules.KindIncome {
+		method := e.Method.Get()
+		if kind == rules.KindIncome {
 			method = ""
 		}
-		allowed, err = rules.CategorizedRule(e.Kind, account, method, e.Amount.Currency)
+		allowed, err = rules.CategorizedRule(kind, account, method, e.Amount.Currency.Get())
 	}
 	return allowed, err == nil
 }
 
 func (e *Entry) secondAmount() int64 {
 	allowed, ok := e.allowed()
-	if !ok || allowed.Second == nil || allowed.Second.Currency != e.Second.Currency {
+	if !ok || allowed.Second == nil || allowed.Second.Currency != e.Second.Currency.Get() {
 		return 0
 	}
 	return e.Second.amount()
@@ -155,7 +170,7 @@ func (e *Entry) SecondAmount() string {
 	if e.paid() {
 		return paidLabel + formatNumber(amount)
 	}
-	return e.SecondLabel() + " " + FormatAmount(amount, e.Second.Currency)
+	return e.SecondLabel() + " " + FormatAmount(amount, e.Second.Currency.Get())
 }
 
 func (e *Entry) firstAmount() (int64, bool) {
@@ -190,7 +205,7 @@ func (e *Entry) Converted() string {
 	switch {
 	case !ok || c == noConversion || amount < 0 && c != byEstimate:
 		return ""
-	case !e.fx.online:
+	case !e.fx.online.Get():
 		return calculatedLater
 	case c == byEstimate:
 		return e.atMarketRate(amount, "估算")
@@ -200,7 +215,7 @@ func (e *Entry) Converted() string {
 }
 
 func (e *Entry) atMarketRate(orig int64, label string) string {
-	r, known := e.fx.rates[e.rateDay()]
+	r, known := e.fx.rates.Get()[e.rateDay()]
 	switch {
 	case !known:
 		return "≈ NT$…・" + label
@@ -215,7 +230,7 @@ func approx(home int64, label string) string {
 }
 
 func (e *Entry) rateDay() rules.RateDay {
-	return rules.RateDay{Currency: e.Amount.Currency, Date: e.Date}
+	return rules.RateDay{Currency: e.Amount.Currency.Get(), Date: e.Date.Get()}
 }
 
 func (e *Entry) needsRate() bool {
@@ -224,13 +239,14 @@ func (e *Entry) needsRate() bool {
 }
 
 func (e *Entry) RateWanted() (currency, date string, ok bool) {
-	if !e.fx.online || !e.needsRate() {
+	if !e.fx.online.Get() || !e.needsRate() {
 		return "", "", false
 	}
-	if _, asked := e.fx.rates[e.rateDay()]; asked {
+	rd := e.rateDay()
+	if _, asked := e.fx.rates.Get()[rd]; asked {
 		return "", "", false
 	}
-	return e.Amount.Currency, e.Date, true
+	return rd.Currency, rd.Date, true
 }
 
 func (e *Entry) ExchangeRate() string {
@@ -240,21 +256,21 @@ func (e *Entry) ExchangeRate() string {
 	if !ok || allowed.Mode != rules.ModeExchange || !hasFrom || from < 0 || to <= 0 {
 		return ""
 	}
-	foreign, home, code := from, to, e.Amount.Currency
+	foreign, home, code := from, to, e.Amount.Currency.Get()
 	if code == rules.HomeCurrency {
-		foreign, home, code = to, from, e.Second.Currency
+		foreign, home, code = to, from, e.Second.Currency.Get()
 	}
 	rate := rules.Rate(float64(home) / float64(foreign))
 	return "1 " + code + " = " + formatRate(rate) + " " + rules.HomeCurrency
 }
 
 func (e *Entry) FxGainLoss() string {
-	if !e.Editing() || e.Kind != rules.KindTransfer {
+	if !e.Editing() || e.Kind.Get() != rules.KindTransfer {
 		return ""
 	}
 	o := e.original
 	amount, _ := e.firstAmount()
-	unchanged := len(o.accountIDs) == 2 && e.AccountID == o.accountIDs[0] && e.ToAccountID == o.accountIDs[1] &&
+	unchanged := len(o.accountIDs) == 2 && e.AccountID.Get() == o.accountIDs[0] && e.ToAccountID.Get() == o.accountIDs[1] &&
 		amount == o.amount && e.secondAmount() == o.second.amount
 	gain := contribution(o.tx)
 	if !unchanged || o.tx.PendingFill || gain == 0 {
@@ -268,19 +284,21 @@ func (e *Entry) FxGainLoss() string {
 }
 
 func (a *App) entryFx() {
-	if a.Entry == nil {
-		return
+	if e := a.Entry.Peek(); e != nil {
+		e.fx.online.Set(a.online.Peek())
 	}
-	a.Entry.fx.online = a.online
 }
 
 func (a *App) EntryRateRead(currency, date string, rate rules.Rate, err error) {
-	if a.Entry == nil {
+	e := a.Entry.Peek()
+	if e == nil {
 		return
 	}
-	if a.Entry.fx.rates == nil {
-		a.Entry.fx.rates = map[rules.RateDay]rateResult{}
+	next := maps.Clone(e.fx.rates.Peek())
+	if next == nil {
+		next = map[rules.RateDay]rateResult{}
 	}
-	a.Entry.fx.rates[rules.RateDay{Currency: currency, Date: date}] = rateResult{rate: rate, failed: err != nil}
-	a.Entry.fillSecond()
+	next[rules.RateDay{Currency: currency, Date: date}] = rateResult{rate: rate, failed: err != nil}
+	e.fx.rates.Set(next)
+	e.fillSecond()
 }

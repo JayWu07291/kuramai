@@ -47,34 +47,38 @@ type AccountPage struct {
 	Error      string
 }
 
-func (a *App) AccountPageID() string { return a.accountPageID }
+func (a *App) AccountPageID() string { return a.accountPageID.Get() }
 
 func (a *App) OpenAccount(id string) {
 	if _, ok := a.accountSummary(id); !ok {
 		return
 	}
-	a.accountPageID, a.detailError = id, ""
-	if a.AccountDetail != nil && a.AccountDetail.Summary.Account.ID != id {
-		a.AccountDetail = nil
+	a.accountPageID.Set(id)
+	a.detailError = ""
+	if d := a.AccountDetail.Peek(); d != nil && d.Summary.Account.ID != id {
+		a.AccountDetail.Set(nil)
 	}
 	a.buildAccountPage()
 }
 
 func (a *App) CloseAccount() {
-	a.accountPageID, a.AccountPage, a.AccountDetail = "", nil, nil
+	a.accountPageID.Set("")
+	a.AccountPage.Set(nil)
+	a.AccountDetail.Set(nil)
 }
 
 func (a *App) SetAccountDetail(data view.AccountDetailData) {
-	if a.accountPageID != "" && data.Summary.Account.ID != a.accountPageID {
+	if pageID := a.accountPageID.Peek(); pageID != "" && data.Summary.Account.ID != pageID {
 		return
 	}
-	a.AccountDetail, a.detailError = &data, ""
+	a.AccountDetail.Set(&data)
+	a.detailError = ""
 	a.buildAccountPage()
 	a.refreshOpeningText()
 }
 
 func (a *App) AccountDetailFailed(id string, err error) {
-	if id != a.accountPageID || err == nil {
+	if id != a.accountPageID.Peek() || err == nil {
 		return
 	}
 	a.detailError = errorText(err)
@@ -82,9 +86,9 @@ func (a *App) AccountDetailFailed(id string, err error) {
 }
 
 func (a *App) buildAccountPage() {
-	s, ok := a.accountSummary(a.accountPageID)
+	s, ok := a.accountSummary(a.accountPageID.Peek())
 	if !ok {
-		a.AccountPage = nil
+		a.AccountPage.Set(nil)
 		return
 	}
 	p := s.Account
@@ -107,14 +111,14 @@ func (a *App) buildAccountPage() {
 		page.Actions = actionsOf(p)
 	}
 	page.Error = a.detailError
-	if d := a.AccountDetail; d != nil && d.Summary.Account.ID == p.ID && a.detailError == "" {
-		months, err := accountMonths(*d, p, namesOf(a.settingsBase))
+	if d := a.AccountDetail.Peek(); d != nil && d.Summary.Account.ID == p.ID && a.detailError == "" {
+		months, err := accountMonths(*d, p, namesOf(a.settingsBase.Peek()))
 		page.Ready, page.Months = true, months
 		if err != nil {
 			page.Error = errorText(err)
 		}
 	}
-	a.AccountPage = page
+	a.AccountPage.Set(page)
 }
 
 func actionsOf(p rules.PaymentAccount) []AccountAction {
@@ -232,7 +236,7 @@ func accountRowOf(t rules.TransactionRow, p rules.PaymentAccount, n names) (Home
 }
 
 func (a *App) AccountAct(x AccountAction) {
-	p, ok := a.paymentAccount(a.accountPageID)
+	p, ok := a.paymentAccount(a.accountPageID.Peek())
 	if !ok || p.Archived {
 		return
 	}
@@ -267,7 +271,11 @@ func (a *App) peerAccount(p rules.PaymentAccount, fits func(rules.PaymentAccount
 }
 
 func (a *App) openTransfer(from, to, item string) {
-	e := newEntry(a.today, a.Preferences)
-	e.Kind, e.AccountID, e.ToAccountID, e.Item, e.paymentChosen = rules.KindTransfer, from, to, item, true
+	e := newEntry(a.today.Peek(), a.Preferences.Peek())
+	e.Kind.Set(rules.KindTransfer)
+	e.AccountID.Set(from)
+	e.ToAccountID.Set(to)
+	e.Item.Set(item)
+	e.paymentChosen = true
 	a.openEntry(e)
 }

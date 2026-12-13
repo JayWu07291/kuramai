@@ -1,29 +1,20 @@
 package main
 
 import (
+	"fmt"
+	"image/color"
 	"testing"
+	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	ksync "github.com/JayWu07291/kuramai/sync"
+	"github.com/egoist/mygo/ui"
 )
 
-func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
-	a, tt := homeShows(t, screen.Home{})
-	click(t, tt, "統計")
-	click(t, tt, "帳戶")
-	click(t, tt, "設定")
-	click(t, tt, "首頁")
-	click(t, tt, "記一筆")
-	useSettings(a, entrySettings())
-	tt.Frame()
-	hidePad(t, tt)
-	click(t, tt, "標籤")
-	click(t, tt, "關閉")
-	a.showToast("已儲存")
-	tt.Frame()
-	a.online = false
-	a.state.SetSyncState(true, a.state.Sync.State, 2)
-	a.state.CloseEntry()
-	tt.Frame()
+func assertCleanReactivity(t *testing.T, tt *ui.Tester) {
+	t.Helper()
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
 	}
@@ -33,4 +24,245 @@ func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
 	if w := tt.OwnedWrites(); len(w) > 0 {
 		t.Errorf("owned writes: %v", w)
 	}
+	if sw := tt.StoreWrites(); len(sw) > 0 {
+		t.Errorf("store writes outside Update: %v", sw)
+	}
+}
+
+func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
+	a, tt := homeShows(t, screen.Home{})
+	click(t, tt, "統計")
+	click(t, tt, "帳戶")
+	useSettings(a, accountSettings())
+	p := accountSettings().PaymentAccounts
+	a.state.SetAccounts(view.AccountsData{
+		CashAndBank: []view.AccountSummary{{Account: p[0], Balance: -500_000, OpeningDate: "2026-11-01"}, {Account: p[1]}},
+		Investment:  []view.AccountSummary{{Account: p[5], Balance: 150_000_000}},
+	})
+	tt.Frame()
+	tap(t, tt, "玉山", "盤點")
+	click(t, tt, "關閉")
+	click(t, tt, "返回")
+	click(t, tt, "新增付款帳戶")
+	click(t, tt, "返回")
+	click(t, tt, "設定")
+	click(t, tt, "首頁")
+	click(t, tt, "記一筆")
+	useSettings(a, entrySettings())
+	tt.Frame()
+	hidePad(t, tt)
+	click(t, tt, "標籤")
+	click(t, tt, "關閉")
+	tap(t, tt, "類別和標籤")
+	tap(t, tt, "新增", "新增子類別")
+	click(t, tt, "返回")
+	click(t, tt, "返回")
+	a.showToast("已儲存")
+	tt.Frame()
+	a.state.CameOnline(false)
+	a.state.SetSyncState(true, ksync.SyncState{}, 2)
+	click(t, tt, "關閉")
+	tt.Frame()
+	assertCleanReactivity(t, tt.Tester)
+}
+
+func TestBackgroundUpdatesKeepDateFieldDialogAndCategoryMenuOpen(t *testing.T) {
+	t.Run("dateField Dialog", func(t *testing.T) {
+		a, tt := accountsShown(t)
+		tap(t, tt, "玉山", "盤點")
+		tap(t, tt, "盤點日 今日 2026/11/12 星期四，選擇日期")
+		tt.Advance(settleTime)
+		if _, ok := tt.Find("今日"); !ok {
+			t.Fatalf("日期選擇器沒有打開：texts %q", tt.Texts())
+		}
+		p := accountSettings().PaymentAccounts
+		a.state.SetAccounts(view.AccountsData{
+			CashAndBank: []view.AccountSummary{{Account: p[0], Balance: -600_000, OpeningDate: "2026-11-01"}, {Account: p[1], Balance: 100_000}},
+		})
+		a.state.SetSyncState(true, ksync.SyncState{SyncedLedgerVersion: 1}, 2)
+		tt.Frame()
+		if _, ok := tt.Find("今日"); !ok {
+			t.Errorf("背景更新後 dateField Dialog 被關閉了：texts %q", tt.Texts())
+		}
+		assertCleanReactivity(t, tt.Tester)
+	})
+
+	t.Run("categoryMenu Popover", func(t *testing.T) {
+		a, tt := categoriesShown(t, categorySettings())
+		tap(t, tt, "飲食的動作")
+		tt.Advance(settleTime)
+		if _, ok := tt.Find("改名"); !ok {
+			t.Fatalf("categoryMenu Popover 沒有打開：texts %q", tt.Texts())
+		}
+		useSettings(a, categorySettings())
+		a.state.SetSyncState(true, ksync.SyncState{SyncedLedgerVersion: 1}, 2)
+		tt.Frame()
+		if _, ok := tt.Find("改名"); !ok {
+			t.Errorf("背景更新後 categoryMenu Popover 被關閉了：texts %q", tt.Texts())
+		}
+		assertCleanReactivity(t, tt.Tester)
+	})
+}
+
+func TestCalculatorOperatorRoundedBoxInterpolatesColor(t *testing.T) {
+	a := offlineApp(t)
+	th := a.state.Themes.Peek()
+	th.Appearance = screen.AppearanceDark
+	a.state.Themes.Set(th)
+	tt := tester(a)
+	click(t, tt, "記一筆")
+	useSettings(a, entrySettings())
+	tt.Advance(settleTime)
+
+	r, ok := tt.Find("+")
+	if !ok {
+		t.Fatal("找不到計算機「+」鍵")
+	}
+	sample := func() color.RGBA {
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 402
+		return img.RGBAAt(int((r.X+r.W/2)*sc), int((r.Y+6)*sc))
+	}
+	before := sample()
+	if err := tt.Click("+"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(75 * time.Millisecond)
+	mid := sample()
+	tt.Advance(300 * time.Millisecond)
+	after := sample()
+
+	if before == after {
+		t.Fatalf("點擊「+」前後顏色相同：%v", before)
+	}
+	if mid == before || mid == after {
+		t.Errorf("過渡中段顏色 %v 沒有插值（點擊前 %v、結束後 %v）", mid, before, after)
+	}
+	assertCleanReactivity(t, tt.Tester)
+}
+
+func TestDigitPressDoesNotRebuildGridScrollOrSubcategoryCells(t *testing.T) {
+	a := offlineApp(t)
+	tt := tester(a)
+	click(t, tt, "記一筆")
+	s := entrySettings()
+	for i := range 40 {
+		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
+	}
+	useSettings(a, s)
+	tt.Advance(settleTime)
+
+	tt.Scroll(ui.Point{X: 200, Y: 200}, 0, 240)
+	tt.Frame()
+	cellBefore, ok := tt.Find("點心10")
+	if !ok {
+		t.Fatal("捲動後找不到子類別格「點心10」")
+	}
+
+	madeBefore := tt.Stats().Made
+	if err := tt.Click("5"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if madeDelta := tt.Stats().Made - madeBefore; madeDelta != 0 {
+		t.Errorf("按數字鍵「5」重建了 %d 個節點，要為 0", madeDelta)
+	}
+	cellAfter, ok := tt.Find("點心10")
+	if !ok || cellAfter.Y != cellBefore.Y {
+		t.Errorf("按數字鍵「5」後子類別格位置從 %v 變成 %v（found=%v）", cellBefore.Y, cellAfter.Y, ok)
+	}
+	wantTexts(t, tt, "$5")
+	assertCleanReactivity(t, tt.Tester)
+}
+
+func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
+	t.Run("subcategoryGrid", func(t *testing.T) {
+		_, tt := entryApp(t)
+		tt.Advance(settleTime)
+		before := tt.Stats().Made
+		if err := tt.Click("晚餐"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if delta := tt.Stats().Made - before; delta != 0 {
+			t.Errorf("subcategoryGrid 切換選取重建了 %d 個節點，要為 0", delta)
+		}
+		if !access(t, tt, "晚餐").Checked || access(t, tt, "午餐").Checked {
+			t.Error("subcategoryGrid 選取狀態沒有切到晚餐")
+		}
+		assertCleanReactivity(t, tt.Tester)
+	})
+
+	t.Run("swatches and icons", func(t *testing.T) {
+		_, tt := categoriesShown(t, categorySettings())
+		tap(t, tt, "午餐")
+		tt.Advance(settleTime)
+
+		before := tt.Stats().Made
+		if err := tt.Click("顏色 4"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if delta := tt.Stats().Made - before; delta != 0 {
+			t.Errorf("swatches 切換選取重建了 %d 個節點，要為 0", delta)
+		}
+		if !access(t, tt, "顏色 4").Checked {
+			t.Error("swatches 沒有選到顏色 4")
+		}
+
+		before = tt.Stats().Made
+		if err := tt.Click("圖示 coffee"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if delta := tt.Stats().Made - before; delta != 0 {
+			t.Errorf("icons 切換選取重建了 %d 個節點，要為 0", delta)
+		}
+		if !access(t, tt, "圖示 coffee").Checked {
+			t.Error("icons 沒有選到圖示 coffee")
+		}
+		assertCleanReactivity(t, tt.Tester)
+	})
+
+	t.Run("monthGrid", func(t *testing.T) {
+		a := offlineApp(t)
+		picked := ui.NewSignal("2026-11-12")
+		tt := ui.NewTester(func() {
+			a.initSignals()
+			a.monthGrid("2026-11", picked.Get, func() string { return today }, picked.Set)
+		}, 402, 400)
+		tt.Advance(settleTime)
+		before := tt.Stats().Made
+		if err := tt.Click("11 月 15 日"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if delta := tt.Stats().Made - before; delta != 0 {
+			t.Errorf("monthGrid 切換選取重建了 %d 個節點，要為 0", delta)
+		}
+		if !tt.Checked("11 月 15 日") || tt.Checked("11 月 12 日") {
+			t.Error("monthGrid 選取狀態沒有切到 11 月 15 日")
+		}
+		assertCleanReactivity(t, tt)
+	})
+
+	t.Run("monthCells", func(t *testing.T) {
+		a := offlineApp(t)
+		a.initSignals()
+		a.home.pickYear.Set(2026)
+		tt := ui.NewTester(func() {
+			a.monthCells(ui.Current())
+		}, 402, 300)
+		tt.Advance(settleTime)
+		before := tt.Stats().Made
+		a.home.monthTarget.Set("2026-10")
+		tt.Frame()
+		if delta := tt.Stats().Made - before; delta != 0 {
+			t.Errorf("monthCells 切換選取重建了 %d 個節點，要為 0", delta)
+		}
+		if !tt.Checked("10 月") || tt.Checked("11 月") {
+			t.Error("monthCells 選取狀態沒有切到 10 月")
+		}
+		assertCleanReactivity(t, tt)
+	})
 }

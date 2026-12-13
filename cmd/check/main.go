@@ -144,7 +144,7 @@ func allSteps() []checkStep {
 		{name: "layout tests", run: func(root string) error {
 			return runCmd(root, "go", []string{"run", "./cmd/layoutcheck"})
 		}},
-		{name: "go vet", run: func(root string) error { return runCmd(root, "go", []string{"vet", "./..."}) }},
+		{name: "mygo vet", run: func(root string) error { return runCmd(root, "go", []string{"tool", "mygo", "vet", "./..."}) }},
 		{name: "go test", run: func(root string) error { return runCmd(root, "go", []string{"test", "./..."}) }},
 		{name: "GOOS=windows go build", run: func(root string) error {
 			return runCmd(root, "go", []string{"build", "./..."}, "GOOS=windows")

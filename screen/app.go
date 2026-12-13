@@ -3,6 +3,7 @@ package screen
 import (
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 type Tab int
@@ -16,96 +17,149 @@ const (
 )
 
 type App struct {
-	Tab Tab
+	Tab *ui.Signal[Tab]
 
-	Month    string
-	Home     Home
-	Accounts Accounts
+	Month    *ui.Signal[string]
+	Home     *ui.Signal[Home]
+	Accounts *ui.Signal[Accounts]
 
-	Entry *Entry
+	Entry *ui.Signal[*Entry]
 
-	AccountForm   *AccountForm
-	OpeningForm   *OpeningForm
-	CashCount     *CashCountForm
-	SellForm      *SellForm
+	AccountForm   *ui.Signal[*AccountForm]
+	OpeningForm   *ui.Signal[*OpeningForm]
+	CashCount     *ui.Signal[*CashCountForm]
+	SellForm      *ui.Signal[*SellForm]
 	changeSending *sendingChange
 
-	CategoriesOpen   bool
-	CategoriesKind   rules.Kind
-	Categories       Categories
-	CategoryForm     *CategoryForm
-	SubcategoryForm  *SubcategoryForm
-	TagForm          *NameForm
-	MerchantForm     *NameForm
-	CategoriesChange FormChange
+	CategoriesOpen   *ui.Signal[bool]
+	CategoriesKind   *ui.Signal[rules.Kind]
+	Categories       *ui.Signal[Categories]
+	CategoryForm     *ui.Signal[*CategoryForm]
+	SubcategoryForm  *ui.Signal[*SubcategoryForm]
+	TagForm          *ui.Signal[*NameForm]
+	MerchantForm     *ui.Signal[*NameForm]
+	CategoriesChange *ui.Signal[FormChange]
 
-	Calendar      view.CalendarMonthData
-	Search        SearchResults
-	SearchOpen    bool
-	SearchQuery   string
-	Streak        view.StreakInfo
-	RingMode      RingMode
-	CalendarOpen  bool
-	PickedDay     string
-	AccountDetail *view.AccountDetailData
-	AccountPage   *AccountPage
-	Stats         StatsResults
-	StatsDrill    StatsDrillResults
-	Budget        *view.BudgetStatus
-	Recurring     []rules.RecurringRule
-	Sync          SyncStatus
-	Snapshots     SnapshotList
+	Calendar      *ui.Signal[view.CalendarMonthData]
+	Search        *ui.Signal[SearchResults]
+	SearchOpen    *ui.Signal[bool]
+	SearchQuery   *ui.Signal[string]
+	Streak        *ui.Signal[view.StreakInfo]
+	RingMode      *ui.Signal[RingMode]
+	CalendarOpen  *ui.Signal[bool]
+	PickedDay     *ui.Signal[string]
+	AccountDetail *ui.Signal[*view.AccountDetailData]
+	AccountPage   *ui.Signal[*AccountPage]
+	Stats         *ui.Signal[StatsResults]
+	StatsDrill    *ui.Signal[StatsDrillResults]
+	Budget        *ui.Signal[*view.BudgetStatus]
+	Recurring     *ui.Signal[[]rules.RecurringRule]
+	Sync          *ui.Signal[SyncStatus]
+	Snapshots     *ui.Signal[SnapshotList]
 
-	Preferences      Preferences
-	PreferencesError string
-	Themes           ThemeStore
+	Preferences      *ui.Signal[Preferences]
+	PreferencesError *ui.Signal[string]
+	Themes           *ui.Signal[ThemeStore]
 
-	settingsBase    rules.Settings
-	settingsReady   bool
+	settingsBase    *ui.Signal[rules.Settings]
+	settingsReady   *ui.Signal[bool]
 	subcategoryUses rules.Uses
 	merchantTagUses rules.MerchantTagUses
 	homeData        view.HomeMonthData
 	homeReceived    bool
-	streakReceived  bool
-	accountsData    view.AccountsData
+	streakReceived  *ui.Signal[bool]
+	accountsData    *ui.Signal[view.AccountsData]
 	rates           todayRates
 	accountsRead    bool
 	ledgerVersion   int64
 	detailError     string
-	accountPageID   string
+	accountPageID   *ui.Signal[string]
 
-	thisMonth string
-	today     string
-	online    bool
+	thisMonth *ui.Signal[string]
+	today     *ui.Signal[string]
+	online    *ui.Signal[bool]
 }
 
 func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 	month := MonthOf(today)
-	return App{Month: month, thisMonth: month, today: today, Preferences: prefs, Themes: themes, online: online}
+	return App{
+		Tab:              ui.NewSignal(TabHome),
+		Month:            ui.NewSignal(month),
+		Home:             ui.NewSignalFunc(Home{}, nil),
+		Accounts:         ui.NewSignalFunc(Accounts{}, nil),
+		Entry:            ui.NewSignal[*Entry](nil),
+		AccountForm:      ui.NewSignal[*AccountForm](nil),
+		OpeningForm:      ui.NewSignal[*OpeningForm](nil),
+		CashCount:        ui.NewSignal[*CashCountForm](nil),
+		SellForm:         ui.NewSignal[*SellForm](nil),
+		CategoriesOpen:   ui.NewSignal(false),
+		CategoriesKind:   ui.NewSignal(rules.Kind("")),
+		Categories:       ui.NewSignalFunc(Categories{}, nil),
+		CategoryForm:     ui.NewSignal[*CategoryForm](nil),
+		SubcategoryForm:  ui.NewSignal[*SubcategoryForm](nil),
+		TagForm:          ui.NewSignal[*NameForm](nil),
+		MerchantForm:     ui.NewSignal[*NameForm](nil),
+		CategoriesChange: ui.NewSignal(FormChange{}),
+		Calendar:         ui.NewSignalFunc(view.CalendarMonthData{}, nil),
+		Search:           ui.NewSignalFunc(SearchResults{}, nil),
+		SearchOpen:       ui.NewSignal(false),
+		SearchQuery:      ui.NewSignal(""),
+		Streak:           ui.NewSignal(view.StreakInfo{}),
+		RingMode:         ui.NewSignal(RingBalance),
+		CalendarOpen:     ui.NewSignal(false),
+		PickedDay:        ui.NewSignal(""),
+		AccountDetail:    ui.NewSignal[*view.AccountDetailData](nil),
+		AccountPage:      ui.NewSignal[*AccountPage](nil),
+		Stats:            ui.NewSignalFunc(StatsResults{}, nil),
+		StatsDrill:       ui.NewSignalFunc(StatsDrillResults{}, nil),
+		Budget:           ui.NewSignal[*view.BudgetStatus](nil),
+		Recurring:        ui.NewSignalFunc([]rules.RecurringRule(nil), nil),
+		Sync:             ui.NewSignal(SyncStatus{}),
+		Snapshots:        ui.NewSignalFunc(SnapshotList{}, nil),
+		Preferences:      ui.NewSignal(prefs),
+		PreferencesError: ui.NewSignal(""),
+		Themes:           ui.NewSignalFunc(themes, nil),
+		settingsBase:     ui.NewSignalFunc(rules.Settings{}, nil),
+		settingsReady:    ui.NewSignal(false),
+		streakReceived:   ui.NewSignal(false),
+		accountsData:     ui.NewSignalFunc(view.AccountsData{}, nil),
+		accountPageID:    ui.NewSignal(""),
+		thisMonth:        ui.NewSignal(month),
+		today:            ui.NewSignal(today),
+		online:           ui.NewSignal(online),
+	}
 }
 
 func (a *App) Open(tab Tab) {
-	a.Tab = tab
+	a.Tab.Set(tab)
 }
 
-func (a *App) Today() string { return a.today }
+func (a *App) Today() string { return a.today.Get() }
+
+func (a *App) Online() bool { return a.online.Get() }
+
+func (a *App) SetHomeError(msg string) {
+	h := a.Home.Peek()
+	h.Error = msg
+	a.Home.Set(h)
+}
 
 func (a *App) Reopen(today string) {
 	month := MonthOf(today)
-	if a.Month == a.thisMonth && month != a.thisMonth {
+	if a.Month.Peek() == a.thisMonth.Peek() && month != a.thisMonth.Peek() {
 		a.ShowMonth(month)
 	}
-	if today != a.today {
+	if today != a.today.Peek() {
 		a.rates = todayRates{}
 		a.buildAccounts()
 	}
-	a.thisMonth = month
-	a.today = today
+	a.thisMonth.Set(month)
+	a.today.Set(today)
 }
 
 func (a *App) CameOnline(online bool) bool {
-	was := a.online
-	a.online = online
+	was := a.online.Peek()
+	a.online.Set(online)
 	if online && !was {
 		a.rates.asked = nil
 	}
@@ -114,16 +168,21 @@ func (a *App) CameOnline(online bool) bool {
 }
 
 func (a *App) ShowMonth(month string) {
-	a.Month, a.Home, a.homeData, a.homeReceived, a.PickedDay = month, Home{}, view.HomeMonthData{}, false, ""
+	a.Month.Set(month)
+	a.Home.Set(Home{})
+	a.homeData = view.HomeMonthData{}
+	a.homeReceived = false
+	a.PickedDay.Set("")
 }
 
-func (a *App) SettingsReady() bool { return a.settingsReady }
+func (a *App) SettingsReady() bool { return a.settingsReady.Get() }
 
 func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
-	a.settingsBase, a.settingsReady = s, true
+	a.settingsBase.Set(s)
+	a.settingsReady.Set(true)
 	a.subcategoryUses, a.merchantTagUses = subUses, mtUses
-	a.Categories = BuildCategories(s, mtUses)
-	if a.accountPageID != "" {
+	a.Categories.Set(BuildCategories(s, mtUses))
+	if a.accountPageID.Peek() != "" {
 		a.buildAccountPage()
 	}
 	a.entryUse()
@@ -131,7 +190,7 @@ func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.Mer
 }
 
 func (a *App) SetHomeMonth(data view.HomeMonthData) {
-	if data.Month != a.Month {
+	if data.Month != a.Month.Peek() {
 		return
 	}
 	a.homeData, a.homeReceived = data, true
@@ -142,43 +201,69 @@ func (a *App) buildHome() {
 	if !a.homeReceived {
 		return
 	}
-	h, err := BuildHome(a.homeData, a.settingsBase)
+	h, err := BuildHome(a.homeData, a.settingsBase.Peek())
 	if err != nil {
 		h = Home{Error: errorText(err)}
 	}
-	a.Home = h
+	a.Home.Set(h)
 }
 
 func (a *App) SetAccounts(data view.AccountsData) {
-	a.accountsData, a.accountsRead = data, true
-	a.Accounts.Error = ""
+	a.accountsData.Set(data)
+	a.accountsRead = true
+	cur := a.Accounts.Peek()
+	cur.Error = ""
+	a.Accounts.Set(cur)
 	a.buildAccounts()
 	a.refreshOpeningText()
 }
 
 func (a *App) AccountsFailed(err error) {
 	if err != nil {
-		a.Accounts.Error = errorText(err)
+		cur := a.Accounts.Peek()
+		cur.Error = errorText(err)
+		a.Accounts.Set(cur)
 	}
 }
 
 func (a *App) buildAccounts() {
 	if a.accountsRead {
-		failed := a.Accounts.Error
-		a.Accounts = BuildAccounts(a.accountsData, a.rates.known)
-		a.Accounts.Error = failed
+		failed := a.Accounts.Peek().Error
+		built := BuildAccounts(a.accountsData.Peek(), a.rates.known)
+		built.Error = failed
+		a.Accounts.Set(built)
 	}
-	if a.accountPageID != "" {
+	if a.accountPageID.Peek() != "" {
 		a.buildAccountPage()
 	}
 }
 
-func (a *App) TodayRatesWanted() []string {
-	if !a.online {
+func (a *App) UnaskedTodayRates() []string {
+	online := a.online.Get()
+	_ = a.today.Get()
+	data := a.accountsData.Get()
+	if !online {
 		return nil
 	}
 	var out []string
-	for _, s := range allSummaries(a.accountsData) {
+	seen := map[string]bool{}
+	for _, s := range allSummaries(data) {
+		c := s.Account.Currency
+		if c == rules.HomeCurrency || a.rates.asked[c] || seen[c] {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	return out
+}
+
+func (a *App) TodayRatesWanted() []string {
+	if !a.online.Peek() {
+		return nil
+	}
+	var out []string
+	for _, s := range allSummaries(a.accountsData.Peek()) {
 		c := s.Account.Currency
 		if c == rules.HomeCurrency || a.rates.asked[c] {
 			continue

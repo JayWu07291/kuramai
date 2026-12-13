@@ -26,40 +26,35 @@ func (sh entrySheet) typing() bool { return sh == sheetNote || sh == sheetItemTe
 
 func (a *app) openSheet(e *screen.Entry, sh entrySheet) {
 	a.initSignals()
-	e.Keypad = false
-	a.newName.Set("")
-	a.sheetSig.Set(sh)
-	a.bump()
+	e.Keypad.Set(false)
+	a.entry.newName.Set("")
+	a.entry.sheet.Set(sh)
 }
 
 func (a *app) closeSheet() {
 	a.initSignals()
-	a.sheetSig.Set(sheetNone)
+	a.entry.sheet.Set(sheetNone)
 	if !a.state.ChangeSending() {
 		a.state.CloseCategoryForms()
 	}
-	a.bump()
 }
 
-func (a *app) entrySheets() {
-	ui.DynamicOn(a.sheetSig.Get, func(sh entrySheet) {
-		if a.state.Entry == nil {
-			return
-		}
+func (a *app) entrySheets(e *screen.Entry) {
+	ui.DynamicOn(a.entry.sheet.Get, func(sh entrySheet) {
 		switch sh {
 		case sheetPayment:
-			a.paymentPage()
+			a.paymentPage(e)
 		case sheetMerchant:
-			a.merchantPage()
+			a.merchantPage(e)
 		case sheetItems:
-			a.itemsPage()
+			a.itemsPage(e)
 		case sheetTags:
-			a.tagSheet()
+			a.tagSheet(e)
 		case sheetNote, sheetItemText:
-			a.typingPanel(sh)
+			a.typingPanel(e, sh)
 		}
 	})
-	a.newTagDialog()
+	a.newTagDialog(e)
 }
 
 func (a *app) pageList(body func()) {
@@ -68,78 +63,69 @@ func (a *app) pageList(body func()) {
 	})
 }
 
-func (a *app) paymentPage() {
-	a.pushPage("payment", payLabel(a.state.Entry.Kind), a.closeSheet, nil, func() {
+func (a *app) paymentPage(e *screen.Entry) {
+	acctSel := ui.NewSelector(e.AccountID)
+	methodSel := ui.NewSelector(e.Method)
+	a.pushPage("payment", payLabel(e.Kind.Peek()), a.closeSheet, nil, func() {
 		a.pageList(func() {
-			ui.Dynamic(func() {
-				a.rev.Get()
-				e := a.state.Entry
-				if e == nil {
-					return
-				}
-				ui.Row().Style(s.Height(8))
-				cardTitle("帳戶")
-				accounts := e.PayAccounts()
-				a.card("accounts", func() {
-					for i, acc := range accounts {
-						value := ""
+			ui.Row().Style(s.Height(8))
+			cardTitle("帳戶")
+			a.card("accounts", func() {
+				ui.ForStore(e.PayAccounts, func(acc screen.AccountChoice) string { return acc.ID }, func(st *ui.Store[screen.AccountChoice]) {
+					id := st.Peek().ID
+					name := st.Select(func(acc *screen.AccountChoice) string { return acc.Name })
+					kind := st.Select(func(acc *screen.AccountChoice) rules.AccountKind { return acc.Kind })
+					value := st.Select(func(acc *screen.AccountChoice) string {
 						if acc.Currency != rules.HomeCurrency {
-							value = acc.Currency
+							return acc.Currency
 						}
-						line := float32(0)
-						if i < len(accounts)-1 {
-							line = iconLine
+						return ""
+					})
+					line := func() float32 {
+						accs := e.PayAccounts()
+						if len(accs) > 0 && accs[len(accs)-1].ID == id {
+							return 0
 						}
-						a.listRow(listItem{key: acc.ID, title: acc.Name, value: value, icon: accountIcon(acc.Kind), height: formRow, line: line,
-							checked: func() bool { return acc.ID == e.AccountID }, open: func() {
-								a.platform.Haptic(HapticSelection)
-								e.ChooseAccount(acc.ID)
-								if !e.NeedsMethod() {
-									a.closeSheet()
-									return
-								}
-								a.bump()
-							}})
+						return iconLine
 					}
+					a.listRow(listItem{
+						key: id, titleFn: name.Get, valueFn: value.Get,
+						iconFn: func() *ui.SVG { return accountIcon(kind.Get()) },
+						height: formRow, lineFn: line,
+						checked: func() bool { return acctSel.Is(id) },
+						open: func() {
+							a.platform.Haptic(HapticSelection)
+							e.ChooseAccount(id)
+							if !e.NeedsMethod() {
+								a.closeSheet()
+							}
+						},
+					})
 				})
-				if !e.NeedsMethod() {
-					return
-				}
+			})
+			ui.Show(e.NeedsMethod, func() {
 				ui.Row().Style(s.Height(8))
 				cardTitle("付款方式")
-				methods := e.Methods()
 				a.card("methods", func() {
-					for i, m := range methods {
-						line := float32(0)
-						if i < len(methods)-1 {
-							line = textLine
+					ui.ForStore(e.Methods, func(m rules.PaymentMethod) rules.PaymentMethod { return m }, func(st *ui.Store[rules.PaymentMethod]) {
+						m := st.Peek()
+						line := func() float32 {
+							ms := e.Methods()
+							if len(ms) > 0 && ms[len(ms)-1] == m {
+								return 0
+							}
+							return textLine
 						}
-						a.listRow(listItem{key: string(m), title: m.Label(), height: formRow, line: line,
-							checked: func() bool { return m == e.Method }, open: func() {
+						a.listRow(listItem{
+							key: string(m), title: m.Label(), height: formRow, lineFn: line,
+							checked: func() bool { return methodSel.Is(m) },
+							open: func() {
 								a.platform.Haptic(HapticSelection)
 								e.ChooseMethod(m)
 								a.closeSheet()
-							}})
-					}
-				})
-			})
-		})
-	})
-}
-
-func (a *app) searchPage(key, title, placeholder string, rows func(query string)) {
-	query := ui.NewSignal("")
-	a.pushPage(key, title, a.closeSheet, nil, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() {
-			a.searchField(query, placeholder)
-		})
-		ui.ScrollView().Scrollbars(false).Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(bottomPad(0, 16))).Children(func() {
-				ui.Dynamic(func() {
-					a.rev.Get()
-					if a.state.Entry != nil {
-						rows(strings.TrimSpace(query.Get()))
-					}
+							},
+						})
+					})
 				})
 			})
 		})
@@ -148,130 +134,176 @@ func (a *app) searchPage(key, title, placeholder string, rows func(query string)
 
 func (a *app) plainRow(it listItem) ui.Element {
 	it.height = 60
-	return a.fillRow(ui.Row().Key(it.key), it).Style(s.Background(s.Transparent), s.Padding(0, 0), s.Pressed(s.Opacity(0.6)))
+	return a.fillRow(ui.Row().Key(it.key), it).Style(s.Background(s.Transparent), s.Padding(0, pageX), s.Pressed(s.Opacity(0.6)))
 }
 
-func (a *app) merchantPage() {
-	a.searchPage("merchants", "店家", "搜尋或新增店家", func(q string) {
-		e := a.state.Entry
-		merchants := e.Merchants()
-		if q == "" && e.MerchantID != "" {
-			a.plainRow(listItem{key: "none", title: "不填店家", icon: closeIcon, open: func() {
-				e.ChooseMerchant("")
-				a.closeSheet()
-			}})
-		}
-		if q != "" && !slices.ContainsFunc(merchants, func(m screen.Choice) bool { return m.Name == q }) {
-			a.plainRow(listItem{key: "new", title: "新增「" + q + "」", icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
-				a.newName.Set(q)
-				a.addMerchant()
-				if a.state.MerchantForm == nil {
-					a.closeSheet()
+type merchantRowKind int
+
+const (
+	merchantRow merchantRowKind = iota
+	merchantRowNone
+	merchantRowNew
+)
+
+type merchantListItem struct {
+	key, id, title, detail string
+	kind                   merchantRowKind
+}
+
+func (a *app) merchantPage(e *screen.Entry) {
+	query := ui.NewSignal("")
+	a.pushPage("merchants", "店家", a.closeSheet, nil, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() {
+			a.searchField(query, "搜尋或新增店家")
+		})
+		ui.Show(func() bool {
+			f := a.state.MerchantForm.Get()
+			return f != nil && f.Change.Get().State == screen.ChangeFailed
+		}, func() {
+			ui.Text(func() string {
+				if f := a.state.MerchantForm.Get(); f != nil {
+					return "沒有新增：" + f.Change.Get().Error
 				}
-			}})
-		}
-		if f := a.state.MerchantForm; f != nil && f.Change.State == screen.ChangeFailed {
-			ui.Text("沒有新增："+f.Change.Error).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.Padding(4, 0))
-		}
-		for _, m := range merchants {
-			if q != "" && !strings.Contains(strings.ToLower(m.Name), strings.ToLower(q)) {
-				continue
+				return ""
+			}).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.Padding(4, pageX), s.NoShrink(true))
+		})
+		items := func() []merchantListItem {
+			q := strings.TrimSpace(query.Get())
+			merchants := e.Merchants()
+			var out []merchantListItem
+			if q == "" && e.MerchantID.Get() != "" {
+				out = append(out, merchantListItem{key: "none", title: "不填店家", kind: merchantRowNone})
 			}
-			a.plainRow(listItem{key: m.ID, title: m.Name, detail: e.MerchantNote(m.ID), icon: storeIcon, iconColor: a.color(func(r roles) s.Color { return r.Text }),
-				checked: func() bool { return m.ID == e.MerchantID }, open: func() {
-					e.ChooseMerchant(m.ID)
-					a.closeSheet()
-				}}).Label("選 " + m.Name)
+			if q != "" && !slices.ContainsFunc(merchants, func(m screen.Choice) bool { return m.Name == q }) {
+				out = append(out, merchantListItem{key: "new-" + q, id: q, title: "新增「" + q + "」", kind: merchantRowNew})
+			}
+			for _, m := range merchants {
+				if q != "" && !strings.Contains(strings.ToLower(m.Name), strings.ToLower(q)) {
+					continue
+				}
+				out = append(out, merchantListItem{key: m.ID, id: m.ID, title: m.Name, detail: e.MerchantNote(m.ID), kind: merchantRow})
+			}
+			return out
 		}
+		ui.Box().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.List(items, func(it merchantListItem) string { return it.key }, func(it merchantListItem, _ ui.ListRow) {
+				switch it.kind {
+				case merchantRowNone:
+					a.plainRow(listItem{key: "none", title: it.title, icon: closeIcon, open: func() {
+						e.ChooseMerchant("")
+						a.closeSheet()
+					}})
+				case merchantRowNew:
+					a.plainRow(listItem{key: "new", title: it.title, icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
+						a.entry.newName.Set(it.id)
+						a.addMerchant()
+						if a.state.MerchantForm.Peek() == nil {
+							a.closeSheet()
+						}
+					}})
+				default:
+					a.plainRow(listItem{
+						key: it.id, title: it.title, detail: it.detail, icon: storeIcon,
+						iconColor: a.color(func(r roles) s.Color { return r.Text }),
+						checked:   func() bool { return it.id == e.MerchantID.Get() },
+						open: func() {
+							e.ChooseMerchant(it.id)
+							a.closeSheet()
+						},
+					}).Label("選 " + it.title)
+				}
+			}).RowHeight(60).RowLabel(func(it merchantListItem) string { return it.title }).Style(s.Width(s.Fill), s.Height(s.Fill))
+		})
 	})
 }
 
-func (a *app) itemsPage() {
-	title := a.state.Entry.SubcategoryName() + "的品項"
-	if a.state.Entry.Kind == rules.KindTransfer {
+func (a *app) itemsPage(e *screen.Entry) {
+	title := ui.Untrack(e.SubcategoryName) + "的品項"
+	if e.Kind.Peek() == rules.KindTransfer {
 		title = "轉帳的品項"
 	}
-	a.searchPage("items", title, "搜尋品項", func(q string) {
-		e := a.state.Entry
-		items := e.SearchItems(q)
-		switch {
-		case len(e.FrequentItems()) == 0:
+	query := ui.NewSignal("")
+	items := func() []screen.ItemRow { return e.SearchItems(strings.TrimSpace(query.Get())) }
+	a.pushPage("items", title, a.closeSheet, nil, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() {
+			a.searchField(query, "搜尋品項")
+		})
+		ui.Show(func() bool { return len(e.FrequentItems()) == 0 }, func() {
 			a.emptyState(emptyRow, listIcon, "這個子類別還沒有用過的品項", "", nil)
-		case len(items) == 0:
-			a.emptyState(emptyRow, searchIcon, "沒有符合「"+q+"」的品項", "", nil)
-		}
-		for _, r := range items {
-			a.plainRow(listItem{key: r.Item, title: r.Label, detail: r.Detail, icon: listIcon,
-				checked: func() bool { return r.Item == e.Item }, open: func() {
-					e.ChooseItem(r.Item)
-					a.closeSheet()
-				}}).Label("選 " + r.Label)
-		}
+		})
+		ui.Show(func() bool { return len(e.FrequentItems()) > 0 && len(items()) == 0 }, func() {
+			ui.DynamicOn(func() string { return strings.TrimSpace(query.Get()) }, func(q string) {
+				a.emptyState(emptyRow, searchIcon, "沒有符合「"+q+"」的品項", "", nil)
+			})
+		})
+		ui.Box().Key("list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.List(items, func(r screen.ItemRow) string { return r.Item }, func(r screen.ItemRow, _ ui.ListRow) {
+				a.plainRow(listItem{
+					key: r.Item, title: r.Label, detail: r.Detail, icon: listIcon,
+					checked: func() bool { return r.Item == e.Item.Get() },
+					open: func() {
+						e.ChooseItem(r.Item)
+						a.closeSheet()
+					},
+				}).Label("選 " + r.Label)
+			}).RowHeight(60).RowLabel(func(r screen.ItemRow) string { return r.Label }).Style(s.Width(s.Fill), s.Height(s.Fill))
+		})
 	})
 }
 
-func (a *app) tagSheet() {
+func (a *app) tagSheet(e *screen.Entry) {
 	a.bottomSheet("標籤", a.closeSheet, func() {
-		ui.Dynamic(func() {
-			a.rev.Get()
-			e := a.state.Entry
-			if e == nil {
-				return
-			}
-			ui.Row().Key("tags").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.MinHeight(120), s.Align(s.Start)).Children(func() {
-				for _, tag := range e.Tags() {
-					a.chip(tag.ID, tag.Name, func() bool { return slices.Contains(e.TagIDs, tag.ID) }, true, func() {
-						a.platform.Haptic(HapticSelection)
-						e.ToggleTag(tag.ID)
-						a.bump()
-					})
-				}
-				ui.Row().Key("new-tag").Style(s.Height(tapTarget), s.Padding(0, 12), s.Gap(8), s.Align(s.Center)).
-					Role(ui.RoleButton).Label("新增標籤").Focusable().OnClick(func() {
-					a.newName.Set("")
-					a.newTagOpen.Set(true)
-				}).Children(func() {
-					ui.Icon(addIcon).Style(s.FontSize(16), s.TextColor(s.Palette.Accent))
-					ui.Text("新增標籤").Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
+		ui.Row().Key("tags").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.MinHeight(120), s.Align(s.Start)).Children(func() {
+			ui.ForStore(e.Tags, func(t screen.Choice) string { return t.ID }, func(st *ui.Store[screen.Choice]) {
+				id := st.Peek().ID
+				name := st.Select(func(c *screen.Choice) string { return c.Name })
+				a.chipOf(id, name.Get, name.Get, func() bool { return slices.Contains(e.TagIDs.Get(), id) }, true, func() {
+					a.platform.Haptic(HapticSelection)
+					e.ToggleTag(id)
 				})
+			})
+			ui.Row().Key("new-tag").Style(s.Height(tapTarget), s.Padding(0, 12), s.Gap(8), s.Align(s.Center)).
+				Role(ui.RoleButton).Label("新增標籤").Focusable().OnClick(func() {
+				a.entry.newName.Set("")
+				a.entry.newTagOpen.Set(true)
+			}).Children(func() {
+				ui.Icon(addIcon).Style(s.FontSize(16), s.TextColor(s.Palette.Accent))
+				ui.Text("新增標籤").Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
 			})
 		})
 	})
 }
 
-func (a *app) newTagDialog() {
+func (a *app) newTagDialog(e *screen.Entry) {
 	problem := func() string {
-		a.rev.Get()
-		name := strings.TrimSpace(a.newName.Get())
-		if e := a.state.Entry; e != nil && name != "" && slices.ContainsFunc(e.Tags(), func(t screen.Choice) bool { return t.Name == name }) {
+		name := strings.TrimSpace(a.entry.newName.Get())
+		if name != "" && slices.ContainsFunc(e.Tags(), func(t screen.Choice) bool { return t.Name == name }) {
 			return "已有這個標籤"
 		}
-		if f := a.state.TagForm; f != nil && f.Change.State == screen.ChangeFailed {
-			return "沒有新增：" + f.Change.Error
+		if f := a.state.TagForm.Get(); f != nil && f.Change.Get().State == screen.ChangeFailed {
+			return "沒有新增：" + f.Change.Get().Error
 		}
 		return ""
 	}
-	a.nameDialog(a.newTagOpen, "新增標籤", "例如：旅行-大阪", a.newName, problem, "新增", func() {
+	a.nameDialog(a.entry.newTagOpen, "新增標籤", "例如：旅行-大阪", a.entry.newName, problem, "新增", func() {
 		a.addTag()
-		if f := a.state.TagForm; f == nil || f.Change.State != screen.ChangeFailed {
-			a.newTagOpen.Set(false)
-			a.newName.Set("")
+		if f := a.state.TagForm.Peek(); f == nil || f.Change.Peek().State != screen.ChangeFailed {
+			a.entry.newTagOpen.Set(false)
+			a.entry.newName.Set("")
 		}
 	})
 }
 
-func (a *app) typingPanel(sh entrySheet) {
+func (a *app) typingPanel(e *screen.Entry, sh entrySheet) {
 	safe := ui.Current().SafeArea()
-	e := a.state.Entry
 	done := func() {
-		if a.sheetSig.Peek() != sh {
+		if a.entry.sheet.Peek() != sh {
 			return
 		}
-		a.sheetSig.Set(sheetNone)
-		if cur := a.state.Entry; cur != nil && sh == sheetItemText {
-			cur.Keypad = true
+		a.entry.sheet.Set(sheetNone)
+		if sh == sheetItemText {
+			e.Keypad.Set(true)
 		}
-		a.bump()
 	}
 	ui.Overlay(func() {
 		ui.Column().Key("typing").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).Modal().OverlayShortcut(0, ui.KeyEscape, done).Children(func() {
@@ -285,28 +317,17 @@ func (a *app) typingPanel(sh entrySheet) {
 			a.rounded(panel, surface, sheetRadius, sheetRadius, 0, 0).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(8)).Children(func() {
 					if sh == sheetItemText {
-						ui.Icon(categoryIcon(e.SubcategoryIcon(e.SubcategoryID))).Style(s.FontSize(24), s.TextColor(s.Palette.Accent), s.NoShrink(true))
-						placeholder := e.SubcategoryName()
-						if placeholder == "" || e.Kind == rules.KindTransfer {
+						ui.Icon(func() *ui.SVG { return categoryIcon(e.SubcategoryIcon(e.SubcategoryID.Get())) }).Style(s.FontSize(24), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+						placeholder := ui.Untrack(e.SubcategoryName)
+						if placeholder == "" || e.Kind.Peek() == rules.KindTransfer {
 							placeholder = "品項"
 						}
-						ui.Watch(a.itemText.Get, func(text, _ string) {
-							if cur := a.state.Entry; cur != nil && cur.Item != text {
-								cur.TypeItem(text)
-								a.bump()
-							}
-						})
-						a.field(a.itemText, fieldSpec{label: "品項", placeholder: placeholder, panel: true, grow: true, ring: true}).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
+						a.field(e.Item, fieldSpec{label: "品項", placeholder: placeholder, panel: true, grow: true, ring: true}).
+							OnChange(e.DropLastAmount).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
 					} else {
 						ui.Icon(noteIcon).Style(s.FontSize(22), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-						note := ui.NewSignal(e.Note)
-						ui.Watch(note.Get, func(text, _ string) {
-							if cur := a.state.Entry; cur != nil && cur.Note != text {
-								cur.Note = text
-								a.bump()
-							}
-						})
-						a.field(note, fieldSpec{label: "備註", placeholder: "備註", panel: true, grow: true, ring: true}).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
+						a.field(e.Note, fieldSpec{label: "備註", placeholder: "備註", panel: true, grow: true, ring: true}).
+							ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
 					}
 					ui.Row().Key("done").Style(s.Height(tapTarget), s.Padding(0, 4), s.Align(s.Center), s.NoShrink(true)).
 						Role(ui.RoleButton).Label("完成").Focusable().OnPress(func(down bool) {
@@ -320,21 +341,19 @@ func (a *app) typingPanel(sh entrySheet) {
 				if sh != sheetItemText {
 					return
 				}
+				suggestions := func() []screen.ItemRow {
+					rows := e.SearchItems(strings.TrimSpace(e.Item.Get()))
+					return rows[:min(len(rows), 6)]
+				}
 				ui.ScrollView().Scrollbars(false).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(tapTarget)).Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Dynamic(func() {
-							typed := strings.TrimSpace(a.itemText.Get())
-							cur := a.state.Entry
-							if cur == nil {
-								return
-							}
-							rows := cur.SearchItems(typed)
-							for _, r := range rows[:min(len(rows), 6)] {
-								a.chip(r.Item, r.Label, func() bool { return false }, true, func() {
-									cur.ChooseItem(r.Item)
-									done()
-								}).Label("常用品項：" + r.Label)
-							}
+						ui.ForStore(suggestions, func(r screen.ItemRow) string { return r.Item }, func(st *ui.Store[screen.ItemRow]) {
+							itemKey := st.Peek().Item
+							label := st.Select(func(r *screen.ItemRow) string { return r.Label })
+							a.chipOf(itemKey, label.Get, func() string { return "常用品項：" + label.Get() }, func() bool { return false }, true, func() {
+								e.ChooseItem(itemKey)
+								done()
+							})
 						})
 					})
 				})
@@ -349,28 +368,19 @@ func (a *app) openCurrencyWheel(e *screen.Entry) {
 	if len(currencies) == 0 {
 		return
 	}
-	i := max(slices.IndexFunc(currencies, func(c screen.Choice) bool { return c.ID == e.Amount.Currency }), 0)
-	a.wheelIndex.Set(i)
-	a.currencyOpen.Set(true)
-	a.bump()
+	cur := e.Amount.Currency.Peek()
+	i := max(slices.IndexFunc(currencies, func(c screen.Choice) bool { return c.ID == cur }), 0)
+	a.entry.wheelIndex.Set(i)
+	a.entry.currencyOpen.Set(true)
 }
 
-func (a *app) currencyDialog() {
-	a.currencyWheel(a.currencyOpen, a.wheelIndex, func() []screen.Choice {
-		if e := a.state.Entry; e != nil {
-			return e.Currencies()
-		}
-		return nil
-	}, func(id string) {
-		if e := a.state.Entry; e != nil {
-			e.ChooseCurrency(id)
-		}
-	})
+func (a *app) currencyDialog(e *screen.Entry) {
+	a.currencyWheel(a.entry.currencyOpen, a.entry.wheelIndex, e.Currencies, e.ChooseCurrency)
 }
 
 func (a *app) currencyWheel(open *ui.Signal[bool], index *ui.Signal[int], list func() []screen.Choice, pick func(id string)) {
 	ui.Dialog(open, func(panel ui.Element) {
-		currencies := list()
+		currencies := ui.Untrack(list)
 		if len(currencies) == 0 {
 			return
 		}
@@ -382,7 +392,6 @@ func (a *app) currencyWheel(open *ui.Signal[bool], index *ui.Signal[int], list f
 			a.pill("確定", true, false, nil, func() {
 				pick(currencies[min(max(index.Peek(), 0), len(currencies)-1)].ID)
 				open.Set(false)
-				a.bump()
 			}).Label("選這個幣別")
 		})
 	})
@@ -390,27 +399,19 @@ func (a *app) currencyWheel(open *ui.Signal[bool], index *ui.Signal[int], list f
 
 func (a *app) openDatePicker(e *screen.Entry) {
 	a.initSignals()
-	a.dateMonth.Set(e.Date[:min(len(e.Date), 7)])
-	a.dateOpen.Set(true)
+	d := e.Date.Peek()
+	a.entry.dateMonth.Set(d[:min(len(d), 7)])
+	a.entry.dateOpen.Set(true)
 }
 
 const datePickerWidth = 7*44 + 2*16
 
-func (a *app) dateDialog() {
-	ui.Dialog(a.dateOpen, func(panel ui.Element) {
+func (a *app) dateDialog(e *screen.Entry) {
+	ui.Dialog(a.entry.dateOpen, func(panel ui.Element) {
 		a.dialogPanel(panel, datePickerWidth)
-		a.monthPanel(a.dateMonth, func() string {
-			a.rev.Get()
-			if e := a.state.Entry; e != nil {
-				return e.Date
-			}
-			return ""
-		}, func(date string) {
-			if e := a.state.Entry; e != nil {
-				e.ChooseDate(date)
-			}
-			a.dateOpen.Set(false)
-			a.bump()
+		a.monthPanel(a.entry.dateMonth, e.Date.Get, func(date string) {
+			e.ChooseDate(date)
+			a.entry.dateOpen.Set(false)
 		})
 	})
 }
@@ -424,7 +425,7 @@ func (a *app) monthPanel(month *ui.Signal[string], picked func() string, pick fu
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Text(screen.MonthLabel(m)).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.Padding(0, 0, 0, 8))
 			ui.Row().Key("today").Style(s.Height(tapTarget), s.Padding(0, 8), s.Align(s.Center)).Role(ui.RoleButton).Label("今日").Focusable().OnClick(func() {
-				choose(a.state.Today())
+				choose(ui.Untrack(a.state.Today))
 			}).Children(func() {
 				ui.Text("今日").Style(s.FontSize(17), s.TextColor(s.Palette.Accent))
 			})

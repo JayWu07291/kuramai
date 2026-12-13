@@ -8,16 +8,14 @@ import (
 )
 
 func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
-	a, tt := entryApp(t)
+	_, tt := entryApp(t)
 	tap(t, tt, "1", "0", "0", "+", "2", "0", "×", "3")
 	click(t, tt, "=")
 	tt.Frame()
-	wantTexts(t, tt, a.state.Entry.Amount.Display())
+	wantTexts(t, tt, "$360")
 	click(t, tt, "OK")
-	tt.Frame()
-	if a.state.Entry != nil {
-		t.Fatalf("按了「=」和「OK」，記帳頁還開著：%s", a.state.Entry.Error)
-	}
+	tt.Advance(settleTime)
+	noButtons(t, tt, "記帳")
 	wantTexts(t, tt, "2026 年 11 月")
 }
 
@@ -71,7 +69,7 @@ func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 
 func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.ChooseSubcategory("")
+	a.state.Entry.Peek().ChooseSubcategory("")
 	tap(t, tt, "9", "OK")
 	tt.Frame()
 	wantPrefix(t, tt, "沒有存成：")
@@ -99,7 +97,7 @@ func TestTheKeypadComesBackWhenTheItemInputIsDone(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if tt.Focused("品項") {
+	if info, ok := tt.AccessByRole(ui.RoleTextField, "品項"); ok && info.Focused {
 		t.Error("按「完成」後，品項還有焦點")
 	}
 	if _, ok := tt.Find("OK"); !ok {
@@ -117,8 +115,8 @@ func TestClosingTheEntryClosesItsSheet(t *testing.T) {
 	click(t, tt, "記一筆")
 	useSettings(a, entrySettings())
 	tt.Frame()
-	if a.sheetSig.Peek() != sheetNone {
-		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.sheetSig.Peek())
+	if a.entry.sheet.Peek() != sheetNone {
+		t.Errorf("重新打開記帳頁，上次的 sheet %v 還開著", a.entry.sheet.Peek())
 	}
 }
 
@@ -129,8 +127,8 @@ func TestATapAboveTheItemInputFinishesTyping(t *testing.T) {
 	tt.Frame()
 	tt.ClickAt(ui.Point{X: 200, Y: 200})
 	tt.Frame()
-	if a.sheetSig.Peek() != sheetNone {
-		t.Errorf("點輸入列上面後 sheet %v", a.sheetSig.Peek())
+	if a.entry.sheet.Peek() != sheetNone {
+		t.Errorf("點輸入列上面後 sheet %v", a.entry.sheet.Peek())
 	}
 	wantTexts(t, tt, "湯", "AC")
 }
