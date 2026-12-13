@@ -195,7 +195,7 @@ func (a *app) accountRowStore(rSt *ui.Store[screen.AccountRow], line func() bool
 
 func (a *app) openAccount(id string) {
 	a.state.OpenAccount(id)
-	a.reload()
+	a.reloadAccount(id)
 }
 
 func (a *app) closeAccount() {

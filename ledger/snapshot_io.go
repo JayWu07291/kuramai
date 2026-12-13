@@ -118,48 +118,61 @@ func inspectFile(ctx context.Context, path string, maxUserVersion int) (userVers
 	return userVersion, int(integer(n)), nil
 }
 
-func (s *Store) VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion int) (string, error) {
+func (s *Store) VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion int, expectedVersion *int64) (string, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, err := s.conn()
 	if err != nil {
-		return "", err
+		return "", 0, err
+	}
+	if expectedVersion != nil {
+		cur, err := scalar(ctx, db, ledgerVersionSQL)
+		if err != nil {
+			return "", 0, err
+		}
+		if got := integer(cur); got != *expectedVersion {
+			return "", 0, fmt.Errorf("帳本版本是 %d，預期 %d：%w", got, *expectedVersion, view.ErrVersionConflict)
+		}
 	}
 	tmp, err := writeTemp(filepath.Dir(s.path), "swap-*.db", rawDB)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer removeDB(tmp)
 	if _, _, err := inspectFile(ctx, tmp, maxUserVersion); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if err := checkpoint(ctx, db); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if err := db.Close(); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	s.db = nil
 	for _, p := range []string{s.path + "-wal", s.path + "-shm"} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", s.reopen(ctx, err)
+			return "", 0, s.reopen(ctx, err)
 		}
 	}
 	backup := fmt.Sprintf("%s.%s.bak", s.path, time.Now().UTC().Format("20060102T150405.000000000Z"))
 	old, err := os.ReadFile(s.path)
 	if err != nil {
-		return "", s.reopen(ctx, err)
+		return "", 0, s.reopen(ctx, err)
 	}
 	if err := os.WriteFile(backup, old, 0o600); err != nil {
-		return "", s.reopen(ctx, err)
+		return "", 0, s.reopen(ctx, err)
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
-		return "", s.reopen(ctx, err)
+		return "", 0, s.reopen(ctx, err)
 	}
 	if err := s.reopen(ctx, nil); err != nil {
-		return backup, err
+		return backup, 0, err
 	}
-	return backup, nil
+	v, err := scalar(ctx, s.db, ledgerVersionSQL)
+	if err != nil {
+		return backup, 0, err
+	}
+	return backup, integer(v), nil
 }
 
 func (s *Store) reopen(ctx context.Context, cause error) error {

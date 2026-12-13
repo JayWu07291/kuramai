@@ -36,8 +36,13 @@ func newApp(t *testing.T, dataDir string) *app {
 	}
 }
 
+type testJob struct {
+	net bool
+	run func()
+}
+
 type testRunner struct {
-	jobs   []func()
+	jobs   []testJob
 	timers []*testTimer
 }
 
@@ -47,19 +52,51 @@ type testTimer struct {
 	done bool
 }
 
-func (r *testRunner) do(work func(ctx context.Context), then func()) {
-	r.jobs = append(r.jobs, func() {
+func (r *testRunner) doDB(work func(ctx context.Context), then func()) {
+	r.jobs = append(r.jobs, testJob{run: func() {
 		work(context.Background())
 		then()
-	})
+	}})
+}
+
+func (r *testRunner) doNet(work func(ctx context.Context), then func()) {
+	r.jobs = append(r.jobs, testJob{net: true, run: func() {
+		work(context.Background())
+		then()
+	}})
 }
 
 func (r *testRunner) drain() {
 	for len(r.jobs) > 0 {
 		job := r.jobs[0]
 		r.jobs = r.jobs[1:]
-		job()
+		job.run()
 	}
+}
+
+func (r *testRunner) drainKind(net bool) {
+	for {
+		idx := slices.IndexFunc(r.jobs, func(j testJob) bool { return j.net == net })
+		if idx < 0 {
+			return
+		}
+		job := r.jobs[idx]
+		r.jobs = slices.Delete(r.jobs, idx, idx+1)
+		job.run()
+	}
+}
+
+func (r *testRunner) drainDB()  { r.drainKind(false) }
+func (r *testRunner) drainNet() { r.drainKind(true) }
+
+func (r *testRunner) dbQueued() int {
+	n := 0
+	for _, j := range r.jobs {
+		if !j.net {
+			n++
+		}
+	}
+	return n
 }
 
 func (r *testRunner) after(d time.Duration, fn func()) func() {

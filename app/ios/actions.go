@@ -5,7 +5,9 @@ import (
 	"io"
 	"log"
 	"net/url"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/JayWu07291/kuramai/rates"
@@ -65,6 +67,11 @@ type homeUI struct {
 	cancelPick     func()
 }
 
+type pendingWrite struct {
+	cancel func()
+	flush  func()
+}
+
 type app struct {
 	win   *mygo.Window
 	state screen.App
@@ -78,12 +85,14 @@ type app struct {
 	creds      ksync.CredStore
 	run        runner
 	back       *backend
+	backPtr    atomic.Pointer[backend]
 	defaults   *rules.Settings
 	cancelPush func()
 	look       *ui.Signal[look]
 	toast      *ui.Signal[toastNote]
 	pushing    int
 	writing    int
+	pending    []*pendingWrite
 	background bool
 	bgTask     io.Closer
 
@@ -174,6 +183,14 @@ func (a *app) archiveAccount(archived bool) {
 	a.sendSaved(archiveDone(archived))(a.state.AccountArchive(archived))
 }
 
+func (a *app) addPending(pw *pendingWrite) {
+	a.pending = append(a.pending, pw)
+}
+
+func (a *app) removePending(pw *pendingWrite) {
+	a.pending = slices.DeleteFunc(a.pending, func(p *pendingWrite) bool { return p == pw })
+}
+
 func (a *app) archiveAndLeave() {
 	id := a.accounts.formAccount
 	sub, ok := a.state.AccountArchive(true)
@@ -182,21 +199,44 @@ func (a *app) archiveAndLeave() {
 	}
 	c := ui.Current()
 	leave := motion("row-collapse")
-	c.After(motion("dialog-into-control").duration, func() {
+	var pw *pendingWrite
+	done := false
+	commit := func() {
+		if done {
+			return
+		}
+		done = true
+		if pw.cancel != nil {
+			pw.cancel()
+			pw.cancel = nil
+		}
+		a.removePending(pw)
 		a.state.CloseAccountForms()
 		a.state.CloseAccount()
 		a.accounts.settleOpen.Set(false)
-		c.After(motion("slide-out").duration, func() {
+		a.write(sub, archiveDone(true), func(err error) {
+			if err == nil {
+				a.platform.Haptic(HapticSuccess)
+			}
+			a.state.ChangeSent(sub.ID, err)
+			a.accounts.leaving.Set("")
+		})
+	}
+	pw = &pendingWrite{flush: commit}
+	a.addPending(pw)
+	pw.cancel = c.After(motion("dialog-into-control").duration, func() {
+		if done {
+			return
+		}
+		a.state.CloseAccountForms()
+		a.state.CloseAccount()
+		a.accounts.settleOpen.Set(false)
+		pw.cancel = c.After(motion("slide-out").duration, func() {
+			if done {
+				return
+			}
 			a.accounts.leaving.Set(id)
-			c.After(leave.delay+leave.duration, func() {
-				a.write(sub, archiveDone(true), func(err error) {
-					if err == nil {
-						a.platform.Haptic(HapticSuccess)
-					}
-					a.state.ChangeSent(sub.ID, err)
-					a.accounts.leaving.Set("")
-				})
-			})
+			pw.cancel = c.After(leave.delay+leave.duration, commit)
 		})
 	})
 }
@@ -256,7 +296,7 @@ func (a *app) showMonth(month string) {
 	a.home.flyGen++
 	a.openSwipe.Set("")
 	a.state.ShowMonth(month)
-	a.reload()
+	a.reloadMonth(month)
 }
 
 func (a *app) saveCategory() {
@@ -316,7 +356,7 @@ func (a *app) readItems(subcategoryID string) {
 	a.entry.itemsAsked[subcategoryID] = true
 	var u rules.ItemUsage
 	var err error
-	a.io(func(ctx context.Context, b *backend) {
+	a.ioDB(func(ctx context.Context, b *backend) {
 		u, err = b.store.ItemUsage(ctx, subcategoryID)
 	}, func() {
 		if err != nil {
@@ -339,7 +379,7 @@ func (a *app) readRate(currency, date string) {
 	a.entry.ratesAsked[key] = true
 	var rate rules.Rate
 	var err error
-	a.run.do(func(ctx context.Context) {
+	a.run.doNet(func(ctx context.Context) {
 		rate, err = a.rates.MarketRate(ctx, currency, date)
 	}, func() {
 		delete(a.entry.ratesAsked, key)
@@ -383,7 +423,12 @@ func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.data
 
 func (a *app) activate() {
 	a.background = false
-	a.state.Reopen(a.today())
+	today := a.today()
+	dayChanged := today != ui.Untrack(a.state.Today)
+	a.state.Reopen(today)
+	if dayChanged {
+		a.reload()
+	}
 	a.syncNow()
 }
 

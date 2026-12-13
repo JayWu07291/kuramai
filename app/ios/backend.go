@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sync"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
@@ -25,6 +27,7 @@ type backend struct {
 	coord  *ksync.Coordinator
 	creds  ksync.CredStore
 	rates  *rates.Client
+	syncMu sync.Mutex
 }
 
 type backendConfig struct {
@@ -84,31 +87,63 @@ func (b *backend) unsynced(ctx context.Context) (bool, error) {
 	return v != st.SyncedLedgerVersion, err
 }
 
-func (b *backend) syncPipeline(ctx context.Context, online bool, today string, now time.Time) error {
-	paired := b.paired()
+type syncDelta struct {
+	ledgerChanged bool
+	syncChanged   bool
+}
+
+func (b *backend) syncPipeline(ctx context.Context, online bool, today string, now time.Time) (syncDelta, error) {
+	b.syncMu.Lock()
+	defer b.syncMu.Unlock()
+	beforeSync, _ := b.coord.State()
+	beforePaired := b.paired()
+	var d syncDelta
+	finish := func(err error) (syncDelta, error) {
+		afterSync, serr := b.coord.State()
+		afterPaired := b.paired()
+		if serr == nil && (afterPaired != beforePaired || !reflect.DeepEqual(beforeSync, afterSync)) {
+			d.syncChanged = true
+		}
+		return d, err
+	}
+	paired := beforePaired
 	if paired {
 		if !online {
-			return nil
+			return finish(nil)
 		}
-		if _, err := b.coord.Pull(ctx); err != nil {
-			return err
+		res, err := b.coord.Pull(ctx)
+		if res.Updated {
+			d.ledgerChanged = true
+		}
+		if err != nil {
+			return finish(err)
 		}
 	}
-	if _, err := b.store.GenerateDueRecurring(ctx, today, now); err != nil {
-		return err
+	if n, err := b.store.GenerateDueRecurring(ctx, today, now); err != nil {
+		return finish(err)
+	} else if n > 0 {
+		d.ledgerChanged = true
 	}
 	if online {
-		if _, err := ledger.FillPendingRates(ctx, b.store, b.rates, now); err != nil {
-			return err
+		if n, err := ledger.FillPendingRates(ctx, b.store, b.rates, now); err != nil {
+			return finish(err)
+		} else if n > 0 {
+			d.ledgerChanged = true
 		}
 	}
 	if !paired {
-		return nil
+		return finish(nil)
 	}
-	return b.push(ctx)
+	return finish(b.pushLocked(ctx))
 }
 
 func (b *backend) push(ctx context.Context) error {
+	b.syncMu.Lock()
+	defer b.syncMu.Unlock()
+	return b.pushLocked(ctx)
+}
+
+func (b *backend) pushLocked(ctx context.Context) error {
 	if !b.paired() {
 		return nil
 	}
@@ -215,7 +250,9 @@ func (r reading) apply(st *screen.App) {
 	}
 	st.AccountDetailFailed(r.account, r.detailErr)
 	st.SetStreak(r.streak)
-	st.SetBudget(r.budget)
+	if r.month == st.Month.Peek() {
+		st.SetBudget(r.budget)
+	}
 	switch {
 	case r.findErr != nil:
 		st.SearchFailed(r.query, r.findErr)
@@ -225,16 +262,77 @@ func (r reading) apply(st *screen.App) {
 	st.SetSyncState(r.paired, r.sync, r.version)
 }
 
-func (b *backend) cashCount(ctx context.Context, t screen.CashCountTrial) (screen.CashCountResult, error) {
-	book, err := b.store.CountBookBalance(ctx, t.AccountID, t.Date, t.TxID)
+type syncReading struct {
+	paired  bool
+	sync    ksync.SyncState
+	version int64
+	err     error
+}
+
+func (b *backend) readSync(ctx context.Context) syncReading {
+	st, err1 := b.coord.State()
+	v, err2 := b.store.LedgerVersion(ctx)
+	return syncReading{paired: b.paired(), sync: st, version: v, err: errors.Join(err1, err2)}
+}
+
+func (r syncReading) apply(st *screen.App) {
+	if r.err != nil {
+		return
+	}
+	st.SetSyncState(r.paired, r.sync, r.version)
+}
+
+type monthReading struct {
+	month  string
+	home   view.HomeMonthData
+	budget view.BudgetStatus
+	err    error
+}
+
+func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
+	home, err1 := b.store.HomeMonth(ctx, month)
+	budget, err2 := b.store.BudgetStatus(ctx, month, today)
+	return monthReading{month: month, home: home, budget: budget, err: errors.Join(err1, err2)}
+}
+
+func (r monthReading) apply(st *screen.App) {
+	if r.month != st.Month.Peek() {
+		return
+	}
+	if r.err != nil {
+		st.SetHomeError(r.err.Error())
+		return
+	}
+	st.SetHomeMonth(r.home)
+	st.SetBudget(r.budget)
+}
+
+type accountReading struct {
+	account string
+	detail  *view.AccountDetailData
+	err     error
+}
+
+func (b *backend) readAccount(ctx context.Context, account string) accountReading {
+	if account == "" {
+		return accountReading{}
+	}
+	d, err := b.store.AccountDetail(ctx, account)
 	if err != nil {
-		return screen.CashCountResult{}, err
+		return accountReading{account: account, err: err}
 	}
-	r := screen.CashCountResult{BookBalance: book}
-	if t.Currency != "" && t.Currency != rules.HomeCurrency && b.rates != nil {
-		if rate, err := b.rates.MarketRate(ctx, t.Currency, t.Date); err == nil {
-			r.Rate = &rate
-		}
+	return accountReading{account: account, detail: &d}
+}
+
+func (r accountReading) apply(st *screen.App) {
+	if r.account == "" {
+		return
 	}
-	return r, nil
+	if r.err != nil {
+		st.AccountDetailFailed(r.account, r.err)
+		return
+	}
+	if r.detail != nil {
+		st.SetAccountDetail(*r.detail)
+	}
 }

@@ -327,18 +327,35 @@ func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Durati
 	c := ui.Current()
 	leave := motion("row-collapse")
 	open := a.openSwipe.Peek()
-	c.After(after, func() {
-		a.home.leavingTx.Set(id)
-		c.After(leave.delay+leave.duration, func() {
-			a.write(sub, "已刪除", func(error) {
-				if a.home.leavingTx.Peek() == id {
-					a.home.leavingTx.Set("")
-				}
-				if a.openSwipe.Peek() == open {
-					a.openSwipe.Set("")
-				}
-			})
+	var pw *pendingWrite
+	done := false
+	commit := func() {
+		if done {
+			return
+		}
+		done = true
+		if pw.cancel != nil {
+			pw.cancel()
+			pw.cancel = nil
+		}
+		a.removePending(pw)
+		a.write(sub, "已刪除", func(error) {
+			if a.home.leavingTx.Peek() == id {
+				a.home.leavingTx.Set("")
+			}
+			if a.openSwipe.Peek() == open {
+				a.openSwipe.Set("")
+			}
 		})
+	}
+	pw = &pendingWrite{flush: commit}
+	a.addPending(pw)
+	pw.cancel = c.After(after, func() {
+		if done {
+			return
+		}
+		a.home.leavingTx.Set(id)
+		pw.cancel = c.After(leave.delay+leave.duration, commit)
 	})
 }
 

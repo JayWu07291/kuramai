@@ -1,9 +1,11 @@
 package ledger
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"path/filepath"
+	gosync "sync"
 	"testing"
 	"time"
 
@@ -107,5 +109,124 @@ func TestRestoringACorruptOrNewerRealSnapshotLeavesTheLedgerAlone(t *testing.T) 
 	}
 	if n := len(srv.Keys()); n != 3 {
 		t.Errorf("雲端有 %d 份快照，要 3 份", n)
+	}
+}
+
+type blockingS3 struct {
+	kuramaisync.S3Client
+	once        *gosync.Once
+	downloading chan struct{}
+	proceed     chan struct{}
+}
+
+func (b *blockingS3) GetObject(ctx context.Context, key string) ([]byte, error) {
+	b.once.Do(func() {
+		close(b.downloading)
+		<-b.proceed
+	})
+	return b.S3Client.GetObject(ctx, key)
+}
+
+func TestPullDivergesWithoutLosingALocalCommitMadeDuringDownload(t *testing.T) {
+	_, creds := syncWorld(t)
+	pcStore, _ := newStore(t)
+	pc := syncDeviceFor(t, pcStore, creds)
+	if _, err := pc.coord.Push(bg); err != nil {
+		t.Fatal(err)
+	}
+
+	defaults := rules.DefaultSettings()
+	phoneStore := openAt(t, filepath.Join(t.TempDir(), "phone.db"), OpenOptions{Defaults: &defaults})
+	downloading := make(chan struct{})
+	proceed := make(chan struct{})
+	var blockOnce gosync.Once
+	armBlock := false
+	var armMu gosync.Mutex
+	phoneCoord := kuramaisync.NewCoordinator(kuramaisync.CoordinatorConfig{
+		Env: "test", Store: phoneStore, Creds: kuramaisync.NewMemoryCredStore(),
+		StateFile: filepath.Join(t.TempDir(), "phone.sync_state.json"), MaxUserVersion: userVersion,
+		S3Factory: func(cfg kuramaisync.S3Config) kuramaisync.S3Client {
+			base := kuramaisync.NewS3Client(cfg)
+			armMu.Lock()
+			armed := armBlock
+			armMu.Unlock()
+			if !armed {
+				return base
+			}
+			return &blockingS3{S3Client: base, once: &blockOnce, downloading: downloading, proceed: proceed}
+		},
+	})
+	if _, err := phoneCoord.Pair(bg, creds); err != nil {
+		t.Fatal(err)
+	}
+
+	remoteTx := rules.NewTransaction{TxID: "remote-lunch", CreatedAt: at(5), Entry: rules.Expense{
+		Date: "2026-11-03", SubcategoryID: "lunch", PaymentAccountID: "cash", Item: "遠端午餐", Amount: 120 * k, Currency: "TWD",
+	}}
+	mustCommit(t, pc.store, at(5), rules.Rates{}, remoteTx)
+	if _, err := pc.coord.Push(bg); err != nil {
+		t.Fatal(err)
+	}
+
+	armMu.Lock()
+	armBlock = true
+	armMu.Unlock()
+
+	type pullOutcome struct {
+		res kuramaisync.PullResult
+		err error
+	}
+	done := make(chan pullOutcome, 1)
+	go func() {
+		res, err := phoneCoord.Pull(bg)
+		done <- pullOutcome{res: res, err: err}
+	}()
+
+	<-downloading
+
+	stateDone := make(chan kuramaisync.SyncState, 1)
+	go func() {
+		st, err := phoneCoord.State()
+		if err == nil {
+			stateDone <- st
+		}
+	}()
+	select {
+	case <-stateDone:
+	case <-time.After(time.Second):
+		t.Fatal("Pull 下載快照途中 State() 被鎖住")
+	}
+
+	localTx := rules.NewTransaction{TxID: "local-dinner", CreatedAt: at(6), Entry: rules.Expense{
+		Date: "2026-11-03", SubcategoryID: "lunch", PaymentAccountID: "cash", Item: "本機晚餐", Amount: 200 * k, Currency: "TWD",
+	}}
+	mustCommit(t, phoneStore, at(6), rules.Rates{}, localTx)
+	close(proceed)
+
+	out := <-done
+	if !errors.Is(out.err, kuramaisync.ErrDiverged) || out.res.Updated {
+		t.Fatalf("併發寫入時 Pull 得到 %+v（%v），要 ErrDiverged 且不替換", out.res, out.err)
+	}
+	if out.res.Divergence == nil || out.res.Divergence.RemoteSeq != 2 || out.res.Divergence.LocalTxCount != liveCount(t, phoneStore) {
+		t.Errorf("分歧資訊 %+v，要記錄遠端 seq 2 與本機交易筆數 %d", out.res.Divergence, liveCount(t, phoneStore))
+	}
+	st, err := phoneCoord.State()
+	if err != nil || st.Status != kuramaisync.StatusDiverged || st.Divergence == nil {
+		t.Fatalf("分歧狀態 %+v（%v），要 StatusDiverged", st, err)
+	}
+	rows, err := phoneStore.Search(bg, "本機晚餐", NoLimit)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("剛提交的本機交易遺失：rows=%d err=%v", len(rows), err)
+	}
+
+	armMu.Lock()
+	armBlock = false
+	armMu.Unlock()
+	if err := phoneCoord.ResolveDivergence(bg, kuramaisync.ResolveUseRemote); err != nil {
+		t.Fatalf("手動改用雲端失敗：%v", err)
+	}
+	rows, err = phoneStore.Search(bg, "遠端午餐", NoLimit)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("改用雲端後找不到遠端交易：rows=%d err=%v", len(rows), err)
 	}
 }

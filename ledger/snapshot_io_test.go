@@ -73,7 +73,7 @@ func TestANewerSnapshotIsReportedWithItsUserVersion(t *testing.T) {
 	if uv != 2 || !errors.Is(err, view.ErrUnsupportedUserVersion) {
 		t.Errorf("檢查 user_version 2 的快照得到 %d、%v，要 2 和 ErrUnsupportedUserVersion", uv, err)
 	}
-	if _, err := s.VerifyAndSwap(bg, newerSnapshot(t), userVersion); !errors.Is(err, view.ErrUnsupportedUserVersion) {
+	if _, _, err := s.VerifyAndSwap(bg, newerSnapshot(t), userVersion, nil); !errors.Is(err, view.ErrUnsupportedUserVersion) {
 		t.Errorf("換成 user_version 2 的快照得到 %v，要 ErrUnsupportedUserVersion", err)
 	}
 	if n, _ := s.LiveTxCount(bg); n != 4 {
@@ -90,9 +90,12 @@ func TestSwappingInASnapshotBacksUpTheOldLedgerAndKeepsWriting(t *testing.T) {
 	}
 	local, _ := newStore(t)
 	mustCommit(t, local, at(1), rules.Rates{}, spend("local-1", "2026-11-02", "cash", k, at(1)), spend("local-2", "2026-11-02", "cash", k, at(1)))
-	backup, err := local.VerifyAndSwap(bg, raw, userVersion)
+	backup, newVersion, err := local.VerifyAndSwap(bg, raw, userVersion, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if newVersion != 2 {
+		t.Errorf("換過後回傳版本 %d，要 2", newVersion)
 	}
 	if n, _ := local.LiveTxCount(bg); n != 5 {
 		t.Errorf("換過後有 %d 筆交易，要雲端的 5 筆", n)
@@ -107,5 +110,47 @@ func TestSwappingInASnapshotBacksUpTheOldLedgerAndKeepsWriting(t *testing.T) {
 	r := mustCommit(t, local, at(2), rules.Rates{}, spend("after", "2026-11-03", "cash", k, at(2)))
 	if r.LedgerVersion != 3 {
 		t.Errorf("換過後再寫入的版本 %d，要 3", r.LedgerVersion)
+	}
+}
+
+func TestVerifyAndSwapRejectsMismatchedExpectedVersionAndKeepsLocalCommit(t *testing.T) {
+	remote, _ := newStore(t)
+	mustCommit(t, remote, at(1), rules.Rates{}, spend("remote", "2026-11-02", "cash", 100*k, at(1)))
+	raw, remoteVer, err := remote.SnapshotBytes(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	local, path := newStore(t)
+	baseVer, err := local.LedgerVersion(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCommit(t, local, at(2), rules.Rates{}, spend("local-new", "2026-11-03", "cash", 50*k, at(2)))
+
+	backup, gotVer, err := local.VerifyAndSwap(bg, raw, userVersion, &baseVer)
+	if !errors.Is(err, view.ErrVersionConflict) {
+		t.Fatalf("版本不一致時得到 %v，要 ErrVersionConflict", err)
+	}
+	if backup != "" || gotVer != 0 {
+		t.Errorf("版本不一致時不該備份或回傳版本：backup=%q version=%d", backup, gotVer)
+	}
+	if n, _ := local.LiveTxCount(bg); n != 5 {
+		t.Errorf("拒絕替換後本機剩 %d 筆交易，要保留剛寫入的 5 筆", n)
+	}
+	if baks, _ := filepath.Glob(path + ".*.bak"); len(baks) != 0 {
+		t.Errorf("拒絕替換後產生多餘備份：%v", baks)
+	}
+
+	curVer, err := local.LedgerVersion(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, newVer, err := local.VerifyAndSwap(bg, raw, userVersion, &curVer)
+	if err != nil {
+		t.Fatalf("帶正確預期版本替換失敗：%v", err)
+	}
+	if backup == "" || newVer != remoteVer {
+		t.Errorf("替換得到 backup=%q version=%d，要非空與 %d", backup, newVer, remoteVer)
 	}
 }
