@@ -142,7 +142,9 @@ func (a *app) runDBTask(count *int, work func(ctx context.Context, b *backend), 
 	a.runTask(a.run.doDB, count, work, then)
 }
 
-func (a *app) syncNow() {
+func (a *app) syncNow() { a.syncWith(nil) }
+
+func (a *app) syncWith(done func(error)) {
 	if a.run == nil {
 		return
 	}
@@ -159,6 +161,9 @@ func (a *app) syncNow() {
 			a.reloadSync()
 		}
 		a.syncFailed(syncErr)
+		if done != nil {
+			done(syncErr)
+		}
 	}
 	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
 		step.before = b.captureSync()

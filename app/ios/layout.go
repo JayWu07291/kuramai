@@ -108,7 +108,7 @@ func (a *app) mainView() {
 		return safe.Get().Top
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
-		a.offlineBanner()
+		a.syncBanner()
 		ui.Box().Key("tab-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip),
 			s.Margin(func() s.Edges { return s.Pad(-inset(), 0, -safe.Get().Bottom, 0) })).Children(func() {
 			a.tabPager = newPager(tabKey(a.state.Tab.Peek()))
@@ -151,6 +151,7 @@ func (a *app) mainView() {
 	a.budgetPages()
 	a.recurringPages()
 	a.themePages()
+	a.syncPages()
 }
 
 const (
@@ -187,6 +188,10 @@ func (a *app) settingsView() {
 	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		topBar("設定", nil, nil)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Padding(t.Space(3), pageX)).Children(func() {
+			ui.Column().Key("sync").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				cardTitle("同步與備份")
+				a.card("sync-card", a.syncRow)
+			})
 			ui.Column().Key("bookkeeping").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				cardTitle("記帳")
 				a.card("bookkeeping-card", func() {
@@ -198,7 +203,10 @@ func (a *app) settingsView() {
 				cardTitle("外觀")
 				a.card("appearance-card", a.themeRow)
 			})
-			a.about.view()
+			ui.Column().Key("other").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				cardTitle("其他")
+				a.card("other-card", a.versionRow)
+			})
 		})
 	})
 }

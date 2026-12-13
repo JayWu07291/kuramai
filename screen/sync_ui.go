@@ -1,0 +1,358 @@
+package screen
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/JayWu07291/kuramai/sync"
+	"github.com/egoist/mygo/ui"
+)
+
+const pairPrefix = "kuramai-pair:v1:"
+
+type PairCode struct {
+	Creds          sync.Credentials
+	ClearClipboard bool
+	OK             bool
+}
+
+func envName(env string) string {
+	if env == "prod" {
+		return "正式"
+	}
+	return "測試"
+}
+
+func otherEnv(env string) string {
+	if env == "prod" {
+		return "test"
+	}
+	return "prod"
+}
+
+func (a *App) ReadPairCode(text, clipboard, channel string) PairCode {
+	code := PairCode{ClearClipboard: strings.HasPrefix(strings.TrimSpace(clipboard), pairPrefix)}
+	text = strings.TrimSpace(text)
+	creds, err := sync.DecodePair(text, channel)
+	switch {
+	case err == nil:
+		code.Creds, code.OK = creds, true
+		a.PairError.Set("")
+	case text == "":
+		a.PairError.Set("剪貼簿裡沒有配對碼")
+	case !strings.HasPrefix(text, pairPrefix):
+		a.PairError.Set("這不是配對碼：配對碼以 " + pairPrefix + " 開頭")
+	case errors.Is(err, sync.ErrEnvMismatch):
+		a.PairError.Set("環境不符：這是" + envName(otherEnv(channel)) + "環境的配對碼，這支 APP 是" + envName(channel) + "環境")
+	default:
+		a.PairError.Set("配對碼不完整，請在電腦重新複製")
+	}
+	return code
+}
+
+type SyncAlert int
+
+const (
+	AlertNone SyncAlert = iota
+	AlertAuth
+	AlertDiverged
+)
+
+type PairMode int
+
+const (
+	PairNone PairMode = iota
+	PairCamera
+	PairPaste
+)
+
+type syncUI struct {
+	syncing    *ui.Signal[bool]
+	open       *ui.Signal[bool]
+	divergence *ui.Signal[bool]
+	snapshots  *ui.Signal[bool]
+	pair       *ui.Signal[PairMode]
+	keyID      *ui.Signal[string]
+}
+
+func newSyncUI() syncUI {
+	return syncUI{syncing: ui.NewSignal(false), open: ui.NewSignal(false), divergence: ui.NewSignal(false),
+		snapshots: ui.NewSignal(false), pair: ui.NewSignal(PairNone), keyID: ui.NewSignal("")}
+}
+
+func (a *App) OpenSync()       { a.sync.open.Set(true) }
+func (a *App) CloseSync()      { a.sync.open.Set(false) }
+func (a *App) SyncOpen() bool  { return a.sync.open.Get() }
+func (a *App) OpenDivergence() { a.sync.divergence.Set(true) }
+func (a *App) CloseDivergence() {
+	a.sync.divergence.Set(false)
+}
+
+func (a *App) DivergenceOpen() bool {
+	return a.sync.divergence.Get() && a.SyncAlert() == AlertDiverged
+}
+
+func (a *App) OpenSnapshots() { a.sync.snapshots.Set(true) }
+
+func (a *App) CloseSnapshots() {
+	a.Snapshot.Set(nil)
+	a.sync.snapshots.Set(false)
+}
+
+func (a *App) SnapshotsOpen() bool { return a.sync.snapshots.Get() && a.Sync.Get().Paired }
+
+func (a *App) OpenPairing(m PairMode) {
+	a.PairError.Set("")
+	a.sync.pair.Set(m)
+}
+
+func (a *App) ClosePairing() {
+	a.PairError.Set("")
+	a.PairText.Set("")
+	a.sync.pair.Set(PairNone)
+}
+
+func (a *App) Pairing() PairMode { return a.sync.pair.Get() }
+
+func (a *App) SetSyncKey(keyID string) { a.sync.keyID.Set(keyID) }
+
+func (a *App) SyncKey() string { return a.sync.keyID.Get() }
+
+func (a *App) SyncedSeq() string {
+	st := a.Sync.Get().State
+	if st.SyncedSeq == 0 {
+		return "還沒有上傳"
+	}
+	return seqLabel(st.SyncedSeq)
+}
+
+func (a *App) SetSyncing(on bool) { a.sync.syncing.Set(on) }
+
+func (a *App) Syncing() bool { return a.sync.syncing.Get() }
+
+func (s SyncStatus) alert() SyncAlert {
+	if !s.Paired {
+		return AlertNone
+	}
+	switch s.State.Status {
+	case sync.StatusAuthFailed403:
+		return AlertAuth
+	case sync.StatusDiverged:
+		return AlertDiverged
+	}
+	return AlertNone
+}
+
+func (a *App) SyncAlert() SyncAlert { return a.Sync.Get().alert() }
+
+var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
+
+func (a *App) syncTime(at string) string {
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return "尚未同步"
+	}
+	t = t.In(taipei)
+	clock := t.Format("15:04")
+	switch day := t.Format(time.DateOnly); {
+	case day == a.today.Get():
+		return "今天 " + clock
+	case day[:4] == a.today.Get()[:4]:
+		return fmt.Sprintf("%d/%d %s", int(t.Month()), t.Day(), clock)
+	}
+	return fmt.Sprintf("%d/%d/%d %s", t.Year(), int(t.Month()), t.Day(), clock)
+}
+
+func (a *App) LastSync() string { return a.syncTime(a.Sync.Get().State.LastSyncAt) }
+
+func (a *App) SyncSummary() string {
+	st := a.Sync.Get()
+	switch {
+	case !st.Paired:
+		return "未配對"
+	case st.alert() == AlertAuth:
+		return "憑證已失效"
+	case st.alert() == AlertDiverged:
+		return "版本分歧"
+	case a.sync.syncing.Get():
+		return "同步中…"
+	case st.Pending > 0:
+		return fmt.Sprintf("%d 筆待上傳", st.Pending)
+	}
+	return a.syncTime(st.State.LastSyncAt)
+}
+
+type SyncBanner struct {
+	Text, Action string
+	Alert        SyncAlert
+}
+
+func (a *App) SyncBanner() SyncBanner {
+	st := a.Sync.Get()
+	switch alert := st.alert(); {
+	case alert == AlertAuth:
+		return SyncBanner{Text: "憑證已失效，請重新配對", Action: "重新配對", Alert: alert}
+	case alert == AlertDiverged:
+		return SyncBanner{Text: "雲端與本機版本分歧", Action: "處理", Alert: alert}
+	case !st.Paired || a.online.Get():
+		return SyncBanner{}
+	case st.Pending > 0:
+		return SyncBanner{Text: fmt.Sprintf("沒有網路・%d 筆待上傳", st.Pending)}
+	}
+	return SyncBanner{Text: "沒有網路"}
+}
+
+func seqLabel(seq uint64) string { return fmt.Sprintf("#%06d", seq) }
+
+func sizeLabel(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1f MB", math.Floor(float64(n)/100_000)/10)
+	case n >= 1_000:
+		return fmt.Sprintf("%d KB", n/1_000)
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
+type SnapshotRow struct {
+	Seq           uint64
+	Title, Detail string
+	Current       bool
+}
+
+func (a *App) SnapshotRows() []SnapshotRow {
+	synced := a.Sync.Get().State.SyncedSeq
+	list := a.Snapshots.Get().List
+	rows := make([]SnapshotRow, 0, len(list))
+	for _, s := range list {
+		rows = append(rows, SnapshotRow{Seq: s.Seq, Title: seqLabel(s.Seq), Current: s.Seq == synced,
+			Detail: a.syncTime(s.LastModified.UTC().Format(time.RFC3339)) + "・" + sizeLabel(s.Size)})
+	}
+	return rows
+}
+
+type SnapshotStage int
+
+const (
+	SnapshotLoading SnapshotStage = iota
+	SnapshotReady
+	SnapshotNeedsKey
+	SnapshotTooNew
+	SnapshotFailed
+)
+
+type Fact struct{ Name, Value string }
+
+type SnapshotSheet struct {
+	Summary sync.SnapshotSummary
+	Stage   *ui.Signal[SnapshotStage]
+	KeyText *ui.Signal[string]
+	Error   *ui.Signal[string]
+	Busy    *ui.Signal[bool]
+	preview *ui.Signal[sync.SnapshotPreview]
+	key     string
+	app     *App
+}
+
+func (a *App) PickSnapshot(sum sync.SnapshotSummary) {
+	a.Snapshot.Set(&SnapshotSheet{
+		Summary: sum,
+		Stage:   ui.NewSignal(SnapshotLoading),
+		KeyText: ui.NewSignal(""),
+		Error:   ui.NewSignal(""),
+		Busy:    ui.NewSignal(false),
+		preview: ui.NewSignalFunc(sync.SnapshotPreview{SnapshotSummary: sum}, nil),
+		app:     a,
+	})
+}
+
+func (a *App) CloseSnapshot() { a.Snapshot.Set(nil) }
+
+func (sh *SnapshotSheet) Title() string { return "快照 " + seqLabel(sh.Summary.Seq) }
+
+func (sh *SnapshotSheet) Key() string { return sh.key }
+
+func (sh *SnapshotSheet) KeyID() string { return sh.preview.Get().KeyID }
+
+func (sh *SnapshotSheet) Facts() []Fact {
+	p := sh.preview.Get()
+	facts := []Fact{
+		{Name: "備份時間", Value: sh.app.syncTime(sh.Summary.LastModified.UTC().Format(time.RFC3339))},
+		{Name: "交易筆數／大小", Value: sizeLabel(sh.Summary.Size)},
+		{Name: "加密金鑰／格式", Value: "—"},
+	}
+	if sh.Stage.Get() == SnapshotReady {
+		facts[1].Value = fmt.Sprintf("%d 筆・%s", p.TxCount, sizeLabel(sh.Summary.Size))
+	}
+	if p.KeyID != "" {
+		facts[2].Value = p.KeyID
+		if p.UserVersion > 0 {
+			facts[2].Value += fmt.Sprintf("・v%d", p.UserVersion)
+		}
+	}
+	return facts
+}
+
+func (sh *SnapshotSheet) KeyToTry() (string, bool) {
+	text := strings.TrimSpace(sh.KeyText.Peek())
+	if _, _, err := sync.DecodeRecoveryKey(text); err != nil {
+		sh.Error.Set("復原金鑰不完整，請重新複製 kuramai-key:v1: 開頭的整串文字")
+		return "", false
+	}
+	sh.Error.Set("")
+	return text, true
+}
+
+func (sh *SnapshotSheet) Inspected(key string, p sync.SnapshotPreview, err error) {
+	var needs sync.ErrRecoveryKeyRequired
+	sh.preview.Set(p)
+	sh.Error.Set("")
+	switch {
+	case err == nil:
+		sh.key = key
+		sh.Stage.Set(SnapshotReady)
+	case errors.As(err, &needs):
+		if key != "" {
+			sh.Error.Set("這把復原金鑰不是這份快照的，要金鑰 " + needs.KeyID)
+		}
+		sh.Stage.Set(SnapshotNeedsKey)
+	case errors.Is(err, sync.ErrUnsupportedUserVersion):
+		sh.Stage.Set(SnapshotTooNew)
+	default:
+		sh.Error.Set(errorText(err))
+		sh.Stage.Set(SnapshotFailed)
+	}
+}
+
+type DivergenceView struct {
+	Remote, RemoteDetail string
+	Local, LocalDetail   string
+	Next                 string
+	First                bool
+}
+
+func (a *App) Divergence() DivergenceView {
+	st := a.Sync.Get()
+	info := st.State.Divergence
+	if info == nil {
+		return DivergenceView{}
+	}
+	d := DivergenceView{Remote: seqLabel(info.RemoteSeq), Next: seqLabel(info.RemoteSeq + 1), First: info.LocalSeq == 0,
+		Local: "基於 " + seqLabel(info.LocalSeq), LocalDetail: fmt.Sprintf("%d 筆交易", info.LocalTxCount)}
+	if d.First {
+		d.Local = "沒有同步過"
+	}
+	if st.Pending > 0 {
+		d.LocalDetail += fmt.Sprintf("，%d 筆還沒上傳", st.Pending)
+	}
+	if info.PreviewError != "" {
+		d.RemoteDetail = "讀不到雲端的摘要：" + info.PreviewError
+	} else {
+		p := info.RemotePreview
+		d.RemoteDetail = fmt.Sprintf("%d 筆交易・%s 上傳", p.TxCount, a.syncTime(p.LastModified.UTC().Format(time.RFC3339)))
+	}
+	return d
+}

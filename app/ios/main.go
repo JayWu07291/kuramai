@@ -6,7 +6,6 @@ import (
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,16 +15,6 @@ var (
 )
 
 type about struct{ version, build, channel string }
-
-func (a about) view() {
-	t := ui.Untrack(ui.Current().Theme)
-	ui.Column().Style(s.Gap(t.Space(1))).Children(func() {
-		ui.Textf("版本 %s（build %s）", a.version, a.build).Style(s.FontSize(17))
-		if a.channel != "" {
-			ui.Text(a.channel).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-		}
-	})
-}
 
 func dirOf(name mygo.PathName) string {
 	dir, err := mygo.App.Path(name)

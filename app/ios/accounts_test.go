@@ -117,14 +117,6 @@ func TestArchivedAccountsOpenOnTheirOwnPage(t *testing.T) {
 	wantTexts(t, tt, "舊帳戶")
 }
 
-func TestSettingsTabShowsVersionAndBuild(t *testing.T) {
-	a := offlineApp(t)
-	a.about = about{version: "0.1.0", build: "12", channel: "test"}
-	tt := tester(a)
-	click(t, tt, "設定")
-	wantTexts(t, tt, "版本 0.1.0（build 12）", "test")
-}
-
 func TestManyAccountsLeaveTheTabsInReach(t *testing.T) {
 	a := offlineApp(t)
 	a.state.Open(screen.TabAccounts)

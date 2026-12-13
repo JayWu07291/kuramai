@@ -48,21 +48,7 @@ func topBar(title string, back func(), trailing func()) {
 }
 
 func (a *app) bannerShown() bool {
-	return a.state.Sync.Get().Paired && !a.state.Online()
-}
-
-func (a *app) offlineBanner() {
-	ui.Show(a.bannerShown, func() {
-		ui.Row().Key("offline").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(4), s.Padding(4, pageX)).Children(func() {
-			ui.Icon(cloudOffIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
-			ui.Text(func() string {
-				if n := a.state.Sync.Get().Pending; n > 0 {
-					return fmt.Sprintf("沒有網路・%d 筆待上傳", n)
-				}
-				return "沒有網路"
-			}).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-		})
-	})
+	return a.state.SyncBanner().Text != ""
 }
 
 type tabItem struct {
@@ -192,10 +178,22 @@ func (a *app) tabButton(it tabItem, mini func() bool) {
 		ui.Show(func() bool { return !mini() }, func() {
 			ui.Column().Key(it.key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(2),
 				ui.Animate(&ui.Transition{Animation: motion("capsule-shrink").animation(), Opacity: true}), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0))).
-				Role(ui.RoleTab).Label(it.label).Checked(on).Focusable().OnClick(func() {
+				Role(ui.RoleTab).Label(func() string {
+				if it.tab == screen.TabSettings && a.state.SyncAlert() != screen.AlertNone {
+					return it.label + "，同步需要處理"
+				}
+				return it.label
+			}).Checked(on).Focusable().OnClick(func() {
 				a.openTab(it.tab)
 			}).Children(func() {
-				ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))
+				ui.Box().Style(s.Position(s.Relative)).Children(func() {
+					ui.Icon(it.icon).Style(s.FontSize(24), s.TextColor(color))
+					if it.tab == screen.TabSettings {
+						ui.Show(func() bool { return a.state.SyncAlert() != screen.AlertNone }, func() {
+							a.rounded(ui.Row().Key("alert-dot").Style(s.Position(s.Absolute), s.Top(0), s.Right(-2), s.Width(alertDot), s.Height(alertDot)), danger, circle)
+						})
+					}
+				})
 				ui.Text(it.label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(color))
 			})
 		})

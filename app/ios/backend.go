@@ -73,8 +73,13 @@ func openBackend(ctx context.Context, cfg backendConfig) (*backend, error) {
 }
 
 func (b *backend) paired() bool {
-	_, err := b.creds.Load(b.env)
-	return err == nil
+	_, ok := b.syncKey()
+	return ok
+}
+
+func (b *backend) syncKey() (string, bool) {
+	c, err := b.creds.Load(b.env)
+	return c.KeyID, err == nil
 }
 
 func (b *backend) unsynced(ctx context.Context) (bool, error) {
@@ -231,6 +236,7 @@ type reading struct {
 	found     screen.SearchResults
 	findErr   error
 	paired    bool
+	keyID     string
 	sync      ksync.SyncState
 	version   int64
 	stats     statsReading
@@ -286,7 +292,7 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 			}
 		}
 		r.sync, errs[7] = b.coord.State()
-		r.paired = b.paired()
+		r.keyID, r.paired = b.syncKey()
 		r.stats = b.readStats(ctx, f.stats)
 		return r, errors.Join(errs[:]...)
 	})
@@ -333,12 +339,14 @@ func (r reading) apply(st *screen.App) {
 		st.ShowSearch(r.found)
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
+	st.SetSyncKey(r.keyID)
 	r.stats.version = r.version
 	r.stats.apply(st)
 }
 
 type syncReading struct {
 	paired  bool
+	keyID   string
 	sync    ksync.SyncState
 	version int64
 	err     error
@@ -347,7 +355,8 @@ type syncReading struct {
 func (b *backend) readSync(ctx context.Context) syncReading {
 	st, err1 := b.coord.State()
 	v, err2 := b.store.LedgerVersion(ctx)
-	return syncReading{paired: b.paired(), sync: st, version: v, err: errors.Join(err1, err2)}
+	key, paired := b.syncKey()
+	return syncReading{paired: paired, keyID: key, sync: st, version: v, err: errors.Join(err1, err2)}
 }
 
 func (r syncReading) apply(st *screen.App) {
@@ -355,6 +364,7 @@ func (r syncReading) apply(st *screen.App) {
 		return
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
+	st.SetSyncKey(r.keyID)
 }
 
 type monthReading struct {

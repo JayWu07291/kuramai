@@ -150,6 +150,9 @@ type fakePlatform struct {
 	sideStore  int
 	netChanged func(bool)
 	picked     string
+	scan       func(string)
+	cameraErr  error
+	cameraOff  int
 }
 
 func (p *fakePlatform) ClipboardRead() string      { return p.clipboard }
@@ -180,8 +183,12 @@ func (p *fakePlatform) PickColor(_ context.Context, _ *mygo.Window, initialHex s
 	return iosnative.ColorPick{Hex: initialHex}, nil
 }
 
-func (p *fakePlatform) OpenCameraScanner(*mygo.Window, func(string)) (func(), io.Closer, error) {
-	return func() {}, noTask, nil
+func (p *fakePlatform) OpenCameraScanner(_ *mygo.Window, onCode func(string)) (func(), io.Closer, error) {
+	if p.cameraErr != nil {
+		return nil, nil, p.cameraErr
+	}
+	p.scan = onCode
+	return func() {}, closerFunc(func() error { p.scan = nil; p.cameraOff++; return nil }), nil
 }
 
 func offlineApp(t *testing.T) *app {
