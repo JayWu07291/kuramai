@@ -117,13 +117,22 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 		return err
 	}
 	if help {
-		_, _ = fmt.Fprintln(c.d.stdout, "用法：kuramai import simple-accounting --env prod|test --file <csv> --map <json> [--preview]")
+		_, _ = fmt.Fprintln(c.d.stdout, "用法：")
+		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import simple-accounting --env prod|test --file <csv> --map <json> [--preview]")
+		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import prepared --env prod|test --file <json> [--preview]")
 		return nil
 	}
-	if len(rest) == 0 || rest[0] != "simple-accounting" {
-		return usageErrorf("import 目前只支援 simple-accounting（用法：kuramai import simple-accounting --env prod|test --file <csv> --map <json> [--preview]）")
+	if len(rest) == 0 {
+		return usageErrorf("import 必須指定子指令：simple-accounting 或 prepared")
 	}
-	return c.runImportSimpleAccounting(ctx, rest[1:])
+	switch rest[0] {
+	case "simple-accounting":
+		return c.runImportSimpleAccounting(ctx, rest[1:])
+	case "prepared":
+		return c.runImportPrepared(ctx, rest[1:])
+	default:
+		return usageErrorf("import 只支援 simple-accounting 或 prepared，收到 %q", rest[0])
+	}
 }
 
 func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) error {
