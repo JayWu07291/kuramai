@@ -137,8 +137,9 @@ func (a *App) pickedDay() string {
 	return month + "-01"
 }
 
-func (a *App) MonthCalendar() Calendar {
-	c := Calendar{Picked: a.pickedDay()}
+func (a *App) PickedCalendarDay() string { return a.pickedDay() }
+
+func (a *App) MonthCalendarDays() [6][7]CalendarDay {
 	home := a.Home.Get()
 	month := a.Month.Get()
 	today := a.today.Get()
@@ -147,21 +148,30 @@ func (a *App) MonthCalendar() Calendar {
 		if d.Total != nil {
 			nets[d.Date] = shortNet(d.Net)
 		}
-		if d.Date == c.Picked {
-			c.Day = d
-		}
 	}
-	if c.Day.Date == "" {
-		c.Day = HomeDay{Date: c.Picked, Label: dayLabel(c.Picked)}
-	}
+	var weeks [6][7]CalendarDay
 	for w, week := range MonthWeeks(month) {
 		for i, date := range week {
 			if date == "" {
 				continue
 			}
 			day, _ := strconv.Atoi(date[8:])
-			c.Weeks[w][i] = CalendarDay{Date: date, Day: strconv.Itoa(day), Net: nets[date], Today: date == today, Future: date > today}
+			weeks[w][i] = CalendarDay{Date: date, Day: strconv.Itoa(day), Net: nets[date], Today: date == today, Future: date > today}
 		}
+	}
+	return weeks
+}
+
+func (a *App) MonthCalendar() Calendar {
+	c := Calendar{Picked: a.pickedDay(), Weeks: a.MonthCalendarDays()}
+	for _, d := range a.Home.Get().Days {
+		if d.Date == c.Picked {
+			c.Day = d
+			break
+		}
+	}
+	if c.Day.Date == "" {
+		c.Day = HomeDay{Date: c.Picked, Label: dayLabel(c.Picked)}
 	}
 	return c
 }

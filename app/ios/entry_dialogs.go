@@ -150,6 +150,11 @@ type merchantListItem struct {
 	kind                   merchantRowKind
 }
 
+func listBottomPad() func() s.Edges {
+	safe := ui.Current().SafeArea()
+	return func() s.Edges { return s.Pad(0, 0, max(safe.Get().Bottom, 16)+16, 0) }
+}
+
 func (a *app) merchantPage(e *screen.Entry) {
 	query := ui.NewSignal("")
 	a.pushPage("merchants", "店家", a.closeSheet, nil, func() {
@@ -212,7 +217,7 @@ func (a *app) merchantPage(e *screen.Entry) {
 						},
 					}).Label("選 " + it.title)
 				}
-			}).RowHeight(60).RowLabel(func(it merchantListItem) string { return it.title }).Style(s.Width(s.Fill), s.Height(s.Fill))
+			}).RowHeight(60).RowLabel(func(it merchantListItem) string { return it.title }).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(listBottomPad()))
 		})
 	})
 }
@@ -246,7 +251,7 @@ func (a *app) itemsPage(e *screen.Entry) {
 						a.closeSheet()
 					},
 				}).Label("選 " + r.Label)
-			}).RowHeight(60).RowLabel(func(r screen.ItemRow) string { return r.Label }).Style(s.Width(s.Fill), s.Height(s.Fill))
+			}).RowHeight(60).RowLabel(func(r screen.ItemRow) string { return r.Label }).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(listBottomPad()))
 		})
 	})
 }

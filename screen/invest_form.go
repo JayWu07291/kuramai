@@ -58,6 +58,14 @@ func (f *SellForm) Press(key CalcKey) {
 
 func (f *SellForm) Trial() SaleTrial { return f.trial() }
 
+func (f *SellForm) UnaskedTrial() SaleTrial {
+	t := f.trial()
+	if !f.costs.needs(t) {
+		return SaleTrial{}
+	}
+	return t
+}
+
 func (f *SellForm) trial() SaleTrial {
 	return SaleTrial{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, LedgerVersion: f.ledgerVersion.Get()}
 }
@@ -73,7 +81,7 @@ func (f *SellForm) CostError() string {
 
 func (f *SellForm) costProblem() (saleProblem, int64) {
 	cost, ok := settledAmount(f.Cost)
-	if !ok || f.Cost.blank() {
+	if !ok || f.Cost.Blank() {
 		return saleFine, 0
 	}
 	if cost < 0 {
@@ -100,7 +108,7 @@ func (f *SellForm) CostHint() (string, bool) {
 }
 
 func (f *SellForm) ProceedsProblem() string {
-	if proceeds, ok := settledAmount(f.Proceeds); ok && !f.Proceeds.blank() && proceeds < 0 {
+	if proceeds, ok := settledAmount(f.Proceeds); ok && !f.Proceeds.Blank() && proceeds < 0 {
 		return "實收金額不能是負數"
 	}
 	return ""
@@ -109,7 +117,7 @@ func (f *SellForm) ProceedsProblem() string {
 func (f *SellForm) GainLoss() string {
 	proceeds, okP := settledAmount(f.Proceeds)
 	cost, okC := settledAmount(f.Cost)
-	if !okP || !okC || f.Proceeds.blank() || f.Cost.blank() || f.ProceedsProblem() != "" {
+	if !okP || !okC || f.Proceeds.Blank() || f.Cost.Blank() || f.ProceedsProblem() != "" {
 		return Unknown
 	}
 	if p, _ := f.costProblem(); p != saleFine {

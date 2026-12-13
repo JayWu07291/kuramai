@@ -121,9 +121,7 @@ func (a *app) swipeRow(sw swipe) ui.Element {
 			},
 		})
 		if sw.lineFn != nil {
-			ui.Show(func() bool { return sw.lineFn() > 0 }, func() {
-				ui.Row().Style(s.Position(s.Absolute), s.Left(func() s.Length { return s.Px(sw.lineFn()) }), s.Right(16), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
-			})
+			hairlineOf(sw.lineFn)
 		} else if sw.line > 0 {
 			hairline(sw.line)
 		}

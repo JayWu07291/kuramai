@@ -1,6 +1,8 @@
 package screen
 
 import (
+	"strings"
+
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/egoist/mygo/ui"
@@ -70,6 +72,7 @@ type App struct {
 	streakReceived  *ui.Signal[bool]
 	accountsData    *ui.Signal[view.AccountsData]
 	rates           todayRates
+	ratesVer        *ui.Signal[int]
 	accountsRead    bool
 	ledgerVersion   int64
 	detailError     string
@@ -123,6 +126,7 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		settingsReady:    ui.NewSignal(false),
 		streakReceived:   ui.NewSignal(false),
 		accountsData:     ui.NewSignalFunc(view.AccountsData{}, nil),
+		ratesVer:         ui.NewSignal(0),
 		accountPageID:    ui.NewSignal(""),
 		thisMonth:        ui.NewSignal(month),
 		today:            ui.NewSignal(today),
@@ -151,6 +155,7 @@ func (a *App) Reopen(today string) {
 	}
 	if today != a.today.Peek() {
 		a.rates = todayRates{}
+		a.ratesVer.Update(func(n int) int { return n + 1 })
 		a.buildAccounts()
 	}
 	a.thisMonth.Set(month)
@@ -162,6 +167,7 @@ func (a *App) CameOnline(online bool) bool {
 	a.online.Set(online)
 	if online && !was {
 		a.rates.asked = nil
+		a.ratesVer.Update(func(n int) int { return n + 1 })
 	}
 	a.entryFx()
 	return online && !was
@@ -238,12 +244,13 @@ func (a *App) buildAccounts() {
 	}
 }
 
-func (a *App) UnaskedTodayRates() []string {
+func (a *App) TodayRatesWatchKey() string {
 	online := a.online.Get()
-	_ = a.today.Get()
+	today := a.today.Get()
 	data := a.accountsData.Get()
+	a.ratesVer.Get()
 	if !online {
-		return nil
+		return ""
 	}
 	var out []string
 	seen := map[string]bool{}
@@ -255,7 +262,10 @@ func (a *App) UnaskedTodayRates() []string {
 		seen[c] = true
 		out = append(out, c)
 	}
-	return out
+	if len(out) == 0 {
+		return ""
+	}
+	return today + ":" + strings.Join(out, ",")
 }
 
 func (a *App) TodayRatesWanted() []string {
@@ -273,6 +283,9 @@ func (a *App) TodayRatesWanted() []string {
 		}
 		a.rates.asked[c] = true
 		out = append(out, c)
+	}
+	if len(out) > 0 {
+		a.ratesVer.Update(func(n int) int { return n + 1 })
 	}
 	return out
 }

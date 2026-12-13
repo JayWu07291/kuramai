@@ -31,6 +31,14 @@ func (f *CashCountForm) Press(key CalcKey) { f.Actual.Press(key) }
 
 func (f *CashCountForm) Trial() CashCountTrial { return f.trial() }
 
+func (f *CashCountForm) UnaskedTrial() CashCountTrial {
+	t := f.trial()
+	if !f.tried.needs(t) {
+		return CashCountTrial{}
+	}
+	return t
+}
+
 func (f *CashCountForm) trial() CashCountTrial {
 	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Get(), LedgerVersion: f.ledgerVersion.Get()}
 }
@@ -52,7 +60,7 @@ func (f *CashCountForm) book() (CashCountResult, bool) {
 func (f *CashCountForm) difference() (int64, CashCountResult, bool) {
 	r, ok := f.book()
 	actual, settled := settledAmount(f.Actual)
-	if !ok || !settled || f.Actual.blank() {
+	if !ok || !settled || f.Actual.Blank() {
 		return 0, r, false
 	}
 	return actual - r.BookBalance, r, true

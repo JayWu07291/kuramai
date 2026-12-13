@@ -107,14 +107,11 @@ func (c *Calculator) waiting() bool { return c.pending.Get() != "" }
 
 func (c *Calculator) waitingPeek() bool { return c.pending.Peek() != "" }
 
-func (c *Calculator) blank() bool { return c.text.Get() == "" && !c.waiting() }
+func (c *Calculator) Blank() bool { return c.text.Get() == "" && !c.waiting() }
 
 func (c *Calculator) blankPeek() bool { return c.text.Peek() == "" && !c.waitingPeek() }
 
-func (c *Calculator) Blank() bool { return c.blank() }
-
-func (c *Calculator) value() *big.Rat {
-	text := c.text.Get()
+func (c *Calculator) parseValue(text string) *big.Rat {
 	if c.exact != nil {
 		return c.exact
 	}
@@ -125,17 +122,9 @@ func (c *Calculator) value() *big.Rat {
 	return v
 }
 
-func (c *Calculator) valuePeek() *big.Rat {
-	text := c.text.Peek()
-	if c.exact != nil {
-		return c.exact
-	}
-	v, ok := new(big.Rat).SetString(strings.TrimSuffix(text, "."))
-	if !ok {
-		return new(big.Rat)
-	}
-	return v
-}
+func (c *Calculator) value() *big.Rat { return c.parseValue(c.text.Get()) }
+
+func (c *Calculator) valuePeek() *big.Rat { return c.parseValue(c.text.Peek()) }
 
 func (c *Calculator) amount() int64 { return roundToUnits(c.value()).Int64() }
 

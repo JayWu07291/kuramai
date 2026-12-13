@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"testing"
@@ -104,9 +105,19 @@ func TestBackgroundUpdatesKeepDateFieldDialogAndCategoryMenuOpen(t *testing.T) {
 	})
 }
 
+func assertNoRebuild(t *testing.T, tt *ui.Tester, what string, act func()) {
+	t.Helper()
+	before := tt.Stats().Made
+	act()
+	tt.Frame()
+	if delta := tt.Stats().Made - before; delta != 0 {
+		t.Errorf("%s重建了 %d 個節點，要為 0", what, delta)
+	}
+}
+
 func TestCalculatorOperatorRoundedBoxInterpolatesColor(t *testing.T) {
 	a := offlineApp(t)
-	th := a.state.Themes.Peek()
+	th := screen.DefaultThemeStore()
 	th.Appearance = screen.AppearanceDark
 	a.state.Themes.Set(th)
 	tt := tester(a)
@@ -159,14 +170,11 @@ func TestDigitPressDoesNotRebuildGridScrollOrSubcategoryCells(t *testing.T) {
 		t.Fatal("捲動後找不到子類別格「點心10」")
 	}
 
-	madeBefore := tt.Stats().Made
-	if err := tt.Click("5"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if madeDelta := tt.Stats().Made - madeBefore; madeDelta != 0 {
-		t.Errorf("按數字鍵「5」重建了 %d 個節點，要為 0", madeDelta)
-	}
+	assertNoRebuild(t, tt.Tester, "按數字鍵「5」", func() {
+		if err := tt.Click("5"); err != nil {
+			t.Fatal(err)
+		}
+	})
 	cellAfter, ok := tt.Find("點心10")
 	if !ok || cellAfter.Y != cellBefore.Y {
 		t.Errorf("按數字鍵「5」後子類別格位置從 %v 變成 %v（found=%v）", cellBefore.Y, cellAfter.Y, ok)
@@ -175,18 +183,45 @@ func TestDigitPressDoesNotRebuildGridScrollOrSubcategoryCells(t *testing.T) {
 	assertCleanReactivity(t, tt.Tester)
 }
 
+func calendarGridTester(a *app, noteReads *int) *ui.Tester {
+	a.state.Home.Set(screen.Home{
+		Ready: true,
+		Days:  []screen.HomeDay{{Date: "2026-11-11", Label: "11/11 星期三", Total: new(shown("$-180")), Net: -180_000}},
+	})
+	a.state.PickDay("2026-11-12")
+	dayInfo := func(date string) screen.CalendarDay {
+		for _, w := range a.state.MonthCalendarDays() {
+			for _, d := range w {
+				if d.Date == date {
+					return d
+				}
+			}
+		}
+		return screen.CalendarDay{}
+	}
+	return ui.NewTester(func() {
+		a.initSignals()
+		a.monthGrid("2026-11", a.state.PickedCalendarDay, func() string { return today }, a.state.PickDay, dayCell{
+			row: calendarRow, size: calendarDot,
+			width: func() float32 { return 360 },
+			note: func(date string) screen.Money {
+				*noteReads++
+				return dayInfo(date).Net
+			},
+			off: func(date string) bool { return dayInfo(date).Future },
+		})
+	}, 402, 400)
+}
+
 func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 	t.Run("subcategoryGrid", func(t *testing.T) {
 		_, tt := entryApp(t)
 		tt.Advance(settleTime)
-		before := tt.Stats().Made
-		if err := tt.Click("晚餐"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if delta := tt.Stats().Made - before; delta != 0 {
-			t.Errorf("subcategoryGrid 切換選取重建了 %d 個節點，要為 0", delta)
-		}
+		assertNoRebuild(t, tt.Tester, "subcategoryGrid 切換選取", func() {
+			if err := tt.Click("晚餐"); err != nil {
+				t.Fatal(err)
+			}
+		})
 		if !access(t, tt, "晚餐").Checked || access(t, tt, "午餐").Checked {
 			t.Error("subcategoryGrid 選取狀態沒有切到晚餐")
 		}
@@ -198,26 +233,20 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 		tap(t, tt, "午餐")
 		tt.Advance(settleTime)
 
-		before := tt.Stats().Made
-		if err := tt.Click("顏色 4"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if delta := tt.Stats().Made - before; delta != 0 {
-			t.Errorf("swatches 切換選取重建了 %d 個節點，要為 0", delta)
-		}
+		assertNoRebuild(t, tt.Tester, "swatches 切換選取", func() {
+			if err := tt.Click("顏色 4"); err != nil {
+				t.Fatal(err)
+			}
+		})
 		if !access(t, tt, "顏色 4").Checked {
 			t.Error("swatches 沒有選到顏色 4")
 		}
 
-		before = tt.Stats().Made
-		if err := tt.Click("圖示 coffee"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if delta := tt.Stats().Made - before; delta != 0 {
-			t.Errorf("icons 切換選取重建了 %d 個節點，要為 0", delta)
-		}
+		assertNoRebuild(t, tt.Tester, "icons 切換選取", func() {
+			if err := tt.Click("圖示 coffee"); err != nil {
+				t.Fatal(err)
+			}
+		})
 		if !access(t, tt, "圖示 coffee").Checked {
 			t.Error("icons 沒有選到圖示 coffee")
 		}
@@ -226,22 +255,20 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 
 	t.Run("monthGrid", func(t *testing.T) {
 		a := offlineApp(t)
-		picked := ui.NewSignal("2026-11-12")
-		tt := ui.NewTester(func() {
-			a.initSignals()
-			a.monthGrid("2026-11", picked.Get, func() string { return today }, picked.Set)
-		}, 402, 400)
+		noteReads := 0
+		tt := calendarGridTester(a, &noteReads)
 		tt.Advance(settleTime)
-		before := tt.Stats().Made
-		if err := tt.Click("11 月 15 日"); err != nil {
-			t.Fatal(err)
+		readsBefore := noteReads
+		assertNoRebuild(t, tt, "monthGrid 切換選取", func() {
+			if err := tt.Click("11 月 11 日，-180"); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if delta := noteReads - readsBefore; delta != 0 {
+			t.Errorf("monthGrid 切換選取時觸發了 %d 次 note 重算，要為 0", delta)
 		}
-		tt.Frame()
-		if delta := tt.Stats().Made - before; delta != 0 {
-			t.Errorf("monthGrid 切換選取重建了 %d 個節點，要為 0", delta)
-		}
-		if !tt.Checked("11 月 15 日") || tt.Checked("11 月 12 日") {
-			t.Error("monthGrid 選取狀態沒有切到 11 月 15 日")
+		if !tt.Checked("11 月 11 日，-180") || tt.Checked("11 月 12 日") {
+			t.Error("monthGrid 選取狀態沒有切到 11 月 11 日")
 		}
 		assertCleanReactivity(t, tt)
 	})
@@ -254,15 +281,41 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 			a.monthCells(ui.Current())
 		}, 402, 300)
 		tt.Advance(settleTime)
-		before := tt.Stats().Made
-		a.home.monthTarget.Set("2026-10")
-		tt.Frame()
-		if delta := tt.Stats().Made - before; delta != 0 {
-			t.Errorf("monthCells 切換選取重建了 %d 個節點，要為 0", delta)
-		}
+		assertNoRebuild(t, tt, "monthCells 切換選取", func() {
+			a.home.monthTarget.Set("2026-10")
+		})
 		if !tt.Checked("10 月") || tt.Checked("11 月") {
 			t.Error("monthCells 選取狀態沒有切到 10 月")
 		}
 		assertCleanReactivity(t, tt)
 	})
+}
+
+func TestFailedSaleCostIsRequestedAgainAfterRetry(t *testing.T) {
+	a, tt := accountsShown(t)
+	tap(t, tt, "元大證券", "賣出")
+	tt.Frame()
+	trial := screen.SaleTrial{AccountID: "yuanta", Date: today}
+	a.state.SellCostRead(trial, 0, errors.New("disk I/O"))
+	tt.Frame()
+	tap(t, tt, "1", "0", "0", "OK", "8", "0")
+	before := len(jobs(a).jobs)
+	tap(t, tt, "OK")
+	tt.Frame()
+	wantTexts(t, tt, "還沒讀到賣出日的成本，請稍後再試")
+	if got := len(jobs(a).jobs) - before; got != 1 {
+		t.Errorf("賣出成本重試後送出 %d 個請求，要 1 個", got)
+	}
+	assertCleanReactivity(t, tt.Tester)
+}
+
+func TestDayRolloverRequestsTodayRatesAgain(t *testing.T) {
+	a, tt := accountsShown(t)
+	before := len(jobs(a).jobs)
+	a.state.Reopen("2026-11-13")
+	tt.Frame()
+	if got := len(jobs(a).jobs) - before; got == 0 {
+		t.Error("跨日後沒有重新請求外幣當日匯率")
+	}
+	assertCleanReactivity(t, tt.Tester)
 }

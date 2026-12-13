@@ -65,7 +65,7 @@ func (a *app) accountsView() {
 						})
 						ui.Show(func() bool { return len(a.state.Accounts.Get().Archived) > 0 }, func() {
 							a.card("archived-row", func() {
-								a.accountRowStatic("archived", "已封存", func() string { return fmt.Sprint(len(a.state.Accounts.Get().Archived)) }, archiveIcon, true, func() {
+								a.accountRowStatic("archived", "已封存", func() string { return fmt.Sprint(len(a.state.Accounts.Get().Archived)) }, archiveIcon, func() {
 									a.accounts.archivedOpen.Set(true)
 								})
 							})
@@ -120,7 +120,7 @@ func (a *app) accountGroupStore(label string, rows func() []screen.AccountRow) {
 	})
 }
 
-func (a *app) accountRowStatic(id, name string, amount func() string, icon *ui.SVG, muted bool, open func()) {
+func (a *app) accountRowStatic(id, name string, amount func() string, icon *ui.SVG, open func()) {
 	label := func() string { return name + "，" + amount() }
 	ui.Row().Key("account-"+id).Style(s.Width(s.Fill), s.Height(singleRow), s.NoShrink(true), s.Padding(0, 12, 0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative),
 		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(label).Focusable().OnClick(open).Children(func() {
@@ -129,11 +129,7 @@ func (a *app) accountRowStatic(id, name string, amount func() string, icon *ui.S
 			ui.Text(name).Style(s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
 		})
 		ui.Column().Style(s.Align(s.End), s.NoShrink(true)).Children(func() {
-			attrs := []s.Attr{s.FontSize(17), s.SingleLine(true)}
-			if muted {
-				attrs = append(attrs, s.TextColor(s.Palette.TextMuted))
-			}
-			ui.Text(amount).Style(attrs...)
+			ui.Text(amount).Style(s.FontSize(17), s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Icon(nextIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	})
@@ -384,7 +380,7 @@ func (a *app) accountSheetKey() string {
 func (a *app) accountSheets() {
 	ui.Watch(func() screen.CashCountTrial {
 		if f := a.state.CashCount.Get(); f != nil {
-			return f.Trial()
+			return f.UnaskedTrial()
 		}
 		return screen.CashCountTrial{}
 	}, func(t, _ screen.CashCountTrial) {
@@ -396,7 +392,7 @@ func (a *app) accountSheets() {
 	})
 	ui.Watch(func() screen.SaleTrial {
 		if f := a.state.SellForm.Get(); f != nil {
-			return f.Trial()
+			return f.UnaskedTrial()
 		}
 		return screen.SaleTrial{}
 	}, func(t, _ screen.SaleTrial) {
@@ -406,9 +402,7 @@ func (a *app) accountSheets() {
 			}
 		}
 	})
-	ui.Watch(func() string {
-		return strings.Join(a.state.UnaskedTodayRates(), ",")
-	}, func(wanted, _ string) {
+	ui.Watch(a.state.TodayRatesWatchKey, func(wanted, _ string) {
 		if wanted != "" {
 			for _, c := range a.state.TodayRatesWanted() {
 				a.readTodayRate(c)

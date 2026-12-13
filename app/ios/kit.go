@@ -218,6 +218,12 @@ func hairline(left float32) {
 	ui.Row().Style(s.Position(s.Absolute), s.Left(left), s.Right(16), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
 }
 
+func hairlineOf(left func() float32) {
+	ui.Show(func() bool { return left() > 0 }, func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(func() s.Length { return s.Px(left()) }), s.Right(16), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
+	})
+}
+
 type listItem struct {
 	key, title, detail, value string
 	labelFn, titleFn          func() string
@@ -326,9 +332,7 @@ func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
 			ui.Icon(nextIcon).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		}
 		if it.lineFn != nil {
-			ui.Show(func() bool { return it.lineFn() > 0 }, func() {
-				ui.Row().Style(s.Position(s.Absolute), s.Left(func() s.Length { return s.Px(it.lineFn()) }), s.Right(16), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border))
-			})
+			hairlineOf(it.lineFn)
 		} else if it.line > 0 {
 			hairline(it.line)
 		}

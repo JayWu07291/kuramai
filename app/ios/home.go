@@ -625,6 +625,20 @@ func (a *app) paintRing(p *ui.Painter, box ui.Rect, r ringPaint) {
 
 func (a *app) homeCalendar(pg *pager, slot, month string, home func() screen.Home) {
 	c := ui.Current()
+	var days [6][7]screen.CalendarDay
+	daysNow := func() [6][7]screen.CalendarDay {
+		if pg.current.Get() == slot {
+			days = a.state.MonthCalendarDays()
+		}
+		return days
+	}
+	var picked string
+	pickedNow := func() string {
+		if pg.current.Get() == slot {
+			picked = a.state.PickedCalendarDay()
+		}
+		return picked
+	}
 	var cal screen.Calendar
 	calNow := func() screen.Calendar {
 		if pg.current.Get() == slot {
@@ -633,7 +647,7 @@ func (a *app) homeCalendar(pg *pager, slot, month string, home func() screen.Hom
 		return cal
 	}
 	dayInfo := func(date string) screen.CalendarDay {
-		for _, w := range calNow().Weeks {
+		for _, w := range daysNow() {
 			for _, d := range w {
 				if d.Date == date {
 					return d
@@ -648,21 +662,21 @@ func (a *app) homeCalendar(pg *pager, slot, month string, home func() screen.Hom
 	toCalendar := a.home.viewAnim == viewToCalendar
 	fade := motion("view-fade")
 	grid := []s.Attr{s.Width(s.Fill), s.Padding(0, pageX, 16), s.Dynamic(func() s.Attr {
-		if shares(calNow().Picked) {
+		if shares(pickedNow()) {
 			return s.Of(ui.Animate(&ui.Transition{Animation: unroll.animation(), ClipInset: true, Opacity: true}), s.Exit(rolled))
 		}
 		return s.Of(ui.Animate(&ui.Transition{Animation: fade.animation(), ClipInset: true, Opacity: true}), s.Exit(s.Opacity(0)))
 	})}
 	switch {
-	case toCalendar && shares(ui.Untrack(calNow).Picked):
+	case toCalendar && shares(ui.Untrack(pickedNow)):
 		grid = append(grid, s.Enter(rolled))
 	case toCalendar:
 		grid = append(grid, s.Enter(s.Opacity(0)))
 	}
 	ui.Column().Key("calendar").Style(grid...).Children(func() {
-		a.monthGrid(month, func() string { return calNow().Picked }, a.state.Today, func(date string) {
+		a.monthGrid(month, pickedNow, a.state.Today, func(date string) {
 			a.platform.Haptic(HapticSelection)
-			a.home.dayDir = direction(dayIndex(ui.Untrack(calNow).Picked), dayIndex(date))
+			a.home.dayDir = direction(dayIndex(ui.Untrack(pickedNow)), dayIndex(date))
 			a.home.flyGen++
 			a.state.PickDay(date)
 		}, dayCell{
@@ -672,7 +686,7 @@ func (a *app) homeCalendar(pg *pager, slot, month string, home func() screen.Hom
 			off:   func(date string) bool { return dayInfo(date).Future },
 		})
 	})
-	ui.DynamicOn(func() string { return calNow().Picked }, func(date string) {
+	ui.DynamicOn(pickedNow, func(date string) {
 		leave := ui.Transition{Opacity: true, Pose: true, ExitDuration: -1}
 		if !shares(date) {
 			leave.ExitDuration, leave.ExitEase = motion("view-fade").duration, motion("view-fade").ease()

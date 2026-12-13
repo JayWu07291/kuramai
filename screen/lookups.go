@@ -12,6 +12,14 @@ func newLookups[K comparable, V any]() lookups[K, V] {
 	return lookups[K, V]{ver: ui.NewSignal(0)}
 }
 
+func (l *lookups[K, V]) needs(k K) bool {
+	if l.ver != nil {
+		l.ver.Get()
+	}
+	_, ok := l.done[k]
+	return !ok && !l.reading[k]
+}
+
 func (l *lookups[K, V]) want(k K) bool {
 	if _, ok := l.done[k]; ok || l.reading[k] {
 		return false
@@ -20,6 +28,7 @@ func (l *lookups[K, V]) want(k K) bool {
 		l.reading = map[K]bool{}
 	}
 	l.reading[k] = true
+	l.bump()
 	return true
 }
 
