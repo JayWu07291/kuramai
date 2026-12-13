@@ -10,7 +10,7 @@ colors:
     border: "#e3e3e6"
     text: "#181818"
     text-muted: "#6a6a6a"
-    accent: "#017bad"
+    accent: "#0178a9"
     accent-text: "#ffffff"
     expense: "#b94642"
     income: "#267543"

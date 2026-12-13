@@ -84,6 +84,19 @@ func TestAContrastJustUnderTheLimitNeverReadsAsTheLimit(t *testing.T) {
 	}
 }
 
+func TestAccentTextOnSurfaceIsCheckedToo(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenThemePicker(true)
+	a.NewTheme()
+	d := a.ThemeDraft.Peek()
+	d.SetColor("background", "#000000")
+	d.SetColor("surface", "#757575")
+	d.SetColor("accent", "#757575")
+	if got := d.Warnings()["accent"]; got != "在表面上的對比 1.00:1，低於 4.5:1" {
+		t.Errorf("主色的警告是 %q", got)
+	}
+}
+
 func TestAThemeNeedsANameToSave(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenThemePicker(false)

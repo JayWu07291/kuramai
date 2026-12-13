@@ -81,7 +81,7 @@ var (
 func BuiltinThemes() []Theme {
 	return []Theme{
 		{ID: defaultDarkID, Name: "蔚藍漂流", Mode: "dark", Group: groupDefault, Colors: map[string]string{"background": "#0b161a", "surface": "#19272c", "border": "#39464b", "text": "#cad9de", "text-muted": "#82959b", "accent": "#47bbdf", "accent-text": "#070e11", "expense": "#e88081", "income": "#76c598", "danger": "#fd9b9b"}, Swatches: defaultDarkSwatches},
-		{ID: defaultLightID, Name: "藍調", Mode: "light", Group: groupDefault, Colors: map[string]string{"background": "#ffffff", "surface": "#f5f5f7", "border": "#e3e3e6", "text": "#181818", "text-muted": "#6a6a6a", "accent": "#017bad", "accent-text": "#ffffff", "expense": "#b94642", "income": "#267543", "danger": "#d70015"}, Swatches: defaultLightSwatches},
+		{ID: defaultLightID, Name: "藍調", Mode: "light", Group: groupDefault, Colors: map[string]string{"background": "#ffffff", "surface": "#f5f5f7", "border": "#e3e3e6", "text": "#181818", "text-muted": "#6a6a6a", "accent": "#0178a9", "accent-text": "#ffffff", "expense": "#b94642", "income": "#267543", "danger": "#d70015"}, Swatches: defaultLightSwatches},
 		{ID: "lantiao-dark", Name: "藍調", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#0d1a22", "surface": "#213039", "border": "#32424c", "text": "#d3e2eb", "text-muted": "#8e9fab", "accent": "#4cd2e2", "accent-text": "#040c12", "expense": "#cd8e93", "income": "#8dd09f", "danger": "#ed838f"}, Swatches: darkSwatches},
 		{ID: "juniper", Name: "墨竹", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#0c1612", "surface": "#1a2620", "border": "#2c3933", "text": "#d5e2db", "text-muted": "#93a39b", "accent": "#7ad4a5", "accent-text": "#0e1914", "expense": "#dc999e", "income": "#8ec899", "danger": "#eb817f"}, Swatches: darkSwatches},
 		{ID: "amber", Name: "琥珀夜", Mode: "dark", Group: groupBuiltin, Colors: map[string]string{"background": "#19120c", "surface": "#29211a", "border": "#3c342c", "text": "#e5dcd4", "text-muted": "#a79c92", "accent": "#f5b75b", "accent-text": "#1b150e", "expense": "#dc999e", "income": "#8ec899", "danger": "#eb817f"}, Swatches: darkSwatches},
@@ -282,7 +282,7 @@ var textPairs = [][2]string{
 	{"expense", "background"}, {"expense", "surface"},
 	{"income", "background"}, {"income", "surface"},
 	{"danger", "background"}, {"danger", "surface"},
-	{"accent", "background"}, {"accent-text", "accent"},
+	{"accent", "background"}, {"accent", "surface"}, {"accent-text", "accent"},
 }
 
 type contrastIssue struct {
