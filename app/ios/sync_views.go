@@ -14,8 +14,6 @@ import (
 )
 
 const (
-	pairPrefix   = "kuramai-pair:v1:"
-	keyPrefix    = "kuramai-key:v1:"
 	tagHeight    = 28
 	envTagW      = 52
 	sheetTagW    = 88
@@ -464,7 +462,7 @@ func (a *app) pasteSheet() {
 		a.state.ClosePairing()
 	}
 	a.bottomSheetOf(sheetSpec{title: "從剪貼簿貼上配對碼", close: closeSheet, body: func() {
-		a.codeBox("pair-box", "配對碼", pairPrefix+"…", a.state.PairText, func() bool { return a.state.PairError.Get() != "" }, shake)
+		a.codeBox("pair-box", "配對碼", ksync.PairPrefix+"…", a.state.PairText, func() bool { return a.state.PairError.Get() != "" }, shake)
 		ui.Text(func() string {
 			if msg := a.state.PairError.Get(); msg != "" {
 				return msg
@@ -675,9 +673,9 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 				note(sh.Error.Get, danger)
 			case screen.SnapshotNeedsKey:
 				note(func() string {
-					return "這份快照用換鎖前的金鑰 " + sh.KeyID() + " 加密。貼上它的 kuramai-key:v1: 復原金鑰，只用來解開這一份，不會取代現在的金鑰。"
+					return "這份快照用換鎖前的金鑰 " + sh.KeyID() + " 加密。貼上它的 " + ksync.RecoveryKeyPrefix + " 復原金鑰，只用來解開這一份，不會取代現在的金鑰。"
 				}, muted)
-				a.codeBox("key-box", "復原金鑰", keyPrefix+"…", sh.KeyText, func() bool { return sh.Error.Get() != "" }, keyShake)
+				a.codeBox("key-box", "復原金鑰", ksync.RecoveryKeyPrefix+"…", sh.KeyText, func() bool { return sh.Error.Get() != "" }, keyShake)
 				ui.Text(sh.Error.Get).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger))
 			case screen.SnapshotTooNew:
 				note(func() string {

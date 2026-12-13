@@ -12,15 +12,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const pairPrefix = "kuramai-pair:v1:"
-
 type PairCode struct {
 	Creds          sync.Credentials
 	ClearClipboard bool
 	OK             bool
 }
 
-func IsPairCode(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), pairPrefix) }
+func IsPairCode(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), sync.PairPrefix) }
 
 var syncErrors = []struct {
 	err  error
@@ -81,8 +79,8 @@ func (a *App) ReadPairCode(text, clipboard, channel string) PairCode {
 		a.PairError.Set("")
 	case text == "":
 		a.PairError.Set("剪貼簿裡沒有配對碼")
-	case !strings.HasPrefix(text, pairPrefix):
-		a.PairError.Set("這不是配對碼：配對碼以 " + pairPrefix + " 開頭")
+	case !strings.HasPrefix(text, sync.PairPrefix):
+		a.PairError.Set("這不是配對碼：配對碼以 " + sync.PairPrefix + " 開頭")
 	case errors.Is(err, sync.ErrEnvMismatch):
 		a.PairError.Set("環境不符：這是" + EnvName(otherEnv(channel)) + "環境的配對碼，這支 APP 是" + EnvName(channel) + "環境")
 	default:
@@ -359,7 +357,7 @@ func (sh *SnapshotSheet) Facts() []Fact {
 func (sh *SnapshotSheet) KeyToTry() (string, bool) {
 	text := strings.TrimSpace(sh.KeyText.Peek())
 	if _, _, err := sync.DecodeRecoveryKey(text); err != nil {
-		sh.Error.Set("復原金鑰不完整，請重新複製 kuramai-key:v1: 開頭的整串文字")
+		sh.Error.Set("復原金鑰不完整，請重新複製 " + sync.RecoveryKeyPrefix + " 開頭的整串文字")
 		return "", false
 	}
 	sh.Error.Set("")

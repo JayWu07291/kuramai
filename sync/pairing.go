@@ -9,10 +9,11 @@ import (
 	"strings"
 )
 
-const (
-	pairPrefix        = "kuramai-pair:v1:"
-	recoveryKeyPrefix = "kuramai-key:v1:"
-	recoveryKeySize   = keyIDSize + keySize + 4
+const recoveryKeySize = keyIDSize + keySize + 4
+
+var (
+	PairPrefix        = strings.Join([]string{"kuramai-pair", "v1", ""}, ":")
+	RecoveryKeyPrefix = strings.Join([]string{"kuramai-key", "v1", ""}, ":")
 )
 
 type pairPayload struct {
@@ -37,13 +38,13 @@ func EncodePair(creds Credentials) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return pairPrefix + base64.RawURLEncoding.EncodeToString(raw), nil
+	return PairPrefix + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 func DecodePair(raw, expectedChannel string) (Credentials, error) {
-	body, ok := strings.CutPrefix(strings.TrimSpace(raw), pairPrefix)
+	body, ok := strings.CutPrefix(strings.TrimSpace(raw), PairPrefix)
 	if !ok {
-		return Credentials{}, fmt.Errorf("配對字串要以 %s 開頭：%w", pairPrefix, ErrInvalidPairing)
+		return Credentials{}, fmt.Errorf("配對字串要以 %s 開頭：%w", PairPrefix, ErrInvalidPairing)
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(body)
 	if err != nil {
@@ -82,13 +83,13 @@ func EncodeRecoveryKey(keyID string, key []byte) (string, error) {
 	raw := make([]byte, 0, recoveryKeySize)
 	raw = append(append(raw, id...), key...)
 	raw = binary.BigEndian.AppendUint32(raw, crc32.ChecksumIEEE(raw))
-	return recoveryKeyPrefix + base64.RawURLEncoding.EncodeToString(raw), nil
+	return RecoveryKeyPrefix + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 func DecodeRecoveryKey(raw string) (keyID string, key []byte, err error) {
-	body, ok := strings.CutPrefix(strings.TrimSpace(raw), recoveryKeyPrefix)
+	body, ok := strings.CutPrefix(strings.TrimSpace(raw), RecoveryKeyPrefix)
 	if !ok {
-		return "", nil, fmt.Errorf("復原金鑰要以 %s 開頭：%w", recoveryKeyPrefix, ErrCorruptRecoveryKey)
+		return "", nil, fmt.Errorf("復原金鑰要以 %s 開頭：%w", RecoveryKeyPrefix, ErrCorruptRecoveryKey)
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(body)
 	if err != nil || len(decoded) != recoveryKeySize {
