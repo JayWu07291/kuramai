@@ -101,13 +101,7 @@ func (c *Client) FetchBatch(ctx context.Context, days []rules.RateDay, out *rule
 			out.Unavailable = append(out.Unavailable, d)
 			continue
 		}
-		if out.Market == nil {
-			out.Market = map[string]map[string]rules.Rate{}
-		}
-		if out.Market[d.Currency] == nil {
-			out.Market[d.Currency] = map[string]rules.Rate{}
-		}
-		out.Market[d.Currency][d.Date] = got[i]
+		out.SetMarket(d.Currency, d.Date, got[i])
 	}
 	return nil
 }

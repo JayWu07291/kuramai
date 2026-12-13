@@ -37,19 +37,11 @@ func (s *Store) CommitAtVersion(ctx context.Context, changes []rules.Change, now
 	if p.version != expectedVersion {
 		return view.CommitResult{}, fmt.Errorf("帳本版本是 %d，預期 %d：%w", p.version, expectedVersion, view.ErrVersionConflict)
 	}
-	if len(p.stmts) == 0 {
-		return view.CommitResult{LedgerVersion: p.version}, nil
+	res, err := s.applyPlan(ctx, p)
+	if errors.Is(err, errVersionMismatch) {
+		return view.CommitResult{}, fmt.Errorf("%w：%w", view.ErrVersionConflict, err)
 	}
-	if s.beforeWrite != nil {
-		s.beforeWrite()
-	}
-	if err := s.write(ctx, p); err != nil {
-		if errors.Is(err, errVersionMismatch) {
-			return view.CommitResult{}, fmt.Errorf("%w：%w", view.ErrVersionConflict, err)
-		}
-		return view.CommitResult{}, err
-	}
-	return view.CommitResult{LedgerVersion: p.version + 1, TxIDs: p.txIDs}, nil
+	return res, err
 }
 
 func (s *Store) CommitSequence(ctx context.Context, batches [][]rules.Change, now time.Time, rates rules.Rates) (view.CommitResult, error) {
@@ -58,21 +50,25 @@ func (s *Store) CommitSequence(ctx context.Context, batches [][]rules.Change, no
 		if err != nil {
 			return view.CommitResult{}, err
 		}
-		if len(p.stmts) == 0 {
-			return view.CommitResult{LedgerVersion: p.version}, nil
-		}
-		if s.beforeWrite != nil {
-			s.beforeWrite()
-		}
-		err = s.write(ctx, p)
+		res, err := s.applyPlan(ctx, p)
 		if errors.Is(err, errVersionMismatch) && attempt < commitRetries {
 			continue
 		}
-		if err != nil {
-			return view.CommitResult{}, err
-		}
-		return view.CommitResult{LedgerVersion: p.version + 1, TxIDs: p.txIDs}, nil
+		return res, err
 	}
+}
+
+func (s *Store) applyPlan(ctx context.Context, p plan) (view.CommitResult, error) {
+	if len(p.stmts) == 0 {
+		return view.CommitResult{LedgerVersion: p.version}, nil
+	}
+	if s.beforeWrite != nil {
+		s.beforeWrite()
+	}
+	if err := s.write(ctx, p); err != nil {
+		return view.CommitResult{}, err
+	}
+	return view.CommitResult{LedgerVersion: p.version + 1, TxIDs: p.txIDs}, nil
 }
 
 func (s *Store) write(ctx context.Context, p plan) error {

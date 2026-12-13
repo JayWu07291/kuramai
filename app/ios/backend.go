@@ -183,13 +183,7 @@ func fillCachedRates(client *rates.Client, days []rules.RateDay, dst *rules.Rate
 	for _, d := range days {
 		if client != nil {
 			if rate, ok := client.Cached(d.Currency, d.Date); ok {
-				if dst.Market == nil {
-					dst.Market = map[string]map[string]rules.Rate{}
-				}
-				if dst.Market[d.Currency] == nil {
-					dst.Market[d.Currency] = map[string]rules.Rate{}
-				}
-				dst.Market[d.Currency][d.Date] = rate
+				dst.SetMarket(d.Currency, d.Date, rate)
 				hit = true
 				continue
 			}
@@ -222,19 +216,39 @@ type reading struct {
 
 const readConsistencyAttempts = 3
 
+func readConsistent[T any](ctx context.Context, store *ledger.Store, read func() (T, error)) (T, int64, error) {
+	var zero T
+	for range readConsistencyAttempts {
+		vBefore, err := store.LedgerVersion(ctx)
+		if err != nil {
+			return zero, 0, err
+		}
+		val, err := read()
+		if err != nil {
+			return val, 0, err
+		}
+		vAfter, err := store.LedgerVersion(ctx)
+		if err != nil {
+			return zero, 0, err
+		}
+		if vBefore == vAfter {
+			return val, vAfter, nil
+		}
+	}
+	return zero, 0, view.ErrVersionConflict
+}
+
 func (b *backend) read(ctx context.Context, f readFor) reading {
-	for attempt := 0; ; attempt++ {
-		vBefore, errBefore := b.store.LedgerVersion(ctx)
+	r, ver, err := readConsistent(ctx, b.store, func() (reading, error) {
 		r := reading{readFor: f}
-		var errs [10]error
-		errs[0] = errBefore
-		r.settings, errs[1] = b.store.Settings(ctx)
-		r.subUses, errs[2] = b.store.SubcategoryUses(ctx)
-		r.mtUses, errs[3] = b.store.MerchantTagUses(ctx)
-		r.home, errs[4] = b.store.HomeMonth(ctx, f.month)
-		r.accounts, errs[5] = b.store.Accounts(ctx)
-		r.streak, errs[6] = b.store.Streak(ctx, f.today)
-		r.budget, errs[7] = b.store.BudgetStatus(ctx, f.month, f.today)
+		var errs [8]error
+		r.settings, errs[0] = b.store.Settings(ctx)
+		r.subUses, errs[1] = b.store.SubcategoryUses(ctx)
+		r.mtUses, errs[2] = b.store.MerchantTagUses(ctx)
+		r.home, errs[3] = b.store.HomeMonth(ctx, f.month)
+		r.accounts, errs[4] = b.store.Accounts(ctx)
+		r.streak, errs[5] = b.store.Streak(ctx, f.today)
+		r.budget, errs[6] = b.store.BudgetStatus(ctx, f.month, f.today)
 		if f.query != "" {
 			var rows []view.TransactionView
 			if rows, r.findErr = b.store.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
@@ -242,23 +256,26 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 			}
 		}
 		if f.account != "" {
-			if d, err := b.store.AccountDetail(ctx, f.account); err != nil {
-				r.detailErr = err
+			if d, derr := b.store.AccountDetail(ctx, f.account); derr != nil {
+				r.detailErr = derr
 			} else {
 				r.detail = &d
 			}
 		}
-		r.version, errs[8] = b.store.LedgerVersion(ctx)
-		r.sync, errs[9] = b.coord.State()
+		r.sync, errs[7] = b.coord.State()
 		r.paired = b.paired()
-		r.err = errors.Join(errs[:]...)
-		if r.err != nil || vBefore == r.version || attempt+1 == readConsistencyAttempts {
-			return r
-		}
-	}
+		return r, errors.Join(errs[:]...)
+	})
+	r.readFor = f
+	r.version = ver
+	r.err = err
+	return r
 }
 
 func (r reading) apply(st *screen.App) {
+	if errors.Is(r.err, view.ErrVersionConflict) {
+		return
+	}
 	if r.err != nil {
 		if r.month == st.Month.Peek() {
 			st.SetHomeError(r.err.Error())
@@ -323,20 +340,17 @@ type monthReading struct {
 }
 
 func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
-	for attempt := 0; ; attempt++ {
-		vBefore, err0 := b.store.LedgerVersion(ctx)
+	r, _, err := readConsistent(ctx, b.store, func() (monthReading, error) {
 		home, err1 := b.store.HomeMonth(ctx, month)
 		budget, err2 := b.store.BudgetStatus(ctx, month, today)
-		vAfter, err3 := b.store.LedgerVersion(ctx)
-		r := monthReading{month: month, today: today, home: home, budget: budget, err: errors.Join(err0, err1, err2, err3)}
-		if r.err != nil || vBefore == vAfter || attempt+1 == readConsistencyAttempts {
-			return r
-		}
-	}
+		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2)
+	})
+	r.month, r.today, r.err = month, today, err
+	return r
 }
 
 func (r monthReading) apply(st *screen.App) {
-	if r.month != st.Month.Peek() {
+	if r.month != st.Month.Peek() || errors.Is(r.err, view.ErrVersionConflict) {
 		return
 	}
 	if r.err != nil {

@@ -26,6 +26,16 @@ type RateDay struct {
 	Date     string
 }
 
+func (r *Rates) SetMarket(currency, date string, rate Rate) {
+	if r.Market == nil {
+		r.Market = map[string]map[string]Rate{}
+	}
+	if r.Market[currency] == nil {
+		r.Market[currency] = map[string]Rate{}
+	}
+	r.Market[currency][date] = rate
+}
+
 func (r Rates) lookup(d RateDay) *Rate {
 	if rate, ok := r.Market[d.Currency][d.Date]; ok {
 		return &rate

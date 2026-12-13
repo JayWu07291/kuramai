@@ -106,16 +106,13 @@ func (a *app) start() {
 	})
 }
 
-func (a *app) runNetTask(count *int, work func(ctx context.Context, b *backend), then func()) {
-	if a.run == nil {
-		return
-	}
+func (a *app) runTask(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then func()) {
 	opened := false
 	*count++
 	if a.background {
 		a.ensureBgTask()
 	}
-	a.run.doNet(func(ctx context.Context) {
+	dispatch(func(ctx context.Context) {
 		if b := a.backend(); b != nil {
 			opened = true
 			work(ctx, b)
@@ -127,6 +124,20 @@ func (a *app) runNetTask(count *int, work func(ctx context.Context, b *backend),
 		}
 		a.settle()
 	})
+}
+
+func (a *app) runNetTask(count *int, work func(ctx context.Context, b *backend), then func()) {
+	if a.run == nil {
+		return
+	}
+	a.runTask(a.run.doNet, count, work, then)
+}
+
+func (a *app) runDBTask(count *int, work func(ctx context.Context, b *backend), then func()) {
+	if a.run == nil {
+		return
+	}
+	a.runTask(a.run.doDB, count, work, then)
 }
 
 func (a *app) syncNow() {
@@ -155,32 +166,20 @@ func (a *app) syncNow() {
 			finish(delta, err)
 			return
 		}
-		a.syncing++
-		if a.background {
-			a.ensureBgTask()
+		if delta.ledgerChanged {
+			a.reload()
+			delta.ledgerChanged = false
 		}
 		var recCount int
 		var recErr error
-		opened := false
-		a.run.doDB(func(ctx context.Context) {
-			b := a.backend()
-			if b == nil {
-				return
-			}
-			opened = true
+		a.runDBTask(&a.syncing, func(ctx context.Context, b *backend) {
 			recCount, recErr = b.store.GenerateDueRecurring(ctx, today, now)
 		}, func() {
-			a.syncing--
-			if !opened {
-				a.settle()
-				return
-			}
 			if recCount > 0 {
 				delta.ledgerChanged = true
 			}
 			if recErr != nil {
 				finish(delta, recErr)
-				a.settle()
 				return
 			}
 			var finalErr error
@@ -189,7 +188,6 @@ func (a *app) syncNow() {
 			}, func() {
 				finish(delta, finalErr)
 			})
-			a.settle()
 		})
 	})
 }
@@ -438,10 +436,15 @@ func (a *app) ensureBgTask() {
 
 func (a *app) pushNow() {
 	var err error
+	changed := false
 	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
+		before := b.captureSync()
 		err = b.push(ctx)
+		changed = b.syncChangedSince(before)
 	}, func() {
-		a.reloadSync()
+		if changed {
+			a.reloadSync()
+		}
 		a.syncFailed(err)
 	})
 }
