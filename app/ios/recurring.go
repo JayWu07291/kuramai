@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,12 +30,15 @@ type recurringUI struct {
 	askingPast *ui.Signal[bool]
 	itemOpen   *ui.Signal[bool]
 	itemDraft  *ui.Signal[string]
+	kindDir    *ui.Signal[float32]
+	freqDir    *ui.Signal[float32]
 }
 
 func (a *app) initRecurringSignals() {
 	a.recurring = recurringUI{
 		pad: ui.NewSignal(false), pick: ui.NewSignal(pickNone), schedule: ui.NewSignal(false),
 		askingStop: ui.NewSignal(false), askingPast: ui.NewSignal(false), itemOpen: ui.NewSignal(false), itemDraft: ui.NewSignal(""),
+		kindDir: ui.NewSignal(float32(1)), freqDir: ui.NewSignal(float32(1)),
 	}
 }
 
@@ -173,7 +178,10 @@ func (a *app) recurringForm(f *screen.RecurringForm) {
 				var segs []segment
 				for _, k := range recurringKinds {
 					segs = append(segs, segment{key: string(k.kind), label: k.label,
-						on: func() bool { return f.Kind.Get() == k.kind }, pick: func() { f.SetKind(k.kind) }})
+						on: func() bool { return f.Kind.Get() == k.kind }, pick: func() {
+							a.recurring.kindDir.Set(direction(kindIndex(f.Kind.Peek()), kindIndex(k.kind)))
+							f.SetKind(k.kind)
+						}})
 				}
 				a.segmented("種類", thirdWidth, segs)
 			})
@@ -274,12 +282,12 @@ func (a *app) recurringContent(f *screen.RecurringForm) {
 			a.recurring.itemDraft.Set(f.Item.Peek())
 			a.recurring.itemOpen.Set(true)
 		}}
-	amount := contentRow{key: "rule-amount", label: "金額", value: f.AmountText, blank: f.Amount.Blank, icon: fixed(cardIcon), iconColor: muted,
+	amount := contentRow{key: "rule-amount", label: "金額", value: f.AmountText, blank: f.Amount.Blank, icon: fixed(coinIcon), iconColor: muted,
 		ring: a.recurring.pad.Get, open: func() { a.recurring.pad.Set(true) }}
 	a.card("recurring-content", func() {
-		ui.DynamicOn(func() bool { return f.Kind.Get() == rules.KindTransfer }, func(transfer bool) {
+		slideSwap("kind-rows", a.recurring.kindDir, f.Kind.Get, func(k rules.Kind) {
 			rows := []contentRow{sub, account, merchant, item, amount}
-			if transfer {
+			if k == rules.KindTransfer {
 				rows = []contentRow{from, to, item, amount}
 			}
 			for i, r := range rows {
@@ -290,22 +298,26 @@ func (a *app) recurringContent(f *screen.RecurringForm) {
 }
 
 func (a *app) contentLine(r contentRow, line bool) {
-	row := ui.Row().Key(r.key).Style(s.Width(s.Fill), s.Height(formRow), s.Padding(0, 12, 0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
-		s.Pressed(s.Opacity(0.6)))
-	a.roundedBox(row, func(roles) s.Color { return s.Transparent }, func() ringKind {
-		if r.ring != nil && r.ring() {
-			return ringAccent
-		}
-		return ringNone
-	}, 0).Role(ui.RoleButton).Label(func() string { return r.label + " " + r.value() }).Focusable().OnClick(r.open).Children(func() {
+	ui.Row().Key(r.key).Style(s.Width(s.Fill), s.Height(formRow), s.Padding(0, 12, 0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
+		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(func() string { return r.label + " " + r.value() }).Focusable().OnClick(r.open).Children(func() {
 		ui.Icon(r.icon).Style(s.FontSize(24), s.TextColor(r.iconColor), s.NoShrink(true))
 		ui.Text(r.label).Style(s.Width(formLabelW), s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		ui.Text(r.value).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.End), s.FontSize(17), s.SingleLine(true), s.TextColor(a.color(func(rl roles) s.Color {
-			if r.blank() {
-				return rl.TextMuted
-			}
-			return rl.Text
-		})))
+		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
+			box := ui.Row().Key("value").Style(s.Shrink(1), s.MinWidth(0), s.Padding(4, 8))
+			a.roundedBox(box, func(roles) s.Color { return s.Transparent }, func() ringKind {
+				if r.ring != nil && r.ring() {
+					return ringAccent
+				}
+				return ringNone
+			}, inputRadius).Children(func() {
+				ui.Text(r.value).Style(s.FontSize(17), s.SingleLine(true), s.TextColor(a.color(func(rl roles) s.Color {
+					if r.blank() {
+						return rl.TextMuted
+					}
+					return rl.Text
+				})))
+			})
+		})
 		ui.Icon(nextIcon).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		if line {
 			hairline(iconLine)
@@ -340,12 +352,15 @@ func (a *app) recurringPeriod(f *screen.RecurringForm) {
 	var segs []segment
 	for _, p := range recurringFreqs {
 		segs = append(segs, segment{key: string(p.freq), label: p.label,
-			on: func() bool { return f.Freq.Get() == p.freq }, pick: func() { f.Freq.Set(p.freq) }})
+			on: func() bool { return f.Freq.Get() == p.freq }, pick: func() {
+				a.recurring.freqDir.Set(direction(freqIndex(f.Freq.Peek()), freqIndex(p.freq)))
+				f.Freq.Set(p.freq)
+			}})
 	}
 	a.segmented("週期", thirdWidth, segs)
 	a.rounded(ui.Column().Key("period-card").Style(s.Width(s.Fill), s.Padding(4, 8, 8), s.Gap(4)), surface, cardRadius).Children(func() {
 		a.countStepper("interval", "間隔", tapTarget, 88, f.IntervalText, "減 1", "加 1", func() bool { return f.Interval.Get() <= 1 }, f.StepInterval)
-		ui.DynamicOn(f.Freq.Get, func(freq rules.RecurringFreq) {
+		slideSwap("freq-days", a.recurring.freqDir, f.Freq.Get, func(freq rules.RecurringFreq) {
 			switch freq {
 			case rules.FreqWeekly:
 				ui.Box().Key("weekdays").Style(s.Width(s.Fill), s.Columns(s.Repeat(7, s.Fr(1))), s.JustifyItems(s.Center)).Role(ui.RoleGroup).Label("星期幾").Children(func() {
@@ -366,6 +381,38 @@ func (a *app) recurringPeriod(f *screen.RecurringForm) {
 					a.bareIcon("後一天", nextIcon, 20, nil, func() { f.ShiftYearDate(1) }).Style(s.Width(48), s.Height(48))
 				})
 			}
+		})
+	})
+}
+
+func kindIndex(k rules.Kind) int {
+	return slices.IndexFunc(recurringKinds, func(x struct {
+		kind  rules.Kind
+		label string
+	}) bool {
+		return x.kind == k
+	})
+}
+
+func freqIndex(f rules.RecurringFreq) int {
+	return slices.IndexFunc(recurringFreqs, func(x struct {
+		freq  rules.RecurringFreq
+		label string
+	}) bool {
+		return x.freq == f
+	})
+}
+
+func slideSwap[T comparable](key string, dir *ui.Signal[float32], value func() T, body func(T)) {
+	slide := motion("indicator").animation()
+	ui.Column().Key(key).Style(s.Width(s.Fill), s.Position(s.Relative), s.Overflow(s.Clip),
+		ui.Animate(&ui.Transition{Animation: slide, Height: true})).
+		ChildExit(s.Dynamic(func() s.Attr { return s.TranslatePercent(-100*dir.Get(), 0) })).Children(func() {
+		ui.DynamicOn(value, func(v T) {
+			from := ui.Untrack(dir.Get)
+			ui.Column().Key(fmt.Sprint(key, "-", v)).Style(s.Width(s.Fill),
+				ui.Animate(&ui.Transition{Animation: slide, Pose: true}),
+				s.Enter(s.TranslatePercent(100*from, 0)), s.Exit(s.TranslatePercent(-100*from, 0))).Children(func() { body(v) })
 		})
 	})
 }

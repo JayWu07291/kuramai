@@ -195,6 +195,11 @@ func stills() []still {
 			tap(t, tt, "房租，每月 5 日，下一筆 12/5")
 			return tt
 		}},
+		{"recurring-form-pad", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易", "金額 輸入金額", "6", "0")
+			return tt
+		}},
 		{"recurring-form-weekly", func(t *testing.T) *appTester {
 			tt := screenRecurring(t)
 			tap(t, tt, "新增定期交易", "每週", "次數")
@@ -258,6 +263,16 @@ func motionStrips() []motionStrip {
 		{"entry-kind-switch", func(t *testing.T) *appTester { return screenEntry(t) }, "收入"},
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},
 		{"recurring-push", screenTab("設定"), "定期交易"},
+		{"recurring-kind-switch", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易")
+			return tt
+		}, "轉帳"},
+		{"recurring-freq-switch", func(t *testing.T) *appTester {
+			tt := screenRecurring(t)
+			tap(t, tt, "新增定期交易")
+			return tt
+		}, "每週"},
 		{"recurring-end-grow", func(t *testing.T) *appTester {
 			tt := screenRecurring(t)
 			tap(t, tt, "新增定期交易", "每年")

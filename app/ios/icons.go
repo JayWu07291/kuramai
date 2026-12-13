@@ -105,4 +105,5 @@ var (
 	countIcon    = remix("scales-3-line")
 	barsIcon     = remix("bar-chart-2-line")
 	budgetIcon   = remix("focus-3-line")
+	coinIcon     = remix("copper-coin-line")
 )
