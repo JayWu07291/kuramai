@@ -92,6 +92,7 @@ type SyncState struct {
 	SyncedLedgerVersion int64           `json:"synced_ledger_version"`
 	LastSyncAt          string          `json:"last_sync_at"`
 	LastCleanupAt       string          `json:"last_cleanup_at,omitempty"`
+	CleanupPending      bool            `json:"cleanup_pending,omitempty"`
 	Status              SyncStatus      `json:"status"`
 	Divergence          *DivergenceInfo `json:"divergence"`
 }
@@ -397,6 +398,14 @@ func (c *Coordinator) Push(ctx context.Context) (PushResult, error) {
 	return c.PushWithOptions(ctx, PushOptions{})
 }
 
+type cleanupMode int
+
+const (
+	cleanupRun cleanupMode = iota
+	cleanupSkip
+	cleanupDefer
+)
+
 func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (PushResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -414,23 +423,28 @@ func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (Pu
 	if st.SyncedSeq > 0 && local == st.SyncedLedgerVersion {
 		return PushResult{Seq: st.SyncedSeq}, nil
 	}
-	if !opts.SkipCleanup && !c.shouldCleanup(st) {
-		opts.SkipCleanup = true
+	mode := cleanupSkip
+	if c.shouldCleanup(st) {
+		if opts.SkipCleanup {
+			mode = cleanupDefer
+		} else {
+			mode = cleanupRun
+		}
 	}
-	return c.upload(ctx, s, st, st.SyncedSeq+1, opts)
+	return c.upload(ctx, s, st, st.SyncedSeq+1, mode)
 }
 
 func (c *Coordinator) CleanupIfDue(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, st, err := c.open()
-	if err != nil || blocked(st) != nil || st.SyncedSeq == 0 || !c.shouldCleanup(st) {
+	if err != nil || blocked(st) != nil || !st.CleanupPending || !c.shouldCleanup(st) {
 		return
 	}
 	c.cleanup(ctx, s.client, st)
 }
 
-func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64, opts PushOptions) (PushResult, error) {
+func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64, mode cleanupMode) (PushResult, error) {
 	raw, version, err := c.cfg.Store.SnapshotBytes(ctx)
 	if err != nil {
 		return PushResult{}, err
@@ -455,11 +469,14 @@ func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq u
 	if err != nil {
 		return PushResult{}, c.recordAuthFailure(st, err)
 	}
+	if mode == cleanupDefer {
+		st.CleanupPending = true
+	}
 	st, err = c.markSynced(st, seq, version)
 	if err != nil {
 		return PushResult{Uploaded: true, Seq: seq}, err
 	}
-	if !opts.SkipCleanup {
+	if mode == cleanupRun {
 		c.cleanup(ctx, s.client, st)
 	}
 	return PushResult{Uploaded: true, Seq: seq}, nil
@@ -490,6 +507,7 @@ func (c *Coordinator) cleanup(ctx context.Context, client S3Client, st SyncState
 		}
 		_ = client.DeleteObject(ctx, s.ObjectKey)
 	}
+	st.CleanupPending = false
 	st.LastCleanupAt = c.cfg.Now().UTC().Format(time.RFC3339)
 	_ = c.saveState(st)
 }
@@ -510,7 +528,7 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 	}
 	switch choice {
 	case ResolveForcePushLocal:
-		_, err := c.upload(ctx, s, st, headSeq(snaps)+1, PushOptions{})
+		_, err := c.upload(ctx, s, st, headSeq(snaps)+1, cleanupRun)
 		return err
 	case ResolveUseRemote:
 		if len(snaps) == 0 {

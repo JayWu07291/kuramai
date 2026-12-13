@@ -30,7 +30,7 @@ func calendarMonth(ctx context.Context, q querier, month string) (view.CalendarM
 	}
 	rows, err := q.Query(ctx, "SELECT t.date, COALESCE(SUM("+signedSQL+"), 0)"+`
 FROM transactions t LEFT JOIN subcategories s ON s.id = t.subcategory_id
-WHERE t.deleted_at IS NULL AND t.kind != 'opening_balance' AND t.date BETWEEN ? AND ?
+WHERE `+monthNonOpeningWhere+`
 GROUP BY t.date`, p.start, p.end)
 	if err != nil {
 		return out, err
@@ -84,14 +84,14 @@ func recentTransactions(ctx context.Context, q querier, month string, limit int)
 	if limit <= 0 {
 		limit = defaultSearchLimit
 	}
-	where := "t.deleted_at IS NULL AND t.kind != 'opening_balance'"
+	where := liveNonOpeningWhere
 	args := []any{}
 	if month != "" {
 		p, err := monthSpan(month)
 		if err != nil {
 			return nil, err
 		}
-		where += " AND t.date BETWEEN ? AND ?"
+		where = monthNonOpeningWhere
 		args = append(args, p.start, p.end)
 	}
 	args = append(args, int64(limit))

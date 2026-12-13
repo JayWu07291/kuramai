@@ -388,6 +388,18 @@ func seedHistory(w *world, n int, age time.Duration) {
 	}
 }
 
+func assertSnapshotRange(t *testing.T, keys []string, first, last uint64) {
+	t.Helper()
+	wantLen := int(last - first + 1)
+	if len(keys) != wantLen {
+		t.Errorf("剩下 %d 份（%v），要 %d 份（序號 %d..%d）", len(keys), keys, wantLen, first, last)
+		return
+	}
+	if keys[0] != snapshotKey(first) || keys[len(keys)-1] != snapshotKey(last) {
+		t.Errorf("剩下 %d 份（%s..%s），要序號 %d..%d", len(keys), keys[0], keys[len(keys)-1], first, last)
+	}
+}
+
 func TestCleanupDeletesOnlySnapshotsPastTheLockAndBeyondTheLatest30(t *testing.T) {
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
@@ -396,10 +408,7 @@ func TestCleanupDeletesOnlySnapshotsPastTheLockAndBeyondTheLatest30(t *testing.T
 	if res := mustPush(t, d); res.Seq != 35 {
 		t.Fatalf("上傳序號 %d，要 35", res.Seq)
 	}
-	keys := w.srv.Keys()
-	if len(keys) != 30 || keys[0] != snapshotKey(6) || keys[29] != snapshotKey(35) {
-		t.Errorf("剩下 %d 份（%s..%s），要序號 6..35", len(keys), keys[0], keys[len(keys)-1])
-	}
+	assertSnapshotRange(t, w.srv.Keys(), 6, 35)
 }
 
 func TestCleanupKeepsSnapshotsInsideThe31DayBuffer(t *testing.T) {
@@ -466,10 +475,7 @@ func TestCleanupThrottlesWithin24HoursAndRunsAgainAfter24Hours(t *testing.T) {
 	if res := mustPush(t, d); !res.Uploaded || res.Seq != 37 {
 		t.Fatalf("第三次上傳得到 %+v", res)
 	}
-	keys := w.srv.Keys()
-	if len(keys) != 30 || keys[0] != snapshotKey(8) || keys[29] != snapshotKey(37) {
-		t.Errorf("滿 24 小時後剩下 %d 份（%s..%s），要序號 8..37", len(keys), keys[0], keys[len(keys)-1])
-	}
+	assertSnapshotRange(t, w.srv.Keys(), 8, 37)
 	wantSecond := w.now.UTC().Format(time.RFC3339)
 	if got := state(t, d).LastCleanupAt; got != wantSecond {
 		t.Errorf("滿 24 小時清理後 LastCleanupAt = %q，要 %q", got, wantSecond)
@@ -496,17 +502,17 @@ func TestPushWithSkipCleanupUploadsWithoutListingOrDeleting(t *testing.T) {
 	if n := len(w.srv.Keys()); n != 35 {
 		t.Errorf("跳過清理後剩下 %d 份，要 35 份", n)
 	}
-	if got := state(t, d).LastCleanupAt; got != "" {
-		t.Errorf("跳過清理不應寫入 LastCleanupAt，實際 %q", got)
+	if st := state(t, d); st.LastCleanupAt != "" || !st.CleanupPending {
+		t.Errorf("跳過清理後狀態 LastCleanupAt=%q CleanupPending=%v，要空字串與 true", st.LastCleanupAt, st.CleanupPending)
 	}
 
 	d.store.commit()
 	if res := mustPush(t, d); !res.Uploaded || res.Seq != 36 {
 		t.Fatalf("後續一般上傳得到 %+v", res)
 	}
-	keys := w.srv.Keys()
-	if len(keys) != 30 || keys[0] != snapshotKey(7) || keys[29] != snapshotKey(36) {
-		t.Errorf("後續一般上傳後剩下 %d 份（%s..%s），要序號 7..36", len(keys), keys[0], keys[len(keys)-1])
+	assertSnapshotRange(t, w.srv.Keys(), 7, 36)
+	if st := state(t, d); st.CleanupPending {
+		t.Error("一般上傳完成清理後 CleanupPending 應清除為 false")
 	}
 }
 
@@ -523,15 +529,29 @@ func TestCleanupIfDueRunsDeferredCleanupAndThrottlesWithin24Hours(t *testing.T) 
 	}
 
 	d.coord.CleanupIfDue(bg)
-	keys := w.srv.Keys()
-	if len(keys) != 30 || keys[0] != snapshotKey(6) || keys[29] != snapshotKey(35) {
-		t.Errorf("補做清理後剩下 %d 份（%s..%s），要序號 6..35", len(keys), keys[0], keys[len(keys)-1])
+	assertSnapshotRange(t, w.srv.Keys(), 6, 35)
+	if st := state(t, d); st.CleanupPending {
+		t.Error("補做清理後 CleanupPending 應清除為 false")
 	}
 
 	before := len(w.srv.Requests())
 	d.coord.CleanupIfDue(bg)
 	if after := len(w.srv.Requests()); after != before {
 		t.Errorf("24 小時節流內再次 CleanupIfDue 發出 %d 次請求", after-before)
+	}
+}
+
+func TestCleanupIfDueDoesNothingWithoutDeferredBackgroundUpload(t *testing.T) {
+	w := newWorld(t)
+	seedHistory(w, 34, 40*24*time.Hour)
+	d := w.paired("a")
+	before := len(w.srv.Requests())
+	d.coord.CleanupIfDue(bg)
+	if after := len(w.srv.Requests()); after != before {
+		t.Errorf("沒有延後清理時 CleanupIfDue 發出 %d 次請求", after-before)
+	}
+	if n := len(w.srv.Keys()); n != 34 {
+		t.Errorf("僅拉取未上傳不應刪除快照，剩下 %d 份，要 34 份", n)
 	}
 }
 

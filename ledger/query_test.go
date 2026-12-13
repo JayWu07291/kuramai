@@ -87,13 +87,13 @@ type recordedQuery struct {
 }
 
 type recordingQuerier struct {
-	inner querier
-	txs   []recordedQuery
+	inner              querier
+	transactionQueries []recordedQuery
 }
 
 func (r *recordingQuerier) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
 	if strings.Contains(sql, "FROM transactions") {
-		r.txs = append(r.txs, recordedQuery{sql: sql, args: args})
+		r.transactionQueries = append(r.transactionQueries, recordedQuery{sql: sql, args: args})
 	}
 	return r.inner.Query(ctx, sql, args...)
 }
@@ -130,10 +130,10 @@ func TestMonthQueriesUseDateIndexRangeBeforeAndAfterAnalyze(t *testing.T) {
 		if err := fn(rec); err != nil {
 			t.Fatalf("%s 失敗：%v", name, err)
 		}
-		if len(rec.txs) != wantCount {
-			t.Fatalf("%s 捕捉到 %d 條 transactions 查詢，要 %d 條", name, len(rec.txs), wantCount)
+		if len(rec.transactionQueries) != wantCount {
+			t.Fatalf("%s 捕捉到 %d 條 transactions 查詢，要 %d 條", name, len(rec.transactionQueries), wantCount)
 		}
-		return rec.txs
+		return rec.transactionQueries
 	}
 
 	cases := []struct {

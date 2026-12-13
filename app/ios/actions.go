@@ -124,7 +124,7 @@ type app struct {
 	syncing    int
 	writing    int
 	pending    []*pendingWrite
-	background bool
+	background atomic.Bool
 	bgTask     io.Closer
 
 	tabPager    *pager
@@ -436,7 +436,7 @@ func (a *app) deleteEntry() {
 func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
 
 func (a *app) activate() {
-	a.background = false
+	a.background.Store(false)
 	today := a.today()
 	dayChanged := today != ui.Untrack(a.state.Today)
 	a.state.Reopen(today)

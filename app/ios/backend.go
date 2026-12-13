@@ -106,10 +106,21 @@ func (b *backend) syncChangedSince(before syncSnap) bool {
 	return err == nil && (b.paired() != before.paired || !reflect.DeepEqual(before.state, after))
 }
 
-func (b *backend) pullStep(ctx context.Context, online bool, now time.Time, hasRecurring bool, pushOpts ksync.PushOptions, before syncSnap) (syncDelta, bool, error) {
+type syncStep struct {
+	online      bool
+	now         time.Time
+	skipCleanup func() bool
+	before      syncSnap
+}
+
+func (s syncStep) pushOptions() ksync.PushOptions {
+	return ksync.PushOptions{SkipCleanup: s.skipCleanup != nil && s.skipCleanup()}
+}
+
+func (b *backend) pullStep(ctx context.Context, step syncStep, hasRecurring bool) (syncDelta, bool, error) {
 	var d syncDelta
-	if before.paired {
-		if !online {
+	if step.before.paired {
+		if !step.online {
 			return d, false, nil
 		}
 		res, err := b.coord.Pull(ctx)
@@ -117,50 +128,52 @@ func (b *backend) pullStep(ctx context.Context, online bool, now time.Time, hasR
 			d.ledgerChanged = true
 		}
 		if err != nil {
-			d.syncChanged = b.syncChangedSince(before)
+			d.syncChanged = b.syncChangedSince(step.before)
 			return d, false, err
 		}
 	}
 	if hasRecurring || d.ledgerChanged {
-		d.syncChanged = b.syncChangedSince(before)
+		d.syncChanged = b.syncChangedSince(step.before)
 		return d, true, nil
 	}
-	d, err := b.finishSyncStep(ctx, online, now, pushOpts, before, d)
+	d, err := b.finishSyncStep(ctx, step, d)
 	return d, false, err
 }
 
-func (b *backend) finishSyncStep(ctx context.Context, online bool, now time.Time, pushOpts ksync.PushOptions, before syncSnap, d syncDelta) (syncDelta, error) {
-	if online {
-		n, err := ledger.FillPendingRates(ctx, b.store, b.rates, now)
+func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta) (syncDelta, error) {
+	if step.online {
+		n, err := ledger.FillPendingRates(ctx, b.store, b.rates, step.now)
 		if n > 0 {
 			d.ledgerChanged = true
 		}
 		if err != nil {
-			d.syncChanged = d.syncChanged || b.syncChangedSince(before)
+			d.syncChanged = d.syncChanged || b.syncChangedSince(step.before)
 			return d, err
 		}
 	}
 	var err error
 	if b.paired() {
-		err = b.push(ctx, pushOpts)
-		if err == nil && online && !pushOpts.SkipCleanup {
+		opts := step.pushOptions()
+		var uploaded bool
+		uploaded, err = b.push(ctx, opts)
+		if err == nil && !uploaded && step.online && !opts.SkipCleanup {
 			b.coord.CleanupIfDue(ctx)
 		}
 	}
-	d.syncChanged = d.syncChanged || b.syncChangedSince(before)
+	d.syncChanged = d.syncChanged || b.syncChangedSince(step.before)
 	return d, err
 }
 
-func (b *backend) push(ctx context.Context, opts ksync.PushOptions) error {
+func (b *backend) push(ctx context.Context, opts ksync.PushOptions) (bool, error) {
 	if !b.paired() {
-		return nil
+		return false, nil
 	}
 	dirty, err := b.unsynced(ctx)
 	if err != nil || !dirty {
-		return err
+		return false, err
 	}
-	_, err = b.coord.PushWithOptions(ctx, opts)
-	return err
+	res, err := b.coord.PushWithOptions(ctx, opts)
+	return res.Uploaded, err
 }
 
 func splitMissingRates(err error) (optional, required []rules.RateDay, ok bool) {

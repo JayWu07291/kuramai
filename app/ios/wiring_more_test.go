@@ -62,8 +62,31 @@ func TestFlushingUploadsWithoutRunningCleanup(t *testing.T) {
 
 	a.activate()
 	jobs(a).drain()
-	if st, err := a.back.coord.State(); err != nil || st.LastCleanupAt == "" {
+	if st, err := a.back.coord.State(); err != nil || st.LastCleanupAt == "" || st.CleanupPending {
 		t.Errorf("回到前景同步後應補做清理並記錄 LastCleanupAt：state=%+v err=%v", st, err)
+	}
+}
+
+func TestFlushingMidForegroundSyncSkipsCleanup(t *testing.T) {
+	srv, creds := cloud(t)
+	a, tt := startedApp(t, func(a *app) { _ = a.creds.Save(creds) })
+	recordLunch(t, a, tt)
+	a.stopPush()
+	before := len(srv.Requests())
+	a.syncNow()
+	a.flush()
+	jobs(a).drain()
+	var nonGet []string
+	for _, r := range srv.Requests()[before:] {
+		if !strings.HasPrefix(r, "GET ") {
+			nonGet = append(nonGet, r)
+		}
+	}
+	if len(nonGet) != 1 || !strings.HasPrefix(nonGet[0], "PUT ") {
+		t.Errorf("前景同步途中退背景發出非 GET 請求 %v，應只有 1 筆 PUT", nonGet)
+	}
+	if st, err := a.back.coord.State(); err != nil || st.LastCleanupAt != "" || !st.CleanupPending {
+		t.Errorf("前景同步途中退背景應跳過清理並標記待清理：state=%+v err=%v", st, err)
 	}
 }
 

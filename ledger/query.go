@@ -81,7 +81,11 @@ func loadViews(ctx context.Context, q querier, where, order string, args ...any)
 	return out, nil
 }
 
-const newestFirst = "t.date DESC, t.created_at DESC, t.id DESC"
+const (
+	newestFirst          = "t.date DESC, t.created_at DESC, t.id DESC"
+	liveNonOpeningWhere  = "t.deleted_at IS NULL AND t.kind != 'opening_balance'"
+	monthNonOpeningWhere = liveNonOpeningWhere + " AND t.date BETWEEN ? AND ?"
+)
 
 func (s *Store) HomeMonth(ctx context.Context, month string) (view.HomeMonthData, error) {
 	var out view.HomeMonthData
@@ -111,7 +115,7 @@ WHERE t.deleted_at IS NULL AND t.subcategory_id IS NOT NULL AND t.date BETWEEN ?
 	v := rows.Values[0]
 	out.Expense, out.Income, out.MissingSub = integer(v[0]), integer(v[1]), integer(v[2]) > 0
 	out.Net = out.Income - out.Expense
-	txs, err := loadViews(ctx, q, "t.deleted_at IS NULL AND t.kind != 'opening_balance' AND t.date BETWEEN ? AND ?", newestFirst, p.start, p.end)
+	txs, err := loadViews(ctx, q, monthNonOpeningWhere, newestFirst, p.start, p.end)
 	if err != nil {
 		return out, err
 	}
