@@ -81,6 +81,10 @@ type App struct {
 	thisMonth *ui.Signal[string]
 	today     *ui.Signal[string]
 	online    *ui.Signal[bool]
+
+	stats      statsState
+	budget     budgetState
+	BudgetForm *ui.Signal[*BudgetForm]
 }
 
 func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
@@ -131,6 +135,9 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		thisMonth:        ui.NewSignal(month),
 		today:            ui.NewSignal(today),
 		online:           ui.NewSignal(online),
+		stats:            newStatsState(today),
+		budget:           newBudgetState(today),
+		BudgetForm:       ui.NewSignal[*BudgetForm](nil),
 	}
 }
 

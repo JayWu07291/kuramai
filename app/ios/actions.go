@@ -137,6 +137,7 @@ type app struct {
 	accounts   accountsUI
 	categories categoriesUI
 	home       homeUI
+	stats      statsUI
 }
 
 func (a *app) today() string {
@@ -181,6 +182,8 @@ func (a *app) initSignals() {
 	a.home.monthTarget = ui.NewSignal("")
 	a.home.askingTxDelete = ui.NewSignal(false)
 	a.home.leavingTx = ui.NewSignal("")
+
+	a.stats.askingDelete = ui.NewSignal(false)
 }
 
 func (a *app) resetEntryOverlays() {

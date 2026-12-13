@@ -44,7 +44,7 @@ const (
 type Ring struct {
 	Mode                      RingMode
 	Label, Big, Small         string
-	Danger, Muted, Over       bool
+	Danger, Muted, Over, Near bool
 	ExpenseShare, IncomeShare float32
 	Used                      float32
 }
@@ -97,6 +97,9 @@ func (a *App) Ring() Ring {
 		return r
 	}
 	r.Big, r.Small = FormatAmount(b.Remaining, rules.HomeCurrency), limit
+	if b.AlertLevel == rules.BudgetNearAlert {
+		r.Near, r.Label = true, "剩餘預算・已用 "+percentText(b.TotalSpent, b.TotalLimit)
+	}
 	if month == thisMonth {
 		r.Small = "每日可用 " + FormatAmount(wholeDollars(b.DailyAvailable), rules.HomeCurrency)
 	}
@@ -332,6 +335,11 @@ func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
 		}
 	}
 	for _, tv := range a.Search.Peek().Rows {
+		if tv.Row.ID == id {
+			return tv.Row, true
+		}
+	}
+	for _, tv := range a.StatsDrill.Peek().Rows {
 		if tv.Row.ID == id {
 			return tv.Row, true
 		}

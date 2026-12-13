@@ -46,7 +46,7 @@ func (a *app) ioDB(work func(ctx context.Context, b *backend), then func()) {
 }
 
 func (a *app) readFor() readFor {
-	return readFor{month: a.state.Month.Peek(), today: a.today(), query: a.state.SearchQuery.Peek(), account: a.state.AccountPageID()}
+	return readFor{month: a.state.Month.Peek(), today: a.today(), query: a.state.SearchQuery.Peek(), account: a.state.AccountPageID(), stats: ui.Untrack(a.statsFor)}
 }
 
 func (a *app) search(text string) {

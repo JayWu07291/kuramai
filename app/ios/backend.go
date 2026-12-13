@@ -193,7 +193,10 @@ func fillCachedRates(client *rates.Client, days []rules.RateDay, dst *rules.Rate
 	return uncached, hit
 }
 
-type readFor struct{ month, today, query, account string }
+type readFor struct {
+	month, today, query, account string
+	stats                        statsFor
+}
 
 type reading struct {
 	readFor
@@ -211,6 +214,7 @@ type reading struct {
 	paired    bool
 	sync      ksync.SyncState
 	version   int64
+	stats     statsReading
 	err       error
 }
 
@@ -264,6 +268,7 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 		}
 		r.sync, errs[7] = b.coord.State()
 		r.paired = b.paired()
+		r.stats = b.readStats(ctx, f.stats)
 		return r, errors.Join(errs[:]...)
 	})
 	r.readFor = f
@@ -309,6 +314,7 @@ func (r reading) apply(st *screen.App) {
 		st.ShowSearch(r.found)
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
+	r.stats.apply(st)
 }
 
 type syncReading struct {

@@ -122,6 +122,7 @@ type CategoryStat struct {
 	Name          string
 	Swatch        int
 	Amount        int64
+	Count         int
 	Subcategories []SubcategoryStat
 }
 
@@ -131,6 +132,7 @@ type SubcategoryStat struct {
 	Icon          string
 	Swatch        int
 	Amount        int64
+	Count         int
 }
 
 type MerchantStat struct {

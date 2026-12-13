@@ -45,6 +45,7 @@ func (a *app) view() {
 	})
 	a.toastHost()
 	a.watchDay(c)
+	a.watchStats()
 	ui.DynamicOn(a.currentRoute, func(r screenRoute) {
 		switch r {
 		case routeCategories:
@@ -145,6 +146,8 @@ func (a *app) mainView() {
 	})
 	a.accountPages()
 	a.accountSheets()
+	a.statsPages()
+	a.budgetPages()
 }
 
 const (
@@ -169,13 +172,6 @@ func floatClearanceSpace() {
 	ui.Column().Key("float-clearance").Style(s.Width(s.Fill), s.Height(floatClearance), s.NoShrink(true))
 }
 
-func (a *app) statsView() {
-	ui.Column().Key("stats").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-		topBar("統計", nil, nil)
-		a.emptyState(emptyPage, statsIcon, "統計還沒有內容", "記下的交易都在本機帳本，這一頁之後會整理成圖表。", nil)
-	})
-}
-
 func iconButton(label string, icon *ui.SVG) ui.Element {
 	return ui.Row().Key(label).Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
 		s.Pressed(s.Opacity(0.5)), s.Disabled(s.Opacity(0.4))).Role(ui.RoleButton).Label(label).Focusable().Children(func() {
@@ -188,6 +184,12 @@ func (a *app) settingsView() {
 	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		topBar("設定", nil, nil)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Padding(t.Space(3), pageX)).Children(func() {
+			ui.Column().Key("bookkeeping").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				cardTitle("記帳")
+				a.card("bookkeeping-card", func() {
+					a.listRow(listItem{key: "budget", title: "預算", icon: budgetIcon, height: singleRow, chevron: true, open: a.state.OpenBudget})
+				})
+			})
 			a.about.view()
 		})
 	})

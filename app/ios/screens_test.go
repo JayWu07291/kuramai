@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
 
@@ -82,6 +83,32 @@ func screenAccounts(t *testing.T, steps ...string) *appTester {
 	return tt
 }
 
+func screenStats(t *testing.T, steps ...string) *appTester {
+	a, tt := statsShown(t)
+	for _, step := range steps {
+		tap(t, tt, step)
+		jobs(a).drain()
+		tt.Frame()
+	}
+	return tt
+}
+
+func screenBudget(t *testing.T) *appTester {
+	a, tt := startedApp(t, func(*app) {})
+	if _, err := a.back.store.Commit(bg, []rules.Change{
+		rules.SaveBudget{Budget: rules.Budget{Total: 500_000, ByCategory: map[string]int64{"food": 400_000}}},
+		spend("l1", "2026-11-03", "lunch", "", 420_000),
+	}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	a.reload()
+	jobs(a).drain()
+	tap(t, tt, "設定", "預算")
+	jobs(a).drain()
+	tt.Frame()
+	return tt
+}
+
 func stills() []still {
 	return []still{
 		{"home", screenHome},
@@ -111,7 +138,19 @@ func stills() []still {
 			return tt
 		}},
 		{"home-search", func(t *testing.T) *appTester { tt := screenHome(t); tap(t, tt, "搜尋"); return tt }},
-		{"stats", screenTab("統計")},
+		{"stats-loading", screenTab("統計")},
+		{"stats", func(t *testing.T) *appTester { return screenStats(t) }},
+		{"stats-bars", func(t *testing.T) *appTester { return screenStats(t, "改看長條圖") }},
+		{"stats-income", func(t *testing.T) *appTester { return screenStats(t, "收入") }},
+		{"stats-balance", func(t *testing.T) *appTester { return screenStats(t, "結餘") }},
+		{"stats-six-months", func(t *testing.T) *appTester { return screenStats(t, "近 6 個月") }},
+		{"stats-category", func(t *testing.T) *appTester { return screenStats(t, "飲食 $420") }},
+		{"stats-list", func(t *testing.T) *appTester { return screenStats(t, "飲食 $420", "晚餐 $300") }},
+		{"stats-merchants", func(t *testing.T) *appTester { return screenStats(t, "全部店家") }},
+		{"stats-range-sheet", func(t *testing.T) *appTester { return screenStats(t, "自訂") }},
+		{"stats-budget-empty", func(t *testing.T) *appTester { return screenStats(t, "預算") }},
+		{"stats-budget-form", func(t *testing.T) *appTester { return screenStats(t, "預算", "設定預算") }},
+		{"budget-page", screenBudget},
 		{"accounts", func(t *testing.T) *appTester { return screenAccounts(t) }},
 		{"accounts-loading", func(t *testing.T) *appTester {
 			a := offlineApp(t)

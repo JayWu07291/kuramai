@@ -135,7 +135,7 @@ func categoryStats(ctx context.Context, q querier, tab string, p span) ([]view.C
 		place[text(v[0])] = i
 		out = append(out, view.CategoryStat{CategoryID: text(v[0]), Name: text(v[1]), Swatch: categorySwatches[i%len(categorySwatches)]})
 	}
-	rows, err := q.Query(ctx, "SELECT s.category_id, s.id, s.name, s.icon, s.swatch, SUM(t.subcat_amount)"+statsFrom+
+	rows, err := q.Query(ctx, "SELECT s.category_id, s.id, s.name, s.icon, s.swatch, SUM(t.subcat_amount), COUNT(*)"+statsFrom+
 		" GROUP BY s.id ORDER BY 6 DESC, s.sort_order, s.rowid", statsArgs(p, []any{tab})...)
 	if err != nil {
 		return nil, err
@@ -149,8 +149,9 @@ func categoryStats(ctx context.Context, q querier, tab string, p span) ([]view.C
 		c := &out[i]
 		used[c.CategoryID] = true
 		c.Amount += integer(v[5])
+		c.Count += int(integer(v[6]))
 		c.Subcategories = append(c.Subcategories, view.SubcategoryStat{
-			SubcategoryID: text(v[1]), Name: text(v[2]), Icon: text(v[3]), Swatch: int(integer(v[4])), Amount: integer(v[5]),
+			SubcategoryID: text(v[1]), Name: text(v[2]), Icon: text(v[3]), Swatch: int(integer(v[4])), Amount: integer(v[5]), Count: int(integer(v[6])),
 		})
 	}
 	out = slices.DeleteFunc(out, func(c view.CategoryStat) bool { return !used[c.CategoryID] })
@@ -211,6 +212,16 @@ func balanceLine(ctx context.Context, q querier, p span) ([]view.BalancePoint, e
 		}
 	}
 	return out, nil
+}
+
+func (s *Store) FirstTransactionDate(ctx context.Context) (string, error) {
+	var out string
+	err := s.reading(func(q querier) error {
+		v, err := scalar(ctx, q, "SELECT COALESCE(MIN(date), '') FROM transactions WHERE deleted_at IS NULL AND kind != ?", string(rules.KindOpeningBalance))
+		out = text(v)
+		return err
+	})
+	return out, err
 }
 
 func (s *Store) StatsDrillDown(ctx context.Context, f view.StatsDrillFilter) ([]view.TransactionView, error) {
