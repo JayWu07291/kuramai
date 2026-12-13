@@ -61,24 +61,20 @@ func TestPastingOrdinaryTextLeavesTheClipboardAlone(t *testing.T) {
 	}
 }
 
-func syncAt(a *screen.App, paired bool, st ksync.SyncState, version int64) {
-	a.SetSyncState(paired, st, version)
-}
-
 func TestTheSyncSummaryNamesTheStateThatNeedsAttentionFirst(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	if got := a.SyncSummary(); got != "未配對" {
 		t.Errorf("未配對時的摘要是 %q", got)
 	}
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusNone, LastSyncAt: "2026-11-12T07:05:00Z", SyncedLedgerVersion: 4}, 4)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, LastSyncAt: "2026-11-12T07:05:00Z", SyncedLedgerVersion: 4}, 4)
 	if got := a.SyncSummary(); got != "今天 15:05" {
 		t.Errorf("今天同步過的摘要是 %q，要 今天 15:05", got)
 	}
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusNone, LastSyncAt: "2026-11-03T07:05:00Z", SyncedLedgerVersion: 4}, 4)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, LastSyncAt: "2026-11-03T07:05:00Z", SyncedLedgerVersion: 4}, 4)
 	if got := a.SyncSummary(); got != "11/3 15:05" {
 		t.Errorf("之前同步過的摘要是 %q，要 11/3 15:05", got)
 	}
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusNone, SyncedLedgerVersion: 4}, 7)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedLedgerVersion: 4}, 7)
 	if got := a.SyncSummary(); got != "3 筆待上傳" {
 		t.Errorf("有待上傳變更的摘要是 %q", got)
 	}
@@ -87,11 +83,11 @@ func TestTheSyncSummaryNamesTheStateThatNeedsAttentionFirst(t *testing.T) {
 		t.Errorf("同步中的摘要是 %q", got)
 	}
 	a.SetSyncing(false)
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusAuthFailed403}, 7)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusAuthFailed403}, 7)
 	if got := a.SyncSummary(); got != "憑證已失效" || a.SyncAlert() != screen.AlertAuth {
 		t.Errorf("403 的摘要是 %q、警示 %v", got, a.SyncAlert())
 	}
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusDiverged}, 7)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusDiverged}, 7)
 	if got := a.SyncSummary(); got != "版本分歧" || a.SyncAlert() != screen.AlertDiverged {
 		t.Errorf("分歧的摘要是 %q、警示 %v", got, a.SyncAlert())
 	}
@@ -99,15 +95,15 @@ func TestTheSyncSummaryNamesTheStateThatNeedsAttentionFirst(t *testing.T) {
 
 func TestTheBannerShowsOfflineOnlyWhenPairedAndAlertsEvenOnline(t *testing.T) {
 	a := screen.New(false, today, screen.Preferences{}, screen.DefaultThemeStore())
-	syncAt(&a, false, ksync.SyncState{Status: ksync.StatusNone}, 3)
+	a.SetSyncState(false, ksync.SyncState{Status: ksync.StatusNone}, 3)
 	if b := a.SyncBanner(); b.Text != "" {
 		t.Errorf("未配對離線時有橫幅 %+v", b)
 	}
-	syncAt(&a, true, ksync.SyncState{Status: ksync.StatusNone, SyncedLedgerVersion: 1}, 3)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedLedgerVersion: 1}, 3)
 	if b := a.SyncBanner(); b.Text != "沒有網路・2 筆待上傳" || b.Action != "" || b.Alert != screen.AlertNone {
 		t.Errorf("已配對離線的橫幅是 %+v", b)
 	}
-	syncAt(&a, true, ksync.SyncState{Status: ksync.StatusNone, SyncedLedgerVersion: 3}, 3)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedLedgerVersion: 3}, 3)
 	if b := a.SyncBanner(); b.Text != "沒有網路" {
 		t.Errorf("沒有待上傳變更的離線橫幅是 %+v", b)
 	}
@@ -115,15 +111,15 @@ func TestTheBannerShowsOfflineOnlyWhenPairedAndAlertsEvenOnline(t *testing.T) {
 	if b := a.SyncBanner(); b.Text != "" {
 		t.Errorf("連線後還有橫幅 %+v", b)
 	}
-	syncAt(&a, true, ksync.SyncState{Status: ksync.StatusAuthFailed403}, 3)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusAuthFailed403}, 3)
 	if b := a.SyncBanner(); b.Text != "憑證已失效，請重新配對" || b.Action != "重新配對" {
 		t.Errorf("403 的橫幅是 %+v", b)
 	}
-	syncAt(&a, true, ksync.SyncState{Status: ksync.StatusDiverged}, 3)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusDiverged}, 3)
 	if b := a.SyncBanner(); b.Text != "雲端與本機版本分歧" || b.Action != "處理" {
 		t.Errorf("分歧的橫幅是 %+v", b)
 	}
-	syncAt(&a, false, ksync.SyncState{Status: ksync.StatusDiverged}, 3)
+	a.SetSyncState(false, ksync.SyncState{Status: ksync.StatusDiverged}, 3)
 	if b := a.SyncBanner(); b.Text != "" || a.SyncAlert() != screen.AlertNone {
 		t.Errorf("解除配對後還有橫幅 %+v", b)
 	}
@@ -131,7 +127,7 @@ func TestTheBannerShowsOfflineOnlyWhenPairedAndAlertsEvenOnline(t *testing.T) {
 
 func TestSnapshotRowsListNewestFirstAndMarkTheCurrentOne(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusNone, SyncedSeq: 41}, 0)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedSeq: 41}, 0)
 	at := time.Date(2026, 11, 12, 7, 5, 0, 0, time.UTC)
 	a.SetSnapshots([]ksync.SnapshotSummary{
 		{Seq: 42, LastModified: at, Size: 1_260_000},
@@ -234,7 +230,7 @@ func TestASnapshotFromANewerAppIsRefusedWithItsFormatShown(t *testing.T) {
 func TestTheDivergencePageComparesTheCloudAndThisPhone(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	info := &ksync.DivergenceInfo{LocalSeq: 41, RemoteSeq: 42, LocalTxCount: 30, RemotePreview: preview(42, "0123456789abcdef", 1, 28)}
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusDiverged, SyncedSeq: 41, SyncedLedgerVersion: 5, Divergence: info}, 7)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusDiverged, SyncedSeq: 41, SyncedLedgerVersion: 5, Divergence: info}, 7)
 	d := a.Divergence()
 	want := screen.DivergenceView{Remote: "#000042", RemoteDetail: "28 筆交易・今天 15:05 上傳", Local: "基於 #000041",
 		LocalDetail: "30 筆交易，2 筆還沒上傳", Next: "#000043"}
@@ -245,9 +241,44 @@ func TestTheDivergencePageComparesTheCloudAndThisPhone(t *testing.T) {
 	info2.LocalSeq = 0
 	info2.RemotePreview = ksync.SnapshotPreview{}
 	info2.PreviewError = "corrupt snapshot"
-	syncAt(a, true, ksync.SyncState{Status: ksync.StatusDiverged, Divergence: &info2}, 7)
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusDiverged, Divergence: &info2}, 7)
 	d = a.Divergence()
 	if d.Local != "沒有同步過" || !d.First || d.RemoteDetail != "讀不到雲端的摘要：corrupt snapshot" {
 		t.Errorf("首次配對的分歧頁是 %+v", d)
+	}
+}
+
+func TestACloudLedgerFromANewerAppAsksForAnUpdateUntilASyncSucceeds(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone}, 0)
+	a.SetNeedsUpdate(true)
+	if b := a.SyncBanner(); b.Text != "雲端帳本要用新版 APP 開啟" || b.Action != "更新" || b.Alert != screen.AlertUpdate {
+		t.Errorf("要更新時的橫幅是 %+v", b)
+	}
+	if a.SyncAlert() != screen.AlertUpdate || a.SyncSummary() != "要更新 APP" {
+		t.Errorf("要更新時的警示 %v、摘要 %q", a.SyncAlert(), a.SyncSummary())
+	}
+	a.SetNeedsUpdate(false)
+	if a.SyncAlert() != screen.AlertNone {
+		t.Errorf("同步成功後還有警示 %v", a.SyncAlert())
+	}
+}
+
+func TestRetryingTheSnapshotListKeepsItsErrorUntilTheAnswer(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetSnapshots(nil, false, errors.New("連不上雲端"))
+	a.RetrySnapshots()
+	if l := a.Snapshots.Peek(); !l.Loading || l.Error != "連不上雲端" {
+		t.Errorf("重試中的快照列表是 %+v，要保留錯誤並標成讀取中", l)
+	}
+	a.SetSnapshots([]ksync.SnapshotSummary{{Seq: 1}}, false, nil)
+	if l := a.Snapshots.Peek(); l.Loading || l.Error != "" || len(l.List) != 1 {
+		t.Errorf("讀到後的快照列表是 %+v", l)
+	}
+}
+
+func TestTheEnvironmentNamesItsChannel(t *testing.T) {
+	if screen.EnvName("prod") != "正式" || screen.EnvName("test") != "測試" {
+		t.Errorf("環境名稱是 %q、%q", screen.EnvName("prod"), screen.EnvName("test"))
 	}
 }

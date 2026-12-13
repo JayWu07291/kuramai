@@ -19,7 +19,7 @@ type PairCode struct {
 	OK             bool
 }
 
-func envName(env string) string {
+func EnvName(env string) string {
 	if env == "prod" {
 		return "正式"
 	}
@@ -46,7 +46,7 @@ func (a *App) ReadPairCode(text, clipboard, channel string) PairCode {
 	case !strings.HasPrefix(text, pairPrefix):
 		a.PairError.Set("這不是配對碼：配對碼以 " + pairPrefix + " 開頭")
 	case errors.Is(err, sync.ErrEnvMismatch):
-		a.PairError.Set("環境不符：這是" + envName(otherEnv(channel)) + "環境的配對碼，這支 APP 是" + envName(channel) + "環境")
+		a.PairError.Set("環境不符：這是" + EnvName(otherEnv(channel)) + "環境的配對碼，這支 APP 是" + EnvName(channel) + "環境")
 	default:
 		a.PairError.Set("配對碼不完整，請在電腦重新複製")
 	}
@@ -59,6 +59,7 @@ const (
 	AlertNone SyncAlert = iota
 	AlertAuth
 	AlertDiverged
+	AlertUpdate
 )
 
 type PairMode int
@@ -76,11 +77,12 @@ type syncUI struct {
 	snapshots  *ui.Signal[bool]
 	pair       *ui.Signal[PairMode]
 	keyID      *ui.Signal[string]
+	update     *ui.Signal[bool]
 }
 
 func newSyncUI() syncUI {
 	return syncUI{syncing: ui.NewSignal(false), open: ui.NewSignal(false), divergence: ui.NewSignal(false),
-		snapshots: ui.NewSignal(false), pair: ui.NewSignal(PairNone), keyID: ui.NewSignal("")}
+		snapshots: ui.NewSignal(false), pair: ui.NewSignal(PairNone), keyID: ui.NewSignal(""), update: ui.NewSignal(false)}
 }
 
 func (a *App) OpenSync()       { a.sync.open.Set(true) }
@@ -146,7 +148,21 @@ func (s SyncStatus) alert() SyncAlert {
 	return AlertNone
 }
 
-func (a *App) SyncAlert() SyncAlert { return a.Sync.Get().alert() }
+func (a *App) SyncAlert() SyncAlert {
+	st := a.Sync.Get()
+	if alert := st.alert(); alert != AlertNone || !st.Paired || !a.sync.update.Get() {
+		return alert
+	}
+	return AlertUpdate
+}
+
+func (a *App) SetNeedsUpdate(on bool) { a.sync.update.Set(on) }
+
+func (a *App) RetrySnapshots() {
+	l := a.Snapshots.Peek()
+	l.Loading = true
+	a.Snapshots.Set(l)
+}
 
 var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
 
@@ -173,10 +189,12 @@ func (a *App) SyncSummary() string {
 	switch {
 	case !st.Paired:
 		return "未配對"
-	case st.alert() == AlertAuth:
+	case a.SyncAlert() == AlertAuth:
 		return "憑證已失效"
-	case st.alert() == AlertDiverged:
+	case a.SyncAlert() == AlertDiverged:
 		return "版本分歧"
+	case a.SyncAlert() == AlertUpdate:
+		return "要更新 APP"
 	case a.sync.syncing.Get():
 		return "同步中…"
 	case st.Pending > 0:
@@ -192,11 +210,13 @@ type SyncBanner struct {
 
 func (a *App) SyncBanner() SyncBanner {
 	st := a.Sync.Get()
-	switch alert := st.alert(); {
+	switch alert := a.SyncAlert(); {
 	case alert == AlertAuth:
 		return SyncBanner{Text: "憑證已失效，請重新配對", Action: "重新配對", Alert: alert}
 	case alert == AlertDiverged:
 		return SyncBanner{Text: "雲端與本機版本分歧", Action: "處理", Alert: alert}
+	case alert == AlertUpdate:
+		return SyncBanner{Text: "雲端帳本要用新版 APP 開啟", Action: "更新", Alert: alert}
 	case !st.Paired || a.online.Get():
 		return SyncBanner{}
 	case st.Pending > 0:

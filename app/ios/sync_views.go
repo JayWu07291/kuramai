@@ -23,6 +23,15 @@ const (
 	skeletonRows = 4
 )
 
+type listStage int
+
+const (
+	listLoading listStage = iota
+	listFailed
+	listEmpty
+	listReady
+)
+
 type syncViewUI struct {
 	pairing    *ui.Signal[bool]
 	resolving  *ui.Signal[bool]
@@ -32,13 +41,6 @@ type syncViewUI struct {
 
 func newSyncViewUI() syncViewUI {
 	return syncViewUI{pairing: ui.NewSignal(false), resolving: ui.NewSignal(false), askUnpair: ui.NewSignal(false), askRestore: ui.NewSignal(false)}
-}
-
-func envLabel(channel string) string {
-	if channel == "prod" {
-		return "正式"
-	}
-	return "測試"
 }
 
 func (a *app) tag(text func() string, color func(roles) s.Color) {
@@ -55,8 +57,11 @@ func (a *app) syncRow() {
 	a.listRow(listItem{key: "sync", title: "同步與備份", icon: cloudIcon, height: singleRow, chevron: true,
 		valueFn: a.state.SyncSummary,
 		valueColor: a.color(func(r roles) s.Color {
-			if a.state.SyncAlert() != screen.AlertNone {
+			switch {
+			case a.state.SyncAlert() != screen.AlertNone:
 				return r.Danger
+			case a.state.Syncing() || a.state.Sync.Get().Pending > 0:
+				return r.Accent
 			}
 			return r.TextMuted
 		}),
@@ -111,7 +116,65 @@ func (a *app) answerBanner() {
 	case screen.AlertDiverged:
 		a.state.OpenSync()
 		a.state.OpenDivergence()
+	case screen.AlertUpdate:
+		a.openSideStore()
 	}
+}
+
+func (a *app) openSideStore() {
+	if err := a.platform.OpenSideStore(); err != nil {
+		a.showError("打不開 SideStore：" + err.Error())
+	}
+}
+
+func (a *app) widePill(label string, icon *ui.SVG, kind pillKind, danger bool, off func() bool, act func()) ui.Element {
+	el := a.pillOf(label, kind, danger, off, act).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto), s.Gap(8))
+	if off == nil {
+		off = func() bool { return false }
+	}
+	el.Children(func() {
+		ui.Icon(icon).Key("icon").Style(s.FontSize(20), s.Order(-1), s.TextColor(a.color(func(r roles) s.Color {
+			switch {
+			case kind == pillPrimary && off():
+				return r.PrimaryDisabledText
+			case kind == pillPrimary:
+				return r.AccentText
+			case danger:
+				return r.Danger
+			}
+			return r.Text
+		})))
+	})
+	return el
+}
+
+func (a *app) envRow(line bool) {
+	ui.Row().Key("env").Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)).Children(func() {
+		ui.Text("目前環境").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
+		a.tag(func() string { return screen.EnvName(a.about.channel) }, textColor)
+		if line {
+			hairline(16)
+		}
+	})
+}
+
+func (a *app) codeBox(key, label, placeholder string, text *ui.Signal[string], bad func() bool, shake *ui.Animated) {
+	focused := ui.NewSignal(false)
+	box := ui.Column().Key(key).Style(s.Width(s.Fill), s.Height(pasteAreaH), s.Padding(12), ui.LivePose(ui.AnimatedPose{X: shake}))
+	a.roundedBox(box, raised, func() ringKind {
+		switch {
+		case bad():
+			return ringDanger
+		case focused.Get():
+			return ringAccent
+		}
+		return ringNone
+	}, inputRadius).Children(func() {
+		area := ui.TextAreaBase(text).Autocorrect(false).Placeholder(placeholder)
+		area.Label(label)
+		area.Style(s.Width(s.Fill), s.Height(s.Fill), s.FontSize(13), s.Font(monoFont), s.Background(s.Transparent))
+		area.OnFocus(func(on bool) { focused.Set(on) })
+	})
 }
 
 func (a *app) syncPages() {
@@ -145,12 +208,7 @@ func (a *app) syncPage() {
 }
 
 func (a *app) envCard() {
-	a.card("env-card", func() {
-		ui.Row().Key("env").Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Text("目前環境").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
-			a.tag(func() string { return envLabel(a.about.channel) }, textColor)
-		})
-	})
+	a.card("env-card", func() { a.envRow(false) })
 }
 
 func (a *app) unpairedPage() {
@@ -162,8 +220,8 @@ func (a *app) unpairedPage() {
 			})
 		})
 		ui.Column().Key("pair-actions").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
-			a.pillOf("掃描 QR code 配對", pillPrimary, false, nil, func() { a.state.OpenPairing(screen.PairCamera) }).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
-			a.pillOf("從剪貼簿貼上配對碼", pillPage, false, nil, a.openPaste).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
+			a.widePill("掃描 QR code 配對", qrIcon, pillPrimary, false, nil, func() { a.state.OpenPairing(screen.PairCamera) })
+			a.widePill("從剪貼簿貼上配對碼", pasteIcon, pillPage, false, nil, a.openPaste)
 		})
 	})
 }
@@ -175,6 +233,8 @@ func (a *app) syncBadge() (string, func(roles) s.Color) {
 		return "憑證已失效", danger
 	case screen.AlertDiverged:
 		return "版本分歧", danger
+	case screen.AlertUpdate:
+		return "要更新 APP", danger
 	}
 	switch {
 	case a.state.Syncing():
@@ -193,6 +253,8 @@ func (a *app) syncDetail() string {
 		return "憑證已失效，請重新配對。本機照常可以記帳。"
 	case screen.AlertDiverged:
 		return "雲端和本機的版本分歧，請選一邊。"
+	case screen.AlertUpdate:
+		return "雲端帳本要用新版 APP 開啟，請到 SideStore 更新。"
 	}
 	return "最後同步：" + a.state.LastSync()
 }
@@ -214,7 +276,7 @@ func (a *app) statusCard() {
 					return r.Accent
 				})))
 			})
-			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Text("Cloudflare R2 加密同步").Style(s.FontSize(17), s.FontWeight(s.Semibold))
 				ui.Text(a.syncDetail).Style(s.FontSize(13), s.TextColor(a.color(func(r roles) s.Color {
 					if alerted() {
@@ -226,30 +288,27 @@ func (a *app) statusCard() {
 			a.tag(func() string { text, _ := a.syncBadge(); return text }, func(r roles) s.Color { _, c := a.syncBadge(); return c(r) })
 			hairline(16)
 		})
-		row := func(key, title string, value func() string, line func() float32) {
+		row := func(key, title string, value func() string, color func(roles) s.Color, font string, line func() float32) {
 			ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)).Children(func() {
-				ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
-				ui.Text(value).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				ui.Text(title).Style(s.NoShrink(true), s.FontSize(17))
+				attrs := []s.Attr{s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.End), s.FontSize(13), s.SingleLine(true), s.TextColor(a.color(color))}
+				if font != "" {
+					attrs = append(attrs, s.Font(font))
+				}
+				ui.Text(value).Style(attrs...)
 				hairlineOf(line)
 			})
 		}
-		always := func() float32 { return 16 }
-		never := func() float32 { return 0 }
-		ui.Row().Key("env").Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)).Children(func() {
-			ui.Text("目前環境").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
-			a.tag(func() string { return envLabel(a.about.channel) }, textColor)
-			hairline(16)
-		})
-		row("seq", "已同步序號", a.state.SyncedSeq, always)
+		a.envRow(true)
 		pending := func() bool { return a.state.Sync.Get().Pending > 0 }
-		row("key", "加密金鑰", a.state.SyncKey, func() float32 {
+		row("seq", "已同步序號", func() string { return a.state.SyncedSeq() + "・金鑰 " + a.state.SyncKey() }, muted, monoFont, func() float32 {
 			if pending() {
 				return 16
 			}
 			return 0
 		})
 		ui.Show(pending, func() {
-			row("pending", "待上傳變更", func() string { return fmt.Sprintf("%d 筆", a.state.Sync.Get().Pending) }, never)
+			row("pending", "待上傳變更", func() string { return fmt.Sprintf("%d 筆", a.state.Sync.Get().Pending) }, accent, "", func() float32 { return 0 })
 		})
 	})
 }
@@ -261,19 +320,21 @@ func (a *app) pairedPage() {
 			ui.DynamicOn(a.state.SyncAlert, func(alert screen.SyncAlert) {
 				switch alert {
 				case screen.AlertAuth:
-					a.pillOf("重新配對", pillPrimary, false, nil, func() { a.state.OpenPairing(screen.PairCamera) }).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
+					a.widePill("重新配對", qrIcon, pillPrimary, false, nil, func() { a.state.OpenPairing(screen.PairCamera) })
 				case screen.AlertDiverged:
-					a.pillOf("處理版本分歧", pillPrimary, false, nil, a.state.OpenDivergence).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
+					a.widePill("處理版本分歧", warningIcon, pillPrimary, false, nil, a.state.OpenDivergence)
+				case screen.AlertUpdate:
+					a.widePill("前往 SideStore 更新", downIcon, pillPrimary, false, nil, a.openSideStore)
 				default:
-					off := func() bool { return !a.state.Online() || a.state.Syncing() }
-					spin := spinWhile(a.state.Syncing)
-					a.pillOf("立即同步", pillPrimary, false, off, a.manualSync).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto), s.Gap(8)).Children(func() {
-						ui.Icon(refreshIcon).Key("icon").Style(s.FontSize(20), s.Order(-1), s.Rotate(spin), s.TextColor(a.color(func(r roles) s.Color {
-							if off() {
-								return r.PrimaryDisabledText
-							}
-							return r.AccentText
-						})))
+					ui.DynamicOn(a.state.Syncing, func(busy bool) {
+						label := "立即同步"
+						if busy {
+							label = "同步中…"
+						}
+						spin := spinWhile(a.state.Syncing)
+						a.pillOf(label, pillPrimary, false, nil, a.manualSync).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto), s.Gap(8)).Children(func() {
+							ui.Icon(refreshIcon).Key("icon").Style(s.FontSize(20), s.Order(-1), s.Rotate(spin), s.TextColor(a.color(func(r roles) s.Color { return r.AccentText })))
+						})
 					})
 				}
 			})
@@ -285,6 +346,7 @@ func (a *app) pairedPage() {
 				})
 			})
 			a.pillOf("解除配對", pillPage, true, nil, func() { a.syncView.askUnpair.Set(true) }).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
+			ui.Column().Style(s.Width(s.Fill), s.Height(floatOffset), s.NoShrink(true))
 		})
 	})
 }
@@ -295,13 +357,21 @@ func (a *app) openSnapshots() {
 		a.showError("沒有網路，連上網路後才能看歷史快照")
 		return
 	}
+	a.state.SetSnapshots(nil, true, nil)
 	a.state.OpenSnapshots()
+	a.loadSnapshots()
+}
+
+func (a *app) retrySnapshots() {
+	a.state.RetrySnapshots()
 	a.loadSnapshots()
 }
 
 func (a *app) openPaste() {
 	text := a.platform.ClipboardRead()
-	if !strings.HasPrefix(strings.TrimSpace(text), pairPrefix) {
+	if strings.HasPrefix(strings.TrimSpace(text), pairPrefix) {
+		a.platform.ClipboardClear()
+	} else {
 		text = ""
 	}
 	a.state.OpenPairing(screen.PairPaste)
@@ -322,12 +392,12 @@ func (a *app) cameraPage() {
 			})
 			ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(0, pageX), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Text("對準電腦終端機上的 QR code").Style(s.FontSize(15), s.TextAlign(s.Center))
-				ui.Text("目前環境："+envLabel(a.about.channel)+"，別的環境的配對碼會被拒絕").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
+				ui.Text("目前環境："+screen.EnvName(a.about.channel)+"，別的環境的配對碼會被拒絕").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
 				ui.Text(a.state.PairError).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center))
 			})
 		}
 		ui.Column().Key("camera-actions").Style(s.Width(s.Fill), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
-			a.pillOf("改用剪貼簿貼上", pillPage, false, nil, a.openPaste).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
+			a.widePill("改用剪貼簿貼上", pasteIcon, pillPage, false, nil, a.openPaste)
 		})
 	})
 }
@@ -360,17 +430,7 @@ func (a *app) pasteSheet() {
 	}
 	ui.Watch(a.state.PairText.Get, func(_, _ string) { a.state.PairError.Set("") })
 	a.bottomSheetOf(sheetSpec{title: "從剪貼簿貼上配對碼", close: a.state.ClosePairing, body: func() {
-		box := ui.Column().Key("pair-box").Style(s.Width(s.Fill), s.Height(pasteAreaH), s.Padding(12), ui.LivePose(ui.AnimatedPose{X: shake}))
-		a.roundedBox(box, raised, func() ringKind {
-			if a.state.PairError.Get() != "" {
-				return ringDanger
-			}
-			return ringNone
-		}, inputRadius).Children(func() {
-			area := ui.TextAreaBase(a.state.PairText).Autocorrect(false).Placeholder(pairPrefix + "…")
-			area.Label("配對碼")
-			area.Style(s.Width(s.Fill), s.Height(s.Fill), s.FontSize(13), s.Font(monoFont), s.Background(s.Transparent))
-		})
+		a.codeBox("pair-box", "配對碼", pairPrefix+"…", a.state.PairText, func() bool { return a.state.PairError.Get() != "" }, shake)
 		ui.Text(func() string {
 			if msg := a.state.PairError.Get(); msg != "" {
 				return msg
@@ -389,7 +449,13 @@ func (a *app) pasteSheet() {
 
 func (a *app) divergencePage() {
 	view := ui.NewMemo(a.state.Divergence)
-	a.pushPage("divergence-page", "版本分歧", a.state.CloseDivergence, nil, func() {
+	title := func() string {
+		if view.Get().First {
+			return "首次配對版本選擇"
+		}
+		return "版本分歧"
+	}
+	a.pushPageOf("divergence-page", title, a.state.CloseDivergence, nil, func() {
 		themeScroll("divergence-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(16, pageX, 0)).Children(func() {
 				ui.Text(func() string {
@@ -398,12 +464,12 @@ func (a *app) divergencePage() {
 					}
 					return "雲端有別台裝置上傳的新版本，這台 iPhone 也有還沒上傳的變更。不會自動合併，請選一邊："
 				}).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
-				side := func(key, title string, seq, detail, note func() string) {
+				side := func(key, title string, seq, detail, note func() string, seqColor func(roles) s.Color) {
 					a.card(key, func() {
-						ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(6)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
 							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 								ui.Text(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17), s.FontWeight(s.Semibold))
-								a.tag(seq, textColor)
+								a.tag(seq, seqColor)
 							})
 							ui.Text(detail).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 							ui.Text(note).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
@@ -411,17 +477,17 @@ func (a *app) divergencePage() {
 					})
 				}
 				side("remote", "雲端最新版本", func() string { return view.Get().Remote }, func() string { return view.Get().RemoteDetail },
-					func() string { return "選這邊時，本機舊檔會先備份，再換成雲端的版本。" })
+					func() string { return "選這邊時，本機舊檔會先備份，再換成雲端的版本。" }, accent)
 				side("local", "這台 iPhone 的版本", func() string { return view.Get().Local }, func() string { return view.Get().LocalDetail },
 					func() string {
 						return "選這邊時，本機帳本會上傳成 " + view.Get().Next + "，雲端原本的版本留在歷史快照。"
-					})
+					}, textColor)
 			})
 		})
 		ui.Column().Key("divergence-actions").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
 			busy := a.syncView.resolving.Get
-			a.pillOf("改用雲端版本", pillPrimary, false, busy, func() { a.resolve(ksync.ResolveUseRemote) }).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
-			a.pillOf("以本機版本強制上傳", pillPage, false, busy, func() { a.resolve(ksync.ResolveForcePushLocal) }).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
+			a.widePill("改用雲端版本", sellIcon, pillPrimary, false, busy, func() { a.resolve(ksync.ResolveUseRemote) })
+			a.widePill("以本機版本強制上傳", buyIcon, pillPage, false, busy, func() { a.resolve(ksync.ResolveForcePushLocal) })
 		})
 	})
 }
@@ -432,27 +498,27 @@ func (a *app) snapshotsPage() {
 		themeScroll("snapshots-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(16, pageX, 0)).Children(func() {
 				ui.Text("雲端保留最近 30 份和 30 天內的快照。還原前會驗證完整性和資料格式。").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4))
-				ui.DynamicOn(func() int {
+				ui.DynamicOn(func() listStage {
 					l := list.Get()
 					switch {
-					case l.Loading:
-						return 0
 					case l.Error != "":
-						return 1
+						return listFailed
+					case l.Loading:
+						return listLoading
 					case len(l.List) == 0:
-						return 2
+						return listEmpty
 					}
-					return 3
-				}, func(stage int) {
+					return listReady
+				}, func(stage listStage) {
 					switch stage {
-					case 0:
+					case listLoading:
 						a.snapshotSkeleton()
-					case 1:
+					case listFailed:
 						ui.DynamicOn(func() string { return list.Get().Error }, func(msg string) {
 							a.emptyState(emptyPage, warningIcon, "讀不到歷史快照", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true,
-								busy: func() bool { return list.Get().Loading }, do: a.loadSnapshots})
+								busy: func() bool { return list.Get().Loading }, do: a.retrySnapshots})
 						})
-					case 2:
+					case listEmpty:
 						a.emptyState(emptyPage, historyIcon, "雲端還沒有快照", "記帳後會自動上傳第 1 份快照。", nil)
 					default:
 						a.snapshotList()
@@ -480,6 +546,12 @@ func (a *app) snapshotSkeleton() {
 
 func (a *app) snapshotList() {
 	rows := a.state.SnapshotRows
+	last := ui.NewMemo(func() string {
+		if all := rows(); len(all) > 0 {
+			return all[len(all)-1].Title
+		}
+		return ""
+	})
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		cardTitle("R2 加密快照，新的在前")
 		a.card("snapshot-card", func() {
@@ -489,8 +561,13 @@ func (a *app) snapshotList() {
 					value = "目前版本"
 				}
 				a.listRow(listItem{key: r.Title, title: r.Title, detail: r.Detail, value: value, icon: historyIcon, chevron: true,
-					lineFn: lineUnlessLast(rows, func(x screen.SnapshotRow) string { return x.Title }, r.Title, iconLine),
-					open:   func() { a.pickSnapshot(r.Seq) }})
+					lineFn: func() float32 {
+						if last.Get() == r.Title {
+							return 0
+						}
+						return iconLine
+					},
+					open: func() { a.pickSnapshot(r.Seq) }})
 			})
 		})
 	})
@@ -513,7 +590,24 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 			a.state.CloseSnapshot()
 		}
 	}
-	a.bottomSheetOf(sheetSpec{title: sh.Title(), close: closeSheet, body: func() {
+	keyShake := ui.NewAnimated(0, ui.Animation{})
+	status := func() (string, func(roles) s.Color) {
+		switch sh.Stage.Get() {
+		case screen.SnapshotReady:
+			return "可還原", accent
+		case screen.SnapshotNeedsKey:
+			return "需舊金鑰", accent
+		case screen.SnapshotTooNew:
+			return "版本過高", danger
+		case screen.SnapshotFailed:
+			return "讀不到", danger
+		}
+		return "讀取中", muted
+	}
+	trailing := func() {
+		a.tag(func() string { t, _ := status(); return t }, func(r roles) s.Color { _, c := status(); return c(r) })
+	}
+	a.bottomSheetOf(sheetSpec{title: sh.Title(), close: closeSheet, trailing: trailing, body: func() {
 		a.rounded(ui.Column().Key("facts").Style(s.Width(s.Fill), s.Overflow(s.Clip)), raised, cardRadius).Children(func() {
 			for i := range 3 {
 				ui.Row().Key(fmt.Sprint("fact-", i)).Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)).Children(func() {
@@ -541,17 +635,7 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 				note(func() string {
 					return "這份快照用換鎖前的金鑰 " + sh.KeyID() + " 加密。貼上它的 kuramai-key:v1: 復原金鑰，只用來解開這一份，不會取代現在的金鑰。"
 				}, muted)
-				box := ui.Column().Key("key-box").Style(s.Width(s.Fill), s.Height(pasteAreaH), s.Padding(12))
-				a.roundedBox(box, raised, func() ringKind {
-					if sh.Error.Get() != "" {
-						return ringDanger
-					}
-					return ringNone
-				}, inputRadius).Children(func() {
-					area := ui.TextAreaBase(sh.KeyText).Autocorrect(false).Placeholder(keyPrefix + "…")
-					area.Label("復原金鑰")
-					area.Style(s.Width(s.Fill), s.Height(s.Fill), s.FontSize(13), s.Font(monoFont), s.Background(s.Transparent))
-				})
+				a.codeBox("key-box", "復原金鑰", keyPrefix+"…", sh.KeyText, func() bool { return sh.Error.Get() != "" }, keyShake)
 				ui.Text(sh.Error.Get).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger))
 			case screen.SnapshotTooNew:
 				note(func() string {
@@ -574,13 +658,10 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 						return
 					}
 					a.platform.Haptic(HapticError)
+					refuse(keyShake)
 				}).Style(full...)
 			case screen.SnapshotTooNew:
-				a.pillOf("前往 SideStore 更新", pillPrimary, false, nil, func() {
-					if err := a.platform.OpenSideStore(); err != nil {
-						a.showError("打不開 SideStore：" + err.Error())
-					}
-				}).Style(full...)
+				a.pillOf("前往 SideStore 更新", pillPrimary, false, nil, a.openSideStore).Style(full...)
 			case screen.SnapshotFailed:
 				a.pillOf("重試", pillPanel, false, sh.Busy.Get, func() { a.inspectSnapshot(sh, sh.Key()) }).Style(full...)
 			}
@@ -624,6 +705,10 @@ func (a *app) pairWith(creds ksync.Credentials) {
 			a.platform.Haptic(HapticError)
 			a.state.PairError.Set("雲端拒絕這組憑證（403），請在電腦重新產生配對碼")
 			a.reloadSync()
+		case errors.Is(err, ksync.ErrUnsupportedUserVersion):
+			a.state.ClosePairing()
+			a.state.SetNeedsUpdate(true)
+			a.reloadSync()
 		case isNetwork(err):
 			a.state.ClosePairing()
 			a.showToast("已配對，連上網路後會同步")
@@ -638,6 +723,11 @@ func (a *app) pairWith(creds ksync.Credentials) {
 
 func (a *app) manualSync() {
 	if a.state.Syncing() || a.backend() == nil {
+		return
+	}
+	if !a.state.Online() {
+		a.platform.Haptic(HapticError)
+		a.showError("沒有網路，連上網路後再同步")
 		return
 	}
 	a.state.SetSyncing(true)
@@ -669,7 +759,11 @@ func (a *app) resolve(choice ksync.Resolution) {
 		a.syncView.resolving.Set(false)
 		if err != nil {
 			a.platform.Haptic(HapticError)
-			a.showError("沒有完成：" + err.Error())
+			if errors.Is(err, ksync.ErrUnsupportedUserVersion) {
+				a.state.SetNeedsUpdate(true)
+			} else {
+				a.showError("沒有完成：" + err.Error())
+			}
 			a.reloadSync()
 			return
 		}
@@ -686,7 +780,6 @@ func (a *app) resolve(choice ksync.Resolution) {
 }
 
 func (a *app) loadSnapshots() {
-	a.state.SetSnapshots(nil, true, nil)
 	var list []ksync.SnapshotSummary
 	var err error
 	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {

@@ -415,3 +415,62 @@ func TestSyncPagesHaveCleanReactivity(t *testing.T) {
 	tt.Advance(settleTime)
 	assertCleanReactivity(t, tt.Tester)
 }
+
+func TestOpeningThePasteSheetTakesThePairCodeOffTheClipboard(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt := startedApp(t, func(*app) {})
+	openSyncPage(t, a, tt)
+	p := a.platform.(*fakePlatform)
+	p.clipboard = pairCodeOf(t, creds)
+	tap(t, tt, "從剪貼簿貼上配對碼")
+	if p.cleared != 1 || p.clipboard != "" {
+		t.Errorf("打開貼上 Sheet 後剪貼簿清了 %d 次、還有 %q", p.cleared, p.clipboard)
+	}
+	tap(t, tt, "關閉")
+	if a.back.paired() {
+		t.Error("沒有按配對就配對了")
+	}
+}
+
+func TestSyncNowStaysPressableOfflineAndSaysWhy(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt := startedApp(t, func(a *app) {
+		_ = a.creds.Save(creds)
+		setOffline(a)
+	})
+	openSyncPage(t, a, tt)
+	tap(t, tt, "立即同步")
+	tt.Frame()
+	wantTexts(t, tt, "沒有網路，連上網路後再同步")
+}
+
+func TestACloudLedgerFromANewerAppPointsToSideStore(t *testing.T) {
+	srv, creds := cloud(t)
+	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	a, tt := pairedApp(t, creds)
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "雲端帳本要用新版 APP 開啟")
+	tap(t, tt, "更新")
+	if p := a.platform.(*fakePlatform); p.sideStore != 1 {
+		t.Errorf("打開 SideStore %d 次，要 1 次", p.sideStore)
+	}
+}
+
+func TestRetryingTheSnapshotListKeepsItsEmptyState(t *testing.T) {
+	srv, creds := cloud(t)
+	a, tt := pairedApp(t, creds)
+	openSyncPage(t, a, tt)
+	srv.Close()
+	tap(t, tt, "歷史快照還原")
+	jobs(a).drain()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "讀不到歷史快照")
+	tap(t, tt, "重試")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "讀不到歷史快照")
+	jobs(a).drain()
+}
