@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/screen"
@@ -49,18 +48,16 @@ func statsOrder(tab string, period view.StatsPeriod) int {
 
 func statsKey(tab string, period view.StatsPeriod) string { return tab + "/" + string(period) }
 
-func statsKeyOrder(key string) int {
-	tab, period, _ := strings.Cut(key, "/")
-	return statsOrder(tab, view.StatsPeriod(period))
-}
-
 func (a *app) statsView() {
 	current := func() string { return statsKey(a.state.StatsTab(), a.state.StatsPeriod()) }
 	pg := newPager(ui.Untrack(current))
 	scrolls := map[string]*ui.ScrollState{}
+	order := map[string]int{}
 	for _, k := range statsKinds {
 		for _, p := range statsPeriodNames {
-			scrolls[statsKey(k.tab, p.period)] = ui.NewScrollState()
+			key := statsKey(k.tab, p.period)
+			scrolls[key] = ui.NewScrollState()
+			order[key] = statsOrder(k.tab, p.period)
 		}
 	}
 	shrinkOnScroll(func() float32 { return scrolls[pg.current.Get()].Y() }, a.capsuleMini)
@@ -69,7 +66,7 @@ func (a *app) statsView() {
 			return
 		}
 		scrolls[key].ScrollTo(0, 0)
-		pg.push(key, direction(statsKeyOrder(old), statsKeyOrder(key)))
+		pg.push(key, direction(order[old], order[key]))
 	})
 	ui.Column().Key("stats").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Row().Key("stats-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -113,7 +110,9 @@ func (a *app) statsControls() {
 }
 
 func (a *app) applyStatsRange() {
-	if ui.Untrack(a.state.StatsPeriod) == view.PeriodCustom {
+	d := ui.Untrack(a.state.StatsRangeDraft)
+	span := ui.Untrack(a.state.StatsRange)
+	if d != nil && ui.Untrack(a.state.StatsPeriod) == view.PeriodCustom && (d.Start.Peek() != span.Start || d.End.Peek() != span.End) {
 		a.stats.step = 1
 	}
 	a.state.ApplyStatsRangeDraft()
@@ -187,7 +186,8 @@ func (a *app) stepper(key string, label, prev, next func() string, atMin, atMax 
 func (a *app) statsBody(l screen.StatsLens) {
 	ui.DynamicOn(l.Query, func(q view.StatsQuery) {
 		attrs := []s.Attr{s.Width(s.Fill), s.NoShrink(true)}
-		if a.stats.step != 0 {
+		shown := ui.Untrack(func() bool { return a.state.StatsTab() == l.Tab() && a.state.StatsPeriod() == l.Period() })
+		if shown && a.stats.step != 0 {
 			attrs = append(attrs, daySlide(a.stats.step)...)
 			a.stats.step = 0
 		}

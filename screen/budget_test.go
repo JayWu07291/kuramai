@@ -239,7 +239,7 @@ func TestABudgetUsedUpExactlyIsFlaggedLikeOverspending(t *testing.T) {
 	s := statsApp(t)
 	loaded(s, novExpense(), octExpense())
 	s.SetThisMonthBudget(budgetOf(10_000_000, 10_000_000))
-	if r, _ := s.StatsBudgetRow(); r.Detail != "預算用完了" || !r.Danger || r.Percent != "100%" {
+	if r, _ := s.StatsNow().BudgetRow(); r.Detail != "預算用完了" || !r.Danger || r.Percent != "100%" {
 		t.Errorf("統計的預算列 %+v", r)
 	}
 }

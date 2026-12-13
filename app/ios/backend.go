@@ -314,6 +314,7 @@ func (r reading) apply(st *screen.App) {
 		st.ShowSearch(r.found)
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
+	r.stats.version = r.version
 	r.stats.apply(st)
 }
 

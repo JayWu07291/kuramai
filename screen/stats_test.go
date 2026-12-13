@@ -2,6 +2,7 @@ package screen_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -108,7 +109,7 @@ func TestEachPeriodComparesWithTheOneBeforeExceptCustom(t *testing.T) {
 			t.Errorf("%s 的前一段 %+v（%v），要 %+v", c.period, prev, ok, c.prev)
 		}
 		loaded(a, novExpense(), octExpense())
-		if s := a.StatsSummary(); s.Compare != c.text || s.Total != "$820" || s.Label != "總支出" {
+		if s := a.StatsNow().Summary(); s.Compare != c.text || s.Total != "$820" || s.Label != "總支出" {
 			t.Errorf("%s 的總計 %+v，要 %q", c.period, s, c.text)
 		}
 	}
@@ -123,32 +124,32 @@ func TestEachPeriodComparesWithTheOneBeforeExceptCustom(t *testing.T) {
 	cur := novExpense()
 	cur.PrevTotal = nil
 	loaded(a, cur, view.StatsData{})
-	if s := a.StatsSummary(); s.Compare != "" || a.StatsStepper().Label != "2026/11/01 – 2026/11/12" {
+	if s := a.StatsNow().Summary(); s.Compare != "" || a.StatsStepper().Label != "2026/11/01 – 2026/11/12" {
 		t.Errorf("自訂期間 %+v、%q", s, a.StatsStepper().Label)
 	}
 }
 
 func TestTheSummaryWaitsForItsOwnQueryAndShowsFailures(t *testing.T) {
 	a := statsApp(t)
-	if s := a.StatsSummary(); s.Stage != screen.StatsLoading {
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsLoading {
 		t.Errorf("還沒讀到 %+v", s)
 	}
 	a.SetStats(view.StatsQuery{Tab: view.TabIncome, Period: view.PeriodMonth, Anchor: "2026-11"}, novExpense())
-	if s := a.StatsSummary(); s.Stage != screen.StatsLoading {
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsLoading {
 		t.Errorf("別的查詢的結果不算 %+v", s)
 	}
 	a.StatsFailed(a.StatsQuery(), errors.New("磁碟壞了"))
-	if s := a.StatsSummary(); s.Stage != screen.StatsFailed || s.Error != "磁碟壞了" {
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsFailed || s.Error != "磁碟壞了" {
 		t.Errorf("讀取失敗 %+v", s)
 	}
 	a.SetStats(a.StatsQuery(), view.StatsData{})
-	if s := a.StatsSummary(); s.Stage != screen.StatsEmpty || s.EmptyTitle != "這個月沒有支出" {
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsEmpty || s.EmptyTitle != "這個月沒有支出" {
 		t.Errorf("沒有支出 %+v", s)
 	}
 	a.ChooseStatsTab(view.TabIncome)
 	a.ChooseStatsPeriod(view.PeriodYear)
 	a.SetStats(a.StatsQuery(), view.StatsData{})
-	if s := a.StatsSummary(); s.EmptyTitle != "這段期間沒有收入" || s.EmptyText != "收入記下後會出現在這裡。" {
+	if s := a.StatsNow().Summary(); s.EmptyTitle != "這段期間沒有收入" || s.EmptyText != "收入記下後會出現在這裡。" {
 		t.Errorf("今年沒有收入 %+v", s)
 	}
 }
@@ -156,7 +157,7 @@ func TestTheSummaryWaitsForItsOwnQueryAndShowsFailures(t *testing.T) {
 func TestCategoryRowsSortByAmountAndCompareWithThePreviousPeriod(t *testing.T) {
 	a := statsApp(t)
 	loaded(a, novExpense(), octExpense())
-	rows := a.StatsRows()
+	rows := a.StatsNow().Rows()
 	var got []string
 	for _, r := range rows {
 		got = append(got, r.Name+" "+r.Detail+" "+r.Amount+" "+r.Delta)
@@ -169,7 +170,7 @@ func TestCategoryRowsSortByAmountAndCompareWithThePreviousPeriod(t *testing.T) {
 		t.Errorf("飲食的圖示 %q、色票 %d；交通的說明 %q", rows[0].Icon, rows[0].Swatch, rows[1].DeltaLabel)
 	}
 	a.ToggleStatsSort()
-	if r := a.StatsRows(); r[0].Name != "其他" || r[2].Name != "飲食" {
+	if r := a.StatsNow().Rows(); r[0].Name != "其他" || r[2].Name != "飲食" {
 		t.Errorf("由小到大 %+v", r)
 	}
 }
@@ -177,47 +178,47 @@ func TestCategoryRowsSortByAmountAndCompareWithThePreviousPeriod(t *testing.T) {
 func TestTheRingAndBarsDrawOnlyCategoriesThatSpent(t *testing.T) {
 	a := statsApp(t)
 	loaded(a, novExpense(), octExpense())
-	if a.StatsChart() != screen.ChartRing {
+	if a.StatsNow().Chart() != screen.ChartRing {
 		t.Fatal("月統計一開始是圓環圖")
 	}
-	slicesOf := a.StatsSlices()
+	slicesOf := a.StatsNow().Slices()
 	if len(slicesOf) != 2 || slicesOf[0].ID != "food" || slicesOf[0].Share != float32(600)/850 || slicesOf[1].Percent != "29%" {
 		t.Fatalf("圓環 %+v，要飲食與交通兩段", slicesOf)
 	}
 	if p := slicesOf[0].Parts; len(p) != 2 || p[0].ID != "lunch" || p[0].Swatch != 2 {
 		t.Errorf("飲食的長條分段 %+v", p)
 	}
-	if c := a.StatsCenter(); c.Name != "總支出" || c.Amount != "$820" || c.Note != "比 10 月多 $320" {
+	if c := a.StatsNow().Center(); c.Name != "總支出" || c.Amount != "$820" || c.Note != "比 10 月多 $320" {
 		t.Errorf("圓環中間 %+v", c)
 	}
 	a.PickStatsCategory("transport")
-	if c := a.StatsCenter(); c.Name != "交通" || c.Amount != "$250" || c.Note != "29%" {
+	if c := a.StatsNow().Center(); c.Name != "交通" || c.Amount != "$250" || c.Note != "29%" {
 		t.Errorf("選了交通 %+v", c)
 	}
-	if l := a.StatsLegend(); len(l) != 2 || !l[1].Picked || !l[0].Dim {
+	if l := a.StatsNow().Legend(); len(l) != 2 || !l[1].Picked || !l[0].Dim {
 		t.Errorf("圖例 %+v", l)
 	}
 	a.ToggleStatsChart()
-	if a.StatsChart() != screen.ChartBars || a.StatsPicked() != "" {
+	if a.StatsNow().Chart() != screen.ChartBars || a.StatsPicked() != "" {
 		t.Fatal("切換後要是長條圖，並取消選取")
 	}
 	a.PickStatsCategory("transport")
-	if c := a.StatsCallout(); c.Name != "交通" || c.Value != "29%・$250" {
+	if c := a.StatsNow().Callout(); c.Name != "交通" || c.Value != "29%・$250" {
 		t.Errorf("長條圖選了交通 %+v", c)
 	}
 	a.PickStatsCategory("transport")
-	if c := a.StatsCallout(); c.Name != "飲食" {
+	if c := a.StatsNow().Callout(); c.Name != "飲食" {
 		t.Errorf("沒選時標出最大的飲食 %+v", c)
 	}
-	if l := a.StatsLegend(); len(l) != 2 || l[0].Name != "午餐" || l[0].Percent != "53%" || l[0].SubcategoryID != "lunch" {
+	if l := a.StatsNow().Legend(); len(l) != 2 || l[0].Name != "午餐" || l[0].Percent != "53%" || l[0].SubcategoryID != "lunch" {
 		t.Errorf("長條圖的圖例列出飲食的子類別 %+v", l)
 	}
 	a.ChooseStatsPeriod(view.PeriodSixMonth)
-	if a.StatsChart() != screen.ChartBars {
+	if a.StatsNow().Chart() != screen.ChartBars {
 		t.Error("近 6 個月一開始是長條圖")
 	}
 	a.ChooseStatsPeriod(view.PeriodMonth)
-	if a.StatsChart() != screen.ChartBars {
+	if a.StatsNow().Chart() != screen.ChartBars {
 		t.Error("每個期間記住自己的圖")
 	}
 }
@@ -229,16 +230,16 @@ func TestMerchantsShowTheTopFiveAndTheCount(t *testing.T) {
 		d.Merchants = append(d.Merchants, view.MerchantStat{MerchantID: string(rune('a' + i)), Name: "店" + string(rune('A'+i)), Count: 1, Amount: int64(10_000 - i*1000)})
 	}
 	loaded(a, d, octExpense())
-	top, count := a.StatsMerchants()
+	top, count := a.StatsNow().Merchants()
 	if len(top) != 5 || count != "7 家" || top[0].Name != "鼎泰豐" || top[0].Detail != "2 筆" || top[0].Delta != "↓ $50" {
 		t.Errorf("前 5 家 %+v、%q", top, count)
 	}
-	if all := a.StatsAllMerchants(); len(all.Rows) != 7 || all.Label != "2026 年 11 月・支出・7 家" || all.Big != "$640" || all.Small != "有填店家的支出" {
+	if all := a.StatsNow().AllMerchants(); len(all.Rows) != 7 || all.Label != "2026 年 11 月・支出・7 家" || all.Big != "$640" || all.Small != "有填店家的支出" {
 		t.Errorf("全部店家 %+v", all)
 	}
 	a.ChooseStatsTab(view.TabIncome)
 	loaded(a, d, octExpense())
-	if top, _ := a.StatsMerchants(); len(top) != 0 {
+	if top, _ := a.StatsNow().Merchants(); len(top) != 0 {
 		t.Errorf("收入不列店家 %+v", top)
 	}
 }
@@ -246,25 +247,25 @@ func TestMerchantsShowTheTopFiveAndTheCount(t *testing.T) {
 func TestBalanceListsNonEmptyBucketsNewestFirst(t *testing.T) {
 	a := statsApp(t)
 	a.ChooseStatsTab(view.TabBalance)
-	if a.StatsChart() != screen.ChartLine {
+	if a.StatsNow().Chart() != screen.ChartLine {
 		t.Fatal("結餘是折線圖")
 	}
 	a.SetStats(a.StatsQuery(), view.StatsData{Total: 700_000, BalanceLine: []view.BalancePoint{
 		{Bucket: "2026-11-01"}, {Bucket: "2026-11-02", Income: 1_000_000, Expense: 200_000, Net: 800_000}, {Bucket: "2026-11-03", Expense: 100_000, Net: -100_000},
 	}})
-	if s := a.StatsSummary(); s.Label != "結餘" || s.Total != "$700" {
+	if s := a.StatsNow().Summary(); s.Label != "結餘" || s.Total != "$700" {
 		t.Errorf("結餘總計 %+v", s)
 	}
-	rows := a.StatsBalanceRows()
+	rows := a.StatsNow().BalanceRows()
 	if len(rows) != 2 || rows[0].ID != "2026-11-03" || rows[0].Name != "11/3 星期二" || rows[0].Detail != "收入 $0・支出 $100" || rows[0].Amount != "$-100" || rows[0].Tone != screen.ToneExpense {
 		t.Errorf("每天的結餘 %+v", rows)
 	}
-	if l := a.StatsLine(); len(l.Points) != 3 || !l.Daily || l.Points[1].Income != 1_000_000 {
+	if l := a.StatsNow().Line(); len(l.Points) != 3 || !l.Daily || l.Points[1].Income != 1_000_000 {
 		t.Errorf("折線 %+v", l)
 	}
 	a.ChooseStatsPeriod(view.PeriodYear)
 	a.SetStats(a.StatsQuery(), view.StatsData{BalanceLine: []view.BalancePoint{{Bucket: "2026-10", Income: 5_000, Net: 5_000}}})
-	if rows := a.StatsBalanceRows(); len(rows) != 1 || rows[0].Name != "2026 年 10 月" || rows[0].Tone != screen.ToneIncome {
+	if rows := a.StatsNow().BalanceRows(); len(rows) != 1 || rows[0].Name != "2026 年 10 月" || rows[0].Tone != screen.ToneIncome {
 		t.Errorf("每月的結餘 %+v", rows)
 	}
 }
@@ -272,29 +273,29 @@ func TestBalanceListsNonEmptyBucketsNewestFirst(t *testing.T) {
 func TestTheBudgetRowFollowsThisMonthsBudget(t *testing.T) {
 	a := statsApp(t)
 	loaded(a, novExpense(), octExpense())
-	if _, ok := a.StatsBudgetRow(); !ok {
+	if _, ok := a.StatsNow().BudgetRow(); !ok {
 		t.Fatal("這個月的支出要有預算列")
 	}
-	if r, _ := a.StatsBudgetRow(); r.Detail != "還沒有預算" || r.Percent != "" {
+	if r, _ := a.StatsNow().BudgetRow(); r.Detail != "還沒有預算" || r.Percent != "" {
 		t.Errorf("沒讀到預算 %+v", r)
 	}
 	a.SetThisMonthBudget(budgetOf(10_000_000, 8_500_000))
-	if r, _ := a.StatsBudgetRow(); r.Detail != "剩 $1,500・每日可用 $78" || r.Percent != "85%" || r.Danger {
+	if r, _ := a.StatsNow().BudgetRow(); r.Detail != "剩 $1,500・每日可用 $78" || r.Percent != "85%" || r.Danger {
 		t.Errorf("用了 85%% %+v", r)
 	}
 	a.SetThisMonthBudget(budgetOf(10_000_000, 12_000_000))
-	if r, _ := a.StatsBudgetRow(); r.Detail != "超出 $2,000" || !r.Danger || r.Percent != "120%" {
+	if r, _ := a.StatsNow().BudgetRow(); r.Detail != "超出 $2,000" || !r.Danger || r.Percent != "120%" {
 		t.Errorf("超出預算 %+v", r)
 	}
 	a.StepStats(-1)
 	loaded(a, novExpense(), octExpense())
-	if _, ok := a.StatsBudgetRow(); ok {
+	if _, ok := a.StatsNow().BudgetRow(); ok {
 		t.Error("上個月不顯示預算列")
 	}
 	a.StepStats(1)
 	a.ChooseStatsTab(view.TabIncome)
 	loaded(a, novExpense(), octExpense())
-	if _, ok := a.StatsBudgetRow(); ok {
+	if _, ok := a.StatsNow().BudgetRow(); ok {
 		t.Error("收入不顯示預算列")
 	}
 }
@@ -328,7 +329,7 @@ func TestAnEmptyLedgerAsksForTheFirstEntry(t *testing.T) {
 	a := statsApp(t)
 	a.SetFirstTransactionDate("")
 	a.SetStats(a.StatsQuery(), view.StatsData{})
-	s := a.StatsSummary()
+	s := a.StatsNow().Summary()
 	if s.Stage != screen.StatsEmpty || !s.NoLedger || s.EmptyTitle != "還沒有可以統計的交易" || s.EmptyText != "記下第 1 筆支出或收入後，這裡會依類別統計。" {
 		t.Errorf("空帳本 %+v", s)
 	}
@@ -340,7 +341,7 @@ func TestBarsStayWithinTheAxisWhenARefundSitsInsideACategory(t *testing.T) {
 	d.Categories[0].Subcategories[1].Amount = -350_000
 	d.Categories[0].Amount = 100_000
 	loaded(a, d, octExpense())
-	for _, sl := range a.StatsSlices() {
+	for _, sl := range a.StatsNow().Slices() {
 		var sum float32
 		for _, p := range sl.Parts {
 			sum += p.Share
@@ -355,10 +356,10 @@ func TestComparisonsNeedLedgerHistory(t *testing.T) {
 	a := statsApp(t)
 	a.SetFirstTransactionDate("2026-11-02")
 	loaded(a, novExpense(), octExpense())
-	if s := a.StatsSummary(); s.Compare != "" {
+	if s := a.StatsNow().Summary(); s.Compare != "" {
 		t.Errorf("10 月還沒有交易，不比較：%q", s.Compare)
 	}
-	if r := a.StatsRows(); r[0].Delta != "" {
+	if r := a.StatsNow().Rows(); r[0].Delta != "" {
 		t.Errorf("列也不比較：%+v", r[0])
 	}
 }
@@ -378,7 +379,7 @@ func TestZeroNetCategoriesStayInTheList(t *testing.T) {
 	d := novExpense()
 	d.Categories[2].Amount = 0
 	loaded(a, d, octExpense())
-	if r := a.StatsRows(); len(r) != 3 || r[2].Name != "其他" || r[2].Amount != "$0" {
+	if r := a.StatsNow().Rows(); len(r) != 3 || r[2].Name != "其他" || r[2].Amount != "$0" {
 		t.Errorf("淨額 0 的主類別 %+v", r)
 	}
 }
@@ -390,7 +391,7 @@ func TestBarsShareOnlyTheSpendingThatIsDrawn(t *testing.T) {
 	d.Categories[2].Amount, d.Categories[2].Subcategories[0].Amount = -750_000, -750_000
 	loaded(a, d, octExpense())
 	var sum float32
-	for _, sl := range a.StatsSlices() {
+	for _, sl := range a.StatsNow().Slices() {
 		for _, p := range sl.Parts {
 			sum += p.Share
 		}
@@ -408,8 +409,8 @@ func TestBarLegendPercentsMatchTheSegments(t *testing.T) {
 	loaded(a, d, octExpense())
 	a.ToggleStatsChart()
 	a.PickStatsCategory("food")
-	sl := a.StatsSlices()[0]
-	if l := a.StatsLegend(); sl.ID != "food" || len(l) != 1 || l[0].Percent != "29%" || sl.Percent != "29%" {
+	sl := a.StatsNow().Slices()[0]
+	if l := a.StatsNow().Legend(); sl.ID != "food" || len(l) != 1 || l[0].Percent != "29%" || sl.Percent != "29%" {
 		t.Errorf("飲食只有午餐一段，佔 100/350：長條 %+v、圖例 %+v", sl, l)
 	}
 	p := a.StatsCategoryPage("food")
@@ -426,12 +427,12 @@ func TestTheBalanceLineStopsAtToday(t *testing.T) {
 		line = append(line, view.BalancePoint{Bucket: d})
 	}
 	a.SetStats(a.StatsQuery(), view.StatsData{BalanceLine: line})
-	if l := a.StatsLine(); len(l.Points) != 2 || l.Points[1].Bucket != today {
+	if l := a.StatsNow().Line(); len(l.Points) != 2 || l.Points[1].Bucket != today {
 		t.Errorf("這個月的折線畫到今天 %+v", l.Points)
 	}
 	a.ChooseStatsPeriod(view.PeriodYear)
 	a.SetStats(a.StatsQuery(), view.StatsData{BalanceLine: []view.BalancePoint{{Bucket: "2026-10"}, {Bucket: "2026-11"}, {Bucket: "2026-12"}}})
-	if l := a.StatsLine(); len(l.Points) != 2 {
+	if l := a.StatsNow().Line(); len(l.Points) != 2 {
 		t.Errorf("今年的折線畫到這個月 %+v", l.Points)
 	}
 }
@@ -440,11 +441,11 @@ func TestAFailedBudgetReadShowsOnTheBudgetRow(t *testing.T) {
 	a := statsApp(t)
 	loaded(a, novExpense(), octExpense())
 	a.ThisMonthBudgetFailed(errors.New("磁碟壞了"))
-	if r, ok := a.StatsBudgetRow(); !ok || r.Detail != "讀不到預算" || r.Percent != "" {
+	if r, ok := a.StatsNow().BudgetRow(); !ok || r.Detail != "讀不到預算" || r.Percent != "" {
 		t.Errorf("讀不到本月預算 %+v", r)
 	}
 	a.SetThisMonthBudget(budgetOf(10_000_000, 4_000_000))
-	if r, _ := a.StatsBudgetRow(); r.Detail == "讀不到預算" {
+	if r, _ := a.StatsNow().BudgetRow(); r.Detail == "讀不到預算" {
 		t.Errorf("讀到後恢復 %+v", r)
 	}
 }
@@ -454,7 +455,7 @@ func TestEachKindAndPeriodKeepsItsOwnResults(t *testing.T) {
 	loaded(a, novExpense(), octExpense())
 	a.ChooseStatsTab(view.TabIncome)
 	a.SetStats(a.StatsQuery(), view.StatsData{Total: 48_000_000, Categories: []view.CategoryStat{{CategoryID: "pay", Name: "薪水", Amount: 48_000_000, Count: 1}}})
-	if s := a.StatsSummary(); s.Label != "總收入" || s.Total != "$48,000" {
+	if s := a.StatsNow().Summary(); s.Label != "總收入" || s.Total != "$48,000" {
 		t.Errorf("收入 %+v", s)
 	}
 	expense := a.StatsAt(view.TabExpense, view.PeriodMonth)
@@ -466,5 +467,39 @@ func TestEachKindAndPeriodKeepsItsOwnResults(t *testing.T) {
 	}
 	if expense.Label() != "2026 年 11 月" || expense.Chart() != screen.ChartRing {
 		t.Errorf("支出那一頁 %q、%v", expense.Label(), expense.Chart())
+	}
+}
+
+func TestTheShownStatsSurviveAFullCache(t *testing.T) {
+	a := statsApp(t)
+	loaded(a, novExpense(), octExpense())
+	other := func(i int) {
+		a.SetStats(view.StatsQuery{Tab: view.TabIncome, Period: view.PeriodMonth, Anchor: fmt.Sprintf("20%02d-01", i)}, view.StatsData{})
+	}
+	for i := range 22 {
+		other(i)
+	}
+	loaded(a, novExpense(), octExpense())
+	for i := 22; i < 70; i++ {
+		other(i)
+	}
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsReady || s.Total != "$820" {
+		t.Errorf("暫存滿了以後，這個月的支出 %+v", s)
+	}
+}
+
+func TestALedgerChangeDropsResultsOfOtherPages(t *testing.T) {
+	a := statsApp(t)
+	a.StatsLedgerVersion(1)
+	loaded(a, novExpense(), octExpense())
+	a.ChooseStatsTab(view.TabIncome)
+	a.StatsLedgerVersion(2)
+	a.SetStats(a.StatsQuery(), view.StatsData{})
+	if s := a.StatsAt(view.TabExpense, view.PeriodMonth).Summary(); s.Stage != screen.StatsLoading {
+		t.Errorf("帳本改了以後，支出那一頁不能再顯示舊的總計 %+v", s)
+	}
+	a.StatsLedgerVersion(2)
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsEmpty {
+		t.Errorf("同一版的結果要留著 %+v", s)
 	}
 }

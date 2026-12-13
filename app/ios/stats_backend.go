@@ -53,6 +53,7 @@ func (a *app) statsFor() statsFor {
 
 type statsReading struct {
 	statsFor
+	version        int64
 	data, prevData view.StatsData
 	rows           []view.TransactionView
 	budgetStatus   view.BudgetStatus
@@ -95,6 +96,7 @@ func (r statsReading) apply(st *screen.App) {
 	if !r.active {
 		return
 	}
+	st.StatsLedgerVersion(r.version)
 	if r.err != nil {
 		st.StatsFailed(r.query, r.err)
 	} else {
@@ -130,10 +132,12 @@ func (a *app) reloadStats() {
 	var r statsReading
 	a.ioDB(func(ctx context.Context, b *backend) {
 		var err error
-		r, _, err = readConsistent(ctx, b.store, func() (statsReading, error) {
+		var ver int64
+		r, ver, err = readConsistent(ctx, b.store, func() (statsReading, error) {
 			out := b.readStats(ctx, f)
 			return out, nil
 		})
+		r.version = ver
 		if err != nil {
 			r = statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
 		}

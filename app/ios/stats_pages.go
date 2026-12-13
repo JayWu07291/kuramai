@@ -128,7 +128,7 @@ func (a *app) statsListPage(p screen.StatsPage) {
 }
 
 func (a *app) statsMerchantsPage() {
-	all := a.state.StatsAllMerchants
+	all := func() screen.StatsDetail { return a.state.StatsNow().AllMerchants() }
 	a.pushPageOf("stats-merchants", func() string { return all().Title }, a.state.CloseStatsPage, nil, func() {
 		a.statsPageScroll("merchants-scroll", func() {
 			a.statsHeader(all)

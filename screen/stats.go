@@ -46,6 +46,7 @@ type statsState struct {
 	pick      *ui.Signal[string]
 	results   *ui.Signal[map[view.StatsQuery]StatsResults]
 	order     []view.StatsQuery
+	version   int64
 	first     *ui.Signal[string]
 	known     *ui.Signal[bool]
 	budget    *ui.Signal[*view.BudgetStatus]
@@ -86,35 +87,13 @@ func (a *App) StatsAt(tab string, period view.StatsPeriod) StatsLens {
 
 func (a *App) lens() StatsLens { return a.StatsAt(a.stats.tab.Get(), a.stats.period.Get()) }
 
+func (a *App) StatsNow() StatsLens { return a.lens() }
+
 func (l StatsLens) Tab() string { return l.tab }
 
+func (l StatsLens) Period() view.StatsPeriod { return l.period }
+
 func (l StatsLens) Label() string { return periodLabel(l.Query()) }
-
-func (a *App) StatsSummary() StatsSummary { return a.lens().Summary() }
-
-func (a *App) StatsChart() ChartMode { return a.lens().Chart() }
-
-func (a *App) StatsSlices() []StatsSlice { return a.lens().Slices() }
-
-func (a *App) StatsCenter() StatsCenter { return a.lens().Center() }
-
-func (a *App) StatsCallout() StatsCallout { return a.lens().Callout() }
-
-func (a *App) StatsLegend() []StatsLegendItem { return a.lens().Legend() }
-
-func (a *App) StatsRows() []StatsRow { return a.lens().Rows() }
-
-func (a *App) StatsMerchants() ([]StatsRow, string) { return a.lens().Merchants() }
-
-func (a *App) StatsAllMerchants() StatsDetail { return a.lens().AllMerchants() }
-
-func (a *App) StatsLine() StatsLine { return a.lens().Line() }
-
-func (a *App) StatsBalanceRows() []StatsRow { return a.lens().BalanceRows() }
-
-func (a *App) StatsBalanceTitle() string { return a.lens().BalanceTitle() }
-
-func (a *App) StatsBudgetRow() (StatsBudgetRow, bool) { return a.lens().BudgetRow() }
 
 func (a *App) StatsQuery() view.StatsQuery { return a.lens().Query() }
 
@@ -401,18 +380,32 @@ func (a *App) keepStats(r StatsResults) {
 	if cache == nil {
 		cache = map[view.StatsQuery]StatsResults{}
 	}
-	if _, ok := cache[r.Query]; !ok {
-		a.stats.order = append(a.stats.order, r.Query)
-	}
 	cache[r.Query] = r
-	for len(a.stats.order) > statsKept {
-		delete(cache, a.stats.order[0])
-		a.stats.order = a.stats.order[1:]
+	a.stats.order = append(slices.DeleteFunc(a.stats.order, func(q view.StatsQuery) bool { return q == r.Query }), r.Query)
+	shown := ui.Untrack(a.StatsQuery)
+	prev := ui.Untrack(func() view.StatsQuery { p, _ := a.StatsPrevQuery(); return p })
+	for i := 0; len(a.stats.order) > statsKept && i < len(a.stats.order); {
+		q := a.stats.order[i]
+		if q == shown || q == prev {
+			i++
+			continue
+		}
+		delete(cache, q)
+		a.stats.order = slices.Delete(a.stats.order, i, i+1)
 	}
 	a.stats.results.Set(cache)
-	if r.Query == ui.Untrack(a.StatsQuery) {
+	if r.Query == shown {
 		a.Stats.Set(r)
 	}
+}
+
+func (a *App) StatsLedgerVersion(v int64) {
+	if v == a.stats.version {
+		return
+	}
+	a.stats.version = v
+	a.stats.order = nil
+	a.stats.results.Set(nil)
 }
 
 func (a *App) SetStats(q view.StatsQuery, data view.StatsData) {
