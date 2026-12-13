@@ -72,7 +72,7 @@ func (a *app) categoriesContent() {
 		}
 	})
 	ui.Row().Key("tabs").Style(s.Width(s.Fill), s.Padding(4, pageX, 8), s.NoShrink(true)).Children(func() { a.manageTabs(pg) })
-	a.offlineBanner()
+	a.syncBanner()
 	ui.Box().Key("manage-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
 		for _, key := range manageKeys {
 			pg.page(key, nil, func() { a.managePage(key) })

@@ -46,7 +46,7 @@ func (p *livePlatform) PickColor(ctx context.Context, win *mygo.Window, initialH
 }
 
 func (p *livePlatform) OpenCameraScanner(win *mygo.Window, onCode func(string)) (func(), io.Closer, error) {
-	cam, err := camera.New(win, camera.Options{OnCode: func(c camera.Code) { onCode(c.Text) }})
+	cam, err := camera.New(win, camera.Options{OnCode: func(c camera.Code) { win.Update(func() { onCode(c.Text) }) }})
 	if err != nil {
 		return nil, nil, err
 	}

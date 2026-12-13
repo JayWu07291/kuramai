@@ -32,7 +32,7 @@ func TestAPairingStringDecodesBackOnlyForTheSameChannel(t *testing.T) {
 }
 
 func TestMalformedPairingStringsAreRejected(t *testing.T) {
-	for _, raw := range []string{"", "example", pairPrefix, pairPrefix + "!!!", pairPrefix + "e30", "kuramai-pair:v1:example"} {
+	for _, raw := range []string{"", "example", PairPrefix, PairPrefix + "!!!", PairPrefix + "e30", "kuramai-pair:v1:example"} {
 		if _, err := DecodePair(raw, "test"); !errors.Is(err, ErrInvalidPairing) {
 			t.Errorf("%q 得到 %v，要 ErrInvalidPairing", raw, err)
 		}

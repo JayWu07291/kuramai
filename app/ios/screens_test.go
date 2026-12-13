@@ -138,7 +138,71 @@ func screenThemes(t *testing.T, steps ...string) *appTester {
 	return tt
 }
 
+func screenSync(t *testing.T, setup func(t *testing.T) (*app, *appTester), steps ...string) *appTester {
+	a, tt := setup(t)
+	openSyncPage(t, a, tt)
+	for _, step := range steps {
+		tap(t, tt, step)
+		jobs(a).drain()
+		tt.Frame()
+	}
+	return tt
+}
+
+func unpairedSetup(t *testing.T) (*app, *appTester) { return startedApp(t, func(*app) {}) }
+
+func pairedSetup(t *testing.T) (*app, *appTester) {
+	a, tt, _, _ := syncedWithTwoSnapshots(t)
+	recordLunch(t, a, tt)
+	return a, tt
+}
+
+func syncStills() []still {
+	return []still{
+		{"sync-unpaired", func(t *testing.T) *appTester { return screenSync(t, unpairedSetup) }},
+		{"sync-paste-sheet", func(t *testing.T) *appTester {
+			return screenSync(t, unpairedSetup, "從剪貼簿貼上配對碼", "配對並清空剪貼簿")
+		}},
+		{"sync-camera", func(t *testing.T) *appTester { return screenSync(t, unpairedSetup, "掃描 QR code 配對") }},
+		{"sync-paired", func(t *testing.T) *appTester { return screenSync(t, pairedSetup) }},
+		{"sync-unpair-dialog", func(t *testing.T) *appTester { return screenSync(t, pairedSetup, "解除配對") }},
+		{"sync-snapshots", func(t *testing.T) *appTester { return screenSync(t, pairedSetup, "歷史快照還原") }},
+		{"sync-snapshot-sheet", func(t *testing.T) *appTester { return screenSync(t, pairedSetup, "歷史快照還原", "#000001") }},
+		{"sync-snapshot-old-key", func(t *testing.T) *appTester {
+			_, creds := cloud(t)
+			pcPushesLunch(t, creds)
+			a, tt := pairedApp(t, creds)
+			if _, err := a.back.coord.RotateKey(bg, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			a.reload()
+			jobs(a).drain()
+			return screenSync(t, func(*testing.T) (*app, *appTester) { return a, tt }, "歷史快照還原", "#000001")
+		}},
+		{"sync-divergence", func(t *testing.T) *appTester { _, tt, _ := divergedApp(t); return tt }},
+		{"home-auth-banner", func(t *testing.T) *appTester {
+			srv, creds := cloud(t)
+			srv.SetAccessKeyID("rotated-access")
+			_, tt := pairedApp(t, creds)
+			return tt
+		}},
+		{"home-offline-banner", func(t *testing.T) *appTester {
+			_, creds := cloud(t)
+			a, tt := startedApp(t, func(a *app) {
+				_ = a.creds.Save(creds)
+				setOffline(a)
+			})
+			recordLunch(t, a, tt)
+			return tt
+		}},
+	}
+}
+
 func stills() []still {
+	return append(baseStills(), syncStills()...)
+}
+
+func baseStills() []still {
 	return []still{
 		{"home", screenHome},
 		{"home-ledger", screenLedgerHome},
@@ -305,6 +369,9 @@ func motionStrips() []motionStrip {
 		{"categories-push", func(t *testing.T) *appTester { return screenEntry(t) }, "類別和標籤"},
 		{"recurring-push", screenTab("設定"), "定期交易"},
 		{"theme-push", func(t *testing.T) *appTester { return screenThemes(t) }, "深色模式：蔚藍漂流"},
+		{"sync-push", screenTab("設定"), "同步與備份"},
+		{"sync-now-swap", func(t *testing.T) *appTester { return screenSync(t, pairedSetup) }, "立即同步"},
+		{"sync-camera-push", func(t *testing.T) *appTester { return screenSync(t, unpairedSetup) }, "掃描 QR code 配對"},
 		{"recurring-kind-switch", func(t *testing.T) *appTester {
 			tt := screenRecurring(t)
 			tap(t, tt, "新增定期交易")

@@ -140,6 +140,7 @@ type app struct {
 	stats      statsUI
 	recurring  recurringUI
 	themeEdit  themeEditUI
+	syncView   syncViewUI
 }
 
 func (a *app) today() string {
@@ -190,6 +191,7 @@ func (a *app) initSignals() {
 
 	a.initRecurringSignals()
 	a.themeEdit = newThemeEditUI()
+	a.syncView = newSyncViewUI()
 }
 
 func (a *app) resetEntryOverlays() {

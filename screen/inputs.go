@@ -66,7 +66,7 @@ func (a *App) SetSyncState(paired bool, state sync.SyncState, currentLedgerVersi
 func (a *App) SetSnapshots(list []sync.SnapshotSummary, loading bool, err error) {
 	s := SnapshotList{List: list, Loading: loading}
 	if err != nil {
-		s.Error = errorText(err)
+		s.Error = SyncErrorText(err)
 	}
 	a.Snapshots.Set(s)
 }

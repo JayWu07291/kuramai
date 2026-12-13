@@ -142,7 +142,9 @@ func (a *app) runDBTask(count *int, work func(ctx context.Context, b *backend), 
 	a.runTask(a.run.doDB, count, work, then)
 }
 
-func (a *app) syncNow() {
+func (a *app) syncNow() { a.syncWith(nil) }
+
+func (a *app) syncWith(done func(error)) {
 	if a.run == nil {
 		return
 	}
@@ -159,6 +161,12 @@ func (a *app) syncNow() {
 			a.reloadSync()
 		}
 		a.syncFailed(syncErr)
+		if syncErr == nil {
+			a.state.SetNeedsUpdate(false)
+		}
+		if done != nil {
+			done(syncErr)
+		}
 	}
 	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
 		step.before = b.captureSync()
@@ -197,6 +205,10 @@ func (a *app) syncNow() {
 
 func (a *app) syncFailed(err error) {
 	var network net.Error
+	if errors.Is(err, ksync.ErrUnsupportedUserVersion) {
+		a.state.SetNeedsUpdate(true)
+		return
+	}
 	switch {
 	case err == nil, errors.Is(err, ksync.ErrAuthFailed), errors.Is(err, ksync.ErrDiverged),
 		errors.Is(err, ksync.ErrNotPaired), errors.As(err, &network):

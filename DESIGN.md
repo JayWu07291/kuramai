@@ -268,7 +268,7 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 
 | Animation | Trigger | Property | From | To | Curve |
 |---|---|---|---|---|---|
-| New page opens | a row, +, the pencil, a setting, an account picker | page x | 402 | 0 | ease-out 400 ms; it covers the tab capsule |
+| New page opens | a row, +, the pencil, a setting, an account picker, 掃描 QR code | page x | 402 | 0 | ease-out 400 ms; it covers the tab capsule |
 | New page returns | back, ✓, a save, an account picked | page x | 0 | 402 | ease-in 300 ms; dragged from the left edge: 1:1, then spring |
 | Entry page opens / closes | 記一筆; 轉帳, 兌換, 加值, 買進; a transfer row | page y | 874 | 0 | ease-out 400 ms / ease-in 300 ms |
 | Row grows into its page | a transaction row, an account row, a main category row | the row's box; icon, title and amount fly | the row | the page | continuity 550 ms, back 450 ms; the page's content fades in after 50% |
@@ -278,11 +278,11 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Dialog appears / closes | delete, archive, stop, unpair, restore, a date, a currency | position and scale; backdrop | the control, 0.16; 0 | centre, 1; 0.4 | continuity 400 ms / 300 ms back into the control |
 | Menu opens / closes | its row or button | position and scale; options | the trigger, 0.2 | its place | continuity 400 ms, options from 160 ms 25 ms apart / 250 ms |
 | Indicator moves | a segment, a tab, a month, a day | the selected background or circle | old choice | new choice | ease-in-out 420 ms, stretching to 1.22 × 0.85 on the way |
-| Selection | a chip, a weekday, a date, a grid icon | fill or colour | `surface`; `text` | `accent` | ease-out-strong 150 ms |
+| Selection | a chip, a weekday, a date, a grid icon; the sync page's main button swapping (立即同步, 同步中…, 重新配對, 處理版本分歧) | fill or colour; the old button fades out, then the new one fades in | `surface`; `text` | `accent` | ease-out-strong 150 ms |
 | Row leaves | a delete, an archive | opacity; then height | 1; its height | 0; 0 | ease-in 150 ms; height ease-in-out 250 ms, 100 ms later |
 | Toast | a save, a delete, a pair, a sync | y; opacity; blur | -12; 0; 8 | 0; 1; 0 | ease-out 200 ms; leaves after 1.4 s, ease-in 150 ms |
 | Input refused | a taken name, an amount past its limit, a date past a rule | field x; ring; message | 0 | -8, 6, -3, 0; 2-wide `danger` | ease-out 300 ms; haptic error |
-| Empty state appears / leaves | nothing to show / content arrives | opacity; y | 0; 6 | 1; 0 | ease-out 300 ms / ease-in 180 ms |
+| Empty state appears / leaves | nothing to show / content arrives; 同步與備份 switching between unpaired and paired; the snapshot list replacing its placeholders | opacity; y | 0; 6 | 1; 0 | ease-out 300 ms / ease-in 180 ms |
 | Loading | fetching remote R2 snapshot list | placeholder opacity | 0.45 | 1 and back | ease-in-out 1.2 s, repeating |
 | Capsules shrink / restore | scroll down past 24 / up | width, height, fill | 370 × 62 | one 60 round + | ease-in-out 350 ms |
 | Top bar material | scroll 0 → 24 | material opacity | 0 | 1 | follows the scroll, linear 120 ms |

@@ -252,6 +252,7 @@ type listItem struct {
 	key, title, detail, value string
 	labelFn, titleFn          func() string
 	detailFn, valueFn         func() string
+	valueColor                func() s.Color
 	icon                      *ui.SVG
 	iconFn                    func() *ui.SVG
 	iconColor                 func() s.Color
@@ -331,8 +332,12 @@ func (a *app) fillRow(row ui.Element, it listItem) ui.Element {
 			}
 		})
 		if it.valueFn != nil {
+			valueColor := it.valueColor
+			if valueColor == nil {
+				valueColor = func() s.Color { return s.Palette.TextMuted }
+			}
 			ui.Show(func() bool { return it.valueFn() != "" }, func() {
-				ui.Text(it.valueFn).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				ui.Text(it.valueFn).Style(s.FontSize(13), s.TextColor(valueColor), s.NoShrink(true))
 			})
 		} else if it.value != "" {
 			ui.Text(it.value).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))

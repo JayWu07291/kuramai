@@ -58,6 +58,10 @@ type App struct {
 	Recurring     *ui.Signal[[]rules.RecurringRule]
 	Sync          *ui.Signal[SyncStatus]
 	Snapshots     *ui.Signal[SnapshotList]
+	PairError     *ui.Signal[string]
+	PairText      *ui.Signal[string]
+	Snapshot      *ui.Signal[*SnapshotSheet]
+	sync          syncUI
 
 	Preferences      *ui.Signal[Preferences]
 	PreferencesError *ui.Signal[string]
@@ -129,6 +133,10 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		Recurring:        ui.NewSignalFunc([]rules.RecurringRule(nil), nil),
 		Sync:             ui.NewSignal(SyncStatus{}),
 		Snapshots:        ui.NewSignalFunc(SnapshotList{}, nil),
+		PairError:        ui.NewSignal(""),
+		PairText:         ui.NewSignal(""),
+		Snapshot:         ui.NewSignal[*SnapshotSheet](nil),
+		sync:             newSyncUI(),
 		Preferences:      ui.NewSignal(prefs),
 		PreferencesError: ui.NewSignal(""),
 		Themes:           ui.NewSignalFunc(themes, nil),
