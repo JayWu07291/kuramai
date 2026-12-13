@@ -254,7 +254,7 @@ func (a *app) categorySections(listFn func() screen.CategoryList) {
 	}
 	ui.Show(func() bool { return archivedCount() > 0 }, func() {
 		groupHeadOf("head-archived", func() string { return "已封存" }, func() bool { return false }, func() {
-			ui.Row().Key("toggle-archived").Style(s.Height(40), s.Padding(0, 4), s.Gap(4), s.Align(s.Center)).
+			ui.Row().Key("toggle-archived").Style(s.Height(tapTarget), s.Padding(0, 4), s.Gap(4), s.Align(s.Center)).
 				Role(ui.RoleButton).Label("顯示已封存").Checked(a.categories.showArchived.Get).Focusable().
 				OnClick(func() { a.categories.showArchived.Set(!a.categories.showArchived.Peek()) }).Children(func() {
 				ui.Text(func() string { return fmt.Sprintf("%d 個", archivedCount()) }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))

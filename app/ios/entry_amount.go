@@ -87,26 +87,31 @@ func (a *app) amountRow(e *screen.Entry, kind rules.Kind) {
 	})
 }
 
+func (a *app) secondAmountBox(e *screen.Entry, symbol, sub func() string, width, height float32) {
+	a.amountBox(amountBox{
+		key: "second", labelFn: e.SecondLabel,
+		box:    func() *screen.Calculator { return e.Second },
+		symbol: symbol,
+		sub:    sub,
+		bad:    func() bool { return e.Second.Problem() != "" },
+		active: func() bool { return e.Keypad.Get() && e.SecondActive.Get() },
+		width:  width,
+		height: height,
+		choose: func() {
+			e.ChooseSecond(true)
+			e.Keypad.Set(true)
+		},
+	})
+}
+
 func (a *app) paidRow(e *screen.Entry) {
 	ui.Row().Key("paid-row").Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(8), s.Padding(0, 0, 0, amountIndent), s.NoShrink(true)).Children(func() {
-		a.amountBox(amountBox{
-			key: "second", labelFn: e.SecondLabel,
-			box:    func() *screen.Calculator { return e.Second },
-			symbol: func() string { return "$" },
-			sub: func() string {
-				if p := e.Second.Problem(); p != "" {
-					return p
-				}
-				return e.SecondCaption()
-			},
-			bad:    func() bool { return e.Second.Problem() != "" },
-			active: func() bool { return e.Keypad.Get() && e.SecondActive.Get() },
-			width:  136,
-			choose: func() {
-				e.ChooseSecond(true)
-				e.Keypad.Set(true)
-			},
-		})
+		a.secondAmountBox(e, func() string { return "$" }, func() string {
+			if p := e.Second.Problem(); p != "" {
+				return p
+			}
+			return e.SecondCaption()
+		}, 136, 0)
 	})
 }
 
@@ -273,18 +278,7 @@ func (a *app) transferAmounts(e *screen.Entry) {
 		ui.Icon(transferIcon).Style(s.FontSize(22), s.TextColor(s.Palette.TextMuted), s.Width(24), s.NoShrink(true))
 		ui.Show(e.HasSecond, func() {
 			a.currencyTag("second-currency", e.Second.Currency.Get, nil, nil)
-			a.amountBox(amountBox{
-				key: "second", labelFn: e.SecondLabel,
-				box:    func() *screen.Calculator { return e.Second },
-				sub:    func() string { return cmp.Or(e.Second.Problem(), e.ExchangeRate(), " ") },
-				bad:    func() bool { return e.Second.Problem() != "" },
-				active: func() bool { return e.Keypad.Get() && e.SecondActive.Get() },
-				height: formRow,
-				choose: func() {
-					e.ChooseSecond(true)
-					e.Keypad.Set(true)
-				},
-			})
+			a.secondAmountBox(e, nil, func() string { return cmp.Or(e.Second.Problem(), e.ExchangeRate(), " ") }, 0, formRow)
 		})
 		ui.Show(func() bool { return !e.HasSecond() }, func() {
 			a.currencyTag("mirror-currency", e.Amount.Currency.Get, nil, nil)
@@ -454,13 +448,6 @@ func tagText(e *screen.Entry) string {
 	return strings.Join(names, "、")
 }
 
-func activeBox(e *screen.Entry) *screen.Calculator {
-	if e.SecondActive.Get() && e.HasSecond() {
-		return e.Second
-	}
-	return e.Amount
-}
-
 func (a *app) entryPad(e *screen.Entry) {
 	safe := ui.Current().SafeArea()
 	ui.Show(func() bool {
@@ -493,7 +480,7 @@ func (a *app) entryPad(e *screen.Entry) {
 			ui.Row().Key("grabber").Style(s.Width(s.Fill), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).Label("往下滑關掉計算機").Children(func() {
 				a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
-			a.calculator(func() *screen.Calculator { return activeBox(e) }, e.Press, a.state.SettingsReady, a.saveEntry)
+			a.calculator(e.ActiveBox, e.Press, a.state.SettingsReady, a.saveEntry)
 		})
 	})
 }

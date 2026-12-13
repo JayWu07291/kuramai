@@ -125,7 +125,7 @@ func (a *App) ToggleCalendar() { a.CalendarOpen.Set(!a.CalendarOpen.Peek()) }
 
 func (a *App) PickDay(date string) { a.PickedDay.Set(date) }
 
-func (a *App) pickedDay() string {
+func (a *App) PickedCalendarDay() string {
 	picked := a.PickedDay.Get()
 	month := a.Month.Get()
 	switch {
@@ -136,8 +136,6 @@ func (a *App) pickedDay() string {
 	}
 	return month + "-01"
 }
-
-func (a *App) PickedCalendarDay() string { return a.pickedDay() }
 
 func (a *App) MonthCalendarDays() [6][7]CalendarDay {
 	home := a.Home.Get()
@@ -163,7 +161,7 @@ func (a *App) MonthCalendarDays() [6][7]CalendarDay {
 }
 
 func (a *App) MonthCalendar() Calendar {
-	c := Calendar{Picked: a.pickedDay(), Weeks: a.MonthCalendarDays()}
+	c := Calendar{Picked: a.PickedCalendarDay(), Weeks: a.MonthCalendarDays()}
 	for _, d := range a.Home.Get().Days {
 		if d.Date == c.Picked {
 			c.Day = d

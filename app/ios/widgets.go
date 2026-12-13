@@ -388,7 +388,7 @@ func (a *app) monthGrid(month string, picked, today func() string, pick func(dat
 						}
 						return text
 					}
-					ui.Column().Key("cell-"+date).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(2), s.Padding(4, 0, 0),
+					ui.Column().Key("cell-"+date).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(4), s.Padding(4, 0, 0),
 						s.Dynamic(func() s.Attr {
 							if off() {
 								return s.Opacity(0.4)

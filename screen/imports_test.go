@@ -6,6 +6,15 @@ import (
 	"testing"
 )
 
+func goList(t *testing.T, args ...string) []string {
+	t.Helper()
+	out, err := exec.Command("go", append([]string{"list"}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list %v：%v\n%s", args, err, out)
+	}
+	return strings.Fields(string(out))
+}
+
 func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
 	noMyGo := []string{
 		"github.com/JayWu07291/kuramai/rates",
@@ -13,21 +22,13 @@ func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
 		"github.com/JayWu07291/kuramai/sync",
 		"github.com/JayWu07291/kuramai/sync/r2fake",
 	}
-	out, err := exec.Command("go", append([]string{"list", "-test", "-deps"}, noMyGo...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list：%v\n%s", err, out)
-	}
-	for _, dep := range strings.Fields(string(out)) {
+	for _, dep := range goList(t, append([]string{"-test", "-deps"}, noMyGo...)...) {
 		if strings.HasPrefix(dep, "github.com/JayWu07291/kuramai/app/") || strings.HasPrefix(dep, "github.com/egoist/mygo") {
 			t.Errorf("非 UI 共享套件不應依賴 %s", dep)
 		}
 	}
 
-	screenOut, err := exec.Command("go", "list", "-test", "-deps", "github.com/JayWu07291/kuramai/screen").CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list screen：%v\n%s", err, screenOut)
-	}
-	for _, dep := range strings.Fields(string(screenOut)) {
+	for _, dep := range goList(t, "-test", "-deps", "github.com/JayWu07291/kuramai/screen") {
 		if strings.HasPrefix(dep, "github.com/JayWu07291/kuramai/app/") {
 			t.Errorf("screen 不應依賴 %s", dep)
 		}
@@ -36,11 +37,7 @@ func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
 		}
 	}
 
-	directOut, err := exec.Command("go", "list", "-f", `{{join .Imports "\n"}}{{"\n"}}{{join .TestImports "\n"}}{{"\n"}}{{join .XTestImports "\n"}}`, "github.com/JayWu07291/kuramai/screen").CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list screen imports：%v\n%s", err, directOut)
-	}
-	for _, imp := range strings.Fields(string(directOut)) {
+	for _, imp := range goList(t, "-f", `{{join .Imports "\n"}}{{"\n"}}{{join .TestImports "\n"}}{{"\n"}}{{join .XTestImports "\n"}}`, "github.com/JayWu07291/kuramai/screen") {
 		if strings.HasPrefix(imp, "github.com/egoist/mygo") && imp != "github.com/egoist/mygo/ui" {
 			t.Errorf("screen 只可匯入 github.com/egoist/mygo/ui，不得直接匯入 %s", imp)
 		}

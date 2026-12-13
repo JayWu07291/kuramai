@@ -176,14 +176,14 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 }
 
 func (e *Entry) Press(key CalcKey) {
-	box := e.activeBox()
+	box := ui.Untrack(e.ActiveBox)
 	e.secondTyped = e.secondTyped || box == e.Second
 	box.Press(key)
 	e.fillSecond()
 }
 
-func (e *Entry) activeBox() *Calculator {
-	if e.SecondActive.Peek() && e.HasSecond() {
+func (e *Entry) ActiveBox() *Calculator {
+	if e.SecondActive.Get() && e.HasSecond() {
 		return e.Second
 	}
 	return e.Amount

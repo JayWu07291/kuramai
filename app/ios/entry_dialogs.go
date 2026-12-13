@@ -130,16 +130,17 @@ const (
 	merchantRow merchantRowKind = iota
 	merchantRowNone
 	merchantRowNew
+	merchantRowError
 )
 
 type merchantListItem struct {
-	key, id, title, detail string
-	kind                   merchantRowKind
+	key, id, newName, title, detail string
+	kind                            merchantRowKind
 }
 
 func listBottomPad() func() s.Edges {
 	safe := ui.Current().SafeArea()
-	return func() s.Edges { return s.Pad(0, 0, max(safe.Get().Bottom, 16), 0) }
+	return func() s.Edges { return s.Pad(0, 0, max(safe.Get().Bottom, 16)+16, 0) }
 }
 
 func searchListPage[T any, K comparable](a *app, key, title, placeholder string, query *ui.Signal[string], above func(), items func() []T, itemKey func(T) K, rowLabel func(T) string, row func(T, ui.ListRow)) {
@@ -166,7 +167,10 @@ func (a *app) merchantPage(e *screen.Entry) {
 			out = append(out, merchantListItem{key: "none", title: "不填店家", kind: merchantRowNone})
 		}
 		if q != "" && !slices.ContainsFunc(merchants, func(m screen.Choice) bool { return m.Name == q }) {
-			out = append(out, merchantListItem{key: "new-" + q, id: q, title: "新增「" + q + "」", kind: merchantRowNew})
+			out = append(out, merchantListItem{key: "new-" + q, newName: q, title: "新增「" + q + "」", kind: merchantRowNew})
+		}
+		if f := a.state.MerchantForm.Get(); f != nil && f.Change.Get().State == screen.ChangeFailed {
+			out = append(out, merchantListItem{key: "err", title: "沒有新增：" + f.Change.Get().Error, kind: merchantRowError})
 		}
 		for _, m := range merchants {
 			if q != "" && !strings.Contains(strings.ToLower(m.Name), strings.ToLower(q)) {
@@ -176,20 +180,7 @@ func (a *app) merchantPage(e *screen.Entry) {
 		}
 		return out
 	}
-	above := func() {
-		ui.Show(func() bool {
-			f := a.state.MerchantForm.Get()
-			return f != nil && f.Change.Get().State == screen.ChangeFailed
-		}, func() {
-			ui.Text(func() string {
-				if f := a.state.MerchantForm.Get(); f != nil {
-					return "沒有新增：" + f.Change.Get().Error
-				}
-				return ""
-			}).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.Padding(4, pageX), s.NoShrink(true))
-		})
-	}
-	searchListPage(a, "merchants", "店家", "搜尋或新增店家", query, above, items,
+	searchListPage(a, "merchants", "店家", "搜尋或新增店家", query, nil, items,
 		func(it merchantListItem) string { return it.key },
 		func(it merchantListItem) string { return it.title },
 		func(it merchantListItem, _ ui.ListRow) {
@@ -201,12 +192,16 @@ func (a *app) merchantPage(e *screen.Entry) {
 				}})
 			case merchantRowNew:
 				a.plainRow(listItem{key: "new", title: it.title, icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
-					a.entry.newName.Set(it.id)
+					a.entry.newName.Set(it.newName)
 					a.addMerchant()
 					if a.state.MerchantForm.Peek() == nil {
 						a.closeSheet()
 					}
 				}})
+			case merchantRowError:
+				ui.Row().Key("err").Style(s.Width(s.Fill), s.Height(60), s.Padding(0, pageX), s.Align(s.Center)).Children(func() {
+					ui.Text(it.title).Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
+				})
 			default:
 				a.plainRow(listItem{
 					key: it.id, title: it.title, detail: it.detail, icon: storeIcon,

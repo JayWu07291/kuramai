@@ -111,14 +111,16 @@ func TestBackgroundUpdatesKeepDateFieldDialogAndCategoryMenuOpen(t *testing.T) {
 	})
 }
 
-func assertNoRebuild(t *testing.T, tt *ui.Tester, what string, act func()) {
+func assertNoRebuild(t *testing.T, tt *ui.Tester, what string, act func()) int {
 	t.Helper()
-	before := tt.Stats().Made
+	before := tt.Stats()
 	act()
 	tt.Frame()
-	if delta := tt.Stats().Made - before; delta != 0 {
+	after := tt.Stats()
+	if delta := after.Made - before.Made; delta != 0 {
 		t.Errorf("%s重建了 %d 個節點，要為 0", what, delta)
 	}
+	return after.Bindings - before.Bindings
 }
 
 func TestCalculatorOperatorRoundedBoxInterpolatesColor(t *testing.T) {
@@ -191,17 +193,31 @@ func TestDigitPressDoesNotRebuildGridScrollOrSubcategoryCells(t *testing.T) {
 
 func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 	t.Run("subcategoryGrid", func(t *testing.T) {
-		_, tt := entryApp(t)
-		tt.Advance(settleTime)
-		assertNoRebuild(t, tt.Tester, "subcategoryGrid 切換選取", func() {
-			if err := tt.Click("晚餐"); err != nil {
-				t.Fatal(err)
+		switchSub := func(extra int) int {
+			a := offlineApp(t)
+			tt := tester(a)
+			click(t, tt, "記一筆")
+			s := entrySettings()
+			for i := range extra {
+				s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
 			}
-		})
-		if !access(t, tt, "晚餐").Checked || access(t, tt, "午餐").Checked {
-			t.Error("subcategoryGrid 選取狀態沒有切到晚餐")
+			useSettings(a, s)
+			tt.Advance(settleTime)
+			bindings := assertNoRebuild(t, tt.Tester, "subcategoryGrid 切換選取", func() {
+				if err := tt.Click("晚餐"); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if !access(t, tt, "晚餐").Checked || access(t, tt, "午餐").Checked {
+				t.Error("subcategoryGrid 選取狀態沒有切到晚餐")
+			}
+			assertCleanReactivity(t, tt.Tester)
+			return bindings
 		}
-		assertCleanReactivity(t, tt.Tester)
+		few, many := switchSub(0), switchSub(40)
+		if many != few {
+			t.Errorf("subcategoryGrid 增加 40 個子類別後，切換選取從 %d 次綁定增為 %d 次，沒有只喚醒 2 格", few, many)
+		}
 	})
 
 	t.Run("swatches and icons", func(t *testing.T) {
@@ -209,20 +225,26 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 		tap(t, tt, "午餐")
 		tt.Advance(settleTime)
 
-		assertNoRebuild(t, tt.Tester, "swatches 切換選取", func() {
+		swatchBindings := assertNoRebuild(t, tt.Tester, "swatches 切換選取", func() {
 			if err := tt.Click("顏色 4"); err != nil {
 				t.Fatal(err)
 			}
 		})
+		if swatchBindings > 16 {
+			t.Errorf("swatches 切換選取執行了 %d 次綁定，超過只喚醒 2 格的範圍", swatchBindings)
+		}
 		if !access(t, tt, "顏色 4").Checked {
 			t.Error("swatches 沒有選到顏色 4")
 		}
 
-		assertNoRebuild(t, tt.Tester, "icons 切換選取", func() {
+		iconBindings := assertNoRebuild(t, tt.Tester, "icons 切換選取", func() {
 			if err := tt.Click("圖示 coffee"); err != nil {
 				t.Fatal(err)
 			}
 		})
+		if iconBindings > 16 {
+			t.Errorf("icons 切換選取執行了 %d 次綁定，超過只喚醒 2 格的範圍", iconBindings)
+		}
 		if !access(t, tt, "圖示 coffee").Checked {
 			t.Error("icons 沒有選到圖示 coffee")
 		}
@@ -250,11 +272,14 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 		}, 402, 400)
 		tt.Advance(settleTime)
 		readsBefore := noteReads
-		assertNoRebuild(t, tt, "monthGrid 切換選取", func() {
+		bindings := assertNoRebuild(t, tt, "monthGrid 切換選取", func() {
 			if err := tt.Click("11 月 11 日，-180"); err != nil {
 				t.Fatal(err)
 			}
 		})
+		if bindings > 20 {
+			t.Errorf("monthGrid 切換選取執行了 %d 次綁定，超過只喚醒 2 格的範圍", bindings)
+		}
 		if delta := noteReads - readsBefore; delta != 0 {
 			t.Errorf("monthGrid 切換選取時觸發了 %d 次 note 重算，要為 0", delta)
 		}
@@ -272,11 +297,14 @@ func TestSingleSelectGridsSwitchWithoutRemounting(t *testing.T) {
 			a.monthCells(ui.Current())
 		}, 402, 300)
 		tt.Advance(settleTime)
-		assertNoRebuild(t, tt, "monthCells 切換選取", func() {
+		bindings := assertNoRebuild(t, tt, "monthCells 切換選取", func() {
 			if err := tt.Click("10 月"); err != nil {
 				t.Fatal(err)
 			}
 		})
+		if bindings > 20 {
+			t.Errorf("monthCells 切換選取執行了 %d 次綁定，超過只喚醒 2 格的範圍", bindings)
+		}
 		if !tt.Checked("10 月") || tt.Checked("11 月") {
 			t.Error("monthCells 選取狀態沒有切到 10 月")
 		}
