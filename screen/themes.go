@@ -44,6 +44,8 @@ type Theme struct {
 	Swatches [10]string        `json:"swatches"`
 }
 
+func ThemeColorName(key string) string { return themeColorNames[key] }
+
 func (t Theme) Dark() bool { return t.Mode == string(AppearanceDark) }
 
 type ThemeStore struct {
@@ -283,19 +285,31 @@ var textPairs = [][2]string{
 	{"accent", "background"}, {"accent-text", "accent"},
 }
 
-func ContrastWarnings(t Theme) []string {
-	var out []string
+type contrastIssue struct {
+	key, subject, detail string
+}
+
+func contrastIssues(t Theme) []contrastIssue {
+	var out []contrastIssue
 	for _, p := range textPairs {
 		if r := contrast(t.Colors[p[0]], t.Colors[p[1]]); r < textContrast {
-			out = append(out, fmt.Sprintf("%s在%s上的對比 %.2f:1，低於 4.5:1", themeColorNames[p[0]], themeColorNames[p[1]], r))
+			out = append(out, contrastIssue{p[0], themeColorNames[p[0]], fmt.Sprintf("在%s上的對比 %.2f:1，低於 4.5:1", themeColorNames[p[1]], r)})
 		}
 	}
 	for i, c := range t.Swatches {
 		for _, bg := range []string{"background", "surface"} {
 			if r := contrast(c, t.Colors[bg]); r < swatchContrast {
-				out = append(out, fmt.Sprintf("色票 %d 在%s上的對比 %.2f:1，低於 3:1", i+1, themeColorNames[bg], r))
+				out = append(out, contrastIssue{swatchKey(i), fmt.Sprintf("色票 %d ", i+1), fmt.Sprintf("在%s上的對比 %.2f:1，低於 3:1", themeColorNames[bg], r)})
 			}
 		}
+	}
+	return out
+}
+
+func ContrastWarnings(t Theme) []string {
+	var out []string
+	for _, w := range contrastIssues(t) {
+		out = append(out, w.subject+w.detail)
 	}
 	return out
 }

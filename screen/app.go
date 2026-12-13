@@ -88,6 +88,9 @@ type App struct {
 
 	recurringOpen *ui.Signal[bool]
 	RecurringForm *ui.Signal[*RecurringForm]
+
+	themes     themeUI
+	ThemeDraft *ui.Signal[*ThemeDraft]
 }
 
 func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
@@ -143,6 +146,8 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		BudgetForm:       ui.NewSignal[*BudgetForm](nil),
 		recurringOpen:    ui.NewSignal(false),
 		RecurringForm:    ui.NewSignal[*RecurringForm](nil),
+		themes:           newThemeUI(),
+		ThemeDraft:       ui.NewSignal[*ThemeDraft](nil),
 	}
 }
 

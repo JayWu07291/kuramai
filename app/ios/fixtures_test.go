@@ -67,6 +67,10 @@ func (r *testRunner) doNet(work func(ctx context.Context), then func()) {
 	r.enqueue(true, work, then)
 }
 
+func (r *testRunner) waitUser(work func(ctx context.Context), then func()) {
+	r.enqueue(true, work, then)
+}
+
 func (r *testRunner) drain() {
 	for len(r.jobs) > 0 {
 		job := r.jobs[0]
@@ -145,6 +149,7 @@ type fakePlatform struct {
 	tasksEnded int
 	sideStore  int
 	netChanged func(bool)
+	picked     string
 }
 
 func (p *fakePlatform) ClipboardRead() string      { return p.clipboard }
@@ -169,6 +174,9 @@ func (p *fakePlatform) BeginBackgroundTask(name string) io.Closer {
 }
 
 func (p *fakePlatform) PickColor(_ context.Context, _ *mygo.Window, initialHex string) (iosnative.ColorPick, error) {
+	if p.picked != "" {
+		return iosnative.ColorPick{Hex: p.picked, Picked: true}, nil
+	}
 	return iosnative.ColorPick{Hex: initialHex}, nil
 }
 

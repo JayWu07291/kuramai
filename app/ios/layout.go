@@ -27,6 +27,7 @@ func (a *app) currentRoute() screenRoute {
 func (a *app) view() {
 	a.initSignals()
 	c := ui.Current()
+	a.followThemes()
 	ui.Effect(func() { applyLook(c, a.look.Get()) })
 	ui.Watch(a.state.Entry.Get, func(e, _ *screen.Entry) {
 		if e == nil {
@@ -149,6 +150,7 @@ func (a *app) mainView() {
 	a.statsPages()
 	a.budgetPages()
 	a.recurringPages()
+	a.themePages()
 }
 
 const (
@@ -191,6 +193,10 @@ func (a *app) settingsView() {
 					a.listRow(listItem{key: "recurring", title: "定期交易", icon: repeatIcon, height: singleRow, chevron: true, line: iconLine, open: a.state.OpenRecurring})
 					a.listRow(listItem{key: "budget", title: "預算", icon: budgetIcon, height: singleRow, chevron: true, open: a.state.OpenBudget})
 				})
+			})
+			ui.Column().Key("appearance").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				cardTitle("外觀")
+				a.card("appearance-card", a.themeRow)
 			})
 			a.about.view()
 		})

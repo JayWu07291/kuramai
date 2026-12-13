@@ -685,7 +685,9 @@ func (a *app) askDialog(open *ui.Signal[bool], question func() string, detail, a
 	ui.Dialog(open, func(panel ui.Element) {
 		a.dialogPanel(panel, dialogWidth)
 		ui.Text(question).Style(s.FontSize(17), s.FontWeight(s.Semibold))
-		ui.Text(detail).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
+		if detail != "" {
+			ui.Text(detail).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted))
+		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Margin(4, 0, 0)).Children(func() {
 			a.pill("取消", false, false, nil, func() { open.Set(false) })
 			a.pill(act, !danger, danger, nil, onAct)
