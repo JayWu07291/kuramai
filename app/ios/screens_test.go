@@ -150,6 +150,7 @@ func stills() []still {
 		{"stats-range-sheet", func(t *testing.T) *appTester { return screenStats(t, "自訂") }},
 		{"stats-budget-empty", func(t *testing.T) *appTester { return screenStats(t, "預算") }},
 		{"stats-budget-form", func(t *testing.T) *appTester { return screenStats(t, "預算", "設定預算") }},
+		{"stats-budget-form-focus", func(t *testing.T) *appTester { return screenStats(t, "預算", "設定預算", "飲食的預算") }},
 		{"budget-page", screenBudget},
 		{"accounts", func(t *testing.T) *appTester { return screenAccounts(t) }},
 		{"accounts-loading", func(t *testing.T) *appTester {

@@ -348,7 +348,7 @@ func (a *app) statsDetail() {
 	ui.Show(func() bool { return len(a.state.StatsRows()) > 0 }, func() {
 		ui.Column().Key("detail").Style(s.Width(s.Fill), s.Padding(16, pageX, 0)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.Margin(0, -12, 0, 0)).Children(func() {
-				ui.Text(func() string { return screen.StatsTabName(a.state.StatsTab()) + "明細" }).Style(s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+				ui.Text("主類別").Style(s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 				a.bareIcon("sort", sortIcon, 20, a.color(func(r roles) s.Color { return r.TextMuted }), func() {
 					a.platform.Haptic(HapticSelection)
 					a.state.ToggleStatsSort()

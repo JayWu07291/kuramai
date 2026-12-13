@@ -343,11 +343,6 @@ func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
 			return tv.Row, true
 		}
 	}
-	for _, tv := range a.StatsDrill.Peek().Rows {
-		if tv.Row.ID == id {
-			return tv.Row, true
-		}
-	}
 	if d := a.AccountDetail.Peek(); d != nil {
 		for _, g := range d.MonthGroups {
 			for _, tv := range g.Transactions {
@@ -355,6 +350,11 @@ func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
 					return tv.Row, true
 				}
 			}
+		}
+	}
+	for _, tv := range a.StatsDrill.Peek().Rows {
+		if tv.Row.ID == id {
+			return tv.Row, true
 		}
 	}
 	return rules.TransactionRow{}, false

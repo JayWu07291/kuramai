@@ -47,6 +47,7 @@ type statsState struct {
 	first     *ui.Signal[string]
 	known     *ui.Signal[bool]
 	budget    *ui.Signal[*view.BudgetStatus]
+	budgetErr *ui.Signal[string]
 	pages     *ui.Signal[[]StatsPage]
 	draft     *ui.Signal[*RangeDraft]
 }
@@ -65,6 +66,7 @@ func newStatsState(today string) statsState {
 		first:     ui.NewSignal(""),
 		known:     ui.NewSignal(false),
 		budget:    ui.NewSignal[*view.BudgetStatus](nil),
+		budgetErr: ui.NewSignal(""),
 		pages:     ui.NewSignalFunc([]StatsPage(nil), slices.Equal[[]StatsPage]),
 		draft:     ui.NewSignal[*RangeDraft](nil),
 	}
@@ -374,8 +376,11 @@ func (a *App) FirstTransactionDate() string { return a.stats.first.Get() }
 func (a *App) SetThisMonthBudget(status view.BudgetStatus) {
 	if status.Month == a.thisMonth.Peek() {
 		a.stats.budget.Set(&status)
+		a.stats.budgetErr.Set("")
 	}
 }
+
+func (a *App) ThisMonthBudgetFailed(err error) { a.stats.budgetErr.Set(errorText(err)) }
 
 func (a *App) StatsLive() bool {
 	r := a.Stats.Get()
@@ -574,8 +579,7 @@ type StatsLegendItem struct {
 }
 
 func (a *App) StatsLegend() []StatsLegendItem {
-	_, r, ok := a.statsNow()
-	if !ok {
+	if _, _, ok := a.statsNow(); !ok {
 		return nil
 	}
 	var out []StatsLegendItem
@@ -584,15 +588,8 @@ func (a *App) StatsLegend() []StatsLegendItem {
 		if !ok {
 			return nil
 		}
-		for _, c := range r.Data.Categories {
-			if c.CategoryID != focus.ID {
-				continue
-			}
-			for _, sub := range c.Subcategories {
-				if sub.Amount > 0 {
-					out = append(out, StatsLegendItem{ID: c.CategoryID, SubcategoryID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Percent: percentText(sub.Amount, positiveTotal(r.Data))})
-				}
-			}
+		for _, p := range focus.Parts {
+			out = append(out, StatsLegendItem{ID: focus.ID, SubcategoryID: p.ID, Name: p.Name, Swatch: p.Swatch, Percent: strconv.Itoa(int(math.Round(float64(p.Share)*100))) + "%"})
 		}
 		return out
 	}
@@ -728,7 +725,11 @@ func (a *App) StatsLine() StatsLine {
 		return StatsLine{}
 	}
 	var out StatsLine
+	today := a.today.Get()
 	for _, p := range r.Data.BalanceLine {
+		if p.Bucket > today[:len(p.Bucket)] {
+			break
+		}
 		out.Points = append(out.Points, LinePoint{Bucket: p.Bucket, Income: p.Income, Expense: p.Expense, Net: p.Net})
 	}
 	out.Daily = len(out.Points) > 0 && len(out.Points[0].Bucket) == len(time.DateOnly)
@@ -774,6 +775,9 @@ func (a *App) StatsBudgetRow() (StatsBudgetRow, bool) {
 	q, r, ok := a.statsNow()
 	if !ok || q.Tab != view.TabExpense || q.Period != view.PeriodMonth || q.Anchor != a.thisMonth.Get() || statsEmpty(q, r.Data) {
 		return StatsBudgetRow{}, false
+	}
+	if a.stats.budgetErr.Get() != "" {
+		return StatsBudgetRow{Detail: "讀不到預算"}, true
 	}
 	b := a.stats.budget.Get()
 	if b == nil || b.TotalLimit <= 0 {

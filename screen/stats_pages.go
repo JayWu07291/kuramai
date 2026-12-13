@@ -35,9 +35,19 @@ func (a *App) CloseStatsPage() {
 	if len(st) > 0 {
 		a.stats.pages.Set(slices.Clone(st[:len(st)-1]))
 	}
+	a.forgetDrill()
 }
 
-func (a *App) CloseStatsPages() { a.stats.pages.Set(nil) }
+func (a *App) CloseStatsPages() {
+	a.stats.pages.Set(nil)
+	a.forgetDrill()
+}
+
+func (a *App) forgetDrill() {
+	if !slices.ContainsFunc(a.stats.pages.Peek(), func(p StatsPage) bool { return p.Kind == StatsPageList }) {
+		a.StatsDrill.Set(StatsDrillResults{})
+	}
+}
 
 func (a *App) prevCategory(id string) (view.CategoryStat, bool) {
 	prev, ok := a.statsPrevData()
@@ -88,7 +98,7 @@ func (a *App) StatsCategoryPage(id string) StatsDetail {
 			d.Parts = append(d.Parts, StatsPart{ID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Share: float32(sub.Amount) / float32(positive)})
 		}
 		row := StatsRow{ID: sub.SubcategoryID, Name: sub.Name, Icon: sub.Icon, Swatch: sub.Swatch,
-			Detail: fmt.Sprintf("%d 筆・%s", sub.Count, percentText(sub.Amount, c.Amount)), Amount: statsMoney(sub.Amount)}
+			Detail: fmt.Sprintf("%d 筆・%s", sub.Count, percentText(sub.Amount, positive)), Amount: statsMoney(sub.Amount)}
 		row.Delta, row.DeltaLabel = delta(a.prevName(q), sub.Name, sub.Amount, before[sub.SubcategoryID], prevOK)
 		d.Rows = append(d.Rows, row)
 	}
@@ -208,6 +218,10 @@ func drillGroups(p StatsPage, rows []view.TransactionView, s rules.Settings) ([]
 			row = built[len(built)-1]
 			row.Title = n.subcategories[sub].Name
 			row.Icon, row.Swatch = n.style(sub)
+			row.Amount = bySymbol(n.net(t), rules.HomeCurrency)
+			if t.PendingFill {
+				row.Amount = Money{Text: Unknown}
+			}
 		}
 		row.DeleteID = ""
 		key := "amount"

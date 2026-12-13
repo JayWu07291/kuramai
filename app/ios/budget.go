@@ -195,8 +195,14 @@ func (a *app) budgetForm(f *screen.BudgetForm) {
 						}
 						return screen.CurrencySymbol(r.Amount.Currency.Get()) + r.Amount.Display()
 					}
-					ui.Row().Key("main-"+r.ID).Style(s.Width(s.Fill), s.Height(formRow), s.Padding(0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
-						s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(r.Name + "的預算").Checked(on).Focusable().OnClick(func() { f.FocusOn(r.ID) }).Children(func() {
+					row := ui.Row().Key("main-"+r.ID).Style(s.Width(s.Fill), s.Height(formRow), s.Padding(0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
+						s.Pressed(s.Opacity(0.6)))
+					a.roundedBox(row, func(roles) s.Color { return s.Transparent }, func() ringKind {
+						if on() {
+							return ringAccent
+						}
+						return ringNone
+					}, 0).Role(ui.RoleButton).Label(r.Name + "的預算").Checked(on).Focusable().OnClick(func() { f.FocusOn(r.ID) }).Children(func() {
 						ui.Icon(categoryIcon(r.Icon)).Style(s.FontSize(24), s.TextColor(a.swatch(r.Swatch)), s.NoShrink(true))
 						ui.Text(r.Name).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
 						ui.Text(value).Style(s.FontSize(17), s.NoShrink(true), s.TextColor(a.color(func(rl roles) s.Color {

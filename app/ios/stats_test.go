@@ -38,7 +38,7 @@ func statsShown(t *testing.T) (*app, *appTester) {
 
 func TestTheStatsTabShowsTheMonthsExpenseByCategory(t *testing.T) {
 	a, tt := statsShown(t)
-	wantTexts(t, tt, "2026 年 11 月", "總支出", "$420", "比 10 月多 $320", "支出明細", "飲食", "2 筆・100%", "店家", "麵包店", "全部店家", "1 家")
+	wantTexts(t, tt, "2026 年 11 月", "總支出", "$420", "比 10 月多 $320", "主類別", "飲食", "2 筆・100%", "店家", "麵包店", "全部店家", "1 家")
 	click(t, tt, "改看長條圖")
 	tt.Frame()
 	wantTexts(t, tt, "100%・$420", "午餐", "晚餐")

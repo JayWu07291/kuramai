@@ -111,7 +111,9 @@ func (r statsReading) apply(st *screen.App) {
 			st.SetStatsDrillDown(*r.drill, r.rows)
 		}
 	}
-	if r.thisErr == nil {
+	if r.thisErr != nil {
+		st.ThisMonthBudgetFailed(r.thisErr)
+	} else {
 		st.SetThisMonthBudget(r.thisBudget)
 	}
 	if r.budget != "" {
