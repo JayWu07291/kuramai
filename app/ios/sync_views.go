@@ -75,7 +75,7 @@ func (a *app) versionRow() {
 		ui.Icon(infoIcon).Style(s.FontSize(24), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		ui.Text("版本").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17))
 		ui.Text(fmt.Sprintf("%s（build %s）", a.about.version, a.about.build)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		if a.about.channel == "test" {
+		if a.about.channel != "prod" {
 			a.tag(func() string { return "測試" }, textColor)
 		}
 	})
@@ -705,7 +705,7 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 			}
 		})
 	}})
-	a.confirmDialog(a.syncView.askRestore, "還原"+strings.TrimPrefix(sh.Title(), "快照")+"？", "會先驗證完整性並備份本機帳本，再把這份快照上傳成新的序號。",
+	a.confirmDialog(a.syncView.askRestore, "還原"+" "+screen.SeqLabel(sh.Summary.Seq)+"？", "會先驗證完整性並備份本機帳本，再把這份快照上傳成新的序號。",
 		"取消", "還原", func() { a.syncView.askRestore.Set(false) }, func() {
 			a.syncView.askRestore.Set(false)
 			a.restoreSnapshot(sh)
@@ -741,7 +741,7 @@ func (a *app) pairWith(creds ksync.Credentials) {
 			a.state.OpenDivergence()
 		case errors.Is(err, ksync.ErrAuthFailed):
 			a.platform.Haptic(HapticError)
-			a.state.PairError.Set("雲端拒絕這組憑證（403），請在電腦重新產生配對碼")
+			a.state.PairError.Set(screen.SyncErrorText(err) + "，請在電腦重新產生配對碼")
 			a.reloadSync()
 		case errors.Is(err, ksync.ErrUnsupportedUserVersion):
 			a.state.ClosePairing()
@@ -876,7 +876,7 @@ func (a *app) restoreSnapshot(sh *screen.SnapshotSheet) {
 		}
 		a.state.CloseSnapshots()
 		a.platform.Haptic(HapticSuccess)
-		a.showToast("已還原" + strings.TrimPrefix(sh.Title(), "快照"))
+		a.showToast("已還原" + " " + screen.SeqLabel(sh.Summary.Seq))
 		a.reload()
 	})
 }
@@ -892,6 +892,7 @@ func (a *app) unpair() {
 		} else {
 			a.state.CloseSnapshots()
 			a.state.CloseDivergence()
+			a.state.SetNeedsUpdate(false)
 			a.showToast("已解除配對，本機帳本保留著")
 		}
 		a.reloadSync()
