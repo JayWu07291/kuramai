@@ -27,7 +27,7 @@ func (a *app) currentRoute() screenRoute {
 func (a *app) view() {
 	a.initSignals()
 	c := ui.Current()
-	a.followThemes()
+	a.saveThemesOnChange()
 	ui.Effect(func() { applyLook(c, a.look.Get()) })
 	ui.Watch(a.state.Entry.Get, func(e, _ *screen.Entry) {
 		if e == nil {

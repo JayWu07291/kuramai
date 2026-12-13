@@ -152,18 +152,27 @@ func TestThemeTextCopiesAndPastesThroughTheClipboard(t *testing.T) {
 	midnight := screen.ExportThemeText(screen.BuiltinThemes()[7])
 	p.clipboard = strings.Replace(midnight, "income = #8ec899", "income = #8ec89", 1)
 	tap(t, tt, "貼上主題")
+	if got := fieldValue(t, tt, "主題的文字"); got != p.clipboard {
+		t.Fatalf("貼上頁的文字是 %q，要剪貼簿的內容", got)
+	}
+	tap(t, tt, "套用")
 	wantTexts(t, tt, "第 9 行：income 的色碼要是 #rrggbb")
+	tap(t, tt, "返回")
+	tt.Advance(settleTime)
 	if got := fieldValue(t, tt, "背景的色碼"); got != "0B161A" {
 		t.Errorf("錯誤的文字改了背景：%s", got)
 	}
 	p.clipboard = midnight
-	tap(t, tt, "貼上主題")
-	tt.Frame()
+	tap(t, tt, "貼上主題", "套用")
+	tt.Advance(settleTime)
 	if got := fieldValue(t, tt, "背景的色碼"); got != "0D1321" || tt.HasText("第 9 行") {
 		t.Errorf("貼上午夜藍後背景是 %s：%q", got, tt.Texts())
 	}
 	if got := fieldValue(t, tt, "色票 1 的色碼"); got != "BD8C6B" {
 		t.Errorf("貼上後色票 1 的色碼框是 %q", got)
+	}
+	if _, ok := tt.Find("主題的文字"); ok {
+		t.Error("套用後貼上頁還開著")
 	}
 }
 

@@ -249,6 +249,12 @@ func stills() []still {
 		{"theme-editor-paste-error", func(t *testing.T) *appTester {
 			a, tt := themeApp(t)
 			a.platform.(*fakePlatform).clipboard = "background = #12345"
+			tap(t, tt, "深色模式：蔚藍漂流", "新增深色主題", "貼上主題", "套用")
+			return tt
+		}},
+		{"theme-paste", func(t *testing.T) *appTester {
+			a, tt := themeApp(t)
+			a.platform.(*fakePlatform).clipboard = screen.ExportThemeText(screen.BuiltinThemes()[7])
 			tap(t, tt, "深色模式：蔚藍漂流", "新增深色主題", "貼上主題")
 			return tt
 		}},

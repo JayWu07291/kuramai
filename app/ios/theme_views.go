@@ -21,8 +21,7 @@ const (
 	themeCardRadius = 22
 )
 
-func (a *app) followThemes() {
-	ui.Watch(func() look { return lookOf(a.state.Themes.Get()) }, func(l, _ look) { a.look.Set(l) })
+func (a *app) saveThemesOnChange() {
 	first := true
 	ui.Effect(func() {
 		th := a.state.Themes.Get()
@@ -72,6 +71,7 @@ func (a *app) themePages() {
 		if d == nil {
 			a.themeEdit.discard.Set(false)
 			a.themeEdit.remove.Set(false)
+			a.themeEdit.paste.Set(false)
 		}
 	})
 	ui.DynamicOn(a.state.ThemeDraft.Get, func(d *screen.ThemeDraft) {
@@ -88,7 +88,7 @@ var appearances = []struct {
 
 func (a *app) themesPage() {
 	a.pushPage("themes-page", "主題", a.state.CloseThemes, nil, func() {
-		a.statsPageScroll("themes-scroll", func() {
+		themeScroll("themes-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(32), s.Padding(16, pageX, 0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 					cardTitle("外觀")
@@ -124,10 +124,19 @@ func (a *app) modeRow(title string, dark bool) {
 	})
 }
 
+const pageEndSpace = 58
+
+func themeScroll(key string, body func()) {
+	ui.ScrollView().Scrollbars(false).Key(key).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		body()
+		ui.Column().Style(s.Width(s.Fill), s.Height(pageEndSpace), s.NoShrink(true))
+	})
+}
+
 func (a *app) themeSample(th screen.Theme, small bool, picked func() bool) {
-	w, h, aa, key, dot := float32(themeCardW), float32(themeCardH), float32(28), float32(28), float32(14)
+	w, h, sampleText, iconBox, dot := float32(themeCardW), float32(themeCardH), float32(28), float32(28), float32(14)
 	if small {
-		w, h, aa, key, dot = themeCardSmallW, themeCardSmallH, 22, 22, 11
+		w, h, sampleText, iconBox, dot = themeCardSmallW, themeCardSmallH, 22, 22, 11
 	}
 	ring := func() ringKind {
 		if picked != nil && picked() {
@@ -141,12 +150,12 @@ func (a *app) themeSample(th screen.Theme, small bool, picked func() bool) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Justify(s.SpaceBetween), s.Overflow(s.Clip),
 			s.Background(c("background")), s.BorderWidth(1), s.BorderColor(c("border")), s.Radius(themeCardRadius-themeCardInset)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text("Aa").Style(s.FontSize(aa), s.FontWeight(s.Medium), s.TextColor(c("text")), s.LineHeight(1))
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Row().Style(s.Width(key), s.Height(key), s.Radius(8), s.Background(c("surface")), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+				ui.Text("Aa").Style(s.FontSize(sampleText), s.FontWeight(s.Medium), s.TextColor(c("text")), s.LineHeight(1))
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Width(iconBox), s.Height(iconBox), s.Radius(8), s.Background(c("surface")), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 						ui.Icon(listIcon).Style(s.FontSize(16), s.TextColor(c("text-muted")))
 					})
-					ui.Row().Style(s.Width(key), s.Height(key), s.Radius(circle), s.Background(c("accent")), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Width(iconBox), s.Height(iconBox), s.Radius(circle), s.Background(c("accent")), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 						ui.Icon(addIcon).Style(s.FontSize(16), s.TextColor(c("accent-text")))
 					})
 				})
@@ -173,7 +182,7 @@ func (a *app) themePicker(mode string) {
 	a.pushPage("theme-picker", title, a.state.CloseThemePicker, func() {
 		a.bareIcon(add, addIcon, 24, nil, a.state.NewTheme)
 	}, func() {
-		a.statsPageScroll("theme-picker-scroll", func() {
+		themeScroll("theme-picker-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(32), s.Padding(16, pageX, 0)).Children(func() {
 				custom := func() []screen.Theme { return a.state.ThemeChoices(mode, screen.GroupCustom) }
 				ui.Show(func() bool { return len(custom()) > 0 }, func() {
@@ -251,12 +260,14 @@ func (a *app) themeChoice(th screen.Theme) {
 }
 
 type themeEditUI struct {
-	discard *ui.Signal[bool]
-	remove  *ui.Signal[bool]
+	discard   *ui.Signal[bool]
+	remove    *ui.Signal[bool]
+	paste     *ui.Signal[bool]
+	pasteText *ui.Signal[string]
 }
 
 func newThemeEditUI() themeEditUI {
-	return themeEditUI{discard: ui.NewSignal(false), remove: ui.NewSignal(false)}
+	return themeEditUI{discard: ui.NewSignal(false), remove: ui.NewSignal(false), paste: ui.NewSignal(false), pasteText: ui.NewSignal("")}
 }
 
 const (
@@ -274,8 +285,14 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 		}
 		a.state.CloseThemeDraft()
 	}
-	a.pushPageOf("theme-editor", d.Title, back, func() { a.saveThemeButton(d) }, func() {
-		a.statsPageScroll("theme-editor-scroll", func() {
+	a.pushPageOf("theme-editor", d.Title, back, func() {
+		a.checkButton("儲存並套用", func() bool { return !d.CanSave() }, func() {
+			if a.state.SaveThemeDraft() {
+				a.platform.Haptic(HapticSuccess)
+			}
+		})
+	}, func() {
+		themeScroll("theme-editor-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(8, pageX, 0)).Children(func() {
 				a.themePreview(d)
 				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Margin(24, 0, 0)).Children(func() {
@@ -284,26 +301,27 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 				})
 				a.card("theme-text", func() {
 					a.listRow(listItem{key: "paste", title: "貼上主題", icon: pasteIcon, height: formRow, line: iconLine, iconColor: a.color(func(r roles) s.Color { return r.Text }),
-						open: func() { d.Paste(a.platform.ClipboardRead()) }})
+						open: func() {
+							d.PasteError.Set("")
+							a.themeEdit.pasteText.Set(a.platform.ClipboardRead())
+							a.themeEdit.paste.Set(true)
+						}})
 					a.listRow(listItem{key: "copy", title: "複製主題", icon: copyIcon, height: formRow, iconColor: a.color(func(r roles) s.Color { return r.Text }),
 						open: func() {
 							a.platform.ClipboardWrite(d.Text())
 							a.showToast("已複製主題")
 						}})
 				}).Style(s.Margin(16, 0, 0))
-				ui.Text(d.PasteError).Style(s.MinHeight(18), s.Margin(8, 16, 0), s.FontSize(13), s.TextColor(s.Palette.Danger))
-				warnings := ui.NewMemo(func() string {
+				warnings := ui.NewMemo(func() [20]string {
 					w := d.Warnings()
-					var parts []string
-					for _, k := range themeTextKeys {
-						parts = append(parts, w[k])
+					var out [20]string
+					for i, k := range themeTextKeys {
+						out[i] = w[k]
 					}
-					return strings.Join(parts, "\n")
+					return out
 				})
-				warn := func(i int) func() string {
-					return func() string { return strings.Split(warnings.Get(), "\n")[i] }
-				}
-				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Margin(16, 0, 0)).Children(func() {
+				warn := func(i int) func() string { return func() string { return warnings.Get()[i] } }
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Margin(40, 0, 0)).Children(func() {
 					cardTitle("顏色")
 					a.card("theme-colors", func() {
 						for i, k := range screen.ThemeColorKeys {
@@ -328,6 +346,7 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 			})
 		})
 	})
+	ui.Show(a.themeEdit.paste.Get, func() { a.pastePage(d) })
 	a.askDialog(a.themeEdit.discard, func() string { return "放棄修改？" }, "", "放棄", true, func() {
 		a.themeEdit.discard.Set(false)
 		a.state.CloseThemeDraft()
@@ -341,38 +360,7 @@ func (a *app) themeEditor(d *screen.ThemeDraft) {
 	})
 }
 
-var themeTextKeys = func() [20]string {
-	var keys [20]string
-	copy(keys[:], screen.ThemeColorKeys[:])
-	for i := range 10 {
-		keys[len(screen.ThemeColorKeys)+i] = "swatch-" + strconv.Itoa(i+1)
-	}
-	return keys
-}()
-
-func (a *app) saveThemeButton(d *screen.ThemeDraft) {
-	off := func() bool { return !d.CanSave() }
-	ui.Row().Key("save-theme").Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Pressed(s.Opacity(0.6))).
-		Role(ui.RoleButton).Label("儲存並套用").Disabled(off).Focusable().OnClick(func() {
-		if a.state.SaveThemeDraft() {
-			a.platform.Haptic(HapticSuccess)
-		}
-	}).Children(func() {
-		a.roundedBox(ui.Row().Style(s.Width(36), s.Height(36), s.Justify(s.Center), s.Align(s.Center)), func(r roles) s.Color {
-			if off() {
-				return r.PrimaryDisabled
-			}
-			return r.Accent
-		}, nil, circle).Children(func() {
-			ui.Icon(checkIcon).Style(s.FontSize(20), s.TextColor(a.color(func(r roles) s.Color {
-				if off() {
-					return r.PrimaryDisabledText
-				}
-				return r.AccentText
-			})))
-		})
-	})
-}
+var themeTextKeys = screen.ThemeTextKeys()
 
 func hexDigits(v string) string {
 	var b strings.Builder
@@ -417,7 +405,7 @@ func (a *app) hexRow(d *screen.ThemeDraft, key, label string, warn func() string
 				})
 			})
 		})
-		box := ui.Row().Style(s.Width(hexFieldW), s.Height(hexFieldH), s.Padding(0, 10), s.Gap(2), s.Align(s.Center), s.NoShrink(true))
+		box := ui.Row().Style(s.Width(hexFieldW), s.Height(hexFieldH), s.Padding(0, 12), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Font(monoFont))
 		a.roundedBox(box, raised, func() ringKind {
 			if focused.Get() {
 				return ringAccent
@@ -456,7 +444,7 @@ func (a *app) pickColor(d *screen.ThemeDraft, key string) {
 			a.showError("打不開顏色選擇器")
 			return
 		}
-		if pick.Picked {
+		if pick.Picked && a.state.ThemeDraft.Peek() == d {
 			d.SetColor(key, pick.Hex)
 		}
 	})
@@ -482,7 +470,7 @@ func (a *app) themePreview(d *screen.ThemeDraft) {
 			for i, r := range []struct{ icon, swatch, item, merchant, amount string }{
 				{"utensils", "swatch-1", "午餐", "・鼎泰豐", "$-320"}, {"bus", "swatch-4", "捷運", "", "$-30"},
 			} {
-				ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 12), s.Gap(10), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 12), s.Gap(12), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
 					ui.Icon(categoryIcon(r.icon)).Style(s.FontSize(20), s.TextColor(c(r.swatch)))
 					ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 						ui.Text(r.item).Style(s.FontSize(15), s.TextColor(c("text")))
@@ -506,10 +494,79 @@ func (a *app) themePreview(d *screen.ThemeDraft) {
 			})
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text("讀不到").Style(s.FontSize(13), s.TextColor(c("danger")))
-				ui.Row().Style(s.Height(chipHeight), s.Padding(0, 14), s.Radius(capsule), s.Background(c("accent")), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Height(chipHeight), s.Padding(0, 12), s.Radius(capsule), s.Background(c("accent")), s.Align(s.Center)).Children(func() {
 					ui.Text("記一筆").Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(c("accent-text")))
 				})
 			})
+		})
+	})
+}
+
+const (
+	monoFont     = "Menlo"
+	pasteBoxH    = 520
+	pasteMessage = 18
+)
+
+func (a *app) pastePage(d *screen.ThemeDraft) {
+	shake := ui.NewAnimated(0, ui.Animation{})
+	focused := ui.NewSignal(false)
+	closePage := func() { a.themeEdit.paste.Set(false) }
+	apply := func() {
+		if d.Paste(a.themeEdit.pasteText.Peek()) {
+			closePage()
+			return
+		}
+		a.platform.Haptic(HapticError)
+		refuse(shake)
+	}
+	ui.Watch(a.themeEdit.pasteText.Get, func(_, _ string) { d.PasteError.Set("") })
+	a.pushPage("theme-paste", "貼上主題", closePage, func() { a.checkButton("套用", nil, apply) }, func() {
+		themeScroll("theme-paste-scroll", func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8, pageX, 0)).Children(func() {
+				box := ui.Column().Key("paste-box").Style(s.Width(s.Fill), s.Height(pasteBoxH), s.Padding(16), ui.LivePose(ui.AnimatedPose{X: shake}))
+				a.roundedBox(box, surface, func() ringKind {
+					switch {
+					case d.PasteError.Get() != "":
+						return ringDanger
+					case focused.Get():
+						return ringAccent
+					}
+					return ringNone
+				}, cardRadius).Children(func() {
+					area := ui.TextAreaBase(a.themeEdit.pasteText).Autocorrect(false)
+					area.Label("主題的文字")
+					area.Style(s.Width(s.Fill), s.Height(s.Fill), s.FontSize(13), s.Font(monoFont), s.Background(s.Transparent))
+					area.OnFocus(func(on bool) { focused.Set(on) })
+				})
+				ui.Text(d.PasteError).Style(s.MinHeight(pasteMessage), s.Margin(8, 16, 0), s.FontSize(13), s.TextColor(s.Palette.Danger))
+			})
+		})
+	})
+}
+
+func (a *app) checkButton(label string, off func() bool, act func()) {
+	if off == nil {
+		off = func() bool { return false }
+	}
+	ui.Row().Key(label).Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Pressed(s.Opacity(0.6))).
+		Role(ui.RoleButton).Label(label).Disabled(off).Focusable().OnClick(func() {
+		if !off() {
+			act()
+		}
+	}).Children(func() {
+		a.roundedBox(ui.Row().Style(s.Width(36), s.Height(36), s.Justify(s.Center), s.Align(s.Center)), func(r roles) s.Color {
+			if off() {
+				return r.PrimaryDisabled
+			}
+			return r.Accent
+		}, nil, circle).Children(func() {
+			ui.Icon(checkIcon).Style(s.FontSize(20), s.TextColor(a.color(func(r roles) s.Color {
+				if off() {
+					return r.PrimaryDisabledText
+				}
+				return r.AccentText
+			})))
 		})
 	})
 }

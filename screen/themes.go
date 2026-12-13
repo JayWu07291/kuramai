@@ -211,7 +211,7 @@ func rgbOf(hex string) [3]uint8 {
 
 func swatchKey(i int) string { return fmt.Sprintf("swatch-%d", i+1) }
 
-func themeTextKeys() [20]string {
+func ThemeTextKeys() [20]string {
 	var keys [20]string
 	copy(keys[:], ThemeColorKeys[:])
 	for i := range 10 {
@@ -234,7 +234,7 @@ func ExportThemeText(t Theme) string {
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func ParseThemeText(raw string) (colors map[string]string, swatches [10]string, errLine int, err error) {
-	keys := themeTextKeys()
+	keys := ThemeTextKeys()
 	slot := map[string]int{}
 	for i, k := range keys {
 		slot[k] = i
