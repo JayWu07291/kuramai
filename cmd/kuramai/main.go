@@ -330,6 +330,7 @@ func printRootHelp(w io.Writer) {
   backup --out <path>                     輸出完整本機 .db 備份檔
   export csv --out <path>                 輸出 UTF-8 無 BOM 之 12 欄交易 CSV
   import simple-accounting --file <csv> --map <json> [--preview]  預覽或原子匯入簡單記帳 CSV
+  import prepared --file <json> [--preview]                       預覽或原子匯入前處理富欄位 JSON
   list [--sync] [--month YYYY-MM] [--limit N]  列出交易
   status [--sync]                         顯示同步與帳本狀態
   categories list [--sync]                列出主類別與子類別（別名：category list）
