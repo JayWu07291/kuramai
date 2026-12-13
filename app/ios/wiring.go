@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net"
+	"strconv"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
@@ -177,6 +178,7 @@ func (a *app) syncNow() {
 		}, func() {
 			if recCount > 0 {
 				delta.ledgerChanged = true
+				a.showToast("已記上 " + strconv.Itoa(recCount) + " 筆定期交易")
 			}
 			if recErr != nil {
 				finish(delta, recErr)

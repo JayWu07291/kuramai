@@ -823,6 +823,10 @@ func formChangeOf(change *ui.Signal[screen.FormChange]) {
 }
 
 func (a *app) dateField(name string, date *ui.Signal[string], onPage bool, onChange func(), problem func() string) {
+	a.dateFieldUpTo(name, date, onPage, a.state.Today, onChange, problem)
+}
+
+func (a *app) dateFieldUpTo(name string, date *ui.Signal[string], onPage bool, latest func() string, onChange func(), problem func() string) {
 	open := ui.NewSignal(false)
 	month := ui.NewSignal(monthOfDate(date.Peek()))
 	ui.Watch(open.Get, func(on, _ bool) { a.accounts.dateDialogOpen = on })
@@ -832,9 +836,10 @@ func (a *app) dateField(name string, date *ui.Signal[string], onPage bool, onCha
 		fill = surface
 	}
 	today := a.state.Today
+	beyond := func(d string) bool { return latest != nil && d > ui.Untrack(latest) }
 	shift := func(days int) {
 		next := screen.ShiftDay(date.Peek(), days)
-		if next > ui.Untrack(today) {
+		if beyond(next) {
 			return
 		}
 		date.Set(next)
@@ -868,7 +873,7 @@ func (a *app) dateField(name string, date *ui.Signal[string], onPage bool, onCha
 			}).Children(func() {
 				ui.Text(func() string { return screen.DateTitle(date.Get(), today()) }).Style(s.FontSize(17), s.SingleLine(true))
 			})
-			a.bareIcon("後一天", nextIcon, 20, nil, func() { shift(1) }).Style(s.Width(48), s.Height(48)).Disabled(func() bool { return date.Get() >= today() })
+			a.bareIcon("後一天", nextIcon, 20, nil, func() { shift(1) }).Style(s.Width(48), s.Height(48)).Disabled(func() bool { return latest != nil && date.Get() >= latest() })
 		})
 		ui.Show(func() bool { return trouble() != "" }, func() {
 			ui.Text(trouble).Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
@@ -877,7 +882,7 @@ func (a *app) dateField(name string, date *ui.Signal[string], onPage bool, onCha
 	ui.Dialog(open, func(panel ui.Element) {
 		a.dialogPanel(panel, datePickerWidth)
 		a.monthPanel(month, date.Get, func(d string) {
-			if d > ui.Untrack(today) {
+			if beyond(d) {
 				return
 			}
 			date.Set(d)

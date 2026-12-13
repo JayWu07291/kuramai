@@ -73,6 +73,8 @@ func (a *App) ChangeSent(id string, err error) {
 		a.SellForm.Set(nil)
 	case a.BudgetForm.Peek() != nil && a.BudgetForm.Peek().Change == sent.change:
 		a.BudgetForm.Set(nil)
+	case a.RecurringForm.Peek() != nil && a.RecurringForm.Peek().Change == sent.change:
+		a.RecurringForm.Set(nil)
 	}
 	a.closeCategoryForm(sent.change)
 }

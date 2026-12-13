@@ -138,6 +138,7 @@ type app struct {
 	categories categoriesUI
 	home       homeUI
 	stats      statsUI
+	recurring  recurringUI
 }
 
 func (a *app) today() string {
@@ -185,6 +186,8 @@ func (a *app) initSignals() {
 
 	a.stats.askingDelete = ui.NewSignal(false)
 	a.stats.busy = ui.NewSignal(false)
+
+	a.initRecurringSignals()
 }
 
 func (a *app) resetEntryOverlays() {

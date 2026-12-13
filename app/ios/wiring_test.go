@@ -127,7 +127,7 @@ func TestASavedEntryIsWrittenToTheLocalLedger(t *testing.T) {
 }
 
 func TestAnUnpairedAppGeneratesDueRecurringTransactionsAsItStarts(t *testing.T) {
-	a, _ := startedApp(t, func(a *app) {
+	a, tt := startedApp(t, func(a *app) {
 		a.defaults.RecurringRules = []rules.RecurringRule{{
 			ID: "rent", Kind: rules.KindExpense, SubcategoryID: "lunch", AccountID: "cash", PaymentMethod: rules.MethodCash,
 			Item: "房租", Amount: 1_000_000, Currency: "TWD", Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{1},
@@ -137,6 +137,7 @@ func TestAnUnpairedAppGeneratesDueRecurringTransactionsAsItStarts(t *testing.T) 
 	if n := liveCount(t, a); n != 1 {
 		t.Fatalf("啟動後帳本有 %d 筆交易，要產生 11/1 的 1 筆定期交易", n)
 	}
+	wantTexts(t, tt, "已記上 1 筆定期交易")
 }
 
 func setOffline(a *app) {
