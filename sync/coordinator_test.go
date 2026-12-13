@@ -76,16 +76,19 @@ func (f *fakeStore) InspectBytes(_ context.Context, rawDB []byte, maxUserVersion
 	return l.UserVersion, l.TxCount, nil
 }
 
-func (f *fakeStore) VerifyAndSwap(_ context.Context, rawDB []byte, maxUserVersion int) (string, error) {
+func (f *fakeStore) VerifyAndSwap(_ context.Context, rawDB []byte, maxUserVersion int, expectedVersion *int64) (string, int64, error) {
 	l, err := decodeFake(rawDB, maxUserVersion)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if expectedVersion != nil && f.ledger.Version != *expectedVersion {
+		return "", 0, ErrVersionConflict
+	}
 	f.backups = append(f.backups, f.ledger)
 	f.ledger = l
-	return fmt.Sprintf("backup-%d", len(f.backups)), nil
+	return fmt.Sprintf("backup-%d", len(f.backups)), f.ledger.Version, nil
 }
 
 type device struct {
@@ -649,5 +652,78 @@ func TestRestoreStopsWithoutRequestsAfterA403(t *testing.T) {
 	}
 	if after := len(w.srv.Requests()); after != before {
 		t.Errorf("憑證失效後還原又發出 %d 次請求", after-before)
+	}
+}
+
+type hookS3 struct {
+	S3Client
+	onGet func()
+}
+
+func (h *hookS3) GetObject(ctx context.Context, key string) ([]byte, error) {
+	if h.onGet != nil {
+		h.onGet()
+	}
+	return h.S3Client.GetObject(ctx, key)
+}
+
+func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
+	w := newWorld(t)
+	a := w.paired("a")
+	a.store.commit()
+	mustPush(t, a)
+
+	bStore := newFakeStore("b")
+	bCreds := NewMemoryCredStore()
+	bState := filepath.Join(t.TempDir(), "b.json")
+	var hookOnce gosync.Once
+	commitOnGet := false
+	getCalls := 0
+	bCoord := NewCoordinator(CoordinatorConfig{
+		Env: "test", Store: bStore, Creds: bCreds, StateFile: bState, MaxUserVersion: 1, Now: func() time.Time { return w.now },
+		S3Factory: func(cfg S3Config) S3Client {
+			base := NewS3Client(cfg)
+			if !commitOnGet {
+				return base
+			}
+			return &hookS3{S3Client: base, onGet: func() {
+				getCalls++
+				hookOnce.Do(func() { bStore.commit() })
+			}}
+		},
+	})
+	if _, err := bCoord.Pair(bg, w.cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	a.store.commit()
+	mustPush(t, a)
+
+	commitOnGet = true
+	res, err := bCoord.Pull(bg)
+	if !errors.Is(err, ErrDiverged) || res.Updated {
+		t.Fatalf("下載途中本機提交後拉取得到 %+v（%v），要 ErrDiverged 且不覆寫", res, err)
+	}
+	if getCalls != 1 {
+		t.Errorf("衝突時下載快照 %d 次，應沿用已下載快照只呼叫 1 次", getCalls)
+	}
+	if res.Divergence == nil || res.Divergence.LocalSeq != 1 || res.Divergence.RemoteSeq != 2 || res.Divergence.LocalTxCount != 2 {
+		t.Errorf("分歧資訊 %+v，要記錄 LocalSeq=1、RemoteSeq=2、LocalTxCount=2", res.Divergence)
+	}
+	if got := bStore.current(); got.Version != 2 || got.TxCount != 2 {
+		t.Errorf("本機帳本被覆寫成 %+v，要保留本機新提交", got)
+	}
+	st, err := bCoord.State()
+	if err != nil || st.Status != StatusDiverged || st.Divergence == nil {
+		t.Fatalf("同步狀態 %+v（%v），要 StatusDiverged", st, err)
+	}
+
+	commitOnGet = false
+	if err := bCoord.ResolveDivergence(bg, ResolveUseRemote); err != nil {
+		t.Fatalf("ResolveUseRemote 應無條件替換：%v", err)
+	}
+	st, err = bCoord.State()
+	if err != nil || st.Status != StatusNone || st.SyncedSeq != 2 || st.SyncedLedgerVersion != 2 {
+		t.Errorf("解決分歧後同步狀態 %+v（%v），要 StatusNone 且同步到 seq 2、v2", st, err)
 	}
 }

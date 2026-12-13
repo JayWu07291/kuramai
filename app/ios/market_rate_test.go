@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
 )
 
 func TestAnOfflineEditBeforeAForeignCashCountAsksToGoOnline(t *testing.T) {
@@ -18,7 +19,12 @@ func TestAnOfflineEditBeforeAForeignCashCountAsksToGoOnline(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = a.back.store.Close() })
 	ctx := context.Background()
-	commit := func(cs ...rules.Change) error { return a.back.commit(ctx, cs, noon()) }
+	commit := func(cs ...rules.Change) error {
+		var got error
+		a.write(screen.Submission{Changes: cs}, "", func(e error) { got = e })
+		a.run.(*testRunner).drain()
+		return got
+	}
 	yen := rules.PaymentAccount{ID: "yen", Name: "日圓現金", Kind: rules.AccountCash, Currency: "JPY", Icon: "wallet", SortOrder: 99}
 	if err := commit(rules.SavePaymentAccount{Account: yen},
 		rules.NewTransaction{TxID: rules.OpeningTxID("yen"), Entry: rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "yen", Amount: 10_000_000}, CreatedAt: noon()}); err != nil {

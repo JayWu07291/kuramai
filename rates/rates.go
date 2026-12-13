@@ -62,14 +62,19 @@ func (c *Client) Today() string {
 	return TodayAt(now())
 }
 
-func (c *Client) MarketRate(ctx context.Context, currency, date string) (rules.Rate, error) {
+func (c *Client) Cached(currency, date string) (rules.Rate, bool) {
 	key := rules.RateDay{Currency: currency, Date: date}
 	c.mu.Lock()
 	rate, ok := c.cache[key]
 	c.mu.Unlock()
-	if ok {
+	return rate, ok
+}
+
+func (c *Client) MarketRate(ctx context.Context, currency, date string) (rules.Rate, error) {
+	if rate, ok := c.Cached(currency, date); ok {
 		return rate, nil
 	}
+	key := rules.RateDay{Currency: currency, Date: date}
 	rate, err := c.fetchMarketRate(ctx, currency, date)
 	if err != nil {
 		return 0, fmt.Errorf("取不到 %s %s 的市場匯率：%w", currency, date, err)
@@ -96,13 +101,7 @@ func (c *Client) FetchBatch(ctx context.Context, days []rules.RateDay, out *rule
 			out.Unavailable = append(out.Unavailable, d)
 			continue
 		}
-		if out.Market == nil {
-			out.Market = map[string]map[string]rules.Rate{}
-		}
-		if out.Market[d.Currency] == nil {
-			out.Market[d.Currency] = map[string]rules.Rate{}
-		}
-		out.Market[d.Currency][d.Date] = got[i]
+		out.SetMarket(d.Currency, d.Date, got[i])
 	}
 	return nil
 }

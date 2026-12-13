@@ -7,7 +7,10 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-var ErrUnsupportedUserVersion = errors.New("unsupported sqlite user_version")
+var (
+	ErrUnsupportedUserVersion = errors.New("unsupported sqlite user_version")
+	ErrVersionConflict        = errors.New("ledger version changed")
+)
 
 type CommitResult struct {
 	LedgerVersion int64

@@ -12,6 +12,7 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
+	"github.com/egoist/mygo/ui"
 )
 
 func (a *app) clock() time.Time {
@@ -23,15 +24,19 @@ func (a *app) clock() time.Time {
 
 var errNoLedger = errors.New("帳本沒有打開")
 
-func (a *app) io(work func(ctx context.Context, b *backend), then func()) {
+func (a *app) backend() *backend { return a.backPtr.Load() }
+
+func (a *app) setBackend(b *backend) { a.backPtr.Store(b) }
+
+func (a *app) ioDB(work func(ctx context.Context, b *backend), then func()) {
 	if a.run == nil {
 		return
 	}
 	opened := false
-	a.run.do(func(ctx context.Context) {
-		if a.back != nil {
+	a.run.doDB(func(ctx context.Context) {
+		if b := a.backend(); b != nil {
 			opened = true
-			work(ctx, a.back)
+			work(ctx, b)
 		}
 	}, func() {
 		if opened {
@@ -51,7 +56,7 @@ func (a *app) search(text string) {
 	}
 	var found screen.SearchResults
 	var err error
-	a.io(func(ctx context.Context, b *backend) {
+	a.ioDB(func(ctx context.Context, b *backend) {
 		var rows []view.TransactionView
 		var set rules.Settings
 		if rows, err = b.store.Search(ctx, q, ledger.NoLimit); err != nil {
@@ -70,18 +75,22 @@ func (a *app) search(text string) {
 }
 
 func (a *app) start() {
-	online, f, today, now := a.state.Online(), a.readFor(), a.today(), a.clock()
+	if a.run == nil {
+		return
+	}
+	f := a.readFor()
+	var b *backend
 	var r reading
-	var openErr, syncErr error
-	a.run.do(func(ctx context.Context) {
-		a.back, openErr = openBackend(ctx, backendConfig{
+	var openErr error
+	a.run.doDB(func(ctx context.Context) {
+		b, openErr = openBackend(ctx, backendConfig{
 			env: a.about.channel, dir: a.dataDir, creds: a.creds, rates: a.rates, platform: a.platform, now: a.now, defaults: a.defaults,
 		})
 		if openErr != nil {
 			return
 		}
-		syncErr = a.back.syncPipeline(ctx, online, today, now)
-		r = a.back.read(ctx, f)
+		a.setBackend(b)
+		r = b.read(ctx, f)
 	}, func() {
 		a.openFailed = openErr != nil
 		a.retryDone()
@@ -89,23 +98,97 @@ func (a *app) start() {
 			msg := "帳本打不開：" + openErr.Error()
 			a.state.SetHomeError(msg)
 			a.state.AccountsFailed(errors.New(msg))
-		} else {
-			r.apply(&a.state)
-			a.syncFailed(syncErr)
+			return
 		}
+		a.back = b
+		r.apply(&a.state)
+		a.syncNow()
 	})
 }
 
-func (a *app) syncNow() {
-	online, f, today, now := a.state.Online(), a.readFor(), a.today(), a.clock()
-	var r reading
-	var err error
-	a.io(func(ctx context.Context, b *backend) {
-		err = b.syncPipeline(ctx, online, today, now)
-		r = b.read(ctx, f)
+func (a *app) runTask(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then func()) {
+	opened := false
+	*count++
+	if a.background {
+		a.ensureBgTask()
+	}
+	dispatch(func(ctx context.Context) {
+		if b := a.backend(); b != nil {
+			opened = true
+			work(ctx, b)
+		}
 	}, func() {
-		r.apply(&a.state)
-		a.syncFailed(err)
+		*count--
+		if opened {
+			then()
+		}
+		a.settle()
+	})
+}
+
+func (a *app) runNetTask(count *int, work func(ctx context.Context, b *backend), then func()) {
+	if a.run == nil {
+		return
+	}
+	a.runTask(a.run.doNet, count, work, then)
+}
+
+func (a *app) runDBTask(count *int, work func(ctx context.Context, b *backend), then func()) {
+	if a.run == nil {
+		return
+	}
+	a.runTask(a.run.doDB, count, work, then)
+}
+
+func (a *app) syncNow() {
+	if a.run == nil {
+		return
+	}
+	online, today, now := a.state.Online(), a.today(), a.clock()
+	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
+	var before syncSnap
+	var delta syncDelta
+	var needRecurring bool
+	var err error
+	finish := func(d syncDelta, syncErr error) {
+		if d.ledgerChanged {
+			a.reload()
+		} else if d.syncChanged {
+			a.reloadSync()
+		}
+		a.syncFailed(syncErr)
+	}
+	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+		before = b.captureSync()
+		delta, needRecurring, err = b.pullStep(ctx, online, now, hasRecurring, before)
+	}, func() {
+		if err != nil || !needRecurring {
+			finish(delta, err)
+			return
+		}
+		if delta.ledgerChanged {
+			a.reload()
+			delta.ledgerChanged = false
+		}
+		var recCount int
+		var recErr error
+		a.runDBTask(&a.syncing, func(ctx context.Context, b *backend) {
+			recCount, recErr = b.store.GenerateDueRecurring(ctx, today, now)
+		}, func() {
+			if recCount > 0 {
+				delta.ledgerChanged = true
+			}
+			if recErr != nil {
+				finish(delta, recErr)
+				return
+			}
+			var finalErr error
+			a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+				delta, finalErr = b.finishSyncStep(ctx, online, now, before, delta)
+			}, func() {
+				finish(delta, finalErr)
+			})
+		})
 	})
 }
 
@@ -123,7 +206,23 @@ func (a *app) syncFailed(err error) {
 func (a *app) reload() {
 	f := a.readFor()
 	var r reading
-	a.io(func(ctx context.Context, b *backend) { r = b.read(ctx, f) }, func() { r.apply(&a.state) })
+	a.ioDB(func(ctx context.Context, b *backend) { r = b.read(ctx, f) }, func() { r.apply(&a.state) })
+}
+
+func (a *app) reloadSync() {
+	var r syncReading
+	a.ioDB(func(ctx context.Context, b *backend) { r = b.readSync(ctx) }, func() { r.apply(&a.state) })
+}
+
+func (a *app) reloadMonth(month string) {
+	today := a.today()
+	var r monthReading
+	a.ioDB(func(ctx context.Context, b *backend) { r = b.readMonth(ctx, month, today) }, func() { r.apply(&a.state) })
+}
+
+func (a *app) reloadAccount(account string) {
+	var r accountReading
+	a.ioDB(func(ctx context.Context, b *backend) { r = b.readAccount(ctx, account) }, func() { r.apply(&a.state) })
 }
 
 func (a *app) retryDone() {
@@ -144,9 +243,9 @@ func (a *app) retry() {
 	f := a.readFor()
 	var r reading
 	read := false
-	a.run.do(func(ctx context.Context) {
-		if a.back != nil {
-			r, read = a.back.read(ctx, f), true
+	a.run.doDB(func(ctx context.Context) {
+		if b := a.backend(); b != nil {
+			r, read = b.read(ctx, f), true
 		}
 	}, func() {
 		if read {
@@ -156,36 +255,154 @@ func (a *app) retry() {
 	})
 }
 
+type writeReq struct {
+	sub     screen.Submission
+	saved   string
+	done    func(error)
+	now     time.Time
+	rates   rules.Rates
+	tried   map[rules.RateDay]bool
+	baseVer int64
+	retried bool
+}
+
+func touchesExistingTx(changes []rules.Change) bool {
+	for _, c := range changes {
+		switch c.(type) {
+		case rules.EditTransaction, rules.DeleteTransaction:
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 	if a.run == nil {
 		done(errNoLedger)
 		return
 	}
-	f, now := a.readFor(), a.clock()
-	err := errNoLedger
-	var r reading
 	a.writing++
-	a.run.do(func(ctx context.Context) {
-		if a.back == nil {
+	a.writeStep(&writeReq{sub: sub, saved: saved, done: done, now: a.clock(), tried: map[rules.RateDay]bool{}})
+}
+
+func (a *app) writeStep(req *writeReq) {
+	f := a.readFor()
+	err := errNoLedger
+	var rd reading
+	var required []rules.RateDay
+	needsFill := false
+	a.run.doDB(func(ctx context.Context) {
+		b := a.backend()
+		if b == nil {
 			return
 		}
-		if err = a.back.commit(ctx, sub.Changes, now); err == nil {
-			r = a.back.read(ctx, f)
+		for {
+			if req.retried && touchesExistingTx(req.sub.Changes) {
+				_, err = b.store.CommitAtVersion(ctx, req.sub.Changes, req.now, req.rates, req.baseVer)
+			} else {
+				_, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates)
+			}
+			if err == nil {
+				rd = b.read(ctx, f)
+				return
+			}
+			optional, reqDays, ok := splitMissingRates(err)
+			if !ok {
+				return
+			}
+			uncachedOpt, hitOpt := fillCachedRates(b.rates, optional, &req.rates)
+			uncachedReq, hitReq := fillCachedRates(b.rates, reqDays, &req.rates)
+			if hitOpt || hitReq {
+				continue
+			}
+			if len(uncachedReq) == 0 && len(uncachedOpt) > 0 {
+				req.rates.Unavailable = append(req.rates.Unavailable, uncachedOpt...)
+				needsFill = true
+				continue
+			}
+			var toFetch []rules.RateDay
+			for _, d := range uncachedReq {
+				if !req.tried[d] {
+					req.tried[d] = true
+					toFetch = append(toFetch, d)
+				}
+			}
+			if len(toFetch) == 0 {
+				return
+			}
+			if !req.retried {
+				var verr error
+				req.baseVer, verr = b.store.LedgerVersion(ctx)
+				if verr != nil {
+					err = verr
+					return
+				}
+			}
+			required = toFetch
+			return
 		}
 	}, func() {
-		a.writing--
-		done(err)
-		if err != nil {
-			a.platform.Haptic(HapticError)
-			a.showError("沒有存成：" + err.Error())
-		} else {
-			r.apply(&a.state)
-			if saved != "" {
-				a.showToast(saved)
-			}
+		if len(required) > 0 {
+			var ferr error
+			a.run.doNet(func(ctx context.Context) {
+				b := a.backend()
+				if b == nil || b.rates == nil {
+					ferr = err
+					return
+				}
+				ferr = b.rates.FetchBatch(ctx, required, &req.rates)
+			}, func() {
+				if ferr != nil {
+					a.finishWrite(ferr, rd, req, false)
+					return
+				}
+				req.retried = true
+				a.writeStep(req)
+			})
+			return
+		}
+		a.finishWrite(err, rd, req, needsFill)
+	})
+}
+
+func (a *app) finishWrite(err error, r reading, req *writeReq, needsFill bool) {
+	a.writing--
+	req.done(err)
+	if err != nil {
+		a.platform.Haptic(HapticError)
+		a.showError("沒有存成：" + err.Error())
+	} else {
+		r.apply(&a.state)
+		if req.saved != "" {
+			a.showToast(req.saved)
+		}
+		a.wrote()
+		if needsFill && a.state.Online() {
+			a.fillPendingRates()
+		}
+	}
+	a.settle()
+}
+
+func (a *app) fillPendingRates() {
+	if a.run == nil {
+		return
+	}
+	now := a.clock()
+	filled := 0
+	a.run.doNet(func(ctx context.Context) {
+		b := a.backend()
+		if b == nil || b.rates == nil {
+			return
+		}
+		if n, err := ledger.FillPendingRates(ctx, b.store, b.rates, now); err == nil {
+			filled = n
+		}
+	}, func() {
+		if filled > 0 {
+			a.reload()
 			a.wrote()
 		}
-		a.settle()
 	})
 }
 
@@ -211,46 +428,49 @@ func (a *app) stopPush() {
 	}
 }
 
+func (a *app) ensureBgTask() {
+	if a.bgTask == nil {
+		a.bgTask = a.platform.BeginBackgroundTask("kuramai-sync")
+	}
+}
+
 func (a *app) pushNow() {
-	f := a.readFor()
-	var r reading
 	var err error
-	opened := false
-	a.pushing++
-	a.run.do(func(ctx context.Context) {
-		if a.back == nil {
-			return
-		}
-		opened = true
-		err = a.back.push(ctx)
-		r = a.back.read(ctx, f)
+	changed := false
+	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
+		before := b.captureSync()
+		err = b.push(ctx)
+		changed = b.syncChangedSince(before)
 	}, func() {
-		a.pushing--
-		if opened {
-			r.apply(&a.state)
-			a.syncFailed(err)
+		if changed {
+			a.reloadSync()
 		}
-		a.settle()
+		a.syncFailed(err)
 	})
 }
 
 func (a *app) flush() {
 	a.background = true
 	waiting := a.cancelPush != nil
-	if !waiting && a.pushing == 0 && a.writing == 0 {
+	hasPending := len(a.pending) > 0
+	if !hasPending && !waiting && a.pushing == 0 && a.syncing == 0 && a.writing == 0 {
 		return
 	}
 	a.stopPush()
-	if a.bgTask == nil {
-		a.bgTask = a.platform.BeginBackgroundTask("kuramai-sync")
+	a.ensureBgTask()
+	pending := a.pending
+	a.pending = nil
+	for _, pw := range pending {
+		pw.run()
 	}
 	if waiting {
 		a.pushNow()
 	}
+	a.settle()
 }
 
 func (a *app) settle() {
-	if a.bgTask == nil || a.writing > 0 || a.pushing > 0 || a.cancelPush != nil {
+	if a.bgTask == nil || a.writing > 0 || a.pushing > 0 || a.syncing > 0 || a.cancelPush != nil || len(a.pending) > 0 {
 		return
 	}
 	if err := a.bgTask.Close(); err != nil {
@@ -260,17 +480,37 @@ func (a *app) settle() {
 }
 
 func (a *app) tryCashCount(t screen.CashCountTrial) {
-	var res screen.CashCountResult
+	var book int64
 	var err error
-	a.io(func(ctx context.Context, b *backend) { res, err = b.cashCount(ctx, t) }, func() {
-		a.state.CashCountTried(t, res, err)
+	a.ioDB(func(ctx context.Context, b *backend) {
+		book, err = b.store.CountBookBalance(ctx, t.AccountID, t.Date, t.TxID)
+	}, func() {
+		if err != nil {
+			a.state.CashCountTried(t, screen.CashCountResult{}, err)
+			return
+		}
+		res := screen.CashCountResult{BookBalance: book}
+		a.state.CashCountTried(t, res, nil)
+		if t.Currency == "" || t.Currency == rules.HomeCurrency || a.rates == nil || a.run == nil {
+			return
+		}
+		var rate rules.Rate
+		var rerr error
+		a.run.doNet(func(ctx context.Context) {
+			rate, rerr = a.rates.MarketRate(ctx, t.Currency, t.Date)
+		}, func() {
+			if rerr == nil {
+				res.Rate = &rate
+				a.state.CashCountTried(t, res, nil)
+			}
+		})
 	})
 }
 
 func (a *app) readSaleCost(t screen.SaleTrial) {
 	var cost int64
 	var err error
-	a.io(func(ctx context.Context, b *backend) {
+	a.ioDB(func(ctx context.Context, b *backend) {
 		cost, err = b.store.AccountBalanceAt(ctx, t.AccountID, t.Date, t.TxID)
 	}, func() {
 		a.state.SellCostRead(t, cost, err)
@@ -284,7 +524,7 @@ func (a *app) readTodayRate(currency string) {
 	today := a.today()
 	var rate rules.Rate
 	var err error
-	a.run.do(func(ctx context.Context) {
+	a.run.doNet(func(ctx context.Context) {
 		rate, err = a.rates.MarketRate(ctx, currency, today)
 	}, func() {
 		if a.today() != today {

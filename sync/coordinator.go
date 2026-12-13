@@ -31,7 +31,7 @@ type SnapshotStore interface {
 	LiveTxCount(ctx context.Context) (int, error)
 	SnapshotBytes(ctx context.Context) ([]byte, int64, error)
 	InspectBytes(ctx context.Context, rawDB []byte, maxUserVersion int) (userVersion int, txCount int, err error)
-	VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion int) (backupPath string, err error)
+	VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion int, expectedVersion *int64) (backupPath string, newVersion int64, err error)
 }
 
 type SnapshotSummary struct {
@@ -102,8 +102,9 @@ type CoordinatorConfig struct {
 }
 
 type Coordinator struct {
-	mu  gosync.Mutex
-	cfg CoordinatorConfig
+	mu      gosync.Mutex
+	stateMu gosync.RWMutex
+	cfg     CoordinatorConfig
 }
 
 type session struct {
@@ -125,8 +126,8 @@ func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
 }
 
 func (c *Coordinator) State() (SyncState, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
 	return c.loadState()
 }
 
@@ -153,6 +154,8 @@ func (c *Coordinator) saveState(st SyncState) error {
 	if err != nil {
 		return err
 	}
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
 	return writePrivateFile(c.cfg.StateFile, raw)
 }
 
@@ -256,10 +259,16 @@ func (c *Coordinator) preview(ctx context.Context, s session, sum SnapshotSummar
 	if err != nil {
 		return p, err
 	}
+	return c.previewFromBlob(ctx, s.creds, sum, blob, extra)
+}
+
+func (c *Coordinator) previewFromBlob(ctx context.Context, creds Credentials, sum SnapshotSummary, blob []byte, extra map[string][]byte) (SnapshotPreview, error) {
+	p := SnapshotPreview{SnapshotSummary: sum}
+	var err error
 	if p.KeyID, err = PeekKeyID(blob); err != nil {
 		return p, err
 	}
-	raw, _, err := OpenSnapshot(blob, currentKeys(s.creds, extra))
+	raw, _, err := OpenSnapshot(blob, currentKeys(creds, extra))
 	if err != nil {
 		return p, err
 	}
@@ -272,6 +281,10 @@ func (c *Coordinator) diverge(ctx context.Context, s session, st SyncState, head
 	if errors.Is(perr, ErrAuthFailed) {
 		return nil, c.recordAuthFailure(st, perr)
 	}
+	return c.recordDivergence(ctx, st, head, preview, perr)
+}
+
+func (c *Coordinator) recordDivergence(ctx context.Context, st SyncState, head SnapshotSummary, preview SnapshotPreview, perr error) (*DivergenceInfo, error) {
 	localTx, lerr := c.cfg.Store.LiveTxCount(ctx)
 	info := &DivergenceInfo{LocalSeq: st.SyncedSeq, RemoteSeq: head.Seq, LocalTxCount: localTx, RemotePreview: preview}
 	if perr != nil {
@@ -344,25 +357,33 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 		info, err := c.diverge(ctx, s, st, snaps[0])
 		return PullResult{RemoteSeq: head, Divergence: info}, err
 	}
-	raw, err := c.fetch(ctx, s.client, snaps[0].ObjectKey, currentKeys(s.creds, nil))
+	blob, err := s.client.GetObject(ctx, snaps[0].ObjectKey)
 	if err != nil {
 		return PullResult{}, c.recordAuthFailure(st, err)
 	}
-	if err := c.adopt(ctx, st, head, raw); err != nil {
+	raw, _, err := OpenSnapshot(blob, currentKeys(s.creds, nil))
+	if err != nil {
 		return PullResult{}, err
+	}
+	expected := st.SyncedLedgerVersion
+	swapped, err := c.adopt(ctx, st, head, raw, &expected)
+	if err != nil {
+		if errors.Is(err, ErrVersionConflict) {
+			preview, perr := c.previewFromBlob(ctx, s.creds, snaps[0], blob, nil)
+			info, derr := c.recordDivergence(ctx, st, snaps[0], preview, perr)
+			return PullResult{RemoteSeq: head, Divergence: info}, derr
+		}
+		return PullResult{Updated: swapped, RemoteSeq: head}, err
 	}
 	return PullResult{Updated: true, RemoteSeq: head}, nil
 }
 
-func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte) error {
-	if _, err := c.cfg.Store.VerifyAndSwap(ctx, raw, c.cfg.MaxUserVersion); err != nil {
-		return err
-	}
-	version, err := c.cfg.Store.LedgerVersion(ctx)
+func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte, expectedVersion *int64) (bool, error) {
+	_, version, err := c.cfg.Store.VerifyAndSwap(ctx, raw, c.cfg.MaxUserVersion, expectedVersion)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return c.markSynced(st, seq, version)
+	return true, c.markSynced(st, seq, version)
 }
 
 func (c *Coordinator) Push(ctx context.Context) (PushResult, error) {
@@ -459,7 +480,8 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 		if err != nil {
 			return c.recordAuthFailure(st, err)
 		}
-		return c.adopt(ctx, st, snaps[0].Seq, raw)
+		_, err = c.adopt(ctx, st, snaps[0].Seq, raw, nil)
+		return err
 	}
 	return fmt.Errorf("不認得的分歧解決方式 %d", choice)
 }
@@ -554,7 +576,7 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 	if err := s.client.PutObjectIfNoneMatch(ctx, snapshotKey(next), blob); err != nil {
 		return c.recordAuthFailure(st, err)
 	}
-	if err := c.adopt(ctx, st, next, raw); err != nil {
+	if _, err := c.adopt(ctx, st, next, raw, nil); err != nil {
 		return err
 	}
 	c.cleanup(ctx, s.client)
@@ -663,7 +685,8 @@ func (c *Coordinator) commitRotation(ctx context.Context, st SyncState, client S
 		return fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
 	}
 	if src.adopt {
-		return c.adopt(ctx, st, src.head+1, src.raw)
+		_, err := c.adopt(ctx, st, src.head+1, src.raw, nil)
+		return err
 	}
 	if err := c.markSynced(st, src.head+1, src.version); err != nil {
 		return err
@@ -678,7 +701,10 @@ func (c *Coordinator) Unpair() error {
 	if err := c.cfg.Creds.Delete(c.cfg.Env); err != nil {
 		return err
 	}
-	if err := os.Remove(c.cfg.StateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+	c.stateMu.Lock()
+	err := os.Remove(c.cfg.StateFile)
+	c.stateMu.Unlock()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

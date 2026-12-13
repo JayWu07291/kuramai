@@ -327,18 +327,19 @@ func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Durati
 	c := ui.Current()
 	leave := motion("row-collapse")
 	open := a.openSwipe.Peek()
-	c.After(after, func() {
-		a.home.leavingTx.Set(id)
-		c.After(leave.delay+leave.duration, func() {
-			a.write(sub, "已刪除", func(error) {
-				if a.home.leavingTx.Peek() == id {
-					a.home.leavingTx.Set("")
-				}
-				if a.openSwipe.Peek() == open {
-					a.openSwipe.Set("")
-				}
-			})
+	pw := a.newPendingWrite(func() {
+		a.write(sub, "已刪除", func(error) {
+			if a.home.leavingTx.Peek() == id {
+				a.home.leavingTx.Set("")
+			}
+			if a.openSwipe.Peek() == open {
+				a.openSwipe.Set("")
+			}
 		})
+	})
+	pw.after(c, after, func() {
+		a.home.leavingTx.Set(id)
+		pw.after(c, leave.delay+leave.duration, pw.run)
 	})
 }
 

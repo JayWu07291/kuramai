@@ -7,52 +7,137 @@ import (
 )
 
 type runner interface {
-	do(work func(ctx context.Context), then func())
+	doDB(work func(ctx context.Context), then func())
+	doNet(work func(ctx context.Context), then func())
 	after(d time.Duration, fn func()) (cancel func())
 }
 
 const jobTimeout = 60 * time.Second
 
-type liveRunner struct {
-	mu   sync.Mutex
-	wake *sync.Cond
-	jobs []func()
-	post func(func())
+func runJob(post func(func()), work func(ctx context.Context), then func()) {
+	ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+	defer cancel()
+	work(ctx)
+	post(then)
 }
 
-func newLiveRunner(post func(func())) *liveRunner {
-	r := &liveRunner{post: post}
-	r.wake = sync.NewCond(&r.mu)
-	go r.loop()
-	return r
+type dbWorker struct {
+	mu     sync.Mutex
+	wake   *sync.Cond
+	jobs   []func()
+	closed bool
+	done   chan struct{}
+	post   func(func())
 }
 
-func (r *liveRunner) loop() {
+func newDBWorker(post func(func())) *dbWorker {
+	w := &dbWorker{done: make(chan struct{}), post: post}
+	w.wake = sync.NewCond(&w.mu)
+	go w.loop()
+	return w
+}
+
+func (w *dbWorker) loop() {
+	defer close(w.done)
 	for {
-		r.mu.Lock()
-		for len(r.jobs) == 0 {
-			r.wake.Wait()
+		w.mu.Lock()
+		for len(w.jobs) == 0 && !w.closed {
+			w.wake.Wait()
 		}
-		job := r.jobs[0]
-		r.jobs = r.jobs[1:]
-		r.mu.Unlock()
+		if len(w.jobs) == 0 && w.closed {
+			w.mu.Unlock()
+			return
+		}
+		job := w.jobs[0]
+		w.jobs = w.jobs[1:]
+		w.mu.Unlock()
 		job()
 	}
 }
 
-func (r *liveRunner) do(work func(ctx context.Context), then func()) {
-	r.mu.Lock()
-	r.jobs = append(r.jobs, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
-		defer cancel()
-		work(ctx)
-		r.post(then)
-	})
-	r.mu.Unlock()
-	r.wake.Signal()
+func (w *dbWorker) do(work func(ctx context.Context), then func()) {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return
+	}
+	w.jobs = append(w.jobs, func() { runJob(w.post, work, then) })
+	w.mu.Unlock()
+	w.wake.Signal()
+}
+
+func (w *dbWorker) close() {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return
+	}
+	w.closed = true
+	w.mu.Unlock()
+	w.wake.Broadcast()
+	<-w.done
+}
+
+type netWorker struct {
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
+	post   func(func())
+}
+
+func newNetWorker(post func(func())) *netWorker {
+	return &netWorker{post: post}
+}
+
+func (w *netWorker) do(work func(ctx context.Context), then func()) {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return
+	}
+	w.wg.Add(1)
+	w.mu.Unlock()
+	go func() {
+		defer w.wg.Done()
+		runJob(w.post, work, then)
+	}()
+}
+
+func (w *netWorker) close() {
+	w.mu.Lock()
+	w.closed = true
+	w.mu.Unlock()
+	w.wg.Wait()
+}
+
+type liveRunner struct {
+	db   *dbWorker
+	net  *netWorker
+	post func(func())
+}
+
+func newLiveRunner(post func(func())) *liveRunner {
+	return &liveRunner{
+		db:   newDBWorker(post),
+		net:  newNetWorker(post),
+		post: post,
+	}
+}
+
+func (r *liveRunner) doDB(work func(ctx context.Context), then func()) {
+	r.db.do(work, then)
+}
+
+func (r *liveRunner) doNet(work func(ctx context.Context), then func()) {
+	r.net.do(work, then)
 }
 
 func (r *liveRunner) after(d time.Duration, fn func()) func() {
 	t := time.AfterFunc(d, func() { r.post(fn) })
 	return func() { t.Stop() }
+}
+
+func (r *liveRunner) close() {
+	r.db.close()
+	r.net.close()
 }

@@ -17,6 +17,7 @@ var (
 	ErrInvalidPairing         = errors.New("invalid pairing string")
 	ErrObjectNotFound         = errors.New("r2 object not found (404)")
 	ErrUnsupportedUserVersion = view.ErrUnsupportedUserVersion
+	ErrVersionConflict        = view.ErrVersionConflict
 )
 
 type ErrRecoveryKeyRequired struct{ KeyID string }
