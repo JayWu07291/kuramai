@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -194,5 +193,3 @@ func TestTheBudgetPageOpensFromSettingsAndWarnsAtEightyPercent(t *testing.T) {
 	wantTexts(t, tt, "剩餘預算・已用 84%")
 	assertCleanReactivity(t, tt.Tester)
 }
-
-var _ = screen.TabStats

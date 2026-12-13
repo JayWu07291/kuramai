@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
-	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
 
@@ -299,8 +298,6 @@ func TestTheBudgetRowFollowsThisMonthsBudget(t *testing.T) {
 		t.Error("收入不顯示預算列")
 	}
 }
-
-var _ = rules.HomeCurrency
 
 func TestStatsStepNoFurtherBackThanTheFirstTransaction(t *testing.T) {
 	a := statsApp(t)
