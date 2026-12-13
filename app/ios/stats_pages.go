@@ -178,9 +178,9 @@ func (a *app) statsRangeSheet() {
 							return ringAccent
 						}
 						return ringNone
-					}, inputRadius).Role(ui.RoleButton).Label(func() string { return f.label + " " + slashed(f.date.Get()) }).Checked(on).Focusable().
+					}, inputRadius).Role(ui.RoleButton).Label(func() string { return f.label + " " + screen.SlashDate(f.date.Get()) }).Checked(on).Focusable().
 					OnClick(func() { a.state.FocusRange(f.which) }).Children(func() {
-					ui.Text(func() string { return slashed(f.date.Get()) }).Style(s.FontSize(17))
+					ui.Text(func() string { return screen.SlashDate(f.date.Get()) }).Style(s.FontSize(17))
 				})
 			})
 		}
@@ -203,15 +203,8 @@ func (a *app) statsRangeSheet() {
 	})
 	ui.DynamicOn(d.View.Get, func(month string) { a.rangeGrid(d, month) })
 	ui.Row().Style(s.Width(s.Fill)).Children(func() {
-		a.pill("套用", true, false, nil, a.state.ApplyStatsRangeDraft)
+		a.pill("套用", true, false, nil, a.applyStatsRange)
 	})
-}
-
-func slashed(date string) string {
-	if len(date) != 10 {
-		return date
-	}
-	return date[:4] + "/" + date[5:7] + "/" + date[8:]
 }
 
 func (a *app) rangeGrid(d *screen.RangeDraft, month string) {
@@ -229,10 +222,16 @@ func (a *app) rangeGrid(d *screen.RangeDraft, month string) {
 			}
 		})
 		ui.Box().Style(s.Width(s.Fill), days, s.AutoRows(s.Tracks(s.Fixed(tapTarget)))).Children(func() {
+			before, after := adjacentDays(month, weeks)
 			for w, week := range weeks {
 				for i, date := range week {
 					if date == "" {
-						ui.Row().Key(fmt.Sprint("blank-", w, "-", i))
+						faint := before[i]
+						if w > 0 {
+							faint = after[w*7+i]
+						}
+						ui.Text(faint).Key(fmt.Sprint("faint-", w, "-", i)).Style(s.Height(tapTarget), s.Width(s.Fill), s.TextAlign(s.Center), s.Padding(12, 0, 0),
+							s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.Opacity(0.4))
 						continue
 					}
 					a.rangeDay(d, date, i)
@@ -240,6 +239,37 @@ func (a *app) rangeGrid(d *screen.RangeDraft, month string) {
 			}
 		})
 	})
+}
+
+func adjacentDays(month string, weeks [6][7]string) (before map[int]string, after map[int]string) {
+	before, after = map[int]string{}, map[int]string{}
+	prev := screen.MonthWeeks(screen.ShiftMonth(month, -1))
+	var last string
+	for _, week := range prev {
+		for _, date := range week {
+			if date != "" {
+				last = date
+			}
+		}
+	}
+	lastDay, _ := strconv.Atoi(last[8:])
+	lead := 0
+	for lead < 7 && weeks[0][lead] == "" {
+		lead++
+	}
+	for i := range lead {
+		before[i] = strconv.Itoa(lastDay - lead + 1 + i)
+	}
+	n := 1
+	for w := 1; w < len(weeks); w++ {
+		for i, date := range weeks[w] {
+			if date == "" {
+				after[w*7+i] = strconv.Itoa(n)
+				n++
+			}
+		}
+	}
+	return before, after
 }
 
 func (a *app) rangeDay(d *screen.RangeDraft, date string, col int) {
@@ -285,13 +315,14 @@ func (a *app) rangeDay(d *screen.RangeDraft, date string, col int) {
 			a.rounded(ui.Row().Key("strip").Style(s.Position(s.Absolute), s.Left(left), s.Right(right), s.Top(4), s.Bottom(4)),
 				func(r roles) s.Color { return r.Accent.Alpha(0.16) }, radius...)
 		})
-		a.roundedBox(ui.Row().Key("dot").Style(s.Width(36), s.Height(36), s.Justify(s.Center), s.Align(s.Center)), func(r roles) s.Color {
+		a.roundedBox(ui.Row().Key("dot").Style(s.Width(36), s.Height(36), s.Justify(s.Center), s.Align(s.Center),
+			ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true})), func(r roles) s.Color {
 			if end() {
 				return r.Accent
 			}
 			return s.Transparent
 		}, nil, circle).Children(func() {
-			ui.Text(strconv.Itoa(day)).Style(s.FontSize(15), s.TextColor(a.color(func(r roles) s.Color {
+			ui.Text(strconv.Itoa(day)).Style(s.FontSize(15), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Colors: true}), s.TextColor(a.color(func(r roles) s.Color {
 				switch {
 				case end():
 					return r.AccentText

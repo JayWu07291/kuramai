@@ -68,6 +68,65 @@ func TestAnEmptyLedgerAsksForTheFirstEntry(t *testing.T) {
 	}
 }
 
+func TestBarsStayWithinTheAxisWhenARefundSitsInsideACategory(t *testing.T) {
+	a := statsApp(t)
+	d := novExpense()
+	d.Categories[0].Subcategories[1].Amount = -350_000
+	d.Categories[0].Amount = 100_000
+	loaded(a, d, octExpense())
+	for _, sl := range a.StatsSlices() {
+		var sum float32
+		for _, p := range sl.Parts {
+			sum += p.Share
+		}
+		if sum > sl.Share+0.001 {
+			t.Errorf("%s 的分段合計 %v 超過它的占比 %v", sl.Name, sum, sl.Share)
+		}
+	}
+}
+
+func TestComparisonsNeedLedgerHistory(t *testing.T) {
+	a := statsApp(t)
+	a.SetFirstTransactionDate("2026-11-02")
+	loaded(a, novExpense(), octExpense())
+	if s := a.StatsSummary(); s.Compare != "" {
+		t.Errorf("10 月還沒有交易，不比較：%q", s.Compare)
+	}
+	if r := a.StatsRows(); r[0].Delta != "" {
+		t.Errorf("列也不比較：%+v", r[0])
+	}
+}
+
+func TestSixMonthsStartNoEarlierThanTheFirstTransaction(t *testing.T) {
+	a := statsApp(t)
+	a.SetFirstTransactionDate("2026-03-10")
+	a.StepStats(-8)
+	a.ChooseStatsPeriod(view.PeriodSixMonth)
+	if q := a.StatsQuery(); q.Anchor != "2026-08" {
+		t.Errorf("近 6 個月要從 3 月開始，結束月 %q", q.Anchor)
+	}
+}
+
+func TestApplyingANewCustomRangeClearsThePick(t *testing.T) {
+	a := statsApp(t)
+	a.ApplyStatsRange("2026-11-01", "2026-11-10")
+	a.PickStatsCategory("food")
+	a.ApplyStatsRange("2026-10-01", "2026-11-10")
+	if a.StatsPicked() != "" {
+		t.Error("套用新的自訂期間後要取消選取")
+	}
+}
+
+func TestZeroNetCategoriesStayInTheList(t *testing.T) {
+	a := statsApp(t)
+	d := novExpense()
+	d.Categories[2].Amount = 0
+	loaded(a, d, octExpense())
+	if r := a.StatsRows(); len(r) != 3 || r[2].Name != "其他" || r[2].Amount != "$0" {
+		t.Errorf("淨額 0 的主類別 %+v", r)
+	}
+}
+
 func TestBarsShareOnlyTheSpendingThatIsDrawn(t *testing.T) {
 	a := statsApp(t)
 	d := novExpense()

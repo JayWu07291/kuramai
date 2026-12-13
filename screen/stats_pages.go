@@ -70,10 +70,10 @@ func (a *App) StatsCategoryPage(id string) StatsDetail {
 	if !ok {
 		return StatsDetail{}
 	}
-	d := StatsDetail{Title: c.Name, Label: periodLabel(q) + "・" + kindName(q.Tab), Big: statsMoney(c.Amount)}
+	d := StatsDetail{Title: c.Name, Label: periodLabel(q) + "・" + StatsTabName(q.Tab), Big: statsMoney(c.Amount)}
 	prev, prevOK := a.prevCategory(id)
 	if prevOK {
-		d.Small = compareText(q, c.Amount-prev.Amount)
+		d.Small = compareText(a.prevName(q), c.Amount-prev.Amount)
 	}
 	before := map[string]int64{}
 	for _, sub := range prev.Subcategories {
@@ -89,7 +89,7 @@ func (a *App) StatsCategoryPage(id string) StatsDetail {
 		}
 		row := StatsRow{ID: sub.SubcategoryID, Name: sub.Name, Icon: sub.Icon, Swatch: sub.Swatch,
 			Detail: fmt.Sprintf("%d 筆・%s", sub.Count, percentText(sub.Amount, c.Amount)), Amount: statsMoney(sub.Amount)}
-		row.Delta, row.DeltaLabel = delta(q, sub.Name, sub.Amount, map[string]int64{sub.Name: before[sub.SubcategoryID]}, prevOK)
+		row.Delta, row.DeltaLabel = delta(a.prevName(q), sub.Name, sub.Amount, before[sub.SubcategoryID], prevOK)
 		d.Rows = append(d.Rows, row)
 	}
 	return d
@@ -153,7 +153,7 @@ func (a *App) StatsList(p StatsPage) StatsList {
 							before = pm.Amount
 						}
 					}
-					l.Small += "・" + compareText(q, m.Amount-before)
+					l.Small += "・" + compareText(a.prevName(q), m.Amount-before)
 				}
 			}
 		}
@@ -176,7 +176,7 @@ func (a *App) StatsList(p StatsPage) StatsList {
 						before = ps.Amount
 					}
 				}
-				l.Small += "・" + compareText(q, sub.Amount-before)
+				l.Small += "・" + compareText(a.prevName(q), sub.Amount-before)
 			}
 		}
 	}

@@ -90,17 +90,55 @@ func (a *App) StatsQuery() view.StatsQuery {
 
 func (a *App) StatsPrevQuery() (view.StatsQuery, bool) {
 	q := a.StatsQuery()
+	if !a.hasHistory(q) {
+		return view.StatsQuery{}, false
+	}
 	switch q.Period {
 	case view.PeriodMonth:
 		q.Anchor = ShiftMonth(q.Anchor, -1)
 	case view.PeriodSixMonth:
 		q.Anchor = ShiftMonth(q.Anchor, -6)
 	case view.PeriodYear:
+		if q.Anchor == a.today.Get()[:4] {
+			return view.StatsQuery{Tab: q.Tab, Period: view.PeriodCustom, StartDate: shiftYear(q.Anchor, -1) + "-01-01", EndDate: sameDayLastYear(a.today.Get())}, true
+		}
 		q.Anchor = shiftYear(q.Anchor, -1)
 	default:
 		return view.StatsQuery{}, false
 	}
 	return q, true
+}
+
+func sameDayLastYear(date string) string {
+	d, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return date
+	}
+	last := time.Date(d.Year()-1, d.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 1, -1)
+	return time.Date(d.Year()-1, d.Month(), min(d.Day(), last.Day()), 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+}
+
+func prevStart(q view.StatsQuery) string {
+	switch q.Period {
+	case view.PeriodMonth:
+		return ShiftMonth(q.Anchor, -1)
+	case view.PeriodSixMonth:
+		return ShiftMonth(q.Anchor, -11)
+	case view.PeriodYear:
+		return shiftYear(q.Anchor, -1) + "-01"
+	}
+	return ""
+}
+
+func (a *App) hasHistory(q view.StatsQuery) bool {
+	if q.Period == view.PeriodCustom {
+		return false
+	}
+	if !a.stats.known.Get() {
+		return true
+	}
+	first := a.stats.first.Get()
+	return first != "" && prevStart(q) >= MonthOf(first)
 }
 
 func shiftYear(year string, delta int) string {
@@ -123,6 +161,11 @@ func (a *App) ChooseStatsPeriod(p view.StatsPeriod) {
 	if p == a.stats.period.Peek() {
 		return
 	}
+	if p == view.PeriodSixMonth {
+		if first := ui.Untrack(a.firstMonth); first != "" {
+			a.stats.month.Set(min(max(a.stats.month.Peek(), ShiftMonth(first, 5)), a.thisMonth.Peek()))
+		}
+	}
 	a.stats.period.Set(p)
 	a.stats.pick.Set("")
 }
@@ -133,6 +176,7 @@ func (a *App) ApplyStatsRange(start, end string) {
 	}
 	a.stats.span.Set(DateRange{Start: start, End: end})
 	a.ChooseStatsPeriod(view.PeriodCustom)
+	a.stats.pick.Set("")
 }
 
 func (a *App) StatsRange() DateRange { return a.stats.span.Get() }
@@ -143,8 +187,11 @@ func (a *App) StepStats(delta int) {
 	}
 	switch a.stats.period.Peek() {
 	case view.PeriodMonth, view.PeriodSixMonth:
-		m := ShiftMonth(a.stats.month.Peek(), delta)
-		a.stats.month.Set(min(m, a.thisMonth.Peek()))
+		m := min(ShiftMonth(a.stats.month.Peek(), delta), a.thisMonth.Peek())
+		if first := ui.Untrack(a.firstMonth); first != "" && a.stats.period.Peek() == view.PeriodMonth {
+			m = max(m, first)
+		}
+		a.stats.month.Set(m)
 	case view.PeriodYear:
 		y := shiftYear(a.stats.year.Peek(), delta)
 		a.stats.year.Set(min(y, a.today.Peek()[:4]))
@@ -206,7 +253,7 @@ func periodLabel(q view.StatsQuery) string {
 	case view.PeriodYear:
 		return q.Anchor + " 年"
 	}
-	return slashDate(q.StartDate) + " – " + slashDate(q.EndDate)
+	return SlashDate(q.StartDate) + " – " + SlashDate(q.EndDate)
 }
 
 func monthNumber(month string) string {
@@ -214,7 +261,7 @@ func monthNumber(month string) string {
 	return strconv.Itoa(n)
 }
 
-func slashDate(date string) string {
+func SlashDate(date string) string {
 	if len(date) != len(time.DateOnly) {
 		return date
 	}
@@ -236,6 +283,14 @@ func prevName(q view.StatsQuery) string {
 	return ""
 }
 
+func (a *App) prevName(q view.StatsQuery) string {
+	name := prevName(q)
+	if q.Period == view.PeriodYear && q.Anchor == a.today.Get()[:4] {
+		name += "同期"
+	}
+	return name
+}
+
 func spaced(prefix, name string) string {
 	if name != "" && name[0] >= '0' && name[0] <= '9' {
 		return prefix + " " + name
@@ -243,8 +298,7 @@ func spaced(prefix, name string) string {
 	return prefix + name
 }
 
-func compareText(q view.StatsQuery, diff int64) string {
-	name := prevName(q)
+func compareText(name string, diff int64) string {
 	if name == "" {
 		return ""
 	}
@@ -278,9 +332,7 @@ func percent(part, total int64) int {
 
 func percentText(part, total int64) string { return strconv.Itoa(percent(part, total)) + "%" }
 
-func StatsTabName(tab string) string { return kindName(tab) }
-
-func kindName(tab string) string {
+func StatsTabName(tab string) string {
 	switch tab {
 	case view.TabIncome:
 		return "收入"
@@ -325,6 +377,11 @@ func (a *App) SetThisMonthBudget(status view.BudgetStatus) {
 	}
 }
 
+func (a *App) StatsLive() bool {
+	r := a.Stats.Get()
+	return r.Ready && r.Error == "" && (!a.stats.known.Get() || a.stats.first.Get() != "")
+}
+
 func (a *App) statsNow() (view.StatsQuery, StatsResults, bool) {
 	q := a.StatsQuery()
 	r := a.Stats.Get()
@@ -355,7 +412,7 @@ func statsEmpty(q view.StatsQuery, d view.StatsData) bool {
 func (a *App) StatsSummary() StatsSummary {
 	q := a.StatsQuery()
 	r := a.Stats.Get()
-	name := kindName(q.Tab)
+	name := StatsTabName(q.Tab)
 	s := StatsSummary{Label: "總" + name}
 	if q.Tab == view.TabBalance {
 		s.Label = name
@@ -382,8 +439,8 @@ func (a *App) StatsSummary() StatsSummary {
 		return s
 	}
 	s.Stage, s.Total = StatsReady, statsMoney(r.Data.Total)
-	if r.Data.PrevTotal != nil {
-		s.Compare = compareText(q, r.Data.Total-*r.Data.PrevTotal)
+	if prev, ok := a.statsPrevData(); ok {
+		s.Compare = compareText(a.prevName(q), r.Data.Total-prev.Total)
 	}
 	return s
 }
@@ -436,22 +493,31 @@ func (a *App) StatsSlices() []StatsSlice {
 	if !ok {
 		return nil
 	}
-	var positive int64
-	for _, c := range r.Data.Categories {
-		positive += max(0, c.Amount)
-	}
+	positive := positiveTotal(r.Data)
 	var out []StatsSlice
 	for _, c := range r.Data.Categories {
 		if c.Amount <= 0 {
 			continue
 		}
-		sl := StatsSlice{ID: c.CategoryID, Name: c.Name, Swatch: c.Swatch, Amount: c.Amount, Share: float32(c.Amount) / float32(positive), Percent: percentText(c.Amount, r.Data.Total)}
+		sl := StatsSlice{ID: c.CategoryID, Name: c.Name, Swatch: c.Swatch, Amount: c.Amount, Share: float32(c.Amount) / float32(positive), Percent: percentText(c.Amount, positive)}
+		var spent int64
+		for _, sub := range c.Subcategories {
+			spent += max(0, sub.Amount)
+		}
 		for _, sub := range c.Subcategories {
 			if sub.Amount > 0 {
-				sl.Parts = append(sl.Parts, StatsPart{ID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Share: float32(sub.Amount) / float32(positive)})
+				sl.Parts = append(sl.Parts, StatsPart{ID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Share: sl.Share * float32(sub.Amount) / float32(spent)})
 			}
 		}
 		out = append(out, sl)
+	}
+	return out
+}
+
+func positiveTotal(d view.StatsData) int64 {
+	var out int64
+	for _, c := range d.Categories {
+		out += max(0, c.Amount)
 	}
 	return out
 }
@@ -469,9 +535,9 @@ func (a *App) StatsCenter() StatsCenter {
 			return StatsCenter{Name: sl.Name, Amount: statsMoney(sl.Amount), Note: sl.Percent}
 		}
 	}
-	c := StatsCenter{Name: "總" + kindName(q.Tab), Amount: statsMoney(r.Data.Total)}
-	if r.Data.PrevTotal != nil {
-		c.Note = compareText(q, r.Data.Total-*r.Data.PrevTotal)
+	c := StatsCenter{Name: "總" + StatsTabName(q.Tab), Amount: statsMoney(r.Data.Total)}
+	if prev, ok := a.statsPrevData(); ok {
+		c.Note = compareText(a.prevName(q), r.Data.Total-prev.Total)
 	}
 	return c
 }
@@ -524,7 +590,7 @@ func (a *App) StatsLegend() []StatsLegendItem {
 			}
 			for _, sub := range c.Subcategories {
 				if sub.Amount > 0 {
-					out = append(out, StatsLegendItem{ID: c.CategoryID, SubcategoryID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Percent: percentText(sub.Amount, r.Data.Total)})
+					out = append(out, StatsLegendItem{ID: c.CategoryID, SubcategoryID: sub.SubcategoryID, Name: sub.Name, Swatch: sub.Swatch, Percent: percentText(sub.Amount, positiveTotal(r.Data))})
 				}
 			}
 		}
@@ -553,15 +619,15 @@ func (a *App) categoryIcons() map[string]string {
 	return out
 }
 
-func delta(q view.StatsQuery, name string, amount int64, before map[string]int64, prevOK bool) (string, string) {
+func delta(prev, name string, amount, before int64, prevOK bool) (string, string) {
 	if !prevOK {
 		return "", ""
 	}
-	diff := amount - before[name]
+	diff := amount - before
 	if diff == 0 {
-		return "持平", name + spaced("和", prevName(q)) + "相同"
+		return "持平", name + spaced("和", prev) + "相同"
 	}
-	return deltaText(diff), name + compareText(q, diff)
+	return deltaText(diff), name + compareText(prev, diff)
 }
 
 func (a *App) StatsRows() []StatsRow {
@@ -576,13 +642,11 @@ func (a *App) StatsRows() []StatsRow {
 	}
 	icons := a.categoryIcons()
 	var out []StatsRow
+	positive := positiveTotal(r.Data)
 	for _, c := range r.Data.Categories {
-		if c.Amount == 0 {
-			continue
-		}
 		row := StatsRow{ID: c.CategoryID, Name: c.Name, Icon: icons[c.CategoryID], Swatch: c.Swatch,
-			Detail: fmt.Sprintf("%d 筆・%s", c.Count, percentText(c.Amount, r.Data.Total)), Amount: statsMoney(c.Amount)}
-		row.Delta, row.DeltaLabel = delta(q, c.Name, c.Amount, map[string]int64{c.Name: before[c.CategoryID]}, prevOK)
+			Detail: fmt.Sprintf("%d 筆・%s", c.Count, percentText(c.Amount, positive)), Amount: statsMoney(c.Amount)}
+		row.Delta, row.DeltaLabel = delta(a.prevName(q), c.Name, c.Amount, before[c.CategoryID], prevOK)
 		out = append(out, row)
 	}
 	amounts := map[string]int64{}
@@ -608,7 +672,7 @@ func (a *App) merchantRows(q view.StatsQuery, list []view.MerchantStat) []StatsR
 	out := make([]StatsRow, 0, len(list))
 	for _, m := range list {
 		row := StatsRow{ID: m.MerchantID, Name: m.Name, Detail: fmt.Sprintf("%d 筆", m.Count), Amount: statsMoney(m.Amount)}
-		row.Delta, row.DeltaLabel = delta(q, m.Name, m.Amount, map[string]int64{m.Name: before[m.MerchantID]}, prevOK)
+		row.Delta, row.DeltaLabel = delta(a.prevName(q), m.Name, m.Amount, before[m.MerchantID], prevOK)
 		out = append(out, row)
 	}
 	return out
@@ -642,7 +706,7 @@ func (a *App) StatsAllMerchants() StatsDetail {
 	}
 	return StatsDetail{
 		Title: "店家",
-		Label: fmt.Sprintf("%s・%s・%d 家", periodLabel(q), kindName(q.Tab), len(r.Data.Merchants)),
+		Label: fmt.Sprintf("%s・%s・%d 家", periodLabel(q), StatsTabName(q.Tab), len(r.Data.Merchants)),
 		Big:   statsMoney(sum), Small: "有填店家的支出",
 		Rows: a.merchantRows(q, r.Data.Merchants),
 	}

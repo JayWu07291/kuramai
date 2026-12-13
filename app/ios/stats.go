@@ -64,6 +64,7 @@ func (a *app) statsView() {
 				for _, k := range statsKinds {
 					segs = append(segs, segment{key: k.tab, label: k.label,
 						on:   func() bool { return a.state.StatsTab() == k.tab },
+						off:  func() bool { return !a.state.StatsLive() },
 						pick: func() { a.chooseStatsTab(k.tab) }})
 				}
 				a.segmented("種類", func() float32 { return statsKindWidth }, segs)
@@ -88,6 +89,19 @@ func (a *app) chooseStatsPeriod(p view.StatsPeriod) {
 }
 
 func (a *app) statsControls() {
+	ui.Show(a.state.StatsLive, a.statsControlsShown)
+}
+
+func (a *app) applyStatsRange() {
+	if ui.Untrack(a.state.StatsPeriod) == view.PeriodCustom {
+		a.stats.step = 1
+	} else {
+		a.stats.dir = 1
+	}
+	a.state.ApplyStatsRangeDraft()
+}
+
+func (a *app) statsControlsShown() {
 	ui.Column().Key("stats-controls").Style(s.Width(s.Fill), s.Gap(12), s.Padding(8, pageX, 0)).Children(func() {
 		var segs []segment
 		for _, p := range statsPeriodNames {
@@ -174,8 +188,12 @@ func (a *app) statsBody() {
 }
 
 func (a *app) statsSkeleton() {
-	ui.Column().Key("stats-skeleton").Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(24, pageX, 0), s.Gap(8)).Role(ui.RoleStatus).Label("載入中").Children(func() {
-		a.bone("label", 72, 14, capsule, surface)
+	ui.Column().Key("stats-skeleton").Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(8, pageX, 0), s.Gap(8)).Role(ui.RoleStatus).Label("載入中").Children(func() {
+		ui.Show(func() bool { return !a.state.StatsLive() }, func() {
+			a.bone("periods", 0, 40, inputRadius, surface, s.Width(s.Fill))
+			a.bone("stepper", 0, tapTarget, capsule, surface, s.Width(s.Fill), s.Margin(4, 0, 0))
+		})
+		a.bone("label", 72, 14, capsule, surface, s.Margin(16, 0, 0))
 		a.bone("total", 140, 28, capsule, surface)
 		a.bone("ring", ringSize, ringSize, circle, surface, s.Margin(24, 0, 0))
 	})

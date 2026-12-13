@@ -123,12 +123,12 @@ func (a *app) statsBars() {
 					ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(barsAxis), s.Top(y), s.Height(1), s.Background(s.Palette.Border))
 					ui.Text(strconv.Itoa(int(v))+"%").Style(s.Position(s.Absolute), s.Right(0), s.Top(y-7), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
-				ui.Row().Key("bars").Style(s.Position(s.Absolute), s.Left(0), s.Right(barsAxis), s.Top(0), s.Height(barsPlot), s.Gap(gap), s.Align(s.End)).
+				ui.Row().Key("bars").Style(s.Position(s.Absolute), s.Left(-gap/2), s.Right(barsAxis-gap/2), s.Top(0), s.Height(barsPlot), s.Align(s.End)).
 					Role(ui.RoleGroup).Label(func() string {
 					return a.state.StatsStepper().Label + screen.StatsTabName(a.state.StatsTab()) + "的主類別占比，依子類別分段，點一根看子類別"
 				}).Children(func() {
 					for _, sl := range all {
-						a.statsBar(sl, top)
+						a.statsBar(sl, top, gap)
 					}
 				})
 			})
@@ -148,12 +148,12 @@ func (a *app) statsBars() {
 	})
 }
 
-func (a *app) statsBar(sl screen.StatsSlice, top float32) {
+func (a *app) statsBar(sl screen.StatsSlice, top, gap float32) {
 	on := func() bool { return a.state.StatsCallout().ID == sl.ID }
-	ui.Column().Key("bar-"+sl.ID).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(barsPlot), s.Justify(s.End),
+	ui.Column().Key("bar-"+sl.ID).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(barsPlot), s.Justify(s.End), s.Padding(0, gap/2),
 		s.Opacity(func() float32 {
 			if p := a.state.StatsPicked(); p != "" && !on() {
-				return 0.4
+				return dimmed
 			}
 			return 1
 		}), ui.Animate(&ui.Transition{Animation: motion("selection").animation(), Opacity: true})).

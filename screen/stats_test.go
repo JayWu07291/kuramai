@@ -97,7 +97,8 @@ func TestEachPeriodComparesWithTheOneBeforeExceptCustom(t *testing.T) {
 		{view.PeriodMonth, 0, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-10"}, "比 10 月多 $320"},
 		{view.PeriodMonth, -10, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2025-12"}, "比去年 12 月多 $320"},
 		{view.PeriodSixMonth, 0, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodSixMonth, Anchor: "2026-05"}, "比前 6 個月多 $320"},
-		{view.PeriodYear, 0, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodYear, Anchor: "2025"}, "比 2025 年多 $320"},
+		{view.PeriodYear, 0, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodCustom, StartDate: "2025-01-01", EndDate: "2025-11-12"}, "比 2025 年同期多 $320"},
+		{view.PeriodYear, -1, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodYear, Anchor: "2024"}, "比 2024 年多 $320"},
 	}
 	for _, c := range cases {
 		a := statsApp(t)
@@ -161,7 +162,7 @@ func TestCategoryRowsSortByAmountAndCompareWithThePreviousPeriod(t *testing.T) {
 	for _, r := range rows {
 		got = append(got, r.Name+" "+r.Detail+" "+r.Amount+" "+r.Delta)
 	}
-	want := []string{"飲食 3 筆・73% $600 持平", "交通 1 筆・30% $250 ↑ $250", "其他 1 筆・-4% $-30 ↓ $30"}
+	want := []string{"飲食 3 筆・71% $600 持平", "交通 1 筆・29% $250 ↑ $250", "其他 1 筆・-4% $-30 ↓ $30"}
 	if !slices.Equal(got, want) {
 		t.Errorf("主類別列 %q，要 %q", got, want)
 	}
@@ -181,7 +182,7 @@ func TestTheRingAndBarsDrawOnlyCategoriesThatSpent(t *testing.T) {
 		t.Fatal("月統計一開始是圓環圖")
 	}
 	slicesOf := a.StatsSlices()
-	if len(slicesOf) != 2 || slicesOf[0].ID != "food" || slicesOf[0].Share != float32(600)/850 || slicesOf[1].Percent != "30%" {
+	if len(slicesOf) != 2 || slicesOf[0].ID != "food" || slicesOf[0].Share != float32(600)/850 || slicesOf[1].Percent != "29%" {
 		t.Fatalf("圓環 %+v，要飲食與交通兩段", slicesOf)
 	}
 	if p := slicesOf[0].Parts; len(p) != 2 || p[0].ID != "lunch" || p[0].Swatch != 2 {
@@ -191,7 +192,7 @@ func TestTheRingAndBarsDrawOnlyCategoriesThatSpent(t *testing.T) {
 		t.Errorf("圓環中間 %+v", c)
 	}
 	a.PickStatsCategory("transport")
-	if c := a.StatsCenter(); c.Name != "交通" || c.Amount != "$250" || c.Note != "30%" {
+	if c := a.StatsCenter(); c.Name != "交通" || c.Amount != "$250" || c.Note != "29%" {
 		t.Errorf("選了交通 %+v", c)
 	}
 	if l := a.StatsLegend(); len(l) != 2 || !l[1].Picked || !l[0].Dim {
@@ -202,14 +203,14 @@ func TestTheRingAndBarsDrawOnlyCategoriesThatSpent(t *testing.T) {
 		t.Fatal("切換後要是長條圖，並取消選取")
 	}
 	a.PickStatsCategory("transport")
-	if c := a.StatsCallout(); c.Name != "交通" || c.Value != "30%・$250" {
+	if c := a.StatsCallout(); c.Name != "交通" || c.Value != "29%・$250" {
 		t.Errorf("長條圖選了交通 %+v", c)
 	}
 	a.PickStatsCategory("transport")
 	if c := a.StatsCallout(); c.Name != "飲食" {
 		t.Errorf("沒選時標出最大的飲食 %+v", c)
 	}
-	if l := a.StatsLegend(); len(l) != 2 || l[0].Name != "午餐" || l[0].Percent != "55%" || l[0].SubcategoryID != "lunch" {
+	if l := a.StatsLegend(); len(l) != 2 || l[0].Name != "午餐" || l[0].Percent != "53%" || l[0].SubcategoryID != "lunch" {
 		t.Errorf("長條圖的圖例列出飲食的子類別 %+v", l)
 	}
 	a.ChooseStatsPeriod(view.PeriodSixMonth)

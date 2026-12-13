@@ -260,7 +260,8 @@ func TestAPageShowsAtMostTwoFloatingActions(t *testing.T) {
 func TestTheStatsTabShowsAPlaceholderUntilTheLedgerIsRead(t *testing.T) {
 	_, tt := homeShows(t, screen.Home{})
 	click(t, tt, "統計")
-	wantTexts(t, tt, "支出", "收入", "結餘", "近 6 個月", "2026 年 11 月", "載入中")
+	wantTexts(t, tt, "支出", "收入", "結餘", "載入中")
+	noTexts(t, tt, "近 6 個月")
 }
 
 func TestTheFiveAreasAreInTheTabCapsule(t *testing.T) {
