@@ -85,8 +85,8 @@ func TestTheAppOpensOnTheHomePageWithoutSigningIn(t *testing.T) {
 	tt.Frame()
 	tap(t, tt, "記一筆")
 	wantTexts(t, tt, "早餐", "午餐")
-	if p := a.platform.(*fakePlatform); !slices.Contains(p.excluded, filepath.Join(a.dataDir, "test.db")) {
-		t.Errorf("帳本沒有排除 iCloud 備份：%q", p.excluded)
+	if p := a.platform.(*fakePlatform); !slices.Equal(p.excluded, []string{a.dataDir}) {
+		t.Errorf("帳本資料夾沒有排除 iCloud 備份：%q，要 %q", p.excluded, a.dataDir)
 	}
 }
 

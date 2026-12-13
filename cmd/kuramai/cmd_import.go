@@ -216,7 +216,7 @@ func (c *cli) backupLocalDB(ctx context.Context, ec *envContext) (string, error)
 		return "", fmt.Errorf("備份本機資料庫：%w", err)
 	}
 	stamp := c.d.now().UTC().Format("20060102T150405.000000000Z")
-	backupPath := fmt.Sprintf("%s.%s.bak", ec.dbPath, stamp)
+	backupPath := fmt.Sprintf("%s.import.%s.bak", ec.dbPath, stamp)
 	if err := os.WriteFile(backupPath, raw, 0o600); err != nil {
 		return "", fmt.Errorf("寫入本機備份檔 %s：%w", backupPath, err)
 	}
