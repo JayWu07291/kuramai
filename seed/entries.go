@@ -62,8 +62,7 @@ func (g *generator) twd(item, subcategory, merchant string, account rules.Paymen
 	}
 }
 
-func (g *generator) twdNote(item, subcategory, merchant string, account rules.PaymentAccount, method rules.PaymentMethod, amount int64, note string, tags ...string) rules.Expense {
-	e := g.twd(item, subcategory, merchant, account, method, amount, tags...)
+func withNote(e rules.Expense, note string) rules.Expense {
 	e.Note = note
 	return e
 }
@@ -93,7 +92,7 @@ func (g *generator) daily(d time.Time) []dated {
 		case r < 8:
 			out = append(out, on(d, g.twd(g.pick([]string{"炒飯", "義大利麵", "滷味", "丼飯"}), "dinner", "", digital, rules.MethodEPay, g.between(120, 260))))
 		default:
-			out = append(out, on(d, g.twdNote(g.pick([]string{"麻辣鍋", "昆布火鍋"}), "dinner", "聚餐火鍋店", bank, rules.MethodCard, g.between(380, 650), "和阿明聚餐", socialTag.ID)))
+			out = append(out, on(d, withNote(g.twd(g.pick([]string{"麻辣鍋", "昆布火鍋"}), "dinner", "聚餐火鍋店", bank, rules.MethodCard, g.between(380, 650), socialTag.ID), "和阿明聚餐")))
 		}
 	}
 	if g.chance(0.28) {
@@ -114,7 +113,7 @@ func (g *generator) daily(d time.Time) []dated {
 func (g *generator) monthly(start time.Time, month int, last time.Time) []dated {
 	day := func(n int) time.Time { return dayOf(start, n) }
 	out := []dated{
-		on(day(1), g.twdNote("房租", "rent", "", bank, rules.MethodRemit, 12000, "匯給房東", fixedTag.ID)),
+		on(day(1), withNote(g.twd("房租", "rent", "", bank, rules.MethodRemit, 12000, fixedTag.ID), "匯給房東")),
 		on(day(2), rules.Transfer{Item: "悠遊卡加值", FromAccountID: cash.ID, ToAccountID: icCard.ID, Amount: 500 * milli}),
 		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 52000 * milli, Currency: rules.HomeCurrency}),
 		on(day(6), rules.Transfer{Item: "提款", FromAccountID: bank.ID, ToAccountID: cash.ID, Amount: 6000 * milli}),
@@ -142,14 +141,14 @@ func (g *generator) monthly(start time.Time, month int, last time.Time) []dated 
 
 	if month < closeOldBankMonth {
 		out = append(out,
-			on(day(11), g.twdNote("舊戶轉繳水費", "utilities", "", oldBank, rules.MethodRemit, 320, "舊自動扣款")),
+			on(day(11), withNote(g.twd("舊戶轉繳水費", "utilities", "", oldBank, rules.MethodRemit, 320), "舊自動扣款")),
 			on(day(19), g.twd("雜貨採買", "daily-goods", "生活百貨", oldBank, rules.MethodCard, g.between(250, 480))),
 		)
 	}
 
 	if month < archiveSubcategoryMonth {
 		out = append(out,
-			on(day(14), g.twdNote("社團場地費分攤", oldClubSub.ID, "", cash, rules.MethodCash, 350, "分帳給小美", socialTag.ID)),
+			on(day(14), withNote(g.twd("社團場地費分攤", oldClubSub.ID, "", cash, rules.MethodCash, 350, socialTag.ID), "分帳給小美")),
 		)
 	}
 
@@ -160,7 +159,7 @@ func (g *generator) monthly(start time.Time, month int, last time.Time) []dated 
 	if month%2 == 1 && month < Months-1 {
 		out = append(out,
 			on(day(16), rules.Transfer{Item: "買進指數 ETF", FromAccountID: bank.ID, ToAccountID: broker.ID, Amount: 15000 * milli}),
-			on(day(21), g.twdNote("計程車返家", "taxi", "", digital, rules.MethodEPay, g.between(180, 320), "加班叫車", reimburseTag.ID)),
+			on(day(21), withNote(g.twd("計程車返家", "taxi", "", digital, rules.MethodEPay, g.between(180, 320), reimburseTag.ID), "加班叫車")),
 		)
 	}
 
@@ -229,7 +228,7 @@ func (g *generator) milestoneEntries(start time.Time, month int, last time.Time)
 			on(day(20), rules.Transfer{Item: "賣出部分指數 ETF", FromAccountID: broker.ID, ToAccountID: bank.ID, Amount: 25000 * milli, ToAmount: 31200 * milli, Note: "獲利了結"}),
 			on(day(21), g.twd("感冒藥與維他命", "medicine", "連鎖藥局", cash, rules.MethodCash, 360)),
 			on(day(24), g.twd("網購外套", "clothing", "網購平台", bank, rules.MethodCard, 1280)),
-			on(day(28), g.twdNote("網購外套退貨退款", "clothing", "網購平台", bank, rules.MethodCard, -1280, "尺寸不合退貨")),
+			on(day(28), withNote(g.twd("網購外套退貨退款", "clothing", "網購平台", bank, rules.MethodCard, -1280), "尺寸不合退貨")),
 		)
 	case 5:
 		out = append(out,
@@ -243,7 +242,7 @@ func (g *generator) milestoneEntries(start time.Time, month int, last time.Time)
 				PaymentAccountID: usdBank.ID, PaymentMethod: rules.MethodCard, Amount: 1999 * milli / 100, Currency: "USD",
 				TagIDs: []string{"non-essential"},
 			}),
-			on(day(22), g.twdNote("證件換發規費", "misc", "", cash, rules.MethodCash, 300, "區公所")),
+			on(day(22), withNote(g.twd("證件換發規費", "misc", "", cash, rules.MethodCash, 300), "區公所")),
 		)
 	case 7:
 		out = append(out,
@@ -273,15 +272,15 @@ func (g *generator) milestoneEntries(start time.Time, month int, last time.Time)
 	case 12:
 		out = append(out,
 			on(day(16), g.twd("鍵盤與滑鼠組", "electronics", "網購平台", bank, rules.MethodCard, 2890, workTag.ID)),
-			on(day(21), g.twdNote("郵寄包裹運費", "misc", "", cash, rules.MethodCash, 130, "寄給家人")),
+			on(day(21), withNote(g.twd("郵寄包裹運費", "misc", "", cash, rules.MethodCash, 130), "寄給家人")),
 		)
 	case Months - 1:
 		out = append(out,
 			on(clampDate(day(2), last), g.twd("冬季防風外套", "clothing", "生活百貨", bank, rules.MethodCard, 3680)),
-			on(clampDate(day(3), last), g.twdNote("無線機械鍵盤", "electronics", "網購平台", bank, rules.MethodCard, 3200, "年終優惠", workTag.ID)),
-			on(clampDate(day(4), last), g.twdNote("鍵盤配件退貨退款", "electronics", "網購平台", bank, rules.MethodCard, -450, "多買一條線退貨")),
-			on(clampDate(day(5), last), g.twdNote("演唱會門票", "tickets", "網購平台", bank, rules.MethodCard, 1800, "和同事一起去", socialTag.ID, "non-essential")),
-			on(clampDate(day(6), last), g.twdNote("加班計程車", "taxi", "", digital, rules.MethodEPay, 245, "公司報帳", reimburseTag.ID)),
+			on(clampDate(day(3), last), withNote(g.twd("無線機械鍵盤", "electronics", "網購平台", bank, rules.MethodCard, 3200, workTag.ID), "年終優惠")),
+			on(clampDate(day(4), last), withNote(g.twd("鍵盤配件退貨退款", "electronics", "網購平台", bank, rules.MethodCard, -450), "多買一條線退貨")),
+			on(clampDate(day(5), last), withNote(g.twd("演唱會門票", "tickets", "網購平台", bank, rules.MethodCard, 1800, socialTag.ID, "non-essential"), "和同事一起去")),
+			on(clampDate(day(6), last), withNote(g.twd("加班計程車", "taxi", "", digital, rules.MethodEPay, 245, reimburseTag.ID), "公司報帳")),
 			on(clampDate(day(7), last), rules.Income{Item: "二手耳機出清", SubcategoryID: secondhandSub.ID, PaymentAccountID: digital.ID, Amount: 1400 * milli, Currency: rules.HomeCurrency}),
 		)
 	}
@@ -331,8 +330,14 @@ func (g *generator) trip(start time.Time) []dated {
 }
 
 func (g *generator) recentHighlights(last time.Time) []dated {
+	twoDaysAgo := last.AddDate(0, 0, -2)
 	yesterday := last.AddDate(0, 0, -1)
 	return []dated{
+		on(twoDaysAgo, rules.Expense{
+			Item: "日本精品咖啡豆", SubcategoryID: coffeeSub.ID, MerchantID: g.merchants["網購平台"],
+			PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard,
+			Amount: 3600 * milli, Currency: "JPY", Note: "補算市場匯率範例",
+		}),
 		on(yesterday, rules.Expense{
 			Item: "藍牙耳機", SubcategoryID: "electronics", MerchantID: g.merchants["網購平台"],
 			PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard,

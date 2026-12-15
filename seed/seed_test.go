@@ -3,6 +3,7 @@ package seed_test
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -174,6 +175,7 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 		covered["外幣帳戶收入"] = covered["外幣帳戶收入"] || (foreign && !tx.IsEstimate && tx.MarketRate != nil && tx.Kind == rules.KindIncome)
 		covered["電子支付付外幣"] = covered["電子支付付外幣"] || (foreign && tx.PaymentMethod != nil && *tx.PaymentMethod == rules.MethodEPay && !tx.IsEstimate)
 		covered["待補算"] = covered["待補算"] || tx.PendingFill
+		covered["已補算估算交易"] = covered["已補算估算交易"] || (tx.IsEstimate && !tx.PendingFill && tx.MarketRate != nil && tx.UpdatedAt != tx.CreatedAt)
 		covered["退款"] = covered["退款"] || (tx.Kind == rules.KindExpense && tx.OrigAmount < 0)
 		covered["兌換台幣換外幣"] = covered["兌換台幣換外幣"] || (tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency == rules.HomeCurrency)
 		covered["兌換外幣換台幣"] = covered["兌換外幣換台幣"] || (tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency != rules.HomeCurrency)
@@ -204,7 +206,7 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 		}
 	}
 	for _, what := range []string{
-		"外幣自有市場匯率", "依市場匯率估算", "外幣估算收入", "外幣帳戶收入", "電子支付付外幣", "待補算", "退款",
+		"外幣自有市場匯率", "依市場匯率估算", "外幣估算收入", "外幣帳戶收入", "電子支付付外幣", "待補算", "已補算估算交易", "退款",
 		"兌換台幣換外幣", "兌換外幣換台幣", "投資獲利賣出", "投資虧損賣出",
 		"盤點", "零差額盤點", "外幣盤點", "重算盤點",
 		"定期產生交易", "店家", "標籤", "多標籤", "備註", "修改",
@@ -231,13 +233,7 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 		t.Errorf("付款帳戶分類有缺：cash/bank=%d foreign=%d ic=%d invest=%d archived=%d",
 			len(accountsData.CashAndBank), len(accountsData.Foreign), len(accountsData.ICCard), len(accountsData.Investment), len(accountsData.Archived))
 	}
-	for _, list := range [][]view.AccountSummary{accountsData.CashAndBank, accountsData.Foreign, accountsData.ICCard, accountsData.Investment} {
-		for _, a := range list {
-			if a.Balance <= 0 {
-				t.Errorf("啟用中的帳戶 %s（%s）餘額 %d 應為正數", a.Account.Name, a.Account.Currency, a.Balance)
-			}
-		}
-	}
+	assertActiveBalancesPositive(t, today.Format(time.DateOnly), accountsData)
 	for _, a := range accountsData.Archived {
 		if a.Balance != 0 {
 			t.Errorf("已封存的帳戶 %s 餘額 %d 應已結清為 0", a.Account.Name, a.Balance)
@@ -310,11 +306,36 @@ func TestSeedWorksOnMonthStartMidAndEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, list := range [][]view.AccountSummary{accountsData.CashAndBank, accountsData.Foreign, accountsData.ICCard, accountsData.Investment} {
-			for _, a := range list {
-				if a.Balance <= 0 {
-					t.Errorf("%s 帳戶 %s 餘額 %d 應為正數", d.Format(time.DateOnly), a.Account.Name, a.Balance)
-				}
+		assertActiveBalancesPositive(t, d.Format(time.DateOnly), accountsData)
+	}
+}
+
+func TestSeedIsDeterministicForSameCalendarDay(t *testing.T) {
+	tz := time.FixedZone("Asia/Taipei", 8*60*60)
+	s1, sum1 := populateStoreAt(t, time.Date(2026, 12, 15, 9, 15, 0, 0, tz))
+	s2, sum2 := populateStoreAt(t, time.Date(2026, 12, 15, 21, 45, 30, 0, tz))
+	if sum1 != sum2 {
+		t.Fatalf("同日不同時刻摘要不同：%#v vs %#v", sum1, sum2)
+	}
+	tx1, err := s1.RecentTransactions(context.Background(), "", 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx2, err := s2.RecentTransactions(context.Background(), "", 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(tx1, tx2) {
+		t.Fatal("同日不同時刻產生的交易內容不同")
+	}
+}
+
+func assertActiveBalancesPositive(t *testing.T, label string, accountsData view.AccountsData) {
+	t.Helper()
+	for _, list := range [][]view.AccountSummary{accountsData.CashAndBank, accountsData.Foreign, accountsData.ICCard, accountsData.Investment} {
+		for _, a := range list {
+			if a.Balance <= 0 {
+				t.Errorf("%s 帳戶 %s（%s）餘額 %d 應為正數", label, a.Account.Name, a.Account.Currency, a.Balance)
 			}
 		}
 	}

@@ -24,6 +24,13 @@ func newID() string {
 }
 
 func (s *Store) GenerateDueRecurring(ctx context.Context, today string, now time.Time) (int, error) {
+	return s.GenerateDueRecurringWithID(ctx, today, now, newID)
+}
+
+func (s *Store) GenerateDueRecurringWithID(ctx context.Context, today string, now time.Time, idFunc func() string) (int, error) {
+	if idFunc == nil {
+		idFunc = newID
+	}
 	var changes []rules.Change
 	err := s.reading(func(q querier) error {
 		list, err := loadRecurringRules(ctx, q)
@@ -48,7 +55,7 @@ func (s *Store) GenerateDueRecurring(ctx context.Context, today string, now time
 				if err != nil {
 					return err
 				}
-				changes = append(changes, rules.NewTransaction{TxID: newID(), Entry: e, CreatedAt: now, RecurringID: r.ID, ScheduledDate: date})
+				changes = append(changes, rules.NewTransaction{TxID: idFunc(), Entry: e, CreatedAt: now, RecurringID: r.ID, ScheduledDate: date})
 			}
 		}
 		return nil

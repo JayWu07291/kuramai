@@ -70,8 +70,9 @@ var weekStarts = []int{1, 8, 15, 22}
 
 func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summary, error) {
 	g := &generator{rng: rand.New(rand.NewPCG(168, 168)), merchants: map[string]string{}}
-	first := time.Date(today.Year(), today.Month()-Months+1, 1, 0, 0, 0, 0, time.UTC)
-	last := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	noon := time.Date(today.Year(), today.Month(), today.Day(), 12, 0, 0, 0, today.Location())
+	first := time.Date(noon.Year(), noon.Month()-Months+1, 1, 0, 0, 0, 0, time.UTC)
+	last := time.Date(noon.Year(), noon.Month(), noon.Day(), 0, 0, 0, 0, time.UTC)
 	defaults := DefaultSettings()
 	s := &writer{
 		ctx:   ctx,
@@ -81,9 +82,9 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 	}
 	at := func(d time.Time) time.Time {
 		if !d.Before(last) {
-			return today
+			return noon
 		}
-		return time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, today.Location())
+		return time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, noon.Location())
 	}
 
 	changes := g.setupChanges(first, last)
@@ -116,7 +117,7 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 				}
 				if !e.date.Equal(curDay) {
 					curDay, nth = e.date, 0
-					base, step = time.Date(curDay.Year(), curDay.Month(), curDay.Day(), 9, 0, 0, 0, today.Location()), time.Minute
+					base, step = time.Date(curDay.Year(), curDay.Month(), curDay.Day(), 9, 0, 0, 0, noon.Location()), time.Minute
 					if !curDay.Before(last) {
 						base, step = sendAt.Add(-time.Hour), time.Second
 					}
@@ -137,11 +138,8 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 				return Summary{}, err
 			}
 			if month == stopRecurringMonth && w == len(weekStarts)-1 {
-				stopDay := end.Format(time.DateOnly)
-				if n, err := store.GenerateDueRecurring(ctx, stopDay, sendAt); err != nil {
+				if err := s.generateRecurring(end.Format(time.DateOnly), sendAt); err != nil {
 					return Summary{}, fmt.Errorf("產生中期定期交易：%w", err)
-				} else if n > 0 {
-					s.commits++
 				}
 				if err := s.send([]rules.Change{rules.StopRecurringRule{ID: stoppedRecurringID}}, sendAt.Add(time.Minute)); err != nil {
 					return Summary{}, err
@@ -150,8 +148,13 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 		}
 	}
 
-	if n, err := store.GenerateDueRecurring(ctx, last.Format(time.DateOnly), today); err != nil {
+	if err := s.generateRecurring(last.Format(time.DateOnly), noon); err != nil {
 		return Summary{}, fmt.Errorf("產生定期交易：%w", err)
+	}
+
+	fillDay := last.AddDate(0, 0, -2).Format(time.DateOnly)
+	if n, err := ledger.FillPendingRates(ctx, store, singleRateFetcher{currency: "JPY", date: fillDay, rate: 0.2115}, noon.Add(2*time.Minute)); err != nil {
+		return Summary{}, fmt.Errorf("補算待補算匯率：%w", err)
 	} else if n > 0 {
 		s.commits++
 	}
@@ -293,7 +296,7 @@ func (w *writer) milestoneChanges(month, week int, first, monthStart, end, last 
 	if month == countMonth+1 {
 		switch week {
 		case 0:
-			cc, err := w.cashCountWithDiff(cash.ID, prevMonthEnd, 100*milli)
+			cc, err := w.cashCount(cash.ID, prevMonthEnd, 100*milli)
 			if err != nil {
 				return nil, err
 			}
@@ -329,7 +332,7 @@ func (w *writer) milestoneChanges(month, week int, first, monthStart, end, last 
 	}
 
 	if month == zeroCountMonth+1 && week == 1 {
-		cc, err := w.cashCountExact(cash.ID, prevMonthEnd)
+		cc, err := w.cashCount(cash.ID, prevMonthEnd, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -350,14 +353,14 @@ func (w *writer) milestoneChanges(month, week int, first, monthStart, end, last 
 				FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800 * milli, ToAmount: 40000 * milli,
 				TagIDs: []string{tripTag.ID},
 			}})
-			jpyCount, err := w.cashCountWithDiff(jpyCash.ID, prevMonthEnd, 320*milli)
+			jpyCount, err := w.cashCount(jpyCash.ID, prevMonthEnd, 320*milli)
 			if err != nil {
 				return nil, err
 			}
 			changes = append(changes, jpyCount)
 		}
 		if month == Months-1 {
-			recentCount, err := w.cashCountWithDiff(cash.ID, prevMonthEnd, 120*milli)
+			recentCount, err := w.cashCount(cash.ID, prevMonthEnd, 120*milli)
 			if err != nil {
 				return nil, err
 			}
@@ -413,25 +416,42 @@ type writer struct {
 	commits int
 }
 
-func (w *writer) cashCountWithDiff(accountID, date string, diff int64) (rules.Change, error) {
+func (w *writer) cashCount(accountID, date string, diff int64) (rules.Change, error) {
 	book, err := w.store.AccountBalanceAt(w.ctx, accountID, date, "")
 	if err != nil {
 		return nil, err
 	}
-	actual := max(0, book-diff)
+	actual := book
+	if diff > 0 {
+		actual = max(0, book-diff)
+	}
 	return rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.CashCount{
 		Date: date, PaymentAccountID: accountID, ActualAmount: actual,
 	}}, nil
 }
 
-func (w *writer) cashCountExact(accountID, date string) (rules.Change, error) {
-	book, err := w.store.AccountBalanceAt(w.ctx, accountID, date, "")
+func (w *writer) generateRecurring(day string, now time.Time) error {
+	n, err := w.store.GenerateDueRecurringWithID(w.ctx, day, now, w.g.uuid)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.CashCount{
-		Date: date, PaymentAccountID: accountID, ActualAmount: book,
-	}}, nil
+	if n > 0 {
+		w.commits++
+	}
+	return nil
+}
+
+type singleRateFetcher struct {
+	currency string
+	date     string
+	rate     rules.Rate
+}
+
+func (f singleRateFetcher) MarketRate(_ context.Context, currency, date string) (rules.Rate, error) {
+	if currency == f.currency && date == f.date {
+		return f.rate, nil
+	}
+	return 0, errors.New("rate unavailable")
 }
 
 func (w *writer) send(changes []rules.Change, now time.Time) error {

@@ -10,8 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"time"
 	_ "time/tzdata"
 
@@ -187,11 +185,8 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 	}
 	var maxSeq uint64
 	for _, obj := range existing {
-		if seq, ok := parseSnapshotSeq(obj.Key); ok && seq > maxSeq {
+		if seq, ok := kuramaisync.ParseSnapshotSeq(obj.Key); ok && seq > maxSeq {
 			maxSeq = seq
-		}
-		if err := s3Client.DeleteObject(ctx, obj.Key); err != nil {
-			return fmt.Errorf("清空測試 R2 舊快照 %s：%w", obj.Key, err)
 		}
 	}
 
@@ -213,20 +208,17 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 	if err != nil {
 		return fmt.Errorf("上傳測試 R2 種子快照：%w", err)
 	}
-	_, _ = fmt.Fprintf(d.stdout, "種子資料（test）：%s，%d 次送出，%d 筆存活交易（ledger_version=%d），已清空 %d 份舊快照並上傳 seq=%d\n",
-		out, sum.Commits, sum.Transactions, sum.LedgerVersion, len(existing), pushRes.Seq)
-	return nil
-}
-
-var reSnapshotKey = regexp.MustCompile(`^snapshots/(\d{10})\.enc$`)
-
-func parseSnapshotSeq(key string) (uint64, bool) {
-	m := reSnapshotKey.FindStringSubmatch(key)
-	if m == nil {
-		return 0, false
+	for _, obj := range existing {
+		if seq, ok := kuramaisync.ParseSnapshotSeq(obj.Key); ok && seq == pushRes.Seq {
+			continue
+		}
+		if err := s3Client.DeleteObject(ctx, obj.Key); err != nil && !errors.Is(err, kuramaisync.ErrObjectNotFound) {
+			return fmt.Errorf("清空測試 R2 舊快照 %s：%w", obj.Key, err)
+		}
 	}
-	seq, err := strconv.ParseUint(m[1], 10, 64)
-	return seq, err == nil && seq > 0
+	_, _ = fmt.Fprintf(d.stdout, "種子資料（test）：%s，%d 次送出，%d 筆存活交易（ledger_version=%d），已上傳 seq=%d 並清空 %d 份舊快照\n",
+		out, sum.Commits, sum.Transactions, sum.LedgerVersion, pushRes.Seq, len(existing))
+	return nil
 }
 
 func resetSyncState(stateFile string, baseSeq uint64) error {

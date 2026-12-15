@@ -25,6 +25,15 @@ const (
 
 var reSnapshotKey = regexp.MustCompile(`^snapshots/(\d{10})\.enc$`)
 
+func ParseSnapshotSeq(key string) (uint64, bool) {
+	m := reSnapshotKey.FindStringSubmatch(key)
+	if m == nil {
+		return 0, false
+	}
+	seq, err := strconv.ParseUint(m[1], 10, 64)
+	return seq, err == nil && seq > 0
+}
+
 func snapshotKey(seq uint64) string { return fmt.Sprintf("%s%010d.enc", snapshotPrefix, seq) }
 
 type SnapshotStore interface {
@@ -225,12 +234,8 @@ func listSnapshots(ctx context.Context, client S3Client, prefix string) ([]Snaps
 	}
 	var out []SnapshotSummary
 	for _, o := range objs {
-		m := reSnapshotKey.FindStringSubmatch(o.Key)
-		if m == nil {
-			continue
-		}
-		seq, err := strconv.ParseUint(m[1], 10, 64)
-		if err != nil || seq == 0 {
+		seq, ok := ParseSnapshotSeq(o.Key)
+		if !ok {
 			continue
 		}
 		out = append(out, SnapshotSummary{Seq: seq, ObjectKey: o.Key, LastModified: o.LastModified, Size: o.Size})
