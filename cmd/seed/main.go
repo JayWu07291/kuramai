@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -191,7 +190,7 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 	}
 
 	stateFile := filepath.Join(dir, "test.sync_state.json")
-	if err := resetSyncState(stateFile, maxSeq); err != nil {
+	if err := os.Remove(stateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	coord := kuramaisync.NewCoordinator(kuramaisync.CoordinatorConfig{
@@ -204,7 +203,7 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 		Now:            d.now,
 		Rand:           d.rand,
 	})
-	pushRes, err := coord.Push(ctx)
+	pushRes, err := coord.PushFreshAfter(ctx, maxSeq)
 	if err != nil {
 		return fmt.Errorf("上傳測試 R2 種子快照：%w", err)
 	}
@@ -219,21 +218,4 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 	_, _ = fmt.Fprintf(d.stdout, "種子資料（test）：%s，%d 次送出，%d 筆存活交易（ledger_version=%d），已上傳 seq=%d 並清空 %d 份舊快照\n",
 		out, sum.Commits, sum.Transactions, sum.LedgerVersion, pushRes.Seq, len(existing))
 	return nil
-}
-
-func resetSyncState(stateFile string, baseSeq uint64) error {
-	if baseSeq == 0 {
-		if err := os.Remove(stateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	raw, err := json.Marshal(kuramaisync.SyncState{
-		SyncedSeq: baseSeq,
-		Status:    kuramaisync.StatusNone,
-	})
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(stateFile, raw, 0o600)
 }

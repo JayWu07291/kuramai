@@ -155,8 +155,84 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 		}
 	}
 
+	scenarios := []struct {
+		name  string
+		match func(view.TransactionView) bool
+	}{
+		{"外幣自有市場匯率", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.OrigCurrency != rules.HomeCurrency && tx.MarketRate != nil && !tx.IsEstimate && tx.Kind == rules.KindExpense
+		}},
+		{"依市場匯率估算", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.IsEstimate && tx.MarketRate != nil && tx.Kind == rules.KindExpense
+		}},
+		{"外幣估算收入", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.IsEstimate && tx.MarketRate != nil && tx.Kind == rules.KindIncome
+		}},
+		{"外幣帳戶收入", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.OrigCurrency != rules.HomeCurrency && !tx.IsEstimate && tx.MarketRate != nil && tx.Kind == rules.KindIncome
+		}},
+		{"電子支付付外幣", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.OrigCurrency != rules.HomeCurrency && tx.PaymentMethod != nil && *tx.PaymentMethod == rules.MethodEPay && !tx.IsEstimate
+		}},
+		{"待補算", func(tv view.TransactionView) bool { return tv.Row.PendingFill }},
+		{"已補算估算交易", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.IsEstimate && !tx.PendingFill && tx.MarketRate != nil && tx.UpdatedAt != tx.CreatedAt
+		}},
+		{"退款", func(tv view.TransactionView) bool { return tv.Row.Kind == rules.KindExpense && tv.Row.OrigAmount < 0 }},
+		{"兌換台幣換外幣", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency == rules.HomeCurrency
+		}},
+		{"兌換外幣換台幣", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency != rules.HomeCurrency
+		}},
+		{"投資獲利賣出", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.InvestGainLossID && tx.SubcatAmount > 0
+		}},
+		{"投資虧損賣出", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.InvestGainLossID && tx.SubcatAmount < 0
+		}},
+		{"盤點", func(tv view.TransactionView) bool { return tv.Row.Kind == rules.KindCashCount }},
+		{"零差額盤點", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.Kind == rules.KindCashCount && tx.OrigAmount == 0 && tx.SubcategoryID == nil
+		}},
+		{"外幣盤點", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.Kind == rules.KindCashCount && tx.OrigCurrency != rules.HomeCurrency
+		}},
+		{"重算盤點", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.Kind == rules.KindCashCount && tx.UpdatedAt != tx.CreatedAt
+		}},
+		{"定期產生交易", func(tv view.TransactionView) bool { return tv.Row.RecurringID != nil }},
+		{"店家", func(tv view.TransactionView) bool { return tv.Row.MerchantID != nil }},
+		{"標籤", func(tv view.TransactionView) bool { return len(tv.Row.TagIDs) > 0 }},
+		{"多標籤", func(tv view.TransactionView) bool { return len(tv.Row.TagIDs) >= 2 }},
+		{"備註", func(tv view.TransactionView) bool { return tv.Row.Note != nil && *tv.Row.Note != "" }},
+		{"修改", func(tv view.TransactionView) bool {
+			tx := tv.Row
+			return tx.UpdatedAt != tx.CreatedAt && tx.Kind != rules.KindCashCount
+		}},
+		{"封存的主類別底下有交易", func(tv view.TransactionView) bool { return archivedCats[tv.CategoryID] }},
+		{"封存的子類別底下有交易", func(tv view.TransactionView) bool {
+			return tv.Row.SubcategoryID != nil && archivedSubs[*tv.Row.SubcategoryID]
+		}},
+		{"封存的帳戶底下有交易", func(tv view.TransactionView) bool { return archivedAccounts[tv.Row.AccountID] }},
+	}
+
 	methods := map[rules.PaymentMethod]bool{}
-	covered := map[string]bool{}
+	covered := make([]bool, len(scenarios))
+	liveByRecurring := map[string]int{}
 	for _, tv := range txs {
 		tx := tv.Row
 		if tx.Date > today.Format(time.DateOnly) {
@@ -168,32 +244,14 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 		if tx.SubcategoryID != nil {
 			usedSubs[*tx.SubcategoryID] = true
 		}
-		foreign := tx.OrigCurrency != rules.HomeCurrency
-		covered["外幣自有市場匯率"] = covered["外幣自有市場匯率"] || (foreign && tx.MarketRate != nil && !tx.IsEstimate && tx.Kind == rules.KindExpense)
-		covered["依市場匯率估算"] = covered["依市場匯率估算"] || (tx.IsEstimate && tx.MarketRate != nil && tx.Kind == rules.KindExpense)
-		covered["外幣估算收入"] = covered["外幣估算收入"] || (tx.IsEstimate && tx.MarketRate != nil && tx.Kind == rules.KindIncome)
-		covered["外幣帳戶收入"] = covered["外幣帳戶收入"] || (foreign && !tx.IsEstimate && tx.MarketRate != nil && tx.Kind == rules.KindIncome)
-		covered["電子支付付外幣"] = covered["電子支付付外幣"] || (foreign && tx.PaymentMethod != nil && *tx.PaymentMethod == rules.MethodEPay && !tx.IsEstimate)
-		covered["待補算"] = covered["待補算"] || tx.PendingFill
-		covered["已補算估算交易"] = covered["已補算估算交易"] || (tx.IsEstimate && !tx.PendingFill && tx.MarketRate != nil && tx.UpdatedAt != tx.CreatedAt)
-		covered["退款"] = covered["退款"] || (tx.Kind == rules.KindExpense && tx.OrigAmount < 0)
-		covered["兌換台幣換外幣"] = covered["兌換台幣換外幣"] || (tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency == rules.HomeCurrency)
-		covered["兌換外幣換台幣"] = covered["兌換外幣換台幣"] || (tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency != rules.HomeCurrency)
-		covered["投資獲利賣出"] = covered["投資獲利賣出"] || (tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.InvestGainLossID && tx.SubcatAmount > 0)
-		covered["投資虧損賣出"] = covered["投資虧損賣出"] || (tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.InvestGainLossID && tx.SubcatAmount < 0)
-		covered["盤點"] = covered["盤點"] || tx.Kind == rules.KindCashCount
-		covered["零差額盤點"] = covered["零差額盤點"] || (tx.Kind == rules.KindCashCount && tx.OrigAmount == 0 && tx.SubcategoryID == nil)
-		covered["外幣盤點"] = covered["外幣盤點"] || (tx.Kind == rules.KindCashCount && tx.OrigCurrency != rules.HomeCurrency)
-		covered["重算盤點"] = covered["重算盤點"] || (tx.Kind == rules.KindCashCount && tx.UpdatedAt != tx.CreatedAt)
-		covered["定期產生交易"] = covered["定期產生交易"] || tx.RecurringID != nil
-		covered["店家"] = covered["店家"] || tx.MerchantID != nil
-		covered["標籤"] = covered["標籤"] || len(tx.TagIDs) > 0
-		covered["多標籤"] = covered["多標籤"] || len(tx.TagIDs) >= 2
-		covered["備註"] = covered["備註"] || (tx.Note != nil && *tx.Note != "")
-		covered["修改"] = covered["修改"] || (tx.UpdatedAt != tx.CreatedAt && tx.Kind != rules.KindCashCount)
-		covered["封存的主類別底下有交易"] = covered["封存的主類別底下有交易"] || archivedCats[tv.CategoryID]
-		covered["封存的子類別底下有交易"] = covered["封存的子類別底下有交易"] || (tx.SubcategoryID != nil && archivedSubs[*tx.SubcategoryID])
-		covered["封存的帳戶底下有交易"] = covered["封存的帳戶底下有交易"] || archivedAccounts[tx.AccountID]
+		if tx.RecurringID != nil {
+			liveByRecurring[*tx.RecurringID]++
+		}
+		for i, sc := range scenarios {
+			if !covered[i] && sc.match(tv) {
+				covered[i] = true
+			}
+		}
 	}
 	for _, m := range []rules.PaymentMethod{rules.MethodCash, rules.MethodCard, rules.MethodRemit, rules.MethodEPay, rules.MethodTap} {
 		if !methods[m] {
@@ -205,16 +263,23 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 			t.Errorf("子類別 %s（%s）沒有任何交易", s.ID, s.Name)
 		}
 	}
-	for _, what := range []string{
-		"外幣自有市場匯率", "依市場匯率估算", "外幣估算收入", "外幣帳戶收入", "電子支付付外幣", "待補算", "已補算估算交易", "退款",
-		"兌換台幣換外幣", "兌換外幣換台幣", "投資獲利賣出", "投資虧損賣出",
-		"盤點", "零差額盤點", "外幣盤點", "重算盤點",
-		"定期產生交易", "店家", "標籤", "多標籤", "備註", "修改",
-		"封存的主類別底下有交易", "封存的子類別底下有交易", "封存的帳戶底下有交易",
-	} {
-		if !covered[what] {
-			t.Errorf("種子資料缺少%s", what)
+	for i, sc := range scenarios {
+		if !covered[i] {
+			t.Errorf("種子資料缺少%s", sc.name)
 		}
+	}
+
+	var hasSkippedRecurring bool
+	for _, r := range recurring {
+		if !r.Stopped && r.GeneratedCount > liveByRecurring[r.ID] {
+			hasSkippedRecurring = true
+		}
+	}
+	if !hasSkippedRecurring {
+		t.Error("種子資料缺少跳過排定日的定期交易範例")
+	}
+	if n, err := store.GenerateDueRecurring(ctx, today.Format(time.DateOnly), today); err != nil || n != 0 {
+		t.Errorf("重跑定期交易應不補回已跳過的排定日：n=%d err=%v", n, err)
 	}
 
 	pending, err := store.PendingRateKeys(ctx)

@@ -21,6 +21,7 @@ const (
 	lockGracePeriod = 31 * 24 * time.Hour
 	cleanupInterval = 24 * time.Hour
 	cleanupTimeout  = 15 * time.Second
+	MaxSnapshotSeq  = uint64(9_999_999_999)
 )
 
 var reSnapshotKey = regexp.MustCompile(`^snapshots/(\d{10})\.enc$`)
@@ -428,6 +429,19 @@ func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (Pu
 	return c.upload(ctx, s, st, st.SyncedSeq+1, opts, false)
 }
 
+func (c *Coordinator) PushFreshAfter(ctx context.Context, prevSeq uint64) (PushResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, _, err := c.open()
+	if err != nil {
+		return PushResult{}, err
+	}
+	if prevSeq >= MaxSnapshotSeq {
+		return PushResult{}, fmt.Errorf("快照序號 %d 已達 10 位數上限", prevSeq)
+	}
+	return c.upload(ctx, s, SyncState{Status: StatusNone}, prevSeq+1, PushOptions{SkipCleanup: true}, false)
+}
+
 func (c *Coordinator) CleanupIfDue(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -439,6 +453,9 @@ func (c *Coordinator) CleanupIfDue(ctx context.Context) {
 }
 
 func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64, opts PushOptions, forceCleanup bool) (PushResult, error) {
+	if seq == 0 || seq > MaxSnapshotSeq {
+		return PushResult{}, fmt.Errorf("快照序號 %d 超出 10 位數上限", seq)
+	}
 	raw, version, err := c.cfg.Store.SnapshotBytes(ctx)
 	if err != nil {
 		return PushResult{}, err

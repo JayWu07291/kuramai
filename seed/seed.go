@@ -53,6 +53,8 @@ const archivedCategory = "learning"
 
 const stoppedRecurringID = "rec-stopped-cloud"
 
+const skippedRecurringID = "rec-weekly-coffee"
+
 const milli = rules.AmountScale
 
 type Summary struct {
@@ -129,7 +131,8 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 				current = append(current, sentEntry{id, entry})
 				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry, CreatedAt: saved})
 			}
-			extra, err := s.milestoneChanges(month, w, first, monthStart, end, last, previous, defaults)
+			win := weekWindow{month: month, week: w, first: first, monthStart: monthStart, end: end, last: last}
+			extra, err := s.milestoneChanges(win, previous, defaults)
 			if err != nil {
 				return Summary{}, err
 			}
@@ -141,7 +144,13 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 				if err := s.generateRecurring(end.Format(time.DateOnly), sendAt); err != nil {
 					return Summary{}, fmt.Errorf("產生中期定期交易：%w", err)
 				}
-				if err := s.send([]rules.Change{rules.StopRecurringRule{ID: stoppedRecurringID}}, sendAt.Add(time.Minute)); err != nil {
+				midChanges := []rules.Change{rules.StopRecurringRule{ID: stoppedRecurringID}}
+				if skipTxID, err := s.firstRecurringTxID(monthStart.Format("2006-01"), skippedRecurringID); err != nil {
+					return Summary{}, err
+				} else if skipTxID != "" {
+					midChanges = append(midChanges, rules.DeleteTransaction{TxID: skipTxID})
+				}
+				if err := s.send(midChanges, sendAt.Add(time.Minute)); err != nil {
 					return Summary{}, err
 				}
 			}
@@ -289,29 +298,36 @@ func (g *generator) collectEntries(first, last time.Time) []dated {
 	return entries
 }
 
-func (w *writer) milestoneChanges(month, week int, first, monthStart, end, last time.Time, previous []sentEntry, defaults Defaults) ([]rules.Change, error) {
-	var changes []rules.Change
-	prevMonthEnd := monthStart.AddDate(0, 0, -1).Format(time.DateOnly)
+type weekWindow struct {
+	month      int
+	week       int
+	first      time.Time
+	monthStart time.Time
+	end        time.Time
+	last       time.Time
+}
 
-	if month == countMonth+1 {
-		switch week {
+func (w *writer) milestoneChanges(win weekWindow, previous []sentEntry, defaults Defaults) ([]rules.Change, error) {
+	var changes []rules.Change
+	prevMonthEnd := win.monthStart.AddDate(0, 0, -1).Format(time.DateOnly)
+
+	if win.month == countMonth+1 {
+		switch win.week {
 		case 0:
-			cc, err := w.cashCount(cash.ID, prevMonthEnd, 100*milli)
-			if err != nil {
+			if err := w.appendCashCount(&changes, cash.ID, prevMonthEnd, 100*milli); err != nil {
 				return nil, err
 			}
-			changes = append(changes, cc)
 		case 1:
 			forgot := w.g.twd("補記：夜市小吃", "late-night", "", cash, rules.MethodCash, 180)
-			forgot.Date = monthStart.AddDate(0, -1, 15).Format(time.DateOnly)
+			forgot.Date = win.monthStart.AddDate(0, -1, 15).Format(time.DateOnly)
 			forgot.Note = "盤點後想起來的漏記"
 			changes = append(changes, rules.NewTransaction{TxID: w.g.uuid(), Entry: forgot})
 		}
 	}
 
-	if month == closeOldBankMonth && week == 0 {
-		closeDate := dayOf(monthStart, 4)
-		if !closeDate.After(last) {
+	if win.month == closeOldBankMonth && win.week == 0 {
+		closeDate := dayOf(win.monthStart, 4)
+		if !closeDate.After(win.last) {
 			bal, err := w.store.AccountBalanceAt(w.ctx, oldBank.ID, closeDate.Format(time.DateOnly), "")
 			if err != nil {
 				return nil, err
@@ -325,50 +341,44 @@ func (w *writer) milestoneChanges(month, week int, first, monthStart, end, last 
 		}
 	}
 
-	if month == archiveOldBankMonth && week == 0 {
+	if win.month == archiveOldBankMonth && win.week == 0 {
 		archived := oldBank
 		archived.Archived = true
 		changes = append(changes, rules.SavePaymentAccount{Account: archived})
 	}
 
-	if month == zeroCountMonth+1 && week == 1 {
-		cc, err := w.cashCount(cash.ID, prevMonthEnd, 0)
-		if err != nil {
+	if win.month == zeroCountMonth+1 && win.week == 1 {
+		if err := w.appendCashCount(&changes, cash.ID, prevMonthEnd, 0); err != nil {
 			return nil, err
 		}
-		changes = append(changes, cc)
 	}
 
-	if month == archiveSubcategoryMonth && week == 0 {
+	if win.month == archiveSubcategoryMonth && win.week == 0 {
 		archived := oldClubSub
 		archived.Archived = true
 		changes = append(changes, rules.SaveSubcategory{Subcategory: archived})
 	}
 
-	if week == 0 {
+	if win.week == 0 {
 		changes = append(changes, corrections(previous)...)
-		if month == tripMonth+1 {
+		if win.month == tripMonth+1 {
 			changes = append(changes, rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.Transfer{
-				Date: first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
+				Date: win.first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
 				FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800 * milli, ToAmount: 40000 * milli,
 				TagIDs: []string{tripTag.ID},
 			}})
-			jpyCount, err := w.cashCount(jpyCash.ID, prevMonthEnd, 320*milli)
-			if err != nil {
+			if err := w.appendCashCount(&changes, jpyCash.ID, prevMonthEnd, 320*milli); err != nil {
 				return nil, err
 			}
-			changes = append(changes, jpyCount)
 		}
-		if month == Months-1 {
-			recentCount, err := w.cashCount(cash.ID, prevMonthEnd, 120*milli)
-			if err != nil {
+		if win.month == Months-1 {
+			if err := w.appendCashCount(&changes, cash.ID, prevMonthEnd, 120*milli); err != nil {
 				return nil, err
 			}
-			changes = append(changes, recentCount)
 		}
 	}
 
-	if month == Months-1 && end.Compare(last) >= 0 {
+	if win.month == Months-1 && win.end.Compare(win.last) >= 0 {
 		for _, c := range defaults.Categories {
 			if c.ID == archivedCategory {
 				c.Archived = true
@@ -416,18 +426,32 @@ type writer struct {
 	commits int
 }
 
-func (w *writer) cashCount(accountID, date string, diff int64) (rules.Change, error) {
+func (w *writer) appendCashCount(changes *[]rules.Change, accountID, date string, diff int64) error {
 	book, err := w.store.AccountBalanceAt(w.ctx, accountID, date, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	actual := book
 	if diff > 0 {
 		actual = max(0, book-diff)
 	}
-	return rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.CashCount{
+	*changes = append(*changes, rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.CashCount{
 		Date: date, PaymentAccountID: accountID, ActualAmount: actual,
-	}}, nil
+	}})
+	return nil
+}
+
+func (w *writer) firstRecurringTxID(month, recurringID string) (string, error) {
+	txs, err := w.store.RecentTransactions(w.ctx, month, 200)
+	if err != nil {
+		return "", err
+	}
+	for _, tv := range txs {
+		if tv.Row.RecurringID != nil && *tv.Row.RecurringID == recurringID {
+			return tv.Row.ID, nil
+		}
+	}
+	return "", nil
 }
 
 func (w *writer) generateRecurring(day string, now time.Time) error {

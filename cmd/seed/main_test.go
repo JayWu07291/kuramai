@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -173,6 +174,9 @@ func TestSeedTestUploadFailureKeepsOldSnapshotsAndRetryAdvancesSeq(t *testing.T)
 	if got := srv.Keys(); len(got) != 2 {
 		t.Fatalf("上傳失敗後不應先刪除舊快照，現存 %v", got)
 	}
+	if _, err := os.Stat(filepath.Join(dir, "test.sync_state.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("上傳失敗後不應寫入同步狀態檔：%v", err)
+	}
 
 	failPut = false
 	stderr.Reset()
@@ -181,5 +185,19 @@ func TestSeedTestUploadFailureKeepsOldSnapshotsAndRetryAdvancesSeq(t *testing.T)
 	}
 	if got := srv.Keys(); len(got) != 1 || got[0] != "snapshots/0000000006.enc" {
 		t.Fatalf("重試後應保留 seq=6 並清除舊快照，實際 %v", got)
+	}
+}
+
+func TestSeedTestRejectsOverflowingSnapshotSeq(t *testing.T) {
+	dir := t.TempDir()
+	srv, creds, _, _ := setupTestR2(t)
+	srv.Put("snapshots/9999999999.enc", r2fake.Object{Body: []byte("max-seq"), LastModified: time.Now()})
+
+	d, _, stderr := testDeps(t, dir, creds)
+	if code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d); code != exitErr {
+		t.Fatalf("超過 10 位數序號應回傳 exitErr，實際 %d（stderr=%s）", code, stderr.String())
+	}
+	if got := srv.Keys(); len(got) != 1 || got[0] != "snapshots/9999999999.enc" {
+		t.Fatalf("序號超限時不得刪除既有快照，現存 %v", got)
 	}
 }
