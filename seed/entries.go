@@ -112,9 +112,11 @@ func (g *generator) daily(d time.Time) []dated {
 
 func (g *generator) monthly(start time.Time, month int, last time.Time) []dated {
 	day := func(n int) time.Time { return dayOf(start, n) }
+	icTopUp := rules.Transfer{Item: "悠遊卡加值", FromAccountID: cash.ID, ToAccountID: icCard.ID, Amount: 500 * milli}
+	phoneBill := g.twd("電話費", "phone-bill", "電信門市", bank, rules.MethodCard, 599, fixedTag.ID)
 	out := []dated{
 		on(day(1), withNote(g.twd("房租", "rent", "", bank, rules.MethodRemit, 12000, fixedTag.ID), "匯給房東")),
-		on(day(2), rules.Transfer{Item: "悠遊卡加值", FromAccountID: cash.ID, ToAccountID: icCard.ID, Amount: 500 * milli}),
+		on(day(2), icTopUp),
 		on(day(5), rules.Income{Item: "薪資", SubcategoryID: "salary", PaymentAccountID: bank.ID, Amount: 52000 * milli, Currency: rules.HomeCurrency}),
 		on(day(6), rules.Transfer{Item: "提款", FromAccountID: bank.ID, ToAccountID: cash.ID, Amount: 6000 * milli}),
 		on(day(10), rules.Expense{
@@ -123,17 +125,17 @@ func (g *generator) monthly(start time.Time, month int, last time.Time) []dated 
 			TagIDs: []string{fixedTag.ID},
 		}),
 		on(day(12), g.twd("生鮮日用品", "daily-goods", "社區超市", digital, rules.MethodEPay, g.between(380, 880))),
-		on(day(18), rules.Transfer{Item: "悠遊卡加值", FromAccountID: cash.ID, ToAccountID: icCard.ID, Amount: 500 * milli}),
+		on(day(18), icTopUp),
 		on(day(26), g.twd("清潔日用品", "daily-goods", "社區超市", digital, rules.MethodEPay, g.between(320, 780))),
 	}
 
 	if month == Months-1 {
 		out = append(out,
-			on(clampDate(day(1), last), g.twd("電話費", "phone-bill", "電信門市", bank, rules.MethodCard, 599, fixedTag.ID)),
+			on(clampDate(day(1), last), phoneBill),
 			on(clampDate(day(2), last), g.twd("水電瓦斯", "utilities", "", bank, rules.MethodRemit, 980, fixedTag.ID)),
 		)
 	} else {
-		out = append(out, on(day(15), g.twd("電話費", "phone-bill", "電信門市", bank, rules.MethodCard, 599, fixedTag.ID)))
+		out = append(out, on(day(15), phoneBill))
 		if month%2 == 0 {
 			out = append(out, on(day(20), g.twd("水電瓦斯", "utilities", "", bank, rules.MethodRemit, g.between(750, 1350), fixedTag.ID)))
 		}
@@ -330,10 +332,10 @@ func (g *generator) trip(start time.Time) []dated {
 }
 
 func (g *generator) recentHighlights(last time.Time) []dated {
-	twoDaysAgo := last.AddDate(0, 0, -2)
+	fillDay := last.AddDate(0, 0, -fillDaysBefore)
 	yesterday := last.AddDate(0, 0, -1)
 	return []dated{
-		on(twoDaysAgo, rules.Expense{
+		on(fillDay, rules.Expense{
 			Item: "日本精品咖啡豆", SubcategoryID: coffeeSub.ID, MerchantID: g.merchants["網購平台"],
 			PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard,
 			Amount: 3600 * milli, Currency: "JPY", Note: "補算市場匯率範例",

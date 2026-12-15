@@ -14,7 +14,10 @@ import (
 
 const Months = 14
 
-const pendingDays = 3
+const (
+	pendingDays    = 3
+	fillDaysBefore = 2
+)
 
 const (
 	countMonth              = 2
@@ -72,7 +75,9 @@ var weekStarts = []int{1, 8, 15, 22}
 
 func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summary, error) {
 	g := &generator{rng: rand.New(rand.NewPCG(168, 168)), merchants: map[string]string{}}
-	noon := time.Date(today.Year(), today.Month(), today.Day(), 12, 0, 0, 0, today.Location())
+	taipei := time.FixedZone("Asia/Taipei", 8*60*60)
+	t := today.In(taipei)
+	noon := time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, taipei)
 	first := time.Date(noon.Year(), noon.Month()-Months+1, 1, 0, 0, 0, 0, time.UTC)
 	last := time.Date(noon.Year(), noon.Month(), noon.Day(), 0, 0, 0, 0, time.UTC)
 	defaults := DefaultSettings()
@@ -145,7 +150,7 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 					return Summary{}, fmt.Errorf("產生中期定期交易：%w", err)
 				}
 				midChanges := []rules.Change{rules.StopRecurringRule{ID: stoppedRecurringID}}
-				if skipTxID, err := s.firstRecurringTxID(monthStart.Format("2006-01"), skippedRecurringID); err != nil {
+				if skipTxID, err := s.latestRecurringTxID(monthStart.Format("2006-01"), skippedRecurringID); err != nil {
 					return Summary{}, err
 				} else if skipTxID != "" {
 					midChanges = append(midChanges, rules.DeleteTransaction{TxID: skipTxID})
@@ -161,7 +166,7 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 		return Summary{}, fmt.Errorf("產生定期交易：%w", err)
 	}
 
-	fillDay := last.AddDate(0, 0, -2).Format(time.DateOnly)
+	fillDay := last.AddDate(0, 0, -fillDaysBefore).Format(time.DateOnly)
 	if n, err := ledger.FillPendingRates(ctx, store, singleRateFetcher{currency: "JPY", date: fillDay, rate: 0.2115}, noon.Add(2*time.Minute)); err != nil {
 		return Summary{}, fmt.Errorf("補算待補算匯率：%w", err)
 	} else if n > 0 {
@@ -240,7 +245,7 @@ func (g *generator) setupChanges(first, last time.Time) []rules.Change {
 			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{10}, StartDate: opening, EndKind: rules.EndNever,
 		}},
 		rules.SaveRecurringRule{Rule: rules.RecurringRule{
-			ID: "rec-weekly-coffee", Kind: rules.KindExpense, SubcategoryID: coffeeSub.ID,
+			ID: skippedRecurringID, Kind: rules.KindExpense, SubcategoryID: coffeeSub.ID,
 			AccountID: digital.ID, PaymentMethod: rules.MethodEPay, MerchantID: g.merchants["街角咖啡館"],
 			Item: "週一提神美式", Amount: 95 * milli, Currency: rules.HomeCurrency,
 			Freq: rules.FreqWeekly, Interval: 1, Weekdays: []int{1}, StartDate: opening, EndKind: rules.EndNever,
@@ -441,7 +446,7 @@ func (w *writer) appendCashCount(changes *[]rules.Change, accountID, date string
 	return nil
 }
 
-func (w *writer) firstRecurringTxID(month, recurringID string) (string, error) {
+func (w *writer) latestRecurringTxID(month, recurringID string) (string, error) {
 	txs, err := w.store.RecentTransactions(w.ctx, month, 200)
 	if err != nil {
 		return "", err

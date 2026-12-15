@@ -186,20 +186,16 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 		}},
 		{"退款", func(tv view.TransactionView) bool { return tv.Row.Kind == rules.KindExpense && tv.Row.OrigAmount < 0 }},
 		{"兌換台幣換外幣", func(tv view.TransactionView) bool {
-			tx := tv.Row
-			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency == rules.HomeCurrency
+			return isSystemTransfer(tv.Row, rules.FxGainLossID) && tv.Row.OrigCurrency == rules.HomeCurrency
 		}},
 		{"兌換外幣換台幣", func(tv view.TransactionView) bool {
-			tx := tv.Row
-			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.FxGainLossID && tx.OrigCurrency != rules.HomeCurrency
+			return isSystemTransfer(tv.Row, rules.FxGainLossID) && tv.Row.OrigCurrency != rules.HomeCurrency
 		}},
 		{"投資獲利賣出", func(tv view.TransactionView) bool {
-			tx := tv.Row
-			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.InvestGainLossID && tx.SubcatAmount > 0
+			return isSystemTransfer(tv.Row, rules.InvestGainLossID) && tv.Row.SubcatAmount > 0
 		}},
 		{"投資虧損賣出", func(tv view.TransactionView) bool {
-			tx := tv.Row
-			return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == rules.InvestGainLossID && tx.SubcatAmount < 0
+			return isSystemTransfer(tv.Row, rules.InvestGainLossID) && tv.Row.SubcatAmount < 0
 		}},
 		{"盤點", func(tv view.TransactionView) bool { return tv.Row.Kind == rules.KindCashCount }},
 		{"零差額盤點", func(tv view.TransactionView) bool {
@@ -377,10 +373,10 @@ func TestSeedWorksOnMonthStartMidAndEnd(t *testing.T) {
 
 func TestSeedIsDeterministicForSameCalendarDay(t *testing.T) {
 	tz := time.FixedZone("Asia/Taipei", 8*60*60)
-	s1, sum1 := populateStoreAt(t, time.Date(2026, 12, 15, 9, 15, 0, 0, tz))
-	s2, sum2 := populateStoreAt(t, time.Date(2026, 12, 15, 21, 45, 30, 0, tz))
+	s1, sum1 := populateStoreAt(t, time.Date(2026, 12, 15, 1, 15, 0, 0, tz))
+	s2, sum2 := populateStoreAt(t, time.Date(2026, 12, 14, 17, 45, 30, 0, time.UTC))
 	if sum1 != sum2 {
-		t.Fatalf("同日不同時刻摘要不同：%#v vs %#v", sum1, sum2)
+		t.Fatalf("同台灣日不同時區與時刻摘要不同：%#v vs %#v", sum1, sum2)
 	}
 	tx1, err := s1.RecentTransactions(context.Background(), "", 5000)
 	if err != nil {
@@ -391,8 +387,12 @@ func TestSeedIsDeterministicForSameCalendarDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(tx1, tx2) {
-		t.Fatal("同日不同時刻產生的交易內容不同")
+		t.Fatal("同台灣日不同時區與時刻產生的交易內容不同")
 	}
+}
+
+func isSystemTransfer(tx rules.TransactionRow, subID string) bool {
+	return tx.Kind == rules.KindTransfer && tx.SubcategoryID != nil && *tx.SubcategoryID == subID
 }
 
 func assertActiveBalancesPositive(t *testing.T, label string, accountsData view.AccountsData) {
