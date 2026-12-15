@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,6 +29,37 @@ func testDeps(t *testing.T, dir string, creds kuramaisync.CredStore) (deps, *byt
 		now:       func() time.Time { return time.Date(2026, 11, 12, 12, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60)) },
 		rand:      rand.Reader,
 	}, &stdout, &stderr
+}
+
+func setupTestR2(t *testing.T) (*r2fake.Server, kuramaisync.CredStore, string, []byte) {
+	t.Helper()
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	keyID, key, err := kuramaisync.NewSnapshotKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := kuramaisync.NewMemoryCredStore()
+	if err := creds.Save(kuramaisync.Credentials{
+		Env: "test", Endpoint: srv.URL, Bucket: srv.Bucket,
+		AccessKeyID: "test-access", SecretAccessKey: "test-secret",
+		KeyID: keyID, Key: key,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return srv, creds, keyID, key
+}
+
+type failingPutClient struct {
+	kuramaisync.S3Client
+	failPut bool
+}
+
+func (c *failingPutClient) PutObjectIfNoneMatch(ctx context.Context, key string, body []byte) error {
+	if c.failPut {
+		return errors.New("simulated upload failure")
+	}
+	return c.S3Client.PutObjectIfNoneMatch(ctx, key, body)
 }
 
 func TestSeedRejectsProdAndMissingEnv(t *testing.T) {
@@ -68,30 +101,16 @@ func TestSeedLocalWritesRealSQLiteWithoutTouchingR2(t *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 	n, err := store.LiveTxCount(context.Background())
-	if err != nil || n < 200 {
-		t.Errorf("LiveTxCount = %d (%v), want >= 200", n, err)
+	if err != nil || n < 800 {
+		t.Errorf("LiveTxCount = %d (%v), want >= 800", n, err)
 	}
 }
 
 func TestSeedTestClearsFakeR2AndUploadsFreshSnapshot(t *testing.T) {
 	dir := t.TempDir()
-	srv := r2fake.New("kuramai-test", "test-access", time.Now)
-	t.Cleanup(srv.Close)
+	srv, creds, keyID, key := setupTestR2(t)
 	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: []byte("stale-1"), LastModified: time.Now()})
 	srv.Put("snapshots/0000000002.enc", r2fake.Object{Body: []byte("stale-2"), LastModified: time.Now()})
-
-	keyID, key, err := kuramaisync.NewSnapshotKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	creds := kuramaisync.NewMemoryCredStore()
-	if err := creds.Save(kuramaisync.Credentials{
-		Env: "test", Endpoint: srv.URL, Bucket: srv.Bucket,
-		AccessKeyID: "test-access", SecretAccessKey: "test-secret",
-		KeyID: keyID, Key: key,
-	}); err != nil {
-		t.Fatal(err)
-	}
 
 	d, _, stderr := testDeps(t, dir, creds)
 	code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d)
@@ -100,12 +119,12 @@ func TestSeedTestClearsFakeR2AndUploadsFreshSnapshot(t *testing.T) {
 	}
 
 	keys := srv.Keys()
-	if len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
-		t.Fatalf("測試 R2 快照鍵 = %v, want [snapshots/0000000001.enc]", keys)
+	if len(keys) != 1 || keys[0] != "snapshots/0000000003.enc" {
+		t.Fatalf("測試 R2 快照鍵 = %v, want [snapshots/0000000003.enc]", keys)
 	}
-	obj, ok := srv.Get("snapshots/0000000001.enc")
+	obj, ok := srv.Get("snapshots/0000000003.enc")
 	if !ok {
-		t.Fatal("缺少 snapshots/0000000001.enc")
+		t.Fatal("缺少 snapshots/0000000003.enc")
 	}
 	raw, _, err := kuramaisync.OpenSnapshot(obj.Body, map[string][]byte{keyID: key})
 	if err != nil {
@@ -118,7 +137,67 @@ func TestSeedTestClearsFakeR2AndUploadsFreshSnapshot(t *testing.T) {
 	}
 	defer func() { _ = verifyStore.Close() }()
 	_, txCount, err := verifyStore.InspectBytes(context.Background(), raw, ledger.CurrentUserVersion)
-	if err != nil || txCount < 200 {
-		t.Errorf("快照檢驗 txCount=%d (%v), want >= 200", txCount, err)
+	if err != nil || txCount < 800 {
+		t.Errorf("快照檢驗 txCount=%d (%v), want >= 800", txCount, err)
+	}
+}
+
+func TestSeedTestEmptyBucketUploadsSeqOne(t *testing.T) {
+	dir := t.TempDir()
+	srv, creds, _, _ := setupTestR2(t)
+
+	d, _, stderr := testDeps(t, dir, creds)
+	if code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d); code != exitOK {
+		t.Fatalf("execute test = %d, stderr=%s", code, stderr.String())
+	}
+	keys := srv.Keys()
+	if len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
+		t.Fatalf("空 bucket 上傳快照鍵 = %v, want [snapshots/0000000001.enc]", keys)
+	}
+}
+
+func TestSeedTestUploadFailureKeepsOldSnapshotsAndRetryAdvancesSeq(t *testing.T) {
+	dir := t.TempDir()
+	srv, creds, _, _ := setupTestR2(t)
+	srv.Put("snapshots/0000000004.enc", r2fake.Object{Body: []byte("stale-4"), LastModified: time.Now()})
+	srv.Put("snapshots/0000000005.enc", r2fake.Object{Body: []byte("stale-5"), LastModified: time.Now()})
+
+	failPut := true
+	d, _, stderr := testDeps(t, dir, creds)
+	d.s3Factory = func(cfg kuramaisync.S3Config) kuramaisync.S3Client {
+		return &failingPutClient{S3Client: kuramaisync.NewS3Client(cfg), failPut: failPut}
+	}
+
+	if code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d); code != exitErr {
+		t.Fatalf("上傳失敗應回傳 exitErr，實際 %d", code)
+	}
+	if got := srv.Keys(); len(got) != 2 {
+		t.Fatalf("上傳失敗後不應先刪除舊快照，現存 %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "test.sync_state.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("上傳失敗後不應寫入同步狀態檔：%v", err)
+	}
+
+	failPut = false
+	stderr.Reset()
+	if code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d); code != exitOK {
+		t.Fatalf("重試上傳失敗 %d，stderr=%s", code, stderr.String())
+	}
+	if got := srv.Keys(); len(got) != 1 || got[0] != "snapshots/0000000006.enc" {
+		t.Fatalf("重試後應保留 seq=6 並清除舊快照，實際 %v", got)
+	}
+}
+
+func TestSeedTestRejectsOverflowingSnapshotSeq(t *testing.T) {
+	dir := t.TempDir()
+	srv, creds, _, _ := setupTestR2(t)
+	srv.Put("snapshots/9999999999.enc", r2fake.Object{Body: []byte("max-seq"), LastModified: time.Now()})
+
+	d, _, stderr := testDeps(t, dir, creds)
+	if code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d); code != exitErr {
+		t.Fatalf("超過 10 位數序號應回傳 exitErr，實際 %d（stderr=%s）", code, stderr.String())
+	}
+	if got := srv.Keys(); len(got) != 1 || got[0] != "snapshots/9999999999.enc" {
+		t.Fatalf("序號超限時不得刪除既有快照，現存 %v", got)
 	}
 }

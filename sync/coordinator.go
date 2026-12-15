@@ -21,9 +21,19 @@ const (
 	lockGracePeriod = 31 * 24 * time.Hour
 	cleanupInterval = 24 * time.Hour
 	cleanupTimeout  = 15 * time.Second
+	MaxSnapshotSeq  = uint64(9_999_999_999)
 )
 
 var reSnapshotKey = regexp.MustCompile(`^snapshots/(\d{10})\.enc$`)
+
+func ParseSnapshotSeq(key string) (uint64, bool) {
+	m := reSnapshotKey.FindStringSubmatch(key)
+	if m == nil {
+		return 0, false
+	}
+	seq, err := strconv.ParseUint(m[1], 10, 64)
+	return seq, err == nil && seq > 0
+}
 
 func snapshotKey(seq uint64) string { return fmt.Sprintf("%s%010d.enc", snapshotPrefix, seq) }
 
@@ -225,12 +235,8 @@ func listSnapshots(ctx context.Context, client S3Client, prefix string) ([]Snaps
 	}
 	var out []SnapshotSummary
 	for _, o := range objs {
-		m := reSnapshotKey.FindStringSubmatch(o.Key)
-		if m == nil {
-			continue
-		}
-		seq, err := strconv.ParseUint(m[1], 10, 64)
-		if err != nil || seq == 0 {
+		seq, ok := ParseSnapshotSeq(o.Key)
+		if !ok {
 			continue
 		}
 		out = append(out, SnapshotSummary{Seq: seq, ObjectKey: o.Key, LastModified: o.LastModified, Size: o.Size})
@@ -423,6 +429,19 @@ func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (Pu
 	return c.upload(ctx, s, st, st.SyncedSeq+1, opts, false)
 }
 
+func (c *Coordinator) PushFreshAfter(ctx context.Context, prevSeq uint64) (PushResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, _, err := c.open()
+	if err != nil {
+		return PushResult{}, err
+	}
+	if prevSeq >= MaxSnapshotSeq {
+		return PushResult{}, fmt.Errorf("快照序號 %d 已達 10 位數上限", prevSeq)
+	}
+	return c.upload(ctx, s, SyncState{Status: StatusNone}, prevSeq+1, PushOptions{SkipCleanup: true}, false)
+}
+
 func (c *Coordinator) CleanupIfDue(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -434,6 +453,9 @@ func (c *Coordinator) CleanupIfDue(ctx context.Context) {
 }
 
 func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq uint64, opts PushOptions, forceCleanup bool) (PushResult, error) {
+	if seq == 0 || seq > MaxSnapshotSeq {
+		return PushResult{}, fmt.Errorf("快照序號 %d 超出 10 位數上限", seq)
+	}
 	raw, version, err := c.cfg.Store.SnapshotBytes(ctx)
 	if err != nil {
 		return PushResult{}, err
