@@ -68,8 +68,8 @@ func TestSeedLocalWritesRealSQLiteWithoutTouchingR2(t *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 	n, err := store.LiveTxCount(context.Background())
-	if err != nil || n < 200 {
-		t.Errorf("LiveTxCount = %d (%v), want >= 200", n, err)
+	if err != nil || n < 800 {
+		t.Errorf("LiveTxCount = %d (%v), want >= 800", n, err)
 	}
 }
 
@@ -100,12 +100,12 @@ func TestSeedTestClearsFakeR2AndUploadsFreshSnapshot(t *testing.T) {
 	}
 
 	keys := srv.Keys()
-	if len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
-		t.Fatalf("測試 R2 快照鍵 = %v, want [snapshots/0000000001.enc]", keys)
+	if len(keys) != 1 || keys[0] != "snapshots/0000000003.enc" {
+		t.Fatalf("測試 R2 快照鍵 = %v, want [snapshots/0000000003.enc]", keys)
 	}
-	obj, ok := srv.Get("snapshots/0000000001.enc")
+	obj, ok := srv.Get("snapshots/0000000003.enc")
 	if !ok {
-		t.Fatal("缺少 snapshots/0000000001.enc")
+		t.Fatal("缺少 snapshots/0000000003.enc")
 	}
 	raw, _, err := kuramaisync.OpenSnapshot(obj.Body, map[string][]byte{keyID: key})
 	if err != nil {
@@ -118,7 +118,35 @@ func TestSeedTestClearsFakeR2AndUploadsFreshSnapshot(t *testing.T) {
 	}
 	defer func() { _ = verifyStore.Close() }()
 	_, txCount, err := verifyStore.InspectBytes(context.Background(), raw, ledger.CurrentUserVersion)
-	if err != nil || txCount < 200 {
-		t.Errorf("快照檢驗 txCount=%d (%v), want >= 200", txCount, err)
+	if err != nil || txCount < 800 {
+		t.Errorf("快照檢驗 txCount=%d (%v), want >= 800", txCount, err)
+	}
+}
+
+func TestSeedTestEmptyBucketUploadsSeqOne(t *testing.T) {
+	dir := t.TempDir()
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+
+	keyID, key, err := kuramaisync.NewSnapshotKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := kuramaisync.NewMemoryCredStore()
+	if err := creds.Save(kuramaisync.Credentials{
+		Env: "test", Endpoint: srv.URL, Bucket: srv.Bucket,
+		AccessKeyID: "test-access", SecretAccessKey: "test-secret",
+		KeyID: keyID, Key: key,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	d, _, stderr := testDeps(t, dir, creds)
+	if code := execute(context.Background(), []string{"--env", "test", "--today", "2026-11-12"}, d); code != exitOK {
+		t.Fatalf("execute test = %d, stderr=%s", code, stderr.String())
+	}
+	keys := srv.Keys()
+	if len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
+		t.Fatalf("空 bucket 上傳快照鍵 = %v, want [snapshots/0000000001.enc]", keys)
 	}
 }

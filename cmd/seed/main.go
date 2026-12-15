@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"time"
 	_ "time/tzdata"
 
@@ -182,14 +185,18 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 	if err != nil {
 		return fmt.Errorf("列出測試 R2 舊快照：%w", err)
 	}
+	var maxSeq uint64
 	for _, obj := range existing {
+		if seq, ok := parseSnapshotSeq(obj.Key); ok && seq > maxSeq {
+			maxSeq = seq
+		}
 		if err := s3Client.DeleteObject(ctx, obj.Key); err != nil {
 			return fmt.Errorf("清空測試 R2 舊快照 %s：%w", obj.Key, err)
 		}
 	}
 
 	stateFile := filepath.Join(dir, "test.sync_state.json")
-	if err := os.Remove(stateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := resetSyncState(stateFile, maxSeq); err != nil {
 		return err
 	}
 	coord := kuramaisync.NewCoordinator(kuramaisync.CoordinatorConfig{
@@ -209,4 +216,32 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 	_, _ = fmt.Fprintf(d.stdout, "種子資料（test）：%s，%d 次送出，%d 筆存活交易（ledger_version=%d），已清空 %d 份舊快照並上傳 seq=%d\n",
 		out, sum.Commits, sum.Transactions, sum.LedgerVersion, len(existing), pushRes.Seq)
 	return nil
+}
+
+var reSnapshotKey = regexp.MustCompile(`^snapshots/(\d{10})\.enc$`)
+
+func parseSnapshotSeq(key string) (uint64, bool) {
+	m := reSnapshotKey.FindStringSubmatch(key)
+	if m == nil {
+		return 0, false
+	}
+	seq, err := strconv.ParseUint(m[1], 10, 64)
+	return seq, err == nil && seq > 0
+}
+
+func resetSyncState(stateFile string, baseSeq uint64) error {
+	if baseSeq == 0 {
+		if err := os.Remove(stateFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	raw, err := json.Marshal(kuramaisync.SyncState{
+		SyncedSeq: baseSeq,
+		Status:    kuramaisync.StatusNone,
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(stateFile, raw, 0o600)
 }

@@ -12,22 +12,46 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-const Months = 6
+const Months = 14
 
 const pendingDays = 3
+
+const (
+	countMonth              = 2
+	closeOldBankMonth       = 3
+	archiveOldBankMonth     = 4
+	zeroCountMonth          = 5
+	stopRecurringMonth      = 5
+	archiveSubcategoryMonth = 6
+)
 
 var (
 	cash    = rules.PaymentAccount{ID: "cash", Name: "現金", Kind: rules.AccountCash, Currency: "TWD", Icon: "wallet", SortOrder: 1}
 	bank    = rules.PaymentAccount{ID: "bank", Name: "薪轉帳戶", Kind: rules.AccountBank, Currency: "TWD", Icon: "landmark", SortOrder: 2}
 	digital = rules.PaymentAccount{ID: "digital", Name: "數位帳戶", Kind: rules.AccountBank, Currency: "TWD", Icon: "smartphone", SortOrder: 3}
 	icCard  = rules.PaymentAccount{ID: "ic-card", Name: "悠遊卡", Kind: rules.AccountICCard, Currency: "TWD", Icon: "train-front", SortOrder: 4}
-	broker  = rules.PaymentAccount{ID: "broker", Name: "投資帳戶", Kind: rules.AccountInvestment, Currency: "TWD", SettlementAccountID: "bank", Icon: "trending-up", SortOrder: 5}
-	jpyBank = rules.PaymentAccount{ID: "bank-jpy", Name: "日圓活存", Kind: rules.AccountBank, Currency: "JPY", Icon: "landmark", SortOrder: 6}
-	jpyCash = rules.PaymentAccount{ID: "cash-jpy", Name: "日圓現金", Kind: rules.AccountCash, Currency: "JPY", Icon: "wallet", SortOrder: 7}
-	tripTag = rules.Tag{ID: "trip", Name: "旅行"}
+	suica   = rules.PaymentAccount{ID: "suica", Name: "Suica", Kind: rules.AccountICCard, Currency: "JPY", Icon: "train-front", SortOrder: 5}
+	broker  = rules.PaymentAccount{ID: "broker", Name: "投資帳戶", Kind: rules.AccountInvestment, Currency: "TWD", SettlementAccountID: "bank", Icon: "trending-up", SortOrder: 6}
+	jpyBank = rules.PaymentAccount{ID: "bank-jpy", Name: "日圓活存", Kind: rules.AccountBank, Currency: "JPY", Icon: "landmark", SortOrder: 7}
+	jpyCash = rules.PaymentAccount{ID: "cash-jpy", Name: "日圓現金", Kind: rules.AccountCash, Currency: "JPY", Icon: "wallet", SortOrder: 8}
+	usdBank = rules.PaymentAccount{ID: "bank-usd", Name: "美元活存", Kind: rules.AccountBank, Currency: "USD", Icon: "landmark", SortOrder: 9}
+	oldBank = rules.PaymentAccount{ID: "old-bank", Name: "舊薪轉帳戶", Kind: rules.AccountBank, Currency: "TWD", Icon: "building-2", SortOrder: 10}
+
+	coffeeSub     = rules.Subcategory{ID: "coffee", CategoryID: "food", Kind: rules.KindExpense, Name: "咖啡", Icon: "coffee", Swatch: 1, SortOrder: 7}
+	fitnessSub    = rules.Subcategory{ID: "fitness", CategoryID: "health", Kind: rules.KindExpense, Name: "運動健身", Icon: "heart", Swatch: 7, SortOrder: 3}
+	oldClubSub    = rules.Subcategory{ID: "old-club", CategoryID: "entertainment", Kind: rules.KindExpense, Name: "社團活動", Icon: "users", Swatch: 3, SortOrder: 6}
+	secondhandSub = rules.Subcategory{ID: "secondhand", CategoryID: "trade", Kind: rules.KindIncome, Name: "二手拍賣", Icon: "hand-coins", Swatch: 6, SortOrder: 1}
+
+	tripTag      = rules.Tag{ID: "trip", Name: "旅行-東京"}
+	fixedTag     = rules.Tag{ID: "fixed", Name: "固定開銷"}
+	socialTag    = rules.Tag{ID: "social", Name: "聚餐社交"}
+	workTag      = rules.Tag{ID: "work", Name: "工作學習"}
+	reimburseTag = rules.Tag{ID: "reimbursable", Name: "待報帳"}
 )
 
 const archivedCategory = "learning"
+
+const stoppedRecurringID = "rec-stopped-cloud"
 
 const milli = rules.AmountScale
 
@@ -62,74 +86,12 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 		return time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, today.Location())
 	}
 
-	var changes []rules.Change
-	for _, a := range []rules.PaymentAccount{cash, bank, digital, icCard, broker, jpyBank, jpyCash} {
-		changes = append(changes, rules.SavePaymentAccount{Account: a})
-	}
-	changes = append(changes, rules.SaveTag{Tag: tripTag})
-	for _, name := range merchantNames {
-		id := g.uuid()
-		g.merchants[name] = id
-		changes = append(changes, rules.SaveMerchant{Merchant: rules.Merchant{ID: id, Name: name}})
-	}
-	opening := first.Format(time.DateOnly)
-	for _, o := range []rules.OpeningBalance{
-		{Date: opening, PaymentAccountID: cash.ID, Amount: 3000 * milli},
-		{Date: opening, PaymentAccountID: bank.ID, Amount: 85000 * milli},
-		{Date: opening, PaymentAccountID: digital.ID, Amount: 12000 * milli},
-		{Date: opening, PaymentAccountID: icCard.ID, Amount: 500 * milli},
-		{Date: opening, PaymentAccountID: broker.ID, Amount: 100000 * milli},
-		{Date: opening, PaymentAccountID: jpyBank.ID, Amount: 20000 * milli},
-		{Date: opening, PaymentAccountID: jpyCash.ID, Amount: 0},
-	} {
-		changes = append(changes, rules.NewTransaction{TxID: rules.OpeningTxID(o.PaymentAccountID), Entry: o})
-	}
-	changes = append(changes,
-		rules.SaveBudget{Budget: rules.Budget{
-			Total: 45000 * milli,
-			ByCategory: map[string]int64{
-				"food":          12000 * milli,
-				"shopping":      8000 * milli,
-				"transport":     4000 * milli,
-				"entertainment": 5000 * milli,
-			},
-		}},
-		rules.SaveRecurringRule{Rule: rules.RecurringRule{
-			ID: "rec-streaming", Kind: rules.KindExpense, SubcategoryID: "subscriptions",
-			AccountID: digital.ID, PaymentMethod: rules.MethodCard, MerchantID: g.merchants["影音串流"],
-			Item: "影音串流月費", Amount: 390 * milli, Currency: rules.HomeCurrency,
-			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{3}, StartDate: opening, EndKind: rules.EndNever,
-		}},
-		rules.SaveRecurringRule{Rule: rules.RecurringRule{
-			ID: "rec-digital-transfer", Kind: rules.KindTransfer,
-			AccountID: bank.ID, ToAccountID: digital.ID,
-			Item: "定期轉入數位帳戶", Amount: 8000 * milli, Currency: rules.HomeCurrency,
-			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{5}, StartDate: opening, EndKind: rules.EndNever,
-		}},
-	)
+	changes := g.setupChanges(first, last)
 	if err := s.send(changes, at(first)); err != nil {
 		return Summary{}, err
 	}
 
-	var entries []dated
-	for month := range Months {
-		start := first.AddDate(0, month, 0)
-		entries = append(entries, g.monthly(start, month)...)
-		for d := start; d.Month() == start.Month() && !d.After(last); d = d.AddDate(0, 0, 1) {
-			if month == tripMonth && d.Day() >= tripFirstDay && d.Day() <= tripLastDay {
-				continue
-			}
-			entries = append(entries, g.daily(d)...)
-		}
-	}
-	entries = append(entries, g.trip(first.AddDate(0, tripMonth, 0))...)
-	yesterday := last.AddDate(0, 0, -1)
-	entries = append(entries, dated{yesterday, rules.Expense{
-		Item: "藍牙耳機", SubcategoryID: "electronics", PaymentAccountID: bank.ID, PaymentMethod: rules.MethodCard,
-		Amount: 5980 * milli, Currency: "JPY", Note: "日本網站",
-	}})
-	entries = slices.DeleteFunc(entries, func(e dated) bool { return e.date.Before(first) || e.date.After(last) })
-	slices.SortStableFunc(entries, func(a, b dated) int { return a.date.Compare(b.date) })
+	entries := g.collectEntries(first, last)
 
 	var previous, current []sentEntry
 	for month := range Months {
@@ -166,40 +128,24 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 				current = append(current, sentEntry{id, entry})
 				changes = append(changes, rules.NewTransaction{TxID: id, Entry: entry, CreatedAt: saved})
 			}
-			if month == countMonth+1 {
-				countDate := monthStart.AddDate(0, 0, -1).Format(time.DateOnly)
-				switch w {
-				case 0:
-					cc, err := s.cashCount(countDate)
-					if err != nil {
-						return Summary{}, err
-					}
-					changes = append(changes, cc)
-				case 1:
-					forgot := g.twd("補記：夜市小吃", "late-night", "", cash, rules.MethodCash, 180)
-					forgot.Date = monthStart.AddDate(0, -1, 15).Format(time.DateOnly)
-					changes = append(changes, rules.NewTransaction{TxID: g.uuid(), Entry: forgot})
-				}
+			extra, err := s.milestoneChanges(month, w, first, monthStart, end, last, previous, defaults)
+			if err != nil {
+				return Summary{}, err
 			}
-			if w == 0 {
-				changes = append(changes, corrections(previous)...)
-				if month == tripMonth+1 {
-					changes = append(changes, rules.NewTransaction{TxID: g.uuid(), Entry: rules.Transfer{
-						Date: first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
-						FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800 * milli, ToAmount: 40000 * milli,
-					}})
-				}
-			}
-			if month == Months-1 && end.Compare(last) >= 0 {
-				for _, c := range defaults.Categories {
-					if c.ID == archivedCategory {
-						c.Archived = true
-						changes = append(changes, rules.SaveCategory{Category: c})
-					}
-				}
-			}
+			changes = append(changes, extra...)
 			if err := s.send(changes, sendAt); err != nil {
 				return Summary{}, err
+			}
+			if month == stopRecurringMonth && w == len(weekStarts)-1 {
+				stopDay := end.Format(time.DateOnly)
+				if n, err := store.GenerateDueRecurring(ctx, stopDay, sendAt); err != nil {
+					return Summary{}, fmt.Errorf("產生中期定期交易：%w", err)
+				} else if n > 0 {
+					s.commits++
+				}
+				if err := s.send([]rules.Change{rules.StopRecurringRule{ID: stoppedRecurringID}}, sendAt.Add(time.Minute)); err != nil {
+					return Summary{}, err
+				}
 			}
 		}
 	}
@@ -221,6 +167,215 @@ func Populate(ctx context.Context, store *ledger.Store, today time.Time) (Summar
 	return Summary{Commits: s.commits, Transactions: txs, LedgerVersion: ver}, nil
 }
 
+func (g *generator) setupChanges(first, last time.Time) []rules.Change {
+	var changes []rules.Change
+	for _, a := range []rules.PaymentAccount{cash, bank, digital, icCard, suica, broker, jpyBank, jpyCash, usdBank, oldBank} {
+		changes = append(changes, rules.SavePaymentAccount{Account: a})
+	}
+	for _, sub := range []rules.Subcategory{coffeeSub, fitnessSub, oldClubSub, secondhandSub} {
+		changes = append(changes, rules.SaveSubcategory{Subcategory: sub})
+	}
+	for _, tag := range []rules.Tag{tripTag, fixedTag, socialTag, workTag, reimburseTag} {
+		changes = append(changes, rules.SaveTag{Tag: tag})
+	}
+	for _, name := range merchantNames {
+		id := g.uuid()
+		g.merchants[name] = id
+		changes = append(changes, rules.SaveMerchant{Merchant: rules.Merchant{ID: id, Name: name}})
+	}
+	opening := first.Format(time.DateOnly)
+	for _, o := range []rules.OpeningBalance{
+		{Date: opening, PaymentAccountID: cash.ID, Amount: 4500 * milli},
+		{Date: opening, PaymentAccountID: bank.ID, Amount: 120000 * milli},
+		{Date: opening, PaymentAccountID: digital.ID, Amount: 18000 * milli},
+		{Date: opening, PaymentAccountID: icCard.ID, Amount: 600 * milli},
+		{Date: opening, PaymentAccountID: suica.ID, Amount: 3000 * milli},
+		{Date: opening, PaymentAccountID: broker.ID, Amount: 150000 * milli},
+		{Date: opening, PaymentAccountID: jpyBank.ID, Amount: 30000 * milli},
+		{Date: opening, PaymentAccountID: jpyCash.ID, Amount: 5000 * milli},
+		{Date: opening, PaymentAccountID: usdBank.ID, Amount: 450 * milli},
+		{Date: opening, PaymentAccountID: oldBank.ID, Amount: 15000 * milli},
+	} {
+		changes = append(changes, rules.NewTransaction{TxID: rules.OpeningTxID(o.PaymentAccountID), Entry: o})
+	}
+	changes = append(changes,
+		rules.SaveBudget{Budget: rules.Budget{
+			Total: 52000 * milli,
+			ByCategory: map[string]int64{
+				"food":          12000 * milli,
+				"shopping":      6000 * milli,
+				"entertainment": 5000 * milli,
+				"transport":     4000 * milli,
+				"living":        15000 * milli,
+			},
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-streaming", Kind: rules.KindExpense, SubcategoryID: "subscriptions",
+			AccountID: digital.ID, PaymentMethod: rules.MethodCard, MerchantID: g.merchants["影音串流"],
+			Item: "影音串流月費", Amount: 390 * milli, Currency: rules.HomeCurrency, TagIDs: []string{fixedTag.ID},
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{3}, StartDate: opening, EndKind: rules.EndNever,
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-digital-transfer", Kind: rules.KindTransfer,
+			AccountID: bank.ID, ToAccountID: digital.ID,
+			Item: "定期轉入數位帳戶", Amount: 8000 * milli, Currency: rules.HomeCurrency,
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{5}, StartDate: opening, EndKind: rules.EndNever,
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-allowance", Kind: rules.KindIncome, SubcategoryID: "family",
+			AccountID: digital.ID,
+			Item:      "固定津貼", Amount: 3000 * milli, Currency: rules.HomeCurrency,
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{10}, StartDate: opening, EndKind: rules.EndNever,
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-weekly-coffee", Kind: rules.KindExpense, SubcategoryID: coffeeSub.ID,
+			AccountID: digital.ID, PaymentMethod: rules.MethodEPay, MerchantID: g.merchants["街角咖啡館"],
+			Item: "週一提神美式", Amount: 95 * milli, Currency: rules.HomeCurrency,
+			Freq: rules.FreqWeekly, Interval: 1, Weekdays: []int{1}, StartDate: opening, EndKind: rules.EndNever,
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-gym-count", Kind: rules.KindExpense, SubcategoryID: fitnessSub.ID,
+			AccountID: bank.ID, PaymentMethod: rules.MethodCard, MerchantID: g.merchants["健身房"],
+			Item: "健身房會籍", Amount: 1288 * milli, Currency: rules.HomeCurrency, TagIDs: []string{fixedTag.ID},
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{15}, StartDate: opening, EndKind: rules.EndCount, EndCount: 24,
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-yearly-tool", Kind: rules.KindExpense, SubcategoryID: "software",
+			AccountID: bank.ID, PaymentMethod: rules.MethodCard, MerchantID: g.merchants["軟體市集"],
+			Item: "開發工具年費", Amount: 1490 * milli, Currency: rules.HomeCurrency, TagIDs: []string{workTag.ID},
+			Freq: rules.FreqYearly, Interval: 1, YearMonth: int(first.Month()), YearDay: 18, StartDate: opening, EndKind: rules.EndNever,
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rec-music-until", Kind: rules.KindExpense, SubcategoryID: "subscriptions",
+			AccountID: digital.ID, PaymentMethod: rules.MethodCard, MerchantID: g.merchants["音樂串流"],
+			Item: "音樂串流月費", Amount: 199 * milli, Currency: rules.HomeCurrency, TagIDs: []string{fixedTag.ID},
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{20}, StartDate: opening,
+			EndKind: rules.EndUntil, EndDate: last.AddDate(0, 6, 0).Format(time.DateOnly),
+		}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: stoppedRecurringID, Kind: rules.KindExpense, SubcategoryID: "cloud-services",
+			AccountID: bank.ID, PaymentMethod: rules.MethodCard, MerchantID: g.merchants["雲端硬碟"],
+			Item: "舊雲端方案", Amount: 150 * milli, Currency: rules.HomeCurrency, TagIDs: []string{fixedTag.ID},
+			Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{12}, StartDate: opening, EndKind: rules.EndNever,
+		}},
+	)
+	return changes
+}
+
+func (g *generator) collectEntries(first, last time.Time) []dated {
+	var entries []dated
+	streakStart := last.AddDate(0, 0, -20)
+	for month := range Months {
+		start := first.AddDate(0, month, 0)
+		entries = append(entries, g.monthly(start, month, last)...)
+		for d := start; d.Month() == start.Month() && !d.After(last); d = d.AddDate(0, 0, 1) {
+			if month == tripMonth && d.Day() >= tripFirstDay && d.Day() <= tripLastDay {
+				continue
+			}
+			dayEntries := g.daily(d)
+			if len(dayEntries) == 0 && !d.Before(streakStart) {
+				dayEntries = append(dayEntries, on(d, g.twd("雞腿便當", "lunch", "學餐便當", cash, rules.MethodCash, 95)))
+			}
+			entries = append(entries, dayEntries...)
+		}
+	}
+	entries = append(entries, g.trip(first.AddDate(0, tripMonth, 0))...)
+	entries = append(entries, g.recentHighlights(last)...)
+	entries = slices.DeleteFunc(entries, func(e dated) bool { return e.date.Before(first) || e.date.After(last) })
+	slices.SortStableFunc(entries, func(a, b dated) int { return a.date.Compare(b.date) })
+	return entries
+}
+
+func (w *writer) milestoneChanges(month, week int, first, monthStart, end, last time.Time, previous []sentEntry, defaults Defaults) ([]rules.Change, error) {
+	var changes []rules.Change
+	prevMonthEnd := monthStart.AddDate(0, 0, -1).Format(time.DateOnly)
+
+	if month == countMonth+1 {
+		switch week {
+		case 0:
+			cc, err := w.cashCountWithDiff(cash.ID, prevMonthEnd, 100*milli)
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, cc)
+		case 1:
+			forgot := w.g.twd("補記：夜市小吃", "late-night", "", cash, rules.MethodCash, 180)
+			forgot.Date = monthStart.AddDate(0, -1, 15).Format(time.DateOnly)
+			forgot.Note = "盤點後想起來的漏記"
+			changes = append(changes, rules.NewTransaction{TxID: w.g.uuid(), Entry: forgot})
+		}
+	}
+
+	if month == closeOldBankMonth && week == 0 {
+		closeDate := dayOf(monthStart, 4)
+		if !closeDate.After(last) {
+			bal, err := w.store.AccountBalanceAt(w.ctx, oldBank.ID, closeDate.Format(time.DateOnly), "")
+			if err != nil {
+				return nil, err
+			}
+			if bal > 0 {
+				changes = append(changes, rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.Transfer{
+					Date: closeDate.Format(time.DateOnly), Item: "舊帳戶結清轉入",
+					FromAccountID: oldBank.ID, ToAccountID: bank.ID, Amount: bal, Note: "封存舊薪轉帳戶前結清",
+				}})
+			}
+		}
+	}
+
+	if month == archiveOldBankMonth && week == 0 {
+		archived := oldBank
+		archived.Archived = true
+		changes = append(changes, rules.SavePaymentAccount{Account: archived})
+	}
+
+	if month == zeroCountMonth+1 && week == 1 {
+		cc, err := w.cashCountExact(cash.ID, prevMonthEnd)
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, cc)
+	}
+
+	if month == archiveSubcategoryMonth && week == 0 {
+		archived := oldClubSub
+		archived.Archived = true
+		changes = append(changes, rules.SaveSubcategory{Subcategory: archived})
+	}
+
+	if week == 0 {
+		changes = append(changes, corrections(previous)...)
+		if month == tripMonth+1 {
+			changes = append(changes, rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.Transfer{
+				Date: first.AddDate(0, tripMonth, 1).Format(time.DateOnly), Item: "補記：出發前換日圓",
+				FromAccountID: bank.ID, ToAccountID: jpyBank.ID, Amount: 8800 * milli, ToAmount: 40000 * milli,
+				TagIDs: []string{tripTag.ID},
+			}})
+			jpyCount, err := w.cashCountWithDiff(jpyCash.ID, prevMonthEnd, 320*milli)
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, jpyCount)
+		}
+		if month == Months-1 {
+			recentCount, err := w.cashCountWithDiff(cash.ID, prevMonthEnd, 120*milli)
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, recentCount)
+		}
+	}
+
+	if month == Months-1 && end.Compare(last) >= 0 {
+		for _, c := range defaults.Categories {
+			if c.ID == archivedCategory {
+				c.Archived = true
+				changes = append(changes, rules.SaveCategory{Category: c})
+			}
+		}
+	}
+	return changes, nil
+}
+
 type sentEntry struct {
 	id    string
 	entry rules.Entry
@@ -231,7 +386,7 @@ func corrections(previous []sentEntry) []rules.Change {
 	var edited, deleted bool
 	for _, s := range previous {
 		e, ok := s.entry.(rules.Expense)
-		if !ok {
+		if !ok || e.Amount <= 0 || e.Currency != rules.HomeCurrency {
 			continue
 		}
 		switch {
@@ -248,8 +403,6 @@ func corrections(previous []sentEntry) []rules.Change {
 	return out
 }
 
-const countMonth = 1
-
 const maxReads = 5
 
 type writer struct {
@@ -260,17 +413,31 @@ type writer struct {
 	commits int
 }
 
-func (w *writer) cashCount(date string) (rules.Change, error) {
-	book, err := w.store.AccountBalanceAt(w.ctx, cash.ID, date, "")
+func (w *writer) cashCountWithDiff(accountID, date string, diff int64) (rules.Change, error) {
+	book, err := w.store.AccountBalanceAt(w.ctx, accountID, date, "")
+	if err != nil {
+		return nil, err
+	}
+	actual := max(0, book-diff)
+	return rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.CashCount{
+		Date: date, PaymentAccountID: accountID, ActualAmount: actual,
+	}}, nil
+}
+
+func (w *writer) cashCountExact(accountID, date string) (rules.Change, error) {
+	book, err := w.store.AccountBalanceAt(w.ctx, accountID, date, "")
 	if err != nil {
 		return nil, err
 	}
 	return rules.NewTransaction{TxID: w.g.uuid(), Entry: rules.CashCount{
-		Date: date, PaymentAccountID: cash.ID, ActualAmount: max(0, book-book%(100*milli)),
+		Date: date, PaymentAccountID: accountID, ActualAmount: book,
 	}}, nil
 }
 
 func (w *writer) send(changes []rules.Change, now time.Time) error {
+	if len(changes) == 0 {
+		return nil
+	}
 	added := 0
 	for i, c := range changes {
 		if n, ok := c.(rules.NewTransaction); ok && n.CreatedAt.IsZero() {
@@ -299,13 +466,14 @@ func (w *writer) send(changes []rules.Change, now time.Time) error {
 }
 
 func marketRates(from, to time.Time) rules.Rates {
-	jpy, usdRates := map[string]rules.Rate{}, map[string]rules.Rate{}
+	jpy, usdRates, eurRates := map[string]rules.Rate{}, map[string]rules.Rate{}, map[string]rules.Rate{}
 	for d, i := from, int64(0); !d.After(to); d, i = d.AddDate(0, 0, 1), i+1 {
 		day := d.Format(time.DateOnly)
 		jpy[day] = rules.Rate(20_500+i%17*50) / 100_000
 		usdRates[day] = rules.Rate(3_180+i%11*5) / 100
+		eurRates[day] = rules.Rate(3_420+i%13*5) / 100
 	}
-	return rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": jpy, "USD": usdRates}}
+	return rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": jpy, "USD": usdRates, "EUR": eurRates}}
 }
 
 func (g *generator) uuid() string {
