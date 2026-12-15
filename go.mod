@@ -3,8 +3,8 @@ module github.com/JayWu07291/kuramai
 go 1.27.3
 
 require (
-	github.com/egoist/mygo v1.0.0-beta.10
-	golang.org/x/sys v0.48.0
+	github.com/egoist/mygo v1.0.0-beta.12
+	golang.org/x/sys v0.50.0
 	rsc.io/qr v0.2.0
 )
 
