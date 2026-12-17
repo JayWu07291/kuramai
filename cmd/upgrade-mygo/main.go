@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -116,8 +115,5 @@ func main() {
 	fmt.Println("\n建議後續檢查：")
 	fmt.Println("  1. 預覽 UI 遷移差異：go tool mygo migrate-ui .")
 	fmt.Println("  2. 執行靜態與 UI 檢查：go tool mygo vet ./...")
-	if _, err := os.Stat(filepath.Join(root, "app/mygo-fixes.patch")); err == nil {
-		fmt.Println("  3. 核對本機 patch：確認 app/mygo-fixes.patch 對新版本仍適用或已上游化")
-	}
-	fmt.Println("  4. 執行完整驗證：go run ./cmd/check")
+	fmt.Println("  3. 執行完整驗證：go run ./cmd/check")
 }
