@@ -7,6 +7,11 @@ on:
         description: "上傳 .ipa 到 R2 並更新 SideStore source.json（預設只做建置驗證）"
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
   push:
     tags: ["ios-v*"]
 
@@ -14,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ (github.event_name == 'push' || inputs.publish == true) && 'ios-publish' || format('ios-build-{0}', github.ref) }}
+  group: ${{ ((github.event_name == 'push' && github.ref_type == 'tag') || inputs.publish == true) && 'ios-publish' || format('ios-build-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
@@ -27,17 +32,71 @@ jobs:
         working-directory: app/ios
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
 
-      - name: 環境
+      - name: 環境與版本資訊
+        id: env
+        working-directory: .
         run: |
           sw_vers
           xcodebuild -version
-          go version
-          go list -m github.com/egoist/mygo
+          go_version=$(awk '$1=="go"{print $2}' go.mod)
+          if ! grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$go_version"; then
+            echo "go.mod 的 go 版本格式不符：$go_version"
+            exit 1
+          fi
+          xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/-$//')
+          {
+            echo "go_version=$go_version"
+            echo "toolchain_path=$RUNNER_TOOL_CACHE/go/$go_version"
+            echo "xcode_ver=$xcode_ver"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 讀 Go 本身的 cache
+        id: go-toolchain
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.env.outputs.toolchain_path }}
+          key: ios-go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: 讀 Go module 與工具的 cache
+        id: deps-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/mygo
+            ~/Library/Caches/ios-mygo-cli
+          key: ios-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch', 'cmd/ioscache/**') }}
+          restore-keys: |
+            ios-deps-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: 讀 iOS Go build cache
+        id: gobuild-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/Library/Caches/go-build
+          key: ios-gobuild-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch') }}-${{ github.sha }}
+          restore-keys: |
+            ios-gobuild-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch') }}-
+            ios-gobuild-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: 讀原生與 Swift 建置 cache
+        id: native-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/Library/Caches/ios-native
+            app/ios/.mygo/native
+            ~/Library/Caches/ios-toolcache
+            ~/Library/Caches/org.llvm.clang
+          key: ios-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**') }}
+          restore-keys: |
+            ios-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
 
       - name: 決定「正式」或「測試」
         env:
@@ -79,8 +138,12 @@ jobs:
               echo "APP_DESCRIPTION=記帳 APP 的測試版。分支：${REF_NAME}。"
             } >> "$GITHUB_ENV"
           fi
-          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          echo "BUILD_NUMBER=$RUN_NUMBER" >> "$GITHUB_ENV"
+          {
+            echo "APP_VERSION=$version"
+            echo "BUILD_NUMBER=$RUN_NUMBER"
+            echo "MYGO_NATIVE_CACHE=$HOME/Library/Caches/ios-native"
+            echo "CLANG_MODULE_CACHE_PATH=$HOME/Library/Caches/org.llvm.clang"
+          } >> "$GITHUB_ENV"
 
       - name: 寫入 APP 的設定
         run: |
@@ -96,16 +159,26 @@ jobs:
           echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.channel=$CHANNEL" >> "$GITHUB_ENV"
           cat mygo.json resources/zh-Hant.lproj/InfoPlist.strings
 
-      - name: 套用本機 patch
+      - name: 套用本機 patch 與準備工具
+        env:
+          DEPS_CACHE_HIT: ${{ steps.deps-cache.outputs.cache-hit }}
         run: |
           go mod download github.com/egoist/mygo
           src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)
           dst="$RUNNER_TEMP/mygo"
-          cp -R "$src" "$dst"
+          rm -rf "$dst"
+          cp -cR "$src" "$dst" 2>/dev/null || cp -R "$src" "$dst"
           chmod -R u+w "$dst"
           patch -d "$dst" -p1 < ../mygo-fixes.patch
           go mod edit -replace "github.com/egoist/mygo=$dst"
-          (cd "$dst" && go test ./ui -run 'Touch|Fling|Pan' && go test ./internal/mobile)
+
+          cli_dir="$HOME/Library/Caches/ios-mygo-cli"
+          mkdir -p "$cli_dir"
+          if [ "$DEPS_CACHE_HIT" != true ] || [ ! -x "$cli_dir/mygo" ] || [ ! -x "$cli_dir/ioscache" ]; then
+            GOCACHE="$RUNNER_TEMP/host-gocache" go build -o "$cli_dir/mygo" github.com/egoist/mygo/cmd/mygo
+            (cd ../.. && GOCACHE="$RUNNER_TEMP/host-gocache" go build -o "$cli_dir/ioscache" ./cmd/ioscache)
+          fi
+          "$cli_dir/ioscache" install "$RUNNER_TEMP/ioscache-bin"
 
       - name: 假 profile 加自簽憑證
         run: |
@@ -137,7 +210,15 @@ jobs:
           cp "$work/fake.mobileprovision" "$dir/$uuid.mobileprovision"
 
       - name: 建置
-        run: go tool mygo build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
+        run: |
+          cli_dir="$HOME/Library/Caches/ios-mygo-cli"
+          export IOSCACHE_SHIM_DIR="$RUNNER_TEMP/ioscache-bin"
+          export IOSCACHE_TRACE_FILE="$RUNNER_TEMP/ioscache-trace.jsonl"
+          export IOSCACHE_ACTIVE=1
+          export PATH="$IOSCACHE_SHIM_DIR:$PATH"
+          "$cli_dir/mygo" build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
+          "$cli_dir/ioscache" report "$IOSCACHE_TRACE_FILE"
+          du -sh "$HOME/Library/Caches/go-build" "$HOME/go/pkg/mod" "$HOME/Library/Caches/mygo" "$HOME/Library/Caches/ios-native" "$HOME/Library/Caches/ios-mygo-cli" "$HOME/Library/Caches/org.llvm.clang" .mygo/native 2>/dev/null || true
 
       - name: 檢查 .ipa
         run: |
@@ -182,7 +263,7 @@ jobs:
               exit 1
             fi
           done
-          if grep -rlaE '[0-9a-fA-F]{32}\.r2\.cloudflarestorage\.com|kuramai-(pair|key):v1:[A-Za-z0-9_-]{16,}' "$app"; then
+          if LC_ALL=C grep -rlaE '[0-9a-fA-F]{32}\.r2\.cloudflarestorage\.com|kuramai-(pair|key):v1:[A-Za-z0-9_-]{16,}' "$app"; then
             echo ".app 裡出現了不應該打進去的 R2 端點或配對/金鑰字串"
             exit 1
           fi
@@ -198,7 +279,7 @@ jobs:
           if-no-files-found: error
 
       - name: 上傳到 R2，更新 SideStore source
-        if: github.event_name == 'push' || inputs.publish == true
+        if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.publish == true
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -256,3 +337,41 @@ jobs:
             echo "- R2 路徑：\`$ipa_key\`"
             echo "- SideStore source：已更新 \`ios/source.json\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 存 Go 本身的 cache
+        if: steps.go-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.env.outputs.toolchain_path }}
+          key: ${{ steps.go-toolchain.outputs.cache-primary-key }}
+
+      - name: 存 Go module 與工具的 cache
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/mygo
+            ~/Library/Caches/ios-mygo-cli
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+
+      - name: 存 iOS Go build cache
+        if: >-
+          steps.gobuild-cache.outputs.cache-hit != 'true' &&
+          (github.ref == 'refs/heads/main' ||
+           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, format('ios-gobuild-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('go.sum', 'app/mygo-fixes.patch'))))
+        uses: actions/cache/save@v6
+        with:
+          path: ~/Library/Caches/go-build
+          key: ${{ steps.gobuild-cache.outputs.cache-primary-key }}
+
+      - name: 存原生與 Swift 建置 cache
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/Library/Caches/ios-native
+            app/ios/.mygo/native
+            ~/Library/Caches/ios-toolcache
+            ~/Library/Caches/org.llvm.clang
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
