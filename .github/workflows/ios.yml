@@ -58,7 +58,20 @@ jobs:
           path: ${{ steps.env.outputs.toolchain_path }}
           key: ios-go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}
 
+      - name: 啟用快取的 Go
+        id: go-ready
+        if: steps.go-toolchain.outputs.cache-hit == 'true'
+        working-directory: .
+        run: |
+          go_bin="${{ steps.env.outputs.toolchain_path }}/arm64/bin"
+          if [ -x "$go_bin/go" ]; then
+            echo "$go_bin" >> "$GITHUB_PATH"
+            echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-go@v7
+        if: steps.go-ready.outputs.ready != 'true'
         with:
           go-version-file: go.mod
           cache: false
@@ -71,9 +84,9 @@ jobs:
             ~/go/pkg/mod
             ~/Library/Caches/mygo
             ~/Library/Caches/ios-mygo-cli
-          key: ios-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch', 'cmd/ioscache/**') }}
+          key: ios-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch', 'cmd/ioscache/**') }}
           restore-keys: |
-            ios-deps-${{ runner.os }}-${{ runner.arch }}-
+            ios-deps-v2-${{ runner.os }}-${{ runner.arch }}-
 
       - name: 讀 iOS Go build cache
         id: gobuild-cache
@@ -93,10 +106,9 @@ jobs:
             ~/Library/Caches/ios-native
             app/ios/.mygo/native
             ~/Library/Caches/ios-toolcache
-            ~/Library/Caches/org.llvm.clang
-          key: ios-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
+          key: ios-native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
           restore-keys: |
-            ios-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
+            ios-native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
 
       - name: 決定「正式」或「測試」
         env:
@@ -142,7 +154,6 @@ jobs:
             echo "APP_VERSION=$version"
             echo "BUILD_NUMBER=$RUN_NUMBER"
             echo "MYGO_NATIVE_CACHE=$HOME/Library/Caches/ios-native"
-            echo "CLANG_MODULE_CACHE_PATH=$HOME/Library/Caches/org.llvm.clang"
           } >> "$GITHUB_ENV"
 
       - name: 寫入 APP 的設定
@@ -163,8 +174,11 @@ jobs:
         env:
           DEPS_CACHE_HIT: ${{ steps.deps-cache.outputs.cache-hit }}
         run: |
-          go mod download github.com/egoist/mygo
-          src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)
+          src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo 2>/dev/null || true)
+          if [ -z "$src" ] || [ ! -d "$src" ]; then
+            go mod download github.com/egoist/mygo
+            src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)
+          fi
           dst="$RUNNER_TEMP/mygo"
           rm -rf "$dst"
           cp -cR "$src" "$dst" 2>/dev/null || cp -R "$src" "$dst"
@@ -222,7 +236,6 @@ jobs:
           export PATH="$IOSCACHE_SHIM_DIR:$PATH"
           "$cli_dir/mygo" build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
           "$cli_dir/ioscache" report "$IOSCACHE_TRACE_FILE"
-          du -sh "$HOME/Library/Caches/go-build" "$HOME/go/pkg/mod" "$HOME/Library/Caches/ios-mygo-cli" "$HOME/Library/Caches/ios-toolcache" "$HOME/Library/Caches/org.llvm.clang" 2>/dev/null || true
 
       - name: 檢查 .ipa
         run: |
@@ -349,6 +362,10 @@ jobs:
           path: ${{ steps.env.outputs.toolchain_path }}
           key: ${{ steps.go-toolchain.outputs.cache-primary-key }}
 
+      - name: 精簡 Go module cache
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: find "$HOME/go/pkg/mod/cache/download" -name '*.zip' -delete 2>/dev/null || true
+
       - name: 存 Go module 與工具的 cache
         if: steps.deps-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -377,5 +394,4 @@ jobs:
             ~/Library/Caches/ios-native
             app/ios/.mygo/native
             ~/Library/Caches/ios-toolcache
-            ~/Library/Caches/org.llvm.clang
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
