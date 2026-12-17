@@ -84,19 +84,20 @@ jobs:
             ~/go/pkg/mod
             ~/Library/Caches/mygo
             ~/Library/Caches/ios-mygo-cli
-          key: ios-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch', 'cmd/ioscache/**') }}
+          key: ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'cmd/ioscache/**') }}
           restore-keys: |
-            ios-deps-v2-${{ runner.os }}-${{ runner.arch }}-
+            ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
+            ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-
 
       - name: 讀 iOS Go build cache
         id: gobuild-cache
         uses: actions/cache/restore@v6
         with:
           path: ~/Library/Caches/go-build
-          key: ios-gobuild-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch') }}-${{ github.sha }}
+          key: ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch') }}-${{ github.sha }}
           restore-keys: |
-            ios-gobuild-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'app/mygo-fixes.patch') }}-
-            ios-gobuild-${{ runner.os }}-${{ runner.arch }}-
+            ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch') }}-
+            ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
 
       - name: 讀原生與 Swift 建置 cache
         id: native-cache
@@ -106,9 +107,9 @@ jobs:
             ~/Library/Caches/ios-native
             app/ios/.mygo/native
             ~/Library/Caches/ios-toolcache
-          key: ios-native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
+          key: ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
           restore-keys: |
-            ios-native-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
+            ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
 
       - name: 決定「正式」或「測試」
         env:
@@ -170,22 +171,18 @@ jobs:
           echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.channel=$CHANNEL" >> "$GITHUB_ENV"
           cat mygo.json resources/zh-Hant.lproj/InfoPlist.strings
 
-      - name: 套用本機 patch 與準備工具
+      - name: 套用本機 patch
+        uses: ./.github/actions/apply-mygo-patch
+        with:
+          dest: ${{ runner.temp }}/mygo
+          patch-path: ../mygo-fixes.patch
+          edit-go-mod: "true"
+          working-directory: app/ios
+
+      - name: 準備建置工具
         env:
           DEPS_CACHE_HIT: ${{ steps.deps-cache.outputs.cache-hit }}
         run: |
-          src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo 2>/dev/null || true)
-          if [ -z "$src" ] || [ ! -d "$src" ]; then
-            go mod download github.com/egoist/mygo
-            src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)
-          fi
-          dst="$RUNNER_TEMP/mygo"
-          rm -rf "$dst"
-          cp -cR "$src" "$dst" 2>/dev/null || cp -R "$src" "$dst"
-          chmod -R u+w "$dst"
-          patch -d "$dst" -p1 < ../mygo-fixes.patch
-          go mod edit -replace "github.com/egoist/mygo=$dst"
-
           cli_dir="$HOME/Library/Caches/ios-mygo-cli"
           mkdir -p "$cli_dir"
           if [ "$DEPS_CACHE_HIT" != true ] || [ ! -x "$cli_dir/mygo" ] || [ ! -x "$cli_dir/ioscache" ]; then
@@ -226,7 +223,7 @@ jobs:
       - name: 建置
         env:
           IOSCACHE_XCODE_VER: ${{ steps.env.outputs.xcode_ver }}
-          IOSCACHE_DEPS_HASH: ${{ hashFiles('go.sum', 'app/mygo-fixes.patch') }}
+          IOSCACHE_DEPS_HASH: ${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch') }}
         run: |
           cli_dir="$HOME/Library/Caches/ios-mygo-cli"
           export IOSCACHE_DIR="$HOME/Library/Caches/ios-toolcache"
@@ -235,7 +232,7 @@ jobs:
           export IOSCACHE_ACTIVE=1
           export PATH="$IOSCACHE_SHIM_DIR:$PATH"
           "$cli_dir/mygo" build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
-          "$cli_dir/ioscache" report "$IOSCACHE_TRACE_FILE"
+          "$cli_dir/ioscache" report "$IOSCACHE_TRACE_FILE" || true
 
       - name: 檢查 .ipa
         run: |
@@ -380,7 +377,7 @@ jobs:
         if: >-
           steps.gobuild-cache.outputs.cache-hit != 'true' &&
           (github.ref == 'refs/heads/main' ||
-           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, format('ios-gobuild-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('go.sum', 'app/mygo-fixes.patch'))))
+           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, format('ios-gobuild-v2-{0}-{1}-{2}-{3}-', runner.os, runner.arch, steps.env.outputs.go_version, hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch'))))
         uses: actions/cache/save@v6
         with:
           path: ~/Library/Caches/go-build

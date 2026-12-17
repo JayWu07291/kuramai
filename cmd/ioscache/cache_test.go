@@ -47,7 +47,8 @@ func TestSwiftcCacheKeyIgnoresTempPathsAndDetectsChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := cacheConfig{dir: filepath.Join(tmp, "cache"), xcodeVer: "Xcode-26.6"}
+	cfg := cacheConfig{dir: filepath.Join(tmp, "cache"), xcodeVer: "Xcode-26.6", depsHash: "dep1"}
+	prefix := []string{"--sdk", "iphoneos", "swiftc"}
 	mkArgs := func(d string) []string {
 		return []string{
 			"-parse-as-library", "-module-name", "MyGoHost",
@@ -57,8 +58,8 @@ func TestSwiftcCacheKeyIgnoresTempPathsAndDetectsChanges(t *testing.T) {
 			"-O", filepath.Join(d, "App.swift"),
 		}
 	}
-	keyA, outA, okA := swiftcCacheKey(mkArgs(dirA), cfg)
-	keyB, outB, okB := swiftcCacheKey(mkArgs(dirB), cfg)
+	keyA, outA, okA := swiftcCacheKey(prefix, mkArgs(dirA), cfg)
+	keyB, outB, okB := swiftcCacheKey(prefix, mkArgs(dirB), cfg)
 	if !okA || !okB {
 		t.Fatal("expected swiftc compile call to be cacheable")
 	}
@@ -69,16 +70,27 @@ func TestSwiftcCacheKeyIgnoresTempPathsAndDetectsChanges(t *testing.T) {
 		t.Fatalf("unexpected outputs: %s, %s", outA, outB)
 	}
 
+	simKey, _, _ := swiftcCacheKey([]string{"--sdk", "iphonesimulator", "swiftc"}, mkArgs(dirA), cfg)
+	if keyA == simKey {
+		t.Fatal("expected key change when xcrun sdk prefix changes")
+	}
+
+	cfg2 := cacheConfig{dir: cfg.dir, xcodeVer: cfg.xcodeVer, depsHash: "dep2"}
+	depKey, _, _ := swiftcCacheKey(prefix, mkArgs(dirA), cfg2)
+	if keyA == depKey {
+		t.Fatal("expected key change when depsHash changes")
+	}
+
 	if err := os.WriteFile(filepath.Join(dirB, "App.swift"), []byte("struct App { let x = 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	keyB2, _, _ := swiftcCacheKey(mkArgs(dirB), cfg)
+	keyB2, _, _ := swiftcCacheKey(prefix, mkArgs(dirB), cfg)
 	if keyA == keyB2 {
 		t.Fatal("expected key change when swift source changes")
 	}
 
 	linkArgs := []string{"-target", "arm64-apple-ios17.0", filepath.Join(dirA, "host.o"), filepath.Join(dirA, "libapp.a"), "-o", filepath.Join(dirA, "app")}
-	if _, _, ok := swiftcCacheKey(linkArgs, cfg); ok {
+	if _, _, ok := swiftcCacheKey(prefix, linkArgs, cfg); ok {
 		t.Fatal("expected swiftc link call not to be cached")
 	}
 }
@@ -96,6 +108,7 @@ func TestActoolCacheKeyAndRoundTrip(t *testing.T) {
 		}
 	}
 	cfg := cacheConfig{dir: filepath.Join(tmp, "cache"), xcodeVer: "Xcode-26.6"}
+	prefix := []string{"actool-mode"}
 	mkArgs := func(outDir, plist, assets string) []string {
 		return []string{
 			"--compile", outDir,
@@ -108,10 +121,14 @@ func TestActoolCacheKeyAndRoundTrip(t *testing.T) {
 			assets,
 		}
 	}
-	keyA, _, _, _, _, okA := actoolCacheKey(mkArgs(filepath.Join(tmp, "app1"), filepath.Join(tmp, "p1.plist"), assetsA), cfg)
-	keyB, _, _, _, _, okB := actoolCacheKey(mkArgs(filepath.Join(tmp, "app2"), filepath.Join(tmp, "p2.plist"), assetsB), cfg)
-	if !okA || !okB || keyA != keyB {
-		t.Fatalf("expected matching actool keys: ok=(%v,%v) key=(%s,%s)", okA, okB, keyA, keyB)
+	planA, okA := parseActoolPlan(prefix, mkArgs(filepath.Join(tmp, "app1"), filepath.Join(tmp, "p1.plist"), assetsA), cfg)
+	planB, okB := parseActoolPlan(prefix, mkArgs(filepath.Join(tmp, "app2"), filepath.Join(tmp, "p2.plist"), assetsB), cfg)
+	if !okA || !okB || planA.key != planB.key {
+		t.Fatalf("expected matching actool keys: ok=(%v,%v) key=(%s,%s)", okA, okB, planA.key, planB.key)
+	}
+	planDiffPrefix, okDiff := parseActoolPlan([]string{"--sdk", "iphonesimulator", "actool"}, mkArgs(filepath.Join(tmp, "app1"), filepath.Join(tmp, "p1.plist"), assetsA), cfg)
+	if !okDiff || planDiffPrefix.key == planA.key {
+		t.Fatal("expected actool key change when xcrun prefix changes")
 	}
 
 	fakeTool := buildFakeTool(t, tmp)
@@ -123,7 +140,7 @@ func TestActoolCacheKeyAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	plist1 := filepath.Join(tmp, "p1.plist")
-	res1 := tryActoolCache(fakeTool, []string{"actool-mode"}, mkArgs(app1, plist1, assetsA), cfg)
+	res1 := tryActoolCache(fakeTool, prefix, mkArgs(app1, plist1, assetsA), cfg)
 	if !res1.handled || res1.cached || res1.exitCode != 0 {
 		t.Fatalf("miss run unexpected result: %+v", res1)
 	}
@@ -133,7 +150,7 @@ func TestActoolCacheKeyAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	plist2 := filepath.Join(tmp, "p2.plist")
-	res2 := tryActoolCache(filepath.Join(tmp, "nonexistent-tool"), []string{"actool-mode"}, mkArgs(app2, plist2, assetsB), cfg)
+	res2 := tryActoolCache(filepath.Join(tmp, "nonexistent-tool"), prefix, mkArgs(app2, plist2, assetsB), cfg)
 	if !res2.handled || !res2.cached || res2.exitCode != 0 {
 		t.Fatalf("hit run unexpected result: %+v", res2)
 	}
@@ -150,7 +167,7 @@ func TestActoolCacheKeyAndRoundTrip(t *testing.T) {
 	}
 }
 
-func TestXcodebuildCacheRoundTrip(t *testing.T) {
+func TestXcodebuildCacheRoundTripAndRejectsEmptyCache(t *testing.T) {
 	tmp := t.TempDir()
 	pkgDir := filepath.Join(tmp, "swiftpkg")
 	if err := os.MkdirAll(filepath.Join(pkgDir, "Sources"), 0o755); err != nil {
@@ -190,6 +207,24 @@ func TestXcodebuildCacheRoundTrip(t *testing.T) {
 	fw, err := os.ReadFile(filepath.Join(dd2, "Build", "Products", "Release-iphoneos", "Iosnative.framework", "Iosnative"))
 	if err != nil || string(fw) != "MACH-O" {
 		t.Fatalf("restored framework binary = %q, err = %v", string(fw), err)
+	}
+
+	key, _, ok := xcodebuildCacheKey(args2, pkgDir, cfg)
+	if !ok {
+		t.Fatal("expected cache key")
+	}
+	productsDir := filepath.Join(cfg.dir, "xcodebuild", key, "Build", "Products")
+	if err := os.RemoveAll(productsDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(productsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dd3 := filepath.Join(tmp, "dd3")
+	args3 := []string{"xcodebuild-mode", "-scheme", "Iosnative", "-derivedDataPath", dd3, "-configuration", "Release", "build"}
+	res3 := tryXcodebuildCache(fakeTool, args3, cfg)
+	if !res3.handled || res3.cached || res3.exitCode != 0 {
+		t.Fatalf("expected empty cache to rebuild, got %+v", res3)
 	}
 }
 

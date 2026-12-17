@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,9 +16,6 @@ var shimmedTools = []string{
 	"swiftc",
 	"actool",
 	"xcodebuild",
-	"codesign",
-	"swift",
-	"go",
 }
 
 type traceEntry struct {
@@ -29,6 +25,13 @@ type traceEntry struct {
 	Exit    int      `json:"exit"`
 	Cached  bool     `json:"cached,omitempty"`
 	Args    []string `json:"args,omitempty"`
+}
+
+func (e traceEntry) label() string {
+	if e.Subtool != "" {
+		return e.Tool + ":" + e.Subtool
+	}
+	return e.Tool
 }
 
 func main() {
@@ -117,23 +120,8 @@ func findRealTool(tool, pathEnv, shimDir string) (string, error) {
 }
 
 func xcrunSubtool(args []string) string {
-	skipNext := false
-	for _, a := range args {
-		if skipNext {
-			skipNext = false
-			continue
-		}
-		switch a {
-		case "-sdk", "--sdk", "-toolchain", "--toolchain":
-			skipNext = true
-			continue
-		}
-		if strings.HasPrefix(a, "-") {
-			continue
-		}
-		return filepath.Base(a)
-	}
-	return ""
+	_, sub := xcrunSubtoolIndex(args)
+	return sub
 }
 
 func compactArgs(args []string) []string {
@@ -155,31 +143,18 @@ func runShim(tool string, args []string) int {
 		return 127
 	}
 	start := time.Now()
-	cached := false
-	exitCode := 0
-
-	if os.Getenv("IOSCACHE_ACTIVE") == "1" {
-		res := tryCache(realBin, tool, args, loadCacheConfig())
-		if res.handled {
-			cached = res.cached
-			exitCode = res.exitCode
-		} else {
-			cmd := exec.Command(realBin, args...)
-			cmd.Stdin = os.Stdin
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			exitCode = runCommandExitCode(cmd)
-		}
-	} else {
-		cmd := exec.Command(realBin, args...)
-		cmd.Stdin = os.Stdin
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		exitCode = runCommandExitCode(cmd)
+	active := os.Getenv("IOSCACHE_ACTIVE") == "1"
+	var res cacheResult
+	if active {
+		res = tryCache(realBin, tool, args, loadCacheConfig())
+	}
+	exitCode := res.exitCode
+	if !res.handled {
+		exitCode = runPassthrough(realBin, args)
 	}
 	elapsed := time.Since(start).Milliseconds()
 
-	if tracePath := os.Getenv("IOSCACHE_TRACE_FILE"); tracePath != "" && os.Getenv("IOSCACHE_ACTIVE") == "1" {
+	if tracePath := os.Getenv("IOSCACHE_TRACE_FILE"); tracePath != "" && active {
 		subtool := ""
 		if tool == "xcrun" {
 			subtool = xcrunSubtool(args)
@@ -189,7 +164,7 @@ func runShim(tool string, args []string) int {
 			Subtool: subtool,
 			MS:      elapsed,
 			Exit:    exitCode,
-			Cached:  cached,
+			Cached:  res.cached,
 			Args:    compactArgs(args),
 		})
 	}
@@ -236,10 +211,7 @@ func printReport(path string, out *os.File) error {
 			continue
 		}
 		entries = append(entries, e)
-		label := e.Tool
-		if e.Subtool != "" {
-			label = e.Tool + ":" + e.Subtool
-		}
+		label := e.label()
 		totals[label] += e.MS
 		counts[label]++
 		if e.Cached {
@@ -265,15 +237,11 @@ func printReport(path string, out *os.File) error {
 		if e.MS < 100 && !e.Cached {
 			continue
 		}
-		label := e.Tool
-		if e.Subtool != "" {
-			label = e.Tool + ":" + e.Subtool
-		}
 		tag := ""
 		if e.Cached {
 			tag = " [CACHED]"
 		}
-		_, _ = fmt.Fprintf(out, "  %6d ms  %-18s%s  %s\n", e.MS, label, tag, strings.Join(e.Args, " "))
+		_, _ = fmt.Fprintf(out, "  %6d ms  %-18s%s  %s\n", e.MS, e.label(), tag, strings.Join(e.Args, " "))
 	}
 	return nil
 }

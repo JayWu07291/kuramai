@@ -27,6 +27,14 @@ type cacheResult struct {
 	exitCode int
 }
 
+type actoolPlan struct {
+	key       string
+	outDir    string
+	plistPath string
+	outDirIdx int
+	plistIdx  int
+}
+
 func loadCacheConfig() cacheConfig {
 	return cacheConfig{
 		dir:      os.Getenv("IOSCACHE_DIR"),
@@ -39,31 +47,35 @@ func tryCache(realBin, tool string, args []string, cfg cacheConfig) cacheResult 
 	if cfg.dir == "" {
 		return cacheResult{}
 	}
+	target := tool
+	var prefix []string
+	toolArgs := args
+
 	if tool == "xcrun" {
 		if isCacheableXcrunQuery(args) {
 			return tryQueryCache(realBin, tool, args, cfg)
 		}
 		idx, sub := xcrunSubtoolIndex(args)
-		if idx >= 0 {
-			switch sub {
-			case "swiftc":
-				return trySwiftcCache(realBin, args[:idx+1], args[idx+1:], cfg)
-			case "actool":
-				return tryActoolCache(realBin, args[:idx+1], args[idx+1:], cfg)
-			}
+		if idx < 0 {
+			return cacheResult{}
 		}
-		return cacheResult{}
+		target = sub
+		prefix = args[:idx+1]
+		toolArgs = args[idx+1:]
 	}
-	switch tool {
+
+	switch target {
 	case "swiftc":
-		return trySwiftcCache(realBin, nil, args, cfg)
+		return trySwiftcCache(realBin, prefix, toolArgs, cfg)
 	case "actool":
-		return tryActoolCache(realBin, nil, args, cfg)
+		return tryActoolCache(realBin, prefix, toolArgs, cfg)
 	case "xcodebuild":
-		if len(args) == 1 && args[0] == "-version" {
+		if len(prefix) == 0 && len(toolArgs) == 1 && toolArgs[0] == "-version" {
 			return tryQueryCache(realBin, tool, args, cfg)
 		}
-		return tryXcodebuildCache(realBin, args, cfg)
+		if len(prefix) == 0 {
+			return tryXcodebuildCache(realBin, toolArgs, cfg)
+		}
 	}
 	return cacheResult{}
 }
@@ -133,18 +145,14 @@ func tryQueryCache(realBin, tool string, args []string, cfg cacheConfig) cacheRe
 	}
 
 	var outBuf bytes.Buffer
-	cmd := exec.Command(realBin, args...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = io.MultiWriter(os.Stdout, &outBuf)
-	cmd.Stderr = os.Stderr
-	exitCode := runCommandExitCode(cmd)
+	exitCode := runCapturingStdout(realBin, args, &outBuf)
 	if exitCode == 0 {
 		_ = writeFileAtomic(entryFile, outBuf.Bytes(), 0o644)
 	}
 	return cacheResult{handled: true, cached: false, exitCode: exitCode}
 }
 
-func swiftcCacheKey(swiftArgs []string, cfg cacheConfig) (string, string, bool) {
+func swiftcCacheKey(prefix, swiftArgs []string, cfg cacheConfig) (string, string, bool) {
 	hasCompileOnly := false
 	outPath := ""
 	var swiftFiles []string
@@ -184,7 +192,8 @@ func swiftcCacheKey(swiftArgs []string, cfg cacheConfig) (string, string, bool) 
 	}
 
 	h := sha256.New()
-	writeHashFields(h, "swiftc-v1", cfg.xcodeVer)
+	writeHashFields(h, "swiftc-v2", cfg.xcodeVer, cfg.depsHash)
+	writeHashFields(h, prefix...)
 	writeHashFields(h, flags...)
 
 	for _, hdr := range objcHeaders {
@@ -218,34 +227,30 @@ func swiftcCacheKey(swiftArgs []string, cfg cacheConfig) (string, string, bool) 
 }
 
 func trySwiftcCache(realBin string, prefix, swiftArgs []string, cfg cacheConfig) cacheResult {
-	key, outPath, ok := swiftcCacheKey(swiftArgs, cfg)
+	key, outPath, ok := swiftcCacheKey(prefix, swiftArgs, cfg)
 	if !ok {
 		return cacheResult{}
 	}
 	entryFile := filepath.Join(cfg.dir, "swiftc", key+".o")
-	if _, err := os.Stat(entryFile); err == nil {
+	if info, err := os.Stat(entryFile); err == nil && info.Size() > 0 {
 		if err := copyFile(entryFile, outPath); err == nil {
 			return cacheResult{handled: true, cached: true, exitCode: 0}
 		}
+		_ = os.Remove(entryFile)
 	}
 
 	fullArgs := append(append([]string(nil), prefix...), swiftArgs...)
-	cmd := exec.Command(realBin, fullArgs...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	exitCode := runCommandExitCode(cmd)
+	exitCode := runPassthrough(realBin, fullArgs)
 	if exitCode == 0 {
-		_ = copyFileAtomic(outPath, entryFile)
+		if info, err := os.Stat(outPath); err == nil && info.Size() > 0 {
+			_ = copyFileAtomic(outPath, entryFile)
+		}
 	}
 	return cacheResult{handled: true, cached: false, exitCode: exitCode}
 }
 
-func actoolCacheKey(actoolArgs []string, cfg cacheConfig) (string, string, string, int, int, bool) {
-	outDir := ""
-	plistPath := ""
-	outDirIdx := -1
-	plistIdx := -1
+func parseActoolPlan(prefix, actoolArgs []string, cfg cacheConfig) (actoolPlan, bool) {
+	plan := actoolPlan{outDirIdx: -1, plistIdx: -1}
 	var flags []string
 	var inputs []string
 
@@ -254,21 +259,21 @@ func actoolCacheKey(actoolArgs []string, cfg cacheConfig) (string, string, strin
 		switch a {
 		case "--compile":
 			if i+1 >= len(actoolArgs) {
-				return "", "", "", -1, -1, false
+				return actoolPlan{}, false
 			}
-			outDir = actoolArgs[i+1]
-			outDirIdx = i + 1
+			plan.outDir = actoolArgs[i+1]
+			plan.outDirIdx = i + 1
 			i++
 		case "--output-partial-info-plist":
 			if i+1 >= len(actoolArgs) {
-				return "", "", "", -1, -1, false
+				return actoolPlan{}, false
 			}
-			plistPath = actoolArgs[i+1]
-			plistIdx = i + 1
+			plan.plistPath = actoolArgs[i+1]
+			plan.plistIdx = i + 1
 			i++
 		case "--platform", "--minimum-deployment-target", "--target-device", "--output-format", "--app-icon", "--alternate-app-icon", "--accent-color", "--widget-background-color-name", "--product-type", "--development-region":
 			if i+1 >= len(actoolArgs) {
-				return "", "", "", -1, -1, false
+				return actoolPlan{}, false
 			}
 			flags = append(flags, a, actoolArgs[i+1])
 			i++
@@ -280,51 +285,55 @@ func actoolCacheKey(actoolArgs []string, cfg cacheConfig) (string, string, strin
 			}
 		}
 	}
-	if outDir == "" || plistPath == "" || len(inputs) == 0 {
-		return "", "", "", -1, -1, false
+	if plan.outDir == "" || plan.plistPath == "" || len(inputs) == 0 {
+		return actoolPlan{}, false
 	}
 
 	h := sha256.New()
-	writeHashFields(h, "actool-v1", cfg.xcodeVer)
+	writeHashFields(h, "actool-v2", cfg.xcodeVer)
+	writeHashFields(h, prefix...)
 	writeHashFields(h, flags...)
 	for _, in := range inputs {
 		info, err := os.Stat(in)
 		if err != nil {
-			return "", "", "", -1, -1, false
+			return actoolPlan{}, false
 		}
 		writeHashFields(h, "in", filepath.Base(in))
 		if info.IsDir() {
 			if err := hashDir(h, in); err != nil {
-				return "", "", "", -1, -1, false
+				return actoolPlan{}, false
 			}
 		} else {
 			if err := hashFile(h, in); err != nil {
-				return "", "", "", -1, -1, false
+				return actoolPlan{}, false
 			}
 		}
 	}
-	return hex.EncodeToString(h.Sum(nil)), outDir, plistPath, outDirIdx, plistIdx, true
+	plan.key = hex.EncodeToString(h.Sum(nil))
+	return plan, true
 }
 
 func tryActoolCache(realBin string, prefix, actoolArgs []string, cfg cacheConfig) cacheResult {
-	key, outDir, plistPath, outDirIdx, plistIdx, ok := actoolCacheKey(actoolArgs, cfg)
+	plan, ok := parseActoolPlan(prefix, actoolArgs, cfg)
 	if !ok {
 		return cacheResult{}
 	}
-	entryDir := filepath.Join(cfg.dir, "actool", key)
+	entryDir := filepath.Join(cfg.dir, "actool", plan.key)
 	cachedOut := filepath.Join(entryDir, "out")
 	cachedPlist := filepath.Join(entryDir, "partial.plist")
 	cachedStdout := filepath.Join(entryDir, "stdout")
+	cachedMarker := filepath.Join(entryDir, ".ok")
 
-	if _, err := os.Stat(cachedPlist); err == nil {
-		if err := copyTree(cachedOut, outDir); err == nil {
-			if err := copyFile(cachedPlist, plistPath); err == nil {
+	if _, err := os.Stat(cachedMarker); err == nil && dirHasRegularFile(cachedOut) {
+		if err := copyTree(cachedOut, plan.outDir); err == nil {
+			if err := copyFile(cachedPlist, plan.plistPath); err == nil {
 				if data, readErr := os.ReadFile(cachedStdout); readErr == nil && len(data) > 0 {
 					_, _ = os.Stdout.Write(data)
 				}
 				return cacheResult{handled: true, cached: true, exitCode: 0}
 			}
 		}
+		_ = os.RemoveAll(entryDir)
 	}
 
 	tmpBase, err := os.MkdirTemp("", "ioscache-actool-*")
@@ -340,54 +349,40 @@ func tryActoolCache(realBin string, prefix, actoolArgs []string, cfg cacheConfig
 	tmpPlist := filepath.Join(tmpBase, "partial.plist")
 
 	rewritten := append([]string(nil), actoolArgs...)
-	rewritten[outDirIdx] = tmpOut
-	rewritten[plistIdx] = tmpPlist
+	rewritten[plan.outDirIdx] = tmpOut
+	rewritten[plan.plistIdx] = tmpPlist
 	fullArgs := append(append([]string(nil), prefix...), rewritten...)
 
 	var outBuf bytes.Buffer
-	cmd := exec.Command(realBin, fullArgs...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = io.MultiWriter(os.Stdout, &outBuf)
-	cmd.Stderr = os.Stderr
-	exitCode := runCommandExitCode(cmd)
+	exitCode := runCapturingStdout(realBin, fullArgs, &outBuf)
 	if exitCode != 0 {
 		return cacheResult{handled: true, cached: false, exitCode: exitCode}
 	}
 
-	if err := copyTree(tmpOut, outDir); err != nil {
+	if err := copyTree(tmpOut, plan.outDir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return cacheResult{handled: true, cached: false, exitCode: 1}
 	}
-	if err := copyFile(tmpPlist, plistPath); err != nil {
+	if err := copyFile(tmpPlist, plan.plistPath); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return cacheResult{handled: true, cached: false, exitCode: 1}
 	}
 
-	_ = commitActoolCache(entryDir, tmpOut, tmpPlist, outBuf.Bytes())
+	if dirHasRegularFile(tmpOut) {
+		_ = stageAndSwapDir(entryDir, func(stage string) error {
+			if err := copyTree(tmpOut, filepath.Join(stage, "out")); err != nil {
+				return err
+			}
+			if err := copyFile(tmpPlist, filepath.Join(stage, "partial.plist")); err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(stage, "stdout"), outBuf.Bytes(), 0o644); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(stage, ".ok"), []byte("1"), 0o644)
+		})
+	}
 	return cacheResult{handled: true, cached: false, exitCode: 0}
-}
-
-func commitActoolCache(entryDir, tmpOut, tmpPlist string, stdout []byte) error {
-	if err := os.MkdirAll(filepath.Dir(entryDir), 0o755); err != nil {
-		return err
-	}
-	stage, err := os.MkdirTemp(filepath.Dir(entryDir), ".stage-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(stage) }()
-
-	if err := copyTree(tmpOut, filepath.Join(stage, "out")); err != nil {
-		return err
-	}
-	if err := copyFile(tmpPlist, filepath.Join(stage, "partial.plist")); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(stage, "stdout"), stdout, 0o644); err != nil {
-		return err
-	}
-	_ = os.RemoveAll(entryDir)
-	return os.Rename(stage, entryDir)
 }
 
 func xcodebuildCacheKey(args []string, cwd string, cfg cacheConfig) (string, string, bool) {
@@ -421,7 +416,7 @@ func xcodebuildCacheKey(args []string, cwd string, cfg cacheConfig) (string, str
 	}
 
 	h := sha256.New()
-	writeHashFields(h, "xcodebuild-v1", cfg.xcodeVer, cfg.depsHash)
+	writeHashFields(h, "xcodebuild-v2", cfg.xcodeVer, cfg.depsHash)
 	writeHashFields(h, flags...)
 	if err := hashDir(h, cwd); err != nil {
 		return "", "", false
@@ -438,26 +433,44 @@ func tryXcodebuildCache(realBin string, args []string, cfg cacheConfig) cacheRes
 	if !ok {
 		return cacheResult{}
 	}
-	entryProducts := filepath.Join(cfg.dir, "xcodebuild", key, "Build", "Products")
+	entryRoot := filepath.Join(cfg.dir, "xcodebuild", key)
+	entryProducts := filepath.Join(entryRoot, "Build", "Products")
+	entryMarker := filepath.Join(entryRoot, ".ok")
 	targetProducts := filepath.Join(derivedPath, "Build", "Products")
 
-	if info, err := os.Stat(entryProducts); err == nil && info.IsDir() {
+	if _, err := os.Stat(entryMarker); err == nil && dirHasRegularFile(entryProducts) {
 		if err := copyTree(entryProducts, targetProducts); err == nil {
 			return cacheResult{handled: true, cached: true, exitCode: 0}
 		}
+		_ = os.RemoveAll(entryRoot)
 	}
 
-	cmd := exec.Command(realBin, args...)
+	exitCode := runPassthrough(realBin, args)
+	if exitCode == 0 && dirHasRegularFile(targetProducts) {
+		_ = stageAndSwapDir(entryRoot, func(stage string) error {
+			if err := copyTree(targetProducts, filepath.Join(stage, "Build", "Products")); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(stage, ".ok"), []byte("1"), 0o644)
+		})
+	}
+	return cacheResult{handled: true, cached: false, exitCode: exitCode}
+}
+
+func runPassthrough(bin string, args []string) int {
+	cmd := exec.Command(bin, args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	exitCode := runCommandExitCode(cmd)
-	if exitCode == 0 {
-		if info, err := os.Stat(targetProducts); err == nil && info.IsDir() {
-			_ = commitDirAtomic(targetProducts, entryProducts)
-		}
-	}
-	return cacheResult{handled: true, cached: false, exitCode: exitCode}
+	return runCommandExitCode(cmd)
+}
+
+func runCapturingStdout(bin string, args []string, outBuf *bytes.Buffer) int {
+	cmd := exec.Command(bin, args...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = io.MultiWriter(os.Stdout, outBuf)
+	cmd.Stderr = os.Stderr
+	return runCommandExitCode(cmd)
 }
 
 func runCommandExitCode(cmd *exec.Cmd) int {
@@ -471,6 +484,21 @@ func runCommandExitCode(cmd *exec.Cmd) int {
 	}
 	fmt.Fprintln(os.Stderr, err)
 	return 1
+}
+
+func dirHasRegularFile(root string) bool {
+	found := false
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !d.IsDir() {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 func writeHashFields(h io.Writer, fields ...string) {
@@ -496,8 +524,20 @@ func hashFile(h io.Writer, path string) error {
 }
 
 func hashDir(h io.Writer, root string) error {
+	return hashDirVisited(h, root, map[string]bool{})
+}
+
+func hashDirVisited(h io.Writer, root string, visited map[string]bool) error {
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err == nil {
+		if visited[resolvedRoot] {
+			return nil
+		}
+		visited[resolvedRoot] = true
+	}
+
 	var rels []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -532,6 +572,17 @@ func hashDir(h io.Writer, root string) error {
 				return err
 			}
 			writeHashFields(h, "symlink", target)
+			resolvedInfo, statErr := os.Stat(full)
+			if statErr != nil {
+				return statErr
+			}
+			if resolvedInfo.IsDir() {
+				if err := hashDirVisited(h, full, visited); err != nil {
+					return err
+				}
+			} else if err := hashFile(h, full); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := hashFile(h, full); err != nil {
@@ -567,21 +618,28 @@ func writeFileAtomic(dst string, data []byte, perm fs.FileMode) error {
 	return os.Rename(tmpName, dst)
 }
 
-func copyFile(src, dst string) error {
-	info, err := os.Lstat(src)
+func copySymlink(src, dst string) error {
+	target, err := os.Readlink(src)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
+	_ = os.Remove(dst)
+	return os.Symlink(target, dst)
+}
+
+func copyFile(src, dst string) error {
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(src)
-		if err != nil {
-			return err
-		}
-		_ = os.Remove(dst)
-		return os.Symlink(target, dst)
+		return copySymlink(src, dst)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
 	}
 	in, err := os.Open(src)
 	if err != nil {
@@ -627,15 +685,7 @@ func copyTree(srcDir, dstDir string) error {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
-			linkTarget, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			_ = os.Remove(target)
-			return os.Symlink(linkTarget, target)
+			return copySymlink(p, target)
 		}
 		if info.IsDir() {
 			return os.MkdirAll(target, info.Mode().Perm())
@@ -644,7 +694,7 @@ func copyTree(srcDir, dstDir string) error {
 	})
 }
 
-func commitDirAtomic(srcDir, dstDir string) error {
+func stageAndSwapDir(dstDir string, populate func(stage string) error) error {
 	if err := os.MkdirAll(filepath.Dir(dstDir), 0o755); err != nil {
 		return err
 	}
@@ -654,7 +704,7 @@ func commitDirAtomic(srcDir, dstDir string) error {
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 
-	if err := copyTree(srcDir, stage); err != nil {
+	if err := populate(stage); err != nil {
 		return err
 	}
 	_ = os.RemoveAll(dstDir)
