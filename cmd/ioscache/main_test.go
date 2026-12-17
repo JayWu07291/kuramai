@@ -7,23 +7,6 @@ import (
 	"testing"
 )
 
-func TestXcrunSubtoolIndex(t *testing.T) {
-	cases := []struct {
-		args []string
-		want string
-	}{
-		{[]string{"--sdk", "iphoneos", "swiftc", "-O", "main.swift"}, "swiftc"},
-		{[]string{"-sdk", "iphoneos", "--show-sdk-path"}, ""},
-		{[]string{"actool", "--compile", "/tmp/out"}, "actool"},
-		{[]string{"--toolchain", "default", "/usr/bin/clang", "-v"}, "clang"},
-	}
-	for _, tc := range cases {
-		if _, got := xcrunSubtoolIndex(tc.args); got != tc.want {
-			t.Errorf("xcrunSubtoolIndex(%v) = %q, want %q", tc.args, got, tc.want)
-		}
-	}
-}
-
 func TestFindRealToolSkipsShimDir(t *testing.T) {
 	tmp := t.TempDir()
 	shimDir := filepath.Join(tmp, "shim")

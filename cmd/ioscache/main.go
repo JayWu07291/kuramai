@@ -33,6 +33,12 @@ func (e traceEntry) label() string {
 	return e.Tool
 }
 
+type toolStats struct {
+	ms     int64
+	calls  int
+	cached int
+}
+
 func main() {
 	base := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
 	if base == "ioscache" {
@@ -87,23 +93,24 @@ func installShims(shimDir string) error {
 	return nil
 }
 
-func findRealTool(tool, pathEnv, shimDir string) (string, error) {
-	cleanShim := ""
-	if shimDir != "" {
-		cleanShim = filepath.Clean(shimDir)
-		if resolved, err := filepath.EvalSymlinks(cleanShim); err == nil {
-			cleanShim = resolved
-		}
+func normalizePath(p string) string {
+	if p == "" {
+		return ""
 	}
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved
+	}
+	return clean
+}
+
+func findRealTool(tool, pathEnv, shimDir string) (string, error) {
+	cleanShim := normalizePath(shimDir)
 	for _, dir := range filepath.SplitList(pathEnv) {
 		if dir == "" {
 			continue
 		}
-		cleanDir := filepath.Clean(dir)
-		if resolved, err := filepath.EvalSymlinks(cleanDir); err == nil {
-			cleanDir = resolved
-		}
-		if cleanShim != "" && cleanDir == cleanShim {
+		if cleanShim != "" && normalizePath(dir) == cleanShim {
 			continue
 		}
 		candidate := filepath.Join(dir, tool)
@@ -140,7 +147,7 @@ func runShim(tool string, args []string) int {
 	if tracePath := os.Getenv("IOSCACHE_TRACE_FILE"); tracePath != "" && active {
 		subtool := ""
 		if tool == "xcrun" {
-			_, subtool = xcrunSubtoolIndex(args)
+			subtool = parseXcrunInvocation(args).subtool
 		}
 		appendTrace(tracePath, traceEntry{
 			Tool:    tool,
@@ -177,9 +184,7 @@ func printReport(path string, out *os.File) error {
 	}
 	defer func() { _ = f.Close() }()
 
-	totals := map[string]int64{}
-	counts := map[string]int{}
-	cachedCounts := map[string]int{}
+	stats := map[string]*toolStats{}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -192,25 +197,31 @@ func printReport(path string, out *os.File) error {
 			continue
 		}
 		label := e.label()
-		totals[label] += e.MS
-		counts[label]++
+		st, ok := stats[label]
+		if !ok {
+			st = &toolStats{}
+			stats[label] = st
+		}
+		st.ms += e.MS
+		st.calls++
 		if e.Cached {
-			cachedCounts[label]++
+			st.cached++
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return err
 	}
 
-	keys := make([]string, 0, len(totals))
-	for k := range totals {
+	keys := make([]string, 0, len(stats))
+	for k := range stats {
 		keys = append(keys, k)
 	}
-	sort.Slice(keys, func(i, j int) bool { return totals[keys[i]] > totals[keys[j]] })
+	sort.Slice(keys, func(i, j int) bool { return stats[keys[i]].ms > stats[keys[j]].ms })
 
 	_, _ = fmt.Fprintln(out, "=== ioscache summary ===")
 	for _, k := range keys {
-		_, _ = fmt.Fprintf(out, "  %-22s %6d ms (%d calls, %d cached)\n", k, totals[k], counts[k], cachedCounts[k])
+		st := stats[k]
+		_, _ = fmt.Fprintf(out, "  %-22s %6d ms (%d calls, %d cached)\n", k, st.ms, st.calls, st.cached)
 	}
 	return nil
 }

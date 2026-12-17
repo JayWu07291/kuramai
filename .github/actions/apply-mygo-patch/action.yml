@@ -16,15 +16,10 @@ inputs:
     description: 執行 go 指令的工作目錄。
     required: false
     default: .
-outputs:
-  dir:
-    description: 套用 patch 後的 MyGo 目錄。
-    value: ${{ steps.apply.outputs.dir }}
 runs:
   using: composite
   steps:
-    - id: apply
-      shell: bash
+    - shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         DEST: ${{ inputs.dest }}
@@ -43,4 +38,3 @@ runs:
         if [ "$EDIT_GO_MOD" = true ]; then
           go mod edit -replace "github.com/egoist/mygo=$DEST"
         fi
-        echo "dir=$DEST" >> "$GITHUB_OUTPUT"

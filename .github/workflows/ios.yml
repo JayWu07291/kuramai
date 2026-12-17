@@ -236,6 +236,23 @@ jobs:
           "$cli_dir/mygo" build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
           "$cli_dir/ioscache" report "$IOSCACHE_TRACE_FILE" || true
 
+      - name: 預熱正式版圖示快取
+        if: github.event_name == 'workflow_call' && steps.native-cache.outputs.cache-hit != 'true'
+        env:
+          IOSCACHE_XCODE_VER: ${{ steps.env.outputs.xcode_ver }}
+          IOSCACHE_DEPS_HASH: ${{ steps.env.outputs.deps_hash }}
+        run: |
+          cli_dir="$HOME/Library/Caches/ios-mygo-cli"
+          export IOSCACHE_DIR="$HOME/Library/Caches/ios-toolcache"
+          export IOSCACHE_SHIM_DIR="$RUNNER_TEMP/ioscache-bin"
+          export IOSCACHE_ACTIVE=1
+          export PATH="$IOSCACHE_SHIM_DIR:$PATH"
+          cp mygo.json "$RUNNER_TEMP/mygo-test.json"
+          jq '.icon = "icons/prod.png"' mygo.json > mygo.json.prod
+          mv mygo.json.prod mygo.json
+          "$cli_dir/mygo" build -platform ios -o "$RUNNER_TEMP/prod-warmup" .
+          mv "$RUNNER_TEMP/mygo-test.json" mygo.json
+
       - name: 檢查 .ipa
         run: |
           ipa="dist/ios-arm64/$APP_SLUG-$APP_VERSION.ipa"
