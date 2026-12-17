@@ -45,10 +45,12 @@ jobs:
             exit 1
           fi
           xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/-$//')
+          deps_hash=$(shasum -a 256 go.mod go.sum app/mygo-fixes.patch | shasum -a 256 | awk '{print $1}')
           {
             echo "go_version=$go_version"
             echo "toolchain_path=$RUNNER_TOOL_CACHE/go/$go_version"
             echo "xcode_ver=$xcode_ver"
+            echo "deps_hash=$deps_hash"
           } >> "$GITHUB_OUTPUT"
 
       - name: 讀 Go 本身的 cache
@@ -84,7 +86,7 @@ jobs:
             ~/go/pkg/mod
             ~/Library/Caches/mygo
             ~/Library/Caches/ios-mygo-cli
-          key: ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'cmd/ioscache/**') }}
+          key: ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}-${{ hashFiles('cmd/ioscache/**') }}
           restore-keys: |
             ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
             ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-
@@ -94,9 +96,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/Library/Caches/go-build
-          key: ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch') }}-${{ github.sha }}
+          key: ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}-${{ github.sha }}
           restore-keys: |
-            ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch') }}-
+            ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}-
             ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
 
       - name: 讀原生與 Swift 建置 cache
@@ -107,7 +109,7 @@ jobs:
             ~/Library/Caches/ios-native
             app/ios/.mygo/native
             ~/Library/Caches/ios-toolcache
-          key: ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
+          key: ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ steps.env.outputs.deps_hash }}-${{ hashFiles('app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
           restore-keys: |
             ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
 
@@ -223,7 +225,7 @@ jobs:
       - name: 建置
         env:
           IOSCACHE_XCODE_VER: ${{ steps.env.outputs.xcode_ver }}
-          IOSCACHE_DEPS_HASH: ${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch') }}
+          IOSCACHE_DEPS_HASH: ${{ steps.env.outputs.deps_hash }}
         run: |
           cli_dir="$HOME/Library/Caches/ios-mygo-cli"
           export IOSCACHE_DIR="$HOME/Library/Caches/ios-toolcache"
@@ -377,7 +379,7 @@ jobs:
         if: >-
           steps.gobuild-cache.outputs.cache-hit != 'true' &&
           (github.ref == 'refs/heads/main' ||
-           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, format('ios-gobuild-v2-{0}-{1}-{2}-{3}-', runner.os, runner.arch, steps.env.outputs.go_version, hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch'))))
+           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, format('ios-gobuild-v2-{0}-{1}-{2}-{3}-', runner.os, runner.arch, steps.env.outputs.go_version, steps.env.outputs.deps_hash)))
         uses: actions/cache/save@v6
         with:
           path: ~/Library/Caches/go-build

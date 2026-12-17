@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestXcrunSubtool(t *testing.T) {
+func TestXcrunSubtoolIndex(t *testing.T) {
 	cases := []struct {
 		args []string
 		want string
@@ -18,8 +18,8 @@ func TestXcrunSubtool(t *testing.T) {
 		{[]string{"--toolchain", "default", "/usr/bin/clang", "-v"}, "clang"},
 	}
 	for _, tc := range cases {
-		if got := xcrunSubtool(tc.args); got != tc.want {
-			t.Errorf("xcrunSubtool(%v) = %q, want %q", tc.args, got, tc.want)
+		if _, got := xcrunSubtoolIndex(tc.args); got != tc.want {
+			t.Errorf("xcrunSubtoolIndex(%v) = %q, want %q", tc.args, got, tc.want)
 		}
 	}
 }
@@ -54,8 +54,8 @@ func TestFindRealToolSkipsShimDir(t *testing.T) {
 func TestPrintReport(t *testing.T) {
 	tmp := t.TempDir()
 	tracePath := filepath.Join(tmp, "trace.jsonl")
-	appendTrace(tracePath, traceEntry{Tool: "xcrun", Subtool: "swiftc", MS: 1200, Args: []string{"--sdk", "iphoneos", "swiftc"}})
-	appendTrace(tracePath, traceEntry{Tool: "xcrun", Subtool: "actool", MS: 50, Args: []string{"actool"}})
+	appendTrace(tracePath, traceEntry{Tool: "xcrun", Subtool: "swiftc", MS: 1200, Cached: true})
+	appendTrace(tracePath, traceEntry{Tool: "xcrun", Subtool: "actool", MS: 50})
 
 	outFile, err := os.CreateTemp(tmp, "report-*")
 	if err != nil {
@@ -70,7 +70,7 @@ func TestPrintReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(b)
-	if !strings.Contains(text, "xcrun:swiftc") || !strings.Contains(text, "1200 ms") {
+	if !strings.Contains(text, "xcrun:swiftc") || !strings.Contains(text, "1200 ms (1 calls, 1 cached)") {
 		t.Fatalf("unexpected report:\n%s", text)
 	}
 }

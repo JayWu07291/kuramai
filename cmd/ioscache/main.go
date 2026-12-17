@@ -19,12 +19,11 @@ var shimmedTools = []string{
 }
 
 type traceEntry struct {
-	Tool    string   `json:"tool"`
-	Subtool string   `json:"subtool,omitempty"`
-	MS      int64    `json:"ms"`
-	Exit    int      `json:"exit"`
-	Cached  bool     `json:"cached,omitempty"`
-	Args    []string `json:"args,omitempty"`
+	Tool    string `json:"tool"`
+	Subtool string `json:"subtool,omitempty"`
+	MS      int64  `json:"ms"`
+	Exit    int    `json:"exit"`
+	Cached  bool   `json:"cached,omitempty"`
 }
 
 func (e traceEntry) label() string {
@@ -119,22 +118,6 @@ func findRealTool(tool, pathEnv, shimDir string) (string, error) {
 	return "", fmt.Errorf("tool %q not found outside shim dir %q", tool, shimDir)
 }
 
-func xcrunSubtool(args []string) string {
-	_, sub := xcrunSubtoolIndex(args)
-	return sub
-}
-
-func compactArgs(args []string) []string {
-	limit := 30
-	if len(args) <= limit {
-		return append([]string(nil), args...)
-	}
-	out := make([]string, 0, limit+1)
-	out = append(out, args[:limit]...)
-	out = append(out, fmt.Sprintf("...(+%d)", len(args)-limit))
-	return out
-}
-
 func runShim(tool string, args []string) int {
 	shimDir := os.Getenv("IOSCACHE_SHIM_DIR")
 	realBin, err := findRealTool(tool, os.Getenv("PATH"), shimDir)
@@ -150,14 +133,14 @@ func runShim(tool string, args []string) int {
 	}
 	exitCode := res.exitCode
 	if !res.handled {
-		exitCode = runPassthrough(realBin, args)
+		exitCode = runExec(realBin, args, os.Stdout)
 	}
 	elapsed := time.Since(start).Milliseconds()
 
 	if tracePath := os.Getenv("IOSCACHE_TRACE_FILE"); tracePath != "" && active {
 		subtool := ""
 		if tool == "xcrun" {
-			subtool = xcrunSubtool(args)
+			_, subtool = xcrunSubtoolIndex(args)
 		}
 		appendTrace(tracePath, traceEntry{
 			Tool:    tool,
@@ -165,7 +148,6 @@ func runShim(tool string, args []string) int {
 			MS:      elapsed,
 			Exit:    exitCode,
 			Cached:  res.cached,
-			Args:    compactArgs(args),
 		})
 	}
 	return exitCode
@@ -195,7 +177,6 @@ func printReport(path string, out *os.File) error {
 	}
 	defer func() { _ = f.Close() }()
 
-	var entries []traceEntry
 	totals := map[string]int64{}
 	counts := map[string]int{}
 	cachedCounts := map[string]int{}
@@ -210,7 +191,6 @@ func printReport(path string, out *os.File) error {
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			continue
 		}
-		entries = append(entries, e)
 		label := e.label()
 		totals[label] += e.MS
 		counts[label]++
@@ -231,17 +211,6 @@ func printReport(path string, out *os.File) error {
 	_, _ = fmt.Fprintln(out, "=== ioscache summary ===")
 	for _, k := range keys {
 		_, _ = fmt.Fprintf(out, "  %-22s %6d ms (%d calls, %d cached)\n", k, totals[k], counts[k], cachedCounts[k])
-	}
-	_, _ = fmt.Fprintln(out, "=== ioscache calls (>=100ms or cached) ===")
-	for _, e := range entries {
-		if e.MS < 100 && !e.Cached {
-			continue
-		}
-		tag := ""
-		if e.Cached {
-			tag = " [CACHED]"
-		}
-		_, _ = fmt.Fprintf(out, "  %6d ms  %-18s%s  %s\n", e.MS, e.label(), tag, strings.Join(e.Args, " "))
 	}
 	return nil
 }

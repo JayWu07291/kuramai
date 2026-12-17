@@ -1,33 +1,31 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 )
 
-func TestIsCacheableXcrunQuery(t *testing.T) {
-	yes := [][]string{
-		{"--sdk", "iphoneos", "--show-sdk-path"},
-		{"--sdk", "iphoneos", "--show-sdk-version"},
-		{"--sdk", "iphoneos", "--show-sdk-build-version"},
-		{"--sdk", "iphoneos", "--find", "clang"},
+func TestClassifyXcrunQuery(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--sdk", "iphoneos", "--show-sdk-path"}, "path"},
+		{[]string{"--sdk", "iphoneos", "--show-sdk-version"}, "value"},
+		{[]string{"--sdk", "iphoneos", "--show-sdk-build-version"}, "value"},
+		{[]string{"--sdk", "iphoneos", "--find", "clang"}, "path"},
+		{[]string{"--sdk", "iphoneos", "swiftc", "-O", "a.swift"}, ""},
+		{[]string{"actool", "--compile", "/tmp/a"}, ""},
+		{[]string{"nm", "-u", "/tmp/bin"}, ""},
+		{[]string{"--sdk", "iphoneos"}, ""},
 	}
-	for _, args := range yes {
-		if !isCacheableXcrunQuery(args) {
-			t.Errorf("expected cacheable query for %v", args)
-		}
-	}
-	no := [][]string{
-		{"--sdk", "iphoneos", "swiftc", "-O", "a.swift"},
-		{"actool", "--compile", "/tmp/a"},
-		{"nm", "-u", "/tmp/bin"},
-		{"--sdk", "iphoneos"},
-	}
-	for _, args := range no {
-		if isCacheableXcrunQuery(args) {
-			t.Errorf("expected non-cacheable query for %v", args)
+	for _, tc := range cases {
+		if got := classifyXcrunQuery(tc.args); got != tc.want {
+			t.Errorf("classifyXcrunQuery(%v) = %q, want %q", tc.args, got, tc.want)
 		}
 	}
 }
@@ -165,9 +163,21 @@ func TestActoolCacheKeyAndRoundTrip(t *testing.T) {
 	if err != nil || string(pl) != "PLIST" {
 		t.Fatalf("restored plist = %q, err = %v", string(pl), err)
 	}
+
+	if err := os.WriteFile(filepath.Join(cfg.dir, "actool", planA.key, "out", "Assets.car"), []byte("CORRUPT"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app3 := filepath.Join(tmp, "app3")
+	if err := os.MkdirAll(app3, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res3 := tryActoolCache(fakeTool, prefix, mkArgs(app3, filepath.Join(tmp, "p3.plist"), assetsA), cfg)
+	if !res3.handled || res3.cached || res3.exitCode != 0 {
+		t.Fatalf("expected corrupted actool cache to rebuild, got %+v", res3)
+	}
 }
 
-func TestXcodebuildCacheRoundTripAndRejectsEmptyCache(t *testing.T) {
+func TestXcodebuildCacheRoundTripAndIntegrity(t *testing.T) {
 	tmp := t.TempDir()
 	pkgDir := filepath.Join(tmp, "swiftpkg")
 	if err := os.MkdirAll(filepath.Join(pkgDir, "Sources"), 0o755); err != nil {
@@ -190,17 +200,18 @@ func TestXcodebuildCacheRoundTripAndRejectsEmptyCache(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(origWD) }()
 
+	mkArgs := func(dd string) []string {
+		return []string{"xcodebuild-mode", "-scheme", "Iosnative", "-derivedDataPath", dd, "-configuration", "Release", "build"}
+	}
+
 	fakeTool := buildFakeTool(t, tmp)
-	dd1 := filepath.Join(tmp, "dd1")
-	args1 := []string{"xcodebuild-mode", "-scheme", "Iosnative", "-derivedDataPath", dd1, "-configuration", "Release", "build"}
-	res1 := tryXcodebuildCache(fakeTool, args1, cfg)
+	res1 := tryXcodebuildCache(fakeTool, mkArgs(filepath.Join(tmp, "dd1")), cfg)
 	if !res1.handled || res1.cached || res1.exitCode != 0 {
 		t.Fatalf("xcodebuild miss unexpected: %+v", res1)
 	}
 
 	dd2 := filepath.Join(tmp, "dd2")
-	args2 := []string{"xcodebuild-mode", "-scheme", "Iosnative", "-derivedDataPath", dd2, "-configuration", "Release", "build"}
-	res2 := tryXcodebuildCache(filepath.Join(tmp, "nonexistent-tool"), args2, cfg)
+	res2 := tryXcodebuildCache(filepath.Join(tmp, "nonexistent-tool"), mkArgs(dd2), cfg)
 	if !res2.handled || !res2.cached || res2.exitCode != 0 {
 		t.Fatalf("xcodebuild hit unexpected: %+v", res2)
 	}
@@ -209,22 +220,52 @@ func TestXcodebuildCacheRoundTripAndRejectsEmptyCache(t *testing.T) {
 		t.Fatalf("restored framework binary = %q, err = %v", string(fw), err)
 	}
 
-	key, _, ok := xcodebuildCacheKey(args2, pkgDir, cfg)
+	key, _, _, ok := xcodebuildCacheKey(mkArgs(dd2), pkgDir, cfg)
 	if !ok {
 		t.Fatal("expected cache key")
 	}
-	productsDir := filepath.Join(cfg.dir, "xcodebuild", key, "Build", "Products")
-	if err := os.RemoveAll(productsDir); err != nil {
+	cachedBin := filepath.Join(cfg.dir, "xcodebuild", key, "Build", "Products", "Release-iphoneos", "Iosnative.framework", "Iosnative")
+	if err := os.Remove(cachedBin); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(productsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	dd3 := filepath.Join(tmp, "dd3")
-	args3 := []string{"xcodebuild-mode", "-scheme", "Iosnative", "-derivedDataPath", dd3, "-configuration", "Release", "build"}
-	res3 := tryXcodebuildCache(fakeTool, args3, cfg)
+	res3 := tryXcodebuildCache(fakeTool, mkArgs(filepath.Join(tmp, "dd3")), cfg)
 	if !res3.handled || res3.cached || res3.exitCode != 0 {
-		t.Fatalf("expected empty cache to rebuild, got %+v", res3)
+		t.Fatalf("expected missing framework binary in cache to rebuild, got %+v", res3)
+	}
+}
+
+func TestHashDirWalksSymlinkedDirectory(t *testing.T) {
+	tmp := t.TempDir()
+	extDir := filepath.Join(tmp, "external")
+	if err := os.MkdirAll(extDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	extFile := filepath.Join(extDir, "data.txt")
+	if err := os.WriteFile(extFile, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(tmp, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(extDir, filepath.Join(root, "linked")); err != nil {
+		t.Skipf("symlink unsupported in test environment: %v", err)
+	}
+
+	hashOf := func() string {
+		h := sha256.New()
+		if err := hashDir(h, root); err != nil {
+			t.Fatal(err)
+		}
+		return hex.EncodeToString(h.Sum(nil))
+	}
+	h1 := hashOf()
+	if err := os.WriteFile(extFile, []byte("v2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h2 := hashOf()
+	if h1 == h2 {
+		t.Fatal("expected hashDir to change when file inside symlinked directory changes")
 	}
 }
 
