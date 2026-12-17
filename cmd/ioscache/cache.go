@@ -77,7 +77,7 @@ type queryCacheEntry struct {
 	SHA256 string `json:"sha256"`
 }
 
-var reHeaderInclude = regexp.MustCompile(`^\s*#\s*(?:include|import)\s+([<"])([^>"]+)[>"]`)
+var reHeaderInclude = regexp.MustCompile(`^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]`)
 
 func loadCacheConfig() cacheConfig {
 	return cacheConfig{
@@ -567,7 +567,11 @@ func tryXcodebuildCache(realBin string, args []string, cfg cacheConfig) cacheRes
 	targetProducts := filepath.Join(derivedPath, "Build", "Products")
 
 	if hasXcodebuildProduct(entryProducts, scheme) && restoreVerifiedCache(entryRoot, nil, func() error {
-		return copyTree(entryProducts, targetProducts)
+		if err := copyTree(entryProducts, targetProducts); err != nil {
+			_ = os.RemoveAll(targetProducts)
+			return err
+		}
+		return nil
 	}) {
 		return cacheResult{handled: true, cached: true, exitCode: 0}
 	}
@@ -654,8 +658,12 @@ func isSafeRelativeSymlink(root, linkPath, target string) bool {
 	if target == "" || filepath.IsAbs(target) {
 		return false
 	}
+	cleanRoot := normalizePath(root)
 	resolved := filepath.Clean(filepath.Join(filepath.Dir(linkPath), filepath.FromSlash(target)))
-	rel, err := filepath.Rel(filepath.Clean(root), resolved)
+	if final, err := filepath.EvalSymlinks(linkPath); err == nil {
+		resolved = final
+	}
+	rel, err := filepath.Rel(cleanRoot, resolved)
 	if err != nil {
 		return false
 	}
@@ -953,7 +961,6 @@ func copyFile(src, dst string) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	_ = os.Remove(dst)
 	return os.Rename(tmpName, dst)
 }
 
