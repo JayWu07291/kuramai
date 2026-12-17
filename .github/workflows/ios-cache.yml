@@ -1,0 +1,22 @@
+name: iOS Cache Warmup
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+      - app/mygo-fixes.patch
+      - app/ios/iosnative/swift/**
+      - app/ios/icons/**
+      - cmd/ioscache/**
+      - .github/workflows/ios.yml
+
+permissions:
+  contents: read
+
+jobs:
+  warmup:
+    uses: ./.github/workflows/ios.yml
+    with:
+      publish: false

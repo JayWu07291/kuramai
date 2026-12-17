@@ -55,6 +55,27 @@ jobs:
       - name: 執行全部檢查
         if: steps.changes.outputs.code == 'true'
         run: go run ./cmd/check
+      - name: 判斷是否執行 MyGo patch 測試
+        id: patch-needed
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -qE '^(go\.mod|go\.sum|app/mygo-fixes\.patch)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "未更動 MyGo 版本或本機 patch，略過 patch 測試。"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 套用 MyGo 本機 patch
+        if: steps.patch-needed.outputs.run == 'true'
+        uses: ./.github/actions/apply-mygo-patch
+        with:
+          dest: ${{ runner.temp }}/mygo-patch-check
+      - name: 驗證 MyGo 本機 patch
+        if: steps.patch-needed.outputs.run == 'true'
+        working-directory: ${{ runner.temp }}/mygo-patch-check
+        run: |
+          go test ./ui -run 'Touch|Fling|Pan'
+          go test ./internal/mobile
       - name: 存 Go 本身的 cache
         if: github.event_name == 'push' && steps.changes.outputs.code == 'true' && steps.restore-go.outputs.toolchain-hit != 'true'
         uses: actions/cache/save@v6

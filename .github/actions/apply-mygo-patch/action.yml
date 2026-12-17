@@ -1,0 +1,40 @@
+name: 套用 MyGo 本機 patch
+description: 下載並複製 pinned 的 MyGo 原始碼到指定目錄，套用 app/mygo-fixes.patch。
+inputs:
+  dest:
+    description: 輸出目錄路徑。
+    required: true
+  patch-path:
+    description: patch 檔案路徑。
+    required: false
+    default: app/mygo-fixes.patch
+  edit-go-mod:
+    description: 是否執行 go mod edit -replace。
+    required: false
+    default: "false"
+  working-directory:
+    description: 執行 go 指令的工作目錄。
+    required: false
+    default: .
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        DEST: ${{ inputs.dest }}
+        PATCH_PATH: ${{ inputs.patch-path }}
+        EDIT_GO_MOD: ${{ inputs.edit-go-mod }}
+      run: |
+        src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo 2>/dev/null || true)
+        if [ -z "$src" ] || [ ! -d "$src" ]; then
+          go mod download github.com/egoist/mygo
+          src=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)
+        fi
+        rm -rf "$DEST"
+        cp -cR "$src" "$DEST" 2>/dev/null || cp -R "$src" "$DEST"
+        chmod -R u+w "$DEST"
+        patch -d "$DEST" -p1 < "$PATCH_PATH"
+        if [ "$EDIT_GO_MOD" = true ]; then
+          go mod edit -replace "github.com/egoist/mygo=$DEST"
+        fi
