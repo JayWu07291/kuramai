@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
           xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/-$//')
-          deps_hash=$(shasum -a 256 go.mod go.sum app/mygo-fixes.patch | shasum -a 256 | awk '{print $1}')
+          deps_hash=$(shasum -a 256 go.mod go.sum | shasum -a 256 | awk '{print $1}')
           gobuild_prefix="ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${go_version}-${deps_hash}-"
           {
             echo "go_version=$go_version"
@@ -174,14 +174,6 @@ jobs:
             > resources/zh-Hant.lproj/InfoPlist.strings
           echo "MYGO_LDFLAGS=-X main.buildNumber=$BUILD_NUMBER -X main.channel=$CHANNEL" >> "$GITHUB_ENV"
           cat mygo.json resources/zh-Hant.lproj/InfoPlist.strings
-
-      - name: 套用本機 patch
-        uses: ./.github/actions/apply-mygo-patch
-        with:
-          dest: ${{ runner.temp }}/mygo
-          patch-path: ../mygo-fixes.patch
-          edit-go-mod: "true"
-          working-directory: app/ios
 
       - name: 準備建置工具
         env:

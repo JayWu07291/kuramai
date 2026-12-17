@@ -19,7 +19,7 @@ iPhone 和 Windows 都用 MyGO 原生 APP。APP 依賴上游 `egoist/mygo` 的 r
 ## Consequences
 
 - `go.mod` 直接 `require` 上游的 release tag，不提交 `replace`。CLI 用 `tool` 釘住同一版。Dependabot 不升級 MyGO 的版本。升級時另開 issue。
-- 上游的不足先在專案的程式碼中繞過。繞不過的 bug 用 `app/mygo-fixes.patch` 修，只在 CI 的建置中套用。
+- 上游的不足先在專案的程式碼中繞過。2026-12-17 專案於 MyGO `v1.0.0-beta.13` 檢查本機 patch。實機驗證確認移除後不影響手感。專案移除 `app/mygo-fixes.patch`。建置直接使用上游 release。
 - 畫面的外觀照 Design System「Kuramai iPhone」：自己的主題和自己做的元件。每個元件必須 MyGO 做得出來；不確定時，實作前用 `ui.Tester.Image()` 確認（#346、#355）。
 - 「正式」和「測試」是 2 個 APP，bundle ID 固定。SideStore 在 bundle ID 後面加上 `.` 和 team ID，所以程式不得寫死 bundle ID。
 - 免費 Apple ID 同時只能裝 3 個 APP：SideStore、「正式」、「測試」。iPhone 不再側載其他 APP。
