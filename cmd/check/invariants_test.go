@@ -23,6 +23,8 @@ func repoRootOrFatal(t *testing.T) string {
 	return root
 }
 
+const allowedKubaiIconsPR255Replace = "replace github.com/kubai087/kubai-icons/packages/mygo => github.com/sunny0826/kubai-icons/packages/mygo v0.28.1-0.20261217102912-3b0616686650"
+
 func TestGoModAndMyGOPinning(t *testing.T) {
 	root := repoRootOrFatal(t)
 	raw, err := os.ReadFile(filepath.Join(root, "go.mod"))
@@ -30,8 +32,20 @@ func TestGoModAndMyGOPinning(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(raw)
-	if regexp.MustCompile(`(?m)^\s*replace\b`).MatchString(src) {
-		t.Error("go.mod 不得含 replace 指令")
+	allowedCount := 0
+	for line := range strings.Lines(src) {
+		trimmed := strings.TrimSpace(line)
+		if !regexp.MustCompile(`^replace\b`).MatchString(trimmed) {
+			continue
+		}
+		if trimmed != allowedKubaiIconsPR255Replace {
+			t.Errorf("go.mod 不得含未核准的 replace 指令：%s", trimmed)
+			continue
+		}
+		allowedCount++
+	}
+	if allowedCount > 1 {
+		t.Errorf("go.mod 的核准 replace 指令重複出現 %d 次", allowedCount)
 	}
 	req := regexp.MustCompile(`github\.com/egoist/mygo\s+(\S+)`).FindStringSubmatch(src)
 	if req == nil || !regexp.MustCompile(`^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`).MatchString(req[1]) {

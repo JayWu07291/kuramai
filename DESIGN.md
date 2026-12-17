@@ -321,7 +321,7 @@ The look of each component is in its template in the prototype; this list adds t
 - **Swipe actions**: swiping a row left uncovers up to 2 actions of 72 wide inside its card; delete asks first. Delete shows only the trash icon on `danger`, with no word under it.
 - **Stepper**: a date is one capsule with ‹ › and 今日 before today; tapping the date opens the date picker. A number sits between − and + circles.
 - **Month grid**: 7 columns from 日 to 六, 6 weeks in a fixed box. Picked is an `accent` circle; today is `accent` text; a range joins its ends with `accent` at 16%. Its uses: the date picker (a dialog), the range calendar (a sheet), the schedule of 定期交易 (shows only), and the home calendar, which shows only the weeks of its month so the day's card sits right under it.
-- **Selection**, lightest first: a view (segment, tab) gets a `raised` background that slides; a value among values gets an `accent` fill; an icon in a grid turns `accent` and its label semibold (Remix icons are filled outlines, so their weight stays); a thing drawn in its own colors (a theme card, `KThemeCard`) gets a 3-wide `accent` ring 3 out.
+- **Selection**, lightest first: a view (segment, tab) gets a `raised` background that slides; a value among values gets an `accent` fill; an icon in a grid turns `accent` and its label semibold (line icons keep their stroke weight); a thing drawn in its own colors (a theme card, `KThemeCard`) gets a 3-wide `accent` ring 3 out.
 - **Wheel**: a dialog whose list snaps its middle row into a `raised` capsule; 確定 applies it.
 - **Chart**: the ring has a 24 band with segments 3 apart, its centre holding the period's total and comparison. Switching ring and bars keeps the chart's height and the switch in place. Picking a segment dims the others to 0.35.
 - **Dialog**, **Bottom Sheet**, **Menu**: a dialog for a question or one value; a sheet for a short list to pick several from, with a 36×5 grabber; a menu for a few options next to their trigger.
@@ -331,7 +331,7 @@ The look of each component is in its template in the prototype; this list adds t
 - **Tab capsule**: floats `float-offset` above the bottom edge with 首頁, 統計, 記一筆, 帳戶, 設定. Scrolling down shrinks it to one 60 round `accent` +; scrolling up restores it. A new page covers it.
 - **Floating actions**: a page's actions (at most 2), each its own capsule `float-offset` above the bottom edge, 12 apart; they shrink to icons on scroll.
 - **Top bar**: transparent at the top; the bar material fades in over the first 24 of scroll. The back button is a 44 button with a 24 icon at the left; the title is `headline`, centred.
-- **Icons**: Remix Icon line SVGs on a 24 grid, stroke 2; drawn at 18 their stroke is 1.5.
+- **Icons**: Kubai Icons `line` SVGs (`github.com/kubai087/kubai-icons/packages/mygo/line`) on a 24 grid, stroke 2; drawn at 18 their stroke is 1.5.
 
 Choosing a component:
 

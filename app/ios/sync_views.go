@@ -99,7 +99,7 @@ func (a *app) syncBanner() {
 				if alert() {
 					return warningIcon
 				}
-				return cloudOffIcon
+				return offlineIcon
 			}).Style(s.FontSize(18), s.TextColor(color))
 			ui.Text(func() string { return banner.Get().Text }).Style(s.FontSize(13), s.TextColor(color))
 			ui.Show(alert, func() {
@@ -345,7 +345,7 @@ func (a *app) pairedPage() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(16, pageX, 0)).Children(func() {
 			ui.Show(func() bool { return !a.state.Online() }, func() {
 				ui.Row().Key("offline-note").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(4)).Role(ui.RoleStatus).Children(func() {
-					ui.Icon(cloudOffIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(offlineIcon).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
 					ui.Text("沒有網路・新記的帳會在連上網路後自動上傳").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 				})
 			})
