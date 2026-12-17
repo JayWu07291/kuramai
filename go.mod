@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/kubai087/kubai-icons/packages/mygo v0.28.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	rsc.io/qr v0.2.0
 )
 
