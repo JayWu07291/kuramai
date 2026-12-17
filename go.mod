@@ -3,8 +3,9 @@ module github.com/JayWu07291/kuramai
 go 1.27.3
 
 require (
-	github.com/egoist/mygo v1.0.0-beta.10
-	golang.org/x/sys v0.48.0
+	github.com/egoist/mygo v1.0.0-beta.13
+	github.com/kubai087/kubai-icons/packages/mygo v0.28.0
+	golang.org/x/sys v0.50.0
 	rsc.io/qr v0.2.0
 )
 
@@ -23,3 +24,5 @@ require (
 )
 
 tool github.com/egoist/mygo/cmd/mygo
+
+replace github.com/kubai087/kubai-icons/packages/mygo => github.com/sunny0826/kubai-icons/packages/mygo v0.28.1-0.20261217102912-3b0616686650
