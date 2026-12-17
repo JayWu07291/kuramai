@@ -94,7 +94,7 @@ jobs:
             app/ios/.mygo/native
             ~/Library/Caches/ios-toolcache
             ~/Library/Caches/org.llvm.clang
-          key: ios-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**') }}
+          key: ios-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ hashFiles('go.mod', 'go.sum', 'app/mygo-fixes.patch', 'app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
           restore-keys: |
             ios-native-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
 
@@ -210,15 +210,19 @@ jobs:
           cp "$work/fake.mobileprovision" "$dir/$uuid.mobileprovision"
 
       - name: 建置
+        env:
+          IOSCACHE_XCODE_VER: ${{ steps.env.outputs.xcode_ver }}
+          IOSCACHE_DEPS_HASH: ${{ hashFiles('go.sum', 'app/mygo-fixes.patch') }}
         run: |
           cli_dir="$HOME/Library/Caches/ios-mygo-cli"
+          export IOSCACHE_DIR="$HOME/Library/Caches/ios-toolcache"
           export IOSCACHE_SHIM_DIR="$RUNNER_TEMP/ioscache-bin"
           export IOSCACHE_TRACE_FILE="$RUNNER_TEMP/ioscache-trace.jsonl"
           export IOSCACHE_ACTIVE=1
           export PATH="$IOSCACHE_SHIM_DIR:$PATH"
           "$cli_dir/mygo" build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
           "$cli_dir/ioscache" report "$IOSCACHE_TRACE_FILE"
-          du -sh "$HOME/Library/Caches/go-build" "$HOME/go/pkg/mod" "$HOME/Library/Caches/mygo" "$HOME/Library/Caches/ios-native" "$HOME/Library/Caches/ios-mygo-cli" "$HOME/Library/Caches/org.llvm.clang" .mygo/native 2>/dev/null || true
+          du -sh "$HOME/Library/Caches/go-build" "$HOME/go/pkg/mod" "$HOME/Library/Caches/ios-mygo-cli" "$HOME/Library/Caches/ios-toolcache" "$HOME/Library/Caches/org.llvm.clang" 2>/dev/null || true
 
       - name: 檢查 .ipa
         run: |

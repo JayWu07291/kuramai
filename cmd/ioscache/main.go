@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -156,23 +155,29 @@ func runShim(tool string, args []string) int {
 		return 127
 	}
 	start := time.Now()
-	cmd := exec.Command(realBin, args...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	err = cmd.Run()
-	elapsed := time.Since(start).Milliseconds()
-
+	cached := false
 	exitCode := 0
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
+
+	if os.Getenv("IOSCACHE_ACTIVE") == "1" {
+		res := tryCache(realBin, tool, args, loadCacheConfig())
+		if res.handled {
+			cached = res.cached
+			exitCode = res.exitCode
 		} else {
-			fmt.Fprintln(os.Stderr, err)
-			exitCode = 1
+			cmd := exec.Command(realBin, args...)
+			cmd.Stdin = os.Stdin
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			exitCode = runCommandExitCode(cmd)
 		}
+	} else {
+		cmd := exec.Command(realBin, args...)
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		exitCode = runCommandExitCode(cmd)
 	}
+	elapsed := time.Since(start).Milliseconds()
 
 	if tracePath := os.Getenv("IOSCACHE_TRACE_FILE"); tracePath != "" && os.Getenv("IOSCACHE_ACTIVE") == "1" {
 		subtool := ""
@@ -184,6 +189,7 @@ func runShim(tool string, args []string) int {
 			Subtool: subtool,
 			MS:      elapsed,
 			Exit:    exitCode,
+			Cached:  cached,
 			Args:    compactArgs(args),
 		})
 	}
@@ -217,6 +223,7 @@ func printReport(path string, out *os.File) error {
 	var entries []traceEntry
 	totals := map[string]int64{}
 	counts := map[string]int{}
+	cachedCounts := map[string]int{}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -235,6 +242,9 @@ func printReport(path string, out *os.File) error {
 		}
 		totals[label] += e.MS
 		counts[label]++
+		if e.Cached {
+			cachedCounts[label]++
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		return err
@@ -248,11 +258,11 @@ func printReport(path string, out *os.File) error {
 
 	_, _ = fmt.Fprintln(out, "=== ioscache summary ===")
 	for _, k := range keys {
-		_, _ = fmt.Fprintf(out, "  %-22s %6d ms (%d calls)\n", k, totals[k], counts[k])
+		_, _ = fmt.Fprintf(out, "  %-22s %6d ms (%d calls, %d cached)\n", k, totals[k], counts[k], cachedCounts[k])
 	}
-	_, _ = fmt.Fprintln(out, "=== ioscache calls (>=100ms) ===")
+	_, _ = fmt.Fprintln(out, "=== ioscache calls (>=100ms or cached) ===")
 	for _, e := range entries {
-		if e.MS < 100 {
+		if e.MS < 100 && !e.Cached {
 			continue
 		}
 		label := e.Tool
