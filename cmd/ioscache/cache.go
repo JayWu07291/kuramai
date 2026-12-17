@@ -39,8 +39,16 @@ type cacheResult struct {
 	exitCode int
 }
 
+type xcrunQueryKind uint8
+
+const (
+	queryNone xcrunQueryKind = iota
+	queryValue
+	queryPath
+)
+
 type xcrunInvocation struct {
-	queryKind  string
+	queryKind  xcrunQueryKind
 	subtoolIdx int
 	subtool    string
 }
@@ -69,7 +77,7 @@ type queryCacheEntry struct {
 	SHA256 string `json:"sha256"`
 }
 
-var reLocalInclude = regexp.MustCompile(`^\s*#\s*(?:include|import)\s+"([^"]+)"`)
+var reHeaderInclude = regexp.MustCompile(`^\s*#\s*(?:include|import)\s+([<"])([^>"]+)[>"]`)
 
 func loadCacheConfig() cacheConfig {
 	return cacheConfig{
@@ -92,8 +100,8 @@ func tryCache(realBin, tool string, args []string, cfg cacheConfig) cacheResult 
 
 	if tool == "xcrun" {
 		inv := parseXcrunInvocation(args)
-		if inv.queryKind != "" {
-			return tryQueryCache(realBin, tool, args, inv.queryKind == "path", cfg)
+		if inv.queryKind != queryNone {
+			return tryQueryCache(realBin, tool, args, inv.queryKind == queryPath, cfg)
 		}
 		if inv.subtoolIdx < 0 {
 			return cacheResult{}
@@ -125,7 +133,7 @@ func parseXcrunInvocation(args []string) xcrunInvocation {
 		return inv
 	}
 	allQueryFlags := true
-	queryKind := ""
+	queryKind := queryNone
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch a {
@@ -135,17 +143,17 @@ func parseXcrunInvocation(args []string) xcrunInvocation {
 			}
 			i++
 		case "--show-sdk-path", "--show-sdk-platform-path":
-			queryKind = "path"
+			queryKind = queryPath
 		case "--show-sdk-version", "--show-sdk-build-version":
-			if queryKind == "" {
-				queryKind = "value"
+			if queryKind == queryNone {
+				queryKind = queryValue
 			}
 		case "-f", "--find":
 			if i+1 >= len(args) {
 				return xcrunInvocation{subtoolIdx: -1}
 			}
 			i++
-			queryKind = "path"
+			queryKind = queryPath
 		default:
 			allQueryFlags = false
 			if !strings.HasPrefix(a, "-") && inv.subtoolIdx < 0 {
@@ -154,7 +162,7 @@ func parseXcrunInvocation(args []string) xcrunInvocation {
 			}
 		}
 	}
-	if allQueryFlags && queryKind != "" {
+	if allQueryFlags && queryKind != queryNone {
 		inv.queryKind = queryKind
 		inv.subtoolIdx = -1
 		inv.subtool = ""
@@ -305,29 +313,33 @@ func hashHeaderTree(h io.Writer, hdrPath string, includeDirs []string, visited m
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 16*1024), 512*1024)
 	for scanner.Scan() {
-		m := reLocalInclude.FindStringSubmatch(scanner.Text())
+		m := reHeaderInclude.FindStringSubmatch(scanner.Text())
 		if m == nil {
 			continue
 		}
-		inc := m[1]
-		resolved, ok := resolveLocalHeader(inc, hdrDir, includeDirs)
-		if !ok {
-			return fmt.Errorf("unresolved local header %q from %q", inc, hdrPath)
+		delim, inc := m[1], m[2]
+		if delim == `"` {
+			resolved, ok := resolveHeader(inc, append([]string{hdrDir}, includeDirs...))
+			if !ok {
+				return fmt.Errorf("unresolved local header %q from %q", inc, hdrPath)
+			}
+			if err := hashHeaderTree(h, resolved, includeDirs, visited); err != nil {
+				return err
+			}
+			continue
 		}
-		if err := hashHeaderTree(h, resolved, includeDirs, visited); err != nil {
-			return err
+		if resolved, ok := resolveHeader(inc, includeDirs); ok {
+			if err := hashHeaderTree(h, resolved, includeDirs, visited); err != nil {
+				return err
+			}
 		}
 	}
 	return scanner.Err()
 }
 
-func resolveLocalHeader(inc, hdrDir string, includeDirs []string) (string, bool) {
-	candidates := make([]string, 0, 1+len(includeDirs))
-	candidates = append(candidates, filepath.Join(hdrDir, filepath.FromSlash(inc)))
-	for _, d := range includeDirs {
-		candidates = append(candidates, filepath.Join(d, filepath.FromSlash(inc)))
-	}
-	for _, c := range candidates {
+func resolveHeader(inc string, dirs []string) (string, bool) {
+	for _, d := range dirs {
+		c := filepath.Join(d, filepath.FromSlash(inc))
 		if info, err := os.Stat(c); err == nil && info.Mode().IsRegular() {
 			return c, true
 		}
@@ -650,6 +662,32 @@ func isSafeRelativeSymlink(root, linkPath, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
+func inspectManifestEntry(dir, rel string) (manifestEntry, error) {
+	full := filepath.Join(dir, filepath.FromSlash(rel))
+	info, err := os.Lstat(full)
+	if err != nil {
+		return manifestEntry{}, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(full)
+		if err != nil {
+			return manifestEntry{}, err
+		}
+		if !isSafeRelativeSymlink(dir, full, target) {
+			return manifestEntry{}, fmt.Errorf("unsafe symlink %q -> %q", rel, target)
+		}
+		return manifestEntry{Path: rel, Symlink: target}, nil
+	}
+	if !info.Mode().IsRegular() {
+		return manifestEntry{}, fmt.Errorf("unsupported file type %q", rel)
+	}
+	sum, err := fileSHA256(full)
+	if err != nil {
+		return manifestEntry{}, err
+	}
+	return manifestEntry{Path: rel, SHA256: sum, Size: info.Size()}, nil
+}
+
 func writeDirManifest(dir string) error {
 	rels, err := collectDirEntries(dir)
 	if err != nil {
@@ -657,30 +695,11 @@ func writeDirManifest(dir string) error {
 	}
 	files := make([]manifestEntry, 0, len(rels))
 	for _, rel := range rels {
-		full := filepath.Join(dir, filepath.FromSlash(rel))
-		info, err := os.Lstat(full)
+		entry, err := inspectManifestEntry(dir, rel)
 		if err != nil {
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			target, err := os.Readlink(full)
-			if err != nil {
-				return err
-			}
-			if !isSafeRelativeSymlink(dir, full, target) {
-				return fmt.Errorf("unsafe symlink %q -> %q", rel, target)
-			}
-			files = append(files, manifestEntry{Path: rel, Symlink: target})
-			continue
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("unsupported file type %q", rel)
-		}
-		sum, err := fileSHA256(full)
-		if err != nil {
-			return err
-		}
-		files = append(files, manifestEntry{Path: rel, SHA256: sum, Size: info.Size()})
+		files = append(files, entry)
 	}
 	data, err := json.Marshal(cacheManifest{Files: files})
 	if err != nil {
@@ -708,7 +727,7 @@ func verifyDirManifest(dir string, required []string) bool {
 	}
 
 	seen := make(map[string]bool, len(m.Files))
-	regularCount := 0
+	regularSizes := make(map[string]int64, len(m.Files))
 	for _, entry := range m.Files {
 		cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(entry.Path)))
 		if cleanRel != entry.Path || strings.HasPrefix(cleanRel, "/") || cleanRel == ".." || strings.HasPrefix(cleanRel, "../") {
@@ -717,37 +736,20 @@ func verifyDirManifest(dir string, required []string) bool {
 		if !actualSet[entry.Path] || seen[entry.Path] {
 			return false
 		}
-		full := filepath.Join(dir, filepath.FromSlash(entry.Path))
-		info, err := os.Lstat(full)
-		if err != nil {
+		got, err := inspectManifestEntry(dir, entry.Path)
+		if err != nil || got != entry {
 			return false
 		}
-		if entry.Symlink != "" {
-			if info.Mode()&os.ModeSymlink == 0 {
-				return false
-			}
-			target, err := os.Readlink(full)
-			if err != nil || target != entry.Symlink || !isSafeRelativeSymlink(dir, full, target) {
-				return false
-			}
-			seen[entry.Path] = true
-			continue
+		if got.Symlink == "" {
+			regularSizes[got.Path] = got.Size
 		}
-		if !info.Mode().IsRegular() || info.Size() != entry.Size {
-			return false
-		}
-		sum, err := fileSHA256(full)
-		if err != nil || sum != entry.SHA256 {
-			return false
-		}
-		regularCount++
 		seen[entry.Path] = true
 	}
-	if regularCount == 0 || len(seen) != len(actualRels) {
+	if len(regularSizes) == 0 || len(seen) != len(actualRels) {
 		return false
 	}
 	for _, req := range required {
-		if !seen[req] {
+		if regularSizes[req] <= 0 {
 			return false
 		}
 	}
@@ -932,15 +934,27 @@ func copyFile(src, dst string) error {
 	}
 	defer func() { _ = in.Close() }()
 
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".tmp-*")
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
+	tmpName := tmp.Name()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
 		return err
 	}
-	return out.Close()
+	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	_ = os.Remove(dst)
+	return os.Rename(tmpName, dst)
 }
 
 func copyTree(srcDir, dstDir string) error {

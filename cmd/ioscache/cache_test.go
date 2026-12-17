@@ -12,22 +12,22 @@ import (
 func TestParseXcrunInvocation(t *testing.T) {
 	cases := []struct {
 		args      []string
-		wantQuery string
+		wantQuery xcrunQueryKind
 		wantSub   string
 	}{
-		{[]string{"--sdk", "iphoneos", "--show-sdk-path"}, "path", ""},
-		{[]string{"--sdk", "iphoneos", "--show-sdk-version"}, "value", ""},
-		{[]string{"--sdk", "iphoneos", "--show-sdk-build-version"}, "value", ""},
-		{[]string{"--sdk", "iphoneos", "--find", "clang"}, "path", ""},
-		{[]string{"--sdk", "iphoneos", "swiftc", "-O", "a.swift"}, "", "swiftc"},
-		{[]string{"actool", "--compile", "/tmp/a"}, "", "actool"},
-		{[]string{"--toolchain", "default", "/usr/bin/clang", "-v"}, "", "clang"},
-		{[]string{"--sdk", "iphoneos"}, "", ""},
+		{[]string{"--sdk", "iphoneos", "--show-sdk-path"}, queryPath, ""},
+		{[]string{"--sdk", "iphoneos", "--show-sdk-version"}, queryValue, ""},
+		{[]string{"--sdk", "iphoneos", "--show-sdk-build-version"}, queryValue, ""},
+		{[]string{"--sdk", "iphoneos", "--find", "clang"}, queryPath, ""},
+		{[]string{"--sdk", "iphoneos", "swiftc", "-O", "a.swift"}, queryNone, "swiftc"},
+		{[]string{"actool", "--compile", "/tmp/a"}, queryNone, "actool"},
+		{[]string{"--toolchain", "default", "/usr/bin/clang", "-v"}, queryNone, "clang"},
+		{[]string{"--sdk", "iphoneos"}, queryNone, ""},
 	}
 	for _, tc := range cases {
 		inv := parseXcrunInvocation(tc.args)
 		if inv.queryKind != tc.wantQuery || inv.subtool != tc.wantSub {
-			t.Errorf("parseXcrunInvocation(%v) = %+v, want query=%q sub=%q", tc.args, inv, tc.wantQuery, tc.wantSub)
+			t.Errorf("parseXcrunInvocation(%v) = %+v, want query=%v sub=%q", tc.args, inv, tc.wantQuery, tc.wantSub)
 		}
 	}
 }
@@ -166,7 +166,7 @@ func TestActoolCacheRejectsCorruptAndExtraFiles(t *testing.T) {
 		t.Fatal("actool cache leaked unrelated files from app1")
 	}
 
-	if err := os.WriteFile(filepath.Join(cfg.dir, "actool", planA.key, "out", "rogue.txt"), []byte("ROGUE"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.dir, "actool", planA.key, "out", "Assets.car"), []byte("CORRUPT"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app3 := filepath.Join(tmp, "app3")
@@ -175,10 +175,22 @@ func TestActoolCacheRejectsCorruptAndExtraFiles(t *testing.T) {
 	}
 	res3 := tryActoolCache(fakeTool, prefix, mkArgs(app3, filepath.Join(tmp, "p3.plist"), assetsA), cfg)
 	if !res3.handled || res3.cached || res3.exitCode != 0 {
-		t.Fatalf("expected extra untracked file in cache to force rebuild, got %+v", res3)
+		t.Fatalf("expected corrupted actool cache to rebuild, got %+v", res3)
 	}
-	if _, err := os.Stat(filepath.Join(app3, "rogue.txt")); err == nil {
-		t.Fatal("rogue file leaked into app3")
+
+	if err := os.WriteFile(filepath.Join(cfg.dir, "actool", planA.key, "out", "rogue.txt"), []byte("ROGUE"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app4 := filepath.Join(tmp, "app4")
+	if err := os.MkdirAll(app4, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res4 := tryActoolCache(fakeTool, prefix, mkArgs(app4, filepath.Join(tmp, "p4.plist"), assetsA), cfg)
+	if !res4.handled || res4.cached || res4.exitCode != 0 {
+		t.Fatalf("expected extra untracked file in cache to force rebuild, got %+v", res4)
+	}
+	if _, err := os.Stat(filepath.Join(app4, "rogue.txt")); err == nil {
+		t.Fatal("rogue file leaked into app4")
 	}
 }
 

@@ -46,11 +46,13 @@ jobs:
           fi
           xcode_ver=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/-$//')
           deps_hash=$(shasum -a 256 go.mod go.sum app/mygo-fixes.patch | shasum -a 256 | awk '{print $1}')
+          gobuild_prefix="ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${go_version}-${deps_hash}-"
           {
             echo "go_version=$go_version"
             echo "toolchain_path=$RUNNER_TOOL_CACHE/go/$go_version"
             echo "xcode_ver=$xcode_ver"
             echo "deps_hash=$deps_hash"
+            echo "gobuild_prefix=$gobuild_prefix"
           } >> "$GITHUB_OUTPUT"
 
       - name: 讀 Go 本身的 cache
@@ -96,9 +98,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/Library/Caches/go-build
-          key: ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}-${{ github.sha }}
+          key: ${{ steps.env.outputs.gobuild_prefix }}${{ github.sha }}
           restore-keys: |
-            ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}-
+            ${{ steps.env.outputs.gobuild_prefix }}
             ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
 
       - name: 讀原生與 Swift 建置 cache
@@ -192,6 +194,13 @@ jobs:
             (cd ../.. && GOCACHE="$RUNNER_TEMP/host-gocache" go build -o "$cli_dir/ioscache" ./cmd/ioscache)
           fi
           "$cli_dir/ioscache" install "$RUNNER_TEMP/ioscache-bin"
+          {
+            echo "IOSCACHE_DIR=$HOME/Library/Caches/ios-toolcache"
+            echo "IOSCACHE_SHIM_DIR=$RUNNER_TEMP/ioscache-bin"
+            echo "IOSCACHE_XCODE_VER=${{ steps.env.outputs.xcode_ver }}"
+            echo "IOSCACHE_DEPS_HASH=${{ steps.env.outputs.deps_hash }}"
+            echo "IOSCACHE_TRACE_FILE=$RUNNER_TEMP/ioscache-trace.jsonl"
+          } >> "$GITHUB_ENV"
 
       - name: 假 profile 加自簽憑證
         run: |
@@ -223,34 +232,19 @@ jobs:
           cp "$work/fake.mobileprovision" "$dir/$uuid.mobileprovision"
 
       - name: 建置
-        env:
-          IOSCACHE_XCODE_VER: ${{ steps.env.outputs.xcode_ver }}
-          IOSCACHE_DEPS_HASH: ${{ steps.env.outputs.deps_hash }}
         run: |
           cli_dir="$HOME/Library/Caches/ios-mygo-cli"
-          export IOSCACHE_DIR="$HOME/Library/Caches/ios-toolcache"
-          export IOSCACHE_SHIM_DIR="$RUNNER_TEMP/ioscache-bin"
-          export IOSCACHE_TRACE_FILE="$RUNNER_TEMP/ioscache-trace.jsonl"
-          export IOSCACHE_ACTIVE=1
-          export PATH="$IOSCACHE_SHIM_DIR:$PATH"
-          "$cli_dir/mygo" build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
+          IOSCACHE_ACTIVE=1 PATH="$IOSCACHE_SHIM_DIR:$PATH" "$cli_dir/mygo" build -platform ios . 2>&1 | tee "$RUNNER_TEMP/build.log"
           "$cli_dir/ioscache" report "$IOSCACHE_TRACE_FILE" || true
 
       - name: 預熱正式版圖示快取
-        if: github.event_name == 'workflow_call' && steps.native-cache.outputs.cache-hit != 'true'
-        env:
-          IOSCACHE_XCODE_VER: ${{ steps.env.outputs.xcode_ver }}
-          IOSCACHE_DEPS_HASH: ${{ steps.env.outputs.deps_hash }}
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.native-cache.outputs.cache-hit != 'true'
         run: |
           cli_dir="$HOME/Library/Caches/ios-mygo-cli"
-          export IOSCACHE_DIR="$HOME/Library/Caches/ios-toolcache"
-          export IOSCACHE_SHIM_DIR="$RUNNER_TEMP/ioscache-bin"
-          export IOSCACHE_ACTIVE=1
-          export PATH="$IOSCACHE_SHIM_DIR:$PATH"
           cp mygo.json "$RUNNER_TEMP/mygo-test.json"
           jq '.icon = "icons/prod.png"' mygo.json > mygo.json.prod
           mv mygo.json.prod mygo.json
-          "$cli_dir/mygo" build -platform ios -o "$RUNNER_TEMP/prod-warmup" .
+          IOSCACHE_ACTIVE=1 PATH="$IOSCACHE_SHIM_DIR:$PATH" "$cli_dir/mygo" build -platform ios -o "$RUNNER_TEMP/prod-warmup" .
           mv "$RUNNER_TEMP/mygo-test.json" mygo.json
 
       - name: 檢查 .ipa
@@ -396,7 +390,7 @@ jobs:
         if: >-
           steps.gobuild-cache.outputs.cache-hit != 'true' &&
           (github.ref == 'refs/heads/main' ||
-           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, format('ios-gobuild-v2-{0}-{1}-{2}-{3}-', runner.os, runner.arch, steps.env.outputs.go_version, steps.env.outputs.deps_hash)))
+           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, steps.env.outputs.gobuild_prefix))
         uses: actions/cache/save@v6
         with:
           path: ~/Library/Caches/go-build
