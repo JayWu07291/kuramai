@@ -42,7 +42,7 @@ func TestPrivacyStaticRulesAndWhitelists(t *testing.T) {
 	}{
 		{"workers.dev no longer blocked", "docs/adr/0001.md", "https://foo.bar.workers.dev"},
 		{"cloudflareaccess no longer blocked", "docs/adr/0001.md", "https://myteam.cloudflareaccess.com"},
-		{"pair prefix only", "docs/adr/0040.md", "共用 `kuramai-pair:v1:` 配對字串"},
+		{"pair prefix only", "docs/adr/0004.md", "共用 `kuramai-pair:v1:` 配對字串"},
 		{"pair placeholder angle", "a.md", "kuramai-pair:v1:<payload>"},
 		{"pair example prefix", "a.md", "kuramai-pair:v1:example-token"},
 		{"key test prefix", "a.md", "kuramai-key:v1:test-1234"},

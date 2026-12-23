@@ -13,15 +13,15 @@ linters:
             - "!$test"
           deny:
             - pkg: os
-              desc: "rules/ 是純函式：檔案和環境變數由呼叫的人當參數傳進來（ADR-0008）"
+              desc: "rules/ 是純函式：檔案和環境變數由呼叫的人當參數傳進來"
             - pkg: net/http
-              desc: "rules/ 是純函式：網路的結果由呼叫的人當參數傳進來（ADR-0008）"
+              desc: "rules/ 是純函式：網路的結果由呼叫的人當參數傳進來"
             - pkg: database/sql
-              desc: "rules/ 是純函式：資料庫的資料由呼叫的人當參數傳進來（ADR-0008）"
+              desc: "rules/ 是純函式：資料庫的資料由呼叫的人當參數傳進來"
     forbidigo:
       forbid:
         - pattern: ^time\.(Now|Since|Until)$
-          msg: "rules/ 是純函式：今天的日期和時間由呼叫的人當參數傳進來（ADR-0008）"
+          msg: "rules/ 是純函式：今天的日期和時間由呼叫的人當參數傳進來"
         - pattern: \.OnDidBecomeActive$
           msg: "app/ 改用 App.OnActivate：iOS 在啟動和下拉控制中心都會送 OnDidBecomeActive"
         - pattern: ^mygo\.NewTabs$
