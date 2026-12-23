@@ -328,7 +328,7 @@ func runPrivacyGuard(root string, args []string) error {
 		}
 		problems := privacyTextProblems(label, string(raw), secrets)
 		if len(problems) > 0 {
-			return fmt.Errorf("隱私檢查失敗（ADR-0036）：\n%s", formatPrivacyProblems(problems))
+			return fmt.Errorf("隱私檢查失敗：\n%s", formatPrivacyProblems(problems))
 		}
 		fmt.Printf("%s 通過隱私檢查。\n", label)
 		return nil
@@ -339,7 +339,7 @@ func runPrivacyGuard(root string, args []string) error {
 	}
 	problems := scanRepoPrivacy(files, readRepoFile(root), secrets)
 	if len(problems) > 0 {
-		return fmt.Errorf("隱私檢查失敗（ADR-0036）：\n%s", formatPrivacyProblems(problems))
+		return fmt.Errorf("隱私檢查失敗：\n%s", formatPrivacyProblems(problems))
 	}
 	fmt.Printf("隱私檢查通過（已掃描 %d 個檔案）。\n", len(privacyScannedFiles(files)))
 	return nil

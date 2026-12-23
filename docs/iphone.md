@@ -12,7 +12,7 @@
 ## 共同條件
 
 - 免費 Apple ID 同時只能裝 3 個 APP：SideStore、「正式」、「測試」。這支 iPhone 不得再側載其他 APP。
-- source 的網址由使用者自行保存在私密筆記或密碼管理員（`<R2_PUBLIC_URL>/ios/source.json`，見 ADR-0036）。
+- source 的網址由使用者自行保存在私密筆記或密碼管理員（`<R2_PUBLIC_URL>/ios/source.json`，見 ADR-0018）。
 
 ## 首次安裝
 

@@ -28,7 +28,7 @@ const (
 	DecisionAsk  Decision = "ask"
 )
 
-const askReason = "可能修改雲端資源或觸及正式環境：非唯讀 Cloudflare／R2 操作、正式環境 kuramai 非唯讀子指令或缺少顯式 --env test（ADR-0015）。"
+const askReason = "可能修改雲端資源或觸及正式環境：非唯讀 Cloudflare／R2 操作、正式環境 kuramai 非唯讀子指令或缺少顯式 --env test。"
 
 var (
 	reLineContinuation = regexp.MustCompile(`\\\r?\n`)
