@@ -1,21 +1,21 @@
 ## Language
-- Write to the user in Traditional Chinese (zh-TW). Write issues, PR bodies, commit messages, `GLOSSARY.md` and ADRs in zh-TW by the `ste-zht` sentence rules R1–R17, with the structure from the `pr` skill for PR bodies and the `domain-modeling` skill for `GLOSSARY.md` and ADRs. Keep code, identifiers, commands and technical terms in English.
-- Write agent docs (`AGENTS.md`, `CODING_STANDARDS.md`, `docs/agents/`) in English, by the `writing-for-agents` skill.
-- Commits follow Conventional Commits: English type and scope, zh-TW subject and body, e.g. `feat(screen): 首頁頁首的月支出改用貨幣符號格式`. The body says what changed and why.
+- Write to the user in Traditional Chinese (zh-TW). Write issues, PR bodies, commit messages, `GLOSSARY.md` and ADRs in zh-TW by the `ste-zht` sentence rules R1–R17, with the structure from `pr` for PR bodies and `domain-modeling` for `GLOSSARY.md` and ADRs.
+- Write agent docs (`AGENTS.md`, `CODING_STANDARDS.md`, `docs/agents/`) in English, by `writing-for-agents`.
+- Commits follow Conventional Commits: English type and scope, zh-TW subject and body, e.g. `feat(screen): 首頁頁首的月支出改用貨幣符號格式`.
 
 ## Done, continue, stop
-- **Done**: `go run ./cmd/check` green, review has no open findings, the PR is open. When a screen changed, also run the screen check, `TestScreenCheck` in `app/ios/screens_test.go`, and compare its PNGs with the prototype.
+- **Done**: `go run ./cmd/check` green, review has no open findings, the PR is open. When a screen changed, also run `KURAMAI_SCREENS=<dir> go test ./app/ios -run TestScreenCheck` and verify its PNGs against `DESIGN.md`.
 - **Device check**: dispatch `ios.yml` on the branch with `-f publish=true`. It publishes 「Kuramai 測試」 to the SideStore source, where the user updates it; hand every device build over this way.
 - **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
 - **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting real data (a reset of the local or test ledger does not count), force-pushing, changing anything outside the repo, or modifying production R2 resources by hand.
 
 ## iPhone UI
-- Before writing or reviewing `app/ios` views, read `E:/kuramai-iPhone/README.md` (the prototype, outside the repo) and follow its reading order.
+- Before writing or reviewing `app/ios` views, read `DESIGN.md`.
 
 ## Agent skills
-- For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs`: look up pinned MyGo docs and Go signatures via `go run ./cmd/mygodocs` instead of reading, grepping, or sed-ing `GOMODCACHE` directly (including via `fastsh` MCP).
-- For `code-review`, run the Standards and Spec sub-agents as two parallel `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -c approval_policy=never -s read-only --ephemeral -` calls (piping each prompt on stdin).
-The skills these docs name (`tdd`, `code-review`, `pr`, `ste-zht`, `writing-for-agents`, `domain-modeling`, `wayfinder`, `triage`, `grilling`, `prototype`, `diagnosing-bugs`) are the user's own, installed per agent. An agent without one follows the doc's own steps and says in the report which skill it lacked.
+- For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE` directly (including via `fastsh` MCP).
+- For `code-review`, run the Standards and Spec sub-agents as two parallel `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -c approval_policy=never -s read-only --ephemeral -` calls (piping each prompt on stdin); if `codex` is unavailable, run two parallel read-only subagents instead.
+User-installed skills named in these docs (outside `.agents/skills/`) are installed per agent; if one is missing, follow the doc's own steps and note the missing skill in your report.
 
 ### Issue tracker
 Issues are tracked in GitHub Issues (JayWu07291/kuramai) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
