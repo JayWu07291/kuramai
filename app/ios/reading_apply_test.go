@@ -1,21 +1,19 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
-	"github.com/JayWu07291/kuramai/screen"
 )
 
-func readingApplyFixture(t *testing.T) (screen.App, rules.Settings, rules.Settings, rules.TransactionRow, view.AccountsData, view.AccountDetailData, *screen.RecurringForm) {
-	t.Helper()
-	st := screen.New(true, "2026-11-12", screen.Preferences{}, screen.DefaultThemeStore())
+func readingBaseSettings() rules.Settings {
 	base := entrySettings()
-	rule := rules.RecurringRule{
+	base.RecurringRules = []rules.RecurringRule{{
 		ID:             "rent",
 		Kind:           rules.KindExpense,
-		SubcategoryID:  "misc",
+		SubcategoryID:  "lunch",
 		AccountID:      "esun",
 		PaymentMethod:  rules.MethodRemit,
 		Item:           "房租",
@@ -28,18 +26,56 @@ func readingApplyFixture(t *testing.T) (screen.App, rules.Settings, rules.Settin
 		EndKind:        rules.EndNever,
 		LastGenerated:  "2026-11-05",
 		GeneratedCount: 11,
+	}}
+	return base
+}
+
+func readingUpdatedSettings(base rules.Settings) rules.Settings {
+	updated := base
+	updated.PaymentAccounts = slices.Clone(base.PaymentAccounts)
+	for i := range updated.PaymentAccounts {
+		switch updated.PaymentAccounts[i].ID {
+		case "cash":
+			updated.PaymentAccounts[i].Name = "皮夾"
+			updated.PaymentAccounts[i].SortOrder = 2
+		case "esun":
+			updated.PaymentAccounts[i].SortOrder = 1
+		}
 	}
-	base.RecurringRules = []rules.RecurringRule{rule}
-	merchant := "bakery"
+	updated.Subcategories = slices.Clone(base.Subcategories)
+	for i := range updated.Subcategories {
+		if updated.Subcategories[i].ID == "lunch" {
+			updated.Subcategories[i].Name = "早午餐"
+			updated.Subcategories[i].Swatch = 4
+		}
+	}
+	updated.Merchants = slices.Clone(base.Merchants)
+	for i := range updated.Merchants {
+		if updated.Merchants[i].ID == "bakery" {
+			updated.Merchants[i].Name = "麵包店二店"
+		}
+	}
+	updated.Tags = append(slices.Clone(base.Tags), rules.Tag{ID: "camp", Name: "露營"})
+	moved := base.RecurringRules[0]
+	moved.LastGenerated = "2026-11-10"
+	moved.GeneratedCount = 12
+	updated.RecurringRules = []rules.RecurringRule{moved}
+	return updated
+}
+
+func readingSampleTx(id, date, item string) rules.TransactionRow {
 	lunch := "lunch"
-	tx := rules.TransactionRow{
-		ID:            "tx-1",
+	bakery := "bakery"
+	method := rules.MethodCash
+	return rules.TransactionRow{
+		ID:            id,
 		Kind:          rules.KindExpense,
-		Date:          "2026-11-12",
-		Item:          "小籠包",
+		Date:          date,
+		Item:          item,
 		SubcategoryID: &lunch,
-		MerchantID:    &merchant,
+		MerchantID:    &bakery,
 		AccountID:     "cash",
+		PaymentMethod: &method,
 		OrigCurrency:  "TWD",
 		OrigAmount:    180_000,
 		AccountDelta:  -180_000,
@@ -47,148 +83,218 @@ func readingApplyFixture(t *testing.T) (screen.App, rules.Settings, rules.Settin
 		CreatedAt:     "2026-11-12T04:00:00Z",
 		UpdatedAt:     "2026-11-12T04:00:00Z",
 	}
-	initialHome := view.HomeMonthData{
-		Month: "2026-11",
-		Days:  []view.DayGroup{{Date: "2026-11-12", Transactions: []view.TransactionView{{Row: tx}}}},
+}
+
+func startedReadingApp(t *testing.T) (*app, *appTester, rules.Settings, rules.TransactionRow) {
+	t.Helper()
+	base := readingBaseSettings()
+	a, tt := startedApp(t, func(a *app) {
+		a.defaults = &base
+	})
+	tx := readingSampleTx("tx-1", today, "小籠包")
+	add := rules.NewTransaction{
+		TxID:      tx.ID,
+		CreatedAt: noon(),
+		Entry: rules.Expense{
+			Date:             tx.Date,
+			SubcategoryID:    *tx.SubcategoryID,
+			MerchantID:       *tx.MerchantID,
+			PaymentAccountID: tx.AccountID,
+			PaymentMethod:    *tx.PaymentMethod,
+			Item:             tx.Item,
+			Amount:           tx.OrigAmount,
+			Currency:         tx.OrigCurrency,
+		},
+	}
+	if _, err := a.back.store.Commit(bg, []rules.Change{add}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	a.reload()
+	jobs(a).drain()
+	tt.Frame()
+	return a, tt, base, tx
+}
+
+func readingAccountsAndDetail(updated rules.Settings, tx rules.TransactionRow) (view.AccountsData, view.AccountDetailData) {
+	var cash, esun rules.PaymentAccount
+	for _, p := range updated.PaymentAccounts {
+		switch p.ID {
+		case "cash":
+			cash = p
+		case "esun":
+			esun = p
+		}
 	}
 	accounts := view.AccountsData{
-		CashAndBank: []view.AccountSummary{{Account: base.PaymentAccounts[0], Balance: 500_000}},
+		CashAndBank: []view.AccountSummary{
+			{Account: esun, Balance: 0},
+			{Account: cash, Balance: 750_000},
+		},
 	}
 	detail := view.AccountDetailData{
-		Summary: accounts.CashAndBank[0],
+		Summary: view.AccountSummary{Account: cash, Balance: 750_000},
 		MonthGroups: []view.AccountMonthGroup{
 			{Month: "2026-11", MonthNet: -180_000, Transactions: []view.TransactionView{{Row: tx}}},
 		},
 	}
+	return accounts, detail
+}
 
-	st.ApplySettings(base, rules.Uses{}, rules.MerchantTagUses{})
-	st.SetAccounts(accounts)
-	st.OpenAccount("cash")
-	st.SetAccountDetail(detail)
-	st.SetHomeMonth(initialHome)
-	st.OpenEntry("2026-11-12")
-	st.EditRecurring("rent")
-	form := st.RecurringState.RecurringForm.Peek()
-	form.ToggleMonthDay(10)
-	if form.PastCount() != 1 {
-		t.Fatalf("前置條件：PastCount = %d，要 1", form.PastCount())
+func readingFor(month, account string, s rules.Settings, home view.HomeMonthData, accounts view.AccountsData, detail *view.AccountDetailData) reading {
+	return reading{
+		readFor:  readFor{month: month, today: today, account: account},
+		settings: s,
+		home:     home,
+		accounts: accounts,
+		detail:   detail,
 	}
+}
 
-	updated := base
-	updated.Subcategories = append([]rules.Subcategory(nil), base.Subcategories...)
-	for i := range updated.Subcategories {
-		if updated.Subcategories[i].ID == "lunch" {
-			updated.Subcategories[i].Name = "早午餐"
-			updated.Subcategories[i].Swatch = 4
+func noExactTexts(t *testing.T, tt *appTester, absent ...string) {
+	t.Helper()
+	texts := tt.Texts()
+	for _, w := range absent {
+		if slices.Contains(texts, w) {
+			t.Errorf("仍有 %q：texts %q", w, texts)
 		}
 	}
-	updated.Merchants = append([]rules.Merchant(nil), base.Merchants...)
-	for i := range updated.Merchants {
-		if updated.Merchants[i].ID == "bakery" {
-			updated.Merchants[i].Name = "麵包店二店"
-		}
-	}
-	updated.Tags = append([]rules.Tag(nil), base.Tags...)
-	updated.Tags = append(updated.Tags, rules.Tag{ID: "camp", Name: "露營"})
-	moved := rule
-	moved.LastGenerated = "2026-11-10"
-	moved.GeneratedCount = 12
-	updated.RecurringRules = []rules.RecurringRule{moved}
-
-	newAccounts := view.AccountsData{
-		CashAndBank: []view.AccountSummary{{Account: updated.PaymentAccounts[0], Balance: 750_000}},
-	}
-	newDetail := view.AccountDetailData{
-		Summary: newAccounts.CashAndBank[0],
-		MonthGroups: []view.AccountMonthGroup{
-			{Month: "2026-11", MonthNet: -180_000, Transactions: []view.TransactionView{{Row: tx}}},
-		},
-	}
-	return st, base, updated, tx, newAccounts, newDetail, form
 }
 
 func TestReadingApplyRefreshesAllDomains(t *testing.T) {
-	st, _, updated, tx, newAccounts, newDetail, form := readingApplyFixture(t)
-	newTx := tx
-	newTx.Item = "湯包"
-	newHome := view.HomeMonthData{
-		Month: "2026-11",
-		Days:  []view.DayGroup{{Date: "2026-11-12", Transactions: []view.TransactionView{{Row: newTx}}}},
-	}
-	r := reading{
-		readFor:  readFor{month: "2026-11", today: "2026-11-12", account: "cash"},
-		settings: updated,
-		home:     newHome,
-		accounts: newAccounts,
-		detail:   &newDetail,
-	}
-	r.apply(&st)
+	t.Run("Home", func(t *testing.T) {
+		a, tt, base, tx := startedReadingApp(t)
+		wantTexts(t, tt, "2026 年 11 月", "麵包店・小籠包")
 
-	if got := len(st.CategoriesState.Categories.Peek().Tags); got != len(updated.Tags) {
-		t.Errorf("reading.apply 應更新 Categories，標籤數 = %d，要 %d", got, len(updated.Tags))
-	}
-	if got := st.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "麵包店二店・小籠包" {
-		t.Errorf("reading.apply 應更新 AccountPage，Title = %q", got)
-	}
-	foundLunch := ""
-	for _, c := range st.EntryState.Entry.Peek().Subcategories() {
-		if c.ID == "lunch" {
-			foundLunch = c.Name
+		updated := readingUpdatedSettings(base)
+		accounts, _ := readingAccountsAndDetail(updated, tx)
+		newTx := tx
+		newTx.Item = "湯包"
+		newHome := monthOf(newTx)
+		r := readingFor("2026-11", "", updated, newHome, accounts, nil)
+		r.apply(&a.state)
+		tt.Frame()
+
+		wantTexts(t, tt, "2026 年 11 月", "麵包店二店・湯包")
+		noTexts(t, tt, "麵包店・小籠包")
+	})
+
+	t.Run("AccountPageAndAccounts", func(t *testing.T) {
+		a, tt, base, tx := startedReadingApp(t)
+		tap(t, tt, "帳戶", "現金")
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "現金", "麵包店・小籠包")
+
+		updated := readingUpdatedSettings(base)
+		accounts, detail := readingAccountsAndDetail(updated, tx)
+		r := readingFor("2026-11", "cash", updated, monthOf(tx), accounts, &detail)
+		r.apply(&a.state)
+		tt.Frame()
+
+		wantTexts(t, tt, "皮夾", "$750", "麵包店二店・小籠包")
+		noTexts(t, tt, "麵包店・小籠包")
+
+		click(t, tt, "返回")
+		tt.Frame()
+		wantTexts(t, tt, "玉山", "皮夾", "$750")
+		esunBounds := access(t, tt, "玉山，$0").Bounds
+		walletBounds := access(t, tt, "皮夾，$750").Bounds
+		if esunBounds.Y >= walletBounds.Y {
+			t.Errorf("帳戶順序沒有更新：玉山 Y=%v，皮夾 Y=%v", esunBounds.Y, walletBounds.Y)
 		}
-	}
-	if foundLunch != "早午餐" {
-		t.Errorf("reading.apply 應更新已開啟的 Entry，子類別 = %q，要 %q", foundLunch, "早午餐")
-	}
-	if got := st.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "麵包店二店・湯包" {
-		t.Errorf("reading.apply 應更新 Home，Title = %q", got)
-	}
-	if form.PastCount() != 0 || form.PastNote() != "已產生 12 次" {
-		t.Errorf("reading.apply 應更新 RecurringForm 游標，PastCount=%d PastNote=%q", form.PastCount(), form.PastNote())
-	}
+	})
+
+	t.Run("EntryAndCategories", func(t *testing.T) {
+		a, tt, base, tx := startedReadingApp(t)
+		tap(t, tt, "記一筆")
+		tt.Frame()
+		wantTexts(t, tt, "午餐", "晚餐")
+
+		tap(t, tt, "類別和標籤", "標籤")
+		tt.Frame()
+		wantTexts(t, tt, "旅行")
+		noTexts(t, tt, "露營")
+
+		updated := readingUpdatedSettings(base)
+		accounts, _ := readingAccountsAndDetail(updated, tx)
+		r := readingFor("2026-11", "", updated, monthOf(tx), accounts, nil)
+		r.subUses = rules.Uses{Counts: map[string]int{"dinner": 9, "lunch": 1}}
+		r.mtUses = rules.MerchantTagUses{Tags: rules.Uses{Counts: map[string]int{"camp": 7}}}
+		r.apply(&a.state)
+		tt.Frame()
+
+		wantTexts(t, tt, "露營", "用過 7 次", "旅行")
+		click(t, tt, "店家")
+		tt.Frame()
+		wantTexts(t, tt, "麵包店二店")
+		noExactTexts(t, tt, "麵包店")
+
+		click(t, tt, "返回")
+		tt.Frame()
+		wantTexts(t, tt, "早午餐", "晚餐")
+		noExactTexts(t, tt, "午餐")
+
+		tap(t, tt, "關閉", "記一筆")
+		tt.Frame()
+		dinnerBounds := access(t, tt, "晚餐").Bounds
+		brunchBounds := access(t, tt, "早午餐").Bounds
+		if dinnerBounds.Y > brunchBounds.Y || (dinnerBounds.Y == brunchBounds.Y && dinnerBounds.X >= brunchBounds.X) {
+			t.Errorf("重新開啟記帳頁後子類別順序沒有更新：晚餐=%+v，早午餐=%+v", dinnerBounds, brunchBounds)
+		}
+	})
+
+	t.Run("RecurringForm", func(t *testing.T) {
+		a, tt, base, tx := startedReadingApp(t)
+		tap(t, tt, "設定", "定期交易", "房租，每月 5 日，下一筆 12/5", "10 號")
+		tt.Frame()
+		wantTexts(t, tt, "有排定日已經過了：儲存時補上 1 筆")
+
+		updated := readingUpdatedSettings(base)
+		accounts, _ := readingAccountsAndDetail(updated, tx)
+		r := readingFor("2026-11", "", updated, monthOf(tx), accounts, nil)
+		r.apply(&a.state)
+		tt.Frame()
+
+		wantTexts(t, tt, "已產生 12 次")
+		noTexts(t, tt, "有排定日已經過了：儲存時補上 1 筆")
+	})
 }
 
 func TestReadingApplyStaleMonthRefreshesCurrentHome(t *testing.T) {
-	st, _, updated, _, newAccounts, newDetail, _ := readingApplyFixture(t)
-	staleHome := view.HomeMonthData{Month: "2026-10"}
-	r := reading{
-		readFor:  readFor{month: "2026-10", today: "2026-11-12", account: "cash"},
-		settings: updated,
-		home:     staleHome,
-		accounts: newAccounts,
-		detail:   &newDetail,
-	}
-	r.apply(&st)
+	a, tt, base, tx := startedReadingApp(t)
+	wantTexts(t, tt, "2026 年 11 月", "麵包店・小籠包")
 
-	home := st.HomeState.Home.Peek()
-	if !home.Ready || len(home.Days) != 1 || home.Days[0].Date != "2026-11-12" || len(home.Days[0].Rows) != 1 {
-		t.Fatalf("reading.apply 收到舊月份時應保留當月 Home 資料，實際 = %+v", home)
+	updated := readingUpdatedSettings(base)
+	accounts, _ := readingAccountsAndDetail(updated, tx)
+	staleTx := readingSampleTx("tx-oct", "2026-10-15", "十月舊拉麵")
+	staleHome := view.HomeMonthData{
+		Month: "2026-10",
+		Days:  []view.DayGroup{{Date: staleTx.Date, Transactions: []view.TransactionView{{Row: staleTx}}}},
 	}
-	row := home.Days[0].Rows[0]
-	if row.TxID != "tx-1" {
-		t.Errorf("reading.apply 收到舊月份時不應替換當月交易，TxID = %q，要 %q", row.TxID, "tx-1")
-	}
-	if row.Title != "麵包店二店・小籠包" {
-		t.Errorf("reading.apply 收到舊月份時應以新設定刷新當月 Home 店家名稱，Title = %q，要 %q", row.Title, "麵包店二店・小籠包")
-	}
-	if row.Swatch != 4 {
-		t.Errorf("reading.apply 收到舊月份時應以新設定刷新當月 Home 子類別樣式，Swatch = %d，要 4", row.Swatch)
-	}
+	r := readingFor("2026-10", "", updated, staleHome, accounts, nil)
+	r.apply(&a.state)
+	tt.Frame()
+
+	wantTexts(t, tt, "2026 年 11 月", "麵包店二店・小籠包")
+	noTexts(t, tt, "2026 年 10 月", "十月舊拉麵", "麵包店・小籠包")
 }
 
-func TestReadingApplyStaleMonthNoOpWhenHomeNotReceived(t *testing.T) {
-	st := screen.New(true, "2026-11-12", screen.Preferences{}, screen.DefaultThemeStore())
-	r := reading{
-		readFor:  readFor{month: "2026-10", today: "2026-11-12"},
-		settings: entrySettings(),
-		home:     view.HomeMonthData{Month: "2026-10"},
-	}
-	r.apply(&st)
+func TestReadingApplyStaleMonthDoesNotPopulateUnreceivedMonth(t *testing.T) {
+	a, tt, base, tx := startedReadingApp(t)
+	wantTexts(t, tt, "2026 年 11 月", "麵包店・小籠包")
 
-	if st.HomeState.Home.Peek().Ready {
-		t.Fatal("當月尚未收到資料時，舊月份 reading 不應填入 Home")
-	}
-	st.RefreshHome()
-	if st.HomeState.Home.Peek().Ready {
-		t.Fatal("舊月份 reading 不應寫入 homeData")
-	}
+	click(t, tt, "2026 年 11 月，選擇月份")
+	click(t, tt, "10 月")
+	tt.Advance(settleTime)
+	tt.Frame()
+	wantTexts(t, tt, "2026 年 10 月", "載入中")
+
+	accounts, _ := readingAccountsAndDetail(base, tx)
+	staleTx := readingSampleTx("tx-nov", today, "十一月舊便當")
+	r := readingFor("2026-11", "", base, monthOf(staleTx), accounts, nil)
+	r.apply(&a.state)
+	tt.Frame()
+
+	wantTexts(t, tt, "2026 年 10 月", "載入中")
+	noTexts(t, tt, "十一月舊便當", "2026 年 11 月", "小籠包")
 }

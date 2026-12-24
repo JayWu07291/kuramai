@@ -11,6 +11,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newThemeState(themes ThemeStore) ThemeState {
+	return ThemeState{
+		Themes:     ui.NewSignalFunc(themes, nil),
+		ThemeDraft: ui.NewSignal[*ThemeDraft](nil),
+		open:       ui.NewSignal(false),
+		picker:     ui.NewSignal(""),
+	}
+}
+
 func (a *App) OpenThemes() { a.ThemeState.open.Set(true) }
 
 func (a *App) CloseThemes() {

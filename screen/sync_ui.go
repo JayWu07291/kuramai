@@ -12,6 +12,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newSyncState() SyncState {
+	return SyncState{
+		Sync:          ui.NewSignal(SyncStatus{}),
+		Snapshots:     ui.NewSignalFunc(SnapshotList{}, nil),
+		PairError:     ui.NewSignal(""),
+		PairText:      ui.NewSignal(""),
+		Snapshot:      ui.NewSignal[*SnapshotSheet](nil),
+		syncing:       ui.NewSignal(false),
+		open:          ui.NewSignal(false),
+		divergence:    ui.NewSignal(false),
+		snapshotsOpen: ui.NewSignal(false),
+		pair:          ui.NewSignal(PairNone),
+		keyID:         ui.NewSignal(""),
+		update:        ui.NewSignal(false),
+	}
+}
+
 type PairCode struct {
 	Creds          sync.Credentials
 	ClearClipboard bool
@@ -118,15 +135,15 @@ func (a *App) DivergenceOpen() bool {
 	return a.SyncState.divergence.Get() && a.SyncAlert() == AlertDiverged
 }
 
-func (a *App) OpenSnapshots() { a.SyncState.snapshots.Set(true) }
+func (a *App) OpenSnapshots() { a.SyncState.snapshotsOpen.Set(true) }
 
 func (a *App) CloseSnapshots() {
 	a.SyncState.Snapshot.Set(nil)
-	a.SyncState.snapshots.Set(false)
+	a.SyncState.snapshotsOpen.Set(false)
 }
 
 func (a *App) SnapshotsOpen() bool {
-	return a.SyncState.snapshots.Get() && a.SyncState.Sync.Get().Paired
+	return a.SyncState.snapshotsOpen.Get() && a.SyncState.Sync.Get().Paired
 }
 
 func (a *App) OpenPairing(m PairMode) {

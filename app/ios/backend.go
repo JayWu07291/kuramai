@@ -348,9 +348,7 @@ func (r reading) apply(st *screen.App) {
 		return
 	}
 	st.SetSettings(r.settings, r.subUses, r.mtUses)
-	st.RefreshCategories()
-	st.RefreshEntryDefaults()
-	st.FollowRecurringCursor()
+	st.RefreshSettingsDomains()
 	if r.home.Month == st.HomeState.Month.Peek() {
 		st.SetHomeMonth(r.home)
 	} else {

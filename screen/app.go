@@ -1,7 +1,6 @@
 package screen
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -105,18 +104,18 @@ type RecurringState struct {
 }
 
 type SyncState struct {
-	Sync       *ui.Signal[SyncStatus]
-	Snapshots  *ui.Signal[SnapshotList]
-	PairError  *ui.Signal[string]
-	PairText   *ui.Signal[string]
-	Snapshot   *ui.Signal[*SnapshotSheet]
-	syncing    *ui.Signal[bool]
-	open       *ui.Signal[bool]
-	divergence *ui.Signal[bool]
-	snapshots  *ui.Signal[bool]
-	pair       *ui.Signal[PairMode]
-	keyID      *ui.Signal[string]
-	update     *ui.Signal[bool]
+	Sync          *ui.Signal[SyncStatus]
+	Snapshots     *ui.Signal[SnapshotList]
+	PairError     *ui.Signal[string]
+	PairText      *ui.Signal[string]
+	Snapshot      *ui.Signal[*SnapshotSheet]
+	syncing       *ui.Signal[bool]
+	open          *ui.Signal[bool]
+	divergence    *ui.Signal[bool]
+	pair          *ui.Signal[PairMode]
+	keyID         *ui.Signal[string]
+	update        *ui.Signal[bool]
+	snapshotsOpen *ui.Signal[bool]
 }
 
 type ThemeState struct {
@@ -152,108 +151,17 @@ type App struct {
 
 func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 	month := MonthOf(today)
-	home := HomeState{
-		Month:          ui.NewSignal(month),
-		Home:           ui.NewSignalFunc(Home{}, nil),
-		Calendar:       ui.NewSignalFunc(view.CalendarMonthData{}, nil),
-		Search:         ui.NewSignalFunc(SearchResults{}, nil),
-		SearchOpen:     ui.NewSignal(false),
-		SearchQuery:    ui.NewSignal(""),
-		Streak:         ui.NewSignal(view.StreakInfo{}),
-		RingMode:       ui.NewSignal(RingBalance),
-		CalendarOpen:   ui.NewSignal(false),
-		PickedDay:      ui.NewSignal(""),
-		streakReceived: ui.NewSignal(false),
-	}
-	entry := EntryState{
-		Entry:            ui.NewSignal[*Entry](nil),
-		Preferences:      ui.NewSignal(prefs),
-		PreferencesError: ui.NewSignal(""),
-	}
-	accounts := AccountsState{
-		Accounts:      ui.NewSignalFunc(Accounts{}, nil),
-		AccountForm:   ui.NewSignal[*AccountForm](nil),
-		OpeningForm:   ui.NewSignal[*OpeningForm](nil),
-		CashCount:     ui.NewSignal[*CashCountForm](nil),
-		SellForm:      ui.NewSignal[*SellForm](nil),
-		AccountDetail: ui.NewSignal[*view.AccountDetailData](nil),
-		AccountPage:   ui.NewSignal[*AccountPage](nil),
-		accountsData:  ui.NewSignalFunc(view.AccountsData{}, nil),
-		ratesVer:      ui.NewSignal(0),
-		accountPageID: ui.NewSignal(""),
-	}
-	categories := CategoriesState{
-		CategoriesOpen:   ui.NewSignal(false),
-		CategoriesKind:   ui.NewSignal(rules.Kind("")),
-		Categories:       ui.NewSignalFunc(Categories{}, nil),
-		CategoryForm:     ui.NewSignal[*CategoryForm](nil),
-		SubcategoryForm:  ui.NewSignal[*SubcategoryForm](nil),
-		TagForm:          ui.NewSignal[*NameForm](nil),
-		MerchantForm:     ui.NewSignal[*NameForm](nil),
-		CategoriesChange: ui.NewSignal(FormChange{}),
-	}
-	stats := StatsState{
-		Stats:      ui.NewSignalFunc(StatsResults{}, nil),
-		StatsDrill: ui.NewSignalFunc(StatsDrillResults{}, nil),
-		tab:        ui.NewSignal(view.TabExpense),
-		period:     ui.NewSignal(view.PeriodMonth),
-		month:      ui.NewSignal(month),
-		year:       ui.NewSignal(today[:4]),
-		span:       ui.NewSignal(DateRange{Start: month + "-01", End: today}),
-		charts:     ui.NewSignal([4]ChartMode{ChartRing, ChartBars, ChartBars, ChartBars}),
-		ascending:  ui.NewSignal(false),
-		pick:       ui.NewSignal(""),
-		results:    ui.NewSignalFunc(map[view.StatsQuery]StatsResults(nil), nil),
-		first:      ui.NewSignal(""),
-		known:      ui.NewSignal(false),
-		budget:     ui.NewSignal[*view.BudgetStatus](nil),
-		budgetErr:  ui.NewSignal(""),
-		pages:      ui.NewSignalFunc([]StatsPage(nil), slices.Equal[[]StatsPage]),
-		draft:      ui.NewSignal[*RangeDraft](nil),
-	}
-	budget := BudgetState{
-		Budget:     ui.NewSignal[*view.BudgetStatus](nil),
-		BudgetForm: ui.NewSignal[*BudgetForm](nil),
-		open:       ui.NewSignal(false),
-		month:      ui.NewSignal(month),
-		page:       ui.NewSignalFunc(budgetPage{}, nil),
-	}
-	recurring := RecurringState{
-		Recurring:     ui.NewSignalFunc([]rules.RecurringRule(nil), nil),
-		RecurringForm: ui.NewSignal[*RecurringForm](nil),
-		open:          ui.NewSignal(false),
-	}
-	syncState := SyncState{
-		Sync:       ui.NewSignal(SyncStatus{}),
-		Snapshots:  ui.NewSignalFunc(SnapshotList{}, nil),
-		PairError:  ui.NewSignal(""),
-		PairText:   ui.NewSignal(""),
-		Snapshot:   ui.NewSignal[*SnapshotSheet](nil),
-		syncing:    ui.NewSignal(false),
-		open:       ui.NewSignal(false),
-		divergence: ui.NewSignal(false),
-		snapshots:  ui.NewSignal(false),
-		pair:       ui.NewSignal(PairNone),
-		keyID:      ui.NewSignal(""),
-		update:     ui.NewSignal(false),
-	}
-	themeState := ThemeState{
-		Themes:     ui.NewSignalFunc(themes, nil),
-		ThemeDraft: ui.NewSignal[*ThemeDraft](nil),
-		open:       ui.NewSignal(false),
-		picker:     ui.NewSignal(""),
-	}
 	return App{
 		Tab:             ui.NewSignal(TabHome),
-		HomeState:       home,
-		EntryState:      entry,
-		AccountsState:   accounts,
-		CategoriesState: categories,
-		StatsState:      stats,
-		BudgetState:     budget,
-		RecurringState:  recurring,
-		SyncState:       syncState,
-		ThemeState:      themeState,
+		HomeState:       newHomeState(month),
+		EntryState:      newEntryState(prefs),
+		AccountsState:   newAccountsState(),
+		CategoriesState: newCategoriesState(),
+		StatsState:      newStatsState(today),
+		BudgetState:     newBudgetState(today),
+		RecurringState:  newRecurringState(),
+		SyncState:       newSyncState(),
+		ThemeState:      newThemeState(themes),
 		settingsBase:    ui.NewSignalFunc(rules.Settings{}, nil),
 		settingsReady:   ui.NewSignal(false),
 		thisMonth:       ui.NewSignal(month),
@@ -339,13 +247,17 @@ func (a *App) FollowRecurringCursor() {
 	a.followRecurringCursor(a.settingsBase.Peek())
 }
 
+func (a *App) RefreshSettingsDomains() {
+	a.RefreshCategories()
+	a.RefreshEntryDefaults()
+	a.FollowRecurringCursor()
+}
+
 func (a *App) ApplySettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
 	a.SetSettings(s, subUses, mtUses)
-	a.RefreshCategories()
+	a.RefreshSettingsDomains()
 	a.refreshAccountPage()
-	a.RefreshEntryDefaults()
 	a.RefreshHome()
-	a.FollowRecurringCursor()
 }
 
 func (a *App) SetHomeMonth(data view.HomeMonthData) {
@@ -392,9 +304,7 @@ func (a *App) buildAccounts() {
 		built.Error = failed
 		a.AccountsState.Accounts.Set(built)
 	}
-	if a.AccountsState.accountPageID.Peek() != "" {
-		a.buildAccountPage()
-	}
+	a.refreshAccountPage()
 }
 
 func (a *App) unaskedTodayRates(data view.AccountsData) []string {

@@ -11,6 +11,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newBudgetState(today string) BudgetState {
+	return BudgetState{
+		Budget:     ui.NewSignal[*view.BudgetStatus](nil),
+		BudgetForm: ui.NewSignal[*BudgetForm](nil),
+		open:       ui.NewSignal(false),
+		month:      ui.NewSignal(MonthOf(today)),
+		page:       ui.NewSignalFunc(budgetPage{}, nil),
+	}
+}
+
 const budgetMonths = 12
 
 type budgetPage struct {

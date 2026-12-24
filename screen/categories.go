@@ -5,7 +5,21 @@ import (
 	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
+
+func newCategoriesState() CategoriesState {
+	return CategoriesState{
+		CategoriesOpen:   ui.NewSignal(false),
+		CategoriesKind:   ui.NewSignal(rules.Kind("")),
+		Categories:       ui.NewSignalFunc(Categories{}, nil),
+		CategoryForm:     ui.NewSignal[*CategoryForm](nil),
+		SubcategoryForm:  ui.NewSignal[*SubcategoryForm](nil),
+		TagForm:          ui.NewSignal[*NameForm](nil),
+		MerchantForm:     ui.NewSignal[*NameForm](nil),
+		CategoriesChange: ui.NewSignal(FormChange{}),
+	}
+}
 
 type Categories struct {
 	Ready           bool

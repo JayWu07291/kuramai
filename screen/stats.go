@@ -14,6 +14,29 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newStatsState(today string) StatsState {
+	month := MonthOf(today)
+	return StatsState{
+		Stats:      ui.NewSignalFunc(StatsResults{}, nil),
+		StatsDrill: ui.NewSignalFunc(StatsDrillResults{}, nil),
+		tab:        ui.NewSignal(view.TabExpense),
+		period:     ui.NewSignal(view.PeriodMonth),
+		month:      ui.NewSignal(month),
+		year:       ui.NewSignal(today[:4]),
+		span:       ui.NewSignal(DateRange{Start: month + "-01", End: today}),
+		charts:     ui.NewSignal([4]ChartMode{ChartRing, ChartBars, ChartBars, ChartBars}),
+		ascending:  ui.NewSignal(false),
+		pick:       ui.NewSignal(""),
+		results:    ui.NewSignalFunc(map[view.StatsQuery]StatsResults(nil), nil),
+		first:      ui.NewSignal(""),
+		known:      ui.NewSignal(false),
+		budget:     ui.NewSignal[*view.BudgetStatus](nil),
+		budgetErr:  ui.NewSignal(""),
+		pages:      ui.NewSignalFunc([]StatsPage(nil), slices.Equal[[]StatsPage]),
+		draft:      ui.NewSignal[*RangeDraft](nil),
+	}
+}
+
 type ChartMode int
 
 const (

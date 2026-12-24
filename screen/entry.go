@@ -10,6 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newEntryState(prefs Preferences) EntryState {
+	return EntryState{
+		Entry:            ui.NewSignal[*Entry](nil),
+		Preferences:      ui.NewSignal(prefs),
+		PreferencesError: ui.NewSignal(""),
+	}
+}
+
 type Entry struct {
 	Kind          *ui.Signal[rules.Kind]
 	Amount        *Calculator

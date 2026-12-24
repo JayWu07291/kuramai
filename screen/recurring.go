@@ -11,6 +11,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newRecurringState() RecurringState {
+	return RecurringState{
+		Recurring:     ui.NewSignalFunc([]rules.RecurringRule(nil), nil),
+		RecurringForm: ui.NewSignal[*RecurringForm](nil),
+		open:          ui.NewSignal(false),
+	}
+}
+
 const (
 	scheduleMonths  = 12
 	defaultEndCount = 12

@@ -113,6 +113,10 @@ type bgState struct {
 	task       io.Closer
 }
 
+func (b *bgState) hasWork() bool {
+	return b.writing > 0 || b.pushing > 0 || b.syncing > 0
+}
+
 type shellUI struct {
 	look        *ui.Memo[look]
 	toast       *ui.Signal[toastNote]
