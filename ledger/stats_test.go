@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -146,7 +147,11 @@ func TestStatsDrillDownNarrowsByCategorySubcategoryMerchantAndBucket(t *testing.
 func TestBudgetStatusUsesTodayForTheDailyAllowance(t *testing.T) {
 	s := statsStore(t)
 	mustCommit(t, s, at(9), rules.Rates{}, rules.SaveBudget{Budget: rules.Budget{Total: 3000 * k, ByCategory: map[string]int64{"food": 400 * k, "transport": 100 * k}}})
-	got, err := s.BudgetStatus(bg, "2026-11", "2026-11-11")
+	set, err := s.Settings(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.BudgetStatus(bg, "2026-11", "2026-11-11", set)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,9 +165,41 @@ func TestBudgetStatusUsesTodayForTheDailyAllowance(t *testing.T) {
 	if len(got.ByCategory) != 2 || got.ByCategory[0] != want[0] || got.ByCategory[1] != want[1] {
 		t.Errorf("主類別預算 %+v，要 %+v", got.ByCategory, want)
 	}
-	past, _ := s.BudgetStatus(bg, "2026-11", "2026-12-01")
-	future, _ := s.BudgetStatus(bg, "2027-01", "2026-12-01")
+	past, _ := s.BudgetStatus(bg, "2026-11", "2026-12-01", set)
+	future, _ := s.BudgetStatus(bg, "2027-01", "2026-12-01", set)
 	if past.DailyAvailable != 0 || future.DailyAvailable != 3000*k/31 {
 		t.Errorf("過去月每日 %d、未來月每日 %d，要 0 與 3000/31", past.DailyAvailable, future.DailyAvailable)
+	}
+}
+
+func TestBudgetStatusUsesCallerSettingsWithoutQueryingSettingsTables(t *testing.T) {
+	s := statsStore(t)
+	mustCommit(t, s, at(9), rules.Rates{}, rules.SaveBudget{Budget: rules.Budget{Total: 3000 * k, ByCategory: map[string]int64{"food": 400 * k}}})
+	set, err := s.Settings(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Budget = rules.Budget{Total: 5000 * k, ByCategory: map[string]int64{"transport": 300 * k}}
+
+	rec := &recordingQuerier{inner: s.db}
+	got, err := budgetStatus(bg, rec, "2026-11", "2026-11-11", set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.allQueries) != 1 {
+		t.Fatalf("BudgetStatus 執行了 %d 條查詢，要只查 1 條交易加總", len(rec.allQueries))
+	}
+	sql := rec.allQueries[0].sql
+	for _, table := range []string{"payment_accounts", "FROM categories", "FROM subcategories", "FROM tags", "FROM merchants", "recurring_rules", "budgets"} {
+		if strings.Contains(sql, table) {
+			t.Errorf("BudgetStatus 不應查詢設定表 %q：%s", table, sql)
+		}
+	}
+	if got.TotalLimit != 5000*k || got.TotalSpent != 590*k || got.Remaining != 4410*k || got.DailyAvailable != 4410*k/20 {
+		t.Errorf("總預算未採用呼叫端設定：%+v", got)
+	}
+	want := []view.CategoryBudgetStatus{{CategoryID: "transport", Name: "交通", Limit: 300 * k, Spent: 200 * k, Percent: 200.0 / 300}}
+	if len(got.ByCategory) != 1 || got.ByCategory[0] != want[0] {
+		t.Errorf("主類別預算未採用呼叫端設定：%+v，要 %+v", got.ByCategory, want)
 	}
 }

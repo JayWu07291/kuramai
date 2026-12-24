@@ -195,3 +195,45 @@ func TestTheBudgetPageOpensFromSettingsAndWarnsAtEightyPercent(t *testing.T) {
 	wantTexts(t, tt, "剩餘預算・已用 84%")
 	assertCleanReactivity(t, tt.Tester)
 }
+
+func TestReloadRefreshesBudgetAcrossHomeStatsAndBudgetPage(t *testing.T) {
+	a, tt := statsShown(t)
+	if _, err := a.back.store.Commit(bg, []rules.Change{
+		rules.SaveBudget{Budget: rules.Budget{Total: 1_000_000, ByCategory: map[string]int64{"food": 500_000}}},
+	}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, tt, "預算")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩餘預算", "$580", "$420 / $500")
+
+	if _, err := a.back.store.Commit(bg, []rules.Change{
+		rules.SaveBudget{Budget: rules.Budget{Total: 2_000_000, ByCategory: map[string]int64{"food": 800_000}}},
+	}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	a.reload()
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩餘預算", "$1,580", "$420 / $800")
+
+	click(t, tt, "返回")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩 $1,580・每日可用 $83", "21%")
+
+	click(t, tt, "首頁")
+	tt.Advance(settleTime)
+	click(t, tt, "月結餘 $47,580，點一下切換到預算")
+	tt.Frame()
+	wantTexts(t, tt, "剩餘預算", "$1,580", "每日可用 $83")
+
+	pickMonth(t, tt, "10 月")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩餘預算", "$1,900")
+	assertCleanReactivity(t, tt.Tester)
+}
