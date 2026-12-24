@@ -23,8 +23,8 @@ func sampleLunchUsage() rules.ItemUsage {
 func lunchEntry(t *testing.T, p screen.Preferences) *screen.App {
 	t.Helper()
 	a := newEntry(t, p)
-	a.Entry.Get().ChooseSubcategory("lunch")
-	sub, ok := a.Entry.Get().ItemsWanted()
+	a.EntryState.Entry.Get().ChooseSubcategory("lunch")
+	sub, ok := a.EntryState.Entry.Get().ItemsWanted()
 	if !ok {
 		t.Fatal("選了子類別後，沒有要讀品項使用紀錄")
 	}
@@ -49,8 +49,8 @@ func assertItemRows(t *testing.T, got []screen.ItemRow, want ...string) {
 
 func TestChoosingAFrequentItemFillsItsLastAmountAccountAndMethod(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
-	a.Entry.Get().ChooseItem("牛肉麵")
-	e := a.Entry.Get()
+	a.EntryState.Entry.Get().ChooseItem("牛肉麵")
+	e := a.EntryState.Entry.Get()
 	if e.Item.Get() != "牛肉麵" || e.Amount.Display() != "160" || e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodCard {
 		t.Errorf("品項 %q 金額 %q 帳戶 %s 方式 %s，要 牛肉麵 160 esun card", e.Item.Get(), e.Amount.Display(), e.AccountID.Get(), e.Method.Get())
 	}
@@ -58,12 +58,12 @@ func TestChoosingAFrequentItemFillsItsLastAmountAccountAndMethod(t *testing.T) {
 
 func TestFrequentItemsAreTheUsedItemsInOrderOfUse(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{})
-	assertItemRows(t, a.Entry.Get().FrequentItems(), "牛肉麵", "午餐")
+	assertItemRows(t, a.EntryState.Entry.Get().FrequentItems(), "牛肉麵", "午餐")
 }
 
 func TestTheItemNamedAfterTheSubcategoryIsAFrequentItemLikeAnyOther(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{})
-	rows := a.Entry.Get().FrequentItems()
+	rows := a.EntryState.Entry.Get().FrequentItems()
 	if i := slices.IndexFunc(rows, func(r screen.ItemRow) bool { return r.Label == "午餐" }); i < 0 || rows[i].Item != "午餐" {
 		t.Errorf("常用品項 %+v，「午餐」要是品項午餐", rows)
 	}
@@ -71,8 +71,8 @@ func TestTheItemNamedAfterTheSubcategoryIsAFrequentItemLikeAnyOther(t *testing.T
 
 func TestANewEntryChoosesNoItem(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{})
-	if a.Entry.Get().Item.Get() != "" {
-		t.Errorf("品項 = %q，新交易的品項要是空的", a.Entry.Get().Item.Get())
+	if a.EntryState.Entry.Get().Item.Get() != "" {
+		t.Errorf("品項 = %q，新交易的品項要是空的", a.EntryState.Entry.Get().Item.Get())
 	}
 }
 
@@ -85,10 +85,10 @@ func TestTheLastAmountIsDropped(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := lunchEntry(t, screen.Preferences{})
-			a.Entry.Get().ChooseItem("牛肉麵")
-			change(a.Entry.Get())
-			if a.Entry.Get().Amount.Display() != "0" {
-				t.Errorf("金額 = %q，要丟掉上次的金額", a.Entry.Get().Amount.Display())
+			a.EntryState.Entry.Get().ChooseItem("牛肉麵")
+			change(a.EntryState.Entry.Get())
+			if a.EntryState.Entry.Get().Amount.Display() != "0" {
+				t.Errorf("金額 = %q，要丟掉上次的金額", a.EntryState.Entry.Get().Amount.Display())
 			}
 		})
 	}
@@ -96,49 +96,49 @@ func TestTheLastAmountIsDropped(t *testing.T) {
 
 func TestAnAmountTheUserTypedIsNotReplacedByTheLastAmount(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{})
-	press(a.Entry.Get(), "9", "0")
-	a.Entry.Get().ChooseItem("牛肉麵")
-	if a.Entry.Get().Amount.Display() != "90" {
-		t.Errorf("金額 = %q，要留下使用者輸入的 90", a.Entry.Get().Amount.Display())
+	press(a.EntryState.Entry.Get(), "9", "0")
+	a.EntryState.Entry.Get().ChooseItem("牛肉麵")
+	if a.EntryState.Entry.Get().Amount.Display() != "90" {
+		t.Errorf("金額 = %q，要留下使用者輸入的 90", a.EntryState.Entry.Get().Amount.Display())
 	}
 }
 
 func TestAFrequentItemOfAnotherCurrencyFillsNoAmount(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{})
-	a.Entry.Get().ChooseCurrency("JPY")
-	a.Entry.Get().ChooseItem("牛肉麵")
-	if a.Entry.Get().Amount.Display() != "0" || a.Entry.Get().AccountID.Get() != "esun" {
-		t.Errorf("金額 %q 帳戶 %s，要不帶入金額、帳戶 esun", a.Entry.Get().Amount.Display(), a.Entry.Get().AccountID.Get())
+	a.EntryState.Entry.Get().ChooseCurrency("JPY")
+	a.EntryState.Entry.Get().ChooseItem("牛肉麵")
+	if a.EntryState.Entry.Get().Amount.Display() != "0" || a.EntryState.Entry.Get().AccountID.Get() != "esun" {
+		t.Errorf("金額 %q 帳戶 %s，要不帶入金額、帳戶 esun", a.EntryState.Entry.Get().Amount.Display(), a.EntryState.Entry.Get().AccountID.Get())
 	}
 }
 
 func TestWithoutARecordOnThisIPhoneThePaymentIsTheGlobalLastUse(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{})
-	if a.Entry.Get().AccountID.Get() != "esun" || a.Entry.Get().Method.Get() != rules.MethodCard {
-		t.Errorf("付款 = %s %s，要全域上次使用的 esun card", a.Entry.Get().AccountID.Get(), a.Entry.Get().Method.Get())
+	if a.EntryState.Entry.Get().AccountID.Get() != "esun" || a.EntryState.Entry.Get().Method.Get() != rules.MethodCard {
+		t.Errorf("付款 = %s %s，要全域上次使用的 esun card", a.EntryState.Entry.Get().AccountID.Get(), a.EntryState.Entry.Get().Method.Get())
 	}
 }
 
 func TestTheRecordOnThisIPhoneWinsOverTheGlobalLastUse(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
-	if a.Entry.Get().AccountID.Get() != "cash" {
-		t.Errorf("帳戶 = %s，要這台上次使用的 cash", a.Entry.Get().AccountID.Get())
+	if a.EntryState.Entry.Get().AccountID.Get() != "cash" {
+		t.Errorf("帳戶 = %s，要這台上次使用的 cash", a.EntryState.Entry.Get().AccountID.Get())
 	}
 }
 
 func TestTheGlobalLastUseKeepsTheAccountTheUserChose(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().ChooseAccount("cash")
-	a.Entry.Get().ChooseSubcategory("lunch")
+	a.EntryState.Entry.Get().ChooseAccount("cash")
+	a.EntryState.Entry.Get().ChooseSubcategory("lunch")
 	a.SetItemUsage("lunch", sampleLunchUsage())
-	if a.Entry.Get().AccountID.Get() != "cash" {
-		t.Errorf("帳戶 = %s，要使用者選的 cash", a.Entry.Get().AccountID.Get())
+	if a.EntryState.Entry.Get().AccountID.Get() != "cash" {
+		t.Errorf("帳戶 = %s，要使用者選的 cash", a.EntryState.Entry.Get().AccountID.Get())
 	}
 }
 
 func TestAnArchivedAccountUsedLastOnThisIPhoneGivesWayToTheGlobalLastUse(t *testing.T) {
 	a := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "old", PaymentMethod: rules.MethodCash}})
-	if a.Entry.Get().AccountID.Get() != "esun" || a.Entry.Get().Method.Get() != rules.MethodCard {
-		t.Errorf("付款 = %s %s，要全域上次使用的 esun card", a.Entry.Get().AccountID.Get(), a.Entry.Get().Method.Get())
+	if a.EntryState.Entry.Get().AccountID.Get() != "esun" || a.EntryState.Entry.Get().Method.Get() != rules.MethodCard {
+		t.Errorf("付款 = %s %s，要全域上次使用的 esun card", a.EntryState.Entry.Get().AccountID.Get(), a.EntryState.Entry.Get().Method.Get())
 	}
 }

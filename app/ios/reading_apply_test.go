@@ -123,14 +123,14 @@ func TestReadingApplyRefreshesAllDomains(t *testing.T) {
 	}
 	r.apply(&st)
 
-	if got := len(st.Categories.Peek().Tags); got != len(updated.Tags) {
+	if got := len(st.CategoriesState.Categories.Peek().Tags); got != len(updated.Tags) {
 		t.Errorf("reading.apply 應更新 Categories，標籤數 = %d，要 %d", got, len(updated.Tags))
 	}
-	if got := st.AccountPage.Peek().Months[0].Rows[0].Title; got != "麵包店二店・小籠包" {
+	if got := st.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "麵包店二店・小籠包" {
 		t.Errorf("reading.apply 應更新 AccountPage，Title = %q", got)
 	}
 	foundLunch := ""
-	for _, c := range st.Entry.Peek().Subcategories() {
+	for _, c := range st.EntryState.Entry.Peek().Subcategories() {
 		if c.ID == "lunch" {
 			foundLunch = c.Name
 		}
@@ -138,7 +138,7 @@ func TestReadingApplyRefreshesAllDomains(t *testing.T) {
 	if foundLunch != "早午餐" {
 		t.Errorf("reading.apply 應更新已開啟的 Entry，子類別 = %q，要 %q", foundLunch, "早午餐")
 	}
-	if got := st.Home.Peek().Days[0].Rows[0].Title; got != "麵包店二店・湯包" {
+	if got := st.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "麵包店二店・湯包" {
 		t.Errorf("reading.apply 應更新 Home，Title = %q", got)
 	}
 	if form.PastCount() != 0 || form.PastNote() != "已產生 12 次" {
@@ -158,7 +158,7 @@ func TestReadingApplyDoesNotRebuildHomeForStaleMonth(t *testing.T) {
 	}
 	r.apply(&st)
 
-	if got := st.Home.Peek().Days[0].Rows[0].Title; got != "麵包店・小籠包" {
+	if got := st.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "麵包店・小籠包" {
 		t.Errorf("reading.apply 收到舊月份時不應以舊 homeData 重建 Home，Title = %q，要 %q", got, "麵包店・小籠包")
 	}
 }

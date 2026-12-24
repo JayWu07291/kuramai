@@ -86,7 +86,7 @@ func rowItems(rows []screen.HomeRow) []cardItem {
 }
 
 func (a *app) markOpened(items []cardItem) []cardItem {
-	e := a.state.Entry.Get()
+	e := a.state.EntryState.Entry.Get()
 	if e == nil || !a.entry.grow {
 		return items
 	}
@@ -252,7 +252,7 @@ func (a *app) txRow(it cardItem) {
 func (a *app) openRow(r screen.HomeRow, from ui.Rect) {
 	a.entry.from, a.entry.grow = from, !r.Transfer
 	a.state.OpenTransaction(r.TxID)
-	if a.state.Entry.Peek() == nil {
+	if a.state.EntryState.Entry.Peek() == nil {
 		a.entry.grow = false
 	}
 }

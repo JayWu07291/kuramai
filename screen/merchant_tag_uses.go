@@ -37,7 +37,7 @@ func choiceNamed(choices []Choice, name string) (Choice, bool) {
 }
 
 func (a *App) EntryNewMerchant(name string) (Submission, bool) {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	name = strings.TrimSpace(name)
 	if e == nil || name == "" || e.Kind.Peek() == rules.KindTransfer {
 		return Submission{}, false
@@ -46,12 +46,12 @@ func (a *App) EntryNewMerchant(name string) (Submission, bool) {
 		e.ChooseMerchant(m.ID)
 		return Submission{}, false
 	}
-	a.MerchantForm.Set(&NameForm{Name: ui.NewSignal(name), Change: ui.NewSignal(FormChange{}), forEntry: true})
+	a.CategoriesState.MerchantForm.Set(&NameForm{Name: ui.NewSignal(name), Change: ui.NewSignal(FormChange{}), forEntry: true})
 	return a.MerchantSave()
 }
 
 func (a *App) EntryNewTag(name string) (Submission, bool) {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	name = strings.TrimSpace(name)
 	if e == nil || name == "" {
 		return Submission{}, false
@@ -62,6 +62,6 @@ func (a *App) EntryNewTag(name string) (Submission, bool) {
 		}
 		return Submission{}, false
 	}
-	a.TagForm.Set(&NameForm{Name: ui.NewSignal(name), Change: ui.NewSignal(FormChange{}), forEntry: true})
+	a.CategoriesState.TagForm.Set(&NameForm{Name: ui.NewSignal(name), Change: ui.NewSignal(FormChange{}), forEntry: true})
 	return a.TagSave()
 }

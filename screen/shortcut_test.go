@@ -14,7 +14,7 @@ func openShortcut(t *testing.T, raw string) *screen.Entry {
 		t.Fatalf("%s 沒有打開記一筆", raw)
 	}
 	useSettings(a, entrySettings())
-	return a.Entry.Get()
+	return a.EntryState.Entry.Get()
 }
 
 type filled struct {
@@ -50,7 +50,7 @@ func TestAShortcutAccountMatchesANameBeforeAnID(t *testing.T) {
 	s := entrySettings()
 	s.PaymentAccounts[0].Name = "esun"
 	useSettings(a, s)
-	if got := a.Entry.Get().AccountID.Get(); got != "cash" {
+	if got := a.EntryState.Entry.Get().AccountID.Get(); got != "cash" {
 		t.Errorf("帳戶 %s，要名稱是 esun 的 cash", got)
 	}
 }
@@ -105,8 +105,8 @@ func TestAShortcutAccountMissingFromTheCacheIsFoundInTheRead(t *testing.T) {
 	cached.PaymentAccounts = cached.PaymentAccounts[:1]
 	useSettings(a, cached)
 	useSettings(a, entrySettings())
-	if a.Entry.Get().AccountID.Get() != "esun" || a.Entry.Get().Method.Get() != rules.MethodEPay {
-		t.Errorf("帳戶 %s，付款方式 %s", a.Entry.Get().AccountID.Get(), a.Entry.Get().Method.Get())
+	if a.EntryState.Entry.Get().AccountID.Get() != "esun" || a.EntryState.Entry.Get().Method.Get() != rules.MethodEPay {
+		t.Errorf("帳戶 %s，付款方式 %s", a.EntryState.Entry.Get().AccountID.Get(), a.EntryState.Entry.Get().Method.Get())
 	}
 }
 
@@ -116,9 +116,9 @@ func TestAnAccountChosenBeforeTheReadIsKeptOverTheShortcut(t *testing.T) {
 	cached := entrySettings()
 	cached.PaymentAccounts = cached.PaymentAccounts[:1]
 	useSettings(a, cached)
-	a.Entry.Get().ChooseAccount("cash")
+	a.EntryState.Entry.Get().ChooseAccount("cash")
 	useSettings(a, entrySettings())
-	if got := a.Entry.Get().AccountID.Get(); got != "cash" {
+	if got := a.EntryState.Entry.Get().AccountID.Get(); got != "cash" {
 		t.Errorf("帳戶 %s，要自己選的 cash", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestATestAppShortcutFillsTheNewEntry(t *testing.T) {
 func TestAURLThatIsNotANewEntryShortcutOpensNoEntry(t *testing.T) {
 	for _, raw := range []string{"kuramai://oauth/callback?code=x", "https://example.com/new?amount=1", "kuramai:new"} {
 		a := newApp(screen.Preferences{})
-		if a.OpenShortcut(raw, today) || a.Entry.Get() != nil {
+		if a.OpenShortcut(raw, today) || a.EntryState.Entry.Get() != nil {
 			t.Errorf("%s 打開了記一筆", raw)
 		}
 	}

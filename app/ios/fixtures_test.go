@@ -327,7 +327,7 @@ func homeShows(t *testing.T, h screen.Home) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
 	h.Ready = true
-	a.state.Home.Set(h)
+	a.state.HomeState.Home.Set(h)
 	return a, tester(a)
 }
 

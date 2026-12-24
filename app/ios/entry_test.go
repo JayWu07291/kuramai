@@ -78,7 +78,7 @@ func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 
 func TestAnInputErrorIsShownInTheEntryWithoutSending(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.Peek().ChooseSubcategory("")
+	a.state.EntryState.Entry.Peek().ChooseSubcategory("")
 	tap(t, tt, "9", "OK")
 	tt.Frame()
 	wantPrefix(t, tt, "沒有存成：")

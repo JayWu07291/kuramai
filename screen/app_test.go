@@ -32,13 +32,13 @@ func TestTheAppHasFiveTabs(t *testing.T) {
 
 func TestTheHomeWaitsForItsMonth(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	if a.Home.Get().Ready {
+	if a.HomeState.Home.Get().Ready {
 		t.Error("還沒收到這個月的資料，首頁就顯示了")
 	}
 	useSettings(a, homeSettings())
 	a.SetHomeMonth(monthTotals(180_000, 0))
-	if !a.Home.Get().Ready || a.Home.Get().Expense.Text != "$-180" {
-		t.Errorf("收到這個月的資料後，首頁是 %+v", a.Home.Get())
+	if !a.HomeState.Home.Get().Ready || a.HomeState.Home.Get().Expense.Text != "$-180" {
+		t.Errorf("收到這個月的資料後，首頁是 %+v", a.HomeState.Home.Get())
 	}
 }
 
@@ -60,7 +60,7 @@ func TestInjectedQueryResultsAreKeptForTheirScreens(t *testing.T) {
 	a.SetSearchResults("拉麵", []view.TransactionView{{Row: pendingTx}})
 	a.SetStreak(view.StreakInfo{Days: 3, RecordedToday: true})
 	a.SetBudget(view.BudgetStatus{Month: "2026-11", TotalLimit: 1_000_000})
-	if a.Search.Get().Query != "拉麵" || len(a.Search.Get().Rows) != 1 || a.Streak.Get().Days != 3 || a.Budget.Get() == nil || a.Budget.Get().TotalLimit != 1_000_000 {
-		t.Errorf("搜尋 %+v、連續記帳 %+v、預算 %+v", a.Search.Get(), a.Streak.Get(), a.Budget.Get())
+	if a.HomeState.Search.Get().Query != "拉麵" || len(a.HomeState.Search.Get().Rows) != 1 || a.HomeState.Streak.Get().Days != 3 || a.Budget.Get() == nil || a.Budget.Get().TotalLimit != 1_000_000 {
+		t.Errorf("搜尋 %+v、連續記帳 %+v、預算 %+v", a.HomeState.Search.Get(), a.HomeState.Streak.Get(), a.Budget.Get())
 	}
 }

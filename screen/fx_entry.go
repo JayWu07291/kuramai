@@ -295,13 +295,13 @@ func (e *Entry) FxGainLoss() string {
 }
 
 func (a *App) entryFx() {
-	if e := a.Entry.Peek(); e != nil {
+	if e := a.EntryState.Entry.Peek(); e != nil {
 		e.fx.online.Set(a.online.Peek())
 	}
 }
 
 func (a *App) EntryRateRead(currency, date string, rate rules.Rate, err error) {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	if e == nil {
 		return
 	}

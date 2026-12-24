@@ -18,7 +18,7 @@ const (
 )
 
 func (a *app) currentRoute() screenRoute {
-	if a.state.CategoriesOpen.Get() && a.state.Entry.Get() == nil {
+	if a.state.CategoriesState.CategoriesOpen.Get() && a.state.EntryState.Entry.Get() == nil {
 		return routeCategories
 	}
 	return routeMain
@@ -29,17 +29,17 @@ func (a *app) view() {
 	c := ui.Current()
 	a.saveThemesOnChange()
 	ui.Effect(func() { applyLook(c, a.look.Get()) })
-	ui.Watch(a.state.Entry.Get, func(e, _ *screen.Entry) {
+	ui.Watch(a.state.EntryState.Entry.Get, func(e, _ *screen.Entry) {
 		if e == nil {
 			a.resetEntryOverlays()
 		}
 	})
-	ui.Watch(a.state.CashCount.Get, func(f, _ *screen.CashCountForm) {
+	ui.Watch(a.state.AccountsState.CashCount.Get, func(f, _ *screen.CashCountForm) {
 		if f == nil {
 			a.accounts.askingDelete.Set(false)
 		}
 	})
-	ui.Watch(a.state.AccountForm.Get, func(f, _ *screen.AccountForm) {
+	ui.Watch(a.state.AccountsState.AccountForm.Get, func(f, _ *screen.AccountForm) {
 		if f == nil {
 			a.resetAccountFormOverlays()
 		}
@@ -61,11 +61,11 @@ func (a *app) view() {
 func (a *app) entryLayer() {
 	safe := ui.Current().SafeArea()
 	ui.Show(func() bool {
-		return a.state.Entry.Get() != nil
+		return a.state.EntryState.Entry.Get() != nil
 	}, func() {
 		motionAttrs := []s.Attr{ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})), s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100))}
 		entryBody := func() {
-			ui.DynamicOn(a.state.Entry.Get, func(e *screen.Entry) {
+			ui.DynamicOn(a.state.EntryState.Entry.Get, func(e *screen.Entry) {
 				if e != nil {
 					a.entryView(e)
 				}

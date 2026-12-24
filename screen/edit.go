@@ -161,7 +161,7 @@ func (a *App) OpenTransaction(id string) {
 }
 
 func (a *App) EntryDelete() (Submission, bool) {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	if e == nil || !e.Editing() || e.isSending() {
 		return Submission{}, false
 	}

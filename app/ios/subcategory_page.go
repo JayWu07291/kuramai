@@ -11,7 +11,7 @@ import (
 )
 
 func (a *app) mainIcon(id string) *ui.SVG {
-	cats := a.state.Categories.Get()
+	cats := a.state.CategoriesState.Categories.Get()
 	for _, list := range []screen.CategoryList{cats.Expense, cats.Income} {
 		for _, g := range list.Categories {
 			if g.ID == id {
@@ -23,7 +23,7 @@ func (a *app) mainIcon(id string) *ui.SVG {
 }
 
 func (a *app) subcategoryPage() {
-	ui.DynamicOn(a.state.SubcategoryForm.Get, func(f *screen.SubcategoryForm) {
+	ui.DynamicOn(a.state.CategoriesState.SubcategoryForm.Get, func(f *screen.SubcategoryForm) {
 		if f == nil {
 			return
 		}

@@ -335,7 +335,7 @@ func readLedger(ctx context.Context, reader ledgerReader, f readFor, syncMeta fu
 func (r reading) apply(st *screen.App) {
 	if r.err != nil {
 		err := readError(r.err)
-		if r.month == st.Month.Peek() {
+		if r.month == st.HomeState.Month.Peek() {
 			st.SetHomeError(err.Error())
 		}
 		st.AccountsFailed(err)
@@ -363,7 +363,7 @@ func (r reading) apply(st *screen.App) {
 	if r.today == today {
 		st.SetStreak(r.streak)
 	}
-	if r.month == st.Month.Peek() && r.today == today {
+	if r.month == st.HomeState.Month.Peek() && r.today == today {
 		st.SetBudget(r.budget)
 	}
 	switch {
@@ -429,7 +429,7 @@ func readMonthFrom(ctx context.Context, reader ledgerReader, month, today string
 }
 
 func (r monthReading) apply(st *screen.App) {
-	if r.month != st.Month.Peek() {
+	if r.month != st.HomeState.Month.Peek() {
 		return
 	}
 	if r.err != nil {

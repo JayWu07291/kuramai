@@ -450,7 +450,7 @@ func policyForKind(kind rules.Kind) lastUsePolicy {
 }
 
 func (a *App) EntrySave(now time.Time, save func(Preferences) error) (Submission, bool) {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	if e == nil || a.changeSending != nil {
 		return Submission{}, false
 	}
@@ -484,30 +484,30 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (Submission
 }
 
 func (a *App) OpenEntry(today string) {
-	a.openEntry(newEntry(today, a.Preferences.Peek()))
+	a.openEntry(newEntry(today, a.EntryState.Preferences.Peek()))
 }
 
 func (a *App) openEntry(e *Entry) {
-	if cur := a.Entry.Peek(); cur != nil && cur.isSending() {
+	if cur := a.EntryState.Entry.Peek(); cur != nil && cur.isSending() {
 		return
 	}
 	if e.today == "" {
 		e.today = a.today.Peek()
 	}
-	a.Entry.Set(e)
+	a.EntryState.Entry.Set(e)
 	a.entryFx()
 	a.entryUse()
 }
 
 func (a *App) CloseEntry() {
-	if e := a.Entry.Peek(); e != nil && e.isSending() {
+	if e := a.EntryState.Entry.Peek(); e != nil && e.isSending() {
 		return
 	}
-	a.Entry.Set(nil)
+	a.EntryState.Entry.Set(nil)
 }
 
 func (a *App) entryUse() {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	if e == nil || !a.settingsReady.Peek() {
 		return
 	}
@@ -524,18 +524,18 @@ func (a *App) remember(r entryLastUse) {
 	if !policy.saves {
 		return
 	}
-	p := a.Preferences.Peek()
+	p := a.EntryState.Preferences.Peek()
 	*policy.slot(&p) = r.use
-	if p == a.Preferences.Peek() {
+	if p == a.EntryState.Preferences.Peek() {
 		return
 	}
 	a.keep(p, r.save)
 }
 
 func (a *App) keep(p Preferences, save func(Preferences) error) {
-	a.Preferences.Set(p)
-	a.PreferencesError.Set("")
+	a.EntryState.Preferences.Set(p)
+	a.EntryState.PreferencesError.Set("")
 	if err := save(p); err != nil {
-		a.PreferencesError.Set(err.Error())
+		a.EntryState.PreferencesError.Set(err.Error())
 	}
 }

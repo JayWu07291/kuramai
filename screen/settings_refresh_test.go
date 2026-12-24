@@ -77,7 +77,7 @@ func TestSetSettingsDoesNotRebuildOtherDomains(t *testing.T) {
 	base := settingsFixture()
 
 	a.SetSettings(base, rules.Uses{}, rules.MerchantTagUses{})
-	if got := len(a.Categories.Peek().Tags); got != 0 {
+	if got := len(a.CategoriesState.Categories.Peek().Tags); got != 0 {
 		t.Errorf("SetSettings 不應重建分類，實際有 %d 個標籤", got)
 	}
 
@@ -104,16 +104,16 @@ func TestSetSettingsDoesNotRebuildOtherDomains(t *testing.T) {
 	if got := a.LedgerSettings().Tags; len(got) != len(updated.Tags) {
 		t.Fatalf("SetSettings 應儲存新的設定標籤，實際 %d 個", len(got))
 	}
-	if got := len(a.Categories.Peek().Tags); got != 0 {
+	if got := len(a.CategoriesState.Categories.Peek().Tags); got != 0 {
 		t.Errorf("SetSettings 不應隱式更新 Categories，實際有 %d 個標籤", got)
 	}
-	if got := a.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("SetSettings 不應隱式重建 AccountPage，Title = %q，要 %q", got, "鼎泰豐・小籠包")
 	}
-	if got := choiceName(t, a.Entry.Peek().Subcategories(), "lunch"); got != "午餐" {
+	if got := choiceName(t, a.EntryState.Entry.Peek().Subcategories(), "lunch"); got != "午餐" {
 		t.Errorf("SetSettings 不應隱式更新已開啟的 Entry，子類別 = %q，要 %q", got, "午餐")
 	}
-	if got := a.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("SetSettings 不應隱式重建 Home，Title = %q，要 %q", got, "鼎泰豐・小籠包")
 	}
 	if f.PastCount() != 1 {
@@ -122,10 +122,10 @@ func TestSetSettingsDoesNotRebuildOtherDomains(t *testing.T) {
 
 	a.CloseEntry()
 	a.OpenEntry(today)
-	if got := names(a.Entry.Peek().Subcategories())[0]; got != "晚餐" {
+	if got := names(a.EntryState.Entry.Peek().Subcategories())[0]; got != "晚餐" {
 		t.Errorf("新開啟的 Entry 應讀到快取的子類別使用次數，首項 = %q，要 %q", got, "晚餐")
 	}
-	if got := names(a.Entry.Peek().Tags())[0]; got != "露營" {
+	if got := names(a.EntryState.Entry.Peek().Tags())[0]; got != "露營" {
 		t.Errorf("新開啟的 Entry 應讀到快取的標籤使用次數，首項 = %q，要 %q", got, "露營")
 	}
 }
@@ -147,16 +147,16 @@ func TestApplySettingsRefreshesAllFiveDomains(t *testing.T) {
 	updated := updatedSettingsFixture(base)
 	a.ApplySettings(updated, usesOf("dinner", 9), merchantTagUses(usesOf("bakery", 5), usesOf("camp", 7)))
 
-	if got := len(a.Categories.Peek().Tags); got != len(updated.Tags) {
+	if got := len(a.CategoriesState.Categories.Peek().Tags); got != len(updated.Tags) {
 		t.Errorf("ApplySettings 應重建 Categories，標籤數 = %d，要 %d", got, len(updated.Tags))
 	}
-	if got := a.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
 		t.Errorf("ApplySettings 應重建 AccountPage，Title = %q，要 %q", got, "鼎泰豐二店・小籠包")
 	}
-	if got := choiceName(t, a.Entry.Peek().Subcategories(), "lunch"); got != "早午餐" {
+	if got := choiceName(t, a.EntryState.Entry.Peek().Subcategories(), "lunch"); got != "早午餐" {
 		t.Errorf("ApplySettings 應更新已開啟的 Entry，子類別 = %q，要 %q", got, "早午餐")
 	}
-	if got := a.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
 		t.Errorf("ApplySettings 應重建 Home，Title = %q，要 %q", got, "鼎泰豐二店・小籠包")
 	}
 	if f.PastCount() != 0 || f.PastNote() != "已產生 12 次" {
@@ -182,29 +182,29 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	a.SetSettings(updated, rules.Uses{}, rules.MerchantTagUses{})
 
 	a.RefreshCategories()
-	if got := len(a.Categories.Peek().Tags); got != len(updated.Tags) {
+	if got := len(a.CategoriesState.Categories.Peek().Tags); got != len(updated.Tags) {
 		t.Errorf("RefreshCategories 應更新 Categories，標籤數 = %d，要 %d", got, len(updated.Tags))
 	}
-	if got := a.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("RefreshCategories 不應重建 AccountPage，Title = %q", got)
 	}
-	if got := a.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("RefreshCategories 不應重建 Home，Title = %q", got)
 	}
 
 	a.RefreshAccountPage()
-	if got := a.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
 		t.Errorf("RefreshAccountPage 應重建 AccountPage，Title = %q", got)
 	}
-	if got := a.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("RefreshAccountPage 不應重建 Home，Title = %q", got)
 	}
 
 	a.RefreshEntryDefaults()
-	if got := choiceName(t, a.Entry.Peek().Subcategories(), "lunch"); got != "早午餐" {
+	if got := choiceName(t, a.EntryState.Entry.Peek().Subcategories(), "lunch"); got != "早午餐" {
 		t.Errorf("RefreshEntryDefaults 應更新 Entry，子類別 = %q", got)
 	}
-	if got := a.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("RefreshEntryDefaults 不應重建 Home，Title = %q", got)
 	}
 
@@ -212,12 +212,12 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	if f.PastCount() != 0 {
 		t.Errorf("FollowRecurringCursor 應更新 RecurringForm 游標，PastCount = %d", f.PastCount())
 	}
-	if got := a.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("FollowRecurringCursor 不應重建 Home，Title = %q", got)
 	}
 
 	a.RefreshHome()
-	if got := a.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
 		t.Errorf("RefreshHome 應重建 Home，Title = %q", got)
 	}
 }

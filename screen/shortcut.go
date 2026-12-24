@@ -28,7 +28,7 @@ func (a *App) OpenShortcut(raw, today string) bool {
 		return false
 	}
 	q := u.Query()
-	e := newEntry(today, a.Preferences.Peek())
+	e := newEntry(today, a.EntryState.Preferences.Peek())
 	if k := rules.Kind(q.Get("kind")); k == rules.KindExpense || k == rules.KindIncome {
 		e.Kind.Set(k)
 	}

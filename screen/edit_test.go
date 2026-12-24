@@ -61,7 +61,7 @@ func editing(t *testing.T, tx rules.TransactionRow) *screen.App {
 	useSettings(a, entrySettings())
 	a.SetHomeMonth(monthOf(tx))
 	a.OpenTransaction(tx.ID)
-	if a.Entry.Get() == nil {
+	if a.EntryState.Entry.Get() == nil {
 		t.Fatal("打開交易，沒有打開修改表單")
 	}
 	return a
@@ -88,7 +88,7 @@ func TestEditingStartsWithWhatWasRecorded(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := editing(t, stored(t, "tx", c.entry))
-			e := a.Entry.Get()
+			e := a.EntryState.Entry.Get()
 			if !e.Editing() || e.Kind.Get() != c.kind || e.Amount.Display() != c.amount || e.DateLabel() != c.date || e.MerchantID.Get() != c.merchantID {
 				t.Errorf("修改 %v：種類 %s、金額 %q、交易日 %q、店家 %q", e.Editing(), e.Kind.Get(), e.Amount.Display(), e.DateLabel(), e.MerchantID.Get())
 			}
@@ -103,7 +103,7 @@ func TestEditingOffersTheArchivedSubcategoryAndAccountOfTheTransaction(t *testin
 	a := editing(t, stored(t, "tx", expense(func(e *rules.Expense) {
 		e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod = "gone", "old", rules.MethodCard
 	})))
-	e := a.Entry.Get()
+	e := a.EntryState.Entry.Get()
 	if !slices.Contains(names(e.Subcategories()), "封存的點心") || !slices.Contains(names(e.Accounts()), "舊帳戶") {
 		t.Errorf("子類別 %q、帳戶 %q", names(e.Subcategories()), names(e.Accounts()))
 	}
@@ -127,19 +127,19 @@ func TestEditingOffersTheArchivedAccountsOfATransfer(t *testing.T) {
 
 func TestAnArchivedSubcategoryIsStillOfferedAfterSwitchingTheKindAndBack(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(func(e *rules.Expense) { e.SubcategoryID = "gone" })))
-	a.Entry.Get().ChooseKind(rules.KindIncome)
-	a.Entry.Get().ChooseKind(rules.KindExpense)
-	if got := names(a.Entry.Get().Subcategories()); !slices.Contains(got, "封存的點心") {
+	a.EntryState.Entry.Get().ChooseKind(rules.KindIncome)
+	a.EntryState.Entry.Get().ChooseKind(rules.KindExpense)
+	if got := names(a.EntryState.Entry.Get().Subcategories()); !slices.Contains(got, "封存的點心") {
 		t.Errorf("子類別 %q", got)
 	}
 }
 
 func TestAnItemEqualToItsSubcategoryNameIsEmptyAndFollowsTheSubcategory(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(func(e *rules.Expense) { e.Item = "" })))
-	if got := a.Entry.Get().Item.Get(); got != "" {
+	if got := a.EntryState.Entry.Get().Item.Get(); got != "" {
 		t.Errorf("品項框 %q，要空的", got)
 	}
-	a.Entry.Get().ChooseSubcategory("dinner")
+	a.EntryState.Entry.Get().ChooseSubcategory("dinner")
 	if got := edited(t, a).(rules.Expense); got.SubcategoryID != "dinner" || got.Item != "" {
 		t.Errorf("記下 %+v", got)
 	}
@@ -163,7 +163,7 @@ func TestAnItemStaysWhenItsSubcategoryWasRenamed(t *testing.T) {
 			read(a)
 			a.OpenTransaction("tx")
 			useSettings(a, renamed)
-			a.Entry.Get().Note.Set("車站")
+			a.EntryState.Entry.Get().Note.Set("車站")
 			if got := edited(t, a).(rules.Expense).Item; got != "午餐" {
 				t.Errorf("品項 %q，要午餐", got)
 			}
@@ -173,7 +173,7 @@ func TestAnItemStaysWhenItsSubcategoryWasRenamed(t *testing.T) {
 
 func TestAnItemTheUserClearsIsSavedAsTheSubcategoryName(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
-	a.Entry.Get().Item.Set("")
+	a.EntryState.Entry.Get().Item.Set("")
 	if got := edited(t, a).(rules.Expense).Item; got != "" {
 		t.Errorf("品項 %q，要空的，由組裝補成子類別名", got)
 	}
@@ -181,19 +181,19 @@ func TestAnItemTheUserClearsIsSavedAsTheSubcategoryName(t *testing.T) {
 
 func TestAnEditedTransactionSwitchesOnlyBetweenExpenseAndIncome(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
-	if got := a.Entry.Get().Kinds(); !slices.Equal(got, []rules.Kind{rules.KindExpense, rules.KindIncome}) {
+	if got := a.EntryState.Entry.Get().Kinds(); !slices.Equal(got, []rules.Kind{rules.KindExpense, rules.KindIncome}) {
 		t.Errorf("修改支出時的種類 %q", got)
 	}
 	a = editing(t, stored(t, "tx", transfer(nil)))
-	if got := a.Entry.Get().Kinds(); !slices.Equal(got, []rules.Kind{rules.KindTransfer}) {
+	if got := a.EntryState.Entry.Get().Kinds(); !slices.Equal(got, []rules.Kind{rules.KindTransfer}) {
 		t.Errorf("修改轉帳時的種類 %q", got)
 	}
 }
 
 func TestSwitchingTheKindOfAnEditedTransactionClearsTheItem(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
-	a.Entry.Get().ChooseKind(rules.KindIncome)
-	a.Entry.Get().ChooseSubcategory("salary")
+	a.EntryState.Entry.Get().ChooseKind(rules.KindIncome)
+	a.EntryState.Entry.Get().ChooseSubcategory("salary")
 	if got := edited(t, a).(rules.Income); got.Item != "" || got.SubcategoryID != "salary" || got.Amount != 240_000 {
 		t.Errorf("記下 %+v", got)
 	}
@@ -201,12 +201,12 @@ func TestSwitchingTheKindOfAnEditedTransactionClearsTheItem(t *testing.T) {
 
 func TestSwitchingTheKindOfAnEditedTransactionKeepsItsAccountAndMethod(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
-	a.Entry.Get().ChooseKind(rules.KindIncome)
-	if got := a.Entry.Get().AccountID.Get(); got != "esun" {
+	a.EntryState.Entry.Get().ChooseKind(rules.KindIncome)
+	if got := a.EntryState.Entry.Get().AccountID.Get(); got != "esun" {
 		t.Errorf("存入帳戶 %s，要 esun", got)
 	}
-	a.Entry.Get().ChooseKind(rules.KindExpense)
-	a.Entry.Get().ChooseSubcategory("lunch")
+	a.EntryState.Entry.Get().ChooseKind(rules.KindExpense)
+	a.EntryState.Entry.Get().ChooseSubcategory("lunch")
 	if got := edited(t, a).(rules.Expense); got.PaymentAccountID != "esun" || got.PaymentMethod != rules.MethodEPay {
 		t.Errorf("記下 %+v", got)
 	}
@@ -214,7 +214,7 @@ func TestSwitchingTheKindOfAnEditedTransactionKeepsItsAccountAndMethod(t *testin
 
 func TestEditingKeepsTheOtherFieldsWhenTheMerchantChanges(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
-	a.Entry.Get().ChooseMerchant("bakery")
+	a.EntryState.Entry.Get().ChooseMerchant("bakery")
 	want := expense(func(e *rules.Expense) { e.MerchantID = "bakery" })
 	if got := edited(t, a); !sameEntry(got, want) {
 		t.Errorf("記下 %+v，要 %+v", got, want)
@@ -223,10 +223,10 @@ func TestEditingKeepsTheOtherFieldsWhenTheMerchantChanges(t *testing.T) {
 
 func TestAnEditDoesNotChangeTheAccountUsedLast(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
-	before := a.Preferences.Get()
+	before := a.EntryState.Preferences.Get()
 	edited(t, a)
-	if a.Preferences.Get() != before {
-		t.Errorf("上次使用變成 %+v", a.Preferences.Get())
+	if a.EntryState.Preferences.Get() != before {
+		t.Errorf("上次使用變成 %+v", a.EntryState.Preferences.Get())
 	}
 }
 
@@ -250,7 +250,7 @@ func TestEditingTheNoteOfAForeignTransactionKeepsItsAmounts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := editing(t, stored(t, "tx", c.entry, "JPY"))
-			e := a.Entry.Get()
+			e := a.EntryState.Entry.Get()
 			if e.Amount.Currency.Get() != c.currency {
 				t.Errorf("金額的幣別 %s，要 %s", e.Amount.Currency.Get(), c.currency)
 			}
@@ -298,7 +298,7 @@ func TestTheSecondAmountLeavesWhenTheAccountsHaveOneCurrency(t *testing.T) {
 	a := editing(t, stored(t, "tx", transfer(func(e *rules.Transfer) {
 		e.ToAccountID, e.Amount, e.ToAmount = "cash-jpy", 14500, 5000000
 	}), "JPY"))
-	a.Entry.Get().ToAccountID.Set("cash")
+	a.EntryState.Entry.Get().ToAccountID.Set("cash")
 	if got := edited(t, a).(rules.Transfer); got.ToAmount != 0 || got.ToAccountID != "cash" {
 		t.Errorf("記下 %+v", got)
 	}
@@ -308,8 +308,8 @@ func TestTheSecondAmountIsNotUsedForAnotherCurrency(t *testing.T) {
 	a := editing(t, stored(t, "tx", transfer(func(e *rules.Transfer) {
 		e.ToAccountID, e.Amount, e.ToAmount = "cash-jpy", 14500, 5000000
 	}), "JPY"))
-	a.Entry.Get().ChooseAccount("cash-jpy")
-	a.Entry.Get().ToAccountID.Set("esun")
+	a.EntryState.Entry.Get().ChooseAccount("cash-jpy")
+	a.EntryState.Entry.Get().ToAccountID.Set("esun")
 	if _, ok := a.EntrySave(noon(), noSave); ok {
 		t.Error("5,000,000 JPY 的 2 位小數金額被當成台幣送出")
 	}
@@ -321,19 +321,19 @@ func TestACashCountDoesNotOpenTheEditForm(t *testing.T) {
 		t.Errorf("現金盤點的列可以打開 %s", r.TxID)
 	}
 	a.OpenTransaction("count")
-	if a.Entry.Get() != nil {
+	if a.EntryState.Entry.Get() != nil {
 		t.Error("現金盤點打開了修改表單")
 	}
 }
 
 func TestDeletingATransactionProducesDeleteChange(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
-	a.Entry.Get().AskingDelete.Set(true)
+	a.EntryState.Entry.Get().AskingDelete.Set(true)
 	sub, ok := a.EntryDelete()
 	if !ok {
-		t.Fatalf("不能刪除：%s", a.Entry.Get().Change.Get().Error)
+		t.Fatalf("不能刪除：%s", a.EntryState.Entry.Get().Change.Get().Error)
 	}
-	if a.Entry.Get() != nil {
+	if a.EntryState.Entry.Get() != nil {
 		t.Error("刪除後表單沒有關閉")
 	}
 	if got, ok := sub.Changes[0].(rules.DeleteTransaction); !ok || got.TxID != "tx" {
@@ -345,7 +345,7 @@ func TestTheEditFormIsNotInTheNextNewEntry(t *testing.T) {
 	a := editing(t, stored(t, "tx", expense(nil)))
 	a.CloseEntry()
 	a.OpenEntry(today)
-	if a.Entry.Get().Editing() || a.Entry.Get().Item.Get() != "" {
-		t.Errorf("新的一筆是修改 %v、品項 %q", a.Entry.Get().Editing(), a.Entry.Get().Item.Get())
+	if a.EntryState.Entry.Get().Editing() || a.EntryState.Entry.Get().Item.Get() != "" {
+		t.Errorf("新的一筆是修改 %v、品項 %q", a.EntryState.Entry.Get().Editing(), a.EntryState.Entry.Get().Item.Get())
 	}
 }

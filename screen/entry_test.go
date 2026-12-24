@@ -12,9 +12,9 @@ func TestSwitchingTheKindClearsTheItem(t *testing.T) {
 	for _, kind := range []rules.Kind{rules.KindIncome, rules.KindTransfer} {
 		t.Run(string(kind), func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})
-			a.Entry.Get().Item.Set("拉麵")
-			a.Entry.Get().ChooseKind(kind)
-			if got := a.Entry.Get().Item.Get(); got != "" {
+			a.EntryState.Entry.Get().Item.Set("拉麵")
+			a.EntryState.Entry.Get().ChooseKind(kind)
+			if got := a.EntryState.Entry.Get().Item.Get(); got != "" {
 				t.Errorf("切到 %s 後，品項 %q", kind, got)
 			}
 		})
@@ -22,7 +22,7 @@ func TestSwitchingTheKindClearsTheItem(t *testing.T) {
 }
 
 func TestArchivedChoicesAreNotShown(t *testing.T) {
-	e := newEntry(t, screen.Preferences{}).Entry.Get()
+	e := newEntry(t, screen.Preferences{}).EntryState.Entry.Get()
 	subcategories, accounts := names(e.Subcategories()), names(e.Accounts())
 	for _, want := range []string{"午餐", "晚餐"} {
 		if !slices.Contains(subcategories, want) {
@@ -43,7 +43,7 @@ func TestArchivedChoicesAreNotShown(t *testing.T) {
 
 func TestAnExpenseHasEverythingTheUserChose(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	e := a.Entry.Get()
+	e := a.EntryState.Entry.Get()
 	press(e, "9", "0")
 	e.ChooseSubcategory("bus")
 	e.ChooseAccount("esun")
@@ -65,11 +65,11 @@ func TestAnExpenseHasEverythingTheUserChose(t *testing.T) {
 
 func TestAnIncomeHasNoPaymentMethod(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	press(a.Entry.Get(), "5", "00")
-	a.Entry.Get().ChooseKind(rules.KindIncome)
-	a.Entry.Get().ChooseSubcategory("salary")
-	a.Entry.Get().ChooseAccount("esun")
-	if m := a.Entry.Get().Methods(); len(m) != 0 {
+	press(a.EntryState.Entry.Get(), "5", "00")
+	a.EntryState.Entry.Get().ChooseKind(rules.KindIncome)
+	a.EntryState.Entry.Get().ChooseSubcategory("salary")
+	a.EntryState.Entry.Get().ChooseAccount("esun")
+	if m := a.EntryState.Entry.Get().Methods(); len(m) != 0 {
 		t.Errorf("收入有付款方式 %q", m)
 	}
 	want := rules.Income{Date: today, SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500_000, Currency: "TWD"}
@@ -80,13 +80,13 @@ func TestAnIncomeHasNoPaymentMethod(t *testing.T) {
 
 func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 	a := newEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "esun"}})
-	a.Entry.Get().ChooseKind(rules.KindTransfer)
-	if m := a.Entry.Get().Methods(); len(m) != 0 {
+	a.EntryState.Entry.Get().ChooseKind(rules.KindTransfer)
+	if m := a.EntryState.Entry.Get().Methods(); len(m) != 0 {
 		t.Errorf("轉帳有付款方式 %q", m)
 	}
-	a.Entry.Get().Press("7")
-	a.Entry.Get().MerchantID.Set("bakery")
-	a.Entry.Get().ToAccountID.Set("cash")
+	a.EntryState.Entry.Get().Press("7")
+	a.EntryState.Entry.Get().MerchantID.Set("bakery")
+	a.EntryState.Entry.Get().ToAccountID.Set("cash")
 	want := rules.Transfer{Date: today, FromAccountID: "esun", ToAccountID: "cash", Amount: 7_000}
 	if got := saved(t, a); !sameEntry(got, want) {
 		t.Errorf("記下 %+v，要 %+v", got, want)
@@ -95,8 +95,8 @@ func TestATransferHasTwoAccountsAndNoMerchantOrSubcategory(t *testing.T) {
 
 func TestAMerchantFillsTheSubcategoryAccountAndItem(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().ChooseMerchant("bakery")
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().ChooseMerchant("bakery")
 	want := rules.Expense{
 		Date: today, Item: "可頌", MerchantID: "bakery", SubcategoryID: "bus", PaymentAccountID: "esun",
 		PaymentMethod: rules.MethodCard, Amount: 9_000, Currency: "TWD",
@@ -108,9 +108,9 @@ func TestAMerchantFillsTheSubcategoryAccountAndItem(t *testing.T) {
 
 func TestAMerchantKeepsTheItemTheUserTyped(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().Item.Set("吐司")
-	a.Entry.Get().ChooseMerchant("bakery")
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().Item.Set("吐司")
+	a.EntryState.Entry.Get().ChooseMerchant("bakery")
 	if got := saved(t, a).(rules.Expense).Item; got != "吐司" {
 		t.Errorf("品項 %q", got)
 	}
@@ -118,11 +118,11 @@ func TestAMerchantKeepsTheItemTheUserTyped(t *testing.T) {
 
 func TestACashAccountAllowsOnlyCash(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().ChooseAccount("esun")
-	a.Entry.Get().ChooseMethod(rules.MethodEPay)
-	a.Entry.Get().ChooseAccount("cash")
-	if m := a.Entry.Get().Methods(); !slices.Equal(m, []rules.PaymentMethod{rules.MethodCash}) {
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().ChooseAccount("esun")
+	a.EntryState.Entry.Get().ChooseMethod(rules.MethodEPay)
+	a.EntryState.Entry.Get().ChooseAccount("cash")
+	if m := a.EntryState.Entry.Get().Methods(); !slices.Equal(m, []rules.PaymentMethod{rules.MethodCash}) {
 		t.Errorf("現金帳戶的付款方式 %q", m)
 	}
 	if got := saved(t, a).(rules.Expense); got.PaymentAccountID != "cash" || got.PaymentMethod != rules.MethodCash {
@@ -132,7 +132,7 @@ func TestACashAccountAllowsOnlyCash(t *testing.T) {
 
 func TestANewEntryStartsWithTheAccountAndMethodUsedLast(t *testing.T) {
 	a := newEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}})
-	a.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().Press("9")
 	if got := saved(t, a).(rules.Expense); got.PaymentAccountID != "esun" || got.PaymentMethod != rules.MethodEPay {
 		t.Errorf("付款帳戶 %s、付款方式 %s", got.PaymentAccountID, got.PaymentMethod)
 	}
@@ -140,7 +140,7 @@ func TestANewEntryStartsWithTheAccountAndMethodUsedLast(t *testing.T) {
 
 func TestAnAccountUsedLastThatIsArchivedIsNotTheDefault(t *testing.T) {
 	a := newEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "old", PaymentMethod: rules.MethodCard}})
-	a.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().Press("9")
 	if got := saved(t, a).(rules.Expense); got.PaymentAccountID != "cash" || got.PaymentMethod != rules.MethodCash {
 		t.Errorf("付款帳戶 %s、付款方式 %s", got.PaymentAccountID, got.PaymentMethod)
 	}
@@ -148,10 +148,10 @@ func TestAnAccountUsedLastThatIsArchivedIsNotTheDefault(t *testing.T) {
 
 func TestANewerReadOfTheSettingsKeepsWhatTheUserChose(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().ChooseSubcategory("bus")
-	a.Entry.Get().ChooseAccount("esun")
-	a.Entry.Get().ChooseMethod(rules.MethodEPay)
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().ChooseSubcategory("bus")
+	a.EntryState.Entry.Get().ChooseAccount("esun")
+	a.EntryState.Entry.Get().ChooseMethod(rules.MethodEPay)
 	useSettings(a, entrySettings())
 	if got := saved(t, a).(rules.Expense); got.SubcategoryID != "bus" || got.PaymentAccountID != "esun" || got.PaymentMethod != rules.MethodEPay {
 		t.Errorf("記下 %+v", got)
@@ -160,8 +160,8 @@ func TestANewerReadOfTheSettingsKeepsWhatTheUserChose(t *testing.T) {
 
 func TestANewerReadOfTheSettingsKeepsThePaymentMethodOfTheDefaultAccount(t *testing.T) {
 	a := newEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard}})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().ChooseMethod(rules.MethodEPay)
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().ChooseMethod(rules.MethodEPay)
 	useSettings(a, entrySettings())
 	if got := saved(t, a).(rules.Expense); got.PaymentMethod != rules.MethodEPay {
 		t.Errorf("付款方式 %s，要電子支付", got.PaymentMethod)
@@ -170,22 +170,22 @@ func TestANewerReadOfTheSettingsKeepsThePaymentMethodOfTheDefaultAccount(t *test
 
 func TestAChosenAccountArchivedElsewhereIsNotReplacedByAnother(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().ChooseAccount("esun")
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().ChooseAccount("esun")
 	s := entrySettings()
 	s.PaymentAccounts[1].Archived = true
 	useSettings(a, s)
-	a.Entry.Get().ChooseSubcategory("lunch")
-	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Get().Change.Get().Error != "必須選擇一個付款帳戶" {
-		t.Errorf("儲存 %v：%q", ok, a.Entry.Get().Change.Get().Error)
+	a.EntryState.Entry.Get().ChooseSubcategory("lunch")
+	if _, ok := a.EntrySave(noon(), noSave); ok || a.EntryState.Entry.Get().Change.Get().Error != "必須選擇一個付款帳戶" {
+		t.Errorf("儲存 %v：%q", ok, a.EntryState.Entry.Get().Change.Get().Error)
 	}
 }
 
 func TestTheItemOfAMerchantLeavesWithTheMerchant(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().ChooseMerchant("bakery")
-	a.Entry.Get().ChooseMerchant("")
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().ChooseMerchant("bakery")
+	a.EntryState.Entry.Get().ChooseMerchant("")
 	if got := saved(t, a).(rules.Expense); got.MerchantID != "" || got.Item != "" {
 		t.Errorf("店家 %q、品項 %q", got.MerchantID, got.Item)
 	}
@@ -193,11 +193,11 @@ func TestTheItemOfAMerchantLeavesWithTheMerchant(t *testing.T) {
 
 func TestTheItemOfAMerchantIsNotInATransfer(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("9")
-	a.Entry.Get().ChooseMerchant("bakery")
-	a.Entry.Get().ChooseKind(rules.KindTransfer)
-	a.Entry.Get().ToAccountID.Set("cash")
-	a.Entry.Get().ChooseAccount("esun")
+	a.EntryState.Entry.Get().Press("9")
+	a.EntryState.Entry.Get().ChooseMerchant("bakery")
+	a.EntryState.Entry.Get().ChooseKind(rules.KindTransfer)
+	a.EntryState.Entry.Get().ToAccountID.Set("cash")
+	a.EntryState.Entry.Get().ChooseAccount("esun")
 	if got := saved(t, a).(rules.Transfer); got.Item != "" {
 		t.Errorf("品項 %q", got.Item)
 	}
@@ -215,14 +215,14 @@ func TestSwitchingTheKindStartsWithTheAccountUsedLastForThatKind(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newEntry(t, last)
-			a.Entry.Get().Press("9")
-			choose(a.Entry.Get())
-			a.Entry.Get().ChooseKind(rules.KindIncome)
-			if got := a.Entry.Get().AccountID.Get(); got != "cash" {
+			a.EntryState.Entry.Get().Press("9")
+			choose(a.EntryState.Entry.Get())
+			a.EntryState.Entry.Get().ChooseKind(rules.KindIncome)
+			if got := a.EntryState.Entry.Get().AccountID.Get(); got != "cash" {
 				t.Errorf("存入帳戶 %s，要 cash", got)
 			}
-			a.Entry.Get().ChooseKind(rules.KindExpense)
-			if e := a.Entry.Get(); e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodEPay {
+			a.EntryState.Entry.Get().ChooseKind(rules.KindExpense)
+			if e := a.EntryState.Entry.Get(); e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodEPay {
 				t.Errorf("付款帳戶 %s、付款方式 %s，要 esun、epay", e.AccountID.Get(), e.Method.Get())
 			}
 		})
@@ -232,16 +232,16 @@ func TestSwitchingTheKindStartsWithTheAccountUsedLastForThatKind(t *testing.T) {
 func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
 	dir := t.TempDir()
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("8")
-	a.Entry.Get().ChooseSubcategory("dinner")
-	a.Entry.Get().ChooseAccount("esun")
-	a.Entry.Get().ChooseMethod(rules.MethodEPay)
+	a.EntryState.Entry.Get().Press("8")
+	a.EntryState.Entry.Get().ChooseSubcategory("dinner")
+	a.EntryState.Entry.Get().ChooseAccount("esun")
+	a.EntryState.Entry.Get().ChooseMethod(rules.MethodEPay)
 	sub, ok := a.EntrySave(noon(), saveTo(dir))
 	if !ok {
-		t.Fatalf("不能儲存：%s", a.Entry.Get().Change.Get().Error)
+		t.Fatalf("不能儲存：%s", a.EntryState.Entry.Get().Change.Get().Error)
 	}
-	if a.Entry.Get() == nil || !a.ChangeSending() {
-		t.Fatalf("寫入完成前記帳頁應保持開啟並鎖定送出：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
+	if a.EntryState.Entry.Get() == nil || !a.ChangeSending() {
+		t.Fatalf("寫入完成前記帳頁應保持開啟並鎖定送出：entry=%v sending=%v", a.EntryState.Entry.Get(), a.ChangeSending())
 	}
 	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{}) {
 		t.Fatalf("寫入完成前不應記住偏好：%+v", got)
@@ -250,8 +250,8 @@ func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
 		t.Fatal("送出中不應允許重複送出")
 	}
 	a.ChangeSent(sub.ID, nil)
-	if a.Entry.Get() != nil || a.ChangeSending() {
-		t.Fatalf("寫入成功後應關閉記帳頁並解除送出中：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
+	if a.EntryState.Entry.Get() != nil || a.ChangeSending() {
+		t.Fatalf("寫入成功後應關閉記帳頁並解除送出中：entry=%v sending=%v", a.EntryState.Entry.Get(), a.ChangeSending())
 	}
 	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}) {
 		t.Errorf("記住 %+v", got)
@@ -261,7 +261,7 @@ func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
 func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.T) {
 	dir := t.TempDir()
 	a := newEntry(t, screen.Preferences{})
-	e := a.Entry.Get()
+	e := a.EntryState.Entry.Get()
 	e.Press("8")
 	e.ChooseSubcategory("dinner")
 	e.ChooseMerchant("dintaifung")
@@ -276,8 +276,8 @@ func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.
 		t.Fatalf("不能儲存：%s", e.Change.Get().Error)
 	}
 	a.ChangeSent(sub.ID, &rules.InputError{Message: "交易日不能早於開帳日"})
-	if a.Entry.Get() != e || a.ChangeSending() {
-		t.Fatalf("寫入失敗後應留在記帳頁並解除送出中：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
+	if a.EntryState.Entry.Get() != e || a.ChangeSending() {
+		t.Fatalf("寫入失敗後應留在記帳頁並解除送出中：entry=%v sending=%v", a.EntryState.Entry.Get(), a.ChangeSending())
 	}
 	if e.Change.Get().Error != "交易日不能早於開帳日" {
 		t.Errorf("錯誤訊息 = %q", e.Change.Get().Error)
@@ -294,7 +294,7 @@ func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.
 		t.Fatalf("失敗後應可重新送出：%s", e.Change.Get().Error)
 	}
 	a.ChangeSent(retry.ID, nil)
-	if a.Entry.Get() != nil {
+	if a.EntryState.Entry.Get() != nil {
 		t.Error("重送成功後應關閉記帳頁")
 	}
 	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}) {
@@ -305,7 +305,7 @@ func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.
 func TestClosingOrReplacingEntryWhileSavingIsBlockedAndKeepsInputsOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	a := newEntry(t, screen.Preferences{})
-	e := a.Entry.Get()
+	e := a.EntryState.Entry.Get()
 	e.Press("8")
 	e.ChooseSubcategory("dinner")
 	e.TypeItem("水餃")
@@ -316,16 +316,16 @@ func TestClosingOrReplacingEntryWhileSavingIsBlockedAndKeepsInputsOnFailure(t *t
 		t.Fatalf("不能儲存：%s", e.Change.Get().Error)
 	}
 	a.CloseEntry()
-	if a.Entry.Get() != e {
+	if a.EntryState.Entry.Get() != e {
 		t.Fatal("送出期間關閉記帳頁應維持開啟")
 	}
 	a.OpenEntry(today)
-	if a.Entry.Get() != e {
+	if a.EntryState.Entry.Get() != e {
 		t.Fatal("送出期間開啟新記帳頁不應取代目前表單")
 	}
 	a.ChangeSent(sub.ID, &rules.InputError{Message: "交易日不能早於開帳日"})
-	if a.Entry.Get() != e || a.ChangeSending() {
-		t.Fatalf("寫入失敗後應留在原記帳頁並解除送出中：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
+	if a.EntryState.Entry.Get() != e || a.ChangeSending() {
+		t.Fatalf("寫入失敗後應留在原記帳頁並解除送出中：entry=%v sending=%v", a.EntryState.Entry.Get(), a.ChangeSending())
 	}
 	if e.Change.Get().Error != "交易日不能早於開帳日" {
 		t.Errorf("錯誤訊息 = %q", e.Change.Get().Error)
@@ -337,7 +337,7 @@ func TestClosingOrReplacingEntryWhileSavingIsBlockedAndKeepsInputsOnFailure(t *t
 		t.Errorf("寫入失敗不應記住偏好：%+v", got)
 	}
 	a.CloseEntry()
-	if a.Entry.Get() != nil {
+	if a.EntryState.Entry.Get() != nil {
 		t.Fatal("寫入失敗解除送出中後應允許關閉記帳頁")
 	}
 }
@@ -346,7 +346,7 @@ func TestMutatingEntryWhileSendingIsBlocked(t *testing.T) {
 	t.Run("expense", func(t *testing.T) {
 		dir := t.TempDir()
 		a := newEntry(t, screen.Preferences{})
-		e := a.Entry.Get()
+		e := a.EntryState.Entry.Get()
 		e.Press("1")
 		e.Press("2")
 		e.Press("0")
@@ -386,7 +386,7 @@ func TestMutatingEntryWhileSendingIsBlocked(t *testing.T) {
 				e.Kind.Get(), e.Amount.Display(), e.Amount.Currency.Get(), e.SubcategoryID.Get(), e.AccountID.Get(),
 				e.Method.Get(), e.MerchantID.Get(), e.TagIDs.Get(), e.Date.Get(), e.ToAccountID.Get(), e.SecondActive.Get(), e.Item.Get())
 		}
-		if a.SubcategoryForm.Get() != nil {
+		if a.CategoriesState.SubcategoryForm.Get() != nil {
 			t.Fatal("送出期間不應打開新增子類別表單")
 		}
 		if got := sub.Changes[0].(rules.NewTransaction).Entry; !sameEntry(got, want) {
@@ -396,7 +396,7 @@ func TestMutatingEntryWhileSendingIsBlocked(t *testing.T) {
 	t.Run("transfer", func(t *testing.T) {
 		dir := t.TempDir()
 		a := newEntry(t, screen.Preferences{})
-		e := a.Entry.Get()
+		e := a.EntryState.Entry.Get()
 		e.ChooseKind(rules.KindTransfer)
 		e.ChooseAccount("esun")
 		e.ChooseToAccount("cash-jpy")
@@ -429,22 +429,22 @@ func TestMutatingEntryWhileSendingIsBlocked(t *testing.T) {
 
 func TestAnInputErrorIsShownInTheEntryWithoutClosing(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().ChooseSubcategory("")
-	a.Entry.Get().Press("9")
-	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Get().Change.Get().Error != "支出必須記在一個支出子類別上" {
-		t.Errorf("儲存 %v：%q", ok, a.Entry.Get().Change.Get().Error)
+	a.EntryState.Entry.Get().ChooseSubcategory("")
+	a.EntryState.Entry.Get().Press("9")
+	if _, ok := a.EntrySave(noon(), noSave); ok || a.EntryState.Entry.Get().Change.Get().Error != "支出必須記在一個支出子類別上" {
+		t.Errorf("儲存 %v：%q", ok, a.EntryState.Entry.Get().Change.Get().Error)
 	}
 	a.CloseEntry()
-	if a.Entry.Get() != nil || a.Tab.Get() != screen.TabHome {
+	if a.EntryState.Entry.Get() != nil || a.Tab.Get() != screen.TabHome {
 		t.Errorf("取消後沒有回到首頁：分頁 %v", a.Tab.Get())
 	}
 }
 
 func TestTheEntryDateMovesByOneDay(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().ShiftDate(1)
-	if a.Entry.Get().Date.Get() != "2026-11-13" || a.Entry.Get().DateLabel() != "11/13 星期五" {
-		t.Errorf("交易日 %s（%s）", a.Entry.Get().Date.Get(), a.Entry.Get().DateLabel())
+	a.EntryState.Entry.Get().ShiftDate(1)
+	if a.EntryState.Entry.Get().Date.Get() != "2026-11-13" || a.EntryState.Entry.Get().DateLabel() != "11/13 星期五" {
+		t.Errorf("交易日 %s（%s）", a.EntryState.Entry.Get().Date.Get(), a.EntryState.Entry.Get().DateLabel())
 	}
 }
 
@@ -461,9 +461,9 @@ func TestTheEntryDateMovesAcrossMonthsAndYears(t *testing.T) {
 	} {
 		a := newApp(screen.Preferences{})
 		a.OpenEntry(c.from)
-		a.Entry.Get().ShiftDate(c.days)
-		if a.Entry.Get().Date.Get() != c.want {
-			t.Errorf("%s 移動 %d 天是 %s，要 %s", c.from, c.days, a.Entry.Get().Date.Get(), c.want)
+		a.EntryState.Entry.Get().ShiftDate(c.days)
+		if a.EntryState.Entry.Get().Date.Get() != c.want {
+			t.Errorf("%s 移動 %d 天是 %s，要 %s", c.from, c.days, a.EntryState.Entry.Get().Date.Get(), c.want)
 		}
 	}
 }
@@ -478,10 +478,10 @@ func TestASubcategoryGivesItsIconCode(t *testing.T) {
 		}
 	}
 	useSettings(a, s)
-	if got := a.Entry.Get().SubcategoryIcon("lunch"); got != "utensils" {
+	if got := a.EntryState.Entry.Get().SubcategoryIcon("lunch"); got != "utensils" {
 		t.Errorf("午餐的圖示 %q", got)
 	}
-	if got := a.Entry.Get().SubcategoryIcon("dinner"); got != "" {
+	if got := a.EntryState.Entry.Get().SubcategoryIcon("dinner"); got != "" {
 		t.Errorf("沒有圖示的晚餐 %q", got)
 	}
 }
@@ -503,7 +503,7 @@ func TestAZeroOrNegativeAmountIsSavedAsTyped(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newEntry(t, screen.Preferences{})
-			press(a.Entry.Get(), c.keys...)
+			press(a.EntryState.Entry.Get(), c.keys...)
 			if got := saved(t, a).(rules.Expense).Amount; got != c.want {
 				t.Errorf("金額是 %d，要 %d", got, c.want)
 			}

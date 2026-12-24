@@ -21,7 +21,7 @@ func access(t *testing.T, tt *appTester, name string) ui.AccessInfo {
 func lunchItems(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
-	a.state.Entry.Peek().ChooseSubcategory("lunch")
+	a.state.EntryState.Entry.Peek().ChooseSubcategory("lunch")
 	date, created, amount, currency := today, today+"T04:00:00Z", int64(160_000), "TWD"
 	a.state.SetItemUsage("lunch", rules.ItemUsage{Items: []rules.ItemUse{
 		{Item: "牛肉麵", Count: 3, LastDate: &date, LastCreatedAt: &created, LastAmount: &amount, LastCurrency: &currency},
@@ -129,8 +129,8 @@ func TestTheSubcategoriesShowInTheOrderTheEntryGives(t *testing.T) {
 
 func TestTheCurrencyButtonShowsTheChosenCurrency(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.Peek().ChooseAccount("esun")
-	a.state.Entry.Peek().ChooseCurrency("JPY")
+	a.state.EntryState.Entry.Peek().ChooseAccount("esun")
+	a.state.EntryState.Entry.Peek().ChooseCurrency("JPY")
 	tt.Frame()
 	access(t, tt, "幣別 JPY")
 }
@@ -140,7 +140,7 @@ func TestTheKeypadDotCanBeTappedForEveryCurrency(t *testing.T) {
 	if access(t, tt, ".").Disabled {
 		t.Error("TWD 的「.」停用")
 	}
-	a.state.Entry.Peek().ChooseAccount("cash-jpy")
+	a.state.EntryState.Entry.Peek().ChooseAccount("cash-jpy")
 	tt.Frame()
 	if access(t, tt, ".").Disabled {
 		t.Error("JPY 的「.」停用")
@@ -149,7 +149,7 @@ func TestTheKeypadDotCanBeTappedForEveryCurrency(t *testing.T) {
 
 func TestTheSecondAmountBoxTakesTheKeypad(t *testing.T) {
 	a, tt := entryApp(t)
-	e := a.state.Entry.Peek()
+	e := a.state.EntryState.Entry.Peek()
 	e.ChooseAccount("esun")
 	e.ChooseMethod(rules.MethodEPay)
 	e.ChooseCurrency("JPY")
@@ -160,7 +160,7 @@ func TestTheSecondAmountBoxTakesTheKeypad(t *testing.T) {
 
 func TestTheConversionNoteIsShownBeforeSaving(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.Peek().ChooseAccount("cash-jpy")
+	a.state.EntryState.Entry.Peek().ChooseAccount("cash-jpy")
 	tap(t, tt, "1", "0", "0", "0")
 	wantPrefix(t, tt, "≈ NT$")
 }
@@ -168,7 +168,7 @@ func TestTheConversionNoteIsShownBeforeSaving(t *testing.T) {
 func TestAnExchangeShowsItsRate(t *testing.T) {
 	a, tt := entryApp(t)
 	tap(t, tt, "轉帳")
-	e := a.state.Entry.Peek()
+	e := a.state.EntryState.Entry.Peek()
 	e.ChooseAccount("esun")
 	e.ChooseToAccount("cash-jpy")
 	tt.Frame()
@@ -185,8 +185,8 @@ func TestManySubcategoriesLeaveTheKindsThePanelAndTheKeypadInReach(t *testing.T)
 		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: fmt.Sprint("s", i), CategoryID: "food", Kind: rules.KindExpense, Name: fmt.Sprint("點心", i)})
 	}
 	useSettings(a, s)
-	a.state.Entry.Peek().Press("8")
-	a.state.Entry.Peek().Press(screen.KeyPlus)
+	a.state.EntryState.Entry.Peek().Press("8")
+	a.state.EntryState.Entry.Peek().Press(screen.KeyPlus)
 	tt.Frame()
 	tt.Scroll(ui.Point{X: 200, Y: 200}, 0, 2000)
 	tt.Frame()

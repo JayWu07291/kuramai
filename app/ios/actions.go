@@ -212,7 +212,7 @@ func (a *app) resetAccountFormOverlays() {
 
 func (a *app) saveAccount() {
 	saved := "已儲存"
-	if f := a.state.AccountForm.Peek(); f != nil && !f.Editing() {
+	if f := a.state.AccountsState.AccountForm.Peek(); f != nil && !f.Editing() {
 		saved = "已新增「" + strings.TrimSpace(f.Name.Peek()) + "」"
 	}
 	a.sendSaved(saved)(a.state.AccountSave(a.clock()))
@@ -272,7 +272,7 @@ func archiveDone(archived bool) string {
 
 func (a *app) saveOpening() {
 	sub, ok := a.state.OpeningSave(a.clock())
-	if f := a.state.OpeningForm.Peek(); !ok && f != nil && f.Tried.Peek() && f.DateProblem() != "" {
+	if f := a.state.AccountsState.OpeningForm.Peek(); !ok && f != nil && f.Tried.Peek() && f.DateProblem() != "" {
 		a.platform.Haptic(HapticError)
 		refuse(a.accounts.openingShake)
 	}
@@ -281,7 +281,7 @@ func (a *app) saveOpening() {
 
 func (a *app) saveCashCount() {
 	saved := "已盤點"
-	if f := a.state.CashCount.Peek(); f != nil && f.Editing() {
+	if f := a.state.AccountsState.CashCount.Peek(); f != nil && f.Editing() {
 		saved = "已儲存"
 	}
 	a.sendSaved(saved)(a.state.CashCountSave(a.clock()))
@@ -289,11 +289,11 @@ func (a *app) saveCashCount() {
 
 func (a *app) saveSale() {
 	saved := "已賣出"
-	if f := a.state.SellForm.Peek(); f != nil && f.Editing() {
+	if f := a.state.AccountsState.SellForm.Peek(); f != nil && f.Editing() {
 		saved = "已儲存"
 	}
 	sub, ok := a.state.SellSave(a.clock())
-	if f := a.state.SellForm.Peek(); !ok && f != nil && f.Tried.Peek() {
+	if f := a.state.AccountsState.SellForm.Peek(); !ok && f != nil && f.Tried.Peek() {
 		_, costBad := f.CostHint()
 		proceedsBad := f.ProceedsProblem() != ""
 		if costBad || proceedsBad {
@@ -331,7 +331,7 @@ func (a *app) archiveSubcategory(archived bool) {
 
 func (a *app) swipeArchive(sub screen.SubcategoryRow) {
 	submission, ok := a.state.SubcategorySetArchived(sub.ID, !sub.Archived)
-	if c := a.state.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
+	if c := a.state.CategoriesState.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有" + archiveText(sub.Archived, "") + "：" + c.Error)
 	}
@@ -340,7 +340,7 @@ func (a *app) swipeArchive(sub screen.SubcategoryRow) {
 
 func (a *app) setCategoryArchived(g screen.CategoryRow, archived bool) {
 	submission, ok := a.state.CategorySetArchived(g.ID, archived)
-	if c := a.state.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
+	if c := a.state.CategoriesState.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有" + archiveText(!archived, "") + "：" + c.Error)
 	}
@@ -434,7 +434,7 @@ func (a *app) saveEntry() {
 
 func (a *app) deleteEntry() {
 	id := ""
-	if e := a.state.Entry.Peek(); e != nil {
+	if e := a.state.EntryState.Entry.Peek(); e != nil {
 		id = e.TxID()
 	}
 	sub, ok := a.state.EntryDelete()

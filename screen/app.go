@@ -384,19 +384,19 @@ func (a *App) Today() string { return a.today.Get() }
 func (a *App) Online() bool { return a.online.Get() }
 
 func (a *App) SetHomeError(msg string) {
-	h := a.Home.Peek()
+	h := a.HomeState.Home.Peek()
 	h.Error = msg
-	a.Home.Set(h)
+	a.HomeState.Home.Set(h)
 }
 
 func (a *App) Reopen(today string) {
 	month := MonthOf(today)
-	if a.Month.Peek() == a.thisMonth.Peek() && month != a.thisMonth.Peek() {
+	if a.HomeState.Month.Peek() == a.thisMonth.Peek() && month != a.thisMonth.Peek() {
 		a.ShowMonth(month)
 	}
 	if today != a.today.Peek() {
 		a.AccountsState.rates = todayRates{}
-		a.ratesVer.Update(func(n int) int { return n + 1 })
+		a.AccountsState.ratesVer.Update(func(n int) int { return n + 1 })
 		a.buildAccounts()
 	}
 	a.thisMonth.Set(month)
@@ -408,18 +408,18 @@ func (a *App) CameOnline(online bool) bool {
 	a.online.Set(online)
 	if online && !was {
 		a.AccountsState.rates.asked = nil
-		a.ratesVer.Update(func(n int) int { return n + 1 })
+		a.AccountsState.ratesVer.Update(func(n int) int { return n + 1 })
 	}
 	a.entryFx()
 	return online && !was
 }
 
 func (a *App) ShowMonth(month string) {
-	a.Month.Set(month)
-	a.Home.Set(Home{})
+	a.HomeState.Month.Set(month)
+	a.HomeState.Home.Set(Home{})
 	a.HomeState.homeData = view.HomeMonthData{}
 	a.HomeState.homeReceived = false
-	a.PickedDay.Set("")
+	a.HomeState.PickedDay.Set("")
 }
 
 func (a *App) SettingsReady() bool { return a.settingsReady.Get() }
@@ -431,11 +431,11 @@ func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.Mer
 }
 
 func (a *App) RefreshCategories() {
-	a.Categories.Set(BuildCategories(a.settingsBase.Peek(), a.merchantTagUses))
+	a.CategoriesState.Categories.Set(BuildCategories(a.settingsBase.Peek(), a.merchantTagUses))
 }
 
 func (a *App) RefreshAccountPage() {
-	if a.accountPageID.Peek() != "" {
+	if a.AccountsState.accountPageID.Peek() != "" {
 		a.buildAccountPage()
 	}
 }
@@ -462,7 +462,7 @@ func (a *App) ApplySettings(s rules.Settings, subUses rules.Uses, mtUses rules.M
 }
 
 func (a *App) SetHomeMonth(data view.HomeMonthData) {
-	if data.Month != a.Month.Peek() {
+	if data.Month != a.HomeState.Month.Peek() {
 		return
 	}
 	a.HomeState.homeData, a.HomeState.homeReceived = data, true
@@ -477,35 +477,35 @@ func (a *App) buildHome() {
 	if err != nil {
 		h = Home{Error: errorText(err)}
 	}
-	a.Home.Set(h)
+	a.HomeState.Home.Set(h)
 }
 
 func (a *App) SetAccounts(data view.AccountsData) {
-	a.accountsData.Set(data)
+	a.AccountsState.accountsData.Set(data)
 	a.AccountsState.accountsRead = true
-	cur := a.Accounts.Peek()
+	cur := a.AccountsState.Accounts.Peek()
 	cur.Error = ""
-	a.Accounts.Set(cur)
+	a.AccountsState.Accounts.Set(cur)
 	a.buildAccounts()
 	a.refreshOpeningText()
 }
 
 func (a *App) AccountsFailed(err error) {
 	if err != nil {
-		cur := a.Accounts.Peek()
+		cur := a.AccountsState.Accounts.Peek()
 		cur.Error = errorText(err)
-		a.Accounts.Set(cur)
+		a.AccountsState.Accounts.Set(cur)
 	}
 }
 
 func (a *App) buildAccounts() {
 	if a.AccountsState.accountsRead {
-		failed := a.Accounts.Peek().Error
-		built := BuildAccounts(a.accountsData.Peek(), a.AccountsState.rates.known)
+		failed := a.AccountsState.Accounts.Peek().Error
+		built := BuildAccounts(a.AccountsState.accountsData.Peek(), a.AccountsState.rates.known)
 		built.Error = failed
-		a.Accounts.Set(built)
+		a.AccountsState.Accounts.Set(built)
 	}
-	if a.accountPageID.Peek() != "" {
+	if a.AccountsState.accountPageID.Peek() != "" {
 		a.buildAccountPage()
 	}
 }
@@ -527,8 +527,8 @@ func (a *App) unaskedTodayRates(data view.AccountsData) []string {
 func (a *App) TodayRatesWatchKey() string {
 	online := a.online.Get()
 	today := a.today.Get()
-	data := a.accountsData.Get()
-	a.ratesVer.Get()
+	data := a.AccountsState.accountsData.Get()
+	a.AccountsState.ratesVer.Get()
 	if !online {
 		return ""
 	}
@@ -543,7 +543,7 @@ func (a *App) TodayRatesWanted() []string {
 	if !a.online.Peek() {
 		return nil
 	}
-	out := a.unaskedTodayRates(a.accountsData.Peek())
+	out := a.unaskedTodayRates(a.AccountsState.accountsData.Peek())
 	if len(out) == 0 {
 		return nil
 	}
@@ -553,7 +553,7 @@ func (a *App) TodayRatesWanted() []string {
 	for _, c := range out {
 		a.AccountsState.rates.asked[c] = true
 	}
-	a.ratesVer.Update(func(n int) int { return n + 1 })
+	a.AccountsState.ratesVer.Update(func(n int) int { return n + 1 })
 	return out
 }
 

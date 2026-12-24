@@ -11,7 +11,7 @@ import (
 
 func archivedIDs(a *screen.App) []string {
 	var out []string
-	for _, s := range a.Categories.Get().Expense.ArchivedSubcategories {
+	for _, s := range a.CategoriesState.Categories.Get().Expense.ArchivedSubcategories {
 		out = append(out, s.ID)
 	}
 	return out
@@ -41,14 +41,14 @@ func TestASubcategoryOfARecurringTransactionCannotBeSwipedAway(t *testing.T) {
 	if _, ok := a.SubcategorySetArchived("lunch", true); ok {
 		t.Fatal("送出了定期交易還在用的子類別的封存")
 	}
-	if got := a.CategoriesChange.Get().Error; !strings.Contains(got, "還在產生中") {
+	if got := a.CategoriesState.CategoriesChange.Get().Error; !strings.Contains(got, "還在產生中") {
 		t.Errorf("原因 %q，要說定期交易還在產生中", got)
 	}
 }
 
 func TestASystemSubcategoryCannotBeSwipedAway(t *testing.T) {
 	a := categoriesApp(t)
-	if _, ok := a.SubcategorySetArchived(rules.FxGainLossID, true); ok || a.CategoriesChange.Get().Error == "" {
-		t.Errorf("送出 %v，原因 %q", ok, a.CategoriesChange.Get().Error)
+	if _, ok := a.SubcategorySetArchived(rules.FxGainLossID, true); ok || a.CategoriesState.CategoriesChange.Get().Error == "" {
+		t.Errorf("送出 %v，原因 %q", ok, a.CategoriesState.CategoriesChange.Get().Error)
 	}
 }

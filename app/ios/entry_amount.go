@@ -275,7 +275,7 @@ func (a *app) itemBox(e *screen.Entry, kind rules.Kind, height float32, full boo
 }
 
 func (a *app) flyInto(part string) []s.Attr {
-	e := a.state.Entry.Peek()
+	e := a.state.EntryState.Entry.Peek()
 	if e == nil || !a.entry.grow || e.TxID() == "" {
 		return nil
 	}

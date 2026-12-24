@@ -66,7 +66,7 @@ func (a *app) homeView(inset func() float32) {
 }
 
 func (a *app) month() string {
-	return a.state.Month.Get()
+	return a.state.HomeState.Month.Get()
 }
 
 func (a *app) monthPages(pg *pager, scrolls map[string]*ui.ScrollState, top func() float32) {
@@ -125,7 +125,7 @@ func (a *app) homeBody(pg *pager, slot, month string) {
 	var ring screen.Ring
 	homeNow := func() screen.Home {
 		if pg.current.Get() == slot {
-			home = a.state.Home.Get()
+			home = a.state.HomeState.Home.Get()
 		}
 		return home
 	}
@@ -153,10 +153,10 @@ func (a *app) homeBody(pg *pager, slot, month string) {
 			a.homeSkeleton()
 		default:
 			ui.Show(func() bool {
-				return a.state.PreferencesError.Get() != ""
+				return a.state.EntryState.PreferencesError.Get() != ""
 			}, func() {
 				ui.Text(func() string {
-					return "設定沒有存下來：" + a.state.PreferencesError.Get()
+					return "設定沒有存下來：" + a.state.EntryState.PreferencesError.Get()
 				}).Style(s.TextColor(s.Palette.Danger), s.Padding(0, pageX, 8))
 			})
 			a.monthSummary(homeNow, ringNow)
@@ -164,7 +164,7 @@ func (a *app) homeBody(pg *pager, slot, month string) {
 			open := false
 			ui.DynamicOn(func() bool {
 				if pg.current.Get() == slot {
-					open = a.state.CalendarOpen.Get()
+					open = a.state.HomeState.CalendarOpen.Get()
 				}
 				return open
 			}, func(calendar bool) {
@@ -242,7 +242,7 @@ func (a *app) homeBar(scrollY func() float32, inset func() float32) {
 	}
 	shown := ui.AnimateTo(material, barFade)
 	compact := func() bool {
-		return scrollY() > compactAfter && a.state.Home.Get().Ready
+		return scrollY() > compactAfter && a.state.HomeState.Home.Get().Ready
 	}
 	ui.Box().Key("home-bar").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0),
 		s.Height(func() s.Length { return s.Px(inset() + topBarHeight) })).Children(func() {
@@ -251,7 +251,7 @@ func (a *app) homeBar(scrollY func() float32, inset func() float32) {
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() { a.streakChip(material) })
 			a.monthTitle(compact)
 			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
-				ui.DynamicOn(a.state.CalendarOpen.Get, func(open bool) {
+				ui.DynamicOn(a.state.HomeState.CalendarOpen.Get, func(open bool) {
 					label, icon := "切換到月曆", calendarIcon
 					if open {
 						label, icon = "切換到列表", listIcon
@@ -261,7 +261,7 @@ func (a *app) homeBar(scrollY func() float32, inset func() float32) {
 						a.openSwipe.Set("")
 						a.home.viewAnim, a.home.dayDir = viewToList, 0
 						a.home.flyGen++
-						if !a.state.CalendarOpen.Peek() {
+						if !a.state.HomeState.CalendarOpen.Peek() {
 							a.home.viewAnim = viewToCalendar
 						}
 						a.state.ToggleCalendar()
@@ -324,7 +324,7 @@ func (a *app) monthTitle(compact func() bool) {
 			a.closeMonths()
 			return
 		}
-		a.home.pickYear.Set(yearOf(a.state.Month.Peek()))
+		a.home.pickYear.Set(yearOf(a.state.HomeState.Month.Peek()))
 		a.home.monthOpen.Set(true)
 	}).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
@@ -346,7 +346,7 @@ func (a *app) monthTitle(compact func() bool) {
 			ui.Animate(&ui.Transition{Animation: motion("compact-summary").animation(), Height: true})).Children(func() {
 			ui.Show(compact, func() {
 				ui.Text(func() string {
-					return a.state.Home.Get().Summary()
+					return a.state.HomeState.Home.Get().Summary()
 				}).Key("summary").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
 					ui.Animate(&ui.Transition{Animation: motion("compact-summary").animation(), Opacity: true}), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
 			})
@@ -453,7 +453,7 @@ func (a *app) pickMonth(month string, today bool) {
 		a.home.cancelPick()
 		a.home.cancelPick = nil
 	}
-	if month == a.state.Month.Peek() {
+	if month == a.state.HomeState.Month.Peek() {
 		a.home.monthTarget.Set("")
 		a.home.monthOpen.Set(false)
 		if today {
@@ -743,8 +743,8 @@ func (a *app) closeSearch() {
 
 func (a *app) transactionSearch() {
 	safe := ui.Current().SafeArea()
-	ui.Show(a.state.SearchOpen.Get, func() {
-		searchText := ui.NewSignal(a.state.SearchQuery.Peek())
+	ui.Show(a.state.HomeState.SearchOpen.Get, func() {
+		searchText := ui.NewSignal(a.state.HomeState.SearchQuery.Peek())
 		ui.Watch(searchText.Get, func(text, _ string) { a.search(text) })
 		ui.Overlay(func() {
 			ui.Column().Key("search-page").Style(
@@ -802,9 +802,9 @@ const (
 )
 
 func (a *app) searchStage() searchStage {
-	r := a.state.Search.Get()
+	r := a.state.HomeState.Search.Get()
 	switch {
-	case a.state.SearchQuery.Get() == "":
+	case a.state.HomeState.SearchQuery.Get() == "":
 		return searchIdle
 	case !r.Ready:
 		return searchWaiting
@@ -822,22 +822,22 @@ func (a *app) searchResults(searchText *ui.Signal[string]) {
 		case searchIdle:
 			ui.Text("搜尋全部期間的交易").Style(s.Width(s.Fill), s.Padding(24, pageX), s.TextAlign(s.Center), s.FontSize(15), s.TextColor(s.Palette.TextMuted))
 		case searchFailed:
-			ui.DynamicOn(func() string { return a.state.Search.Get().Error }, func(msg string) {
+			ui.DynamicOn(func() string { return a.state.HomeState.Search.Get().Error }, func(msg string) {
 				a.emptyState(emptyPage, warningIcon, "搜尋不了", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, do: func() {
 					a.state.SearchFor("")
 					a.search(searchText.Peek())
 				}})
 			})
 		case searchNone:
-			ui.DynamicOn(a.state.SearchQuery.Get, func(q string) {
+			ui.DynamicOn(a.state.HomeState.SearchQuery.Get, func(q string) {
 				a.emptyState(emptyPage, searchIcon, "沒有符合「"+q+"」的交易", "試試店家、標籤或備註裡的字。", &emptyAction{label: "清除搜尋", secondary: true, do: func() { searchText.Set("") }})
 			})
 		case searchFound:
 			ui.Row().Key("found").Style(s.Width(s.Fill), s.Padding(8, pageX, 16)).Children(func() {
-				ui.Text(func() string { return a.state.Search.Get().Count }).Style(s.Grow(1), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-				ui.Text(func() string { return a.state.Search.Get().Total }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return a.state.HomeState.Search.Get().Count }).Style(s.Grow(1), s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return a.state.HomeState.Search.Get().Total }).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			})
-			a.cardList("found-list", "search", func() []cardItem { return searchItems(a.state.Search.Get().Groups) })
+			a.cardList("found-list", "search", func() []cardItem { return searchItems(a.state.HomeState.Search.Get().Groups) })
 		}
 	})
 }

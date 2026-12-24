@@ -79,8 +79,8 @@ func homeAppWith(t *testing.T, s rules.Settings, m view.HomeMonthData) *screen.A
 	a := newApp(screen.Preferences{})
 	useSettings(a, s)
 	a.SetHomeMonth(m)
-	if !a.Home.Get().Ready {
-		t.Fatalf("首頁沒有顯示：%s", a.Home.Get().Error)
+	if !a.HomeState.Home.Get().Ready {
+		t.Fatalf("首頁沒有顯示：%s", a.HomeState.Home.Get().Error)
 	}
 	return a
 }
@@ -94,10 +94,10 @@ func wantMoney(t *testing.T, what string, got screen.Money, want string) {
 
 func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 	a := homeApp(t, monthTotals(180_000, 48_000_000))
-	if got := screen.MonthLabel(a.Month.Get()); got != "2026 年 11 月" {
+	if got := screen.MonthLabel(a.HomeState.Month.Get()); got != "2026 年 11 月" {
 		t.Errorf("月份 %q", got)
 	}
-	h := a.Home.Get()
+	h := a.HomeState.Home.Get()
 	wantMoney(t, "月支出", h.Expense, "$-180")
 	wantMoney(t, "月收入", h.Income, "$48,000")
 	wantMoney(t, "結餘", h.Balance, "$47,820")
@@ -105,7 +105,7 @@ func TestHomeShowsTheMonthTotalsWithSigns(t *testing.T) {
 
 func TestHomeGroupsTransactionsByTransactionDate(t *testing.T) {
 	a := homeApp(t, monthOf(lunchTx, estimateTx, salaryTx))
-	days := a.Home.Get().Days
+	days := a.HomeState.Home.Get().Days
 	if len(days) != 2 || days[0].Label != "11/11 星期三" || days[1].Label != "11/5 星期四" {
 		t.Fatalf("日期 %+v", days)
 	}
@@ -143,8 +143,8 @@ func TestAnExchangeBackShowsItsGainOrLoss(t *testing.T) {
 
 func TestAMonthWithNoTransactionsSaysSo(t *testing.T) {
 	a := homeApp(t, monthOf())
-	if len(a.Home.Get().Days) != 0 {
-		t.Errorf("沒有交易的月份有 %+v", a.Home.Get().Days)
+	if len(a.HomeState.Home.Get().Days) != 0 {
+		t.Errorf("沒有交易的月份有 %+v", a.HomeState.Home.Get().Days)
 	}
 }
 
@@ -158,7 +158,7 @@ func TestTheOpeningBalanceIsNotInTheList(t *testing.T) {
 
 func TestAMonthReadThatEndsAfterSwitchingIsNotShown(t *testing.T) {
 	a := newApp(screen.Preferences{})
-	a.ShowMonth(screen.ShiftMonth(a.Month.Get(), -1))
+	a.ShowMonth(screen.ShiftMonth(a.HomeState.Month.Get(), -1))
 	useSettings(a, homeSettings())
 	a.SetHomeMonth(monthOf(lunchTx))
 	if hasRow(a, "鼎泰豐・小籠包") {
@@ -169,7 +169,7 @@ func TestAMonthReadThatEndsAfterSwitchingIsNotShown(t *testing.T) {
 func TestReopeningInANewMonthShowsTheNewMonth(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.Reopen("2026-12-01")
-	if got := screen.MonthLabel(a.Month.Get()); got != "2026 年 12 月" {
+	if got := screen.MonthLabel(a.HomeState.Month.Get()); got != "2026 年 12 月" {
 		t.Errorf("月份 %q", got)
 	}
 }
@@ -178,7 +178,7 @@ func TestReopeningKeepsAnEarlierMonthTheUserChose(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.ShowMonth("2026-09")
 	a.Reopen("2026-12-01")
-	if got := screen.MonthLabel(a.Month.Get()); got != "2026 年 9 月" {
+	if got := screen.MonthLabel(a.HomeState.Month.Get()); got != "2026 年 9 月" {
 		t.Errorf("月份 %q", got)
 	}
 }
@@ -187,8 +187,8 @@ func TestAMonthWithAnUnknownSubcategoryIsNotShownAsWrongTotals(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	useSettings(a, homeSettings())
 	a.SetHomeMonth(view.HomeMonthData{Month: "2026-11", Expense: 180_000, MissingSub: true})
-	if a.Home.Get().Ready || a.Home.Get().Error == "" {
-		t.Errorf("分類缺少子類別時，首頁是 %+v，要不顯示金額並說明原因", a.Home.Get())
+	if a.HomeState.Home.Get().Ready || a.HomeState.Home.Get().Error == "" {
+		t.Errorf("分類缺少子類別時，首頁是 %+v，要不顯示金額並說明原因", a.HomeState.Home.Get())
 	}
 }
 
@@ -197,7 +197,7 @@ var refundTx = rules.TransactionRow{ID: "refund", Kind: rules.KindExpense, Date:
 
 func TestTheDayTotalIncludesARefund(t *testing.T) {
 	a := homeApp(t, monthOf(lunchTx, refundTx))
-	if day := a.Home.Get().Days[0]; day.Total == nil || day.Total.Text != "$-130" {
+	if day := a.HomeState.Home.Get().Days[0]; day.Total == nil || day.Total.Text != "$-130" {
 		t.Errorf("11/11 的合計 %v，要 $-130", day.Total)
 	}
 }
@@ -256,7 +256,7 @@ func TestTheDayTotalIsColouredBySign(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			a := homeApp(t, monthOf(c.txs...))
-			if d := a.Home.Get().Days[0]; d.Total == nil || d.Total.Text != c.text || d.Total.Tone != c.tone {
+			if d := a.HomeState.Home.Get().Days[0]; d.Total == nil || d.Total.Text != c.text || d.Total.Tone != c.tone {
 				t.Errorf("單日總數 %+v，要 %q、%v", d.Total, c.text, c.tone)
 			}
 		})

@@ -61,7 +61,7 @@ func (a *app) ioDBDone(work func(ctx context.Context, b *backend), then func(), 
 }
 
 func (a *app) readFor() readFor {
-	return readFor{month: a.state.Month.Peek(), today: a.today(), query: a.state.SearchQuery.Peek(), account: a.state.AccountPageID(), stats: ui.Untrack(a.statsFor)}
+	return readFor{month: a.state.HomeState.Month.Peek(), today: a.today(), query: a.state.HomeState.SearchQuery.Peek(), account: a.state.AccountPageID(), stats: ui.Untrack(a.statsFor)}
 }
 
 func (a *app) search(text string) {
@@ -329,7 +329,7 @@ func (a *app) reloadMonthAttempt(month string, attempt int) {
 	today := a.today()
 	var r monthReading
 	a.ioDB(func(ctx context.Context, b *backend) { r = b.readMonth(ctx, month, today) }, func() {
-		if month != a.state.Month.Peek() {
+		if month != a.state.HomeState.Month.Peek() {
 			return
 		}
 		if shouldRetryConflict(r.err, attempt) {
