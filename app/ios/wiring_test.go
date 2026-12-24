@@ -66,11 +66,14 @@ func recordLunch(t *testing.T, a *app, tt *appTester) {
 	t.Helper()
 	tap(t, tt, "記一筆", "午餐", "1", "2", "0", "OK")
 	tt.Frame()
-	if _, ok := tt.Find("OK"); ok {
-		t.Fatalf("記帳頁沒有關：texts %q", tt.Texts())
+	if _, ok := tt.Find("OK"); !ok {
+		t.Fatalf("寫入完成前記帳頁就關了：texts %q", tt.Texts())
 	}
 	jobs(a).drain()
 	tt.Frame()
+	if _, ok := tt.Find("OK"); ok {
+		t.Fatalf("寫入完成後記帳頁沒有關：texts %q", tt.Texts())
+	}
 }
 
 func TestTheAppOpensOnTheHomePageWithoutSigningIn(t *testing.T) {

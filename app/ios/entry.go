@@ -116,6 +116,12 @@ func (a *app) deleteDialog(e *screen.Entry) {
 }
 
 func (a *app) entryMessages(e *screen.Entry) {
+	ui.Show(func() bool { return e.Change.Get().State == screen.ChangeSending }, func() {
+		ui.Row().Key("entry-sending").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(8), s.Padding(0, pageX, 4)).Children(func() {
+			ui.Spinner().Label("送出中")
+			ui.Text("送出中").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		})
+	})
 	ui.Show(func() bool { return e.Error.Get() != "" }, func() {
 		ui.Text(func() string { return "沒有存成：" + e.Error.Get() }).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center), s.Width(s.Fill), s.Padding(0, pageX, 4))
 	})

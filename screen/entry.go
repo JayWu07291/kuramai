@@ -28,7 +28,8 @@ type Entry struct {
 	SecondActive *ui.Signal[bool]
 	secondTyped  bool
 
-	Error *ui.Signal[string]
+	Error  *ui.Signal[string]
+	Change *ui.Signal[FormChange]
 
 	AskingDelete *ui.Signal[bool]
 
@@ -75,6 +76,7 @@ func initEntry(kind rules.Kind, keypad bool, date, today string, last Preference
 		Second:          newCalculator(""),
 		SecondActive:    ui.NewSignal(false),
 		Error:           ui.NewSignal(""),
+		Change:          ui.NewSignal(FormChange{}),
 		AskingDelete:    ui.NewSignal(false),
 		Items:           ui.NewSignalFunc(rules.ItemUsage{}, nil),
 		ItemsReady:      ui.NewSignal(false),
@@ -403,26 +405,41 @@ func (e *Entry) prepare(c rules.Change, seen ...rules.TransactionRow) (Submissio
 
 func (a *App) EntrySave(now time.Time, save func(Preferences) error) (Submission, bool) {
 	e := a.Entry.Peek()
-	if e == nil {
+	if e == nil || a.changeSending != nil {
 		return Submission{}, false
 	}
 	if equalsWhereWaiting(e.Amount, e.Second) {
 		e.Error.Set("")
+		e.Change.Set(FormChange{})
 		return Submission{}, false
 	}
 	if e.paid() && !e.SecondActive.Peek() && (e.Second.blankPeek() || e.Second.dim.Peek()) {
 		e.Error.Set("")
+		e.Change.Set(FormChange{})
 		e.SecondActive.Set(true)
 		return Submission{}, false
 	}
 	sub, err := e.submit(now)
 	if err != nil {
-		e.Error.Set(errorText(err))
+		msg := errorText(err)
+		e.Error.Set(msg)
+		e.Change.Set(FormChange{State: ChangeFailed, Error: msg})
 		return Submission{}, false
 	}
 	e.Error.Set("")
-	a.remember(e, save)
-	a.CloseEntry()
+	sub, ok := a.sendChanges(e.Change, sub.Changes...)
+	if !ok {
+		return Submission{}, false
+	}
+	a.changeSending.entry = e
+	if !e.Editing() {
+		switch e.Kind.Peek() {
+		case rules.KindExpense:
+			a.changeSending.remember = &entryLastUse{kind: rules.KindExpense, use: LastUse{PaymentAccountID: e.AccountID.Peek(), PaymentMethod: e.Method.Peek()}, save: save}
+		case rules.KindIncome:
+			a.changeSending.remember = &entryLastUse{kind: rules.KindIncome, use: LastUse{PaymentAccountID: e.AccountID.Peek()}, save: save}
+		}
+	}
 	return sub, true
 }
 
@@ -454,21 +471,18 @@ func (a *App) entryUse() {
 	e.use(a.settingsBase.Peek())
 }
 
-func (a *App) remember(e *Entry, save func(Preferences) error) {
-	if e.Editing() {
-		return
-	}
+func (a *App) remember(r entryLastUse) {
 	p := a.Preferences.Peek()
-	switch e.Kind.Peek() {
+	switch r.kind {
 	case rules.KindExpense:
-		p.LastExpense = LastUse{e.AccountID.Peek(), e.Method.Peek()}
+		p.LastExpense = r.use
 	case rules.KindIncome:
-		p.LastIncome = LastUse{PaymentAccountID: e.AccountID.Peek()}
+		p.LastIncome = r.use
 	}
 	if p == a.Preferences.Peek() {
 		return
 	}
-	a.keep(p, save)
+	a.keep(p, r.save)
 }
 
 func (a *App) keep(p Preferences, save func(Preferences) error) {

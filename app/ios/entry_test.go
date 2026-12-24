@@ -4,19 +4,28 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger"
+	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestTheKeypadRecordsATransactionWithTheCalculator(t *testing.T) {
-	_, tt := entryApp(t)
-	tap(t, tt, "1", "0", "0", "+", "2", "0", "×", "3")
+	a, tt := startedApp(t, func(*app) {})
+	tap(t, tt, "記一筆", "1", "0", "0", "+", "2", "0", "×", "3")
 	click(t, tt, "=")
 	tt.Frame()
 	wantTexts(t, tt, "$360")
 	click(t, tt, "OK")
+	tt.Frame()
+	wantTexts(t, tt, "送出中")
+	if !access(t, tt, "OK").Disabled {
+		t.Fatal("寫入完成前「OK」按鈕應鎖定不可按")
+	}
+	jobs(a).drain()
 	tt.Advance(settleTime)
 	noButtons(t, tt, "記帳")
-	wantTexts(t, tt, "2026 年 11 月")
+	wantTexts(t, tt, "2026 年 11 月", "已儲存")
 }
 
 func TestDividingByZeroShowsWhy(t *testing.T) {
@@ -131,4 +140,134 @@ func TestATapAboveTheItemInputFinishesTyping(t *testing.T) {
 		t.Errorf("點輸入列上面後 sheet %v", a.entry.sheet.Peek())
 	}
 	wantTexts(t, tt, "湯", "AC")
+}
+
+func TestEntrySubmitStaysOpenAndDisabledUntilLedgerWriteSucceeds(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	tap(t, tt, "記一筆", "午餐", "1", "2", "0")
+	hidePad(t, tt)
+	tap(t, tt, "付款", "玉山", "刷卡")
+	jobs(a).drain()
+	before := len(jobs(a).jobs)
+	click(t, tt, "儲存")
+	tt.Frame()
+	wantTexts(t, tt, "送出中")
+	if !access(t, tt, "儲存").Disabled {
+		t.Fatal("寫入完成前「儲存」按鈕應鎖定不可按")
+	}
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Fatalf("待執行的寫入工作數 = %d，要 1", n)
+	}
+	click(t, tt, "儲存")
+	tt.Frame()
+	if n := len(jobs(a).jobs) - before; n != 1 {
+		t.Fatalf("送出中再次點擊不應排入第 2 個寫入工作：%d", n)
+	}
+	if got := screen.LoadPreferences(a.dataDir).LastExpense; got != (screen.LastUse{}) {
+		t.Fatalf("寫入完成前不應更新偏好：%+v", got)
+	}
+	jobs(a).drain()
+	tt.Frame()
+	noButtons(t, tt, "儲存")
+	wantTexts(t, tt, "已儲存", "午餐")
+	if n := liveCount(t, a); n != 1 {
+		t.Fatalf("帳本交易數 = %d，要 1", n)
+	}
+	if got := screen.LoadPreferences(a.dataDir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard}) {
+		t.Errorf("寫入成功後偏好 = %+v", got)
+	}
+}
+
+func TestEntrySubmitRejectedByLedgerKeepsInputsAndUpdatesNoPreferences(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	opening := rules.NewTransaction{
+		TxID:      rules.OpeningTxID("esun"),
+		CreatedAt: noon(),
+		Entry:     rules.OpeningBalance{Date: today, PaymentAccountID: "esun", Amount: 1_000_000},
+	}
+	if _, err := a.back.store.Commit(bg, []rules.Change{opening}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	before := liveCount(t, a)
+	tap(t, tt, "記一筆", "午餐", "1", "2", "0", "品項")
+	tt.Type("拉麵")
+	click(t, tt, "完成")
+	tt.Frame()
+	hidePad(t, tt)
+	tap(t, tt, "付款", "玉山", "刷卡", "備註")
+	tt.Type("加蛋")
+	click(t, tt, "完成")
+	tt.Frame()
+	tap(t, tt, "前一天", "金額")
+	jobs(a).drain()
+	click(t, tt, "OK")
+	tt.Frame()
+	wantTexts(t, tt, "送出中")
+	if !access(t, tt, "OK").Disabled {
+		t.Fatal("寫入完成前「OK」按鈕應鎖定不可按")
+	}
+	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "沒有存成：玉山的開帳日是 2026-11-12，交易日不能比它早", "$120", "拉麵", "加蛋", "玉山・刷卡", "11/11 星期三")
+	noTexts(t, tt, "送出中")
+	if access(t, tt, "OK").Disabled {
+		t.Fatal("寫入失敗後「OK」按鈕應恢復可按")
+	}
+	if p := a.platform.(*fakePlatform); len(p.haptics) == 0 || p.haptics[len(p.haptics)-1] != HapticError {
+		t.Errorf("寫入失敗的震動回饋 = %v，要 HapticError", p.haptics)
+	}
+	if got := screen.LoadPreferences(a.dataDir).LastExpense; got != (screen.LastUse{}) {
+		t.Errorf("寫入失敗後不應更新偏好：%+v", got)
+	}
+	if n := liveCount(t, a); n != before {
+		t.Fatalf("寫入失敗後帳本交易數 = %d，要 %d", n, before)
+	}
+	tap(t, tt, "後一天", "OK")
+	jobs(a).drain()
+	tt.Frame()
+	noButtons(t, tt, "儲存")
+	wantTexts(t, tt, "已儲存", "拉麵")
+	if n := liveCount(t, a); n != before+1 {
+		t.Fatalf("修正重送後帳本交易數 = %d，要 %d", n, before+1)
+	}
+	if got := screen.LoadPreferences(a.dataDir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard}) {
+		t.Errorf("修正重送成功後偏好 = %+v", got)
+	}
+}
+
+func TestFailedItemUsageReadRetriesWhenSubcategoryIsSelectedAgain(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	tx := rules.NewTransaction{
+		TxID:      screen.NewID(),
+		CreatedAt: noon(),
+		Entry: rules.Expense{
+			Date: today, SubcategoryID: "lunch", Item: "牛肉麵",
+			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 160_000, Currency: "TWD",
+		},
+	}
+	if _, err := a.back.store.Commit(bg, []rules.Change{tx}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := a.back.dbPath
+	if err := a.back.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, tt, "記一筆", "午餐")
+	jobs(a).drain()
+	tt.Frame()
+	noTexts(t, tt, "牛肉麵")
+	reopened, err := ledger.Open(bg, dbPath, ledger.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := *a.back
+	next.store = reopened
+	a.back = &next
+	a.setBackend(&next)
+	tap(t, tt, "晚餐")
+	jobs(a).drain()
+	tap(t, tt, "午餐")
+	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "常用品項：牛肉麵")
 }

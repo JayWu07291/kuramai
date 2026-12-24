@@ -236,11 +236,93 @@ func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
 	a.Entry.Get().ChooseSubcategory("dinner")
 	a.Entry.Get().ChooseAccount("esun")
 	a.Entry.Get().ChooseMethod(rules.MethodEPay)
-	if _, ok := a.EntrySave(noon(), saveTo(dir)); !ok {
+	sub, ok := a.EntrySave(noon(), saveTo(dir))
+	if !ok {
 		t.Fatalf("不能儲存：%s", a.Entry.Get().Error.Get())
+	}
+	if a.Entry.Get() == nil || !a.ChangeSending() {
+		t.Fatalf("寫入完成前記帳頁應保持開啟並鎖定送出：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
+	}
+	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{}) {
+		t.Fatalf("寫入完成前不應記住偏好：%+v", got)
+	}
+	if _, ok := a.EntrySave(noon(), saveTo(dir)); ok {
+		t.Fatal("送出中不應允許重複送出")
+	}
+	a.ChangeSent(sub.ID, nil)
+	if a.Entry.Get() != nil || a.ChangeSending() {
+		t.Fatalf("寫入成功後應關閉記帳頁並解除送出中：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
 	}
 	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}) {
 		t.Errorf("記住 %+v", got)
+	}
+}
+
+func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.T) {
+	dir := t.TempDir()
+	a := newEntry(t, screen.Preferences{})
+	e := a.Entry.Get()
+	e.Press("8")
+	e.ChooseSubcategory("dinner")
+	e.ChooseMerchant("dintaifung")
+	e.TypeItem("炒飯")
+	e.Note.Set("少油")
+	e.ToggleTag("trip")
+	e.ChooseDate("2026-11-01")
+	e.ChooseAccount("esun")
+	e.ChooseMethod(rules.MethodEPay)
+	sub, ok := a.EntrySave(noon(), saveTo(dir))
+	if !ok {
+		t.Fatalf("不能儲存：%s", e.Error.Get())
+	}
+	a.ChangeSent(sub.ID, &rules.InputError{Message: "交易日不能早於開帳日"})
+	if a.Entry.Get() != e || a.ChangeSending() {
+		t.Fatalf("寫入失敗後應留在記帳頁並解除送出中：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
+	}
+	if e.Error.Get() != "交易日不能早於開帳日" {
+		t.Errorf("錯誤訊息 = %q", e.Error.Get())
+	}
+	if e.Amount.Display() != "8" || e.SubcategoryID.Get() != "dinner" || e.MerchantID.Get() != "dintaifung" || e.Item.Get() != "炒飯" || e.Note.Get() != "少油" || len(e.TagIDs.Get()) != 1 || e.TagIDs.Get()[0] != "trip" || e.Date.Get() != "2026-11-01" || e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodEPay {
+		t.Errorf("寫入失敗後欄位遺失：amount=%s sub=%s merchant=%s item=%q note=%q tags=%v date=%s acct=%s method=%s",
+			e.Amount.Display(), e.SubcategoryID.Get(), e.MerchantID.Get(), e.Item.Get(), e.Note.Get(), e.TagIDs.Get(), e.Date.Get(), e.AccountID.Get(), e.Method.Get())
+	}
+	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{}) {
+		t.Errorf("寫入失敗不應記住偏好：%+v", got)
+	}
+	retry, ok := a.EntrySave(noon(), saveTo(dir))
+	if !ok {
+		t.Fatalf("失敗後應可重新送出：%s", e.Error.Get())
+	}
+	a.ChangeSent(retry.ID, nil)
+	if a.Entry.Get() != nil {
+		t.Error("重送成功後應關閉記帳頁")
+	}
+	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}) {
+		t.Errorf("重送成功後應記住偏好：%+v", got)
+	}
+}
+
+func TestClosingAndOpeningANewEntryWhileSavingDoesNotCloseTheNewEntry(t *testing.T) {
+	dir := t.TempDir()
+	a := newEntry(t, screen.Preferences{})
+	a.Entry.Get().Press("8")
+	a.Entry.Get().ChooseSubcategory("dinner")
+	a.Entry.Get().ChooseAccount("esun")
+	a.Entry.Get().ChooseMethod(rules.MethodEPay)
+	sub, ok := a.EntrySave(noon(), saveTo(dir))
+	if !ok {
+		t.Fatalf("不能儲存：%s", a.Entry.Get().Error.Get())
+	}
+	a.CloseEntry()
+	a.OpenEntry(today)
+	useSettings(a, entrySettings())
+	second := a.Entry.Get()
+	a.ChangeSent(sub.ID, nil)
+	if a.Entry.Get() != second {
+		t.Fatal("前一筆交易寫入完成時，不應關閉後來開啟的記帳頁")
+	}
+	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}) {
+		t.Errorf("前一筆交易寫入成功仍應記住偏好：%+v", got)
 	}
 }
 
