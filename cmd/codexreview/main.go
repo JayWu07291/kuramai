@@ -188,7 +188,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.StringVar(&opts.effort, "effort", defaultEffort, "codex model_reasoning_effort")
 	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "per-axis execution timeout")
 	fs.IntVar(&opts.contextN, "context", defaultContext, "unified diff context lines")
-	fs.StringVar(&opts.outDir, "out-dir", "", "directory for review outputs and stderr logs")
+	fs.StringVar(&opts.outDir, "out-dir", "", "parent directory for per-run review outputs and stderr logs")
 	fs.BoolVar(&opts.keepLogs, "keep-logs", false, "keep temporary output directory after success")
 	fs.BoolVar(&opts.dryRun, "dry-run", false, "write prompts without invoking codex")
 	if err := fs.Parse(args); err != nil {
@@ -237,39 +237,39 @@ func writeln(w io.Writer) {
 	_, _ = fmt.Fprintln(w)
 }
 
-func loadStandardsDocs(d envDeps) (string, []string, error) {
-	var b strings.Builder
-	var loaded []string
-	var missing []string
-	for _, rel := range standardsFiles {
-		path := filepath.Join(d.workDir, rel)
-		raw, err := d.readFile(path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				missing = append(missing, rel)
-				continue
-			}
-			return "", nil, fmt.Errorf("讀取規範檔 %s 失敗：%w", rel, err)
-		}
-		loaded = append(loaded, rel)
-		fmt.Fprintf(&b, "\n### File: %s\n```markdown\n%s\n```\n", rel, strings.TrimSpace(string(raw)))
-	}
-	if len(missing) > 0 {
-		return "", nil, fmt.Errorf("缺少必要規範檔：%s", strings.Join(missing, ", "))
-	}
-	return b.String(), loaded, nil
-}
-
-func diffTouchesIOS(diff string) bool {
-	return strings.Contains(diff, "diff --git a/app/ios/") || strings.Contains(diff, "+++ b/app/ios/")
-}
-
-func loadDesignDoc(d envDeps) (string, error) {
-	raw, err := d.readFile(filepath.Join(d.workDir, "DESIGN.md"))
+func loadRepoDoc(ctx context.Context, d envDeps, ref, rel string) (string, error) {
+	raw, err := gitOutput(ctx, d, "show", ref+":"+rel)
 	if err != nil {
-		return "", fmt.Errorf("差異包含 app/ios，但無法讀取 DESIGN.md：%w", err)
+		return "", fmt.Errorf("讀取 %s:%s 失敗：%w", ref, rel, err)
 	}
-	return fmt.Sprintf("\n### File: DESIGN.md\n```markdown\n%s\n```\n", strings.TrimSpace(string(raw))), nil
+	return fmt.Sprintf("\n### File: %s\n```markdown\n%s\n```\n", rel, strings.TrimSpace(raw)), nil
+}
+
+func loadStandardsDocs(ctx context.Context, d envDeps, ref string) (string, map[string]string, error) {
+	var b strings.Builder
+	docs := make(map[string]string, len(standardsFiles))
+	for _, rel := range standardsFiles {
+		section, err := loadRepoDoc(ctx, d, ref, rel)
+		if err != nil {
+			return "", nil, err
+		}
+		docs[rel] = section
+		b.WriteString(section)
+	}
+	return b.String(), docs, nil
+}
+
+func diffTouchesIOS(ctx context.Context, d envDeps, diffRange string) (bool, error) {
+	raw, err := gitOutput(ctx, d, "diff", "--name-only", "-z", "--no-renames", diffRange)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range strings.Split(raw, "\x00") {
+		if strings.HasPrefix(name, "app/ios/") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func loadSpecContent(ctx context.Context, d envDeps, opts options, commitBodies string) (string, error) {
@@ -318,8 +318,8 @@ func buildReviewPrompt(role, base, head, commits, diff, materials, brief string)
 	return b.String()
 }
 
-func buildStandardsPrompt(base, head, commits, diff, docsText string, loadedDocs []string) string {
-	materials := fmt.Sprintf("## Documented Standards (%s)\n%s\n## Baseline Code Smells\n%s\n\n", strings.Join(loadedDocs, ", "), docsText, smellBaseline)
+func buildStandardsPrompt(base, head, commits, diff, docsText string) string {
+	materials := fmt.Sprintf("## Documented Standards (%s)\n%s\n## Baseline Code Smells\n%s\n\n", strings.Join(standardsFiles, ", "), docsText, smellBaseline)
 	brief := "Report per file/hunk in Traditional Chinese (zh-TW):\n" +
 		"(a) Substantive bugs, logic/edge-case/concurrency/security defects, or violations of documented repo standards — label severity P0 / P1 / P2 with file path, line number, cited rule (if applicable), explanation, and concrete fix.\n" +
 		"(b) Any baseline Fowler smell — label as Judgement Call with smell name, file/hunk, and concise suggestion. Documented repo standards override the baseline. Skip formatting, pure style preferences, and anything `go run ./cmd/check` already enforces.\n" +
@@ -355,19 +355,14 @@ func codexArgs(opts options, outPath string) []string {
 	}
 }
 
-func runCodexAxis(ctx context.Context, d envDeps, codexBin string, opts options, outDir string, ax reviewAxis) axisResult {
+func runCodexAxis(ctx context.Context, d envDeps, codexBin string, opts options, runDir string, ax reviewAxis) axisResult {
 	res := axisResult{
 		axis:    ax,
-		outPath: filepath.Join(outDir, ax.name+".md"),
-		logPath: filepath.Join(outDir, ax.name+".log"),
+		outPath: filepath.Join(runDir, ax.name+".md"),
+		logPath: filepath.Join(runDir, ax.name+".log"),
 	}
 	axisCtx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
-
-	if err := os.Remove(res.outPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		res.err = fmt.Errorf("清除舊輸出檔 %s 失敗：%w", res.outPath, err)
-		return res
-	}
 
 	logFile, err := os.Create(res.logPath)
 	if err != nil {
@@ -399,6 +394,18 @@ func runCodexAxis(ctx context.Context, d envDeps, codexBin string, opts options,
 	}
 	res.output = text
 	return res
+}
+
+func createRunDir(parent string) (string, bool, error) {
+	if parent == "" {
+		dir, err := os.MkdirTemp("", "kuramai-codexreview-*")
+		return dir, true, err
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", false, err
+	}
+	dir, err := os.MkdirTemp(parent, "run-*")
+	return dir, false, err
 }
 
 func run(ctx context.Context, args []string, d envDeps) int {
@@ -439,18 +446,20 @@ func run(ctx context.Context, args []string, d envDeps) int {
 	}
 
 	var axes []reviewAxis
+	var loadedDocs map[string]string
 	skipSpecNote := ""
 
 	if opts.axis == "both" || opts.axis == "standards" {
-		docsText, loadedDocs, err := loadStandardsDocs(d)
+		docsText, docsMap, err := loadStandardsDocs(ctx, d, opts.head)
 		if err != nil {
 			writef(d.stderr, "載入規範檔失敗：%v\n", err)
 			return 1
 		}
+		loadedDocs = docsMap
 		axes = append(axes, reviewAxis{
 			name:   "standards",
 			title:  "Standards",
-			prompt: buildStandardsPrompt(opts.base, opts.head, commits, diff, docsText, loadedDocs),
+			prompt: buildStandardsPrompt(opts.base, opts.head, commits, diff, docsText),
 		})
 	}
 
@@ -472,14 +481,23 @@ func run(ctx context.Context, args []string, d envDeps) int {
 			}
 			skipSpecNote = "no spec available"
 		} else {
+			touchesIOS, err := diffTouchesIOS(ctx, d, diffRange)
+			if err != nil {
+				writef(d.stderr, "檢查變更路徑失敗：%v\n", err)
+				return 1
+			}
 			var designDoc string
-			if diffTouchesIOS(diff) {
-				doc, err := loadDesignDoc(d)
-				if err != nil {
-					writef(d.stderr, "%v\n", err)
-					return 1
+			if touchesIOS {
+				if cached, ok := loadedDocs["DESIGN.md"]; ok {
+					designDoc = cached
+				} else {
+					doc, err := loadRepoDoc(ctx, d, opts.head, "DESIGN.md")
+					if err != nil {
+						writef(d.stderr, "差異包含 app/ios，%v\n", err)
+						return 1
+					}
+					designDoc = doc
 				}
-				designDoc = doc
 			}
 			axes = append(axes, reviewAxis{
 				name:   "spec",
@@ -489,31 +507,22 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		}
 	}
 
-	outDir := opts.outDir
-	createdTemp := false
-	if outDir == "" {
-		tmp, err := os.MkdirTemp("", "kuramai-codexreview-*")
-		if err != nil {
-			writef(d.stderr, "建立暫存目錄失敗：%v\n", err)
-			return 1
-		}
-		outDir = tmp
-		createdTemp = true
-	} else if err := os.MkdirAll(outDir, 0o755); err != nil {
+	runDir, isTemp, err := createRunDir(opts.outDir)
+	if err != nil {
 		writef(d.stderr, "建立輸出目錄失敗：%v\n", err)
 		return 1
 	}
 
-	keepOutDir := !createdTemp || opts.keepLogs || opts.dryRun
+	keepRunDir := !isTemp || opts.keepLogs || opts.dryRun
 	defer func() {
-		if createdTemp && !keepOutDir {
-			_ = os.RemoveAll(outDir)
+		if isTemp && !keepRunDir {
+			_ = os.RemoveAll(runDir)
 		}
 	}()
 
 	if opts.dryRun {
 		for _, ax := range axes {
-			p := filepath.Join(outDir, ax.name+"-prompt.md")
+			p := filepath.Join(runDir, ax.name+"-prompt.md")
 			if err := os.WriteFile(p, []byte(ax.prompt), 0o644); err != nil {
 				writef(d.stderr, "寫入提示檔失敗：%v\n", err)
 				return 1
@@ -542,7 +551,7 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		wg.Add(1)
 		go func(idx int, item reviewAxis) {
 			defer wg.Done()
-			results[idx] = runCodexAxis(ctx, d, codexBin, opts, outDir, item)
+			results[idx] = runCodexAxis(ctx, d, codexBin, opts, runDir, item)
 		}(i, ax)
 	}
 	wg.Wait()
@@ -551,7 +560,7 @@ func run(ctx context.Context, args []string, d envDeps) int {
 	for _, r := range results {
 		if r.err != nil {
 			failed = true
-			keepOutDir = true
+			keepRunDir = true
 			writef(d.stderr, "%v\n", r.err)
 		}
 	}
@@ -571,8 +580,8 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		}
 		writef(d.stdout, "## Spec\n\n%s\n", skipSpecNote)
 	}
-	if keepOutDir && len(results) > 0 {
-		writef(d.stderr, "審查輸出與日誌保留於：%s\n", outDir)
+	if keepRunDir && len(results) > 0 {
+		writef(d.stderr, "審查輸出與日誌保留於：%s\n", runDir)
 	}
 	return 0
 }
