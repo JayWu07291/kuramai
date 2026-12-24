@@ -377,3 +377,161 @@ if a.back == nil || a.bg == nil || prefs.DefaultCurrency != "TWD" {
 }
 wantTexts(t, tt, "儲存")`)
 }
+
+func wantMultiFileTexts(t *testing.T, files []sourceFile, want map[string][]string) {
+	t.Helper()
+	found, err := violationsInFiles(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for f, vs := range found {
+		for _, v := range vs {
+			got[f] = append(got[f], v.Text)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestCrossFileHelperReturningScreenAppIsAViolation(t *testing.T) {
+	wantMultiFileTexts(t, []sourceFile{
+		{
+			path: "fixtures_test.go",
+			src: []byte(`package main
+
+import sc "github.com/JayWu07291/kuramai/screen"
+
+func makeState() sc.App {
+	return sc.New(true, today, prefs, themes)
+}
+`),
+		},
+		{
+			path: "other_test.go",
+			src: []byte(`package main
+
+import "testing"
+
+func TestX(t *testing.T) {
+	st := makeState()
+	if st.Tab.Peek() != 0 {
+		t.Fatal("x")
+	}
+}
+`),
+		},
+	}, map[string][]string{
+		"other_test.go": {"st.Tab.Peek() != 0"},
+	})
+}
+
+func TestPackageVarDeclaredBeforeTypedVarIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+var alias2 = alias1
+var alias1 = shared
+var shared screen.App
+
+func TestX(t *testing.T) {
+	if alias2.Tab.Peek() != 0 {
+		t.Fatal("x")
+	}
+}
+`, `alias2.Tab.Peek() != 0`)
+}
+
+func TestTypeAliasesForScreenAppAreViolations(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+type State = screen.App
+type StatePtr = *screen.App
+type AppPtr = *app
+type CyclicA = CyclicB
+type CyclicB = CyclicA
+
+type stateBox struct {
+	st StatePtr
+}
+
+func makeAliasedState() State {
+	return screen.New(true, today, prefs, themes)
+}
+
+func useAlias(t *testing.T, s State, ap AppPtr, c CyclicA) {
+	_ = c
+	if s.Tab.Peek() != 0 {
+		t.Fatal("param")
+	}
+	if ap.back != nil {
+		t.Fatal("ok")
+	}
+	if ap.state.Tab.Peek() != 0 {
+		t.Fatal("app alias")
+	}
+}
+
+func TestX(t *testing.T, raw any) {
+	var p StatePtr
+	if p.Tab.Peek() != 0 {
+		t.Fatal("var")
+	}
+	var box stateBox
+	if box.st.Tab.Peek() != 0 {
+		t.Fatal("field")
+	}
+	st := raw.(State)
+	if st.Tab.Peek() != 0 {
+		t.Fatal("assert")
+	}
+	ret := makeAliasedState()
+	if ret.Tab.Peek() != 0 {
+		t.Fatal("return")
+	}
+}
+`, `s.Tab.Peek() != 0`, `ap.state.Tab.Peek() != 0`, `p.Tab.Peek() != 0`, `box.st.Tab.Peek() != 0`, `st.Tab.Peek() != 0`, `ret.Tab.Peek() != 0`)
+}
+
+func TestMultiReturnHelpersTakingStateArgumentsOnlyTaintKnownPositions(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func makeState(orig *screen.App) (screen.App, error) {
+	return *orig, nil
+}
+
+func makeApp(st screen.App) (*app, *appTester) {
+	return &app{state: st}, nil
+}
+
+func TestX(t *testing.T, orig *screen.App) {
+	st, err := makeState(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Tab.Peek() != 0 {
+		t.Fatal("bad state")
+	}
+	a, tt := makeApp(st)
+	if tt.Frame() == nil || a.back != nil {
+		t.Fatal("ok")
+	}
+	if a.state.Tab.Peek() != 0 {
+		t.Fatal("bad app state")
+	}
+	b, tt2 := makeApp(st)
+	if tt2.Frame() == nil || b.back != nil {
+		t.Fatal("ok2")
+	}
+	if b.state.Tab.Peek() != 0 {
+		t.Fatal("bad app2 state")
+	}
+}
+`, `st.Tab.Peek() != 0`, `a.state.Tab.Peek() != 0`, `b.state.Tab.Peek() != 0`)
+}
