@@ -85,13 +85,13 @@ type axisResult struct {
 }
 
 type envDeps struct {
-	workDir    string
-	stdout     io.Writer
-	stderr     io.Writer
-	lookPath   func(string) (string, error)
-	runCmd     func(ctx context.Context, dir, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error
-	readFile   func(string) ([]byte, error)
-	fetchIssue func(ctx context.Context, dir string, number int) (string, error)
+	workDir  string
+	stdout   io.Writer
+	stderr   io.Writer
+	lookPath func(string) (string, error)
+	runCmd   func(ctx context.Context, dir, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error
+	readFile func(string) ([]byte, error)
+	fetchRef func(ctx context.Context, dir string, number int) (string, error)
 }
 
 func defaultDeps(workDir string, stdout, stderr io.Writer) envDeps {
@@ -103,8 +103,8 @@ func defaultDeps(workDir string, stdout, stderr io.Writer) envDeps {
 		runCmd:   execCommand,
 		readFile: os.ReadFile,
 	}
-	d.fetchIssue = func(ctx context.Context, dir string, number int) (string, error) {
-		return ghFetchIssue(ctx, d.runCmd, dir, number)
+	d.fetchRef = func(ctx context.Context, dir string, number int) (string, error) {
+		return ghFetchRef(ctx, d.runCmd, dir, number)
 	}
 	return d
 }
@@ -118,7 +118,7 @@ func execCommand(ctx context.Context, dir, name string, args []string, stdin io.
 	return cmd.Run()
 }
 
-type ghIssue struct {
+type ghItem struct {
 	Number   int    `json:"number"`
 	Title    string `json:"title"`
 	State    string `json:"state"`
@@ -128,19 +128,19 @@ type ghIssue struct {
 	} `json:"comments"`
 }
 
-func ghFetchIssue(ctx context.Context, runCmd func(context.Context, string, string, []string, io.Reader, io.Writer, io.Writer) error, dir string, number int) (string, error) {
+func ghFetchKind(ctx context.Context, runCmd func(context.Context, string, string, []string, io.Reader, io.Writer, io.Writer) error, dir, kind, label string, number int) (string, error) {
 	var out, errBuf bytes.Buffer
-	args := []string{"issue", "view", strconv.Itoa(number), "--json", "number,title,state,body,comments"}
+	args := []string{kind, "view", strconv.Itoa(number), "--json", "number,title,state,body,comments"}
 	if err := runCmd(ctx, dir, "gh", args, nil, &out, &errBuf); err != nil {
-		return "", fmt.Errorf("gh issue view %d: %w (%s)", number, err, strings.TrimSpace(errBuf.String()))
+		return "", fmt.Errorf("gh %s view %d: %w (%s)", kind, number, err, strings.TrimSpace(errBuf.String()))
 	}
-	var iss ghIssue
-	if err := json.Unmarshal(out.Bytes(), &iss); err != nil {
-		return "", fmt.Errorf("parse issue #%d: %w", number, err)
+	var item ghItem
+	if err := json.Unmarshal(out.Bytes(), &item); err != nil {
+		return "", fmt.Errorf("parse %s #%d: %w", label, number, err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "### Issue #%d (%s): %s\n\n%s\n", iss.Number, iss.State, iss.Title, strings.TrimSpace(iss.Body))
-	for i, c := range iss.Comments {
+	fmt.Fprintf(&b, "### %s #%d (%s): %s\n\n%s\n", label, item.Number, item.State, item.Title, strings.TrimSpace(item.Body))
+	for i, c := range item.Comments {
 		body := strings.TrimSpace(c.Body)
 		if body == "" {
 			continue
@@ -148,6 +148,18 @@ func ghFetchIssue(ctx context.Context, runCmd func(context.Context, string, stri
 		fmt.Fprintf(&b, "\n#### Comment %d\n\n%s\n", i+1, body)
 	}
 	return b.String(), nil
+}
+
+func ghFetchRef(ctx context.Context, runCmd func(context.Context, string, string, []string, io.Reader, io.Writer, io.Writer) error, dir string, number int) (string, error) {
+	text, prErr := ghFetchKind(ctx, runCmd, dir, "pr", "PR", number)
+	if prErr == nil {
+		return text, nil
+	}
+	text, issueErr := ghFetchKind(ctx, runCmd, dir, "issue", "Issue", number)
+	if issueErr == nil {
+		return text, nil
+	}
+	return "", fmt.Errorf("#%d 讀取失敗（%v；%v）", number, prErr, issueErr)
 }
 
 func extractIssueNumbers(text string) []int {
@@ -187,6 +199,12 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	default:
 		return opts, fmt.Errorf("無效的 -axis 值 %q（僅接受 both、standards、spec）", opts.axis)
 	}
+	if opts.axis == "spec" && opts.noSpec {
+		return opts, fmt.Errorf("-axis spec 與 -no-spec 不得同時使用")
+	}
+	if opts.specPath != "" && opts.noSpec {
+		return opts, fmt.Errorf("-spec 與 -no-spec 不得同時使用")
+	}
 	if opts.timeout <= 0 {
 		return opts, fmt.Errorf("-timeout 必須大於 0")
 	}
@@ -208,27 +226,35 @@ func gitOutput(ctx context.Context, d envDeps, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-func loadStandardsDocs(d envDeps) (string, []string) {
-	var b strings.Builder
-	var loaded []string
-	for _, rel := range standardsFiles {
-		path := filepath.Join(d.workDir, rel)
-		raw, err := d.readFile(path)
-		if err != nil {
-			continue
-		}
-		loaded = append(loaded, rel)
-		fmt.Fprintf(&b, "\n### File: %s\n```markdown\n%s\n```\n", rel, strings.TrimSpace(string(raw)))
-	}
-	return b.String(), loaded
-}
-
 func writef(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, format, args...)
 }
 
 func writeln(w io.Writer) {
 	_, _ = fmt.Fprintln(w)
+}
+
+func loadStandardsDocs(d envDeps) (string, []string, error) {
+	var b strings.Builder
+	var loaded []string
+	var missing []string
+	for _, rel := range standardsFiles {
+		path := filepath.Join(d.workDir, rel)
+		raw, err := d.readFile(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				missing = append(missing, rel)
+				continue
+			}
+			return "", nil, fmt.Errorf("讀取規範檔 %s 失敗：%w", rel, err)
+		}
+		loaded = append(loaded, rel)
+		fmt.Fprintf(&b, "\n### File: %s\n```markdown\n%s\n```\n", rel, strings.TrimSpace(string(raw)))
+	}
+	if len(loaded) == 0 {
+		return "", nil, fmt.Errorf("找不到任何規範檔（已檢查：%s）", strings.Join(missing, ", "))
+	}
+	return b.String(), loaded, nil
 }
 
 func loadSpecContent(ctx context.Context, d envDeps, opts options, commitBodies string) (string, error) {
@@ -251,54 +277,49 @@ func loadSpecContent(ctx context.Context, d envDeps, opts options, commitBodies 
 		return "", nil
 	}
 	var b strings.Builder
-	var fetched int
-	for _, n := range nums {
-		text, err := d.fetchIssue(ctx, d.workDir, n)
+	for i, n := range nums {
+		text, err := d.fetchRef(ctx, d.workDir, n)
 		if err != nil {
-			writef(d.stderr, "略過無法讀取的 Issue #%d：%v\n", n, err)
-			continue
+			return "", fmt.Errorf("無法讀取參考 #%d，中止 Spec 審查以免遺漏需求：%w", n, err)
 		}
-		if fetched > 0 {
+		if i > 0 {
 			b.WriteString("\n---\n\n")
 		}
 		b.WriteString(text)
-		fetched++
 	}
 	return strings.TrimSpace(b.String()), nil
 }
 
-func buildStandardsPrompt(base, head, commits, diff, docsText string, loadedDocs []string) string {
+func buildReviewPrompt(role, base, head, commits, diff, materials, brief string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are the **Standards** code reviewer comparing `%s...%s`.\n\n", base, head)
+	fmt.Fprintf(&b, "You are the **%s** code reviewer comparing `%s...%s`.\n\n", role, base, head)
 	b.WriteString("## Execution Constraint\n")
-	b.WriteString("Do NOT run shell commands or exec tools. Every required standard file, the commit list, and the complete diff are embedded verbatim below. Review directly from this input.\n\n")
+	b.WriteString("Do NOT run shell commands or exec tools. Every required context file, the commit list, and the complete diff are embedded verbatim below. Review directly from this input.\n\n")
 	fmt.Fprintf(&b, "## Commits (`git log %s..%s --oneline`)\n```text\n%s\n```\n\n", base, head, strings.TrimSpace(commits))
-	fmt.Fprintf(&b, "## Documented Standards (%s)\n%s\n", strings.Join(loadedDocs, ", "), docsText)
-	fmt.Fprintf(&b, "## Baseline Code Smells\n%s\n\n", smellBaseline)
+	b.WriteString(materials)
 	b.WriteString("## Brief\n")
-	b.WriteString("Report per file/hunk in Traditional Chinese (zh-TW):\n")
-	b.WriteString("(a) Substantive bugs, logic/edge-case/concurrency/security defects, or violations of documented repo standards — label severity P0 / P1 / P2 with file path, line number, cited rule (if applicable), explanation, and concrete fix.\n")
-	b.WriteString("(b) Any baseline Fowler smell — label as Judgement Call with smell name, file/hunk, and concise suggestion. Documented repo standards override the baseline. Skip formatting, pure style preferences, and anything `go run ./cmd/check` already enforces.\n")
-	b.WriteString("If there are no substantive issues or notable smells, reply `LGTM`. Keep under 400 words.\n\n")
-	fmt.Fprintf(&b, "## Complete Diff (`git diff %s...%s`)\n```diff\n%s\n```\n", base, head, strings.TrimRight(diff, "\n"))
+	b.WriteString(brief)
+	fmt.Fprintf(&b, "\n## Complete Diff (`git diff %s...%s`)\n```diff\n%s\n```\n", base, head, strings.TrimRight(diff, "\n"))
 	return b.String()
 }
 
+func buildStandardsPrompt(base, head, commits, diff, docsText string, loadedDocs []string) string {
+	materials := fmt.Sprintf("## Documented Standards (%s)\n%s\n## Baseline Code Smells\n%s\n\n", strings.Join(loadedDocs, ", "), docsText, smellBaseline)
+	brief := "Report per file/hunk in Traditional Chinese (zh-TW):\n" +
+		"(a) Substantive bugs, logic/edge-case/concurrency/security defects, or violations of documented repo standards — label severity P0 / P1 / P2 with file path, line number, cited rule (if applicable), explanation, and concrete fix.\n" +
+		"(b) Any baseline Fowler smell — label as Judgement Call with smell name, file/hunk, and concise suggestion. Documented repo standards override the baseline. Skip formatting, pure style preferences, and anything `go run ./cmd/check` already enforces.\n" +
+		"If there are no substantive issues or notable smells, reply `LGTM`. Keep under 400 words.\n"
+	return buildReviewPrompt("Standards", base, head, commits, diff, materials, brief)
+}
+
 func buildSpecPrompt(base, head, commits, diff, specContent string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "You are the **Spec** code reviewer comparing `%s...%s`.\n\n", base, head)
-	b.WriteString("## Execution Constraint\n")
-	b.WriteString("Do NOT run shell commands or exec tools. The originating spec/tickets, commit list, and complete diff are embedded verbatim below. Review directly from this input.\n\n")
-	fmt.Fprintf(&b, "## Commits (`git log %s..%s --oneline`)\n```text\n%s\n```\n\n", base, head, strings.TrimSpace(commits))
-	fmt.Fprintf(&b, "## Originating Spec & Tickets\n%s\n\n", specContent)
-	b.WriteString("## Brief\n")
-	b.WriteString("Report in Traditional Chinese (zh-TW):\n")
-	b.WriteString("(a) Requirements the spec asked for that are missing or partial;\n")
-	b.WriteString("(b) Behaviour in the diff that was not asked for (scope creep);\n")
-	b.WriteString("(c) Requirements that look implemented but have bugs, edge-case flaws, or wrong behaviour.\n")
-	b.WriteString("For each finding, label severity P0 / P1 / P2 with file path, line number, quoted spec line, explanation, and suggested fix. Ignore pure formatting or style preferences. If everything matches the spec with no substantive defects, reply `LGTM`. Keep under 400 words.\n\n")
-	fmt.Fprintf(&b, "## Complete Diff (`git diff %s...%s`)\n```diff\n%s\n```\n", base, head, strings.TrimRight(diff, "\n"))
-	return b.String()
+	materials := fmt.Sprintf("## Originating Spec & Tickets\n%s\n\n", specContent)
+	brief := "Report in Traditional Chinese (zh-TW):\n" +
+		"(a) Requirements the spec asked for that are missing or partial;\n" +
+		"(b) Behaviour in the diff that was not asked for (scope creep);\n" +
+		"(c) Requirements that look implemented but have bugs, edge-case flaws, or wrong behaviour.\n" +
+		"For each finding, label severity P0 / P1 / P2 with file path, line number, quoted spec line, explanation, and suggested fix. Ignore pure formatting or style preferences. If everything matches the spec with no substantive defects, reply `LGTM`. Keep under 400 words.\n"
+	return buildReviewPrompt("Spec", base, head, commits, diff, materials, brief)
 }
 
 func codexArgs(opts options, outPath string) []string {
@@ -397,7 +418,11 @@ func run(ctx context.Context, args []string, d envDeps) int {
 	skipSpecNote := ""
 
 	if opts.axis == "both" || opts.axis == "standards" {
-		docsText, loadedDocs := loadStandardsDocs(d)
+		docsText, loadedDocs, err := loadStandardsDocs(d)
+		if err != nil {
+			writef(d.stderr, "載入規範檔失敗：%v\n", err)
+			return 1
+		}
 		axes = append(axes, reviewAxis{
 			name:   "standards",
 			title:  "Standards",
@@ -417,6 +442,10 @@ func run(ctx context.Context, args []string, d envDeps) int {
 			return 1
 		}
 		if specContent == "" {
+			if opts.axis == "spec" {
+				writef(d.stderr, "指定 -axis spec 但找不到任何規格（請傳入 -spec <file> 或於提交註明 #N）\n")
+				return 1
+			}
 			skipSpecNote = "no spec available"
 		} else {
 			axes = append(axes, reviewAxis{
