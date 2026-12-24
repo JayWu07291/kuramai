@@ -535,3 +535,131 @@ func TestX(t *testing.T, orig *screen.App) {
 }
 `, `st.Tab.Peek() != 0`, `a.state.Tab.Peek() != 0`, `b.state.Tab.Peek() != 0`)
 }
+
+func TestStateNamedAIsNotMisclassifiedAsApp(t *testing.T) {
+	wantTexts(t, `a := screen.New(true, today, prefs, themes)
+st := a
+if st.Tab.Peek() != 0 {
+	t.Fatal("copy")
+}`, `st.Tab.Peek() != 0`)
+	wantTexts(t, `a := screen.New(true, today, prefs, themes)
+p := &a
+t.Fatal(p.Tab.Peek())`, `t.Fatal(p.Tab.Peek())`)
+}
+
+func TestLocalFuncValuesAndIIFEReturningStateOrApp(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func useMaker(t *testing.T, makeParam func() screen.App) {
+	makeState := func() screen.App {
+		return screen.App{}
+	}
+	st := makeState()
+	t.Fatal(st)
+
+	st2 := func() screen.App {
+		return screen.App{}
+	}()
+	if st2.Tab.Peek() != 0 {
+		t.Fatal("iife")
+	}
+
+	var varMaker func() screen.App
+	st3 := varMaker()
+	if st3.Tab.Peek() != 0 {
+		t.Fatal("var")
+	}
+
+	st4 := makeParam()
+	if st4.Tab.Peek() != 0 {
+		t.Fatal("param")
+	}
+
+	makeApp := func(s screen.App) *app {
+		return &app{state: s}
+	}
+	if makeApp(st).back != nil {
+		t.Fatal("ok")
+	}
+	if makeApp(st).state.Tab.Peek() != 0 {
+		t.Fatal("local app")
+	}
+}
+`, `t.Fatal(st)`, `st2.Tab.Peek() != 0`, `st3.Tab.Peek() != 0`, `st4.Tab.Peek() != 0`, `makeApp(st).state.Tab.Peek() != 0`)
+}
+
+func TestAppHelperCallSelectorDoesNotFalsePositiveOnNonStateField(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func makeApp(st screen.App) *app {
+	return &app{state: st}
+}
+
+func TestX(t *testing.T) {
+	st := screen.New(true, today, prefs, themes)
+	if makeApp(st).back != nil {
+		t.Fatal("ok")
+	}
+	if makeApp(st).state.Tab.Peek() != 0 {
+		t.Fatal("bad")
+	}
+}
+`, `makeApp(st).state.Tab.Peek() != 0`)
+}
+
+func TestSamePackageNameInDifferentDirsDoesNotCrossContaminate(t *testing.T) {
+	wantMultiFileTexts(t, []sourceFile{
+		{
+			path: "dirA/helper_test.go",
+			src: []byte(`package main
+
+func build() screen.App {
+	return screen.New(true, today, prefs, themes)
+}
+`),
+		},
+		{
+			path: "dirB/helper_test.go",
+			src: []byte(`package main
+
+func build() int {
+	return 1
+}
+`),
+		},
+		{
+			path: "dirB/use_test.go",
+			src: []byte(`package main
+
+import "testing"
+
+func TestB(t *testing.T) {
+	v := build()
+	if v != 1 {
+		t.Fatal("ok")
+	}
+}
+`),
+		},
+		{
+			path: "dirA/use_test.go",
+			src: []byte(`package main
+
+import "testing"
+
+func TestA(t *testing.T) {
+	v := build()
+	if v.Tab.Peek() != 0 {
+		t.Fatal("bad")
+	}
+}
+`),
+		},
+	}, map[string][]string{
+		"dirA/use_test.go": {"v.Tab.Peek() != 0"},
+	})
+}

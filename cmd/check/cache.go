@@ -22,25 +22,43 @@ func isDirWritable(dir string) bool {
 	return closeErr == nil && removeErr == nil
 }
 
-func golangciLintCacheDir(lookupEnv func(string) (string, bool), userCacheDir func() (string, error), tempDir string) (string, error) {
-	return resolveGolangciLintCacheDir(lookupEnv, userCacheDir, tempDir, isDirWritable)
+func golangciLintCacheDir(lookupEnv func(string) (string, bool), userCacheDir func() (string, error), tempDir string) (string, func(), error) {
+	return resolveGolangciLintCacheDir(lookupEnv, userCacheDir, tempDir, isDirWritable, os.MkdirTemp)
 }
 
-func resolveGolangciLintCacheDir(lookupEnv func(string) (string, bool), userCacheDir func() (string, error), tempDir string, writable func(string) bool) (string, error) {
+func resolveGolangciLintCacheDir(
+	lookupEnv func(string) (string, bool),
+	userCacheDir func() (string, error),
+	tempDir string,
+	writable func(string) bool,
+	mkdirTemp func(string, string) (string, error),
+) (string, func(), error) {
+	noop := func() {}
 	if _, ok := lookupEnv("GOLANGCI_LINT_CACHE"); ok {
-		return "", nil
+		return "", noop, nil
 	}
 	if base, err := userCacheDir(); err == nil && base != "" {
 		defaultDir := filepath.Join(base, "golangci-lint")
 		if writable(defaultDir) {
-			return "", nil
+			return "", noop, nil
 		}
 	}
 	fallbackDir := filepath.Join(tempDir, golangciLintFallbackCacheDirName)
-	if !writable(fallbackDir) {
-		return "", fmt.Errorf("golangci-lint fallback cache 目錄無法寫入：%s", fallbackDir)
+	if writable(fallbackDir) {
+		return fallbackDir, noop, nil
 	}
-	return fallbackDir, nil
+	privateDir, err := mkdirTemp(tempDir, golangciLintFallbackCacheDirName+"-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("golangci-lint fallback cache 目錄無法寫入：%s：%w", fallbackDir, err)
+	}
+	if !writable(privateDir) {
+		_ = os.RemoveAll(privateDir)
+		return "", nil, fmt.Errorf("golangci-lint fallback cache 目錄無法寫入：%s", privateDir)
+	}
+	cleanup := func() {
+		_ = os.RemoveAll(privateDir)
+	}
+	return privateDir, cleanup, nil
 }
 
 func golangciLintCommand(bin, cacheDir string) (name string, args []string, extraEnv []string) {

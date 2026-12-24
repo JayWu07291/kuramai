@@ -118,10 +118,11 @@ func runGofmt(root string) error {
 }
 
 func runGolangciLint(root string) error {
-	cacheDir, err := golangciLintCacheDir(os.LookupEnv, os.UserCacheDir, os.TempDir())
+	cacheDir, cleanup, err := golangciLintCacheDir(os.LookupEnv, os.UserCacheDir, os.TempDir())
 	if err != nil {
 		return err
 	}
+	defer cleanup()
 	name, args, extraEnv := golangciLintCommand(os.Getenv("GOLANGCI_LINT"), cacheDir)
 	return runCmd(root, name, args, extraEnv...)
 }

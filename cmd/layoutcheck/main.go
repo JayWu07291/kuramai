@@ -40,6 +40,11 @@ type parsedFile struct {
 	file *ast.File
 }
 
+type pkgKey struct {
+	dir  string
+	name string
+}
+
 type valueKind uint8
 
 const (
@@ -68,29 +73,29 @@ func violations(path string, src []byte) ([]violation, error) {
 
 func violationsInFiles(files []sourceFile) (map[string][]violation, error) {
 	fset := token.NewFileSet()
-	byPkg := map[string][]parsedFile{}
-	var pkgOrder []string
+	byPkg := map[pkgKey][]parsedFile{}
+	var pkgOrder []pkgKey
 	for _, sf := range files {
 		file, err := parser.ParseFile(fset, sf.path, sf.src, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
-		pkgName := file.Name.Name
-		if _, ok := byPkg[pkgName]; !ok {
-			pkgOrder = append(pkgOrder, pkgName)
+		key := pkgKey{dir: filepath.Dir(sf.path), name: file.Name.Name}
+		if _, ok := byPkg[key]; !ok {
+			pkgOrder = append(pkgOrder, key)
 		}
-		byPkg[pkgName] = append(byPkg[pkgName], parsedFile{path: sf.path, file: file})
+		byPkg[key] = append(byPkg[key], parsedFile{path: sf.path, file: file})
 	}
 	found := map[string][]violation{}
-	for _, pkgName := range pkgOrder {
-		group := byPkg[pkgName]
+	for _, key := range pkgOrder {
+		group := byPkg[key]
 		astFiles := make([]*ast.File, len(group))
 		for i, pf := range group {
 			astFiles[i] = pf.file
 		}
 		info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
 		conf := types.Config{Error: func(error) {}}
-		_, _ = conf.Check(pkgName, fset, astFiles, info)
+		_, _ = conf.Check(key.name, fset, astFiles, info)
 		ctx := collectPkgContext(astFiles, info)
 		for _, pf := range group {
 			vs := fileViolations(fset, pf.file, ctx)
@@ -245,6 +250,13 @@ func collectPkgContext(files []*ast.File, info *types.Info) pkgContext {
 				case kindApp:
 					markField(ctx.appFields)
 				}
+				if kinds, ok := ctx.funcResultKinds(file, f.Type); ok {
+					for _, name := range f.Names {
+						if obj := info.Defs[name]; obj != nil {
+							ctx.funcReturns[obj] = kinds
+						}
+					}
+				}
 			}
 			return true
 		})
@@ -277,13 +289,16 @@ func collectPkgContext(files []*ast.File, info *types.Info) pkgContext {
 		if pv.spec.Type == nil {
 			continue
 		}
-		tainted := taint{ctx: ctx, file: pv.file, objects: ctx.stateObjs, apps: ctx.appObjs}
+		tainted := taint{ctx: ctx, file: pv.file, objects: ctx.stateObjs, apps: ctx.appObjs, funcReturns: ctx.funcReturns}
 		tainted.markKindIdents(ctx.kindOfType(pv.file, pv.spec.Type), pv.spec.Names)
+		if kinds, ok := ctx.funcResultKinds(pv.file, pv.spec.Type); ok {
+			tainted.markFuncReturnIdents(kinds, pv.spec.Names)
+		}
 	}
 	for changed := true; changed; {
 		changed = false
 		for _, pv := range pkgVars {
-			tainted := taint{ctx: ctx, file: pv.file, objects: ctx.stateObjs, apps: ctx.appObjs}
+			tainted := taint{ctx: ctx, file: pv.file, objects: ctx.stateObjs, apps: ctx.appObjs, funcReturns: ctx.funcReturns}
 			if tainted.markFromValues(pv.spec.Names, pv.spec.Values) {
 				changed = true
 			}
@@ -358,7 +373,35 @@ func (c pkgContext) kindOfTypeSeen(file *ast.File, expr ast.Expr, seen map[types
 	return kindNone
 }
 
+func (c pkgContext) funcResultKinds(file *ast.File, expr ast.Expr) ([]valueKind, bool) {
+	return c.funcResultKindsSeen(file, expr, nil)
+}
+
+func (c pkgContext) funcResultKindsSeen(file *ast.File, expr ast.Expr, seen map[types.Object]bool) ([]valueKind, bool) {
+	switch e := unwrapType(expr).(type) {
+	case *ast.FuncType:
+		return c.resultKinds(file, e.Results)
+	case *ast.Ident:
+		if obj := c.object(e); obj != nil {
+			if alias, ok := c.aliases[obj]; ok {
+				if seen[obj] {
+					return nil, false
+				}
+				if seen == nil {
+					seen = map[types.Object]bool{}
+				}
+				seen[obj] = true
+				return c.funcResultKindsSeen(alias.file, alias.expr, seen)
+			}
+		}
+	}
+	return nil, false
+}
+
 func (c pkgContext) resultKinds(file *ast.File, results *ast.FieldList) ([]valueKind, bool) {
+	if results == nil {
+		return nil, false
+	}
 	var kinds []valueKind
 	any := false
 	for _, f := range results.List {
@@ -386,13 +429,20 @@ func stateValues(file *ast.File, fn *ast.FuncDecl, ctx pkgContext) taint {
 	for obj := range ctx.appObjs {
 		apps[obj] = true
 	}
-	tainted := taint{ctx: ctx, file: file, objects: objects, apps: apps}
+	funcReturns := map[types.Object][]valueKind{}
+	for obj, kinds := range ctx.funcReturns {
+		funcReturns[obj] = kinds
+	}
+	tainted := taint{ctx: ctx, file: file, objects: objects, apps: apps, funcReturns: funcReturns}
 	seedFields := func(fl *ast.FieldList) {
 		if fl == nil {
 			return
 		}
 		for _, f := range fl.List {
 			tainted.markKindIdents(ctx.kindOfType(file, f.Type), f.Names)
+			if kinds, ok := ctx.funcResultKinds(file, f.Type); ok {
+				tainted.markFuncReturnIdents(kinds, f.Names)
+			}
 		}
 	}
 	seedFields(fn.Recv)
@@ -406,6 +456,9 @@ func stateValues(file *ast.File, fn *ast.FuncDecl, ctx pkgContext) taint {
 		case *ast.ValueSpec:
 			if n.Type != nil {
 				tainted.markKindIdents(ctx.kindOfType(file, n.Type), n.Names)
+				if kinds, ok := ctx.funcResultKinds(file, n.Type); ok {
+					tainted.markFuncReturnIdents(kinds, n.Names)
+				}
 			}
 		}
 		return true
@@ -439,10 +492,11 @@ func stateValues(file *ast.File, fn *ast.FuncDecl, ctx pkgContext) taint {
 }
 
 type taint struct {
-	ctx     pkgContext
-	file    *ast.File
-	objects map[types.Object]bool
-	apps    map[types.Object]bool
+	ctx         pkgContext
+	file        *ast.File
+	objects     map[types.Object]bool
+	apps        map[types.Object]bool
+	funcReturns map[types.Object][]valueKind
 }
 
 func (t taint) object(id *ast.Ident) types.Object {
@@ -458,16 +512,6 @@ func (t taint) markIdent(dst map[types.Object]bool, id *ast.Ident) bool {
 	return false
 }
 
-func (t taint) markIdents(dst map[types.Object]bool, ids []*ast.Ident) bool {
-	changed := false
-	for _, id := range ids {
-		if t.markIdent(dst, id) {
-			changed = true
-		}
-	}
-	return changed
-}
-
 func (t taint) markKind(k valueKind, id *ast.Ident) bool {
 	switch k {
 	case kindState:
@@ -480,14 +524,35 @@ func (t taint) markKind(k valueKind, id *ast.Ident) bool {
 }
 
 func (t taint) markKindIdents(k valueKind, ids []*ast.Ident) bool {
-	switch k {
-	case kindState:
-		return t.markIdents(t.objects, ids)
-	case kindApp:
-		return t.markIdents(t.apps, ids)
-	default:
+	changed := false
+	for _, id := range ids {
+		if t.markKind(k, id) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func (t taint) markFuncReturn(id *ast.Ident, kinds []valueKind) bool {
+	obj := t.object(id)
+	if obj == nil || len(kinds) == 0 {
 		return false
 	}
+	if _, exists := t.funcReturns[obj]; exists {
+		return false
+	}
+	t.funcReturns[obj] = kinds
+	return true
+}
+
+func (t taint) markFuncReturnIdents(kinds []valueKind, ids []*ast.Ident) bool {
+	changed := false
+	for _, id := range ids {
+		if t.markFuncReturn(id, kinds) {
+			changed = true
+		}
+	}
+	return changed
 }
 
 func (t taint) markFromValues(names []*ast.Ident, values []ast.Expr) bool {
@@ -522,7 +587,11 @@ func (t taint) markFromAssign(lhs []ast.Expr, rhs []ast.Expr) bool {
 			if !ok {
 				continue
 			}
-			if t.isAppExpr(r) {
+			if kinds := t.exprFuncReturns(r); kinds != nil {
+				if t.markFuncReturn(id, kinds) {
+					changed = true
+				}
+			} else if t.isAppExpr(r) {
 				if t.markIdent(t.apps, id) {
 					changed = true
 				}
@@ -544,26 +613,48 @@ func (t taint) markFromAssign(lhs []ast.Expr, rhs []ast.Expr) bool {
 	return changed
 }
 
-func (t taint) callTarget(call *ast.CallExpr) types.Object {
-	switch fun := call.Fun.(type) {
-	case *ast.Ident:
-		return t.ctx.info.Uses[fun]
-	case *ast.SelectorExpr:
-		return t.ctx.info.Uses[fun.Sel]
+func (t taint) exprFuncReturns(expr ast.Expr) []valueKind {
+	for expr != nil {
+		switch e := expr.(type) {
+		case *ast.ParenExpr:
+			expr = e.X
+		case *ast.FuncLit:
+			if kinds, ok := t.ctx.resultKinds(t.file, e.Type.Results); ok {
+				return kinds
+			}
+			return nil
+		case *ast.Ident:
+			if obj := t.object(e); obj != nil {
+				return t.funcReturns[obj]
+			}
+			return nil
+		case *ast.SelectorExpr:
+			if obj := t.ctx.info.Uses[e.Sel]; obj != nil {
+				return t.funcReturns[obj]
+			}
+			return nil
+		case *ast.TypeAssertExpr:
+			if kinds, ok := t.ctx.funcResultKinds(t.file, e.Type); ok {
+				return kinds
+			}
+			return nil
+		default:
+			return nil
+		}
 	}
 	return nil
 }
 
 func (t taint) returnKinds(call *ast.CallExpr) []valueKind {
-	obj := t.callTarget(call)
-	if obj == nil {
-		return nil
-	}
-	return t.ctx.funcReturns[obj]
+	return t.exprFuncReturns(call.Fun)
 }
 
-func (t taint) hasReturnKind(call *ast.CallExpr, want valueKind) bool {
-	return slices.Contains(t.returnKinds(call), want)
+func (t taint) singleReturnKind(call *ast.CallExpr) valueKind {
+	kinds := t.returnKinds(call)
+	if len(kinds) != 1 {
+		return kindNone
+	}
+	return kinds[0]
 }
 
 func (t taint) isScreenNew(call *ast.CallExpr) bool {
@@ -604,15 +695,20 @@ func (t taint) isAppExpr(expr ast.Expr) bool {
 			}
 			expr = e.X
 		case *ast.Ident:
-			if e.Name == "a" {
-				return true
-			}
 			obj := t.object(e)
-			return obj != nil && t.apps[obj]
+			if obj != nil {
+				if t.objects[obj] {
+					return false
+				}
+				if t.apps[obj] {
+					return true
+				}
+			}
+			return e.Name == "a"
 		case *ast.CompositeLit:
 			return t.ctx.kindOfType(t.file, e.Type) == kindApp
 		case *ast.CallExpr:
-			return t.isNewOf(e, kindApp) || t.hasReturnKind(e, kindApp)
+			return t.isNewOf(e, kindApp) || t.singleReturnKind(e) == kindApp
 		case *ast.TypeAssertExpr:
 			return t.ctx.kindOfType(t.file, e.Type) == kindApp
 		case *ast.SelectorExpr:
@@ -633,13 +729,22 @@ func readsState(expr ast.Expr, tainted taint) bool {
 		}
 		switch n := n.(type) {
 		case *ast.CallExpr:
-			if tainted.isScreenNew(n) || tainted.isNewOf(n, kindState) || tainted.hasReturnKind(n, kindState) {
+			if tainted.isScreenNew(n) || tainted.isNewOf(n, kindState) {
 				found = true
 				return false
 			}
+			if kinds := tainted.returnKinds(n); kinds != nil {
+				if slices.Contains(kinds, kindState) {
+					found = true
+				}
+				return false
+			}
 		case *ast.CompositeLit:
-			if tainted.ctx.kindOfType(tainted.file, n.Type) == kindState {
+			switch tainted.ctx.kindOfType(tainted.file, n.Type) {
+			case kindState:
 				found = true
+				return false
+			case kindApp:
 				return false
 			}
 		case *ast.TypeAssertExpr:
@@ -648,12 +753,14 @@ func readsState(expr ast.Expr, tainted taint) bool {
 				return false
 			}
 		case *ast.SelectorExpr:
-			if n.Sel.Name == "state" && tainted.isAppExpr(n.X) {
+			if tainted.isStateField(n.Sel) {
 				found = true
 				return false
 			}
-			if tainted.isStateField(n.Sel) {
-				found = true
+			if tainted.isAppExpr(n.X) {
+				if n.Sel.Name == "state" {
+					found = true
+				}
 				return false
 			}
 			ast.Inspect(n.X, visit)

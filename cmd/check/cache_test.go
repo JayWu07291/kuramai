@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -29,10 +30,11 @@ func TestGolangciLintCacheDir_RespectsExplicitEnv(t *testing.T) {
 	}
 	tempDir := t.TempDir()
 
-	got, err := golangciLintCacheDir(envSetTo("/explicit/cache"), userCacheDir, tempDir)
+	got, cleanup, err := golangciLintCacheDir(envSetTo("/explicit/cache"), userCacheDir, tempDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	cleanup()
 	if got != "" {
 		t.Fatalf("got %q, want empty string", got)
 	}
@@ -53,10 +55,11 @@ func TestGolangciLintCacheDir_RespectsExplicitEmptyEnv(t *testing.T) {
 	tempDir := t.TempDir()
 
 	t.Setenv("GOLANGCI_LINT_CACHE", "")
-	got, err := golangciLintCacheDir(os.LookupEnv, userCacheDir, tempDir)
+	got, cleanup, err := golangciLintCacheDir(os.LookupEnv, userCacheDir, tempDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	cleanup()
 	if got != "" {
 		t.Fatalf("got %q, want empty string", got)
 	}
@@ -76,10 +79,11 @@ func TestGolangciLintCacheDir_UnwritableDefaultFallsBackToTempDir(t *testing.T) 
 	}
 	tempDir := t.TempDir()
 
-	got, err := golangciLintCacheDir(envUnset, func() (string, error) { return cacheRoot, nil }, tempDir)
+	got, cleanup, err := golangciLintCacheDir(envUnset, func() (string, error) { return cacheRoot, nil }, tempDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	cleanup()
 	want := filepath.Join(tempDir, "kuramai-golangci-lint-cache")
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
@@ -97,10 +101,11 @@ func TestGolangciLintCacheDir_WritableDefaultReturnsNoOverrideWithoutLeftovers(t
 	cacheRoot := t.TempDir()
 	tempDir := t.TempDir()
 
-	got, err := golangciLintCacheDir(envUnset, func() (string, error) { return cacheRoot, nil }, tempDir)
+	got, cleanup, err := golangciLintCacheDir(envUnset, func() (string, error) { return cacheRoot, nil }, tempDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	cleanup()
 	if got != "" {
 		t.Fatalf("got %q, want empty string", got)
 	}
@@ -119,10 +124,11 @@ func TestGolangciLintCacheDir_WritableDefaultReturnsNoOverrideWithoutLeftovers(t
 func TestGolangciLintCacheDir_UserCacheDirErrorFallsBackToTempDir(t *testing.T) {
 	tempDir := t.TempDir()
 
-	got, err := golangciLintCacheDir(envUnset, func() (string, error) { return "", errors.New("no home") }, tempDir)
+	got, cleanup, err := golangciLintCacheDir(envUnset, func() (string, error) { return "", errors.New("no home") }, tempDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	cleanup()
 	want := filepath.Join(tempDir, "kuramai-golangci-lint-cache")
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
@@ -136,7 +142,7 @@ func TestGolangciLintCacheDir_UserCacheDirErrorFallsBackToTempDir(t *testing.T) 
 	}
 }
 
-func TestGolangciLintCacheDir_UnwritableFallbackDirReturnsError(t *testing.T) {
+func TestGolangciLintCacheDir_UnwritableSharedFallbackUsesPrivateTempDirAndCleansUp(t *testing.T) {
 	tempDir := t.TempDir()
 	fallbackDir := filepath.Join(tempDir, "kuramai-golangci-lint-cache")
 	if err := os.MkdirAll(fallbackDir, 0o755); err != nil {
@@ -144,33 +150,96 @@ func TestGolangciLintCacheDir_UnwritableFallbackDirReturnsError(t *testing.T) {
 	}
 
 	var probed []string
-	_, err := resolveGolangciLintCacheDir(
+	got, cleanup, err := resolveGolangciLintCacheDir(
 		envUnset,
 		func() (string, error) { return "", errors.New("no home") },
 		tempDir,
 		func(dir string) bool {
 			probed = append(probed, dir)
-			return false
+			return dir != fallbackDir
 		},
+		os.MkdirTemp,
 	)
-	if err == nil {
-		t.Fatalf("expected error for unwritable existing fallback dir")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if !reflect.DeepEqual(probed, []string{fallbackDir}) {
-		t.Fatalf("probed %v, want [%s]", probed, fallbackDir)
+	if got == fallbackDir || filepath.Dir(got) != tempDir || !strings.HasPrefix(filepath.Base(got), "kuramai-golangci-lint-cache-") {
+		t.Fatalf("got %q, want private temp dir under %q", got, tempDir)
+	}
+	if !reflect.DeepEqual(probed, []string{fallbackDir, got}) {
+		t.Fatalf("probed %v, want [%s %s]", probed, fallbackDir, got)
+	}
+	if info, err := os.Stat(got); err != nil || !info.IsDir() {
+		t.Fatalf("private dir missing or not dir: info=%v err=%v", info, err)
+	}
+	cleanup()
+	if _, err := os.Stat(got); !os.IsNotExist(err) {
+		t.Fatalf("private dir should be removed by cleanup, stat err = %v", err)
+	}
+	if _, err := os.Stat(fallbackDir); err != nil {
+		t.Fatalf("shared fallback dir should remain untouched, stat err = %v", err)
 	}
 }
 
-func TestGolangciLintCacheDir_BlockedFallbackPathReturnsError(t *testing.T) {
+func TestGolangciLintCacheDir_BlockedSharedFallbackUsesPrivateTempDirAndCleansUp(t *testing.T) {
 	tempDir := t.TempDir()
 	blocker := filepath.Join(tempDir, "kuramai-golangci-lint-cache")
 	if err := os.WriteFile(blocker, []byte("blocked"), 0o644); err != nil {
 		t.Fatalf("write blocker: %v", err)
 	}
 
-	_, err := golangciLintCacheDir(envUnset, func() (string, error) { return "", errors.New("no home") }, tempDir)
+	got, cleanup, err := golangciLintCacheDir(envUnset, func() (string, error) { return "", errors.New("no home") }, tempDir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got == blocker || filepath.Dir(got) != tempDir || !strings.HasPrefix(filepath.Base(got), "kuramai-golangci-lint-cache-") {
+		t.Fatalf("got %q, want private temp dir under %q", got, tempDir)
+	}
+	cleanup()
+	if _, err := os.Stat(got); !os.IsNotExist(err) {
+		t.Fatalf("private dir should be removed by cleanup, stat err = %v", err)
+	}
+}
+
+func TestGolangciLintCacheDir_UnwritableTempDirReturnsError(t *testing.T) {
+	parent := t.TempDir()
+	blockedTempDir := filepath.Join(parent, "blocked-temp")
+	if err := os.WriteFile(blockedTempDir, []byte("blocked"), 0o644); err != nil {
+		t.Fatalf("write blocker: %v", err)
+	}
+
+	_, cleanup, err := golangciLintCacheDir(envUnset, func() (string, error) { return "", errors.New("no home") }, blockedTempDir)
 	if err == nil {
-		t.Fatalf("expected error when fallback path is blocked")
+		if cleanup != nil {
+			cleanup()
+		}
+		t.Fatalf("expected error when tempDir is blocked")
+	}
+}
+
+func TestGolangciLintCacheDir_UnwritablePrivateTempDirCleansUpAndReturnsError(t *testing.T) {
+	tempDir := t.TempDir()
+	var created string
+
+	_, _, err := resolveGolangciLintCacheDir(
+		envUnset,
+		func() (string, error) { return "", errors.New("no home") },
+		tempDir,
+		func(string) bool { return false },
+		func(dir, pattern string) (string, error) {
+			d, mkErr := os.MkdirTemp(dir, pattern)
+			created = d
+			return d, mkErr
+		},
+	)
+	if err == nil {
+		t.Fatalf("expected error when private temp dir is unwritable")
+	}
+	if created == "" {
+		t.Fatalf("expected mkdirTemp to be called")
+	}
+	if _, err := os.Stat(created); !os.IsNotExist(err) {
+		t.Fatalf("unwritable private dir should be cleaned up, stat err = %v", err)
 	}
 }
 
