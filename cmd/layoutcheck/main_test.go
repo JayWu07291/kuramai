@@ -30,6 +30,24 @@ func wantTexts(t *testing.T, body string, want ...string) {
 	}
 }
 
+func wantFileTexts(t *testing.T, src string, want ...string) {
+	t.Helper()
+	if want == nil {
+		want = []string{}
+	}
+	vs, err := violations("a_test.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, v := range vs {
+		got = append(got, v.Text)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestAnIfConditionReadingTheStateIsAViolation(t *testing.T) {
 	wantTexts(t, `if !a.state.CategoriesOpen { t.Fatal("沒有打開") }`, "!a.state.CategoriesOpen")
 }
@@ -164,4 +182,198 @@ func TestTheBaselineHasOneLinePerFile(t *testing.T) {
 	if got := formatBaseline(baseline{}); got != "{}\n" {
 		t.Errorf("got %q", got)
 	}
+}
+
+func TestLocalScreenNewInIfConditionIsAViolation(t *testing.T) {
+	wantTexts(t, "st := screen.New(true, today, prefs, themes)\nif st.HomeState.Home.Peek().Month != \"2026-11\" { t.Fatal(\"錯月\") }", `st.HomeState.Home.Peek().Month != "2026-11"`)
+}
+
+func TestAppliedLocalScreenNewPointerIsAViolation(t *testing.T) {
+	wantTexts(t, "st := screen.New(true, today, prefs, themes)\nr.apply(&st)\nif st.HomeState.Home.Peek().Month != \"2026-11\" { t.Fatal(\"錯月\") }", `st.HomeState.Home.Peek().Month != "2026-11"`)
+	wantTexts(t, "st := screen.New(true, today, prefs, themes)\np := &st\nr.apply(p)\nt.Fatalf(\"got %v\", p.HomeState.Home.Peek())", `t.Fatalf("got %v", p.HomeState.Home.Peek())`)
+}
+
+func TestInlineScreenNewIsAViolation(t *testing.T) {
+	wantTexts(t, "if screen.New(true, today, prefs, themes).Tab.Peek() != 0 { t.Fatal(\"錯分頁\") }", "screen.New(true, today, prefs, themes).Tab.Peek() != 0")
+}
+
+func TestAliasedScreenImportNewIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import (
+	"testing"
+
+	sc "github.com/JayWu07291/kuramai/screen"
+)
+
+func TestX(t *testing.T) {
+	st := sc.New(true, today, prefs, themes)
+	if st.HomeState.Home.Peek().Month != "2026-11" {
+		t.Fatal("錯月")
+	}
+}
+`, `st.HomeState.Home.Peek().Month != "2026-11"`)
+}
+
+func TestScreenAppParameterIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func helperPtr(t *testing.T, st *screen.App) {
+	t.Errorf("got %v", st.EntryState.Entry.Peek())
+}
+
+func helperVal(t *testing.T, st screen.App) {
+	if st.Tab.Peek() != 0 {
+		t.Fatal("錯分頁")
+	}
+}
+`, `t.Errorf("got %v", st.EntryState.Entry.Peek())`, `st.Tab.Peek() != 0`)
+}
+
+func TestVarDeclaredScreenAppIsAViolation(t *testing.T) {
+	wantTexts(t, "var st screen.App\nr.apply(&st)\nif st.HomeState.Home.Peek().Month != \"\" { t.Fatal(\"x\") }", `st.HomeState.Home.Peek().Month != ""`)
+	wantTexts(t, "var st *screen.App\nt.Fatalf(\"%v\", st.HomeState.Home.Peek())", `t.Fatalf("%v", st.HomeState.Home.Peek())`)
+}
+
+func TestPackageVarScreenAppIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+var sharedState screen.App
+
+func TestX(t *testing.T) {
+	if sharedState.Tab.Peek() != 0 {
+		t.Fatal("x")
+	}
+}
+`, `sharedState.Tab.Peek() != 0`)
+}
+
+func TestStructFieldTypedScreenAppIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+type harness struct {
+	st *screen.App
+}
+
+func TestX(t *testing.T) {
+	var h harness
+	if h.st.HomeState.Home.Peek().Month != "" {
+		t.Fatal("x")
+	}
+}
+`, `h.st.HomeState.Home.Peek().Month != ""`)
+}
+
+func TestScreenAppLiteralAndNewAreViolations(t *testing.T) {
+	wantTexts(t, "st := &screen.App{}\nif st.Tab.Peek() != 0 { t.Fatal(\"x\") }", `st.Tab.Peek() != 0`)
+	wantTexts(t, "st := new(screen.App)\nif st.Tab.Peek() != 0 { t.Fatal(\"x\") }", `st.Tab.Peek() != 0`)
+}
+
+func TestHelperReturningScreenAppIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func makeState() screen.App {
+	return screen.New(true, today, prefs, themes)
+}
+
+func TestX(t *testing.T) {
+	st := makeState()
+	if st.Tab.Peek() != 0 {
+		t.Fatal("x")
+	}
+}
+`, `st.Tab.Peek() != 0`)
+}
+
+func TestClosureParameterScreenAppIsAViolation(t *testing.T) {
+	wantTexts(t, "check := func(st *screen.App) {\n\tif st.Tab.Peek() != 0 { t.Fatal(\"x\") }\n}\n_ = check", `st.Tab.Peek() != 0`)
+}
+
+func TestRangeOverStateValueIsAViolation(t *testing.T) {
+	wantTexts(t, "st := screen.New(true, today, prefs, themes)\nfor _, d := range st.HomeState.Home.Peek().Days {\n\tif d.Date != \"\" { t.Fatal(\"x\") }\n}", `d.Date != ""`)
+}
+
+func TestAppTypedParameterStateIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func helper(t *testing.T, b *app) {
+	if b.state.Tab.Peek() != 0 {
+		t.Fatal("x")
+	}
+	if b.back != nil {
+		t.Fatal("ok")
+	}
+}
+`, `b.state.Tab.Peek() != 0`)
+}
+
+func TestHelperReturningAppStateIsAViolation(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func makeApp(t *testing.T) (*app, *appTester) {
+	return &app{state: screen.New(true, today, prefs, themes)}, nil
+}
+
+func TestX(t *testing.T) {
+	b, tt := makeApp(t)
+	if b.state.Tab.Peek() != 0 {
+		t.Fatal("x")
+	}
+	if b.back != nil || tt.Frame() == nil {
+		t.Fatal("ok")
+	}
+}
+`, `b.state.Tab.Peek() != 0`)
+}
+
+func TestTesterAppStateIsAViolation(t *testing.T) {
+	wantTexts(t, "if tt.app.state.HomeState.Month.Peek() != \"2026-11\" { t.Fatal(\"x\") }", `tt.app.state.HomeState.Month.Peek() != "2026-11"`)
+}
+
+func TestAppLiteralInitialisingStateDoesNotTaintOtherAppFields(t *testing.T) {
+	wantTexts(t, "cur := &app{state: screen.New(true, today, prefs, themes), back: b}\nif cur.back != nil { t.Fatal(\"ok\") }\nif cur.state.Tab.Peek() != 0 { t.Fatal(\"bad\") }", `cur.state.Tab.Peek() != 0`)
+}
+
+func TestMultiReturnHelperOnlyTaintsStateResult(t *testing.T) {
+	wantFileTexts(t, `package main
+
+import "testing"
+
+func makeState() (screen.App, error) {
+	return screen.New(true, today, prefs, themes), nil
+}
+
+func TestX(t *testing.T) {
+	st, err := makeState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Tab.Peek() != 0 {
+		t.Fatal("bad")
+	}
+}
+`, `st.Tab.Peek() != 0`)
+}
+
+func TestNonStateScreenValuesAndAppFieldsAreFine(t *testing.T) {
+	wantTexts(t, `prefs := screen.Preferences{DefaultCurrency: "TWD"}
+a := offlineApp(t, prefs)
+_ = a.back
+_ = a.bg
+if a.back == nil || a.bg == nil || prefs.DefaultCurrency != "TWD" {
+	t.Fatalf("%v %v", a.back, tt.Frame())
+}
+wantTexts(t, tt, "儲存")`)
 }
