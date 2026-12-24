@@ -30,7 +30,7 @@ func (a *app) homeView(inset func() float32) {
 	pg := newPager("a")
 	scrolls := map[string]*ui.ScrollState{"a": ui.NewScrollState(), "b": ui.NewScrollState()}
 	scrollY := func() float32 { return scrolls[pg.current.Get()].Y() }
-	shrinkOnScroll(scrollY, a.capsuleMini)
+	shrinkOnScroll(scrollY, a.shell.capsuleMini)
 	barBottom := func() float32 { return inset() + topBarHeight }
 	ui.Box().Key("home").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
 		a.monthPages(pg, scrolls, barBottom)
@@ -147,7 +147,7 @@ func (a *app) homeBody(pg *pager, slot, month string) {
 		switch stage {
 		case stageFailed:
 			ui.DynamicOn(func() string { return homeNow().Error }, func(msg string) {
-				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
+				a.emptyState(emptyPage, warningIcon, "讀不到這個月的帳", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.shell.retrying.Get, do: a.retry})
 			})
 		case stageLoading:
 			a.homeSkeleton()
@@ -258,7 +258,7 @@ func (a *app) homeBar(scrollY func() float32, inset func() float32) {
 					}
 					a.bareIcon(label, icon, 24, nil, func() {
 						a.closeMonths()
-						a.openSwipe.Set("")
+						a.shell.openSwipe.Set("")
 						a.home.viewAnim, a.home.dayDir = viewToList, 0
 						a.home.flyGen++
 						if !a.state.HomeState.CalendarOpen.Peek() {
@@ -542,7 +542,7 @@ func (a *app) ring(ring func() screen.Ring) {
 		length.Get()
 		budget.Get()
 		ring()
-		a.look.Get()
+		a.shell.look.Get()
 		el.Repaint()
 	})
 	el.Children(func() {
@@ -597,7 +597,7 @@ type ringPaint struct {
 var ringPad = ringSegmentGap / math.Hypot(ringRadius-ringBand/2, ringRadius+ringBand/2)
 
 func (a *app) paintRing(p *ui.Painter, box ui.Rect, r ringPaint) {
-	rl := ui.Untrack(a.look.Get).of(p.Theme().Dark)
+	rl := ui.Untrack(a.shell.look.Get).of(p.Theme().Dark)
 	cx, cy := box.X+box.W/2, box.Y+box.H/2
 	inner, outer := float32(ringRadius-ringBand/2), float32(ringRadius+ringBand/2)
 	turn := 2 * math.Pi
@@ -731,13 +731,13 @@ func dayIndex(date string) int {
 
 func (a *app) openSearch() {
 	a.closeMonths()
-	a.openSwipe.Set("")
-	a.capsuleMini.Set(false)
+	a.shell.openSwipe.Set("")
+	a.shell.capsuleMini.Set(false)
 	a.state.OpenSearch()
 }
 
 func (a *app) closeSearch() {
-	a.openSwipe.Set("")
+	a.shell.openSwipe.Set("")
 	a.state.CloseSearch()
 }
 

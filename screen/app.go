@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -138,75 +139,15 @@ type App struct {
 	SyncState       SyncState
 	ThemeState      ThemeState
 
-	Month    *ui.Signal[string]
-	Home     *ui.Signal[Home]
-	Accounts *ui.Signal[Accounts]
-
-	Entry *ui.Signal[*Entry]
-
-	AccountForm   *ui.Signal[*AccountForm]
-	OpeningForm   *ui.Signal[*OpeningForm]
-	CashCount     *ui.Signal[*CashCountForm]
-	SellForm      *ui.Signal[*SellForm]
-	changeSending *sendingChange
-
-	CategoriesOpen   *ui.Signal[bool]
-	CategoriesKind   *ui.Signal[rules.Kind]
-	Categories       *ui.Signal[Categories]
-	CategoryForm     *ui.Signal[*CategoryForm]
-	SubcategoryForm  *ui.Signal[*SubcategoryForm]
-	TagForm          *ui.Signal[*NameForm]
-	MerchantForm     *ui.Signal[*NameForm]
-	CategoriesChange *ui.Signal[FormChange]
-
-	Calendar      *ui.Signal[view.CalendarMonthData]
-	Search        *ui.Signal[SearchResults]
-	SearchOpen    *ui.Signal[bool]
-	SearchQuery   *ui.Signal[string]
-	Streak        *ui.Signal[view.StreakInfo]
-	RingMode      *ui.Signal[RingMode]
-	CalendarOpen  *ui.Signal[bool]
-	PickedDay     *ui.Signal[string]
-	AccountDetail *ui.Signal[*view.AccountDetailData]
-	AccountPage   *ui.Signal[*AccountPage]
-	Stats         *ui.Signal[StatsResults]
-	StatsDrill    *ui.Signal[StatsDrillResults]
-	Budget        *ui.Signal[*view.BudgetStatus]
-	Recurring     *ui.Signal[[]rules.RecurringRule]
-	Sync          *ui.Signal[SyncStatus]
-	Snapshots     *ui.Signal[SnapshotList]
-	PairError     *ui.Signal[string]
-	PairText      *ui.Signal[string]
-	Snapshot      *ui.Signal[*SnapshotSheet]
-	sync          syncUI
-
-	Preferences      *ui.Signal[Preferences]
-	PreferencesError *ui.Signal[string]
-	Themes           *ui.Signal[ThemeStore]
-
+	changeSending   *sendingChange
 	settingsBase    *ui.Signal[rules.Settings]
 	settingsReady   *ui.Signal[bool]
 	subcategoryUses rules.Uses
 	merchantTagUses rules.MerchantTagUses
-	streakReceived  *ui.Signal[bool]
-	accountsData    *ui.Signal[view.AccountsData]
-	ratesVer        *ui.Signal[int]
 	ledgerVersion   int64
-	accountPageID   *ui.Signal[string]
-
-	thisMonth *ui.Signal[string]
-	today     *ui.Signal[string]
-	online    *ui.Signal[bool]
-
-	stats      statsState
-	budget     budgetState
-	BudgetForm *ui.Signal[*BudgetForm]
-
-	recurringOpen *ui.Signal[bool]
-	RecurringForm *ui.Signal[*RecurringForm]
-
-	themes     themeUI
-	ThemeDraft *ui.Signal[*ThemeDraft]
+	thisMonth       *ui.Signal[string]
+	today           *ui.Signal[string]
+	online          *ui.Signal[bool]
 }
 
 func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
@@ -251,127 +192,73 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		MerchantForm:     ui.NewSignal[*NameForm](nil),
 		CategoriesChange: ui.NewSignal(FormChange{}),
 	}
-	rawStats := newStatsState(today)
 	stats := StatsState{
 		Stats:      ui.NewSignalFunc(StatsResults{}, nil),
 		StatsDrill: ui.NewSignalFunc(StatsDrillResults{}, nil),
-		tab:        rawStats.tab,
-		period:     rawStats.period,
-		month:      rawStats.month,
-		year:       rawStats.year,
-		span:       rawStats.span,
-		charts:     rawStats.charts,
-		ascending:  rawStats.ascending,
-		pick:       rawStats.pick,
-		results:    rawStats.results,
-		first:      rawStats.first,
-		known:      rawStats.known,
-		budget:     rawStats.budget,
-		budgetErr:  rawStats.budgetErr,
-		pages:      rawStats.pages,
-		draft:      rawStats.draft,
+		tab:        ui.NewSignal(view.TabExpense),
+		period:     ui.NewSignal(view.PeriodMonth),
+		month:      ui.NewSignal(month),
+		year:       ui.NewSignal(today[:4]),
+		span:       ui.NewSignal(DateRange{Start: month + "-01", End: today}),
+		charts:     ui.NewSignal([4]ChartMode{ChartRing, ChartBars, ChartBars, ChartBars}),
+		ascending:  ui.NewSignal(false),
+		pick:       ui.NewSignal(""),
+		results:    ui.NewSignalFunc(map[view.StatsQuery]StatsResults(nil), nil),
+		first:      ui.NewSignal(""),
+		known:      ui.NewSignal(false),
+		budget:     ui.NewSignal[*view.BudgetStatus](nil),
+		budgetErr:  ui.NewSignal(""),
+		pages:      ui.NewSignalFunc([]StatsPage(nil), slices.Equal[[]StatsPage]),
+		draft:      ui.NewSignal[*RangeDraft](nil),
 	}
-	rawBudget := newBudgetState(today)
 	budget := BudgetState{
 		Budget:     ui.NewSignal[*view.BudgetStatus](nil),
 		BudgetForm: ui.NewSignal[*BudgetForm](nil),
-		open:       rawBudget.open,
-		month:      rawBudget.month,
-		page:       rawBudget.page,
+		open:       ui.NewSignal(false),
+		month:      ui.NewSignal(month),
+		page:       ui.NewSignalFunc(budgetPage{}, nil),
 	}
 	recurring := RecurringState{
 		Recurring:     ui.NewSignalFunc([]rules.RecurringRule(nil), nil),
 		RecurringForm: ui.NewSignal[*RecurringForm](nil),
 		recurringOpen: ui.NewSignal(false),
 	}
-	rawSync := newSyncUI()
 	syncState := SyncState{
 		Sync:       ui.NewSignal(SyncStatus{}),
 		Snapshots:  ui.NewSignalFunc(SnapshotList{}, nil),
 		PairError:  ui.NewSignal(""),
 		PairText:   ui.NewSignal(""),
 		Snapshot:   ui.NewSignal[*SnapshotSheet](nil),
-		syncing:    rawSync.syncing,
-		open:       rawSync.open,
-		divergence: rawSync.divergence,
-		snapshots:  rawSync.snapshots,
-		pair:       rawSync.pair,
-		keyID:      rawSync.keyID,
-		update:     rawSync.update,
+		syncing:    ui.NewSignal(false),
+		open:       ui.NewSignal(false),
+		divergence: ui.NewSignal(false),
+		snapshots:  ui.NewSignal(false),
+		pair:       ui.NewSignal(PairNone),
+		keyID:      ui.NewSignal(""),
+		update:     ui.NewSignal(false),
 	}
-	rawThemes := newThemeUI()
 	themeState := ThemeState{
 		Themes:     ui.NewSignalFunc(themes, nil),
 		ThemeDraft: ui.NewSignal[*ThemeDraft](nil),
-		open:       rawThemes.open,
-		picker:     rawThemes.picker,
+		open:       ui.NewSignal(false),
+		picker:     ui.NewSignal(""),
 	}
 	return App{
-		Tab:              ui.NewSignal(TabHome),
-		HomeState:        home,
-		EntryState:       entry,
-		AccountsState:    accounts,
-		CategoriesState:  categories,
-		StatsState:       stats,
-		BudgetState:      budget,
-		RecurringState:   recurring,
-		SyncState:        syncState,
-		ThemeState:       themeState,
-		Month:            home.Month,
-		Home:             home.Home,
-		Accounts:         accounts.Accounts,
-		Entry:            entry.Entry,
-		AccountForm:      accounts.AccountForm,
-		OpeningForm:      accounts.OpeningForm,
-		CashCount:        accounts.CashCount,
-		SellForm:         accounts.SellForm,
-		CategoriesOpen:   categories.CategoriesOpen,
-		CategoriesKind:   categories.CategoriesKind,
-		Categories:       categories.Categories,
-		CategoryForm:     categories.CategoryForm,
-		SubcategoryForm:  categories.SubcategoryForm,
-		TagForm:          categories.TagForm,
-		MerchantForm:     categories.MerchantForm,
-		CategoriesChange: categories.CategoriesChange,
-		Calendar:         home.Calendar,
-		Search:           home.Search,
-		SearchOpen:       home.SearchOpen,
-		SearchQuery:      home.SearchQuery,
-		Streak:           home.Streak,
-		RingMode:         home.RingMode,
-		CalendarOpen:     home.CalendarOpen,
-		PickedDay:        home.PickedDay,
-		AccountDetail:    accounts.AccountDetail,
-		AccountPage:      accounts.AccountPage,
-		Stats:            stats.Stats,
-		StatsDrill:       stats.StatsDrill,
-		Budget:           budget.Budget,
-		Recurring:        recurring.Recurring,
-		Sync:             syncState.Sync,
-		Snapshots:        syncState.Snapshots,
-		PairError:        syncState.PairError,
-		PairText:         syncState.PairText,
-		Snapshot:         syncState.Snapshot,
-		sync:             rawSync,
-		Preferences:      entry.Preferences,
-		PreferencesError: entry.PreferencesError,
-		Themes:           themeState.Themes,
-		settingsBase:     ui.NewSignalFunc(rules.Settings{}, nil),
-		settingsReady:    ui.NewSignal(false),
-		streakReceived:   home.streakReceived,
-		accountsData:     accounts.accountsData,
-		ratesVer:         accounts.ratesVer,
-		accountPageID:    accounts.accountPageID,
-		thisMonth:        ui.NewSignal(month),
-		today:            ui.NewSignal(today),
-		online:           ui.NewSignal(online),
-		stats:            rawStats,
-		budget:           rawBudget,
-		BudgetForm:       budget.BudgetForm,
-		recurringOpen:    recurring.recurringOpen,
-		RecurringForm:    recurring.RecurringForm,
-		themes:           rawThemes,
-		ThemeDraft:       themeState.ThemeDraft,
+		Tab:             ui.NewSignal(TabHome),
+		HomeState:       home,
+		EntryState:      entry,
+		AccountsState:   accounts,
+		CategoriesState: categories,
+		StatsState:      stats,
+		BudgetState:     budget,
+		RecurringState:  recurring,
+		SyncState:       syncState,
+		ThemeState:      themeState,
+		settingsBase:    ui.NewSignalFunc(rules.Settings{}, nil),
+		settingsReady:   ui.NewSignal(false),
+		thisMonth:       ui.NewSignal(month),
+		today:           ui.NewSignal(today),
+		online:          ui.NewSignal(online),
 	}
 }
 

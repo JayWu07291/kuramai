@@ -748,7 +748,7 @@ func (a *app) pairWith(creds ksync.Credentials) {
 	}
 	a.syncView.pairing.Set(true)
 	var err error
-	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
 		_, err = b.coord.Pair(ctx, creds)
 	}, func() {
 		a.syncView.pairing.Set(false)
@@ -816,7 +816,7 @@ func (a *app) resolve(choice ksync.Resolution) {
 	a.syncView.resolving.Set(true)
 	var err error
 	var seq uint64
-	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
 		if err = b.coord.ResolveDivergence(ctx, choice); err == nil {
 			st, _ := b.coord.State()
 			seq = st.SyncedSeq
@@ -850,7 +850,7 @@ func (a *app) loadSnapshots() {
 	gen := a.syncView.listGen
 	var list []ksync.SnapshotSummary
 	var err error
-	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
 		list, err = b.coord.ListSnapshots(ctx)
 	}, func() {
 		if gen != a.syncView.listGen || !a.state.SnapshotsOpen() {
@@ -870,7 +870,7 @@ func (a *app) inspectSnapshot(sh *screen.SnapshotSheet, key string) {
 	sh.Busy.Set(true)
 	var p ksync.SnapshotPreview
 	var err error
-	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
 		p, err = b.coord.InspectSnapshot(ctx, sh.Summary.Seq, key)
 	}, func() {
 		sh.Busy.Set(false)
@@ -888,7 +888,7 @@ func (a *app) restoreSnapshot(sh *screen.SnapshotSheet) {
 	sh.Busy.Set(true)
 	var err error
 	a.stopPush()
-	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
 		err = b.coord.RestoreSnapshot(ctx, sh.Summary.Seq, sh.Key())
 	}, func() {
 		sh.Busy.Set(false)
@@ -909,7 +909,7 @@ func (a *app) restoreSnapshot(sh *screen.SnapshotSheet) {
 func (a *app) unpair() {
 	a.stopPush()
 	var err error
-	a.runDBTask(&a.syncing, func(_ context.Context, b *backend) {
+	a.runDBTask(&a.bg.syncing, func(_ context.Context, b *backend) {
 		err = b.coord.Unpair()
 	}, func() {
 		if err != nil {

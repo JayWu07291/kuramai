@@ -35,44 +35,6 @@ type DateRange struct{ Start, End string }
 
 var statsPeriods = []view.StatsPeriod{view.PeriodMonth, view.PeriodSixMonth, view.PeriodYear, view.PeriodCustom}
 
-type statsState struct {
-	tab       *ui.Signal[string]
-	period    *ui.Signal[view.StatsPeriod]
-	month     *ui.Signal[string]
-	year      *ui.Signal[string]
-	span      *ui.Signal[DateRange]
-	charts    *ui.Signal[[4]ChartMode]
-	ascending *ui.Signal[bool]
-	pick      *ui.Signal[string]
-	results   *ui.Signal[map[view.StatsQuery]StatsResults]
-	first     *ui.Signal[string]
-	known     *ui.Signal[bool]
-	budget    *ui.Signal[*view.BudgetStatus]
-	budgetErr *ui.Signal[string]
-	pages     *ui.Signal[[]StatsPage]
-	draft     *ui.Signal[*RangeDraft]
-}
-
-func newStatsState(today string) statsState {
-	return statsState{
-		tab:       ui.NewSignal(view.TabExpense),
-		period:    ui.NewSignal(view.PeriodMonth),
-		month:     ui.NewSignal(MonthOf(today)),
-		year:      ui.NewSignal(today[:4]),
-		span:      ui.NewSignal(DateRange{Start: MonthOf(today) + "-01", End: today}),
-		charts:    ui.NewSignal([4]ChartMode{ChartRing, ChartBars, ChartBars, ChartBars}),
-		ascending: ui.NewSignal(false),
-		pick:      ui.NewSignal(""),
-		results:   ui.NewSignalFunc(map[view.StatsQuery]StatsResults(nil), nil),
-		first:     ui.NewSignal(""),
-		known:     ui.NewSignal(false),
-		budget:    ui.NewSignal[*view.BudgetStatus](nil),
-		budgetErr: ui.NewSignal(""),
-		pages:     ui.NewSignalFunc([]StatsPage(nil), slices.Equal[[]StatsPage]),
-		draft:     ui.NewSignal[*RangeDraft](nil),
-	}
-}
-
 type StatsLens struct {
 	a      *App
 	tab    string

@@ -106,21 +106,6 @@ const (
 	PairPaste
 )
 
-type syncUI struct {
-	syncing    *ui.Signal[bool]
-	open       *ui.Signal[bool]
-	divergence *ui.Signal[bool]
-	snapshots  *ui.Signal[bool]
-	pair       *ui.Signal[PairMode]
-	keyID      *ui.Signal[string]
-	update     *ui.Signal[bool]
-}
-
-func newSyncUI() syncUI {
-	return syncUI{syncing: ui.NewSignal(false), open: ui.NewSignal(false), divergence: ui.NewSignal(false),
-		snapshots: ui.NewSignal(false), pair: ui.NewSignal(PairNone), keyID: ui.NewSignal(""), update: ui.NewSignal(false)}
-}
-
 func (a *App) OpenSync()       { a.SyncState.open.Set(true) }
 func (a *App) CloseSync()      { a.SyncState.open.Set(false) }
 func (a *App) SyncOpen() bool  { return a.SyncState.open.Get() }

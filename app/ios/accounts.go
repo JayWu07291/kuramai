@@ -42,14 +42,14 @@ func (a *app) accountsView() {
 			})
 		})
 		scroll := ui.NewScrollState()
-		shrinkOnScroll(scroll.Y, a.capsuleMini)
+		shrinkOnScroll(scroll.Y, a.shell.capsuleMini)
 		ui.ScrollView().Scrollbars(false).Key("list").TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Column().Key("groups").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, pageX, 0)).Children(func() {
 				ui.DynamicOn(a.accountsStage, func(stage accountsStage) {
 					switch stage {
 					case accountsFailed:
 						ui.DynamicOn(func() string { return a.state.AccountsState.Accounts.Get().Error }, func(msg string) {
-							a.emptyState(emptyPage, warningIcon, "讀不到帳戶", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
+							a.emptyState(emptyPage, warningIcon, "讀不到帳戶", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.shell.retrying.Get, do: a.retry})
 						})
 					case accountsLoading:
 						a.accountsSkeleton()
@@ -293,7 +293,7 @@ func (a *app) accountPage(id string) {
 						return ""
 					}, func(msg string) {
 						if msg != "" {
-							a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
+							a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.shell.retrying.Get, do: a.retry})
 						}
 					})
 				})

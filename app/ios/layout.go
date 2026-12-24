@@ -28,7 +28,7 @@ func (a *app) view() {
 	a.initSignals()
 	c := ui.Current()
 	a.saveThemesOnChange()
-	ui.Effect(func() { applyLook(c, a.look.Get()) })
+	ui.Effect(func() { applyLook(c, a.shell.look.Get()) })
 	ui.Watch(a.state.EntryState.Entry.Get, func(e, _ *screen.Entry) {
 		if e == nil {
 			a.resetEntryOverlays()
@@ -111,17 +111,17 @@ func (a *app) mainView() {
 		a.syncBanner()
 		ui.Box().Key("tab-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip),
 			s.Margin(func() s.Edges { return s.Pad(-inset(), 0, -safe.Get().Bottom, 0) })).Children(func() {
-			a.tabPager = newPager(tabKey(a.state.Tab.Peek()))
+			a.shell.tabPager = newPager(tabKey(a.state.Tab.Peek()))
 			ui.Watch(a.state.Tab.Get, func(tab, _ screen.Tab) {
-				if tabKey(tab) != a.tabPager.current.Peek() {
-					a.tabPager.jump(tabKey(tab))
+				if tabKey(tab) != a.shell.tabPager.current.Peek() {
+					a.shell.tabPager.jump(tabKey(tab))
 				}
 			})
 			for _, it := range tabs {
 				if it.tab == screen.TabEntry {
 					continue
 				}
-				a.tabPager.page(tabKey(it.tab), nil, func() {
+				a.shell.tabPager.page(tabKey(it.tab), nil, func() {
 					if it.tab == screen.TabHome {
 						a.homeView(inset)
 						return

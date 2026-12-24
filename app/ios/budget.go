@@ -87,7 +87,7 @@ func (a *app) budgetReady(view func() screen.BudgetView) {
 		ui.Effect(func() {
 			used.Get()
 			ring()
-			a.look.Get()
+			a.shell.look.Get()
 			c.Theme()
 			el.Repaint()
 		})

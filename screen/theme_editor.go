@@ -11,15 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type themeUI struct {
-	open   *ui.Signal[bool]
-	picker *ui.Signal[string]
-}
-
-func newThemeUI() themeUI {
-	return themeUI{open: ui.NewSignal(false), picker: ui.NewSignal("")}
-}
-
 func (a *App) OpenThemes() { a.ThemeState.open.Set(true) }
 
 func (a *App) CloseThemes() {

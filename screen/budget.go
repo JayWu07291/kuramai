@@ -13,26 +13,12 @@ import (
 
 const budgetMonths = 12
 
-type budgetState struct {
-	open  *ui.Signal[bool]
-	month *ui.Signal[string]
-	page  *ui.Signal[budgetPage]
-}
-
 type budgetPage struct {
 	month  string
 	status view.BudgetStatus
 	spent  view.StatsData
 	ready  bool
 	err    string
-}
-
-func newBudgetState(today string) budgetState {
-	return budgetState{
-		open:  ui.NewSignal(false),
-		month: ui.NewSignal(MonthOf(today)),
-		page:  ui.NewSignalFunc(budgetPage{}, nil),
-	}
 }
 
 func (a *App) OpenBudget() {

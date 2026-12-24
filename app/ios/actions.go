@@ -76,7 +76,7 @@ type pendingWrite struct {
 
 func (a *app) newPendingWrite(commit func()) *pendingWrite {
 	pw := &pendingWrite{owner: a, commit: commit}
-	a.pending = append(a.pending, pw)
+	a.bg.pending = append(a.bg.pending, pw)
 	return pw
 }
 
@@ -98,42 +98,32 @@ func (pw *pendingWrite) run() {
 		pw.cancel()
 		pw.cancel = nil
 	}
-	pw.owner.pending = slices.DeleteFunc(pw.owner.pending, func(p *pendingWrite) bool { return p == pw })
+	pw.owner.bg.pending = slices.DeleteFunc(pw.owner.bg.pending, func(p *pendingWrite) bool { return p == pw })
 	pw.commit()
 }
 
-type app struct {
-	win   *mygo.Window
-	state screen.App
-	about about
-	rates *rates.Client
-	now   func() time.Time
-	early []string
-
-	dataDir    string
-	platform   Platform
-	creds      ksync.CredStore
-	run        runner
-	back       *backend
-	backPtr    atomic.Pointer[backend]
-	defaults   *rules.Settings
+type bgState struct {
 	cancelPush func()
-	look       *ui.Memo[look]
-	toast      *ui.Signal[toastNote]
 	pushing    int
 	syncing    int
 	sync       syncGate
 	writing    int
 	pending    []*pendingWrite
 	background atomic.Bool
-	bgTask     io.Closer
+	task       io.Closer
+}
 
+type shellUI struct {
+	look        *ui.Memo[look]
+	toast       *ui.Signal[toastNote]
 	tabPager    *pager
 	openSwipe   *ui.Signal[string]
 	retrying    *ui.Signal[bool]
 	openFailed  bool
 	capsuleMini *ui.Signal[bool]
+}
 
+type pageUI struct {
 	entry      entryUI
 	accounts   accountsUI
 	categories categoriesUI
@@ -144,6 +134,26 @@ type app struct {
 	syncView   syncViewUI
 }
 
+type app struct {
+	win      *mygo.Window
+	state    screen.App
+	about    about
+	rates    *rates.Client
+	now      func() time.Time
+	early    []string
+	dataDir  string
+	platform Platform
+	creds    ksync.CredStore
+	run      runner
+	back     *backend
+	backPtr  atomic.Pointer[backend]
+	defaults *rules.Settings
+
+	bg    bgState
+	shell shellUI
+	pageUI
+}
+
 func (a *app) today() string {
 	if a.rates != nil {
 		return a.rates.Today()
@@ -152,14 +162,14 @@ func (a *app) today() string {
 }
 
 func (a *app) initSignals() {
-	if a.look != nil {
+	if a.shell.look != nil {
 		return
 	}
-	a.look = ui.NewMemo(func() look { return lookOf(a.state.ThemeState.Themes.Get()) })
-	a.toast = ui.NewSignal(toastNote{})
-	a.openSwipe = ui.NewSignal("")
-	a.retrying = ui.NewSignal(false)
-	a.capsuleMini = ui.NewSignal(false)
+	a.shell.look = ui.NewMemo(func() look { return lookOf(a.state.ThemeState.Themes.Get()) })
+	a.shell.toast = ui.NewSignal(toastNote{})
+	a.shell.openSwipe = ui.NewSignal("")
+	a.shell.retrying = ui.NewSignal(false)
+	a.shell.capsuleMini = ui.NewSignal(false)
 
 	a.entry.sheet = ui.NewSignal(sheetNone)
 	a.entry.newName = ui.NewSignal("")
@@ -316,7 +326,7 @@ func (a *app) deleteCashCount() {
 func (a *app) showMonth(month string) {
 	a.home.dayDir = 0
 	a.home.flyGen++
-	a.openSwipe.Set("")
+	a.shell.openSwipe.Set("")
 	a.state.ShowMonth(month)
 	a.reloadMonth(month)
 }
@@ -446,7 +456,7 @@ func (a *app) deleteEntry() {
 func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
 
 func (a *app) activate() {
-	a.background.Store(false)
+	a.bg.background.Store(false)
 	today := a.today()
 	dayChanged := today != ui.Untrack(a.state.Today)
 	a.state.Reopen(today)

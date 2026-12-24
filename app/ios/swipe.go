@@ -21,7 +21,7 @@ type swipe struct {
 }
 
 func (a *app) swipeRow(sw swipe) ui.Element {
-	open := a.openSwipe
+	open := a.shell.openSwipe
 	at := ui.Point{}
 	if open.Peek() == sw.key {
 		at.X = -swipeActionWidth
