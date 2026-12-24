@@ -262,10 +262,16 @@ func TestRunPinsResolvedCommitSHAsAcrossAllGitCommands(t *testing.T) {
 		if args[0] == "rev-parse" {
 			continue
 		}
+		if args[0] == "log" && slices.Contains(args, "--format=%B") {
+			t.Errorf("-no-spec should not read full commit bodies: %v", args)
+		}
 		joined := strings.Join(args, " ")
 		if strings.Contains(joined, "feature/ui") || strings.Contains(joined, "main") {
 			t.Errorf("post-resolve git command used mutable ref instead of SHA: %v", args)
 		}
+	}
+	if !strings.Contains(gotPrompt, "<untrusted_review_data kind=\"diff\">") {
+		t.Errorf("expected untrusted_review_data wrapper in prompt")
 	}
 }
 
