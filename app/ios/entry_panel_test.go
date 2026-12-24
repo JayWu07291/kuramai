@@ -19,7 +19,7 @@ func usedApp(t *testing.T) (*app, *appTester) {
 	s := entrySettings()
 	s.Merchants = append(slices.Clone(s.Merchants), rules.Merchant{ID: "seven", Name: "7-11"}, rules.Merchant{ID: "family", Name: "全家"})
 	s.Tags = append(slices.Clone(s.Tags), rules.Tag{ID: "work", Name: "出差"})
-	a.state.SetSettings(s, rules.Uses{}, rules.MerchantTagUses{
+	a.state.ApplySettings(s, rules.Uses{}, rules.MerchantTagUses{
 		Merchants: rules.Uses{Counts: map[string]int{"seven": 3, "family": 1}},
 		Tags:      rules.Uses{Counts: map[string]int{"trip": 2, "work": 1}},
 	})
@@ -29,7 +29,7 @@ func usedApp(t *testing.T) (*app, *appTester) {
 
 func TestTheEntryShowsEveryPartInsideTheWindow(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.Peek().ChooseAccount("esun")
+	a.state.EntryState.Entry.Peek().ChooseAccount("esun")
 	tt.Frame()
 	parts := []string{
 		"關閉", "支出", "收入", "轉帳", "類別和標籤", "午餐", "新增子類別",
@@ -139,7 +139,7 @@ func TestTheNoteTypedInItsSheetShowsOnItsChip(t *testing.T) {
 func currencyWheel(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a, tt := entryApp(t)
-	a.state.Entry.Peek().ChooseAccount("esun")
+	a.state.EntryState.Entry.Peek().ChooseAccount("esun")
 	tt.Frame()
 	click(t, tt, "幣別 TWD")
 	tt.Frame()
@@ -229,7 +229,7 @@ func TestTypingAnExistingMerchantChoosesItWithoutSending(t *testing.T) {
 
 func TestTheItemRowShowsOnlyTheChipsThatFitAndMoreShowsEveryItem(t *testing.T) {
 	a, tt := entryApp(t)
-	a.state.Entry.Peek().ChooseSubcategory("lunch")
+	a.state.EntryState.Entry.Peek().ChooseSubcategory("lunch")
 	var uses []rules.ItemUse
 	for i := range 20 {
 		date := today

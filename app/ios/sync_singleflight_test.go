@@ -134,7 +134,7 @@ func startBlockedSyncApp(t *testing.T) *blockedSyncHarness {
 		return !tt.HasText("載入中")
 	})
 	waitUntil(3*time.Second, "初次同步完成", func() bool {
-		return a.syncing == 0
+		return a.bg.syncing == 0
 	})
 	return h
 }
@@ -186,7 +186,7 @@ func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
 	h.releasePull(t, "第 2 次同步離開 R2")
 
 	h.waitUntil(3*time.Second, "全部同步結束", func() bool {
-		return h.a.syncing == 0
+		return h.a.bg.syncing == 0
 	})
 
 	if n, got := pumpFor(h.postCh, 100*time.Millisecond, h.entered); got {
@@ -297,7 +297,7 @@ func TestManualSyncDuringInFlightSyncWaitsForRerun(t *testing.T) {
 	h.releasePull(t, "第 2 次同步離開 R2")
 	h.waitUntil(3*time.Second, "手動同步完成提示", func() bool {
 		h.tt.Frame()
-		return h.tt.HasText("已完成同步") && h.a.syncing == 0
+		return h.tt.HasText("已完成同步") && h.a.bg.syncing == 0
 	})
 
 	h.assertSingleFlightPulls(t, 2)

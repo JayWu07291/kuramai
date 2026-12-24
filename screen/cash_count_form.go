@@ -126,7 +126,7 @@ func (a *App) OpenCashCount(accountID string) {
 	if !ok || p.Kind == rules.AccountInvestment {
 		return
 	}
-	a.CashCount.Set(&CashCountForm{
+	a.AccountsState.CashCount.Set(&CashCountForm{
 		AccountID:     p.ID,
 		Currency:      p.Currency,
 		Actual:        newCalculator(p.Currency),
@@ -148,7 +148,7 @@ func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
 		return
 	}
 	account := s.PaymentAccounts[i]
-	a.CashCount.Set(&CashCountForm{
+	a.AccountsState.CashCount.Set(&CashCountForm{
 		AccountID:     count.PaymentAccountID,
 		Currency:      account.Currency,
 		Actual:        showing(account.Currency, count.ActualAmount),
@@ -161,7 +161,7 @@ func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
 }
 
 func (a *App) CashCountWanted() (CashCountTrial, bool) {
-	f := a.CashCount.Peek()
+	f := a.AccountsState.CashCount.Peek()
 	if f == nil {
 		return CashCountTrial{}, false
 	}
@@ -170,7 +170,7 @@ func (a *App) CashCountWanted() (CashCountTrial, bool) {
 }
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
-	f := a.CashCount.Peek()
+	f := a.AccountsState.CashCount.Peek()
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
@@ -182,7 +182,7 @@ func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 }
 
 func (a *App) CashCountSave(now time.Time) (Submission, bool) {
-	f := a.CashCount.Peek()
+	f := a.AccountsState.CashCount.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -201,7 +201,7 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 }
 
 func (a *App) CashCountDelete() (Submission, bool) {
-	f := a.CashCount.Peek()
+	f := a.AccountsState.CashCount.Peek()
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}

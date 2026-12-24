@@ -18,7 +18,7 @@ const (
 )
 
 func (a *app) currentRoute() screenRoute {
-	if a.state.CategoriesOpen.Get() && a.state.Entry.Get() == nil {
+	if a.state.CategoriesState.CategoriesOpen.Get() && a.state.EntryState.Entry.Get() == nil {
 		return routeCategories
 	}
 	return routeMain
@@ -28,18 +28,18 @@ func (a *app) view() {
 	a.initSignals()
 	c := ui.Current()
 	a.saveThemesOnChange()
-	ui.Effect(func() { applyLook(c, a.look.Get()) })
-	ui.Watch(a.state.Entry.Get, func(e, _ *screen.Entry) {
+	ui.Effect(func() { applyLook(c, a.shell.look.Get()) })
+	ui.Watch(a.state.EntryState.Entry.Get, func(e, _ *screen.Entry) {
 		if e == nil {
 			a.resetEntryOverlays()
 		}
 	})
-	ui.Watch(a.state.CashCount.Get, func(f, _ *screen.CashCountForm) {
+	ui.Watch(a.state.AccountsState.CashCount.Get, func(f, _ *screen.CashCountForm) {
 		if f == nil {
 			a.accounts.askingDelete.Set(false)
 		}
 	})
-	ui.Watch(a.state.AccountForm.Get, func(f, _ *screen.AccountForm) {
+	ui.Watch(a.state.AccountsState.AccountForm.Get, func(f, _ *screen.AccountForm) {
 		if f == nil {
 			a.resetAccountFormOverlays()
 		}
@@ -61,11 +61,11 @@ func (a *app) view() {
 func (a *app) entryLayer() {
 	safe := ui.Current().SafeArea()
 	ui.Show(func() bool {
-		return a.state.Entry.Get() != nil
+		return a.state.EntryState.Entry.Get() != nil
 	}, func() {
 		motionAttrs := []s.Attr{ui.Animate(enterExit("slide-in", "slide-out", ui.Transition{Pose: true})), s.Enter(s.TranslatePercent(0, 100)), s.Exit(s.TranslatePercent(0, 100))}
 		entryBody := func() {
-			ui.DynamicOn(a.state.Entry.Get, func(e *screen.Entry) {
+			ui.DynamicOn(a.state.EntryState.Entry.Get, func(e *screen.Entry) {
 				if e != nil {
 					a.entryView(e)
 				}
@@ -111,17 +111,17 @@ func (a *app) mainView() {
 		a.syncBanner()
 		ui.Box().Key("tab-pages").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip),
 			s.Margin(func() s.Edges { return s.Pad(-inset(), 0, -safe.Get().Bottom, 0) })).Children(func() {
-			a.tabPager = newPager(tabKey(a.state.Tab.Peek()))
+			a.shell.tabPager = newPager(tabKey(a.state.Tab.Peek()))
 			ui.Watch(a.state.Tab.Get, func(tab, _ screen.Tab) {
-				if tabKey(tab) != a.tabPager.current.Peek() {
-					a.tabPager.jump(tabKey(tab))
+				if tabKey(tab) != a.shell.tabPager.current.Peek() {
+					a.shell.tabPager.jump(tabKey(tab))
 				}
 			})
 			for _, it := range tabs {
 				if it.tab == screen.TabEntry {
 					continue
 				}
-				a.tabPager.page(tabKey(it.tab), nil, func() {
+				a.shell.tabPager.page(tabKey(it.tab), nil, func() {
 					if it.tab == screen.TabHome {
 						a.homeView(inset)
 						return

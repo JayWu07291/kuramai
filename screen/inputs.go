@@ -41,24 +41,24 @@ type SnapshotList struct {
 	Error   string
 }
 
-func (a *App) SetCalendarMonth(data view.CalendarMonthData) { a.Calendar.Set(data) }
+func (a *App) SetCalendarMonth(data view.CalendarMonthData) { a.HomeState.Calendar.Set(data) }
 
 func (a *App) SetStreak(info view.StreakInfo) {
-	a.Streak.Set(info)
-	a.streakReceived.Set(true)
+	a.HomeState.Streak.Set(info)
+	a.HomeState.streakReceived.Set(true)
 }
 
-func (a *App) SetBudget(status view.BudgetStatus) { a.Budget.Set(&status) }
+func (a *App) SetBudget(status view.BudgetStatus) { a.BudgetState.Budget.Set(&status) }
 
-func (a *App) SetRecurring(list []rules.RecurringRule) { a.Recurring.Set(list) }
+func (a *App) SetRecurring(list []rules.RecurringRule) { a.RecurringState.Recurring.Set(list) }
 
 func (a *App) SetSyncState(paired bool, state sync.SyncState, currentLedgerVersion int64) {
-	a.Sync.Set(SyncStatus{Paired: paired, State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
+	a.SyncState.Sync.Set(SyncStatus{Paired: paired, State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
 	a.ledgerVersion = currentLedgerVersion
-	if f := a.CashCount.Peek(); f != nil {
+	if f := a.AccountsState.CashCount.Peek(); f != nil {
 		f.ledgerVersion.Set(currentLedgerVersion)
 	}
-	if f := a.SellForm.Peek(); f != nil {
+	if f := a.AccountsState.SellForm.Peek(); f != nil {
 		f.ledgerVersion.Set(currentLedgerVersion)
 	}
 }
@@ -68,5 +68,5 @@ func (a *App) SetSnapshots(list []sync.SnapshotSummary, loading bool, err error)
 	if err != nil {
 		s.Error = SyncErrorText(err)
 	}
-	a.Snapshots.Set(s)
+	a.SyncState.Snapshots.Set(s)
 }

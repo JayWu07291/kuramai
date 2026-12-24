@@ -60,11 +60,11 @@ func (a *App) OpenOpening(accountID string) {
 		f.Date.Set(s.OpeningDate)
 		f.Amount.setShowing(p.Currency, amount, false)
 	}
-	a.OpeningForm.Set(f)
+	a.AccountsState.OpeningForm.Set(f)
 }
 
 func (a *App) openingAmount(p rules.PaymentAccount) (int64, bool) {
-	d := a.AccountDetail.Peek()
+	d := a.AccountsState.AccountDetail.Peek()
 	if d == nil || d.Summary.Account.ID != p.ID || d.OpeningRow == nil {
 		return 0, false
 	}
@@ -74,7 +74,7 @@ func (a *App) openingAmount(p rules.PaymentAccount) (int64, bool) {
 }
 
 func (a *App) OpeningSave(now time.Time) (Submission, bool) {
-	f := a.OpeningForm.Peek()
+	f := a.AccountsState.OpeningForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -103,7 +103,7 @@ func (a *App) checkOpening(e rules.OpeningBalance, now time.Time) error {
 }
 
 func (a *App) firstTransactionDate(accountID string) string {
-	d := a.AccountDetail.Peek()
+	d := a.AccountsState.AccountDetail.Peek()
 	if d == nil || d.Summary.Account.ID != accountID {
 		return ""
 	}

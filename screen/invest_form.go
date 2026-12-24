@@ -131,7 +131,7 @@ func (a *App) OpenSell(accountID string) {
 	if !ok || p.Kind != rules.AccountInvestment || p.Archived {
 		return
 	}
-	a.SellForm.Set(a.sellFormOf(p, a.today.Peek()))
+	a.AccountsState.SellForm.Set(a.sellFormOf(p, a.today.Peek()))
 }
 
 func (a *App) sellFormOf(p rules.PaymentAccount, date string) *SellForm {
@@ -163,11 +163,11 @@ func (a *App) openRecordedSale(tx rules.TransactionRow, t rules.Transfer) {
 	f.CostActive.Set(true)
 	f.Proceeds.setShowing(rules.HomeCurrency, t.ToAmount, false)
 	f.Cost.setShowing(rules.HomeCurrency, t.Amount, false)
-	a.SellForm.Set(f)
+	a.AccountsState.SellForm.Set(f)
 }
 
 func (a *App) SellCostWanted() (SaleTrial, bool) {
-	f := a.SellForm.Peek()
+	f := a.AccountsState.SellForm.Peek()
 	if f == nil {
 		return SaleTrial{}, false
 	}
@@ -176,7 +176,7 @@ func (a *App) SellCostWanted() (SaleTrial, bool) {
 }
 
 func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
-	f := a.SellForm.Peek()
+	f := a.AccountsState.SellForm.Peek()
 	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
 		return
 	}
@@ -188,7 +188,7 @@ func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
 }
 
 func (a *App) SellSave(now time.Time) (Submission, bool) {
-	f := a.SellForm.Peek()
+	f := a.AccountsState.SellForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}

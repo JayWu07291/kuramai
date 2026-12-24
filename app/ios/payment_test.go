@@ -13,7 +13,7 @@ func paymentApp(t *testing.T) (*app, *appTester) {
 	s := entrySettings()
 	s.PaymentAccounts = append(slices.Clone(s.PaymentAccounts), rules.PaymentAccount{ID: "easycard", Name: "悠遊卡", Currency: "TWD", Kind: rules.AccountICCard, SortOrder: 4})
 	useSettings(a, s)
-	a.state.Entry.Peek().ChooseAccount("esun")
+	a.state.EntryState.Entry.Peek().ChooseAccount("esun")
 	tt.Frame()
 	hidePad(t, tt)
 	click(t, tt, "付款")

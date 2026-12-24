@@ -125,7 +125,7 @@ func TestWithoutABudgetThePageOffersToSetOne(t *testing.T) {
 func TestTheBudgetFormRefusesCategoriesOverTheTotal(t *testing.T) {
 	a := budgetApp(t)
 	a.OpenBudgetForm()
-	f := a.BudgetForm.Get()
+	f := a.BudgetState.BudgetForm.Get()
 	if f == nil || !f.Recorded || f.Total.Display() != "10,000" {
 		t.Fatalf("表單帶入目前的預算 %+v", f)
 	}
@@ -166,7 +166,7 @@ func TestTheBudgetFormRefusesCategoriesOverTheTotal(t *testing.T) {
 		t.Errorf("存的預算 %+v", got)
 	}
 	a.ChangeSent(sub.ID, nil)
-	if a.BudgetForm.Get() != nil {
+	if a.BudgetState.BudgetForm.Get() != nil {
 		t.Error("存好後關掉表單")
 	}
 }
@@ -175,7 +175,7 @@ func TestTheBudgetFormNeedsATotalAndMovesFocusOnOK(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	useSettings(a, entrySettings())
 	a.OpenBudgetForm()
-	f := a.BudgetForm.Get()
+	f := a.BudgetState.BudgetForm.Get()
 	if f.Recorded {
 		t.Error("還沒有預算時不能刪除")
 	}

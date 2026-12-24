@@ -130,7 +130,7 @@ func defaultIcon(kind rules.AccountKind) string {
 }
 
 func (a *App) accountSummary(id string) (view.AccountSummary, bool) {
-	all := allSummaries(a.accountsData.Peek())
+	all := allSummaries(a.AccountsState.accountsData.Peek())
 	i := slices.IndexFunc(all, func(s view.AccountSummary) bool { return s.Account.ID == id })
 	if i < 0 {
 		return view.AccountSummary{}, false
@@ -140,7 +140,7 @@ func (a *App) accountSummary(id string) (view.AccountSummary, bool) {
 
 func (a *App) paymentAccounts() []rules.PaymentAccount {
 	var out []rules.PaymentAccount
-	for _, s := range allSummaries(a.accountsData.Peek()) {
+	for _, s := range allSummaries(a.AccountsState.accountsData.Peek()) {
 		out = append(out, s.Account)
 	}
 	return out
@@ -195,7 +195,7 @@ func (a *App) OpenAccountForm(id string) {
 			others:         others,
 		}
 	}
-	a.AccountForm.Set(f)
+	a.AccountsState.AccountForm.Set(f)
 }
 
 func (a *App) openingText(s view.AccountSummary) string {
@@ -210,7 +210,7 @@ func (a *App) openingText(s view.AccountSummary) string {
 }
 
 func (a *App) refreshOpeningText() {
-	f := a.AccountForm.Peek()
+	f := a.AccountsState.AccountForm.Peek()
 	if f == nil || !f.Editing() {
 		return
 	}
@@ -222,7 +222,7 @@ func (a *App) refreshOpeningText() {
 const noOpening = "還沒設定"
 
 func (a *App) AccountSave(now time.Time) (Submission, bool) {
-	f := a.AccountForm.Peek()
+	f := a.AccountsState.AccountForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -257,14 +257,14 @@ func (a *App) AccountSave(now time.Time) (Submission, bool) {
 
 func (a *App) lastSortOrder() int {
 	last := 0
-	for _, s := range allSummaries(a.accountsData.Peek()) {
+	for _, s := range allSummaries(a.AccountsState.accountsData.Peek()) {
 		last = max(last, s.Account.SortOrder)
 	}
 	return last
 }
 
 func (a *App) AccountArchive(archived bool) (Submission, bool) {
-	f := a.AccountForm.Peek()
+	f := a.AccountsState.AccountForm.Peek()
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}

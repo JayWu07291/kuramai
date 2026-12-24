@@ -20,7 +20,7 @@ func newApp(p screen.Preferences) *screen.App {
 }
 
 func useSettings(a *screen.App, s rules.Settings) {
-	a.SetSettings(s, rules.Uses{}, rules.MerchantTagUses{})
+	a.ApplySettings(s, rules.Uses{}, rules.MerchantTagUses{})
 }
 
 func noSave(screen.Preferences) error { return nil }
@@ -122,7 +122,7 @@ func save(t *testing.T, a *screen.App) screen.Submission {
 	t.Helper()
 	sub, ok := a.EntrySave(noon(), noSave)
 	if !ok {
-		t.Fatalf("不能儲存：%s", a.Entry.Get().Change.Get().Error)
+		t.Fatalf("不能儲存：%s", a.EntryState.Entry.Get().Change.Get().Error)
 	}
 	a.ChangeSent(sub.ID, nil)
 	return sub
@@ -130,7 +130,7 @@ func save(t *testing.T, a *screen.App) screen.Submission {
 
 func saved(t *testing.T, a *screen.App) rules.Entry {
 	t.Helper()
-	if e := a.Entry.Get(); e.SubcategoryID.Get() == "" && e.Kind.Get() != rules.KindTransfer {
+	if e := a.EntryState.Entry.Get(); e.SubcategoryID.Get() == "" && e.Kind.Get() != rules.KindTransfer {
 		e.ChooseSubcategory(e.Subcategories()[0].ID)
 	}
 	return save(t, a).Changes[0].(rules.NewTransaction).Entry
@@ -144,7 +144,7 @@ func sameEntry(a, b any) bool {
 
 func allRows(a *screen.App) []screen.HomeRow {
 	var out []screen.HomeRow
-	for _, d := range a.Home.Get().Days {
+	for _, d := range a.HomeState.Home.Get().Days {
 		out = append(out, d.Rows...)
 	}
 	return out
@@ -157,7 +157,7 @@ func row(t *testing.T, a *screen.App, title string) screen.HomeRow {
 			return r
 		}
 	}
-	t.Fatalf("首頁沒有 %q：%+v", title, a.Home.Get())
+	t.Fatalf("首頁沒有 %q：%+v", title, a.HomeState.Home.Get())
 	return screen.HomeRow{}
 }
 
@@ -173,14 +173,14 @@ func hasRow(a *screen.App, title string) bool {
 func account(t *testing.T, a *screen.App, id string) screen.AccountRow {
 	t.Helper()
 	var all []screen.AccountRow
-	for _, g := range a.Accounts.Get().Groups {
+	for _, g := range a.AccountsState.Accounts.Get().Groups {
 		all = append(all, g.Rows...)
 	}
-	for _, r := range append(all, a.Accounts.Get().Archived...) {
+	for _, r := range append(all, a.AccountsState.Accounts.Get().Archived...) {
 		if r.ID == id {
 			return r
 		}
 	}
-	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.Accounts.Get())
+	t.Fatalf("帳戶頁沒有 %s：%+v", id, a.AccountsState.Accounts.Get())
 	return screen.AccountRow{}
 }

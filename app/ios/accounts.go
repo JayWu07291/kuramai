@@ -21,7 +21,7 @@ const (
 )
 
 func (a *app) accountsStage() accountsStage {
-	p := a.state.Accounts.Get()
+	p := a.state.AccountsState.Accounts.Get()
 	switch {
 	case p.Error != "":
 		return accountsFailed
@@ -35,37 +35,37 @@ func (a *app) accountsView() {
 	ui.Column().Key("accounts").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		topBar("帳戶", nil, func() {
 			ui.Show(func() bool {
-				p := a.state.Accounts.Get()
+				p := a.state.AccountsState.Accounts.Get()
 				return p.Ready && p.Error == ""
 			}, func() {
 				a.bareIcon("新增付款帳戶", addIcon, 24, nil, func() { a.openAccountForm("") })
 			})
 		})
 		scroll := ui.NewScrollState()
-		shrinkOnScroll(scroll.Y, a.capsuleMini)
+		shrinkOnScroll(scroll.Y, a.shell.capsuleMini)
 		ui.ScrollView().Scrollbars(false).Key("list").TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Column().Key("groups").Style(s.Width(s.Fill), s.Gap(24), s.Padding(4, pageX, 0)).Children(func() {
 				ui.DynamicOn(a.accountsStage, func(stage accountsStage) {
 					switch stage {
 					case accountsFailed:
-						ui.DynamicOn(func() string { return a.state.Accounts.Get().Error }, func(msg string) {
-							a.emptyState(emptyPage, warningIcon, "讀不到帳戶", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
+						ui.DynamicOn(func() string { return a.state.AccountsState.Accounts.Get().Error }, func(msg string) {
+							a.emptyState(emptyPage, warningIcon, "讀不到帳戶", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.shell.retrying.Get, do: a.retry})
 						})
 					case accountsLoading:
 						a.accountsSkeleton()
 					default:
-						ui.Show(func() bool { return len(a.state.Accounts.Get().Groups) == 0 }, func() {
+						ui.Show(func() bool { return len(a.state.AccountsState.Accounts.Get().Groups) == 0 }, func() {
 							a.emptyState(emptyPage, walletIcon, "還沒有付款帳戶", "新增現金或銀行帳戶後，就能記第 1 筆。",
 								&emptyAction{label: "新增付款帳戶", do: func() { a.openAccountForm("") }})
 						})
-						ui.ForStore(func() []screen.AccountGroup { return a.state.Accounts.Get().Groups }, func(g screen.AccountGroup) string { return g.Label }, func(gSt *ui.Store[screen.AccountGroup]) {
+						ui.ForStore(func() []screen.AccountGroup { return a.state.AccountsState.Accounts.Get().Groups }, func(g screen.AccountGroup) string { return g.Label }, func(gSt *ui.Store[screen.AccountGroup]) {
 							label := gSt.Peek().Label
 							rows := gSt.SelectFunc(func(g *screen.AccountGroup) []screen.AccountRow { return g.Rows }, nil)
 							a.accountGroupStore(label, rows.Get)
 						})
-						ui.Show(func() bool { return len(a.state.Accounts.Get().Archived) > 0 }, func() {
+						ui.Show(func() bool { return len(a.state.AccountsState.Accounts.Get().Archived) > 0 }, func() {
 							a.card("archived-row", func() {
-								a.accountRowStatic("archived", "已封存", func() string { return fmt.Sprint(len(a.state.Accounts.Get().Archived)) }, archiveIcon, func() {
+								a.accountRowStatic("archived", "已封存", func() string { return fmt.Sprint(len(a.state.AccountsState.Accounts.Get().Archived)) }, archiveIcon, func() {
 									a.accounts.archivedOpen.Set(true)
 								})
 							})
@@ -219,7 +219,7 @@ func (a *app) accountPages() {
 		a.pushPage("archived-page", "已封存", func() { a.accounts.archivedOpen.Set(false) }, nil, func() {
 			ui.ScrollView().Scrollbars(false).Key("archived-list").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(4, pageX, 0)).Children(func() {
-					a.accountGroupStore("", func() []screen.AccountRow { return a.state.Accounts.Get().Archived })
+					a.accountGroupStore("", func() []screen.AccountRow { return a.state.AccountsState.Accounts.Get().Archived })
 				})
 				floatClearanceSpace()
 			})
@@ -230,7 +230,7 @@ func (a *app) accountPages() {
 			a.accountPage(id)
 		}
 	})
-	ui.DynamicOn(a.state.AccountForm.Get, func(f *screen.AccountForm) {
+	ui.DynamicOn(a.state.AccountsState.AccountForm.Get, func(f *screen.AccountForm) {
 		if f == nil {
 			return
 		}
@@ -248,7 +248,7 @@ func (a *app) accountPages() {
 }
 
 func (a *app) accountPage(id string) {
-	page := a.state.AccountPage.Get
+	page := a.state.AccountsState.AccountPage.Get
 	title := func() string {
 		if p := page(); p != nil {
 			return p.Name
@@ -293,7 +293,7 @@ func (a *app) accountPage(id string) {
 						return ""
 					}, func(msg string) {
 						if msg != "" {
-							a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.retrying.Get, do: a.retry})
+							a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.shell.retrying.Get, do: a.retry})
 						}
 					})
 				})
@@ -363,11 +363,11 @@ func (a *app) openOpening() {
 
 func (a *app) accountSheetKey() string {
 	switch {
-	case a.state.CashCount.Get() != nil:
+	case a.state.AccountsState.CashCount.Get() != nil:
 		return "cash-count"
-	case a.state.OpeningForm.Get() != nil:
+	case a.state.AccountsState.OpeningForm.Get() != nil:
 		return "opening"
-	case a.state.SellForm.Get() != nil:
+	case a.state.AccountsState.SellForm.Get() != nil:
 		return "sell"
 	}
 	return ""
@@ -375,7 +375,7 @@ func (a *app) accountSheetKey() string {
 
 func (a *app) accountSheets() {
 	ui.Watch(func() screen.CashCountTrial {
-		if f := a.state.CashCount.Get(); f != nil {
+		if f := a.state.AccountsState.CashCount.Get(); f != nil {
 			return f.UnaskedTrial()
 		}
 		return screen.CashCountTrial{}
@@ -387,7 +387,7 @@ func (a *app) accountSheets() {
 		}
 	})
 	ui.Watch(func() screen.SaleTrial {
-		if f := a.state.SellForm.Get(); f != nil {
+		if f := a.state.AccountsState.SellForm.Get(); f != nil {
 			return f.UnaskedTrial()
 		}
 		return screen.SaleTrial{}
@@ -413,7 +413,7 @@ func (a *app) accountSheets() {
 	ui.DynamicOn(a.accountSheetKey, func(key string) {
 		switch key {
 		case "cash-count":
-			f := a.state.CashCount.Peek()
+			f := a.state.AccountsState.CashCount.Peek()
 			if f == nil {
 				return
 			}
@@ -430,12 +430,12 @@ func (a *app) accountSheets() {
 			})
 			a.countDeleteDialog()
 		case "opening":
-			f := a.state.OpeningForm.Peek()
+			f := a.state.AccountsState.OpeningForm.Peek()
 			if f == nil {
 				return
 			}
 			title := "期初餘額"
-			if p := a.state.AccountPage.Peek(); p != nil {
+			if p := a.state.AccountsState.AccountPage.Peek(); p != nil {
 				title = screen.OpeningLabel(p.Kind)
 			}
 			a.accounts.openingShake = ui.NewAnimated(0, ui.Animation{})
@@ -445,7 +445,7 @@ func (a *app) accountSheets() {
 				footer: func() { a.openingPad(f) },
 			})
 		case "sell":
-			f := a.state.SellForm.Peek()
+			f := a.state.AccountsState.SellForm.Peek()
 			if f == nil {
 				return
 			}
@@ -689,7 +689,7 @@ func (a *app) accountSettingsRows(f *screen.AccountForm) {
 func (a *app) archiveDialog() {
 	ui.Dialog(a.accounts.askingArch, func(panel ui.Element) {
 		name := "這個帳戶"
-		if f := a.state.AccountForm.Peek(); f != nil {
+		if f := a.state.AccountsState.AccountForm.Peek(); f != nil {
 			name = "「" + f.Name.Peek() + "」"
 		}
 		a.dialogPanel(panel, dialogWidth)
@@ -712,14 +712,14 @@ func (a *app) accountCurrencyDialog() {
 		choices = append(choices, screen.Choice{ID: c, Name: c + " " + screen.CurrencyName(c)})
 	}
 	a.currencyWheel(a.accounts.currencyOpen, a.accounts.wheel, func() []screen.Choice { return choices }, func(id string) {
-		if f := a.state.AccountForm.Peek(); f != nil {
+		if f := a.state.AccountsState.AccountForm.Peek(); f != nil {
 			f.ChooseCurrency(id)
 		}
 	})
 }
 
 func (a *app) settlementPicker() {
-	f := a.state.AccountForm.Peek()
+	f := a.state.AccountsState.AccountForm.Peek()
 	if f == nil {
 		return
 	}
@@ -770,7 +770,7 @@ func (a *app) openingForm(f *screen.OpeningForm) {
 	}
 	a.dateField("開帳日", f.Date, false, func() { f.Tried.Set(false) }, dateProblem)
 	what := "開帳日當天的餘額"
-	if p := a.state.AccountPage.Peek(); p != nil && p.Kind == rules.AccountInvestment {
+	if p := a.state.AccountsState.AccountPage.Peek(); p != nil && p.Kind == rules.AccountInvestment {
 		what = "開帳日當天全部持股的成本"
 	}
 	if f.Foreign() {
@@ -935,7 +935,7 @@ func valueLineOf(name string, value, note, sub func() string, strong, line bool)
 func (a *app) cashCountForm(f *screen.CashCountForm) {
 	a.dateField("盤點日", f.Date, false, nil, nil)
 	what := "實際的餘額"
-	if p := a.state.AccountPage.Peek(); p != nil && p.Kind == rules.AccountCash {
+	if p := a.state.AccountsState.AccountPage.Peek(); p != nil && p.Kind == rules.AccountCash {
 		what = "實際的現金"
 	}
 	if f.Currency != rules.HomeCurrency {

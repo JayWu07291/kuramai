@@ -61,7 +61,7 @@ func (a *app) ioDBDone(work func(ctx context.Context, b *backend), then func(), 
 }
 
 func (a *app) readFor() readFor {
-	return readFor{month: a.state.Month.Peek(), today: a.today(), query: a.state.SearchQuery.Peek(), account: a.state.AccountPageID(), stats: ui.Untrack(a.statsFor)}
+	return readFor{month: a.state.HomeState.Month.Peek(), today: a.today(), query: a.state.HomeState.SearchQuery.Peek(), account: a.state.AccountPageID(), stats: ui.Untrack(a.statsFor)}
 }
 
 func (a *app) search(text string) {
@@ -107,7 +107,7 @@ func (a *app) start() {
 		a.setBackend(b)
 		r = b.read(ctx, f)
 	}, func() {
-		a.openFailed = openErr != nil
+		a.shell.openFailed = openErr != nil
 		if openErr != nil {
 			a.retryDone()
 			msg := "帳本打不開：" + openErr.Error()
@@ -128,7 +128,7 @@ func (a *app) runTask(dispatch func(work func(ctx context.Context), then func())
 func (a *app) runTaskWithSkipHandler(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then, onSkip func()) {
 	opened := false
 	*count++
-	if a.background.Load() {
+	if a.bg.background.Load() {
 		a.ensureBgTask()
 	}
 	dispatch(func(ctx context.Context) {
@@ -197,7 +197,7 @@ func (a *app) syncWith(done func(error)) {
 	if a.run == nil {
 		return
 	}
-	waiters, start := a.sync.begin(done)
+	waiters, start := a.bg.sync.begin(done)
 	if !start {
 		return
 	}
@@ -207,7 +207,7 @@ func (a *app) syncWith(done func(error)) {
 func (a *app) syncWithAll(done []func(error)) {
 	online, today, now := a.state.Online(), a.today(), a.clock()
 	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
-	step := syncStep{online: online, now: now, skipCleanup: a.background.Load}
+	step := syncStep{online: online, now: now, skipCleanup: a.bg.background.Load}
 	var delta syncDelta
 	var needRecurring bool
 	var err error
@@ -216,7 +216,7 @@ func (a *app) syncWithAll(done []func(error)) {
 			fn(syncErr)
 		}
 		canRerun := allowRerun || a.backend() != nil
-		waiters, pending := a.sync.finish(canRerun)
+		waiters, pending := a.bg.sync.finish(canRerun)
 		if !pending {
 			return
 		}
@@ -243,7 +243,7 @@ func (a *app) syncWithAll(done []func(error)) {
 		}
 		complete(syncErr, true)
 	}
-	a.runTaskWithSkipHandler(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
+	a.runTaskWithSkipHandler(a.run.doNet, &a.bg.syncing, func(ctx context.Context, b *backend) {
 		step.before = b.captureSync()
 		delta, needRecurring, err = b.pullStep(ctx, step, hasRecurring)
 	}, func() {
@@ -257,7 +257,7 @@ func (a *app) syncWithAll(done []func(error)) {
 		}
 		var recCount int
 		var recErr error
-		a.runTaskWithSkipHandler(a.run.doDB, &a.syncing, func(ctx context.Context, b *backend) {
+		a.runTaskWithSkipHandler(a.run.doDB, &a.bg.syncing, func(ctx context.Context, b *backend) {
 			recCount, recErr = b.store.GenerateDueRecurring(ctx, today, now)
 		}, func() {
 			if recCount > 0 {
@@ -269,7 +269,7 @@ func (a *app) syncWithAll(done []func(error)) {
 				return
 			}
 			var finalErr error
-			a.runTaskWithSkipHandler(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
+			a.runTaskWithSkipHandler(a.run.doNet, &a.bg.syncing, func(ctx context.Context, b *backend) {
 				delta, finalErr = b.finishSyncStep(ctx, step, delta)
 			}, func() {
 				finish(delta, finalErr)
@@ -329,7 +329,7 @@ func (a *app) reloadMonthAttempt(month string, attempt int) {
 	today := a.today()
 	var r monthReading
 	a.ioDB(func(ctx context.Context, b *backend) { r = b.readMonth(ctx, month, today) }, func() {
-		if month != a.state.Month.Peek() {
+		if month != a.state.HomeState.Month.Peek() {
 			return
 		}
 		if shouldRetryConflict(r.err, attempt) {
@@ -346,17 +346,17 @@ func (a *app) reloadAccount(account string) {
 }
 
 func (a *app) retryDone() {
-	if a.retrying != nil {
-		a.retrying.Set(false)
+	if a.shell.retrying != nil {
+		a.shell.retrying.Set(false)
 	}
 }
 
 func (a *app) retry() {
-	if a.run == nil || a.retrying.Peek() {
+	if a.run == nil || a.shell.retrying.Peek() {
 		return
 	}
-	a.retrying.Set(true)
-	if a.openFailed {
+	a.shell.retrying.Set(true)
+	if a.shell.openFailed {
 		a.start()
 		return
 	}
@@ -389,7 +389,7 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 		done(errNoLedger)
 		return
 	}
-	a.writing++
+	a.bg.writing++
 	a.writeStep(&writeReq{sub: sub, saved: saved, done: done, now: a.clock(), tried: map[rules.RateDay]bool{},
 		rates: rules.Rates{Unavailable: slices.Clone(sub.Unavailable)}})
 }
@@ -475,7 +475,7 @@ func (a *app) writeStep(req *writeReq) {
 }
 
 func (a *app) finishWrite(err error, r reading, req *writeReq, needsFill bool) {
-	a.writing--
+	a.bg.writing--
 	req.done(err)
 	if err != nil {
 		a.platform.Haptic(HapticError)
@@ -516,39 +516,39 @@ func (a *app) fillPendingRates() {
 }
 
 func (a *app) wrote() {
-	if !a.state.Sync.Peek().Paired || a.run == nil {
+	if !a.state.SyncState.Sync.Peek().Paired || a.run == nil {
 		return
 	}
 	a.stopPush()
-	if a.background.Load() {
+	if a.bg.background.Load() {
 		a.pushNow()
 		return
 	}
-	a.cancelPush = a.run.after(pushDelay, func() {
-		a.cancelPush = nil
+	a.bg.cancelPush = a.run.after(pushDelay, func() {
+		a.bg.cancelPush = nil
 		a.pushNow()
 	})
 }
 
 func (a *app) stopPush() {
-	if a.cancelPush != nil {
-		a.cancelPush()
-		a.cancelPush = nil
+	if a.bg.cancelPush != nil {
+		a.bg.cancelPush()
+		a.bg.cancelPush = nil
 	}
 }
 
 func (a *app) ensureBgTask() {
-	if a.bgTask == nil {
-		a.bgTask = a.platform.BeginBackgroundTask("kuramai-sync")
+	if a.bg.task == nil {
+		a.bg.task = a.platform.BeginBackgroundTask("kuramai-sync")
 	}
 }
 
 func (a *app) pushNow() {
 	var err error
 	changed := false
-	a.runNetTask(&a.pushing, func(ctx context.Context, b *backend) {
+	a.runNetTask(&a.bg.pushing, func(ctx context.Context, b *backend) {
 		before := b.captureSync()
-		_, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.background.Load})
+		_, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.bg.background.Load})
 		changed = b.syncChangedSince(before)
 	}, func() {
 		if changed {
@@ -559,16 +559,15 @@ func (a *app) pushNow() {
 }
 
 func (a *app) flush() {
-	a.background.Store(true)
-	waiting := a.cancelPush != nil
-	hasPending := len(a.pending) > 0
-	if !hasPending && !waiting && a.pushing == 0 && a.syncing == 0 && a.writing == 0 {
+	a.bg.background.Store(true)
+	if !a.bg.busy() {
 		return
 	}
+	waiting := a.bg.cancelPush != nil
 	a.stopPush()
 	a.ensureBgTask()
-	pending := a.pending
-	a.pending = nil
+	pending := a.bg.pending
+	a.bg.pending = nil
 	for _, pw := range pending {
 		pw.run()
 	}
@@ -579,13 +578,13 @@ func (a *app) flush() {
 }
 
 func (a *app) settle() {
-	if a.bgTask == nil || a.writing > 0 || a.pushing > 0 || a.syncing > 0 || a.cancelPush != nil || len(a.pending) > 0 {
+	if a.bg.task == nil || a.bg.busy() {
 		return
 	}
-	if err := a.bgTask.Close(); err != nil {
+	if err := a.bg.task.Close(); err != nil {
 		log.Print(err)
 	}
-	a.bgTask = nil
+	a.bg.task = nil
 }
 
 func (a *app) tryCashCount(t screen.CashCountTrial) {
@@ -660,10 +659,10 @@ type toastNote struct {
 
 func (a *app) showToast(text string) {
 	a.initSignals()
-	a.toast.Set(toastNote{text: text})
+	a.shell.toast.Set(toastNote{text: text})
 }
 
 func (a *app) showError(text string) {
 	a.initSignals()
-	a.toast.Set(toastNote{text: text, failed: true})
+	a.shell.toast.Set(toastNote{text: text, failed: true})
 }

@@ -110,11 +110,11 @@ func (a *App) OpenCategoryForm(id string, kind rules.Kind) {
 		}
 		f = &CategoryForm{Kind: c.Kind, Name: ui.NewSignal(c.Name), Change: ui.NewSignal(FormChange{}), category: c}
 	}
-	a.CategoryForm.Set(f)
+	a.CategoriesState.CategoryForm.Set(f)
 }
 
 func (a *App) CategorySave() (Submission, bool) {
-	f := a.CategoryForm.Peek()
+	f := a.CategoriesState.CategoryForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -127,7 +127,7 @@ func (a *App) CategorySave() (Submission, bool) {
 }
 
 func (a *App) CategoryArchive(archived bool) (Submission, bool) {
-	f := a.CategoryForm.Peek()
+	f := a.CategoriesState.CategoryForm.Peek()
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
@@ -139,7 +139,7 @@ func (a *App) CategorySetArchived(id string, archived bool) (Submission, bool) {
 	if !ok {
 		return Submission{}, false
 	}
-	return a.archiveCategory(a.CategoriesChange, c, archived)
+	return a.archiveCategory(a.CategoriesState.CategoriesChange, c, archived)
 }
 
 func (a *App) archiveCategory(change *ui.Signal[FormChange], c rules.Category, archived bool) (Submission, bool) {
@@ -158,11 +158,11 @@ func (a *App) lastCategoryOrder(kind rules.Kind) int {
 }
 
 func (a *App) OpenSubcategoryForm(id, categoryID string) {
-	a.SubcategoryForm.Set(a.subcategoryForm(id, categoryID))
+	a.CategoriesState.SubcategoryForm.Set(a.subcategoryForm(id, categoryID))
 }
 
 func (a *App) EntryAddSubcategory() {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	if e == nil || e.isSending() {
 		return
 	}
@@ -173,7 +173,7 @@ func (a *App) EntryAddSubcategory() {
 	}
 	if f := a.subcategoryForm("", categoryID); f != nil && f.Kind == kind {
 		f.forEntry = true
-		a.SubcategoryForm.Set(f)
+		a.CategoriesState.SubcategoryForm.Set(f)
 	}
 }
 
@@ -215,7 +215,7 @@ func (a *App) subcategoryForm(id, categoryID string) *SubcategoryForm {
 }
 
 func (a *App) SubcategorySave() (Submission, bool) {
-	f := a.SubcategoryForm.Peek()
+	f := a.CategoriesState.SubcategoryForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -232,7 +232,7 @@ func (a *App) SubcategorySave() (Submission, bool) {
 }
 
 func (a *App) SubcategoryArchive(archived bool) (Submission, bool) {
-	f := a.SubcategoryForm.Peek()
+	f := a.CategoriesState.SubcategoryForm.Peek()
 	if f == nil || !f.Editing() {
 		return Submission{}, false
 	}
@@ -250,7 +250,7 @@ func (a *App) SubcategorySetArchived(id string, archived bool) (Submission, bool
 	if i < 0 {
 		return Submission{}, false
 	}
-	return a.setArchived(a.CategoriesChange, subs[i], archived)
+	return a.setArchived(a.CategoriesState.CategoriesChange, subs[i], archived)
 }
 
 func (a *App) lastSubcategoryOrder(categoryID string) int {
@@ -265,25 +265,25 @@ func (a *App) lastSubcategoryOrder(categoryID string) int {
 
 func (a *App) OpenTagForm(id string) {
 	if id == "" {
-		a.TagForm.Set(&NameForm{Name: ui.NewSignal(""), Change: ui.NewSignal(FormChange{})})
+		a.CategoriesState.TagForm.Set(&NameForm{Name: ui.NewSignal(""), Change: ui.NewSignal(FormChange{})})
 		return
 	}
 	tags := a.settings().Tags
 	if i := slices.IndexFunc(tags, func(t rules.Tag) bool { return t.ID == id }); i >= 0 {
-		a.TagForm.Set(&NameForm{Name: ui.NewSignal(tags[i].Name), Change: ui.NewSignal(FormChange{}), id: id})
+		a.CategoriesState.TagForm.Set(&NameForm{Name: ui.NewSignal(tags[i].Name), Change: ui.NewSignal(FormChange{}), id: id})
 		return
 	}
-	a.TagForm.Set(nil)
+	a.CategoriesState.TagForm.Set(nil)
 }
 
 func (a *App) EntryAddTag() {
-	if a.Entry.Peek() != nil {
-		a.TagForm.Set(&NameForm{Name: ui.NewSignal(""), Change: ui.NewSignal(FormChange{}), forEntry: true})
+	if a.EntryState.Entry.Peek() != nil {
+		a.CategoriesState.TagForm.Set(&NameForm{Name: ui.NewSignal(""), Change: ui.NewSignal(FormChange{}), forEntry: true})
 	}
 }
 
 func (a *App) TagSave() (Submission, bool) {
-	f := a.TagForm.Peek()
+	f := a.CategoriesState.TagForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -296,19 +296,19 @@ func (a *App) TagSave() (Submission, bool) {
 
 func (a *App) OpenMerchantForm(id string) {
 	if id == "" {
-		a.MerchantForm.Set(&NameForm{Name: ui.NewSignal(""), Change: ui.NewSignal(FormChange{})})
+		a.CategoriesState.MerchantForm.Set(&NameForm{Name: ui.NewSignal(""), Change: ui.NewSignal(FormChange{})})
 		return
 	}
 	merchants := a.settings().Merchants
 	if i := slices.IndexFunc(merchants, func(m rules.Merchant) bool { return m.ID == id }); i >= 0 {
-		a.MerchantForm.Set(&NameForm{Name: ui.NewSignal(merchants[i].Name), Change: ui.NewSignal(FormChange{}), id: id})
+		a.CategoriesState.MerchantForm.Set(&NameForm{Name: ui.NewSignal(merchants[i].Name), Change: ui.NewSignal(FormChange{}), id: id})
 		return
 	}
-	a.MerchantForm.Set(nil)
+	a.CategoriesState.MerchantForm.Set(nil)
 }
 
 func (a *App) MerchantSave() (Submission, bool) {
-	f := a.MerchantForm.Peek()
+	f := a.CategoriesState.MerchantForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -320,22 +320,22 @@ func (a *App) MerchantSave() (Submission, bool) {
 }
 
 func (a *App) CloseCategoryForms() {
-	a.CategoryForm.Set(nil)
-	a.SubcategoryForm.Set(nil)
-	a.TagForm.Set(nil)
-	a.MerchantForm.Set(nil)
+	a.CategoriesState.CategoryForm.Set(nil)
+	a.CategoriesState.SubcategoryForm.Set(nil)
+	a.CategoriesState.TagForm.Set(nil)
+	a.CategoriesState.MerchantForm.Set(nil)
 }
 
 func (a *App) closeCategoryForm(change *ui.Signal[FormChange]) {
 	switch {
-	case a.CategoryForm.Peek() != nil && a.CategoryForm.Peek().Change == change:
-		a.CategoryForm.Set(nil)
-	case a.SubcategoryForm.Peek() != nil && a.SubcategoryForm.Peek().Change == change:
-		a.SubcategoryForm.Set(nil)
-	case a.TagForm.Peek() != nil && a.TagForm.Peek().Change == change:
-		a.TagForm.Set(nil)
-	case a.MerchantForm.Peek() != nil && a.MerchantForm.Peek().Change == change:
-		a.MerchantForm.Set(nil)
+	case a.CategoriesState.CategoryForm.Peek() != nil && a.CategoriesState.CategoryForm.Peek().Change == change:
+		a.CategoriesState.CategoryForm.Set(nil)
+	case a.CategoriesState.SubcategoryForm.Peek() != nil && a.CategoriesState.SubcategoryForm.Peek().Change == change:
+		a.CategoriesState.SubcategoryForm.Set(nil)
+	case a.CategoriesState.TagForm.Peek() != nil && a.CategoriesState.TagForm.Peek().Change == change:
+		a.CategoriesState.TagForm.Set(nil)
+	case a.CategoriesState.MerchantForm.Peek() != nil && a.CategoriesState.MerchantForm.Peek().Change == change:
+		a.CategoriesState.MerchantForm.Set(nil)
 	}
 }
 
@@ -364,9 +364,9 @@ func applied(s rules.Settings, c rules.Change) (rules.Settings, error) {
 func (a *App) settingsChanged(c rules.Change, forEntry bool) {
 	if a.settingsReady.Peek() {
 		s, _ := applied(a.settingsBase.Peek(), c)
-		a.SetSettings(s, a.subcategoryUses, a.merchantTagUses)
+		a.ApplySettings(s, a.subcategoryUses, a.merchantTagUses)
 	}
-	if e := a.Entry.Peek(); forEntry && e != nil {
+	if e := a.EntryState.Entry.Peek(); forEntry && e != nil {
 		switch c := c.(type) {
 		case rules.SaveSubcategory:
 			if sub := c.Subcategory; sub.Kind == e.Kind.Peek() {

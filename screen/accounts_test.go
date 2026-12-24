@@ -39,12 +39,12 @@ func groupedData() view.AccountsData {
 
 func groupOf(t *testing.T, a *screen.App, label string) screen.AccountGroup {
 	t.Helper()
-	for _, g := range a.Accounts.Get().Groups {
+	for _, g := range a.AccountsState.Accounts.Get().Groups {
 		if g.Label == label {
 			return g
 		}
 	}
-	t.Fatalf("帳戶列表沒有「%s」組：%+v", label, a.Accounts.Get().Groups)
+	t.Fatalf("帳戶列表沒有「%s」組：%+v", label, a.AccountsState.Accounts.Get().Groups)
 	return screen.AccountGroup{}
 }
 
@@ -52,7 +52,7 @@ func TestAccountsShowFourGroupsWithoutATotal(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.SetAccounts(groupedData())
 	var labels []string
-	for _, g := range a.Accounts.Get().Groups {
+	for _, g := range a.AccountsState.Accounts.Get().Groups {
 		labels = append(labels, g.Label)
 	}
 	if want := []string{"現金和銀行", "外幣", "電子票證", "投資"}; !sameEntry(labels, want) {
@@ -65,8 +65,8 @@ func TestAccountsShowFourGroupsWithoutATotal(t *testing.T) {
 
 func TestAGroupWithoutAccountsIsLeftOut(t *testing.T) {
 	a := accountsApp(t)
-	if n := len(a.Accounts.Get().Groups); n != 2 {
-		t.Errorf("有 %d 組，要只有現金和銀行、外幣 2 組：%+v", n, a.Accounts.Get().Groups)
+	if n := len(a.AccountsState.Accounts.Get().Groups); n != 2 {
+		t.Errorf("有 %d 組，要只有現金和銀行、外幣 2 組：%+v", n, a.AccountsState.Accounts.Get().Groups)
 	}
 }
 
@@ -130,10 +130,10 @@ func TestAnInvestmentAccountShowsItsCostAndSettlementAccount(t *testing.T) {
 func TestArchivedAccountsAreListedApart(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.SetAccounts(groupedData())
-	if got := a.Accounts.Get().Archived; len(got) != 1 || got[0].ID != "old" {
+	if got := a.AccountsState.Accounts.Get().Archived; len(got) != 1 || got[0].ID != "old" {
 		t.Errorf("已封存 %+v", got)
 	}
-	for _, g := range a.Accounts.Get().Groups {
+	for _, g := range a.AccountsState.Accounts.Get().Groups {
 		for _, r := range g.Rows {
 			if r.ID == "old" {
 				t.Errorf("已封存的帳戶出現在「%s」組", g.Label)
@@ -157,7 +157,7 @@ func TestTodaysRatesAreAskedAgainAfterComingBackOnline(t *testing.T) {
 func TestAnEmptyLedgerHasReadyAccounts(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.SetAccounts(view.AccountsData{})
-	if !a.Accounts.Get().Ready {
+	if !a.AccountsState.Accounts.Get().Ready {
 		t.Error("讀到沒有帳戶的帳本後，帳戶列表還沒準備好")
 	}
 }

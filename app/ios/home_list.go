@@ -86,7 +86,7 @@ func rowItems(rows []screen.HomeRow) []cardItem {
 }
 
 func (a *app) markOpened(items []cardItem) []cardItem {
-	e := a.state.Entry.Get()
+	e := a.state.EntryState.Entry.Get()
 	if e == nil || !a.entry.grow {
 		return items
 	}
@@ -232,8 +232,8 @@ func (a *app) txRow(it cardItem) {
 			row.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 16), s.Align(s.Center), s.Gap(12))
 			if r.TxID != "" || r.Opening {
 				row.Role(ui.RoleButton).Label(r.Title).Focusable().OnClick(func() {
-					if a.openSwipe.Peek() != "" {
-						a.openSwipe.Set("")
+					if a.shell.openSwipe.Peek() != "" {
+						a.shell.openSwipe.Set("")
 						return
 					}
 					if r.Opening {
@@ -252,7 +252,7 @@ func (a *app) txRow(it cardItem) {
 func (a *app) openRow(r screen.HomeRow, from ui.Rect) {
 	a.entry.from, a.entry.grow = from, !r.Transfer
 	a.state.OpenTransaction(r.TxID)
-	if a.state.Entry.Peek() == nil {
+	if a.state.EntryState.Entry.Peek() == nil {
 		a.entry.grow = false
 	}
 }
@@ -300,10 +300,10 @@ func (a *app) askDelete(txID string) {
 func (a *app) keepTransaction() {
 	a.home.askingTxDelete.Set(false)
 	a.home.deletingTx = ""
-	open := a.openSwipe.Peek()
+	open := a.shell.openSwipe.Peek()
 	ui.Current().After(motion("dialog-into-control").duration, func() {
-		if a.openSwipe.Peek() == open {
-			a.openSwipe.Set("")
+		if a.shell.openSwipe.Peek() == open {
+			a.shell.openSwipe.Set("")
 		}
 	})
 }
@@ -314,7 +314,7 @@ func (a *app) deleteTransaction() {
 	a.home.deletingTx = ""
 	sub, err := a.state.DeleteTransaction(id)
 	if err != nil {
-		a.openSwipe.Set("")
+		a.shell.openSwipe.Set("")
 		a.platform.Haptic(HapticError)
 		a.showError("沒有刪除：" + err.Error())
 		return
@@ -326,14 +326,14 @@ func (a *app) deleteTransaction() {
 func (a *app) leaveThenWrite(id string, sub screen.Submission, after time.Duration) {
 	c := ui.Current()
 	leave := motion("row-collapse")
-	open := a.openSwipe.Peek()
+	open := a.shell.openSwipe.Peek()
 	pw := a.newPendingWrite(func() {
 		a.write(sub, "已刪除", func(error) {
 			if a.home.leavingTx.Peek() == id {
 				a.home.leavingTx.Set("")
 			}
-			if a.openSwipe.Peek() == open {
-				a.openSwipe.Set("")
+			if a.shell.openSwipe.Peek() == open {
+				a.shell.openSwipe.Set("")
 			}
 		})
 	})

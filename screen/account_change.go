@@ -73,32 +73,32 @@ func (a *App) ChangeSent(id string, err error) {
 		a.settingsChanged(sent.settings, sent.forEntry)
 	}
 	switch {
-	case a.Entry.Peek() != nil && a.Entry.Peek().Change == sent.change:
+	case a.EntryState.Entry.Peek() != nil && a.EntryState.Entry.Peek().Change == sent.change:
 		a.CloseEntry()
-	case a.AccountForm.Peek() != nil && a.AccountForm.Peek().Change == sent.change:
-		a.AccountForm.Set(nil)
-	case a.OpeningForm.Peek() != nil && a.OpeningForm.Peek().Change == sent.change:
-		a.OpeningForm.Set(nil)
-	case a.CashCount.Peek() != nil && a.CashCount.Peek().Change == sent.change:
-		a.CashCount.Set(nil)
-	case a.SellForm.Peek() != nil && a.SellForm.Peek().Change == sent.change:
-		a.SellForm.Set(nil)
-	case a.BudgetForm.Peek() != nil && a.BudgetForm.Peek().Change == sent.change:
-		a.BudgetForm.Set(nil)
-	case a.RecurringForm.Peek() != nil && a.RecurringForm.Peek().Change == sent.change:
-		a.RecurringForm.Set(nil)
+	case a.AccountsState.AccountForm.Peek() != nil && a.AccountsState.AccountForm.Peek().Change == sent.change:
+		a.AccountsState.AccountForm.Set(nil)
+	case a.AccountsState.OpeningForm.Peek() != nil && a.AccountsState.OpeningForm.Peek().Change == sent.change:
+		a.AccountsState.OpeningForm.Set(nil)
+	case a.AccountsState.CashCount.Peek() != nil && a.AccountsState.CashCount.Peek().Change == sent.change:
+		a.AccountsState.CashCount.Set(nil)
+	case a.AccountsState.SellForm.Peek() != nil && a.AccountsState.SellForm.Peek().Change == sent.change:
+		a.AccountsState.SellForm.Set(nil)
+	case a.BudgetState.BudgetForm.Peek() != nil && a.BudgetState.BudgetForm.Peek().Change == sent.change:
+		a.BudgetState.BudgetForm.Set(nil)
+	case a.RecurringState.RecurringForm.Peek() != nil && a.RecurringState.RecurringForm.Peek().Change == sent.change:
+		a.RecurringState.RecurringForm.Set(nil)
 	}
 	a.closeCategoryForm(sent.change)
 }
 
 func (a *App) CloseAccountSheets() {
-	a.OpeningForm.Set(nil)
-	a.CashCount.Set(nil)
-	a.SellForm.Set(nil)
+	a.AccountsState.OpeningForm.Set(nil)
+	a.AccountsState.CashCount.Set(nil)
+	a.AccountsState.SellForm.Set(nil)
 }
 
 func (a *App) CloseAccountForms() {
-	a.AccountForm.Set(nil)
+	a.AccountsState.AccountForm.Set(nil)
 	a.CloseAccountSheets()
 }
 

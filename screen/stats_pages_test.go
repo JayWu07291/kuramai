@@ -65,7 +65,7 @@ func TestDrillListsReadTransactionsSortedByAmount(t *testing.T) {
 		t.Errorf("交易列 %+v", rows)
 	}
 	a.OpenTransaction("big")
-	if a.Entry.Get() == nil {
+	if a.EntryState.Entry.Get() == nil {
 		t.Error("點統計裡的交易要打開修改表單")
 	}
 	a.CloseEntry()
@@ -187,7 +187,7 @@ func TestClosingTheDrillPagesForgetsTheirTransactions(t *testing.T) {
 	a.SetStatsDrillDown(f, []view.TransactionView{spent(t, "big", "2026-11-03", "lunch", "", 300_000)})
 	a.CloseStatsPage()
 	a.OpenTransaction("big")
-	if a.Entry.Get() != nil {
+	if a.EntryState.Entry.Get() != nil {
 		t.Error("關掉鑽取頁後，不能再用它的舊交易打開表單")
 	}
 }
@@ -222,7 +222,7 @@ func TestALateDrillReadAfterClosingThePageIsIgnored(t *testing.T) {
 	a.CloseStatsPage()
 	a.SetStatsDrillDown(f, []view.TransactionView{spent(t, "big", "2026-11-03", "lunch", "", 300_000)})
 	a.OpenTransaction("big")
-	if a.Entry.Get() != nil {
+	if a.EntryState.Entry.Get() != nil {
 		t.Error("關頁後才到的交易不能用來打開表單")
 	}
 }

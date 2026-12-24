@@ -76,7 +76,7 @@ type pendingWrite struct {
 
 func (a *app) newPendingWrite(commit func()) *pendingWrite {
 	pw := &pendingWrite{owner: a, commit: commit}
-	a.pending = append(a.pending, pw)
+	a.bg.pending = append(a.bg.pending, pw)
 	return pw
 }
 
@@ -98,42 +98,36 @@ func (pw *pendingWrite) run() {
 		pw.cancel()
 		pw.cancel = nil
 	}
-	pw.owner.pending = slices.DeleteFunc(pw.owner.pending, func(p *pendingWrite) bool { return p == pw })
+	pw.owner.bg.pending = slices.DeleteFunc(pw.owner.bg.pending, func(p *pendingWrite) bool { return p == pw })
 	pw.commit()
 }
 
-type app struct {
-	win   *mygo.Window
-	state screen.App
-	about about
-	rates *rates.Client
-	now   func() time.Time
-	early []string
-
-	dataDir    string
-	platform   Platform
-	creds      ksync.CredStore
-	run        runner
-	back       *backend
-	backPtr    atomic.Pointer[backend]
-	defaults   *rules.Settings
+type bgState struct {
 	cancelPush func()
-	look       *ui.Memo[look]
-	toast      *ui.Signal[toastNote]
 	pushing    int
 	syncing    int
 	sync       syncGate
 	writing    int
 	pending    []*pendingWrite
 	background atomic.Bool
-	bgTask     io.Closer
+	task       io.Closer
+}
 
+func (b *bgState) busy() bool {
+	return b.writing > 0 || b.pushing > 0 || b.syncing > 0 || b.cancelPush != nil || len(b.pending) > 0
+}
+
+type shellUI struct {
+	look        *ui.Memo[look]
+	toast       *ui.Signal[toastNote]
 	tabPager    *pager
 	openSwipe   *ui.Signal[string]
 	retrying    *ui.Signal[bool]
 	openFailed  bool
 	capsuleMini *ui.Signal[bool]
+}
 
+type pageUI struct {
 	entry      entryUI
 	accounts   accountsUI
 	categories categoriesUI
@@ -144,6 +138,26 @@ type app struct {
 	syncView   syncViewUI
 }
 
+type app struct {
+	win      *mygo.Window
+	state    screen.App
+	about    about
+	rates    *rates.Client
+	now      func() time.Time
+	early    []string
+	dataDir  string
+	platform Platform
+	creds    ksync.CredStore
+	run      runner
+	back     *backend
+	backPtr  atomic.Pointer[backend]
+	defaults *rules.Settings
+
+	bg    bgState
+	shell shellUI
+	pageUI
+}
+
 func (a *app) today() string {
 	if a.rates != nil {
 		return a.rates.Today()
@@ -152,14 +166,14 @@ func (a *app) today() string {
 }
 
 func (a *app) initSignals() {
-	if a.look != nil {
+	if a.shell.look != nil {
 		return
 	}
-	a.look = ui.NewMemo(func() look { return lookOf(a.state.Themes.Get()) })
-	a.toast = ui.NewSignal(toastNote{})
-	a.openSwipe = ui.NewSignal("")
-	a.retrying = ui.NewSignal(false)
-	a.capsuleMini = ui.NewSignal(false)
+	a.shell.look = ui.NewMemo(func() look { return lookOf(a.state.ThemeState.Themes.Get()) })
+	a.shell.toast = ui.NewSignal(toastNote{})
+	a.shell.openSwipe = ui.NewSignal("")
+	a.shell.retrying = ui.NewSignal(false)
+	a.shell.capsuleMini = ui.NewSignal(false)
 
 	a.entry.sheet = ui.NewSignal(sheetNone)
 	a.entry.newName = ui.NewSignal("")
@@ -212,7 +226,7 @@ func (a *app) resetAccountFormOverlays() {
 
 func (a *app) saveAccount() {
 	saved := "已儲存"
-	if f := a.state.AccountForm.Peek(); f != nil && !f.Editing() {
+	if f := a.state.AccountsState.AccountForm.Peek(); f != nil && !f.Editing() {
 		saved = "已新增「" + strings.TrimSpace(f.Name.Peek()) + "」"
 	}
 	a.sendSaved(saved)(a.state.AccountSave(a.clock()))
@@ -272,7 +286,7 @@ func archiveDone(archived bool) string {
 
 func (a *app) saveOpening() {
 	sub, ok := a.state.OpeningSave(a.clock())
-	if f := a.state.OpeningForm.Peek(); !ok && f != nil && f.Tried.Peek() && f.DateProblem() != "" {
+	if f := a.state.AccountsState.OpeningForm.Peek(); !ok && f != nil && f.Tried.Peek() && f.DateProblem() != "" {
 		a.platform.Haptic(HapticError)
 		refuse(a.accounts.openingShake)
 	}
@@ -281,7 +295,7 @@ func (a *app) saveOpening() {
 
 func (a *app) saveCashCount() {
 	saved := "已盤點"
-	if f := a.state.CashCount.Peek(); f != nil && f.Editing() {
+	if f := a.state.AccountsState.CashCount.Peek(); f != nil && f.Editing() {
 		saved = "已儲存"
 	}
 	a.sendSaved(saved)(a.state.CashCountSave(a.clock()))
@@ -289,11 +303,11 @@ func (a *app) saveCashCount() {
 
 func (a *app) saveSale() {
 	saved := "已賣出"
-	if f := a.state.SellForm.Peek(); f != nil && f.Editing() {
+	if f := a.state.AccountsState.SellForm.Peek(); f != nil && f.Editing() {
 		saved = "已儲存"
 	}
 	sub, ok := a.state.SellSave(a.clock())
-	if f := a.state.SellForm.Peek(); !ok && f != nil && f.Tried.Peek() {
+	if f := a.state.AccountsState.SellForm.Peek(); !ok && f != nil && f.Tried.Peek() {
 		_, costBad := f.CostHint()
 		proceedsBad := f.ProceedsProblem() != ""
 		if costBad || proceedsBad {
@@ -316,7 +330,7 @@ func (a *app) deleteCashCount() {
 func (a *app) showMonth(month string) {
 	a.home.dayDir = 0
 	a.home.flyGen++
-	a.openSwipe.Set("")
+	a.shell.openSwipe.Set("")
 	a.state.ShowMonth(month)
 	a.reloadMonth(month)
 }
@@ -331,7 +345,7 @@ func (a *app) archiveSubcategory(archived bool) {
 
 func (a *app) swipeArchive(sub screen.SubcategoryRow) {
 	submission, ok := a.state.SubcategorySetArchived(sub.ID, !sub.Archived)
-	if c := a.state.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
+	if c := a.state.CategoriesState.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有" + archiveText(sub.Archived, "") + "：" + c.Error)
 	}
@@ -340,7 +354,7 @@ func (a *app) swipeArchive(sub screen.SubcategoryRow) {
 
 func (a *app) setCategoryArchived(g screen.CategoryRow, archived bool) {
 	submission, ok := a.state.CategorySetArchived(g.ID, archived)
-	if c := a.state.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
+	if c := a.state.CategoriesState.CategoriesChange.Peek(); !ok && c.State == screen.ChangeFailed {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有" + archiveText(!archived, "") + "：" + c.Error)
 	}
@@ -434,7 +448,7 @@ func (a *app) saveEntry() {
 
 func (a *app) deleteEntry() {
 	id := ""
-	if e := a.state.Entry.Peek(); e != nil {
+	if e := a.state.EntryState.Entry.Peek(); e != nil {
 		id = e.TxID()
 	}
 	sub, ok := a.state.EntryDelete()
@@ -446,7 +460,7 @@ func (a *app) deleteEntry() {
 func (a *app) savePreferences(p screen.Preferences) error { return p.Save(a.dataDir) }
 
 func (a *app) activate() {
-	a.background.Store(false)
+	a.bg.background.Store(false)
 	today := a.today()
 	dayChanged := today != ui.Untrack(a.state.Today)
 	a.state.Reopen(today)

@@ -77,7 +77,7 @@ func (a *app) tabCapsule() {
 	c := ui.Current()
 	mini := func() bool {
 		tab := a.state.Tab.Get()
-		return a.capsuleMini.Get() && (tab == screen.TabHome || tab == screen.TabStats || tab == screen.TabAccounts)
+		return a.shell.capsuleMini.Get() && (tab == screen.TabHome || tab == screen.TabStats || tab == screen.TabAccounts)
 	}
 	t := ui.AnimateTo(func() float32 {
 		if mini() {
@@ -124,7 +124,7 @@ func (a *app) tabCapsule() {
 			s.Height(func() s.Length { return s.Px(plusH()) }),
 			s.Justify(s.Center), s.Align(s.Center)).
 			Role(ui.RoleButton).Label(entry.label).Focusable().OnClick(func() {
-			a.capsuleMini.Set(false)
+			a.shell.capsuleMini.Set(false)
 			a.state.OpenEntry(a.today())
 		}), accent, capsule).Children(func() {
 			ui.Icon(entry.icon).Style(s.FontSize(26), s.TextColor(a.color(func(r roles) s.Color { return r.AccentText })))
@@ -201,7 +201,7 @@ func (a *app) tabButton(it tabItem, mini func() bool) {
 }
 
 func (a *app) openTab(tab screen.Tab) {
-	a.capsuleMini.Set(false)
+	a.shell.capsuleMini.Set(false)
 	cur := a.state.Tab.Peek()
 	if tab == cur {
 		return
@@ -209,7 +209,7 @@ func (a *app) openTab(tab screen.Tab) {
 	at := func(t screen.Tab) int {
 		return slices.IndexFunc(tabs, func(it tabItem) bool { return it.tab == t })
 	}
-	a.tabPager.push(tabKey(tab), direction(at(cur), at(tab)))
+	a.shell.tabPager.push(tabKey(tab), direction(at(cur), at(tab)))
 	a.state.Open(tab)
 }
 
@@ -520,13 +520,13 @@ func (a *app) toastHost() {
 	c := ui.Current()
 	safe := c.SafeArea()
 	var cancel func()
-	ui.Watch(a.toast.Get, func(note, _ toastNote) {
+	ui.Watch(a.shell.toast.Get, func(note, _ toastNote) {
 		if cancel != nil {
 			cancel()
 			cancel = nil
 		}
 		if note.text != "" {
-			cancel = c.After(toastShown, func() { a.toast.Set(toastNote{}) })
+			cancel = c.After(toastShown, func() { a.shell.toast.Set(toastNote{}) })
 		}
 	})
 	ui.OnCleanup(func() {
@@ -534,7 +534,7 @@ func (a *app) toastHost() {
 			cancel()
 		}
 	})
-	ui.Show(func() bool { return a.toast.Get().text != "" }, func() {
+	ui.Show(func() bool { return a.shell.toast.Get().text != "" }, func() {
 		ui.Overlay(func() {
 			ui.Row().Key("toast-place").Style(
 				s.Position(s.Absolute), s.Top(func() s.Length { return s.Px(safe.Get().Top + topBarHeight + 8) }),
@@ -545,17 +545,17 @@ func (a *app) toastHost() {
 				a.rounded(ui.Row().Key("toast").Style(s.Height(tapTarget), s.Padding(0, 16), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).
 					Role(ui.RoleStatus), surface, capsule).Children(func() {
 					ui.Icon(func() *ui.SVG {
-						if a.toast.Get().failed {
+						if a.shell.toast.Get().failed {
 							return warningIcon
 						}
 						return checkIcon
 					}).Style(s.FontSize(18), s.TextColor(a.color(func(r roles) s.Color {
-						if a.toast.Get().failed {
+						if a.shell.toast.Get().failed {
 							return r.Danger
 						}
 						return r.Accent
 					})))
-					ui.Text(func() string { return a.toast.Get().text }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
+					ui.Text(func() string { return a.shell.toast.Get().text }).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.Shrink(1))
 				})
 			})
 		})

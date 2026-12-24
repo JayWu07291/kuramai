@@ -48,7 +48,7 @@ func (a *app) statsRing(l screen.StatsLens) {
 		ui.Effect(func() {
 			l.Slices()
 			a.state.StatsPicked()
-			a.look.Get()
+			a.shell.look.Get()
 			c.Theme()
 			el.Repaint()
 		})
@@ -61,7 +61,7 @@ func (a *app) statsRing(l screen.StatsLens) {
 }
 
 func (a *app) paintStatsRing(p *ui.Painter, box ui.Rect, parts []screen.StatsSlice, picked string) {
-	rl := ui.Untrack(a.look.Get).of(p.Theme().Dark)
+	rl := ui.Untrack(a.shell.look.Get).of(p.Theme().Dark)
 	cx, cy := box.X+box.W/2, box.Y+box.H/2
 	inner, outer := float32(ringRadius-ringBand/2), float32(ringRadius+ringBand/2)
 	turn := 2 * math.Pi
@@ -334,7 +334,7 @@ func (a *app) statsLine(l screen.StatsLens) {
 			ui.Effect(func() {
 				line()
 				scale()
-				a.look.Get()
+				a.shell.look.Get()
 				c.Theme()
 				canvas.Repaint()
 			})
@@ -358,7 +358,7 @@ func (a *app) statsLine(l screen.StatsLens) {
 }
 
 func (a *app) paintLine(p *ui.Painter, box ui.Rect, l screen.StatsLine, sc lineScale) {
-	rl := ui.Untrack(a.look.Get).of(p.Theme().Dark)
+	rl := ui.Untrack(a.shell.look.Get).of(p.Theme().Dark)
 	n := len(l.Points)
 	if n == 0 {
 		return

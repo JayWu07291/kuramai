@@ -138,7 +138,7 @@ func (e *Entry) useGlobalLast() {
 }
 
 func (a *App) SetItemUsage(subcategoryID string, u rules.ItemUsage) {
-	e := a.Entry.Peek()
+	e := a.EntryState.Entry.Peek()
 	if e == nil || e.SubcategoryID.Peek() != subcategoryID {
 		return
 	}

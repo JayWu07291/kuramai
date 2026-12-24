@@ -13,7 +13,7 @@ func sellOpened(t *testing.T) *screen.App {
 	a := pageApp(t)
 	a.OpenAccount("yuanta")
 	a.AccountAct(screen.ActionSell)
-	if a.SellForm.Get() == nil {
+	if a.AccountsState.SellForm.Get() == nil {
 		t.Fatal("賣出沒有打開表單")
 	}
 	return a
@@ -29,7 +29,7 @@ func costKnown(t *testing.T, a *screen.App, cost int64) {
 }
 
 func typeSale(a *screen.App, proceeds, cost string) {
-	f := a.SellForm.Get()
+	f := a.AccountsState.SellForm.Get()
 	f.ChooseCost(false)
 	typeAmount(f, proceeds)
 	f.ChooseCost(true)
@@ -38,7 +38,7 @@ func typeSale(a *screen.App, proceeds, cost string) {
 
 func TestASaleRecordsProceedsAndCostAsOneTransfer(t *testing.T) {
 	a := sellOpened(t)
-	f := a.SellForm.Get()
+	f := a.AccountsState.SellForm.Get()
 	if f.AccountID != "yuanta" || f.SettlementName != "玉山" || f.Date.Get() != today {
 		t.Fatalf("賣出表單 %+v", f)
 	}
@@ -60,11 +60,11 @@ func TestASaleRecordsProceedsAndCostAsOneTransfer(t *testing.T) {
 
 func TestTheCostHintShowsTheCostOnTheSaleDate(t *testing.T) {
 	a := sellOpened(t)
-	if text, bad := a.SellForm.Get().CostHint(); text != "" || bad {
+	if text, bad := a.AccountsState.SellForm.Get().CostHint(); text != "" || bad {
 		t.Errorf("還沒讀到成本時 %q %v", text, bad)
 	}
 	costKnown(t, a, 150_000_000)
-	if text, bad := a.SellForm.Get().CostHint(); text != "賣出日的成本 $150,000" || bad {
+	if text, bad := a.AccountsState.SellForm.Get().CostHint(); text != "賣出日的成本 $150,000" || bad {
 		t.Errorf("讀到成本後 %q %v", text, bad)
 	}
 }
@@ -76,10 +76,10 @@ func TestACostAboveTheCostOnTheSaleDateIsRejected(t *testing.T) {
 	if _, ok := a.SellSave(noon()); ok {
 		t.Fatal("賣掉的成本大於賣出日的成本，還是可以儲存")
 	}
-	if text, bad := a.SellForm.Get().CostHint(); text != "不能大於賣出日的成本 $150,000" || !bad {
+	if text, bad := a.AccountsState.SellForm.Get().CostHint(); text != "不能大於賣出日的成本 $150,000" || !bad {
 		t.Errorf("提示 %q %v", text, bad)
 	}
-	if got := a.SellForm.Get().GainLoss(); got != screen.Unknown {
+	if got := a.AccountsState.SellForm.Get().GainLoss(); got != screen.Unknown {
 		t.Errorf("成本超過時，投資損益 %q", got)
 	}
 }
@@ -91,7 +91,7 @@ func TestANegativeCostIsRejected(t *testing.T) {
 	if _, ok := a.SellSave(noon()); ok {
 		t.Fatal("負的成本可以儲存")
 	}
-	if text, bad := a.SellForm.Get().CostHint(); text != "成本不能是負數" || !bad {
+	if text, bad := a.AccountsState.SellForm.Get().CostHint(); text != "成本不能是負數" || !bad {
 		t.Errorf("提示 %q %v", text, bad)
 	}
 }
@@ -103,7 +103,7 @@ func TestNegativeProceedsAreRejected(t *testing.T) {
 	if _, ok := a.SellSave(noon()); ok {
 		t.Fatal("負的實收可以儲存")
 	}
-	if got := a.SellForm.Get().ProceedsProblem(); got != "實收金額不能是負數" {
+	if got := a.AccountsState.SellForm.Get().ProceedsProblem(); got != "實收金額不能是負數" {
 		t.Errorf("實收的提示 %q", got)
 	}
 }
@@ -113,18 +113,18 @@ func TestZeroCostAndZeroProceedsCanBeSaved(t *testing.T) {
 	costKnown(t, a, 150_000_000)
 	typeSale(a, "0", "0")
 	if _, ok := a.SellSave(noon()); !ok {
-		t.Errorf("成本 0、實收 0 不能儲存：%+v", a.SellForm.Get())
+		t.Errorf("成本 0、實收 0 不能儲存：%+v", a.AccountsState.SellForm.Get())
 	}
 }
 
 func TestSavingWithOnlyTheProceedsMovesToTheCost(t *testing.T) {
 	a := sellOpened(t)
 	costKnown(t, a, 150_000_000)
-	typeAmount(a.SellForm.Get(), "500")
+	typeAmount(a.AccountsState.SellForm.Get(), "500")
 	if _, ok := a.SellSave(noon()); ok {
 		t.Fatal("還沒輸入成本就儲存了")
 	}
-	if !a.SellForm.Get().CostActive.Get() {
+	if !a.AccountsState.SellForm.Get().CostActive.Get() {
 		t.Error("只輸入實收後按 OK，沒有換到成本")
 	}
 }
@@ -147,7 +147,7 @@ func TestEditingASaleExcludesItFromTheCostOfItsDate(t *testing.T) {
 		{Month: "2026-11", Transactions: []view.TransactionView{{Row: sale}}},
 	}})
 	a.OpenTransaction("sale")
-	f := a.SellForm.Get()
+	f := a.AccountsState.SellForm.Get()
 	if f == nil || !f.Editing() || f.Date.Get() != "2026-11-05" || f.Proceeds.Display() != "32,000" || f.Cost.Display() != "30,000" {
 		t.Fatalf("修改賣出 %+v", f)
 	}

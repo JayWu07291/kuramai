@@ -138,7 +138,7 @@ func TestADuplicateNameIsMarked(t *testing.T) {
 func TestASaleAboveTheCostShowsTheError(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "元大證券", "賣出")
-	f := a.state.SellForm.Peek()
+	f := a.state.AccountsState.SellForm.Peek()
 	a.state.SellCostRead(f.Trial(), 150_000_000, nil)
 	tt.Frame()
 	wantTexts(t, tt, "實收（存入 玉山）", "賣出日的成本 $150,000", "投資損益")
@@ -163,7 +163,7 @@ func countOpened(t *testing.T) (*app, *appTester) {
 		SubcategoryID: &unrecorded, AccountID: "cash", OrigCurrency: "TWD", OrigAmount: 100_000, AccountDelta: -100_000, SubcatAmount: 100_000,
 		ActualAmount: &actual, CreatedAt: "2026-11-11T21:00:00Z", UpdatedAt: "2026-11-11T21:00:00Z",
 	}
-	a.state.SetSettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{})
+	a.state.ApplySettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{})
 	a.state.SetHomeMonth(monthOf(tx))
 	a.state.OpenTransaction(tx.ID)
 	tt := tester(a)
@@ -206,7 +206,7 @@ func TestConfirmingTheDeleteSendsIt(t *testing.T) {
 func TestTheCashCountShowsWhyItsTrialFailed(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "現金（JPY），¥50,000", "盤點")
-	f := a.state.CashCount.Peek()
+	f := a.state.AccountsState.CashCount.Peek()
 	for _, k := range "0−100=" {
 		f.Press(screen.CalcKey(string(k)))
 	}

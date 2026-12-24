@@ -172,7 +172,7 @@ func (a *app) merchantPage(e *screen.Entry) {
 		if q != "" && !slices.ContainsFunc(merchants, func(m screen.Choice) bool { return m.Name == q }) {
 			out = append(out, merchantListItem{key: "new-" + q, newName: q, title: "新增「" + q + "」", kind: merchantRowNew})
 		}
-		if f := a.state.MerchantForm.Get(); f != nil && f.Change.Get().State == screen.ChangeFailed {
+		if f := a.state.CategoriesState.MerchantForm.Get(); f != nil && f.Change.Get().State == screen.ChangeFailed {
 			out = append(out, merchantListItem{key: "err", title: "沒有新增：" + f.Change.Get().Error, kind: merchantRowError})
 		}
 		for _, m := range merchants {
@@ -197,7 +197,7 @@ func (a *app) merchantPage(e *screen.Entry) {
 				a.plainRow(listItem{key: "new", title: it.title, icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
 					a.entry.newName.Set(it.newName)
 					a.addMerchant()
-					if a.state.MerchantForm.Peek() == nil {
+					if a.state.CategoriesState.MerchantForm.Peek() == nil {
 						a.closeSheet()
 					}
 				}})
@@ -280,14 +280,14 @@ func (a *app) newTagDialog(e *screen.Entry) {
 		if name != "" && slices.ContainsFunc(e.Tags(), func(t screen.Choice) bool { return t.Name == name }) {
 			return "已有這個標籤"
 		}
-		if f := a.state.TagForm.Get(); f != nil && f.Change.Get().State == screen.ChangeFailed {
+		if f := a.state.CategoriesState.TagForm.Get(); f != nil && f.Change.Get().State == screen.ChangeFailed {
 			return "沒有新增：" + f.Change.Get().Error
 		}
 		return ""
 	}
 	a.nameDialog(a.entry.newTagOpen, "新增標籤", "例如：旅行-大阪", a.entry.newName, problem, "新增", func() {
 		a.addTag()
-		if f := a.state.TagForm.Peek(); f == nil || f.Change.Peek().State != screen.ChangeFailed {
+		if f := a.state.CategoriesState.TagForm.Peek(); f == nil || f.Change.Peek().State != screen.ChangeFailed {
 			a.entry.newTagOpen.Set(false)
 			a.entry.newName.Set("")
 		}

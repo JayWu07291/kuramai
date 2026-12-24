@@ -9,7 +9,23 @@ import (
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
+
+func newAccountsState() AccountsState {
+	return AccountsState{
+		Accounts:      ui.NewSignalFunc(Accounts{}, nil),
+		AccountForm:   ui.NewSignal[*AccountForm](nil),
+		OpeningForm:   ui.NewSignal[*OpeningForm](nil),
+		CashCount:     ui.NewSignal[*CashCountForm](nil),
+		SellForm:      ui.NewSignal[*SellForm](nil),
+		AccountDetail: ui.NewSignal[*view.AccountDetailData](nil),
+		AccountPage:   ui.NewSignal[*AccountPage](nil),
+		accountsData:  ui.NewSignalFunc(view.AccountsData{}, nil),
+		ratesVer:      ui.NewSignal(0),
+		accountPageID: ui.NewSignal(""),
+	}
+}
 
 type AccountRow struct {
 	ID, Name string

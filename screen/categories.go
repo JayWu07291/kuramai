@@ -5,7 +5,21 @@ import (
 	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
+
+func newCategoriesState() CategoriesState {
+	return CategoriesState{
+		CategoriesOpen:   ui.NewSignal(false),
+		CategoriesKind:   ui.NewSignal(rules.Kind("")),
+		Categories:       ui.NewSignalFunc(Categories{}, nil),
+		CategoryForm:     ui.NewSignal[*CategoryForm](nil),
+		SubcategoryForm:  ui.NewSignal[*SubcategoryForm](nil),
+		TagForm:          ui.NewSignal[*NameForm](nil),
+		MerchantForm:     ui.NewSignal[*NameForm](nil),
+		CategoriesChange: ui.NewSignal(FormChange{}),
+	}
+}
 
 type Categories struct {
 	Ready           bool
@@ -111,15 +125,15 @@ func (a *App) CanChangeCategories() bool { return true }
 
 func (a *App) OpenCategories() {
 	kind := rules.KindExpense
-	if e := a.Entry.Peek(); e != nil && e.Kind.Peek() == rules.KindIncome {
+	if e := a.EntryState.Entry.Peek(); e != nil && e.Kind.Peek() == rules.KindIncome {
 		kind = rules.KindIncome
 	}
-	a.CategoriesKind.Set(kind)
-	a.CategoriesOpen.Set(true)
+	a.CategoriesState.CategoriesKind.Set(kind)
+	a.CategoriesState.CategoriesOpen.Set(true)
 }
 
 func (a *App) CloseCategories() {
-	a.CategoriesOpen.Set(false)
+	a.CategoriesState.CategoriesOpen.Set(false)
 	a.CloseCategoryForms()
 }
 

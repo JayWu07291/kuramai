@@ -80,7 +80,7 @@ func applyLook(c *ui.Context, l look) {
 
 func (a *app) color(pick func(roles) s.Color) func() s.Color {
 	c := ui.Current()
-	return func() s.Color { return pick(a.look.Get().of(c.Theme().Dark)) }
+	return func() s.Color { return pick(a.shell.look.Get().of(c.Theme().Dark)) }
 }
 
 func (a *app) swatch(n int) func() s.Color {

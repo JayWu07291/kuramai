@@ -47,55 +47,55 @@ type AccountPage struct {
 	Error      string
 }
 
-func (a *App) AccountPageID() string { return a.accountPageID.Get() }
+func (a *App) AccountPageID() string { return a.AccountsState.accountPageID.Get() }
 
 func (a *App) OpenAccount(id string) {
 	if _, ok := a.accountSummary(id); !ok {
 		return
 	}
-	a.accountPageID.Set(id)
-	a.detailError = ""
-	if d := a.AccountDetail.Peek(); d != nil && d.Summary.Account.ID != id {
-		a.AccountDetail.Set(nil)
+	a.AccountsState.accountPageID.Set(id)
+	a.AccountsState.detailError = ""
+	if d := a.AccountsState.AccountDetail.Peek(); d != nil && d.Summary.Account.ID != id {
+		a.AccountsState.AccountDetail.Set(nil)
 	}
 	a.buildAccountPage()
 }
 
 func (a *App) CloseAccount() {
-	a.accountPageID.Set("")
-	a.AccountPage.Set(nil)
-	a.AccountDetail.Set(nil)
+	a.AccountsState.accountPageID.Set("")
+	a.AccountsState.AccountPage.Set(nil)
+	a.AccountsState.AccountDetail.Set(nil)
 }
 
 func (a *App) SetAccountDetail(data view.AccountDetailData) {
-	if pageID := a.accountPageID.Peek(); pageID != "" && data.Summary.Account.ID != pageID {
+	if pageID := a.AccountsState.accountPageID.Peek(); pageID != "" && data.Summary.Account.ID != pageID {
 		return
 	}
-	a.AccountDetail.Set(&data)
-	a.detailError = ""
+	a.AccountsState.AccountDetail.Set(&data)
+	a.AccountsState.detailError = ""
 	a.buildAccountPage()
 	a.refreshOpeningText()
 }
 
 func (a *App) AccountDetailFailed(id string, err error) {
-	if id != a.accountPageID.Peek() || err == nil {
+	if id != a.AccountsState.accountPageID.Peek() || err == nil {
 		return
 	}
-	a.detailError = errorText(err)
+	a.AccountsState.detailError = errorText(err)
 	a.buildAccountPage()
 }
 
 func (a *App) buildAccountPage() {
-	s, ok := a.accountSummary(a.accountPageID.Peek())
+	s, ok := a.accountSummary(a.AccountsState.accountPageID.Peek())
 	if !ok {
-		a.AccountPage.Set(nil)
+		a.AccountsState.AccountPage.Set(nil)
 		return
 	}
 	p := s.Account
 	page := &AccountPage{ID: p.ID, Name: p.Name, Kind: p.Kind, Currency: p.Currency, Archived: p.Archived, Label: "餘額", Big: FormatAmount(s.Balance, p.Currency)}
 	var small []string
-	if rate, ok := a.rates.known[p.Currency]; ok && p.Currency != rules.HomeCurrency {
-		small = append(small, aboutHome(s.Balance, p.Currency, a.rates.known)+"・今天的匯率 "+formatRate(rate))
+	if rate, ok := a.AccountsState.rates.known[p.Currency]; ok && p.Currency != rules.HomeCurrency {
+		small = append(small, aboutHome(s.Balance, p.Currency, a.AccountsState.rates.known)+"・今天的匯率 "+formatRate(rate))
 	}
 	if p.Kind == rules.AccountInvestment {
 		page.Label = "投入的成本"
@@ -110,15 +110,15 @@ func (a *App) buildAccountPage() {
 	if !p.Archived {
 		page.Actions = actionsOf(p)
 	}
-	page.Error = a.detailError
-	if d := a.AccountDetail.Peek(); d != nil && d.Summary.Account.ID == p.ID && a.detailError == "" {
+	page.Error = a.AccountsState.detailError
+	if d := a.AccountsState.AccountDetail.Peek(); d != nil && d.Summary.Account.ID == p.ID && a.AccountsState.detailError == "" {
 		months, err := accountMonths(*d, p, namesOf(a.settingsBase.Peek()))
 		page.Ready, page.Months = true, months
 		if err != nil {
 			page.Error = errorText(err)
 		}
 	}
-	a.AccountPage.Set(page)
+	a.AccountsState.AccountPage.Set(page)
 }
 
 func actionsOf(p rules.PaymentAccount) []AccountAction {
@@ -236,7 +236,7 @@ func accountRowOf(t rules.TransactionRow, p rules.PaymentAccount, n names) (Home
 }
 
 func (a *App) AccountAct(x AccountAction) {
-	p, ok := a.paymentAccount(a.accountPageID.Peek())
+	p, ok := a.paymentAccount(a.AccountsState.accountPageID.Peek())
 	if !ok || p.Archived {
 		return
 	}
@@ -271,7 +271,7 @@ func (a *App) peerAccount(p rules.PaymentAccount, fits func(rules.PaymentAccount
 }
 
 func (a *App) openTransfer(from, to, item string) {
-	e := newEntry(a.today.Peek(), a.Preferences.Peek())
+	e := newEntry(a.today.Peek(), a.EntryState.Preferences.Peek())
 	e.Kind.Set(rules.KindTransfer)
 	e.AccountID.Set(from)
 	e.ToAccountID.Set(to)

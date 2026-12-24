@@ -5,7 +5,24 @@ import (
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
+
+func newHomeState(month string) HomeState {
+	return HomeState{
+		Month:          ui.NewSignal(month),
+		Home:           ui.NewSignalFunc(Home{}, nil),
+		Calendar:       ui.NewSignalFunc(view.CalendarMonthData{}, nil),
+		Search:         ui.NewSignalFunc(SearchResults{}, nil),
+		SearchOpen:     ui.NewSignal(false),
+		SearchQuery:    ui.NewSignal(""),
+		Streak:         ui.NewSignal(view.StreakInfo{}),
+		RingMode:       ui.NewSignal(RingBalance),
+		CalendarOpen:   ui.NewSignal(false),
+		PickedDay:      ui.NewSignal(""),
+		streakReceived: ui.NewSignal(false),
+	}
+}
 
 type Tone int
 

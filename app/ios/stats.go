@@ -60,7 +60,7 @@ func (a *app) statsView() {
 			order[key] = statsOrder(k.tab, p.period)
 		}
 	}
-	shrinkOnScroll(func() float32 { return scrolls[pg.current.Get()].Y() }, a.capsuleMini)
+	shrinkOnScroll(func() float32 { return scrolls[pg.current.Get()].Y() }, a.shell.capsuleMini)
 	ui.Watch(current, func(key, old string) {
 		if old == "" || key == pg.current.Peek() {
 			return

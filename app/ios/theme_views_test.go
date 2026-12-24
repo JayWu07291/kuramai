@@ -12,9 +12,9 @@ import (
 func themeApp(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
-	th := a.state.Themes.Peek()
+	th := a.state.ThemeState.Themes.Peek()
 	th.Appearance = screen.AppearanceDark
-	a.state.Themes.Set(th)
+	a.state.ThemeState.Themes.Set(th)
 	tt := tester(a)
 	tap(t, tt, "設定", "主題，蔚藍漂流")
 	return a, tt
@@ -34,7 +34,7 @@ func TestAppearanceAndAPickedThemeApplyAtOnceAndStayOnThisDevice(t *testing.T) {
 	if _, ok := tt.Find("墨竹，使用中"); !ok {
 		t.Errorf("選單沒有標出墨竹：%q", tt.Texts())
 	}
-	if got := a.look.Peek().dark.Accent; got != s.Hex("#7ad4a5") {
+	if got := a.shell.look.Peek().dark.Accent; got != s.Hex("#7ad4a5") {
 		t.Errorf("深色主色是 %v，要墨竹的 #7ad4a5", got)
 	}
 	jobs(a).drain()
@@ -68,7 +68,7 @@ func TestANewThemeCopiesTheThemeInUseAndAppliesOnlyAfterTheCheck(t *testing.T) {
 	wantTexts(t, tt, "新增主題", "蔚藍漂流 副本", "名稱", "貼上主題", "複製主題", "顏色", "子類別色票", "次要文字", "色票 10")
 	retype(t, tt, "次要文字的色碼", "33444a")
 	wantTexts(t, tt, "在背景上的對比 1.80:1，低於 4.5:1")
-	if got := a.look.Peek().dark.TextMuted; got != s.Hex("#82959b") {
+	if got := a.shell.look.Peek().dark.TextMuted; got != s.Hex("#82959b") {
 		t.Fatalf("按 ✓ 之前次要文字已經換成 %v", got)
 	}
 	tap(t, tt, "儲存並套用")
@@ -77,7 +77,7 @@ func TestANewThemeCopiesTheThemeInUseAndAppliesOnlyAfterTheCheck(t *testing.T) {
 	if len(st.CustomThemes) != 1 || st.DarkThemeID != st.CustomThemes[0].ID || st.CustomThemes[0].Name != "蔚藍漂流 副本" {
 		t.Fatalf("themes.json 存的是 %+v", st)
 	}
-	if got := a.look.Peek().dark.TextMuted; got != s.Hex("#33444a") {
+	if got := a.shell.look.Peek().dark.TextMuted; got != s.Hex("#33444a") {
 		t.Errorf("存檔後次要文字是 %v，要 #33444a", got)
 	}
 	wantTexts(t, tt, "深色主題", "自訂")

@@ -39,14 +39,14 @@ func (a *app) categoriesView() {
 }
 
 func (a *app) categoriesOverEntry() {
-	ui.Show(a.state.CategoriesOpen.Get, func() {
+	ui.Show(a.state.CategoriesState.CategoriesOpen.Get, func() {
 		a.pushPage("categories", "類別和標籤", a.closeCategories, a.addButton, a.categoriesContent)
 	})
 }
 
 func (a *app) kindList() screen.CategoryList {
-	cats := a.state.Categories.Peek()
-	if a.state.CategoriesKind.Peek() == rules.KindIncome {
+	cats := a.state.CategoriesState.Categories.Peek()
+	if a.state.CategoriesState.CategoriesKind.Peek() == rules.KindIncome {
 		return cats.Income
 	}
 	return cats.Expense
@@ -61,7 +61,7 @@ func (a *app) manageKey() string {
 	case manageTags:
 		return "tags"
 	}
-	return string(a.state.CategoriesKind.Get())
+	return string(a.state.CategoriesState.CategoriesKind.Get())
 }
 
 func (a *app) categoriesContent() {
@@ -87,18 +87,18 @@ func (a *app) managePage(key string) {
 			switch key {
 			case "tags":
 				a.nameRows("標籤", tagIcon,
-					func() []screen.Choice { return a.state.Categories.Get().Tags },
-					func(id string) int { return a.state.Categories.Get().TagUses(id) },
+					func() []screen.Choice { return a.state.CategoriesState.Categories.Get().Tags },
+					func(id string) int { return a.state.CategoriesState.Categories.Get().TagUses(id) },
 					a.state.OpenTagForm)
 			case "merchants":
 				a.nameRows("店家", storeIcon,
-					func() []screen.Choice { return a.state.Categories.Get().Merchants },
-					func(id string) int { return a.state.Categories.Get().MerchantUses(id) },
+					func() []screen.Choice { return a.state.CategoriesState.Categories.Get().Merchants },
+					func(id string) int { return a.state.CategoriesState.Categories.Get().MerchantUses(id) },
 					a.state.OpenMerchantForm)
 			case string(rules.KindIncome):
-				a.categorySections(func() screen.CategoryList { return a.state.Categories.Get().Income })
+				a.categorySections(func() screen.CategoryList { return a.state.CategoriesState.Categories.Get().Income })
 			default:
-				a.categorySections(func() screen.CategoryList { return a.state.Categories.Get().Expense })
+				a.categorySections(func() screen.CategoryList { return a.state.CategoriesState.Categories.Get().Expense })
 			}
 		})
 	})
@@ -129,7 +129,7 @@ func (a *app) addButton() {
 					a.state.OpenSubcategoryForm("", first)
 				}},
 				{label: "新增主類別", act: func() {
-					a.state.OpenCategoryForm("", a.state.CategoriesKind.Peek())
+					a.state.OpenCategoryForm("", a.state.CategoriesState.CategoriesKind.Peek())
 				}},
 			})
 		}
@@ -191,12 +191,12 @@ func (a *app) manageTabs(pg *pager) {
 	kindTab := func(k rules.Kind) segment {
 		return segment{key: string(k), label: kindNames[k],
 			on: func() bool {
-				return a.categories.manageTab.Get() == manageKind && a.state.CategoriesKind.Get() == k
+				return a.categories.manageTab.Get() == manageKind && a.state.CategoriesState.CategoriesKind.Get() == k
 			},
 			pick: func() {
 				push(string(k))
 				a.categories.manageTab.Set(manageKind)
-				a.state.CategoriesKind.Set(k)
+				a.state.CategoriesState.CategoriesKind.Set(k)
 			}}
 	}
 	nameTab := func(key, label string, tab manageTab) segment {
@@ -415,12 +415,12 @@ type nameFormKey struct {
 
 func (a *app) openNameForm() nameFormKey {
 	switch {
-	case a.state.CategoryForm.Get() != nil:
-		return nameFormKey{"主類別", a.state.CategoryForm.Get().Editing()}
-	case a.state.TagForm.Get() != nil:
-		return nameFormKey{"標籤", a.state.TagForm.Get().Editing()}
-	case a.state.MerchantForm.Get() != nil:
-		return nameFormKey{"店家", a.state.MerchantForm.Get().Editing()}
+	case a.state.CategoriesState.CategoryForm.Get() != nil:
+		return nameFormKey{"主類別", a.state.CategoriesState.CategoryForm.Get().Editing()}
+	case a.state.CategoriesState.TagForm.Get() != nil:
+		return nameFormKey{"標籤", a.state.CategoriesState.TagForm.Get().Editing()}
+	case a.state.CategoriesState.MerchantForm.Get() != nil:
+		return nameFormKey{"店家", a.state.CategoriesState.MerchantForm.Get().Editing()}
 	}
 	return nameFormKey{}
 }
@@ -432,19 +432,19 @@ func (a *app) categoryDialogs() {
 		var save func()
 		switch key.noun {
 		case "主類別":
-			f := a.state.CategoryForm.Peek()
+			f := a.state.CategoriesState.CategoryForm.Peek()
 			if f == nil {
 				return
 			}
 			value, change, save = f.Name, f.Change, a.saveCategory
 		case "標籤":
-			f := a.state.TagForm.Peek()
+			f := a.state.CategoriesState.TagForm.Peek()
 			if f == nil {
 				return
 			}
 			value, change, save = f.Name, f.Change, a.saveTag
 		case "店家":
-			f := a.state.MerchantForm.Peek()
+			f := a.state.CategoriesState.MerchantForm.Peek()
 			if f == nil {
 				return
 			}

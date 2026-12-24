@@ -18,10 +18,10 @@ type StreakChip struct {
 }
 
 func (a *App) StreakChip() StreakChip {
-	if !a.streakReceived.Get() {
+	if !a.HomeState.streakReceived.Get() {
 		return StreakChip{Count: "–", Label: "連續記帳天數還沒讀到"}
 	}
-	st := a.Streak.Get()
+	st := a.HomeState.Streak.Get()
 	c := StreakChip{Count: strconv.Itoa(st.Days), Days: st.Days, Known: true, Today: st.RecordedToday}
 	c.Label = "連續記帳 " + c.Count + " 天，今天還沒記帳"
 	if c.Today {
@@ -50,23 +50,23 @@ type Ring struct {
 }
 
 func (a *App) ToggleRing() {
-	if a.RingMode.Peek() == RingBalance {
-		a.RingMode.Set(RingBudget)
+	if a.HomeState.RingMode.Peek() == RingBalance {
+		a.HomeState.RingMode.Set(RingBudget)
 		return
 	}
-	a.RingMode.Set(RingBalance)
+	a.HomeState.RingMode.Set(RingBalance)
 }
 
 func (a *App) Ring() Ring {
-	mode := a.RingMode.Get()
-	home := a.Home.Get()
-	month := a.Month.Get()
+	mode := a.HomeState.RingMode.Get()
+	home := a.HomeState.Home.Get()
+	month := a.HomeState.Month.Get()
 	thisMonth := a.thisMonth.Get()
 	r := Ring{Mode: mode, Big: Unknown}
-	b := a.Budget.Get()
+	b := a.BudgetState.Budget.Get()
 	budgetShown := home.Ready && b != nil && b.Month == month
 	if home.Ready {
-		expense, income := max(0, a.homeData.Expense), max(0, a.homeData.Income)
+		expense, income := max(0, a.HomeState.homeData.Expense), max(0, a.HomeState.homeData.Income)
 		if both := expense + income; both > 0 {
 			r.ExpenseShare = float32(expense) / float32(both)
 			r.IncomeShare = 1 - r.ExpenseShare
@@ -128,13 +128,13 @@ type Calendar struct {
 	Day    HomeDay
 }
 
-func (a *App) ToggleCalendar() { a.CalendarOpen.Set(!a.CalendarOpen.Peek()) }
+func (a *App) ToggleCalendar() { a.HomeState.CalendarOpen.Set(!a.HomeState.CalendarOpen.Peek()) }
 
-func (a *App) PickDay(date string) { a.PickedDay.Set(date) }
+func (a *App) PickDay(date string) { a.HomeState.PickedDay.Set(date) }
 
 func (a *App) PickedCalendarDay() string {
-	picked := a.PickedDay.Get()
-	month := a.Month.Get()
+	picked := a.HomeState.PickedDay.Get()
+	month := a.HomeState.Month.Get()
 	switch {
 	case picked != "" && MonthOf(picked) == month:
 		return picked
@@ -145,8 +145,8 @@ func (a *App) PickedCalendarDay() string {
 }
 
 func (a *App) MonthCalendarDays() [6][7]CalendarDay {
-	home := a.Home.Get()
-	month := a.Month.Get()
+	home := a.HomeState.Home.Get()
+	month := a.HomeState.Month.Get()
 	today := a.today.Get()
 	nets := map[string]Money{}
 	for _, d := range home.Days {
@@ -169,7 +169,7 @@ func (a *App) MonthCalendarDays() [6][7]CalendarDay {
 
 func (a *App) MonthCalendar() Calendar {
 	c := Calendar{Picked: a.PickedCalendarDay(), Weeks: a.MonthCalendarDays()}
-	for _, d := range a.Home.Get().Days {
+	for _, d := range a.HomeState.Home.Get().Days {
 		if d.Date == c.Picked {
 			c.Day = d
 			break
@@ -224,25 +224,25 @@ type SearchGroup struct {
 	Rows             []HomeRow
 }
 
-func (a *App) OpenSearch() { a.SearchOpen.Set(true) }
+func (a *App) OpenSearch() { a.HomeState.SearchOpen.Set(true) }
 
 func (a *App) CloseSearch() {
-	a.SearchOpen.Set(false)
-	a.SearchQuery.Set("")
-	a.Search.Set(SearchResults{})
+	a.HomeState.SearchOpen.Set(false)
+	a.HomeState.SearchQuery.Set("")
+	a.HomeState.Search.Set(SearchResults{})
 }
 
 func (a *App) SearchFor(query string) (string, bool) {
 	q := strings.TrimSpace(query)
-	if q == a.SearchQuery.Peek() {
-		return q, q != "" && !a.Search.Peek().Ready
+	if q == a.HomeState.SearchQuery.Peek() {
+		return q, q != "" && !a.HomeState.Search.Peek().Ready
 	}
-	a.SearchQuery.Set(q)
+	a.HomeState.SearchQuery.Set(q)
 	if q == "" {
-		a.Search.Set(SearchResults{})
+		a.HomeState.Search.Set(SearchResults{})
 		return "", false
 	}
-	a.Search.Set(SearchResults{})
+	a.HomeState.Search.Set(SearchResults{})
 	return q, true
 }
 
@@ -251,10 +251,10 @@ func (a *App) SetSearchResults(query string, rows []view.TransactionView) {
 }
 
 func (a *App) ShowSearch(r SearchResults) {
-	if r.Query != a.SearchQuery.Peek() {
+	if r.Query != a.HomeState.SearchQuery.Peek() {
 		return
 	}
-	a.Search.Set(r)
+	a.HomeState.Search.Set(r)
 }
 
 func (a *App) LedgerSettings() rules.Settings { return a.settingsBase.Get() }
@@ -269,10 +269,10 @@ func (a *App) HasPaymentAccounts() bool {
 }
 
 func (a *App) SearchFailed(query string, err error) {
-	if query != a.SearchQuery.Peek() {
+	if query != a.HomeState.SearchQuery.Peek() {
 		return
 	}
-	a.Search.Set(SearchResults{Query: query, Ready: true, Error: errorText(err)})
+	a.HomeState.Search.Set(SearchResults{Query: query, Ready: true, Error: errorText(err)})
 }
 
 func BuildSearch(query string, rows []view.TransactionView, s rules.Settings) SearchResults {
@@ -331,19 +331,19 @@ func (a *App) DeleteTransaction(id string) (Submission, error) {
 }
 
 func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
-	for _, d := range a.homeData.Days {
+	for _, d := range a.HomeState.homeData.Days {
 		for _, tv := range d.Transactions {
 			if tv.Row.ID == id {
 				return tv.Row, true
 			}
 		}
 	}
-	for _, tv := range a.Search.Peek().Rows {
+	for _, tv := range a.HomeState.Search.Peek().Rows {
 		if tv.Row.ID == id {
 			return tv.Row, true
 		}
 	}
-	if d := a.AccountDetail.Peek(); d != nil {
+	if d := a.AccountsState.AccountDetail.Peek(); d != nil {
 		for _, g := range d.MonthGroups {
 			for _, tv := range g.Transactions {
 				if tv.Row.ID == id {
@@ -352,7 +352,7 @@ func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
 			}
 		}
 	}
-	for _, tv := range a.StatsDrill.Peek().Rows {
+	for _, tv := range a.StatsState.StatsDrill.Peek().Rows {
 		if tv.Row.ID == id {
 			return tv.Row, true
 		}

@@ -75,7 +75,7 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 		t.Errorf("換到 10 月的途中，11 月的清單在 %v，要往右離開 %v", x, rest)
 	}
 	tt.Advance(settleTime)
-	tt.app.state.Home.Set(screen.Home{Ready: true, Days: []screen.HomeDay{{Date: "2026-10-05", Label: "10/5 星期一", Rows: []screen.HomeRow{{Key: "oct", Title: "十月薪資", Amount: shown("$1")}}}}})
+	tt.app.state.HomeState.Home.Set(screen.Home{Ready: true, Days: []screen.HomeDay{{Date: "2026-10-05", Label: "10/5 星期一", Rows: []screen.HomeRow{{Key: "oct", Title: "十月薪資", Amount: shown("$1")}}}}})
 	tt.Frame()
 	openMonths(t, tt)
 	click(t, tt, "11 月")
@@ -87,9 +87,9 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 
 func TestTheSelectedTabBackgroundSlidesToTheNewTab(t *testing.T) {
 	a := offlineApp(t)
-	th := a.state.Themes.Peek()
+	th := a.state.ThemeState.Themes.Peek()
 	th.Appearance = screen.AppearanceDark
-	a.state.Themes.Set(th)
+	a.state.ThemeState.Themes.Set(th)
 	tt := tester(a)
 	tt.Frame()
 	home, _ := tt.Find("首頁")

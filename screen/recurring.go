@@ -11,6 +11,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func newRecurringState() RecurringState {
+	return RecurringState{
+		Recurring:     ui.NewSignalFunc([]rules.RecurringRule(nil), nil),
+		RecurringForm: ui.NewSignal[*RecurringForm](nil),
+		open:          ui.NewSignal(false),
+	}
+}
+
 const (
 	scheduleMonths  = 12
 	defaultEndCount = 12
@@ -30,14 +38,14 @@ type RecurringGroup struct {
 	Rows  []RecurringRow
 }
 
-func (a *App) OpenRecurring() { a.recurringOpen.Set(true) }
+func (a *App) OpenRecurring() { a.RecurringState.open.Set(true) }
 
 func (a *App) CloseRecurring() {
-	a.recurringOpen.Set(false)
-	a.RecurringForm.Set(nil)
+	a.RecurringState.open.Set(false)
+	a.RecurringState.RecurringForm.Set(nil)
 }
 
-func (a *App) RecurringOpen() bool { return a.recurringOpen.Get() }
+func (a *App) RecurringOpen() bool { return a.RecurringState.open.Get() }
 
 func (a *App) RecurringGroups() []RecurringGroup {
 	s := a.settingsBase.Get()
@@ -243,7 +251,7 @@ func (a *App) NewRecurring() {
 	if acc := f.AccountChoices(); len(acc) > 0 {
 		f.Account.Set(acc[0].ID)
 	}
-	a.RecurringForm.Set(f)
+	a.RecurringState.RecurringForm.Set(f)
 }
 
 func (a *App) EditRecurring(id string) {
@@ -255,13 +263,13 @@ func (a *App) EditRecurring(id string) {
 			if r.Amount > 0 {
 				f.Amount.setShowing(r.Currency, r.Amount, false)
 			}
-			a.RecurringForm.Set(f)
+			a.RecurringState.RecurringForm.Set(f)
 			return
 		}
 	}
 }
 
-func (a *App) CloseRecurringForm() { a.RecurringForm.Set(nil) }
+func (a *App) CloseRecurringForm() { a.RecurringState.RecurringForm.Set(nil) }
 
 func defaultEndDate(today string) string {
 	year, _ := strconv.Atoi(today[:4])
@@ -330,7 +338,7 @@ func cursorOf(r rules.RecurringRule) ruleCursor {
 func (f *RecurringForm) Stopped() bool { return f.cursor.Get().stopped }
 
 func (a *App) followRecurringCursor(s rules.Settings) {
-	f := a.RecurringForm.Peek()
+	f := a.RecurringState.RecurringForm.Peek()
 	if f == nil || !f.Editing() {
 		return
 	}
@@ -740,7 +748,7 @@ func (f *RecurringForm) SaveToast() string {
 }
 
 func (a *App) RecurringSave(now time.Time) (Submission, bool) {
-	f := a.RecurringForm.Peek()
+	f := a.RecurringState.RecurringForm.Peek()
 	if f == nil || ui.Untrack(f.Stopped) {
 		return Submission{}, false
 	}
@@ -773,7 +781,7 @@ func (a *App) RecurringSave(now time.Time) (Submission, bool) {
 }
 
 func (a *App) RecurringStop() (Submission, bool) {
-	f := a.RecurringForm.Peek()
+	f := a.RecurringState.RecurringForm.Peek()
 	if f == nil || !f.Editing() || ui.Untrack(f.Stopped) {
 		return Submission{}, false
 	}
@@ -781,7 +789,7 @@ func (a *App) RecurringStop() (Submission, bool) {
 }
 
 func (a *App) RecurringResume() (Submission, bool) {
-	f := a.RecurringForm.Peek()
+	f := a.RecurringState.RecurringForm.Peek()
 	if f == nil || !f.Editing() || !ui.Untrack(f.Stopped) {
 		return Submission{}, false
 	}
