@@ -19,7 +19,7 @@ func usedApp(t *testing.T) (*app, *appTester) {
 	s := entrySettings()
 	s.Merchants = append(slices.Clone(s.Merchants), rules.Merchant{ID: "seven", Name: "7-11"}, rules.Merchant{ID: "family", Name: "全家"})
 	s.Tags = append(slices.Clone(s.Tags), rules.Tag{ID: "work", Name: "出差"})
-	a.state.SetSettings(s, rules.Uses{}, rules.MerchantTagUses{
+	a.state.ApplySettings(s, rules.Uses{}, rules.MerchantTagUses{
 		Merchants: rules.Uses{Counts: map[string]int{"seven": 3, "family": 1}},
 		Tags:      rules.Uses{Counts: map[string]int{"trip": 2, "work": 1}},
 	})

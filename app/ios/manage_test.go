@@ -8,7 +8,7 @@ import (
 
 func TestTagsAndMerchantsShowHowOftenTheyWereUsed(t *testing.T) {
 	a, tt := categoriesShown(t, categorySettings())
-	a.state.SetSettings(categorySettings(), rules.Uses{}, rules.MerchantTagUses{
+	a.state.ApplySettings(categorySettings(), rules.Uses{}, rules.MerchantTagUses{
 		Merchants: rules.Uses{Counts: map[string]int{"bakery": 12}},
 		Tags:      rules.Uses{Counts: map[string]int{"trip": 3}},
 	})

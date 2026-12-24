@@ -180,7 +180,7 @@ func TestNewAndMovedSubcategoriesComeAfterTheOthersAndBeforeTheSystemOnes(t *tes
 
 func TestANewTagComesAfterTheUsedTagsAndInNameOrderAmongTheUnused(t *testing.T) {
 	a := categoriesApp(t)
-	a.SetSettings(entrySettings(), rules.Uses{}, merchantTagUses(usesOf(), usesOf("non-essential", 1)))
+	a.ApplySettings(entrySettings(), rules.Uses{}, merchantTagUses(usesOf(), usesOf("non-essential", 1)))
 	a.OpenEntry(today)
 	a.OpenTagForm("")
 	a.TagForm.Get().Name.Set("露營")

@@ -54,7 +54,7 @@ func (a *App) OpenAccount(id string) {
 		return
 	}
 	a.accountPageID.Set(id)
-	a.detailError = ""
+	a.AccountsState.detailError = ""
 	if d := a.AccountDetail.Peek(); d != nil && d.Summary.Account.ID != id {
 		a.AccountDetail.Set(nil)
 	}
@@ -72,7 +72,7 @@ func (a *App) SetAccountDetail(data view.AccountDetailData) {
 		return
 	}
 	a.AccountDetail.Set(&data)
-	a.detailError = ""
+	a.AccountsState.detailError = ""
 	a.buildAccountPage()
 	a.refreshOpeningText()
 }
@@ -81,7 +81,7 @@ func (a *App) AccountDetailFailed(id string, err error) {
 	if id != a.accountPageID.Peek() || err == nil {
 		return
 	}
-	a.detailError = errorText(err)
+	a.AccountsState.detailError = errorText(err)
 	a.buildAccountPage()
 }
 
@@ -94,8 +94,8 @@ func (a *App) buildAccountPage() {
 	p := s.Account
 	page := &AccountPage{ID: p.ID, Name: p.Name, Kind: p.Kind, Currency: p.Currency, Archived: p.Archived, Label: "餘額", Big: FormatAmount(s.Balance, p.Currency)}
 	var small []string
-	if rate, ok := a.rates.known[p.Currency]; ok && p.Currency != rules.HomeCurrency {
-		small = append(small, aboutHome(s.Balance, p.Currency, a.rates.known)+"・今天的匯率 "+formatRate(rate))
+	if rate, ok := a.AccountsState.rates.known[p.Currency]; ok && p.Currency != rules.HomeCurrency {
+		small = append(small, aboutHome(s.Balance, p.Currency, a.AccountsState.rates.known)+"・今天的匯率 "+formatRate(rate))
 	}
 	if p.Kind == rules.AccountInvestment {
 		page.Label = "投入的成本"
@@ -110,8 +110,8 @@ func (a *App) buildAccountPage() {
 	if !p.Archived {
 		page.Actions = actionsOf(p)
 	}
-	page.Error = a.detailError
-	if d := a.AccountDetail.Peek(); d != nil && d.Summary.Account.ID == p.ID && a.detailError == "" {
+	page.Error = a.AccountsState.detailError
+	if d := a.AccountDetail.Peek(); d != nil && d.Summary.Account.ID == p.ID && a.AccountsState.detailError == "" {
 		months, err := accountMonths(*d, p, namesOf(a.settingsBase.Peek()))
 		page.Ready, page.Months = true, months
 		if err != nil {

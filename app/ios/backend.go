@@ -348,6 +348,9 @@ func (r reading) apply(st *screen.App) {
 		return
 	}
 	st.SetSettings(r.settings, r.subUses, r.mtUses)
+	st.RefreshCategories()
+	st.RefreshEntryDefaults()
+	st.FollowRecurringCursor()
 	st.SetHomeMonth(r.home)
 	st.SetAccounts(r.accounts)
 	if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {

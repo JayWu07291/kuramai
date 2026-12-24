@@ -22,7 +22,7 @@ func addMerchant(t *testing.T, a *screen.App, name string) {
 func entryWithMerchantTagUses(t *testing.T, u rules.MerchantTagUses) *screen.App {
 	t.Helper()
 	a := newApp(screen.Preferences{})
-	a.SetSettings(entrySettings(), rules.Uses{}, u)
+	a.ApplySettings(entrySettings(), rules.Uses{}, u)
 	a.OpenEntry(today)
 	addMerchant(t, a, "全聯")
 	addMerchant(t, a, "全家")
@@ -59,7 +59,7 @@ func TestEntryFrequentMerchantsAndTagsAreTheUsedOnes(t *testing.T) {
 
 func TestAReadAfterOpeningDoesNotReorderTheEntryMerchantsAndTags(t *testing.T) {
 	a := entryWithMerchantTagUses(t, merchantTagUses(usesOf("dintaifung", 2), usesOf("trip", 3)))
-	a.SetSettings(entrySettings(), rules.Uses{}, merchantTagUses(usesOf(), usesOf("non-essential", 9)))
+	a.ApplySettings(entrySettings(), rules.Uses{}, merchantTagUses(usesOf(), usesOf("non-essential", 9)))
 	assertNamesEqual(t, "標籤", a.Entry.Get().Tags(), "旅行", "非必要")
 }
 
@@ -109,10 +109,10 @@ func TestCategoriesListTagsAndMerchantsInTheOrderOfUses(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	s := entrySettings()
 	s.Merchants = append(s.Merchants, rules.Merchant{ID: "pxmart", Name: "全聯"})
-	a.SetSettings(s, rules.Uses{}, merchantTagUses(usesOf("dintaifung", 1), usesOf("non-essential", 2, "trip", 1)))
+	a.ApplySettings(s, rules.Uses{}, merchantTagUses(usesOf("dintaifung", 1), usesOf("non-essential", 2, "trip", 1)))
 	assertNamesEqual(t, "分類頁的標籤", a.Categories.Get().Tags, "非必要", "旅行")
 	assertNamesEqual(t, "分類頁的店家", a.Categories.Get().Merchants, "鼎泰豐", "全聯", "麵包店")
-	a.SetSettings(s, rules.Uses{}, merchantTagUses(usesOf(), usesOf("trip", 1)))
+	a.ApplySettings(s, rules.Uses{}, merchantTagUses(usesOf(), usesOf("trip", 1)))
 	assertNamesEqual(t, "再讀以後分類頁的標籤", a.Categories.Get().Tags, "旅行", "非必要")
 }
 

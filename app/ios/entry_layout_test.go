@@ -120,7 +120,7 @@ func TestTheSubcategoriesShowInTheOrderTheEntryGives(t *testing.T) {
 	click(t, tt, "記一筆")
 	s := entrySettings()
 	s.Subcategories[0], s.Subcategories[1] = s.Subcategories[1], s.Subcategories[0]
-	a.state.SetSettings(s, rules.Uses{Counts: map[string]int{"lunch": 5, "dinner": 1}}, rules.MerchantTagUses{})
+	a.state.ApplySettings(s, rules.Uses{Counts: map[string]int{"lunch": 5, "dinner": 1}}, rules.MerchantTagUses{})
 	tt.Frame()
 	if lunch, dinner := access(t, tt, "午餐"), access(t, tt, "晚餐"); lunch.Bounds.X >= dinner.Bounds.X {
 		t.Errorf("午餐 %+v 沒有畫在晚餐 %+v 前面", lunch.Bounds, dinner.Bounds)

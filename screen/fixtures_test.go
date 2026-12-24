@@ -20,7 +20,7 @@ func newApp(p screen.Preferences) *screen.App {
 }
 
 func useSettings(a *screen.App, s rules.Settings) {
-	a.SetSettings(s, rules.Uses{}, rules.MerchantTagUses{})
+	a.ApplySettings(s, rules.Uses{}, rules.MerchantTagUses{})
 }
 
 func noSave(screen.Preferences) error { return nil }

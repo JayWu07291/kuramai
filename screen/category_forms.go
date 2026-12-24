@@ -364,7 +364,7 @@ func applied(s rules.Settings, c rules.Change) (rules.Settings, error) {
 func (a *App) settingsChanged(c rules.Change, forEntry bool) {
 	if a.settingsReady.Peek() {
 		s, _ := applied(a.settingsBase.Peek(), c)
-		a.SetSettings(s, a.subcategoryUses, a.merchantTagUses)
+		a.ApplySettings(s, a.subcategoryUses, a.merchantTagUses)
 	}
 	if e := a.Entry.Peek(); forEntry && e != nil {
 		switch c := c.(type) {

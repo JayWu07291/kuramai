@@ -163,7 +163,7 @@ func countOpened(t *testing.T) (*app, *appTester) {
 		SubcategoryID: &unrecorded, AccountID: "cash", OrigCurrency: "TWD", OrigAmount: 100_000, AccountDelta: -100_000, SubcatAmount: 100_000,
 		ActualAmount: &actual, CreatedAt: "2026-11-11T21:00:00Z", UpdatedAt: "2026-11-11T21:00:00Z",
 	}
-	a.state.SetSettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{})
+	a.state.ApplySettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{})
 	a.state.SetHomeMonth(monthOf(tx))
 	a.state.OpenTransaction(tx.ID)
 	tt := tester(a)

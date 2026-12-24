@@ -66,7 +66,7 @@ func (a *App) Ring() Ring {
 	b := a.Budget.Get()
 	budgetShown := home.Ready && b != nil && b.Month == month
 	if home.Ready {
-		expense, income := max(0, a.homeData.Expense), max(0, a.homeData.Income)
+		expense, income := max(0, a.HomeState.homeData.Expense), max(0, a.HomeState.homeData.Income)
 		if both := expense + income; both > 0 {
 			r.ExpenseShare = float32(expense) / float32(both)
 			r.IncomeShare = 1 - r.ExpenseShare
@@ -331,7 +331,7 @@ func (a *App) DeleteTransaction(id string) (Submission, error) {
 }
 
 func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
-	for _, d := range a.homeData.Days {
+	for _, d := range a.HomeState.homeData.Days {
 		for _, tv := range d.Transactions {
 			if tv.Row.ID == id {
 				return tv.Row, true

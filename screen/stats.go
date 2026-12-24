@@ -45,8 +45,6 @@ type statsState struct {
 	ascending *ui.Signal[bool]
 	pick      *ui.Signal[string]
 	results   *ui.Signal[map[view.StatsQuery]StatsResults]
-	order     []view.StatsQuery
-	version   int64
 	first     *ui.Signal[string]
 	known     *ui.Signal[bool]
 	budget    *ui.Signal[*view.BudgetStatus]
@@ -381,17 +379,17 @@ func (a *App) keepStats(r StatsResults) {
 		cache = map[view.StatsQuery]StatsResults{}
 	}
 	cache[r.Query] = r
-	a.stats.order = append(slices.DeleteFunc(a.stats.order, func(q view.StatsQuery) bool { return q == r.Query }), r.Query)
+	a.StatsState.order = append(slices.DeleteFunc(a.StatsState.order, func(q view.StatsQuery) bool { return q == r.Query }), r.Query)
 	shown := ui.Untrack(a.StatsQuery)
 	prev := ui.Untrack(func() view.StatsQuery { p, _ := a.StatsPrevQuery(); return p })
-	for i := 0; len(a.stats.order) > statsKept && i < len(a.stats.order); {
-		q := a.stats.order[i]
+	for i := 0; len(a.StatsState.order) > statsKept && i < len(a.StatsState.order); {
+		q := a.StatsState.order[i]
 		if q == shown || q == prev {
 			i++
 			continue
 		}
 		delete(cache, q)
-		a.stats.order = slices.Delete(a.stats.order, i, i+1)
+		a.StatsState.order = slices.Delete(a.StatsState.order, i, i+1)
 	}
 	a.stats.results.Set(cache)
 	if r.Query == shown {
@@ -400,11 +398,11 @@ func (a *App) keepStats(r StatsResults) {
 }
 
 func (a *App) StatsLedgerVersion(v int64) {
-	if v == a.stats.version {
+	if v == a.StatsState.version {
 		return
 	}
-	a.stats.version = v
-	a.stats.order = nil
+	a.StatsState.version = v
+	a.StatsState.order = nil
 	a.stats.results.Set(nil)
 }
 

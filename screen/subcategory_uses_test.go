@@ -25,13 +25,13 @@ func entryWithUses(t *testing.T, cached *rules.Uses) *screen.App {
 	if cached != nil {
 		u = *cached
 	}
-	a.SetSettings(entrySettings(), u, rules.MerchantTagUses{})
+	a.ApplySettings(entrySettings(), u, rules.MerchantTagUses{})
 	return a
 }
 
 func readNewUses(t *testing.T, a *screen.App, u rules.Uses) {
 	t.Helper()
-	a.SetSettings(entrySettings(), u, rules.MerchantTagUses{})
+	a.ApplySettings(entrySettings(), u, rules.MerchantTagUses{})
 }
 
 func assertSubcategories(t *testing.T, e *screen.Entry, want ...string) {
