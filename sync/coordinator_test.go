@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	gosync "sync"
 	"testing"
 	"time"
@@ -937,4 +938,78 @@ func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
 	if err != nil || st.Status != StatusNone || st.SyncedSeq != 2 || st.SyncedLedgerVersion != 2 {
 		t.Errorf("解決分歧後同步狀態 %+v（%v），要 StatusNone 且同步到 seq 2、v2", st, err)
 	}
+}
+
+func TestPullUsesStartAfterAndKeepsCleanupAndListFullPrefix(t *testing.T) {
+	w := newWorld(t)
+	w.srv.PageSize = 10
+	seedHistory(w, 35, 40*24*time.Hour)
+	a := w.device("a")
+	if err := a.creds.Save(w.cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	before := len(w.srv.Requests())
+	res, err := a.coord.Pull(bg)
+	if err != nil || !res.Updated || res.RemoteSeq != 35 {
+		t.Fatalf("首次 Pull 得到 %+v（%v），要 Updated=true RemoteSeq=35", res, err)
+	}
+	for _, req := range w.srv.Requests()[before:] {
+		if strings.Contains(req, "start-after=") {
+			t.Errorf("SyncedSeq=0 的首次 Pull 不應帶 start-after：%s", req)
+		}
+	}
+
+	before = len(w.srv.Requests())
+	res, err = a.coord.Pull(bg)
+	if err != nil || res.Updated || res.RemoteSeq != 35 {
+		t.Fatalf("無新快照 Pull 得到 %+v（%v），要 Updated=false RemoteSeq=35", res, err)
+	}
+	reqs := w.srv.Requests()[before:]
+	if len(reqs) != 1 || !strings.Contains(reqs[0], "start-after=snapshots%2F0000000035.enc") {
+		t.Fatalf("SyncedSeq=35 無新快照 Pull 發出 %v，要 1 筆帶 start-after 的列舉請求", reqs)
+	}
+
+	w.seed(36, fakeLedger{UserVersion: 1, Version: 36, TxCount: 36, Device: "a"}, w.now)
+	w.seed(37, fakeLedger{UserVersion: 1, Version: 37, TxCount: 37, Device: "a"}, w.now)
+	before = len(w.srv.Requests())
+	res, err = a.coord.Pull(bg)
+	if err != nil || !res.Updated || res.RemoteSeq != 37 {
+		t.Fatalf("有新快照 Pull 得到 %+v（%v），要 Updated=true RemoteSeq=37", res, err)
+	}
+	reqs = w.srv.Requests()[before:]
+	if len(reqs) != 2 || !strings.Contains(reqs[0], "start-after=snapshots%2F0000000035.enc") || reqs[1] != "GET /ledger-test/snapshots/0000000037.enc" {
+		t.Fatalf("有新快照 Pull 發出 %v，要 1 筆 start-after 列舉與 1 筆下載 seq=37", reqs)
+	}
+
+	before = len(w.srv.Requests())
+	all, err := a.coord.ListSnapshots(bg)
+	if err != nil || len(all) != 37 {
+		t.Fatalf("ListSnapshots 得到 %d 筆（%v），要 37 筆", len(all), err)
+	}
+	for _, req := range w.srv.Requests()[before:] {
+		if strings.Contains(req, "start-after=") {
+			t.Errorf("ListSnapshots 應維持全前綴列舉，不應帶 start-after：%s", req)
+		}
+	}
+
+	a.store.commit()
+	before = len(w.srv.Requests())
+	if _, err := a.coord.Push(bg); err != nil {
+		t.Fatal(err)
+	}
+	reqs = w.srv.Requests()[before:]
+	listCount := 0
+	for _, req := range reqs {
+		if strings.Contains(req, "list-type=2") {
+			listCount++
+			if strings.Contains(req, "start-after=") {
+				t.Errorf("清理列舉應維持全前綴列舉，不應帶 start-after：%s", req)
+			}
+		}
+	}
+	if listCount != 4 {
+		t.Errorf("清理發出 %d 頁列舉（%v），要 4 頁全前綴列舉", listCount, reqs)
+	}
+	assertSnapshotRange(t, w.srv.Keys(), 9, 38)
 }

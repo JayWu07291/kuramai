@@ -25,6 +25,7 @@ type cliHarness struct {
 	dir       string
 	creds     *kuramaisync.MemoryCredStore
 	credStore kuramaisync.CredStore
+	s3Factory func(kuramaisync.S3Config) kuramaisync.S3Client
 	rates     ledger.RateFetcher
 	now       time.Time
 	stdout    bytes.Buffer
@@ -41,8 +42,16 @@ func newHarness(t *testing.T) *cliHarness {
 }
 
 func (h *cliHarness) run(args ...string) (int, string, string) {
+	return h.runCtx(context.Background(), args...)
+}
+
+func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, string) {
 	h.stdout.Reset()
 	h.stderr.Reset()
+	s3Factory := h.s3Factory
+	if s3Factory == nil {
+		s3Factory = kuramaisync.NewS3Client
+	}
 	d := deps{
 		stdout:  &h.stdout,
 		stderr:  &h.stderr,
@@ -53,7 +62,7 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 			}
 			return h.creds, nil
 		},
-		s3Factory: kuramaisync.NewS3Client,
+		s3Factory: s3Factory,
 		rateFetcher: func() ledger.RateFetcher {
 			if h.rates != nil {
 				return h.rates
@@ -63,7 +72,7 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 		now:  func() time.Time { return h.now },
 		rand: rand.Reader,
 	}
-	code := execute(context.Background(), args, d)
+	code := execute(ctx, args, d)
 	return code, h.stdout.String(), h.stderr.String()
 }
 
@@ -839,5 +848,39 @@ func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.
 	}
 	if _, err := os.Stat(filepath.Join(fresh.dir, "test.db")); !os.IsNotExist(err) {
 		t.Errorf("snapshots list 不得建立本機 .db 檔")
+	}
+}
+
+func TestSyncTimesOutOnUnresponsiveR2Endpoint(t *testing.T) {
+	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(hung.Close)
+
+	h := newHarness(t)
+	h.s3Factory = func(cfg kuramaisync.S3Config) kuramaisync.S3Client {
+		cfg.Timeout = 50 * time.Millisecond
+		return kuramaisync.NewS3Client(cfg)
+	}
+	if code, _, errOut := h.run("init", "--env", "test",
+		"--endpoint", hung.URL, "--bucket", "kuramai-test",
+		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
+		t.Fatalf("init = %d, stderr=%s", code, errOut)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	code, _, errOut := h.runCtx(ctx, "sync", "--env", "test")
+	if code != exitErr {
+		t.Fatalf("無回應端點應回 %d，得到 %d（stderr=%s）", exitErr, code, errOut)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("應由 R2 HTTP 客戶端逾時結束，不是呼叫端 context：%v", ctx.Err())
+	}
+	if !strings.Contains(errOut, "deadline exceeded") && !strings.Contains(errOut, "Client.Timeout") {
+		t.Errorf("stderr 應包含逾時原因：%q", errOut)
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Errorf("無回應端點耗時 %v，應在 1s 內逾時", elapsed)
 	}
 }
