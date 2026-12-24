@@ -194,6 +194,9 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	if err := fs.Parse(args); err != nil {
 		return opts, err
 	}
+	if fs.NArg() != 0 {
+		return opts, fmt.Errorf("不接受位置參數 %v（請改用旗標，例如 -base %s）", fs.Args(), fs.Arg(0))
+	}
 	switch opts.axis {
 	case "both", "standards", "spec":
 	default:
@@ -251,10 +254,22 @@ func loadStandardsDocs(d envDeps) (string, []string, error) {
 		loaded = append(loaded, rel)
 		fmt.Fprintf(&b, "\n### File: %s\n```markdown\n%s\n```\n", rel, strings.TrimSpace(string(raw)))
 	}
-	if len(loaded) == 0 {
-		return "", nil, fmt.Errorf("找不到任何規範檔（已檢查：%s）", strings.Join(missing, ", "))
+	if len(missing) > 0 {
+		return "", nil, fmt.Errorf("缺少必要規範檔：%s", strings.Join(missing, ", "))
 	}
 	return b.String(), loaded, nil
+}
+
+func diffTouchesIOS(diff string) bool {
+	return strings.Contains(diff, "diff --git a/app/ios/") || strings.Contains(diff, "+++ b/app/ios/")
+}
+
+func loadDesignDoc(d envDeps) (string, error) {
+	raw, err := d.readFile(filepath.Join(d.workDir, "DESIGN.md"))
+	if err != nil {
+		return "", fmt.Errorf("差異包含 app/ios，但無法讀取 DESIGN.md：%w", err)
+	}
+	return fmt.Sprintf("\n### File: DESIGN.md\n```markdown\n%s\n```\n", strings.TrimSpace(string(raw))), nil
 }
 
 func loadSpecContent(ctx context.Context, d envDeps, opts options, commitBodies string) (string, error) {
@@ -312,14 +327,18 @@ func buildStandardsPrompt(base, head, commits, diff, docsText string, loadedDocs
 	return buildReviewPrompt("Standards", base, head, commits, diff, materials, brief)
 }
 
-func buildSpecPrompt(base, head, commits, diff, specContent string) string {
-	materials := fmt.Sprintf("## Originating Spec & Tickets\n%s\n\n", specContent)
+func buildSpecPrompt(base, head, commits, diff, specContent, designDoc string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Originating Spec & Tickets\n%s\n\n", specContent)
+	if designDoc != "" {
+		fmt.Fprintf(&b, "## iPhone UI Design Reference (DESIGN.md)\n%s\n", designDoc)
+	}
 	brief := "Report in Traditional Chinese (zh-TW):\n" +
 		"(a) Requirements the spec asked for that are missing or partial;\n" +
 		"(b) Behaviour in the diff that was not asked for (scope creep);\n" +
 		"(c) Requirements that look implemented but have bugs, edge-case flaws, or wrong behaviour.\n" +
 		"For each finding, label severity P0 / P1 / P2 with file path, line number, quoted spec line, explanation, and suggested fix. Ignore pure formatting or style preferences. If everything matches the spec with no substantive defects, reply `LGTM`. Keep under 400 words.\n"
-	return buildReviewPrompt("Spec", base, head, commits, diff, materials, brief)
+	return buildReviewPrompt("Spec", base, head, commits, diff, b.String(), brief)
 }
 
 func codexArgs(opts options, outPath string) []string {
@@ -344,6 +363,11 @@ func runCodexAxis(ctx context.Context, d envDeps, codexBin string, opts options,
 	}
 	axisCtx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
+
+	if err := os.Remove(res.outPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		res.err = fmt.Errorf("清除舊輸出檔 %s 失敗：%w", res.outPath, err)
+		return res
+	}
 
 	logFile, err := os.Create(res.logPath)
 	if err != nil {
@@ -448,10 +472,19 @@ func run(ctx context.Context, args []string, d envDeps) int {
 			}
 			skipSpecNote = "no spec available"
 		} else {
+			var designDoc string
+			if diffTouchesIOS(diff) {
+				doc, err := loadDesignDoc(d)
+				if err != nil {
+					writef(d.stderr, "%v\n", err)
+					return 1
+				}
+				designDoc = doc
+			}
 			axes = append(axes, reviewAxis{
 				name:   "spec",
 				title:  "Spec",
-				prompt: buildSpecPrompt(opts.base, opts.head, commits, diff, specContent),
+				prompt: buildSpecPrompt(opts.base, opts.head, commits, diff, specContent, designDoc),
 			})
 		}
 	}
