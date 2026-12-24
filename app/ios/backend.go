@@ -21,13 +21,12 @@ import (
 const pushDelay = 3 * time.Second
 
 type backend struct {
-	env       string
-	dbPath    string
-	store     *ledger.Store
-	coord     *ksync.Coordinator
-	creds     ksync.CredStore
-	rates     *rates.Client
-	afterRead func()
+	env    string
+	dbPath string
+	store  *ledger.Store
+	coord  *ksync.Coordinator
+	creds  ksync.CredStore
+	rates  *rates.Client
 }
 
 type backendConfig struct {
@@ -256,10 +255,10 @@ func readError(err error) error {
 	return err
 }
 
-func readConsistent[T any](ctx context.Context, b *backend, read func() (T, error)) (T, int64, error) {
+func readConsistent[T any](ctx context.Context, store *ledger.Store, read func() (T, error)) (T, int64, error) {
 	var zero T
 	for range readConsistencyAttempts {
-		vBefore, err := b.store.LedgerVersion(ctx)
+		vBefore, err := store.LedgerVersion(ctx)
 		if err != nil {
 			return zero, 0, err
 		}
@@ -267,10 +266,7 @@ func readConsistent[T any](ctx context.Context, b *backend, read func() (T, erro
 		if err != nil {
 			return val, 0, err
 		}
-		if b.afterRead != nil {
-			b.afterRead()
-		}
-		vAfter, err := b.store.LedgerVersion(ctx)
+		vAfter, err := store.LedgerVersion(ctx)
 		if err != nil {
 			return zero, 0, err
 		}
@@ -282,7 +278,7 @@ func readConsistent[T any](ctx context.Context, b *backend, read func() (T, erro
 }
 
 func (b *backend) read(ctx context.Context, f readFor) reading {
-	r, ver, err := readConsistent(ctx, b, func() (reading, error) {
+	r, ver, err := readConsistent(ctx, b.store, func() (reading, error) {
 		r := reading{readFor: f}
 		var errs [8]error
 		r.settings, errs[0] = b.store.Settings(ctx)
@@ -326,7 +322,7 @@ func (r reading) apply(st *screen.App) {
 		if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
 			st.AccountDetailFailed(r.account, err)
 		}
-		if r.readFor.stats.active {
+		if r.readFor.stats.active && errors.Is(r.err, view.ErrVersionConflict) {
 			statsReading{statsFor: r.readFor.stats, err: err, drillErr: err, budgetErr: err, thisErr: err}.apply(st)
 		}
 		return
@@ -391,7 +387,7 @@ type monthReading struct {
 }
 
 func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
-	r, _, err := readConsistent(ctx, b, func() (monthReading, error) {
+	r, _, err := readConsistent(ctx, b.store, func() (monthReading, error) {
 		home, err1 := b.store.HomeMonth(ctx, month)
 		budget, err2 := b.store.BudgetStatus(ctx, month, today)
 		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2)

@@ -176,8 +176,8 @@ func TestAChosenAccountArchivedElsewhereIsNotReplacedByAnother(t *testing.T) {
 	s.PaymentAccounts[1].Archived = true
 	useSettings(a, s)
 	a.Entry.Get().ChooseSubcategory("lunch")
-	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Get().Error.Get() != "必須選擇一個付款帳戶" {
-		t.Errorf("儲存 %v：%q", ok, a.Entry.Get().Error.Get())
+	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Get().Change.Get().Error != "必須選擇一個付款帳戶" {
+		t.Errorf("儲存 %v：%q", ok, a.Entry.Get().Change.Get().Error)
 	}
 }
 
@@ -238,7 +238,7 @@ func TestTheAccountUsedIsRememberedOnThisIPhone(t *testing.T) {
 	a.Entry.Get().ChooseMethod(rules.MethodEPay)
 	sub, ok := a.EntrySave(noon(), saveTo(dir))
 	if !ok {
-		t.Fatalf("不能儲存：%s", a.Entry.Get().Error.Get())
+		t.Fatalf("不能儲存：%s", a.Entry.Get().Change.Get().Error)
 	}
 	if a.Entry.Get() == nil || !a.ChangeSending() {
 		t.Fatalf("寫入完成前記帳頁應保持開啟並鎖定送出：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
@@ -273,14 +273,14 @@ func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.
 	e.ChooseMethod(rules.MethodEPay)
 	sub, ok := a.EntrySave(noon(), saveTo(dir))
 	if !ok {
-		t.Fatalf("不能儲存：%s", e.Error.Get())
+		t.Fatalf("不能儲存：%s", e.Change.Get().Error)
 	}
 	a.ChangeSent(sub.ID, &rules.InputError{Message: "交易日不能早於開帳日"})
 	if a.Entry.Get() != e || a.ChangeSending() {
 		t.Fatalf("寫入失敗後應留在記帳頁並解除送出中：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
 	}
-	if e.Error.Get() != "交易日不能早於開帳日" {
-		t.Errorf("錯誤訊息 = %q", e.Error.Get())
+	if e.Change.Get().Error != "交易日不能早於開帳日" {
+		t.Errorf("錯誤訊息 = %q", e.Change.Get().Error)
 	}
 	if e.Amount.Display() != "8" || e.SubcategoryID.Get() != "dinner" || e.MerchantID.Get() != "dintaifung" || e.Item.Get() != "炒飯" || e.Note.Get() != "少油" || len(e.TagIDs.Get()) != 1 || e.TagIDs.Get()[0] != "trip" || e.Date.Get() != "2026-11-01" || e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodEPay {
 		t.Errorf("寫入失敗後欄位遺失：amount=%s sub=%s merchant=%s item=%q note=%q tags=%v date=%s acct=%s method=%s",
@@ -291,7 +291,7 @@ func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.
 	}
 	retry, ok := a.EntrySave(noon(), saveTo(dir))
 	if !ok {
-		t.Fatalf("失敗後應可重新送出：%s", e.Error.Get())
+		t.Fatalf("失敗後應可重新送出：%s", e.Change.Get().Error)
 	}
 	a.ChangeSent(retry.ID, nil)
 	if a.Entry.Get() != nil {
@@ -302,27 +302,43 @@ func TestAFailedEntrySaveKeepsAllFieldsAndDoesNotRememberPreferences(t *testing.
 	}
 }
 
-func TestClosingAndOpeningANewEntryWhileSavingDoesNotCloseTheNewEntry(t *testing.T) {
+func TestClosingOrReplacingEntryWhileSavingIsBlockedAndKeepsInputsOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	a := newEntry(t, screen.Preferences{})
-	a.Entry.Get().Press("8")
-	a.Entry.Get().ChooseSubcategory("dinner")
-	a.Entry.Get().ChooseAccount("esun")
-	a.Entry.Get().ChooseMethod(rules.MethodEPay)
+	e := a.Entry.Get()
+	e.Press("8")
+	e.ChooseSubcategory("dinner")
+	e.TypeItem("水餃")
+	e.ChooseAccount("esun")
+	e.ChooseMethod(rules.MethodEPay)
 	sub, ok := a.EntrySave(noon(), saveTo(dir))
 	if !ok {
-		t.Fatalf("不能儲存：%s", a.Entry.Get().Error.Get())
+		t.Fatalf("不能儲存：%s", e.Change.Get().Error)
 	}
 	a.CloseEntry()
-	a.OpenEntry(today)
-	useSettings(a, entrySettings())
-	second := a.Entry.Get()
-	a.ChangeSent(sub.ID, nil)
-	if a.Entry.Get() != second {
-		t.Fatal("前一筆交易寫入完成時，不應關閉後來開啟的記帳頁")
+	if a.Entry.Get() != e {
+		t.Fatal("送出期間關閉記帳頁應維持開啟")
 	}
-	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}) {
-		t.Errorf("前一筆交易寫入成功仍應記住偏好：%+v", got)
+	a.OpenEntry(today)
+	if a.Entry.Get() != e {
+		t.Fatal("送出期間開啟新記帳頁不應取代目前表單")
+	}
+	a.ChangeSent(sub.ID, &rules.InputError{Message: "交易日不能早於開帳日"})
+	if a.Entry.Get() != e || a.ChangeSending() {
+		t.Fatalf("寫入失敗後應留在原記帳頁並解除送出中：entry=%v sending=%v", a.Entry.Get(), a.ChangeSending())
+	}
+	if e.Change.Get().Error != "交易日不能早於開帳日" {
+		t.Errorf("錯誤訊息 = %q", e.Change.Get().Error)
+	}
+	if e.Amount.Display() != "8" || e.Item.Get() != "水餃" || e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodEPay {
+		t.Errorf("寫入失敗後欄位遺失：amount=%s item=%q acct=%s method=%s", e.Amount.Display(), e.Item.Get(), e.AccountID.Get(), e.Method.Get())
+	}
+	if got := screen.LoadPreferences(dir).LastExpense; got != (screen.LastUse{}) {
+		t.Errorf("寫入失敗不應記住偏好：%+v", got)
+	}
+	a.CloseEntry()
+	if a.Entry.Get() != nil {
+		t.Fatal("寫入失敗解除送出中後應允許關閉記帳頁")
 	}
 }
 
@@ -330,8 +346,8 @@ func TestAnInputErrorIsShownInTheEntryWithoutClosing(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
 	a.Entry.Get().ChooseSubcategory("")
 	a.Entry.Get().Press("9")
-	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Get().Error.Get() != "支出必須記在一個支出子類別上" {
-		t.Errorf("儲存 %v：%q", ok, a.Entry.Get().Error.Get())
+	if _, ok := a.EntrySave(noon(), noSave); ok || a.Entry.Get().Change.Get().Error != "支出必須記在一個支出子類別上" {
+		t.Errorf("儲存 %v：%q", ok, a.Entry.Get().Change.Get().Error)
 	}
 	a.CloseEntry()
 	if a.Entry.Get() != nil || a.Tab.Get() != screen.TabHome {

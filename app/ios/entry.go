@@ -72,19 +72,20 @@ func (a *app) entryView(e *screen.Entry) {
 }
 
 func (a *app) entryBar(e *screen.Entry) {
+	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
 	ui.Row().Key("entry-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(64), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
-			a.bareIcon("關閉", closeIcon, 24, nil, a.state.CloseEntry)
+			a.bareIcon("關閉", closeIcon, 24, nil, a.state.CloseEntry).Disabled(sending)
 		})
 		ui.Row().Style(s.Grow(1), s.Basis(0), s.Justify(s.Center)).Children(func() { a.kindTabs(e) })
 		ui.Row().Style(s.Width(64), s.Height(tapTarget), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			if e.Editing() {
 				a.bareIcon("刪除這筆交易", deleteIcon, 22, a.color(func(r roles) s.Color { return r.Danger }), func() {
 					e.AskingDelete.Set(true)
-				})
+				}).Disabled(sending)
 				return
 			}
-			a.bareIcon("類別和標籤", gridIcon, 24, nil, a.openCategories)
+			a.bareIcon("類別和標籤", gridIcon, 24, nil, a.openCategories).Disabled(sending)
 		})
 	})
 }
@@ -116,14 +117,20 @@ func (a *app) deleteDialog(e *screen.Entry) {
 }
 
 func (a *app) entryMessages(e *screen.Entry) {
-	ui.Show(func() bool { return e.Change.Get().State == screen.ChangeSending }, func() {
-		ui.Row().Key("entry-sending").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(8), s.Padding(0, pageX, 4)).Children(func() {
-			ui.Spinner().Label("送出中")
-			ui.Text("送出中").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	ui.Row().Key("entry-messages").Style(s.Width(s.Fill), s.Height(24), s.Justify(s.Center), s.Align(s.Center), s.Padding(0, pageX), s.NoShrink(true)).Children(func() {
+		ui.DynamicOn(e.Change.Get, func(c screen.FormChange) {
+			switch c.State {
+			case screen.ChangeSending:
+				ui.Row().Key("entry-sending").Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Spinner().Label("送出中").Style(s.FontSize(13))
+					ui.Text("送出中").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				})
+			case screen.ChangeFailed:
+				if c.Error != "" {
+					ui.Text("沒有存成："+c.Error).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center))
+				}
+			}
 		})
-	})
-	ui.Show(func() bool { return e.Error.Get() != "" }, func() {
-		ui.Text(func() string { return "沒有存成：" + e.Error.Get() }).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center), s.Width(s.Fill), s.Padding(0, pageX, 4))
 	})
 }
 

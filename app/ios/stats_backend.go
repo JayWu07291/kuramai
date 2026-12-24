@@ -134,43 +134,22 @@ func (a *app) reloadStats() {
 }
 
 func (a *app) reloadStatsAttempt(attempt int, done func()) {
-	if a.run == nil {
-		if done != nil {
-			done()
-		}
-		return
-	}
 	f := ui.Untrack(a.statsFor)
 	var r statsReading
-	opened := false
-	a.run.doDB(func(ctx context.Context) {
-		b := a.backend()
-		if b == nil {
-			return
-		}
-		opened = true
+	a.ioDBDone(func(ctx context.Context, b *backend) {
 		var err error
 		var ver int64
-		r, ver, err = readConsistent(ctx, b, func() (statsReading, error) {
-			out := b.readStats(ctx, f)
-			return out, nil
+		r, ver, err = readConsistent(ctx, b.store, func() (statsReading, error) {
+			return b.readStats(ctx, f), nil
 		})
 		r.version = ver
 		if err != nil {
 			r = statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
 		}
 	}, func() {
-		if !opened {
-			if done != nil {
-				done()
-			}
-			return
-		}
 		if errors.Is(r.err, view.ErrVersionConflict) {
 			if f.key() != ui.Untrack(a.statsFor).key() {
-				if done != nil {
-					done()
-				}
+				callDone(done)
 				return
 			}
 			if attempt < readConflictRetries {
@@ -179,10 +158,8 @@ func (a *app) reloadStatsAttempt(attempt int, done func()) {
 			}
 		}
 		r.apply(&a.state)
-		if done != nil {
-			done()
-		}
-	})
+		callDone(done)
+	}, done)
 }
 
 func (a *app) retryStats() {

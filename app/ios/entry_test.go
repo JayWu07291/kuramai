@@ -149,11 +149,18 @@ func TestEntrySubmitStaysOpenAndDisabledUntilLedgerWriteSucceeds(t *testing.T) {
 	tap(t, tt, "付款", "玉山", "刷卡")
 	jobs(a).drain()
 	before := len(jobs(a).jobs)
+	lunchY := access(t, tt, "午餐").Bounds.Y
 	click(t, tt, "儲存")
 	tt.Frame()
 	wantTexts(t, tt, "送出中")
 	if !access(t, tt, "儲存").Disabled {
 		t.Fatal("寫入完成前「儲存」按鈕應鎖定不可按")
+	}
+	if !access(t, tt, "關閉").Disabled {
+		t.Fatal("寫入完成前「關閉」按鈕應鎖定不可按")
+	}
+	if got := access(t, tt, "午餐").Bounds.Y; got != lunchY {
+		t.Fatalf("送出中版面位移：午餐 Y = %v，原為 %v", got, lunchY)
 	}
 	if n := len(jobs(a).jobs) - before; n != 1 {
 		t.Fatalf("待執行的寫入工作數 = %d，要 1", n)
@@ -200,18 +207,36 @@ func TestEntrySubmitRejectedByLedgerKeepsInputsAndUpdatesNoPreferences(t *testin
 	tt.Frame()
 	tap(t, tt, "前一天", "金額")
 	jobs(a).drain()
+	lunchY := access(t, tt, "午餐").Bounds.Y
 	click(t, tt, "OK")
 	tt.Frame()
 	wantTexts(t, tt, "送出中")
 	if !access(t, tt, "OK").Disabled {
 		t.Fatal("寫入完成前「OK」按鈕應鎖定不可按")
 	}
+	if !access(t, tt, "關閉").Disabled {
+		t.Fatal("寫入完成前「關閉」按鈕應鎖定不可按")
+	}
+	if got := access(t, tt, "午餐").Bounds.Y; got != lunchY {
+		t.Fatalf("送出中版面位移：午餐 Y = %v，原為 %v", got, lunchY)
+	}
+	a.state.CloseEntry()
+	tt.Frame()
+	if _, ok := tt.Find("OK"); !ok {
+		t.Fatal("送出中呼叫 CloseEntry 不應關閉記帳頁")
+	}
 	jobs(a).drain()
 	tt.Frame()
 	wantTexts(t, tt, "沒有存成：玉山的開帳日是 2026-11-12，交易日不能比它早", "$120", "拉麵", "加蛋", "玉山・刷卡", "11/11 星期三")
 	noTexts(t, tt, "送出中")
+	if got := access(t, tt, "午餐").Bounds.Y; got != lunchY {
+		t.Fatalf("顯示錯誤訊息時版面位移：午餐 Y = %v，原為 %v", got, lunchY)
+	}
 	if access(t, tt, "OK").Disabled {
 		t.Fatal("寫入失敗後「OK」按鈕應恢復可按")
+	}
+	if access(t, tt, "關閉").Disabled {
+		t.Fatal("寫入失敗後「關閉」按鈕應恢復可按")
 	}
 	if p := a.platform.(*fakePlatform); len(p.haptics) == 0 || p.haptics[len(p.haptics)-1] != HapticError {
 		t.Errorf("寫入失敗的震動回饋 = %v，要 HapticError", p.haptics)

@@ -331,7 +331,7 @@ func TestDeletingATransactionProducesDeleteChange(t *testing.T) {
 	a.Entry.Get().AskingDelete.Set(true)
 	sub, ok := a.EntryDelete()
 	if !ok {
-		t.Fatalf("不能刪除：%s", a.Entry.Get().Error.Get())
+		t.Fatalf("不能刪除：%s", a.Entry.Get().Change.Get().Error)
 	}
 	if a.Entry.Get() != nil {
 		t.Error("刪除後表單沒有關閉")

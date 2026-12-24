@@ -30,8 +30,19 @@ func (a *app) backend() *backend { return a.backPtr.Load() }
 
 func (a *app) setBackend(b *backend) { a.backPtr.Store(b) }
 
+func callDone(done func()) {
+	if done != nil {
+		done()
+	}
+}
+
 func (a *app) ioDB(work func(ctx context.Context, b *backend), then func()) {
+	a.ioDBDone(work, then, nil)
+}
+
+func (a *app) ioDBDone(work func(ctx context.Context, b *backend), then func(), done func()) {
 	if a.run == nil {
+		callDone(done)
 		return
 	}
 	opened := false
@@ -41,9 +52,11 @@ func (a *app) ioDB(work func(ctx context.Context, b *backend), then func()) {
 			work(ctx, b)
 		}
 	}, func() {
-		if opened {
-			then()
+		if !opened {
+			callDone(done)
+			return
 		}
+		then()
 	})
 }
 
@@ -95,15 +108,15 @@ func (a *app) start() {
 		r = b.read(ctx, f)
 	}, func() {
 		a.openFailed = openErr != nil
-		a.retryDone()
 		if openErr != nil {
+			a.retryDone()
 			msg := "帳本打不開：" + openErr.Error()
 			a.state.SetHomeError(msg)
 			a.state.AccountsFailed(errors.New(msg))
 			return
 		}
 		a.back = b
-		a.applyOrRetryReading(r, 0, nil)
+		a.applyOrRetryReading(r, 0, a.retryDone)
 		a.syncNow()
 	})
 }
@@ -223,29 +236,13 @@ func (a *app) reload() {
 }
 
 func (a *app) reloadAttempt(attempt int, done func()) {
-	if a.run == nil {
-		if done != nil {
-			done()
-		}
-		return
-	}
 	f := a.readFor()
 	var r reading
-	opened := false
-	a.run.doDB(func(ctx context.Context) {
-		if b := a.backend(); b != nil {
-			opened = true
-			r = b.read(ctx, f)
-		}
+	a.ioDBDone(func(ctx context.Context, b *backend) {
+		r = b.read(ctx, f)
 	}, func() {
-		if !opened {
-			if done != nil {
-				done()
-			}
-			return
-		}
 		a.applyOrRetryReading(r, attempt, done)
-	})
+	}, done)
 }
 
 func (a *app) applyOrRetryReading(r reading, attempt int, done func()) {
@@ -254,9 +251,7 @@ func (a *app) applyOrRetryReading(r reading, attempt int, done func()) {
 		return
 	}
 	r.apply(&a.state)
-	if done != nil {
-		done()
-	}
+	callDone(done)
 }
 
 func (a *app) reloadSync() {

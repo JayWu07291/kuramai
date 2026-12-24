@@ -20,6 +20,10 @@ const (
 
 var entryKinds = []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer}
 
+func (a *app) canSaveEntry(e *screen.Entry) bool {
+	return a.state.SettingsReady() && e.Change.Get().State != screen.ChangeSending
+}
+
 func (a *app) entryForm(e *screen.Entry, kind rules.Kind) {
 	safe := ui.Current().SafeArea()
 	panel := ui.Column().Key("form").Style(
@@ -54,7 +58,7 @@ func (a *app) entryForm(e *screen.Entry, kind rules.Kind) {
 			ui.Column().Key("push-ok").Style(s.Grow(1))
 			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 				a.pill("OK", true, false, func() bool {
-					return !a.state.SettingsReady() || e.Change.Get().State == screen.ChangeSending
+					return !a.canSaveEntry(e)
 				}, a.saveEntry).Label("儲存")
 			})
 		})
@@ -481,7 +485,7 @@ func (a *app) entryPad(e *screen.Entry) {
 				a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
 			a.calculator(e.ActiveBox, e.Press, func() bool {
-				return a.state.SettingsReady() && e.Change.Get().State != screen.ChangeSending
+				return a.canSaveEntry(e)
 			}, a.saveEntry)
 		})
 	})
