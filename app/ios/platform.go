@@ -29,16 +29,16 @@ type Platform interface {
 	BeginBackgroundTask(name string) io.Closer
 	PickColor(ctx context.Context, win *mygo.Window, initialHex string) (iosnative.ColorPick, error)
 	OpenCameraScanner(win *mygo.Window, onCode func(string)) (render func(), closer io.Closer, err error)
-	OpenSideStore() error
+	OpenExternal(rawURL string) error
 }
 
 type systemPlatform struct{}
 
-func (systemPlatform) ClipboardRead() string      { return mygo.Clipboard.ReadText() }
-func (systemPlatform) ClipboardWrite(text string) { mygo.Clipboard.WriteText(text) }
-func (systemPlatform) ClipboardClear()            { mygo.Clipboard.Clear() }
-func (systemPlatform) Online() bool               { return mygo.Network.Status().Online }
-func (systemPlatform) OpenSideStore() error       { return mygo.Shell.OpenExternal("sidestore://") }
+func (systemPlatform) ClipboardRead() string            { return mygo.Clipboard.ReadText() }
+func (systemPlatform) ClipboardWrite(text string)       { mygo.Clipboard.WriteText(text) }
+func (systemPlatform) ClipboardClear()                  { mygo.Clipboard.Clear() }
+func (systemPlatform) Online() bool                     { return mygo.Network.Status().Online }
+func (systemPlatform) OpenExternal(rawURL string) error { return mygo.Shell.OpenExternal(rawURL) }
 func (systemPlatform) OnNetworkChanged(fn func(online bool)) (off func()) {
 	return mygo.Network.OnChanged(func(st mygo.NetworkStatus) { fn(st.Online) })
 }

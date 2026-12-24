@@ -121,13 +121,7 @@ func (a *app) answerBanner() {
 		a.state.OpenSync()
 		a.state.OpenDivergence()
 	case screen.AlertUpdate:
-		a.openSideStore()
-	}
-}
-
-func (a *app) openSideStore() {
-	if err := a.platform.OpenSideStore(); err != nil {
-		a.showError("打不開 SideStore：" + err.Error())
+		a.openUpdateOutlet()
 	}
 }
 
@@ -281,7 +275,7 @@ func (a *app) syncDetail() string {
 	case screen.AlertDiverged:
 		return "雲端和本機的版本分歧，請選一邊。"
 	case screen.AlertUpdate:
-		return "雲端帳本要用新版 APP 開啟，請到 SideStore 更新。"
+		return a.updateOutlet().cloudLedgerHint
 	}
 	return "最後同步：" + a.state.LastSync()
 }
@@ -357,7 +351,7 @@ func (a *app) pairedPage() {
 				case screen.AlertDiverged:
 					a.widePill("處理版本分歧", warningIcon, pillPrimary, false, nil, a.state.OpenDivergence)
 				case screen.AlertUpdate:
-					a.widePill("前往 SideStore 更新", downIcon, pillPrimary, false, nil, a.openSideStore)
+					a.widePill(a.updateOutlet().buttonTitle, downIcon, pillPrimary, false, nil, a.openUpdateOutlet)
 				default:
 					swapSlot("sync-now", a.state.Syncing, func(busy bool) {
 						label := "立即同步"
@@ -546,7 +540,7 @@ func (a *app) divergencePage() {
 				ui.Show(a.state.NeedsUpdate, func() {
 					ui.Column().Key("needs-update").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 						ui.Text("雲端版本要用新版 APP 開啟，這台 iPhone 不能改用它。").Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
-						a.widePill("前往 SideStore 更新", downIcon, pillPage, false, nil, a.openSideStore)
+						a.widePill(a.updateOutlet().buttonTitle, downIcon, pillPage, false, nil, a.openUpdateOutlet)
 					})
 				})
 			})
@@ -708,7 +702,7 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 				ui.Text(sh.Error.Get).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger))
 			case screen.SnapshotTooNew:
 				note(func() string {
-					return "這份快照的資料格式比這版 APP 新。為了不寫壞帳本，不能還原。請先到 SideStore 更新 APP。"
+					return a.updateOutlet().snapshotTooNewHint
 				}, danger)
 			default:
 				note(sh.Error.Get, danger)
@@ -730,7 +724,7 @@ func (a *app) snapshotSheet(sh *screen.SnapshotSheet) {
 					refuse(keyShake)
 				}).Style(full...)
 			case screen.SnapshotTooNew:
-				a.pillOf("前往 SideStore 更新", pillPrimary, false, nil, a.openSideStore).Style(full...)
+				a.pillOf(a.updateOutlet().buttonTitle, pillPrimary, false, nil, a.openUpdateOutlet).Style(full...)
 			case screen.SnapshotFailed:
 				a.pillOf("重試", pillPanel, false, sh.Busy.Get, func() { a.inspectSnapshot(sh, sh.Key()) }).Style(full...)
 			}
