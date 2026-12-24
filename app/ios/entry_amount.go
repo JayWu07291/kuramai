@@ -20,8 +20,12 @@ const (
 
 var entryKinds = []rules.Kind{rules.KindExpense, rules.KindIncome, rules.KindTransfer}
 
+func entrySending(e *screen.Entry) bool {
+	return e.Change.Get().State == screen.ChangeSending
+}
+
 func (a *app) canSaveEntry(e *screen.Entry) bool {
-	return a.state.SettingsReady() && e.Change.Get().State != screen.ChangeSending
+	return a.state.SettingsReady() && !entrySending(e)
 }
 
 func (a *app) entryForm(e *screen.Entry, kind rules.Kind) {
@@ -66,10 +70,11 @@ func (a *app) entryForm(e *screen.Entry, kind rules.Kind) {
 }
 
 func (a *app) amountRow(e *screen.Entry, kind rules.Kind) {
+	sending := func() bool { return entrySending(e) }
 	ui.Row().Key("amount-row").Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
 		ui.Icon(func() *ui.SVG { return categoryIcon(e.SubcategoryIcon(e.SubcategoryID.Get())) }).
 			Style(append([]s.Attr{s.FontSize(24), s.TextColor(s.Palette.Accent), s.NoShrink(true)}, a.flyInto("icon")...)...)
-		a.currencyTag("currency", e.Amount.Currency.Get, func() bool { return len(e.Currencies()) > 0 }, func() { a.openCurrencyWheel(e) })
+		a.currencyTag("currency", e.Amount.Currency.Get, func() bool { return !sending() && len(e.Currencies()) > 0 }, func() { a.openCurrencyWheel(e) })
 		a.amountBox(amountBox{
 			key: "first", label: "金額",
 			box: func() *screen.Calculator { return e.Amount },
@@ -81,6 +86,7 @@ func (a *app) amountRow(e *screen.Entry, kind rules.Kind) {
 			},
 			bad:    func() bool { return e.Amount.Problem() != "" },
 			active: func() bool { return e.Keypad.Get() && !e.SecondActive.Get() },
+			off:    sending,
 			width:  136, fly: true,
 			choose: func() {
 				e.ChooseSecond(false)
@@ -99,6 +105,7 @@ func (a *app) secondAmountBox(e *screen.Entry, symbol, sub func() string, width,
 		sub:    sub,
 		bad:    func() bool { return e.Second.Problem() != "" },
 		active: func() bool { return e.Keypad.Get() && e.SecondActive.Get() },
+		off:    func() bool { return entrySending(e) },
 		width:  width,
 		height: height,
 		choose: func() {
@@ -141,6 +148,7 @@ type amountBox struct {
 	symbol, sub   func() string
 	box           func() *screen.Calculator
 	bad, active   func() bool
+	off           func() bool
 	mirror        bool
 	onPage        bool
 	shake         *ui.Animated
@@ -183,8 +191,15 @@ func (a *app) amountBox(b amountBox) {
 	} else {
 		el.Label(b.label)
 	}
+	if b.off != nil {
+		el.Disabled(b.off)
+	}
 	if b.choose != nil {
-		el.Role(ui.RoleButton).Focusable().OnClick(b.choose)
+		el.Role(ui.RoleButton).Focusable().OnClick(func() {
+			if b.off == nil || !ui.Untrack(b.off) {
+				b.choose()
+			}
+		})
 	}
 	el.Children(func() {
 		textAttrs := []s.Attr{s.FontSize(17), s.SingleLine(true), s.TextColor(a.color(func(r roles) s.Color {
@@ -227,6 +242,7 @@ func (a *app) amountBox(b amountBox) {
 }
 
 func (a *app) itemBox(e *screen.Entry, kind rules.Kind, height float32, full bool) {
+	sending := func() bool { return entrySending(e) }
 	placeholder := func() string {
 		if kind == rules.KindTransfer {
 			return "品項"
@@ -239,8 +255,10 @@ func (a *app) itemBox(e *screen.Entry, kind rules.Kind, height float32, full boo
 	} else {
 		attrs = append(attrs, s.Grow(1), s.Basis(0))
 	}
-	a.roundedBox(ui.Row().Key("item").Style(attrs...), raised, nil, inputRadius).Role(ui.RoleButton).Label("品項").Focusable().OnClick(func() {
-		a.openSheet(e, sheetItemText)
+	a.roundedBox(ui.Row().Key("item").Style(attrs...), raised, nil, inputRadius).Role(ui.RoleButton).Label("品項").Disabled(sending).Focusable().OnClick(func() {
+		if !ui.Untrack(sending) {
+			a.openSheet(e, sheetItemText)
+		}
 	}).Children(func() {
 		ui.Text(func() string {
 			if text := e.Item.Get(); text != "" {
@@ -273,6 +291,7 @@ func (a *app) transferAmounts(e *screen.Entry) {
 			sub:    func() string { return cmp.Or(e.Amount.Problem(), e.FxGainLoss(), " ") },
 			bad:    func() bool { return e.Amount.Problem() != "" },
 			active: func() bool { return e.Keypad.Get() && !e.SecondActive.Get() },
+			off:    func() bool { return entrySending(e) },
 			height: formRow,
 			choose: func() {
 				e.ChooseSecond(false)
@@ -297,6 +316,7 @@ func (a *app) transferAmounts(e *screen.Entry) {
 }
 
 func (a *app) itemChips(e *screen.Entry) {
+	sending := func() bool { return entrySending(e) }
 	sel := ui.NewSelector(e.Item)
 	chips := func() []screen.ItemRow {
 		items := e.FrequentItems()
@@ -310,18 +330,25 @@ func (a *app) itemChips(e *screen.Entry) {
 					label := st.Select(func(r *screen.ItemRow) string { return r.Label })
 					a.chipOf(itemKey, label.Get, func() string { return "常用品項：" + label.Get() },
 						func() bool { return sel.Is(itemKey) }, true, func() {
+							if ui.Untrack(sending) {
+								return
+							}
 							item := itemKey
 							if item == e.Item.Peek() {
 								item = ""
 							}
 							e.ChooseItem(item)
-						})
+						}).Disabled(sending)
 				})
 			})
 		})
 		ui.Show(func() bool { return len(e.FrequentItems()) > 0 }, func() {
 			ui.Row().Key("more-items").Style(s.Height(tapTarget), s.Padding(0, 0, 0, 4), s.Align(s.Center), s.NoShrink(true)).
-				Role(ui.RoleButton).Label("更多品項").Focusable().OnClick(func() { a.openSheet(e, sheetItems) }).Children(func() {
+				Role(ui.RoleButton).Label("更多品項").Disabled(sending).Focusable().OnClick(func() {
+				if !ui.Untrack(sending) {
+					a.openSheet(e, sheetItems)
+				}
+			}).Children(func() {
 				ui.Text("更多").Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
 			})
 		})
@@ -329,18 +356,23 @@ func (a *app) itemChips(e *screen.Entry) {
 }
 
 func (a *app) datePill(e *screen.Entry) {
+	sending := func() bool { return entrySending(e) }
 	a.rounded(ui.Row().Key("date").Style(s.Width(s.Fill), s.Height(tapTarget), s.Align(s.Center), s.NoShrink(true)), raised, capsule).Children(func() {
 		a.bareIcon("前一天", previousIcon, 18, nil, func() {
 			e.ShiftDate(-1)
-		}).Style(s.Width(40))
+		}).Style(s.Width(40)).Disabled(sending)
 		ui.Row().Key("pick-date").Style(s.Grow(1), s.Basis(0), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.Gap(8)).
-			Role(ui.RoleButton).Label(func() string { return "交易日 " + e.DateTitle() + "，選擇日期" }).Focusable().OnClick(func() { a.openDatePicker(e) }).Children(func() {
+			Role(ui.RoleButton).Label(func() string { return "交易日 " + e.DateTitle() + "，選擇日期" }).Disabled(sending).Focusable().OnClick(func() {
+			if !ui.Untrack(sending) {
+				a.openDatePicker(e)
+			}
+		}).Children(func() {
 			ui.Icon(calendarIcon).Style(s.FontSize(20), s.TextColor(s.Palette.TextMuted))
 			ui.Text(e.DateTitle).Style(s.FontSize(17), s.SingleLine(true))
 		})
 		a.bareIcon("後一天", nextIcon, 18, nil, func() {
 			e.ShiftDate(1)
-		}).Style(s.Width(40))
+		}).Style(s.Width(40)).Disabled(sending)
 	})
 }
 
@@ -387,10 +419,15 @@ func (a *app) formRows(e *screen.Entry, kind rules.Kind) {
 		set:   func() bool { return strings.TrimSpace(e.Note.Get()) != "" },
 		open:  func() { a.openSheet(e, sheetNote) },
 	})
+	sending := func() bool { return entrySending(e) }
 	ui.Column().Key("rows").Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 		for i, r := range rows {
 			ui.Row().Key(r.key).Style(s.Width(s.Fill), s.Height(formRow), s.Align(s.Center), s.Gap(12), s.Position(s.Relative), s.Pressed(s.Opacity(0.6))).
-				Role(ui.RoleButton).Label(r.label).Focusable().OnClick(r.open).Children(func() {
+				Role(ui.RoleButton).Label(r.label).Disabled(sending).Focusable().OnClick(func() {
+				if !ui.Untrack(sending) {
+					r.open()
+				}
+			}).Children(func() {
 				ui.Icon(r.icon).Style(s.FontSize(22), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				ui.Text(r.label).Style(s.FontSize(17), s.Width(48), s.NoShrink(true))
 				ui.Text(r.value).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.TextAlign(s.End), s.FontSize(17), s.SingleLine(true), s.TextColor(a.color(func(rl roles) s.Color {
@@ -453,6 +490,7 @@ func tagText(e *screen.Entry) string {
 }
 
 func (a *app) entryPad(e *screen.Entry) {
+	sending := func() bool { return entrySending(e) }
 	safe := ui.Current().SafeArea()
 	ui.Show(func() bool {
 		return e.Keypad.Get() && !a.entry.sheet.Get().typing()
@@ -469,13 +507,13 @@ func (a *app) entryPad(e *screen.Entry) {
 			Axis:   s.Vertical,
 			Bounds: &ui.Rect{H: away},
 			Snap: func(p ui.Point) ui.Point {
-				if p.Y > 80 {
+				if !ui.Untrack(sending) && p.Y > 80 {
 					return ui.Point{Y: away}
 				}
 				return ui.Point{}
 			},
 			OnSettle: func(p ui.Point) {
-				if p.Y > 0 {
+				if !ui.Untrack(sending) && p.Y > 0 {
 					e.Keypad.Set(false)
 				}
 			},
@@ -486,7 +524,7 @@ func (a *app) entryPad(e *screen.Entry) {
 			})
 			a.calculator(e.ActiveBox, e.Press, func() bool {
 				return a.canSaveEntry(e)
-			}, a.saveEntry)
+			}, a.saveEntry, sending)
 		})
 	})
 }

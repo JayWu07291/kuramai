@@ -65,6 +65,10 @@ type statsReading struct {
 	thisErr        error
 }
 
+func failedStatsReading(f statsFor, err error) statsReading {
+	return statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
+}
+
 func (b *backend) readStats(ctx context.Context, f statsFor) statsReading {
 	r := statsReading{statsFor: f}
 	if !f.active {
@@ -144,7 +148,7 @@ func (a *app) reloadStatsAttempt(attempt int, done func()) {
 		})
 		r.version = ver
 		if err != nil {
-			r = statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
+			r = failedStatsReading(f, err)
 		}
 	}, func() {
 		if errors.Is(r.err, view.ErrVersionConflict) {
@@ -152,7 +156,7 @@ func (a *app) reloadStatsAttempt(attempt int, done func()) {
 				callDone(done)
 				return
 			}
-			if attempt < readConflictRetries {
+			if shouldRetryConflict(r.err, attempt) {
 				a.reloadStatsAttempt(attempt+1, done)
 				return
 			}

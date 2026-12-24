@@ -93,8 +93,15 @@ func newEntry(today string, last Preferences) *Entry {
 	return initEntry(rules.KindExpense, true, today, today, last, rules.HomeCurrency)
 }
 
+func (e *Entry) isSending() bool {
+	return e.Change.Peek().State == ChangeSending
+}
+
 func (e *Entry) use(s rules.Settings) {
 	e.settings.Set(ordered(s))
+	if e.isSending() {
+		return
+	}
 	e.fitAccount()
 	e.useShortcut()
 	e.fitCategory()
@@ -154,7 +161,7 @@ func (e *Entry) fitCategory() {
 }
 
 func (e *Entry) ChooseKind(k rules.Kind) {
-	if k == e.Kind.Peek() {
+	if e.isSending() || k == e.Kind.Peek() {
 		return
 	}
 	e.Kind.Set(k)
@@ -173,6 +180,9 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 }
 
 func (e *Entry) Press(key CalcKey) {
+	if e.isSending() {
+		return
+	}
 	box := ui.Untrack(e.ActiveBox)
 	e.secondTyped = e.secondTyped || box == e.Second
 	box.Press(key)
@@ -187,6 +197,9 @@ func (e *Entry) ActiveBox() *Calculator {
 }
 
 func (e *Entry) ChooseSubcategory(id string) {
+	if e.isSending() {
+		return
+	}
 	e.subcategoryChosen = true
 	e.setSubcategory(id)
 }
@@ -202,6 +215,9 @@ func (e *Entry) setSubcategory(id string) {
 }
 
 func (e *Entry) ChooseAccount(id string) {
+	if e.isSending() {
+		return
+	}
 	e.AccountID.Set(id)
 	e.paymentChosen, e.shortcut = true, nil
 	e.fitMethod()
@@ -209,12 +225,18 @@ func (e *Entry) ChooseAccount(id string) {
 }
 
 func (e *Entry) ChooseMethod(m rules.PaymentMethod) {
+	if e.isSending() {
+		return
+	}
 	e.Method.Set(m)
 	e.paymentChosen, e.shortcut = true, nil
 	e.fit()
 }
 
 func (e *Entry) ChooseMerchant(id string) {
+	if e.isSending() {
+		return
+	}
 	e.MerchantID.Set(id)
 	if e.Editing() {
 		return
@@ -239,6 +261,9 @@ func (e *Entry) ChooseMerchant(id string) {
 }
 
 func (e *Entry) ToggleTag(id string) {
+	if e.isSending() {
+		return
+	}
 	cur := e.TagIDs.Peek()
 	if i := slices.Index(cur, id); i >= 0 {
 		e.TagIDs.Set(slices.Delete(slices.Clone(cur), i, i+1))
@@ -248,6 +273,9 @@ func (e *Entry) ToggleTag(id string) {
 }
 
 func (e *Entry) ShiftDate(days int) {
+	if e.isSending() {
+		return
+	}
 	if d, err := time.Parse(time.DateOnly, e.Date.Peek()); err == nil {
 		e.Date.Set(d.AddDate(0, 0, days).Format(time.DateOnly))
 	}
@@ -460,7 +488,7 @@ func (a *App) OpenEntry(today string) {
 }
 
 func (a *App) openEntry(e *Entry) {
-	if cur := a.Entry.Peek(); cur != nil && cur.Change.Peek().State == ChangeSending {
+	if cur := a.Entry.Peek(); cur != nil && cur.isSending() {
 		return
 	}
 	if e.today == "" {
@@ -472,7 +500,7 @@ func (a *App) openEntry(e *Entry) {
 }
 
 func (a *App) CloseEntry() {
-	if e := a.Entry.Peek(); e != nil && e.Change.Peek().State == ChangeSending {
+	if e := a.Entry.Peek(); e != nil && e.isSending() {
 		return
 	}
 	a.Entry.Set(nil)

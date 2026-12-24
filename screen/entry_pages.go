@@ -23,6 +23,9 @@ func (e *Entry) PayAccounts() []AccountChoice {
 }
 
 func (e *Entry) ChooseDate(date string) {
+	if e.isSending() {
+		return
+	}
 	if _, err := time.Parse(time.DateOnly, date); err != nil {
 		return
 	}

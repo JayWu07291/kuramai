@@ -25,6 +25,9 @@ const (
 func (sh entrySheet) typing() bool { return sh == sheetNote || sh == sheetItemText }
 
 func (a *app) openSheet(e *screen.Entry, sh entrySheet) {
+	if e.Change.Peek().State == screen.ChangeSending {
+		return
+	}
 	a.initSignals()
 	e.Keypad.Set(false)
 	a.entry.newName.Set("")
@@ -360,6 +363,9 @@ func (a *app) typingPanel(e *screen.Entry, sh entrySheet) {
 }
 
 func (a *app) openCurrencyWheel(e *screen.Entry) {
+	if e.Change.Peek().State == screen.ChangeSending {
+		return
+	}
 	a.initSignals()
 	currencies := e.Currencies()
 	if len(currencies) == 0 {
@@ -395,6 +401,9 @@ func (a *app) currencyWheel(open *ui.Signal[bool], index *ui.Signal[int], list f
 }
 
 func (a *app) openDatePicker(e *screen.Entry) {
+	if e.Change.Peek().State == screen.ChangeSending {
+		return
+	}
 	a.initSignals()
 	d := e.Date.Peek()
 	a.entry.dateMonth.Set(d[:min(len(d), 7)])

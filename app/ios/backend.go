@@ -255,6 +255,10 @@ func readError(err error) error {
 	return err
 }
 
+func shouldRetryConflict(err error, attempt int) bool {
+	return errors.Is(err, view.ErrVersionConflict) && attempt < readConflictRetries
+}
+
 func readConsistent[T any](ctx context.Context, store *ledger.Store, read func() (T, error)) (T, int64, error) {
 	var zero T
 	for range readConsistencyAttempts {
@@ -323,7 +327,7 @@ func (r reading) apply(st *screen.App) {
 			st.AccountDetailFailed(r.account, err)
 		}
 		if r.readFor.stats.active && errors.Is(r.err, view.ErrVersionConflict) {
-			statsReading{statsFor: r.readFor.stats, err: err, drillErr: err, budgetErr: err, thisErr: err}.apply(st)
+			failedStatsReading(r.readFor.stats, err).apply(st)
 		}
 		return
 	}

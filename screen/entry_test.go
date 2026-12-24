@@ -342,6 +342,91 @@ func TestClosingOrReplacingEntryWhileSavingIsBlockedAndKeepsInputsOnFailure(t *t
 	}
 }
 
+func TestMutatingEntryWhileSendingIsBlocked(t *testing.T) {
+	t.Run("expense", func(t *testing.T) {
+		dir := t.TempDir()
+		a := newEntry(t, screen.Preferences{})
+		e := a.Entry.Get()
+		e.Press("1")
+		e.Press("2")
+		e.Press("0")
+		e.ChooseMerchant("bakery")
+		e.ChooseSubcategory("dinner")
+		e.ChooseAccount("esun")
+		e.ChooseMethod(rules.MethodCard)
+		e.ToggleTag("trip")
+		e.TypeItem("拉麵")
+		sub, ok := a.EntrySave(noon(), saveTo(dir))
+		if !ok {
+			t.Fatalf("不能儲存：%s", e.Change.Get().Error)
+		}
+		want := sub.Changes[0].(rules.NewTransaction).Entry.(rules.Expense)
+		e.ChooseKind(rules.KindIncome)
+		e.ChooseKind(rules.KindTransfer)
+		e.Press("9")
+		e.ChooseSubcategory("lunch")
+		e.ChooseAccount("cash")
+		e.ChooseMethod(rules.MethodEPay)
+		e.ChooseMerchant("")
+		e.ToggleTag("trip")
+		e.ShiftDate(-1)
+		e.ChooseDate("2026-11-01")
+		e.ChooseCurrency("JPY")
+		e.ChooseToAccount("cash")
+		e.ChooseSecond(true)
+		e.ChooseItem("炒飯")
+		e.TypeItem("炒飯")
+		e.DropLastAmount()
+		a.EntryAddSubcategory()
+		if e.Kind.Get() != rules.KindExpense || e.Amount.Display() != "120" || e.Amount.Currency.Get() != "TWD" ||
+			e.SubcategoryID.Get() != "dinner" || e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodCard ||
+			e.MerchantID.Get() != "bakery" || !slices.Equal(e.TagIDs.Get(), []string{"trip"}) ||
+			e.Date.Get() != today || e.ToAccountID.Get() != "" || e.SecondActive.Get() || e.Item.Get() != "拉麵" {
+			t.Fatalf("送出期間欄位被修改：kind=%s amount=%s curr=%s sub=%s acct=%s method=%s merchant=%s tags=%v date=%s to=%s second=%v item=%q",
+				e.Kind.Get(), e.Amount.Display(), e.Amount.Currency.Get(), e.SubcategoryID.Get(), e.AccountID.Get(),
+				e.Method.Get(), e.MerchantID.Get(), e.TagIDs.Get(), e.Date.Get(), e.ToAccountID.Get(), e.SecondActive.Get(), e.Item.Get())
+		}
+		if a.SubcategoryForm.Get() != nil {
+			t.Fatal("送出期間不應打開新增子類別表單")
+		}
+		if got := sub.Changes[0].(rules.NewTransaction).Entry; !sameEntry(got, want) {
+			t.Fatalf("送出內容被改動：got=%+v want=%+v", got, want)
+		}
+	})
+	t.Run("transfer", func(t *testing.T) {
+		dir := t.TempDir()
+		a := newEntry(t, screen.Preferences{})
+		e := a.Entry.Get()
+		e.ChooseKind(rules.KindTransfer)
+		e.ChooseAccount("esun")
+		e.ChooseToAccount("cash-jpy")
+		e.Press("1")
+		e.Press("0")
+		e.Press("0")
+		e.ChooseSecond(true)
+		e.Press("5")
+		e.Press("0")
+		e.Press("0")
+		sub, ok := a.EntrySave(noon(), saveTo(dir))
+		if !ok {
+			t.Fatalf("不能儲存：%s", e.Change.Get().Error)
+		}
+		want := sub.Changes[0].(rules.NewTransaction).Entry.(rules.Transfer)
+		e.ChooseAccount("cash-jpy")
+		e.ChooseToAccount("esun")
+		e.ChooseSecond(false)
+		e.Press("9")
+		if e.AccountID.Get() != "esun" || e.ToAccountID.Get() != "cash-jpy" || !e.SecondActive.Get() ||
+			e.Amount.Display() != "100" || e.Second.Display() != "500" {
+			t.Fatalf("送出期間轉帳欄位被修改：from=%s to=%s secondActive=%v amount=%s second=%s",
+				e.AccountID.Get(), e.ToAccountID.Get(), e.SecondActive.Get(), e.Amount.Display(), e.Second.Display())
+		}
+		if got := sub.Changes[0].(rules.NewTransaction).Entry; !sameEntry(got, want) {
+			t.Fatalf("送出內容被改動：got=%+v want=%+v", got, want)
+		}
+	})
+}
+
 func TestAnInputErrorIsShownInTheEntryWithoutClosing(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
 	a.Entry.Get().ChooseSubcategory("")

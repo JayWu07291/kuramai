@@ -163,7 +163,7 @@ func (a *App) OpenSubcategoryForm(id, categoryID string) {
 
 func (a *App) EntryAddSubcategory() {
 	e := a.Entry.Peek()
-	if e == nil {
+	if e == nil || e.isSending() {
 		return
 	}
 	kind := e.Kind.Peek()

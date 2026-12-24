@@ -56,6 +56,9 @@ func (e *Entry) SearchItems(query string) []ItemRow {
 }
 
 func (e *Entry) ChooseItem(item string) {
+	if e.isSending() {
+		return
+	}
 	e.Item.Set(item)
 	e.prefilledItem = ""
 	e.dropLastAmount()
@@ -82,7 +85,7 @@ func (e *Entry) ChooseItem(item string) {
 }
 
 func (e *Entry) TypeItem(text string) {
-	if text == e.Item.Peek() {
+	if e.isSending() || text == e.Item.Peek() {
 		return
 	}
 	e.Item.Set(text)
@@ -90,6 +93,9 @@ func (e *Entry) TypeItem(text string) {
 }
 
 func (e *Entry) DropLastAmount() {
+	if e.isSending() {
+		return
+	}
 	e.dropLastAmount()
 }
 
@@ -114,6 +120,9 @@ func (e *Entry) forgetItems() {
 }
 
 func (e *Entry) useGlobalLast() {
+	if e.isSending() {
+		return
+	}
 	choices, ok := e.itemChoices()
 	if !ok || choices.Default.PaymentAccountID == "" {
 		return

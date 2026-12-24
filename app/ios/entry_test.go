@@ -296,3 +296,72 @@ func TestFailedItemUsageReadRetriesWhenSubcategoryIsSelectedAgain(t *testing.T) 
 	tt.Frame()
 	wantTexts(t, tt, "常用品項：牛肉麵")
 }
+
+func TestEntryControlsAreDisabledWhileSending(t *testing.T) {
+	t.Run("expense", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		tap(t, tt, "記一筆", "午餐", "1", "2", "0", "品項")
+		tt.Type("拉麵")
+		click(t, tt, "完成")
+		tt.Frame()
+		hidePad(t, tt)
+		tap(t, tt, "付款", "玉山", "刷卡", "金額")
+		jobs(a).drain()
+		click(t, tt, "OK")
+		tt.Frame()
+		wantTexts(t, tt, "送出中")
+		for _, name := range []string{
+			"OK", "關閉", "類別和標籤",
+			"支出", "收入", "轉帳",
+			"新增子類別", "午餐", "晚餐",
+			"7", "AC", "退格", "+",
+			"幣別 TWD", "金額", "品項",
+			"前一天", "後一天", "交易日 今日 2026/11/12 星期四，選擇日期",
+			"付款", "店家", "標籤", "備註",
+		} {
+			if !access(t, tt, name).Disabled {
+				t.Errorf("送出期間 %q 應為 Disabled", name)
+			}
+		}
+		for _, name := range []string{"收入", "9", "晚餐", "後一天", "付款"} {
+			_ = tt.Click(name)
+		}
+		tt.Frame()
+		wantTexts(t, tt, "$120", "拉麵", "玉山・刷卡", "今日 2026/11/12 星期四")
+		if got := access(t, tt, "支出"); !got.Checked && !got.Selected {
+			t.Fatalf("送出期間「支出」選取狀態被改動：%+v", got)
+		}
+		if got := access(t, tt, "午餐"); !got.Checked {
+			t.Fatalf("送出期間「午餐」選取狀態被改動：%+v", got)
+		}
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "已儲存", "拉麵", "$-120")
+	})
+	t.Run("transfer", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		tap(t, tt, "記一筆", "轉帳")
+		tt.Frame()
+		tt.Advance(settleTime)
+		fromRow, ok := tt.Find("玉山")
+		if !ok {
+			t.Fatal("找不到轉出帳戶玉山")
+		}
+		swap := access(t, tt, "對調轉出和轉入").Bounds
+		tt.ClickAt(ui.Point{X: fromRow.X + fromRow.W/2, Y: swap.Y + swap.H + 38})
+		tt.Frame()
+		tap(t, tt, "3", "0", "0")
+		jobs(a).drain()
+		click(t, tt, "OK")
+		tt.Frame()
+		wantTexts(t, tt, "送出中")
+		for _, name := range []string{"OK", "支出", "收入", "轉帳", "對調轉出和轉入", "7", "AC"} {
+			if !access(t, tt, name).Disabled {
+				t.Errorf("送出期間 %q 應為 Disabled", name)
+			}
+		}
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "已儲存")
+	})
+}

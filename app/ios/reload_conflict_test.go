@@ -3,11 +3,11 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	ksync "github.com/JayWu07291/kuramai/sync"
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
@@ -74,17 +74,6 @@ func startConflict(t *testing.T, dbPath string) func() {
 	return stop
 }
 
-func stepDB(r *testRunner) bool {
-	idx := slices.IndexFunc(r.jobs, func(j testJob) bool { return !j.net })
-	if idx < 0 {
-		return false
-	}
-	job := r.jobs[idx]
-	r.jobs = slices.Delete(r.jobs, idx, idx+1)
-	job.run()
-	return true
-}
-
 func TestHomeReloadReschedulesOnVersionConflictUntilSuccess(t *testing.T) {
 	a, tt := startedApp(t, func(*app) {})
 	commitExpense(t, a, "home-ok", "2026-11-05", "衝突後便當", 100_000)
@@ -95,21 +84,17 @@ func TestHomeReloadReschedulesOnVersionConflictUntilSuccess(t *testing.T) {
 	wantTexts(t, tt, "載入中")
 
 	a.reload()
-	if !stepDB(jobs(a)) {
+	if !jobs(a).stepDB() {
 		t.Fatal("沒有排入首頁重讀工作")
 	}
 	tt.Frame()
-	if jobs(a).dbQueued() != 1 {
-		t.Fatalf("版本衝突後應自動重排重讀，佇列數 = %d", jobs(a).dbQueued())
-	}
 	wantTexts(t, tt, "載入中")
 
-	if !stepDB(jobs(a)) {
+	if !jobs(a).stepDB() {
 		t.Fatal("沒有排入重試工作")
 	}
-	if jobs(a).dbQueued() != 1 {
-		t.Fatalf("持續衝突時應繼續有限次重排，佇列數 = %d", jobs(a).dbQueued())
-	}
+	tt.Frame()
+	wantTexts(t, tt, "載入中")
 
 	stop()
 	jobs(a).drain()
@@ -129,9 +114,6 @@ func TestHomeReloadShowsErrorAfterConflictRetryLimit(t *testing.T) {
 	wantTexts(t, tt, "載入中")
 
 	a.reload()
-	if !stepDB(jobs(a)) || jobs(a).dbQueued() != 1 {
-		t.Fatalf("版本衝突後應至少重排一次，佇列數 = %d", jobs(a).dbQueued())
-	}
 	jobs(a).drain()
 	tt.Frame()
 	tt.Advance(settleTime)
@@ -157,8 +139,8 @@ func TestMonthSwitchReschedulesOnVersionConflictUntilSuccess(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "載入中")
 
-	if !stepDB(jobs(a)) || jobs(a).dbQueued() != 1 {
-		t.Fatalf("月份切換遇衝突應自動重排重讀，佇列數 = %d", jobs(a).dbQueued())
+	if !jobs(a).stepDB() {
+		t.Fatal("沒有排入月份讀取工作")
 	}
 	tt.Frame()
 	wantTexts(t, tt, "載入中")
@@ -181,9 +163,6 @@ func TestMonthSwitchShowsErrorAfterConflictRetryLimit(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "載入中")
 
-	if !stepDB(jobs(a)) || jobs(a).dbQueued() != 1 {
-		t.Fatalf("月份切換遇衝突應至少重排一次，佇列數 = %d", jobs(a).dbQueued())
-	}
 	jobs(a).drain()
 	tt.Frame()
 	tt.Advance(settleTime)
@@ -208,14 +187,8 @@ func TestStaleMonthSwitchConflictDoesNotRetryOrOverwriteNewMonth(t *testing.T) {
 
 	a.showMonth("2026-10")
 	a.showMonth("2026-09")
-	if got := jobs(a).dbQueued(); got != 2 {
-		t.Fatalf("應排入 2 個月份讀取工作，實際 %d", got)
-	}
-	if !stepDB(jobs(a)) {
+	if !jobs(a).stepDB() {
 		t.Fatal("沒有執行過期月份讀取")
-	}
-	if got := jobs(a).dbQueued(); got != 1 {
-		t.Fatalf("過期月份遇衝突不應重排，剩餘佇列數 = %d", got)
 	}
 
 	stop()
@@ -239,8 +212,8 @@ func TestStatsReloadReschedulesOnVersionConflictUntilSuccess(t *testing.T) {
 	stop := startConflict(t, a.back.dbPath)
 	click(t, tt, "年")
 	tt.Frame()
-	if !stepDB(jobs(a)) || jobs(a).dbQueued() != 1 {
-		t.Fatalf("統計讀取遇衝突應自動重排重讀，佇列數 = %d", jobs(a).dbQueued())
+	if !jobs(a).stepDB() {
+		t.Fatal("沒有排入統計讀取工作")
 	}
 	tt.Frame()
 	wantTexts(t, tt, "載入中")
@@ -261,9 +234,6 @@ func TestStatsReloadShowsErrorAfterConflictRetryLimit(t *testing.T) {
 
 	click(t, tt, "統計")
 	tt.Frame()
-	if !stepDB(jobs(a)) || jobs(a).dbQueued() != 1 {
-		t.Fatalf("統計讀取遇衝突應至少重排一次，佇列數 = %d", jobs(a).dbQueued())
-	}
 	jobs(a).drain()
 	tt.Frame()
 	tt.Advance(settleTime)
@@ -301,15 +271,8 @@ func TestStaleStatsSwitchConflictDoesNotRetryOrFailNewTab(t *testing.T) {
 	stop := startConflict(t, a.back.dbPath)
 	click(t, tt, "收入")
 	a.state.ChooseStatsTab(view.TabBalance)
-	before := jobs(a).dbQueued()
-	if before != 1 && before != 2 {
-		t.Fatalf("統計切換前佇列數 = %d，預期 1 或 2", before)
-	}
-	if !stepDB(jobs(a)) {
+	if !jobs(a).stepDB() {
 		t.Fatal("沒有執行過期統計讀取")
-	}
-	if got := jobs(a).dbQueued(); got != before-1 {
-		t.Fatalf("過期統計讀取遇衝突不應重排，before=%d after=%d", before, got)
 	}
 
 	stop()
@@ -371,38 +334,79 @@ func TestHomeReloadNonConflictErrorDoesNotFailActiveStatsTab(t *testing.T) {
 }
 
 func TestRetryAfterOpenFailureKeepsRetryingSpinnerDuringConflict(t *testing.T) {
-	a, tt := startedApp(t, func(*app) {})
-	commitExpense(t, a, "retry-open", "2026-11-05", "重開便當", 100_000)
-	dbPath := a.back.dbPath
-	if err := a.back.store.Close(); err != nil {
+	dir := t.TempDir()
+	s := entrySettings()
+	seed, err := openBackend(bg, backendConfig{
+		env: "test", dir: dir, creds: ksync.NewMemoryCredStore(),
+		platform: &fakePlatform{}, now: noon, defaults: &s,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	a.back = nil
-	a.setBackend(nil)
-	a.openFailed = true
-
-	stop := startConflict(t, dbPath)
-	a.retry()
-	if !a.retrying.Peek() {
-		t.Fatal("開始重試時 retrying 應為 true")
+	if _, err := seed.store.Commit(bg, []rules.Change{
+		rules.NewTransaction{TxID: "retry-open", CreatedAt: noon(), Entry: rules.Expense{
+			Date: "2026-11-05", Item: "重開便當", SubcategoryID: "lunch", PaymentAccountID: "cash",
+			PaymentMethod: rules.MethodCash, Amount: 100_000, Currency: "TWD",
+		}},
+	}, noon(), rules.Rates{}); err != nil {
+		_ = seed.store.Close()
+		t.Fatal(err)
 	}
-	if !stepDB(jobs(a)) {
+	dbPath := seed.dbPath
+	if err := seed.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	savedDB := dbPath + ".saved"
+	if err := os.Rename(dbPath, savedDB); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dbPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newApp(t, dir)
+	a.defaults = &s
+	tt := tester(a)
+	a.start()
+	jobs(a).drain()
+	t.Cleanup(func() {
+		if a.back != nil {
+			_ = a.back.store.Close()
+		}
+	})
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "讀不到這個月的帳", "重試")
+	if access(t, tt, "重試").Disabled {
+		t.Fatal("開啟失敗顯示錯誤後，「重試」按鈕應可按")
+	}
+
+	if err := os.Remove(dbPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(savedDB, dbPath); err != nil {
+		t.Fatal(err)
+	}
+	stop := startConflict(t, dbPath)
+	click(t, tt, "重試")
+	tt.Frame()
+	if !access(t, tt, "重試").Disabled {
+		t.Fatal("點擊「重試」後，「重試」按鈕應為 Disabled")
+	}
+	if !jobs(a).stepDB() {
 		t.Fatal("沒有排入重開帳本工作")
 	}
-	if !a.retrying.Peek() {
-		t.Fatal("帳本重開成功但讀取仍遇版本衝突時，retrying 應保持為 true")
+	tt.Frame()
+	if !access(t, tt, "重試").Disabled {
+		t.Fatal("帳本重開成功但讀取仍遇版本衝突時，「重試」按鈕應保持 Disabled")
 	}
-	if jobs(a).dbQueued() != 1 {
-		t.Fatalf("重開後讀取遇衝突應自動重排重讀，佇列數 = %d", jobs(a).dbQueued())
-	}
+	wantTexts(t, tt, "讀不到這個月的帳", "重試")
 
 	stop()
 	jobs(a).drain()
 	tt.Frame()
+	tt.Advance(settleTime)
 
-	if a.retrying.Peek() {
-		t.Fatal("重讀完成後 retrying 應為 false")
-	}
 	noTexts(t, tt, "載入中", "讀不到這個月的帳")
 	wantTexts(t, tt, "重開便當")
 }

@@ -91,12 +91,13 @@ func (a *app) entryBar(e *screen.Entry) {
 }
 
 func (a *app) kindTabs(e *screen.Entry) {
+	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
 	var segs []segment
 	for _, k := range entryKinds {
 		segs = append(segs, segment{
 			key: string(k), label: kindNames[k],
 			on:  func() bool { return e.Kind.Get() == k },
-			off: func() bool { return !slices.Contains(e.Kinds(), k) },
+			off: func() bool { return sending() || !slices.Contains(e.Kinds(), k) },
 			pick: func() {
 				a.entry.kindPager.push(string(k), direction(slices.Index(entryKinds, e.Kind.Peek()), slices.Index(entryKinds, k)))
 				e.ChooseKind(k)
@@ -139,7 +140,7 @@ type gridCell struct {
 	labelFn, textFn  func() string
 	icon             *ui.SVG
 	iconFn           func() *ui.SVG
-	on, other        func() bool
+	on, other, off   func() bool
 	muted            bool
 	pickable         bool
 	act              func()
@@ -148,6 +149,7 @@ type gridCell struct {
 func (a *app) cell(c gridCell) {
 	isOn := func() bool { return c.on != nil && c.on() }
 	isOther := func() bool { return c.other != nil && c.other() }
+	isOff := func() bool { return c.off != nil && c.off() }
 	color := a.color(func(r roles) s.Color {
 		switch {
 		case isOn():
@@ -158,7 +160,10 @@ func (a *app) cell(c gridCell) {
 		return r.Text
 	})
 	el := ui.Column().Key(c.key).Style(s.Height(76), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center), s.Gap(8),
-		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Focusable().OnClick(func() {
+		s.Pressed(s.Opacity(0.6)), s.Disabled(s.Opacity(0.4))).Role(ui.RoleButton).Disabled(isOff).Focusable().OnClick(func() {
+		if ui.Untrack(isOff) {
+			return
+		}
 		if c.pickable {
 			a.platform.Haptic(HapticSelection)
 		}
@@ -197,11 +202,12 @@ func gridOf4(key string, body func()) {
 }
 
 func (a *app) subcategoryGrid(e *screen.Entry, kind rules.Kind) {
+	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
 	sel := ui.NewSelector(e.SubcategoryID)
 	subs := func() []screen.Choice { return e.SubcategoriesFor(kind) }
 	ui.Column().Key("grid-wrap").Style(s.Width(s.Fill), s.Padding(8, 0, 0)).Children(func() {
 		gridOf4("grid", func() {
-			a.cell(gridCell{key: "add", label: "新增子類別", text: "新增", icon: addIcon, muted: true, act: a.state.EntryAddSubcategory})
+			a.cell(gridCell{key: "add", label: "新增子類別", text: "新增", icon: addIcon, muted: true, off: sending, act: a.state.EntryAddSubcategory})
 			ui.ForStore(subs, func(sub screen.Choice) string { return sub.ID }, func(st *ui.Store[screen.Choice]) {
 				id := st.Peek().ID
 				name := st.Select(func(c *screen.Choice) string { return c.Name })
@@ -209,6 +215,7 @@ func (a *app) subcategoryGrid(e *screen.Entry, kind rules.Kind) {
 					key: id, labelFn: name.Get, textFn: name.Get,
 					iconFn:   func() *ui.SVG { return categoryIcon(e.SubcategoryIcon(id)) },
 					on:       func() bool { return sel.Is(id) },
+					off:      sending,
 					pickable: true,
 					act:      func() { e.ChooseSubcategory(id) },
 				})
@@ -233,6 +240,7 @@ func accountIcon(k rules.AccountKind) *ui.SVG {
 }
 
 func (a *app) transferCells(e *screen.Entry) {
+	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
 	fromSel := ui.NewSelector(e.AccountID)
 	toSel := ui.NewSelector(e.ToAccountID)
 	cells := func(key string, chosen, other *ui.Selector[string], pick func(id string)) {
@@ -246,6 +254,7 @@ func (a *app) transferCells(e *screen.Entry) {
 					iconFn:   func() *ui.SVG { return accountIcon(kind.Get()) },
 					on:       func() bool { return chosen.Is(id) },
 					other:    func() bool { return other.Is(id) },
+					off:      sending,
 					pickable: true,
 					act:      func() { pick(id) },
 				})
@@ -261,7 +270,7 @@ func (a *app) transferCells(e *screen.Entry) {
 				from, to := e.AccountID.Peek(), e.ToAccountID.Peek()
 				e.ChooseAccount(to)
 				e.ChooseToAccount(from)
-			})
+			}).Disabled(sending)
 		})
 		cells("to", toSel, fromSel, e.ChooseToAccount)
 	})

@@ -246,7 +246,7 @@ func (a *app) reloadAttempt(attempt int, done func()) {
 }
 
 func (a *app) applyOrRetryReading(r reading, attempt int, done func()) {
-	if errors.Is(r.err, view.ErrVersionConflict) && attempt < readConflictRetries {
+	if shouldRetryConflict(r.err, attempt) {
 		a.reloadAttempt(attempt+1, done)
 		return
 	}
@@ -270,7 +270,7 @@ func (a *app) reloadMonthAttempt(month string, attempt int) {
 		if month != a.state.Month.Peek() {
 			return
 		}
-		if errors.Is(r.err, view.ErrVersionConflict) && attempt < readConflictRetries {
+		if shouldRetryConflict(r.err, attempt) {
 			a.reloadMonthAttempt(month, attempt+1)
 			return
 		}

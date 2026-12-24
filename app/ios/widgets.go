@@ -504,7 +504,7 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 				if action.secondary {
 					kind = pillPage
 				}
-				pill := a.pillOf(action.label, kind, false, nil, action.do).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
+				pill := a.pillOf(action.label, kind, false, action.busy, action.do).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
 				if action.icon != nil {
 					spin := spinWhile(action.busy)
 					pill.Children(func() {

@@ -94,6 +94,17 @@ func (r *testRunner) drainKind(net bool) {
 func (r *testRunner) drainDB()  { r.drainKind(false) }
 func (r *testRunner) drainNet() { r.drainKind(true) }
 
+func (r *testRunner) stepDB() bool {
+	idx := slices.IndexFunc(r.jobs, func(j testJob) bool { return !j.net })
+	if idx < 0 {
+		return false
+	}
+	job := r.jobs[idx]
+	r.jobs = slices.Delete(r.jobs, idx, idx+1)
+	job.run()
+	return true
+}
+
 func (r *testRunner) dbQueued() int {
 	n := 0
 	for _, j := range r.jobs {
