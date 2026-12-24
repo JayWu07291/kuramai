@@ -13,7 +13,10 @@ import (
 	"time"
 )
 
-const maxErrorBody = 512
+const (
+	maxErrorBody       = 512
+	DefaultHTTPTimeout = 30 * time.Second
+)
 
 type S3Config struct {
 	Endpoint        string
@@ -21,6 +24,7 @@ type S3Config struct {
 	AccessKeyID     string
 	SecretAccessKey string
 	HTTP            *http.Client
+	Timeout         time.Duration
 	Now             func() time.Time
 }
 
@@ -33,7 +37,7 @@ type ObjectMeta struct {
 type S3Client interface {
 	PutObjectIfNoneMatch(ctx context.Context, key string, body []byte) error
 	GetObject(ctx context.Context, key string) ([]byte, error)
-	ListObjectsV2(ctx context.Context, prefix string) ([]ObjectMeta, error)
+	ListObjectsV2(ctx context.Context, prefix, startAfter string) ([]ObjectMeta, error)
 	DeleteObject(ctx context.Context, key string) error
 }
 
@@ -44,7 +48,11 @@ type s3Client struct {
 
 func NewS3Client(cfg S3Config) S3Client {
 	if cfg.HTTP == nil {
-		cfg.HTTP = http.DefaultClient
+		timeout := cfg.Timeout
+		if timeout <= 0 {
+			timeout = DefaultHTTPTimeout
+		}
+		cfg.HTTP = &http.Client{Timeout: timeout}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -136,11 +144,14 @@ type listBucketResult struct {
 	NextContinuationToken string `xml:"NextContinuationToken"`
 }
 
-func (c *s3Client) ListObjectsV2(ctx context.Context, prefix string) ([]ObjectMeta, error) {
+func (c *s3Client) ListObjectsV2(ctx context.Context, prefix, startAfter string) ([]ObjectMeta, error) {
 	var out []ObjectMeta
 	token := ""
 	for {
 		q := url.Values{"list-type": {"2"}, "prefix": {prefix}}
+		if startAfter != "" && token == "" {
+			q.Set("start-after", startAfter)
+		}
 		if token != "" {
 			q.Set("continuation-token", token)
 		}

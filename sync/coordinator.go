@@ -228,8 +228,8 @@ func (c *Coordinator) markSynced(st SyncState, seq uint64, version int64) (SyncS
 	return st, c.saveState(st)
 }
 
-func listSnapshots(ctx context.Context, client S3Client, prefix string) ([]SnapshotSummary, error) {
-	objs, err := client.ListObjectsV2(ctx, prefix)
+func listSnapshots(ctx context.Context, client S3Client, prefix, startAfter string) ([]SnapshotSummary, error) {
+	objs, err := client.ListObjectsV2(ctx, prefix, startAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -359,13 +359,17 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 		}
 		return res, err
 	}
-	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	startAfter := ""
+	if st.SyncedSeq > 0 {
+		startAfter = snapshotKey(st.SyncedSeq)
+	}
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix, startAfter)
 	if err != nil {
 		return PullResult{}, c.recordAuthFailure(st, err)
 	}
 	head := headSeq(snaps)
 	if head <= st.SyncedSeq {
-		return PullResult{RemoteSeq: head}, nil
+		return PullResult{RemoteSeq: st.SyncedSeq}, nil
 	}
 	local, err := c.cfg.Store.LedgerVersion(ctx)
 	if err != nil {
@@ -467,7 +471,7 @@ func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq u
 	err = s.client.PutObjectIfNoneMatch(ctx, snapshotKey(seq), blob)
 	if errors.Is(err, ErrPreconditionFailed) {
 		head := SnapshotSummary{Seq: seq, ObjectKey: snapshotKey(seq)}
-		snaps, lerr := listSnapshots(ctx, s.client, snapshotPrefix)
+		snaps, lerr := listSnapshots(ctx, s.client, snapshotPrefix, "")
 		if errors.Is(lerr, ErrAuthFailed) {
 			return PushResult{}, c.recordAuthFailure(st, lerr)
 		}
@@ -512,7 +516,7 @@ func (c *Coordinator) shouldCleanup(st SyncState) bool {
 func (c *Coordinator) cleanup(ctx context.Context, client S3Client, st SyncState) {
 	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
-	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
+	snaps, err := listSnapshots(ctx, client, snapshotPrefix, "")
 	if err != nil {
 		return
 	}
@@ -538,7 +542,7 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 	if st.Status != StatusDiverged {
 		return fmt.Errorf("目前沒有版本分歧，狀態是 %s", st.Status)
 	}
-	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix, "")
 	if err != nil {
 		return c.recordAuthFailure(st, err)
 	}
@@ -567,7 +571,7 @@ func (c *Coordinator) ListSnapshots(ctx context.Context) ([]SnapshotSummary, err
 	if err != nil {
 		return nil, err
 	}
-	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix, "")
 	if err != nil {
 		return nil, c.recordAuthFailure(st, err)
 	}
@@ -586,7 +590,7 @@ func extraKeys(recoveryKey string) (map[string][]byte, error) {
 }
 
 func (c *Coordinator) find(ctx context.Context, s session, seq uint64) (SnapshotSummary, error) {
-	snaps, err := listSnapshots(ctx, s.client, snapshotKey(seq))
+	snaps, err := listSnapshots(ctx, s.client, snapshotKey(seq), "")
 	if err != nil {
 		return SnapshotSummary{}, err
 	}
@@ -638,7 +642,7 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 	if _, _, err := c.cfg.Store.InspectBytes(ctx, raw, c.cfg.MaxUserVersion); err != nil {
 		return err
 	}
-	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix)
+	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix, "")
 	if err != nil {
 		return c.recordAuthFailure(st, err)
 	}
@@ -705,7 +709,7 @@ func (c *Coordinator) rotationFailure(st SyncState, newToken bool, err error) er
 }
 
 func (c *Coordinator) loadRotationSource(ctx context.Context, current Credentials, st SyncState, client S3Client) (rotationSource, error) {
-	snaps, err := listSnapshots(ctx, client, snapshotPrefix)
+	snaps, err := listSnapshots(ctx, client, snapshotPrefix, "")
 	if err != nil {
 		return rotationSource{}, err
 	}
