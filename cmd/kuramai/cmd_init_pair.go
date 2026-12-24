@@ -121,6 +121,10 @@ func (c *cli) runRotateKey(ctx context.Context, args []string) error {
 
 	recoveryKey, err := ec.coord.RotateKey(ctx, ak, sk)
 	if err != nil {
+		if recoveryKey != "" {
+			_, _ = fmt.Fprintf(c.d.stdout, "新快照已上傳至 R2，但本機金鑰輪換未完成。\n必須保存以下復原金鑰（建議存入 1Password），以免無法解密雲端最新快照：\n%s\n",
+				recoveryKey)
+		}
 		return err
 	}
 	_, _ = fmt.Fprintf(c.d.stdout, "已完成 %s 環境金鑰輪換並上傳新快照。\n請立即將以下新復原金鑰存入 1Password，並重新執行 kuramai pair --env %s 配對手機：\n%s\n",
