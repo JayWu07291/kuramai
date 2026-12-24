@@ -13,6 +13,13 @@ var kindNames = map[rules.Kind]string{rules.KindExpense: "支出", rules.KindInc
 
 const formSpace = 520
 
+func wantedItems(e *screen.Entry) string {
+	if id, ok := e.ItemsWanted(); ok {
+		return id
+	}
+	return ""
+}
+
 func (a *app) entryView(e *screen.Entry) {
 	a.entry.kindPager = newPager(string(e.Kind.Peek()))
 	ui.Watch(e.Kind.Get, func(k, _ rules.Kind) {
@@ -20,12 +27,7 @@ func (a *app) entryView(e *screen.Entry) {
 			a.entry.kindPager.jump(string(k))
 		}
 	})
-	ui.Watch(func() string {
-		if id, ok := e.ItemsWanted(); ok {
-			return id
-		}
-		return ""
-	}, func(id, _ string) {
+	ui.Watch(func() string { return wantedItems(e) }, func(id, _ string) {
 		if id != "" {
 			a.readItems(id)
 		}
@@ -72,7 +74,7 @@ func (a *app) entryView(e *screen.Entry) {
 }
 
 func (a *app) entryBar(e *screen.Entry) {
-	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
+	sending := func() bool { return entrySending(e) }
 	ui.Row().Key("entry-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(64), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
 			a.bareIcon("關閉", closeIcon, 24, nil, a.state.CloseEntry).Disabled(sending)
@@ -91,7 +93,7 @@ func (a *app) entryBar(e *screen.Entry) {
 }
 
 func (a *app) kindTabs(e *screen.Entry) {
-	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
+	sending := func() bool { return entrySending(e) }
 	var segs []segment
 	for _, k := range entryKinds {
 		segs = append(segs, segment{
@@ -152,15 +154,15 @@ func (a *app) cell(c gridCell) {
 	isOff := func() bool { return c.off != nil && c.off() }
 	color := a.color(func(r roles) s.Color {
 		switch {
+		case isOff() || c.muted || isOther():
+			return r.TextMuted
 		case isOn():
 			return r.Accent
-		case c.muted || isOther():
-			return r.TextMuted
 		}
 		return r.Text
 	})
 	el := ui.Column().Key(c.key).Style(s.Height(76), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center), s.Gap(8),
-		s.Pressed(s.Opacity(0.6)), s.Disabled(s.Opacity(0.4))).Role(ui.RoleButton).Disabled(isOff).Focusable().OnClick(func() {
+		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Disabled(isOff).Focusable().OnClick(func() {
 		if ui.Untrack(isOff) {
 			return
 		}
@@ -202,7 +204,7 @@ func gridOf4(key string, body func()) {
 }
 
 func (a *app) subcategoryGrid(e *screen.Entry, kind rules.Kind) {
-	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
+	sending := func() bool { return entrySending(e) }
 	sel := ui.NewSelector(e.SubcategoryID)
 	subs := func() []screen.Choice { return e.SubcategoriesFor(kind) }
 	ui.Column().Key("grid-wrap").Style(s.Width(s.Fill), s.Padding(8, 0, 0)).Children(func() {
@@ -217,7 +219,15 @@ func (a *app) subcategoryGrid(e *screen.Entry, kind rules.Kind) {
 					on:       func() bool { return sel.Is(id) },
 					off:      sending,
 					pickable: true,
-					act:      func() { e.ChooseSubcategory(id) },
+					act: func() {
+						same := e.SubcategoryID.Peek() == id
+						e.ChooseSubcategory(id)
+						if same {
+							if wanted := ui.Untrack(func() string { return wantedItems(e) }); wanted != "" {
+								a.readItems(wanted)
+							}
+						}
+					},
 				})
 			})
 			ui.Show(func() bool { return len(subs()) == 0 }, func() {
@@ -240,7 +250,7 @@ func accountIcon(k rules.AccountKind) *ui.SVG {
 }
 
 func (a *app) transferCells(e *screen.Entry) {
-	sending := func() bool { return e.Change.Get().State == screen.ChangeSending }
+	sending := func() bool { return entrySending(e) }
 	fromSel := ui.NewSelector(e.AccountID)
 	toSel := ui.NewSelector(e.ToAccountID)
 	cells := func(key string, chosen, other *ui.Selector[string], pick func(id string)) {

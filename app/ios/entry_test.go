@@ -261,40 +261,56 @@ func TestEntrySubmitRejectedByLedgerKeepsInputsAndUpdatesNoPreferences(t *testin
 }
 
 func TestFailedItemUsageReadRetriesWhenSubcategoryIsSelectedAgain(t *testing.T) {
-	a, tt := startedApp(t, func(*app) {})
-	tx := rules.NewTransaction{
-		TxID:      screen.NewID(),
-		CreatedAt: noon(),
-		Entry: rules.Expense{
-			Date: today, SubcategoryID: "lunch", Item: "牛肉麵",
-			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 160_000, Currency: "TWD",
-		},
+	setup := func(t *testing.T) (*app, *appTester) {
+		t.Helper()
+		a, tt := startedApp(t, func(*app) {})
+		tx := rules.NewTransaction{
+			TxID:      screen.NewID(),
+			CreatedAt: noon(),
+			Entry: rules.Expense{
+				Date: today, SubcategoryID: "lunch", Item: "牛肉麵",
+				PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 160_000, Currency: "TWD",
+			},
+		}
+		if _, err := a.back.store.Commit(bg, []rules.Change{tx}, noon(), rules.Rates{}); err != nil {
+			t.Fatal(err)
+		}
+		dbPath := a.back.dbPath
+		if err := a.back.store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		tap(t, tt, "記一筆", "午餐")
+		jobs(a).drain()
+		tt.Frame()
+		noTexts(t, tt, "牛肉麵")
+		reopened, err := ledger.Open(bg, dbPath, ledger.OpenOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := *a.back
+		next.store = reopened
+		a.back = &next
+		a.setBackend(&next)
+		return a, tt
 	}
-	if _, err := a.back.store.Commit(bg, []rules.Change{tx}, noon(), rules.Rates{}); err != nil {
-		t.Fatal(err)
-	}
-	dbPath := a.back.dbPath
-	if err := a.back.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	tap(t, tt, "記一筆", "午餐")
-	jobs(a).drain()
-	tt.Frame()
-	noTexts(t, tt, "牛肉麵")
-	reopened, err := ledger.Open(bg, dbPath, ledger.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := *a.back
-	next.store = reopened
-	a.back = &next
-	a.setBackend(&next)
-	tap(t, tt, "晚餐")
-	jobs(a).drain()
-	tap(t, tt, "午餐")
-	jobs(a).drain()
-	tt.Frame()
-	wantTexts(t, tt, "常用品項：牛肉麵")
+
+	t.Run("re-tap same subcategory", func(t *testing.T) {
+		a, tt := setup(t)
+		tap(t, tt, "午餐")
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "常用品項：牛肉麵")
+	})
+
+	t.Run("switch away and back", func(t *testing.T) {
+		a, tt := setup(t)
+		tap(t, tt, "晚餐")
+		jobs(a).drain()
+		tap(t, tt, "午餐")
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "常用品項：牛肉麵")
+	})
 }
 
 func TestEntryControlsAreDisabledWhileSending(t *testing.T) {

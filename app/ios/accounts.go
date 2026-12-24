@@ -481,7 +481,7 @@ func (a *app) accountForm(f *screen.AccountForm) {
 				Role(ui.RoleButton).Label("收起計算機").Focusable().OnClick(func() { a.accounts.pad.Set(false) }).Children(func() {
 				a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
-			a.calculator(func() *screen.Calculator { return f.Opening }, f.Press, func() bool { return !sending() }, func() { a.accounts.pad.Set(false) })
+			a.calculator(func() *screen.Calculator { return f.Opening }, f.Press, func() bool { return !sending() }, func() { a.accounts.pad.Set(false) }, nil)
 		})
 	})
 	ui.Show(func() bool { return f.Editing() || !a.accounts.pad.Get() }, func() {
@@ -798,6 +798,7 @@ func (a *app) openingPad(f *screen.OpeningForm) {
 		f.Press,
 		func() bool { return f.Change.Get().State != screen.ChangeSending },
 		a.saveOpening,
+		nil,
 	)
 }
 
@@ -971,6 +972,7 @@ func (a *app) cashCountPad(f *screen.CashCountForm) {
 		f.Press,
 		func() bool { return f.Change.Get().State != screen.ChangeSending && !f.Actual.Blank() },
 		a.saveCashCount,
+		nil,
 	)
 }
 
@@ -1054,5 +1056,6 @@ func (a *app) sellPad(f *screen.SellForm) {
 			return f.Change.Get().State != screen.ChangeSending && !missing
 		},
 		a.saveSale,
+		nil,
 	)
 }
