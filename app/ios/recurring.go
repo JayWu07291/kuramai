@@ -76,12 +76,12 @@ func thirdWidth() float32 { return (ui.Current().Size().Get().Width - 2*pageX - 
 
 func (a *app) recurringPages() {
 	ui.Show(a.state.RecurringOpen, a.recurringPage)
-	ui.Watch(a.state.RecurringForm.Get, func(f, _ *screen.RecurringForm) {
+	ui.Watch(a.state.RecurringState.RecurringForm.Get, func(f, _ *screen.RecurringForm) {
 		if f == nil {
 			a.resetRecurringOverlays()
 		}
 	})
-	ui.DynamicOn(a.state.RecurringForm.Get, func(f *screen.RecurringForm) {
+	ui.DynamicOn(a.state.RecurringState.RecurringForm.Get, func(f *screen.RecurringForm) {
 		if f == nil {
 			return
 		}
@@ -696,7 +696,7 @@ func (a *app) askDialog(open *ui.Signal[bool], question func() string, detail, a
 }
 
 func (a *app) saveRecurring() {
-	f := a.state.RecurringForm.Peek()
+	f := a.state.RecurringState.RecurringForm.Peek()
 	if f == nil || !ui.Untrack(f.CanSave) {
 		return
 	}
@@ -708,7 +708,7 @@ func (a *app) saveRecurring() {
 }
 
 func (a *app) sendRecurring() {
-	f := a.state.RecurringForm.Peek()
+	f := a.state.RecurringState.RecurringForm.Peek()
 	if f == nil {
 		return
 	}
@@ -716,7 +716,7 @@ func (a *app) sendRecurring() {
 }
 
 func (a *app) resumeRecurring() {
-	f := a.state.RecurringForm.Peek()
+	f := a.state.RecurringState.RecurringForm.Peek()
 	if f == nil {
 		return
 	}

@@ -155,7 +155,7 @@ func (a *app) initSignals() {
 	if a.look != nil {
 		return
 	}
-	a.look = ui.NewMemo(func() look { return lookOf(a.state.Themes.Get()) })
+	a.look = ui.NewMemo(func() look { return lookOf(a.state.ThemeState.Themes.Get()) })
 	a.toast = ui.NewSignal(toastNote{})
 	a.openSwipe = ui.NewSignal("")
 	a.retrying = ui.NewSignal(false)

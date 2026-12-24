@@ -63,7 +63,7 @@ func (a *App) Ring() Ring {
 	month := a.HomeState.Month.Get()
 	thisMonth := a.thisMonth.Get()
 	r := Ring{Mode: mode, Big: Unknown}
-	b := a.Budget.Get()
+	b := a.BudgetState.Budget.Get()
 	budgetShown := home.Ready && b != nil && b.Month == month
 	if home.Ready {
 		expense, income := max(0, a.HomeState.homeData.Expense), max(0, a.HomeState.homeData.Income)
@@ -352,7 +352,7 @@ func (a *App) shownTransaction(id string) (rules.TransactionRow, bool) {
 			}
 		}
 	}
-	for _, tv := range a.StatsDrill.Peek().Rows {
+	for _, tv := range a.StatsState.StatsDrill.Peek().Rows {
 		if tv.Row.ID == id {
 			return tv.Row, true
 		}

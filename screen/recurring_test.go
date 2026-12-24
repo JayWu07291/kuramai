@@ -80,7 +80,7 @@ func saveRecurring(t *testing.T, a *screen.App) screen.Submission {
 	t.Helper()
 	sub, ok := a.RecurringSave(noon())
 	if !ok {
-		t.Fatalf("不能儲存：%+v", a.RecurringForm.Peek().Change.Peek())
+		t.Fatalf("不能儲存：%+v", a.RecurringState.RecurringForm.Peek().Change.Peek())
 	}
 	return sub
 }
@@ -88,7 +88,7 @@ func saveRecurring(t *testing.T, a *screen.App) screen.Submission {
 func TestANewRecurringRuleStartsTomorrowMonthlyOnTodaysDayAndSavesOnlyTheRule(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	if f.Editing() || f.Title() != "新增定期交易" {
 		t.Errorf("頁面名稱 %q", f.Title())
 	}
@@ -126,7 +126,7 @@ func TestANewRecurringRuleStartsTomorrowMonthlyOnTodaysDayAndSavesOnlyTheRule(t 
 func TestAStartDateInThePastSavesTheRuleWithEveryPassedScheduledDateInOneCommit(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.Item.Set("房租")
 	typeRuleAmount(f, "15000")
 	f.ToggleMonthDay(12)
@@ -163,7 +163,7 @@ func TestAStartDateInThePastSavesTheRuleWithEveryPassedScheduledDateInOneCommit(
 func TestEditingARuleKeepsItsCursorAndOnlyFillsScheduledDatesAfterLastGenerated(t *testing.T) {
 	a := recurringApp(t, rentRule())
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	if !f.Editing() || f.Title() != "修改定期交易" || f.AmountText() != "$-15,000" || f.PastNote() != "已產生 11 次" {
 		t.Fatalf("修改表單 %q／%q／%q", f.Title(), f.AmountText(), f.PastNote())
 	}
@@ -188,7 +188,7 @@ func TestTheCountCannotGoBelowWhatWasAlreadyGenerated(t *testing.T) {
 	r.EndKind, r.EndCount = rules.EndCount, 12
 	a := recurringApp(t, r)
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.StepCount(-5)
 	if f.CountText() != "12 次" || f.MinCount() != 12 {
 		t.Errorf("已產生 11 次時減到 %s，最少 %d 次", f.CountText(), f.MinCount())
@@ -205,12 +205,12 @@ func TestStoppingAndRestartingSendsTheirOwnChangesAndRestartsTomorrow(t *testing
 		t.Fatalf("停止送出 %+v（%v）", sub, ok)
 	}
 	a.ChangeSent(sub.ID, nil)
-	if a.RecurringForm.Peek() != nil {
+	if a.RecurringState.RecurringForm.Peek() != nil {
 		t.Error("停止後表單沒有關")
 	}
 	b := recurringApp(t, stopped)
 	b.EditRecurring("rent")
-	f := b.RecurringForm.Get()
+	f := b.RecurringState.RecurringForm.Get()
 	if f.CanSave() || f.NextText() != "已停止" || f.HasSchedule() {
 		t.Errorf("停止的定期交易能儲存 %v、下一次 %q", f.CanSave(), f.NextText())
 	}
@@ -226,7 +226,7 @@ func TestStoppingAndRestartingSendsTheirOwnChangesAndRestartsTomorrow(t *testing
 func TestTheScheduleShowsAtMostTwelveMonthsWithinThreeYears(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.Freq.Set(rules.FreqWeekly)
 	for d := 1; d <= 7; d++ {
 		if !f.WeekdayOn(d) {
@@ -252,7 +252,7 @@ func TestTheScheduleShowsAtMostTwelveMonthsWithinThreeYears(t *testing.T) {
 func TestATransferRuleOnlyMovesBetweenAccountsOfTheSameCurrency(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.SetKind(rules.KindTransfer)
 	if f.AccountText() != "現金" || f.ToAccountText() != "玉山" || strings.Join(names(f.ToAccountChoices()), ",") != "玉山" {
 		t.Errorf("轉帳 %s → %s，轉入可選 %v", f.AccountText(), f.ToAccountText(), names(f.ToAccountChoices()))
@@ -269,7 +269,7 @@ func TestATransferRuleOnlyMovesBetweenAccountsOfTheSameCurrency(t *testing.T) {
 	}
 	b := recurringApp(t)
 	b.NewRecurring()
-	g := b.RecurringForm.Get()
+	g := b.RecurringState.RecurringForm.Get()
 	g.SetKind(rules.KindIncome)
 	if g.SubcategoryText() != "薪資" || len(g.SubcategoryGroups()) != 2 || g.SubcategoryGroups()[0].Name != "薪水" {
 		t.Errorf("收入的子類別 %q／%+v", g.SubcategoryText(), g.SubcategoryGroups())
@@ -279,7 +279,7 @@ func TestATransferRuleOnlyMovesBetweenAccountsOfTheSameCurrency(t *testing.T) {
 func TestSwitchingAnEndlessRuleToAnEndDateStartsFromTheEndOfNextYear(t *testing.T) {
 	a := recurringApp(t, rentRule())
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.EndKind.Set(rules.EndUntil)
 	if f.EndDate.Get() != "2027-12-31" || f.NextText() != "2026/12/05 星期六" {
 		t.Errorf("改成到某天後結束日 %s、下一次 %q", f.EndDate.Get(), f.NextText())
@@ -291,7 +291,7 @@ func TestEditingKeepsTheRuleCurrencyUntilTheAccountChanges(t *testing.T) {
 	r.ID, r.Item, r.PaymentMethod, r.Amount, r.Currency = "cloud", "雲端", rules.MethodCard, 10_000, "USD"
 	a := recurringApp(t, r)
 	a.EditRecurring("cloud")
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	if f.AmountText() != screen.FormatAmount(-10_000, "USD") {
 		t.Errorf("美元訂閱的金額 %q", f.AmountText())
 	}
@@ -301,7 +301,7 @@ func TestEditingKeepsTheRuleCurrencyUntilTheAccountChanges(t *testing.T) {
 	}
 	b := recurringApp(t, r)
 	b.EditRecurring("cloud")
-	g := b.RecurringForm.Get()
+	g := b.RecurringState.RecurringForm.Get()
 	g.ChooseAccount("cash")
 	if g.Rule().Currency != "TWD" {
 		t.Errorf("改成現金帳戶後幣別 %s", g.Rule().Currency)
@@ -311,7 +311,7 @@ func TestEditingKeepsTheRuleCurrencyUntilTheAccountChanges(t *testing.T) {
 func TestAnOpenFormFollowsTheCursorOfAnotherDevicesGeneration(t *testing.T) {
 	a := recurringApp(t, rentRule())
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.ToggleMonthDay(10)
 	if f.PastCount() != 1 {
 		t.Fatalf("加上 10 日後補記 %d 筆", f.PastCount())
@@ -332,7 +332,7 @@ func TestAnOpenFormFollowsTheCursorOfAnotherDevicesGeneration(t *testing.T) {
 func TestTheScheduleStartsAtTheNextScheduledDateEvenYearsAway(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.Freq.Set(rules.FreqYearly)
 	f.StepInterval(4)
 	if months := f.Schedule(); len(months) != 1 || months[0].Month != "2031-11" || f.NextText() != "2031/11/12 星期三" {
@@ -352,7 +352,7 @@ func TestAnEndedRuleStillShowsItsEndCondition(t *testing.T) {
 func TestAnOpenFormFollowsAStopFromAnotherDevice(t *testing.T) {
 	a := recurringApp(t, rentRule())
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.ToggleMonthDay(10)
 	stopped := rentRule()
 	stopped.Stopped = true
@@ -370,7 +370,7 @@ func TestAnOpenFormFollowsAStopFromAnotherDevice(t *testing.T) {
 func TestAFormLeftOpenOvernightCountsWithTheNewDay(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	typeRuleAmount(f, "100")
 	a.Reopen("2026-12-13")
 	if f.PastCount() != 1 || f.NextText() != "2027/01/12 星期二" {
@@ -383,7 +383,7 @@ func TestATransferAlwaysUsesTheCurrencyOfItsAccounts(t *testing.T) {
 	r.ID, r.PaymentMethod, r.Amount, r.Currency = "cloud", rules.MethodCard, 10_000, "USD"
 	a := recurringApp(t, r)
 	a.EditRecurring("cloud")
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.SetKind(rules.KindTransfer)
 	if f.Rule().Currency != "TWD" || f.AmountText() != "$10" {
 		t.Errorf("改成轉帳後幣別 %s、金額 %q", f.Rule().Currency, f.AmountText())
@@ -393,7 +393,7 @@ func TestATransferAlwaysUsesTheCurrencyOfItsAccounts(t *testing.T) {
 func TestAnEndDateBeforeTheStartIsMarkedOnTheField(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	typeRuleAmount(f, "100")
 	f.EndKind.Set(rules.EndUntil)
 	f.EndDate.Set("2026-11-01")
@@ -409,7 +409,7 @@ func TestAnEndDateBeforeTheStartIsMarkedOnTheField(t *testing.T) {
 func TestForeignBackfillsAreLeftForTheRateFillLikeStartupGeneration(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	f.ChooseAccount("cash-jpy")
 	typeRuleAmount(f, "1000")
 	f.Start.Set("2026-10-01")
@@ -420,7 +420,7 @@ func TestForeignBackfillsAreLeftForTheRateFillLikeStartupGeneration(t *testing.T
 	}
 	b := recurringApp(t)
 	b.NewRecurring()
-	g := b.RecurringForm.Get()
+	g := b.RecurringState.RecurringForm.Get()
 	typeRuleAmount(g, "100")
 	g.Start.Set("2026-10-01")
 	if sub := saveRecurring(t, b); len(sub.Unavailable) != 0 {
@@ -431,7 +431,7 @@ func TestForeignBackfillsAreLeftForTheRateFillLikeStartupGeneration(t *testing.T
 func TestAnItemLiterallyNamedNoneIsStillAnItem(t *testing.T) {
 	a := recurringApp(t)
 	a.NewRecurring()
-	f := a.RecurringForm.Get()
+	f := a.RecurringState.RecurringForm.Get()
 	if !f.ItemBlank() {
 		t.Error("沒有品項時要算空白")
 	}

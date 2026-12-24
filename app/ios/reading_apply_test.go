@@ -68,7 +68,7 @@ func readingApplyFixture(t *testing.T) (screen.App, rules.Settings, rules.Settin
 	st.SetHomeMonth(initialHome)
 	st.OpenEntry("2026-11-12")
 	st.EditRecurring("rent")
-	form := st.RecurringForm.Peek()
+	form := st.RecurringState.RecurringForm.Peek()
 	form.ToggleMonthDay(10)
 	if form.PastCount() != 1 {
 		t.Fatalf("前置條件：PastCount = %d，要 1", form.PastCount())

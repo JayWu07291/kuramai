@@ -24,28 +24,28 @@ type StatsPage struct {
 	Bucket                                string
 }
 
-func (a *App) StatsPages() []StatsPage { return a.stats.pages.Get() }
+func (a *App) StatsPages() []StatsPage { return a.StatsState.pages.Get() }
 
 func (a *App) OpenStatsPage(p StatsPage) {
-	a.stats.pages.Set(append(slices.Clone(a.stats.pages.Peek()), p))
+	a.StatsState.pages.Set(append(slices.Clone(a.StatsState.pages.Peek()), p))
 }
 
 func (a *App) CloseStatsPage() {
-	st := a.stats.pages.Peek()
+	st := a.StatsState.pages.Peek()
 	if len(st) > 0 {
-		a.stats.pages.Set(slices.Clone(st[:len(st)-1]))
+		a.StatsState.pages.Set(slices.Clone(st[:len(st)-1]))
 	}
 	a.forgetDrill()
 }
 
 func (a *App) CloseStatsPages() {
-	a.stats.pages.Set(nil)
+	a.StatsState.pages.Set(nil)
 	a.forgetDrill()
 }
 
 func (a *App) forgetDrill() {
-	if !slices.ContainsFunc(a.stats.pages.Peek(), func(p StatsPage) bool { return p.Kind == StatsPageList }) {
-		a.StatsDrill.Set(StatsDrillResults{})
+	if !slices.ContainsFunc(a.StatsState.pages.Peek(), func(p StatsPage) bool { return p.Kind == StatsPageList }) {
+		a.StatsState.StatsDrill.Set(StatsDrillResults{})
 	}
 }
 
@@ -110,7 +110,7 @@ func (a *App) drillFilter(p StatsPage) view.StatsDrillFilter {
 }
 
 func (a *App) StatsDrillWanted() (view.StatsDrillFilter, bool) {
-	st := a.stats.pages.Get()
+	st := a.StatsState.pages.Get()
 	for _, p := range slices.Backward(st) {
 		if p.Kind == StatsPageList {
 			return a.drillFilter(p), true
@@ -128,13 +128,13 @@ func (a *App) drillStillWanted(filter view.StatsDrillFilter) bool {
 
 func (a *App) SetStatsDrillDown(filter view.StatsDrillFilter, rows []view.TransactionView) {
 	if a.drillStillWanted(filter) {
-		a.StatsDrill.Set(StatsDrillResults{Filter: filter, Rows: rows, Ready: true})
+		a.StatsState.StatsDrill.Set(StatsDrillResults{Filter: filter, Rows: rows, Ready: true})
 	}
 }
 
 func (a *App) StatsDrillFailed(filter view.StatsDrillFilter, err error) {
 	if a.drillStillWanted(filter) {
-		a.StatsDrill.Set(StatsDrillResults{Filter: filter, Ready: true, Error: errorText(err)})
+		a.StatsState.StatsDrill.Set(StatsDrillResults{Filter: filter, Ready: true, Error: errorText(err)})
 	}
 }
 
@@ -201,7 +201,7 @@ func (a *App) StatsList(p StatsPage) StatsList {
 			}
 		}
 	}
-	r := a.StatsDrill.Get()
+	r := a.StatsState.StatsDrill.Get()
 	switch {
 	case !r.Ready || r.Filter != a.drillFilter(p):
 		return l
@@ -272,19 +272,19 @@ type RangeDraft struct {
 	Start, End, Focus, View *ui.Signal[string]
 }
 
-func (a *App) StatsRangeDraft() *RangeDraft { return a.stats.draft.Get() }
+func (a *App) StatsRangeDraft() *RangeDraft { return a.StatsState.draft.Get() }
 
 func (a *App) OpenStatsRange() {
-	r := a.stats.span.Peek()
-	a.stats.draft.Set(&RangeDraft{Start: ui.NewSignal(r.Start), End: ui.NewSignal(r.End), Focus: ui.NewSignal(RangeStart), View: ui.NewSignal(MonthOf(r.Start))})
+	r := a.StatsState.span.Peek()
+	a.StatsState.draft.Set(&RangeDraft{Start: ui.NewSignal(r.Start), End: ui.NewSignal(r.End), Focus: ui.NewSignal(RangeStart), View: ui.NewSignal(MonthOf(r.Start))})
 }
 
-func (a *App) CloseStatsRange() { a.stats.draft.Set(nil) }
+func (a *App) CloseStatsRange() { a.StatsState.draft.Set(nil) }
 
 func (a *App) RangeDayOff(date string) bool { return date > a.today.Get() }
 
 func (a *App) FocusRange(which string) {
-	d := a.stats.draft.Peek()
+	d := a.StatsState.draft.Peek()
 	if d == nil {
 		return
 	}
@@ -297,7 +297,7 @@ func (a *App) FocusRange(which string) {
 }
 
 func (a *App) PickRangeDay(date string) {
-	d := a.stats.draft.Peek()
+	d := a.StatsState.draft.Peek()
 	if d == nil || date > a.today.Peek() {
 		return
 	}
@@ -317,14 +317,14 @@ func (a *App) PickRangeDay(date string) {
 }
 
 func (a *App) firstMonth() string {
-	if f := a.stats.first.Get(); f != "" {
+	if f := a.StatsState.first.Get(); f != "" {
 		return MonthOf(f)
 	}
 	return ""
 }
 
 func (a *App) RangeViewStepper() StatsStepper {
-	d := a.stats.draft.Get()
+	d := a.StatsState.draft.Get()
 	if d == nil {
 		return StatsStepper{}
 	}
@@ -334,7 +334,7 @@ func (a *App) RangeViewStepper() StatsStepper {
 }
 
 func (a *App) StepRangeView(delta int) {
-	d := a.stats.draft.Peek()
+	d := a.StatsState.draft.Peek()
 	if d == nil {
 		return
 	}
@@ -358,10 +358,10 @@ func (a *App) RangeChips() []RangeChip {
 		{Label: "今年", Start: today[:4] + "-01-01", End: today},
 		{Label: "去年", Start: strconv.Itoa(y-1) + "-01-01", End: strconv.Itoa(y-1) + "-12-31"},
 	}
-	if first := a.stats.first.Get(); first != "" {
+	if first := a.StatsState.first.Get(); first != "" {
 		chips = append(chips, RangeChip{Label: "全部期間", Start: first, End: today})
 	}
-	if d := a.stats.draft.Get(); d != nil {
+	if d := a.StatsState.draft.Get(); d != nil {
 		for i := range chips {
 			chips[i].On = chips[i].Start == d.Start.Get() && chips[i].End == d.End.Get()
 		}
@@ -370,7 +370,7 @@ func (a *App) RangeChips() []RangeChip {
 }
 
 func (a *App) ChooseRangeChip(c RangeChip) {
-	d := a.stats.draft.Peek()
+	d := a.StatsState.draft.Peek()
 	if d == nil {
 		return
 	}
@@ -380,10 +380,10 @@ func (a *App) ChooseRangeChip(c RangeChip) {
 }
 
 func (a *App) ApplyStatsRangeDraft() {
-	d := a.stats.draft.Peek()
+	d := a.StatsState.draft.Peek()
 	if d == nil {
 		return
 	}
 	a.ApplyStatsRange(d.Start.Peek(), d.End.Peek())
-	a.stats.draft.Set(nil)
+	a.StatsState.draft.Set(nil)
 }

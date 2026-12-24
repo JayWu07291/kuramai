@@ -20,19 +20,19 @@ func newThemeUI() themeUI {
 	return themeUI{open: ui.NewSignal(false), picker: ui.NewSignal("")}
 }
 
-func (a *App) OpenThemes() { a.themes.open.Set(true) }
+func (a *App) OpenThemes() { a.ThemeState.open.Set(true) }
 
 func (a *App) CloseThemes() {
-	a.themes.open.Set(false)
+	a.ThemeState.open.Set(false)
 	a.CloseThemePicker()
 }
 
-func (a *App) ThemesOpen() bool { return a.themes.open.Get() }
+func (a *App) ThemesOpen() bool { return a.ThemeState.open.Get() }
 
 func (a *App) SetAppearance(m AppearanceMode) {
-	st := a.Themes.Peek()
+	st := a.ThemeState.Themes.Peek()
 	st.Appearance = m
-	a.Themes.Set(st)
+	a.ThemeState.Themes.Set(st)
 }
 
 func modeOf(dark bool) string {
@@ -42,17 +42,17 @@ func modeOf(dark bool) string {
 	return string(AppearanceLight)
 }
 
-func (a *App) OpenThemePicker(dark bool) { a.themes.picker.Set(modeOf(dark)) }
+func (a *App) OpenThemePicker(dark bool) { a.ThemeState.picker.Set(modeOf(dark)) }
 
 func (a *App) CloseThemePicker() {
-	a.themes.picker.Set("")
-	a.ThemeDraft.Set(nil)
+	a.ThemeState.picker.Set("")
+	a.ThemeState.ThemeDraft.Set(nil)
 }
 
-func (a *App) ThemePicker() string { return a.themes.picker.Get() }
+func (a *App) ThemePicker() string { return a.ThemeState.picker.Get() }
 
 func (a *App) ThemeChoices(mode, group string) []Theme {
-	return slices.DeleteFunc(a.Themes.Get().Themes(), func(t Theme) bool { return t.Mode != mode || t.Group != group })
+	return slices.DeleteFunc(a.ThemeState.Themes.Get().Themes(), func(t Theme) bool { return t.Mode != mode || t.Group != group })
 }
 
 func indexOfTheme(list []Theme, id string) int {
@@ -68,15 +68,15 @@ func (s ThemeStore) find(id string) (Theme, bool) {
 }
 
 func (a *App) ThemePicked(id string) bool {
-	st := a.Themes.Get()
+	st := a.ThemeState.Themes.Get()
 	t, ok := st.find(id)
 	return ok && st.Active(t.Dark()).ID == id
 }
 
 func (a *App) PickTheme(id string) {
-	st := a.Themes.Peek()
+	st := a.ThemeState.Themes.Peek()
 	if t, ok := st.find(id); ok {
-		a.Themes.Set(st.choose(t))
+		a.ThemeState.Themes.Set(st.choose(t))
 	}
 }
 
@@ -172,7 +172,7 @@ func (d *ThemeDraft) Warnings() map[string]string {
 
 func (a *App) themeNameCopy(name string) string {
 	taken := map[string]bool{}
-	for _, t := range a.Themes.Peek().Themes() {
+	for _, t := range a.ThemeState.Themes.Peek().Themes() {
 		taken[t.Name] = true
 	}
 	out := name + " 副本"
@@ -183,20 +183,20 @@ func (a *App) themeNameCopy(name string) string {
 }
 
 func (a *App) NewTheme() {
-	from := a.Themes.Peek().Active(a.themes.picker.Peek() == string(AppearanceDark))
-	a.ThemeDraft.Set(newThemeDraft(from, "", a.themeNameCopy(from.Name)))
+	from := a.ThemeState.Themes.Peek().Active(a.ThemeState.picker.Peek() == string(AppearanceDark))
+	a.ThemeState.ThemeDraft.Set(newThemeDraft(from, "", a.themeNameCopy(from.Name)))
 }
 
 func (a *App) EditTheme(id string) {
-	i := indexOfTheme(a.Themes.Peek().CustomThemes, id)
+	i := indexOfTheme(a.ThemeState.Themes.Peek().CustomThemes, id)
 	if i < 0 {
 		return
 	}
-	t := a.Themes.Peek().CustomThemes[i]
-	a.ThemeDraft.Set(newThemeDraft(t, t.ID, t.Name))
+	t := a.ThemeState.Themes.Peek().CustomThemes[i]
+	a.ThemeState.ThemeDraft.Set(newThemeDraft(t, t.ID, t.Name))
 }
 
-func (a *App) CloseThemeDraft() { a.ThemeDraft.Set(nil) }
+func (a *App) CloseThemeDraft() { a.ThemeState.ThemeDraft.Set(nil) }
 
 func (s ThemeStore) newCustomID() string {
 	for n := 1; ; n++ {
@@ -217,11 +217,11 @@ func (s ThemeStore) choose(t Theme) ThemeStore {
 }
 
 func (a *App) SaveThemeDraft() bool {
-	d := a.ThemeDraft.Peek()
+	d := a.ThemeState.ThemeDraft.Peek()
 	if d == nil || !ui.Untrack(d.CanSave) {
 		return false
 	}
-	st := a.Themes.Peek()
+	st := a.ThemeState.Themes.Peek()
 	t := ui.Untrack(d.Theme)
 	t.Colors = maps.Clone(t.Colors)
 	custom := slices.Clone(st.CustomThemes)
@@ -232,8 +232,8 @@ func (a *App) SaveThemeDraft() bool {
 		custom = append(custom, t)
 	}
 	st.CustomThemes = custom
-	a.Themes.Set(st.choose(t))
-	a.ThemeDraft.Set(nil)
+	a.ThemeState.Themes.Set(st.choose(t))
+	a.ThemeState.ThemeDraft.Set(nil)
 	return true
 }
 
@@ -252,7 +252,7 @@ func (d *ThemeDraft) Paste(raw string) bool {
 func (d *ThemeDraft) Text() string { return ExportThemeText(ui.Untrack(d.Theme)) }
 
 func (a *App) DeleteTheme(id string) {
-	st := a.Themes.Peek()
+	st := a.ThemeState.Themes.Peek()
 	if indexOfTheme(st.CustomThemes, id) < 0 {
 		return
 	}
@@ -263,8 +263,8 @@ func (a *App) DeleteTheme(id string) {
 	if st.LightThemeID == id {
 		st.LightThemeID = defaultLightID
 	}
-	a.Themes.Set(st)
-	if d := a.ThemeDraft.Peek(); d != nil && d.ID == id {
-		a.ThemeDraft.Set(nil)
+	a.ThemeState.Themes.Set(st)
+	if d := a.ThemeState.ThemeDraft.Peek(); d != nil && d.ID == id {
+		a.ThemeState.ThemeDraft.Set(nil)
 	}
 }

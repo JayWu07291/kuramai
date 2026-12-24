@@ -83,7 +83,7 @@ func (a *App) StatsAt(tab string, period view.StatsPeriod) StatsLens {
 	return StatsLens{a: a, tab: tab, period: period}
 }
 
-func (a *App) lens() StatsLens { return a.StatsAt(a.stats.tab.Get(), a.stats.period.Get()) }
+func (a *App) lens() StatsLens { return a.StatsAt(a.StatsState.tab.Get(), a.StatsState.period.Get()) }
 
 func (a *App) StatsNow() StatsLens { return a.lens() }
 
@@ -97,20 +97,20 @@ func (a *App) StatsQuery() view.StatsQuery { return a.lens().Query() }
 
 func (a *App) StatsPrevQuery() (view.StatsQuery, bool) { return a.lens().PrevQuery() }
 
-func (a *App) StatsTab() string { return a.stats.tab.Get() }
+func (a *App) StatsTab() string { return a.StatsState.tab.Get() }
 
-func (a *App) StatsPeriod() view.StatsPeriod { return a.stats.period.Get() }
+func (a *App) StatsPeriod() view.StatsPeriod { return a.StatsState.period.Get() }
 
 func (l StatsLens) Query() view.StatsQuery {
 	a := l.a
 	q := view.StatsQuery{Tab: l.tab, Period: l.period}
 	switch q.Period {
 	case view.PeriodMonth, view.PeriodSixMonth:
-		q.Anchor = a.stats.month.Get()
+		q.Anchor = a.StatsState.month.Get()
 	case view.PeriodYear:
-		q.Anchor = a.stats.year.Get()
+		q.Anchor = a.StatsState.year.Get()
 	case view.PeriodCustom:
-		r := a.stats.span.Get()
+		r := a.StatsState.span.Get()
 		q.StartDate, q.EndDate = r.Start, r.End
 	}
 	return q
@@ -163,10 +163,10 @@ func (a *App) hasHistory(q view.StatsQuery) bool {
 	if q.Period == view.PeriodCustom {
 		return false
 	}
-	if !a.stats.known.Get() {
+	if !a.StatsState.known.Get() {
 		return true
 	}
-	first := a.stats.first.Get()
+	first := a.StatsState.first.Get()
 	return first != "" && prevStart(q) >= MonthOf(first)
 }
 
@@ -179,62 +179,62 @@ func shiftYear(year string, delta int) string {
 }
 
 func (a *App) ChooseStatsTab(tab string) {
-	if tab == a.stats.tab.Peek() {
+	if tab == a.StatsState.tab.Peek() {
 		return
 	}
-	a.stats.tab.Set(tab)
-	a.stats.pick.Set("")
+	a.StatsState.tab.Set(tab)
+	a.StatsState.pick.Set("")
 }
 
 func (a *App) ChooseStatsPeriod(p view.StatsPeriod) {
-	if p == a.stats.period.Peek() {
+	if p == a.StatsState.period.Peek() {
 		return
 	}
 	if p == view.PeriodSixMonth {
 		if first := ui.Untrack(a.firstMonth); first != "" {
-			a.stats.month.Set(min(max(a.stats.month.Peek(), ShiftMonth(first, 5)), a.thisMonth.Peek()))
+			a.StatsState.month.Set(min(max(a.StatsState.month.Peek(), ShiftMonth(first, 5)), a.thisMonth.Peek()))
 		}
 	}
-	a.stats.period.Set(p)
-	a.stats.pick.Set("")
+	a.StatsState.period.Set(p)
+	a.StatsState.pick.Set("")
 }
 
 func (a *App) ApplyStatsRange(start, end string) {
 	if end < start {
 		start, end = end, start
 	}
-	a.stats.span.Set(DateRange{Start: start, End: end})
+	a.StatsState.span.Set(DateRange{Start: start, End: end})
 	a.ChooseStatsPeriod(view.PeriodCustom)
-	a.stats.pick.Set("")
+	a.StatsState.pick.Set("")
 }
 
-func (a *App) StatsRange() DateRange { return a.stats.span.Get() }
+func (a *App) StatsRange() DateRange { return a.StatsState.span.Get() }
 
 func (a *App) StepStats(delta int) {
 	if delta < 0 && !ui.Untrack(a.StatsStepper).CanPrev {
 		return
 	}
-	switch a.stats.period.Peek() {
+	switch a.StatsState.period.Peek() {
 	case view.PeriodMonth, view.PeriodSixMonth:
-		m := min(ShiftMonth(a.stats.month.Peek(), delta), a.thisMonth.Peek())
-		if first := ui.Untrack(a.firstMonth); first != "" && a.stats.period.Peek() == view.PeriodMonth {
+		m := min(ShiftMonth(a.StatsState.month.Peek(), delta), a.thisMonth.Peek())
+		if first := ui.Untrack(a.firstMonth); first != "" && a.StatsState.period.Peek() == view.PeriodMonth {
 			m = max(m, first)
 		}
-		a.stats.month.Set(m)
+		a.StatsState.month.Set(m)
 	case view.PeriodYear:
-		y := shiftYear(a.stats.year.Peek(), delta)
-		a.stats.year.Set(min(y, a.today.Peek()[:4]))
+		y := shiftYear(a.StatsState.year.Peek(), delta)
+		a.StatsState.year.Set(min(y, a.today.Peek()[:4]))
 	default:
 		return
 	}
-	a.stats.pick.Set("")
+	a.StatsState.pick.Set("")
 }
 
 func (a *App) canStepBack(q view.StatsQuery) bool {
-	if !a.stats.known.Get() {
+	if !a.StatsState.known.Get() {
 		return true
 	}
-	first := a.stats.first.Get()
+	first := a.StatsState.first.Get()
 	if first == "" {
 		return false
 	}
@@ -374,7 +374,7 @@ func StatsTabName(tab string) string {
 const statsKept = 24
 
 func (a *App) keepStats(r StatsResults) {
-	cache := maps.Clone(a.stats.results.Peek())
+	cache := maps.Clone(a.StatsState.results.Peek())
 	if cache == nil {
 		cache = map[view.StatsQuery]StatsResults{}
 	}
@@ -391,9 +391,9 @@ func (a *App) keepStats(r StatsResults) {
 		delete(cache, q)
 		a.StatsState.order = slices.Delete(a.StatsState.order, i, i+1)
 	}
-	a.stats.results.Set(cache)
+	a.StatsState.results.Set(cache)
 	if r.Query == shown {
-		a.Stats.Set(r)
+		a.StatsState.Stats.Set(r)
 	}
 }
 
@@ -403,7 +403,7 @@ func (a *App) StatsLedgerVersion(v int64) {
 	}
 	a.StatsState.version = v
 	a.StatsState.order = nil
-	a.stats.results.Set(nil)
+	a.StatsState.results.Set(nil)
 }
 
 func (a *App) SetStats(q view.StatsQuery, data view.StatsData) {
@@ -415,29 +415,29 @@ func (a *App) StatsFailed(q view.StatsQuery, err error) {
 }
 
 func (a *App) SetFirstTransactionDate(date string) {
-	a.stats.first.Set(date)
-	a.stats.known.Set(true)
+	a.StatsState.first.Set(date)
+	a.StatsState.known.Set(true)
 }
 
-func (a *App) FirstTransactionDate() string { return a.stats.first.Get() }
+func (a *App) FirstTransactionDate() string { return a.StatsState.first.Get() }
 
 func (a *App) SetThisMonthBudget(status view.BudgetStatus) {
 	if status.Month == a.thisMonth.Peek() {
-		a.stats.budget.Set(&status)
-		a.stats.budgetErr.Set("")
+		a.StatsState.budget.Set(&status)
+		a.StatsState.budgetErr.Set("")
 	}
 }
 
-func (a *App) ThisMonthBudgetFailed(err error) { a.stats.budgetErr.Set(errorText(err)) }
+func (a *App) ThisMonthBudgetFailed(err error) { a.StatsState.budgetErr.Set(errorText(err)) }
 
 func (a *App) StatsLive() bool {
-	r := a.Stats.Get()
-	return r.Ready && r.Error == "" && (!a.stats.known.Get() || a.stats.first.Get() != "")
+	r := a.StatsState.Stats.Get()
+	return r.Ready && r.Error == "" && (!a.StatsState.known.Get() || a.StatsState.first.Get() != "")
 }
 
 func (l StatsLens) now() (view.StatsQuery, StatsResults, bool) {
 	q := l.Query()
-	r := l.a.stats.results.Get()[q]
+	r := l.a.StatsState.results.Get()[q]
 	return q, r, r.Ready && r.Error == ""
 }
 
@@ -446,7 +446,7 @@ func (l StatsLens) prevData() (view.StatsData, bool) {
 	if !ok {
 		return view.StatsData{}, false
 	}
-	r := l.a.stats.results.Get()[p]
+	r := l.a.StatsState.results.Get()[p]
 	return r.Data, r.Ready && r.Error == ""
 }
 
@@ -468,7 +468,7 @@ func statsEmpty(q view.StatsQuery, d view.StatsData) bool {
 func (l StatsLens) Summary() StatsSummary {
 	a := l.a
 	q := l.Query()
-	r := a.stats.results.Get()[q]
+	r := a.StatsState.results.Get()[q]
 	name := StatsTabName(q.Tab)
 	s := StatsSummary{Label: "總" + name}
 	if q.Tab == view.TabBalance {
@@ -480,7 +480,7 @@ func (l StatsLens) Summary() StatsSummary {
 	case r.Error != "":
 		s.Stage, s.Error = StatsFailed, r.Error
 		return s
-	case statsEmpty(q, r.Data) && a.stats.known.Get() && a.stats.first.Get() == "":
+	case statsEmpty(q, r.Data) && a.StatsState.known.Get() && a.StatsState.first.Get() == "":
 		s.Stage, s.NoLedger = StatsEmpty, true
 		s.EmptyTitle, s.EmptyText = "還沒有可以統計的交易", "記下第 1 筆支出或收入後，這裡會依類別統計。"
 		return s
@@ -507,29 +507,29 @@ func (l StatsLens) Chart() ChartMode {
 	if l.tab == view.TabBalance {
 		return ChartLine
 	}
-	return a.stats.charts.Get()[slices.Index(statsPeriods, l.period)]
+	return a.StatsState.charts.Get()[slices.Index(statsPeriods, l.period)]
 }
 
 func (a *App) ToggleStatsChart() {
-	i := slices.Index(statsPeriods, a.stats.period.Peek())
-	charts := a.stats.charts.Peek()
+	i := slices.Index(statsPeriods, a.StatsState.period.Peek())
+	charts := a.StatsState.charts.Peek()
 	charts[i] = ChartBars - charts[i]
-	a.stats.charts.Set(charts)
-	a.stats.pick.Set("")
+	a.StatsState.charts.Set(charts)
+	a.StatsState.pick.Set("")
 }
 
-func (a *App) ToggleStatsSort() { a.stats.ascending.Set(!a.stats.ascending.Peek()) }
+func (a *App) ToggleStatsSort() { a.StatsState.ascending.Set(!a.StatsState.ascending.Peek()) }
 
-func (a *App) StatsAscending() bool { return a.stats.ascending.Get() }
+func (a *App) StatsAscending() bool { return a.StatsState.ascending.Get() }
 
 func (a *App) PickStatsCategory(id string) {
-	if a.stats.pick.Peek() == id {
+	if a.StatsState.pick.Peek() == id {
 		id = ""
 	}
-	a.stats.pick.Set(id)
+	a.StatsState.pick.Set(id)
 }
 
-func (a *App) StatsPicked() string { return a.stats.pick.Get() }
+func (a *App) StatsPicked() string { return a.StatsState.pick.Get() }
 
 type StatsPart struct {
 	ID, Name string
@@ -588,7 +588,7 @@ func (l StatsLens) Center() StatsCenter {
 	if !ok {
 		return StatsCenter{}
 	}
-	pick := a.stats.pick.Get()
+	pick := a.StatsState.pick.Get()
 	for _, sl := range l.Slices() {
 		if sl.ID == pick {
 			return StatsCenter{Name: sl.Name, Amount: statsMoney(sl.Amount), Note: sl.Percent}
@@ -609,7 +609,7 @@ func (l StatsLens) focus() (StatsSlice, bool) {
 	if len(all) == 0 {
 		return StatsSlice{}, false
 	}
-	pick := a.stats.pick.Get()
+	pick := a.StatsState.pick.Get()
 	for _, sl := range all {
 		if sl.ID == pick {
 			return sl, true
@@ -649,7 +649,7 @@ func (l StatsLens) Legend() []StatsLegendItem {
 		}
 		return out
 	}
-	pick := a.stats.pick.Get()
+	pick := a.StatsState.pick.Get()
 	for _, sl := range l.Slices() {
 		out = append(out, StatsLegendItem{ID: sl.ID, Name: sl.Name, Swatch: sl.Swatch, Percent: sl.Percent, Picked: sl.ID == pick, Dim: pick != "" && sl.ID != pick})
 	}
@@ -707,7 +707,7 @@ func (l StatsLens) Rows() []StatsRow {
 	for _, c := range r.Data.Categories {
 		amounts[c.CategoryID] = c.Amount
 	}
-	asc := a.stats.ascending.Get()
+	asc := a.StatsState.ascending.Get()
 	slices.SortStableFunc(out, func(x, y StatsRow) int {
 		if asc {
 			return cmp.Compare(amounts[x.ID], amounts[y.ID])
@@ -836,10 +836,10 @@ func (l StatsLens) BudgetRow() (StatsBudgetRow, bool) {
 	if !ok || q.Tab != view.TabExpense || q.Period != view.PeriodMonth || q.Anchor != a.thisMonth.Get() || statsEmpty(q, r.Data) {
 		return StatsBudgetRow{}, false
 	}
-	if a.stats.budgetErr.Get() != "" {
+	if a.StatsState.budgetErr.Get() != "" {
 		return StatsBudgetRow{Detail: "讀不到預算"}, true
 	}
-	b := a.stats.budget.Get()
+	b := a.StatsState.budget.Get()
 	if b == nil || b.TotalLimit <= 0 {
 		return StatsBudgetRow{Detail: "還沒有預算"}, true
 	}
