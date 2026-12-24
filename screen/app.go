@@ -235,14 +235,6 @@ func (a *App) refreshAccountPage() {
 	}
 }
 
-func (a *App) RefreshEntryDefaults() {
-	a.entryUse()
-}
-
-func (a *App) RefreshHome() {
-	a.buildHome()
-}
-
 func (a *App) FollowRecurringCursor() {
 	a.followRecurringCursor(a.settingsBase.Peek())
 }
@@ -260,15 +252,16 @@ func (a *App) ApplySettings(s rules.Settings, subUses rules.Uses, mtUses rules.M
 	a.RefreshHome()
 }
 
-func (a *App) SetHomeMonth(data view.HomeMonthData) {
+func (a *App) SetHomeMonth(data view.HomeMonthData) bool {
 	if data.Month != a.HomeState.Month.Peek() {
-		return
+		return false
 	}
 	a.HomeState.homeData, a.HomeState.homeReceived = data, true
-	a.buildHome()
+	a.RefreshHome()
+	return true
 }
 
-func (a *App) buildHome() {
+func (a *App) RefreshHome() {
 	if !a.HomeState.homeReceived {
 		return
 	}

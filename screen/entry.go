@@ -504,7 +504,7 @@ func (a *App) openEntry(e *Entry) {
 	}
 	a.EntryState.Entry.Set(e)
 	a.entryFx()
-	a.entryUse()
+	a.RefreshEntryDefaults()
 }
 
 func (a *App) CloseEntry() {
@@ -514,7 +514,7 @@ func (a *App) CloseEntry() {
 	a.EntryState.Entry.Set(nil)
 }
 
-func (a *App) entryUse() {
+func (a *App) RefreshEntryDefaults() {
 	e := a.EntryState.Entry.Peek()
 	if e == nil || !a.settingsReady.Peek() {
 		return

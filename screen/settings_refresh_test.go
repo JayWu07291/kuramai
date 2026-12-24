@@ -163,6 +163,20 @@ func TestApplySettingsRefreshesAllFiveDomains(t *testing.T) {
 	}
 }
 
+func wantAccountTitle(t *testing.T, a *screen.App, msg, want string) {
+	t.Helper()
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != want {
+		t.Errorf("%s，Title = %q，要 %q", msg, got, want)
+	}
+}
+
+func wantHomeTitle(t *testing.T, a *screen.App, msg, want string) {
+	t.Helper()
+	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != want {
+		t.Errorf("%s，Title = %q，要 %q", msg, got, want)
+	}
+}
+
 func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	base := settingsFixture()
@@ -177,40 +191,24 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	if got := len(a.CategoriesState.Categories.Peek().Tags); got != len(updated.Tags) {
 		t.Errorf("RefreshCategories 應更新 Categories，標籤數 = %d，要 %d", got, len(updated.Tags))
 	}
-	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("RefreshCategories 不應重建 AccountPage，Title = %q", got)
-	}
-	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("RefreshCategories 不應重建 Home，Title = %q", got)
-	}
+	wantAccountTitle(t, a, "RefreshCategories 不應重建 AccountPage", "鼎泰豐・小籠包")
+	wantHomeTitle(t, a, "RefreshCategories 不應重建 Home", "鼎泰豐・小籠包")
 
 	a.RefreshEntryDefaults()
 	if got := choiceName(t, a.EntryState.Entry.Peek().Subcategories(), "lunch"); got != "早午餐" {
 		t.Errorf("RefreshEntryDefaults 應更新 Entry，子類別 = %q", got)
 	}
-	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("RefreshEntryDefaults 不應重建 AccountPage，Title = %q", got)
-	}
-	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("RefreshEntryDefaults 不應重建 Home，Title = %q", got)
-	}
+	wantAccountTitle(t, a, "RefreshEntryDefaults 不應重建 AccountPage", "鼎泰豐・小籠包")
+	wantHomeTitle(t, a, "RefreshEntryDefaults 不應重建 Home", "鼎泰豐・小籠包")
 
 	a.FollowRecurringCursor()
 	if f.PastCount() != 0 {
 		t.Errorf("FollowRecurringCursor 應更新 RecurringForm 游標，PastCount = %d", f.PastCount())
 	}
-	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("FollowRecurringCursor 不應重建 AccountPage，Title = %q", got)
-	}
-	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("FollowRecurringCursor 不應重建 Home，Title = %q", got)
-	}
+	wantAccountTitle(t, a, "FollowRecurringCursor 不應重建 AccountPage", "鼎泰豐・小籠包")
+	wantHomeTitle(t, a, "FollowRecurringCursor 不應重建 Home", "鼎泰豐・小籠包")
 
 	a.RefreshHome()
-	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
-		t.Errorf("RefreshHome 應重建 Home，Title = %q", got)
-	}
-	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("RefreshHome 不應重建 AccountPage，Title = %q", got)
-	}
+	wantHomeTitle(t, a, "RefreshHome 應重建 Home", "鼎泰豐二店・小籠包")
+	wantAccountTitle(t, a, "RefreshHome 不應重建 AccountPage", "鼎泰豐・小籠包")
 }

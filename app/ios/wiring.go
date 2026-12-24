@@ -560,11 +560,10 @@ func (a *app) pushNow() {
 
 func (a *app) flush() {
 	a.bg.background.Store(true)
-	waiting := a.bg.cancelPush != nil
-	hasPending := len(a.bg.pending) > 0
-	if !hasPending && !waiting && !a.bg.hasWork() {
+	if !a.bg.busy() {
 		return
 	}
+	waiting := a.bg.cancelPush != nil
 	a.stopPush()
 	a.ensureBgTask()
 	pending := a.bg.pending
@@ -579,7 +578,7 @@ func (a *app) flush() {
 }
 
 func (a *app) settle() {
-	if a.bg.task == nil || a.bg.hasWork() || a.bg.cancelPush != nil || len(a.bg.pending) > 0 {
+	if a.bg.task == nil || a.bg.busy() {
 		return
 	}
 	if err := a.bg.task.Close(); err != nil {

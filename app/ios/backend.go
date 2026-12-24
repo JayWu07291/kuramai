@@ -349,9 +349,7 @@ func (r reading) apply(st *screen.App) {
 	}
 	st.SetSettings(r.settings, r.subUses, r.mtUses)
 	st.RefreshSettingsDomains()
-	if r.home.Month == st.HomeState.Month.Peek() {
-		st.SetHomeMonth(r.home)
-	} else {
+	if !st.SetHomeMonth(r.home) {
 		st.RefreshHome()
 	}
 	st.SetAccounts(r.accounts)

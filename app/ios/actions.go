@@ -113,8 +113,8 @@ type bgState struct {
 	task       io.Closer
 }
 
-func (b *bgState) hasWork() bool {
-	return b.writing > 0 || b.pushing > 0 || b.syncing > 0
+func (b *bgState) busy() bool {
+	return b.writing > 0 || b.pushing > 0 || b.syncing > 0 || b.cancelPush != nil || len(b.pending) > 0
 }
 
 type shellUI struct {
