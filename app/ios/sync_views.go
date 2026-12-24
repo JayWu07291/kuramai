@@ -64,7 +64,7 @@ func (a *app) syncRow() {
 			switch {
 			case a.state.SyncAlert() != screen.AlertNone:
 				return r.Danger
-			case a.state.Syncing() || a.state.Sync.Get().Pending > 0:
+			case a.state.Syncing() || a.state.SyncState.Sync.Get().Pending > 0:
 				return r.Accent
 			}
 			return r.TextMuted
@@ -181,7 +181,7 @@ func (a *app) syncPages() {
 	ui.Show(a.state.SnapshotsOpen, a.snapshotsPage)
 	ui.Show(func() bool { return a.state.Pairing() == screen.PairCamera }, a.cameraPage)
 	ui.Show(func() bool { return a.state.Pairing() == screen.PairPaste }, a.pasteSheet)
-	ui.DynamicOn(a.state.Snapshot.Get, func(sh *screen.SnapshotSheet) {
+	ui.DynamicOn(a.state.SyncState.Snapshot.Get, func(sh *screen.SnapshotSheet) {
 		if sh != nil {
 			a.snapshotSheet(sh)
 		}
@@ -191,7 +191,7 @@ func (a *app) syncPages() {
 func (a *app) syncPage() {
 	a.pushPage("sync-page", "同步與備份", a.state.CloseSync, nil, func() {
 		ui.Box().Key("sync-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
-			ui.DynamicOn(func() bool { return a.state.Sync.Get().Paired }, func(paired bool) {
+			ui.DynamicOn(func() bool { return a.state.SyncState.Sync.Get().Paired }, func(paired bool) {
 				ui.Column().Key(fmt.Sprint("paired-", paired)).Style(append(fillAttrs(), contentSwap()...)...).Children(func() {
 					if paired {
 						a.pairedPage()
@@ -248,7 +248,7 @@ func (a *app) unpairedPage() {
 }
 
 func (a *app) syncBadge() (string, func(roles) s.Color) {
-	st := a.state.Sync.Get()
+	st := a.state.SyncState.Sync.Get()
 	switch a.state.SyncAlert() {
 	case screen.AlertAuth:
 		return "憑證已失效", danger
@@ -321,7 +321,7 @@ func (a *app) statusCard() {
 			})
 		}
 		a.envRow(true)
-		pending := func() bool { return a.state.Sync.Get().Pending > 0 }
+		pending := func() bool { return a.state.SyncState.Sync.Get().Pending > 0 }
 		row("seq", "已同步序號", func() string { return a.state.SyncedSeq() + "・金鑰 " + a.state.SyncKey() }, muted, monoFont, func() float32 {
 			if pending() {
 				return 16
@@ -329,7 +329,7 @@ func (a *app) statusCard() {
 			return 0
 		})
 		ui.Show(pending, func() {
-			row("pending", "待上傳變更", func() string { return fmt.Sprintf("%d 筆", a.state.Sync.Get().Pending) }, accent, "", func() float32 { return 0 })
+			row("pending", "待上傳變更", func() string { return fmt.Sprintf("%d 筆", a.state.SyncState.Sync.Get().Pending) }, accent, "", func() float32 { return 0 })
 		})
 	})
 }
@@ -402,7 +402,7 @@ func (a *app) openPaste() {
 		text = ""
 	}
 	a.state.OpenPairing(screen.PairPaste)
-	a.state.PairText.Set(strings.TrimSpace(text))
+	a.state.SyncState.PairText.Set(strings.TrimSpace(text))
 }
 
 const scanFrame = 220
@@ -440,7 +440,7 @@ func (a *app) cameraPage() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Text("對準電腦終端機上的 QR code").Style(s.FontSize(15), s.TextAlign(s.Center))
 					ui.Text("目前環境："+screen.EnvName(a.about.channel)+"，別的環境的配對碼會被拒絕").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
-					ui.Text(a.state.PairError).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center))
+					ui.Text(a.state.SyncState.PairError).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center))
 				})
 			})
 			ui.Column().Key("camera-actions").Style(s.Width(s.Fill), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
@@ -466,7 +466,7 @@ func (a *app) scanned(text string) {
 func (a *app) pasteSheet() {
 	shake := ui.NewAnimated(0, ui.Animation{})
 	submit := func() {
-		code := a.state.ReadPairCode(a.state.PairText.Peek(), a.platform.ClipboardRead(), a.about.channel)
+		code := a.state.ReadPairCode(a.state.SyncState.PairText.Peek(), a.platform.ClipboardRead(), a.about.channel)
 		if code.ClearClipboard {
 			a.platform.ClipboardClear()
 		}
@@ -477,7 +477,7 @@ func (a *app) pasteSheet() {
 		}
 		a.pairWith(code.Creds)
 	}
-	ui.Watch(a.state.PairText.Get, func(_, _ string) { a.state.PairError.Set("") })
+	ui.Watch(a.state.SyncState.PairText.Get, func(_, _ string) { a.state.SyncState.PairError.Set("") })
 	closeSheet := func() {
 		if screen.IsPairCode(a.platform.ClipboardRead()) {
 			a.platform.ClipboardClear()
@@ -485,14 +485,14 @@ func (a *app) pasteSheet() {
 		a.state.ClosePairing()
 	}
 	a.bottomSheetOf(sheetSpec{title: "從剪貼簿貼上配對碼", close: closeSheet, body: func() {
-		a.codeBox("pair-box", "配對碼", ksync.PairPrefix+"…", a.state.PairText, func() bool { return a.state.PairError.Get() != "" }, shake)
+		a.codeBox("pair-box", "配對碼", ksync.PairPrefix+"…", a.state.SyncState.PairText, func() bool { return a.state.SyncState.PairError.Get() != "" }, shake)
 		ui.Text(func() string {
-			if msg := a.state.PairError.Get(); msg != "" {
+			if msg := a.state.SyncState.PairError.Get(); msg != "" {
 				return msg
 			}
 			return "配對後會清空剪貼簿，配對碼不會留在 iPhone 上。"
 		}).Style(s.MinHeight(pasteMessage), s.FontSize(13), s.TextColor(a.color(func(r roles) s.Color {
-			if a.state.PairError.Get() != "" {
+			if a.state.SyncState.PairError.Get() != "" {
 				return r.Danger
 			}
 			return r.TextMuted
@@ -554,7 +554,7 @@ func (a *app) divergencePage() {
 }
 
 func (a *app) snapshotsPage() {
-	list := a.state.Snapshots
+	list := a.state.SyncState.Snapshots
 	a.pushPage("snapshots-page", "歷史快照", a.state.CloseSnapshots, nil, func() {
 		themeScroll("snapshots-scroll", func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(16, pageX, 0)).Children(func() {
@@ -618,7 +618,7 @@ func (a *app) snapshotList() {
 		a.card("snapshot-card", func() {
 			ui.For(rows, func(r screen.SnapshotRow) string { return r.Title }, func(r screen.SnapshotRow) {
 				current := func() string {
-					if a.state.Sync.Get().State.SyncedSeq == r.Seq {
+					if a.state.SyncState.Sync.Get().State.SyncedSeq == r.Seq {
 						return "目前版本"
 					}
 					return ""
@@ -637,10 +637,10 @@ func (a *app) snapshotList() {
 }
 
 func (a *app) pickSnapshot(seq uint64) {
-	for _, sum := range a.state.Snapshots.Peek().List {
+	for _, sum := range a.state.SyncState.Snapshots.Peek().List {
 		if sum.Seq == seq {
 			a.state.PickSnapshot(sum)
-			a.inspectSnapshot(a.state.Snapshot.Peek(), "")
+			a.inspectSnapshot(a.state.SyncState.Snapshot.Peek(), "")
 			return
 		}
 	}
@@ -766,7 +766,7 @@ func (a *app) pairWith(creds ksync.Credentials) {
 			a.state.OpenDivergence()
 		case errors.Is(err, ksync.ErrAuthFailed):
 			a.platform.Haptic(HapticError)
-			a.state.PairError.Set(screen.SyncErrorText(err) + "，請在電腦重新產生配對碼")
+			a.state.SyncState.PairError.Set(screen.SyncErrorText(err) + "，請在電腦重新產生配對碼")
 			a.reloadSync()
 		case errors.Is(err, ksync.ErrUnsupportedUserVersion):
 			a.state.ClosePairing()
@@ -778,7 +778,7 @@ func (a *app) pairWith(creds ksync.Credentials) {
 			a.reloadSync()
 		default:
 			a.platform.Haptic(HapticError)
-			a.state.PairError.Set("沒有配對成功：" + screen.SyncErrorText(err))
+			a.state.SyncState.PairError.Set("沒有配對成功：" + screen.SyncErrorText(err))
 			a.reloadSync()
 		}
 	})

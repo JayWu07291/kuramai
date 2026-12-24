@@ -87,9 +87,9 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 
 func TestTheSelectedTabBackgroundSlidesToTheNewTab(t *testing.T) {
 	a := offlineApp(t)
-	th := a.state.Themes.Peek()
+	th := a.state.ThemeState.Themes.Peek()
 	th.Appearance = screen.AppearanceDark
-	a.state.Themes.Set(th)
+	a.state.ThemeState.Themes.Set(th)
 	tt := tester(a)
 	tt.Frame()
 	home, _ := tt.Find("首頁")

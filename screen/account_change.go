@@ -83,10 +83,10 @@ func (a *App) ChangeSent(id string, err error) {
 		a.CashCount.Set(nil)
 	case a.SellForm.Peek() != nil && a.SellForm.Peek().Change == sent.change:
 		a.SellForm.Set(nil)
-	case a.BudgetForm.Peek() != nil && a.BudgetForm.Peek().Change == sent.change:
-		a.BudgetForm.Set(nil)
-	case a.RecurringForm.Peek() != nil && a.RecurringForm.Peek().Change == sent.change:
-		a.RecurringForm.Set(nil)
+	case a.BudgetState.BudgetForm.Peek() != nil && a.BudgetState.BudgetForm.Peek().Change == sent.change:
+		a.BudgetState.BudgetForm.Set(nil)
+	case a.RecurringState.RecurringForm.Peek() != nil && a.RecurringState.RecurringForm.Peek().Change == sent.change:
+		a.RecurringState.RecurringForm.Set(nil)
 	}
 	a.closeCategoryForm(sent.change)
 }

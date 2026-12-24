@@ -76,15 +76,15 @@ func (a *App) ReadPairCode(text, clipboard, channel string) PairCode {
 	switch {
 	case err == nil:
 		code.Creds, code.OK = creds, true
-		a.PairError.Set("")
+		a.SyncState.PairError.Set("")
 	case text == "":
-		a.PairError.Set("剪貼簿裡沒有配對碼")
+		a.SyncState.PairError.Set("剪貼簿裡沒有配對碼")
 	case !strings.HasPrefix(text, sync.PairPrefix):
-		a.PairError.Set("這不是配對碼：配對碼以 " + sync.PairPrefix + " 開頭")
+		a.SyncState.PairError.Set("這不是配對碼：配對碼以 " + sync.PairPrefix + " 開頭")
 	case errors.Is(err, sync.ErrEnvMismatch):
-		a.PairError.Set("環境不符：這是" + EnvName(otherEnv(channel)) + "環境的配對碼，這支 APP 是" + EnvName(channel) + "環境")
+		a.SyncState.PairError.Set("環境不符：這是" + EnvName(otherEnv(channel)) + "環境的配對碼，這支 APP 是" + EnvName(channel) + "環境")
 	default:
-		a.PairError.Set("配對碼不完整，請在電腦重新複製")
+		a.SyncState.PairError.Set("配對碼不完整，請在電腦重新複製")
 	}
 	return code
 }
@@ -121,55 +121,57 @@ func newSyncUI() syncUI {
 		snapshots: ui.NewSignal(false), pair: ui.NewSignal(PairNone), keyID: ui.NewSignal(""), update: ui.NewSignal(false)}
 }
 
-func (a *App) OpenSync()       { a.sync.open.Set(true) }
-func (a *App) CloseSync()      { a.sync.open.Set(false) }
-func (a *App) SyncOpen() bool  { return a.sync.open.Get() }
-func (a *App) OpenDivergence() { a.sync.divergence.Set(true) }
+func (a *App) OpenSync()       { a.SyncState.open.Set(true) }
+func (a *App) CloseSync()      { a.SyncState.open.Set(false) }
+func (a *App) SyncOpen() bool  { return a.SyncState.open.Get() }
+func (a *App) OpenDivergence() { a.SyncState.divergence.Set(true) }
 func (a *App) CloseDivergence() {
-	a.sync.divergence.Set(false)
+	a.SyncState.divergence.Set(false)
 }
 
 func (a *App) DivergenceOpen() bool {
-	return a.sync.divergence.Get() && a.SyncAlert() == AlertDiverged
+	return a.SyncState.divergence.Get() && a.SyncAlert() == AlertDiverged
 }
 
-func (a *App) OpenSnapshots() { a.sync.snapshots.Set(true) }
+func (a *App) OpenSnapshots() { a.SyncState.snapshots.Set(true) }
 
 func (a *App) CloseSnapshots() {
-	a.Snapshot.Set(nil)
-	a.sync.snapshots.Set(false)
+	a.SyncState.Snapshot.Set(nil)
+	a.SyncState.snapshots.Set(false)
 }
 
-func (a *App) SnapshotsOpen() bool { return a.sync.snapshots.Get() && a.Sync.Get().Paired }
+func (a *App) SnapshotsOpen() bool {
+	return a.SyncState.snapshots.Get() && a.SyncState.Sync.Get().Paired
+}
 
 func (a *App) OpenPairing(m PairMode) {
-	a.PairError.Set("")
-	a.sync.pair.Set(m)
+	a.SyncState.PairError.Set("")
+	a.SyncState.pair.Set(m)
 }
 
 func (a *App) ClosePairing() {
-	a.PairError.Set("")
-	a.PairText.Set("")
-	a.sync.pair.Set(PairNone)
+	a.SyncState.PairError.Set("")
+	a.SyncState.PairText.Set("")
+	a.SyncState.pair.Set(PairNone)
 }
 
-func (a *App) Pairing() PairMode { return a.sync.pair.Get() }
+func (a *App) Pairing() PairMode { return a.SyncState.pair.Get() }
 
-func (a *App) SetSyncKey(keyID string) { a.sync.keyID.Set(keyID) }
+func (a *App) SetSyncKey(keyID string) { a.SyncState.keyID.Set(keyID) }
 
-func (a *App) SyncKey() string { return a.sync.keyID.Get() }
+func (a *App) SyncKey() string { return a.SyncState.keyID.Get() }
 
 func (a *App) SyncedSeq() string {
-	st := a.Sync.Get().State
+	st := a.SyncState.Sync.Get().State
 	if st.SyncedSeq == 0 {
 		return "還沒有上傳"
 	}
 	return SeqLabel(st.SyncedSeq)
 }
 
-func (a *App) SetSyncing(on bool) { a.sync.syncing.Set(on) }
+func (a *App) SetSyncing(on bool) { a.SyncState.syncing.Set(on) }
 
-func (a *App) Syncing() bool { return a.sync.syncing.Get() }
+func (a *App) Syncing() bool { return a.SyncState.syncing.Get() }
 
 func (s SyncStatus) alert() SyncAlert {
 	if !s.Paired {
@@ -185,21 +187,21 @@ func (s SyncStatus) alert() SyncAlert {
 }
 
 func (a *App) SyncAlert() SyncAlert {
-	st := a.Sync.Get()
-	if alert := st.alert(); alert != AlertNone || !st.Paired || !a.sync.update.Get() {
+	st := a.SyncState.Sync.Get()
+	if alert := st.alert(); alert != AlertNone || !st.Paired || !a.SyncState.update.Get() {
 		return alert
 	}
 	return AlertUpdate
 }
 
-func (a *App) SetNeedsUpdate(on bool) { a.sync.update.Set(on) }
+func (a *App) SetNeedsUpdate(on bool) { a.SyncState.update.Set(on) }
 
-func (a *App) NeedsUpdate() bool { return a.sync.update.Get() }
+func (a *App) NeedsUpdate() bool { return a.SyncState.update.Get() }
 
 func (a *App) RetrySnapshots() {
-	l := a.Snapshots.Peek()
+	l := a.SyncState.Snapshots.Peek()
 	l.Loading = true
-	a.Snapshots.Set(l)
+	a.SyncState.Snapshots.Set(l)
 }
 
 var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
@@ -220,10 +222,10 @@ func (a *App) syncTime(at string) string {
 	return fmt.Sprintf("%d/%d/%d %s", t.Year(), int(t.Month()), t.Day(), clock)
 }
 
-func (a *App) LastSync() string { return a.syncTime(a.Sync.Get().State.LastSyncAt) }
+func (a *App) LastSync() string { return a.syncTime(a.SyncState.Sync.Get().State.LastSyncAt) }
 
 func (a *App) SyncSummary() string {
-	st := a.Sync.Get()
+	st := a.SyncState.Sync.Get()
 	switch {
 	case !st.Paired:
 		return "未配對"
@@ -233,7 +235,7 @@ func (a *App) SyncSummary() string {
 		return "版本分歧"
 	case a.SyncAlert() == AlertUpdate:
 		return "要更新 APP"
-	case a.sync.syncing.Get():
+	case a.SyncState.syncing.Get():
 		return "同步中…"
 	case st.Pending > 0:
 		return fmt.Sprintf("%d 筆待上傳", st.Pending)
@@ -247,7 +249,7 @@ type SyncBanner struct {
 }
 
 func (a *App) SyncBanner() SyncBanner {
-	st := a.Sync.Get()
+	st := a.SyncState.Sync.Get()
 	switch alert := a.SyncAlert(); {
 	case alert == AlertAuth:
 		return SyncBanner{Text: "憑證已失效，請重新配對", Action: "重新配對", Alert: alert}
@@ -282,8 +284,8 @@ type SnapshotRow struct {
 }
 
 func (a *App) SnapshotRows() []SnapshotRow {
-	synced := a.Sync.Get().State.SyncedSeq
-	list := a.Snapshots.Get().List
+	synced := a.SyncState.Sync.Get().State.SyncedSeq
+	list := a.SyncState.Snapshots.Get().List
 	rows := make([]SnapshotRow, 0, len(list))
 	for _, s := range list {
 		rows = append(rows, SnapshotRow{Seq: s.Seq, Title: SeqLabel(s.Seq), Current: s.Seq == synced,
@@ -316,7 +318,7 @@ type SnapshotSheet struct {
 }
 
 func (a *App) PickSnapshot(sum sync.SnapshotSummary) {
-	a.Snapshot.Set(&SnapshotSheet{
+	a.SyncState.Snapshot.Set(&SnapshotSheet{
 		Summary: sum,
 		Stage:   ui.NewSignal(SnapshotLoading),
 		KeyText: ui.NewSignal(""),
@@ -327,7 +329,7 @@ func (a *App) PickSnapshot(sum sync.SnapshotSummary) {
 	})
 }
 
-func (a *App) CloseSnapshot() { a.Snapshot.Set(nil) }
+func (a *App) CloseSnapshot() { a.SyncState.Snapshot.Set(nil) }
 
 func (sh *SnapshotSheet) Title() string { return "快照 " + SeqLabel(sh.Summary.Seq) }
 
@@ -393,7 +395,7 @@ type DivergenceView struct {
 }
 
 func (a *App) Divergence() DivergenceView {
-	st := a.Sync.Get()
+	st := a.SyncState.Sync.Get()
 	info := st.State.Divergence
 	if info == nil {
 		return DivergenceView{}

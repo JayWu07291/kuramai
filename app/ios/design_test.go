@@ -126,9 +126,9 @@ func TestTheWindowThemeTakesTheThemesColors(t *testing.T) {
 
 func TestBoxesHaveRoundCornersAndCapsulesRoundEnds(t *testing.T) {
 	a := offlineApp(t)
-	th := a.state.Themes.Peek()
+	th := a.state.ThemeState.Themes.Peek()
 	th.Appearance = screen.AppearanceDark
-	a.state.Themes.Set(th)
+	a.state.ThemeState.Themes.Set(th)
 	tt := ui.NewTester(func() {
 		a.initSignals()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10), s.Gap(10), s.Background(s.RGB(0, 0, 0))).Children(func() {
@@ -163,9 +163,9 @@ func near(c color.RGBA, hex string) bool {
 
 func TestTheTabCapsuleIsDrawnAsACapsuleOnTheBackground(t *testing.T) {
 	a := offlineApp(t)
-	th := a.state.Themes.Peek()
+	th := a.state.ThemeState.Themes.Peek()
 	th.Appearance = screen.AppearanceDark
-	a.state.Themes.Set(th)
+	a.state.ThemeState.Themes.Set(th)
 	tt := tester(a)
 	tt.Frame()
 	box, ok := tt.Find("分頁")

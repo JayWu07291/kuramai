@@ -15,7 +15,7 @@ func TestAppearanceAndPickedThemesApplyAtOnce(t *testing.T) {
 	a.PickTheme("juniper")
 	a.OpenThemePicker(false)
 	a.PickTheme("paper")
-	st := a.Themes.Peek()
+	st := a.ThemeState.Themes.Peek()
 	if st.Appearance != screen.AppearanceDark || st.DarkThemeID != "juniper" || st.LightThemeID != "paper" {
 		t.Errorf("主題設定是 %+v，要深色、墨竹、宣紙", st)
 	}
@@ -29,7 +29,7 @@ func TestANewThemeCopiesTheThemeInUseAndSavesWithWarnings(t *testing.T) {
 	a.OpenThemePicker(true)
 	a.PickTheme("amber")
 	a.NewTheme()
-	d := a.ThemeDraft.Peek()
+	d := a.ThemeState.ThemeDraft.Peek()
 	if d == nil || d.Editing() || d.Name.Peek() != "琥珀夜 副本" || d.Color("accent") != "#f5b75b" || d.Color("swatch-1") != "#bd8c6b" {
 		t.Fatalf("新主題的草稿是 %+v", d)
 	}
@@ -53,22 +53,22 @@ func TestANewThemeCopiesTheThemeInUseAndSavesWithWarnings(t *testing.T) {
 	if !a.SaveThemeDraft() {
 		t.Fatal("存檔失敗")
 	}
-	st := a.Themes.Peek()
+	st := a.ThemeState.Themes.Peek()
 	if len(st.CustomThemes) != 1 || st.DarkThemeID != st.CustomThemes[0].ID || st.CustomThemes[0].Colors["text-muted"] != "#33444a" {
 		t.Errorf("存檔後的主題設定是 %+v", st)
 	}
-	if a.ThemeDraft.Peek() != nil {
+	if a.ThemeState.ThemeDraft.Peek() != nil {
 		t.Error("存檔後草稿還開著")
 	}
 	a.NewTheme()
-	if got := a.ThemeDraft.Peek().Name.Peek(); got != "琥珀夜 副本 副本" {
+	if got := a.ThemeState.ThemeDraft.Peek().Name.Peek(); got != "琥珀夜 副本 副本" {
 		t.Errorf("複製自訂主題的名稱是 %s", got)
 	}
-	a.ThemeDraft.Peek().Name.Set("琥珀夜 副本")
+	a.ThemeState.ThemeDraft.Peek().Name.Set("琥珀夜 副本")
 	a.CloseThemeDraft()
 	a.PickTheme("amber")
 	a.NewTheme()
-	if got := a.ThemeDraft.Peek().Name.Peek(); got != "琥珀夜 副本 2" {
+	if got := a.ThemeState.ThemeDraft.Peek().Name.Peek(); got != "琥珀夜 副本 2" {
 		t.Errorf("名稱重複時是 %s，要琥珀夜 副本 2", got)
 	}
 }
@@ -77,7 +77,7 @@ func TestAContrastJustUnderTheLimitNeverReadsAsTheLimit(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenThemePicker(false)
 	a.NewTheme()
-	d := a.ThemeDraft.Peek()
+	d := a.ThemeState.ThemeDraft.Peek()
 	d.SetColor("text", "#777773")
 	if got := d.Warnings()["text"]; got != "在背景上的對比 4.49:1，低於 4.5:1" {
 		t.Errorf("文字的警告是 %q", got)
@@ -88,7 +88,7 @@ func TestAccentTextOnSurfaceIsCheckedToo(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenThemePicker(true)
 	a.NewTheme()
-	d := a.ThemeDraft.Peek()
+	d := a.ThemeState.ThemeDraft.Peek()
 	d.SetColor("background", "#000000")
 	d.SetColor("surface", "#757575")
 	d.SetColor("accent", "#757575")
@@ -101,11 +101,11 @@ func TestAThemeNeedsANameToSave(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenThemePicker(false)
 	a.NewTheme()
-	a.ThemeDraft.Peek().Name.Set("   ")
-	if a.ThemeDraft.Peek().CanSave() || a.SaveThemeDraft() {
+	a.ThemeState.ThemeDraft.Peek().Name.Set("   ")
+	if a.ThemeState.ThemeDraft.Peek().CanSave() || a.SaveThemeDraft() {
 		t.Error("沒有名稱的主題存檔了")
 	}
-	if len(a.Themes.Peek().CustomThemes) != 0 {
+	if len(a.ThemeState.Themes.Peek().CustomThemes) != 0 {
 		t.Error("沒有名稱的主題被加進自訂主題")
 	}
 }
@@ -117,7 +117,7 @@ func savedTheme(t *testing.T, a *screen.App, dark bool) screen.Theme {
 	if !a.SaveThemeDraft() {
 		t.Fatal("存檔失敗")
 	}
-	return a.Themes.Peek().Active(dark)
+	return a.ThemeState.Themes.Peek().Active(dark)
 }
 
 func TestEditingACustomThemeKeepsItAndDeletingItFallsBackToTheDefault(t *testing.T) {
@@ -125,28 +125,28 @@ func TestEditingACustomThemeKeepsItAndDeletingItFallsBackToTheDefault(t *testing
 	light := savedTheme(t, a, false)
 	dark := savedTheme(t, a, true)
 	a.EditTheme(dark.ID)
-	d := a.ThemeDraft.Peek()
+	d := a.ThemeState.ThemeDraft.Peek()
 	if d == nil || !d.Editing() || d.Name.Peek() != dark.Name {
 		t.Fatalf("編輯的草稿是 %+v", d)
 	}
 	d.Name.Set("夜")
 	d.SetColor("accent", "#ff8800")
 	a.SaveThemeDraft()
-	st := a.Themes.Peek()
+	st := a.ThemeState.Themes.Peek()
 	if len(st.CustomThemes) != 2 || st.CustomThemes[1].ID != dark.ID || st.CustomThemes[1].Name != "夜" || st.CustomThemes[1].Colors["accent"] != "#ff8800" {
 		t.Errorf("編輯後的自訂主題是 %+v", st.CustomThemes)
 	}
 	a.EditTheme(dark.ID)
-	a.ThemeDraft.Peek().Name.Set(" 改名中 ")
-	if got := a.ThemeDraft.Peek().Label(); got != "改名中" {
+	a.ThemeState.ThemeDraft.Peek().Name.Set(" 改名中 ")
+	if got := a.ThemeState.ThemeDraft.Peek().Label(); got != "改名中" {
 		t.Errorf("草稿的名稱是 %q，要「改名中」", got)
 	}
 	a.DeleteTheme(dark.ID)
-	st = a.Themes.Peek()
+	st = a.ThemeState.Themes.Peek()
 	if len(st.CustomThemes) != 1 || st.DarkThemeID != "default-dark" || st.LightThemeID != light.ID {
 		t.Errorf("刪除使用中的深色主題後是 %+v", st)
 	}
-	if a.ThemeDraft.Peek() != nil {
+	if a.ThemeState.ThemeDraft.Peek() != nil {
 		t.Error("刪除後草稿還開著")
 	}
 }
@@ -155,7 +155,7 @@ func TestPastingThemeTextReplacesTheColorsOrNamesTheBadLine(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenThemePicker(true)
 	a.NewTheme()
-	d := a.ThemeDraft.Peek()
+	d := a.ThemeState.ThemeDraft.Peek()
 	text := screen.ExportThemeText(builtinTheme(t, "midnight"))
 	bad := strings.Replace(text, "income = #8ec899", "income = #8ec89", 1)
 	if d.Paste(bad) {

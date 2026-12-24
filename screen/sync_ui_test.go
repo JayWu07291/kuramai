@@ -30,20 +30,20 @@ func TestAPastedPairCodeClearsTheClipboardWhetherItWorksOrNot(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	good := pairCode(t, "test")
 	got := a.ReadPairCode(good, good, "test")
-	if !got.OK || got.Creds.Env != "test" || !got.ClearClipboard || a.PairError.Peek() != "" {
-		t.Errorf("貼上測試環境的配對碼得到 %+v、錯誤 %q，要成功並清空剪貼簿", got, a.PairError.Peek())
+	if !got.OK || got.Creds.Env != "test" || !got.ClearClipboard || a.SyncState.PairError.Peek() != "" {
+		t.Errorf("貼上測試環境的配對碼得到 %+v、錯誤 %q，要成功並清空剪貼簿", got, a.SyncState.PairError.Peek())
 	}
 	prod := pairCode(t, "prod")
 	got = a.ReadPairCode(prod, prod, "test")
 	if got.OK || !got.ClearClipboard {
 		t.Errorf("貼上正式環境的配對碼得到 %+v，要失敗並清空剪貼簿", got)
 	}
-	if want := "環境不符：這是正式環境的配對碼，這支 APP 是測試環境"; a.PairError.Peek() != want {
-		t.Errorf("環境不符的訊息是 %q，要 %q", a.PairError.Peek(), want)
+	if want := "環境不符：這是正式環境的配對碼，這支 APP 是測試環境"; a.SyncState.PairError.Peek() != want {
+		t.Errorf("環境不符的訊息是 %q，要 %q", a.SyncState.PairError.Peek(), want)
 	}
 	broken := "kuramai-pair:v1:test-broken"
-	if got = a.ReadPairCode(broken, broken, "test"); got.OK || !got.ClearClipboard || a.PairError.Peek() == "" {
-		t.Errorf("貼上壞掉的配對碼得到 %+v、錯誤 %q，要失敗、清空剪貼簿並說明", got, a.PairError.Peek())
+	if got = a.ReadPairCode(broken, broken, "test"); got.OK || !got.ClearClipboard || a.SyncState.PairError.Peek() == "" {
+		t.Errorf("貼上壞掉的配對碼得到 %+v、錯誤 %q，要失敗、清空剪貼簿並說明", got, a.SyncState.PairError.Peek())
 	}
 }
 
@@ -53,11 +53,11 @@ func TestPastingOrdinaryTextLeavesTheClipboardAlone(t *testing.T) {
 	if got.OK || got.ClearClipboard {
 		t.Errorf("貼上一般文字得到 %+v，要失敗且不清剪貼簿", got)
 	}
-	if want := "這不是配對碼：配對碼以 kuramai-pair:v1: 開頭"; a.PairError.Peek() != want {
-		t.Errorf("訊息是 %q，要 %q", a.PairError.Peek(), want)
+	if want := "這不是配對碼：配對碼以 kuramai-pair:v1: 開頭"; a.SyncState.PairError.Peek() != want {
+		t.Errorf("訊息是 %q，要 %q", a.SyncState.PairError.Peek(), want)
 	}
-	if got = a.ReadPairCode("", "", "test"); got.OK || a.PairError.Peek() != "剪貼簿裡沒有配對碼" {
-		t.Errorf("空白得到 %+v、錯誤 %q", got, a.PairError.Peek())
+	if got = a.ReadPairCode("", "", "test"); got.OK || a.SyncState.PairError.Peek() != "剪貼簿裡沒有配對碼" {
+		t.Errorf("空白得到 %+v、錯誤 %q", got, a.SyncState.PairError.Peek())
 	}
 }
 
@@ -154,7 +154,7 @@ func TestASnapshotSheetPreviewsOnDemandAndRestoresWithTheKeyThatOpenedIt(t *test
 	a := newApp(screen.Preferences{})
 	p := preview(42, "0123456789abcdef", 1, 120)
 	a.PickSnapshot(p.SnapshotSummary)
-	sh := a.Snapshot.Peek()
+	sh := a.SyncState.Snapshot.Peek()
 	if sh == nil || sh.Stage.Peek() != screen.SnapshotLoading || sh.Title() != "快照 #000042" {
 		t.Fatalf("點快照後的 Sheet 是 %+v", sh)
 	}
@@ -167,7 +167,7 @@ func TestASnapshotSheetPreviewsOnDemandAndRestoresWithTheKeyThatOpenedIt(t *test
 		t.Errorf("快照詳情是 %+v，要 %+v", got, want)
 	}
 	a.CloseSnapshot()
-	if a.Snapshot.Peek() != nil {
+	if a.SyncState.Snapshot.Peek() != nil {
 		t.Error("關掉 Sheet 後還有快照")
 	}
 }
@@ -180,7 +180,7 @@ func TestAnOldSnapshotAsksForItsRecoveryKeyWithoutKeepingABadOne(t *testing.T) {
 	}
 	p := preview(40, old, 0, 0)
 	a.PickSnapshot(p.SnapshotSummary)
-	sh := a.Snapshot.Peek()
+	sh := a.SyncState.Snapshot.Peek()
 	sh.Inspected("", p, ksync.ErrRecoveryKeyRequired{KeyID: old})
 	if sh.Stage.Peek() != screen.SnapshotNeedsKey || sh.Error.Peek() != "" {
 		t.Fatalf("舊金鑰快照的階段是 %v、錯誤 %q", sh.Stage.Peek(), sh.Error.Peek())
@@ -213,7 +213,7 @@ func TestASnapshotFromANewerAppIsRefusedWithItsFormatShown(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	p := preview(43, "0123456789abcdef", 2, 0)
 	a.PickSnapshot(p.SnapshotSummary)
-	sh := a.Snapshot.Peek()
+	sh := a.SyncState.Snapshot.Peek()
 	sh.Inspected("", p, fmt.Errorf("快照的 user_version 是 2：%w", ksync.ErrUnsupportedUserVersion))
 	if sh.Stage.Peek() != screen.SnapshotTooNew {
 		t.Fatalf("高版本快照的階段是 %v", sh.Stage.Peek())
@@ -268,11 +268,11 @@ func TestRetryingTheSnapshotListKeepsItsErrorUntilTheAnswer(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.SetSnapshots(nil, false, errors.New("連不上雲端"))
 	a.RetrySnapshots()
-	if l := a.Snapshots.Peek(); !l.Loading || l.Error != "連不上雲端" {
+	if l := a.SyncState.Snapshots.Peek(); !l.Loading || l.Error != "連不上雲端" {
 		t.Errorf("重試中的快照列表是 %+v，要保留錯誤並標成讀取中", l)
 	}
 	a.SetSnapshots([]ksync.SnapshotSummary{{Seq: 1}}, false, nil)
-	if l := a.Snapshots.Peek(); l.Loading || l.Error != "" || len(l.List) != 1 {
+	if l := a.SyncState.Snapshots.Peek(); l.Loading || l.Error != "" || len(l.List) != 1 {
 		t.Errorf("讀到後的快照列表是 %+v", l)
 	}
 }

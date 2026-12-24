@@ -12,7 +12,7 @@ const budgetBar = 6
 
 func (a *app) budgetPages() {
 	ui.Show(a.state.BudgetOpen, a.budgetPage)
-	ui.DynamicOn(a.state.BudgetForm.Get, func(f *screen.BudgetForm) {
+	ui.DynamicOn(a.state.BudgetState.BudgetForm.Get, func(f *screen.BudgetForm) {
 		if f == nil {
 			return
 		}
@@ -251,7 +251,7 @@ func (a *app) budgetForm(f *screen.BudgetForm) {
 
 func (a *app) saveBudget() {
 	sub, ok := a.state.BudgetSave()
-	if f := a.state.BudgetForm.Peek(); !ok && f != nil && f.Problem.Peek() != "" {
+	if f := a.state.BudgetState.BudgetForm.Peek(); !ok && f != nil && f.Problem.Peek() != "" {
 		a.platform.Haptic(HapticError)
 		refuse(a.stats.totalShake)
 	}

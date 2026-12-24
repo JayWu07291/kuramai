@@ -36,41 +36,41 @@ func newBudgetState(today string) budgetState {
 }
 
 func (a *App) OpenBudget() {
-	a.budget.month.Set(a.thisMonth.Peek())
-	a.budget.open.Set(true)
+	a.BudgetState.month.Set(a.thisMonth.Peek())
+	a.BudgetState.open.Set(true)
 }
 
 func (a *App) CloseBudget() {
-	a.budget.open.Set(false)
-	a.BudgetForm.Set(nil)
+	a.BudgetState.open.Set(false)
+	a.BudgetState.BudgetForm.Set(nil)
 }
 
-func (a *App) BudgetOpen() bool { return a.budget.open.Get() }
+func (a *App) BudgetOpen() bool { return a.BudgetState.open.Get() }
 
 func (a *App) BudgetWanted() (string, bool) {
-	return a.budget.month.Get(), a.budget.open.Get()
+	return a.BudgetState.month.Get(), a.BudgetState.open.Get()
 }
 
 func (a *App) StepBudget(delta int) {
-	m := ShiftMonth(a.budget.month.Peek(), delta)
+	m := ShiftMonth(a.BudgetState.month.Peek(), delta)
 	this := a.thisMonth.Peek()
 	m = max(min(m, this), ShiftMonth(this, 1-budgetMonths))
-	a.budget.month.Set(m)
+	a.BudgetState.month.Set(m)
 }
 
 func (a *App) BudgetStepper() StatsStepper {
-	m := a.budget.month.Get()
+	m := a.BudgetState.month.Get()
 	this := a.thisMonth.Get()
 	return StatsStepper{Label: MonthLabel(m), CanPrev: m > ShiftMonth(this, 1-budgetMonths), CanNext: m < this}
 }
 
 func (a *App) SetBudgetPage(month string, status view.BudgetStatus, spent view.StatsData) {
-	a.budget.page.Set(budgetPage{month: month, status: status, spent: spent, ready: true})
+	a.BudgetState.page.Set(budgetPage{month: month, status: status, spent: spent, ready: true})
 	a.SetThisMonthBudget(status)
 }
 
 func (a *App) BudgetPageFailed(month string, err error) {
-	a.budget.page.Set(budgetPage{month: month, ready: true, err: errorText(err)})
+	a.BudgetState.page.Set(budgetPage{month: month, ready: true, err: errorText(err)})
 }
 
 type BudgetRing struct {
@@ -127,8 +127,8 @@ func daysLeft(month, today string) int {
 }
 
 func (a *App) BudgetView() BudgetView {
-	month := a.budget.month.Get()
-	p := a.budget.page.Get()
+	month := a.BudgetState.month.Get()
+	p := a.BudgetState.page.Get()
 	var v BudgetView
 	switch {
 	case !p.ready || p.month != month:
@@ -248,10 +248,10 @@ func (a *App) OpenBudgetForm() {
 		}
 		f.Rows = append(f.Rows, row)
 	}
-	a.BudgetForm.Set(f)
+	a.BudgetState.BudgetForm.Set(f)
 }
 
-func (a *App) CloseBudgetForm() { a.BudgetForm.Set(nil) }
+func (a *App) CloseBudgetForm() { a.BudgetState.BudgetForm.Set(nil) }
 
 func (f *BudgetForm) keys() []string {
 	out := []string{BudgetTotalKey}
@@ -309,7 +309,7 @@ func (f *BudgetForm) sum() int64 {
 func (f *BudgetForm) SumText() string { return "合計 " + statsMoney(f.sum()) }
 
 func (a *App) BudgetSave() (Submission, bool) {
-	f := a.BudgetForm.Peek()
+	f := a.BudgetState.BudgetForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}
@@ -351,7 +351,7 @@ func (a *App) BudgetSave() (Submission, bool) {
 }
 
 func (a *App) BudgetDelete() (Submission, bool) {
-	f := a.BudgetForm.Peek()
+	f := a.BudgetState.BudgetForm.Peek()
 	if f == nil {
 		return Submission{}, false
 	}

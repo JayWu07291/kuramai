@@ -516,7 +516,7 @@ func (a *app) fillPendingRates() {
 }
 
 func (a *app) wrote() {
-	if !a.state.Sync.Peek().Paired || a.run == nil {
+	if !a.state.SyncState.Sync.Peek().Paired || a.run == nil {
 		return
 	}
 	a.stopPush()

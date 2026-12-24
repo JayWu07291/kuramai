@@ -48,8 +48,8 @@ func TestPendingUploadsAreTheLedgerVersionsNotYetSynced(t *testing.T) {
 		synced, current, want int64
 	}{{3, 7, 4}, {7, 7, 0}, {9, 7, 0}} {
 		a.SetSyncState(true, sync.SyncState{SyncedLedgerVersion: c.synced}, c.current)
-		if a.Sync.Get().Pending != c.want || !a.Sync.Get().Paired {
-			t.Errorf("已同步到 %d、現在 %d：待上傳 %d，要 %d", c.synced, c.current, a.Sync.Get().Pending, c.want)
+		if a.SyncState.Sync.Get().Pending != c.want || !a.SyncState.Sync.Get().Paired {
+			t.Errorf("已同步到 %d、現在 %d：待上傳 %d，要 %d", c.synced, c.current, a.SyncState.Sync.Get().Pending, c.want)
 		}
 	}
 }
@@ -60,7 +60,7 @@ func TestInjectedQueryResultsAreKeptForTheirScreens(t *testing.T) {
 	a.SetSearchResults("拉麵", []view.TransactionView{{Row: pendingTx}})
 	a.SetStreak(view.StreakInfo{Days: 3, RecordedToday: true})
 	a.SetBudget(view.BudgetStatus{Month: "2026-11", TotalLimit: 1_000_000})
-	if a.Search.Get().Query != "拉麵" || len(a.Search.Get().Rows) != 1 || a.Streak.Get().Days != 3 || a.Budget.Get() == nil || a.Budget.Get().TotalLimit != 1_000_000 {
-		t.Errorf("搜尋 %+v、連續記帳 %+v、預算 %+v", a.Search.Get(), a.Streak.Get(), a.Budget.Get())
+	if a.Search.Get().Query != "拉麵" || len(a.Search.Get().Rows) != 1 || a.Streak.Get().Days != 3 || a.BudgetState.Budget.Get() == nil || a.BudgetState.Budget.Get().TotalLimit != 1_000_000 {
+		t.Errorf("搜尋 %+v、連續記帳 %+v、預算 %+v", a.Search.Get(), a.Streak.Get(), a.BudgetState.Budget.Get())
 	}
 }

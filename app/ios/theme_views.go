@@ -30,7 +30,7 @@ const (
 func (a *app) saveThemesOnChange() {
 	first := true
 	ui.Effect(func() {
-		th := a.state.Themes.Get()
+		th := a.state.ThemeState.Themes.Get()
 		if first {
 			first = false
 			return
@@ -51,7 +51,7 @@ func (a *app) saveThemes(th screen.ThemeStore) {
 
 func (a *app) themeInUse() screen.Theme {
 	c := ui.Current()
-	return a.state.Themes.Get().Active(c.Theme().Dark)
+	return a.state.ThemeState.Themes.Get().Active(c.Theme().Dark)
 }
 
 func (a *app) themeRow() {
@@ -73,14 +73,14 @@ func (a *app) themePages() {
 			a.themePicker(mode)
 		}
 	})
-	ui.Watch(a.state.ThemeDraft.Get, func(d, _ *screen.ThemeDraft) {
+	ui.Watch(a.state.ThemeState.ThemeDraft.Get, func(d, _ *screen.ThemeDraft) {
 		if d == nil {
 			a.themeEdit.discard.Set(false)
 			a.themeEdit.remove.Set(false)
 			a.themeEdit.paste.Set(false)
 		}
 	})
-	ui.DynamicOn(a.state.ThemeDraft.Get, func(d *screen.ThemeDraft) {
+	ui.DynamicOn(a.state.ThemeState.ThemeDraft.Get, func(d *screen.ThemeDraft) {
 		if d != nil {
 			a.themeEditor(d)
 		}
@@ -101,7 +101,7 @@ func (a *app) themesPage() {
 					var segs []segment
 					for _, ap := range appearances {
 						segs = append(segs, segment{key: string(ap.mode), label: ap.label,
-							on:   func() bool { return a.state.Themes.Get().Appearance == ap.mode },
+							on:   func() bool { return a.state.ThemeState.Themes.Get().Appearance == ap.mode },
 							pick: func() { a.state.SetAppearance(ap.mode) }})
 					}
 					a.segmented("外觀", thirdWidth, segs)
@@ -114,7 +114,7 @@ func (a *app) themesPage() {
 }
 
 func (a *app) modeRow(title string, dark bool) {
-	active := func() screen.Theme { return a.state.Themes.Get().Active(dark) }
+	active := func() screen.Theme { return a.state.ThemeState.Themes.Get().Active(dark) }
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		cardTitle(title)
 		row := ui.Row().Key(title).Style(s.Width(s.Fill), s.Padding(12, 16, 12, 12), s.Gap(16), s.Align(s.Center), s.Pressed(s.Opacity(0.6))).
@@ -122,7 +122,7 @@ func (a *app) modeRow(title string, dark bool) {
 			OnClick(func() { a.state.OpenThemePicker(dark) })
 		a.rounded(row, surface, cardRadius).Children(func() {
 			ui.DynamicOn(func() string { return themeKey(active()) }, func(string) {
-				a.themeSample(a.state.Themes.Peek().Active(dark), true, nil)
+				a.themeSample(a.state.ThemeState.Themes.Peek().Active(dark), true, nil)
 			})
 			ui.Text(func() string { return active().Name }).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
 			ui.Icon(nextIcon).Style(s.FontSize(16), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
@@ -476,7 +476,7 @@ func (a *app) pickColor(d *screen.ThemeDraft, key string) {
 	var pick iosnative.ColorPick
 	var err error
 	a.run.waitUser(func(ctx context.Context) { pick, err = a.platform.PickColor(ctx, win, from) }, func() {
-		if a.state.ThemeDraft.Peek() != d {
+		if a.state.ThemeState.ThemeDraft.Peek() != d {
 			return
 		}
 		if err != nil {

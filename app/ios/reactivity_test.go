@@ -127,7 +127,7 @@ func TestCalculatorOperatorRoundedBoxInterpolatesColor(t *testing.T) {
 	a := offlineApp(t)
 	th := screen.DefaultThemeStore()
 	th.Appearance = screen.AppearanceDark
-	a.state.Themes.Set(th)
+	a.state.ThemeState.Themes.Set(th)
 	tt := tester(a)
 	click(t, tt, "記一筆")
 	useSettings(a, entrySettings())

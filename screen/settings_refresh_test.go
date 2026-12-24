@@ -87,7 +87,7 @@ func TestSetSettingsDoesNotRebuildOtherDomains(t *testing.T) {
 	a.SetHomeMonth(homeWithMerchantLunch())
 	a.OpenEntry(today)
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Peek()
+	f := a.RecurringState.RecurringForm.Peek()
 	f.ToggleMonthDay(10)
 	if f.PastCount() != 1 {
 		t.Fatalf("前置條件：加上 10 日後補記 %d 筆，要 1 筆", f.PastCount())
@@ -141,7 +141,7 @@ func TestApplySettingsRefreshesAllFiveDomains(t *testing.T) {
 	a.SetHomeMonth(homeWithMerchantLunch())
 	a.OpenEntry(today)
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Peek()
+	f := a.RecurringState.RecurringForm.Peek()
 	f.ToggleMonthDay(10)
 
 	updated := updatedSettingsFixture(base)
@@ -175,7 +175,7 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	a.SetHomeMonth(homeWithMerchantLunch())
 	a.OpenEntry(today)
 	a.EditRecurring("rent")
-	f := a.RecurringForm.Peek()
+	f := a.RecurringState.RecurringForm.Peek()
 	f.ToggleMonthDay(10)
 
 	updated := updatedSettingsFixture(base)
