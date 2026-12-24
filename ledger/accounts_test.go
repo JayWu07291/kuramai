@@ -192,3 +192,86 @@ func TestTheBookBalanceOfAMovedCountStartsFromTheCountBeforeIt(t *testing.T) {
 		t.Errorf("存檔後 11/4 的餘額 %d（%v），要 800", bal/k, err)
 	}
 }
+
+func TestSameCreatedAtCashCountsTieBreakMatchesReplayAndSQL(t *testing.T) {
+	s, _ := newStore(t)
+	sameTime := at(2)
+	const date = "2026-11-02"
+	mustCommit(t, s, sameTime, rules.Rates{},
+		count("c-3", date, "cash", 700*k, sameTime),
+		spend("s-1", date, "cash", 100*k, sameTime),
+		count("c-1", date, "cash", 850*k, sameTime),
+		count("c-2", date, "cash", 800*k, sameTime),
+	)
+
+	version, err := s.LedgerVersion(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := s.Settings(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := loadTxs(bg, s.db, "1 = 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := rules.Replay(version, set, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayedRows := replayed.Transactions()
+	byID := make(map[string]rules.TransactionRow, len(replayedRows))
+	for _, r := range replayedRows {
+		byID[r.ID] = r
+	}
+	if byID["c-1"].CreatedAt != byID["c-2"].CreatedAt || byID["c-2"].CreatedAt != byID["c-3"].CreatedAt || byID["c-1"].CreatedAt != byID["s-1"].CreatedAt {
+		t.Fatalf("測試交易的 created_at 不一致：c-1=%q c-2=%q c-3=%q s-1=%q",
+			byID["c-1"].CreatedAt, byID["c-2"].CreatedAt, byID["c-3"].CreatedAt, byID["s-1"].CreatedAt)
+	}
+
+	src := newSource(s.db)
+	for _, c := range []struct {
+		id   string
+		want int64
+	}{
+		{"c-1", 900 * k},
+		{"c-2", 850 * k},
+		{"c-3", 800 * k},
+	} {
+		row, ok := byID[c.id]
+		if !ok || row.ActualAmount == nil {
+			t.Fatalf("重放結果缺少盤點 %s 或實際金額", c.id)
+		}
+		pos := rules.TxPositionOf(row)
+		wantReplay := *row.ActualAmount + row.OrigAmount
+		wantBefore := bookBefore(replayedRows, "cash", c.id, pos)
+		gotCount, err := s.CountBookBalance(bg, "cash", date, c.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotSQL, err := src.balance(bg, rules.BalanceKey{AccountID: "cash", Date: date, ExcludeTxID: c.id}, pos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotCount != c.want || gotSQL != c.want || wantReplay != c.want || wantBefore != c.want {
+			t.Errorf("盤點 %s：CountBookBalance=%d src.balance=%d Replay=%d bookBefore=%d，都要 %d",
+				c.id, gotCount/k, gotSQL/k, wantReplay/k, wantBefore/k, c.want/k)
+		}
+	}
+
+	endPos := rules.DayEndPosition(date)
+	gotEndCount, err := s.CountBookBalance(bg, "cash", date, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotEndSQL, err := src.balance(bg, rules.BalanceKey{AccountID: "cash", Date: date}, endPos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEnd := replayed.BookBalance("cash")
+	if gotEndCount != 700*k || gotEndSQL != 700*k || wantEnd != 700*k {
+		t.Errorf("日終：CountBookBalance=%d src.balance=%d Replay=%d，都要 700",
+			gotEndCount/k, gotEndSQL/k, wantEnd/k)
+	}
+}

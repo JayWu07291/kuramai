@@ -337,15 +337,20 @@ func newerLedger(t *testing.T) []byte {
 	return raw
 }
 
-func TestASnapshotFromANewerAppIsRefusedAndPointsToSideStore(t *testing.T) {
-	srv, creds := cloud(t)
-	pcPushesLunch(t, creds)
-	a, tt := pairedApp(t, creds)
+func putNewerLedgerSnapshot(t *testing.T, srv *r2fake.Server, creds ksync.Credentials, key string) {
+	t.Helper()
 	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Put("snapshots/0000000002.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	srv.Put(key, r2fake.Object{Body: blob, LastModified: time.Now()})
+}
+
+func TestASnapshotFromANewerAppIsRefusedAndPointsToSideStore(t *testing.T) {
+	srv, creds := cloud(t)
+	pcPushesLunch(t, creds)
+	a, tt := pairedApp(t, creds)
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000002.enc")
 	openSyncPage(t, a, tt)
 	tap(t, tt, "歷史快照還原")
 	jobs(a).drain()
@@ -452,11 +457,7 @@ func TestSyncNowStaysPressableOfflineAndSaysWhy(t *testing.T) {
 
 func TestACloudLedgerFromANewerAppPointsToSideStore(t *testing.T) {
 	srv, creds := cloud(t)
-	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
 	a, tt := pairedApp(t, creds)
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "雲端帳本要用新版 APP 開啟")
@@ -494,11 +495,7 @@ func TestClosingThePasteSheetStillTakesAPairCodeOffTheClipboard(t *testing.T) {
 
 func TestTheDivergencePageOffersAnUpdateWhenTheCloudNeedsANewerApp(t *testing.T) {
 	srv, creds := cloud(t)
-	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
 	a, tt := startedApp(t, func(*app) {})
 	recordLunch(t, a, tt)
 	openSyncPage(t, a, tt)
@@ -531,11 +528,7 @@ func TestThePairedSyncPageSaysWhenOffline(t *testing.T) {
 func TestTheSyncPageUpdateCopyAndButtonUseTheSideloadOutletForProd(t *testing.T) {
 	srv, creds := cloud(t)
 	creds.Env = "prod"
-	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
 	a, tt := startedApp(t, func(a *app) {
 		a.about.channel = "prod"
 		_ = a.creds.Save(creds)
@@ -548,11 +541,7 @@ func TestTheSyncPageUpdateCopyAndButtonUseTheSideloadOutletForProd(t *testing.T)
 
 func TestUpdateOutletOpenFailureShowsErrorToast(t *testing.T) {
 	srv, creds := cloud(t)
-	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
 	_, tt := startedApp(t, func(a *app) {
 		a.platform.(*fakePlatform).openErr = errors.New("找不到應用程式")
 		_ = a.creds.Save(creds)

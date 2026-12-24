@@ -135,7 +135,7 @@ func TestBookBalanceFromLastCountStartsFromLatestCountBeforePosition(t *testing.
 	}{
 		{"沒有先前盤點時從零累加", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t1, "c-a"), 970 * yen},
 		{"同時間序號在後會以 c-a 的實際金額為起點", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t1, "c-b"), 850 * yen},
-		{"同日稍晚盤點會忽略較晚的支出", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t2, "c-late"), 800 * yen},
+		{"同日稍晚盤點以前一次盤點的實際金額為起點", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t2, "c-late"), 800 * yen},
 		{"移往隔日時排除自己並從前一日較早盤點累加隔日支出", rules.TxPositionAt("2026-11-03", rules.KindCashCount, t2, "c-late"), 701 * yen},
 		{"忽略無實際金額的盤點與非盤點實際金額", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t1, "c-0"), 970 * yen},
 		{"日終位置包含當日全部盤點", rules.DayEndPosition("2026-11-02"), 700 * yen},

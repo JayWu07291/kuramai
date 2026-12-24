@@ -139,12 +139,39 @@ func startBlockedSyncApp(t *testing.T) *blockedSyncHarness {
 	return h
 }
 
+func (h *blockedSyncHarness) waitEntered(t *testing.T, label string) {
+	t.Helper()
+	waitMainEvent(t, h.postCh, h.entered, label)
+}
+
+func (h *blockedSyncHarness) releasePull(t *testing.T, label string) {
+	t.Helper()
+	h.release <- struct{}{}
+	waitMainEvent(t, h.postCh, h.exited, label)
+}
+
+func (h *blockedSyncHarness) advanceToNextPull(t *testing.T, exitLabel, enterLabel string) {
+	t.Helper()
+	h.releasePull(t, exitLabel)
+	h.waitEntered(t, enterLabel)
+}
+
+func (h *blockedSyncHarness) assertSingleFlightPulls(t *testing.T, wantCount int32) {
+	t.Helper()
+	if got := h.maxInFlight.Load(); got != 1 {
+		t.Errorf("同時執行的拉取數最大為 %d，要 1", got)
+	}
+	if got := h.listCount.Load(); got != wantCount {
+		t.Errorf("總拉取次數為 %d，要 %d", got, wantCount)
+	}
+}
+
 func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
 	h := startBlockedSyncApp(t)
 	h.block.Store(true)
 	h.a.syncNow()
 
-	waitMainEvent(t, h.postCh, h.entered, "第 1 次同步進入 R2")
+	h.waitEntered(t, "第 1 次同步進入 R2")
 
 	h.a.activate()
 	h.a.networkChanged(false)
@@ -155,13 +182,8 @@ func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
 		t.Fatalf("同步進行中啟動了第 %d 次並行拉取", n)
 	}
 
-	h.release <- struct{}{}
-	waitMainEvent(t, h.postCh, h.exited, "第 1 次同步離開 R2")
-
-	waitMainEvent(t, h.postCh, h.entered, "補跑的第 2 次同步進入 R2")
-
-	h.release <- struct{}{}
-	waitMainEvent(t, h.postCh, h.exited, "第 2 次同步離開 R2")
+	h.advanceToNextPull(t, "第 1 次同步離開 R2", "補跑的第 2 次同步進入 R2")
+	h.releasePull(t, "第 2 次同步離開 R2")
 
 	h.waitUntil(3*time.Second, "全部同步結束", func() bool {
 		return h.a.syncing == 0
@@ -171,12 +193,7 @@ func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
 		t.Fatalf("應該只補跑 1 次，卻啟動了第 %d 次拉取", n)
 	}
 
-	if got := h.maxInFlight.Load(); got != 1 {
-		t.Errorf("同時執行的拉取數最大為 %d，要 1", got)
-	}
-	if got := h.listCount.Load(); got != 2 {
-		t.Errorf("總拉取次數為 %d，要 2（初始 1 次 + 合併補跑 1 次）", got)
-	}
+	h.assertSingleFlightPulls(t, 2)
 }
 
 func netQueued(r *testRunner) int {
@@ -266,32 +283,24 @@ func TestManualSyncDuringInFlightSyncWaitsForRerun(t *testing.T) {
 	h := startBlockedSyncApp(t)
 	h.block.Store(true)
 	h.a.syncNow()
-	waitMainEvent(t, h.postCh, h.entered, "第 1 次同步進入 R2")
+	h.waitEntered(t, "第 1 次同步進入 R2")
 
 	h.a.manualSync()
 	if n, got := pumpFor(h.postCh, 100*time.Millisecond, h.entered); got {
 		t.Fatalf("手動同步不應與進行中的同步並行：第 %d 次拉取", n)
 	}
 
-	h.release <- struct{}{}
-	waitMainEvent(t, h.postCh, h.exited, "第 1 次同步離開 R2")
-	waitMainEvent(t, h.postCh, h.entered, "手動同步補跑進入 R2")
+	h.advanceToNextPull(t, "第 1 次同步離開 R2", "手動同步補跑進入 R2")
 	h.tt.Frame()
 	noTexts(t, h.tt, "已完成同步")
 
-	h.release <- struct{}{}
-	waitMainEvent(t, h.postCh, h.exited, "第 2 次同步離開 R2")
+	h.releasePull(t, "第 2 次同步離開 R2")
 	h.waitUntil(3*time.Second, "手動同步完成提示", func() bool {
 		h.tt.Frame()
 		return h.tt.HasText("已完成同步") && h.a.syncing == 0
 	})
 
-	if got := h.maxInFlight.Load(); got != 1 {
-		t.Errorf("同時執行的拉取數最大為 %d，要 1", got)
-	}
-	if got := h.listCount.Load(); got != 2 {
-		t.Errorf("總拉取次數為 %d，要 2", got)
-	}
+	h.assertSingleFlightPulls(t, 2)
 }
 
 type splitNetRunner struct {
