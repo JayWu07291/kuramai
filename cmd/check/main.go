@@ -118,10 +118,13 @@ func runGofmt(root string) error {
 }
 
 func runGolangciLint(root string) error {
-	if bin := os.Getenv("GOLANGCI_LINT"); bin != "" {
-		return runCmd(root, bin, []string{"run", "./..."})
+	cacheDir, cleanup, err := golangciLintCacheDir(os.LookupEnv, os.UserCacheDir, os.TempDir())
+	if err != nil {
+		return err
 	}
-	return runCmd(root, "go", []string{"tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."})
+	defer cleanup()
+	name, args, extraEnv := golangciLintCommand(os.Getenv("GOLANGCI_LINT"), cacheDir)
+	return runCmd(root, name, args, extraEnv...)
 }
 
 type checkStep struct {
