@@ -122,6 +122,10 @@ func (a *app) start() {
 }
 
 func (a *app) runTask(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then func()) {
+	a.runTaskOr(dispatch, count, work, then, nil)
+}
+
+func (a *app) runTaskOr(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then, onSkip func()) {
 	opened := false
 	*count++
 	if a.background.Load() {
@@ -136,6 +140,8 @@ func (a *app) runTask(dispatch func(work func(ctx context.Context), then func())
 		*count--
 		if opened {
 			then()
+		} else if onSkip != nil {
+			onSkip()
 		}
 		a.settle()
 	})
@@ -161,12 +167,51 @@ func (a *app) syncWith(done func(error)) {
 	if a.run == nil {
 		return
 	}
+	if a.syncFlight {
+		a.syncPending = true
+		if done != nil {
+			a.syncWaiters = append(a.syncWaiters, done)
+		}
+		return
+	}
+	var waiters []func(error)
+	if done != nil {
+		waiters = []func(error){done}
+	}
+	a.syncWithAll(waiters)
+}
+
+func (a *app) syncWithAll(done []func(error)) {
+	a.syncFlight = true
 	online, today, now := a.state.Online(), a.today(), a.clock()
 	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
 	step := syncStep{online: online, now: now, skipCleanup: a.background.Load}
 	var delta syncDelta
 	var needRecurring bool
 	var err error
+	complete := func(syncErr error, allowRerun bool) {
+		for _, fn := range done {
+			fn(syncErr)
+		}
+		rerun := a.syncPending
+		waiters := a.syncWaiters
+		a.syncPending = false
+		a.syncWaiters = nil
+		a.syncFlight = false
+		if !rerun {
+			return
+		}
+		if allowRerun || a.backend() != nil {
+			a.syncWithAll(waiters)
+			return
+		}
+		for _, fn := range waiters {
+			fn(errNoLedger)
+		}
+	}
+	skipped := func() {
+		complete(errNoLedger, false)
+	}
 	finish := func(d syncDelta, syncErr error) {
 		if d.ledgerChanged {
 			a.reload()
@@ -177,11 +222,9 @@ func (a *app) syncWith(done func(error)) {
 		if syncErr == nil {
 			a.state.SetNeedsUpdate(false)
 		}
-		if done != nil {
-			done(syncErr)
-		}
+		complete(syncErr, true)
 	}
-	a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+	a.runTaskOr(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
 		step.before = b.captureSync()
 		delta, needRecurring, err = b.pullStep(ctx, step, hasRecurring)
 	}, func() {
@@ -195,7 +238,7 @@ func (a *app) syncWith(done func(error)) {
 		}
 		var recCount int
 		var recErr error
-		a.runDBTask(&a.syncing, func(ctx context.Context, b *backend) {
+		a.runTaskOr(a.run.doDB, &a.syncing, func(ctx context.Context, b *backend) {
 			recCount, recErr = b.store.GenerateDueRecurring(ctx, today, now)
 		}, func() {
 			if recCount > 0 {
@@ -207,13 +250,13 @@ func (a *app) syncWith(done func(error)) {
 				return
 			}
 			var finalErr error
-			a.runNetTask(&a.syncing, func(ctx context.Context, b *backend) {
+			a.runTaskOr(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
 				delta, finalErr = b.finishSyncStep(ctx, step, delta)
 			}, func() {
 				finish(delta, finalErr)
-			})
-		})
-	})
+			}, skipped)
+		}, skipped)
+	}, skipped)
 }
 
 func (a *app) syncFailed(err error) {
