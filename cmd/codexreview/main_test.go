@@ -26,10 +26,10 @@ type gitStub struct {
 	commits     string
 	files       map[string]string
 	seenGitArgs *[][]string
-	onCodex     func(ctx context.Context, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error
+	onCodex     func(ctx context.Context, dir, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error
 }
 
-func (g gitStub) run(ctx context.Context, _ string, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error {
+func (g gitStub) run(ctx context.Context, dir, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error {
 	if name == "git" {
 		if g.seenGitArgs != nil {
 			*g.seenGitArgs = append(*g.seenGitArgs, slices.Clone(args))
@@ -61,7 +61,7 @@ func (g gitStub) run(ctx context.Context, _ string, name string, args []string, 
 	if g.onCodex == nil {
 		return fmt.Errorf("unexpected command %q", name)
 	}
-	return g.onCodex(ctx, name, args, stdin, cmdOut, cmdErr)
+	return g.onCodex(ctx, dir, name, args, stdin, cmdOut, cmdErr)
 }
 
 func newTestDeps(t *testing.T, stdin string, stub gitStub) (envDeps, *bytes.Buffer, *bytes.Buffer) {
@@ -84,9 +84,19 @@ func newTestDeps(t *testing.T, stdin string, stub gitStub) (envDeps, *bytes.Buff
 	}, &stdout, &stderr
 }
 
-func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
+type blockingReader struct {
+	readCalled atomic.Bool
+}
+
+func (b *blockingReader) Read([]byte) (int, error) {
+	b.readCalled.Store(true)
+	return 0, errors.New("stdin should not have been read")
+}
+
+func TestRunParallelJobsWithFilesIsolationAndFlags(t *testing.T) {
 	var mu sync.Mutex
 	var capturedArgs [][]string
+	var capturedDirs []string
 	var capturedPrompts []string
 	var seenGit [][]string
 	var started atomic.Int32
@@ -97,7 +107,7 @@ func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 			stubHeadSHA + ":CODING_STANDARDS.md": "standard rules",
 		},
 		seenGitArgs: &seenGit,
-		onCodex: func(_ context.Context, name string, args []string, stdin io.Reader, _, cmdErr io.Writer) error {
+		onCodex: func(_ context.Context, dir, name string, args []string, stdin io.Reader, _, cmdErr io.Writer) error {
 			if name != "/usr/bin/codex" {
 				return fmt.Errorf("unexpected binary %q", name)
 			}
@@ -114,6 +124,9 @@ func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 				return err
 			}
 			outPath := args[slices.Index(args, "-o")+1]
+			if !filepath.IsAbs(outPath) {
+				return fmt.Errorf("expected absolute -o path, got %q", outPath)
+			}
 			_, _ = io.WriteString(cmdErr, "stderr noise\n")
 			body := "LGTM spec"
 			if strings.Contains(outPath, "standards") {
@@ -124,6 +137,7 @@ func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 			}
 			mu.Lock()
 			capturedArgs = append(capturedArgs, slices.Clone(args))
+			capturedDirs = append(capturedDirs, dir)
 			capturedPrompts = append(capturedPrompts, string(raw))
 			mu.Unlock()
 			return nil
@@ -142,7 +156,7 @@ func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 	code := run(context.Background(), []string{
 		"-base", "main",
 		"-head", "feature/x",
-		"-file", "CODING_STANDARDS.md",
+		"-file", "./CODING_STANDARDS.md",
 		"-job", "Standards=" + stdPrompt,
 		"-job", "Spec=" + specPrompt,
 		"-out-dir", deps.workDir,
@@ -154,10 +168,15 @@ func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 		t.Fatalf("codex calls = %d, want 2", len(capturedArgs))
 	}
 	for _, a := range capturedArgs {
-		for _, want := range []string{"exec", "-m", defaultModel, "model_reasoning_effort=medium", "approval_policy=never", "-s", "read-only", "--ephemeral", "--color", "never", "-o", "-"} {
+		for _, want := range []string{"exec", "-m", defaultModel, "model_reasoning_effort=medium", "approval_policy=never", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never", "-o", "-"} {
 			if !slices.Contains(a, want) {
 				t.Errorf("missing %q in %v", want, a)
 			}
+		}
+	}
+	for _, dir := range capturedDirs {
+		if dir == deps.workDir {
+			t.Errorf("codex ran in repo workDir %q instead of isolated empty dir", dir)
 		}
 	}
 	out := stdout.String()
@@ -174,8 +193,17 @@ func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 		}
 	}
 	for _, g := range seenGit {
-		if g[0] == "rev-parse" {
+		switch g[0] {
+		case "rev-parse":
 			continue
+		case "diff":
+			if !slices.Contains(g, "--no-ext-diff") || !slices.Contains(g, "--no-color") {
+				t.Errorf("git diff missing --no-ext-diff/--no-color: %v", g)
+			}
+		case "log":
+			if !slices.Contains(g, "--no-color") {
+				t.Errorf("git log missing --no-color: %v", g)
+			}
 		}
 		if strings.Contains(strings.Join(g, " "), "feature/x") {
 			t.Errorf("expected pinned SHA instead of mutable ref in %v", g)
@@ -188,7 +216,7 @@ func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 
 func TestRunSingleStdinJob(t *testing.T) {
 	deps, stdout, stderr := newTestDeps(t, "Review this diff.", gitStub{
-		onCodex: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
+		onCodex: func(_ context.Context, _, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
 			raw, _ := io.ReadAll(stdin)
 			if !strings.HasPrefix(string(raw), "Review this diff.") {
 				return errors.New("missing stdin prompt")
@@ -206,7 +234,28 @@ func TestRunSingleStdinJob(t *testing.T) {
 	}
 }
 
-func TestRunErrorsAndTimeout(t *testing.T) {
+func TestRunErrorsFailFastBeforeReadingStdinAndReportJobNames(t *testing.T) {
+	br := &blockingReader{}
+	depsNoCodex, _, _ := newTestDeps(t, "", gitStub{})
+	depsNoCodex.stdin = br
+	depsNoCodex.lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	if code := run(context.Background(), []string{"-base", "main"}, depsNoCodex); code != exitCodexMiss {
+		t.Errorf("missing codex exit = %d, want %d", code, exitCodexMiss)
+	}
+	if br.readCalled.Load() {
+		t.Errorf("stdin was read even though codex was missing")
+	}
+
+	br2 := &blockingReader{}
+	depsNoDiff, _, _ := newTestDeps(t, "", gitStub{diff: "  \n"})
+	depsNoDiff.stdin = br2
+	if code := run(context.Background(), []string{"-base", "main"}, depsNoDiff); code != 1 {
+		t.Errorf("empty diff exit = %d, want 1", code)
+	}
+	if br2.readCalled.Load() {
+		t.Errorf("stdin was read even though diff was empty")
+	}
+
 	depsPos, _, stderrPos := newTestDeps(t, "prompt", gitStub{})
 	if code := run(context.Background(), []string{"main"}, depsPos); code != 1 {
 		t.Errorf("positional arg exit = %d, want 1", code)
@@ -215,40 +264,36 @@ func TestRunErrorsAndTimeout(t *testing.T) {
 		t.Errorf("unexpected positional stderr: %s", stderrPos.String())
 	}
 
-	depsEmpty, _, _ := newTestDeps(t, "   ", gitStub{})
-	if code := run(context.Background(), []string{"-base", "main"}, depsEmpty); code != 1 {
-		t.Errorf("empty stdin exit = %d, want 1", code)
+	depsBadFile, _, stderrBadFile := newTestDeps(t, "prompt", gitStub{})
+	if code := run(context.Background(), []string{"-base", "main", "-file", "../secret.txt"}, depsBadFile); code != 1 {
+		t.Errorf("parent traversal -file exit = %d, want 1", code)
+	}
+	if !strings.Contains(stderrBadFile.String(), "無效的 repo 檔案路徑") {
+		t.Errorf("unexpected bad file stderr: %s", stderrBadFile.String())
 	}
 
-	depsNoDiff, _, _ := newTestDeps(t, "prompt", gitStub{diff: "  \n"})
-	if code := run(context.Background(), []string{"-base", "main"}, depsNoDiff); code != 1 {
-		t.Errorf("empty diff exit = %d, want 1", code)
+	depsEmptyJobName, _, stderrEmptyName := newTestDeps(t, "", gitStub{})
+	if code := run(context.Background(), []string{"-base", "main", "-job", "=prompt.md"}, depsEmptyJobName); code != 1 {
+		t.Errorf("empty job name exit = %d, want 1", code)
+	}
+	if !strings.Contains(stderrEmptyName.String(), "等號前不可為空") {
+		t.Errorf("unexpected empty job name stderr: %s", stderrEmptyName.String())
 	}
 
-	depsMissFile, _, stderrMiss := newTestDeps(t, "prompt", gitStub{files: map[string]string{}})
-	if code := run(context.Background(), []string{"-base", "main", "-file", "DESIGN.md"}, depsMissFile); code != 1 {
-		t.Errorf("missing -file exit = %d, want 1", code)
-	}
-	if !strings.Contains(stderrMiss.String(), "DESIGN.md") {
-		t.Errorf("expected missing file name in stderr: %s", stderrMiss.String())
-	}
-
-	depsNoCodex, _, _ := newTestDeps(t, "prompt", gitStub{})
-	depsNoCodex.lookPath = func(string) (string, error) { return "", errors.New("not found") }
-	if code := run(context.Background(), []string{"-base", "main"}, depsNoCodex); code != exitCodexMiss {
-		t.Errorf("missing codex exit = %d, want %d", code, exitCodexMiss)
-	}
-
-	depsTimeout, _, stderrTO := newTestDeps(t, "prompt", gitStub{
-		onCodex: func(ctx context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
+	depsTimeout, _, stderrTO := newTestDeps(t, "", gitStub{
+		onCodex: func(ctx context.Context, _, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
 			<-ctx.Done()
 			return ctx.Err()
 		},
 	})
-	if code := run(context.Background(), []string{"-base", "main", "-timeout", (25 * time.Millisecond).String()}, depsTimeout); code != 1 {
+	p := filepath.Join(depsTimeout.workDir, "spec.md")
+	if err := os.WriteFile(p, []byte("Check spec."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(context.Background(), []string{"-base", "main", "-job", "Spec=" + p, "-timeout", (25 * time.Millisecond).String()}, depsTimeout); code != 1 {
 		t.Errorf("timeout exit = %d, want 1", code)
 	}
-	if !strings.Contains(stderrTO.String(), "審查逾時") {
-		t.Errorf("expected timeout stderr, got: %s", stderrTO.String())
+	if !strings.Contains(stderrTO.String(), "Spec 審查逾時") || !strings.Contains(stderrTO.String(), "輸出與日誌保留於：") {
+		t.Errorf("expected job name and runDir in timeout stderr, got: %s", stderrTO.String())
 	}
 }

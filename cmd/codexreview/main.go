@@ -11,9 +11,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -134,6 +136,18 @@ func gitOutput(ctx context.Context, d envDeps, args ...string) (string, error) {
 	return out.String(), nil
 }
 
+func normalizeRepoPath(rel string) (string, error) {
+	trimmed := strings.TrimSpace(rel)
+	if trimmed == "" || filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, `\`) {
+		return "", fmt.Errorf("無效的 repo 檔案路徑：%s", rel)
+	}
+	clean := filepath.ToSlash(filepath.Clean(trimmed))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("無效的 repo 檔案路徑：%s", rel)
+	}
+	return clean, nil
+}
+
 func sanitizeName(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
@@ -165,7 +179,12 @@ func loadJobs(opts options, d envDeps) ([]reviewJob, error) {
 	jobs := make([]reviewJob, 0, len(opts.jobs))
 	for _, spec := range opts.jobs {
 		name, path, ok := strings.Cut(spec, "=")
-		if !ok {
+		if ok {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				return nil, fmt.Errorf("無效的 -job 參數 %q（等號前不可為空）", spec)
+			}
+		} else {
 			path = spec
 			name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		}
@@ -177,7 +196,7 @@ func loadJobs(opts options, d envDeps) ([]reviewJob, error) {
 		if text == "" {
 			return nil, fmt.Errorf("提示檔 %s 內容為空", path)
 		}
-		jobs = append(jobs, reviewJob{name: strings.TrimSpace(name), prompt: text})
+		jobs = append(jobs, reviewJob{name: name, prompt: text})
 	}
 	return jobs, nil
 }
@@ -198,7 +217,7 @@ func newBoundary(content string) (string, error) {
 
 func buildAttachedContext(ctx context.Context, d envDeps, opts options, baseSHA, headSHA string) (string, error) {
 	diffRange := baseSHA + "..." + headSHA
-	diff, err := gitOutput(ctx, d, "diff", fmt.Sprintf("-U%d", opts.contextN), diffRange)
+	diff, err := gitOutput(ctx, d, "diff", "--no-ext-diff", "--no-color", fmt.Sprintf("-U%d", opts.contextN), diffRange)
 	if err != nil {
 		return "", fmt.Errorf("取得差異失敗：%w", err)
 	}
@@ -206,7 +225,7 @@ func buildAttachedContext(ctx context.Context, d envDeps, opts options, baseSHA,
 		return "", fmt.Errorf("差異為空（%s...%s 無變更）", opts.base, opts.head)
 	}
 
-	commits, err := gitOutput(ctx, d, "log", baseSHA+".."+headSHA, "--oneline")
+	commits, err := gitOutput(ctx, d, "log", "--no-color", baseSHA+".."+headSHA, "--oneline")
 	if err != nil {
 		return "", fmt.Errorf("取得提交紀錄失敗：%w", err)
 	}
@@ -214,14 +233,18 @@ func buildAttachedContext(ctx context.Context, d envDeps, opts options, baseSHA,
 	var payload strings.Builder
 	writef(&payload, "=== commits (%s..%s) ===\n%s\n", opts.base, opts.head, strings.TrimSpace(commits))
 	for _, rel := range opts.files {
-		raw, err := gitOutput(ctx, d, "cat-file", "blob", headSHA+":"+rel)
+		clean, err := normalizeRepoPath(rel)
 		if err != nil {
-			return "", fmt.Errorf("讀取檔案 %s:%s 失敗：%w", opts.head, rel, err)
+			return "", err
+		}
+		raw, err := gitOutput(ctx, d, "cat-file", "blob", headSHA+":"+clean)
+		if err != nil {
+			return "", fmt.Errorf("讀取檔案 %s:%s 失敗：%w", opts.head, clean, err)
 		}
 		if strings.TrimSpace(raw) == "" {
-			return "", fmt.Errorf("檔案 %s:%s 內容為空", opts.head, rel)
+			return "", fmt.Errorf("檔案 %s:%s 內容為空", opts.head, clean)
 		}
-		writef(&payload, "\n=== file: %s ===\n%s\n", rel, strings.TrimRight(raw, "\n"))
+		writef(&payload, "\n=== file: %s ===\n%s\n", clean, strings.TrimRight(raw, "\n"))
 	}
 	writef(&payload, "\n=== diff (%s...%s) ===\n%s\n", opts.base, opts.head, strings.TrimRight(diff, "\n"))
 
@@ -244,16 +267,25 @@ func codexArgs(opts options, outPath string) []string {
 		"-c", "approval_policy=never",
 		"-s", "read-only",
 		"--ephemeral",
+		"--skip-git-repo-check",
 		"--color", "never",
 		"-o", outPath,
 		"-",
 	}
 }
 
-func runJob(ctx context.Context, d envDeps, codexBin string, opts options, runDir string, idx int, job reviewJob, attached string) jobResult {
+func jobPrefix(name string) string {
+	if name == "" {
+		return ""
+	}
+	return name + " "
+}
+
+func runJob(ctx context.Context, d envDeps, codexBin, codexCwd string, opts options, runDir string, idx int, job reviewJob, attached string) jobResult {
 	stem := fmt.Sprintf("%d-%s", idx+1, sanitizeName(job.name))
 	outPath := filepath.Join(runDir, stem+".md")
 	logPath := filepath.Join(runDir, stem+".log")
+	prefix := jobPrefix(job.name)
 	res := jobResult{name: job.name}
 
 	jobCtx, cancel := context.WithTimeout(ctx, opts.timeout)
@@ -261,30 +293,30 @@ func runJob(ctx context.Context, d envDeps, codexBin string, opts options, runDi
 
 	logFile, err := os.Create(logPath)
 	if err != nil {
-		res.err = fmt.Errorf("建立記錄檔 %s 失敗：%w", logPath, err)
+		res.err = fmt.Errorf("%s建立記錄檔 %s 失敗：%w", prefix, logPath, err)
 		return res
 	}
 	defer func() { _ = logFile.Close() }()
 
 	fullPrompt := job.prompt + attached
-	err = d.runCmd(jobCtx, d.workDir, codexBin, codexArgs(opts, outPath), strings.NewReader(fullPrompt), logFile, logFile)
+	err = d.runCmd(jobCtx, codexCwd, codexBin, codexArgs(opts, outPath), strings.NewReader(fullPrompt), logFile, logFile)
 	if err != nil {
 		if errors.Is(jobCtx.Err(), context.DeadlineExceeded) {
-			res.err = fmt.Errorf("審查逾時（%s），詳見 %s", opts.timeout, logPath)
+			res.err = fmt.Errorf("%s審查逾時（%s），詳見 %s", prefix, opts.timeout, logPath)
 			return res
 		}
-		res.err = fmt.Errorf("審查失敗：%w（詳見 %s）", err, logPath)
+		res.err = fmt.Errorf("%s審查失敗：%w（詳見 %s）", prefix, err, logPath)
 		return res
 	}
 
 	raw, err := os.ReadFile(outPath)
 	if err != nil {
-		res.err = fmt.Errorf("讀取輸出檔失敗：%w（詳見 %s）", err, logPath)
+		res.err = fmt.Errorf("%s讀取輸出檔失敗：%w（詳見 %s）", prefix, err, logPath)
 		return res
 	}
 	text := strings.TrimSpace(string(raw))
 	if text == "" {
-		res.err = fmt.Errorf("審查輸出為空（詳見 %s）", logPath)
+		res.err = fmt.Errorf("%s審查輸出為空（詳見 %s）", prefix, logPath)
 		return res
 	}
 	res.output = text
@@ -292,15 +324,26 @@ func runJob(ctx context.Context, d envDeps, codexBin string, opts options, runDi
 }
 
 func createRunDir(parent string) (string, bool, error) {
+	var dir string
+	var isTemp bool
+	var err error
 	if parent == "" {
-		dir, err := os.MkdirTemp("", "kuramai-codexreview-*")
-		return dir, true, err
+		dir, err = os.MkdirTemp("", "kuramai-codexreview-*")
+		isTemp = true
+	} else {
+		if err = os.MkdirAll(parent, 0o755); err != nil {
+			return "", false, err
+		}
+		dir, err = os.MkdirTemp(parent, "run-*")
 	}
-	if err := os.MkdirAll(parent, 0o755); err != nil {
+	if err != nil {
 		return "", false, err
 	}
-	dir, err := os.MkdirTemp(parent, "run-*")
-	return dir, false, err
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false, err
+	}
+	return absDir, isTemp, nil
 }
 
 func run(ctx context.Context, args []string, d envDeps) int {
@@ -313,10 +356,10 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		return 1
 	}
 
-	jobs, err := loadJobs(opts, d)
+	codexBin, err := d.lookPath("codex")
 	if err != nil {
-		writef(d.stderr, "%v\n", err)
-		return 1
+		writef(d.stderr, "找不到 codex：%v\n", err)
+		return exitCodexMiss
 	}
 
 	baseOut, err := gitOutput(ctx, d, "rev-parse", "--verify", opts.base+"^{commit}")
@@ -336,10 +379,10 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		return 1
 	}
 
-	codexBin, err := d.lookPath("codex")
+	jobs, err := loadJobs(opts, d)
 	if err != nil {
-		writef(d.stderr, "找不到 codex：%v\n", err)
-		return exitCodexMiss
+		writef(d.stderr, "%v\n", err)
+		return 1
 	}
 
 	runDir, isTemp, err := createRunDir(opts.outDir)
@@ -354,13 +397,20 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		}
 	}()
 
+	codexCwd, err := os.MkdirTemp("", "kuramai-codex-cwd-*")
+	if err != nil {
+		writef(d.stderr, "建立隔離執行目錄失敗：%v\n", err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(codexCwd) }()
+
 	results := make([]jobResult, len(jobs))
 	var wg sync.WaitGroup
 	for i, job := range jobs {
 		wg.Add(1)
 		go func(idx int, item reviewJob) {
 			defer wg.Done()
-			results[idx] = runJob(ctx, d, codexBin, opts, runDir, idx, item, attached)
+			results[idx] = runJob(ctx, d, codexBin, codexCwd, opts, runDir, idx, item, attached)
 		}(i, job)
 	}
 	wg.Wait()
@@ -374,6 +424,7 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		}
 	}
 	if failed {
+		writef(d.stderr, "輸出與日誌保留於：%s\n", runDir)
 		return 1
 	}
 
@@ -405,5 +456,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "無法取得工作目錄：%v\n", err)
 		os.Exit(1)
 	}
-	os.Exit(run(context.Background(), os.Args[1:], defaultDeps(wd, os.Stdin, os.Stdout, os.Stderr)))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], defaultDeps(wd, os.Stdin, os.Stdout, os.Stderr))
+	stop()
+	os.Exit(code)
 }
