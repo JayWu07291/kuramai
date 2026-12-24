@@ -2,7 +2,9 @@ package ledger
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -107,6 +109,80 @@ func TestStreakCountsOnlyManualExpensesIncomesAndTransfers(t *testing.T) {
 type streakWant struct {
 	days  int
 	today bool
+}
+
+func TestStreakSegmentsByDateAndStopsAtFirstGap(t *testing.T) {
+	s, _ := newStore(t)
+	var changes []rules.Change
+	seq := 1
+	addDay := func(date string) {
+		changes = append(changes, spend(fmt.Sprintf("tx-%03d", seq), date, "cash", 10*k, at(seq)))
+		seq++
+	}
+	addDay("2026-11-02")
+	addDay("2026-11-03")
+	start45 := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	for i := range 45 {
+		addDay(start45.AddDate(0, 0, i).Format(time.DateOnly))
+	}
+	addDay("2027-01-23")
+	addDay("2027-02-01")
+	addDay("2027-02-03")
+	addDay("2028-02-28")
+	addDay("2028-02-29")
+	addDay("2028-03-01")
+	mustCommit(t, s, at(seq), rules.Rates{}, changes...)
+	mustCommit(t, s, at(seq+1), rules.Rates{}, rules.DeleteTransaction{TxID: "tx-002"})
+
+	cases := []struct {
+		name      string
+		today     string
+		want      streakWant
+		wantCalls int
+	}{
+		{"跨月跨年連續 45 天（含本日）", "2027-01-23", streakWant{45, true}, 2},
+		{"跨月跨年連續 45 天（本日未記）", "2027-01-24", streakWant{45, false}, 2},
+		{"僅本日有記、前一日斷鏈", "2027-02-03", streakWant{1, true}, 1},
+		{"完全斷鏈停在首段", "2027-02-10", streakWant{0, false}, 1},
+		{"閏年二月底跨三月", "2028-03-01", streakWant{3, true}, 1},
+		{"閏年二月底跨三月（本日未記）", "2028-03-02", streakWant{3, false}, 1},
+		{"僅 1 天且早於首段", "2026-11-03", streakWant{1, false}, 1},
+	}
+
+	assertSegmented := func(phase string) {
+		for _, c := range cases {
+			rec := &recordingQuerier{inner: s.db}
+			got, err := streak(bg, rec, c.today)
+			if err != nil {
+				t.Fatalf("%s %s 失敗：%v", phase, c.name, err)
+			}
+			if got.Days != c.want.days || got.RecordedToday != c.want.today {
+				t.Errorf("%s %s 得到 %+v，要 %+v", phase, c.name, got, c.want)
+			}
+			if len(rec.transactionQueries) != c.wantCalls {
+				t.Errorf("%s %s 查詢 %d 次，要 %d 次", phase, c.name, len(rec.transactionQueries), c.wantCalls)
+			}
+			for i, q := range rec.transactionQueries {
+				if !strings.Contains(q.sql, "date BETWEEN") {
+					t.Errorf("%s %s[%d] 未使用分段日期區間：%s", phase, c.name, i, q.sql)
+				}
+				details := queryPlanDetails(t, s, q.sql, q.args...)
+				joined := strings.Join(details, " | ")
+				if strings.Contains(joined, "SCAN") {
+					t.Errorf("%s %s[%d] 含 SCAN：%s", phase, c.name, i, joined)
+				}
+				if !strings.Contains(joined, "USING INDEX idx_tx_live_date (date>") {
+					t.Errorf("%s %s[%d] 未使用 idx_tx_live_date 日期範圍：%s", phase, c.name, i, joined)
+				}
+			}
+		}
+	}
+
+	assertSegmented("ANALYZE 前")
+	if _, err := s.db.Execute(bg, "ANALYZE"); err != nil {
+		t.Fatal(err)
+	}
+	assertSegmented("ANALYZE 後")
 }
 
 func TestRecentTransactionsListsNewestFirstWithOptionalMonthAndLimit(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
@@ -69,7 +70,7 @@ func failedStatsReading(f statsFor, err error) statsReading {
 	return statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
 }
 
-func (b *backend) readStats(ctx context.Context, f statsFor) statsReading {
+func (b *backend) readStats(ctx context.Context, f statsFor, set rules.Settings, setErr error) statsReading {
 	r := statsReading{statsFor: f}
 	if !f.active {
 		return r
@@ -86,10 +87,17 @@ func (b *backend) readStats(ctx context.Context, f statsFor) statsReading {
 		r.rows, r.drillErr = b.store.StatsDrillDown(ctx, *f.drill)
 	}
 	this := screen.MonthOf(f.today)
-	r.thisBudget, r.thisErr = b.store.BudgetStatus(ctx, this, f.today)
+	if setErr != nil {
+		r.thisErr = setErr
+		if f.budget != "" {
+			r.budgetErr = setErr
+		}
+		return r
+	}
+	r.thisBudget, r.thisErr = b.store.BudgetStatus(ctx, this, f.today, set)
 	if f.budget != "" {
 		var spentErr error
-		r.budgetStatus, r.budgetErr = b.store.BudgetStatus(ctx, f.budget, f.today)
+		r.budgetStatus, r.budgetErr = b.store.BudgetStatus(ctx, f.budget, f.today, set)
 		r.budgetSpent, spentErr = b.store.Stats(ctx, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: f.budget})
 		r.budgetErr = errors.Join(r.budgetErr, spentErr)
 	}
@@ -144,7 +152,11 @@ func (a *app) reloadStatsAttempt(attempt int, done func()) {
 		var err error
 		var ver int64
 		r, ver, err = readConsistent(ctx, b.store, func() (statsReading, error) {
-			return b.readStats(ctx, f), nil
+			if !f.active {
+				return statsReading{statsFor: f}, nil
+			}
+			set, setErr := b.store.Settings(ctx)
+			return b.readStats(ctx, f, set, setErr), nil
 		})
 		r.version = ver
 		if err != nil {

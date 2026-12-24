@@ -84,14 +84,18 @@ WHERE payment_account_id = ? AND kind != 'opening_balance' GROUP BY 1 ORDER BY 1
 		if err != nil {
 			return err
 		}
+		byMonth := make(map[string][]view.TransactionView, len(nets.Values))
+		for _, tx := range txs {
+			m := tx.Row.Date[:7]
+			byMonth[m] = append(byMonth[m], tx.TransactionView)
+		}
 		for _, v := range nets.Values {
-			g := view.AccountMonthGroup{Month: text(v[0]), MonthNet: integer(v[1])}
-			for _, tx := range txs {
-				if tx.Row.Date[:7] == g.Month {
-					g.Transactions = append(g.Transactions, tx.TransactionView)
-				}
-			}
-			out.MonthGroups = append(out.MonthGroups, g)
+			m := text(v[0])
+			out.MonthGroups = append(out.MonthGroups, view.AccountMonthGroup{
+				Month:        m,
+				MonthNet:     integer(v[1]),
+				Transactions: byMonth[m],
+			})
 		}
 		return nil
 	})
