@@ -118,10 +118,18 @@ func runGofmt(root string) error {
 }
 
 func runGolangciLint(root string) error {
-	if bin := os.Getenv("GOLANGCI_LINT"); bin != "" {
-		return runCmd(root, bin, []string{"run", "./..."})
+	var extraEnv []string
+	cacheDir, err := golangciLintCacheDir(os.Getenv("GOLANGCI_LINT_CACHE"), os.UserCacheDir, os.TempDir())
+	if err != nil {
+		return err
 	}
-	return runCmd(root, "go", []string{"tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."})
+	if cacheDir != "" {
+		extraEnv = append(extraEnv, "GOLANGCI_LINT_CACHE="+cacheDir)
+	}
+	if bin := os.Getenv("GOLANGCI_LINT"); bin != "" {
+		return runCmd(root, bin, []string{"run", "./..."}, extraEnv...)
+	}
+	return runCmd(root, "go", []string{"tool", "-modfile=tools/go.mod", "golangci-lint", "run", "./..."}, extraEnv...)
 }
 
 type checkStep struct {
