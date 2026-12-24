@@ -98,19 +98,17 @@ WHERE payment_account_id = ? AND kind != 'opening_balance' GROUP BY 1 ORDER BY 1
 	return out, err
 }
 
-const afterEveryCreatedAt = "9999"
-
 func (s *Store) CountBookBalance(ctx context.Context, accountID, date, txID string) (int64, error) {
 	var book int64
 	err := s.reading(func(q querier) error {
-		self := rules.TxPositionAt(date, rules.KindCashCount, afterEveryCreatedAt, txID)
+		self := rules.DayEndPosition(date)
 		if txID != "" {
 			created, err := q.Query(ctx, "SELECT created_at FROM transactions WHERE id = ?", txID)
 			if err != nil {
 				return err
 			}
 			if len(created.Values) > 0 {
-				self.CreatedAt = text(created.Values[0][0])
+				self = rules.TxPositionAt(date, rules.KindCashCount, text(created.Values[0][0]), txID)
 			}
 		}
 		rows, err := q.Query(ctx, `SELECT kind, date, created_at, tx_id, delta, actual_amount FROM v_account_ledger
@@ -118,46 +116,21 @@ WHERE payment_account_id = ? AND tx_id != ? AND date <= ?`, accountID, txID, dat
 		if err != nil {
 			return err
 		}
-		book = bookFromLastCount(rows.Values, self)
+		entries := make([]rules.BookEntry, len(rows.Values))
+		for i, v := range rows.Values {
+			entries[i] = rules.BookEntry{
+				ID:           text(v[3]),
+				Kind:         rules.Kind(text(v[0])),
+				Date:         text(v[1]),
+				CreatedAt:    text(v[2]),
+				Delta:        integer(v[4]),
+				ActualAmount: optInteger(v[5]),
+			}
+		}
+		book = rules.BookBalanceFromLastCount(entries, self)
 		return nil
 	})
 	return book, err
-}
-
-func bookFromLastCount(values [][]any, at rules.TxPosition) int64 {
-	type entry struct {
-		pos    rules.TxPosition
-		delta  int64
-		actual *int64
-	}
-	var before []entry
-	for _, v := range values {
-		kind := rules.Kind(text(v[0]))
-		e := entry{pos: rules.TxPositionAt(text(v[1]), kind, text(v[2]), text(v[3])), delta: integer(v[4])}
-		if kind == rules.KindCashCount && v[5] != nil {
-			actual := integer(v[5])
-			e.actual = &actual
-		}
-		if e.pos.Before(at) {
-			before = append(before, e)
-		}
-	}
-	last := -1
-	for i, e := range before {
-		if e.actual != nil && (last < 0 || e.pos.Compare(before[last].pos) > 0) {
-			last = i
-		}
-	}
-	var book int64
-	if last >= 0 {
-		book = *before[last].actual
-	}
-	for i, e := range before {
-		if last < 0 || (i != last && e.pos.Compare(before[last].pos) > 0) {
-			book += e.delta
-		}
-	}
-	return book
 }
 
 func (s *Store) AccountBalanceAt(ctx context.Context, accountID, date, excludeTxID string) (int64, error) {
