@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/csv"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,12 +22,13 @@ import (
 )
 
 type cliHarness struct {
-	dir    string
-	creds  *kuramaisync.MemoryCredStore
-	rates  ledger.RateFetcher
-	now    time.Time
-	stdout bytes.Buffer
-	stderr bytes.Buffer
+	dir       string
+	creds     *kuramaisync.MemoryCredStore
+	credStore kuramaisync.CredStore
+	rates     ledger.RateFetcher
+	now       time.Time
+	stdout    bytes.Buffer
+	stderr    bytes.Buffer
 }
 
 func newHarness(t *testing.T) *cliHarness {
@@ -42,10 +44,15 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 	h.stdout.Reset()
 	h.stderr.Reset()
 	d := deps{
-		stdout:    &h.stdout,
-		stderr:    &h.stderr,
-		dataDir:   func() (string, error) { return h.dir, nil },
-		credStore: func(string) (kuramaisync.CredStore, error) { return h.creds, nil },
+		stdout:  &h.stdout,
+		stderr:  &h.stderr,
+		dataDir: func() (string, error) { return h.dir, nil },
+		credStore: func(string) (kuramaisync.CredStore, error) {
+			if h.credStore != nil {
+				return h.credStore, nil
+			}
+			return h.creds, nil
+		},
 		s3Factory: kuramaisync.NewS3Client,
 		rateFetcher: func() ledger.RateFetcher {
 			if h.rates != nil {
@@ -212,6 +219,75 @@ func TestInitPairAndRotateKeyFlow(t *testing.T) {
 	}
 	if keys := srv.Keys(); len(keys) != 2 || keys[1] != "snapshots/0000000002.enc" {
 		t.Errorf("rotate-key 後遠端快照 = %v，要 2 份含 seq 2", keys)
+	}
+}
+
+type failingSaveCredStore struct {
+	*kuramaisync.MemoryCredStore
+	saveErr error
+}
+
+func (f *failingSaveCredStore) Save(creds kuramaisync.Credentials) error {
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	return f.MemoryCredStore.Save(creds)
+}
+
+func TestRotateKeyPrintsRecoveryKeyWhenCredSaveFails(t *testing.T) {
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	h := newHarness(t)
+	store := &failingSaveCredStore{MemoryCredStore: h.creds}
+	h.credStore = store
+
+	code, initOut, errOut := h.run("init", "--env", "test",
+		"--endpoint", srv.URL, "--bucket", srv.Bucket,
+		"--access-key", "test-access", "--secret-key", "test-secret")
+	if code != exitOK {
+		t.Fatalf("init = %d, stderr=%s", code, errOut)
+	}
+	oldRecKey := lineWithPrefix(initOut, "kuramai-key:v1:")
+	oldKeyID, _, err := kuramaisync.DecodeRecoveryKey(oldRecKey)
+	if err != nil {
+		t.Fatalf("DecodeRecoveryKey(old) 失敗：%v", err)
+	}
+	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
+		t.Fatalf("初始 sync = %d, stderr=%s", code, errOut)
+	}
+
+	store.saveErr = errors.New("憑證寫入拒絕存取")
+	code, out, errOut := h.run("rotate-key", "--env", "test")
+	if code != exitErr {
+		t.Fatalf("憑證寫入失敗時 rotate-key = %d，要 %d (stdout=%q stderr=%q)", code, exitErr, out, errOut)
+	}
+	if !strings.Contains(out, "新快照已上傳至 R2") {
+		t.Errorf("rotate-key 失敗輸出缺少「新快照已上傳至 R2」提示：%q", out)
+	}
+	if !strings.Contains(out, "必須保存") || !strings.Contains(out, "復原金鑰") {
+		t.Errorf("rotate-key 失敗輸出缺少必須保存復原金鑰提示：%q", out)
+	}
+	if !strings.Contains(errOut, "憑證寫入拒絕存取") {
+		t.Errorf("stderr 缺少底層憑證寫入錯誤：%q", errOut)
+	}
+	newRecKey := lineWithPrefix(out, "kuramai-key:v1:")
+	if newRecKey == "" || newRecKey == oldRecKey {
+		t.Fatalf("rotate-key 失敗時未輸出完整新復原金鑰：stdout=%q", out)
+	}
+	newKeyID, newKey, err := kuramaisync.DecodeRecoveryKey(newRecKey)
+	if err != nil || newKeyID == oldKeyID {
+		t.Fatalf("輸出的新復原金鑰無效或未更換：%v (%s == %s)", err, newKeyID, oldKeyID)
+	}
+	obj, ok := srv.Get("snapshots/0000000002.enc")
+	if !ok {
+		t.Fatalf("R2 缺少新快照 snapshots/0000000002.enc，現有=%v", srv.Keys())
+	}
+	if _, gotKeyID, err := kuramaisync.OpenSnapshot(obj.Body, map[string][]byte{newKeyID: newKey}); err != nil || gotKeyID != newKeyID {
+		t.Fatalf("輸出的復原金鑰無法解密 R2 最新快照：%v (keyID=%s want=%s)", err, gotKeyID, newKeyID)
+	}
+	loaded, err := h.creds.Load("test")
+	if err != nil || loaded.KeyID != oldKeyID {
+		t.Errorf("Save 失敗後本機憑證不應變更：keyID=%s want=%s err=%v", loaded.KeyID, oldKeyID, err)
 	}
 }
 

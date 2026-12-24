@@ -84,6 +84,29 @@ func TestANewerSnapshotIsReportedWithItsUserVersion(t *testing.T) {
 	}
 }
 
+func TestVerifyAndSwapPreparesTheReopenedConnection(t *testing.T) {
+	remote, _ := newStore(t)
+	if _, err := remote.db.Execute(bg, "PRAGMA user_version = 2"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := remote.SnapshotBytes(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, path := newStore(t)
+	backup, gotVer, err := local.VerifyAndSwap(bg, raw, 2, nil)
+	if !errors.Is(err, view.ErrUnsupportedUserVersion) {
+		t.Fatalf("重開 user_version 2 的快照得到 %v，要 ErrUnsupportedUserVersion", err)
+	}
+	if backup == "" || gotVer != 0 {
+		t.Errorf("重開失敗得到 backup=%q version=%d，要非空與 0", backup, gotVer)
+	}
+	assertSwapBackupPath(t, path, backup)
+	if _, err := local.LedgerVersion(bg); !errors.Is(err, sqlite.ErrClosed) {
+		t.Errorf("重開失敗後讀取版本得到 %v，要 sqlite.ErrClosed", err)
+	}
+}
+
 func remoteSnapshot(t *testing.T) ([]byte, int64) {
 	t.Helper()
 	remote, _ := newStore(t)
