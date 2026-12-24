@@ -30,14 +30,14 @@ type RecurringGroup struct {
 	Rows  []RecurringRow
 }
 
-func (a *App) OpenRecurring() { a.RecurringState.recurringOpen.Set(true) }
+func (a *App) OpenRecurring() { a.RecurringState.open.Set(true) }
 
 func (a *App) CloseRecurring() {
-	a.RecurringState.recurringOpen.Set(false)
+	a.RecurringState.open.Set(false)
 	a.RecurringState.RecurringForm.Set(nil)
 }
 
-func (a *App) RecurringOpen() bool { return a.RecurringState.recurringOpen.Get() }
+func (a *App) RecurringOpen() bool { return a.RecurringState.open.Get() }
 
 func (a *App) RecurringGroups() []RecurringGroup {
 	s := a.settingsBase.Get()

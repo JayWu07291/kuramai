@@ -79,6 +79,7 @@ func readingApplyFixture(t *testing.T) (screen.App, rules.Settings, rules.Settin
 	for i := range updated.Subcategories {
 		if updated.Subcategories[i].ID == "lunch" {
 			updated.Subcategories[i].Name = "早午餐"
+			updated.Subcategories[i].Swatch = 4
 		}
 	}
 	updated.Merchants = append([]rules.Merchant(nil), base.Merchants...)
@@ -146,7 +147,7 @@ func TestReadingApplyRefreshesAllDomains(t *testing.T) {
 	}
 }
 
-func TestReadingApplyDoesNotRebuildHomeForStaleMonth(t *testing.T) {
+func TestReadingApplyStaleMonthRefreshesCurrentHome(t *testing.T) {
 	st, _, updated, _, newAccounts, newDetail, _ := readingApplyFixture(t)
 	staleHome := view.HomeMonthData{Month: "2026-10"}
 	r := reading{
@@ -158,7 +159,36 @@ func TestReadingApplyDoesNotRebuildHomeForStaleMonth(t *testing.T) {
 	}
 	r.apply(&st)
 
-	if got := st.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "麵包店・小籠包" {
-		t.Errorf("reading.apply 收到舊月份時不應以舊 homeData 重建 Home，Title = %q，要 %q", got, "麵包店・小籠包")
+	home := st.HomeState.Home.Peek()
+	if !home.Ready || len(home.Days) != 1 || home.Days[0].Date != "2026-11-12" || len(home.Days[0].Rows) != 1 {
+		t.Fatalf("reading.apply 收到舊月份時應保留當月 Home 資料，實際 = %+v", home)
+	}
+	row := home.Days[0].Rows[0]
+	if row.TxID != "tx-1" {
+		t.Errorf("reading.apply 收到舊月份時不應替換當月交易，TxID = %q，要 %q", row.TxID, "tx-1")
+	}
+	if row.Title != "麵包店二店・小籠包" {
+		t.Errorf("reading.apply 收到舊月份時應以新設定刷新當月 Home 店家名稱，Title = %q，要 %q", row.Title, "麵包店二店・小籠包")
+	}
+	if row.Swatch != 4 {
+		t.Errorf("reading.apply 收到舊月份時應以新設定刷新當月 Home 子類別樣式，Swatch = %d，要 4", row.Swatch)
+	}
+}
+
+func TestReadingApplyStaleMonthNoOpWhenHomeNotReceived(t *testing.T) {
+	st := screen.New(true, "2026-11-12", screen.Preferences{}, screen.DefaultThemeStore())
+	r := reading{
+		readFor:  readFor{month: "2026-10", today: "2026-11-12"},
+		settings: entrySettings(),
+		home:     view.HomeMonthData{Month: "2026-10"},
+	}
+	r.apply(&st)
+
+	if st.HomeState.Home.Peek().Ready {
+		t.Fatal("當月尚未收到資料時，舊月份 reading 不應填入 Home")
+	}
+	st.RefreshHome()
+	if st.HomeState.Home.Peek().Ready {
+		t.Fatal("舊月份 reading 不應寫入 homeData")
 	}
 }

@@ -351,7 +351,11 @@ func (r reading) apply(st *screen.App) {
 	st.RefreshCategories()
 	st.RefreshEntryDefaults()
 	st.FollowRecurringCursor()
-	st.SetHomeMonth(r.home)
+	if r.home.Month == st.HomeState.Month.Peek() {
+		st.SetHomeMonth(r.home)
+	} else {
+		st.RefreshHome()
+	}
 	st.SetAccounts(r.accounts)
 	if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
 		if r.detail != nil {

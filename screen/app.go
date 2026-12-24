@@ -101,7 +101,7 @@ type BudgetState struct {
 type RecurringState struct {
 	Recurring     *ui.Signal[[]rules.RecurringRule]
 	RecurringForm *ui.Signal[*RecurringForm]
-	recurringOpen *ui.Signal[bool]
+	open          *ui.Signal[bool]
 }
 
 type SyncState struct {
@@ -221,7 +221,7 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 	recurring := RecurringState{
 		Recurring:     ui.NewSignalFunc([]rules.RecurringRule(nil), nil),
 		RecurringForm: ui.NewSignal[*RecurringForm](nil),
-		recurringOpen: ui.NewSignal(false),
+		open:          ui.NewSignal(false),
 	}
 	syncState := SyncState{
 		Sync:       ui.NewSignal(SyncStatus{}),
@@ -321,7 +321,7 @@ func (a *App) RefreshCategories() {
 	a.CategoriesState.Categories.Set(BuildCategories(a.settingsBase.Peek(), a.merchantTagUses))
 }
 
-func (a *App) RefreshAccountPage() {
+func (a *App) refreshAccountPage() {
 	if a.AccountsState.accountPageID.Peek() != "" {
 		a.buildAccountPage()
 	}
@@ -342,7 +342,7 @@ func (a *App) FollowRecurringCursor() {
 func (a *App) ApplySettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
 	a.SetSettings(s, subUses, mtUses)
 	a.RefreshCategories()
-	a.RefreshAccountPage()
+	a.refreshAccountPage()
 	a.RefreshEntryDefaults()
 	a.RefreshHome()
 	a.FollowRecurringCursor()

@@ -72,15 +72,8 @@ func choiceName(t *testing.T, choices []screen.Choice, id string) string {
 	return ""
 }
 
-func TestSetSettingsDoesNotRebuildOtherDomains(t *testing.T) {
-	a := newApp(screen.Preferences{})
-	base := settingsFixture()
-
-	a.SetSettings(base, rules.Uses{}, rules.MerchantTagUses{})
-	if got := len(a.CategoriesState.Categories.Peek().Tags); got != 0 {
-		t.Errorf("SetSettings 不應重建分類，實際有 %d 個標籤", got)
-	}
-
+func openAllFiveDomains(t *testing.T, a *screen.App) *screen.RecurringForm {
+	t.Helper()
 	a.SetAccounts(pageData())
 	a.OpenAccount("cash")
 	a.SetAccountDetail(cashDetailWithMerchantLunch())
@@ -92,6 +85,19 @@ func TestSetSettingsDoesNotRebuildOtherDomains(t *testing.T) {
 	if f.PastCount() != 1 {
 		t.Fatalf("前置條件：加上 10 日後補記 %d 筆，要 1 筆", f.PastCount())
 	}
+	return f
+}
+
+func TestSetSettingsDoesNotRebuildOtherDomains(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	base := settingsFixture()
+
+	a.SetSettings(base, rules.Uses{}, rules.MerchantTagUses{})
+	if got := len(a.CategoriesState.Categories.Peek().Tags); got != 0 {
+		t.Errorf("SetSettings 不應重建分類，實際有 %d 個標籤", got)
+	}
+
+	f := openAllFiveDomains(t, a)
 
 	updated := updatedSettingsFixture(base)
 	subUses := usesOf("dinner", 9)
@@ -135,14 +141,7 @@ func TestApplySettingsRefreshesAllFiveDomains(t *testing.T) {
 	base := settingsFixture()
 
 	a.ApplySettings(base, rules.Uses{}, rules.MerchantTagUses{})
-	a.SetAccounts(pageData())
-	a.OpenAccount("cash")
-	a.SetAccountDetail(cashDetailWithMerchantLunch())
-	a.SetHomeMonth(homeWithMerchantLunch())
-	a.OpenEntry(today)
-	a.EditRecurring("rent")
-	f := a.RecurringState.RecurringForm.Peek()
-	f.ToggleMonthDay(10)
+	f := openAllFiveDomains(t, a)
 
 	updated := updatedSettingsFixture(base)
 	a.ApplySettings(updated, usesOf("dinner", 9), merchantTagUses(usesOf("bakery", 5), usesOf("camp", 7)))
@@ -169,14 +168,7 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	base := settingsFixture()
 
 	a.ApplySettings(base, rules.Uses{}, rules.MerchantTagUses{})
-	a.SetAccounts(pageData())
-	a.OpenAccount("cash")
-	a.SetAccountDetail(cashDetailWithMerchantLunch())
-	a.SetHomeMonth(homeWithMerchantLunch())
-	a.OpenEntry(today)
-	a.EditRecurring("rent")
-	f := a.RecurringState.RecurringForm.Peek()
-	f.ToggleMonthDay(10)
+	f := openAllFiveDomains(t, a)
 
 	updated := updatedSettingsFixture(base)
 	a.SetSettings(updated, rules.Uses{}, rules.MerchantTagUses{})
@@ -192,17 +184,12 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 		t.Errorf("RefreshCategories 不應重建 Home，Title = %q", got)
 	}
 
-	a.RefreshAccountPage()
-	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
-		t.Errorf("RefreshAccountPage 應重建 AccountPage，Title = %q", got)
-	}
-	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
-		t.Errorf("RefreshAccountPage 不應重建 Home，Title = %q", got)
-	}
-
 	a.RefreshEntryDefaults()
 	if got := choiceName(t, a.EntryState.Entry.Peek().Subcategories(), "lunch"); got != "早午餐" {
 		t.Errorf("RefreshEntryDefaults 應更新 Entry，子類別 = %q", got)
+	}
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+		t.Errorf("RefreshEntryDefaults 不應重建 AccountPage，Title = %q", got)
 	}
 	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("RefreshEntryDefaults 不應重建 Home，Title = %q", got)
@@ -212,6 +199,9 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	if f.PastCount() != 0 {
 		t.Errorf("FollowRecurringCursor 應更新 RecurringForm 游標，PastCount = %d", f.PastCount())
 	}
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+		t.Errorf("FollowRecurringCursor 不應重建 AccountPage，Title = %q", got)
+	}
 	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
 		t.Errorf("FollowRecurringCursor 不應重建 Home，Title = %q", got)
 	}
@@ -219,5 +209,8 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	a.RefreshHome()
 	if got := a.HomeState.Home.Peek().Days[0].Rows[0].Title; got != "鼎泰豐二店・小籠包" {
 		t.Errorf("RefreshHome 應重建 Home，Title = %q", got)
+	}
+	if got := a.AccountsState.AccountPage.Peek().Months[0].Rows[0].Title; got != "鼎泰豐・小籠包" {
+		t.Errorf("RefreshHome 不應重建 AccountPage，Title = %q", got)
 	}
 }
