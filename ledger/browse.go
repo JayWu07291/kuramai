@@ -103,34 +103,56 @@ func recentTransactions(ctx context.Context, q querier, month string, limit int)
 }
 
 func (s *Store) Streak(ctx context.Context, today string) (view.StreakInfo, error) {
+	var out view.StreakInfo
+	err := s.reading(func(q querier) error {
+		var err error
+		out, err = streak(ctx, q, today)
+		return err
+	})
+	return out, err
+}
+
+const streakBatchDays = 32
+
+func streak(ctx context.Context, q querier, today string) (view.StreakInfo, error) {
 	day, err := time.Parse(time.DateOnly, today)
 	if err != nil {
 		return view.StreakInfo{}, err
 	}
 	var out view.StreakInfo
-	err = s.reading(func(q querier) error {
+	want := day
+	first := true
+	for end := day; ; {
+		start := end.AddDate(0, 0, -(streakBatchDays - 1))
+		startStr, endStr := start.Format(time.DateOnly), end.Format(time.DateOnly)
 		rows, err := q.Query(ctx, `SELECT DISTINCT date FROM transactions
-WHERE deleted_at IS NULL AND recurring_id IS NULL AND kind IN ('expense', 'income', 'transfer') AND date <= ?
-ORDER BY date DESC`, today)
+WHERE deleted_at IS NULL AND recurring_id IS NULL AND kind IN ('expense', 'income', 'transfer') AND date BETWEEN ? AND ?
+ORDER BY date DESC`, startStr, endStr)
 		if err != nil {
-			return err
+			return view.StreakInfo{}, err
 		}
-		want := day
-		for i, v := range rows.Values {
+		if len(rows.Values) == 0 {
+			return out, nil
+		}
+		for _, v := range rows.Values {
 			d := text(v[0])
-			if i == 0 && d == today {
-				out.RecordedToday = true
-			}
-			if i == 0 && !out.RecordedToday {
-				want = day.AddDate(0, 0, -1)
+			if first {
+				first = false
+				if d == today {
+					out.RecordedToday = true
+				} else {
+					want = day.AddDate(0, 0, -1)
+				}
 			}
 			if d != want.Format(time.DateOnly) {
-				break
+				return out, nil
 			}
 			out.Days++
 			want = want.AddDate(0, 0, -1)
 		}
-		return nil
-	})
-	return out, err
+		if want.Format(time.DateOnly) >= startStr {
+			return out, nil
+		}
+		end = start.AddDate(0, 0, -1)
+	}
 }

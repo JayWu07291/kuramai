@@ -291,7 +291,9 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 		r.home, errs[3] = b.store.HomeMonth(ctx, f.month)
 		r.accounts, errs[4] = b.store.Accounts(ctx)
 		r.streak, errs[5] = b.store.Streak(ctx, f.today)
-		r.budget, errs[6] = b.store.BudgetStatus(ctx, f.month, f.today)
+		if errs[0] == nil {
+			r.budget, errs[6] = b.store.BudgetStatus(ctx, f.month, f.today, r.settings)
+		}
 		if f.query != "" {
 			var rows []view.TransactionView
 			if rows, r.findErr = b.store.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
@@ -307,7 +309,7 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 		}
 		r.sync, errs[7] = b.coord.State()
 		r.keyID, r.paired = b.syncKey()
-		r.stats = b.readStats(ctx, f.stats)
+		r.stats = b.readStats(ctx, f.stats, r.settings, errs[0])
 		return r, errors.Join(errs[:]...)
 	})
 	r.readFor = f
@@ -393,8 +395,13 @@ type monthReading struct {
 func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
 	r, _, err := readConsistent(ctx, b.store, func() (monthReading, error) {
 		home, err1 := b.store.HomeMonth(ctx, month)
-		budget, err2 := b.store.BudgetStatus(ctx, month, today)
-		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2)
+		set, err2 := b.store.Settings(ctx)
+		var budget view.BudgetStatus
+		var err3 error
+		if err2 == nil {
+			budget, err3 = b.store.BudgetStatus(ctx, month, today, set)
+		}
+		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2, err3)
 	})
 	r.month, r.today, r.err = month, today, err
 	return r
