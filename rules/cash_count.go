@@ -53,3 +53,49 @@ func countRow(row TransactionRow, book int64, rate *Rate) TransactionRow {
 	}
 	return row
 }
+
+type BookEntry struct {
+	ID           string
+	Kind         Kind
+	Date         string
+	CreatedAt    string
+	Delta        int64
+	ActualAmount *int64
+}
+
+func BookBalanceFromLastCount(entries []BookEntry, at TxPosition) int64 {
+	type positioned struct {
+		pos    TxPosition
+		delta  int64
+		actual *int64
+	}
+	var before []positioned
+	last := -1
+	for _, e := range entries {
+		if at.ID != "" && e.ID == at.ID {
+			continue
+		}
+		pos := TxPositionAt(e.Date, e.Kind, e.CreatedAt, e.ID)
+		if !pos.Before(at) {
+			continue
+		}
+		p := positioned{pos: pos, delta: e.Delta}
+		if e.Kind == KindCashCount && e.ActualAmount != nil {
+			p.actual = e.ActualAmount
+		}
+		before = append(before, p)
+		if p.actual != nil && (last < 0 || pos.Compare(before[last].pos) > 0) {
+			last = len(before) - 1
+		}
+	}
+	var book int64
+	if last >= 0 {
+		book = *before[last].actual
+	}
+	for i, e := range before {
+		if last < 0 || (i != last && e.pos.Compare(before[last].pos) > 0) {
+			book += e.delta
+		}
+	}
+	return book
+}
