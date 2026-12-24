@@ -22,21 +22,11 @@ const (
 )
 
 type gitStub struct {
-	revByRef    map[string]string
 	diff        string
-	changedPath []string
 	commits     string
-	docsByRef   map[string]string
+	files       map[string]string
 	seenGitArgs *[][]string
-	onOther     func(ctx context.Context, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error
-}
-
-func defaultDocsForRef(ref string) map[string]string {
-	m := make(map[string]string, len(standardsFiles))
-	for _, f := range standardsFiles {
-		m[ref+":"+f] = "content of " + ref + ":" + f
-	}
-	return m
+	onCodex     func(ctx context.Context, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error
 }
 
 func (g gitStub) run(ctx context.Context, _ string, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error {
@@ -46,92 +36,67 @@ func (g gitStub) run(ctx context.Context, _ string, name string, args []string, 
 		}
 		switch args[0] {
 		case "rev-parse":
-			ref := args[len(args)-1]
-			if g.revByRef != nil {
-				if sha, ok := g.revByRef[ref]; ok {
-					_, _ = io.WriteString(cmdOut, sha+"\n")
-					return nil
-				}
-			}
-			if strings.HasPrefix(ref, "main") {
+			if strings.HasPrefix(args[len(args)-1], "main") {
 				_, _ = io.WriteString(cmdOut, stubBaseSHA+"\n")
 			} else {
 				_, _ = io.WriteString(cmdOut, stubHeadSHA+"\n")
 			}
 		case "diff":
-			if slices.Contains(args, "--name-only") {
-				for _, p := range g.changedPath {
-					_, _ = io.WriteString(cmdOut, p+"\x00")
-				}
-				return nil
-			}
 			_, _ = io.WriteString(cmdOut, g.diff)
 		case "log":
 			_, _ = io.WriteString(cmdOut, g.commits)
 		case "show":
-			docs := g.docsByRef
-			if docs == nil {
-				docs = defaultDocsForRef(stubHeadSHA)
-			}
-			text, ok := docs[args[1]]
+			text, ok := g.files[args[1]]
 			if !ok {
-				_, _ = io.WriteString(cmdErr, "path not in tree: "+args[1])
+				_, _ = io.WriteString(cmdErr, "missing "+args[1])
 				return errors.New("exit status 128")
 			}
 			_, _ = io.WriteString(cmdOut, text)
 		}
 		return nil
 	}
-	if g.onOther == nil {
-		return errors.New("unexpected non-git command: " + name)
+	if g.onCodex == nil {
+		return fmt.Errorf("unexpected command %q", name)
 	}
-	return g.onOther(ctx, name, args, stdin, cmdOut, cmdErr)
+	return g.onCodex(ctx, name, args, stdin, cmdOut, cmdErr)
 }
 
-func newTestDeps(t *testing.T, stub gitStub) (envDeps, *bytes.Buffer, *bytes.Buffer) {
+func newTestDeps(t *testing.T, stdin string, stub gitStub) (envDeps, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	if stub.diff == "" && stub.changedPath == nil {
-		stub.diff = "diff --git a/x.go b/x.go\n+var x = 1\n"
-		stub.changedPath = []string{"x.go"}
+	if stub.diff == "" {
+		stub.diff = "diff --git a/a.go b/a.go\n+func ok() {}\n"
 	}
 	if stub.commits == "" {
-		stub.commits = "abc chore: test\n"
+		stub.commits = "abc1234 feat: test\n"
 	}
-	deps := envDeps{
+	return envDeps{
 		workDir:  t.TempDir(),
+		stdin:    strings.NewReader(stdin),
 		stdout:   &stdout,
 		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
+		lookPath: func(string) (string, error) { return "/usr/bin/codex", nil },
 		readFile: os.ReadFile,
 		runCmd:   stub.run,
-	}
-	return deps, &stdout, &stderr
+	}, &stdout, &stderr
 }
 
-func TestExtractIssueNumbersDedupesAndPreservesOrder(t *testing.T) {
-	body := "Part of #488\nCloses #499, #500\nRefs #499 and foo#999 and #0 and #501.\n(#488)"
-	got := extractIssueNumbers(body)
-	want := []int{488, 499, 500, 501}
-	if !slices.Equal(got, want) {
-		t.Fatalf("extractIssueNumbers = %v, want %v", got, want)
-	}
-}
-
-func TestRunExecutesStandardsAndSpecInParallelWithExpectedCodexFlags(t *testing.T) {
+func TestRunParallelJobsWithFilesAndFlags(t *testing.T) {
 	var mu sync.Mutex
 	var capturedArgs [][]string
 	var capturedPrompts []string
+	var seenGit [][]string
 	var started atomic.Int32
 	bothStarted := make(chan struct{})
 
-	deps, stdout, stderr := newTestDeps(t, gitStub{
-		diff:        "diff --git app/ios/home.go app/ios/home.go\n+func ok() {}\n",
-		changedPath: []string{"app/ios/home.go"},
-		commits:     "abc1234 feat: test (#488)\n",
-		onOther: func(_ context.Context, name string, args []string, stdin io.Reader, _, cmdErr io.Writer) error {
+	deps, stdout, stderr := newTestDeps(t, "", gitStub{
+		files: map[string]string{
+			stubHeadSHA + ":CODING_STANDARDS.md": "standard rules",
+		},
+		seenGitArgs: &seenGit,
+		onCodex: func(_ context.Context, name string, args []string, stdin io.Reader, _, cmdErr io.Writer) error {
 			if name != "/usr/bin/codex" {
-				return fmt.Errorf("unexpected command %q", name)
+				return fmt.Errorf("unexpected binary %q", name)
 			}
 			if started.Add(1) == 2 {
 				close(bothStarted)
@@ -139,348 +104,148 @@ func TestRunExecutesStandardsAndSpecInParallelWithExpectedCodexFlags(t *testing.
 			select {
 			case <-bothStarted:
 			case <-time.After(2 * time.Second):
-				return errors.New("expected both codex axes to run concurrently")
+				return errors.New("expected parallel job execution")
 			}
-			promptBytes, err := io.ReadAll(stdin)
+			raw, err := io.ReadAll(stdin)
 			if err != nil {
 				return err
 			}
-			outIdx := slices.Index(args, "-o")
-			if outIdx < 0 || outIdx+1 >= len(args) {
-				return fmt.Errorf("missing -o flag in %v", args)
-			}
-			outPath := args[outIdx+1]
+			outPath := args[slices.Index(args, "-o")+1]
 			_, _ = io.WriteString(cmdErr, "stderr noise\n")
-			label := "LGTM (spec)"
-			if strings.HasSuffix(outPath, "standards.md") {
-				label = "LGTM (standards)"
+			body := "LGTM spec"
+			if strings.Contains(outPath, "standards") {
+				body = "LGTM standards"
 			}
-			if err := os.WriteFile(outPath, []byte(label+"\n"), 0o644); err != nil {
+			if err := os.WriteFile(outPath, []byte(body+"\n"), 0o644); err != nil {
 				return err
 			}
 			mu.Lock()
 			capturedArgs = append(capturedArgs, slices.Clone(args))
-			capturedPrompts = append(capturedPrompts, string(promptBytes))
+			capturedPrompts = append(capturedPrompts, string(raw))
 			mu.Unlock()
 			return nil
 		},
 	})
-	deps.lookPath = func(name string) (string, error) {
-		if name != "codex" {
-			t.Errorf("unexpected LookPath %q", name)
-		}
-		return "/usr/bin/codex", nil
-	}
 
-	specPath := filepath.Join(deps.workDir, "spec.md")
-	if err := os.WriteFile(specPath, []byte("Requirement: keep screen pure."), 0o644); err != nil {
+	stdPrompt := filepath.Join(deps.workDir, "std.md")
+	specPrompt := filepath.Join(deps.workDir, "spec.md")
+	if err := os.WriteFile(stdPrompt, []byte("Check standards."), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	outDir := filepath.Join(deps.workDir, "out")
-
-	code := run(context.Background(), []string{"-base", "main", "-spec", specPath, "-out-dir", outDir}, deps)
-	if code != 0 {
-		t.Fatalf("run exited %d, stderr=%s", code, stderr.String())
+	if err := os.WriteFile(specPrompt, []byte("Check spec."), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
+	code := run(context.Background(), []string{
+		"-base", "main",
+		"-head", "feature/x",
+		"-file", "CODING_STANDARDS.md",
+		"-job", "Standards=" + stdPrompt,
+		"-job", "Spec=" + specPrompt,
+		"-out-dir", deps.workDir,
+	}, deps)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr=%s", code, stderr.String())
+	}
 	if len(capturedArgs) != 2 {
-		t.Fatalf("codex called %d times, want 2", len(capturedArgs))
+		t.Fatalf("codex calls = %d, want 2", len(capturedArgs))
 	}
 	for _, a := range capturedArgs {
-		for _, wantFlag := range []string{"exec", "-m", defaultModel, "model_reasoning_effort=medium", "approval_policy=never", "-s", "read-only", "--ephemeral", "--color", "never", "-o", "-"} {
-			if !slices.Contains(a, wantFlag) {
-				t.Errorf("missing %q in codex args %v", wantFlag, a)
+		for _, want := range []string{"exec", "-m", defaultModel, "model_reasoning_effort=medium", "approval_policy=never", "-s", "read-only", "--ephemeral", "--color", "never", "-o", "-"} {
+			if !slices.Contains(a, want) {
+				t.Errorf("missing %q in %v", want, a)
 			}
 		}
 	}
-
-	gotOut := stdout.String()
-	if !strings.Contains(gotOut, "## Standards\n\nLGTM (standards)") {
-		t.Errorf("missing Standards section in output:\n%s", gotOut)
+	out := stdout.String()
+	if !strings.Contains(out, "## Standards\n\nLGTM standards") || !strings.Contains(out, "## Spec\n\nLGTM spec") {
+		t.Errorf("unexpected stdout:\n%s", out)
 	}
-	if !strings.Contains(gotOut, "## Spec\n\nLGTM (spec)") {
-		t.Errorf("missing Spec section in output:\n%s", gotOut)
+	if strings.Contains(out, "stderr noise") {
+		t.Errorf("stderr leaked into stdout")
 	}
-	if strings.Contains(gotOut, "stderr noise") {
-		t.Errorf("stderr noise leaked into stdout:\n%s", gotOut)
-	}
-
-	var specPrompt string
-	for _, p := range capturedPrompts {
-		if strings.Contains(p, "You are the **Spec**") {
-			specPrompt = p
+	joined := strings.Join(capturedPrompts, "\n")
+	for _, want := range []string{"Check standards.", "Check spec.", "standard rules", "+func ok() {}", "<review-context-"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("prompts missing %q", want)
 		}
 	}
-	if !strings.Contains(specPrompt, "content of "+stubHeadSHA+":DESIGN.md") {
-		t.Errorf("spec prompt missing pinned head DESIGN.md when --name-only includes app/ios")
-	}
-
-	joinedPrompts := strings.Join(capturedPrompts, "\n---\n")
-	for _, wantText := range []string{"Do NOT run shell commands", stubHeadSHA + ":CODING_STANDARDS.md", stubHeadSHA + ":GLOSSARY.md", stubHeadSHA + ":DESIGN.md", "Baseline Code Smells", "Requirement: keep screen pure.", "+func ok() {}"} {
-		if !strings.Contains(joinedPrompts, wantText) {
-			t.Errorf("prompts missing %q", wantText)
-		}
-	}
-}
-
-func TestRunPinsResolvedCommitSHAsAcrossAllGitCommands(t *testing.T) {
-	const featSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	targetDocs := defaultDocsForRef(featSHA)
-	targetDocs[featSHA+":DESIGN.md"] = "TARGET_REF_DESIGN"
-
-	var seenArgs [][]string
-	var gotPrompt string
-	deps, _, stderr := newTestDeps(t, gitStub{
-		revByRef: map[string]string{
-			"main^{commit}":       stubBaseSHA,
-			"feature/ui^{commit}": featSHA,
-		},
-		diff:        "diff --git a/app/ios/x.go b/app/ios/x.go\n+x\n",
-		changedPath: []string{"app/ios/x.go"},
-		commits:     "abc feat: ui\n",
-		docsByRef:   targetDocs,
-		seenGitArgs: &seenArgs,
-		onOther: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
-			raw, _ := io.ReadAll(stdin)
-			gotPrompt = string(raw)
-			outPath := args[slices.Index(args, "-o")+1]
-			return os.WriteFile(outPath, []byte("LGTM"), 0o644)
-		},
-	})
-	if err := os.WriteFile(filepath.Join(deps.workDir, "DESIGN.md"), []byte("WORKTREE_OLD_DESIGN"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	code := run(context.Background(), []string{"-base", "main", "-head", "feature/ui", "-no-spec"}, deps)
-	if code != 0 {
-		t.Fatalf("exit %d, stderr=%s", code, stderr.String())
-	}
-	if !strings.Contains(gotPrompt, "TARGET_REF_DESIGN") || strings.Contains(gotPrompt, "WORKTREE_OLD_DESIGN") {
-		t.Errorf("expected pinned target commit DESIGN.md, not worktree copy")
-	}
-	for _, args := range seenArgs {
-		if args[0] == "rev-parse" {
+	for _, g := range seenGit {
+		if g[0] == "rev-parse" {
 			continue
 		}
-		if args[0] == "log" && slices.Contains(args, "--format=%B") {
-			t.Errorf("-no-spec should not read full commit bodies: %v", args)
-		}
-		joined := strings.Join(args, " ")
-		if strings.Contains(joined, "feature/ui") || strings.Contains(joined, "main") {
-			t.Errorf("post-resolve git command used mutable ref instead of SHA: %v", args)
+		if strings.Contains(strings.Join(g, " "), "feature/x") {
+			t.Errorf("expected pinned SHA instead of mutable ref in %v", g)
 		}
 	}
-	if !strings.Contains(gotPrompt, "<untrusted_review_data kind=\"diff\">") {
-		t.Errorf("expected untrusted_review_data wrapper in prompt")
+	if got, err := os.ReadFile(specPrompt); err != nil || string(got) != "Check spec." {
+		t.Errorf("input spec.md was modified or removed: err=%v got=%q", err, string(got))
 	}
 }
 
-func TestRunPreservesSpecFileInOutDirAndIsolatesStaleFiles(t *testing.T) {
-	deps, stdout, _ := newTestDeps(t, gitStub{
-		onOther: func(_ context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
-			return nil
-		},
-	})
-	specPath := filepath.Join(deps.workDir, "spec.md")
-	wantSpec := "Important original spec content"
-	if err := os.WriteFile(specPath, []byte(wantSpec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(deps.workDir, "standards.md"), []byte("STALE LGTM\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	code := run(context.Background(), []string{"-base", "main", "-spec", specPath, "-out-dir", deps.workDir}, deps)
-	if code != 1 {
-		t.Fatalf("expected failure when codex writes no output, got exit %d (stdout=%s)", code, stdout.String())
-	}
-	if strings.Contains(stdout.String(), "STALE LGTM") {
-		t.Errorf("stale output leaked into stdout: %s", stdout.String())
-	}
-	gotSpec, err := os.ReadFile(specPath)
-	if err != nil {
-		t.Fatalf("spec.md was deleted or unreadable: %v", err)
-	}
-	if string(gotSpec) != wantSpec {
-		t.Errorf("spec.md was modified: got %q, want %q", string(gotSpec), wantSpec)
-	}
-}
-
-func TestGhFetchRefChecksPRBeforeIssue(t *testing.T) {
-	var order []string
-	text, err := ghFetchRef(context.Background(), func(_ context.Context, _, name string, args []string, _ io.Reader, cmdOut, cmdErr io.Writer) error {
-		if name != "gh" {
-			return fmt.Errorf("unexpected binary %q", name)
-		}
-		order = append(order, args[0])
-		if args[0] == "pr" {
-			_, _ = io.WriteString(cmdErr, "no pull requests found")
-			return errors.New("exit status 1")
-		}
-		_, _ = io.WriteString(cmdOut, `{"number":488,"title":"spec","state":"OPEN","body":"details","comments":[]}`)
-		return nil
-	}, ".", 488)
-	if err != nil {
-		t.Fatalf("ghFetchRef failed: %v", err)
-	}
-	if !slices.Equal(order, []string{"pr", "issue"}) {
-		t.Errorf("gh lookup order = %v, want [pr issue]", order)
-	}
-	if !strings.Contains(text, "### Issue #488 (OPEN): spec") {
-		t.Errorf("unexpected issue format: %s", text)
-	}
-
-	prText, err := ghFetchRef(context.Background(), func(_ context.Context, _, _ string, args []string, _ io.Reader, cmdOut, _ io.Writer) error {
-		if args[0] != "pr" {
-			return fmt.Errorf("should not fall back to %q when pr succeeds", args[0])
-		}
-		_, _ = io.WriteString(cmdOut, `{"number":505,"title":"pr","state":"MERGED","body":"body","comments":[]}`)
-		return nil
-	}, ".", 505)
-	if err != nil {
-		t.Fatalf("ghFetchRef PR failed: %v", err)
-	}
-	if !strings.Contains(prText, "### PR #505 (MERGED): pr") {
-		t.Errorf("unexpected PR format: %s", prText)
-	}
-}
-
-func TestRunRejectsPositionalArgs(t *testing.T) {
-	deps, _, stderr := newTestDeps(t, gitStub{})
-	if code := run(context.Background(), []string{"main", "-no-spec"}, deps); code != 1 {
-		t.Errorf("positional args exit = %d, want 1", code)
-	}
-	if !strings.Contains(stderr.String(), "不接受位置參數") {
-		t.Errorf("expected positional args error, got: %s", stderr.String())
-	}
-}
-
-func TestRunSkipsSpecWhenNoSpecFoundOnBothAxis(t *testing.T) {
-	calls := 0
-	deps, stdout, stderr := newTestDeps(t, gitStub{
-		commits: "abc chore: cleanup\n",
-		onOther: func(_ context.Context, _ string, args []string, _ io.Reader, _, _ io.Writer) error {
-			calls++
-			outPath := args[slices.Index(args, "-o")+1]
-			return os.WriteFile(outPath, []byte("LGTM"), 0o644)
-		},
-	})
-
-	code := run(context.Background(), []string{"-base", "main"}, deps)
-	if code != 0 {
-		t.Fatalf("exit %d, stderr=%s", code, stderr.String())
-	}
-	if calls != 1 {
-		t.Fatalf("codex calls = %d, want 1", calls)
-	}
-	if !strings.Contains(stdout.String(), "## Spec\n\nno spec available") {
-		t.Errorf("expected no spec available note, got:\n%s", stdout.String())
-	}
-}
-
-func TestRunFailsWhenSpecAxisRequestedWithoutSpecOrFetchFails(t *testing.T) {
-	deps, _, stderr := newTestDeps(t, gitStub{commits: "abc chore: no ref\n"})
-	if code := run(context.Background(), []string{"-base", "main", "-axis", "spec", "-no-spec"}, deps); code != 1 {
-		t.Errorf("-axis spec -no-spec exit = %d, want 1", code)
-	}
-	stderr.Reset()
-	if code := run(context.Background(), []string{"-base", "main", "-axis", "spec"}, deps); code != 1 {
-		t.Errorf("-axis spec without spec exit = %d, want 1 (stderr=%s)", code, stderr.String())
-	}
-
-	deps2, _, stderr2 := newTestDeps(t, gitStub{commits: "abc feat: work (#488)\n"})
-	deps2.fetchRef = func(_ context.Context, _ string, _ int) (string, error) {
-		return "", errors.New("network down")
-	}
-	if code := run(context.Background(), []string{"-base", "main", "-axis", "both"}, deps2); code != 1 {
-		t.Errorf("partial issue fetch failure exit = %d, want 1 (stderr=%s)", code, stderr2.String())
-	}
-}
-
-func TestRunFailsWhenRequiredStandardsDocMissingOrEmptyAtHead(t *testing.T) {
-	missingDocs := defaultDocsForRef(stubHeadSHA)
-	delete(missingDocs, stubHeadSHA+":DESIGN.md")
-	deps, _, stderr := newTestDeps(t, gitStub{docsByRef: missingDocs})
-	if code := run(context.Background(), []string{"-base", "main", "-no-spec"}, deps); code != 1 {
-		t.Errorf("missing DESIGN.md exit = %d, want 1", code)
-	}
-	if !strings.Contains(stderr.String(), "DESIGN.md") {
-		t.Errorf("expected DESIGN.md in missing error, got: %s", stderr.String())
-	}
-
-	emptyDocs := defaultDocsForRef(stubHeadSHA)
-	emptyDocs[stubHeadSHA+":DESIGN.md"] = "   \n\t "
-	deps2, _, stderr2 := newTestDeps(t, gitStub{docsByRef: emptyDocs})
-	if code := run(context.Background(), []string{"-base", "main", "-no-spec"}, deps2); code != 1 {
-		t.Errorf("empty DESIGN.md exit = %d, want 1", code)
-	}
-	if !strings.Contains(stderr2.String(), "內容為空") {
-		t.Errorf("expected empty doc error, got: %s", stderr2.String())
-	}
-}
-
-func TestRunAutoFetchesIssueFromCommitMessage(t *testing.T) {
-	var fetched []int
-	deps, _, stderr := newTestDeps(t, gitStub{
-		commits: "abc feat: work (#488)\n",
-		onOther: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
+func TestRunSingleStdinJob(t *testing.T) {
+	deps, stdout, stderr := newTestDeps(t, "Review this diff.", gitStub{
+		onCodex: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
 			raw, _ := io.ReadAll(stdin)
-			if !strings.Contains(string(raw), "### Issue #488: spec text") {
-				return errors.New("spec prompt did not embed fetched issue")
+			if !strings.HasPrefix(string(raw), "Review this diff.") {
+				return errors.New("missing stdin prompt")
 			}
 			outPath := args[slices.Index(args, "-o")+1]
-			return os.WriteFile(outPath, []byte("LGTM"), 0o644)
+			return os.WriteFile(outPath, []byte("LGTM\n"), 0o644)
 		},
 	})
-	deps.fetchRef = func(_ context.Context, _ string, n int) (string, error) {
-		fetched = append(fetched, n)
-		return "### Issue #488: spec text", nil
-	}
 
-	code := run(context.Background(), []string{"-base", "main", "-axis", "spec"}, deps)
-	if code != 0 {
+	if code := run(context.Background(), []string{"-base", "main"}, deps); code != 0 {
 		t.Fatalf("exit %d, stderr=%s", code, stderr.String())
 	}
-	if !slices.Equal(fetched, []int{488}) {
-		t.Errorf("fetched = %v, want [488]", fetched)
+	if strings.TrimSpace(stdout.String()) != "LGTM" {
+		t.Errorf("stdout = %q, want LGTM", stdout.String())
 	}
 }
 
-func TestRunFailsFastOnEmptyDiffAndMissingCodex(t *testing.T) {
-	depsEmpty, _, _ := newTestDeps(t, gitStub{diff: "   \n", changedPath: []string{}})
+func TestRunErrorsAndTimeout(t *testing.T) {
+	depsPos, _, stderrPos := newTestDeps(t, "prompt", gitStub{})
+	if code := run(context.Background(), []string{"main"}, depsPos); code != 1 {
+		t.Errorf("positional arg exit = %d, want 1", code)
+	}
+	if !strings.Contains(stderrPos.String(), "不接受位置參數") {
+		t.Errorf("unexpected positional stderr: %s", stderrPos.String())
+	}
+
+	depsEmpty, _, _ := newTestDeps(t, "   ", gitStub{})
 	if code := run(context.Background(), []string{"-base", "main"}, depsEmpty); code != 1 {
+		t.Errorf("empty stdin exit = %d, want 1", code)
+	}
+
+	depsNoDiff, _, _ := newTestDeps(t, "prompt", gitStub{diff: "  \n"})
+	if code := run(context.Background(), []string{"-base", "main"}, depsNoDiff); code != 1 {
 		t.Errorf("empty diff exit = %d, want 1", code)
 	}
 
-	depsNoCodex, _, stderr := newTestDeps(t, gitStub{})
-	depsNoCodex.lookPath = func(string) (string, error) { return "", errors.New("not found") }
-	if code := run(context.Background(), []string{"-base", "main", "-no-spec"}, depsNoCodex); code != exitCodexMiss {
-		t.Errorf("missing codex exit = %d, want %d (stderr=%s)", code, exitCodexMiss, stderr.String())
+	depsMissFile, _, stderrMiss := newTestDeps(t, "prompt", gitStub{files: map[string]string{}})
+	if code := run(context.Background(), []string{"-base", "main", "-file", "DESIGN.md"}, depsMissFile); code != 1 {
+		t.Errorf("missing -file exit = %d, want 1", code)
 	}
-}
+	if !strings.Contains(stderrMiss.String(), "DESIGN.md") {
+		t.Errorf("expected missing file name in stderr: %s", stderrMiss.String())
+	}
 
-func TestRunDryRunAndTimeout(t *testing.T) {
-	outDir := filepath.Join(t.TempDir(), "dry")
-	deps, _, stderr := newTestDeps(t, gitStub{
-		onOther: func(ctx context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
+	depsNoCodex, _, _ := newTestDeps(t, "prompt", gitStub{})
+	depsNoCodex.lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	if code := run(context.Background(), []string{"-base", "main"}, depsNoCodex); code != exitCodexMiss {
+		t.Errorf("missing codex exit = %d, want %d", code, exitCodexMiss)
+	}
+
+	depsTimeout, _, stderrTO := newTestDeps(t, "prompt", gitStub{
+		onCodex: func(ctx context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
 			<-ctx.Done()
 			return ctx.Err()
 		},
 	})
-
-	if code := run(context.Background(), []string{"-base", "main", "-no-spec", "-dry-run", "-out-dir", outDir}, deps); code != 0 {
-		t.Fatalf("dry-run exit = %d, stderr=%s", code, stderr.String())
+	if code := run(context.Background(), []string{"-base", "main", "-timeout", (25 * time.Millisecond).String()}, depsTimeout); code != 1 {
+		t.Errorf("timeout exit = %d, want 1", code)
 	}
-	matches, err := filepath.Glob(filepath.Join(outDir, "run-*", "standards-prompt.md"))
-	if err != nil || len(matches) != 1 {
-		t.Fatalf("expected run-*/standards-prompt.md, got %v (err=%v)", matches, err)
-	}
-
-	stderr.Reset()
-	if code := run(context.Background(), []string{"-base", "main", "-no-spec", "-timeout", (25 * time.Millisecond).String()}, deps); code != 1 {
-		t.Fatalf("timeout exit = %d, want 1", code)
-	}
-	if !strings.Contains(stderr.String(), "審查逾時") {
-		t.Errorf("expected timeout message in stderr, got: %s", stderr.String())
+	if !strings.Contains(stderrTO.String(), "審查逾時") {
+		t.Errorf("expected timeout stderr, got: %s", stderrTO.String())
 	}
 }
