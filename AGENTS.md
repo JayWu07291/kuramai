@@ -14,7 +14,7 @@
 
 ## Agent skills
 - For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE` directly (including via `fastsh` MCP).
-- For `code-review`, run the Standards and Spec sub-agents as two parallel `codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium -c approval_policy=never -s read-only --ephemeral -` calls (piping each prompt on stdin); if `codex` is unavailable, run two parallel read-only subagents instead.
+- For `code-review`, run `go run ./cmd/codexreview -base <ref> [-spec <file>]` (runs Standards and Spec in parallel via `codex exec -s read-only` with embedded diff and docs, 300s timeout, and `-o` output capture); if `codex` is unavailable, run two parallel read-only subagents instead.
 User-installed skills named in these docs (outside `.agents/skills/`) are installed per agent; if one is missing, follow the doc's own steps and note the missing skill in your report.
 
 ### Issue tracker

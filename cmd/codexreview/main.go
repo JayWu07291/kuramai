@@ -1,0 +1,525 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultModel   = "gpt-6.3-astra"
+	defaultEffort  = "medium"
+	defaultTimeout = 300 * time.Second
+	defaultContext = 5
+	exitCodexMiss  = 2
+)
+
+var (
+	standardsFiles = []string{
+		"CODING_STANDARDS.md",
+		"GLOSSARY.md",
+		"DESIGN.md",
+		"AGENTS.md",
+	}
+	reIssueRef = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])#([1-9][0-9]*)\b`)
+)
+
+const smellBaseline = `Two rules bind this baseline:
+- The repo overrides. A documented repo standard always wins; where it endorses something the baseline would flag, suppress the smell.
+- Always a judgement call. Each smell is a labelled heuristic ("possible Feature Envy"), never a hard violation. Skip anything tooling (go run ./cmd/check, gofmt, golangci-lint, layoutcheck, mygo vet) already enforces.
+
+Baseline smells (Fowler, Refactoring ch. 3):
+- Mysterious Name: a function, variable, or type whose name does not reveal what it does or holds. -> rename it.
+- Duplicated Code: the same logic shape appears in more than one hunk or file in the change. -> extract the shared shape, call it from both.
+- Feature Envy: a method that reaches into another object's data more than its own. -> move the method onto the data it envies.
+- Data Clumps: the same few fields or params keep travelling together. -> bundle them into one type, pass that.
+- Primitive Obsession: a primitive or string standing in for a domain concept that deserves its own type. -> give the concept its own small type.
+- Repeated Switches: the same switch/if-cascade on the same type recurs across the change. -> replace with polymorphism or one shared map.
+- Shotgun Surgery: one logical change forces scattered edits across many files in the diff. -> gather what changes together into one module.
+- Divergent Change: one file or module is edited for several unrelated reasons. -> split so each module changes for one reason.
+- Speculative Generality: abstraction, parameters, or hooks added for needs the spec does not have. -> delete it; inline back until a real need shows.
+- Message Chains: long a.b().c().d() navigation the caller should not depend on. -> hide the walk behind one method on the first object.
+- Middle Man: a class or function that mostly just delegates onward. -> cut it, call the real target direct.
+- Refused Bequest: a subclass or implementer that ignores or overrides most of what it inherits. -> drop the inheritance, use composition.`
+
+type options struct {
+	base     string
+	head     string
+	specPath string
+	noSpec   bool
+	axis     string
+	model    string
+	effort   string
+	timeout  time.Duration
+	contextN int
+	outDir   string
+	keepLogs bool
+	dryRun   bool
+}
+
+type reviewAxis struct {
+	name   string
+	title  string
+	prompt string
+}
+
+type axisResult struct {
+	axis    reviewAxis
+	output  string
+	outPath string
+	logPath string
+	err     error
+}
+
+type envDeps struct {
+	workDir    string
+	stdout     io.Writer
+	stderr     io.Writer
+	lookPath   func(string) (string, error)
+	runCmd     func(ctx context.Context, dir, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error
+	readFile   func(string) ([]byte, error)
+	fetchIssue func(ctx context.Context, dir string, number int) (string, error)
+}
+
+func defaultDeps(workDir string, stdout, stderr io.Writer) envDeps {
+	d := envDeps{
+		workDir:  workDir,
+		stdout:   stdout,
+		stderr:   stderr,
+		lookPath: exec.LookPath,
+		runCmd:   execCommand,
+		readFile: os.ReadFile,
+	}
+	d.fetchIssue = func(ctx context.Context, dir string, number int) (string, error) {
+		return ghFetchIssue(ctx, d.runCmd, dir, number)
+	}
+	return d
+}
+
+func execCommand(ctx context.Context, dir, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	return cmd.Run()
+}
+
+type ghIssue struct {
+	Number   int    `json:"number"`
+	Title    string `json:"title"`
+	State    string `json:"state"`
+	Body     string `json:"body"`
+	Comments []struct {
+		Body string `json:"body"`
+	} `json:"comments"`
+}
+
+func ghFetchIssue(ctx context.Context, runCmd func(context.Context, string, string, []string, io.Reader, io.Writer, io.Writer) error, dir string, number int) (string, error) {
+	var out, errBuf bytes.Buffer
+	args := []string{"issue", "view", strconv.Itoa(number), "--json", "number,title,state,body,comments"}
+	if err := runCmd(ctx, dir, "gh", args, nil, &out, &errBuf); err != nil {
+		return "", fmt.Errorf("gh issue view %d: %w (%s)", number, err, strings.TrimSpace(errBuf.String()))
+	}
+	var iss ghIssue
+	if err := json.Unmarshal(out.Bytes(), &iss); err != nil {
+		return "", fmt.Errorf("parse issue #%d: %w", number, err)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "### Issue #%d (%s): %s\n\n%s\n", iss.Number, iss.State, iss.Title, strings.TrimSpace(iss.Body))
+	for i, c := range iss.Comments {
+		body := strings.TrimSpace(c.Body)
+		if body == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "\n#### Comment %d\n\n%s\n", i+1, body)
+	}
+	return b.String(), nil
+}
+
+func extractIssueNumbers(text string) []int {
+	matches := reIssueRef.FindAllStringSubmatch(text, -1)
+	var nums []int
+	for _, m := range matches {
+		n, err := strconv.Atoi(m[1])
+		if err != nil || slices.Contains(nums, n) {
+			continue
+		}
+		nums = append(nums, n)
+	}
+	return nums
+}
+
+func parseFlags(args []string, stderr io.Writer) (options, error) {
+	fs := flag.NewFlagSet("codexreview", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var opts options
+	fs.StringVar(&opts.base, "base", "main", "base ref for git diff <base>...<head>")
+	fs.StringVar(&opts.head, "head", "HEAD", "target ref for git diff <base>...<head>")
+	fs.StringVar(&opts.specPath, "spec", "", "path to markdown file containing spec and tickets")
+	fs.BoolVar(&opts.noSpec, "no-spec", false, "skip Spec review axis")
+	fs.StringVar(&opts.axis, "axis", "both", "review axis: both, standards, or spec")
+	fs.StringVar(&opts.model, "model", defaultModel, "codex model name")
+	fs.StringVar(&opts.effort, "effort", defaultEffort, "codex model_reasoning_effort")
+	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "per-axis execution timeout")
+	fs.IntVar(&opts.contextN, "context", defaultContext, "unified diff context lines")
+	fs.StringVar(&opts.outDir, "out-dir", "", "directory for review outputs and stderr logs")
+	fs.BoolVar(&opts.keepLogs, "keep-logs", false, "keep temporary output directory after success")
+	fs.BoolVar(&opts.dryRun, "dry-run", false, "write prompts without invoking codex")
+	if err := fs.Parse(args); err != nil {
+		return opts, err
+	}
+	switch opts.axis {
+	case "both", "standards", "spec":
+	default:
+		return opts, fmt.Errorf("無效的 -axis 值 %q（僅接受 both、standards、spec）", opts.axis)
+	}
+	if opts.timeout <= 0 {
+		return opts, fmt.Errorf("-timeout 必須大於 0")
+	}
+	if opts.contextN < 0 {
+		return opts, fmt.Errorf("-context 不得小於 0")
+	}
+	return opts, nil
+}
+
+func gitOutput(ctx context.Context, d envDeps, args ...string) (string, error) {
+	var out, errBuf bytes.Buffer
+	if err := d.runCmd(ctx, d.workDir, "git", args, nil, &out, &errBuf); err != nil {
+		msg := strings.TrimSpace(errBuf.String())
+		if msg != "" {
+			return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, msg)
+		}
+		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	return out.String(), nil
+}
+
+func loadStandardsDocs(d envDeps) (string, []string) {
+	var b strings.Builder
+	var loaded []string
+	for _, rel := range standardsFiles {
+		path := filepath.Join(d.workDir, rel)
+		raw, err := d.readFile(path)
+		if err != nil {
+			continue
+		}
+		loaded = append(loaded, rel)
+		fmt.Fprintf(&b, "\n### File: %s\n```markdown\n%s\n```\n", rel, strings.TrimSpace(string(raw)))
+	}
+	return b.String(), loaded
+}
+
+func writef(w io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintf(w, format, args...)
+}
+
+func writeln(w io.Writer) {
+	_, _ = fmt.Fprintln(w)
+}
+
+func loadSpecContent(ctx context.Context, d envDeps, opts options, commitBodies string) (string, error) {
+	if opts.noSpec {
+		return "", nil
+	}
+	if opts.specPath != "" {
+		raw, err := d.readFile(opts.specPath)
+		if err != nil {
+			return "", fmt.Errorf("讀取 -spec 失敗：%w", err)
+		}
+		content := strings.TrimSpace(string(raw))
+		if content == "" {
+			return "", fmt.Errorf("-spec 檔案 %s 內容為空", opts.specPath)
+		}
+		return content, nil
+	}
+	nums := extractIssueNumbers(commitBodies)
+	if len(nums) == 0 {
+		return "", nil
+	}
+	var b strings.Builder
+	var fetched int
+	for _, n := range nums {
+		text, err := d.fetchIssue(ctx, d.workDir, n)
+		if err != nil {
+			writef(d.stderr, "略過無法讀取的 Issue #%d：%v\n", n, err)
+			continue
+		}
+		if fetched > 0 {
+			b.WriteString("\n---\n\n")
+		}
+		b.WriteString(text)
+		fetched++
+	}
+	return strings.TrimSpace(b.String()), nil
+}
+
+func buildStandardsPrompt(base, head, commits, diff, docsText string, loadedDocs []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are the **Standards** code reviewer comparing `%s...%s`.\n\n", base, head)
+	b.WriteString("## Execution Constraint\n")
+	b.WriteString("Do NOT run shell commands or exec tools. Every required standard file, the commit list, and the complete diff are embedded verbatim below. Review directly from this input.\n\n")
+	fmt.Fprintf(&b, "## Commits (`git log %s..%s --oneline`)\n```text\n%s\n```\n\n", base, head, strings.TrimSpace(commits))
+	fmt.Fprintf(&b, "## Documented Standards (%s)\n%s\n", strings.Join(loadedDocs, ", "), docsText)
+	fmt.Fprintf(&b, "## Baseline Code Smells\n%s\n\n", smellBaseline)
+	b.WriteString("## Brief\n")
+	b.WriteString("Report per file/hunk in Traditional Chinese (zh-TW):\n")
+	b.WriteString("(a) Substantive bugs, logic/edge-case/concurrency/security defects, or violations of documented repo standards — label severity P0 / P1 / P2 with file path, line number, cited rule (if applicable), explanation, and concrete fix.\n")
+	b.WriteString("(b) Any baseline Fowler smell — label as Judgement Call with smell name, file/hunk, and concise suggestion. Documented repo standards override the baseline. Skip formatting, pure style preferences, and anything `go run ./cmd/check` already enforces.\n")
+	b.WriteString("If there are no substantive issues or notable smells, reply `LGTM`. Keep under 400 words.\n\n")
+	fmt.Fprintf(&b, "## Complete Diff (`git diff %s...%s`)\n```diff\n%s\n```\n", base, head, strings.TrimRight(diff, "\n"))
+	return b.String()
+}
+
+func buildSpecPrompt(base, head, commits, diff, specContent string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are the **Spec** code reviewer comparing `%s...%s`.\n\n", base, head)
+	b.WriteString("## Execution Constraint\n")
+	b.WriteString("Do NOT run shell commands or exec tools. The originating spec/tickets, commit list, and complete diff are embedded verbatim below. Review directly from this input.\n\n")
+	fmt.Fprintf(&b, "## Commits (`git log %s..%s --oneline`)\n```text\n%s\n```\n\n", base, head, strings.TrimSpace(commits))
+	fmt.Fprintf(&b, "## Originating Spec & Tickets\n%s\n\n", specContent)
+	b.WriteString("## Brief\n")
+	b.WriteString("Report in Traditional Chinese (zh-TW):\n")
+	b.WriteString("(a) Requirements the spec asked for that are missing or partial;\n")
+	b.WriteString("(b) Behaviour in the diff that was not asked for (scope creep);\n")
+	b.WriteString("(c) Requirements that look implemented but have bugs, edge-case flaws, or wrong behaviour.\n")
+	b.WriteString("For each finding, label severity P0 / P1 / P2 with file path, line number, quoted spec line, explanation, and suggested fix. Ignore pure formatting or style preferences. If everything matches the spec with no substantive defects, reply `LGTM`. Keep under 400 words.\n\n")
+	fmt.Fprintf(&b, "## Complete Diff (`git diff %s...%s`)\n```diff\n%s\n```\n", base, head, strings.TrimRight(diff, "\n"))
+	return b.String()
+}
+
+func codexArgs(opts options, outPath string) []string {
+	return []string{
+		"exec",
+		"-m", opts.model,
+		"-c", "model_reasoning_effort=" + opts.effort,
+		"-c", "approval_policy=never",
+		"-s", "read-only",
+		"--ephemeral",
+		"--color", "never",
+		"-o", outPath,
+		"-",
+	}
+}
+
+func runCodexAxis(ctx context.Context, d envDeps, codexBin string, opts options, outDir string, ax reviewAxis) axisResult {
+	res := axisResult{
+		axis:    ax,
+		outPath: filepath.Join(outDir, ax.name+".md"),
+		logPath: filepath.Join(outDir, ax.name+".log"),
+	}
+	axisCtx, cancel := context.WithTimeout(ctx, opts.timeout)
+	defer cancel()
+
+	logFile, err := os.Create(res.logPath)
+	if err != nil {
+		res.err = fmt.Errorf("建立記錄檔 %s 失敗：%w", res.logPath, err)
+		return res
+	}
+	defer func() { _ = logFile.Close() }()
+
+	args := codexArgs(opts, res.outPath)
+	err = d.runCmd(axisCtx, d.workDir, codexBin, args, strings.NewReader(ax.prompt), logFile, logFile)
+	if err != nil {
+		if errors.Is(axisCtx.Err(), context.DeadlineExceeded) {
+			res.err = fmt.Errorf("%s 審查逾時（%s），詳見 %s", ax.title, opts.timeout, res.logPath)
+			return res
+		}
+		res.err = fmt.Errorf("%s 審查失敗：%w（詳見 %s）", ax.title, err, res.logPath)
+		return res
+	}
+
+	raw, err := os.ReadFile(res.outPath)
+	if err != nil {
+		res.err = fmt.Errorf("讀取 %s 輸出檔失敗：%w（詳見 %s）", ax.title, err, res.logPath)
+		return res
+	}
+	text := strings.TrimSpace(string(raw))
+	if text == "" {
+		res.err = fmt.Errorf("%s 審查輸出為空（詳見 %s）", ax.title, res.logPath)
+		return res
+	}
+	res.output = text
+	return res
+}
+
+func run(ctx context.Context, args []string, d envDeps) int {
+	opts, err := parseFlags(args, d.stderr)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		writef(d.stderr, "參數錯誤：%v\n", err)
+		return 1
+	}
+
+	if _, err := gitOutput(ctx, d, "rev-parse", "--verify", opts.base); err != nil {
+		writef(d.stderr, "基準參考無效：%v\n", err)
+		return 1
+	}
+	if _, err := gitOutput(ctx, d, "rev-parse", "--verify", opts.head); err != nil {
+		writef(d.stderr, "目標參考無效：%v\n", err)
+		return 1
+	}
+
+	diffRange := opts.base + "..." + opts.head
+	diff, err := gitOutput(ctx, d, "diff", fmt.Sprintf("-U%d", opts.contextN), diffRange)
+	if err != nil {
+		writef(d.stderr, "取得差異失敗：%v\n", err)
+		return 1
+	}
+	if strings.TrimSpace(diff) == "" {
+		writef(d.stderr, "差異為空（%s 無變更）\n", diffRange)
+		return 1
+	}
+
+	logRange := opts.base + ".." + opts.head
+	commits, err := gitOutput(ctx, d, "log", logRange, "--oneline")
+	if err != nil {
+		writef(d.stderr, "取得提交紀錄失敗：%v\n", err)
+		return 1
+	}
+
+	var axes []reviewAxis
+	skipSpecNote := ""
+
+	if opts.axis == "both" || opts.axis == "standards" {
+		docsText, loadedDocs := loadStandardsDocs(d)
+		axes = append(axes, reviewAxis{
+			name:   "standards",
+			title:  "Standards",
+			prompt: buildStandardsPrompt(opts.base, opts.head, commits, diff, docsText, loadedDocs),
+		})
+	}
+
+	if opts.axis == "both" || opts.axis == "spec" {
+		commitBodies, err := gitOutput(ctx, d, "log", logRange, "--format=%B")
+		if err != nil {
+			writef(d.stderr, "讀取提交內容失敗：%v\n", err)
+			return 1
+		}
+		specContent, err := loadSpecContent(ctx, d, opts, commitBodies)
+		if err != nil {
+			writef(d.stderr, "載入規格失敗：%v\n", err)
+			return 1
+		}
+		if specContent == "" {
+			skipSpecNote = "no spec available"
+		} else {
+			axes = append(axes, reviewAxis{
+				name:   "spec",
+				title:  "Spec",
+				prompt: buildSpecPrompt(opts.base, opts.head, commits, diff, specContent),
+			})
+		}
+	}
+
+	outDir := opts.outDir
+	createdTemp := false
+	if outDir == "" {
+		tmp, err := os.MkdirTemp("", "kuramai-codexreview-*")
+		if err != nil {
+			writef(d.stderr, "建立暫存目錄失敗：%v\n", err)
+			return 1
+		}
+		outDir = tmp
+		createdTemp = true
+	} else if err := os.MkdirAll(outDir, 0o755); err != nil {
+		writef(d.stderr, "建立輸出目錄失敗：%v\n", err)
+		return 1
+	}
+
+	keepOutDir := !createdTemp || opts.keepLogs || opts.dryRun
+	defer func() {
+		if createdTemp && !keepOutDir {
+			_ = os.RemoveAll(outDir)
+		}
+	}()
+
+	if opts.dryRun {
+		for _, ax := range axes {
+			p := filepath.Join(outDir, ax.name+"-prompt.md")
+			if err := os.WriteFile(p, []byte(ax.prompt), 0o644); err != nil {
+				writef(d.stderr, "寫入提示檔失敗：%v\n", err)
+				return 1
+			}
+			writef(d.stdout, "%s: %s (%d bytes)\n", ax.title, p, len(ax.prompt))
+		}
+		if skipSpecNote != "" {
+			writef(d.stdout, "Spec: %s\n", skipSpecNote)
+		}
+		return 0
+	}
+
+	var codexBin string
+	if len(axes) > 0 {
+		bin, err := d.lookPath("codex")
+		if err != nil {
+			writef(d.stderr, "codex 不在 PATH 中，請改用兩位平行唯讀子代理：%v\n", err)
+			return exitCodexMiss
+		}
+		codexBin = bin
+	}
+
+	results := make([]axisResult, len(axes))
+	var wg sync.WaitGroup
+	for i, ax := range axes {
+		wg.Add(1)
+		go func(idx int, item reviewAxis) {
+			defer wg.Done()
+			results[idx] = runCodexAxis(ctx, d, codexBin, opts, outDir, item)
+		}(i, ax)
+	}
+	wg.Wait()
+
+	failed := false
+	for _, r := range results {
+		if r.err != nil {
+			failed = true
+			keepOutDir = true
+			writef(d.stderr, "%v\n", r.err)
+		}
+	}
+	if failed {
+		return 1
+	}
+
+	for i, r := range results {
+		if i > 0 {
+			writeln(d.stdout)
+		}
+		writef(d.stdout, "## %s\n\n%s\n", r.axis.title, r.output)
+	}
+	if skipSpecNote != "" {
+		if len(results) > 0 {
+			writeln(d.stdout)
+		}
+		writef(d.stdout, "## Spec\n\n%s\n", skipSpecNote)
+	}
+	if keepOutDir && len(results) > 0 {
+		writef(d.stderr, "審查輸出與日誌保留於：%s\n", outDir)
+	}
+	return 0
+}
+
+func main() {
+	wd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "無法取得工作目錄：%v\n", err)
+		os.Exit(1)
+	}
+	os.Exit(run(context.Background(), os.Args[1:], defaultDeps(wd, os.Stdout, os.Stderr)))
+}
