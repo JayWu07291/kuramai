@@ -269,44 +269,47 @@ func (s *Store) StatsDrillDown(ctx context.Context, f view.StatsDrillFilter) ([]
 	return out, err
 }
 
-func (s *Store) BudgetStatus(ctx context.Context, month, today string) (view.BudgetStatus, error) {
+func (s *Store) BudgetStatus(ctx context.Context, month, today string, set rules.Settings) (view.BudgetStatus, error) {
+	var out view.BudgetStatus
+	err := s.reading(func(q querier) error {
+		var err error
+		out, err = budgetStatus(ctx, q, month, today, set)
+		return err
+	})
+	return out, err
+}
+
+func budgetStatus(ctx context.Context, q querier, month, today string, set rules.Settings) (view.BudgetStatus, error) {
 	out := view.BudgetStatus{Month: month}
 	first, err := monthStart(month)
 	if err != nil {
 		return out, fmt.Errorf("預算月份 %q 要是 YYYY-MM", month)
 	}
 	p := months(first, 1)
-	err = s.reading(func(q querier) error {
-		set, err := loadSettings(ctx, q)
-		if err != nil {
-			return err
+	rows, err := q.Query(ctx, "SELECT s.category_id, SUM(t.subcat_amount)"+statsFrom+" GROUP BY 1", statsArgs(p, []any{string(rules.KindExpense)})...)
+	if err != nil {
+		return out, err
+	}
+	spent := map[string]int64{}
+	var total int64
+	for _, v := range rows.Values {
+		spent[text(v[0])] = integer(v[1])
+		total += integer(v[1])
+	}
+	u := rules.BudgetUsageOf(set.Budget.Total, total, month, today)
+	out.TotalLimit, out.TotalSpent, out.Remaining, out.DailyAvailable, out.AlertLevel = u.Limit, u.Spent, u.Remaining, u.DailyAvailable, u.AlertLevel
+	cats := slices.Clone(set.Categories)
+	slices.SortStableFunc(cats, func(a, b rules.Category) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
+	for _, c := range cats {
+		limit, ok := set.Budget.ByCategory[c.ID]
+		if !ok {
+			continue
 		}
-		rows, err := q.Query(ctx, "SELECT s.category_id, SUM(t.subcat_amount)"+statsFrom+" GROUP BY 1", statsArgs(p, []any{string(rules.KindExpense)})...)
-		if err != nil {
-			return err
+		st := view.CategoryBudgetStatus{CategoryID: c.ID, Name: c.Name, Limit: limit, Spent: spent[c.ID]}
+		if limit != 0 {
+			st.Percent = float64(st.Spent) / float64(limit)
 		}
-		spent := map[string]int64{}
-		var total int64
-		for _, v := range rows.Values {
-			spent[text(v[0])] = integer(v[1])
-			total += integer(v[1])
-		}
-		u := rules.BudgetUsageOf(set.Budget.Total, total, month, today)
-		out.TotalLimit, out.TotalSpent, out.Remaining, out.DailyAvailable, out.AlertLevel = u.Limit, u.Spent, u.Remaining, u.DailyAvailable, u.AlertLevel
-		cats := slices.Clone(set.Categories)
-		slices.SortStableFunc(cats, func(a, b rules.Category) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
-		for _, c := range cats {
-			limit, ok := set.Budget.ByCategory[c.ID]
-			if !ok {
-				continue
-			}
-			st := view.CategoryBudgetStatus{CategoryID: c.ID, Name: c.Name, Limit: limit, Spent: spent[c.ID]}
-			if limit != 0 {
-				st.Percent = float64(st.Spent) / float64(limit)
-			}
-			out.ByCategory = append(out.ByCategory, st)
-		}
-		return nil
-	})
-	return out, err
+		out.ByCategory = append(out.ByCategory, st)
+	}
+	return out, nil
 }

@@ -88,12 +88,15 @@ type recordedQuery struct {
 
 type recordingQuerier struct {
 	inner              querier
+	allQueries         []recordedQuery
 	transactionQueries []recordedQuery
 }
 
 func (r *recordingQuerier) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
+	q := recordedQuery{sql: sql, args: args}
+	r.allQueries = append(r.allQueries, q)
 	if strings.Contains(sql, "FROM transactions") {
-		r.transactionQueries = append(r.transactionQueries, recordedQuery{sql: sql, args: args})
+		r.transactionQueries = append(r.transactionQueries, q)
 	}
 	return r.inner.Query(ctx, sql, args...)
 }

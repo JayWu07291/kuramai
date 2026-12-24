@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -55,7 +56,7 @@ func TestListObjectsV2FollowsEveryPage(t *testing.T) {
 		srv.Put(fmt.Sprintf("snapshots/%010d.enc", i), r2fake.Object{Body: bytes.Repeat([]byte("x"), i), LastModified: t0.Add(time.Duration(i) * time.Hour)})
 	}
 	srv.Put("other/file", r2fake.Object{Body: []byte("x"), LastModified: t0})
-	got, err := clientFor(srv, "test-access").ListObjectsV2(bg, "snapshots/")
+	got, err := clientFor(srv, "test-access").ListObjectsV2(bg, "snapshots/", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +72,40 @@ func TestListObjectsV2FollowsEveryPage(t *testing.T) {
 	}
 }
 
+func TestListObjectsV2SkipsKeysUpToStartAfterAcrossPages(t *testing.T) {
+	srv := newFakeR2(t)
+	srv.PageSize = 2
+	for i := 1; i <= 7; i++ {
+		srv.Put(fmt.Sprintf("snapshots/%010d.enc", i), r2fake.Object{Body: []byte("x"), LastModified: t0.Add(time.Duration(i) * time.Hour)})
+	}
+	srv.Put("other/file", r2fake.Object{Body: []byte("x"), LastModified: t0})
+	got, err := clientFor(srv, "test-access").ListObjectsV2(bg, "snapshots/", "snapshots/0000000002.enc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("列出 %d 個物件（%+v），要 5 個（0000000003–0000000007）", len(got), got)
+	}
+	for i, wantSeq := range []int{3, 4, 5, 6, 7} {
+		wantKey := fmt.Sprintf("snapshots/%010d.enc", wantSeq)
+		if got[i].Key != wantKey {
+			t.Errorf("got[%d].Key = %q，要 %q", i, got[i].Key, wantKey)
+		}
+	}
+	reqs := srv.Requests()
+	if len(reqs) != 3 {
+		t.Fatalf("發出 %d 次請求（%v），要 3 頁", len(reqs), reqs)
+	}
+	if !bytes.Contains([]byte(reqs[0]), []byte("start-after=snapshots%2F0000000002.enc")) {
+		t.Errorf("第 1 頁請求缺少 start-after：%s", reqs[0])
+	}
+	for i := 1; i < len(reqs); i++ {
+		if bytes.Contains([]byte(reqs[i]), []byte("start-after=")) {
+			t.Errorf("第 %d 頁 continuation 請求不應帶 start-after：%s", i+1, reqs[i])
+		}
+	}
+}
+
 func TestDeleteRemovesTheObjectAndMissingObjectsReportNotFound(t *testing.T) {
 	srv := newFakeR2(t)
 	c := clientFor(srv, "test-access")
@@ -83,10 +118,52 @@ func TestDeleteRemovesTheObjectAndMissingObjectsReportNotFound(t *testing.T) {
 	}
 }
 
+func TestNewS3ClientUsesDefaultTimeoutClient(t *testing.T) {
+	c := NewS3Client(S3Config{Endpoint: "http://127.0.0.1:0", Bucket: "b", AccessKeyID: "a", SecretAccessKey: "s"})
+	s3 := c.(*s3Client)
+	if s3.cfg.HTTP == nil || s3.cfg.HTTP == http.DefaultClient {
+		t.Fatalf("預設 HTTP client 不得為 nil 或 http.DefaultClient")
+	}
+	if s3.cfg.HTTP.Timeout != DefaultHTTPTimeout {
+		t.Fatalf("預設 HTTP client 逾時是 %v，要 %v", s3.cfg.HTTP.Timeout, DefaultHTTPTimeout)
+	}
+}
+
+func TestS3ClientTimesOutOnUnresponsiveEndpoint(t *testing.T) {
+	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(hung.Close)
+	c := NewS3Client(S3Config{
+		Endpoint:        hung.URL,
+		Bucket:          "ledger-test",
+		AccessKeyID:     "test-access",
+		SecretAccessKey: "test-secret",
+		Timeout:         50 * time.Millisecond,
+		Now:             func() time.Time { return t0 },
+	})
+	ctx, cancel := context.WithTimeout(bg, 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err := c.GetObject(ctx, "snapshots/0000000001.enc")
+	if err == nil {
+		t.Fatal("無回應端點應在逾時後回傳錯誤")
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("應由 S3 HTTP 客戶端逾時，不是呼叫端 context 取消：%v", ctx.Err())
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("錯誤是 %v，要包含 context.DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Errorf("無回應端點耗時 %v，應在 1s 內逾時", elapsed)
+	}
+}
+
 func TestARevokedTokenReportsAuthFailedOnEveryOperation(t *testing.T) {
 	srv := newFakeR2(t)
 	c := clientFor(srv, "revoked-access")
-	_, listErr := c.ListObjectsV2(bg, "snapshots/")
+	_, listErr := c.ListObjectsV2(bg, "snapshots/", "")
 	_, getErr := c.GetObject(bg, "k")
 	for name, err := range map[string]error{
 		"put":    c.PutObjectIfNoneMatch(bg, "k", nil),
