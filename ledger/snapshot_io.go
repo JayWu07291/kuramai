@@ -244,6 +244,9 @@ func (s *Store) reopen(ctx context.Context, cause error) error {
 	if err != nil {
 		return errors.Join(cause, err)
 	}
+	if err := prepare(ctx, db, OpenOptions{}); err != nil {
+		return errors.Join(cause, err, db.Close())
+	}
 	s.db = db
 	return cause
 }

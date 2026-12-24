@@ -236,7 +236,7 @@ func (a *app) budgetForm(f *screen.BudgetForm) {
 				Role(ui.RoleButton).Label("收起計算機").Focusable().OnClick(func() { f.FocusOn("") }).Children(func() {
 				a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
-			a.calculator(f.Active, f.Press, func() bool { return !sending() }, f.Next)
+			a.calculator(f.Active, f.Press, func() bool { return !sending() }, f.Next, nil)
 		})
 	})
 	ui.Show(func() bool { return f.Focus.Get() == "" }, func() {

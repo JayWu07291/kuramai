@@ -50,16 +50,27 @@ func (e *Entry) Currencies() []Choice {
 }
 
 func (e *Entry) ChooseCurrency(code string) {
+	if e.isSending() {
+		return
+	}
 	e.currency = code
 	e.fit()
 }
 
 func (e *Entry) ChooseToAccount(id string) {
+	if e.isSending() {
+		return
+	}
 	e.ToAccountID.Set(id)
 	e.fit()
 }
 
-func (e *Entry) ChooseSecond(active bool) { e.SecondActive.Set(active && e.HasSecond()) }
+func (e *Entry) ChooseSecond(active bool) {
+	if e.isSending() {
+		return
+	}
+	e.SecondActive.Set(active && e.HasSecond())
+}
 
 func (e *Entry) HasSecond() bool {
 	allowed, ok := e.allowed()
@@ -88,7 +99,7 @@ func (e *Entry) paid() bool {
 }
 
 func (e *Entry) fillSecond() {
-	if !e.paid() || e.secondTyped || !e.Second.blankPeek() && !e.Second.dim.Peek() {
+	if e.isSending() || !e.paid() || e.secondTyped || !e.Second.blankPeek() && !e.Second.dim.Peek() {
 		return
 	}
 	secondCurr := e.Second.Currency.Peek()

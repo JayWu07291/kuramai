@@ -162,13 +162,13 @@ func (a *App) OpenTransaction(id string) {
 
 func (a *App) EntryDelete() (Submission, bool) {
 	e := a.Entry.Peek()
-	if e == nil || !e.Editing() {
+	if e == nil || !e.Editing() || e.isSending() {
 		return Submission{}, false
 	}
 	tx := e.original.tx
 	sub, err := e.prepare(rules.DeleteTransaction{TxID: tx.ID}, tx)
 	if err != nil {
-		e.Error.Set(errorText(err))
+		e.Change.Set(FormChange{State: ChangeFailed, Error: errorText(err)})
 		return Submission{}, false
 	}
 	a.CloseEntry()

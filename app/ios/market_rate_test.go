@@ -3,9 +3,17 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 )
@@ -54,4 +62,126 @@ func TestAnOfflineEditBeforeAForeignCashCountAsksToGoOnline(t *testing.T) {
 	if !errors.As(err, &input) || input.Code != rules.CodeMarketRateUnavailable || !strings.Contains(input.Message, "連上網路") {
 		t.Errorf("離線改盤點前的外幣交易：%v，要提示連上網路補算", err)
 	}
+}
+
+func TestAHistoricalForeignExpenseWith404StaysPendingAndNeverUsesLatest(t *testing.T) {
+	const pastDate = "2026-11-11"
+	var published atomic.Bool
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/latest/jpy":
+			_, _ = fmt.Fprintf(w, `{"date":"%s","jpy":{"twd":0.3}}`, today)
+		case "/" + pastDate + "/jpy":
+			if !published.Load() {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"date":"%s","jpy":{"twd":0.2134}}`, pastDate)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	a := newApp(t, t.TempDir())
+	s := entrySettings()
+	a.defaults = &s
+	a.rates = rates.New(rates.Config{Now: noon, URLs: []string{srv.URL + "/{tag}/{code}"}})
+	closeStore(t, a)
+	r := a.run.(*testRunner)
+	tt := tester(a)
+	a.start()
+	r.drain()
+	if a.back == nil {
+		t.Fatal("帳本沒有打開")
+	}
+	tt.Frame()
+	r.drain()
+	mu.Lock()
+	asked = nil
+	mu.Unlock()
+
+	ctx := context.Background()
+	sub := screen.Submission{
+		ID: screen.NewID(),
+		Changes: []rules.Change{rules.NewTransaction{
+			TxID: "ramen", CreatedAt: noon(),
+			Entry: rules.Expense{
+				Date: pastDate, SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", PaymentMethod: rules.MethodCash,
+				Item: "東京拉麵", Amount: 1_000_000, Currency: "JPY",
+			},
+		}},
+	}
+	var writeErr error
+	a.write(sub, "已儲存", func(e error) { writeErr = e })
+	r.drain()
+	if writeErr != nil {
+		t.Fatalf("歷史日遇 404 時不該阻擋存檔：%v", writeErr)
+	}
+	tt.Frame()
+	wantTexts(t, tt, "東京拉麵")
+	noTexts(t, tt, "沒有存成", "匯率來源沒有")
+
+	pending, err := a.back.store.PendingRateKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKey := view.PendingRateKey{Currency: "JPY", Date: pastDate}
+	if !slices.Equal(pending[wantKey], []string{"ramen"}) {
+		t.Fatalf("待補算鍵 = %v，預期 %v 包含 ramen", pending, wantKey)
+	}
+	tx := findRecentTx(t, a, "ramen")
+	if !tx.Row.PendingFill || tx.Row.MarketRate != nil {
+		t.Fatalf("未上架快照前應維持待補算：PendingFill=%v MarketRate=%v", tx.Row.PendingFill, tx.Row.MarketRate)
+	}
+	mu.Lock()
+	firstAsked := slices.Clone(asked)
+	mu.Unlock()
+	if !slices.Equal(firstAsked, []string{"/" + pastDate + "/jpy"}) {
+		t.Fatalf("404 後請求路徑 = %q，預期只問歷史日且不問 latest", firstAsked)
+	}
+
+	published.Store(true)
+	a.fillPendingRates()
+	r.drain()
+	tt.Frame()
+	noTexts(t, tt, "沒有存成", "匯率來源沒有")
+
+	pending, err = a.back.store.PendingRateKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("快照上架補算後待補算鍵應為空：%v", pending)
+	}
+	tx = findRecentTx(t, a, "ramen")
+	if tx.Row.PendingFill || tx.Row.MarketRate == nil || *tx.Row.MarketRate != 0.2134 {
+		t.Fatalf("補算後應使用歷史日市場匯率 0.2134：PendingFill=%v MarketRate=%v", tx.Row.PendingFill, tx.Row.MarketRate)
+	}
+	mu.Lock()
+	allAsked := slices.Clone(asked)
+	mu.Unlock()
+	if slices.Contains(allAsked, "/latest/jpy") {
+		t.Fatalf("歷史日查詢不得請求 latest：%q", allAsked)
+	}
+}
+
+func findRecentTx(t *testing.T, a *app, txID string) view.TransactionView {
+	t.Helper()
+	txs, err := a.back.store.RecentTransactions(context.Background(), "2026-11", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range txs {
+		if tx.Row.ID == txID {
+			return tx
+		}
+	}
+	t.Fatalf("找不到交易 %s", txID)
+	return view.TransactionView{}
 }

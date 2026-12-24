@@ -243,7 +243,21 @@ type reading struct {
 	err       error
 }
 
-const readConsistencyAttempts = 3
+const (
+	readConsistencyAttempts = 3
+	readConflictRetries     = 3
+)
+
+func readError(err error) error {
+	if errors.Is(err, view.ErrVersionConflict) {
+		return errors.New("帳本正在更新，請稍後重試")
+	}
+	return err
+}
+
+func shouldRetryConflict(err error, attempt int) bool {
+	return errors.Is(err, view.ErrVersionConflict) && attempt < readConflictRetries
+}
 
 func readConsistent[T any](ctx context.Context, store *ledger.Store, read func() (T, error)) (T, int64, error) {
 	var zero T
@@ -303,16 +317,17 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 }
 
 func (r reading) apply(st *screen.App) {
-	if errors.Is(r.err, view.ErrVersionConflict) {
-		return
-	}
 	if r.err != nil {
+		err := readError(r.err)
 		if r.month == st.Month.Peek() {
-			st.SetHomeError(r.err.Error())
+			st.SetHomeError(err.Error())
 		}
-		st.AccountsFailed(r.err)
+		st.AccountsFailed(err)
 		if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
-			st.AccountDetailFailed(r.account, r.err)
+			st.AccountDetailFailed(r.account, err)
+		}
+		if r.readFor.stats.active && errors.Is(r.err, view.ErrVersionConflict) {
+			failedStatsReading(r.readFor.stats, err).apply(st)
 		}
 		return
 	}
@@ -386,11 +401,11 @@ func (b *backend) readMonth(ctx context.Context, month, today string) monthReadi
 }
 
 func (r monthReading) apply(st *screen.App) {
-	if r.month != st.Month.Peek() || errors.Is(r.err, view.ErrVersionConflict) {
+	if r.month != st.Month.Peek() {
 		return
 	}
 	if r.err != nil {
-		st.SetHomeError(r.err.Error())
+		st.SetHomeError(readError(r.err).Error())
 		return
 	}
 	st.SetHomeMonth(r.home)

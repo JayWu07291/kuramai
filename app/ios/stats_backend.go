@@ -65,6 +65,10 @@ type statsReading struct {
 	thisErr        error
 }
 
+func failedStatsReading(f statsFor, err error) statsReading {
+	return statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
+}
+
 func (b *backend) readStats(ctx context.Context, f statsFor) statsReading {
 	r := statsReading{statsFor: f}
 	if !f.active {
@@ -96,9 +100,11 @@ func (r statsReading) apply(st *screen.App) {
 	if !r.active {
 		return
 	}
-	st.StatsLedgerVersion(r.version)
+	if r.err == nil || r.version != 0 {
+		st.StatsLedgerVersion(r.version)
+	}
 	if r.err != nil {
-		st.StatsFailed(r.query, r.err)
+		st.StatsFailed(r.query, readError(r.err))
 	} else {
 		st.SetFirstTransactionDate(r.first)
 		st.SetStats(r.query, r.data)
@@ -108,19 +114,19 @@ func (r statsReading) apply(st *screen.App) {
 	}
 	if r.drill != nil {
 		if r.drillErr != nil {
-			st.StatsDrillFailed(*r.drill, r.drillErr)
+			st.StatsDrillFailed(*r.drill, readError(r.drillErr))
 		} else {
 			st.SetStatsDrillDown(*r.drill, r.rows)
 		}
 	}
 	if r.thisErr != nil {
-		st.ThisMonthBudgetFailed(r.thisErr)
+		st.ThisMonthBudgetFailed(readError(r.thisErr))
 	} else {
 		st.SetThisMonthBudget(r.thisBudget)
 	}
 	if r.budget != "" {
 		if r.budgetErr != nil {
-			st.BudgetPageFailed(r.budget, r.budgetErr)
+			st.BudgetPageFailed(r.budget, readError(r.budgetErr))
 		} else {
 			st.SetBudgetPage(r.budget, r.budgetStatus, r.budgetSpent)
 		}
@@ -128,26 +134,36 @@ func (r statsReading) apply(st *screen.App) {
 }
 
 func (a *app) reloadStats() {
+	a.reloadStatsAttempt(0, nil)
+}
+
+func (a *app) reloadStatsAttempt(attempt int, done func()) {
 	f := ui.Untrack(a.statsFor)
 	var r statsReading
-	a.ioDB(func(ctx context.Context, b *backend) {
+	a.ioDBDone(func(ctx context.Context, b *backend) {
 		var err error
 		var ver int64
 		r, ver, err = readConsistent(ctx, b.store, func() (statsReading, error) {
-			out := b.readStats(ctx, f)
-			return out, nil
+			return b.readStats(ctx, f), nil
 		})
 		r.version = ver
 		if err != nil {
-			r = statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
+			r = failedStatsReading(f, err)
 		}
 	}, func() {
-		a.stats.busy.Set(false)
 		if errors.Is(r.err, view.ErrVersionConflict) {
-			return
+			if f.key() != ui.Untrack(a.statsFor).key() {
+				callDone(done)
+				return
+			}
+			if shouldRetryConflict(r.err, attempt) {
+				a.reloadStatsAttempt(attempt+1, done)
+				return
+			}
 		}
 		r.apply(&a.state)
-	})
+		callDone(done)
+	}, done)
 }
 
 func (a *app) retryStats() {
@@ -155,5 +171,5 @@ func (a *app) retryStats() {
 		return
 	}
 	a.stats.busy.Set(true)
-	a.reloadStats()
+	a.reloadStatsAttempt(0, func() { a.stats.busy.Set(false) })
 }

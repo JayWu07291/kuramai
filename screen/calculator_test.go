@@ -217,8 +217,8 @@ func TestOKWhileAnOperatorWaitsIsEqualsAndDoesNotSave(t *testing.T) {
 	if _, ok := a.EntrySave(noon(), noSave); ok {
 		t.Fatal("有運算在等時按 OK 就儲存了")
 	}
-	if c := a.Entry.Get().Amount; c.Display() != "16" || c.OKText() != "OK" || a.Entry.Get().Error.Get() != "" {
-		t.Errorf("顯示 %q、OK 的文字 %q、錯誤 %q，要 16、OK、沒有錯誤", c.Display(), c.OKText(), a.Entry.Get().Error.Get())
+	if c := a.Entry.Get().Amount; c.Display() != "16" || c.OKText() != "OK" || a.Entry.Get().Change.Get().Error != "" {
+		t.Errorf("顯示 %q、OK 的文字 %q、錯誤 %q，要 16、OK、沒有錯誤", c.Display(), c.OKText(), a.Entry.Get().Change.Get().Error)
 	}
 	if got := saved(t, a).(rules.Expense).Amount; got != 16_000 {
 		t.Errorf("再按 OK 存成 %d，要 16000", got)

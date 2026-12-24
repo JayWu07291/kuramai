@@ -220,7 +220,7 @@ func (a *app) recurringForm(f *screen.RecurringForm) {
 				Role(ui.RoleButton).Label("收起計算機").Focusable().OnClick(closePad).Children(func() {
 				a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
-			a.calculator(func() *screen.Calculator { return f.Amount }, f.Amount.Press, func() bool { return true }, closePad)
+			a.calculator(func() *screen.Calculator { return f.Amount }, f.Amount.Press, func() bool { return true }, closePad, nil)
 		})
 	})
 	ui.Show(func() bool { return !a.recurring.pad.Get() }, func() {

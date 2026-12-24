@@ -221,7 +221,7 @@ func TestLocalWriteSearchAndCashCountDoNotBlockWhileNetworkHangs(t *testing.T) {
 	tap(t, tt, "記一筆", "晚餐", "1", "2", "0", "OK")
 	waitUntil(3*time.Second, "本機記帳落盤", func() bool {
 		tt.Frame()
-		return tt.HasText("晚餐")
+		return tt.HasText("已儲存") && tt.HasText("晚餐")
 	})
 
 	click(t, tt, "搜尋")

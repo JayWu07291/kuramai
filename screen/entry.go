@@ -28,7 +28,7 @@ type Entry struct {
 	SecondActive *ui.Signal[bool]
 	secondTyped  bool
 
-	Error *ui.Signal[string]
+	Change *ui.Signal[FormChange]
 
 	AskingDelete *ui.Signal[bool]
 
@@ -74,7 +74,7 @@ func initEntry(kind rules.Kind, keypad bool, date, today string, last Preference
 		TagIDs:          ui.NewSignalFunc([]string(nil), slices.Equal),
 		Second:          newCalculator(""),
 		SecondActive:    ui.NewSignal(false),
-		Error:           ui.NewSignal(""),
+		Change:          ui.NewSignal(FormChange{}),
 		AskingDelete:    ui.NewSignal(false),
 		Items:           ui.NewSignalFunc(rules.ItemUsage{}, nil),
 		ItemsReady:      ui.NewSignal(false),
@@ -93,8 +93,15 @@ func newEntry(today string, last Preferences) *Entry {
 	return initEntry(rules.KindExpense, true, today, today, last, rules.HomeCurrency)
 }
 
+func (e *Entry) isSending() bool {
+	return e.Change.Peek().State == ChangeSending
+}
+
 func (e *Entry) use(s rules.Settings) {
 	e.settings.Set(ordered(s))
+	if e.isSending() {
+		return
+	}
 	e.fitAccount()
 	e.useShortcut()
 	e.fitCategory()
@@ -118,10 +125,7 @@ func (e *Entry) fitAccount() {
 
 func (e *Entry) lastUse() LastUse {
 	kind := e.Kind.Peek()
-	last := e.last.LastExpense
-	if kind == rules.KindIncome {
-		last = e.last.LastIncome
-	}
+	last := *policyForKind(kind).slot(&e.last)
 	if slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == last.PaymentAccountID }) {
 		return last
 	}
@@ -157,7 +161,7 @@ func (e *Entry) fitCategory() {
 }
 
 func (e *Entry) ChooseKind(k rules.Kind) {
-	if k == e.Kind.Peek() {
+	if e.isSending() || k == e.Kind.Peek() {
 		return
 	}
 	e.Kind.Set(k)
@@ -176,6 +180,9 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 }
 
 func (e *Entry) Press(key CalcKey) {
+	if e.isSending() {
+		return
+	}
 	box := ui.Untrack(e.ActiveBox)
 	e.secondTyped = e.secondTyped || box == e.Second
 	box.Press(key)
@@ -190,6 +197,9 @@ func (e *Entry) ActiveBox() *Calculator {
 }
 
 func (e *Entry) ChooseSubcategory(id string) {
+	if e.isSending() {
+		return
+	}
 	e.subcategoryChosen = true
 	e.setSubcategory(id)
 }
@@ -205,6 +215,9 @@ func (e *Entry) setSubcategory(id string) {
 }
 
 func (e *Entry) ChooseAccount(id string) {
+	if e.isSending() {
+		return
+	}
 	e.AccountID.Set(id)
 	e.paymentChosen, e.shortcut = true, nil
 	e.fitMethod()
@@ -212,12 +225,18 @@ func (e *Entry) ChooseAccount(id string) {
 }
 
 func (e *Entry) ChooseMethod(m rules.PaymentMethod) {
+	if e.isSending() {
+		return
+	}
 	e.Method.Set(m)
 	e.paymentChosen, e.shortcut = true, nil
 	e.fit()
 }
 
 func (e *Entry) ChooseMerchant(id string) {
+	if e.isSending() {
+		return
+	}
 	e.MerchantID.Set(id)
 	if e.Editing() {
 		return
@@ -242,6 +261,9 @@ func (e *Entry) ChooseMerchant(id string) {
 }
 
 func (e *Entry) ToggleTag(id string) {
+	if e.isSending() {
+		return
+	}
 	cur := e.TagIDs.Peek()
 	if i := slices.Index(cur, id); i >= 0 {
 		e.TagIDs.Set(slices.Delete(slices.Clone(cur), i, i+1))
@@ -251,6 +273,9 @@ func (e *Entry) ToggleTag(id string) {
 }
 
 func (e *Entry) ShiftDate(days int) {
+	if e.isSending() {
+		return
+	}
 	if d, err := time.Parse(time.DateOnly, e.Date.Peek()); err == nil {
 		e.Date.Set(d.AddDate(0, 0, days).Format(time.DateOnly))
 	}
@@ -401,28 +426,60 @@ func (e *Entry) prepare(c rules.Change, seen ...rules.TransactionRow) (Submissio
 	return Submission{ID: NewID(), Changes: []rules.Change{c}}, nil
 }
 
+type lastUsePolicy struct {
+	slot       func(*Preferences) *LastUse
+	saveMethod bool
+	saves      bool
+}
+
+var (
+	expenseLastUse = lastUsePolicy{slot: func(p *Preferences) *LastUse { return &p.LastExpense }, saveMethod: true, saves: true}
+	incomeLastUse  = lastUsePolicy{slot: func(p *Preferences) *LastUse { return &p.LastIncome }, saves: true}
+	otherLastUse   = lastUsePolicy{slot: func(p *Preferences) *LastUse { return &p.LastExpense }}
+)
+
+func policyForKind(kind rules.Kind) lastUsePolicy {
+	switch kind {
+	case rules.KindExpense:
+		return expenseLastUse
+	case rules.KindIncome:
+		return incomeLastUse
+	default:
+		return otherLastUse
+	}
+}
+
 func (a *App) EntrySave(now time.Time, save func(Preferences) error) (Submission, bool) {
 	e := a.Entry.Peek()
-	if e == nil {
+	if e == nil || a.changeSending != nil {
 		return Submission{}, false
 	}
 	if equalsWhereWaiting(e.Amount, e.Second) {
-		e.Error.Set("")
+		e.Change.Set(FormChange{})
 		return Submission{}, false
 	}
 	if e.paid() && !e.SecondActive.Peek() && (e.Second.blankPeek() || e.Second.dim.Peek()) {
-		e.Error.Set("")
+		e.Change.Set(FormChange{})
 		e.SecondActive.Set(true)
 		return Submission{}, false
 	}
 	sub, err := e.submit(now)
 	if err != nil {
-		e.Error.Set(errorText(err))
+		return a.changeFailed(e.Change, errorText(err))
+	}
+	sub, ok := a.sendChanges(e.Change, sub.Changes...)
+	if !ok {
 		return Submission{}, false
 	}
-	e.Error.Set("")
-	a.remember(e, save)
-	a.CloseEntry()
+	if kind := e.Kind.Peek(); !e.Editing() {
+		if policy := policyForKind(kind); policy.saves {
+			use := LastUse{PaymentAccountID: e.AccountID.Peek()}
+			if policy.saveMethod {
+				use.PaymentMethod = e.Method.Peek()
+			}
+			a.changeSending.remember = &entryLastUse{kind: kind, use: use, save: save}
+		}
+	}
 	return sub, true
 }
 
@@ -431,6 +488,9 @@ func (a *App) OpenEntry(today string) {
 }
 
 func (a *App) openEntry(e *Entry) {
+	if cur := a.Entry.Peek(); cur != nil && cur.isSending() {
+		return
+	}
 	if e.today == "" {
 		e.today = a.today.Peek()
 	}
@@ -439,7 +499,12 @@ func (a *App) openEntry(e *Entry) {
 	a.entryUse()
 }
 
-func (a *App) CloseEntry() { a.Entry.Set(nil) }
+func (a *App) CloseEntry() {
+	if e := a.Entry.Peek(); e != nil && e.isSending() {
+		return
+	}
+	a.Entry.Set(nil)
+}
 
 func (a *App) entryUse() {
 	e := a.Entry.Peek()
@@ -454,21 +519,17 @@ func (a *App) entryUse() {
 	e.use(a.settingsBase.Peek())
 }
 
-func (a *App) remember(e *Entry, save func(Preferences) error) {
-	if e.Editing() {
+func (a *App) remember(r entryLastUse) {
+	policy := policyForKind(r.kind)
+	if !policy.saves {
 		return
 	}
 	p := a.Preferences.Peek()
-	switch e.Kind.Peek() {
-	case rules.KindExpense:
-		p.LastExpense = LastUse{e.AccountID.Peek(), e.Method.Peek()}
-	case rules.KindIncome:
-		p.LastIncome = LastUse{PaymentAccountID: e.AccountID.Peek()}
-	}
+	*policy.slot(&p) = r.use
 	if p == a.Preferences.Peek() {
 		return
 	}
-	a.keep(p, save)
+	a.keep(p, r.save)
 }
 
 func (a *App) keep(p Preferences, save func(Preferences) error) {

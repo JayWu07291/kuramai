@@ -13,6 +13,13 @@ var kindNames = map[rules.Kind]string{rules.KindExpense: "支出", rules.KindInc
 
 const formSpace = 520
 
+func wantedItems(e *screen.Entry) string {
+	if id, ok := e.ItemsWanted(); ok {
+		return id
+	}
+	return ""
+}
+
 func (a *app) entryView(e *screen.Entry) {
 	a.entry.kindPager = newPager(string(e.Kind.Peek()))
 	ui.Watch(e.Kind.Get, func(k, _ rules.Kind) {
@@ -20,12 +27,7 @@ func (a *app) entryView(e *screen.Entry) {
 			a.entry.kindPager.jump(string(k))
 		}
 	})
-	ui.Watch(func() string {
-		if id, ok := e.ItemsWanted(); ok {
-			return id
-		}
-		return ""
-	}, func(id, _ string) {
+	ui.Watch(func() string { return wantedItems(e) }, func(id, _ string) {
 		if id != "" {
 			a.readItems(id)
 		}
@@ -72,30 +74,32 @@ func (a *app) entryView(e *screen.Entry) {
 }
 
 func (a *app) entryBar(e *screen.Entry) {
+	sending := func() bool { return entrySending(e) }
 	ui.Row().Key("entry-bar").Style(s.Width(s.Fill), s.Height(topBarHeight), s.Align(s.Center), s.Padding(0, 4), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(64), s.Height(tapTarget), s.Align(s.Center)).Children(func() {
-			a.bareIcon("關閉", closeIcon, 24, nil, a.state.CloseEntry)
+			a.bareIcon("關閉", closeIcon, 24, nil, a.state.CloseEntry).Disabled(sending)
 		})
 		ui.Row().Style(s.Grow(1), s.Basis(0), s.Justify(s.Center)).Children(func() { a.kindTabs(e) })
 		ui.Row().Style(s.Width(64), s.Height(tapTarget), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			if e.Editing() {
 				a.bareIcon("刪除這筆交易", deleteIcon, 22, a.color(func(r roles) s.Color { return r.Danger }), func() {
 					e.AskingDelete.Set(true)
-				})
+				}).Disabled(sending)
 				return
 			}
-			a.bareIcon("類別和標籤", gridIcon, 24, nil, a.openCategories)
+			a.bareIcon("類別和標籤", gridIcon, 24, nil, a.openCategories).Disabled(sending)
 		})
 	})
 }
 
 func (a *app) kindTabs(e *screen.Entry) {
+	sending := func() bool { return entrySending(e) }
 	var segs []segment
 	for _, k := range entryKinds {
 		segs = append(segs, segment{
 			key: string(k), label: kindNames[k],
 			on:  func() bool { return e.Kind.Get() == k },
-			off: func() bool { return !slices.Contains(e.Kinds(), k) },
+			off: func() bool { return sending() || !slices.Contains(e.Kinds(), k) },
 			pick: func() {
 				a.entry.kindPager.push(string(k), direction(slices.Index(entryKinds, e.Kind.Peek()), slices.Index(entryKinds, k)))
 				e.ChooseKind(k)
@@ -116,8 +120,20 @@ func (a *app) deleteDialog(e *screen.Entry) {
 }
 
 func (a *app) entryMessages(e *screen.Entry) {
-	ui.Show(func() bool { return e.Error.Get() != "" }, func() {
-		ui.Text(func() string { return "沒有存成：" + e.Error.Get() }).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center), s.Width(s.Fill), s.Padding(0, pageX, 4))
+	ui.Row().Key("entry-messages").Style(s.Width(s.Fill), s.Height(24), s.Justify(s.Center), s.Align(s.Center), s.Padding(0, pageX), s.NoShrink(true)).Children(func() {
+		ui.DynamicOn(e.Change.Get, func(c screen.FormChange) {
+			switch c.State {
+			case screen.ChangeSending:
+				ui.Row().Key("entry-sending").Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Spinner().Label("送出中").Style(s.FontSize(13))
+					ui.Text("送出中").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				})
+			case screen.ChangeFailed:
+				if c.Error != "" {
+					ui.Text("沒有存成："+c.Error).Style(s.FontSize(13), s.TextColor(s.Palette.Danger), s.TextAlign(s.Center))
+				}
+			}
+		})
 	})
 }
 
@@ -126,7 +142,7 @@ type gridCell struct {
 	labelFn, textFn  func() string
 	icon             *ui.SVG
 	iconFn           func() *ui.SVG
-	on, other        func() bool
+	on, other, off   func() bool
 	muted            bool
 	pickable         bool
 	act              func()
@@ -135,17 +151,21 @@ type gridCell struct {
 func (a *app) cell(c gridCell) {
 	isOn := func() bool { return c.on != nil && c.on() }
 	isOther := func() bool { return c.other != nil && c.other() }
+	isOff := func() bool { return c.off != nil && c.off() }
 	color := a.color(func(r roles) s.Color {
 		switch {
+		case isOff() || c.muted || isOther():
+			return r.TextMuted
 		case isOn():
 			return r.Accent
-		case c.muted || isOther():
-			return r.TextMuted
 		}
 		return r.Text
 	})
 	el := ui.Column().Key(c.key).Style(s.Height(76), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center), s.Gap(8),
-		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Focusable().OnClick(func() {
+		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Disabled(isOff).Focusable().OnClick(func() {
+		if ui.Untrack(isOff) {
+			return
+		}
 		if c.pickable {
 			a.platform.Haptic(HapticSelection)
 		}
@@ -184,11 +204,12 @@ func gridOf4(key string, body func()) {
 }
 
 func (a *app) subcategoryGrid(e *screen.Entry, kind rules.Kind) {
+	sending := func() bool { return entrySending(e) }
 	sel := ui.NewSelector(e.SubcategoryID)
 	subs := func() []screen.Choice { return e.SubcategoriesFor(kind) }
 	ui.Column().Key("grid-wrap").Style(s.Width(s.Fill), s.Padding(8, 0, 0)).Children(func() {
 		gridOf4("grid", func() {
-			a.cell(gridCell{key: "add", label: "新增子類別", text: "新增", icon: addIcon, muted: true, act: a.state.EntryAddSubcategory})
+			a.cell(gridCell{key: "add", label: "新增子類別", text: "新增", icon: addIcon, muted: true, off: sending, act: a.state.EntryAddSubcategory})
 			ui.ForStore(subs, func(sub screen.Choice) string { return sub.ID }, func(st *ui.Store[screen.Choice]) {
 				id := st.Peek().ID
 				name := st.Select(func(c *screen.Choice) string { return c.Name })
@@ -196,8 +217,17 @@ func (a *app) subcategoryGrid(e *screen.Entry, kind rules.Kind) {
 					key: id, labelFn: name.Get, textFn: name.Get,
 					iconFn:   func() *ui.SVG { return categoryIcon(e.SubcategoryIcon(id)) },
 					on:       func() bool { return sel.Is(id) },
+					off:      sending,
 					pickable: true,
-					act:      func() { e.ChooseSubcategory(id) },
+					act: func() {
+						same := e.SubcategoryID.Peek() == id
+						e.ChooseSubcategory(id)
+						if same {
+							if wanted := ui.Untrack(func() string { return wantedItems(e) }); wanted != "" {
+								a.readItems(wanted)
+							}
+						}
+					},
 				})
 			})
 			ui.Show(func() bool { return len(subs()) == 0 }, func() {
@@ -220,6 +250,7 @@ func accountIcon(k rules.AccountKind) *ui.SVG {
 }
 
 func (a *app) transferCells(e *screen.Entry) {
+	sending := func() bool { return entrySending(e) }
 	fromSel := ui.NewSelector(e.AccountID)
 	toSel := ui.NewSelector(e.ToAccountID)
 	cells := func(key string, chosen, other *ui.Selector[string], pick func(id string)) {
@@ -233,6 +264,7 @@ func (a *app) transferCells(e *screen.Entry) {
 					iconFn:   func() *ui.SVG { return accountIcon(kind.Get()) },
 					on:       func() bool { return chosen.Is(id) },
 					other:    func() bool { return other.Is(id) },
+					off:      sending,
 					pickable: true,
 					act:      func() { pick(id) },
 				})
@@ -248,7 +280,7 @@ func (a *app) transferCells(e *screen.Entry) {
 				from, to := e.AccountID.Peek(), e.ToAccountID.Peek()
 				e.ChooseAccount(to)
 				e.ChooseToAccount(from)
-			})
+			}).Disabled(sending)
 		})
 		cells("to", toSel, fromSel, e.ChooseToAccount)
 	})

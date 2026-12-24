@@ -20,11 +20,18 @@ type FormChange struct {
 	Error string
 }
 
+type entryLastUse struct {
+	kind rules.Kind
+	use  LastUse
+	save func(Preferences) error
+}
+
 type sendingChange struct {
 	id       string
 	change   *ui.Signal[FormChange]
 	settings rules.Change
 	forEntry bool
+	remember *entryLastUse
 }
 
 func (a *App) CanChangeAccounts() bool { return true }
@@ -59,10 +66,15 @@ func (a *App) ChangeSent(id string, err error) {
 		return
 	}
 	sent.change.Set(FormChange{})
+	if sent.remember != nil {
+		a.remember(*sent.remember)
+	}
 	if sent.settings != nil {
 		a.settingsChanged(sent.settings, sent.forEntry)
 	}
 	switch {
+	case a.Entry.Peek() != nil && a.Entry.Peek().Change == sent.change:
+		a.CloseEntry()
 	case a.AccountForm.Peek() != nil && a.AccountForm.Peek().Change == sent.change:
 		a.AccountForm.Set(nil)
 	case a.OpeningForm.Peek() != nil && a.OpeningForm.Peek().Change == sent.change:

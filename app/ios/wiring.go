@@ -30,8 +30,19 @@ func (a *app) backend() *backend { return a.backPtr.Load() }
 
 func (a *app) setBackend(b *backend) { a.backPtr.Store(b) }
 
+func callDone(done func()) {
+	if done != nil {
+		done()
+	}
+}
+
 func (a *app) ioDB(work func(ctx context.Context, b *backend), then func()) {
+	a.ioDBDone(work, then, nil)
+}
+
+func (a *app) ioDBDone(work func(ctx context.Context, b *backend), then func(), done func()) {
 	if a.run == nil {
+		callDone(done)
 		return
 	}
 	opened := false
@@ -41,9 +52,11 @@ func (a *app) ioDB(work func(ctx context.Context, b *backend), then func()) {
 			work(ctx, b)
 		}
 	}, func() {
-		if opened {
-			then()
+		if !opened {
+			callDone(done)
+			return
 		}
+		then()
 	})
 }
 
@@ -95,15 +108,15 @@ func (a *app) start() {
 		r = b.read(ctx, f)
 	}, func() {
 		a.openFailed = openErr != nil
-		a.retryDone()
 		if openErr != nil {
+			a.retryDone()
 			msg := "帳本打不開：" + openErr.Error()
 			a.state.SetHomeError(msg)
 			a.state.AccountsFailed(errors.New(msg))
 			return
 		}
 		a.back = b
-		r.apply(&a.state)
+		a.applyOrRetryReading(r, 0, a.retryDone)
 		a.syncNow()
 	})
 }
@@ -219,9 +232,26 @@ func (a *app) syncFailed(err error) {
 }
 
 func (a *app) reload() {
+	a.reloadAttempt(0, nil)
+}
+
+func (a *app) reloadAttempt(attempt int, done func()) {
 	f := a.readFor()
 	var r reading
-	a.ioDB(func(ctx context.Context, b *backend) { r = b.read(ctx, f) }, func() { r.apply(&a.state) })
+	a.ioDBDone(func(ctx context.Context, b *backend) {
+		r = b.read(ctx, f)
+	}, func() {
+		a.applyOrRetryReading(r, attempt, done)
+	}, done)
+}
+
+func (a *app) applyOrRetryReading(r reading, attempt int, done func()) {
+	if shouldRetryConflict(r.err, attempt) {
+		a.reloadAttempt(attempt+1, done)
+		return
+	}
+	r.apply(&a.state)
+	callDone(done)
 }
 
 func (a *app) reloadSync() {
@@ -230,9 +260,22 @@ func (a *app) reloadSync() {
 }
 
 func (a *app) reloadMonth(month string) {
+	a.reloadMonthAttempt(month, 0)
+}
+
+func (a *app) reloadMonthAttempt(month string, attempt int) {
 	today := a.today()
 	var r monthReading
-	a.ioDB(func(ctx context.Context, b *backend) { r = b.readMonth(ctx, month, today) }, func() { r.apply(&a.state) })
+	a.ioDB(func(ctx context.Context, b *backend) { r = b.readMonth(ctx, month, today) }, func() {
+		if month != a.state.Month.Peek() {
+			return
+		}
+		if shouldRetryConflict(r.err, attempt) {
+			a.reloadMonthAttempt(month, attempt+1)
+			return
+		}
+		r.apply(&a.state)
+	})
 }
 
 func (a *app) reloadAccount(account string) {
@@ -255,19 +298,7 @@ func (a *app) retry() {
 		a.start()
 		return
 	}
-	f := a.readFor()
-	var r reading
-	read := false
-	a.run.doDB(func(ctx context.Context) {
-		if b := a.backend(); b != nil {
-			r, read = b.read(ctx, f), true
-		}
-	}, func() {
-		if read {
-			r.apply(&a.state)
-		}
-		a.retryDone()
-	})
+	a.reloadAttempt(0, a.retryDone)
 }
 
 type writeReq struct {
@@ -388,7 +419,7 @@ func (a *app) finishWrite(err error, r reading, req *writeReq, needsFill bool) {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有存成：" + err.Error())
 	} else {
-		r.apply(&a.state)
+		a.applyOrRetryReading(r, 0, nil)
 		if req.saved != "" {
 			a.showToast(req.saved)
 		}
