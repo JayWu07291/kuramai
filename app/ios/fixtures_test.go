@@ -154,7 +154,8 @@ type fakePlatform struct {
 	excluded   []string
 	tasks      []string
 	tasksEnded int
-	sideStore  int
+	openedURLs []string
+	openErr    error
 	netChanged func(bool)
 	picked     string
 	scan       func(string)
@@ -167,7 +168,10 @@ func (p *fakePlatform) ClipboardWrite(text string) { p.clipboard = text }
 func (p *fakePlatform) ClipboardClear()            { p.clipboard = ""; p.cleared++ }
 func (p *fakePlatform) Online() bool               { return !p.offline }
 func (p *fakePlatform) Haptic(kind HapticKind)     { p.haptics = append(p.haptics, kind) }
-func (p *fakePlatform) OpenSideStore() error       { p.sideStore++; return nil }
+func (p *fakePlatform) OpenExternal(rawURL string) error {
+	p.openedURLs = append(p.openedURLs, rawURL)
+	return p.openErr
+}
 func (p *fakePlatform) ExcludeFromBackup(path string) error {
 	p.excluded = append(p.excluded, path)
 	return nil
