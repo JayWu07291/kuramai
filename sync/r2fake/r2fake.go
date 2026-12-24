@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
-	"strconv"
 	"strings"
 	gosync "sync"
 	"time"
@@ -35,6 +34,12 @@ func New(bucket, accessKeyID string, now func() time.Time) *Server {
 	s := &Server{Bucket: bucket, PageSize: 1000, accessKeyID: accessKeyID, objects: map[string]Object{}, now: now, conflictStatus: http.StatusPreconditionFailed}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
+}
+
+func NewUnresponsiveServer() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
 }
 
 func (s *Server) SetAccessKeyID(id string) {
@@ -146,28 +151,23 @@ type listResult struct {
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	prefix := r.URL.Query().Get("prefix")
+	cursor := r.URL.Query().Get("start-after")
+	if tok := r.URL.Query().Get("continuation-token"); tok != "" {
+		cursor = tok
+	}
 	var keys []string
 	for k := range s.objects {
-		if strings.HasPrefix(k, prefix) {
+		if strings.HasPrefix(k, prefix) && (cursor == "" || k > cursor) {
 			keys = append(keys, k)
 		}
 	}
 	sort.Strings(keys)
-	start := 0
-	if tok := r.URL.Query().Get("continuation-token"); tok != "" {
-		n, err := strconv.Atoi(tok)
-		if err != nil {
-			http.Error(w, "InvalidToken", http.StatusBadRequest)
-			return
-		}
-		start = n
-	}
-	end := min(start+s.PageSize, len(keys))
+	end := min(s.PageSize, len(keys))
 	res := listResult{IsTruncated: end < len(keys)}
-	if res.IsTruncated {
-		res.NextContinuationToken = strconv.Itoa(end)
+	if res.IsTruncated && end > 0 {
+		res.NextContinuationToken = keys[end-1]
 	}
-	for _, k := range keys[start:end] {
+	for _, k := range keys[:end] {
 		o := s.objects[k]
 		res.Contents = append(res.Contents, listContents{Key: k, LastModified: o.LastModified.UTC().Format("2006-01-02T15:04:05.000Z"), Size: len(o.Body)})
 	}

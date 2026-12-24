@@ -2,7 +2,9 @@ package ledger
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -169,6 +171,162 @@ WHERE t.deleted_at IS NULL AND t.date LIKE ? GROUP BY s.kind`, month+"-%")
 		exp, inc := replayed.MonthTotals(month)
 		if got["expense"] != exp || got["income"] != inc {
 			t.Fatalf("第 %d 步 %s 收支 SQL 是 %v，重放是支出 %d、收入 %d", p.step, month, got, exp, inc)
+		}
+	}
+	p.checkCountPreviews(version, set, rows, replayed)
+}
+
+func bookBefore(rows []rules.TransactionRow, accountID, excludeTxID string, at rules.TxPosition) int64 {
+	var total int64
+	for _, r := range rows {
+		if r.DeletedAt == nil && r.ID != excludeTxID && rules.TxPositionOf(r).Before(at) {
+			total += r.DeltaOn(accountID)
+		}
+	}
+	return total
+}
+
+func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []rules.TransactionRow, replayed rules.Ledger) {
+	t := p.t
+	t.Helper()
+	replayedRows := replayed.Transactions()
+	src := newSource(p.s.db)
+	accountDates := map[string]map[string]bool{}
+	countDates := map[string]map[string]bool{}
+	var counts []rules.TransactionRow
+	addDate := func(m map[string]map[string]bool, accountID, date string) {
+		if m[accountID] == nil {
+			m[accountID] = map[string]bool{}
+		}
+		m[accountID][date] = true
+	}
+	for _, r := range replayedRows {
+		if r.DeletedAt != nil {
+			continue
+		}
+		addDate(accountDates, r.AccountID, r.Date)
+		if r.ToAccountID != nil {
+			addDate(accountDates, *r.ToAccountID, r.Date)
+		}
+		if r.Kind == rules.KindCashCount {
+			addDate(countDates, r.AccountID, r.Date)
+			counts = append(counts, r)
+		}
+	}
+	for _, a := range set.PaymentAccounts {
+		for _, date := range slices.Sorted(maps.Keys(accountDates[a.ID])) {
+			pos := rules.DayEndPosition(date)
+			want := bookBefore(replayedRows, a.ID, "", pos)
+			gotSQL, err := src.balance(bg, rules.BalanceKey{AccountID: a.ID, Date: date}, pos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotSQL != want {
+				t.Fatalf("第 %d 步 %s 在 %s 的寫入 SQL 餘額是 %d，重放是 %d", p.step, a.ID, date, gotSQL, want)
+			}
+			if a.Kind == rules.AccountInvestment {
+				continue
+			}
+			gotCount, err := p.s.CountBookBalance(bg, a.ID, date, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotCount != want {
+				t.Fatalf("第 %d 步 %s 在 %s 的新盤點預覽餘額是 %d，重放是 %d", p.step, a.ID, date, gotCount, want)
+			}
+		}
+	}
+	for _, c := range counts {
+		self := rules.TxPositionOf(c)
+		want := *c.ActualAmount + c.OrigAmount
+		gotCount, err := p.s.CountBookBalance(bg, c.AccountID, c.Date, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotSQL, err := src.balance(bg, rules.BalanceKey{AccountID: c.AccountID, Date: c.Date, ExcludeTxID: c.ID}, self)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotCount != want || gotSQL != want {
+			t.Fatalf("第 %d 步盤點 %s 預覽是 %d、寫入 SQL 是 %d，重放是 %d", p.step, c.ID, gotCount, gotSQL, want)
+		}
+		dates := slices.Sorted(maps.Keys(accountDates[c.AccountID]))
+		moveSet := map[string]bool{}
+		if len(dates) > 0 {
+			moveSet[dates[0]] = true
+			moveSet[dates[len(dates)-1]] = true
+		}
+		for d := range countDates[c.AccountID] {
+			moveSet[d] = true
+		}
+		delete(moveSet, c.Date)
+		if len(moveSet) == 0 {
+			continue
+		}
+		without := make([]rules.TransactionRow, 0, len(rows)-1)
+		for _, r := range rows {
+			if r.ID != c.ID {
+				without = append(without, r)
+			}
+		}
+		replayedWithout, err := rules.Replay(version, set, without)
+		if err != nil {
+			t.Fatalf("第 %d 步排除盤點 %s 重放失敗：%v", p.step, c.ID, err)
+		}
+		withoutRows := replayedWithout.Transactions()
+		for _, moveDate := range slices.Sorted(maps.Keys(moveSet)) {
+			targetPos := rules.TxPositionAt(moveDate, rules.KindCashCount, c.CreatedAt, c.ID)
+			gotMovedCount, err := p.s.CountBookBalance(bg, c.AccountID, moveDate, c.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantMoved := bookBefore(withoutRows, c.AccountID, c.ID, targetPos)
+			if gotMovedCount != wantMoved {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 預覽是 %d，重放是 %d", p.step, c.ID, moveDate, gotMovedCount, wantMoved)
+			}
+			edit := []rules.Change{rules.EditTransaction{
+				TxID:  c.ID,
+				Entry: rules.CashCount{Date: moveDate, PaymentAccountID: c.AccountID, ActualAmount: *c.ActualAmount},
+			}}
+			wctx, err := src.context(bg, set, edit)
+			if err != nil {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 建立寫入上下文失敗：%v", p.step, c.ID, moveDate, err)
+			}
+			movedCommit, err := rules.NewLedger(version, set).WithTransactions(rows...).Assemble(rules.AssembleInput{
+				Changes: edit, Now: at(10 + p.step), Rates: p.rates(false), Ctx: wctx,
+			})
+			if err != nil {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 組裝寫入失敗：%v", p.step, c.ID, moveDate, err)
+			}
+			patched := slices.Clone(rows)
+			byID := map[string]int{}
+			for i, r := range patched {
+				byID[r.ID] = i
+			}
+			foundMoved := false
+			var gotMovedBook int64
+			for _, u := range movedCommit.Rows.UpdateTransactions {
+				if idx, ok := byID[u.ID]; ok {
+					patched[idx] = u
+				}
+				if u.ID == c.ID {
+					foundMoved = true
+					gotMovedBook = *u.ActualAmount + u.OrigAmount
+				}
+			}
+			if !foundMoved {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 沒有更新原盤點列", p.step, c.ID, moveDate)
+			}
+			if gotMovedBook != wantMoved {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 寫入 SQL 帳上餘額是 %d，重放是 %d", p.step, c.ID, moveDate, gotMovedBook, wantMoved)
+			}
+			replayedMoved, err := rules.Replay(version, set, patched)
+			if err != nil {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 重放失敗：%v", p.step, c.ID, moveDate, err)
+			}
+			if diff := rules.Diff(replayedMoved, rules.NewLedger(version, set).WithTransactions(patched...)); len(diff) > 0 {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 寫入結果和重放不同：%v", p.step, c.ID, moveDate, diff)
+			}
 		}
 	}
 }

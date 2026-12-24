@@ -122,6 +122,7 @@ type app struct {
 	toast      *ui.Signal[toastNote]
 	pushing    int
 	syncing    int
+	sync       syncGate
 	writing    int
 	pending    []*pendingWrite
 	background atomic.Bool

@@ -202,7 +202,7 @@ type LedgerReader interface {
 	AccountBalanceAt(ctx context.Context, accountID, date, excludeTxID string) (int64, error)
 	Stats(ctx context.Context, q StatsQuery) (StatsData, error)
 	StatsDrillDown(ctx context.Context, filter StatsDrillFilter) ([]TransactionView, error)
-	BudgetStatus(ctx context.Context, month, today string) (BudgetStatus, error)
+	BudgetStatus(ctx context.Context, month, today string, set rules.Settings) (BudgetStatus, error)
 	RecurringList(ctx context.Context) ([]rules.RecurringRule, error)
 	ItemUsage(ctx context.Context, subcategoryID string) (rules.ItemUsage, error)
 	SubcategoryUses(ctx context.Context) (rules.Uses, error)

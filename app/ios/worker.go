@@ -79,8 +79,12 @@ func (w *dbWorker) close() {
 	<-w.done
 }
 
+const maxNetWorkers = 4
+
 type netWorker struct {
 	mu     sync.Mutex
+	active int
+	jobs   []func()
 	closed bool
 	wg     sync.WaitGroup
 	post   func(func())
@@ -90,18 +94,39 @@ func newNetWorker(post func(func())) *netWorker {
 	return &netWorker{post: post}
 }
 
+func (w *netWorker) loop() {
+	defer w.wg.Done()
+	for {
+		w.mu.Lock()
+		if len(w.jobs) == 0 {
+			w.active--
+			w.mu.Unlock()
+			return
+		}
+		job := w.jobs[0]
+		w.jobs[0] = nil
+		w.jobs = w.jobs[1:]
+		if len(w.jobs) == 0 {
+			w.jobs = nil
+		}
+		w.mu.Unlock()
+		job()
+	}
+}
+
 func (w *netWorker) do(work func(ctx context.Context), then func()) {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
 		return
 	}
-	w.wg.Add(1)
+	w.jobs = append(w.jobs, func() { runJob(w.post, work, then) })
+	if w.active < maxNetWorkers {
+		w.active++
+		w.wg.Add(1)
+		go w.loop()
+	}
 	w.mu.Unlock()
-	go func() {
-		defer w.wg.Done()
-		runJob(w.post, work, then)
-	}()
 }
 
 func (w *netWorker) close() {

@@ -25,6 +25,7 @@ type cliHarness struct {
 	dir       string
 	creds     *kuramaisync.MemoryCredStore
 	credStore kuramaisync.CredStore
+	s3Factory func(kuramaisync.S3Config) kuramaisync.S3Client
 	rates     ledger.RateFetcher
 	now       time.Time
 	stdout    bytes.Buffer
@@ -41,8 +42,16 @@ func newHarness(t *testing.T) *cliHarness {
 }
 
 func (h *cliHarness) run(args ...string) (int, string, string) {
+	return h.runCtx(context.Background(), args...)
+}
+
+func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, string) {
 	h.stdout.Reset()
 	h.stderr.Reset()
+	s3Factory := h.s3Factory
+	if s3Factory == nil {
+		s3Factory = kuramaisync.NewS3Client
+	}
 	d := deps{
 		stdout:  &h.stdout,
 		stderr:  &h.stderr,
@@ -53,7 +62,7 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 			}
 			return h.creds, nil
 		},
-		s3Factory: kuramaisync.NewS3Client,
+		s3Factory: s3Factory,
 		rateFetcher: func() ledger.RateFetcher {
 			if h.rates != nil {
 				return h.rates
@@ -63,7 +72,7 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 		now:  func() time.Time { return h.now },
 		rand: rand.Reader,
 	}
-	code := execute(context.Background(), args, d)
+	code := execute(ctx, args, d)
 	return code, h.stdout.String(), h.stderr.String()
 }
 
@@ -839,5 +848,81 @@ func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.
 	}
 	if _, err := os.Stat(filepath.Join(fresh.dir, "test.db")); !os.IsNotExist(err) {
 		t.Errorf("snapshots list 不得建立本機 .db 檔")
+	}
+}
+
+func TestSyncTimesOutOnUnresponsiveR2Endpoint(t *testing.T) {
+	hung := r2fake.NewUnresponsiveServer()
+	t.Cleanup(hung.Close)
+
+	h := newHarness(t)
+	h.s3Factory = func(cfg kuramaisync.S3Config) kuramaisync.S3Client {
+		if cfg.HTTP != nil || cfg.Timeout != 0 {
+			t.Errorf("CLI 應讓 sync.NewS3Client 套用 DefaultHTTPTimeout：HTTP=%v Timeout=%v", cfg.HTTP, cfg.Timeout)
+		}
+		cfg.Timeout = 50 * time.Millisecond
+		return kuramaisync.NewS3Client(cfg)
+	}
+	if code, _, errOut := h.run("init", "--env", "test",
+		"--endpoint", hung.URL, "--bucket", "kuramai-test",
+		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
+		t.Fatalf("init = %d, stderr=%s", code, errOut)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	code, _, errOut := h.runCtx(ctx, "sync", "--env", "test")
+	if code != exitErr {
+		t.Fatalf("無回應端點應回 %d，得到 %d（stderr=%s）", exitErr, code, errOut)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("應由 R2 HTTP 客戶端逾時結束，不是呼叫端 context：%v", ctx.Err())
+	}
+	if !strings.Contains(errOut, "deadline exceeded") && !strings.Contains(errOut, "Client.Timeout") {
+		t.Errorf("stderr 應包含逾時原因：%q", errOut)
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Errorf("無回應端點耗時 %v，應在 1s 內逾時", elapsed)
+	}
+}
+
+func TestSyncCommandSendsStartAfterOnSubsequentSync(t *testing.T) {
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	h := newHarness(t)
+
+	if code, _, errOut := h.run("init", "--env", "test",
+		"--endpoint", srv.URL, "--bucket", srv.Bucket,
+		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
+		t.Fatalf("init = %d, stderr=%s", code, errOut)
+	}
+	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
+		t.Fatalf("初次 sync = %d, stderr=%s", code, errOut)
+	}
+	if keys := srv.Keys(); len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
+		t.Fatalf("初次 sync 後遠端快照 = %v，要 [snapshots/0000000001.enc]", keys)
+	}
+	for _, req := range srv.Requests() {
+		if strings.Contains(req, "start-after=") {
+			t.Errorf("初次 sync 不應帶 start-after：%s", req)
+		}
+	}
+
+	before := len(srv.Requests())
+	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
+		t.Fatalf("第二次 sync = %d, stderr=%s", code, errOut)
+	}
+	reqs := srv.Requests()[before:]
+	listCount := 0
+	for _, req := range reqs {
+		if strings.HasPrefix(req, "GET ") && strings.Contains(req, "list-type=2") {
+			listCount++
+			if !strings.Contains(req, "start-after=snapshots%2F0000000001.enc") {
+				t.Errorf("第二次 sync 列舉請求缺少 start-after：%s", req)
+			}
+		}
+	}
+	if listCount != 1 {
+		t.Fatalf("第二次 sync 列舉請求數為 %d，要 1，全部請求=%v", listCount, reqs)
 	}
 }

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	ksync "github.com/JayWu07291/kuramai/sync"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -194,4 +197,131 @@ func TestTheBudgetPageOpensFromSettingsAndWarnsAtEightyPercent(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "剩餘預算・已用 84%")
 	assertCleanReactivity(t, tt.Tester)
+}
+
+func TestReloadRefreshesBudgetAcrossHomeStatsAndBudgetPage(t *testing.T) {
+	a, tt := statsShown(t)
+	if _, err := a.back.store.Commit(bg, []rules.Change{
+		rules.SaveBudget{Budget: rules.Budget{Total: 1_000_000, ByCategory: map[string]int64{"food": 500_000}}},
+	}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, tt, "預算")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩餘預算", "$580", "$420 / $500")
+
+	if _, err := a.back.store.Commit(bg, []rules.Change{
+		rules.SaveBudget{Budget: rules.Budget{Total: 2_000_000, ByCategory: map[string]int64{"food": 800_000}}},
+	}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	a.reload()
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩餘預算", "$1,580", "$420 / $800")
+
+	click(t, tt, "返回")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩 $1,580・每日可用 $83", "21%")
+
+	click(t, tt, "首頁")
+	tt.Advance(settleTime)
+	click(t, tt, "月結餘 $47,580，點一下切換到預算")
+	tt.Frame()
+	wantTexts(t, tt, "剩餘預算", "$1,580", "每日可用 $83")
+
+	pickMonth(t, tt, "10 月")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "剩餘預算", "$1,900")
+	assertCleanReactivity(t, tt.Tester)
+}
+
+type settingsCountReader struct {
+	ledgerReader
+	settingsCalls int
+}
+
+func (r *settingsCountReader) Settings(ctx context.Context) (rules.Settings, error) {
+	r.settingsCalls++
+	return r.ledgerReader.Settings(ctx)
+}
+
+func TestRefreshReadsSettingsOncePerView(t *testing.T) {
+	a, _ := statsShown(t)
+	today := a.today()
+	query := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+	noSync := func() (ksync.SyncState, string, bool, error) { return ksync.SyncState{}, "", false, nil }
+
+	cases := []struct {
+		name string
+		run  func(r *settingsCountReader)
+	}{
+		{
+			name: "首頁重新讀取",
+			run: func(r *settingsCountReader) {
+				if got := readLedger(bg, r, readFor{month: "2026-11", today: today}, noSync); got.err != nil {
+					t.Fatalf("readLedger 失敗：%v", got.err)
+				}
+			},
+		},
+		{
+			name: "切換月份",
+			run: func(r *settingsCountReader) {
+				if got := readMonthFrom(bg, r, "2026-10", today); got.err != nil {
+					t.Fatalf("readMonthFrom 失敗：%v", got.err)
+				}
+			},
+		},
+		{
+			name: "統計頁重新整理",
+			run: func(r *settingsCountReader) {
+				f := statsFor{active: true, query: query, today: today}
+				if got := readStatsConsistent(bg, r, f); got.err != nil {
+					t.Fatalf("readStatsConsistent 失敗：%v", got.err)
+				}
+			},
+		},
+		{
+			name: "統計頁完整重新讀取",
+			run: func(r *settingsCountReader) {
+				f := readFor{month: "2026-11", today: today, stats: statsFor{active: true, query: query, today: today}}
+				if got := readLedger(bg, r, f, noSync); got.err != nil {
+					t.Fatalf("readLedger(stats) 失敗：%v", got.err)
+				}
+			},
+		},
+		{
+			name: "預算頁重新整理",
+			run: func(r *settingsCountReader) {
+				f := statsFor{active: true, query: query, budget: "2026-11", today: today}
+				if got := readStatsConsistent(bg, r, f); got.err != nil || got.budgetErr != nil {
+					t.Fatalf("readStatsConsistent(budget) 失敗：err=%v budgetErr=%v", got.err, got.budgetErr)
+				}
+			},
+		},
+		{
+			name: "預算頁完整重新讀取",
+			run: func(r *settingsCountReader) {
+				f := readFor{month: "2026-11", today: today, stats: statsFor{active: true, query: query, budget: "2026-11", today: today}}
+				if got := readLedger(bg, r, f, noSync); got.err != nil || got.stats.budgetErr != nil {
+					t.Fatalf("readLedger(budget) 失敗：err=%v budgetErr=%v", got.err, got.stats.budgetErr)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spy := &settingsCountReader{ledgerReader: a.back.store}
+			tc.run(spy)
+			if spy.settingsCalls != 1 {
+				t.Errorf("%s 呼叫 Settings %d 次，要 1 次", tc.name, spy.settingsCalls)
+			}
+		})
+	}
 }

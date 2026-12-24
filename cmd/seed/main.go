@@ -178,7 +178,7 @@ func run(ctx context.Context, env, out string, now time.Time, d deps) error {
 		SecretAccessKey: creds.SecretAccessKey,
 		Now:             d.now,
 	})
-	existing, err := s3Client.ListObjectsV2(ctx, "snapshots/")
+	existing, err := s3Client.ListObjectsV2(ctx, "snapshots/", "")
 	if err != nil {
 		return fmt.Errorf("列出測試 R2 舊快照：%w", err)
 	}

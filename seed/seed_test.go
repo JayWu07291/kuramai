@@ -301,7 +301,7 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 		}
 	}
 
-	budgetStatus, err := store.BudgetStatus(ctx, today.Format("2006-01"), today.Format(time.DateOnly))
+	budgetStatus, err := store.BudgetStatus(ctx, today.Format("2006-01"), today.Format(time.DateOnly), settings)
 	if err != nil {
 		t.Fatal(err)
 	}

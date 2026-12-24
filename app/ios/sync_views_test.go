@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,6 +21,13 @@ func pairCodeOf(t *testing.T, creds ksync.Credentials) string {
 		t.Fatal(err)
 	}
 	return code
+}
+
+func wantSideStoreOpened(t *testing.T, p *fakePlatform) {
+	t.Helper()
+	if !slices.Equal(p.openedURLs, []string{"sidestore://"}) {
+		t.Errorf("打開外部連結 %q，要 [\"sidestore://\"]", p.openedURLs)
+	}
 }
 
 func openSyncPage(t *testing.T, a *app, tt *appTester) {
@@ -329,15 +337,20 @@ func newerLedger(t *testing.T) []byte {
 	return raw
 }
 
-func TestASnapshotFromANewerAppIsRefusedAndPointsToSideStore(t *testing.T) {
-	srv, creds := cloud(t)
-	pcPushesLunch(t, creds)
-	a, tt := pairedApp(t, creds)
+func putNewerLedgerSnapshot(t *testing.T, srv *r2fake.Server, creds ksync.Credentials, key string) {
+	t.Helper()
 	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Put("snapshots/0000000002.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	srv.Put(key, r2fake.Object{Body: blob, LastModified: time.Now()})
+}
+
+func TestASnapshotFromANewerAppIsRefusedAndPointsToSideStore(t *testing.T) {
+	srv, creds := cloud(t)
+	pcPushesLunch(t, creds)
+	a, tt := pairedApp(t, creds)
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000002.enc")
 	openSyncPage(t, a, tt)
 	tap(t, tt, "歷史快照還原")
 	jobs(a).drain()
@@ -349,9 +362,7 @@ func TestASnapshotFromANewerAppIsRefusedAndPointsToSideStore(t *testing.T) {
 	wantPrefix(t, tt, "這份快照的資料格式比這版 APP 新")
 	noButtons(t, tt, "還原這份快照")
 	tap(t, tt, "前往 SideStore 更新")
-	if p := a.platform.(*fakePlatform); p.sideStore != 1 {
-		t.Errorf("打開 SideStore %d 次，要 1 次", p.sideStore)
-	}
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
 	if n := liveCount(t, a); n != 1 {
 		t.Errorf("拒絕還原後本機有 %d 筆，要維持 1 筆", n)
 	}
@@ -446,18 +457,12 @@ func TestSyncNowStaysPressableOfflineAndSaysWhy(t *testing.T) {
 
 func TestACloudLedgerFromANewerAppPointsToSideStore(t *testing.T) {
 	srv, creds := cloud(t)
-	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
 	a, tt := pairedApp(t, creds)
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "雲端帳本要用新版 APP 開啟")
 	tap(t, tt, "更新")
-	if p := a.platform.(*fakePlatform); p.sideStore != 1 {
-		t.Errorf("打開 SideStore %d 次，要 1 次", p.sideStore)
-	}
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
 }
 
 func TestRetryingTheSnapshotListKeepsItsEmptyState(t *testing.T) {
@@ -490,11 +495,7 @@ func TestClosingThePasteSheetStillTakesAPairCodeOffTheClipboard(t *testing.T) {
 
 func TestTheDivergencePageOffersAnUpdateWhenTheCloudNeedsANewerApp(t *testing.T) {
 	srv, creds := cloud(t)
-	blob, err := ksync.SealSnapshot(newerLedger(t), creds.KeyID, creds.Key, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
 	a, tt := startedApp(t, func(*app) {})
 	recordLunch(t, a, tt)
 	openSyncPage(t, a, tt)
@@ -508,9 +509,7 @@ func TestTheDivergencePageOffersAnUpdateWhenTheCloudNeedsANewerApp(t *testing.T)
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "雲端版本要用新版 APP 開啟，這台 iPhone 不能改用它。")
 	tap(t, tt, "前往 SideStore 更新")
-	if p := a.platform.(*fakePlatform); p.sideStore != 1 {
-		t.Errorf("打開 SideStore %d 次，要 1 次", p.sideStore)
-	}
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
 	if n := liveCount(t, a); n != 1 {
 		t.Errorf("拒絕改用雲端後本機有 %d 筆，要保留 1 筆", n)
 	}
@@ -524,4 +523,31 @@ func TestThePairedSyncPageSaysWhenOffline(t *testing.T) {
 	})
 	openSyncPage(t, a, tt)
 	wantTexts(t, tt, "沒有網路・新記的帳會在連上網路後自動上傳")
+}
+
+func TestTheSyncPageUpdateCopyAndButtonUseTheSideloadOutletForProd(t *testing.T) {
+	srv, creds := cloud(t)
+	creds.Env = "prod"
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
+	a, tt := startedApp(t, func(a *app) {
+		a.about.channel = "prod"
+		_ = a.creds.Save(creds)
+	})
+	openSyncPage(t, a, tt)
+	wantTexts(t, tt, "雲端帳本要用新版 APP 開啟，請到 SideStore 更新。", "前往 SideStore 更新")
+	tap(t, tt, "前往 SideStore 更新")
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
+}
+
+func TestUpdateOutletOpenFailureShowsErrorToast(t *testing.T) {
+	srv, creds := cloud(t)
+	putNewerLedgerSnapshot(t, srv, creds, "snapshots/0000000001.enc")
+	_, tt := startedApp(t, func(a *app) {
+		a.platform.(*fakePlatform).openErr = errors.New("找不到應用程式")
+		_ = a.creds.Save(creds)
+	})
+	tt.Advance(settleTime)
+	tap(t, tt, "更新")
+	tt.Frame()
+	wantTexts(t, tt, "打不開 SideStore：找不到應用程式")
 }

@@ -113,3 +113,59 @@ func TestMovingACountPastAnotherCountRecomputesBoth(t *testing.T) {
 		t.Errorf("帳上餘額是 %d，要 850", got/yen)
 	}
 }
+
+func TestBookBalanceFromLastCountStartsFromLatestCountBeforePosition(t *testing.T) {
+	actual := func(v int64) *int64 { return &v }
+	t1 := "2026-11-02T09:00:00Z"
+	t2 := "2026-11-02T10:00:00Z"
+	entries := []rules.BookEntry{
+		{ID: "after", Kind: rules.KindExpense, Date: "2026-11-03", CreatedAt: t1, Delta: -99 * yen},
+		{ID: "c-late", Kind: rules.KindCashCount, Date: "2026-11-02", CreatedAt: t2, Delta: -5 * yen, ActualAmount: actual(700 * yen)},
+		{ID: "c-b", Kind: rules.KindCashCount, Date: "2026-11-02", CreatedAt: t1, Delta: -10 * yen, ActualAmount: actual(800 * yen)},
+		{ID: "c-a", Kind: rules.KindCashCount, Date: "2026-11-02", CreatedAt: t1, Delta: -20 * yen, ActualAmount: actual(850 * yen)},
+		{ID: "spend", Kind: rules.KindExpense, Date: "2026-11-02", CreatedAt: t2, Delta: -50 * yen},
+		{ID: "open", Kind: rules.KindOpeningBalance, Date: "2026-11-02", CreatedAt: t2, Delta: 1000 * yen},
+		{ID: "fake-actual", Kind: rules.KindIncome, Date: "2026-11-02", CreatedAt: t2, Delta: 30 * yen, ActualAmount: actual(9999 * yen)},
+		{ID: "nil-actual", Kind: rules.KindCashCount, Date: "2026-11-01", CreatedAt: t1, Delta: -10 * yen},
+	}
+	cases := []struct {
+		name string
+		at   rules.TxPosition
+		want int64
+	}{
+		{"沒有先前盤點時從零累加", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t1, "c-a"), 970 * yen},
+		{"同時間序號在後會以 c-a 的實際金額為起點", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t1, "c-b"), 850 * yen},
+		{"同日稍晚盤點以前一次盤點的實際金額為起點", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t2, "c-late"), 800 * yen},
+		{"移往隔日時排除自己並從前一日較早盤點累加隔日支出", rules.TxPositionAt("2026-11-03", rules.KindCashCount, t2, "c-late"), 701 * yen},
+		{"忽略無實際金額的盤點與非盤點實際金額", rules.TxPositionAt("2026-11-02", rules.KindCashCount, t1, "c-0"), 970 * yen},
+		{"日終位置包含當日全部盤點", rules.DayEndPosition("2026-11-02"), 700 * yen},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := rules.BookBalanceFromLastCount(entries, c.at); got != c.want {
+				t.Errorf("得到 %d，要 %d", got/yen, c.want/yen)
+			}
+		})
+	}
+}
+
+func TestBookBalanceFromLastCountAccumulatesEntriesAfterLastCount(t *testing.T) {
+	actual := func(v int64) *int64 { return &v }
+	entries := []rules.BookEntry{
+		{ID: "open", Kind: rules.KindOpeningBalance, Date: "2026-11-01", CreatedAt: "2026-11-01T00:00:00Z", Delta: 1000 * yen},
+		{ID: "c1", Kind: rules.KindCashCount, Date: "2026-11-02", CreatedAt: "2026-11-02T10:00:00Z", Delta: -50 * yen, ActualAmount: actual(900 * yen)},
+		{ID: "e1", Kind: rules.KindExpense, Date: "2026-11-03", CreatedAt: "2026-11-03T10:00:00Z", Delta: -40 * yen},
+		{ID: "i1", Kind: rules.KindIncome, Date: "2026-11-04", CreatedAt: "2026-11-04T10:00:00Z", Delta: 10 * yen},
+		{ID: "c2", Kind: rules.KindCashCount, Date: "2026-11-05", CreatedAt: "2026-11-05T10:00:00Z", Delta: -20 * yen, ActualAmount: actual(850 * yen)},
+		{ID: "e2", Kind: rules.KindExpense, Date: "2026-11-05", CreatedAt: "2026-11-05T12:00:00Z", Delta: -15 * yen},
+	}
+	if got := rules.BookBalanceFromLastCount(entries, rules.DayEndPosition("2026-11-04")); got != 870*yen {
+		t.Errorf("11/4 日終帳上餘額得到 %d，要 870", got/yen)
+	}
+	if got := rules.BookBalanceFromLastCount(entries, rules.TxPositionAt("2026-11-06", rules.KindCashCount, "2026-11-06T00:00:00Z", "c1")); got != 850*yen {
+		t.Errorf("c1 移到 11/6 時應排除自己並從 c2 的 850 開始，得到 %d", got/yen)
+	}
+	if got := rules.BookBalanceFromLastCount(entries, rules.DayEndPosition("2026-11-05")); got != 850*yen {
+		t.Errorf("11/5 日終（含同日盤點與較晚 created_at 的支出）應為 850，得到 %d", got/yen)
+	}
+}
