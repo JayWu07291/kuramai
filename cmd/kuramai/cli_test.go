@@ -859,6 +859,9 @@ func TestSyncTimesOutOnUnresponsiveR2Endpoint(t *testing.T) {
 
 	h := newHarness(t)
 	h.s3Factory = func(cfg kuramaisync.S3Config) kuramaisync.S3Client {
+		if cfg.HTTP != nil || cfg.Timeout != 0 {
+			t.Errorf("CLI 應讓 sync.NewS3Client 套用 DefaultHTTPTimeout：HTTP=%v Timeout=%v", cfg.HTTP, cfg.Timeout)
+		}
 		cfg.Timeout = 50 * time.Millisecond
 		return kuramaisync.NewS3Client(cfg)
 	}
@@ -882,5 +885,46 @@ func TestSyncTimesOutOnUnresponsiveR2Endpoint(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed >= time.Second {
 		t.Errorf("無回應端點耗時 %v，應在 1s 內逾時", elapsed)
+	}
+}
+
+func TestSyncCommandSendsStartAfterOnSubsequentSync(t *testing.T) {
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	h := newHarness(t)
+
+	if code, _, errOut := h.run("init", "--env", "test",
+		"--endpoint", srv.URL, "--bucket", srv.Bucket,
+		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
+		t.Fatalf("init = %d, stderr=%s", code, errOut)
+	}
+	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
+		t.Fatalf("初次 sync = %d, stderr=%s", code, errOut)
+	}
+	if keys := srv.Keys(); len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
+		t.Fatalf("初次 sync 後遠端快照 = %v，要 [snapshots/0000000001.enc]", keys)
+	}
+	for _, req := range srv.Requests() {
+		if strings.Contains(req, "start-after=") {
+			t.Errorf("初次 sync 不應帶 start-after：%s", req)
+		}
+	}
+
+	before := len(srv.Requests())
+	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
+		t.Fatalf("第二次 sync = %d, stderr=%s", code, errOut)
+	}
+	reqs := srv.Requests()[before:]
+	listCount := 0
+	for _, req := range reqs {
+		if strings.HasPrefix(req, "GET ") && strings.Contains(req, "list-type=2") {
+			listCount++
+			if !strings.Contains(req, "start-after=snapshots%2F0000000001.enc") {
+				t.Errorf("第二次 sync 列舉請求缺少 start-after：%s", req)
+			}
+		}
+	}
+	if listCount != 1 {
+		t.Fatalf("第二次 sync 列舉請求數為 %d，要 1，全部請求=%v", listCount, reqs)
 	}
 }

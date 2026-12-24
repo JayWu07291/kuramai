@@ -161,28 +161,50 @@ func (a *app) runDBTask(count *int, work func(ctx context.Context, b *backend), 
 	a.runTask(a.run.doDB, count, work, then)
 }
 
+type syncGate struct {
+	inFlight bool
+	pending  bool
+	waiters  []func(error)
+}
+
+func (g *syncGate) begin(done func(error)) ([]func(error), bool) {
+	if g.inFlight {
+		g.pending = true
+		if done != nil {
+			g.waiters = append(g.waiters, done)
+		}
+		return nil, false
+	}
+	g.inFlight = true
+	if done != nil {
+		return []func(error){done}, true
+	}
+	return nil, true
+}
+
+func (g *syncGate) finish(canRerun bool) (waiters []func(error), rerun bool) {
+	waiters = g.waiters
+	rerun = g.pending
+	g.waiters = nil
+	g.pending = false
+	g.inFlight = rerun && canRerun
+	return waiters, rerun
+}
+
 func (a *app) syncNow() { a.syncWith(nil) }
 
 func (a *app) syncWith(done func(error)) {
 	if a.run == nil {
 		return
 	}
-	if a.syncFlight {
-		a.syncPending = true
-		if done != nil {
-			a.syncWaiters = append(a.syncWaiters, done)
-		}
+	waiters, start := a.sync.begin(done)
+	if !start {
 		return
-	}
-	var waiters []func(error)
-	if done != nil {
-		waiters = []func(error){done}
 	}
 	a.syncWithAll(waiters)
 }
 
 func (a *app) syncWithAll(done []func(error)) {
-	a.syncFlight = true
 	online, today, now := a.state.Online(), a.today(), a.clock()
 	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
 	step := syncStep{online: online, now: now, skipCleanup: a.background.Load}
@@ -193,15 +215,12 @@ func (a *app) syncWithAll(done []func(error)) {
 		for _, fn := range done {
 			fn(syncErr)
 		}
-		rerun := a.syncPending
-		waiters := a.syncWaiters
-		a.syncPending = false
-		a.syncWaiters = nil
-		a.syncFlight = false
+		canRerun := allowRerun || a.backend() != nil
+		waiters, rerun := a.sync.finish(canRerun)
 		if !rerun {
 			return
 		}
-		if allowRerun || a.backend() != nil {
+		if canRerun {
 			a.syncWithAll(waiters)
 			return
 		}

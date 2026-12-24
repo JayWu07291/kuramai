@@ -23,6 +23,13 @@ func pairCodeOf(t *testing.T, creds ksync.Credentials) string {
 	return code
 }
 
+func wantSideStoreOpened(t *testing.T, p *fakePlatform) {
+	t.Helper()
+	if !slices.Equal(p.openedURLs, []string{"sidestore://"}) {
+		t.Errorf("打開外部連結 %q，要 [\"sidestore://\"]", p.openedURLs)
+	}
+}
+
 func openSyncPage(t *testing.T, a *app, tt *appTester) {
 	t.Helper()
 	tap(t, tt, "設定")
@@ -350,9 +357,7 @@ func TestASnapshotFromANewerAppIsRefusedAndPointsToSideStore(t *testing.T) {
 	wantPrefix(t, tt, "這份快照的資料格式比這版 APP 新")
 	noButtons(t, tt, "還原這份快照")
 	tap(t, tt, "前往 SideStore 更新")
-	if p := a.platform.(*fakePlatform); !slices.Equal(p.openedURLs, []string{"sidestore://"}) {
-		t.Errorf("打開外部連結 %q，要 [\"sidestore://\"]", p.openedURLs)
-	}
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
 	if n := liveCount(t, a); n != 1 {
 		t.Errorf("拒絕還原後本機有 %d 筆，要維持 1 筆", n)
 	}
@@ -456,9 +461,7 @@ func TestACloudLedgerFromANewerAppPointsToSideStore(t *testing.T) {
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "雲端帳本要用新版 APP 開啟")
 	tap(t, tt, "更新")
-	if p := a.platform.(*fakePlatform); !slices.Equal(p.openedURLs, []string{"sidestore://"}) {
-		t.Errorf("打開外部連結 %q，要 [\"sidestore://\"]", p.openedURLs)
-	}
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
 }
 
 func TestRetryingTheSnapshotListKeepsItsEmptyState(t *testing.T) {
@@ -509,9 +512,7 @@ func TestTheDivergencePageOffersAnUpdateWhenTheCloudNeedsANewerApp(t *testing.T)
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "雲端版本要用新版 APP 開啟，這台 iPhone 不能改用它。")
 	tap(t, tt, "前往 SideStore 更新")
-	if p := a.platform.(*fakePlatform); !slices.Equal(p.openedURLs, []string{"sidestore://"}) {
-		t.Errorf("打開外部連結 %q，要 [\"sidestore://\"]", p.openedURLs)
-	}
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
 	if n := liveCount(t, a); n != 1 {
 		t.Errorf("拒絕改用雲端後本機有 %d 筆，要保留 1 筆", n)
 	}
@@ -542,9 +543,7 @@ func TestTheSyncPageUpdateCopyAndButtonUseTheSideloadOutletForProd(t *testing.T)
 	openSyncPage(t, a, tt)
 	wantTexts(t, tt, "雲端帳本要用新版 APP 開啟，請到 SideStore 更新。", "前往 SideStore 更新")
 	tap(t, tt, "前往 SideStore 更新")
-	if p := a.platform.(*fakePlatform); !slices.Equal(p.openedURLs, []string{"sidestore://"}) {
-		t.Errorf("打開外部連結 %q，要 [\"sidestore://\"]", p.openedURLs)
-	}
+	wantSideStoreOpened(t, a.platform.(*fakePlatform))
 }
 
 func TestUpdateOutletOpenFailureShowsErrorToast(t *testing.T) {
@@ -561,5 +560,6 @@ func TestUpdateOutletOpenFailureShowsErrorToast(t *testing.T) {
 	tt.Advance(settleTime)
 	tap(t, tt, "更新")
 	tt.Frame()
-	wantTexts(t, tt, "打不開 SideStore：scheme missing")
+	wantTexts(t, tt, "打不開 SideStore")
+	noTexts(t, tt, "scheme missing")
 }

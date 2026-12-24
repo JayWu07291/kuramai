@@ -83,7 +83,6 @@ const maxNetWorkers = 4
 
 type netWorker struct {
 	mu     sync.Mutex
-	limit  int
 	active int
 	jobs   []func()
 	closed bool
@@ -92,7 +91,7 @@ type netWorker struct {
 }
 
 func newNetWorker(post func(func())) *netWorker {
-	return &netWorker{limit: maxNetWorkers, post: post}
+	return &netWorker{post: post}
 }
 
 func (w *netWorker) loop() {
@@ -122,7 +121,7 @@ func (w *netWorker) do(work func(ctx context.Context), then func()) {
 		return
 	}
 	w.jobs = append(w.jobs, func() { runJob(w.post, work, then) })
-	if w.active < w.limit {
+	if w.active < maxNetWorkers {
 		w.active++
 		w.wg.Add(1)
 		go w.loop()

@@ -110,25 +110,23 @@ type app struct {
 	now   func() time.Time
 	early []string
 
-	dataDir     string
-	platform    Platform
-	creds       ksync.CredStore
-	run         runner
-	back        *backend
-	backPtr     atomic.Pointer[backend]
-	defaults    *rules.Settings
-	cancelPush  func()
-	look        *ui.Memo[look]
-	toast       *ui.Signal[toastNote]
-	pushing     int
-	syncing     int
-	syncFlight  bool
-	syncPending bool
-	syncWaiters []func(error)
-	writing     int
-	pending     []*pendingWrite
-	background  atomic.Bool
-	bgTask      io.Closer
+	dataDir    string
+	platform   Platform
+	creds      ksync.CredStore
+	run        runner
+	back       *backend
+	backPtr    atomic.Pointer[backend]
+	defaults   *rules.Settings
+	cancelPush func()
+	look       *ui.Memo[look]
+	toast      *ui.Signal[toastNote]
+	pushing    int
+	syncing    int
+	sync       syncGate
+	writing    int
+	pending    []*pendingWrite
+	background atomic.Bool
+	bgTask     io.Closer
 
 	tabPager    *pager
 	openSwipe   *ui.Signal[string]

@@ -259,10 +259,15 @@ func shouldRetryConflict(err error, attempt int) bool {
 	return errors.Is(err, view.ErrVersionConflict) && attempt < readConflictRetries
 }
 
-func readConsistent[T any](ctx context.Context, store *ledger.Store, read func() (T, error)) (T, int64, error) {
+type ledgerReader interface {
+	view.LedgerReader
+	FirstTransactionDate(ctx context.Context) (string, error)
+}
+
+func readConsistent[T any](ctx context.Context, reader ledgerReader, read func() (T, error)) (T, int64, error) {
 	var zero T
 	for range readConsistencyAttempts {
-		vBefore, err := store.LedgerVersion(ctx)
+		vBefore, err := reader.LedgerVersion(ctx)
 		if err != nil {
 			return zero, 0, err
 		}
@@ -270,7 +275,7 @@ func readConsistent[T any](ctx context.Context, store *ledger.Store, read func()
 		if err != nil {
 			return val, 0, err
 		}
-		vAfter, err := store.LedgerVersion(ctx)
+		vAfter, err := reader.LedgerVersion(ctx)
 		if err != nil {
 			return zero, 0, err
 		}
@@ -281,35 +286,44 @@ func readConsistent[T any](ctx context.Context, store *ledger.Store, read func()
 	return zero, 0, view.ErrVersionConflict
 }
 
+func (b *backend) syncMeta() (ksync.SyncState, string, bool, error) {
+	st, err := b.coord.State()
+	keyID, paired := b.syncKey()
+	return st, keyID, paired, err
+}
+
 func (b *backend) read(ctx context.Context, f readFor) reading {
-	r, ver, err := readConsistent(ctx, b.store, func() (reading, error) {
+	return readLedger(ctx, b.store, f, b.syncMeta)
+}
+
+func readLedger(ctx context.Context, reader ledgerReader, f readFor, syncMeta func() (ksync.SyncState, string, bool, error)) reading {
+	r, ver, err := readConsistent(ctx, reader, func() (reading, error) {
 		r := reading{readFor: f}
 		var errs [8]error
-		r.settings, errs[0] = b.store.Settings(ctx)
-		r.subUses, errs[1] = b.store.SubcategoryUses(ctx)
-		r.mtUses, errs[2] = b.store.MerchantTagUses(ctx)
-		r.home, errs[3] = b.store.HomeMonth(ctx, f.month)
-		r.accounts, errs[4] = b.store.Accounts(ctx)
-		r.streak, errs[5] = b.store.Streak(ctx, f.today)
+		r.settings, errs[0] = reader.Settings(ctx)
+		r.subUses, errs[1] = reader.SubcategoryUses(ctx)
+		r.mtUses, errs[2] = reader.MerchantTagUses(ctx)
+		r.home, errs[3] = reader.HomeMonth(ctx, f.month)
+		r.accounts, errs[4] = reader.Accounts(ctx)
+		r.streak, errs[5] = reader.Streak(ctx, f.today)
 		if errs[0] == nil {
-			r.budget, errs[6] = b.store.BudgetStatus(ctx, f.month, f.today, r.settings)
+			r.budget, errs[6] = reader.BudgetStatus(ctx, f.month, f.today, r.settings)
 		}
 		if f.query != "" {
 			var rows []view.TransactionView
-			if rows, r.findErr = b.store.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
+			if rows, r.findErr = reader.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
 				r.found = screen.BuildSearch(f.query, rows, r.settings)
 			}
 		}
 		if f.account != "" {
-			if d, derr := b.store.AccountDetail(ctx, f.account); derr != nil {
+			if d, derr := reader.AccountDetail(ctx, f.account); derr != nil {
 				r.detailErr = derr
 			} else {
 				r.detail = &d
 			}
 		}
-		r.sync, errs[7] = b.coord.State()
-		r.keyID, r.paired = b.syncKey()
-		r.stats = b.readStats(ctx, f.stats, r.settings, errs[0])
+		r.sync, r.keyID, r.paired, errs[7] = syncMeta()
+		r.stats = readStatsFrom(ctx, reader, f.stats, r.settings, errs[0])
 		return r, errors.Join(errs[:]...)
 	})
 	r.readFor = f
@@ -393,13 +407,17 @@ type monthReading struct {
 }
 
 func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
-	r, _, err := readConsistent(ctx, b.store, func() (monthReading, error) {
-		home, err1 := b.store.HomeMonth(ctx, month)
-		set, err2 := b.store.Settings(ctx)
+	return readMonthFrom(ctx, b.store, month, today)
+}
+
+func readMonthFrom(ctx context.Context, reader ledgerReader, month, today string) monthReading {
+	r, _, err := readConsistent(ctx, reader, func() (monthReading, error) {
+		home, err1 := reader.HomeMonth(ctx, month)
+		set, err2 := reader.Settings(ctx)
 		var budget view.BudgetStatus
 		var err3 error
 		if err2 == nil {
-			budget, err3 = b.store.BudgetStatus(ctx, month, today, set)
+			budget, err3 = reader.BudgetStatus(ctx, month, today, set)
 		}
 		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2, err3)
 	})

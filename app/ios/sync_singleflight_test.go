@@ -66,41 +66,56 @@ func pumpFor(postCh <-chan func(), d time.Duration, ev <-chan int32) (int32, boo
 	}
 }
 
-func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
+type blockedSyncHarness struct {
+	a           *app
+	tt          *appTester
+	postCh      <-chan func()
+	waitUntil   func(timeout time.Duration, label string, cond func() bool)
+	block       atomic.Bool
+	inFlight    atomic.Int32
+	maxInFlight atomic.Int32
+	listCount   atomic.Int32
+	entered     chan int32
+	release     chan struct{}
+	exited      chan int32
+}
+
+func startBlockedSyncApp(t *testing.T) *blockedSyncHarness {
+	t.Helper()
 	srv, creds := cloud(t)
-	var block atomic.Bool
-	var inFlight atomic.Int32
-	var maxInFlight atomic.Int32
-	var listCount atomic.Int32
-	entered := make(chan int32, 8)
-	release := make(chan struct{}, 8)
-	exited := make(chan int32, 8)
+	h := &blockedSyncHarness{
+		entered: make(chan int32, 8),
+		release: make(chan struct{}, 8),
+		exited:  make(chan int32, 8),
+	}
 
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isList := r.Method == http.MethodGet && r.URL.Query().Get("list-type") == "2"
-		if isList && block.Load() {
-			n := listCount.Add(1)
-			cur := inFlight.Add(1)
+		if isList && h.block.Load() {
+			n := h.listCount.Add(1)
+			cur := h.inFlight.Add(1)
 			for {
-				prev := maxInFlight.Load()
-				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				prev := h.maxInFlight.Load()
+				if cur <= prev || h.maxInFlight.CompareAndSwap(prev, cur) {
 					break
 				}
 			}
-			entered <- n
-			<-release
-			inFlight.Add(-1)
-			exited <- n
+			h.entered <- n
+			<-h.release
+			h.inFlight.Add(-1)
+			h.exited <- n
 		}
 		srv.Config.Handler.ServeHTTP(w, r)
 	}))
 	creds.Endpoint = proxy.URL
 
 	post, postCh, waitUntil := testMainLoop(t)
+	h.postCh = postCh
+	h.waitUntil = waitUntil
 	lr := newLiveRunner(post)
 	t.Cleanup(func() {
-		block.Store(false)
-		close(release)
+		h.block.Store(false)
+		close(h.release)
 		lr.close()
 		proxy.Close()
 	})
@@ -115,6 +130,7 @@ func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
 	closeStore(t, a)
 
 	tt := tester(a)
+	h.a, h.tt = a, tt
 	a.start()
 	waitUntil(3*time.Second, "本機啟動完成", func() bool {
 		tt.Frame()
@@ -123,41 +139,45 @@ func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
 	waitUntil(3*time.Second, "初次同步完成", func() bool {
 		return a.syncing == 0
 	})
+	return h
+}
 
-	block.Store(true)
-	a.syncNow()
+func TestSyncTriggersCoalesceIntoSingleFlightAndOneRerun(t *testing.T) {
+	h := startBlockedSyncApp(t)
+	h.block.Store(true)
+	h.a.syncNow()
 
-	waitMainEvent(t, postCh, entered, "第 1 次同步進入 R2")
+	waitMainEvent(t, h.postCh, h.entered, "第 1 次同步進入 R2")
 
-	a.activate()
-	a.networkChanged(false)
-	a.networkChanged(true)
-	a.syncNow()
+	h.a.activate()
+	h.a.networkChanged(false)
+	h.a.networkChanged(true)
+	h.a.syncNow()
 
-	if n, got := pumpFor(postCh, 100*time.Millisecond, entered); got {
+	if n, got := pumpFor(h.postCh, 100*time.Millisecond, h.entered); got {
 		t.Fatalf("同步進行中啟動了第 %d 次並行拉取", n)
 	}
 
-	release <- struct{}{}
-	waitMainEvent(t, postCh, exited, "第 1 次同步離開 R2")
+	h.release <- struct{}{}
+	waitMainEvent(t, h.postCh, h.exited, "第 1 次同步離開 R2")
 
-	waitMainEvent(t, postCh, entered, "補跑的第 2 次同步進入 R2")
+	waitMainEvent(t, h.postCh, h.entered, "補跑的第 2 次同步進入 R2")
 
-	release <- struct{}{}
-	waitMainEvent(t, postCh, exited, "第 2 次同步離開 R2")
+	h.release <- struct{}{}
+	waitMainEvent(t, h.postCh, h.exited, "第 2 次同步離開 R2")
 
-	waitUntil(3*time.Second, "全部同步結束", func() bool {
-		return a.syncing == 0
+	h.waitUntil(3*time.Second, "全部同步結束", func() bool {
+		return h.a.syncing == 0
 	})
 
-	if n, got := pumpFor(postCh, 100*time.Millisecond, entered); got {
+	if n, got := pumpFor(h.postCh, 100*time.Millisecond, h.entered); got {
 		t.Fatalf("應該只補跑 1 次，卻啟動了第 %d 次拉取", n)
 	}
 
-	if got := maxInFlight.Load(); got != 1 {
+	if got := h.maxInFlight.Load(); got != 1 {
 		t.Errorf("同時執行的拉取數最大為 %d，要 1", got)
 	}
-	if got := listCount.Load(); got != 2 {
+	if got := h.listCount.Load(); got != 2 {
 		t.Errorf("總拉取次數為 %d，要 2（初始 1 次 + 合併補跑 1 次）", got)
 	}
 }
@@ -246,89 +266,33 @@ func TestSyncReentryDuringRecurringStageDoesNotInterleave(t *testing.T) {
 }
 
 func TestManualSyncDuringInFlightSyncWaitsForRerun(t *testing.T) {
-	srv, creds := cloud(t)
-	var block atomic.Bool
-	var maxInFlight atomic.Int32
-	var inFlight atomic.Int32
-	var listCount atomic.Int32
-	entered := make(chan int32, 8)
-	release := make(chan struct{}, 8)
-	exited := make(chan int32, 8)
+	h := startBlockedSyncApp(t)
+	h.block.Store(true)
+	h.a.syncNow()
+	waitMainEvent(t, h.postCh, h.entered, "第 1 次同步進入 R2")
 
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		isList := r.Method == http.MethodGet && r.URL.Query().Get("list-type") == "2"
-		if isList && block.Load() {
-			n := listCount.Add(1)
-			cur := inFlight.Add(1)
-			for {
-				prev := maxInFlight.Load()
-				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
-					break
-				}
-			}
-			entered <- n
-			<-release
-			inFlight.Add(-1)
-			exited <- n
-		}
-		srv.Config.Handler.ServeHTTP(w, r)
-	}))
-	creds.Endpoint = proxy.URL
-
-	post, postCh, waitUntil := testMainLoop(t)
-	lr := newLiveRunner(post)
-	t.Cleanup(func() {
-		block.Store(false)
-		close(release)
-		lr.close()
-		proxy.Close()
-	})
-
-	a := newApp(t, t.TempDir())
-	s := entrySettings()
-	a.defaults = &s
-	a.run = lr
-	if err := a.creds.Save(creds); err != nil {
-		t.Fatal(err)
-	}
-	closeStore(t, a)
-
-	tt := tester(a)
-	a.start()
-	waitUntil(3*time.Second, "本機啟動完成", func() bool {
-		tt.Frame()
-		return !tt.HasText("載入中")
-	})
-	waitUntil(3*time.Second, "初次同步完成", func() bool {
-		return a.syncing == 0
-	})
-
-	block.Store(true)
-	a.syncNow()
-	waitMainEvent(t, postCh, entered, "第 1 次同步進入 R2")
-
-	a.manualSync()
-	if n, got := pumpFor(postCh, 100*time.Millisecond, entered); got {
+	h.a.manualSync()
+	if n, got := pumpFor(h.postCh, 100*time.Millisecond, h.entered); got {
 		t.Fatalf("手動同步不應與進行中的同步並行：第 %d 次拉取", n)
 	}
 
-	release <- struct{}{}
-	waitMainEvent(t, postCh, exited, "第 1 次同步離開 R2")
-	waitMainEvent(t, postCh, entered, "手動同步補跑進入 R2")
-	tt.Frame()
-	noTexts(t, tt, "已完成同步")
+	h.release <- struct{}{}
+	waitMainEvent(t, h.postCh, h.exited, "第 1 次同步離開 R2")
+	waitMainEvent(t, h.postCh, h.entered, "手動同步補跑進入 R2")
+	h.tt.Frame()
+	noTexts(t, h.tt, "已完成同步")
 
-	release <- struct{}{}
-	waitMainEvent(t, postCh, exited, "第 2 次同步離開 R2")
-	waitUntil(3*time.Second, "手動同步完成提示", func() bool {
-		tt.Frame()
-		return tt.HasText("已完成同步") && a.syncing == 0
+	h.release <- struct{}{}
+	waitMainEvent(t, h.postCh, h.exited, "第 2 次同步離開 R2")
+	h.waitUntil(3*time.Second, "手動同步完成提示", func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("已完成同步") && h.a.syncing == 0
 	})
 
-	if got := maxInFlight.Load(); got != 1 {
+	if got := h.maxInFlight.Load(); got != 1 {
 		t.Errorf("同時執行的拉取數最大為 %d，要 1", got)
 	}
-	if got := listCount.Load(); got != 2 {
+	if got := h.listCount.Load(); got != 2 {
 		t.Errorf("總拉取次數為 %d，要 2", got)
 	}
 }

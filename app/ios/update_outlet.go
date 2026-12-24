@@ -5,7 +5,7 @@ type updateOutlet struct {
 	buttonTitle        string
 	cloudLedgerHint    string
 	snapshotTooNewHint string
-	openErrorPrefix    string
+	openErrorText      string
 }
 
 var sideloadUpdateOutlet = updateOutlet{
@@ -13,7 +13,7 @@ var sideloadUpdateOutlet = updateOutlet{
 	buttonTitle:        "前往 SideStore 更新",
 	cloudLedgerHint:    "雲端帳本要用新版 APP 開啟，請到 SideStore 更新。",
 	snapshotTooNewHint: "這份快照的資料格式比這版 APP 新。為了不寫壞帳本，不能還原。請先到 SideStore 更新 APP。",
-	openErrorPrefix:    "打不開 SideStore：",
+	openErrorText:      "打不開 SideStore",
 }
 
 var updateOutletsByChannel = map[string]updateOutlet{
@@ -35,6 +35,6 @@ func (a *app) updateOutlet() updateOutlet {
 func (a *app) openUpdateOutlet() {
 	outlet := a.updateOutlet()
 	if err := a.platform.OpenExternal(outlet.url); err != nil {
-		a.showError(outlet.openErrorPrefix + err.Error())
+		a.showError(outlet.openErrorText)
 	}
 }

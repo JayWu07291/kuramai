@@ -70,21 +70,21 @@ func failedStatsReading(f statsFor, err error) statsReading {
 	return statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
 }
 
-func (b *backend) readStats(ctx context.Context, f statsFor, set rules.Settings, setErr error) statsReading {
+func readStatsFrom(ctx context.Context, reader ledgerReader, f statsFor, set rules.Settings, setErr error) statsReading {
 	r := statsReading{statsFor: f}
 	if !f.active {
 		return r
 	}
 	var errs [2]error
-	r.data, r.err = b.store.Stats(ctx, f.query)
+	r.data, r.err = reader.Stats(ctx, f.query)
 	if f.prev != nil {
-		r.prevData, errs[0] = b.store.Stats(ctx, *f.prev)
+		r.prevData, errs[0] = reader.Stats(ctx, *f.prev)
 		r.err = errors.Join(r.err, errs[0])
 	}
-	r.first, errs[1] = b.store.FirstTransactionDate(ctx)
+	r.first, errs[1] = reader.FirstTransactionDate(ctx)
 	r.err = errors.Join(r.err, errs[1])
 	if f.drill != nil {
-		r.rows, r.drillErr = b.store.StatsDrillDown(ctx, *f.drill)
+		r.rows, r.drillErr = reader.StatsDrillDown(ctx, *f.drill)
 	}
 	this := screen.MonthOf(f.today)
 	if setErr != nil {
@@ -94,12 +94,27 @@ func (b *backend) readStats(ctx context.Context, f statsFor, set rules.Settings,
 		}
 		return r
 	}
-	r.thisBudget, r.thisErr = b.store.BudgetStatus(ctx, this, f.today, set)
+	r.thisBudget, r.thisErr = reader.BudgetStatus(ctx, this, f.today, set)
 	if f.budget != "" {
 		var spentErr error
-		r.budgetStatus, r.budgetErr = b.store.BudgetStatus(ctx, f.budget, f.today, set)
-		r.budgetSpent, spentErr = b.store.Stats(ctx, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: f.budget})
+		r.budgetStatus, r.budgetErr = reader.BudgetStatus(ctx, f.budget, f.today, set)
+		r.budgetSpent, spentErr = reader.Stats(ctx, view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: f.budget})
 		r.budgetErr = errors.Join(r.budgetErr, spentErr)
+	}
+	return r
+}
+
+func readStatsConsistent(ctx context.Context, reader ledgerReader, f statsFor) statsReading {
+	r, ver, err := readConsistent(ctx, reader, func() (statsReading, error) {
+		if !f.active {
+			return statsReading{statsFor: f}, nil
+		}
+		set, setErr := reader.Settings(ctx)
+		return readStatsFrom(ctx, reader, f, set, setErr), nil
+	})
+	r.version = ver
+	if err != nil {
+		return failedStatsReading(f, err)
 	}
 	return r
 }
@@ -149,19 +164,7 @@ func (a *app) reloadStatsAttempt(attempt int, done func()) {
 	f := ui.Untrack(a.statsFor)
 	var r statsReading
 	a.ioDBDone(func(ctx context.Context, b *backend) {
-		var err error
-		var ver int64
-		r, ver, err = readConsistent(ctx, b.store, func() (statsReading, error) {
-			if !f.active {
-				return statsReading{statsFor: f}, nil
-			}
-			set, setErr := b.store.Settings(ctx)
-			return b.readStats(ctx, f, set, setErr), nil
-		})
-		r.version = ver
-		if err != nil {
-			r = failedStatsReading(f, err)
-		}
+		r = readStatsConsistent(ctx, b.store, f)
 	}, func() {
 		if errors.Is(r.err, view.ErrVersionConflict) {
 			if f.key() != ui.Untrack(a.statsFor).key() {

@@ -284,13 +284,48 @@ func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []r
 			if gotMovedCount != wantMoved {
 				t.Fatalf("第 %d 步盤點 %s 移到 %s 預覽是 %d，重放是 %d", p.step, c.ID, moveDate, gotMovedCount, wantMoved)
 			}
-			gotMovedSQL, err := src.balance(bg, rules.BalanceKey{AccountID: c.AccountID, Date: moveDate, ExcludeTxID: c.ID}, targetPos)
+			edit := []rules.Change{rules.EditTransaction{
+				TxID:  c.ID,
+				Entry: rules.CashCount{Date: moveDate, PaymentAccountID: c.AccountID, ActualAmount: *c.ActualAmount},
+			}}
+			wctx, err := src.context(bg, set, edit)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 建立寫入上下文失敗：%v", p.step, c.ID, moveDate, err)
 			}
-			wantSQL := bookBefore(rows, c.AccountID, c.ID, targetPos)
-			if gotMovedSQL != wantSQL {
-				t.Fatalf("第 %d 步盤點 %s 移到 %s 寫入 SQL 是 %d，存下交易累計是 %d", p.step, c.ID, moveDate, gotMovedSQL, wantSQL)
+			movedCommit, err := rules.NewLedger(version, set).WithTransactions(rows...).Assemble(rules.AssembleInput{
+				Changes: edit, Now: at(10 + p.step), Rates: p.rates(false), Ctx: wctx,
+			})
+			if err != nil {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 組裝寫入失敗：%v", p.step, c.ID, moveDate, err)
+			}
+			patched := slices.Clone(rows)
+			byID := map[string]int{}
+			for i, r := range patched {
+				byID[r.ID] = i
+			}
+			foundMoved := false
+			var gotMovedBook int64
+			for _, u := range movedCommit.Rows.UpdateTransactions {
+				if idx, ok := byID[u.ID]; ok {
+					patched[idx] = u
+				}
+				if u.ID == c.ID {
+					foundMoved = true
+					gotMovedBook = *u.ActualAmount + u.OrigAmount
+				}
+			}
+			if !foundMoved {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 沒有更新原盤點列", p.step, c.ID, moveDate)
+			}
+			if gotMovedBook != wantMoved {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 寫入 SQL 帳面餘額是 %d，重放是 %d", p.step, c.ID, moveDate, gotMovedBook, wantMoved)
+			}
+			replayedMoved, err := rules.Replay(version, set, patched)
+			if err != nil {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 重放失敗：%v", p.step, c.ID, moveDate, err)
+			}
+			if diff := rules.Diff(replayedMoved, rules.NewLedger(version, set).WithTransactions(patched...)); len(diff) > 0 {
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 寫入結果和重放不同：%v", p.step, c.ID, moveDate, diff)
 			}
 		}
 	}
