@@ -242,7 +242,11 @@ func loadRepoDoc(ctx context.Context, d envDeps, ref, rel string) (string, error
 	if err != nil {
 		return "", fmt.Errorf("讀取 %s:%s 失敗：%w", ref, rel, err)
 	}
-	return fmt.Sprintf("\n### File: %s\n```markdown\n%s\n```\n", rel, strings.TrimSpace(raw)), nil
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("讀取 %s:%s 失敗：內容為空", ref, rel)
+	}
+	return fmt.Sprintf("\n### File: %s\n```markdown\n%s\n```\n", rel, trimmed), nil
 }
 
 func loadStandardsDocs(ctx context.Context, d envDeps, ref string) (string, map[string]string, error) {
@@ -418,27 +422,31 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		return 1
 	}
 
-	if _, err := gitOutput(ctx, d, "rev-parse", "--verify", opts.base); err != nil {
+	baseOut, err := gitOutput(ctx, d, "rev-parse", "--verify", opts.base+"^{commit}")
+	if err != nil {
 		writef(d.stderr, "基準參考無效：%v\n", err)
 		return 1
 	}
-	if _, err := gitOutput(ctx, d, "rev-parse", "--verify", opts.head); err != nil {
+	headOut, err := gitOutput(ctx, d, "rev-parse", "--verify", opts.head+"^{commit}")
+	if err != nil {
 		writef(d.stderr, "目標參考無效：%v\n", err)
 		return 1
 	}
+	baseSHA := strings.TrimSpace(baseOut)
+	headSHA := strings.TrimSpace(headOut)
 
-	diffRange := opts.base + "..." + opts.head
+	diffRange := baseSHA + "..." + headSHA
 	diff, err := gitOutput(ctx, d, "diff", fmt.Sprintf("-U%d", opts.contextN), diffRange)
 	if err != nil {
 		writef(d.stderr, "取得差異失敗：%v\n", err)
 		return 1
 	}
 	if strings.TrimSpace(diff) == "" {
-		writef(d.stderr, "差異為空（%s 無變更）\n", diffRange)
+		writef(d.stderr, "差異為空（%s...%s 無變更）\n", opts.base, opts.head)
 		return 1
 	}
 
-	logRange := opts.base + ".." + opts.head
+	logRange := baseSHA + ".." + headSHA
 	commits, err := gitOutput(ctx, d, "log", logRange, "--oneline")
 	if err != nil {
 		writef(d.stderr, "取得提交紀錄失敗：%v\n", err)
@@ -450,7 +458,7 @@ func run(ctx context.Context, args []string, d envDeps) int {
 	skipSpecNote := ""
 
 	if opts.axis == "both" || opts.axis == "standards" {
-		docsText, docsMap, err := loadStandardsDocs(ctx, d, opts.head)
+		docsText, docsMap, err := loadStandardsDocs(ctx, d, headSHA)
 		if err != nil {
 			writef(d.stderr, "載入規範檔失敗：%v\n", err)
 			return 1
@@ -491,7 +499,7 @@ func run(ctx context.Context, args []string, d envDeps) int {
 				if cached, ok := loadedDocs["DESIGN.md"]; ok {
 					designDoc = cached
 				} else {
-					doc, err := loadRepoDoc(ctx, d, opts.head, "DESIGN.md")
+					doc, err := loadRepoDoc(ctx, d, headSHA, "DESIGN.md")
 					if err != nil {
 						writef(d.stderr, "差異包含 app/ios，%v\n", err)
 						return 1

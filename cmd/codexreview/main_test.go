@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,11 +16,18 @@ import (
 	"time"
 )
 
+const (
+	stubBaseSHA = "1111111111111111111111111111111111111111"
+	stubHeadSHA = "2222222222222222222222222222222222222222"
+)
+
 type gitStub struct {
+	revByRef    map[string]string
 	diff        string
 	changedPath []string
 	commits     string
 	docsByRef   map[string]string
+	seenGitArgs *[][]string
 	onOther     func(ctx context.Context, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error
 }
 
@@ -33,9 +41,23 @@ func defaultDocsForRef(ref string) map[string]string {
 
 func (g gitStub) run(ctx context.Context, _ string, name string, args []string, stdin io.Reader, cmdOut, cmdErr io.Writer) error {
 	if name == "git" {
+		if g.seenGitArgs != nil {
+			*g.seenGitArgs = append(*g.seenGitArgs, slices.Clone(args))
+		}
 		switch args[0] {
 		case "rev-parse":
-			_, _ = io.WriteString(cmdOut, "abc1234\n")
+			ref := args[len(args)-1]
+			if g.revByRef != nil {
+				if sha, ok := g.revByRef[ref]; ok {
+					_, _ = io.WriteString(cmdOut, sha+"\n")
+					return nil
+				}
+			}
+			if strings.HasPrefix(ref, "main") {
+				_, _ = io.WriteString(cmdOut, stubBaseSHA+"\n")
+			} else {
+				_, _ = io.WriteString(cmdOut, stubHeadSHA+"\n")
+			}
 		case "diff":
 			if slices.Contains(args, "--name-only") {
 				for _, p := range g.changedPath {
@@ -49,7 +71,7 @@ func (g gitStub) run(ctx context.Context, _ string, name string, args []string, 
 		case "show":
 			docs := g.docsByRef
 			if docs == nil {
-				docs = defaultDocsForRef("HEAD")
+				docs = defaultDocsForRef(stubHeadSHA)
 			}
 			text, ok := docs[args[1]]
 			if !ok {
@@ -66,6 +88,27 @@ func (g gitStub) run(ctx context.Context, _ string, name string, args []string, 
 	return g.onOther(ctx, name, args, stdin, cmdOut, cmdErr)
 }
 
+func newTestDeps(t *testing.T, stub gitStub) (envDeps, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if stub.diff == "" && stub.changedPath == nil {
+		stub.diff = "diff --git a/x.go b/x.go\n+var x = 1\n"
+		stub.changedPath = []string{"x.go"}
+	}
+	if stub.commits == "" {
+		stub.commits = "abc chore: test\n"
+	}
+	deps := envDeps{
+		workDir:  t.TempDir(),
+		stdout:   &stdout,
+		stderr:   &stderr,
+		lookPath: func(string) (string, error) { return "codex", nil },
+		readFile: os.ReadFile,
+		runCmd:   stub.run,
+	}
+	return deps, &stdout, &stderr
+}
+
 func TestExtractIssueNumbersDedupesAndPreservesOrder(t *testing.T) {
 	body := "Part of #488\nCloses #499, #500\nRefs #499 and foo#999 and #0 and #501.\n(#488)"
 	got := extractIssueNumbers(body)
@@ -76,72 +119,64 @@ func TestExtractIssueNumbersDedupesAndPreservesOrder(t *testing.T) {
 }
 
 func TestRunExecutesStandardsAndSpecInParallelWithExpectedCodexFlags(t *testing.T) {
-	dir := t.TempDir()
-	specPath := filepath.Join(dir, "spec.md")
-	if err := os.WriteFile(specPath, []byte("Requirement: keep screen pure."), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	outDir := filepath.Join(dir, "out")
-
 	var mu sync.Mutex
 	var capturedArgs [][]string
 	var capturedPrompts []string
 	var started atomic.Int32
 	bothStarted := make(chan struct{})
 
-	var stdout, stderr bytes.Buffer
-	deps := envDeps{
-		workDir: dir,
-		stdout:  &stdout,
-		stderr:  &stderr,
-		lookPath: func(name string) (string, error) {
-			if name != "codex" {
-				t.Errorf("unexpected LookPath %q", name)
+	deps, stdout, stderr := newTestDeps(t, gitStub{
+		diff:        "diff --git app/ios/home.go app/ios/home.go\n+func ok() {}\n",
+		changedPath: []string{"app/ios/home.go"},
+		commits:     "abc1234 feat: test (#488)\n",
+		onOther: func(_ context.Context, name string, args []string, stdin io.Reader, _, cmdErr io.Writer) error {
+			if name != "/usr/bin/codex" {
+				return fmt.Errorf("unexpected command %q", name)
 			}
-			return "/usr/bin/codex", nil
+			if started.Add(1) == 2 {
+				close(bothStarted)
+			}
+			select {
+			case <-bothStarted:
+			case <-time.After(2 * time.Second):
+				return errors.New("expected both codex axes to run concurrently")
+			}
+			promptBytes, err := io.ReadAll(stdin)
+			if err != nil {
+				return err
+			}
+			outIdx := slices.Index(args, "-o")
+			if outIdx < 0 || outIdx+1 >= len(args) {
+				return fmt.Errorf("missing -o flag in %v", args)
+			}
+			outPath := args[outIdx+1]
+			_, _ = io.WriteString(cmdErr, "stderr noise\n")
+			label := "LGTM (spec)"
+			if strings.HasSuffix(outPath, "standards.md") {
+				label = "LGTM (standards)"
+			}
+			if err := os.WriteFile(outPath, []byte(label+"\n"), 0o644); err != nil {
+				return err
+			}
+			mu.Lock()
+			capturedArgs = append(capturedArgs, slices.Clone(args))
+			capturedPrompts = append(capturedPrompts, string(promptBytes))
+			mu.Unlock()
+			return nil
 		},
-		readFile: os.ReadFile,
-		runCmd: gitStub{
-			diff:        "diff --git app/ios/home.go app/ios/home.go\n+func ok() {}\n",
-			changedPath: []string{"app/ios/home.go"},
-			commits:     "abc1234 feat: test (#488)\n",
-			onOther: func(_ context.Context, name string, args []string, stdin io.Reader, _, cmdErr io.Writer) error {
-				if name != "/usr/bin/codex" {
-					t.Fatalf("unexpected command %q", name)
-				}
-				if started.Add(1) == 2 {
-					close(bothStarted)
-				}
-				select {
-				case <-bothStarted:
-				case <-time.After(2 * time.Second):
-					return errors.New("expected both codex axes to run concurrently")
-				}
-				promptBytes, err := io.ReadAll(stdin)
-				if err != nil {
-					return err
-				}
-				outIdx := slices.Index(args, "-o")
-				if outIdx < 0 || outIdx+1 >= len(args) {
-					t.Fatalf("missing -o flag in %v", args)
-				}
-				outPath := args[outIdx+1]
-				_, _ = io.WriteString(cmdErr, "stderr noise\n")
-				label := "LGTM (spec)"
-				if strings.HasSuffix(outPath, "standards.md") {
-					label = "LGTM (standards)"
-				}
-				if err := os.WriteFile(outPath, []byte(label+"\n"), 0o644); err != nil {
-					return err
-				}
-				mu.Lock()
-				capturedArgs = append(capturedArgs, slices.Clone(args))
-				capturedPrompts = append(capturedPrompts, string(promptBytes))
-				mu.Unlock()
-				return nil
-			},
-		}.run,
+	})
+	deps.lookPath = func(name string) (string, error) {
+		if name != "codex" {
+			t.Errorf("unexpected LookPath %q", name)
+		}
+		return "/usr/bin/codex", nil
 	}
+
+	specPath := filepath.Join(deps.workDir, "spec.md")
+	if err := os.WriteFile(specPath, []byte("Requirement: keep screen pure."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(deps.workDir, "out")
 
 	code := run(context.Background(), []string{"-base", "main", "-spec", specPath, "-out-dir", outDir}, deps)
 	if code != 0 {
@@ -176,46 +211,44 @@ func TestRunExecutesStandardsAndSpecInParallelWithExpectedCodexFlags(t *testing.
 			specPrompt = p
 		}
 	}
-	if !strings.Contains(specPrompt, "content of HEAD:DESIGN.md") {
-		t.Errorf("spec prompt missing DESIGN.md when --name-only includes app/ios")
+	if !strings.Contains(specPrompt, "content of "+stubHeadSHA+":DESIGN.md") {
+		t.Errorf("spec prompt missing pinned head DESIGN.md when --name-only includes app/ios")
 	}
 
 	joinedPrompts := strings.Join(capturedPrompts, "\n---\n")
-	for _, wantText := range []string{"Do NOT run shell commands", "HEAD:CODING_STANDARDS.md", "HEAD:GLOSSARY.md", "HEAD:DESIGN.md", "Baseline Code Smells", "Requirement: keep screen pure.", "+func ok() {}"} {
+	for _, wantText := range []string{"Do NOT run shell commands", stubHeadSHA + ":CODING_STANDARDS.md", stubHeadSHA + ":GLOSSARY.md", stubHeadSHA + ":DESIGN.md", "Baseline Code Smells", "Requirement: keep screen pure.", "+func ok() {}"} {
 		if !strings.Contains(joinedPrompts, wantText) {
 			t.Errorf("prompts missing %q", wantText)
 		}
 	}
 }
 
-func TestRunReadsStandardsFromTargetHeadRefNotWorktree(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "DESIGN.md"), []byte("WORKTREE_OLD_DESIGN"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	targetDocs := defaultDocsForRef("feature/ui")
-	targetDocs["feature/ui:DESIGN.md"] = "TARGET_REF_DESIGN"
+func TestRunPinsResolvedCommitSHAsAcrossAllGitCommands(t *testing.T) {
+	const featSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	targetDocs := defaultDocsForRef(featSHA)
+	targetDocs[featSHA+":DESIGN.md"] = "TARGET_REF_DESIGN"
 
+	var seenArgs [][]string
 	var gotPrompt string
-	var stdout, stderr bytes.Buffer
-	deps := envDeps{
-		workDir:  dir,
-		stdout:   &stdout,
-		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
-		readFile: os.ReadFile,
-		runCmd: gitStub{
-			diff:        "diff --git a/app/ios/x.go b/app/ios/x.go\n+x\n",
-			changedPath: []string{"app/ios/x.go"},
-			commits:     "abc feat: ui\n",
-			docsByRef:   targetDocs,
-			onOther: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
-				raw, _ := io.ReadAll(stdin)
-				gotPrompt = string(raw)
-				outPath := args[slices.Index(args, "-o")+1]
-				return os.WriteFile(outPath, []byte("LGTM"), 0o644)
-			},
-		}.run,
+	deps, _, stderr := newTestDeps(t, gitStub{
+		revByRef: map[string]string{
+			"main^{commit}":       stubBaseSHA,
+			"feature/ui^{commit}": featSHA,
+		},
+		diff:        "diff --git a/app/ios/x.go b/app/ios/x.go\n+x\n",
+		changedPath: []string{"app/ios/x.go"},
+		commits:     "abc feat: ui\n",
+		docsByRef:   targetDocs,
+		seenGitArgs: &seenArgs,
+		onOther: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
+			raw, _ := io.ReadAll(stdin)
+			gotPrompt = string(raw)
+			outPath := args[slices.Index(args, "-o")+1]
+			return os.WriteFile(outPath, []byte("LGTM"), 0o644)
+		},
+	})
+	if err := os.WriteFile(filepath.Join(deps.workDir, "DESIGN.md"), []byte("WORKTREE_OLD_DESIGN"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
 	code := run(context.Background(), []string{"-base", "main", "-head", "feature/ui", "-no-spec"}, deps)
@@ -223,39 +256,35 @@ func TestRunReadsStandardsFromTargetHeadRefNotWorktree(t *testing.T) {
 		t.Fatalf("exit %d, stderr=%s", code, stderr.String())
 	}
 	if !strings.Contains(gotPrompt, "TARGET_REF_DESIGN") || strings.Contains(gotPrompt, "WORKTREE_OLD_DESIGN") {
-		t.Errorf("expected target ref DESIGN.md, not worktree copy")
+		t.Errorf("expected pinned target commit DESIGN.md, not worktree copy")
+	}
+	for _, args := range seenArgs {
+		if args[0] == "rev-parse" {
+			continue
+		}
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "feature/ui") || strings.Contains(joined, "main") {
+			t.Errorf("post-resolve git command used mutable ref instead of SHA: %v", args)
+		}
 	}
 }
 
 func TestRunPreservesSpecFileInOutDirAndIsolatesStaleFiles(t *testing.T) {
-	dir := t.TempDir()
-	specPath := filepath.Join(dir, "spec.md")
+	deps, stdout, _ := newTestDeps(t, gitStub{
+		onOther: func(_ context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
+			return nil
+		},
+	})
+	specPath := filepath.Join(deps.workDir, "spec.md")
 	wantSpec := "Important original spec content"
 	if err := os.WriteFile(specPath, []byte(wantSpec), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "standards.md"), []byte("STALE LGTM\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(deps.workDir, "standards.md"), []byte("STALE LGTM\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	var stdout, stderr bytes.Buffer
-	deps := envDeps{
-		workDir:  dir,
-		stdout:   &stdout,
-		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
-		readFile: os.ReadFile,
-		runCmd: gitStub{
-			diff:        "diff --git a/x.go b/x.go\n+var x = 1\n",
-			changedPath: []string{"x.go"},
-			commits:     "abc chore: test\n",
-			onOther: func(_ context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
-				return nil
-			},
-		}.run,
-	}
-
-	code := run(context.Background(), []string{"-base", "main", "-spec", specPath, "-out-dir", dir}, deps)
+	code := run(context.Background(), []string{"-base", "main", "-spec", specPath, "-out-dir", deps.workDir}, deps)
 	if code != 1 {
 		t.Fatalf("expected failure when codex writes no output, got exit %d (stdout=%s)", code, stdout.String())
 	}
@@ -275,7 +304,7 @@ func TestGhFetchRefChecksPRBeforeIssue(t *testing.T) {
 	var order []string
 	text, err := ghFetchRef(context.Background(), func(_ context.Context, _, name string, args []string, _ io.Reader, cmdOut, cmdErr io.Writer) error {
 		if name != "gh" {
-			t.Fatalf("unexpected binary %q", name)
+			return fmt.Errorf("unexpected binary %q", name)
 		}
 		order = append(order, args[0])
 		if args[0] == "pr" {
@@ -297,7 +326,7 @@ func TestGhFetchRefChecksPRBeforeIssue(t *testing.T) {
 
 	prText, err := ghFetchRef(context.Background(), func(_ context.Context, _, _ string, args []string, _ io.Reader, cmdOut, _ io.Writer) error {
 		if args[0] != "pr" {
-			t.Fatalf("should not fall back to %q when pr succeeds", args[0])
+			return fmt.Errorf("should not fall back to %q when pr succeeds", args[0])
 		}
 		_, _ = io.WriteString(cmdOut, `{"number":505,"title":"pr","state":"MERGED","body":"body","comments":[]}`)
 		return nil
@@ -311,14 +340,7 @@ func TestGhFetchRefChecksPRBeforeIssue(t *testing.T) {
 }
 
 func TestRunRejectsPositionalArgs(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	deps := envDeps{
-		workDir:  t.TempDir(),
-		stdout:   &stdout,
-		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
-		readFile: os.ReadFile,
-	}
+	deps, _, stderr := newTestDeps(t, gitStub{})
 	if code := run(context.Background(), []string{"main", "-no-spec"}, deps); code != 1 {
 		t.Errorf("positional args exit = %d, want 1", code)
 	}
@@ -328,25 +350,15 @@ func TestRunRejectsPositionalArgs(t *testing.T) {
 }
 
 func TestRunSkipsSpecWhenNoSpecFoundOnBothAxis(t *testing.T) {
-	var stdout, stderr bytes.Buffer
 	calls := 0
-	deps := envDeps{
-		workDir:  t.TempDir(),
-		stdout:   &stdout,
-		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
-		readFile: os.ReadFile,
-		runCmd: gitStub{
-			diff:        "diff --git a/x.go b/x.go\n+var x = 1\n",
-			changedPath: []string{"x.go"},
-			commits:     "abc chore: cleanup\n",
-			onOther: func(_ context.Context, _ string, args []string, _ io.Reader, _, _ io.Writer) error {
-				calls++
-				outPath := args[slices.Index(args, "-o")+1]
-				return os.WriteFile(outPath, []byte("LGTM"), 0o644)
-			},
-		}.run,
-	}
+	deps, stdout, stderr := newTestDeps(t, gitStub{
+		commits: "abc chore: cleanup\n",
+		onOther: func(_ context.Context, _ string, args []string, _ io.Reader, _, _ io.Writer) error {
+			calls++
+			outPath := args[slices.Index(args, "-o")+1]
+			return os.WriteFile(outPath, []byte("LGTM"), 0o644)
+		},
+	})
 
 	code := run(context.Background(), []string{"-base", "main"}, deps)
 	if code != 0 {
@@ -361,29 +373,7 @@ func TestRunSkipsSpecWhenNoSpecFoundOnBothAxis(t *testing.T) {
 }
 
 func TestRunFailsWhenSpecAxisRequestedWithoutSpecOrFetchFails(t *testing.T) {
-	makeDeps := func(commitMsg string, fetchErr error) (*bytes.Buffer, envDeps) {
-		var stdout, stderr bytes.Buffer
-		return &stderr, envDeps{
-			workDir:  t.TempDir(),
-			stdout:   &stdout,
-			stderr:   &stderr,
-			lookPath: func(string) (string, error) { return "codex", nil },
-			readFile: os.ReadFile,
-			fetchRef: func(_ context.Context, _ string, _ int) (string, error) {
-				if fetchErr != nil {
-					return "", fetchErr
-				}
-				return "### Issue #488: spec text", nil
-			},
-			runCmd: gitStub{
-				diff:        "diff --git a/x.go b/x.go\n+var x = 1\n",
-				changedPath: []string{"x.go"},
-				commits:     commitMsg,
-			}.run,
-		}
-	}
-
-	stderr, deps := makeDeps("abc chore: no ref\n", nil)
+	deps, _, stderr := newTestDeps(t, gitStub{commits: "abc chore: no ref\n"})
 	if code := run(context.Background(), []string{"-base", "main", "-axis", "spec", "-no-spec"}, deps); code != 1 {
 		t.Errorf("-axis spec -no-spec exit = %d, want 1", code)
 	}
@@ -392,64 +382,53 @@ func TestRunFailsWhenSpecAxisRequestedWithoutSpecOrFetchFails(t *testing.T) {
 		t.Errorf("-axis spec without spec exit = %d, want 1 (stderr=%s)", code, stderr.String())
 	}
 
-	stderr2, deps2 := makeDeps("abc feat: work (#488)\n", errors.New("network down"))
+	deps2, _, stderr2 := newTestDeps(t, gitStub{commits: "abc feat: work (#488)\n"})
+	deps2.fetchRef = func(_ context.Context, _ string, _ int) (string, error) {
+		return "", errors.New("network down")
+	}
 	if code := run(context.Background(), []string{"-base", "main", "-axis", "both"}, deps2); code != 1 {
 		t.Errorf("partial issue fetch failure exit = %d, want 1 (stderr=%s)", code, stderr2.String())
 	}
 }
 
-func TestRunFailsWhenAnyRequiredStandardsDocMissingAtHead(t *testing.T) {
-	docs := defaultDocsForRef("HEAD")
-	delete(docs, "HEAD:DESIGN.md")
-
-	var stdout, stderr bytes.Buffer
-	deps := envDeps{
-		workDir:  t.TempDir(),
-		stdout:   &stdout,
-		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
-		readFile: os.ReadFile,
-		runCmd: gitStub{
-			diff:        "diff --git a/a b/a\n+x\n",
-			changedPath: []string{"a"},
-			commits:     "abc chore: test\n",
-			docsByRef:   docs,
-		}.run,
-	}
+func TestRunFailsWhenRequiredStandardsDocMissingOrEmptyAtHead(t *testing.T) {
+	missingDocs := defaultDocsForRef(stubHeadSHA)
+	delete(missingDocs, stubHeadSHA+":DESIGN.md")
+	deps, _, stderr := newTestDeps(t, gitStub{docsByRef: missingDocs})
 	if code := run(context.Background(), []string{"-base", "main", "-no-spec"}, deps); code != 1 {
 		t.Errorf("missing DESIGN.md exit = %d, want 1", code)
 	}
 	if !strings.Contains(stderr.String(), "DESIGN.md") {
 		t.Errorf("expected DESIGN.md in missing error, got: %s", stderr.String())
 	}
+
+	emptyDocs := defaultDocsForRef(stubHeadSHA)
+	emptyDocs[stubHeadSHA+":DESIGN.md"] = "   \n\t "
+	deps2, _, stderr2 := newTestDeps(t, gitStub{docsByRef: emptyDocs})
+	if code := run(context.Background(), []string{"-base", "main", "-no-spec"}, deps2); code != 1 {
+		t.Errorf("empty DESIGN.md exit = %d, want 1", code)
+	}
+	if !strings.Contains(stderr2.String(), "內容為空") {
+		t.Errorf("expected empty doc error, got: %s", stderr2.String())
+	}
 }
 
 func TestRunAutoFetchesIssueFromCommitMessage(t *testing.T) {
-	var stdout, stderr bytes.Buffer
 	var fetched []int
-	deps := envDeps{
-		workDir:  t.TempDir(),
-		stdout:   &stdout,
-		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
-		readFile: os.ReadFile,
-		fetchRef: func(_ context.Context, _ string, n int) (string, error) {
-			fetched = append(fetched, n)
-			return "### Issue #488: spec text", nil
+	deps, _, stderr := newTestDeps(t, gitStub{
+		commits: "abc feat: work (#488)\n",
+		onOther: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
+			raw, _ := io.ReadAll(stdin)
+			if !strings.Contains(string(raw), "### Issue #488: spec text") {
+				return errors.New("spec prompt did not embed fetched issue")
+			}
+			outPath := args[slices.Index(args, "-o")+1]
+			return os.WriteFile(outPath, []byte("LGTM"), 0o644)
 		},
-		runCmd: gitStub{
-			diff:        "diff --git a/x.go b/x.go\n+var x = 1\n",
-			changedPath: []string{"x.go"},
-			commits:     "abc feat: work (#488)\n",
-			onOther: func(_ context.Context, _ string, args []string, stdin io.Reader, _, _ io.Writer) error {
-				raw, _ := io.ReadAll(stdin)
-				if !strings.Contains(string(raw), "### Issue #488: spec text") {
-					t.Errorf("spec prompt did not embed fetched issue")
-				}
-				outPath := args[slices.Index(args, "-o")+1]
-				return os.WriteFile(outPath, []byte("LGTM"), 0o644)
-			},
-		}.run,
+	})
+	deps.fetchRef = func(_ context.Context, _ string, n int) (string, error) {
+		fetched = append(fetched, n)
+		return "### Issue #488: spec text", nil
 	}
 
 	code := run(context.Background(), []string{"-base", "main", "-axis", "spec"}, deps)
@@ -462,50 +441,26 @@ func TestRunAutoFetchesIssueFromCommitMessage(t *testing.T) {
 }
 
 func TestRunFailsFastOnEmptyDiffAndMissingCodex(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	baseDeps := func(diff string, lookErr error) envDeps {
-		return envDeps{
-			workDir:  t.TempDir(),
-			stdout:   &stdout,
-			stderr:   &stderr,
-			lookPath: func(string) (string, error) { return "", lookErr },
-			readFile: os.ReadFile,
-			runCmd: gitStub{
-				diff:        diff,
-				changedPath: []string{"a"},
-				commits:     "abc chore: test\n",
-			}.run,
-		}
-	}
-
-	if code := run(context.Background(), []string{"-base", "main"}, baseDeps("", nil)); code != 1 {
+	depsEmpty, _, _ := newTestDeps(t, gitStub{diff: "   \n", changedPath: []string{}})
+	if code := run(context.Background(), []string{"-base", "main"}, depsEmpty); code != 1 {
 		t.Errorf("empty diff exit = %d, want 1", code)
 	}
-	stderr.Reset()
-	if code := run(context.Background(), []string{"-base", "main", "-no-spec"}, baseDeps("diff --git a/a b/a\n+x\n", errors.New("not found"))); code != exitCodexMiss {
+
+	depsNoCodex, _, stderr := newTestDeps(t, gitStub{})
+	depsNoCodex.lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	if code := run(context.Background(), []string{"-base", "main", "-no-spec"}, depsNoCodex); code != exitCodexMiss {
 		t.Errorf("missing codex exit = %d, want %d (stderr=%s)", code, exitCodexMiss, stderr.String())
 	}
 }
 
 func TestRunDryRunAndTimeout(t *testing.T) {
 	outDir := filepath.Join(t.TempDir(), "dry")
-	var stdout, stderr bytes.Buffer
-	deps := envDeps{
-		workDir:  t.TempDir(),
-		stdout:   &stdout,
-		stderr:   &stderr,
-		lookPath: func(string) (string, error) { return "codex", nil },
-		readFile: os.ReadFile,
-		runCmd: gitStub{
-			diff:        "diff --git a/a b/a\n+x\n",
-			changedPath: []string{"a"},
-			commits:     "abc chore: test\n",
-			onOther: func(ctx context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
-				<-ctx.Done()
-				return ctx.Err()
-			},
-		}.run,
-	}
+	deps, _, stderr := newTestDeps(t, gitStub{
+		onOther: func(ctx context.Context, _ string, _ []string, _ io.Reader, _, _ io.Writer) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
 
 	if code := run(context.Background(), []string{"-base", "main", "-no-spec", "-dry-run", "-out-dir", outDir}, deps); code != 0 {
 		t.Fatalf("dry-run exit = %d, stderr=%s", code, stderr.String())
