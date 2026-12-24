@@ -124,6 +124,7 @@ func save(t *testing.T, a *screen.App) screen.Submission {
 	if !ok {
 		t.Fatalf("不能儲存：%s", a.Entry.Get().Error.Get())
 	}
+	a.ChangeSent(sub.ID, nil)
 	return sub
 }
 

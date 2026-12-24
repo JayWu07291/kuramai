@@ -54,7 +54,7 @@ func (a *app) entryForm(e *screen.Entry, kind rules.Kind) {
 			ui.Column().Key("push-ok").Style(s.Grow(1))
 			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 				a.pill("OK", true, false, func() bool {
-					return !a.state.SettingsReady()
+					return !a.state.SettingsReady() || e.Change.Get().State == screen.ChangeSending
 				}, a.saveEntry).Label("儲存")
 			})
 		})
@@ -480,7 +480,9 @@ func (a *app) entryPad(e *screen.Entry) {
 			ui.Row().Key("grabber").Style(s.Width(s.Fill), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).Label("往下滑關掉計算機").Children(func() {
 				a.roundedBox(ui.Row().Style(s.Width(36), s.Height(5)), func(r roles) s.Color { return r.TextMuted }, nil, capsule)
 			})
-			a.calculator(e.ActiveBox, e.Press, a.state.SettingsReady, a.saveEntry)
+			a.calculator(e.ActiveBox, e.Press, func() bool {
+				return a.state.SettingsReady() && e.Change.Get().State != screen.ChangeSending
+			}, a.saveEntry)
 		})
 	})
 }

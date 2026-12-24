@@ -368,7 +368,7 @@ func (a *app) openURL(raw string) {
 }
 
 func (a *app) readItems(subcategoryID string) {
-	if a.entry.itemsAsked[subcategoryID] {
+	if a.run == nil || a.backend() == nil || a.entry.itemsAsked[subcategoryID] {
 		return
 	}
 	if a.entry.itemsAsked == nil {
@@ -377,14 +377,19 @@ func (a *app) readItems(subcategoryID string) {
 	a.entry.itemsAsked[subcategoryID] = true
 	var u rules.ItemUsage
 	var err error
-	a.ioDB(func(ctx context.Context, b *backend) {
+	a.run.doDB(func(ctx context.Context) {
+		b := a.backend()
+		if b == nil {
+			err = errNoLedger
+			return
+		}
 		u, err = b.store.ItemUsage(ctx, subcategoryID)
 	}, func() {
+		delete(a.entry.itemsAsked, subcategoryID)
 		if err != nil {
 			log.Print(err)
 			return
 		}
-		delete(a.entry.itemsAsked, subcategoryID)
 		a.state.SetItemUsage(subcategoryID, u)
 	})
 }
@@ -423,10 +428,7 @@ func (a *app) addTag() {
 }
 
 func (a *app) saveEntry() {
-	sub, ok := a.state.EntrySave(a.clock(), a.savePreferences)
-	if ok {
-		a.write(sub, "已儲存", func(error) {})
-	}
+	a.sendSaved("已儲存")(a.state.EntrySave(a.clock(), a.savePreferences))
 }
 
 func (a *app) deleteEntry() {
