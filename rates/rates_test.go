@@ -101,11 +101,16 @@ func TestTodayAndFutureDatesUseLatest(t *testing.T) {
 	}
 }
 
-func TestASnapshotMissingFromBothURLsUsesLatest(t *testing.T) {
+func TestASnapshotMissingFromBothURLsReturnsAnErrorWithoutAskingLatest(t *testing.T) {
 	f := newFakeRates(t)
+	f.on("first", "latest", "jpy", twd("jpy", "0.2134"))
 	f.on("second", "latest", "jpy", twd("jpy", "0.2134"))
-	if got, err := newClient(f, 0).MarketRate(t.Context(), "JPY", "2024-01-05"); err != nil || got != 0.2134 {
-		t.Errorf("匯率 %v，錯誤 %v", got, err)
+	if got, err := newClient(f, 0).MarketRate(t.Context(), "JPY", "2024-01-05"); err == nil {
+		t.Errorf("兩個來源都回 404 時不該取得匯率 %v", got)
+	}
+	want := []string{"/first/2024-01-05/jpy.min.json", "/second/2024-01-05/jpy.min.json"}
+	if asked := f.takeAsked(); !slices.Equal(asked, want) {
+		t.Errorf("請求路徑 %q，預期 %q", asked, want)
 	}
 }
 

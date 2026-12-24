@@ -111,11 +111,7 @@ func (c *Client) fetchMarketRate(ctx context.Context, currency, date string) (ru
 	if date >= c.Today() {
 		return c.rateAt(ctx, latestTag, code)
 	}
-	rate, err := c.rateAt(ctx, date, code)
-	if errors.Is(err, errRateNotFound) {
-		return c.rateAt(ctx, latestTag, code)
-	}
-	return rate, err
+	return c.rateAt(ctx, date, code)
 }
 
 func (c *Client) rateAt(ctx context.Context, tag, code string) (rules.Rate, error) {
