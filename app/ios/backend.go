@@ -21,12 +21,13 @@ import (
 const pushDelay = 3 * time.Second
 
 type backend struct {
-	env    string
-	dbPath string
-	store  *ledger.Store
-	coord  *ksync.Coordinator
-	creds  ksync.CredStore
-	rates  *rates.Client
+	env       string
+	dbPath    string
+	store     *ledger.Store
+	coord     *ksync.Coordinator
+	creds     ksync.CredStore
+	rates     *rates.Client
+	afterRead func()
 }
 
 type backendConfig struct {
@@ -243,12 +244,22 @@ type reading struct {
 	err       error
 }
 
-const readConsistencyAttempts = 3
+const (
+	readConsistencyAttempts = 3
+	readConflictRetries     = 3
+)
 
-func readConsistent[T any](ctx context.Context, store *ledger.Store, read func() (T, error)) (T, int64, error) {
+func readError(err error) error {
+	if errors.Is(err, view.ErrVersionConflict) {
+		return errors.New("帳本正在更新，請稍後重試")
+	}
+	return err
+}
+
+func readConsistent[T any](ctx context.Context, b *backend, read func() (T, error)) (T, int64, error) {
 	var zero T
 	for range readConsistencyAttempts {
-		vBefore, err := store.LedgerVersion(ctx)
+		vBefore, err := b.store.LedgerVersion(ctx)
 		if err != nil {
 			return zero, 0, err
 		}
@@ -256,7 +267,10 @@ func readConsistent[T any](ctx context.Context, store *ledger.Store, read func()
 		if err != nil {
 			return val, 0, err
 		}
-		vAfter, err := store.LedgerVersion(ctx)
+		if b.afterRead != nil {
+			b.afterRead()
+		}
+		vAfter, err := b.store.LedgerVersion(ctx)
 		if err != nil {
 			return zero, 0, err
 		}
@@ -268,7 +282,7 @@ func readConsistent[T any](ctx context.Context, store *ledger.Store, read func()
 }
 
 func (b *backend) read(ctx context.Context, f readFor) reading {
-	r, ver, err := readConsistent(ctx, b.store, func() (reading, error) {
+	r, ver, err := readConsistent(ctx, b, func() (reading, error) {
 		r := reading{readFor: f}
 		var errs [8]error
 		r.settings, errs[0] = b.store.Settings(ctx)
@@ -303,16 +317,17 @@ func (b *backend) read(ctx context.Context, f readFor) reading {
 }
 
 func (r reading) apply(st *screen.App) {
-	if errors.Is(r.err, view.ErrVersionConflict) {
-		return
-	}
 	if r.err != nil {
+		err := readError(r.err)
 		if r.month == st.Month.Peek() {
-			st.SetHomeError(r.err.Error())
+			st.SetHomeError(err.Error())
 		}
-		st.AccountsFailed(r.err)
+		st.AccountsFailed(err)
 		if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
-			st.AccountDetailFailed(r.account, r.err)
+			st.AccountDetailFailed(r.account, err)
+		}
+		if r.readFor.stats.active {
+			statsReading{statsFor: r.readFor.stats, err: err, drillErr: err, budgetErr: err, thisErr: err}.apply(st)
 		}
 		return
 	}
@@ -376,7 +391,7 @@ type monthReading struct {
 }
 
 func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
-	r, _, err := readConsistent(ctx, b.store, func() (monthReading, error) {
+	r, _, err := readConsistent(ctx, b, func() (monthReading, error) {
 		home, err1 := b.store.HomeMonth(ctx, month)
 		budget, err2 := b.store.BudgetStatus(ctx, month, today)
 		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2)
@@ -386,11 +401,11 @@ func (b *backend) readMonth(ctx context.Context, month, today string) monthReadi
 }
 
 func (r monthReading) apply(st *screen.App) {
-	if r.month != st.Month.Peek() || errors.Is(r.err, view.ErrVersionConflict) {
+	if r.month != st.Month.Peek() {
 		return
 	}
 	if r.err != nil {
-		st.SetHomeError(r.err.Error())
+		st.SetHomeError(readError(r.err).Error())
 		return
 	}
 	st.SetHomeMonth(r.home)

@@ -96,9 +96,11 @@ func (r statsReading) apply(st *screen.App) {
 	if !r.active {
 		return
 	}
-	st.StatsLedgerVersion(r.version)
+	if r.err == nil || r.version != 0 {
+		st.StatsLedgerVersion(r.version)
+	}
 	if r.err != nil {
-		st.StatsFailed(r.query, r.err)
+		st.StatsFailed(r.query, readError(r.err))
 	} else {
 		st.SetFirstTransactionDate(r.first)
 		st.SetStats(r.query, r.data)
@@ -108,19 +110,19 @@ func (r statsReading) apply(st *screen.App) {
 	}
 	if r.drill != nil {
 		if r.drillErr != nil {
-			st.StatsDrillFailed(*r.drill, r.drillErr)
+			st.StatsDrillFailed(*r.drill, readError(r.drillErr))
 		} else {
 			st.SetStatsDrillDown(*r.drill, r.rows)
 		}
 	}
 	if r.thisErr != nil {
-		st.ThisMonthBudgetFailed(r.thisErr)
+		st.ThisMonthBudgetFailed(readError(r.thisErr))
 	} else {
 		st.SetThisMonthBudget(r.thisBudget)
 	}
 	if r.budget != "" {
 		if r.budgetErr != nil {
-			st.BudgetPageFailed(r.budget, r.budgetErr)
+			st.BudgetPageFailed(r.budget, readError(r.budgetErr))
 		} else {
 			st.SetBudgetPage(r.budget, r.budgetStatus, r.budgetSpent)
 		}
@@ -128,12 +130,28 @@ func (r statsReading) apply(st *screen.App) {
 }
 
 func (a *app) reloadStats() {
+	a.reloadStatsAttempt(0, nil)
+}
+
+func (a *app) reloadStatsAttempt(attempt int, done func()) {
+	if a.run == nil {
+		if done != nil {
+			done()
+		}
+		return
+	}
 	f := ui.Untrack(a.statsFor)
 	var r statsReading
-	a.ioDB(func(ctx context.Context, b *backend) {
+	opened := false
+	a.run.doDB(func(ctx context.Context) {
+		b := a.backend()
+		if b == nil {
+			return
+		}
+		opened = true
 		var err error
 		var ver int64
-		r, ver, err = readConsistent(ctx, b.store, func() (statsReading, error) {
+		r, ver, err = readConsistent(ctx, b, func() (statsReading, error) {
 			out := b.readStats(ctx, f)
 			return out, nil
 		})
@@ -142,11 +160,28 @@ func (a *app) reloadStats() {
 			r = statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
 		}
 	}, func() {
-		a.stats.busy.Set(false)
-		if errors.Is(r.err, view.ErrVersionConflict) {
+		if !opened {
+			if done != nil {
+				done()
+			}
 			return
 		}
+		if errors.Is(r.err, view.ErrVersionConflict) {
+			if f.key() != ui.Untrack(a.statsFor).key() {
+				if done != nil {
+					done()
+				}
+				return
+			}
+			if attempt < readConflictRetries {
+				a.reloadStatsAttempt(attempt+1, done)
+				return
+			}
+		}
 		r.apply(&a.state)
+		if done != nil {
+			done()
+		}
 	})
 }
 
@@ -155,5 +190,5 @@ func (a *app) retryStats() {
 		return
 	}
 	a.stats.busy.Set(true)
-	a.reloadStats()
+	a.reloadStatsAttempt(0, func() { a.stats.busy.Set(false) })
 }
