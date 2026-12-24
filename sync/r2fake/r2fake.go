@@ -36,6 +36,12 @@ func New(bucket, accessKeyID string, now func() time.Time) *Server {
 	return s
 }
 
+func NewUnresponsiveServer() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+}
+
 func (s *Server) SetAccessKeyID(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

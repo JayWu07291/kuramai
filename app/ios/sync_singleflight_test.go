@@ -14,16 +14,18 @@ import (
 
 func waitMainEvent(t *testing.T, postCh <-chan func(), ev <-chan int32, label string) int32 {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
+	n, ok := pumpFor(postCh, 3*time.Second, ev)
+	if !ok {
+		t.Fatalf("等待 %s 逾時", label)
+	}
+	return n
+}
+
+func updateAtomicMax(target *atomic.Int32, cur int32) {
 	for {
-		select {
-		case n := <-ev:
-			return n
-		case fn := <-postCh:
-			fn()
-		case <-deadline:
-			t.Fatalf("等待 %s 逾時", label)
-			return 0
+		prev := target.Load()
+		if cur <= prev || target.CompareAndSwap(prev, cur) {
+			return
 		}
 	}
 }
@@ -94,12 +96,7 @@ func startBlockedSyncApp(t *testing.T) *blockedSyncHarness {
 		if isList && h.block.Load() {
 			n := h.listCount.Add(1)
 			cur := h.inFlight.Add(1)
-			for {
-				prev := h.maxInFlight.Load()
-				if cur <= prev || h.maxInFlight.CompareAndSwap(prev, cur) {
-					break
-				}
-			}
+			updateAtomicMax(&h.maxInFlight, cur)
 			h.entered <- n
 			<-h.release
 			h.inFlight.Add(-1)
@@ -359,12 +356,7 @@ func TestNetWorkerCapsConcurrencyAndCompletesAllJobs(t *testing.T) {
 	for range total {
 		lr.doNet(func(ctx context.Context) {
 			cur := inFlight.Add(1)
-			for {
-				prev := maxObserved.Load()
-				if cur <= prev || maxObserved.CompareAndSwap(prev, cur) {
-					break
-				}
-			}
+			updateAtomicMax(&maxObserved, cur)
 			entered <- cur
 			<-gate
 			inFlight.Add(-1)

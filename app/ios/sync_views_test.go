@@ -554,12 +554,11 @@ func TestUpdateOutletOpenFailureShowsErrorToast(t *testing.T) {
 	}
 	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: time.Now()})
 	_, tt := startedApp(t, func(a *app) {
-		a.platform.(*fakePlatform).openErr = errors.New("scheme missing")
+		a.platform.(*fakePlatform).openErr = errors.New("找不到應用程式")
 		_ = a.creds.Save(creds)
 	})
 	tt.Advance(settleTime)
 	tap(t, tt, "更新")
 	tt.Frame()
-	wantTexts(t, tt, "打不開 SideStore")
-	noTexts(t, tt, "scheme missing")
+	wantTexts(t, tt, "打不開 SideStore：找不到應用程式")
 }

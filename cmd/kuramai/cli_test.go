@@ -852,9 +852,7 @@ func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.
 }
 
 func TestSyncTimesOutOnUnresponsiveR2Endpoint(t *testing.T) {
-	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
-	}))
+	hung := r2fake.NewUnresponsiveServer()
 	t.Cleanup(hung.Close)
 
 	h := newHarness(t)

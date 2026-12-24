@@ -318,7 +318,7 @@ func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []r
 				t.Fatalf("第 %d 步盤點 %s 移到 %s 沒有更新原盤點列", p.step, c.ID, moveDate)
 			}
 			if gotMovedBook != wantMoved {
-				t.Fatalf("第 %d 步盤點 %s 移到 %s 寫入 SQL 帳面餘額是 %d，重放是 %d", p.step, c.ID, moveDate, gotMovedBook, wantMoved)
+				t.Fatalf("第 %d 步盤點 %s 移到 %s 寫入 SQL 帳上餘額是 %d，重放是 %d", p.step, c.ID, moveDate, gotMovedBook, wantMoved)
 			}
 			replayedMoved, err := rules.Replay(version, set, patched)
 			if err != nil {

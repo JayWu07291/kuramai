@@ -122,10 +122,10 @@ func (a *app) start() {
 }
 
 func (a *app) runTask(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then func()) {
-	a.runTaskOr(dispatch, count, work, then, nil)
+	a.runTaskWithSkipHandler(dispatch, count, work, then, nil)
 }
 
-func (a *app) runTaskOr(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then, onSkip func()) {
+func (a *app) runTaskWithSkipHandler(dispatch func(work func(ctx context.Context), then func()), count *int, work func(ctx context.Context, b *backend), then, onSkip func()) {
 	opened := false
 	*count++
 	if a.background.Load() {
@@ -182,13 +182,13 @@ func (g *syncGate) begin(done func(error)) ([]func(error), bool) {
 	return nil, true
 }
 
-func (g *syncGate) finish(canRerun bool) (waiters []func(error), rerun bool) {
+func (g *syncGate) finish(canRerun bool) (waiters []func(error), pending bool) {
 	waiters = g.waiters
-	rerun = g.pending
+	pending = g.pending
 	g.waiters = nil
 	g.pending = false
-	g.inFlight = rerun && canRerun
-	return waiters, rerun
+	g.inFlight = pending && canRerun
+	return waiters, pending
 }
 
 func (a *app) syncNow() { a.syncWith(nil) }
@@ -216,8 +216,8 @@ func (a *app) syncWithAll(done []func(error)) {
 			fn(syncErr)
 		}
 		canRerun := allowRerun || a.backend() != nil
-		waiters, rerun := a.sync.finish(canRerun)
-		if !rerun {
+		waiters, pending := a.sync.finish(canRerun)
+		if !pending {
 			return
 		}
 		if canRerun {
@@ -243,7 +243,7 @@ func (a *app) syncWithAll(done []func(error)) {
 		}
 		complete(syncErr, true)
 	}
-	a.runTaskOr(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
+	a.runTaskWithSkipHandler(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
 		step.before = b.captureSync()
 		delta, needRecurring, err = b.pullStep(ctx, step, hasRecurring)
 	}, func() {
@@ -257,7 +257,7 @@ func (a *app) syncWithAll(done []func(error)) {
 		}
 		var recCount int
 		var recErr error
-		a.runTaskOr(a.run.doDB, &a.syncing, func(ctx context.Context, b *backend) {
+		a.runTaskWithSkipHandler(a.run.doDB, &a.syncing, func(ctx context.Context, b *backend) {
 			recCount, recErr = b.store.GenerateDueRecurring(ctx, today, now)
 		}, func() {
 			if recCount > 0 {
@@ -269,7 +269,7 @@ func (a *app) syncWithAll(done []func(error)) {
 				return
 			}
 			var finalErr error
-			a.runTaskOr(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
+			a.runTaskWithSkipHandler(a.run.doNet, &a.syncing, func(ctx context.Context, b *backend) {
 				delta, finalErr = b.finishSyncStep(ctx, step, delta)
 			}, func() {
 				finish(delta, finalErr)

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -130,9 +129,7 @@ func TestNewS3ClientUsesDefaultTimeoutClient(t *testing.T) {
 }
 
 func TestS3ClientTimesOutOnUnresponsiveEndpoint(t *testing.T) {
-	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
-	}))
+	hung := r2fake.NewUnresponsiveServer()
 	t.Cleanup(hung.Close)
 	c := NewS3Client(S3Config{
 		Endpoint:        hung.URL,
