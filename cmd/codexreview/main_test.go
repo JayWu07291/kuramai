@@ -45,10 +45,13 @@ func (g gitStub) run(ctx context.Context, _ string, name string, args []string, 
 			_, _ = io.WriteString(cmdOut, g.diff)
 		case "log":
 			_, _ = io.WriteString(cmdOut, g.commits)
-		case "show":
-			text, ok := g.files[args[1]]
+		case "cat-file":
+			if len(args) < 3 || args[1] != "blob" {
+				return fmt.Errorf("unexpected cat-file args %v", args)
+			}
+			text, ok := g.files[args[2]]
 			if !ok {
-				_, _ = io.WriteString(cmdErr, "missing "+args[1])
+				_, _ = io.WriteString(cmdErr, "missing "+args[2])
 				return errors.New("exit status 128")
 			}
 			_, _ = io.WriteString(cmdOut, text)

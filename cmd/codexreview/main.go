@@ -214,9 +214,9 @@ func buildAttachedContext(ctx context.Context, d envDeps, opts options, baseSHA,
 	var payload strings.Builder
 	writef(&payload, "=== commits (%s..%s) ===\n%s\n", opts.base, opts.head, strings.TrimSpace(commits))
 	for _, rel := range opts.files {
-		raw, err := gitOutput(ctx, d, "show", headSHA+":"+rel)
+		raw, err := gitOutput(ctx, d, "cat-file", "blob", headSHA+":"+rel)
 		if err != nil {
-			return "", fmt.Errorf("讀取 %s:%s 失敗：%w", opts.head, rel, err)
+			return "", fmt.Errorf("讀取檔案 %s:%s 失敗：%w", opts.head, rel, err)
 		}
 		if strings.TrimSpace(raw) == "" {
 			return "", fmt.Errorf("檔案 %s:%s 內容為空", opts.head, rel)
@@ -377,15 +377,21 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		return 1
 	}
 
+	var outBuf bytes.Buffer
 	for i, r := range results {
 		if i > 0 {
-			writef(d.stdout, "\n")
+			outBuf.WriteByte('\n')
 		}
 		if len(results) == 1 && r.name == "" {
-			writef(d.stdout, "%s\n", r.output)
+			writef(&outBuf, "%s\n", r.output)
 			continue
 		}
-		writef(d.stdout, "## %s\n\n%s\n", r.name, r.output)
+		writef(&outBuf, "## %s\n\n%s\n", r.name, r.output)
+	}
+	if _, err := io.Copy(d.stdout, &outBuf); err != nil {
+		keepRunDir = true
+		writef(d.stderr, "寫出審查結果失敗：%v（原始輸出保留於 %s）\n", err, runDir)
+		return 1
 	}
 	if keepRunDir {
 		writef(d.stderr, "審查輸出與日誌保留於：%s\n", runDir)
