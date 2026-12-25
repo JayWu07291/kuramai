@@ -114,6 +114,7 @@ const (
 	AlertAuth
 	AlertDiverged
 	AlertUpdate
+	AlertUnknown
 )
 
 type PairMode int
@@ -175,6 +176,17 @@ func (a *App) SyncedSeq() string {
 	return SeqLabel(st.State.SyncedSeq)
 }
 
+func (a *App) PendingUploads() string {
+	st := a.SyncState.Sync.Get()
+	switch {
+	case st.Unknown:
+		return "未知"
+	case st.Pending > 0:
+		return fmt.Sprintf("%d 筆", st.Pending)
+	}
+	return ""
+}
+
 func (a *App) SyncUnpaired() bool {
 	st := a.SyncState.Sync.Get()
 	return !st.Paired && !st.PairingUnknown
@@ -185,7 +197,10 @@ func (a *App) SetSyncing(on bool) { a.SyncState.syncing.Set(on) }
 func (a *App) Syncing() bool { return a.SyncState.syncing.Get() }
 
 func (s SyncStatus) alert() SyncAlert {
-	if !s.Paired || s.Unknown {
+	if s.Unknown {
+		return AlertUnknown
+	}
+	if !s.Paired {
 		return AlertNone
 	}
 	switch s.State.Status {
@@ -264,6 +279,8 @@ type SyncBanner struct {
 func (a *App) SyncBanner() SyncBanner {
 	st := a.SyncState.Sync.Get()
 	switch alert := a.SyncAlert(); {
+	case alert == AlertUnknown:
+		return SyncBanner{Text: "讀不到同步狀態", Action: "重試", Alert: alert}
 	case alert == AlertAuth:
 		return SyncBanner{Text: "憑證已失效，請重新配對", Action: "重新配對", Alert: alert}
 	case alert == AlertDiverged:

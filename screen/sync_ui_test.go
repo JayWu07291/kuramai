@@ -345,3 +345,57 @@ func TestAPairingNeverConfirmedIsNotShownAsUnpaired(t *testing.T) {
 		t.Errorf("確認沒有憑證但狀態檔讀不到時未配對 %v、摘要 %q", a.SyncUnpaired(), a.SyncSummary())
 	}
 }
+
+func TestAnUnknownSyncStateAsksForARetryUntilItCanBeRead(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		unknown func(a *screen.App)
+	}{
+		{"狀態檔讀不到", func(a *screen.App) { a.SetSyncStateUnknown(true, "k1") }},
+		{"憑證從未讀到", func(a *screen.App) { a.SetSyncPairingUnknown() }},
+		{"確認未配對但狀態檔讀不到", func(a *screen.App) { a.SetSyncStateUnknown(false, "") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, online := range []bool{true, false} {
+				a := newApp(screen.Preferences{})
+				a.CameOnline(online)
+				a.SetNeedsUpdate(true)
+				a.SetSyncing(true)
+				tc.unknown(a)
+				if b := a.SyncBanner(); b != (screen.SyncBanner{Text: "讀不到同步狀態", Action: "重試", Alert: screen.AlertUnknown}) {
+					t.Errorf("連網 %v 時橫幅是 %+v", online, b)
+				}
+				if a.SyncAlert() != screen.AlertUnknown || a.SyncSummary() != "同步狀態不明" {
+					t.Errorf("連網 %v 時警示 %v、摘要 %q", online, a.SyncAlert(), a.SyncSummary())
+				}
+				a.SetSyncing(false)
+				a.SetNeedsUpdate(false)
+				a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedLedgerVersion: 2}, 3)
+				want := screen.SyncBanner{}
+				if !online {
+					want.Text = "沒有網路・1 筆待上傳"
+				}
+				if b := a.SyncBanner(); b != want || a.SyncAlert() != screen.AlertNone {
+					t.Errorf("連網 %v 恢復後橫幅 %+v、警示 %v，要 %+v", online, b, a.SyncAlert(), want)
+				}
+			}
+		})
+	}
+}
+
+func TestPendingUploadsReadAsUnknownUntilTheStateCanBeRead(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	for _, tc := range []struct {
+		set  func()
+		want string
+	}{
+		{func() { a.SetSyncState(true, ksync.SyncState{SyncedLedgerVersion: 3}, 3) }, ""},
+		{func() { a.SetSyncState(true, ksync.SyncState{SyncedLedgerVersion: 1}, 3) }, "2 筆"},
+		{func() { a.SetSyncStateUnknown(true, "k1") }, "未知"},
+	} {
+		tc.set()
+		if got := a.PendingUploads(); got != tc.want {
+			t.Errorf("待上傳變更寫 %q，要 %q", got, tc.want)
+		}
+	}
+}
