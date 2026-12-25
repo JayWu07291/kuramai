@@ -286,23 +286,99 @@ func TestFeatureStatsPartialBudgetErrorPreservesStatsAndHome(t *testing.T) {
 func TestFeatureSearchUsesSingleSnapshotForRowsAndCategoryChanges(t *testing.T) {
 	a, tt := startedApp(t, func(*app) {})
 
-	newSub := rules.Subcategory{ID: "brunch", CategoryID: "food", Kind: rules.KindExpense, Name: "早午餐", Icon: "coffee", Swatch: 4, SortOrder: 9}
-	if _, err := a.back.store.Commit(bg, []rules.Change{
-		rules.SaveSubcategory{Subcategory: newSub},
-		rules.SaveMerchant{Merchant: rules.Merchant{ID: "bakery", Name: "烘焙坊"}},
-		rules.NewTransaction{TxID: "srch-brunch", CreatedAt: noon(), Entry: rules.Expense{
-			Date: today, Item: "鬆餅", SubcategoryID: "brunch", MerchantID: "bakery",
-			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 220_000, Currency: "TWD",
-		}},
-	}, noon(), rules.Rates{}); err != nil {
-		t.Fatal(err)
+	var events []string
+	var steps int
+	var step2Res view.SearchResult
+	a.hooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+		return &scriptedStep[view.SearchResult]{
+			real: real,
+			on: func(ctx context.Context, n int, real readStep[view.SearchResult]) (view.SearchResult, bool, error) {
+				steps++
+				recordConflictStep(&events)(n)
+				if n == 1 {
+					return view.SearchResult{}, true, view.ErrVersionConflict
+				}
+				res, retry, err := real.Step(ctx)
+				step2Res = res
+				return res, retry, err
+			},
+		}
 	}
 
 	click(t, tt, "搜尋")
-	typeSearch(t, tt, "鬆餅")
+	tt.Advance(settleTime)
+	tt.Type("新午餐")
+	tt.Frame()
 
-	noTexts(t, tt, "搜尋不了", "不在分類中", "麵包店")
-	wantTexts(t, tt, "烘焙坊・鬆餅", "$-220", "1 筆")
+	renamedLunch := rules.Subcategory{ID: "lunch", CategoryID: "food", Kind: rules.KindExpense, Name: "新午餐", Icon: "coffee", Swatch: 4}
+	newSub := rules.Subcategory{ID: "brunch", CategoryID: "food", Kind: rules.KindExpense, Name: "新午餐輕食", Icon: "utensils", Swatch: 5, SortOrder: 9}
+	enqueueDBCommit(t, a, &events, "write",
+		rules.SaveSubcategory{Subcategory: renamedLunch},
+		rules.SaveSubcategory{Subcategory: newSub},
+		rules.SaveMerchant{Merchant: rules.Merchant{ID: "bakery", Name: "新烘焙坊"}},
+		rules.NewTransaction{TxID: "srch-renamed-lunch", CreatedAt: noon(), Entry: rules.Expense{
+			Date: today, Item: "招牌便當", SubcategoryID: "lunch", MerchantID: "bakery",
+			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 180_000, Currency: "TWD",
+		}},
+		rules.NewTransaction{TxID: "srch-new-brunch", CreatedAt: noon(), Entry: rules.Expense{
+			Date: today, Item: "鬆餅", SubcategoryID: "brunch", MerchantID: "bakery",
+			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 220_000, Currency: "TWD",
+		}},
+	)
+
+	if !jobs(a).stepDB() {
+		t.Fatal("沒有執行第 1 輪搜尋讀取")
+	}
+	tt.Frame()
+	noTexts(t, tt, "搜尋不了", "招牌便當", "鬆餅")
+
+	jobs(a).drain()
+	tt.Frame()
+
+	assertQueuedWriteRunsBeforeRetry(t, events, steps)
+	noTexts(t, tt, "搜尋不了", "不在分類中", "麵包店", "沒有符合", "午餐")
+	wantTexts(t, tt, "新烘焙坊・招牌便當", "$-180", "新烘焙坊・鬆餅", "$-220", "2 筆", "合計 $-400")
+
+	var lunchSub, brunchSub rules.Subcategory
+	for _, sub := range step2Res.Settings.Subcategories {
+		switch sub.ID {
+		case "lunch":
+			lunchSub = sub
+		case "brunch":
+			brunchSub = sub
+		}
+	}
+	if lunchSub.Name != "新午餐" || lunchSub.Icon != "coffee" || lunchSub.Swatch != 4 {
+		t.Fatalf("重試快照的子類別 lunch 應為改名後設定，實際 %+v", lunchSub)
+	}
+	if brunchSub.Name != "新午餐輕食" || brunchSub.Icon != "utensils" || brunchSub.Swatch != 5 {
+		t.Fatalf("重試快照應含新子類別 brunch，實際 %+v", brunchSub)
+	}
+
+	click(t, tt, "新烘焙坊・招牌便當")
+	tt.Frame()
+	tt.Advance(settleTime)
+	tt.Frame()
+	wantTexts(t, tt, "新午餐", "新烘焙坊", "招牌便當")
+	noTexts(t, tt, "麵包店")
+	if tt.HasExactText("午餐") {
+		t.Fatalf("從搜尋結果開啟新交易不應顯示舊子類別名稱「午餐」：texts %q", tt.Texts())
+	}
+
+	click(t, tt, "關閉")
+	tt.Frame()
+	tt.Advance(settleTime)
+	tt.Frame()
+
+	click(t, tt, "新烘焙坊・鬆餅")
+	tt.Frame()
+	tt.Advance(settleTime)
+	tt.Frame()
+	wantTexts(t, tt, "新午餐輕食", "新烘焙坊", "鬆餅")
+	noTexts(t, tt, "麵包店")
+	if tt.HasExactText("午餐") {
+		t.Fatalf("從搜尋結果開啟新子類別交易不應顯示舊子類別名稱「午餐」：texts %q", tt.Texts())
+	}
 }
 
 func TestFeatureSearchConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *testing.T) {

@@ -105,6 +105,7 @@ func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error,
 		if plan.staleRetry != nil && plan.staleRetry() {
 			if plan.onStaleRetry != nil {
 				plan.onStaleRetry()
+				return
 			}
 			callDone(plan.done)
 			return
@@ -152,6 +153,7 @@ func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
 		if skipped {
 			if abortedRetry && plan.onStaleRetry != nil && (plan.staleUI == nil || !plan.staleUI()) {
 				plan.onStaleRetry()
+				return
 			}
 			callDone(plan.done)
 			return
