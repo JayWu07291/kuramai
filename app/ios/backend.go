@@ -259,44 +259,15 @@ type reading struct {
 	keyID     string
 	sync      ksync.SyncState
 	version   int64
-	stats     statsReading
+	stats     *view.StatsResult
 	err       error
 }
-
-const readConsistencyAttempts = 3
 
 func readError(err error) error {
 	if errors.Is(err, view.ErrVersionConflict) {
 		return errors.New("帳本正在更新，請稍後重試")
 	}
 	return err
-}
-
-type ledgerReader interface {
-	view.LedgerReader
-	FirstTransactionDate(ctx context.Context) (string, error)
-}
-
-func readConsistent[T any](ctx context.Context, reader ledgerReader, read func() (T, error)) (T, int64, error) {
-	var zero T
-	for range readConsistencyAttempts {
-		vBefore, err := reader.LedgerVersion(ctx)
-		if err != nil {
-			return zero, 0, err
-		}
-		val, err := read()
-		if err != nil {
-			return val, 0, err
-		}
-		vAfter, err := reader.LedgerVersion(ctx)
-		if err != nil {
-			return zero, 0, err
-		}
-		if vBefore == vAfter {
-			return val, vAfter, nil
-		}
-	}
-	return zero, 0, view.ErrVersionConflict
 }
 
 func (b *backend) syncMeta() (ksync.SyncState, string, bool, error) {
@@ -333,48 +304,12 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 		keyID:     keyID,
 		sync:      syncState,
 		version:   res.Stamp.Version,
-		stats:     statsReadingFromResult(f.stats, res.Stats),
+		stats:     res.Stats,
 	}
 	if res.Search != nil && res.SearchErr == nil {
 		r.found = screen.BuildSearch(f.query, res.Search.Rows, res.Search.Settings)
 	}
 	return r, false
-}
-
-func readLedger(ctx context.Context, reader ledgerReader, f readFor, syncMeta func() (ksync.SyncState, string, bool, error)) reading {
-	r, ver, err := readConsistent(ctx, reader, func() (reading, error) {
-		r := reading{readFor: f}
-		var errs [8]error
-		r.settings, errs[0] = reader.Settings(ctx)
-		r.subUses, errs[1] = reader.SubcategoryUses(ctx)
-		r.mtUses, errs[2] = reader.MerchantTagUses(ctx)
-		r.home, errs[3] = reader.HomeMonth(ctx, f.month)
-		r.accounts, errs[4] = reader.Accounts(ctx)
-		r.streak, errs[5] = reader.Streak(ctx, f.today)
-		if errs[0] == nil {
-			r.budget, errs[6] = reader.BudgetStatus(ctx, f.month, f.today, r.settings)
-		}
-		if f.query != "" {
-			var rows []view.TransactionView
-			if rows, r.findErr = reader.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
-				r.found = screen.BuildSearch(f.query, rows, r.settings)
-			}
-		}
-		if f.account != "" {
-			if d, derr := reader.AccountDetail(ctx, f.account); derr != nil {
-				r.detailErr = derr
-			} else {
-				r.detail = &d
-			}
-		}
-		r.sync, r.keyID, r.paired, errs[7] = syncMeta()
-		r.stats = readStatsFrom(ctx, reader, f.stats, r.settings, errs[0])
-		return r, errors.Join(errs[:]...)
-	})
-	r.readFor = f
-	r.version = ver
-	r.err = err
-	return r
 }
 
 func (r reading) apply(st *screen.App) {
@@ -388,7 +323,7 @@ func (r reading) apply(st *screen.App) {
 			st.AccountDetailFailed(r.account, err)
 		}
 		if r.readFor.stats.active && errors.Is(r.err, view.ErrVersionConflict) {
-			failedStatsReading(r.readFor.stats, err).apply(st)
+			applyStatsError(st, r.readFor.stats, r.err)
 		}
 		return
 	}
@@ -419,8 +354,9 @@ func (r reading) apply(st *screen.App) {
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
 	st.SetSyncKey(r.keyID)
-	r.stats.version = r.version
-	r.stats.apply(st)
+	if r.stats != nil {
+		applyStatsResult(st, r.readFor.stats, *r.stats)
+	}
 }
 
 type syncReading struct {
@@ -470,21 +406,6 @@ func (b *backend) readMonth(ctx context.Context, month, today string, op readSte
 		home:     res.Home,
 		budget:   res.Budget,
 	}, false
-}
-
-func readMonthFrom(ctx context.Context, reader ledgerReader, month, today string) monthReading {
-	r, _, err := readConsistent(ctx, reader, func() (monthReading, error) {
-		home, err1 := reader.HomeMonth(ctx, month)
-		set, err2 := reader.Settings(ctx)
-		var budget view.BudgetStatus
-		var err3 error
-		if err2 == nil {
-			budget, err3 = reader.BudgetStatus(ctx, month, today, set)
-		}
-		return monthReading{month: month, today: today, settings: set, home: home, budget: budget}, errors.Join(err1, err2, err3)
-	})
-	r.month, r.today, r.err = month, today, err
-	return r
 }
 
 func (r monthReading) apply(st *screen.App) {

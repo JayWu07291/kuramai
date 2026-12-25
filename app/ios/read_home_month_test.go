@@ -296,6 +296,54 @@ func TestMonthSwitchStopsOnCancelAndStaleErrorNeverOverwritesNewMonth(t *testing
 		wantTexts(t, tt, "2026 年 10 月", "十月正常拉麵")
 		noTexts(t, tt, "讀不到這個月的帳", "stale oct boom")
 	})
+
+	t.Run("過期切月衝突不重試也不覆蓋新月份", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "sep-conflict-ok", "2026-09-10", "九月便當", 90_000)
+		commitExpense(t, a, "oct-conflict-old", "2026-10-12", "十月衝突", 100_000)
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+
+		var octSteps int
+		a.monthOp = func(store *ledger.Store, req view.MonthRequest) readStep[view.MonthResult] {
+			if req.Month == "2026-10" {
+				return &scriptedStep[view.MonthResult]{
+					real: store.StartMonthRead(req),
+					on: func(ctx context.Context, n int, real readStep[view.MonthResult]) (view.MonthResult, bool, error) {
+						octSteps++
+						return view.MonthResult{}, true, view.ErrVersionConflict
+					},
+				}
+			}
+			return store.StartMonthRead(req)
+		}
+
+		a.showMonth("2026-10")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆十月讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		a.showMonth("2026-09")
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		hr.release(0)
+		if hr.dbQueued() != 0 {
+			t.Fatalf("過期十月衝突釋放後不應再排入重試，佇列剩 %d", hr.dbQueued())
+		}
+		tt.Frame()
+
+		if octSteps != 1 {
+			t.Fatalf("過期十月衝突應在 1 輪後停止重試，實際 %d 輪", octSteps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳", "十月衝突")
+		wantTexts(t, tt, "2026 年 9 月", "九月便當")
+	})
 }
 
 func TestOverviewConflictReschedulesAfterQueuedWriteAndSkipsSyncMeta(t *testing.T) {
@@ -648,6 +696,9 @@ func TestWriteStepAndStartShareSingleOverviewReadOp(t *testing.T) {
 		tt.Frame()
 		tt.Advance(settleTime)
 		wantTexts(t, tt, "讀不到這個月的帳", "重試")
+		if access(t, tt, "重試").Disabled {
+			t.Fatal("開啟失敗顯示錯誤後，「重試」按鈕應可按")
+		}
 
 		if err := os.Remove(dbPath); err != nil {
 			t.Fatal(err)
@@ -684,6 +735,7 @@ func TestWriteStepAndStartShareSingleOverviewReadOp(t *testing.T) {
 		if !access(t, tt, "重試").Disabled {
 			t.Fatal("重開成功但首輪讀取衝突時，「重試」按鈕應維持 Disabled")
 		}
+		wantTexts(t, tt, "讀不到這個月的帳", "重試")
 		if created != 1 || steps != 1 {
 			t.Fatalf("重開首輪應建立 1 個 ReadOp 並執行 1 步：created=%d steps=%d", created, steps)
 		}
@@ -697,5 +749,109 @@ func TestWriteStepAndStartShareSingleOverviewReadOp(t *testing.T) {
 		}
 		noTexts(t, tt, "載入中", "讀不到這個月的帳")
 		wantTexts(t, tt, "重開恢復便當")
+	})
+}
+
+func TestOverviewConflictExhaustionFailsActiveStatsTab(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	commitExpense(t, a, "st-exhaust-1", "2026-11-05", "統計便當", 100_000)
+
+	click(t, tt, "統計")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "總支出", "$100", "飲食")
+
+	var steps int
+	a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
+		return &scriptedStep[view.OverviewResult]{
+			real: store.StartOverviewRead(req),
+			on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+				steps++
+				return view.OverviewResult{}, n < ledger.MaxReadAttempts, view.ErrVersionConflict
+			},
+		}
+	}
+
+	a.reload()
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+
+	if steps != ledger.MaxReadAttempts {
+		t.Fatalf("完整刷新衝突上限應為 %d 輪，實際 %d 輪", ledger.MaxReadAttempts, steps)
+	}
+	noTexts(t, tt, "載入中")
+	wantTexts(t, tt, "讀不到統計", "帳本正在更新，請稍後重試", "重試")
+
+	a.overviewOp = nil
+	click(t, tt, "重試")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
+
+	noTexts(t, tt, "載入中", "讀不到統計")
+	wantTexts(t, tt, "總支出", "$100", "飲食")
+}
+
+func TestOverviewNonConflictErrorPreservesActiveStatsTab(t *testing.T) {
+	t.Run("同步狀態檔錯誤不讓統計頁失敗", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "st-sync-err", "2026-11-05", "統計便當", 100_000)
+
+		click(t, tt, "統計")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+
+		stateFile := filepath.Join(a.dataDir, a.about.channel+".sync_state.json")
+		_ = os.Remove(stateFile)
+		if err := os.Mkdir(stateFile, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(stateFile) })
+
+		a.reload()
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		noTexts(t, tt, "讀不到統計")
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+		click(t, tt, "首頁")
+		tt.Frame()
+		wantTexts(t, tt, "讀不到這個月的帳")
+	})
+
+	t.Run("非衝突帳本錯誤不讓統計頁失敗", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "st-disk-err", "2026-11-05", "統計便當", 100_000)
+
+		click(t, tt, "統計")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+
+		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
+			return &scriptedStep[view.OverviewResult]{
+				real: store.StartOverviewRead(req),
+				on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					return view.OverviewResult{}, false, errors.New("overview disk error")
+				},
+			}
+		}
+
+		a.reload()
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		noTexts(t, tt, "讀不到統計")
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+		click(t, tt, "首頁")
+		tt.Frame()
+		wantTexts(t, tt, "讀不到這個月的帳", "overview disk error")
 	})
 }

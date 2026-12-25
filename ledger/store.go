@@ -61,10 +61,7 @@ func (g *storeIDGenerator) next() uint64 {
 	return (g.prefix << storeIDCounterBits) | g.seq
 }
 
-var (
-	_        view.LedgerReader = (*Store)(nil)
-	storeIDs storeIDGenerator
-)
+var storeIDs storeIDGenerator
 
 type Store struct {
 	mu            sync.RWMutex
