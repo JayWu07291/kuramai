@@ -49,6 +49,77 @@ type MonthResult struct {
 	Budget   BudgetStatus
 }
 
+type SearchRequest struct {
+	Query string
+	Limit int
+}
+
+type SearchResult struct {
+	Stamp    ReadStamp
+	Query    string
+	Rows     []TransactionView
+	Settings rules.Settings
+}
+
+type AccountRequest struct {
+	AccountID string
+}
+
+type AccountResult struct {
+	Stamp    ReadStamp
+	Settings rules.Settings
+	Detail   AccountDetailData
+}
+
+type StatsRequest struct {
+	Query       StatsQuery
+	Prev        *StatsQuery
+	Drill       *StatsDrillFilter
+	BudgetMonth string
+	Today       string
+}
+
+type StatsResult struct {
+	Stamp                ReadStamp
+	Settings             rules.Settings
+	FirstTransactionDate string
+	Data                 StatsData
+	PrevData             *StatsData
+	StatsErr             error
+	DrillRows            []TransactionView
+	DrillErr             error
+	ThisMonthBudget      BudgetStatus
+	ThisMonthBudgetErr   error
+	BudgetStatus         BudgetStatus
+	BudgetSpent          StatsData
+	BudgetErr            error
+}
+
+type OverviewRequest struct {
+	Month       string
+	Today       string
+	SearchQuery string
+	SearchLimit int
+	AccountID   string
+	Stats       *StatsRequest
+}
+
+type OverviewResult struct {
+	Stamp           ReadStamp
+	Settings        rules.Settings
+	SubcategoryUses rules.Uses
+	MerchantTagUses rules.MerchantTagUses
+	Home            HomeMonthData
+	Accounts        AccountsData
+	Streak          StreakInfo
+	Budget          BudgetStatus
+	Search          *SearchResult
+	SearchErr       error
+	Account         *AccountDetailData
+	AccountErr      error
+	Stats           *StatsResult
+}
+
 type CommitResult struct {
 	LedgerVersion int64
 	TxIDs         []string
