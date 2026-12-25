@@ -13,11 +13,11 @@ var kindNames = map[rules.Kind]string{rules.KindExpense: "支出", rules.KindInc
 
 const formSpace = 520
 
-func wantedItems(e *screen.Entry) string {
-	if id, ok := e.ItemsWanted(); ok {
-		return id
+func wantedItems(e *screen.Entry) screen.ItemsKey {
+	if key, ok := e.ItemsWanted(); ok {
+		return key
 	}
-	return ""
+	return screen.ItemsKey{}
 }
 
 func (a *app) entryView(e *screen.Entry) {
@@ -27,9 +27,9 @@ func (a *app) entryView(e *screen.Entry) {
 			a.entry.kindPager.jump(string(k))
 		}
 	})
-	ui.Watch(func() string { return wantedItems(e) }, func(id, _ string) {
-		if id != "" {
-			a.readItems(id)
+	ui.Watch(func() screen.ItemsKey { return wantedItems(e) }, func(key, _ screen.ItemsKey) {
+		if key.SubcategoryID != "" {
+			a.readItems(key)
 		}
 	})
 	ui.Watch(func() rules.RateDay {
@@ -223,8 +223,8 @@ func (a *app) subcategoryGrid(e *screen.Entry, kind rules.Kind) {
 						same := e.SubcategoryID.Peek() == id
 						e.ChooseSubcategory(id)
 						if same {
-							if wanted := ui.Untrack(func() string { return wantedItems(e) }); wanted != "" {
-								a.readItems(wanted)
+							if key := ui.Untrack(func() screen.ItemsKey { return wantedItems(e) }); key.SubcategoryID != "" {
+								a.readItems(key)
 							}
 						}
 					},

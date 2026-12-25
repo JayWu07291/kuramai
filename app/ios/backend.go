@@ -345,27 +345,17 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 	return r, false
 }
 
-func (a *app) acceptSettingsStamp(stamp view.ReadStamp) bool {
-	if !stamp.IsZero() && !a.bg.settingsStamp.IsZero() {
-		if cmp, ok := stamp.Compare(a.bg.settingsStamp); ok && cmp < 0 {
-			return false
-		}
+func (a *app) applySettingsBase(stamp view.ReadStamp, set rules.Settings) bool {
+	if !a.state.SetLedgerStamp(stamp) {
+		return false
 	}
-	if !stamp.IsZero() {
-		a.bg.settingsStamp = stamp
-	}
+	a.state.SetSettingsBase(set)
+	a.state.RefreshEntryDefaults()
 	return true
 }
 
-func (a *app) applySettingsBase(stamp view.ReadStamp, set rules.Settings) {
-	if !a.acceptSettingsStamp(stamp) {
-		return
-	}
-	a.state.SetSettingsBase(set)
-}
-
 func (a *app) applyFullSettings(stamp view.ReadStamp, set rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) bool {
-	if !a.acceptSettingsStamp(stamp) {
+	if !a.state.SetLedgerStamp(stamp) {
 		return false
 	}
 	a.state.SetSettings(set, subUses, mtUses)
@@ -402,9 +392,11 @@ func (r reading) apply(a *app) {
 		}
 		return
 	}
-	if a.applyFullSettings(r.stamp, r.settings, r.subUses, r.mtUses) {
-		st.RefreshSettingsDomains()
+	if !a.applyFullSettings(r.stamp, r.settings, r.subUses, r.mtUses) {
+		a.reloadRequired(nil)
+		return
 	}
+	st.RefreshSettingsDomains()
 	if !monthMatches || !st.SetHomeMonth(r.home) {
 		st.RefreshHome()
 	}
@@ -468,7 +460,10 @@ func (a *app) applyMonthResult(month, today string, res view.MonthResult, err er
 		st.SetHomeError(readError(err).Error())
 		return
 	}
-	a.applySettingsBase(res.Stamp, res.Settings)
+	if !a.applySettingsBase(res.Stamp, res.Settings) {
+		a.reloadMonth(month)
+		return
+	}
 	st.SetHomeMonth(res.Home)
 	if today == ui.Untrack(st.Today) {
 		st.SetBudget(res.Budget)
@@ -484,8 +479,9 @@ func (a *app) applyAccountResult(account string, res view.AccountResult, err err
 		st.AccountDetailFailed(account, readError(err))
 		return
 	}
-	if !res.Stamp.IsZero() {
-		a.applySettingsBase(res.Stamp, res.Settings)
+	if !res.Stamp.IsZero() && !a.applySettingsBase(res.Stamp, res.Settings) {
+		a.reloadAccount(account)
+		return
 	}
 	st.SetAccountDetail(res.Detail)
 }

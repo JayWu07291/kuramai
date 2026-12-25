@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/egoist/mygo/ui"
 )
@@ -15,9 +16,9 @@ type CashCountForm struct {
 	Date      *ui.Signal[string]
 	Change    *ui.Signal[FormChange]
 
-	txID          string
-	ledgerVersion *ui.Signal[int64]
-	tried         lookups[CashCountTrial, trialResult]
+	txID   string
+	ledger *ui.Signal[view.ReadStamp]
+	tried  lookups[CashCountTrial, trialResult]
 }
 
 type trialResult struct {
@@ -40,7 +41,7 @@ func (f *CashCountForm) UnaskedTrial() CashCountTrial {
 }
 
 func (f *CashCountForm) trial() CashCountTrial {
-	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Get(), LedgerVersion: f.ledgerVersion.Get()}
+	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Get(), Stamp: f.ledger.Get()}
 }
 
 func (f *CashCountForm) counted() (rules.CashCount, bool) {
@@ -127,13 +128,13 @@ func (a *App) OpenCashCount(accountID string) {
 		return
 	}
 	a.AccountsState.CashCount.Set(&CashCountForm{
-		AccountID:     p.ID,
-		Currency:      p.Currency,
-		Actual:        newCalculator(p.Currency),
-		Date:          ui.NewSignal(a.today.Peek()),
-		Change:        ui.NewSignal(FormChange{}),
-		ledgerVersion: ui.NewSignal(a.ledgerVersion),
-		tried:         newLookups[CashCountTrial, trialResult](),
+		AccountID: p.ID,
+		Currency:  p.Currency,
+		Actual:    newCalculator(p.Currency),
+		Date:      ui.NewSignal(a.today.Peek()),
+		Change:    ui.NewSignal(FormChange{}),
+		ledger:    a.ledger.stamp,
+		tried:     newLookups[CashCountTrial, trialResult](),
 	})
 }
 
@@ -149,14 +150,14 @@ func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
 	}
 	account := s.PaymentAccounts[i]
 	a.AccountsState.CashCount.Set(&CashCountForm{
-		AccountID:     count.PaymentAccountID,
-		Currency:      account.Currency,
-		Actual:        showing(account.Currency, count.ActualAmount),
-		Date:          ui.NewSignal(count.Date),
-		Change:        ui.NewSignal(FormChange{}),
-		txID:          tx.ID,
-		ledgerVersion: ui.NewSignal(a.ledgerVersion),
-		tried:         newLookups[CashCountTrial, trialResult](),
+		AccountID: count.PaymentAccountID,
+		Currency:  account.Currency,
+		Actual:    showing(account.Currency, count.ActualAmount),
+		Date:      ui.NewSignal(count.Date),
+		Change:    ui.NewSignal(FormChange{}),
+		txID:      tx.ID,
+		ledger:    a.ledger.stamp,
+		tried:     newLookups[CashCountTrial, trialResult](),
 	})
 }
 
@@ -165,7 +166,7 @@ func (a *App) CashCountWanted() (CashCountTrial, bool) {
 	if f == nil {
 		return CashCountTrial{}, false
 	}
-	t := CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Peek(), LedgerVersion: f.ledgerVersion.Peek()}
+	t := CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Peek(), Stamp: f.ledger.Peek()}
 	return t, f.tried.want(t)
 }
 

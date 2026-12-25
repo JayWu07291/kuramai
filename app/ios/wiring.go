@@ -102,8 +102,9 @@ func (a *app) search(text string) {
 				a.state.SearchFailed(q, readError(err))
 				return
 			}
-			if !r.stamp.IsZero() {
-				a.applySettingsBase(r.stamp, r.settings)
+			if !r.stamp.IsZero() && !a.applySettingsBase(r.stamp, r.settings) {
+				a.search(q)
+				return
 			}
 			a.state.ShowSearch(r.found)
 		},
@@ -361,6 +362,22 @@ func (a *app) overviewReadPlan(seq uint64, f readFor, done func()) readPlan[read
 			r.apply(a)
 		},
 		done: done,
+	}
+}
+
+func (a *app) readBehind() {
+	if a.state.OverviewWanted() {
+		a.reload()
+		return
+	}
+	if query, ok := a.state.SearchWanted(); ok {
+		a.search(query)
+	}
+	if id, ok := a.state.AccountWanted(); ok {
+		a.reloadAccount(id)
+	}
+	if a.state.StatsWanted() {
+		a.reloadStats()
 	}
 }
 

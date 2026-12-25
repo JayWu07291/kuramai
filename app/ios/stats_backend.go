@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
-	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,12 +30,8 @@ func (f statsFor) key() string {
 	return key
 }
 
-func (a *app) statsActive() bool {
-	return a.state.Tab.Get() == screen.TabStats || a.state.BudgetOpen()
-}
-
 func (a *app) statsFor() statsFor {
-	f := statsFor{active: a.statsActive(), query: a.state.StatsQuery(), today: a.today()}
+	f := statsFor{active: a.state.StatsOpen(), query: a.state.StatsQuery(), today: a.today()}
 	if p, ok := a.state.StatsPrevQuery(); ok {
 		f.prev = &p
 	}
@@ -78,9 +73,9 @@ func (a *app) applyStatsResult(f statsFor, res view.StatsResult) {
 		return
 	}
 	st := &a.state
-	if !res.Stamp.IsZero() {
-		a.applySettingsBase(res.Stamp, res.Settings)
-		st.StatsLedgerVersion(res.Stamp.Version)
+	if !res.Stamp.IsZero() && !a.applySettingsBase(res.Stamp, res.Settings) {
+		a.reloadStats()
+		return
 	}
 	if res.StatsErr != nil {
 		st.StatsFailed(f.query, readError(res.StatsErr))
@@ -133,6 +128,7 @@ func (a *app) reloadStatsDone(done func()) {
 		callDone(done)
 		return
 	}
+	a.state.StatsReading()
 	seq := a.stats.order.nextReload()
 	scheduleRead(a, readPlan[view.StatsResult]{
 		start: func(b *backend) readStep[view.StatsResult] {

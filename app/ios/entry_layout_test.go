@@ -23,7 +23,7 @@ func lunchItems(t *testing.T) (*app, *appTester) {
 	a, tt := entryApp(t)
 	a.state.EntryState.Entry.Peek().ChooseSubcategory("lunch")
 	date, created, amount, currency := today, today+"T04:00:00Z", int64(160_000), "TWD"
-	a.state.SetItemUsage("lunch", rules.ItemUsage{Items: []rules.ItemUse{
+	a.state.SetItemUsage(screen.ItemsKey{SubcategoryID: "lunch"}, rules.ItemUsage{Items: []rules.ItemUse{
 		{Item: "牛肉麵", Count: 3, LastDate: &date, LastCreatedAt: &created, LastAmount: &amount, LastCurrency: &currency},
 		{Item: "便當", Count: 1, LastDate: &date},
 		{Item: "鍋貼", Count: 1, LastDate: &date},

@@ -6,11 +6,10 @@ import (
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/screen"
-	"github.com/JayWu07291/kuramai/sync"
 )
 
 func ledgerAt(a *screen.App, version int64) {
-	a.SetSyncState(true, sync.SyncState{SyncedLedgerVersion: version}, version)
+	a.SetLedgerStamp(view.NewReadStamp(1, 1, version))
 }
 
 func TestASyncedChangeReadsTheBookBalanceAgain(t *testing.T) {
