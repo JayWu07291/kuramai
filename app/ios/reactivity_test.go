@@ -316,7 +316,7 @@ func TestFailedSaleCostIsRequestedAgainAfterRetry(t *testing.T) {
 	a, tt := accountsShown(t)
 	tap(t, tt, "元大證券", "賣出")
 	tt.Frame()
-	trial := screen.SaleTrial{AccountID: "yuanta", Date: today}
+	trial := screen.SaleTrial{AccountDateKey: screen.AccountDateKey{AccountID: "yuanta", Date: today}}
 	a.state.SellCostRead(trial, 0, errors.New("disk I/O"))
 	tt.Frame()
 	tap(t, tt, "1", "0", "0", "OK", "8", "0")

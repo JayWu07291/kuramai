@@ -68,10 +68,6 @@ func orderStale(o *screen.ReadOrder, want screen.ReadSeq) func() bool {
 	return func() bool { return !o.IsCurrent(want) }
 }
 
-func orderStaleUI(o *screen.ReadOrder, want screen.ReadSeq, same func() bool) func() bool {
-	return func() bool { return !o.IsCurrent(want) || !same() }
-}
-
 type retryTurn struct {
 	turn uint64
 	busy *ui.Signal[bool]
@@ -95,14 +91,6 @@ func (r *retryTurn) supersede() {
 	r.busy.Set(false)
 }
 
-func settleRead(err error, failed func(err error), apply func() screen.ReadOutcome, again func()) {
-	if err != nil {
-		failed(err)
-	} else if apply() == screen.ReadAgain {
-		again()
-	}
-}
-
 type readStep[T any] interface {
 	Step(ctx context.Context) (T, bool, error)
 }
@@ -119,6 +107,34 @@ type readPlan[T any] struct {
 
 func scheduleRead[T any](a *app, plan readPlan[T]) {
 	stepRead(a, nil, false, plan)
+}
+
+type featureRead[T any] struct {
+	order  *screen.ReadOrder
+	seq    screen.ReadSeq
+	wanted func() bool
+	start  func(b *backend) readStep[T]
+	failed func(err error)
+	apply  func(val T) screen.ReadOutcome
+	again  func()
+	done   func()
+}
+
+func scheduleFeatureRead[T any](a *app, r featureRead[T]) {
+	stale := orderStale(r.order, r.seq)
+	scheduleRead(a, readPlan[T]{
+		start:   r.start,
+		staleDB: stale,
+		staleUI: func() bool { return stale() || !r.wanted() },
+		apply: func(val T, err error) {
+			if err != nil {
+				r.failed(err)
+			} else if r.apply(val) == screen.ReadAgain {
+				r.again()
+			}
+		},
+		done: r.done,
+	})
 }
 
 func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error, plan readPlan[T]) {

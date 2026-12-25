@@ -41,7 +41,10 @@ func (f *CashCountForm) UnaskedTrial() CashCountTrial {
 }
 
 func (f *CashCountForm) trial() CashCountTrial {
-	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Get(), Stamp: f.ledger.Get()}
+	return CashCountTrial{
+		AccountDateKey: AccountDateKey{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, Stamp: f.ledger.Get()},
+		Currency:       f.Currency,
+	}
 }
 
 func (f *CashCountForm) counted() (rules.CashCount, bool) {

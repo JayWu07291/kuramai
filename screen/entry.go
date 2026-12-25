@@ -58,9 +58,11 @@ type Entry struct {
 	itemsFor      *ui.Signal[ItemsKey]
 	filledIn      string
 	global        map[rules.Kind]LastUse
+	keepsDefault  bool
 
 	subcategoryUses   *ui.Signal[rules.Uses]
 	usesShown         bool
+	usesAt            view.ReadStamp
 	merchantTagUses   *ui.Signal[rules.MerchantTagUses]
 	subcategoryChosen bool
 
@@ -218,7 +220,7 @@ func (e *Entry) ChooseKind(k rules.Kind) {
 		return
 	}
 	e.Kind.Set(k)
-	e.shortcut = nil
+	e.shortcut, e.keepsDefault = nil, false
 	e.forgetItems()
 	e.CategoryID.Set("")
 	e.SubcategoryID.Set("")
@@ -574,12 +576,29 @@ func (a *App) RefreshEntryDefaults() {
 	if e == nil || !a.settingsReady.Peek() {
 		return
 	}
-	if !e.usesShown && a.usesReady {
-		e.usesShown = true
+	if a.usesReady && (!e.usesShown || e.usesAt != a.usesAt) {
+		e.usesShown, e.usesAt = true, a.usesAt
 		e.subcategoryUses.Set(a.subcategoryUses)
 		e.merchantTagUses.Set(a.merchantTagUses)
 	}
 	e.use(a.settingsBase.Peek())
+}
+
+func (e *Entry) dropUsage() {
+	_, defaulted := e.global[e.Kind.Peek()]
+	e.keepsDefault = e.keepsDefault || defaulted
+	e.global, e.usesShown = nil, false
+	e.subcategoryUses.Set(rules.Uses{})
+	e.merchantTagUses.Set(rules.MerchantTagUses{})
+}
+
+func (e *Entry) dropStore() {
+	if e.secondEntered() {
+		e.secondHeld = true
+	}
+	e.settings.Set(rules.Settings{})
+	e.dropUsage()
+	e.clearItems()
 }
 
 func (a *App) remember(r entryLastUse) {

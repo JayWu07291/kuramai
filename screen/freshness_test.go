@@ -203,15 +203,15 @@ func TestAStaleRequestMayStillBringNewerSettings(t *testing.T) {
 }
 
 func statsRequest(a *screen.App) view.StatsRequest {
+	if m, ok := a.BudgetWanted(); ok {
+		return view.StatsRequest{BudgetMonth: m, Today: today}
+	}
 	req := view.StatsRequest{Query: a.StatsQuery(), Today: today}
 	if p, ok := a.StatsPrevWanted(); ok {
 		req.Prev = &p
 	}
 	if f, ok := a.StatsDrillWanted(); ok {
 		req.Drill = &f
-	}
-	if m, ok := a.BudgetWanted(); ok {
-		req.BudgetMonth = m
 	}
 	return req
 }
@@ -481,5 +481,95 @@ func TestAnErrorFromARetiredStoreNeverReachesTheScreen(t *testing.T) {
 				t.Error("新實例的錯誤沒有顯示")
 			}
 		})
+	}
+}
+
+func TestADelayedOctoberOverviewFromANewerLedgerRereadsTheShownNovember(t *testing.T) {
+	shown := at(1, 1, 5)
+	for name, tc := range map[string]struct {
+		stamp  view.ReadStamp
+		reread bool
+	}{
+		"一般寫入": {at(1, 1, 6), true},
+		"替換快照": {at(1, 2, 5), true},
+		"同一版":  {shown, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newApp(screen.Preferences{})
+			a.ShowMonth("2026-10")
+			a.Reads.Home.Next()
+			october := overviewRead(a, tc.stamp, "新店名", "2026-10", monthTx("oct", "2026-10-15", "十月拉麵"))
+			a.ShowMonth("2026-11")
+			a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(shown, "舊店名", "2026-11", monthTx("nov", today, "便當")))
+
+			if a.ApplyOverviewRead(october) != screen.ReadAccepted {
+				t.Fatal("十月完整刷新的設定仍有效，卻整份捨棄")
+			}
+			wantHomeTitle(t, a, "十月的交易不得填入十一月", "新店名・便當")
+			if got := a.ClaimOverviewRefresh(); got != tc.reread {
+				t.Fatalf("要重讀十一月 = %v，要 %v", got, tc.reread)
+			}
+			if a.ClaimOverviewRefresh() {
+				t.Error("已經要求重讀十一月，又要再讀一次")
+			}
+			a.ApplyOverviewRead(overviewRead(a, tc.stamp, "新店名", "2026-11", monthTx("nov", today, "新便當")))
+			wantHomeTitle(t, a, "重讀後的十一月", "新店名・新便當")
+			if a.ClaimOverviewRefresh() {
+				t.Error("十一月已經讀到這一版帳本，又要重讀")
+			}
+		})
+	}
+}
+
+func TestADelayedOctoberOverviewLeavesTheNovemberReadUnderWay(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.ShowMonth("2026-10")
+	a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(at(1, 1, 5), "舊店名", "2026-10"))
+	october := overviewRead(a, at(1, 1, 6), "新店名", "2026-10")
+	a.ShowMonth("2026-11")
+	november := a.Reads.Home.Next()
+
+	a.ApplyOverviewRead(october)
+	if a.ClaimOverviewRefresh() {
+		t.Error("十一月還在讀取，又要完整刷新")
+	}
+	a.MonthReadFailed(november, "2026-11", errStale)
+	if !a.ClaimOverviewRefresh() {
+		t.Error("十一月讀取失敗後，沒有重讀新的帳本")
+	}
+}
+
+func TestABudgetOnlyReadLeavesTheStatsAlone(t *testing.T) {
+	a := openStats(t)
+	a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), statsRead(at(1, 1, 5), 300_000))
+	stats := statsRequest(a)
+	a.OpenBudget()
+	res := view.StatsResult{Stamp: at(1, 1, 5), Settings: entrySettings(), BudgetStatus: budgetStatus(1_000_000, 0, 0)}
+
+	a.ApplyStatsRead(a.Reads.Stats.Next(), stats, res)
+	if v := a.BudgetView(); v.Stage != screen.StatsLoading {
+		t.Errorf("統計的請求結束了預算的載入：%+v", v)
+	}
+	budget := view.StatsRequest{BudgetMonth: "2026-11", Today: today}
+	a.ApplyStatsRead(a.Reads.Stats.Next(), budget, res)
+	if v := a.BudgetView(); v.Stage != screen.StatsReady {
+		t.Errorf("只讀預算的結果沒有填入：%+v", v)
+	}
+	if s := a.StatsNow().Summary(); s.Total != "$300" || a.FirstTransactionDate() != "2026-01-01" {
+		t.Errorf("只讀預算的結果改了統計 %+v 或第一筆交易日 %q", s, a.FirstTransactionDate())
+	}
+
+	a.StatsReadFailed(a.Reads.Stats.Next(), budget, errStale)
+	if v := a.BudgetView(); v.Stage != screen.StatsFailed {
+		t.Errorf("只讀預算失敗後沒有顯示錯誤：%+v", v)
+	}
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsReady {
+		t.Errorf("只讀預算的錯誤顯示在統計：%+v", s)
+	}
+
+	res.Stamp = at(1, 1, 6)
+	a.ApplyStatsRead(a.Reads.Stats.Next(), budget, res)
+	if a.ClaimStatsRefresh() {
+		t.Error("預算已經讀到這一版帳本，又要重讀")
 	}
 }

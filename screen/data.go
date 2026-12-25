@@ -13,9 +13,14 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
+type AccountDateKey struct {
+	AccountID, Date, TxID string
+	Stamp                 view.ReadStamp
+}
+
 type CashCountTrial struct {
-	TxID, Currency, AccountID, Date string
-	Stamp                           view.ReadStamp
+	AccountDateKey
+	Currency string
 }
 
 type CashCountResult struct {

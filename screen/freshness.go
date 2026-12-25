@@ -147,7 +147,6 @@ func (a *App) readSettings(stamp view.ReadStamp, s rules.Settings) bool {
 
 func (a *App) readHome(seq ReadSeq, stamp view.ReadStamp, today string, home view.HomeMonthData, budget view.BudgetStatus) bool {
 	if !a.wantsHome(seq, home.Month) {
-		a.ledger.covered(&a.ledger.homeAt)
 		return false
 	}
 	if a.HomeState.homeReceived && !notOlder(stamp, a.ledger.home) {
@@ -256,13 +255,12 @@ func asks[T comparable](got *T, want T, ok bool) bool {
 
 func (a *App) wantsStats(req view.StatsRequest) bool {
 	return ui.Untrack(func() bool {
+		if month, open := a.BudgetWanted(); open {
+			return req == view.StatsRequest{BudgetMonth: month, Today: req.Today}
+		}
 		prev, hasPrev := a.StatsPrevWanted()
 		drill, hasDrill := a.StatsDrillWanted()
-		month, budgetOpen := a.BudgetWanted()
-		if !budgetOpen {
-			month = ""
-		}
-		return (budgetOpen || a.Tab.Get() == TabStats) && req.Query == a.StatsQuery() && req.BudgetMonth == month &&
+		return a.Tab.Get() == TabStats && req.Query == a.StatsQuery() && req.BudgetMonth == "" &&
 			asks(req.Prev, prev, hasPrev) && asks(req.Drill, drill, hasDrill)
 	})
 }
@@ -274,6 +272,27 @@ func (a *App) readStats(mine claim, req view.StatsRequest, res view.StatsResult)
 }
 
 func (a *App) fillStats(req view.StatsRequest, res view.StatsResult) {
+	a.ledger.covered(&a.ledger.statsAt)
+	if req.Query != (view.StatsQuery{}) {
+		a.fillStatsQuery(req, res)
+	}
+	if req.Drill != nil {
+		if res.DrillErr != nil {
+			a.StatsDrillFailed(*req.Drill, readError(res.DrillErr))
+		} else {
+			a.SetStatsDrillDown(*req.Drill, res.DrillRows)
+		}
+	}
+	if req.BudgetMonth != "" {
+		if res.BudgetErr != nil {
+			a.BudgetPageFailed(req.BudgetMonth, readError(res.BudgetErr))
+		} else {
+			a.SetBudgetPage(req.BudgetMonth, res.BudgetStatus, res.BudgetSpent)
+		}
+	}
+}
+
+func (a *App) fillStatsQuery(req view.StatsRequest, res view.StatsResult) {
 	if res.StatsErr != nil {
 		a.StatsFailed(req.Query, readError(res.StatsErr))
 	} else {
@@ -283,24 +302,10 @@ func (a *App) fillStats(req view.StatsRequest, res view.StatsResult) {
 			a.SetStats(*req.Prev, *res.PrevData)
 		}
 	}
-	if req.Drill != nil {
-		if res.DrillErr != nil {
-			a.StatsDrillFailed(*req.Drill, readError(res.DrillErr))
-		} else {
-			a.SetStatsDrillDown(*req.Drill, res.DrillRows)
-		}
-	}
 	if res.ThisMonthBudgetErr != nil {
 		a.ThisMonthBudgetFailed(readError(res.ThisMonthBudgetErr))
 	} else {
 		a.SetThisMonthBudget(res.ThisMonthBudget)
-	}
-	if req.BudgetMonth != "" {
-		if res.BudgetErr != nil {
-			a.BudgetPageFailed(req.BudgetMonth, readError(res.BudgetErr))
-		} else {
-			a.SetBudgetPage(req.BudgetMonth, res.BudgetStatus, res.BudgetSpent)
-		}
 	}
 }
 

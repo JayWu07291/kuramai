@@ -40,7 +40,7 @@ func (a *app) setBackend(b *backend) (replaced bool) {
 func (a *app) useBackend(b *backend, replaced bool) {
 	a.back = b
 	if replaced {
-		a.state.DropReplacedStore()
+		a.state.DropReplacedStore(b.store.ID())
 	}
 }
 
@@ -105,20 +105,18 @@ func (a *app) search(text string) {
 	if !ok {
 		return
 	}
-	scheduleRead(a, readPlan[searchReading]{
+	scheduleFeatureRead(a, featureRead[searchReading]{
+		order:  &a.state.Reads.Search,
+		seq:    seq,
+		wanted: func() bool { return q == a.state.HomeState.SearchQuery.Peek() },
 		start: func(b *backend) readStep[searchReading] {
 			return a.newSearchStep(b, view.SearchRequest{Query: q, Limit: ledger.NoLimit})
 		},
-		staleDB: orderStale(&a.state.Reads.Search, seq),
-		staleUI: orderStaleUI(&a.state.Reads.Search, seq, func() bool {
-			return q == a.state.HomeState.SearchQuery.Peek()
-		}),
-		apply: func(r searchReading, err error) {
-			settleRead(err,
-				func(err error) { a.state.SearchReadFailed(seq, q, err) },
-				func() screen.ReadOutcome { return a.state.ApplySearchRead(seq, r.stamp, r.settings, r.found) },
-				func() { a.search(q) })
+		failed: func(err error) { a.state.SearchReadFailed(seq, q, err) },
+		apply: func(r searchReading) screen.ReadOutcome {
+			return a.state.ApplySearchRead(seq, r.stamp, r.settings, r.found)
 		},
+		again: func() { a.search(q) },
 	})
 }
 
@@ -395,24 +393,24 @@ func (a *app) overviewReadPlan(seq screen.ReadSeq, f readFor) readPlan[reading] 
 }
 
 func (a *app) readBehind() {
-	if a.state.OverviewWanted() {
+	if a.state.ClaimOverviewRefresh() {
 		a.reload()
 		return
 	}
-	if query, ok := a.state.SearchWanted(); ok {
+	if query, ok := a.state.ClaimSearchRefresh(); ok {
 		a.search(query)
 	}
-	if id, ok := a.state.AccountWanted(); ok {
+	if id, ok := a.state.ClaimAccountRefresh(); ok {
 		a.reloadAccount(id)
 	}
-	if a.state.StatsWanted() {
+	if a.state.ClaimStatsRefresh() {
 		a.reloadStats()
 	}
 }
 
 func (a *app) watchShownView() {
 	ui.Watch(a.state.ShownView, func(screen.ShownView, screen.ShownView) {
-		if a.state.OverviewWantedOnEnter() {
+		if a.state.ClaimOverviewRefreshOnEnter() {
 			a.reload()
 		}
 	})
@@ -442,20 +440,16 @@ func (a *app) startMonthRead(b *backend, req view.MonthRequest) readStep[view.Mo
 func (a *app) reloadMonth(month string) {
 	seq := a.state.Reads.Home.Next()
 	today := a.today()
-	scheduleRead(a, readPlan[view.MonthResult]{
+	scheduleFeatureRead(a, featureRead[view.MonthResult]{
+		order:  &a.state.Reads.Home,
+		seq:    seq,
+		wanted: func() bool { return month == a.state.HomeState.Month.Peek() },
 		start: func(b *backend) readStep[view.MonthResult] {
 			return a.startMonthRead(b, view.MonthRequest{Month: month, Today: today})
 		},
-		staleDB: orderStale(&a.state.Reads.Home, seq),
-		staleUI: orderStaleUI(&a.state.Reads.Home, seq, func() bool {
-			return month == a.state.HomeState.Month.Peek()
-		}),
-		apply: func(res view.MonthResult, err error) {
-			settleRead(err,
-				func(err error) { a.state.MonthReadFailed(seq, month, err) },
-				func() screen.ReadOutcome { return a.state.ApplyMonthRead(seq, today, res) },
-				func() { a.reloadMonth(month) })
-		},
+		failed: func(err error) { a.state.MonthReadFailed(seq, month, err) },
+		apply:  func(res view.MonthResult) screen.ReadOutcome { return a.state.ApplyMonthRead(seq, today, res) },
+		again:  func() { a.reloadMonth(month) },
 	})
 }
 
@@ -474,21 +468,17 @@ func (a *app) reloadAccountDone(account string, done func()) {
 		callDone(done)
 		return
 	}
-	scheduleRead(a, readPlan[view.AccountResult]{
+	scheduleFeatureRead(a, featureRead[view.AccountResult]{
+		order:  &a.state.Reads.Account,
+		seq:    seq,
+		wanted: func() bool { return account == ui.Untrack(a.state.AccountPageID) },
 		start: func(b *backend) readStep[view.AccountResult] {
 			return a.startAccountRead(b, view.AccountRequest{AccountID: account})
 		},
-		staleDB: orderStale(&a.state.Reads.Account, seq),
-		staleUI: orderStaleUI(&a.state.Reads.Account, seq, func() bool {
-			return account == ui.Untrack(a.state.AccountPageID)
-		}),
-		apply: func(res view.AccountResult, err error) {
-			settleRead(err,
-				func(err error) { a.state.AccountReadFailed(seq, account, err) },
-				func() screen.ReadOutcome { return a.state.ApplyAccountRead(seq, account, res) },
-				func() { a.reloadAccount(account) })
-		},
-		done: done,
+		failed: func(err error) { a.state.AccountReadFailed(seq, account, err) },
+		apply:  func(res view.AccountResult) screen.ReadOutcome { return a.state.ApplyAccountRead(seq, account, res) },
+		again:  func() { a.reloadAccount(account) },
+		done:   done,
 	})
 }
 

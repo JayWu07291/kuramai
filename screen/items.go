@@ -144,7 +144,7 @@ func (e *Entry) useGlobalLast() {
 	}
 	_, refreshed := e.global[sub.Kind]
 	e.global[sub.Kind] = LastUse{PaymentAccountID: choices.Default.PaymentAccountID, PaymentMethod: choices.Default.PaymentMethod}
-	if !refreshed && !e.paymentChosen && !e.Editing() {
+	if !refreshed && !e.keepsDefault && !e.paymentChosen && !e.Editing() {
 		e.fitAccount()
 	}
 }

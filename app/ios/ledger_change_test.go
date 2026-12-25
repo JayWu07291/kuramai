@@ -366,7 +366,7 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 				tap(t, tt, "上個月")
 			},
 			alone:  readCounts{month: 1, stats: 1},
-			stats:  []view.StatsRequest{{Query: november, Today: today, BudgetMonth: "2026-10"}},
+			stats:  []view.StatsRequest{{Today: today, BudgetMonth: "2026-10"}},
 			before: []string{"已用 $50・預算 $1,000"}, after: []string{"已用 $50・預算 $1,000"},
 		},
 		{
@@ -732,4 +732,52 @@ func TestAnUnsetPaymentAccountIsDrawnMuted(t *testing.T) {
 	if got := darkest("ESUN・刷卡"); got+3 >= muted {
 		t.Errorf("選了付款帳戶後，文字最深 %#x，要一般文字", got)
 	}
+}
+
+func TestReplacingTheStoreWhileRecordingUsesItsUsageCounts(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	tap(t, tt, "記一筆", "午餐", "9", "0")
+	settleReads(a, tt)
+	before := func(first, second string) bool {
+		x, y := access(t, tt, first).Bounds, access(t, tt, second).Bounds
+		return x.Y < y.Y || x.Y == y.Y && x.X < y.X
+	}
+	if !before("午餐", "晚餐") {
+		t.Fatal("用過 1 次的午餐沒有排在晚餐前面")
+	}
+
+	replaceStore(t, a, spend("d1", today, "dinner", "", 10_000), spend("d2", today, "dinner", "bakery", 10_000))
+	reloaded(a, tt)
+	if !before("晚餐", "午餐") {
+		t.Error("更換帳本實例後，子類別還依舊實例的使用次數排列")
+	}
+	wantTexts(t, tt, "$90")
+	hidePad(t, tt)
+	tap(t, tt, "店家", "選 麵包店")
+	settleReads(a, tt)
+	wantTexts(t, tt, "麵包店", "便當", "$90")
+	noExactTexts(t, tt, "小籠包")
+}
+
+func TestABalanceReadFromTheMiddleStoreIsNotShown(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	tap(t, tt, "帳戶", "現金")
+	settleReads(a, tt)
+	tap(t, tt, "盤點", "8", "0", "0")
+	settleReads(a, tt)
+	wantTexts(t, tt, "$-180", "$980")
+
+	hr := holdDB(a)
+	replaceStore(t, a, spend("middle", today, "lunch", "", 20_000))
+	tt.Frame()
+	wantHeld(t, hr, 1)
+	hr.runWork(0)
+	replaceStore(t, a, spend("latest", today, "lunch", "", 50_000))
+	tt.Frame()
+	hr.release(0)
+	tt.Frame()
+	noExactTexts(t, tt, "$-180", "$-200", "$980", "$1,000")
+	hr.release(0)
+	tt.Frame()
+	wantTexts(t, tt, "$-250", "$1,050", "$800")
 }

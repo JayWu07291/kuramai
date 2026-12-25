@@ -8,10 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type SaleTrial struct {
-	AccountID, Date, TxID string
-	Stamp                 view.ReadStamp
-}
+type SaleTrial struct{ AccountDateKey }
 
 type SellForm struct {
 	AccountID      string
@@ -68,7 +65,7 @@ func (f *SellForm) UnaskedTrial() SaleTrial {
 }
 
 func (f *SellForm) trial() SaleTrial {
-	return SaleTrial{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, Stamp: f.ledger.Get()}
+	return SaleTrial{AccountDateKey{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, Stamp: f.ledger.Get()}}
 }
 
 func (f *SellForm) available() (saleCost, bool) {

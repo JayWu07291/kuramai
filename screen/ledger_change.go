@@ -52,6 +52,8 @@ func newLedgerState() ledgerState {
 	}
 }
 
+func (l *ledgerState) unread() bool { return l.stamp.Peek().Generation == 0 }
+
 func (l *ledgerState) covered(at *view.ReadStamp) { *at = l.stamp.Peek() }
 
 func (l *ledgerState) claimRefresh(at *view.ReadStamp) bool {
@@ -102,6 +104,9 @@ func (a *App) advanceLedger(next view.ReadStamp) bool {
 		a.ledger.retired.add(current.StoreID)
 		a.dropStoreCaches()
 	default:
+		if e := a.EntryState.Entry.Peek(); e != nil && next.Generation != current.Generation {
+			e.dropUsage()
+		}
 		a.dropLedgerCaches()
 		a.dropOverviewCaches()
 		if !ui.Untrack(a.homeShown) {
@@ -111,8 +116,8 @@ func (a *App) advanceLedger(next view.ReadStamp) bool {
 	return true
 }
 
-func (a *App) DropReplacedStore() {
-	a.ledger.stamp.Set(view.ReadStamp{})
+func (a *App) DropReplacedStore(storeID uint64) {
+	a.ledger.stamp.Set(view.NewReadStamp(storeID, 0, 0))
 	a.dropStoreCaches()
 }
 
@@ -152,18 +157,6 @@ func (a *App) dropHome() {
 	a.BudgetState.Budget.Set(nil)
 }
 
-func (a *App) dropFormLookups() {
-	if f := a.AccountsState.CashCount.Peek(); f != nil {
-		f.tried.clear()
-	}
-	if f := a.AccountsState.SellForm.Peek(); f != nil {
-		f.costs.clear()
-	}
-	if e := a.EntryState.Entry.Peek(); e != nil {
-		e.clearItems()
-	}
-}
-
 func (a *App) dropStoreCaches() {
 	l := &a.ledger
 	l.settings, l.home, l.search, l.account = view.ReadStamp{}, view.ReadStamp{}, view.ReadStamp{}, view.ReadStamp{}
@@ -174,7 +167,9 @@ func (a *App) dropStoreCaches() {
 	a.CategoriesState.Categories.Set(Categories{})
 	a.dropOverviewCaches()
 	a.dropHome()
-	a.dropFormLookups()
+	if e := a.EntryState.Entry.Peek(); e != nil {
+		e.dropStore()
+	}
 }
 
 func (a *App) forgetFirstTransaction() {
@@ -188,7 +183,7 @@ func (a *App) forgetSwappedFirst() {
 	}
 }
 
-func (a *App) SearchWanted() (string, bool) {
+func (a *App) ClaimSearchRefresh() (string, bool) {
 	query := a.HomeState.SearchQuery.Peek()
 	if !a.HomeState.SearchOpen.Peek() || query == "" {
 		return "", false
@@ -196,7 +191,7 @@ func (a *App) SearchWanted() (string, bool) {
 	return query, a.ledger.claimRefresh(&a.ledger.searchAt)
 }
 
-func (a *App) AccountWanted() (string, bool) {
+func (a *App) ClaimAccountRefresh() (string, bool) {
 	id := a.AccountsState.accountPageID.Peek()
 	if id == "" {
 		return "", false
@@ -208,7 +203,7 @@ func (a *App) StatsOpen() bool { return a.Tab.Get() == TabStats || a.BudgetOpen(
 
 func (a *App) StatsReading() { a.ledger.covered(&a.ledger.statsAt) }
 
-func (a *App) StatsWanted() bool {
+func (a *App) ClaimStatsRefresh() bool {
 	return ui.Untrack(a.StatsOpen) && a.ledger.claimRefresh(&a.ledger.statsAt)
 }
 
@@ -226,27 +221,31 @@ func (a *App) ShownView() ShownView {
 }
 
 func (a *App) OverviewReading() {
-	if !a.ledger.stamp.Peek().IsZero() {
+	if !a.ledger.unread() {
 		a.ledger.covered(&a.ledger.overviewAt)
 		a.ledger.covered(&a.ledger.homeAt)
 	}
 }
 
+func (a *App) homeLoading() bool {
+	return !a.HomeState.homeReceived && a.HomeState.Home.Peek().Error == ""
+}
+
 func (a *App) overviewBehind(entered bool) bool {
 	l := &a.ledger
 	stamp := l.stamp.Peek()
-	if stamp.IsZero() {
+	if l.unread() {
 		return false
 	}
 	if seen := l.overviewAt.StoreID; seen != 0 && seen != stamp.StoreID {
 		return true
 	}
 	behind := l.overviewAt != stamp
-	if e := a.EntryState.Entry.Peek(); behind && e != nil && !e.usesShown {
+	if e := a.EntryState.Entry.Peek(); behind && e != nil && (!e.usesShown || e.usesAt != stamp) {
 		return true
 	}
 	if ui.Untrack(a.homeShown) {
-		return l.homeAt != stamp || entered && behind
+		return l.homeAt != stamp && !a.homeLoading() || entered && behind
 	}
 	return a.Tab.Peek() == TabAccounts && behind
 }
@@ -259,6 +258,6 @@ func (a *App) claimOverview(entered bool) bool {
 	return true
 }
 
-func (a *App) OverviewWanted() bool { return a.claimOverview(false) }
+func (a *App) ClaimOverviewRefresh() bool { return a.claimOverview(false) }
 
-func (a *App) OverviewWantedOnEnter() bool { return a.claimOverview(true) }
+func (a *App) ClaimOverviewRefreshOnEnter() bool { return a.claimOverview(true) }

@@ -32,15 +32,17 @@ func (f statsFor) key() string {
 }
 
 func (a *app) statsFor() statsFor {
-	f := statsFor{active: a.state.StatsOpen(), query: a.state.StatsQuery(), today: a.today()}
+	f := statsFor{active: a.state.StatsOpen(), today: a.today()}
+	if m, ok := a.state.BudgetWanted(); ok {
+		f.budget = m
+		return f
+	}
+	f.query = a.state.StatsQuery()
 	if p, ok := a.state.StatsPrevWanted(); ok {
 		f.prev = &p
 	}
 	if d, ok := a.state.StatsDrillWanted(); ok {
 		f.drill = &d
-	}
-	if m, ok := a.state.BudgetWanted(); ok {
-		f.budget = m
 	}
 	return f
 }
@@ -83,21 +85,15 @@ func (a *app) reloadStatsDone(done func()) {
 		return
 	}
 	a.state.StatsReading()
-	scheduleRead(a, readPlan[view.StatsResult]{
-		start: func(b *backend) readStep[view.StatsResult] {
-			return a.startStatsRead(b, *req)
-		},
-		staleDB: orderStale(&a.state.Reads.Stats, seq),
-		staleUI: orderStaleUI(&a.state.Reads.Stats, seq, func() bool {
-			return f.key() == ui.Untrack(a.statsFor).key()
-		}),
-		apply: func(res view.StatsResult, err error) {
-			settleRead(err,
-				func(err error) { a.state.StatsReadFailed(seq, *req, err) },
-				func() screen.ReadOutcome { return a.state.ApplyStatsRead(seq, *req, res) },
-				a.reloadStats)
-		},
-		done: done,
+	scheduleFeatureRead(a, featureRead[view.StatsResult]{
+		order:  &a.state.Reads.Stats,
+		seq:    seq,
+		wanted: func() bool { return f.key() == ui.Untrack(a.statsFor).key() },
+		start:  func(b *backend) readStep[view.StatsResult] { return a.startStatsRead(b, *req) },
+		failed: func(err error) { a.state.StatsReadFailed(seq, *req, err) },
+		apply:  func(res view.StatsResult) screen.ReadOutcome { return a.state.ApplyStatsRead(seq, *req, res) },
+		again:  a.reloadStats,
+		done:   done,
 	})
 }
 

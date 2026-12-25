@@ -144,6 +144,7 @@ type App struct {
 	subcategoryUses rules.Uses
 	merchantTagUses rules.MerchantTagUses
 	usesReady       bool
+	usesAt          view.ReadStamp
 	ledger          ledgerState
 	thisMonth       *ui.Signal[string]
 	today           *ui.Signal[string]
@@ -229,6 +230,7 @@ func (a *App) SetSettingsBase(s rules.Settings) {
 func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
 	a.SetSettingsBase(s)
 	a.subcategoryUses, a.merchantTagUses, a.usesReady = subUses, mtUses, true
+	a.ledger.covered(&a.usesAt)
 }
 
 func (a *App) RefreshCategories() {

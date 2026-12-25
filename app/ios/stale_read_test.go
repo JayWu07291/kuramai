@@ -135,6 +135,36 @@ func TestADelayedOctoberRefreshLeavesNovemberLoadingWithTheNewMerchantName(t *te
 	noTexts(t, tt, "十月拉麵", "載入中")
 }
 
+func TestADelayedOctoberRefreshRereadsTheShownNovember(t *testing.T) {
+	a, tt, base := startedReadingApp(t, spend("nov", today, "lunch", "bakery", 180_000), spend("oct", "2026-10-15", "lunch", "", 70_000))
+	pickMonth(t, tt, "10 月")
+	settleReads(a, tt)
+	wantTexts(t, tt, "$-70")
+
+	hr := holdDB(a)
+	a.reload()
+	pickMonth(t, tt, "11 月")
+	wantHeld(t, hr, 2)
+	hr.release(1)
+	tt.Advance(settleTime)
+	tt.Frame()
+	wantTexts(t, tt, "麵包店・便當", "$-180")
+
+	bakery := findMerchant(t, base, "bakery")
+	bakery.Name = "麵包店新名"
+	commitReadingChanges(t, a, rules.SaveMerchant{Merchant: bakery}, spend("nov-2", today, "dinner", "", 20_000))
+	hr.release(0)
+	tt.Frame()
+	wantTexts(t, tt, "2026 年 11 月", "麵包店新名・便當")
+	noTexts(t, tt, "$-70")
+	wantHeld(t, hr, 1)
+	hr.release(0)
+	tt.Advance(settleTime)
+	tt.Frame()
+	wantTexts(t, tt, "2026 年 11 月", "$-200")
+	wantHeld(t, hr, 0)
+}
+
 func TestAStaleMonthReadKeepsTheNewMonthLoading(t *testing.T) {
 	forStaleOutcomes(t, func(t *testing.T, fail bool) {
 		a, tt := startedApp(t, func(*app) {})
@@ -227,6 +257,22 @@ func TestAStaleAccountReadKeepsTheNewAccountLoading(t *testing.T) {
 	})
 }
 
+func wantOnlyTheNewRetryToEndBusy(t *testing.T, tt *appTester, hr *holdDBRunner) {
+	t.Helper()
+	tap(t, tt, "重試")
+	wantHeld(t, hr, 2)
+	hr.release(0)
+	tt.Frame()
+	if !access(t, tt, "重試").Disabled {
+		t.Fatal("被取代的重試清除了新重試的忙碌狀態")
+	}
+	hr.release(0)
+	tt.Frame()
+	if access(t, tt, "重試").Disabled {
+		t.Error("新的重試完成後仍忙碌")
+	}
+}
+
 func TestASupersededStatsRetryKeepsTheNewRetryBusy(t *testing.T) {
 	a, tt := startedApp(t, func(*app) {})
 	a.hooks.stats = func(view.StatsRequest, readStep[view.StatsResult]) readStep[view.StatsResult] {
@@ -247,18 +293,7 @@ func TestASupersededStatsRetryKeepsTheNewRetryBusy(t *testing.T) {
 		t.Fatal("重新開啟統計後，被取代的重試仍讓重試按鈕忙碌")
 	}
 
-	tap(t, tt, "重試")
-	wantHeld(t, hr, 2)
-	hr.release(0)
-	tt.Frame()
-	if !access(t, tt, "重試").Disabled {
-		t.Fatal("被取代的統計重試清除了新重試的忙碌狀態")
-	}
-	hr.release(0)
-	tt.Frame()
-	if access(t, tt, "重試").Disabled {
-		t.Error("新的統計重試完成後仍忙碌")
-	}
+	wantOnlyTheNewRetryToEndBusy(t, tt, hr)
 }
 
 func TestASupersededAccountRetryKeepsTheNewRetryBusy(t *testing.T) {
@@ -280,18 +315,7 @@ func TestASupersededAccountRetryKeepsTheNewRetryBusy(t *testing.T) {
 		t.Fatal("換了帳戶後，被取代的重試仍讓新畫面的重試按鈕忙碌")
 	}
 
-	tap(t, tt, "重試")
-	wantHeld(t, hr, 2)
-	hr.release(0)
-	tt.Frame()
-	if !access(t, tt, "重試").Disabled {
-		t.Fatal("被取代的帳戶重試清除了新重試的忙碌狀態")
-	}
-	hr.release(0)
-	tt.Frame()
-	if access(t, tt, "重試").Disabled {
-		t.Error("新的帳戶重試完成後仍忙碌")
-	}
+	wantOnlyTheNewRetryToEndBusy(t, tt, hr)
 }
 
 func TestASupersededHomeRetryStaysBusyUntilTheNewRefreshFinishes(t *testing.T) {
