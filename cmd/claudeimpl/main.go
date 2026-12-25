@@ -36,11 +36,30 @@ func (d *directoryList) Set(v string) error {
 	return nil
 }
 
+type worktreeOptions struct {
+	cwd      string
+	base     string
+	branch   string
+	worktree string
+}
+
+func (w worktreeOptions) validate() error {
+	hasCwd := strings.TrimSpace(w.cwd) != ""
+	hasBase := strings.TrimSpace(w.base) != ""
+	hasBranch := strings.TrimSpace(w.branch) != ""
+	hasWorktree := strings.TrimSpace(w.worktree) != ""
+
+	if hasCwd && (hasBase || hasBranch || hasWorktree) {
+		return errors.New("-cwd 不可與 -base、-branch 或 -worktree 併用")
+	}
+	if !hasCwd && (!hasBase || !hasBranch) {
+		return errors.New("請指定 -cwd，或同時指定 -base 與 -branch")
+	}
+	return nil
+}
+
 type options struct {
-	cwd        string
-	base       string
-	branch     string
-	worktree   string
+	wt         worktreeOptions
 	promptFile string
 	addDirs    directoryList
 	model      string
@@ -78,7 +97,6 @@ type envDeps struct {
 	environ  func() []string
 	lookPath func(string) (string, error)
 	runCmd   func(ctx context.Context, spec commandSpec) error
-	readFile func(string) ([]byte, error)
 }
 
 func defaultDeps(workDir string, stdin io.Reader, stdout, stderr io.Writer) envDeps {
@@ -90,7 +108,6 @@ func defaultDeps(workDir string, stdin io.Reader, stdout, stderr io.Writer) envD
 		environ:  os.Environ,
 		lookPath: exec.LookPath,
 		runCmd:   execCommand,
-		readFile: os.ReadFile,
 	}
 }
 
@@ -111,10 +128,10 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	var opts options
 	fs := flag.NewFlagSet("claudeimpl", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&opts.cwd, "cwd", "", "既有獨立 git worktree 目錄（與 -base/-branch/-worktree 互斥）")
-	fs.StringVar(&opts.base, "base", "", "建立獨立 worktree 的基準分支或 commit")
-	fs.StringVar(&opts.branch, "branch", "", "建立獨立 worktree 的新分支名稱")
-	fs.StringVar(&opts.worktree, "worktree", "", "獨立 worktree 路徑（省略時建在系統暫存目錄）")
+	fs.StringVar(&opts.wt.cwd, "cwd", "", "既有獨立 git worktree 目錄（與 -base/-branch/-worktree 互斥）")
+	fs.StringVar(&opts.wt.base, "base", "", "建立獨立 worktree 的基準分支或 commit")
+	fs.StringVar(&opts.wt.branch, "branch", "", "建立獨立 worktree 的新分支名稱")
+	fs.StringVar(&opts.wt.worktree, "worktree", "", "獨立 worktree 路徑（省略時建在系統暫存目錄）")
 	fs.StringVar(&opts.promptFile, "prompt", "", "任務 prompt 檔路徑（省略時從 stdin 讀取）")
 	fs.Var(&opts.addDirs, "add-dir", "允許子代理讀取的額外目錄，可重複指定")
 	fs.StringVar(&opts.model, "model", "", "覆蓋 Claude Code 預設模型")
@@ -132,17 +149,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	if opts.timeout <= 0 {
 		return opts, errors.New("-timeout 必須大於 0")
 	}
-
-	hasCwd := strings.TrimSpace(opts.cwd) != ""
-	hasBase := strings.TrimSpace(opts.base) != ""
-	hasBranch := strings.TrimSpace(opts.branch) != ""
-	hasWorktree := strings.TrimSpace(opts.worktree) != ""
-
-	if hasCwd && (hasBase || hasBranch || hasWorktree) {
-		return opts, errors.New("-cwd 不可與 -base、-branch 或 -worktree 併用")
-	}
-	if !hasCwd && (!hasBase || !hasBranch) {
-		return opts, errors.New("請指定 -cwd，或同時指定 -base 與 -branch")
+	if err := opts.wt.validate(); err != nil {
+		return opts, err
 	}
 	return opts, nil
 }
@@ -229,7 +237,7 @@ func loadPrompt(opts options, d envDeps) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("解析 prompt 路徑 %s 失敗：%w", opts.promptFile, err)
 		}
-		raw, err = d.readFile(p)
+		raw, err = os.ReadFile(p)
 		if err != nil {
 			return "", fmt.Errorf("讀取 prompt 檔 %s 失敗：%w", opts.promptFile, err)
 		}
@@ -254,12 +262,29 @@ func cleanClaudeEnv(base []string) []string {
 			continue
 		}
 		switch strings.ToUpper(key) {
-		case "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_SIMPLE", "ANTHROPIC_API_KEY":
+		case "CLAUDECODE",
+			"CLAUDE_CODE_ENTRYPOINT",
+			"CLAUDE_PROJECT_DIR",
+			"CLAUDE_CODE_SIMPLE",
+			"ANTHROPIC_API_KEY",
+			"ANTHROPIC_AUTH_TOKEN",
+			"ANTHROPIC_BASE_URL",
+			"CLAUDE_CODE_USE_BEDROCK",
+			"CLAUDE_CODE_USE_VERTEX",
+			"CLAUDE_CODE_USE_FOUNDRY":
 			continue
 		}
 		filtered = append(filtered, entry)
 	}
 	return filtered
+}
+
+func appendOptionalFlag(args []string, flagName, value string) []string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return args
+	}
+	return append(args, flagName, trimmed)
 }
 
 func claudeArgs(opts options, addDirs []string) []string {
@@ -273,15 +298,19 @@ func claudeArgs(opts options, addDirs []string) []string {
 		"--tools", allowedToolSet,
 		"--permission-mode", "auto",
 		"--permission-prompts", "none",
-		"--disallowedTools", "Bash(wrangler *)", "Bash(git push *)",
+		"--disallowedTools",
+		"Bash(wrangler *)",
+		"Bash(npx wrangler *)",
+		"Bash(pnpm exec wrangler *)",
+		"Bash(pnpm dlx wrangler *)",
+		"Bash(git push)",
+		"Bash(git push *)",
+		"Bash(git * push)",
+		"Bash(git * push *)",
 		"--output-format", "json",
 	}
-	if strings.TrimSpace(opts.model) != "" {
-		args = append(args, "--model", strings.TrimSpace(opts.model))
-	}
-	if strings.TrimSpace(opts.effort) != "" {
-		args = append(args, "--effort", strings.TrimSpace(opts.effort))
-	}
+	args = appendOptionalFlag(args, "--model", opts.model)
+	args = appendOptionalFlag(args, "--effort", opts.effort)
 	for _, dir := range addDirs {
 		args = append(args, "--add-dir", dir)
 	}
@@ -307,30 +336,48 @@ func gitOutput(ctx context.Context, d envDeps, dir string, args ...string) (stri
 	return strings.TrimSpace(out.String()), nil
 }
 
+func gitResolvedPath(ctx context.Context, d envDeps, dir, revParseFlag string) (string, error) {
+	raw, err := gitOutput(ctx, d, dir, "rev-parse", revParseFlag)
+	if err != nil {
+		return "", err
+	}
+	abs, err := resolvePath(raw, dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(abs), nil
+}
+
 func verifyLinkedWorktree(ctx context.Context, d envDeps, dir string) error {
-	gitDir, err := gitOutput(ctx, d, dir, "rev-parse", "--git-dir")
+	absGitDir, err := gitResolvedPath(ctx, d, dir, "--git-dir")
 	if err != nil {
 		return fmt.Errorf("無法確認 git worktree：%w", err)
 	}
-	commonDir, err := gitOutput(ctx, d, dir, "rev-parse", "--git-common-dir")
+	absCommonDir, err := gitResolvedPath(ctx, d, dir, "--git-common-dir")
 	if err != nil {
 		return fmt.Errorf("無法確認 git common dir：%w", err)
 	}
-	absGitDir, err := resolvePath(gitDir, dir)
-	if err != nil {
-		return err
-	}
-	absCommonDir, err := resolvePath(commonDir, dir)
-	if err != nil {
-		return err
-	}
-	if filepath.Clean(absGitDir) == filepath.Clean(absCommonDir) {
+	if absGitDir == absCommonDir {
 		return errors.New("-cwd 必須指向獨立 git worktree，不可直接指向主工作目錄；請改用 -base 與 -branch")
+	}
+	repoCommonDir, err := gitResolvedPath(ctx, d, d.workDir, "--git-common-dir")
+	if err != nil {
+		return fmt.Errorf("無法確認主儲存庫 git 目錄：%w", err)
+	}
+	if absCommonDir != repoCommonDir {
+		return errors.New("-cwd 必須屬於目前儲存庫的獨立 git worktree")
+	}
+	branch, err := gitOutput(ctx, d, dir, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return fmt.Errorf("無法確認 worktree 分支：%w", err)
+	}
+	if branch == "" || branch == "HEAD" {
+		return errors.New("-cwd 的 worktree 不可處於 detached HEAD，必須切在專屬分支上")
 	}
 	return nil
 }
 
-func prepareWorktreePath(rawPath, branch, baseDir string) (string, error) {
+func allocateWorktreePath(rawPath, branch, baseDir string) (string, error) {
 	if strings.TrimSpace(rawPath) != "" {
 		abs, err := resolvePath(rawPath, baseDir)
 		if err != nil {
@@ -341,15 +388,42 @@ func prepareWorktreePath(rawPath, branch, baseDir string) (string, error) {
 		}
 		return abs, nil
 	}
-	parent, err := os.MkdirTemp("", "kuramai-claudeimpl-wt-*")
+	dir, err := os.MkdirTemp("", "kuramai-claudeimpl-wt-"+sanitizeName(branch)+"-*")
 	if err != nil {
 		return "", err
 	}
-	absParent, err := filepath.Abs(parent)
-	if err != nil {
-		return "", err
+	return filepath.Abs(dir)
+}
+
+func validateTargetInput(ctx context.Context, wt worktreeOptions, d envDeps) (string, error) {
+	if strings.TrimSpace(wt.cwd) != "" {
+		targetDir, err := resolveExistingDir(wt.cwd, d.workDir)
+		if err != nil {
+			return "", fmt.Errorf("-cwd 無效：%w", err)
+		}
+		if err := verifyLinkedWorktree(ctx, d, targetDir); err != nil {
+			return "", err
+		}
+		return targetDir, nil
 	}
-	return filepath.Join(absParent, sanitizeName(branch)), nil
+	if _, err := gitOutput(ctx, d, d.workDir, "rev-parse", "--verify", wt.base+"^{commit}"); err != nil {
+		return "", fmt.Errorf("基準參考無效：%w", err)
+	}
+	return "", nil
+}
+
+func createWorktree(ctx context.Context, wt worktreeOptions, d envDeps) (string, error) {
+	wtPath, err := allocateWorktreePath(wt.worktree, wt.branch, d.workDir)
+	if err != nil {
+		return "", fmt.Errorf("準備 worktree 路徑失敗：%w", err)
+	}
+	if _, err := gitOutput(ctx, d, d.workDir, "worktree", "add", "-b", wt.branch, wtPath, wt.base); err != nil {
+		if strings.TrimSpace(wt.worktree) == "" {
+			_ = os.RemoveAll(wtPath)
+		}
+		return "", fmt.Errorf("建立 worktree 失敗：%w", err)
+	}
+	return wtPath, nil
 }
 
 func createRunDir(parent string) (string, bool, error) {
@@ -387,6 +461,82 @@ func parseClaudeResult(raw []byte) (claudeJSONResult, error) {
 	return res, nil
 }
 
+func executeClaude(ctx context.Context, d envDeps, claudeBin, targetDir, runDir string, opts options, addDirs []string, promptText string) (claudeJSONResult, error) {
+	jsonPath := filepath.Join(runDir, "result.json")
+	errLogPath := filepath.Join(runDir, "stderr.log")
+
+	jsonFile, err := os.Create(jsonPath)
+	if err != nil {
+		return claudeJSONResult{}, fmt.Errorf("建立輸出檔 %s 失敗：%w", jsonPath, err)
+	}
+	errFile, err := os.Create(errLogPath)
+	if err != nil {
+		_ = jsonFile.Close()
+		return claudeJSONResult{}, fmt.Errorf("建立日誌檔 %s 失敗：%w", errLogPath, err)
+	}
+
+	var baseEnv []string
+	if d.environ != nil {
+		baseEnv = d.environ()
+	}
+	cmdErr := d.runCmd(ctx, commandSpec{
+		dir:    targetDir,
+		name:   claudeBin,
+		args:   claudeArgs(opts, addDirs),
+		env:    cleanClaudeEnv(baseEnv),
+		stdin:  strings.NewReader(promptText),
+		stdout: jsonFile,
+		stderr: errFile,
+	})
+	_ = jsonFile.Close()
+	_ = errFile.Close()
+
+	rawJSON, readErr := os.ReadFile(jsonPath)
+	parsed, parseErr := parseClaudeResult(rawJSON)
+
+	if cmdErr != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return claudeJSONResult{}, fmt.Errorf("claude 執行逾時（%s）", opts.timeout)
+		}
+		if parseErr == nil && strings.TrimSpace(parsed.Result) != "" {
+			return claudeJSONResult{}, fmt.Errorf("claude 執行失敗：%w（%s）", cmdErr, strings.TrimSpace(parsed.Result))
+		}
+		return claudeJSONResult{}, fmt.Errorf("claude 執行失敗：%w", cmdErr)
+	}
+	if readErr != nil {
+		return claudeJSONResult{}, fmt.Errorf("讀取輸出檔失敗：%w", readErr)
+	}
+	if parseErr != nil {
+		return claudeJSONResult{}, parseErr
+	}
+	if parsed.IsError || (parsed.Subtype != "" && parsed.Subtype != "success") {
+		return claudeJSONResult{}, fmt.Errorf("claude 回報失敗（subtype=%s）：%s", parsed.Subtype, strings.TrimSpace(parsed.Result))
+	}
+	if strings.TrimSpace(parsed.Result) == "" {
+		return claudeJSONResult{}, errors.New("claude 回傳結果為空")
+	}
+	return parsed, nil
+}
+
+func reportSuccess(ctx context.Context, d envDeps, targetDir, runDir string, keepRunDir bool, parsed claudeJSONResult) error {
+	if _, err := fmt.Fprintln(d.stdout, strings.TrimSpace(parsed.Result)); err != nil {
+		return fmt.Errorf("寫出結果失敗：%w", err)
+	}
+	branchOut, _ := gitOutput(ctx, d, targetDir, "rev-parse", "--abbrev-ref", "HEAD")
+	headOut, _ := gitOutput(ctx, d, targetDir, "rev-parse", "--short", "HEAD")
+	_, _ = fmt.Fprintf(d.stderr, "worktree=%s branch=%s head=%s\n", targetDir, branchOut, headOut)
+	_, _ = fmt.Fprintf(d.stderr, "claudeimpl 完成：turns=%d duration=%s cost=$%.4f denials=%d\n",
+		parsed.NumTurns,
+		(time.Duration(parsed.DurationMS) * time.Millisecond).Round(time.Millisecond),
+		parsed.TotalCostUSD,
+		len(parsed.PermissionDenials),
+	)
+	if keepRunDir {
+		_, _ = fmt.Fprintf(d.stderr, "輸出與日誌保留於：%s\n", runDir)
+	}
+	return nil
+}
+
 func run(ctx context.Context, args []string, d envDeps) int {
 	opts, err := parseFlags(args, d.stderr)
 	if err != nil {
@@ -409,22 +559,13 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		return 1
 	}
 
-	var targetDir string
-	if strings.TrimSpace(opts.cwd) != "" {
-		targetDir, err = resolveExistingDir(opts.cwd, d.workDir)
-		if err != nil {
-			_, _ = fmt.Fprintf(d.stderr, "-cwd 無效：%v\n", err)
-			return 1
-		}
-		if err := verifyLinkedWorktree(ctx, d, targetDir); err != nil {
-			_, _ = fmt.Fprintf(d.stderr, "%v\n", err)
-			return 1
-		}
-	} else {
-		if _, err := gitOutput(ctx, d, d.workDir, "rev-parse", "--verify", opts.base+"^{commit}"); err != nil {
-			_, _ = fmt.Fprintf(d.stderr, "基準參考無效：%v\n", err)
-			return 1
-		}
+	jobCtx, cancel := context.WithTimeout(ctx, opts.timeout)
+	defer cancel()
+
+	targetDir, err := validateTargetInput(jobCtx, opts.wt, d)
+	if err != nil {
+		_, _ = fmt.Fprintf(d.stderr, "%v\n", err)
+		return 1
 	}
 
 	promptText, err := loadPrompt(opts, d)
@@ -433,9 +574,17 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		return 1
 	}
 
+	if targetDir == "" {
+		targetDir, err = createWorktree(jobCtx, opts.wt, d)
+		if err != nil {
+			_, _ = fmt.Fprintf(d.stderr, "%v\n", err)
+			return 1
+		}
+	}
+
 	runDir, isTemp, err := createRunDir(opts.outDir)
 	if err != nil {
-		_, _ = fmt.Fprintf(d.stderr, "建立輸出目錄失敗：%v\n", err)
+		_, _ = fmt.Fprintf(d.stderr, "建立輸出目錄失敗：%v\nworktree=%s\n", err, targetDir)
 		return 1
 	}
 	keepRunDir := true
@@ -445,100 +594,17 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		}
 	}()
 
-	if targetDir == "" {
-		wtPath, err := prepareWorktreePath(opts.worktree, opts.branch, d.workDir)
-		if err != nil {
-			_, _ = fmt.Fprintf(d.stderr, "準備 worktree 路徑失敗：%v\n", err)
-			return 1
-		}
-		if _, err := gitOutput(ctx, d, d.workDir, "worktree", "add", "-b", opts.branch, wtPath, opts.base); err != nil {
-			_, _ = fmt.Fprintf(d.stderr, "建立 worktree 失敗：%v\n", err)
-			return 1
-		}
-		targetDir = wtPath
-	}
-
-	failWithContext := func(format string, fmtArgs ...any) int {
-		_, _ = fmt.Fprintf(d.stderr, format+"\n", fmtArgs...)
-		_, _ = fmt.Fprintf(d.stderr, "worktree=%s，輸出與日誌保留於：%s\n", targetDir, runDir)
+	parsed, err := executeClaude(jobCtx, d, claudeBin, targetDir, runDir, opts, addDirs, promptText)
+	if err != nil {
+		_, _ = fmt.Fprintf(d.stderr, "%v\nworktree=%s，輸出與日誌保留於：%s\n", err, targetDir, runDir)
 		return 1
 	}
 
-	jsonPath := filepath.Join(runDir, "result.json")
-	errLogPath := filepath.Join(runDir, "stderr.log")
-
-	jsonFile, err := os.Create(jsonPath)
-	if err != nil {
-		return failWithContext("建立輸出檔 %s 失敗：%v", jsonPath, err)
-	}
-	errFile, err := os.Create(errLogPath)
-	if err != nil {
-		_ = jsonFile.Close()
-		return failWithContext("建立日誌檔 %s 失敗：%v", errLogPath, err)
-	}
-
-	jobCtx, cancel := context.WithTimeout(ctx, opts.timeout)
-	defer cancel()
-
-	var baseEnv []string
-	if d.environ != nil {
-		baseEnv = d.environ()
-	}
-	cmdErr := d.runCmd(jobCtx, commandSpec{
-		dir:    targetDir,
-		name:   claudeBin,
-		args:   claudeArgs(opts, addDirs),
-		env:    cleanClaudeEnv(baseEnv),
-		stdin:  strings.NewReader(promptText),
-		stdout: jsonFile,
-		stderr: errFile,
-	})
-	_ = jsonFile.Close()
-	_ = errFile.Close()
-
-	rawJSON, readErr := os.ReadFile(jsonPath)
-	parsed, parseErr := parseClaudeResult(rawJSON)
-
-	if cmdErr != nil {
-		if errors.Is(jobCtx.Err(), context.DeadlineExceeded) {
-			return failWithContext("Claude Code 執行逾時（%s）", opts.timeout)
-		}
-		if parseErr == nil && strings.TrimSpace(parsed.Result) != "" {
-			return failWithContext("Claude Code 執行失敗：%v（%s）", cmdErr, strings.TrimSpace(parsed.Result))
-		}
-		return failWithContext("Claude Code 執行失敗：%v", cmdErr)
-	}
-	if readErr != nil {
-		return failWithContext("讀取輸出檔失敗：%v", readErr)
-	}
-	if parseErr != nil {
-		return failWithContext("%v", parseErr)
-	}
-	if parsed.IsError || (parsed.Subtype != "" && parsed.Subtype != "success") {
-		return failWithContext("Claude Code 回報失敗（subtype=%s）：%s", parsed.Subtype, strings.TrimSpace(parsed.Result))
-	}
-	resultText := strings.TrimSpace(parsed.Result)
-	if resultText == "" {
-		return failWithContext("Claude Code 回傳結果為空")
-	}
-
-	if _, err := fmt.Fprintln(d.stdout, resultText); err != nil {
-		return failWithContext("寫出結果失敗：%v", err)
-	}
-
 	keepRunDir = !isTemp || opts.keepLogs
-
-	branchOut, _ := gitOutput(ctx, d, targetDir, "rev-parse", "--abbrev-ref", "HEAD")
-	headOut, _ := gitOutput(ctx, d, targetDir, "rev-parse", "--short", "HEAD")
-	_, _ = fmt.Fprintf(d.stderr, "worktree=%s branch=%s head=%s\n", targetDir, branchOut, headOut)
-	_, _ = fmt.Fprintf(d.stderr, "claudeimpl 完成：turns=%d duration=%s cost=$%.4f denials=%d\n",
-		parsed.NumTurns,
-		(time.Duration(parsed.DurationMS) * time.Millisecond).Round(time.Millisecond),
-		parsed.TotalCostUSD,
-		len(parsed.PermissionDenials),
-	)
-	if keepRunDir {
-		_, _ = fmt.Fprintf(d.stderr, "輸出與日誌保留於：%s\n", runDir)
+	if err := reportSuccess(jobCtx, d, targetDir, runDir, keepRunDir, parsed); err != nil {
+		keepRunDir = true
+		_, _ = fmt.Fprintf(d.stderr, "%v\nworktree=%s，輸出與日誌保留於：%s\n", err, targetDir, runDir)
+		return 1
 	}
 	return 0
 }
