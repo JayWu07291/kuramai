@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 type stubRunner struct {
 	seenGit       [][]string
+	seenGitEnv    [][]string
 	claudeDir     string
 	claudeBin     string
 	claudeArgs    []string
@@ -30,36 +32,30 @@ type stubRunner struct {
 	repoWorkDir   string
 }
 
-func fallback(val, def string) string {
-	if val != "" {
-		return val
-	}
-	return def
-}
-
 func (s *stubRunner) run(_ context.Context, spec commandSpec) error {
 	if spec.name == "git" {
 		s.seenGit = append(s.seenGit, slices.Clone(spec.args))
+		s.seenGitEnv = append(s.seenGitEnv, slices.Clone(spec.env))
 		if len(spec.args) >= 2 && spec.args[0] == "rev-parse" {
 			switch spec.args[1] {
 			case "--verify":
 				_, _ = io.WriteString(spec.stdout, "1111111111111111111111111111111111111111\n")
 				return nil
 			case "--git-dir":
-				_, _ = io.WriteString(spec.stdout, fallback(s.gitDir, "/repo/.git/worktrees/wt-1")+"\n")
+				_, _ = io.WriteString(spec.stdout, s.gitDir+"\n")
 				return nil
 			case "--git-common-dir":
-				if s.repoWorkDir != "" && spec.dir == s.repoWorkDir {
-					_, _ = io.WriteString(spec.stdout, fallback(s.repoCommonDir, "/repo/.git")+"\n")
+				if spec.dir == s.repoWorkDir {
+					_, _ = io.WriteString(spec.stdout, s.repoCommonDir+"\n")
 					return nil
 				}
-				_, _ = io.WriteString(spec.stdout, fallback(s.commonDir, "/repo/.git")+"\n")
+				_, _ = io.WriteString(spec.stdout, s.commonDir+"\n")
 				return nil
 			case "--abbrev-ref":
-				_, _ = io.WriteString(spec.stdout, fallback(s.branchName, "feat/ticket-1")+"\n")
+				_, _ = io.WriteString(spec.stdout, s.branchName+"\n")
 				return nil
 			case "--short":
-				_, _ = io.WriteString(spec.stdout, fallback(s.headSHA, "abc1234")+"\n")
+				_, _ = io.WriteString(spec.stdout, s.headSHA+"\n")
 				return nil
 			}
 		}
@@ -104,6 +100,12 @@ func newTestDeps(t *testing.T, stdin string, runner *stubRunner) (envDeps, *byte
 	if runner.gitDir == "" {
 		runner.gitDir = filepath.Join(workDir, ".git", "worktrees", "wt-1")
 	}
+	if runner.branchName == "" {
+		runner.branchName = "feat/ticket-1"
+	}
+	if runner.headSHA == "" {
+		runner.headSHA = "abc1234"
+	}
 	return envDeps{
 		workDir: workDir,
 		stdin:   strings.NewReader(stdin),
@@ -112,6 +114,9 @@ func newTestDeps(t *testing.T, stdin string, runner *stubRunner) (envDeps, *byte
 		environ: func() []string {
 			return []string{
 				"PATH=/usr/bin",
+				"GIT_DIR=/bad/.git",
+				"GIT_WORK_TREE=/bad",
+				"GIT_INDEX_FILE=/bad/index",
 				"CLAUDECODE=1",
 				"CLAUDE_CODE_ENTRYPOINT=cli",
 				"CLAUDE_PROJECT_DIR=/tmp/old",
@@ -140,6 +145,17 @@ func assertNoWorktreeCommand(t *testing.T, seenGit [][]string) {
 	for _, g := range seenGit {
 		if len(g) > 0 && g[0] == "worktree" {
 			t.Errorf("unexpected git worktree command: %v", g)
+		}
+	}
+}
+
+func assertNoEnvPrefix(t *testing.T, env, blocked []string) {
+	t.Helper()
+	for _, kv := range env {
+		for _, prefix := range blocked {
+			if strings.HasPrefix(kv, prefix) {
+				t.Errorf("unexpected leaked env %q", kv)
+			}
 		}
 	}
 }
@@ -195,8 +211,10 @@ func TestRunCreatesWorktreeStripsNoiseAndPrintsConciseSummary(t *testing.T) {
 		"--disallowedTools",
 		"Bash(wrangler *)",
 		"Bash(npx wrangler *)",
+		"Bash(pnpm wrangler *)",
 		"Bash(pnpm exec wrangler *)",
 		"Bash(pnpm dlx wrangler *)",
+		"Bash(npm exec *wrangler*)",
 		"Bash(git push)",
 		"Bash(git push *)",
 		"Bash(git * push)",
@@ -211,7 +229,8 @@ func TestRunCreatesWorktreeStripsNoiseAndPrintsConciseSummary(t *testing.T) {
 		t.Errorf("claude args mismatch:\ngot:  %q\nwant: %q", runner.claudeArgs, wantArgs)
 	}
 
-	blockedPrefixes := []string{
+	gitBlocked := []string{"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE="}
+	claudeBlocked := append(slices.Clone(gitBlocked),
 		"CLAUDECODE=",
 		"CLAUDE_CODE_ENTRYPOINT=",
 		"CLAUDE_PROJECT_DIR=",
@@ -222,13 +241,10 @@ func TestRunCreatesWorktreeStripsNoiseAndPrintsConciseSummary(t *testing.T) {
 		"CLAUDE_CODE_USE_BEDROCK=",
 		"CLAUDE_CODE_USE_VERTEX=",
 		"CLAUDE_CODE_USE_FOUNDRY=",
-	}
-	for _, kv := range runner.claudeEnv {
-		for _, prefix := range blockedPrefixes {
-			if strings.HasPrefix(kv, prefix) {
-				t.Errorf("unexpected leaked env %q", kv)
-			}
-		}
+	)
+	assertNoEnvPrefix(t, runner.claudeEnv, claudeBlocked)
+	for _, env := range runner.seenGitEnv {
+		assertNoEnvPrefix(t, env, gitBlocked)
 	}
 	if !slices.Contains(runner.claudeEnv, "KEEP_ME=ok") {
 		t.Errorf("expected KEEP_ME=ok in env, got %v", runner.claudeEnv)
@@ -245,7 +261,7 @@ func TestRunCreatesWorktreeStripsNoiseAndPrintsConciseSummary(t *testing.T) {
 	if got := stdout.String(); got != "Implemented #42\nTests: go test ./... pass\n" {
 		t.Errorf("stdout = %q", got)
 	}
-	if !strings.Contains(stderr.String(), "worktree="+wtDir) ||
+	if !strings.Contains(stderr.String(), "worktree="+wtDir+" origin=created") ||
 		!strings.Contains(stderr.String(), "branch=feat/ticket-42") ||
 		!strings.Contains(stderr.String(), "head=9f8e7d6") ||
 		!strings.Contains(stderr.String(), "turns=5") {
@@ -272,6 +288,9 @@ func TestRunWithExistingLinkedWorktreeAndStdinPrompt(t *testing.T) {
 	}
 	if stdout.String() != "done\n" {
 		t.Errorf("stdout = %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "worktree="+existingDir+" origin=reused") {
+		t.Errorf("expected origin=reused in stderr:\n%s", stderr.String())
 	}
 	assertNoWorktreeCommand(t, runner.seenGit)
 }
@@ -318,47 +337,65 @@ func TestRunRejectsInvalidCwdWorktrees(t *testing.T) {
 }
 
 func TestRunFlagValidationAndMissingClaude(t *testing.T) {
-	t.Run("missing cwd and base/branch", func(t *testing.T) {
-		deps, _, stderr := newTestDeps(t, "hi", &stubRunner{})
-		if code := run(context.Background(), nil, deps); code != 1 {
-			t.Fatalf("code = %d, want 1", code)
-		}
-		if !strings.Contains(stderr.String(), "參數錯誤") {
-			t.Errorf("stderr = %q", stderr.String())
-		}
-	})
+	cases := []struct {
+		name        string
+		stdin       string
+		args        func(t *testing.T) []string
+		missingBin  bool
+		wantCode    int
+		wantError   string
+		noWorktrees bool
+	}{
+		{
+			name:      "missing cwd and base/branch",
+			stdin:     "hi",
+			args:      func(*testing.T) []string { return nil },
+			wantCode:  1,
+			wantError: "參數錯誤",
+		},
+		{
+			name:      "cwd conflicts with base",
+			stdin:     "hi",
+			args:      func(t *testing.T) []string { return []string{"-cwd", t.TempDir(), "-base", "main", "-branch", "x"} },
+			wantCode:  1,
+			wantError: "不可與",
+		},
+		{
+			name:       "missing claude binary returns exit 2",
+			stdin:      "hi",
+			args:       func(t *testing.T) []string { return []string{"-cwd", t.TempDir()} },
+			missingBin: true,
+			wantCode:   exitClaudeMiss,
+			wantError:  "找不到 claude",
+		},
+		{
+			name:        "empty prompt rejected before creating worktree",
+			stdin:       "   \n",
+			args:        func(*testing.T) []string { return []string{"-base", "main", "-branch", "feat/x"} },
+			wantCode:    1,
+			wantError:   "prompt 不可為空",
+			noWorktrees: true,
+		},
+	}
 
-	t.Run("cwd conflicts with base", func(t *testing.T) {
-		deps, _, stderr := newTestDeps(t, "hi", &stubRunner{})
-		code := run(context.Background(), []string{"-cwd", t.TempDir(), "-base", "main", "-branch", "x"}, deps)
-		if code != 1 {
-			t.Fatalf("code = %d, want 1", code)
-		}
-		if !strings.Contains(stderr.String(), "不可與") {
-			t.Errorf("stderr = %q", stderr.String())
-		}
-	})
-
-	t.Run("missing claude binary returns exit 2", func(t *testing.T) {
-		deps, _, _ := newTestDeps(t, "hi", &stubRunner{})
-		deps.lookPath = func(string) (string, error) { return "", errors.New("not found") }
-		if code := run(context.Background(), []string{"-cwd", t.TempDir()}, deps); code != exitClaudeMiss {
-			t.Fatalf("code = %d, want %d", code, exitClaudeMiss)
-		}
-	})
-
-	t.Run("empty prompt rejected before creating worktree", func(t *testing.T) {
-		runner := &stubRunner{}
-		deps, _, stderr := newTestDeps(t, "   \n", runner)
-		code := run(context.Background(), []string{"-base", "main", "-branch", "feat/x"}, deps)
-		if code != 1 {
-			t.Fatalf("code = %d, want 1", code)
-		}
-		if !strings.Contains(stderr.String(), "prompt 不可為空") {
-			t.Errorf("stderr = %q", stderr.String())
-		}
-		assertNoWorktreeCommand(t, runner.seenGit)
-	})
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &stubRunner{}
+			deps, _, stderr := newTestDeps(t, tc.stdin, runner)
+			if tc.missingBin {
+				deps.lookPath = func(string) (string, error) { return "", errors.New("not found") }
+			}
+			if code := run(context.Background(), tc.args(t), deps); code != tc.wantCode {
+				t.Fatalf("code = %d, want %d", code, tc.wantCode)
+			}
+			if !strings.Contains(stderr.String(), tc.wantError) {
+				t.Errorf("stderr = %q, want %q", stderr.String(), tc.wantError)
+			}
+			if tc.noWorktrees {
+				assertNoWorktreeCommand(t, runner.seenGit)
+			}
+		})
+	}
 }
 
 func TestRunPropagatesClaudeErrorAndReportsWorktreeAndLogs(t *testing.T) {
@@ -398,11 +435,19 @@ func TestRunPropagatesClaudeErrorAndReportsWorktreeAndLogs(t *testing.T) {
 				t.Errorf("expected empty stdout on error, got %q", stdout.String())
 			}
 			if !strings.Contains(stderr.String(), tc.wantError) ||
-				!strings.Contains(stderr.String(), "worktree="+wtDir) ||
+				!strings.Contains(stderr.String(), "worktree="+wtDir+" origin=created") ||
 				!strings.Contains(stderr.String(), "日誌保留於") {
 				t.Errorf("stderr = %q", stderr.String())
 			}
 		})
+	}
+}
+
+func TestConfigureProcessTreeSetsCancelHook(t *testing.T) {
+	cmd := exec.Command("git", "--version")
+	configureProcessTree(cmd)
+	if cmd.Cancel == nil {
+		t.Fatal("expected configureProcessTree to set cmd.Cancel")
 	}
 }
 

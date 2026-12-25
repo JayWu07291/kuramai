@@ -58,6 +58,19 @@ func (w worktreeOptions) validate() error {
 	return nil
 }
 
+type worktreeTarget struct {
+	dir     string
+	reused  bool
+	created bool
+}
+
+type runPaths struct {
+	worktree string
+	runDir   string
+	isTemp   bool
+	keepLogs bool
+}
+
 type options struct {
 	wt         worktreeOptions
 	promptFile string
@@ -121,6 +134,7 @@ func execCommand(ctx context.Context, spec commandSpec) error {
 	cmd.Stdout = spec.stdout
 	cmd.Stderr = spec.stderr
 	cmd.WaitDelay = waitDelay
+	configureProcessTree(cmd)
 	return cmd.Run()
 }
 
@@ -254,29 +268,42 @@ func loadPrompt(opts options, d envDeps) (string, error) {
 	return text, nil
 }
 
-func cleanClaudeEnv(base []string) []string {
+func filterEnv(base []string, blocked map[string]bool) []string {
 	filtered := make([]string, 0, len(base))
 	for _, entry := range base {
 		key, _, ok := strings.Cut(entry, "=")
-		if !ok {
-			continue
-		}
-		switch strings.ToUpper(key) {
-		case "CLAUDECODE",
-			"CLAUDE_CODE_ENTRYPOINT",
-			"CLAUDE_PROJECT_DIR",
-			"CLAUDE_CODE_SIMPLE",
-			"ANTHROPIC_API_KEY",
-			"ANTHROPIC_AUTH_TOKEN",
-			"ANTHROPIC_BASE_URL",
-			"CLAUDE_CODE_USE_BEDROCK",
-			"CLAUDE_CODE_USE_VERTEX",
-			"CLAUDE_CODE_USE_FOUNDRY":
+		if !ok || blocked[strings.ToUpper(key)] {
 			continue
 		}
 		filtered = append(filtered, entry)
 	}
 	return filtered
+}
+
+func cleanGitEnv(base []string) []string {
+	return filterEnv(base, map[string]bool{
+		"GIT_DIR":        true,
+		"GIT_WORK_TREE":  true,
+		"GIT_INDEX_FILE": true,
+	})
+}
+
+func cleanClaudeEnv(base []string) []string {
+	return filterEnv(base, map[string]bool{
+		"GIT_DIR":                 true,
+		"GIT_WORK_TREE":           true,
+		"GIT_INDEX_FILE":          true,
+		"CLAUDECODE":              true,
+		"CLAUDE_CODE_ENTRYPOINT":  true,
+		"CLAUDE_PROJECT_DIR":      true,
+		"CLAUDE_CODE_SIMPLE":      true,
+		"ANTHROPIC_API_KEY":       true,
+		"ANTHROPIC_AUTH_TOKEN":    true,
+		"ANTHROPIC_BASE_URL":      true,
+		"CLAUDE_CODE_USE_BEDROCK": true,
+		"CLAUDE_CODE_USE_VERTEX":  true,
+		"CLAUDE_CODE_USE_FOUNDRY": true,
+	})
 }
 
 func appendOptionalFlag(args []string, flagName, value string) []string {
@@ -301,8 +328,10 @@ func claudeArgs(opts options, addDirs []string) []string {
 		"--disallowedTools",
 		"Bash(wrangler *)",
 		"Bash(npx wrangler *)",
+		"Bash(pnpm wrangler *)",
 		"Bash(pnpm exec wrangler *)",
 		"Bash(pnpm dlx wrangler *)",
+		"Bash(npm exec *wrangler*)",
 		"Bash(git push)",
 		"Bash(git push *)",
 		"Bash(git * push)",
@@ -317,12 +346,20 @@ func claudeArgs(opts options, addDirs []string) []string {
 	return args
 }
 
+func currentEnv(d envDeps) []string {
+	if d.environ == nil {
+		return nil
+	}
+	return d.environ()
+}
+
 func gitOutput(ctx context.Context, d envDeps, dir string, args ...string) (string, error) {
 	var out, errBuf bytes.Buffer
 	err := d.runCmd(ctx, commandSpec{
 		dir:    dir,
 		name:   "git",
 		args:   args,
+		env:    cleanGitEnv(currentEnv(d)),
 		stdout: &out,
 		stderr: &errBuf,
 	})
@@ -395,35 +432,35 @@ func allocateWorktreePath(rawPath, branch, baseDir string) (string, error) {
 	return filepath.Abs(dir)
 }
 
-func validateTargetInput(ctx context.Context, wt worktreeOptions, d envDeps) (string, error) {
+func resolveWorktreeTarget(ctx context.Context, wt worktreeOptions, d envDeps) (worktreeTarget, error) {
 	if strings.TrimSpace(wt.cwd) != "" {
 		targetDir, err := resolveExistingDir(wt.cwd, d.workDir)
 		if err != nil {
-			return "", fmt.Errorf("-cwd 無效：%w", err)
+			return worktreeTarget{}, fmt.Errorf("-cwd 無效：%w", err)
 		}
 		if err := verifyLinkedWorktree(ctx, d, targetDir); err != nil {
-			return "", err
+			return worktreeTarget{}, err
 		}
-		return targetDir, nil
+		return worktreeTarget{dir: targetDir, reused: true}, nil
 	}
 	if _, err := gitOutput(ctx, d, d.workDir, "rev-parse", "--verify", wt.base+"^{commit}"); err != nil {
-		return "", fmt.Errorf("基準參考無效：%w", err)
+		return worktreeTarget{}, fmt.Errorf("基準參考無效：%w", err)
 	}
-	return "", nil
+	return worktreeTarget{}, nil
 }
 
-func createWorktree(ctx context.Context, wt worktreeOptions, d envDeps) (string, error) {
+func createWorktree(ctx context.Context, wt worktreeOptions, d envDeps) (worktreeTarget, error) {
 	wtPath, err := allocateWorktreePath(wt.worktree, wt.branch, d.workDir)
 	if err != nil {
-		return "", fmt.Errorf("準備 worktree 路徑失敗：%w", err)
+		return worktreeTarget{}, fmt.Errorf("準備 worktree 路徑失敗：%w", err)
 	}
 	if _, err := gitOutput(ctx, d, d.workDir, "worktree", "add", "-b", wt.branch, wtPath, wt.base); err != nil {
 		if strings.TrimSpace(wt.worktree) == "" {
 			_ = os.RemoveAll(wtPath)
 		}
-		return "", fmt.Errorf("建立 worktree 失敗：%w", err)
+		return worktreeTarget{}, fmt.Errorf("建立 worktree 失敗：%w", err)
 	}
-	return wtPath, nil
+	return worktreeTarget{dir: wtPath, created: true}, nil
 }
 
 func createRunDir(parent string) (string, bool, error) {
@@ -461,9 +498,9 @@ func parseClaudeResult(raw []byte) (claudeJSONResult, error) {
 	return res, nil
 }
 
-func executeClaude(ctx context.Context, d envDeps, claudeBin, targetDir, runDir string, opts options, addDirs []string, promptText string) (claudeJSONResult, error) {
-	jsonPath := filepath.Join(runDir, "result.json")
-	errLogPath := filepath.Join(runDir, "stderr.log")
+func executeClaude(ctx context.Context, d envDeps, claudeBin string, paths runPaths, opts options, addDirs []string, promptText string) (claudeJSONResult, error) {
+	jsonPath := filepath.Join(paths.runDir, "result.json")
+	errLogPath := filepath.Join(paths.runDir, "stderr.log")
 
 	jsonFile, err := os.Create(jsonPath)
 	if err != nil {
@@ -475,15 +512,11 @@ func executeClaude(ctx context.Context, d envDeps, claudeBin, targetDir, runDir 
 		return claudeJSONResult{}, fmt.Errorf("建立日誌檔 %s 失敗：%w", errLogPath, err)
 	}
 
-	var baseEnv []string
-	if d.environ != nil {
-		baseEnv = d.environ()
-	}
 	cmdErr := d.runCmd(ctx, commandSpec{
-		dir:    targetDir,
+		dir:    paths.worktree,
 		name:   claudeBin,
 		args:   claudeArgs(opts, addDirs),
-		env:    cleanClaudeEnv(baseEnv),
+		env:    cleanClaudeEnv(currentEnv(d)),
 		stdin:  strings.NewReader(promptText),
 		stdout: jsonFile,
 		stderr: errFile,
@@ -518,21 +551,35 @@ func executeClaude(ctx context.Context, d envDeps, claudeBin, targetDir, runDir 
 	return parsed, nil
 }
 
-func reportSuccess(ctx context.Context, d envDeps, targetDir, runDir string, keepRunDir bool, parsed claudeJSONResult) error {
+func worktreeOriginLabel(t worktreeTarget) string {
+	if t.created {
+		return "created"
+	}
+	return "reused"
+}
+
+func reportFailure(stderr io.Writer, err error, target worktreeTarget, paths runPaths) int {
+	_, _ = fmt.Fprintf(stderr, "%v\nworktree=%s origin=%s，輸出與日誌保留於：%s\n",
+		err, paths.worktree, worktreeOriginLabel(target), paths.runDir)
+	return 1
+}
+
+func reportSuccess(ctx context.Context, d envDeps, target worktreeTarget, paths runPaths, parsed claudeJSONResult) error {
 	if _, err := fmt.Fprintln(d.stdout, strings.TrimSpace(parsed.Result)); err != nil {
 		return fmt.Errorf("寫出結果失敗：%w", err)
 	}
-	branchOut, _ := gitOutput(ctx, d, targetDir, "rev-parse", "--abbrev-ref", "HEAD")
-	headOut, _ := gitOutput(ctx, d, targetDir, "rev-parse", "--short", "HEAD")
-	_, _ = fmt.Fprintf(d.stderr, "worktree=%s branch=%s head=%s\n", targetDir, branchOut, headOut)
+	branchOut, _ := gitOutput(ctx, d, paths.worktree, "rev-parse", "--abbrev-ref", "HEAD")
+	headOut, _ := gitOutput(ctx, d, paths.worktree, "rev-parse", "--short", "HEAD")
+	_, _ = fmt.Fprintf(d.stderr, "worktree=%s origin=%s branch=%s head=%s\n",
+		paths.worktree, worktreeOriginLabel(target), branchOut, headOut)
 	_, _ = fmt.Fprintf(d.stderr, "claudeimpl 完成：turns=%d duration=%s cost=$%.4f denials=%d\n",
 		parsed.NumTurns,
 		(time.Duration(parsed.DurationMS) * time.Millisecond).Round(time.Millisecond),
 		parsed.TotalCostUSD,
 		len(parsed.PermissionDenials),
 	)
-	if keepRunDir {
-		_, _ = fmt.Fprintf(d.stderr, "輸出與日誌保留於：%s\n", runDir)
+	if paths.keepLogs {
+		_, _ = fmt.Fprintf(d.stderr, "輸出與日誌保留於：%s\n", paths.runDir)
 	}
 	return nil
 }
@@ -562,7 +609,7 @@ func run(ctx context.Context, args []string, d envDeps) int {
 	jobCtx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
 
-	targetDir, err := validateTargetInput(jobCtx, opts.wt, d)
+	target, err := resolveWorktreeTarget(jobCtx, opts.wt, d)
 	if err != nil {
 		_, _ = fmt.Fprintf(d.stderr, "%v\n", err)
 		return 1
@@ -574,8 +621,8 @@ func run(ctx context.Context, args []string, d envDeps) int {
 		return 1
 	}
 
-	if targetDir == "" {
-		targetDir, err = createWorktree(jobCtx, opts.wt, d)
+	if !target.reused {
+		target, err = createWorktree(jobCtx, opts.wt, d)
 		if err != nil {
 			_, _ = fmt.Fprintf(d.stderr, "%v\n", err)
 			return 1
@@ -584,27 +631,31 @@ func run(ctx context.Context, args []string, d envDeps) int {
 
 	runDir, isTemp, err := createRunDir(opts.outDir)
 	if err != nil {
-		_, _ = fmt.Fprintf(d.stderr, "建立輸出目錄失敗：%v\nworktree=%s\n", err, targetDir)
+		_, _ = fmt.Fprintf(d.stderr, "建立輸出目錄失敗：%v\nworktree=%s origin=%s\n",
+			err, target.dir, worktreeOriginLabel(target))
 		return 1
 	}
-	keepRunDir := true
+	paths := runPaths{
+		worktree: target.dir,
+		runDir:   runDir,
+		isTemp:   isTemp,
+		keepLogs: true,
+	}
 	defer func() {
-		if isTemp && !keepRunDir {
-			_ = os.RemoveAll(runDir)
+		if paths.isTemp && !paths.keepLogs {
+			_ = os.RemoveAll(paths.runDir)
 		}
 	}()
 
-	parsed, err := executeClaude(jobCtx, d, claudeBin, targetDir, runDir, opts, addDirs, promptText)
+	parsed, err := executeClaude(jobCtx, d, claudeBin, paths, opts, addDirs, promptText)
 	if err != nil {
-		_, _ = fmt.Fprintf(d.stderr, "%v\nworktree=%s，輸出與日誌保留於：%s\n", err, targetDir, runDir)
-		return 1
+		return reportFailure(d.stderr, err, target, paths)
 	}
 
-	keepRunDir = !isTemp || opts.keepLogs
-	if err := reportSuccess(jobCtx, d, targetDir, runDir, keepRunDir, parsed); err != nil {
-		keepRunDir = true
-		_, _ = fmt.Fprintf(d.stderr, "%v\nworktree=%s，輸出與日誌保留於：%s\n", err, targetDir, runDir)
-		return 1
+	paths.keepLogs = !paths.isTemp || opts.keepLogs
+	if err := reportSuccess(jobCtx, d, target, paths, parsed); err != nil {
+		paths.keepLogs = true
+		return reportFailure(d.stderr, err, target, paths)
 	}
 	return 0
 }
