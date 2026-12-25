@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"strings"
 
@@ -112,20 +113,27 @@ func (a *app) syncBanner() {
 	})
 }
 
-func (a *app) answerSyncAlert() {
-	switch a.state.SyncAlert() {
-	case screen.AlertAuth:
-		a.state.OpenSync()
-		a.state.OpenPairing(screen.PairCamera)
-	case screen.AlertDiverged:
-		a.state.OpenSync()
-		a.state.OpenDivergence()
-	case screen.AlertUpdate:
-		a.openUpdateOutlet()
-	case screen.AlertUnknown:
-		a.retrySyncState()
-	}
+type alertAnswer struct {
+	label string
+	icon  *ui.SVG
+	act   func()
 }
+
+func (a *app) alertAnswer(alert screen.SyncAlert) alertAnswer {
+	switch alert {
+	case screen.AlertAuth:
+		return alertAnswer{"重新配對", qrIcon, func() { a.state.OpenSync(); a.state.OpenPairing(screen.PairCamera) }}
+	case screen.AlertDiverged:
+		return alertAnswer{"處理版本分歧", warningIcon, func() { a.state.OpenSync(); a.state.OpenDivergence() }}
+	case screen.AlertUpdate:
+		return alertAnswer{a.updateOutlet().buttonTitle, downIcon, a.openUpdateOutlet}
+	case screen.AlertUnknown:
+		return alertAnswer{alert.Text().Action, refreshIcon, a.retrySyncState}
+	}
+	return alertAnswer{act: func() {}}
+}
+
+func (a *app) answerSyncAlert() { a.alertAnswer(a.state.SyncAlert()).act() }
 
 func (a *app) widePill(label string, icon *ui.SVG, kind pillKind, danger bool, off func() bool, act func()) ui.Element {
 	el := a.pillOf(label, kind, danger, off, act).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto), s.Gap(8))
@@ -193,16 +201,13 @@ func (a *app) syncPages() {
 func (a *app) syncPage() {
 	a.pushPage("sync-page", "同步與備份", a.state.CloseSync, nil, func() {
 		ui.Box().Key("sync-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
-			ui.DynamicOn(a.syncPageMode, func(mode syncPageMode) {
-				ui.Column().Key(fmt.Sprint("mode-", mode)).Style(append(fillAttrs(), contentSwap()...)...).Children(func() {
-					switch mode {
-					case syncPagePaired:
-						a.pairedPage()
-					case syncPagePairingUnknown:
-						a.pairingUnknownPage()
-					default:
+			ui.DynamicOn(a.state.SyncUnpaired, func(unpaired bool) {
+				ui.Column().Key(fmt.Sprint("unpaired-", unpaired)).Style(append(fillAttrs(), contentSwap()...)...).Children(func() {
+					if unpaired {
 						a.unpairedPage()
+						return
 					}
+					a.syncedPage()
 				})
 			})
 		})
@@ -212,24 +217,6 @@ func (a *app) syncPage() {
 			a.syncView.askUnpair.Set(false)
 			a.unpair()
 		})
-}
-
-type syncPageMode int
-
-const (
-	syncPagePaired syncPageMode = iota
-	syncPagePairingUnknown
-	syncPageUnpaired
-)
-
-func (a *app) syncPageMode() syncPageMode {
-	switch {
-	case a.state.SyncUnpaired():
-		return syncPageUnpaired
-	case a.state.SyncState.Sync.Get().Paired():
-		return syncPagePaired
-	}
-	return syncPagePairingUnknown
 }
 
 func fillAttrs() []s.Attr {
@@ -255,21 +242,8 @@ func (a *app) envCard() {
 	a.card("env-card", func() { a.envRow(false) })
 }
 
-func (a *app) pairingUnknownPage() {
-	themeScroll("pairing-unknown-scroll", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(16, pageX, 0)).Children(func() {
-			a.statusCard()
-			a.mainAction()
-			ui.Column().Style(s.Width(s.Fill), s.Height(floatOffset), s.NoShrink(true))
-		})
-	})
-}
-
 func (a *app) unpairedPage() {
 	unknown := func() bool { return a.state.SyncAlert() == screen.AlertUnknown }
-	scan := func(kind pillKind) {
-		a.widePill("掃描 QR code 配對", qrIcon, kind, false, nil, func() { a.state.OpenPairing(screen.PairCamera) })
-	}
 	ui.Column().Key("unpaired").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Box().Key("unpaired-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
 			ui.DynamicOn(unknown, func(unknown bool) {
@@ -290,12 +264,11 @@ func (a *app) unpairedPage() {
 		ui.Column().Key("pair-actions").Style(s.Width(s.Fill), s.Gap(8), s.Padding(bottomPad(8, 0)), s.NoShrink(true)).Children(func() {
 			swapSlot("pair-main", unknown, func(unknown bool) {
 				if unknown {
-					a.syncPill("重試", a.retrySyncState)
+					a.answerPill(screen.AlertUnknown)
 					return
 				}
-				scan(pillPrimary)
+				a.widePill("掃描 QR code 配對", qrIcon, pillPrimary, false, nil, func() { a.state.OpenPairing(screen.PairCamera) })
 			})
-			ui.Show(unknown, func() { scan(pillPage) })
 			a.widePill("從剪貼簿貼上配對碼", pasteIcon, pillPage, false, nil, a.openPaste)
 		})
 	})
@@ -404,31 +377,33 @@ func (a *app) syncPill(label string, act func()) {
 	})
 }
 
+func (a *app) answerPill(alert screen.SyncAlert) {
+	answer := a.alertAnswer(alert)
+	if alert == screen.AlertUnknown {
+		a.syncPill(answer.label, answer.act)
+		return
+	}
+	a.widePill(answer.label, answer.icon, pillPrimary, false, nil, answer.act)
+}
+
 func (a *app) mainAction() {
 	swapSlot("main-action", a.state.SyncAlert, func(alert screen.SyncAlert) {
-		switch alert {
-		case screen.AlertAuth:
-			a.widePill("重新配對", qrIcon, pillPrimary, false, nil, a.answerSyncAlert)
-		case screen.AlertDiverged:
-			a.widePill("處理版本分歧", warningIcon, pillPrimary, false, nil, a.answerSyncAlert)
-		case screen.AlertUpdate:
-			a.widePill(a.updateOutlet().buttonTitle, downIcon, pillPrimary, false, nil, a.answerSyncAlert)
-		case screen.AlertUnknown:
-			a.syncPill(alert.Text().Action, a.answerSyncAlert)
-		default:
-			swapSlot("sync-now", a.state.Syncing, func(busy bool) {
-				label := "立即同步"
-				if busy {
-					label = "同步中…"
-				}
-				a.syncPill(label, a.manualSync)
-			})
+		if alert != screen.AlertNone {
+			a.answerPill(alert)
+			return
 		}
+		swapSlot("sync-now", a.state.Syncing, func(busy bool) {
+			label := "立即同步"
+			if busy {
+				label = "同步中…"
+			}
+			a.syncPill(label, a.manualSync)
+		})
 	})
 }
 
-func (a *app) pairedPage() {
-	themeScroll("paired-scroll", func() {
+func (a *app) syncedPage() {
+	themeScroll("synced-scroll", func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(16, pageX, 0)).Children(func() {
 			ui.Show(func() bool { return !a.state.Online() && a.state.SyncAlert() != screen.AlertUnknown }, func() {
 				ui.Row().Key("offline-note").Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(4)).Role(ui.RoleStatus).Children(func() {
@@ -438,14 +413,18 @@ func (a *app) pairedPage() {
 			})
 			a.statusCard()
 			a.mainAction()
-			ui.Column().Key("restore").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				cardTitle("還原與憑證")
-				a.card("restore-card", func() {
-					a.listRow(listItem{key: "snapshots", title: "歷史快照還原", detail: "從 R2 還原先前的版本", icon: historyIcon, height: listRow, chevron: true, line: iconLine, open: a.openSnapshots})
-					a.listRow(listItem{key: "repair", title: "重新配對", icon: qrIcon, height: singleRow, chevron: true, open: func() { a.state.OpenPairing(screen.PairCamera) }})
+			ui.Show(func() bool { return a.state.SyncState.Sync.Get().Paired() }, func() {
+				ui.Column().Key("paired-actions").Style(append([]s.Attr{s.Width(s.Fill), s.Gap(16)}, contentSwap()...)...).Children(func() {
+					ui.Column().Key("restore").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+						cardTitle("還原與憑證")
+						a.card("restore-card", func() {
+							a.listRow(listItem{key: "snapshots", title: "歷史快照還原", detail: "從 R2 還原先前的版本", icon: historyIcon, height: listRow, chevron: true, line: iconLine, open: a.openSnapshots})
+							a.listRow(listItem{key: "repair", title: "重新配對", icon: qrIcon, height: singleRow, chevron: true, open: func() { a.state.OpenPairing(screen.PairCamera) }})
+						})
+					})
+					a.pillOf("解除配對", pillPage, true, nil, func() { a.syncView.askUnpair.Set(true) }).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
 				})
 			})
-			a.pillOf("解除配對", pillPage, true, nil, func() { a.syncView.askUnpair.Set(true) }).Style(s.Width(s.Fill), s.Grow(0), s.Basis(s.Auto))
 			ui.Column().Style(s.Width(s.Fill), s.Height(floatOffset), s.NoShrink(true))
 		})
 	})
@@ -932,7 +911,10 @@ func (a *app) resolve(choice ksync.Resolution) {
 	var seq uint64
 	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
 		if err = b.upload.confirm(func() error { return b.coord.ResolveDivergence(ctx, choice) }); err == nil {
-			st, _ := b.coord.State()
+			st, stateErr := b.coord.State()
+			if stateErr != nil {
+				log.Print(stateErr)
+			}
 			seq = st.SyncedSeq
 		}
 	}, func() {
@@ -949,9 +931,12 @@ func (a *app) resolve(choice ksync.Resolution) {
 		}
 		a.state.CloseDivergence()
 		a.platform.Haptic(HapticSuccess)
-		if choice == ksync.ResolveUseRemote {
+		switch {
+		case choice == ksync.ResolveUseRemote:
 			a.showToast("已改用雲端版本，本機舊檔已備份")
-		} else {
+		case seq == 0:
+			a.showToast("已把本機版本上傳到雲端")
+		default:
 			a.showToast("已把本機版本上傳成 " + screen.SeqLabel(seq))
 		}
 		a.reload()

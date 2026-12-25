@@ -11,12 +11,23 @@ import (
 
 const unknownBanner = "讀不到同步狀態"
 
-var retryPlaces = []struct {
+type retryPlace struct {
 	name string
 	open func(t *testing.T, a *app, tt *appTester)
-}{
+}
+
+var retryPlaces = []retryPlace{
 	{"橫幅", func(*testing.T, *app, *appTester) {}},
 	{"同步頁", openSyncPage},
+}
+
+func forEachUnknownRetry(t *testing.T, run func(t *testing.T, place retryPlace, c unknownCause)) {
+	t.Helper()
+	for _, place := range retryPlaces {
+		for _, c := range unknownCauses {
+			t.Run(place.name+"："+c.name, func(t *testing.T) { run(t, place, c) })
+		}
+	}
 }
 
 func retrySync(t *testing.T, a *app, tt *appTester) {
@@ -52,85 +63,77 @@ func syncedLunchApp(t *testing.T, creds ksync.Credentials) (*app, *appTester, *l
 }
 
 func TestRetryingKeepsThePromptUntilTheStateIsReadThenSyncs(t *testing.T) {
-	for _, place := range retryPlaces {
-		for _, c := range unknownCauses {
-			t.Run(place.name+"："+c.name, func(t *testing.T) {
-				srv, creds := cloud(t)
-				a, tt, keys, healthy := syncedLunchApp(t, creds)
-				c.breakIt(t, a, keys)
-				reloaded(a, tt)
-				wantTexts(t, tt, unknownBanner)
-				wantSettingsDot(t, tt, true)
-				recordLunch(t, a, tt)
-				place.open(t, a, tt)
-				requests := len(srv.Requests())
+	forEachUnknownRetry(t, func(t *testing.T, place retryPlace, c unknownCause) {
+		srv, creds := cloud(t)
+		a, tt, keys, healthy := syncedLunchApp(t, creds)
+		c.breakIt(t, a, keys)
+		reloaded(a, tt)
+		wantTexts(t, tt, unknownBanner)
+		wantSettingsDot(t, tt, true)
+		recordLunch(t, a, tt)
+		place.open(t, a, tt)
+		requests := len(srv.Requests())
 
-				for range 2 {
-					retrySync(t, a, tt)
-					wantTexts(t, tt, unknownBanner, "重試", "讀不到同步狀態，暫時無法同步")
-				}
-				if n := len(srv.Requests()); n != requests {
-					t.Errorf("狀態讀不到時重試連了雲端 %d 次", n-requests)
-				}
-				if got := stateBytes(t, a); c.name == "狀態檔損壞" && string(got) != brokenState {
-					t.Errorf("重試後損壞的狀態檔變成 %q", got)
-				}
-				assertCleanReactivity(t, tt.Tester)
-
-				c.recover(t, a, keys, healthy)
-				retrySync(t, a, tt)
-				wantTexts(t, tt, "已完成同步")
-				tt.Advance(settleTime)
-				noExactTexts(t, tt, unknownBanner, "狀態不明", "重試")
-				wantSettingsDot(t, tt, false)
-				if n, stored := liveCount(t, a), len(snapshots(srv)); n != 2 || stored != 2 {
-					t.Errorf("恢復後帳本 %d 筆、雲端 %d 份快照，要 2 筆與 2 份", n, stored)
-				}
-				assertCleanReactivity(t, tt.Tester)
-			})
+		for range 2 {
+			retrySync(t, a, tt)
+			wantTexts(t, tt, unknownBanner, "重試", "讀不到同步狀態，暫時無法同步")
 		}
-	}
+		if n := len(srv.Requests()); n != requests {
+			t.Errorf("狀態讀不到時重試連了雲端 %d 次", n-requests)
+		}
+		if got := stateBytes(t, a); c.name == "狀態檔損壞" && string(got) != brokenState {
+			t.Errorf("重試後損壞的狀態檔變成 %q", got)
+		}
+		assertCleanReactivity(t, tt.Tester)
+
+		c.recover(t, a, keys, healthy)
+		retrySync(t, a, tt)
+		wantTexts(t, tt, "已完成同步")
+		tt.Advance(settleTime)
+		noExactTexts(t, tt, unknownBanner, "狀態不明", "重試")
+		wantSettingsDot(t, tt, false)
+		if n, stored := liveCount(t, a), len(snapshots(srv)); n != 2 || stored != 2 {
+			t.Errorf("恢復後帳本 %d 筆、雲端 %d 份快照，要 2 筆與 2 份", n, stored)
+		}
+		assertCleanReactivity(t, tt.Tester)
+	})
 }
 
 func TestTheStateCanBeRecoveredOfflineAndUploadsOnceTheNetworkIsBack(t *testing.T) {
-	for _, place := range retryPlaces {
-		for _, c := range unknownCauses {
-			t.Run(place.name+"："+c.name, func(t *testing.T) {
-				srv, creds := cloud(t)
-				a, tt, keys, healthy := syncedLunchApp(t, creds)
-				c.breakIt(t, a, keys)
-				setOffline(a)
-				recordLunch(t, a, tt)
-				place.open(t, a, tt)
-				requests := len(srv.Requests())
-				retrySync(t, a, tt)
-				wantTexts(t, tt, unknownBanner)
+	forEachUnknownRetry(t, func(t *testing.T, place retryPlace, c unknownCause) {
+		srv, creds := cloud(t)
+		a, tt, keys, healthy := syncedLunchApp(t, creds)
+		c.breakIt(t, a, keys)
+		setOffline(a)
+		recordLunch(t, a, tt)
+		place.open(t, a, tt)
+		requests := len(srv.Requests())
+		retrySync(t, a, tt)
+		wantTexts(t, tt, unknownBanner)
 
-				c.recover(t, a, keys, healthy)
-				retrySync(t, a, tt)
-				noExactTexts(t, tt, "已完成同步", "沒有網路，連上網路後再同步")
-				wantTexts(t, tt, "已讀到同步狀態")
-				tt.Advance(settleTime)
-				noExactTexts(t, tt, unknownBanner, "狀態不明", "重試")
-				if place.name == "橫幅" {
-					wantTexts(t, tt, "沒有網路・1 筆待上傳")
-				} else {
-					wantTexts(t, tt, "離線", "1 筆", "#000001・金鑰 "+creds.KeyID)
-				}
-				if n := len(srv.Requests()); n != requests || liveCount(t, a) != 2 {
-					t.Errorf("離線重試連了雲端 %d 次、帳本 %d 筆，要 0 次與 2 筆", n-requests, liveCount(t, a))
-				}
-
-				a.networkChanged(true)
-				jobs(a).drain()
-				tt.Frame()
-				if n, stored := liveCount(t, a), len(snapshots(srv)); n != 2 || stored != 2 {
-					t.Errorf("連網後帳本 %d 筆、雲端 %d 份快照，要 2 筆與 2 份", n, stored)
-				}
-				assertCleanReactivity(t, tt.Tester)
-			})
+		c.recover(t, a, keys, healthy)
+		retrySync(t, a, tt)
+		noExactTexts(t, tt, "已完成同步", "沒有網路，連上網路後再同步")
+		wantTexts(t, tt, "已讀到同步狀態")
+		tt.Advance(settleTime)
+		noExactTexts(t, tt, unknownBanner, "狀態不明", "重試")
+		if place.name == "橫幅" {
+			wantTexts(t, tt, "沒有網路・1 筆待上傳")
+		} else {
+			wantTexts(t, tt, "離線", "1 筆", "#000001・金鑰 "+creds.KeyID)
 		}
-	}
+		if n := len(srv.Requests()); n != requests || liveCount(t, a) != 2 {
+			t.Errorf("離線重試連了雲端 %d 次、帳本 %d 筆，要 0 次與 2 筆", n-requests, liveCount(t, a))
+		}
+
+		a.networkChanged(true)
+		jobs(a).drain()
+		tt.Frame()
+		if n, stored := liveCount(t, a), len(snapshots(srv)); n != 2 || stored != 2 {
+			t.Errorf("連網後帳本 %d 筆、雲端 %d 份快照，要 2 筆與 2 份", n, stored)
+		}
+		assertCleanReactivity(t, tt.Tester)
+	})
 }
 
 func commitRentRule(t *testing.T, a *app) {
@@ -141,35 +144,31 @@ func commitRentRule(t *testing.T, a *app) {
 }
 
 func TestChangesOnBothSidesAskForADecisionAfterTheStateRecovers(t *testing.T) {
-	for _, place := range retryPlaces {
-		for _, c := range unknownCauses {
-			t.Run(place.name+"："+c.name, func(t *testing.T) {
-				srv, creds := cloud(t)
-				a, tt, keys, healthy := syncedLunchApp(t, creds)
-				c.breakIt(t, a, keys)
-				commitRentRule(t, a)
-				recordLunch(t, a, tt)
-				pcPushesSnack(t, creds)
-				stored := snapshots(srv)
-				place.open(t, a, tt)
+	forEachUnknownRetry(t, func(t *testing.T, place retryPlace, c unknownCause) {
+		srv, creds := cloud(t)
+		a, tt, keys, healthy := syncedLunchApp(t, creds)
+		c.breakIt(t, a, keys)
+		commitRentRule(t, a)
+		recordLunch(t, a, tt)
+		pcPushesSnack(t, creds)
+		stored := snapshots(srv)
+		place.open(t, a, tt)
 
-				c.recover(t, a, keys, healthy)
-				retrySync(t, a, tt)
-				tt.Advance(settleTime)
-				wantTexts(t, tt, "雲端最新版本", "#000002", "改用雲端版本", "以本機版本強制上傳")
-				if got := snapshots(srv); !slices.Equal(got, stored) {
-					t.Errorf("使用者還沒選，雲端快照從 %q 變成 %q", stored, got)
-				}
-				if n := liveCount(t, a); n != 2 {
-					t.Errorf("使用者還沒選，帳本有 %d 筆交易，要維持 2 筆且沒有定期交易", n)
-				}
-				tap(t, tt, "返回", "返回")
-				tt.Advance(settleTime)
-				wantTexts(t, tt, "雲端與本機版本分歧")
-				assertCleanReactivity(t, tt.Tester)
-			})
+		c.recover(t, a, keys, healthy)
+		retrySync(t, a, tt)
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "雲端最新版本", "#000002", "改用雲端版本", "以本機版本強制上傳")
+		if got := snapshots(srv); !slices.Equal(got, stored) {
+			t.Errorf("使用者還沒選，雲端快照從 %q 變成 %q", stored, got)
 		}
-	}
+		if n := liveCount(t, a); n != 2 {
+			t.Errorf("使用者還沒選，帳本有 %d 筆交易，要維持 2 筆且沒有定期交易", n)
+		}
+		tap(t, tt, "返回", "返回")
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "雲端與本機版本分歧")
+		assertCleanReactivity(t, tt.Tester)
+	})
 }
 
 func TestRecurringTransactionsWaitForASuccessfulPullAfterRecovery(t *testing.T) {

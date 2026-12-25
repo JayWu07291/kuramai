@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"image"
+	"image/color"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -825,7 +827,40 @@ func TestTheUnpairedMainButtonSwapsInItsOwnSlot(t *testing.T) {
 	retrySync(t, a, tt)
 	tt.Advance(settleTime)
 	noButtons(t, tt, "重試")
-	if got := access(t, tt, "掃描 QR code 配對").Bounds; got.X != slot.X || got.W != slot.W || got.H != slot.H {
-		t.Errorf("主按鈕從 %v 換到 %v，要留在同一個欄位", slot, got)
+	if got := access(t, tt, "掃描 QR code 配對").Bounds; got != slot {
+		t.Errorf("主按鈕從 %v 換到 %v，要留在同一個位置", slot, got)
+	}
+}
+
+func TestConfirmingThePairingOnlySwapsTheMainButton(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt, keys := lockablePairedApp(t, creds, func(a *app) { a.creds.(*lockableCreds).locked = true })
+	openSyncPage(t, a, tt)
+	tt.Advance(settleTime)
+	title, ok := tt.Find("Cloudflare R2 加密同步")
+	if !ok {
+		t.Fatalf("沒有同步狀態區塊：texts %q", tt.Texts())
+	}
+	at := func(img *image.RGBA, x, y float32) color.RGBA {
+		sc := float32(img.Bounds().Dx()) / 402
+		return img.RGBAAt(int(x*sc), int(y*sc))
+	}
+	keys.locked = false
+	tap(t, tt, "重試")
+	jobs(a).drainDB()
+	tt.Frame()
+	tt.Advance(75 * time.Millisecond)
+	mid := tt.Image()
+	jobs(a).drain()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "立即同步", "解除配對")
+	end := tt.Image()
+	if was, got := at(mid, pageX+6, title.Y), at(end, pageX+6, title.Y); was != got {
+		t.Errorf("確認配對時同步狀態區塊也重新淡入：途中 %v、結束 %v", was, got)
+	}
+	button := access(t, tt, "立即同步").Bounds
+	x, y := button.X+button.H/2, button.Y+6
+	if was, got := at(mid, x, y), at(end, x, y); was == got {
+		t.Errorf("主按鈕途中的顏色 %v 和結束時相同，要淡出再淡入", got)
 	}
 }
