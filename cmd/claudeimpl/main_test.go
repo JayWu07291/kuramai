@@ -24,35 +24,50 @@ type stubRunner struct {
 	claudeErr   error
 	branchName  string
 	headSHA     string
+	gitDir      string
+	commonDir   string
 }
 
-func (s *stubRunner) run(_ context.Context, dir, name string, args []string, env []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if name == "git" {
-		s.seenGit = append(s.seenGit, slices.Clone(args))
-		if len(args) >= 2 && args[0] == "rev-parse" {
-			switch args[1] {
+func (s *stubRunner) run(_ context.Context, spec commandSpec) error {
+	if spec.name == "git" {
+		s.seenGit = append(s.seenGit, slices.Clone(spec.args))
+		if len(spec.args) >= 2 && spec.args[0] == "rev-parse" {
+			switch spec.args[1] {
 			case "--verify":
-				_, _ = io.WriteString(stdout, "1111111111111111111111111111111111111111\n")
+				_, _ = io.WriteString(spec.stdout, "1111111111111111111111111111111111111111\n")
+				return nil
+			case "--git-dir":
+				g := s.gitDir
+				if g == "" {
+					g = "/repo/.git/worktrees/wt-1"
+				}
+				_, _ = io.WriteString(spec.stdout, g+"\n")
+				return nil
+			case "--git-common-dir":
+				c := s.commonDir
+				if c == "" {
+					c = "/repo/.git"
+				}
+				_, _ = io.WriteString(spec.stdout, c+"\n")
 				return nil
 			case "--abbrev-ref":
 				branch := s.branchName
 				if branch == "" {
 					branch = "feat/ticket-1"
 				}
-				_, _ = io.WriteString(stdout, branch+"\n")
+				_, _ = io.WriteString(spec.stdout, branch+"\n")
 				return nil
 			case "--short":
 				sha := s.headSHA
 				if sha == "" {
 					sha = "abc1234"
 				}
-				_, _ = io.WriteString(stdout, sha+"\n")
+				_, _ = io.WriteString(spec.stdout, sha+"\n")
 				return nil
 			}
 		}
-		if len(args) >= 4 && args[0] == "worktree" && args[1] == "add" {
-			wtDir := args[4]
-			if err := os.MkdirAll(wtDir, 0o755); err != nil {
+		if len(spec.args) >= 5 && spec.args[0] == "worktree" && spec.args[1] == "add" {
+			if err := os.MkdirAll(spec.args[4], 0o755); err != nil {
 				return err
 			}
 			return nil
@@ -60,22 +75,22 @@ func (s *stubRunner) run(_ context.Context, dir, name string, args []string, env
 		return nil
 	}
 
-	s.claudeDir = dir
-	s.claudeBin = name
-	s.claudeArgs = slices.Clone(args)
-	s.claudeEnv = slices.Clone(env)
-	if stdin != nil {
-		b, err := io.ReadAll(stdin)
+	s.claudeDir = spec.dir
+	s.claudeBin = spec.name
+	s.claudeArgs = slices.Clone(spec.args)
+	s.claudeEnv = slices.Clone(spec.env)
+	if spec.stdin != nil {
+		b, err := io.ReadAll(spec.stdin)
 		if err != nil {
 			return err
 		}
 		s.claudeStdin = string(b)
 	}
 	if s.claudeJSON != "" {
-		_, _ = io.WriteString(stdout, s.claudeJSON)
+		_, _ = io.WriteString(spec.stdout, s.claudeJSON)
 	}
 	if s.claudeErr != nil {
-		_, _ = io.WriteString(stderr, "claude failed\n")
+		_, _ = io.WriteString(spec.stderr, "claude failed\n")
 		return s.claudeErr
 	}
 	return nil
@@ -95,6 +110,8 @@ func newTestDeps(t *testing.T, stdin string, runner *stubRunner) (envDeps, *byte
 				"CLAUDECODE=1",
 				"CLAUDE_CODE_ENTRYPOINT=cli",
 				"CLAUDE_PROJECT_DIR=/tmp/old",
+				"CLAUDE_CODE_SIMPLE=1",
+				"ANTHROPIC_API_KEY=sk-ant-test",
 				"KEEP_ME=ok",
 			}
 		},
@@ -109,11 +126,20 @@ func newTestDeps(t *testing.T, stdin string, runner *stubRunner) (envDeps, *byte
 	}, &stdout, &stderr
 }
 
+func assertNoWorktreeCommand(t *testing.T, seenGit [][]string) {
+	t.Helper()
+	for _, g := range seenGit {
+		if len(g) > 0 && g[0] == "worktree" {
+			t.Errorf("unexpected git worktree command: %v", g)
+		}
+	}
+}
+
 func TestRunCreatesWorktreeStripsNoiseAndPrintsConciseSummary(t *testing.T) {
 	runner := &stubRunner{
 		branchName: "feat/ticket-42",
 		headSHA:    "9f8e7d6",
-		claudeJSON: `{"type":"result","subtype":"success","is_error":false,"result":"Implemented #42\nTests: go test ./... pass","num_turns":5,"duration_ms":12340,"total_cost_usd":0.1234,"permission_denials":[]}`,
+		claudeJSON: `{"subtype":"success","is_error":false,"result":"Implemented #42\nTests: go test ./... pass","num_turns":5,"duration_ms":12340,"total_cost_usd":0.1234,"permission_denials":[]}`,
 	}
 	deps, stdout, stderr := newTestDeps(t, "", runner)
 
@@ -168,11 +194,18 @@ func TestRunCreatesWorktreeStripsNoiseAndPrintsConciseSummary(t *testing.T) {
 		t.Errorf("claude args mismatch:\ngot:  %q\nwant: %q", runner.claudeArgs, wantArgs)
 	}
 
+	blockedPrefixes := []string{
+		"CLAUDECODE=",
+		"CLAUDE_CODE_ENTRYPOINT=",
+		"CLAUDE_PROJECT_DIR=",
+		"CLAUDE_CODE_SIMPLE=",
+		"ANTHROPIC_API_KEY=",
+	}
 	for _, kv := range runner.claudeEnv {
-		if strings.HasPrefix(kv, "CLAUDECODE=") ||
-			strings.HasPrefix(kv, "CLAUDE_CODE_ENTRYPOINT=") ||
-			strings.HasPrefix(kv, "CLAUDE_PROJECT_DIR=") {
-			t.Errorf("unexpected leaked env %q", kv)
+		for _, prefix := range blockedPrefixes {
+			if strings.HasPrefix(kv, prefix) {
+				t.Errorf("unexpected leaked env %q", kv)
+			}
 		}
 	}
 	if !slices.Contains(runner.claudeEnv, "KEEP_ME=ok") {
@@ -198,9 +231,9 @@ func TestRunCreatesWorktreeStripsNoiseAndPrintsConciseSummary(t *testing.T) {
 	}
 }
 
-func TestRunWithExistingCwdAndStdinPrompt(t *testing.T) {
+func TestRunWithExistingLinkedWorktreeAndStdinPrompt(t *testing.T) {
 	runner := &stubRunner{
-		claudeJSON: `{"type":"result","subtype":"success","is_error":false,"result":"done","num_turns":2,"duration_ms":500,"total_cost_usd":0.01}`,
+		claudeJSON: `{"subtype":"success","is_error":false,"result":"done","num_turns":2,"duration_ms":500,"total_cost_usd":0.01}`,
 	}
 	deps, stdout, stderr := newTestDeps(t, "  fix review findings  \n", runner)
 	existingDir := t.TempDir()
@@ -218,10 +251,24 @@ func TestRunWithExistingCwdAndStdinPrompt(t *testing.T) {
 	if stdout.String() != "done\n" {
 		t.Errorf("stdout = %q", stdout.String())
 	}
-	for _, g := range runner.seenGit {
-		if len(g) > 0 && g[0] == "worktree" {
-			t.Errorf("should not run git worktree when -cwd is given: %v", g)
-		}
+	assertNoWorktreeCommand(t, runner.seenGit)
+}
+
+func TestRunRejectsPrimaryCheckoutForCwd(t *testing.T) {
+	runner := &stubRunner{
+		gitDir:    ".git",
+		commonDir: ".git",
+	}
+	deps, _, stderr := newTestDeps(t, "do work", runner)
+	code := run(context.Background(), []string{"-cwd", t.TempDir()}, deps)
+	if code != 1 {
+		t.Fatalf("code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "不可直接指向主工作目錄") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+	if runner.claudeBin != "" {
+		t.Errorf("claude should not run in primary checkout")
 	}
 }
 
@@ -265,31 +312,56 @@ func TestRunFlagValidationAndMissingClaude(t *testing.T) {
 		if !strings.Contains(stderr.String(), "prompt 不可為空") {
 			t.Errorf("stderr = %q", stderr.String())
 		}
-		for _, g := range runner.seenGit {
-			if len(g) > 0 && g[0] == "worktree" {
-				t.Errorf("worktree should not be created when prompt is empty")
-			}
-		}
+		assertNoWorktreeCommand(t, runner.seenGit)
 	})
 }
 
-func TestRunPropagatesClaudeErrorAndKeepsLogs(t *testing.T) {
-	runner := &stubRunner{
-		claudeJSON: `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}`,
-	}
-	deps, stdout, stderr := newTestDeps(t, "do work", runner)
-	outParent := t.TempDir()
+func TestRunPropagatesClaudeErrorAndReportsWorktreeAndLogs(t *testing.T) {
+	t.Run("error JSON reports worktree and logs", func(t *testing.T) {
+		runner := &stubRunner{
+			claudeJSON: `{"subtype":"error_during_execution","is_error":true,"result":"boom"}`,
+		}
+		deps, stdout, stderr := newTestDeps(t, "do work", runner)
+		wtDir := filepath.Join(t.TempDir(), "wt-err")
+		outParent := t.TempDir()
 
-	code := run(context.Background(), []string{"-cwd", t.TempDir(), "-out-dir", outParent}, deps)
-	if code != 1 {
-		t.Fatalf("code = %d, want 1", code)
-	}
-	if stdout.Len() != 0 {
-		t.Errorf("expected empty stdout on error, got %q", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "boom") || !strings.Contains(stderr.String(), "日誌保留於") {
-		t.Errorf("stderr = %q", stderr.String())
-	}
+		code := run(context.Background(), []string{
+			"-base", "main",
+			"-branch", "feat/err",
+			"-worktree", wtDir,
+			"-out-dir", outParent,
+		}, deps)
+		if code != 1 {
+			t.Fatalf("code = %d, want 1", code)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("expected empty stdout on error, got %q", stdout.String())
+		}
+		if !strings.Contains(stderr.String(), "boom") ||
+			!strings.Contains(stderr.String(), "worktree="+wtDir) ||
+			!strings.Contains(stderr.String(), "日誌保留於") {
+			t.Errorf("stderr = %q", stderr.String())
+		}
+	})
+
+	t.Run("malformed JSON still reports worktree and logs", func(t *testing.T) {
+		runner := &stubRunner{claudeJSON: "not-json"}
+		deps, _, stderr := newTestDeps(t, "do work", runner)
+		wtDir := filepath.Join(t.TempDir(), "wt-badjson")
+
+		code := run(context.Background(), []string{
+			"-base", "main",
+			"-branch", "feat/badjson",
+			"-worktree", wtDir,
+		}, deps)
+		if code != 1 {
+			t.Fatalf("code = %d, want 1", code)
+		}
+		if !strings.Contains(stderr.String(), "worktree="+wtDir) ||
+			!strings.Contains(stderr.String(), "日誌保留於") {
+			t.Errorf("stderr = %q", stderr.String())
+		}
+	})
 }
 
 func TestExpandHomeResolvesTildePrefix(t *testing.T) {
