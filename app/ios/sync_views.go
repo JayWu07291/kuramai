@@ -191,13 +191,13 @@ func (a *app) syncPages() {
 func (a *app) syncPage() {
 	a.pushPage("sync-page", "同步與備份", a.state.CloseSync, nil, func() {
 		ui.Box().Key("sync-body").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Position(s.Relative)).Children(func() {
-			ui.DynamicOn(func() bool { return a.state.SyncState.Sync.Get().Paired }, func(paired bool) {
-				ui.Column().Key(fmt.Sprint("paired-", paired)).Style(append(fillAttrs(), contentSwap()...)...).Children(func() {
-					if paired {
-						a.pairedPage()
+			ui.DynamicOn(a.state.SyncUnpaired, func(unpaired bool) {
+				ui.Column().Key(fmt.Sprint("unpaired-", unpaired)).Style(append(fillAttrs(), contentSwap()...)...).Children(func() {
+					if unpaired {
+						a.unpairedPage()
 						return
 					}
-					a.unpairedPage()
+					a.pairedPage()
 				})
 			})
 		})
@@ -249,6 +249,9 @@ func (a *app) unpairedPage() {
 
 func (a *app) syncBadge() (string, func(roles) s.Color) {
 	st := a.state.SyncState.Sync.Get()
+	if st.Unknown {
+		return "狀態不明", danger
+	}
 	switch a.state.SyncAlert() {
 	case screen.AlertAuth:
 		return "憑證已失效", danger
@@ -269,6 +272,9 @@ func (a *app) syncBadge() (string, func(roles) s.Color) {
 }
 
 func (a *app) syncDetail() string {
+	if a.state.SyncState.Sync.Get().Unknown {
+		return "本機照常可以記帳，暫時無法同步。"
+	}
 	switch a.state.SyncAlert() {
 	case screen.AlertAuth:
 		return "憑證已失效，請重新配對。本機照常可以記帳。"
@@ -278,6 +284,14 @@ func (a *app) syncDetail() string {
 		return a.updateOutlet().cloudLedgerHint
 	}
 	return "最後同步：" + a.state.LastSync()
+}
+
+func (a *app) syncedSeq() string {
+	key := a.state.SyncKey()
+	if key == "" {
+		return a.state.SyncedSeq()
+	}
+	return a.state.SyncedSeq() + "・金鑰 " + key
 }
 
 func (a *app) statusCard() {
@@ -322,7 +336,7 @@ func (a *app) statusCard() {
 		}
 		a.envRow(true)
 		pending := func() bool { return a.state.SyncState.Sync.Get().Pending > 0 }
-		row("seq", "已同步序號", func() string { return a.state.SyncedSeq() + "・金鑰 " + a.state.SyncKey() }, muted, monoFont, func() float32 {
+		row("seq", "已同步序號", a.syncedSeq, muted, monoFont, func() float32 {
 			if pending() {
 				return 16
 			}
@@ -803,6 +817,8 @@ func (a *app) manualSync() {
 			a.state.OpenDivergence()
 		case errors.Is(err, ksync.ErrAuthFailed):
 			a.showError("憑證已失效，請重新配對")
+		case errors.Is(err, ksync.ErrStateUnknown):
+			a.showError("讀不到同步狀態，暫時無法同步")
 		case isNetwork(err):
 			a.showError("連不上雲端，請確認網路後再試")
 		}

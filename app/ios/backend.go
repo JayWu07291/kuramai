@@ -71,14 +71,58 @@ func openBackend(ctx context.Context, cfg backendConfig) (*backend, error) {
 	return &backend{env: cfg.env, dbPath: dbPath, store: store, coord: coord, creds: cfg.creds, rates: cfg.rates}, nil
 }
 
-func (b *backend) paired() bool {
-	_, ok := b.syncKey()
-	return ok
+type pairing int
+
+const (
+	pairingNone pairing = iota
+	pairingConfirmed
+	pairingUnknown
+)
+
+type syncProbe struct {
+	pairing pairing
+	keyID   string
+	state   ksync.SyncState
+	err     error
 }
 
-func (b *backend) syncKey() (string, bool) {
+func (b *backend) probeSync() syncProbe {
 	c, err := b.creds.Load(b.env)
-	return c.KeyID, err == nil
+	p := syncProbe{keyID: c.KeyID}
+	switch {
+	case err == nil:
+		p.pairing = pairingConfirmed
+	case !errors.Is(err, ksync.ErrNotPaired):
+		p.pairing = pairingUnknown
+		p.err = fmt.Errorf("%w：%w", ksync.ErrStateUnknown, err)
+		return p
+	}
+	p.state, p.err = b.coord.State()
+	return p
+}
+
+func (p syncProbe) paused() error {
+	if p.pairing == pairingNone {
+		return nil
+	}
+	return p.err
+}
+
+func (p syncProbe) changedFrom(before syncProbe) bool {
+	return p.pairing != before.pairing || p.keyID != before.keyID || (p.err == nil) != (before.err == nil) ||
+		!reflect.DeepEqual(p.state, before.state)
+}
+
+func (p syncProbe) apply(st *screen.App, version int64) {
+	switch {
+	case p.pairing == pairingUnknown:
+		st.SetSyncPairingUnknown()
+	case p.err != nil:
+		st.SetSyncStateUnknown(p.pairing == pairingConfirmed, p.keyID)
+	default:
+		st.SetSyncState(p.pairing == pairingConfirmed, p.state, version)
+		st.SetSyncKey(p.keyID)
+	}
 }
 
 func (b *backend) unsynced(ctx context.Context) (bool, error) {
@@ -95,26 +139,15 @@ type syncDelta struct {
 	syncChanged   bool
 }
 
-type syncSnap struct {
-	paired bool
-	state  ksync.SyncState
-}
-
-func (b *backend) captureSync() syncSnap {
-	st, _ := b.coord.State()
-	return syncSnap{paired: b.paired(), state: st}
-}
-
-func (b *backend) syncChangedSince(before syncSnap) bool {
-	after, err := b.coord.State()
-	return err == nil && (b.paired() != before.paired || !reflect.DeepEqual(before.state, after))
+func (b *backend) syncChangedSince(before syncProbe) bool {
+	return b.probeSync().changedFrom(before)
 }
 
 type syncStep struct {
 	online      bool
 	now         time.Time
 	skipCleanup func() bool
-	before      syncSnap
+	before      syncProbe
 }
 
 func (s syncStep) isBackground() bool {
@@ -127,7 +160,10 @@ func (s syncStep) pushOptions() ksync.PushOptions {
 
 func (b *backend) pullStep(ctx context.Context, step syncStep, hasRecurring bool) (syncDelta, bool, error) {
 	var d syncDelta
-	if step.before.paired {
+	if err := step.before.paused(); err != nil {
+		return d, false, err
+	}
+	if step.before.pairing == pairingConfirmed {
 		if !step.online {
 			return d, false, nil
 		}
@@ -159,21 +195,18 @@ func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta
 			return d, err
 		}
 	}
-	var err error
-	if b.paired() {
-		var uploaded bool
-		uploaded, err = b.push(ctx, step.pushOptions())
-		if err == nil && !uploaded && step.online && !step.isBackground() {
-			b.coord.CleanupIfDue(ctx)
-		}
+	uploaded, err := b.push(ctx, step.pushOptions())
+	if err == nil && !uploaded && step.online && !step.isBackground() {
+		b.coord.CleanupIfDue(ctx)
 	}
 	d.syncChanged = d.syncChanged || b.syncChangedSince(step.before)
 	return d, err
 }
 
 func (b *backend) push(ctx context.Context, opts ksync.PushOptions) (bool, error) {
-	if !b.paired() {
-		return false, nil
+	p := b.probeSync()
+	if err := p.paused(); err != nil || p.pairing == pairingNone {
+		return false, err
 	}
 	dirty, err := b.unsynced(ctx)
 	if err != nil || !dirty {
@@ -239,16 +272,8 @@ type reading struct {
 	readFor
 	result view.OverviewResult
 	found  screen.SearchResults
-	paired bool
-	keyID  string
-	sync   ksync.SyncState
+	sync   syncProbe
 	err    error
-}
-
-func (b *backend) syncMeta() (ksync.SyncState, string, bool, error) {
-	st, err := b.coord.State()
-	keyID, paired := b.syncKey()
-	return st, keyID, paired, err
 }
 
 type overviewReadStep struct {
@@ -293,11 +318,7 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 	if err != nil {
 		return reading{readFor: f, err: err}, false
 	}
-	syncState, keyID, paired, syncErr := b.syncMeta()
-	if syncErr != nil {
-		return reading{readFor: f, err: syncErr}, false
-	}
-	r := reading{readFor: f, result: res, paired: paired, keyID: keyID, sync: syncState}
+	r := reading{readFor: f, result: res, sync: b.probeSync()}
 	if res.Search != nil && res.SearchErr == nil {
 		r.found = screen.BuildSearch(f.query, res.Search.Rows, res.Search.Settings)
 	}
@@ -320,29 +341,24 @@ func (r reading) apply(a *app) {
 	case screen.ReadIgnored:
 		return
 	}
-	st.SetSyncState(r.paired, r.sync, r.result.Stamp.Version)
-	st.SetSyncKey(r.keyID)
+	r.sync.apply(st, r.result.Stamp.Version)
 }
 
 type syncReading struct {
-	paired  bool
-	keyID   string
-	sync    ksync.SyncState
-	version int64
-	err     error
+	sync       syncProbe
+	version    int64
+	versionErr error
 }
 
 func (b *backend) readSync(ctx context.Context) syncReading {
-	st, err1 := b.coord.State()
-	v, err2 := b.store.LedgerVersion(ctx)
-	key, paired := b.syncKey()
-	return syncReading{paired: paired, keyID: key, sync: st, version: v, err: errors.Join(err1, err2)}
+	r := syncReading{sync: b.probeSync()}
+	r.version, r.versionErr = b.store.LedgerVersion(ctx)
+	return r
 }
 
 func (r syncReading) apply(st *screen.App) {
-	if r.err != nil {
+	if r.versionErr != nil && r.sync.err == nil {
 		return
 	}
-	st.SetSyncState(r.paired, r.sync, r.version)
-	st.SetSyncKey(r.keyID)
+	r.sync.apply(st, r.version)
 }

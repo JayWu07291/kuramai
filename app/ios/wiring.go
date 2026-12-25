@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"net"
 	"slices"
 	"strconv"
 	"time"
@@ -328,7 +327,7 @@ func (a *app) syncWithAll(done []func(error)) {
 	finish := func(d syncDelta, syncErr error) {
 		if d.ledgerChanged {
 			a.reload()
-		} else if d.syncChanged {
+		} else if d.syncChanged || errors.Is(syncErr, ksync.ErrStateUnknown) || a.syncUnknown() {
 			a.reloadSync()
 		}
 		a.syncFailed(syncErr)
@@ -338,7 +337,7 @@ func (a *app) syncWithAll(done []func(error)) {
 		complete(syncErr, true)
 	}
 	a.runTaskWithSkipHandler(a.run.doNet, &a.bg.syncing, func(ctx context.Context, b *backend) {
-		step.before = b.captureSync()
+		step.before = b.probeSync()
 		delta, needRecurring, err = b.pullStep(ctx, step, hasRecurring)
 	}, func() {
 		if err != nil || !needRecurring {
@@ -372,19 +371,35 @@ func (a *app) syncWithAll(done []func(error)) {
 	}, skipped)
 }
 
-func (a *app) syncFailed(err error) {
-	var network net.Error
+func (a *app) syncUnknown() bool { return a.state.SyncState.Sync.Peek().Unknown }
+
+func (a *app) raisesSyncAlert(err error) bool {
 	if errors.Is(err, ksync.ErrUnsupportedUserVersion) {
 		a.state.SetNeedsUpdate(true)
-		return
+		return true
 	}
-	switch {
-	case err == nil, errors.Is(err, ksync.ErrAuthFailed), errors.Is(err, ksync.ErrDiverged),
-		errors.Is(err, ksync.ErrNotPaired), errors.As(err, &network):
+	return errors.Is(err, ksync.ErrAuthFailed) || errors.Is(err, ksync.ErrDiverged) ||
+		errors.Is(err, ksync.ErrNotPaired) || errors.Is(err, ksync.ErrStateUnknown)
+}
+
+func (a *app) syncFailed(err error) {
+	if err == nil || a.raisesSyncAlert(err) || isNetwork(err) {
 		return
 	}
 	log.Print(err)
 	a.showError("同步沒有完成：" + err.Error())
+}
+
+func (a *app) uploadFailed(uploaded bool, err error) {
+	switch {
+	case err == nil, !uploaded && a.raisesSyncAlert(err), isNetwork(err) && !a.state.Online():
+		return
+	case uploaded, isNetwork(err):
+		a.showError("本機已儲存，雲端上傳結果未確認：" + screen.SyncErrorText(err))
+	default:
+		a.showError("本機已儲存，雲端沒有上傳：" + screen.SyncErrorText(err))
+	}
+	log.Print(err)
 }
 
 func (a *app) startOverviewRead(b *backend, req view.OverviewRequest) readStep[view.OverviewResult] {
@@ -706,7 +721,7 @@ func (a *app) fillPendingRates() {
 }
 
 func (a *app) wrote() {
-	if !a.state.SyncState.Sync.Peek().Paired || a.run == nil {
+	if st := a.state.SyncState.Sync.Peek(); !st.Paired || st.Unknown || a.run == nil {
 		return
 	}
 	a.stopPush()
@@ -735,16 +750,16 @@ func (a *app) ensureBgTask() {
 
 func (a *app) pushNow() {
 	var err error
-	changed := false
+	uploaded, changed := false, false
 	a.runNetTask(&a.bg.pushing, func(ctx context.Context, b *backend) {
-		before := b.captureSync()
-		_, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.bg.background.Load})
+		before := b.probeSync()
+		uploaded, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.bg.background.Load})
 		changed = b.syncChangedSince(before)
 	}, func() {
-		if changed {
+		if changed || errors.Is(err, ksync.ErrStateUnknown) {
 			a.reloadSync()
 		}
-		a.syncFailed(err)
+		a.uploadFailed(uploaded, err)
 	})
 }
 

@@ -183,6 +183,14 @@ func syncStills() []still {
 			return screenSync(t, func(*testing.T) (*app, *appTester) { return a, tt }, "歷史快照還原", "#000001")
 		}},
 		{"sync-divergence", func(t *testing.T) *appTester { _, tt, _ := divergedApp(t); return tt }},
+		{"sync-unknown", func(t *testing.T) *appTester {
+			return screenSync(t, func(t *testing.T) (*app, *appTester) {
+				a, tt := pairedSetup(t)
+				breakStateFile(t, a)
+				reloaded(a, tt)
+				return a, tt
+			})
+		}},
 		{"home-auth-banner", func(t *testing.T) *appTester {
 			srv, creds := cloud(t)
 			srv.SetAccessKeyID("rotated-access")
