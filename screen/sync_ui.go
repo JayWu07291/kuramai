@@ -48,6 +48,7 @@ var syncErrors = []struct {
 	{sync.ErrPreconditionFailed, "雲端剛有新的版本，請再試一次"},
 	{sync.ErrNotPaired, "還沒有配對雲端同步"},
 	{sync.ErrUnsupportedUserVersion, "雲端帳本要用新版 APP 開啟"},
+	{sync.ErrStateUnknown, "讀不到同步狀態"},
 }
 
 func SyncErrorText(err error) string {
@@ -164,11 +165,19 @@ func (a *App) SetSyncKey(keyID string) { a.SyncState.keyID.Set(keyID) }
 func (a *App) SyncKey() string { return a.SyncState.keyID.Get() }
 
 func (a *App) SyncedSeq() string {
-	st := a.SyncState.Sync.Get().State
-	if st.SyncedSeq == 0 {
+	st := a.SyncState.Sync.Get()
+	switch {
+	case st.Unknown:
+		return "未知"
+	case st.State.SyncedSeq == 0:
 		return "還沒有上傳"
 	}
-	return SeqLabel(st.SyncedSeq)
+	return SeqLabel(st.State.SyncedSeq)
+}
+
+func (a *App) SyncUnpaired() bool {
+	st := a.SyncState.Sync.Get()
+	return !st.Paired && !st.PairingUnknown
 }
 
 func (a *App) SetSyncing(on bool) { a.SyncState.syncing.Set(on) }
@@ -176,7 +185,7 @@ func (a *App) SetSyncing(on bool) { a.SyncState.syncing.Set(on) }
 func (a *App) Syncing() bool { return a.SyncState.syncing.Get() }
 
 func (s SyncStatus) alert() SyncAlert {
-	if !s.Paired {
+	if !s.Paired || s.Unknown {
 		return AlertNone
 	}
 	switch s.State.Status {
@@ -229,6 +238,8 @@ func (a *App) LastSync() string { return a.syncTime(a.SyncState.Sync.Get().State
 func (a *App) SyncSummary() string {
 	st := a.SyncState.Sync.Get()
 	switch {
+	case st.Unknown:
+		return "同步狀態不明"
 	case !st.Paired:
 		return "未配對"
 	case a.SyncAlert() == AlertAuth:

@@ -30,9 +30,11 @@ type StatsDrillResults struct {
 }
 
 type SyncStatus struct {
-	Paired  bool
-	State   sync.SyncState
-	Pending int64
+	Paired         bool
+	State          sync.SyncState
+	Pending        int64
+	Unknown        bool
+	PairingUnknown bool
 }
 
 type SnapshotList struct {
@@ -54,6 +56,15 @@ func (a *App) SetRecurring(list []rules.RecurringRule) { a.RecurringState.Recurr
 
 func (a *App) SetSyncState(paired bool, state sync.SyncState, currentLedgerVersion int64) {
 	a.SyncState.Sync.Set(SyncStatus{Paired: paired, State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
+}
+
+func (a *App) SetSyncStateUnknown(paired bool, keyID string) {
+	a.SyncState.Sync.Set(SyncStatus{Paired: paired, Unknown: true})
+	a.SetSyncKey(keyID)
+}
+
+func (a *App) SetSyncPairingUnknown() {
+	a.SyncState.Sync.Set(SyncStatus{Paired: a.SyncState.Sync.Peek().Paired, Unknown: true, PairingUnknown: true})
 }
 
 func (a *App) SetSnapshots(list []sync.SnapshotSummary, loading bool, err error) {

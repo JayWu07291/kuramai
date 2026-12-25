@@ -308,3 +308,40 @@ func TestOnlyPairingTextCountsAsAPairCode(t *testing.T) {
 		t.Error("配對碼辨識錯了")
 	}
 }
+
+func TestAnUnknownSyncStateKeepsTheConfirmedPairing(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusDiverged, SyncedSeq: 41, SyncedLedgerVersion: 1}, 4)
+	a.SetSyncKey("k1")
+
+	a.SetSyncPairingUnknown()
+	st := a.SyncState.Sync.Get()
+	if !st.Paired || !st.Unknown || !st.PairingUnknown || a.SyncKey() != "k1" {
+		t.Errorf("憑證暫時讀不到時同步資訊 %+v、金鑰 %q，要保留配對並標示不明", st, a.SyncKey())
+	}
+	if st.State.SyncedSeq != 0 || st.Pending != 0 || a.SyncedSeq() != "未知" || a.SyncSummary() != "同步狀態不明" {
+		t.Errorf("狀態不明時序號 %q、待上傳 %d、摘要 %q", a.SyncedSeq(), st.Pending, a.SyncSummary())
+	}
+
+	a.SetSyncStateUnknown(true, "k2")
+	if st := a.SyncState.Sync.Get(); !st.Paired || !st.Unknown || st.PairingUnknown || a.SyncKey() != "k2" {
+		t.Errorf("狀態檔讀不到時同步資訊 %+v、金鑰 %q", st, a.SyncKey())
+	}
+
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedSeq: 42, SyncedLedgerVersion: 4}, 4)
+	if st := a.SyncState.Sync.Get(); st.Unknown || a.SyncedSeq() != "#000042" {
+		t.Errorf("恢復後同步資訊 %+v、序號 %q", st, a.SyncedSeq())
+	}
+}
+
+func TestAPairingNeverConfirmedIsNotShownAsUnpaired(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetSyncPairingUnknown()
+	if a.SyncUnpaired() || a.SyncSummary() != "同步狀態不明" {
+		t.Errorf("憑證從未讀到時未配對 %v、摘要 %q", a.SyncUnpaired(), a.SyncSummary())
+	}
+	a.SetSyncStateUnknown(false, "")
+	if !a.SyncUnpaired() || a.SyncSummary() != "同步狀態不明" {
+		t.Errorf("確認沒有憑證但狀態檔讀不到時未配對 %v、摘要 %q", a.SyncUnpaired(), a.SyncSummary())
+	}
+}
