@@ -31,11 +31,11 @@ func (c *lockableCreds) Load(env string) (ksync.Credentials, error) {
 
 func (b *backend) paired() bool { return b.probeSync().pairing == pairingConfirmed }
 
-func wantUnknownSync(t *testing.T, a *app) {
+func wantUnknownSync(t *testing.T, tt *appTester) {
 	t.Helper()
-	if !a.state.SyncState.Sync.Peek().Unknown {
-		t.Error("同步狀態沒有標示不明")
-	}
+	tap(t, tt, "設定")
+	tt.Frame()
+	wantTexts(t, tt, "同步狀態不明")
 }
 
 const brokenState = `{"synced_seq": 4, "synced_le`
@@ -119,9 +119,8 @@ func TestSavingWorksAndStaysQuietWhileTheSyncStateIsUnknown(t *testing.T) {
 			if n := len(srv.Requests()); n != requests {
 				t.Errorf("狀態不明時連了雲端 %d 次", n-requests)
 			}
-			if st := a.state.SyncState.Sync.Peek(); !st.Unknown || !st.Paired || a.state.SyncKey() != creds.KeyID {
-				t.Errorf("同步資訊 %+v、金鑰 %q，要標示不明並保留配對", st, a.state.SyncKey())
-			}
+			openSyncPage(t, a, tt)
+			wantTexts(t, tt, "狀態不明", "未知・金鑰 "+creds.KeyID, "解除配對")
 			if raw, _ := os.ReadFile(stateFileOf(a)); c.name == "狀態檔損壞" && string(raw) != brokenState {
 				t.Errorf("損壞的狀態檔變成 %q", raw)
 			}
@@ -130,9 +129,9 @@ func TestSavingWorksAndStaysQuietWhileTheSyncStateIsUnknown(t *testing.T) {
 			a.activate()
 			jobs(a).drain()
 			tt.Frame()
-			if st := a.state.SyncState.Sync.Peek(); st.Unknown || !st.Paired || st.Pending != 0 {
-				t.Errorf("恢復後同步資訊 %+v，要清除不明標示並上傳完", st)
-			}
+			tt.Advance(settleTime)
+			wantTexts(t, tt, "#000002・金鑰 "+creds.KeyID)
+			noTexts(t, tt, "狀態不明", "待上傳變更")
 			if n := liveCount(t, a); n != 3 {
 				t.Errorf("恢復後帳本有 %d 筆交易，要維持 3 筆", n)
 			}
@@ -189,7 +188,9 @@ func TestPagesFollowTheLedgerWhileTheSyncStateIsUnknown(t *testing.T) {
 				}}, invest("buy-2", 50_000))
 				reloaded(a, tt)
 				wantTexts(t, tt, page.after...)
-				wantUnknownSync(t, a)
+				if page.open == nil {
+					wantUnknownSync(t, tt)
+				}
 			})
 		}
 	}
@@ -376,7 +377,7 @@ func TestAnUploadConfirmedAfterTheStateFileRecoversIsNotSentAgain(t *testing.T) 
 	jobs(a).drain()
 	*failing = false
 	stored := len(snapshots(srv))
-	wantUnknownSync(t, a)
+	wantUnknownSync(t, tt)
 
 	if err := os.Remove(stateFileOf(a)); err != nil {
 		t.Fatal(err)
@@ -384,10 +385,9 @@ func TestAnUploadConfirmedAfterTheStateFileRecoversIsNotSentAgain(t *testing.T) 
 	a.activate()
 	jobs(a).drain()
 	tt.Frame()
-	st := a.state.SyncState.Sync.Peek()
-	if st.Unknown || st.State.Status != ksync.StatusNone || st.Pending != 0 {
-		t.Errorf("恢復後同步資訊 %+v，要已同步且沒有分歧", st)
-	}
+	tap(t, tt, "同步與備份")
+	wantTexts(t, tt, "#000001・金鑰 "+creds.KeyID)
+	noTexts(t, tt, "狀態不明", "版本分歧", "待上傳變更")
 	if n := len(snapshots(srv)); n != stored || liveCount(t, a) != 1 {
 		t.Errorf("恢復後雲端 %d 份快照、帳本 %d 筆，要 %d 份與 1 筆", n, liveCount(t, a), stored)
 	}

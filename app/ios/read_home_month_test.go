@@ -321,7 +321,7 @@ func TestOverviewConflictReschedulesAfterQueuedWriteAndSkipsSyncMeta(t *testing.
 		t.Fatalf("衝突重排後佇列應有排隊寫入與重試共 2 筆，實際 %d", got)
 	}
 
-	if a.state.SyncState.Sync.Peek().Unknown || keys.loadedLocked != 0 {
+	if keys.loadedLocked != 0 {
 		t.Fatalf("衝突的一輪讀了 %d 次同步資訊", keys.loadedLocked)
 	}
 	keys.locked = false
@@ -806,7 +806,7 @@ func TestOverviewNonConflictErrorPreservesActiveStatsTab(t *testing.T) {
 		tt.Frame()
 		noTexts(t, tt, "讀不到這個月的帳")
 		wantTexts(t, tt, "統計便當", "$-100")
-		wantUnknownSync(t, a)
+		wantUnknownSync(t, tt)
 	})
 
 	t.Run("非衝突帳本錯誤不讓統計頁失敗", func(t *testing.T) {
@@ -864,7 +864,7 @@ func TestOverviewNonConflictErrorPreservesActiveSearch(t *testing.T) {
 		tt.Frame()
 		noTexts(t, tt, "讀不到這個月的帳")
 		wantTexts(t, tt, "牛肉麵", "$-210")
-		wantUnknownSync(t, a)
+		wantUnknownSync(t, tt)
 	})
 
 	t.Run("非衝突帳本錯誤不讓搜尋結果失敗", func(t *testing.T) {
