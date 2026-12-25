@@ -19,24 +19,30 @@ func categoryName(set rules.Settings, id string) string {
 	return ""
 }
 
-func countSettingsQueries(seen []string) int {
+func isSettingsBudgetQuery(sql string) bool {
+	return strings.Contains(sql, "FROM budgets ORDER BY category_id")
+}
+
+func isBudgetStatusQuery(sql string) bool {
+	return strings.Contains(sql, "SELECT s.category_id, SUM(t.subcat_amount)")
+}
+
+func countMatchingQueries(seen []string, match func(string) bool) int {
 	n := 0
 	for _, sql := range seen {
-		if strings.Contains(sql, "FROM budgets ORDER BY category_id") {
+		if match(sql) {
 			n++
 		}
 	}
 	return n
 }
 
+func countSettingsQueries(seen []string) int {
+	return countMatchingQueries(seen, isSettingsBudgetQuery)
+}
+
 func countBudgetQueries(seen []string) int {
-	n := 0
-	for _, sql := range seen {
-		if strings.Contains(sql, "SELECT s.category_id, SUM(t.subcat_amount)") {
-			n++
-		}
-	}
-	return n
+	return countMatchingQueries(seen, isBudgetStatusQuery)
 }
 
 func TestReadSearchConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
@@ -382,7 +388,7 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 		injected := errors.New("first budget query failed")
 		budgetCalls := 0
 		seen := failQueries(s, func(sql string) error {
-			if strings.Contains(sql, "SELECT s.category_id, SUM(t.subcat_amount)") {
+			if isBudgetStatusQuery(sql) {
 				budgetCalls++
 				if budgetCalls == 1 {
 					return injected
@@ -443,7 +449,7 @@ func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {
 		s, _ := newStore(t)
 		injected := errors.New("settings failed")
 		failQueries(s, func(sql string) error {
-			if strings.Contains(sql, "FROM budgets ORDER BY category_id") {
+			if isSettingsBudgetQuery(sql) {
 				return injected
 			}
 			return nil
@@ -753,7 +759,7 @@ func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
 		s, _ := newStore(t)
 		injected := errors.New("overview settings failed")
 		failQueries(s, func(sql string) error {
-			if strings.Contains(sql, "FROM budgets ORDER BY category_id") {
+			if isSettingsBudgetQuery(sql) {
 				return injected
 			}
 			return nil
@@ -892,4 +898,125 @@ func TestReadOverviewRetriesWhenSameVersionSnapshotSwapsMidRound(t *testing.T) {
 		t.Fatalf("同版號替換後完整刷新資料不一致：home=%d budget=%+v stats=%d balance=%d",
 			got.Home.Expense/k, got.Budget, got.Stats.Data.Total/k, got.Account.Summary.Balance/k)
 	}
+}
+
+func TestStartStatsAndOverviewReadDeepCopyRequestPointersBetweenSteps(t *testing.T) {
+	t.Run("StartStatsRead isolates Prev and Drill across retry steps", func(t *testing.T) {
+		s, other := openStoreAndWriter(t, true)
+		mustCommit(t, s, at(1), rules.Rates{},
+			spend("tx-nov", "2026-11-05", "cash", 80*k, at(1)),
+			spend("tx-dec-1", "2026-12-02", "cash", 120*k, at(2)),
+		)
+		onReadStepOnce(s, stepSettings, func() {
+			mustCommit(t, other, at(3), rules.Rates{}, spend("tx-dec-2", "2026-12-06", "cash", 180*k, at(3)))
+		})
+
+		q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-12"}
+		prev := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+		drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
+		op := s.StartStatsRead(view.StatsRequest{
+			Query:       q,
+			Prev:        &prev,
+			Drill:       &drill,
+			BudgetMonth: "2026-12",
+			Today:       "2026-12-10",
+		})
+
+		_, retry, err := op.Step(bg)
+		if !retry || !errors.Is(err, view.ErrVersionConflict) {
+			t.Fatalf("第 1 輪應回傳可重試衝突：retry=%v err=%v", retry, err)
+		}
+
+		prev.Tab = "invalid"
+		prev.Anchor = "2026-01"
+		drill.CategoryID = "missing"
+		drill.Query.Tab = "invalid"
+
+		got, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 2 輪應成功：retry=%v err=%v", retry, err)
+		}
+		if got.StatsErr != nil || got.DrillErr != nil || got.Data.Total != 300*k {
+			t.Fatalf("統計結果受到呼叫端修改影響：statsErr=%v drillErr=%v total=%d", got.StatsErr, got.DrillErr, got.Data.Total/k)
+		}
+		if got.PrevData == nil || got.PrevData.Total != 80*k || len(got.DrillRows) != 2 {
+			t.Fatalf("前期或下鑽結果不符：prev=%+v drillRows=%d", got.PrevData, len(got.DrillRows))
+		}
+	})
+
+	t.Run("StartOverviewRead isolates Search Stats Prev and Drill across retry steps", func(t *testing.T) {
+		s, other := openStoreAndWriter(t, true)
+		mustCommit(t, s, at(1), rules.Rates{},
+			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
+			rules.NewTransaction{TxID: "tx-nov", CreatedAt: at(1), Entry: rules.Expense{
+				Date: "2026-11-05", SubcategoryID: "lunch", PaymentAccountID: "cash",
+				Item: "拉麵", Amount: 80 * k, Currency: "TWD",
+			}},
+			rules.NewTransaction{TxID: "tx-dec-1", CreatedAt: at(2), Entry: rules.Expense{
+				Date: "2026-12-02", SubcategoryID: "lunch", PaymentAccountID: "cash",
+				Item: "雞腿便當", Amount: 120 * k, Currency: "TWD",
+			}},
+		)
+		onReadStepOnce(s, stepSettings, func() {
+			mustCommit(t, other, at(3), rules.Rates{},
+				rules.NewTransaction{TxID: "tx-dec-2", CreatedAt: at(3), Entry: rules.Expense{
+					Date: "2026-12-06", SubcategoryID: "lunch", PaymentAccountID: "cash",
+					Item: "排骨便當", Amount: 180 * k, Currency: "TWD",
+				}},
+			)
+		})
+
+		q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-12"}
+		prev := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+		drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
+		searchReq := view.SearchRequest{Query: "便當", Limit: NoLimit}
+		statsReq := view.StatsRequest{
+			Query:       q,
+			Prev:        &prev,
+			Drill:       &drill,
+			BudgetMonth: "2026-12",
+			Today:       "2026-12-10",
+		}
+		op := s.StartOverviewRead(view.OverviewRequest{
+			Month:  "2026-12",
+			Today:  "2026-12-10",
+			Search: &searchReq,
+			Stats:  &statsReq,
+		})
+
+		_, retry, err := op.Step(bg)
+		if !retry || !errors.Is(err, view.ErrVersionConflict) {
+			t.Fatalf("第 1 輪應回傳可重試衝突：retry=%v err=%v", retry, err)
+		}
+
+		searchReq.Query = "不存在的品項"
+		searchReq.Limit = 1
+		prev.Tab = "invalid"
+		prev.Anchor = "2026-01"
+		drill.CategoryID = "missing"
+		drill.Query.Tab = "invalid"
+		statsReq.Query.Tab = "invalid"
+		statsReq.BudgetMonth = "2026-01"
+		statsReq.Today = "2026-01-01"
+		statsReq.Prev = nil
+		statsReq.Drill = nil
+
+		got, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 2 輪應成功：retry=%v err=%v", retry, err)
+		}
+		if got.Search == nil || got.SearchErr != nil || got.Search.Query != "便當" || len(got.Search.Rows) != 2 {
+			t.Fatalf("搜尋結果受到呼叫端修改影響：search=%+v err=%v", got.Search, got.SearchErr)
+		}
+		if got.Stats == nil || got.Stats.StatsErr != nil || got.Stats.DrillErr != nil || got.Stats.BudgetErr != nil {
+			t.Fatalf("統計結果出現非預期錯誤：stats=%+v", got.Stats)
+		}
+		if got.Stats.Data.Total != 300*k || got.Stats.PrevData == nil || got.Stats.PrevData.Total != 80*k || len(got.Stats.DrillRows) != 2 {
+			t.Fatalf("統計與下鑽結果受到呼叫端修改影響：total=%d prev=%+v drillRows=%d",
+				got.Stats.Data.Total/k, got.Stats.PrevData, len(got.Stats.DrillRows))
+		}
+		if got.Stats.BudgetStatus.Month != "2026-12" || got.Stats.BudgetStatus.TotalSpent != 300*k {
+			t.Fatalf("預算頁結果受到呼叫端修改影響：status=%+v", got.Stats.BudgetStatus)
+		}
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
@@ -31,17 +32,40 @@ const (
 )
 
 type ReadOp[T any] struct {
+	mu       sync.Mutex
 	store    *Store
-	run      func(ctx context.Context) (T, error)
-	setStamp func(*T, view.ReadStamp)
+	run      func(ctx context.Context, r *readRound) (T, error)
 	attempts int
 	done     bool
 	result   T
 	finalErr error
 }
 
-func newReadOp[T any](store *Store, run func(ctx context.Context) (T, error), setStamp func(*T, view.ReadStamp)) *ReadOp[T] {
-	return &ReadOp[T]{store: store, run: run, setStamp: setStamp}
+func newRoundReadOp[T any](store *Store, run func(ctx context.Context, r *readRound) (T, error)) *ReadOp[T] {
+	return &ReadOp[T]{store: store, run: run}
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneStatsRequest(req view.StatsRequest) view.StatsRequest {
+	req.Prev = clonePtr(req.Prev)
+	req.Drill = clonePtr(req.Drill)
+	return req
+}
+
+func cloneOverviewRequest(req view.OverviewRequest) view.OverviewRequest {
+	req.Search = clonePtr(req.Search)
+	if req.Stats != nil {
+		cloned := cloneStatsRequest(*req.Stats)
+		req.Stats = &cloned
+	}
+	return req
 }
 
 func (s *Store) stamp(ctx context.Context) (view.ReadStamp, error) {
@@ -75,6 +99,8 @@ func (op *ReadOp[T]) fail(err error) (T, bool, error) {
 }
 
 func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
+	op.mu.Lock()
+	defer op.mu.Unlock()
 	if op.done {
 		return op.result, false, op.finalErr
 	}
@@ -86,7 +112,7 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 		return op.fail(err)
 	}
 	op.attempts++
-	val, readErr := op.run(ctx)
+	val, readErr := op.run(ctx, &readRound{store: op.store, stamp: before})
 	if err := ctx.Err(); err != nil {
 		return op.fail(err)
 	}
@@ -111,9 +137,6 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 		return op.fail(readErr)
 	}
 	op.done = true
-	if op.setStamp != nil {
-		op.setStamp(&val, after)
-	}
 	op.result = val
 	return val, false, nil
 }
@@ -134,6 +157,7 @@ type budgetKey struct {
 
 type readRound struct {
 	store   *Store
+	stamp   view.ReadStamp
 	set     rules.Settings
 	hasSet  bool
 	budgets map[budgetKey]view.BudgetStatus
@@ -210,6 +234,7 @@ func (r *readRound) readMonth(ctx context.Context, req view.MonthRequest) (view.
 	if err != nil {
 		return out, err
 	}
+	out.Stamp = r.stamp
 	out.Settings = set
 	out.Home = home
 	out.Budget = budget
@@ -217,11 +242,8 @@ func (r *readRound) readMonth(ctx context.Context, req view.MonthRequest) (view.
 }
 
 func (s *Store) StartMonthRead(req view.MonthRequest) *ReadOp[view.MonthResult] {
-	return newReadOp(s, func(ctx context.Context) (view.MonthResult, error) {
-		r := &readRound{store: s}
+	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.MonthResult, error) {
 		return r.readMonth(ctx, req)
-	}, func(res *view.MonthResult, stamp view.ReadStamp) {
-		res.Stamp = stamp
 	})
 }
 
@@ -241,6 +263,7 @@ func (r *readRound) readSearch(ctx context.Context, req view.SearchRequest) (vie
 	if err != nil {
 		return out, err
 	}
+	out.Stamp = r.stamp
 	out.Query = req.Query
 	out.Rows = rows
 	out.Settings = set
@@ -248,11 +271,8 @@ func (r *readRound) readSearch(ctx context.Context, req view.SearchRequest) (vie
 }
 
 func (s *Store) StartSearchRead(req view.SearchRequest) *ReadOp[view.SearchResult] {
-	return newReadOp(s, func(ctx context.Context) (view.SearchResult, error) {
-		r := &readRound{store: s}
+	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.SearchResult, error) {
 		return r.readSearch(ctx, req)
-	}, func(res *view.SearchResult, stamp view.ReadStamp) {
-		res.Stamp = stamp
 	})
 }
 
@@ -272,17 +292,15 @@ func (r *readRound) readAccount(ctx context.Context, req view.AccountRequest) (v
 	if err != nil {
 		return out, err
 	}
+	out.Stamp = r.stamp
 	out.Settings = set
 	out.Detail = detail
 	return out, nil
 }
 
 func (s *Store) StartAccountRead(req view.AccountRequest) *ReadOp[view.AccountResult] {
-	return newReadOp(s, func(ctx context.Context) (view.AccountResult, error) {
-		r := &readRound{store: s}
+	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.AccountResult, error) {
 		return r.readAccount(ctx, req)
-	}, func(res *view.AccountResult, stamp view.ReadStamp) {
-		res.Stamp = stamp
 	})
 }
 
@@ -298,11 +316,9 @@ func monthOf(date string) string {
 }
 
 func (s *Store) StartStatsRead(req view.StatsRequest) *ReadOp[view.StatsResult] {
-	return newReadOp(s, func(ctx context.Context) (view.StatsResult, error) {
-		r := &readRound{store: s}
-		return r.readStats(ctx, req)
-	}, func(res *view.StatsResult, stamp view.ReadStamp) {
-		res.Stamp = stamp
+	cloned := cloneStatsRequest(req)
+	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.StatsResult, error) {
+		return r.readStats(ctx, cloned)
 	})
 }
 
@@ -316,6 +332,7 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 	if err != nil {
 		return out, err
 	}
+	out.Stamp = r.stamp
 	out.Settings = set
 
 	data, dataErr := runStep(ctx, r.store, stepStats, func() (view.StatsData, error) {
@@ -400,17 +417,9 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 }
 
 func (s *Store) StartOverviewRead(req view.OverviewRequest) *ReadOp[view.OverviewResult] {
-	return newReadOp(s, func(ctx context.Context) (view.OverviewResult, error) {
-		r := &readRound{store: s}
-		return r.readOverview(ctx, req)
-	}, func(res *view.OverviewResult, stamp view.ReadStamp) {
-		res.Stamp = stamp
-		if res.Search != nil {
-			res.Search.Stamp = stamp
-		}
-		if res.Stats != nil {
-			res.Stats.Stamp = stamp
-		}
+	cloned := cloneOverviewRequest(req)
+	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.OverviewResult, error) {
+		return r.readOverview(ctx, cloned)
 	})
 }
 
@@ -449,6 +458,7 @@ func (r *readRound) readOverview(ctx context.Context, req view.OverviewRequest) 
 		return out, err
 	}
 
+	out.Stamp = r.stamp
 	out.Settings = monthRes.Settings
 	out.Home = monthRes.Home
 	out.Budget = monthRes.Budget

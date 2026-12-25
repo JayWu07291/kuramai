@@ -2,6 +2,7 @@ package ledger_test
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,6 +19,15 @@ func openExternalStore(t *testing.T, path string, opts ledger.OpenOptions) *ledg
 		t.Fatal(err)
 	}
 	return store
+}
+
+func readOnce[T any](t *testing.T, path string, fn func(*ledger.Store) (T, error)) (res T, err error) {
+	t.Helper()
+	store := openExternalStore(t, path, ledger.OpenOptions{})
+	defer func() {
+		err = errors.Join(err, store.Close())
+	}()
+	return fn(store)
 }
 
 func seedExternalLedger(t *testing.T, filename string) (string, *ledger.Store) {
@@ -138,18 +148,16 @@ func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 	q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 	drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
 
-	s1 := openExternalStore(t, path, ledger.OpenOptions{})
-	overview, err := s1.ReadOverview(ctx, view.OverviewRequest{
-		Month:     "2026-11",
-		Today:     "2026-11-10",
-		Search:    &view.SearchRequest{Query: "小籠包", Limit: ledger.NoLimit},
-		AccountID: "cash",
-		Stats:     &view.StatsRequest{Query: q, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"},
+	overview, err := readOnce(t, path, func(s *ledger.Store) (view.OverviewResult, error) {
+		return s.ReadOverview(ctx, view.OverviewRequest{
+			Month:     "2026-11",
+			Today:     "2026-11-10",
+			Search:    &view.SearchRequest{Query: "小籠包", Limit: ledger.NoLimit},
+			AccountID: "cash",
+			Stats:     &view.StatsRequest{Query: q, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"},
+		})
 	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s1.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if overview.Stamp.IsZero() || overview.Home.Expense != 250*k || overview.Budget.TotalSpent != 250*k {
@@ -165,36 +173,30 @@ func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 		t.Fatalf("Overview Stats 不符：%+v", overview.Stats)
 	}
 
-	s2 := openExternalStore(t, path, ledger.OpenOptions{})
-	statsRes, err := s2.ReadStats(ctx, view.StatsRequest{Query: q, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"})
+	statsRes, err := readOnce(t, path, func(s *ledger.Store) (view.StatsResult, error) {
+		return s.ReadStats(ctx, view.StatsRequest{Query: q, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"})
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s2.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if statsRes.Stamp.IsZero() || statsRes.Data.Total != 250*k || len(statsRes.DrillRows) != 1 || statsRes.BudgetStatus.TotalSpent != 250*k || len(statsRes.Settings.Categories) == 0 {
 		t.Fatalf("ReadStats 結果不符：%+v", statsRes)
 	}
 
-	s3 := openExternalStore(t, path, ledger.OpenOptions{})
-	searchRes, err := s3.ReadSearch(ctx, view.SearchRequest{Query: "鼎泰豐", Limit: ledger.NoLimit})
+	searchRes, err := readOnce(t, path, func(s *ledger.Store) (view.SearchResult, error) {
+		return s.ReadSearch(ctx, view.SearchRequest{Query: "鼎泰豐", Limit: ledger.NoLimit})
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s3.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if searchRes.Stamp.IsZero() || len(searchRes.Rows) != 1 || searchRes.Rows[0].MerchantName != "鼎泰豐" || len(searchRes.Settings.Merchants) == 0 {
 		t.Fatalf("ReadSearch 結果不符：%+v", searchRes)
 	}
 
-	s4 := openExternalStore(t, path, ledger.OpenOptions{})
-	accountRes, err := s4.ReadAccount(ctx, view.AccountRequest{AccountID: "cash"})
+	accountRes, err := readOnce(t, path, func(s *ledger.Store) (view.AccountResult, error) {
+		return s.ReadAccount(ctx, view.AccountRequest{AccountID: "cash"})
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s4.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if accountRes.Stamp.IsZero() || accountRes.Detail.Summary.Balance != 4750*k || len(accountRes.Detail.MonthGroups) != 1 || len(accountRes.Settings.PaymentAccounts) == 0 {

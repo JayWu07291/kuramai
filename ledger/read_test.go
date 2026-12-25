@@ -84,21 +84,11 @@ func onReadStepOnce(s *Store, trigger readStep, fn func()) *int {
 }
 
 func countReadRounds(s *Store) *int {
-	rounds := 0
-	s.afterReadStep = func(step readStep) {
-		if step == stepSettings {
-			rounds++
-		}
-	}
-	return &rounds
+	return onReadStep(s, "", 0, nil)
 }
 
 func recordQueries(s *Store) *[]string {
-	var seen []string
-	s.wrapQuerier = func(inner querier) querier {
-		return &failingQuerier{inner: inner, seen: &seen}
-	}
-	return &seen
+	return failQueries(s, nil)
 }
 
 func failQueries(s *Store, fail func(sql string) error) *[]string {
@@ -789,6 +779,98 @@ func TestReadMonthAndStepStopImmediatelyWhenContextIsCanceled(t *testing.T) {
 		_, retry, err = op.Step(ctx)
 		if retry || !errors.Is(err, context.Canceled) || *rounds != 1 {
 			t.Fatalf("取消後下一輪不得重試或查帳：retry=%v err=%v rounds=%d", retry, err, *rounds)
+		}
+	})
+}
+
+func TestReadOpSerializesConcurrentStepAndRunCalls(t *testing.T) {
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+
+	t.Run("exhausted conflicts never exceed MaxReadAttempts", func(t *testing.T) {
+		s, other := openStoreAndWriter(t, true)
+		rounds := onReadStep(s, stepHomeMonth, 0, func(hit int) {
+			mustCommit(t, other, at(hit), rules.Rates{}, spend(fmt.Sprintf("tx-%d", hit), "2026-11-02", "cash", 10*k, at(hit)))
+		})
+
+		op := s.StartMonthRead(req)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				<-start
+				for {
+					got, retry, err := op.Step(bg)
+					if !errors.Is(err, view.ErrVersionConflict) || !got.Stamp.IsZero() {
+						t.Errorf("Step 應回傳 ErrVersionConflict 與零值標記：retry=%v err=%v stamp=%+v", retry, err, got.Stamp)
+						return
+					}
+					if !retry {
+						return
+					}
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				got, err := op.Run(bg)
+				if !errors.Is(err, view.ErrVersionConflict) || !got.Stamp.IsZero() {
+					t.Errorf("Run 應回傳 ErrVersionConflict 與零值標記：err=%v stamp=%+v", err, got.Stamp)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		if *rounds != MaxReadAttempts {
+			t.Fatalf("併發呼叫共執行了 %d 輪，上限為 %d 輪", *rounds, MaxReadAttempts)
+		}
+	})
+
+	t.Run("concurrent callers converge on final consistent result", func(t *testing.T) {
+		s, other := openStoreAndWriter(t, true)
+		rounds := onReadStep(s, stepHomeMonth, 2, func(hit int) {
+			mustCommit(t, other, at(hit), rules.Rates{}, spend(fmt.Sprintf("tx-%d", hit), "2026-11-02", "cash", 20*k, at(hit)))
+		})
+
+		op := s.StartMonthRead(req)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				<-start
+				for {
+					got, retry, err := op.Step(bg)
+					if retry {
+						if !errors.Is(err, view.ErrVersionConflict) || !got.Stamp.IsZero() {
+							t.Errorf("可重試結果異常：err=%v stamp=%+v", err, got.Stamp)
+							return
+						}
+						continue
+					}
+					if err != nil || got.Stamp.Version != 3 || got.Home.Expense != 40*k || got.Budget.TotalSpent != 40*k {
+						t.Errorf("Step 最終結果不符：err=%v stamp=%+v expense=%d spent=%d", err, got.Stamp, got.Home.Expense/k, got.Budget.TotalSpent/k)
+					}
+					return
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				got, err := op.Run(bg)
+				if err != nil || got.Stamp.Version != 3 || got.Home.Expense != 40*k || got.Budget.TotalSpent != 40*k {
+					t.Errorf("Run 最終結果不符：err=%v stamp=%+v expense=%d spent=%d", err, got.Stamp, got.Home.Expense/k, got.Budget.TotalSpent/k)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		if *rounds != 3 {
+			t.Fatalf("併發呼叫應共執行 3 輪，實際 %d 輪", *rounds)
 		}
 	})
 }
