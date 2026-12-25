@@ -77,7 +77,17 @@ func (l *ledgerState) replaced(start view.ReadStamp) bool {
 }
 
 func (l *ledgerState) outran(start view.ReadStamp, c coverage, shown bool) bool {
-	return l.replaced(start) || shown && c.received != start && notOlder(c.received, start) && !c.received.IsZero()
+	if l.replaced(start) {
+		return true
+	}
+	if !start.IsZero() {
+		if now := l.stamp.Peek(); !now.IsZero() && now != start {
+			if order, same := now.Compare(start); same && order > 0 {
+				return true
+			}
+		}
+	}
+	return shown && c.received != start && notOlder(c.received, start) && !c.received.IsZero()
 }
 
 func (a *App) LedgerStamp() view.ReadStamp { return a.ledger.stamp.Peek() }
@@ -157,6 +167,9 @@ func (a *App) advanceLedger(next view.ReadStamp, keep ...*ReadOrder) bool {
 }
 
 func (a *App) DropReplacedStore(storeID uint64) {
+	if cur := a.ledger.stamp.Peek(); cur.StoreID == storeID && cur.Generation > 0 {
+		return
+	}
 	a.ledger.stamp.Set(view.NewReadStamp(storeID, 0, 0))
 	a.dropStoreCaches()
 }

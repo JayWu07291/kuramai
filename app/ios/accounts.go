@@ -199,7 +199,7 @@ func (a *app) openAccount(id string) {
 }
 
 func (a *app) closeAccount() {
-	a.state.Reads.Account.Next()
+	a.state.Reads.Account.Cancel()
 	a.accounts.retries.supersede()
 	a.state.CloseAccount()
 }
@@ -936,11 +936,11 @@ func valueLineOf(name string, value, note, sub func() string, strong, line bool)
 
 func (a *app) cashCountForm(f *screen.CashCountForm) {
 	a.dateField("盤點日", f.Date, false, nil, nil)
-	what := "實際的餘額"
-	if p := a.state.AccountsState.AccountPage.Peek(); p != nil && p.Kind == rules.AccountCash {
-		what = "實際的現金"
-	}
 	label := func() string {
+		what := "實際的餘額"
+		if p := a.state.AccountsState.AccountPage.Get(); p != nil && p.Kind == rules.AccountCash {
+			what = "實際的現金"
+		}
 		if c := f.Actual.Currency.Get(); c != rules.HomeCurrency {
 			return what + "（" + screen.CurrencyName(c) + "）"
 		}

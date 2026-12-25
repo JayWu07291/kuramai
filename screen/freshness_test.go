@@ -755,3 +755,56 @@ func TestADelayedOverviewWhileHomeIsClosedRereadsNovemberOnReturn(t *testing.T) 
 		t.Error("回到首頁後，十一月停在載入中")
 	}
 }
+
+func TestASupersededOverviewIsIgnoredByScreen(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.Reads.Overview.Next()
+	first := overviewRead(a, at(1, 1, 5), "舊店名", "2026-11", monthTx("old", today, "舊便當"))
+	a.Reads.Overview.Next()
+	second := overviewRead(a, at(1, 1, 5), "新店名", "2026-11", monthTx("new", today, "新便當"))
+	if got := a.ApplyOverviewRead(second); got != screen.ReadAccepted {
+		t.Fatalf("較新的總覽回傳 %v，要 ReadAccepted", got)
+	}
+	if got := a.ApplyOverviewRead(first); got != screen.ReadIgnored {
+		t.Errorf("較早的總覽回傳 %v，要 ReadIgnored", got)
+	}
+	if got := a.OverviewReadFailed(first.Seqs, first.Request, errors.New("舊錯誤")); got != screen.ReadIgnored {
+		t.Errorf("較早的總覽錯誤回傳 %v，要 ReadIgnored", got)
+	}
+	if a.AccountsState.Accounts.Get().Error != "" {
+		t.Errorf("較早的總覽錯誤蓋掉帳戶：%q", a.AccountsState.Accounts.Get().Error)
+	}
+}
+
+func TestSettingsOnlyRefreshKeepsNewerHomeError(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	firstSeq := a.Reads.Home.Next()
+	a.ApplyMonthRead(firstSeq, today, monthRead(at(1, 1, 5), "舊店名", "2026-11", monthTx("nov", today, "便當")))
+	secondSeq := a.Reads.Home.Next()
+	a.MonthReadFailed(secondSeq, at(1, 1, 5), "2026-11", errors.New("讀取失敗"))
+	if a.HomeState.Home.Get().Error == "" {
+		t.Fatal("新的讀取失敗沒有顯示")
+	}
+	a.ApplyMonthRead(firstSeq, today, monthRead(at(1, 1, 5), "新店名", "2026-11", monthTx("nov", today, "便當")))
+	if a.HomeState.Home.Get().Error == "" {
+		t.Error("過期月份的設定重繪清除了較新的錯誤")
+	}
+}
+
+func TestPartialOverviewFeatureErrorDoesNotCancelStandaloneRead(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenSearch()
+	a.SearchFor("咖啡")
+	a.Reads.Overview.Next()
+	ov := overviewRead(a, at(1, 1, 5), "好咖啡", "2026-11")
+	ov.Request.Search = &view.SearchRequest{Query: "咖啡"}
+	ov.Result.SearchErr = errors.New("搜尋失敗")
+	seq := a.Reads.Search.Next()
+	a.ApplyOverviewRead(ov)
+	if !a.Reads.Search.IsCurrent(seq) {
+		t.Error("總覽內的搜尋錯誤取消了進行中的單獨搜尋")
+	}
+	if a.HomeState.Search.Get().Error != "" {
+		t.Errorf("總覽內的搜尋錯誤覆蓋了等待中的搜尋：%q", a.HomeState.Search.Get().Error)
+	}
+}

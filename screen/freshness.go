@@ -430,6 +430,7 @@ func (a *App) FinishOverview(seqs OverviewSeqs) {
 func (a *App) overviewKeeps(seqs OverviewSeqs) []*ReadOrder {
 	r := &a.Reads
 	return []*ReadOrder{
+		kept(&r.Overview, r.Overview.IsCurrent(seqs.Overview)),
 		kept(&r.Home, r.Home.IsCurrent(seqs.Home)),
 		kept(&r.Search, r.Search.IsMark(seqs.SearchMark)),
 		kept(&r.Account, r.Account.IsMark(seqs.AccountMark)),
@@ -437,9 +438,21 @@ func (a *App) overviewKeeps(seqs OverviewSeqs) []*ReadOrder {
 	}
 }
 
+func overviewClaim(o *ReadOrder, mark ReadMark, failed bool) claim {
+	if failed {
+		return func() bool { return unclaimed(o, mark) }
+	}
+	return claimed(o, mark)
+}
+
+func statsHasError(res view.StatsResult) bool {
+	return res.StatsErr != nil || res.DrillErr != nil || res.ThisMonthBudgetErr != nil || res.BudgetErr != nil
+}
+
 func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
 	defer a.FinishOverview(r.Seqs)
 	req, res := r.Request, r.Result
+	current := a.Reads.Overview.IsCurrent(r.Seqs.Overview) && a.Reads.Store.IsCurrent(r.Seqs.Store)
 	statsWanted := req.Stats != nil && res.Stats != nil && a.wantsStats(*req.Stats)
 	if !a.advanceLedger(res.Stamp, a.overviewKeeps(r.Seqs)...) {
 		return refused(a.ledger.unread())
@@ -449,6 +462,13 @@ func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
 		a.SetSettings(res.Settings, res.SubcategoryUses, res.MerchantTagUses)
 		a.RefreshSettingsDomains()
 	}
+	if !current {
+		if settingsAccepted {
+			a.RefreshHome()
+		}
+		a.forgetSwappedFirst()
+		return ReadIgnored
+	}
 	if !a.readHome(r.Seqs.Home, res.Stamp, req.Today, res.Home, res.Budget) && settingsAccepted {
 		a.RefreshHome()
 	}
@@ -456,12 +476,12 @@ func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
 	if req.Today == a.today.Peek() {
 		a.SetStreak(res.Streak)
 	}
-	a.readAccount(claimed(&a.Reads.Account, r.Seqs.AccountMark), res.Stamp, req.AccountID, res.Account, res.AccountErr)
+	a.readAccount(overviewClaim(&a.Reads.Account, r.Seqs.AccountMark, res.AccountErr != nil), res.Stamp, req.AccountID, res.Account, res.AccountErr)
 	if req.Search != nil {
-		a.readSearch(claimed(&a.Reads.Search, r.Seqs.SearchMark), res.Stamp, req.Search.Query, r.Found, res.SearchErr)
+		a.readSearch(overviewClaim(&a.Reads.Search, r.Seqs.SearchMark, res.SearchErr != nil), res.Stamp, req.Search.Query, r.Found, res.SearchErr)
 	}
 	if statsWanted {
-		a.readStats(claimed(&a.Reads.Stats, r.Seqs.StatsMark), *req.Stats, *res.Stats)
+		a.readStats(overviewClaim(&a.Reads.Stats, r.Seqs.StatsMark, statsHasError(*res.Stats)), *req.Stats, *res.Stats)
 	}
 	a.forgetSwappedFirst()
 	return ReadAccepted
@@ -469,7 +489,7 @@ func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
 
 func (a *App) OverviewReadFailed(seqs OverviewSeqs, req view.OverviewRequest, err error) ReadOutcome {
 	defer a.FinishOverview(seqs)
-	if !a.Reads.Store.IsCurrent(seqs.Store) || a.ledger.replaced(seqs.Start) {
+	if !a.Reads.Overview.IsCurrent(seqs.Overview) || !a.Reads.Store.IsCurrent(seqs.Store) || a.ledger.replaced(seqs.Start) {
 		return refused(a.ledger.unread())
 	}
 	a.MonthReadFailed(seqs.Home, seqs.Start, req.Month, err)

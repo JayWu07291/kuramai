@@ -235,7 +235,11 @@ func (a *App) CloseSearch() {
 func (a *App) SearchFor(query string) (string, bool) {
 	q := strings.TrimSpace(query)
 	if q == a.HomeState.SearchQuery.Peek() {
-		return q, q != "" && !a.HomeState.Search.Peek().Ready
+		if q == "" || (a.HomeState.Search.Peek().Ready && !a.ledger.behind(a.ledger.searchAt)) {
+			return q, false
+		}
+		a.HomeState.Search.Set(SearchResults{})
+		return q, true
 	}
 	a.ledger.searchAt = coverage{}
 	a.HomeState.SearchQuery.Set(q)

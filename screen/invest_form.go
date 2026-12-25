@@ -21,11 +21,12 @@ type SellForm struct {
 	Tried          *ui.Signal[bool]
 	Change         *ui.Signal[FormChange]
 
-	settled  *ui.Signal[string]
-	txID     string
-	ledger   *ui.Signal[view.ReadStamp]
-	original rules.Transfer
-	costs    lookups[SaleTrial, saleCost]
+	settled          *ui.Signal[string]
+	originSettlement string
+	txID             string
+	ledger           *ui.Signal[view.ReadStamp]
+	original         rules.Transfer
+	costs            lookups[SaleTrial, saleCost]
 }
 
 type saleProblem int
@@ -73,7 +74,7 @@ func (a *App) refreshSettlement() {
 		return
 	}
 	var settlement rules.PaymentAccount
-	if p, ok := a.settingsAccount(f.AccountID); ok && p.Kind == rules.AccountInvestment && f.keeps(p) {
+	if p, ok := a.settingsAccount(f.AccountID); ok && p.Kind == rules.AccountInvestment && f.keeps(p) && p.SettlementAccountID == f.originSettlement {
 		if s, ok := a.settingsAccount(p.SettlementAccountID); ok && f.keeps(s) {
 			settlement = s
 		}
@@ -174,17 +175,18 @@ func (a *App) OpenSell(accountID string) {
 
 func (a *App) sellFormOf(p rules.PaymentAccount, date string) *SellForm {
 	f := &SellForm{
-		AccountID:    p.ID,
-		SettlementID: p.SettlementAccountID,
-		Date:         ui.NewSignal(date),
-		CostActive:   ui.NewSignal(false),
-		Tried:        ui.NewSignal(false),
-		settled:      ui.NewSignal(""),
-		Change:       ui.NewSignal(FormChange{}),
-		ledger:       a.ledger.stamp,
-		Proceeds:     newCalculator(rules.HomeCurrency),
-		Cost:         newCalculator(rules.HomeCurrency),
-		costs:        newLookups[SaleTrial, saleCost](),
+		AccountID:        p.ID,
+		SettlementID:     p.SettlementAccountID,
+		originSettlement: p.SettlementAccountID,
+		Date:             ui.NewSignal(date),
+		CostActive:       ui.NewSignal(false),
+		Tried:            ui.NewSignal(false),
+		settled:          ui.NewSignal(""),
+		Change:           ui.NewSignal(FormChange{}),
+		ledger:           a.ledger.stamp,
+		Proceeds:         newCalculator(rules.HomeCurrency),
+		Cost:             newCalculator(rules.HomeCurrency),
+		costs:            newLookups[SaleTrial, saleCost](),
 	}
 	if s, ok := a.paymentAccount(p.SettlementAccountID); ok {
 		f.settle(s)

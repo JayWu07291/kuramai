@@ -1115,7 +1115,7 @@ func TestAnOpenSaleFollowsTheSettlementAccount(t *testing.T) {
 		id, label     string
 	}{
 		{"改名", "esun", func(p *rules.PaymentAccount) { p.Name = "玉山新名" }, "esun", "實收（存入 玉山新名）"},
-		{"換交割帳戶", "yuanta", func(p *rules.PaymentAccount) { p.SettlementAccountID = "cash" }, "cash", "實收（存入 現金）"},
+		{"換交割帳戶", "yuanta", func(p *rules.PaymentAccount) { p.SettlementAccountID = "cash" }, "", "實收"},
 		{"封存交割帳戶", "esun", func(p *rules.PaymentAccount) { p.Archived = true }, "", "實收"},
 		{"移除交割帳戶", "esun", func(p *rules.PaymentAccount) { p.ID = "other" }, "", "實收"},
 		{"封存投資帳戶", "yuanta", func(p *rules.PaymentAccount) { p.Archived = true }, "", "實收"},
@@ -1225,5 +1225,37 @@ func TestAFormLookupFromAnOlderStampNeverEntersTheForm(t *testing.T) {
 	}
 	if hint, _ := a.AccountsState.SellForm.Get().CostHint(); hint != "" {
 		t.Errorf("別的標記的可用成本 %q 留在賣出", hint)
+	}
+}
+
+func TestDropReplacedStoreDoesNotResetAlreadyLoadedStore(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(at(8, 1, 3), "新店名", "2026-11", monthTx("nov", today, "便當")))
+	a.DropReplacedStore(8)
+	if a.LedgerStamp() != at(8, 1, 3) {
+		t.Errorf("標記退回 %+v，要維持 %+v", a.LedgerStamp(), at(8, 1, 3))
+	}
+	if !a.HomeState.Home.Get().Ready {
+		t.Error("已讀到的新實例資料被清除")
+	}
+}
+
+func TestADelayedSameGenerationSearchFailureDoesNotBlockRefresh(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	changeLedger(t, a, at(1, 1, 5))
+	a.OpenSearch()
+	a.SearchFor("咖啡")
+	seq := a.Reads.Search.Next()
+	changeLedger(t, a, at(1, 1, 6))
+	a.SearchReadFailed(seq, at(1, 1, 5), "咖啡", errors.New("舊版錯誤"))
+	if a.HomeState.Search.Get().Error != "" {
+		t.Errorf("舊版搜尋錯誤覆蓋載入中畫面：%q", a.HomeState.Search.Get().Error)
+	}
+	q, ok := a.ClaimSearchRefresh()
+	if !ok || q != "咖啡" {
+		t.Fatalf("ClaimSearchRefresh = (%q, %v)，要 (\"咖啡\", true)", q, ok)
+	}
+	if _, again := a.SearchFor(q); !again {
+		t.Error("SearchFor 擋住了新版重查")
 	}
 }

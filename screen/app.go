@@ -280,6 +280,9 @@ func (a *App) SetHomeMonth(data view.HomeMonthData) bool {
 	}
 	a.ledger.received(&a.ledger.homeAt)
 	a.HomeState.homeData, a.HomeState.homeReceived = data, true
+	cur := a.HomeState.Home.Peek()
+	cur.Error = ""
+	a.HomeState.Home.Set(cur)
 	a.RefreshHome()
 	return true
 }
@@ -288,9 +291,12 @@ func (a *App) RefreshHome() {
 	if !a.HomeState.homeReceived {
 		return
 	}
+	failed := a.HomeState.Home.Peek().Error
 	h, err := BuildHome(a.HomeState.homeData, a.settingsBase.Peek())
 	if err != nil {
 		h = Home{Error: errorText(err)}
+	} else if failed != "" {
+		h.Error = failed
 	}
 	a.HomeState.Home.Set(h)
 }

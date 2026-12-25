@@ -179,7 +179,9 @@ func (a *app) start() {
 			a.state.FinishOverview(att.readFor.seqs)
 			a.retryDone()
 			msg := "帳本打不開：" + openErr.Error()
-			a.state.SetHomeError(msg)
+			if a.state.Reads.Home.IsCurrent(att.readFor.seqs.Home) {
+				a.state.SetHomeError(msg)
+			}
 			a.state.AccountsFailed(errors.New(msg))
 			return
 		}
