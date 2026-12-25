@@ -924,7 +924,18 @@ func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
 
 	t.Run("conflict during optional section discards partial errors and retries via Step", func(t *testing.T) {
 		s, other := openStoreAndWriter(t, true)
-		onReadStepOnce(s, stepSettings, func() {
+		injectedAccountErr := errors.New("account detail failed in round 1")
+		injected := 0
+		failQueries(s, func(sql string) error {
+			if strings.Contains(sql, "FROM payment_accounts p WHERE p.id = ?") {
+				injected++
+				if injected == 1 {
+					return injectedAccountErr
+				}
+			}
+			return nil
+		})
+		onReadStepOnce(s, stepAccount, func() {
 			acc := rules.PaymentAccount{ID: "wallet-2", Name: "新帳戶", Kind: rules.AccountCash, Currency: "TWD"}
 			mustCommit(t, other, at(1), rules.Rates{},
 				rules.SavePaymentAccount{Account: acc},
@@ -943,10 +954,16 @@ func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
 			Stats:     &view.StatsRequest{Query: q, BudgetMonth: "2026-11", Today: "2026-11-10"},
 		})
 		got, retry, err := op.Step(bg)
-		if !retry || !errors.Is(err, view.ErrVersionConflict) || got.AccountErr != nil || !got.Stamp.IsZero() {
+		if injected != 1 {
+			t.Fatalf("第 1 輪應實際觸發 1 次付款帳戶局部錯誤，實際 %d 次", injected)
+		}
+		if !retry || !errors.Is(err, view.ErrVersionConflict) || errors.Is(err, injectedAccountErr) || got.AccountErr != nil || !got.Stamp.IsZero() {
 			t.Fatalf("衝突輪必須捨棄局部錯誤並要求重試：retry=%v err=%v accountErr=%v stamp=%+v", retry, err, got.AccountErr, got.Stamp)
 		}
 		got, retry, err = op.Step(bg)
+		if injected != 2 {
+			t.Fatalf("第 2 輪應重新查詢付款帳戶 1 次，總計 2 次，實際 %d 次", injected)
+		}
 		if retry || err != nil || got.AccountErr != nil || got.Account == nil || got.Account.Summary.Balance != 600*k {
 			t.Fatalf("第 2 輪應成功取得新帳戶與交易：retry=%v err=%v accountErr=%v account=%+v", retry, err, got.AccountErr, got.Account)
 		}

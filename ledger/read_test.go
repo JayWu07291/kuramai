@@ -127,8 +127,8 @@ func TestOpenAssignsNonZeroPrefixedDistinctStoreIDs(t *testing.T) {
 	if idA == 0 || idB == 0 || idA == idB {
 		t.Fatalf("獨立產生器的首個 StoreID 必須非零且互異：procA=%x procB=%x", idA, idB)
 	}
-	stampA := view.ReadStamp{StoreID: idA, Generation: 1, Version: 1}
-	stampB := view.ReadStamp{StoreID: idB, Generation: 1, Version: 1}
+	stampA := view.NewReadStamp(idA, 1, 1)
+	stampB := view.NewReadStamp(idB, 1, 1)
 	if stampA.IsZero() || stampB.IsZero() || stampA.SameStore(stampB) {
 		t.Fatalf("跨程序首個實例不得視為同一個帳本：A=%+v B=%+v", stampA, stampB)
 	}
@@ -920,6 +920,38 @@ func TestReadOpPrioritizesGenerationConflictWhenTrailingStampFails(t *testing.T)
 	gotAgain, retryAgain, errAgain := op.Step(bg)
 	if retryAgain || errAgain == nil || errAgain.Error() != err.Error() || !gotAgain.Stamp.IsZero() || *rounds != 1 {
 		t.Fatalf("已終止的 ReadOp 再次呼叫應重播終止錯誤且不再重讀：retry=%v err=%v stamp=%+v rounds=%d", retryAgain, errAgain, gotAgain.Stamp, *rounds)
+	}
+}
+
+func TestReadOpReturnsTrailingStampErrorOverUnverifiedReadError(t *testing.T) {
+	s, other := openStoreAndWriter(t, true)
+	injectedReadErr := errors.New("unverified round query error")
+	readFailed := 0
+	rounds := onReadStepOnce(s, stepSettings, func() {
+		if _, err := other.db.Execute(bg, "DROP TABLE ledger_meta"); err != nil {
+			t.Errorf("移除 ledger_meta 失敗：%v", err)
+		}
+	})
+	failQueries(s, func(sql string) error {
+		if strings.Contains(sql, "FROM transactions") {
+			readFailed++
+			return injectedReadErr
+		}
+		return nil
+	})
+
+	op := s.StartMonthRead(view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+	got, retry, err := op.Step(bg)
+	if readFailed != 1 {
+		t.Fatalf("輪內查詢錯誤應實際發生 1 次，實際 %d 次", readFailed)
+	}
+	if retry || err == nil || errors.Is(err, injectedReadErr) || errors.Is(err, view.ErrVersionConflict) || !strings.Contains(err.Error(), "ledger_meta") || !got.Stamp.IsZero() {
+		t.Fatalf("尾端標記查詢失敗時應優先回傳標記錯誤且不得重試：retry=%v err=%v stamp=%+v", retry, err, got.Stamp)
+	}
+
+	gotAgain, retryAgain, errAgain := op.Step(bg)
+	if retryAgain || errAgain == nil || errAgain.Error() != err.Error() || !gotAgain.Stamp.IsZero() || *rounds != 1 {
+		t.Fatalf("已終止的 ReadOp 再次呼叫應重播尾端標記錯誤且不再重讀：retry=%v err=%v stamp=%+v rounds=%d", retryAgain, errAgain, gotAgain.Stamp, *rounds)
 	}
 }
 

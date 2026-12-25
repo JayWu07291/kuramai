@@ -13,18 +13,32 @@ var (
 	ErrVersionConflict        = errors.New("ledger version changed")
 )
 
+var processStampToken byte
+
 type ReadStamp struct {
 	StoreID    uint64
 	Generation uint64
 	Version    int64
+	process    *byte
+}
+
+func NewReadStamp(storeID, generation uint64, version int64) ReadStamp {
+	return ReadStamp{
+		StoreID:    storeID,
+		Generation: generation,
+		Version:    version,
+		process:    &processStampToken,
+	}
 }
 
 func (s ReadStamp) IsZero() bool {
-	return s == ReadStamp{}
+	return s.StoreID == 0 && s.Generation == 0 && s.Version == 0
 }
 
 func (s ReadStamp) SameStore(other ReadStamp) bool {
-	return s.StoreID != 0 && s.StoreID == other.StoreID
+	return s.process == &processStampToken && other.process == &processStampToken &&
+		!s.IsZero() && !other.IsZero() &&
+		s.StoreID != 0 && s.StoreID == other.StoreID
 }
 
 func (s ReadStamp) Compare(other ReadStamp) (int, bool) {

@@ -232,7 +232,7 @@ func (s *Store) stamp(ctx context.Context) (view.ReadStamp, error) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	known := view.ReadStamp{StoreID: s.id, Generation: s.generation}
+	known := view.NewReadStamp(s.id, s.generation, 0)
 	db, err := s.conn()
 	if err != nil {
 		return known, err
@@ -241,8 +241,7 @@ func (s *Store) stamp(ctx context.Context) (view.ReadStamp, error) {
 	if err != nil {
 		return known, err
 	}
-	known.Version = integer(v)
-	return known, nil
+	return view.NewReadStamp(s.id, s.generation, integer(v)), nil
 }
 
 func (s *Store) notifyReadStep(step readStep) {
@@ -293,9 +292,6 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 		return zero, true, view.ErrVersionConflict
 	}
 	if stampErr != nil {
-		if readErr != nil {
-			return op.fail(readErr)
-		}
 		return op.fail(stampErr)
 	}
 	if readErr != nil {
