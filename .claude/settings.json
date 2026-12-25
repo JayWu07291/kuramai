@@ -34,6 +34,7 @@
     "answer-me-with-html@answer-me-with-html": false
   },
   "skillOverrides": {
+    "claude-implementer": "off",
     "cn-humanizer": "off",
     "archify": "off",
     "archify-review": "off",
