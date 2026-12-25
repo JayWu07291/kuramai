@@ -47,6 +47,8 @@ type accountsUI struct {
 	saleShakes     [2]*ui.Animated
 	openingShake   *ui.Animated
 	dateDialogOpen bool
+	busy           *ui.Signal[bool]
+	seq            uint64
 }
 
 type categoriesUI struct {
@@ -65,6 +67,7 @@ type homeUI struct {
 	dayDir         float32
 	flyGen         int
 	cancelPick     func()
+	searchSeq      uint64
 }
 
 type pendingWrite struct {
@@ -191,6 +194,7 @@ func (a *app) initSignals() {
 	a.accounts.askingArch = ui.NewSignal(false)
 	a.accounts.pad = ui.NewSignal(false)
 	a.accounts.leaving = ui.NewSignal("")
+	a.accounts.busy = ui.NewSignal(false)
 
 	a.categories.manageTab = ui.NewSignal(manageKind)
 	a.categories.showArchived = ui.NewSignal(false)

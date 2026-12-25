@@ -156,28 +156,104 @@ func (r statsReading) apply(st *screen.App) {
 	}
 }
 
-func (a *app) reloadStats() {
-	a.reloadStatsAttempt(0, nil)
+func (f statsFor) request() *view.StatsRequest {
+	if !f.active {
+		return nil
+	}
+	req := view.StatsRequest{
+		Query:       f.query,
+		BudgetMonth: f.budget,
+		Today:       f.today,
+	}
+	if f.prev != nil {
+		p := *f.prev
+		req.Prev = &p
+	}
+	if f.drill != nil {
+		d := *f.drill
+		req.Drill = &d
+	}
+	return &req
 }
 
-func (a *app) reloadStatsAttempt(attempt int, done func()) {
-	f := ui.Untrack(a.statsFor)
-	var r statsReading
-	a.ioDBDone(func(ctx context.Context, b *backend) {
-		r = readStatsConsistent(ctx, b.store, f)
-	}, func() {
-		if errors.Is(r.err, view.ErrVersionConflict) {
-			if f.key() != ui.Untrack(a.statsFor).key() {
-				callDone(done)
-				return
-			}
-			if shouldRetryConflict(r.err, attempt) {
-				a.reloadStatsAttempt(attempt+1, done)
-				return
-			}
+func (b *backend) startStatsRead(req view.StatsRequest) readStepper[view.StatsResult] {
+	var op readStepper[view.StatsResult] = b.store.StartStatsRead(req)
+	if b.featureHooks.stats != nil {
+		return b.featureHooks.stats(req, op)
+	}
+	return op
+}
+
+func applyStatsResult(st *screen.App, f statsFor, res view.StatsResult) {
+	if !f.active {
+		return
+	}
+	if !res.Stamp.IsZero() {
+		st.SetLedgerSettings(res.Settings)
+		st.StatsLedgerVersion(res.Stamp.Version)
+	}
+	if res.StatsErr != nil {
+		st.StatsFailed(f.query, readError(res.StatsErr))
+	} else {
+		st.SetFirstTransactionDate(res.FirstTransactionDate)
+		st.SetStats(f.query, res.Data)
+		if f.prev != nil && res.PrevData != nil {
+			st.SetStats(*f.prev, *res.PrevData)
 		}
-		r.apply(&a.state)
+	}
+	if f.drill != nil {
+		if res.DrillErr != nil {
+			st.StatsDrillFailed(*f.drill, readError(res.DrillErr))
+		} else {
+			st.SetStatsDrillDown(*f.drill, res.DrillRows)
+		}
+	}
+	if res.ThisMonthBudgetErr != nil {
+		st.ThisMonthBudgetFailed(readError(res.ThisMonthBudgetErr))
+	} else {
+		st.SetThisMonthBudget(res.ThisMonthBudget)
+	}
+	if f.budget != "" {
+		if res.BudgetErr != nil {
+			st.BudgetPageFailed(f.budget, readError(res.BudgetErr))
+		} else {
+			st.SetBudgetPage(f.budget, res.BudgetStatus, res.BudgetSpent)
+		}
+	}
+}
+
+func applyStatsError(st *screen.App, f statsFor, err error) {
+	applyStatsResult(st, f, view.StatsResult{
+		StatsErr:           err,
+		DrillErr:           err,
+		ThisMonthBudgetErr: err,
+		BudgetErr:          err,
+	})
+}
+
+func (a *app) reloadStats() {
+	a.reloadStatsDone(nil)
+}
+
+func (a *app) reloadStatsDone(done func()) {
+	f := ui.Untrack(a.statsFor)
+	req := f.request()
+	if req == nil {
 		callDone(done)
+		return
+	}
+	a.stats.seq++
+	seq := a.stats.seq
+	scheduleRead(a, func(b *backend) readStepper[view.StatsResult] {
+		return b.startStatsRead(*req)
+	}, func() bool {
+		return seq != a.stats.seq || f.key() != ui.Untrack(a.statsFor).key()
+	}, func(res view.StatsResult, err error) {
+		if err != nil {
+			applyStatsError(&a.state, f, err)
+			return
+		}
+		applyStatsResult(&a.state, f, res)
 	}, done)
 }
 
@@ -186,5 +262,5 @@ func (a *app) retryStats() {
 		return
 	}
 	a.stats.busy.Set(true)
-	a.reloadStatsAttempt(0, func() { a.stats.busy.Set(false) })
+	a.reloadStatsDone(func() { a.stats.busy.Set(false) })
 }

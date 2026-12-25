@@ -17,6 +17,7 @@ type statsUI struct {
 	busy         *ui.Signal[bool]
 	askingDelete *ui.Signal[bool]
 	totalShake   *ui.Animated
+	seq          uint64
 }
 
 const statsPageDepth = 3

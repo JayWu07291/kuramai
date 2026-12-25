@@ -69,24 +69,19 @@ func (a *app) search(text string) {
 	if !ok {
 		return
 	}
-	var found screen.SearchResults
-	var err error
-	a.ioDB(func(ctx context.Context, b *backend) {
-		var rows []view.TransactionView
-		var set rules.Settings
-		if rows, err = b.store.Search(ctx, q, ledger.NoLimit); err != nil {
-			return
-		}
-		if set, err = b.store.Settings(ctx); err == nil {
-			found = screen.BuildSearch(q, rows, set)
-		}
-	}, func() {
+	a.home.searchSeq++
+	seq := a.home.searchSeq
+	scheduleRead(a, func(b *backend) readStepper[view.SearchResult] {
+		return b.startSearchRead(view.SearchRequest{Query: q, Limit: ledger.NoLimit})
+	}, func() bool {
+		return seq != a.home.searchSeq || q != a.state.HomeState.SearchQuery.Peek()
+	}, func(res view.SearchResult, err error) {
 		if err != nil {
-			a.state.SearchFailed(q, err)
+			a.state.SearchFailed(q, readError(err))
 			return
 		}
-		a.state.ShowSearch(found)
-	})
+		a.state.ShowSearch(screen.BuildSearch(q, res.Rows, res.Settings))
+	}, nil)
 }
 
 func (a *app) start() {
@@ -341,8 +336,32 @@ func (a *app) reloadMonthAttempt(month string, attempt int) {
 }
 
 func (a *app) reloadAccount(account string) {
-	var r accountReading
-	a.ioDB(func(ctx context.Context, b *backend) { r = b.readAccount(ctx, account) }, func() { r.apply(&a.state) })
+	a.reloadAccountDone(account, nil)
+}
+
+func (a *app) reloadAccountDone(account string, done func()) {
+	if account == "" {
+		callDone(done)
+		return
+	}
+	a.accounts.seq++
+	seq := a.accounts.seq
+	scheduleRead(a, func(b *backend) readStepper[view.AccountResult] {
+		return b.startAccountRead(view.AccountRequest{AccountID: account})
+	}, func() bool {
+		return seq != a.accounts.seq || account != ui.Untrack(a.state.AccountPageID)
+	}, func(res view.AccountResult, err error) {
+		applyAccountResult(&a.state, account, res, err)
+	}, done)
+}
+
+func (a *app) retryAccount() {
+	id := ui.Untrack(a.state.AccountPageID)
+	if id == "" || a.accounts.busy.Peek() {
+		return
+	}
+	a.accounts.busy.Set(true)
+	a.reloadAccountDone(id, func() { a.accounts.busy.Set(false) })
 }
 
 func (a *app) retryDone() {

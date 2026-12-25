@@ -20,13 +20,20 @@ import (
 
 const pushDelay = 3 * time.Second
 
+type featureReadHooks struct {
+	stats   func(view.StatsRequest, readStepper[view.StatsResult]) readStepper[view.StatsResult]
+	search  func(view.SearchRequest, readStepper[view.SearchResult]) readStepper[view.SearchResult]
+	account func(view.AccountRequest, readStepper[view.AccountResult]) readStepper[view.AccountResult]
+}
+
 type backend struct {
-	env    string
-	dbPath string
-	store  *ledger.Store
-	coord  *ksync.Coordinator
-	creds  ksync.CredStore
-	rates  *rates.Client
+	env          string
+	dbPath       string
+	store        *ledger.Store
+	coord        *ksync.Coordinator
+	creds        ksync.CredStore
+	rates        *rates.Client
+	featureHooks featureReadHooks
 }
 
 type backendConfig struct {
@@ -442,32 +449,32 @@ func (r monthReading) apply(st *screen.App) {
 	}
 }
 
-type accountReading struct {
-	account string
-	detail  *view.AccountDetailData
-	err     error
+func (b *backend) startSearchRead(req view.SearchRequest) readStepper[view.SearchResult] {
+	var op readStepper[view.SearchResult] = b.store.StartSearchRead(req)
+	if b.featureHooks.search != nil {
+		return b.featureHooks.search(req, op)
+	}
+	return op
 }
 
-func (b *backend) readAccount(ctx context.Context, account string) accountReading {
-	if account == "" {
-		return accountReading{}
+func (b *backend) startAccountRead(req view.AccountRequest) readStepper[view.AccountResult] {
+	var op readStepper[view.AccountResult] = b.store.StartAccountRead(req)
+	if b.featureHooks.account != nil {
+		return b.featureHooks.account(req, op)
 	}
-	d, err := b.store.AccountDetail(ctx, account)
+	return op
+}
+
+func applyAccountResult(st *screen.App, account string, res view.AccountResult, err error) {
+	if account == "" || account != ui.Untrack(st.AccountPageID) {
+		return
+	}
 	if err != nil {
-		return accountReading{account: account, err: err}
-	}
-	return accountReading{account: account, detail: &d}
-}
-
-func (r accountReading) apply(st *screen.App) {
-	if r.account == "" || r.account != ui.Untrack(st.AccountPageID) {
+		st.AccountDetailFailed(account, readError(err))
 		return
 	}
-	if r.err != nil {
-		st.AccountDetailFailed(r.account, r.err)
-		return
+	if !res.Stamp.IsZero() {
+		st.SetLedgerSettings(res.Settings)
 	}
-	if r.detail != nil {
-		st.SetAccountDetail(*r.detail)
-	}
+	st.SetAccountDetail(res.Detail)
 }

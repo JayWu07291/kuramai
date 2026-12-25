@@ -212,3 +212,41 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	wantHomeTitle(t, a, "RefreshHome 應重建 Home", "鼎泰豐二店・小籠包")
 	wantAccountTitle(t, a, "RefreshHome 不應重建 AccountPage", "鼎泰豐・小籠包")
 }
+
+func TestSetLedgerSettingsPreservesUsesAndDoesNotRebuildOtherDomains(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	base := settingsFixture()
+
+	a.ApplySettings(base, usesOf("dinner", 9), merchantTagUses(usesOf("bakery", 5), usesOf("camp", 7)))
+	f := openAllFiveDomains(t, a)
+
+	updated := updatedSettingsFixture(base)
+	a.SetLedgerSettings(updated)
+
+	if !a.SettingsReady() {
+		t.Fatal("SetLedgerSettings 應將 settingsReady 設為 true")
+	}
+	if got := len(a.LedgerSettings().Tags); got != len(updated.Tags) {
+		t.Fatalf("SetLedgerSettings 應更新設定標籤，實際 %d 個", got)
+	}
+	if got := len(a.CategoriesState.Categories.Peek().Tags); got != len(base.Tags) {
+		t.Errorf("SetLedgerSettings 不應重建 Categories，標籤數 = %d，要 %d", got, len(base.Tags))
+	}
+	wantAccountTitle(t, a, "SetLedgerSettings 不應重建 AccountPage", "鼎泰豐・小籠包")
+	wantHomeTitle(t, a, "SetLedgerSettings 不應重建 Home", "鼎泰豐・小籠包")
+	if got := choiceName(t, a.EntryState.Entry.Peek().Subcategories(), "lunch"); got != "午餐" {
+		t.Errorf("SetLedgerSettings 不應更新已開啟的 Entry，子類別 = %q，要 %q", got, "午餐")
+	}
+	if f.PastCount() != 1 {
+		t.Errorf("SetLedgerSettings 不應更新 RecurringForm 游標，PastCount = %d，要 1", f.PastCount())
+	}
+
+	a.CloseEntry()
+	a.OpenEntry(today)
+	if got := names(a.EntryState.Entry.Peek().Subcategories())[0]; got != "晚餐" {
+		t.Errorf("SetLedgerSettings 不應覆寫子類別使用次數，首項 = %q，要 %q", got, "晚餐")
+	}
+	if got := names(a.EntryState.Entry.Peek().Tags())[0]; got != "露營" {
+		t.Errorf("SetLedgerSettings 不應覆寫標籤使用次數，首項 = %q，要 %q", got, "露營")
+	}
+}

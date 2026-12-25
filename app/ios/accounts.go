@@ -293,7 +293,7 @@ func (a *app) accountPage(id string) {
 						return ""
 					}, func(msg string) {
 						if msg != "" {
-							a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.shell.retrying.Get, do: a.retry})
+							a.emptyState(emptyPage, warningIcon, "讀不到這個帳戶的交易", msg, &emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.accounts.busy.Get, do: a.retryAccount})
 						}
 					})
 				})
