@@ -26,6 +26,13 @@ func holdDB(a *app) *holdDBRunner {
 	return hr
 }
 
+func resumeDB(a *app, hr *holdDBRunner) {
+	for len(hr.held) > 0 {
+		hr.release(0)
+	}
+	a.run = hr.testRunner
+}
+
 func wantHeld(t *testing.T, hr *holdDBRunner, n int) {
 	t.Helper()
 	if len(hr.held) != n {
@@ -398,4 +405,219 @@ func TestOpeningTheLedgerAgainShowsTheNewStore(t *testing.T) {
 	}
 	wantTexts(t, tt, "便當", "小籠包")
 	noTexts(t, tt, "載入中")
+}
+
+func TestASupersededReadStillBringsItsNewerSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		open          func(t *testing.T, tt *appTester)
+		first, second func(t *testing.T, a *app, tt *appTester)
+	}{
+		{
+			name:   "切月",
+			open:   func(*testing.T, *appTester) {},
+			first:  func(t *testing.T, _ *app, tt *appTester) { pickMonth(t, tt, "10 月") },
+			second: func(t *testing.T, _ *app, tt *appTester) { pickMonth(t, tt, "9 月") },
+		},
+		{
+			name:   "搜尋",
+			open:   func(t *testing.T, tt *appTester) { click(t, tt, "搜尋") },
+			first:  func(_ *testing.T, a *app, _ *appTester) { a.search("小籠包") },
+			second: func(_ *testing.T, a *app, _ *appTester) { a.search("拉麵") },
+		},
+		{
+			name:   "付款帳戶",
+			open:   func(t *testing.T, tt *appTester) { tap(t, tt, "帳戶") },
+			first:  func(_ *testing.T, a *app, _ *appTester) { a.openAccount("cash") },
+			second: func(_ *testing.T, a *app, _ *appTester) { a.openAccount("esun") },
+		},
+		{
+			name:   "統計",
+			open:   func(t *testing.T, tt *appTester) { tap(t, tt, "統計") },
+			first:  func(t *testing.T, _ *app, tt *appTester) { click(t, tt, "收入") },
+			second: func(t *testing.T, _ *app, tt *appTester) { click(t, tt, "結餘") },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt, base := startedReadingApp(t)
+			tc.open(t, tt)
+			settleReads(a, tt)
+			bakery := findMerchant(t, base, "bakery")
+			bakery.Name = "麵包店新名"
+			commitReadingChanges(t, a, rules.SaveMerchant{Merchant: bakery})
+
+			hr := holdDB(a)
+			tc.first(t, a, tt)
+			tt.Frame()
+			wantHeld(t, hr, 1)
+			hr.runWork(0)
+			tc.second(t, a, tt)
+			tt.Frame()
+			wantHeld(t, hr, 2)
+			hr.release(0)
+			tt.Frame()
+			noTexts(t, tt, "麵包店新名・小籠包", "總收入", "1 筆")
+			a.openURL("kuramai://new")
+			tt.Frame()
+			tt.Advance(settleTime)
+			hidePad(t, tt)
+			tap(t, tt, "店家", "選 麵包店新名")
+		})
+	}
+}
+
+func TestASupersededStartupErrorNeverReachesTheScreen(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	dir := a.dataDir
+	hr := holdDB(a)
+	a.dataDir = ""
+	a.start()
+	hr.runWork(0)
+	a.dataDir = dir
+	a.shell.retrying.Set(true)
+	a.reload()
+	hr.release(0)
+	tt.Frame()
+	noTexts(t, tt, "帳本打不開", "讀不到這個月的帳")
+	if a.shell.openFailed || !a.shell.retrying.Peek() {
+		t.Error("過期的開帳錯誤改了開帳狀態，或清除了新刷新的忙碌狀態")
+	}
+	hr.release(0)
+	tt.Frame()
+	wantTexts(t, tt, "麵包店・小籠包")
+	if a.shell.retrying.Peek() {
+		t.Error("新刷新完成後仍忙碌")
+	}
+}
+
+func TestASupersededStartupNeverReplacesTheActiveLedger(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	active := a.back
+	hr := holdDB(a)
+	a.start()
+	a.reload()
+	hr.release(0)
+	if a.back != active || a.backend() != active {
+		t.Error("過期的開帳換掉了使用中的帳本")
+	}
+	hr.release(0)
+	tt.Frame()
+	wantTexts(t, tt, "麵包店・小籠包")
+	noTexts(t, tt, "載入中")
+}
+
+func TestStartupsFinishingOutOfOrderKeepTheLastLedger(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	first := a.back.store
+	hr := holdDB(a)
+	a.start()
+	hr.runWork(0)
+	middle := a.backend()
+	a.start()
+	hr.runWork(1)
+	last := a.backend()
+	if last == nil || last.store == first {
+		t.Fatal("沒有重新開啟帳本")
+	}
+	t.Cleanup(func() { _ = first.Close(); _ = last.store.Close(); _ = middle.store.Close() })
+	hr.release(1)
+	hr.release(0)
+	if a.back != last || a.backend() != last {
+		t.Error("較早的開帳換掉了較新的帳本")
+	}
+	resumeDB(a, hr)
+	settleReads(a, tt)
+	wantTexts(t, tt, "麵包店・小籠包")
+}
+
+func TestARefreshBeforeTheFirstStartupStillOpensTheLedger(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	old := a.backend()
+	t.Cleanup(func() { _ = old.store.Close() })
+	a.backPtr.Store(nil)
+	hr := holdDB(a)
+	a.start()
+	a.reload()
+	hr.release(0)
+	if a.backend() == nil {
+		t.Fatal("開帳前先刷新，就沒有開啟帳本")
+	}
+	resumeDB(a, hr)
+	settleReads(a, tt)
+	noTexts(t, tt, "載入中", "帳本打不開")
+}
+
+func TestARetryReissuedForANewerLedgerStaysBusy(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		open []string
+		fail func(a *app, on *bool)
+		busy func(a *app) bool
+	}{
+		{"統計", []string{"統計"}, func(a *app, on *bool) { a.hooks.stats = failFirst[view.StatsRequest, view.StatsResult](on) },
+			func(a *app) bool { return a.stats.retries.busy.Peek() }},
+		{"付款帳戶", []string{"帳戶", "現金"}, func(a *app, on *bool) { a.hooks.account = failFirst[view.AccountRequest, view.AccountResult](on) },
+			func(a *app) bool { return a.accounts.retries.busy.Peek() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt, _ := startedReadingApp(t)
+			fail := true
+			tc.fail(a, &fail)
+			tap(t, tt, tc.open...)
+			settleReads(a, tt)
+			hr := holdDB(a)
+			tap(t, tt, "重試")
+			wantHeld(t, hr, 1)
+			hr.runWork(0)
+			commitReadingChanges(t, a, spend("more", today, "lunch", "", 20_000))
+			v, err := a.back.store.LedgerVersion(bg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := a.state.LedgerStamp()
+			a.state.SetLedgerStamp(view.NewReadStamp(now.StoreID, now.Generation, v))
+			hr.release(0)
+			if len(hr.held) == 0 {
+				t.Fatal("沒有重新送出讀取")
+			}
+			if !tc.busy(a) {
+				t.Error("重新送出的讀取還沒完成，重試就不再忙碌")
+			}
+			for len(hr.held) > 0 {
+				hr.release(0)
+			}
+			tt.Frame()
+			if tc.busy(a) {
+				t.Error("重新送出的讀取完成後仍忙碌")
+			}
+		})
+	}
+}
+
+func TestAnAbandonedRefreshIsReadAgainWhenAccountsOpens(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	commitReadingChanges(t, a, spend("more", today, "lunch", "", 20_000))
+	monthReadArrives(a, tt)
+	conflict := true
+	a.hooks.overview = func(_ view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+		if conflict {
+			conflict = false
+			return scriptedConflict(real, 1, nil, nil, nil)
+		}
+		return real
+	}
+	hr := holdDB(a)
+	click(t, tt, "帳戶")
+	tt.Frame()
+	wantHeld(t, hr, 1)
+	hr.runWork(0)
+	click(t, tt, "首頁")
+	tt.Frame()
+	a.showMonth("2026-10")
+	hr.release(0)
+	resumeDB(a, hr)
+	tt.Frame()
+	tap(t, tt, "帳戶")
+	settleReads(a, tt)
+	access(t, tt, "現金，$-200")
 }

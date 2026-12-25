@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"slices"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -20,6 +21,7 @@ type SellForm struct {
 	Tried          *ui.Signal[bool]
 	Change         *ui.Signal[FormChange]
 
+	settled  *ui.Signal[string]
 	txID     string
 	ledger   *ui.Signal[view.ReadStamp]
 	original rules.Transfer
@@ -40,6 +42,44 @@ type saleCost struct {
 }
 
 const saleItem = "賣出"
+
+func (f *SellForm) ProceedsLabel() string {
+	if name := f.settled.Get(); name != "" {
+		return "實收（存入 " + name + "）"
+	}
+	return "實收"
+}
+
+func (f *SellForm) settle(p rules.PaymentAccount) {
+	f.SettlementID, f.SettlementName = p.ID, p.Name
+	f.settled.Set(p.Name)
+}
+
+func (f *SellForm) keeps(p rules.PaymentAccount) bool {
+	return !p.Archived || f.Editing() && (p.ID == f.original.FromAccountID || p.ID == f.original.ToAccountID)
+}
+
+func (a *App) settingsAccount(id string) (rules.PaymentAccount, bool) {
+	accounts := a.settingsBase.Peek().PaymentAccounts
+	if i := slices.IndexFunc(accounts, func(p rules.PaymentAccount) bool { return p.ID == id }); i >= 0 {
+		return accounts[i], true
+	}
+	return rules.PaymentAccount{}, false
+}
+
+func (a *App) refreshSettlement() {
+	f := a.AccountsState.SellForm.Peek()
+	if f == nil {
+		return
+	}
+	var settlement rules.PaymentAccount
+	if p, ok := a.settingsAccount(f.AccountID); ok && p.Kind == rules.AccountInvestment && f.keeps(p) {
+		if s, ok := a.settingsAccount(p.SettlementAccountID); ok && f.keeps(s) {
+			settlement = s
+		}
+	}
+	f.settle(settlement)
+}
 
 func (f *SellForm) Editing() bool { return f.txID != "" }
 
@@ -139,6 +179,7 @@ func (a *App) sellFormOf(p rules.PaymentAccount, date string) *SellForm {
 		Date:         ui.NewSignal(date),
 		CostActive:   ui.NewSignal(false),
 		Tried:        ui.NewSignal(false),
+		settled:      ui.NewSignal(""),
 		Change:       ui.NewSignal(FormChange{}),
 		ledger:       a.ledger.stamp,
 		Proceeds:     newCalculator(rules.HomeCurrency),
@@ -146,7 +187,7 @@ func (a *App) sellFormOf(p rules.PaymentAccount, date string) *SellForm {
 		costs:        newLookups[SaleTrial, saleCost](),
 	}
 	if s, ok := a.paymentAccount(p.SettlementAccountID); ok {
-		f.SettlementName = s.Name
+		f.settle(s)
 	}
 	return f
 }
@@ -175,7 +216,7 @@ func (a *App) SellCostWanted() (SaleTrial, bool) {
 
 func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
 	f := a.AccountsState.SellForm.Peek()
-	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID || a.ledger.retired.has(t.Stamp.StoreID) {
+	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID || t.Stamp != f.ledger.Peek() || a.ledger.retired.has(t.Stamp.StoreID) {
 		return
 	}
 	c := saleCost{cost: cost}
@@ -199,6 +240,9 @@ func (a *App) SellSave(now time.Time) (Submission, bool) {
 	}
 	if f.Proceeds.blankPeek() || f.Cost.blankPeek() {
 		return a.changeFailed(f.Change, "請輸入實收和賣掉的成本")
+	}
+	if f.SettlementID == "" {
+		return a.changeFailed(f.Change, "沒有可用的交割帳戶，不能儲存賣出")
 	}
 	f.Tried.Set(true)
 	if p, _ := f.costProblem(); p != saleFine || f.ProceedsProblem() != "" {

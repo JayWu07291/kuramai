@@ -130,6 +130,9 @@ func (a *App) OpenCategories() {
 	}
 	a.CategoriesState.CategoriesKind.Set(kind)
 	a.CategoriesState.CategoriesOpen.Set(true)
+	if a.settingsReady.Peek() && !a.CategoriesState.Categories.Peek().Ready {
+		a.refreshOpenCategories()
+	}
 }
 
 func (a *App) CloseCategories() {

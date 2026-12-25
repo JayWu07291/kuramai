@@ -99,6 +99,7 @@ type readPlan[T any] struct {
 	start        func(b *backend) readStep[T]
 	staleDB      func() bool
 	staleUI      func() bool
+	lateResult   bool
 	staleRetry   func() bool
 	onStaleRetry func() bool
 	apply        func(val T, err error)
@@ -122,23 +123,32 @@ type featureRead[T any] struct {
 
 func scheduleFeatureRead[T any](a *app, r featureRead[T]) {
 	stale := orderStale(r.order, r.seq)
+	continued := false
 	scheduleRead(a, readPlan[T]{
-		start:   r.start,
-		staleDB: stale,
-		staleUI: func() bool { return stale() || !r.wanted() },
+		start:      r.start,
+		staleDB:    stale,
+		staleUI:    func() bool { return stale() || !r.wanted() },
+		lateResult: true,
 		apply: func(val T, err error) {
 			if err != nil {
 				r.failed(err)
 			} else if r.apply(val) == screen.ReadAgain {
+				continued = true
 				r.again()
 			}
 		},
-		done: r.done,
+		done: func() {
+			r.order.Finish(r.seq)
+			if !continued {
+				callDone(r.done)
+			}
+		},
 	})
 }
 
 func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error, plan readPlan[T]) {
-	if op == nil || (plan.staleUI != nil && plan.staleUI()) {
+	stale := plan.staleUI != nil && plan.staleUI()
+	if op == nil || stale && (retry || err != nil || !plan.lateResult) {
 		callDone(plan.done)
 		return
 	}
@@ -148,6 +158,7 @@ func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error,
 				return
 			}
 			callDone(plan.done)
+			a.readBehind()
 			return
 		}
 		stepRead(a, op, true, plan)
@@ -196,6 +207,9 @@ func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
 				return
 			}
 			callDone(plan.done)
+			if abortedRetry {
+				a.readBehind()
+			}
 			return
 		}
 		finishReadStep(a, op, val, retry, err, plan)

@@ -440,8 +440,12 @@ func TestReplacingAStoreDropsItsCachesBeforeTheNewOneIsRead(t *testing.T) {
 	wantNothingFromTheOldStore(t, a)
 
 	changeLedger(t, a, view.NewReadStamp(8, 1, 1))
-	if !a.ClaimOverviewRefresh() {
-		t.Error("新實例的首次完整刷新失敗後，單項讀取沒有帶動完整刷新")
+	if a.ClaimOverviewRefresh() {
+		t.Error("首頁關閉時，更換帳本實例主動帶動完整刷新")
+	}
+	a.CloseSearch()
+	if !a.ClaimOverviewRefreshOnEnter() {
+		t.Error("新實例的首次完整刷新失敗後，回到首頁沒有完整刷新")
 	}
 }
 
@@ -629,16 +633,22 @@ func TestASwapSeenByAMonthReadNeverLeavesOldBalances(t *testing.T) {
 	}
 }
 
-func TestASwapKeepsTheOpenHomeUntilItsResultArrives(t *testing.T) {
+func TestASwapClearsTheOpenHomeUntilItsResultArrives(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.ApplyOverviewRead(overviewRead(a, ledgerNow, "舊店名", "2026-11", monthTx("old", today, "舊便當")))
 	changeLedger(t, a, at(7, 3, 9))
-	if !a.HomeState.Home.Get().Ready {
-		t.Error("首頁開啟時，沒有留到新結果送達")
+	wantLoading(t, a)
+	if a.BudgetState.Budget.Peek() != nil {
+		t.Error("還保留舊快照的預算")
 	}
 	if !a.ClaimOverviewRefresh() {
 		t.Error("首頁開啟時，沒有重讀")
 	}
+	a.ApplyOverviewRead(overviewRead(a, at(7, 3, 9), "新店名", "2026-11", monthTx("new", today, "新便當")))
+	wantHomeTitle(t, a, "新快照", "新店名・新便當")
+
+	changeLedger(t, a, at(7, 3, 10))
+	wantHomeTitle(t, a, "一般寫入後保留首頁", "新店名・新便當")
 }
 
 func TestASwapSeenWhileAccountsIsOpenIsReadAtOnce(t *testing.T) {
@@ -993,5 +1003,227 @@ func TestTheFirstReadOfAReplacedStoreIsNewerThanItsReplacement(t *testing.T) {
 	a.DropReplacedStore(9)
 	if a.SetLedgerStamp(at(8, 1, 2)) {
 		t.Error("接受了中間那個實例的標記")
+	}
+}
+
+func TestAnAbandonedReadIsAskedForAgain(t *testing.T) {
+	a := pageApp(t)
+	changeLedger(t, a, ledgerNow)
+	a.Open(screen.TabAccounts)
+	if !a.ClaimOverviewRefreshOnEnter() || a.ClaimOverviewRefreshOnEnter() {
+		t.Fatal("開啟帳戶分頁時，要剛好要求一次完整刷新")
+	}
+	a.Reads.Overview.Finish(a.Reads.Overview.Current())
+	a.Open(screen.TabHome)
+	a.Open(screen.TabAccounts)
+	if !a.ClaimOverviewRefreshOnEnter() {
+		t.Error("完整刷新中途放棄後，再開啟帳戶分頁沒有重讀")
+	}
+	a.Reads.Overview.Finish(a.Reads.Overview.Current())
+
+	a.OpenAccount("cash")
+	a.Reads.Account.Finish(a.Reads.Account.Next())
+	if _, ok := a.ClaimAccountRefresh(); !ok {
+		t.Error("付款帳戶的讀取中途放棄後，沒有重讀")
+	}
+	a.OpenSearch()
+	a.Reads.Search.Finish(searchFor(t, a, "便當"))
+	if _, ok := a.ClaimSearchRefresh(); !ok {
+		t.Error("搜尋中途放棄後，沒有重新查詢")
+	}
+}
+
+func TestAReplacementDropsTheCategoriesAndRecurringRules(t *testing.T) {
+	for name, next := range map[string]view.ReadStamp{"替換快照": at(7, 3, 9), "更換帳本實例": at(8, 1, 1)} {
+		t.Run(name, func(t *testing.T) {
+			a := newApp(screen.Preferences{})
+			a.ApplyOverviewRead(overviewWithUses(a, ledgerNow, settingsNaming("舊店名"), rules.Uses{}, merchantTagUses(usesOf("dintaifung", 4), rules.Uses{})))
+			a.SetRecurring([]rules.RecurringRule{{ID: "rent"}})
+			changeLedger(t, a, next)
+			if a.CategoriesState.Categories.Peek().Ready || len(a.RecurringState.Recurring.Peek()) != 0 {
+				t.Error("還保留舊帳本的分類或定期交易")
+			}
+
+			a.OpenCategories()
+			a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(next, "新店名", "2026-11"))
+			c := a.CategoriesState.Categories.Peek()
+			if !c.Ready || c.Merchants[0].Name != "新店名" || c.MerchantUses("dintaifung") != 0 {
+				t.Errorf("分類開啟時，沒有用新設定重建：%+v", c)
+			}
+			if !a.ClaimOverviewRefresh() {
+				t.Error("分類開啟時，沒有重讀使用次數")
+			}
+		})
+	}
+}
+
+func TestCategoriesAndRecurringAreRereadOnlyWhenOpened(t *testing.T) {
+	for name, page := range map[string]struct{ open, close func(a *screen.App) }{
+		"分類":   {func(a *screen.App) { a.OpenCategories() }, func(a *screen.App) { a.CloseCategories() }},
+		"定期交易": {func(a *screen.App) { a.OpenRecurring() }, func(a *screen.App) { a.CloseRecurring() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachLedgerChange(t, func(t *testing.T, next view.ReadStamp) {
+				a := newApp(screen.Preferences{})
+				a.ApplyOverviewRead(overviewRead(a, ledgerNow, "舊店名", "2026-11"))
+				a.Open(screen.TabSettings)
+				before := a.ShownView()
+				page.open(a)
+				if a.ShownView() == before {
+					t.Error("開啟後，畫面狀態沒有改變")
+				}
+				if a.ClaimOverviewRefreshOnEnter() {
+					t.Error("帳本沒變也要重讀")
+				}
+				page.close(a)
+				changeLedger(t, a, next)
+				if a.ClaimOverviewRefresh() || a.ClaimOverviewRefreshOnEnter() {
+					t.Error("關閉時主動重讀")
+				}
+				page.open(a)
+				if !a.ClaimOverviewRefreshOnEnter() {
+					t.Error("開啟後沒有重讀")
+				}
+			})
+		})
+	}
+}
+
+func TestSwitchingTheMonthDropsTheOldCalendar(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetCalendarMonth(view.CalendarMonthData{Month: "2026-11"})
+	a.ShowMonth("2026-10")
+	if got := a.HomeState.Calendar.Peek().Month; got != "" {
+		t.Errorf("切到十月後還留下 %s 的月曆", got)
+	}
+}
+
+func accountSettingsWith(id string, change func(p *rules.PaymentAccount)) rules.Settings {
+	s := pageSettings()
+	for i := range s.PaymentAccounts {
+		if s.PaymentAccounts[i].ID == id {
+			change(&s.PaymentAccounts[i])
+		}
+	}
+	return s
+}
+
+func TestAnOpenSaleFollowsTheSettlementAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name, account string
+		change        func(p *rules.PaymentAccount)
+		id, label     string
+	}{
+		{"改名", "esun", func(p *rules.PaymentAccount) { p.Name = "玉山新名" }, "esun", "實收（存入 玉山新名）"},
+		{"換交割帳戶", "yuanta", func(p *rules.PaymentAccount) { p.SettlementAccountID = "cash" }, "cash", "實收（存入 現金）"},
+		{"封存交割帳戶", "esun", func(p *rules.PaymentAccount) { p.Archived = true }, "", "實收"},
+		{"移除交割帳戶", "esun", func(p *rules.PaymentAccount) { p.ID = "other" }, "", "實收"},
+		{"封存投資帳戶", "yuanta", func(p *rules.PaymentAccount) { p.Archived = true }, "", "實收"},
+		{"移除投資帳戶", "yuanta", func(p *rules.PaymentAccount) { p.ID = "other" }, "", "實收"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eachLedgerChange(t, func(t *testing.T, next view.ReadStamp) {
+				a := pageApp(t)
+				changeLedger(t, a, ledgerNow)
+				a.SetAccounts(pageData())
+				a.OpenSell("yuanta")
+				f := a.AccountsState.SellForm.Get()
+				f.Date.Set("2026-11-10")
+				typeSale(a, "32000", "30000")
+				changeLedger(t, a, next)
+				if next.StoreID != ledgerNow.StoreID && f.SettlementID != "" {
+					t.Errorf("更換帳本實例後，還保留舊的交割帳戶 %q", f.SettlementID)
+				}
+				res := monthRead(next, "", "2026-11")
+				res.Settings = accountSettingsWith(tc.account, tc.change)
+				a.ApplyMonthRead(a.Reads.Home.Next(), today, res)
+				if f.SettlementID != tc.id || f.ProceedsLabel() != tc.label {
+					t.Errorf("交割帳戶 %q %q，要 %q %q", f.SettlementID, f.ProceedsLabel(), tc.id, tc.label)
+				}
+				if f.Proceeds.Display() != "32,000" || f.Cost.Display() != "30,000" || f.Date.Get() != "2026-11-10" {
+					t.Errorf("手填內容沒有保留：%q %q %q", f.Proceeds.Display(), f.Cost.Display(), f.Date.Get())
+				}
+				costKnown(t, a, 150_000_000)
+				if _, ok := a.SellSave(noon()); ok != (tc.id != "") {
+					t.Errorf("可以儲存 = %v：%q", ok, f.Change.Get().Error)
+				}
+			})
+		})
+	}
+}
+
+func TestAnOpenCashCountFollowsItsAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(p *rules.PaymentAccount)
+		usable bool
+	}{
+		{"改幣別", func(p *rules.PaymentAccount) { p.Currency = "JPY" }, true},
+		{"封存", func(p *rules.PaymentAccount) { p.Archived = true }, false},
+		{"移除", func(p *rules.PaymentAccount) { p.ID = "other" }, false},
+		{"改成投資帳戶", func(p *rules.PaymentAccount) { p.Kind = rules.AccountInvestment }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := pageApp(t)
+			changeLedger(t, a, ledgerNow)
+			a.SetAccounts(pageData())
+			a.OpenCashCount("cash")
+			f := a.AccountsState.CashCount.Get()
+			typeAmount(f, "800")
+			f.Date.Set("2026-11-10")
+			trial, _ := a.CashCountWanted()
+			a.CashCountTried(trial, screen.CashCountResult{BookBalance: 700_000}, nil)
+
+			useSettings(a, accountSettingsWith("cash", tc.change))
+			if f.BookBalance() != screen.Unknown {
+				t.Errorf("還顯示舊的帳上餘額 %q", f.BookBalance())
+			}
+			if f.Actual.Display() != "800" || f.Date.Get() != "2026-11-10" {
+				t.Errorf("手填內容沒有保留：%q %q", f.Actual.Display(), f.Date.Get())
+			}
+			next, ok := a.CashCountWanted()
+			if ok != tc.usable || tc.usable && (next.Currency != "JPY" || f.Actual.Currency.Get() != "JPY") {
+				t.Errorf("重算帳上餘額 = %v %+v", ok, next)
+			}
+			if _, ok := a.CashCountSave(noon()); ok != tc.usable {
+				t.Errorf("可以儲存 = %v：%q", ok, f.Change.Get().Error)
+			}
+		})
+	}
+}
+
+func TestChoosingAnAccountNotOfferedKeepsTheReselection(t *testing.T) {
+	a := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
+	e := a.EntryState.Entry.Get()
+	useSettings(a, archivedSettings("cash"))
+	for _, id := range []string{"cash", "沒有這個帳戶"} {
+		e.ChooseAccount(id)
+		if e.AccountID.Get() != "" {
+			t.Errorf("選了不能用的帳戶 %q", id)
+		}
+	}
+	e.ChooseMerchant("bakery")
+	if e.AccountID.Get() != "" {
+		t.Errorf("還沒重選，就自動改用 %q", e.AccountID.Get())
+	}
+}
+
+func TestAFormLookupFromAnOlderStampNeverEntersTheForm(t *testing.T) {
+	a := pageApp(t)
+	changeLedger(t, a, ledgerNow)
+	a.SetAccounts(pageData())
+	a.OpenCashCount("cash")
+	a.OpenSell("yuanta")
+	count, _ := a.CashCountWanted()
+	sale, _ := a.SellCostWanted()
+	count.Stamp, sale.Stamp = at(7, 2, 10), at(7, 2, 10)
+	a.CashCountTried(count, screen.CashCountResult{BookBalance: 700_000}, nil)
+	a.SellCostRead(sale, 10_000_000, nil)
+	changeLedger(t, a, at(7, 2, 10))
+	if got := a.AccountsState.CashCount.Get().BookBalance(); got != screen.Unknown {
+		t.Errorf("別的標記的帳上餘額 %q 留在盤點", got)
+	}
+	if hint, _ := a.AccountsState.SellForm.Get().CostHint(); hint != "" {
+		t.Errorf("別的標記的可用成本 %q 留在賣出", hint)
 	}
 }

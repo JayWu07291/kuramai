@@ -86,7 +86,7 @@ func (a *app) readFor() readFor {
 }
 
 func (a *app) nextReadFor() readFor {
-	a.state.OverviewReading()
+	a.state.Reads.Overview.Next()
 	a.state.Reads.Home.Next()
 	return a.readFor()
 }
@@ -101,10 +101,11 @@ func (a *app) newSearchStep(b *backend, req view.SearchRequest) readStep[searchR
 
 func (a *app) search(text string) {
 	q, ok := a.state.SearchFor(text)
-	seq := a.state.Reads.Search.Next()
 	if !ok {
+		a.state.Reads.Search.Cancel()
 		return
 	}
+	seq, start := a.state.Reads.Search.Next(), a.state.LedgerStamp()
 	scheduleFeatureRead(a, featureRead[searchReading]{
 		order:  &a.state.Reads.Search,
 		seq:    seq,
@@ -112,7 +113,7 @@ func (a *app) search(text string) {
 		start: func(b *backend) readStep[searchReading] {
 			return a.newSearchStep(b, view.SearchRequest{Query: q, Limit: ledger.NoLimit})
 		},
-		failed: func(err error) { a.state.SearchReadFailed(seq, q, err) },
+		failed: func(err error) { a.state.SearchReadFailed(seq, start, q, err) },
 		apply: func(r searchReading) screen.ReadOutcome {
 			return a.state.ApplySearchRead(seq, r.stamp, r.settings, r.found)
 		},
@@ -141,32 +142,52 @@ func (a *app) start() {
 	if a.run == nil {
 		return
 	}
+	opening := a.bg.opening.Next()
 	att := overviewAttempt{seq: a.bg.overview.nextRequired(), readFor: a.nextReadFor()}
+	superseded := func() bool {
+		return !a.bg.opening.IsCurrent(opening) || a.backend() != nil && !a.bg.overview.IsCurrent(att.seq)
+	}
 	replaced := false
-	var b *backend
+	var installed *backend
 	var openErr error
 	a.run.doDB(func(ctx context.Context) {
+		if superseded() {
+			return
+		}
+		var b *backend
 		b, openErr = openBackend(ctx, backendConfig{
 			env: a.about.channel, dir: a.dataDir, creds: a.creds, rates: a.rates, platform: a.platform, now: a.now, defaults: a.defaults,
 		})
 		if openErr != nil {
 			return
 		}
+		if superseded() {
+			if err := b.store.Close(); err != nil {
+				log.Print(err)
+			}
+			return
+		}
 		replaced = a.setBackend(b)
+		installed = b
 		if !replaced && a.bg.overview.IsCurrent(att.seq) {
 			att.step(ctx, a, b)
 		}
 	}, func() {
-		a.shell.openFailed = openErr != nil
-		if openErr != nil {
+		if openErr != nil && !superseded() {
+			a.shell.openFailed = true
 			a.bg.overview.settle(att.seq)
+			a.state.FinishOverview(att.readFor.seqs)
 			a.retryDone()
 			msg := "帳本打不開：" + openErr.Error()
 			a.state.SetHomeError(msg)
 			a.state.AccountsFailed(errors.New(msg))
 			return
 		}
-		a.useBackend(b, replaced)
+		if installed == nil || a.backend() != installed {
+			return
+		}
+		a.shell.openFailed = false
+		a.useBackend(installed, replaced)
 		if replaced {
 			a.readReplacement(att.seq)
 			return
@@ -177,6 +198,10 @@ func (a *app) start() {
 }
 
 func (a *app) readReplacement(seq screen.ReadSeq) {
+	if !a.bg.overview.IsCurrent(seq) {
+		a.syncNow()
+		return
+	}
 	att := overviewAttempt{seq: seq, readFor: a.nextReadFor()}
 	a.ioDB(func(ctx context.Context, b *backend) {
 		if a.bg.overview.IsCurrent(seq) {
@@ -385,6 +410,7 @@ func (a *app) overviewReadPlan(seq screen.ReadSeq, f readFor) readPlan[reading] 
 			r.apply(a)
 		},
 		done: func() {
+			a.state.FinishOverview(f.seqs)
 			if !stale() {
 				a.retryDone()
 			}
@@ -438,7 +464,7 @@ func (a *app) startMonthRead(b *backend, req view.MonthRequest) readStep[view.Mo
 }
 
 func (a *app) reloadMonth(month string) {
-	seq := a.state.Reads.Home.Next()
+	seq, start := a.state.Reads.Home.Next(), a.state.LedgerStamp()
 	today := a.today()
 	scheduleFeatureRead(a, featureRead[view.MonthResult]{
 		order:  &a.state.Reads.Home,
@@ -447,7 +473,7 @@ func (a *app) reloadMonth(month string) {
 		start: func(b *backend) readStep[view.MonthResult] {
 			return a.startMonthRead(b, view.MonthRequest{Month: month, Today: today})
 		},
-		failed: func(err error) { a.state.MonthReadFailed(seq, month, err) },
+		failed: func(err error) { a.state.MonthReadFailed(seq, start, month, err) },
 		apply:  func(res view.MonthResult) screen.ReadOutcome { return a.state.ApplyMonthRead(seq, today, res) },
 		again:  func() { a.reloadMonth(month) },
 	})
@@ -463,11 +489,12 @@ func (a *app) reloadAccount(account string) {
 }
 
 func (a *app) reloadAccountDone(account string, done func()) {
-	seq := a.state.Reads.Account.Next()
 	if account == "" {
+		a.state.Reads.Account.Cancel()
 		callDone(done)
 		return
 	}
+	seq, start := a.state.Reads.Account.Next(), a.state.LedgerStamp()
 	scheduleFeatureRead(a, featureRead[view.AccountResult]{
 		order:  &a.state.Reads.Account,
 		seq:    seq,
@@ -475,9 +502,9 @@ func (a *app) reloadAccountDone(account string, done func()) {
 		start: func(b *backend) readStep[view.AccountResult] {
 			return a.startAccountRead(b, view.AccountRequest{AccountID: account})
 		},
-		failed: func(err error) { a.state.AccountReadFailed(seq, account, err) },
+		failed: func(err error) { a.state.AccountReadFailed(seq, start, account, err) },
 		apply:  func(res view.AccountResult) screen.ReadOutcome { return a.state.ApplyAccountRead(seq, account, res) },
-		again:  func() { a.reloadAccount(account) },
+		again:  func() { a.reloadAccountDone(account, done) },
 		done:   done,
 	})
 }
@@ -545,7 +572,7 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 
 func (a *app) writeStep(req *writeReq) {
 	mark := a.bg.overview.Mark()
-	monthMark := a.state.Reads.Home.Mark()
+	monthMark, readMark := a.state.Reads.Home.Mark(), a.state.Reads.Overview.Mark()
 	att := overviewAttempt{readFor: a.readFor()}
 	err := errNoLedger
 	var required []rules.RateDay
@@ -565,6 +592,9 @@ func (a *app) writeStep(req *writeReq) {
 				if seq, ok := a.bg.overview.claimRequired(mark); ok {
 					if mseq, ok := a.state.Reads.Home.Claim(monthMark); ok {
 						att.readFor.seqs.Home = mseq
+					}
+					if rseq, ok := a.state.Reads.Overview.Claim(readMark); ok {
+						att.readFor.seqs.Overview = rseq
 					}
 					att.seq = seq
 					att.step(ctx, a, b)

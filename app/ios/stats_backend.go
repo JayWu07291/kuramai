@@ -32,7 +32,7 @@ func (f statsFor) key() string {
 }
 
 func (a *app) statsFor() statsFor {
-	f := statsFor{active: a.state.StatsOpen(), today: a.today()}
+	f := statsFor{active: a.state.StatsOpen(), today: a.state.Today()}
 	if m, ok := a.state.BudgetWanted(); ok {
 		f.budget = m
 		return f
@@ -78,21 +78,21 @@ func (a *app) reloadStats() {
 
 func (a *app) reloadStatsDone(done func()) {
 	f := ui.Untrack(a.statsFor)
-	seq := a.state.Reads.Stats.Next()
 	req := f.request()
 	if req == nil {
+		a.state.Reads.Stats.Cancel()
 		callDone(done)
 		return
 	}
-	a.state.StatsReading()
+	seq, start := a.state.Reads.Stats.Next(), a.state.LedgerStamp()
 	scheduleFeatureRead(a, featureRead[view.StatsResult]{
 		order:  &a.state.Reads.Stats,
 		seq:    seq,
 		wanted: func() bool { return f.key() == ui.Untrack(a.statsFor).key() },
 		start:  func(b *backend) readStep[view.StatsResult] { return a.startStatsRead(b, *req) },
-		failed: func(err error) { a.state.StatsReadFailed(seq, *req, err) },
+		failed: func(err error) { a.state.StatsReadFailed(seq, start, *req, err) },
 		apply:  func(res view.StatsResult) screen.ReadOutcome { return a.state.ApplyStatsRead(seq, *req, res) },
-		again:  a.reloadStats,
+		again:  func() { a.reloadStatsDone(done) },
 		done:   done,
 	})
 }

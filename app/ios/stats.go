@@ -33,7 +33,7 @@ func (a *app) watchStats() {
 			a.reloadStats()
 			return
 		}
-		a.state.Reads.Stats.Next()
+		a.state.Reads.Stats.Cancel()
 		a.stats.retries.supersede()
 	})
 }

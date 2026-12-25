@@ -17,6 +17,7 @@ type (
 type ReadOrder struct {
 	mu      sync.Mutex
 	current ReadSeq
+	pending ReadSeq
 	reloads ReadMark
 }
 
@@ -25,7 +26,30 @@ func (o *ReadOrder) Next() ReadSeq {
 	defer o.mu.Unlock()
 	o.reloads++
 	o.current++
+	o.pending = o.current
 	return o.current
+}
+
+func (o *ReadOrder) Cancel() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.reloads++
+	o.current++
+	o.pending = 0
+}
+
+func (o *ReadOrder) Finish(seq ReadSeq) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.pending == seq {
+		o.pending = 0
+	}
+}
+
+func (o *ReadOrder) InFlight() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.pending != 0
 }
 
 func (o *ReadOrder) Current() ReadSeq {
@@ -42,6 +66,8 @@ func (o *ReadOrder) Mark() ReadMark {
 	return o.reloads
 }
 
+func (o *ReadOrder) IsMark(mark ReadMark) bool { return o.Mark() == mark }
+
 func (o *ReadOrder) Claim(mark ReadMark) (ReadSeq, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -49,21 +75,25 @@ func (o *ReadOrder) Claim(mark ReadMark) (ReadSeq, bool) {
 		return 0, false
 	}
 	o.current++
+	o.pending = o.current
 	return o.current, true
 }
 
 type ReadOrders struct {
 	Home, Search, Account, Stats ReadOrder
-	Store                        ReadOrder
+	Overview, Store              ReadOrder
 }
 
 type OverviewSeqs struct {
-	Home, Store                        ReadSeq
+	Overview, Home, Store              ReadSeq
 	SearchMark, AccountMark, StatsMark ReadMark
+	Start                              view.ReadStamp
 }
 
 func (a *App) OverviewSeqs() OverviewSeqs {
 	return OverviewSeqs{
+		Start:       a.LedgerStamp(),
+		Overview:    a.Reads.Overview.Current(),
 		Home:        a.Reads.Home.Current(),
 		Store:       a.Reads.Store.Current(),
 		SearchMark:  a.Reads.Search.Mark(),
@@ -97,7 +127,7 @@ type ReadOutcome int
 
 const (
 	ReadAccepted ReadOutcome = iota
-	ReadDropped
+	ReadIgnored
 	ReadAgain
 )
 
@@ -105,10 +135,17 @@ func refused(stillWanted bool) ReadOutcome {
 	if stillWanted {
 		return ReadAgain
 	}
-	return ReadDropped
+	return ReadIgnored
 }
 
 type claim func() bool
+
+func settled(current bool) ReadOutcome {
+	if current {
+		return ReadAccepted
+	}
+	return ReadIgnored
+}
 
 func currentOrder(o *ReadOrder, seq ReadSeq) claim {
 	return func() bool { return o.IsCurrent(seq) }
@@ -116,7 +153,8 @@ func currentOrder(o *ReadOrder, seq ReadSeq) claim {
 
 func claimed(o *ReadOrder, mark ReadMark) claim {
 	return func() bool {
-		_, ok := o.Claim(mark)
+		seq, ok := o.Claim(mark)
+		o.Finish(seq)
 		return ok
 	}
 }
@@ -141,6 +179,7 @@ func (a *App) readSettings(stamp view.ReadStamp, s rules.Settings) bool {
 		return false
 	}
 	a.SetSettingsBase(s)
+	a.refreshOpenCategories()
 	a.RefreshEntryDefaults()
 	return true
 }
@@ -165,19 +204,23 @@ func (a *App) wantsHome(seq ReadSeq, month string) bool {
 }
 
 func (a *App) ApplyMonthRead(seq ReadSeq, today string, res view.MonthResult) ReadOutcome {
-	if !a.SetLedgerStamp(res.Stamp) {
-		return refused(a.wantsHome(seq, res.Home.Month))
+	defer a.Reads.Home.Finish(seq)
+	current := a.Reads.Home.IsCurrent(seq)
+	if !a.acceptStamp(res.Stamp, kept(&a.Reads.Home, current)) {
+		return refused(ui.Untrack(a.homeShown) && a.wantsHome(seq, res.Home.Month))
 	}
 	settingsAccepted := a.readSettings(res.Stamp, res.Settings)
 	if !a.readHome(seq, res.Stamp, today, res.Home, res.Budget) && settingsAccepted {
 		a.RefreshHome()
 	}
-	return ReadAccepted
+	return settled(current)
 }
 
-func (a *App) MonthReadFailed(seq ReadSeq, month string, err error) {
-	if a.wantsHome(seq, month) {
+func (a *App) MonthReadFailed(seq ReadSeq, start view.ReadStamp, month string, err error) {
+	defer a.Reads.Home.Finish(seq)
+	if a.wantsHome(seq, month) && !a.ledger.outran(start, a.ledger.homeAt, a.HomeState.homeReceived) {
 		a.SetHomeError(readError(err).Error())
+		a.ledger.homeAt.failed = start
 	}
 }
 
@@ -185,10 +228,13 @@ func (a *App) wantsSearch(query string) bool {
 	return query != "" && query == a.HomeState.SearchQuery.Peek()
 }
 
-func (a *App) readSearch(mine claim, stamp view.ReadStamp, query string, found SearchResults, err error) {
+func (a *App) searchShown() bool {
 	r := a.HomeState.Search.Peek()
-	shown := r.Ready && r.Error == ""
-	if !a.wantsSearch(query) || (shown && !notOlder(stamp, a.ledger.search)) || !mine() {
+	return r.Ready && r.Error == ""
+}
+
+func (a *App) readSearch(mine claim, stamp view.ReadStamp, query string, found SearchResults, err error) {
+	if !a.wantsSearch(query) || (a.searchShown() && !notOlder(stamp, a.ledger.search)) || !mine() {
 		return
 	}
 	a.ledger.search = stamp
@@ -200,22 +246,37 @@ func (a *App) readSearch(mine claim, stamp view.ReadStamp, query string, found S
 }
 
 func (a *App) ApplySearchRead(seq ReadSeq, stamp view.ReadStamp, s rules.Settings, found SearchResults) ReadOutcome {
-	if !a.SetLedgerStamp(stamp) {
-		return refused(a.wantsSearch(found.Query) && a.Reads.Search.IsCurrent(seq))
+	defer a.Reads.Search.Finish(seq)
+	current := a.Reads.Search.IsCurrent(seq)
+	if !a.acceptStamp(stamp, kept(&a.Reads.Search, current)) {
+		return refused(a.wantsSearch(found.Query) && current)
 	}
 	a.readSettings(stamp, s)
 	a.readSearch(currentOrder(&a.Reads.Search, seq), stamp, found.Query, found, nil)
-	return ReadAccepted
+	return settled(current)
 }
 
-func (a *App) SearchReadFailed(seq ReadSeq, query string, err error) {
-	if a.wantsSearch(query) && a.Reads.Search.IsCurrent(seq) {
+func (a *App) SearchReadFailed(seq ReadSeq, start view.ReadStamp, query string, err error) {
+	defer a.Reads.Search.Finish(seq)
+	if a.Reads.Search.IsCurrent(seq) {
+		a.searchFailed(start, query, err)
+	}
+}
+
+func (a *App) searchFailed(start view.ReadStamp, query string, err error) {
+	if a.wantsSearch(query) && !a.ledger.outran(start, a.ledger.searchAt, a.searchShown()) {
 		a.SearchFailed(query, readError(err))
+		a.ledger.searchAt.failed = start
 	}
 }
 
 func (a *App) wantsAccount(id string) bool {
 	return id != "" && id == a.AccountsState.accountPageID.Peek()
+}
+
+func (a *App) accountShown(id string) bool {
+	d := a.AccountsState.AccountDetail.Peek()
+	return d != nil && d.Summary.Account.ID == id && a.AccountsState.detailError == ""
 }
 
 func (a *App) readAccount(mine claim, stamp view.ReadStamp, id string, detail *view.AccountDetailData, err error) {
@@ -232,17 +293,27 @@ func (a *App) readAccount(mine claim, stamp view.ReadStamp, id string, detail *v
 }
 
 func (a *App) ApplyAccountRead(seq ReadSeq, id string, res view.AccountResult) ReadOutcome {
-	if !a.SetLedgerStamp(res.Stamp) {
-		return refused(a.wantsAccount(id) && a.Reads.Account.IsCurrent(seq))
+	defer a.Reads.Account.Finish(seq)
+	current := a.Reads.Account.IsCurrent(seq)
+	if !a.acceptStamp(res.Stamp, kept(&a.Reads.Account, current)) {
+		return refused(a.wantsAccount(id) && current)
 	}
 	a.readSettings(res.Stamp, res.Settings)
 	a.readAccount(currentOrder(&a.Reads.Account, seq), res.Stamp, id, &res.Detail, nil)
-	return ReadAccepted
+	return settled(current)
 }
 
-func (a *App) AccountReadFailed(seq ReadSeq, id string, err error) {
-	if a.wantsAccount(id) && a.Reads.Account.IsCurrent(seq) {
+func (a *App) AccountReadFailed(seq ReadSeq, start view.ReadStamp, id string, err error) {
+	defer a.Reads.Account.Finish(seq)
+	if a.Reads.Account.IsCurrent(seq) {
+		a.accountFailed(start, id, err)
+	}
+}
+
+func (a *App) accountFailed(start view.ReadStamp, id string, err error) {
+	if a.wantsAccount(id) && !a.ledger.outran(start, a.ledger.accountAt, a.accountShown(id)) {
 		a.AccountDetailFailed(id, readError(err))
+		a.ledger.accountAt.failed = start
 	}
 }
 
@@ -254,6 +325,9 @@ func asks[T comparable](got *T, want T, ok bool) bool {
 }
 
 func (a *App) wantsStats(req view.StatsRequest) bool {
+	if req.Today != a.today.Peek() {
+		return false
+	}
 	return ui.Untrack(func() bool {
 		if month, open := a.BudgetWanted(); open {
 			return req == view.StatsRequest{BudgetMonth: month, Today: req.Today}
@@ -272,7 +346,7 @@ func (a *App) readStats(mine claim, req view.StatsRequest, res view.StatsResult)
 }
 
 func (a *App) fillStats(req view.StatsRequest, res view.StatsResult) {
-	a.ledger.covered(&a.ledger.statsAt)
+	a.ledger.received(&a.ledger.statsAt)
 	if req.Query != (view.StatsQuery{}) {
 		a.fillStatsQuery(req, res)
 	}
@@ -309,34 +383,66 @@ func (a *App) fillStatsQuery(req view.StatsRequest, res view.StatsResult) {
 	}
 }
 
-func (a *App) statsFailed(mine claim, req view.StatsRequest, err error) {
-	if a.wantsStats(req) && mine() {
+func (a *App) statsShown(req view.StatsRequest) bool {
+	if req.BudgetMonth != "" {
+		p := a.BudgetState.page.Peek()
+		return p.ready && p.err == "" && p.month == req.BudgetMonth
+	}
+	r := a.StatsState.results.Peek()[req.Query]
+	return r.Ready && r.Error == ""
+}
+
+func (a *App) statsFailed(start view.ReadStamp, req view.StatsRequest, err error) {
+	at := a.ledger.statsAt
+	if a.wantsStats(req) && !a.ledger.outran(start, at, a.statsShown(req)) {
 		a.fillStats(req, view.StatsResult{StatsErr: err, DrillErr: err, ThisMonthBudgetErr: err, BudgetErr: err})
+		at.failed = start
+		a.ledger.statsAt = at
 	}
 }
 
 func (a *App) ApplyStatsRead(seq ReadSeq, req view.StatsRequest, res view.StatsResult) ReadOutcome {
-	wanted := a.wantsStats(req)
-	if !a.advanceLedger(res.Stamp) {
-		return refused(wanted && a.Reads.Stats.IsCurrent(seq))
+	defer a.Reads.Stats.Finish(seq)
+	wanted, current := a.wantsStats(req), a.Reads.Stats.IsCurrent(seq)
+	if !a.advanceLedger(res.Stamp, kept(&a.Reads.Stats, current)) {
+		return refused(wanted && current)
 	}
 	a.readSettings(res.Stamp, res.Settings)
 	if wanted {
 		a.readStats(currentOrder(&a.Reads.Stats, seq), req, res)
 	}
 	a.forgetSwappedFirst()
-	return ReadAccepted
+	return settled(current)
 }
 
-func (a *App) StatsReadFailed(seq ReadSeq, req view.StatsRequest, err error) {
-	a.statsFailed(currentOrder(&a.Reads.Stats, seq), req, err)
+func (a *App) StatsReadFailed(seq ReadSeq, start view.ReadStamp, req view.StatsRequest, err error) {
+	defer a.Reads.Stats.Finish(seq)
+	if a.Reads.Stats.IsCurrent(seq) {
+		a.statsFailed(start, req, err)
+	}
+}
+
+func (a *App) FinishOverview(seqs OverviewSeqs) {
+	a.Reads.Overview.Finish(seqs.Overview)
+	a.Reads.Home.Finish(seqs.Home)
+}
+
+func (a *App) overviewKeeps(seqs OverviewSeqs) []*ReadOrder {
+	r := &a.Reads
+	return []*ReadOrder{
+		kept(&r.Home, r.Home.IsCurrent(seqs.Home)),
+		kept(&r.Search, r.Search.IsMark(seqs.SearchMark)),
+		kept(&r.Account, r.Account.IsMark(seqs.AccountMark)),
+		kept(&r.Stats, r.Stats.IsMark(seqs.StatsMark)),
+	}
 }
 
 func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
+	defer a.FinishOverview(r.Seqs)
 	req, res := r.Request, r.Result
 	statsWanted := req.Stats != nil && res.Stats != nil && a.wantsStats(*req.Stats)
-	if !a.advanceLedger(res.Stamp) {
-		return ReadAgain
+	if !a.advanceLedger(res.Stamp, a.overviewKeeps(r.Seqs)...) {
+		return refused(a.ledger.unread())
 	}
 	settingsAccepted := a.settingsFresh(res.Stamp)
 	if settingsAccepted {
@@ -362,25 +468,28 @@ func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
 }
 
 func (a *App) OverviewReadFailed(seqs OverviewSeqs, req view.OverviewRequest, err error) ReadOutcome {
-	if !a.Reads.Store.IsCurrent(seqs.Store) {
-		return ReadAgain
+	defer a.FinishOverview(seqs)
+	if !a.Reads.Store.IsCurrent(seqs.Store) || a.ledger.replaced(seqs.Start) {
+		return refused(a.ledger.unread())
 	}
-	a.MonthReadFailed(seqs.Home, req.Month, err)
-	a.AccountsFailed(readError(err))
+	a.MonthReadFailed(seqs.Home, seqs.Start, req.Month, err)
+	if !a.ledger.outran(seqs.Start, a.ledger.overviewAt, a.AccountsState.accountsRead) {
+		a.AccountsFailed(readError(err))
+		a.ledger.overviewAt.failed = seqs.Start
+	}
+	if unclaimed(&a.Reads.Account, seqs.AccountMark) {
+		a.accountFailed(seqs.Start, req.AccountID, err)
+	}
 	if !errors.Is(err, view.ErrVersionConflict) {
-		if a.wantsAccount(req.AccountID) && a.Reads.Account.Mark() == seqs.AccountMark {
-			a.AccountDetailFailed(req.AccountID, readError(err))
-		}
 		return ReadAccepted
 	}
-	if a.wantsAccount(req.AccountID) && claimed(&a.Reads.Account, seqs.AccountMark)() {
-		a.AccountDetailFailed(req.AccountID, readError(err))
+	if req.Search != nil && unclaimed(&a.Reads.Search, seqs.SearchMark) {
+		a.searchFailed(seqs.Start, req.Search.Query, err)
 	}
-	if req.Search != nil && a.wantsSearch(req.Search.Query) && claimed(&a.Reads.Search, seqs.SearchMark)() {
-		a.SearchFailed(req.Search.Query, readError(err))
-	}
-	if req.Stats != nil {
-		a.statsFailed(claimed(&a.Reads.Stats, seqs.StatsMark), *req.Stats, err)
+	if req.Stats != nil && unclaimed(&a.Reads.Stats, seqs.StatsMark) {
+		a.statsFailed(seqs.Start, *req.Stats, err)
 	}
 	return ReadAccepted
 }
+
+func unclaimed(o *ReadOrder, mark ReadMark) bool { return o.IsMark(mark) && !o.InFlight() }

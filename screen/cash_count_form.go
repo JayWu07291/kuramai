@@ -16,6 +16,7 @@ type CashCountForm struct {
 	Date      *ui.Signal[string]
 	Change    *ui.Signal[FormChange]
 
+	gone   bool
 	txID   string
 	ledger *ui.Signal[view.ReadStamp]
 	tried  lookups[CashCountTrial, trialResult]
@@ -34,7 +35,7 @@ func (f *CashCountForm) Trial() CashCountTrial { return f.trial() }
 
 func (f *CashCountForm) UnaskedTrial() CashCountTrial {
 	t := f.trial()
-	if !f.tried.needs(t) {
+	if !f.tried.needs(t) || f.gone {
 		return CashCountTrial{}
 	}
 	return t
@@ -53,7 +54,11 @@ func (f *CashCountForm) counted() (rules.CashCount, bool) {
 }
 
 func (f *CashCountForm) result() (trialResult, bool) {
-	return f.tried.get(f.trial())
+	r, ok := f.tried.get(f.trial())
+	if f.gone {
+		return trialResult{}, false
+	}
+	return r, ok
 }
 
 func (f *CashCountForm) book() (CashCountResult, bool) {
@@ -164,9 +169,33 @@ func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
 	})
 }
 
-func (a *App) CashCountWanted() (CashCountTrial, bool) {
+func (a *App) refreshCashCount() {
 	f := a.AccountsState.CashCount.Peek()
 	if f == nil {
+		return
+	}
+	p, ok := a.settingsAccount(f.AccountID)
+	f.gone = !ok || p.Kind == rules.AccountInvestment || p.Archived && !f.Editing()
+	switch {
+	case f.gone:
+		f.tried.clear()
+	case f.Currency != p.Currency:
+		f.Currency = p.Currency
+		f.Actual.Currency.Set(p.Currency)
+		f.tried.clear()
+	default:
+		f.tried.bump()
+	}
+}
+
+func (a *App) refreshAccountSheets() {
+	a.refreshSettlement()
+	a.refreshCashCount()
+}
+
+func (a *App) CashCountWanted() (CashCountTrial, bool) {
+	f := a.AccountsState.CashCount.Peek()
+	if f == nil || f.gone {
 		return CashCountTrial{}, false
 	}
 	t := ui.Untrack(f.trial)
@@ -175,7 +204,7 @@ func (a *App) CashCountWanted() (CashCountTrial, bool) {
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 	f := a.AccountsState.CashCount.Peek()
-	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID || a.ledger.retired.has(t.Stamp.StoreID) {
+	if f == nil || f.gone || f.AccountID != t.AccountID || f.txID != t.TxID || t.Stamp != f.ledger.Peek() || a.ledger.retired.has(t.Stamp.StoreID) {
 		return
 	}
 	result := trialResult{CashCountResult: r}
@@ -192,6 +221,9 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	}
 	if equalsWhereWaiting(f.Actual) {
 		return Submission{}, false
+	}
+	if f.gone {
+		return a.changeFailed(f.Change, "這個付款帳戶不能再盤點")
 	}
 	count, ok := f.counted()
 	if !ok || f.Actual.blankPeek() {

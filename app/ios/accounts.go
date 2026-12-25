@@ -940,18 +940,21 @@ func (a *app) cashCountForm(f *screen.CashCountForm) {
 	if p := a.state.AccountsState.AccountPage.Peek(); p != nil && p.Kind == rules.AccountCash {
 		what = "實際的現金"
 	}
-	if f.Currency != rules.HomeCurrency {
-		what += "（" + screen.CurrencyName(f.Currency) + "）"
+	label := func() string {
+		if c := f.Actual.Currency.Get(); c != rules.HomeCurrency {
+			return what + "（" + screen.CurrencyName(c) + "）"
+		}
+		return what
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		sectionTitle(what)
+		ui.Text(label).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
 			a.amountBox(amountBox{
-				key:    "actual",
-				label:  what,
-				box:    func() *screen.Calculator { return f.Actual },
-				active: func() bool { return true },
-				bad:    func() bool { return f.Actual.Problem() != "" },
+				key:     "actual",
+				labelFn: label,
+				box:     func() *screen.Calculator { return f.Actual },
+				active:  func() bool { return true },
+				bad:     func() bool { return f.Actual.Problem() != "" },
 			})
 		})
 	})
@@ -990,18 +993,17 @@ func (a *app) countDeleteDialog() {
 
 func (a *app) sellForm(f *screen.SellForm, proceedsShake, shake *ui.Animated) {
 	a.dateField("賣出日", f.Date, false, nil, nil)
-	proceedsLabel := "實收（存入 " + f.SettlementName + "）"
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		sectionTitle(proceedsLabel)
+		ui.Text(f.ProceedsLabel).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
 			a.amountBox(amountBox{
-				key:    "proceeds",
-				label:  proceedsLabel,
-				box:    func() *screen.Calculator { return f.Proceeds },
-				active: func() bool { return !f.CostActive.Get() },
-				bad:    func() bool { return f.ProceedsProblem() != "" || f.Proceeds.Problem() != "" },
-				shake:  proceedsShake,
-				choose: func() { f.ChooseCost(false) },
+				key:     "proceeds",
+				labelFn: f.ProceedsLabel,
+				box:     func() *screen.Calculator { return f.Proceeds },
+				active:  func() bool { return !f.CostActive.Get() },
+				bad:     func() bool { return f.ProceedsProblem() != "" || f.Proceeds.Problem() != "" },
+				shake:   proceedsShake,
+				choose:  func() { f.ChooseCost(false) },
 			})
 		})
 		problemsOf(f.ProceedsProblem, f.Proceeds.Problem)

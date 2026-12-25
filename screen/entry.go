@@ -271,7 +271,7 @@ func (e *Entry) setSubcategory(id string) {
 }
 
 func (e *Entry) ChooseAccount(id string) {
-	if e.isSending() {
+	if e.isSending() || id != "" && !e.offersAccount(id) {
 		return
 	}
 	e.AccountID.Set(id)

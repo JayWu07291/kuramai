@@ -111,6 +111,7 @@ type bgState struct {
 	writing    int
 	pending    []*pendingWrite
 	overview   overviewOrder
+	opening    screen.ReadOrder
 	background atomic.Bool
 	task       io.Closer
 }

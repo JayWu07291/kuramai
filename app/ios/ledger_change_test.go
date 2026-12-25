@@ -393,7 +393,6 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 						v.open(t, a, tt)
 						settleReads(a, tt)
 						wantTexts(t, tt, v.before...)
-						store := a.back.store
 
 						change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 						got := countReads(a)
@@ -404,9 +403,6 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 						} else {
 							monthReadArrives(a, tt)
 							want = v.alone
-							if a.back.store != store {
-								want = readCounts{overview: 1, month: 1}
-							}
 						}
 						wantTexts(t, tt, v.after...)
 						noExactTexts(t, tt, v.absent...)
@@ -652,6 +648,8 @@ func TestReadsFromAReplacedStoreAreReadAgain(t *testing.T) {
 	wantTexts(t, tt, "2 筆", "合計 $-200")
 	noExactTexts(t, tt, "1 筆")
 	tap(t, tt, "返回", "帳戶")
+	a.run = hr.testRunner
+	settleReads(a, tt)
 	access(t, tt, "現金，$-200")
 }
 
@@ -682,6 +680,8 @@ func TestAnOverviewOlderThanTheShownLedgerIsReadAgain(t *testing.T) {
 	hr.drain()
 	tt.Frame()
 	tap(t, tt, "帳戶")
+	a.run = hr.testRunner
+	settleReads(a, tt)
 	access(t, tt, "現金，$-200")
 }
 

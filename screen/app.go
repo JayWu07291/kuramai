@@ -217,6 +217,8 @@ func (a *App) ShowMonth(month string) {
 	a.HomeState.Home.Set(Home{})
 	a.HomeState.homeData = view.HomeMonthData{}
 	a.HomeState.homeReceived = false
+	a.HomeState.Calendar.Set(view.CalendarMonthData{})
+	a.ledger.homeAt = coverage{}
 	a.HomeState.PickedDay.Set("")
 }
 
@@ -225,6 +227,7 @@ func (a *App) SettingsReady() bool { return a.settingsReady.Get() }
 func (a *App) SetSettingsBase(s rules.Settings) {
 	a.settingsBase.Set(s)
 	a.settingsReady.Set(true)
+	a.refreshAccountSheets()
 }
 
 func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
@@ -235,6 +238,17 @@ func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.Mer
 
 func (a *App) RefreshCategories() {
 	a.CategoriesState.Categories.Set(BuildCategories(a.settingsBase.Peek(), a.merchantTagUses))
+}
+
+func (a *App) refreshOpenCategories() {
+	if !a.CategoriesState.CategoriesOpen.Peek() {
+		return
+	}
+	uses := a.merchantTagUses
+	if !a.usesReady {
+		uses = a.CategoriesState.Categories.Peek().uses
+	}
+	a.CategoriesState.Categories.Set(BuildCategories(a.settingsBase.Peek(), uses))
 }
 
 func (a *App) refreshAccountPage() {
@@ -264,7 +278,7 @@ func (a *App) SetHomeMonth(data view.HomeMonthData) bool {
 	if data.Month != a.HomeState.Month.Peek() {
 		return false
 	}
-	a.ledger.covered(&a.ledger.homeAt)
+	a.ledger.received(&a.ledger.homeAt)
 	a.HomeState.homeData, a.HomeState.homeReceived = data, true
 	a.RefreshHome()
 	return true
@@ -284,7 +298,7 @@ func (a *App) RefreshHome() {
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.AccountsState.accountsData.Set(data)
 	a.AccountsState.accountsRead = true
-	a.ledger.covered(&a.ledger.overviewAt)
+	a.ledger.received(&a.ledger.overviewAt)
 	cur := a.AccountsState.Accounts.Peek()
 	cur.Error = ""
 	a.AccountsState.Accounts.Set(cur)

@@ -53,7 +53,7 @@ func (a *App) OpenAccount(id string) {
 	if _, ok := a.accountSummary(id); !ok {
 		return
 	}
-	a.ledger.covered(&a.ledger.accountAt)
+	a.ledger.accountAt = coverage{}
 	a.AccountsState.accountPageID.Set(id)
 	a.AccountsState.detailError = ""
 	if d := a.AccountsState.AccountDetail.Peek(); d != nil && d.Summary.Account.ID != id {
@@ -72,7 +72,7 @@ func (a *App) SetAccountDetail(data view.AccountDetailData) {
 	if pageID := a.AccountsState.accountPageID.Peek(); pageID != "" && data.Summary.Account.ID != pageID {
 		return
 	}
-	a.ledger.covered(&a.ledger.accountAt)
+	a.ledger.received(&a.ledger.accountAt)
 	a.AccountsState.AccountDetail.Set(&data)
 	a.AccountsState.detailError = ""
 	a.buildAccountPage()
@@ -83,7 +83,7 @@ func (a *App) AccountDetailFailed(id string, err error) {
 	if id != a.AccountsState.accountPageID.Peek() || err == nil {
 		return
 	}
-	a.ledger.covered(&a.ledger.accountAt)
+	a.ledger.failed(&a.ledger.accountAt)
 	a.AccountsState.detailError = errorText(err)
 	a.buildAccountPage()
 }
