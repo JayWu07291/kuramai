@@ -3,11 +3,13 @@ package ledger
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/plugins/sqlite"
 )
 
 func categoryName(set rules.Settings, id string) string {
@@ -113,7 +115,7 @@ func TestReadSearchQueryCountAndStepRetryAndErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("step shares four attempt limit and discards conflict error", func(t *testing.T) {
+	t.Run("step discards conflict error and retries", func(t *testing.T) {
 		s, other := openStoreAndWriter(t, true)
 		injected := errors.New("search transient failure")
 		rounds := onReadStepOnce(s, stepSettings, func() {
@@ -134,6 +136,26 @@ func TestReadSearchQueryCountAndStepRetryAndErrors(t *testing.T) {
 		got, retry, err = op.Step(bg)
 		if retry || err != nil || len(got.Rows) != 1 || got.Stamp.Version != 2 {
 			t.Fatalf("第 2 輪應成功：retry=%v err=%v rows=%d stamp=%+v", retry, err, len(got.Rows), got.Stamp)
+		}
+	})
+
+	t.Run("step exhausts four attempt limit on persistent conflict", func(t *testing.T) {
+		s, other := openStoreAndWriter(t, true)
+		rounds := onReadStep(s, stepSettings, 0, func(hit int) {
+			mustCommit(t, other, at(hit), rules.Rates{}, spend(fmt.Sprintf("tx-%d", hit), "2026-11-02", "cash", 10*k, at(hit)))
+		})
+
+		op := s.StartSearchRead(view.SearchRequest{Query: "午餐", Limit: NoLimit})
+		for attempt := 1; attempt <= MaxReadAttempts; attempt++ {
+			got, retry, err := op.Step(bg)
+			wantRetry := attempt < MaxReadAttempts
+			if retry != wantRetry || !errors.Is(err, view.ErrVersionConflict) || !got.Stamp.IsZero() {
+				t.Fatalf("第 %d 輪結果 retry=%v err=%v stamp=%+v，要 retry=%v 與 ErrVersionConflict", attempt, retry, err, got.Stamp, wantRetry)
+			}
+		}
+		got, retry, err := op.Step(bg)
+		if retry || !errors.Is(err, view.ErrVersionConflict) || !got.Stamp.IsZero() || *rounds != MaxReadAttempts {
+			t.Fatalf("耗盡後再次呼叫應直接回傳終止錯誤：retry=%v err=%v stamp=%+v rounds=%d", retry, err, got.Stamp, *rounds)
 		}
 	})
 
@@ -175,6 +197,19 @@ func accountName(set rules.Settings, id string) string {
 	return ""
 }
 
+type afterQueryQuerier struct {
+	inner querier
+	after func(sql string, rows sqlite.Rows, err error)
+}
+
+func (a *afterQueryQuerier) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
+	rows, err := a.inner.Query(ctx, sql, args...)
+	if a.after != nil {
+		a.after(sql, rows, err)
+	}
+	return rows, err
+}
+
 func TestReadAccountConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
 	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
 		mustCommit(t, s, at(1), rules.Rates{},
@@ -214,6 +249,68 @@ func TestReadAccountConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testi
 		}
 		if n := countSettingsQueries(*seen); n != 2 {
 			t.Fatalf("2 輪合計應只讀 2 次設定，實際 %d 次", n)
+		}
+	})
+
+	t.Run("second_connection_between_summary_and_transactions", func(t *testing.T) {
+		s, other := openStoreAndWriter(t, true)
+		mustCommit(t, s, at(1), rules.Rates{},
+			spend("tx-1", "2026-11-02", "cash", 100*k, at(1)),
+		)
+
+		rounds := countReadRounds(s)
+		interleaved := false
+		sawOldSummary := false
+		sawNewNetInRound1 := false
+		s.wrapQuerier = func(inner querier) querier {
+			return &afterQueryQuerier{
+				inner: inner,
+				after: func(sql string, rows sqlite.Rows, err error) {
+					if err != nil {
+						return
+					}
+					if !interleaved && strings.Contains(sql, "FROM payment_accounts p WHERE p.id = ?") {
+						if len(rows.Values) == 1 && integer(rows.Values[0][8]) == 900*k {
+							sawOldSummary = true
+						}
+						interleaved = true
+						mustCommit(t, other, at(2), rules.Rates{},
+							rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "cash", Name: "日常現金", Kind: rules.AccountCash, Currency: "TWD"}},
+							spend("tx-2", "2026-11-05", "cash", 250*k, at(2)),
+						)
+						return
+					}
+					if interleaved && *rounds == 1 && strings.Contains(sql, "FROM v_account_ledger") && strings.Contains(sql, "GROUP BY 1") {
+						if len(rows.Values) == 1 && integer(rows.Values[0][1]) == -350*k {
+							sawNewNetInRound1 = true
+						}
+					}
+				},
+			}
+		}
+
+		got, err := s.ReadAccount(bg, view.AccountRequest{AccountID: "cash"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !interleaved || !sawOldSummary || !sawNewNetInRound1 {
+			t.Fatalf("第 1 輪應於摘要與交易查詢之間交錯寫入並讀到混合結果：interleaved=%v sawOldSummary=%v sawNewNetInRound1=%v", interleaved, sawOldSummary, sawNewNetInRound1)
+		}
+		if *rounds != 2 {
+			t.Fatalf("偵測到跨查詢寫入應重試為 2 輪，實際 %d 輪", *rounds)
+		}
+		if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
+			t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
+		}
+		if got.Detail.Summary.Account.Name != "日常現金" || accountName(got.Settings, "cash") != "日常現金" {
+			t.Fatalf("摘要帳戶=%q 設定帳戶=%q，要一致為「日常現金」", got.Detail.Summary.Account.Name, accountName(got.Settings, "cash"))
+		}
+		wantBalance := int64(1000-100-250) * k
+		if got.Detail.Summary.Balance != wantBalance {
+			t.Fatalf("帳上餘額 = %d，要 %d", got.Detail.Summary.Balance/k, wantBalance/k)
+		}
+		if got.Detail.OpeningRow == nil || len(got.Detail.MonthGroups) != 1 || got.Detail.MonthGroups[0].MonthNet != -350*k || len(got.Detail.MonthGroups[0].Transactions) != 2 {
+			t.Fatalf("第 2 輪應回傳一致的帳戶資料：opening=%v groups=%+v", got.Detail.OpeningRow != nil, got.Detail.MonthGroups)
 		}
 	})
 }

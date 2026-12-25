@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 
@@ -35,14 +36,15 @@ type ReadOp[T any] struct {
 	mu       sync.Mutex
 	store    *Store
 	run      func(ctx context.Context, r *readRound) (T, error)
+	clone    func(T) T
 	attempts int
 	done     bool
 	result   T
 	finalErr error
 }
 
-func newRoundReadOp[T any](store *Store, run func(ctx context.Context, r *readRound) (T, error)) *ReadOp[T] {
-	return &ReadOp[T]{store: store, run: run}
+func newRoundReadOp[T any](store *Store, clone func(T) T, run func(ctx context.Context, r *readRound) (T, error)) *ReadOp[T] {
+	return &ReadOp[T]{store: store, run: run, clone: clone}
 }
 
 func clonePtr[T any](p *T) *T {
@@ -53,6 +55,25 @@ func clonePtr[T any](p *T) *T {
 	return &v
 }
 
+func clonePtrWith[T any](p *T, fn func(T) T) *T {
+	if p == nil {
+		return nil
+	}
+	v := fn(*p)
+	return &v
+}
+
+func cloneSlice[T any](in []T, fn func(T) T) []T {
+	if in == nil {
+		return nil
+	}
+	out := make([]T, len(in))
+	for i, v := range in {
+		out[i] = fn(v)
+	}
+	return out
+}
+
 func cloneStatsRequest(req view.StatsRequest) view.StatsRequest {
 	req.Prev = clonePtr(req.Prev)
 	req.Drill = clonePtr(req.Drill)
@@ -61,11 +82,148 @@ func cloneStatsRequest(req view.StatsRequest) view.StatsRequest {
 
 func cloneOverviewRequest(req view.OverviewRequest) view.OverviewRequest {
 	req.Search = clonePtr(req.Search)
-	if req.Stats != nil {
-		cloned := cloneStatsRequest(*req.Stats)
-		req.Stats = &cloned
-	}
+	req.Stats = clonePtrWith(req.Stats, cloneStatsRequest)
 	return req
+}
+
+func cloneRecurringRule(r rules.RecurringRule) rules.RecurringRule {
+	r.TagIDs = slices.Clone(r.TagIDs)
+	r.Weekdays = slices.Clone(r.Weekdays)
+	r.MonthDays = slices.Clone(r.MonthDays)
+	return r
+}
+
+func cloneSettings(s rules.Settings) rules.Settings {
+	s.PaymentAccounts = slices.Clone(s.PaymentAccounts)
+	s.Categories = slices.Clone(s.Categories)
+	s.Subcategories = slices.Clone(s.Subcategories)
+	s.Tags = slices.Clone(s.Tags)
+	s.Merchants = slices.Clone(s.Merchants)
+	s.RecurringRules = cloneSlice(s.RecurringRules, cloneRecurringRule)
+	s.Budget.ByCategory = maps.Clone(s.Budget.ByCategory)
+	return s
+}
+
+func cloneTransactionRow(r rules.TransactionRow) rules.TransactionRow {
+	r.SubcategoryID = clonePtr(r.SubcategoryID)
+	r.ToAccountID = clonePtr(r.ToAccountID)
+	r.MerchantID = clonePtr(r.MerchantID)
+	r.Note = clonePtr(r.Note)
+	r.PaymentMethod = clonePtr(r.PaymentMethod)
+	r.ToOrigCurrency = clonePtr(r.ToOrigCurrency)
+	r.ToOrigAmount = clonePtr(r.ToOrigAmount)
+	r.ToAccountDelta = clonePtr(r.ToAccountDelta)
+	r.MarketRate = clonePtr(r.MarketRate)
+	r.ActualAmount = clonePtr(r.ActualAmount)
+	r.RecurringID = clonePtr(r.RecurringID)
+	r.ScheduledDate = clonePtr(r.ScheduledDate)
+	r.DeletedAt = clonePtr(r.DeletedAt)
+	r.TagIDs = slices.Clone(r.TagIDs)
+	return r
+}
+
+func cloneTransactionView(tx view.TransactionView) view.TransactionView {
+	tx.Row = cloneTransactionRow(tx.Row)
+	tx.TagNames = slices.Clone(tx.TagNames)
+	return tx
+}
+
+func cloneDayGroup(d view.DayGroup) view.DayGroup {
+	d.Transactions = cloneSlice(d.Transactions, cloneTransactionView)
+	return d
+}
+
+func cloneHomeMonthData(h view.HomeMonthData) view.HomeMonthData {
+	h.Days = cloneSlice(h.Days, cloneDayGroup)
+	return h
+}
+
+func cloneAccountsData(a view.AccountsData) view.AccountsData {
+	a.CashAndBank = slices.Clone(a.CashAndBank)
+	a.Foreign = slices.Clone(a.Foreign)
+	a.ICCard = slices.Clone(a.ICCard)
+	a.Investment = slices.Clone(a.Investment)
+	a.Archived = slices.Clone(a.Archived)
+	return a
+}
+
+func cloneAccountMonthGroup(g view.AccountMonthGroup) view.AccountMonthGroup {
+	g.Transactions = cloneSlice(g.Transactions, cloneTransactionView)
+	return g
+}
+
+func cloneAccountDetailData(d view.AccountDetailData) view.AccountDetailData {
+	d.OpeningRow = clonePtrWith(d.OpeningRow, cloneTransactionView)
+	d.MonthGroups = cloneSlice(d.MonthGroups, cloneAccountMonthGroup)
+	return d
+}
+
+func cloneCategoryStat(c view.CategoryStat) view.CategoryStat {
+	c.Subcategories = slices.Clone(c.Subcategories)
+	return c
+}
+
+func cloneStatsData(d view.StatsData) view.StatsData {
+	d.PrevTotal = clonePtr(d.PrevTotal)
+	d.Categories = cloneSlice(d.Categories, cloneCategoryStat)
+	d.Merchants = slices.Clone(d.Merchants)
+	d.BalanceLine = slices.Clone(d.BalanceLine)
+	return d
+}
+
+func cloneUses(u rules.Uses) rules.Uses {
+	u.Counts = maps.Clone(u.Counts)
+	u.LastCreatedAt = maps.Clone(u.LastCreatedAt)
+	return u
+}
+
+func cloneMerchantTagUses(u rules.MerchantTagUses) rules.MerchantTagUses {
+	u.Merchants = cloneUses(u.Merchants)
+	u.Tags = cloneUses(u.Tags)
+	return u
+}
+
+func cloneMonthResult(r view.MonthResult) view.MonthResult {
+	r.Settings = cloneSettings(r.Settings)
+	r.Home = cloneHomeMonthData(r.Home)
+	r.Budget = cloneBudgetStatus(r.Budget)
+	return r
+}
+
+func cloneSearchResult(r view.SearchResult) view.SearchResult {
+	r.Rows = cloneSlice(r.Rows, cloneTransactionView)
+	r.Settings = cloneSettings(r.Settings)
+	return r
+}
+
+func cloneAccountResult(r view.AccountResult) view.AccountResult {
+	r.Settings = cloneSettings(r.Settings)
+	r.Detail = cloneAccountDetailData(r.Detail)
+	return r
+}
+
+func cloneStatsResult(r view.StatsResult) view.StatsResult {
+	r.Settings = cloneSettings(r.Settings)
+	r.Data = cloneStatsData(r.Data)
+	r.PrevData = clonePtrWith(r.PrevData, cloneStatsData)
+	r.DrillRows = cloneSlice(r.DrillRows, cloneTransactionView)
+	r.ThisMonthBudget = cloneBudgetStatus(r.ThisMonthBudget)
+	r.BudgetStatus = cloneBudgetStatus(r.BudgetStatus)
+	r.BudgetSpent = cloneStatsData(r.BudgetSpent)
+	return r
+}
+
+func cloneOverviewResult(r view.OverviewResult) view.OverviewResult {
+	r.Settings = cloneSettings(r.Settings)
+	r.SubcategoryUses = cloneUses(r.SubcategoryUses)
+	r.MerchantTagUses = cloneMerchantTagUses(r.MerchantTagUses)
+	r.Home = cloneHomeMonthData(r.Home)
+	r.Accounts = cloneAccountsData(r.Accounts)
+	r.Budget = cloneBudgetStatus(r.Budget)
+	r.Search = clonePtrWith(r.Search, cloneSearchResult)
+	r.Account = clonePtrWith(r.Account, cloneAccountDetailData)
+	r.Stats = clonePtrWith(r.Stats, cloneStatsResult)
+	return r
 }
 
 func (s *Store) stamp(ctx context.Context) (view.ReadStamp, error) {
@@ -74,15 +232,17 @@ func (s *Store) stamp(ctx context.Context) (view.ReadStamp, error) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	known := view.ReadStamp{StoreID: s.id, Generation: s.generation}
 	db, err := s.conn()
 	if err != nil {
-		return view.ReadStamp{}, err
+		return known, err
 	}
 	v, err := scalar(ctx, db, ledgerVersionSQL)
 	if err != nil {
-		return view.ReadStamp{}, err
+		return known, err
 	}
-	return view.ReadStamp{StoreID: s.id, Generation: s.generation, Version: integer(v)}, nil
+	known.Version = integer(v)
+	return known, nil
 }
 
 func (s *Store) notifyReadStep(step readStep) {
@@ -102,7 +262,11 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 	op.mu.Lock()
 	defer op.mu.Unlock()
 	if op.done {
-		return op.result, false, op.finalErr
+		if op.finalErr != nil {
+			var zero T
+			return zero, false, op.finalErr
+		}
+		return op.clone(op.result), false, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return op.fail(err)
@@ -120,7 +284,8 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return op.fail(err)
 	}
-	if stampErr == nil && after != before {
+	generationChanged := after.Generation != 0 && (after.StoreID != before.StoreID || after.Generation != before.Generation)
+	if generationChanged || (stampErr == nil && after != before) {
 		if op.attempts >= MaxReadAttempts {
 			return op.fail(view.ErrVersionConflict)
 		}
@@ -137,7 +302,7 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 		return op.fail(readErr)
 	}
 	op.done = true
-	op.result = val
+	op.result = op.clone(val)
 	return val, false, nil
 }
 
@@ -178,7 +343,7 @@ func runStep[T any](ctx context.Context, s *Store, step readStep, fn func() (T, 
 
 func (r *readRound) settings(ctx context.Context) (rules.Settings, error) {
 	if r.hasSet {
-		return r.set, nil
+		return cloneSettings(r.set), nil
 	}
 	set, err := runStep(ctx, r.store, stepSettings, func() (rules.Settings, error) {
 		return r.store.Settings(ctx)
@@ -186,7 +351,7 @@ func (r *readRound) settings(ctx context.Context) (rules.Settings, error) {
 	if err != nil {
 		return rules.Settings{}, err
 	}
-	r.set = set
+	r.set = cloneSettings(set)
 	r.hasSet = true
 	return set, nil
 }
@@ -242,7 +407,7 @@ func (r *readRound) readMonth(ctx context.Context, req view.MonthRequest) (view.
 }
 
 func (s *Store) StartMonthRead(req view.MonthRequest) *ReadOp[view.MonthResult] {
-	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.MonthResult, error) {
+	return newRoundReadOp(s, cloneMonthResult, func(ctx context.Context, r *readRound) (view.MonthResult, error) {
 		return r.readMonth(ctx, req)
 	})
 }
@@ -271,7 +436,7 @@ func (r *readRound) readSearch(ctx context.Context, req view.SearchRequest) (vie
 }
 
 func (s *Store) StartSearchRead(req view.SearchRequest) *ReadOp[view.SearchResult] {
-	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.SearchResult, error) {
+	return newRoundReadOp(s, cloneSearchResult, func(ctx context.Context, r *readRound) (view.SearchResult, error) {
 		return r.readSearch(ctx, req)
 	})
 }
@@ -299,7 +464,7 @@ func (r *readRound) readAccount(ctx context.Context, req view.AccountRequest) (v
 }
 
 func (s *Store) StartAccountRead(req view.AccountRequest) *ReadOp[view.AccountResult] {
-	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.AccountResult, error) {
+	return newRoundReadOp(s, cloneAccountResult, func(ctx context.Context, r *readRound) (view.AccountResult, error) {
 		return r.readAccount(ctx, req)
 	})
 }
@@ -317,7 +482,7 @@ func monthOf(date string) string {
 
 func (s *Store) StartStatsRead(req view.StatsRequest) *ReadOp[view.StatsResult] {
 	cloned := cloneStatsRequest(req)
-	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.StatsResult, error) {
+	return newRoundReadOp(s, cloneStatsResult, func(ctx context.Context, r *readRound) (view.StatsResult, error) {
 		return r.readStats(ctx, cloned)
 	})
 }
@@ -418,7 +583,7 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 
 func (s *Store) StartOverviewRead(req view.OverviewRequest) *ReadOp[view.OverviewResult] {
 	cloned := cloneOverviewRequest(req)
-	return newRoundReadOp(s, func(ctx context.Context, r *readRound) (view.OverviewResult, error) {
+	return newRoundReadOp(s, cloneOverviewResult, func(ctx context.Context, r *readRound) (view.OverviewResult, error) {
 		return r.readOverview(ctx, cloned)
 	})
 }

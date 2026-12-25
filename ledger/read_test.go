@@ -874,3 +874,303 @@ func TestReadOpSerializesConcurrentStepAndRunCalls(t *testing.T) {
 		}
 	})
 }
+
+func TestReadOpPrioritizesGenerationConflictWhenTrailingStampFails(t *testing.T) {
+	remote, remotePath := newStore(t)
+	if _, err := remote.db.Execute(bg, "DROP TABLE ledger_meta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkpoint(bg, remote.db); err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(remotePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	local, _ := newStore(t)
+	injected := errors.New("stale round query error")
+	rounds := onReadStepOnce(local, stepSettings, func() {
+		backup, _, swapErr := local.VerifyAndSwap(bg, raw, userVersion, nil)
+		if swapErr == nil || backup == "" || local.generation != 2 {
+			t.Errorf("替換為缺少 ledger_meta 的帳本應重開並遞增 generation：backup=%q gen=%d err=%v", backup, local.generation, swapErr)
+		}
+	})
+	failQueries(local, func(sql string) error {
+		if *rounds == 1 && strings.Contains(sql, "FROM transactions") {
+			return injected
+		}
+		return nil
+	})
+
+	op := local.StartMonthRead(view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+	got, retry, err := op.Step(bg)
+	if !retry || !errors.Is(err, view.ErrVersionConflict) || errors.Is(err, injected) || !got.Stamp.IsZero() {
+		t.Fatalf("第 1 輪世代改變即使尾端標記查詢失敗也應捨棄舊錯誤並重試：retry=%v err=%v stamp=%+v", retry, err, got.Stamp)
+	}
+
+	got, retry, err = op.Step(bg)
+	if retry || err == nil || errors.Is(err, view.ErrVersionConflict) || errors.Is(err, injected) || !strings.Contains(err.Error(), "ledger_meta") || !got.Stamp.IsZero() {
+		t.Fatalf("第 2 輪應回傳新帳本缺少 ledger_meta 的錯誤：retry=%v err=%v stamp=%+v", retry, err, got.Stamp)
+	}
+
+	gotAgain, retryAgain, errAgain := op.Step(bg)
+	if retryAgain || errAgain == nil || errAgain.Error() != err.Error() || !gotAgain.Stamp.IsZero() || *rounds != 1 {
+		t.Fatalf("已終止的 ReadOp 再次呼叫應重播終止錯誤且不再重讀：retry=%v err=%v stamp=%+v rounds=%d", retryAgain, errAgain, gotAgain.Stamp, *rounds)
+	}
+}
+
+func TestCompletedReadOpIsolatesReturnedResults(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		rules.SaveTag{Tag: rules.Tag{ID: "t1", Name: "工作"}},
+		rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "咖啡廳"}},
+		rules.SaveBudget{Budget: rules.Budget{Total: 2000 * k, ByCategory: map[string]int64{"food": 1000 * k}}},
+		rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID:            "rec-1",
+			Kind:          rules.KindExpense,
+			SubcategoryID: "lunch",
+			AccountID:     "cash",
+			Item:          "訂閱",
+			Amount:        120 * k,
+			Currency:      "TWD",
+			TagIDs:        []string{"t1"},
+			Freq:          rules.FreqWeekly,
+			Interval:      1,
+			Weekdays:      []int{1, 3},
+			MonthDays:     []int{5},
+			StartDate:     "2026-11-01",
+			EndKind:       rules.EndNever,
+		}},
+		rules.NewTransaction{TxID: "tx-1", CreatedAt: at(1), Entry: rules.Expense{
+			Date:             "2026-11-02",
+			SubcategoryID:    "lunch",
+			PaymentAccountID: "cash",
+			MerchantID:       "m1",
+			Item:             "拿鐵",
+			Note:             "原始備註",
+			Amount:           180 * k,
+			Currency:         "TWD",
+			TagIDs:           []string{"t1"},
+		}},
+		rules.NewTransaction{TxID: "tx-2", CreatedAt: at(2), Entry: rules.Expense{
+			Date:             "2026-12-03",
+			SubcategoryID:    "lunch",
+			PaymentAccountID: "cash",
+			MerchantID:       "m1",
+			Item:             "便當",
+			Note:             "次月備註",
+			Amount:           240 * k,
+			Currency:         "TWD",
+			TagIDs:           []string{"t1"},
+		}},
+	)
+
+	t.Run("month", func(t *testing.T) {
+		op := s.StartMonthRead(view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+		first, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 1 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		first.Settings.PaymentAccounts[0].Name = "被改寫帳戶"
+		first.Settings.RecurringRules[0].TagIDs[0] = "mut-tag"
+		first.Settings.RecurringRules[0].Weekdays[0] = 99
+		first.Settings.RecurringRules[0].MonthDays[0] = 99
+		first.Settings.Budget.ByCategory["food"] = 1
+		first.Home.Days[0].Transactions[0].TagNames[0] = "被改寫標籤"
+		first.Home.Days[0].Transactions[0].Row.TagIDs[0] = "mut-tag"
+		*first.Home.Days[0].Transactions[0].Row.Note = "被改寫備註"
+		first.Budget.ByCategory[0].Name = "被改寫主類別"
+
+		second, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 2 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		if second.Settings.PaymentAccounts[0].Name == "被改寫帳戶" ||
+			second.Settings.RecurringRules[0].TagIDs[0] != "t1" ||
+			second.Settings.RecurringRules[0].Weekdays[0] != 1 ||
+			second.Settings.RecurringRules[0].MonthDays[0] != 5 ||
+			second.Settings.Budget.ByCategory["food"] != 1000*k ||
+			second.Home.Days[0].Transactions[0].TagNames[0] != "工作" ||
+			second.Home.Days[0].Transactions[0].Row.TagIDs[0] != "t1" ||
+			*second.Home.Days[0].Transactions[0].Row.Note != "原始備註" ||
+			second.Budget.ByCategory[0].Name == "被改寫主類別" {
+			t.Fatalf("改寫第 1 次 MonthResult 不得污染第 2 次結果：%+v", second)
+		}
+	})
+
+	t.Run("search", func(t *testing.T) {
+		op := s.StartSearchRead(view.SearchRequest{Query: "拿鐵", Limit: 10})
+		first, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 1 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		first.Rows[0].TagNames[0] = "被改寫標籤"
+		first.Rows[0].Row.TagIDs[0] = "mut-tag"
+		*first.Rows[0].Row.Note = "被改寫備註"
+		first.Settings.Budget.ByCategory["food"] = 1
+
+		second, err := op.Run(bg)
+		if err != nil {
+			t.Fatalf("Run 重播應成功：err=%v", err)
+		}
+		if second.Rows[0].TagNames[0] != "工作" ||
+			second.Rows[0].Row.TagIDs[0] != "t1" ||
+			*second.Rows[0].Row.Note != "原始備註" ||
+			second.Settings.Budget.ByCategory["food"] != 1000*k {
+			t.Fatalf("改寫第 1 次 SearchResult 不得污染第 2 次結果：%+v", second)
+		}
+	})
+
+	t.Run("account", func(t *testing.T) {
+		op := s.StartAccountRead(view.AccountRequest{AccountID: "cash"})
+		first, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 1 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		first.Detail.OpeningRow.Row.Item = "被改寫期初"
+		first.Detail.MonthGroups[0].Transactions[0].TagNames[0] = "被改寫標籤"
+		*first.Detail.MonthGroups[0].Transactions[0].Row.Note = "被改寫備註"
+
+		second, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 2 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		if second.Detail.OpeningRow.Row.Item == "被改寫期初" ||
+			second.Detail.MonthGroups[0].Transactions[0].TagNames[0] != "工作" ||
+			*second.Detail.MonthGroups[0].Transactions[0].Row.Note == "被改寫備註" {
+			t.Fatalf("改寫第 1 次 AccountResult 不得污染第 2 次結果：%+v", second)
+		}
+	})
+
+	t.Run("stats", func(t *testing.T) {
+		prev := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+		drill := view.StatsDrillFilter{
+			Query:      view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-12"},
+			CategoryID: "food",
+		}
+		op := s.StartStatsRead(view.StatsRequest{
+			Query:       view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-12"},
+			Prev:        &prev,
+			Drill:       &drill,
+			BudgetMonth: "2026-11",
+			Today:       "2026-12-10",
+		})
+		first, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 1 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		first.Data.Categories[0].Subcategories[0].Name = "被改寫子類別"
+		first.Data.Merchants[0].Name = "被改寫店家"
+		*first.Data.PrevTotal = 1
+		first.PrevData.Total = 1
+		first.PrevData.Categories[0].Name = "被改寫上期"
+		first.DrillRows[0].TagNames[0] = "被改寫標籤"
+		first.ThisMonthBudget.ByCategory[0].Name = "被改寫本月預算"
+		first.BudgetStatus.ByCategory[0].Name = "被改寫預算"
+		first.BudgetSpent.Categories[0].Name = "被改寫已花"
+
+		second, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 2 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		if second.Data.Categories[0].Subcategories[0].Name == "被改寫子類別" ||
+			second.Data.Merchants[0].Name != "咖啡廳" ||
+			second.Data.PrevTotal == nil || *second.Data.PrevTotal != 180*k ||
+			second.PrevData.Total != 180*k ||
+			second.PrevData.Categories[0].Name == "被改寫上期" ||
+			second.DrillRows[0].TagNames[0] != "工作" ||
+			second.ThisMonthBudget.ByCategory[0].Name == "被改寫本月預算" ||
+			second.BudgetStatus.ByCategory[0].Name == "被改寫預算" ||
+			second.BudgetSpent.Categories[0].Name == "被改寫已花" {
+			t.Fatalf("改寫第 1 次 StatsResult 不得污染第 2 次結果：%+v", second)
+		}
+
+		balOp := s.StartStatsRead(view.StatsRequest{
+			Query: view.StatsQuery{Tab: view.TabBalance, Period: view.PeriodSixMonth, Anchor: "2026-12"},
+			Today: "2026-12-10",
+		})
+		bal1, retry, err := balOp.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("收支統計第 1 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		origBucket := bal1.Data.BalanceLine[0].Bucket
+		bal1.Data.BalanceLine[0].Bucket = "被改寫區間"
+		bal2, retry, err := balOp.Step(bg)
+		if retry || err != nil || bal2.Data.BalanceLine[0].Bucket != origBucket {
+			t.Fatalf("改寫 BalanceLine 不得污染第 2 次結果：retry=%v err=%v bucket=%q want=%q", retry, err, bal2.Data.BalanceLine[0].Bucket, origBucket)
+		}
+	})
+
+	t.Run("overview and concurrent callers", func(t *testing.T) {
+		prev := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+		op := s.StartOverviewRead(view.OverviewRequest{
+			Month:     "2026-11",
+			Today:     "2026-11-10",
+			Search:    &view.SearchRequest{Query: "拿鐵", Limit: 10},
+			AccountID: "cash",
+			Stats: &view.StatsRequest{
+				Query:       view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-12"},
+				Prev:        &prev,
+				BudgetMonth: "2026-11",
+				Today:       "2026-12-10",
+			},
+		})
+		first, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 1 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		first.Settings.Budget.ByCategory["food"] = 1
+		first.SubcategoryUses.Counts["lunch"] = 999
+		first.MerchantTagUses.Merchants.Counts["m1"] = 999
+		first.MerchantTagUses.Tags.Counts["t1"] = 999
+		first.Accounts.CashAndBank[0].Account.Name = "被改寫帳戶"
+		first.Search.Rows[0].TagNames[0] = "被改寫標籤"
+		first.Account.OpeningRow.Row.Item = "被改寫期初"
+		first.Stats.PrevData.Total = 1
+
+		second, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 2 次 Step 應成功：retry=%v err=%v", retry, err)
+		}
+		if second.Settings.Budget.ByCategory["food"] != 1000*k ||
+			second.SubcategoryUses.Counts["lunch"] != 2 ||
+			second.MerchantTagUses.Merchants.Counts["m1"] != 2 ||
+			second.MerchantTagUses.Tags.Counts["t1"] != 2 ||
+			second.Accounts.CashAndBank[0].Account.Name == "被改寫帳戶" ||
+			second.Search.Rows[0].TagNames[0] != "工作" ||
+			second.Account.OpeningRow.Row.Item == "被改寫期初" ||
+			second.Stats.PrevData.Total != 180*k {
+			t.Fatalf("改寫第 1 次 OverviewResult 不得污染第 2 次結果：%+v", second)
+		}
+
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := range 8 {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
+				<-start
+				res, stepRetry, stepErr := op.Step(bg)
+				if stepRetry || stepErr != nil {
+					t.Errorf("併發重播 Step 失敗：retry=%v err=%v", stepRetry, stepErr)
+					return
+				}
+				if res.Settings.Budget.ByCategory["food"] != 1000*k || res.SubcategoryUses.Counts["lunch"] != 2 || res.Stats.PrevData.Total != 180*k {
+					t.Errorf("併發重播讀到被污染的值：budget=%d uses=%d prev=%d", res.Settings.Budget.ByCategory["food"], res.SubcategoryUses.Counts["lunch"], res.Stats.PrevData.Total)
+				}
+				res.Settings.Budget.ByCategory["food"] = int64(id)
+				res.SubcategoryUses.Counts["lunch"] = id + 100
+				res.MerchantTagUses.Tags.Counts["t1"] = id + 100
+				res.Search.Rows[0].TagNames[0] = fmt.Sprintf("mut-%d", id)
+				res.Account.OpeningRow.Row.Item = fmt.Sprintf("mut-%d", id)
+				res.Stats.PrevData.Total = int64(id)
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+	})
+}
