@@ -120,15 +120,16 @@ type alertAnswer struct {
 }
 
 func (a *app) alertAnswer(alert screen.SyncAlert) alertAnswer {
+	label := alert.Text().Button
 	switch alert {
 	case screen.AlertAuth:
-		return alertAnswer{"重新配對", qrIcon, func() { a.state.OpenSync(); a.state.OpenPairing(screen.PairCamera) }}
+		return alertAnswer{label, qrIcon, func() { a.state.OpenSync(); a.state.OpenPairing(screen.PairCamera) }}
 	case screen.AlertDiverged:
-		return alertAnswer{"處理版本分歧", warningIcon, func() { a.state.OpenSync(); a.state.OpenDivergence() }}
+		return alertAnswer{label, warningIcon, func() { a.state.OpenSync(); a.state.OpenDivergence() }}
 	case screen.AlertUpdate:
 		return alertAnswer{a.updateOutlet().buttonTitle, downIcon, a.openUpdateOutlet}
 	case screen.AlertUnknown:
-		return alertAnswer{alert.Text().Action, refreshIcon, a.retrySyncState}
+		return alertAnswer{label, refreshIcon, a.retrySyncState}
 	}
 	return alertAnswer{act: func() {}}
 }

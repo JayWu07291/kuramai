@@ -117,16 +117,16 @@ const (
 	AlertUnknown
 )
 
-type SyncAlertText struct{ Summary, Badge, Detail, Banner, Action string }
+type SyncAlertText struct{ Summary, Badge, Detail, Banner, Action, Button string }
 
 func (s SyncAlert) Text() SyncAlertText {
 	switch s {
 	case AlertUnknown:
-		return SyncAlertText{Summary: "同步狀態不明", Badge: "狀態不明", Detail: "本機照常可以記帳，暫時無法同步。", Banner: "讀不到同步狀態", Action: "重試"}
+		return SyncAlertText{Summary: "同步狀態不明", Badge: "狀態不明", Detail: "本機照常可以記帳，暫時無法同步。", Banner: "讀不到同步狀態", Action: "重試", Button: "重試"}
 	case AlertAuth:
-		return SyncAlertText{Summary: "憑證已失效", Badge: "憑證已失效", Detail: "憑證已失效，請重新配對。本機照常可以記帳。", Banner: "憑證已失效，請重新配對", Action: "重新配對"}
+		return SyncAlertText{Summary: "憑證已失效", Badge: "憑證已失效", Detail: "憑證已失效，請重新配對。本機照常可以記帳。", Banner: "憑證已失效，請重新配對", Action: "重新配對", Button: "重新配對"}
 	case AlertDiverged:
-		return SyncAlertText{Summary: "版本分歧", Badge: "版本分歧", Detail: "雲端和本機的版本分歧，請選一邊。", Banner: "雲端與本機版本分歧", Action: "處理"}
+		return SyncAlertText{Summary: "版本分歧", Badge: "版本分歧", Detail: "雲端和本機的版本分歧，請選一邊。", Banner: "雲端與本機版本分歧", Action: "處理", Button: "處理版本分歧"}
 	case AlertUpdate:
 		return SyncAlertText{Summary: "要更新 APP", Badge: "要更新 APP", Banner: "雲端帳本要用新版 APP 開啟", Action: "更新"}
 	}

@@ -480,16 +480,16 @@ func TestAReadableStateWithoutALedgerVersionSaysThePendingUploadsAreUnknown(t *t
 
 func TestEverySyncAlertReadsTheSameOnEachScreen(t *testing.T) {
 	for _, tc := range []struct {
-		alert                  screen.SyncAlert
-		summary, badge, detail string
+		alert                          screen.SyncAlert
+		summary, badge, detail, button string
 	}{
-		{screen.AlertNone, "", "", ""},
-		{screen.AlertUnknown, "同步狀態不明", "狀態不明", "本機照常可以記帳，暫時無法同步。"},
-		{screen.AlertAuth, "憑證已失效", "憑證已失效", "憑證已失效，請重新配對。本機照常可以記帳。"},
-		{screen.AlertDiverged, "版本分歧", "版本分歧", "雲端和本機的版本分歧，請選一邊。"},
-		{screen.AlertUpdate, "要更新 APP", "要更新 APP", ""},
+		{screen.AlertNone, "", "", "", ""},
+		{screen.AlertUnknown, "同步狀態不明", "狀態不明", "本機照常可以記帳，暫時無法同步。", "重試"},
+		{screen.AlertAuth, "憑證已失效", "憑證已失效", "憑證已失效，請重新配對。本機照常可以記帳。", "重新配對"},
+		{screen.AlertDiverged, "版本分歧", "版本分歧", "雲端和本機的版本分歧，請選一邊。", "處理版本分歧"},
+		{screen.AlertUpdate, "要更新 APP", "要更新 APP", "", ""},
 	} {
-		if got := tc.alert.Text(); got.Summary != tc.summary || got.Badge != tc.badge || got.Detail != tc.detail {
+		if got := tc.alert.Text(); got.Summary != tc.summary || got.Badge != tc.badge || got.Detail != tc.detail || got.Button != tc.button {
 			t.Errorf("警示 %v 的文字是 %+v", tc.alert, got)
 		}
 	}
