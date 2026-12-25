@@ -5,9 +5,9 @@
 
 ## Done, continue, stop
 - **Done**: `go run ./cmd/check` green, review has no open findings, the PR is open. When a screen changed, also run `KURAMAI_SCREENS=<dir> go test ./app/ios -run TestScreenCheck` and verify its PNGs against `DESIGN.md`.
-- **Device check**: dispatch `ios.yml` on the branch with `-f publish=true`. It publishes 「Kuramai 測試」 to the SideStore source, where the user updates it; hand every device build over this way.
+- **Device check** (only when the user asks): dispatch `ios.yml` on the branch with `-f publish=true` to publish 「Kuramai 測試」 to SideStore.
 - **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
-- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting real data (a reset of the local or test ledger does not count), force-pushing, changing anything outside the repo, or modifying production R2 resources by hand.
+- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting real data (a reset of the local or test ledger does not count), force-pushing, changing anything outside the repo, modifying production R2 resources by hand, or dispatching `ios.yml -f publish=true`.
 
 ## iPhone UI
 - Before writing or reviewing `app/ios` views, read `DESIGN.md`.

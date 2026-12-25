@@ -1,12 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -421,10 +424,40 @@ func strip(frames []*image.RGBA) *image.RGBA {
 	return out
 }
 
+func checkScreensDir(goos, dir string) error {
+	if goos == "windows" && strings.HasPrefix(dir, "/") && !strings.HasPrefix(dir, "//") {
+		return fmt.Errorf("%s=%q 在 Windows 上為 POSIX 路徑，請改用 Windows 路徑（例如 C:\\...）", screensEnv, dir)
+	}
+	return nil
+}
+
+func TestCheckScreensDirRejectsPOSIXPathOnWindows(t *testing.T) {
+	for _, tc := range []struct {
+		goos string
+		dir  string
+		bad  bool
+	}{
+		{"windows", "/c/screens", true},
+		{"windows", "/tmp/screens", true},
+		{"windows", `C:\screens`, false},
+		{"windows", "C:/screens", false},
+		{"windows", "//server/share/screens", false},
+		{"linux", "/tmp/screens", false},
+	} {
+		err := checkScreensDir(tc.goos, tc.dir)
+		if (err != nil) != tc.bad {
+			t.Errorf("checkScreensDir(%q, %q) err = %v，要錯誤 = %v", tc.goos, tc.dir, err, tc.bad)
+		}
+	}
+}
+
 func TestScreenCheck(t *testing.T) {
 	dir := os.Getenv(screensEnv)
 	if dir == "" {
 		t.Skip(screensEnv + " 沒有設定：不輸出畫面")
+	}
+	if err := checkScreensDir(runtime.GOOS, dir); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
