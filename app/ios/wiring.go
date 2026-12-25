@@ -301,6 +301,7 @@ func (a *app) syncWithAll(done []func(error)) {
 	online, today, now := a.state.Online(), a.today(), a.clock()
 	hasRecurring := len(ui.Untrack(a.state.LedgerSettings).RecurringRules) > 0
 	step := syncStep{online: online, now: now, skipCleanup: a.bg.background.Load}
+	var checked syncReading
 	var delta syncDelta
 	var needRecurring bool
 	var err error
@@ -337,9 +338,13 @@ func (a *app) syncWithAll(done []func(error)) {
 		complete(syncErr, true)
 	}
 	a.runTaskWithSkipHandler(a.run.doNet, &a.bg.syncing, func(ctx context.Context, b *backend) {
-		step.before = b.probeSync()
+		checked = b.readSync(ctx)
+		step.before = checked.sync
 		delta, needRecurring, err = b.pullStep(ctx, step, hasRecurring)
 	}, func() {
+		if a.syncUnknown() {
+			checked.apply(&a.state)
+		}
 		if err != nil || !needRecurring {
 			finish(delta, err)
 			return
@@ -473,7 +478,15 @@ func (a *app) applyOrRetryReading(att overviewAttempt) {
 
 func (a *app) reloadSync() {
 	var r syncReading
-	a.ioDB(func(ctx context.Context, b *backend) { r = b.readSync(ctx) }, func() { r.apply(&a.state) })
+	a.ioDB(func(ctx context.Context, b *backend) { r = b.readSync(ctx) }, func() { a.applySync(r) })
+}
+
+func (a *app) applySync(r syncReading) {
+	unknown := a.syncUnknown()
+	r.apply(&a.state)
+	if unknown && !a.syncUnknown() {
+		a.syncNow()
+	}
 }
 
 func (a *app) startMonthRead(b *backend, req view.MonthRequest) readStep[view.MonthResult] {

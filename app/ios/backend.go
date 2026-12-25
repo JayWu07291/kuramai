@@ -341,7 +341,7 @@ func (r reading) apply(a *app) {
 	case screen.ReadIgnored:
 		return
 	}
-	r.sync.apply(st, r.result.Stamp.Version)
+	a.applySync(syncReading{sync: r.sync, version: r.result.Stamp.Version})
 }
 
 type syncReading struct {

@@ -260,13 +260,16 @@ func TestAColdStartWithUnreadableCredentialsDoesNotSayUnpaired(t *testing.T) {
 	wantTexts(t, tt, "狀態不明", "本機照常可以記帳，暫時無法同步。")
 	assertCleanReactivity(t, tt.Tester)
 
-	tap(t, tt, "立即同步")
+	noTexts(t, tt, "立即同步", "歷史快照還原", "・金鑰 ")
+	wantTexts(t, tt, "重試", "待上傳變更", "未知", "重新配對")
+
+	tap(t, tt, "重試")
 	jobs(a).drain()
 	tt.Frame()
 	wantTexts(t, tt, "讀不到同步狀態，暫時無法同步")
 
 	keys.locked = false
-	tap(t, tt, "立即同步")
+	tap(t, tt, "重試")
 	jobs(a).drain()
 	tt.Frame()
 	wantTexts(t, tt, "已完成同步", "已同步", "#000001・金鑰 "+creds.KeyID)
@@ -281,7 +284,18 @@ func TestAnUnpairedAppWithACorruptStateFileStillOffersPairing(t *testing.T) {
 	tap(t, tt, "設定")
 	wantTexts(t, tt, "同步狀態不明")
 	tap(t, tt, "同步與備份")
+	wantTexts(t, tt, "尚未配對雲端同步", "狀態不明", "未知", "從剪貼簿貼上配對碼")
+
+	if err := os.Remove(stateFileOf(a)); err != nil {
+		t.Fatal(err)
+	}
+	tap(t, tt, "重試")
+	jobs(a).drain()
+	tt.Frame()
+	tt.Advance(settleTime)
 	wantTexts(t, tt, "尚未配對雲端同步")
+	noTexts(t, tt, "狀態不明", "重試", "已完成同步")
+	assertCleanReactivity(t, tt.Tester)
 }
 
 func failingPuts(t *testing.T, srv *r2fake.Server, creds ksync.Credentials, fail func(w http.ResponseWriter, r *http.Request)) (ksync.Credentials, *bool) {
