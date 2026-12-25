@@ -383,32 +383,338 @@ func TestALedgerChangeRereadsOnlyAnOpenAccountPage(t *testing.T) {
 	})
 }
 
-func TestAnotherStoreDropsEverythingReadFromTheOldOne(t *testing.T) {
-	read := func(a *screen.App) {
-		useSettings(a, entrySettings())
-		a.SetHomeMonth(view.HomeMonthData{Month: "2026-11", Expense: 5_000})
-		a.SetStreak(view.StreakInfo{Days: 3})
-		a.SetBudget(budgetStatus(1, 1, 1))
-		a.SetAccounts(sampleAccountsData())
-	}
-	a := newApp(screen.Preferences{})
-	changeLedger(t, a, ledgerNow)
-	read(a)
-	changeLedger(t, a, view.NewReadStamp(7, 3, 9))
-	if a.OverviewWanted() || !a.HomeState.Home.Get().Ready || !a.AccountsState.Accounts.Get().Ready {
-		t.Error("同一個帳本實例換版時，首頁要留到新結果送達")
-	}
-	next := view.NewReadStamp(8, 1, 9)
-	changeLedger(t, a, next)
+func readOverview(a *screen.App) {
+	useSettings(a, entrySettings())
+	a.SetHomeMonth(view.HomeMonthData{Month: "2026-11", Expense: 5_000})
+	a.SetStreak(view.StreakInfo{Days: 3})
+	a.SetBudget(budgetStatus(1, 1, 1))
+	a.SetAccounts(sampleAccountsData())
+}
+
+func wantNothingFromTheOldStore(t *testing.T, a *screen.App) {
+	t.Helper()
 	if a.HomeState.Home.Get().Ready || a.AccountsState.Accounts.Get().Ready || a.StreakChip().Known || a.BudgetState.Budget.Get() != nil || a.SettingsReady() {
 		t.Error("更換帳本實例後，還顯示舊實例的首頁、帳戶、連續天數、預算或設定")
 	}
+	if c := a.CategoriesState.Categories.Get(); c.Ready {
+		t.Error("更換帳本實例後，還顯示舊實例的分類")
+	}
+}
+
+func TestAnotherStoreDropsEverythingReadFromTheOldOne(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	changeLedger(t, a, ledgerNow)
+	readOverview(a)
+	changeLedger(t, a, view.NewReadStamp(8, 1, 9))
+	wantNothingFromTheOldStore(t, a)
 	if !a.OverviewWanted() {
 		t.Error("更換帳本實例後，沒有要完整刷新")
 	}
-	read(a)
+	readOverview(a)
 	if a.OverviewWanted() || !a.HomeState.Home.Get().Ready {
 		t.Error("完整刷新後又要刷新")
+	}
+}
+
+func TestReplacingAStoreDropsItsCachesBeforeTheNewOneIsRead(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	changeLedger(t, a, ledgerNow)
+	readOverview(a)
+	a.OpenSearch()
+	a.SearchFor("咖啡")
+	a.SetSearchResults("咖啡", nil)
+
+	a.RetireStore(ledgerNow.StoreID)
+	a.DropReplacedStore()
+	wantNothingFromTheOldStore(t, a)
+	if a.HomeState.Search.Get().Ready || a.HomeState.SearchQuery.Get() != "咖啡" {
+		t.Error("更換帳本實例後，還顯示舊實例的搜尋結果，或沒有保留搜尋字")
+	}
+	if a.OverviewWanted() {
+		t.Error("新實例還沒讀到資料，就重複要求完整刷新")
+	}
+	if a.SetLedgerStamp(view.NewReadStamp(7, 9, 99)) {
+		t.Error("清除快取後，又接受已淘汰實例的標記")
+	}
+	a.OverviewReadFailed(a.OverviewSeqs(), view.OverviewRequest{Month: "2026-11"}, errors.New("disk I/O error"))
+	wantNothingFromTheOldStore(t, a)
+
+	changeLedger(t, a, view.NewReadStamp(8, 1, 1))
+	if !a.OverviewWanted() {
+		t.Error("新實例的首次完整刷新失敗後，單項讀取沒有帶動完整刷新")
+	}
+}
+
+func TestReplacingAStoreTwiceBeforeAnyReadDropsTheMiddleOne(t *testing.T) {
+	a := accountsApp(t)
+	changeLedger(t, a, ledgerNow)
+	a.OpenCashCount("cash")
+	a.RetireStore(ledgerNow.StoreID)
+	a.DropReplacedStore()
+	f := a.AccountsState.CashCount.Get()
+	trial, _ := a.CashCountWanted()
+	a.CashCountTried(trial, screen.CashCountResult{BookBalance: 700_000}, nil)
+	if f.BookBalance() != "$700" {
+		t.Fatalf("新實例的帳上餘額 %q，要 $700", f.BookBalance())
+	}
+
+	a.RetireStore(8)
+	a.DropReplacedStore()
+	if f.BookBalance() != screen.Unknown {
+		t.Errorf("還顯示中間那個實例的帳上餘額 %q", f.BookBalance())
+	}
+	if _, ok := a.CashCountWanted(); !ok {
+		t.Error("沒有向最新的實例重讀帳上餘額")
+	}
+}
+
+func TestReplacingAStoreDropsTheFormLookupsAndKeepsTheInput(t *testing.T) {
+	replace := func(a *screen.App) {
+		a.RetireStore(ledgerNow.StoreID)
+		a.DropReplacedStore()
+	}
+	t.Run("盤點", func(t *testing.T) {
+		a := accountsApp(t)
+		changeLedger(t, a, ledgerNow)
+		a.OpenCashCount("cash")
+		f := a.AccountsState.CashCount.Get()
+		typeAmount(f, "800")
+		trial, _ := a.CashCountWanted()
+		a.CashCountTried(trial, screen.CashCountResult{BookBalance: 700_000}, nil)
+		replace(a)
+		if f.BookBalance() != screen.Unknown || f.Difference() != screen.Unknown {
+			t.Errorf("還顯示舊實例的帳上餘額 %q 差額 %q", f.BookBalance(), f.Difference())
+		}
+		if f.Actual.Display() != "800" {
+			t.Errorf("實際金額 %q 沒有保留", f.Actual.Display())
+		}
+		if _, ok := a.CashCountWanted(); !ok {
+			t.Error("沒有向新實例重讀帳上餘額")
+		}
+	})
+	t.Run("賣出", func(t *testing.T) {
+		a := pageApp(t)
+		changeLedger(t, a, ledgerNow)
+		a.SetAccounts(pageData())
+		a.OpenSell("yuanta")
+		f := a.AccountsState.SellForm.Get()
+		typeSale(a, "32000", "30000")
+		trial, _ := a.SellCostWanted()
+		a.SellCostRead(trial, 10_000_000, nil)
+		replace(a)
+		if hint, _ := f.CostHint(); hint != "" {
+			t.Errorf("還顯示舊實例的可用成本 %q", hint)
+		}
+		if f.Proceeds.Display() != "32,000" || f.Cost.Display() != "30,000" {
+			t.Errorf("手填內容沒有保留：實收 %q 成本 %q", f.Proceeds.Display(), f.Cost.Display())
+		}
+		if _, ok := a.SellCostWanted(); !ok {
+			t.Error("沒有向新實例重讀可用成本")
+		}
+	})
+	t.Run("常用品項", func(t *testing.T) {
+		a := lunchEntry(t, screen.Preferences{})
+		changeLedger(t, a, ledgerNow)
+		e := a.EntryState.Entry.Get()
+		key, _ := e.ItemsWanted()
+		a.SetItemUsage(key, sampleLunchUsage())
+		e.TypeItem("自己打的品項")
+		press(e, "9", "0")
+		e.Note.Set("備註")
+		account := e.AccountID.Get()
+		replace(a)
+		if got := itemLabels(e.FrequentItems()); len(got) != 0 {
+			t.Errorf("還顯示舊實例的常用品項 %v", got)
+		}
+		if e.Item.Get() != "自己打的品項" || e.Amount.Display() != "90" || e.Note.Get() != "備註" || e.AccountID.Get() != account {
+			t.Errorf("手動輸入沒有保留：品項 %q 金額 %q 備註 %q 帳戶 %q", e.Item.Get(), e.Amount.Display(), e.Note.Get(), e.AccountID.Get())
+		}
+		if _, ok := e.ItemsWanted(); !ok {
+			t.Error("沒有向新實例重讀常用品項")
+		}
+	})
+}
+
+func TestReplacingAStoreForgetsTheFirstTransactionWhileStatsIsOpen(t *testing.T) {
+	a := statsApp(t)
+	changeLedger(t, a, ledgerNow)
+	a.Open(screen.TabStats)
+	loaded(a, novExpense(), octExpense())
+	a.SetFirstTransactionDate("2026-11-01")
+	if a.StatsStepper().CanPrev {
+		t.Fatal("第一筆交易在這個月，卻可以往前一個月")
+	}
+	a.RetireStore(ledgerNow.StoreID)
+	a.DropReplacedStore()
+	if got := a.FirstTransactionDate(); got != "" || !a.StatsStepper().CanPrev {
+		t.Errorf("更換帳本實例後，還用舊實例的第一筆交易日 %q 限制期間", got)
+	}
+}
+
+func TestARestoredSnapshotReplacesTheFirstTransactionWhileStatsIsOpen(t *testing.T) {
+	a := statsApp(t)
+	a.Open(screen.TabStats)
+	read := func(stamp view.ReadStamp, first string) {
+		res := statsRead(stamp, 100_000)
+		res.FirstTransactionDate = first
+		a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), res)
+	}
+	read(at(7, 2, 9), "2026-11-01")
+	read(at(7, 2, 9), "2026-11-01")
+
+	changeLedger(t, a, at(7, 3, 9))
+	if got := a.FirstTransactionDate(); got != "" {
+		t.Errorf("替換快照後，還用舊快照的第一筆交易日 %q", got)
+	}
+	read(at(7, 3, 9), "2026-11-01")
+	read(at(7, 4, 9), "2026-09-01")
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsReady || a.FirstTransactionDate() != "2026-09-01" {
+		t.Errorf("帶回新快照的統計沒有套用：%+v，第一筆交易日 %q", s, a.FirstTransactionDate())
+	}
+}
+
+func TestAResultWithoutAStampIsRefusedOnceTheLedgerIsKnown(t *testing.T) {
+	a := pageApp(t)
+	if !a.SetLedgerStamp(view.ReadStamp{}) {
+		t.Fatal("還沒有帳本標記時，沒有接受不帶標記的結果")
+	}
+	changeLedger(t, a, ledgerNow)
+	if a.SetLedgerStamp(view.ReadStamp{}) {
+		t.Error("有帳本標記後，還接受不帶標記的結果")
+	}
+	a.ShowMonth("2026-11")
+	if a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(view.ReadStamp{}, "舊店名", "2026-11", monthTx("old", today, "舊便當"))) != screen.ReadAgain {
+		t.Error("不帶標記的切月結果沒有重讀")
+	}
+	wantLoading(t, a)
+	a.Open(screen.TabStats)
+	if a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), statsRead(view.ReadStamp{}, 100_000)) != screen.ReadAgain {
+		t.Error("不帶標記的統計結果沒有重讀")
+	}
+	if s := a.StatsNow().Summary(); s.Stage != screen.StatsLoading {
+		t.Errorf("不帶標記的統計填入畫面：%+v", s)
+	}
+}
+
+func TestASwapSeenByAMonthReadNeverLeavesOldBalances(t *testing.T) {
+	for name, next := range map[string]view.ReadStamp{"同版號替換": at(7, 3, 9), "還原較低版號": at(7, 3, 4)} {
+		t.Run(name, func(t *testing.T) {
+			a := newApp(screen.Preferences{})
+			a.ApplyOverviewRead(overviewRead(a, ledgerNow, "舊店名", "2026-11", monthTx("old", today, "舊便當")))
+			if a.OverviewWanted() || a.OverviewWantedOnEnter() {
+				t.Fatal("完整刷新後又要刷新")
+			}
+
+			a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(next, "新店名", "2026-11", monthTx("new", today, "新便當")))
+			wantHomeTitle(t, a, "切月讀取", "新店名・新便當")
+			if a.AccountsState.Accounts.Get().Ready || a.StreakChip().Known {
+				t.Error("還保留舊快照的帳戶或連續天數")
+			}
+			if a.OverviewWanted() {
+				t.Error("帳戶分頁關閉時，主動完整刷新")
+			}
+
+			a.Open(screen.TabAccounts)
+			if !a.OverviewWantedOnEnter() {
+				t.Fatal("切到帳戶分頁後，沒有完整刷新")
+			}
+			if a.OverviewWantedOnEnter() || a.OverviewWanted() {
+				t.Error("已經要求完整刷新，又要再刷新一次")
+			}
+			a.ApplyOverviewRead(overviewRead(a, next, "新店名", "2026-11", monthTx("new", today, "新便當")))
+			if !a.AccountsState.Accounts.Get().Ready || a.OverviewWanted() {
+				t.Error("完整刷新後，帳戶沒有顯示或又要刷新")
+			}
+		})
+	}
+}
+
+func TestASwapKeepsTheOpenHomeUntilItsResultArrives(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.ApplyOverviewRead(overviewRead(a, ledgerNow, "舊店名", "2026-11", monthTx("old", today, "舊便當")))
+	changeLedger(t, a, at(7, 3, 9))
+	if !a.HomeState.Home.Get().Ready {
+		t.Error("首頁開啟時，沒有留到新結果送達")
+	}
+	if !a.OverviewWanted() {
+		t.Error("首頁開啟時，沒有重讀")
+	}
+}
+
+func TestASwapSeenWhileAccountsIsOpenIsReadAtOnce(t *testing.T) {
+	a := pageApp(t)
+	a.ApplyOverviewRead(overviewRead(a, ledgerNow, "舊店名", "2026-11"))
+	a.Open(screen.TabAccounts)
+	a.OpenAccount("cash")
+	a.ApplyAccountRead(a.Reads.Account.Next(), "cash", view.AccountResult{Stamp: at(7, 3, 9), Settings: pageSettings(), Detail: cashDetailWithMerchantLunch()})
+	if !a.AccountsState.AccountPage.Get().Ready {
+		t.Error("帶回新快照的付款帳戶沒有顯示")
+	}
+	if !a.OverviewWanted() {
+		t.Error("帳戶分頁開啟時，沒有立即完整刷新")
+	}
+}
+
+func TestASwapSeenWhileHomeIsClosedIsReadWhenHomeOpensAgain(t *testing.T) {
+	for name, closed := range map[string]struct {
+		leave, read, back func(t *testing.T, a *screen.App)
+	}{
+		"統計": {
+			leave: func(_ *testing.T, a *screen.App) { a.Open(screen.TabStats) },
+			read: func(_ *testing.T, a *screen.App) {
+				a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), statsRead(at(7, 3, 9), 100_000))
+			},
+			back: func(_ *testing.T, a *screen.App) { a.Open(screen.TabHome) },
+		},
+		"搜尋": {
+			leave: func(_ *testing.T, a *screen.App) { a.OpenSearch() },
+			read: func(t *testing.T, a *screen.App) {
+				a.ApplySearchRead(searchFor(t, a, "便當"), at(7, 3, 9), settingsNaming("新店名"), found("便當", lunchTx))
+			},
+			back: func(_ *testing.T, a *screen.App) { a.CloseSearch() },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newApp(screen.Preferences{})
+			a.ApplyOverviewRead(overviewRead(a, ledgerNow, "舊店名", "2026-11", monthTx("old", today, "舊便當")))
+			closed.leave(t, a)
+			closed.read(t, a)
+			wantLoading(t, a)
+			if a.StreakChip().Known {
+				t.Error("還保留舊快照的連續天數")
+			}
+			if a.OverviewWanted() || a.OverviewWantedOnEnter() {
+				t.Error("首頁關閉時，主動完整刷新")
+			}
+			closed.back(t, a)
+			if !a.OverviewWantedOnEnter() {
+				t.Error("回到首頁後，沒有完整刷新")
+			}
+		})
+	}
+}
+
+func TestASwapDropsTheUsageCountsUntilAnEntryOpens(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	old := overviewRead(a, ledgerNow, "舊店名", "2026-11")
+	old.Result.Settings, old.Result.SubcategoryUses = entrySettings(), usesOf("dinner", 9)
+	a.ApplyOverviewRead(old)
+	month := monthRead(at(7, 3, 9), "新店名", "2026-11")
+	month.Settings = entrySettings()
+	a.ApplyMonthRead(a.Reads.Home.Next(), today, month)
+
+	a.OpenEntry(today)
+	e := a.EntryState.Entry.Get()
+	assertSubcategories(t, e, "早餐", "午餐", "晚餐")
+	if !a.OverviewWantedOnEnter() {
+		t.Fatal("開啟記帳時，沒有重讀使用次數")
+	}
+	fresh := overviewRead(a, at(7, 3, 9), "新店名", "2026-11")
+	fresh.Result.Settings, fresh.Result.SubcategoryUses = entrySettings(), usesOf("lunch", 5)
+	a.ApplyOverviewRead(fresh)
+	assertSubcategories(t, e, "午餐", "早餐", "晚餐")
+	if a.OverviewWanted() {
+		t.Error("讀到使用次數後，又要再刷新一次")
 	}
 }
 

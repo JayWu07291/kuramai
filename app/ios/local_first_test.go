@@ -360,18 +360,23 @@ func TestShowMonthOnlyReadsCurrentMonth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a.showMonth("2026-10")
+	got := countReads(a)
+	pickMonth(t, tt, "10 月")
 	jobs(a).drain()
 	tt.Frame()
 
 	wantTexts(t, tt, "十月拉麵")
-	if _, ok := tt.Find("連續記帳 0 天，今天還沒記帳"); !ok {
-		t.Error("切月份不該全量重讀連續記帳")
+	access(t, tt, "連續記帳天數還沒讀到")
+	if *got != (readCounts{month: 1}) {
+		t.Errorf("切月份讀取次數 %+v，要只讀當月", *got)
 	}
 	tap(t, tt, "帳戶")
+	jobs(a).drain()
 	tt.Frame()
-	wantTexts(t, tt, "$0")
-	noTexts(t, tt, "$-330")
+	access(t, tt, "現金，$-330")
+	if *got != (readCounts{month: 1, overview: 1}) {
+		t.Errorf("切到帳戶後讀取次數 %+v，要多一次完整刷新", *got)
+	}
 }
 
 func TestOpenAccountOnlyReadsSingleAccount(t *testing.T) {
@@ -388,20 +393,18 @@ func TestOpenAccountOnlyReadsSingleAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	reloaded(a, tt)
+
+	got := countReads(a)
 	tap(t, tt, "帳戶", "現金")
 	jobs(a).drain()
 	tt.Frame()
-	wantTexts(t, tt, "現金咖啡")
-
+	wantTexts(t, tt, "2026 年 11 月", "$-150", "現金咖啡")
 	click(t, tt, "返回")
-	tt.Advance(settleTime)
-	tt.Frame()
-	wantTexts(t, tt, "$0")
-	noTexts(t, tt, "$-150", "$-500")
-
-	tap(t, tt, "首頁")
-	tt.Frame()
-	noTexts(t, tt, "現金咖啡", "玉山電費")
+	jobs(a).drain()
+	if *got != (readCounts{account: 1}) {
+		t.Errorf("開啟付款帳戶讀取次數 %+v，要只讀這個帳戶", *got)
+	}
 }
 
 func assertFlushedBackgroundWrite(t *testing.T, a *app, tt *appTester, srv *r2fake.Server, before int, action string) {

@@ -35,13 +35,14 @@ type ledgerState struct {
 	stamp   *ui.Signal[view.ReadStamp]
 	retired *retiredStores
 
-	settings, home, accounts, search, account view.ReadStamp
+	settings, home, search, account view.ReadStamp
 
-	searchAt      view.ReadStamp
-	accountAt     view.ReadStamp
-	statsAt       view.ReadStamp
-	firstAt       view.ReadStamp
-	overviewStore uint64
+	overviewAt view.ReadStamp
+	homeAt     view.ReadStamp
+	searchAt   view.ReadStamp
+	accountAt  view.ReadStamp
+	statsAt    view.ReadStamp
+	firstAt    view.ReadStamp
 }
 
 func newLedgerState() ledgerState {
@@ -53,7 +54,7 @@ func newLedgerState() ledgerState {
 
 func (l *ledgerState) covered(at *view.ReadStamp) { *at = l.stamp.Peek() }
 
-func (l *ledgerState) want(at *view.ReadStamp) bool {
+func (l *ledgerState) claimRefresh(at *view.ReadStamp) bool {
 	behind := *at != l.stamp.Peek()
 	l.covered(at)
 	return behind
@@ -72,32 +73,47 @@ func (a *App) RetireStore(storeID uint64) {
 }
 
 func (a *App) SetLedgerStamp(next view.ReadStamp) bool {
+	if !a.advanceLedger(next) {
+		return false
+	}
+	a.forgetSwappedFirst()
+	return true
+}
+
+func (a *App) advanceLedger(next view.ReadStamp) bool {
 	current := a.ledger.stamp.Peek()
-	if next.IsZero() || next == current {
+	if a.ledger.retired.has(next.StoreID) {
+		return false
+	}
+	if next == current {
 		return true
 	}
-	if a.ledger.retired.has(next.StoreID) {
+	if next.IsZero() {
 		return false
 	}
 	if order, same := next.Compare(current); same && order < 0 {
 		return false
 	}
 	a.ledger.stamp.Set(next)
-	a.dropLedgerCaches()
-	if !current.IsZero() && next.StoreID != current.StoreID {
+	switch {
+	case current.IsZero():
+		a.dropLedgerCaches()
+	case next.StoreID != current.StoreID:
 		a.ledger.retired.add(current.StoreID)
-		a.ledger.settings = view.ReadStamp{}
-		a.ledger.home = view.ReadStamp{}
-		a.ledger.accounts = view.ReadStamp{}
-		a.ledger.search = view.ReadStamp{}
-		a.ledger.account = view.ReadStamp{}
 		a.dropStoreCaches()
+	default:
+		a.dropLedgerCaches()
+		a.dropOverviewCaches()
+		if !ui.Untrack(a.homeShown) {
+			a.dropHome()
+		}
 	}
 	return true
 }
 
-func (a *App) acceptsStamp(stamp view.ReadStamp) bool {
-	return !a.ledger.retired.has(stamp.StoreID) && a.SetLedgerStamp(stamp)
+func (a *App) DropReplacedStore() {
+	a.ledger.stamp.Set(view.ReadStamp{})
+	a.dropStoreCaches()
 }
 
 func (a *App) dropLedgerCaches() {
@@ -118,26 +134,58 @@ func (a *App) dropLedgerCaches() {
 	a.BudgetState.page.Set(budgetPage{})
 }
 
-func (a *App) dropStoreCaches() {
-	a.settingsBase.Set(rules.Settings{})
-	a.settingsReady.Set(false)
-	a.subcategoryUses, a.merchantTagUses = rules.Uses{}, rules.MerchantTagUses{}
-	h := &a.HomeState
-	h.Home.Set(Home{})
-	h.homeData, h.homeReceived = view.HomeMonthData{}, false
-	h.Calendar.Set(view.CalendarMonthData{})
-	h.Streak.Set(view.StreakInfo{})
-	h.streakReceived.Set(false)
-	a.BudgetState.Budget.Set(nil)
+func (a *App) dropOverviewCaches() {
+	a.subcategoryUses, a.merchantTagUses, a.usesReady = rules.Uses{}, rules.MerchantTagUses{}, false
+	a.HomeState.Streak.Set(view.StreakInfo{})
+	a.HomeState.streakReceived.Set(false)
 	a.AccountsState.accountsData.Set(view.AccountsData{})
 	a.AccountsState.accountsRead = false
 	a.AccountsState.Accounts.Set(Accounts{})
 	a.refreshAccountPage()
 }
 
+func (a *App) dropHome() {
+	h := &a.HomeState
+	h.Home.Set(Home{})
+	h.homeData, h.homeReceived = view.HomeMonthData{}, false
+	h.Calendar.Set(view.CalendarMonthData{})
+	a.BudgetState.Budget.Set(nil)
+}
+
+func (a *App) dropFormLookups() {
+	if f := a.AccountsState.CashCount.Peek(); f != nil {
+		f.tried.clear()
+	}
+	if f := a.AccountsState.SellForm.Peek(); f != nil {
+		f.costs.clear()
+	}
+	if e := a.EntryState.Entry.Peek(); e != nil {
+		e.clearItems()
+	}
+}
+
+func (a *App) dropStoreCaches() {
+	l := &a.ledger
+	l.settings, l.home, l.search, l.account = view.ReadStamp{}, view.ReadStamp{}, view.ReadStamp{}, view.ReadStamp{}
+	a.dropLedgerCaches()
+	a.forgetFirstTransaction()
+	a.settingsBase.Set(rules.Settings{})
+	a.settingsReady.Set(false)
+	a.CategoriesState.Categories.Set(Categories{})
+	a.dropOverviewCaches()
+	a.dropHome()
+	a.dropFormLookups()
+}
+
 func (a *App) forgetFirstTransaction() {
-	a.StatsState.first.Set("")
 	a.StatsState.known.Set(false)
+	a.StatsState.first.Set("")
+}
+
+func (a *App) forgetSwappedFirst() {
+	if at := a.ledger.firstAt; !at.IsZero() && !sameLedger(at, a.ledger.stamp.Peek()) {
+		a.forgetFirstTransaction()
+	}
 }
 
 func (a *App) SearchWanted() (string, bool) {
@@ -145,7 +193,7 @@ func (a *App) SearchWanted() (string, bool) {
 	if !a.HomeState.SearchOpen.Peek() || query == "" {
 		return "", false
 	}
-	return query, a.ledger.want(&a.ledger.searchAt)
+	return query, a.ledger.claimRefresh(&a.ledger.searchAt)
 }
 
 func (a *App) AccountWanted() (string, bool) {
@@ -153,7 +201,7 @@ func (a *App) AccountWanted() (string, bool) {
 	if id == "" {
 		return "", false
 	}
-	return id, a.ledger.want(&a.ledger.accountAt)
+	return id, a.ledger.claimRefresh(&a.ledger.accountAt)
 }
 
 func (a *App) StatsOpen() bool { return a.Tab.Get() == TabStats || a.BudgetOpen() }
@@ -161,14 +209,56 @@ func (a *App) StatsOpen() bool { return a.Tab.Get() == TabStats || a.BudgetOpen(
 func (a *App) StatsReading() { a.ledger.covered(&a.ledger.statsAt) }
 
 func (a *App) StatsWanted() bool {
-	return ui.Untrack(a.StatsOpen) && a.ledger.want(&a.ledger.statsAt)
+	return ui.Untrack(a.StatsOpen) && a.ledger.claimRefresh(&a.ledger.statsAt)
 }
 
-func (a *App) OverviewWanted() bool {
-	store := a.ledger.stamp.Peek().StoreID
-	if a.ledger.overviewStore == 0 || a.ledger.overviewStore == store {
+func (a *App) homeShown() bool {
+	return a.Tab.Get() == TabHome && !a.HomeState.SearchOpen.Get()
+}
+
+type ShownView struct {
+	Tab           Tab
+	Search, Entry bool
+}
+
+func (a *App) ShownView() ShownView {
+	return ShownView{Tab: a.Tab.Get(), Search: a.HomeState.SearchOpen.Get(), Entry: a.EntryState.Entry.Get() != nil}
+}
+
+func (a *App) OverviewReading() {
+	if !a.ledger.stamp.Peek().IsZero() {
+		a.ledger.covered(&a.ledger.overviewAt)
+		a.ledger.covered(&a.ledger.homeAt)
+	}
+}
+
+func (a *App) overviewBehind(entered bool) bool {
+	l := &a.ledger
+	stamp := l.stamp.Peek()
+	if stamp.IsZero() {
 		return false
 	}
-	a.ledger.overviewStore = store
+	if seen := l.overviewAt.StoreID; seen != 0 && seen != stamp.StoreID {
+		return true
+	}
+	behind := l.overviewAt != stamp
+	if e := a.EntryState.Entry.Peek(); behind && e != nil && !e.usesShown {
+		return true
+	}
+	if ui.Untrack(a.homeShown) {
+		return l.homeAt != stamp || entered && behind
+	}
+	return a.Tab.Peek() == TabAccounts && behind
+}
+
+func (a *App) claimOverview(entered bool) bool {
+	if !a.overviewBehind(entered) {
+		return false
+	}
+	a.OverviewReading()
 	return true
 }
+
+func (a *App) OverviewWanted() bool { return a.claimOverview(false) }
+
+func (a *App) OverviewWantedOnEnter() bool { return a.claimOverview(true) }

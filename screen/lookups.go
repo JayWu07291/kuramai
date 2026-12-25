@@ -46,6 +46,11 @@ func (l *lookups[K, V]) forget(k K) {
 	l.bump()
 }
 
+func (l *lookups[K, V]) clear() {
+	l.done, l.reading = nil, nil
+	l.bump()
+}
+
 func (l *lookups[K, V]) bump() {
 	if l.ver != nil {
 		l.ver.Update(func(n int) int { return n + 1 })

@@ -146,7 +146,11 @@ func (a *App) readSettings(stamp view.ReadStamp, s rules.Settings) bool {
 }
 
 func (a *App) readHome(seq ReadSeq, stamp view.ReadStamp, today string, home view.HomeMonthData, budget view.BudgetStatus) bool {
-	if !a.wantsHome(seq, home.Month) || (a.HomeState.homeReceived && !notOlder(stamp, a.ledger.home)) {
+	if !a.wantsHome(seq, home.Month) {
+		a.ledger.covered(&a.ledger.homeAt)
+		return false
+	}
+	if a.HomeState.homeReceived && !notOlder(stamp, a.ledger.home) {
 		return false
 	}
 	a.ledger.home = stamp
@@ -162,7 +166,7 @@ func (a *App) wantsHome(seq ReadSeq, month string) bool {
 }
 
 func (a *App) ApplyMonthRead(seq ReadSeq, today string, res view.MonthResult) ReadOutcome {
-	if !a.acceptsStamp(res.Stamp) {
+	if !a.SetLedgerStamp(res.Stamp) {
 		return refused(a.wantsHome(seq, res.Home.Month))
 	}
 	settingsAccepted := a.readSettings(res.Stamp, res.Settings)
@@ -197,7 +201,7 @@ func (a *App) readSearch(mine claim, stamp view.ReadStamp, query string, found S
 }
 
 func (a *App) ApplySearchRead(seq ReadSeq, stamp view.ReadStamp, s rules.Settings, found SearchResults) ReadOutcome {
-	if !a.acceptsStamp(stamp) {
+	if !a.SetLedgerStamp(stamp) {
 		return refused(a.wantsSearch(found.Query) && a.Reads.Search.IsCurrent(seq))
 	}
 	a.readSettings(stamp, s)
@@ -229,7 +233,7 @@ func (a *App) readAccount(mine claim, stamp view.ReadStamp, id string, detail *v
 }
 
 func (a *App) ApplyAccountRead(seq ReadSeq, id string, res view.AccountResult) ReadOutcome {
-	if !a.acceptsStamp(res.Stamp) {
+	if !a.SetLedgerStamp(res.Stamp) {
 		return refused(a.wantsAccount(id) && a.Reads.Account.IsCurrent(seq))
 	}
 	a.readSettings(res.Stamp, res.Settings)
@@ -252,7 +256,7 @@ func asks[T comparable](got *T, want T, ok bool) bool {
 
 func (a *App) wantsStats(req view.StatsRequest) bool {
 	return ui.Untrack(func() bool {
-		prev, hasPrev := a.StatsPrevQuery()
+		prev, hasPrev := a.StatsPrevWanted()
 		drill, hasDrill := a.StatsDrillWanted()
 		month, budgetOpen := a.BudgetWanted()
 		if !budgetOpen {
@@ -264,10 +268,9 @@ func (a *App) wantsStats(req view.StatsRequest) bool {
 }
 
 func (a *App) readStats(mine claim, req view.StatsRequest, res view.StatsResult) {
-	if !a.wantsStats(req) || !notOlder(res.Stamp, a.ledger.stamp.Peek()) || !mine() {
-		return
+	if notOlder(res.Stamp, a.ledger.stamp.Peek()) && mine() {
+		a.fillStats(req, res)
 	}
-	a.fillStats(req, res)
 }
 
 func (a *App) fillStats(req view.StatsRequest, res view.StatsResult) {
@@ -308,11 +311,15 @@ func (a *App) statsFailed(mine claim, req view.StatsRequest, err error) {
 }
 
 func (a *App) ApplyStatsRead(seq ReadSeq, req view.StatsRequest, res view.StatsResult) ReadOutcome {
-	if !a.acceptsStamp(res.Stamp) {
-		return refused(a.wantsStats(req) && a.Reads.Stats.IsCurrent(seq))
+	wanted := a.wantsStats(req)
+	if !a.advanceLedger(res.Stamp) {
+		return refused(wanted && a.Reads.Stats.IsCurrent(seq))
 	}
 	a.readSettings(res.Stamp, res.Settings)
-	a.readStats(currentOrder(&a.Reads.Stats, seq), req, res)
+	if wanted {
+		a.readStats(currentOrder(&a.Reads.Stats, seq), req, res)
+	}
+	a.forgetSwappedFirst()
 	return ReadAccepted
 }
 
@@ -322,7 +329,8 @@ func (a *App) StatsReadFailed(seq ReadSeq, req view.StatsRequest, err error) {
 
 func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
 	req, res := r.Request, r.Result
-	if !a.acceptsStamp(res.Stamp) {
+	statsWanted := req.Stats != nil && res.Stats != nil && a.wantsStats(*req.Stats)
+	if !a.advanceLedger(res.Stamp) {
 		return ReadAgain
 	}
 	settingsAccepted := a.settingsFresh(res.Stamp)
@@ -333,24 +341,18 @@ func (a *App) ApplyOverviewRead(r OverviewRead) ReadOutcome {
 	if !a.readHome(r.Seqs.Home, res.Stamp, req.Today, res.Home, res.Budget) && settingsAccepted {
 		a.RefreshHome()
 	}
-	accountsAccepted := !a.AccountsState.accountsRead || notOlder(res.Stamp, a.ledger.accounts)
-	if accountsAccepted {
-		a.ledger.accounts = res.Stamp
-		a.SetAccounts(res.Accounts)
-		if req.Today == a.today.Peek() {
-			a.SetStreak(res.Streak)
-		}
+	a.SetAccounts(res.Accounts)
+	if req.Today == a.today.Peek() {
+		a.SetStreak(res.Streak)
 	}
 	a.readAccount(claimed(&a.Reads.Account, r.Seqs.AccountMark), res.Stamp, req.AccountID, res.Account, res.AccountErr)
 	if req.Search != nil {
 		a.readSearch(claimed(&a.Reads.Search, r.Seqs.SearchMark), res.Stamp, req.Search.Query, r.Found, res.SearchErr)
 	}
-	if req.Stats != nil && res.Stats != nil {
+	if statsWanted {
 		a.readStats(claimed(&a.Reads.Stats, r.Seqs.StatsMark), *req.Stats, *res.Stats)
 	}
-	if !accountsAccepted {
-		return refused(!res.Stamp.IsZero())
-	}
+	a.forgetSwappedFirst()
 	return ReadAccepted
 }
 

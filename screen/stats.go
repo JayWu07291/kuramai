@@ -82,6 +82,13 @@ func (a *App) StatsQuery() view.StatsQuery { return a.lens().Query() }
 
 func (a *App) StatsPrevQuery() (view.StatsQuery, bool) { return a.lens().PrevQuery() }
 
+func (a *App) StatsPrevWanted() (view.StatsQuery, bool) {
+	if a.Tab.Get() != TabStats {
+		return view.StatsQuery{}, false
+	}
+	return a.StatsPrevQuery()
+}
+
 func (a *App) StatsTab() string { return a.StatsState.tab.Get() }
 
 func (a *App) StatsPeriod() view.StatsPeriod { return a.StatsState.period.Get() }

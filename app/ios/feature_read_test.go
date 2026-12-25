@@ -164,7 +164,7 @@ func TestFeatureStatsConflictExhaustsAtMaxAttemptsAndRecoversOnManualRetry(t *te
 	tt.Frame()
 	tt.Advance(settleTime)
 
-	if a.stats.busy.Peek() {
+	if a.stats.retries.busy.Peek() {
 		t.Error("統計重試完成後 busy 未重置")
 	}
 	noTexts(t, tt, "載入中", "讀不到統計")
@@ -611,10 +611,10 @@ func TestFeatureAccountDetailSwitchDropsOldResultAndError(t *testing.T) {
 	a, tt := startedApp(t, func(*app) {})
 	hr := &holdDBRunner{testRunner: jobs(a)}
 	a.run = hr
-	commitExpense(t, a, "acc-sw-cash", today, "現金豆漿", 60_000)
+	commitExpense(t, a, "acc-sw-cash", "2026-10-12", "現金豆漿", 60_000)
 	if _, err := a.back.store.Commit(bg, []rules.Change{
 		rules.NewTransaction{TxID: "acc-sw-esun", CreatedAt: noon(), Entry: rules.Expense{
-			Date: today, Item: "玉山電費", SubcategoryID: "lunch",
+			Date: "2026-10-12", Item: "玉山電費", SubcategoryID: "lunch",
 			PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 500_000, Currency: "TWD",
 		}},
 	}, noon(), rules.Rates{}); err != nil {
@@ -740,7 +740,7 @@ func TestFeatureAccountDetailConflictExhaustsAtMaxAttemptsAndRecoversOnManualRet
 	jobs(a).drain()
 	tt.Frame()
 
-	if a.accounts.busy.Peek() {
+	if a.accounts.retries.busy.Peek() {
 		t.Error("帳戶重試完成後 busy 未重置")
 	}
 	noTexts(t, tt, "讀不到這個帳戶的交易")
@@ -1008,7 +1008,7 @@ func TestFeatureReadsStopOnContextCanceledWithoutError(t *testing.T) {
 		tr.drain()
 		tt.Frame()
 
-		if a.stats.busy.Peek() {
+		if a.stats.retries.busy.Peek() {
 			t.Fatal("統計取消後應釋放 busy 狀態")
 		}
 		noTexts(t, tt, "讀不到統計")
@@ -1044,7 +1044,7 @@ func TestFeatureReadsStopOnContextCanceledWithoutError(t *testing.T) {
 		tr.drain()
 		tt.Frame()
 
-		if a.accounts.busy.Peek() {
+		if a.accounts.retries.busy.Peek() {
 			t.Fatal("帳戶取消後應釋放 busy 狀態")
 		}
 		noTexts(t, tt, "讀不到這個帳戶的交易")

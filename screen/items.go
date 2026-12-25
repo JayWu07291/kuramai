@@ -78,7 +78,7 @@ func (e *Entry) ChooseItem(item string) {
 		return
 	}
 	c := choices.Items[i]
-	if !e.reselect && e.offersAccount(c.PaymentAccountID) {
+	if e.canAutofillAccount(c.PaymentAccountID) {
 		e.ChooseAccount(c.PaymentAccountID)
 		if c.PaymentMethod != "" {
 			e.ChooseMethod(c.PaymentMethod)
@@ -121,6 +121,10 @@ func (e *Entry) dropLastAmountOfAnotherCurrency() {
 
 func (e *Entry) forgetItems() {
 	e.dropLastAmount()
+	e.clearItems()
+}
+
+func (e *Entry) clearItems() {
 	e.Items.Set(rules.ItemUsage{})
 	e.ItemsReady.Set(false)
 	e.itemsFor.Set(ItemsKey{})

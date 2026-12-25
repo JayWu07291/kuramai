@@ -34,7 +34,7 @@ func (a *app) watchStats() {
 			return
 		}
 		a.state.Reads.Stats.Next()
-		a.stats.retries.supersede(a.stats.busy)
+		a.stats.retries.supersede()
 	})
 }
 
@@ -201,7 +201,7 @@ func (a *app) statsBody(l screen.StatsLens) {
 					a.statsSkeleton()
 				case screen.StatsFailed:
 					a.emptyState(emptyPage, warningIcon, "讀不到統計", ui.Untrack(l.Summary).Error,
-						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
+						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.retries.busy.Get, do: a.retryStats})
 				case screen.StatsEmpty:
 					sum := ui.Untrack(l.Summary)
 					var act *emptyAction

@@ -129,6 +129,10 @@ func (e *Entry) offersAccount(id string) bool {
 	return slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == id })
 }
 
+func (e *Entry) canAutofillAccount(id string) bool {
+	return !e.reselect && e.offersAccount(id)
+}
+
 func (e *Entry) clearArchivedAccounts() {
 	cleared := false
 	if id := e.AccountID.Peek(); id != "" && !e.offersAccount(id) {
@@ -302,7 +306,7 @@ func (e *Entry) ChooseMerchant(id string) {
 		e.subcategoryChosen = true
 		e.setSubcategory(s.ID)
 	}
-	if !e.reselect && e.offersAccount(p.PaymentAccountID) {
+	if e.canAutofillAccount(p.PaymentAccountID) {
 		e.ChooseAccount(p.PaymentAccountID)
 	}
 	if p.Item != "" && e.Item.Peek() == "" {
@@ -570,7 +574,7 @@ func (a *App) RefreshEntryDefaults() {
 	if e == nil || !a.settingsReady.Peek() {
 		return
 	}
-	if !e.usesShown {
+	if !e.usesShown && a.usesReady {
 		e.usesShown = true
 		e.subcategoryUses.Set(a.subcategoryUses)
 		e.merchantTagUses.Set(a.merchantTagUses)

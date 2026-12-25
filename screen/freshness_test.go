@@ -204,7 +204,7 @@ func TestAStaleRequestMayStillBringNewerSettings(t *testing.T) {
 
 func statsRequest(a *screen.App) view.StatsRequest {
 	req := view.StatsRequest{Query: a.StatsQuery(), Today: today}
-	if p, ok := a.StatsPrevQuery(); ok {
+	if p, ok := a.StatsPrevWanted(); ok {
 		req.Prev = &p
 	}
 	if f, ok := a.StatsDrillWanted(); ok {

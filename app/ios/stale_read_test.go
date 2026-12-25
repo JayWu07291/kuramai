@@ -33,6 +33,14 @@ func wantHeld(t *testing.T, hr *holdDBRunner, n int) {
 	}
 }
 
+func retypeSearch(t *testing.T, tt *appTester, text string) {
+	t.Helper()
+	click(t, tt, "清除")
+	click(t, tt, "搜尋交易")
+	tt.Type(text)
+	tt.Frame()
+}
+
 func forStaleOutcomes(t *testing.T, run func(t *testing.T, fail bool)) {
 	t.Helper()
 	t.Run("舊請求成功", func(t *testing.T) { run(t, false) })
@@ -47,11 +55,13 @@ func TestTheFirstOfThreeSearchesNeverReplacesTheLast(t *testing.T) {
 		a.hooks.search = failFirst[view.SearchRequest, view.SearchResult](&fail)
 
 		hr := holdDB(a)
-		a.search("咖啡")
+		tt.Advance(settleTime)
+		tt.Type("咖啡")
+		tt.Frame()
 		hr.runWork(0)
 		commitExpense(t, a, "coffee-2", today, "咖啡豆", 90_000)
-		a.search("拉麵")
-		a.search("咖啡")
+		retypeSearch(t, tt, "拉麵")
+		retypeSearch(t, tt, "咖啡")
 		wantHeld(t, hr, 3)
 
 		hr.release(2)
@@ -74,15 +84,15 @@ func TestAStaleSearchKeepsTheNewSearchWaiting(t *testing.T) {
 		a.hooks.search = failFirst[view.SearchRequest, view.SearchResult](&fail)
 
 		hr := holdDB(a)
-		a.search("咖啡")
+		tt.Advance(settleTime)
+		tt.Type("咖啡")
+		tt.Frame()
 		hr.runWork(0)
-		a.search("拉麵")
-		a.search("咖啡")
+		retypeSearch(t, tt, "拉麵")
+		retypeSearch(t, tt, "咖啡")
 		hr.release(0)
 		tt.Frame()
-		if got := a.searchStage(); got != searchWaiting {
-			t.Fatalf("舊搜尋送達後的階段 %d，要維持等待 %d", got, searchWaiting)
-		}
+		noExactTexts(t, tt, "1 筆", "搜尋不了")
 		hr.release(1)
 		tt.Frame()
 		wantTexts(t, tt, "1 筆", "合計 $-60")
@@ -97,7 +107,7 @@ func TestADelayedOctoberRefreshLeavesNovemberLoadingWithTheNewMerchantName(t *te
 		}}
 	}
 	a, tt, base := startedReadingApp(t, expense("nov", today, "十一月便當"), expense("oct", "2026-10-15", "十月拉麵"))
-	a.showMonth("2026-10")
+	pickMonth(t, tt, "10 月")
 	jobs(a).drain()
 	tt.Advance(settleTime)
 	wantTexts(t, tt, "麵包店・十月拉麵")
@@ -109,7 +119,7 @@ func TestADelayedOctoberRefreshLeavesNovemberLoadingWithTheNewMerchantName(t *te
 	hr := holdDB(a)
 	a.reload()
 	hr.runWork(0)
-	a.showMonth("2026-11")
+	pickMonth(t, tt, "11 月")
 	wantHeld(t, hr, 2)
 
 	hr.release(0)
@@ -132,11 +142,11 @@ func TestAStaleMonthReadKeepsTheNewMonthLoading(t *testing.T) {
 		a.hooks.month = failFirst[view.MonthRequest, view.MonthResult](&fail)
 
 		hr := holdDB(a)
-		a.showMonth("2026-10")
+		pickMonth(t, tt, "10 月")
 		hr.runWork(0)
 		commitExpense(t, a, "oct-2", "2026-10-13", "十月消夜", 80_000)
-		a.showMonth("2026-11")
-		a.showMonth("2026-10")
+		pickMonth(t, tt, "11 月")
+		pickMonth(t, tt, "10 月")
 		wantHeld(t, hr, 3)
 
 		hr.release(0)
@@ -155,19 +165,26 @@ func TestAStaleMonthReadKeepsTheNewMonthLoading(t *testing.T) {
 
 func TestAStaleStatsReadKeepsTheNewStatsLoading(t *testing.T) {
 	forStaleOutcomes(t, func(t *testing.T, fail bool) {
+		salary := func(id, date string, amount int64) rules.Change {
+			return rules.NewTransaction{TxID: id, CreatedAt: noon(), Entry: rules.Income{
+				Date: date, Item: "薪資", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: amount, Currency: "TWD",
+			}}
+		}
 		a, tt := startedApp(t, func(*app) {})
-		commitExpense(t, a, "st-1", "2026-11-05", "便當", 100_000)
+		commitReadingChanges(t, a, spend("lunch", "2026-11-05", "lunch", "", 70_000), salary("pay-1", "2026-11-05", 100_000))
+		reloaded(a, tt)
+		click(t, tt, "統計")
+		settleReads(a, tt)
+		wantTexts(t, tt, "總支出", "$70")
 		a.hooks.stats = failFirst[view.StatsRequest, view.StatsResult](&fail)
 
 		hr := holdDB(a)
-		click(t, tt, "統計")
+		click(t, tt, "收入")
 		wantHeld(t, hr, 1)
 		hr.runWork(0)
-		commitExpense(t, a, "st-2", "2026-11-06", "晚餐", 50_000)
-		a.state.ChooseStatsTab(view.TabIncome)
-		tt.Frame()
-		a.state.ChooseStatsTab(view.TabExpense)
-		tt.Frame()
+		commitReadingChanges(t, a, salary("pay-2", "2026-11-06", 50_000))
+		click(t, tt, "支出")
+		click(t, tt, "收入")
 		wantHeld(t, hr, 3)
 
 		hr.release(0)
@@ -179,7 +196,7 @@ func TestAStaleStatsReadKeepsTheNewStatsLoading(t *testing.T) {
 		hr.release(1)
 		tt.Advance(settleTime)
 		tt.Frame()
-		wantTexts(t, tt, "總支出", "$150")
+		wantTexts(t, tt, "總收入", "$150")
 		noTexts(t, tt, "載入中")
 	})
 }
@@ -192,11 +209,10 @@ func TestAStaleAccountReadKeepsTheNewAccountLoading(t *testing.T) {
 		a.hooks.account = failFirst[view.AccountRequest, view.AccountResult](&fail)
 
 		hr := holdDB(a)
-		a.openAccount("cash")
+		tap(t, tt, "現金")
 		hr.runWork(0)
 		commitExpense(t, a, "acc-2", today, "現金蛋餅", 40_000)
-		a.openAccount("esun")
-		a.openAccount("cash")
+		tap(t, tt, "返回", "玉山", "返回", "現金")
 		wantHeld(t, hr, 3)
 
 		hr.release(0)
@@ -221,26 +237,26 @@ func TestASupersededStatsRetryKeepsTheNewRetryBusy(t *testing.T) {
 	tt.Frame()
 
 	hr := holdDB(a)
-	a.retryStats()
-	a.state.ChooseStatsTab(view.TabIncome)
-	tt.Frame()
+	tap(t, tt, "重試", "首頁", "統計")
 	wantHeld(t, hr, 2)
 	hr.release(1)
 	tt.Advance(settleTime)
 	tt.Frame()
 	wantTexts(t, tt, "讀不到統計")
-	if a.stats.busy.Peek() {
-		t.Fatal("換了統計條件後，被取代的重試仍讓新畫面的重試按鈕忙碌")
+	if access(t, tt, "重試").Disabled {
+		t.Fatal("重新開啟統計後，被取代的重試仍讓重試按鈕忙碌")
 	}
 
-	a.retryStats()
+	tap(t, tt, "重試")
 	wantHeld(t, hr, 2)
 	hr.release(0)
-	if !a.stats.busy.Peek() {
+	tt.Frame()
+	if !access(t, tt, "重試").Disabled {
 		t.Fatal("被取代的統計重試清除了新重試的忙碌狀態")
 	}
 	hr.release(0)
-	if a.stats.busy.Peek() {
+	tt.Frame()
+	if access(t, tt, "重試").Disabled {
 		t.Error("新的統計重試完成後仍忙碌")
 	}
 }
@@ -250,48 +266,52 @@ func TestASupersededAccountRetryKeepsTheNewRetryBusy(t *testing.T) {
 	a.hooks.account = func(view.AccountRequest, readStep[view.AccountResult]) readStep[view.AccountResult] {
 		return errorStep[view.AccountResult](errors.New("帳戶磁碟錯誤"), nil)
 	}
-	tap(t, tt, "帳戶")
-	a.openAccount("cash")
+	tap(t, tt, "帳戶", "現金")
 	jobs(a).drain()
 	tt.Frame()
 
 	hr := holdDB(a)
-	a.retryAccount()
-	a.openAccount("esun")
+	tap(t, tt, "重試", "返回", "玉山")
 	wantHeld(t, hr, 2)
 	hr.release(1)
 	tt.Frame()
 	wantTexts(t, tt, "讀不到這個帳戶的交易")
-	if a.accounts.busy.Peek() {
+	if access(t, tt, "重試").Disabled {
 		t.Fatal("換了帳戶後，被取代的重試仍讓新畫面的重試按鈕忙碌")
 	}
 
-	a.retryAccount()
+	tap(t, tt, "重試")
 	wantHeld(t, hr, 2)
 	hr.release(0)
-	if !a.accounts.busy.Peek() {
+	tt.Frame()
+	if !access(t, tt, "重試").Disabled {
 		t.Fatal("被取代的帳戶重試清除了新重試的忙碌狀態")
 	}
 	hr.release(0)
-	if a.accounts.busy.Peek() {
+	tt.Frame()
+	if access(t, tt, "重試").Disabled {
 		t.Error("新的帳戶重試完成後仍忙碌")
 	}
 }
 
 func TestASupersededHomeRetryStaysBusyUntilTheNewRefreshFinishes(t *testing.T) {
-	a, tt := startedApp(t, func(*app) {})
+	fail := true
+	a, tt := startedApp(t, func(a *app) { a.hooks.overview = failFirst[view.OverviewRequest, view.OverviewResult](&fail) })
+	wantTexts(t, tt, "讀不到這個月的帳")
 	hr := holdDB(a)
-	a.retry()
+	tap(t, tt, "重試")
 	a.reload()
 	wantHeld(t, hr, 2)
 
 	hr.release(0)
 	tt.Frame()
-	if !a.shell.retrying.Peek() {
+	if !access(t, tt, "重試").Disabled {
 		t.Fatal("被取代的重試清除了新刷新的忙碌狀態")
 	}
 	hr.release(0)
+	tt.Advance(settleTime)
 	tt.Frame()
+	noTexts(t, tt, "讀不到這個月的帳")
 	if a.shell.retrying.Peek() {
 		t.Error("新刷新完成後仍忙碌")
 	}

@@ -143,6 +143,7 @@ type App struct {
 	settingsReady   *ui.Signal[bool]
 	subcategoryUses rules.Uses
 	merchantTagUses rules.MerchantTagUses
+	usesReady       bool
 	ledger          ledgerState
 	thisMonth       *ui.Signal[string]
 	today           *ui.Signal[string]
@@ -227,7 +228,7 @@ func (a *App) SetSettingsBase(s rules.Settings) {
 
 func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
 	a.SetSettingsBase(s)
-	a.subcategoryUses, a.merchantTagUses = subUses, mtUses
+	a.subcategoryUses, a.merchantTagUses, a.usesReady = subUses, mtUses, true
 }
 
 func (a *App) RefreshCategories() {
@@ -261,6 +262,7 @@ func (a *App) SetHomeMonth(data view.HomeMonthData) bool {
 	if data.Month != a.HomeState.Month.Peek() {
 		return false
 	}
+	a.ledger.covered(&a.ledger.homeAt)
 	a.HomeState.homeData, a.HomeState.homeReceived = data, true
 	a.RefreshHome()
 	return true
@@ -280,7 +282,7 @@ func (a *App) RefreshHome() {
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.AccountsState.accountsData.Set(data)
 	a.AccountsState.accountsRead = true
-	a.ledger.overviewStore = a.ledger.stamp.Peek().StoreID
+	a.ledger.covered(&a.ledger.overviewAt)
 	cur := a.AccountsState.Accounts.Peek()
 	cur.Error = ""
 	a.AccountsState.Accounts.Set(cur)

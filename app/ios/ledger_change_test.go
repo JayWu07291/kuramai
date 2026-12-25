@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger"
@@ -106,8 +107,7 @@ func replaceStore(t *testing.T, a *app, changes ...rules.Change) {
 	next.store = forkedStore(t, a, changes...)
 	old := a.back.store
 	t.Cleanup(func() { _ = old.Close() })
-	a.back = &next
-	a.setBackend(&next)
+	a.useBackend(&next, a.setBackend(&next))
 }
 
 var ledgerChangeKinds = []ledgerChange{
@@ -215,10 +215,10 @@ func TestReplacingTheLedgerWhileRecordingUpdatesTheItemsAndKeepsTheInput(t *test
 		tap(t, tt, "記一筆", "午餐", "9", "0")
 		settleReads(a, tt)
 		wantTexts(t, tt, "小籠包", "$90")
-		e := a.state.EntryState.Entry.Peek()
-		e.TypeItem("自己打的品項")
-		e.ChooseMerchant("bakery")
-		e.TypeItem("自己打的品項")
+		typeEntryItem(t, tt, "自己打的品項")
+		hidePad(t, tt)
+		tap(t, tt, "店家", "選 麵包店")
+		settleReads(a, tt)
 
 		change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 		reloaded(a, tt)
@@ -231,9 +231,7 @@ func TestReplacingTheLedgerWithAnArchivedAccountAsksToChooseAgain(t *testing.T) 
 		a, tt, base := startedReadingApp(t)
 		tap(t, tt, "記一筆", "午餐", "9", "0")
 		settleReads(a, tt)
-		e := a.state.EntryState.Entry.Peek()
-		e.TypeItem("自己打的品項")
-		tt.Frame()
+		typeEntryItem(t, tt, "自己打的品項")
 		wantTexts(t, tt, "現金")
 
 		change(t, a, tt, archivedAccount(t, base, "cash"))
@@ -253,6 +251,15 @@ func TestReplacingTheLedgerWithAnArchivedAccountAsksToChooseAgain(t *testing.T) 
 			t.Errorf("重選付款帳戶後帳本有 %d 筆，要 2 筆", n)
 		}
 	})
+}
+
+func typeEntryItem(t *testing.T, tt *appTester, text string) {
+	t.Helper()
+	tap(t, tt, "品項")
+	tt.Type(text)
+	click(t, tt, "完成")
+	tt.Advance(settleTime)
+	tt.Frame()
 }
 
 type readCounts struct{ overview, month, stats, search, account int }
@@ -282,15 +289,42 @@ func countReads(a *app) *readCounts {
 	return n
 }
 
+func recordStatsRequests(a *app) *[]view.StatsRequest {
+	asked := &[]view.StatsRequest{}
+	overview, stats := a.hooks.overview, a.hooks.stats
+	a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+		if req.Stats != nil {
+			*asked = append(*asked, *req.Stats)
+		}
+		return overview(req, real)
+	}
+	a.hooks.stats = func(req view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+		*asked = append(*asked, req)
+		return stats(req, real)
+	}
+	return asked
+}
+
+func monthReadArrives(a *app, tt *appTester) {
+	a.reloadMonth("2026-11")
+	settleReads(a, tt)
+}
+
 func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
-	month := func(a *app, tt *appTester) {
-		a.reloadMonth("2026-11")
-		settleReads(a, tt)
+	november := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+	october := november
+	october.Anchor = "2026-10"
+	twoMonths := []rules.Change{
+		spend("tx-1", today, "lunch", "bakery", 180_000),
+		spend("oct", "2026-10-20", "lunch", "", 50_000),
+		rules.SaveBudget{Budget: rules.Budget{Total: 1_000_000}},
 	}
 	for _, v := range []struct {
 		name   string
+		seed   []rules.Change
 		open   func(t *testing.T, a *app, tt *appTester)
 		alone  readCounts
+		stats  []view.StatsRequest
 		before []string
 		after  []string
 		absent []string
@@ -303,15 +337,37 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 		},
 		{
 			name:   "統計",
+			seed:   twoMonths,
 			open:   func(t *testing.T, _ *app, tt *appTester) { tap(t, tt, "統計") },
 			alone:  readCounts{month: 1, stats: 1},
+			stats:  []view.StatsRequest{{Query: november, Prev: &october, Today: today}},
 			before: []string{"總支出", "$180"}, after: []string{"總支出", "$200"},
 		},
 		{
-			name:   "預算",
-			open:   func(t *testing.T, _ *app, tt *appTester) { tap(t, tt, "設定", "預算") },
+			name: "統計的交易清單",
+			seed: twoMonths,
+			open: func(t *testing.T, a *app, tt *appTester) {
+				tap(t, tt, "統計")
+				settleReads(a, tt)
+				tap(t, tt, "飲食 $180", "午餐 $180")
+			},
+			alone: readCounts{month: 1, stats: 1},
+			stats: []view.StatsRequest{{Query: november, Prev: &october, Today: today, Drill: &view.StatsDrillFilter{
+				Query: november, CategoryID: "food", SubcategoryID: "lunch",
+			}}},
+			before: []string{"2026 年 11 月・飲食", "$180"}, after: []string{"2026 年 11 月・飲食", "$200"},
+		},
+		{
+			name: "預算",
+			seed: twoMonths,
+			open: func(t *testing.T, a *app, tt *appTester) {
+				tap(t, tt, "設定", "預算")
+				settleReads(a, tt)
+				tap(t, tt, "上個月")
+			},
 			alone:  readCounts{month: 1, stats: 1},
-			before: []string{"還沒有預算"}, after: []string{"還沒有預算"},
+			stats:  []view.StatsRequest{{Query: november, Today: today, BudgetMonth: "2026-10"}},
+			before: []string{"已用 $50・預算 $1,000"}, after: []string{"已用 $50・預算 $1,000"},
 		},
 		{
 			name: "搜尋",
@@ -325,7 +381,7 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 		{
 			name:   "付款帳戶",
 			open:   func(t *testing.T, _ *app, tt *appTester) { tap(t, tt, "帳戶", "現金") },
-			alone:  readCounts{month: 1, account: 1},
+			alone:  readCounts{month: 1, overview: 1},
 			before: []string{"小籠包", "$-180"}, after: []string{"便當", "小籠包", "$-200"},
 		},
 	} {
@@ -333,7 +389,7 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 			eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
 				for _, by := range []string{"完整刷新", "切月讀取"} {
 					t.Run(by, func(t *testing.T) {
-						a, tt, _ := startedReadingApp(t)
+						a, tt, _ := startedReadingApp(t, v.seed...)
 						v.open(t, a, tt)
 						settleReads(a, tt)
 						wantTexts(t, tt, v.before...)
@@ -341,11 +397,12 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 
 						change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 						got := countReads(a)
+						stats := recordStatsRequests(a)
 						want := readCounts{overview: 1}
 						if by == "完整刷新" {
 							reloaded(a, tt)
 						} else {
-							month(a, tt)
+							monthReadArrives(a, tt)
 							want = v.alone
 							if a.back.store != store {
 								want = readCounts{overview: 1, month: 1}
@@ -356,12 +413,195 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 						if *got != want {
 							t.Errorf("讀取次數 %+v，要 %+v", *got, want)
 						}
+						if len(*stats) != len(v.stats) || len(v.stats) > 0 && !reflect.DeepEqual(*stats, v.stats) {
+							t.Errorf("統計的讀取範圍 %+v，要 %+v", *stats, v.stats)
+						}
 						assertCleanReactivity(t, tt.Tester)
 					})
 				}
 			})
 		})
 	}
+}
+
+func eachSwap(t *testing.T, run func(t *testing.T, a *app, tt *appTester, swap func())) {
+	t.Helper()
+	for _, c := range []ledgerChange{{"同版號替換", swapSameVersion}, {"還原較低版號", swapLowerVersion}} {
+		t.Run(c.name, func(t *testing.T) {
+			a, tt, _ := startedReadingApp(t)
+			run(t, a, tt, func() { c.apply(t, a, tt, spend("more", today, "lunch", "", 20_000)) })
+		})
+	}
+}
+
+func wantReads(t *testing.T, when string, got *readCounts, want readCounts) {
+	t.Helper()
+	if *got != want {
+		t.Errorf("%s，讀取次數 %+v，要 %+v", when, *got, want)
+	}
+}
+
+func TestASwapSeenByAMonthSwitchReloadsTheAccountsOnlyWhenOpened(t *testing.T) {
+	eachSwap(t, func(t *testing.T, a *app, tt *appTester, swap func()) {
+		tap(t, tt, "帳戶")
+		access(t, tt, "現金，$-180")
+		tap(t, tt, "首頁")
+		swap()
+		got := countReads(a)
+		pickMonth(t, tt, "10 月")
+		settleReads(a, tt)
+		wantReads(t, "帳戶分頁關閉時", got, readCounts{month: 1})
+		noButtons(t, tt, "現金，$-180", "連續記帳 1 天，今天已記帳")
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		wantTexts(t, tt, "載入中")
+		noButtons(t, tt, "現金，$-180")
+		settleReads(a, tt)
+		access(t, tt, "現金，$-200")
+		wantReads(t, "切到帳戶分頁後", got, readCounts{month: 1, overview: 1})
+		tap(t, tt, "首頁")
+		settleReads(a, tt)
+		access(t, tt, "連續記帳 1 天，今天已記帳")
+		wantReads(t, "回到首頁後", got, readCounts{month: 1, overview: 1})
+		assertCleanReactivity(t, tt.Tester)
+	})
+}
+
+func TestASwapSeenByAnAccountPageReloadsTheOpenAccounts(t *testing.T) {
+	eachSwap(t, func(t *testing.T, a *app, tt *appTester, swap func()) {
+		tap(t, tt, "帳戶")
+		swap()
+		got := countReads(a)
+		tap(t, tt, "現金")
+		settleReads(a, tt)
+		wantTexts(t, tt, "便當", "$-200")
+		tap(t, tt, "返回")
+		settleReads(a, tt)
+		access(t, tt, "現金，$-200")
+		wantReads(t, "帳戶分頁開啟時", got, readCounts{account: 1, overview: 1})
+	})
+}
+
+func TestASwapSeenAwayFromHomeReloadsHomeWhenItOpensAgain(t *testing.T) {
+	for _, away := range []struct {
+		name  string
+		leave func(t *testing.T, tt *appTester)
+		back  string
+	}{
+		{"統計", func(t *testing.T, tt *appTester) { tap(t, tt, "統計") }, "首頁"},
+		{"搜尋", func(t *testing.T, tt *appTester) {
+			click(t, tt, "搜尋")
+			typeSearch(t, tt, "午餐")
+		}, "返回"},
+	} {
+		t.Run(away.name, func(t *testing.T) {
+			eachSwap(t, func(t *testing.T, a *app, tt *appTester, swap func()) {
+				swap()
+				got := countReads(a)
+				away.leave(t, tt)
+				settleReads(a, tt)
+				if got.overview+got.month != 0 || got.stats+got.search == 0 {
+					t.Errorf("首頁關閉時，讀取次數 %+v，要只讀開啟中的畫面", *got)
+				}
+
+				click(t, tt, away.back)
+				tt.Frame()
+				noTexts(t, tt, "月結餘 $-180")
+				settleReads(a, tt)
+				wantTexts(t, tt, "便當", "麵包店・小籠包", "$-200")
+				access(t, tt, "連續記帳 1 天，今天已記帳")
+				if got.overview != 1 {
+					t.Errorf("回到首頁後完整刷新 %d 次，要 1 次", got.overview)
+				}
+			})
+		})
+	}
+}
+
+func reopenedWithoutAFirstRead(t *testing.T, open func(a *app, tt *appTester)) (*app, *appTester) {
+	t.Helper()
+	a, tt, _ := startedReadingApp(t)
+	open(a, tt)
+	old := a.back.store
+	t.Cleanup(func() { _ = old.Close() })
+	commitReadingChanges(t, a, spend("more", today, "lunch", "", 20_000))
+	a.hooks.overview = func(view.OverviewRequest, readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+		return errorStep[view.OverviewResult](errStaleRead, nil)
+	}
+	a.start()
+	if !jobs(a).stepDB() {
+		t.Fatal("沒有重新開啟帳本")
+	}
+	if a.back.store == old {
+		t.Fatal("沒有更換帳本實例")
+	}
+	return a, tt
+}
+
+func TestReopeningTheLedgerHidesTheOldDataEvenWhenTheFirstReadFails(t *testing.T) {
+	a, tt := reopenedWithoutAFirstRead(t, func(_ *app, tt *appTester) {
+		tap(t, tt, "帳戶")
+		access(t, tt, "現金，$-180")
+	})
+	gone := func(when string) {
+		t.Helper()
+		if _, ok := tt.Find("現金，$-180"); ok || tt.HasText("麵包店・小籠包") {
+			t.Errorf("%s，還顯示舊實例的帳戶或交易：texts %q", when, tt.Texts())
+		}
+	}
+	tt.Frame()
+	gone("新實例讀取完成前")
+	wantTexts(t, tt, "載入中")
+	settleReads(a, tt)
+	gone("新實例讀取失敗後")
+	wantTexts(t, tt, "讀不到帳戶", errStaleRead.Error())
+
+	a.hooks.overview = nil
+	tap(t, tt, "重試")
+	settleReads(a, tt)
+	access(t, tt, "現金，$-200")
+}
+
+func TestReopeningTheLedgerWhileCountingReadsTheNewBalance(t *testing.T) {
+	a, tt := reopenedWithoutAFirstRead(t, func(a *app, tt *appTester) {
+		tap(t, tt, "帳戶", "現金")
+		settleReads(a, tt)
+		tap(t, tt, "盤點", "8", "0", "0")
+		settleReads(a, tt)
+		wantTexts(t, tt, "$980", "$800")
+	})
+	tt.Frame()
+	noExactTexts(t, tt, "$980")
+	wantTexts(t, tt, "$800")
+	settleReads(a, tt)
+	wantTexts(t, tt, "$-200", "$1,000", "$800")
+}
+
+func TestASearchAfterReopeningKeepsItsNewerResult(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	click(t, tt, "搜尋")
+	typeSearch(t, tt, "午餐")
+	wantTexts(t, tt, "1 筆")
+	old := a.back.store
+	t.Cleanup(func() { _ = old.Close() })
+
+	hr := holdDB(a)
+	a.start()
+	hr.release(0)
+	wantHeld(t, hr, 1)
+	hr.runWork(0)
+	retypeSearch(t, tt, "拉麵")
+	retypeSearch(t, tt, "午餐")
+	wantHeld(t, hr, 3)
+	commitReadingChanges(t, a, spend("more", today, "lunch", "", 20_000))
+	hr.release(2)
+	tt.Frame()
+	wantTexts(t, tt, "2 筆", "合計 $-200")
+	hr.release(0)
+	tt.Frame()
+	wantTexts(t, tt, "2 筆", "合計 $-200")
+	noExactTexts(t, tt, "1 筆")
 }
 
 func TestClosedViewsDoNotShowTheOldLedgerWhenOpenedAgain(t *testing.T) {
@@ -420,8 +660,7 @@ func TestAnArchivedAccountSeenByAnyReadAsksToChooseAgain(t *testing.T) {
 	tap(t, tt, "記一筆", "午餐", "9", "0")
 	settleReads(a, tt)
 	commitReadingChanges(t, a, archivedAccount(t, base, "cash"))
-	a.reloadMonth("2026-11")
-	settleReads(a, tt)
+	monthReadArrives(a, tt)
 	wantTexts(t, tt, "付款帳戶", "$90")
 	noExactTexts(t, tt, "現金", "玉山")
 }
@@ -430,17 +669,19 @@ func TestAnOverviewOlderThanTheShownLedgerIsReadAgain(t *testing.T) {
 	a, tt, _ := startedReadingApp(t)
 	tap(t, tt, "帳戶")
 	access(t, tt, "現金，$-180")
+	tap(t, tt, "首頁")
 	hr := &holdDBRunner{testRunner: jobs(a), hold: true}
 	a.run = hr
 	a.reload()
 	hr.runWork(0)
 	hr.hold = false
 	commitReadingChanges(t, a, spend("more", today, "lunch", "", 20_000))
-	a.reloadMonth("2026-11")
+	pickMonth(t, tt, "10 月")
 	hr.drain()
 	hr.release(0)
 	hr.drain()
 	tt.Frame()
+	tap(t, tt, "帳戶")
 	access(t, tt, "現金，$-200")
 }
 
@@ -485,7 +726,8 @@ func TestAnUnsetPaymentAccountIsDrawnMuted(t *testing.T) {
 	if got := darkest("付款帳戶"); got+3 < muted {
 		t.Errorf("還沒選付款帳戶時，文字最深 %#x，要次要文字 %#x", got, muted)
 	}
-	a.state.EntryState.Entry.Peek().ChooseAccount("esun")
+	tap(t, tt, "付款", "ESUN", "刷卡")
+	tt.Advance(settleTime)
 	tt.Frame()
 	if got := darkest("ESUN・刷卡"); got+3 >= muted {
 		t.Errorf("選了付款帳戶後，文字最深 %#x，要一般文字", got)

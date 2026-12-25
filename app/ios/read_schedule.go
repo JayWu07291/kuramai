@@ -72,22 +72,35 @@ func orderStaleUI(o *screen.ReadOrder, want screen.ReadSeq, same func() bool) fu
 	return func() bool { return !o.IsCurrent(want) || !same() }
 }
 
-type retryTurn struct{ turn uint64 }
+type retryTurn struct {
+	turn uint64
+	busy *ui.Signal[bool]
+}
 
-func (r *retryTurn) begin(busy *ui.Signal[bool]) func() {
+func newRetryTurn() retryTurn { return retryTurn{busy: ui.NewSignal(false)} }
+
+func (r *retryTurn) begin() func() {
 	r.turn++
 	turn := r.turn
-	busy.Set(true)
+	r.busy.Set(true)
 	return func() {
 		if r.turn == turn {
-			busy.Set(false)
+			r.busy.Set(false)
 		}
 	}
 }
 
-func (r *retryTurn) supersede(busy *ui.Signal[bool]) {
+func (r *retryTurn) supersede() {
 	r.turn++
-	busy.Set(false)
+	r.busy.Set(false)
+}
+
+func settleRead(err error, failed func(err error), apply func() screen.ReadOutcome, again func()) {
+	if err != nil {
+		failed(err)
+	} else if apply() == screen.ReadAgain {
+		again()
+	}
 }
 
 type readStep[T any] interface {

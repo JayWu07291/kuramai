@@ -33,7 +33,7 @@ func (f statsFor) key() string {
 
 func (a *app) statsFor() statsFor {
 	f := statsFor{active: a.state.StatsOpen(), query: a.state.StatsQuery(), today: a.today()}
-	if p, ok := a.state.StatsPrevQuery(); ok {
+	if p, ok := a.state.StatsPrevWanted(); ok {
 		f.prev = &p
 	}
 	if d, ok := a.state.StatsDrillWanted(); ok {
@@ -70,7 +70,7 @@ func (a *app) startStatsRead(b *backend, req view.StatsRequest) readStep[view.St
 }
 
 func (a *app) reloadStats() {
-	a.stats.retries.supersede(a.stats.busy)
+	a.stats.retries.supersede()
 	a.reloadStatsDone(nil)
 }
 
@@ -92,21 +92,18 @@ func (a *app) reloadStatsDone(done func()) {
 			return f.key() == ui.Untrack(a.statsFor).key()
 		}),
 		apply: func(res view.StatsResult, err error) {
-			if err != nil {
-				a.state.StatsReadFailed(seq, *req, err)
-				return
-			}
-			if a.state.ApplyStatsRead(seq, *req, res) == screen.ReadAgain {
-				a.reloadStats()
-			}
+			settleRead(err,
+				func(err error) { a.state.StatsReadFailed(seq, *req, err) },
+				func() screen.ReadOutcome { return a.state.ApplyStatsRead(seq, *req, res) },
+				a.reloadStats)
 		},
 		done: done,
 	})
 }
 
 func (a *app) retryStats() {
-	if a.stats.busy.Peek() {
+	if a.stats.retries.busy.Peek() {
 		return
 	}
-	a.reloadStatsDone(a.stats.retries.begin(a.stats.busy))
+	a.reloadStatsDone(a.stats.retries.begin())
 }

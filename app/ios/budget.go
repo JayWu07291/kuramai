@@ -44,7 +44,7 @@ func (a *app) budgetPage() {
 					})
 				case screen.StatsFailed:
 					a.emptyState(emptyPage, warningIcon, "讀不到預算", ui.Untrack(view).Error,
-						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
+						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.retries.busy.Get, do: a.retryStats})
 				case screen.StatsEmpty:
 					a.budgetStepper()
 					a.emptyState(emptyPage, budgetIcon, "還沒有預算", "設定每月的總預算後，首頁和統計會顯示還能花多少。",

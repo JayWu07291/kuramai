@@ -222,12 +222,8 @@ func TestReplacingTheLedgerWhileRecordingAForeignExpenseKeepsTheMarketRate(t *te
 			asked = nil
 		}
 		tap(t, tt, "記一筆", "午餐")
-		e := a.state.EntryState.Entry.Peek()
-		e.ChooseAccount("esun")
-		e.ChooseMethod(rules.MethodEPay)
-		e.ChooseCurrency("JPY")
-		tt.Frame()
-		tap(t, tt, "1", "0", "0", "0")
+		hidePad(t, tt)
+		tap(t, tt, "付款", "玉山", "電子支付", "幣別 TWD", "JPY 日圓 ¥", "選這個幣別", "金額", "1", "0", "0", "0")
 		settle()
 		wantTexts(t, tt, "¥1,000", "$215")
 		wantAsked("開啟記帳頁", "/latest/jpy")
@@ -242,8 +238,8 @@ func TestReplacingTheLedgerWhileRecordingAForeignExpenseKeepsTheMarketRate(t *te
 		wantTexts(t, tt, "便當", "¥1,000", "$215")
 		wantAsked("帳本改變後")
 
-		e.ShiftDate(-1)
-		tt.Frame()
+		hidePad(t, tt)
+		tap(t, tt, "前一天")
 		settle()
 		wantTexts(t, tt, "¥1,000", "$300")
 		wantAsked("改了交易日", "/2026-11-11/jpy")

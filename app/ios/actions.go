@@ -47,7 +47,6 @@ type accountsUI struct {
 	saleShakes     [2]*ui.Animated
 	openingShake   *ui.Animated
 	dateDialogOpen bool
-	busy           *ui.Signal[bool]
 	retries        retryTurn
 }
 
@@ -195,7 +194,7 @@ func (a *app) initSignals() {
 	a.accounts.askingArch = ui.NewSignal(false)
 	a.accounts.pad = ui.NewSignal(false)
 	a.accounts.leaving = ui.NewSignal("")
-	a.accounts.busy = ui.NewSignal(false)
+	a.accounts.retries = newRetryTurn()
 
 	a.categories.manageTab = ui.NewSignal(manageKind)
 	a.categories.showArchived = ui.NewSignal(false)
@@ -207,7 +206,7 @@ func (a *app) initSignals() {
 	a.home.leavingTx = ui.NewSignal("")
 
 	a.stats.askingDelete = ui.NewSignal(false)
-	a.stats.busy = ui.NewSignal(false)
+	a.stats.retries = newRetryTurn()
 
 	a.initRecurringSignals()
 	a.themeEdit = newThemeEditUI()
