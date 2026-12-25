@@ -107,18 +107,17 @@ func (pw *pendingWrite) run() {
 }
 
 type bgState struct {
-	cancelPush     func()
-	pushing        int
-	syncing        int
-	sync           syncGate
-	writing        int
-	pending        []*pendingWrite
-	overview       readOrder
-	month          readOrder
-	overviewNeeded atomic.Bool
-	settingsStamp  view.ReadStamp
-	background     atomic.Bool
-	task           io.Closer
+	cancelPush    func()
+	pushing       int
+	syncing       int
+	sync          syncGate
+	writing       int
+	pending       []*pendingWrite
+	overview      readOrder
+	month         readOrder
+	settingsStamp view.ReadStamp
+	background    atomic.Bool
+	task          io.Closer
 }
 
 func (b *bgState) busy() bool {

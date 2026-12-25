@@ -27,6 +27,7 @@ type readOrder struct {
 	mu      sync.Mutex
 	current uint64
 	reloads uint64
+	needSeq uint64
 }
 
 func (o *readOrder) nextReload() uint64 {
@@ -34,6 +35,15 @@ func (o *readOrder) nextReload() uint64 {
 	defer o.mu.Unlock()
 	o.reloads++
 	o.current++
+	return o.current
+}
+
+func (o *readOrder) nextRequiredReload() uint64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.reloads++
+	o.current++
+	o.needSeq = o.current
 	return o.current
 }
 
@@ -57,6 +67,32 @@ func (o *readOrder) claimAfterWrite(mark uint64) (uint64, bool) {
 	}
 	o.current++
 	return o.current, true
+}
+
+func (o *readOrder) claimRequiredAfterWrite(mark uint64) (uint64, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.reloads != mark {
+		o.needSeq = o.current
+		return 0, false
+	}
+	o.current++
+	o.needSeq = o.current
+	return o.current, true
+}
+
+func (o *readOrder) settle(seq uint64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.needSeq != 0 && seq >= o.needSeq {
+		o.needSeq = 0
+	}
+}
+
+func (o *readOrder) needsCompletion() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.needSeq != 0
 }
 
 func (o *readOrder) claimOverview(mark uint64) bool {

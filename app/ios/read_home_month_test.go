@@ -2071,4 +2071,78 @@ func TestStartOverviewConflictAbortedByMonthSwitchLoadsAccounts(t *testing.T) {
 		noTexts(t, tt, "讀不到帳戶", "載入中")
 		wantTexts(t, tt, "現金，$-120")
 	})
+
+	t.Run("帳戶頁重試總覽遇衝突切月仍補做新月完整刷新並恢復帳戶", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "tx-oct-retry", "2026-10-15", "十月重試恢復便當", 140_000)
+
+		a.hooks.overview = func(_ view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return scriptedConflict(real, 1, view.ErrVersionConflict, nil, nil)
+		}
+		a.reload()
+		jobs(a).drain()
+		tt.Frame()
+
+		tap(t, tt, "帳戶")
+		tt.Frame()
+		wantTexts(t, tt, "讀不到帳戶", "帳本正在更新，請稍後重試", "重試")
+
+		var novSteps, octSteps int
+		a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			if req.Month == "2026-11" {
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &novSteps, nil)
+			}
+			return &scriptedStep[view.OverviewResult]{
+				real: real,
+				on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					octSteps++
+					return real.Step(ctx)
+				},
+			}
+		}
+
+		click(t, tt, "重試")
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行帳戶頁重試的首輪總覽")
+		}
+		if novSteps != 1 {
+			t.Fatalf("重試十一月總覽應先執行 1 步，實際 %d", novSteps)
+		}
+
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if novSteps != 1 {
+			t.Fatalf("切月後舊月重試不應再執行，實際 %d 步", novSteps)
+		}
+		if octSteps != 1 {
+			t.Fatalf("切月後應補做 1 次十月完整刷新，實際 %d 次", octSteps)
+		}
+		if a.shell.retrying.Peek() {
+			t.Fatal("補刷完成後 retrying 應已清除")
+		}
+		noTexts(t, tt, "讀不到帳戶", "載入中")
+		wantTexts(t, tt, "現金，$-140")
+	})
+
+	t.Run("較舊序號結算不得清除較新寫入的必完成狀態", func(t *testing.T) {
+		var order readOrder
+		oldSeq := order.nextReload()
+		mark := order.reloadMark()
+		writeSeq, ok := order.claimRequiredAfterWrite(mark)
+		if !ok || writeSeq <= oldSeq {
+			t.Fatalf("claimRequiredAfterWrite 應取得較新序號：ok=%v writeSeq=%d oldSeq=%d", ok, writeSeq, oldSeq)
+		}
+		order.settle(oldSeq)
+		if !order.needsCompletion() {
+			t.Fatal("較舊序號 settle 不得清除較新寫入的必完成狀態")
+		}
+		order.settle(writeSeq)
+		if order.needsCompletion() {
+			t.Fatal("對應寫入序號 settle 後應清除必完成狀態")
+		}
+	})
 }

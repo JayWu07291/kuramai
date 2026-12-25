@@ -131,10 +131,9 @@ func (a *app) start() {
 	if a.run == nil {
 		return
 	}
-	a.bg.overviewNeeded.Store(true)
 	f := a.readFor()
 	f.monthSeq = a.bg.month.nextReload()
-	att := overviewAttempt{seq: a.bg.overview.nextReload(), readFor: f}
+	att := overviewAttempt{seq: a.bg.overview.nextRequiredReload(), readFor: f}
 	var b *backend
 	var openErr error
 	a.run.doDB(func(ctx context.Context) {
@@ -152,7 +151,7 @@ func (a *app) start() {
 	}, func() {
 		a.shell.openFailed = openErr != nil
 		if openErr != nil {
-			a.bg.overviewNeeded.Store(false)
+			a.bg.overview.settle(att.seq)
 			a.retryDone()
 			msg := "帳本打不開：" + openErr.Error()
 			a.state.SetHomeError(msg)
@@ -351,14 +350,14 @@ func (a *app) overviewReadPlan(seq uint64, f readFor, done func()) readPlan[read
 		staleUI:    stale,
 		staleRetry: orderStale(&a.bg.month, f.monthSeq),
 		onStaleRetry: func() bool {
-			if !a.bg.overviewNeeded.Load() {
+			if !a.bg.overview.needsCompletion() {
 				return false
 			}
 			a.reloadWith(done)
 			return true
 		},
 		apply: func(r reading, _ error) {
-			a.bg.overviewNeeded.Store(false)
+			a.bg.overview.settle(seq)
 			r.apply(a)
 		},
 		done: done,
@@ -371,6 +370,13 @@ func (a *app) reload() {
 
 func (a *app) reloadWith(done func()) {
 	seq := a.bg.overview.nextReload()
+	f := a.readFor()
+	f.monthSeq = a.bg.month.nextReload()
+	scheduleRead(a, a.overviewReadPlan(seq, f, done))
+}
+
+func (a *app) reloadRequired(done func()) {
+	seq := a.bg.overview.nextRequiredReload()
 	f := a.readFor()
 	f.monthSeq = a.bg.month.nextReload()
 	scheduleRead(a, a.overviewReadPlan(seq, f, done))
@@ -460,6 +466,10 @@ func (a *app) retry() {
 		a.start()
 		return
 	}
+	if acc := a.state.AccountsState.Accounts.Peek(); !acc.Ready || acc.Error != "" {
+		a.reloadRequired(a.retryDone)
+		return
+	}
 	a.reloadWith(a.retryDone)
 }
 
@@ -513,8 +523,7 @@ func (a *app) writeStep(req *writeReq) {
 				_, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates)
 			}
 			if err == nil {
-				a.bg.overviewNeeded.Store(true)
-				if seq, ok := a.bg.overview.claimAfterWrite(mark); ok {
+				if seq, ok := a.bg.overview.claimRequiredAfterWrite(mark); ok {
 					if mseq, ok := a.bg.month.claimAfterWrite(monthMark); ok {
 						att.readFor.monthSeq = mseq
 					}
