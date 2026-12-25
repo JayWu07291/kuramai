@@ -838,6 +838,61 @@ func TestOverviewNonConflictErrorPreservesActiveStatsTab(t *testing.T) {
 	})
 }
 
+func TestOverviewNonConflictErrorPreservesActiveSearch(t *testing.T) {
+	t.Run("同步狀態檔錯誤不讓搜尋結果失敗", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "srch-sync-err", today, "牛肉麵", 210_000)
+
+		click(t, tt, "搜尋")
+		typeSearch(t, tt, "牛肉麵")
+		wantTexts(t, tt, "牛肉麵", "$-210", "1 筆")
+
+		stateFile := filepath.Join(a.dataDir, a.about.channel+".sync_state.json")
+		_ = os.Remove(stateFile)
+		if err := os.Mkdir(stateFile, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(stateFile) })
+
+		a.reload()
+		jobs(a).drain()
+		tt.Frame()
+
+		noTexts(t, tt, "搜尋不了")
+		wantTexts(t, tt, "牛肉麵", "$-210", "1 筆")
+
+		click(t, tt, "返回")
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "讀不到這個月的帳")
+	})
+
+	t.Run("非衝突帳本錯誤不讓搜尋結果失敗", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "srch-disk-err", today, "牛肉麵", 210_000)
+
+		click(t, tt, "搜尋")
+		typeSearch(t, tt, "牛肉麵")
+		wantTexts(t, tt, "牛肉麵", "$-210", "1 筆")
+
+		a.hooks.overview = func(_ view.OverviewRequest, _ readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](errors.New("總覽磁碟錯誤"), nil)
+		}
+
+		a.reload()
+		jobs(a).drain()
+		tt.Frame()
+
+		noTexts(t, tt, "搜尋不了")
+		wantTexts(t, tt, "牛肉麵", "$-210", "1 筆")
+
+		click(t, tt, "返回")
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "讀不到這個月的帳", "總覽磁碟錯誤")
+	})
+}
+
 func TestFailedWriteDoesNotSuppressInFlightOverview(t *testing.T) {
 	t.Run("直接提交失敗不取消進行中的完整刷新", func(t *testing.T) {
 		a, tt := startedApp(t, func(*app) {})
@@ -1038,5 +1093,280 @@ func TestSuccessfulWriteDoesNotSupersedeNewerReload(t *testing.T) {
 		}
 		noTexts(t, tt, "載入中", "讀不到這個月的帳")
 		wantTexts(t, tt, "第一筆便當", "第二筆咖啡", "$-200")
+	})
+}
+
+func TestOlderMonthReadDoesNotOverwriteNewerReload(t *testing.T) {
+	t.Run("延遲的舊月份成功讀取不覆蓋較新的同月完整刷新", func(t *testing.T) {
+		a, tt, base := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "tx-oct-old",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-15",
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "舊十月便當",
+					Amount:           180_000,
+					Currency:         "TWD",
+				},
+			},
+			rules.SaveBudget{Budget: rules.Budget{Total: 1_000_000}},
+		)
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.showMonth("2026-10")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆舊月份讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		bakery := findMerchant(t, base, "bakery")
+		bakery.Name = "麵包店新名"
+		commitReadingChanges(t, a,
+			rules.SaveMerchant{Merchant: bakery},
+			rules.NewTransaction{
+				TxID:      "tx-oct-new",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-20",
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "新十月拉麵",
+					Amount:           320_000,
+					Currency:         "TWD",
+				},
+			},
+			rules.SaveBudget{Budget: rules.Budget{Total: 2_000_000}},
+		)
+
+		hr.hold = false
+		a.reload()
+		hr.drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "麵包店新名・新十月拉麵")
+
+		click(t, tt, "月結餘 $-500，點一下切換到預算")
+		tt.Frame()
+		wantTexts(t, tt, "剩餘預算", "$1,500")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "2026 年 10 月", "麵包店新名・新十月拉麵", "剩餘預算", "$1,500")
+		noTexts(t, tt, "$820", "麵包店・舊十月便當")
+	})
+
+	t.Run("延遲的舊月份失敗讀取不覆蓋較新的同月完整刷新", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "tx-oct-ok",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-15",
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月正常便當",
+					Amount:           150_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		a.hooks.month = func(_ view.MonthRequest, _ readStep[view.MonthResult]) readStep[view.MonthResult] {
+			return errorStep[view.MonthResult](errors.New("舊月份磁碟錯誤"), nil)
+		}
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.showMonth("2026-10")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆失敗的舊月份讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		a.hooks.month = nil
+		a.reload()
+		hr.drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
+		noTexts(t, tt, "讀不到這個月的帳", "舊月份磁碟錯誤")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
+		noTexts(t, tt, "讀不到這個月的帳", "舊月份磁碟錯誤")
+	})
+
+	t.Run("較新的完整刷新開始後衝突中的舊月份讀取停止重試", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "tx-oct-retry", "2026-10-15", "十月重試便當", 140_000)
+
+		var monthSteps int
+		a.hooks.month = func(_ view.MonthRequest, real readStep[view.MonthResult]) readStep[view.MonthResult] {
+			return scriptedConflict(real, 1, nil, &monthSteps, nil)
+		}
+
+		a.showMonth("2026-10")
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行月份讀取第 1 輪")
+		}
+		if monthSteps != 1 {
+			t.Fatalf("月份讀取應先執行 1 步，實際 %d", monthSteps)
+		}
+
+		a.reload()
+		jobs(a).drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if monthSteps != 1 {
+			t.Fatalf("較新的完整刷新開始後舊月份讀取不得重試，實際執行 %d 步", monthSteps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "2026 年 10 月", "十月重試便當", "$-140")
+	})
+
+	t.Run("寫入失敗不取消進行中的月份讀取", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "tx-oct-keep", "2026-10-15", "寫入失敗後仍顯示十月", 155_000)
+
+		var monthSteps int
+		a.hooks.month = func(_ view.MonthRequest, real readStep[view.MonthResult]) readStep[view.MonthResult] {
+			return scriptedConflict(real, 1, nil, &monthSteps, nil)
+		}
+
+		a.showMonth("2026-10")
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行月份讀取第 1 輪")
+		}
+		if monthSteps != 1 {
+			t.Fatalf("月份讀取應先執行 1 步，實際 %d", monthSteps)
+		}
+
+		var writeErr error
+		a.write(screen.Submission{
+			ID:      screen.NewID(),
+			Changes: []rules.Change{rules.DeleteTransaction{TxID: "missing-tx"}},
+		}, "已刪除", func(err error) { writeErr = err })
+
+		jobs(a).drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if writeErr == nil {
+			t.Fatal("預期寫入失敗，實際成功")
+		}
+		if monthSteps != 2 {
+			t.Fatalf("寫入失敗後進行中的月份讀取應繼續完成，實際執行 %d 步", monthSteps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "2026 年 10 月", "寫入失敗後仍顯示十月", "$-155")
+	})
+
+	t.Run("寫入成功後的總覽使舊月份讀取失效且不覆蓋寫入後的新月份讀取", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "tx-oct-old-write", "2026-10-12", "舊十月咖啡", 80_000)
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.showMonth("2026-10")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆舊月份讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		var writeErr error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      "tx-oct-written",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-18",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "寫入後新十月便當",
+					Amount:           190_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { writeErr = err })
+		hr.drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if writeErr != nil {
+			t.Fatalf("寫入失敗：%v", writeErr)
+		}
+		wantTexts(t, tt, "2026 年 10 月", "寫入後新十月便當", "$-190")
+
+		hr.release(0)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "寫入後新十月便當", "$-190")
+	})
+
+	t.Run("寫入後才啟動的新月份讀取不被寫入的過期總覽覆蓋", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "tx-oct-base", "2026-10-12", "基礎十月餐", 90_000)
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		var writeErr error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      "tx-oct-w1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-15",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "第一筆寫入餐",
+					Amount:           120_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { writeErr = err })
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆寫入，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		commitExpense(t, a, "tx-oct-later", "2026-10-22", "寫入後才新增的十月餐", 260_000)
+
+		hr.hold = false
+		a.showMonth("2026-09")
+		a.showMonth("2026-10")
+		hr.drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "寫入後才新增的十月餐", "$-260")
+
+		hr.release(0)
+		tt.Frame()
+
+		if writeErr != nil {
+			t.Fatalf("寫入失敗：%v", writeErr)
+		}
+		wantTexts(t, tt, "2026 年 10 月", "寫入後才新增的十月餐", "$-260")
 	})
 }

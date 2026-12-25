@@ -220,6 +220,9 @@ func fillCachedRates(client *rates.Client, days []rules.RateDay, dst *rules.Rate
 type readFor struct {
 	month, today, query, account string
 	monthSeq                     uint64
+	accountSeq                   uint64
+	searchSeq                    uint64
+	statsSeq                     uint64
 	stats                        statsFor
 }
 
@@ -348,20 +351,23 @@ func (a *app) applyFullSettings(stamp view.ReadStamp, set rules.Settings, subUse
 
 func (r reading) apply(a *app) {
 	st := &a.state
-	monthMatches := r.month == st.HomeState.Month.Peek() && r.monthSeq == a.bg.monthSeq.Load()
+	monthMatches := r.month == st.HomeState.Month.Peek() && a.bg.month.isCurrent(r.monthSeq)
+	accountMatches := r.account != "" && r.account == ui.Untrack(st.AccountPageID) && r.accountSeq == a.accounts.seq.Load()
+	searchMatches := r.query != "" && r.query == st.HomeState.SearchQuery.Peek() && r.searchSeq == a.home.searchSeq.Load()
+	statsMatches := r.readFor.stats.active && r.statsSeq == a.stats.seq.Load() && r.readFor.stats.key() == ui.Untrack(a.statsFor).key()
 	if r.err != nil {
 		err := readError(r.err)
 		if monthMatches {
 			st.SetHomeError(err.Error())
 		}
 		st.AccountsFailed(err)
-		if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
+		if accountMatches {
 			st.AccountDetailFailed(r.account, err)
 		}
-		if r.query != "" {
+		if searchMatches && errors.Is(r.err, view.ErrVersionConflict) {
 			st.SearchFailed(r.query, err)
 		}
-		if r.readFor.stats.active && errors.Is(r.err, view.ErrVersionConflict) {
+		if statsMatches && errors.Is(r.err, view.ErrVersionConflict) {
 			a.applyStatsError(r.readFor.stats, r.err)
 		}
 		return
@@ -373,11 +379,12 @@ func (r reading) apply(a *app) {
 		st.RefreshHome()
 	}
 	st.SetAccounts(r.accounts)
-	if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
+	if accountMatches {
 		if r.detail != nil {
 			st.SetAccountDetail(*r.detail)
 		}
 		st.AccountDetailFailed(r.account, readError(r.detailErr))
+		a.accounts.seq.Add(1)
 	}
 	today := ui.Untrack(st.Today)
 	if r.today == today {
@@ -386,16 +393,19 @@ func (r reading) apply(a *app) {
 	if monthMatches && r.today == today {
 		st.SetBudget(r.budget)
 	}
-	switch {
-	case r.findErr != nil:
-		st.SearchFailed(r.query, readError(r.findErr))
-	case r.query != "":
-		st.ShowSearch(r.found)
+	if searchMatches {
+		if r.findErr != nil {
+			st.SearchFailed(r.query, readError(r.findErr))
+		} else {
+			st.ShowSearch(r.found)
+		}
+		a.home.searchSeq.Add(1)
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
 	st.SetSyncKey(r.keyID)
-	if r.stats != nil {
+	if r.stats != nil && statsMatches {
 		a.applyStatsResult(r.readFor.stats, *r.stats)
+		a.stats.seq.Add(1)
 	}
 }
 

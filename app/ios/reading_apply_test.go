@@ -621,3 +621,481 @@ func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing
 		noTexts(t, tt, "讀不到這個月的帳", "過期十月總覽錯誤")
 	})
 }
+
+func TestReadingApplyStaleOverviewDoesNotOverwriteNewerFeatureReads(t *testing.T) {
+	t.Run("過期同帳戶完整刷新成功不覆蓋切走再切回後的新帳戶明細", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "acc-old-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "舊現金午餐",
+					Amount:           100_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		a.openAccount("cash")
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "舊現金午餐", "$-100")
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆帳戶完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		commitReadingChanges(t, a, rules.NewTransaction{
+			TxID:      "acc-new-2",
+			CreatedAt: noon(),
+			Entry: rules.Expense{
+				Date:             today,
+				SubcategoryID:    "lunch",
+				MerchantID:       "bakery",
+				PaymentAccountID: "cash",
+				PaymentMethod:    rules.MethodCash,
+				Item:             "新現金晚餐",
+				Amount:           250_000,
+				Currency:         "TWD",
+			},
+		})
+
+		hr.hold = false
+		a.openAccount("esun")
+		a.openAccount("cash")
+		hr.drain()
+		tt.Frame()
+		wantTexts(t, tt, "新現金晚餐", "$-350")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "新現金晚餐", "$-350")
+		noTexts(t, tt, "讀不到這個帳戶的交易")
+	})
+
+	t.Run("過期同帳戶完整刷新失敗不覆蓋切走再切回後的新帳戶明細", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "acc-err-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "現金早餐",
+					Amount:           90_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		a.openAccount("cash")
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "現金早餐", "$-90")
+
+		a.hooks.overview = func(_ view.OverviewRequest, _ readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](errors.New("過期帳戶總覽錯誤"), nil)
+		}
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆失敗的帳戶完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		a.openAccount("esun")
+		a.openAccount("cash")
+		hr.drain()
+		tt.Frame()
+		wantTexts(t, tt, "現金早餐", "$-90")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "現金早餐", "$-90")
+		noTexts(t, tt, "讀不到這個帳戶的交易")
+	})
+
+	t.Run("過期同關鍵字完整刷新成功不覆蓋切走再切回後的新搜尋結果", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "srch-old-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "牛肉麵",
+					Amount:           100_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		click(t, tt, "搜尋")
+		typeSearch(t, tt, "牛肉麵")
+		wantTexts(t, tt, "牛肉麵", "$-100", "1 筆")
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆搜尋完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		commitReadingChanges(t, a, rules.NewTransaction{
+			TxID:      "srch-new-2",
+			CreatedAt: noon(),
+			Entry: rules.Expense{
+				Date:             today,
+				SubcategoryID:    "lunch",
+				MerchantID:       "bakery",
+				PaymentAccountID: "cash",
+				PaymentMethod:    rules.MethodCash,
+				Item:             "牛肉麵",
+				Amount:           200_000,
+				Currency:         "TWD",
+			},
+		})
+
+		hr.hold = false
+		a.search("咖啡")
+		a.search("牛肉麵")
+		hr.drain()
+		tt.Frame()
+		wantTexts(t, tt, "牛肉麵", "$-300", "2 筆")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "牛肉麵", "$-300", "2 筆")
+		noTexts(t, tt, "1 筆")
+	})
+
+	t.Run("過期同關鍵字完整刷新衝突失敗不覆蓋切走再切回後的新搜尋結果", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "srch-err-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "牛肉麵",
+					Amount:           100_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		click(t, tt, "搜尋")
+		typeSearch(t, tt, "牛肉麵")
+		wantTexts(t, tt, "牛肉麵", "$-100", "1 筆")
+
+		a.hooks.overview = func(_ view.OverviewRequest, _ readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](view.ErrVersionConflict, nil)
+		}
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆衝突失敗的搜尋完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		a.search("咖啡")
+		a.search("牛肉麵")
+		hr.drain()
+		tt.Frame()
+		wantTexts(t, tt, "牛肉麵", "$-100", "1 筆")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "牛肉麵", "$-100", "1 筆")
+		noTexts(t, tt, "搜尋不了")
+	})
+
+	t.Run("過期同統計條件完整刷新成功不覆蓋切走再切回後的新統計結果", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "st-old-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "統計午餐",
+					Amount:           100_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		click(t, tt, "統計")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆統計完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		commitReadingChanges(t, a, rules.NewTransaction{
+			TxID:      "st-new-2",
+			CreatedAt: noon(),
+			Entry: rules.Expense{
+				Date:             today,
+				SubcategoryID:    "lunch",
+				MerchantID:       "bakery",
+				PaymentAccountID: "cash",
+				PaymentMethod:    rules.MethodCash,
+				Item:             "統計晚餐",
+				Amount:           250_000,
+				Currency:         "TWD",
+			},
+		})
+
+		hr.hold = false
+		click(t, tt, "收入")
+		tt.Frame()
+		click(t, tt, "支出")
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "總支出", "$350", "飲食")
+
+		hr.release(0)
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		wantTexts(t, tt, "總支出", "$350", "飲食")
+		noExactTexts(t, tt, "$100")
+	})
+
+	t.Run("過期同統計條件完整刷新衝突失敗不覆蓋切走再切回後的新統計結果", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "st-err-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "統計便當",
+					Amount:           100_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		click(t, tt, "統計")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+
+		a.hooks.overview = func(_ view.OverviewRequest, _ readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](view.ErrVersionConflict, nil)
+		}
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆衝突失敗的統計完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		click(t, tt, "收入")
+		tt.Frame()
+		click(t, tt, "支出")
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+
+		hr.release(0)
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		wantTexts(t, tt, "總支出", "$100", "飲食")
+		noTexts(t, tt, "讀不到統計")
+	})
+
+	t.Run("較新完整刷新成功後舊獨立讀取停止重試且非衝突總覽錯誤不取消獨立讀取", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "feat-mix-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "牛肉麵",
+					Amount:           120_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+
+		hr := &holdDBRunner{testRunner: jobs(a)}
+		a.run = hr
+
+		var accSteps int
+		a.hooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+			return scriptedConflict(real, 1, nil, &accSteps, nil)
+		}
+		hr.hold = true
+		a.openAccount("cash")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆帳戶讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if accSteps != 1 {
+			t.Fatalf("帳戶讀取應先執行 1 步，實際 %d", accSteps)
+		}
+
+		hr.hold = false
+		a.hooks.overview = func(_ view.OverviewRequest, _ readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](errors.New("普通總覽錯誤"), nil)
+		}
+		a.reload()
+		hr.drain()
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+		if accSteps != 2 {
+			t.Fatalf("非衝突總覽錯誤不得取消進行中的獨立帳戶讀取，實際執行 %d 步", accSteps)
+		}
+		wantTexts(t, tt, "牛肉麵", "$-120")
+
+		a.hooks.overview = nil
+		accSteps = 0
+		hr.hold = true
+		a.reloadAccount("cash")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆第二次帳戶讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if accSteps != 1 {
+			t.Fatalf("第二次帳戶讀取應先執行 1 步，實際 %d", accSteps)
+		}
+
+		hr.hold = false
+		a.reload()
+		hr.drain()
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+		if accSteps != 1 {
+			t.Fatalf("較新完整刷新成功後舊獨立帳戶讀取應停止重試，實際執行 %d 步", accSteps)
+		}
+		wantTexts(t, tt, "牛肉麵", "$-120")
+
+		click(t, tt, "返回")
+		tt.Frame()
+		click(t, tt, "首頁")
+		tt.Frame()
+		click(t, tt, "搜尋")
+		tt.Frame()
+
+		var searchSteps int
+		a.hooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+			return scriptedConflict(real, 1, nil, &searchSteps, nil)
+		}
+		hr.hold = true
+		a.search("牛肉麵")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆搜尋讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if searchSteps != 1 {
+			t.Fatalf("搜尋讀取應先執行 1 步，實際 %d", searchSteps)
+		}
+		hr.hold = false
+		a.reload()
+		hr.drain()
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+		if searchSteps != 1 {
+			t.Fatalf("較新完整刷新成功後舊獨立搜尋讀取應停止重試，實際執行 %d 步", searchSteps)
+		}
+		wantTexts(t, tt, "牛肉麵", "$-120", "1 筆")
+
+		click(t, tt, "返回")
+		tt.Frame()
+		click(t, tt, "統計")
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		var statsSteps int
+		a.hooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+			return scriptedConflict(real, 1, nil, &statsSteps, nil)
+		}
+		hr.hold = true
+		a.reloadStats()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆統計讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if statsSteps != 1 {
+			t.Fatalf("統計讀取應先執行 1 步，實際 %d", statsSteps)
+		}
+		hr.hold = false
+		a.reload()
+		hr.drain()
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		if statsSteps != 1 {
+			t.Fatalf("較新完整刷新成功後舊獨立統計讀取應停止重試，實際執行 %d 步", statsSteps)
+		}
+		wantTexts(t, tt, "總支出", "$120", "飲食")
+	})
+}

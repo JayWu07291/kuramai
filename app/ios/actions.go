@@ -113,8 +113,8 @@ type bgState struct {
 	sync          syncGate
 	writing       int
 	pending       []*pendingWrite
-	overview      overviewOrder
-	monthSeq      atomic.Uint64
+	overview      readOrder
+	month         readOrder
 	settingsStamp view.ReadStamp
 	background    atomic.Bool
 	task          io.Closer

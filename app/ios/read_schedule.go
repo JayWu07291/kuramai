@@ -24,13 +24,13 @@ func wrapReadOp[Req, Res any](req Req, op readStep[Res], hook func(Req, readStep
 	return op
 }
 
-type overviewOrder struct {
+type readOrder struct {
 	mu      sync.Mutex
 	current uint64
 	reloads uint64
 }
 
-func (o *overviewOrder) nextReload() uint64 {
+func (o *readOrder) nextReload() uint64 {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.reloads++
@@ -38,13 +38,19 @@ func (o *overviewOrder) nextReload() uint64 {
 	return o.current
 }
 
-func (o *overviewOrder) reloadMark() uint64 {
+func (o *readOrder) reloadMark() uint64 {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.reloads
 }
 
-func (o *overviewOrder) claimAfterWrite(mark uint64) (uint64, bool) {
+func (o *readOrder) currentSeq() uint64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.current
+}
+
+func (o *readOrder) claimAfterWrite(mark uint64) (uint64, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.reloads != mark {
@@ -54,10 +60,18 @@ func (o *overviewOrder) claimAfterWrite(mark uint64) (uint64, bool) {
 	return o.current, true
 }
 
-func (o *overviewOrder) isCurrent(seq uint64) bool {
+func (o *readOrder) isCurrent(seq uint64) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.current == seq
+}
+
+func orderStale(o *readOrder, want uint64) func() bool {
+	return func() bool { return !o.isCurrent(want) }
+}
+
+func orderStaleUI(o *readOrder, want uint64, same func() bool) func() bool {
+	return func() bool { return !o.isCurrent(want) || !same() }
 }
 
 type readStep[T any] interface {

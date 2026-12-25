@@ -62,12 +62,15 @@ func (a *app) ioDBDone(work func(ctx context.Context, b *backend), then func(), 
 
 func (a *app) readFor() readFor {
 	return readFor{
-		month:    a.state.HomeState.Month.Peek(),
-		monthSeq: a.bg.monthSeq.Load(),
-		today:    a.today(),
-		query:    a.state.HomeState.SearchQuery.Peek(),
-		account:  a.state.AccountPageID(),
-		stats:    ui.Untrack(a.statsFor),
+		month:      a.state.HomeState.Month.Peek(),
+		monthSeq:   a.bg.month.currentSeq(),
+		today:      a.today(),
+		query:      a.state.HomeState.SearchQuery.Peek(),
+		searchSeq:  a.home.searchSeq.Load(),
+		account:    a.state.AccountPageID(),
+		accountSeq: a.accounts.seq.Load(),
+		statsSeq:   a.stats.seq.Load(),
+		stats:      ui.Untrack(a.statsFor),
 	}
 }
 
@@ -117,7 +120,9 @@ func (a *app) start() {
 	if a.run == nil {
 		return
 	}
-	att := overviewAttempt{seq: a.bg.overview.nextReload(), readFor: a.readFor()}
+	f := a.readFor()
+	f.monthSeq = a.bg.month.nextReload()
+	att := overviewAttempt{seq: a.bg.overview.nextReload(), readFor: f}
 	var b *backend
 	var openErr error
 	a.run.doDB(func(ctx context.Context) {
@@ -324,14 +329,14 @@ func (a *app) startOverviewRead(b *backend, req view.OverviewRequest) readStep[v
 }
 
 func (a *app) overviewReadPlan(seq uint64, f readFor, done func()) readPlan[reading] {
-	stale := func() bool { return !a.bg.overview.isCurrent(seq) }
+	stale := orderStale(&a.bg.overview, seq)
 	return readPlan[reading]{
 		start: func(b *backend) readStep[reading] {
 			return &overviewReadStep{b: b, f: f, op: a.startOverviewRead(b, f.request())}
 		},
 		staleDB:    stale,
 		staleUI:    stale,
-		staleRetry: seqStale(&a.bg.monthSeq, f.monthSeq),
+		staleRetry: orderStale(&a.bg.month, f.monthSeq),
 		apply: func(r reading, _ error) {
 			r.apply(a)
 		},
@@ -345,7 +350,9 @@ func (a *app) reload() {
 
 func (a *app) reloadWith(done func()) {
 	seq := a.bg.overview.nextReload()
-	scheduleRead(a, a.overviewReadPlan(seq, a.readFor(), done))
+	f := a.readFor()
+	f.monthSeq = a.bg.month.nextReload()
+	scheduleRead(a, a.overviewReadPlan(seq, f, done))
 }
 
 func (a *app) applyOrRetryReading(att overviewAttempt, done func()) {
@@ -362,14 +369,14 @@ func (a *app) startMonthRead(b *backend, req view.MonthRequest) readStep[view.Mo
 }
 
 func (a *app) reloadMonth(month string) {
-	seq := a.bg.monthSeq.Add(1)
+	seq := a.bg.month.nextReload()
 	today := a.today()
 	scheduleRead(a, readPlan[view.MonthResult]{
 		start: func(b *backend) readStep[view.MonthResult] {
 			return a.startMonthRead(b, view.MonthRequest{Month: month, Today: today})
 		},
-		staleDB: seqStale(&a.bg.monthSeq, seq),
-		staleUI: seqStaleUI(&a.bg.monthSeq, seq, func() bool {
+		staleDB: orderStale(&a.bg.month, seq),
+		staleUI: orderStaleUI(&a.bg.month, seq, func() bool {
 			return month == a.state.HomeState.Month.Peek()
 		}),
 		apply: func(res view.MonthResult, err error) {
@@ -468,6 +475,7 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 
 func (a *app) writeStep(req *writeReq) {
 	mark := a.bg.overview.reloadMark()
+	monthMark := a.bg.month.reloadMark()
 	att := overviewAttempt{readFor: a.readFor()}
 	err := errNoLedger
 	var required []rules.RateDay
@@ -485,6 +493,9 @@ func (a *app) writeStep(req *writeReq) {
 			}
 			if err == nil {
 				if seq, ok := a.bg.overview.claimAfterWrite(mark); ok {
+					if mseq, ok := a.bg.month.claimAfterWrite(monthMark); ok {
+						att.readFor.monthSeq = mseq
+					}
 					att.seq = seq
 					att.step(ctx, a, b)
 				}
