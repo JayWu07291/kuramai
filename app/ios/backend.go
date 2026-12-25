@@ -220,9 +220,9 @@ func fillCachedRates(client *rates.Client, days []rules.RateDay, dst *rules.Rate
 type readFor struct {
 	month, today, query, account string
 	monthSeq                     uint64
-	accountSeq                   uint64
-	searchSeq                    uint64
-	statsSeq                     uint64
+	accountMark                  uint64
+	searchMark                   uint64
+	statsMark                    uint64
 	stats                        statsFor
 }
 
@@ -352,22 +352,29 @@ func (a *app) applyFullSettings(stamp view.ReadStamp, set rules.Settings, subUse
 func (r reading) apply(a *app) {
 	st := &a.state
 	monthMatches := r.month == st.HomeState.Month.Peek() && a.bg.month.isCurrent(r.monthSeq)
-	accountMatches := r.account != "" && r.account == ui.Untrack(st.AccountPageID) && r.accountSeq == a.accounts.seq.Load()
-	searchMatches := r.query != "" && r.query == st.HomeState.SearchQuery.Peek() && r.searchSeq == a.home.searchSeq.Load()
-	statsMatches := r.readFor.stats.active && r.statsSeq == a.stats.seq.Load() && r.readFor.stats.key() == ui.Untrack(a.statsFor).key()
+	accountOpen := r.account != "" && r.account == ui.Untrack(st.AccountPageID)
+	searchOpen := r.query != "" && r.query == st.HomeState.SearchQuery.Peek()
+	statsOpen := r.readFor.stats.active && r.readFor.stats.key() == ui.Untrack(a.statsFor).key()
 	if r.err != nil {
 		err := readError(r.err)
+		conflict := errors.Is(r.err, view.ErrVersionConflict)
 		if monthMatches {
 			st.SetHomeError(err.Error())
 		}
 		st.AccountsFailed(err)
-		if accountMatches {
-			st.AccountDetailFailed(r.account, err)
+		if accountOpen {
+			if conflict {
+				if a.accounts.order.claimOverview(r.accountMark) {
+					st.AccountDetailFailed(r.account, err)
+				}
+			} else if a.accounts.order.reloadMark() == r.accountMark {
+				st.AccountDetailFailed(r.account, err)
+			}
 		}
-		if searchMatches && errors.Is(r.err, view.ErrVersionConflict) {
+		if searchOpen && conflict && a.home.searchOrder.claimOverview(r.searchMark) {
 			st.SearchFailed(r.query, err)
 		}
-		if statsMatches && errors.Is(r.err, view.ErrVersionConflict) {
+		if statsOpen && conflict && a.stats.order.claimOverview(r.statsMark) {
 			a.applyStatsError(r.readFor.stats, r.err)
 		}
 		return
@@ -379,12 +386,11 @@ func (r reading) apply(a *app) {
 		st.RefreshHome()
 	}
 	st.SetAccounts(r.accounts)
-	if accountMatches {
+	if accountOpen && a.accounts.order.claimOverview(r.accountMark) {
 		if r.detail != nil {
 			st.SetAccountDetail(*r.detail)
 		}
 		st.AccountDetailFailed(r.account, readError(r.detailErr))
-		a.accounts.seq.Add(1)
 	}
 	today := ui.Untrack(st.Today)
 	if r.today == today {
@@ -393,19 +399,17 @@ func (r reading) apply(a *app) {
 	if monthMatches && r.today == today {
 		st.SetBudget(r.budget)
 	}
-	if searchMatches {
+	if searchOpen && a.home.searchOrder.claimOverview(r.searchMark) {
 		if r.findErr != nil {
 			st.SearchFailed(r.query, readError(r.findErr))
 		} else {
 			st.ShowSearch(r.found)
 		}
-		a.home.searchSeq.Add(1)
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
 	st.SetSyncKey(r.keyID)
-	if r.stats != nil && statsMatches {
+	if r.stats != nil && statsOpen && a.stats.order.claimOverview(r.statsMark) {
 		a.applyStatsResult(r.readFor.stats, *r.stats)
-		a.stats.seq.Add(1)
 	}
 }
 

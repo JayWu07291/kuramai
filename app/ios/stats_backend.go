@@ -129,17 +129,17 @@ func (a *app) reloadStatsDone(done func()) {
 	f := ui.Untrack(a.statsFor)
 	req := f.request()
 	if req == nil {
-		a.stats.seq.Add(1)
+		a.stats.order.nextReload()
 		callDone(done)
 		return
 	}
-	seq := a.stats.seq.Add(1)
+	seq := a.stats.order.nextReload()
 	scheduleRead(a, readPlan[view.StatsResult]{
 		start: func(b *backend) readStep[view.StatsResult] {
 			return a.startStatsRead(b, *req)
 		},
-		staleDB: seqStale(&a.stats.seq, seq),
-		staleUI: seqStaleUI(&a.stats.seq, seq, func() bool {
+		staleDB: orderStale(&a.stats.order, seq),
+		staleUI: orderStaleUI(&a.stats.order, seq, func() bool {
 			return f.key() == ui.Untrack(a.statsFor).key()
 		}),
 		apply: func(res view.StatsResult, err error) {

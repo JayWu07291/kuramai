@@ -199,7 +199,7 @@ func (a *app) openAccount(id string) {
 }
 
 func (a *app) closeAccount() {
-	a.accounts.seq.Add(1)
+	a.accounts.order.nextReload()
 	a.state.CloseAccount()
 }
 

@@ -1370,3 +1370,225 @@ func TestOlderMonthReadDoesNotOverwriteNewerReload(t *testing.T) {
 		wantTexts(t, tt, "2026 年 10 月", "寫入後才新增的十月餐", "$-260")
 	})
 }
+
+func TestPostWriteOverviewConflictAbortedByMonthSwitchRefreshesAccounts(t *testing.T) {
+	t.Run("寫入後總覽重試已排入佇列時切月停止舊月重試並補做新月完整刷新", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "nov-base-1", "2026-11-05", "十一月便當", 100_000)
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		var octSteps, novSteps int
+		a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			if req.Month == "2026-10" {
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &octSteps, nil)
+			}
+			return &scriptedStep[view.OverviewResult]{
+				real: real,
+				on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					novSteps++
+					return real.Step(ctx)
+				},
+			}
+		}
+
+		var writeErr error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      "oct-write-switch-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-12",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月寫入餐",
+					Amount:           250_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { writeErr = err })
+
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行寫入與首輪總覽")
+		}
+		if writeErr != nil {
+			t.Fatalf("寫入失敗：%v", writeErr)
+		}
+		if octSteps != 1 {
+			t.Fatalf("舊月總覽應先執行 1 步，實際 %d", octSteps)
+		}
+		if jobs(a).dbQueued() != 1 {
+			t.Fatalf("衝突後應排入 1 筆重試，實際 %d", jobs(a).dbQueued())
+		}
+
+		a.showMonth("2026-11")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if octSteps != 1 {
+			t.Fatalf("切月後舊月總覽不應再重試，實際執行 %d 步", octSteps)
+		}
+		if novSteps != 1 {
+			t.Fatalf("切月後應補做 1 次新月完整刷新，實際執行 %d 次", novSteps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "2026 年 11 月", "十一月便當")
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		wantTexts(t, tt, "現金，$-350")
+	})
+
+	t.Run("寫入後總覽衝突尚未回傳 UI 時切月停止舊月重試並補做新月完整刷新", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "nov-base-2", "2026-11-05", "十一月拉麵", 100_000)
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		var octSteps, novSteps int
+		a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			if req.Month == "2026-10" {
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &octSteps, nil)
+			}
+			return &scriptedStep[view.OverviewResult]{
+				real: real,
+				on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					novSteps++
+					return real.Step(ctx)
+				},
+			}
+		}
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		var writeErr error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      "oct-write-switch-2",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-12",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月寫入飲",
+					Amount:           250_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { writeErr = err })
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆寫入，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if octSteps != 1 {
+			t.Fatalf("舊月總覽應已執行 1 步，實際 %d", octSteps)
+		}
+
+		hr.hold = false
+		a.showMonth("2026-11")
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if writeErr != nil {
+			t.Fatalf("寫入失敗：%v", writeErr)
+		}
+		if octSteps != 1 {
+			t.Fatalf("切月後舊月總覽不應再重試，實際執行 %d 步", octSteps)
+		}
+		if novSteps != 1 {
+			t.Fatalf("切月後應補做 1 次新月完整刷新，實際執行 %d 次", novSteps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "2026 年 11 月", "十一月拉麵")
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		wantTexts(t, tt, "現金，$-350")
+	})
+
+	t.Run("已被較新完整刷新取代時切月不重複排入新月完整刷新", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "nov-base-3", "2026-11-05", "十一月烏龍麵", 100_000)
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		var octSteps, novSteps int
+		a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			if req.Month == "2026-10" {
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &octSteps, nil)
+			}
+			return &scriptedStep[view.OverviewResult]{
+				real: real,
+				on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					novSteps++
+					return real.Step(ctx)
+				},
+			}
+		}
+
+		var writeErr error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      "oct-write-switch-3",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-12",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月被取代寫入",
+					Amount:           250_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { writeErr = err })
+
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行寫入與首輪總覽")
+		}
+		if writeErr != nil {
+			t.Fatalf("寫入失敗：%v", writeErr)
+		}
+
+		a.showMonth("2026-11")
+		a.reload()
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if octSteps != 1 {
+			t.Fatalf("舊月總覽不應再重試，實際執行 %d 步", octSteps)
+		}
+		if novSteps != 1 {
+			t.Fatalf("已被較新完整刷新取代時不應重複排入，實際執行 %d 次", novSteps)
+		}
+		click(t, tt, "帳戶")
+		tt.Frame()
+		wantTexts(t, tt, "現金，$-350")
+	})
+}

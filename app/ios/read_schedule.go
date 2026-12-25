@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"sync/atomic"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 )
@@ -60,6 +59,11 @@ func (o *readOrder) claimAfterWrite(mark uint64) (uint64, bool) {
 	return o.current, true
 }
 
+func (o *readOrder) claimOverview(mark uint64) bool {
+	_, ok := o.claimAfterWrite(mark)
+	return ok
+}
+
 func (o *readOrder) isCurrent(seq uint64) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -79,20 +83,13 @@ type readStep[T any] interface {
 }
 
 type readPlan[T any] struct {
-	start      func(b *backend) readStep[T]
-	staleDB    func() bool
-	staleUI    func() bool
-	staleRetry func() bool
-	apply      func(val T, err error)
-	done       func()
-}
-
-func seqStale(seq *atomic.Uint64, want uint64) func() bool {
-	return func() bool { return seq.Load() != want }
-}
-
-func seqStaleUI(seq *atomic.Uint64, want uint64, same func() bool) func() bool {
-	return func() bool { return seq.Load() != want || !same() }
+	start        func(b *backend) readStep[T]
+	staleDB      func() bool
+	staleUI      func() bool
+	staleRetry   func() bool
+	onStaleRetry func()
+	apply        func(val T, err error)
+	done         func()
 }
 
 func scheduleRead[T any](a *app, plan readPlan[T]) {
@@ -106,6 +103,9 @@ func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error,
 	}
 	if retry {
 		if plan.staleRetry != nil && plan.staleRetry() {
+			if plan.onStaleRetry != nil {
+				plan.onStaleRetry()
+			}
 			callDone(plan.done)
 			return
 		}
@@ -125,9 +125,15 @@ func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
 	var retry bool
 	var err error
 	skipped := false
+	abortedRetry := false
 	a.ioDBDone(func(ctx context.Context, b *backend) {
-		if (plan.staleDB != nil && plan.staleDB()) || (isRetry && plan.staleRetry != nil && plan.staleRetry()) {
+		if plan.staleDB != nil && plan.staleDB() {
 			skipped = true
+			return
+		}
+		if isRetry && plan.staleRetry != nil && plan.staleRetry() {
+			skipped = true
+			abortedRetry = true
 			return
 		}
 		if op == nil {
@@ -144,6 +150,9 @@ func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
 		val, retry, err = op.Step(ctx)
 	}, func() {
 		if skipped {
+			if abortedRetry && plan.onStaleRetry != nil && (plan.staleUI == nil || !plan.staleUI()) {
+				plan.onStaleRetry()
+			}
 			callDone(plan.done)
 			return
 		}

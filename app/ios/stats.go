@@ -33,7 +33,7 @@ func (a *app) watchStats() {
 			a.reloadStats()
 			return
 		}
-		a.stats.seq.Add(1)
+		a.stats.order.nextReload()
 	})
 }
 

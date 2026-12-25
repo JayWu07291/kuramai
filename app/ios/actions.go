@@ -49,7 +49,7 @@ type accountsUI struct {
 	openingShake   *ui.Animated
 	dateDialogOpen bool
 	busy           *ui.Signal[bool]
-	seq            atomic.Uint64
+	order          readOrder
 }
 
 type categoriesUI struct {
@@ -68,7 +68,7 @@ type homeUI struct {
 	dayDir         float32
 	flyGen         int
 	cancelPick     func()
-	searchSeq      atomic.Uint64
+	searchOrder    readOrder
 }
 
 type pendingWrite struct {

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"github.com/JayWu07291/kuramai/screen"
 	s "github.com/egoist/mygo/style"
@@ -18,7 +17,7 @@ type statsUI struct {
 	busy         *ui.Signal[bool]
 	askingDelete *ui.Signal[bool]
 	totalShake   *ui.Animated
-	seq          atomic.Uint64
+	order        readOrder
 }
 
 const statsPageDepth = 3

@@ -8,6 +8,7 @@ import (
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
 )
 
 type heldDBJob struct {
@@ -1097,5 +1098,237 @@ func TestReadingApplyStaleOverviewDoesNotOverwriteNewerFeatureReads(t *testing.T
 			t.Fatalf("較新完整刷新成功後舊獨立統計讀取應停止重試，實際執行 %d 步", statsSteps)
 		}
 		wantTexts(t, tt, "總支出", "$120", "飲食")
+	})
+}
+
+func TestConsecutiveQueuedWritesRefreshActiveFeatures(t *testing.T) {
+	queueTwoExpenses := func(t *testing.T, a *app, prefix, item1, item2 string) {
+		t.Helper()
+		var err1, err2 error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      prefix + "-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             item1,
+					Amount:           110_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { err1 = err })
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      prefix + "-2",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             item2,
+					Amount:           90_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { err2 = err })
+		jobs(a).drain()
+		if err1 != nil || err2 != nil {
+			t.Fatalf("寫入失敗：err1=%v err2=%v", err1, err2)
+		}
+	}
+
+	t.Run("帳戶明細頁連續排隊兩筆寫入皆反映最新結果", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t)
+		click(t, tt, "帳戶")
+		tt.Frame()
+		a.openAccount("cash")
+		jobs(a).drain()
+		tt.Frame()
+
+		queueTwoExpenses(t, a, "acc-seq-w", "第一筆帳戶餐", "第二筆帳戶飲")
+		tt.Frame()
+
+		wantTexts(t, tt, "第一筆帳戶餐", "第二筆帳戶飲", "$-380")
+		noExactTexts(t, tt, "$-290")
+		noTexts(t, tt, "讀不到這個帳戶的交易")
+	})
+
+	t.Run("搜尋頁連續排隊兩筆寫入皆反映最新結果", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t)
+		click(t, tt, "搜尋")
+		typeSearch(t, tt, "牛肉麵")
+
+		queueTwoExpenses(t, a, "srch-seq-w", "牛肉麵", "牛肉麵")
+		tt.Frame()
+
+		wantTexts(t, tt, "牛肉麵", "合計 $-200", "2 筆")
+		noTexts(t, tt, "1 筆", "搜尋不了")
+	})
+
+	t.Run("統計頁連續排隊兩筆寫入皆反映最新結果", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t)
+		click(t, tt, "統計")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		queueTwoExpenses(t, a, "st-seq-w", "統計第一餐", "統計第二飲")
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		wantTexts(t, tt, "總支出", "$380", "飲食")
+		noExactTexts(t, tt, "$290")
+	})
+}
+
+func TestOverviewConflictExhaustionInvalidatesOlderFeatureReads(t *testing.T) {
+	t.Run("帳戶明細總覽衝突耗盡後舊獨立帳戶讀取停止重試且不覆蓋衝突錯誤", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t)
+		click(t, tt, "帳戶")
+		tt.Frame()
+
+		hr := &holdDBRunner{testRunner: jobs(a)}
+		a.run = hr
+
+		var accSteps int
+		a.hooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+			return scriptedConflict(real, 1, nil, &accSteps, nil)
+		}
+		hr.hold = true
+		a.openAccount("cash")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆帳戶讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if accSteps != 1 {
+			t.Fatalf("帳戶讀取應先執行 1 步，實際 %d", accSteps)
+		}
+
+		hr.hold = false
+		a.hooks.overview = func(_ view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return scriptedConflict(real, 3, view.ErrVersionConflict, nil, nil)
+		}
+		a.reload()
+		hr.drain()
+		tt.Frame()
+		wantTexts(t, tt, "讀不到這個帳戶的交易", "帳本正在更新，請稍後重試")
+
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+
+		if accSteps != 1 {
+			t.Fatalf("總覽衝突耗盡後舊獨立帳戶讀取應停止重試，實際執行 %d 步", accSteps)
+		}
+		wantTexts(t, tt, "讀不到這個帳戶的交易", "帳本正在更新，請稍後重試")
+	})
+
+	t.Run("搜尋總覽衝突耗盡後舊獨立搜尋讀取停止重試且不覆蓋衝突錯誤", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "srch-exhaust-inv",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "牛肉麵",
+					Amount:           150_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+		click(t, tt, "搜尋")
+		tt.Frame()
+
+		hr := &holdDBRunner{testRunner: jobs(a)}
+		a.run = hr
+
+		var searchSteps int
+		a.hooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+			return scriptedConflict(real, 1, nil, &searchSteps, nil)
+		}
+		hr.hold = true
+		a.search("牛肉麵")
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆搜尋讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if searchSteps != 1 {
+			t.Fatalf("搜尋讀取應先執行 1 步，實際 %d", searchSteps)
+		}
+
+		hr.hold = false
+		a.hooks.overview = func(_ view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return scriptedConflict(real, 3, view.ErrVersionConflict, nil, nil)
+		}
+		a.reload()
+		hr.drain()
+		tt.Frame()
+		wantTexts(t, tt, "搜尋不了", "帳本正在更新，請稍後重試")
+
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+
+		if searchSteps != 1 {
+			t.Fatalf("總覽衝突耗盡後舊獨立搜尋讀取應停止重試，實際執行 %d 步", searchSteps)
+		}
+		wantTexts(t, tt, "搜尋不了", "帳本正在更新，請稍後重試")
+	})
+
+	t.Run("統計總覽衝突耗盡後舊獨立統計讀取停止重試且不覆蓋衝突錯誤", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t)
+		click(t, tt, "統計")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		hr := &holdDBRunner{testRunner: jobs(a)}
+		a.run = hr
+
+		var statsSteps int
+		a.hooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+			return scriptedConflict(real, 1, nil, &statsSteps, nil)
+		}
+		hr.hold = true
+		a.reloadStats()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆統計讀取，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+		if statsSteps != 1 {
+			t.Fatalf("統計讀取應先執行 1 步，實際 %d", statsSteps)
+		}
+
+		hr.hold = false
+		a.hooks.overview = func(_ view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return scriptedConflict(real, 3, view.ErrVersionConflict, nil, nil)
+		}
+		a.reload()
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		wantTexts(t, tt, "讀不到統計", "帳本正在更新，請稍後重試")
+
+		hr.release(0)
+		hr.drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+
+		if statsSteps != 1 {
+			t.Fatalf("總覽衝突耗盡後舊獨立統計讀取應停止重試，實際執行 %d 步", statsSteps)
+		}
+		wantTexts(t, tt, "讀不到統計", "帳本正在更新，請稍後重試")
 	})
 }
