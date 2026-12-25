@@ -195,7 +195,7 @@ func (a *App) SyncedSeq() string {
 func (a *App) PendingUploads() string {
 	st := a.SyncState.Sync.Get()
 	switch {
-	case st.Unknown():
+	case st.Unknown() || st.PendingUnknown:
 		return "未知"
 	case st.Pending > 0:
 		return fmt.Sprintf("%d 筆", st.Pending)

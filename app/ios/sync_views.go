@@ -313,6 +313,8 @@ func (a *app) syncBadge() (string, func(roles) s.Color) {
 		return "離線", textColor
 	case st.Pending > 0:
 		return fmt.Sprintf("%d 筆待上傳", st.Pending), accent
+	case st.PendingUnknown:
+		return "待上傳未知", textColor
 	}
 	return "已同步", textColor
 }
@@ -386,7 +388,7 @@ func (a *app) statusCard() {
 		})
 		ui.Show(pending, func() {
 			row("pending", "待上傳變更", a.state.PendingUploads, func(r roles) s.Color {
-				if a.state.SyncAlert() == screen.AlertUnknown {
+				if st := a.state.SyncState.Sync.Get(); st.Unknown() || st.PendingUnknown {
 					return r.TextMuted
 				}
 				return r.Accent

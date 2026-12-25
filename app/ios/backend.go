@@ -190,14 +190,18 @@ func (p syncProbe) changedFrom(before syncProbe) bool {
 		!reflect.DeepEqual(p.state, before.state)
 }
 
-func (p syncProbe) apply(st *screen.App, version int64) {
+func (p syncProbe) apply(st *screen.App, version int64, stampErr error) {
+	paired := p.pairing == screen.PairingConfirmed
 	switch {
 	case p.pairing == screen.PairingUnknown:
 		st.SetSyncPairingUnknown()
 	case p.err != nil:
-		st.SetSyncStateUnknown(p.pairing == screen.PairingConfirmed, p.keyID)
+		st.SetSyncStateUnknown(paired, p.keyID)
+	case stampErr != nil:
+		st.SetSyncPendingUnknown(paired, p.state)
+		st.SetSyncKey(p.keyID)
 	default:
-		st.SetSyncState(p.pairing == screen.PairingConfirmed, p.state, version)
+		st.SetSyncState(paired, p.state, version)
 		st.SetSyncKey(p.keyID)
 	}
 }
@@ -408,7 +412,7 @@ func (b *backend) read(ctx context.Context, st *screen.App, f readFor, op readSt
 		return reading{readFor: f, err: err}, false
 	}
 	r := reading{readFor: f, result: res, sync: b.beginSyncRead(st)}
-	r.sync.version = res.Stamp.Version
+	r.sync.stamp = res.Stamp
 	if res.Search != nil && res.SearchErr == nil {
 		r.found = screen.BuildSearch(f.query, res.Search.Rows, res.Search.Settings)
 	}
@@ -435,10 +439,10 @@ func (r reading) apply(a *app) {
 }
 
 type syncReading struct {
-	seq        uint64
-	sync       syncProbe
-	version    int64
-	versionErr error
+	seq      uint64
+	sync     syncProbe
+	stamp    view.ReadStamp
+	stampErr error
 }
 
 func (b *backend) beginSyncRead(st *screen.App) syncReading {
@@ -448,18 +452,17 @@ func (b *backend) beginSyncRead(st *screen.App) syncReading {
 
 func (b *backend) readSync(ctx context.Context, st *screen.App) syncReading {
 	r := b.beginSyncRead(st)
-	r.version, r.versionErr = b.store.LedgerVersion(ctx)
+	r.stamp, r.stampErr = b.store.Stamp(ctx)
 	return r
 }
 
 func (r syncReading) apply(st *screen.App) {
-	if !st.AcceptSyncRead(r.seq) {
+	version, ok := st.AcceptSyncRead(r.seq, r.stamp)
+	if !ok {
 		return
 	}
-	version := r.version
-	if r.versionErr != nil {
-		log.Print(r.versionErr)
-		version = st.LedgerStamp().Version
+	if r.stampErr != nil {
+		log.Print(r.stampErr)
 	}
-	r.sync.apply(st, version)
+	r.sync.apply(st, version, r.stampErr)
 }

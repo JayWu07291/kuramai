@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
 )
@@ -407,17 +408,73 @@ func TestPendingUploadsReadAsUnknownUntilTheStateCanBeRead(t *testing.T) {
 func TestAnOlderSyncReadNeverReplacesANewerOne(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	older, newer, last := a.BeginSyncRead(), a.BeginSyncRead(), a.BeginSyncRead()
-	if !a.AcceptSyncRead(newer) {
+	at := view.NewReadStamp(1, 1, 3)
+	accept := func(seq uint64) bool { _, ok := a.AcceptSyncRead(seq, at); return ok }
+	if !accept(newer) {
 		t.Error("較新的同步讀取沒有套用")
 	}
-	if a.AcceptSyncRead(older) {
+	if accept(older) {
 		t.Error("較舊的同步讀取蓋過了較新的")
 	}
-	if a.AcceptSyncRead(newer) {
+	if accept(newer) {
 		t.Error("同一次同步讀取套用了兩次")
 	}
-	if !a.AcceptSyncRead(last) {
+	if !accept(last) {
 		t.Error("最新的同步讀取沒有套用")
+	}
+}
+
+func TestASyncReadFromAReplacedLedgerIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		shown func(a *screen.App)
+	}{
+		{"畫面已換到還原後的同版號帳本", func(a *screen.App) { a.SetLedgerStamp(view.NewReadStamp(1, 2, 5)) }},
+		{"較新的同步讀取已來自還原後的帳本", func(a *screen.App) { a.AcceptSyncRead(a.BeginSyncRead(), view.NewReadStamp(1, 2, 5)) }},
+		{"帳本已被取代", func(a *screen.App) { a.RetireStore(1) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newApp(screen.Preferences{})
+			a.SetLedgerStamp(view.NewReadStamp(1, 1, 5))
+			tc.shown(a)
+			if _, ok := a.AcceptSyncRead(a.BeginSyncRead(), view.NewReadStamp(1, 1, 5)); ok {
+				t.Error("已被取代的帳本還是更新了同步狀態")
+			}
+			if _, ok := a.AcceptSyncRead(a.BeginSyncRead(), view.NewReadStamp(2, 1, 0)); !ok {
+				t.Error("新帳本的同步讀取沒有套用")
+			}
+		})
+	}
+}
+
+func TestPendingUploadsAreCountedFromTheNewestLedgerVersionSeen(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetLedgerStamp(view.NewReadStamp(1, 1, 5))
+	for _, tc := range []struct {
+		read view.ReadStamp
+		want int64
+	}{
+		{view.NewReadStamp(1, 1, 4), 5},
+		{view.NewReadStamp(1, 1, 7), 7},
+		{view.NewReadStamp(1, 1, 6), 7},
+		{view.NewReadStamp(1, 2, 3), 3},
+	} {
+		if got, ok := a.AcceptSyncRead(a.BeginSyncRead(), tc.read); !ok || got != tc.want {
+			t.Errorf("讀到 %+v 時用版號 %d（%v）計算待上傳，要 %d", tc.read, got, ok, tc.want)
+		}
+	}
+}
+
+func TestAReadableStateWithoutALedgerVersionSaysThePendingUploadsAreUnknown(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.SetSyncStateUnknown(true, "k1")
+	a.SetSyncPendingUnknown(true, ksync.SyncState{Status: ksync.StatusNone, SyncedSeq: 41, SyncedLedgerVersion: 3})
+	if a.SyncAlert() != screen.AlertNone || a.SyncedSeq() != "#000041" || a.PendingUploads() != "未知" {
+		t.Errorf("警示 %v、序號 %q、待上傳 %q，要沒有警示、#000041、未知", a.SyncAlert(), a.SyncedSeq(), a.PendingUploads())
+	}
+	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedSeq: 41, SyncedLedgerVersion: 3}, 3)
+	if got := a.PendingUploads(); got != "" {
+		t.Errorf("讀到版號後待上傳寫 %q，要不顯示", got)
 	}
 }
 

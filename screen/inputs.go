@@ -39,10 +39,11 @@ const (
 )
 
 type SyncStatus struct {
-	Pairing    SyncPairing
-	Unreadable bool
-	State      sync.SyncState
-	Pending    int64
+	Pairing        SyncPairing
+	Unreadable     bool
+	State          sync.SyncState
+	Pending        int64
+	PendingUnknown bool
 }
 
 func (s SyncStatus) Paired() bool {
@@ -79,6 +80,10 @@ func (a *App) SetRecurring(list []rules.RecurringRule) { a.RecurringState.Recurr
 
 func (a *App) SetSyncState(paired bool, state sync.SyncState, currentLedgerVersion int64) {
 	a.SyncState.Sync.Set(SyncStatus{Pairing: confirmedPairing(paired), State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
+}
+
+func (a *App) SetSyncPendingUnknown(paired bool, state sync.SyncState) {
+	a.SyncState.Sync.Set(SyncStatus{Pairing: confirmedPairing(paired), State: state, PendingUnknown: true})
 }
 
 func (a *App) SetSyncStateUnknown(paired bool, keyID string) {

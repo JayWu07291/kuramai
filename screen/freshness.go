@@ -83,16 +83,31 @@ func (o *ReadOrder) Claim(mark ReadMark) (ReadSeq, bool) {
 type syncReadOrder struct {
 	begun    atomic.Uint64
 	accepted uint64
+	stamp    view.ReadStamp
 }
 
 func (a *App) BeginSyncRead() uint64 { return a.syncReads.begun.Add(1) }
 
-func (a *App) AcceptSyncRead(seq uint64) bool {
-	if seq <= a.syncReads.accepted {
-		return false
+func (a *App) AcceptSyncRead(seq uint64, stamp view.ReadStamp) (ledgerVersion int64, ok bool) {
+	r := &a.syncReads
+	if seq <= r.accepted || a.ledger.retired.has(stamp.StoreID) {
+		return 0, false
 	}
-	a.syncReads.accepted = seq
-	return true
+	newest := stamp
+	for _, seen := range []view.ReadStamp{a.ledger.stamp.Peek(), r.stamp} {
+		if !seen.SameStore(stamp) || seen.Generation < stamp.Generation {
+			continue
+		}
+		if seen.Generation > stamp.Generation {
+			return 0, false
+		}
+		newest.Version = max(newest.Version, seen.Version)
+	}
+	r.accepted = seq
+	if !newest.IsZero() {
+		r.stamp = newest
+	}
+	return newest.Version, true
 }
 
 type ReadOrders struct {

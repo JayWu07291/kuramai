@@ -761,8 +761,28 @@ func TestAReadableStateClearsThePromptEvenWhenTheLedgerVersionCannotBeRead(t *te
 	noPrefixes(t, tt, "讀不到同步狀態，")
 	wantPrefix(t, tt, "同步沒有完成：")
 	tt.Advance(settleTime)
-	noExactTexts(t, tt, unknownBanner, "狀態不明", "待上傳變更")
-	wantTexts(t, tt, "#000001・金鑰 "+creds.KeyID)
+	noExactTexts(t, tt, unknownBanner, "狀態不明", "已同步")
+	wantTexts(t, tt, "#000001・金鑰 "+creds.KeyID, "待上傳未知", "待上傳變更", "未知")
+}
+
+func TestASyncReadingFromBeforeASameVersionRestoreIsIgnored(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt, _, _ := syncedLunchApp(t, creds)
+	recordLunch(t, a, tt)
+	a.stopPush()
+	stale := a.back.readSync(bg, &a.state)
+	swapSnapshot(t, a, tt, 0, spend("restored", today, "lunch", "", 20_000))
+	reloaded(a, tt)
+	openSyncPage(t, a, tt)
+	tt.Advance(settleTime)
+	before := tt.Texts()
+	stale.seq = a.state.BeginSyncRead()
+	stale.sync.state.SyncedLedgerVersion = 0
+	a.applySync(stale)
+	tt.Advance(settleTime)
+	if got := tt.Texts(); !slices.Equal(got, before) {
+		t.Errorf("還原前的讀取改變了同步頁：%q，要維持 %q", got, before)
+	}
 }
 
 func TestRetryingAsAConfirmedStandaloneAppRecordsDueRecurringWhileTheStateFileIsCorrupt(t *testing.T) {
