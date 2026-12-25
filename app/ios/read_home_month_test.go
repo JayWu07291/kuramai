@@ -1676,6 +1676,162 @@ func TestPostWriteOverviewConflictAbortedByMonthSwitchRefreshesAccounts(t *testi
 		tt.Frame()
 		wantTexts(t, tt, "現金，$-350")
 	})
+
+	t.Run("寫入後被一般完整刷新取代且遇衝突切月仍補做新月完整刷新並更新帳戶餘額", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "nov-base-sup-1", "2026-11-05", "十一月便當", 100_000)
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		var octSteps, novSteps int
+		a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			if req.Month == "2026-10" {
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &octSteps, nil)
+			}
+			return &scriptedStep[view.OverviewResult]{
+				real: real,
+				on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					novSteps++
+					return real.Step(ctx)
+				},
+			}
+		}
+
+		var writeErr error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      "oct-write-sup-1",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-12",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月取代餐",
+					Amount:           250_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { writeErr = err })
+
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行寫入與十月首輪總覽")
+		}
+		if writeErr != nil {
+			t.Fatalf("寫入失敗：%v", writeErr)
+		}
+		if octSteps != 1 {
+			t.Fatalf("寫入後十月總覽應先執行 1 步，實際 %d", octSteps)
+		}
+
+		a.reload()
+		for octSteps < 2 && jobs(a).stepDB() {
+		}
+		if octSteps != 2 {
+			t.Fatalf("一般完整刷新應在十月執行 1 步並衝突，實際總計 %d 步", octSteps)
+		}
+
+		a.showMonth("2026-11")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if octSteps != 2 {
+			t.Fatalf("切月後舊月總覽不應再重試，實際執行 %d 步", octSteps)
+		}
+		if novSteps != 1 {
+			t.Fatalf("切月後應補做 1 次十一月完整刷新，實際執行 %d 次", novSteps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "2026 年 11 月", "十一月便當")
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		wantTexts(t, tt, "現金，$-350")
+	})
+
+	t.Run("寫入送出後先排入一般完整刷新且遇衝突切月仍補做新月完整刷新並更新帳戶餘額", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "nov-base-sup-2", "2026-11-05", "十一月拉麵", 100_000)
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		var octSteps, novSteps int
+		a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			if req.Month == "2026-10" {
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &octSteps, nil)
+			}
+			return &scriptedStep[view.OverviewResult]{
+				real: real,
+				on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					novSteps++
+					return real.Step(ctx)
+				},
+			}
+		}
+
+		var writeErr error
+		a.write(screen.Submission{
+			ID: screen.NewID(),
+			Changes: []rules.Change{rules.NewTransaction{
+				TxID:      "oct-write-sup-2",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-12",
+					SubcategoryID:    "lunch",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月預先取代餐",
+					Amount:           250_000,
+					Currency:         "TWD",
+				},
+			}},
+		}, "已儲存", func(err error) { writeErr = err })
+		a.reload()
+
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行寫入")
+		}
+		if writeErr != nil {
+			t.Fatalf("寫入失敗：%v", writeErr)
+		}
+		if octSteps != 0 {
+			t.Fatalf("寫入後已被一般完整刷新取代，不應在 writeStep 內讀取總覽，實際 %d", octSteps)
+		}
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行取代用的十月一般完整刷新")
+		}
+		if octSteps != 1 {
+			t.Fatalf("一般完整刷新應在十月執行 1 步並衝突，實際 %d", octSteps)
+		}
+
+		a.showMonth("2026-11")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if octSteps != 1 {
+			t.Fatalf("切月後舊月總覽不應再重試，實際執行 %d 步", octSteps)
+		}
+		if novSteps != 1 {
+			t.Fatalf("切月後應補做 1 次十一月完整刷新，實際執行 %d 次", novSteps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "2026 年 11 月", "十一月拉麵")
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		wantTexts(t, tt, "現金，$-350")
+	})
 }
 
 func TestStartOverviewConflictAbortedByMonthSwitchLoadsAccounts(t *testing.T) {
@@ -1842,6 +1998,70 @@ func TestStartOverviewConflictAbortedByMonthSwitchLoadsAccounts(t *testing.T) {
 		}
 		if a.shell.retrying.Peek() {
 			t.Fatal("補刷完成後 retrying 應重置為 false")
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "2026 年 10 月", "十月啟動便當")
+
+		click(t, tt, "帳戶")
+		tt.Frame()
+		noTexts(t, tt, "讀不到帳戶", "載入中")
+		wantTexts(t, tt, "現金，$-120")
+	})
+
+	t.Run("啟動總覽被一般完整刷新取代且遇衝突切月仍補做新月完整刷新並載入帳戶", func(t *testing.T) {
+		dir := t.TempDir()
+		s := entrySettings()
+		seedLedger(t, dir, s)
+
+		a := newApp(t, dir)
+		a.defaults = &s
+		tt := tester(a)
+		t.Cleanup(func() {
+			if a.back != nil {
+				_ = a.back.store.Close()
+			}
+		})
+
+		var novSteps, octSteps int
+		a.hooks.overview = func(req view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			if req.Month == "2026-11" {
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &novSteps, nil)
+			}
+			return &scriptedStep[view.OverviewResult]{
+				real: real,
+				on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+					octSteps++
+					return real.Step(ctx)
+				},
+			}
+		}
+
+		a.start()
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行啟動與十一月首輪總覽")
+		}
+		if novSteps != 1 {
+			t.Fatalf("啟動十一月總覽應先執行 1 步，實際 %d", novSteps)
+		}
+
+		a.reload()
+		for novSteps < 2 && jobs(a).stepDB() {
+		}
+		if novSteps != 2 {
+			t.Fatalf("一般完整刷新應在十一月執行 1 步並衝突，實際總計 %d 步", novSteps)
+		}
+
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if novSteps != 2 {
+			t.Fatalf("切月後舊月總覽不應再重試，實際執行 %d 步", novSteps)
+		}
+		if octSteps != 1 {
+			t.Fatalf("切月後應補做 1 次十月完整刷新，實際執行 %d 次", octSteps)
 		}
 		noTexts(t, tt, "載入中", "讀不到這個月的帳")
 		wantTexts(t, tt, "2026 年 10 月", "十月啟動便當")

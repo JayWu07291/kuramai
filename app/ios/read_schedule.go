@@ -87,7 +87,7 @@ type readPlan[T any] struct {
 	staleDB      func() bool
 	staleUI      func() bool
 	staleRetry   func() bool
-	onStaleRetry func()
+	onStaleRetry func() bool
 	apply        func(val T, err error)
 	done         func()
 }
@@ -103,8 +103,7 @@ func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error,
 	}
 	if retry {
 		if plan.staleRetry != nil && plan.staleRetry() {
-			if plan.onStaleRetry != nil {
-				plan.onStaleRetry()
+			if plan.onStaleRetry != nil && plan.onStaleRetry() {
 				return
 			}
 			callDone(plan.done)
@@ -151,8 +150,7 @@ func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
 		val, retry, err = op.Step(ctx)
 	}, func() {
 		if skipped {
-			if abortedRetry && plan.onStaleRetry != nil && (plan.staleUI == nil || !plan.staleUI()) {
-				plan.onStaleRetry()
+			if abortedRetry && plan.onStaleRetry != nil && (plan.staleUI == nil || !plan.staleUI()) && plan.onStaleRetry() {
 				return
 			}
 			callDone(plan.done)

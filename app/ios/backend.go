@@ -285,6 +285,29 @@ func (s *overviewReadStep) Step(ctx context.Context) (reading, bool, error) {
 	return r, retry, r.err
 }
 
+type searchReading struct {
+	stamp    view.ReadStamp
+	settings rules.Settings
+	found    screen.SearchResults
+}
+
+type searchReadStep struct {
+	query string
+	op    readStep[view.SearchResult]
+}
+
+func (s *searchReadStep) Step(ctx context.Context) (searchReading, bool, error) {
+	res, retry, err := s.op.Step(ctx)
+	if retry || err != nil {
+		return searchReading{}, retry, err
+	}
+	return searchReading{
+		stamp:    res.Stamp,
+		settings: res.Settings,
+		found:    screen.BuildSearch(s.query, res.Rows, res.Settings),
+	}, false, nil
+}
+
 func (b *backend) read(ctx context.Context, f readFor, op readStep[view.OverviewResult]) (reading, bool) {
 	res, retry, err := op.Step(ctx)
 	if retry {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -515,6 +516,70 @@ func TestFeatureSearchIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 	tt.Frame()
 	noTexts(t, tt, "讀不到這個月的帳")
 	wantTexts(t, tt, "首頁炒飯")
+}
+
+func TestSearchReadStepBuildsResultsInStep(t *testing.T) {
+	a, _ := startedApp(t, func(*app) {})
+	if _, err := a.back.store.Commit(bg, []rules.Change{
+		rules.SaveMerchant{Merchant: rules.Merchant{ID: "bakery", Name: "新烘焙坊"}},
+		rules.NewTransaction{TxID: "srch-step-1", CreatedAt: noon(), Entry: rules.Expense{
+			Date: today, Item: "招牌便當", SubcategoryID: "lunch", MerchantID: "bakery",
+			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 180_000, Currency: "TWD",
+		}},
+	}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := view.SearchRequest{Query: "便當", Limit: ledger.NoLimit}
+	var steps int
+	step := &searchReadStep{
+		query: req.Query,
+		op:    scriptedConflict(a.back.store.StartSearchRead(req), 1, nil, &steps, nil),
+	}
+
+	got, retry, err := step.Step(bg)
+	if !retry || !errors.Is(err, view.ErrVersionConflict) {
+		t.Fatalf("衝突輪應回傳 retry=true 與 ErrVersionConflict，實際 retry=%v err=%v", retry, err)
+	}
+	if got.found.Ready || !got.stamp.IsZero() {
+		t.Fatalf("衝突輪不應預先組裝搜尋結果，實際 %+v", got)
+	}
+
+	got, retry, err = step.Step(bg)
+	if retry || err != nil {
+		t.Fatalf("成功輪應回傳 retry=false 與 nil，實際 retry=%v err=%v", retry, err)
+	}
+	if got.stamp.IsZero() {
+		t.Fatal("成功輪應保留快照 stamp")
+	}
+	if !got.found.Ready || got.found.Query != "便當" || got.found.Count != "1 筆" || got.found.Total != "合計 $-180" {
+		t.Fatalf("Step 應在背景組裝完整 SearchResults，實際 %+v", got.found)
+	}
+	if len(got.found.Groups) != 1 || len(got.found.Groups[0].Rows) != 1 || got.found.Groups[0].Rows[0].Title != "新烘焙坊・招牌便當" {
+		t.Fatalf("Step 組裝的分組與列不符，實際 %+v", got.found.Groups)
+	}
+	hasBakery := false
+	for _, m := range got.settings.Merchants {
+		if m.ID == "bakery" && m.Name == "新烘焙坊" {
+			hasBakery = true
+		}
+	}
+	if !hasBakery {
+		t.Fatalf("Step 應帶回同快照設定的店家，實際 %+v", got.settings.Merchants)
+	}
+
+	boom := errors.New("搜尋讀取失敗")
+	errStep := &searchReadStep{
+		query: req.Query,
+		op:    errorStep[view.SearchResult](boom, nil),
+	}
+	got, retry, err = errStep.Step(bg)
+	if retry || !errors.Is(err, boom) {
+		t.Fatalf("失敗輪應原樣回傳錯誤，實際 retry=%v err=%v", retry, err)
+	}
+	if got.found.Ready || !got.stamp.IsZero() {
+		t.Fatalf("失敗輪不應組裝搜尋結果，實際 %+v", got)
+	}
 }
 
 func TestFeatureAccountDetailHeaderBalanceMatchesTransactionsAfterExternalCommit(t *testing.T) {
