@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -47,6 +48,8 @@ type accountsUI struct {
 	saleShakes     [2]*ui.Animated
 	openingShake   *ui.Animated
 	dateDialogOpen bool
+	busy           *ui.Signal[bool]
+	order          readOrder
 }
 
 type categoriesUI struct {
@@ -65,6 +68,7 @@ type homeUI struct {
 	dayDir         float32
 	flyGen         int
 	cancelPick     func()
+	searchOrder    readOrder
 }
 
 type pendingWrite struct {
@@ -103,14 +107,17 @@ func (pw *pendingWrite) run() {
 }
 
 type bgState struct {
-	cancelPush func()
-	pushing    int
-	syncing    int
-	sync       syncGate
-	writing    int
-	pending    []*pendingWrite
-	background atomic.Bool
-	task       io.Closer
+	cancelPush    func()
+	pushing       int
+	syncing       int
+	sync          syncGate
+	writing       int
+	pending       []*pendingWrite
+	overview      readOrder
+	month         readOrder
+	settingsStamp view.ReadStamp
+	background    atomic.Bool
+	task          io.Closer
 }
 
 func (b *bgState) busy() bool {
@@ -152,6 +159,7 @@ type app struct {
 	back     *backend
 	backPtr  atomic.Pointer[backend]
 	defaults *rules.Settings
+	hooks    readHooks
 
 	bg    bgState
 	shell shellUI
@@ -191,6 +199,7 @@ func (a *app) initSignals() {
 	a.accounts.askingArch = ui.NewSignal(false)
 	a.accounts.pad = ui.NewSignal(false)
 	a.accounts.leaving = ui.NewSignal("")
+	a.accounts.busy = ui.NewSignal(false)
 
 	a.categories.manageTab = ui.NewSignal(manageKind)
 	a.categories.showArchived = ui.NewSignal(false)
@@ -255,7 +264,7 @@ func (a *app) archiveAndLeave() {
 		}
 		closed = true
 		a.state.CloseAccountForms()
-		a.state.CloseAccount()
+		a.closeAccount()
 		a.accounts.settleOpen.Set(false)
 	}
 	pw := a.newPendingWrite(func() {

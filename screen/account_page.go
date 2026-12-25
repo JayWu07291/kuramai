@@ -86,7 +86,13 @@ func (a *App) AccountDetailFailed(id string, err error) {
 }
 
 func (a *App) buildAccountPage() {
-	s, ok := a.accountSummary(a.AccountsState.accountPageID.Peek())
+	id := a.AccountsState.accountPageID.Peek()
+	s, ok := a.accountSummary(id)
+	d := a.AccountsState.AccountDetail.Peek()
+	hasDetail := d != nil && d.Summary.Account.ID == id && a.AccountsState.detailError == ""
+	if hasDetail {
+		s, ok = d.Summary, true
+	}
 	if !ok {
 		a.AccountsState.AccountPage.Set(nil)
 		return
@@ -111,7 +117,7 @@ func (a *App) buildAccountPage() {
 		page.Actions = actionsOf(p)
 	}
 	page.Error = a.AccountsState.detailError
-	if d := a.AccountsState.AccountDetail.Peek(); d != nil && d.Summary.Account.ID == p.ID && a.AccountsState.detailError == "" {
+	if hasDetail {
 		months, err := accountMonths(*d, p, namesOf(a.settingsBase.Peek()))
 		page.Ready, page.Months = true, months
 		if err != nil {

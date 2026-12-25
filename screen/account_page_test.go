@@ -244,3 +244,28 @@ func TestAFailedDetailReadShowsOnTheAccountPage(t *testing.T) {
 		t.Errorf("帳戶頁 %+v", p)
 	}
 }
+
+func TestAccountPageUsesDetailSummaryOverStaleAccountsData(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccount("cash")
+	d := cashDetail(t)
+	d.Summary.Balance = -680_000
+	a.SetAccountDetail(d)
+
+	p := a.AccountsState.AccountPage.Get()
+	if p == nil || !p.Ready || p.Big != "$-680" {
+		t.Fatalf("帳戶頁應使用詳細資料的餘額，實際 %+v", p)
+	}
+	if got := a.AccountsState.Accounts.Get().Groups[0].Rows[0].Amount; got != "$0" {
+		t.Errorf("帳戶列表餘額不應被單一帳戶讀取改寫，實際 %q，要 %q", got, "$0")
+	}
+}
+
+func TestFailedDetailOfAnotherAccountIsIgnored(t *testing.T) {
+	a := pageApp(t)
+	a.OpenAccount("esun")
+	a.AccountDetailFailed("cash", errors.New("舊帳戶失敗"))
+	if p := a.AccountsState.AccountPage.Get(); p == nil || p.Name != "玉山" || p.Error != "" {
+		t.Errorf("舊帳戶錯誤不得蓋掉目前帳戶，實際 %+v", p)
+	}
+}

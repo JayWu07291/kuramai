@@ -31,7 +31,9 @@ func (a *app) watchStats() {
 	ui.Watch(func() string { return a.statsFor().key() }, func(key, _ string) {
 		if key != "" {
 			a.reloadStats()
+			return
 		}
+		a.stats.order.nextReload()
 	})
 }
 

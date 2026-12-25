@@ -2,7 +2,6 @@ package view
 
 import (
 	"cmp"
-	"context"
 	"errors"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -309,23 +308,4 @@ type ExportRow struct {
 	AccountLabel    string
 	Tags            string
 	Note            string
-}
-
-type LedgerReader interface {
-	LedgerVersion(ctx context.Context) (int64, error)
-	Settings(ctx context.Context) (rules.Settings, error)
-	HomeMonth(ctx context.Context, month string) (HomeMonthData, error)
-	CalendarMonth(ctx context.Context, month string) (CalendarMonthData, error)
-	Search(ctx context.Context, query string, limit int) ([]TransactionView, error)
-	Streak(ctx context.Context, today string) (StreakInfo, error)
-	Accounts(ctx context.Context) (AccountsData, error)
-	AccountDetail(ctx context.Context, accountID string) (AccountDetailData, error)
-	AccountBalanceAt(ctx context.Context, accountID, date, excludeTxID string) (int64, error)
-	Stats(ctx context.Context, q StatsQuery) (StatsData, error)
-	StatsDrillDown(ctx context.Context, filter StatsDrillFilter) ([]TransactionView, error)
-	BudgetStatus(ctx context.Context, month, today string, set rules.Settings) (BudgetStatus, error)
-	RecurringList(ctx context.Context) ([]rules.RecurringRule, error)
-	ItemUsage(ctx context.Context, subcategoryID string) (rules.ItemUsage, error)
-	SubcategoryUses(ctx context.Context) (rules.Uses, error)
-	MerchantTagUses(ctx context.Context) (rules.MerchantTagUses, error)
 }

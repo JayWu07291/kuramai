@@ -219,11 +219,29 @@ func fillCachedRates(client *rates.Client, days []rules.RateDay, dst *rules.Rate
 
 type readFor struct {
 	month, today, query, account string
+	monthSeq                     uint64
+	accountMark                  uint64
+	searchMark                   uint64
+	statsMark                    uint64
 	stats                        statsFor
+}
+
+func (f readFor) request() view.OverviewRequest {
+	req := view.OverviewRequest{
+		Month:     f.month,
+		Today:     f.today,
+		AccountID: f.account,
+		Stats:     f.stats.request(),
+	}
+	if f.query != "" {
+		req.Search = &view.SearchRequest{Query: f.query, Limit: ledger.NoLimit}
+	}
+	return req
 }
 
 type reading struct {
 	readFor
+	stamp     view.ReadStamp
 	settings  rules.Settings
 	subUses   rules.Uses
 	mtUses    rules.MerchantTagUses
@@ -239,14 +257,9 @@ type reading struct {
 	keyID     string
 	sync      ksync.SyncState
 	version   int64
-	stats     statsReading
+	stats     *view.StatsResult
 	err       error
 }
-
-const (
-	readConsistencyAttempts = 3
-	readConflictRetries     = 3
-)
 
 func readError(err error) error {
 	if errors.Is(err, view.ErrVersionConflict) {
@@ -255,127 +268,172 @@ func readError(err error) error {
 	return err
 }
 
-func shouldRetryConflict(err error, attempt int) bool {
-	return errors.Is(err, view.ErrVersionConflict) && attempt < readConflictRetries
-}
-
-type ledgerReader interface {
-	view.LedgerReader
-	FirstTransactionDate(ctx context.Context) (string, error)
-}
-
-func readConsistent[T any](ctx context.Context, reader ledgerReader, read func() (T, error)) (T, int64, error) {
-	var zero T
-	for range readConsistencyAttempts {
-		vBefore, err := reader.LedgerVersion(ctx)
-		if err != nil {
-			return zero, 0, err
-		}
-		val, err := read()
-		if err != nil {
-			return val, 0, err
-		}
-		vAfter, err := reader.LedgerVersion(ctx)
-		if err != nil {
-			return zero, 0, err
-		}
-		if vBefore == vAfter {
-			return val, vAfter, nil
-		}
-	}
-	return zero, 0, view.ErrVersionConflict
-}
-
 func (b *backend) syncMeta() (ksync.SyncState, string, bool, error) {
 	st, err := b.coord.State()
 	keyID, paired := b.syncKey()
 	return st, keyID, paired, err
 }
 
-func (b *backend) read(ctx context.Context, f readFor) reading {
-	return readLedger(ctx, b.store, f, b.syncMeta)
+type overviewReadStep struct {
+	b  *backend
+	f  readFor
+	op readStep[view.OverviewResult]
 }
 
-func readLedger(ctx context.Context, reader ledgerReader, f readFor, syncMeta func() (ksync.SyncState, string, bool, error)) reading {
-	r, ver, err := readConsistent(ctx, reader, func() (reading, error) {
-		r := reading{readFor: f}
-		var errs [8]error
-		r.settings, errs[0] = reader.Settings(ctx)
-		r.subUses, errs[1] = reader.SubcategoryUses(ctx)
-		r.mtUses, errs[2] = reader.MerchantTagUses(ctx)
-		r.home, errs[3] = reader.HomeMonth(ctx, f.month)
-		r.accounts, errs[4] = reader.Accounts(ctx)
-		r.streak, errs[5] = reader.Streak(ctx, f.today)
-		if errs[0] == nil {
-			r.budget, errs[6] = reader.BudgetStatus(ctx, f.month, f.today, r.settings)
-		}
-		if f.query != "" {
-			var rows []view.TransactionView
-			if rows, r.findErr = reader.Search(ctx, f.query, ledger.NoLimit); r.findErr == nil {
-				r.found = screen.BuildSearch(f.query, rows, r.settings)
-			}
-		}
-		if f.account != "" {
-			if d, derr := reader.AccountDetail(ctx, f.account); derr != nil {
-				r.detailErr = derr
-			} else {
-				r.detail = &d
-			}
-		}
-		r.sync, r.keyID, r.paired, errs[7] = syncMeta()
-		r.stats = readStatsFrom(ctx, reader, f.stats, r.settings, errs[0])
-		return r, errors.Join(errs[:]...)
-	})
-	r.readFor = f
-	r.version = ver
-	r.err = err
-	return r
+func (s *overviewReadStep) Step(ctx context.Context) (reading, bool, error) {
+	r, retry := s.b.read(ctx, s.f, s.op)
+	return r, retry, r.err
 }
 
-func (r reading) apply(st *screen.App) {
+type searchReading struct {
+	stamp    view.ReadStamp
+	settings rules.Settings
+	found    screen.SearchResults
+}
+
+type searchReadStep struct {
+	query string
+	op    readStep[view.SearchResult]
+}
+
+func (s *searchReadStep) Step(ctx context.Context) (searchReading, bool, error) {
+	res, retry, err := s.op.Step(ctx)
+	if retry || err != nil {
+		return searchReading{}, retry, err
+	}
+	return searchReading{
+		stamp:    res.Stamp,
+		settings: res.Settings,
+		found:    screen.BuildSearch(s.query, res.Rows, res.Settings),
+	}, false, nil
+}
+
+func (b *backend) read(ctx context.Context, f readFor, op readStep[view.OverviewResult]) (reading, bool) {
+	res, retry, err := op.Step(ctx)
+	if retry {
+		return reading{readFor: f, err: err}, true
+	}
+	if err != nil {
+		return reading{readFor: f, err: err}, false
+	}
+	syncState, keyID, paired, syncErr := b.syncMeta()
+	if syncErr != nil {
+		return reading{readFor: f, err: syncErr}, false
+	}
+	r := reading{
+		readFor:   f,
+		stamp:     res.Stamp,
+		settings:  res.Settings,
+		subUses:   res.SubcategoryUses,
+		mtUses:    res.MerchantTagUses,
+		home:      res.Home,
+		accounts:  res.Accounts,
+		detail:    res.Account,
+		detailErr: res.AccountErr,
+		streak:    res.Streak,
+		budget:    res.Budget,
+		findErr:   res.SearchErr,
+		paired:    paired,
+		keyID:     keyID,
+		sync:      syncState,
+		version:   res.Stamp.Version,
+		stats:     res.Stats,
+	}
+	if res.Search != nil && res.SearchErr == nil {
+		r.found = screen.BuildSearch(f.query, res.Search.Rows, res.Search.Settings)
+	}
+	return r, false
+}
+
+func (a *app) acceptSettingsStamp(stamp view.ReadStamp) bool {
+	if !stamp.IsZero() && !a.bg.settingsStamp.IsZero() {
+		if cmp, ok := stamp.Compare(a.bg.settingsStamp); ok && cmp < 0 {
+			return false
+		}
+	}
+	if !stamp.IsZero() {
+		a.bg.settingsStamp = stamp
+	}
+	return true
+}
+
+func (a *app) applySettingsBase(stamp view.ReadStamp, set rules.Settings) {
+	if !a.acceptSettingsStamp(stamp) {
+		return
+	}
+	a.state.SetSettingsBase(set)
+}
+
+func (a *app) applyFullSettings(stamp view.ReadStamp, set rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) bool {
+	if !a.acceptSettingsStamp(stamp) {
+		return false
+	}
+	a.state.SetSettings(set, subUses, mtUses)
+	return true
+}
+
+func (r reading) apply(a *app) {
+	st := &a.state
+	monthMatches := r.month == st.HomeState.Month.Peek() && a.bg.month.isCurrent(r.monthSeq)
+	accountOpen := r.account != "" && r.account == ui.Untrack(st.AccountPageID)
+	searchOpen := r.query != "" && r.query == st.HomeState.SearchQuery.Peek()
+	statsOpen := r.readFor.stats.active && r.readFor.stats.key() == ui.Untrack(a.statsFor).key()
 	if r.err != nil {
 		err := readError(r.err)
-		if r.month == st.HomeState.Month.Peek() {
+		conflict := errors.Is(r.err, view.ErrVersionConflict)
+		if monthMatches {
 			st.SetHomeError(err.Error())
 		}
 		st.AccountsFailed(err)
-		if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
-			st.AccountDetailFailed(r.account, err)
+		if accountOpen {
+			if conflict {
+				if a.accounts.order.claimOverview(r.accountMark) {
+					st.AccountDetailFailed(r.account, err)
+				}
+			} else if a.accounts.order.reloadMark() == r.accountMark {
+				st.AccountDetailFailed(r.account, err)
+			}
 		}
-		if r.readFor.stats.active && errors.Is(r.err, view.ErrVersionConflict) {
-			failedStatsReading(r.readFor.stats, err).apply(st)
+		if searchOpen && conflict && a.home.searchOrder.claimOverview(r.searchMark) {
+			st.SearchFailed(r.query, err)
+		}
+		if statsOpen && conflict && a.stats.order.claimOverview(r.statsMark) {
+			a.applyStatsError(r.readFor.stats, r.err)
 		}
 		return
 	}
-	st.SetSettings(r.settings, r.subUses, r.mtUses)
-	st.RefreshSettingsDomains()
-	if !st.SetHomeMonth(r.home) {
+	if a.applyFullSettings(r.stamp, r.settings, r.subUses, r.mtUses) {
+		st.RefreshSettingsDomains()
+	}
+	if !monthMatches || !st.SetHomeMonth(r.home) {
 		st.RefreshHome()
 	}
 	st.SetAccounts(r.accounts)
-	if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
+	if accountOpen && a.accounts.order.claimOverview(r.accountMark) {
 		if r.detail != nil {
 			st.SetAccountDetail(*r.detail)
 		}
-		st.AccountDetailFailed(r.account, r.detailErr)
+		st.AccountDetailFailed(r.account, readError(r.detailErr))
 	}
 	today := ui.Untrack(st.Today)
 	if r.today == today {
 		st.SetStreak(r.streak)
 	}
-	if r.month == st.HomeState.Month.Peek() && r.today == today {
+	if monthMatches && r.today == today {
 		st.SetBudget(r.budget)
 	}
-	switch {
-	case r.findErr != nil:
-		st.SearchFailed(r.query, r.findErr)
-	case r.query != "":
-		st.ShowSearch(r.found)
+	if searchOpen && a.home.searchOrder.claimOverview(r.searchMark) {
+		if r.findErr != nil {
+			st.SearchFailed(r.query, readError(r.findErr))
+		} else {
+			st.ShowSearch(r.found)
+		}
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
 	st.SetSyncKey(r.keyID)
-	r.stats.version = r.version
-	r.stats.apply(st)
+	if r.stats != nil && statsOpen && a.stats.order.claimOverview(r.statsMark) {
+		a.applyStatsResult(r.readFor.stats, *r.stats)
+	}
 }
 
 type syncReading struct {
@@ -401,73 +459,33 @@ func (r syncReading) apply(st *screen.App) {
 	st.SetSyncKey(r.keyID)
 }
 
-type monthReading struct {
-	month  string
-	today  string
-	home   view.HomeMonthData
-	budget view.BudgetStatus
-	err    error
-}
-
-func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
-	return readMonthFrom(ctx, b.store, month, today)
-}
-
-func readMonthFrom(ctx context.Context, reader ledgerReader, month, today string) monthReading {
-	r, _, err := readConsistent(ctx, reader, func() (monthReading, error) {
-		home, err1 := reader.HomeMonth(ctx, month)
-		set, err2 := reader.Settings(ctx)
-		var budget view.BudgetStatus
-		var err3 error
-		if err2 == nil {
-			budget, err3 = reader.BudgetStatus(ctx, month, today, set)
-		}
-		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2, err3)
-	})
-	r.month, r.today, r.err = month, today, err
-	return r
-}
-
-func (r monthReading) apply(st *screen.App) {
-	if r.month != st.HomeState.Month.Peek() {
+func (a *app) applyMonthResult(month, today string, res view.MonthResult, err error) {
+	st := &a.state
+	if month != st.HomeState.Month.Peek() {
 		return
 	}
-	if r.err != nil {
-		st.SetHomeError(readError(r.err).Error())
-		return
-	}
-	st.SetHomeMonth(r.home)
-	if r.today == ui.Untrack(st.Today) {
-		st.SetBudget(r.budget)
-	}
-}
-
-type accountReading struct {
-	account string
-	detail  *view.AccountDetailData
-	err     error
-}
-
-func (b *backend) readAccount(ctx context.Context, account string) accountReading {
-	if account == "" {
-		return accountReading{}
-	}
-	d, err := b.store.AccountDetail(ctx, account)
 	if err != nil {
-		return accountReading{account: account, err: err}
+		st.SetHomeError(readError(err).Error())
+		return
 	}
-	return accountReading{account: account, detail: &d}
+	a.applySettingsBase(res.Stamp, res.Settings)
+	st.SetHomeMonth(res.Home)
+	if today == ui.Untrack(st.Today) {
+		st.SetBudget(res.Budget)
+	}
 }
 
-func (r accountReading) apply(st *screen.App) {
-	if r.account == "" || r.account != ui.Untrack(st.AccountPageID) {
+func (a *app) applyAccountResult(account string, res view.AccountResult, err error) {
+	st := &a.state
+	if account == "" || account != ui.Untrack(st.AccountPageID) {
 		return
 	}
-	if r.err != nil {
-		st.AccountDetailFailed(r.account, r.err)
+	if err != nil {
+		st.AccountDetailFailed(account, readError(err))
 		return
 	}
-	if r.detail != nil {
-		st.SetAccountDetail(*r.detail)
+	if !res.Stamp.IsZero() {
+		a.applySettingsBase(res.Stamp, res.Settings)
 	}
+	st.SetAccountDetail(res.Detail)
 }

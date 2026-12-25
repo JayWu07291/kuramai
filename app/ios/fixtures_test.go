@@ -357,3 +357,15 @@ func entryApp(t *testing.T) (*app, *appTester) {
 	tt.Advance(settleTime)
 	return a, tt
 }
+
+func commitExpense(t *testing.T, a *app, id, date, item string, amount int64) {
+	t.Helper()
+	if _, err := a.back.store.Commit(bg, []rules.Change{
+		rules.NewTransaction{TxID: id, CreatedAt: noon(), Entry: rules.Expense{
+			Date: date, Item: item, SubcategoryID: "lunch", PaymentAccountID: "cash",
+			PaymentMethod: rules.MethodCash, Amount: amount, Currency: "TWD",
+		}},
+	}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+}
