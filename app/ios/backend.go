@@ -222,6 +222,19 @@ type readFor struct {
 	stats                        statsFor
 }
 
+func (f readFor) request() view.OverviewRequest {
+	req := view.OverviewRequest{
+		Month:     f.month,
+		Today:     f.today,
+		AccountID: f.account,
+		Stats:     f.stats.request(),
+	}
+	if f.query != "" {
+		req.Search = &view.SearchRequest{Query: f.query, Limit: ledger.NoLimit}
+	}
+	return req
+}
+
 type reading struct {
 	readFor
 	settings  rules.Settings
@@ -259,6 +272,10 @@ func shouldRetryConflict(err error, attempt int) bool {
 	return errors.Is(err, view.ErrVersionConflict) && attempt < readConflictRetries
 }
 
+type readStep[T any] interface {
+	Step(context.Context) (T, bool, error)
+}
+
 type ledgerReader interface {
 	view.LedgerReader
 	FirstTransactionDate(ctx context.Context) (string, error)
@@ -292,8 +309,40 @@ func (b *backend) syncMeta() (ksync.SyncState, string, bool, error) {
 	return st, keyID, paired, err
 }
 
-func (b *backend) read(ctx context.Context, f readFor) reading {
-	return readLedger(ctx, b.store, f, b.syncMeta)
+func (b *backend) read(ctx context.Context, f readFor, op readStep[view.OverviewResult]) (reading, bool) {
+	res, retry, err := op.Step(ctx)
+	if retry {
+		return reading{readFor: f, err: err}, true
+	}
+	if err != nil {
+		return reading{readFor: f, err: err}, false
+	}
+	syncState, keyID, paired, syncErr := b.syncMeta()
+	if syncErr != nil {
+		return reading{readFor: f, err: syncErr}, false
+	}
+	r := reading{
+		readFor:   f,
+		settings:  res.Settings,
+		subUses:   res.SubcategoryUses,
+		mtUses:    res.MerchantTagUses,
+		home:      res.Home,
+		accounts:  res.Accounts,
+		detail:    res.Account,
+		detailErr: res.AccountErr,
+		streak:    res.Streak,
+		budget:    res.Budget,
+		findErr:   res.SearchErr,
+		paired:    paired,
+		keyID:     keyID,
+		sync:      syncState,
+		version:   res.Stamp.Version,
+		stats:     statsReadingFromResult(f.stats, res.Stats),
+	}
+	if res.Search != nil && res.SearchErr == nil {
+		r.found = screen.BuildSearch(f.query, res.Search.Rows, res.Search.Settings)
+	}
+	return r, false
 }
 
 func readLedger(ctx context.Context, reader ledgerReader, f readFor, syncMeta func() (ksync.SyncState, string, bool, error)) reading {
@@ -357,7 +406,7 @@ func (r reading) apply(st *screen.App) {
 		if r.detail != nil {
 			st.SetAccountDetail(*r.detail)
 		}
-		st.AccountDetailFailed(r.account, r.detailErr)
+		st.AccountDetailFailed(r.account, readError(r.detailErr))
 	}
 	today := ui.Untrack(st.Today)
 	if r.today == today {
@@ -368,7 +417,7 @@ func (r reading) apply(st *screen.App) {
 	}
 	switch {
 	case r.findErr != nil:
-		st.SearchFailed(r.query, r.findErr)
+		st.SearchFailed(r.query, readError(r.findErr))
 	case r.query != "":
 		st.ShowSearch(r.found)
 	}
@@ -402,15 +451,29 @@ func (r syncReading) apply(st *screen.App) {
 }
 
 type monthReading struct {
-	month  string
-	today  string
-	home   view.HomeMonthData
-	budget view.BudgetStatus
-	err    error
+	month    string
+	today    string
+	settings rules.Settings
+	home     view.HomeMonthData
+	budget   view.BudgetStatus
+	err      error
 }
 
-func (b *backend) readMonth(ctx context.Context, month, today string) monthReading {
-	return readMonthFrom(ctx, b.store, month, today)
+func (b *backend) readMonth(ctx context.Context, month, today string, op readStep[view.MonthResult]) (monthReading, bool) {
+	res, retry, err := op.Step(ctx)
+	if retry {
+		return monthReading{month: month, today: today, err: err}, true
+	}
+	if err != nil {
+		return monthReading{month: month, today: today, err: err}, false
+	}
+	return monthReading{
+		month:    month,
+		today:    today,
+		settings: res.Settings,
+		home:     res.Home,
+		budget:   res.Budget,
+	}, false
 }
 
 func readMonthFrom(ctx context.Context, reader ledgerReader, month, today string) monthReading {
@@ -422,7 +485,7 @@ func readMonthFrom(ctx context.Context, reader ledgerReader, month, today string
 		if err2 == nil {
 			budget, err3 = reader.BudgetStatus(ctx, month, today, set)
 		}
-		return monthReading{month: month, today: today, home: home, budget: budget}, errors.Join(err1, err2, err3)
+		return monthReading{month: month, today: today, settings: set, home: home, budget: budget}, errors.Join(err1, err2, err3)
 	})
 	r.month, r.today, r.err = month, today, err
 	return r
@@ -436,6 +499,7 @@ func (r monthReading) apply(st *screen.App) {
 		st.SetHomeError(readError(r.err).Error())
 		return
 	}
+	st.SetSettingsBase(r.settings)
 	st.SetHomeMonth(r.home)
 	if r.today == ui.Untrack(st.Today) {
 		st.SetBudget(r.budget)

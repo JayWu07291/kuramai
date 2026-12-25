@@ -52,6 +52,19 @@ func (a *app) statsFor() statsFor {
 	return f
 }
 
+func (f statsFor) request() *view.StatsRequest {
+	if !f.active {
+		return nil
+	}
+	return &view.StatsRequest{
+		Query:       f.query,
+		Prev:        f.prev,
+		Drill:       f.drill,
+		BudgetMonth: f.budget,
+		Today:       f.today,
+	}
+}
+
 type statsReading struct {
 	statsFor
 	version        int64
@@ -68,6 +81,30 @@ type statsReading struct {
 
 func failedStatsReading(f statsFor, err error) statsReading {
 	return statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
+}
+
+func statsReadingFromResult(f statsFor, res *view.StatsResult) statsReading {
+	if !f.active || res == nil {
+		return statsReading{statsFor: f}
+	}
+	r := statsReading{
+		statsFor:     f,
+		version:      res.Stamp.Version,
+		data:         res.Data,
+		rows:         res.DrillRows,
+		budgetStatus: res.BudgetStatus,
+		budgetSpent:  res.BudgetSpent,
+		thisBudget:   res.ThisMonthBudget,
+		first:        res.FirstTransactionDate,
+		err:          res.StatsErr,
+		drillErr:     res.DrillErr,
+		budgetErr:    res.BudgetErr,
+		thisErr:      res.ThisMonthBudgetErr,
+	}
+	if res.PrevData != nil {
+		r.prevData = *res.PrevData
+	}
+	return r
 }
 
 func readStatsFrom(ctx context.Context, reader ledgerReader, f statsFor, set rules.Settings, setErr error) statsReading {

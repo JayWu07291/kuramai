@@ -212,3 +212,40 @@ func TestExplicitDomainRefreshMethodsAreScoped(t *testing.T) {
 	wantHomeTitle(t, a, "RefreshHome 應重建 Home", "鼎泰豐二店・小籠包")
 	wantAccountTitle(t, a, "RefreshHome 不應重建 AccountPage", "鼎泰豐・小籠包")
 }
+
+func TestSetSettingsBasePreservesUsageAndDoesNotRebuildOtherDomains(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	base := settingsFixture()
+	subUses := usesOf("dinner", 9)
+	mtUses := merchantTagUses(usesOf("bakery", 5), usesOf("camp", 7))
+
+	a.ApplySettings(base, subUses, mtUses)
+	f := openAllFiveDomains(t, a)
+
+	updated := updatedSettingsFixture(base)
+	a.SetSettingsBase(updated)
+
+	if !a.SettingsReady() {
+		t.Fatal("SetSettingsBase 應將 settingsReady 設為 true")
+	}
+	if got := a.LedgerSettings().Tags; len(got) != len(updated.Tags) {
+		t.Fatalf("SetSettingsBase 應更新 settingsBase，標籤數 = %d，要 %d", len(got), len(updated.Tags))
+	}
+	if got := len(a.CategoriesState.Categories.Peek().Tags); got != len(base.Tags) {
+		t.Errorf("SetSettingsBase 不應隱式更新 Categories，標籤數 = %d，要 %d", got, len(base.Tags))
+	}
+	wantAccountTitle(t, a, "SetSettingsBase 不應隱式重建 AccountPage", "鼎泰豐・小籠包")
+	wantHomeTitle(t, a, "SetSettingsBase 不應隱式重建 Home", "鼎泰豐・小籠包")
+	if f.PastCount() != 1 {
+		t.Errorf("SetSettingsBase 不應隱式更新 RecurringForm 游標，PastCount = %d，要 1", f.PastCount())
+	}
+
+	a.CloseEntry()
+	a.OpenEntry(today)
+	if got := names(a.EntryState.Entry.Peek().Subcategories())[0]; got != "晚餐" {
+		t.Errorf("SetSettingsBase 應保留快取的子類別使用次數，首項 = %q，要 %q", got, "晚餐")
+	}
+	if got := names(a.EntryState.Entry.Peek().Tags())[0]; got != "露營" {
+		t.Errorf("SetSettingsBase 應保留快取的標籤使用次數，首項 = %q，要 %q", got, "露營")
+	}
+}
