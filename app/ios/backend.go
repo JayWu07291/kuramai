@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,16 +37,47 @@ type uploadGuard struct {
 	mu          sync.Mutex
 	cause       error
 	unconfirmed atomic.Bool
+	stateLosses atomic.Uint64
+	pulledAfter atomic.Uint64
 }
 
-func (g *uploadGuard) send(upload func() (bool, error)) (bool, error) {
+var errPullFirst = fmt.Errorf("%w：要先拉取雲端才能上傳", ksync.ErrStateUnknown)
+
+func (g *uploadGuard) requirePull() { g.stateLosses.Add(1) }
+
+func (g *uploadGuard) pullRequired() bool { return g.stateLosses.Load() != g.pulledAfter.Load() }
+
+func (g *uploadGuard) blocked() bool { return g.unconfirmed.Load() || g.pullRequired() }
+
+func (g *uploadGuard) noteStateLoss(err error) {
+	if errors.Is(err, ksync.ErrStateUnknown) {
+		g.requirePull()
+	}
+}
+
+func isServerError(err error) bool {
+	var status ksync.HTTPStatusError
+	return errors.As(err, &status) && status.Status >= http.StatusInternalServerError
+}
+
+func isUnconfirmed(err error) bool { return isNetwork(err) || isServerError(err) }
+
+func (g *uploadGuard) send(needed, upload func() (bool, error)) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if ok, err := needed(); err != nil || !ok {
+		g.noteStateLoss(err)
+		return false, err
+	}
 	if g.cause != nil {
 		return false, g.cause
 	}
+	if g.pullRequired() {
+		return false, errPullFirst
+	}
 	uploaded, err := upload()
-	if err != nil && (uploaded || isNetwork(err)) {
+	g.noteStateLoss(err)
+	if err != nil && (uploaded || isUnconfirmed(err)) {
 		g.cause = err
 		g.unconfirmed.Store(true)
 	}
@@ -55,16 +87,20 @@ func (g *uploadGuard) send(upload func() (bool, error)) (bool, error) {
 func (g *uploadGuard) confirm(check func() error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	losses := g.stateLosses.Load()
 	if err := check(); err != nil {
+		g.noteStateLoss(err)
 		return err
 	}
 	g.cause = nil
 	g.unconfirmed.Store(false)
+	g.pulledAfter.Store(losses)
 	return nil
 }
 
 type uploadError struct {
 	uploaded bool
+	reported bool
 	err      error
 }
 
@@ -122,6 +158,12 @@ type syncProbe struct {
 }
 
 func (b *backend) probeSync() syncProbe {
+	p := b.readProbe()
+	b.upload.noteStateLoss(p.paused())
+	return p
+}
+
+func (b *backend) readProbe() syncProbe {
 	c, err := b.creds.Load(b.env)
 	p := syncProbe{keyID: c.KeyID}
 	switch {
@@ -234,6 +276,10 @@ func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta
 			return d, err
 		}
 	}
+	if step.before.pairing != screen.PairingConfirmed {
+		d.syncChanged = d.syncChanged || b.syncChangedSince(step.before)
+		return d, nil
+	}
 	uploaded, err := b.push(ctx, step.pushOptions())
 	if err == nil && !uploaded && step.online && !step.isBackground() {
 		b.coord.CleanupIfDue(ctx)
@@ -246,15 +292,13 @@ func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta
 }
 
 func (b *backend) push(ctx context.Context, opts ksync.PushOptions) (bool, error) {
-	p := b.probeSync()
-	if err := p.paused(); err != nil || p.pairing == screen.PairingNone {
-		return false, err
-	}
-	dirty, err := b.unsynced(ctx)
-	if err != nil || !dirty {
-		return false, err
-	}
 	return b.upload.send(func() (bool, error) {
+		p := b.probeSync()
+		if err := p.paused(); err != nil || p.pairing == screen.PairingNone {
+			return false, err
+		}
+		return b.unsynced(ctx)
+	}, func() (bool, error) {
 		res, err := b.coord.PushWithOptions(ctx, opts)
 		return res.Uploaded, err
 	})

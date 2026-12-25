@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -171,5 +172,21 @@ func TestARevokedTokenReportsAuthFailedOnEveryOperation(t *testing.T) {
 		if !errors.Is(err, ErrAuthFailed) {
 			t.Errorf("%s 得到 %v，要 ErrAuthFailed", name, err)
 		}
+	}
+}
+
+func TestAnUnexpectedStatusIsReportedWithItsCodeAndMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "Bad Gateway", http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewS3Client(S3Config{Endpoint: srv.URL, Bucket: "b", AccessKeyID: "a", SecretAccessKey: "s"})
+	err := c.PutObjectIfNoneMatch(bg, "snapshots/0000000001.enc", nil)
+	var status HTTPStatusError
+	if !errors.As(err, &status) || status.Status != http.StatusBadGateway {
+		t.Errorf("HTTP 502 得到 %#v，要帶狀態碼 502 的 HTTPStatusError", err)
+	}
+	if want := "PutObject snapshots/0000000001.enc：HTTP 502 Bad Gateway"; err == nil || err.Error() != want {
+		t.Errorf("錯誤文字是 %v，要 %q", err, want)
 	}
 }

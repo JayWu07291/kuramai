@@ -333,7 +333,7 @@ func (a *app) syncWithAll(done []func(error)) {
 		}
 		var upload *uploadError
 		if errors.As(syncErr, &upload) {
-			a.uploadFailed(upload.uploaded, upload.err)
+			upload.reported = a.uploadFailed(upload.uploaded, online, upload.err)
 		} else {
 			a.syncFailed(syncErr)
 		}
@@ -400,20 +400,21 @@ func (a *app) syncFailed(err error) {
 	a.showError("同步沒有完成：" + err.Error())
 }
 
-func (a *app) uploadFailed(uploaded bool, err error) {
+func (a *app) uploadFailed(uploaded, startedOnline bool, err error) (reported bool) {
 	switch {
 	case err == nil:
-		return
+		return false
 	case uploaded:
 		a.showError("本機已儲存，雲端已上傳，但同步狀態未更新")
-	case a.raisesSyncAlert(err), isNetwork(err) && !a.state.Online():
-		return
-	case isNetwork(err):
+	case a.raisesSyncAlert(err), isNetwork(err) && !startedOnline && !a.state.Online():
+		return false
+	case isUnconfirmed(err):
 		a.showError("本機已儲存，雲端上傳結果未確認：" + screen.SyncErrorText(err))
 	default:
 		a.showError("本機已儲存，雲端沒有上傳：" + screen.SyncErrorText(err))
 	}
 	log.Print(err)
+	return true
 }
 
 func (a *app) startOverviewRead(b *backend, req view.OverviewRequest) readStep[view.OverviewResult] {
@@ -500,9 +501,15 @@ func (a *app) showSync(r syncReading) {
 func (a *app) applySync(r syncReading) {
 	unknown := a.syncUnknown()
 	a.showSync(r)
-	if unknown && !a.syncUnknown() {
+	if !a.syncUnknown() && (unknown || a.owesPull()) {
 		a.syncNow()
 	}
+}
+
+func (a *app) owesPull() bool {
+	b := a.backend()
+	return b != nil && b.upload.pullRequired() && !a.bg.sync.inFlight &&
+		a.state.Online() && a.state.SyncState.Sync.Peek().Paired()
 }
 
 func (a *app) startMonthRead(b *backend, req view.MonthRequest) readStep[view.MonthResult] {
@@ -750,7 +757,7 @@ func (a *app) fillPendingRates() {
 }
 
 func (a *app) wrote() {
-	if st := a.state.SyncState.Sync.Peek(); !st.Paired() || st.Unknown() || a.run == nil || a.uploadUnconfirmed() {
+	if st := a.state.SyncState.Sync.Peek(); !st.Paired() || st.Unknown() || a.run == nil || a.uploadBlocked() {
 		a.dropPush()
 		return
 	}
@@ -779,9 +786,9 @@ func (a *app) dropPush() {
 	}
 }
 
-func (a *app) uploadUnconfirmed() bool {
+func (a *app) uploadBlocked() bool {
 	b := a.backend()
-	return b != nil && b.upload.unconfirmed.Load()
+	return b != nil && b.upload.blocked()
 }
 
 func (a *app) ensureBgTask() {
@@ -791,12 +798,12 @@ func (a *app) ensureBgTask() {
 }
 
 func (a *app) pushNow() {
-	if a.uploadUnconfirmed() {
+	if a.uploadBlocked() {
 		a.settle()
 		return
 	}
 	var err error
-	uploaded, changed := false, false
+	uploaded, changed, startedOnline := false, false, a.state.Online()
 	a.runNetTask(&a.bg.pushing, func(ctx context.Context, b *backend) {
 		before := b.probeSync()
 		uploaded, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.bg.background.Load})
@@ -805,7 +812,7 @@ func (a *app) pushNow() {
 		if changed || errors.Is(err, ksync.ErrStateUnknown) {
 			a.reloadSync()
 		}
-		a.uploadFailed(uploaded, err)
+		a.uploadFailed(uploaded, startedOnline, err)
 	})
 }
 

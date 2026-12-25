@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -72,11 +73,20 @@ func lockablePairedApp(t *testing.T, creds ksync.Credentials, setup func(*app)) 
 	return a, tt, keys
 }
 
-var unknownCauses = []struct {
+type unknownCause struct {
 	name    string
 	breakIt func(t *testing.T, a *app, keys *lockableCreds)
 	recover func(t *testing.T, a *app, keys *lockableCreds, healthy []byte)
-}{
+}
+
+func forEachUnknownCause(t *testing.T, run func(t *testing.T, c unknownCause)) {
+	t.Helper()
+	for _, c := range unknownCauses {
+		t.Run(c.name, func(t *testing.T) { run(t, c) })
+	}
+}
+
+var unknownCauses = []unknownCause{
 	{"狀態檔損壞", func(t *testing.T, a *app, _ *lockableCreds) { breakStateFile(t, a) },
 		func(t *testing.T, a *app, _ *lockableCreds, healthy []byte) {
 			if err := os.WriteFile(stateFileOf(a), healthy, 0o600); err != nil {
@@ -330,6 +340,17 @@ func behindFlakyCloud(t *testing.T, srv *r2fake.Server, creds ksync.Credentials)
 
 func dropConnection(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
 
+func answerStatus(code int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { http.Error(w, http.StatusText(code), code) }
+}
+
+func storeThenAnswer(srv *r2fake.Server, code int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		srv.Config.Handler.ServeHTTP(httptest.NewRecorder(), r)
+		answerStatus(code)(w, r)
+	}
+}
+
 func storeThenDrop(srv *r2fake.Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		srv.Config.Handler.ServeHTTP(httptest.NewRecorder(), r)
@@ -354,11 +375,11 @@ func TestAFailedUploadKeepsTheSavedTransactionAndIsReportedSeparately(t *testing
 		says   string
 		stored int
 	}{
-		{"雲端回報錯誤", func(*testing.T, *r2fake.Server, *app) http.HandlerFunc {
-			return func(w http.ResponseWriter, _ *http.Request) {
-				http.Error(w, "InternalError", http.StatusInternalServerError)
-			}
-		}, "本機已儲存，雲端沒有上傳：", 0},
+		{"雲端拒絕這次上傳", func(*testing.T, *r2fake.Server, *app) http.HandlerFunc { return answerStatus(http.StatusBadRequest) },
+			"本機已儲存，雲端沒有上傳：", 0},
+		{"雲端收到後代理回報 502", func(_ *testing.T, srv *r2fake.Server, _ *app) http.HandlerFunc {
+			return storeThenAnswer(srv, http.StatusBadGateway)
+		}, "本機已儲存，雲端上傳結果未確認：", 1},
 		{"上傳途中斷線", func(*testing.T, *r2fake.Server, *app) http.HandlerFunc { return dropConnection }, "本機已儲存，雲端上傳結果未確認：連不上雲端", 0},
 		{"雲端收到後斷線", func(_ *testing.T, srv *r2fake.Server, _ *app) http.HandlerFunc { return storeThenDrop(srv) },
 			"本機已儲存，雲端上傳結果未確認：連不上雲端", 1},
@@ -423,29 +444,35 @@ func TestAnUploadConfirmedAfterTheStateFileRecoversIsNotSentAgain(t *testing.T) 
 }
 
 func TestAnUnconfirmedUploadIsNotSentAgainUntilASyncChecksTheCloud(t *testing.T) {
+	afterSaving := func(a *app) { jobs(a).fire() }
+	inFullSync := func(a *app) { a.stopPush(); a.syncNow() }
+	lost := func(*r2fake.Server) http.HandlerFunc { return dropConnection }
+	badGateway := func(*r2fake.Server) http.HandlerFunc { return answerStatus(http.StatusBadGateway) }
+	landedBadGateway := func(srv *r2fake.Server) http.HandlerFunc { return storeThenAnswer(srv, http.StatusBadGateway) }
 	for _, tc := range []struct {
 		name     string
 		landed   bool
+		answer   func(srv *r2fake.Server) http.HandlerFunc
 		uploadBy func(a *app)
 	}{
-		{"記帳後的上傳沒送達", false, func(a *app) { jobs(a).fire() }},
-		{"記帳後的上傳送達但沒收到回應", true, func(a *app) { jobs(a).fire() }},
-		{"完整同步的上傳沒送達", false, func(a *app) { a.stopPush(); a.syncNow() }},
-		{"完整同步的上傳送達但沒收到回應", true, func(a *app) { a.stopPush(); a.syncNow() }},
+		{"記帳後的上傳沒送達", false, lost, afterSaving},
+		{"記帳後的上傳送達但沒收到回應", true, storeThenDrop, afterSaving},
+		{"記帳後的上傳得到 502", false, badGateway, afterSaving},
+		{"記帳後的上傳送達但得到 502", true, landedBadGateway, afterSaving},
+		{"完整同步的上傳沒送達", false, lost, inFullSync},
+		{"完整同步的上傳送達但沒收到回應", true, storeThenDrop, inFullSync},
+		{"完整同步的上傳得到 502", false, badGateway, inFullSync},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, creds := cloud(t)
 			f, creds := behindFlakyCloud(t, srv, creds)
 			a, tt := pairedApp(t, creds)
 			recordLunch(t, a, tt)
-			f.breakPuts(dropConnection)
-			if tc.landed {
-				f.breakPuts(storeThenDrop(srv))
-			}
+			f.breakPuts(tc.answer(srv))
 			tc.uploadBy(a)
 			jobs(a).drain()
 			tt.Frame()
-			wantTexts(t, tt, "本機已儲存，雲端上傳結果未確認：連不上雲端")
+			wantPrefix(t, tt, "本機已儲存，雲端上傳結果未確認：")
 			f.answerWith(srv.Config.Handler.ServeHTTP)
 
 			recordLunch(t, a, tt)
@@ -557,6 +584,151 @@ func TestAnUploadTimerSetBeforeTheStateWasLostNeverSkipsThePull(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAQueuedUploadWaitsForAPullAfterTheStateRecovers(t *testing.T) {
+	forEachUnknownCause(t, func(t *testing.T, c unknownCause) {
+		srv, creds := cloud(t)
+		a, tt, keys, healthy := syncedLunchApp(t, creds)
+		recordLunch(t, a, tt)
+		jobs(a).fire()
+		c.breakIt(t, a, keys)
+		a.reload()
+		jobs(a).drainDB()
+		tt.Frame()
+		wantTexts(t, tt, unknownBanner)
+		c.recover(t, a, keys, healthy)
+		before := len(srv.Requests())
+		if !jobs(a).stepKind(true) {
+			t.Fatal("沒有排隊中的上傳")
+		}
+		if got := srv.Requests()[before:]; len(got) > 0 {
+			t.Errorf("恢復後排隊中的上傳直接連了雲端：%q", got)
+		}
+
+		jobs(a).drain()
+		tt.Frame()
+		if got := srv.Requests()[before:]; len(got) == 0 || !strings.HasPrefix(got[0], "GET ") {
+			t.Fatalf("恢復後的請求是 %q，要先查雲端", got)
+		}
+		if n := len(snapshots(srv)); n != 2 {
+			t.Errorf("恢復後雲端有 %d 份快照，要補傳成 2 份", n)
+		}
+		noExactTexts(t, tt, unknownBanner)
+	})
+}
+
+func TestAnUploadBlockedByAStateLossTheScreenNeverSawStillGetsSynced(t *testing.T) {
+	srv, creds := cloud(t)
+	a, tt, keys, _ := syncedLunchApp(t, creds)
+	recordLunch(t, a, tt)
+	keys.locked = true
+	jobs(a).fire()
+	if !jobs(a).stepKind(true) {
+		t.Fatal("沒有排隊中的上傳")
+	}
+	keys.locked = false
+	jobs(a).drain()
+	tt.Frame()
+	noExactTexts(t, tt, unknownBanner)
+	if n := len(snapshots(srv)); n != 2 {
+		t.Errorf("憑證短暫讀不到後雲端有 %d 份快照，要補傳成 2 份", n)
+	}
+}
+
+func TestAnUploadDecidesWhatToSendAfterItsTurnComes(t *testing.T) {
+	srv, creds := cloud(t)
+	a, tt, _, _ := syncedLunchApp(t, creds)
+	recordLunch(t, a, tt)
+	requests := len(srv.Requests())
+	type result struct {
+		uploaded bool
+		err      error
+	}
+	pushed := make(chan result, 1)
+	if err := a.back.upload.confirm(func() error {
+		go func() {
+			uploaded, err := a.back.push(bg, ksync.PushOptions{})
+			pushed <- result{uploaded, err}
+		}()
+		time.Sleep(100 * time.Millisecond)
+		return a.back.coord.Unpair()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-pushed; got != (result{}) {
+		t.Errorf("等待期間解除配對後，上傳得到 %+v，要安靜地不上傳", got)
+	}
+	if n := len(srv.Requests()); n != requests {
+		t.Errorf("解除配對後還是連了雲端 %d 次", n-requests)
+	}
+}
+
+type countingCreds struct {
+	ksync.CredStore
+	loads int
+}
+
+func (c *countingCreds) Load(env string) (ksync.Credentials, error) {
+	c.loads++
+	return c.CredStore.Load(env)
+}
+
+func TestAStandaloneSyncReadsTheCredentialsOnlyToCheckThePairing(t *testing.T) {
+	keys := &countingCreds{CredStore: ksync.NewMemoryCredStore()}
+	a, _ := startedApp(t, func(a *app) { a.creds = keys })
+	keys.loads = 0
+	a.syncNow()
+	jobs(a).drain()
+	if keys.loads != 2 {
+		t.Errorf("單機模式同步讀了 %d 次憑證，要只在開始與結束各讀 1 次", keys.loads)
+	}
+}
+
+func TestAnUploadThatGoesOfflineMidwayStillReportsItsResult(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		uploadBy func(t *testing.T, a *app, tt *appTester)
+	}{
+		{"記帳後的上傳", func(_ *testing.T, a *app, _ *appTester) { jobs(a).fire() }},
+		{"切到背景的上傳", func(_ *testing.T, a *app, _ *appTester) { a.flush() }},
+		{"手動同步", func(t *testing.T, a *app, tt *appTester) {
+			a.stopPush()
+			openSyncPage(t, a, tt)
+			tap(t, tt, "立即同步")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, creds := cloud(t)
+			f, creds := behindFlakyCloud(t, srv, creds)
+			a, tt := pairedApp(t, creds)
+			recordLunch(t, a, tt)
+			f.breakPuts(dropConnection)
+			p := a.platform.(*fakePlatform)
+			tc.uploadBy(t, a, tt)
+			setOffline(a)
+			haptics := len(p.haptics)
+			jobs(a).drain()
+			tt.Frame()
+			wantTexts(t, tt, "本機已儲存，雲端上傳結果未確認：連不上雲端")
+			if n := len(p.haptics); n != haptics {
+				t.Errorf("上傳結果多了 %d 次觸覺回饋", n-haptics)
+			}
+		})
+	}
+}
+
+func TestAnUploadStartedOfflineStaysQuiet(t *testing.T) {
+	srv, creds := cloud(t)
+	f, creds := behindFlakyCloud(t, srv, creds)
+	a, tt := pairedApp(t, creds)
+	recordLunch(t, a, tt)
+	f.breakPuts(dropConnection)
+	setOffline(a)
+	jobs(a).fire()
+	jobs(a).drain()
+	tt.Frame()
+	noPrefixes(t, tt, "本機已儲存，")
 }
 
 func TestAnOlderSyncReadingDoesNotHideANewerUnknownState(t *testing.T) {

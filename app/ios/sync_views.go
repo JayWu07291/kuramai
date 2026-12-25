@@ -904,11 +904,10 @@ func (a *app) syncAsked(succeeded func()) {
 	a.syncWith(func(err error) {
 		a.state.SetSyncing(false)
 		var upload *uploadError
-		reported := errors.As(err, &upload) && (upload.uploaded || isNetwork(err) && a.state.Online())
 		switch {
 		case err == nil:
 			succeeded()
-		case reported:
+		case errors.As(err, &upload) && upload.reported:
 		case errors.Is(err, ksync.ErrDiverged):
 			a.state.OpenSync()
 			a.state.OpenDivergence()
