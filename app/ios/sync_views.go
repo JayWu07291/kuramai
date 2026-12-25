@@ -802,7 +802,7 @@ func (a *app) pairWith(creds ksync.Credentials) {
 	a.syncView.pairing.Set(true)
 	var err error
 	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
-		err = b.upload.confirm(func() error {
+		err = b.upload.confirmAndUnblock(func() error {
 			_, err := b.coord.Pair(ctx, creds)
 			return err
 		})
@@ -850,7 +850,7 @@ func (a *app) manualSync() {
 		return
 	}
 	a.state.SetSyncing(true)
-	a.syncAsked(func() { a.showToast("已完成同步") })
+	a.syncAsked(a.state.SyncOpen(), func() { a.showToast("已完成同步") })
 }
 
 func (a *app) retrySyncState() {
@@ -858,6 +858,7 @@ func (a *app) retrySyncState() {
 		return
 	}
 	a.state.SetSyncing(true)
+	fromPage := a.state.SyncOpen()
 	var r syncReading
 	a.runTaskWithSkipHandler(a.run.doDB, &a.bg.syncing, func(ctx context.Context, b *backend) {
 		r = b.readSync(ctx, &a.state)
@@ -865,7 +866,7 @@ func (a *app) retrySyncState() {
 		a.showSync(r)
 		if a.syncUnknown() {
 			if a.state.SyncUnpaired() {
-				a.syncAsked(a.showSyncUnknown)
+				a.syncAsked(fromPage, a.showSyncUnknown)
 				return
 			}
 			a.state.SetSyncing(false)
@@ -876,13 +877,13 @@ func (a *app) retrySyncState() {
 		if a.state.Online() && a.state.SyncState.Sync.Peek().Paired() {
 			done = "已完成同步"
 		}
-		a.syncAsked(func() { a.showToast(done) })
+		a.syncAsked(fromPage, func() { a.showToast(done) })
 	}, func() { a.state.SetSyncing(false) })
 }
 
 func (a *app) showSyncUnknown() { a.showError("讀不到同步狀態，暫時無法同步") }
 
-func (a *app) syncAsked(succeeded func()) {
+func (a *app) syncAsked(fromPage bool, succeeded func()) {
 	a.syncWith(func(err error) {
 		a.state.SetSyncing(false)
 		var upload *uploadError
@@ -891,6 +892,9 @@ func (a *app) syncAsked(succeeded func()) {
 			succeeded()
 		case errors.As(err, &upload) && upload.reported:
 		case errors.Is(err, ksync.ErrDiverged):
+			if fromPage && !a.state.SyncOpen() {
+				return
+			}
 			a.state.OpenSync()
 			a.state.OpenDivergence()
 		case errors.Is(err, ksync.ErrAuthFailed):
@@ -911,7 +915,11 @@ func (a *app) resolve(choice ksync.Resolution) {
 	var err error
 	var seq uint64
 	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
-		if err = b.upload.confirm(func() error { return b.coord.ResolveDivergence(ctx, choice) }); err == nil {
+		settle := b.upload.confirmAndUnblock
+		if choice == ksync.ResolveForcePushLocal {
+			settle = b.upload.forceUpload
+		}
+		if err = settle(func() error { return b.coord.ResolveDivergence(ctx, choice) }); err == nil {
 			st, stateErr := b.coord.State()
 			if stateErr != nil {
 				log.Print(stateErr)
@@ -989,7 +997,7 @@ func (a *app) restoreSnapshot(sh *screen.SnapshotSheet) {
 	var err error
 	a.stopPush()
 	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
-		err = b.upload.confirm(func() error { return b.coord.RestoreSnapshot(ctx, sh.Summary.Seq, sh.Key()) })
+		err = b.upload.confirmAndUnblock(func() error { return b.coord.RestoreSnapshot(ctx, sh.Summary.Seq, sh.Key()) })
 	}, func() {
 		sh.Busy.Set(false)
 		if err != nil {
@@ -1010,7 +1018,7 @@ func (a *app) unpair() {
 	a.stopPush()
 	var err error
 	a.runDBTask(&a.bg.syncing, func(_ context.Context, b *backend) {
-		err = b.upload.confirm(b.coord.Unpair)
+		err = b.upload.confirmAndUnblock(b.coord.Unpair)
 	}, func() {
 		if err != nil {
 			a.showError("沒有解除配對：" + screen.SyncErrorText(err))

@@ -648,7 +648,7 @@ func TestAnUploadDecidesWhatToSendAfterItsTurnComes(t *testing.T) {
 		err      error
 	}
 	pushed := make(chan result, 1)
-	if err := a.back.upload.confirm(func() error {
+	if err := a.back.upload.confirmAndUnblock(func() error {
 		go func() {
 			uploaded, err := a.back.push(bg, ksync.PushOptions{})
 			pushed <- result{uploaded, err}
@@ -731,6 +731,15 @@ func TestAnUploadStartedOfflineStaysQuiet(t *testing.T) {
 	jobs(a).drain()
 	tt.Frame()
 	noPrefixes(t, tt, "本機已儲存，")
+	if n := f.puts.Load(); n != 0 {
+		t.Errorf("離線時送了 %d 次上傳，要 0 次", n)
+	}
+	f.answerWith(srv.Config.Handler.ServeHTTP)
+	a.networkChanged(true)
+	jobs(a).drain()
+	if n := len(snapshots(srv)); n != 1 {
+		t.Errorf("連網後雲端有 %d 份快照，要補傳成 1 份", n)
+	}
 }
 
 func TestAnOlderSyncReadingDoesNotHideANewerUnknownState(t *testing.T) {

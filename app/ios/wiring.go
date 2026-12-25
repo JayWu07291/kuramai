@@ -333,7 +333,7 @@ func (a *app) syncWithAll(done []func(error)) {
 		}
 		var upload *uploadError
 		if errors.As(syncErr, &upload) {
-			upload.reported = a.uploadFailed(upload.uploaded, online, upload.err)
+			upload.reported = a.uploadFailed(upload.uploaded, upload.err)
 		} else {
 			a.syncFailed(syncErr)
 		}
@@ -400,13 +400,15 @@ func (a *app) syncFailed(err error) {
 	a.showError("同步沒有完成：" + err.Error())
 }
 
-func (a *app) uploadFailed(uploaded, startedOnline bool, err error) (reported bool) {
+func (a *app) uploadFailed(uploaded bool, err error) (reported bool) {
 	switch {
 	case err == nil:
 		return false
+	case errors.Is(err, errUploadAlreadyBlocked):
+		return true
 	case uploaded:
 		a.showError("本機已儲存，雲端已上傳，但同步狀態未更新")
-	case a.raisesSyncAlert(err), isNetwork(err) && !startedOnline && !a.state.Online():
+	case a.raisesSyncAlert(err):
 		return false
 	case isUnconfirmed(err):
 		a.showError("本機已儲存，雲端上傳結果未確認：" + screen.SyncErrorText(err))
@@ -491,17 +493,24 @@ func (a *app) reloadSync() {
 	a.ioDB(func(ctx context.Context, b *backend) { r = b.readSync(ctx, &a.state) }, func() { a.applySync(r) })
 }
 
-func (a *app) showSync(r syncReading) {
-	r.apply(&a.state)
+func (a *app) showSync(r syncReading) (accepted bool) {
+	if !r.apply(&a.state) {
+		return false
+	}
 	if a.syncUnknown() {
 		a.dropPush()
 	}
+	return true
 }
 
 func (a *app) applySync(r syncReading) {
-	unknown := a.syncUnknown()
-	a.showSync(r)
-	if !a.syncUnknown() && (unknown || a.owesPull()) {
+	before := a.state.SyncState.Sync.Peek()
+	if !a.showSync(r) {
+		return
+	}
+	foundStandalone := before.Pairing == screen.PairingUnknown && a.state.SyncUnpaired()
+	recovered := before.Unknown() && !a.syncUnknown()
+	if foundStandalone || recovered || !a.syncUnknown() && a.owesPull() {
 		a.syncNow()
 	}
 }
@@ -798,12 +807,12 @@ func (a *app) ensureBgTask() {
 }
 
 func (a *app) pushNow() {
-	if a.uploadBlocked() {
+	if a.uploadBlocked() || !a.state.Online() {
 		a.settle()
 		return
 	}
 	var err error
-	uploaded, changed, startedOnline := false, false, a.state.Online()
+	uploaded, changed := false, false
 	a.runNetTask(&a.bg.pushing, func(ctx context.Context, b *backend) {
 		before := b.probeSync()
 		uploaded, err = b.push(ctx, ksync.PushOptions{SkipCleanupFunc: a.bg.background.Load})
@@ -812,7 +821,7 @@ func (a *app) pushNow() {
 		if changed || errors.Is(err, ksync.ErrStateUnknown) {
 			a.reloadSync()
 		}
-		a.uploadFailed(uploaded, startedOnline, err)
+		a.uploadFailed(uploaded, err)
 	})
 }
 

@@ -21,7 +21,10 @@ import (
 	ksync "github.com/JayWu07291/kuramai/sync"
 )
 
-const pushDelay = 3 * time.Second
+const (
+	pushDelay      = 3 * time.Second
+	syncReadRounds = 4
+)
 
 type backend struct {
 	env    string
@@ -41,7 +44,10 @@ type uploadGuard struct {
 	pulledAfter atomic.Uint64
 }
 
-var errPullFirst = fmt.Errorf("%w：要先拉取雲端才能上傳", ksync.ErrStateUnknown)
+var (
+	errPullFirst            = fmt.Errorf("%w：要先拉取雲端才能上傳", ksync.ErrStateUnknown)
+	errUploadAlreadyBlocked = errors.New("前一次上傳的結果還沒確認")
+)
 
 func (g *uploadGuard) requirePull() { g.stateLosses.Add(1) }
 
@@ -70,7 +76,7 @@ func (g *uploadGuard) send(needed, upload func() (bool, error)) (bool, error) {
 		return false, err
 	}
 	if g.cause != nil {
-		return false, g.cause
+		return false, fmt.Errorf("%w：%w", errUploadAlreadyBlocked, g.cause)
 	}
 	if g.pullRequired() {
 		return false, errPullFirst
@@ -78,15 +84,33 @@ func (g *uploadGuard) send(needed, upload func() (bool, error)) (bool, error) {
 	uploaded, err := upload()
 	g.noteStateLoss(err)
 	if err != nil && (uploaded || isUnconfirmed(err)) {
-		g.cause = err
-		g.unconfirmed.Store(true)
+		g.block(err)
 	}
 	return uploaded, err
 }
 
-func (g *uploadGuard) confirm(check func() error) error {
+func (g *uploadGuard) block(cause error) {
+	g.cause = cause
+	g.unconfirmed.Store(true)
+}
+
+func (g *uploadGuard) confirmAndUnblock(check func() error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.unblockAfter(check)
+}
+
+func (g *uploadGuard) forceUpload(upload func() error) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	err := g.unblockAfter(upload)
+	if isUnconfirmed(err) {
+		g.block(err)
+	}
+	return err
+}
+
+func (g *uploadGuard) unblockAfter(check func() error) error {
 	losses := g.stateLosses.Load()
 	if err := check(); err != nil {
 		g.noteStateLoss(err)
@@ -249,7 +273,7 @@ func (b *backend) pullStep(ctx context.Context, step syncStep, hasRecurring bool
 			return d, false, nil
 		}
 		var res ksync.PullResult
-		err := b.upload.confirm(func() (err error) {
+		err := b.upload.confirmAndUnblock(func() (err error) {
 			res, err = b.coord.Pull(ctx)
 			return err
 		})
@@ -260,6 +284,10 @@ func (b *backend) pullStep(ctx context.Context, step syncStep, hasRecurring bool
 			d.syncChanged = b.syncChangedSince(step.before)
 			return d, false, err
 		}
+		if err := b.stateLostSincePull(); err != nil {
+			d.syncChanged = true
+			return d, false, err
+		}
 	}
 	if hasRecurring || d.ledgerChanged {
 		d.syncChanged = b.syncChangedSince(step.before)
@@ -267,6 +295,16 @@ func (b *backend) pullStep(ctx context.Context, step syncStep, hasRecurring bool
 	}
 	d, err := b.finishSyncStep(ctx, step, d)
 	return d, false, err
+}
+
+func (b *backend) stateLostSincePull() error {
+	if err := b.probeSync().paused(); err != nil {
+		return err
+	}
+	if b.upload.pullRequired() {
+		return errPullFirst
+	}
+	return nil
 }
 
 func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta) (syncDelta, error) {
@@ -297,7 +335,7 @@ func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta
 
 func (b *backend) push(ctx context.Context, opts ksync.PushOptions) (bool, error) {
 	return b.upload.send(func() (bool, error) {
-		p := b.probeSync()
+		p := b.readProbe()
 		if err := p.paused(); err != nil || p.pairing == screen.PairingNone {
 			return false, err
 		}
@@ -451,18 +489,28 @@ func (b *backend) beginSyncRead(st *screen.App) syncReading {
 }
 
 func (b *backend) readSync(ctx context.Context, st *screen.App) syncReading {
-	r := b.beginSyncRead(st)
-	r.stamp, r.stampErr = b.store.Stamp(ctx)
+	r := syncReading{seq: st.BeginSyncRead()}
+	for range syncReadRounds {
+		before, _ := b.store.Stamp(ctx)
+		r.sync = b.probeSync()
+		after, err := b.store.Stamp(ctx)
+		r.stamp, r.stampErr = before, err
+		if before == after {
+			return r
+		}
+	}
+	r.stampErr = fmt.Errorf("讀取同步狀態時帳本一直在變：%w", view.ErrVersionConflict)
 	return r
 }
 
-func (r syncReading) apply(st *screen.App) {
+func (r syncReading) apply(st *screen.App) (accepted bool) {
 	version, ok := st.AcceptSyncRead(r.seq, r.stamp)
 	if !ok {
-		return
+		return false
 	}
 	if r.stampErr != nil {
 		log.Print(r.stampErr)
 	}
 	r.sync.apply(st, version, r.stampErr)
+	return true
 }
