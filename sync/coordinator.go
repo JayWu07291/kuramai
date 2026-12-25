@@ -136,18 +136,18 @@ func (c cursor) olderThan(next cursor) bool { return c.seq < next.seq && c.versi
 
 type unsavedState struct {
 	state SyncState
-	base  cursor
+	base  SyncState
 }
 
 func (u unsavedState) follows(disk SyncState) bool {
 	at := disk.cursor()
-	return at == u.base || at.olderThan(u.state.cursor())
+	return disk.Status == u.base.Status && (at == u.base.cursor() || at.olderThan(u.state.cursor()))
 }
 
 type Coordinator struct {
 	mu      gosync.Mutex
 	stateMu gosync.Mutex
-	base    cursor
+	base    SyncState
 	unsaved *unsavedState
 	cfg     CoordinatorConfig
 }
@@ -202,7 +202,7 @@ func (c *Coordinator) beginState() (SyncState, error) {
 	st, err := c.loadState()
 	if err == nil {
 		c.stateMu.Lock()
-		c.base = st.cursor()
+		c.base = st
 		c.stateMu.Unlock()
 	}
 	return st, err
@@ -234,7 +234,7 @@ func (c *Coordinator) writeState(st SyncState) error {
 	if err := writePrivateFile(c.cfg.StateFile, raw); err != nil {
 		return err
 	}
-	c.base = st.cursor()
+	c.base = st
 	return nil
 }
 

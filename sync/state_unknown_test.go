@@ -206,6 +206,42 @@ func TestANewerStateWrittenDuringAnUploadIsNotOverwritten(t *testing.T) {
 	}
 }
 
+func TestADivergenceRecordedAtTheSameCursorIsKept(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		duringUpload func(diverged string) string
+	}{
+		{"狀態檔損壞後換成分歧", func(string) string { return "{" }},
+		{"上傳期間換成分歧", func(diverged string) string { return diverged }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, d, hook := pairedWithPutHook(t)
+			d.store.commit()
+			mustPush(t, d)
+			diverged := stateJSON(t, SyncState{SyncedSeq: 1, SyncedLedgerVersion: 1, Status: StatusDiverged,
+				Divergence: &DivergenceInfo{LocalSeq: 1, RemoteSeq: 7}})
+			d.store.commit()
+			*hook = func() { writeRaw(t, d.state, tc.duringUpload(diverged)) }
+			if res, err := d.coord.Push(bg); !res.Uploaded || !errors.Is(err, ErrStateUnknown) {
+				t.Fatalf("上傳得到 %+v（%v），要回報已上傳且狀態不明", res, err)
+			}
+			*hook = func() {}
+			writeRaw(t, d.state, diverged)
+			for range 2 {
+				if st, err := d.coord.State(); err != nil || st.Status != StatusDiverged || st.SyncedSeq != 1 || st.Divergence == nil || st.Divergence.RemoteSeq != 7 {
+					t.Errorf("讀到的狀態是 %+v（%v），要保留 7 號快照的版本分歧", st, err)
+				}
+			}
+			if raw, err := os.ReadFile(d.state); err != nil || string(raw) != diverged {
+				t.Errorf("分歧的狀態檔變成 %q（%v），要原樣保留", raw, err)
+			}
+			if _, err := d.coord.Push(bg); !errors.Is(err, ErrDiverged) {
+				t.Errorf("有版本分歧時上傳回 %v，要 ErrDiverged", err)
+			}
+		})
+	}
+}
+
 func TestAnUploadWhoseStateWasNotSavedIsNotSentAgain(t *testing.T) {
 	w, d, hook := pairedWithPutHook(t)
 	d.store.commit()
