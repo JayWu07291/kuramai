@@ -460,6 +460,11 @@ func reselecting(t *testing.T) (*app, *appTester) {
 
 func TestAnUnsetPaymentAccountIsDrawnMuted(t *testing.T) {
 	a, tt := reselecting(t)
+	s := entrySettings()
+	s.PaymentAccounts[0].Archived = true
+	s.PaymentAccounts[1].Name = "ESUN"
+	useSettings(a, s)
+	tt.Frame()
 	darkest := func(text string) uint8 {
 		t.Helper()
 		box, ok := tt.Find(text)
@@ -482,7 +487,7 @@ func TestAnUnsetPaymentAccountIsDrawnMuted(t *testing.T) {
 	}
 	a.state.EntryState.Entry.Peek().ChooseAccount("esun")
 	tt.Frame()
-	if got := darkest("玉山・刷卡"); got+3 >= muted {
+	if got := darkest("ESUN・刷卡"); got+3 >= muted {
 		t.Errorf("選了付款帳戶後，文字最深 %#x，要一般文字", got)
 	}
 }
