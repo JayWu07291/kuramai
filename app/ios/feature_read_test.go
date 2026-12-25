@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -92,14 +91,8 @@ func TestFeatureStatsConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *testi
 
 	var events []string
 	var steps int
-	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
-		return conflictStep(real, 1, &steps, func(step int) {
-			if step == 1 {
-				events = append(events, "step-1")
-			} else {
-				events = append(events, "step-2")
-			}
-		})
+	a.hooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+		return scriptedConflict(real, 1, nil, &steps, recordConflictStep(&events))
 	}
 
 	click(t, tt, "年")
@@ -123,12 +116,7 @@ func TestFeatureStatsConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *testi
 	tt.Frame()
 	tt.Advance(settleTime)
 
-	if want := []string{"step-1", "write", "step-2"}; !slices.Equal(events, want) {
-		t.Errorf("執行順序 %v，要 %v", events, want)
-	}
-	if steps != 2 {
-		t.Errorf("統計讀取執行 %d 輪，要 2 輪", steps)
-	}
+	assertQueuedWriteRunsBeforeRetry(t, events, steps)
 	noTexts(t, tt, "載入中", "讀不到統計")
 	wantTexts(t, tt, "2026 年", "$350", "飲食")
 }
@@ -138,9 +126,10 @@ func TestFeatureStatsConflictExhaustsAtMaxAttemptsAndRecoversOnManualRetry(t *te
 	commitExpense(t, a, "st-exhaust", "2026-11-05", "統計重試便當", 100_000)
 
 	var steps int
-	failSteps := ledger.MaxReadAttempts + 5
-	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
-		return conflictStep(real, failSteps, &steps, nil)
+	retryCount := 3
+	terminalErr := view.ErrVersionConflict
+	a.hooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+		return scriptedConflict(real, retryCount, terminalErr, &steps, nil)
 	}
 
 	click(t, tt, "統計")
@@ -149,13 +138,14 @@ func TestFeatureStatsConflictExhaustsAtMaxAttemptsAndRecoversOnManualRetry(t *te
 	tt.Frame()
 	tt.Advance(settleTime)
 
-	if steps != ledger.MaxReadAttempts {
-		t.Errorf("衝突上限應為 %d 輪，實際 %d 輪", ledger.MaxReadAttempts, steps)
+	if steps != 4 {
+		t.Errorf("衝突重試應執行 4 輪，實際 %d 輪", steps)
 	}
 	noTexts(t, tt, "載入中")
 	wantTexts(t, tt, "讀不到統計", "帳本正在更新，請稍後重試", "重試")
 
-	failSteps = 1
+	retryCount = 1
+	terminalErr = nil
 	click(t, tt, "重試")
 	tt.Frame()
 	if !access(t, tt, "重試").Disabled {
@@ -198,9 +188,9 @@ func TestFeatureStatsStaleTabSwitchStopsRetryingAndDoesNotFailNewTab(t *testing.
 	tt.Advance(settleTime)
 
 	var incomeSteps int
-	a.back.featureHooks.stats = func(req view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+	a.hooks.stats = func(req view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
 		if req.Query.Tab == view.TabIncome {
-			return conflictStep(real, ledger.MaxReadAttempts, &incomeSteps, nil)
+			return scriptedConflict(real, 3, view.ErrVersionConflict, &incomeSteps, nil)
 		}
 		return real
 	}
@@ -229,15 +219,15 @@ func TestFeatureStatsIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "首頁便當")
 
-	a.back.featureHooks.stats = func(_ view.StatsRequest, _ readStep[view.StatsResult]) readStep[view.StatsResult] {
-		return errorStep[view.StatsResult](errors.New("stats disk error"), nil)
+	a.hooks.stats = func(_ view.StatsRequest, _ readStep[view.StatsResult]) readStep[view.StatsResult] {
+		return errorStep[view.StatsResult](errors.New("統計磁碟錯誤"), nil)
 	}
 
 	click(t, tt, "統計")
 	jobs(a).drain()
 	tt.Frame()
 	tt.Advance(settleTime)
-	wantTexts(t, tt, "讀不到統計", "stats disk error", "重試")
+	wantTexts(t, tt, "讀不到統計", "統計磁碟錯誤", "重試")
 
 	click(t, tt, "首頁")
 	tt.Frame()
@@ -276,15 +266,15 @@ func TestFeatureStatsPartialBudgetErrorPreservesStatsAndHome(t *testing.T) {
 	tt.Frame()
 	tt.Advance(settleTime)
 
-	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
-		return &partialStatsOp{real: real, budgetErr: errors.New("budget page error")}
+	a.hooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+		return &partialStatsOp{real: real, budgetErr: errors.New("預算讀取失敗")}
 	}
 
 	tap(t, tt, "預算")
 	jobs(a).drain()
 	tt.Frame()
 	tt.Advance(settleTime)
-	wantTexts(t, tt, "讀不到預算", "budget page error", "重試")
+	wantTexts(t, tt, "讀不到預算", "預算讀取失敗", "重試")
 
 	click(t, tt, "返回")
 	tt.Advance(settleTime)
@@ -320,14 +310,8 @@ func TestFeatureSearchConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *test
 
 	var events []string
 	var steps int
-	a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
-		return conflictStep(real, 1, &steps, func(step int) {
-			if step == 1 {
-				events = append(events, "step-1")
-			} else {
-				events = append(events, "step-2")
-			}
-		})
+	a.hooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+		return scriptedConflict(real, 1, nil, &steps, recordConflictStep(&events))
 	}
 
 	click(t, tt, "搜尋")
@@ -353,12 +337,7 @@ func TestFeatureSearchConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *test
 	jobs(a).drain()
 	tt.Frame()
 
-	if want := []string{"step-1", "write", "step-2"}; !slices.Equal(events, want) {
-		t.Errorf("執行順序 %v，要 %v", events, want)
-	}
-	if steps != 2 {
-		t.Errorf("搜尋讀取執行 %d 輪，要 2 輪", steps)
-	}
+	assertQueuedWriteRunsBeforeRetry(t, events, steps)
 	noTexts(t, tt, "搜尋不了")
 	wantTexts(t, tt, "豚骨拉麵", "$-280", "1 筆")
 }
@@ -368,20 +347,22 @@ func TestFeatureSearchConflictExhaustsAtMaxAttemptsAndRecoversOnManualRetry(t *t
 	commitExpense(t, a, "srch-exhaust", today, "牛肉麵", 210_000)
 
 	var steps int
-	failSteps := ledger.MaxReadAttempts + 5
-	a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
-		return conflictStep(real, failSteps, &steps, nil)
+	retryCount := 3
+	terminalErr := view.ErrVersionConflict
+	a.hooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+		return scriptedConflict(real, retryCount, terminalErr, &steps, nil)
 	}
 
 	click(t, tt, "搜尋")
 	typeSearch(t, tt, "牛肉麵")
 
-	if steps != ledger.MaxReadAttempts {
-		t.Errorf("搜尋衝突上限應為 %d 輪，實際 %d 輪", ledger.MaxReadAttempts, steps)
+	if steps != 4 {
+		t.Errorf("搜尋衝突應執行 4 輪，實際 %d 輪", steps)
 	}
 	wantTexts(t, tt, "搜尋不了", "帳本正在更新，請稍後重試", "重試")
 
-	failSteps = 0
+	retryCount = 0
+	terminalErr = nil
 	click(t, tt, "重試")
 	jobs(a).drain()
 	tt.Frame()
@@ -395,9 +376,9 @@ func TestFeatureSearchStaleQueryAndCloseStopRetrying(t *testing.T) {
 	commitExpense(t, a, "srch-stale-new", today, "奶茶", 65_000)
 
 	var oldSteps int
-	a.back.featureHooks.search = func(req view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+	a.hooks.search = func(req view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
 		if req.Query == "咖" {
-			return conflictStep(real, ledger.MaxReadAttempts, &oldSteps, nil)
+			return scriptedConflict(real, 3, view.ErrVersionConflict, &oldSteps, nil)
 		}
 		return real
 	}
@@ -421,8 +402,8 @@ func TestFeatureSearchStaleQueryAndCloseStopRetrying(t *testing.T) {
 	wantTexts(t, tt, "奶茶", "$-65", "1 筆")
 
 	var closedSteps int
-	a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
-		return conflictStep(real, ledger.MaxReadAttempts, &closedSteps, nil)
+	a.hooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+		return scriptedConflict(real, 3, view.ErrVersionConflict, &closedSteps, nil)
 	}
 	click(t, tt, "清除")
 	click(t, tt, "搜尋交易")
@@ -445,13 +426,13 @@ func TestFeatureSearchIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "首頁炒飯")
 
-	a.back.featureHooks.search = func(_ view.SearchRequest, _ readStep[view.SearchResult]) readStep[view.SearchResult] {
-		return errorStep[view.SearchResult](errors.New("search disk error"), nil)
+	a.hooks.search = func(_ view.SearchRequest, _ readStep[view.SearchResult]) readStep[view.SearchResult] {
+		return errorStep[view.SearchResult](errors.New("搜尋磁碟錯誤"), nil)
 	}
 
 	click(t, tt, "搜尋")
 	typeSearch(t, tt, "炒飯")
-	wantTexts(t, tt, "搜尋不了", "search disk error", "重試")
+	wantTexts(t, tt, "搜尋不了", "搜尋磁碟錯誤", "重試")
 
 	click(t, tt, "返回")
 	tt.Advance(settleTime)
@@ -520,9 +501,9 @@ func TestFeatureAccountDetailSwitchDropsOldResultAndError(t *testing.T) {
 	wantTexts(t, tt, "玉山", "$-500", "玉山電費")
 	noTexts(t, tt, "現金豆漿", "讀不到這個帳戶的交易")
 
-	a.back.featureHooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+	a.hooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 		if req.AccountID == "cash" {
-			return errorStep[view.AccountResult](errors.New("stale cash error"), nil)
+			return errorStep[view.AccountResult](errors.New("舊現金讀取錯誤"), nil)
 		}
 		return real
 	}
@@ -541,7 +522,7 @@ func TestFeatureAccountDetailSwitchDropsOldResultAndError(t *testing.T) {
 	hr.release(0)
 	tt.Frame()
 	wantTexts(t, tt, "玉山", "$-500", "玉山電費")
-	noTexts(t, tt, "stale cash error", "讀不到這個帳戶的交易")
+	noTexts(t, tt, "舊現金讀取錯誤", "讀不到這個帳戶的交易")
 }
 
 func TestFeatureAccountDetailConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *testing.T) {
@@ -551,14 +532,8 @@ func TestFeatureAccountDetailConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(
 
 	var events []string
 	var steps int
-	a.back.featureHooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
-		return conflictStep(real, 1, &steps, func(step int) {
-			if step == 1 {
-				events = append(events, "step-1")
-			} else {
-				events = append(events, "step-2")
-			}
-		})
+	a.hooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+		return scriptedConflict(real, 1, nil, &steps, recordConflictStep(&events))
 	}
 
 	tap(t, tt, "現金")
@@ -581,12 +556,7 @@ func TestFeatureAccountDetailConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(
 	jobs(a).drain()
 	tt.Frame()
 
-	if want := []string{"step-1", "write", "step-2"}; !slices.Equal(events, want) {
-		t.Errorf("執行順序 %v，要 %v", events, want)
-	}
-	if steps != 2 {
-		t.Errorf("帳戶讀取執行 %d 輪，要 2 輪", steps)
-	}
+	assertQueuedWriteRunsBeforeRetry(t, events, steps)
 	noTexts(t, tt, "讀不到這個帳戶的交易")
 	wantTexts(t, tt, "餘額", "$-250", "排隊現金午餐")
 }
@@ -596,21 +566,23 @@ func TestFeatureAccountDetailConflictExhaustsAtMaxAttemptsAndRecoversOnManualRet
 	commitExpense(t, a, "acc-exhaust", today, "重試現金早餐", 95_000)
 
 	var steps int
-	failSteps := ledger.MaxReadAttempts + 5
-	a.back.featureHooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
-		return conflictStep(real, failSteps, &steps, nil)
+	retryCount := 3
+	terminalErr := view.ErrVersionConflict
+	a.hooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+		return scriptedConflict(real, retryCount, terminalErr, &steps, nil)
 	}
 
 	tap(t, tt, "帳戶", "現金")
 	jobs(a).drain()
 	tt.Frame()
 
-	if steps != ledger.MaxReadAttempts {
-		t.Errorf("帳戶衝突上限應為 %d 輪，實際 %d 輪", ledger.MaxReadAttempts, steps)
+	if steps != 4 {
+		t.Errorf("帳戶衝突應執行 4 輪，實際 %d 輪", steps)
 	}
 	wantTexts(t, tt, "讀不到這個帳戶的交易", "帳本正在更新，請稍後重試", "重試")
 
-	failSteps = 1
+	retryCount = 1
+	terminalErr = nil
 	click(t, tt, "重試")
 	tt.Frame()
 	if !access(t, tt, "重試").Disabled {
@@ -646,9 +618,9 @@ func TestFeatureAccountDetailStaleSwitchStopsRetrying(t *testing.T) {
 	}
 
 	var cashSteps int
-	a.back.featureHooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+	a.hooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 		if req.AccountID == "cash" {
-			return conflictStep(real, ledger.MaxReadAttempts, &cashSteps, nil)
+			return scriptedConflict(real, 3, view.ErrVersionConflict, &cashSteps, nil)
 		}
 		return real
 	}
@@ -676,25 +648,25 @@ func TestFeatureAccountDetailIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "首頁滷肉飯")
 
-	a.back.featureHooks.account = func(_ view.AccountRequest, _ readStep[view.AccountResult]) readStep[view.AccountResult] {
-		return errorStep[view.AccountResult](errors.New("account disk error"), nil)
+	a.hooks.account = func(_ view.AccountRequest, _ readStep[view.AccountResult]) readStep[view.AccountResult] {
+		return errorStep[view.AccountResult](errors.New("帳戶磁碟錯誤"), nil)
 	}
 
 	tap(t, tt, "帳戶", "現金")
 	jobs(a).drain()
 	tt.Frame()
-	wantTexts(t, tt, "讀不到這個帳戶的交易", "account disk error", "重試")
+	wantTexts(t, tt, "讀不到這個帳戶的交易", "帳戶磁碟錯誤", "重試")
 
-	a.back.featureHooks.account = nil
+	a.hooks.account = nil
 	click(t, tt, "重試")
 	jobs(a).drain()
 	tt.Frame()
 	noTexts(t, tt, "讀不到這個帳戶的交易")
 	wantTexts(t, tt, "$-85", "首頁滷肉飯")
 
-	a.state.AccountDetailFailed("cash", errors.New("overview read failed"))
+	a.state.AccountDetailFailed("cash", errors.New("總覽讀取失敗"))
 	tt.Frame()
-	wantTexts(t, tt, "讀不到這個帳戶的交易", "overview read failed", "重試")
+	wantTexts(t, tt, "讀不到這個帳戶的交易", "總覽讀取失敗", "重試")
 
 	click(t, tt, "返回")
 	tt.Advance(settleTime)
@@ -728,9 +700,9 @@ func TestFeatureQueuedRetrySkipsStepWhenSuperseded(t *testing.T) {
 		tt.Advance(settleTime)
 
 		var incomeSteps int
-		a.back.featureHooks.stats = func(req view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
+		a.hooks.stats = func(req view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
 			if req.Query.Tab == view.TabIncome {
-				return conflictStep(real, ledger.MaxReadAttempts, &incomeSteps, nil)
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &incomeSteps, nil)
 			}
 			return real
 		}
@@ -765,9 +737,9 @@ func TestFeatureQueuedRetrySkipsStepWhenSuperseded(t *testing.T) {
 		commitExpense(t, a, "srch-q-milk", today, "奶茶", 65_000)
 
 		var oldSteps int
-		a.back.featureHooks.search = func(req view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+		a.hooks.search = func(req view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
 			if req.Query == "咖" {
-				return conflictStep(real, ledger.MaxReadAttempts, &oldSteps, nil)
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &oldSteps, nil)
 			}
 			return real
 		}
@@ -797,8 +769,8 @@ func TestFeatureQueuedRetrySkipsStepWhenSuperseded(t *testing.T) {
 		wantTexts(t, tt, "奶茶", "$-65", "1 筆")
 
 		var closedSteps int
-		a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
-			return conflictStep(real, ledger.MaxReadAttempts, &closedSteps, nil)
+		a.hooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
+			return scriptedConflict(real, 3, view.ErrVersionConflict, &closedSteps, nil)
 		}
 		click(t, tt, "清除")
 		click(t, tt, "搜尋交易")
@@ -832,9 +804,9 @@ func TestFeatureQueuedRetrySkipsStepWhenSuperseded(t *testing.T) {
 		}
 
 		var cashSteps int
-		a.back.featureHooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+		a.hooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 			if req.AccountID == "cash" {
-				return conflictStep(real, ledger.MaxReadAttempts, &cashSteps, nil)
+				return scriptedConflict(real, 3, view.ErrVersionConflict, &cashSteps, nil)
 			}
 			return real
 		}
@@ -860,8 +832,8 @@ func TestFeatureQueuedRetrySkipsStepWhenSuperseded(t *testing.T) {
 		wantTexts(t, tt, "$-600", "玉山網路費")
 
 		var closedSteps int
-		a.back.featureHooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
-			return conflictStep(real, ledger.MaxReadAttempts, &closedSteps, nil)
+		a.hooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
+			return scriptedConflict(real, 3, view.ErrVersionConflict, &closedSteps, nil)
 		}
 		a.openAccount("cash")
 		if !jobs(a).stepDB() {

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -431,8 +430,8 @@ func TestReadingApplyStaleMonthDoesNotPopulateUnreceivedMonth(t *testing.T) {
 }
 
 func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing.T) {
-	t.Run("過期同月完整刷新成功不覆蓋新十月資料與預算", func(t *testing.T) {
-		a, tt, _ := startedReadingApp(t,
+	t.Run("過期同月完整刷新成功不覆蓋新十月資料與預算與店家名稱", func(t *testing.T) {
+		a, tt, base := startedReadingApp(t,
 			rules.NewTransaction{
 				TxID:      "tx-oct-old",
 				CreatedAt: noon(),
@@ -464,7 +463,10 @@ func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing
 		}
 		hr.runWork(0)
 
+		bakery := findMerchant(t, base, "bakery")
+		bakery.Name = "麵包店新名"
 		commitReadingChanges(t, a,
+			rules.SaveMerchant{Merchant: bakery},
 			rules.NewTransaction{
 				TxID:      "tx-oct-new",
 				CreatedAt: noon(),
@@ -488,7 +490,8 @@ func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing
 		hr.drain()
 		tt.Advance(settleTime)
 		tt.Frame()
-		wantTexts(t, tt, "2026 年 10 月", "麵包店・新十月牛肉麵")
+		wantTexts(t, tt, "2026 年 10 月", "麵包店新名・新十月牛肉麵")
+		noTexts(t, tt, "麵包店・新十月牛肉麵")
 
 		click(t, tt, "月結餘 $-500，點一下切換到預算")
 		tt.Frame()
@@ -497,8 +500,73 @@ func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing
 		hr.release(0)
 		tt.Frame()
 
-		wantTexts(t, tt, "2026 年 10 月", "麵包店・新十月牛肉麵", "剩餘預算", "$1,500")
-		noTexts(t, tt, "$820")
+		wantTexts(t, tt, "2026 年 10 月", "麵包店新名・新十月牛肉麵", "剩餘預算", "$1,500")
+		noTexts(t, tt, "$820", "麵包店・新十月牛肉麵", "麵包店・舊十月拉麵")
+	})
+
+	t.Run("過期十月完整刷新不覆蓋切到十一月後載入的新店家名稱", func(t *testing.T) {
+		a, tt, base := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "tx-nov",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             today,
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十一月小籠包",
+					Amount:           180_000,
+					Currency:         "TWD",
+				},
+			},
+			rules.NewTransaction{
+				TxID:      "tx-oct",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-15",
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月拉麵",
+					Amount:           180_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月拉麵")
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆十月完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		bakery := findMerchant(t, base, "bakery")
+		bakery.Name = "麵包店三店"
+		commitReadingChanges(t, a, rules.SaveMerchant{Merchant: bakery})
+
+		hr.hold = false
+		a.showMonth("2026-11")
+		hr.drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 11 月", "麵包店三店・十一月小籠包")
+		noTexts(t, tt, "麵包店・十一月小籠包")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "2026 年 11 月", "麵包店三店・十一月小籠包")
+		noTexts(t, tt, "麵包店・十一月小籠包", "十月拉麵")
 	})
 
 	t.Run("過期同月完整刷新失敗不覆蓋新十月畫面", func(t *testing.T) {
@@ -525,8 +593,8 @@ func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing
 		tt.Frame()
 		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
 
-		a.overviewOp = func(_ *ledger.Store, _ view.OverviewRequest) readStep[view.OverviewResult] {
-			return errorStep[view.OverviewResult](errors.New("stale oct overview boom"), nil)
+		a.hooks.overview = func(_ view.OverviewRequest, _ readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](errors.New("過期十月總覽錯誤"), nil)
 		}
 
 		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
@@ -544,12 +612,12 @@ func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing
 		tt.Advance(settleTime)
 		tt.Frame()
 		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
-		noTexts(t, tt, "讀不到這個月的帳", "stale oct overview boom")
+		noTexts(t, tt, "讀不到這個月的帳", "過期十月總覽錯誤")
 
 		hr.release(0)
 		tt.Frame()
 
 		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
-		noTexts(t, tt, "讀不到這個月的帳", "stale oct overview boom")
+		noTexts(t, tt, "讀不到這個月的帳", "過期十月總覽錯誤")
 	})
 }

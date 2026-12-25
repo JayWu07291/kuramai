@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
@@ -108,16 +107,17 @@ func (pw *pendingWrite) run() {
 }
 
 type bgState struct {
-	cancelPush  func()
-	pushing     int
-	syncing     int
-	sync        syncGate
-	writing     int
-	pending     []*pendingWrite
-	overviewSeq atomic.Uint64
-	monthSeq    atomic.Uint64
-	background  atomic.Bool
-	task        io.Closer
+	cancelPush    func()
+	pushing       int
+	syncing       int
+	sync          syncGate
+	writing       int
+	pending       []*pendingWrite
+	overview      overviewOrder
+	monthSeq      atomic.Uint64
+	settingsStamp view.ReadStamp
+	background    atomic.Bool
+	task          io.Closer
 }
 
 func (b *bgState) busy() bool {
@@ -146,21 +146,20 @@ type pageUI struct {
 }
 
 type app struct {
-	win        *mygo.Window
-	state      screen.App
-	about      about
-	rates      *rates.Client
-	now        func() time.Time
-	early      []string
-	dataDir    string
-	platform   Platform
-	creds      ksync.CredStore
-	run        runner
-	back       *backend
-	backPtr    atomic.Pointer[backend]
-	defaults   *rules.Settings
-	overviewOp func(*ledger.Store, view.OverviewRequest) readStep[view.OverviewResult]
-	monthOp    func(*ledger.Store, view.MonthRequest) readStep[view.MonthResult]
+	win      *mygo.Window
+	state    screen.App
+	about    about
+	rates    *rates.Client
+	now      func() time.Time
+	early    []string
+	dataDir  string
+	platform Platform
+	creds    ksync.CredStore
+	run      runner
+	back     *backend
+	backPtr  atomic.Pointer[backend]
+	defaults *rules.Settings
+	hooks    readHooks
 
 	bg    bgState
 	shell shellUI

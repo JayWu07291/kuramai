@@ -3,39 +3,116 @@ package main
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
+
+	"github.com/JayWu07291/kuramai/ledger/view"
 )
+
+type readHooks struct {
+	overview func(view.OverviewRequest, readStep[view.OverviewResult]) readStep[view.OverviewResult]
+	month    func(view.MonthRequest, readStep[view.MonthResult]) readStep[view.MonthResult]
+	stats    func(view.StatsRequest, readStep[view.StatsResult]) readStep[view.StatsResult]
+	search   func(view.SearchRequest, readStep[view.SearchResult]) readStep[view.SearchResult]
+	account  func(view.AccountRequest, readStep[view.AccountResult]) readStep[view.AccountResult]
+}
+
+func wrapReadOp[Req, Res any](req Req, op readStep[Res], hook func(Req, readStep[Res]) readStep[Res]) readStep[Res] {
+	if hook != nil {
+		return hook(req, op)
+	}
+	return op
+}
+
+type overviewOrder struct {
+	mu      sync.Mutex
+	current uint64
+	reloads uint64
+}
+
+func (o *overviewOrder) nextReload() uint64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.reloads++
+	o.current++
+	return o.current
+}
+
+func (o *overviewOrder) reloadMark() uint64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.reloads
+}
+
+func (o *overviewOrder) claimAfterWrite(mark uint64) (uint64, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.reloads != mark {
+		return 0, false
+	}
+	o.current++
+	return o.current, true
+}
+
+func (o *overviewOrder) isCurrent(seq uint64) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.current == seq
+}
 
 type readStep[T any] interface {
 	Step(ctx context.Context) (T, bool, error)
 }
 
 type readPlan[T any] struct {
-	start   func(b *backend) readStep[T]
-	staleDB func() bool
-	staleUI func() bool
-	apply   func(val T, err error)
-	done    func()
+	start      func(b *backend) readStep[T]
+	staleDB    func() bool
+	staleUI    func() bool
+	staleRetry func() bool
+	apply      func(val T, err error)
+	done       func()
+}
+
+func seqStale(seq *atomic.Uint64, want uint64) func() bool {
+	return func() bool { return seq.Load() != want }
+}
+
+func seqStaleUI(seq *atomic.Uint64, want uint64, same func() bool) func() bool {
+	return func() bool { return seq.Load() != want || !same() }
 }
 
 func scheduleRead[T any](a *app, plan readPlan[T]) {
-	stepRead(a, nil, plan)
+	stepRead(a, nil, false, plan)
 }
 
-func continueRead[T any](a *app, op readStep[T], plan readPlan[T]) {
+func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error, plan readPlan[T]) {
 	if op == nil || (plan.staleUI != nil && plan.staleUI()) {
 		callDone(plan.done)
 		return
 	}
-	stepRead(a, op, plan)
+	if retry {
+		if plan.staleRetry != nil && plan.staleRetry() {
+			callDone(plan.done)
+			return
+		}
+		stepRead(a, op, true, plan)
+		return
+	}
+	if errors.Is(err, context.Canceled) {
+		callDone(plan.done)
+		return
+	}
+	plan.apply(val, err)
+	callDone(plan.done)
 }
 
-func stepRead[T any](a *app, op readStep[T], plan readPlan[T]) {
+func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
 	var val T
 	var retry bool
 	var err error
 	skipped := false
 	a.ioDBDone(func(ctx context.Context, b *backend) {
-		if plan.staleDB != nil && plan.staleDB() {
+		if (plan.staleDB != nil && plan.staleDB()) || (isRetry && plan.staleRetry != nil && plan.staleRetry()) {
 			skipped = true
 			return
 		}
@@ -52,19 +129,10 @@ func stepRead[T any](a *app, op readStep[T], plan readPlan[T]) {
 		}
 		val, retry, err = op.Step(ctx)
 	}, func() {
-		if skipped || op == nil || (plan.staleUI != nil && plan.staleUI()) {
+		if skipped {
 			callDone(plan.done)
 			return
 		}
-		if retry {
-			stepRead(a, op, plan)
-			return
-		}
-		if errors.Is(err, context.Canceled) {
-			callDone(plan.done)
-			return
-		}
-		plan.apply(val, err)
-		callDone(plan.done)
+		finishReadStep(a, op, val, retry, err, plan)
 	}, plan.done)
 }

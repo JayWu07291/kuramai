@@ -20,20 +20,13 @@ import (
 
 const pushDelay = 3 * time.Second
 
-type featureReadHooks struct {
-	stats   func(view.StatsRequest, readStep[view.StatsResult]) readStep[view.StatsResult]
-	search  func(view.SearchRequest, readStep[view.SearchResult]) readStep[view.SearchResult]
-	account func(view.AccountRequest, readStep[view.AccountResult]) readStep[view.AccountResult]
-}
-
 type backend struct {
-	env          string
-	dbPath       string
-	store        *ledger.Store
-	coord        *ksync.Coordinator
-	creds        ksync.CredStore
-	rates        *rates.Client
-	featureHooks featureReadHooks
+	env    string
+	dbPath string
+	store  *ledger.Store
+	coord  *ksync.Coordinator
+	creds  ksync.CredStore
+	rates  *rates.Client
 }
 
 type backendConfig struct {
@@ -245,6 +238,7 @@ func (f readFor) request() view.OverviewRequest {
 
 type reading struct {
 	readFor
+	stamp     view.ReadStamp
 	settings  rules.Settings
 	subUses   rules.Uses
 	mtUses    rules.MerchantTagUses
@@ -302,6 +296,7 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 	}
 	r := reading{
 		readFor:   f,
+		stamp:     res.Stamp,
 		settings:  res.Settings,
 		subUses:   res.SubcategoryUses,
 		mtUses:    res.MerchantTagUses,
@@ -324,8 +319,36 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 	return r, false
 }
 
-func (r reading) apply(st *screen.App, currentMonthSeq uint64) {
-	monthMatches := r.month == st.HomeState.Month.Peek() && r.monthSeq == currentMonthSeq
+func (a *app) acceptSettingsStamp(stamp view.ReadStamp) bool {
+	if !stamp.IsZero() && !a.bg.settingsStamp.IsZero() {
+		if cmp, ok := stamp.Compare(a.bg.settingsStamp); ok && cmp < 0 {
+			return false
+		}
+	}
+	if !stamp.IsZero() {
+		a.bg.settingsStamp = stamp
+	}
+	return true
+}
+
+func (a *app) applySettingsBase(stamp view.ReadStamp, set rules.Settings) {
+	if !a.acceptSettingsStamp(stamp) {
+		return
+	}
+	a.state.SetSettingsBase(set)
+}
+
+func (a *app) applyFullSettings(stamp view.ReadStamp, set rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) bool {
+	if !a.acceptSettingsStamp(stamp) {
+		return false
+	}
+	a.state.SetSettings(set, subUses, mtUses)
+	return true
+}
+
+func (r reading) apply(a *app) {
+	st := &a.state
+	monthMatches := r.month == st.HomeState.Month.Peek() && r.monthSeq == a.bg.monthSeq.Load()
 	if r.err != nil {
 		err := readError(r.err)
 		if monthMatches {
@@ -335,13 +358,17 @@ func (r reading) apply(st *screen.App, currentMonthSeq uint64) {
 		if r.account != "" && r.account == ui.Untrack(st.AccountPageID) {
 			st.AccountDetailFailed(r.account, err)
 		}
+		if r.query != "" {
+			st.SearchFailed(r.query, err)
+		}
 		if r.readFor.stats.active && errors.Is(r.err, view.ErrVersionConflict) {
-			applyStatsError(st, r.readFor.stats, r.err)
+			a.applyStatsError(r.readFor.stats, r.err)
 		}
 		return
 	}
-	st.SetSettings(r.settings, r.subUses, r.mtUses)
-	st.RefreshSettingsDomains()
+	if a.applyFullSettings(r.stamp, r.settings, r.subUses, r.mtUses) {
+		st.RefreshSettingsDomains()
+	}
 	if !monthMatches || !st.SetHomeMonth(r.home) {
 		st.RefreshHome()
 	}
@@ -368,7 +395,7 @@ func (r reading) apply(st *screen.App, currentMonthSeq uint64) {
 	st.SetSyncState(r.paired, r.sync, r.version)
 	st.SetSyncKey(r.keyID)
 	if r.stats != nil {
-		applyStatsResult(st, r.readFor.stats, *r.stats)
+		a.applyStatsResult(r.readFor.stats, *r.stats)
 	}
 }
 
@@ -395,7 +422,8 @@ func (r syncReading) apply(st *screen.App) {
 	st.SetSyncKey(r.keyID)
 }
 
-func applyMonthResult(st *screen.App, month, today string, res view.MonthResult, err error) {
+func (a *app) applyMonthResult(month, today string, res view.MonthResult, err error) {
+	st := &a.state
 	if month != st.HomeState.Month.Peek() {
 		return
 	}
@@ -403,30 +431,15 @@ func applyMonthResult(st *screen.App, month, today string, res view.MonthResult,
 		st.SetHomeError(readError(err).Error())
 		return
 	}
-	st.SetSettingsBase(res.Settings)
+	a.applySettingsBase(res.Stamp, res.Settings)
 	st.SetHomeMonth(res.Home)
 	if today == ui.Untrack(st.Today) {
 		st.SetBudget(res.Budget)
 	}
 }
 
-func (b *backend) startSearchRead(req view.SearchRequest) readStep[view.SearchResult] {
-	var op readStep[view.SearchResult] = b.store.StartSearchRead(req)
-	if b.featureHooks.search != nil {
-		return b.featureHooks.search(req, op)
-	}
-	return op
-}
-
-func (b *backend) startAccountRead(req view.AccountRequest) readStep[view.AccountResult] {
-	var op readStep[view.AccountResult] = b.store.StartAccountRead(req)
-	if b.featureHooks.account != nil {
-		return b.featureHooks.account(req, op)
-	}
-	return op
-}
-
-func applyAccountResult(st *screen.App, account string, res view.AccountResult, err error) {
+func (a *app) applyAccountResult(account string, res view.AccountResult, err error) {
+	st := &a.state
 	if account == "" || account != ui.Untrack(st.AccountPageID) {
 		return
 	}
@@ -435,7 +448,7 @@ func applyAccountResult(st *screen.App, account string, res view.AccountResult, 
 		return
 	}
 	if !res.Stamp.IsZero() {
-		st.SetSettingsBase(res.Settings)
+		a.applySettingsBase(res.Stamp, res.Settings)
 	}
 	st.SetAccountDetail(res.Detail)
 }

@@ -69,20 +69,17 @@ func (f statsFor) request() *view.StatsRequest {
 	return &req
 }
 
-func (b *backend) startStatsRead(req view.StatsRequest) readStep[view.StatsResult] {
-	var op readStep[view.StatsResult] = b.store.StartStatsRead(req)
-	if b.featureHooks.stats != nil {
-		return b.featureHooks.stats(req, op)
-	}
-	return op
+func (a *app) startStatsRead(b *backend, req view.StatsRequest) readStep[view.StatsResult] {
+	return wrapReadOp(req, b.store.StartStatsRead(req), a.hooks.stats)
 }
 
-func applyStatsResult(st *screen.App, f statsFor, res view.StatsResult) {
+func (a *app) applyStatsResult(f statsFor, res view.StatsResult) {
 	if !f.active {
 		return
 	}
+	st := &a.state
 	if !res.Stamp.IsZero() {
-		st.SetSettingsBase(res.Settings)
+		a.applySettingsBase(res.Stamp, res.Settings)
 		st.StatsLedgerVersion(res.Stamp.Version)
 	}
 	if res.StatsErr != nil {
@@ -115,8 +112,8 @@ func applyStatsResult(st *screen.App, f statsFor, res view.StatsResult) {
 	}
 }
 
-func applyStatsError(st *screen.App, f statsFor, err error) {
-	applyStatsResult(st, f, view.StatsResult{
+func (a *app) applyStatsError(f statsFor, err error) {
+	a.applyStatsResult(f, view.StatsResult{
 		StatsErr:           err,
 		DrillErr:           err,
 		ThisMonthBudgetErr: err,
@@ -139,20 +136,18 @@ func (a *app) reloadStatsDone(done func()) {
 	seq := a.stats.seq.Add(1)
 	scheduleRead(a, readPlan[view.StatsResult]{
 		start: func(b *backend) readStep[view.StatsResult] {
-			return b.startStatsRead(*req)
+			return a.startStatsRead(b, *req)
 		},
-		staleDB: func() bool {
-			return a.stats.seq.Load() != seq
-		},
-		staleUI: func() bool {
-			return a.stats.seq.Load() != seq || f.key() != ui.Untrack(a.statsFor).key()
-		},
+		staleDB: seqStale(&a.stats.seq, seq),
+		staleUI: seqStaleUI(&a.stats.seq, seq, func() bool {
+			return f.key() == ui.Untrack(a.statsFor).key()
+		}),
 		apply: func(res view.StatsResult, err error) {
 			if err != nil {
-				applyStatsError(&a.state, f, err)
+				a.applyStatsError(f, err)
 				return
 			}
-			applyStatsResult(&a.state, f, res)
+			a.applyStatsResult(f, res)
 		},
 		done: done,
 	})
