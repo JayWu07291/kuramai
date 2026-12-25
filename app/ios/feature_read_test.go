@@ -12,7 +12,7 @@ import (
 )
 
 type scriptedReadOp[T any] struct {
-	real      readStepper[T]
+	real      readStep[T]
 	failSteps int
 	err       error
 	attempts  int
@@ -132,7 +132,7 @@ func TestFeatureStatsConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *testi
 
 	var events []string
 	var steps int
-	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStepper[view.StatsResult]) readStepper[view.StatsResult] {
+	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
 		return &scriptedReadOp[view.StatsResult]{
 			real:      real,
 			failSteps: 1,
@@ -184,7 +184,7 @@ func TestFeatureStatsConflictExhaustsAtMaxAttemptsAndRecoversOnManualRetry(t *te
 
 	var steps int
 	failSteps := ledger.MaxReadAttempts + 5
-	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStepper[view.StatsResult]) readStepper[view.StatsResult] {
+	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
 		return &scriptedReadOp[view.StatsResult]{real: real, failSteps: failSteps, total: &steps}
 	}
 
@@ -243,7 +243,7 @@ func TestFeatureStatsStaleTabSwitchStopsRetryingAndDoesNotFailNewTab(t *testing.
 	tt.Advance(settleTime)
 
 	var incomeSteps int
-	a.back.featureHooks.stats = func(req view.StatsRequest, real readStepper[view.StatsResult]) readStepper[view.StatsResult] {
+	a.back.featureHooks.stats = func(req view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
 		if req.Query.Tab == view.TabIncome {
 			return &scriptedReadOp[view.StatsResult]{real: real, failSteps: ledger.MaxReadAttempts, total: &incomeSteps}
 		}
@@ -274,7 +274,7 @@ func TestFeatureStatsIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "首頁便當")
 
-	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStepper[view.StatsResult]) readStepper[view.StatsResult] {
+	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
 		return &scriptedReadOp[view.StatsResult]{real: real, err: errors.New("stats disk error")}
 	}
 
@@ -292,7 +292,7 @@ func TestFeatureStatsIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 }
 
 type partialStatsOp struct {
-	real      readStepper[view.StatsResult]
+	real      readStep[view.StatsResult]
 	budgetErr error
 }
 
@@ -321,7 +321,7 @@ func TestFeatureStatsPartialBudgetErrorPreservesStatsAndHome(t *testing.T) {
 	tt.Frame()
 	tt.Advance(settleTime)
 
-	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStepper[view.StatsResult]) readStepper[view.StatsResult] {
+	a.back.featureHooks.stats = func(_ view.StatsRequest, real readStep[view.StatsResult]) readStep[view.StatsResult] {
 		return &partialStatsOp{real: real, budgetErr: errors.New("budget page error")}
 	}
 
@@ -365,7 +365,7 @@ func TestFeatureSearchConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(t *test
 
 	var events []string
 	var steps int
-	a.back.featureHooks.search = func(_ view.SearchRequest, real readStepper[view.SearchResult]) readStepper[view.SearchResult] {
+	a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
 		return &scriptedReadOp[view.SearchResult]{
 			real:      real,
 			failSteps: 1,
@@ -419,7 +419,7 @@ func TestFeatureSearchConflictExhaustsAtMaxAttemptsAndRecoversOnManualRetry(t *t
 
 	var steps int
 	failSteps := ledger.MaxReadAttempts + 5
-	a.back.featureHooks.search = func(_ view.SearchRequest, real readStepper[view.SearchResult]) readStepper[view.SearchResult] {
+	a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
 		return &scriptedReadOp[view.SearchResult]{real: real, failSteps: failSteps, total: &steps}
 	}
 
@@ -445,7 +445,7 @@ func TestFeatureSearchStaleQueryAndCloseStopRetrying(t *testing.T) {
 	commitExpense(t, a, "srch-stale-new", today, "奶茶", 65_000)
 
 	var oldSteps int
-	a.back.featureHooks.search = func(req view.SearchRequest, real readStepper[view.SearchResult]) readStepper[view.SearchResult] {
+	a.back.featureHooks.search = func(req view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
 		if req.Query == "咖" {
 			return &scriptedReadOp[view.SearchResult]{real: real, failSteps: ledger.MaxReadAttempts, total: &oldSteps}
 		}
@@ -471,7 +471,7 @@ func TestFeatureSearchStaleQueryAndCloseStopRetrying(t *testing.T) {
 	wantTexts(t, tt, "奶茶", "$-65", "1 筆")
 
 	var closedSteps int
-	a.back.featureHooks.search = func(_ view.SearchRequest, real readStepper[view.SearchResult]) readStepper[view.SearchResult] {
+	a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
 		return &scriptedReadOp[view.SearchResult]{real: real, failSteps: ledger.MaxReadAttempts, total: &closedSteps}
 	}
 	click(t, tt, "清除")
@@ -495,7 +495,7 @@ func TestFeatureSearchIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "首頁炒飯")
 
-	a.back.featureHooks.search = func(_ view.SearchRequest, real readStepper[view.SearchResult]) readStepper[view.SearchResult] {
+	a.back.featureHooks.search = func(_ view.SearchRequest, real readStep[view.SearchResult]) readStep[view.SearchResult] {
 		return &scriptedReadOp[view.SearchResult]{real: real, err: errors.New("search disk error")}
 	}
 
@@ -570,7 +570,7 @@ func TestFeatureAccountDetailSwitchDropsOldResultAndError(t *testing.T) {
 	wantTexts(t, tt, "玉山", "$-500", "玉山電費")
 	noTexts(t, tt, "現金豆漿", "讀不到這個帳戶的交易")
 
-	a.back.featureHooks.account = func(req view.AccountRequest, real readStepper[view.AccountResult]) readStepper[view.AccountResult] {
+	a.back.featureHooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 		if req.AccountID == "cash" {
 			return &scriptedReadOp[view.AccountResult]{real: real, err: errors.New("stale cash error")}
 		}
@@ -601,7 +601,7 @@ func TestFeatureAccountDetailConflictRetriesUntilSuccessAndRunsQueuedWriteFirst(
 
 	var events []string
 	var steps int
-	a.back.featureHooks.account = func(_ view.AccountRequest, real readStepper[view.AccountResult]) readStepper[view.AccountResult] {
+	a.back.featureHooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 		return &scriptedReadOp[view.AccountResult]{
 			real:      real,
 			failSteps: 1,
@@ -652,7 +652,7 @@ func TestFeatureAccountDetailConflictExhaustsAtMaxAttemptsAndRecoversOnManualRet
 
 	var steps int
 	failSteps := ledger.MaxReadAttempts + 5
-	a.back.featureHooks.account = func(_ view.AccountRequest, real readStepper[view.AccountResult]) readStepper[view.AccountResult] {
+	a.back.featureHooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 		return &scriptedReadOp[view.AccountResult]{real: real, failSteps: failSteps, total: &steps}
 	}
 
@@ -701,7 +701,7 @@ func TestFeatureAccountDetailStaleSwitchStopsRetrying(t *testing.T) {
 	}
 
 	var cashSteps int
-	a.back.featureHooks.account = func(req view.AccountRequest, real readStepper[view.AccountResult]) readStepper[view.AccountResult] {
+	a.back.featureHooks.account = func(req view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 		if req.AccountID == "cash" {
 			return &scriptedReadOp[view.AccountResult]{real: real, failSteps: ledger.MaxReadAttempts, total: &cashSteps}
 		}
@@ -731,7 +731,7 @@ func TestFeatureAccountDetailIsolatedFailureKeepsHomeBrowsable(t *testing.T) {
 	tt.Frame()
 	wantTexts(t, tt, "首頁滷肉飯")
 
-	a.back.featureHooks.account = func(_ view.AccountRequest, real readStepper[view.AccountResult]) readStepper[view.AccountResult] {
+	a.back.featureHooks.account = func(_ view.AccountRequest, real readStep[view.AccountResult]) readStep[view.AccountResult] {
 		return &scriptedReadOp[view.AccountResult]{real: real, err: errors.New("account disk error")}
 	}
 

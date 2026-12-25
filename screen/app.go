@@ -219,13 +219,13 @@ func (a *App) ShowMonth(month string) {
 
 func (a *App) SettingsReady() bool { return a.settingsReady.Get() }
 
-func (a *App) SetLedgerSettings(s rules.Settings) {
+func (a *App) SetSettingsBase(s rules.Settings) {
 	a.settingsBase.Set(s)
 	a.settingsReady.Set(true)
 }
 
 func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
-	a.SetLedgerSettings(s)
+	a.SetSettingsBase(s)
 	a.subcategoryUses, a.merchantTagUses = subUses, mtUses
 }
 

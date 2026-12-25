@@ -52,6 +52,26 @@ func (a *app) statsFor() statsFor {
 	return f
 }
 
+func (f statsFor) request() *view.StatsRequest {
+	if !f.active {
+		return nil
+	}
+	req := view.StatsRequest{
+		Query:       f.query,
+		BudgetMonth: f.budget,
+		Today:       f.today,
+	}
+	if f.prev != nil {
+		p := *f.prev
+		req.Prev = &p
+	}
+	if f.drill != nil {
+		d := *f.drill
+		req.Drill = &d
+	}
+	return &req
+}
+
 type statsReading struct {
 	statsFor
 	version        int64
@@ -68,6 +88,30 @@ type statsReading struct {
 
 func failedStatsReading(f statsFor, err error) statsReading {
 	return statsReading{statsFor: f, err: err, drillErr: err, budgetErr: err, thisErr: err}
+}
+
+func statsReadingFromResult(f statsFor, res *view.StatsResult) statsReading {
+	if !f.active || res == nil {
+		return statsReading{statsFor: f}
+	}
+	r := statsReading{
+		statsFor:     f,
+		version:      res.Stamp.Version,
+		data:         res.Data,
+		rows:         res.DrillRows,
+		budgetStatus: res.BudgetStatus,
+		budgetSpent:  res.BudgetSpent,
+		thisBudget:   res.ThisMonthBudget,
+		first:        res.FirstTransactionDate,
+		err:          res.StatsErr,
+		drillErr:     res.DrillErr,
+		budgetErr:    res.BudgetErr,
+		thisErr:      res.ThisMonthBudgetErr,
+	}
+	if res.PrevData != nil {
+		r.prevData = *res.PrevData
+	}
+	return r
 }
 
 func readStatsFrom(ctx context.Context, reader ledgerReader, f statsFor, set rules.Settings, setErr error) statsReading {
@@ -156,28 +200,8 @@ func (r statsReading) apply(st *screen.App) {
 	}
 }
 
-func (f statsFor) request() *view.StatsRequest {
-	if !f.active {
-		return nil
-	}
-	req := view.StatsRequest{
-		Query:       f.query,
-		BudgetMonth: f.budget,
-		Today:       f.today,
-	}
-	if f.prev != nil {
-		p := *f.prev
-		req.Prev = &p
-	}
-	if f.drill != nil {
-		d := *f.drill
-		req.Drill = &d
-	}
-	return &req
-}
-
-func (b *backend) startStatsRead(req view.StatsRequest) readStepper[view.StatsResult] {
-	var op readStepper[view.StatsResult] = b.store.StartStatsRead(req)
+func (b *backend) startStatsRead(req view.StatsRequest) readStep[view.StatsResult] {
+	var op readStep[view.StatsResult] = b.store.StartStatsRead(req)
 	if b.featureHooks.stats != nil {
 		return b.featureHooks.stats(req, op)
 	}
@@ -189,7 +213,7 @@ func applyStatsResult(st *screen.App, f statsFor, res view.StatsResult) {
 		return
 	}
 	if !res.Stamp.IsZero() {
-		st.SetLedgerSettings(res.Settings)
+		st.SetSettingsBase(res.Settings)
 		st.StatsLedgerVersion(res.Stamp.Version)
 	}
 	if res.StatsErr != nil {
@@ -244,7 +268,7 @@ func (a *app) reloadStatsDone(done func()) {
 	}
 	a.stats.seq++
 	seq := a.stats.seq
-	scheduleRead(a, func(b *backend) readStepper[view.StatsResult] {
+	scheduleRead(a, func(b *backend) readStep[view.StatsResult] {
 		return b.startStatsRead(*req)
 	}, func() bool {
 		return seq != a.stats.seq || f.key() != ui.Untrack(a.statsFor).key()

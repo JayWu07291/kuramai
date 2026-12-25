@@ -382,8 +382,8 @@ func TestReadingApplyStaleMonthRefreshesCurrentHome(t *testing.T) {
 	hr.drain()
 	tt.Advance(settleTime)
 	tt.Frame()
-	wantTexts(t, tt, "2026 年 11 月", "麵包店・小籠包")
-	noTexts(t, tt, "十月舊拉麵", "麵包店二店・小籠包")
+	wantTexts(t, tt, "2026 年 11 月", "麵包店二店・小籠包")
+	noTexts(t, tt, "十月舊拉麵", "麵包店・小籠包")
 
 	hr.release(0)
 	tt.Frame()

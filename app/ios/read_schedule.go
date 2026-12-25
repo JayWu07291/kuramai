@@ -2,12 +2,12 @@ package main
 
 import "context"
 
-type readStepper[T any] interface {
+type readStep[T any] interface {
 	Step(ctx context.Context) (T, bool, error)
 }
 
-func scheduleRead[T any](a *app, start func(b *backend) readStepper[T], stale func() bool, apply func(val T, err error), done func()) {
-	var op readStepper[T]
+func scheduleRead[T any](a *app, start func(b *backend) readStep[T], stale func() bool, apply func(val T, err error), done func()) {
+	var op readStep[T]
 	var val T
 	var retry bool
 	var err error
@@ -31,7 +31,7 @@ func scheduleRead[T any](a *app, start func(b *backend) readStepper[T], stale fu
 	}, done)
 }
 
-func continueRead[T any](a *app, op readStepper[T], stale func() bool, apply func(val T, err error), done func()) {
+func continueRead[T any](a *app, op readStep[T], stale func() bool, apply func(val T, err error), done func()) {
 	if op == nil || (stale != nil && stale()) {
 		callDone(done)
 		return
