@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -11,6 +12,42 @@ var (
 	ErrUnsupportedUserVersion = errors.New("unsupported sqlite user_version")
 	ErrVersionConflict        = errors.New("ledger version changed")
 )
+
+type ReadStamp struct {
+	StoreID    uint64
+	Generation uint64
+	Version    int64
+}
+
+func (s ReadStamp) IsZero() bool {
+	return s == ReadStamp{}
+}
+
+func (s ReadStamp) SameStore(other ReadStamp) bool {
+	return s.StoreID != 0 && s.StoreID == other.StoreID
+}
+
+func (s ReadStamp) Compare(other ReadStamp) (int, bool) {
+	if !s.SameStore(other) {
+		return 0, false
+	}
+	if c := cmp.Compare(s.Generation, other.Generation); c != 0 {
+		return c, true
+	}
+	return cmp.Compare(s.Version, other.Version), true
+}
+
+type MonthRequest struct {
+	Month string
+	Today string
+}
+
+type MonthResult struct {
+	Stamp    ReadStamp
+	Settings rules.Settings
+	Home     HomeMonthData
+	Budget   BudgetStatus
+}
 
 type CommitResult struct {
 	LedgerVersion int64

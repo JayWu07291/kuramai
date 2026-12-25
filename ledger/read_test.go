@@ -1,0 +1,770 @@
+package ledger
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/plugins/sqlite"
+)
+
+type failingQuerier struct {
+	inner querier
+	fail  func(sql string) error
+	seen  *[]string
+}
+
+func (f *failingQuerier) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
+	if f.seen != nil {
+		*f.seen = append(*f.seen, sql)
+	}
+	if f.fail != nil {
+		if err := f.fail(sql); err != nil {
+			return sqlite.Rows{}, err
+		}
+	}
+	return f.inner.Query(ctx, sql, args...)
+}
+
+func merchantName(set rules.Settings, id string) string {
+	for _, m := range set.Merchants {
+		if m.ID == id {
+			return m.Name
+		}
+	}
+	return ""
+}
+
+func TestReadMonthStampKeepsGenerationOnCommitAndAdvancesVersion(t *testing.T) {
+	s, _ := newStore(t)
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+
+	before, err := s.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Stamp.Generation != 1 || before.Stamp.Version != 1 {
+		t.Fatalf("寫入前標記 = %+v，要 Generation 1、Version 1", before.Stamp)
+	}
+
+	mustCommit(t, s, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 120*k, at(1)))
+
+	after, err := s.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Stamp.StoreID != before.Stamp.StoreID || after.Stamp.Generation != 1 || after.Stamp.Version != 2 {
+		t.Fatalf("一般寫入後標記 = %+v，要同 StoreID、Generation 1、Version 2", after.Stamp)
+	}
+	if c, ok := after.Stamp.Compare(before.Stamp); !ok || c <= 0 {
+		t.Fatalf("Compare = (%d, %v)，要 (>0, true)", c, ok)
+	}
+}
+
+func TestReadMonthIdentifiesSameVersionSnapshotSwapFromSixToFiveTransactions(t *testing.T) {
+	remote, _ := newStore(t)
+	mustCommit(t, remote, at(1), rules.Rates{}, spend("remote-1", "2026-11-02", "cash", 100*k, at(1)))
+	raw, remoteVer, err := remote.SnapshotBytes(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remoteVer != 2 {
+		t.Fatalf("遠端快照版本 = %d，要 2", remoteVer)
+	}
+
+	local, _ := newStore(t)
+	mustCommit(t, local, at(1), rules.Rates{},
+		spend("local-1", "2026-11-02", "cash", 120*k, at(1)),
+		spend("local-2", "2026-11-03", "cash", 180*k, at(2)),
+	)
+	if n, err := local.LiveTxCount(bg); err != nil || n != 6 {
+		t.Fatalf("替換前存活交易 = %d（%v），要 6", n, err)
+	}
+
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+	before, err := local.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Stamp.Generation != 1 || before.Stamp.Version != 2 || before.Home.Expense != 300*k {
+		t.Fatalf("替換前結果 Stamp=%+v Expense=%d，要 Gen 1、Ver 2、支出 300", before.Stamp, before.Home.Expense/k)
+	}
+
+	_, newVer := mustSwapSnapshot(t, local, raw)
+	if newVer != 2 {
+		t.Fatalf("替換後版本 = %d，要同版號 2", newVer)
+	}
+	if n, err := local.LiveTxCount(bg); err != nil || n != 5 {
+		t.Fatalf("替換後存活交易 = %d（%v），要 5", n, err)
+	}
+
+	after, err := local.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Stamp.Generation != 2 || after.Stamp.Version != 2 {
+		t.Fatalf("同版號替換後標記 = %+v，要 Generation 2、Version 2", after.Stamp)
+	}
+	if after.Home.Expense != 100*k || after.Budget.TotalSpent != 100*k {
+		t.Fatalf("替換後月資料 Expense=%d BudgetSpent=%d，要 100", after.Home.Expense/k, after.Budget.TotalSpent/k)
+	}
+	if c, ok := after.Stamp.Compare(before.Stamp); !ok || c <= 0 {
+		t.Fatalf("同版號替換後 Compare = (%d, %v)，要 (>0, true)", c, ok)
+	}
+}
+
+func TestReadMonthIdentifiesVersionRollbackAfterSnapshotSwap(t *testing.T) {
+	raw, remoteVer := remoteSnapshot(t)
+	if remoteVer != 2 {
+		t.Fatalf("遠端快照版本 = %d，要 2", remoteVer)
+	}
+
+	local, _ := newStore(t)
+	mustCommit(t, local, at(1), rules.Rates{}, spend("local-1", "2026-11-02", "cash", 100*k, at(1)))
+	mustCommit(t, local, at(2), rules.Rates{}, spend("local-2", "2026-11-03", "cash", 200*k, at(2)))
+	mustCommit(t, local, at(3), rules.Rates{}, spend("local-3", "2026-11-04", "cash", 300*k, at(3)))
+
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+	before, err := local.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Stamp.Generation != 1 || before.Stamp.Version != 4 {
+		t.Fatalf("回退前標記 = %+v，要 Gen 1、Ver 4", before.Stamp)
+	}
+
+	mustSwapSnapshot(t, local, raw)
+
+	after, err := local.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Stamp.Generation != 2 || after.Stamp.Version != 2 {
+		t.Fatalf("版號倒退後標記 = %+v，要 Gen 2、Ver 2", after.Stamp)
+	}
+	if c, ok := after.Stamp.Compare(before.Stamp); !ok || c <= 0 {
+		t.Fatalf("世代較高應勝過舊世代高版號：Compare = (%d, %v)，要 (>0, true)", c, ok)
+	}
+}
+
+func TestFailedVerifyAndSwapDoesNotIncrementGeneration(t *testing.T) {
+	raw, _ := remoteSnapshot(t)
+	local, _ := newStore(t)
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+
+	before, err := local.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := local.VerifyAndSwap(bg, []byte("not a sqlite file"), userVersion, nil); err == nil {
+		t.Fatal("損壞快照應失敗")
+	}
+	wrongVer := before.Stamp.Version + 99
+	if _, _, err := local.VerifyAndSwap(bg, raw, userVersion, &wrongVer); !errors.Is(err, view.ErrVersionConflict) {
+		t.Fatalf("預期版本不符應回傳 ErrVersionConflict，得到 %v", err)
+	}
+	if _, _, err := local.VerifyAndSwap(bg, newerSnapshot(t), userVersion, nil); !errors.Is(err, view.ErrUnsupportedUserVersion) {
+		t.Fatalf("較新 user_version 應回傳 ErrUnsupportedUserVersion，得到 %v", err)
+	}
+
+	after, err := local.ReadMonth(bg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Stamp != before.Stamp {
+		t.Fatalf("替換失敗後標記變成 %+v，要維持 %+v", after.Stamp, before.Stamp)
+	}
+
+	badRemote, _ := newStore(t)
+	if _, err := badRemote.db.Execute(bg, "PRAGMA user_version = 2"); err != nil {
+		t.Fatal(err)
+	}
+	badRaw, _, err := badRemote.SnapshotBytes(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopenFailStore, _ := newStore(t)
+	if _, _, err := reopenFailStore.VerifyAndSwap(bg, badRaw, 2, nil); !errors.Is(err, view.ErrUnsupportedUserVersion) {
+		t.Fatalf("重開失敗應回傳 ErrUnsupportedUserVersion，得到 %v", err)
+	}
+	if reopenFailStore.generation != 1 {
+		t.Fatalf("重開失敗後 generation = %d，要維持 1", reopenFailStore.generation)
+	}
+	if _, err := reopenFailStore.ReadMonth(bg, req); !errors.Is(err, sqlite.ErrClosed) {
+		t.Fatalf("重開失敗後 ReadMonth 應回傳 sqlite.ErrClosed，得到 %v", err)
+	}
+}
+
+func TestReadMonthRetriesWhenSameStoreCommitsMidRound(t *testing.T) {
+	for _, interruptAt := range []string{"settings", "home_month"} {
+		t.Run(interruptAt, func(t *testing.T) {
+			s, _ := newStore(t)
+			mustCommit(t, s, at(1), rules.Rates{},
+				rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊麵店"}},
+				rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
+				rules.NewTransaction{TxID: "tx-1", CreatedAt: at(1), Entry: rules.Expense{
+					Date: "2026-11-02", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+					Item: "陽春麵", Amount: 100 * k, Currency: "TWD",
+				}},
+			)
+
+			rounds := 0
+			interleaved := false
+			s.afterReadStep = func(step string) {
+				if step == "settings" {
+					rounds++
+				}
+				if step == interruptAt && !interleaved {
+					interleaved = true
+					mustCommit(t, s, at(2), rules.Rates{},
+						rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "新麵館"}},
+						rules.SaveBudget{Budget: rules.Budget{Total: 2000 * k}},
+						rules.NewTransaction{TxID: "tx-2", CreatedAt: at(2), Entry: rules.Expense{
+							Date: "2026-11-03", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+							Item: "牛肉麵", Amount: 250 * k, Currency: "TWD",
+						}},
+					)
+				}
+			}
+
+			got, err := s.ReadMonth(bg, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rounds != 2 {
+				t.Fatalf("執行了 %d 輪，要 2 輪", rounds)
+			}
+			if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
+				t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
+			}
+			if got.Home.Expense != 350*k || got.Budget.TotalSpent != 350*k || got.Budget.TotalLimit != 2000*k {
+				t.Fatalf("交易支出=%d、預算已花=%d、預算上限=%d，要 350、350、2000", got.Home.Expense/k, got.Budget.TotalSpent/k, got.Budget.TotalLimit/k)
+			}
+			if name := merchantName(got.Settings, "m1"); name != "新麵館" {
+				t.Fatalf("設定店家 = %q，要「新麵館」", name)
+			}
+			if got.Home.Days[0].Transactions[0].MerchantName != "新麵館" {
+				t.Fatalf("交易列店家 = %q，要「新麵館」", got.Home.Days[0].Transactions[0].MerchantName)
+			}
+		})
+	}
+}
+
+func TestReadMonthRetriesWhenSameVersionSnapshotSwapsMidRound(t *testing.T) {
+	remote, _ := newStore(t)
+	mustCommit(t, remote, at(1), rules.Rates{},
+		rules.SaveBudget{Budget: rules.Budget{Total: 500 * k}},
+		spend("remote-1", "2026-11-02", "cash", 100*k, at(1)),
+	)
+	raw, remoteVer, err := remote.SnapshotBytes(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	local, _ := newStore(t)
+	mustCommit(t, local, at(1), rules.Rates{},
+		rules.SaveBudget{Budget: rules.Budget{Total: 1500 * k}},
+		spend("local-1", "2026-11-02", "cash", 120*k, at(1)),
+		spend("local-2", "2026-11-03", "cash", 180*k, at(2)),
+	)
+	if ver, err := local.LedgerVersion(bg); err != nil || ver != remoteVer {
+		t.Fatalf("雙方版本應同為 %d，本機為 %d（%v）", remoteVer, ver, err)
+	}
+
+	rounds := 0
+	swapped := false
+	local.afterReadStep = func(step string) {
+		if step == "settings" {
+			rounds++
+		}
+		if step == "home_month" && !swapped {
+			swapped = true
+			mustSwapSnapshot(t, local, raw)
+		}
+	}
+
+	got, err := local.ReadMonth(bg, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rounds != 2 {
+		t.Fatalf("執行了 %d 輪，要 2 輪", rounds)
+	}
+	if got.Stamp.Generation != 2 || got.Stamp.Version != remoteVer {
+		t.Fatalf("標記 = %+v，要 Gen 2、Ver %d", got.Stamp, remoteVer)
+	}
+	if got.Home.Expense != 100*k || got.Budget.TotalSpent != 100*k || got.Budget.TotalLimit != 500*k {
+		t.Fatalf("同版號替換後不可拼出舊交易配新預算：Expense=%d BudgetSpent=%d BudgetLimit=%d", got.Home.Expense/k, got.Budget.TotalSpent/k, got.Budget.TotalLimit/k)
+	}
+}
+
+func TestReadMonthRetriesWhenSecondSQLiteConnectionWritesMidRound(t *testing.T) {
+	for _, interruptAt := range []string{"settings", "home_month"} {
+		t.Run(interruptAt, func(t *testing.T) {
+			s, path := newStore(t)
+			other := openAt(t, path, OpenOptions{})
+			mustCommit(t, s, at(1), rules.Rates{},
+				rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊咖啡店"}},
+				rules.SaveBudget{Budget: rules.Budget{Total: 800 * k}},
+				rules.NewTransaction{TxID: "tx-1", CreatedAt: at(1), Entry: rules.Expense{
+					Date: "2026-11-02", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+					Item: "美式", Amount: 80 * k, Currency: "TWD",
+				}},
+			)
+
+			rounds := 0
+			interleaved := false
+			s.afterReadStep = func(step string) {
+				if step == "settings" {
+					rounds++
+				}
+				if step == interruptAt && !interleaved {
+					interleaved = true
+					mustCommit(t, other, at(2), rules.Rates{},
+						rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "新咖啡館"}},
+						rules.SaveBudget{Budget: rules.Budget{Total: 1600 * k}},
+						rules.NewTransaction{TxID: "tx-2", CreatedAt: at(2), Entry: rules.Expense{
+							Date: "2026-11-04", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+							Item: "拿鐵", Amount: 120 * k, Currency: "TWD",
+						}},
+					)
+				}
+			}
+
+			got, err := s.ReadMonth(bg, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rounds != 2 {
+				t.Fatalf("執行了 %d 輪，要 2 輪", rounds)
+			}
+			if got.Stamp.Version != 3 {
+				t.Fatalf("標記版本 = %d，要 3", got.Stamp.Version)
+			}
+			if got.Home.Expense != 200*k || got.Budget.TotalSpent != 200*k || got.Budget.TotalLimit != 1600*k {
+				t.Fatalf("跨連線寫入後結果不一致：Expense=%d BudgetSpent=%d BudgetLimit=%d", got.Home.Expense/k, got.Budget.TotalSpent/k, got.Budget.TotalLimit/k)
+			}
+			if name := merchantName(got.Settings, "m1"); name != "新咖啡館" {
+				t.Fatalf("設定店家 = %q，要「新咖啡館」", name)
+			}
+		})
+	}
+}
+
+func TestReadMonthConcurrentWritesAlwaysYieldSingleVersionSnapshot(t *testing.T) {
+	s, path := newStore(t)
+	other := openAt(t, path, OpenOptions{})
+	mustCommit(t, s, at(1), rules.Rates{},
+		rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "v2"}},
+		rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
+		rules.NewTransaction{TxID: "tx-0", CreatedAt: at(1), Entry: rules.Expense{
+			Date: "2026-11-02", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+			Item: "餐費", Amount: 100 * k, Currency: "TWD",
+		}},
+	)
+
+	expectedByVersion := map[int64]struct {
+		expense int64
+		limit   int64
+		name    string
+	}{
+		2: {expense: 100 * k, limit: 1000 * k, name: "v2"},
+	}
+	for i := 1; i <= 6; i++ {
+		expectedByVersion[int64(2+i)] = struct {
+			expense int64
+			limit   int64
+			name    string
+		}{
+			expense: int64(100+i*50) * k,
+			limit:   int64(1000+i*100) * k,
+			name:    fmt.Sprintf("step-%d", i),
+		}
+	}
+
+	var done atomic.Bool
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 1; i <= 6; i++ {
+			writer := s
+			if i%2 == 0 {
+				writer = other
+			}
+			want := expectedByVersion[int64(2+i)]
+			res, err := writer.Commit(bg, []rules.Change{
+				rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: want.name}},
+				rules.SaveBudget{Budget: rules.Budget{Total: want.limit}},
+				rules.NewTransaction{TxID: fmt.Sprintf("tx-%d", i), CreatedAt: at(i + 1), Entry: rules.Expense{
+					Date: "2026-11-05", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+					Item: "餐費", Amount: 50 * k, Currency: "TWD",
+				}},
+			}, at(i+1), rules.Rates{})
+			if err != nil {
+				t.Errorf("背景寫入 #%d 失敗：%v", i, err)
+				return
+			}
+			if res.LedgerVersion != int64(2+i) {
+				t.Errorf("背景寫入 #%d 版本 = %d，要 %d", i, res.LedgerVersion, 2+i)
+				return
+			}
+		}
+		done.Store(true)
+	}()
+
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+	for !done.Load() {
+		got, err := s.ReadMonth(bg, req)
+		if errors.Is(err, view.ErrVersionConflict) {
+			continue
+		}
+		if err != nil {
+			t.Fatalf("併發讀取出現非預期錯誤：%v", err)
+		}
+		want, ok := expectedByVersion[got.Stamp.Version]
+		if !ok {
+			t.Fatalf("非預期版本 %d", got.Stamp.Version)
+		}
+		if got.Home.Expense != got.Budget.TotalSpent || got.Home.Expense != want.expense || got.Budget.TotalLimit != want.limit || merchantName(got.Settings, "m1") != want.name {
+			t.Fatalf("版本 %d 結果混合不同版本：got=(exp=%d spent=%d limit=%d name=%q)，want=(exp=%d limit=%d name=%q)",
+				got.Stamp.Version, got.Home.Expense/k, got.Budget.TotalSpent/k, got.Budget.TotalLimit/k, merchantName(got.Settings, "m1"),
+				want.expense/k, want.limit/k, want.name)
+		}
+	}
+	wg.Wait()
+}
+
+func TestReadMonthDiscardsRoundErrorWhenStampChanges(t *testing.T) {
+	injected := errors.New("simulated mid-round read error")
+
+	t.Run("recovers on next stable round", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "settings" {
+				rounds++
+				if rounds == 1 {
+					mustCommit(t, other, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 150*k, at(1)))
+				}
+			}
+		}
+		s.wrapQuerier = func(inner querier) querier {
+			return &failingQuerier{
+				inner: inner,
+				fail: func(sql string) error {
+					if rounds == 1 && strings.Contains(sql, "FROM transactions") {
+						return injected
+					}
+					return nil
+				},
+			}
+		}
+
+		got, err := s.ReadMonth(bg, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+		if err != nil {
+			t.Fatalf("衝突輪的錯誤應捨棄並重試成功，得到 %v", err)
+		}
+		if rounds != 2 || got.Stamp.Version != 2 || got.Home.Expense != 150*k {
+			t.Fatalf("rounds=%d Stamp=%+v Expense=%d，要 2 輪、Ver 2、支出 150", rounds, got.Stamp, got.Home.Expense/k)
+		}
+	})
+
+	t.Run("exhausted conflicts return ErrVersionConflict instead of discarded round error", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "settings" {
+				rounds++
+				mustCommit(t, other, at(rounds), rules.Rates{}, spend(fmt.Sprintf("tx-%d", rounds), "2026-11-02", "cash", 10*k, at(rounds)))
+			}
+		}
+		s.wrapQuerier = func(inner querier) querier {
+			return &failingQuerier{
+				inner: inner,
+				fail: func(sql string) error {
+					if strings.Contains(sql, "FROM transactions") {
+						return injected
+					}
+					return nil
+				},
+			}
+		}
+
+		got, err := s.ReadMonth(bg, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+		if !errors.Is(err, view.ErrVersionConflict) {
+			t.Fatalf("持續衝突應回傳 ErrVersionConflict 而非被捨棄的錯誤，得到 %v", err)
+		}
+		if errors.Is(err, injected) {
+			t.Fatal("衝突輪的錯誤不得外洩")
+		}
+		if !got.Stamp.IsZero() || rounds != MaxReadAttempts {
+			t.Fatalf("rounds=%d Stamp=%+v，要 %d 輪與零值標記", rounds, got.Stamp, MaxReadAttempts)
+		}
+	})
+}
+
+func TestReadMonthReturnsErrorWithoutRetryWhenStampIsStable(t *testing.T) {
+	t.Run("invalid month", func(t *testing.T) {
+		s, _ := newStore(t)
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "settings" {
+				rounds++
+			}
+		}
+		_, err := s.ReadMonth(bg, view.MonthRequest{Month: "bad-month", Today: "2026-11-10"})
+		if err == nil {
+			t.Fatal("無效月份應回傳錯誤")
+		}
+		if rounds != 1 {
+			t.Fatalf("版本穩定時不應重試，執行了 %d 輪", rounds)
+		}
+	})
+
+	t.Run("stable query error", func(t *testing.T) {
+		s, _ := newStore(t)
+		injected := errors.New("stable read failure")
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "settings" {
+				rounds++
+			}
+		}
+		s.wrapQuerier = func(inner querier) querier {
+			return &failingQuerier{
+				inner: inner,
+				fail: func(sql string) error {
+					if strings.Contains(sql, "FROM transactions") {
+						return injected
+					}
+					return nil
+				},
+			}
+		}
+		_, err := s.ReadMonth(bg, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+		if !errors.Is(err, injected) {
+			t.Fatalf("版本穩定時應直接回傳原始錯誤，得到 %v", err)
+		}
+		if rounds != 1 {
+			t.Fatalf("版本穩定時不應重試，執行了 %d 輪", rounds)
+		}
+	})
+}
+
+func TestReadMonthRetryProducesNoWritesOrSideEffects(t *testing.T) {
+	s, path := newStore(t)
+	other := openAt(t, path, OpenOptions{})
+	var seenSQL []string
+	s.wrapQuerier = func(inner querier) querier {
+		return &failingQuerier{inner: inner, seen: &seenSQL}
+	}
+	rounds := 0
+	s.afterReadStep = func(step string) {
+		if step == "settings" {
+			rounds++
+			if rounds <= 2 {
+				mustCommit(t, other, at(rounds), rules.Rates{}, spend(fmt.Sprintf("tx-%d", rounds), "2026-11-02", "cash", 10*k, at(rounds)))
+			}
+		}
+	}
+
+	got, err := s.ReadMonth(bg, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rounds != 3 || got.Stamp.Version != 3 {
+		t.Fatalf("rounds=%d Version=%d，要 3 輪與版本 3", rounds, got.Stamp.Version)
+	}
+	if len(seenSQL) == 0 {
+		t.Fatal("應記錄到讀取 SQL")
+	}
+	for _, sql := range seenSQL {
+		fields := strings.Fields(sql)
+		if len(fields) == 0 || !strings.EqualFold(fields[0], "SELECT") {
+			t.Fatalf("讀取重試執行了非唯讀 SQL：%s", sql)
+		}
+	}
+	if v, err := s.LedgerVersion(bg); err != nil || v != 3 {
+		t.Fatalf("重試後版本 = %d（%v），要 3", v, err)
+	}
+	if n, err := s.LiveTxCount(bg); err != nil || n != 6 {
+		t.Fatalf("重試後交易數 = %d（%v），要 6", n, err)
+	}
+}
+
+func TestOneShotAndStepByStepShareFourAttemptLimit(t *testing.T) {
+	if MaxReadAttempts != 4 {
+		t.Fatalf("MaxReadAttempts = %d，要 4", MaxReadAttempts)
+	}
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+
+	t.Run("one-shot exhausts after 4 rounds", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "home_month" {
+				rounds++
+				mustCommit(t, other, at(rounds), rules.Rates{}, spend(fmt.Sprintf("tx-%d", rounds), "2026-11-02", "cash", 10*k, at(rounds)))
+			}
+		}
+		_, err := s.ReadMonth(bg, req)
+		if !errors.Is(err, view.ErrVersionConflict) {
+			t.Fatalf("持續衝突應回傳 ErrVersionConflict，得到 %v", err)
+		}
+		if rounds != 4 {
+			t.Fatalf("一次完成執行了 %d 輪，要 4 輪", rounds)
+		}
+	})
+
+	t.Run("step-by-step exhausts after 4 rounds and stops", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "home_month" {
+				rounds++
+				mustCommit(t, other, at(rounds), rules.Rates{}, spend(fmt.Sprintf("tx-%d", rounds), "2026-11-02", "cash", 10*k, at(rounds)))
+			}
+		}
+		op := s.StartMonthRead(req)
+		for step := 1; step <= 4; step++ {
+			got, retry, err := op.Step(bg)
+			wantRetry := step < 4
+			if !errors.Is(err, view.ErrVersionConflict) || retry != wantRetry || !got.Stamp.IsZero() {
+				t.Fatalf("第 %d 輪得到 retry=%v err=%v stamp=%+v，要 retry=%v ErrVersionConflict 零值標記", step, retry, err, got.Stamp, wantRetry)
+			}
+			if rounds != step {
+				t.Fatalf("第 %d 輪後共執行 %d 輪，要 %d 輪", step, rounds, step)
+			}
+		}
+		_, retry, err := op.Step(bg)
+		if retry || !errors.Is(err, view.ErrVersionConflict) || rounds != 4 {
+			t.Fatalf("用盡後再呼叫 Step 不得執行第 5 輪：retry=%v err=%v rounds=%d", retry, err, rounds)
+		}
+	})
+
+	t.Run("step-by-step succeeds on fourth round", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "home_month" {
+				rounds++
+				if rounds <= 3 {
+					mustCommit(t, other, at(rounds), rules.Rates{}, spend(fmt.Sprintf("tx-%d", rounds), "2026-11-02", "cash", 20*k, at(rounds)))
+				}
+			}
+		}
+		op := s.StartMonthRead(req)
+		for step := 1; step <= 3; step++ {
+			_, retry, err := op.Step(bg)
+			if !retry || !errors.Is(err, view.ErrVersionConflict) {
+				t.Fatalf("第 %d 輪要 retry=true 與 ErrVersionConflict，得到 retry=%v err=%v", step, retry, err)
+			}
+		}
+		got, retry, err := op.Step(bg)
+		if retry || err != nil {
+			t.Fatalf("第 4 輪應成功，得到 retry=%v err=%v", retry, err)
+		}
+		if rounds != 4 || got.Stamp.Version != 4 || got.Home.Expense != 60*k {
+			t.Fatalf("第 4 輪結果 rounds=%d Stamp=%+v Expense=%d，要 4 輪、Ver 4、支出 60", rounds, got.Stamp, got.Home.Expense/k)
+		}
+		again, retry, err := op.Step(bg)
+		if retry || err != nil || rounds != 4 || again.Stamp != got.Stamp {
+			t.Fatalf("成功後再呼叫 Step 不得重跑：retry=%v err=%v rounds=%d stamp=%+v", retry, err, rounds, again.Stamp)
+		}
+	})
+
+	t.Run("step and run share remaining attempts on same op", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "home_month" {
+				rounds++
+				mustCommit(t, other, at(rounds), rules.Rates{}, spend(fmt.Sprintf("tx-%d", rounds), "2026-11-02", "cash", 10*k, at(rounds)))
+			}
+		}
+		op := s.StartMonthRead(req)
+		for range 2 {
+			_, retry, err := op.Step(bg)
+			if !retry || !errors.Is(err, view.ErrVersionConflict) {
+				t.Fatalf("前兩輪應回傳可重試衝突，得到 retry=%v err=%v", retry, err)
+			}
+		}
+		_, err := op.Run(bg)
+		if !errors.Is(err, view.ErrVersionConflict) || rounds != 4 {
+			t.Fatalf("共用次數上限應共執行 4 輪，得到 err=%v rounds=%d", err, rounds)
+		}
+	})
+}
+
+func TestReadMonthAndStepStopImmediatelyWhenContextIsCanceled(t *testing.T) {
+	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
+
+	t.Run("pre-canceled context runs zero rounds", func(t *testing.T) {
+		s, _ := newStore(t)
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			rounds++
+		}
+		ctx, cancel := context.WithCancel(bg)
+		cancel()
+		_, err := s.ReadMonth(ctx, req)
+		if !errors.Is(err, context.Canceled) || rounds != 0 {
+			t.Fatalf("已取消的 context 應立即停止且不查帳：err=%v rounds=%d", err, rounds)
+		}
+	})
+
+	t.Run("canceled mid-round does not retry even after conflict", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		ctx, cancel := context.WithCancel(bg)
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "settings" {
+				rounds++
+				mustCommit(t, other, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 50*k, at(1)))
+				cancel()
+			}
+		}
+		_, err := s.ReadMonth(ctx, req)
+		if !errors.Is(err, context.Canceled) || rounds != 1 {
+			t.Fatalf("輪內取消不得重試：err=%v rounds=%d", err, rounds)
+		}
+	})
+
+	t.Run("canceled between step calls stops without further queries", func(t *testing.T) {
+		s, path := newStore(t)
+		other := openAt(t, path, OpenOptions{})
+		ctx, cancel := context.WithCancel(bg)
+		rounds := 0
+		s.afterReadStep = func(step string) {
+			if step == "home_month" {
+				rounds++
+				mustCommit(t, other, at(rounds), rules.Rates{}, spend(fmt.Sprintf("tx-%d", rounds), "2026-11-02", "cash", 50*k, at(rounds)))
+			}
+		}
+		op := s.StartMonthRead(req)
+		_, retry, err := op.Step(ctx)
+		if !retry || !errors.Is(err, view.ErrVersionConflict) || rounds != 1 {
+			t.Fatalf("第 1 輪應回傳可重試衝突：retry=%v err=%v rounds=%d", retry, err, rounds)
+		}
+		cancel()
+		_, retry, err = op.Step(ctx)
+		if retry || !errors.Is(err, context.Canceled) || rounds != 1 {
+			t.Fatalf("取消後下一輪不得重試或查帳：retry=%v err=%v rounds=%d", retry, err, rounds)
+		}
+	})
+}

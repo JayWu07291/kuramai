@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -23,13 +24,20 @@ type OpenOptions struct {
 	Defaults *rules.Settings
 }
 
-var _ view.LedgerReader = (*Store)(nil)
+var (
+	_           view.LedgerReader = (*Store)(nil)
+	nextStoreID atomic.Uint64
+)
 
 type Store struct {
-	mu          sync.RWMutex
-	db          *sqlite.DB
-	path        string
-	beforeWrite func()
+	mu            sync.RWMutex
+	db            *sqlite.DB
+	path          string
+	id            uint64
+	generation    uint64
+	beforeWrite   func()
+	afterReadStep func(step string)
+	wrapQuerier   func(querier) querier
 }
 
 func Open(ctx context.Context, path string, opts OpenOptions) (*Store, error) {
@@ -40,7 +48,7 @@ func Open(ctx context.Context, path string, opts OpenOptions) (*Store, error) {
 	if err := prepare(ctx, db, opts); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	return &Store{db: db, path: path}, nil
+	return &Store{db: db, path: path, id: nextStoreID.Add(1), generation: 1}, nil
 }
 
 func openConn(ctx context.Context, path string) (*sqlite.DB, error) {
@@ -154,11 +162,11 @@ func (s *Store) LiveTxCount(ctx context.Context) (int, error) {
 }
 
 func (s *Store) Settings(ctx context.Context) (rules.Settings, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	db, err := s.conn()
-	if err != nil {
-		return rules.Settings{}, err
-	}
-	return loadSettings(ctx, db)
+	var out rules.Settings
+	err := s.reading(func(q querier) error {
+		var err error
+		out, err = loadSettings(ctx, q)
+		return err
+	})
+	return out, err
 }

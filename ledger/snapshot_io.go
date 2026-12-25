@@ -180,6 +180,7 @@ func (s *Store) VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion 
 	if err != nil {
 		return backup, 0, err
 	}
+	s.generation++
 	return backup, integer(v), nil
 }
 
