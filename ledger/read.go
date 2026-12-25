@@ -226,7 +226,7 @@ func cloneOverviewResult(r view.OverviewResult) view.OverviewResult {
 	return r
 }
 
-func (s *Store) stamp(ctx context.Context) (view.ReadStamp, error) {
+func (s *Store) Stamp(ctx context.Context) (view.ReadStamp, error) {
 	if err := ctx.Err(); err != nil {
 		return view.ReadStamp{}, err
 	}
@@ -270,7 +270,7 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return op.fail(err)
 	}
-	before, err := op.store.stamp(ctx)
+	before, err := op.store.Stamp(ctx)
 	if err != nil {
 		return op.fail(err)
 	}
@@ -279,7 +279,7 @@ func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return op.fail(err)
 	}
-	after, stampErr := op.store.stamp(ctx)
+	after, stampErr := op.store.Stamp(ctx)
 	if err := ctx.Err(); err != nil {
 		return op.fail(err)
 	}

@@ -29,10 +29,36 @@ type StatsDrillResults struct {
 	Error  string
 }
 
+type SyncPairing int
+
+const (
+	PairingNone SyncPairing = iota
+	PairingConfirmed
+	PairingRemembered
+	PairingUnknown
+)
+
 type SyncStatus struct {
-	Paired  bool
-	State   sync.SyncState
-	Pending int64
+	Pairing        SyncPairing
+	Unreadable     bool
+	State          sync.SyncState
+	Pending        int64
+	PendingUnknown bool
+}
+
+func (s SyncStatus) Paired() bool {
+	return s.Pairing == PairingConfirmed || s.Pairing == PairingRemembered
+}
+
+func (s SyncStatus) Unknown() bool {
+	return s.Unreadable || s.Pairing == PairingRemembered || s.Pairing == PairingUnknown
+}
+
+func confirmedPairing(paired bool) SyncPairing {
+	if paired {
+		return PairingConfirmed
+	}
+	return PairingNone
 }
 
 type SnapshotList struct {
@@ -53,7 +79,24 @@ func (a *App) SetBudget(status view.BudgetStatus) { a.BudgetState.Budget.Set(&st
 func (a *App) SetRecurring(list []rules.RecurringRule) { a.RecurringState.Recurring.Set(list) }
 
 func (a *App) SetSyncState(paired bool, state sync.SyncState, currentLedgerVersion int64) {
-	a.SyncState.Sync.Set(SyncStatus{Paired: paired, State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
+	a.SyncState.Sync.Set(SyncStatus{Pairing: confirmedPairing(paired), State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
+}
+
+func (a *App) SetSyncPendingUnknown(paired bool, state sync.SyncState) {
+	a.SyncState.Sync.Set(SyncStatus{Pairing: confirmedPairing(paired), State: state, PendingUnknown: true})
+}
+
+func (a *App) SetSyncStateUnknown(paired bool, keyID string) {
+	a.SyncState.Sync.Set(SyncStatus{Pairing: confirmedPairing(paired), Unreadable: true})
+	a.SetSyncKey(keyID)
+}
+
+func (a *App) SetSyncPairingUnknown() {
+	pairing := PairingUnknown
+	if a.SyncState.Sync.Peek().Paired() {
+		pairing = PairingRemembered
+	}
+	a.SyncState.Sync.Set(SyncStatus{Pairing: pairing})
 }
 
 func (a *App) SetSnapshots(list []sync.SnapshotSummary, loading bool, err error) {

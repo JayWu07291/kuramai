@@ -3,6 +3,7 @@ package screen
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
@@ -77,6 +78,36 @@ func (o *ReadOrder) Claim(mark ReadMark) (ReadSeq, bool) {
 	o.current++
 	o.pending = o.current
 	return o.current, true
+}
+
+type syncReadOrder struct {
+	begun    atomic.Uint64
+	accepted uint64
+	stamp    view.ReadStamp
+}
+
+func (a *App) BeginSyncRead() uint64 { return a.syncReads.begun.Add(1) }
+
+func (a *App) AcceptSyncRead(seq uint64, stamp view.ReadStamp) (ledgerVersion int64, ok bool) {
+	r := &a.syncReads
+	if seq <= r.accepted || a.ledger.retired.has(stamp.StoreID) {
+		return 0, false
+	}
+	newest := stamp
+	for _, seen := range []view.ReadStamp{a.ledger.stamp.Peek(), r.stamp} {
+		if !seen.SameStore(stamp) || seen.Generation < stamp.Generation {
+			continue
+		}
+		if seen.Generation > stamp.Generation {
+			return 0, false
+		}
+		newest.Version = max(newest.Version, seen.Version)
+	}
+	r.accepted = seq
+	if !newest.IsZero() {
+		r.stamp = newest
+	}
+	return newest.Version, true
 }
 
 type ReadOrders struct {

@@ -160,6 +160,13 @@ func pairedSetup(t *testing.T) (*app, *appTester) {
 	return a, tt
 }
 
+func unknownSetup(t *testing.T) (*app, *appTester) {
+	a, tt := pairedSetup(t)
+	breakStateFile(t, a)
+	reloaded(a, tt)
+	return a, tt
+}
+
 func syncStills() []still {
 	return []still{
 		{"sync-unpaired", func(t *testing.T) *appTester { return screenSync(t, unpairedSetup) }},
@@ -183,6 +190,26 @@ func syncStills() []still {
 			return screenSync(t, func(*testing.T) (*app, *appTester) { return a, tt }, "歷史快照還原", "#000001")
 		}},
 		{"sync-divergence", func(t *testing.T) *appTester { _, tt, _ := divergedApp(t); return tt }},
+		{"sync-unknown", func(t *testing.T) *appTester { return screenSync(t, unknownSetup) }},
+		{"sync-unknown-cold", func(t *testing.T) *appTester {
+			return screenSync(t, func(t *testing.T) (*app, *appTester) {
+				return startedApp(t, func(a *app) { a.creds = &lockableCreds{CredStore: a.creds, locked: true} })
+			})
+		}},
+		{"sync-unknown-unpaired", func(t *testing.T) *appTester {
+			return screenSync(t, func(t *testing.T) (*app, *appTester) {
+				a, tt := unpairedSetup(t)
+				breakStateFile(t, a)
+				reloaded(a, tt)
+				return a, tt
+			})
+		}},
+		{"settings-unknown", func(t *testing.T) *appTester {
+			_, tt := unknownSetup(t)
+			tap(t, tt, "設定")
+			return tt
+		}},
+		{"home-unknown-banner", func(t *testing.T) *appTester { _, tt := unknownSetup(t); return tt }},
 		{"home-auth-banner", func(t *testing.T) *appTester {
 			srv, creds := cloud(t)
 			srv.SetAccessKeyID("rotated-access")

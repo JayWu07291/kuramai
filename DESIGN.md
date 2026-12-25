@@ -211,7 +211,7 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 | Dialog appears / closes | delete, archive, stop, unpair, restore, a date, a currency | position and scale; backdrop | the control, 0.16; 0 | centre, 1; 0.4 | continuity 400 ms / 300 ms back into the control |
 | Menu opens / closes | its row or button | position and scale; options | the trigger, 0.2 | its place | continuity 400 ms, options from 160 ms 25 ms apart / 250 ms |
 | Indicator moves | a segment, a tab, a month, a day | the selected background or circle | old choice | new choice | ease-in-out 420 ms, stretching to 1.22 × 0.85 on the way |
-| Selection | a chip, a weekday, a date, a grid icon; the sync page's main button swapping (立即同步, 同步中…, 重新配對, 處理版本分歧, 前往 SideStore 更新) | fill or colour; the old button fades out, then the new one fades in | `surface`; `text` | `accent` | ease-out-strong 150 ms |
+| Selection | a chip, a weekday, a date, a grid icon; the sync page's main button swapping (立即同步, 同步中…, 重試, 掃描 QR code 配對, 重新配對, 處理版本分歧, 前往 SideStore 更新) | fill or colour; the old button fades out, then the new one fades in | `surface`; `text` | `accent` | ease-out-strong 150 ms |
 | Row leaves | a delete, an archive | opacity; then height | 1; its height | 0; 0 | ease-in 150 ms; height ease-in-out 250 ms, 100 ms later |
 | Toast | a save, a delete, a pair, a sync | y; opacity; blur | -12; 0; 8 | 0; 1; 0 | ease-out 200 ms; leaves after 1.4 s, ease-in 150 ms |
 | Input refused | a taken name, an amount past its limit, a date past a rule | field x; ring; message | 0 | -8, 6, -3, 0; 2-wide `danger` | ease-out 300 ms; haptic error |
@@ -235,6 +235,7 @@ Motion makes a change easy to follow: something opens, moves or changes state. E
 - Dates: `2026 年 11 月`; under a year-month header `11/27 星期五`; alone `2026/11/27 星期五`, today `今日 2026/11/29 星期日`; a range `2026/11/01 – 2026/11/27`.
 - A button is a verb. A delete, archive, unpair or stop is a secondary button with `danger` text.
 - A dialog asks one `headline` question with two buttons, the safe one first: 刪除這筆交易？ Unpairing asks 解除雲端同步配對？ and explains it clears only the credentials and sync cursor in Keychain while keeping the local ledger intact.
+- An unreadable sync state shows the banner 讀不到同步狀態 with 重試, whether online or offline, until the state can be read. The sync page then reads 狀態不明 and 本機照常可以記帳，暫時無法同步。 Its main button is 重試, and the pending uploads read 未知. When the pairing was never confirmed, the page shows only the status card and 重試, with no pairing or unpairing controls. When the app is confirmed unpaired but its state file is unreadable, the page keeps the 尚未配對雲端同步 empty state and 從剪貼簿貼上配對碼 alongside the status card, and 重試 takes the place of 掃描 QR code 配對 without moving.
 - An R2 `403` banner offers 重新配對; version divergence opens a two-choice decision page (改用雲端版本 or 以本機版本強制上傳).
 - An empty state names the state in its title (這個月還沒有交易, 尚未配對雲端同步), then one sentence: what happened, a reassurance (本機帳本不受影響) or the direct fix. It speaks plainly about what failed, what is safe and what to do next.
 - The only explanatory text is an empty state's sentence and one `secondary` `text-muted` line under a field that can't change later (建立後不能改).

@@ -331,6 +331,8 @@ func TestPushNowOnlyReadsSyncState(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	a.platform.(*fakePlatform).offline = false
+	a.state.CameOnline(true)
 	a.pushNow()
 	jobs(a).drain()
 	tt.Frame()

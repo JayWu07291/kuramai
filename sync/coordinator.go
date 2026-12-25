@@ -123,9 +123,32 @@ type CoordinatorConfig struct {
 	Rand           io.Reader
 }
 
+type cursor struct {
+	seq     uint64
+	version int64
+}
+
+func (st SyncState) cursor() cursor {
+	return cursor{seq: st.SyncedSeq, version: st.SyncedLedgerVersion}
+}
+
+func (c cursor) olderThan(next cursor) bool { return c.seq < next.seq && c.version <= next.version }
+
+type unsavedState struct {
+	state SyncState
+	base  SyncState
+}
+
+func (u unsavedState) follows(disk SyncState) bool {
+	at := disk.cursor()
+	return disk.Status == u.base.Status && (at == u.base.cursor() || at.olderThan(u.state.cursor()))
+}
+
 type Coordinator struct {
 	mu      gosync.Mutex
-	stateMu gosync.RWMutex
+	stateMu gosync.Mutex
+	base    SyncState
+	unsaved *unsavedState
 	cfg     CoordinatorConfig
 }
 
@@ -147,13 +170,45 @@ func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
 	return &Coordinator{cfg: cfg}
 }
 
-func (c *Coordinator) State() (SyncState, error) {
-	c.stateMu.RLock()
-	defer c.stateMu.RUnlock()
-	return c.loadState()
-}
+func (c *Coordinator) State() (SyncState, error) { return c.loadState() }
+
+var errStateMoved = errors.New("同步狀態檔已經換成較新的游標")
+
+func stateUnknown(err error) error { return fmt.Errorf("%w：%w", ErrStateUnknown, err) }
 
 func (c *Coordinator) loadState() (SyncState, error) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	st, err := c.readState()
+	if err != nil {
+		return SyncState{}, stateUnknown(err)
+	}
+	if c.unsaved == nil {
+		return st, nil
+	}
+	if !c.unsaved.follows(st) {
+		c.unsaved = nil
+		return st, nil
+	}
+	st = c.unsaved.state
+	if err := c.writeState(st); err != nil {
+		return SyncState{}, stateUnknown(err)
+	}
+	c.unsaved = nil
+	return st, nil
+}
+
+func (c *Coordinator) beginState() (SyncState, error) {
+	st, err := c.loadState()
+	if err == nil {
+		c.stateMu.Lock()
+		c.base = st
+		c.stateMu.Unlock()
+	}
+	return st, err
+}
+
+func (c *Coordinator) readState() (SyncState, error) {
 	raw, err := os.ReadFile(c.cfg.StateFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return SyncState{Status: StatusNone}, nil
@@ -171,14 +226,36 @@ func (c *Coordinator) loadState() (SyncState, error) {
 	return st, nil
 }
 
-func (c *Coordinator) saveState(st SyncState) error {
+func (c *Coordinator) writeState(st SyncState) error {
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
+	if err := writePrivateFile(c.cfg.StateFile, raw); err != nil {
+		return err
+	}
+	c.base = st
+	return nil
+}
+
+func (c *Coordinator) saveState(st SyncState) error {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	return writePrivateFile(c.cfg.StateFile, raw)
+	next := unsavedState{state: st, base: c.base}
+	disk, err := c.readState()
+	if err == nil && !next.follows(disk) {
+		c.unsaved = nil
+		return stateUnknown(errStateMoved)
+	}
+	if err == nil {
+		err = c.writeState(st)
+	}
+	if err != nil {
+		c.unsaved = &next
+		return stateUnknown(err)
+	}
+	c.unsaved = nil
+	return nil
 }
 
 func (c *Coordinator) client(creds Credentials) S3Client {
@@ -191,10 +268,13 @@ func (c *Coordinator) client(creds Credentials) S3Client {
 
 func (c *Coordinator) open() (session, SyncState, error) {
 	creds, err := c.cfg.Creds.Load(c.cfg.Env)
-	if err != nil {
+	if errors.Is(err, ErrNotPaired) {
 		return session{}, SyncState{}, err
 	}
-	st, err := c.loadState()
+	if err != nil {
+		return session{}, SyncState{}, stateUnknown(err)
+	}
+	st, err := c.beginState()
 	if err != nil {
 		return session{}, SyncState{}, err
 	}
@@ -325,7 +405,7 @@ func (c *Coordinator) Pair(ctx context.Context, creds Credentials) (PullResult, 
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st, err := c.loadState()
+	st, err := c.beginState()
 	if err != nil {
 		return PullResult{}, err
 	}
@@ -782,6 +862,7 @@ func (c *Coordinator) Unpair() error {
 		return err
 	}
 	c.stateMu.Lock()
+	c.unsaved = nil
 	err := os.Remove(c.cfg.StateFile)
 	c.stateMu.Unlock()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

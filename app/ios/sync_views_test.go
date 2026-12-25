@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -550,4 +551,32 @@ func TestUpdateOutletOpenFailureShowsErrorToast(t *testing.T) {
 	tap(t, tt, "更新")
 	tt.Frame()
 	wantTexts(t, tt, "打不開 SideStore：找不到應用程式")
+}
+
+func TestAForcedUploadWithoutAReadableStateDoesNotInventASequence(t *testing.T) {
+	srv, creds := cloud(t)
+	f, creds := behindFlakyCloud(t, srv, creds)
+	pcPushesLunch(t, creds)
+	a, tt := startedApp(t, func(*app) {})
+	recordLunch(t, a, tt)
+	openSyncPage(t, a, tt)
+	a.platform.(*fakePlatform).clipboard = pairCodeOf(t, creds)
+	tap(t, tt, "從剪貼簿貼上配對碼", "配對並清空剪貼簿")
+	jobs(a).drain()
+	tt.Frame()
+	uploads := f.puts.Load()
+	f.answerWith(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && f.puts.Load() > uploads {
+			_ = os.WriteFile(stateFileOf(a), []byte(brokenState), 0o600)
+		}
+		srv.Config.Handler.ServeHTTP(w, r)
+	})
+	tap(t, tt, "以本機版本強制上傳")
+	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "已把本機版本上傳到雲端")
+	noPrefixes(t, tt, "已把本機版本上傳成")
+	if n := len(snapshots(srv)); n != 2 {
+		t.Errorf("強制上傳後雲端有 %d 份快照，要 2 份", n)
+	}
 }

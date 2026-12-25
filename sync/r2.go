@@ -85,6 +85,16 @@ func (c *s3Client) do(ctx context.Context, method, key string, query url.Values,
 	return resp.StatusCode, data, nil
 }
 
+type HTTPStatusError struct {
+	Op, Key string
+	Status  int
+	Body    string
+}
+
+func (e HTTPStatusError) Error() string {
+	return fmt.Sprintf("%s %s：HTTP %d %s", e.Op, e.Key, e.Status, e.Body)
+}
+
 func statusErr(op, key string, status int, body []byte) error {
 	switch status {
 	case http.StatusForbidden:
@@ -95,7 +105,7 @@ func statusErr(op, key string, status int, body []byte) error {
 	if len(body) > maxErrorBody {
 		body = body[:maxErrorBody]
 	}
-	return fmt.Errorf("%s %s：HTTP %d %s", op, key, status, strings.TrimSpace(string(body)))
+	return HTTPStatusError{Op: op, Key: key, Status: status, Body: strings.TrimSpace(string(body))}
 }
 
 func (c *s3Client) PutObjectIfNoneMatch(ctx context.Context, key string, body []byte) error {
