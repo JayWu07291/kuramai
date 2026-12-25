@@ -2,10 +2,11 @@ package ledger
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -18,15 +19,51 @@ const busyTimeout = 5 * time.Second
 const (
 	ledgerVersionSQL = "SELECT ledger_version FROM ledger_meta WHERE id = 1"
 	liveTxCountSQL   = "SELECT COUNT(*) FROM transactions WHERE deleted_at IS NULL"
+
+	storeIDCounterBits = 24
+	storeIDCounterMask = (uint64(1) << storeIDCounterBits) - 1
 )
 
 type OpenOptions struct {
 	Defaults *rules.Settings
 }
 
+type storeIDGenerator struct {
+	mu     sync.Mutex
+	prefix uint64
+	seq    uint64
+}
+
+func randomStoreIDPrefix() uint64 {
+	var buf [8]byte
+	for {
+		if _, err := rand.Read(buf[:]); err != nil {
+			panic(err)
+		}
+		if p := binary.LittleEndian.Uint64(buf[:]) >> storeIDCounterBits; p != 0 {
+			return p
+		}
+	}
+}
+
+func (g *storeIDGenerator) next() uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.prefix == 0 || g.seq >= storeIDCounterMask {
+		next := randomStoreIDPrefix()
+		for next == g.prefix {
+			next = randomStoreIDPrefix()
+		}
+		g.prefix = next
+		g.seq = 0
+	}
+	g.seq++
+	return (g.prefix << storeIDCounterBits) | g.seq
+}
+
 var (
-	_           view.LedgerReader = (*Store)(nil)
-	nextStoreID atomic.Uint64
+	_        view.LedgerReader = (*Store)(nil)
+	storeIDs storeIDGenerator
 )
 
 type Store struct {
@@ -36,7 +73,7 @@ type Store struct {
 	id            uint64
 	generation    uint64
 	beforeWrite   func()
-	afterReadStep func(step string)
+	afterReadStep func(step readStep)
 	wrapQuerier   func(querier) querier
 }
 
@@ -48,7 +85,7 @@ func Open(ctx context.Context, path string, opts OpenOptions) (*Store, error) {
 	if err := prepare(ctx, db, opts); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	return &Store{db: db, path: path, id: nextStoreID.Add(1), generation: 1}, nil
+	return &Store{db: db, path: path, id: storeIDs.next(), generation: 1}, nil
 }
 
 func openConn(ctx context.Context, path string) (*sqlite.DB, error) {

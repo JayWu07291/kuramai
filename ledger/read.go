@@ -11,6 +11,25 @@ import (
 
 const MaxReadAttempts = 4
 
+type readStep string
+
+const (
+	stepSettings        readStep = "settings"
+	stepHomeMonth       readStep = "home_month"
+	stepBudget          readStep = "budget"
+	stepSearch          readStep = "search"
+	stepAccount         readStep = "account_detail"
+	stepAccounts        readStep = "accounts"
+	stepStreak          readStep = "streak"
+	stepSubcategoryUses readStep = "subcategory_uses"
+	stepMerchantTagUses readStep = "merchant_tag_uses"
+	stepStats           readStep = "stats"
+	stepStatsPrev       readStep = "stats_prev"
+	stepStatsDrill      readStep = "stats_drill"
+	stepStatsFirstDate  readStep = "first_tx_date"
+	stepStatsBudget     readStep = "budget_spent"
+)
+
 type ReadOp[T any] struct {
 	store    *Store
 	run      func(ctx context.Context) (T, error)
@@ -42,62 +61,56 @@ func (s *Store) stamp(ctx context.Context) (view.ReadStamp, error) {
 	return view.ReadStamp{StoreID: s.id, Generation: s.generation, Version: integer(v)}, nil
 }
 
-func (s *Store) notifyReadStep(step string) {
+func (s *Store) notifyReadStep(step readStep) {
 	if s.afterReadStep != nil {
 		s.afterReadStep(step)
 	}
 }
 
-func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
+func (op *ReadOp[T]) fail(err error) (T, bool, error) {
 	var zero T
+	op.done = true
+	op.finalErr = err
+	return zero, false, err
+}
+
+func (op *ReadOp[T]) Step(ctx context.Context) (T, bool, error) {
 	if op.done {
 		return op.result, false, op.finalErr
 	}
 	if err := ctx.Err(); err != nil {
-		op.done = true
-		op.finalErr = err
-		return zero, false, err
+		return op.fail(err)
 	}
 	before, err := op.store.stamp(ctx)
 	if err != nil {
-		op.done = true
-		op.finalErr = err
-		return zero, false, err
+		return op.fail(err)
 	}
 	op.attempts++
 	val, readErr := op.run(ctx)
 	if err := ctx.Err(); err != nil {
-		op.done = true
-		op.finalErr = err
-		return zero, false, err
+		return op.fail(err)
 	}
 	after, stampErr := op.store.stamp(ctx)
 	if err := ctx.Err(); err != nil {
-		op.done = true
-		op.finalErr = err
-		return zero, false, err
+		return op.fail(err)
 	}
 	if stampErr == nil && after != before {
 		if op.attempts >= MaxReadAttempts {
-			op.done = true
-			op.finalErr = view.ErrVersionConflict
-			return zero, false, view.ErrVersionConflict
+			return op.fail(view.ErrVersionConflict)
 		}
+		var zero T
 		return zero, true, view.ErrVersionConflict
 	}
-	op.done = true
 	if stampErr != nil {
 		if readErr != nil {
-			op.finalErr = readErr
-			return zero, false, readErr
+			return op.fail(readErr)
 		}
-		op.finalErr = stampErr
-		return zero, false, stampErr
+		return op.fail(stampErr)
 	}
 	if readErr != nil {
-		op.finalErr = readErr
-		return zero, false, readErr
+		return op.fail(readErr)
 	}
+	op.done = true
 	if op.setStamp != nil {
 		op.setStamp(&val, after)
 	}
@@ -126,15 +139,26 @@ type readRound struct {
 	budgets map[budgetKey]view.BudgetStatus
 }
 
+func runStep[T any](ctx context.Context, s *Store, step readStep, fn func() (T, error)) (T, error) {
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	v, err := fn()
+	s.notifyReadStep(step)
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	return v, err
+}
+
 func (r *readRound) settings(ctx context.Context) (rules.Settings, error) {
 	if r.hasSet {
 		return r.set, nil
 	}
-	if err := ctx.Err(); err != nil {
-		return rules.Settings{}, err
-	}
-	set, err := r.store.Settings(ctx)
-	r.store.notifyReadStep("settings")
+	set, err := runStep(ctx, r.store, stepSettings, func() (rules.Settings, error) {
+		return r.store.Settings(ctx)
+	})
 	if err != nil {
 		return rules.Settings{}, err
 	}
@@ -157,11 +181,9 @@ func (r *readRound) budget(ctx context.Context, month, today string) (view.Budge
 	if cached, ok := r.budgets[key]; ok {
 		return cloneBudgetStatus(cached), nil
 	}
-	if err := ctx.Err(); err != nil {
-		return view.BudgetStatus{}, err
-	}
-	b, err := r.store.BudgetStatus(ctx, month, today, set)
-	r.store.notifyReadStep("budget")
+	b, err := runStep(ctx, r.store, stepBudget, func() (view.BudgetStatus, error) {
+		return r.store.BudgetStatus(ctx, month, today, set)
+	})
 	if err != nil {
 		return view.BudgetStatus{}, err
 	}
@@ -172,30 +194,15 @@ func (r *readRound) budget(ctx context.Context, month, today string) (view.Budge
 	return b, nil
 }
 
-func (s *Store) StartMonthRead(req view.MonthRequest) *ReadOp[view.MonthResult] {
-	return newReadOp(s, func(ctx context.Context) (view.MonthResult, error) {
-		return s.readMonthRound(ctx, req)
-	}, func(res *view.MonthResult, stamp view.ReadStamp) {
-		res.Stamp = stamp
-	})
-}
-
-func (s *Store) ReadMonth(ctx context.Context, req view.MonthRequest) (view.MonthResult, error) {
-	return s.StartMonthRead(req).Run(ctx)
-}
-
-func (s *Store) readMonthRound(ctx context.Context, req view.MonthRequest) (view.MonthResult, error) {
+func (r *readRound) readMonth(ctx context.Context, req view.MonthRequest) (view.MonthResult, error) {
 	var out view.MonthResult
-	r := &readRound{store: s}
 	set, err := r.settings(ctx)
 	if err != nil {
 		return out, err
 	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	home, err := s.HomeMonth(ctx, req.Month)
-	s.notifyReadStep("home_month")
+	home, err := runStep(ctx, r.store, stepHomeMonth, func() (view.HomeMonthData, error) {
+		return r.store.HomeMonth(ctx, req.Month)
+	})
 	if err != nil {
 		return out, err
 	}
@@ -209,30 +216,28 @@ func (s *Store) readMonthRound(ctx context.Context, req view.MonthRequest) (view
 	return out, nil
 }
 
-func (s *Store) StartSearchRead(req view.SearchRequest) *ReadOp[view.SearchResult] {
-	return newReadOp(s, func(ctx context.Context) (view.SearchResult, error) {
-		return s.readSearchRound(ctx, req)
-	}, func(res *view.SearchResult, stamp view.ReadStamp) {
+func (s *Store) StartMonthRead(req view.MonthRequest) *ReadOp[view.MonthResult] {
+	return newReadOp(s, func(ctx context.Context) (view.MonthResult, error) {
+		r := &readRound{store: s}
+		return r.readMonth(ctx, req)
+	}, func(res *view.MonthResult, stamp view.ReadStamp) {
 		res.Stamp = stamp
 	})
 }
 
-func (s *Store) ReadSearch(ctx context.Context, req view.SearchRequest) (view.SearchResult, error) {
-	return s.StartSearchRead(req).Run(ctx)
+func (s *Store) ReadMonth(ctx context.Context, req view.MonthRequest) (view.MonthResult, error) {
+	return s.StartMonthRead(req).Run(ctx)
 }
 
-func (s *Store) readSearchRound(ctx context.Context, req view.SearchRequest) (view.SearchResult, error) {
+func (r *readRound) readSearch(ctx context.Context, req view.SearchRequest) (view.SearchResult, error) {
 	var out view.SearchResult
-	r := &readRound{store: s}
 	set, err := r.settings(ctx)
 	if err != nil {
 		return out, err
 	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	rows, err := s.Search(ctx, req.Query, req.Limit)
-	s.notifyReadStep("search")
+	rows, err := runStep(ctx, r.store, stepSearch, func() ([]view.TransactionView, error) {
+		return r.store.Search(ctx, req.Query, req.Limit)
+	})
 	if err != nil {
 		return out, err
 	}
@@ -242,9 +247,40 @@ func (s *Store) readSearchRound(ctx context.Context, req view.SearchRequest) (vi
 	return out, nil
 }
 
+func (s *Store) StartSearchRead(req view.SearchRequest) *ReadOp[view.SearchResult] {
+	return newReadOp(s, func(ctx context.Context) (view.SearchResult, error) {
+		r := &readRound{store: s}
+		return r.readSearch(ctx, req)
+	}, func(res *view.SearchResult, stamp view.ReadStamp) {
+		res.Stamp = stamp
+	})
+}
+
+func (s *Store) ReadSearch(ctx context.Context, req view.SearchRequest) (view.SearchResult, error) {
+	return s.StartSearchRead(req).Run(ctx)
+}
+
+func (r *readRound) readAccount(ctx context.Context, req view.AccountRequest) (view.AccountResult, error) {
+	var out view.AccountResult
+	set, err := r.settings(ctx)
+	if err != nil {
+		return out, err
+	}
+	detail, err := runStep(ctx, r.store, stepAccount, func() (view.AccountDetailData, error) {
+		return r.store.AccountDetail(ctx, req.AccountID)
+	})
+	if err != nil {
+		return out, err
+	}
+	out.Settings = set
+	out.Detail = detail
+	return out, nil
+}
+
 func (s *Store) StartAccountRead(req view.AccountRequest) *ReadOp[view.AccountResult] {
 	return newReadOp(s, func(ctx context.Context) (view.AccountResult, error) {
-		return s.readAccountRound(ctx, req)
+		r := &readRound{store: s}
+		return r.readAccount(ctx, req)
 	}, func(res *view.AccountResult, stamp view.ReadStamp) {
 		res.Stamp = stamp
 	})
@@ -252,26 +288,6 @@ func (s *Store) StartAccountRead(req view.AccountRequest) *ReadOp[view.AccountRe
 
 func (s *Store) ReadAccount(ctx context.Context, req view.AccountRequest) (view.AccountResult, error) {
 	return s.StartAccountRead(req).Run(ctx)
-}
-
-func (s *Store) readAccountRound(ctx context.Context, req view.AccountRequest) (view.AccountResult, error) {
-	var out view.AccountResult
-	r := &readRound{store: s}
-	set, err := r.settings(ctx)
-	if err != nil {
-		return out, err
-	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	detail, err := s.AccountDetail(ctx, req.AccountID)
-	s.notifyReadStep("account_detail")
-	if err != nil {
-		return out, err
-	}
-	out.Settings = set
-	out.Detail = detail
-	return out, nil
 }
 
 func monthOf(date string) string {
@@ -302,19 +318,18 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 	}
 	out.Settings = set
 
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	data, dataErr := r.store.Stats(ctx, req.Query)
-	r.store.notifyReadStep("stats")
+	data, dataErr := runStep(ctx, r.store, stepStats, func() (view.StatsData, error) {
+		return r.store.Stats(ctx, req.Query)
+	})
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
 	var prev *view.StatsData
 	var prevErr error
 	if req.Prev != nil {
-		p, err := r.store.Stats(ctx, *req.Prev)
-		r.store.notifyReadStep("stats_prev")
+		p, err := runStep(ctx, r.store, stepStatsPrev, func() (view.StatsData, error) {
+			return r.store.Stats(ctx, *req.Prev)
+		})
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
@@ -323,8 +338,9 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 			prev = &p
 		}
 	}
-	first, firstErr := r.store.FirstTransactionDate(ctx)
-	r.store.notifyReadStep("first_tx_date")
+	first, firstErr := runStep(ctx, r.store, stepStatsFirstDate, func() (string, error) {
+		return r.store.FirstTransactionDate(ctx)
+	})
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -336,8 +352,9 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 	}
 
 	if req.Drill != nil {
-		rows, err := r.store.StatsDrillDown(ctx, *req.Drill)
-		r.store.notifyReadStep("stats_drill")
+		rows, err := runStep(ctx, r.store, stepStatsDrill, func() ([]view.TransactionView, error) {
+			return r.store.StatsDrillDown(ctx, *req.Drill)
+		})
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
@@ -363,12 +380,13 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		spent, spentErr := r.store.Stats(ctx, view.StatsQuery{
-			Tab:    view.TabExpense,
-			Period: view.PeriodMonth,
-			Anchor: req.BudgetMonth,
+		spent, spentErr := runStep(ctx, r.store, stepStatsBudget, func() (view.StatsData, error) {
+			return r.store.Stats(ctx, view.StatsQuery{
+				Tab:    view.TabExpense,
+				Period: view.PeriodMonth,
+				Anchor: req.BudgetMonth,
+			})
 		})
-		r.store.notifyReadStep("budget_spent")
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
@@ -383,7 +401,8 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 
 func (s *Store) StartOverviewRead(req view.OverviewRequest) *ReadOp[view.OverviewResult] {
 	return newReadOp(s, func(ctx context.Context) (view.OverviewResult, error) {
-		return s.readOverviewRound(ctx, req)
+		r := &readRound{store: s}
+		return r.readOverview(ctx, req)
 	}, func(res *view.OverviewResult, stamp view.ReadStamp) {
 		res.Stamp = stamp
 		if res.Search != nil {
@@ -399,106 +418,71 @@ func (s *Store) ReadOverview(ctx context.Context, req view.OverviewRequest) (vie
 	return s.StartOverviewRead(req).Run(ctx)
 }
 
-func (s *Store) readOverviewRound(ctx context.Context, req view.OverviewRequest) (view.OverviewResult, error) {
+func (r *readRound) readOverview(ctx context.Context, req view.OverviewRequest) (view.OverviewResult, error) {
 	var out view.OverviewResult
-	r := &readRound{store: s}
-	set, err := r.settings(ctx)
+	monthRes, err := r.readMonth(ctx, view.MonthRequest{Month: req.Month, Today: req.Today})
 	if err != nil {
 		return out, err
 	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	subUses, err := s.SubcategoryUses(ctx)
-	s.notifyReadStep("subcategory_uses")
+	subUses, err := runStep(ctx, r.store, stepSubcategoryUses, func() (rules.Uses, error) {
+		return r.store.SubcategoryUses(ctx)
+	})
 	if err != nil {
 		return out, err
 	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	mtUses, err := s.MerchantTagUses(ctx)
-	s.notifyReadStep("merchant_tag_uses")
+	mtUses, err := runStep(ctx, r.store, stepMerchantTagUses, func() (rules.MerchantTagUses, error) {
+		return r.store.MerchantTagUses(ctx)
+	})
 	if err != nil {
 		return out, err
 	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	home, err := s.HomeMonth(ctx, req.Month)
-	s.notifyReadStep("home_month")
+	accounts, err := runStep(ctx, r.store, stepAccounts, func() (view.AccountsData, error) {
+		return r.store.Accounts(ctx)
+	})
 	if err != nil {
 		return out, err
 	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	accounts, err := s.Accounts(ctx)
-	s.notifyReadStep("accounts")
-	if err != nil {
-		return out, err
-	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	streakInfo, err := s.Streak(ctx, req.Today)
-	s.notifyReadStep("streak")
-	if err != nil {
-		return out, err
-	}
-	budget, err := r.budget(ctx, req.Month, req.Today)
+	streakInfo, err := runStep(ctx, r.store, stepStreak, func() (view.StreakInfo, error) {
+		return r.store.Streak(ctx, req.Today)
+	})
 	if err != nil {
 		return out, err
 	}
 
-	out.Settings = set
+	out.Settings = monthRes.Settings
+	out.Home = monthRes.Home
+	out.Budget = monthRes.Budget
 	out.SubcategoryUses = subUses
 	out.MerchantTagUses = mtUses
-	out.Home = home
 	out.Accounts = accounts
 	out.Streak = streakInfo
-	out.Budget = budget
 
-	if req.SearchQuery != "" {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		rows, err := s.Search(ctx, req.SearchQuery, req.SearchLimit)
-		s.notifyReadStep("search")
+	if req.Search != nil {
+		searchRes, err := r.readSearch(ctx, *req.Search)
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
 		if err != nil {
 			out.SearchErr = err
 		} else {
-			out.Search = &view.SearchResult{
-				Query:    req.SearchQuery,
-				Rows:     rows,
-				Settings: set,
-			}
+			out.Search = &searchRes
 		}
 	}
 
 	if req.AccountID != "" {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		detail, err := s.AccountDetail(ctx, req.AccountID)
-		s.notifyReadStep("account_detail")
+		accountRes, err := r.readAccount(ctx, view.AccountRequest{AccountID: req.AccountID})
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
 		if err != nil {
 			out.AccountErr = err
 		} else {
+			detail := accountRes.Detail
 			out.Account = &detail
 		}
 	}
 
 	if req.Stats != nil {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
 		statsRes, err := r.readStats(ctx, *req.Stats)
 		if err != nil {
 			return out, err

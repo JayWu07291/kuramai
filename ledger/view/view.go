@@ -96,12 +96,11 @@ type StatsResult struct {
 }
 
 type OverviewRequest struct {
-	Month       string
-	Today       string
-	SearchQuery string
-	SearchLimit int
-	AccountID   string
-	Stats       *StatsRequest
+	Month     string
+	Today     string
+	Search    *SearchRequest
+	AccountID string
+	Stats     *StatsRequest
 }
 
 type OverviewResult struct {

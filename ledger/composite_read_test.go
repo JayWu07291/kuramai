@@ -40,87 +40,60 @@ func countBudgetQueries(seen []string) int {
 }
 
 func TestReadSearchConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		otherConn bool
-	}{
-		{name: "same_store", otherConn: false},
-		{name: "second_connection", otherConn: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, path := newStore(t)
-			writer := s
-			if tc.otherConn {
-				writer = openAt(t, path, OpenOptions{})
-			}
-			mustCommit(t, s, at(1), rules.Rates{},
-				rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊拉麵"}},
-				rules.NewTransaction{TxID: "tx-1", CreatedAt: at(1), Entry: rules.Expense{
-					Date: "2026-11-02", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
-					Item: "拉麵", Amount: 220 * k, Currency: "TWD",
+	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
+		mustCommit(t, s, at(1), rules.Rates{},
+			rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊拉麵"}},
+			rules.NewTransaction{TxID: "tx-1", CreatedAt: at(1), Entry: rules.Expense{
+				Date: "2026-11-02", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+				Item: "拉麵", Amount: 220 * k, Currency: "TWD",
+			}},
+		)
+
+		seen := recordQueries(s)
+		rounds := onReadStepOnce(s, stepSettings, func() {
+			mustCommit(t, writer, at(2), rules.Rates{},
+				rules.SaveCategory{Category: rules.Category{ID: "food", Kind: rules.KindExpense, Name: "美食", SortOrder: 1}},
+				rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "新拉麵"}},
+				rules.NewTransaction{TxID: "tx-2", CreatedAt: at(2), Entry: rules.Expense{
+					Date: "2026-11-03", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+					Item: "拉麵加蛋", Amount: 260 * k, Currency: "TWD",
 				}},
 			)
-
-			var seen []string
-			s.wrapQuerier = func(inner querier) querier {
-				return &failingQuerier{inner: inner, seen: &seen}
-			}
-			rounds := 0
-			interleaved := false
-			s.afterReadStep = func(step string) {
-				if step == "settings" {
-					rounds++
-					if !interleaved {
-						interleaved = true
-						mustCommit(t, writer, at(2), rules.Rates{},
-							rules.SaveCategory{Category: rules.Category{ID: "food", Kind: rules.KindExpense, Name: "美食", SortOrder: 1}},
-							rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "新拉麵"}},
-							rules.NewTransaction{TxID: "tx-2", CreatedAt: at(2), Entry: rules.Expense{
-								Date: "2026-11-03", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
-								Item: "拉麵加蛋", Amount: 260 * k, Currency: "TWD",
-							}},
-						)
-					}
-				}
-			}
-
-			got, err := s.ReadSearch(bg, view.SearchRequest{Query: "拉麵", Limit: NoLimit})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rounds != 2 {
-				t.Fatalf("執行了 %d 輪，要 2 輪", rounds)
-			}
-			if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
-				t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
-			}
-			if got.Query != "拉麵" || len(got.Rows) != 2 {
-				t.Fatalf("搜尋結果 Query=%q Rows=%d，要「拉麵」與 2 筆", got.Query, len(got.Rows))
-			}
-			if cat := categoryName(got.Settings, "food"); cat != "美食" {
-				t.Fatalf("設定主類別 = %q，要「美食」", cat)
-			}
-			if got.Rows[0].CategoryName != "美食" || got.Rows[0].MerchantName != "新拉麵" {
-				t.Fatalf("交易列主類別=%q 店家=%q，要「美食」「新拉麵」", got.Rows[0].CategoryName, got.Rows[0].MerchantName)
-			}
-			if merchantName(got.Settings, "m1") != "新拉麵" {
-				t.Fatalf("設定店家 = %q，要「新拉麵」", merchantName(got.Settings, "m1"))
-			}
-			if n := countSettingsQueries(seen); n != 2 {
-				t.Fatalf("2 輪合計應只讀 2 次設定，實際 %d 次", n)
-			}
 		})
-	}
+
+		got, err := s.ReadSearch(bg, view.SearchRequest{Query: "拉麵", Limit: NoLimit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *rounds != 2 {
+			t.Fatalf("執行了 %d 輪，要 2 輪", *rounds)
+		}
+		if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
+			t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
+		}
+		if got.Query != "拉麵" || len(got.Rows) != 2 {
+			t.Fatalf("搜尋結果 Query=%q Rows=%d，要「拉麵」與 2 筆", got.Query, len(got.Rows))
+		}
+		if cat := categoryName(got.Settings, "food"); cat != "美食" {
+			t.Fatalf("設定主類別 = %q，要「美食」", cat)
+		}
+		if got.Rows[0].CategoryName != "美食" || got.Rows[0].MerchantName != "新拉麵" {
+			t.Fatalf("交易列主類別=%q 店家=%q，要「美食」「新拉麵」", got.Rows[0].CategoryName, got.Rows[0].MerchantName)
+		}
+		if merchantName(got.Settings, "m1") != "新拉麵" {
+			t.Fatalf("設定店家 = %q，要「新拉麵」", merchantName(got.Settings, "m1"))
+		}
+		if n := countSettingsQueries(*seen); n != 2 {
+			t.Fatalf("2 輪合計應只讀 2 次設定，實際 %d 次", n)
+		}
+	})
 }
 
 func TestReadSearchQueryCountAndStepRetryAndErrors(t *testing.T) {
 	t.Run("reads settings once per round", func(t *testing.T) {
 		s, _ := newStore(t)
 		mustCommit(t, s, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 100*k, at(1)))
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
+		seen := recordQueries(s)
 
 		got, err := s.ReadSearch(bg, view.SearchRequest{Query: "午餐", Limit: 10})
 		if err != nil {
@@ -129,35 +102,23 @@ func TestReadSearchQueryCountAndStepRetryAndErrors(t *testing.T) {
 		if len(got.Rows) != 1 || got.Stamp.Version != 2 {
 			t.Fatalf("結果 Rows=%d Stamp=%+v，要 1 筆與 Ver 2", len(got.Rows), got.Stamp)
 		}
-		if n := countSettingsQueries(seen); n != 1 {
+		if n := countSettingsQueries(*seen); n != 1 {
 			t.Fatalf("單輪應只讀 1 次設定，實際 %d 次", n)
 		}
 	})
 
 	t.Run("step shares four attempt limit and discards conflict error", func(t *testing.T) {
-		s, path := newStore(t)
-		other := openAt(t, path, OpenOptions{})
+		s, other := openStoreAndWriter(t, true)
 		injected := errors.New("search transient failure")
-		rounds := 0
-		s.afterReadStep = func(step string) {
-			if step == "settings" {
-				rounds++
-				if rounds == 1 {
-					mustCommit(t, other, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 90*k, at(1)))
-				}
+		rounds := onReadStepOnce(s, stepSettings, func() {
+			mustCommit(t, other, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 90*k, at(1)))
+		})
+		failQueries(s, func(sql string) error {
+			if *rounds == 1 && strings.Contains(sql, "FROM transactions") {
+				return injected
 			}
-		}
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{
-				inner: inner,
-				fail: func(sql string) error {
-					if rounds == 1 && strings.Contains(sql, "FROM transactions") {
-						return injected
-					}
-					return nil
-				},
-			}
-		}
+			return nil
+		})
 
 		op := s.StartSearchRead(view.SearchRequest{Query: "午餐", Limit: NoLimit})
 		got, retry, err := op.Step(bg)
@@ -173,27 +134,17 @@ func TestReadSearchQueryCountAndStepRetryAndErrors(t *testing.T) {
 	t.Run("stable error fails immediately without retry", func(t *testing.T) {
 		s, _ := newStore(t)
 		injected := errors.New("search stable failure")
-		rounds := 0
-		s.afterReadStep = func(step string) {
-			if step == "settings" {
-				rounds++
+		rounds := countReadRounds(s)
+		failQueries(s, func(sql string) error {
+			if strings.Contains(sql, "FROM transactions") {
+				return injected
 			}
-		}
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{
-				inner: inner,
-				fail: func(sql string) error {
-					if strings.Contains(sql, "FROM transactions") {
-						return injected
-					}
-					return nil
-				},
-			}
-		}
+			return nil
+		})
 
 		_, err := s.ReadSearch(bg, view.SearchRequest{Query: "午餐"})
-		if !errors.Is(err, injected) || rounds != 1 {
-			t.Fatalf("版本穩定錯誤應直接回傳且不重試：err=%v rounds=%d", err, rounds)
+		if !errors.Is(err, injected) || *rounds != 1 {
+			t.Fatalf("版本穩定錯誤應直接回傳且不重試：err=%v rounds=%d", err, *rounds)
 		}
 	})
 
@@ -219,79 +170,52 @@ func accountName(set rules.Settings, id string) string {
 }
 
 func TestReadAccountConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		otherConn bool
-	}{
-		{name: "same_store", otherConn: false},
-		{name: "second_connection", otherConn: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, path := newStore(t)
-			writer := s
-			if tc.otherConn {
-				writer = openAt(t, path, OpenOptions{})
-			}
-			mustCommit(t, s, at(1), rules.Rates{},
-				spend("tx-1", "2026-11-02", "cash", 100*k, at(1)),
+	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
+		mustCommit(t, s, at(1), rules.Rates{},
+			spend("tx-1", "2026-11-02", "cash", 100*k, at(1)),
+		)
+
+		seen := recordQueries(s)
+		rounds := onReadStepOnce(s, stepSettings, func() {
+			mustCommit(t, writer, at(2), rules.Rates{},
+				rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "cash", Name: "日常現金", Kind: rules.AccountCash, Currency: "TWD"}},
+				spend("tx-2", "2026-11-05", "cash", 250*k, at(2)),
 			)
-
-			var seen []string
-			s.wrapQuerier = func(inner querier) querier {
-				return &failingQuerier{inner: inner, seen: &seen}
-			}
-			rounds := 0
-			interleaved := false
-			s.afterReadStep = func(step string) {
-				if step == "settings" {
-					rounds++
-					if !interleaved {
-						interleaved = true
-						mustCommit(t, writer, at(2), rules.Rates{},
-							rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "cash", Name: "日常現金", Kind: rules.AccountCash, Currency: "TWD"}},
-							spend("tx-2", "2026-11-05", "cash", 250*k, at(2)),
-						)
-					}
-				}
-			}
-
-			got, err := s.ReadAccount(bg, view.AccountRequest{AccountID: "cash"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rounds != 2 {
-				t.Fatalf("執行了 %d 輪，要 2 輪", rounds)
-			}
-			if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
-				t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
-			}
-			if got.Detail.Summary.Account.Name != "日常現金" || accountName(got.Settings, "cash") != "日常現金" {
-				t.Fatalf("摘要帳戶=%q 設定帳戶=%q，要一致為「日常現金」", got.Detail.Summary.Account.Name, accountName(got.Settings, "cash"))
-			}
-			wantBalance := int64(1000-100-250) * k
-			if got.Detail.Summary.Balance != wantBalance {
-				t.Fatalf("帳上餘額 = %d，要 %d", got.Detail.Summary.Balance/k, wantBalance/k)
-			}
-			if got.Detail.OpeningRow == nil || len(got.Detail.MonthGroups) != 1 || len(got.Detail.MonthGroups[0].Transactions) != 2 {
-				t.Fatalf("期初=%v 月份群=%+v，要 1 筆期初與 2 筆交易", got.Detail.OpeningRow != nil, got.Detail.MonthGroups)
-			}
-			if got.Detail.MonthGroups[0].MonthNet != -350*k {
-				t.Fatalf("當月淨變動 = %d，要 -350", got.Detail.MonthGroups[0].MonthNet/k)
-			}
-			if n := countSettingsQueries(seen); n != 2 {
-				t.Fatalf("2 輪合計應只讀 2 次設定，實際 %d 次", n)
-			}
 		})
-	}
+
+		got, err := s.ReadAccount(bg, view.AccountRequest{AccountID: "cash"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *rounds != 2 {
+			t.Fatalf("執行了 %d 輪，要 2 輪", *rounds)
+		}
+		if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
+			t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
+		}
+		if got.Detail.Summary.Account.Name != "日常現金" || accountName(got.Settings, "cash") != "日常現金" {
+			t.Fatalf("摘要帳戶=%q 設定帳戶=%q，要一致為「日常現金」", got.Detail.Summary.Account.Name, accountName(got.Settings, "cash"))
+		}
+		wantBalance := int64(1000-100-250) * k
+		if got.Detail.Summary.Balance != wantBalance {
+			t.Fatalf("帳上餘額 = %d，要 %d", got.Detail.Summary.Balance/k, wantBalance/k)
+		}
+		if got.Detail.OpeningRow == nil || len(got.Detail.MonthGroups) != 1 || len(got.Detail.MonthGroups[0].Transactions) != 2 {
+			t.Fatalf("期初=%v 月份群=%+v，要 1 筆期初與 2 筆交易", got.Detail.OpeningRow != nil, got.Detail.MonthGroups)
+		}
+		if got.Detail.MonthGroups[0].MonthNet != -350*k {
+			t.Fatalf("當月淨變動 = %d，要 -350", got.Detail.MonthGroups[0].MonthNet/k)
+		}
+		if n := countSettingsQueries(*seen); n != 2 {
+			t.Fatalf("2 輪合計應只讀 2 次設定，實際 %d 次", n)
+		}
+	})
 }
 
 func TestReadAccountQueryCountAndErrors(t *testing.T) {
 	t.Run("reads settings once per round", func(t *testing.T) {
 		s, _ := newStore(t)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
+		seen := recordQueries(s)
 
 		got, err := s.ReadAccount(bg, view.AccountRequest{AccountID: "cash"})
 		if err != nil {
@@ -300,46 +224,34 @@ func TestReadAccountQueryCountAndErrors(t *testing.T) {
 		if got.Stamp.Version != 1 || got.Detail.Summary.Account.ID != "cash" {
 			t.Fatalf("結果 Stamp=%+v Account=%+v", got.Stamp, got.Detail.Summary.Account)
 		}
-		if n := countSettingsQueries(seen); n != 1 {
+		if n := countSettingsQueries(*seen); n != 1 {
 			t.Fatalf("單輪應只讀 1 次設定，實際 %d 次", n)
 		}
 	})
 
 	t.Run("missing account fails immediately when version is stable", func(t *testing.T) {
 		s, _ := newStore(t)
-		rounds := 0
-		s.afterReadStep = func(step string) {
-			if step == "settings" {
-				rounds++
-			}
-		}
+		rounds := countReadRounds(s)
 		_, err := s.ReadAccount(bg, view.AccountRequest{AccountID: "missing-account"})
 		if err == nil {
 			t.Fatal("不存在的付款帳戶應回傳錯誤")
 		}
-		if rounds != 1 {
-			t.Fatalf("版本穩定時不應重試，執行了 %d 輪", rounds)
+		if *rounds != 1 {
+			t.Fatalf("版本穩定時不應重試，執行了 %d 輪", *rounds)
 		}
 	})
 
 	t.Run("step retries when account is created mid-round", func(t *testing.T) {
-		s, path := newStore(t)
-		other := openAt(t, path, OpenOptions{})
-		rounds := 0
-		s.afterReadStep = func(step string) {
-			if step == "settings" {
-				rounds++
-				if rounds == 1 {
-					acc := rules.PaymentAccount{ID: "card", Name: "新帳戶", Kind: rules.AccountBank, Currency: "TWD"}
-					mustCommit(t, other, at(1), rules.Rates{},
-						rules.SavePaymentAccount{Account: acc},
-						rules.NewTransaction{TxID: rules.OpeningTxID(acc.ID), CreatedAt: at(1), Entry: rules.OpeningBalance{
-							Date: "2026-11-01", PaymentAccountID: acc.ID, Amount: 1200 * k,
-						}},
-					)
-				}
-			}
-		}
+		s, other := openStoreAndWriter(t, true)
+		onReadStepOnce(s, stepSettings, func() {
+			acc := rules.PaymentAccount{ID: "card", Name: "新帳戶", Kind: rules.AccountBank, Currency: "TWD"}
+			mustCommit(t, other, at(1), rules.Rates{},
+				rules.SavePaymentAccount{Account: acc},
+				rules.NewTransaction{TxID: rules.OpeningTxID(acc.ID), CreatedAt: at(1), Entry: rules.OpeningBalance{
+					Date: "2026-11-01", PaymentAccountID: acc.ID, Amount: 1200 * k,
+				}},
+			)
+		})
 
 		op := s.StartAccountRead(view.AccountRequest{AccountID: "card"})
 		got, retry, err := op.Step(bg)
@@ -354,80 +266,59 @@ func TestReadAccountQueryCountAndErrors(t *testing.T) {
 }
 
 func TestReadStatsConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		otherConn bool
-	}{
-		{name: "same_store", otherConn: false},
-		{name: "second_connection", otherConn: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, path := newStore(t)
-			writer := s
-			if tc.otherConn {
-				writer = openAt(t, path, OpenOptions{})
-			}
-			mustCommit(t, s, at(1), rules.Rates{},
-				rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k, ByCategory: map[string]int64{"food": 600 * k}}},
-				spend("tx-1", "2026-11-02", "cash", 120*k, at(1)),
+	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
+		mustCommit(t, s, at(1), rules.Rates{},
+			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k, ByCategory: map[string]int64{"food": 600 * k}}},
+			spend("tx-1", "2026-11-02", "cash", 120*k, at(1)),
+		)
+
+		rounds := onReadStepOnce(s, stepStats, func() {
+			mustCommit(t, writer, at(2), rules.Rates{},
+				rules.SaveCategory{Category: rules.Category{ID: "food", Kind: rules.KindExpense, Name: "美食", SortOrder: 1}},
+				rules.SaveBudget{Budget: rules.Budget{Total: 2000 * k, ByCategory: map[string]int64{"food": 1200 * k}}},
+				spend("tx-2", "2026-11-06", "cash", 180*k, at(2)),
 			)
-
-			rounds := 0
-			interleaved := false
-			s.afterReadStep = func(step string) {
-				if step == "settings" {
-					rounds++
-				}
-				if step == "stats" && !interleaved {
-					interleaved = true
-					mustCommit(t, writer, at(2), rules.Rates{},
-						rules.SaveCategory{Category: rules.Category{ID: "food", Kind: rules.KindExpense, Name: "美食", SortOrder: 1}},
-						rules.SaveBudget{Budget: rules.Budget{Total: 2000 * k, ByCategory: map[string]int64{"food": 1200 * k}}},
-						spend("tx-2", "2026-11-06", "cash", 180*k, at(2)),
-					)
-				}
-			}
-
-			q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
-			prev := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-10"}
-			drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
-			got, err := s.ReadStats(bg, view.StatsRequest{
-				Query:       q,
-				Prev:        &prev,
-				Drill:       &drill,
-				BudgetMonth: "2026-11",
-				Today:       "2026-11-10",
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rounds != 2 {
-				t.Fatalf("執行了 %d 輪，要 2 輪", rounds)
-			}
-			if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
-				t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
-			}
-			if got.StatsErr != nil || got.DrillErr != nil || got.ThisMonthBudgetErr != nil || got.BudgetErr != nil {
-				t.Fatalf("不應有局部錯誤：stats=%v drill=%v this=%v budget=%v", got.StatsErr, got.DrillErr, got.ThisMonthBudgetErr, got.BudgetErr)
-			}
-			if got.Data.Total != 300*k || len(got.DrillRows) != 2 {
-				t.Fatalf("統計總額=%d 明細筆數=%d，要 300 與 2 筆", got.Data.Total/k, len(got.DrillRows))
-			}
-			if got.PrevData == nil || got.PrevData.Total != 0 || got.FirstTransactionDate != "2026-11-02" {
-				t.Fatalf("前期=%+v 最早交易日=%q", got.PrevData, got.FirstTransactionDate)
-			}
-			if got.ThisMonthBudget.TotalLimit != 2000*k || got.ThisMonthBudget.TotalSpent != 300*k {
-				t.Fatalf("本月預算 = %+v，要上限 2000、已花 300", got.ThisMonthBudget)
-			}
-			if got.BudgetStatus.TotalLimit != 2000*k || got.BudgetStatus.TotalSpent != 300*k || got.BudgetSpent.Total != 300*k {
-				t.Fatalf("預算頁資料不一致：status=%+v spent=%d", got.BudgetStatus, got.BudgetSpent.Total/k)
-			}
-			if categoryName(got.Settings, "food") != "美食" || got.Data.Categories[0].Name != "美食" || got.BudgetSpent.Categories[0].Name != "美食" {
-				t.Fatalf("設定與統計主類別名稱不一致：settings=%q stats=%q budgetSpent=%q",
-					categoryName(got.Settings, "food"), got.Data.Categories[0].Name, got.BudgetSpent.Categories[0].Name)
-			}
 		})
-	}
+
+		q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+		prev := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-10"}
+		drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
+		got, err := s.ReadStats(bg, view.StatsRequest{
+			Query:       q,
+			Prev:        &prev,
+			Drill:       &drill,
+			BudgetMonth: "2026-11",
+			Today:       "2026-11-10",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *rounds != 2 {
+			t.Fatalf("執行了 %d 輪，要 2 輪", *rounds)
+		}
+		if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
+			t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
+		}
+		if got.StatsErr != nil || got.DrillErr != nil || got.ThisMonthBudgetErr != nil || got.BudgetErr != nil {
+			t.Fatalf("不應有局部錯誤：stats=%v drill=%v this=%v budget=%v", got.StatsErr, got.DrillErr, got.ThisMonthBudgetErr, got.BudgetErr)
+		}
+		if got.Data.Total != 300*k || len(got.DrillRows) != 2 {
+			t.Fatalf("統計總額=%d 交易筆數=%d，要 300 與 2 筆", got.Data.Total/k, len(got.DrillRows))
+		}
+		if got.PrevData == nil || got.PrevData.Total != 0 || got.FirstTransactionDate != "2026-11-02" {
+			t.Fatalf("前期=%+v 最早交易日=%q", got.PrevData, got.FirstTransactionDate)
+		}
+		if got.ThisMonthBudget.TotalLimit != 2000*k || got.ThisMonthBudget.TotalSpent != 300*k {
+			t.Fatalf("本月預算 = %+v，要上限 2000、已花 300", got.ThisMonthBudget)
+		}
+		if got.BudgetStatus.TotalLimit != 2000*k || got.BudgetStatus.TotalSpent != 300*k || got.BudgetSpent.Total != 300*k {
+			t.Fatalf("預算頁資料不一致：status=%+v spent=%d", got.BudgetStatus, got.BudgetSpent.Total/k)
+		}
+		if categoryName(got.Settings, "food") != "美食" || got.Data.Categories[0].Name != "美食" || got.BudgetSpent.Categories[0].Name != "美食" {
+			t.Fatalf("設定與統計主類別名稱不一致：settings=%q stats=%q budgetSpent=%q",
+				categoryName(got.Settings, "food"), got.Data.Categories[0].Name, got.BudgetSpent.Categories[0].Name)
+		}
+	})
 }
 
 func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
@@ -439,10 +330,7 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
 			spend("tx-1", "2026-11-02", "cash", 150*k, at(1)),
 		)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
+		seen := recordQueries(s)
 
 		got, err := s.ReadStats(bg, view.StatsRequest{Query: q, BudgetMonth: "2026-11", Today: "2026-11-10"})
 		if err != nil {
@@ -451,10 +339,10 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 		if got.ThisMonthBudget.TotalSpent != 150*k || got.BudgetStatus.TotalSpent != 150*k {
 			t.Fatalf("預算已花不一致：this=%d page=%d", got.ThisMonthBudget.TotalSpent/k, got.BudgetStatus.TotalSpent/k)
 		}
-		if n := countSettingsQueries(seen); n != 1 {
+		if n := countSettingsQueries(*seen); n != 1 {
 			t.Fatalf("單輪應只讀 1 次設定，實際 %d 次", n)
 		}
-		if n := countBudgetQueries(seen); n != 1 {
+		if n := countBudgetQueries(*seen); n != 1 {
 			t.Fatalf("同月同基準日應只查 1 次預算，實際 %d 次", n)
 		}
 	})
@@ -465,10 +353,7 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
 			spend("tx-1", "2026-11-02", "cash", 150*k, at(1)),
 		)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
+		seen := recordQueries(s)
 
 		got, err := s.ReadStats(bg, view.StatsRequest{Query: q, BudgetMonth: "2026-10", Today: "2026-11-10"})
 		if err != nil {
@@ -480,10 +365,10 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 		if got.BudgetStatus.Month != "2026-10" || got.BudgetStatus.TotalSpent != 0 {
 			t.Fatalf("10 月預算 = %+v", got.BudgetStatus)
 		}
-		if n := countSettingsQueries(seen); n != 1 {
+		if n := countSettingsQueries(*seen); n != 1 {
 			t.Fatalf("單輪應只讀 1 次設定，實際 %d 次", n)
 		}
-		if n := countBudgetQueries(seen); n != 2 {
+		if n := countBudgetQueries(*seen); n != 2 {
 			t.Fatalf("跨月應查 2 次預算，實際 %d 次", n)
 		}
 	})
@@ -496,22 +381,15 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 		)
 		injected := errors.New("first budget query failed")
 		budgetCalls := 0
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{
-				inner: inner,
-				seen:  &seen,
-				fail: func(sql string) error {
-					if strings.Contains(sql, "SELECT s.category_id, SUM(t.subcat_amount)") {
-						budgetCalls++
-						if budgetCalls == 1 {
-							return injected
-						}
-					}
-					return nil
-				},
+		seen := failQueries(s, func(sql string) error {
+			if strings.Contains(sql, "SELECT s.category_id, SUM(t.subcat_amount)") {
+				budgetCalls++
+				if budgetCalls == 1 {
+					return injected
+				}
 			}
-		}
+			return nil
+		})
 
 		got, err := s.ReadStats(bg, view.StatsRequest{Query: q, BudgetMonth: "2026-11", Today: "2026-11-10"})
 		if err != nil {
@@ -523,32 +401,24 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 		if got.BudgetErr != nil || got.BudgetStatus.TotalSpent != 150*k {
 			t.Fatalf("失敗的預算結果不得快取，第二次查詢應成功：err=%v status=%+v", got.BudgetErr, got.BudgetStatus)
 		}
-		if n := countBudgetQueries(seen); n != 2 {
+		if n := countBudgetQueries(*seen); n != 2 {
 			t.Fatalf("失敗後同月再查應重新查 SQL 2 次，實際 %d 次", n)
 		}
 	})
 
 	t.Run("conflict retry re-queries settings and budget", func(t *testing.T) {
-		s, path := newStore(t)
-		other := openAt(t, path, OpenOptions{})
+		s, other := openStoreAndWriter(t, true)
 		mustCommit(t, s, at(1), rules.Rates{},
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
 			spend("tx-1", "2026-11-02", "cash", 100*k, at(1)),
 		)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
-		interleaved := false
-		s.afterReadStep = func(step string) {
-			if step == "budget" && !interleaved {
-				interleaved = true
-				mustCommit(t, other, at(2), rules.Rates{},
-					rules.SaveBudget{Budget: rules.Budget{Total: 3000 * k}},
-					spend("tx-2", "2026-11-03", "cash", 200*k, at(2)),
-				)
-			}
-		}
+		seen := recordQueries(s)
+		onReadStepOnce(s, stepBudget, func() {
+			mustCommit(t, other, at(2), rules.Rates{},
+				rules.SaveBudget{Budget: rules.Budget{Total: 3000 * k}},
+				spend("tx-2", "2026-11-03", "cash", 200*k, at(2)),
+			)
+		})
 
 		got, err := s.ReadStats(bg, view.StatsRequest{Query: q, BudgetMonth: "2026-11", Today: "2026-11-10"})
 		if err != nil {
@@ -557,10 +427,10 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 		if got.Stamp.Version != 3 || got.ThisMonthBudget.TotalLimit != 3000*k || got.BudgetStatus.TotalSpent != 300*k {
 			t.Fatalf("重試後應取得新預算與支出：stamp=%+v this=%+v page=%+v", got.Stamp, got.ThisMonthBudget, got.BudgetStatus)
 		}
-		if n := countSettingsQueries(seen); n != 2 {
+		if n := countSettingsQueries(*seen); n != 2 {
 			t.Fatalf("2 輪合計應查 2 次設定，實際 %d 次", n)
 		}
-		if n := countBudgetQueries(seen); n != 2 {
+		if n := countBudgetQueries(*seen); n != 2 {
 			t.Fatalf("每輪 1 次預算、共 2 輪應查 2 次預算，實際 %d 次", n)
 		}
 	})
@@ -572,17 +442,12 @@ func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {
 	t.Run("core settings error fails whole batch when version is stable", func(t *testing.T) {
 		s, _ := newStore(t)
 		injected := errors.New("settings failed")
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{
-				inner: inner,
-				fail: func(sql string) error {
-					if strings.Contains(sql, "FROM budgets ORDER BY category_id") {
-						return injected
-					}
-					return nil
-				},
+		failQueries(s, func(sql string) error {
+			if strings.Contains(sql, "FROM budgets ORDER BY category_id") {
+				return injected
 			}
-		}
+			return nil
+		})
 
 		got, err := s.ReadStats(bg, view.StatsRequest{Query: validQ, BudgetMonth: "2026-11", Today: "2026-11-10"})
 		if !errors.Is(err, injected) || !got.Stamp.IsZero() {
@@ -612,7 +477,7 @@ func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {
 			t.Fatalf("標記與設定應正常回傳：stamp=%+v", got.Stamp)
 		}
 		if got.StatsErr == nil || got.DrillErr == nil {
-			t.Fatalf("統計與明細錯誤應各自保留：stats=%v drill=%v", got.StatsErr, got.DrillErr)
+			t.Fatalf("統計與交易列表錯誤應各自保留：stats=%v drill=%v", got.StatsErr, got.DrillErr)
 		}
 		if got.ThisMonthBudgetErr != nil || got.BudgetErr != nil {
 			t.Fatalf("預算區塊應成功：this=%v budget=%v", got.ThisMonthBudgetErr, got.BudgetErr)
@@ -623,29 +488,17 @@ func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {
 	})
 
 	t.Run("conflict discards partial errors and retries cleanly via Step", func(t *testing.T) {
-		s, path := newStore(t)
-		other := openAt(t, path, OpenOptions{})
+		s, other := openStoreAndWriter(t, true)
 		injected := errors.New("transient drill failure")
-		rounds := 0
-		s.afterReadStep = func(step string) {
-			if step == "settings" {
-				rounds++
-				if rounds == 1 {
-					mustCommit(t, other, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 110*k, at(1)))
-				}
+		rounds := onReadStepOnce(s, stepSettings, func() {
+			mustCommit(t, other, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 110*k, at(1)))
+		})
+		failQueries(s, func(sql string) error {
+			if *rounds == 1 && strings.Contains(sql, "LEFT JOIN subcategories") {
+				return injected
 			}
-		}
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{
-				inner: inner,
-				fail: func(sql string) error {
-					if rounds == 1 && strings.Contains(sql, "LEFT JOIN subcategories") {
-						return injected
-					}
-					return nil
-				},
-			}
-		}
+			return nil
+		})
 
 		drill := view.StatsDrillFilter{Query: validQ, CategoryID: "food"}
 		op := s.StartStatsRead(view.StatsRequest{Query: validQ, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"})
@@ -662,96 +515,74 @@ func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {
 }
 
 func TestReadOverviewConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		otherConn bool
-	}{
-		{name: "same_store", otherConn: false},
-		{name: "second_connection", otherConn: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, path := newStore(t)
-			writer := s
-			if tc.otherConn {
-				writer = openAt(t, path, OpenOptions{})
-			}
-			mustCommit(t, s, at(1), rules.Rates{},
-				rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊便當"}},
-				rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
-				rules.NewTransaction{TxID: "tx-1", CreatedAt: at(1), Entry: rules.Expense{
+	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
+		mustCommit(t, s, at(1), rules.Rates{},
+			rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊便當"}},
+			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
+			rules.NewTransaction{TxID: "tx-1", CreatedAt: at(1), Entry: rules.Expense{
+				Date: "2026-11-10", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
+				Item: "雞腿便當", Amount: 120 * k, Currency: "TWD",
+			}},
+		)
+
+		rounds := onReadStepOnce(s, stepSearch, func() {
+			mustCommit(t, writer, at(2), rules.Rates{},
+				rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "新便當"}},
+				rules.SaveBudget{Budget: rules.Budget{Total: 2500 * k}},
+				rules.NewTransaction{TxID: "tx-2", CreatedAt: at(2), Entry: rules.Expense{
 					Date: "2026-11-10", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
-					Item: "雞腿便當", Amount: 120 * k, Currency: "TWD",
+					Item: "排骨便當", Amount: 180 * k, Currency: "TWD",
 				}},
 			)
-
-			rounds := 0
-			interleaved := false
-			s.afterReadStep = func(step string) {
-				if step == "settings" {
-					rounds++
-				}
-				if step == "search" && !interleaved {
-					interleaved = true
-					mustCommit(t, writer, at(2), rules.Rates{},
-						rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "新便當"}},
-						rules.SaveBudget{Budget: rules.Budget{Total: 2500 * k}},
-						rules.NewTransaction{TxID: "tx-2", CreatedAt: at(2), Entry: rules.Expense{
-							Date: "2026-11-10", SubcategoryID: "lunch", PaymentAccountID: "cash", MerchantID: "m1",
-							Item: "排骨便當", Amount: 180 * k, Currency: "TWD",
-						}},
-					)
-				}
-			}
-
-			q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
-			drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
-			got, err := s.ReadOverview(bg, view.OverviewRequest{
-				Month:       "2026-11",
-				Today:       "2026-11-10",
-				SearchQuery: "便當",
-				SearchLimit: NoLimit,
-				AccountID:   "cash",
-				Stats: &view.StatsRequest{
-					Query:       q,
-					Drill:       &drill,
-					BudgetMonth: "2026-11",
-					Today:       "2026-11-10",
-				},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rounds != 2 {
-				t.Fatalf("執行了 %d 輪，要 2 輪", rounds)
-			}
-			if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
-				t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
-			}
-			if got.SearchErr != nil || got.AccountErr != nil || got.Search == nil || got.Account == nil || got.Stats == nil {
-				t.Fatalf("完整刷新選配應全部成功：search=%v(%v) account=%v(%v) stats=%v",
-					got.Search != nil, got.SearchErr, got.Account != nil, got.AccountErr, got.Stats != nil)
-			}
-			if got.Search.Stamp != got.Stamp || got.Stats.Stamp != got.Stamp {
-				t.Fatalf("內嵌標記不一致：overview=%+v search=%+v stats=%+v", got.Stamp, got.Search.Stamp, got.Stats.Stamp)
-			}
-			if got.Home.Expense != 300*k || got.Budget.TotalSpent != 300*k || got.Budget.TotalLimit != 2500*k {
-				t.Fatalf("首頁與預算不一致：expense=%d spent=%d limit=%d", got.Home.Expense/k, got.Budget.TotalSpent/k, got.Budget.TotalLimit/k)
-			}
-			if len(got.Search.Rows) != 2 || got.Search.Rows[0].MerchantName != "新便當" || merchantName(got.Settings, "m1") != "新便當" {
-				t.Fatalf("搜尋與設定不一致：rows=%d name=%q settings=%q", len(got.Search.Rows), got.Search.Rows[0].MerchantName, merchantName(got.Settings, "m1"))
-			}
-			if got.Account.Summary.Balance != 700*k || got.Accounts.CashAndBank[0].Balance != 700*k {
-				t.Fatalf("帳戶餘額不一致：detail=%d list=%d", got.Account.Summary.Balance/k, got.Accounts.CashAndBank[0].Balance/k)
-			}
-			if got.SubcategoryUses.Counts["lunch"] != 2 || got.MerchantTagUses.Merchants.Counts["m1"] != 2 || !got.Streak.RecordedToday || got.Streak.Days != 1 {
-				t.Fatalf("使用次數或連續天數不一致：sub=%v merch=%v streak=%+v", got.SubcategoryUses.Counts, got.MerchantTagUses.Merchants.Counts, got.Streak)
-			}
-			if got.Stats.Data.Total != 300*k || len(got.Stats.DrillRows) != 2 || got.Stats.ThisMonthBudget.TotalLimit != 2500*k || got.Stats.BudgetSpent.Total != 300*k {
-				t.Fatalf("統計與預算頁不一致：total=%d drill=%d thisLimit=%d spent=%d",
-					got.Stats.Data.Total/k, len(got.Stats.DrillRows), got.Stats.ThisMonthBudget.TotalLimit/k, got.Stats.BudgetSpent.Total/k)
-			}
 		})
-	}
+
+		q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
+		drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
+		got, err := s.ReadOverview(bg, view.OverviewRequest{
+			Month:     "2026-11",
+			Today:     "2026-11-10",
+			Search:    &view.SearchRequest{Query: "便當", Limit: NoLimit},
+			AccountID: "cash",
+			Stats: &view.StatsRequest{
+				Query:       q,
+				Drill:       &drill,
+				BudgetMonth: "2026-11",
+				Today:       "2026-11-10",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *rounds != 2 {
+			t.Fatalf("執行了 %d 輪，要 2 輪", *rounds)
+		}
+		if got.Stamp.Generation != 1 || got.Stamp.Version != 3 {
+			t.Fatalf("標記 = %+v，要 Gen 1、Ver 3", got.Stamp)
+		}
+		if got.SearchErr != nil || got.AccountErr != nil || got.Search == nil || got.Account == nil || got.Stats == nil {
+			t.Fatalf("完整刷新選配應全部成功：search=%v(%v) account=%v(%v) stats=%v",
+				got.Search != nil, got.SearchErr, got.Account != nil, got.AccountErr, got.Stats != nil)
+		}
+		if got.Search.Stamp != got.Stamp || got.Stats.Stamp != got.Stamp {
+			t.Fatalf("內嵌標記不一致：overview=%+v search=%+v stats=%+v", got.Stamp, got.Search.Stamp, got.Stats.Stamp)
+		}
+		if got.Home.Expense != 300*k || got.Budget.TotalSpent != 300*k || got.Budget.TotalLimit != 2500*k {
+			t.Fatalf("首頁與預算不一致：expense=%d spent=%d limit=%d", got.Home.Expense/k, got.Budget.TotalSpent/k, got.Budget.TotalLimit/k)
+		}
+		if len(got.Search.Rows) != 2 || got.Search.Rows[0].MerchantName != "新便當" || merchantName(got.Settings, "m1") != "新便當" {
+			t.Fatalf("搜尋與設定不一致：rows=%d name=%q settings=%q", len(got.Search.Rows), got.Search.Rows[0].MerchantName, merchantName(got.Settings, "m1"))
+		}
+		if got.Account.Summary.Balance != 700*k || got.Accounts.CashAndBank[0].Balance != 700*k {
+			t.Fatalf("帳戶餘額不一致：detail=%d list=%d", got.Account.Summary.Balance/k, got.Accounts.CashAndBank[0].Balance/k)
+		}
+		if got.SubcategoryUses.Counts["lunch"] != 2 || got.MerchantTagUses.Merchants.Counts["m1"] != 2 || !got.Streak.RecordedToday || got.Streak.Days != 1 {
+			t.Fatalf("使用次數或連續天數不一致：sub=%v merch=%v streak=%+v", got.SubcategoryUses.Counts, got.MerchantTagUses.Merchants.Counts, got.Streak)
+		}
+		if got.Stats.Data.Total != 300*k || len(got.Stats.DrillRows) != 2 || got.Stats.ThisMonthBudget.TotalLimit != 2500*k || got.Stats.BudgetSpent.Total != 300*k {
+			t.Fatalf("統計與預算頁不一致：total=%d drill=%d thisLimit=%d spent=%d",
+				got.Stats.Data.Total/k, len(got.Stats.DrillRows), got.Stats.ThisMonthBudget.TotalLimit/k, got.Stats.BudgetSpent.Total/k)
+		}
+	})
 }
 
 func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
@@ -763,16 +594,13 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
 			spend("tx-1", "2026-11-05", "cash", 200*k, at(1)),
 		)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
+		seen := recordQueries(s)
 
 		got, err := s.ReadOverview(bg, view.OverviewRequest{
-			Month:       "2026-11",
-			Today:       "2026-11-10",
-			SearchQuery: "午餐",
-			AccountID:   "cash",
+			Month:     "2026-11",
+			Today:     "2026-11-10",
+			Search:    &view.SearchRequest{Query: "午餐"},
+			AccountID: "cash",
 			Stats: &view.StatsRequest{
 				Query:       q,
 				BudgetMonth: "2026-11",
@@ -786,11 +614,36 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 			t.Fatalf("三處預算結果不一致：home=%d this=%d page=%d",
 				got.Budget.TotalSpent/k, got.Stats.ThisMonthBudget.TotalSpent/k, got.Stats.BudgetStatus.TotalSpent/k)
 		}
-		if n := countSettingsQueries(seen); n != 1 {
+		if n := countSettingsQueries(*seen); n != 1 {
 			t.Fatalf("單輪完整刷新應只讀 1 次設定，實際 %d 次", n)
 		}
-		if n := countBudgetQueries(seen); n != 1 {
+		if n := countBudgetQueries(*seen); n != 1 {
 			t.Fatalf("首頁、本月與預算頁同月同基準日應只查 1 次預算，實際 %d 次", n)
+		}
+	})
+
+	t.Run("nil search skips search while empty search request returns empty result", func(t *testing.T) {
+		s, _ := newStore(t)
+		mustCommit(t, s, at(1), rules.Rates{}, spend("tx-1", "2026-11-05", "cash", 200*k, at(1)))
+
+		skipped, err := s.ReadOverview(bg, view.OverviewRequest{Month: "2026-11", Today: "2026-11-10"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if skipped.Search != nil || skipped.SearchErr != nil {
+			t.Fatalf("未要求搜尋時 Search 應為 nil：search=%+v err=%v", skipped.Search, skipped.SearchErr)
+		}
+
+		empty, err := s.ReadOverview(bg, view.OverviewRequest{
+			Month:  "2026-11",
+			Today:  "2026-11-10",
+			Search: &view.SearchRequest{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if empty.Search == nil || empty.SearchErr != nil || len(empty.Search.Rows) != 0 || empty.Search.Stamp != empty.Stamp {
+			t.Fatalf("空查詢搜尋應回傳空結果並帶同標記：search=%+v err=%v", empty.Search, empty.SearchErr)
 		}
 	})
 
@@ -800,10 +653,7 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
 			spend("tx-1", "2026-11-05", "cash", 200*k, at(1)),
 		)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
+		seen := recordQueries(s)
 
 		got, err := s.ReadOverview(bg, view.OverviewRequest{
 			Month: "2026-10",
@@ -820,10 +670,10 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 		if got.Budget.Month != "2026-10" || got.Stats.ThisMonthBudget.Month != "2026-11" || got.Stats.BudgetStatus.Month != "2026-09" {
 			t.Fatalf("跨月結果錯誤：home=%s this=%s page=%s", got.Budget.Month, got.Stats.ThisMonthBudget.Month, got.Stats.BudgetStatus.Month)
 		}
-		if n := countSettingsQueries(seen); n != 1 {
+		if n := countSettingsQueries(*seen); n != 1 {
 			t.Fatalf("單輪應只讀 1 次設定，實際 %d 次", n)
 		}
-		if n := countBudgetQueries(seen); n != 3 {
+		if n := countBudgetQueries(*seen); n != 3 {
 			t.Fatalf("3 個不同月份應查 3 次預算，實際 %d 次", n)
 		}
 	})
@@ -834,10 +684,7 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
 			spend("tx-1", "2026-11-05", "cash", 100*k, at(1)),
 		)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
+		seen := recordQueries(s)
 
 		got, err := s.ReadOverview(bg, view.OverviewRequest{
 			Month: "2026-11",
@@ -857,35 +704,27 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 		if got.Stats.ThisMonthBudget.DailyAvailable != got.Stats.BudgetStatus.DailyAvailable {
 			t.Fatalf("統計內同基準日預算應一致：this=%d page=%d", got.Stats.ThisMonthBudget.DailyAvailable, got.Stats.BudgetStatus.DailyAvailable)
 		}
-		if n := countSettingsQueries(seen); n != 1 {
+		if n := countSettingsQueries(*seen); n != 1 {
 			t.Fatalf("單輪應只讀 1 次設定，實際 %d 次", n)
 		}
-		if n := countBudgetQueries(seen); n != 2 {
+		if n := countBudgetQueries(*seen); n != 2 {
 			t.Fatalf("兩個不同基準日應查 2 次預算，實際 %d 次", n)
 		}
 	})
 
 	t.Run("conflict retry re-queries settings and budget once per round", func(t *testing.T) {
-		s, path := newStore(t)
-		other := openAt(t, path, OpenOptions{})
+		s, other := openStoreAndWriter(t, true)
 		mustCommit(t, s, at(1), rules.Rates{},
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
 			spend("tx-1", "2026-11-05", "cash", 100*k, at(1)),
 		)
-		var seen []string
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{inner: inner, seen: &seen}
-		}
-		interleaved := false
-		s.afterReadStep = func(step string) {
-			if step == "budget" && !interleaved {
-				interleaved = true
-				mustCommit(t, other, at(2), rules.Rates{},
-					rules.SaveBudget{Budget: rules.Budget{Total: 2000 * k}},
-					spend("tx-2", "2026-11-06", "cash", 250*k, at(2)),
-				)
-			}
-		}
+		seen := recordQueries(s)
+		onReadStepOnce(s, stepBudget, func() {
+			mustCommit(t, other, at(2), rules.Rates{},
+				rules.SaveBudget{Budget: rules.Budget{Total: 2000 * k}},
+				spend("tx-2", "2026-11-06", "cash", 250*k, at(2)),
+			)
+		})
 
 		got, err := s.ReadOverview(bg, view.OverviewRequest{
 			Month: "2026-11",
@@ -898,10 +737,10 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 		if got.Stamp.Version != 3 || got.Budget.TotalLimit != 2000*k || got.Stats.ThisMonthBudget.TotalSpent != 350*k {
 			t.Fatalf("重試後應取得新預算與支出：stamp=%+v budget=%+v stats=%+v", got.Stamp, got.Budget, got.Stats.ThisMonthBudget)
 		}
-		if n := countSettingsQueries(seen); n != 2 {
+		if n := countSettingsQueries(*seen); n != 2 {
 			t.Fatalf("2 輪合計應查 2 次設定，實際 %d 次", n)
 		}
-		if n := countBudgetQueries(seen); n != 2 {
+		if n := countBudgetQueries(*seen); n != 2 {
 			t.Fatalf("每輪 1 次、共 2 輪應查 2 次預算，實際 %d 次", n)
 		}
 	})
@@ -913,17 +752,12 @@ func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
 	t.Run("core settings error fails whole overview when version is stable", func(t *testing.T) {
 		s, _ := newStore(t)
 		injected := errors.New("overview settings failed")
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{
-				inner: inner,
-				fail: func(sql string) error {
-					if strings.Contains(sql, "FROM budgets ORDER BY category_id") {
-						return injected
-					}
-					return nil
-				},
+		failQueries(s, func(sql string) error {
+			if strings.Contains(sql, "FROM budgets ORDER BY category_id") {
+				return injected
 			}
-		}
+			return nil
+		})
 
 		got, err := s.ReadOverview(bg, view.OverviewRequest{Month: "2026-11", Today: "2026-11-10"})
 		if !errors.Is(err, injected) || !got.Stamp.IsZero() {
@@ -946,24 +780,19 @@ func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
 			spend("tx-1", "2026-11-05", "cash", 150*k, at(1)),
 		)
 		searchErr := errors.New("search failed")
-		s.wrapQuerier = func(inner querier) querier {
-			return &failingQuerier{
-				inner: inner,
-				fail: func(sql string) error {
-					if strings.Contains(sql, "t.item LIKE ?1") {
-						return searchErr
-					}
-					return nil
-				},
+		failQueries(s, func(sql string) error {
+			if strings.Contains(sql, "t.item LIKE ?1") {
+				return searchErr
 			}
-		}
+			return nil
+		})
 
 		badStatsQ := view.StatsQuery{Tab: "invalid", Period: view.PeriodMonth, Anchor: "2026-11"}
 		got, err := s.ReadOverview(bg, view.OverviewRequest{
-			Month:       "2026-11",
-			Today:       "2026-11-10",
-			SearchQuery: "午餐",
-			AccountID:   "no-such-account",
+			Month:     "2026-11",
+			Today:     "2026-11-10",
+			Search:    &view.SearchRequest{Query: "午餐"},
+			AccountID: "no-such-account",
 			Stats: &view.StatsRequest{
 				Query:       badStatsQ,
 				BudgetMonth: "2026-11",
@@ -991,31 +820,24 @@ func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
 	})
 
 	t.Run("conflict during optional section discards partial errors and retries via Step", func(t *testing.T) {
-		s, path := newStore(t)
-		other := openAt(t, path, OpenOptions{})
-		rounds := 0
-		s.afterReadStep = func(step string) {
-			if step == "settings" {
-				rounds++
-				if rounds == 1 {
-					acc := rules.PaymentAccount{ID: "wallet-2", Name: "新帳戶", Kind: rules.AccountCash, Currency: "TWD"}
-					mustCommit(t, other, at(1), rules.Rates{},
-						rules.SavePaymentAccount{Account: acc},
-						rules.NewTransaction{TxID: rules.OpeningTxID(acc.ID), CreatedAt: at(1), Entry: rules.OpeningBalance{
-							Date: "2026-11-01", PaymentAccountID: acc.ID, Amount: 600 * k,
-						}},
-						spend("tx-1", "2026-11-05", "cash", 80*k, at(1)),
-					)
-				}
-			}
-		}
+		s, other := openStoreAndWriter(t, true)
+		onReadStepOnce(s, stepSettings, func() {
+			acc := rules.PaymentAccount{ID: "wallet-2", Name: "新帳戶", Kind: rules.AccountCash, Currency: "TWD"}
+			mustCommit(t, other, at(1), rules.Rates{},
+				rules.SavePaymentAccount{Account: acc},
+				rules.NewTransaction{TxID: rules.OpeningTxID(acc.ID), CreatedAt: at(1), Entry: rules.OpeningBalance{
+					Date: "2026-11-01", PaymentAccountID: acc.ID, Amount: 600 * k,
+				}},
+				spend("tx-1", "2026-11-05", "cash", 80*k, at(1)),
+			)
+		})
 
 		op := s.StartOverviewRead(view.OverviewRequest{
-			Month:       "2026-11",
-			Today:       "2026-11-10",
-			SearchQuery: "午餐",
-			AccountID:   "wallet-2",
-			Stats:       &view.StatsRequest{Query: q, BudgetMonth: "2026-11", Today: "2026-11-10"},
+			Month:     "2026-11",
+			Today:     "2026-11-10",
+			Search:    &view.SearchRequest{Query: "午餐"},
+			AccountID: "wallet-2",
+			Stats:     &view.StatsRequest{Query: q, BudgetMonth: "2026-11", Today: "2026-11-10"},
 		})
 		got, retry, err := op.Step(bg)
 		if !retry || !errors.Is(err, view.ErrVersionConflict) || got.AccountErr != nil || !got.Stamp.IsZero() {
@@ -1049,13 +871,9 @@ func TestReadOverviewRetriesWhenSameVersionSnapshotSwapsMidRound(t *testing.T) {
 		spend("local-2", "2026-11-03", "cash", 180*k, at(2)),
 	)
 
-	swapped := false
-	local.afterReadStep = func(step string) {
-		if step == "home_month" && !swapped {
-			swapped = true
-			mustSwapSnapshot(t, local, raw)
-		}
-	}
+	onReadStepOnce(local, stepHomeMonth, func() {
+		mustSwapSnapshot(t, local, raw)
+	})
 
 	q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 	got, err := local.ReadOverview(bg, view.OverviewRequest{

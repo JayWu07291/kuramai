@@ -11,21 +11,27 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-func TestPureGoReadMonthReturnsConsistentTransactionsBudgetSettingsAndStamp(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "pure.db")
-	defaults := rules.DefaultSettings()
-	store, err := ledger.Open(ctx, path, ledger.OpenOptions{Defaults: &defaults})
+func openExternalStore(t *testing.T, path string, opts ledger.OpenOptions) *ledger.Store {
+	t.Helper()
+	store, err := ledger.Open(context.Background(), path, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
+
+func seedExternalLedger(t *testing.T, filename string) (string, *ledger.Store) {
+	t.Helper()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), filename)
+	defaults := rules.DefaultSettings()
+	store := openExternalStore(t, path, ledger.OpenOptions{Defaults: &defaults})
 
 	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	const k = rules.AmountScale
 	cash := rules.PaymentAccount{ID: "cash", Name: "現金", Kind: rules.AccountCash, Currency: "TWD"}
 	shop := rules.Merchant{ID: "m1", Name: "鼎泰豐"}
-	_, err = store.Commit(ctx, []rules.Change{
+	_, err := store.Commit(ctx, []rules.Change{
 		rules.SavePaymentAccount{Account: cash},
 		rules.NewTransaction{TxID: rules.OpeningTxID(cash.ID), CreatedAt: t0, Entry: rules.OpeningBalance{
 			Date: "2026-11-01", PaymentAccountID: cash.ID, Amount: 5000 * k,
@@ -38,8 +44,17 @@ func TestPureGoReadMonthReturnsConsistentTransactionsBudgetSettingsAndStamp(t *t
 		}},
 	}, t0, rules.Rates{})
 	if err != nil {
+		_ = store.Close()
 		t.Fatal(err)
 	}
+	return path, store
+}
+
+func TestPureGoReadMonthReturnsConsistentTransactionsBudgetSettingsAndStamp(t *testing.T) {
+	ctx := context.Background()
+	const k = rules.AmountScale
+	_, store := seedExternalLedger(t, "pure.db")
+	t.Cleanup(func() { _ = store.Close() })
 
 	got, err := store.ReadMonth(ctx, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
 	if err != nil {
@@ -73,10 +88,7 @@ func TestReopeningLedgerInvalidatesPreviousReadStamp(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "reopen.db")
 	defaults := rules.DefaultSettings()
-	first, err := ledger.Open(ctx, path, ledger.OpenOptions{Defaults: &defaults})
-	if err != nil {
-		t.Fatal(err)
-	}
+	first := openExternalStore(t, path, ledger.OpenOptions{Defaults: &defaults})
 	raw, _, err := first.SnapshotBytes(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -95,10 +107,7 @@ func TestReopeningLedgerInvalidatesPreviousReadStamp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second, err := ledger.Open(ctx, path, ledger.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	second := openExternalStore(t, path, ledger.OpenOptions{})
 	t.Cleanup(func() { _ = second.Close() })
 	after, err := second.ReadMonth(ctx, view.MonthRequest{Month: "2026-11", Today: "2026-11-10"})
 	if err != nil {
@@ -120,32 +129,8 @@ func TestReopeningLedgerInvalidatesPreviousReadStamp(t *testing.T) {
 
 func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "oneshot.db")
-	defaults := rules.DefaultSettings()
-	setup, err := ledger.Open(ctx, path, ledger.OpenOptions{Defaults: &defaults})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	const k = rules.AmountScale
-	cash := rules.PaymentAccount{ID: "cash", Name: "現金", Kind: rules.AccountCash, Currency: "TWD"}
-	shop := rules.Merchant{ID: "m1", Name: "鼎泰豐"}
-	_, err = setup.Commit(ctx, []rules.Change{
-		rules.SavePaymentAccount{Account: cash},
-		rules.NewTransaction{TxID: rules.OpeningTxID(cash.ID), CreatedAt: t0, Entry: rules.OpeningBalance{
-			Date: "2026-11-01", PaymentAccountID: cash.ID, Amount: 5000 * k,
-		}},
-		rules.SaveMerchant{Merchant: shop},
-		rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k, ByCategory: map[string]int64{"food": 600 * k}}},
-		rules.NewTransaction{TxID: "tx-1", CreatedAt: t0.Add(time.Minute), Entry: rules.Expense{
-			Date: "2026-11-05", SubcategoryID: "lunch", PaymentAccountID: cash.ID, MerchantID: shop.ID,
-			Item: "小籠包", Amount: 250 * k, Currency: "TWD",
-		}},
-	}, t0, rules.Rates{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	path, setup := seedExternalLedger(t, "oneshot.db")
 	if err := setup.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -153,23 +138,13 @@ func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 	q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 	drill := view.StatsDrillFilter{Query: q, CategoryID: "food"}
 
-	openOneShot := func(t *testing.T) *ledger.Store {
-		t.Helper()
-		s, err := ledger.Open(ctx, path, ledger.OpenOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-
-	s1 := openOneShot(t)
+	s1 := openExternalStore(t, path, ledger.OpenOptions{})
 	overview, err := s1.ReadOverview(ctx, view.OverviewRequest{
-		Month:       "2026-11",
-		Today:       "2026-11-10",
-		SearchQuery: "小籠包",
-		SearchLimit: ledger.NoLimit,
-		AccountID:   cash.ID,
-		Stats:       &view.StatsRequest{Query: q, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"},
+		Month:     "2026-11",
+		Today:     "2026-11-10",
+		Search:    &view.SearchRequest{Query: "小籠包", Limit: ledger.NoLimit},
+		AccountID: "cash",
+		Stats:     &view.StatsRequest{Query: q, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +165,7 @@ func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 		t.Fatalf("Overview Stats 不符：%+v", overview.Stats)
 	}
 
-	s2 := openOneShot(t)
+	s2 := openExternalStore(t, path, ledger.OpenOptions{})
 	statsRes, err := s2.ReadStats(ctx, view.StatsRequest{Query: q, Drill: &drill, BudgetMonth: "2026-11", Today: "2026-11-10"})
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +177,7 @@ func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 		t.Fatalf("ReadStats 結果不符：%+v", statsRes)
 	}
 
-	s3 := openOneShot(t)
+	s3 := openExternalStore(t, path, ledger.OpenOptions{})
 	searchRes, err := s3.ReadSearch(ctx, view.SearchRequest{Query: "鼎泰豐", Limit: ledger.NoLimit})
 	if err != nil {
 		t.Fatal(err)
@@ -214,8 +189,8 @@ func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 		t.Fatalf("ReadSearch 結果不符：%+v", searchRes)
 	}
 
-	s4 := openOneShot(t)
-	accountRes, err := s4.ReadAccount(ctx, view.AccountRequest{AccountID: cash.ID})
+	s4 := openExternalStore(t, path, ledger.OpenOptions{})
+	accountRes, err := s4.ReadAccount(ctx, view.AccountRequest{AccountID: "cash"})
 	if err != nil {
 		t.Fatal(err)
 	}
