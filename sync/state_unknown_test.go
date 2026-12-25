@@ -175,6 +175,37 @@ func TestAnUnsavedCursorNeverReplacesANewerStateFile(t *testing.T) {
 	}
 }
 
+func TestANewerStateWrittenDuringAnUploadIsNotOverwritten(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		seq     uint64
+		version int64
+	}{
+		{"序號較新", 5, 9},
+		{"序號相同但帳本版號較新", 2, 9},
+		{"序號較新但帳本版號較舊", 5, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, d, hook := pairedWithPutHook(t)
+			d.store.commit()
+			mustPush(t, d)
+			d.store.commit()
+			newer := stateJSON(t, SyncState{SyncedSeq: tc.seq, SyncedLedgerVersion: tc.version, Status: StatusNone})
+			*hook = func() { writeRaw(t, d.state, newer) }
+			res, err := d.coord.Push(bg)
+			if !res.Uploaded || !errors.Is(err, ErrStateUnknown) {
+				t.Errorf("上傳期間狀態檔換成較新的游標得到 %+v（%v），要回報已上傳且狀態不明", res, err)
+			}
+			if raw, err := os.ReadFile(d.state); err != nil || string(raw) != newer {
+				t.Errorf("較新的狀態檔變成 %q（%v），要原樣保留", raw, err)
+			}
+			if st := state(t, d); st.SyncedSeq != tc.seq || st.SyncedLedgerVersion != tc.version {
+				t.Errorf("之後讀到的狀態是 %+v，要序號 %d、帳本版號 %d", st, tc.seq, tc.version)
+			}
+		})
+	}
+}
+
 func TestAnUploadWhoseStateWasNotSavedIsNotSentAgain(t *testing.T) {
 	w, d, hook := pairedWithPutHook(t)
 	d.store.commit()

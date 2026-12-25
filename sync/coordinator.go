@@ -172,6 +172,8 @@ func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
 
 func (c *Coordinator) State() (SyncState, error) { return c.loadState() }
 
+var errStateMoved = errors.New("同步狀態檔已經換成較新的游標")
+
 func stateUnknown(err error) error { return fmt.Errorf("%w：%w", ErrStateUnknown, err) }
 
 func (c *Coordinator) loadState() (SyncState, error) {
@@ -229,22 +231,30 @@ func (c *Coordinator) writeState(st SyncState) error {
 	if err != nil {
 		return err
 	}
-	return writePrivateFile(c.cfg.StateFile, raw)
+	if err := writePrivateFile(c.cfg.StateFile, raw); err != nil {
+		return err
+	}
+	c.base = st.cursor()
+	return nil
 }
 
 func (c *Coordinator) saveState(st SyncState) error {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	_, err := c.readState()
+	next := unsavedState{state: st, base: c.base}
+	disk, err := c.readState()
+	if err == nil && !next.follows(disk) {
+		c.unsaved = nil
+		return stateUnknown(errStateMoved)
+	}
 	if err == nil {
 		err = c.writeState(st)
 	}
 	if err != nil {
-		c.unsaved = &unsavedState{state: st, base: c.base}
+		c.unsaved = &next
 		return stateUnknown(err)
 	}
 	c.unsaved = nil
-	c.base = st.cursor()
 	return nil
 }
 
