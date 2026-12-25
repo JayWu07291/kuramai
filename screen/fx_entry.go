@@ -98,8 +98,19 @@ func (e *Entry) paid() bool {
 	return ok && allowed.Mode == rules.ModePaid
 }
 
+func (e *Entry) secondEntered() bool {
+	return e.secondTyped || !e.Second.blankPeek() && !e.Second.dim.Peek()
+}
+
+func (e *Entry) dropHeldSecond() {
+	if e.secondHeld {
+		e.Second.clearTo("")
+		e.secondTyped, e.secondHeld = false, false
+	}
+}
+
 func (e *Entry) fillSecond() {
-	if e.isSending() || !e.paid() || e.secondTyped || !e.Second.blankPeek() && !e.Second.dim.Peek() {
+	if e.isSending() || !e.paid() || e.secondEntered() {
 		return
 	}
 	secondCurr := e.Second.Currency.Peek()
@@ -118,12 +129,16 @@ func (e *Entry) fit() {
 	allowed, ok := e.allowed()
 	switch {
 	case !ok || allowed.Second == nil:
-		e.Second.clearTo("")
 		e.SecondActive.Set(false)
-		e.secondTyped = false
+		if !e.secondHeld {
+			e.Second.clearTo("")
+			e.secondTyped = false
+		}
 	case e.Second.Currency.Peek() != allowed.Second.Currency:
 		e.Second.clearTo(allowed.Second.Currency)
-		e.secondTyped = false
+		e.secondTyped, e.secondHeld = false, false
+	default:
+		e.secondHeld = false
 	}
 	e.fillSecond()
 }

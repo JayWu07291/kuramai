@@ -496,37 +496,10 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 	out.Stamp = r.stamp
 	out.Settings = set
 
-	data, dataErr := runStep(ctx, r.store, stepStats, func() (view.StatsData, error) {
-		return r.store.Stats(ctx, req.Query)
-	})
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	var prev *view.StatsData
-	var prevErr error
-	if req.Prev != nil {
-		p, err := runStep(ctx, r.store, stepStatsPrev, func() (view.StatsData, error) {
-			return r.store.Stats(ctx, *req.Prev)
-		})
-		if err := ctx.Err(); err != nil {
+	if req.Query != (view.StatsQuery{}) {
+		if err := r.readStatsQuery(ctx, req, &out); err != nil {
 			return out, err
 		}
-		prevErr = err
-		if err == nil {
-			prev = &p
-		}
-	}
-	first, firstErr := runStep(ctx, r.store, stepStatsFirstDate, func() (string, error) {
-		return r.store.FirstTransactionDate(ctx)
-	})
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	out.StatsErr = errors.Join(dataErr, prevErr, firstErr)
-	if out.StatsErr == nil {
-		out.Data = data
-		out.PrevData = prev
-		out.FirstTransactionDate = first
 	}
 
 	if req.Drill != nil {
@@ -543,14 +516,16 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 		}
 	}
 
-	thisBudget, err := r.budget(ctx, monthOf(req.Today), req.Today)
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	if err != nil {
-		out.ThisMonthBudgetErr = err
-	} else {
-		out.ThisMonthBudget = thisBudget
+	if req.Query != (view.StatsQuery{}) {
+		thisBudget, err := r.budget(ctx, monthOf(req.Today), req.Today)
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		if err != nil {
+			out.ThisMonthBudgetErr = err
+		} else {
+			out.ThisMonthBudget = thisBudget
+		}
 	}
 
 	if req.BudgetMonth != "" {
@@ -575,6 +550,42 @@ func (r *readRound) readStats(ctx context.Context, req view.StatsRequest) (view.
 		}
 	}
 	return out, nil
+}
+
+func (r *readRound) readStatsQuery(ctx context.Context, req view.StatsRequest, out *view.StatsResult) error {
+	data, dataErr := runStep(ctx, r.store, stepStats, func() (view.StatsData, error) {
+		return r.store.Stats(ctx, req.Query)
+	})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var prev *view.StatsData
+	var prevErr error
+	if req.Prev != nil {
+		p, err := runStep(ctx, r.store, stepStatsPrev, func() (view.StatsData, error) {
+			return r.store.Stats(ctx, *req.Prev)
+		})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		prevErr = err
+		if err == nil {
+			prev = &p
+		}
+	}
+	first, firstErr := runStep(ctx, r.store, stepStatsFirstDate, func() (string, error) {
+		return r.store.FirstTransactionDate(ctx)
+	})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	out.StatsErr = errors.Join(dataErr, prevErr, firstErr)
+	if out.StatsErr == nil {
+		out.Data = data
+		out.PrevData = prev
+		out.FirstTransactionDate = first
+	}
+	return nil
 }
 
 func (s *Store) StartOverviewRead(req view.OverviewRequest) *ReadOp[view.OverviewResult] {

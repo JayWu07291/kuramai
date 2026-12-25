@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -13,12 +14,18 @@ type ItemRow struct {
 	Detail string
 }
 
-func (e *Entry) ItemsWanted() (subcategoryID string, ok bool) {
+type ItemsKey struct {
+	SubcategoryID string
+	Stamp         view.ReadStamp
+}
+
+func (e *Entry) ItemsWanted() (ItemsKey, bool) {
 	subID := e.SubcategoryID.Get()
 	if subID == "" || e.Kind.Get() == rules.KindTransfer {
-		return "", false
+		return ItemsKey{}, false
 	}
-	return subID, e.itemsFor.Get() != subID
+	key := ItemsKey{SubcategoryID: subID, Stamp: e.ledger.Get()}
+	return key, e.itemsFor.Get() != key
 }
 
 func (e *Entry) subcategory() (rules.Subcategory, bool) {
@@ -33,7 +40,7 @@ func (e *Entry) subcategory() (rules.Subcategory, bool) {
 
 func (e *Entry) itemChoices() (rules.ItemChoices, bool) {
 	sub, ok := e.subcategory()
-	if !ok || e.itemsFor.Get() != sub.ID || !e.ItemsReady.Get() {
+	if read := e.itemsFor.Get(); !ok || read.SubcategoryID != sub.ID || !sameLedger(read.Stamp, e.ledger.Get()) || !e.ItemsReady.Get() {
 		return rules.ItemChoices{}, false
 	}
 	return rules.ItemChoicesOf(e.Items.Get(), sub, e.settings.Get().PaymentAccounts), true
@@ -71,7 +78,7 @@ func (e *Entry) ChooseItem(item string) {
 		return
 	}
 	c := choices.Items[i]
-	if slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == c.PaymentAccountID }) {
+	if e.canAutofillAccount(c.PaymentAccountID) {
 		e.ChooseAccount(c.PaymentAccountID)
 		if c.PaymentMethod != "" {
 			e.ChooseMethod(c.PaymentMethod)
@@ -114,9 +121,13 @@ func (e *Entry) dropLastAmountOfAnotherCurrency() {
 
 func (e *Entry) forgetItems() {
 	e.dropLastAmount()
+	e.clearItems()
+}
+
+func (e *Entry) clearItems() {
 	e.Items.Set(rules.ItemUsage{})
 	e.ItemsReady.Set(false)
-	e.itemsFor.Set("")
+	e.itemsFor.Set(ItemsKey{})
 }
 
 func (e *Entry) useGlobalLast() {
@@ -131,19 +142,20 @@ func (e *Entry) useGlobalLast() {
 	if e.global == nil {
 		e.global = map[rules.Kind]LastUse{}
 	}
+	_, refreshed := e.global[sub.Kind]
 	e.global[sub.Kind] = LastUse{PaymentAccountID: choices.Default.PaymentAccountID, PaymentMethod: choices.Default.PaymentMethod}
-	if !e.paymentChosen && !e.Editing() {
+	if !refreshed && !e.keepsDefault && !e.paymentChosen && !e.Editing() {
 		e.fitAccount()
 	}
 }
 
-func (a *App) SetItemUsage(subcategoryID string, u rules.ItemUsage) {
+func (a *App) SetItemUsage(key ItemsKey, u rules.ItemUsage) {
 	e := a.EntryState.Entry.Peek()
-	if e == nil || e.SubcategoryID.Peek() != subcategoryID {
+	if e == nil || e.SubcategoryID.Peek() != key.SubcategoryID || e.ledger.Peek() != key.Stamp || a.ledger.retired.has(key.Stamp.StoreID) {
 		return
 	}
 	e.Items.Set(u)
 	e.ItemsReady.Set(true)
-	e.itemsFor.Set(subcategoryID)
+	e.itemsFor.Set(key)
 	e.useGlobalLast()
 }

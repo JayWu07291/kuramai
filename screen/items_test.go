@@ -130,7 +130,7 @@ func TestTheGlobalLastUseKeepsTheAccountTheUserChose(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
 	a.EntryState.Entry.Get().ChooseAccount("cash")
 	a.EntryState.Entry.Get().ChooseSubcategory("lunch")
-	a.SetItemUsage("lunch", sampleLunchUsage())
+	a.SetItemUsage(screen.ItemsKey{SubcategoryID: "lunch"}, sampleLunchUsage())
 	if a.EntryState.Entry.Get().AccountID.Get() != "cash" {
 		t.Errorf("帳戶 = %s，要使用者選的 cash", a.EntryState.Entry.Get().AccountID.Get())
 	}

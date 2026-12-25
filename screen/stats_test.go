@@ -490,15 +490,15 @@ func TestTheShownStatsSurviveAFullCache(t *testing.T) {
 
 func TestALedgerChangeDropsResultsOfOtherPages(t *testing.T) {
 	a := statsApp(t)
-	a.StatsLedgerVersion(1)
+	a.SetLedgerStamp(view.NewReadStamp(1, 1, 1))
 	loaded(a, novExpense(), octExpense())
 	a.ChooseStatsTab(view.TabIncome)
-	a.StatsLedgerVersion(2)
+	a.SetLedgerStamp(view.NewReadStamp(1, 1, 2))
 	a.SetStats(a.StatsQuery(), view.StatsData{})
 	if s := a.StatsAt(view.TabExpense, view.PeriodMonth).Summary(); s.Stage != screen.StatsLoading {
 		t.Errorf("帳本改了以後，支出那一頁不能再顯示舊的總計 %+v", s)
 	}
-	a.StatsLedgerVersion(2)
+	a.SetLedgerStamp(view.NewReadStamp(1, 1, 2))
 	if s := a.StatsNow().Summary(); s.Stage != screen.StatsEmpty {
 		t.Errorf("同一版的結果要留著 %+v", s)
 	}

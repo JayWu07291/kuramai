@@ -14,10 +14,9 @@ type statsUI struct {
 	step         float32
 	rangeStep    float32
 	budgetStep   float32
-	busy         *ui.Signal[bool]
 	askingDelete *ui.Signal[bool]
 	totalShake   *ui.Animated
-	order        readOrder
+	retries      retryTurn
 }
 
 const statsPageDepth = 3
@@ -119,7 +118,7 @@ func (a *app) statsListPage(p screen.StatsPage) {
 					})
 				case screen.StatsFailed:
 					a.emptyState(emptyPage, warningIcon, "讀不到交易", ui.Untrack(list).Error,
-						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.busy.Get, do: a.retryStats})
+						&emptyAction{label: "重試", icon: refreshIcon, secondary: true, busy: a.stats.retries.busy.Get, do: a.retryStats})
 				default:
 					a.cardList("stats-rows", fmt.Sprint("stats-", p), func() []cardItem { return searchItems(list().Groups) })
 				}

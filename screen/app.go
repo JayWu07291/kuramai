@@ -80,7 +80,6 @@ type StatsState struct {
 	pick       *ui.Signal[string]
 	results    *ui.Signal[map[view.StatsQuery]StatsResults]
 	order      []view.StatsQuery
-	version    int64
 	first      *ui.Signal[string]
 	known      *ui.Signal[bool]
 	budget     *ui.Signal[*view.BudgetStatus]
@@ -137,13 +136,16 @@ type App struct {
 	RecurringState  RecurringState
 	SyncState       SyncState
 	ThemeState      ThemeState
+	Reads           ReadOrders
 
 	changeSending   *sendingChange
 	settingsBase    *ui.Signal[rules.Settings]
 	settingsReady   *ui.Signal[bool]
 	subcategoryUses rules.Uses
 	merchantTagUses rules.MerchantTagUses
-	ledgerVersion   int64
+	usesReady       bool
+	usesAt          view.ReadStamp
+	ledger          ledgerState
 	thisMonth       *ui.Signal[string]
 	today           *ui.Signal[string]
 	online          *ui.Signal[bool]
@@ -162,6 +164,7 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		RecurringState:  newRecurringState(),
 		SyncState:       newSyncState(),
 		ThemeState:      newThemeState(themes),
+		ledger:          newLedgerState(),
 		settingsBase:    ui.NewSignalFunc(rules.Settings{}, nil),
 		settingsReady:   ui.NewSignal(false),
 		thisMonth:       ui.NewSignal(month),
@@ -214,6 +217,8 @@ func (a *App) ShowMonth(month string) {
 	a.HomeState.Home.Set(Home{})
 	a.HomeState.homeData = view.HomeMonthData{}
 	a.HomeState.homeReceived = false
+	a.HomeState.Calendar.Set(view.CalendarMonthData{})
+	a.ledger.homeAt = coverage{}
 	a.HomeState.PickedDay.Set("")
 }
 
@@ -222,15 +227,28 @@ func (a *App) SettingsReady() bool { return a.settingsReady.Get() }
 func (a *App) SetSettingsBase(s rules.Settings) {
 	a.settingsBase.Set(s)
 	a.settingsReady.Set(true)
+	a.refreshAccountSheets()
 }
 
 func (a *App) SetSettings(s rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) {
 	a.SetSettingsBase(s)
-	a.subcategoryUses, a.merchantTagUses = subUses, mtUses
+	a.subcategoryUses, a.merchantTagUses, a.usesReady = subUses, mtUses, true
+	a.ledger.covered(&a.usesAt)
 }
 
 func (a *App) RefreshCategories() {
 	a.CategoriesState.Categories.Set(BuildCategories(a.settingsBase.Peek(), a.merchantTagUses))
+}
+
+func (a *App) refreshOpenCategories() {
+	if !a.CategoriesState.CategoriesOpen.Peek() {
+		return
+	}
+	uses := a.merchantTagUses
+	if !a.usesReady {
+		uses = a.CategoriesState.Categories.Peek().uses
+	}
+	a.CategoriesState.Categories.Set(BuildCategories(a.settingsBase.Peek(), uses))
 }
 
 func (a *App) refreshAccountPage() {
@@ -260,7 +278,11 @@ func (a *App) SetHomeMonth(data view.HomeMonthData) bool {
 	if data.Month != a.HomeState.Month.Peek() {
 		return false
 	}
+	a.ledger.received(&a.ledger.homeAt)
 	a.HomeState.homeData, a.HomeState.homeReceived = data, true
+	cur := a.HomeState.Home.Peek()
+	cur.Error = ""
+	a.HomeState.Home.Set(cur)
 	a.RefreshHome()
 	return true
 }
@@ -269,9 +291,12 @@ func (a *App) RefreshHome() {
 	if !a.HomeState.homeReceived {
 		return
 	}
+	failed := a.HomeState.Home.Peek().Error
 	h, err := BuildHome(a.HomeState.homeData, a.settingsBase.Peek())
 	if err != nil {
 		h = Home{Error: errorText(err)}
+	} else if failed != "" {
+		h.Error = failed
 	}
 	a.HomeState.Home.Set(h)
 }
@@ -279,6 +304,7 @@ func (a *App) RefreshHome() {
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.AccountsState.accountsData.Set(data)
 	a.AccountsState.accountsRead = true
+	a.ledger.received(&a.ledger.overviewAt)
 	cur := a.AccountsState.Accounts.Peek()
 	cur.Error = ""
 	a.AccountsState.Accounts.Set(cur)

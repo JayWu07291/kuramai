@@ -54,13 +54,6 @@ func (a *App) SetRecurring(list []rules.RecurringRule) { a.RecurringState.Recurr
 
 func (a *App) SetSyncState(paired bool, state sync.SyncState, currentLedgerVersion int64) {
 	a.SyncState.Sync.Set(SyncStatus{Paired: paired, State: state, Pending: max(0, currentLedgerVersion-state.SyncedLedgerVersion)})
-	a.ledgerVersion = currentLedgerVersion
-	if f := a.AccountsState.CashCount.Peek(); f != nil {
-		f.ledgerVersion.Set(currentLedgerVersion)
-	}
-	if f := a.AccountsState.SellForm.Peek(); f != nil {
-		f.ledgerVersion.Set(currentLedgerVersion)
-	}
 }
 
 func (a *App) SetSnapshots(list []sync.SnapshotSummary, loading bool, err error) {

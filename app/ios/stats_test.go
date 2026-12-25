@@ -166,7 +166,7 @@ func TestSettingABudgetFromStatsRefusesCategoriesOverTheTotal(t *testing.T) {
 		t.Errorf("存進帳本的預算 %+v", s.Budget)
 	}
 	click(t, tt, "返回")
-	tt.Advance(settleTime)
+	settleReads(a, tt)
 	wantTexts(t, tt, "剩 $580・每日可用 $30", "42%")
 	assertCleanReactivity(t, tt.Tester)
 }
@@ -221,7 +221,7 @@ func TestReloadRefreshesBudgetAcrossHomeStatsAndBudgetPage(t *testing.T) {
 	wantTexts(t, tt, "剩餘預算", "$1,580", "$420 / $800")
 
 	click(t, tt, "返回")
-	tt.Advance(settleTime)
+	settleReads(a, tt)
 	wantTexts(t, tt, "剩 $1,580・每日可用 $83", "21%")
 
 	click(t, tt, "首頁")

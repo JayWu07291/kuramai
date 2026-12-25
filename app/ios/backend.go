@@ -15,7 +15,6 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
-	"github.com/egoist/mygo/ui"
 )
 
 const pushDelay = 3 * time.Second
@@ -219,10 +218,7 @@ func fillCachedRates(client *rates.Client, days []rules.RateDay, dst *rules.Rate
 
 type readFor struct {
 	month, today, query, account string
-	monthSeq                     uint64
-	accountMark                  uint64
-	searchMark                   uint64
-	statsMark                    uint64
+	seqs                         screen.OverviewSeqs
 	stats                        statsFor
 }
 
@@ -241,31 +237,12 @@ func (f readFor) request() view.OverviewRequest {
 
 type reading struct {
 	readFor
-	stamp     view.ReadStamp
-	settings  rules.Settings
-	subUses   rules.Uses
-	mtUses    rules.MerchantTagUses
-	home      view.HomeMonthData
-	accounts  view.AccountsData
-	detail    *view.AccountDetailData
-	detailErr error
-	streak    view.StreakInfo
-	budget    view.BudgetStatus
-	found     screen.SearchResults
-	findErr   error
-	paired    bool
-	keyID     string
-	sync      ksync.SyncState
-	version   int64
-	stats     *view.StatsResult
-	err       error
-}
-
-func readError(err error) error {
-	if errors.Is(err, view.ErrVersionConflict) {
-		return errors.New("帳本正在更新，請稍後重試")
-	}
-	return err
+	result view.OverviewResult
+	found  screen.SearchResults
+	paired bool
+	keyID  string
+	sync   ksync.SyncState
+	err    error
 }
 
 func (b *backend) syncMeta() (ksync.SyncState, string, bool, error) {
@@ -320,120 +297,31 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 	if syncErr != nil {
 		return reading{readFor: f, err: syncErr}, false
 	}
-	r := reading{
-		readFor:   f,
-		stamp:     res.Stamp,
-		settings:  res.Settings,
-		subUses:   res.SubcategoryUses,
-		mtUses:    res.MerchantTagUses,
-		home:      res.Home,
-		accounts:  res.Accounts,
-		detail:    res.Account,
-		detailErr: res.AccountErr,
-		streak:    res.Streak,
-		budget:    res.Budget,
-		findErr:   res.SearchErr,
-		paired:    paired,
-		keyID:     keyID,
-		sync:      syncState,
-		version:   res.Stamp.Version,
-		stats:     res.Stats,
-	}
+	r := reading{readFor: f, result: res, paired: paired, keyID: keyID, sync: syncState}
 	if res.Search != nil && res.SearchErr == nil {
 		r.found = screen.BuildSearch(f.query, res.Search.Rows, res.Search.Settings)
 	}
 	return r, false
 }
 
-func (a *app) acceptSettingsStamp(stamp view.ReadStamp) bool {
-	if !stamp.IsZero() && !a.bg.settingsStamp.IsZero() {
-		if cmp, ok := stamp.Compare(a.bg.settingsStamp); ok && cmp < 0 {
-			return false
-		}
-	}
-	if !stamp.IsZero() {
-		a.bg.settingsStamp = stamp
-	}
-	return true
-}
-
-func (a *app) applySettingsBase(stamp view.ReadStamp, set rules.Settings) {
-	if !a.acceptSettingsStamp(stamp) {
-		return
-	}
-	a.state.SetSettingsBase(set)
-}
-
-func (a *app) applyFullSettings(stamp view.ReadStamp, set rules.Settings, subUses rules.Uses, mtUses rules.MerchantTagUses) bool {
-	if !a.acceptSettingsStamp(stamp) {
-		return false
-	}
-	a.state.SetSettings(set, subUses, mtUses)
-	return true
-}
-
 func (r reading) apply(a *app) {
 	st := &a.state
-	monthMatches := r.month == st.HomeState.Month.Peek() && a.bg.month.isCurrent(r.monthSeq)
-	accountOpen := r.account != "" && r.account == ui.Untrack(st.AccountPageID)
-	searchOpen := r.query != "" && r.query == st.HomeState.SearchQuery.Peek()
-	statsOpen := r.readFor.stats.active && r.readFor.stats.key() == ui.Untrack(a.statsFor).key()
+	req := r.request()
 	if r.err != nil {
-		err := readError(r.err)
-		conflict := errors.Is(r.err, view.ErrVersionConflict)
-		if monthMatches {
-			st.SetHomeError(err.Error())
-		}
-		st.AccountsFailed(err)
-		if accountOpen {
-			if conflict {
-				if a.accounts.order.claimOverview(r.accountMark) {
-					st.AccountDetailFailed(r.account, err)
-				}
-			} else if a.accounts.order.reloadMark() == r.accountMark {
-				st.AccountDetailFailed(r.account, err)
-			}
-		}
-		if searchOpen && conflict && a.home.searchOrder.claimOverview(r.searchMark) {
-			st.SearchFailed(r.query, err)
-		}
-		if statsOpen && conflict && a.stats.order.claimOverview(r.statsMark) {
-			a.applyStatsError(r.readFor.stats, r.err)
+		if st.OverviewReadFailed(r.seqs, req, r.err) == screen.ReadAgain {
+			a.reloadRequired()
 		}
 		return
 	}
-	if a.applyFullSettings(r.stamp, r.settings, r.subUses, r.mtUses) {
-		st.RefreshSettingsDomains()
+	switch st.ApplyOverviewRead(screen.OverviewRead{Seqs: r.seqs, Request: req, Result: r.result, Found: r.found}) {
+	case screen.ReadAgain:
+		a.reloadRequired()
+		return
+	case screen.ReadIgnored:
+		return
 	}
-	if !monthMatches || !st.SetHomeMonth(r.home) {
-		st.RefreshHome()
-	}
-	st.SetAccounts(r.accounts)
-	if accountOpen && a.accounts.order.claimOverview(r.accountMark) {
-		if r.detail != nil {
-			st.SetAccountDetail(*r.detail)
-		}
-		st.AccountDetailFailed(r.account, readError(r.detailErr))
-	}
-	today := ui.Untrack(st.Today)
-	if r.today == today {
-		st.SetStreak(r.streak)
-	}
-	if monthMatches && r.today == today {
-		st.SetBudget(r.budget)
-	}
-	if searchOpen && a.home.searchOrder.claimOverview(r.searchMark) {
-		if r.findErr != nil {
-			st.SearchFailed(r.query, readError(r.findErr))
-		} else {
-			st.ShowSearch(r.found)
-		}
-	}
-	st.SetSyncState(r.paired, r.sync, r.version)
+	st.SetSyncState(r.paired, r.sync, r.result.Stamp.Version)
 	st.SetSyncKey(r.keyID)
-	if r.stats != nil && statsOpen && a.stats.order.claimOverview(r.statsMark) {
-		a.applyStatsResult(r.readFor.stats, *r.stats)
-	}
 }
 
 type syncReading struct {
@@ -457,35 +345,4 @@ func (r syncReading) apply(st *screen.App) {
 	}
 	st.SetSyncState(r.paired, r.sync, r.version)
 	st.SetSyncKey(r.keyID)
-}
-
-func (a *app) applyMonthResult(month, today string, res view.MonthResult, err error) {
-	st := &a.state
-	if month != st.HomeState.Month.Peek() {
-		return
-	}
-	if err != nil {
-		st.SetHomeError(readError(err).Error())
-		return
-	}
-	a.applySettingsBase(res.Stamp, res.Settings)
-	st.SetHomeMonth(res.Home)
-	if today == ui.Untrack(st.Today) {
-		st.SetBudget(res.Budget)
-	}
-}
-
-func (a *app) applyAccountResult(account string, res view.AccountResult, err error) {
-	st := &a.state
-	if account == "" || account != ui.Untrack(st.AccountPageID) {
-		return
-	}
-	if err != nil {
-		st.AccountDetailFailed(account, readError(err))
-		return
-	}
-	if !res.Stamp.IsZero() {
-		a.applySettingsBase(res.Stamp, res.Settings)
-	}
-	st.SetAccountDetail(res.Detail)
 }

@@ -391,8 +391,11 @@ func (a *app) formRows(e *screen.Entry, kind rules.Kind) {
 		rows = append(rows, formRowSpec{
 			key: "payment", label: payLabel(kind), icon: walletIcon, chevron: true,
 			value: func() string { return paymentText(e, kind) },
-			set:   func() bool { return true },
-			open:  func() { a.openSheet(e, sheetPayment) },
+			set: func() bool {
+				_, ok := choiceName(e.Accounts(), e.AccountID.Get())
+				return ok
+			},
+			open: func() { a.openSheet(e, sheetPayment) },
 		})
 		rows = append(rows, formRowSpec{
 			key: "merchant", label: "店家", icon: storeIcon, chevron: true,

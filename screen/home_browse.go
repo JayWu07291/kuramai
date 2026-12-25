@@ -235,8 +235,13 @@ func (a *App) CloseSearch() {
 func (a *App) SearchFor(query string) (string, bool) {
 	q := strings.TrimSpace(query)
 	if q == a.HomeState.SearchQuery.Peek() {
-		return q, q != "" && !a.HomeState.Search.Peek().Ready
+		if q == "" || (a.HomeState.Search.Peek().Ready && !a.ledger.behind(a.ledger.searchAt)) {
+			return q, false
+		}
+		a.HomeState.Search.Set(SearchResults{})
+		return q, true
 	}
+	a.ledger.searchAt = coverage{}
 	a.HomeState.SearchQuery.Set(q)
 	if q == "" {
 		a.HomeState.Search.Set(SearchResults{})
@@ -254,6 +259,7 @@ func (a *App) ShowSearch(r SearchResults) {
 	if r.Query != a.HomeState.SearchQuery.Peek() {
 		return
 	}
+	a.ledger.received(&a.ledger.searchAt)
 	a.HomeState.Search.Set(r)
 }
 
@@ -272,6 +278,7 @@ func (a *App) SearchFailed(query string, err error) {
 	if query != a.HomeState.SearchQuery.Peek() {
 		return
 	}
+	a.ledger.failed(&a.ledger.searchAt)
 	a.HomeState.Search.Set(SearchResults{Query: query, Ready: true, Error: errorText(err)})
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -537,6 +538,45 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 			t.Fatalf("每輪 1 次預算、共 2 輪應查 2 次預算，實際 %d 次", n)
 		}
 	})
+}
+
+func TestReadStatsWithoutAQueryReadsOnlyTheBudgetAndDrill(t *testing.T) {
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
+		spend("tx-1", "2026-11-02", "cash", 150*k, at(1)),
+	)
+	drill := view.StatsDrillFilter{Query: view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}, CategoryID: "food"}
+	for _, tc := range []struct {
+		name  string
+		drill *view.StatsDrillFilter
+		steps []readStep
+		rows  int
+	}{
+		{"budget only", nil, []readStep{stepSettings, stepBudget, stepStatsBudget}, 0},
+		{"budget and drill", &drill, []readStep{stepSettings, stepStatsDrill, stepBudget, stepStatsBudget}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var steps []readStep
+			s.afterReadStep = func(step readStep) { steps = append(steps, step) }
+			got, err := s.ReadStats(bg, view.StatsRequest{Drill: tc.drill, BudgetMonth: "2026-11", Today: "2026-12-10"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(steps, tc.steps) {
+				t.Errorf("讀取步驟 %v，要 %v", steps, tc.steps)
+			}
+			if got.StatsErr != nil || got.DrillErr != nil || got.ThisMonthBudgetErr != nil || got.BudgetErr != nil {
+				t.Fatalf("不應有局部錯誤：stats=%v drill=%v this=%v budget=%v", got.StatsErr, got.DrillErr, got.ThisMonthBudgetErr, got.BudgetErr)
+			}
+			if got.BudgetStatus.Month != "2026-11" || got.BudgetStatus.TotalSpent != 150*k || got.BudgetSpent.Total != 150*k || got.Stamp.IsZero() || got.Settings.Budget.Total != 1000*k {
+				t.Errorf("11 月預算 = %+v，支出 %d，標記 %+v", got.BudgetStatus, got.BudgetSpent.Total/k, got.Stamp)
+			}
+			if got.FirstTransactionDate != "" || got.ThisMonthBudget.Month != "" || len(got.DrillRows) != tc.rows {
+				t.Errorf("多讀了最早交易日 %q、本月預算 %+v 或 %d 筆交易", got.FirstTransactionDate, got.ThisMonthBudget, len(got.DrillRows))
+			}
+		})
+	}
 }
 
 func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {

@@ -82,6 +82,13 @@ func (a *App) StatsQuery() view.StatsQuery { return a.lens().Query() }
 
 func (a *App) StatsPrevQuery() (view.StatsQuery, bool) { return a.lens().PrevQuery() }
 
+func (a *App) StatsPrevWanted() (view.StatsQuery, bool) {
+	if a.Tab.Get() != TabStats {
+		return view.StatsQuery{}, false
+	}
+	return a.StatsPrevQuery()
+}
+
 func (a *App) StatsTab() string { return a.StatsState.tab.Get() }
 
 func (a *App) StatsPeriod() view.StatsPeriod { return a.StatsState.period.Get() }
@@ -382,24 +389,21 @@ func (a *App) keepStats(r StatsResults) {
 	}
 }
 
-func (a *App) StatsLedgerVersion(v int64) {
-	if v == a.StatsState.version {
-		return
-	}
-	a.StatsState.version = v
-	a.StatsState.order = nil
-	a.StatsState.results.Set(nil)
-}
-
 func (a *App) SetStats(q view.StatsQuery, data view.StatsData) {
+	a.ledger.received(&a.ledger.statsAt)
 	a.keepStats(StatsResults{Query: q, Data: data, Ready: true})
 }
 
 func (a *App) StatsFailed(q view.StatsQuery, err error) {
+	if a.ledger.firstAt != a.ledger.stamp.Peek() {
+		a.forgetFirstTransaction()
+	}
+	a.ledger.failed(&a.ledger.statsAt)
 	a.keepStats(StatsResults{Query: q, Ready: true, Error: errorText(err)})
 }
 
 func (a *App) SetFirstTransactionDate(date string) {
+	a.ledger.covered(&a.ledger.firstAt)
 	a.StatsState.first.Set(date)
 	a.StatsState.known.Set(true)
 }

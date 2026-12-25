@@ -47,6 +47,7 @@ func (a *app) view() {
 	a.toastHost()
 	a.watchDay(c)
 	a.watchStats()
+	a.watchShownView()
 	ui.DynamicOn(a.currentRoute, func(r screenRoute) {
 		switch r {
 		case routeCategories:

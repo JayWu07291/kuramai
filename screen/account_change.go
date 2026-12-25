@@ -63,6 +63,7 @@ func (a *App) ChangeSent(id string, err error) {
 	a.changeSending = nil
 	if err != nil {
 		sent.change.Set(FormChange{State: ChangeFailed, Error: errorText(err)})
+		a.RefreshEntryDefaults()
 		return
 	}
 	sent.change.Set(FormChange{})

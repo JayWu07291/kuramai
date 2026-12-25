@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -235,7 +236,7 @@ func TestTheItemRowShowsOnlyTheChipsThatFitAndMoreShowsEveryItem(t *testing.T) {
 		date := today
 		uses = append(uses, rules.ItemUse{Item: fmt.Sprint("便當", i), Count: 20 - i, LastDate: &date})
 	}
-	a.state.SetItemUsage("lunch", rules.ItemUsage{Items: uses})
+	a.state.SetItemUsage(screen.ItemsKey{SubcategoryID: "lunch"}, rules.ItemUsage{Items: uses})
 	tt.Frame()
 	shown := 0
 	for _, info := range tt.AccessAll() {

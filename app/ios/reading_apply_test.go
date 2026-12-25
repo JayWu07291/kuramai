@@ -1189,8 +1189,8 @@ func TestConsecutiveQueuedWritesRefreshActiveFeatures(t *testing.T) {
 	})
 }
 
-func TestOverviewConflictExhaustionInvalidatesOlderFeatureReads(t *testing.T) {
-	t.Run("帳戶明細總覽衝突耗盡後舊獨立帳戶讀取停止重試且不覆蓋衝突錯誤", func(t *testing.T) {
+func TestOverviewConflictExhaustionKeepsOlderFeatureReads(t *testing.T) {
+	t.Run("帳戶明細總覽衝突耗盡後舊獨立帳戶讀取仍完成並顯示結果", func(t *testing.T) {
 		a, tt, _ := startedReadingApp(t)
 		click(t, tt, "帳戶")
 		tt.Frame()
@@ -1219,19 +1219,20 @@ func TestOverviewConflictExhaustionInvalidatesOlderFeatureReads(t *testing.T) {
 		a.reload()
 		hr.drain()
 		tt.Frame()
-		wantTexts(t, tt, "讀不到這個帳戶的交易", "帳本正在更新，請稍後重試")
+		noTexts(t, tt, "讀不到這個帳戶的交易")
 
 		hr.release(0)
 		hr.drain()
 		tt.Frame()
 
-		if accSteps != 1 {
-			t.Fatalf("總覽衝突耗盡後舊獨立帳戶讀取應停止重試，實際執行 %d 步", accSteps)
+		if accSteps != 2 {
+			t.Fatalf("總覽衝突耗盡後舊獨立帳戶讀取應重試到成功，實際執行 %d 步", accSteps)
 		}
-		wantTexts(t, tt, "讀不到這個帳戶的交易", "帳本正在更新，請稍後重試")
+		wantTexts(t, tt, "小籠包", "$-180")
+		noTexts(t, tt, "讀不到這個帳戶的交易")
 	})
 
-	t.Run("搜尋總覽衝突耗盡後舊獨立搜尋讀取停止重試且不覆蓋衝突錯誤", func(t *testing.T) {
+	t.Run("搜尋總覽衝突耗盡後舊獨立搜尋讀取仍完成並顯示結果", func(t *testing.T) {
 		a, tt, _ := startedReadingApp(t,
 			rules.NewTransaction{
 				TxID:      "srch-exhaust-inv",
@@ -1275,19 +1276,20 @@ func TestOverviewConflictExhaustionInvalidatesOlderFeatureReads(t *testing.T) {
 		a.reload()
 		hr.drain()
 		tt.Frame()
-		wantTexts(t, tt, "搜尋不了", "帳本正在更新，請稍後重試")
+		noTexts(t, tt, "搜尋不了")
 
 		hr.release(0)
 		hr.drain()
 		tt.Frame()
 
-		if searchSteps != 1 {
-			t.Fatalf("總覽衝突耗盡後舊獨立搜尋讀取應停止重試，實際執行 %d 步", searchSteps)
+		if searchSteps != 2 {
+			t.Fatalf("總覽衝突耗盡後舊獨立搜尋讀取應重試到成功，實際執行 %d 步", searchSteps)
 		}
-		wantTexts(t, tt, "搜尋不了", "帳本正在更新，請稍後重試")
+		wantTexts(t, tt, "1 筆", "合計 $-150")
+		noTexts(t, tt, "搜尋不了")
 	})
 
-	t.Run("統計總覽衝突耗盡後舊獨立統計讀取停止重試且不覆蓋衝突錯誤", func(t *testing.T) {
+	t.Run("統計總覽衝突耗盡後舊獨立統計讀取仍完成並顯示結果", func(t *testing.T) {
 		a, tt, _ := startedReadingApp(t)
 		click(t, tt, "統計")
 		jobs(a).drain()
@@ -1319,16 +1321,17 @@ func TestOverviewConflictExhaustionInvalidatesOlderFeatureReads(t *testing.T) {
 		hr.drain()
 		tt.Frame()
 		tt.Advance(settleTime)
-		wantTexts(t, tt, "讀不到統計", "帳本正在更新，請稍後重試")
+		noTexts(t, tt, "讀不到統計")
 
 		hr.release(0)
 		hr.drain()
 		tt.Frame()
 		tt.Advance(settleTime)
 
-		if statsSteps != 1 {
-			t.Fatalf("總覽衝突耗盡後舊獨立統計讀取應停止重試，實際執行 %d 步", statsSteps)
+		if statsSteps != 2 {
+			t.Fatalf("總覽衝突耗盡後舊獨立統計讀取應重試到成功，實際執行 %d 步", statsSteps)
 		}
-		wantTexts(t, tt, "讀不到統計", "帳本正在更新，請稍後重試")
+		wantTexts(t, tt, "總支出", "$180")
+		noTexts(t, tt, "讀不到統計")
 	})
 }

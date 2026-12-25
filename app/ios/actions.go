@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -28,7 +27,7 @@ type entryUI struct {
 	dateOpen     *ui.Signal[bool]
 	dateMonth    *ui.Signal[string]
 	ratesAsked   map[rules.RateDay]bool
-	itemsAsked   map[string]bool
+	itemsAsked   map[screen.ItemsKey]bool
 	kindPager    *pager
 	from         ui.Rect
 	grow         bool
@@ -48,8 +47,7 @@ type accountsUI struct {
 	saleShakes     [2]*ui.Animated
 	openingShake   *ui.Animated
 	dateDialogOpen bool
-	busy           *ui.Signal[bool]
-	order          readOrder
+	retries        retryTurn
 }
 
 type categoriesUI struct {
@@ -68,7 +66,6 @@ type homeUI struct {
 	dayDir         float32
 	flyGen         int
 	cancelPick     func()
-	searchOrder    readOrder
 }
 
 type pendingWrite struct {
@@ -107,17 +104,16 @@ func (pw *pendingWrite) run() {
 }
 
 type bgState struct {
-	cancelPush    func()
-	pushing       int
-	syncing       int
-	sync          syncGate
-	writing       int
-	pending       []*pendingWrite
-	overview      readOrder
-	month         readOrder
-	settingsStamp view.ReadStamp
-	background    atomic.Bool
-	task          io.Closer
+	cancelPush func()
+	pushing    int
+	syncing    int
+	sync       syncGate
+	writing    int
+	pending    []*pendingWrite
+	overview   overviewOrder
+	opening    screen.ReadOrder
+	background atomic.Bool
+	task       io.Closer
 }
 
 func (b *bgState) busy() bool {
@@ -199,7 +195,7 @@ func (a *app) initSignals() {
 	a.accounts.askingArch = ui.NewSignal(false)
 	a.accounts.pad = ui.NewSignal(false)
 	a.accounts.leaving = ui.NewSignal("")
-	a.accounts.busy = ui.NewSignal(false)
+	a.accounts.retries = newRetryTurn()
 
 	a.categories.manageTab = ui.NewSignal(manageKind)
 	a.categories.showArchived = ui.NewSignal(false)
@@ -211,7 +207,7 @@ func (a *app) initSignals() {
 	a.home.leavingTx = ui.NewSignal("")
 
 	a.stats.askingDelete = ui.NewSignal(false)
-	a.stats.busy = ui.NewSignal(false)
+	a.stats.retries = newRetryTurn()
 
 	a.initRecurringSignals()
 	a.themeEdit = newThemeEditUI()
@@ -391,14 +387,14 @@ func (a *app) openURL(raw string) {
 	}
 }
 
-func (a *app) readItems(subcategoryID string) {
-	if a.run == nil || a.backend() == nil || a.entry.itemsAsked[subcategoryID] {
+func (a *app) readItems(key screen.ItemsKey) {
+	if a.run == nil || a.backend() == nil || a.entry.itemsAsked[key] {
 		return
 	}
 	if a.entry.itemsAsked == nil {
-		a.entry.itemsAsked = map[string]bool{}
+		a.entry.itemsAsked = map[screen.ItemsKey]bool{}
 	}
-	a.entry.itemsAsked[subcategoryID] = true
+	a.entry.itemsAsked[key] = true
 	var u rules.ItemUsage
 	var err error
 	a.run.doDB(func(ctx context.Context) {
@@ -407,14 +403,14 @@ func (a *app) readItems(subcategoryID string) {
 			err = errNoLedger
 			return
 		}
-		u, err = b.store.ItemUsage(ctx, subcategoryID)
+		u, err = b.store.ItemUsage(ctx, key.SubcategoryID)
 	}, func() {
-		delete(a.entry.itemsAsked, subcategoryID)
+		delete(a.entry.itemsAsked, key)
 		if err != nil {
 			log.Print(err)
 			return
 		}
-		a.state.SetItemUsage(subcategoryID, u)
+		a.state.SetItemUsage(key, u)
 	})
 }
 

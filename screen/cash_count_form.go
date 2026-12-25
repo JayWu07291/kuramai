@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/egoist/mygo/ui"
 )
@@ -15,9 +16,10 @@ type CashCountForm struct {
 	Date      *ui.Signal[string]
 	Change    *ui.Signal[FormChange]
 
-	txID          string
-	ledgerVersion *ui.Signal[int64]
-	tried         lookups[CashCountTrial, trialResult]
+	gone   bool
+	txID   string
+	ledger *ui.Signal[view.ReadStamp]
+	tried  lookups[CashCountTrial, trialResult]
 }
 
 type trialResult struct {
@@ -33,14 +35,17 @@ func (f *CashCountForm) Trial() CashCountTrial { return f.trial() }
 
 func (f *CashCountForm) UnaskedTrial() CashCountTrial {
 	t := f.trial()
-	if !f.tried.needs(t) {
+	if !f.tried.needs(t) || f.gone {
 		return CashCountTrial{}
 	}
 	return t
 }
 
 func (f *CashCountForm) trial() CashCountTrial {
-	return CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Get(), LedgerVersion: f.ledgerVersion.Get()}
+	return CashCountTrial{
+		AccountDateKey: AccountDateKey{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, Stamp: f.ledger.Get()},
+		Currency:       f.Currency,
+	}
 }
 
 func (f *CashCountForm) counted() (rules.CashCount, bool) {
@@ -49,7 +54,11 @@ func (f *CashCountForm) counted() (rules.CashCount, bool) {
 }
 
 func (f *CashCountForm) result() (trialResult, bool) {
-	return f.tried.get(f.trial())
+	r, ok := f.tried.get(f.trial())
+	if f.gone {
+		return trialResult{}, false
+	}
+	return r, ok
 }
 
 func (f *CashCountForm) book() (CashCountResult, bool) {
@@ -127,13 +136,13 @@ func (a *App) OpenCashCount(accountID string) {
 		return
 	}
 	a.AccountsState.CashCount.Set(&CashCountForm{
-		AccountID:     p.ID,
-		Currency:      p.Currency,
-		Actual:        newCalculator(p.Currency),
-		Date:          ui.NewSignal(a.today.Peek()),
-		Change:        ui.NewSignal(FormChange{}),
-		ledgerVersion: ui.NewSignal(a.ledgerVersion),
-		tried:         newLookups[CashCountTrial, trialResult](),
+		AccountID: p.ID,
+		Currency:  p.Currency,
+		Actual:    newCalculator(p.Currency),
+		Date:      ui.NewSignal(a.today.Peek()),
+		Change:    ui.NewSignal(FormChange{}),
+		ledger:    a.ledger.stamp,
+		tried:     newLookups[CashCountTrial, trialResult](),
 	})
 }
 
@@ -149,29 +158,53 @@ func (a *App) openRecordedCount(tx rules.TransactionRow, s rules.Settings) {
 	}
 	account := s.PaymentAccounts[i]
 	a.AccountsState.CashCount.Set(&CashCountForm{
-		AccountID:     count.PaymentAccountID,
-		Currency:      account.Currency,
-		Actual:        showing(account.Currency, count.ActualAmount),
-		Date:          ui.NewSignal(count.Date),
-		Change:        ui.NewSignal(FormChange{}),
-		txID:          tx.ID,
-		ledgerVersion: ui.NewSignal(a.ledgerVersion),
-		tried:         newLookups[CashCountTrial, trialResult](),
+		AccountID: count.PaymentAccountID,
+		Currency:  account.Currency,
+		Actual:    showing(account.Currency, count.ActualAmount),
+		Date:      ui.NewSignal(count.Date),
+		Change:    ui.NewSignal(FormChange{}),
+		txID:      tx.ID,
+		ledger:    a.ledger.stamp,
+		tried:     newLookups[CashCountTrial, trialResult](),
 	})
+}
+
+func (a *App) refreshCashCount() {
+	f := a.AccountsState.CashCount.Peek()
+	if f == nil {
+		return
+	}
+	p, ok := a.settingsAccount(f.AccountID)
+	f.gone = !ok || p.Kind == rules.AccountInvestment || p.Archived && !f.Editing()
+	switch {
+	case f.gone:
+		f.tried.clear()
+	case f.Currency != p.Currency:
+		f.Currency = p.Currency
+		f.Actual.Currency.Set(p.Currency)
+		f.tried.clear()
+	default:
+		f.tried.bump()
+	}
+}
+
+func (a *App) refreshAccountSheets() {
+	a.refreshSettlement()
+	a.refreshCashCount()
 }
 
 func (a *App) CashCountWanted() (CashCountTrial, bool) {
 	f := a.AccountsState.CashCount.Peek()
-	if f == nil {
+	if f == nil || f.gone {
 		return CashCountTrial{}, false
 	}
-	t := CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Peek(), LedgerVersion: f.ledgerVersion.Peek()}
+	t := ui.Untrack(f.trial)
 	return t, f.tried.want(t)
 }
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 	f := a.AccountsState.CashCount.Peek()
-	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
+	if f == nil || f.gone || f.AccountID != t.AccountID || f.txID != t.TxID || t.Stamp != f.ledger.Peek() || a.ledger.retired.has(t.Stamp.StoreID) {
 		return
 	}
 	result := trialResult{CashCountResult: r}
@@ -188,6 +221,9 @@ func (a *App) CashCountSave(now time.Time) (Submission, bool) {
 	}
 	if equalsWhereWaiting(f.Actual) {
 		return Submission{}, false
+	}
+	if f.gone {
+		return a.changeFailed(f.Change, "這個付款帳戶不能再盤點")
 	}
 	count, ok := f.counted()
 	if !ok || f.Actual.blankPeek() {

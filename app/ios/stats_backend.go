@@ -31,20 +31,18 @@ func (f statsFor) key() string {
 	return key
 }
 
-func (a *app) statsActive() bool {
-	return a.state.Tab.Get() == screen.TabStats || a.state.BudgetOpen()
-}
-
 func (a *app) statsFor() statsFor {
-	f := statsFor{active: a.statsActive(), query: a.state.StatsQuery(), today: a.today()}
-	if p, ok := a.state.StatsPrevQuery(); ok {
+	f := statsFor{active: a.state.StatsOpen(), today: a.state.Today()}
+	if m, ok := a.state.BudgetWanted(); ok {
+		f.budget = m
+		return f
+	}
+	f.query = a.state.StatsQuery()
+	if p, ok := a.state.StatsPrevWanted(); ok {
 		f.prev = &p
 	}
 	if d, ok := a.state.StatsDrillWanted(); ok {
 		f.drill = &d
-	}
-	if m, ok := a.state.BudgetWanted(); ok {
-		f.budget = m
 	}
 	return f
 }
@@ -73,55 +71,8 @@ func (a *app) startStatsRead(b *backend, req view.StatsRequest) readStep[view.St
 	return wrapReadOp(req, b.store.StartStatsRead(req), a.hooks.stats)
 }
 
-func (a *app) applyStatsResult(f statsFor, res view.StatsResult) {
-	if !f.active {
-		return
-	}
-	st := &a.state
-	if !res.Stamp.IsZero() {
-		a.applySettingsBase(res.Stamp, res.Settings)
-		st.StatsLedgerVersion(res.Stamp.Version)
-	}
-	if res.StatsErr != nil {
-		st.StatsFailed(f.query, readError(res.StatsErr))
-	} else {
-		st.SetFirstTransactionDate(res.FirstTransactionDate)
-		st.SetStats(f.query, res.Data)
-		if f.prev != nil && res.PrevData != nil {
-			st.SetStats(*f.prev, *res.PrevData)
-		}
-	}
-	if f.drill != nil {
-		if res.DrillErr != nil {
-			st.StatsDrillFailed(*f.drill, readError(res.DrillErr))
-		} else {
-			st.SetStatsDrillDown(*f.drill, res.DrillRows)
-		}
-	}
-	if res.ThisMonthBudgetErr != nil {
-		st.ThisMonthBudgetFailed(readError(res.ThisMonthBudgetErr))
-	} else {
-		st.SetThisMonthBudget(res.ThisMonthBudget)
-	}
-	if f.budget != "" {
-		if res.BudgetErr != nil {
-			st.BudgetPageFailed(f.budget, readError(res.BudgetErr))
-		} else {
-			st.SetBudgetPage(f.budget, res.BudgetStatus, res.BudgetSpent)
-		}
-	}
-}
-
-func (a *app) applyStatsError(f statsFor, err error) {
-	a.applyStatsResult(f, view.StatsResult{
-		StatsErr:           err,
-		DrillErr:           err,
-		ThisMonthBudgetErr: err,
-		BudgetErr:          err,
-	})
-}
-
 func (a *app) reloadStats() {
+	a.stats.retries.supersede()
 	a.reloadStatsDone(nil)
 }
 
@@ -129,34 +80,26 @@ func (a *app) reloadStatsDone(done func()) {
 	f := ui.Untrack(a.statsFor)
 	req := f.request()
 	if req == nil {
-		a.stats.order.nextReload()
+		a.state.Reads.Stats.Cancel()
 		callDone(done)
 		return
 	}
-	seq := a.stats.order.nextReload()
-	scheduleRead(a, readPlan[view.StatsResult]{
-		start: func(b *backend) readStep[view.StatsResult] {
-			return a.startStatsRead(b, *req)
-		},
-		staleDB: orderStale(&a.stats.order, seq),
-		staleUI: orderStaleUI(&a.stats.order, seq, func() bool {
-			return f.key() == ui.Untrack(a.statsFor).key()
-		}),
-		apply: func(res view.StatsResult, err error) {
-			if err != nil {
-				a.applyStatsError(f, err)
-				return
-			}
-			a.applyStatsResult(f, res)
-		},
-		done: done,
+	seq, start := a.state.Reads.Stats.Next(), a.state.LedgerStamp()
+	scheduleFeatureRead(a, featureRead[view.StatsResult]{
+		order:  &a.state.Reads.Stats,
+		seq:    seq,
+		wanted: func() bool { return f.key() == ui.Untrack(a.statsFor).key() },
+		start:  func(b *backend) readStep[view.StatsResult] { return a.startStatsRead(b, *req) },
+		failed: func(err error) { a.state.StatsReadFailed(seq, start, *req, err) },
+		apply:  func(res view.StatsResult) screen.ReadOutcome { return a.state.ApplyStatsRead(seq, *req, res) },
+		again:  func() { a.reloadStatsDone(done) },
+		done:   done,
 	})
 }
 
 func (a *app) retryStats() {
-	if a.stats.busy.Peek() {
+	if a.stats.retries.busy.Peek() {
 		return
 	}
-	a.stats.busy.Set(true)
-	a.reloadStatsDone(func() { a.stats.busy.Set(false) })
+	a.reloadStatsDone(a.stats.retries.begin())
 }

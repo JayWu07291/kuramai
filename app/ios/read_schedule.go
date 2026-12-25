@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 type readHooks struct {
@@ -23,65 +25,32 @@ func wrapReadOp[Req, Res any](req Req, op readStep[Res], hook func(Req, readStep
 	return op
 }
 
-type readOrder struct {
+type overviewOrder struct {
+	screen.ReadOrder
 	mu      sync.Mutex
-	current uint64
-	reloads uint64
-	needSeq uint64
+	needSeq screen.ReadSeq
 }
 
-func (o *readOrder) nextReload() uint64 {
+func (o *overviewOrder) nextRequired() screen.ReadSeq {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.reloads++
-	o.current++
-	return o.current
+	o.needSeq = o.Next()
+	return o.needSeq
 }
 
-func (o *readOrder) nextRequiredReload() uint64 {
+func (o *overviewOrder) claimRequired(mark screen.ReadMark) (screen.ReadSeq, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.reloads++
-	o.current++
-	o.needSeq = o.current
-	return o.current
-}
-
-func (o *readOrder) reloadMark() uint64 {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.reloads
-}
-
-func (o *readOrder) currentSeq() uint64 {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.current
-}
-
-func (o *readOrder) claimAfterWrite(mark uint64) (uint64, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.reloads != mark {
+	seq, ok := o.Claim(mark)
+	if !ok {
+		o.needSeq = o.Current()
 		return 0, false
 	}
-	o.current++
-	return o.current, true
+	o.needSeq = seq
+	return seq, true
 }
 
-func (o *readOrder) claimRequiredAfterWrite(mark uint64) (uint64, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.reloads != mark {
-		o.needSeq = o.current
-		return 0, false
-	}
-	o.current++
-	o.needSeq = o.current
-	return o.current, true
-}
-
-func (o *readOrder) settle(seq uint64) {
+func (o *overviewOrder) settle(seq screen.ReadSeq) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.needSeq != 0 && seq >= o.needSeq {
@@ -89,29 +58,37 @@ func (o *readOrder) settle(seq uint64) {
 	}
 }
 
-func (o *readOrder) needsCompletion() bool {
+func (o *overviewOrder) needsCompletion() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.needSeq != 0
 }
 
-func (o *readOrder) claimOverview(mark uint64) bool {
-	_, ok := o.claimAfterWrite(mark)
-	return ok
+func orderStale(o *screen.ReadOrder, want screen.ReadSeq) func() bool {
+	return func() bool { return !o.IsCurrent(want) }
 }
 
-func (o *readOrder) isCurrent(seq uint64) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.current == seq
+type retryTurn struct {
+	turn uint64
+	busy *ui.Signal[bool]
 }
 
-func orderStale(o *readOrder, want uint64) func() bool {
-	return func() bool { return !o.isCurrent(want) }
+func newRetryTurn() retryTurn { return retryTurn{busy: ui.NewSignal(false)} }
+
+func (r *retryTurn) begin() func() {
+	r.turn++
+	turn := r.turn
+	r.busy.Set(true)
+	return func() {
+		if r.turn == turn {
+			r.busy.Set(false)
+		}
+	}
 }
 
-func orderStaleUI(o *readOrder, want uint64, same func() bool) func() bool {
-	return func() bool { return !o.isCurrent(want) || !same() }
+func (r *retryTurn) supersede() {
+	r.turn++
+	r.busy.Set(false)
 }
 
 type readStep[T any] interface {
@@ -122,6 +99,7 @@ type readPlan[T any] struct {
 	start        func(b *backend) readStep[T]
 	staleDB      func() bool
 	staleUI      func() bool
+	lateResult   bool
 	staleRetry   func() bool
 	onStaleRetry func() bool
 	apply        func(val T, err error)
@@ -132,8 +110,45 @@ func scheduleRead[T any](a *app, plan readPlan[T]) {
 	stepRead(a, nil, false, plan)
 }
 
+type featureRead[T any] struct {
+	order  *screen.ReadOrder
+	seq    screen.ReadSeq
+	wanted func() bool
+	start  func(b *backend) readStep[T]
+	failed func(err error)
+	apply  func(val T) screen.ReadOutcome
+	again  func()
+	done   func()
+}
+
+func scheduleFeatureRead[T any](a *app, r featureRead[T]) {
+	stale := orderStale(r.order, r.seq)
+	continued := false
+	scheduleRead(a, readPlan[T]{
+		start:      r.start,
+		staleDB:    stale,
+		staleUI:    func() bool { return stale() || !r.wanted() },
+		lateResult: true,
+		apply: func(val T, err error) {
+			if err != nil {
+				r.failed(err)
+			} else if r.apply(val) == screen.ReadAgain {
+				continued = true
+				r.again()
+			}
+		},
+		done: func() {
+			r.order.Finish(r.seq)
+			if !continued {
+				callDone(r.done)
+			}
+		},
+	})
+}
+
 func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error, plan readPlan[T]) {
-	if op == nil || (plan.staleUI != nil && plan.staleUI()) {
+	stale := plan.staleUI != nil && plan.staleUI()
+	if op == nil || stale && (retry || err != nil || !plan.lateResult) {
 		callDone(plan.done)
 		return
 	}
@@ -143,6 +158,7 @@ func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error,
 				return
 			}
 			callDone(plan.done)
+			a.readBehind()
 			return
 		}
 		stepRead(a, op, true, plan)
@@ -154,6 +170,7 @@ func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error,
 	}
 	plan.apply(val, err)
 	callDone(plan.done)
+	a.readBehind()
 }
 
 func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
@@ -190,6 +207,9 @@ func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {
 				return
 			}
 			callDone(plan.done)
+			if abortedRetry {
+				a.readBehind()
+			}
 			return
 		}
 		finishReadStep(a, op, val, retry, err, plan)
