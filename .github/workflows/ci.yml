@@ -55,6 +55,9 @@ jobs:
       - name: 執行全部檢查
         if: steps.changes.outputs.code == 'true'
         run: go run ./cmd/check
+      - name: 執行競態偵測測試
+        if: steps.changes.outputs.code == 'true'
+        run: go test -race ./ledger/... ./screen/... ./sync/... ./app/ios/...
       - name: 存 Go 本身的 cache
         if: github.event_name == 'push' && steps.changes.outputs.code == 'true' && steps.restore-go.outputs.toolchain-hit != 'true'
         uses: actions/cache/save@v6

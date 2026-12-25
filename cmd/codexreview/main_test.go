@@ -168,10 +168,17 @@ func TestRunParallelJobsWithFilesIsolationAndFlags(t *testing.T) {
 		t.Fatalf("codex calls = %d, want 2", len(capturedArgs))
 	}
 	for _, a := range capturedArgs {
-		for _, want := range []string{"exec", "-m", defaultModel, "model_reasoning_effort=medium", "approval_policy=never", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never", "-o", "-"} {
+		for _, want := range []string{"exec", "-m", defaultModel, "--effort", "high", "approval_policy=never", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never", "-o", "-"} {
 			if !slices.Contains(a, want) {
 				t.Errorf("missing %q in %v", want, a)
 			}
+		}
+		effortIdx := slices.Index(a, "--effort")
+		if effortIdx < 0 || effortIdx+1 >= len(a) || a[effortIdx+1] != "high" {
+			t.Errorf("expected --effort high in %v", a)
+		}
+		if strings.Contains(strings.Join(a, " "), "model_reasoning_effort=") {
+			t.Errorf("unexpected deprecated model_reasoning_effort flag in %v", a)
 		}
 	}
 	for _, dir := range capturedDirs {
