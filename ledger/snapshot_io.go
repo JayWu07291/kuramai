@@ -175,6 +175,7 @@ func (s *Store) VerifyAndSwap(ctx context.Context, rawDB []byte, maxUserVersion 
 	if err := s.reopen(ctx, nil); err != nil {
 		return backup, 0, err
 	}
+	s.generation++
 	rotateSwapBackups(s.path)
 	v, err := scalar(ctx, s.db, ledgerVersionSQL)
 	if err != nil {

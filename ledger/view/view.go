@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -11,6 +12,126 @@ var (
 	ErrUnsupportedUserVersion = errors.New("unsupported sqlite user_version")
 	ErrVersionConflict        = errors.New("ledger version changed")
 )
+
+var processStampToken byte
+
+type ReadStamp struct {
+	StoreID    uint64
+	Generation uint64
+	Version    int64
+	process    *byte
+}
+
+func NewReadStamp(storeID, generation uint64, version int64) ReadStamp {
+	return ReadStamp{
+		StoreID:    storeID,
+		Generation: generation,
+		Version:    version,
+		process:    &processStampToken,
+	}
+}
+
+func (s ReadStamp) IsZero() bool {
+	return s.StoreID == 0 && s.Generation == 0 && s.Version == 0
+}
+
+func (s ReadStamp) SameStore(other ReadStamp) bool {
+	return s.process == &processStampToken && other.process == &processStampToken &&
+		!s.IsZero() && !other.IsZero() &&
+		s.StoreID != 0 && s.StoreID == other.StoreID
+}
+
+func (s ReadStamp) Compare(other ReadStamp) (int, bool) {
+	if !s.SameStore(other) {
+		return 0, false
+	}
+	if c := cmp.Compare(s.Generation, other.Generation); c != 0 {
+		return c, true
+	}
+	return cmp.Compare(s.Version, other.Version), true
+}
+
+type MonthRequest struct {
+	Month string
+	Today string
+}
+
+type MonthResult struct {
+	Stamp    ReadStamp
+	Settings rules.Settings
+	Home     HomeMonthData
+	Budget   BudgetStatus
+}
+
+type SearchRequest struct {
+	Query string
+	Limit int
+}
+
+type SearchResult struct {
+	Stamp    ReadStamp
+	Query    string
+	Rows     []TransactionView
+	Settings rules.Settings
+}
+
+type AccountRequest struct {
+	AccountID string
+}
+
+type AccountResult struct {
+	Stamp    ReadStamp
+	Settings rules.Settings
+	Detail   AccountDetailData
+}
+
+type StatsRequest struct {
+	Query       StatsQuery
+	Prev        *StatsQuery
+	Drill       *StatsDrillFilter
+	BudgetMonth string
+	Today       string
+}
+
+type StatsResult struct {
+	Stamp                ReadStamp
+	Settings             rules.Settings
+	FirstTransactionDate string
+	Data                 StatsData
+	PrevData             *StatsData
+	StatsErr             error
+	DrillRows            []TransactionView
+	DrillErr             error
+	ThisMonthBudget      BudgetStatus
+	ThisMonthBudgetErr   error
+	BudgetStatus         BudgetStatus
+	BudgetSpent          StatsData
+	BudgetErr            error
+}
+
+type OverviewRequest struct {
+	Month     string
+	Today     string
+	Search    *SearchRequest
+	AccountID string
+	Stats     *StatsRequest
+}
+
+type OverviewResult struct {
+	Stamp           ReadStamp
+	Settings        rules.Settings
+	SubcategoryUses rules.Uses
+	MerchantTagUses rules.MerchantTagUses
+	Home            HomeMonthData
+	Accounts        AccountsData
+	Streak          StreakInfo
+	Budget          BudgetStatus
+	Search          *SearchResult
+	SearchErr       error
+	Account         *AccountDetailData
+	AccountErr      error
+	Stats           *StatsResult
+}
 
 type CommitResult struct {
 	LedgerVersion int64

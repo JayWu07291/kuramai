@@ -32,7 +32,11 @@ func (s *Store) reading(fn func(q querier) error) error {
 	if err != nil {
 		return err
 	}
-	return fn(db)
+	var q querier = db
+	if s.wrapQuerier != nil {
+		q = s.wrapQuerier(db)
+	}
+	return fn(q)
 }
 
 type txView struct {
