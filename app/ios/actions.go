@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
@@ -49,7 +48,7 @@ type accountsUI struct {
 	openingShake   *ui.Animated
 	dateDialogOpen bool
 	busy           *ui.Signal[bool]
-	order          readOrder
+	retries        retryTurn
 }
 
 type categoriesUI struct {
@@ -68,7 +67,6 @@ type homeUI struct {
 	dayDir         float32
 	flyGen         int
 	cancelPick     func()
-	searchOrder    readOrder
 }
 
 type pendingWrite struct {
@@ -107,17 +105,15 @@ func (pw *pendingWrite) run() {
 }
 
 type bgState struct {
-	cancelPush    func()
-	pushing       int
-	syncing       int
-	sync          syncGate
-	writing       int
-	pending       []*pendingWrite
-	overview      readOrder
-	month         readOrder
-	settingsStamp view.ReadStamp
-	background    atomic.Bool
-	task          io.Closer
+	cancelPush func()
+	pushing    int
+	syncing    int
+	sync       syncGate
+	writing    int
+	pending    []*pendingWrite
+	overview   overviewOrder
+	background atomic.Bool
+	task       io.Closer
 }
 
 func (b *bgState) busy() bool {

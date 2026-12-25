@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 type readHooks struct {
@@ -23,65 +25,32 @@ func wrapReadOp[Req, Res any](req Req, op readStep[Res], hook func(Req, readStep
 	return op
 }
 
-type readOrder struct {
+type overviewOrder struct {
+	screen.ReadOrder
 	mu      sync.Mutex
-	current uint64
-	reloads uint64
 	needSeq uint64
 }
 
-func (o *readOrder) nextReload() uint64 {
+func (o *overviewOrder) nextRequired() uint64 {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.reloads++
-	o.current++
-	return o.current
+	o.needSeq = o.Next()
+	return o.needSeq
 }
 
-func (o *readOrder) nextRequiredReload() uint64 {
+func (o *overviewOrder) claimRequired(mark uint64) (uint64, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.reloads++
-	o.current++
-	o.needSeq = o.current
-	return o.current
-}
-
-func (o *readOrder) reloadMark() uint64 {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.reloads
-}
-
-func (o *readOrder) currentSeq() uint64 {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.current
-}
-
-func (o *readOrder) claimAfterWrite(mark uint64) (uint64, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.reloads != mark {
+	seq, ok := o.Claim(mark)
+	if !ok {
+		o.needSeq = o.Current()
 		return 0, false
 	}
-	o.current++
-	return o.current, true
+	o.needSeq = seq
+	return seq, true
 }
 
-func (o *readOrder) claimRequiredAfterWrite(mark uint64) (uint64, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.reloads != mark {
-		o.needSeq = o.current
-		return 0, false
-	}
-	o.current++
-	o.needSeq = o.current
-	return o.current, true
-}
-
-func (o *readOrder) settle(seq uint64) {
+func (o *overviewOrder) settle(seq uint64) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.needSeq != 0 && seq >= o.needSeq {
@@ -89,29 +58,36 @@ func (o *readOrder) settle(seq uint64) {
 	}
 }
 
-func (o *readOrder) needsCompletion() bool {
+func (o *overviewOrder) needsCompletion() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.needSeq != 0
 }
 
-func (o *readOrder) claimOverview(mark uint64) bool {
-	_, ok := o.claimAfterWrite(mark)
-	return ok
+func orderStale(o *screen.ReadOrder, want uint64) func() bool {
+	return func() bool { return !o.IsCurrent(want) }
 }
 
-func (o *readOrder) isCurrent(seq uint64) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.current == seq
+func orderStaleUI(o *screen.ReadOrder, want uint64, same func() bool) func() bool {
+	return func() bool { return !o.IsCurrent(want) || !same() }
 }
 
-func orderStale(o *readOrder, want uint64) func() bool {
-	return func() bool { return !o.isCurrent(want) }
+type retryTurn struct{ turn uint64 }
+
+func (r *retryTurn) begin(busy *ui.Signal[bool]) func() {
+	r.turn++
+	turn := r.turn
+	busy.Set(true)
+	return func() {
+		if r.turn == turn {
+			busy.Set(false)
+		}
+	}
 }
 
-func orderStaleUI(o *readOrder, want uint64, same func() bool) func() bool {
-	return func() bool { return !o.isCurrent(want) || !same() }
+func (r *retryTurn) supersede(busy *ui.Signal[bool]) {
+	r.turn++
+	busy.Set(false)
 }
 
 type readStep[T any] interface {

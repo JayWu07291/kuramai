@@ -17,7 +17,7 @@ type statsUI struct {
 	busy         *ui.Signal[bool]
 	askingDelete *ui.Signal[bool]
 	totalShake   *ui.Animated
-	order        readOrder
+	retries      retryTurn
 }
 
 const statsPageDepth = 3

@@ -2129,12 +2129,12 @@ func TestStartOverviewConflictAbortedByMonthSwitchLoadsAccounts(t *testing.T) {
 	})
 
 	t.Run("較舊序號結算不得清除較新寫入的必完成狀態", func(t *testing.T) {
-		var order readOrder
-		oldSeq := order.nextReload()
-		mark := order.reloadMark()
-		writeSeq, ok := order.claimRequiredAfterWrite(mark)
+		var order overviewOrder
+		oldSeq := order.Next()
+		mark := order.Mark()
+		writeSeq, ok := order.claimRequired(mark)
 		if !ok || writeSeq <= oldSeq {
-			t.Fatalf("claimRequiredAfterWrite 應取得較新序號：ok=%v writeSeq=%d oldSeq=%d", ok, writeSeq, oldSeq)
+			t.Fatalf("claimRequired 應取得較新序號：ok=%v writeSeq=%d oldSeq=%d", ok, writeSeq, oldSeq)
 		}
 		order.settle(oldSeq)
 		if !order.needsCompletion() {

@@ -73,81 +73,33 @@ func (a *app) startStatsRead(b *backend, req view.StatsRequest) readStep[view.St
 	return wrapReadOp(req, b.store.StartStatsRead(req), a.hooks.stats)
 }
 
-func (a *app) applyStatsResult(f statsFor, res view.StatsResult) {
-	if !f.active {
-		return
-	}
-	st := &a.state
-	if !res.Stamp.IsZero() {
-		a.applySettingsBase(res.Stamp, res.Settings)
-		st.StatsLedgerVersion(res.Stamp.Version)
-	}
-	if res.StatsErr != nil {
-		st.StatsFailed(f.query, readError(res.StatsErr))
-	} else {
-		st.SetFirstTransactionDate(res.FirstTransactionDate)
-		st.SetStats(f.query, res.Data)
-		if f.prev != nil && res.PrevData != nil {
-			st.SetStats(*f.prev, *res.PrevData)
-		}
-	}
-	if f.drill != nil {
-		if res.DrillErr != nil {
-			st.StatsDrillFailed(*f.drill, readError(res.DrillErr))
-		} else {
-			st.SetStatsDrillDown(*f.drill, res.DrillRows)
-		}
-	}
-	if res.ThisMonthBudgetErr != nil {
-		st.ThisMonthBudgetFailed(readError(res.ThisMonthBudgetErr))
-	} else {
-		st.SetThisMonthBudget(res.ThisMonthBudget)
-	}
-	if f.budget != "" {
-		if res.BudgetErr != nil {
-			st.BudgetPageFailed(f.budget, readError(res.BudgetErr))
-		} else {
-			st.SetBudgetPage(f.budget, res.BudgetStatus, res.BudgetSpent)
-		}
-	}
-}
-
-func (a *app) applyStatsError(f statsFor, err error) {
-	a.applyStatsResult(f, view.StatsResult{
-		StatsErr:           err,
-		DrillErr:           err,
-		ThisMonthBudgetErr: err,
-		BudgetErr:          err,
-	})
-}
-
 func (a *app) reloadStats() {
+	a.stats.retries.supersede(a.stats.busy)
 	a.reloadStatsDone(nil)
 }
 
 func (a *app) reloadStatsDone(done func()) {
 	f := ui.Untrack(a.statsFor)
+	seq := a.state.Reads.Stats.Next()
 	req := f.request()
 	if req == nil {
-		a.stats.order.nextReload()
 		callDone(done)
 		return
 	}
-	seq := a.stats.order.nextReload()
 	scheduleRead(a, readPlan[view.StatsResult]{
 		start: func(b *backend) readStep[view.StatsResult] {
 			return a.startStatsRead(b, *req)
 		},
-		staleDB: orderStale(&a.stats.order, seq),
-		staleUI: orderStaleUI(&a.stats.order, seq, func() bool {
+		staleDB: orderStale(&a.state.Reads.Stats, seq),
+		staleUI: orderStaleUI(&a.state.Reads.Stats, seq, func() bool {
 			return f.key() == ui.Untrack(a.statsFor).key()
 		}),
 		apply: func(res view.StatsResult, err error) {
 			if err != nil {
-				a.applyStatsError(f, err)
+				a.state.StatsReadFailed(seq, *req, err)
 				return
 			}
-			a.applyStatsResult(f, res)
+			a.state.ApplyStatsRead(seq, *req, res)
 		},
 		done: done,
 	})
@@ -157,6 +109,5 @@ func (a *app) retryStats() {
 	if a.stats.busy.Peek() {
 		return
 	}
-	a.stats.busy.Set(true)
-	a.reloadStatsDone(func() { a.stats.busy.Set(false) })
+	a.reloadStatsDone(a.stats.retries.begin(a.stats.busy))
 }

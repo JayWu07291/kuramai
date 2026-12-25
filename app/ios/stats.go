@@ -33,7 +33,8 @@ func (a *app) watchStats() {
 			a.reloadStats()
 			return
 		}
-		a.stats.order.nextReload()
+		a.state.Reads.Stats.Next()
+		a.stats.retries.supersede(a.stats.busy)
 	})
 }
 

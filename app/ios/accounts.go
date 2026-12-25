@@ -199,7 +199,8 @@ func (a *app) openAccount(id string) {
 }
 
 func (a *app) closeAccount() {
-	a.accounts.order.nextReload()
+	a.state.Reads.Account.Next()
+	a.accounts.retries.supersede(a.accounts.busy)
 	a.state.CloseAccount()
 }
 

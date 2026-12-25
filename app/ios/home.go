@@ -737,7 +737,7 @@ func (a *app) openSearch() {
 }
 
 func (a *app) closeSearch() {
-	a.home.searchOrder.nextReload()
+	a.state.Reads.Search.Next()
 	a.shell.openSwipe.Set("")
 	a.state.CloseSearch()
 }

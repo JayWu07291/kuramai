@@ -137,7 +137,9 @@ type App struct {
 	RecurringState  RecurringState
 	SyncState       SyncState
 	ThemeState      ThemeState
+	Reads           ReadOrders
 
+	fresh           freshness
 	changeSending   *sendingChange
 	settingsBase    *ui.Signal[rules.Settings]
 	settingsReady   *ui.Signal[bool]
