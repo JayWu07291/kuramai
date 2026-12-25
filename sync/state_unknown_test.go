@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -73,19 +74,111 @@ func (c afterPut) PutObjectIfNoneMatch(ctx context.Context, key string, body []b
 	return err
 }
 
-func TestAnUploadWhoseStateWasNotSavedIsNotSentAgain(t *testing.T) {
+func pairedWithPutHook(t *testing.T) (*world, *device, *func()) {
+	t.Helper()
 	w := newWorld(t)
 	d := w.device("phone")
-	blockState := func() {}
+	hook := func() {}
 	d.coord = NewCoordinator(CoordinatorConfig{Env: "test", Store: d.store, Creds: d.creds, StateFile: d.state, MaxUserVersion: 1,
 		S3Factory: func(cfg S3Config) S3Client {
-			return afterPut{S3Client: NewS3Client(cfg), then: func() { blockState() }}
+			return afterPut{S3Client: NewS3Client(cfg), then: func() { hook() }}
 		}})
 	if _, err := d.coord.Pair(bg, w.cfg); err != nil {
 		t.Fatal(err)
 	}
+	return w, d, &hook
+}
+
+func writeRaw(t *testing.T, path, raw string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func stateJSON(t *testing.T, st SyncState) string {
+	t.Helper()
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestAStateFileCorruptedDuringAnUploadIsKeptUntilItRecovers(t *testing.T) {
+	w, d, hook := pairedWithPutHook(t)
 	d.store.commit()
-	blockState = func() {
+	mustPush(t, d)
+	healthy, err := os.ReadFile(d.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const broken = `{"synced_seq": 1, "synced_le`
+	d.store.commit()
+	*hook = func() { writeRaw(t, d.state, broken) }
+	res, err := d.coord.Push(bg)
+	if !res.Uploaded || res.Seq != 2 || !errors.Is(err, ErrStateUnknown) {
+		t.Fatalf("上傳期間狀態檔損壞得到 %+v（%v），要回報已上傳且狀態不明", res, err)
+	}
+	if raw, err := os.ReadFile(d.state); err != nil || string(raw) != broken {
+		t.Errorf("損壞的狀態檔變成 %q（%v），要原樣保留", raw, err)
+	}
+	if _, err := d.coord.State(); !errors.Is(err, ErrStateUnknown) {
+		t.Errorf("狀態檔還損壞時讀取狀態回 %v，要 ErrStateUnknown", err)
+	}
+
+	*hook = func() {}
+	writeRaw(t, d.state, string(healthy))
+	before := len(w.srv.Requests())
+	if res, err := d.coord.Push(bg); err != nil || res.Uploaded || res.Seq != 2 {
+		t.Errorf("還原上傳前的狀態檔後再上傳得到 %+v（%v），要接上已上傳的 2 號快照", res, err)
+	}
+	if n := len(w.srv.Requests()); n != before {
+		t.Errorf("同一份帳本又送了 %d 次請求", n-before)
+	}
+}
+
+func TestAnUnsavedCursorNeverReplacesANewerStateFile(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		seq          uint64
+		version      int64
+		keepsUnsaved bool
+	}{
+		{"上傳前的狀態", 1, 1, true},
+		{"同一串裡更舊的狀態", 0, 0, true},
+		{"序號較新", 5, 9, false},
+		{"序號相同但帳本版號較新", 2, 9, false},
+		{"序號較舊但帳本版號較新", 1, 9, false},
+		{"序號較新但帳本版號較舊", 5, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, d, hook := pairedWithPutHook(t)
+			d.store.commit()
+			mustPush(t, d)
+			d.store.commit()
+			*hook = func() { writeRaw(t, d.state, "{") }
+			if _, err := d.coord.Push(bg); !errors.Is(err, ErrStateUnknown) {
+				t.Fatalf("上傳期間狀態檔損壞回 %v，要 ErrStateUnknown", err)
+			}
+			writeRaw(t, d.state, stateJSON(t, SyncState{SyncedSeq: tc.seq, SyncedLedgerVersion: tc.version, Status: StatusNone}))
+			wantSeq, wantVersion := tc.seq, tc.version
+			if tc.keepsUnsaved {
+				wantSeq, wantVersion = 2, 2
+			}
+			for _, coord := range []*Coordinator{d.coord, NewCoordinator(d.coord.cfg)} {
+				if st, err := coord.State(); err != nil || st.SyncedSeq != wantSeq || st.SyncedLedgerVersion != wantVersion {
+					t.Errorf("恢復後狀態是 %+v（%v），要序號 %d、帳本版號 %d", st, err, wantSeq, wantVersion)
+				}
+			}
+		})
+	}
+}
+
+func TestAnUploadWhoseStateWasNotSavedIsNotSentAgain(t *testing.T) {
+	w, d, hook := pairedWithPutHook(t)
+	d.store.commit()
+	*hook = func() {
 		if err := os.Mkdir(d.state, 0o700); err != nil {
 			t.Error(err)
 		}
@@ -94,7 +187,7 @@ func TestAnUploadWhoseStateWasNotSavedIsNotSentAgain(t *testing.T) {
 	if !res.Uploaded || !errors.Is(err, ErrStateUnknown) {
 		t.Fatalf("上傳後存不了狀態得到 %+v（%v），要回報已上傳且狀態不明", res, err)
 	}
-	blockState = func() {}
+	*hook = func() {}
 	before := len(w.srv.Requests())
 	if _, err := d.coord.Push(bg); !errors.Is(err, ErrStateUnknown) {
 		t.Errorf("狀態還存不了時再上傳回 %v，要 ErrStateUnknown", err)

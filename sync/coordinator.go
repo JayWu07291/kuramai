@@ -123,10 +123,32 @@ type CoordinatorConfig struct {
 	Rand           io.Reader
 }
 
+type cursor struct {
+	seq     uint64
+	version int64
+}
+
+func (st SyncState) cursor() cursor {
+	return cursor{seq: st.SyncedSeq, version: st.SyncedLedgerVersion}
+}
+
+func (c cursor) olderThan(next cursor) bool { return c.seq < next.seq && c.version <= next.version }
+
+type unsavedState struct {
+	state SyncState
+	base  cursor
+}
+
+func (u unsavedState) follows(disk SyncState) bool {
+	at := disk.cursor()
+	return at == u.base || at.olderThan(u.state.cursor())
+}
+
 type Coordinator struct {
 	mu      gosync.Mutex
 	stateMu gosync.Mutex
-	unsaved *SyncState
+	base    cursor
+	unsaved *unsavedState
 	cfg     CoordinatorConfig
 }
 
@@ -162,12 +184,26 @@ func (c *Coordinator) loadState() (SyncState, error) {
 	if c.unsaved == nil {
 		return st, nil
 	}
-	st = *c.unsaved
+	if !c.unsaved.follows(st) {
+		c.unsaved = nil
+		return st, nil
+	}
+	st = c.unsaved.state
 	if err := c.writeState(st); err != nil {
 		return SyncState{}, stateUnknown(err)
 	}
 	c.unsaved = nil
 	return st, nil
+}
+
+func (c *Coordinator) beginState() (SyncState, error) {
+	st, err := c.loadState()
+	if err == nil {
+		c.stateMu.Lock()
+		c.base = st.cursor()
+		c.stateMu.Unlock()
+	}
+	return st, err
 }
 
 func (c *Coordinator) readState() (SyncState, error) {
@@ -199,11 +235,16 @@ func (c *Coordinator) writeState(st SyncState) error {
 func (c *Coordinator) saveState(st SyncState) error {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	if err := c.writeState(st); err != nil {
-		c.unsaved = &st
+	_, err := c.readState()
+	if err == nil {
+		err = c.writeState(st)
+	}
+	if err != nil {
+		c.unsaved = &unsavedState{state: st, base: c.base}
 		return stateUnknown(err)
 	}
 	c.unsaved = nil
+	c.base = st.cursor()
 	return nil
 }
 
@@ -223,7 +264,7 @@ func (c *Coordinator) open() (session, SyncState, error) {
 	if err != nil {
 		return session{}, SyncState{}, stateUnknown(err)
 	}
-	st, err := c.loadState()
+	st, err := c.beginState()
 	if err != nil {
 		return session{}, SyncState{}, err
 	}
@@ -354,7 +395,7 @@ func (c *Coordinator) Pair(ctx context.Context, creds Credentials) (PullResult, 
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st, err := c.loadState()
+	st, err := c.beginState()
 	if err != nil {
 		return PullResult{}, err
 	}
