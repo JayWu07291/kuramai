@@ -10,6 +10,7 @@ var (
 	ErrPreconditionFailed     = errors.New("r2 precondition failed (412/409)")
 	ErrNotPaired              = errors.New("sync not paired")
 	ErrAuthFailed             = errors.New("r2 authentication failed (403)")
+	ErrStateUnknown           = errors.New("sync state unknown")
 	ErrDiverged               = errors.New("ledger version diverged")
 	ErrEnvMismatch            = errors.New("pairing env does not match app channel")
 	ErrCorruptRecoveryKey     = errors.New("corrupt recovery key")

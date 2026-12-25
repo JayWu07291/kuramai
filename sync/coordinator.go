@@ -125,7 +125,8 @@ type CoordinatorConfig struct {
 
 type Coordinator struct {
 	mu      gosync.Mutex
-	stateMu gosync.RWMutex
+	stateMu gosync.Mutex
+	unsaved *SyncState
 	cfg     CoordinatorConfig
 }
 
@@ -147,13 +148,29 @@ func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
 	return &Coordinator{cfg: cfg}
 }
 
-func (c *Coordinator) State() (SyncState, error) {
-	c.stateMu.RLock()
-	defer c.stateMu.RUnlock()
-	return c.loadState()
-}
+func (c *Coordinator) State() (SyncState, error) { return c.loadState() }
+
+func stateUnknown(err error) error { return fmt.Errorf("%w：%w", ErrStateUnknown, err) }
 
 func (c *Coordinator) loadState() (SyncState, error) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	st, err := c.readState()
+	if err != nil {
+		return SyncState{}, stateUnknown(err)
+	}
+	if c.unsaved == nil {
+		return st, nil
+	}
+	st = *c.unsaved
+	if err := c.writeState(st); err != nil {
+		return SyncState{}, stateUnknown(err)
+	}
+	c.unsaved = nil
+	return st, nil
+}
+
+func (c *Coordinator) readState() (SyncState, error) {
 	raw, err := os.ReadFile(c.cfg.StateFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return SyncState{Status: StatusNone}, nil
@@ -171,14 +188,23 @@ func (c *Coordinator) loadState() (SyncState, error) {
 	return st, nil
 }
 
-func (c *Coordinator) saveState(st SyncState) error {
+func (c *Coordinator) writeState(st SyncState) error {
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
+	return writePrivateFile(c.cfg.StateFile, raw)
+}
+
+func (c *Coordinator) saveState(st SyncState) error {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	return writePrivateFile(c.cfg.StateFile, raw)
+	if err := c.writeState(st); err != nil {
+		c.unsaved = &st
+		return stateUnknown(err)
+	}
+	c.unsaved = nil
+	return nil
 }
 
 func (c *Coordinator) client(creds Credentials) S3Client {
@@ -191,8 +217,11 @@ func (c *Coordinator) client(creds Credentials) S3Client {
 
 func (c *Coordinator) open() (session, SyncState, error) {
 	creds, err := c.cfg.Creds.Load(c.cfg.Env)
-	if err != nil {
+	if errors.Is(err, ErrNotPaired) {
 		return session{}, SyncState{}, err
+	}
+	if err != nil {
+		return session{}, SyncState{}, stateUnknown(err)
 	}
 	st, err := c.loadState()
 	if err != nil {
@@ -782,6 +811,7 @@ func (c *Coordinator) Unpair() error {
 		return err
 	}
 	c.stateMu.Lock()
+	c.unsaved = nil
 	err := os.Remove(c.cfg.StateFile)
 	c.stateMu.Unlock()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
