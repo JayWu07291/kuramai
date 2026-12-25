@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +13,7 @@ import (
 
 type ledgerChange struct {
 	name  string
-	apply func(t *testing.T, a *app, changes ...rules.Change)
+	apply func(t *testing.T, a *app, tt *appTester, changes ...rules.Change)
 }
 
 func bump(t *testing.T, a *app, times int) {
@@ -52,37 +53,73 @@ func forkedStore(t *testing.T, a *app, changes ...rules.Change) *ledger.Store {
 	return s
 }
 
-func swapSnapshot(t *testing.T, a *app, extraVersions int, changes ...rules.Change) {
+func refreshedStamp(t *testing.T, a *app, tt *appTester) view.ReadStamp {
+	t.Helper()
+	var shown view.ReadStamp
+	before := a.hooks.overview
+	a.hooks.overview = func(_ view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+		return &scriptedStep[view.OverviewResult]{real: real, on: func(ctx context.Context, _ int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
+			res, retry, err := real.Step(ctx)
+			shown = res.Stamp
+			return res, retry, err
+		}}
+	}
+	reloaded(a, tt)
+	a.hooks.overview = before
+	if shown.IsZero() {
+		t.Fatal("完整刷新沒有讀到帳本")
+	}
+	return shown
+}
+
+func swapSnapshot(t *testing.T, a *app, tt *appTester, newerBy int, changes ...rules.Change) view.ReadStamp {
 	t.Helper()
 	fork := forkedStore(t, a, changes...)
 	raw, _, err := fork.SnapshotBytes(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bump(t, a, 1+extraVersions)
-	if got, want := ledgerVersion(t, a.back.store), ledgerVersion(t, fork)+int64(extraVersions); got != want {
-		t.Fatalf("替換前版號 %d，要 %d", got, want)
+	bump(t, a, 1+newerBy)
+	shown := refreshedStamp(t, a, tt)
+	if swapped := ledgerVersion(t, fork); shown.Version != swapped+int64(newerBy) {
+		t.Fatalf("畫面的版號 %d、換入的版號 %d，要相差 %d", shown.Version, swapped, newerBy)
 	}
 	if _, _, err := a.back.store.VerifyAndSwap(bg, raw, ledger.CurrentUserVersion, nil); err != nil {
 		t.Fatal(err)
 	}
+	return shown
+}
+
+func swapSameVersion(t *testing.T, a *app, tt *appTester, changes ...rules.Change) {
+	t.Helper()
+	swapSnapshot(t, a, tt, 0, changes...)
+}
+
+func swapLowerVersion(t *testing.T, a *app, tt *appTester, changes ...rules.Change) {
+	t.Helper()
+	swapSnapshot(t, a, tt, 3, changes...)
+}
+
+func replaceStore(t *testing.T, a *app, changes ...rules.Change) {
+	t.Helper()
+	next := *a.back
+	next.store = forkedStore(t, a, changes...)
+	old := a.back.store
+	t.Cleanup(func() { _ = old.Close() })
+	a.back = &next
+	a.setBackend(&next)
 }
 
 var ledgerChangeKinds = []ledgerChange{
-	{"一般寫入", commitReadingChanges},
-	{"同版號替換", func(t *testing.T, a *app, changes ...rules.Change) { swapSnapshot(t, a, 0, changes...) }},
-	{"還原較低版號", func(t *testing.T, a *app, changes ...rules.Change) { swapSnapshot(t, a, 3, changes...) }},
-	{"更換帳本實例", func(t *testing.T, a *app, changes ...rules.Change) {
-		next := *a.back
-		next.store = forkedStore(t, a, changes...)
-		old := a.back.store
-		t.Cleanup(func() { _ = old.Close() })
-		a.back = &next
-		a.setBackend(&next)
+	{"一般寫入", func(t *testing.T, a *app, _ *appTester, changes ...rules.Change) {
+		commitReadingChanges(t, a, changes...)
 	}},
+	{"同版號替換", swapSameVersion},
+	{"還原較低版號", swapLowerVersion},
+	{"更換帳本實例", func(t *testing.T, a *app, _ *appTester, changes ...rules.Change) { replaceStore(t, a, changes...) }},
 }
 
-func eachLedgerChange(t *testing.T, run func(t *testing.T, change func(t *testing.T, a *app, changes ...rules.Change))) {
+func eachLedgerChange(t *testing.T, run func(t *testing.T, change func(t *testing.T, a *app, tt *appTester, changes ...rules.Change))) {
 	t.Helper()
 	for _, c := range ledgerChangeKinds {
 		t.Run(c.name, func(t *testing.T) { run(t, c.apply) })
@@ -110,8 +147,30 @@ func archivedAccount(t *testing.T, base rules.Settings, id string) rules.Change 
 	return rules.SavePaymentAccount{Account: p}
 }
 
+func TestASwappedSnapshotReplacesTheShownLedgerWhateverItsVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		newerBy int
+	}{
+		{"同版號替換", 0},
+		{"還原較低版號", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt, _ := startedReadingApp(t)
+			before := swapSnapshot(t, a, tt, tc.newerBy, spend("more", today, "lunch", "", 20_000))
+			noTexts(t, tt, "便當")
+
+			after := refreshedStamp(t, a, tt)
+			if !after.SameStore(before) || after.Generation <= before.Generation || after.Version != before.Version-int64(tc.newerBy) {
+				t.Errorf("替換後的標記 %+v，替換前 %+v", after, before)
+			}
+			wantTexts(t, tt, "便當", "麵包店・小籠包")
+		})
+	}
+}
+
 func TestReplacingTheLedgerWhileCountingKeepsTheActualAmount(t *testing.T) {
-	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, ...rules.Change)) {
+	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
 		a, tt, _ := startedReadingApp(t)
 		tap(t, tt, "帳戶", "現金")
 		settleReads(a, tt)
@@ -119,7 +178,7 @@ func TestReplacingTheLedgerWhileCountingKeepsTheActualAmount(t *testing.T) {
 		settleReads(a, tt)
 		wantTexts(t, tt, "帳上餘額", "$-180", "$980", "$800")
 
-		change(t, a, spend("more", today, "lunch", "", 20_000))
+		change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 		reloaded(a, tt)
 		wantTexts(t, tt, "帳上餘額", "$-200", "$1,000", "$800")
 		noExactTexts(t, tt, "$980")
@@ -127,10 +186,10 @@ func TestReplacingTheLedgerWhileCountingKeepsTheActualAmount(t *testing.T) {
 }
 
 func TestReplacingTheLedgerWhileSellingKeepsTheTypedAmounts(t *testing.T) {
-	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, ...rules.Change)) {
+	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
 		s := accountSettings()
-		s.Categories = append(s.Categories, rules.Category{ID: "other-income", Kind: rules.KindIncome, Name: "其他"})
-		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: rules.InvestGainLossID, CategoryID: "other-income", Kind: rules.KindIncome, Name: "投資損益", Swatch: 10, IsSystem: true})
+		s.Categories = append(s.Categories, rules.Category{ID: "invest", Kind: rules.KindIncome, Name: "投資"})
+		s.Subcategories = append(s.Subcategories, rules.Subcategory{ID: rules.InvestGainLossID, CategoryID: "invest", Kind: rules.KindIncome, Name: "投資損益", Swatch: 10, IsSystem: true})
 		a, tt := startedApp(t, func(a *app) { a.defaults = &s })
 		buy := func(id string, amount int64) rules.Change {
 			return rules.NewTransaction{TxID: id, CreatedAt: noon(), Entry: rules.Transfer{Date: today, Item: "買進", FromAccountID: "esun", ToAccountID: "yuanta", Amount: amount}}
@@ -143,7 +202,7 @@ func TestReplacingTheLedgerWhileSellingKeepsTheTypedAmounts(t *testing.T) {
 		settleReads(a, tt)
 		wantTexts(t, tt, "賣出日的成本 $100", "$120", "$80")
 
-		change(t, a, buy("buy-2", 50_000))
+		change(t, a, tt, buy("buy-2", 50_000))
 		reloaded(a, tt)
 		wantTexts(t, tt, "賣出日的成本 $150", "$120", "$80")
 		noTexts(t, tt, "賣出日的成本 $100")
@@ -151,7 +210,7 @@ func TestReplacingTheLedgerWhileSellingKeepsTheTypedAmounts(t *testing.T) {
 }
 
 func TestReplacingTheLedgerWhileRecordingUpdatesTheItemsAndKeepsTheInput(t *testing.T) {
-	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, ...rules.Change)) {
+	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
 		a, tt, _ := startedReadingApp(t)
 		tap(t, tt, "記一筆", "午餐", "9", "0")
 		settleReads(a, tt)
@@ -161,14 +220,14 @@ func TestReplacingTheLedgerWhileRecordingUpdatesTheItemsAndKeepsTheInput(t *test
 		e.ChooseMerchant("bakery")
 		e.TypeItem("自己打的品項")
 
-		change(t, a, spend("more", today, "lunch", "", 20_000))
+		change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 		reloaded(a, tt)
 		wantTexts(t, tt, "便當", "小籠包", "自己打的品項", "$90", "麵包店", "現金")
 	})
 }
 
 func TestReplacingTheLedgerWithAnArchivedAccountAsksToChooseAgain(t *testing.T) {
-	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, ...rules.Change)) {
+	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
 		a, tt, base := startedReadingApp(t)
 		tap(t, tt, "記一筆", "午餐", "9", "0")
 		settleReads(a, tt)
@@ -177,7 +236,7 @@ func TestReplacingTheLedgerWithAnArchivedAccountAsksToChooseAgain(t *testing.T) 
 		tt.Frame()
 		wantTexts(t, tt, "現金")
 
-		change(t, a, archivedAccount(t, base, "cash"))
+		change(t, a, tt, archivedAccount(t, base, "cash"))
 		reloaded(a, tt)
 		wantTexts(t, tt, "付款帳戶", "自己打的品項", "$90")
 		noExactTexts(t, tt, "現金", "玉山")
@@ -271,7 +330,7 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 		},
 	} {
 		t.Run(v.name, func(t *testing.T) {
-			eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, ...rules.Change)) {
+			eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
 				for _, by := range []string{"完整刷新", "切月讀取"} {
 					t.Run(by, func(t *testing.T) {
 						a, tt, _ := startedReadingApp(t)
@@ -280,7 +339,7 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 						wantTexts(t, tt, v.before...)
 						store := a.back.store
 
-						change(t, a, spend("more", today, "lunch", "", 20_000))
+						change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 						got := countReads(a)
 						want := readCounts{overview: 1}
 						if by == "完整刷新" {
@@ -306,14 +365,14 @@ func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
 }
 
 func TestClosedViewsDoNotShowTheOldLedgerWhenOpenedAgain(t *testing.T) {
-	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, ...rules.Change)) {
+	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
 		a, tt, _ := startedReadingApp(t)
 		tap(t, tt, "統計")
 		settleReads(a, tt)
 		wantTexts(t, tt, "總支出", "$180")
 		tap(t, tt, "首頁")
 
-		change(t, a, spend("more", today, "lunch", "", 20_000))
+		change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 		got := countReads(a)
 		reloaded(a, tt)
 		if *got != (readCounts{overview: 1}) {
@@ -339,7 +398,7 @@ func TestReadsFromAReplacedStoreAreReadAgain(t *testing.T) {
 	hr.runWork(0)
 	hr.hold = false
 
-	ledgerChangeKinds[3].apply(t, a, spend("more", today, "lunch", "", 20_000))
+	replaceStore(t, a, spend("more", today, "lunch", "", 20_000))
 	a.reloadMonth("2026-11")
 	hr.drain()
 	tt.Frame()

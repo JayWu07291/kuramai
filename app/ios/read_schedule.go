@@ -28,17 +28,17 @@ func wrapReadOp[Req, Res any](req Req, op readStep[Res], hook func(Req, readStep
 type overviewOrder struct {
 	screen.ReadOrder
 	mu      sync.Mutex
-	needSeq uint64
+	needSeq screen.ReadSeq
 }
 
-func (o *overviewOrder) nextRequired() uint64 {
+func (o *overviewOrder) nextRequired() screen.ReadSeq {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.needSeq = o.Next()
 	return o.needSeq
 }
 
-func (o *overviewOrder) claimRequired(mark uint64) (uint64, bool) {
+func (o *overviewOrder) claimRequired(mark screen.ReadMark) (screen.ReadSeq, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	seq, ok := o.Claim(mark)
@@ -50,7 +50,7 @@ func (o *overviewOrder) claimRequired(mark uint64) (uint64, bool) {
 	return seq, true
 }
 
-func (o *overviewOrder) settle(seq uint64) {
+func (o *overviewOrder) settle(seq screen.ReadSeq) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.needSeq != 0 && seq >= o.needSeq {
@@ -64,11 +64,11 @@ func (o *overviewOrder) needsCompletion() bool {
 	return o.needSeq != 0
 }
 
-func orderStale(o *screen.ReadOrder, want uint64) func() bool {
+func orderStale(o *screen.ReadOrder, want screen.ReadSeq) func() bool {
 	return func() bool { return !o.IsCurrent(want) }
 }
 
-func orderStaleUI(o *screen.ReadOrder, want uint64, same func() bool) func() bool {
+func orderStaleUI(o *screen.ReadOrder, want screen.ReadSeq, same func() bool) func() bool {
 	return func() bool { return !o.IsCurrent(want) || !same() }
 }
 

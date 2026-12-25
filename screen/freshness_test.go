@@ -51,7 +51,7 @@ func wantLoading(t *testing.T, a *screen.App) {
 
 func merchantName(a *screen.App) string { return a.LedgerSettings().Merchants[0].Name }
 
-func searchFor(t *testing.T, a *screen.App, query string) uint64 {
+func searchFor(t *testing.T, a *screen.App, query string) screen.ReadSeq {
 	t.Helper()
 	if _, ok := a.SearchFor(query); !ok {
 		t.Fatalf("搜尋 %q 沒有送出", query)
@@ -97,7 +97,7 @@ func TestADelayedOctoberOverviewOnlyBringsItsSettingsToNovember(t *testing.T) {
 
 	a.ShowMonth("2026-11")
 	november := a.Reads.Home.Next()
-	if !a.ApplyOverviewRead(october) {
+	if a.ApplyOverviewRead(october) != screen.ReadAccepted {
 		t.Fatal("十月完整刷新的帳戶與設定仍有效，卻整份捨棄")
 	}
 	wantLoading(t, a)
@@ -109,6 +109,8 @@ func TestADelayedOctoberOverviewOnlyBringsItsSettingsToNovember(t *testing.T) {
 	}
 
 	a.ApplyMonthRead(november, today, monthRead(at(1, 1, 4), "舊店名", "2026-11", monthTx("nov", today, "便當")))
+	wantLoading(t, a)
+	a.ApplyMonthRead(november, today, monthRead(at(1, 1, 5), "新店名", "2026-11", monthTx("nov", today, "便當")))
 	wantHomeTitle(t, a, "十一月首次顯示", "新店名・便當")
 }
 
@@ -151,7 +153,7 @@ func TestAnOlderLedgerResultNeverReplacesNewerData(t *testing.T) {
 
 			o := overviewRead(a, newer, "新店名", "2026-11", monthTx("new", today, "新便當"))
 			o.Result.Streak = view.StreakInfo{Days: 8}
-			if !a.ApplyOverviewRead(o) {
+			if a.ApplyOverviewRead(o) != screen.ReadAccepted {
 				t.Fatal("較新的完整刷新沒有套用")
 			}
 			detail := cashDetailWithMerchantLunch()
@@ -160,7 +162,7 @@ func TestAnOlderLedgerResultNeverReplacesNewerData(t *testing.T) {
 
 			stale := overviewRead(a, old, "舊店名", "2026-11", monthTx("old", today, "舊便當"))
 			stale.Result.Accounts = view.AccountsData{}
-			if a.ApplyOverviewRead(stale) {
+			if a.ApplyOverviewRead(stale) == screen.ReadAccepted {
 				t.Error("舊的完整刷新視為已套用")
 			}
 			a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(old, "舊店名", "2026-11", monthTx("old", today, "舊便當")))
@@ -184,7 +186,7 @@ func TestAnOlderLedgerResultNeverReplacesNewerData(t *testing.T) {
 				t.Errorf("搜尋倒退成 %q", got)
 			}
 			if got := len(a.AccountsState.AccountPage.Peek().Months); got != 1 {
-				t.Errorf("付款帳戶明細倒退成 %d 個月", got)
+				t.Errorf("付款帳戶的交易倒退成 %d 個月", got)
 			}
 		})
 	}
@@ -249,38 +251,81 @@ func TestSwitchingStatsAwayAndBackKeepsOnlyTheLastRequest(t *testing.T) {
 	}
 }
 
-func TestAnOlderLedgerStatsResultOnlyFillsWhatIsStillLoading(t *testing.T) {
-	a := openStats(t)
-	a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), statsRead(at(1, 2, 5), 300_000))
-	a.OpenStatsPage(screen.StatsPage{Kind: screen.StatsPageList, CategoryID: "food", SubcategoryID: "lunch"})
-	req := statsRequest(a)
-	if req.Drill == nil {
-		t.Fatal("沒有開啟明細")
+func TestAnOlderLedgerStatsResultNeverFillsTheScreen(t *testing.T) {
+	shown := at(1, 2, 5)
+	for name, old := range map[string]view.ReadStamp{"較低版號": at(1, 2, 4), "較舊世代": at(1, 1, 9)} {
+		t.Run(name, func(t *testing.T) {
+			a := openStats(t)
+			read := func(stamp view.ReadStamp) {
+				res := statsRead(stamp, 100_000)
+				res.DrillRows = []view.TransactionView{{Row: lunchTx}}
+				res.BudgetStatus = budgetStatus(1_000_000, 0, 0)
+				if stamp == old {
+					res.FirstTransactionDate = "2020-01-01"
+				}
+				a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), res)
+			}
+			a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), statsRead(shown, 300_000))
+
+			a.OpenStatsPage(screen.StatsPage{Kind: screen.StatsPageList, CategoryID: "food", SubcategoryID: "lunch"})
+			read(old)
+			if s := a.StatsNow().Summary(); s.Total != "$300" {
+				t.Errorf("舊帳本的統計覆蓋了新結果：%+v", s)
+			}
+			if d := a.StatsState.StatsDrill.Peek(); d.Ready || len(d.Rows) != 0 {
+				t.Errorf("舊帳本的交易填入還在載入的交易清單：%+v", d)
+			}
+			read(shown)
+			if d := a.StatsState.StatsDrill.Peek(); !d.Ready || len(d.Rows) != 1 {
+				t.Errorf("同一版帳本的交易清單沒有填入：%+v", d)
+			}
+
+			a.CloseStatsPages()
+			a.ChooseStatsTab(view.TabIncome)
+			read(old)
+			if s := a.StatsNow().Summary(); s.Stage != screen.StatsLoading {
+				t.Errorf("舊帳本的收入填入還在載入的統計：%+v", s)
+			}
+			if got := a.FirstTransactionDate(); got != "2026-01-01" {
+				t.Errorf("最早交易日倒退成 %q", got)
+			}
+			read(shown)
+			if s := a.StatsNow().Summary(); s.Stage != screen.StatsReady {
+				t.Errorf("同一版帳本的收入沒有填入：%+v", s)
+			}
+
+			a.OpenBudget()
+			read(old)
+			if v := a.BudgetView(); v.Stage != screen.StatsLoading {
+				t.Errorf("舊帳本的預算填入還在載入的預算頁：%+v", v)
+			}
+			read(shown)
+			if v := a.BudgetView(); v.Stage != screen.StatsReady {
+				t.Errorf("同一版帳本的預算沒有填入：%+v", v)
+			}
+		})
 	}
-	old := statsRead(at(1, 1, 9), 100_000)
-	old.DrillRows = []view.TransactionView{{Row: lunchTx}}
-	a.ApplyStatsRead(a.Reads.Stats.Next(), req, old)
-	if s := a.StatsNow().Summary(); s.Total != "$300" {
-		t.Errorf("舊世代的統計覆蓋了新結果：%+v", s)
-	}
-	if d := a.StatsState.StatsDrill.Peek(); !d.Ready || len(d.Rows) != 1 {
-		t.Errorf("還在載入的明細沒有填入：%+v", d)
-	}
-	old.DrillRows = nil
-	old.Stamp = at(1, 1, 8)
-	a.ApplyStatsRead(a.Reads.Stats.Next(), req, old)
-	if d := a.StatsState.StatsDrill.Peek(); len(d.Rows) != 1 {
-		t.Errorf("更舊的明細覆蓋了已顯示的明細：%+v", d)
-	}
-	a.CloseStatsPages()
-	a.ChooseStatsTab(view.TabIncome)
-	old.FirstTransactionDate = "2020-01-01"
-	a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), old)
-	if s := a.StatsNow().Summary(); s.Stage != screen.StatsReady {
-		t.Errorf("還在載入的收入沒有填入：%+v", s)
-	}
-	if got := a.FirstTransactionDate(); got != "2026-01-01" {
-		t.Errorf("最早交易日倒退成 %q", got)
+}
+
+func TestAnOlderLedgerNeverFillsAScreenStillLoading(t *testing.T) {
+	seen := at(1, 2, 5)
+	for name, old := range map[string]view.ReadStamp{"較低版號": at(1, 2, 4), "較舊世代": at(1, 1, 9)} {
+		t.Run(name, func(t *testing.T) {
+			a := newApp(screen.Preferences{})
+			changeLedger(t, a, seen)
+			a.Open(screen.TabStats)
+			a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(old, "舊店名", "2026-11", monthTx("old", today, "舊便當")))
+			a.ApplyStatsRead(a.Reads.Stats.Next(), statsRequest(a), statsRead(old, 100_000))
+			wantLoading(t, a)
+			if s := a.StatsNow().Summary(); s.Stage != screen.StatsLoading {
+				t.Errorf("舊帳本的統計填入還在載入的畫面：%+v", s)
+			}
+			if a.SettingsReady() || a.BudgetState.Budget.Peek() != nil {
+				t.Error("舊帳本的設定或預算填入還在載入的畫面")
+			}
+			a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(seen, "新店名", "2026-11", monthTx("new", today, "新便當")))
+			wantHomeTitle(t, a, "同一版帳本", "新店名・新便當")
+		})
 	}
 }
 
@@ -331,7 +376,7 @@ func TestSwitchingAccountsAwayAndBackKeepsOnlyTheLastRequest(t *testing.T) {
 	a.CloseAccount()
 	a.ApplyAccountRead(third, "cash", full)
 	if a.AccountsState.AccountDetail.Peek() != nil {
-		t.Error("關閉付款帳戶後仍留下明細")
+		t.Error("關閉付款帳戶後仍留下交易")
 	}
 }
 
@@ -385,14 +430,56 @@ func TestARetiredStoreNeverFillsAnUnloadedScreen(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.RetireStore(3)
 
-	if a.ApplyOverviewRead(overviewRead(a, at(3, 1, 1), "舊店名", "2026-11", monthTx("old", today, "舊便當"))) {
-		t.Error("已淘汰帳本實例的完整刷新被套用")
+	if a.ApplyOverviewRead(overviewRead(a, at(3, 1, 1), "舊店名", "2026-11", monthTx("old", today, "舊便當"))) != screen.ReadAgain {
+		t.Error("已淘汰帳本實例的完整刷新沒有要求重讀")
 	}
-	if a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(at(3, 1, 1), "舊店名", "2026-11", monthTx("old", today, "舊便當"))) {
-		t.Error("已淘汰帳本實例的切月讀取被套用")
+	if a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(at(3, 1, 1), "舊店名", "2026-11", monthTx("old", today, "舊便當"))) != screen.ReadAgain {
+		t.Error("已淘汰帳本實例的切月讀取沒有要求重讀")
 	}
 	wantLoading(t, a)
 	if a.SettingsReady() || a.AccountsState.Accounts.Peek().Ready {
 		t.Error("已淘汰帳本實例填入設定或帳戶")
+	}
+}
+
+func TestAnErrorFromARetiredStoreNeverReachesTheScreen(t *testing.T) {
+	for name, err := range map[string]error{"讀取失敗": errStale, "版本衝突": view.ErrVersionConflict} {
+		t.Run(name, func(t *testing.T) {
+			a := pageApp(t)
+			changeLedger(t, a, at(3, 1, 1))
+			a.Open(screen.TabStats)
+			a.OpenAccount("cash")
+			query := searchFor(t, a, "便當")
+			home, account, stats := a.Reads.Home.Next(), a.Reads.Account.Next(), a.Reads.Stats.Next()
+			req := statsRequest(a)
+			o := overviewRead(a, at(3, 1, 1), "舊店名", "2026-11")
+			o.Request.AccountID, o.Request.Search, o.Request.Stats = "cash", &view.SearchRequest{Query: "便當"}, &req
+
+			a.RetireStore(3)
+			a.MonthReadFailed(home, "2026-11", err)
+			a.SearchReadFailed(query, "便當", err)
+			a.AccountReadFailed(account, "cash", err)
+			a.StatsReadFailed(stats, req, err)
+			a.OverviewReadFailed(o.Seqs, o.Request, err)
+
+			wantLoading(t, a)
+			if got := a.HomeState.Search.Peek().Error; got != "" {
+				t.Errorf("搜尋顯示舊實例的錯誤 %q", got)
+			}
+			if got := a.AccountsState.AccountPage.Peek().Error; got != "" {
+				t.Errorf("付款帳戶顯示舊實例的錯誤 %q", got)
+			}
+			if got := a.AccountsState.Accounts.Peek().Error; got != "" {
+				t.Errorf("帳戶列表顯示舊實例的錯誤 %q", got)
+			}
+			if s := a.StatsNow().Summary(); s.Stage != screen.StatsLoading {
+				t.Errorf("統計顯示舊實例的錯誤：%+v", s)
+			}
+
+			a.MonthReadFailed(a.Reads.Home.Next(), "2026-11", err)
+			if a.HomeState.Home.Peek().Error == "" {
+				t.Error("新實例的錯誤沒有顯示")
+			}
+		})
 	}
 }

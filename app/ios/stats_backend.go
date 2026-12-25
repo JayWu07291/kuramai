@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -95,7 +96,7 @@ func (a *app) reloadStatsDone(done func()) {
 				a.state.StatsReadFailed(seq, *req, err)
 				return
 			}
-			if !a.state.ApplyStatsRead(seq, *req, res) && !res.Stamp.IsZero() && a.state.Reads.Stats.IsCurrent(seq) {
+			if a.state.ApplyStatsRead(seq, *req, res) == screen.ReadAgain {
 				a.reloadStats()
 			}
 		},

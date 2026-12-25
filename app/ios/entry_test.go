@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
 	"github.com/egoist/mygo/ui"
@@ -275,22 +274,12 @@ func TestFailedItemUsageReadRetriesWhenSubcategoryIsSelectedAgain(t *testing.T) 
 		if _, err := a.back.store.Commit(bg, []rules.Change{tx}, noon(), rules.Rates{}); err != nil {
 			t.Fatal(err)
 		}
-		dbPath := a.back.dbPath
-		if err := a.back.store.Close(); err != nil {
-			t.Fatal(err)
-		}
 		tap(t, tt, "記一筆", "午餐")
+		a.backPtr.Store(nil)
 		jobs(a).drain()
 		tt.Frame()
 		noTexts(t, tt, "牛肉麵")
-		reopened, err := ledger.Open(bg, dbPath, ledger.OpenOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		next := *a.back
-		next.store = reopened
-		a.back = &next
-		a.setBackend(&next)
+		a.backPtr.Store(a.back)
 		return a, tt
 	}
 

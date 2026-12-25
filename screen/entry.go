@@ -462,6 +462,9 @@ func (e *Entry) submit(now time.Time) (Submission, error) {
 	if e.HasSecond() && e.Second.blankPeek() {
 		return Submission{}, errors.New("請輸入" + e.SecondLabel())
 	}
+	if e.Kind.Peek() == rules.KindTransfer && (e.AccountID.Peek() == "" || e.ToAccountID.Peek() == "") {
+		return Submission{}, errors.New("轉出和轉入都必須是付款帳戶")
+	}
 	content := e.content(e.Amount.amount())
 	if e.Editing() {
 		tx := e.original.tx

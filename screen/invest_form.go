@@ -172,13 +172,13 @@ func (a *App) SellCostWanted() (SaleTrial, bool) {
 	if f == nil {
 		return SaleTrial{}, false
 	}
-	t := SaleTrial{AccountID: f.AccountID, Date: f.Date.Peek(), TxID: f.txID, Stamp: f.ledger.Peek()}
+	t := ui.Untrack(f.trial)
 	return t, f.costs.want(t)
 }
 
 func (a *App) SellCostRead(t SaleTrial, cost int64, err error) {
 	f := a.AccountsState.SellForm.Peek()
-	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
+	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID || a.ledger.retired.has(t.Stamp.StoreID) {
 		return
 	}
 	c := saleCost{cost: cost}

@@ -298,15 +298,60 @@ func TestASupersededHomeRetryStaysBusyUntilTheNewRefreshFinishes(t *testing.T) {
 }
 
 func TestAReplacedStoreNeverAppliesAnUnfinishedRead(t *testing.T) {
-	a, tt, _ := startedReadingApp(t)
-	hr := holdDB(a)
-	a.reload()
-	hr.runWork(0)
-	hr.hold = false
+	overview := func(stepOnce func(real readStep[view.OverviewResult]) readStep[view.OverviewResult]) func(a *app) {
+		return func(a *app) {
+			first := true
+			a.hooks.overview = func(_ view.OverviewRequest, real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+				if !first {
+					return real
+				}
+				first = false
+				return stepOnce(real)
+			}
+		}
+	}
+	for name, setup := range map[string]func(a *app){
+		"成功": func(*app) {},
+		"失敗": overview(func(readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](errStaleRead, nil)
+		}),
+		"衝突重試": overview(func(real readStep[view.OverviewResult]) readStep[view.OverviewResult] {
+			return scriptedConflict(real, 1, nil, nil, nil)
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, tt, _ := startedReadingApp(t)
+			tap(t, tt, "帳戶")
+			setup(a)
+			hr := holdDB(a)
+			a.reload()
+			hr.runWork(0)
+			hr.hold = false
 
-	ledgerChangeKinds[3].apply(t, a, spend("after-swap", today, "lunch", "", 20_000))
-	hr.release(0)
-	hr.drain()
+			replaceStore(t, a, spend("after-swap", today, "lunch", "", 20_000))
+			hr.release(0)
+			noTexts(t, tt, errStaleRead.Error())
+			hr.drain()
+			tt.Frame()
+			access(t, tt, "現金，$-200")
+			tap(t, tt, "首頁")
+			wantTexts(t, tt, "便當", "小籠包")
+			noTexts(t, tt, errStaleRead.Error())
+		})
+	}
+}
+
+func TestOpeningTheLedgerAgainShowsTheNewStore(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	old := a.back.store
+	t.Cleanup(func() { _ = old.Close() })
+	commitReadingChanges(t, a, spend("more", today, "lunch", "", 20_000))
+	a.start()
+	jobs(a).drain()
 	tt.Frame()
+	if a.back.store == old {
+		t.Fatal("沒有更換帳本實例")
+	}
 	wantTexts(t, tt, "便當", "小籠包")
+	noTexts(t, tt, "載入中")
 }

@@ -245,7 +245,7 @@ func buildTransfer(e Transfer, u usable) (built, error) {
 	if err := checkDate(e.Date, "交易日"); err != nil {
 		return built{}, err
 	}
-	if e.FromAccountID != "" && e.FromAccountID == e.ToAccountID {
+	if e.FromAccountID == e.ToAccountID {
 		return built{}, sameAccount()
 	}
 	from, okFrom := u.paymentAccount(e.FromAccountID)

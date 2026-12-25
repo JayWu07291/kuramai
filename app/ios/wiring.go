@@ -29,10 +29,10 @@ var errNoLedger = errors.New("帳本沒有打開")
 func (a *app) backend() *backend { return a.backPtr.Load() }
 
 func (a *app) setBackend(b *backend) {
-	old := a.backPtr.Swap(b)
-	if old != nil && old.store != nil && (b == nil || b.store == nil || old.store.ID() != b.store.ID()) {
+	if old := a.backend(); old != nil && old.store != nil && (b == nil || b.store == nil || old.store.ID() != b.store.ID()) {
 		a.state.RetireStore(old.store.ID())
 	}
+	a.backPtr.Store(b)
 }
 
 func callDone(done func()) {
@@ -103,7 +103,7 @@ func (a *app) search(text string) {
 				a.state.SearchReadFailed(seq, q, err)
 				return
 			}
-			if !a.state.ApplySearchRead(seq, r.stamp, r.settings, r.found) && !r.stamp.IsZero() && q == a.state.HomeState.SearchQuery.Peek() && a.state.Reads.Search.IsCurrent(seq) {
+			if a.state.ApplySearchRead(seq, r.stamp, r.settings, r.found) == screen.ReadAgain {
 				a.search(q)
 			}
 		},
@@ -111,7 +111,7 @@ func (a *app) search(text string) {
 }
 
 type overviewAttempt struct {
-	seq     uint64
+	seq     screen.ReadSeq
 	readFor readFor
 	reading reading
 	op      readStep[reading]
@@ -144,6 +144,7 @@ func (a *app) start() {
 			return
 		}
 		a.setBackend(b)
+		att.readFor.seqs = a.state.OverviewSeqs()
 		if !a.bg.overview.IsCurrent(att.seq) {
 			return
 		}
@@ -340,7 +341,7 @@ func (a *app) startOverviewRead(b *backend, req view.OverviewRequest) readStep[v
 	return wrapReadOp(req, b.store.StartOverviewRead(req), a.hooks.overview)
 }
 
-func (a *app) overviewReadPlan(seq uint64, f readFor) readPlan[reading] {
+func (a *app) overviewReadPlan(seq screen.ReadSeq, f readFor) readPlan[reading] {
 	stale := orderStale(&a.bg.overview.ReadOrder, seq)
 	return readPlan[reading]{
 		start: func(b *backend) readStep[reading] {
@@ -350,7 +351,7 @@ func (a *app) overviewReadPlan(seq uint64, f readFor) readPlan[reading] {
 		staleUI:    stale,
 		staleRetry: orderStale(&a.state.Reads.Home, f.seqs.Home),
 		onStaleRetry: func() bool {
-			if !a.bg.overview.needsCompletion() {
+			if !a.bg.overview.needsCompletion() && a.state.Reads.Store.IsCurrent(f.seqs.Store) {
 				return false
 			}
 			a.reload()
@@ -388,7 +389,7 @@ func (a *app) reload() { a.scheduleOverview(a.bg.overview.Next()) }
 
 func (a *app) reloadRequired() { a.scheduleOverview(a.bg.overview.nextRequired()) }
 
-func (a *app) scheduleOverview(seq uint64) {
+func (a *app) scheduleOverview(seq screen.ReadSeq) {
 	f := a.readFor()
 	f.seqs.Home = a.state.Reads.Home.Next()
 	scheduleRead(a, a.overviewReadPlan(seq, f))
@@ -423,7 +424,7 @@ func (a *app) reloadMonth(month string) {
 				a.state.MonthReadFailed(seq, month, err)
 				return
 			}
-			if !a.state.ApplyMonthRead(seq, today, res) && !res.Stamp.IsZero() && month == a.state.HomeState.Month.Peek() && a.state.Reads.Home.IsCurrent(seq) {
+			if a.state.ApplyMonthRead(seq, today, res) == screen.ReadAgain {
 				a.reloadMonth(month)
 			}
 		},
@@ -458,7 +459,7 @@ func (a *app) reloadAccountDone(account string, done func()) {
 				a.state.AccountReadFailed(seq, account, err)
 				return
 			}
-			if !a.state.ApplyAccountRead(seq, account, res) && !res.Stamp.IsZero() && account == ui.Untrack(a.state.AccountPageID) && a.state.Reads.Account.IsCurrent(seq) {
+			if a.state.ApplyAccountRead(seq, account, res) == screen.ReadAgain {
 				a.reloadAccount(account)
 			}
 		},

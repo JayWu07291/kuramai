@@ -166,13 +166,13 @@ func (a *App) CashCountWanted() (CashCountTrial, bool) {
 	if f == nil {
 		return CashCountTrial{}, false
 	}
-	t := CashCountTrial{TxID: f.txID, Currency: f.Currency, AccountID: f.AccountID, Date: f.Date.Peek(), Stamp: f.ledger.Peek()}
+	t := ui.Untrack(f.trial)
 	return t, f.tried.want(t)
 }
 
 func (a *App) CashCountTried(t CashCountTrial, r CashCountResult, err error) {
 	f := a.AccountsState.CashCount.Peek()
-	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID {
+	if f == nil || f.AccountID != t.AccountID || f.txID != t.TxID || a.ledger.retired.has(t.Stamp.StoreID) {
 		return
 	}
 	result := trialResult{CashCountResult: r}

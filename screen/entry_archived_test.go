@@ -43,7 +43,7 @@ func TestADefaultAccountArchivedWhileTheEntryIsOpenMustBeChosenAgain(t *testing.
 	}
 	if e.Amount.Display() != "90" || e.Item.Get() != "牛肉麵加蛋" || e.SubcategoryID.Get() != "lunch" || e.MerchantID.Get() != "dintaifung" ||
 		!slices.Equal(e.TagIDs.Get(), []string{"trip"}) || e.Note.Get() != "和同事" || e.Date.Get() != "2026-11-10" {
-		t.Errorf("封存後其餘輸入沒有保留：金額 %q 品項 %q 子類別 %q 店家 %q 標籤 %v 備註 %q 日期 %q",
+		t.Errorf("封存後其餘輸入沒有保留：金額 %q 品項 %q 子類別 %q 店家 %q 標籤 %v 備註 %q 交易日 %q",
 			e.Amount.Display(), e.Item.Get(), e.SubcategoryID.Get(), e.MerchantID.Get(), e.TagIDs.Get(), e.Note.Get(), e.Date.Get())
 	}
 	useSettings(a, archivedSettings("esun"))

@@ -35,7 +35,7 @@ type ledgerState struct {
 	stamp   *ui.Signal[view.ReadStamp]
 	retired *retiredStores
 
-	settings, home, accounts, search, account, stats view.ReadStamp
+	settings, home, accounts, search, account view.ReadStamp
 
 	searchAt      view.ReadStamp
 	accountAt     view.ReadStamp
@@ -65,6 +65,10 @@ func sameLedger(a, b view.ReadStamp) bool {
 
 func (a *App) RetireStore(storeID uint64) {
 	a.ledger.retired.add(storeID)
+	r := &a.Reads
+	for _, order := range []*ReadOrder{&r.Home, &r.Search, &r.Account, &r.Stats, &r.Store} {
+		order.Next()
+	}
 }
 
 func (a *App) SetLedgerStamp(next view.ReadStamp) bool {
@@ -87,20 +91,13 @@ func (a *App) SetLedgerStamp(next view.ReadStamp) bool {
 		a.ledger.accounts = view.ReadStamp{}
 		a.ledger.search = view.ReadStamp{}
 		a.ledger.account = view.ReadStamp{}
-		a.ledger.stats = view.ReadStamp{}
 		a.dropStoreCaches()
 	}
 	return true
 }
 
-func (a *App) observeStamp(stamp view.ReadStamp) (usable bool, current bool) {
-	if stamp.IsZero() {
-		return true, true
-	}
-	if a.ledger.retired.has(stamp.StoreID) {
-		return false, false
-	}
-	return true, a.SetLedgerStamp(stamp)
+func (a *App) acceptsStamp(stamp view.ReadStamp) bool {
+	return !a.ledger.retired.has(stamp.StoreID) && a.SetLedgerStamp(stamp)
 }
 
 func (a *App) dropLedgerCaches() {

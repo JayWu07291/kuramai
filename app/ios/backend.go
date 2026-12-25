@@ -308,13 +308,16 @@ func (r reading) apply(a *app) {
 	st := &a.state
 	req := r.request()
 	if r.err != nil {
-		st.OverviewReadFailed(r.seqs, req, r.err)
-		return
-	}
-	if !st.ApplyOverviewRead(screen.OverviewRead{Seqs: r.seqs, Request: req, Result: r.result, Found: r.found}) {
-		if !r.result.Stamp.IsZero() {
+		if st.OverviewReadFailed(r.seqs, req, r.err) == screen.ReadAgain {
 			a.reloadRequired()
 		}
+		return
+	}
+	switch st.ApplyOverviewRead(screen.OverviewRead{Seqs: r.seqs, Request: req, Result: r.result, Found: r.found}) {
+	case screen.ReadAgain:
+		a.reloadRequired()
+		return
+	case screen.ReadDropped:
 		return
 	}
 	st.SetSyncState(r.paired, r.sync, r.result.Stamp.Version)

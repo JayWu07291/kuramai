@@ -147,7 +147,7 @@ func (e *Entry) useGlobalLast() {
 
 func (a *App) SetItemUsage(key ItemsKey, u rules.ItemUsage) {
 	e := a.EntryState.Entry.Peek()
-	if e == nil || e.SubcategoryID.Peek() != key.SubcategoryID || e.ledger.Peek() != key.Stamp {
+	if e == nil || e.SubcategoryID.Peek() != key.SubcategoryID || e.ledger.Peek() != key.Stamp || a.ledger.retired.has(key.Stamp.StoreID) {
 		return
 	}
 	e.Items.Set(u)

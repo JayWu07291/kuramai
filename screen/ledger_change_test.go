@@ -79,7 +79,7 @@ func TestALedgerChangeRecountsTheBookBalanceAndKeepsTheActualAmount(t *testing.T
 		}
 		a.CashCountTried(after, screen.CashCountResult{BookBalance: 600_000}, nil)
 		if f.BookBalance() != "$600" || f.Difference() != "$200" || f.Actual.Display() != "800" || f.Date.Get() != "2026-11-10" {
-			t.Errorf("重算後帳上餘額 %q 差額 %q 實際金額 %q 日期 %q", f.BookBalance(), f.Difference(), f.Actual.Display(), f.Date.Get())
+			t.Errorf("重算後帳上餘額 %q 差額 %q 實際金額 %q 交易日 %q", f.BookBalance(), f.Difference(), f.Actual.Display(), f.Date.Get())
 		}
 	})
 }
@@ -110,7 +110,7 @@ func TestALedgerChangeRereadsTheSaleCostAndKeepsTheTypedAmounts(t *testing.T) {
 			t.Errorf("成本提示 %q（%v）", hint, bad)
 		}
 		if f.Proceeds.Display() != "32,000" || f.Cost.Display() != "30,000" || f.Date.Get() != "2026-11-10" || !f.CostActive.Get() {
-			t.Errorf("手填內容沒有保留：實收 %q 成本 %q 日期 %q", f.Proceeds.Display(), f.Cost.Display(), f.Date.Get())
+			t.Errorf("手填內容沒有保留：實收 %q 成本 %q 交易日 %q", f.Proceeds.Display(), f.Cost.Display(), f.Date.Get())
 		}
 	})
 }
@@ -172,7 +172,7 @@ func TestALedgerChangeUpdatesTheFrequentItemsAndKeepsTheInput(t *testing.T) {
 		assertItemRows(t, e.FrequentItems(), "鍋貼")
 		if e.Item.Get() != "自己打的品項" || e.Amount.Display() != "90" || e.MerchantID.Get() != "dintaifung" || len(e.TagIDs.Get()) != 1 ||
 			e.Note.Get() != "備註" || e.Date.Get() != "2026-11-10" || e.AccountID.Get() != account {
-			t.Errorf("手動輸入沒有保留：品項 %q 金額 %q 店家 %q 標籤 %v 備註 %q 日期 %q 帳戶 %q",
+			t.Errorf("手動輸入沒有保留：品項 %q 金額 %q 店家 %q 標籤 %v 備註 %q 交易日 %q 帳戶 %q",
 				e.Item.Get(), e.Amount.Display(), e.MerchantID.Get(), e.TagIDs.Get(), e.Note.Get(), e.Date.Get(), e.AccountID.Get())
 		}
 	})
@@ -363,14 +363,14 @@ func TestALedgerChangeRereadsOnlyAnOpenAccountPage(t *testing.T) {
 		changeLedger(t, a, next)
 		a.SetAccounts(pageData())
 		if p := a.AccountsState.AccountPage.Get(); p == nil || p.Ready || len(p.Months) != 0 {
-			t.Errorf("還顯示舊帳本的帳戶明細 %+v", p)
+			t.Errorf("還顯示舊帳本的帳戶交易 %+v", p)
 		}
 		if id, stale := a.AccountWanted(); !stale || id != "cash" {
 			t.Error("帳戶頁開啟時沒有重讀")
 		}
 		a.SetAccountDetail(cashDetail(t))
 		if p := a.AccountsState.AccountPage.Get(); !p.Ready {
-			t.Error("讀到新帳本後沒有顯示明細")
+			t.Error("讀到新帳本後沒有顯示交易")
 		}
 		if _, stale := a.AccountWanted(); stale {
 			t.Error("讀到新帳本後又要重讀")
@@ -378,7 +378,7 @@ func TestALedgerChangeRereadsOnlyAnOpenAccountPage(t *testing.T) {
 		a.CloseAccount()
 		changeLedger(t, a, view.NewReadStamp(next.StoreID, next.Generation, next.Version+1))
 		if _, stale := a.AccountWanted(); stale || a.AccountsState.AccountDetail.Get() != nil {
-			t.Error("帳戶頁關閉後還保留明細或要重讀")
+			t.Error("帳戶頁關閉後還保留交易或要重讀")
 		}
 	})
 }
@@ -410,4 +410,81 @@ func TestAnotherStoreDropsEverythingReadFromTheOldOne(t *testing.T) {
 	if a.OverviewWanted() || !a.HomeState.Home.Get().Ready {
 		t.Error("完整刷新後又要刷新")
 	}
+}
+
+func TestAFormLookupFromARetiredStoreIsRefused(t *testing.T) {
+	next := view.NewReadStamp(8, 1, 1)
+	t.Run("常用品項", func(t *testing.T) {
+		a := lunchEntry(t, screen.Preferences{})
+		changeLedger(t, a, ledgerNow)
+		e := a.EntryState.Entry.Get()
+		key, _ := e.ItemsWanted()
+		a.RetireStore(ledgerNow.StoreID)
+		a.SetItemUsage(key, sampleLunchUsage())
+		if got := itemLabels(e.FrequentItems()); len(got) != 0 {
+			t.Errorf("舊實例的常用品項填入記帳頁：%v", got)
+		}
+		if _, ok := e.ItemsWanted(); !ok {
+			t.Error("舊實例的結果結束了常用品項的等待")
+		}
+		changeLedger(t, a, next)
+		useSettings(a, entrySettings())
+		key, _ = e.ItemsWanted()
+		a.SetItemUsage(key, sampleLunchUsage())
+		if len(e.FrequentItems()) == 0 {
+			t.Error("新實例的常用品項沒有填入")
+		}
+	})
+	lookupErr := errors.New("disk I/O error")
+	t.Run("盤點", func(t *testing.T) {
+		a := accountsApp(t)
+		changeLedger(t, a, ledgerNow)
+		a.OpenCashCount("cash")
+		f := a.AccountsState.CashCount.Get()
+		trial, _ := a.CashCountWanted()
+		a.RetireStore(ledgerNow.StoreID)
+		a.CashCountTried(trial, screen.CashCountResult{BookBalance: 700_000}, nil)
+		if got := f.BookBalance(); got != screen.Unknown {
+			t.Errorf("舊實例的帳上餘額填入盤點：%q", got)
+		}
+		a.CashCountTried(trial, screen.CashCountResult{}, lookupErr)
+		if got := f.TrialError(); got != "" {
+			t.Errorf("盤點顯示舊實例的錯誤 %q", got)
+		}
+		changeLedger(t, a, next)
+		trial, ok := a.CashCountWanted()
+		if !ok {
+			t.Fatal("更換帳本實例後，沒有重算帳上餘額")
+		}
+		a.CashCountTried(trial, screen.CashCountResult{BookBalance: 600_000}, nil)
+		if got := f.BookBalance(); got != "$600" {
+			t.Errorf("新實例的帳上餘額 %q，要 $600", got)
+		}
+	})
+	t.Run("賣出", func(t *testing.T) {
+		a := pageApp(t)
+		changeLedger(t, a, ledgerNow)
+		a.SetAccounts(pageData())
+		a.OpenSell("yuanta")
+		f := a.AccountsState.SellForm.Get()
+		trial, _ := a.SellCostWanted()
+		a.RetireStore(ledgerNow.StoreID)
+		a.SellCostRead(trial, 10_000_000, nil)
+		if hint, _ := f.CostHint(); hint != "" {
+			t.Errorf("舊實例的可用成本填入賣出：%q", hint)
+		}
+		a.SellCostRead(trial, 0, lookupErr)
+		if got := f.CostError(); got != "" {
+			t.Errorf("賣出顯示舊實例的錯誤 %q", got)
+		}
+		changeLedger(t, a, next)
+		trial, ok := a.SellCostWanted()
+		if !ok {
+			t.Fatal("更換帳本實例後，沒有重讀可用成本")
+		}
+		a.SellCostRead(trial, 150_000_000, nil)
+		if hint, _ := f.CostHint(); hint != "賣出日的成本 $150,000" {
+			t.Errorf("新實例的成本提示 %q", hint)
+		}
+	})
 }
