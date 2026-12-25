@@ -14,7 +14,7 @@
 
 ## Agent skills
 - For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE` directly (including via `fastsh` MCP).
-- For `code-review`, run Standards and Spec in parallel via `go run ./cmd/codexreview -base <ref> -job Standards=<file> -job Spec=<file> [-file <path>]` (embeds diff/files, 300s timeout, `-o` capture); if `codex` is unavailable, run two parallel read-only subagents instead.
+- For `code-review`, run Standards and Spec in parallel via `go run ./cmd/codexreview -base <ref> -job Standards=<file> -job Spec=<file> [-file <path>]` (embeds diff/files, 300s timeout, `-o` capture; prefer `fastsh` with `timeout_ms: 150000` over the sandboxed shell, which blocks `~/.codex/config.toml` and network); if `codex` is unavailable, run two parallel read-only subagents instead.
 User-installed skills named in these docs (outside `.agents/skills/`) are installed per agent; if one is missing, follow the doc's own steps and note the missing skill in your report.
 
 ### Issue tracker

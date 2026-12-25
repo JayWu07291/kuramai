@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultModel   = "gpt-6.3-astra"
-	defaultEffort  = "medium"
+	defaultEffort  = "high"
 	defaultTimeout = 300 * time.Second
 	defaultContext = 5
 	waitDelay      = 5 * time.Second
@@ -105,7 +105,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.Var(&opts.jobs, "job", "repeatable prompt job: name=prompt.md or prompt.md (defaults to stdin)")
 	fs.Var(&opts.files, "file", "repeatable repo path to embed from <head>")
 	fs.StringVar(&opts.model, "model", defaultModel, "codex model")
-	fs.StringVar(&opts.effort, "effort", defaultEffort, "codex model_reasoning_effort")
+	fs.StringVar(&opts.effort, "effort", defaultEffort, "codex reasoning effort")
 	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "per-job timeout")
 	fs.IntVar(&opts.contextN, "context", defaultContext, "git diff -U context lines")
 	fs.StringVar(&opts.outDir, "out-dir", "", "parent directory for per-run outputs and logs")
@@ -263,7 +263,7 @@ func codexArgs(opts options, outPath string) []string {
 	return []string{
 		"exec",
 		"-m", opts.model,
-		"-c", "model_reasoning_effort=" + opts.effort,
+		"--effort", opts.effort,
 		"-c", "approval_policy=never",
 		"-s", "read-only",
 		"--ephemeral",
