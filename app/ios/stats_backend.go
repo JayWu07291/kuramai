@@ -132,22 +132,30 @@ func (a *app) reloadStatsDone(done func()) {
 	f := ui.Untrack(a.statsFor)
 	req := f.request()
 	if req == nil {
+		a.stats.seq.Add(1)
 		callDone(done)
 		return
 	}
-	a.stats.seq++
-	seq := a.stats.seq
-	scheduleRead(a, func(b *backend) readStep[view.StatsResult] {
-		return b.startStatsRead(*req)
-	}, func() bool {
-		return seq != a.stats.seq || f.key() != ui.Untrack(a.statsFor).key()
-	}, func(res view.StatsResult, err error) {
-		if err != nil {
-			applyStatsError(&a.state, f, err)
-			return
-		}
-		applyStatsResult(&a.state, f, res)
-	}, done)
+	seq := a.stats.seq.Add(1)
+	scheduleRead(a, readPlan[view.StatsResult]{
+		start: func(b *backend) readStep[view.StatsResult] {
+			return b.startStatsRead(*req)
+		},
+		staleDB: func() bool {
+			return a.stats.seq.Load() != seq
+		},
+		staleUI: func() bool {
+			return a.stats.seq.Load() != seq || f.key() != ui.Untrack(a.statsFor).key()
+		},
+		apply: func(res view.StatsResult, err error) {
+			if err != nil {
+				applyStatsError(&a.state, f, err)
+				return
+			}
+			applyStatsResult(&a.state, f, res)
+		},
+		done: done,
+	})
 }
 
 func (a *app) retryStats() {

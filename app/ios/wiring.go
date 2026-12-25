@@ -61,39 +61,62 @@ func (a *app) ioDBDone(work func(ctx context.Context, b *backend), then func(), 
 }
 
 func (a *app) readFor() readFor {
-	return readFor{month: a.state.HomeState.Month.Peek(), today: a.today(), query: a.state.HomeState.SearchQuery.Peek(), account: a.state.AccountPageID(), stats: ui.Untrack(a.statsFor)}
+	return readFor{
+		month:    a.state.HomeState.Month.Peek(),
+		monthSeq: a.bg.monthSeq.Load(),
+		today:    a.today(),
+		query:    a.state.HomeState.SearchQuery.Peek(),
+		account:  a.state.AccountPageID(),
+		stats:    ui.Untrack(a.statsFor),
+	}
 }
 
 func (a *app) search(text string) {
 	q, ok := a.state.SearchFor(text)
 	if !ok {
+		a.home.searchSeq.Add(1)
 		return
 	}
-	a.home.searchSeq++
-	seq := a.home.searchSeq
-	scheduleRead(a, func(b *backend) readStep[view.SearchResult] {
-		return b.startSearchRead(view.SearchRequest{Query: q, Limit: ledger.NoLimit})
-	}, func() bool {
-		return seq != a.home.searchSeq || q != a.state.HomeState.SearchQuery.Peek()
-	}, func(res view.SearchResult, err error) {
-		if err != nil {
-			a.state.SearchFailed(q, readError(err))
-			return
-		}
-		a.state.ShowSearch(screen.BuildSearch(q, res.Rows, res.Settings))
-	}, nil)
+	seq := a.home.searchSeq.Add(1)
+	scheduleRead(a, readPlan[view.SearchResult]{
+		start: func(b *backend) readStep[view.SearchResult] {
+			return b.startSearchRead(view.SearchRequest{Query: q, Limit: ledger.NoLimit})
+		},
+		staleDB: func() bool {
+			return a.home.searchSeq.Load() != seq
+		},
+		staleUI: func() bool {
+			return a.home.searchSeq.Load() != seq || q != a.state.HomeState.SearchQuery.Peek()
+		},
+		apply: func(res view.SearchResult, err error) {
+			if err != nil {
+				a.state.SearchFailed(q, readError(err))
+				return
+			}
+			a.state.ShowSearch(screen.BuildSearch(q, res.Rows, res.Settings))
+		},
+	})
+}
+
+type overviewAttempt struct {
+	seq     uint64
+	readFor readFor
+	reading reading
+	op      readStep[reading]
+	retry   bool
+}
+
+func (att *overviewAttempt) step(ctx context.Context, a *app, b *backend) {
+	att.op = &overviewReadStep{b: b, f: att.readFor, op: a.startOverviewRead(b, att.readFor.request())}
+	att.reading, att.retry, _ = att.op.Step(ctx)
 }
 
 func (a *app) start() {
 	if a.run == nil {
 		return
 	}
-	seq := a.bg.overviewSeq.Add(1)
-	f := a.readFor()
+	att := overviewAttempt{seq: a.bg.overviewSeq.Add(1), readFor: a.readFor()}
 	var b *backend
-	var op readStep[view.OverviewResult]
-	var r reading
-	var retry bool
 	var openErr error
 	a.run.doDB(func(ctx context.Context) {
 		b, openErr = openBackend(ctx, backendConfig{
@@ -103,11 +126,10 @@ func (a *app) start() {
 			return
 		}
 		a.setBackend(b)
-		if a.bg.overviewSeq.Load() != seq {
+		if a.bg.overviewSeq.Load() != att.seq {
 			return
 		}
-		op = a.startOverviewRead(b, f.request())
-		r, retry = b.read(ctx, f, op)
+		att.step(ctx, a, b)
 	}, func() {
 		a.shell.openFailed = openErr != nil
 		if openErr != nil {
@@ -118,7 +140,7 @@ func (a *app) start() {
 			return
 		}
 		a.back = b
-		a.applyOrRetryReading(seq, f, r, op, retry, a.retryDone)
+		a.applyOrRetryReading(att, a.retryDone)
 		a.syncNow()
 	})
 }
@@ -302,46 +324,44 @@ func (a *app) startOverviewRead(b *backend, req view.OverviewRequest) readStep[v
 	return b.store.StartOverviewRead(req)
 }
 
+func (a *app) overviewReadPlan(seq uint64, f readFor, done func()) readPlan[reading] {
+	stale := func() bool { return a.bg.overviewSeq.Load() != seq }
+	return readPlan[reading]{
+		start: func(b *backend) readStep[reading] {
+			return &overviewReadStep{b: b, f: f, op: a.startOverviewRead(b, f.request())}
+		},
+		staleDB: stale,
+		staleUI: stale,
+		apply: func(r reading, _ error) {
+			r.apply(&a.state, a.bg.monthSeq.Load())
+		},
+		done: done,
+	}
+}
+
 func (a *app) reload() {
 	a.reloadWith(nil)
 }
 
 func (a *app) reloadWith(done func()) {
 	seq := a.bg.overviewSeq.Add(1)
-	f := a.readFor()
-	a.stepOverviewAttempt(seq, f, nil, done)
+	scheduleRead(a, a.overviewReadPlan(seq, a.readFor(), done))
 }
 
-func (a *app) stepOverviewAttempt(seq uint64, f readFor, op readStep[view.OverviewResult], done func()) {
-	var r reading
-	var retry bool
-	a.ioDBDone(func(ctx context.Context, b *backend) {
-		if a.bg.overviewSeq.Load() != seq {
-			return
-		}
-		if op == nil {
-			op = a.startOverviewRead(b, f.request())
-		}
-		r, retry = b.read(ctx, f, op)
-	}, func() {
-		a.applyOrRetryReading(seq, f, r, op, retry, done)
-	}, done)
-}
-
-func (a *app) applyOrRetryReading(seq uint64, f readFor, r reading, op readStep[view.OverviewResult], retry bool, done func()) {
-	if a.bg.overviewSeq.Load() != seq {
+func (a *app) applyOrRetryReading(att overviewAttempt, done func()) {
+	if a.bg.overviewSeq.Load() != att.seq {
 		callDone(done)
 		return
 	}
-	if retry && op != nil {
-		a.stepOverviewAttempt(seq, f, op, done)
+	if att.retry && att.op != nil {
+		continueRead(a, att.op, a.overviewReadPlan(att.seq, att.readFor, done))
 		return
 	}
-	if errors.Is(r.err, context.Canceled) {
+	if errors.Is(att.reading.err, context.Canceled) {
 		callDone(done)
 		return
 	}
-	r.apply(&a.state)
+	att.reading.apply(&a.state, a.bg.monthSeq.Load())
 	callDone(done)
 }
 
@@ -360,32 +380,19 @@ func (a *app) startMonthRead(b *backend, req view.MonthRequest) readStep[view.Mo
 func (a *app) reloadMonth(month string) {
 	seq := a.bg.monthSeq.Add(1)
 	today := a.today()
-	a.stepMonthAttempt(seq, month, today, nil)
-}
-
-func (a *app) stepMonthAttempt(seq uint64, month, today string, op readStep[view.MonthResult]) {
-	var r monthReading
-	var retry bool
-	a.ioDB(func(ctx context.Context, b *backend) {
-		if a.bg.monthSeq.Load() != seq {
-			return
-		}
-		if op == nil {
-			op = a.startMonthRead(b, view.MonthRequest{Month: month, Today: today})
-		}
-		r, retry = b.readMonth(ctx, month, today, op)
-	}, func() {
-		if a.bg.monthSeq.Load() != seq || month != a.state.HomeState.Month.Peek() {
-			return
-		}
-		if retry && op != nil {
-			a.stepMonthAttempt(seq, month, today, op)
-			return
-		}
-		if errors.Is(r.err, context.Canceled) {
-			return
-		}
-		r.apply(&a.state)
+	scheduleRead(a, readPlan[view.MonthResult]{
+		start: func(b *backend) readStep[view.MonthResult] {
+			return a.startMonthRead(b, view.MonthRequest{Month: month, Today: today})
+		},
+		staleDB: func() bool {
+			return a.bg.monthSeq.Load() != seq
+		},
+		staleUI: func() bool {
+			return a.bg.monthSeq.Load() != seq || month != a.state.HomeState.Month.Peek()
+		},
+		apply: func(res view.MonthResult, err error) {
+			applyMonthResult(&a.state, month, today, res, err)
+		},
 	})
 }
 
@@ -395,18 +402,26 @@ func (a *app) reloadAccount(account string) {
 
 func (a *app) reloadAccountDone(account string, done func()) {
 	if account == "" {
+		a.accounts.seq.Add(1)
 		callDone(done)
 		return
 	}
-	a.accounts.seq++
-	seq := a.accounts.seq
-	scheduleRead(a, func(b *backend) readStep[view.AccountResult] {
-		return b.startAccountRead(view.AccountRequest{AccountID: account})
-	}, func() bool {
-		return seq != a.accounts.seq || account != ui.Untrack(a.state.AccountPageID)
-	}, func(res view.AccountResult, err error) {
-		applyAccountResult(&a.state, account, res, err)
-	}, done)
+	seq := a.accounts.seq.Add(1)
+	scheduleRead(a, readPlan[view.AccountResult]{
+		start: func(b *backend) readStep[view.AccountResult] {
+			return b.startAccountRead(view.AccountRequest{AccountID: account})
+		},
+		staleDB: func() bool {
+			return a.accounts.seq.Load() != seq
+		},
+		staleUI: func() bool {
+			return a.accounts.seq.Load() != seq || account != ui.Untrack(a.state.AccountPageID)
+		},
+		apply: func(res view.AccountResult, err error) {
+			applyAccountResult(&a.state, account, res, err)
+		},
+		done: done,
+	})
 }
 
 func (a *app) retryAccount() {
@@ -468,12 +483,8 @@ func (a *app) write(sub screen.Submission, saved string, done func(error)) {
 }
 
 func (a *app) writeStep(req *writeReq) {
-	seq := a.bg.overviewSeq.Add(1)
-	f := a.readFor()
+	att := overviewAttempt{readFor: a.readFor()}
 	err := errNoLedger
-	var rd reading
-	var op readStep[view.OverviewResult]
-	var retry bool
 	var required []rules.RateDay
 	needsFill := len(req.sub.Unavailable) > 0
 	a.run.doDB(func(ctx context.Context) {
@@ -488,10 +499,8 @@ func (a *app) writeStep(req *writeReq) {
 				_, err = b.store.Commit(ctx, req.sub.Changes, req.now, req.rates)
 			}
 			if err == nil {
-				if a.bg.overviewSeq.Load() == seq {
-					op = a.startOverviewRead(b, f.request())
-					rd, retry = b.read(ctx, f, op)
-				}
+				att.seq = a.bg.overviewSeq.Add(1)
+				att.step(ctx, a, b)
 				return
 			}
 			optional, reqDays, ok := splitMissingRates(err)
@@ -541,7 +550,7 @@ func (a *app) writeStep(req *writeReq) {
 				ferr = b.rates.FetchBatch(ctx, required, &req.rates)
 			}, func() {
 				if ferr != nil {
-					a.finishWrite(ferr, seq, f, rd, op, retry, req, false)
+					a.finishWrite(ferr, att, req, false)
 					return
 				}
 				req.retried = true
@@ -549,18 +558,18 @@ func (a *app) writeStep(req *writeReq) {
 			})
 			return
 		}
-		a.finishWrite(err, seq, f, rd, op, retry, req, needsFill)
+		a.finishWrite(err, att, req, needsFill)
 	})
 }
 
-func (a *app) finishWrite(err error, seq uint64, f readFor, r reading, op readStep[view.OverviewResult], retry bool, req *writeReq, needsFill bool) {
+func (a *app) finishWrite(err error, att overviewAttempt, req *writeReq, needsFill bool) {
 	a.bg.writing--
 	req.done(err)
 	if err != nil {
 		a.platform.Haptic(HapticError)
 		a.showError("沒有存成：" + err.Error())
 	} else {
-		a.applyOrRetryReading(seq, f, r, op, retry, nil)
+		a.applyOrRetryReading(att, nil)
 		if req.saved != "" {
 			a.showToast(req.saved)
 		}

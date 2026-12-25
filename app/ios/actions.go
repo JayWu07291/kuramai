@@ -50,7 +50,7 @@ type accountsUI struct {
 	openingShake   *ui.Animated
 	dateDialogOpen bool
 	busy           *ui.Signal[bool]
-	seq            uint64
+	seq            atomic.Uint64
 }
 
 type categoriesUI struct {
@@ -69,7 +69,7 @@ type homeUI struct {
 	dayDir         float32
 	flyGen         int
 	cancelPick     func()
-	searchSeq      uint64
+	searchSeq      atomic.Uint64
 }
 
 type pendingWrite struct {
@@ -265,7 +265,7 @@ func (a *app) archiveAndLeave() {
 		}
 		closed = true
 		a.state.CloseAccountForms()
-		a.state.CloseAccount()
+		a.closeAccount()
 		a.accounts.settleOpen.Set(false)
 	}
 	pw := a.newPendingWrite(func() {

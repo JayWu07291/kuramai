@@ -622,7 +622,7 @@ func TestForeignWriteUsesCachedRateWithoutPendingFill(t *testing.T) {
 
 func TestStaleMonthReadingErrorDoesNotOverwriteNewMonth(t *testing.T) {
 	a, tt := startedApp(t, func(*app) {})
-	reading{readFor: readFor{month: "2026-10"}, err: errors.New("stale read error")}.apply(&a.state)
+	reading{readFor: readFor{month: "2026-10"}, err: errors.New("stale read error")}.apply(&a.state, a.bg.monthSeq.Load())
 	tt.Frame()
 	noTexts(t, tt, "讀不到這個月的帳")
 }

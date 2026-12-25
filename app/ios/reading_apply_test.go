@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/ledger"
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -425,4 +428,128 @@ func TestReadingApplyStaleMonthDoesNotPopulateUnreceivedMonth(t *testing.T) {
 
 	wantTexts(t, tt, "2026 年 10 月", "載入中")
 	noTexts(t, tt, "十一月舊便當", "2026 年 11 月", "小籠包")
+}
+
+func TestReadingApplyStaleSameMonthOverviewDoesNotOverwriteNewerMonth(t *testing.T) {
+	t.Run("過期同月完整刷新成功不覆蓋新十月資料與預算", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "tx-oct-old",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-15",
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "舊十月拉麵",
+					Amount:           180_000,
+					Currency:         "TWD",
+				},
+			},
+			rules.SaveBudget{Budget: rules.Budget{Total: 1_000_000}},
+		)
+
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・舊十月拉麵")
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆十月完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		commitReadingChanges(t, a,
+			rules.NewTransaction{
+				TxID:      "tx-oct-new",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-20",
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "新十月牛肉麵",
+					Amount:           320_000,
+					Currency:         "TWD",
+				},
+			},
+			rules.SaveBudget{Budget: rules.Budget{Total: 2_000_000}},
+		)
+
+		hr.hold = false
+		a.showMonth("2026-09")
+		a.showMonth("2026-10")
+		hr.drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・新十月牛肉麵")
+
+		click(t, tt, "月結餘 $-500，點一下切換到預算")
+		tt.Frame()
+		wantTexts(t, tt, "剩餘預算", "$1,500")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・新十月牛肉麵", "剩餘預算", "$1,500")
+		noTexts(t, tt, "$820")
+	})
+
+	t.Run("過期同月完整刷新失敗不覆蓋新十月畫面", func(t *testing.T) {
+		a, tt, _ := startedReadingApp(t,
+			rules.NewTransaction{
+				TxID:      "tx-oct-ok",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date:             "2026-10-15",
+					SubcategoryID:    "lunch",
+					MerchantID:       "bakery",
+					PaymentAccountID: "cash",
+					PaymentMethod:    rules.MethodCash,
+					Item:             "十月正常便當",
+					Amount:           150_000,
+					Currency:         "TWD",
+				},
+			},
+		)
+
+		a.showMonth("2026-10")
+		jobs(a).drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
+
+		a.overviewOp = func(_ *ledger.Store, _ view.OverviewRequest) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](errors.New("stale oct overview boom"), nil)
+		}
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆失敗的十月完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		a.showMonth("2026-09")
+		a.showMonth("2026-10")
+		hr.drain()
+		tt.Advance(settleTime)
+		tt.Frame()
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
+		noTexts(t, tt, "讀不到這個月的帳", "stale oct overview boom")
+
+		hr.release(0)
+		tt.Frame()
+
+		wantTexts(t, tt, "2026 年 10 月", "麵包店・十月正常便當")
+		noTexts(t, tt, "讀不到這個月的帳", "stale oct overview boom")
+	})
 }

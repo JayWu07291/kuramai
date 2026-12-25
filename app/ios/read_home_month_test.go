@@ -3,38 +3,19 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
 )
-
-type scriptedStep[T any] struct {
-	real  readStep[T]
-	steps int
-	on    func(ctx context.Context, n int, real readStep[T]) (T, bool, error)
-}
-
-func (s *scriptedStep[T]) Step(ctx context.Context) (T, bool, error) {
-	s.steps++
-	return s.on(ctx, s.steps, s.real)
-}
-
-type ctxDBRunner struct {
-	*testRunner
-	ctx func() context.Context
-}
-
-func (r *ctxDBRunner) doDB(work func(ctx context.Context), then func()) {
-	r.jobs = append(r.jobs, testJob{net: false, run: func() {
-		work(r.ctx())
-		then()
-	}})
-}
 
 func TestMonthSwitchFirstRenderShowsUpdatedMerchantAndBudget(t *testing.T) {
 	a, tt, base := startedReadingApp(t,
@@ -88,32 +69,22 @@ func TestMonthSwitchConflictReschedulesAfterQueuedWriteAndRecovers(t *testing.T)
 	var order []string
 	a.monthOp = func(store *ledger.Store, req view.MonthRequest) readStep[view.MonthResult] {
 		created++
-		return &scriptedStep[view.MonthResult]{
-			real: store.StartMonthRead(req),
-			on: func(ctx context.Context, n int, real readStep[view.MonthResult]) (view.MonthResult, bool, error) {
-				stepCalls++
-				if n == 1 {
-					order = append(order, "month-step-1")
-					return view.MonthResult{}, true, view.ErrVersionConflict
-				}
+		return conflictStep(store.StartMonthRead(req), 1, &stepCalls, func(n int) {
+			if n == 1 {
+				order = append(order, "month-step-1")
+			} else {
 				order = append(order, "month-step-2")
-				return real.Step(ctx)
-			},
-		}
+			}
+		})
 	}
 
 	a.showMonth("2026-10")
-	a.run.doDB(func(ctx context.Context) {
-		order = append(order, "queued-write")
-		if _, err := a.back.store.Commit(ctx, []rules.Change{
-			rules.NewTransaction{TxID: "queued-oct", CreatedAt: noon(), Entry: rules.Expense{
-				Date: "2026-10-18", Item: "排隊寫入拉麵", SubcategoryID: "lunch",
-				PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 220_000, Currency: "TWD",
-			}},
-		}, noon(), rules.Rates{}); err != nil {
-			t.Errorf("排隊寫入失敗：%v", err)
-		}
-	}, func() {})
+	enqueueDBCommit(t, a, &order, "queued-write", rules.NewTransaction{
+		TxID: "queued-oct", CreatedAt: noon(), Entry: rules.Expense{
+			Date: "2026-10-18", Item: "排隊寫入拉麵", SubcategoryID: "lunch",
+			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 220_000, Currency: "TWD",
+		},
+	})
 
 	tt.Frame()
 	wantTexts(t, tt, "2026 年 10 月", "載入中")
@@ -153,14 +124,8 @@ func TestMonthSwitchObeysRetryFlagExhaustionAndManualRetry(t *testing.T) {
 	t.Run("retry=false 立即停止不自行重試", func(t *testing.T) {
 		a, tt := startedApp(t, func(*app) {})
 		var steps int
-		a.monthOp = func(store *ledger.Store, req view.MonthRequest) readStep[view.MonthResult] {
-			return &scriptedStep[view.MonthResult]{
-				real: store.StartMonthRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.MonthResult]) (view.MonthResult, bool, error) {
-					steps++
-					return view.MonthResult{}, false, view.ErrVersionConflict
-				},
-			}
+		a.monthOp = func(_ *ledger.Store, _ view.MonthRequest) readStep[view.MonthResult] {
+			return errorStep[view.MonthResult](view.ErrVersionConflict, &steps)
 		}
 
 		a.showMonth("2026-10")
@@ -181,13 +146,7 @@ func TestMonthSwitchObeysRetryFlagExhaustionAndManualRetry(t *testing.T) {
 
 		var steps int
 		a.monthOp = func(store *ledger.Store, req view.MonthRequest) readStep[view.MonthResult] {
-			return &scriptedStep[view.MonthResult]{
-				real: store.StartMonthRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.MonthResult]) (view.MonthResult, bool, error) {
-					steps++
-					return view.MonthResult{}, n < ledger.MaxReadAttempts, view.ErrVersionConflict
-				},
-			}
+			return conflictStep(store.StartMonthRead(req), ledger.MaxReadAttempts, &steps, nil)
 		}
 
 		a.showMonth("2026-10")
@@ -361,18 +320,13 @@ func TestOverviewConflictReschedulesAfterQueuedWriteAndSkipsSyncMeta(t *testing.
 	var order []string
 	a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
 		created++
-		return &scriptedStep[view.OverviewResult]{
-			real: store.StartOverviewRead(req),
-			on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-				stepCalls++
-				if n == 1 {
-					order = append(order, "overview-step-1")
-					return view.OverviewResult{}, true, view.ErrVersionConflict
-				}
+		return conflictStep(store.StartOverviewRead(req), 1, &stepCalls, func(n int) {
+			if n == 1 {
+				order = append(order, "overview-step-1")
+			} else {
 				order = append(order, "overview-step-2")
-				return real.Step(ctx)
-			},
-		}
+			}
+		})
 	}
 
 	a.state.ShowMonth("2026-11")
@@ -380,17 +334,12 @@ func TestOverviewConflictReschedulesAfterQueuedWriteAndSkipsSyncMeta(t *testing.
 	wantTexts(t, tt, "載入中")
 
 	a.reload()
-	a.run.doDB(func(ctx context.Context) {
-		order = append(order, "queued-write")
-		if _, err := a.back.store.Commit(ctx, []rules.Change{
-			rules.NewTransaction{TxID: "queued-nov", CreatedAt: noon(), Entry: rules.Expense{
-				Date: "2026-11-08", Item: "排隊便當", SubcategoryID: "lunch",
-				PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 160_000, Currency: "TWD",
-			}},
-		}, noon(), rules.Rates{}); err != nil {
-			t.Errorf("排隊寫入失敗：%v", err)
-		}
-	}, func() {})
+	enqueueDBCommit(t, a, &order, "queued-write", rules.NewTransaction{
+		TxID: "queued-nov", CreatedAt: noon(), Entry: rules.Expense{
+			Date: "2026-11-08", Item: "排隊便當", SubcategoryID: "lunch",
+			PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 160_000, Currency: "TWD",
+		},
+	})
 
 	if !jobs(a).stepDB() {
 		t.Fatal("沒有執行首頁首輪讀取")
@@ -430,14 +379,8 @@ func TestOverviewObeysRetryFlagExhaustionAndManualRetry(t *testing.T) {
 	t.Run("retry=false 立即停止不自行重試", func(t *testing.T) {
 		a, tt := startedApp(t, func(*app) {})
 		var steps int
-		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
-			return &scriptedStep[view.OverviewResult]{
-				real: store.StartOverviewRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-					steps++
-					return view.OverviewResult{}, false, view.ErrVersionConflict
-				},
-			}
+		a.overviewOp = func(_ *ledger.Store, _ view.OverviewRequest) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](view.ErrVersionConflict, &steps)
 		}
 
 		a.state.ShowMonth("2026-11")
@@ -459,13 +402,7 @@ func TestOverviewObeysRetryFlagExhaustionAndManualRetry(t *testing.T) {
 
 		var steps int
 		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
-			return &scriptedStep[view.OverviewResult]{
-				real: store.StartOverviewRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-					steps++
-					return view.OverviewResult{}, n < ledger.MaxReadAttempts, view.ErrVersionConflict
-				},
-			}
+			return conflictStep(store.StartOverviewRead(req), ledger.MaxReadAttempts, &steps, nil)
 		}
 
 		a.state.ShowMonth("2026-11")
@@ -497,15 +434,7 @@ func TestOverviewObeysRetryFlagExhaustionAndManualRetry(t *testing.T) {
 		}
 
 		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
-			return &scriptedStep[view.OverviewResult]{
-				real: store.StartOverviewRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-					if n == 1 {
-						return view.OverviewResult{}, true, view.ErrVersionConflict
-					}
-					return real.Step(ctx)
-				},
-			}
+			return conflictStep(store.StartOverviewRead(req), 1, nil, nil)
 		}
 
 		click(t, tt, "重試")
@@ -615,16 +544,7 @@ func TestWriteStepAndStartShareSingleOverviewReadOp(t *testing.T) {
 		var steps int
 		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
 			created++
-			return &scriptedStep[view.OverviewResult]{
-				real: store.StartOverviewRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-					steps++
-					if n == 1 {
-						return view.OverviewResult{}, true, view.ErrVersionConflict
-					}
-					return real.Step(ctx)
-				},
-			}
+			return conflictStep(store.StartOverviewRead(req), 1, &steps, nil)
 		}
 
 		tap(t, tt, "記一筆", "午餐")
@@ -711,16 +631,7 @@ func TestWriteStepAndStartShareSingleOverviewReadOp(t *testing.T) {
 		var steps int
 		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
 			created++
-			return &scriptedStep[view.OverviewResult]{
-				real: store.StartOverviewRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-					steps++
-					if n == 1 {
-						return view.OverviewResult{}, true, view.ErrVersionConflict
-					}
-					return real.Step(ctx)
-				},
-			}
+			return conflictStep(store.StartOverviewRead(req), 1, &steps, nil)
 		}
 
 		click(t, tt, "重試")
@@ -764,13 +675,7 @@ func TestOverviewConflictExhaustionFailsActiveStatsTab(t *testing.T) {
 
 	var steps int
 	a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
-		return &scriptedStep[view.OverviewResult]{
-			real: store.StartOverviewRead(req),
-			on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-				steps++
-				return view.OverviewResult{}, n < ledger.MaxReadAttempts, view.ErrVersionConflict
-			},
-		}
+		return conflictStep(store.StartOverviewRead(req), ledger.MaxReadAttempts, &steps, nil)
 	}
 
 	a.reload()
@@ -834,13 +739,8 @@ func TestOverviewNonConflictErrorPreservesActiveStatsTab(t *testing.T) {
 		tt.Advance(settleTime)
 		wantTexts(t, tt, "總支出", "$100", "飲食")
 
-		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
-			return &scriptedStep[view.OverviewResult]{
-				real: store.StartOverviewRead(req),
-				on: func(ctx context.Context, n int, real readStep[view.OverviewResult]) (view.OverviewResult, bool, error) {
-					return view.OverviewResult{}, false, errors.New("overview disk error")
-				},
-			}
+		a.overviewOp = func(_ *ledger.Store, _ view.OverviewRequest) readStep[view.OverviewResult] {
+			return errorStep[view.OverviewResult](errors.New("overview disk error"), nil)
 		}
 
 		a.reload()
@@ -853,5 +753,107 @@ func TestOverviewNonConflictErrorPreservesActiveStatsTab(t *testing.T) {
 		click(t, tt, "首頁")
 		tt.Frame()
 		wantTexts(t, tt, "讀不到這個月的帳", "overview disk error")
+	})
+}
+
+func TestFailedWriteDoesNotSuppressInFlightOverview(t *testing.T) {
+	t.Run("直接提交失敗不取消進行中的完整刷新", func(t *testing.T) {
+		a, tt := startedApp(t, func(*app) {})
+		commitExpense(t, a, "ov-keep-direct", today, "直接失敗後仍顯示便當", 145_000)
+
+		var steps int
+		a.overviewOp = func(store *ledger.Store, req view.OverviewRequest) readStep[view.OverviewResult] {
+			return conflictStep(store.StartOverviewRead(req), 1, &steps, nil)
+		}
+
+		a.state.ShowMonth("2026-11")
+		a.reload()
+		if !jobs(a).stepDB() {
+			t.Fatal("沒有執行完整刷新第 1 輪")
+		}
+		if steps != 1 {
+			t.Fatalf("完整刷新應執行 1 步，實際 %d", steps)
+		}
+
+		var writeErr error
+		a.write(screen.Submission{
+			ID:      screen.NewID(),
+			Changes: []rules.Change{rules.DeleteTransaction{TxID: "missing-tx"}},
+		}, "已刪除", func(err error) { writeErr = err })
+
+		jobs(a).drain()
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		if writeErr == nil {
+			t.Fatal("預期直接提交失敗，實際成功")
+		}
+		if steps != 2 {
+			t.Fatalf("寫入失敗後進行中的完整刷新應繼續完成，實際執行 %d 步", steps)
+		}
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "直接失敗後仍顯示便當", "$-145")
+	})
+
+	t.Run("缺匯率抓取失敗不取消進行中的完整刷新", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "rate boom", http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+
+		a, tt := startedApp(t, func(a *app) {
+			a.rates = rates.New(rates.Config{Now: noon, URLs: []string{srv.URL + "/{tag}/{code}"}})
+		})
+		pastDate := "2026-11-10"
+		if _, err := a.back.store.Commit(bg, []rules.Change{
+			rules.NewTransaction{
+				TxID:      "pending-jpy",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date: pastDate, SubcategoryID: "lunch", PaymentAccountID: "cash-jpy",
+					PaymentMethod: rules.MethodCash, Item: "東京拉麵", Amount: 1_000_000, Currency: "JPY",
+				},
+			},
+			rules.NewTransaction{
+				TxID:      "ov-keep-rate",
+				CreatedAt: noon(),
+				Entry: rules.Expense{
+					Date: today, SubcategoryID: "lunch", PaymentAccountID: "cash",
+					PaymentMethod: rules.MethodCash, Item: "匯率失敗後仍顯示便當", Amount: 165_000, Currency: "TWD",
+				},
+			},
+		}, noon(), rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: pastDate}}}); err != nil {
+			t.Fatal(err)
+		}
+
+		hr := &holdDBRunner{testRunner: jobs(a), hold: true}
+		a.run = hr
+		a.state.ShowMonth("2026-11")
+		a.reload()
+		if len(hr.held) != 1 {
+			t.Fatalf("應暫停 1 筆完整刷新，實際 %d", len(hr.held))
+		}
+		hr.runWork(0)
+
+		hr.hold = false
+		var writeErr error
+		a.write(screen.Submission{
+			ID:      screen.NewID(),
+			Changes: []rules.Change{rules.FillEstimate{TxID: "pending-jpy"}},
+		}, "已補算", func(err error) { writeErr = err })
+		hr.drain()
+
+		if writeErr == nil {
+			t.Fatal("預期匯率抓取失敗，實際成功")
+		}
+
+		hr.release(0)
+		tt.Frame()
+		tt.Advance(settleTime)
+		tt.Frame()
+
+		noTexts(t, tt, "載入中", "讀不到這個月的帳")
+		wantTexts(t, tt, "匯率失敗後仍顯示便當", "$-165")
 	})
 }

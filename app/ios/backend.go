@@ -226,6 +226,7 @@ func fillCachedRates(client *rates.Client, days []rules.RateDay, dst *rules.Rate
 
 type readFor struct {
 	month, today, query, account string
+	monthSeq                     uint64
 	stats                        statsFor
 }
 
@@ -276,6 +277,17 @@ func (b *backend) syncMeta() (ksync.SyncState, string, bool, error) {
 	return st, keyID, paired, err
 }
 
+type overviewReadStep struct {
+	b  *backend
+	f  readFor
+	op readStep[view.OverviewResult]
+}
+
+func (s *overviewReadStep) Step(ctx context.Context) (reading, bool, error) {
+	r, retry := s.b.read(ctx, s.f, s.op)
+	return r, retry, r.err
+}
+
 func (b *backend) read(ctx context.Context, f readFor, op readStep[view.OverviewResult]) (reading, bool) {
 	res, retry, err := op.Step(ctx)
 	if retry {
@@ -312,10 +324,11 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 	return r, false
 }
 
-func (r reading) apply(st *screen.App) {
+func (r reading) apply(st *screen.App, currentMonthSeq uint64) {
+	monthMatches := r.month == st.HomeState.Month.Peek() && r.monthSeq == currentMonthSeq
 	if r.err != nil {
 		err := readError(r.err)
-		if r.month == st.HomeState.Month.Peek() {
+		if monthMatches {
 			st.SetHomeError(err.Error())
 		}
 		st.AccountsFailed(err)
@@ -329,7 +342,7 @@ func (r reading) apply(st *screen.App) {
 	}
 	st.SetSettings(r.settings, r.subUses, r.mtUses)
 	st.RefreshSettingsDomains()
-	if !st.SetHomeMonth(r.home) {
+	if !monthMatches || !st.SetHomeMonth(r.home) {
 		st.RefreshHome()
 	}
 	st.SetAccounts(r.accounts)
@@ -343,7 +356,7 @@ func (r reading) apply(st *screen.App) {
 	if r.today == today {
 		st.SetStreak(r.streak)
 	}
-	if r.month == st.HomeState.Month.Peek() && r.today == today {
+	if monthMatches && r.today == today {
 		st.SetBudget(r.budget)
 	}
 	switch {
@@ -382,44 +395,18 @@ func (r syncReading) apply(st *screen.App) {
 	st.SetSyncKey(r.keyID)
 }
 
-type monthReading struct {
-	month    string
-	today    string
-	settings rules.Settings
-	home     view.HomeMonthData
-	budget   view.BudgetStatus
-	err      error
-}
-
-func (b *backend) readMonth(ctx context.Context, month, today string, op readStep[view.MonthResult]) (monthReading, bool) {
-	res, retry, err := op.Step(ctx)
-	if retry {
-		return monthReading{month: month, today: today, err: err}, true
+func applyMonthResult(st *screen.App, month, today string, res view.MonthResult, err error) {
+	if month != st.HomeState.Month.Peek() {
+		return
 	}
 	if err != nil {
-		return monthReading{month: month, today: today, err: err}, false
-	}
-	return monthReading{
-		month:    month,
-		today:    today,
-		settings: res.Settings,
-		home:     res.Home,
-		budget:   res.Budget,
-	}, false
-}
-
-func (r monthReading) apply(st *screen.App) {
-	if r.month != st.HomeState.Month.Peek() {
+		st.SetHomeError(readError(err).Error())
 		return
 	}
-	if r.err != nil {
-		st.SetHomeError(readError(r.err).Error())
-		return
-	}
-	st.SetSettingsBase(r.settings)
-	st.SetHomeMonth(r.home)
-	if r.today == ui.Untrack(st.Today) {
-		st.SetBudget(r.budget)
+	st.SetSettingsBase(res.Settings)
+	st.SetHomeMonth(res.Home)
+	if today == ui.Untrack(st.Today) {
+		st.SetBudget(res.Budget)
 	}
 }
 
