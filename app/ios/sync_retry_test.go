@@ -1,8 +1,6 @@
 package main
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"testing"
@@ -176,15 +174,7 @@ func TestChangesOnBothSidesAskForADecisionAfterTheStateRecovers(t *testing.T) {
 
 func TestRecurringTransactionsWaitForASuccessfulPullAfterRecovery(t *testing.T) {
 	srv, creds := cloud(t)
-	down := false
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if down {
-			panic(http.ErrAbortHandler)
-		}
-		srv.Config.Handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(proxy.Close)
-	creds.Endpoint = proxy.URL
+	f, creds := behindFlakyCloud(t, srv, creds)
 	a, tt, _, healthy := syncedLunchApp(t, creds)
 	breakStateFile(t, a)
 	commitRentRule(t, a)
@@ -197,7 +187,7 @@ func TestRecurringTransactionsWaitForASuccessfulPullAfterRecovery(t *testing.T) 
 	if err := os.WriteFile(stateFileOf(a), healthy, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	down = true
+	f.answerWith(dropConnection)
 	retrySync(t, a, tt)
 	wantTexts(t, tt, "連不上雲端，請確認網路後再試")
 	noExactTexts(t, tt, unknownBanner)
@@ -205,7 +195,7 @@ func TestRecurringTransactionsWaitForASuccessfulPullAfterRecovery(t *testing.T) 
 		t.Fatalf("拉取失敗後帳本有 %d 筆交易，還不能產生定期交易", n)
 	}
 
-	down = false
+	f.answerWith(srv.Config.Handler.ServeHTTP)
 	openSyncPage(t, a, tt)
 	for range 2 {
 		tap(t, tt, "立即同步")

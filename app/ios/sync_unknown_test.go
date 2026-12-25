@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/screen"
 	ksync "github.com/JayWu07291/kuramai/sync"
 	"github.com/JayWu07291/kuramai/sync/r2fake"
 )
@@ -29,7 +31,7 @@ func (c *lockableCreds) Load(env string) (ksync.Credentials, error) {
 	return c.CredStore.Load(env)
 }
 
-func (b *backend) paired() bool { return b.probeSync().pairing == pairingConfirmed }
+func (b *backend) paired() bool { return b.probeSync().pairing == screen.PairingConfirmed }
 
 func wantUnknownSync(t *testing.T, tt *appTester) {
 	t.Helper()
@@ -89,14 +91,7 @@ func TestSavingWorksAndStaysQuietWhileTheSyncStateIsUnknown(t *testing.T) {
 	for _, c := range unknownCauses {
 		t.Run(c.name, func(t *testing.T) {
 			srv, creds := cloud(t)
-			a, tt, keys := lockablePairedApp(t, creds, func(*app) {})
-			recordLunch(t, a, tt)
-			jobs(a).fire()
-			jobs(a).drain()
-			healthy, err := os.ReadFile(stateFileOf(a))
-			if err != nil {
-				t.Fatal(err)
-			}
+			a, tt, keys, healthy := syncedLunchApp(t, creds)
 			requests := len(srv.Requests())
 			c.breakIt(t, a, keys)
 
@@ -260,8 +255,8 @@ func TestAColdStartWithUnreadableCredentialsDoesNotSayUnpaired(t *testing.T) {
 	wantTexts(t, tt, "狀態不明", "本機照常可以記帳，暫時無法同步。")
 	assertCleanReactivity(t, tt.Tester)
 
-	noTexts(t, tt, "立即同步", "歷史快照還原", "・金鑰 ")
-	wantTexts(t, tt, "重試", "待上傳變更", "未知", "重新配對")
+	noTexts(t, tt, "立即同步", "還原與憑證", "歷史快照還原", "重新配對", "解除配對", "尚未配對雲端同步", "・金鑰 ")
+	wantTexts(t, tt, "重試", "已同步序號", "待上傳變更", "未知")
 
 	tap(t, tt, "重試")
 	jobs(a).drain()
@@ -272,7 +267,9 @@ func TestAColdStartWithUnreadableCredentialsDoesNotSayUnpaired(t *testing.T) {
 	tap(t, tt, "重試")
 	jobs(a).drain()
 	tt.Frame()
-	wantTexts(t, tt, "已完成同步", "已同步", "#000001・金鑰 "+creds.KeyID)
+	wantTexts(t, tt, "已完成同步")
+	tt.Advance(settleTime)
+	wantTexts(t, tt, "已同步", "#000001・金鑰 "+creds.KeyID, "還原與憑證", "歷史快照還原", "重新配對", "解除配對")
 }
 
 func TestAnUnpairedAppWithACorruptStateFileStillOffersPairing(t *testing.T) {
@@ -298,23 +295,59 @@ func TestAnUnpairedAppWithACorruptStateFileStillOffersPairing(t *testing.T) {
 	assertCleanReactivity(t, tt.Tester)
 }
 
-func failingPuts(t *testing.T, srv *r2fake.Server, creds ksync.Credentials, fail func(w http.ResponseWriter, r *http.Request)) (ksync.Credentials, *bool) {
-	t.Helper()
-	failing := false
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if failing && r.Method == http.MethodPut {
-			fail(w, r)
+type flakyCloud struct {
+	answer atomic.Pointer[http.HandlerFunc]
+	puts   atomic.Int64
+}
+
+func (f *flakyCloud) answerWith(h http.HandlerFunc) { f.answer.Store(&h) }
+
+func (f *flakyCloud) breakPuts(h http.HandlerFunc) {
+	healthy := f.answer.Load()
+	f.answerWith(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			h(w, r)
 			return
 		}
-		srv.Config.Handler.ServeHTTP(w, r)
+		(*healthy)(w, r)
+	})
+}
+
+func behindFlakyCloud(t *testing.T, srv *r2fake.Server, creds ksync.Credentials) (*flakyCloud, ksync.Credentials) {
+	t.Helper()
+	f := &flakyCloud{}
+	f.answerWith(srv.Config.Handler.ServeHTTP)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			f.puts.Add(1)
+		}
+		(*f.answer.Load())(w, r)
 	}))
 	t.Cleanup(proxy.Close)
 	creds.Endpoint = proxy.URL
-	return creds, &failing
+	return f, creds
+}
+
+func dropConnection(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+
+func storeThenDrop(srv *r2fake.Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		srv.Config.Handler.ServeHTTP(httptest.NewRecorder(), r)
+		dropConnection(w, r)
+	}
+}
+
+func storeWithoutState(t *testing.T, srv *r2fake.Server, stateFile string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_ = os.Remove(stateFile)
+		if err := os.Mkdir(stateFile, 0o700); err != nil {
+			t.Error(err)
+		}
+		srv.Config.Handler.ServeHTTP(w, r)
+	}
 }
 
 func TestAFailedUploadKeepsTheSavedTransactionAndIsReportedSeparately(t *testing.T) {
-	drop := func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
 	for _, tc := range []struct {
 		name   string
 		fail   func(t *testing.T, srv *r2fake.Server, a *app) http.HandlerFunc
@@ -326,32 +359,19 @@ func TestAFailedUploadKeepsTheSavedTransactionAndIsReportedSeparately(t *testing
 				http.Error(w, "InternalError", http.StatusInternalServerError)
 			}
 		}, "本機已儲存，雲端沒有上傳：", 0},
-		{"上傳途中斷線", func(*testing.T, *r2fake.Server, *app) http.HandlerFunc { return drop }, "本機已儲存，雲端上傳結果未確認：連不上雲端", 0},
-		{"雲端收到後斷線", func(_ *testing.T, srv *r2fake.Server, _ *app) http.HandlerFunc {
-			return func(w http.ResponseWriter, r *http.Request) {
-				srv.Config.Handler.ServeHTTP(httptest.NewRecorder(), r)
-				drop(w, r)
-			}
-		}, "本機已儲存，雲端上傳結果未確認：連不上雲端", 1},
+		{"上傳途中斷線", func(*testing.T, *r2fake.Server, *app) http.HandlerFunc { return dropConnection }, "本機已儲存，雲端上傳結果未確認：連不上雲端", 0},
+		{"雲端收到後斷線", func(_ *testing.T, srv *r2fake.Server, _ *app) http.HandlerFunc { return storeThenDrop(srv) },
+			"本機已儲存，雲端上傳結果未確認：連不上雲端", 1},
 		{"上傳後存不了同步狀態", func(t *testing.T, srv *r2fake.Server, a *app) http.HandlerFunc {
-			return func(w http.ResponseWriter, r *http.Request) {
-				_ = os.Remove(stateFileOf(a))
-				if err := os.Mkdir(stateFileOf(a), 0o700); err != nil {
-					t.Error(err)
-				}
-				srv.Config.Handler.ServeHTTP(w, r)
-			}
-		}, "本機已儲存，雲端上傳結果未確認：讀不到同步狀態", 1},
+			return storeWithoutState(t, srv, stateFileOf(a))
+		}, "本機已儲存，雲端已上傳，但同步狀態未更新", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, creds := cloud(t)
-			var fail http.HandlerFunc
-			puts := 0
-			creds, failing := failingPuts(t, srv, creds, func(w http.ResponseWriter, r *http.Request) { puts++; fail(w, r) })
+			f, creds := behindFlakyCloud(t, srv, creds)
 			a, tt := pairedApp(t, creds)
-			fail = tc.fail(t, srv, a)
 			before := len(snapshots(srv))
-			*failing = true
+			f.breakPuts(tc.fail(t, srv, a))
 
 			recordLunch(t, a, tt)
 			wantTexts(t, tt, "已儲存")
@@ -366,8 +386,8 @@ func TestAFailedUploadKeepsTheSavedTransactionAndIsReportedSeparately(t *testing
 			if n := liveCount(t, a); n != 1 {
 				t.Errorf("上傳失敗後帳本有 %d 筆交易，要 1 筆", n)
 			}
-			if w := jobs(a).waiting(); puts != 1 || len(w) > 0 {
-				t.Errorf("送了 %d 次上傳、還排著 %v，要只送 1 次", puts, w)
+			if n, w := f.puts.Load(), jobs(a).waiting(); n != 1 || len(w) > 0 {
+				t.Errorf("送了 %d 次上傳、還排著 %v，要只送 1 次", n, w)
 			}
 			if n := len(snapshots(srv)); n != before+tc.stored {
 				t.Errorf("雲端有 %d 份快照，要 %d 份", n, before+tc.stored)
@@ -378,18 +398,13 @@ func TestAFailedUploadKeepsTheSavedTransactionAndIsReportedSeparately(t *testing
 
 func TestAnUploadConfirmedAfterTheStateFileRecoversIsNotSentAgain(t *testing.T) {
 	srv, creds := cloud(t)
-	var a *app
-	creds, failing := failingPuts(t, srv, creds, func(w http.ResponseWriter, r *http.Request) {
-		_ = os.Remove(stateFileOf(a))
-		_ = os.Mkdir(stateFileOf(a), 0o700)
-		srv.Config.Handler.ServeHTTP(w, r)
-	})
+	f, creds := behindFlakyCloud(t, srv, creds)
 	a, tt := pairedApp(t, creds)
-	*failing = true
+	f.breakPuts(storeWithoutState(t, srv, stateFileOf(a)))
 	recordLunch(t, a, tt)
 	jobs(a).fire()
 	jobs(a).drain()
-	*failing = false
+	f.answerWith(srv.Config.Handler.ServeHTTP)
 	stored := len(snapshots(srv))
 	wantUnknownSync(t, tt)
 
@@ -404,5 +419,221 @@ func TestAnUploadConfirmedAfterTheStateFileRecoversIsNotSentAgain(t *testing.T) 
 	noTexts(t, tt, "狀態不明", "版本分歧", "待上傳變更")
 	if n := len(snapshots(srv)); n != stored || liveCount(t, a) != 1 {
 		t.Errorf("恢復後雲端 %d 份快照、帳本 %d 筆，要 %d 份與 1 筆", n, liveCount(t, a), stored)
+	}
+}
+
+func TestAnUnconfirmedUploadIsNotSentAgainUntilASyncChecksTheCloud(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		landed   bool
+		uploadBy func(a *app)
+	}{
+		{"記帳後的上傳沒送達", false, func(a *app) { jobs(a).fire() }},
+		{"記帳後的上傳送達但沒收到回應", true, func(a *app) { jobs(a).fire() }},
+		{"完整同步的上傳沒送達", false, func(a *app) { a.stopPush(); a.syncNow() }},
+		{"完整同步的上傳送達但沒收到回應", true, func(a *app) { a.stopPush(); a.syncNow() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, creds := cloud(t)
+			f, creds := behindFlakyCloud(t, srv, creds)
+			a, tt := pairedApp(t, creds)
+			recordLunch(t, a, tt)
+			f.breakPuts(dropConnection)
+			if tc.landed {
+				f.breakPuts(storeThenDrop(srv))
+			}
+			tc.uploadBy(a)
+			jobs(a).drain()
+			tt.Frame()
+			wantTexts(t, tt, "本機已儲存，雲端上傳結果未確認：連不上雲端")
+			f.answerWith(srv.Config.Handler.ServeHTTP)
+
+			recordLunch(t, a, tt)
+			if w := jobs(a).waiting(); len(w) > 0 {
+				t.Errorf("上傳結果未確認時還排了上傳 %v", w)
+			}
+			a.pushNow()
+			a.flush()
+			recordLunch(t, a, tt)
+			jobs(a).fire()
+			jobs(a).drain()
+			if n, live := f.puts.Load(), liveCount(t, a); n != 1 || live != 3 {
+				t.Fatalf("上傳結果未確認時共送了 %d 次上傳、帳本 %d 筆，要 1 次與 3 筆", n, live)
+			}
+
+			before := len(srv.Requests())
+			a.activate()
+			jobs(a).drain()
+			tt.Frame()
+			tt.Advance(settleTime)
+			after := srv.Requests()[before:]
+			if len(after) == 0 || !strings.HasPrefix(after[0], "GET ") {
+				t.Fatalf("回到前景後的請求是 %q，要先查雲端", after)
+			}
+			if tc.landed {
+				if n := f.puts.Load(); n != 1 {
+					t.Errorf("雲端已有這份快照時又送了上傳，共 %d 次", n)
+				}
+				wantTexts(t, tt, "雲端與本機版本分歧")
+				return
+			}
+			if n, stored := f.puts.Load(), len(snapshots(srv)); n != 2 || stored != 1 {
+				t.Errorf("查過雲端後共送了 %d 次、雲端 %d 份快照，要 2 次與 1 份", n, stored)
+			}
+			recordLunch(t, a, tt)
+			jobs(a).fire()
+			jobs(a).drain()
+			if n := len(snapshots(srv)); n != 2 {
+				t.Errorf("確認後再記帳，雲端有 %d 份快照，要恢復自動上傳成 2 份", n)
+			}
+		})
+	}
+}
+
+func TestAnUploadQueuedBehindAnUnconfirmedOneIsNotSent(t *testing.T) {
+	srv, creds := cloud(t)
+	f, creds := behindFlakyCloud(t, srv, creds)
+	a, tt := pairedApp(t, creds)
+	recordLunch(t, a, tt)
+	f.breakPuts(dropConnection)
+	jobs(a).fire()
+	a.pushNow()
+	jobs(a).drain()
+	if n := f.puts.Load(); n != 1 {
+		t.Errorf("排在後面的上傳也送出了，共 %d 次", n)
+	}
+}
+
+func TestAManualSyncKeepsTheUploadResultItReported(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail func(t *testing.T, srv *r2fake.Server, a *app) http.HandlerFunc
+		says string
+	}{
+		{"結果未確認", func(*testing.T, *r2fake.Server, *app) http.HandlerFunc { return dropConnection }, "本機已儲存，雲端上傳結果未確認：連不上雲端"},
+		{"已上傳但狀態未更新", func(t *testing.T, srv *r2fake.Server, a *app) http.HandlerFunc {
+			return storeWithoutState(t, srv, stateFileOf(a))
+		}, "本機已儲存，雲端已上傳，但同步狀態未更新"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, creds := cloud(t)
+			f, creds := behindFlakyCloud(t, srv, creds)
+			a, tt := pairedApp(t, creds)
+			recordLunch(t, a, tt)
+			a.stopPush()
+			openSyncPage(t, a, tt)
+			f.breakPuts(tc.fail(t, srv, a))
+			tap(t, tt, "立即同步")
+			jobs(a).drain()
+			tt.Frame()
+			wantTexts(t, tt, tc.says)
+			if n := liveCount(t, a); n != 1 {
+				t.Errorf("同步上傳失敗後帳本有 %d 筆交易，要 1 筆", n)
+			}
+		})
+	}
+}
+
+func TestAnUploadTimerSetBeforeTheStateWasLostNeverSkipsThePull(t *testing.T) {
+	for _, c := range unknownCauses {
+		t.Run(c.name, func(t *testing.T) {
+			srv, creds := cloud(t)
+			a, tt, keys, healthy := syncedLunchApp(t, creds)
+			recordLunch(t, a, tt)
+			if w := jobs(a).waiting(); len(w) != 1 {
+				t.Fatalf("記帳後排了 %v，要排 1 次上傳", w)
+			}
+			c.breakIt(t, a, keys)
+			reloaded(a, tt)
+			if w := jobs(a).waiting(); len(w) > 0 {
+				t.Errorf("狀態不明後還排著上傳 %v", w)
+			}
+			c.recover(t, a, keys, healthy)
+			before := len(srv.Requests())
+			jobs(a).fire()
+			jobs(a).drain()
+			if n := len(srv.Requests()); n != before {
+				t.Errorf("舊的上傳排程在恢復後連了雲端 %d 次", n-before)
+			}
+		})
+	}
+}
+
+func TestAnOlderSyncReadingDoesNotHideANewerUnknownState(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt, _, _ := syncedLunchApp(t, creds)
+	older := a.back.readSync(bg, &a.state)
+	breakStateFile(t, a)
+	reloaded(a, tt)
+	wantTexts(t, tt, unknownBanner)
+	a.applySync(older)
+	jobs(a).drainDB()
+	tt.Frame()
+	tt.Advance(settleTime)
+	wantTexts(t, tt, unknownBanner)
+}
+
+func TestAReadableStateClearsThePromptEvenWhenTheLedgerVersionCannotBeRead(t *testing.T) {
+	_, creds := cloud(t)
+	a, tt, _, healthy := syncedLunchApp(t, creds)
+	breakStateFile(t, a)
+	reloaded(a, tt)
+	openSyncPage(t, a, tt)
+	if err := os.WriteFile(stateFileOf(a), healthy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.back.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	retrySync(t, a, tt)
+	noPrefixes(t, tt, "讀不到同步狀態，")
+	wantPrefix(t, tt, "同步沒有完成：")
+	tt.Advance(settleTime)
+	noExactTexts(t, tt, unknownBanner, "狀態不明", "待上傳變更")
+	wantTexts(t, tt, "#000001・金鑰 "+creds.KeyID)
+}
+
+func TestRetryingAsAConfirmedStandaloneAppRecordsDueRecurringWhileTheStateFileIsCorrupt(t *testing.T) {
+	keys := &lockableCreds{CredStore: ksync.NewMemoryCredStore(), locked: true}
+	a, tt := startedApp(t, func(a *app) {
+		a.creds = keys
+		a.defaults.RecurringRules = rentRule()
+	})
+	breakStateFile(t, a)
+	openSyncPage(t, a, tt)
+	retrySync(t, a, tt)
+	if n := liveCount(t, a); n != 0 {
+		t.Fatalf("憑證讀不到時重試產生了 %d 筆定期交易", n)
+	}
+	keys.locked = false
+	for range 2 {
+		retrySync(t, a, tt)
+		wantTexts(t, tt, "讀不到同步狀態，暫時無法同步")
+		tt.Advance(settleTime)
+		wantTexts(t, tt, unknownBanner, "尚未配對雲端同步", "狀態不明", "重試")
+		if n := liveCount(t, a); n != 1 {
+			t.Errorf("確認未配對後重試，帳本有 %d 筆定期交易，要 1 筆", n)
+		}
+	}
+	if got := stateBytes(t, a); string(got) != brokenState {
+		t.Errorf("損壞的狀態檔變成 %q", got)
+	}
+}
+
+func TestTheUnpairedMainButtonSwapsInItsOwnSlot(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	breakStateFile(t, a)
+	reloaded(a, tt)
+	openSyncPage(t, a, tt)
+	tt.Advance(settleTime)
+	slot := access(t, tt, "重試").Bounds
+	if err := os.Remove(stateFileOf(a)); err != nil {
+		t.Fatal(err)
+	}
+	retrySync(t, a, tt)
+	tt.Advance(settleTime)
+	noButtons(t, tt, "重試")
+	if got := access(t, tt, "掃描 QR code 配對").Bounds; got.X != slot.X || got.W != slot.W || got.H != slot.H {
+		t.Errorf("主按鈕從 %v 換到 %v，要留在同一個欄位", slot, got)
 	}
 }

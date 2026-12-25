@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
@@ -26,7 +29,47 @@ type backend struct {
 	coord  *ksync.Coordinator
 	creds  ksync.CredStore
 	rates  *rates.Client
+	upload *uploadGuard
 }
+
+type uploadGuard struct {
+	mu          sync.Mutex
+	cause       error
+	unconfirmed atomic.Bool
+}
+
+func (g *uploadGuard) send(upload func() (bool, error)) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cause != nil {
+		return false, g.cause
+	}
+	uploaded, err := upload()
+	if err != nil && (uploaded || isNetwork(err)) {
+		g.cause = err
+		g.unconfirmed.Store(true)
+	}
+	return uploaded, err
+}
+
+func (g *uploadGuard) confirm(check func() error) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := check(); err != nil {
+		return err
+	}
+	g.cause = nil
+	g.unconfirmed.Store(false)
+	return nil
+}
+
+type uploadError struct {
+	uploaded bool
+	err      error
+}
+
+func (e *uploadError) Error() string { return e.err.Error() }
+func (e *uploadError) Unwrap() error { return e.err }
 
 type backendConfig struct {
 	env      string
@@ -68,19 +111,11 @@ func openBackend(ctx context.Context, cfg backendConfig) (*backend, error) {
 		Env: cfg.env, Store: store, Creds: cfg.creds, StateFile: stateFile,
 		MaxUserVersion: ledger.CurrentUserVersion, Now: cfg.now,
 	})
-	return &backend{env: cfg.env, dbPath: dbPath, store: store, coord: coord, creds: cfg.creds, rates: cfg.rates}, nil
+	return &backend{env: cfg.env, dbPath: dbPath, store: store, coord: coord, creds: cfg.creds, rates: cfg.rates, upload: &uploadGuard{}}, nil
 }
 
-type pairing int
-
-const (
-	pairingNone pairing = iota
-	pairingConfirmed
-	pairingUnknown
-)
-
 type syncProbe struct {
-	pairing pairing
+	pairing screen.SyncPairing
 	keyID   string
 	state   ksync.SyncState
 	err     error
@@ -91,9 +126,9 @@ func (b *backend) probeSync() syncProbe {
 	p := syncProbe{keyID: c.KeyID}
 	switch {
 	case err == nil:
-		p.pairing = pairingConfirmed
+		p.pairing = screen.PairingConfirmed
 	case !errors.Is(err, ksync.ErrNotPaired):
-		p.pairing = pairingUnknown
+		p.pairing = screen.PairingUnknown
 		p.err = fmt.Errorf("%w：%w", ksync.ErrStateUnknown, err)
 		return p
 	}
@@ -102,7 +137,7 @@ func (b *backend) probeSync() syncProbe {
 }
 
 func (p syncProbe) paused() error {
-	if p.pairing == pairingNone {
+	if p.pairing == screen.PairingNone {
 		return nil
 	}
 	return p.err
@@ -115,12 +150,12 @@ func (p syncProbe) changedFrom(before syncProbe) bool {
 
 func (p syncProbe) apply(st *screen.App, version int64) {
 	switch {
-	case p.pairing == pairingUnknown:
+	case p.pairing == screen.PairingUnknown:
 		st.SetSyncPairingUnknown()
 	case p.err != nil:
-		st.SetSyncStateUnknown(p.pairing == pairingConfirmed, p.keyID)
+		st.SetSyncStateUnknown(p.pairing == screen.PairingConfirmed, p.keyID)
 	default:
-		st.SetSyncState(p.pairing == pairingConfirmed, p.state, version)
+		st.SetSyncState(p.pairing == screen.PairingConfirmed, p.state, version)
 		st.SetSyncKey(p.keyID)
 	}
 }
@@ -163,11 +198,15 @@ func (b *backend) pullStep(ctx context.Context, step syncStep, hasRecurring bool
 	if err := step.before.paused(); err != nil {
 		return d, false, err
 	}
-	if step.before.pairing == pairingConfirmed {
+	if step.before.pairing == screen.PairingConfirmed {
 		if !step.online {
 			return d, false, nil
 		}
-		res, err := b.coord.Pull(ctx)
+		var res ksync.PullResult
+		err := b.upload.confirm(func() (err error) {
+			res, err = b.coord.Pull(ctx)
+			return err
+		})
 		if res.Updated {
 			d.ledgerChanged = true
 		}
@@ -200,20 +239,25 @@ func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta
 		b.coord.CleanupIfDue(ctx)
 	}
 	d.syncChanged = d.syncChanged || b.syncChangedSince(step.before)
-	return d, err
+	if err != nil {
+		return d, &uploadError{uploaded: uploaded, err: err}
+	}
+	return d, nil
 }
 
 func (b *backend) push(ctx context.Context, opts ksync.PushOptions) (bool, error) {
 	p := b.probeSync()
-	if err := p.paused(); err != nil || p.pairing == pairingNone {
+	if err := p.paused(); err != nil || p.pairing == screen.PairingNone {
 		return false, err
 	}
 	dirty, err := b.unsynced(ctx)
 	if err != nil || !dirty {
 		return false, err
 	}
-	res, err := b.coord.PushWithOptions(ctx, opts)
-	return res.Uploaded, err
+	return b.upload.send(func() (bool, error) {
+		res, err := b.coord.PushWithOptions(ctx, opts)
+		return res.Uploaded, err
+	})
 }
 
 func splitMissingRates(err error) (optional, required []rules.RateDay, ok bool) {
@@ -272,18 +316,19 @@ type reading struct {
 	readFor
 	result view.OverviewResult
 	found  screen.SearchResults
-	sync   syncProbe
+	sync   syncReading
 	err    error
 }
 
 type overviewReadStep struct {
+	st *screen.App
 	b  *backend
 	f  readFor
 	op readStep[view.OverviewResult]
 }
 
 func (s *overviewReadStep) Step(ctx context.Context) (reading, bool, error) {
-	r, retry := s.b.read(ctx, s.f, s.op)
+	r, retry := s.b.read(ctx, s.st, s.f, s.op)
 	return r, retry, r.err
 }
 
@@ -310,7 +355,7 @@ func (s *searchReadStep) Step(ctx context.Context) (searchReading, bool, error) 
 	}, false, nil
 }
 
-func (b *backend) read(ctx context.Context, f readFor, op readStep[view.OverviewResult]) (reading, bool) {
+func (b *backend) read(ctx context.Context, st *screen.App, f readFor, op readStep[view.OverviewResult]) (reading, bool) {
 	res, retry, err := op.Step(ctx)
 	if retry {
 		return reading{readFor: f, err: err}, true
@@ -318,7 +363,8 @@ func (b *backend) read(ctx context.Context, f readFor, op readStep[view.Overview
 	if err != nil {
 		return reading{readFor: f, err: err}, false
 	}
-	r := reading{readFor: f, result: res, sync: b.probeSync()}
+	r := reading{readFor: f, result: res, sync: b.beginSyncRead(st)}
+	r.sync.version = res.Stamp.Version
 	if res.Search != nil && res.SearchErr == nil {
 		r.found = screen.BuildSearch(f.query, res.Search.Rows, res.Search.Settings)
 	}
@@ -341,24 +387,35 @@ func (r reading) apply(a *app) {
 	case screen.ReadIgnored:
 		return
 	}
-	a.applySync(syncReading{sync: r.sync, version: r.result.Stamp.Version})
+	a.applySync(r.sync)
 }
 
 type syncReading struct {
+	seq        uint64
 	sync       syncProbe
 	version    int64
 	versionErr error
 }
 
-func (b *backend) readSync(ctx context.Context) syncReading {
-	r := syncReading{sync: b.probeSync()}
+func (b *backend) beginSyncRead(st *screen.App) syncReading {
+	seq := st.BeginSyncRead()
+	return syncReading{seq: seq, sync: b.probeSync()}
+}
+
+func (b *backend) readSync(ctx context.Context, st *screen.App) syncReading {
+	r := b.beginSyncRead(st)
 	r.version, r.versionErr = b.store.LedgerVersion(ctx)
 	return r
 }
 
 func (r syncReading) apply(st *screen.App) {
-	if r.versionErr != nil && r.sync.err == nil {
+	if !st.AcceptSyncRead(r.seq) {
 		return
 	}
-	r.sync.apply(st, r.version)
+	version := r.version
+	if r.versionErr != nil {
+		log.Print(r.versionErr)
+		version = st.LedgerStamp().Version
+	}
+	r.sync.apply(st, version)
 }

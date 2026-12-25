@@ -117,6 +117,22 @@ const (
 	AlertUnknown
 )
 
+type SyncAlertText struct{ Summary, Badge, Detail, Banner, Action string }
+
+func (s SyncAlert) Text() SyncAlertText {
+	switch s {
+	case AlertUnknown:
+		return SyncAlertText{Summary: "同步狀態不明", Badge: "狀態不明", Detail: "本機照常可以記帳，暫時無法同步。", Banner: "讀不到同步狀態", Action: "重試"}
+	case AlertAuth:
+		return SyncAlertText{Summary: "憑證已失效", Badge: "憑證已失效", Detail: "憑證已失效，請重新配對。本機照常可以記帳。", Banner: "憑證已失效，請重新配對", Action: "重新配對"}
+	case AlertDiverged:
+		return SyncAlertText{Summary: "版本分歧", Badge: "版本分歧", Detail: "雲端和本機的版本分歧，請選一邊。", Banner: "雲端與本機版本分歧", Action: "處理"}
+	case AlertUpdate:
+		return SyncAlertText{Summary: "要更新 APP", Badge: "要更新 APP", Banner: "雲端帳本要用新版 APP 開啟", Action: "更新"}
+	}
+	return SyncAlertText{}
+}
+
 type PairMode int
 
 const (
@@ -145,7 +161,7 @@ func (a *App) CloseSnapshots() {
 }
 
 func (a *App) SnapshotsOpen() bool {
-	return a.SyncState.snapshotsOpen.Get() && a.SyncState.Sync.Get().Paired
+	return a.SyncState.snapshotsOpen.Get() && a.SyncState.Sync.Get().Paired()
 }
 
 func (a *App) OpenPairing(m PairMode) {
@@ -168,7 +184,7 @@ func (a *App) SyncKey() string { return a.SyncState.keyID.Get() }
 func (a *App) SyncedSeq() string {
 	st := a.SyncState.Sync.Get()
 	switch {
-	case st.Unknown:
+	case st.Unknown():
 		return "未知"
 	case st.State.SyncedSeq == 0:
 		return "還沒有上傳"
@@ -179,7 +195,7 @@ func (a *App) SyncedSeq() string {
 func (a *App) PendingUploads() string {
 	st := a.SyncState.Sync.Get()
 	switch {
-	case st.Unknown:
+	case st.Unknown():
 		return "未知"
 	case st.Pending > 0:
 		return fmt.Sprintf("%d 筆", st.Pending)
@@ -188,8 +204,7 @@ func (a *App) PendingUploads() string {
 }
 
 func (a *App) SyncUnpaired() bool {
-	st := a.SyncState.Sync.Get()
-	return !st.Paired && !st.PairingUnknown
+	return a.SyncState.Sync.Get().Pairing == PairingNone
 }
 
 func (a *App) SetSyncing(on bool) { a.SyncState.syncing.Set(on) }
@@ -197,10 +212,10 @@ func (a *App) SetSyncing(on bool) { a.SyncState.syncing.Set(on) }
 func (a *App) Syncing() bool { return a.SyncState.syncing.Get() }
 
 func (s SyncStatus) alert() SyncAlert {
-	if s.Unknown {
+	if s.Unknown() {
 		return AlertUnknown
 	}
-	if !s.Paired {
+	if !s.Paired() {
 		return AlertNone
 	}
 	switch s.State.Status {
@@ -214,7 +229,7 @@ func (s SyncStatus) alert() SyncAlert {
 
 func (a *App) SyncAlert() SyncAlert {
 	st := a.SyncState.Sync.Get()
-	if alert := st.alert(); alert != AlertNone || !st.Paired || !a.SyncState.update.Get() {
+	if alert := st.alert(); alert != AlertNone || !st.Paired() || !a.SyncState.update.Get() {
 		return alert
 	}
 	return AlertUpdate
@@ -252,17 +267,12 @@ func (a *App) LastSync() string { return a.syncTime(a.SyncState.Sync.Get().State
 
 func (a *App) SyncSummary() string {
 	st := a.SyncState.Sync.Get()
+	alert := a.SyncAlert()
 	switch {
-	case st.Unknown:
-		return "同步狀態不明"
-	case !st.Paired:
+	case alert != AlertNone:
+		return alert.Text().Summary
+	case !st.Paired():
 		return "未配對"
-	case a.SyncAlert() == AlertAuth:
-		return "憑證已失效"
-	case a.SyncAlert() == AlertDiverged:
-		return "版本分歧"
-	case a.SyncAlert() == AlertUpdate:
-		return "要更新 APP"
 	case a.SyncState.syncing.Get():
 		return "同步中…"
 	case st.Pending > 0:
@@ -278,16 +288,12 @@ type SyncBanner struct {
 
 func (a *App) SyncBanner() SyncBanner {
 	st := a.SyncState.Sync.Get()
-	switch alert := a.SyncAlert(); {
-	case alert == AlertUnknown:
-		return SyncBanner{Text: "讀不到同步狀態", Action: "重試", Alert: alert}
-	case alert == AlertAuth:
-		return SyncBanner{Text: "憑證已失效，請重新配對", Action: "重新配對", Alert: alert}
-	case alert == AlertDiverged:
-		return SyncBanner{Text: "雲端與本機版本分歧", Action: "處理", Alert: alert}
-	case alert == AlertUpdate:
-		return SyncBanner{Text: "雲端帳本要用新版 APP 開啟", Action: "更新", Alert: alert}
-	case !st.Paired || a.online.Get():
+	alert := a.SyncAlert()
+	switch {
+	case alert != AlertNone:
+		text := alert.Text()
+		return SyncBanner{Text: text.Banner, Action: text.Action, Alert: alert}
+	case !st.Paired() || a.online.Get():
 		return SyncBanner{}
 	case st.Pending > 0:
 		return SyncBanner{Text: fmt.Sprintf("沒有網路・%d 筆待上傳", st.Pending)}

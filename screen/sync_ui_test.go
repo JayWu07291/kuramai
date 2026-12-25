@@ -316,7 +316,7 @@ func TestAnUnknownSyncStateKeepsTheConfirmedPairing(t *testing.T) {
 
 	a.SetSyncPairingUnknown()
 	st := a.SyncState.Sync.Get()
-	if !st.Paired || !st.Unknown || !st.PairingUnknown || a.SyncKey() != "k1" {
+	if !st.Paired() || !st.Unknown() || st.Pairing != screen.PairingRemembered || a.SyncKey() != "k1" {
 		t.Errorf("憑證暫時讀不到時同步資訊 %+v、金鑰 %q，要保留配對並標示不明", st, a.SyncKey())
 	}
 	if st.State.SyncedSeq != 0 || st.Pending != 0 || a.SyncedSeq() != "未知" || a.SyncSummary() != "同步狀態不明" {
@@ -324,12 +324,12 @@ func TestAnUnknownSyncStateKeepsTheConfirmedPairing(t *testing.T) {
 	}
 
 	a.SetSyncStateUnknown(true, "k2")
-	if st := a.SyncState.Sync.Get(); !st.Paired || !st.Unknown || st.PairingUnknown || a.SyncKey() != "k2" {
+	if st := a.SyncState.Sync.Get(); !st.Paired() || !st.Unknown() || st.Pairing != screen.PairingConfirmed || a.SyncKey() != "k2" {
 		t.Errorf("狀態檔讀不到時同步資訊 %+v、金鑰 %q", st, a.SyncKey())
 	}
 
 	a.SetSyncState(true, ksync.SyncState{Status: ksync.StatusNone, SyncedSeq: 42, SyncedLedgerVersion: 4}, 4)
-	if st := a.SyncState.Sync.Get(); st.Unknown || a.SyncedSeq() != "#000042" {
+	if st := a.SyncState.Sync.Get(); st.Unknown() || a.SyncedSeq() != "#000042" {
 		t.Errorf("恢復後同步資訊 %+v、序號 %q", st, a.SyncedSeq())
 	}
 }
@@ -337,6 +337,10 @@ func TestAnUnknownSyncStateKeepsTheConfirmedPairing(t *testing.T) {
 func TestAPairingNeverConfirmedIsNotShownAsUnpaired(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.SetSyncPairingUnknown()
+	a.SetSyncPairingUnknown()
+	if st := a.SyncState.Sync.Get(); st.Paired() || !st.Unknown() || st.Pairing != screen.PairingUnknown {
+		t.Errorf("憑證從未讀到時同步資訊 %+v，不得當成已配對", st)
+	}
 	if a.SyncUnpaired() || a.SyncSummary() != "同步狀態不明" {
 		t.Errorf("憑證從未讀到時未配對 %v、摘要 %q", a.SyncUnpaired(), a.SyncSummary())
 	}
@@ -396,6 +400,40 @@ func TestPendingUploadsReadAsUnknownUntilTheStateCanBeRead(t *testing.T) {
 		tc.set()
 		if got := a.PendingUploads(); got != tc.want {
 			t.Errorf("待上傳變更寫 %q，要 %q", got, tc.want)
+		}
+	}
+}
+
+func TestAnOlderSyncReadNeverReplacesANewerOne(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	older, newer, last := a.BeginSyncRead(), a.BeginSyncRead(), a.BeginSyncRead()
+	if !a.AcceptSyncRead(newer) {
+		t.Error("較新的同步讀取沒有套用")
+	}
+	if a.AcceptSyncRead(older) {
+		t.Error("較舊的同步讀取蓋過了較新的")
+	}
+	if a.AcceptSyncRead(newer) {
+		t.Error("同一次同步讀取套用了兩次")
+	}
+	if !a.AcceptSyncRead(last) {
+		t.Error("最新的同步讀取沒有套用")
+	}
+}
+
+func TestEverySyncAlertReadsTheSameOnEachScreen(t *testing.T) {
+	for _, tc := range []struct {
+		alert                  screen.SyncAlert
+		summary, badge, detail string
+	}{
+		{screen.AlertNone, "", "", ""},
+		{screen.AlertUnknown, "同步狀態不明", "狀態不明", "本機照常可以記帳，暫時無法同步。"},
+		{screen.AlertAuth, "憑證已失效", "憑證已失效", "憑證已失效，請重新配對。本機照常可以記帳。"},
+		{screen.AlertDiverged, "版本分歧", "版本分歧", "雲端和本機的版本分歧，請選一邊。"},
+		{screen.AlertUpdate, "要更新 APP", "要更新 APP", ""},
+	} {
+		if got := tc.alert.Text(); got.Summary != tc.summary || got.Badge != tc.badge || got.Detail != tc.detail {
+			t.Errorf("警示 %v 的文字是 %+v", tc.alert, got)
 		}
 	}
 }

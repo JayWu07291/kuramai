@@ -48,7 +48,7 @@ func TestPendingUploadsAreTheLedgerVersionsNotYetSynced(t *testing.T) {
 		synced, current, want int64
 	}{{3, 7, 4}, {7, 7, 0}, {9, 7, 0}} {
 		a.SetSyncState(true, sync.SyncState{SyncedLedgerVersion: c.synced}, c.current)
-		if a.SyncState.Sync.Get().Pending != c.want || !a.SyncState.Sync.Get().Paired {
+		if a.SyncState.Sync.Get().Pending != c.want || !a.SyncState.Sync.Get().Paired() {
 			t.Errorf("已同步到 %d、現在 %d：待上傳 %d，要 %d", c.synced, c.current, a.SyncState.Sync.Get().Pending, c.want)
 		}
 	}

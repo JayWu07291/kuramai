@@ -3,6 +3,7 @@ package screen
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
@@ -77,6 +78,21 @@ func (o *ReadOrder) Claim(mark ReadMark) (ReadSeq, bool) {
 	o.current++
 	o.pending = o.current
 	return o.current, true
+}
+
+type syncReadOrder struct {
+	begun    atomic.Uint64
+	accepted uint64
+}
+
+func (a *App) BeginSyncRead() uint64 { return a.syncReads.begun.Add(1) }
+
+func (a *App) AcceptSyncRead(seq uint64) bool {
+	if seq <= a.syncReads.accepted {
+		return false
+	}
+	a.syncReads.accepted = seq
+	return true
 }
 
 type ReadOrders struct {

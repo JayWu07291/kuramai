@@ -137,6 +137,7 @@ type App struct {
 	SyncState       SyncState
 	ThemeState      ThemeState
 	Reads           ReadOrders
+	syncReads       syncReadOrder
 
 	changeSending   *sendingChange
 	settingsBase    *ui.Signal[rules.Settings]

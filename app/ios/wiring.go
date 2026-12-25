@@ -129,7 +129,7 @@ type overviewAttempt struct {
 }
 
 func (a *app) newOverviewStep(b *backend, f readFor) readStep[reading] {
-	return &overviewReadStep{b: b, f: f, op: a.startOverviewRead(b, f.request())}
+	return &overviewReadStep{st: &a.state, b: b, f: f, op: a.startOverviewRead(b, f.request())}
 }
 
 func (att *overviewAttempt) step(ctx context.Context, a *app, b *backend) {
@@ -331,19 +331,24 @@ func (a *app) syncWithAll(done []func(error)) {
 		} else if d.syncChanged || errors.Is(syncErr, ksync.ErrStateUnknown) || a.syncUnknown() {
 			a.reloadSync()
 		}
-		a.syncFailed(syncErr)
+		var upload *uploadError
+		if errors.As(syncErr, &upload) {
+			a.uploadFailed(upload.uploaded, upload.err)
+		} else {
+			a.syncFailed(syncErr)
+		}
 		if syncErr == nil {
 			a.state.SetNeedsUpdate(false)
 		}
 		complete(syncErr, true)
 	}
 	a.runTaskWithSkipHandler(a.run.doNet, &a.bg.syncing, func(ctx context.Context, b *backend) {
-		checked = b.readSync(ctx)
+		checked = b.readSync(ctx, &a.state)
 		step.before = checked.sync
 		delta, needRecurring, err = b.pullStep(ctx, step, hasRecurring)
 	}, func() {
 		if a.syncUnknown() {
-			checked.apply(&a.state)
+			a.showSync(checked)
 		}
 		if err != nil || !needRecurring {
 			finish(delta, err)
@@ -376,7 +381,7 @@ func (a *app) syncWithAll(done []func(error)) {
 	}, skipped)
 }
 
-func (a *app) syncUnknown() bool { return a.state.SyncState.Sync.Peek().Unknown }
+func (a *app) syncUnknown() bool { return a.state.SyncState.Sync.Peek().Unknown() }
 
 func (a *app) raisesSyncAlert(err error) bool {
 	if errors.Is(err, ksync.ErrUnsupportedUserVersion) {
@@ -397,9 +402,13 @@ func (a *app) syncFailed(err error) {
 
 func (a *app) uploadFailed(uploaded bool, err error) {
 	switch {
-	case err == nil, !uploaded && a.raisesSyncAlert(err), isNetwork(err) && !a.state.Online():
+	case err == nil:
 		return
-	case uploaded, isNetwork(err):
+	case uploaded:
+		a.showError("本機已儲存，雲端已上傳，但同步狀態未更新")
+	case a.raisesSyncAlert(err), isNetwork(err) && !a.state.Online():
+		return
+	case isNetwork(err):
 		a.showError("本機已儲存，雲端上傳結果未確認：" + screen.SyncErrorText(err))
 	default:
 		a.showError("本機已儲存，雲端沒有上傳：" + screen.SyncErrorText(err))
@@ -478,12 +487,19 @@ func (a *app) applyOrRetryReading(att overviewAttempt) {
 
 func (a *app) reloadSync() {
 	var r syncReading
-	a.ioDB(func(ctx context.Context, b *backend) { r = b.readSync(ctx) }, func() { a.applySync(r) })
+	a.ioDB(func(ctx context.Context, b *backend) { r = b.readSync(ctx, &a.state) }, func() { a.applySync(r) })
+}
+
+func (a *app) showSync(r syncReading) {
+	r.apply(&a.state)
+	if a.syncUnknown() {
+		a.dropPush()
+	}
 }
 
 func (a *app) applySync(r syncReading) {
 	unknown := a.syncUnknown()
-	r.apply(&a.state)
+	a.showSync(r)
 	if unknown && !a.syncUnknown() {
 		a.syncNow()
 	}
@@ -734,7 +750,8 @@ func (a *app) fillPendingRates() {
 }
 
 func (a *app) wrote() {
-	if st := a.state.SyncState.Sync.Peek(); !st.Paired || st.Unknown || a.run == nil {
+	if st := a.state.SyncState.Sync.Peek(); !st.Paired() || st.Unknown() || a.run == nil || a.uploadUnconfirmed() {
+		a.dropPush()
 		return
 	}
 	a.stopPush()
@@ -755,6 +772,18 @@ func (a *app) stopPush() {
 	}
 }
 
+func (a *app) dropPush() {
+	if a.bg.cancelPush != nil {
+		a.stopPush()
+		a.settle()
+	}
+}
+
+func (a *app) uploadUnconfirmed() bool {
+	b := a.backend()
+	return b != nil && b.upload.unconfirmed.Load()
+}
+
 func (a *app) ensureBgTask() {
 	if a.bg.task == nil {
 		a.bg.task = a.platform.BeginBackgroundTask("kuramai-sync")
@@ -762,6 +791,10 @@ func (a *app) ensureBgTask() {
 }
 
 func (a *app) pushNow() {
+	if a.uploadUnconfirmed() {
+		a.settle()
+		return
+	}
 	var err error
 	uploaded, changed := false, false
 	a.runNetTask(&a.bg.pushing, func(ctx context.Context, b *backend) {
