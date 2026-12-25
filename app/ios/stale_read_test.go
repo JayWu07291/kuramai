@@ -296,3 +296,17 @@ func TestASupersededHomeRetryStaysBusyUntilTheNewRefreshFinishes(t *testing.T) {
 		t.Error("新刷新完成後仍忙碌")
 	}
 }
+
+func TestAReplacedStoreNeverAppliesAnUnfinishedRead(t *testing.T) {
+	a, tt, _ := startedReadingApp(t)
+	hr := holdDB(a)
+	a.reload()
+	hr.runWork(0)
+	hr.hold = false
+
+	ledgerChangeKinds[3].apply(t, a, spend("after-swap", today, "lunch", "", 20_000))
+	hr.release(0)
+	hr.drain()
+	tt.Frame()
+	wantTexts(t, tt, "便當", "小籠包")
+}

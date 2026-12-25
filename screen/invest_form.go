@@ -3,13 +3,14 @@ package screen
 import (
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/egoist/mygo/ui"
 )
 
 type SaleTrial struct {
 	AccountID, Date, TxID string
-	LedgerVersion         int64
+	Stamp                 view.ReadStamp
 }
 
 type SellForm struct {
@@ -22,10 +23,10 @@ type SellForm struct {
 	Tried          *ui.Signal[bool]
 	Change         *ui.Signal[FormChange]
 
-	txID          string
-	ledgerVersion *ui.Signal[int64]
-	original      rules.Transfer
-	costs         lookups[SaleTrial, saleCost]
+	txID     string
+	ledger   *ui.Signal[view.ReadStamp]
+	original rules.Transfer
+	costs    lookups[SaleTrial, saleCost]
 }
 
 type saleProblem int
@@ -67,7 +68,7 @@ func (f *SellForm) UnaskedTrial() SaleTrial {
 }
 
 func (f *SellForm) trial() SaleTrial {
-	return SaleTrial{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, LedgerVersion: f.ledgerVersion.Get()}
+	return SaleTrial{AccountID: f.AccountID, Date: f.Date.Get(), TxID: f.txID, Stamp: f.ledger.Get()}
 }
 
 func (f *SellForm) available() (saleCost, bool) {
@@ -136,16 +137,16 @@ func (a *App) OpenSell(accountID string) {
 
 func (a *App) sellFormOf(p rules.PaymentAccount, date string) *SellForm {
 	f := &SellForm{
-		AccountID:     p.ID,
-		SettlementID:  p.SettlementAccountID,
-		Date:          ui.NewSignal(date),
-		CostActive:    ui.NewSignal(false),
-		Tried:         ui.NewSignal(false),
-		Change:        ui.NewSignal(FormChange{}),
-		ledgerVersion: ui.NewSignal(a.ledgerVersion),
-		Proceeds:      newCalculator(rules.HomeCurrency),
-		Cost:          newCalculator(rules.HomeCurrency),
-		costs:         newLookups[SaleTrial, saleCost](),
+		AccountID:    p.ID,
+		SettlementID: p.SettlementAccountID,
+		Date:         ui.NewSignal(date),
+		CostActive:   ui.NewSignal(false),
+		Tried:        ui.NewSignal(false),
+		Change:       ui.NewSignal(FormChange{}),
+		ledger:       a.ledger.stamp,
+		Proceeds:     newCalculator(rules.HomeCurrency),
+		Cost:         newCalculator(rules.HomeCurrency),
+		costs:        newLookups[SaleTrial, saleCost](),
 	}
 	if s, ok := a.paymentAccount(p.SettlementAccountID); ok {
 		f.SettlementName = s.Name
@@ -171,7 +172,7 @@ func (a *App) SellCostWanted() (SaleTrial, bool) {
 	if f == nil {
 		return SaleTrial{}, false
 	}
-	t := SaleTrial{AccountID: f.AccountID, Date: f.Date.Peek(), TxID: f.txID, LedgerVersion: f.ledgerVersion.Peek()}
+	t := SaleTrial{AccountID: f.AccountID, Date: f.Date.Peek(), TxID: f.txID, Stamp: f.ledger.Peek()}
 	return t, f.costs.want(t)
 }
 

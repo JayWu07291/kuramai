@@ -82,6 +82,9 @@ func (e *Entry) useShortcut() {
 		e.Method.Set(s.method)
 	}
 	e.paymentChosen = true
+	if i >= 0 {
+		e.shortcut = nil
+	}
 	e.fitMethod()
 	e.fit()
 }

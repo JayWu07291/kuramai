@@ -152,6 +152,8 @@ func rowsOf(s rules.Settings) rules.Rows {
 	return r
 }
 
+func (s *Store) ID() uint64 { return s.id }
+
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -80,7 +80,6 @@ type StatsState struct {
 	pick       *ui.Signal[string]
 	results    *ui.Signal[map[view.StatsQuery]StatsResults]
 	order      []view.StatsQuery
-	version    int64
 	first      *ui.Signal[string]
 	known      *ui.Signal[bool]
 	budget     *ui.Signal[*view.BudgetStatus]
@@ -139,13 +138,12 @@ type App struct {
 	ThemeState      ThemeState
 	Reads           ReadOrders
 
-	fresh           freshness
 	changeSending   *sendingChange
 	settingsBase    *ui.Signal[rules.Settings]
 	settingsReady   *ui.Signal[bool]
 	subcategoryUses rules.Uses
 	merchantTagUses rules.MerchantTagUses
-	ledgerVersion   int64
+	ledger          ledgerState
 	thisMonth       *ui.Signal[string]
 	today           *ui.Signal[string]
 	online          *ui.Signal[bool]
@@ -164,6 +162,7 @@ func New(online bool, today string, prefs Preferences, themes ThemeStore) App {
 		RecurringState:  newRecurringState(),
 		SyncState:       newSyncState(),
 		ThemeState:      newThemeState(themes),
+		ledger:          newLedgerState(),
 		settingsBase:    ui.NewSignalFunc(rules.Settings{}, nil),
 		settingsReady:   ui.NewSignal(false),
 		thisMonth:       ui.NewSignal(month),
@@ -281,6 +280,7 @@ func (a *App) RefreshHome() {
 func (a *App) SetAccounts(data view.AccountsData) {
 	a.AccountsState.accountsData.Set(data)
 	a.AccountsState.accountsRead = true
+	a.ledger.overviewStore = a.ledger.stamp.Peek().StoreID
 	cur := a.AccountsState.Accounts.Peek()
 	cur.Error = ""
 	a.AccountsState.Accounts.Set(cur)

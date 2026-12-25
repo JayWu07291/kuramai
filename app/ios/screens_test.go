@@ -337,6 +337,7 @@ func baseStills() []still {
 		}},
 		{"entry-tag-sheet", func(t *testing.T) *appTester { return screenEntry(t, "標籤") }},
 		{"entry-new-tag-dialog", func(t *testing.T) *appTester { return screenEntry(t, "標籤", "新增標籤") }},
+		{"entry-payment-unset", func(t *testing.T) *appTester { _, tt := reselecting(t); return tt }},
 		{"entry-payment-page", func(t *testing.T) *appTester { return screenEntry(t, "付款") }},
 		{"categories-expense", func(t *testing.T) *appTester { return screenCategories(t) }},
 		{"categories-income", func(t *testing.T) *appTester { return screenCategories(t, "收入") }},

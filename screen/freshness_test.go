@@ -380,3 +380,19 @@ func TestAnOverviewYieldsToANewerFeatureRequest(t *testing.T) {
 		t.Errorf("較早的完整刷新衝突結束了較新的搜尋：%+v", r)
 	}
 }
+
+func TestARetiredStoreNeverFillsAnUnloadedScreen(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.RetireStore(3)
+
+	if a.ApplyOverviewRead(overviewRead(a, at(3, 1, 1), "舊店名", "2026-11", monthTx("old", today, "舊便當"))) {
+		t.Error("已淘汰帳本實例的完整刷新被套用")
+	}
+	if a.ApplyMonthRead(a.Reads.Home.Next(), today, monthRead(at(3, 1, 1), "舊店名", "2026-11", monthTx("old", today, "舊便當"))) {
+		t.Error("已淘汰帳本實例的切月讀取被套用")
+	}
+	wantLoading(t, a)
+	if a.SettingsReady() || a.AccountsState.Accounts.Peek().Ready {
+		t.Error("已淘汰帳本實例填入設定或帳戶")
+	}
+}

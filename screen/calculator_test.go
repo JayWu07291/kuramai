@@ -291,7 +291,7 @@ func TestAShortcutAmountThatRoundsToZeroLeavesTheLastAmountToFill(t *testing.T) 
 	a.OpenShortcut("kuramai://new?amount=0.0004", today)
 	useSettings(a, entrySettings())
 	a.EntryState.Entry.Get().ChooseSubcategory("lunch")
-	a.SetItemUsage("lunch", sampleLunchUsage())
+	a.SetItemUsage(screen.ItemsKey{SubcategoryID: "lunch"}, sampleLunchUsage())
 	a.EntryState.Entry.Get().ChooseItem("牛肉麵")
 	if got := a.EntryState.Entry.Get().Amount.Display(); got != "160" {
 		t.Errorf("顯示 %q，要上次金額 160", got)

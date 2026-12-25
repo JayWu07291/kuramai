@@ -72,13 +72,6 @@ type OverviewRead struct {
 	Found   SearchResults
 }
 
-type freshness struct {
-	newest  view.ReadStamp
-	retired map[uint64]bool
-
-	settings, home, accounts, search, account, stats view.ReadStamp
-}
-
 func notOlder(stamp, last view.ReadStamp) bool {
 	if last.IsZero() {
 		return true
@@ -93,28 +86,9 @@ func notOlder(stamp, last view.ReadStamp) bool {
 	return ok && c >= 0
 }
 
-func (f *freshness) observe(stamp view.ReadStamp) bool {
-	if stamp.IsZero() {
-		return true
-	}
-	if f.retired[stamp.StoreID] {
-		return false
-	}
-	if !f.newest.IsZero() && stamp.StoreID != f.newest.StoreID {
-		if f.retired == nil {
-			f.retired = map[uint64]bool{}
-		}
-		f.retired[f.newest.StoreID] = true
-	}
-	if notOlder(stamp, f.newest) {
-		f.newest = stamp
-	}
-	return true
-}
-
 type claim func() bool
 
-func current(o *ReadOrder, seq uint64) claim {
+func currentOrder(o *ReadOrder, seq uint64) claim {
 	return func() bool { return o.IsCurrent(seq) }
 }
 
@@ -133,10 +107,10 @@ func readError(err error) error {
 }
 
 func (a *App) settingsFresh(stamp view.ReadStamp) bool {
-	if stamp.IsZero() || !notOlder(stamp, a.fresh.settings) {
+	if stamp.IsZero() || !notOlder(stamp, a.ledger.settings) {
 		return false
 	}
-	a.fresh.settings = stamp
+	a.ledger.settings = stamp
 	return true
 }
 
@@ -145,14 +119,15 @@ func (a *App) readSettings(stamp view.ReadStamp, s rules.Settings) bool {
 		return false
 	}
 	a.SetSettingsBase(s)
+	a.RefreshEntryDefaults()
 	return true
 }
 
 func (a *App) readHome(seq uint64, stamp view.ReadStamp, today string, home view.HomeMonthData, budget view.BudgetStatus) bool {
-	if !a.wantsHome(seq, home.Month) || (a.HomeState.homeReceived && !notOlder(stamp, a.fresh.home)) {
+	if !a.wantsHome(seq, home.Month) || (a.HomeState.homeReceived && !notOlder(stamp, a.ledger.home)) {
 		return false
 	}
-	a.fresh.home = stamp
+	a.ledger.home = stamp
 	a.SetHomeMonth(home)
 	if today == a.today.Peek() {
 		a.SetBudget(budget)
@@ -164,14 +139,16 @@ func (a *App) wantsHome(seq uint64, month string) bool {
 	return a.Reads.Home.IsCurrent(seq) && month == a.HomeState.Month.Peek()
 }
 
-func (a *App) ApplyMonthRead(seq uint64, today string, res view.MonthResult) {
-	if !a.fresh.observe(res.Stamp) {
-		return
+func (a *App) ApplyMonthRead(seq uint64, today string, res view.MonthResult) bool {
+	usable, current := a.observeStamp(res.Stamp)
+	if !usable {
+		return false
 	}
 	renamed := a.readSettings(res.Stamp, res.Settings)
 	if !a.readHome(seq, res.Stamp, today, res.Home, res.Budget) && renamed {
 		a.RefreshHome()
 	}
+	return current
 }
 
 func (a *App) MonthReadFailed(seq uint64, month string, err error) {
@@ -187,10 +164,10 @@ func (a *App) wantsSearch(query string) bool {
 func (a *App) readSearch(mine claim, stamp view.ReadStamp, query string, found SearchResults, err error) {
 	r := a.HomeState.Search.Peek()
 	shown := r.Ready && r.Error == ""
-	if !a.wantsSearch(query) || (shown && !notOlder(stamp, a.fresh.search)) || !mine() {
+	if !a.wantsSearch(query) || (shown && !notOlder(stamp, a.ledger.search)) || !mine() {
 		return
 	}
-	a.fresh.search = stamp
+	a.ledger.search = stamp
 	if err != nil {
 		a.SearchFailed(query, readError(err))
 		return
@@ -198,12 +175,14 @@ func (a *App) readSearch(mine claim, stamp view.ReadStamp, query string, found S
 	a.ShowSearch(found)
 }
 
-func (a *App) ApplySearchRead(seq uint64, stamp view.ReadStamp, s rules.Settings, found SearchResults) {
-	if !a.fresh.observe(stamp) {
-		return
+func (a *App) ApplySearchRead(seq uint64, stamp view.ReadStamp, s rules.Settings, found SearchResults) bool {
+	usable, current := a.observeStamp(stamp)
+	if !usable || !current {
+		return false
 	}
 	a.readSettings(stamp, s)
-	a.readSearch(current(&a.Reads.Search, seq), stamp, found.Query, found, nil)
+	a.readSearch(currentOrder(&a.Reads.Search, seq), stamp, found.Query, found, nil)
+	return true
 }
 
 func (a *App) SearchReadFailed(seq uint64, query string, err error) {
@@ -219,22 +198,24 @@ func (a *App) wantsAccount(id string) bool {
 func (a *App) readAccount(mine claim, stamp view.ReadStamp, id string, detail *view.AccountDetailData, err error) {
 	d := a.AccountsState.AccountDetail.Peek()
 	shown := d != nil && d.Summary.Account.ID == id
-	if !a.wantsAccount(id) || (shown && !notOlder(stamp, a.fresh.account)) || !mine() {
+	if !a.wantsAccount(id) || (shown && !notOlder(stamp, a.ledger.account)) || !mine() {
 		return
 	}
-	a.fresh.account = stamp
+	a.ledger.account = stamp
 	if detail != nil {
 		a.SetAccountDetail(*detail)
 	}
 	a.AccountDetailFailed(id, readError(err))
 }
 
-func (a *App) ApplyAccountRead(seq uint64, id string, res view.AccountResult) {
-	if !a.fresh.observe(res.Stamp) {
-		return
+func (a *App) ApplyAccountRead(seq uint64, id string, res view.AccountResult) bool {
+	usable, current := a.observeStamp(res.Stamp)
+	if !usable || !current {
+		return false
 	}
 	a.readSettings(res.Stamp, res.Settings)
-	a.readAccount(current(&a.Reads.Account, seq), res.Stamp, id, &res.Detail, nil)
+	a.readAccount(currentOrder(&a.Reads.Account, seq), res.Stamp, id, &res.Detail, nil)
+	return true
 }
 
 func (a *App) AccountReadFailed(seq uint64, id string, err error) {
@@ -267,14 +248,15 @@ func (a *App) readStats(mine claim, req view.StatsRequest, res view.StatsResult)
 	if !a.wantsStats(req) || !mine() {
 		return
 	}
-	older := !notOlder(res.Stamp, a.fresh.stats)
+	older := !notOlder(res.Stamp, a.ledger.stats) || !notOlder(res.Stamp, a.ledger.stamp.Peek())
+	prevStatsAt := a.ledger.statsAt
 	if !older {
-		a.fresh.stats = res.Stamp
-		if !res.Stamp.IsZero() {
-			a.StatsLedgerVersion(res.Stamp.Version)
-		}
+		a.ledger.stats = res.Stamp
 	}
 	a.fillStats(req, res, older)
+	if older {
+		a.ledger.statsAt = prevStatsAt
+	}
 }
 
 func (a *App) fillStats(req view.StatsRequest, res view.StatsResult, onlyMissing bool) {
@@ -331,21 +313,24 @@ func (a *App) statsFailed(mine claim, req view.StatsRequest, err error) {
 	}
 }
 
-func (a *App) ApplyStatsRead(seq uint64, req view.StatsRequest, res view.StatsResult) {
-	if !a.fresh.observe(res.Stamp) {
-		return
+func (a *App) ApplyStatsRead(seq uint64, req view.StatsRequest, res view.StatsResult) bool {
+	usable, current := a.observeStamp(res.Stamp)
+	if !usable {
+		return false
 	}
 	a.readSettings(res.Stamp, res.Settings)
-	a.readStats(current(&a.Reads.Stats, seq), req, res)
+	a.readStats(currentOrder(&a.Reads.Stats, seq), req, res)
+	return current
 }
 
 func (a *App) StatsReadFailed(seq uint64, req view.StatsRequest, err error) {
-	a.statsFailed(current(&a.Reads.Stats, seq), req, err)
+	a.statsFailed(currentOrder(&a.Reads.Stats, seq), req, err)
 }
 
 func (a *App) ApplyOverviewRead(r OverviewRead) bool {
 	req, res := r.Request, r.Result
-	if !a.fresh.observe(res.Stamp) {
+	usable, current := a.observeStamp(res.Stamp)
+	if !usable || !current {
 		return false
 	}
 	renamed := a.settingsFresh(res.Stamp)
@@ -356,9 +341,9 @@ func (a *App) ApplyOverviewRead(r OverviewRead) bool {
 	if !a.readHome(r.Seqs.Home, res.Stamp, req.Today, res.Home, res.Budget) && renamed {
 		a.RefreshHome()
 	}
-	accepted := !a.AccountsState.accountsRead || notOlder(res.Stamp, a.fresh.accounts)
+	accepted := !a.AccountsState.accountsRead || notOlder(res.Stamp, a.ledger.accounts)
 	if accepted {
-		a.fresh.accounts = res.Stamp
+		a.ledger.accounts = res.Stamp
 		a.SetAccounts(res.Accounts)
 		if req.Today == a.today.Peek() {
 			a.SetStreak(res.Streak)

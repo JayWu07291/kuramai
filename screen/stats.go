@@ -359,6 +359,7 @@ func StatsTabName(tab string) string {
 const statsKept = 24
 
 func (a *App) keepStats(r StatsResults) {
+	a.ledger.covered(&a.ledger.statsAt)
 	cache := maps.Clone(a.StatsState.results.Peek())
 	if cache == nil {
 		cache = map[view.StatsQuery]StatsResults{}
@@ -382,24 +383,19 @@ func (a *App) keepStats(r StatsResults) {
 	}
 }
 
-func (a *App) StatsLedgerVersion(v int64) {
-	if v == a.StatsState.version {
-		return
-	}
-	a.StatsState.version = v
-	a.StatsState.order = nil
-	a.StatsState.results.Set(nil)
-}
-
 func (a *App) SetStats(q view.StatsQuery, data view.StatsData) {
 	a.keepStats(StatsResults{Query: q, Data: data, Ready: true})
 }
 
 func (a *App) StatsFailed(q view.StatsQuery, err error) {
+	if a.ledger.firstAt != a.ledger.stamp.Peek() {
+		a.forgetFirstTransaction()
+	}
 	a.keepStats(StatsResults{Query: q, Ready: true, Error: errorText(err)})
 }
 
 func (a *App) SetFirstTransactionDate(date string) {
+	a.ledger.covered(&a.ledger.firstAt)
 	a.StatsState.first.Set(date)
 	a.StatsState.known.Set(true)
 }

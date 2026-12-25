@@ -9,12 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
 type CashCountTrial struct {
 	TxID, Currency, AccountID, Date string
-	LedgerVersion                   int64
+	Stamp                           view.ReadStamp
 }
 
 type CashCountResult struct {

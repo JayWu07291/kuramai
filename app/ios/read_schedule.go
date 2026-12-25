@@ -130,6 +130,7 @@ func finishReadStep[T any](a *app, op readStep[T], val T, retry bool, err error,
 	}
 	plan.apply(val, err)
 	callDone(plan.done)
+	a.readBehind()
 }
 
 func stepRead[T any](a *app, op readStep[T], isRetry bool, plan readPlan[T]) {

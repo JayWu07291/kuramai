@@ -28,7 +28,12 @@ var errNoLedger = errors.New("帳本沒有打開")
 
 func (a *app) backend() *backend { return a.backPtr.Load() }
 
-func (a *app) setBackend(b *backend) { a.backPtr.Store(b) }
+func (a *app) setBackend(b *backend) {
+	old := a.backPtr.Swap(b)
+	if old != nil && old.store != nil && (b == nil || b.store == nil || old.store.ID() != b.store.ID()) {
+		a.state.RetireStore(old.store.ID())
+	}
+}
 
 func callDone(done func()) {
 	if done != nil {
@@ -98,7 +103,9 @@ func (a *app) search(text string) {
 				a.state.SearchReadFailed(seq, q, err)
 				return
 			}
-			a.state.ApplySearchRead(seq, r.stamp, r.settings, r.found)
+			if !a.state.ApplySearchRead(seq, r.stamp, r.settings, r.found) && !r.stamp.IsZero() && q == a.state.HomeState.SearchQuery.Peek() && a.state.Reads.Search.IsCurrent(seq) {
+				a.search(q)
+			}
 		},
 	})
 }
@@ -361,6 +368,22 @@ func (a *app) overviewReadPlan(seq uint64, f readFor) readPlan[reading] {
 	}
 }
 
+func (a *app) readBehind() {
+	if a.state.OverviewWanted() {
+		a.reload()
+		return
+	}
+	if query, ok := a.state.SearchWanted(); ok {
+		a.search(query)
+	}
+	if id, ok := a.state.AccountWanted(); ok {
+		a.reloadAccount(id)
+	}
+	if a.state.StatsWanted() {
+		a.reloadStats()
+	}
+}
+
 func (a *app) reload() { a.scheduleOverview(a.bg.overview.Next()) }
 
 func (a *app) reloadRequired() { a.scheduleOverview(a.bg.overview.nextRequired()) }
@@ -400,7 +423,9 @@ func (a *app) reloadMonth(month string) {
 				a.state.MonthReadFailed(seq, month, err)
 				return
 			}
-			a.state.ApplyMonthRead(seq, today, res)
+			if !a.state.ApplyMonthRead(seq, today, res) && !res.Stamp.IsZero() && month == a.state.HomeState.Month.Peek() && a.state.Reads.Home.IsCurrent(seq) {
+				a.reloadMonth(month)
+			}
 		},
 	})
 }
@@ -433,7 +458,9 @@ func (a *app) reloadAccountDone(account string, done func()) {
 				a.state.AccountReadFailed(seq, account, err)
 				return
 			}
-			a.state.ApplyAccountRead(seq, account, res)
+			if !a.state.ApplyAccountRead(seq, account, res) && !res.Stamp.IsZero() && account == ui.Untrack(a.state.AccountPageID) && a.state.Reads.Account.IsCurrent(seq) {
+				a.reloadAccount(account)
+			}
 		},
 		done: done,
 	})

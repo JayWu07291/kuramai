@@ -312,6 +312,9 @@ func (r reading) apply(a *app) {
 		return
 	}
 	if !st.ApplyOverviewRead(screen.OverviewRead{Seqs: r.seqs, Request: req, Result: r.result, Found: r.found}) {
+		if !r.result.Stamp.IsZero() {
+			a.reloadRequired()
+		}
 		return
 	}
 	st.SetSyncState(r.paired, r.sync, r.result.Stamp.Version)
