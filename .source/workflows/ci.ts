@@ -10,6 +10,7 @@ export default defineWorkflow('ci', {
       'proxy.golang.org',
       'sum.golang.org',
       'storage.googleapis.com',
+      'deb.debian.org',
       'github.com',
       'objects.githubusercontent.com',
       'release-assets.githubusercontent.com',
@@ -44,6 +45,7 @@ export default defineWorkflow('ci', {
             return
           }
 
+          await ctx.sh`ldconfig -p | grep -q libpango-1.0.so.0 || (sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei)`
           const { stdout: goEnvOut } = await ctx.sh`go env GOCACHE GOMODCACHE`
           const [goCache, goModCache] = goEnvOut
             .split('\n')

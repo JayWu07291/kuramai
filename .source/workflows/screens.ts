@@ -15,11 +15,16 @@ export default defineWorkflow('screens', {
       'proxy.golang.org',
       'sum.golang.org',
       'storage.googleapis.com',
+      'deb.debian.org',
       'github.com',
       'objects.githubusercontent.com',
       'release-assets.githubusercontent.com',
     ],
     steps: [
+      {
+        name: '安裝 MyGo Linux 文字與字型相依',
+        run: "ldconfig -p | grep -q libpango-1.0.so.0 || (sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei)",
+      },
       {
         name: '還原 Go 快取',
         do: async (ctx) => {
