@@ -16,7 +16,7 @@
 - Before writing or reviewing `app/ios` views, read `DESIGN.md`.
 
 ## Agent skills
-- For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE` directly (including via `fastsh` MCP).
+- For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE` directly.
 User-installed skills named in these docs (outside `.agents/skills/`) are installed per agent; if one is missing, follow the doc's own steps and note the missing skill in your report.
 
 ### Issue tracker
