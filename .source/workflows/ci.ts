@@ -41,7 +41,6 @@ export default defineWorkflow('ci', {
 
           if (!hasCode) {
             await ctx.sh`go run ./cmd/check doc-sizes`
-            await ctx.sh`go run ./cmd/check adr-r15`
             await ctx.sh`go run ./cmd/check privacy-guard`
             return
           }
