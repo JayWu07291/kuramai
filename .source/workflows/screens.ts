@@ -93,7 +93,7 @@ export default defineWorkflow('screens', {
             list.push(f)
             groups.set(prefix, list)
           }
-          const uploadConcurrency = 16
+          const uploadConcurrency = 8
           let next = 0
           await Promise.all(
             Array.from({ length: Math.min(uploadConcurrency, pngs.length) }, async () => {
