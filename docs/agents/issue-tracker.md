@@ -13,6 +13,7 @@ Issues and specs for this repo live on TanStack Source (`JayWu07291/kuramai`). U
 - **Comment on an issue**: `src issue comment <number> --body "..."`
 - **Apply / remove labels**: `src issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `src issue comment <number> --body "..."`, then `src issue close <number>`.
+- **Open a PR**: branches named `<type>/<n>-*` require `Closes #<n>` (or `Part of #<n>`) in the PR body. Pre-check title and body with `go run ./cmd/check privacy-guard --stdin PR`.
 
 Infer the repo from `git remote -v`; `src` does this automatically when run inside a clone.
 
