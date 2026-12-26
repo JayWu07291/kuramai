@@ -51,32 +51,10 @@ const coreInputs = [
   '.source/workflows/ci.ts',
 ]
 
-const iosInputPrefixes = [
-  'app/ios/',
-  'screen/',
-  'ledger/',
-  'rules/',
-  'rates/',
-  'sync/',
-  'internal/atomicfile/',
-]
-
-const iosInputFiles = new Set([
-  'DESIGN.md',
-  'go.mod',
-  'go.sum',
-  '.source/workflows/ci.ts',
-  'cmd/check/shard.go',
-])
-
-function affectsIOS(file: string): boolean {
-  return iosInputFiles.has(file) || iosInputPrefixes.some((p) => file.startsWith(p))
-}
-
 const installAptCmd =
   "ldconfig -p | grep -q libpango-1.0.so.0 || (sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei)"
 
-async function restoreSlimCache(ctx: any, withApt: boolean, cachePrefix = 'go-linux-v3-') {
+async function restoreSlimCache(ctx: any, withApt: boolean) {
   const { stdout: goEnvOut } = await ctx.sh`go env GOCACHE GOMODCACHE`
   const [goCache, goModCache] = goEnvOut
     .split('\n')
@@ -89,7 +67,7 @@ async function restoreSlimCache(ctx: any, withApt: boolean, cachePrefix = 'go-li
 
   const tasks: Promise<unknown>[] = [
     cache({
-      key: `${cachePrefix}${hash}`,
+      key: `go-linux-v3-${hash}`,
       paths: [goCache, goModCache, '~/.cache/mygo/natives', '~/.cache/golangci-lint', '~/.cache/kuramai-tools'],
       restoreKeys: ['go-linux-v3-', 'go-linux-'],
     }).do(ctx),
@@ -154,9 +132,32 @@ export default defineWorkflow('ci', {
       {
         name: '靜態檢查與 Windows 交叉建置',
         do: async (ctx) => {
-          if (ctx.event === 'pull_request') {
+          let hasCode = true
+          if (ctx.event === 'pull_request' && ctx.base) {
+            const hasBase = await ctx.sh.nothrow`git cat-file -e ${ctx.base}`
+            let target = ctx.base
+            if (hasBase.code !== 0) {
+              const fetched = await ctx.sh.nothrow`git fetch origin ${ctx.base} --depth=1`
+              target = fetched.code === 0 ? 'FETCH_HEAD' : ''
+            }
+            if (target) {
+              const diff = await ctx.sh.nothrow`git diff --name-only ${target}..HEAD`
+              if (diff.code === 0) {
+                const files = diff.stdout
+                  .split('\n')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                hasCode = files.length === 0 || files.some((f) => !f.endsWith('.md') && !f.startsWith('docs/'))
+              }
+            }
+          }
+
+          if (!hasCode) {
+            await ctx.sh`go run ./cmd/check doc-sizes`
+            await ctx.sh`go run ./cmd/check privacy-guard`
             return
           }
+
           const { hash, toolsDir, goModCache } = await restoreSlimCache(ctx, false)
           const { lintBin, actionlintBin, mygoBin } = await ensureStaticTools(ctx, hash, toolsDir)
           await ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} go run ./cmd/check static`
@@ -179,11 +180,9 @@ export default defineWorkflow('ci', {
     steps: [
       {
         name: '核心套件測試與 race 檢查',
+        cache: { inputs: coreInputs },
         do: async (ctx) => {
-          if (ctx.event === 'pull_request') {
-            return
-          }
-          await restoreSlimCache(ctx, false)
+          const { goModCache } = await restoreSlimCache(ctx, false)
           const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
           if (shmCheck.code === 0) {
             await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
@@ -192,6 +191,7 @@ export default defineWorkflow('ci', {
             await ctx.sh`go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
             await ctx.sh`go test -race ./ledger/... ./screen/... ./sync/...`
           }
+          await trimModZips(ctx, goModCache)
         },
       },
     ],
@@ -204,73 +204,13 @@ export default defineWorkflow('ci', {
     steps: [
       {
         name: 'app/ios 分片 race 測試',
+        cache: { inputs: iosInputs },
         do: async (ctx) => {
-          if (ctx.event === 'pull_request') {
-            return
-          }
-          await restoreSlimCache(ctx, true)
+          const { goModCache } = await restoreSlimCache(ctx, true)
           await ctx.sh`go run ./cmd/check test-shard -race -shard ${ctx.matrix.shard} -workers 2 ./app/ios`
+          await trimModZips(ctx, goModCache)
         },
       },
     ],
   })
-  .job('check', {
-    image: 'golang:1.27.3-bookworm',
-    checkout: { depth: 2 },
-    egress: iosEgress,
-    steps: [
-      {
-        name: '依改動範圍執行檢核與測試',
-        do: async (ctx) => {
-          if (ctx.event === 'push') {
-            return
-          }
-          let hasCode = true
-          let needIOS = true
-          if (ctx.event === 'pull_request' && ctx.base) {
-            const hasBase = await ctx.sh.nothrow`git cat-file -e ${ctx.base}`
-            let target = ctx.base
-            if (hasBase.code !== 0) {
-              const fetched = await ctx.sh.nothrow`git fetch origin ${ctx.base} --depth=1`
-              target = fetched.code === 0 ? 'FETCH_HEAD' : ''
-            }
-            if (target) {
-              const diff = await ctx.sh.nothrow`git diff --name-only ${target}..HEAD`
-              if (diff.code === 0) {
-                const files = diff.stdout
-                  .split('\n')
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                hasCode = files.length === 0 || files.some((f) => !f.endsWith('.md') && !f.startsWith('docs/'))
-                needIOS = files.length === 0 || files.some(affectsIOS)
-              }
-            }
-          }
-
-          if (!hasCode) {
-            await ctx.sh`go run ./cmd/check doc-sizes`
-            await ctx.sh`go run ./cmd/check privacy-guard`
-            return
-          }
-
-          const { hash, toolsDir } = await restoreSlimCache(ctx, needIOS, 'go-linux-')
-          const { lintBin, actionlintBin, mygoBin } = await ensureStaticTools(ctx, hash, toolsDir)
-
-          await ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} go run ./cmd/check static`
-          await ctx.sh`go run ./cmd/check windows`
-
-          const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
-          if (shmCheck.code === 0) {
-            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp GOLANGCI_LINT=${lintBin} go test ./cmd/... ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
-            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -race ./ledger/... ./screen/... ./sync/...`
-          } else {
-            await ctx.sh`GOLANGCI_LINT=${lintBin} go test ./cmd/... ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
-            await ctx.sh`go test -race ./ledger/... ./screen/... ./sync/...`
-          }
-          if (needIOS) {
-            await ctx.sh`go run ./cmd/check test-shard -race -workers 2 ./app/ios`
-          }
-        },
-      },
-    ],
-  })
+  .requireAll('check', { needs: ['static', 'core', 'ios'] })
