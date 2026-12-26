@@ -9,6 +9,7 @@ export default defineWorkflow('ci', {
     egress: [
       'proxy.golang.org',
       'sum.golang.org',
+      'storage.googleapis.com',
       'github.com',
       'objects.githubusercontent.com',
       'release-assets.githubusercontent.com',
