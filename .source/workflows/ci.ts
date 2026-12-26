@@ -54,7 +54,7 @@ const coreInputs = [
 const installAptCmd =
   "ldconfig -p | grep -q libpango-1.0.so.0 || (sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei)"
 
-async function restoreSlimCache(ctx: any, withApt: boolean) {
+async function restoreSlimCache(ctx: any, opts: { withApt?: boolean; withTools?: boolean }) {
   const { stdout: goEnvOut } = await ctx.sh`go env GOCACHE GOMODCACHE`
   const [goCache, goModCache] = goEnvOut
     .split('\n')
@@ -68,11 +68,20 @@ async function restoreSlimCache(ctx: any, withApt: boolean) {
   const tasks: Promise<unknown>[] = [
     cache({
       key: `go-linux-v3-${hash}`,
-      paths: [goCache, goModCache, '~/.cache/mygo/natives', '~/.cache/golangci-lint', '~/.cache/kuramai-tools'],
+      paths: [goCache, goModCache, '~/.cache/mygo/natives', '~/.cache/golangci-lint'],
       restoreKeys: ['go-linux-v3-'],
     }).do(ctx),
   ]
-  if (withApt) {
+  if (opts.withTools) {
+    tasks.push(
+      cache({
+        key: `go-tools-linux-amd64-${hash}`,
+        paths: ['~/.cache/kuramai-tools'],
+        restoreKeys: ['go-tools-linux-amd64-'],
+      }).do(ctx),
+    )
+  }
+  if (opts.withApt) {
     tasks.push(ctx.sh`bash -lc ${installAptCmd}`)
   }
   await Promise.all(tasks)
@@ -158,16 +167,16 @@ export default defineWorkflow('ci', {
             return
           }
 
-          const { hash, toolsDir, goModCache } = await restoreSlimCache(ctx, false)
+          const { hash, toolsDir, goModCache } = await restoreSlimCache(ctx, { withTools: true })
           const { lintBin, actionlintBin, mygoBin } = await ensureStaticTools(ctx, hash, toolsDir)
           await ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} go run ./cmd/check static`
-          await ctx.sh`go run ./cmd/check windows`
           const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
-          if (shmCheck.code === 0) {
-            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp GOLANGCI_LINT=${lintBin} go test ./cmd/check`
-          } else {
-            await ctx.sh`GOLANGCI_LINT=${lintBin} go test ./cmd/check`
-          }
+          await Promise.all([
+            ctx.sh`go run ./cmd/check windows`,
+            shmCheck.code === 0
+              ? ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp GOLANGCI_LINT=${lintBin} go test ./cmd/check`
+              : ctx.sh`GOLANGCI_LINT=${lintBin} go test ./cmd/check`,
+          ])
           await trimModZips(ctx, goModCache)
         },
       },
@@ -182,7 +191,7 @@ export default defineWorkflow('ci', {
         name: '核心套件測試與 race 檢查',
         cache: { inputs: coreInputs },
         do: async (ctx) => {
-          const { goModCache } = await restoreSlimCache(ctx, false)
+          const { goModCache } = await restoreSlimCache(ctx, {})
           const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
           if (shmCheck.code === 0) {
             await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
@@ -206,7 +215,7 @@ export default defineWorkflow('ci', {
         name: 'app/ios 分片 race 測試',
         cache: { inputs: iosInputs },
         do: async (ctx) => {
-          const { goModCache } = await restoreSlimCache(ctx, true)
+          const { goModCache } = await restoreSlimCache(ctx, { withApt: true })
           await ctx.sh`go run ./cmd/check test-shard -race -shard ${ctx.matrix.shard} -workers 2 ./app/ios`
           await trimModZips(ctx, goModCache)
         },

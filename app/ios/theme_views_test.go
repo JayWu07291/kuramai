@@ -143,6 +143,7 @@ func TestSwipingBackFromAnEditedThemeAsksAndKeepsThePageOnCancel(t *testing.T) {
 }
 
 func TestANewCustomCardFadesInButAnEditedOneStays(t *testing.T) {
+	enableMotion(t)
 	_, tt := themeApp(t)
 	newDarkTheme(t, tt)
 	click(t, tt, "儲存並套用")

@@ -18,6 +18,7 @@ func xOf(t *testing.T, tt *appTester, text string) float32 {
 }
 
 func TestTheEntryFormSlidesWithItsKindPage(t *testing.T) {
+	enableMotion(t)
 	_, tt := entryApp(t)
 	rest := xOf(t, tt, "付款")
 	click(t, tt, "收入")
@@ -33,6 +34,7 @@ func TestTheEntryFormSlidesWithItsKindPage(t *testing.T) {
 }
 
 func TestManageTabsPushTheOldListAside(t *testing.T) {
+	enableMotion(t)
 	_, tt := categoriesShown(t, categorySettings())
 	const food, pay = "飲食的動作", "薪水的動作"
 	tt.Advance(settleTime)
@@ -52,6 +54,7 @@ func TestManageTabsPushTheOldListAside(t *testing.T) {
 }
 
 func TestEditingATransferSlidesTheEntryUpFromTheBottom(t *testing.T) {
+	enableMotion(t)
 	_, tt := editing(t, stored(t, transfer(nil)), "提款")
 	moving, ok := tt.Find("交易種類")
 	if !ok {
@@ -65,6 +68,7 @@ func TestEditingATransferSlidesTheEntryUpFromTheBottom(t *testing.T) {
 }
 
 func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
+	enableMotion(t)
 	day := screen.HomeDay{Date: "2026-11-11", Label: "11/11 星期三", Rows: []screen.HomeRow{{Key: "lunch", Title: "小籠包", Icon: "soup", Amount: shown("$-180")}}}
 	_, tt := homeShows(t, screen.Home{Days: []screen.HomeDay{day}})
 	rest := xOf(t, tt, "小籠包")
@@ -86,6 +90,7 @@ func TestAnEarlierMonthPushesTheListRightAndALaterOneLeft(t *testing.T) {
 }
 
 func TestTheSelectedTabBackgroundSlidesToTheNewTab(t *testing.T) {
+	enableMotion(t)
 	a := offlineApp(t)
 	th := a.state.ThemeState.Themes.Peek()
 	th.Appearance = screen.AppearanceDark

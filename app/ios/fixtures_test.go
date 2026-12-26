@@ -216,9 +216,30 @@ func (t *appTester) Frame() {
 	t.Tester.Frame()
 }
 
-func tester(a *app) *appTester { return &appTester{Tester: ui.NewTester(a.view, 402, 874), app: a} }
+var testReduceMotion = true
+
+func enableMotion(t *testing.T) {
+	t.Helper()
+	prev := testReduceMotion
+	testReduceMotion = false
+	t.Cleanup(func() { testReduceMotion = prev })
+}
+
+func tester(a *app) *appTester {
+	return &appTester{Tester: ui.NewTesterWith(a.view, 402, 874, ui.TesterOptions{ReduceMotion: testReduceMotion}), app: a}
+}
 
 const settleTime = 600 * time.Millisecond
+
+func settle(tt *appTester) {
+	if tt.Animating() || tt.FrameRequested() {
+		tt.Advance(settleTime)
+		return
+	}
+	if d, ok := tt.NextTimer(); ok && d <= settleTime {
+		tt.Advance(settleTime)
+	}
+}
 
 func hidePad(t *testing.T, tt *appTester) {
 	t.Helper()
@@ -243,7 +264,7 @@ func hidePad(t *testing.T, tt *appTester) {
 
 func click(t *testing.T, tt *appTester, name string) {
 	t.Helper()
-	tt.Advance(settleTime)
+	settle(tt)
 	if err := tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +273,7 @@ func click(t *testing.T, tt *appTester, name string) {
 func tap(t *testing.T, tt *appTester, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		tt.Advance(settleTime)
+		settle(tt)
 		err := tt.Click(name)
 		for i := 0; err != nil && i < 20; i++ {
 			dy := float32(120)
