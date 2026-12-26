@@ -216,25 +216,53 @@ func (t *appTester) Frame() {
 	t.Tester.Frame()
 }
 
-func tester(a *app) *appTester { return &appTester{Tester: ui.NewTester(a.view, 402, 874), app: a} }
+var testReduceMotion = true
+
+func enableMotion(t *testing.T) {
+	t.Helper()
+	prev := testReduceMotion
+	testReduceMotion = false
+	t.Cleanup(func() { testReduceMotion = prev })
+}
+
+func tester(a *app) *appTester {
+	return &appTester{Tester: ui.NewTesterWith(a.view, 402, 874, ui.TesterOptions{
+		Preferences:  ui.Preferences{ReduceMotion: testReduceMotion, ReduceTransparency: testReduceMotion},
+		ReduceMotion: testReduceMotion,
+	}), app: a}
+}
 
 const settleTime = 600 * time.Millisecond
 
+func settle(tt *appTester) {
+	if tt.Animating() || tt.FrameRequested() {
+		tt.Advance(settleTime)
+		return
+	}
+	if d, ok := tt.NextTimer(); ok && d <= settleTime {
+		tt.Advance(settleTime)
+	}
+}
+
 func hidePad(t *testing.T, tt *appTester) {
 	t.Helper()
-	tt.Advance(settleTime)
+	settle(tt)
 	r, ok := tt.Find("往下滑關掉計算機")
 	if !ok {
 		t.Fatalf("沒有計算機的拉桿：texts %q", tt.Texts())
 	}
 	at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
 	tt.Press(at, 0)
-	for dy := float32(10); dy <= 200; dy += 10 {
+	for dy := float32(40); dy <= 200; dy += 40 {
 		tt.MoveTo(ui.Point{X: at.X, Y: at.Y + dy})
 		tt.Tester.Frame()
 	}
 	tt.Release(ui.Point{X: at.X, Y: at.Y + 200})
-	tt.Advance(2 * time.Second)
+	if testReduceMotion {
+		settle(tt)
+	} else {
+		tt.Advance(2 * time.Second)
+	}
 	tt.Frame()
 	if _, ok := tt.Find("AC"); ok {
 		t.Fatal("往下拉計算機後，計算機還在")
@@ -243,7 +271,7 @@ func hidePad(t *testing.T, tt *appTester) {
 
 func click(t *testing.T, tt *appTester, name string) {
 	t.Helper()
-	tt.Advance(settleTime)
+	settle(tt)
 	if err := tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +280,7 @@ func click(t *testing.T, tt *appTester, name string) {
 func tap(t *testing.T, tt *appTester, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		tt.Advance(settleTime)
+		settle(tt)
 		err := tt.Click(name)
 		for i := 0; err != nil && i < 20; i++ {
 			dy := float32(120)
@@ -350,11 +378,12 @@ func monthOf(rows ...rules.TransactionRow) view.HomeMonthData {
 func entryApp(t *testing.T) (*app, *appTester) {
 	t.Helper()
 	a := offlineApp(t)
+	a.state.HomeState.Home.Set(screen.Home{Ready: true})
 	tt := tester(a)
 	click(t, tt, "記一筆")
 	useSettings(a, entrySettings())
 	tt.Frame()
-	tt.Advance(settleTime)
+	settle(tt)
 	return a, tt
 }
 

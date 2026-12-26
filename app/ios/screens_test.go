@@ -479,6 +479,7 @@ func TestCheckScreensDirRejectsPOSIXPathOnWindows(t *testing.T) {
 }
 
 func TestScreenCheck(t *testing.T) {
+	enableMotion(t)
 	dir := os.Getenv(screensEnv)
 	if dir == "" {
 		t.Skip(screensEnv + " 沒有設定：不輸出畫面")

@@ -252,6 +252,7 @@ func TestAPickedMonthSlidesInWhileTheIndicatorMoves(t *testing.T) {
 }
 
 func TestTheSearchFieldGrowsOutOfTheSearchButton(t *testing.T) {
+	enableMotion(t)
 	_, tt := homeShows(t, totals())
 	button, _ := tt.Find("搜尋")
 	click(t, tt, "搜尋")

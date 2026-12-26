@@ -128,11 +128,13 @@ func eachLedgerChange(t *testing.T, run func(t *testing.T, change func(t *testin
 
 func settleReads(a *app, tt *appTester) {
 	for range 4 {
+		if jobs(a).dbQueued() == 0 {
+			break
+		}
 		jobs(a).drainDB()
 		tt.Frame()
 	}
-	tt.Advance(settleTime)
-	tt.Frame()
+	settle(tt)
 }
 
 func reloaded(a *app, tt *appTester) {

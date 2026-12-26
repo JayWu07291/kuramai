@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -150,9 +151,11 @@ func runMygoVet(root string) (string, error) {
 func runNonIOSTests(root string) (string, error) {
 	listCmd := exec.Command("go", "list", "./...")
 	listCmd.Dir = root
-	listOut, err := listCmd.CombinedOutput()
+	var listErr bytes.Buffer
+	listCmd.Stderr = &listErr
+	listOut, err := listCmd.Output()
 	if err != nil {
-		return string(listOut), fmt.Errorf("go list ./... 失敗：%w", err)
+		return listErr.String() + string(listOut), fmt.Errorf("go list ./... 失敗：%w", err)
 	}
 	var pkgs []string
 	for line := range strings.Lines(string(listOut)) {
@@ -202,24 +205,14 @@ func runParallelSteps(root string, steps []parallelStep) error {
 	return nil
 }
 
-func runInProcessStatic(root string) error {
-	steps := []struct {
-		name string
-		run  func(string) error
-	}{
-		{name: "comments", run: func(r string) error { return runComments(r, nil) }},
-		{name: "avoid words", run: func(r string) error { return runAvoidWords(r, nil) }},
-		{name: "doc sizes", run: runDocSizes},
-		{name: "privacy", run: func(r string) error { return runPrivacyGuard(r, nil) }},
-		{name: "ui kit", run: runUIKit},
+func inProcessStaticSteps() []parallelStep {
+	return []parallelStep{
+		{name: "comments", run: func(r string) (string, error) { return "", runComments(r, nil) }},
+		{name: "avoid words", run: func(r string) (string, error) { return "", runAvoidWords(r, nil) }},
+		{name: "doc sizes", run: func(r string) (string, error) { return "", runDocSizes(r) }},
+		{name: "privacy", run: func(r string) (string, error) { return "", runPrivacyGuard(r, nil) }},
+		{name: "ui kit", run: func(r string) (string, error) { return "", runUIKit(r) }},
 	}
-	for _, s := range steps {
-		fmt.Printf("\n▶ %s\n", s.name)
-		if err := s.run(root); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func externalStaticSteps() []parallelStep {
@@ -242,14 +235,31 @@ func windowsBuildSteps() []parallelStep {
 }
 
 func runStatic(root string) error {
-	if err := runInProcessStatic(root); err != nil {
-		return err
-	}
-	return runParallelSteps(root, externalStaticSteps())
+	steps := append(inProcessStaticSteps(), externalStaticSteps()...)
+	return runParallelSteps(root, steps)
 }
 
 func runWindows(root string) error {
-	return runParallelSteps(root, windowsBuildSteps())
+	out, err := runCmdBuffered(root, "go", []string{"build", "./..."}, "GOOS=windows")
+	fmt.Printf("\n▶ GOOS=windows go build\n")
+	if out != "" {
+		fmt.Print(out)
+		if !strings.HasSuffix(out, "\n") {
+			fmt.Println()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	out, err = runWindowsTestCompile(root)
+	fmt.Printf("\n▶ GOOS=windows go test -c\n")
+	if out != "" {
+		fmt.Print(out)
+		if !strings.HasSuffix(out, "\n") {
+			fmt.Println()
+		}
+	}
+	return err
 }
 
 func runWindowsTestCompile(root string) (string, error) {
@@ -258,15 +268,27 @@ func runWindowsTestCompile(root string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
+	pkgs := []string{"./sync", "./cmd/kuramai"}
+	outs := make([]string, len(pkgs))
+	errs := make([]error, len(pkgs))
+	var wg sync.WaitGroup
+	for i, pkg := range pkgs {
+		wg.Add(1)
+		go func(idx int, p string) {
+			defer wg.Done()
+			outs[idx], errs[idx] = runCmdBuffered(root, "go", []string{"test", "-c", "-o", tmpDir, p}, "GOOS=windows")
+		}(i, pkg)
+	}
+	wg.Wait()
 	var out strings.Builder
-	for _, pkg := range []string{"./sync", "./cmd/kuramai"} {
-		part, err := runCmdBuffered(root, "go", []string{"test", "-c", "-o", tmpDir, pkg}, "GOOS=windows")
-		out.WriteString(part)
-		if err != nil {
-			return out.String(), err
+	var firstErr error
+	for i := range pkgs {
+		out.WriteString(outs[i])
+		if errs[i] != nil && firstErr == nil {
+			firstErr = errs[i]
 		}
 	}
-	return out.String(), nil
+	return out.String(), firstErr
 }
 
 func dispatch(root string, args []string) error {

@@ -63,6 +63,7 @@ func TestScrollingTheAccountsShrinksTheTabsToOneAddButton(t *testing.T) {
 }
 
 func TestAccountNamesLeaveWithTheirRowsOnATabSwitch(t *testing.T) {
+	enableMotion(t)
 	_, tt := accountsShown(t)
 	tt.Advance(settleTime)
 	row, _ := tt.Find("玉山，$0")
@@ -96,6 +97,7 @@ func TestFloatingActionsSitAtTheTabCapsuleHeight(t *testing.T) {
 }
 
 func TestAnAccountPagePushesInFromTheRight(t *testing.T) {
+	enableMotion(t)
 	_, tt := accountsShown(t)
 	click(t, tt, "玉山，$0")
 	tt.Advance(100 * time.Millisecond)
