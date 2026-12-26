@@ -25,6 +25,7 @@ func openAt(t *testing.T, path string, opts OpenOptions) *Store {
 }
 
 func TestOpeningAnEmptyDatabaseWritesTheDefaultsWithoutABump(t *testing.T) {
+	t.Parallel()
 	defaults := rules.DefaultSettings()
 	s := openAt(t, filepath.Join(t.TempDir(), "test.db"), OpenOptions{Defaults: &defaults})
 	got, err := s.Settings(bg)
@@ -43,6 +44,7 @@ func TestOpeningAnEmptyDatabaseWritesTheDefaultsWithoutABump(t *testing.T) {
 }
 
 func TestReopeningKeepsTheLedgerAndSkipsTheDefaults(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "test.db")
 	s, err := Open(bg, path, OpenOptions{})
 	if err != nil {
@@ -62,6 +64,7 @@ func TestReopeningKeepsTheLedgerAndSkipsTheDefaults(t *testing.T) {
 }
 
 func TestTheConnectionUsesForeignKeysBusyTimeoutAndWAL(t *testing.T) {
+	t.Parallel()
 	s := openAt(t, filepath.Join(t.TempDir(), "test.db"), OpenOptions{})
 	want := map[string]any{"PRAGMA foreign_keys": int64(1), "PRAGMA busy_timeout": int64(5000), "PRAGMA journal_mode": "wal"}
 	for pragma, value := range want {
@@ -73,6 +76,7 @@ func TestTheConnectionUsesForeignKeysBusyTimeoutAndWAL(t *testing.T) {
 }
 
 func TestANewerUserVersionIsRefused(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "test.db")
 	db, err := sqlite.Open(bg, path, sqlite.OpenOptions{})
 	if err != nil {

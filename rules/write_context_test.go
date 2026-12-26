@@ -9,6 +9,7 @@ import (
 )
 
 func TestAWriteContextGivesTheSameCommitAsTheFullLedger(t *testing.T) {
+	t.Parallel()
 	full := counted(t)
 	edit := rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-05", "lunch", "esun", 200*yen)}
 	want, err := full.Assemble(rules.AssembleInput{Changes: []rules.Change{edit}, Now: now})
@@ -32,6 +33,7 @@ func TestAWriteContextGivesTheSameCommitAsTheFullLedger(t *testing.T) {
 }
 
 func TestAWriteContextWithoutANeededBalanceIsAnError(t *testing.T) {
+	t.Parallel()
 	full := counted(t)
 	ctx := rules.WriteContext{
 		Targets:         map[string]rules.TransactionRow{"lunch": rowOf(t, full, "lunch")},
@@ -44,6 +46,7 @@ func TestAWriteContextWithoutANeededBalanceIsAnError(t *testing.T) {
 }
 
 func TestAWriteContextSuppliesTheOpeningDatesAndEarliestTransactions(t *testing.T) {
+	t.Parallel()
 	l := rules.NewLedger(0, testSettings())
 	ctx := rules.WriteContext{OpeningDates: map[string]string{"esun": "2026-11-01"}, EarliestLiveDates: map[string]string{"esun": "2026-11-03"}}
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: "tx", CreatedAt: now, Entry: expense("2026-10-31", "lunch", "esun", yen)}}, Now: now, Ctx: ctx})
@@ -54,6 +57,7 @@ func TestAWriteContextSuppliesTheOpeningDatesAndEarliestTransactions(t *testing.
 }
 
 func TestAWriteContextRecountWithoutARateIsRefused(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, emptyLedger(t), newTx(rules.OpeningTxID("cash-jpy"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash-jpy", Amount: 1000 * yen}))
 	_, l = send(t, l, newTx("count", rules.CashCount{Date: day, PaymentAccountID: "cash-jpy", ActualAmount: 900 * yen}))
 	ctx := rules.WriteContext{
@@ -70,6 +74,7 @@ func TestAWriteContextRecountWithoutARateIsRefused(t *testing.T) {
 }
 
 func TestAWriteContextOnlyReadsTargetsItWasGiven(t *testing.T) {
+	t.Parallel()
 	full := counted(t)
 	ctx := rules.WriteContext{OpeningDates: map[string]string{"esun": "2026-11-01"}}
 	if _, err := full.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.DeleteTransaction{TxID: "lunch"}}, Now: now, Ctx: ctx}); err == nil {
@@ -78,6 +83,7 @@ func TestAWriteContextOnlyReadsTargetsItWasGiven(t *testing.T) {
 }
 
 func TestTxPositionOrdersByDateKindRankCreatedAtAndID(t *testing.T) {
+	t.Parallel()
 	ordered := []rules.TxPosition{
 		rules.TxPositionOf(rules.TransactionRow{ID: "prev-count", Kind: rules.KindCashCount, Date: "2026-11-01", CreatedAt: "2026-11-01T23:00:00Z"}),
 		rules.TxPositionOf(rules.TransactionRow{ID: "open", Kind: rules.KindOpeningBalance, Date: "2026-11-02", CreatedAt: "2026-11-02T12:00:00Z"}),
@@ -113,6 +119,7 @@ func TestTxPositionOrdersByDateKindRankCreatedAtAndID(t *testing.T) {
 }
 
 func TestDeltaBeforeComputesLiveNetChangeStrictlyBeforeCutoff(t *testing.T) {
+	t.Parallel()
 	at := rules.TxPositionAt("2026-11-05", rules.KindCashCount, "2026-11-05T12:00:00Z", "c1")
 	del := "2026-11-05T13:00:00Z"
 	oldRow := rules.TransactionRow{ID: "t1", Kind: rules.KindExpense, Date: "2026-11-04", AccountID: "cash", AccountDelta: -100, CreatedAt: "2026-11-04T09:00:00Z"}

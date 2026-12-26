@@ -52,6 +52,7 @@ func liveCount(t *testing.T, s *Store) int {
 }
 
 func TestTwoRealLedgersSyncThroughEncryptedSnapshots(t *testing.T) {
+	t.Parallel()
 	_, creds := syncWorld(t)
 	pcStore, _ := newStore(t)
 	pc := syncDeviceFor(t, pcStore, creds)
@@ -82,6 +83,7 @@ func TestTwoRealLedgersSyncThroughEncryptedSnapshots(t *testing.T) {
 }
 
 func TestRestoringACorruptOrNewerRealSnapshotLeavesTheLedgerAlone(t *testing.T) {
+	t.Parallel()
 	srv, creds := syncWorld(t)
 	s, _ := newStore(t)
 	d := syncDeviceFor(t, s, creds)
@@ -128,6 +130,7 @@ func (b *blockingS3) GetObject(ctx context.Context, key string) ([]byte, error) 
 }
 
 func TestPullDivergesWithoutLosingALocalCommitMadeDuringDownload(t *testing.T) {
+	t.Parallel()
 	_, creds := syncWorld(t)
 	pcStore, _ := newStore(t)
 	pc := syncDeviceFor(t, pcStore, creds)

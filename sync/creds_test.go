@@ -7,6 +7,7 @@ import (
 )
 
 func TestTheMemoryCredStoreKeepsEachEnvSeparately(t *testing.T) {
+	t.Parallel()
 	m := NewMemoryCredStore()
 	if _, err := m.Load("test"); !errors.Is(err, ErrNotPaired) {
 		t.Fatalf("空的憑證得到 %v，要 ErrNotPaired", err)

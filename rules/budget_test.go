@@ -13,6 +13,7 @@ var budgetCategories = []rules.Category{
 }
 
 func TestBudgetAcceptsCategoryBudgetsUpToTheTotal(t *testing.T) {
+	t.Parallel()
 	for name, b := range map[string]rules.Budget{
 		"沒有主類別預算": {Total: 10000 * yen},
 		"合計等於總預算": {Total: 10000 * yen, ByCategory: map[string]int64{"food": 6000 * yen, "fun": 4000 * yen}},
@@ -27,6 +28,7 @@ func TestBudgetAcceptsCategoryBudgetsUpToTheTotal(t *testing.T) {
 }
 
 func TestBudgetRejectsTheseBudgets(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		b    rules.Budget
 		code rules.ErrorCode
@@ -44,6 +46,7 @@ func TestBudgetRejectsTheseBudgets(t *testing.T) {
 }
 
 func TestSavingABudgetChecksItAndKeepsIt(t *testing.T) {
+	t.Parallel()
 	s := testSettings()
 	s.Categories = budgetCategories
 	b := rules.Budget{Total: 10000 * yen, ByCategory: map[string]int64{"food": 6000 * yen}}
@@ -56,6 +59,7 @@ func TestSavingABudgetChecksItAndKeepsIt(t *testing.T) {
 }
 
 func TestBudgetUsageInTheCurrentMonth(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		spent, remaining, daily int64
 		alert                   int
@@ -77,6 +81,7 @@ func TestBudgetUsageInTheCurrentMonth(t *testing.T) {
 }
 
 func TestBudgetDailyAvailableOutsideTheCurrentMonth(t *testing.T) {
+	t.Parallel()
 	if got := rules.BudgetUsageOf(3000*yen, 0, "2026-11", "2026-12-05"); got.DailyAvailable != 0 {
 		t.Errorf("過去月份每日可用 %d，要 0", got.DailyAvailable)
 	}
@@ -86,6 +91,7 @@ func TestBudgetDailyAvailableOutsideTheCurrentMonth(t *testing.T) {
 }
 
 func TestNoBudgetHasNoAlert(t *testing.T) {
+	t.Parallel()
 	if got := rules.BudgetUsageOf(0, 500*yen, "2026-11", "2026-11-21"); got.AlertLevel != 0 || got.DailyAvailable != 0 {
 		t.Errorf("沒有預算時是 %+v，要門檻 0、每日可用 0", got)
 	}

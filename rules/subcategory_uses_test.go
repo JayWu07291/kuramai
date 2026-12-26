@@ -55,11 +55,13 @@ func assertOrder(t *testing.T, got []rules.Subcategory, want ...string) {
 }
 
 func TestSubcategoriesWithMoreUsesComeFirstAcrossCategories(t *testing.T) {
+	t.Parallel()
 	got := rules.SubcategoriesByUse(rules.KindExpense, useCategories, useSubcategories, countsOf("dinner", 5, "lunch", 2, "breakfast", 1, "taxi", 3, "bus", 1))
 	assertOrder(t, got, "dinner", "taxi", "lunch", "breakfast", "bus", "misc")
 }
 
 func TestSubcategoriesWithEqualUsesPutTheLaterUsedFirst(t *testing.T) {
+	t.Parallel()
 	u := countsOf("dinner", 2, "breakfast", 2, "taxi", 2)
 	u = usedAt(u, "taxi", "2026-11-10T04:00:00Z")
 	u = usedAt(u, "breakfast", "2026-11-09T04:00:00Z")
@@ -68,16 +70,19 @@ func TestSubcategoriesWithEqualUsesPutTheLaterUsedFirst(t *testing.T) {
 }
 
 func TestSubcategoriesWithEqualUsesAndLastUseKeepTheSettingsOrder(t *testing.T) {
+	t.Parallel()
 	got := rules.SubcategoriesByUse(rules.KindExpense, useCategories, useSubcategories, countsOf("taxi", 2, "breakfast", 2, "lunch", 2))
 	assertOrder(t, got, "breakfast", "lunch", "taxi", "dinner", "bus", "misc")
 }
 
 func TestUnusedSubcategoriesComeLast(t *testing.T) {
+	t.Parallel()
 	got := rules.SubcategoriesByUse(rules.KindExpense, useCategories, useSubcategories, countsOf("dinner", 1))
 	assertOrder(t, got, "dinner", "breakfast", "lunch", "bus", "taxi", "misc")
 }
 
 func TestArchivedAndSystemSubcategoriesAreNotListed(t *testing.T) {
+	t.Parallel()
 	subs := slices.Clone(useSubcategories)
 	subs[1].Archived = true
 	categories := slices.Clone(useCategories)
@@ -87,10 +92,12 @@ func TestArchivedAndSystemSubcategoriesAreNotListed(t *testing.T) {
 }
 
 func TestSubcategoriesAreOfTheGivenKind(t *testing.T) {
+	t.Parallel()
 	assertOrder(t, rules.SubcategoriesByUse(rules.KindIncome, useCategories, useSubcategories, countsOf("lunch", 3)), "salary")
 }
 
 func TestTheMostUsedSubcategoryIsTheDefault(t *testing.T) {
+	t.Parallel()
 	got, ok := rules.MostUsedSubcategory(rules.KindExpense, useCategories, useSubcategories, countsOf("lunch", 2, "taxi", 4))
 	if !ok || got.ID != "taxi" {
 		t.Errorf("預設 = %s %v，要 taxi", got.ID, ok)
@@ -98,6 +105,7 @@ func TestTheMostUsedSubcategoryIsTheDefault(t *testing.T) {
 }
 
 func TestTheDefaultAmongEqualUsesIsTheLaterUsed(t *testing.T) {
+	t.Parallel()
 	u := usedAt(countsOf("dinner", 3, "taxi", 3), "taxi", "2026-11-10T04:00:00Z")
 	got, _ := rules.MostUsedSubcategory(rules.KindExpense, useCategories, useSubcategories, u)
 	if got.ID != "taxi" {
@@ -106,6 +114,7 @@ func TestTheDefaultAmongEqualUsesIsTheLaterUsed(t *testing.T) {
 }
 
 func TestWithoutUsesTheDefaultIsTheFirstSubcategoryOfTheFirstCategory(t *testing.T) {
+	t.Parallel()
 	got, ok := rules.MostUsedSubcategory(rules.KindExpense, useCategories, useSubcategories, rules.Uses{})
 	if !ok || got.ID != "breakfast" {
 		t.Errorf("預設 = %s %v，要 breakfast", got.ID, ok)
@@ -113,6 +122,7 @@ func TestWithoutUsesTheDefaultIsTheFirstSubcategoryOfTheFirstCategory(t *testing
 }
 
 func TestTheDefaultIsNeverArchivedOrSystem(t *testing.T) {
+	t.Parallel()
 	subs := slices.Clone(useSubcategories)
 	subs[1].Archived = true
 	got, _ := rules.MostUsedSubcategory(rules.KindExpense, useCategories, subs, countsOf("lunch", 9, "unrecorded-cash", 9, "bus", 1))

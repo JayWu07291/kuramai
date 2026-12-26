@@ -14,6 +14,7 @@ func testCreds(t *testing.T, env string) Credentials {
 }
 
 func TestAPairingStringDecodesBackOnlyForTheSameChannel(t *testing.T) {
+	t.Parallel()
 	creds := testCreds(t, "test")
 	raw, err := EncodePair(creds)
 	if err != nil {
@@ -32,6 +33,7 @@ func TestAPairingStringDecodesBackOnlyForTheSameChannel(t *testing.T) {
 }
 
 func TestMalformedPairingStringsAreRejected(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"", "example", PairPrefix, PairPrefix + "!!!", PairPrefix + "e30", "kuramai-pair:v1:example"} {
 		if _, err := DecodePair(raw, "test"); !errors.Is(err, ErrInvalidPairing) {
 			t.Errorf("%q 得到 %v，要 ErrInvalidPairing", raw, err)
@@ -40,6 +42,7 @@ func TestMalformedPairingStringsAreRejected(t *testing.T) {
 }
 
 func TestARecoveryKeyRoundTripsAndRejectsAnyCorruption(t *testing.T) {
+	t.Parallel()
 	id, key := testKey(t)
 	raw, err := EncodeRecoveryKey(id, key)
 	if err != nil {

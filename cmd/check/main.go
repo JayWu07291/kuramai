@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/JayWu07291/kuramai/internal/checkutil"
 )
@@ -75,27 +76,25 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func runCmd(root, name string, args []string, extraEnv ...string) error {
+func runCmdBuffered(root, name string, args []string, extraEnv ...string) (string, error) {
 	c := exec.Command(name, args...)
 	c.Dir = root
-	c.Stdout = os.Stdout
-	c.Stderr = os.Stderr
-	c.Stdin = os.Stdin
 	if len(extraEnv) > 0 {
 		c.Env = append(os.Environ(), extraEnv...)
 	}
-	if err := c.Run(); err != nil {
-		return fmt.Errorf("%s %s 失敗：%w", name, strings.Join(args, " "), err)
+	out, err := c.CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("%s %s 失敗：%w", name, strings.Join(args, " "), err)
 	}
-	return nil
+	return string(out), nil
 }
 
-func runGofmt(root string) error {
+func runGofmt(root string) (string, error) {
 	list := exec.Command("go", "list", "-f", "{{.Dir}}", "./...")
 	list.Dir = root
 	out, err := list.Output()
 	if err != nil {
-		return fmt.Errorf("go list：%w", err)
+		return "", fmt.Errorf("go list：%w", err)
 	}
 	var dirs []string
 	for line := range strings.Lines(string(out)) {
@@ -109,65 +108,165 @@ func runGofmt(root string) error {
 	fmtCmd.Dir = root
 	unformatted, err := fmtCmd.Output()
 	if err != nil {
-		return fmt.Errorf("gofmt：%w", err)
+		return "", fmt.Errorf("gofmt：%w", err)
 	}
 	if trimmed := strings.TrimSpace(string(unformatted)); trimmed != "" {
-		return fmt.Errorf("這些檔案要執行 gofmt -w：\n%s", trimmed)
+		return "", fmt.Errorf("這些檔案要執行 gofmt -w：\n%s", trimmed)
+	}
+	return "", nil
+}
+
+func runGolangciLint(root string) (string, error) {
+	cacheDir, cleanup, err := golangciLintCacheDir(os.LookupEnv, os.UserCacheDir, os.TempDir())
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	name, args, extraEnv := golangciLintCommand(os.Getenv("GOLANGCI_LINT"), cacheDir)
+	return runCmdBuffered(root, name, args, extraEnv...)
+}
+
+func runActionlint(root string) (string, error) {
+	if bin := os.Getenv("ACTIONLINT"); bin != "" {
+		return runCmdBuffered(root, bin, nil)
+	}
+	return runCmdBuffered(root, "go", []string{"tool", "-modfile=tools/go.mod", "actionlint"})
+}
+
+func runLayoutcheck(root string) (string, error) {
+	if bin := os.Getenv("LAYOUTCHECK"); bin != "" {
+		return runCmdBuffered(root, bin, nil)
+	}
+	return runCmdBuffered(root, "go", []string{"run", "./cmd/layoutcheck"})
+}
+
+func runMygoVet(root string) (string, error) {
+	if bin := os.Getenv("MYGO"); bin != "" {
+		return runCmdBuffered(root, bin, []string{"vet", "."})
+	}
+	return runCmdBuffered(root, "go", []string{"tool", "mygo", "vet", "."})
+}
+
+func runNonIOSTests(root string) (string, error) {
+	listCmd := exec.Command("go", "list", "./...")
+	listCmd.Dir = root
+	listOut, err := listCmd.CombinedOutput()
+	if err != nil {
+		return string(listOut), fmt.Errorf("go list ./... 失敗：%w", err)
+	}
+	var pkgs []string
+	for line := range strings.Lines(string(listOut)) {
+		p := strings.TrimSpace(line)
+		if p == "" || strings.HasSuffix(p, "/app/ios") {
+			continue
+		}
+		pkgs = append(pkgs, p)
+	}
+	args := append([]string{"test"}, pkgs...)
+	return runCmdBuffered(root, "go", args, testTempDirEnv()...)
+}
+
+type parallelStep struct {
+	name string
+	run  func(root string) (string, error)
+}
+
+func runParallelSteps(root string, steps []parallelStep) error {
+	type outcome struct {
+		out string
+		err error
+	}
+	results := make([]outcome, len(steps))
+	var wg sync.WaitGroup
+	for i, step := range steps {
+		wg.Add(1)
+		go func(idx int, s parallelStep) {
+			defer wg.Done()
+			out, err := s.run(root)
+			results[idx] = outcome{out: out, err: err}
+		}(i, step)
+	}
+	wg.Wait()
+	for i, step := range steps {
+		fmt.Printf("\n▶ %s\n", step.name)
+		if results[i].out != "" {
+			fmt.Print(results[i].out)
+			if !strings.HasSuffix(results[i].out, "\n") {
+				fmt.Println()
+			}
+		}
+		if results[i].err != nil {
+			return results[i].err
+		}
 	}
 	return nil
 }
 
-func runGolangciLint(root string) error {
-	cacheDir, cleanup, err := golangciLintCacheDir(os.LookupEnv, os.UserCacheDir, os.TempDir())
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	name, args, extraEnv := golangciLintCommand(os.Getenv("GOLANGCI_LINT"), cacheDir)
-	return runCmd(root, name, args, extraEnv...)
-}
-
-type checkStep struct {
-	name string
-	run  func(root string) error
-}
-
-func allSteps() []checkStep {
-	return []checkStep{
-		{name: "comments", run: func(root string) error { return runComments(root, nil) }},
-		{name: "avoid words", run: func(root string) error { return runAvoidWords(root, nil) }},
+func runInProcessStatic(root string) error {
+	steps := []struct {
+		name string
+		run  func(string) error
+	}{
+		{name: "comments", run: func(r string) error { return runComments(r, nil) }},
+		{name: "avoid words", run: func(r string) error { return runAvoidWords(r, nil) }},
 		{name: "doc sizes", run: runDocSizes},
-		{name: "privacy", run: func(root string) error { return runPrivacyGuard(root, nil) }},
+		{name: "privacy", run: func(r string) error { return runPrivacyGuard(r, nil) }},
 		{name: "ui kit", run: runUIKit},
+	}
+	for _, s := range steps {
+		fmt.Printf("\n▶ %s\n", s.name)
+		if err := s.run(root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func externalStaticSteps() []parallelStep {
+	return []parallelStep{
 		{name: "gofmt", run: runGofmt},
 		{name: "golangci-lint", run: runGolangciLint},
-		{name: "actionlint", run: func(root string) error {
-			return runCmd(root, "go", []string{"tool", "-modfile=tools/go.mod", "actionlint"})
-		}},
-		{name: "layout tests", run: func(root string) error {
-			return runCmd(root, "go", []string{"run", "./cmd/layoutcheck"})
-		}},
-		{name: "mygo vet", run: func(root string) error { return runCmd(root, "go", []string{"tool", "mygo", "vet", "."}) }},
-		{name: "go test", run: func(root string) error { return runCmd(root, "go", []string{"test", "./..."}) }},
-		{name: "GOOS=windows go build", run: func(root string) error {
-			return runCmd(root, "go", []string{"build", "./..."}, "GOOS=windows")
+		{name: "actionlint", run: runActionlint},
+		{name: "layout tests", run: runLayoutcheck},
+		{name: "mygo vet", run: runMygoVet},
+	}
+}
+
+func windowsBuildSteps() []parallelStep {
+	return []parallelStep{
+		{name: "GOOS=windows go build", run: func(root string) (string, error) {
+			return runCmdBuffered(root, "go", []string{"build", "./..."}, "GOOS=windows")
 		}},
 		{name: "GOOS=windows go test -c", run: runWindowsTestCompile},
 	}
 }
 
-func runWindowsTestCompile(root string) error {
-	tmpDir, err := os.MkdirTemp("", "kuramai-win-test-*")
-	if err != nil {
+func runStatic(root string) error {
+	if err := runInProcessStatic(root); err != nil {
 		return err
 	}
+	return runParallelSteps(root, externalStaticSteps())
+}
+
+func runWindows(root string) error {
+	return runParallelSteps(root, windowsBuildSteps())
+}
+
+func runWindowsTestCompile(root string) (string, error) {
+	tmpDir, err := os.MkdirTemp("", "kuramai-win-test-*")
+	if err != nil {
+		return "", err
+	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
+	var out strings.Builder
 	for _, pkg := range []string{"./sync", "./cmd/kuramai"} {
-		if err := runCmd(root, "go", []string{"test", "-c", "-o", tmpDir, pkg}, "GOOS=windows"); err != nil {
-			return err
+		part, err := runCmdBuffered(root, "go", []string{"test", "-c", "-o", tmpDir, pkg}, "GOOS=windows")
+		out.WriteString(part)
+		if err != nil {
+			return out.String(), err
 		}
 	}
-	return nil
+	return out.String(), nil
 }
 
 func dispatch(root string, args []string) error {
@@ -183,15 +282,27 @@ func dispatch(root string, args []string) error {
 			return runPrivacyGuard(root, args[1:])
 		case "ui-kit":
 			return runUIKit(root)
+		case "static":
+			return runStatic(root)
+		case "windows":
+			return runWindows(root)
+		case "test-shard":
+			return runShardedTest(root, args[1:])
 		default:
-			return fmt.Errorf("不認得的子指令 %s，可用：comments、avoid-words、doc-sizes、privacy-guard、ui-kit", args[0])
+			return fmt.Errorf("不認得的子指令 %s，可用：comments、avoid-words、doc-sizes、privacy-guard、ui-kit、static、windows、test-shard", args[0])
 		}
 	}
-	for _, step := range allSteps() {
-		fmt.Printf("\n▶ %s\n", step.name)
-		if err := step.run(root); err != nil {
-			return err
-		}
+	if err := runStatic(root); err != nil {
+		return err
+	}
+	phase2 := append([]parallelStep{
+		{name: "go test (other)", run: runNonIOSTests},
+		{name: "go test (app/ios sharded)", run: func(r string) (string, error) {
+			return runShardedTestBuffered(r, []string{"./app/ios"})
+		}},
+	}, windowsBuildSteps()...)
+	if err := runParallelSteps(root, phase2); err != nil {
+		return err
 	}
 	fmt.Println("\n✓ go run ./cmd/check 全部通過")
 	return nil

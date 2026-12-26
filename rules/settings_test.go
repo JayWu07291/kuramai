@@ -8,6 +8,7 @@ import (
 )
 
 func TestPaymentAccountCurrencyCannotChange(t *testing.T) {
+	t.Parallel()
 	changed := twdBank
 	changed.Currency = "JPY"
 	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: changed}))
@@ -15,6 +16,7 @@ func TestPaymentAccountCurrencyCannotChange(t *testing.T) {
 }
 
 func TestLastUnarchivedPaymentAccountCannotBeArchived(t *testing.T) {
+	t.Parallel()
 	in := settingsInput()
 	only := twdCash
 	in.s.PaymentAccounts = []rules.PaymentAccount{only, {ID: "old", Name: "舊帳戶", Currency: "TWD", Archived: true}}
@@ -25,6 +27,7 @@ func TestLastUnarchivedPaymentAccountCannotBeArchived(t *testing.T) {
 }
 
 func TestPaymentAccountNameMustBeUnique(t *testing.T) {
+	t.Parallel()
 	renamed := post
 	renamed.Name = "玉山"
 	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: renamed}))
@@ -32,6 +35,7 @@ func TestPaymentAccountNameMustBeUnique(t *testing.T) {
 }
 
 func TestTagNameMustBeUnique(t *testing.T) {
+	t.Parallel()
 	in := settingsInput(rules.SaveTag{Tag: rules.Tag{ID: "t2", Name: "非必要"}})
 	in.s.Tags = []rules.Tag{{ID: "t1", Name: "非必要"}}
 	_, err := assembleRequest(t, in)
@@ -39,6 +43,7 @@ func TestTagNameMustBeUnique(t *testing.T) {
 }
 
 func TestNamesCannotBeEmpty(t *testing.T) {
+	t.Parallel()
 	cases := map[string]rules.Change{
 		"付款帳戶": rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "new", Name: "  ", Currency: "TWD"}},
 		"主類別":  rules.SaveCategory{Category: rules.Category{ID: "new", Kind: rules.KindExpense, Name: ""}},
@@ -55,6 +60,7 @@ func TestNamesCannotBeEmpty(t *testing.T) {
 }
 
 func TestNamesAreTrimmed(t *testing.T) {
+	t.Parallel()
 	commit, err := assembleRequest(t, categoryInput(rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: " 旅行 "}}))
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +71,7 @@ func TestNamesAreTrimmed(t *testing.T) {
 }
 
 func TestSameRowCannotBeSavedTwiceInOneCommit(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, settingsInput(
 		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行"}},
 		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "出遊"}},
@@ -75,6 +82,7 @@ func TestSameRowCannotBeSavedTwiceInOneCommit(t *testing.T) {
 }
 
 func TestTransactionCanUseAccountAddedEarlierInTheSameCommit(t *testing.T) {
+	t.Parallel()
 	in := settingsInput(
 		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "taishin", Name: "台新", Kind: rules.AccountBank, Currency: "TWD"}},
 		rules.NewTransaction{TxID: "6c3b9e2a-8f1d-4a7c-9e5b-2d4f6a8c0e13", Entry: rules.Expense{
@@ -91,6 +99,7 @@ func TestTransactionCanUseAccountAddedEarlierInTheSameCommit(t *testing.T) {
 }
 
 func TestNamesHaveALengthLimit(t *testing.T) {
+	t.Parallel()
 	long := func(n int) string { return strings.Repeat("字", n) }
 	cases := []struct {
 		name   string
@@ -114,11 +123,13 @@ func TestNamesHaveALengthLimit(t *testing.T) {
 }
 
 func TestPaymentAccountCurrencyMustBeSupported(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, settingsInput(rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "new", Name: "比特幣", Kind: rules.AccountBank, Currency: "BTC"}}))
 	assertInputError(t, err, rules.CodeUnsupportedCurrency, "不支援這個幣別")
 }
 
 func TestAccountKindCurrencyAndSettlementAreFixedAfterCreation(t *testing.T) {
+	t.Parallel()
 	kind, currency, settlement := twdCash, twdCash, broker
 	kind.Kind = rules.AccountBank
 	currency.Currency = "JPY"
@@ -139,6 +150,7 @@ func TestAccountKindCurrencyAndSettlementAreFixedAfterCreation(t *testing.T) {
 }
 
 func TestEveryAccountKindCanBeCreated(t *testing.T) {
+	t.Parallel()
 	for _, a := range []rules.PaymentAccount{
 		{ID: "wallet", Name: "零用金", Kind: rules.AccountCash, Currency: "TWD"},
 		{ID: "taishin", Name: "台新", Kind: rules.AccountBank, Currency: "USD"},
@@ -154,6 +166,7 @@ func TestEveryAccountKindCanBeCreated(t *testing.T) {
 }
 
 func TestInvestmentAccountNeedsAnOpenTwdBankAsSettlement(t *testing.T) {
+	t.Parallel()
 	s := testSettings()
 	s.PaymentAccounts = append(s.PaymentAccounts, rules.PaymentAccount{ID: "old-bank", Name: "舊銀行", Kind: rules.AccountBank, Currency: "TWD", Archived: true})
 	for name, c := range map[string]rules.PaymentAccount{
@@ -173,6 +186,7 @@ func TestInvestmentAccountNeedsAnOpenTwdBankAsSettlement(t *testing.T) {
 }
 
 func TestArchivingTheLastOpenAccountNeedsTheImportExemption(t *testing.T) {
+	t.Parallel()
 	s := testSettings()
 	s.PaymentAccounts = []rules.PaymentAccount{twdCash}
 	archived := twdCash
@@ -185,11 +199,13 @@ func TestArchivingTheLastOpenAccountNeedsTheImportExemption(t *testing.T) {
 }
 
 func TestIconMustBeFromTheIconList(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", Icon: "rocket", Swatch: 1}}))
 	assertInputError(t, err, rules.CodeInvalidIcon, "圖示必須是分類管理裡的其中一個")
 }
 
 func TestSubcategorySwatchIsANumberFromOneToTen(t *testing.T) {
+	t.Parallel()
 	for _, swatch := range []int{0, 11, -1} {
 		_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", Swatch: swatch}}))
 		assertInputError(t, err, rules.CodeInvalidSwatch, "色票號碼必須是 1 到 10")

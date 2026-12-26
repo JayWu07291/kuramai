@@ -40,6 +40,7 @@ func tagsOf(t *testing.T, e rules.Entry) []string {
 }
 
 func TestATransactionKeepsItsTags(t *testing.T) {
+	t.Parallel()
 	for name, e := range taggedEntries() {
 		t.Run(name, func(t *testing.T) {
 			got := tagsOf(t, decoded(t, sentTransaction(t, taggedLedger(t), "tx", e)))
@@ -51,6 +52,7 @@ func TestATransactionKeepsItsTags(t *testing.T) {
 }
 
 func TestATransactionTagMustExist(t *testing.T) {
+	t.Parallel()
 	l := ledgerOf(t, testSettings())
 	for name, e := range taggedEntries() {
 		t.Run(name, func(t *testing.T) {
@@ -64,6 +66,7 @@ func TestATransactionTagMustExist(t *testing.T) {
 }
 
 func TestATagIsKeptOnceWhenGivenTwice(t *testing.T) {
+	t.Parallel()
 	e := expense("2026-11-11", "lunch", "esun", 180)
 	e.TagIDs = []string{"trip", "trip"}
 	got := tagsOf(t, decoded(t, sentTransaction(t, taggedLedger(t), "tx", e)))
@@ -73,6 +76,7 @@ func TestATagIsKeptOnceWhenGivenTwice(t *testing.T) {
 }
 
 func TestTheCommitWritesTheFullTagListOfAnEditedTransaction(t *testing.T) {
+	t.Parallel()
 	e := expense("2026-11-11", "lunch", "esun", 180)
 	e.TagIDs = []string{"trip"}
 	_, l := send(t, taggedLedger(t), newTx("tx", e))

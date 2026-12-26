@@ -22,6 +22,7 @@ func incomeLock(l *rules.CurrencyLock, reason string) *rules.CurrencyLock {
 }
 
 func TestExpenseEntryRuleAllowsTheseCombinations(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		account  rules.PaymentAccount
@@ -55,6 +56,7 @@ func TestExpenseEntryRuleAllowsTheseCombinations(t *testing.T) {
 }
 
 func TestIncomeEntryRuleAllowsTheseCombinations(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		account  rules.PaymentAccount
@@ -95,6 +97,7 @@ func assertInputError(t *testing.T, err error, code rules.ErrorCode, message str
 }
 
 func TestCategorizedEntryRuleRejectsTheseCombinations(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		kind     rules.Kind
@@ -128,6 +131,7 @@ func TestCategorizedEntryRuleRejectsTheseCombinations(t *testing.T) {
 }
 
 func TestTransferEntryRuleAllowsTheseCombinations(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		from, to rules.PaymentAccount
@@ -154,6 +158,7 @@ func TestTransferEntryRuleAllowsTheseCombinations(t *testing.T) {
 }
 
 func TestTransferEntryRuleRejectsTheseCombinations(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		from, to rules.PaymentAccount

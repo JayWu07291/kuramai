@@ -16,6 +16,7 @@ func counted(t *testing.T) rules.Ledger {
 }
 
 func TestEveryAccountButInvestmentCanBeCounted(t *testing.T) {
+	t.Parallel()
 	for _, account := range []string{"cash", "esun", "easycard", "cash-jpy"} {
 		t.Run(account, func(t *testing.T) {
 			if err := assemble(emptyLedger(t), newTx("count", rules.CashCount{Date: day, PaymentAccountID: account})); err != nil {
@@ -28,6 +29,7 @@ func TestEveryAccountButInvestmentCanBeCounted(t *testing.T) {
 }
 
 func TestACashCountRecordsTheDifferenceAsUnrecordedExpense(t *testing.T) {
+	t.Parallel()
 	row := rowOf(t, counted(t), "count")
 	if row.Item != "盤點" || row.SubcategoryID == nil || *row.SubcategoryID != rules.UnrecordedExpenseID || row.AccountDelta != -50*yen || row.SubcatAmount != 50*yen || row.OrigAmount != 50*yen {
 		t.Errorf("盤點是 %+v，要記 50 到未記錄的支出", row)
@@ -35,6 +37,7 @@ func TestACashCountRecordsTheDifferenceAsUnrecordedExpense(t *testing.T) {
 }
 
 func TestEditingATransactionBeforeACountRecomputesTheCount(t *testing.T) {
+	t.Parallel()
 	c, l := send(t, counted(t), rules.EditTransaction{TxID: "lunch", Entry: expense("2026-11-05", "lunch", "esun", 200*yen)})
 	if len(c.Rows.UpdateTransactions) != 2 {
 		t.Fatalf("更新了 %d 列，要交易和盤點 2 列", len(c.Rows.UpdateTransactions))
@@ -49,6 +52,7 @@ func TestEditingATransactionBeforeACountRecomputesTheCount(t *testing.T) {
 }
 
 func TestATransactionAfterTheCountDoesNotRecomputeIt(t *testing.T) {
+	t.Parallel()
 	c, _ := send(t, counted(t), newTx("late", expense("2026-11-11", "lunch", "esun", 30*yen)))
 	if len(c.Rows.UpdateTransactions) != 0 {
 		t.Errorf("更新了 %+v，要沒有", c.Rows.UpdateTransactions)
@@ -56,6 +60,7 @@ func TestATransactionAfterTheCountDoesNotRecomputeIt(t *testing.T) {
 }
 
 func TestSameDayCountsAreRecomputedInTheOrderTheyWereMade(t *testing.T) {
+	t.Parallel()
 	l := counted(t)
 	in := rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: "count-2", Entry: rules.CashCount{Date: "2026-11-10", PaymentAccountID: "esun", ActualAmount: 800 * yen}, CreatedAt: now.Add(time.Hour)}}, Now: now}
 	_, l = sendInput(t, l, in)
@@ -72,6 +77,7 @@ func TestSameDayCountsAreRecomputedInTheOrderTheyWereMade(t *testing.T) {
 }
 
 func TestDeletingATransactionBeforeACountRecomputesTheCount(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, counted(t), rules.DeleteTransaction{TxID: "lunch"})
 	if row := rowOf(t, l, "count"); row.OrigAmount != 150*yen {
 		t.Errorf("差額是 %d，要 150", row.OrigAmount)
@@ -79,6 +85,7 @@ func TestDeletingATransactionBeforeACountRecomputesTheCount(t *testing.T) {
 }
 
 func TestAForeignCountWithoutDifferenceKeepsTheMarketRate(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, emptyLedger(t), newTx(rules.OpeningTxID("cash-jpy"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash-jpy", Amount: 1000 * yen}))
 	_, l = sendInput(t, l, rules.AssembleInput{Changes: []rules.Change{newTx("count", rules.CashCount{Date: day, PaymentAccountID: "cash-jpy", ActualAmount: 1000 * yen})}, Now: now, Rates: jpyRate()})
 	row := rowOf(t, l, "count")
@@ -88,6 +95,7 @@ func TestAForeignCountWithoutDifferenceKeepsTheMarketRate(t *testing.T) {
 }
 
 func TestRecomputingAForeignCountWithoutARateIsRefused(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, emptyLedger(t), newTx(rules.OpeningTxID("cash-jpy"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash-jpy", Amount: 1000 * yen}))
 	_, l = send(t, l, newTx("count", rules.CashCount{Date: day, PaymentAccountID: "cash-jpy", ActualAmount: 900 * yen}))
 	if !rowOf(t, l, "count").PendingFill {
@@ -101,6 +109,7 @@ func TestRecomputingAForeignCountWithoutARateIsRefused(t *testing.T) {
 }
 
 func TestMovingACountPastAnotherCountRecomputesBoth(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, counted(t), newTx("count-2", rules.CashCount{Date: "2026-11-12", PaymentAccountID: "esun", ActualAmount: 800 * yen}))
 	_, l = send(t, l, rules.EditTransaction{TxID: "count", Entry: rules.CashCount{Date: "2026-11-15", PaymentAccountID: "esun", ActualAmount: 850 * yen}})
 	if second := rowOf(t, l, "count-2"); second.OrigAmount != 100*yen {
@@ -115,6 +124,7 @@ func TestMovingACountPastAnotherCountRecomputesBoth(t *testing.T) {
 }
 
 func TestBookBalanceFromLastCountStartsFromLatestCountBeforePosition(t *testing.T) {
+	t.Parallel()
 	actual := func(v int64) *int64 { return &v }
 	t1 := "2026-11-02T09:00:00Z"
 	t2 := "2026-11-02T10:00:00Z"
@@ -150,6 +160,7 @@ func TestBookBalanceFromLastCountStartsFromLatestCountBeforePosition(t *testing.
 }
 
 func TestBookBalanceFromLastCountAccumulatesEntriesAfterLastCount(t *testing.T) {
+	t.Parallel()
 	actual := func(v int64) *int64 { return &v }
 	entries := []rules.BookEntry{
 		{ID: "open", Kind: rules.KindOpeningBalance, Date: "2026-11-01", CreatedAt: "2026-11-01T00:00:00Z", Delta: 1000 * yen},

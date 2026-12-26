@@ -42,6 +42,7 @@ func recorded(t *testing.T, entry rules.Entry) rules.TransactionRow {
 }
 
 func TestExpenseAndIncomeCanHaveAMerchant(t *testing.T) {
+	t.Parallel()
 	cases := map[string]rules.Entry{"支出": dinnerAt("dintaifung"), "收入": salaryFrom("dintaifung")}
 	for name, e := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -53,6 +54,7 @@ func TestExpenseAndIncomeCanHaveAMerchant(t *testing.T) {
 }
 
 func TestExpenseAndIncomeCanHaveNoMerchant(t *testing.T) {
+	t.Parallel()
 	cases := map[string]rules.Entry{"支出": dinnerAt(""), "收入": salaryFrom("")}
 	for name, e := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -64,11 +66,13 @@ func TestExpenseAndIncomeCanHaveNoMerchant(t *testing.T) {
 }
 
 func TestMerchantMustExist(t *testing.T) {
+	t.Parallel()
 	err := assemble(merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: dinnerAt("no-such-merchant")})
 	assertInputError(t, err, rules.CodeInvalidMerchant, "找不到這個店家")
 }
 
 func TestEmptyItemIsSavedAsSubcategoryName(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		entry rules.Entry
 		want  string
@@ -87,6 +91,7 @@ func TestEmptyItemIsSavedAsSubcategoryName(t *testing.T) {
 }
 
 func TestChoosingAMerchantPrefillsLastSubcategoryAccountAndItem(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, merchantLedger(t), rules.NewTransaction{TxID: "tx-1", Entry: dinnerAt("dintaifung")})
 	got := rules.MerchantPrefill("dintaifung", l.Settings())
 	want := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}
@@ -96,6 +101,7 @@ func TestChoosingAMerchantPrefillsLastSubcategoryAccountAndItem(t *testing.T) {
 }
 
 func TestMerchantNeverUsedPrefillsNothing(t *testing.T) {
+	t.Parallel()
 	if got := rules.MerchantPrefill("dintaifung", merchantSettings(dintaifung)); got != (rules.Prefill{}) {
 		t.Errorf("帶入的是 %+v，要都是空的", got)
 	}
@@ -110,6 +116,7 @@ func dinnerRecorded(t *testing.T) rules.Ledger {
 }
 
 func TestDeletedTransactionKeepsItsMerchant(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, dinnerRecorded(t), rules.DeleteTransaction{TxID: "tx-1"})
 	if got, _ := l.Transaction("tx-1"); got.MerchantID == nil || *got.MerchantID != "dintaifung" {
 		t.Errorf("merchant_id 是 %v，要 dintaifung", got.MerchantID)
@@ -117,6 +124,7 @@ func TestDeletedTransactionKeepsItsMerchant(t *testing.T) {
 }
 
 func TestPrefillSkipsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
+	t.Parallel()
 	s := merchantSettings(rules.Merchant{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}})
 	s.Subcategories = slices.Clone(s.Subcategories)
 	for i := range s.Subcategories {
@@ -132,11 +140,13 @@ func TestPrefillSkipsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
 }
 
 func TestMerchantNameMustBeUnique(t *testing.T) {
+	t.Parallel()
 	err := assemble(merchantLedger(t), rules.SaveMerchant{Merchant: rules.Merchant{ID: "dtf-2", Name: " 鼎泰豐 "}})
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「鼎泰豐」的店家")
 }
 
 func TestRenamingAMerchantKeepsItsPrefill(t *testing.T) {
+	t.Parallel()
 	used := rules.Merchant{ID: "dintaifung", Name: "鼎泰豐", Last: rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}}
 	_, l := send(t, ledgerOf(t, merchantSettings(used)), rules.SaveMerchant{Merchant: rules.Merchant{ID: "dintaifung", Name: "鼎泰豐信義店"}})
 	want := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", Item: "小籠包"}
@@ -146,6 +156,7 @@ func TestRenamingAMerchantKeepsItsPrefill(t *testing.T) {
 }
 
 func TestEditingAnOldTransactionKeepsTheMerchantPrefill(t *testing.T) {
+	t.Parallel()
 	l := dinnerRecorded(t)
 	_, l = send(t, l, rules.NewTransaction{TxID: "tx-2", Entry: rules.Expense{Date: "2026-11-11", Item: "午餐", MerchantID: "dintaifung",
 		SubcategoryID: "lunch", PaymentAccountID: "cash", Amount: 200, Currency: "TWD"}})

@@ -179,6 +179,7 @@ func state(t *testing.T, d *device) SyncState {
 }
 
 func TestPushingUploadsTheNextSequenceOnlyWhenTheLedgerChanged(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	a.store.commit()
@@ -201,6 +202,7 @@ func TestPushingUploadsTheNextSequenceOnlyWhenTheLedgerChanged(t *testing.T) {
 }
 
 func TestPairingAFreshDeviceAdoptsTheLatestSnapshot(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	a.store.commit()
@@ -220,6 +222,7 @@ func TestPairingAFreshDeviceAdoptsTheLatestSnapshot(t *testing.T) {
 }
 
 func TestPairingRejectsCredentialsFromTheOtherEnv(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	creds := w.cfg
 	creds.Env = "prod"
@@ -229,6 +232,7 @@ func TestPairingRejectsCredentialsFromTheOtherEnv(t *testing.T) {
 }
 
 func TestPullingWithUnsyncedLocalChangesAndANewerRemoteRecordsTheDivergence(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	a.store.commit()
@@ -266,6 +270,7 @@ func TestPullingWithUnsyncedLocalChangesAndANewerRemoteRecordsTheDivergence(t *t
 }
 
 func TestFirstPairingWithDataOnBothSidesDiverges(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	a.store.commit()
@@ -281,6 +286,7 @@ func TestFirstPairingWithDataOnBothSidesDiverges(t *testing.T) {
 }
 
 func TestAnUploadConflictOn412Or409RecordsTheDivergence(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusPreconditionFailed, http.StatusConflict} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			w := newWorld(t)
@@ -324,6 +330,7 @@ func divergedPair(t *testing.T) (*world, *device) {
 }
 
 func TestResolvingWithTheRemoteBacksUpAndReplacesTheLocalLedger(t *testing.T) {
+	t.Parallel()
 	_, b := divergedPair(t)
 	if err := b.coord.ResolveDivergence(bg, ResolveUseRemote); err != nil {
 		t.Fatal(err)
@@ -340,6 +347,7 @@ func TestResolvingWithTheRemoteBacksUpAndReplacesTheLocalLedger(t *testing.T) {
 }
 
 func TestResolvingByForcePushUploadsTheLocalLedgerAsTheNextSequence(t *testing.T) {
+	t.Parallel()
 	w, b := divergedPair(t)
 	if err := b.coord.ResolveDivergence(bg, ResolveForcePushLocal); err != nil {
 		t.Fatal(err)
@@ -353,6 +361,7 @@ func TestResolvingByForcePushUploadsTheLocalLedgerAsTheNextSequence(t *testing.T
 }
 
 func TestA403StopsRetriesUntilThePairingIsRenewed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	w.srv.SetAccessKeyID("rotated-access")
@@ -402,6 +411,7 @@ func assertSnapshotRange(t *testing.T, keys []string, first, last uint64) {
 }
 
 func TestCleanupDeletesOnlySnapshotsPastTheLockAndBeyondTheLatest30(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	d := w.paired("a")
@@ -413,6 +423,7 @@ func TestCleanupDeletesOnlySnapshotsPastTheLockAndBeyondTheLatest30(t *testing.T
 }
 
 func TestCleanupKeepsSnapshotsInsideThe31DayBuffer(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 31*24*time.Hour-time.Hour)
 	d := w.paired("a")
@@ -424,6 +435,7 @@ func TestCleanupKeepsSnapshotsInsideThe31DayBuffer(t *testing.T) {
 }
 
 func TestALockedDeleteDoesNotFailThePushOrMarkAuthFailed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	w.srv.SetDenyDelete(true)
@@ -441,6 +453,7 @@ func TestALockedDeleteDoesNotFailThePushOrMarkAuthFailed(t *testing.T) {
 }
 
 func TestCleanupThrottlesWithin24HoursAndRunsAgainAfter24Hours(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	d := w.paired("a")
@@ -484,6 +497,7 @@ func TestCleanupThrottlesWithin24HoursAndRunsAgainAfter24Hours(t *testing.T) {
 }
 
 func TestPushWithSkipCleanupUploadsWithoutListingOrDeleting(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	d := w.paired("a")
@@ -518,6 +532,7 @@ func TestPushWithSkipCleanupUploadsWithoutListingOrDeleting(t *testing.T) {
 }
 
 func TestCleanupIfDueRunsDeferredCleanupOnlyOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	d := w.paired("a")
@@ -543,6 +558,7 @@ func TestCleanupIfDueRunsDeferredCleanupOnlyOnce(t *testing.T) {
 }
 
 func TestCleanupIfDueThrottlesEvenWhenPendingWithin24Hours(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	d := w.paired("a")
@@ -579,6 +595,7 @@ func TestCleanupIfDueThrottlesEvenWhenPendingWithin24Hours(t *testing.T) {
 }
 
 func TestCleanupIfDueDoesNothingWithoutDeferredBackgroundUpload(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	d := w.paired("a")
@@ -593,6 +610,7 @@ func TestCleanupIfDueDoesNothingWithoutDeferredBackgroundUpload(t *testing.T) {
 }
 
 func TestListSnapshotsSkipsStrayObjectsAndSortsNewestFirst(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 3, time.Hour)
 	w.srv.Put("snapshots/latest.enc", r2fake.Object{Body: []byte("x"), LastModified: t0})
@@ -616,6 +634,7 @@ func TestListSnapshotsSkipsStrayObjectsAndSortsNewestFirst(t *testing.T) {
 }
 
 func TestRestoringAnOldKeySnapshotUsesTheRecoveryKeyOnceAndUploadsItAsTheNextSequence(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	a.store.commit()
@@ -665,6 +684,7 @@ func TestRestoringAnOldKeySnapshotUsesTheRecoveryKeyOnceAndUploadsItAsTheNextSeq
 }
 
 func TestRestoreRejectsANewerUserVersionWithoutTouchingAnything(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.seed(1, fakeLedger{UserVersion: 2, Version: 9, TxCount: 9, Device: "newer"}, t0)
 	d := w.device("a")
@@ -687,6 +707,7 @@ func TestRestoreRejectsANewerUserVersionWithoutTouchingAnything(t *testing.T) {
 }
 
 func TestRestoreKeepsTheLocalLedgerWhenTheUploadFails(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 2, time.Hour)
 	d := w.paired("a")
@@ -701,6 +722,7 @@ func TestRestoreKeepsTheLocalLedgerWhenTheUploadFails(t *testing.T) {
 }
 
 func TestRotatingWithANewTokenWorksAfterTheOldTokenIsRevoked(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	phone := w.paired("phone")
 	pc := w.paired("pc")
@@ -740,6 +762,7 @@ func TestRotatingWithANewTokenWorksAfterTheOldTokenIsRevoked(t *testing.T) {
 }
 
 func TestRotatingRequiresBothTokenPartsOrNeither(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	d := w.paired("a")
 	if _, err := d.coord.RotateKey(bg, "only-access", ""); err == nil {
@@ -751,6 +774,7 @@ func TestRotatingRequiresBothTokenPartsOrNeither(t *testing.T) {
 }
 
 func TestUnpairingClearsCredentialsAndCursorButKeepsTheLedger(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	d := w.paired("a")
 	d.store.commit()
@@ -773,6 +797,7 @@ func TestUnpairingClearsCredentialsAndCursorButKeepsTheLedger(t *testing.T) {
 }
 
 func TestADivergenceKeepsWhyTheRemotePreviewFailed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	a.store.commit()
@@ -794,6 +819,7 @@ func TestADivergenceKeepsWhyTheRemotePreviewFailed(t *testing.T) {
 }
 
 func TestAConflictReportsDivergedWithoutAuthFailure(t *testing.T) {
+	t.Parallel()
 	_, b := divergedPair(t)
 	if _, err := b.coord.Push(bg); errors.Is(err, ErrAuthFailed) {
 		t.Errorf("分歧中上傳得到 %v，不得帶 ErrAuthFailed", err)
@@ -801,6 +827,7 @@ func TestAConflictReportsDivergedWithoutAuthFailure(t *testing.T) {
 }
 
 func TestRestoreStopsWithoutRequestsAfterA403(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 2, time.Hour)
 	d := w.paired("a")
@@ -839,6 +866,7 @@ func (h *hookS3) PutObjectIfNoneMatch(ctx context.Context, key string, body []by
 }
 
 func TestPushReChecksSkipCleanupAfterPutCompletes(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	seedHistory(w, 34, 40*24*time.Hour)
 	store := newFakeStore("a")
@@ -880,6 +908,7 @@ func TestPushReChecksSkipCleanupAfterPutCompletes(t *testing.T) {
 }
 
 func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.paired("a")
 	a.store.commit()
@@ -941,6 +970,7 @@ func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
 }
 
 func TestPullUsesStartAfterAndKeepsCleanupAndListFullPrefix(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.srv.PageSize = 10
 	seedHistory(w, 35, 40*24*time.Hour)

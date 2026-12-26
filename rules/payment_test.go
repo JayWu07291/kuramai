@@ -8,6 +8,7 @@ import (
 )
 
 func TestEachAccountKindAllowsItsOwnPaymentMethods(t *testing.T) {
+	t.Parallel()
 	cases := map[rules.AccountKind][]rules.PaymentMethod{
 		rules.AccountCash:       {rules.MethodCash},
 		rules.AccountBank:       {rules.MethodCard, rules.MethodRemit, rules.MethodEPay},
@@ -22,6 +23,7 @@ func TestEachAccountKindAllowsItsOwnPaymentMethods(t *testing.T) {
 }
 
 func TestFitMethodKeepsAnAllowedMethodOrUsesTheFirstAllowed(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		kind   rules.AccountKind
@@ -45,6 +47,7 @@ func TestFitMethodKeepsAnAllowedMethodOrUsesTheFirstAllowed(t *testing.T) {
 }
 
 func TestPaymentMethodLabels(t *testing.T) {
+	t.Parallel()
 	want := map[rules.PaymentMethod]string{
 		rules.MethodCash: "現金", rules.MethodCard: "刷卡", rules.MethodRemit: "匯款", rules.MethodEPay: "電子支付", rules.MethodTap: "感應",
 	}
@@ -56,6 +59,7 @@ func TestPaymentMethodLabels(t *testing.T) {
 }
 
 func TestMethodRuleExplainsTheAccountsRule(t *testing.T) {
+	t.Parallel()
 	want := map[rules.AccountKind]string{
 		rules.AccountCash:       "現金帳戶只能用現金付款",
 		rules.AccountBank:       "銀行帳戶只能刷卡、匯款或電子支付",
@@ -70,6 +74,7 @@ func TestMethodRuleExplainsTheAccountsRule(t *testing.T) {
 }
 
 func TestICCardPaysByTapAndInvestmentAccountCannotRecordExpenses(t *testing.T) {
+	t.Parallel()
 	e := expense("2026-11-12", "lunch", "easycard", 30*yen)
 	e.PaymentMethod = rules.MethodTap
 	if row := sentTransaction(t, emptyLedger(t), "tx", e); *row.PaymentMethod != rules.MethodTap || row.AccountDelta != -30*yen {

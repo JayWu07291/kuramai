@@ -27,21 +27,25 @@ func expenseOn(subcategory, account string, method rules.PaymentMethod) rules.Ex
 }
 
 func TestNewTransactionCannotUseArchivedPaymentAccount(t *testing.T) {
+	t.Parallel()
 	err := newExpense(t, archivedSettings(), expenseOn("lunch", "esun", rules.MethodCard))
 	assertInputError(t, err, rules.CodeInvalidPaymentAccount, "必須選擇一個付款帳戶")
 }
 
 func TestNewTransactionCannotUseArchivedSubcategory(t *testing.T) {
+	t.Parallel()
 	err := newExpense(t, archivedSettings(), expenseOn("dinner", "cash", rules.MethodCash))
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
 func TestNewTransactionCannotUseSubcategoryOfArchivedCategory(t *testing.T) {
+	t.Parallel()
 	err := newExpense(t, archivedSettings(), expenseOn("misc", "cash", rules.MethodCash))
 	assertInputError(t, err, rules.CodeInvalidSubcategory, "支出必須記在一個支出子類別上")
 }
 
 func TestEditedTransactionMayKeepItsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
+	t.Parallel()
 	s := archivedSettings()
 	open := s
 	open.PaymentAccounts = []rules.PaymentAccount{twdCash, twdBank}
@@ -55,6 +59,7 @@ func TestEditedTransactionMayKeepItsArchivedSubcategoryAndPaymentAccount(t *test
 }
 
 func TestEditedTransactionCannotMoveToAnotherArchivedSubcategoryOrPaymentAccount(t *testing.T) {
+	t.Parallel()
 	s := archivedSettings()
 	open := s
 	open.PaymentAccounts = []rules.PaymentAccount{twdCash, twdBank}

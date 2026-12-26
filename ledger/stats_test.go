@@ -34,6 +34,7 @@ func statsStore(t *testing.T) *Store {
 }
 
 func TestExpenseStatsGroupCategoriesSubcategoriesAndMerchantsByAmount(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	got, err := s.Stats(bg, view.StatsQuery{Tab: "expense", Period: view.PeriodMonth, Anchor: "2026-12"})
 	if err != nil {
@@ -63,6 +64,7 @@ func TestExpenseStatsGroupCategoriesSubcategoriesAndMerchantsByAmount(t *testing
 }
 
 func TestSixMonthYearAndCustomPeriods(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	six, err := s.Stats(bg, view.StatsQuery{Tab: "income", Period: view.PeriodSixMonth, Anchor: "2027-05"})
 	if err != nil {
@@ -85,6 +87,7 @@ func TestSixMonthYearAndCustomPeriods(t *testing.T) {
 }
 
 func TestBalanceStatsBucketByDayUpTo62DaysAndByMonthBeyond(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	daily, err := s.Stats(bg, view.StatsQuery{Tab: "balance", Period: view.PeriodCustom, StartDate: "2026-11-02", EndDate: "2027-01-02"})
 	if err != nil {
@@ -124,6 +127,7 @@ func drillIDs(t *testing.T, s *Store, f view.StatsDrillFilter) []string {
 }
 
 func TestStatsDrillDownNarrowsByCategorySubcategoryMerchantAndBucket(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	nov := view.StatsQuery{Tab: "expense", Period: view.PeriodMonth, Anchor: "2026-11"}
 	cases := []struct {
@@ -145,6 +149,7 @@ func TestStatsDrillDownNarrowsByCategorySubcategoryMerchantAndBucket(t *testing.
 }
 
 func TestBudgetStatusUsesTodayForTheDailyAllowance(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	mustCommit(t, s, at(9), rules.Rates{}, rules.SaveBudget{Budget: rules.Budget{Total: 3000 * k, ByCategory: map[string]int64{"food": 400 * k, "transport": 100 * k}}})
 	set, err := s.Settings(bg)
@@ -173,6 +178,7 @@ func TestBudgetStatusUsesTodayForTheDailyAllowance(t *testing.T) {
 }
 
 func TestBudgetStatusUsesCallerSettingsWithoutQueryingSettingsTables(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	mustCommit(t, s, at(9), rules.Rates{}, rules.SaveBudget{Budget: rules.Budget{Total: 3000 * k, ByCategory: map[string]int64{"food": 400 * k}}})
 	set, err := s.Settings(bg)

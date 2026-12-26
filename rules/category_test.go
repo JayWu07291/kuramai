@@ -12,6 +12,7 @@ func settingsInput(changes ...rules.Change) request {
 }
 
 func TestCategoryCannotBeDeleted(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, settingsInput(rules.DeleteCategory{ID: "food"}))
 	assertInputError(t, err, rules.CodeArchiveInstead, "主類別不能刪除，不再使用時請改用封存")
 }
@@ -38,6 +39,7 @@ func ids(subs []rules.Subcategory) []string {
 }
 
 func TestSubcategoriesOfArchivedCategoryAreNotSelectable(t *testing.T) {
+	t.Parallel()
 	archivedFood := catFood
 	archivedFood.Archived = true
 	got := ids(rules.SelectableSubcategories(rules.KindExpense, []rules.Category{archivedFood, catOther, catPay}, allSubs))
@@ -54,6 +56,7 @@ func categoryInput(changes ...rules.Change) request {
 }
 
 func TestCategoryWithSystemSubcategoryCannotBeArchived(t *testing.T) {
+	t.Parallel()
 	archived := catOther
 	archived.Archived = true
 	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: archived}))
@@ -61,6 +64,7 @@ func TestCategoryWithSystemSubcategoryCannotBeArchived(t *testing.T) {
 }
 
 func TestCategoryKindCannotChange(t *testing.T) {
+	t.Parallel()
 	changed := catFood
 	changed.Kind = rules.KindIncome
 	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: changed}))
@@ -68,11 +72,13 @@ func TestCategoryKindCannotChange(t *testing.T) {
 }
 
 func TestCategoryNameMustBeUniqueWithinKind(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "food2", Kind: rules.KindExpense, Name: "飲食"}}))
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「飲食」的支出主類別")
 }
 
 func TestExpenseAndIncomeCategoriesMayShareAName(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "other-income", Kind: rules.KindIncome, Name: "其他"}}))
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +86,7 @@ func TestExpenseAndIncomeCategoriesMayShareAName(t *testing.T) {
 }
 
 func TestSubcategoryMustBeInACategoryOfItsKind(t *testing.T) {
+	t.Parallel()
 	moved := subSalary
 	moved.CategoryID = "food"
 	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: moved}))
@@ -87,16 +94,19 @@ func TestSubcategoryMustBeInACategoryOfItsKind(t *testing.T) {
 }
 
 func TestNewSubcategoryMustBeInAnExistingCategory(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "x", CategoryID: "no-such", Name: "新的", Swatch: 1}}))
 	assertInputError(t, err, rules.CodeInvalidCategory, "子類別必須放在一個主類別底下")
 }
 
 func TestSubcategoryNameMustBeUniqueWithinKind(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "lunch2", CategoryID: "other", Name: "午餐", Swatch: 1}}))
 	assertInputError(t, err, rules.CodeDuplicateName, "已經有叫「午餐」的支出子類別")
 }
 
 func TestSystemSubcategoryCannotBeArchived(t *testing.T) {
+	t.Parallel()
 	archived := subFxGain
 	archived.Archived = true
 	_, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: archived}))
@@ -104,6 +114,7 @@ func TestSystemSubcategoryCannotBeArchived(t *testing.T) {
 }
 
 func TestSystemSubcategoryStaysSystemWhenRenamed(t *testing.T) {
+	t.Parallel()
 	renamed := subFxGain
 	renamed.Name = "兌換差額"
 	renamed.IsSystem = false
@@ -117,6 +128,7 @@ func TestSystemSubcategoryStaysSystemWhenRenamed(t *testing.T) {
 }
 
 func TestNewSubcategoryIsNotSystem(t *testing.T) {
+	t.Parallel()
 	commit, err := assembleRequest(t, categoryInput(rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "snack", CategoryID: "food", Name: "點心", Swatch: 1, IsSystem: true}}))
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +139,7 @@ func TestNewSubcategoryIsNotSystem(t *testing.T) {
 }
 
 func TestSystemSubcategoryIsNotSelectable(t *testing.T) {
+	t.Parallel()
 	got := ids(rules.SelectableSubcategories(rules.KindExpense, allCategories, allSubs))
 	if !slices.Equal(got, []string{"lunch", "dinner", "misc"}) {
 		t.Errorf("可選的支出子類別是 %v，要 [lunch dinner misc]", got)
@@ -134,11 +147,13 @@ func TestSystemSubcategoryIsNotSelectable(t *testing.T) {
 }
 
 func TestCategoryKindIsExpenseOrIncome(t *testing.T) {
+	t.Parallel()
 	_, err := assembleRequest(t, categoryInput(rules.SaveCategory{Category: rules.Category{ID: "move", Kind: rules.KindTransfer, Name: "轉帳"}}))
 	assertInputError(t, err, rules.CodeInvalidCategory, "主類別的種類只有支出（expense）和收入（income）")
 }
 
 func TestSystemSubcategoryCannotMoveIntoArchivedCategory(t *testing.T) {
+	t.Parallel()
 	archivedFood := catFood
 	archivedFood.Archived = true
 	moved := subFxGain

@@ -7,6 +7,7 @@ import (
 )
 
 func TestStatsCountTransactionsPerCategoryAndSubcategory(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	nov, err := s.Stats(bg, view.StatsQuery{Tab: "expense", Period: view.PeriodMonth, Anchor: "2026-11"})
 	if err != nil {
@@ -19,6 +20,7 @@ func TestStatsCountTransactionsPerCategoryAndSubcategory(t *testing.T) {
 }
 
 func TestFirstTransactionDateSkipsOpeningBalancesAndDeletedRows(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	if got, err := s.FirstTransactionDate(bg); err != nil || got != "" {
 		t.Fatalf("空帳本的第 1 筆交易日 %q（%v），要空字串", got, err)

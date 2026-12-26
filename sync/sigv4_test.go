@@ -14,6 +14,7 @@ func awsExampleSigner() signer {
 var awsExampleTime = time.Date(2013, 5, 24, 0, 0, 0, 0, time.UTC)
 
 func TestSigV4MatchesTheAWSDocumentedS3Examples(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		method  string
@@ -69,6 +70,7 @@ func TestSigV4MatchesTheAWSDocumentedS3Examples(t *testing.T) {
 }
 
 func TestSigV4BuildsTheDocumentedCanonicalRequestAndStringToSign(t *testing.T) {
+	t.Parallel()
 	req, err := http.NewRequest(http.MethodGet, "https://examplebucket.s3.amazonaws.com/test.txt", nil)
 	if err != nil {
 		t.Fatal(err)

@@ -36,6 +36,7 @@ func ruleOf(t *testing.T, l rules.Ledger, id string) rules.RecurringRule {
 }
 
 func TestRecurringRuleAcceptsExpenseIncomeAndSameCurrencyTransfer(t *testing.T) {
+	t.Parallel()
 	income := rent()
 	income.Kind, income.SubcategoryID, income.PaymentMethod = rules.KindIncome, "salary", ""
 	transfer := rent()
@@ -50,6 +51,7 @@ func TestRecurringRuleAcceptsExpenseIncomeAndSameCurrencyTransfer(t *testing.T) 
 }
 
 func TestRecurringRuleRejectsTheseRules(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		change func(*rules.RecurringRule)
 		code   rules.ErrorCode
@@ -81,6 +83,7 @@ func TestRecurringRuleRejectsTheseRules(t *testing.T) {
 }
 
 func TestGeneratingTransactionsAdvancesTheRuleCursor(t *testing.T) {
+	t.Parallel()
 	l := ledgerOf(t, recurringSettings(rent()))
 	c, l := send(t, l,
 		rules.NewTransaction{TxID: "a", Entry: expense("2026-12-01", "lunch", "post", 100*yen), RecurringID: "rent", ScheduledDate: "2026-12-01"},
@@ -95,6 +98,7 @@ func TestGeneratingTransactionsAdvancesTheRuleCursor(t *testing.T) {
 }
 
 func TestSavingANewRuleAndGeneratingInOneCommitAdvancesTheCursor(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, ledgerOf(t, recurringSettings()),
 		rules.NewTransaction{TxID: "a", Entry: expense("2026-11-01", "lunch", "post", 100*yen), RecurringID: "rent", ScheduledDate: "2026-11-01"},
 		rules.SaveRecurringRule{Rule: rent()},
@@ -105,6 +109,7 @@ func TestSavingANewRuleAndGeneratingInOneCommitAdvancesTheCursor(t *testing.T) {
 }
 
 func TestEditingARuleKeepsTheCursorAndStopState(t *testing.T) {
+	t.Parallel()
 	old := rent()
 	old.LastGenerated, old.GeneratedCount, old.Stopped, old.ResumedFrom = "2026-12-01", 2, true, "2026-11-15"
 	edited := rent()
@@ -117,6 +122,7 @@ func TestEditingARuleKeepsTheCursorAndStopState(t *testing.T) {
 }
 
 func TestEditingAGeneratedTransactionKeepsItsRecurringKey(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, ledgerOf(t, recurringSettings(rent())),
 		rules.NewTransaction{TxID: "a", Entry: expense("2026-11-01", "lunch", "post", 100*yen), RecurringID: "rent", ScheduledDate: "2026-11-01"})
 	_, l = send(t, l, rules.EditTransaction{TxID: "a", Entry: expense("2026-11-03", "lunch", "post", 150*yen)})
@@ -127,6 +133,7 @@ func TestEditingAGeneratedTransactionKeepsItsRecurringKey(t *testing.T) {
 }
 
 func TestStoppingAndResumingARule(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, ledgerOf(t, recurringSettings(rent())), rules.StopRecurringRule{ID: "rent"})
 	if !ruleOf(t, l, "rent").Stopped {
 		t.Fatal("停止後要是 Stopped")
@@ -140,6 +147,7 @@ func TestStoppingAndResumingARule(t *testing.T) {
 }
 
 func TestResumingIsRefusedForTheseRules(t *testing.T) {
+	t.Parallel()
 	stopped := rent()
 	stopped.Stopped = true
 	archivedSub := recurringSettings(stopped)
@@ -182,6 +190,7 @@ func TestResumingIsRefusedForTheseRules(t *testing.T) {
 }
 
 func TestArchivingWhatAnActiveRuleUsesIsRefused(t *testing.T) {
+	t.Parallel()
 	s := recurringSettings(rent())
 	account := post
 	account.Archived = true

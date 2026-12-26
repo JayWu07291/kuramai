@@ -80,6 +80,7 @@ func newClient(f *fakeRates, timeout time.Duration) *rates.Client {
 }
 
 func TestAPastDateUsesThatDaysSnapshot(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", twd("jpy", "0.2134"))
 	f.on("first", "latest", "jpy", twd("jpy", "0.3"))
@@ -89,6 +90,7 @@ func TestAPastDateUsesThatDaysSnapshot(t *testing.T) {
 }
 
 func TestTodayAndFutureDatesUseLatest(t *testing.T) {
+	t.Parallel()
 	for _, date := range []string{"2026-11-12", "2026-11-20"} {
 		t.Run(date, func(t *testing.T) {
 			f := newFakeRates(t)
@@ -102,6 +104,7 @@ func TestTodayAndFutureDatesUseLatest(t *testing.T) {
 }
 
 func TestASnapshotMissingFromBothURLsReturnsAnErrorWithoutAskingLatest(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "latest", "jpy", twd("jpy", "0.2134"))
 	f.on("second", "latest", "jpy", twd("jpy", "0.2134"))
@@ -115,6 +118,7 @@ func TestASnapshotMissingFromBothURLsReturnsAnErrorWithoutAskingLatest(t *testin
 }
 
 func TestTheSecondURLIsTriedWhenTheFirstFails(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", status(http.StatusInternalServerError))
 	f.on("second", "2026-11-11", "jpy", twd("jpy", "0.2134"))
@@ -124,6 +128,7 @@ func TestTheSecondURLIsTriedWhenTheFirstFails(t *testing.T) {
 }
 
 func TestASnapshotFailingWithAnythingButNotFoundIsAnError(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", status(http.StatusInternalServerError))
 	f.on("first", "latest", "jpy", twd("jpy", "0.2134"))
@@ -140,6 +145,7 @@ func withoutTWD(w http.ResponseWriter, _ *http.Request) {
 }
 
 func TestAResponseWithoutTWDIsAnError(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", withoutTWD)
 	f.on("second", "2026-11-11", "jpy", withoutTWD)
@@ -150,6 +156,7 @@ func TestAResponseWithoutTWDIsAnError(t *testing.T) {
 }
 
 func TestASilentFirstURLTimesOutAndTheSecondIsTried(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", hang)
 	f.on("second", "2026-11-11", "jpy", twd("jpy", "0.2134"))
@@ -160,6 +167,7 @@ func TestASilentFirstURLTimesOutAndTheSecondIsTried(t *testing.T) {
 }
 
 func TestTheFetchedRateIsKeptWithoutRoundingAndCachedInMemory(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", twd("jpy", "0.2156789012345"))
 	c := newClient(f, 0)
@@ -181,6 +189,7 @@ func TestTheFetchedRateIsKeptWithoutRoundingAndCachedInMemory(t *testing.T) {
 }
 
 func TestFetchBatchCollectsFoundAndUnavailableRates(t *testing.T) {
+	t.Parallel()
 	f := newFakeRates(t)
 	f.on("first", "2026-11-11", "jpy", twd("jpy", "0.2134"))
 	f.on("first", "2026-11-11", "usd", status(http.StatusBadGateway))

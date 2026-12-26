@@ -10,6 +10,7 @@ import (
 )
 
 func TestCalendarMonthGivesTheNetOfEachDay(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("a", "2026-11-02", "cash", 120*k, at(1)),
@@ -47,6 +48,7 @@ func searchIDs(t *testing.T, s *Store, query string) []string {
 }
 
 func TestSearchMatchesEveryNamedFieldOnceAndEscapesWildcards(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		rules.SaveTag{Tag: rules.Tag{ID: "trip", Name: "旅行"}},
@@ -79,6 +81,7 @@ func TestSearchMatchesEveryNamedFieldOnceAndEscapesWildcards(t *testing.T) {
 }
 
 func TestStreakCountsOnlyManualExpensesIncomesAndTransfers(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("a", "2026-11-03", "cash", 10*k, at(1)),
@@ -112,6 +115,7 @@ type streakWant struct {
 }
 
 func TestStreakSegmentsByDateAndStopsAtFirstGap(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	var changes []rules.Change
 	seq := 1
@@ -186,6 +190,7 @@ func TestStreakSegmentsByDateAndStopsAtFirstGap(t *testing.T) {
 }
 
 func TestRecentTransactionsListsNewestFirstWithOptionalMonthAndLimit(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("nov1", "2026-11-02", "cash", 50*k, at(1)),
@@ -221,6 +226,7 @@ func TestRecentTransactionsListsNewestFirstWithOptionalMonthAndLimit(t *testing.
 }
 
 func TestSearchWithNoLimitReturnsEveryMatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	var changes []rules.Change
 	for i := range defaultSearchLimit + 5 {

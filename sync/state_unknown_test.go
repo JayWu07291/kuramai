@@ -15,6 +15,7 @@ func (f failingCreds) Save(Credentials) error           { return f.err }
 func (f failingCreds) Delete(string) error              { return f.err }
 
 func TestAMissingStateFileStartsTheFirstSync(t *testing.T) {
+	t.Parallel()
 	d := newWorld(t).device("phone")
 	if st, err := d.coord.State(); err != nil || st.Status != StatusNone || st.SyncedSeq != 0 {
 		t.Errorf("沒有狀態檔時得到 %+v（%v），要從頭同步", st, err)
@@ -22,6 +23,7 @@ func TestAMissingStateFileStartsTheFirstSync(t *testing.T) {
 }
 
 func TestACorruptStateFileIsKeptAndStopsEverySyncOperation(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	d := w.paired("phone")
 	d.store.commit()
@@ -49,6 +51,7 @@ func TestACorruptStateFileIsKeptAndStopsEverySyncOperation(t *testing.T) {
 }
 
 func TestUnreadableCredentialsAreNotReportedAsUnpaired(t *testing.T) {
+	t.Parallel()
 	locked := errors.New("keychain locked")
 	d := newWorld(t).device("phone")
 	for _, c := range []struct {
@@ -106,6 +109,7 @@ func stateJSON(t *testing.T, st SyncState) string {
 }
 
 func TestAStateFileCorruptedDuringAnUploadIsKeptUntilItRecovers(t *testing.T) {
+	t.Parallel()
 	w, d, hook := pairedWithPutHook(t)
 	d.store.commit()
 	mustPush(t, d)
@@ -139,6 +143,7 @@ func TestAStateFileCorruptedDuringAnUploadIsKeptUntilItRecovers(t *testing.T) {
 }
 
 func TestAnUnsavedCursorNeverReplacesANewerStateFile(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		seq          uint64
@@ -176,6 +181,7 @@ func TestAnUnsavedCursorNeverReplacesANewerStateFile(t *testing.T) {
 }
 
 func TestANewerStateWrittenDuringAnUploadIsNotOverwritten(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		seq     uint64
@@ -207,6 +213,7 @@ func TestANewerStateWrittenDuringAnUploadIsNotOverwritten(t *testing.T) {
 }
 
 func TestADivergenceRecordedAtTheSameCursorIsKept(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		duringUpload func(diverged string) string
@@ -243,6 +250,7 @@ func TestADivergenceRecordedAtTheSameCursorIsKept(t *testing.T) {
 }
 
 func TestAnUploadWhoseStateWasNotSavedIsNotSentAgain(t *testing.T) {
+	t.Parallel()
 	w, d, hook := pairedWithPutHook(t)
 	d.store.commit()
 	*hook = func() {
@@ -275,6 +283,7 @@ func TestAnUploadWhoseStateWasNotSavedIsNotSentAgain(t *testing.T) {
 }
 
 func TestUnpairingForgetsAStateThatWasNeverSaved(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	d := w.paired("phone")
 	d.store.commit()

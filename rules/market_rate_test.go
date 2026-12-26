@@ -13,6 +13,7 @@ func cardYen(amount int64) rules.Expense {
 }
 
 func TestAForeignTransactionWithoutARateAsksForItAsOptional(t *testing.T) {
+	t.Parallel()
 	_, err := emptyLedger(t).Assemble(rules.AssembleInput{Changes: []rules.Change{rules.NewTransaction{TxID: "tx", Entry: cardYen(1000 * yen), CreatedAt: now}}, Now: now})
 	var missing *rules.MissingError
 	if !errors.As(err, &missing) || !reflect.DeepEqual(missing.Items, []rules.MissingItem{{Kind: rules.MissingMarketRate, ID: "JPY", Date: day}}) {
@@ -21,6 +22,7 @@ func TestAForeignTransactionWithoutARateAsksForItAsOptional(t *testing.T) {
 }
 
 func TestAnUnavailableRateLeavesTheTransactionPendingFill(t *testing.T) {
+	t.Parallel()
 	for name, e := range map[string]rules.Entry{
 		"台幣刷卡付外幣": cardYen(1000 * yen),
 		"外幣帳戶支出":  rules.Expense{Date: day, SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", Amount: 1000 * yen, Currency: "JPY"},
@@ -36,6 +38,7 @@ func TestAnUnavailableRateLeavesTheTransactionPendingFill(t *testing.T) {
 }
 
 func TestEPayFromATwdBankIsNotPendingWithoutARate(t *testing.T) {
+	t.Parallel()
 	e := cardYen(1000 * yen)
 	e.PaymentMethod, e.HomeAmount = rules.MethodEPay, 215*yen
 	if row := sentTransaction(t, emptyLedger(t), "tx", e); row.PendingFill || row.IsEstimate || row.SubcatAmount != 215*yen {
@@ -44,6 +47,7 @@ func TestEPayFromATwdBankIsNotPendingWithoutARate(t *testing.T) {
 }
 
 func TestFillEstimateUsesTheCallersRate(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, emptyLedger(t), newTx("tx", cardYen(1000*yen)))
 	c, l := sendInput(t, l, rules.AssembleInput{Changes: []rules.Change{rules.FillEstimate{TxID: "tx"}}, Now: now, Rates: jpyRate()})
 	row := rowOf(t, l, "tx")
@@ -53,6 +57,7 @@ func TestFillEstimateUsesTheCallersRate(t *testing.T) {
 }
 
 func TestFillEstimateNeedsTheRate(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, emptyLedger(t), newTx("tx", cardYen(1000*yen)))
 	_, err := l.Assemble(rules.AssembleInput{Changes: []rules.Change{rules.FillEstimate{TxID: "tx"}}, Now: now})
 	var missing *rules.MissingError
@@ -64,6 +69,7 @@ func TestFillEstimateNeedsTheRate(t *testing.T) {
 }
 
 func TestEditingKeepsTheStoredRateUnlessTheDateChanges(t *testing.T) {
+	t.Parallel()
 	_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{Changes: []rules.Change{newTx("tx", cardYen(1000*yen))}, Now: now, Rates: jpyRate()})
 	e := cardYen(2000 * yen)
 	e.Note = "改備註"
@@ -79,6 +85,7 @@ func TestEditingKeepsTheStoredRateUnlessTheDateChanges(t *testing.T) {
 }
 
 func TestForeignTransactionsDoNotChangeOtherForeignTransactions(t *testing.T) {
+	t.Parallel()
 	_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{Changes: []rules.Change{
 		newTx("ex", rules.Transfer{Date: day, FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 210 * yen, ToAmount: 1000 * yen}),
 		newTx("pay", rules.Expense{Date: day, SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", Amount: 500 * yen, Currency: "JPY"}),
@@ -90,6 +97,7 @@ func TestForeignTransactionsDoNotChangeOtherForeignTransactions(t *testing.T) {
 }
 
 func TestExchangeRejectsTwoForeignAccountsAndAZeroToAmount(t *testing.T) {
+	t.Parallel()
 	err := assemble(emptyLedger(t), newTx("tx", rules.Transfer{Date: day, FromAccountID: "cash-jpy", ToAccountID: "cash-usd", Amount: 1000 * yen, ToAmount: 7 * yen}))
 	assertInputError(t, err, rules.CodeCurrencyMismatch, "")
 	err = assemble(emptyLedger(t), newTx("tx", rules.Transfer{Date: day, FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 210 * yen}))
@@ -97,6 +105,7 @@ func TestExchangeRejectsTwoForeignAccountsAndAZeroToAmount(t *testing.T) {
 }
 
 func TestExchangeGainLossCountsInMonthlyExpense(t *testing.T) {
+	t.Parallel()
 	_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{Changes: []rules.Change{
 		newTx("ex", rules.Transfer{Date: day, FromAccountID: "esun", ToAccountID: "cash-jpy", Amount: 210 * yen, ToAmount: 1000 * yen}),
 		newTx("lunch", expense(day, "lunch", "cash", 100*yen)),

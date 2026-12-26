@@ -68,6 +68,7 @@ func txOf(t *testing.T, s *Store, id string) rules.TransactionRow {
 }
 
 func TestEachCommitBumpsTheLedgerVersionOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	r := mustCommit(t, s, at(1), rules.Rates{}, spend("a", "2026-11-02", "cash", 100*k, at(1)), spend("b", "2026-11-02", "cash", 50*k, at(1)))
 	if r.LedgerVersion != 2 || !reflect.DeepEqual(r.TxIDs, []string{"a", "b"}) {
@@ -82,6 +83,7 @@ func TestEachCommitBumpsTheLedgerVersionOnce(t *testing.T) {
 }
 
 func TestARefusedCommitWritesNothing(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	_, err := s.Commit(bg, []rules.Change{spend("a", "2026-10-31", "cash", 100*k, at(1))}, at(1), rules.Rates{})
 	var input *rules.InputError
@@ -94,6 +96,7 @@ func TestARefusedCommitWritesNothing(t *testing.T) {
 }
 
 func TestACommitThatLosesTheRaceIsRecomputedAndRetried(t *testing.T) {
+	t.Parallel()
 	s, path := newStore(t)
 	other := openAt(t, path, OpenOptions{})
 	calls := 0
@@ -116,6 +119,7 @@ func TestACommitThatLosesTheRaceIsRecomputedAndRetried(t *testing.T) {
 }
 
 func TestACommitGivesUpAfterThreeRetries(t *testing.T) {
+	t.Parallel()
 	s, path := newStore(t)
 	other := openAt(t, path, OpenOptions{})
 	calls := 0
@@ -133,6 +137,7 @@ func TestACommitGivesUpAfterThreeRetries(t *testing.T) {
 }
 
 func TestEditingBeforeSameDayCashCountsRecountsThemInCreationOrder(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{}, spend("lunch", "2026-11-05", "cash", 100*k, at(1)))
 	mustCommit(t, s, at(2), rules.Rates{}, count("first", "2026-11-10", "cash", 850*k, at(2)))
@@ -149,6 +154,7 @@ func TestEditingBeforeSameDayCashCountsRecountsThemInCreationOrder(t *testing.T)
 }
 
 func TestNeededCashCountRatesListsLaterForeignCountsWithoutARate(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	offline := rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: "2026-11-10"}}}
 	mustCommit(t, s, at(1), offline, count("jpy-count", "2026-11-10", "cash-jpy", 900*k, at(1)))
@@ -172,6 +178,7 @@ func TestNeededCashCountRatesListsLaterForeignCountsWithoutARate(t *testing.T) {
 }
 
 func TestACommitSequenceWritesEveryBatchUnderOneVersion(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	post := rules.PaymentAccount{ID: "post", Name: "郵局", Kind: rules.AccountBank, Currency: "TWD"}
 	first := []rules.Change{
@@ -199,6 +206,7 @@ func TestACommitSequenceWritesEveryBatchUnderOneVersion(t *testing.T) {
 }
 
 func TestAFailingBatchRollsBackTheWholeSequence(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	post := rules.PaymentAccount{ID: "post", Name: "郵局", Kind: rules.AccountBank, Currency: "TWD"}
 	dup := rules.PaymentAccount{ID: "post2", Name: "郵局", Kind: rules.AccountBank, Currency: "TWD"}
@@ -216,6 +224,7 @@ func TestAFailingBatchRollsBackTheWholeSequence(t *testing.T) {
 }
 
 func TestANewCashCountCreatedEarlierStopsBeforeLaterSameDayCounts(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(5), rules.Rates{}, count("later", "2026-11-10", "cash", 700*k, at(5)))
 	mustCommit(t, s, at(6), rules.Rates{}, count("earlier", "2026-11-10", "cash", 900*k, at(3)))
@@ -228,6 +237,7 @@ func TestANewCashCountCreatedEarlierStopsBeforeLaterSameDayCounts(t *testing.T) 
 }
 
 func TestAMissingLedgerVersionRowFailsClosed(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	if _, err := s.db.Execute(bg, "DELETE FROM ledger_meta"); err != nil {
 		t.Fatal(err)
@@ -241,6 +251,7 @@ func TestAMissingLedgerVersionRowFailsClosed(t *testing.T) {
 }
 
 func TestAnExistingTransactionIDCannotBeInsertedAgain(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{}, spend("a", "2026-11-02", "cash", k, at(1)))
 	if _, err := s.Commit(bg, []rules.Change{spend("a", "2026-11-03", "cash", 2*k, at(2))}, at(2), rules.Rates{}); err == nil {
@@ -255,6 +266,7 @@ func TestAnExistingTransactionIDCannotBeInsertedAgain(t *testing.T) {
 }
 
 func TestTwoNewSameDayCashCountsInOneCommitEachStopAtTheirOwnPlace(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(5), rules.Rates{}, count("middle", "2026-11-10", "cash", 800*k, at(5)))
 	mustCommit(t, s, at(8), rules.Rates{}, count("first", "2026-11-10", "cash", 900*k, at(3)), count("last", "2026-11-10", "cash", 600*k, at(7)))
@@ -267,6 +279,7 @@ func TestTwoNewSameDayCashCountsInOneCommitEachStopAtTheirOwnPlace(t *testing.T)
 }
 
 func TestCommitAtVersionRejectsStaleOrConcurrentVersionChange(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	v0, err := s.LedgerVersion(bg)
 	if err != nil {
