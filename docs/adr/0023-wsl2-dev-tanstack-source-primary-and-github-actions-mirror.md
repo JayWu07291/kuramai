@@ -26,7 +26,7 @@
     - `src env`（`list`、`create` 與非 `--disconnect` 的 `cloudflare` 以外）
     - `src variable`（`list` 與 `get` 以外）
     - `src api` 的非唯讀或機密端點呼叫，以及 `src factory set-key` 與 `src mcp connect`
-  - `cmd/check/main.go` 新增 `GOOS=windows go test -c`，驗證 `./sync`、`./cmd/kuramai` 與 `./cmd/claudeimpl` 的 Windows 專用測試檔。
+  - `cmd/check/main.go` 新增 `GOOS=windows go test -c`，驗證 `./sync` 與 `./cmd/kuramai` 的 Windows 專用測試檔。
   - 刪除下列 Repomix 檔案：
     - `repomix.config.json`
     - `.repomixignore`

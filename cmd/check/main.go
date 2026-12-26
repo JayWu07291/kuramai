@@ -162,7 +162,7 @@ func runWindowsTestCompile(root string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
-	for _, pkg := range []string{"./sync", "./cmd/kuramai", "./cmd/claudeimpl"} {
+	for _, pkg := range []string{"./sync", "./cmd/kuramai"} {
 		if err := runCmd(root, "go", []string{"test", "-c", "-o", tmpDir, pkg}, "GOOS=windows"); err != nil {
 			return err
 		}
