@@ -136,6 +136,7 @@ func allSteps() []checkStep {
 	return []checkStep{
 		{name: "comments", run: func(root string) error { return runComments(root, nil) }},
 		{name: "avoid words", run: func(root string) error { return runAvoidWords(root, nil) }},
+		{name: "adr r15", run: runADRR15},
 		{name: "doc sizes", run: runDocSizes},
 		{name: "privacy", run: func(root string) error { return runPrivacyGuard(root, nil) }},
 		{name: "ui kit", run: runUIKit},
@@ -177,6 +178,8 @@ func dispatch(root string, args []string) error {
 			return runComments(root, args[1:])
 		case "avoid-words":
 			return runAvoidWords(root, args[1:])
+		case "adr-r15":
+			return runADRR15(root)
 		case "doc-sizes":
 			return runDocSizes(root)
 		case "privacy-guard":
@@ -184,7 +187,7 @@ func dispatch(root string, args []string) error {
 		case "ui-kit":
 			return runUIKit(root)
 		default:
-			return fmt.Errorf("不認得的子指令 %s，可用：comments、avoid-words、doc-sizes、privacy-guard、ui-kit", args[0])
+			return fmt.Errorf("不認得的子指令 %s，可用：comments、avoid-words、adr-r15、doc-sizes、privacy-guard、ui-kit", args[0])
 		}
 	}
 	for _, step := range allSteps() {

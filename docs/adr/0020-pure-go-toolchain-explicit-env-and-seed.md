@@ -18,4 +18,3 @@
   - 依賴升級工具
 - 需要 `Asia/Taipei` 的 Go 執行檔（`cmd/kuramai` 與 `cmd/seed`）必須 `import _ "time/tzdata"`，防止 Windows 缺少時區資料庫。
 - `cmd/seed` 不得對正式環境執行。測試環境的 R2 重設先上傳高序號快照再清理舊檔，維持序號單調遞增（ADR-0003）。
-- `scripts/sync-repomix.mjs` 是刻意保留的本機個人同步例外，用於將程式打包同步至個人雲端。只有 `.githooks/post-merge` 與 `.githooks/pre-push` 會呼叫這個 Node 腳本與釘選版 Repomix，它不納入 CI 或 `cmd/check`。
