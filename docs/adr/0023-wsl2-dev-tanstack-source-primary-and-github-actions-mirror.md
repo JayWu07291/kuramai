@@ -20,6 +20,18 @@
   - `cmd/check/privacy_guard.go` 擴大掃描 `.source/workflows/*.ts`（含 `runsOn` 與 `vars` 規則）、Linux `/home/<user>` 與 WSL `/mnt/<drive>/` 路徑。
   - `cmd/check/comments.go` 納入 `.ts` 檔案，維持工作流零註解棘輪。
   - `cmd/cloudflare-guard` 支援 `src` 倉庫 slug 略過與 heredoc 白名單，並將 `src pr merge --auto --squash` 與 `src pr merge --auto --merge` 納入自動放行白名單。
+  - WSL2 環境不再掛載 `fastsh` MCP。因此 `cmd/cloudflare-guard` 移除 `fastsh` 護欄。此決定取代 ADR-0019 的 `fastsh` 條目。
+  - `cmd/cloudflare-guard` 的定位改為防誤操作。此決定取代 ADR-0019 的全詞彙掃描。全詞彙掃描會誤攔只帶專案路徑或倉庫 slug 的無關指令。
+  - 護欄只檢查下列位置：
+    - 指令位置的程式
+    - 執行包裝器啟動的程式
+    - `go run` 的目標套件
+    - Go 執行旗標
+    - 非專案根目錄的切換目錄
+  - 護欄不防範刻意規避。以下列方式啟動受控程式時，護欄不要求確認：
+    - 變數
+    - 改名的執行檔
+    - `git` 設定
   - `cmd/cloudflare-guard` 對下列非唯讀或讀密操作要求人工確認：
     - `src secret`（`list` 與 `audit` 以外）
     - `src vault`（`list` 以外）

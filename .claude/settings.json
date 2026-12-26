@@ -11,7 +11,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|mcp__cloudflare__.*|mcp__fastsh__.*",
+        "matcher": "Bash|PowerShell|mcp__cloudflare__.*",
         "hooks": [
           {
             "type": "command",

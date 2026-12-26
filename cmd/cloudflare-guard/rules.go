@@ -1,7 +1,8 @@
 package main
 
 import (
-	"maps"
+	"cmp"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -28,21 +29,19 @@ const (
 	DecisionAsk  Decision = "ask"
 )
 
+const curlValueFlags = "TdFXoHuAbcemwxKrCyYzEQtPDUh"
+
 const askReason = "可能修改雲端資源或觸及正式環境：非唯讀 Cloudflare／R2 操作、正式環境 kuramai 非唯讀子指令或缺少顯式 --env test。"
 
 var (
-	reLineContinuation = regexp.MustCompile(`\\\r?\n`)
-	reQuotedHeredoc    = regexp.MustCompile(`<<-?\s*(?:'([A-Za-z_]\w*)'|"([A-Za-z_]\w*)")`)
-	reWritesText       = regexp.MustCompile(`^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|(?:gh|src)\s.*\s(-F|--body-file)\s*-)\s*$`)
-	reExecutor         = regexp.MustCompile(`(?m)(^|[\s;&|(` + "`" + `/\\-])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}/|\S\.sh(\s|$)`)
-	reMessageArgs      = regexp.MustCompile(`(^|\s)(--message|--title|--body|--notes)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')`)
-	reGitCommit        = regexp.MustCompile(`\bgit\s+(-\S+\s+)*commit\b[^;&|\n]*`)
-	reCommitMessage    = regexp.MustCompile(`(\s-m)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')`)
-	reSegmentSplit     = regexp.MustCompile(`[;&|\n()` + "`" + `]+`)
-	reWord             = regexp.MustCompile(`(?:"[^"]*"|'[^']*'|[^\s"'])+`)
-	reQuoted           = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
-	reVersionSuffix    = regexp.MustCompile(`@[^@]*$`)
-	reExtSuffix        = regexp.MustCompile(`(?i)\.(cmd|exe|ps1)$`)
+	reQuotedHeredoc = regexp.MustCompile(`<<-?\s*(?:'([A-Za-z_]\w*)'|"([A-Za-z_]\w*)")`)
+	reWritesText    = regexp.MustCompile(`^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|(?:gh|src)\s.*\s(-F|--body-file)\s*-)\s*$`)
+	reExecutor      = regexp.MustCompile(`(?m)(^|[\s;&|(` + "`" + `/\\-])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}/|\S\.sh(\s|$)`)
+	reMessageArgs   = regexp.MustCompile(`(^|\s)(--message|--title|--body|--notes)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')`)
+	reGitCommit     = regexp.MustCompile(`\bgit\s+(-\S+\s+)*commit\b[^;&|\n]*`)
+	reCommitMessage = regexp.MustCompile(`(\s-m)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')`)
+	reVersionSuffix = regexp.MustCompile(`@[^@]*$`)
+	reExtSuffix     = regexp.MustCompile(`(?i)\.(cmd|exe|ps1)$`)
 )
 
 func hasQuotedHeredocDelimiter(line string) (string, int, int, bool) {
@@ -139,46 +138,6 @@ func replaceLiteralArgs(s string, rx *regexp.Regexp) string {
 	})
 }
 
-func segments(command string) []string {
-	raw := reSegmentSplit.Split(command, -1)
-	var out []string
-	for _, s := range raw {
-		if strings.TrimSpace(s) != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func quotedCommands(command string) []string {
-	matches := reQuoted.FindAllStringSubmatch(command, -1)
-	var out []string
-	for _, m := range matches {
-		q := m[1]
-		if q == "" {
-			q = m[2]
-		}
-		if strings.ContainsAny(strings.TrimSpace(q), " \t\r\n") {
-			out = append(out, q)
-		}
-	}
-	return out
-}
-
-func words(segment string) []string {
-	raw := reWord.FindAllString(segment, -1)
-	var out []string
-	for _, w := range raw {
-		clean := strings.ReplaceAll(strings.ReplaceAll(w, `"`, ""), "'", "")
-		for part := range strings.SplitSeq(clean, "=") {
-			if part != "" {
-				out = append(out, part)
-			}
-		}
-	}
-	return out
-}
-
 func baseName(w string) string {
 	return path.Base(strings.ReplaceAll(w, `\`, "/"))
 }
@@ -191,14 +150,23 @@ func programName(w string) string {
 }
 
 var (
-	cfReadVerbs      = map[string]bool{"list": true, "get": true, "whoami": true, "version": true, "info": true}
-	cfWriteVerbs     = map[string]bool{"create": true, "update": true, "delete": true, "edit": true, "put": true, "rm": true, "remove": true, "deploy": true, "rollback": true, "upload": true, "secret": true, "secrets": true, "restore": true, "rotate": true, "refresh": true, "revoke": true, "execute": true, "query": true, "raw": true, "apply": true, "lock": true, "unlock": true, "set": true, "make-reusable": true, "--remote": true}
-	wranglerReads    = map[string]bool{"whoami": true, "--version": true, "-v": true}
-	rcloneReads      = map[string]bool{"ls": true, "lsl": true, "lsd": true, "lsf": true, "lsjson": true, "size": true, "check": true, "hashsum": true, "md5sum": true, "sha1sum": true, "cat": true, "tree": true, "about": true, "listremotes": true, "version": true}
-	awsS3Reads       = map[string]bool{"ls": true, "presign": true}
-	kuramaiReadCmds  = map[string]bool{"list": true, "show": true, "get": true, "search": true, "balance": true, "balances": true, "summary": true, "status": true, "version": true, "help": true}
-	kuramaiReadGroup = map[string]bool{"accounts": true, "categories": true, "category": true, "merchants": true, "tags": true, "snapshots": true}
-	kuramaiWriteSubs = map[string]bool{"add": true, "new": true, "create": true, "edit": true, "update": true, "set": true, "delete": true, "rm": true, "remove": true, "archive": true, "unarchive": true, "rename": true, "restore": true, "clear": true, "reset": true}
+	cfReadVerbs       = map[string]bool{"list": true, "get": true, "whoami": true, "version": true, "info": true}
+	cfWriteVerbs      = map[string]bool{"create": true, "update": true, "delete": true, "edit": true, "put": true, "rm": true, "remove": true, "deploy": true, "rollback": true, "upload": true, "secret": true, "secrets": true, "restore": true, "rotate": true, "refresh": true, "revoke": true, "execute": true, "query": true, "raw": true, "apply": true, "lock": true, "unlock": true, "set": true, "make-reusable": true, "--remote": true}
+	wranglerReads     = map[string]bool{"whoami": true, "--version": true, "-v": true}
+	rcloneReads       = map[string]bool{"ls": true, "lsl": true, "lsd": true, "lsf": true, "lsjson": true, "size": true, "check": true, "hashsum": true, "md5sum": true, "sha1sum": true, "cat": true, "tree": true, "about": true, "listremotes": true, "version": true}
+	awsS3Reads        = map[string]bool{"ls": true, "presign": true}
+	awsBoolFlags      = map[string]bool{"--debug": true, "--no-verify-ssl": true, "--no-paginate": true, "--no-sign-request": true, "--no-cli-pager": true, "--cli-auto-prompt": true, "--no-cli-auto-prompt": true, "--version": true}
+	kuramaiReadCmds   = map[string]bool{"list": true, "show": true, "get": true, "search": true, "balance": true, "balances": true, "summary": true, "status": true, "version": true, "help": true}
+	kuramaiReadGroup  = map[string]bool{"accounts": true, "categories": true, "category": true, "merchants": true, "tags": true, "snapshots": true}
+	kuramaiWriteSubs  = map[string]bool{"add": true, "new": true, "create": true, "edit": true, "update": true, "set": true, "delete": true, "rm": true, "remove": true, "archive": true, "unarchive": true, "rename": true, "restore": true, "clear": true, "reset": true}
+	srcSecretReads    = map[string]bool{"list": true, "audit": true}
+	srcVaultReads     = map[string]bool{"list": true}
+	srcEnvReads       = map[string]bool{"list": true, "create": true}
+	srcVariableReads  = map[string]bool{"list": true, "get": true}
+	srcGuardedCmds    = map[string]bool{"secret": true, "vault": true, "env": true, "variable": true, "api": true, "factory": true, "mcp": true}
+	srcFactoryWrites  = map[string]bool{"set-key": true, "remove-key": true, "delete-key": true, "configure": true}
+	srcMCPWrites      = map[string]bool{"connect": true, "disconnect": true, "set": true, "delete": true, "remove": true}
+	srcAPIMutateFlags = map[string]bool{"--field": true, "--raw-field": true, "--input": true}
 )
 
 func isHelpOrDryRun(ws []string) bool {
@@ -234,35 +202,43 @@ func decideWrangler(ws []string) Decision {
 	return DecisionAsk
 }
 
-func decideAWSS3(ws []string, idx int) Decision {
-	if isHelpOrDryRun(ws) {
+func awsPositionals(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		switch {
+		case !strings.HasPrefix(args[i], "-"):
+			out = append(out, args[i])
+		case !awsBoolFlags[args[i]] && !strings.Contains(args[i], "="):
+			i++
+		}
+	}
+	return out
+}
+
+func decideAWSS3(args []string) Decision {
+	if isHelpOrDryRun(args) {
 		return DecisionNone
 	}
-	if idx+2 >= len(ws) {
-		return DecisionAsk
-	}
-	service := strings.ToLower(ws[idx+1])
-	action := strings.ToLower(ws[idx+2])
-	switch service {
+	positionals := append(awsPositionals(args), "", "")
+	action := strings.ToLower(positionals[1])
+	switch strings.ToLower(positionals[0]) {
 	case "s3":
-		if awsS3Reads[action] {
-			return DecisionNone
+		if !awsS3Reads[action] {
+			return DecisionAsk
 		}
-		return DecisionAsk
 	case "s3api":
-		if strings.HasPrefix(action, "list-") || strings.HasPrefix(action, "get-") || strings.HasPrefix(action, "head-") {
-			return DecisionNone
+		if !strings.HasPrefix(action, "list-") && !strings.HasPrefix(action, "get-") && !strings.HasPrefix(action, "head-") {
+			return DecisionAsk
 		}
-		return DecisionAsk
 	}
 	return DecisionNone
 }
 
-func decideRclone(ws []string, idx int) Decision {
+func decideRclone(ws []string) Decision {
 	if isHelpOrDryRun(ws) {
 		return DecisionNone
 	}
-	for _, w := range ws[idx+1:] {
+	for _, w := range ws {
 		if strings.HasPrefix(w, "-") {
 			continue
 		}
@@ -291,21 +267,19 @@ func isSrcHelpOnly(args []string) bool {
 }
 
 func decideSrcAPI(args []string) Decision {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
+	for i, a := range args {
 		low := strings.ToLower(a)
-		if srcAPIMutateFlags[a] || srcAPIMutateFlags[low] {
+		if srcAPIMutateFlags[low] || strings.HasPrefix(a, "-f") || strings.HasPrefix(a, "-F") {
 			return DecisionAsk
 		}
-		if a == "-X" || low == "--method" {
-			if i+1 >= len(args) {
+		method, attached := strings.CutPrefix(a, "-X")
+		if attached || low == "--method" {
+			if !attached || method == "" {
+				method = strings.Join(args[i+1:min(i+2, len(args))], "")
+			}
+			if !isReadMethod(method) {
 				return DecisionAsk
 			}
-			m := strings.ToUpper(args[i+1])
-			if m != "GET" && m != "HEAD" {
-				return DecisionAsk
-			}
-			i++
 			continue
 		}
 		if strings.Contains(low, "/secrets") || strings.Contains(low, "/vault") || strings.Contains(low, "/cloudflare") || strings.Contains(low, "/environments") {
@@ -315,8 +289,7 @@ func decideSrcAPI(args []string) Decision {
 	return DecisionNone
 }
 
-func decideSrc(ws []string, idx int) Decision {
-	args := ws[idx+1:]
+func decideSrc(args []string) Decision {
 	if len(args) == 0 || isSrcHelpOnly(args) {
 		return DecisionNone
 	}
@@ -377,50 +350,47 @@ func decideSrc(ws []string, idx int) Decision {
 }
 
 func decideCurlR2(ws []string) Decision {
-	if isHelpOrDryRun(ws) {
+	touchesR2 := slices.ContainsFunc(ws, func(w string) bool {
+		return strings.Contains(strings.ToLower(w), "r2.cloudflarestorage.com")
+	})
+	if !touchesR2 || isHelpOrDryRun(ws) {
 		return DecisionNone
 	}
-	touchesR2 := false
-	for _, w := range ws {
-		if strings.Contains(strings.ToLower(w), "r2.cloudflarestorage.com") {
-			touchesR2 = true
-			break
+	for i, w := range ws {
+		next := ""
+		if i+1 < len(ws) {
+			next = ws[i+1]
 		}
-	}
-	if !touchesR2 {
-		return DecisionNone
-	}
-	for i := 0; i < len(ws); i++ {
-		w := ws[i]
-		switch w {
-		case "-T", "--upload-file", "-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "-F", "--form":
+		if curlWrites(w, next) {
 			return DecisionAsk
-		case "-X", "--request":
-			if i+1 >= len(ws) {
-				return DecisionAsk
-			}
-			method := strings.ToUpper(ws[i+1])
-			if method != "GET" && method != "HEAD" {
-				return DecisionAsk
-			}
 		}
 	}
 	return DecisionNone
 }
 
-func kuramaiInvocation(ws []string) (int, bool) {
-	for i, w := range ws {
-		if programName(w) == "kuramai" {
-			if i > 0 && programName(ws[i-1]) == "go" {
-				continue
-			}
-			return i, true
+func curlWrites(arg, next string) bool {
+	if strings.HasPrefix(arg, "--") {
+		if arg == "--request" {
+			return !isReadMethod(next)
 		}
-		if i >= 2 && programName(ws[i-2]) == "go" && ws[i-1] == "run" && strings.HasSuffix(strings.ReplaceAll(w, `\`, "/"), "/cmd/kuramai") {
-			return i, true
-		}
+		return arg == "--upload-file" || arg == "--json" || strings.HasPrefix(arg, "--data") || strings.HasPrefix(arg, "--form")
 	}
-	return -1, false
+	flags, ok := strings.CutPrefix(arg, "-")
+	i := strings.IndexAny(flags, curlValueFlags)
+	if !ok || i < 0 {
+		return false
+	}
+	switch flags[i] {
+	case 'T', 'd', 'F':
+		return true
+	case 'X':
+		return !isReadMethod(cmp.Or(flags[i+1:], next))
+	}
+	return false
+}
+
+func isReadMethod(method string) bool {
+	return strings.EqualFold(method, "GET") || strings.EqualFold(method, "HEAD")
 }
 
 func isHelpOnly(ws []string) bool {
@@ -432,8 +402,7 @@ func isHelpOnly(ws []string) bool {
 	return false
 }
 
-func decideKuramai(ws []string, idx int) Decision {
-	args := ws[idx+1:]
+func decideKuramai(args []string) Decision {
 	if isHelpOnly(args) {
 		return DecisionNone
 	}
@@ -499,187 +468,78 @@ func decideKuramai(ws []string, idx int) Decision {
 	return DecisionAsk
 }
 
-var (
-	reRepoSlug     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$`)
-	reSingleQuoted = regexp.MustCompile(`'[^']*'`)
-	reJoinedLines  = regexp.MustCompile(`\S\\\r?\n\S`)
-	reGitBashDrive = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
-	reAssignment   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-	reShellSyntax  = regexp.MustCompile("[$`()<>;|&!{}]")
-	ghRepoCommands = map[string]bool{
-		"issue": true, "pr": true, "repo": true, "run": true, "search": true, "label": true, "release": true, "workflow": true,
-	}
-	srcRepoCommands = map[string]bool{
-		"issue": true, "pr": true, "repo": true, "run": true, "ci": true, "search": true,
-		"label": true, "release": true, "workflow": true, "factory": true, "memory": true,
-		"secret": true, "variable": true, "env": true, "vault": true, "milestone": true,
-		"project": true, "watch": true, "agent": true, "agent-task": true, "github-sync": true,
-	}
-	srcSecretReads    = map[string]bool{"list": true, "audit": true}
-	srcVaultReads     = map[string]bool{"list": true}
-	srcEnvReads       = map[string]bool{"list": true, "create": true}
-	srcVariableReads  = map[string]bool{"list": true, "get": true}
-	srcGuardedCmds    = map[string]bool{"secret": true, "vault": true, "env": true, "variable": true, "api": true, "factory": true, "mcp": true}
-	srcFactoryWrites  = map[string]bool{"set-key": true, "remove-key": true, "delete-key": true, "configure": true}
-	srcMCPWrites      = map[string]bool{"connect": true, "disconnect": true, "set": true, "delete": true, "remove": true}
-	srcAPIMutateFlags = map[string]bool{"-f": true, "-F": true, "--field": true, "--raw-field": true, "--input": true}
-)
-
-func shellInert(token string) bool {
-	return token != "" && !reShellSyntax.MatchString(token)
+type guardScope struct {
+	projectDir string
+	homeDir    string
+	goFlags    string
 }
 
-func joinsWords(command string) bool {
-	text := reSingleQuoted.ReplaceAllString(command, "''")
-	return strings.Contains(text, "`") || reJoinedLines.MatchString(text)
+var splitValueRules = map[string]func([]string) Decision{
+	"cf":       decideCF,
+	"wrangler": decideWrangler,
+	"rclone":   decideRclone,
+	"curl":     decideCurlR2,
+	"src":      decideSrc,
 }
 
-func unquoted(token string) string { return strings.Trim(token, `"'`) }
-
-func normalizedPath(p string) string {
-	p = strings.ReplaceAll(unquoted(p), `\`, "/")
-	p = reGitBashDrive.ReplaceAllString(p, "$1:/")
-	return strings.ToLower(strings.TrimRight(p, "/"))
-}
-
-func isRepoRoot(token, projectDir string) bool {
-	return projectDir != "" && shellInert(token) && normalizedPath(token) == normalizedPath(projectDir)
-}
-
-func withoutRepoArgs(segment, projectDir string) string {
-	tokens := reWord.FindAllString(segment, -1)
-	start := 0
-	for start < len(tokens) && reAssignment.MatchString(tokens[start]) {
-		start++
-	}
-	if start == len(tokens) || !shellInert(tokens[start]) {
-		return segment
-	}
-	drop := map[int]bool{}
-	switch programName(tokens[start]) {
-	case "cd", "pushd":
-		dropDirectory(tokens, start+1, projectDir, drop)
-	case "git":
-		dropGitDirectories(tokens, start+1, projectDir, drop)
-	case "gh":
-		dropRepoFlag(tokens, start+1, ghRepoCommands, drop)
-	case "src":
-		dropRepoFlag(tokens, start+1, srcRepoCommands, drop)
-	}
-	if len(drop) == 0 {
-		return segment
-	}
-	kept := make([]string, 0, len(tokens))
-	for i, t := range tokens {
-		if !drop[i] {
-			kept = append(kept, t)
-		}
-	}
-	return strings.Join(kept, " ")
-}
-
-func dropDirectory(tokens []string, i int, projectDir string, drop map[int]bool) {
-	for i < len(tokens) && (tokens[i] == "-L" || tokens[i] == "-P" || tokens[i] == "--") {
-		i++
-	}
-	if i < len(tokens) && isRepoRoot(tokens[i], projectDir) {
-		drop[i] = true
-	}
-}
-
-func dropGitDirectories(tokens []string, i int, projectDir string, drop map[int]bool) {
-	found := map[int]bool{}
-	for ; i < len(tokens) && strings.HasPrefix(tokens[i], "-"); i++ {
-		switch {
-		case tokens[i] == "-C" && i+1 < len(tokens) && isRepoRoot(tokens[i+1], projectDir):
-			found[i+1] = true
-			i++
-		case strings.HasPrefix(tokens[i], "-C") && isRepoRoot(tokens[i][2:], projectDir):
-			found[i] = true
-		case tokens[i] == "--no-pager" || tokens[i] == "-P":
-		default:
-			return
-		}
-	}
-	maps.Copy(drop, found)
-}
-
-func dropRepoFlag(tokens []string, i int, allowed map[string]bool, drop map[int]bool) {
-	if i >= len(tokens) || !allowed[tokens[i]] {
-		return
-	}
-	for i++; i < len(tokens); i++ {
-		t := tokens[i]
-		switch {
-		case (t == "-R" || t == "--repo") && i+1 < len(tokens):
-			if isRepoSlug(tokens[i+1]) {
-				drop[i], drop[i+1] = true, true
+func decideText(text string, scope guardScope) Decision {
+	for _, command := range lex(text) {
+		for _, substitution := range command.substitutions {
+			if decideText(substitution, scope) == DecisionAsk {
+				return DecisionAsk
 			}
-			i++
-		case strings.HasPrefix(t, "--repo=") && isRepoSlug(strings.TrimPrefix(t, "--repo=")):
-			drop[i] = true
 		}
+		inv := findInvocation(command.words)
+		if decideInvocation(inv, scope) == DecisionAsk {
+			return DecisionAsk
+		}
+		scope.goFlags = goFlagsAfter(command.words, inv, scope.goFlags)
 	}
+	return DecisionNone
 }
 
-func isRepoSlug(token string) bool {
-	return shellInert(token) && reRepoSlug.MatchString(unquoted(token))
-}
-
-func decideSegment(segment, projectDir string) Decision {
-	ws := words(withoutRepoArgs(segment, projectDir))
-	if len(ws) == 0 {
+func decideInvocation(inv invocation, scope guardScope) Decision {
+	args := texts(inv.args)
+	scope.goFlags = assignedGoFlags(inv.env, scope.goFlags)
+	if decide, ok := splitValueRules[inv.program]; ok {
+		return decide(splitValues(args))
+	}
+	switch {
+	case posixShells[inv.program]:
+		return decideText(posixShellScript(args), scope)
+	case commandShells[inv.program]:
+		return decideText(commandShellScript(args), scope)
+	case textRunners[inv.program]:
+		return decideText(strings.Join(args, " "), scope)
+	case launchers[inv.program]:
+		if i := slices.Index(args, "--"); i >= 0 {
+			return decideInvocation(findInvocation(inv.args[i+1:]), scope)
+		}
 		return DecisionNone
 	}
-	for i, w := range ws {
-		switch programName(w) {
-		case "cf":
-			if decideCF(ws) == DecisionAsk {
-				return DecisionAsk
-			}
-		case "wrangler":
-			if decideWrangler(ws) == DecisionAsk {
-				return DecisionAsk
-			}
-		case "aws":
-			if decideAWSS3(ws, i) == DecisionAsk {
-				return DecisionAsk
-			}
-		case "rclone":
-			if decideRclone(ws, i) == DecisionAsk {
-				return DecisionAsk
-			}
-		case "curl":
-			if decideCurlR2(ws) == DecisionAsk {
-				return DecisionAsk
-			}
-		case "src":
-			if decideSrc(ws, i) == DecisionAsk {
-				return DecisionAsk
-			}
-		}
-	}
-	if idx, ok := kuramaiInvocation(ws); ok {
-		return decideKuramai(ws, idx)
+	switch inv.program {
+	case "aws":
+		return decideAWSS3(args)
+	case "kuramai":
+		return decideKuramai(args)
+	case "go":
+		return decideGo(args, scope.goFlags)
+	case "cd", "pushd":
+		return decideDirectory(inv.args, scope)
 	}
 	return DecisionNone
 }
 
-func decideCommand(command, projectDir string) Decision {
-	for _, q := range quotedCommands(command) {
-		if isRepoRoot(q, projectDir) {
-			continue
-		}
-		if decideCommand(q, projectDir) == DecisionAsk {
-			return DecisionAsk
-		}
-	}
-	for _, seg := range segments(command) {
-		if decideSegment(seg, projectDir) == DecisionAsk {
-			return DecisionAsk
+func splitValues(args []string) []string {
+	var out []string
+	for _, a := range args {
+		for part := range strings.SplitSeq(a, "=") {
+			if part != "" {
+				out = append(out, part)
+			}
 		}
 	}
-	return DecisionNone
+	return out
 }
 
 func Decide(call Call) Decision {
@@ -687,10 +547,9 @@ func Decide(call Call) Decision {
 		return DecisionAsk
 	}
 	text := dropMessages(dropTextHeredocs(call.Command))
-	projectDir := call.ProjectDir
-	if joinsWords(text) {
-		projectDir = ""
+	scope := guardScope{projectDir: call.ProjectDir, goFlags: os.Getenv("GOFLAGS")}
+	if !reHomeOverride.MatchString(text) {
+		scope.homeDir = userHome()
 	}
-	text = reLineContinuation.ReplaceAllString(text, " ")
-	return decideCommand(text, projectDir)
+	return decideText(text, scope)
 }
