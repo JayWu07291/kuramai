@@ -42,7 +42,7 @@ var (
 		"tools/go.sum": true,
 	}
 	rePrivacySkipExt = regexp.MustCompile(`(?i)\.(?:png|jpe?g|gif|webp|ico|svg|woff2?|ttf|otf|pdf|zip|ipa)$`)
-	reWorkflowFile   = regexp.MustCompile(`^\.github/workflows/[^/]+\.ya?ml$`)
+	reWorkflowFile   = regexp.MustCompile(`^(?:\.github/workflows/[^/]+\.ya?ml|\.source/workflows/[^/]+\.ts)$`)
 
 	forbiddenTrackedPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?:^|/)\.privacy-local\.json$`),
@@ -54,7 +54,7 @@ var (
 	}
 
 	safeEmailUsers = map[string]bool{"me": true, "user": true, "you": true, "test": true, "example": true, "alice": true, "bob": true}
-	safePathUsers  = map[string]bool{"user": true, "<user>": true}
+	safePathUsers  = map[string]bool{"user": true, "<user>": true, "source": true}
 	safeSigV4Keys  = map[string]bool{
 		"akiaiosfodnn7example":                     true,
 		"wjalrxutnfemi/k7mdeng/bpxrficyexamplekey": true,
@@ -72,12 +72,12 @@ var (
 	reR2KeyContext   = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:r2|access[_-]?key(?:[_-]?id)?|secret[_-]?(?:access[_-]?)?key|s3[_-]?(?:access|secret)|aws[_-](?:access[_-]?key[_-]?id|secret[_-]?access[_-]?key))(?:$|[^a-z0-9])`)
 	reHexToken       = regexp.MustCompile(`(?i)(?:^|[^0-9a-f])([0-9a-f]{32}|[0-9a-f]{64})(?:$|[^0-9a-f])`)
 	rePersonalEmail  = regexp.MustCompile(`(?i)\b([A-Za-z0-9._%+-]+)@(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail)\.[A-Za-z]{2,}\b`)
-	reLocalUserPath  = regexp.MustCompile(`(?i)(?:[A-Za-z]:[\\/]|/)Users[\\/]([^\\/\s"'` + "`" + `<>]+)`)
-	reLocalDrivePath = regexp.MustCompile(`(?i)(?:[A-Za-z]:[\\/](?:OneDrive|GitHub|KuramaiData|LedgerData)(?:[\\/]|$)|/home/gh` + `-runner\b)`)
+	reLocalUserPath  = regexp.MustCompile(`(?i)(?:^|[\s"'` + "`" + `(=:,])(?:(?:[A-Za-z]:[\\/]|/mnt/[a-z]/|/)Users[\\/]|/ho` + `me/)([^\\/\s"'` + "`" + `<>]+)`)
+	reLocalDrivePath = regexp.MustCompile(`(?i)(?:[A-Za-z]:[\\/]|/mnt/[a-z]/)(?:OneDrive|GitHub|KuramaiData|LedgerData)(?:[\\/]|$)`)
 	reGenericSecret  = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|op:` + `//[^\s"'` + "`" + `]+|\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{35}|sk-[A-Za-z0-9]{20,})\b`)
 
-	reWorkflowSelfHosted = regexp.MustCompile(`\bself-hosted\b`)
-	reWorkflowVars       = regexp.MustCompile(`(?i)\$\{\{\s*vars\.(?:CLOUDFLARE_ACCOUNT_ID|[A-Z0-9_]*(?:URL|BUCKET|DOMAIN|TOKEN|SECRET|KEY|ID))\s*\}\}`)
+	reWorkflowSelfHosted = regexp.MustCompile(`\bself-hosted\b|['"]?runsOn['"]?\s*:\s*['"` + "`" + `]self\.`)
+	reWorkflowVars       = regexp.MustCompile(`(?i)(?:\$\{\{\s*vars\.|\bctx\.vars\.|['"]?vars['"]?\s*:\s*\[[^\]]*['"])(?:CLOUDFLARE_ACCOUNT_ID|[A-Z0-9_]*(?:URL|BUCKET|DOMAIN|TOKEN|SECRET|KEY|ID))`)
 )
 
 func isRepeatedHex(s string) bool {
@@ -186,7 +186,7 @@ var privacyTextRules = []privacyLineRule{
 
 var privacyWorkflowRules = []privacyLineRule{
 	{name: "Public Repo 的 workflow 不得使用 self-hosted runner", test: reWorkflowSelfHosted.MatchString},
-	{name: "workflow 的雲端識別碼與網址必須放 GitHub Secrets，不得放 vars", test: reWorkflowVars.MatchString},
+	{name: "workflow 的雲端識別碼與網址必須放 Secrets，不得放 vars", test: reWorkflowVars.MatchString},
 }
 
 func localSecretsFrom(cfg *privacyLocalConfig) []localSecret {

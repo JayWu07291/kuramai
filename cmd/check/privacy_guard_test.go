@@ -22,10 +22,17 @@ func TestPrivacyStaticRulesAndWhitelists(t *testing.T) {
 		{"personal email", "a.md", "realperson123@gmail.com"},
 		{"local user path", "a.md", `C:\Users\alice99\secret.txt`},
 		{"local drive path", "a.md", `E:\GitHub\kuramai`},
-		{"private key header", "a.txt", "-----BEGIN RSA PRIVATE KEY-----"},
+		{"private key header", "a.txt", "-----BEGIN RSA " + "PRIVATE KEY-----"},
 		{"1password op uri", "a.md", "op://Private/Kuramai/key"},
+		{"local linux home path", "a.md", "/ho" + "me/alice99/repos/kuramai"},
+		{"local wsl mnt drive path", "a.md", "/mnt/e/GitHub/kuramai"},
+		{"local wsl mnt users path", "a.md", "/mnt/c/Users/alice99/secret.txt"},
 		{"workflow self-hosted", ".github/workflows/ci.yml", "runs-on: self-hosted"},
+		{"source workflow self runner", ".source/workflows/ci.ts", "runsOn: 'self.laptop'"},
+		{"source workflow quoted self runner", ".source/workflows/ci.ts", `"runsOn": "self.laptop"`},
 		{"workflow sensitive var", ".github/workflows/ci.yml", "${{ vars.R2_BUCKET }}"},
+		{"source workflow ctx.vars sensitive", ".source/workflows/ci.ts", "ctx.vars.R2_BUCKET"},
+		{"source workflow vars list sensitive", ".source/workflows/ci.ts", "vars: ['CLOUDFLARE_ACCOUNT_ID']"},
 	}
 	for _, tc := range blocked {
 		t.Run("block/"+tc.name, func(t *testing.T) {
@@ -54,6 +61,10 @@ func TestPrivacyStaticRulesAndWhitelists(t *testing.T) {
 		{"commit sha without key context", "a.md", "sha256: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"},
 		{"safe email", "a.md", "example@gmail.com"},
 		{"safe path", "a.md", `C:\Users\<user>\AppData`},
+		{"safe linux placeholder path", "a.md", "/ho" + "me/<user>/repos"},
+		{"safe source ci home path", "a.md", "/ho" + "me/source"},
+		{"safe url with home segment", "a.md", "https://example.com/ho" + "me/dashboard"},
+		{"safe relative path with home segment", "a.md", "app/ho" + "me/view.go"},
 	}
 	for _, tc := range allowed {
 		t.Run("allow/"+tc.name, func(t *testing.T) {

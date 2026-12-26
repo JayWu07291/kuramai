@@ -16,8 +16,12 @@ const (
 
 var (
 	cloudflareMCPReadonlyTools = map[string]bool{"docs": true, "search": true, "whoami": true}
-	autoApproveCommands        = map[string]bool{"gh pr merge --auto --merge": true}
-	reFastshBatchVar           = regexp.MustCompile(`\$\{?(?:OUT|FILE)_`)
+	autoApproveCommands        = map[string]bool{
+		"gh pr merge --auto --merge":   true,
+		"src pr merge --auto --squash": true,
+		"src pr merge --auto --merge":  true,
+	}
+	reFastshBatchVar = regexp.MustCompile(`\$\{?(?:OUT|FILE)_`)
 )
 
 const autoApproveReason = "符合專案自動放行白名單的單一指令。"

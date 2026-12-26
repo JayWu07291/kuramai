@@ -1,38 +1,37 @@
-# Issue tracker: GitHub
+# Issue tracker: TanStack Source
 
-Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues and specs for this repo live on TanStack Source (`JayWu07291/kuramai`). Use the `src` CLI for all issue and PR operations.
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
-- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
-- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
-- **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
-- **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh issue create --blocked-by <n>,<n> ...` or `gh issue edit <child> --add-blocked-by <blocker>` (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
-- **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
-- **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
+- **Create an issue**: `src issue create --title "..." --body "..."` (or `--body-file -` with a quoted heredoc).
+- **Read an issue**: `src issue view <number> --json number,title,body,labels,comments`.
+- **List issues**: `src issue list --state open --json number,title,labels --jq '[.[] | {number, title, labels: [.labels[].name]}]'` with appropriate `--label` and `--state` filters.
+- **Make an issue a sub-issue of a parent**: TanStack Source has no native sub-issue API. Put `Part of #<parent>` at the top of the child body and list children in the parent body.
+- **Blocking**: TanStack Source has no native issue dependency API. Put a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
+- **Count open blockers**: read each `#<n>` from the `Blocked by:` line and check `src issue view <n> --json state --jq .state`; 0 open blockers means startable.
+- **Comment on an issue**: `src issue comment <number> --body "..."`
+- **Apply / remove labels**: `src issue edit <number> --add-label "..."` / `--remove-label "..."`
+- **Close**: post the explanation with `src issue comment <number> --body "..."`, then `src issue close <number>`.
 
-Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
+Infer the repo from `git remote -v`; `src` does this automatically when run inside a clone.
 
-File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
+File issues only into the user's own repo. Before the first `src issue create` of a session, verify the target with `src repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
 
-When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
+When set to `yes`, PRs run through the same labels and states as issues, using the `src pr` equivalents:
 
-- **Read a PR**: `gh pr view <number>`, then `gh pr view <number> --comments` (off a TTY, `--comments` prints only the comments, not the body), and `gh pr diff <number>` for the diff.
-- **List external PRs for triage**: `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`.
-- **Comment / label / close**: `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, `gh pr close`.
+- **Read a PR**: `src pr view <number> --comments`, and `src pr diff <number>` for the diff.
+- **Comment / label / close**: `src pr comment`, `src pr edit --add-label`/`--remove-label`, `src pr close`.
 
-GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
+TanStack Source shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `src pr view 42` and fall back to `src issue view 42`.
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue.
+Create a TanStack Source issue.
 
 ## When a skill says "fetch the relevant ticket"
 
@@ -42,11 +41,11 @@ Read it as in **Read an issue** above.
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
-- **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
+- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `src issue create --label wayfinder:map`.
+- **Child ticket**: add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: see **Blocking** under Conventions.
-- **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
-- **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
+- **Frontier query**: list the map's open children (`src issue list --state open`, scoped to the map's task list), drop any with an open blocker (see **Count open blockers**) or an assignee; first in map order wins.
+- **Claim**: `src issue edit <n> --add-assignee @me`, the session's first write.
 - **Ask**:
   - One atomic decision per option and per yes/no question; split any bundled clause or implied rule into its own question.
   - Ask facts only the user knows (hardware, encryption, concurrency habits, cloud services) first, with no recommended answer, before asking design questions that depend on them.
@@ -56,5 +55,5 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
   - Check new decisions with `rg` against `GLOSSARY.md`, `docs/adr/`, and core packages for conflicts.
   - When superseding an ADR, verify line-by-line which standing rules inside it stay active.
   - Verify both iPhone and Windows PC sides whenever a decision touches local files, paths, encryption, concurrency, backup, or test/prod isolation.
-- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+- **Resolve**: `src issue comment <n> --body "<answer>"`, then `src issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
   - The source sits on each decision in the answer: 使用者說的 (the user's words), 使用者選的 (an option the user picked, at its question's scope), or 模型依規則決定的 (the agent's call under a cited repo rule with file path or ADR number; user preferences stated in conversation are `使用者說的`, never a blanket rule for unasked decisions). These labels stay in Chinese: the answer is written in zh-TW. The labels replace any blanket line that the user made every decision.

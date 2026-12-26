@@ -33,7 +33,7 @@ const askReason = "可能修改雲端資源或觸及正式環境：非唯讀 Clo
 var (
 	reLineContinuation = regexp.MustCompile(`\\\r?\n`)
 	reQuotedHeredoc    = regexp.MustCompile(`<<-?\s*(?:'([A-Za-z_]\w*)'|"([A-Za-z_]\w*)")`)
-	reWritesText       = regexp.MustCompile(`^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|gh\s.*\s(-F|--body-file)\s*-)\s*$`)
+	reWritesText       = regexp.MustCompile(`^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|(?:gh|src)\s.*\s(-F|--body-file)\s*-)\s*$`)
 	reExecutor         = regexp.MustCompile(`(?m)(^|[\s;&|(` + "`" + `/\\-])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}/|\S\.sh(\s|$)`)
 	reMessageArgs      = regexp.MustCompile(`(^|\s)(--message|--title|--body|--notes)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')`)
 	reGitCommit        = regexp.MustCompile(`\bgit\s+(-\S+\s+)*commit\b[^;&|\n]*`)
@@ -274,6 +274,108 @@ func decideRclone(ws []string, idx int) Decision {
 	return DecisionAsk
 }
 
+func isSrcHelpOnly(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	last := args[len(args)-1]
+	if last != "--help" && last != "-h" {
+		return false
+	}
+	for _, a := range args[:len(args)-1] {
+		if strings.HasPrefix(a, "-") {
+			return false
+		}
+	}
+	return true
+}
+
+func decideSrcAPI(args []string) Decision {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		low := strings.ToLower(a)
+		if srcAPIMutateFlags[a] || srcAPIMutateFlags[low] {
+			return DecisionAsk
+		}
+		if a == "-X" || low == "--method" {
+			if i+1 >= len(args) {
+				return DecisionAsk
+			}
+			m := strings.ToUpper(args[i+1])
+			if m != "GET" && m != "HEAD" {
+				return DecisionAsk
+			}
+			i++
+			continue
+		}
+		if strings.Contains(low, "/secrets") || strings.Contains(low, "/vault") || strings.Contains(low, "/cloudflare") || strings.Contains(low, "/environments") {
+			return DecisionAsk
+		}
+	}
+	return DecisionNone
+}
+
+func decideSrc(ws []string, idx int) Decision {
+	args := ws[idx+1:]
+	if len(args) == 0 || isSrcHelpOnly(args) {
+		return DecisionNone
+	}
+	if strings.HasPrefix(args[0], "-") {
+		for _, a := range args {
+			if srcGuardedCmds[strings.ToLower(a)] {
+				return DecisionAsk
+			}
+		}
+		return DecisionNone
+	}
+	cmd := strings.ToLower(args[0])
+	sub := ""
+	if len(args) > 1 {
+		sub = strings.ToLower(args[1])
+	}
+	switch cmd {
+	case "secret":
+		if srcSecretReads[sub] {
+			return DecisionNone
+		}
+		return DecisionAsk
+	case "vault":
+		if srcVaultReads[sub] {
+			return DecisionNone
+		}
+		return DecisionAsk
+	case "env":
+		if srcEnvReads[sub] {
+			return DecisionNone
+		}
+		if sub == "cloudflare" {
+			for _, a := range args[2:] {
+				if strings.EqualFold(a, "--disconnect") {
+					return DecisionAsk
+				}
+			}
+			return DecisionNone
+		}
+		return DecisionAsk
+	case "variable":
+		if srcVariableReads[sub] {
+			return DecisionNone
+		}
+		return DecisionAsk
+	case "api":
+		return decideSrcAPI(args[1:])
+	case "factory":
+		if srcFactoryWrites[sub] || strings.HasPrefix(sub, "-") {
+			return DecisionAsk
+		}
+	case "mcp":
+		if srcMCPWrites[sub] || strings.HasPrefix(sub, "-") {
+			return DecisionAsk
+		}
+	}
+	return DecisionNone
+}
+
 func decideCurlR2(ws []string) Decision {
 	if isHelpOrDryRun(ws) {
 		return DecisionNone
@@ -407,6 +509,20 @@ var (
 	ghRepoCommands = map[string]bool{
 		"issue": true, "pr": true, "repo": true, "run": true, "search": true, "label": true, "release": true, "workflow": true,
 	}
+	srcRepoCommands = map[string]bool{
+		"issue": true, "pr": true, "repo": true, "run": true, "ci": true, "search": true,
+		"label": true, "release": true, "workflow": true, "factory": true, "memory": true,
+		"secret": true, "variable": true, "env": true, "vault": true, "milestone": true,
+		"project": true, "watch": true, "agent": true, "agent-task": true, "github-sync": true,
+	}
+	srcSecretReads    = map[string]bool{"list": true, "audit": true}
+	srcVaultReads     = map[string]bool{"list": true}
+	srcEnvReads       = map[string]bool{"list": true, "create": true}
+	srcVariableReads  = map[string]bool{"list": true, "get": true}
+	srcGuardedCmds    = map[string]bool{"secret": true, "vault": true, "env": true, "variable": true, "api": true, "factory": true, "mcp": true}
+	srcFactoryWrites  = map[string]bool{"set-key": true, "remove-key": true, "delete-key": true, "configure": true}
+	srcMCPWrites      = map[string]bool{"connect": true, "disconnect": true, "set": true, "delete": true, "remove": true}
+	srcAPIMutateFlags = map[string]bool{"-f": true, "-F": true, "--field": true, "--raw-field": true, "--input": true}
 )
 
 func shellInert(token string) bool {
@@ -446,7 +562,9 @@ func withoutRepoArgs(segment, projectDir string) string {
 	case "git":
 		dropGitDirectories(tokens, start+1, projectDir, drop)
 	case "gh":
-		dropGhRepo(tokens, start+1, drop)
+		dropRepoFlag(tokens, start+1, ghRepoCommands, drop)
+	case "src":
+		dropRepoFlag(tokens, start+1, srcRepoCommands, drop)
 	}
 	if len(drop) == 0 {
 		return segment
@@ -486,8 +604,8 @@ func dropGitDirectories(tokens []string, i int, projectDir string, drop map[int]
 	maps.Copy(drop, found)
 }
 
-func dropGhRepo(tokens []string, i int, drop map[int]bool) {
-	if i >= len(tokens) || !ghRepoCommands[tokens[i]] {
+func dropRepoFlag(tokens []string, i int, allowed map[string]bool, drop map[int]bool) {
+	if i >= len(tokens) || !allowed[tokens[i]] {
 		return
 	}
 	for i++; i < len(tokens); i++ {
@@ -533,6 +651,10 @@ func decideSegment(segment, projectDir string) Decision {
 			}
 		case "curl":
 			if decideCurlR2(ws) == DecisionAsk {
+				return DecisionAsk
+			}
+		case "src":
+			if decideSrc(ws, i) == DecisionAsk {
 				return DecisionAsk
 			}
 		}

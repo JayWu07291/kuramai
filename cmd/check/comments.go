@@ -72,6 +72,7 @@ var (
 
 var commentScanners = map[string]commentSyntax{
 	"go":            goSyntax,
+	"ts":            goSyntax,
 	"swift":         cLikeSyntax,
 	"json":          cLikeSyntax,
 	"strings":       cLikeSyntax,

@@ -5,20 +5,23 @@
 
 ## Done, continue, stop
 - **Done**: `go run ./cmd/check` green, review has no open findings, the PR is open. When a screen changed, also run `KURAMAI_SCREENS=<dir> go test ./app/ios -run TestScreenCheck` and verify its PNGs against `DESIGN.md`.
-- **Device check** (only when the user asks): dispatch `ios.yml` on the branch with `-f publish=true` to publish 「Kuramai 測試」 to SideStore.
+- **Device check** (only when the user asks): push the branch to the `github` remote, then dispatch `gh workflow run ios.yml --ref <branch> -f publish=true` to publish 「Kuramai 測試」 to SideStore.
 - **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
 - **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review round 3 still has findings. Also stop and ask before deleting real data (a reset of the local or test ledger does not count), force-pushing, changing anything outside the repo, modifying production R2 resources by hand, or dispatching `ios.yml -f publish=true`.
+
+## GitHub Actions mirror
+- The `github` remote is the sole exception that uses `gh`: it hosts macOS (`ios.yml`, `ios-cache.yml`) and Windows (`cli.yml`) builds. Push `main` or release tags (`ios-v*`, `cli-v*`) to `github` when triggering those workflows.
 
 ## iPhone UI
 - Before writing or reviewing `app/ios` views, read `DESIGN.md`.
 
 ## Agent skills
 - For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE` directly (including via `fastsh` MCP).
-- For `code-review`, run Standards and Spec in parallel via `fastsh` using `go run ./cmd/codexreview -base <ref> -job Standards=<file> -job Spec=<file> [-file <path>]` (embeds diff/files, 300s timeout, `-o` capture); if `codex` is unavailable, run two parallel read-only subagents instead.
+- For `code-review`, run Standards and Spec in parallel using `go run ./cmd/codexreview -base <ref> -job Standards=<file> -job Spec=<file> [-file <path>]` (embeds diff/files, 300s timeout, `-o` capture); if `codex` is unavailable, run two parallel read-only subagents instead.
 User-installed skills named in these docs (outside `.agents/skills/`) are installed per agent; if one is missing, follow the doc's own steps and note the missing skill in your report.
 
 ### Issue tracker
-Issues are tracked in GitHub Issues (JayWu07291/kuramai) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.

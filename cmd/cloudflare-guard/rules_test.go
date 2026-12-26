@@ -128,6 +128,9 @@ func TestAdapters(t *testing.T) {
 	if got := antigravityHook(`{"toolCall":{"name":"run_command","args":{"CommandLine":"gh pr merge --auto --merge"}}}`); got.Decision != "auto_approve" {
 		t.Errorf("antigravity auto-approve want auto_approve, got %+v", got)
 	}
+	if got := antigravityHook(`{"toolCall":{"name":"run_command","args":{"CommandLine":"src pr merge --auto --squash"}}}`); got.Decision != "auto_approve" {
+		t.Errorf("antigravity src auto-approve want auto_approve, got %+v", got)
+	}
 	if got := antigravityHook(`{"toolCall":{"name":"run_command","args":{"CommandLine":"kuramai --env prod sync"}}}`); got.Decision != "force_ask" {
 		t.Errorf("antigravity prod sync want force_ask, got %+v", got)
 	}
@@ -162,6 +165,29 @@ func TestDecideSkipsTheRepoRootAndSlug(t *testing.T) {
 		{"repo slug as an argument", "gh issue view 363 -R JayWu07291/kuramai", DecisionNone},
 		{"repo slug with --repo=", "gh pr list --repo=JayWu07291/kuramai", DecisionNone},
 		{"cd into the repo root then gh with the slug", "cd D:/work/kuramai && gh pr view 436 -R JayWu07291/kuramai", DecisionNone},
+		{"src repo slug as an argument", "src issue view 363 -R JayWu07291/kuramai", DecisionNone},
+		{"src repo slug with --repo=", "src pr list --repo=JayWu07291/kuramai", DecisionNone},
+		{"src quoted heredoc body ignored", "src pr create --title test --body-file - <<'EOF'\nkuramai sync --env prod\nEOF", DecisionNone},
+		{"src secret list allowed", "src secret list -R JayWu07291/kuramai", DecisionNone},
+		{"src vault list allowed", "src vault list -R JayWu07291/kuramai", DecisionNone},
+		{"src secret set asks", "src secret set API_KEY --env production < k.txt", DecisionAsk},
+		{"src secret get asks", "src secret get API_KEY --env development", DecisionAsk},
+		{"src vault put asks", "src vault put .env", DecisionAsk},
+		{"src env cloudflare disconnect asks", "src env cloudflare production --disconnect", DecisionAsk},
+		{"src env cloudflare status allowed", "src env cloudflare production", DecisionNone},
+		{"src variable set asks", "src variable set DEPLOY_URL --env preview --body https://example.com", DecisionAsk},
+		{"src variable get allowed", "src variable get DEPLOY_URL --env preview", DecisionNone},
+		{"src env pull asks", "src env pull --env development", DecisionAsk},
+		{"src env list allowed", "src env list", DecisionNone},
+		{"src env leading flag asks", "src env --ref main set prod", DecisionAsk},
+		{"src env cloudflare uppercase disconnect asks", "src env cloudflare production --DISCONNECT", DecisionAsk},
+		{"src leading global flag secret asks", "src -R acme/app secret set API_KEY --env production < k.txt", DecisionAsk},
+		{"src variable dry-run body bypass asks", "src variable set X --body --dry-run", DecisionAsk},
+		{"src api mutate asks", "src api -X PUT repos/o/r/ci/rules/main", DecisionAsk},
+		{"src api secrets endpoint asks", "src api repos/o/r/ci/secrets", DecisionAsk},
+		{"src api readonly pulls allowed", "src api repos/o/r/pulls", DecisionNone},
+		{"src factory set-key asks", "src factory set-key anthropic < k.txt", DecisionAsk},
+		{"src mcp connect asks", "src mcp connect linear", DecisionAsk},
 		{"backticks inside single quotes", "cd D:/work/kuramai && sed -i 's/`DESIGN.md`/`README.md`/' GLOSSARY.md", DecisionNone},
 		{"line continuation between words", "cd D:/work/kuramai && sed -i \\\n  -e 's/a/b/' x.md", DecisionNone},
 		{"relative path to the repo still asks", "cd ../kuramai && git status", DecisionAsk},
@@ -183,6 +209,19 @@ func TestDecideSkipsTheRepoRootAndSlug(t *testing.T) {
 func TestDecideSkipsNoDirectoryWithoutAProjectDir(t *testing.T) {
 	if got := Decide(Call{Kind: CallShell, Command: "cd D:/work/kuramai && git status"}); got != DecisionAsk {
 		t.Errorf("Decide without ProjectDir = %q, want %q", got, DecisionAsk)
+	}
+}
+
+func TestDecideLinuxProjectPathAndSrc(t *testing.T) {
+	linuxRoot := "/ho" + "me/user/repos/kuramai"
+	if got := Decide(Call{Kind: CallShell, Command: "cd " + linuxRoot + " && src pr status", ProjectDir: linuxRoot}); got != DecisionNone {
+		t.Errorf("linux repo root with src = %q, want %q", got, DecisionNone)
+	}
+	if got := Decide(Call{Kind: CallShell, Command: "git -C " + linuxRoot + " status", ProjectDir: linuxRoot}); got != DecisionNone {
+		t.Errorf("linux git -C repo root = %q, want %q", got, DecisionNone)
+	}
+	if got := Decide(Call{Kind: CallShell, Command: "cd " + linuxRoot + " && src secret delete API_KEY", ProjectDir: linuxRoot}); got != DecisionAsk {
+		t.Errorf("linux repo root with src secret delete = %q, want %q", got, DecisionAsk)
 	}
 }
 

@@ -21,6 +21,12 @@ func TestCommentsInGoAndSwift(t *testing.T) {
 	if gotMygo := commentsIn("app/ios/gen.mygo.swift", "// ignored\n"); len(gotMygo) != 0 {
 		t.Fatalf("*.mygo.swift should be excluded, got %+v", gotMygo)
 	}
+
+	tsSrc := "const url = `https://example.com`\n// ts comment\n/* block */\n"
+	gotTS := commentsIn(".source/workflows/ci.ts", tsSrc)
+	if len(gotTS) != 2 || gotTS[0].Line != 2 || gotTS[1].Line != 3 {
+		t.Fatalf("ts comments = %+v", gotTS)
+	}
 }
 
 func TestCommentsSkipsMygoDirectives(t *testing.T) {

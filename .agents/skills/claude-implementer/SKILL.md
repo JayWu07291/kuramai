@@ -14,7 +14,7 @@ Only run this skill when explicitly requested by the user. Replace **implementer
 
 Write each implementer prompt file inside the conversation scratch directory (`<appDataDir>/brain/<conversation-id>/scratch/`, allocated to the agent; ask the user before writing to any other path outside the repo). Include only sparse **context pointers**:
 
-- Exploration notes path (if created), `gh issue view` commands for ticket and spec, relevant ADRs, repo docs (`AGENTS.md`, `CODING_STANDARDS.md`, `GLOSSARY.md`), and any installed external skills (`~/.agents/skills/tdd/SKILL.md`, `~/.agents/skills/ste-zht/SKILL.md` resolved to absolute paths when present; if a user-installed skill is missing, omit its `-add-dir` and note the missing skill per `AGENTS.md`).
+- Exploration notes path (if created), `src issue view` commands for ticket and spec, relevant ADRs, repo docs (`AGENTS.md`, `CODING_STANDARDS.md`, `GLOSSARY.md`), and any installed external skills (`~/.agents/skills/tdd/SKILL.md`, `~/.agents/skills/ste-zht/SKILL.md` resolved to absolute paths when present; if a user-installed skill is missing, omit its `-add-dir` and note the missing skill per `AGENTS.md`).
 - For `app/ios` or MyGo work: `DESIGN.md` (when touching `app/ios`), `.agents/skills/mygo-maintenance/SKILL.md`, `.agents/skills/mygo-docs/SKILL.md`, and `go run ./cmd/mygodocs`.
 - Branch contract:
   - Fresh worktree (`-base`/`-branch`): confirm HEAD matches `<integration-branch>`, commit all changes on `<target-branch>`, merge the integration branch tip into `<target-branch>` before reporting done.

@@ -152,7 +152,22 @@ func allSteps() []checkStep {
 		{name: "GOOS=windows go build", run: func(root string) error {
 			return runCmd(root, "go", []string{"build", "./..."}, "GOOS=windows")
 		}},
+		{name: "GOOS=windows go test -c", run: runWindowsTestCompile},
 	}
+}
+
+func runWindowsTestCompile(root string) error {
+	tmpDir, err := os.MkdirTemp("", "kuramai-win-test-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	for _, pkg := range []string{"./sync", "./cmd/kuramai", "./cmd/claudeimpl"} {
+		if err := runCmd(root, "go", []string{"test", "-c", "-o", tmpDir, pkg}, "GOOS=windows"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func dispatch(root string, args []string) error {

@@ -10,5 +10,5 @@ Read this when reviewing. It holds only judgment calls that CI, lint and tests c
 - **Every swap of a page, tab, kind or month moves** as a row of `DESIGN.md`'s motion table says. A swap no row covers goes in the PR body for the user to decide.
 
 ## Docs and issues
-- **`#N` is a GitHub issue or PR number**, never the leading order number in an issue title. Check with `gh pr view N` (falling back to `gh issue view N`) before citing.
+- **`#N` is a TanStack Source issue or PR number**, never the leading order number in an issue title. Check with `src pr view N` (falling back to `src issue view N`) before citing.
 - **When a rule would be written as a doc**: prefer a lint check, type or test first. Record hard-to-reverse, non-obvious trade-offs as an ADR (`domain-modeling`); otherwise put behaviour in test names or the PR body.
