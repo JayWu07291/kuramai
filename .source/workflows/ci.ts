@@ -69,7 +69,7 @@ async function restoreSlimCache(ctx: any, withApt: boolean) {
     cache({
       key: `go-linux-v3-${hash}`,
       paths: [goCache, goModCache, '~/.cache/mygo/natives', '~/.cache/golangci-lint', '~/.cache/kuramai-tools'],
-      restoreKeys: ['go-linux-v3-', 'go-linux-'],
+      restoreKeys: ['go-linux-v3-'],
     }).do(ctx),
   ]
   if (withApt) {
