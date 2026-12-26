@@ -22,6 +22,10 @@ export default defineWorkflow('pr-body', {
       {
         name: '檢查 Closes 連結與 PR 隱私',
         do: async (ctx) => {
+          if (ctx.trust === 'local') {
+            await ctx.sh`printf '\n' | go run ./cmd/check privacy-guard --stdin PR`
+            return
+          }
           const repo = ctx.env.TSS_REPO ?? process.env.TSS_REPO
           let prNumber: number | undefined
           const fromRef = /^refs\/pull\/(\d+)\/head$/.exec(ctx.ref)
@@ -41,10 +45,6 @@ export default defineWorkflow('pr-body', {
           }
 
           if (!prNumber || !repo) {
-            if (ctx.trust === 'local') {
-              await ctx.sh`printf '\n' | go run ./cmd/check privacy-guard --stdin PR`
-              return
-            }
             throw new Error(`無法取得 PR 資訊（ref=${ctx.ref}，pr=${String(prNumber ?? 'none')}）`)
           }
 
