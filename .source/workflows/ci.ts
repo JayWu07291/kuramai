@@ -198,7 +198,7 @@ export default defineWorkflow('ci', {
   })
   .job('ios', {
     image: 'golang:1.27.3-bookworm',
-    matrix: { shard: ['1/3', '2/3', '3/3'] },
+    matrix: { shard: ['1/2', '2/2'] },
     inputs: iosInputs,
     egress: iosEgress,
     steps: [
