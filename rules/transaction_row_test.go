@@ -53,6 +53,7 @@ func variants() map[string]struct {
 }
 
 func TestEachTransactionVariantIsOneRowWithItsDerivedAmounts(t *testing.T) {
+	t.Parallel()
 	for name, c := range variants() {
 		t.Run(name, func(t *testing.T) {
 			_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{Changes: []rules.Change{newTx("tx", c.entry)}, Now: now, Rates: jpyRate()})
@@ -64,6 +65,7 @@ func TestEachTransactionVariantIsOneRowWithItsDerivedAmounts(t *testing.T) {
 }
 
 func TestDecodeRowGivesBackTheEntryOfEveryVariant(t *testing.T) {
+	t.Parallel()
 	for name, c := range variants() {
 		t.Run(name, func(t *testing.T) {
 			_, l := sendInput(t, emptyLedger(t), rules.AssembleInput{Changes: []rules.Change{newTx("tx", c.entry)}, Now: now, Rates: jpyRate()})
@@ -81,6 +83,7 @@ func TestDecodeRowGivesBackTheEntryOfEveryVariant(t *testing.T) {
 }
 
 func TestDecodeRowGivesBackCashCountAndOpeningBalance(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, emptyLedger(t),
 		newTx(rules.OpeningTxID("cash"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash", Amount: 1000 * yen}),
 		newTx("count", rules.CashCount{Date: day, PaymentAccountID: "cash", ActualAmount: -50 * yen}),

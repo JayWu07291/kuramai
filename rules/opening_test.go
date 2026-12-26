@@ -13,6 +13,7 @@ func opened(t *testing.T, account, date string) rules.Ledger {
 }
 
 func TestEveryAccountRejectsTransactionsBeforeItsOpeningDate(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		account string
 		entry   rules.Entry
@@ -29,6 +30,7 @@ func TestEveryAccountRejectsTransactionsBeforeItsOpeningDate(t *testing.T) {
 }
 
 func TestAnOpeningBalanceSentInTheSameCommitAppliesToTheOthers(t *testing.T) {
+	t.Parallel()
 	err := assemble(emptyLedger(t),
 		newTx("tx", expense("2026-10-31", "lunch", "esun", 100*yen)),
 		newTx(rules.OpeningTxID("esun"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "esun", Amount: 0}),
@@ -37,6 +39,7 @@ func TestAnOpeningBalanceSentInTheSameCommitAppliesToTheOthers(t *testing.T) {
 }
 
 func TestTheOpeningDateCannotMovePastTheEarliestLiveTransaction(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, opened(t, "esun", "2026-11-01"), newTx("tx", expense("2026-11-05", "lunch", "esun", 100*yen)))
 	err := assemble(l, rules.EditTransaction{TxID: rules.OpeningTxID("esun"), Entry: rules.OpeningBalance{Date: "2026-11-06", PaymentAccountID: "esun", Amount: 1000 * yen}})
 	assertInputError(t, err, rules.CodeOpeningAfterTransaction, "")
@@ -46,6 +49,7 @@ func TestTheOpeningDateCannotMovePastTheEarliestLiveTransaction(t *testing.T) {
 }
 
 func TestAForeignOpeningBalanceHasNoTwdAmount(t *testing.T) {
+	t.Parallel()
 	row := sentTransaction(t, emptyLedger(t), rules.OpeningTxID("cash-jpy"), rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash-jpy", Amount: 1000 * yen})
 	if row.AccountDelta != 1000*yen || row.SubcatAmount != 0 || row.OrigCurrency != "JPY" || row.MarketRate != nil {
 		t.Errorf("外幣期初餘額是 %+v", row)
@@ -53,6 +57,7 @@ func TestAForeignOpeningBalanceHasNoTwdAmount(t *testing.T) {
 }
 
 func TestAnOpeningBalanceCannotBeDeleted(t *testing.T) {
+	t.Parallel()
 	err := assemble(opened(t, "esun", "2026-11-01"), rules.DeleteTransaction{TxID: rules.OpeningTxID("esun")})
 	assertInputError(t, err, rules.CodeNotDeletable, "")
 }

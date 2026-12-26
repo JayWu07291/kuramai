@@ -109,6 +109,7 @@ func merchantName(set rules.Settings, id string) string {
 }
 
 func TestOpenAssignsNonZeroPrefixedDistinctStoreIDs(t *testing.T) {
+	t.Parallel()
 	s1, _ := newStore(t)
 	s2, _ := newStore(t)
 	if s1.id == 0 || s2.id == 0 {
@@ -144,6 +145,7 @@ func TestOpenAssignsNonZeroPrefixedDistinctStoreIDs(t *testing.T) {
 }
 
 func TestReadMonthStampKeepsGenerationOnCommitAndAdvancesVersion(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
 
@@ -170,6 +172,7 @@ func TestReadMonthStampKeepsGenerationOnCommitAndAdvancesVersion(t *testing.T) {
 }
 
 func TestReadMonthIdentifiesSameVersionSnapshotSwapFromSixToFiveTransactions(t *testing.T) {
+	t.Parallel()
 	remote, _ := newStore(t)
 	mustCommit(t, remote, at(1), rules.Rates{}, spend("remote-1", "2026-11-02", "cash", 100*k, at(1)))
 	raw, remoteVer, err := remote.SnapshotBytes(bg)
@@ -222,6 +225,7 @@ func TestReadMonthIdentifiesSameVersionSnapshotSwapFromSixToFiveTransactions(t *
 }
 
 func TestReadMonthIdentifiesVersionRollbackAfterSnapshotSwap(t *testing.T) {
+	t.Parallel()
 	raw, remoteVer := remoteSnapshot(t)
 	if remoteVer != 2 {
 		t.Fatalf("遠端快照版本 = %d，要 2", remoteVer)
@@ -256,6 +260,7 @@ func TestReadMonthIdentifiesVersionRollbackAfterSnapshotSwap(t *testing.T) {
 }
 
 func TestFailedVerifyAndSwapDoesNotIncrementGeneration(t *testing.T) {
+	t.Parallel()
 	raw, _ := remoteSnapshot(t)
 	local, _ := newStore(t)
 	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
@@ -305,6 +310,7 @@ func TestFailedVerifyAndSwapDoesNotIncrementGeneration(t *testing.T) {
 }
 
 func TestVerifyAndSwapIncrementsGenerationWhenTrailingVersionQueryFails(t *testing.T) {
+	t.Parallel()
 	remote, remotePath := newStore(t)
 	if _, err := remote.db.Execute(bg, "DROP TABLE ledger_meta"); err != nil {
 		t.Fatal(err)
@@ -405,10 +411,12 @@ func testReadMonthRetriesOnMidRoundCommit(t *testing.T, otherConn bool) {
 }
 
 func TestReadMonthRetriesWhenSameStoreCommitsMidRound(t *testing.T) {
+	t.Parallel()
 	testReadMonthRetriesOnMidRoundCommit(t, false)
 }
 
 func TestReadMonthRetriesWhenSameVersionSnapshotSwapsMidRound(t *testing.T) {
+	t.Parallel()
 	remote, _ := newStore(t)
 	mustCommit(t, remote, at(1), rules.Rates{},
 		rules.SaveBudget{Budget: rules.Budget{Total: 500 * k}},
@@ -449,10 +457,12 @@ func TestReadMonthRetriesWhenSameVersionSnapshotSwapsMidRound(t *testing.T) {
 }
 
 func TestReadMonthRetriesWhenSecondSQLiteConnectionWritesMidRound(t *testing.T) {
+	t.Parallel()
 	testReadMonthRetriesOnMidRoundCommit(t, true)
 }
 
 func TestReadMonthConcurrentWritesAlwaysYieldSingleVersionSnapshot(t *testing.T) {
+	t.Parallel()
 	s, other := openStoreAndWriter(t, true)
 	mustCommit(t, s, at(1), rules.Rates{},
 		rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "v2"}},
@@ -536,6 +546,7 @@ func TestReadMonthConcurrentWritesAlwaysYieldSingleVersionSnapshot(t *testing.T)
 }
 
 func TestReadMonthDiscardsRoundErrorWhenStampChanges(t *testing.T) {
+	t.Parallel()
 	injected := errors.New("simulated mid-round read error")
 
 	t.Run("recovers on next stable round", func(t *testing.T) {
@@ -585,6 +596,7 @@ func TestReadMonthDiscardsRoundErrorWhenStampChanges(t *testing.T) {
 }
 
 func TestReadMonthReturnsErrorWithoutRetryWhenStampIsStable(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid month", func(t *testing.T) {
 		s, _ := newStore(t)
 		rounds := countReadRounds(s)
@@ -618,6 +630,7 @@ func TestReadMonthReturnsErrorWithoutRetryWhenStampIsStable(t *testing.T) {
 }
 
 func TestReadMonthRetryProducesNoWritesOrSideEffects(t *testing.T) {
+	t.Parallel()
 	s, other := openStoreAndWriter(t, true)
 	seenSQL := recordQueries(s)
 	rounds := onReadStep(s, stepSettings, 2, func(hit int) {
@@ -649,6 +662,7 @@ func TestReadMonthRetryProducesNoWritesOrSideEffects(t *testing.T) {
 }
 
 func TestOneShotAndStepByStepShareFourAttemptLimit(t *testing.T) {
+	t.Parallel()
 	if MaxReadAttempts != 4 {
 		t.Fatalf("MaxReadAttempts = %d，要 4", MaxReadAttempts)
 	}
@@ -735,6 +749,7 @@ func TestOneShotAndStepByStepShareFourAttemptLimit(t *testing.T) {
 }
 
 func TestReadMonthAndStepStopImmediatelyWhenContextIsCanceled(t *testing.T) {
+	t.Parallel()
 	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
 
 	t.Run("pre-canceled context runs zero rounds", func(t *testing.T) {
@@ -784,6 +799,7 @@ func TestReadMonthAndStepStopImmediatelyWhenContextIsCanceled(t *testing.T) {
 }
 
 func TestReadOpSerializesConcurrentStepAndRunCalls(t *testing.T) {
+	t.Parallel()
 	req := view.MonthRequest{Month: "2026-11", Today: "2026-11-10"}
 
 	t.Run("exhausted conflicts never exceed MaxReadAttempts", func(t *testing.T) {
@@ -876,6 +892,7 @@ func TestReadOpSerializesConcurrentStepAndRunCalls(t *testing.T) {
 }
 
 func TestReadOpPrioritizesGenerationConflictWhenTrailingStampFails(t *testing.T) {
+	t.Parallel()
 	remote, remotePath := newStore(t)
 	if _, err := remote.db.Execute(bg, "DROP TABLE ledger_meta"); err != nil {
 		t.Fatal(err)
@@ -924,6 +941,7 @@ func TestReadOpPrioritizesGenerationConflictWhenTrailingStampFails(t *testing.T)
 }
 
 func TestReadOpReturnsTrailingStampErrorOverUnverifiedReadError(t *testing.T) {
+	t.Parallel()
 	s, other := openStoreAndWriter(t, true)
 	injectedReadErr := errors.New("unverified round query error")
 	readFailed := 0
@@ -956,6 +974,7 @@ func TestReadOpReturnsTrailingStampErrorOverUnverifiedReadError(t *testing.T) {
 }
 
 func TestCompletedReadOpIsolatesReturnedResults(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		rules.SaveTag{Tag: rules.Tag{ID: "t1", Name: "工作"}},

@@ -44,6 +44,7 @@ func generate(t *testing.T, s *Store, today string, minute int) int {
 }
 
 func TestGenerateDueRecurringAddsEveryDueDateOnceAndMarksForeignOnesPending(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		monthly("netflix", "cash", "subscriptions", 300*k, "TWD", 1, 15),
@@ -96,6 +97,7 @@ func (f *fakeRates) MarketRate(_ context.Context, currency, date string) (rules.
 }
 
 func TestFillPendingRatesFillsTheDatesItGotInOneCommitAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	offline := rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: "2026-11-02"}, {Currency: "JPY", Date: "2026-11-03"}, {Currency: "JPY", Date: "2026-11-04"}}}
 	mustCommit(t, s, at(1), offline,
@@ -155,6 +157,7 @@ func (h *hookRateFetcher) MarketRate(context.Context, string, string) (rules.Rat
 }
 
 func TestOverlappingFillPendingRatesReturnsZeroWhenAlreadyFilled(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	offline := rules.Rates{Unavailable: []rules.RateDay{{Currency: "JPY", Date: "2026-11-03"}}}
 	mustCommit(t, s, at(1), offline, rules.NewTransaction{

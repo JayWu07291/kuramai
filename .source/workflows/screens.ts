@@ -2,6 +2,9 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { cache, defineWorkflow, manual, pullRequest } from '@tanstack-source/ci'
 
+const installAptCmd =
+  "ldconfig -p | grep -q libpango-1.0.so.0 || (sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei)"
+
 export default defineWorkflow('screens', {
   on: [
     pullRequest({ branches: ['main'], paths: ['app/ios/**', 'screen/**', 'DESIGN.md'] }),
@@ -22,11 +25,7 @@ export default defineWorkflow('screens', {
     ],
     steps: [
       {
-        name: '安裝 MyGo Linux 文字與字型相依',
-        run: "ldconfig -p | grep -q libpango-1.0.so.0 || (sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei)",
-      },
-      {
-        name: '還原 Go 快取',
+        name: '並行準備字型相依與 Go 快取',
         do: async (ctx) => {
           const { stdout: goEnvOut } = await ctx.sh`go env GOCACHE GOMODCACHE`
           const [goCache, goModCache] = goEnvOut
@@ -35,11 +34,14 @@ export default defineWorkflow('screens', {
             .filter(Boolean)
           const { stdout: hashOut } = await ctx.sh`sha256sum go.sum | awk '{print $1}'`
           const hash = hashOut.trim().slice(0, 16)
-          await cache({
-            key: `go-screens-linux-${hash}`,
-            paths: [goCache, goModCache, '~/.cache/mygo/natives'],
-            restoreKeys: ['go-screens-linux-', 'go-linux-'],
-          }).do(ctx)
+          await Promise.all([
+            ctx.sh`bash -lc ${installAptCmd}`,
+            cache({
+              key: `go-screens-linux-${hash}`,
+              paths: [goCache, goModCache, '~/.cache/mygo/natives'],
+              restoreKeys: ['go-screens-linux-', 'go-linux-v3-', 'go-linux-'],
+            }).do(ctx),
+          ])
         },
       },
       {
@@ -55,17 +57,28 @@ export default defineWorkflow('screens', {
             .sort()
           const groups = new Map<string, string[]>()
           for (const f of pngs) {
-            await ctx.surface.file(f, join(dir, f))
             const baseName = f.replace(/\.png$/, '')
             const prefix = baseName.split('-')[0] || 'other'
             const list = groups.get(prefix) ?? []
             list.push(f)
             groups.set(prefix, list)
           }
-          for (const [group, files] of groups) {
-            const md = files.map((f) => `### ${f}\n![${f}](${f})`).join('\n\n')
-            await ctx.surface.set(group, { title: `${group} (${files.length})`, markdown: md })
-          }
+          const uploadConcurrency = 8
+          let next = 0
+          await Promise.all(
+            Array.from({ length: Math.min(uploadConcurrency, pngs.length) }, async () => {
+              while (next < pngs.length) {
+                const f = pngs[next++]
+                await ctx.surface.file(f, join(dir, f))
+              }
+            }),
+          )
+          await Promise.all(
+            Array.from(groups, ([group, files]) => {
+              const md = files.map((f) => `### ${f}\n![${f}](${f})`).join('\n\n')
+              return ctx.surface.set(group, { title: `${group} (${files.length})`, markdown: md })
+            }),
+          )
         },
       },
     ],

@@ -23,6 +23,7 @@ func withdraw() rules.Transfer {
 }
 
 func TestValidEntriesOfEveryKindAreAccepted(t *testing.T) {
+	t.Parallel()
 	for name, entry := range map[string]rules.Entry{"支出": lunch(), "收入": salary(), "轉帳": withdraw()} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := assembleRequest(t, newEntry(entry)); err != nil {
@@ -33,6 +34,7 @@ func TestValidEntriesOfEveryKindAreAccepted(t *testing.T) {
 }
 
 func TestInvalidEntriesAreRejected(t *testing.T) {
+	t.Parallel()
 	expense := func(edit func(*rules.Expense)) rules.Entry { e := lunch(); edit(&e); return e }
 	income := func(edit func(*rules.Income)) rules.Entry { e := salary(); edit(&e); return e }
 	transfer := func(edit func(*rules.Transfer)) rules.Entry { e := withdraw(); edit(&e); return e }
@@ -69,6 +71,7 @@ func TestInvalidEntriesAreRejected(t *testing.T) {
 }
 
 func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing.T) {
+	t.Parallel()
 	for account, want := range map[string]rules.PaymentMethod{"cash": rules.MethodCash, "esun": rules.MethodCard} {
 		t.Run(account, func(t *testing.T) {
 			e := lunch()
@@ -85,6 +88,7 @@ func TestExpenseWithoutPaymentMethodUsesTheAccountsFirstAllowedMethod(t *testing
 }
 
 func TestItemAndNoteAreTrimmed(t *testing.T) {
+	t.Parallel()
 	e := lunch()
 	e.Item, e.Note = "  午餐 ", "   "
 	commit, err := assembleRequest(t, newEntry(e))
@@ -97,6 +101,7 @@ func TestItemAndNoteAreTrimmed(t *testing.T) {
 }
 
 func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		sent  func(*testing.T) (rules.Commit, rules.Ledger)
@@ -118,6 +123,7 @@ func TestTransferAndCategorizedKindsCannotBeEditedIntoEachOther(t *testing.T) {
 }
 
 func TestKindChangeIsReportedBeforeOtherProblems(t *testing.T) {
+	t.Parallel()
 	e := lunch()
 	e.SubcategoryID = "no-such"
 	_, l := sent(withdraw())(t)

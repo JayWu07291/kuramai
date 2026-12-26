@@ -49,6 +49,7 @@ func countBudgetQueries(seen []string) int {
 }
 
 func TestReadSearchConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
+	t.Parallel()
 	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
 		mustCommit(t, s, at(1), rules.Rates{},
 			rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊拉麵"}},
@@ -99,6 +100,7 @@ func TestReadSearchConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testin
 }
 
 func TestReadSearchQueryCountAndStepRetryAndErrors(t *testing.T) {
+	t.Parallel()
 	t.Run("reads settings once per round", func(t *testing.T) {
 		s, _ := newStore(t)
 		mustCommit(t, s, at(1), rules.Rates{}, spend("tx-1", "2026-11-02", "cash", 100*k, at(1)))
@@ -212,6 +214,7 @@ func (a *afterQueryQuerier) Query(ctx context.Context, sql string, args ...any) 
 }
 
 func TestReadAccountConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
+	t.Parallel()
 	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
 		mustCommit(t, s, at(1), rules.Rates{},
 			spend("tx-1", "2026-11-02", "cash", 100*k, at(1)),
@@ -317,6 +320,7 @@ func TestReadAccountConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testi
 }
 
 func TestReadAccountQueryCountAndErrors(t *testing.T) {
+	t.Parallel()
 	t.Run("reads settings once per round", func(t *testing.T) {
 		s, _ := newStore(t)
 		seen := recordQueries(s)
@@ -370,6 +374,7 @@ func TestReadAccountQueryCountAndErrors(t *testing.T) {
 }
 
 func TestReadStatsConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
+	t.Parallel()
 	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
 		mustCommit(t, s, at(1), rules.Rates{},
 			rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k, ByCategory: map[string]int64{"food": 600 * k}}},
@@ -426,6 +431,7 @@ func TestReadStatsConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing
 }
 
 func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
+	t.Parallel()
 	q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 
 	t.Run("same month shares settings and budget query", func(t *testing.T) {
@@ -541,6 +547,7 @@ func TestReadStatsQueryCountsAndBudgetCaching(t *testing.T) {
 }
 
 func TestReadStatsWithoutAQueryReadsOnlyTheBudgetAndDrill(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		rules.SaveBudget{Budget: rules.Budget{Total: 1000 * k}},
@@ -580,6 +587,7 @@ func TestReadStatsWithoutAQueryReadsOnlyTheBudgetAndDrill(t *testing.T) {
 }
 
 func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {
+	t.Parallel()
 	validQ := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 
 	t.Run("core settings error fails whole batch when version is stable", func(t *testing.T) {
@@ -658,6 +666,7 @@ func TestReadStatsErrorIsolationAndConflictDiscard(t *testing.T) {
 }
 
 func TestReadOverviewConsistencyAcrossSameStoreAndSecondConnectionWrites(t *testing.T) {
+	t.Parallel()
 	runForEachWriter(t, func(t *testing.T, s, writer *Store) {
 		mustCommit(t, s, at(1), rules.Rates{},
 			rules.SaveMerchant{Merchant: rules.Merchant{ID: "m1", Name: "舊便當"}},
@@ -729,6 +738,7 @@ func TestReadOverviewConsistencyAcrossSameStoreAndSecondConnectionWrites(t *test
 }
 
 func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
+	t.Parallel()
 	q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 
 	t.Run("same month and today queries settings once and budget once across overview and stats", func(t *testing.T) {
@@ -890,6 +900,7 @@ func TestReadOverviewQueryCountsAndBudgetSharing(t *testing.T) {
 }
 
 func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
+	t.Parallel()
 	q := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 
 	t.Run("core settings error fails whole overview when version is stable", func(t *testing.T) {
@@ -1014,6 +1025,7 @@ func TestReadOverviewErrorSemanticsAndConflictDiscard(t *testing.T) {
 }
 
 func TestReadOverviewRetriesWhenSameVersionSnapshotSwapsMidRound(t *testing.T) {
+	t.Parallel()
 	remote, _ := newStore(t)
 	mustCommit(t, remote, at(1), rules.Rates{},
 		rules.SaveBudget{Budget: rules.Budget{Total: 600 * k}},
@@ -1055,6 +1067,7 @@ func TestReadOverviewRetriesWhenSameVersionSnapshotSwapsMidRound(t *testing.T) {
 }
 
 func TestStartStatsAndOverviewReadDeepCopyRequestPointersBetweenSteps(t *testing.T) {
+	t.Parallel()
 	t.Run("StartStatsRead isolates Prev and Drill across retry steps", func(t *testing.T) {
 		s, other := openStoreAndWriter(t, true)
 		mustCommit(t, s, at(1), rules.Rates{},

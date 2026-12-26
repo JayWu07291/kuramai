@@ -15,6 +15,7 @@ import (
 )
 
 func TestASnapshotHoldsEveryCommitWithItsVersion(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{}, spend("a", "2026-11-02", "cash", 100*k, at(1)))
 	raw, version, err := s.SnapshotBytes(bg)
@@ -31,6 +32,7 @@ func TestASnapshotHoldsEveryCommitWithItsVersion(t *testing.T) {
 }
 
 func TestInspectingBrokenBytesLeavesTheLocalLedgerAlone(t *testing.T) {
+	t.Parallel()
 	s, path := newStore(t)
 	before, _ := os.ReadFile(path)
 	if _, _, err := s.InspectBytes(bg, []byte("not a database at all, just text padding to a page"), userVersion); err == nil {
@@ -71,6 +73,7 @@ func newerSnapshot(t *testing.T) []byte {
 }
 
 func TestANewerSnapshotIsReportedWithItsUserVersion(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	uv, _, err := s.InspectBytes(bg, newerSnapshot(t), userVersion)
 	if uv != 2 || !errors.Is(err, view.ErrUnsupportedUserVersion) {
@@ -85,6 +88,7 @@ func TestANewerSnapshotIsReportedWithItsUserVersion(t *testing.T) {
 }
 
 func TestVerifyAndSwapPreparesTheReopenedConnection(t *testing.T) {
+	t.Parallel()
 	remote, _ := newStore(t)
 	if _, err := remote.db.Execute(bg, "PRAGMA user_version = 2"); err != nil {
 		t.Fatal(err)
@@ -149,6 +153,7 @@ func assertSwapBackups(t *testing.T, dbPath string, want []string) {
 }
 
 func TestSwappingInASnapshotBacksUpTheOldLedgerAndKeepsWriting(t *testing.T) {
+	t.Parallel()
 	raw, _ := remoteSnapshot(t)
 	local, path := newStore(t)
 	mustCommit(t, local, at(1), rules.Rates{}, spend("local-1", "2026-11-02", "cash", k, at(1)), spend("local-2", "2026-11-02", "cash", k, at(1)))
@@ -174,6 +179,7 @@ func TestSwappingInASnapshotBacksUpTheOldLedgerAndKeepsWriting(t *testing.T) {
 }
 
 func TestVerifyAndSwapRejectsMismatchedExpectedVersionAndKeepsLocalCommit(t *testing.T) {
+	t.Parallel()
 	raw, remoteVer := remoteSnapshot(t)
 
 	local, path := newStore(t)
@@ -211,6 +217,7 @@ func TestVerifyAndSwapRejectsMismatchedExpectedVersionAndKeepsLocalCommit(t *tes
 }
 
 func TestVerifyAndSwapRotatesSwapBackupsAndPreservesImportBackups(t *testing.T) {
+	t.Parallel()
 	raw, _ := remoteSnapshot(t)
 	local, path := newStore(t)
 	dir := filepath.Dir(path)
@@ -260,6 +267,7 @@ func TestVerifyAndSwapRotatesSwapBackupsAndPreservesImportBackups(t *testing.T) 
 }
 
 func TestVerifyAndSwapPreservesNewBackupWhenClockRollsBack(t *testing.T) {
+	t.Parallel()
 	raw, _ := remoteSnapshot(t)
 	local, path := newStore(t)
 	mustCommit(t, local, at(1), rules.Rates{}, spend("local-only", "2026-11-02", "cash", k, at(1)), spend("local-two", "2026-11-02", "cash", k, at(1)))
@@ -292,6 +300,7 @@ func TestVerifyAndSwapPreservesNewBackupWhenClockRollsBack(t *testing.T) {
 }
 
 func TestVerifyAndSwapSucceedsWhenSwapBackupRemovalFails(t *testing.T) {
+	t.Parallel()
 	raw, wantVer := remoteSnapshot(t)
 	local, _ := newStore(t)
 	var backups []string

@@ -36,6 +36,7 @@ func populateStore(t *testing.T) (*ledger.Store, seed.Summary) {
 }
 
 func TestDefaultsAreTheDefaultCategories(t *testing.T) {
+	t.Parallel()
 	d := seed.DefaultSettings()
 	if len(d.Categories) != 13 || len(d.Subcategories) != 35 {
 		t.Fatalf("讀到 %d 個主類別、%d 個子類別，要 13 和 35", len(d.Categories), len(d.Subcategories))
@@ -61,6 +62,7 @@ func TestDefaultsAreTheDefaultCategories(t *testing.T) {
 }
 
 func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, sum := populateStore(t)
 	if sum.Commits < 40 || sum.Transactions < 800 || sum.LedgerVersion <= 0 {
@@ -349,6 +351,7 @@ func TestSeedPopulatesComprehensiveDemoFeatures(t *testing.T) {
 }
 
 func TestSeedWorksOnMonthStartMidAndEnd(t *testing.T) {
+	t.Parallel()
 	tz := time.FixedZone("Asia/Taipei", 8*60*60)
 	for _, d := range []time.Time{
 		time.Date(2026, 12, 1, 9, 0, 0, 0, tz),
@@ -372,6 +375,7 @@ func TestSeedWorksOnMonthStartMidAndEnd(t *testing.T) {
 }
 
 func TestSeedIsDeterministicForSameCalendarDay(t *testing.T) {
+	t.Parallel()
 	tz := time.FixedZone("Asia/Taipei", 8*60*60)
 	s1, sum1 := populateStoreAt(t, time.Date(2026, 12, 15, 1, 15, 0, 0, tz))
 	s2, sum2 := populateStoreAt(t, time.Date(2026, 12, 14, 17, 45, 30, 0, time.UTC))

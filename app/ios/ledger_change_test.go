@@ -310,114 +310,137 @@ func monthReadArrives(a *app, tt *appTester) {
 	settleReads(a, tt)
 }
 
-func TestALedgerChangeRereadsOnlyTheOpenView(t *testing.T) {
+type openViewRereadCase struct {
+	name   string
+	seed   []rules.Change
+	open   func(t *testing.T, a *app, tt *appTester)
+	alone  readCounts
+	stats  []view.StatsRequest
+	before []string
+	after  []string
+	absent []string
+}
+
+func runOpenViewRereadCase(t *testing.T, v openViewRereadCase) {
+	t.Helper()
+	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
+		for _, by := range []string{"完整刷新", "切月讀取"} {
+			t.Run(by, func(t *testing.T) {
+				a, tt, _ := startedReadingApp(t, v.seed...)
+				v.open(t, a, tt)
+				settleReads(a, tt)
+				wantTexts(t, tt, v.before...)
+
+				change(t, a, tt, spend("more", today, "lunch", "", 20_000))
+				got := countReads(a)
+				stats := recordStatsRequests(a)
+				want := readCounts{overview: 1}
+				if by == "完整刷新" {
+					reloaded(a, tt)
+				} else {
+					monthReadArrives(a, tt)
+					want = v.alone
+				}
+				wantTexts(t, tt, v.after...)
+				noExactTexts(t, tt, v.absent...)
+				if *got != want {
+					t.Errorf("讀取次數 %+v，要 %+v", *got, want)
+				}
+				if len(*stats) != len(v.stats) || len(v.stats) > 0 && !reflect.DeepEqual(*stats, v.stats) {
+					t.Errorf("統計的讀取範圍 %+v，要 %+v", *stats, v.stats)
+				}
+				assertCleanReactivity(t, tt.Tester)
+			})
+		}
+	})
+}
+
+func twoMonthsSeed() ([]rules.Change, view.StatsQuery, view.StatsQuery) {
 	november := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: "2026-11"}
 	october := november
 	october.Anchor = "2026-10"
-	twoMonths := []rules.Change{
+	seed := []rules.Change{
 		spend("tx-1", today, "lunch", "bakery", 180_000),
 		spend("oct", "2026-10-20", "lunch", "", 50_000),
 		rules.SaveBudget{Budget: rules.Budget{Total: 1_000_000}},
 	}
-	for _, v := range []struct {
-		name   string
-		seed   []rules.Change
-		open   func(t *testing.T, a *app, tt *appTester)
-		alone  readCounts
-		stats  []view.StatsRequest
-		before []string
-		after  []string
-		absent []string
-	}{
-		{
-			name:   "都關閉",
-			open:   func(*testing.T, *app, *appTester) {},
-			alone:  readCounts{month: 1},
-			before: []string{"麵包店・小籠包"}, after: []string{"便當"},
-		},
-		{
-			name:   "統計",
-			seed:   twoMonths,
-			open:   func(t *testing.T, _ *app, tt *appTester) { tap(t, tt, "統計") },
-			alone:  readCounts{month: 1, stats: 1},
-			stats:  []view.StatsRequest{{Query: november, Prev: &october, Today: today}},
-			before: []string{"總支出", "$180"}, after: []string{"總支出", "$200"},
-		},
-		{
-			name: "統計的交易清單",
-			seed: twoMonths,
-			open: func(t *testing.T, a *app, tt *appTester) {
-				tap(t, tt, "統計")
-				settleReads(a, tt)
-				tap(t, tt, "飲食 $180", "午餐 $180")
-			},
-			alone: readCounts{month: 1, stats: 1},
-			stats: []view.StatsRequest{{Query: november, Prev: &october, Today: today, Drill: &view.StatsDrillFilter{
-				Query: november, CategoryID: "food", SubcategoryID: "lunch",
-			}}},
-			before: []string{"2026 年 11 月・飲食", "$180"}, after: []string{"2026 年 11 月・飲食", "$200"},
-		},
-		{
-			name: "預算",
-			seed: twoMonths,
-			open: func(t *testing.T, a *app, tt *appTester) {
-				tap(t, tt, "設定", "預算")
-				settleReads(a, tt)
-				tap(t, tt, "上個月")
-			},
-			alone:  readCounts{month: 1, stats: 1},
-			stats:  []view.StatsRequest{{Today: today, BudgetMonth: "2026-10"}},
-			before: []string{"已用 $50・預算 $1,000"}, after: []string{"已用 $50・預算 $1,000"},
-		},
-		{
-			name: "搜尋",
-			open: func(t *testing.T, _ *app, tt *appTester) {
-				click(t, tt, "搜尋")
-				typeSearch(t, tt, "午餐")
-			},
-			alone:  readCounts{month: 1, search: 1},
-			before: []string{"1 筆", "合計 $-180"}, after: []string{"2 筆", "合計 $-200"}, absent: []string{"1 筆"},
-		},
-		{
-			name:   "付款帳戶",
-			open:   func(t *testing.T, _ *app, tt *appTester) { tap(t, tt, "帳戶", "現金") },
-			alone:  readCounts{month: 1, overview: 1},
-			before: []string{"小籠包", "$-180"}, after: []string{"便當", "小籠包", "$-200"},
-		},
-	} {
-		t.Run(v.name, func(t *testing.T) {
-			eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
-				for _, by := range []string{"完整刷新", "切月讀取"} {
-					t.Run(by, func(t *testing.T) {
-						a, tt, _ := startedReadingApp(t, v.seed...)
-						v.open(t, a, tt)
-						settleReads(a, tt)
-						wantTexts(t, tt, v.before...)
+	return seed, november, october
+}
 
-						change(t, a, tt, spend("more", today, "lunch", "", 20_000))
-						got := countReads(a)
-						stats := recordStatsRequests(a)
-						want := readCounts{overview: 1}
-						if by == "完整刷新" {
-							reloaded(a, tt)
-						} else {
-							monthReadArrives(a, tt)
-							want = v.alone
-						}
-						wantTexts(t, tt, v.after...)
-						noExactTexts(t, tt, v.absent...)
-						if *got != want {
-							t.Errorf("讀取次數 %+v，要 %+v", *got, want)
-						}
-						if len(*stats) != len(v.stats) || len(v.stats) > 0 && !reflect.DeepEqual(*stats, v.stats) {
-							t.Errorf("統計的讀取範圍 %+v，要 %+v", *stats, v.stats)
-						}
-						assertCleanReactivity(t, tt.Tester)
-					})
-				}
-			})
-		})
-	}
+func TestALedgerChangeRereadsOnlyTheOpenView_Closed(t *testing.T) {
+	runOpenViewRereadCase(t, openViewRereadCase{
+		name:   "都關閉",
+		open:   func(*testing.T, *app, *appTester) {},
+		alone:  readCounts{month: 1},
+		before: []string{"麵包店・小籠包"}, after: []string{"便當"},
+	})
+}
+
+func TestALedgerChangeRereadsOnlyTheOpenView_Stats(t *testing.T) {
+	twoMonths, november, october := twoMonthsSeed()
+	runOpenViewRereadCase(t, openViewRereadCase{
+		name:   "統計",
+		seed:   twoMonths,
+		open:   func(t *testing.T, _ *app, tt *appTester) { tap(t, tt, "統計") },
+		alone:  readCounts{month: 1, stats: 1},
+		stats:  []view.StatsRequest{{Query: november, Prev: &october, Today: today}},
+		before: []string{"總支出", "$180"}, after: []string{"總支出", "$200"},
+	})
+}
+
+func TestALedgerChangeRereadsOnlyTheOpenView_StatsDrill(t *testing.T) {
+	twoMonths, november, october := twoMonthsSeed()
+	runOpenViewRereadCase(t, openViewRereadCase{
+		name: "統計的交易清單",
+		seed: twoMonths,
+		open: func(t *testing.T, a *app, tt *appTester) {
+			tap(t, tt, "統計")
+			settleReads(a, tt)
+			tap(t, tt, "飲食 $180", "午餐 $180")
+		},
+		alone: readCounts{month: 1, stats: 1},
+		stats: []view.StatsRequest{{Query: november, Prev: &october, Today: today, Drill: &view.StatsDrillFilter{
+			Query: november, CategoryID: "food", SubcategoryID: "lunch",
+		}}},
+		before: []string{"2026 年 11 月・飲食", "$180"}, after: []string{"2026 年 11 月・飲食", "$200"},
+	})
+}
+
+func TestALedgerChangeRereadsOnlyTheOpenView_Budget(t *testing.T) {
+	twoMonths, _, _ := twoMonthsSeed()
+	runOpenViewRereadCase(t, openViewRereadCase{
+		name: "預算",
+		seed: twoMonths,
+		open: func(t *testing.T, a *app, tt *appTester) {
+			tap(t, tt, "設定", "預算")
+			settleReads(a, tt)
+			tap(t, tt, "上個月")
+		},
+		alone:  readCounts{month: 1, stats: 1},
+		stats:  []view.StatsRequest{{Today: today, BudgetMonth: "2026-10"}},
+		before: []string{"已用 $50・預算 $1,000"}, after: []string{"已用 $50・預算 $1,000"},
+	})
+}
+
+func TestALedgerChangeRereadsOnlyTheOpenView_Search(t *testing.T) {
+	runOpenViewRereadCase(t, openViewRereadCase{
+		name: "搜尋",
+		open: func(t *testing.T, _ *app, tt *appTester) {
+			click(t, tt, "搜尋")
+			typeSearch(t, tt, "午餐")
+		},
+		alone:  readCounts{month: 1, search: 1},
+		before: []string{"1 筆", "合計 $-180"}, after: []string{"2 筆", "合計 $-200"}, absent: []string{"1 筆"},
+	})
+}
+
+func TestALedgerChangeRereadsOnlyTheOpenView_Account(t *testing.T) {
+	runOpenViewRereadCase(t, openViewRereadCase{
+		name:   "付款帳戶",
+		open:   func(t *testing.T, _ *app, tt *appTester) { tap(t, tt, "帳戶", "現金") },
+		alone:  readCounts{month: 1, overview: 1},
+		before: []string{"小籠包", "$-180"}, after: []string{"便當", "小籠包", "$-200"},
+	})
 }
 
 func eachSwap(t *testing.T, run func(t *testing.T, a *app, tt *appTester, swap func())) {

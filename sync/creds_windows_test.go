@@ -12,6 +12,7 @@ import (
 )
 
 func TestDPAPICredsRoundTripWithoutPlaintextOnDisk(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "kuramai")
 	store, err := NewDPAPICredStore(dir)
 	if err != nil {
@@ -46,6 +47,7 @@ func TestDPAPICredsRoundTripWithoutPlaintextOnDisk(t *testing.T) {
 }
 
 func TestCorruptDPAPICredsFailInsteadOfFallingBackToPlaintext(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	store, err := NewDPAPICredStore(dir)
 	if err != nil {

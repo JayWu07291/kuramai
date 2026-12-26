@@ -15,6 +15,7 @@ func lunch(id, item, account string, method rules.PaymentMethod, amount int64, m
 }
 
 func TestItemUsageGivesEachItemItsCountAndLastUseAndTheLastPayments(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		lunch("a", "便當", "cash", rules.MethodCash, 80*k, 1),
@@ -49,6 +50,7 @@ func TestItemUsageGivesEachItemItsCountAndLastUseAndTheLastPayments(t *testing.T
 }
 
 func TestSubcategoryMerchantAndTagUsesCountLiveTransactions(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{}, rules.SaveMerchant{Merchant: rules.Merchant{ID: "dtf", Name: "鼎泰豐"}})
 	mustCommit(t, s, at(2), rules.Rates{},
@@ -77,6 +79,7 @@ func TestSubcategoryMerchantAndTagUsesCountLiveTransactions(t *testing.T) {
 }
 
 func TestHasUserTransactionsIgnoresOpeningBalancesAndDeletedRows(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	if has, err := s.HasUserTransactions(bg); err != nil || has {
 		t.Fatalf("只有期初餘額時得到 %v（%v），要 false", has, err)
@@ -92,6 +95,7 @@ func TestHasUserTransactionsIgnoresOpeningBalancesAndDeletedRows(t *testing.T) {
 }
 
 func TestExportTransactionsGivesTwelveColumnsPerLiveTransaction(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		rules.SaveMerchant{Merchant: rules.Merchant{ID: "dtf", Name: "鼎泰豐"}},

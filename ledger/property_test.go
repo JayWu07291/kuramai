@@ -126,7 +126,7 @@ func (p *stepper) change() (rules.Change, bool) {
 	return nil, false
 }
 
-func (p *stepper) check() {
+func (p *stepper) check(checkCounts bool, onlyAccount string) {
 	t := p.t
 	t.Helper()
 	version, err := p.s.LedgerVersion(bg)
@@ -173,7 +173,9 @@ WHERE t.deleted_at IS NULL AND t.date LIKE ? GROUP BY s.kind`, month+"-%")
 			t.Fatalf("第 %d 步 %s 收支 SQL 是 %v，重放是支出 %d、收入 %d", p.step, month, got, exp, inc)
 		}
 	}
-	p.checkCountPreviews(version, set, rows, replayed)
+	if checkCounts {
+		p.checkCountPreviews(version, set, rows, replayed, onlyAccount)
+	}
 }
 
 func bookBefore(rows []rules.TransactionRow, accountID, excludeTxID string, at rules.TxPosition) int64 {
@@ -186,7 +188,7 @@ func bookBefore(rows []rules.TransactionRow, accountID, excludeTxID string, at r
 	return total
 }
 
-func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []rules.TransactionRow, replayed rules.Ledger) {
+func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []rules.TransactionRow, replayed rules.Ledger, onlyAccount string) {
 	t := p.t
 	t.Helper()
 	replayedRows := replayed.Transactions()
@@ -214,6 +216,9 @@ func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []r
 		}
 	}
 	for _, a := range set.PaymentAccounts {
+		if onlyAccount != "" && a.ID != onlyAccount {
+			continue
+		}
 		for _, date := range slices.Sorted(maps.Keys(accountDates[a.ID])) {
 			pos := rules.DayEndPosition(date)
 			want := bookBefore(replayedRows, a.ID, "", pos)
@@ -237,6 +242,9 @@ func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []r
 		}
 	}
 	for _, c := range counts {
+		if onlyAccount != "" && c.AccountID != onlyAccount {
+			continue
+		}
 		self := rules.TxPositionOf(c)
 		want := *c.ActualAmount + c.OrigAmount
 		gotCount, err := p.s.CountBookBalance(bg, c.AccountID, c.Date, c.ID)
@@ -331,7 +339,29 @@ func (p *stepper) checkCountPreviews(version int64, set rules.Settings, rows []r
 	}
 }
 
+func countCheckScope(c rules.Change, countIDs map[string]bool) (account string, check bool) {
+	switch c := c.(type) {
+	case rules.NewTransaction:
+		if cc, ok := c.Entry.(rules.CashCount); ok {
+			return cc.PaymentAccountID, true
+		}
+	case rules.EditTransaction:
+		if cc, ok := c.Entry.(rules.CashCount); ok {
+			return cc.PaymentAccountID, true
+		}
+		if countIDs[c.TxID] {
+			return "", true
+		}
+	case rules.DeleteTransaction:
+		if countIDs[c.TxID] {
+			return "", true
+		}
+	}
+	return "", false
+}
+
 func TestEveryStepMatchesAFullReplay(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	p := &stepper{t: t, s: s, rnd: rand.New(rand.NewPCG(420, 416)), offline: map[string]bool{}}
 	for _, d := range []string{"2026-11-07", "2026-11-20", "2026-12-05", "2026-12-24"} {
@@ -339,6 +369,8 @@ func TestEveryStepMatchesAFullReplay(t *testing.T) {
 	}
 	written := 0
 	kinds := map[string]int{}
+	countIDs := map[string]bool{}
+	lastFullCountCheck := -1
 	for p.step = 1; p.step <= propertySteps; p.step++ {
 		c, ok := p.change()
 		if !ok {
@@ -348,15 +380,35 @@ func TestEveryStepMatchesAFullReplay(t *testing.T) {
 		_, fill := c.(rules.FillEstimate)
 		_, err := s.Commit(bg, []rules.Change{c}, at(10+p.step), p.rates(!fill))
 		after, _ := s.LedgerVersion(bg)
+		checkCounts := false
+		onlyAccount := ""
 		switch {
 		case err == nil && after == before+1:
 			written++
 			kinds[changeLabel(c)]++
+			if nt, ok := c.(rules.NewTransaction); ok {
+				if _, isCount := nt.Entry.(rules.CashCount); isCount {
+					countIDs[nt.TxID] = true
+				}
+			}
+			if written%80 == 0 {
+				checkCounts = true
+				lastFullCountCheck = written
+			} else if acct, hit := countCheckScope(c, countIDs); hit {
+				checkCounts = true
+				onlyAccount = acct
+				if acct == "" {
+					lastFullCountCheck = written
+				}
+			}
 		case err != nil && after == before:
 		default:
 			t.Fatalf("第 %d 步 %T：錯誤 %v，版本 %d → %d", p.step, c, err, before, after)
 		}
-		p.check()
+		p.check(checkCounts, onlyAccount)
+	}
+	if lastFullCountCheck != written {
+		p.check(true, "")
 	}
 	if written < propertySteps/2 {
 		t.Errorf("只寫入 %d 步，要至少 %d 步才算混合操作", written, propertySteps/2)

@@ -33,6 +33,7 @@ func usesOfCases(cases []orderCase) rules.Uses {
 }
 
 func TestItemsMerchantsAndTagsShareOneOrderByUses(t *testing.T) {
+	t.Parallel()
 	orders := map[string]func() []string{
 		"品項": func() []string {
 			var u rules.ItemUsage
@@ -82,6 +83,7 @@ func TestItemsMerchantsAndTagsShareOneOrderByUses(t *testing.T) {
 }
 
 func TestUnusedMerchantsAndTagsFollowTheirNames(t *testing.T) {
+	t.Parallel()
 	merchants := []rules.Merchant{{ID: "b", Name: "全家"}, {ID: "a", Name: "7-11"}}
 	if got := rules.MerchantsByUse(merchants, rules.Uses{}); got[0].ID != "a" {
 		t.Errorf("店家 = %v，要 7-11 在前", got)

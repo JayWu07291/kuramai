@@ -20,6 +20,7 @@ func mixedLedger(t *testing.T) rules.Ledger {
 }
 
 func TestReplayOfAssembledRowsFindsNoDifference(t *testing.T) {
+	t.Parallel()
 	l := mixedLedger(t)
 	replayed, err := rules.Replay(l.Version(), l.Settings(), l.Transactions())
 	if err != nil {
@@ -34,6 +35,7 @@ func TestReplayOfAssembledRowsFindsNoDifference(t *testing.T) {
 }
 
 func TestReplayFindsARowWhoseDerivedAmountWasChanged(t *testing.T) {
+	t.Parallel()
 	l := mixedLedger(t)
 	rows := l.Transactions()
 	i := slices.IndexFunc(rows, func(r rules.TransactionRow) bool { return r.ID == "lunch" })
@@ -48,6 +50,7 @@ func TestReplayFindsARowWhoseDerivedAmountWasChanged(t *testing.T) {
 }
 
 func TestReplayRecomputesTheCountFromTheRowsBeforeIt(t *testing.T) {
+	t.Parallel()
 	l := mixedLedger(t)
 	rows := l.Transactions()
 	i := slices.IndexFunc(rows, func(r rules.TransactionRow) bool { return r.ID == "lunch" })
@@ -62,6 +65,7 @@ func TestReplayRecomputesTheCountFromTheRowsBeforeIt(t *testing.T) {
 }
 
 func TestMonthTotalsSplitExpenseAndIncomeBySubcategoryKind(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, emptyLedger(t),
 		newTx("a", expense("2026-11-03", "lunch", "cash", 100*yen)),
 		newTx("b", rules.Income{Date: "2026-11-04", SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 500 * yen, Currency: "TWD"}),

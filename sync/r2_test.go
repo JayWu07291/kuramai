@@ -29,6 +29,7 @@ func clientFor(srv *r2fake.Server, accessKeyID string) S3Client {
 }
 
 func TestPutObjectUsesAPathStyleURLAndRefusesToOverwrite(t *testing.T) {
+	t.Parallel()
 	srv := newFakeR2(t)
 	c := clientFor(srv, "test-access")
 	if err := c.PutObjectIfNoneMatch(bg, "snapshots/0000000001.enc", []byte("one")); err != nil {
@@ -50,6 +51,7 @@ func TestPutObjectUsesAPathStyleURLAndRefusesToOverwrite(t *testing.T) {
 }
 
 func TestListObjectsV2FollowsEveryPage(t *testing.T) {
+	t.Parallel()
 	srv := newFakeR2(t)
 	srv.PageSize = 2
 	for i := 1; i <= 5; i++ {
@@ -73,6 +75,7 @@ func TestListObjectsV2FollowsEveryPage(t *testing.T) {
 }
 
 func TestListObjectsV2SkipsKeysUpToStartAfterAcrossPages(t *testing.T) {
+	t.Parallel()
 	srv := newFakeR2(t)
 	srv.PageSize = 2
 	for i := 1; i <= 7; i++ {
@@ -107,6 +110,7 @@ func TestListObjectsV2SkipsKeysUpToStartAfterAcrossPages(t *testing.T) {
 }
 
 func TestDeleteRemovesTheObjectAndMissingObjectsReportNotFound(t *testing.T) {
+	t.Parallel()
 	srv := newFakeR2(t)
 	c := clientFor(srv, "test-access")
 	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: []byte("x"), LastModified: t0})
@@ -119,6 +123,7 @@ func TestDeleteRemovesTheObjectAndMissingObjectsReportNotFound(t *testing.T) {
 }
 
 func TestNewS3ClientUsesDefaultTimeoutClient(t *testing.T) {
+	t.Parallel()
 	c := NewS3Client(S3Config{Endpoint: "http://127.0.0.1:0", Bucket: "b", AccessKeyID: "a", SecretAccessKey: "s"})
 	s3 := c.(*s3Client)
 	if s3.cfg.HTTP == nil || s3.cfg.HTTP == http.DefaultClient {
@@ -130,6 +135,7 @@ func TestNewS3ClientUsesDefaultTimeoutClient(t *testing.T) {
 }
 
 func TestS3ClientTimesOutOnUnresponsiveEndpoint(t *testing.T) {
+	t.Parallel()
 	hung := r2fake.NewUnresponsiveServer()
 	t.Cleanup(hung.Close)
 	c := NewS3Client(S3Config{
@@ -159,6 +165,7 @@ func TestS3ClientTimesOutOnUnresponsiveEndpoint(t *testing.T) {
 }
 
 func TestARevokedTokenReportsAuthFailedOnEveryOperation(t *testing.T) {
+	t.Parallel()
 	srv := newFakeR2(t)
 	c := clientFor(srv, "revoked-access")
 	_, listErr := c.ListObjectsV2(bg, "snapshots/", "")
@@ -176,6 +183,7 @@ func TestARevokedTokenReportsAuthFailedOnEveryOperation(t *testing.T) {
 }
 
 func TestAnUnexpectedStatusIsReportedWithItsCodeAndMessage(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "Bad Gateway", http.StatusBadGateway)
 	}))

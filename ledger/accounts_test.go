@@ -16,6 +16,7 @@ func idsOf(list []view.AccountSummary) []string {
 }
 
 func TestAccountsAreGroupedIntoFourGroupsAndArchived(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	easy := rules.PaymentAccount{ID: "easy", Name: "悠遊卡", Kind: rules.AccountICCard, Currency: "TWD", SortOrder: 1}
 	suica := rules.PaymentAccount{ID: "suica", Name: "Suica", Kind: rules.AccountICCard, Currency: "JPY", SortOrder: 2}
@@ -52,6 +53,7 @@ func TestAccountsAreGroupedIntoFourGroupsAndArchived(t *testing.T) {
 }
 
 func TestAccountDetailGroupsByMonthWithTheOpeningRowApart(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("a", "2026-11-02", "cash", 120*k, at(1)),
@@ -82,6 +84,7 @@ func TestAccountDetailGroupsByMonthWithTheOpeningRowApart(t *testing.T) {
 }
 
 func TestAccountDetailBucketsInterleavedMonthsInExactOrder(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	empty := rules.PaymentAccount{ID: "empty", Name: "空帳戶", Kind: rules.AccountBank, Currency: "TWD"}
 	mustCommit(t, s, at(1), rules.Rates{},
@@ -137,6 +140,7 @@ func TestAccountDetailBucketsInterleavedMonthsInExactOrder(t *testing.T) {
 }
 
 func TestAccountBalanceAtCountsUpToTheEndOfTheDayWithoutTheExcludedTransaction(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("a", "2026-11-02", "cash", 100*k, at(1)),
@@ -155,6 +159,7 @@ func TestAccountBalanceAtCountsUpToTheEndOfTheDayWithoutTheExcludedTransaction(t
 }
 
 func TestTheBookBalanceOfACountLeavesOutLaterCountsOfItsDay(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("a", "2026-11-02", "cash", 100*k, at(1)),
@@ -173,6 +178,7 @@ func TestTheBookBalanceOfACountLeavesOutLaterCountsOfItsDay(t *testing.T) {
 }
 
 func TestTheBookBalanceOfAMovedCountStartsFromTheCountBeforeIt(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("a", "2026-11-02", "cash", 100*k, at(1)),
@@ -194,6 +200,7 @@ func TestTheBookBalanceOfAMovedCountStartsFromTheCountBeforeIt(t *testing.T) {
 }
 
 func TestSameCreatedAtCashCountsTieBreakMatchesReplayAndSQL(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	sameTime := at(2)
 	const date = "2026-11-02"

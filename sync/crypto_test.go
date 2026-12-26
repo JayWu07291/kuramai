@@ -17,6 +17,7 @@ func testKey(t *testing.T) (string, []byte) {
 }
 
 func TestASealedSnapshotOpensBackToTheSameBytes(t *testing.T) {
+	t.Parallel()
 	id, key := testKey(t)
 	raw := bytes.Repeat([]byte("SQLite format 3 page "), 500)
 	blob, err := SealSnapshot(raw, id, key, rand.Reader)
@@ -33,6 +34,7 @@ func TestASealedSnapshotOpensBackToTheSameBytes(t *testing.T) {
 }
 
 func TestPeekKeyIDReadsTheKeyIDWithoutAKey(t *testing.T) {
+	t.Parallel()
 	id, key := testKey(t)
 	blob, err := SealSnapshot([]byte("db"), id, key, rand.Reader)
 	if err != nil {
@@ -47,6 +49,7 @@ func TestPeekKeyIDReadsTheKeyIDWithoutAKey(t *testing.T) {
 }
 
 func TestTamperingWithAnyHeaderOrBodyByteFailsToOpen(t *testing.T) {
+	t.Parallel()
 	id, key := testKey(t)
 	other, otherKey := testKey(t)
 	blob, err := SealSnapshot([]byte("ledger bytes"), id, key, rand.Reader)
@@ -69,6 +72,7 @@ func TestTamperingWithAnyHeaderOrBodyByteFailsToOpen(t *testing.T) {
 }
 
 func TestOpeningWithoutTheMatchingKeyAsksForTheRecoveryKey(t *testing.T) {
+	t.Parallel()
 	id, key := testKey(t)
 	current, currentKey := testKey(t)
 	blob, err := SealSnapshot([]byte("old"), id, key, rand.Reader)

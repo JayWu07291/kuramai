@@ -61,6 +61,7 @@ func seedExternalLedger(t *testing.T, filename string) (string, *ledger.Store) {
 }
 
 func TestPureGoReadMonthReturnsConsistentTransactionsBudgetSettingsAndStamp(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const k = rules.AmountScale
 	_, store := seedExternalLedger(t, "pure.db")
@@ -95,6 +96,7 @@ func TestPureGoReadMonthReturnsConsistentTransactionsBudgetSettingsAndStamp(t *t
 }
 
 func TestReopeningLedgerInvalidatesPreviousReadStamp(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "reopen.db")
 	defaults := rules.DefaultSettings()
@@ -138,6 +140,7 @@ func TestReopeningLedgerInvalidatesPreviousReadStamp(t *testing.T) {
 }
 
 func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const k = rules.AmountScale
 	path, setup := seedExternalLedger(t, "oneshot.db")

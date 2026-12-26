@@ -103,12 +103,14 @@ func assertNames(t *testing.T, got []rules.ItemChoice, want ...string) {
 }
 
 func TestItemsUsedLongAgoAreListed(t *testing.T) {
+	t.Parallel()
 	u := usageOf(use{item: "100 天前", date: "2026-08-04", count: 1})
 	got := rules.ItemChoicesOf(u, lunchSub, usageAccounts)
 	assertNames(t, got.Items, "100 天前")
 }
 
 func TestItemsHaveNoLimit(t *testing.T) {
+	t.Parallel()
 	var uses []use
 	for i, name := range []string{"一", "二", "三", "四", "五", "六"} {
 		uses = append(uses, use{item: name, date: "2026-11-10", count: 10 - i})
@@ -118,12 +120,14 @@ func TestItemsHaveNoLimit(t *testing.T) {
 }
 
 func TestItemsWithMoreUsesComeFirst(t *testing.T) {
+	t.Parallel()
 	u := usageOf(use{item: "便當", date: "2026-11-10", count: 1}, use{item: "牛肉麵", date: "2025-01-01", count: 3})
 	got := rules.ItemChoicesOf(u, lunchSub, usageAccounts)
 	assertNames(t, got.Items, "牛肉麵", "便當")
 }
 
 func TestItemsWithEqualUsesPutTheLaterCreatedFirst(t *testing.T) {
+	t.Parallel()
 	u := usageOf(
 		use{item: "便當", date: "2026-11-10", count: 2, createdAt: "2026-11-10T04:00:00Z"},
 		use{item: "牛肉麵", date: "2026-11-01", count: 2, createdAt: "2026-11-11T04:00:00Z"},
@@ -133,12 +137,14 @@ func TestItemsWithEqualUsesPutTheLaterCreatedFirst(t *testing.T) {
 }
 
 func TestTheItemNamedAfterTheSubcategoryIsListed(t *testing.T) {
+	t.Parallel()
 	u := usageOf(use{item: "午餐", date: "2026-11-10", count: 4}, use{item: "牛肉麵", date: "2026-11-10", count: 1})
 	got := rules.ItemChoicesOf(u, lunchSub, usageAccounts)
 	assertNames(t, got.Items, "午餐", "牛肉麵")
 }
 
 func TestItemChoiceCarriesTheLastAmountAndPayment(t *testing.T) {
+	t.Parallel()
 	u := usageOf(use{item: "拉麵", date: "2026-11-10", count: 1, account: "esun", method: rules.MethodEPay, amount: 1200, currency: "JPY"})
 	got := choiceOf(t, rules.ItemChoicesOf(u, lunchSub, usageAccounts).Items, "拉麵")
 	want := rules.ItemChoice{Item: "拉麵", Used: true, Amount: 1200, Currency: "JPY", PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}
@@ -148,6 +154,7 @@ func TestItemChoiceCarriesTheLastAmountAndPayment(t *testing.T) {
 }
 
 func TestArchivedLastAccountFallsBackToTheGlobalLastOfTheSameKind(t *testing.T) {
+	t.Parallel()
 	u := usageOf(use{item: "便當", date: "2026-11-10", count: 1, account: "esun", method: rules.MethodEPay})
 	u.LastPayment = rules.LastPayments{
 		Expense: &rules.LastPayment{PaymentAccountID: "taishin", PaymentMethod: rules.MethodRemit},
@@ -160,6 +167,7 @@ func TestArchivedLastAccountFallsBackToTheGlobalLastOfTheSameKind(t *testing.T) 
 }
 
 func TestIncomeFallsBackToTheGlobalLastIncomeWithoutMethod(t *testing.T) {
+	t.Parallel()
 	u := usageOf(use{item: "十一月薪資", date: "2026-11-05", count: 1, account: "esun"})
 	u.Items[0].LastPaymentMethod = nil
 	u.LastPayment = rules.LastPayments{
@@ -174,6 +182,7 @@ func TestIncomeFallsBackToTheGlobalLastIncomeWithoutMethod(t *testing.T) {
 }
 
 func TestArchivedGlobalAccountFallsBackToTheFirstUnarchivedAccount(t *testing.T) {
+	t.Parallel()
 	u := usageOf(use{item: "便當", date: "2026-11-10", count: 1, account: "esun", method: rules.MethodCard})
 	u.LastPayment.Expense = &rules.LastPayment{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}
 	got := rules.ItemChoicesOf(u, lunchSub, archived(usageAccounts, "esun", "cash"))
@@ -187,6 +196,7 @@ func TestArchivedGlobalAccountFallsBackToTheFirstUnarchivedAccount(t *testing.T)
 }
 
 func TestDefaultPaymentIsTheGlobalLastOfTheSubcategoryKind(t *testing.T) {
+	t.Parallel()
 	var u rules.ItemUsage
 	u.LastPayment = rules.LastPayments{
 		Expense: &rules.LastPayment{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay},
@@ -201,6 +211,7 @@ func TestDefaultPaymentIsTheGlobalLastOfTheSubcategoryKind(t *testing.T) {
 }
 
 func TestItemChoiceSkipsInvestmentAccounts(t *testing.T) {
+	t.Parallel()
 	accounts := append([]rules.PaymentAccount{{ID: "broker", Name: "證券", Currency: "TWD", Kind: rules.AccountInvestment, SortOrder: 0}}, usageAccounts...)
 	u := rules.ItemUsage{
 		Items:       []rules.ItemUse{{Item: "手續費", Count: 1, LastCreatedAt: ptr("2026-11-01T00:00:00Z"), LastAmount: ptr(int64(100)), LastCurrency: ptr("TWD"), LastPaymentAccountID: ptr("broker")}},

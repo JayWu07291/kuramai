@@ -22,6 +22,7 @@ func bought(t *testing.T) rules.Ledger {
 }
 
 func TestBuyingMovesTheAmountFromTheSettlementAccountToTheInvestmentAccount(t *testing.T) {
+	t.Parallel()
 	l := bought(t)
 	if esun, broker := l.BookBalance("esun"), l.BookBalance("broker"); esun != -1000*yen || broker != 1000*yen {
 		t.Errorf("交割帳戶 %d、投資帳戶 %d，要 -1000 和 1000", esun, broker)
@@ -29,6 +30,7 @@ func TestBuyingMovesTheAmountFromTheSettlementAccountToTheInvestmentAccount(t *t
 }
 
 func TestInvestmentAccountTransfersOnlyWithItsSettlementAccount(t *testing.T) {
+	t.Parallel()
 	for name, e := range map[string]rules.Transfer{
 		"從別的銀行買進":    {Date: day, FromAccountID: "post", ToAccountID: "broker", Amount: yen},
 		"從現金買進":      {Date: day, FromAccountID: "cash", ToAccountID: "broker", Amount: yen},
@@ -51,6 +53,7 @@ func TestInvestmentAccountTransfersOnlyWithItsSettlementAccount(t *testing.T) {
 }
 
 func TestInvestmentAccountCannotRecordExpenseIncomeOrCashCount(t *testing.T) {
+	t.Parallel()
 	for name, e := range map[string]rules.Entry{
 		"支出": rules.Expense{Date: day, SubcategoryID: "lunch", PaymentAccountID: "broker", Amount: yen, Currency: "TWD"},
 		"收入": rules.Income{Date: day, SubcategoryID: "dividend", PaymentAccountID: "broker", Amount: yen, Currency: "TWD"},
@@ -65,6 +68,7 @@ func TestInvestmentAccountCannotRecordExpenseIncomeOrCashCount(t *testing.T) {
 }
 
 func TestSellingRecordsTheGainOrLossAsMonthlyIncome(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ cost, proceeds, gain int64 }{
 		"賺錢": {400 * yen, 500 * yen, 100 * yen},
 		"賠錢": {400 * yen, 300 * yen, -100 * yen},
@@ -90,6 +94,7 @@ func TestSellingRecordsTheGainOrLossAsMonthlyIncome(t *testing.T) {
 }
 
 func TestSellingAcceptsZeroCostZeroProceedsAndTheWholeCost(t *testing.T) {
+	t.Parallel()
 	for name, e := range map[string]rules.Transfer{
 		"成本 0": sell(day, 0, 100*yen),
 		"實收 0": sell(day, 100*yen, 0),
@@ -108,6 +113,7 @@ func TestSellingAcceptsZeroCostZeroProceedsAndTheWholeCost(t *testing.T) {
 }
 
 func TestSellingRejectsNegativeAmountsAndCostAboveTheSaleDayCost(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		e    rules.Transfer
 		code rules.ErrorCode
@@ -125,6 +131,7 @@ func TestSellingRejectsNegativeAmountsAndCostAboveTheSaleDayCost(t *testing.T) {
 }
 
 func TestSellingCountsSameDayChangesInTheSameCommit(t *testing.T) {
+	t.Parallel()
 	err := assemble(emptyLedger(t), newTx("sell", sell(day, 300*yen, 0)), newTx("buy", buy(day, 300*yen)))
 	if err != nil {
 		t.Errorf("同一次送出的買進沒算進成本：%v", err)
@@ -132,6 +139,7 @@ func TestSellingCountsSameDayChangesInTheSameCommit(t *testing.T) {
 }
 
 func TestEditingASaleExcludesItsOwnCost(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, bought(t), newTx("sell", sell(day, 600*yen, 700*yen)))
 	if err := assemble(l, rules.EditTransaction{TxID: "sell", Entry: sell(day, 1000*yen, 700*yen)}); err != nil {
 		t.Errorf("改成全部賣光被擋下：%v", err)
@@ -139,6 +147,7 @@ func TestEditingASaleExcludesItsOwnCost(t *testing.T) {
 }
 
 func TestArchivingASettlementAccountInUseIsRefused(t *testing.T) {
+	t.Parallel()
 	archived := twdBank
 	archived.Archived = true
 	err := assemble(emptyLedger(t), rules.SavePaymentAccount{Account: archived})
@@ -151,10 +160,12 @@ func TestArchivingASettlementAccountInUseIsRefused(t *testing.T) {
 }
 
 func TestBuyingRejectsANegativeAmount(t *testing.T) {
+	t.Parallel()
 	assertInputError(t, assemble(emptyLedger(t), newTx("buy", buy(day, -yen))), rules.CodeInvalidAmount, "")
 }
 
 func TestChangingABuyThatALaterSaleNeedsIsRefused(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, bought(t), newTx("sell", sell(day, 1000*yen, 1200*yen)))
 	for name, c := range map[string]rules.Change{
 		"刪除買進": rules.DeleteTransaction{TxID: "buy"},
@@ -171,6 +182,7 @@ func TestChangingABuyThatALaterSaleNeedsIsRefused(t *testing.T) {
 }
 
 func TestChangingABuyChecksLaterSalesFromTheWriteContext(t *testing.T) {
+	t.Parallel()
 	_, l := send(t, bought(t), newTx("sell", sell(day, 1000*yen, 1200*yen)))
 	in := rules.AssembleInput{Changes: []rules.Change{rules.DeleteTransaction{TxID: "buy"}}, Now: now, Ctx: rules.WriteContext{
 		Targets:        map[string]rules.TransactionRow{"buy": rowOf(t, l, "buy")},

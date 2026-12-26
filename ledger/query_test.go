@@ -18,6 +18,7 @@ func earn(id, date, account string, amount int64, created time.Time) rules.NewTr
 }
 
 func TestHomeMonthSumsExpenseAndIncomeBySubcategoryKindIncludingCashCountsAndGains(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("lunch-1", "2026-11-02", "cash", 120*k, at(1)),
@@ -52,6 +53,7 @@ func TestHomeMonthSumsExpenseAndIncomeBySubcategoryKindIncludingCashCountsAndGai
 }
 
 func TestHomeMonthReportsAMissingSubcategory(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{}, spend("a", "2026-11-02", "cash", 120*k, at(1)))
 	if _, err := s.db.Execute(bg, "PRAGMA foreign_keys = OFF"); err != nil {
@@ -115,6 +117,7 @@ func queryPlanDetails(t *testing.T, s *Store, sql string, args ...any) []string 
 }
 
 func TestMonthQueriesUseDateIndexRangeBeforeAndAfterAnalyze(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	var changes []rules.Change
 	seq := 1
@@ -172,6 +175,7 @@ func TestMonthQueriesUseDateIndexRangeBeforeAndAfterAnalyze(t *testing.T) {
 }
 
 func TestMonthQueriesRejectInvalidMonthAndRespectMonthBoundaries(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	mustCommit(t, s, at(1), rules.Rates{},
 		spend("jan31", "2028-01-31", "cash", 10*k, at(1)),
