@@ -240,7 +240,26 @@ func runStatic(root string) error {
 }
 
 func runWindows(root string) error {
-	return runParallelSteps(root, windowsBuildSteps())
+	out, err := runCmdBuffered(root, "go", []string{"build", "./..."}, "GOOS=windows")
+	fmt.Printf("\n▶ GOOS=windows go build\n")
+	if out != "" {
+		fmt.Print(out)
+		if !strings.HasSuffix(out, "\n") {
+			fmt.Println()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	out, err = runWindowsTestCompile(root)
+	fmt.Printf("\n▶ GOOS=windows go test -c\n")
+	if out != "" {
+		fmt.Print(out)
+		if !strings.HasSuffix(out, "\n") {
+			fmt.Println()
+		}
+	}
+	return err
 }
 
 func runWindowsTestCompile(root string) (string, error) {

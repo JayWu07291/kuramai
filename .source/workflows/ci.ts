@@ -72,39 +72,67 @@ rm -rf "$apt_dir/partial" "$apt_dir/lock"`
 
 const checkHashCmd = "LC_ALL=C ls cmd/check/*.go internal/checkutil/*.go go.mod go.sum | grep -v '_test\\.go$' | xargs sha256sum | sha256sum | awk '{print $1}'"
 
-async function restoreSlimCache(ctx: any, opts: { withApt?: boolean; withTools?: boolean; withCheckBin?: boolean }) {
-  const [{ stdout: goEnvOut }, { stdout: hashOut }, { stdout: homeOut }, checkHashRes] = await Promise.all([
-    ctx.sh`go env GOCACHE GOMODCACHE`,
-    ctx.sh`sha256sum go.sum tools/go.sum .golangci.yml | sha256sum | awk '{print $1}'`,
-    ctx.sh`printf %s "$HOME"`,
-    opts.withCheckBin ? ctx.sh`bash -lc ${checkHashCmd}` : Promise.resolve({ stdout: '' }),
-  ])
+type buildCacheKind = 'static' | 'core' | 'ios'
+
+async function restoreJobCaches(
+  ctx: any,
+  opts: { kind: buildCacheKind; withApt?: boolean; withCheckBin?: boolean },
+) {
+  const [{ stdout: goEnvOut }, { stdout: modHashOut }, { stdout: staticHashOut }, { stdout: homeOut }, checkHashRes] =
+    await Promise.all([
+      ctx.sh`go env GOCACHE GOMODCACHE`,
+      ctx.sh`sha256sum go.sum | awk '{print $1}'`,
+      opts.kind === 'static'
+        ? ctx.sh`sha256sum go.sum tools/go.sum .golangci.yml | sha256sum | awk '{print $1}'`
+        : Promise.resolve({ stdout: '' }),
+      ctx.sh`printf %s "$HOME"`,
+      opts.withCheckBin ? ctx.sh`bash -lc ${checkHashCmd}` : Promise.resolve({ stdout: '' }),
+    ])
   const [goCache, goModCache] = goEnvOut
     .split('\n')
     .map((s: string) => s.trim())
     .filter(Boolean)
-  const hash = hashOut.trim().slice(0, 16)
+  const modHash = modHashOut.trim().slice(0, 16)
+  const staticHash = staticHashOut.trim().slice(0, 16)
   const home = homeOut.trim() || '/root'
   const toolsDir = `${home}/.cache/kuramai-tools`
   const checkDir = `${home}/.cache/kuramai-check`
   const checkHash = checkHashRes.stdout.trim().slice(0, 16)
 
-  const tasks: Promise<unknown>[] = [
-    cache({
-      key: `go-linux-v3-${hash}`,
-      paths: [goCache, goModCache, '~/.cache/mygo/natives'],
-      restoreKeys: ['go-linux-v3-'],
-    }).do(ctx),
-  ]
-  if (opts.withTools) {
-    tasks.push(
-      cache({
-        key: `go-tools-linux-amd64-v2-${hash}`,
-        paths: ['~/.cache/kuramai-tools', '~/.cache/golangci-lint'],
-        restoreKeys: ['go-tools-linux-amd64-v2-', 'go-tools-linux-amd64-'],
-      }).do(ctx),
-    )
-  }
+  const modMarker = `${goModCache}/.kuramai-mod-${modHash}`
+  const modTask = cache({
+    key: `go-mod-v1-${modHash}`,
+    paths: [goModCache, '~/.cache/mygo/natives'],
+    restoreKeys: ['go-mod-v1-'],
+  })
+    .do(ctx)
+    .then(async () => {
+      const hasAll = await ctx.sh.nothrow`test -f ${modMarker}`
+      if (hasAll.code !== 0) {
+        await ctx.sh`go list -e -test -deps ./... >/dev/null && GOOS=windows go list -e -test -deps ./... >/dev/null && touch ${modMarker}`
+      }
+    })
+
+  const buildCacheSpec =
+    opts.kind === 'static'
+      ? {
+          key: `go-static-cache-v1-${staticHash}`,
+          paths: [goCache, '~/.cache/kuramai-tools', '~/.cache/golangci-lint'],
+          restoreKeys: ['go-static-cache-v1-', 'go-tools-linux-amd64-v2-'],
+        }
+      : opts.kind === 'core'
+        ? {
+            key: `go-core-cache-v1-${modHash}`,
+            paths: [goCache],
+            restoreKeys: ['go-core-cache-v1-'],
+          }
+        : {
+            key: `go-ios-cache-v1-${modHash}`,
+            paths: [goCache],
+            restoreKeys: ['go-ios-cache-v1-'],
+          }
+
+  const tasks: Promise<unknown>[] = [modTask, cache(buildCacheSpec).do(ctx)]
   if (opts.withCheckBin) {
     tasks.push(
       cache({
@@ -127,7 +155,7 @@ async function restoreSlimCache(ctx: any, opts: { withApt?: boolean; withTools?:
   }
   await Promise.all(tasks)
 
-  return { hash, toolsDir, checkDir, checkHash, goModCache }
+  return { staticHash, toolsDir, checkDir, checkHash, goModCache }
 }
 
 async function ensureCheckBin(ctx: any, checkDir: string, checkHash: string) {
@@ -227,11 +255,17 @@ export default defineWorkflow('ci', {
             return
           }
 
-          const { hash, toolsDir, checkDir, checkHash, goModCache } = await restoreSlimCache(ctx, {
-            withTools: true,
+          const { staticHash, toolsDir, checkDir, checkHash, goModCache } = await restoreJobCaches(ctx, {
+            kind: 'static',
             withCheckBin: true,
           })
-          const { lintBin, actionlintBin, mygoBin, checkBin } = await ensureStaticTools(ctx, hash, toolsDir, checkDir, checkHash)
+          const { lintBin, actionlintBin, mygoBin, checkBin } = await ensureStaticTools(
+            ctx,
+            staticHash,
+            toolsDir,
+            checkDir,
+            checkHash,
+          )
           await Promise.all([
             ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} ${checkBin} static`,
             ctx.sh`${checkBin} windows`,
@@ -256,7 +290,7 @@ export default defineWorkflow('ci', {
         name: '核心套件測試與 race 檢查',
         cache: { inputs: coreInputs },
         do: async (ctx) => {
-          const { goModCache } = await restoreSlimCache(ctx, {})
+          const { goModCache } = await restoreJobCaches(ctx, { kind: 'core' })
           const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
           if (shmCheck.code === 0) {
             await Promise.all([
@@ -284,7 +318,11 @@ export default defineWorkflow('ci', {
         name: 'app/ios 分片 race 測試',
         cache: { inputs: iosInputs },
         do: async (ctx) => {
-          const { checkDir, checkHash, goModCache } = await restoreSlimCache(ctx, { withApt: true, withCheckBin: true })
+          const { checkDir, checkHash, goModCache } = await restoreJobCaches(ctx, {
+            kind: 'ios',
+            withApt: true,
+            withCheckBin: true,
+          })
           const checkBin = await ensureCheckBin(ctx, checkDir, checkHash)
           await ctx.sh`${checkBin} test-shard -race -shard ${ctx.matrix.shard} -workers 2 ./app/ios`
           await trimModZips(ctx, goModCache)

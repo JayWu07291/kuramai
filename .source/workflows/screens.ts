@@ -42,15 +42,15 @@ export default defineWorkflow('screens', {
       {
         name: '並行準備字型相依與 Go 快取',
         do: async (ctx) => {
-          const [{ stdout: goEnvOut }, { stdout: hashOut }] = await Promise.all([
+          const [{ stdout: goEnvOut }, { stdout: modHashOut }] = await Promise.all([
             ctx.sh`go env GOCACHE GOMODCACHE`,
-            ctx.sh`sha256sum go.sum tools/go.sum .golangci.yml | sha256sum | awk '{print $1}'`,
+            ctx.sh`sha256sum go.sum | awk '{print $1}'`,
           ])
           const [goCache, goModCache] = goEnvOut
             .split('\n')
             .map((s) => s.trim())
             .filter(Boolean)
-          const hash = hashOut.trim().slice(0, 16)
+          const modHash = modHashOut.trim().slice(0, 16)
           await Promise.all([
             cache({
               key: aptCacheKey,
@@ -60,9 +60,14 @@ export default defineWorkflow('screens', {
               .do(ctx)
               .then(() => ctx.sh`bash -lc ${installAptCmd}`),
             cache({
-              key: `go-linux-v3-${hash}`,
-              paths: [goCache, goModCache, '~/.cache/mygo/natives'],
-              restoreKeys: ['go-linux-v3-'],
+              key: `go-mod-v1-${modHash}`,
+              paths: [goModCache, '~/.cache/mygo/natives'],
+              restoreKeys: ['go-mod-v1-'],
+            }).do(ctx),
+            cache({
+              key: `go-core-cache-v1-${modHash}`,
+              paths: [goCache],
+              restoreKeys: ['go-core-cache-v1-'],
             }).do(ctx),
           ])
         },
