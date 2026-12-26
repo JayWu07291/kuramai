@@ -2,8 +2,23 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { cache, defineWorkflow, manual, pullRequest } from '@tanstack-source/ci'
 
-const installAptCmd =
-  "ldconfig -p | grep -q libpango-1.0.so.0 || (sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei)"
+const aptCacheKey = 'apt-pango-bookworm-v1'
+const aptPkgs = 'libglib2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libfontconfig1 fonts-dejavu-core fonts-wqy-microhei'
+const installAptCmd = `ldconfig -p | grep -q libpango-1.0.so.0 && exit 0
+apt_dir="$HOME/.cache/kuramai-apt"
+mkdir -p "$apt_dir"
+if ls "$apt_dir"/*.deb >/dev/null 2>&1; then
+  if dpkg -i --force-confold "$apt_dir"/*.deb >/dev/null 2>&1; then
+    exit 0
+  fi
+  rm -f "$apt_dir"/*.deb
+fi
+mkdir -p "$apt_dir/partial"
+sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -d -y -qq --no-install-recommends -o "Dir::Cache::archives=$apt_dir" ${aptPkgs}
+dpkg -i --force-confold "$apt_dir"/*.deb
+rm -rf "$apt_dir/partial" "$apt_dir/lock"`
 
 export default defineWorkflow('screens', {
   on: [
@@ -27,26 +42,41 @@ export default defineWorkflow('screens', {
       {
         name: '並行準備字型相依與 Go 快取',
         do: async (ctx) => {
-          const { stdout: goEnvOut } = await ctx.sh`go env GOCACHE GOMODCACHE`
+          const [{ stdout: goEnvOut }, { stdout: hashOut }] = await Promise.all([
+            ctx.sh`go env GOCACHE GOMODCACHE`,
+            ctx.sh`sha256sum go.sum tools/go.sum .golangci.yml | sha256sum | awk '{print $1}'`,
+          ])
           const [goCache, goModCache] = goEnvOut
             .split('\n')
             .map((s) => s.trim())
             .filter(Boolean)
-          const { stdout: hashOut } = await ctx.sh`sha256sum go.sum | awk '{print $1}'`
           const hash = hashOut.trim().slice(0, 16)
           await Promise.all([
-            ctx.sh`bash -lc ${installAptCmd}`,
             cache({
-              key: `go-screens-linux-${hash}`,
+              key: aptCacheKey,
+              paths: ['~/.cache/kuramai-apt'],
+              restoreKeys: ['apt-pango-bookworm-'],
+            })
+              .do(ctx)
+              .then(() => ctx.sh`bash -lc ${installAptCmd}`),
+            cache({
+              key: `go-linux-v3-${hash}`,
               paths: [goCache, goModCache, '~/.cache/mygo/natives'],
-              restoreKeys: ['go-screens-linux-', 'go-linux-v3-', 'go-linux-'],
+              restoreKeys: ['go-linux-v3-'],
             }).do(ctx),
           ])
         },
       },
       {
         name: '產出 iPhone 畫面截圖',
-        run: 'rm -rf /tmp/kuramai-pr-screens && mkdir -p /tmp/kuramai-pr-screens && KURAMAI_SCREENS=/tmp/kuramai-pr-screens go test ./app/ios -run TestScreenCheck',
+        do: async (ctx) => {
+          const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
+          if (shmCheck.code === 0) {
+            await ctx.sh`rm -rf /tmp/kuramai-pr-screens && mkdir -p /tmp/kuramai-pr-screens && GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp KURAMAI_SCREENS=/tmp/kuramai-pr-screens go test ./app/ios -run TestScreenCheck`
+          } else {
+            await ctx.sh`rm -rf /tmp/kuramai-pr-screens && mkdir -p /tmp/kuramai-pr-screens && KURAMAI_SCREENS=/tmp/kuramai-pr-screens go test ./app/ios -run TestScreenCheck`
+          }
+        },
       },
       {
         name: '上傳截圖至 PR Surface',
@@ -63,7 +93,7 @@ export default defineWorkflow('screens', {
             list.push(f)
             groups.set(prefix, list)
           }
-          const uploadConcurrency = 8
+          const uploadConcurrency = 16
           let next = 0
           await Promise.all(
             Array.from({ length: Math.min(uploadConcurrency, pngs.length) }, async () => {

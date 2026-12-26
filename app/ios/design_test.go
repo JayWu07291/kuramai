@@ -162,6 +162,7 @@ func near(c color.RGBA, hex string) bool {
 }
 
 func TestTheTabCapsuleIsDrawnAsACapsuleOnTheBackground(t *testing.T) {
+	enableMotion(t)
 	a := offlineApp(t)
 	th := a.state.ThemeState.Themes.Peek()
 	th.Appearance = screen.AppearanceDark
