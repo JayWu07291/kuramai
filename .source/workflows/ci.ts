@@ -78,14 +78,14 @@ export default defineWorkflow('ci', {
             .split('\n')
             .map((s) => s.trim())
             .filter(Boolean)
-          const { stdout: hashOut } = await ctx.sh`sha256sum go.mod go.sum tools/go.mod tools/go.sum .golangci.yml | sha256sum | awk '{print $1}'`
+          const { stdout: hashOut } = await ctx.sh`sha256sum go.sum tools/go.sum .golangci.yml | sha256sum | awk '{print $1}'`
           const hash = hashOut.trim().slice(0, 16)
           const { stdout: homeOut } = await ctx.sh`printf %s "$HOME"`
           const toolsDir = `${homeOut.trim() || '/root'}/.cache/kuramai-tools`
           await cache({
-            key: `go-linux-v2-${hash}`,
-            paths: [goCache, goModCache, '~/.cache/mygo/natives', '~/.cache/golangci-lint', '~/.cache/kuramai-tools'],
-            restoreKeys: ['go-linux-v2-', 'go-linux-'],
+            key: `go-linux-${hash}`,
+            paths: [goCache, goModCache, '~/.cache/mygo/natives', '~/.cache/golangci-lint'],
+            restoreKeys: ['go-linux-'],
           }).do(ctx)
 
           const { stdout: verOut } = await ctx.sh`awk '$1=="github.com/golangci/golangci-lint/v2"{print $2}' tools/go.mod`
@@ -118,10 +118,9 @@ export default defineWorkflow('ci', {
           await ctx.sh`go run ./cmd/check windows`
 
           const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
-          const tmpEnv = shmCheck.code === 0 ? 'TMPDIR=/dev/shm/kuramai-test-tmp' : ''
-          if (tmpEnv) {
-            await ctx.sh`TMPDIR=/dev/shm/kuramai-test-tmp GOLANGCI_LINT=${lintBin} go test ./cmd/... ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
-            await ctx.sh`TMPDIR=/dev/shm/kuramai-test-tmp go test -race ./ledger/... ./screen/... ./sync/...`
+          if (shmCheck.code === 0) {
+            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp GOLANGCI_LINT=${lintBin} go test ./cmd/... ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
+            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -race ./ledger/... ./screen/... ./sync/...`
           } else {
             await ctx.sh`GOLANGCI_LINT=${lintBin} go test ./cmd/... ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`
             await ctx.sh`go test -race ./ledger/... ./screen/... ./sync/...`

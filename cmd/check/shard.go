@@ -26,7 +26,11 @@ func testTempDirEnv() []string {
 	if !isDirWritable(dir) {
 		return nil
 	}
-	return []string{"TMPDIR=" + dir}
+	env := []string{"TMPDIR=" + dir}
+	if os.Getenv("GOTMPDIR") == "" {
+		env = append(env, "GOTMPDIR="+os.TempDir())
+	}
+	return env
 }
 
 func parseShardSpec(spec string) (int, int, error) {

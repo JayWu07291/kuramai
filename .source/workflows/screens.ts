@@ -55,17 +55,28 @@ export default defineWorkflow('screens', {
             .sort()
           const groups = new Map<string, string[]>()
           for (const f of pngs) {
-            await ctx.surface.file(f, join(dir, f))
             const baseName = f.replace(/\.png$/, '')
             const prefix = baseName.split('-')[0] || 'other'
             const list = groups.get(prefix) ?? []
             list.push(f)
             groups.set(prefix, list)
           }
-          for (const [group, files] of groups) {
-            const md = files.map((f) => `### ${f}\n![${f}](${f})`).join('\n\n')
-            await ctx.surface.set(group, { title: `${group} (${files.length})`, markdown: md })
-          }
+          const uploadConcurrency = 8
+          let next = 0
+          await Promise.all(
+            Array.from({ length: Math.min(uploadConcurrency, pngs.length) }, async () => {
+              while (next < pngs.length) {
+                const f = pngs[next++]
+                await ctx.surface.file(f, join(dir, f))
+              }
+            }),
+          )
+          await Promise.all(
+            Array.from(groups, ([group, files]) => {
+              const md = files.map((f) => `### ${f}\n![${f}](${f})`).join('\n\n')
+              return ctx.surface.set(group, { title: `${group} (${files.length})`, markdown: md })
+            }),
+          )
         },
       },
     ],
