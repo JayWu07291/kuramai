@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -150,9 +151,11 @@ func runMygoVet(root string) (string, error) {
 func runNonIOSTests(root string) (string, error) {
 	listCmd := exec.Command("go", "list", "./...")
 	listCmd.Dir = root
-	listOut, err := listCmd.CombinedOutput()
+	var listErr bytes.Buffer
+	listCmd.Stderr = &listErr
+	listOut, err := listCmd.Output()
 	if err != nil {
-		return string(listOut), fmt.Errorf("go list ./... 失敗：%w", err)
+		return listErr.String() + string(listOut), fmt.Errorf("go list ./... 失敗：%w", err)
 	}
 	var pkgs []string
 	for line := range strings.Lines(string(listOut)) {

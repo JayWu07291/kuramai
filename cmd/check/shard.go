@@ -131,9 +131,11 @@ func runShardedTestBuffered(root string, args []string) (string, error) {
 
 	dirCmd := exec.Command("go", "list", "-f", "{{.Dir}}", pkg)
 	dirCmd.Dir = root
-	dirOut, err := dirCmd.CombinedOutput()
+	var dirErr bytes.Buffer
+	dirCmd.Stderr = &dirErr
+	dirOut, err := dirCmd.Output()
 	if err != nil {
-		return string(dirOut), fmt.Errorf("go list %s 失敗：%w", pkg, err)
+		return dirErr.String() + string(dirOut), fmt.Errorf("go list %s 失敗：%w", pkg, err)
 	}
 	pkgDir := strings.TrimSpace(string(dirOut))
 	if pkgDir == "" {
