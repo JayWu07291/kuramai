@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -236,12 +235,12 @@ func TestClientListPassesFilters(t *testing.T) {
 	if err != nil || len(none.Data.Transactions) != 0 {
 		t.Errorf("2020-01 = %+v（%v）", none, err)
 	}
-	wantCode(t, second(client.List(ctx, cliproto.ListRequest{Month: "bad"})), cliproto.CodeUsage)
-	wantCode(t, second(client.List(ctx, cliproto.ListRequest{Limit: -1})), cliproto.CodeUsage)
-	wantCode(t, second(client.List(ctx, cliproto.ListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
+	wantCode(t, errorOf(client.List(ctx, cliproto.ListRequest{Month: "bad"})), cliproto.CodeUsage)
+	wantCode(t, errorOf(client.List(ctx, cliproto.ListRequest{Limit: -1})), cliproto.CodeUsage)
+	wantCode(t, errorOf(client.List(ctx, cliproto.ListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
 }
 
-func second[T any](_ T, err error) error { return err }
+func errorOf[T any](_ T, err error) error { return err }
 
 func wantCode(t *testing.T, err error, code cliproto.Code) {
 	t.Helper()
@@ -273,7 +272,7 @@ func TestCategoriesListJSONCarriesArchivedAndSystemFlags(t *testing.T) {
 	if snacks.ID != "snacks" || !snacks.Archived || snacks.IsSystem || fx.ID != "fx-gain-loss" || !fx.IsSystem || fx.Archived {
 		t.Errorf("snacks = %+v，fx = %+v", snacks, fx)
 	}
-	wantCode(t, second(h.client(t).CategoriesList(context.Background(), cliproto.CategoriesListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
+	wantCode(t, errorOf(h.client(t).CategoriesList(context.Background(), cliproto.CategoriesListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
 }
 
 func TestStatusJSONReportsTheSyncState(t *testing.T) {
@@ -295,7 +294,7 @@ func TestStatusJSONReportsTheSyncState(t *testing.T) {
 		t.Errorf("Status(Sync) = %+v（%v）", res, err)
 	}
 	srv.SetAccessKeyID("rotated")
-	wantCode(t, second(h.client(t).Status(context.Background(), cliproto.StatusRequest{Sync: true})), cliproto.CodeSyncAuthFailed)
+	wantCode(t, errorOf(h.client(t).Status(context.Background(), cliproto.StatusRequest{Sync: true})), cliproto.CodeSyncAuthFailed)
 	res, err = h.client(t).Status(context.Background(), cliproto.StatusRequest{})
 	if err != nil || res.Data.SyncStatus != cliproto.SyncStatusAuthFailed || res.Data.SyncError != nil {
 		t.Errorf("Status() = %+v（%v）", res, err)
@@ -309,11 +308,6 @@ func (lockedCredStore) Load(string) (kuramaisync.Credentials, error) {
 }
 
 func TestLocalStatusSurvivesUnknownSyncState(t *testing.T) {
-	corruptState := func(t *testing.T, h *cliHarness) {
-		if err := os.WriteFile(filepath.Join(h.dir, "test.sync_state.json"), []byte("{壞"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	lockCreds := func(_ *testing.T, h *cliHarness) { h.credStore = lockedCredStore{h.creds} }
 	cases := []struct {
 		name  string
@@ -322,7 +316,7 @@ func TestLocalStatusSurvivesUnknownSyncState(t *testing.T) {
 		cause string
 		text  []string
 	}{
-		{"狀態檔損毀", corruptState,
+		{"狀態檔損毀", breakSyncState,
 			`{"env":"test","paired":true,"synced_seq":null,"ledger_version":2,"pending_changes":null,"last_sync_at":null,"sync_status":"unknown"}`,
 			"test.sync_state.json",
 			[]string{"配對狀態：已配對", "synced_seq：未知", "ledger_version：2", "待上傳變更：未知", "上次同步：未知", "狀態：未知"}},
@@ -373,7 +367,7 @@ func TestLocalStatusSurvivesUnknownSyncState(t *testing.T) {
 				t.Errorf("文字模式 = %d %q %q", code, out, errOut)
 			}
 
-			wantCode(t, second(h.client(t).Status(context.Background(), cliproto.StatusRequest{Sync: true})), cliproto.CodeSyncStateUnknown)
+			wantCode(t, errorOf(h.client(t).Status(context.Background(), cliproto.StatusRequest{Sync: true})), cliproto.CodeSyncStateUnknown)
 			if code, _, _ := h.run("status", "--sync", "--env", "test"); code != 1 {
 				t.Errorf("status --sync = %d，要 1", code)
 			}
@@ -415,135 +409,6 @@ func wantAdded(t *testing.T, h *cliHarness, got cliproto.AddSubcategoryResult, v
 	}
 }
 
-func TestCategoriesAddWritesOnlyTheLocalLedgerByDefault(t *testing.T) {
-	cases := []struct {
-		name  string
-		setup func(*testing.T, *writeHarness)
-	}{
-		{"未配對", func(*testing.T, *writeHarness) {}},
-		{"離線", func(t *testing.T, h *writeHarness) {
-			h.pair(t)
-			h.srv.Close()
-		}},
-		{"狀態不明", func(t *testing.T, h *writeHarness) {
-			h.pair(t)
-			if err := os.WriteFile(filepath.Join(h.dir, "test.sync_state.json"), []byte("{壞"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"憑證讀不到", func(_ *testing.T, h *writeHarness) { h.credStore = lockedCredStore{h.creds} }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newWriteHarness(t)
-			tc.setup(t, h)
-			res, err := h.client(t).AddSubcategory(context.Background(), bento, cliproto.WriteOptions{})
-			if err != nil || res.Outcome != cliproto.OutcomeOK || res.Sync != nil {
-				t.Fatalf("AddSubcategory() = %+v（%v）", res, err)
-			}
-			wantAdded(t, h.cliHarness, res.Data, 1)
-			if len(h.calls) != 0 {
-				t.Errorf("預設不得碰雲端：%v", h.calls)
-			}
-		})
-	}
-
-	h := newHarness(t)
-	code, out, errOut := h.run(bentoFlags()...)
-	if code != 0 || errOut != "" || !strings.HasPrefix(out, "已新增子類別 便當（") || !strings.Contains(out, "已寫入本機，尚未上傳") {
-		t.Errorf("文字模式 = %d %q %q", code, out, errOut)
-	}
-}
-
-func TestCategoriesAddWithSyncPullsBeforeWritingThenPushes(t *testing.T) {
-	h := newWriteHarness(t)
-	h.rates = failIfCalledRates{t: t}
-	h.pair(t)
-	h.seedTransactions(t)
-	res, err := h.client(t).AddSubcategory(context.Background(), bento, cliproto.WriteOptions{Sync: true})
-	if err != nil || res.Outcome != cliproto.OutcomeOK || res.Sync == nil || !res.Sync.Uploaded || res.Sync.Seq != 1 {
-		t.Fatalf("AddSubcategory(Sync) = %+v（%v）", res, err)
-	}
-	wantAdded(t, h.cliHarness, res.Data, 2)
-	if len(h.calls) < 2 || h.calls[0] != "list" || !slices.Contains(h.calls, "put") {
-		t.Errorf("雲端呼叫 = %v，要先拉取再上傳", h.calls)
-	}
-
-	other := newWriteHarness(t)
-	other.creds = h.creds
-	_, err = other.client(t).AddSubcategory(context.Background(), bento, cliproto.WriteOptions{Sync: true})
-	wantCode(t, err, cliproto.CodeDuplicateName)
-	if n := len(other.subcategoriesNamed(t, "便當")); n != 1 {
-		t.Errorf("拉取後的帳本有 %d 個便當，要 1", n)
-	}
-}
-
-func TestCategoriesAddStopsWhenPullFails(t *testing.T) {
-	cases := []struct {
-		name  string
-		setup func(*testing.T, *writeHarness)
-		code  cliproto.Code
-	}{
-		{"未配對", func(*testing.T, *writeHarness) {}, cliproto.CodeSyncNotPaired},
-		{"網路錯誤", func(t *testing.T, h *writeHarness) {
-			h.pair(t)
-			h.hook.listErr = errors.New("no route")
-		}, cliproto.CodeSyncFailed},
-		{"憑證讀不到", func(_ *testing.T, h *writeHarness) { h.credStore = lockedCredStore{h.creds} }, cliproto.CodeSyncStateUnknown},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newWriteHarness(t)
-			tc.setup(t, h)
-			_, err := h.client(t).AddSubcategory(context.Background(), bento, cliproto.WriteOptions{Sync: true})
-			wantCode(t, err, tc.code)
-			if got := h.subcategoriesNamed(t, "便當"); len(got) != 0 {
-				t.Errorf("拉取失敗仍寫入本機：%+v", got)
-			}
-		})
-	}
-}
-
-func TestCategoriesAddKeepsTheLocalResultWhenPushFails(t *testing.T) {
-	cases := []struct {
-		name string
-		hook func(*writeHarness)
-		code cliproto.Code
-	}{
-		{"網路錯誤", func(h *writeHarness) { h.hook.putErr = errors.New("connection reset") }, cliproto.CodeSyncFailed},
-		{"憑證失效", func(h *writeHarness) { h.hook.putErr = kuramaisync.ErrAuthFailed }, cliproto.CodeSyncAuthFailed},
-		{"分歧", func(h *writeHarness) { h.hook.putErr = kuramaisync.ErrPreconditionFailed }, cliproto.CodeSyncDiverged},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newWriteHarness(t)
-			h.pair(t)
-			tc.hook(h)
-			res, err := h.client(t).AddSubcategory(context.Background(), bento, cliproto.WriteOptions{Sync: true})
-			if err != nil || res.Outcome != cliproto.OutcomePartial || res.Error.Code != cliproto.CodeSyncIncomplete {
-				t.Fatalf("AddSubcategory() = %+v（%v）", res, err)
-			}
-			if res.Sync == nil || res.Sync.Uploaded || res.Sync.Error == nil || res.Sync.Error.Code != tc.code {
-				t.Errorf("sync = %+v，要 %s", res.Sync, tc.code)
-			}
-			wantAdded(t, h.cliHarness, res.Data, 1)
-
-			text := newWriteHarness(t)
-			text.pair(t)
-			tc.hook(text)
-			code, out, errOut := text.run(bentoFlags("--sync")...)
-			if code != 5 || !strings.Contains(out, "已新增子類別 便當") || strings.Contains(out, "已上傳") {
-				t.Errorf("文字模式 = %d %q", code, out)
-			}
-			for _, want := range []string{"本機已經寫入", "不得重複送出", "kuramai sync --env test"} {
-				if !strings.Contains(errOut, want) {
-					t.Errorf("stderr 缺少 %q：%q", want, errOut)
-				}
-			}
-		})
-	}
-}
-
 func TestCategoriesAddChecksTheExpectedVersion(t *testing.T) {
 	h := newHarness(t)
 	client := h.client(t)
@@ -572,21 +437,8 @@ func TestCategoriesAddChecksTheExpectedVersion(t *testing.T) {
 	}
 }
 
-func TestCategoriesAddReadsTheRequestFromInput(t *testing.T) {
-	const body = `{"category":"food","name":"便當","icon":"utensils","swatch":1}`
-	path := writeTempFile(t, "add.json", []byte(body))
-	for _, input := range []string{path, "-"} {
-		h := newHarness(t)
-		h.stdin = strings.NewReader(body)
-		code, out, errOut := h.run("categories", "add", "--env", "test", "--json", "--input", input)
-		env := mustEnvelope(t, code, out, errOut)
-		var data cliproto.AddSubcategoryResult
-		if err := json.Unmarshal(env.Data, &data); err != nil || code != 0 {
-			t.Fatalf("--input %s = %d %s（%v）", input, code, out, err)
-		}
-		wantAdded(t, h, data, 1)
-	}
-
+func TestCategoriesAddRejectsInvalidRequests(t *testing.T) {
+	path := writeTempFile(t, "add.json", []byte(`{"category":"food","name":"便當","icon":"utensils","swatch":1}`))
 	h := newHarness(t)
 	for _, field := range []string{"--category=food", "--kind=expense", "--name=便當", "--icon=utensils", "--swatch=1"} {
 		code, out, errOut := h.run("categories", "add", "--env", "test", "--json", "--input", path, field)

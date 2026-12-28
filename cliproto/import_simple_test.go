@@ -29,7 +29,7 @@ func TestSimpleAccountingMethodsBuildUnambiguousArguments(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &stubRunner{stdout: `{"protocol_version":1,"outcome":"ok","data":{}}`}
+			r := &stubRunner{stdout: `{"protocol_version":1,"outcome":"ok","sync":null,"error":null,"data":{}}`}
 			if err := tc.call(stubClient(t, r)); err != nil {
 				t.Fatal(err)
 			}

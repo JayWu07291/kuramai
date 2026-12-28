@@ -18,15 +18,19 @@ import (
 )
 
 func (c *cli) runSync(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai sync")
 	resolve := fs.String("resolve", "", "版本分歧解決方式：use-remote 或 force-push")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	resolution := cliproto.SyncResolution(*resolve)
-	switch resolution {
-	case cliproto.ResolveNone, cliproto.ResolveUseRemote, cliproto.ResolveForcePush:
+	var run func(context.Context, *envContext, *cliproto.SyncRunResult) error
+	switch cliproto.SyncResolution(*resolve) {
+	case cliproto.ResolveNone:
+		run = c.syncNormal
+	case cliproto.ResolveUseRemote:
+		run = c.syncUseRemote
+	case cliproto.ResolveForcePush:
+		run = c.syncForcePush
 	default:
 		return usageErrorf("--resolve 只接受 use-remote 或 force-push，收到 %q", *resolve)
 	}
@@ -38,14 +42,7 @@ func (c *cli) runSync(ctx context.Context, args []string) error {
 	defer ec.close()
 
 	data := cliproto.SyncRunResult{Env: cliproto.Env(ec.env)}
-	switch resolution {
-	case cliproto.ResolveForcePush:
-		err = c.syncForcePush(ctx, ec, &data)
-	case cliproto.ResolveUseRemote:
-		err = c.syncUseRemote(ctx, ec, &data)
-	default:
-		err = c.syncNormal(ctx, ec, &data)
-	}
+	err = run(ctx, ec, &data)
 	return c.finishSync(ctx, ec, data, err)
 }
 
@@ -72,20 +69,22 @@ func (c *cli) syncForcePush(ctx context.Context, ec *envContext, data *cliproto.
 			return err
 		}
 	}
-	if err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveForcePushLocal); err != nil {
+	pushed, err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveForcePushLocal)
+	data.Uploaded = pushed.Uploaded
+	if pushed.Uploaded {
+		data.Seq = pushed.Seq
+	}
+	if err != nil {
 		return newSyncFailure(ec, err, nil)
 	}
-	data.Uploaded = true
-	return readSyncedSeq(ec, data)
+	return nil
 }
 
 func (c *cli) syncUseRemote(ctx context.Context, ec *envContext, data *cliproto.SyncRunResult) error {
-	if err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveUseRemote); err != nil {
+	adopted, err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveUseRemote)
+	data.PullUpdated, data.Seq = adopted.Swapped, adopted.Seq
+	if err != nil {
 		return newSyncFailure(ec, err, nil)
-	}
-	data.PullUpdated = true
-	if err := readSyncedSeq(ec, data); err != nil {
-		return err
 	}
 	if err := c.fillRates(ctx, ec, data); err != nil || data.FilledRates == 0 {
 		return err
@@ -97,15 +96,6 @@ func (c *cli) fillRates(ctx context.Context, ec *envContext, data *cliproto.Sync
 	filled, err := ledger.FillPendingRates(ctx, ec.store, c.d.rateFetcher(), c.d.now())
 	data.FilledRates = filled
 	return err
-}
-
-func readSyncedSeq(ec *envContext, data *cliproto.SyncRunResult) error {
-	st, err := ec.coord.State()
-	if err != nil {
-		return err
-	}
-	data.Seq = st.SyncedSeq
-	return nil
 }
 
 func pushSync(ctx context.Context, ec *envContext, data *cliproto.SyncRunResult) error {
@@ -126,7 +116,7 @@ func (c *cli) finishSync(ctx context.Context, ec *envContext, data cliproto.Sync
 	if verr != nil {
 		err = errors.Join(err, verr)
 	}
-	if changed := data.PullUpdated || data.FilledRates > 0; err != nil && !changed {
+	if changed := data.PullUpdated || data.FilledRates > 0 || data.Uploaded; err != nil && !changed {
 		return err
 	}
 	data.LedgerVersion = version
@@ -144,11 +134,11 @@ func (c *cli) finishSync(ctx context.Context, ec *envContext, data cliproto.Sync
 	}
 	if err != nil {
 		res.sync.Error = protoError(err)
-		return &partialError{
-			result: res,
-			err:    err,
-			notice: fmt.Sprintf("本機帳本已經變更，但雲端同步沒有完成。請執行 kuramai sync --env %s 補傳。", ec.env),
+		notice := fmt.Sprintf("本機帳本已經變更，但雲端同步沒有完成。請執行 kuramai sync --env %s 補傳。", ec.env)
+		if data.Uploaded {
+			notice = fmt.Sprintf("快照 seq=%d 已經上傳，但後續步驟沒有完成。請執行 kuramai status --env %s 檢查同步狀態。", data.Seq, ec.env)
 		}
+		return &partialError{result: res, err: err, notice: notice}
 	}
 	c.emit(res)
 	return nil
@@ -177,7 +167,6 @@ func (c *cli) runSnapshots(ctx context.Context, args []string) error {
 }
 
 func (c *cli) runSnapshotsList(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai snapshots list")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
@@ -216,7 +205,6 @@ func printSnapshots(w io.Writer, snaps []cliproto.Snapshot) {
 }
 
 func (c *cli) runSnapshotsRestore(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai snapshots restore")
 	seq := fs.Uint64("seq", 0, "要還原的快照序號（必填，正整數）")
 	recoveryKey := fs.String("recovery-key", "", "還原舊金鑰快照用的復原金鑰（選填）")
@@ -233,27 +221,30 @@ func (c *cli) runSnapshotsRestore(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
-	if err := ec.coord.RestoreSnapshot(ctx, *seq, strings.TrimSpace(*recoveryKey)); err != nil {
-		if isDiverged(err) {
-			return err
-		}
-		return &syncFailure{err: err}
+	restored, err := ec.coord.RestoreSnapshot(ctx, *seq, strings.TrimSpace(*recoveryKey))
+	if err != nil && !restored.Uploaded {
+		return newSyncFailure(ec, err, restored.Divergence)
 	}
-	st, serr := ec.coord.State()
-	version, verr := ec.store.LedgerVersion(ctx)
-	data := cliproto.SnapshotsRestoreResult{RestoredSeq: *seq, Seq: st.SyncedSeq, LedgerVersion: version}
-	res := result{data: data, text: func(w io.Writer) {
-		_, _ = fmt.Fprintf(w, "已還原快照 seq=%d，並上傳為最新快照 seq=%d。\n", data.RestoredSeq, data.Seq)
-	}}
-	if err := errors.Join(serr, verr); err != nil {
-		return &partialError{result: res, err: err, notice: "快照已經還原並上傳，但讀取還原後的狀態失敗。"}
+	if err != nil {
+		err = newSyncFailure(ec, err, nil)
+	}
+	version, verr := ec.store.LedgerVersion(context.WithoutCancel(ctx))
+	data := cliproto.SnapshotsRestoreResult{RestoredSeq: *seq, Seq: restored.Seq, LedgerVersion: version}
+	text, notice := "已還原快照 seq=%d，並上傳為最新快照 seq=%d。\n",
+		fmt.Sprintf("快照已經還原並上傳，但後續步驟沒有完成。不得重複還原，請執行 kuramai status --env %s 檢查同步狀態。", ec.env)
+	if !restored.Swapped {
+		text, notice = "快照 seq=%d 已上傳為最新快照 seq=%d，但本機還原未完成。\n",
+			fmt.Sprintf("雲端已經有還原後的快照，但本機帳本沒有替換。不得重複還原，請執行 kuramai sync --env %s 更新本機帳本。", ec.env)
+	}
+	res := result{data: data, text: func(w io.Writer) { _, _ = fmt.Fprintf(w, text, data.RestoredSeq, data.Seq) }}
+	if err := errors.Join(err, verr); err != nil {
+		return &partialError{result: res, err: err, notice: notice}
 	}
 	c.emit(res)
 	return nil
 }
 
 func (c *cli) runBackup(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai backup")
 	out := fs.String("out", "", "輸出 .db 備份檔路徑（必填）")
 	if err := c.parseWithEnv(fs, args); err != nil {
@@ -295,7 +286,6 @@ func (c *cli) runExport(ctx context.Context, args []string) error {
 	if len(rest) == 0 || rest[0] != "csv" {
 		return usageErrorf("export 目前只支援 csv（用法：kuramai export csv --env prod|test --out <path>）")
 	}
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai export csv")
 	out := fs.String("out", "", "輸出 CSV 檔案路徑（必填）")
 	if err := c.parseWithEnv(fs, rest[1:]); err != nil {
@@ -311,11 +301,7 @@ func (c *cli) runExport(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
-	version, err := ec.store.LedgerVersion(ctx)
-	if err != nil {
-		return err
-	}
-	rows, err := ec.store.ExportTransactions(ctx)
+	rows, stamp, err := ec.store.ReadExportTransactions(ctx)
 	if err != nil {
 		return err
 	}
@@ -353,7 +339,7 @@ func (c *cli) runExport(ctx context.Context, args []string) error {
 	if err := errors.Join(w.Error(), f.Close()); err != nil {
 		return err
 	}
-	data := cliproto.ExportCSVResult{Path: *out, Count: len(rows), LedgerVersion: version}
+	data := cliproto.ExportCSVResult{Path: *out, Count: len(rows), LedgerVersion: stamp.Version}
 	c.emit(result{data: data, text: func(w io.Writer) {
 		_, _ = fmt.Fprintf(w, "已匯出 %d 筆交易至 %s。\n", data.Count, data.Path)
 	}})

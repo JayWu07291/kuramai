@@ -22,7 +22,6 @@ import (
 const defaultListLimit = 50
 
 func (c *cli) runList(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai list")
 	doSync := fs.Bool("sync", false, "查詢前先從 R2 拉取（不補算、不上傳）")
 	month := fs.String("month", "", "只列指定月份（YYYY-MM）")
@@ -45,15 +44,11 @@ func (c *cli) runList(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
-	ver, err := ec.store.LedgerVersion(ctx)
+	txs, stamp, err := ec.store.ReadRecentTransactions(ctx, *month, *limit)
 	if err != nil {
 		return err
 	}
-	txs, err := ec.store.RecentTransactions(ctx, *month, *limit)
-	if err != nil {
-		return err
-	}
-	data := cliproto.ListResult{LedgerVersion: ver, Transactions: make([]cliproto.Transaction, len(txs))}
+	data := cliproto.ListResult{LedgerVersion: stamp.Version, Transactions: make([]cliproto.Transaction, len(txs))}
 	for i, tv := range txs {
 		data.Transactions[i] = protoTransaction(tv)
 	}
@@ -128,7 +123,6 @@ func namedRef(id *string, name string) *cliproto.NamedRef {
 }
 
 func (c *cli) runStatus(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai status")
 	doSync := fs.Bool("sync", false, "查詢前先從 R2 拉取（不補算、不上傳）")
 	if err := c.parseWithEnv(fs, args); err != nil {
@@ -242,7 +236,6 @@ func (c *cli) runCategories(ctx context.Context, args []string) error {
 }
 
 func (c *cli) runCategoriesList(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai categories list")
 	doSync := fs.Bool("sync", false, "查詢前先從 R2 拉取（不補算、不上傳）")
 	if err := c.parseWithEnv(fs, args); err != nil {
@@ -254,15 +247,11 @@ func (c *cli) runCategoriesList(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
-	ver, err := ec.store.LedgerVersion(ctx)
+	set, stamp, err := ec.store.ReadSettings(ctx)
 	if err != nil {
 		return err
 	}
-	set, err := ec.store.Settings(ctx)
-	if err != nil {
-		return err
-	}
-	data := cliproto.CategoriesListResult{LedgerVersion: ver, Categories: protoCategories(set)}
+	data := cliproto.CategoriesListResult{LedgerVersion: stamp.Version, Categories: protoCategories(set)}
 	c.emit(result{data: data, text: func(w io.Writer) { printCategories(w, data.Categories) }})
 	return nil
 }
@@ -323,7 +312,6 @@ func printCategories(w io.Writer, cats []cliproto.CategoryItem) {
 }
 
 func (c *cli) runCategoriesAdd(ctx context.Context, args []string) error {
-	c.enableJSON()
 	var req cliproto.AddSubcategoryRequest
 	fs := c.newFlagSet("kuramai categories add")
 	fs.StringVar(&req.Category, "category", "", "主類別名稱或 ID（必填）")

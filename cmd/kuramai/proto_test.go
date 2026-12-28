@@ -164,20 +164,6 @@ func TestJSONHelpIsStillOneEnvelope(t *testing.T) {
 	}
 }
 
-func TestCommandsWithoutJSONSupportRejectBeforeAnySideEffect(t *testing.T) {
-	h := newHarness(t)
-	code, out, errOut := h.runWith(context.Background(), func(c *cli, _ context.Context, args []string) error {
-		if err := c.parseWithEnv(c.newFlagSet("kuramai demo"), args); err != nil {
-			return err
-		}
-		t.Error("未宣告支援 --json 的指令不得執行")
-		return nil
-	}, "--env", "test", "--json")
-	if env := mustEnvelope(t, code, out, errOut); env.Error == nil || env.Error.Code != cliproto.CodeUsage {
-		t.Errorf("= %d %s", code, out)
-	}
-}
-
 func TestTextErrorsStayOnStderr(t *testing.T) {
 	h := newHarness(t)
 	code, out, errOut := h.run()
@@ -200,59 +186,41 @@ func writeTempFile(t *testing.T, name string, body []byte) string {
 }
 
 func TestReadInputFromFileOrStdin(t *testing.T) {
-	type request struct {
-		Name string   `json:"name"`
-		Tags []string `json:"tags"`
-	}
-	const body = `{"name":"第一行\n第二行","tags":["a","b"]}`
+	const body = `{"category":"food","name":"便當 \"大\"","icon":"utensils","swatch":1}`
 	path := writeTempFile(t, "req.json", []byte(body))
 	bomPath := writeTempFile(t, "bom.json", append(bytes.Clone(utf8BOM), body...))
-	missing := path + ".missing"
+	fields := []string{"--category", "food", "--name", "便當 \"大\"", "--icon", "utensils", "--swatch", "1"}
 	cases := []struct {
 		name  string
 		stdin string
 		args  []string
-		used  bool
 		code  int
 	}{
-		{"檔案", "", []string{"--input", path}, true, 0},
-		{"UTF-8 BOM", "", []string{"--input", bomPath}, true, 0},
-		{"標準輸入", body, []string{"--input", "-"}, true, 0},
-		{"沒有 --input", body, []string{"--name", "x"}, false, 0},
-		{"與欄位旗標併用", body, []string{"--input", "-", "--name", "x"}, false, 2},
-		{"與空字串欄位旗標併用", body, []string{"--input", "-", "--name="}, false, 2},
-		{"空路徑", body, []string{"--input="}, false, 2},
-		{"找不到檔案", "", []string{"--input", missing}, false, 2},
-		{"標準輸入空白", "", []string{"--input", "-"}, false, 2},
-		{"不是 JSON", "name", []string{"--input", "-"}, false, 2},
-		{"未知欄位", `{"nmae":"x"}`, []string{"--input", "-"}, false, 2},
-		{"多個 JSON", body + body, []string{"--input", "-"}, false, 2},
-		{"不是物件", "null", []string{"--input", "-"}, false, 2},
+		{"檔案", "", []string{"--input", path}, 0},
+		{"UTF-8 BOM", "", []string{"--input", bomPath}, 0},
+		{"標準輸入", body, []string{"--input", "-"}, 0},
+		{"沒有 --input 時不讀標準輸入", "不是 JSON", fields, 0},
+		{"與欄位旗標併用", body, []string{"--input", "-", "--name", "x"}, 2},
+		{"與空字串欄位旗標併用", body, []string{"--input", "-", "--name="}, 2},
+		{"空路徑", body, []string{"--input="}, 2},
+		{"找不到檔案", "", []string{"--input", path + ".missing"}, 2},
+		{"標準輸入空白", "", []string{"--input", "-"}, 2},
+		{"不是 JSON", "name", []string{"--input", "-"}, 2},
+		{"未知欄位", `{"nmae":"x"}`, []string{"--input", "-"}, 2},
+		{"多個 JSON", body + body, []string{"--input", "-"}, 2},
+		{"不是物件", "null", []string{"--input", "-"}, 2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.stdin = strings.NewReader(tc.stdin)
-			var got request
-			var used bool
-			code, out, errOut := h.runWith(context.Background(), func(c *cli, _ context.Context, args []string) error {
-				c.enableJSON()
-				fs := c.newFlagSet("kuramai demo")
-				fs.String("name", "", "")
-				in := c.addInputFlag(fs, "name")
-				err := c.parseWithEnv(fs, args)
-				if err == nil {
-					used, err = in.read(&got)
-				}
-				c.emit(result{data: struct{}{}})
-				return err
-			}, append([]string{"--env", "test", "--json"}, tc.args...)...)
-			mustEnvelope(t, code, out, errOut)
-			if code != tc.code || used != tc.used {
-				t.Fatalf("code=%d used=%t，要 %d %t：%s", code, used, tc.code, tc.used, out)
+			code, out, errOut := h.run(append([]string{"categories", "add", "--env", "test", "--json"}, tc.args...)...)
+			env := mustEnvelope(t, code, out, errOut)
+			if code != tc.code || (code == 2 && env.Error.Code != cliproto.CodeUsage) {
+				t.Fatalf("= %d %s，要 %d", code, out, tc.code)
 			}
-			if tc.used && (got.Name != "第一行\n第二行" || len(got.Tags) != 2) {
-				t.Errorf("讀到 %+v", got)
+			if added := h.subcategoriesNamed(t, "便當 \"大\""); (len(added) == 1) != (tc.code == 0) {
+				t.Errorf("帳本裡的子類別 = %+v", added)
 			}
 		})
 	}

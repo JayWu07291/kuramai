@@ -13,7 +13,6 @@ import (
 )
 
 func (c *cli) runInit(_ context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai init")
 	endpoint := fs.String("endpoint", "", "R2 S3 endpoint URL（必填）")
 	bucket := fs.String("bucket", "", "R2 bucket 名稱（必填）")
@@ -78,7 +77,6 @@ func (c *cli) runInit(_ context.Context, args []string) error {
 }
 
 func (c *cli) runPair(_ context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai pair")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
@@ -114,7 +112,6 @@ func (c *cli) runPair(_ context.Context, args []string) error {
 }
 
 func (c *cli) runRotateKey(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai rotate-key")
 	accessKey := fs.String("access-key", "", "新的 R2 Access Key ID（須與 --secret-key 同時提供或同時省略）")
 	secretKey := fs.String("secret-key", "", "新的 R2 Secret Access Key（須與 --access-key 同時提供或同時省略）")
@@ -135,7 +132,7 @@ func (c *cli) runRotateKey(ctx context.Context, args []string) error {
 
 	rotation, err := ec.coord.RotateKey(ctx, ak, sk)
 	if err != nil && rotation.RecoveryKey == "" {
-		return newSyncFailure(ec, err, nil)
+		return newSyncFailure(ec, err, rotation.Divergence)
 	}
 	text := printRotated
 	if err != nil {

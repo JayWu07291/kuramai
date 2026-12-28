@@ -2,12 +2,14 @@ package cliproto
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,6 +43,52 @@ func buildKuramai(t *testing.T) ExecRunner {
 		t.Fatalf("go build：%v\n%s", err, out)
 	}
 	return ExecRunner{Path: path}
+}
+
+func buildKuramaiWithCredStore(t *testing.T, replacements map[string]string) ExecRunner {
+	t.Helper()
+	overlaid := map[string]string{}
+	add := func(original, replacement string) {
+		from, err := filepath.Abs(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		to, err := filepath.Abs(replacement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(to); err != nil {
+			t.Fatal(err)
+		}
+		overlaid[from] = to
+	}
+	if runtime.GOOS != "windows" {
+		add("../sync/creds_other.go", "testdata/plain_creds.go")
+	}
+	for original, replacement := range replacements {
+		add(original, replacement)
+	}
+	raw, err := json.Marshal(map[string]map[string]string{"Replace": overlaid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := filepath.Join(t.TempDir(), "overlay.json")
+	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" '-overlay="+overlay+"'"))
+	return buildKuramai(t)
+}
+
+func useDataDir(t *testing.T) string {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("LOCALAPPDATA", base)
+	dir := filepath.Join(base, "kuramai")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func TestClientDrivesTheCompiledExecutable(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -22,13 +21,6 @@ const (
 		`{"kind":"expense","major":"飲食","minor":"午餐","detail":"","subcategory_id":"lunch"},` +
 		`{"kind":"income","major":"工作","minor":"薪水","detail":"","subcategory_id":"salary"}]}`
 )
-
-func breakSyncState(t *testing.T, h *cliHarness) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(h.dir, "test.sync_state.json"), []byte("{壞"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func liveTxCount(t *testing.T, h *cliHarness) int {
 	t.Helper()
@@ -60,7 +52,6 @@ func TestImportSimpleAccountingWritesLocallyByDefault(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newWriteHarness(t)
 			tc.setup(t, h)
-			h.calls = nil
 			code, out, errOut := h.run("import", "simple-accounting", "--env", "test",
 				"--file", writeTempFile(t, "in.csv", []byte(simpleCSV)), "--map", writeTempFile(t, "map.json", []byte(simpleMap)))
 			if code != 0 || errOut != "" {
@@ -78,8 +69,9 @@ func TestImportSimpleAccountingWritesLocallyByDefault(t *testing.T) {
 					t.Errorf("輸出缺少 %q：%s", want, out)
 				}
 			}
-			if len(h.calls) != 0 || liveTxCount(t, h.cliHarness) != 3 {
-				t.Errorf("必須只寫本機：雲端呼叫 %v", h.calls)
+			h.wantNoCloudRequests(t)
+			if n := liveTxCount(t, h.cliHarness); n != 3 {
+				t.Errorf("本機有 %d 筆交易，要 3", n)
 			}
 		})
 	}
@@ -98,14 +90,16 @@ func simpleArgs(src cliproto.SimpleAccountingSource, extra ...string) []string {
 }
 
 var wantSimpleSummary = cliproto.SimpleAccountingSummary{
-	Count:               3,
-	ExpenseCount:        2,
-	ExpenseTotalMilli:   120500,
-	IncomeCount:         1,
-	IncomeTotalMilli:    500125,
-	OpeningBalanceMilli: -379625,
-	StartDate:           "2025-01-05",
-	EndDate:             "2025-01-07",
+	Count: 3,
+	ImportSummary: cliproto.ImportSummary{
+		ExpenseCount:        2,
+		ExpenseTotalMilli:   120500,
+		IncomeCount:         1,
+		IncomeTotalMilli:    500125,
+		OpeningBalanceMilli: -379625,
+		StartDate:           "2025-01-05",
+		EndDate:             "2025-01-07",
+	},
 }
 
 func requireNoLedger(t *testing.T, h *cliHarness) {
@@ -169,8 +163,9 @@ func TestClientImportsSimpleAccountingLocally(t *testing.T) {
 	if res.Outcome != cliproto.OutcomeOK || res.Sync != nil || res.Data != want {
 		t.Errorf("匯入 = %+v", res)
 	}
-	if len(h.calls) != 0 || liveTxCount(t, h.cliHarness) != 3 {
-		t.Errorf("必須只寫本機：雲端呼叫 %v", h.calls)
+	h.wantNoCloudRequests(t)
+	if n := liveTxCount(t, h.cliHarness); n != 3 {
+		t.Errorf("本機有 %d 筆交易，要 3", n)
 	}
 }
 
@@ -187,8 +182,8 @@ func TestClientImportsSimpleAccountingWithSync(t *testing.T) {
 	if res.Outcome != cliproto.OutcomeOK || res.Data.LedgerVersion != 1 || res.Sync == nil || !res.Sync.Uploaded || res.Sync.Seq != 1 {
 		t.Errorf("匯入 = %+v sync=%+v", res, res.Sync)
 	}
-	if len(h.calls) < 2 || h.calls[0] != "list" || !slices.Contains(h.calls, "put") {
-		t.Errorf("必須先拉取再上傳：%v", h.calls)
+	if other := h.device(t); other.mustRun(t, "sync") == "" || liveTxCount(t, other.cliHarness) != 3 {
+		t.Errorf("別台裝置沒有拉到匯入的交易：%v", h.srv.Keys())
 	}
 }
 
@@ -223,8 +218,8 @@ func TestSimpleAccountingSyncStopsBeforeWritingWhenPullFails(t *testing.T) {
 				t.Errorf("= %d %s", code, out)
 			}
 			backups, _ := filepath.Glob(filepath.Join(h.dir, "test.db.import.*.bak"))
-			if len(backups) != 0 || liveTxCount(t, h.cliHarness) != 0 || slices.Contains(h.calls, "put") {
-				t.Errorf("拉取失敗仍有寫入：備份 %v，雲端呼叫 %v", backups, h.calls)
+			if len(backups) != 0 || liveTxCount(t, h.cliHarness) != 0 || len(h.srv.Keys()) != 0 {
+				t.Errorf("拉取失敗仍有寫入：備份 %v，雲端快照 %v", backups, h.srv.Keys())
 			}
 		})
 	}
@@ -291,7 +286,6 @@ func TestSimpleAccountingSyncReportsPartialWhenPushFails(t *testing.T) {
 func TestSimpleAccountingPreviewRejectsSync(t *testing.T) {
 	h := newWriteHarness(t)
 	h.pair(t)
-	h.calls = nil
 	src := simpleSource(t, simpleCSV, simpleMap)
 	code, out, errOut := h.run(simpleArgs(src, "--preview", "--sync", "--json")...)
 	if env := mustEnvelope(t, code, out, errOut); code != 2 || env.Error == nil || env.Error.Code != cliproto.CodeUsage {
@@ -300,9 +294,7 @@ func TestSimpleAccountingPreviewRejectsSync(t *testing.T) {
 	if code, out, errOut := h.run(simpleArgs(src, "--sync", "--preview")...); code != 2 || out != "" || !strings.Contains(errOut, "--preview") {
 		t.Errorf("文字模式 = %d %q %q", code, out, errOut)
 	}
-	if len(h.calls) != 0 {
-		t.Errorf("不得觸發同步：%v", h.calls)
-	}
+	h.wantNoCloudRequests(t)
 	requireNoLedger(t, h.cliHarness)
 }
 

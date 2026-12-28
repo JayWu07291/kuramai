@@ -2,7 +2,6 @@ package cliproto
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -90,44 +88,6 @@ func (f *fakeR2) list(w http.ResponseWriter, r *http.Request) {
 	_ = xml.NewEncoder(w).Encode(res)
 }
 
-func buildKuramaiWithCredStore(t *testing.T) ExecRunner {
-	t.Helper()
-	if runtime.GOOS != "windows" {
-		replaced, err := filepath.Abs(filepath.Join("..", "sync", "creds_other.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		plain, err := filepath.Abs(filepath.Join("testdata", "plain_creds.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(plain); err != nil {
-			t.Fatal(err)
-		}
-		raw, err := json.Marshal(map[string]map[string]string{"Replace": {replaced: plain}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		overlay := filepath.Join(t.TempDir(), "overlay.json")
-		if err := os.WriteFile(overlay, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -overlay="+overlay))
-	}
-	return buildKuramai(t)
-}
-
-func useDataDir(t *testing.T) string {
-	t.Helper()
-	base := t.TempDir()
-	t.Setenv("LOCALAPPDATA", base)
-	dir := filepath.Join(base, "kuramai")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
 func wantExit(t *testing.T, err error, code Code, exit int) *ErrorDetails {
 	t.Helper()
 	var cmdErr *Error
@@ -138,7 +98,7 @@ func wantExit(t *testing.T, err error, code Code, exit int) *ErrorDetails {
 }
 
 func TestClientSyncsThroughTheCompiledExecutable(t *testing.T) {
-	runner := buildKuramaiWithCredStore(t)
+	runner := buildKuramaiWithCredStore(t, nil)
 	ctx := context.Background()
 	r2 := newFakeR2(t)
 	dir := useDataDir(t)

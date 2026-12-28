@@ -19,12 +19,8 @@ func (e *syncFailure) Error() string { return e.err.Error() }
 
 func (e *syncFailure) Unwrap() error { return e.err }
 
-func isDiverged(err error) bool {
-	return errors.Is(err, kuramaisync.ErrDiverged) || errors.Is(err, kuramaisync.ErrPreconditionFailed)
-}
-
 func newSyncFailure(ec *envContext, err error, info *kuramaisync.DivergenceInfo) error {
-	if info == nil && isDiverged(err) {
+	if info == nil && errors.Is(err, kuramaisync.ErrDiverged) {
 		if st, serr := ec.coord.State(); serr == nil {
 			info = st.Divergence
 		}
@@ -112,7 +108,7 @@ func newPushPartial(ec *envContext, res result, err error) error {
 
 func (c *cli) printDivergenceSummary(err error) {
 	var failure *syncFailure
-	if !errors.As(err, &failure) || !isDiverged(failure.err) {
+	if !errors.As(err, &failure) || !errors.Is(failure.err, kuramaisync.ErrDiverged) {
 		return
 	}
 	if info := failure.divergence; info != nil {

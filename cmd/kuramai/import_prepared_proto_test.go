@@ -47,8 +47,7 @@ func TestImportPreparedTextIsLocalOnlyByDefault(t *testing.T) {
 		{"未配對", func(*testing.T, *writeHarness) {}},
 		{"離線", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
-			h.hook.listErr = errors.New("dial tcp: no route")
-			h.hook.putErr = h.hook.listErr
+			h.srv.Close()
 		}},
 		{"同步狀態不明", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
@@ -69,9 +68,7 @@ func TestImportPreparedTextIsLocalOnlyByDefault(t *testing.T) {
 					t.Errorf("stdout 缺少 %q：%s", want, out)
 				}
 			}
-			if len(h.calls) != 0 {
-				t.Errorf("預設匯入不得碰雲端：%v", h.calls)
-			}
+			h.wantNoCloudRequests(t)
 			requireImportedTransactions(t, h, 3)
 			requireSingleBackup(t, h.dir, "test.db.import.*.bak")
 		})
@@ -104,15 +101,12 @@ func TestImportPreparedTextPartialForbidsReimport(t *testing.T) {
 func TestImportPreparedRejectsPreviewWithSync(t *testing.T) {
 	h := newWriteHarness(t)
 	h.pair(t)
-	h.calls = nil
 	path := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
 	code, out, errOut := h.run("import", "prepared", "--env", "test", "--file", path, "--preview", "--sync")
 	if code != 2 || out != "" || !strings.Contains(errOut, "--preview 不得與 --sync 同時傳入") {
 		t.Errorf("= %d %q %q", code, out, errOut)
 	}
-	if len(h.calls) != 0 {
-		t.Errorf("旗標互斥不得碰雲端：%v", h.calls)
-	}
+	h.wantNoCloudRequests(t)
 	if _, err := os.Stat(filepath.Join(h.dir, "test.db")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("旗標互斥不得建立帳本：%v", err)
 	}
@@ -120,14 +114,16 @@ func TestImportPreparedRejectsPreviewWithSync(t *testing.T) {
 
 func preparedTotals() cliproto.ImportPreparedTotals {
 	return cliproto.ImportPreparedTotals{
-		TransactionCount:    3,
-		ExpenseCount:        2,
-		ExpenseTotalMilli:   210_500,
-		IncomeCount:         1,
-		IncomeTotalMilli:    500_000,
-		OpeningBalanceMilli: -289_500,
-		StartDate:           "2025-01-05",
-		EndDate:             "2025-01-07",
+		TransactionCount: 3,
+		ImportSummary: cliproto.ImportSummary{
+			ExpenseCount:        2,
+			ExpenseTotalMilli:   210_500,
+			IncomeCount:         1,
+			IncomeTotalMilli:    500_000,
+			OpeningBalanceMilli: -289_500,
+			StartDate:           "2025-01-05",
+			EndDate:             "2025-01-07",
+		},
 	}
 }
 
@@ -190,9 +186,10 @@ func TestClientImportPreparedIsLocalOnlyByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Outcome != cliproto.OutcomeOK || res.Sync != nil || len(h.calls) != 0 {
-		t.Errorf("= %+v，雲端呼叫 %v", res, h.calls)
+	if res.Outcome != cliproto.OutcomeOK || res.Sync != nil {
+		t.Errorf("= %+v", res)
 	}
+	h.wantNoCloudRequests(t)
 	requirePreparedResult(t, h, res.Data)
 }
 
@@ -207,10 +204,10 @@ func TestClientImportPreparedWithSyncUploads(t *testing.T) {
 	if res.Outcome != cliproto.OutcomeOK || res.Sync == nil || !res.Sync.Uploaded || res.Sync.Seq != 1 {
 		t.Errorf("= %+v", res)
 	}
-	if len(h.calls) < 2 || h.calls[0] != "list" || h.calls[1] != "put" {
-		t.Errorf("順序 = %v，要先拉取再上傳", h.calls)
-	}
 	requirePreparedResult(t, h, res.Data)
+	other := h.device(t)
+	other.mustRun(t, "sync")
+	requireImportedTransactions(t, other, 3)
 }
 
 func TestClientImportPreparedPartialKeepsTheSummary(t *testing.T) {
@@ -316,8 +313,9 @@ func TestImportPreparedJSONUsageErrors(t *testing.T) {
 			if code != 2 || env.Error == nil || env.Error.Code != cliproto.CodeUsage || !strings.Contains(env.Error.Message, tc.want) {
 				t.Errorf("= %d %s", code, out)
 			}
-			if _, err := os.Stat(filepath.Join(h.dir, "test.db")); len(h.calls) != 0 || !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("用法錯誤不得碰雲端或帳本：%v %v", h.calls, err)
+			h.wantNoCloudRequests(t)
+			if _, err := os.Stat(filepath.Join(h.dir, "test.db")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("用法錯誤不得建立帳本：%v", err)
 			}
 		})
 	}

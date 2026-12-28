@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -99,6 +100,7 @@ func (e *envFlag) Set(v string) error {
 func (c *cli) consumeLeadingGlobals(args []string) ([]string, bool, error) {
 	for len(args) > 0 {
 		a := args[0]
+		c.unparsed = unparsedArgs{args: args[1:]}
 		switch {
 		case a == "-h" || a == "--help":
 			return nil, true, nil
@@ -121,16 +123,20 @@ func (c *cli) consumeLeadingGlobals(args []string) ([]string, bool, error) {
 			}
 			args = args[1:]
 		case isJSONFlag(a):
-			if _, err := jsonFlagValue(a); err != nil {
+			v, err := jsonFlagValue(a)
+			c.json = v
+			if err != nil {
 				return nil, false, usageErrorf("%v", err)
 			}
 			args = args[1:]
 		case strings.HasPrefix(a, "-"):
+			c.unparsed.ambiguous = true
 			return nil, false, usageErrorf("子指令前不認得的旗標：%s", a)
 		default:
 			return args, false, nil
 		}
 	}
+	c.unparsed = unparsedArgs{}
 	return args, false, nil
 }
 
@@ -139,12 +145,8 @@ func main() {
 }
 
 func execute(ctx context.Context, args []string, d deps) int {
-	return executeWith(ctx, args, d, (*cli).run)
-}
-
-func executeWith(ctx context.Context, args []string, d deps, run func(*cli, context.Context, []string) error) int {
-	c := newCLI(args, d)
-	return c.finish(run(c, ctx, args))
+	c := newCLI(d)
+	return c.finish(c.run(ctx, args))
 }
 
 func (c *cli) run(ctx context.Context, args []string) error {
@@ -211,34 +213,23 @@ func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error 
 
 func (c *cli) newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(c.d.stderr)
 	fs.Var(&c.env, "env", "目標環境：prod 或 test（必填，不讀環境變數）")
-	fs.Bool("json", false, "標準輸出只印出單一 JSON 封套")
+	fs.BoolFunc("json", "標準輸出只印出單一 JSON 封套", func(raw string) error {
+		v, err := strconv.ParseBool(raw)
+		if err == nil {
+			c.json = v
+		}
+		return err
+	})
 	return fs
 }
 
-func parseFlags(fs *flag.FlagSet, args []string) error {
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return flag.ErrHelp
-		}
-		return usageErrorf("%v", err)
-	}
-	if fs.NArg() > 0 {
-		return usageErrorf("不接受多餘參數：%v", fs.Args())
-	}
-	return nil
-}
-
 func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
-	if err := parseFlags(fs, args); err != nil {
+	if err := c.parseFlags(fs, args); err != nil {
 		return err
 	}
 	if c.env.val == "" {
 		return usageErrorf("必須顯式指定 --env prod 或 --env test")
-	}
-	if c.json && !c.jsonReady {
-		return usageErrorf("%s 尚未支援 --json", fs.Name())
 	}
 	return nil
 }

@@ -70,6 +70,13 @@ type PushResult struct {
 	Seq      uint64
 }
 
+type ReplaceResult struct {
+	Swapped    bool
+	Uploaded   bool
+	Seq        uint64
+	Divergence *DivergenceInfo
+}
+
 type PushOptions struct {
 	SkipCleanup     bool
 	SkipCleanupFunc func() bool
@@ -382,18 +389,48 @@ func (c *Coordinator) diverge(ctx context.Context, s session, st SyncState, head
 	return c.recordDivergence(ctx, st, head, preview, perr)
 }
 
-func (c *Coordinator) recordDivergence(ctx context.Context, st SyncState, head SnapshotSummary, preview SnapshotPreview, perr error) (*DivergenceInfo, error) {
+func (c *Coordinator) describeDivergence(ctx context.Context, st SyncState, head SnapshotSummary, preview SnapshotPreview, perr error) (*DivergenceInfo, error) {
 	localTx, lerr := c.cfg.Store.LiveTxCount(ctx)
 	info := &DivergenceInfo{LocalSeq: st.SyncedSeq, RemoteSeq: head.Seq, LocalTxCount: localTx, RemotePreview: preview}
 	if perr != nil {
 		info.PreviewError = perr.Error()
 	}
+	return info, errors.Join(ErrDiverged, perr, lerr)
+}
+
+func (c *Coordinator) recordDivergence(ctx context.Context, st SyncState, head SnapshotSummary, preview SnapshotPreview, perr error) (*DivergenceInfo, error) {
+	info, cause := c.describeDivergence(ctx, st, head, preview, perr)
 	st.Status = StatusDiverged
 	st.Divergence = info
 	if err := c.saveState(st); err != nil {
 		return info, errors.Join(ErrDiverged, err)
 	}
-	return info, errors.Join(ErrDiverged, perr, lerr)
+	return info, cause
+}
+
+func conflictingHead(ctx context.Context, client S3Client, seq uint64) (SnapshotSummary, error) {
+	head := SnapshotSummary{Seq: seq, ObjectKey: snapshotKey(seq)}
+	snaps, err := listSnapshots(ctx, client, snapshotPrefix, "")
+	if errors.Is(err, ErrAuthFailed) {
+		return head, err
+	}
+	if err == nil && headSeq(snaps) >= seq {
+		head = snaps[0]
+	}
+	return head, nil
+}
+
+func (c *Coordinator) describeConflict(ctx context.Context, s session, st SyncState, seq uint64) (*DivergenceInfo, error) {
+	head, err := conflictingHead(ctx, s.client, seq)
+	if err != nil {
+		return nil, err
+	}
+	preview, perr := c.preview(ctx, s, head, nil)
+	if errors.Is(perr, ErrAuthFailed) {
+		return nil, perr
+	}
+	info, _ := c.describeDivergence(ctx, st, head, preview, perr)
+	return info, nil
 }
 
 func (c *Coordinator) Pair(ctx context.Context, creds Credentials) (PullResult, error) {
@@ -481,9 +518,9 @@ func (c *Coordinator) pull(ctx context.Context, s session, st SyncState) (PullRe
 }
 
 func (c *Coordinator) adopt(ctx context.Context, st SyncState, seq uint64, raw []byte, expectedVersion *int64) (bool, SyncState, error) {
-	_, version, err := c.cfg.Store.VerifyAndSwap(ctx, raw, c.cfg.MaxUserVersion, expectedVersion)
+	backup, version, err := c.cfg.Store.VerifyAndSwap(ctx, raw, c.cfg.MaxUserVersion, expectedVersion)
 	if err != nil {
-		return false, st, err
+		return backup != "", st, err
 	}
 	st, err = c.markSynced(st, seq, version)
 	return true, st, err
@@ -550,13 +587,9 @@ func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq u
 	}
 	err = s.client.PutObjectIfNoneMatch(ctx, snapshotKey(seq), blob)
 	if errors.Is(err, ErrPreconditionFailed) {
-		head := SnapshotSummary{Seq: seq, ObjectKey: snapshotKey(seq)}
-		snaps, lerr := listSnapshots(ctx, s.client, snapshotPrefix, "")
-		if errors.Is(lerr, ErrAuthFailed) {
-			return PushResult{}, c.recordAuthFailure(st, lerr)
-		}
-		if lerr == nil && len(snaps) > 0 && snaps[0].Seq >= seq {
-			head = snaps[0]
+		head, herr := conflictingHead(ctx, s.client, seq)
+		if herr != nil {
+			return PushResult{}, c.recordAuthFailure(st, herr)
 		}
 		_, derr := c.diverge(ctx, s, st, head)
 		return PushResult{}, derr
@@ -612,36 +645,36 @@ func (c *Coordinator) cleanup(ctx context.Context, client S3Client, st SyncState
 	_ = c.saveState(st)
 }
 
-func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) error {
+func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) (ReplaceResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, st, err := c.open()
 	if err != nil {
-		return err
+		return ReplaceResult{}, err
 	}
 	if st.Status != StatusDiverged {
-		return fmt.Errorf("目前沒有版本分歧，狀態是 %s", st.Status)
+		return ReplaceResult{}, fmt.Errorf("目前沒有版本分歧，狀態是 %s", st.Status)
 	}
 	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix, "")
 	if err != nil {
-		return c.recordAuthFailure(st, err)
+		return ReplaceResult{}, c.recordAuthFailure(st, err)
 	}
 	switch choice {
 	case ResolveForcePushLocal:
-		_, err := c.upload(ctx, s, st, headSeq(snaps)+1, PushOptions{}, true)
-		return err
+		pushed, err := c.upload(ctx, s, st, headSeq(snaps)+1, PushOptions{}, true)
+		return ReplaceResult{Uploaded: pushed.Uploaded, Seq: pushed.Seq}, err
 	case ResolveUseRemote:
 		if len(snaps) == 0 {
-			return errors.New("雲端沒有快照可以改用")
+			return ReplaceResult{}, errors.New("雲端沒有快照可以改用")
 		}
 		raw, err := c.fetch(ctx, s.client, snaps[0].ObjectKey, currentKeys(s.creds, nil))
 		if err != nil {
-			return c.recordAuthFailure(st, err)
+			return ReplaceResult{}, c.recordAuthFailure(st, err)
 		}
-		_, _, err = c.adopt(ctx, st, snaps[0].Seq, raw, nil)
-		return err
+		swapped, _, err := c.adopt(ctx, st, snaps[0].Seq, raw, nil)
+		return ReplaceResult{Swapped: swapped, Seq: snaps[0].Seq}, err
 	}
-	return fmt.Errorf("不認得的分歧解決方式 %d", choice)
+	return ReplaceResult{}, fmt.Errorf("不認得的分歧解決方式 %d", choice)
 }
 
 func (c *Coordinator) ListSnapshots(ctx context.Context) ([]SnapshotSummary, error) {
@@ -701,58 +734,69 @@ func (c *Coordinator) InspectSnapshot(ctx context.Context, seq uint64, extraKey 
 	return p, c.recordAuthFailure(st, err)
 }
 
-func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey string) error {
+func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey string) (ReplaceResult, error) {
 	extra, err := extraKeys(extraKey)
 	if err != nil {
-		return err
+		return ReplaceResult{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, st, err := c.open()
 	if err != nil {
-		return err
+		return ReplaceResult{}, err
 	}
 	if st.Status == StatusAuthFailed403 {
-		return ErrAuthFailed
+		return ReplaceResult{}, ErrAuthFailed
 	}
 	raw, err := c.fetch(ctx, s.client, snapshotKey(seq), currentKeys(s.creds, extra))
 	if err != nil {
-		return c.recordAuthFailure(st, err)
+		return ReplaceResult{}, c.recordAuthFailure(st, err)
 	}
 	if _, _, err := c.cfg.Store.InspectBytes(ctx, raw, c.cfg.MaxUserVersion); err != nil {
-		return err
+		return ReplaceResult{}, err
 	}
 	snaps, err := listSnapshots(ctx, s.client, snapshotPrefix, "")
 	if err != nil {
-		return c.recordAuthFailure(st, err)
+		return ReplaceResult{}, c.recordAuthFailure(st, err)
 	}
 	next := headSeq(snaps) + 1
 	blob, err := SealSnapshot(raw, s.creds.KeyID, s.creds.Key, c.cfg.Rand)
 	if err != nil {
-		return err
+		return ReplaceResult{}, err
 	}
-	if err := s.client.PutObjectIfNoneMatch(ctx, snapshotKey(next), blob); err != nil {
-		return c.recordAuthFailure(st, err)
+	err = s.client.PutObjectIfNoneMatch(ctx, snapshotKey(next), blob)
+	if errors.Is(err, ErrPreconditionFailed) {
+		info, cerr := c.describeConflict(ctx, s, st, next)
+		if cerr != nil {
+			return ReplaceResult{}, c.recordAuthFailure(st, cerr)
+		}
+		return ReplaceResult{Divergence: info}, err
 	}
-	_, st, err = c.adopt(ctx, st, next, raw, nil)
 	if err != nil {
-		return err
+		return ReplaceResult{}, c.recordAuthFailure(st, err)
+	}
+	res := ReplaceResult{Uploaded: true, Seq: next}
+	res.Swapped, st, err = c.adopt(ctx, st, next, raw, nil)
+	if err != nil {
+		return res, err
 	}
 	c.cleanup(ctx, s.client, st)
-	return nil
+	return res, nil
 }
 
 type rotationSource struct {
-	head    uint64
-	raw     []byte
-	version int64
-	adopt   bool
+	head     uint64
+	raw      []byte
+	version  int64
+	adopt    bool
+	unpushed bool
 }
 
 type Rotation struct {
 	KeyID       string
 	RecoveryKey string
 	Seq         uint64
+	Divergence  *DivergenceInfo
 }
 
 func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSecret string) (Rotation, error) {
@@ -777,14 +821,39 @@ func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSec
 	}
 	client := c.client(base)
 	src, err := c.loadRotationSource(ctx, s.creds, st, client)
+	rotating := session{creds: base, client: client}
+	if errors.Is(err, ErrDiverged) {
+		return c.rotationConflict(ctx, rotating, st, newToken, src.head, err)
+	}
 	if err != nil {
 		return Rotation{}, c.rotationFailure(st, newToken, err)
 	}
 	next, rotation, err := c.uploadWithNewKey(ctx, client, base, src)
+	if errors.Is(err, ErrPreconditionFailed) {
+		if src.unpushed {
+			err = fmt.Errorf("%w：%w", errRotationDiverged, err)
+		}
+		return c.rotationConflict(ctx, rotating, st, newToken, src.head+1, err)
+	}
 	if err != nil {
 		return Rotation{}, c.rotationFailure(st, newToken, err)
 	}
 	return rotation, c.commitRotation(ctx, st, client, next, src)
+}
+
+var errRotationDiverged = fmt.Errorf("本機有未上傳的修改且雲端有較新的快照，請先同步並解決分歧：%w", ErrDiverged)
+
+func (c *Coordinator) rotationConflict(ctx context.Context, s session, st SyncState, newToken bool, seq uint64, cause error) (Rotation, error) {
+	info, err := c.describeConflict(ctx, s, st, seq)
+	if err != nil {
+		return Rotation{}, c.rotationFailure(st, newToken, err)
+	}
+	if errors.Is(cause, ErrDiverged) && !newToken {
+		st.Status = StatusDiverged
+		st.Divergence = info
+		cause = errors.Join(cause, c.saveState(st))
+	}
+	return Rotation{Divergence: info}, cause
 }
 
 func (c *Coordinator) rotationFailure(st SyncState, newToken bool, err error) error {
@@ -812,10 +881,11 @@ func (c *Coordinator) loadRotationSource(ctx context.Context, current Credential
 	}
 	if src.head <= st.SyncedSeq {
 		src.raw, src.version, err = c.cfg.Store.SnapshotBytes(ctx)
+		src.unpushed = src.version != st.SyncedLedgerVersion
 		return src, err
 	}
 	if local != st.SyncedLedgerVersion {
-		return rotationSource{}, fmt.Errorf("本機有未上傳的修改且雲端有較新的快照，請先同步並解決分歧：%w", ErrDiverged)
+		return src, errRotationDiverged
 	}
 	if _, _, err := c.cfg.Store.InspectBytes(ctx, remote, c.cfg.MaxUserVersion); err != nil {
 		return rotationSource{}, err

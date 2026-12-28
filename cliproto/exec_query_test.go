@@ -2,92 +2,16 @@ package cliproto
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 )
-
-const plainCredStoreSource = `package sync
-
-import (
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
-)
-
-type plainCredStore struct{ dir string }
-
-func NewDPAPICredStore(dir string) (CredStore, error) { return plainCredStore{dir}, nil }
-
-func (s plainCredStore) path(env string) string { return filepath.Join(s.dir, env+".creds") }
-
-func (s plainCredStore) Load(env string) (Credentials, error) {
-	raw, err := os.ReadFile(s.path(env))
-	if errors.Is(err, os.ErrNotExist) {
-		return Credentials{}, ErrNotPaired
-	}
-	if err != nil {
-		return Credentials{}, err
-	}
-	var c Credentials
-	return c, json.Unmarshal(raw, &c)
-}
-
-func (s plainCredStore) Save(c Credentials) error {
-	raw, err := json.Marshal(c)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(s.path(c.Env), raw, 0o600)
-}
-
-func (s plainCredStore) Delete(env string) error { return os.Remove(s.path(env)) }
-`
-
-func buildLedgerCLI(t *testing.T, sources map[string]string) ExecRunner {
-	t.Helper()
-	if runtime.GOOS != "windows" {
-		sources["../sync/creds_other.go"] = plainCredStoreSource
-	}
-	dir := t.TempDir()
-	replace := map[string]string{}
-	for original, source := range sources {
-		abs, err := filepath.Abs(original)
-		if err != nil {
-			t.Fatal(err)
-		}
-		replace[abs] = filepath.Join(dir, filepath.Base(original))
-		if err := os.WriteFile(replace[abs], []byte(source), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	raw, err := json.Marshal(map[string]any{"Replace": replace})
-	if err != nil {
-		t.Fatal(err)
-	}
-	overlay := filepath.Join(dir, "overlay.json")
-	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" '-overlay="+overlay+"'"))
-	return buildKuramai(t)
-}
-
-func useFreshDataDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("LOCALAPPDATA", dir)
-	return filepath.Join(dir, "kuramai")
-}
 
 func startBucket(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
@@ -114,13 +38,13 @@ func wantCommandError(t *testing.T, err error, code Code) {
 }
 
 func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testing.T) {
-	runner := buildLedgerCLI(t, map[string]string{})
+	runner := buildKuramaiWithCredStore(t, nil)
 	client := stubClient(t, runner)
 	ctx := context.Background()
 	bento := AddSubcategoryRequest{Category: "飲食", Name: "便當「大」", Icon: "utensils", Swatch: 1}
 
 	t.Run("本機查詢與寫入", func(t *testing.T) {
-		dataDir := useFreshDataDir(t)
+		dataDir := useDataDir(t)
 		added, err := client.AddSubcategory(ctx, bento, WriteOptions{})
 		if err != nil || added.Outcome != OutcomeOK || added.Sync != nil || added.Data.LedgerVersion != 1 || added.Data.Subcategory.Name != bento.Name {
 			t.Fatalf("AddSubcategory() = %+v（%v）", added, err)
@@ -149,7 +73,7 @@ func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testin
 	})
 
 	t.Run("錯誤碼", func(t *testing.T) {
-		useFreshDataDir(t)
+		useDataDir(t)
 		stale := int64(9)
 		_, err := client.AddSubcategory(ctx, bento, WriteOptions{ExpectedVersion: &stale})
 		wantCommandError(t, err, CodeVersionConflict)
@@ -162,7 +86,7 @@ func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testin
 	})
 
 	t.Run("同步與部分完成", func(t *testing.T) {
-		useFreshDataDir(t)
+		useDataDir(t)
 		srv, putStatus := startBucket(t)
 		resp, err := runner.Run(ctx, Request{Args: []string{"init", "--env", "test", "--endpoint", srv.URL, "--bucket", "b", "--access-key", "a", "--secret-key", "s"}})
 		if err != nil || resp.ExitCode != 0 {
@@ -190,8 +114,12 @@ func TestClientIgnoresChangesToTheTextFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	reworded := strings.NewReplacer("已新增子類別 ", "ADDED ", "環境：%s", "ENV=%s", "沒有符合條件的交易。", "EMPTY", "[%s] %s (%s)%s", "<%s|%s|%s|%s>").Replace(string(raw))
-	runner := buildLedgerCLI(t, map[string]string{path: reworded})
-	useFreshDataDir(t)
+	replacement := filepath.Join(t.TempDir(), "cmd_query.go")
+	if err := os.WriteFile(replacement, []byte(reworded), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := buildKuramaiWithCredStore(t, map[string]string{path: replacement})
+	useDataDir(t)
 	client := stubClient(t, runner)
 	ctx := context.Background()
 

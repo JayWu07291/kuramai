@@ -30,6 +30,8 @@ const (
 	stepStatsDrill      readStep = "stats_drill"
 	stepStatsFirstDate  readStep = "first_tx_date"
 	stepStatsBudget     readStep = "budget_spent"
+	stepRecent          readStep = "recent_transactions"
+	stepExport          readStep = "export_transactions"
 )
 
 type ReadOp[T any] struct {
@@ -673,4 +675,29 @@ func (r *readRound) readOverview(ctx context.Context, req view.OverviewRequest) 
 	}
 
 	return out, nil
+}
+
+func readStamped[T any](ctx context.Context, s *Store, step readStep, read func() (T, error)) (T, view.ReadStamp, error) {
+	type stamped struct {
+		val   T
+		stamp view.ReadStamp
+	}
+	keep := func(v stamped) stamped { return v }
+	out, err := newRoundReadOp(s, keep, func(ctx context.Context, r *readRound) (stamped, error) {
+		val, err := runStep(ctx, s, step, read)
+		return stamped{val: val, stamp: r.stamp}, err
+	}).Run(ctx)
+	return out.val, out.stamp, err
+}
+
+func (s *Store) ReadRecentTransactions(ctx context.Context, month string, limit int) ([]view.TransactionView, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepRecent, func() ([]view.TransactionView, error) { return s.RecentTransactions(ctx, month, limit) })
+}
+
+func (s *Store) ReadExportTransactions(ctx context.Context) ([]view.ExportRow, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepExport, func() ([]view.ExportRow, error) { return s.ExportTransactions(ctx) })
+}
+
+func (s *Store) ReadSettings(ctx context.Context) (rules.Settings, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepSettings, func() (rules.Settings, error) { return s.Settings(ctx) })
 }

@@ -118,13 +118,26 @@ func decodeEnvelope(resp Response) (Envelope, error) {
 		return Envelope{}, fmt.Errorf("%w：收到 %d，支援 %d", ErrUnsupportedProtocol, head.ProtocolVersion, ProtocolVersion)
 	}
 	var env Envelope
-	if err := json.Unmarshal(raw, &env); err != nil {
+	var keys map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(raw, &env), json.Unmarshal(raw, &keys)); err != nil {
 		return Envelope{}, fmt.Errorf("%w：%w", ErrInvalidOutput, err)
 	}
-	if err := env.check(resp.ExitCode); err != nil {
+	if err := errors.Join(checkKeys(keys, env.Outcome), env.check(resp.ExitCode)); err != nil {
 		return Envelope{}, fmt.Errorf("%w：%w", ErrInconsistentEnvelope, err)
 	}
 	return env, nil
+}
+
+func checkKeys(keys map[string]json.RawMessage, outcome Outcome) error {
+	for _, key := range []string{"protocol_version", "outcome", "sync", "error"} {
+		if _, ok := keys[key]; !ok {
+			return fmt.Errorf("封套缺少 %s", key)
+		}
+	}
+	if _, hasData := keys["data"]; hasData == (outcome == OutcomeError) {
+		return fmt.Errorf("outcome %s 的 data 存在=%t", outcome, hasData)
+	}
+	return nil
 }
 
 func singleValue(stdout []byte) (json.RawMessage, error) {
@@ -153,6 +166,9 @@ func (e Envelope) check(exitCode int) error {
 	case OutcomePartial:
 		if !hasData || e.Error == nil {
 			return errors.New("partial 必須同時帶 data 與 error")
+		}
+		if e.Error.Code == CodeSyncIncomplete && (e.Sync == nil || e.Sync.Error == nil) {
+			return errors.New("SYNC_INCOMPLETE 必須帶 sync.error")
 		}
 	case OutcomeError:
 		if hasData || e.Error == nil {

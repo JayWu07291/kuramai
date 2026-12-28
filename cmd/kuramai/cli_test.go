@@ -48,10 +48,6 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 }
 
 func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, string) {
-	return h.runWith(ctx, (*cli).run, args...)
-}
-
-func (h *cliHarness) runWith(ctx context.Context, run func(*cli, context.Context, []string) error, args ...string) (int, string, string) {
 	h.stdout.Reset()
 	h.stderr.Reset()
 	stdin := h.stdin
@@ -83,7 +79,7 @@ func (h *cliHarness) runWith(ctx context.Context, run func(*cli, context.Context
 		now:  func() time.Time { return h.now },
 		rand: rand.Reader,
 	}
-	code := executeWith(ctx, args, d, run)
+	code := execute(ctx, args, d)
 	return code, h.stdout.String(), h.stderr.String()
 }
 

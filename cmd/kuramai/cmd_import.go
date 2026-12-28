@@ -115,14 +115,16 @@ func (p *simpleAccountingPlan) openingAmount() int64 {
 
 func (p *simpleAccountingPlan) summary() cliproto.SimpleAccountingSummary {
 	return cliproto.SimpleAccountingSummary{
-		Count:               len(p.rows),
-		ExpenseCount:        p.expenseCount,
-		ExpenseTotalMilli:   p.expenseTotal,
-		IncomeCount:         p.incomeCount,
-		IncomeTotalMilli:    p.incomeTotal,
-		OpeningBalanceMilli: p.openingAmount(),
-		StartDate:           p.earliestDate,
-		EndDate:             p.latestDate,
+		Count: len(p.rows),
+		ImportSummary: cliproto.ImportSummary{
+			ExpenseCount:        p.expenseCount,
+			ExpenseTotalMilli:   p.expenseTotal,
+			IncomeCount:         p.incomeCount,
+			IncomeTotalMilli:    p.incomeTotal,
+			OpeningBalanceMilli: p.openingAmount(),
+			StartDate:           p.earliestDate,
+			EndDate:             p.latestDate,
+		},
 	}
 }
 
@@ -170,7 +172,6 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 }
 
 func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai import simple-accounting")
 	filePath := fs.String("file", "", "簡單記帳 CSV 檔案路徑（必填）")
 	mapPath := fs.String("map", "", "分類對應 JSON 檔案路徑（必填）")

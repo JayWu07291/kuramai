@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -161,7 +160,7 @@ func TestClientRotateKeyReturnsTheNewKeyAndSnapshot(t *testing.T) {
 	h := newWriteHarness(t)
 	h.pair(t)
 	old, _ := h.creds.Load("test")
-	h.cliHarness.commit(t, "test", saveCash())
+	h.commit(t, "test", saveCash())
 
 	res, err := h.client(t).RotateKey(context.Background(), cliproto.RotateKeyRequest{})
 	if err != nil || res.Outcome != cliproto.OutcomeOK || res.Sync != nil || res.Data.Env != cliproto.EnvTest || res.Data.Seq != 1 {
@@ -194,14 +193,14 @@ func TestRotateKeyReportsPartialWhenLocalSaveFailsAfterUpload(t *testing.T) {
 	}{
 		{"憑證寫入失敗", func(*writeHarness) error { return errors.New("憑證寫入拒絕存取") }, "INTERNAL_ERROR", "憑證寫入拒絕存取"},
 		{"同步狀態寫入失敗", func(h *writeHarness) error {
-			return os.WriteFile(filepath.Join(h.dir, "test.sync_state.json"), []byte("{壞"), 0o600)
+			return h.corruptSyncState()
 		}, "SYNC_STATE_UNKNOWN", "同步狀態"},
 	}
 	for _, tc := range cases {
 		setup := func(t *testing.T) *writeHarness {
 			h := newWriteHarness(t)
 			h.pair(t)
-			h.cliHarness.commit(t, "test", saveCash())
+			h.commit(t, "test", saveCash())
 			h.credStore = hookedCredStore{h.creds, func() error { return tc.beforeSave(h) }}
 			return h
 		}
@@ -256,12 +255,11 @@ func TestRotateKeyFailureBeforeUploadIsAnErrorWithoutData(t *testing.T) {
 		}, "SYNC_AUTH_FAILED", 4},
 		{"版本分歧", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
-			if code, out, errOut := h.write("--sync"); code != 0 {
-				t.Fatalf("上傳 = %d %s %s", code, out, errOut)
-			}
+			h.commitPendingRate(t)
+			h.mustRun(t, "sync")
 			obj, _ := h.srv.Get("snapshots/0000000001.enc")
 			h.srv.Put("snapshots/0000000002.enc", r2fake.Object{Body: obj.Body, LastModified: h.now})
-			h.cliHarness.commit(t, "test", saveCash())
+			h.commit(t, "test", saveCash())
 			if code, out, errOut := h.run("sync", "--env", "test"); code != 3 {
 				t.Fatalf("sync = %d %s %s", code, out, errOut)
 			}

@@ -8,8 +8,7 @@ import (
 )
 
 func (c *cli) runVersion(args []string) error {
-	c.enableJSON()
-	if err := parseFlags(c.newFlagSet("kuramai version"), args); err != nil {
+	if err := c.parseFlags(c.newFlagSet("kuramai version"), args); err != nil {
 		return err
 	}
 	c.emit(result{

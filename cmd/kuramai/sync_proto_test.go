@@ -76,7 +76,7 @@ func divergedHarness(t *testing.T) *writeHarness {
 	other := h.device(t)
 	other.commitPendingRate(t)
 	other.mustRun(t, "sync")
-	h.cliHarness.commit(t, "test", saveCash())
+	h.commit(t, "test", saveCash())
 	h.commitPendingRate(t)
 	if code, out, errOut := h.run("sync", "--env", "test"); code != 3 {
 		t.Fatalf("分歧 sync = %d %q %q", code, out, errOut)
@@ -268,7 +268,7 @@ func TestSyncKeepsErrorOutcomeWhenNothingChangedLocally(t *testing.T) {
 	t.Run("上傳失敗但沒有拉取或補算", func(t *testing.T) {
 		h := newWriteHarness(t)
 		h.pair(t)
-		h.cliHarness.commit(t, "test", saveCash())
+		h.commit(t, "test", saveCash())
 		h.hook.putErr = errors.New("connection reset")
 		_, err := h.client(t).Sync(ctx, cliproto.ResolveNone)
 		h.wantCommandError(t, err, "SYNC_FAILED", 1)
@@ -370,7 +370,7 @@ func TestSnapshotsRestoreThroughTheClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.cliHarness.commit(t, "test", saveCash())
+	h.commit(t, "test", saveCash())
 	h.mustRun(t, "sync")
 	oldKey, err := kuramaisync.EncodeRecoveryKey(old.KeyID, old.Key)
 	if err != nil {
@@ -414,7 +414,7 @@ func TestSnapshotsRestoreThroughTheClient(t *testing.T) {
 func TestSnapshotsRestoreConflictKeepsTextOutputWithoutResolveAdvice(t *testing.T) {
 	h := newWriteHarness(t)
 	h.pair(t)
-	h.cliHarness.commit(t, "test", saveCash())
+	h.commit(t, "test", saveCash())
 	h.mustRun(t, "sync")
 	h.hook.putErr = fmt.Errorf("上傳：%w", kuramaisync.ErrPreconditionFailed)
 	code, out, errOut := h.run("snapshots", "restore", "--env", "test", "--seq", "1")
@@ -428,7 +428,7 @@ func TestSnapshotsRestoreConflictKeepsTextOutputWithoutResolveAdvice(t *testing.
 func TestBackupThroughTheClient(t *testing.T) {
 	ctx := context.Background()
 	h := newWriteHarness(t)
-	h.cliHarness.commit(t, "test", saveCash())
+	h.commit(t, "test", saveCash())
 	version, _ := h.ledgerState(t)
 	path := filepath.Join(t.TempDir(), "備份 1.db")
 
@@ -484,7 +484,7 @@ func TestExportCSVThroughTheClient(t *testing.T) {
 func TestSyncCommandDataUsesStableFieldNames(t *testing.T) {
 	h := newWriteHarness(t)
 	h.pair(t)
-	h.cliHarness.commit(t, "test", saveCash())
+	h.commit(t, "test", saveCash())
 	path := filepath.Join(t.TempDir(), "out")
 	for _, tc := range []struct {
 		args []string

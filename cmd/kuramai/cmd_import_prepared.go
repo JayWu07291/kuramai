@@ -96,7 +96,6 @@ type preparedPlan struct {
 }
 
 func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
-	c.enableJSON()
 	fs := c.newFlagSet("kuramai import prepared")
 	filePath := fs.String("file", "", "前處理匯入 JSON 檔案路徑（必填）")
 	preview := fs.Bool("preview", false, "只預覽筆數、合計與設定摘要，不寫入帳本")
@@ -195,14 +194,16 @@ func (c *cli) commitPrepared(ctx context.Context, ec *envContext, raw preparedIm
 
 func (p *preparedPlan) totals() cliproto.ImportPreparedTotals {
 	return cliproto.ImportPreparedTotals{
-		TransactionCount:    len(p.rows),
-		ExpenseCount:        p.expenseCount,
-		ExpenseTotalMilli:   p.expenseTotal,
-		IncomeCount:         p.incomeCount,
-		IncomeTotalMilli:    p.incomeTotal,
-		OpeningBalanceMilli: p.openingAmount,
-		StartDate:           p.earliestDate,
-		EndDate:             p.latestDate,
+		TransactionCount: len(p.rows),
+		ImportSummary: cliproto.ImportSummary{
+			ExpenseCount:        p.expenseCount,
+			ExpenseTotalMilli:   p.expenseTotal,
+			IncomeCount:         p.incomeCount,
+			IncomeTotalMilli:    p.incomeTotal,
+			OpeningBalanceMilli: p.openingAmount,
+			StartDate:           p.earliestDate,
+			EndDate:             p.latestDate,
+		},
 	}
 }
 
