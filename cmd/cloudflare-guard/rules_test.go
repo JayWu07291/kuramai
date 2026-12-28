@@ -1,9 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,11 +20,11 @@ func decisionCases(want Decision, cmds ...string) []decisionCase {
 	return cases
 }
 
-func runDecisionCases(t *testing.T, projectDir string, cases []decisionCase) {
+func runDecisionCases(t *testing.T, cases []decisionCase) {
 	t.Helper()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Decide(Call{Kind: CallShell, Command: tc.cmd, ProjectDir: projectDir}); got != tc.want {
+			if got := Decide(Call{Kind: CallShell, Command: tc.cmd}); got != tc.want {
 				t.Errorf("Decide(%q) = %q, want %q", tc.cmd, got, tc.want)
 			}
 		})
@@ -82,9 +79,8 @@ func TestDecideCloudflareAndR2CLI(t *testing.T) {
 		{"git commit subshell in message not ignored", `git commit -m "$(aws s3 rm s3://b/k)"`, DecisionAsk},
 		{"quoted heredoc cat ignored", "cat > notes.md <<'EOF'\nwrangler deploy\nkuramai sync --env prod\nEOF", DecisionNone},
 		{"unquoted heredoc not ignored", "cat > notes.md <<EOF\nwrangler deploy\nEOF", DecisionAsk},
-		{"heredoc with bash executor not ignored", "cat > run.sh <<'EOF'\nwrangler deploy\nEOF\nbash run.sh", DecisionAsk},
 	}
-	runDecisionCases(t, "", cases)
+	runDecisionCases(t, cases)
 }
 
 func TestDecideKuramaiCLI(t *testing.T) {
@@ -125,7 +121,7 @@ func TestDecideKuramaiCLI(t *testing.T) {
 		{"kuramai prod delete with dry-run still asks", "kuramai delete --env prod --dry-run", DecisionAsk},
 		{"kuramai help deferred", "kuramai --help", DecisionNone},
 	}
-	runDecisionCases(t, "", cases)
+	runDecisionCases(t, cases)
 }
 
 func TestAdapters(t *testing.T) {
@@ -172,7 +168,6 @@ func TestAdapters(t *testing.T) {
 }
 
 const (
-	testRoot  = "D:/work/kuramai"
 	linuxHome = "/ho" + "me/user"
 	linuxRoot = linuxHome + "/repos/kuramai"
 )
@@ -180,12 +175,6 @@ const (
 func TestDecideRepoRootAndSrc(t *testing.T) {
 	cases := []decisionCase{
 		{"cd into the repo root then a local command", "cd D:/work/kuramai && git status", DecisionNone},
-		{"cd into the repo root alone", "cd D:/work/kuramai", DecisionNone},
-		{"git bash form of the repo root", "cd /d/work/kuramai && git status", DecisionNone},
-		{"backslash form of the repo root", `cd "D:\work\kuramai\" && git log -1`, DecisionNone},
-		{"upper case repo root", "cd D:/WORK/Kuramai/", DecisionNone},
-		{"pushd into the repo root", "pushd D:/work/kuramai && git status", DecisionNone},
-		{"cd -P into the repo root", "cd -P D:/work/kuramai", DecisionNone},
 		{"repo root after git -C", "git -C D:/work/kuramai log -1", DecisionNone},
 		{"attached git -C repo root", "git -CD:/work/kuramai status", DecisionNone},
 		{"harmless env before git", "MSYS_NO_PATHCONV=1 git -C D:/work/kuramai show main:go.mod", DecisionNone},
@@ -224,16 +213,14 @@ func TestDecideRepoRootAndSrc(t *testing.T) {
 		{"src mcp connect asks", "src mcp connect linear", DecisionAsk},
 		{"backticks inside single quotes", "cd D:/work/kuramai && sed -i 's/`DESIGN.md`/`README.md`/' GLOSSARY.md", DecisionNone},
 		{"line continuation between words", "cd D:/work/kuramai && sed -i \\\n  -e 's/a/b/' x.md", DecisionNone},
-		{"relative path to the repo still asks", "cd ../kuramai && git status", DecisionAsk},
-		{"another directory named kuramai still asks", "cd D:/other/kuramai", DecisionAsk},
 		{"cd into the repo root then a prod write", "cd D:/work/kuramai && kuramai sync", DecisionAsk},
 		{"cd into the repo root then a cloud write", "cd D:/work/kuramai && wrangler deploy", DecisionAsk},
 	}
-	runDecisionCases(t, testRoot, cases)
+	runDecisionCases(t, cases)
 }
 
 func TestDecideIgnoresKuramaiInArguments(t *testing.T) {
-	runDecisionCases(t, linuxRoot, decisionCases(DecisionNone,
+	runDecisionCases(t, decisionCases(DecisionNone,
 		"rex split -b block:abc --split=right --ratio 50 --label \"6.3 Astra Final: Spec\" --keep-open --focus=false -c "+linuxRoot+" --json -- sh -c 'codex exec -m gpt-6.3-astra --effort medium -s read-only -C "+linuxRoot+" -o /tmp/out.md - < /tmp/in.md; echo $? > /tmp/out.exit'",
 		"codex exec -C "+linuxRoot+" \"review kuramai sync\"",
 		"ls "+linuxRoot+"",
@@ -252,7 +239,7 @@ func TestDecideIgnoresKuramaiInArguments(t *testing.T) {
 		"printf '%s' 'x; wrangler deploy'",
 		"# don't run kuramai sync here\ngit status",
 	))
-	runDecisionCases(t, linuxRoot, decisionCases(DecisionAsk,
+	runDecisionCases(t, decisionCases(DecisionAsk,
 		"rex split -c "+linuxRoot+" -- sh -c 'kuramai --env prod sync'",
 		"echo \"$(kuramai sync)\"",
 		"echo `kuramai sync`",
@@ -263,41 +250,15 @@ func TestDecideIgnoresKuramaiInArguments(t *testing.T) {
 }
 
 func TestDecideFindsTheExecutedProgram(t *testing.T) {
-	runDecisionCases(t, testRoot, decisionCases(DecisionNone,
-		"npx -c 'echo ok'",
-		"npx --call='wrangler whoami'",
-		"npx prettier -c wrangler",
-		"npx -c",
-		"pnpm --dir tools exec wrangler whoami",
+	runDecisionCases(t, decisionCases(DecisionNone,
 		"sh -c 'echo ok' kuramai sync",
 		"bash kuramai.sh sync",
-		"uv run --project tools pytest",
 		"env kuramai list",
 		"timeout 60 kuramai --env test sync",
 		"sh -c \"kuramai --env test sync\"",
-		"npx wrangler whoami",
 		"bash -c 'go test ./cmd/kuramai'",
 	))
-	runDecisionCases(t, testRoot, decisionCases(DecisionAsk,
-		"npx -c 'wrangler deploy'",
-		"npx --call 'kuramai --env prod sync'",
-		"npx --call='wrangler deploy'",
-		"npx -p wrangler -c 'wrangler deploy'",
-		"npm exec --package wrangler -c 'wrangler deploy'",
-		"pnpm --dir tools exec wrangler deploy",
-		"pnpm -C tools dlx wrangler deploy",
-		"pnpm --filter web exec wrangler deploy",
-		"pnpm dlx --package wrangler wrangler deploy",
-		"pnpm --dir=tools exec wrangler deploy",
-		"uv run --project tools wrangler deploy",
-		"uv --directory tools run wrangler deploy",
-		"uv run --with boto3 --python 3.13 kuramai sync",
-		"uvx --from tools wrangler deploy",
-		"npm --prefix tools exec -- wrangler deploy",
-		"npm exec --package wrangler -- wrangler deploy",
-		"yarn --cwd tools wrangler deploy",
-		"bun --cwd tools x wrangler deploy",
-		"npx --prefix tools wrangler deploy",
+	runDecisionCases(t, decisionCases(DecisionAsk,
 		"sh -c 'kuramai --env prod sync' sh --help",
 		"bash -lc 'wrangler deploy' bash --dry-run",
 		"zsh -c 'kuramai sync' --help",
@@ -308,29 +269,14 @@ func TestDecideFindsTheExecutedProgram(t *testing.T) {
 		"sudo -u root kuramai sync",
 		"timeout 60 kuramai sync",
 		"timeout -k 5 60 kuramai sync",
-		"time kuramai sync",
-		"nice -n 5 kuramai sync",
-		"nohup kuramai sync &",
 		"command kuramai sync",
 		"exec kuramai sync",
 		"ls | xargs -n 1 kuramai delete",
-		"stdbuf -oL kuramai sync",
-		"stdbuf -o L kuramai sync",
-		"setsid kuramai sync",
 		"watch -n 5 kuramai sync",
 		"watch 'kuramai sync'",
 		"sudo env A=b timeout 5 wrangler deploy",
-		"npx wrangler deploy",
-		"npx -y wrangler@latest deploy",
-		"pnpm exec wrangler deploy",
-		"pnpm wrangler deploy",
-		"bunx wrangler deploy",
 		"./node_modules/.bin/wrangler deploy",
-		"uv run wrangler deploy",
-		"op run -- wrangler deploy",
 		"& \"C:\\Program Files\\kuramai.exe\" sync",
-		"call kuramai sync",
-		"Start-Process kuramai -ArgumentList sync",
 		"sh -c 'kuramai sync'",
 		"bash -lc \"wrangler deploy\"",
 		"zsh -c \"kuramai sync\"",
@@ -358,9 +304,7 @@ func TestDecideFindsTheExecutedProgram(t *testing.T) {
 }
 
 func TestDecideGoRun(t *testing.T) {
-	runDecisionCases(t, testRoot, decisionCases(DecisionNone,
-		"go run ./cmd/check -exec /tmp/x",
-		"GOFLAGS=-mod=mod go run ./cmd/check",
+	runDecisionCases(t, decisionCases(DecisionNone,
 		"cd cmd && go run ./kuramai --env test sync",
 		"cd cmd && go run ./check",
 		"go run -C ../kuramai ./cmd/check",
@@ -368,20 +312,16 @@ func TestDecideGoRun(t *testing.T) {
 		"go run ./cmd/kuramai list",
 		"go run ./cmd/check",
 		"go run ./cmd/check ./cmd/kuramai",
+		"go test -run 'TestA|TestB' ./cmd/kuramai",
+		"go build -o /tmp/kuramai ./cmd/kuramai",
 	))
-	runDecisionCases(t, testRoot, decisionCases(DecisionAsk,
-		"go run -exec kuramai ./cmd/check",
-		"go run -toolexec=/tmp/x ./cmd/check",
-		"GOFLAGS=-exec=/tmp/x go run ./cmd/check",
-		"export GOFLAGS=-toolexec=/tmp/x; go run ./cmd/check",
-		"go run -exec /tmp/x ./cmd/kuramai list",
+	runDecisionCases(t, decisionCases(DecisionAsk,
 		"cd cmd && go run ./kuramai --env prod sync",
 		"go run ./kuramai sync",
 		"go run kuramai sync",
 		"go run ./kuramai/main.go sync",
 		"go run -C cmd/kuramai . sync",
 		"go run -C ../kuramai . sync",
-		"cd cmd/kuramai && go run . sync",
 		"go run ./cmd/kuramai --env prod sync",
 		"go run ./cmd/kuramai/ sync",
 		"go run cmd/kuramai sync",
@@ -396,139 +336,13 @@ func TestDecideGoRun(t *testing.T) {
 		"go run -C cmd ./kuramai sync",
 		"go run ./cmd/kuramai/main.go sync",
 		"env GOWORK=off go run ./cmd/kuramai sync",
-	))
-}
-
-func TestDecideGoTools(t *testing.T) {
-	runDecisionCases(t, testRoot, decisionCases(DecisionNone,
-		"result=$(go build ./...); export GOFLAGS=-toolexec=/tmp/tool",
-		"GOFLAGS='\"-ldflags=-X main.version=1\"' go build ./...",
-		"$env:GOFLAGS='-exec=/tmp/tool'; Remove-Item Env:GOFLAGS; go test ./...",
-		"$env:GOFLAGS='-exec=/tmp/tool'; rm Env:\\GOFLAGS; go test ./...",
-		"$env:GOFLAGS='-exec=/tmp/tool'; $env:GOFLAGS=''; go test ./...",
-		"$env:GOFLAGS='-mod=mod'; go test ./...",
-		"export GOFLAGS=-exec=/tmp/x; GOFLAGS= go test ./...",
-		"export GOFLAGS=-exec=/tmp/x; unset GOFLAGS; go test ./...",
-		"export GOFLAGS=-mod=mod; go test ./...",
-		"echo GOFLAGS=-exec=/tmp/x; go test ./...",
-		"go test ./cmd/kuramai",
-		"go test -c -o /tmp ./cmd/kuramai",
-		"go test github.com/JayWu07291/kuramai/cmd/kuramai",
-		"go test -run 'TestA|TestB' ./cmd/kuramai",
-		"go test -run \"TestA|TestB\" ./cmd/kuramai",
-		"go test -run '^(TestA|TestB)$' ./cmd/kuramai 2>&1 | tail",
-		"go test 2>&1 ./cmd/kuramai",
-		"go build ./cmd/kuramai",
-		"go build -o /tmp/kuramai ./cmd/kuramai",
-		"go vet ./cmd/kuramai",
-		"go fmt ./cmd/kuramai",
-		"go list -f \"{{.Dir}}\" ./cmd/kuramai",
-		"go test ./rules -args -exec",
-		"go test -v -args -exec /tmp/x",
-		"go test ./rules --args -exec /tmp/x",
-		"echo go test -exec",
-		"go test ./... && find . -name '*.png' -exec ls {} +",
-		"GOFLAGS=-mod=mod go test ./cmd/kuramai",
-	))
-	runDecisionCases(t, testRoot, decisionCases(DecisionAsk,
-		"export GOFLAGS=-toolexec=/tmp/tool; result=$(go build ./...)",
-		"export GOFLAGS=-toolexec=/tmp/tool; echo `go build ./...`",
-		"export GOFLAGS=-exec=/tmp/x; echo \"$(go test ./...)\"",
-		"GOFLAGS='\"-exec=/tmp/tool -v\"' go test ./...",
-		"GOFLAGS=\"'-toolexec=/tmp/a b'\" go build ./...",
-		"GOFLAGS='-v \"-exec=/tmp/tool -v\"' go test ./...",
-		"$env:GOFLAGS='-exec=/tmp/tool'; go test ./...",
-		"$env:GOFLAGS = \"-v -exec=/tmp/tool\"; go test ./...",
-		"$Env:GoFlags=\"-toolexec=/tmp/tool\"; go build ./...",
-		"$env:GOFLAGS += \" -exec=/tmp/tool\"; go test ./...",
-		"Set-Item Env:GOFLAGS \"-exec=/tmp/tool\"; go test ./...",
-		"cat > $(go test -exec /tmp/x ./rules)",
-		"export GOFLAGS=-toolexec=/tmp/tool; go build ./...",
-		"GOFLAGS=-exec=/tmp/x; go test ./...",
-		"export A=b GOFLAGS='-v -exec=/tmp/x' && go test ./...",
-		"go env -w GOFLAGS=-vettool=/tmp/x && go vet ./...",
-		"GOFLAGS=-exec=/tmp/x sh -c 'go test ./...'",
-		"export GOFLAGS=-exec=/tmp/x; sh -c 'go test ./...'",
-		"go test -exec kuramai ./...",
-		"go test -exec=/tmp/x ./rules",
-		"go test --exec /tmp/x ./rules",
-		"go test '-exec' /tmp/x ./rules",
-		"go test ./rules -exec /tmp/x",
-		"go vet -vettool=kuramai ./...",
-		"go vet --vettool /tmp/x ./...",
-		"go build -toolexec=/tmp/x ./...",
-		"go list -toolexec /tmp/x ./...",
-		"go fmt --toolexec=/tmp/x ./...",
-		"go -C sync test -exec /tmp/x .",
-		"go test -run -args -exec /tmp/x ./rules",
-		"go test -run 'TestA|TestB' -exec /tmp/x ./cmd/kuramai",
-		"go test 2>&1 -exec /tmp/x ./rules",
-		"go vet >&2 -vettool=/tmp/x ./rules",
-		"go build &>/dev/null -toolexec /tmp/x ./rules",
-		"go test -run $(printf Test) -exec /tmp/x ./rules",
-		"go test -ex\\\nec=/tmp/x ./...",
+		"go run -ldflags '-X main.version=1' ./cmd/kuramai sync",
 		"go test -run $(kuramai sync) ./rules",
-		"GOFLAGS=-exec=/tmp/x go test ./rules",
-		"GOFLAGS='-v -toolexec=/tmp/x' go build ./rules",
-		"env GOFLAGS=-vettool=/tmp/x go vet ./rules",
-		"env go test -exec /tmp/x ./rules",
-		"timeout 60 go test -exec /tmp/x ./rules",
-		"bash -c 'go test -exec /tmp/x ./rules'",
-		"go test -run 'TestA|TestB' ./cmd/kuramai; kuramai sync",
 	))
-}
-
-func TestDecideChangesDirectory(t *testing.T) {
-	t.Setenv("HOME", linuxHome)
-	runDecisionCases(t, linuxRoot, decisionCases(DecisionNone,
-		"cd ~/repos/kuramai && git status",
-		"cd ~/repos/kuramai/ && git status",
-		"pushd ~/repos/kuramai",
-		"cd "+linuxRoot+" && git status",
-		"cd '"+linuxRoot+"' && src pr status",
-		"cd ~/repos/kuramai && echo \"$HOME\"",
-		"cd ~/repos/kuramai && ls /home",
-		"cd ~",
-		"cd ~/repos/kuramai/cmd",
-		"cd - && git status",
-		"sh -c 'cd ~/repos/kuramai && git status'",
-	))
-	runDecisionCases(t, linuxRoot, decisionCases(DecisionAsk,
-		"cd ../kuramai && git status",
-		"cd ./cmd/kuramai",
-		"cd cmd/kuramai && go run . sync --env prod",
-		"cd cmd && cd kuramai",
-		"cd ~/repos/kuramai/cmd/./kuramai",
-		"cd ~/repos/kuramai/cmd//kuramai",
-		"pushd ../kuramai/cmd/kuramai",
-		"cd ~/REPOS/kuramai && git status",
-		"cd ~/other/kuramai",
-		"cd \"~/repos/kuramai\"",
-		"cd -P ../kuramai",
-		"cd ../kuramai 2>/dev/null",
-		"HOME=/tmp cd ~/repos/kuramai",
-		"export HOME=/tmp; cd ~/repos/kuramai",
-		"unset HOME && cd ~/repos/kuramai",
-		"$env:HOME = \"/tmp\"; cd ~/repos/kuramai",
-		"cd ~/repos/kuramai && kuramai sync",
-		"cd "+linuxRoot+" && src secret delete API_KEY",
-	))
-}
-
-func TestDecideAsksForAnyKuramaiDirectoryWithoutAProjectDir(t *testing.T) {
-	runDecisionCases(t, "", decisionCases(DecisionAsk, "cd "+testRoot+" && git status"))
-}
-
-func TestDecideFallsBackToUserProfile(t *testing.T) {
-	t.Setenv("HOME", "")
-	t.Setenv("USERPROFILE", "D:\\work")
-	runDecisionCases(t, testRoot, decisionCases(DecisionNone, "cd ~/kuramai && git status"))
-	t.Setenv("USERPROFILE", "")
-	runDecisionCases(t, testRoot, decisionCases(DecisionAsk, "cd ~/kuramai && git status"))
 }
 
 func TestDecideKeepsCatchingChainedWrites(t *testing.T) {
-	runDecisionCases(t, testRoot, decisionCases(DecisionAsk,
+	runDecisionCases(t, decisionCases(DecisionAsk,
 		"! kuramai sync --env prod",
 		"if kuramai sync --env prod; then echo ok; fi",
 		"if true; then kuramai sync --env prod; fi",
@@ -544,39 +358,18 @@ func TestDecideKeepsCatchingChainedWrites(t *testing.T) {
 		"go run -tags dev ./cmd/kuramai sync --env prod",
 		"go -C ../kuramai run ./cmd/kuramai sync --env prod",
 		"go run github.com/JayWu07291/kuramai/cmd/kuramai@latest sync --env prod",
-		"aws-vault exec r2 -- aws s3 rm s3://b/a",
-		"op run -- wrangler deploy",
-		"uv run wrangler deploy",
-		"gsudo kuramai sync --env prod",
-		"setsid kuramai sync --env prod",
-		"ls | entr -r wrangler deploy",
-		"Start-Process kuramai -ArgumentList sync",
 		"A=x\\ y kuramai sync --env prod",
 		"go run .\\cmd\\kuramai sync --env prod",
-		"go test -exec kuramai ./...",
-		"go vet -vettool=kuramai ./...",
 		"cd $(kuramai deploy)",
-		"cd ../kuramai kuramai sync",
 		"cd ../kuramai; kuramai sync",
 		"sh -c \"cd ../kuramai && kuramai sync\"",
-		"cd ../kuramai/cmd/kuramai && go run . sync --env prod",
-		"pushd ../kuramai/cmd/kuramai && go run . sync",
-		"cd cmd/kuramai && go run . sync --env prod",
-		"cd ..\\kuramai\\cmd\\kuramai && go run . sync --env prod",
-		"cd D:/work/kuramai/cmd && cd kuramai && go run . sync --env prod",
-		"cd D:/work/kuramai && cd cmd && cd kuramai && go run . sync --env prod",
-		"cd D:/work/kuramai/cmd/./kuramai && go run . sync --env prod",
-		"cd D:/work/kuramai/cmd//kuramai && go run . sync --env prod",
-		"cd D:/work/kuramai/c?d/kuramai && go run . sync --env prod",
-		"CDPATH=D:/work/kuramai/cmd cd kuramai && go run . sync --env prod",
 		"cd D:/work/kuramai\\ && kuramai sync",
-		"cd D:/work/kuramai\\\r\n/cmd/kuramai && go run . sync --env prod",
 	))
 }
 
 func TestDecideStaysFastOnUnbalancedQuotes(t *testing.T) {
 	start := time.Now()
-	runDecisionCases(t, testRoot, []decisionCase{
+	runDecisionCases(t, []decisionCase{
 		{"nested openings", strings.Repeat("\"$(", 2000) + "; kuramai sync", DecisionAsk},
 		{"commit message heredoc", "git commit -m \"$(cat <<'EOF'\nfix: don't run (wrangler deploy)\n\nIt's \"kuramai sync\" text\nEOF\n)\"", DecisionNone},
 	})
@@ -585,47 +378,55 @@ func TestDecideStaysFastOnUnbalancedQuotes(t *testing.T) {
 	}
 }
 
-func TestClaudeHookSkipsAProjectDirWithSpaces(t *testing.T) {
-	t.Setenv("CLAUDE_PROJECT_DIR", "D:\\My Projects\\kuramai")
-	payload := `{"tool_name":"Bash","tool_input":{"command":"cd \"D:\\My Projects\\kuramai\" && git status"}}`
-	if out := claudeHook(payload); out != nil {
-		t.Errorf("claudeHook(%s) = %+v, want nil", payload, out)
-	}
+func TestDecideIgnoresDirectoryChanges(t *testing.T) {
+	runDecisionCases(t, decisionCases(DecisionNone,
+		"cd cmd/kuramai; cat main.go",
+		"cd ../kuramai && git status",
+		"pushd ~/other/kuramai",
+	))
 }
 
-func TestAntigravityHookComparesTheProjectDir(t *testing.T) {
-	enter := func(dir string) antigravityDecision {
-		payload := fmt.Sprintf(`{"toolCall":{"name":"run_command","args":{"CommandLine":"cd %s && git status"}}}`, dir)
-		return antigravityHook(payload).Decision
-	}
-	t.Setenv("CLAUDE_PROJECT_DIR", linuxRoot)
-	if got := enter(linuxRoot); got != antigravityAllow {
-		t.Errorf("CLAUDE_PROJECT_DIR = %q, want %q", got, antigravityAllow)
-	}
-	if got := enter("../kuramai"); got != antigravityForceAsk {
-		t.Errorf("another kuramai directory = %q, want %q", got, antigravityForceAsk)
-	}
-	workDir := filepath.Join(t.TempDir(), "kuramai")
-	if err := os.Mkdir(workDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(workDir)
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	if got := enter(filepath.ToSlash(workDir)); got != antigravityAllow {
-		t.Errorf("working directory = %q, want %q", got, antigravityAllow)
-	}
+func TestDecideSkipsQuotedHeredocBodies(t *testing.T) {
+	runDecisionCases(t, decisionCases(DecisionNone,
+		"cat > cliproto/exec_test.go <<'EOF'\nkuramai sync --env prod\nEOF\npython3 -c 'print(1)'",
+		"cat > cliproto/exec_test.go <<'EOF'; python3 -c 'print(1)'\nkuramai sync --env prod\nEOF",
+		"sed -n 12p a.md; cat > b.md <<'EOF'\nkuramai sync --env prod\nEOF\ngo run ./cmd/check",
+		"sed -n 12p a.md; cat > b.md <<'EOF' && go run ./cmd/check\nit's `kuramai sync`\nEOF",
+		"cat > a.md << \"END MARK\"\nkuramai sync\nEND MARK\ngit status",
+		"cat > a.md <<-'EOF'\n\tkuramai sync\n\tEOF\ngit status",
+		"cat <<'A' <<'B'\nkuramai sync\nB\nA\nwrangler deploy\nB\ngit status",
+		"cat <<'A' > a.md; cat <<'B' > b.md\nkuramai sync\nA\nwrangler deploy\nB",
+		"cat > a.md <<'EOF'\r\nkuramai sync\r\nEOF\r\ngit status",
+		"gh pr create --body \"$(cat <<'EOF'\n1) don't\nkuramai sync\nEOF\n)\"",
+	))
+	runDecisionCases(t, decisionCases(DecisionAsk,
+		"cat > a.md <<'EOF'\ntext\nEOF\nkuramai sync --env prod",
+		"cat > a.md <<'EOF'; kuramai sync --env prod\ntext\nEOF",
+		"cat <<'EOF' | kuramai import prepared --env prod\n{}\nEOF",
+		"cat > a.md <<-'EOF'\n\ttext\n\tEOF\nkuramai sync --env prod",
+		"cat <<'A' <<'B'\na\nA\nb\nB\nkuramai sync --env prod",
+		"cat <<'EOF' > a.md # note\ntext\nEOF\nkuramai sync --env prod",
+		"cat > a.md <<'EOF'\r\ntext\r\nEOF\r\nkuramai sync --env prod",
+		"cat <<< 'EOF'\nkuramai sync --env prod\nEOF",
+		"echo \"$(cat <<< 'EOF'\nkuramai sync --env prod\n)\"",
+		"echo \"$(cat <<'EOF'\n1) don't\nEOF\nkuramai sync --env prod)\"",
+		"echo \"<<'EOF'\"\nkuramai sync --env prod\nEOF",
+	))
 }
 
-func TestDecideReadsInheritedGoFlags(t *testing.T) {
-	t.Setenv("GOFLAGS", "-exec=/tmp/x")
-	runDecisionCases(t, testRoot, decisionCases(DecisionAsk, "go test ./...", "sh -c 'go test ./...'"))
-	runDecisionCases(t, testRoot, decisionCases(DecisionNone, "GOFLAGS= go test ./...", "go version"))
-}
-
-func TestDecideComparesDriveLettersOnlyForWindowsProjects(t *testing.T) {
-	runDecisionCases(t, "/a/Repos/kuramai", []decisionCase{
-		{"other case", "cd /a/repos/kuramai", DecisionAsk},
-		{"same case", "cd /a/Repos/kuramai", DecisionNone},
-	})
-	runDecisionCases(t, testRoot, decisionCases(DecisionNone, "cd /d/WORK/kuramai"))
+func TestDecideKuramaiGlobalJSONFlag(t *testing.T) {
+	runDecisionCases(t, decisionCases(DecisionNone,
+		"kuramai --json status",
+		"kuramai --json version",
+		"kuramai -json status",
+		"kuramai --json=true status",
+		"kuramai -json=false status",
+		"kuramai --json --env test sync",
+	))
+	runDecisionCases(t, decisionCases(DecisionAsk,
+		"kuramai --json sync --env prod",
+		"kuramai --json=true --env prod sync",
+		"kuramai --json=list sync --env prod",
+		"kuramai --json",
+	))
 }

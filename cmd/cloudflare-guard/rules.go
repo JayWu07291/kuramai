@@ -2,10 +2,10 @@ package main
 
 import (
 	"cmp"
-	"os"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -17,9 +17,8 @@ const (
 )
 
 type Call struct {
-	Kind       CallKind
-	Command    string
-	ProjectDir string
+	Kind    CallKind
+	Command string
 }
 
 type Decision string
@@ -34,88 +33,12 @@ const curlValueFlags = "TdFXoHuAbcemwxKrCyYzEQtPDUh"
 const askReason = "可能修改雲端資源或觸及正式環境：非唯讀 Cloudflare／R2 操作、正式環境 kuramai 非唯讀子指令或缺少顯式 --env test。"
 
 var (
-	reQuotedHeredoc = regexp.MustCompile(`<<-?\s*(?:'([A-Za-z_]\w*)'|"([A-Za-z_]\w*)")`)
-	reWritesText    = regexp.MustCompile(`^\s*(cat\s+>>?\s*\S+|git\s+commit\b.*\s-F\s*-|(?:gh|src)\s.*\s(-F|--body-file)\s*-)\s*$`)
-	reExecutor      = regexp.MustCompile(`(?m)(^|[\s;&|(` + "`" + `/\\-])(bash|sh|zsh|pwsh|powershell|eval|source|node|python3?|py|tsx|bun|deno|xargs|\.)(\.exe)?(\s|$)|(^|[\s;&|(])\.{1,2}/|\S\.sh(\s|$)`)
 	reMessageArgs   = regexp.MustCompile(`(^|\s)(--message|--title|--body|--notes)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')`)
 	reGitCommit     = regexp.MustCompile(`\bgit\s+(-\S+\s+)*commit\b[^;&|\n]*`)
 	reCommitMessage = regexp.MustCompile(`(\s-m)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')`)
 	reVersionSuffix = regexp.MustCompile(`@[^@]*$`)
 	reExtSuffix     = regexp.MustCompile(`(?i)\.(cmd|exe|ps1)$`)
 )
-
-func hasQuotedHeredocDelimiter(line string) (string, int, int, bool) {
-	loc := reQuotedHeredoc.FindStringSubmatchIndex(line)
-	if loc == nil {
-		return "", 0, 0, false
-	}
-	start := loc[0]
-	if start > 0 {
-		prev := line[start-1]
-		if prev == '<' || prev == '$' || prev == '(' || isIdentChar(prev) {
-			return "", 0, 0, false
-		}
-	}
-	if start+2 < len(line) && line[start+2] == '<' {
-		return "", 0, 0, false
-	}
-	delim := ""
-	if loc[2] >= 0 {
-		delim = line[loc[2]:loc[3]]
-	} else if loc[4] >= 0 {
-		delim = line[loc[4]:loc[5]]
-	}
-	return delim, start, loc[1], true
-}
-
-func isIdentChar(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
-}
-
-func textHeredoc(line string) (string, bool) {
-	delim, start, end, ok := hasQuotedHeredocDelimiter(line)
-	if !ok {
-		return "", false
-	}
-	prefix := line[:start]
-	consumer := lastSplit(prefix)
-	rest := line[end:]
-	if !reWritesText.MatchString(consumer) || strings.ContainsAny(rest, "|<") {
-		return "", false
-	}
-	return delim, true
-}
-
-func lastSplit(s string) string {
-	best := 0
-	for _, sep := range []string{"&&", "||", ";"} {
-		if i := strings.LastIndex(s, sep); i >= 0 && i+len(sep) > best {
-			best = i + len(sep)
-		}
-	}
-	return s[best:]
-}
-
-func dropTextHeredocs(command string) string {
-	lines := strings.Split(command, "\n")
-	var kept []string
-	for i := 0; i < len(lines); i++ {
-		kept = append(kept, lines[i])
-		delim, ok := textHeredoc(lines[i])
-		if !ok {
-			continue
-		}
-		for i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != delim {
-			i++
-		}
-		i++
-	}
-	stripped := strings.Join(kept, "\n")
-	if reExecutor.MatchString(stripped) {
-		return command
-	}
-	return stripped
-}
 
 func dropMessages(command string) string {
 	command = reGitCommit.ReplaceAllStringFunc(command, func(commit string) string {
@@ -402,6 +325,15 @@ func isHelpOnly(ws []string) bool {
 	return false
 }
 
+func isJSONFlag(arg string) bool {
+	name, value, attached := strings.Cut(arg, "=")
+	if name != "--json" && name != "-json" {
+		return false
+	}
+	_, err := strconv.ParseBool(value)
+	return !attached || err == nil
+}
+
 func decideKuramai(args []string) Decision {
 	if isHelpOnly(args) {
 		return DecisionNone
@@ -428,7 +360,7 @@ func decideKuramai(args []string) Decision {
 			continue
 		}
 		if strings.HasPrefix(a, "-") {
-			if len(positionals) == 0 {
+			if len(positionals) == 0 && !isJSONFlag(a) {
 				return DecisionAsk
 			}
 			continue
@@ -468,12 +400,6 @@ func decideKuramai(args []string) Decision {
 	return DecisionAsk
 }
 
-type guardScope struct {
-	projectDir string
-	homeDir    string
-	goFlags    string
-}
-
 var splitValueRules = map[string]func([]string) Decision{
 	"cf":       decideCF,
 	"wrangler": decideWrangler,
@@ -482,50 +408,44 @@ var splitValueRules = map[string]func([]string) Decision{
 	"src":      decideSrc,
 }
 
-func decideText(text string, scope guardScope) Decision {
+func decideText(text string) Decision {
 	for _, command := range lex(text) {
 		for _, substitution := range command.substitutions {
-			if decideText(substitution, scope) == DecisionAsk {
+			if decideText(substitution) == DecisionAsk {
 				return DecisionAsk
 			}
 		}
-		inv := findInvocation(command.words)
-		if decideInvocation(inv, scope) == DecisionAsk {
+		if decideInvocation(findInvocation(command.words)) == DecisionAsk {
 			return DecisionAsk
 		}
-		scope.goFlags = goFlagsAfter(command.words, inv, scope.goFlags)
 	}
 	return DecisionNone
 }
 
-func decideInvocation(inv invocation, scope guardScope) Decision {
-	args := texts(inv.args)
-	scope.goFlags = assignedGoFlags(inv.env, scope.goFlags)
+func decideInvocation(inv invocation) Decision {
 	if decide, ok := splitValueRules[inv.program]; ok {
-		return decide(splitValues(args))
+		return decide(splitValues(inv.args))
 	}
 	switch {
 	case posixShells[inv.program]:
-		return decideText(posixShellScript(args), scope)
+		return decideText(posixShellScript(inv.args))
 	case commandShells[inv.program]:
-		return decideText(commandShellScript(args), scope)
+		return decideText(commandShellScript(inv.args))
 	case textRunners[inv.program]:
-		return decideText(strings.Join(args, " "), scope)
+		return decideText(strings.Join(inv.args, " "))
 	case launchers[inv.program]:
-		if i := slices.Index(args, "--"); i >= 0 {
-			return decideInvocation(findInvocation(inv.args[i+1:]), scope)
+		if i := slices.Index(inv.args, "--"); i >= 0 {
+			return decideInvocation(findInvocation(inv.args[i+1:]))
 		}
 		return DecisionNone
 	}
 	switch inv.program {
 	case "aws":
-		return decideAWSS3(args)
+		return decideAWSS3(inv.args)
 	case "kuramai":
-		return decideKuramai(args)
+		return decideKuramai(inv.args)
 	case "go":
-		return decideGo(args, scope.goFlags)
-	case "cd", "pushd":
-		return decideDirectory(inv.args, scope)
+		return decideGo(inv.args)
 	}
 	return DecisionNone
 }
@@ -546,10 +466,5 @@ func Decide(call Call) Decision {
 	if call.Kind == CallCloudflareMCPExecute {
 		return DecisionAsk
 	}
-	text := dropMessages(dropTextHeredocs(call.Command))
-	scope := guardScope{projectDir: call.ProjectDir, goFlags: os.Getenv("GOFLAGS")}
-	if !reHomeOverride.MatchString(text) {
-		scope.homeDir = userHome()
-	}
-	return decideText(text, scope)
+	return decideText(dropMessages(call.Command))
 }

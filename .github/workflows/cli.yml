@@ -28,6 +28,11 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
+      - name: 執行 Windows 測試
+        run: |
+          go test -count=1 ./sync ./cliproto ./cmd/kuramai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: 決定版本
         env:
           REF_TYPE: ${{ github.ref_type }}
