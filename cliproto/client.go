@@ -145,6 +145,11 @@ func call[T any](ctx context.Context, c *Client, inv invocation) (Result[T], err
 	if err := json.Unmarshal(env.Data, &res.Data); err != nil {
 		return Result[T]{}, malformed(resp, fmt.Errorf("%w：%w", ErrInvalidOutput, err))
 	}
+	if data, ok := any(res.Data).(interface{ validate() error }); ok {
+		if err := data.validate(); err != nil {
+			return Result[T]{}, malformed(resp, fmt.Errorf("%w：%w", ErrInconsistentEnvelope, err))
+		}
+	}
 	return res, nil
 }
 

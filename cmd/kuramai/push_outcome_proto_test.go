@@ -51,6 +51,29 @@ func TestPushKeepsTheDivergenceWhenTheSyncStateCannotBeSaved(t *testing.T) {
 	})
 }
 
+func TestDivergenceCountsTheTransactionsWrittenAfterItWasDetected(t *testing.T) {
+	h := newWriteHarness(t)
+	h.pair(t)
+	other := h.device(t)
+	other.commitPendingRate(t)
+	other.mustRun(t, "sync")
+	h.commit(t, "test", saveCash())
+	sync := func(want cliproto.Divergence) {
+		t.Helper()
+		_, err := h.client(t).Sync(context.Background(), cliproto.ResolveNone)
+		wantDivergence(t, h.wantCommandError(t, err, cliproto.CodeSyncDiverged, 3), want)
+	}
+	sync(cliproto.Divergence{RemoteSeq: 1, RemoteTxCount: 2})
+
+	if code, out, errOut := h.run(simpleArgs(simpleSource(t, simpleCSV, simpleMap))...); code != 0 {
+		t.Fatalf("匯入 = %d %q %q", code, out, errOut)
+	}
+	sync(cliproto.Divergence{LocalTxCount: 4, RemoteSeq: 1, RemoteTxCount: 2})
+	if code, _, errOut := h.run("sync", "--env", "test"); code != 3 || !strings.Contains(errOut, "本機 seq=0（4 筆存活交易），雲端 seq=1（2 筆存活交易）") {
+		t.Errorf("文字模式 = %d %q", code, errOut)
+	}
+}
+
 func TestTextNeverDeniesAnUploadTheCloudAccepted(t *testing.T) {
 	cases := []struct {
 		name string

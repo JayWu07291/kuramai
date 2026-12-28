@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -497,16 +496,7 @@ func TestSyncCommandDataUsesStableFieldNames(t *testing.T) {
 	} {
 		code, out, errOut := h.run(append([]string{"--env", "test", "--json"}, tc.args...)...)
 		env := mustEnvelope(t, code, out, errOut)
-		var data map[string]json.RawMessage
-		if err := json.Unmarshal(env.Data, &data); err != nil {
-			t.Fatalf("run(%v) = %s（%v）", tc.args, out, err)
-		}
-		var keys []string
-		for key := range data {
-			keys = append(keys, key)
-		}
-		slices.Sort(keys)
-		if !slices.Equal(keys, tc.keys) {
+		if keys := dataKeys(t, env); !slices.Equal(keys, tc.keys) {
 			t.Errorf("run(%v) 欄位 = %v，要 %v", tc.args, keys, tc.keys)
 		}
 	}

@@ -95,9 +95,7 @@ type multiMappedEntry struct {
 	count  int
 }
 
-type simpleAccountingPlan struct {
-	rows               []simpleAccountingRow
-	subcatByRow        []string
+type importTotals struct {
 	expenseCount       int
 	expenseTotal       int64
 	incomeCount        int
@@ -105,8 +103,26 @@ type simpleAccountingPlan struct {
 	earliestDate       string
 	earliestDayStartTW time.Time
 	latestDate         string
-	unmapped           []unmappedEntry
-	multiMapped        []multiMappedEntry
+}
+
+func (t importTotals) importSummary(openingAmount int64) cliproto.ImportSummary {
+	return cliproto.ImportSummary{
+		ExpenseCount:        t.expenseCount,
+		ExpenseTotalMilli:   t.expenseTotal,
+		IncomeCount:         t.incomeCount,
+		IncomeTotalMilli:    t.incomeTotal,
+		OpeningBalanceMilli: openingAmount,
+		StartDate:           t.earliestDate,
+		EndDate:             t.latestDate,
+	}
+}
+
+type simpleAccountingPlan struct {
+	importTotals
+	rows        []simpleAccountingRow
+	subcatByRow []string
+	unmapped    []unmappedEntry
+	multiMapped []multiMappedEntry
 }
 
 func (p *simpleAccountingPlan) openingAmount() int64 {
@@ -115,16 +131,8 @@ func (p *simpleAccountingPlan) openingAmount() int64 {
 
 func (p *simpleAccountingPlan) summary() cliproto.SimpleAccountingSummary {
 	return cliproto.SimpleAccountingSummary{
-		Count: len(p.rows),
-		ImportSummary: cliproto.ImportSummary{
-			ExpenseCount:        p.expenseCount,
-			ExpenseTotalMilli:   p.expenseTotal,
-			IncomeCount:         p.incomeCount,
-			IncomeTotalMilli:    p.incomeTotal,
-			OpeningBalanceMilli: p.openingAmount(),
-			StartDate:           p.earliestDate,
-			EndDate:             p.latestDate,
-		},
+		Count:         len(p.rows),
+		ImportSummary: p.importSummary(p.openingAmount()),
 	}
 }
 

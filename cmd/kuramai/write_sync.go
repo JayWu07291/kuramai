@@ -19,10 +19,17 @@ func (e *syncFailure) Error() string { return e.err.Error() }
 
 func (e *syncFailure) Unwrap() error { return e.err }
 
-func newSyncFailure(ec *envContext, err error, info *kuramaisync.DivergenceInfo) error {
+func newSyncFailure(ctx context.Context, ec *envContext, err error, info *kuramaisync.DivergenceInfo) error {
 	if info == nil && errors.Is(err, kuramaisync.ErrDiverged) {
 		if st, serr := ec.coord.State(); serr == nil {
 			info = st.Divergence
+		}
+	}
+	if info != nil {
+		if count, cerr := ec.store.LiveTxCount(context.WithoutCancel(ctx)); cerr == nil {
+			current := *info
+			current.LocalTxCount = count
+			info = &current
 		}
 	}
 	return &syncFailure{err: err, divergence: info}
@@ -31,9 +38,21 @@ func newSyncFailure(ec *envContext, err error, info *kuramaisync.DivergenceInfo)
 func pull(ctx context.Context, ec *envContext) (kuramaisync.PullResult, error) {
 	res, err := ec.coord.Pull(ctx)
 	if err != nil {
-		return res, newSyncFailure(ec, err, res.Divergence)
+		return res, newSyncFailure(ctx, ec, err, res.Divergence)
 	}
 	return res, nil
+}
+
+func push(ctx context.Context, ec *envContext, uploaded *bool, seq *uint64) error {
+	pushed, err := ec.coord.Push(ctx)
+	*uploaded = pushed.Uploaded
+	if pushed.Seq > 0 {
+		*seq = pushed.Seq
+	}
+	if err != nil {
+		return newSyncFailure(ctx, ec, err, pushed.Divergence)
+	}
+	return nil
 }
 
 func (c *cli) openEnvMaybePull(ctx context.Context, doPull bool) (*envContext, error) {
@@ -84,13 +103,8 @@ func runWrite[T any](
 }
 
 func (c *cli) pushAndEmit(ctx context.Context, ec *envContext, res result) error {
-	pushed, err := ec.coord.Push(ctx)
-	if pushed.Seq > 0 {
-		res.sync.Seq = pushed.Seq
-	}
-	res.sync.Uploaded = pushed.Uploaded
-	if err != nil {
-		return newPushPartial(ec, res, newSyncFailure(ec, err, pushed.Divergence))
+	if err := push(ctx, ec, &res.sync.Uploaded, &res.sync.Seq); err != nil {
+		return newPushPartial(ec, res, err)
 	}
 	c.emit(res)
 	return nil

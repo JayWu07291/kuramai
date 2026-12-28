@@ -4,7 +4,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -89,13 +88,9 @@ func unparsedAfter(fs *flag.FlagSet, args []string, err error) unparsedArgs {
 }
 
 func (c *cli) parseFlags(fs *flag.FlagSet, args []string) error {
-	fs.SetOutput(io.Discard)
-	err := fs.Parse(args)
 	fs.SetOutput(c.d.stderr)
+	err := fs.Parse(args)
 	c.unparsed = unparsedAfter(fs, args, err)
-	if err != nil {
-		fs.Usage()
-	}
 	if errors.Is(err, flag.ErrHelp) {
 		return flag.ErrHelp
 	}

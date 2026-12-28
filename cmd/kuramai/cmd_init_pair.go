@@ -132,7 +132,7 @@ func (c *cli) runRotateKey(ctx context.Context, args []string) error {
 
 	rotation, err := ec.coord.RotateKey(ctx, ak, sk)
 	if err != nil && rotation.RecoveryKey == "" {
-		return newSyncFailure(ec, err, rotation.Divergence)
+		return newSyncFailure(ctx, ec, err, rotation.Divergence)
 	}
 	text := printRotated
 	if err != nil {

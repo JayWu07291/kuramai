@@ -29,6 +29,13 @@ type StatusResult struct {
 	SyncError      *Error     `json:"sync_error,omitempty"`
 }
 
+func (r StatusResult) validate() error {
+	if r.SyncError == nil {
+		return nil
+	}
+	return r.SyncError.validate()
+}
+
 type ListRequest struct {
 	Sync  bool
 	Month string

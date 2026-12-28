@@ -55,7 +55,7 @@ func (c *cli) syncNormal(ctx context.Context, ec *envContext, data *cliproto.Syn
 	if err := c.fillRates(ctx, ec, data); err != nil {
 		return err
 	}
-	return pushSync(ctx, ec, data)
+	return push(ctx, ec, &data.Uploaded, &data.Seq)
 }
 
 func (c *cli) syncForcePush(ctx context.Context, ec *envContext, data *cliproto.SyncRunResult) error {
@@ -75,7 +75,7 @@ func (c *cli) syncForcePush(ctx context.Context, ec *envContext, data *cliproto.
 		data.Seq = pushed.Seq
 	}
 	if err != nil {
-		return newSyncFailure(ec, err, pushed.Divergence)
+		return newSyncFailure(ctx, ec, err, pushed.Divergence)
 	}
 	return nil
 }
@@ -84,31 +84,18 @@ func (c *cli) syncUseRemote(ctx context.Context, ec *envContext, data *cliproto.
 	adopted, err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveUseRemote)
 	data.PullUpdated, data.Seq = adopted.Swapped, adopted.Seq
 	if err != nil {
-		return newSyncFailure(ec, err, nil)
+		return newSyncFailure(ctx, ec, err, nil)
 	}
 	if err := c.fillRates(ctx, ec, data); err != nil || data.FilledRates == 0 {
 		return err
 	}
-	return pushSync(ctx, ec, data)
+	return push(ctx, ec, &data.Uploaded, &data.Seq)
 }
 
 func (c *cli) fillRates(ctx context.Context, ec *envContext, data *cliproto.SyncRunResult) error {
 	filled, err := ledger.FillPendingRates(ctx, ec.store, c.d.rateFetcher(), c.d.now())
 	data.FilledRates = filled
 	return err
-}
-
-func pushSync(ctx context.Context, ec *envContext, data *cliproto.SyncRunResult) error {
-	pushed, err := ec.coord.Push(ctx)
-	data.Uploaded = pushed.Uploaded
-	if err != nil {
-		if pushed.Seq > 0 {
-			data.Seq = pushed.Seq
-		}
-		return newSyncFailure(ec, err, pushed.Divergence)
-	}
-	data.Seq = pushed.Seq
-	return nil
 }
 
 func (c *cli) finishSync(ctx context.Context, ec *envContext, data cliproto.SyncRunResult, err error) error {
@@ -223,10 +210,10 @@ func (c *cli) runSnapshotsRestore(ctx context.Context, args []string) error {
 
 	restored, err := ec.coord.RestoreSnapshot(ctx, *seq, strings.TrimSpace(*recoveryKey))
 	if err != nil && !restored.Uploaded {
-		return newSyncFailure(ec, err, restored.Divergence)
+		return newSyncFailure(ctx, ec, err, restored.Divergence)
 	}
 	if err != nil {
-		err = newSyncFailure(ec, err, nil)
+		err = newSyncFailure(ctx, ec, err, nil)
 	}
 	version, verr := ec.store.LedgerVersion(context.WithoutCancel(ctx))
 	data := cliproto.SnapshotsRestoreResult{RestoredSeq: *seq, Seq: restored.Seq, LedgerVersion: version}

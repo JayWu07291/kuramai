@@ -92,7 +92,33 @@ func TestFlagParseErrorsAreInTraditionalChinese(t *testing.T) {
 		}
 	}
 	code, out, errOut := h.run("version", "--bad")
-	if code != 2 || out != "" || !strings.Contains(errOut, "✗ 不認得的旗標：--bad") || strings.Contains(errOut, "flag provided") {
+	if code != 2 || out != "" || !strings.Contains(errOut, "✗ 不認得的旗標：--bad") {
 		t.Errorf("文字模式 = %d %q %q", code, out, errOut)
+	}
+}
+
+func TestFlagDiagnosticsComeBeforeTheUsageInTextMode(t *testing.T) {
+	const usage = "Usage of kuramai sync:\n"
+	h := newHarness(t)
+	code, out, errOut := h.run("sync", "--env", "test", "--bad")
+	if code != 2 || out != "" || !strings.HasPrefix(errOut, "flag provided but not defined: -bad\n"+usage) ||
+		!strings.HasSuffix(errOut, "✗ 不認得的旗標：--bad\n") || strings.Count(errOut, usage) != 1 {
+		t.Errorf("文字模式 = %d %q %q", code, out, errOut)
+	}
+	code, out, errOut = h.run("sync", "--env", "test", "--bad", "--json")
+	if env := mustEnvelope(t, code, out, errOut); code != 2 || env.Error.Code != cliproto.CodeUsage || env.Error.Message != "不認得的旗標：--bad" {
+		t.Errorf("JSON 模式 = %d %s", code, out)
+	}
+	for _, help := range []string{"-h", "--help"} {
+		code, out, text := h.run("sync", "--env", "test", help)
+		if code != 0 || out != "" || !strings.HasPrefix(text, usage) || strings.Count(text, usage) != 1 || strings.Contains(text, "✗") {
+			t.Errorf("%s 文字模式 = %d %q %q", help, code, out, text)
+		}
+		code, out, errOut := h.run("sync", "--env", "test", "--json", help)
+		env := mustEnvelope(t, code, out, errOut)
+		var data cliproto.HelpResult
+		if err := json.Unmarshal(env.Data, &data); err != nil || code != 0 || data.Help != text {
+			t.Errorf("%s JSON 模式 = %d %s（%v）", help, code, out, err)
+		}
 	}
 }

@@ -161,6 +161,35 @@ func TestClientReportsMalformedResponses(t *testing.T) {
 	}
 }
 
+func TestStatusValidatesTheSyncError(t *testing.T) {
+	const head = `{"protocol_version":1,"outcome":"ok","sync":null,"error":null,"data":{"env":"test","ledger_version":7,"sync_status":"unknown","sync_error":`
+	for _, tc := range []struct {
+		name      string
+		syncError string
+		valid     bool
+	}{
+		{"有效", `{"category":"sync","code":"SYNC_STATE_UNKNOWN","message":"同步狀態不明"}`, true},
+		{"null", `null`, true},
+		{"缺 message", `{"category":"sync","code":"SYNC_STATE_UNKNOWN"}`, false},
+		{"缺 code", `{"category":"sync","message":"x"}`, false},
+		{"未知 category", `{"category":"bogus","code":"FROM_THE_FUTURE","message":"x"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := stubClient(t, &stubRunner{stdout: head + tc.syncError + `}}`}).Status(context.Background(), StatusRequest{})
+			if tc.valid {
+				if err != nil || res.Data.LedgerVersion != 7 || (res.Data.SyncError == nil) != (tc.syncError == "null") {
+					t.Errorf("Status() = %+v（%v）", res, err)
+				}
+				return
+			}
+			var pe *ProtocolError
+			if !errors.As(err, &pe) || !errors.Is(err, ErrInconsistentEnvelope) {
+				t.Errorf("得到 %v，要 ProtocolError 且原因是 %v", err, ErrInconsistentEnvelope)
+			}
+		})
+	}
+}
+
 func TestProtocolErrorDoesNotRepeatStdout(t *testing.T) {
 	_, err := stubClient(t, &stubRunner{stdout: "前導文字 top-secret"}).Version(context.Background())
 	if err == nil || strings.Contains(err.Error(), "secret") {

@@ -29,10 +29,7 @@ type ImportPreparedResult struct {
 }
 
 func (c *Client) ImportPrepared(ctx context.Context, req ImportPreparedRequest) (Result[ImportPreparedResult], error) {
-	args := []string{"import", "prepared", "--file=" + req.File}
-	if req.Sync {
-		args = append(args, "--sync")
-	}
+	args := append([]string{"import", "prepared", "--file=" + req.File}, syncArgs(req.Sync)...)
 	return call[ImportPreparedResult](ctx, c, invocation{args: args})
 }
 

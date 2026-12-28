@@ -81,18 +81,12 @@ type preparedRow struct {
 }
 
 type preparedPlan struct {
-	subcategories      []rules.Subcategory
-	merchants          []rules.Merchant
-	tags               []rules.Tag
-	rows               []preparedRow
-	expenseCount       int
-	expenseTotal       int64
-	incomeCount        int
-	incomeTotal        int64
-	openingAmount      int64
-	earliestDate       string
-	earliestDayStartTW time.Time
-	latestDate         string
+	importTotals
+	subcategories []rules.Subcategory
+	merchants     []rules.Merchant
+	tags          []rules.Tag
+	rows          []preparedRow
+	openingAmount int64
 }
 
 func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
@@ -191,15 +185,7 @@ func (c *cli) commitPrepared(ctx context.Context, ec *envContext, raw preparedIm
 func (p *preparedPlan) totals() cliproto.ImportPreparedTotals {
 	return cliproto.ImportPreparedTotals{
 		TransactionCount: len(p.rows),
-		ImportSummary: cliproto.ImportSummary{
-			ExpenseCount:        p.expenseCount,
-			ExpenseTotalMilli:   p.expenseTotal,
-			IncomeCount:         p.incomeCount,
-			IncomeTotalMilli:    p.incomeTotal,
-			OpeningBalanceMilli: p.openingAmount,
-			StartDate:           p.earliestDate,
-			EndDate:             p.latestDate,
-		},
+		ImportSummary:    p.importSummary(p.openingAmount),
 	}
 }
 

@@ -56,9 +56,5 @@ func (c *Client) PreviewSimpleAccounting(ctx context.Context, src SimpleAccounti
 }
 
 func (c *Client) ImportSimpleAccounting(ctx context.Context, req ImportSimpleAccountingRequest) (Result[SimpleAccountingImport], error) {
-	args := req.args()
-	if req.Sync {
-		args = append(args, "--sync")
-	}
-	return call[SimpleAccountingImport](ctx, c, invocation{args: args})
+	return call[SimpleAccountingImport](ctx, c, invocation{args: req.args(syncArgs(req.Sync)...)})
 }
