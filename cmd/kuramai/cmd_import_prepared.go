@@ -179,8 +179,7 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 
 	pushRes, err := ec.coord.Push(ctx)
 	if err != nil {
-		c.hintIfDiverged(ec, err)
-		return err
+		return newSyncFailure(ec, err, nil)
 	}
 
 	_, _ = fmt.Fprintf(c.d.stdout, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",

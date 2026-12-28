@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"math"
@@ -112,7 +113,7 @@ func (p *simpleAccountingPlan) hasMappingIssues() bool {
 }
 
 func (c *cli) runImport(ctx context.Context, args []string) error {
-	rest, help, err := c.consumeLeadingEnv(args)
+	rest, help, err := c.consumeLeadingGlobals(args)
 	if err != nil {
 		return err
 	}
@@ -120,7 +121,7 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 		_, _ = fmt.Fprintln(c.d.stdout, "用法：")
 		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import simple-accounting --env prod|test --file <csv> --map <json> [--preview]")
 		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import prepared --env prod|test --file <json> [--preview]")
-		return nil
+		return flag.ErrHelp
 	}
 	if len(rest) == 0 {
 		return usageErrorf("import 必須指定子指令：simple-accounting 或 prepared")
@@ -208,8 +209,7 @@ func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) erro
 
 	pushRes, err := ec.coord.Push(ctx)
 	if err != nil {
-		c.hintIfDiverged(ec, err)
-		return err
+		return newSyncFailure(ec, err, nil)
 	}
 
 	_, _ = fmt.Fprintf(c.d.stdout, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",

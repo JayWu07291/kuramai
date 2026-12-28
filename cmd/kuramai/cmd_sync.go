@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"strconv"
@@ -43,11 +44,8 @@ func (c *cli) runSync(ctx context.Context, args []string) error {
 }
 
 func (c *cli) syncNormal(ctx context.Context, ec *envContext) error {
-	pullRes, err := ec.coord.Pull(ctx)
+	pullRes, err := pull(ctx, ec)
 	if err != nil {
-		if errors.Is(err, kuramaisync.ErrDiverged) {
-			c.printDivergenceSummary(ec.env, pullRes.Divergence)
-		}
 		return err
 	}
 	filled, err := ledger.FillPendingRates(ctx, ec.store, c.d.rateFetcher(), c.d.now())
@@ -56,8 +54,7 @@ func (c *cli) syncNormal(ctx context.Context, ec *envContext) error {
 	}
 	pushRes, err := ec.coord.Push(ctx)
 	if err != nil {
-		c.hintIfDiverged(ec, err)
-		return err
+		return newSyncFailure(ec, err, nil)
 	}
 	_, _ = fmt.Fprintf(c.d.stdout, "同步完成（%s）：拉取更新=%t，補算外幣=%d，上傳=%t（seq=%d）\n",
 		ec.env, pullRes.Updated, filled, pushRes.Uploaded, pushRes.Seq)
@@ -77,8 +74,7 @@ func (c *cli) syncForcePush(ctx context.Context, ec *envContext) error {
 		return err
 	}
 	if err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveForcePushLocal); err != nil {
-		c.hintIfDiverged(ec, err)
-		return err
+		return newSyncFailure(ec, err, nil)
 	}
 	after, err := ec.coord.State()
 	if err != nil {
@@ -91,8 +87,7 @@ func (c *cli) syncForcePush(ctx context.Context, ec *envContext) error {
 
 func (c *cli) syncUseRemote(ctx context.Context, ec *envContext) error {
 	if err := ec.coord.ResolveDivergence(ctx, kuramaisync.ResolveUseRemote); err != nil {
-		c.hintIfDiverged(ec, err)
-		return err
+		return newSyncFailure(ec, err, nil)
 	}
 	filled, err := ledger.FillPendingRates(ctx, ec.store, c.d.rateFetcher(), c.d.now())
 	if err != nil {
@@ -107,8 +102,7 @@ func (c *cli) syncUseRemote(ctx context.Context, ec *envContext) error {
 	if filled > 0 {
 		pushRes, err := ec.coord.Push(ctx)
 		if err != nil {
-			c.hintIfDiverged(ec, err)
-			return err
+			return newSyncFailure(ec, err, nil)
 		}
 		uploaded = pushRes.Uploaded
 		seq = pushRes.Seq
@@ -118,34 +112,14 @@ func (c *cli) syncUseRemote(ctx context.Context, ec *envContext) error {
 	return nil
 }
 
-func (c *cli) hintIfDiverged(ec *envContext, err error) {
-	if !errors.Is(err, kuramaisync.ErrDiverged) && !errors.Is(err, kuramaisync.ErrPreconditionFailed) {
-		return
-	}
-	if st, serr := ec.coord.State(); serr == nil {
-		c.printDivergenceSummary(ec.env, st.Divergence)
-	}
-}
-
-func (c *cli) printDivergenceSummary(env string, info *kuramaisync.DivergenceInfo) {
-	if info != nil {
-		_, _ = fmt.Fprintf(c.d.stderr, "版本分歧摘要：本機 seq=%d（%d 筆存活交易），雲端 seq=%d（%d 筆存活交易）\n",
-			info.LocalSeq, info.LocalTxCount, info.RemoteSeq, info.RemotePreview.TxCount)
-		if info.PreviewError != "" {
-			_, _ = fmt.Fprintf(c.d.stderr, "雲端預覽錯誤：%s\n", info.PreviewError)
-		}
-	}
-	_, _ = fmt.Fprintf(c.d.stderr, "請擇一執行：kuramai sync --env %s --resolve use-remote 或 kuramai sync --env %s --resolve force-push\n", env, env)
-}
-
 func (c *cli) runSnapshots(ctx context.Context, args []string) error {
-	rest, help, err := c.consumeLeadingEnv(args)
+	rest, help, err := c.consumeLeadingGlobals(args)
 	if err != nil {
 		return err
 	}
 	if help {
 		_, _ = fmt.Fprintln(c.d.stdout, "用法：kuramai snapshots [list|restore] --env prod|test [旗標]")
-		return nil
+		return flag.ErrHelp
 	}
 	if len(rest) == 0 {
 		return c.runSnapshotsList(ctx, nil)
@@ -243,13 +217,13 @@ func (c *cli) runBackup(ctx context.Context, args []string) error {
 }
 
 func (c *cli) runExport(ctx context.Context, args []string) error {
-	rest, help, err := c.consumeLeadingEnv(args)
+	rest, help, err := c.consumeLeadingGlobals(args)
 	if err != nil {
 		return err
 	}
 	if help {
 		_, _ = fmt.Fprintln(c.d.stdout, "用法：kuramai export csv --env prod|test --out <path>")
-		return nil
+		return flag.ErrHelp
 	}
 	if len(rest) == 0 || rest[0] != "csv" {
 		return usageErrorf("export 目前只支援 csv（用法：kuramai export csv --env prod|test --out <path>）")

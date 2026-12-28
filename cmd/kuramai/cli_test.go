@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/csv"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +29,7 @@ type cliHarness struct {
 	s3Factory func(kuramaisync.S3Config) kuramaisync.S3Client
 	rates     ledger.RateFetcher
 	now       time.Time
+	stdin     io.Reader
 	stdout    bytes.Buffer
 	stderr    bytes.Buffer
 }
@@ -46,13 +48,22 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 }
 
 func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, string) {
+	return h.runWith(ctx, (*cli).run, args...)
+}
+
+func (h *cliHarness) runWith(ctx context.Context, run func(*cli, context.Context, []string) error, args ...string) (int, string, string) {
 	h.stdout.Reset()
 	h.stderr.Reset()
+	stdin := h.stdin
+	if stdin == nil {
+		stdin = strings.NewReader("")
+	}
 	s3Factory := h.s3Factory
 	if s3Factory == nil {
 		s3Factory = kuramaisync.NewS3Client
 	}
 	d := deps{
+		stdin:   stdin,
 		stdout:  &h.stdout,
 		stderr:  &h.stderr,
 		dataDir: func() (string, error) { return h.dir, nil },
@@ -72,7 +83,7 @@ func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, s
 		now:  func() time.Time { return h.now },
 		rand: rand.Reader,
 	}
-	code := execute(ctx, args, d)
+	code := executeWith(ctx, args, d, run)
 	return code, h.stdout.String(), h.stderr.String()
 }
 

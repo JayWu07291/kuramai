@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"slices"
@@ -15,23 +16,6 @@ import (
 )
 
 const defaultListLimit = 50
-
-func (c *cli) openEnvMaybePull(ctx context.Context, pull bool) (*envContext, error) {
-	ec, err := c.openEnv(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if pull {
-		if pullRes, err := ec.coord.Pull(ctx); err != nil {
-			if errors.Is(err, kuramaisync.ErrDiverged) {
-				c.printDivergenceSummary(ec.env, pullRes.Divergence)
-			}
-			ec.close()
-			return nil, err
-		}
-	}
-	return ec, nil
-}
 
 func (c *cli) runList(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai list")
@@ -121,13 +105,13 @@ func (c *cli) runStatus(ctx context.Context, args []string) error {
 }
 
 func (c *cli) runCategories(ctx context.Context, args []string) error {
-	rest, help, err := c.consumeLeadingEnv(args)
+	rest, help, err := c.consumeLeadingGlobals(args)
 	if err != nil {
 		return err
 	}
 	if help {
 		_, _ = fmt.Fprintln(c.d.stdout, "用法：kuramai categories <list|add> --env prod|test [旗標]")
-		return nil
+		return flag.ErrHelp
 	}
 	if len(rest) == 0 {
 		return usageErrorf("categories 需要子指令 list 或 add")
@@ -265,8 +249,7 @@ func (c *cli) runCategoriesAdd(ctx context.Context, args []string) error {
 	}
 	pushRes, err := ec.coord.Push(ctx)
 	if err != nil {
-		c.hintIfDiverged(ec, err)
-		return err
+		return newSyncFailure(ec, err, nil)
 	}
 	_, _ = fmt.Fprintf(c.d.stdout, "已新增子類別 %s（id=%s，主類別=%s/%s，swatch=%d），已上傳快照 seq=%d。\n",
 		sub.Name, sub.ID, cat.Name, cat.Kind, sub.Swatch, pushRes.Seq)

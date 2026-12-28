@@ -13,6 +13,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/JayWu07291/kuramai/cliproto"
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
@@ -22,14 +23,16 @@ import (
 var version = "dev"
 
 const (
-	exitOK         = 0
-	exitErr        = 1
-	exitUsage      = 2
-	exitDiverged   = 3
-	exitAuthFailed = 4
+	exitOK         = cliproto.ExitOK
+	exitErr        = cliproto.ExitError
+	exitUsage      = cliproto.ExitUsage
+	exitDiverged   = cliproto.ExitDiverged
+	exitAuthFailed = cliproto.ExitAuthFailed
+	exitPartial    = cliproto.ExitPartial
 )
 
 type deps struct {
+	stdin       io.Reader
 	stdout      io.Writer
 	stderr      io.Writer
 	dataDir     func() (string, error)
@@ -42,6 +45,7 @@ type deps struct {
 
 func defaultDeps() deps {
 	return deps{
+		stdin:       os.Stdin,
 		stdout:      os.Stdout,
 		stderr:      os.Stderr,
 		dataDir:     defaultDataDir,
@@ -64,7 +68,10 @@ func defaultDataDir() (string, error) {
 	return filepath.Join(base, "kuramai"), nil
 }
 
-type usageError struct{ msg string }
+type usageError struct {
+	msg      string
+	rootHelp bool
+}
 
 func (e usageError) Error() string { return e.msg }
 
@@ -89,12 +96,7 @@ func (e *envFlag) Set(v string) error {
 	return nil
 }
 
-type cli struct {
-	env envFlag
-	d   deps
-}
-
-func (c *cli) consumeLeadingEnv(args []string) ([]string, bool, error) {
+func (c *cli) consumeLeadingGlobals(args []string) ([]string, bool, error) {
 	for len(args) > 0 {
 		a := args[0]
 		switch {
@@ -118,6 +120,11 @@ func (c *cli) consumeLeadingEnv(args []string) ([]string, bool, error) {
 				return nil, false, usageErrorf("%v", err)
 			}
 			args = args[1:]
+		case isJSONFlag(a):
+			if _, err := jsonFlagValue(a); err != nil {
+				return nil, false, usageErrorf("%v", err)
+			}
+			args = args[1:]
 		case strings.HasPrefix(a, "-"):
 			return nil, false, usageErrorf("子指令前不認得的旗標：%s", a)
 		default:
@@ -132,45 +139,27 @@ func main() {
 }
 
 func execute(ctx context.Context, args []string, d deps) int {
-	c := &cli{d: d}
-	rest, help, err := c.consumeLeadingEnv(args)
+	return executeWith(ctx, args, d, (*cli).run)
+}
+
+func executeWith(ctx context.Context, args []string, d deps, run func(*cli, context.Context, []string) error) int {
+	c := newCLI(args, d)
+	return c.finish(run(c, ctx, args))
+}
+
+func (c *cli) run(ctx context.Context, args []string) error {
+	rest, help, err := c.consumeLeadingGlobals(args)
 	if err != nil {
-		_, _ = fmt.Fprintln(d.stderr, "✗", err)
-		return exitUsage
+		return err
 	}
 	if help {
-		printRootHelp(d.stdout)
-		return exitOK
+		printRootHelp(c.d.stdout)
+		return flag.ErrHelp
 	}
 	if len(rest) == 0 {
-		printRootHelp(d.stderr)
-		return exitUsage
+		return usageError{msg: "必須指定子指令（執行 kuramai help 查看可用指令）", rootHelp: true}
 	}
-
-	subcmd, subargs := rest[0], rest[1:]
-	switch subcmd {
-	case "help":
-		printRootHelp(d.stdout)
-		return exitOK
-	case "version":
-		if len(subargs) > 0 {
-			_, _ = fmt.Fprintf(d.stderr, "✗ version 不接受額外參數：%v\n", subargs)
-			return exitUsage
-		}
-		_, _ = fmt.Fprintf(d.stdout, "kuramai %s\n", version)
-		return exitOK
-	}
-
-	err = c.dispatch(ctx, subcmd, subargs)
-	if err == nil {
-		return exitOK
-	}
-	if errors.Is(err, flag.ErrHelp) {
-		return exitOK
-	}
-	_, _ = fmt.Fprintln(d.stderr, "✗", err)
-	c.printErrorHint(err)
-	return classifyExit(err)
+	return c.dispatch(ctx, rest[0], rest[1:])
 }
 
 func (c *cli) printErrorHint(err error) {
@@ -186,29 +175,13 @@ func (c *cli) printErrorHint(err error) {
 	}
 }
 
-func classifyExit(err error) int {
-	var ue usageError
-	if errors.As(err, &ue) {
-		return exitUsage
-	}
-	var ie *rules.InputError
-	if errors.As(err, &ie) {
-		return exitUsage
-	}
-	switch {
-	case errors.Is(err, kuramaisync.ErrCorruptRecoveryKey):
-		return exitUsage
-	case errors.Is(err, kuramaisync.ErrAuthFailed):
-		return exitAuthFailed
-	case errors.Is(err, kuramaisync.ErrDiverged), errors.Is(err, kuramaisync.ErrPreconditionFailed):
-		return exitDiverged
-	default:
-		return exitErr
-	}
-}
-
 func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error {
 	switch subcmd {
+	case "help":
+		printRootHelp(c.d.stdout)
+		return flag.ErrHelp
+	case "version":
+		return c.runVersion(args)
 	case "init":
 		return c.runInit(ctx, args)
 	case "pair":
@@ -240,10 +213,11 @@ func (c *cli) newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(c.d.stderr)
 	fs.Var(&c.env, "env", "目標環境：prod 或 test（必填，不讀環境變數）")
+	fs.Bool("json", false, "標準輸出只印出單一 JSON 封套")
 	return fs
 }
 
-func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
+func parseFlags(fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return flag.ErrHelp
@@ -253,8 +227,18 @@ func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
 	if fs.NArg() > 0 {
 		return usageErrorf("不接受多餘參數：%v", fs.Args())
 	}
+	return nil
+}
+
+func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	if c.env.val == "" {
 		return usageErrorf("必須顯式指定 --env prod 或 --env test")
+	}
+	if c.json && !c.jsonReady {
+		return usageErrorf("%s 尚未支援 --json", fs.Name())
 	}
 	return nil
 }
@@ -314,7 +298,7 @@ func (e *envContext) close() {
 }
 
 func printRootHelp(w io.Writer) {
-	_, _ = fmt.Fprintln(w, `用法：kuramai [--env prod|test] <子指令> [旗標]
+	_, _ = fmt.Fprintln(w, `用法：kuramai [--env prod|test] [--json] <子指令> [旗標]
 
 免 --env 指令：
   version                                 顯示版本

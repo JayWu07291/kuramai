@@ -1,0 +1,153 @@
+package cliproto
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"time"
+)
+
+const (
+	defaultExecutable = "kuramai"
+	execWaitDelay     = time.Second
+)
+
+type Env string
+
+const (
+	EnvProd Env = "prod"
+	EnvTest Env = "test"
+)
+
+type Request struct {
+	Args  []string
+	Stdin io.Reader
+}
+
+type Response struct {
+	Stdout   []byte
+	Stderr   []byte
+	ExitCode int
+}
+
+type Runner interface {
+	Run(ctx context.Context, req Request) (Response, error)
+}
+
+type RunnerFunc func(ctx context.Context, req Request) (Response, error)
+
+func (f RunnerFunc) Run(ctx context.Context, req Request) (Response, error) { return f(ctx, req) }
+
+type ExecRunner struct {
+	Path string
+}
+
+func (r ExecRunner) Run(ctx context.Context, req Request) (Response, error) {
+	path := r.Path
+	if path == "" {
+		path = defaultExecutable
+	}
+	var stdout, stderr bytes.Buffer
+	killed := false
+	cmd := exec.CommandContext(ctx, path, req.Args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.WaitDelay = execWaitDelay
+	cmd.Cancel = func() error {
+		err := cmd.Process.Kill()
+		killed = err == nil
+		return err
+	}
+	if err := startWithStdin(cmd, req.Stdin); err != nil {
+		return Response{}, err
+	}
+	err := cmd.Wait()
+	if killed {
+		return Response{}, fmt.Errorf("已中斷 %s，寫入結果不明：%w", path, ctx.Err())
+	}
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		return Response{}, err
+	}
+	return Response{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: cmd.ProcessState.ExitCode()}, nil
+}
+
+func startWithStdin(cmd *exec.Cmd, stdin io.Reader) error {
+	if stdin == nil {
+		return cmd.Start()
+	}
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() {
+		_, _ = io.Copy(pipe, stdin)
+		_ = pipe.Close()
+	}()
+	return nil
+}
+
+type Client struct {
+	env    Env
+	runner Runner
+}
+
+func NewClient(env Env, runner Runner) (*Client, error) {
+	if env != EnvProd && env != EnvTest {
+		return nil, fmt.Errorf("環境必須是 prod 或 test，收到 %q", env)
+	}
+	if runner == nil {
+		runner = ExecRunner{}
+	}
+	return &Client{env: env, runner: runner}, nil
+}
+
+type Result[T any] struct {
+	Outcome Outcome
+	Data    T
+	Sync    *SyncResult
+	Error   *Error
+}
+
+type invocation struct {
+	args  []string
+	input any
+}
+
+func call[T any](ctx context.Context, c *Client, inv invocation) (Result[T], error) {
+	req := Request{Args: append([]string{"--env", string(c.env), "--json"}, inv.args...)}
+	if inv.input != nil {
+		raw, err := marshal(inv.input)
+		if err != nil {
+			return Result[T]{}, fmt.Errorf("編碼請求：%w", err)
+		}
+		req.Args = append(req.Args, "--input", "-")
+		req.Stdin = bytes.NewReader(raw)
+	}
+	resp, err := c.runner.Run(ctx, req)
+	if err != nil {
+		return Result[T]{}, fmt.Errorf("執行 kuramai：%w", err)
+	}
+	env, err := decodeEnvelope(resp)
+	if err != nil {
+		return Result[T]{}, malformed(resp, err)
+	}
+	if env.Outcome == OutcomeError {
+		return Result[T]{}, env.Error
+	}
+	res := Result[T]{Outcome: env.Outcome, Sync: env.Sync, Error: env.Error}
+	if err := json.Unmarshal(env.Data, &res.Data); err != nil {
+		return Result[T]{}, malformed(resp, fmt.Errorf("%w：%w", ErrInvalidOutput, err))
+	}
+	return res, nil
+}
+
+func malformed(resp Response, reason error) *ProtocolError {
+	return &ProtocolError{Reason: reason, ExitCode: resp.ExitCode, Stderr: string(resp.Stderr)}
+}

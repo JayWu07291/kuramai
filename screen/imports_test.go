@@ -2,6 +2,7 @@ package screen_test
 
 import (
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -56,6 +57,19 @@ func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
 	for _, imp := range goList(t, "-f", `{{join .Imports "\n"}}{{"\n"}}{{join .TestImports "\n"}}{{"\n"}}{{join .XTestImports "\n"}}`, "github.com/JayWu07291/kuramai/screen") {
 		if strings.HasPrefix(imp, "github.com/egoist/mygo") && imp != "github.com/egoist/mygo/ui" {
 			t.Errorf("screen 只可匯入 github.com/egoist/mygo/ui，不得直接匯入 %s", imp)
+		}
+	}
+}
+
+func TestCLIProtocolDependsOnlyOnTheStandardLibrary(t *testing.T) {
+	const pkg = "github.com/JayWu07291/kuramai/cliproto"
+	deps := goList(t, "-test", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", pkg)
+	if !slices.Contains(deps, pkg) {
+		t.Fatalf("go list 沒有列出 %s：%v", pkg, deps)
+	}
+	for _, dep := range deps {
+		if !strings.HasPrefix(dep, pkg) && !strings.HasPrefix(dep, "["+pkg) {
+			t.Errorf("cliproto 只可依賴 Go 標準庫，不得依賴 %s", dep)
 		}
 	}
 }
