@@ -318,5 +318,5 @@ func printRootHelp(w io.Writer) {
   list [--sync] [--month YYYY-MM] [--limit N]  列出交易
   status [--sync]                         顯示同步與帳本狀態
   categories list [--sync]                列出主類別與子類別（別名：category list）
-  categories add ...                      新增子類別並上傳（別名：category add）`)
+  categories add ... [--sync]             新增子類別，預設只寫本機（別名：category add）`)
 }

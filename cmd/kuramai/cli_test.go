@@ -729,14 +729,14 @@ func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing
 	}
 }
 
-func TestCategoriesAddDisambiguatesValidatesAndPushesSnapshot(t *testing.T) {
+func TestCategoriesAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T) {
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
 
-	if code, _, _ := h.run("categories", "add", "--env", "test",
+	if code, _, _ := h.run("categories", "add", "--env", "test", "--sync",
 		"--category", "飲食", "--name", "咖啡廳", "--icon", "coffee", "--swatch", "1"); code != exitErr {
-		t.Fatalf("未配對 categories add 應回 %d，收到 %d", exitErr, code)
+		t.Fatalf("未配對 categories add --sync 應回 %d，收到 %d", exitErr, code)
 	}
 
 	if code, _, errOut := h.run("init", "--env", "test",
@@ -755,7 +755,7 @@ func TestCategoriesAddDisambiguatesValidatesAndPushesSnapshot(t *testing.T) {
 		t.Fatalf("swatch 11 應回 %d，收到 %d", exitUsage, code)
 	}
 
-	code, out, errOut := h.run("category", "add", "--env", "test",
+	code, out, errOut := h.run("category", "add", "--env", "test", "--sync",
 		"--category", "其他", "--kind", "income", "--name", "獎金", "--icon", "award", "--swatch", "7")
 	if code != exitOK {
 		t.Fatalf("category add = %d, stderr=%s", code, errOut)
@@ -764,7 +764,7 @@ func TestCategoriesAddDisambiguatesValidatesAndPushesSnapshot(t *testing.T) {
 		t.Errorf("category add 輸出缺少新子類別名稱：%s", out)
 	}
 	if keys := srv.Keys(); len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
-		t.Fatalf("category add 後應上傳 1 份快照，遠端為 %v", keys)
+		t.Fatalf("category add --sync 後應上傳 1 份快照，遠端為 %v", keys)
 	}
 
 	s := openTestStore(t, filepath.Join(h.dir, "test.db"))
