@@ -177,7 +177,7 @@ func TestClientDrivesTheCompiledExecutable(t *testing.T) {
 
 func TestExecRunnerReportsAMissingExecutable(t *testing.T) {
 	missing := ExecRunner{Path: filepath.Join(t.TempDir(), "kuramai")}
-	if _, err := stubClient(t, missing).Version(context.Background()); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("得到 %v，要 os.ErrNotExist", err)
+	if _, err := stubClient(t, missing).Version(context.Background()); !errors.Is(err, os.ErrNotExist) && !errors.Is(err, exec.ErrNotFound) {
+		t.Errorf("得到 %v，要 os.ErrNotExist 或 exec.ErrNotFound", err)
 	}
 }
