@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/JayWu07291/kuramai/cliproto"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -69,6 +70,10 @@ func (k simpleAccountingKey) label() string {
 	return fmt.Sprintf("[%s] %s / %s / %s", kindLabel(k.Kind), k.Major, k.Minor, k.Detail)
 }
 
+func (k simpleAccountingKey) proto() cliproto.SimpleCategory {
+	return cliproto.SimpleCategory{Kind: string(k.Kind), Major: k.Major, Minor: k.Minor, Detail: k.Detail}
+}
+
 type simpleAccountingRow struct {
 	line       int
 	date       string
@@ -108,6 +113,34 @@ func (p *simpleAccountingPlan) openingAmount() int64 {
 	return p.expenseTotal - p.incomeTotal
 }
 
+func (p *simpleAccountingPlan) summary() cliproto.SimpleAccountingSummary {
+	return cliproto.SimpleAccountingSummary{
+		Count:               len(p.rows),
+		ExpenseCount:        p.expenseCount,
+		ExpenseTotalMilli:   p.expenseTotal,
+		IncomeCount:         p.incomeCount,
+		IncomeTotalMilli:    p.incomeTotal,
+		OpeningBalanceMilli: p.openingAmount(),
+		StartDate:           p.earliestDate,
+		EndDate:             p.latestDate,
+	}
+}
+
+func (p *simpleAccountingPlan) preview() cliproto.SimpleAccountingPreview {
+	res := cliproto.SimpleAccountingPreview{
+		SimpleAccountingSummary: p.summary(),
+		Unmapped:                make([]cliproto.UnmappedSimpleCategory, len(p.unmapped)),
+		MultiMapped:             make([]cliproto.MultiMappedSimpleCategory, len(p.multiMapped)),
+	}
+	for i, u := range p.unmapped {
+		res.Unmapped[i] = cliproto.UnmappedSimpleCategory{SimpleCategory: u.key.proto(), Count: u.count}
+	}
+	for i, m := range p.multiMapped {
+		res.MultiMapped[i] = cliproto.MultiMappedSimpleCategory{SimpleCategory: m.key.proto(), SubcategoryIDs: m.subIDs, Count: m.count}
+	}
+	return res
+}
+
 func (p *simpleAccountingPlan) hasMappingIssues() bool {
 	return len(p.unmapped) > 0 || len(p.multiMapped) > 0
 }
@@ -119,7 +152,7 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 	}
 	if help {
 		_, _ = fmt.Fprintln(c.d.stdout, "用法：")
-		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import simple-accounting --env prod|test --file <csv> --map <json> [--preview]")
+		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import simple-accounting --env prod|test --file <csv> --map <json> [--preview | --sync]")
 		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import prepared --env prod|test --file <json> [--preview]")
 		return flag.ErrHelp
 	}
@@ -137,12 +170,17 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 }
 
 func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) error {
+	c.enableJSON()
 	fs := c.newFlagSet("kuramai import simple-accounting")
 	filePath := fs.String("file", "", "簡單記帳 CSV 檔案路徑（必填）")
 	mapPath := fs.String("map", "", "分類對應 JSON 檔案路徑（必填）")
 	preview := fs.Bool("preview", false, "只預覽筆數、合計與分類對應問題，不寫入帳本")
+	doSync := fs.Bool("sync", false, "匯入前先拉取雲端快照，匯入後上傳（預設只寫本機）")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
+	}
+	if *preview && *doSync {
+		return usageErrorf("--preview 不得與 --sync 同時傳入")
 	}
 	if strings.TrimSpace(*filePath) == "" || strings.TrimSpace(*mapPath) == "" {
 		return usageErrorf("import simple-accounting 必須同時提供 --file <csv> 與 --map <json>")
@@ -159,64 +197,67 @@ func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) erro
 	plan := buildSimpleAccountingPlan(rows, mapping)
 
 	if *preview {
-		c.printSimpleAccountingPreview(plan)
+		c.emit(result{data: plan.preview(), text: func(w io.Writer) { c.printSimpleAccountingPreview(w, plan) }})
 		return nil
 	}
 	if plan.hasMappingIssues() {
 		return mappingIssuesError(plan)
 	}
-	if err := c.requirePaired(); err != nil {
-		return err
-	}
+	return runWrite(ctx, c, *doSync, func(ctx context.Context, ec *envContext) (cliproto.SimpleAccountingImport, error) {
+		return c.importSimpleAccounting(ctx, ec, plan)
+	}, c.printSimpleAccountingImport)
+}
 
-	ec, err := c.openEnvMaybePull(ctx, true)
-	if err != nil {
-		return err
-	}
-	defer ec.close()
-
+func (c *cli) importSimpleAccounting(ctx context.Context, ec *envContext, plan *simpleAccountingPlan) (cliproto.SimpleAccountingImport, error) {
+	var none cliproto.SimpleAccountingImport
 	live, err := ec.store.RecentTransactions(ctx, "", 1)
 	if err != nil {
-		return err
+		return none, err
 	}
 	if len(live) > 0 {
-		return fmt.Errorf("帳本已有存活非期初交易，拒絕匯入簡單記帳 CSV")
+		return none, fmt.Errorf("帳本已有存活非期初交易，拒絕匯入簡單記帳 CSV")
 	}
 
 	set, err := ec.store.Settings(ctx)
 	if err != nil {
-		return err
+		return none, err
 	}
 
 	backupPath, err := c.backupLocalDB(ctx, ec)
 	if err != nil {
-		return err
+		return none, err
 	}
 
 	batches, err := c.buildImportBatches(set, plan)
 	if err != nil {
-		return err
+		return none, err
 	}
 
 	now := c.d.now()
 	res, err := ec.store.CommitSequence(ctx, [][]rules.Change{batches.batch1, batches.batch2}, now, rules.Rates{})
 	if err != nil {
 		if line, ok := batches.findFailingRow(set, plan, now); ok {
-			return fmt.Errorf("第 %d 列匯入失敗（已回滾）：%w", line, err)
+			return none, fmt.Errorf("第 %d 列匯入失敗（已回滾）：%w", line, err)
 		}
-		return fmt.Errorf("原子匯入失敗（已回滾）：%w", err)
+		return none, fmt.Errorf("原子匯入失敗（已回滾）：%w", err)
 	}
+	return cliproto.SimpleAccountingImport{
+		SimpleAccountingSummary: plan.summary(),
+		BackupPath:              backupPath,
+		LedgerVersion:           res.LedgerVersion,
+	}, nil
+}
 
-	pushRes, err := ec.coord.Push(ctx)
-	if err != nil {
-		return newSyncFailure(ec, err, nil)
+func (c *cli) printSimpleAccountingImport(w io.Writer, data cliproto.SimpleAccountingImport, sync *cliproto.SyncResult) {
+	_, _ = fmt.Fprintf(w, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",
+		data.Count, data.ExpenseCount, formatMilli(data.ExpenseTotalMilli), data.IncomeCount, formatMilli(data.IncomeTotalMilli), formatMilli(data.OpeningBalanceMilli))
+	_, _ = fmt.Fprintf(w, "本機備份：%s\n", data.BackupPath)
+	if sync != nil && sync.Error == nil {
+		_, _ = fmt.Fprintf(w, "已整批上傳快照 seq=%d（ledger_version=%d）。\n", sync.Seq, data.LedgerVersion)
+		return
 	}
-
-	_, _ = fmt.Fprintf(c.d.stdout, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",
-		len(plan.rows), plan.expenseCount, formatMilli(plan.expenseTotal), plan.incomeCount, formatMilli(plan.incomeTotal), formatMilli(plan.openingAmount()))
-	_, _ = fmt.Fprintf(c.d.stdout, "本機備份：%s\n", backupPath)
-	_, _ = fmt.Fprintf(c.d.stdout, "已整批上傳快照 seq=%d（ledger_version=%d）。\n", pushRes.Seq, res.LedgerVersion)
-	return nil
+	_, _ = fmt.Fprintf(w, "已寫入本機帳本（ledger_version=%d），尚未上傳雲端。不得重新匯入，請執行 kuramai sync --env %s 上傳。\n",
+		data.LedgerVersion, c.env.val)
 }
 
 func (c *cli) backupLocalDB(ctx context.Context, ec *envContext) (string, error) {
@@ -399,7 +440,7 @@ func writeMappingIssues(w io.Writer, p *simpleAccountingPlan) {
 func loadSimpleAccountingMap(path string) (map[simpleAccountingKey][]string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("讀取對應檔 %s：%w", path, err)
+		return nil, usageErrorf("讀取對應檔 %s：%v", path, err)
 	}
 	raw = bytes.TrimPrefix(raw, utf8BOM)
 	var mf simpleAccountingMapFile
@@ -446,7 +487,7 @@ func parseMapKind(raw string) (rules.Kind, error) {
 func parseSimpleAccountingCSV(path string) ([]simpleAccountingRow, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("讀取 CSV %s：%w", path, err)
+		return nil, usageErrorf("讀取 CSV %s：%v", path, err)
 	}
 	raw = bytes.TrimPrefix(raw, utf8BOM)
 	if !utf8.Valid(raw) {
@@ -710,15 +751,15 @@ func buildSimpleAccountingPlan(rows []simpleAccountingRow, mapping map[simpleAcc
 	return p
 }
 
-func (c *cli) printSimpleAccountingPreview(p *simpleAccountingPlan) {
-	_, _ = fmt.Fprintf(c.d.stdout, "簡單記帳匯入預覽（環境：%s）：\n", c.env.val)
-	_, _ = fmt.Fprintf(c.d.stdout, "總筆數：%d 筆（支出 %d 筆，合計 %s；收入 %d 筆，合計 %s）\n",
+func (c *cli) printSimpleAccountingPreview(w io.Writer, p *simpleAccountingPlan) {
+	_, _ = fmt.Fprintf(w, "簡單記帳匯入預覽（環境：%s）：\n", c.env.val)
+	_, _ = fmt.Fprintf(w, "總筆數：%d 筆（支出 %d 筆，合計 %s；收入 %d 筆，合計 %s）\n",
 		len(p.rows), p.expenseCount, formatMilli(p.expenseTotal), p.incomeCount, formatMilli(p.incomeTotal))
-	_, _ = fmt.Fprintf(c.d.stdout, "交易日範圍：%s 至 %s\n", p.earliestDate, p.latestDate)
-	_, _ = fmt.Fprintf(c.d.stdout, "「簡單記帳」期初餘額（歸零用）：%s\n", formatMilli(p.openingAmount()))
+	_, _ = fmt.Fprintf(w, "交易日範圍：%s 至 %s\n", p.earliestDate, p.latestDate)
+	_, _ = fmt.Fprintf(w, "「簡單記帳」期初餘額（歸零用）：%s\n", formatMilli(p.openingAmount()))
 	if !p.hasMappingIssues() {
-		_, _ = fmt.Fprintln(c.d.stdout, "分類對應檢查：全部通過，無漏對或多重對應。")
+		_, _ = fmt.Fprintln(w, "分類對應檢查：全部通過，無漏對或多重對應。")
 		return
 	}
-	writeMappingIssues(c.d.stdout, p)
+	writeMappingIssues(w, p)
 }
