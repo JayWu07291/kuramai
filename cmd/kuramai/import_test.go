@@ -179,7 +179,7 @@ func initPairedTestEnv(t *testing.T, h *cliHarness, srv *r2fake.Server) {
 	}
 }
 
-func TestImportSimpleAccountingRefusesUnpairedMappingIssuesAndNonEmptyLedger(t *testing.T) {
+func TestImportSimpleAccountingRefusesMappingIssuesAndNonEmptyLedger(t *testing.T) {
 	fxDir := t.TempDir()
 	validCSV := writeFixtureFile(t, fxDir, "valid.csv", []byte(
 		"日期,時間,類型,大分類,小分類,細分類,金額,備註\n"+
@@ -195,20 +195,6 @@ func TestImportSimpleAccountingRefusesUnpairedMappingIssuesAndNonEmptyLedger(t *
 			`{"kind":"expense","major":"飲食","minor":"午餐","detail":"","subcategory_id":"dinner"}`+
 			`]}`,
 	))
-
-	t.Run("unpaired R2 returns exit 1 without creating db", func(t *testing.T) {
-		h := newHarness(t)
-		code, _, errOut := h.run("import", "simple-accounting", "--env", "test", "--file", validCSV, "--map", validMap)
-		if code != exitErr {
-			t.Fatalf("未配對 R2 得到 code=%d，要 %d；stderr=%q", code, exitErr, errOut)
-		}
-		if !strings.Contains(errOut, "尚未配對") {
-			t.Errorf("stderr 缺少未配對提示：%q", errOut)
-		}
-		if _, err := os.Stat(filepath.Join(h.dir, "test.db")); !os.IsNotExist(err) {
-			t.Errorf("未配對拒絕時不應建立本機 test.db")
-		}
-	})
 
 	t.Run("unmapped category refuses write", func(t *testing.T) {
 		srv := r2fake.New("kuramai-test", "test-access", time.Now)
@@ -311,9 +297,12 @@ func TestImportSimpleAccountingAtomicImportAndSnapshotPush(t *testing.T) {
 	csvPath := writeFixtureFile(t, fxDir, "import.csv", []byte(csvBody))
 	mapPath := writeFixtureFile(t, fxDir, "map.json", []byte(mapJSON))
 
-	code, out, errOut := h.run("import", "simple-accounting", "--env", "test", "--file", csvPath, "--map", mapPath)
+	code, out, errOut := h.run("import", "simple-accounting", "--env", "test", "--file", csvPath, "--map", mapPath, "--sync")
 	if code != exitOK {
 		t.Fatalf("正式匯入失敗 code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+	if !strings.Contains(out, "已上傳快照 seq=1（ledger_version=1）") {
+		t.Errorf("匯入輸出應回報上傳結果：%s", out)
 	}
 	for _, secret := range []string{"排骨便當", "免費試吃", "一月薪資", "咖哩飯"} {
 		if strings.Contains(out, secret) {
@@ -483,7 +472,7 @@ func TestImportSimpleAccountingPullsRemoteAndAllowsOpeningOrDeletedOnlyLedger(t 
 		`{"mappings":[{"kind":"expense","major":"飲食","minor":"便當","detail":"","subcategory_id":"custom-bento"}]}`,
 	))
 
-	code, _, errOut := hLocal.run("import", "simple-accounting", "--env", "test", "--file", csvPath, "--map", mapPath)
+	code, _, errOut := hLocal.run("import", "simple-accounting", "--env", "test", "--file", csvPath, "--map", mapPath, "--sync")
 	if code != exitOK {
 		t.Fatalf("拉取遠端自訂子類別與僅含期初／軟刪帳本應成功，code=%d stderr=%s", code, errOut)
 	}

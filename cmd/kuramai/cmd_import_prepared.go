@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/JayWu07291/kuramai/cliproto"
 	"github.com/JayWu07291/kuramai/rules"
 )
 
@@ -80,25 +81,19 @@ type preparedRow struct {
 }
 
 type preparedPlan struct {
-	subcategories      []rules.Subcategory
-	merchants          []rules.Merchant
-	tags               []rules.Tag
-	rows               []preparedRow
-	expenseCount       int
-	expenseTotal       int64
-	incomeCount        int
-	incomeTotal        int64
-	openingAmount      int64
-	earliestDate       string
-	earliestDayStartTW time.Time
-	latestDate         string
+	importTotals
+	subcategories []rules.Subcategory
+	merchants     []rules.Merchant
+	tags          []rules.Tag
+	rows          []preparedRow
+	openingAmount int64
 }
 
 func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai import prepared")
 	filePath := fs.String("file", "", "前處理匯入 JSON 檔案路徑（必填）")
-	preview := fs.Bool("preview", false, "只預覽筆數、合計與設定摘要，不寫入帳本")
-	if err := c.parseWithEnv(fs, args); err != nil {
+	mode := addImportModeFlags(fs, "只預覽筆數、合計與設定摘要，不寫入帳本")
+	if err := c.parseImportFlags(fs, args, mode); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*filePath) == "" {
@@ -109,87 +104,96 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-
-	if *preview {
-		defaults := rules.DefaultSettings()
-		plan, err := buildPreparedPlan(raw, defaults)
-		if err != nil {
-			return err
-		}
-		batches, err := c.buildPreparedBatches(defaults, plan)
-		if err != nil {
-			return err
-		}
-		now := c.d.now()
-		l := rules.NewLedger(0, defaults)
-		commit1, err := l.Assemble(rules.AssembleInput{Changes: batches.importChanges, Now: now})
-		if err != nil {
-			return batches.describeFailure(defaults, plan, now, "預覽驗證失敗", err)
-		}
-		l = l.Apply(commit1, 0)
-		if _, err := l.Assemble(rules.AssembleInput{Changes: batches.archiveChanges, Now: now}); err != nil {
-			return fmt.Errorf("預覽驗證失敗（封存帳戶）：%w", err)
-		}
-		c.printPreparedPreview(plan)
-		return nil
+	if mode.preview {
+		return c.previewPrepared(raw)
 	}
+	return runWrite(ctx, c, mode.sync, func(ctx context.Context, ec *envContext) (cliproto.ImportPreparedResult, error) {
+		return c.commitPrepared(ctx, ec, raw)
+	}, c.printPreparedResult)
+}
 
-	if err := c.requirePaired(); err != nil {
-		return err
-	}
-
-	ec, err := c.openEnvMaybePull(ctx, true)
+func (c *cli) previewPrepared(raw preparedImportFile) error {
+	defaults := rules.DefaultSettings()
+	plan, err := buildPreparedPlan(raw, defaults)
 	if err != nil {
 		return err
 	}
-	defer ec.close()
+	batches, err := c.buildPreparedBatches(defaults, plan)
+	if err != nil {
+		return err
+	}
+	now := c.d.now()
+	l := rules.NewLedger(0, defaults)
+	commit1, err := l.Assemble(rules.AssembleInput{Changes: batches.importChanges, Now: now})
+	if err != nil {
+		return batches.describeFailure(defaults, plan, now, "預覽驗證失敗", err)
+	}
+	l = l.Apply(commit1, 0)
+	if _, err := l.Assemble(rules.AssembleInput{Changes: batches.archiveChanges, Now: now}); err != nil {
+		return fmt.Errorf("預覽驗證失敗（封存帳戶）：%w", err)
+	}
+	data := cliproto.ImportPreparedPreview{
+		ImportPreparedTotals: plan.totals(),
+		SubcategoryCount:     len(plan.subcategories),
+		MerchantCount:        len(plan.merchants),
+		TagCount:             len(plan.tags),
+	}
+	c.emit(result{data: data, text: func(w io.Writer) { printPreparedPreview(w, data) }})
+	return nil
+}
 
+func (c *cli) commitPrepared(ctx context.Context, ec *envContext, raw preparedImportFile) (cliproto.ImportPreparedResult, error) {
+	var none cliproto.ImportPreparedResult
 	live, err := ec.store.RecentTransactions(ctx, "", 1)
 	if err != nil {
-		return err
+		return none, err
 	}
 	if len(live) > 0 {
-		return fmt.Errorf("帳本已有存活非期初交易，拒絕匯入前處理資料")
+		return none, fmt.Errorf("帳本已有存活非期初交易，拒絕匯入前處理資料")
 	}
-
 	set, err := ec.store.Settings(ctx)
 	if err != nil {
-		return err
+		return none, err
 	}
 	plan, err := buildPreparedPlan(raw, set)
 	if err != nil {
-		return err
+		return none, err
 	}
-
 	backupPath, err := c.backupLocalDB(ctx, ec)
 	if err != nil {
-		return err
+		return none, err
 	}
-
 	batches, err := c.buildPreparedBatches(set, plan)
 	if err != nil {
-		return err
+		return none, err
 	}
-
 	now := c.d.now()
 	res, err := ec.store.CommitSequence(ctx, [][]rules.Change{batches.importChanges, batches.archiveChanges}, now, rules.Rates{})
 	if err != nil {
-		return batches.describeFailure(set, plan, now, "原子匯入失敗（已回滾）", err)
+		return none, batches.describeFailure(set, plan, now, "原子匯入失敗（已回滾）", err)
 	}
+	return cliproto.ImportPreparedResult{
+		ImportPreparedTotals:  plan.totals(),
+		AddedSubcategoryCount: batches.addedSubcategories,
+		AddedMerchantCount:    batches.addedMerchants,
+		AddedTagCount:         batches.addedTags,
+		BackupPath:            backupPath,
+		LedgerVersion:         res.LedgerVersion,
+	}, nil
+}
 
-	pushRes, err := ec.coord.Push(ctx)
-	if err != nil {
-		c.hintIfDiverged(ec, err)
-		return err
+func (p *preparedPlan) totals() cliproto.ImportPreparedTotals {
+	return cliproto.ImportPreparedTotals{
+		TransactionCount: len(p.rows),
+		ImportSummary:    p.importSummary(p.openingAmount),
 	}
+}
 
-	_, _ = fmt.Fprintf(c.d.stdout, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",
-		len(plan.rows), plan.expenseCount, formatMilli(plan.expenseTotal), plan.incomeCount, formatMilli(plan.incomeTotal), formatMilli(plan.openingAmount))
-	_, _ = fmt.Fprintf(c.d.stdout, "已新增設定：子類別 %d、店家 %d、標籤 %d。\n",
-		batches.addedSubcategories, batches.addedMerchants, batches.addedTags)
-	_, _ = fmt.Fprintf(c.d.stdout, "本機備份：%s\n", backupPath)
-	_, _ = fmt.Fprintf(c.d.stdout, "已整批上傳快照 seq=%d（ledger_version=%d）。\n", pushRes.Seq, res.LedgerVersion)
-	return nil
+func (c *cli) printPreparedResult(w io.Writer, r cliproto.ImportPreparedResult, sync *cliproto.SyncResult) {
+	printImportSummary(w, r.TransactionCount, r.ImportSummary)
+	_, _ = fmt.Fprintf(w, "已新增設定：子類別 %d、店家 %d、標籤 %d。\n",
+		r.AddedSubcategoryCount, r.AddedMerchantCount, r.AddedTagCount)
+	c.printImportStatus(w, r.BackupPath, r.LedgerVersion, sync)
 }
 
 func decodeStrictJSON(data []byte, dst any) error {
@@ -208,7 +212,7 @@ func decodeStrictJSON(data []byte, dst any) error {
 func readPreparedFile(path string) (preparedImportFile, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return preparedImportFile{}, fmt.Errorf("讀取匯入檔 %s：%w", path, err)
+		return preparedImportFile{}, usageErrorf("讀取匯入檔 %s：%v", path, err)
 	}
 	raw = bytes.TrimPrefix(raw, utf8BOM)
 	if !utf8.Valid(raw) {
@@ -474,14 +478,14 @@ func parsePreparedAmount(raw json.RawMessage) (int64, error) {
 	return mag, nil
 }
 
-func (c *cli) printPreparedPreview(p *preparedPlan) {
-	_, _ = fmt.Fprintf(c.d.stdout, "前處理匯入預覽：\n")
-	_, _ = fmt.Fprintf(c.d.stdout, "  總筆數：%d（交易日範圍：%s ～ %s）\n", len(p.rows), p.earliestDate, p.latestDate)
-	_, _ = fmt.Fprintf(c.d.stdout, "  支出：%d 筆，合計 %s\n", p.expenseCount, formatMilli(p.expenseTotal))
-	_, _ = fmt.Fprintf(c.d.stdout, "  收入：%d 筆，合計 %s\n", p.incomeCount, formatMilli(p.incomeTotal))
-	_, _ = fmt.Fprintf(c.d.stdout, "  「簡單記帳」開帳日：%s，期初餘額：%s（匯入後餘額 0）\n", p.earliestDate, formatMilli(p.openingAmount))
-	_, _ = fmt.Fprintf(c.d.stdout, "  宣告設定：子類別 %d、店家 %d、標籤 %d\n", len(p.subcategories), len(p.merchants), len(p.tags))
-	_, _ = fmt.Fprintf(c.d.stdout, "  驗證狀態：已依預設設定完成離線格式與 rules 驗證（正式匯入時會再以同步後的帳本設定重驗）。\n")
+func printPreparedPreview(w io.Writer, p cliproto.ImportPreparedPreview) {
+	_, _ = fmt.Fprintf(w, "前處理匯入預覽：\n")
+	_, _ = fmt.Fprintf(w, "  總筆數：%d（交易日範圍：%s ～ %s）\n", p.TransactionCount, p.StartDate, p.EndDate)
+	_, _ = fmt.Fprintf(w, "  支出：%d 筆，合計 %s\n", p.ExpenseCount, formatMilli(p.ExpenseTotalMilli))
+	_, _ = fmt.Fprintf(w, "  收入：%d 筆，合計 %s\n", p.IncomeCount, formatMilli(p.IncomeTotalMilli))
+	_, _ = fmt.Fprintf(w, "  「簡單記帳」開帳日：%s，期初餘額：%s（匯入後餘額 0）\n", p.StartDate, formatMilli(p.OpeningBalanceMilli))
+	_, _ = fmt.Fprintf(w, "  宣告設定：子類別 %d、店家 %d、標籤 %d\n", p.SubcategoryCount, p.MerchantCount, p.TagCount)
+	_, _ = fmt.Fprintf(w, "  驗證狀態：已依預設設定完成離線格式與 rules 驗證（正式匯入時會再以帳本設定重驗）。\n")
 }
 
 type labeledChange struct {

@@ -919,7 +919,10 @@ func (a *app) resolve(choice ksync.Resolution) {
 		if choice == ksync.ResolveForcePushLocal {
 			settle = b.upload.forceUpload
 		}
-		if err = settle(func() error { return b.coord.ResolveDivergence(ctx, choice) }); err == nil {
+		if err = settle(func() error {
+			_, err := b.coord.ResolveDivergence(ctx, choice)
+			return err
+		}); err == nil {
 			st, stateErr := b.coord.State()
 			if stateErr != nil {
 				log.Print(stateErr)
@@ -997,7 +1000,10 @@ func (a *app) restoreSnapshot(sh *screen.SnapshotSheet) {
 	var err error
 	a.stopPush()
 	a.runNetTask(&a.bg.syncing, func(ctx context.Context, b *backend) {
-		err = b.upload.confirmAndUnblock(func() error { return b.coord.RestoreSnapshot(ctx, sh.Summary.Seq, sh.Key()) })
+		err = b.upload.confirmAndUnblock(func() error {
+			_, err := b.coord.RestoreSnapshot(ctx, sh.Summary.Seq, sh.Key())
+			return err
+		})
 	}, func() {
 		sh.Busy.Set(false)
 		if err != nil {

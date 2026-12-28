@@ -100,10 +100,10 @@ func TestRestoringACorruptOrNewerRealSnapshotLeavesTheLedgerAlone(t *testing.T) 
 	put("0000000002", []byte("not a database at all, just text padding to a page"))
 	put("0000000003", newerSnapshot(t))
 	before := liveCount(t, s)
-	if err := d.coord.RestoreSnapshot(bg, 2, ""); err == nil {
+	if _, err := d.coord.RestoreSnapshot(bg, 2, ""); err == nil {
 		t.Error("還原損毀快照沒有錯誤")
 	}
-	if err := d.coord.RestoreSnapshot(bg, 3, ""); !errors.Is(err, kuramaisync.ErrUnsupportedUserVersion) {
+	if _, err := d.coord.RestoreSnapshot(bg, 3, ""); !errors.Is(err, kuramaisync.ErrUnsupportedUserVersion) {
 		t.Errorf("還原 user_version 2 快照得到 %v，要 ErrUnsupportedUserVersion", err)
 	}
 	if got := liveCount(t, s); got != before {
@@ -225,7 +225,7 @@ func TestPullDivergesWithoutLosingALocalCommitMadeDuringDownload(t *testing.T) {
 	armMu.Lock()
 	armBlock = false
 	armMu.Unlock()
-	if err := phoneCoord.ResolveDivergence(bg, kuramaisync.ResolveUseRemote); err != nil {
+	if _, err := phoneCoord.ResolveDivergence(bg, kuramaisync.ResolveUseRemote); err != nil {
 		t.Fatalf("手動改用雲端失敗：%v", err)
 	}
 	rows, err = phoneStore.Search(bg, "遠端午餐", NoLimit)

@@ -175,12 +175,14 @@ func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
 }`
 	path := writeFixtureFile(t, t.TempDir(), "prepared.json", []byte(body))
 
-	code, out, errOut := h.run("import", "--env", "test", "prepared", "--file", path)
+	code, out, errOut := h.run("import", "--env", "test", "prepared", "--file", path, "--sync")
 	if code != exitOK {
 		t.Fatalf("匯入失敗 code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
-	if !strings.Contains(out, "已匯入 5 筆交易") || !strings.Contains(out, "子類別 2、店家 2、標籤 2") {
-		t.Errorf("輸出不符合預期：\n%s", out)
+	for _, want := range []string{"已匯入 5 筆交易", "子類別 2、店家 2、標籤 2", "已上傳快照 seq=1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("輸出缺少 %q：\n%s", want, out)
+		}
 	}
 	requireSingleBackup(t, h.dir, "test.db.import.*.bak")
 

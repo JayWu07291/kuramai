@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/csv"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +29,7 @@ type cliHarness struct {
 	s3Factory func(kuramaisync.S3Config) kuramaisync.S3Client
 	rates     ledger.RateFetcher
 	now       time.Time
+	stdin     io.Reader
 	stdout    bytes.Buffer
 	stderr    bytes.Buffer
 }
@@ -48,11 +50,16 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, string) {
 	h.stdout.Reset()
 	h.stderr.Reset()
+	stdin := h.stdin
+	if stdin == nil {
+		stdin = strings.NewReader("")
+	}
 	s3Factory := h.s3Factory
 	if s3Factory == nil {
 		s3Factory = kuramaisync.NewS3Client
 	}
 	d := deps{
+		stdin:   stdin,
 		stdout:  &h.stdout,
 		stderr:  &h.stderr,
 		dataDir: func() (string, error) { return h.dir, nil },
@@ -269,8 +276,8 @@ func TestRotateKeyPrintsRecoveryKeyWhenCredSaveFails(t *testing.T) {
 
 	store.saveErr = errors.New("憑證寫入拒絕存取")
 	code, out, errOut := h.run("rotate-key", "--env", "test")
-	if code != exitErr {
-		t.Fatalf("憑證寫入失敗時 rotate-key = %d，要 %d (stdout=%q stderr=%q)", code, exitErr, out, errOut)
+	if code != exitPartial {
+		t.Fatalf("憑證寫入失敗時 rotate-key = %d，要 %d (stdout=%q stderr=%q)", code, exitPartial, out, errOut)
 	}
 	if !strings.Contains(out, "新快照已上傳至 R2") {
 		t.Errorf("rotate-key 失敗輸出缺少「新快照已上傳至 R2」提示：%q", out)
@@ -718,14 +725,14 @@ func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing
 	}
 }
 
-func TestCategoriesAddDisambiguatesValidatesAndPushesSnapshot(t *testing.T) {
+func TestCategoriesAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T) {
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
 
-	if code, _, _ := h.run("categories", "add", "--env", "test",
+	if code, _, _ := h.run("categories", "add", "--env", "test", "--sync",
 		"--category", "飲食", "--name", "咖啡廳", "--icon", "coffee", "--swatch", "1"); code != exitErr {
-		t.Fatalf("未配對 categories add 應回 %d，收到 %d", exitErr, code)
+		t.Fatalf("未配對 categories add --sync 應回 %d，收到 %d", exitErr, code)
 	}
 
 	if code, _, errOut := h.run("init", "--env", "test",
@@ -744,7 +751,7 @@ func TestCategoriesAddDisambiguatesValidatesAndPushesSnapshot(t *testing.T) {
 		t.Fatalf("swatch 11 應回 %d，收到 %d", exitUsage, code)
 	}
 
-	code, out, errOut := h.run("category", "add", "--env", "test",
+	code, out, errOut := h.run("category", "add", "--env", "test", "--sync",
 		"--category", "其他", "--kind", "income", "--name", "獎金", "--icon", "award", "--swatch", "7")
 	if code != exitOK {
 		t.Fatalf("category add = %d, stderr=%s", code, errOut)
@@ -753,7 +760,7 @@ func TestCategoriesAddDisambiguatesValidatesAndPushesSnapshot(t *testing.T) {
 		t.Errorf("category add 輸出缺少新子類別名稱：%s", out)
 	}
 	if keys := srv.Keys(); len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
-		t.Fatalf("category add 後應上傳 1 份快照，遠端為 %v", keys)
+		t.Fatalf("category add --sync 後應上傳 1 份快照，遠端為 %v", keys)
 	}
 
 	s := openTestStore(t, filepath.Join(h.dir, "test.db"))

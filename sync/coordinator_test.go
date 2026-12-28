@@ -292,11 +292,11 @@ func TestRotatingTheKeyOfAnInitialLedgerUploadsTheFirstSnapshot(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	d := w.paired("a")
-	recovery, err := d.coord.RotateKey(bg, "", "")
+	rotation, err := d.coord.RotateKey(bg, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, key, err := DecodeRecoveryKey(recovery)
+	id, key, err := DecodeRecoveryKey(rotation.RecoveryKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,10 +410,17 @@ func TestAnUploadConflictOn412Or409RecordsTheDivergence(t *testing.T) {
 			mustPush(t, a)
 			b.store.commit()
 			b.store.commit()
-			if _, err := b.coord.Push(bg); !errors.Is(err, ErrDiverged) {
+			res, err := b.coord.Push(bg)
+			if !errors.Is(err, ErrDiverged) {
 				t.Fatalf("上傳衝突得到 %v，要 ErrDiverged", err)
 			}
 			st := state(t, b)
+			if res.Uploaded || !reflect.DeepEqual(res.Divergence, st.Divergence) {
+				t.Errorf("上傳結果 %+v，要帶 %+v", res, st.Divergence)
+			}
+			if again, err := b.coord.Push(bg); !errors.Is(err, ErrDiverged) || !reflect.DeepEqual(again.Divergence, st.Divergence) {
+				t.Errorf("分歧中再上傳得到 %+v（%v），要帶 %+v", again, err, st.Divergence)
+			}
 			if st.Status != StatusDiverged || st.Divergence == nil || st.Divergence.RemoteSeq != 2 || st.Divergence.LocalTxCount != 3 {
 				t.Errorf("狀態 %+v", st)
 			}
@@ -443,7 +450,7 @@ func divergedPair(t *testing.T) (*world, *device) {
 func TestResolvingWithTheRemoteBacksUpAndReplacesTheLocalLedger(t *testing.T) {
 	t.Parallel()
 	_, b := divergedPair(t)
-	if err := b.coord.ResolveDivergence(bg, ResolveUseRemote); err != nil {
+	if _, err := b.coord.ResolveDivergence(bg, ResolveUseRemote); err != nil {
 		t.Fatal(err)
 	}
 	if got := b.store.current(); got.Device != "a" || got.Version != 2 {
@@ -460,7 +467,7 @@ func TestResolvingWithTheRemoteBacksUpAndReplacesTheLocalLedger(t *testing.T) {
 func TestResolvingByForcePushUploadsTheLocalLedgerAsTheNextSequence(t *testing.T) {
 	t.Parallel()
 	w, b := divergedPair(t)
-	if err := b.coord.ResolveDivergence(bg, ResolveForcePushLocal); err != nil {
+	if _, err := b.coord.ResolveDivergence(bg, ResolveForcePushLocal); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.remote(3); got.Version != 3 || got.TxCount != 3 {
@@ -776,7 +783,7 @@ func TestRestoringAnOldKeySnapshotUsesTheRecoveryKeyOnceAndUploadsItAsTheNextSeq
 		t.Fatalf("預覽得到 %+v（%v）", p, err)
 	}
 
-	if err := a.coord.RestoreSnapshot(bg, 1, oldRecovery); err != nil {
+	if _, err := a.coord.RestoreSnapshot(bg, 1, oldRecovery); err != nil {
 		t.Fatal(err)
 	}
 	obj, _ := w.srv.Get(snapshotKey(3))
@@ -806,7 +813,7 @@ func TestRestoreRejectsANewerUserVersionWithoutTouchingAnything(t *testing.T) {
 	if !errors.Is(err, ErrUnsupportedUserVersion) || p.UserVersion != 2 {
 		t.Errorf("預覽得到 %+v（%v），要 user_version 2 和 ErrUnsupportedUserVersion", p, err)
 	}
-	if err := d.coord.RestoreSnapshot(bg, 1, ""); !errors.Is(err, ErrUnsupportedUserVersion) {
+	if _, err := d.coord.RestoreSnapshot(bg, 1, ""); !errors.Is(err, ErrUnsupportedUserVersion) {
 		t.Errorf("還原得到 %v，要 ErrUnsupportedUserVersion", err)
 	}
 	if n := len(w.srv.Keys()); n != 1 {
@@ -824,7 +831,7 @@ func TestRestoreKeepsTheLocalLedgerWhenTheUploadFails(t *testing.T) {
 	d := w.paired("a")
 	w.srv.SetAccessKeyID("rotated-access")
 	before := d.store.current()
-	if err := d.coord.RestoreSnapshot(bg, 1, ""); !errors.Is(err, ErrAuthFailed) {
+	if _, err := d.coord.RestoreSnapshot(bg, 1, ""); !errors.Is(err, ErrAuthFailed) {
 		t.Fatalf("還原得到 %v，要 ErrAuthFailed", err)
 	}
 	if got := d.store.current(); got != before {
@@ -841,11 +848,11 @@ func TestRotatingWithANewTokenWorksAfterTheOldTokenIsRevoked(t *testing.T) {
 	mustPush(t, phone)
 	w.srv.SetAccessKeyID("new-access")
 
-	recovery, err := pc.coord.RotateKey(bg, "new-access", "new-secret")
+	rotation, err := pc.coord.RotateKey(bg, "new-access", "new-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, key, err := DecodeRecoveryKey(recovery)
+	id, key, err := DecodeRecoveryKey(rotation.RecoveryKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -947,7 +954,7 @@ func TestRestoreStopsWithoutRequestsAfterA403(t *testing.T) {
 		t.Fatalf("拉取得到 %v，要 ErrAuthFailed", err)
 	}
 	before := len(w.srv.Requests())
-	if err := d.coord.RestoreSnapshot(bg, 1, ""); !errors.Is(err, ErrAuthFailed) {
+	if _, err := d.coord.RestoreSnapshot(bg, 1, ""); !errors.Is(err, ErrAuthFailed) {
 		t.Errorf("還原得到 %v，要 ErrAuthFailed", err)
 	}
 	if after := len(w.srv.Requests()); after != before {
@@ -1071,7 +1078,7 @@ func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
 	}
 
 	commitOnGet = false
-	if err := bCoord.ResolveDivergence(bg, ResolveUseRemote); err != nil {
+	if _, err := bCoord.ResolveDivergence(bg, ResolveUseRemote); err != nil {
 		t.Fatalf("ResolveUseRemote 應無條件替換：%v", err)
 	}
 	st, err = bCoord.State()
