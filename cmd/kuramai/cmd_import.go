@@ -153,7 +153,7 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 	if help {
 		_, _ = fmt.Fprintln(c.d.stdout, "用法：")
 		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import simple-accounting --env prod|test --file <csv> --map <json> [--preview | --sync]")
-		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import prepared --env prod|test --file <json> [--preview]")
+		_, _ = fmt.Fprintln(c.d.stdout, "  kuramai import prepared --env prod|test --file <json> [--preview | --sync]")
 		return flag.ErrHelp
 	}
 	if len(rest) == 0 {
@@ -398,21 +398,6 @@ func (b simpleAccountingBatches) findFailingRow(set rules.Settings, plan *simple
 		}
 	}
 	return 0, false
-}
-
-func (c *cli) requirePaired() error {
-	dir, err := c.d.dataDir()
-	if err != nil {
-		return err
-	}
-	credStore, err := c.d.credStore(dir)
-	if err != nil {
-		return err
-	}
-	if _, err := credStore.Load(c.env.val); err != nil {
-		return err
-	}
-	return nil
 }
 
 func mappingIssuesError(p *simpleAccountingPlan) error {
