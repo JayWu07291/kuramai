@@ -193,8 +193,10 @@ func TestAWriteUploadsThreeSecondsLater(t *testing.T) {
 	openSyncPage(t, a, tt)
 	wantTexts(t, tt, "已同步", "#000001")
 	noTexts(t, tt, "待上傳變更")
-	a.syncNow()
+	tap(t, tt, "立即同步")
 	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "已完成同步", "#000001")
 	if n := len(snapshots(srv)); n != before+1 {
 		t.Errorf("沒有新修改時再同步，雲端有 %d 個快照，要維持 %d 個", n, before+1)
 	}
@@ -203,17 +205,17 @@ func TestAWriteUploadsThreeSecondsLater(t *testing.T) {
 func TestAPairedInitialLedgerUploadsNothing(t *testing.T) {
 	srv, creds := cloud(t)
 	a, tt := pairedApp(t, creds)
-	a.syncNow()
-	a.pushNow()
+	openSyncPage(t, a, tt)
+	tap(t, tt, "立即同步")
 	jobs(a).drain()
+	tt.Frame()
 	if got := snapshots(srv); len(got) != 0 {
 		t.Errorf("初始帳本同步後雲端有快照 %q，要沒有快照", got)
 	}
 	if _, err := os.Stat(stateFileOf(a)); !os.IsNotExist(err) {
 		t.Errorf("初始帳本同步後狀態檔的 Stat 得到 %v，要沒有這個檔案", err)
 	}
-	openSyncPage(t, a, tt)
-	wantTexts(t, tt, "還沒有上傳", "尚未同步")
+	wantTexts(t, tt, "已完成同步", "還沒有上傳", "尚未同步")
 }
 
 func TestTheFirstWriteOfAnyKindUploadsTheFirstSnapshotOnce(t *testing.T) {
@@ -234,11 +236,13 @@ func TestTheFirstWriteOfAnyKindUploadsTheFirstSnapshotOnce(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, creds := cloud(t)
-			a, _ := pairedApp(t, creds)
+			a, tt := pairedApp(t, creds)
 			commitReadingChanges(t, a, tc.change)
+			openSyncPage(t, a, tt)
 			for range 2 {
-				a.syncNow()
+				tap(t, tt, "立即同步")
 				jobs(a).drain()
+				tt.Frame()
 				if got := snapshots(srv); !slices.Equal(got, []string{"snapshots/0000000001.enc"}) {
 					t.Fatalf("同步後雲端快照 = %q，要只有 seq 1", got)
 				}

@@ -7,7 +7,7 @@
 - **Done**: `go run ./cmd/check` green, review has no open spec bugs or standard violations, the PR is open. When a screen changed, also run `KURAMAI_SCREENS=<dir> go test ./app/ios -run TestScreenCheck` and verify its PNGs against `DESIGN.md`.
 - **Device check** (only when the user asks): push the branch to the `github` remote, then dispatch `gh workflow run ios.yml --ref <branch> -f publish=true` to publish 「Kuramai 測試」 to SideStore.
 - **Continue** while the next step needs no input from the user. Put the status and the next action in the same message.
-- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or review hits its 3-round cap. Also stop and ask before deleting real data (a reset of the local or test ledger does not count), force-pushing, changing anything outside the repo, modifying production R2 resources by hand, or dispatching `ios.yml -f publish=true`.
+- **Stop and ask** when the same error survives 3 fixes, a decision belongs to the user, or the Code review stop condition is met. Also stop and ask before deleting real data (a reset of the local or test ledger does not count), force-pushing, changing anything outside the repo, modifying production R2 resources by hand, or dispatching `ios.yml -f publish=true`.
 
 ## Code review
 - Cap review at 3 rounds; if round 3 still has open spec bugs or standard violations, stop and ask the user.
