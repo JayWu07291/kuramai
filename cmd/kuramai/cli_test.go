@@ -204,6 +204,7 @@ func TestInitPairAndRotateKeyFlow(t *testing.T) {
 		t.Fatalf("rotate-key 只給 access-key 得到 %d，要 %d", code, exitUsage)
 	}
 
+	h.commit(t, "test", saveCash())
 	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
 		t.Fatalf("初始 sync = %d, stderr=%s", code, errOut)
 	}
@@ -261,6 +262,7 @@ func TestRotateKeyPrintsRecoveryKeyWhenCredSaveFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeRecoveryKey(old) 失敗：%v", err)
 	}
+	h.commit(t, "test", saveCash())
 	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
 		t.Fatalf("初始 sync = %d, stderr=%s", code, errOut)
 	}
@@ -308,6 +310,19 @@ func openTestStore(t *testing.T, dbPath string) *ledger.Store {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func (h *cliHarness) commit(t *testing.T, env string, changes ...rules.Change) {
+	t.Helper()
+	s := openTestStore(t, filepath.Join(h.dir, env+".db"))
+	_, err := s.Commit(context.Background(), changes, h.now, rules.Rates{})
+	if err := errors.Join(err, s.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func saveCash() rules.Change {
+	return rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "cash", Name: "現金", Kind: rules.AccountCash, Currency: "TWD", Icon: "wallet"}}
 }
 
 func TestSyncPullFillRatesPushNoRecurringAndSeparateEnvStates(t *testing.T) {
@@ -390,6 +405,7 @@ func TestSyncPullFillRatesPushNoRecurringAndSeparateEnvStates(t *testing.T) {
 		"--access-key", "prod-access", "--secret-key", "prod-secret"); code != exitOK {
 		t.Fatalf("init prod = %d, stderr=%s", code, errOut)
 	}
+	h.commit(t, "prod", saveCash())
 	if code, _, errOut := h.run("sync", "--env", "prod"); code != exitOK {
 		t.Fatalf("sync prod = %d, stderr=%s", code, errOut)
 	}
@@ -787,6 +803,7 @@ func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.
 		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
 		t.Fatalf("init = %d, stderr=%s", code, errOut)
 	}
+	h.commit(t, "test", saveCash())
 	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
 		t.Fatalf("初始 sync = %d, stderr=%s", code, errOut)
 	}
@@ -896,6 +913,7 @@ func TestSyncCommandSendsStartAfterOnSubsequentSync(t *testing.T) {
 		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
 		t.Fatalf("init = %d, stderr=%s", code, errOut)
 	}
+	h.commit(t, "test", saveCash())
 	if code, _, errOut := h.run("sync", "--env", "test"); code != exitOK {
 		t.Fatalf("初次 sync = %d, stderr=%s", code, errOut)
 	}
@@ -924,5 +942,110 @@ func TestSyncCommandSendsStartAfterOnSubsequentSync(t *testing.T) {
 	}
 	if listCount != 1 {
 		t.Fatalf("第二次 sync 列舉請求數為 %d，要 1，全部請求=%v", listCount, reqs)
+	}
+}
+
+func TestSyncingAnInitialLedgerUploadsNothingAndWritesNoState(t *testing.T) {
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	h := newHarness(t)
+	initPairedTestEnv(t, h, srv)
+
+	for range 2 {
+		code, out, errOut := h.run("sync", "--env", "test")
+		if code != exitOK || out != "同步完成（test）：拉取更新=false，補算外幣=0，上傳=false（seq=0）\n" {
+			t.Fatalf("初始帳本 sync = %d, stdout=%q, stderr=%q", code, out, errOut)
+		}
+		if keys := srv.Keys(); len(keys) != 0 {
+			t.Errorf("初始帳本 sync 後遠端快照 = %v，要沒有快照", keys)
+		}
+		if _, err := os.Stat(filepath.Join(h.dir, "test.sync_state.json")); !os.IsNotExist(err) {
+			t.Errorf("初始帳本 sync 後同步狀態檔的 Stat 得到 %v，要沒有這個檔案", err)
+		}
+	}
+}
+
+func TestTheFirstWriteOfAnyKindUploadsTheFirstSnapshotOnce(t *testing.T) {
+	now := newHarness(t).now
+	for _, tc := range []struct {
+		name    string
+		changes []rules.Change
+	}{
+		{"交易", []rules.Change{saveCash(), rules.NewTransaction{TxID: "lunch", CreatedAt: now, Entry: rules.Expense{
+			Date: "2026-11-10", Item: "午餐", SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Amount: 120 * rules.AmountScale, Currency: "TWD",
+		}}}},
+		{"付款帳戶", []rules.Change{saveCash()}},
+		{"主類別", []rules.Change{rules.SaveCategory{Category: rules.Category{ID: "pets", Kind: rules.KindExpense, Name: "寵物", Icon: "house", SortOrder: 10}}}},
+		{"子類別", []rules.Change{rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "bento", CategoryID: "food", Kind: rules.KindExpense, Name: "便當", Icon: "utensils", Swatch: 1, SortOrder: 99}}}},
+		{"預算", []rules.Change{rules.SaveBudget{Budget: rules.Budget{Total: 10_000 * rules.AmountScale}}}},
+		{"定期交易", []rules.Change{saveCash(), rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rent", Kind: rules.KindExpense, SubcategoryID: "subscriptions", AccountID: "cash", PaymentMethod: rules.MethodCash,
+			Item: "月費", Amount: 100 * rules.AmountScale, Currency: "TWD", Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{5},
+			StartDate: "2026-11-01", EndKind: rules.EndNever,
+		}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := r2fake.New("kuramai-test", "test-access", time.Now)
+			t.Cleanup(srv.Close)
+			h := newHarness(t)
+			initPairedTestEnv(t, h, srv)
+			h.commit(t, "test", tc.changes...)
+
+			for _, want := range []string{"上傳=true（seq=1）", "上傳=false（seq=1）"} {
+				if code, out, errOut := h.run("sync", "--env", "test"); code != exitOK || !strings.Contains(out, want) {
+					t.Errorf("sync = %d, stdout=%q, stderr=%q，要 %s", code, out, errOut, want)
+				}
+			}
+			if keys := srv.Keys(); len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
+				t.Errorf("遠端快照 = %v，要只有 seq 1", keys)
+			}
+		})
+	}
+}
+
+func TestSyncingAnInitialLedgerAdoptsTheCloudLedger(t *testing.T) {
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	old := newHarness(t)
+	initPairedTestEnv(t, old, srv)
+	old.commit(t, "test", saveCash())
+	if code, _, errOut := old.run("sync", "--env", "test"); code != exitOK {
+		t.Fatalf("舊電腦 sync = %d, stderr=%s", code, errOut)
+	}
+
+	fresh := newHarness(t)
+	fresh.creds = old.creds
+	code, out, errOut := fresh.run("sync", "--env", "test")
+	if code != exitOK || !strings.Contains(out, "拉取更新=true") || !strings.Contains(out, "上傳=false（seq=1）") {
+		t.Fatalf("新電腦 sync = %d, stdout=%q, stderr=%q", code, out, errOut)
+	}
+	s := openTestStore(t, filepath.Join(fresh.dir, "test.db"))
+	set, err := s.Settings(context.Background())
+	_ = s.Close()
+	if err != nil || len(set.PaymentAccounts) != 1 || set.PaymentAccounts[0].ID != "cash" {
+		t.Errorf("新電腦的付款帳戶 = %+v（%v），要雲端的現金帳戶", set.PaymentAccounts, err)
+	}
+}
+
+func TestRotateKeyOnAnInitialLedgerUploadsTheFirstSnapshot(t *testing.T) {
+	srv := r2fake.New("kuramai-test", "test-access", time.Now)
+	t.Cleanup(srv.Close)
+	h := newHarness(t)
+	initPairedTestEnv(t, h, srv)
+
+	code, out, errOut := h.run("rotate-key", "--env", "test")
+	if code != exitOK {
+		t.Fatalf("rotate-key = %d, stderr=%s", code, errOut)
+	}
+	keyID, key, err := kuramaisync.DecodeRecoveryKey(lineWithPrefix(out, "kuramai-key:v1:"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, ok := srv.Get("snapshots/0000000001.enc")
+	if !ok {
+		t.Fatalf("rotate-key 後遠端快照 = %v，要有 seq 1", srv.Keys())
+	}
+	if _, _, err := kuramaisync.OpenSnapshot(obj.Body, map[string][]byte{keyID: key}); err != nil {
+		t.Errorf("新金鑰解不開 seq 1：%v", err)
 	}
 }
