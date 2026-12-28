@@ -507,7 +507,7 @@ func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (Pu
 	if err != nil {
 		return PushResult{}, err
 	}
-	if st.SyncedSeq > 0 && local == st.SyncedLedgerVersion {
+	if local == st.SyncedLedgerVersion {
 		return PushResult{Seq: st.SyncedSeq}, nil
 	}
 	return c.upload(ctx, s, st, st.SyncedSeq+1, opts, false)

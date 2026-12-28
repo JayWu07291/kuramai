@@ -14,6 +14,7 @@
 
 - 製作快照前必須在獨佔鎖內執行 `wal_checkpoint(TRUNCATE)`，並斷言 `busy == 0 && log == checkpointed`。複製完成後立即釋放鎖。
 - `Pull()` 下載途中若本機發生 `Commit`，`VerifyAndSwap` 在 `Store.mu.Lock()` 內比對 `expectedVersion`。版本不符時中止替換並轉入 `StatusDiverged`，防止 TOCTOU 覆寫剛記好的交易。
+- 帳本維持未變更的初始狀態（`ledger_version == 0`）時，`Push()` 不得上傳空快照。使用者首次寫入帳本後，`Push()` 才上傳 `seq=1`。
 - 24 小時節流（`CleanupPending`）減少每次記帳重複呼叫 `ListObjectsV2` 與 `DeleteObject`。iOS 退背景時跳過清理，防止耗盡 `beginBackgroundTask`（約 30 秒）。
 - 清理的 `DeleteObject` 遇 `403` 或任何錯誤皆屬 best-effort，不得誤判為憑證失效。
 - 替換前備份命名為 `*.swap.*.bak`（保留最新 3 份），與 CLI 匯入備份 `*.import.*.bak` 隔離，防止輪轉誤刪匯入備份。

@@ -190,8 +190,60 @@ func TestAWriteUploadsThreeSecondsLater(t *testing.T) {
 	if n := len(snapshots(srv)); n != before+1 {
 		t.Fatalf("3 秒後有 %d 個快照，要 %d 個", n, before+1)
 	}
-	if dirty, err := a.back.unsynced(bg); err != nil || dirty {
-		t.Errorf("上傳後帳本還有沒上傳的修改（%v）", err)
+	openSyncPage(t, a, tt)
+	wantTexts(t, tt, "已同步", "#000001")
+	noTexts(t, tt, "待上傳變更")
+	a.syncNow()
+	jobs(a).drain()
+	if n := len(snapshots(srv)); n != before+1 {
+		t.Errorf("沒有新修改時再同步，雲端有 %d 個快照，要維持 %d 個", n, before+1)
+	}
+}
+
+func TestAPairedInitialLedgerUploadsNothing(t *testing.T) {
+	srv, creds := cloud(t)
+	a, tt := pairedApp(t, creds)
+	a.syncNow()
+	a.pushNow()
+	jobs(a).drain()
+	if got := snapshots(srv); len(got) != 0 {
+		t.Errorf("初始帳本同步後雲端有快照 %q，要沒有快照", got)
+	}
+	if _, err := os.Stat(stateFileOf(a)); !os.IsNotExist(err) {
+		t.Errorf("初始帳本同步後狀態檔的 Stat 得到 %v，要沒有這個檔案", err)
+	}
+	openSyncPage(t, a, tt)
+	wantTexts(t, tt, "還沒有上傳", "尚未同步")
+}
+
+func TestTheFirstWriteOfAnyKindUploadsTheFirstSnapshotOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change rules.Change
+	}{
+		{"交易", spend("lunch-1", today, "lunch", "", 120_000)},
+		{"付款帳戶", rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "wallet", Name: "皮夾", Kind: rules.AccountCash, Currency: "TWD", Icon: "wallet", SortOrder: 9}}},
+		{"主類別", rules.SaveCategory{Category: rules.Category{ID: "living", Kind: rules.KindExpense, Name: "生活", Icon: "house", SortOrder: 9}}},
+		{"子類別", rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "bento", CategoryID: "food", Kind: rules.KindExpense, Name: "便當", Icon: "utensils", Swatch: 1, SortOrder: 9}}},
+		{"預算", rules.SaveBudget{Budget: rules.Budget{Total: 1_000_000}}},
+		{"定期交易", rules.SaveRecurringRule{Rule: rules.RecurringRule{
+			ID: "rent", Kind: rules.KindExpense, SubcategoryID: "lunch", AccountID: "cash", PaymentMethod: rules.MethodCash,
+			Item: "房租", Amount: 1_000_000, Currency: "TWD", Freq: rules.FreqMonthly, Interval: 1, MonthDays: []int{1},
+			StartDate: "2026-12-01", EndKind: rules.EndNever,
+		}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, creds := cloud(t)
+			a, _ := pairedApp(t, creds)
+			commitReadingChanges(t, a, tc.change)
+			for range 2 {
+				a.syncNow()
+				jobs(a).drain()
+				if got := snapshots(srv); !slices.Equal(got, []string{"snapshots/0000000001.enc"}) {
+					t.Fatalf("同步後雲端快照 = %q，要只有 seq 1", got)
+				}
+			}
+		})
 	}
 }
 

@@ -68,13 +68,9 @@ func isServerError(err error) bool {
 
 func isUnconfirmed(err error) bool { return isNetwork(err) || isServerError(err) }
 
-func (g *uploadGuard) send(needed, upload func() (bool, error)) (bool, error) {
+func (g *uploadGuard) send(upload func() (bool, error)) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if ok, err := needed(); err != nil || !ok {
-		g.noteStateLoss(err)
-		return false, err
-	}
 	if g.cause != nil {
 		return false, fmt.Errorf("%w：%w", errUploadAlreadyBlocked, g.cause)
 	}
@@ -230,15 +226,6 @@ func (p syncProbe) apply(st *screen.App, version int64, stampErr error) {
 	}
 }
 
-func (b *backend) unsynced(ctx context.Context) (bool, error) {
-	st, err := b.coord.State()
-	if err != nil {
-		return false, err
-	}
-	v, err := b.store.LedgerVersion(ctx)
-	return v != st.SyncedLedgerVersion, err
-}
-
 type syncDelta struct {
 	ledgerChanged bool
 	syncChanged   bool
@@ -335,13 +322,10 @@ func (b *backend) finishSyncStep(ctx context.Context, step syncStep, d syncDelta
 
 func (b *backend) push(ctx context.Context, opts ksync.PushOptions) (bool, error) {
 	return b.upload.send(func() (bool, error) {
-		p := b.readProbe()
-		if err := p.paused(); err != nil || p.pairing == screen.PairingNone {
-			return false, err
-		}
-		return b.unsynced(ctx)
-	}, func() (bool, error) {
 		res, err := b.coord.PushWithOptions(ctx, opts)
+		if errors.Is(err, ksync.ErrNotPaired) {
+			return false, nil
+		}
 		return res.Uploaded, err
 	})
 }

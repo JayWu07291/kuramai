@@ -201,6 +201,117 @@ func TestPushingUploadsTheNextSequenceOnlyWhenTheLedgerChanged(t *testing.T) {
 	}
 }
 
+func wantNoStateFile(t *testing.T, d *device) {
+	t.Helper()
+	if _, err := os.Stat(d.state); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("同步狀態檔的 Stat 得到 %v，要沒有這個檔案", err)
+	}
+}
+
+func TestAnInitialLedgerIsNotUploadedUntilItsFirstWrite(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.paired("a")
+	for range 2 {
+		if res := mustPush(t, a); res != (PushResult{}) {
+			t.Fatalf("初始帳本上傳得到 %+v，要不上傳且序號 0", res)
+		}
+	}
+	for _, req := range w.srv.Requests() {
+		if strings.HasPrefix(req, "PUT ") {
+			t.Errorf("初始帳本送出了 %s", req)
+		}
+	}
+	wantNoStateFile(t, a)
+
+	a.store.commit()
+	if res := mustPush(t, a); !res.Uploaded || res.Seq != 1 {
+		t.Fatalf("首次寫入後上傳得到 %+v，要上傳序號 1", res)
+	}
+	if got := w.remote(1); got.Version != 1 || got.Device != "a" {
+		t.Errorf("雲端序號 1 是 %+v，要 a 的版本 1", got)
+	}
+	if res := mustPush(t, a); res.Uploaded || res.Seq != 1 {
+		t.Errorf("沒有修改再上傳得到 %+v，要不上傳且序號 1", res)
+	}
+}
+
+func TestAnInitialLedgerReportsWhatBlocksItsUpload(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, d *device)
+		want  error
+	}{
+		{"沒有配對", func(t *testing.T, d *device) {
+			if err := d.creds.Delete("test"); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrNotPaired},
+		{"狀態檔損壞", func(t *testing.T, d *device) { writeRaw(t, d.state, "{") }, ErrStateUnknown},
+		{"版本分歧", func(t *testing.T, d *device) { writeRaw(t, d.state, stateJSON(t, SyncState{Status: StatusDiverged})) }, ErrDiverged},
+		{"憑證失效", func(t *testing.T, d *device) {
+			writeRaw(t, d.state, stateJSON(t, SyncState{Status: StatusAuthFailed403}))
+		}, ErrAuthFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			d := w.paired("a")
+			tc.setup(t, d)
+			before := len(w.srv.Requests())
+			if res, err := d.coord.Push(bg); !errors.Is(err, tc.want) || res.Uploaded {
+				t.Errorf("上傳得到 %+v（%v），要 %v", res, err, tc.want)
+			}
+			if n := len(w.srv.Requests()); n != before {
+				t.Errorf("受阻擋的上傳連了雲端 %d 次", n-before)
+			}
+		})
+	}
+}
+
+func TestAnInitialLedgerPullsTheCloudLedgerWithoutDiverging(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	d := w.paired("a")
+	if res := mustPush(t, d); res.Uploaded {
+		t.Fatalf("初始帳本上傳得到 %+v，要不上傳", res)
+	}
+	w.seed(4, fakeLedger{UserVersion: 1, Version: 7, TxCount: 7, Device: "cloud"}, t0)
+	if res, err := d.coord.Pull(bg); err != nil || !res.Updated || res.RemoteSeq != 4 {
+		t.Fatalf("拉取得到 %+v（%v），要採用序號 4", res, err)
+	}
+	if got := d.store.current(); got.Device != "cloud" || got.Version != 7 {
+		t.Errorf("帳本是 %+v，要雲端的版本 7", got)
+	}
+	if st := state(t, d); st.Status != StatusNone || st.SyncedSeq != 4 || st.SyncedLedgerVersion != 7 {
+		t.Errorf("同步狀態 %+v，要同步到序號 4 的版本 7", st)
+	}
+}
+
+func TestRotatingTheKeyOfAnInitialLedgerUploadsTheFirstSnapshot(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	d := w.paired("a")
+	recovery, err := d.coord.RotateKey(bg, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, key, err := DecodeRecoveryKey(recovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, ok := w.srv.Get("snapshots/0000000001.enc")
+	if !ok {
+		t.Fatalf("雲端沒有序號 1：%v", w.srv.Keys())
+	}
+	if _, _, err := OpenSnapshot(obj.Body, map[string][]byte{id: key}); err != nil {
+		t.Errorf("新金鑰解不開序號 1：%v", err)
+	}
+	if res := mustPush(t, d); res.Uploaded || res.Seq != 1 {
+		t.Errorf("輪換後沒有修改再上傳得到 %+v，要不上傳且序號 1", res)
+	}
+}
+
 func TestPairingAFreshDeviceAdoptsTheLatestSnapshot(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
