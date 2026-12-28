@@ -28,10 +28,6 @@ type result struct {
 	text func(io.Writer)
 }
 
-type helpResult struct {
-	Help string `json:"help"`
-}
-
 type partialError struct {
 	result result
 	err    error
@@ -79,7 +75,7 @@ func (c *cli) envelope(err error) cliproto.Envelope {
 	case err == nil:
 		env, encodeErr = cliproto.OKEnvelope(c.result.data, c.result.sync)
 	case errors.Is(err, flag.ErrHelp):
-		env, encodeErr = cliproto.OKEnvelope(helpResult{Help: c.usageOut.String() + c.usageErr.String()}, nil)
+		env, encodeErr = cliproto.OKEnvelope(cliproto.HelpResult{Help: c.usageOut.String() + c.usageErr.String()}, nil)
 	case errors.As(err, &partial):
 		env, encodeErr = cliproto.PartialEnvelope(partial.result.data, partial.result.sync, partial.protoError())
 	default:

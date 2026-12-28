@@ -42,6 +42,10 @@ type SyncResult struct {
 	Error       *Error `json:"error"`
 }
 
+type HelpResult struct {
+	Help string `json:"help"`
+}
+
 func OKEnvelope(data any, sync *SyncResult) (Envelope, error) {
 	raw, err := encodeData(data)
 	return Envelope{ProtocolVersion: ProtocolVersion, Outcome: OutcomeOK, Data: raw, Sync: sync}, err
@@ -178,12 +182,12 @@ func (e Envelope) check(exitCode int) error {
 		return fmt.Errorf("不認得的 outcome %q", e.Outcome)
 	}
 	if e.Error != nil {
-		if err := e.Error.check(); err != nil {
+		if err := e.Error.validate(); err != nil {
 			return err
 		}
 	}
 	if e.Sync != nil && e.Sync.Error != nil {
-		if err := e.Sync.Error.check(); err != nil {
+		if err := e.Sync.Error.validate(); err != nil {
 			return err
 		}
 	}

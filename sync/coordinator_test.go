@@ -410,10 +410,17 @@ func TestAnUploadConflictOn412Or409RecordsTheDivergence(t *testing.T) {
 			mustPush(t, a)
 			b.store.commit()
 			b.store.commit()
-			if _, err := b.coord.Push(bg); !errors.Is(err, ErrDiverged) {
+			res, err := b.coord.Push(bg)
+			if !errors.Is(err, ErrDiverged) {
 				t.Fatalf("上傳衝突得到 %v，要 ErrDiverged", err)
 			}
 			st := state(t, b)
+			if res.Uploaded || !reflect.DeepEqual(res.Divergence, st.Divergence) {
+				t.Errorf("上傳結果 %+v，要帶 %+v", res, st.Divergence)
+			}
+			if again, err := b.coord.Push(bg); !errors.Is(err, ErrDiverged) || !reflect.DeepEqual(again.Divergence, st.Divergence) {
+				t.Errorf("分歧中再上傳得到 %+v（%v），要帶 %+v", again, err, st.Divergence)
+			}
 			if st.Status != StatusDiverged || st.Divergence == nil || st.Divergence.RemoteSeq != 2 || st.Divergence.LocalTxCount != 3 {
 				t.Errorf("狀態 %+v", st)
 			}

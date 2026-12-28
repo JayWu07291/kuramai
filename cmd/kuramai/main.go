@@ -50,7 +50,7 @@ func defaultDeps() deps {
 		stdout:      os.Stdout,
 		stderr:      os.Stderr,
 		dataDir:     defaultDataDir,
-		credStore:   kuramaisync.NewDPAPICredStore,
+		credStore:   defaultCredStore,
 		s3Factory:   kuramaisync.NewS3Client,
 		rateFetcher: func() ledger.RateFetcher { return rates.New(rates.Config{}) },
 		now:         time.Now,

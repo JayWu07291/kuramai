@@ -3,6 +3,8 @@ package cliproto
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 type Category string
@@ -16,6 +18,16 @@ const (
 	CategoryAuth       Category = "auth"
 	CategoryInternal   Category = "internal"
 )
+
+var categories = []Category{
+	CategoryUsage,
+	CategoryValidation,
+	CategoryMissing,
+	CategoryConflict,
+	CategorySync,
+	CategoryAuth,
+	CategoryInternal,
+}
 
 type Code string
 
@@ -196,9 +208,12 @@ func (e *Error) ExitCode() int {
 	}
 }
 
-func (e *Error) check() error {
-	if e.Code == "" || e.Category == "" {
-		return errors.New("錯誤物件必須帶 category 與 code")
+func (e *Error) validate() error {
+	if e.Code == "" || strings.TrimSpace(e.Message) == "" {
+		return errors.New("錯誤物件必須帶 code 與 message")
+	}
+	if !slices.Contains(categories, e.Category) {
+		return fmt.Errorf("錯誤碼 %s 的 category %q 不在固定清單", e.Code, e.Category)
 	}
 	if want, known := codeCategories[e.Code]; known && e.Category != want {
 		return fmt.Errorf("錯誤碼 %s 的 category 是 %s，要 %s", e.Code, e.Category, want)

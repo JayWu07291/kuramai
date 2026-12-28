@@ -155,9 +155,7 @@ func TestJSONHelpIsStillOneEnvelope(t *testing.T) {
 	} {
 		code, out, errOut := h.run(args...)
 		env := mustEnvelope(t, code, out, errOut)
-		var data struct {
-			Help string `json:"help"`
-		}
+		var data cliproto.HelpResult
 		if err := json.Unmarshal(env.Data, &data); err != nil || code != 0 || data.Help == "" {
 			t.Errorf("run(%v) = %d %s", args, code, out)
 		}

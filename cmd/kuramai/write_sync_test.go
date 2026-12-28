@@ -249,10 +249,14 @@ func TestWriteReportsPartialWhenPushFailsAfterCommit(t *testing.T) {
 				tc.breakPush(t, h)
 				if !asJSON {
 					code, out, errOut := h.run(bentoFlags("--sync")...)
-					if code != 5 || !strings.Contains(out, "已新增子類別 便當") || strings.Contains(out, "已上傳") {
+					if code != 5 || !strings.Contains(out, "已新增子類別 便當") || strings.Contains(out, "已上傳快照") || strings.Contains(out, "快照 seq=1 已經上傳") != tc.uploaded {
 						t.Errorf("= %d %q", code, out)
 					}
-					for _, want := range []string{"✗", "本機已經寫入", "不得重複送出", "kuramai sync --env test"} {
+					next := "kuramai sync --env test"
+					if tc.uploaded {
+						next = "kuramai status --env test"
+					}
+					for _, want := range []string{"✗", "本機已經寫入", "不得重複送出", next} {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("stderr 缺少 %q：%q", want, errOut)
 						}

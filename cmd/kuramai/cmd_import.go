@@ -171,17 +171,48 @@ func (c *cli) runImport(ctx context.Context, args []string) error {
 	}
 }
 
+type importMode struct {
+	preview bool
+	sync    bool
+}
+
+func addImportModeFlags(fs *flag.FlagSet, previewUsage string) *importMode {
+	mode := &importMode{}
+	fs.BoolVar(&mode.preview, "preview", false, previewUsage)
+	fs.BoolVar(&mode.sync, "sync", false, "匯入前先拉取雲端快照，匯入後上傳（預設只寫本機，不得與 --preview 同時傳入）")
+	return mode
+}
+
+func (c *cli) parseImportFlags(fs *flag.FlagSet, args []string, mode *importMode) error {
+	if err := c.parseWithEnv(fs, args); err != nil {
+		return err
+	}
+	if mode.preview && mode.sync {
+		return usageErrorf("--preview 不得與 --sync 同時傳入")
+	}
+	return nil
+}
+
+func printImportSummary(w io.Writer, count int, s cliproto.ImportSummary) {
+	_, _ = fmt.Fprintf(w, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",
+		count, s.ExpenseCount, formatMilli(s.ExpenseTotalMilli), s.IncomeCount, formatMilli(s.IncomeTotalMilli), formatMilli(s.OpeningBalanceMilli))
+}
+
+func (c *cli) printImportStatus(w io.Writer, backupPath string, ledgerVersion int64, sync *cliproto.SyncResult) {
+	_, _ = fmt.Fprintf(w, "本機備份：%s\n", backupPath)
+	_, _ = fmt.Fprintf(w, "%s（ledger_version=%d）。\n", uploadStatus(sync), ledgerVersion)
+	if sync == nil || !sync.Uploaded {
+		_, _ = fmt.Fprintf(w, "不得重複匯入。需要上傳時請執行 kuramai sync --env %s。\n", c.env.val)
+	}
+}
+
 func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai import simple-accounting")
 	filePath := fs.String("file", "", "簡單記帳 CSV 檔案路徑（必填）")
 	mapPath := fs.String("map", "", "分類對應 JSON 檔案路徑（必填）")
-	preview := fs.Bool("preview", false, "只預覽筆數、合計與分類對應問題，不寫入帳本")
-	doSync := fs.Bool("sync", false, "匯入前先拉取雲端快照，匯入後上傳（預設只寫本機）")
-	if err := c.parseWithEnv(fs, args); err != nil {
+	mode := addImportModeFlags(fs, "只預覽筆數、合計與分類對應問題，不寫入帳本")
+	if err := c.parseImportFlags(fs, args, mode); err != nil {
 		return err
-	}
-	if *preview && *doSync {
-		return usageErrorf("--preview 不得與 --sync 同時傳入")
 	}
 	if strings.TrimSpace(*filePath) == "" || strings.TrimSpace(*mapPath) == "" {
 		return usageErrorf("import simple-accounting 必須同時提供 --file <csv> 與 --map <json>")
@@ -197,14 +228,14 @@ func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) erro
 	}
 	plan := buildSimpleAccountingPlan(rows, mapping)
 
-	if *preview {
+	if mode.preview {
 		c.emit(result{data: plan.preview(), text: func(w io.Writer) { c.printSimpleAccountingPreview(w, plan) }})
 		return nil
 	}
 	if plan.hasMappingIssues() {
 		return mappingIssuesError(plan)
 	}
-	return runWrite(ctx, c, *doSync, func(ctx context.Context, ec *envContext) (cliproto.SimpleAccountingImport, error) {
+	return runWrite(ctx, c, mode.sync, func(ctx context.Context, ec *envContext) (cliproto.SimpleAccountingImport, error) {
 		return c.importSimpleAccounting(ctx, ec, plan)
 	}, c.printSimpleAccountingImport)
 }
@@ -250,15 +281,8 @@ func (c *cli) importSimpleAccounting(ctx context.Context, ec *envContext, plan *
 }
 
 func (c *cli) printSimpleAccountingImport(w io.Writer, data cliproto.SimpleAccountingImport, sync *cliproto.SyncResult) {
-	_, _ = fmt.Fprintf(w, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",
-		data.Count, data.ExpenseCount, formatMilli(data.ExpenseTotalMilli), data.IncomeCount, formatMilli(data.IncomeTotalMilli), formatMilli(data.OpeningBalanceMilli))
-	_, _ = fmt.Fprintf(w, "本機備份：%s\n", data.BackupPath)
-	if sync != nil && sync.Error == nil {
-		_, _ = fmt.Fprintf(w, "已整批上傳快照 seq=%d（ledger_version=%d）。\n", sync.Seq, data.LedgerVersion)
-		return
-	}
-	_, _ = fmt.Fprintf(w, "已寫入本機帳本（ledger_version=%d），尚未上傳雲端。不得重新匯入，請執行 kuramai sync --env %s 上傳。\n",
-		data.LedgerVersion, c.env.val)
+	printImportSummary(w, data.Count, data.ImportSummary)
+	c.printImportStatus(w, data.BackupPath, data.LedgerVersion, sync)
 }
 
 func (c *cli) backupLocalDB(ctx context.Context, ec *envContext) (string, error) {

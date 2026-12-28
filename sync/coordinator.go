@@ -66,8 +66,9 @@ type PullResult struct {
 }
 
 type PushResult struct {
-	Uploaded bool
-	Seq      uint64
+	Uploaded   bool
+	Seq        uint64
+	Divergence *DivergenceInfo
 }
 
 type ReplaceResult struct {
@@ -538,7 +539,7 @@ func (c *Coordinator) PushWithOptions(ctx context.Context, opts PushOptions) (Pu
 		return PushResult{}, err
 	}
 	if err := blocked(st); err != nil {
-		return PushResult{}, err
+		return PushResult{Divergence: st.Divergence}, err
 	}
 	local, err := c.cfg.Store.LedgerVersion(ctx)
 	if err != nil {
@@ -591,8 +592,8 @@ func (c *Coordinator) upload(ctx context.Context, s session, st SyncState, seq u
 		if herr != nil {
 			return PushResult{}, c.recordAuthFailure(st, herr)
 		}
-		_, derr := c.diverge(ctx, s, st, head)
-		return PushResult{}, derr
+		info, derr := c.diverge(ctx, s, st, head)
+		return PushResult{Divergence: info}, derr
 	}
 	if err != nil {
 		return PushResult{}, c.recordAuthFailure(st, err)
@@ -662,7 +663,7 @@ func (c *Coordinator) ResolveDivergence(ctx context.Context, choice Resolution) 
 	switch choice {
 	case ResolveForcePushLocal:
 		pushed, err := c.upload(ctx, s, st, headSeq(snaps)+1, PushOptions{}, true)
-		return ReplaceResult{Uploaded: pushed.Uploaded, Seq: pushed.Seq}, err
+		return ReplaceResult{Uploaded: pushed.Uploaded, Seq: pushed.Seq, Divergence: pushed.Divergence}, err
 	case ResolveUseRemote:
 		if len(snaps) == 0 {
 			return ReplaceResult{}, errors.New("雲端沒有快照可以改用")

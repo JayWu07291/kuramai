@@ -23,7 +23,7 @@ func (c *cli) addInputFlag(fs *flag.FlagSet, fieldFlags ...string) *inputFlag {
 	return in
 }
 
-func (in *inputFlag) read(dst any) (bool, error) {
+func (in *inputFlag) read(dst any) error {
 	given := false
 	var conflicts []string
 	in.fs.Visit(func(f *flag.Flag) {
@@ -33,23 +33,23 @@ func (in *inputFlag) read(dst any) (bool, error) {
 		}
 	})
 	if !given {
-		return false, nil
+		return nil
 	}
 	if len(conflicts) > 0 {
-		return false, usageErrorf("--input 不得與 %s 同時傳入", strings.Join(conflicts, "、"))
+		return usageErrorf("--input 不得與 %s 同時傳入", strings.Join(conflicts, "、"))
 	}
 	raw, err := in.load()
 	if err != nil {
-		return false, err
+		return err
 	}
 	raw = bytes.TrimSpace(bytes.TrimPrefix(raw, utf8BOM))
 	if !bytes.HasPrefix(raw, []byte("{")) {
-		return false, usageErrorf("--input 的內容必須是單一 JSON 物件")
+		return usageErrorf("--input 的內容必須是單一 JSON 物件")
 	}
 	if err := decodeStrictJSON(raw, dst); err != nil {
-		return false, usageErrorf("解析 --input：%v", err)
+		return usageErrorf("解析 --input：%v", err)
 	}
-	return true, nil
+	return nil
 }
 
 func (in *inputFlag) load() ([]byte, error) {

@@ -301,7 +301,7 @@ func TestImportSimpleAccountingAtomicImportAndSnapshotPush(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("正式匯入失敗 code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
-	if !strings.Contains(out, "已整批上傳快照 seq=1（ledger_version=1）") {
+	if !strings.Contains(out, "已上傳快照 seq=1（ledger_version=1）") {
 		t.Errorf("匯入輸出應回報上傳結果：%s", out)
 	}
 	for _, secret := range []string{"排骨便當", "免費試吃", "一月薪資", "咖哩飯"} {

@@ -89,7 +89,7 @@ func TestImportPreparedTextPartialForbidsReimport(t *testing.T) {
 			t.Errorf("stdout 缺少 %q：%s", want, out)
 		}
 	}
-	if strings.Contains(out, "已整批上傳") {
+	if strings.Contains(out, "已上傳快照") {
 		t.Errorf("上傳失敗不得宣稱已上傳：%s", out)
 	}
 	if !strings.Contains(errOut, "本機已經寫入") || !strings.Contains(errOut, "connection reset") {

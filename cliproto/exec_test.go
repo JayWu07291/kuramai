@@ -63,7 +63,7 @@ func buildKuramaiWithCredStore(t *testing.T, replacements map[string]string) Exe
 		overlaid[from] = to
 	}
 	if runtime.GOOS != "windows" {
-		add("../sync/creds_other.go", "testdata/plain_creds.go")
+		add("../cmd/kuramai/creds_default.go", "testdata/plain_creds.go")
 	}
 	for original, replacement := range replacements {
 		add(original, replacement)

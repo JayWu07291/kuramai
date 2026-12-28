@@ -75,7 +75,7 @@ func (c *cli) syncForcePush(ctx context.Context, ec *envContext, data *cliproto.
 		data.Seq = pushed.Seq
 	}
 	if err != nil {
-		return newSyncFailure(ec, err, nil)
+		return newSyncFailure(ec, err, pushed.Divergence)
 	}
 	return nil
 }
@@ -105,7 +105,7 @@ func pushSync(ctx context.Context, ec *envContext, data *cliproto.SyncRunResult)
 		if pushed.Seq > 0 {
 			data.Seq = pushed.Seq
 		}
-		return newSyncFailure(ec, err, nil)
+		return newSyncFailure(ec, err, pushed.Divergence)
 	}
 	data.Seq = pushed.Seq
 	return nil

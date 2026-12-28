@@ -325,7 +325,7 @@ func (c *cli) runCategoriesAdd(ctx context.Context, args []string) error {
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	if _, err := in.read(&req); err != nil {
+	if err := in.read(&req); err != nil {
 		return err
 	}
 	sub, filterKind, err := parseNewSubcategory(req)
@@ -357,13 +357,9 @@ func (c *cli) runCategoriesAdd(ctx context.Context, args []string) error {
 		}
 		return cliproto.AddSubcategoryResult{LedgerVersion: res.LedgerVersion, Subcategory: protoSubcategory(sub)}, nil
 	}, func(w io.Writer, data cliproto.AddSubcategoryResult, sync *cliproto.SyncResult) {
-		status := "已寫入本機，尚未上傳"
-		if sync != nil && sync.Error == nil {
-			status = fmt.Sprintf("已上傳快照 seq=%d", sync.Seq)
-		}
 		added := data.Subcategory
 		_, _ = fmt.Fprintf(w, "已新增子類別 %s（id=%s，主類別=%s/%s，swatch=%d），%s。\n",
-			added.Name, added.ID, cat.Name, cat.Kind, added.Swatch, status)
+			added.Name, added.ID, cat.Name, cat.Kind, added.Swatch, uploadStatus(sync))
 	})
 }
 

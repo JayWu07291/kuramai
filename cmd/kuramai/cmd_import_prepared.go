@@ -98,13 +98,9 @@ type preparedPlan struct {
 func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai import prepared")
 	filePath := fs.String("file", "", "前處理匯入 JSON 檔案路徑（必填）")
-	preview := fs.Bool("preview", false, "只預覽筆數、合計與設定摘要，不寫入帳本")
-	doSync := fs.Bool("sync", false, "寫入前先拉取，寫入後上傳快照（不得與 --preview 同時傳入）")
-	if err := c.parseWithEnv(fs, args); err != nil {
+	mode := addImportModeFlags(fs, "只預覽筆數、合計與設定摘要，不寫入帳本")
+	if err := c.parseImportFlags(fs, args, mode); err != nil {
 		return err
-	}
-	if *preview && *doSync {
-		return usageErrorf("--preview 不得與 --sync 同時傳入")
 	}
 	if strings.TrimSpace(*filePath) == "" {
 		return usageErrorf("import prepared 必須提供 --file <json>")
@@ -114,10 +110,10 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if *preview {
+	if mode.preview {
 		return c.previewPrepared(raw)
 	}
-	return runWrite(ctx, c, *doSync, func(ctx context.Context, ec *envContext) (cliproto.ImportPreparedResult, error) {
+	return runWrite(ctx, c, mode.sync, func(ctx context.Context, ec *envContext) (cliproto.ImportPreparedResult, error) {
 		return c.commitPrepared(ctx, ec, raw)
 	}, c.printPreparedResult)
 }
@@ -208,19 +204,10 @@ func (p *preparedPlan) totals() cliproto.ImportPreparedTotals {
 }
 
 func (c *cli) printPreparedResult(w io.Writer, r cliproto.ImportPreparedResult, sync *cliproto.SyncResult) {
-	_, _ = fmt.Fprintf(w, "已匯入 %d 筆交易（支出 %d 筆合計 %s；收入 %d 筆合計 %s）至已封存帳戶「簡單記帳」，期初餘額 %s，餘額 0。\n",
-		r.TransactionCount, r.ExpenseCount, formatMilli(r.ExpenseTotalMilli), r.IncomeCount, formatMilli(r.IncomeTotalMilli), formatMilli(r.OpeningBalanceMilli))
+	printImportSummary(w, r.TransactionCount, r.ImportSummary)
 	_, _ = fmt.Fprintf(w, "已新增設定：子類別 %d、店家 %d、標籤 %d。\n",
 		r.AddedSubcategoryCount, r.AddedMerchantCount, r.AddedTagCount)
-	_, _ = fmt.Fprintf(w, "本機備份：%s\n", r.BackupPath)
-	switch {
-	case sync == nil:
-		_, _ = fmt.Fprintf(w, "已寫入本機帳本（ledger_version=%d），尚未上傳。需要上傳時請執行 kuramai sync --env %s。\n", r.LedgerVersion, c.env.val)
-	case sync.Error != nil:
-		_, _ = fmt.Fprintf(w, "本機帳本已匯入這批資料（ledger_version=%d），但快照沒有上傳完成。不得重複匯入，請改執行 kuramai sync --env %s。\n", r.LedgerVersion, c.env.val)
-	default:
-		_, _ = fmt.Fprintf(w, "已整批上傳快照 seq=%d（ledger_version=%d）。\n", sync.Seq, r.LedgerVersion)
-	}
+	c.printImportStatus(w, r.BackupPath, r.LedgerVersion, sync)
 }
 
 func decodeStrictJSON(data []byte, dst any) error {

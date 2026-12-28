@@ -90,19 +90,35 @@ func (c *cli) pushAndEmit(ctx context.Context, ec *envContext, res result) error
 	}
 	res.sync.Uploaded = pushed.Uploaded
 	if err != nil {
-		return newPushPartial(ec, res, err)
+		return newPushPartial(ec, res, newSyncFailure(ec, err, pushed.Divergence))
 	}
 	c.emit(res)
 	return nil
 }
 
-func newPushPartial(ec *envContext, res result, err error) error {
-	failure := newSyncFailure(ec, err, nil)
+func newPushPartial(ec *envContext, res result, failure error) error {
 	res.sync.Error = protoError(failure)
+	advice := fmt.Sprintf("請改執行 kuramai sync --env %s", ec.env)
+	if res.sync.Uploaded {
+		advice = fmt.Sprintf("請執行 kuramai status --env %s 檢查同步狀態", ec.env)
+	}
 	return &partialError{
 		result: res,
 		err:    failure,
-		notice: fmt.Sprintf("本機已經寫入，但雲端同步沒有完成。不得重複送出同一個指令，請改執行 kuramai sync --env %s。", ec.env),
+		notice: fmt.Sprintf("%s。不得重複送出同一個指令，%s。", uploadStatus(res.sync), advice),
+	}
+}
+
+func uploadStatus(sync *cliproto.SyncResult) string {
+	switch {
+	case sync == nil:
+		return "已寫入本機，尚未上傳"
+	case sync.Error == nil:
+		return fmt.Sprintf("已上傳快照 seq=%d", sync.Seq)
+	case sync.Uploaded:
+		return fmt.Sprintf("本機已經寫入，快照 seq=%d 已經上傳，只有本機同步狀態沒有存好", sync.Seq)
+	default:
+		return "本機已經寫入，但雲端同步沒有完成"
 	}
 }
 

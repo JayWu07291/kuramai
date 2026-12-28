@@ -179,7 +179,7 @@ func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("匯入失敗 code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
-	for _, want := range []string{"已匯入 5 筆交易", "子類別 2、店家 2、標籤 2", "已整批上傳快照 seq=1"} {
+	for _, want := range []string{"已匯入 5 筆交易", "子類別 2、店家 2、標籤 2", "已上傳快照 seq=1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("輸出缺少 %q：\n%s", want, out)
 		}

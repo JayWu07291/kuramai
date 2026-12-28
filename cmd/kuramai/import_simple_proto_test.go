@@ -62,7 +62,7 @@ func TestImportSimpleAccountingWritesLocallyByDefault(t *testing.T) {
 				"期初餘額 -379.625",
 				requireSingleBackup(t, h.dir, "test.db.import.*.bak"),
 				"ledger_version=1",
-				"尚未上傳雲端",
+				"尚未上傳",
 				"kuramai sync --env test",
 			} {
 				if !strings.Contains(out, want) {
@@ -269,12 +269,12 @@ func TestSimpleAccountingSyncReportsPartialWhenPushFails(t *testing.T) {
 		if code != 5 {
 			t.Fatalf("exit code = %d，要 5：%q %q", code, out, errOut)
 		}
-		for _, want := range []string{"已匯入 3 筆交易", "已寫入本機帳本", "不得重新匯入", "kuramai sync --env test"} {
+		for _, want := range []string{"已匯入 3 筆交易", "本機已經寫入", "雲端同步沒有完成", "不得重複匯入", "kuramai sync --env test"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("stdout 缺少 %q：%q", want, out)
 			}
 		}
-		if strings.Contains(out, "已整批上傳") {
+		if strings.Contains(out, "已上傳快照") {
 			t.Errorf("上傳失敗時不得宣稱已上傳：%q", out)
 		}
 		if !strings.Contains(errOut, "本機已經寫入") || !strings.Contains(errOut, "connection reset") {

@@ -91,7 +91,7 @@ func TestClientDecodesOKPartialAndErrorOutcomes(t *testing.T) {
 	}
 
 	_, err = stubClient(t, &stubRunner{exit: 1, stdout: `{"protocol_version":1,"outcome":"error","sync":null,"error":{"category":"sync","code":"SYNC_FROM_THE_FUTURE","message":"新碼"}}`}).Version(ctx)
-	if !errors.As(err, &cmdErr) || cmdErr.Code != "SYNC_FROM_THE_FUTURE" {
+	if !errors.As(err, &cmdErr) || cmdErr.Code != "SYNC_FROM_THE_FUTURE" || cmdErr.Category != CategorySync || cmdErr.Message != "新碼" {
 		t.Errorf("同一版協定新增的錯誤碼應原樣交給呼叫端，得到 %v", err)
 	}
 }
@@ -130,6 +130,12 @@ func TestClientReportsMalformedResponses(t *testing.T) {
 		{"錯誤碼與 exit code 不符", `{"protocol_version":1,"outcome":"error","sync":null,` + usage + `}`, 3, ErrInconsistentEnvelope},
 		{"錯誤碼與 category 不符", `{"protocol_version":1,"outcome":"error","sync":null,"error":{"category":"sync","code":"USAGE_ERROR","message":"x"}}`, 1, ErrInconsistentEnvelope},
 		{"錯誤缺 code", `{"protocol_version":1,"outcome":"error","sync":null,"error":{"category":"internal","message":"x"}}`, 1, ErrInconsistentEnvelope},
+		{"錯誤缺 message", `{"protocol_version":1,"outcome":"error","sync":null,"error":{"category":"usage","code":"USAGE_ERROR"}}`, 2, ErrInconsistentEnvelope},
+		{"錯誤的 message 是空字串", `{"protocol_version":1,"outcome":"error","sync":null,"error":{"category":"usage","code":"USAGE_ERROR","message":""}}`, 2, ErrInconsistentEnvelope},
+		{"錯誤的 message 只有空白", `{"protocol_version":1,"outcome":"error","sync":null,"error":{"category":"usage","code":"USAGE_ERROR","message":" \n"}}`, 2, ErrInconsistentEnvelope},
+		{"未知錯誤碼帶未知 category", `{"protocol_version":1,"outcome":"error","sync":null,"error":{"category":"bogus","code":"FROM_THE_FUTURE","message":"x"}}`, 1, ErrInconsistentEnvelope},
+		{"sync.error 帶未知 category", `{"protocol_version":1,"outcome":"partial","data":{},"sync":{"pull_updated":false,"uploaded":false,"seq":0,"error":{"category":"bogus","code":"FROM_THE_FUTURE","message":"x"}},` + incomplete + `}`, 5, ErrInconsistentEnvelope},
+		{"sync.error 缺 message", `{"protocol_version":1,"outcome":"partial","data":{},"sync":{"pull_updated":false,"uploaded":false,"seq":0,"error":{"category":"sync","code":"SYNC_FAILED"}},` + incomplete + `}`, 5, ErrInconsistentEnvelope},
 		{"ok 缺 sync", `{"protocol_version":1,"outcome":"ok","data":{},"error":null}`, 0, ErrInconsistentEnvelope},
 		{"ok 缺頂層 error", `{"protocol_version":1,"outcome":"ok","data":{},"sync":null}`, 0, ErrInconsistentEnvelope},
 		{"ok 只有 data", `{"protocol_version":1,"outcome":"ok","data":{}}`, 0, ErrInconsistentEnvelope},
