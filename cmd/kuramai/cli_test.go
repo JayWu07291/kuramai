@@ -280,8 +280,8 @@ func TestRotateKeyPrintsRecoveryKeyWhenCredSaveFails(t *testing.T) {
 
 	store.saveErr = errors.New("憑證寫入拒絕存取")
 	code, out, errOut := h.run("rotate-key", "--env", "test")
-	if code != exitErr {
-		t.Fatalf("憑證寫入失敗時 rotate-key = %d，要 %d (stdout=%q stderr=%q)", code, exitErr, out, errOut)
+	if code != exitPartial {
+		t.Fatalf("憑證寫入失敗時 rotate-key = %d，要 %d (stdout=%q stderr=%q)", code, exitPartial, out, errOut)
 	}
 	if !strings.Contains(out, "新快照已上傳至 R2") {
 		t.Errorf("rotate-key 失敗輸出缺少「新快照已上傳至 R2」提示：%q", out)
