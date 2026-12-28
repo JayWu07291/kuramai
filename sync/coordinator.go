@@ -749,36 +749,42 @@ type rotationSource struct {
 	adopt   bool
 }
 
-func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSecret string) (string, error) {
+type Rotation struct {
+	KeyID       string
+	RecoveryKey string
+	Seq         uint64
+}
+
+func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSecret string) (Rotation, error) {
 	if (newTokenAccess == "") != (newTokenSecret == "") {
-		return "", errors.New("新 token 的 access key ID 與 secret 要同時提供或同時省略")
+		return Rotation{}, errors.New("新 token 的 access key ID 與 secret 要同時提供或同時省略")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, st, err := c.open()
 	if err != nil {
-		return "", err
+		return Rotation{}, err
 	}
 	if st.Status == StatusDiverged {
-		return "", ErrDiverged
+		return Rotation{}, ErrDiverged
 	}
 	base := s.creds
 	newToken := newTokenAccess != ""
 	if newToken {
 		base.AccessKeyID, base.SecretAccessKey = newTokenAccess, newTokenSecret
 	} else if st.Status == StatusAuthFailed403 {
-		return "", ErrAuthFailed
+		return Rotation{}, ErrAuthFailed
 	}
 	client := c.client(base)
 	src, err := c.loadRotationSource(ctx, s.creds, st, client)
 	if err != nil {
-		return "", c.rotationFailure(st, newToken, err)
+		return Rotation{}, c.rotationFailure(st, newToken, err)
 	}
-	next, recovery, err := c.uploadWithNewKey(ctx, client, base, src)
+	next, rotation, err := c.uploadWithNewKey(ctx, client, base, src)
 	if err != nil {
-		return "", c.rotationFailure(st, newToken, err)
+		return Rotation{}, c.rotationFailure(st, newToken, err)
 	}
-	return recovery, c.commitRotation(ctx, st, client, next, src)
+	return rotation, c.commitRotation(ctx, st, client, next, src)
 }
 
 func (c *Coordinator) rotationFailure(st SyncState, newToken bool, err error) error {
@@ -818,25 +824,26 @@ func (c *Coordinator) loadRotationSource(ctx context.Context, current Credential
 	return src, nil
 }
 
-func (c *Coordinator) uploadWithNewKey(ctx context.Context, client S3Client, base Credentials, src rotationSource) (Credentials, string, error) {
+func (c *Coordinator) uploadWithNewKey(ctx context.Context, client S3Client, base Credentials, src rotationSource) (Credentials, Rotation, error) {
 	next := base
 	var err error
 	next.KeyID, next.Key, err = NewSnapshotKey(c.cfg.Rand)
 	if err != nil {
-		return Credentials{}, "", err
+		return Credentials{}, Rotation{}, err
 	}
 	recovery, err := EncodeRecoveryKey(next.KeyID, next.Key)
 	if err != nil {
-		return Credentials{}, "", err
+		return Credentials{}, Rotation{}, err
 	}
 	blob, err := SealSnapshot(src.raw, next.KeyID, next.Key, c.cfg.Rand)
 	if err != nil {
-		return Credentials{}, "", err
+		return Credentials{}, Rotation{}, err
 	}
-	if err := client.PutObjectIfNoneMatch(ctx, snapshotKey(src.head+1), blob); err != nil {
-		return Credentials{}, "", err
+	seq := src.head + 1
+	if err := client.PutObjectIfNoneMatch(ctx, snapshotKey(seq), blob); err != nil {
+		return Credentials{}, Rotation{}, err
 	}
-	return next, recovery, nil
+	return next, Rotation{KeyID: next.KeyID, RecoveryKey: recovery, Seq: seq}, nil
 }
 
 func (c *Coordinator) commitRotation(ctx context.Context, st SyncState, client S3Client, next Credentials, src rotationSource) error {

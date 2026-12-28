@@ -292,11 +292,11 @@ func TestRotatingTheKeyOfAnInitialLedgerUploadsTheFirstSnapshot(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	d := w.paired("a")
-	recovery, err := d.coord.RotateKey(bg, "", "")
+	rotation, err := d.coord.RotateKey(bg, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, key, err := DecodeRecoveryKey(recovery)
+	id, key, err := DecodeRecoveryKey(rotation.RecoveryKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -841,11 +841,11 @@ func TestRotatingWithANewTokenWorksAfterTheOldTokenIsRevoked(t *testing.T) {
 	mustPush(t, phone)
 	w.srv.SetAccessKeyID("new-access")
 
-	recovery, err := pc.coord.RotateKey(bg, "new-access", "new-secret")
+	rotation, err := pc.coord.RotateKey(bg, "new-access", "new-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, key, err := DecodeRecoveryKey(recovery)
+	id, key, err := DecodeRecoveryKey(rotation.RecoveryKey)
 	if err != nil {
 		t.Fatal(err)
 	}

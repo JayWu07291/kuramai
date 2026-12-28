@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
+	"github.com/JayWu07291/kuramai/cliproto"
 	kuramaisync "github.com/JayWu07291/kuramai/sync"
 )
 
 func (c *cli) runInit(_ context.Context, args []string) error {
+	c.enableJSON()
 	fs := c.newFlagSet("kuramai init")
 	endpoint := fs.String("endpoint", "", "R2 S3 endpoint URL（必填）")
 	bucket := fs.String("bucket", "", "R2 bucket 名稱（必填）")
@@ -49,6 +53,10 @@ func (c *cli) runInit(_ context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	recoveryKey, err := kuramaisync.EncodeRecoveryKey(keyID, key)
+	if err != nil {
+		return err
+	}
 	creds := kuramaisync.Credentials{
 		Env:             c.env.val,
 		Endpoint:        strings.TrimSpace(*endpoint),
@@ -61,17 +69,16 @@ func (c *cli) runInit(_ context.Context, args []string) error {
 	if err := credStore.Save(creds); err != nil {
 		return err
 	}
-	recoveryKey, err := kuramaisync.EncodeRecoveryKey(keyID, key)
-	if err != nil {
-		return err
-	}
-
-	_, _ = fmt.Fprintf(c.d.stdout, "已完成 %s 環境憑證初始化（key_id=%s）。\n請立即將以下復原金鑰存入 1Password（還原歷史快照時需要）：\n%s\n",
-		c.env.val, keyID, recoveryKey)
+	data := cliproto.InitResult{Env: cliproto.Env(c.env.val), KeyID: keyID, RecoveryKey: recoveryKey}
+	c.emit(result{data: data, text: func(w io.Writer) {
+		_, _ = fmt.Fprintf(w, "已完成 %s 環境憑證初始化（key_id=%s）。\n請立即將以下復原金鑰存入 1Password（還原歷史快照時需要）：\n%s\n",
+			data.Env, data.KeyID, data.RecoveryKey)
+	}})
 	return nil
 }
 
 func (c *cli) runPair(_ context.Context, args []string) error {
+	c.enableJSON()
 	fs := c.newFlagSet("kuramai pair")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
@@ -92,15 +99,22 @@ func (c *cli) runPair(_ context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	qrText, err := renderTerminalQR(pairStr)
-	if err != nil {
-		return err
+	res := result{data: cliproto.PairResult{Env: cliproto.Env(c.env.val), PairString: pairStr}}
+	if !c.json {
+		qrText, err := renderTerminalQR(pairStr)
+		if err != nil {
+			return err
+		}
+		res.text = func(w io.Writer) {
+			_, _ = fmt.Fprintf(w, "%s\n配對字串（請掃描上方 QR code 或複製貼至 iPhone App）：\n%s\n", qrText, pairStr)
+		}
 	}
-	_, _ = fmt.Fprintf(c.d.stdout, "%s\n配對字串（請掃描上方 QR code 或複製貼至 iPhone App）：\n%s\n", qrText, pairStr)
+	c.emit(res)
 	return nil
 }
 
 func (c *cli) runRotateKey(ctx context.Context, args []string) error {
+	c.enableJSON()
 	fs := c.newFlagSet("kuramai rotate-key")
 	accessKey := fs.String("access-key", "", "新的 R2 Access Key ID（須與 --secret-key 同時提供或同時省略）")
 	secretKey := fs.String("secret-key", "", "新的 R2 Secret Access Key（須與 --access-key 同時提供或同時省略）")
@@ -119,15 +133,35 @@ func (c *cli) runRotateKey(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
-	recoveryKey, err := ec.coord.RotateKey(ctx, ak, sk)
-	if err != nil {
-		if recoveryKey != "" {
-			_, _ = fmt.Fprintf(c.d.stdout, "新快照已上傳至 R2，但本機金鑰輪換未完成。\n必須保存以下復原金鑰（建議存入 1Password），以免無法解密雲端最新快照：\n%s\n",
-				recoveryKey)
-		}
-		return err
+	rotation, err := ec.coord.RotateKey(ctx, ak, sk)
+	if err != nil && rotation.RecoveryKey == "" {
+		return newSyncFailure(ec, err, nil)
 	}
-	_, _ = fmt.Fprintf(c.d.stdout, "已完成 %s 環境金鑰輪換並上傳新快照。\n請立即將以下新復原金鑰存入 1Password，並重新執行 kuramai pair --env %s 配對手機：\n%s\n",
-		c.env.val, c.env.val, recoveryKey)
+	text := printRotated
+	if err != nil {
+		text = printRotationIncomplete
+	}
+	data := cliproto.RotateKeyResult{
+		Env: cliproto.Env(ec.env), KeyID: rotation.KeyID, RecoveryKey: rotation.RecoveryKey, Seq: rotation.Seq,
+	}
+	ledgerVersion, verr := ec.store.LedgerVersion(context.WithoutCancel(ctx))
+	if verr == nil {
+		data.LedgerVersion = &ledgerVersion
+	}
+	res := result{data: data, text: func(w io.Writer) { text(w, data) }}
+	if err := errors.Join(err, verr); err != nil {
+		return &partialError{result: res, err: err}
+	}
+	c.emit(res)
 	return nil
+}
+
+func printRotated(w io.Writer, data cliproto.RotateKeyResult) {
+	_, _ = fmt.Fprintf(w, "已完成 %s 環境金鑰輪換並上傳新快照。\n請立即將以下新復原金鑰存入 1Password，並重新執行 kuramai pair --env %s 配對手機：\n%s\n",
+		data.Env, data.Env, data.RecoveryKey)
+}
+
+func printRotationIncomplete(w io.Writer, data cliproto.RotateKeyResult) {
+	_, _ = fmt.Fprintf(w, "新快照已上傳至 R2，但本機金鑰輪換未完成。\n必須保存以下復原金鑰（建議存入 1Password），以免無法解密雲端最新快照：\n%s\n",
+		data.RecoveryKey)
 }
