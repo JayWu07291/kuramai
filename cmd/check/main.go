@@ -268,7 +268,7 @@ func runWindowsTestCompile(root string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
-	pkgs := []string{"./sync", "./cmd/kuramai"}
+	pkgs := []string{"./sync", "./cliproto", "./cmd/kuramai"}
 	outs := make([]string, len(pkgs))
 	errs := make([]error, len(pkgs))
 	var wg sync.WaitGroup

@@ -63,7 +63,7 @@ func claudeHook(stdin string) *claudeOutput {
 	if !ok {
 		return claudeAsk()
 	}
-	if Decide(Call{Kind: CallShell, Command: cmd, ProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}) == DecisionAsk {
+	if Decide(Call{Kind: CallShell, Command: cmd}) == DecisionAsk {
 		return claudeAsk()
 	}
 	return nil
@@ -84,17 +84,6 @@ type antigravityOutput struct {
 
 func antigravityAsk() antigravityOutput {
 	return antigravityOutput{Decision: antigravityForceAsk, Reason: askReason}
-}
-
-func antigravityProjectDir() string {
-	if dir := os.Getenv("CLAUDE_PROJECT_DIR"); dir != "" {
-		return dir
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	return dir
 }
 
 func antigravityHook(stdin string) antigravityOutput {
@@ -137,7 +126,7 @@ func antigravityHook(stdin string) antigravityOutput {
 		if !ok {
 			return antigravityAsk()
 		}
-		if Decide(Call{Kind: CallShell, Command: cmd, ProjectDir: antigravityProjectDir()}) == DecisionAsk {
+		if Decide(Call{Kind: CallShell, Command: cmd}) == DecisionAsk {
 			return antigravityAsk()
 		}
 		if autoApproveCommands[strings.TrimSpace(cmd)] {

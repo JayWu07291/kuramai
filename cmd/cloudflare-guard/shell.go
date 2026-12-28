@@ -5,14 +5,14 @@ import (
 	"strings"
 )
 
-type word struct {
-	text  string
-	tilde bool
+type shellCommand struct {
+	words         []string
+	substitutions []string
 }
 
-type shellCommand struct {
-	words         []word
-	substitutions []string
+type heredoc struct {
+	delimiter string
+	stripTabs bool
 }
 
 type lexer struct {
@@ -21,11 +21,14 @@ type lexer struct {
 	command    shellCommand
 	current    strings.Builder
 	started    bool
-	tilde      bool
 	skipTarget bool
+	heredocs   []heredoc
 }
 
-var reDigits = regexp.MustCompile(`^\d+$`)
+var (
+	reDigits        = regexp.MustCompile(`^\d+$`)
+	reQuotedHeredoc = regexp.MustCompile(`^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)")`)
+)
 
 func lex(text string) []shellCommand {
 	l := &lexer{text: text}
@@ -50,13 +53,13 @@ func (l *lexer) write(s string) {
 
 func (l *lexer) endWord() {
 	if l.started && !l.skipTarget {
-		l.command.words = append(l.command.words, word{text: l.current.String(), tilde: l.tilde})
+		l.command.words = append(l.command.words, l.current.String())
 	}
 	if l.started {
 		l.skipTarget = false
 	}
 	l.current.Reset()
-	l.started, l.tilde = false, false
+	l.started = false
 }
 
 func (l *lexer) endCommand() {
@@ -84,17 +87,19 @@ func (l *lexer) next(i int) int {
 		return l.redirection(i)
 	case strings.IndexByte(" \t\r", c) >= 0:
 		l.endWord()
-	case strings.IndexByte(";&|()\n", c) >= 0:
+	case strings.IndexByte(";&|()", c) >= 0:
 		l.endCommand()
+	case c == '\n':
+		l.endCommand()
+		end := skipHeredocBodies(l.text, i+1, l.heredocs)
+		l.heredocs = nil
+		return end
 	case c == '#' && !l.started:
 		if end := strings.IndexByte(l.text[i:], '\n'); end >= 0 {
 			return i + end
 		}
 		return len(l.text)
 	default:
-		if c == '~' && !l.started {
-			l.tilde = true
-		}
 		l.write(l.text[i : i+1])
 	}
 	return i + 1
@@ -200,6 +205,10 @@ func (l *lexer) redirection(i int) int {
 		l.started = false
 	}
 	l.endWord()
+	if doc, size := quotedHeredoc(l.text, i); size > 0 {
+		l.heredocs = append(l.heredocs, doc)
+		return i + size
+	}
 	if l.text[i] == '&' {
 		i++
 	}
@@ -210,6 +219,32 @@ func (l *lexer) redirection(i int) int {
 		i++
 	}
 	l.skipTarget = true
+	return i
+}
+
+func quotedHeredoc(text string, i int) (heredoc, int) {
+	if i > 0 && text[i-1] == '<' {
+		return heredoc{}, 0
+	}
+	m := reQuotedHeredoc.FindStringSubmatch(text[i:])
+	if m == nil {
+		return heredoc{}, 0
+	}
+	return heredoc{delimiter: m[2] + m[3], stripTabs: m[1] != ""}, len(m[0])
+}
+
+func skipHeredocBodies(text string, i int, heredocs []heredoc) int {
+	for _, doc := range heredocs {
+		for closed := false; !closed && i < len(text); {
+			line, _, _ := strings.Cut(text[i:], "\n")
+			i = min(i+len(line)+1, len(text))
+			line = strings.TrimSuffix(line, "\r")
+			if doc.stripTabs {
+				line = strings.TrimLeft(line, "\t")
+			}
+			closed = line == doc.delimiter
+		}
+	}
 	return i
 }
 
@@ -232,8 +267,17 @@ func closingQuote(text string, i int, escapes bool) int {
 }
 
 func closingParen(text string, i int) int {
+	var heredocs []heredoc
 	for depth := 1; i < len(text); i++ {
 		switch text[i] {
+		case '<':
+			if doc, size := quotedHeredoc(text, i); size > 0 {
+				heredocs = append(heredocs, doc)
+				i += size - 1
+			}
+		case '\n':
+			i = skipHeredocBodies(text, i+1, heredocs) - 1
+			heredocs = nil
 		case '\\':
 			i++
 		case '\'':
