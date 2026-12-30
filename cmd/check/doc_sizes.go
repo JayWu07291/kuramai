@@ -20,16 +20,10 @@ const (
 	agentsMDLimit       = 24000
 )
 
-var (
-	agentDocsOutside = map[string]bool{
-		agentsMDPath:          true,
-		"CODING_STANDARDS.md": true,
-	}
-	reDocsAgentsFile = regexp.MustCompile(`^docs/agents/[^/]+\.md$`)
-)
+var reDocsAgentsFile = regexp.MustCompile(`^docs/agents/[^/]+\.md$`)
 
 func isAgentDoc(p string) bool {
-	return agentDocsOutside[p] || reDocsAgentsFile.MatchString(p)
+	return p == agentsMDPath || reDocsAgentsFile.MatchString(p)
 }
 
 func forbiddenInstructionFiles(files []string) []string {

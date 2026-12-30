@@ -210,7 +210,7 @@ func inProcessStaticSteps() []parallelStep {
 		{name: "comments", run: func(r string) (string, error) { return "", runComments(r, nil) }},
 		{name: "avoid words", run: func(r string) (string, error) { return "", runAvoidWords(r, nil) }},
 		{name: "doc sizes", run: func(r string) (string, error) { return "", runDocSizes(r) }},
-		{name: "privacy", run: func(r string) (string, error) { return "", runPrivacyGuard(r, nil) }},
+		{name: "privacy", run: func(r string) (string, error) { return "", runPrivacyGuard(r) }},
 		{name: "ui kit", run: func(r string) (string, error) { return "", runUIKit(r) }},
 	}
 }
@@ -301,7 +301,7 @@ func dispatch(root string, args []string) error {
 		case "doc-sizes":
 			return runDocSizes(root)
 		case "privacy-guard":
-			return runPrivacyGuard(root, args[1:])
+			return runPrivacyGuard(root)
 		case "ui-kit":
 			return runUIKit(root)
 		case "static":

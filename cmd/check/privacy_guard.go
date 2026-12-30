@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -312,26 +311,10 @@ func formatPrivacyProblems(problems []privacyProblem) string {
 	return strings.Join(lines, "\n")
 }
 
-func runPrivacyGuard(root string, args []string) error {
+func runPrivacyGuard(root string) error {
 	secrets, err := loadPrivacyLocal(root)
 	if err != nil {
 		return err
-	}
-	if len(args) > 0 && args[0] == "--stdin" {
-		label := "stdin"
-		if len(args) > 1 {
-			label = args[1]
-		}
-		raw, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
-		}
-		problems := privacyTextProblems(label, string(raw), secrets)
-		if len(problems) > 0 {
-			return fmt.Errorf("隱私檢查失敗：\n%s", formatPrivacyProblems(problems))
-		}
-		fmt.Printf("%s 通過隱私檢查。\n", label)
-		return nil
 	}
 	files, err := checkutil.RepoFiles(root)
 	if err != nil {
