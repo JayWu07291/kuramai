@@ -18,7 +18,7 @@ const builtVersion = "9.8.7-e2e"
 
 func invalidateTestCacheWhenCLISourcesChange(t *testing.T) {
 	t.Helper()
-	for _, dir := range []string{"cmd/kuramai", "ledger", "ledger/view", "rates", "rules", "sync"} {
+	for _, dir := range []string{"cmd/kuramai", "ledger", "ledger/view", "rates", "rules", "sync", "reconcile", "internal/dpapi"} {
 		paths, err := filepath.Glob(filepath.Join("..", dir, "*.go"))
 		if err != nil || len(paths) == 0 {
 			t.Fatalf("找不到 %s 的原始檔：%v", dir, err)

@@ -23,10 +23,17 @@ func TestSharedPackagesDoNotImportTheIPhoneLayoutOrMyGO(t *testing.T) {
 		"github.com/JayWu07291/kuramai/ledger/view",
 		"github.com/JayWu07291/kuramai/sync",
 		"github.com/JayWu07291/kuramai/sync/r2fake",
+		"github.com/JayWu07291/kuramai/reconcile",
 	}
 	for _, dep := range goList(t, append([]string{"-test", "-deps"}, noMyGo...)...) {
 		if strings.HasPrefix(dep, "github.com/JayWu07291/kuramai/app/") || strings.HasPrefix(dep, "github.com/egoist/mygo") {
 			t.Errorf("非 UI 共享套件不應依賴 %s", dep)
+		}
+	}
+
+	for _, dep := range goList(t, "-test", "-deps", "github.com/JayWu07291/kuramai/reconcile") {
+		if dep == "github.com/JayWu07291/kuramai/ledger" || strings.HasPrefix(dep, "github.com/JayWu07291/kuramai/ledger/") {
+			t.Errorf("reconcile 不得碰帳本檔案，不應依賴 %s", dep)
 		}
 	}
 
