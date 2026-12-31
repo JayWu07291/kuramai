@@ -13,7 +13,8 @@
 ## Consequences
 
 - 製作快照前必須在獨佔鎖內執行 `wal_checkpoint(TRUNCATE)`，並斷言 `busy == 0 && log == checkpointed`。複製完成後立即釋放鎖。
-- `Pull()` 下載途中若本機發生 `Commit`，`VerifyAndSwap` 在 `Store.mu.Lock()` 內比對 `expectedVersion`。版本不符時中止替換並轉入 `StatusDiverged`，防止 TOCTOU 覆寫剛記好的交易。
+- `Pull()` 下載途中或 `RotateKey()` 採納較新遠端快照途中若本機發生 `Commit`，`VerifyAndSwap` 在 `Store.mu.Lock()` 內比對 `expectedVersion`。版本不符時中止替換並轉入 `StatusDiverged`，防止 TOCTOU 覆寫剛記好的交易。
+- `<env>.db` 與 `<env>.sync_state.json` 維持兩個獨立檔案（`Coordinator.adopt` 先以 `VerifyAndSwap` 原子替換 `.db`，再呼叫 `markSynced` 寫入 `sync_state.json`），不為消除兩次寫入間的極短當機窗而把同步狀態寫進 `.db`（會混入裝置狀態並污染 R2 快照）或另加意圖檔與整檔雜湊比對（會增加 iPhone 與 Windows 跨平台檔案協調與冷啟動負擔）。若 `ResolveForcePushLocal` 產生同 `ledger_version` 快照後恰好在兩次寫入間當機，重啟不遺失資料；下次先執行 `Pull`（含 iPhone 冷啟動）會自動自癒，僅在未拉取前離線提交會觸發一次可恢復的假性分歧提示。
 - 帳本維持未變更的初始狀態（`ledger_version == 0`）時，`Push()` 不得上傳空快照。雲端尚無快照且使用者首次寫入帳本後，`Push()` 才上傳 `seq=1`。
 - 24 小時節流（`CleanupPending`）減少每次記帳重複呼叫 `ListObjectsV2` 與 `DeleteObject`。iOS 退背景時跳過清理，防止耗盡 `beginBackgroundTask`（約 30 秒）。
 - 清理的 `DeleteObject` 遇 `403` 或任何錯誤皆屬 best-effort，不得誤判為憑證失效。
