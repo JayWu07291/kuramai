@@ -8,11 +8,16 @@ func DecodeRow(row TransactionRow, accountCurrency string) (Entry, error) {
 		if row.SubcategoryID == nil {
 			return nil, fmt.Errorf("交易 %s 沒有子類別", row.ID)
 		}
+		foreignOnHome := row.OrigCurrency != HomeCurrency && accountCurrency == HomeCurrency
+		var settledHome *int64
+		if amount := row.SubcatAmount; foreignOnHome && !row.IsEstimate {
+			settledHome = &amount
+		}
 		if row.Kind == KindIncome {
 			return Income{
 				Date: row.Date, Item: row.Item, MerchantID: deref(row.MerchantID), Note: deref(row.Note),
 				SubcategoryID: *row.SubcategoryID, PaymentAccountID: row.AccountID,
-				Amount: row.OrigAmount, Currency: row.OrigCurrency, TagIDs: row.TagIDs,
+				Amount: row.OrigAmount, Currency: row.OrigCurrency, SettledHomeAmount: settledHome, TagIDs: row.TagIDs,
 			}, nil
 		}
 		e := Expense{
@@ -20,7 +25,9 @@ func DecodeRow(row TransactionRow, accountCurrency string) (Entry, error) {
 			SubcategoryID: *row.SubcategoryID, PaymentAccountID: row.AccountID, PaymentMethod: deref(row.PaymentMethod),
 			Amount: row.OrigAmount, Currency: row.OrigCurrency, TagIDs: row.TagIDs,
 		}
-		if e.PaymentMethod == MethodEPay && row.OrigCurrency != HomeCurrency && accountCurrency == HomeCurrency {
+		if e.PaymentMethod != MethodEPay {
+			e.SettledHomeAmount = settledHome
+		} else if foreignOnHome {
 			e.HomeAmount = row.SubcatAmount
 		}
 		return e, nil

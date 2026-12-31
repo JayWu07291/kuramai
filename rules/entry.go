@@ -49,29 +49,31 @@ type Entry interface {
 }
 
 type Expense struct {
-	Date             string
-	Item             string
-	MerchantID       string
-	Note             string
-	SubcategoryID    string
-	PaymentAccountID string
-	PaymentMethod    PaymentMethod
-	Amount           int64
-	Currency         string
-	HomeAmount       int64
-	TagIDs           []string
+	Date              string
+	Item              string
+	MerchantID        string
+	Note              string
+	SubcategoryID     string
+	PaymentAccountID  string
+	PaymentMethod     PaymentMethod
+	Amount            int64
+	Currency          string
+	HomeAmount        int64
+	SettledHomeAmount *int64
+	TagIDs            []string
 }
 
 type Income struct {
-	Date             string
-	Item             string
-	MerchantID       string
-	Note             string
-	SubcategoryID    string
-	PaymentAccountID string
-	Amount           int64
-	Currency         string
-	TagIDs           []string
+	Date              string
+	Item              string
+	MerchantID        string
+	Note              string
+	SubcategoryID     string
+	PaymentAccountID  string
+	Amount            int64
+	Currency          string
+	SettledHomeAmount *int64
+	TagIDs            []string
 }
 
 type Transfer struct {
@@ -112,9 +114,9 @@ func (u usable) convert(orig int64) (int64, bool) {
 func build(e Entry, u usable) (built, error) {
 	switch e := e.(type) {
 	case Expense:
-		return buildCategorized(KindExpense, e.Date, e.Item, e.MerchantID, e.Note, e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod, e.Amount, e.Currency, e.HomeAmount, e.TagIDs, u)
+		return buildCategorized(KindExpense, e.Date, e.Item, e.MerchantID, e.Note, e.SubcategoryID, e.PaymentAccountID, e.PaymentMethod, e.Amount, e.Currency, e.HomeAmount, e.SettledHomeAmount, e.TagIDs, u)
 	case Income:
-		return buildCategorized(KindIncome, e.Date, e.Item, e.MerchantID, e.Note, e.SubcategoryID, e.PaymentAccountID, "", e.Amount, e.Currency, 0, e.TagIDs, u)
+		return buildCategorized(KindIncome, e.Date, e.Item, e.MerchantID, e.Note, e.SubcategoryID, e.PaymentAccountID, "", e.Amount, e.Currency, 0, e.SettledHomeAmount, e.TagIDs, u)
 	case Transfer:
 		return buildTransfer(e, u)
 	case CashCount:
@@ -183,7 +185,7 @@ func (u usable) systemSubcategory(id, name string) error {
 	return nil
 }
 
-func buildCategorized(kind Kind, date, item, merchantID, note, subcategoryID, accountID string, method PaymentMethod, amount int64, currency string, homeAmount int64, tags []string, u usable) (built, error) {
+func buildCategorized(kind Kind, date, item, merchantID, note, subcategoryID, accountID string, method PaymentMethod, amount int64, currency string, homeAmount int64, settledHome *int64, tags []string, u usable) (built, error) {
 	if err := checkDate(date, "交易日"); err != nil {
 		return built{}, err
 	}
@@ -209,6 +211,9 @@ func buildCategorized(kind Kind, date, item, merchantID, note, subcategoryID, ac
 	if !paid && homeAmount != 0 {
 		return built{}, inputError(CodeInvalidHomeAmount, "只有從台幣銀行帳戶用電子支付付外幣時才帶實際扣款的台幣金額")
 	}
+	if settledHome != nil && rule.Mode != ModeEstimate {
+		return built{}, inputError(CodeInvalidHomeAmount, "只有台幣帳戶上的外幣估算交易才能帶核銷後的實際台幣金額")
+	}
 	if tags, err = u.checkTags(tags); err != nil {
 		return built{}, err
 	}
@@ -231,6 +236,10 @@ func buildCategorized(kind Kind, date, item, merchantID, note, subcategoryID, ac
 	case ModePaid:
 		row.AccountDelta, row.SubcatAmount, row.MarketRate = sign*homeAmount, homeAmount, u.rate
 	case ModeEstimate:
+		if settledHome != nil {
+			row.AccountDelta, row.SubcatAmount, row.MarketRate = sign*(*settledHome), *settledHome, u.rate
+			break
+		}
 		home, ok := u.convert(amount)
 		row.AccountDelta, row.SubcatAmount, row.MarketRate = sign*home, home, u.rate
 		row.IsEstimate, row.PendingFill = true, !ok

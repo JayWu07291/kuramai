@@ -29,6 +29,9 @@ func variants() map[string]struct {
 	want  derived
 } {
 	card := rules.Expense{Date: day, SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Amount: 1000 * yen, Currency: "JPY"}
+	refund := card
+	refund.Amount = -1000 * yen
+	taxRefund := rules.Income{Date: day, SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 1000 * yen, Currency: "JPY"}
 	epay := card
 	epay.PaymentMethod, epay.HomeAmount = rules.MethodEPay, 215*yen
 	return map[string]struct {
@@ -40,9 +43,13 @@ func variants() map[string]struct {
 		"0 元支出":        {expense(day, "lunch", "cash", 0), derived{}},
 		"台幣刷卡付外幣是估算":   {card, derived{account: -200 * yen, subcat: 200 * yen, estimate: true}},
 		"台幣電子支付付外幣照實記": {epay, derived{account: -215 * yen, subcat: 215 * yen}},
+		"已核銷的刷卡付外幣":    {settledBy(card, 215*yen), derived{account: -215 * yen, subcat: 215 * yen}},
+		"已核銷的外幣退款":     {settledBy(refund, -198*yen), derived{account: 198 * yen, subcat: -198 * yen}},
+		"核銷為 0 元的刷卡":   {settledBy(card, 0), derived{}},
+		"已核銷的外幣收入":     {settledBy(taxRefund, 190*yen), derived{account: 190 * yen, subcat: 190 * yen}},
 		"外幣帳戶支出":       {rules.Expense{Date: day, SubcategoryID: "lunch", PaymentAccountID: "cash-jpy", Amount: 1000 * yen, Currency: "JPY"}, derived{account: -1000 * yen, subcat: 200 * yen}},
 		"台幣收入":         {rules.Income{Date: day, SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 30000 * yen, Currency: "TWD"}, derived{account: 30000 * yen, subcat: 30000 * yen}},
-		"台幣帳戶收外幣是估算":   {rules.Income{Date: day, SubcategoryID: "salary", PaymentAccountID: "esun", Amount: 1000 * yen, Currency: "JPY"}, derived{account: 200 * yen, subcat: 200 * yen, estimate: true}},
+		"台幣帳戶收外幣是估算":   {taxRefund, derived{account: 200 * yen, subcat: 200 * yen, estimate: true}},
 		"外幣帳戶收入":       {rules.Income{Date: day, SubcategoryID: "salary", PaymentAccountID: "esun-jpy", Amount: 1000 * yen, Currency: "JPY"}, derived{account: 1000 * yen, subcat: 200 * yen}},
 		"同幣別轉帳":        {rules.Transfer{Date: day, FromAccountID: "esun", ToAccountID: "cash", Amount: 3000 * yen}, derived{account: -3000 * yen, to: 3000 * yen}},
 		"外幣帳戶之間轉帳":     {rules.Transfer{Date: day, FromAccountID: "esun-jpy", ToAccountID: "cash-jpy", Amount: 1000 * yen}, derived{account: -1000 * yen, to: 1000 * yen}},

@@ -1,11 +1,16 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 
+	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -131,4 +136,103 @@ func TestConfirmingTheDeleteClosesTheEntry(t *testing.T) {
 	tt.Frame()
 	noTexts(t, tt, "刪除這筆交易")
 	wantTexts(t, tt, "月支出")
+}
+
+type storedAmounts struct {
+	estimate, subcat, delta int64
+	note, date              string
+}
+
+func amountsInSQLite(t *testing.T, a *app, id string) storedAmounts {
+	t.Helper()
+	db, err := sqlite.Open(bg, a.back.dbPath, sqlite.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	res, err := db.Query(bg, "SELECT is_estimate, subcat_amount, account_delta, COALESCE(note, ''), date FROM transactions WHERE id = ?", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Values) != 1 {
+		t.Fatalf("SQLite 有 %d 筆 %s，要 1 筆", len(res.Values), id)
+	}
+	v := res.Values[0]
+	return storedAmounts{v[0].(int64), v[1].(int64), v[2].(int64), v[3].(string), v[4].(string)}
+}
+
+func settledCardApp(t *testing.T) (*app, *appTester, *atomic.Int32) {
+	t.Helper()
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = w.Write([]byte(`{"date":"2026-11-10","jpy":{"twd":0.22}}`))
+	}))
+	t.Cleanup(srv.Close)
+	a, tt := startedApp(t, func(a *app) {
+		a.rates = rates.New(rates.Config{Now: noon, URLs: []string{srv.URL + "/{tag}/{code}"}})
+	})
+	card := expense(func(e *rules.Expense) { e.PaymentMethod, e.Amount, e.Currency = rules.MethodCard, 10_000_000, "JPY" })
+	market := rules.Rates{Market: map[string]map[string]rules.Rate{"JPY": {"2026-11-11": 0.21}}}
+	if _, err := a.back.store.Commit(bg, []rules.Change{rules.NewTransaction{TxID: "tx", Entry: card, CreatedAt: noon()}}, noon(), market); err != nil {
+		t.Fatal(err)
+	}
+	home := int64(2_150_000)
+	card.SettledHomeAmount = &home
+	if _, err := a.back.store.Commit(bg, []rules.Change{rules.EditTransaction{TxID: "tx", Entry: card}}, noon(), rules.Rates{}); err != nil {
+		t.Fatal(err)
+	}
+	a.reload()
+	jobs(a).drain()
+	tt.Frame()
+	return a, tt, &asked
+}
+
+func TestEditingASettledForeignExpenseKeepsItsActualAmountUntilTheDateChanges(t *testing.T) {
+	a, tt, asked := settledCardApp(t)
+	want := storedAmounts{estimate: 0, subcat: 2_150_000, delta: -2_150_000, date: "2026-11-11"}
+	if got := amountsInSQLite(t, a, "tx"); got != want {
+		t.Fatalf("核銷後 SQLite 是 %+v，要 %+v", got, want)
+	}
+
+	askedBefore := asked.Load()
+	tap(t, tt, "拉麵")
+	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "刪除這筆交易", "¥10,000", "NT$2,150・已核銷")
+	tap(t, tt, "備註")
+	tt.Type("車站")
+	click(t, tt, "完成")
+	tt.Frame()
+	wantTexts(t, tt, "車站", "NT$2,150・已核銷")
+	tap(t, tt, "儲存")
+	jobs(a).drain()
+	tt.Frame()
+	noButtons(t, tt, "儲存")
+	want.note = "車站"
+	if got := amountsInSQLite(t, a, "tx"); got != want {
+		t.Fatalf("改備註後 SQLite 是 %+v，要 %+v", got, want)
+	}
+	if n := asked.Load() - askedBefore; n != 0 {
+		t.Errorf("保留實際台幣時抓了 %d 次匯率", n)
+	}
+
+	tt.Advance(settleTime)
+	tap(t, tt, "拉麵")
+	jobs(a).drain()
+	tt.Frame()
+	wantTexts(t, tt, "NT$2,150・已核銷")
+	tap(t, tt, "前一天")
+	jobs(a).drain()
+	tt.Frame()
+	noTexts(t, tt, "NT$2,150・已核銷")
+	wantTexts(t, tt, "≈ NT$2,200・估算")
+	tap(t, tt, "儲存")
+	jobs(a).drain()
+	tt.Frame()
+	noButtons(t, tt, "儲存")
+	want = storedAmounts{estimate: 1, subcat: 2_200_000, delta: -2_200_000, note: "車站", date: "2026-11-10"}
+	if got := amountsInSQLite(t, a, "tx"); got != want {
+		t.Errorf("改交易日後 SQLite 是 %+v，要 %+v", got, want)
+	}
 }

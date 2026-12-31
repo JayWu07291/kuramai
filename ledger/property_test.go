@@ -68,7 +68,7 @@ func (p *stepper) change() (rules.Change, bool) {
 		return rules.NewTransaction{TxID: id, CreatedAt: created, Entry: e}, true
 	}
 	twd := []string{"cash", "esun"}[p.rnd.IntN(2)]
-	switch p.rnd.IntN(11) {
+	switch p.rnd.IntN(13) {
 	case 0:
 		return newTx(rules.Expense{Date: p.date(), SubcategoryID: "lunch", PaymentAccountID: twd, PaymentMethod: rules.MethodCash, Amount: amount, Currency: "TWD", TagIDs: []string{"non-essential"}})
 	case 1:
@@ -103,10 +103,10 @@ func (p *stepper) change() (rules.Change, bool) {
 		}
 		switch e := e.(type) {
 		case rules.Expense:
-			e.Date, e.Amount = p.date(), amount
+			e.Date, e.Amount, e.SettledHomeAmount = p.date(), amount, nil
 			return rules.EditTransaction{TxID: row.ID, Entry: e}, true
 		case rules.Income:
-			e.Date, e.Amount = p.date(), amount
+			e.Date, e.Amount, e.SettledHomeAmount = p.date(), amount, nil
 			return rules.EditTransaction{TxID: row.ID, Entry: e}, true
 		case rules.CashCount:
 			e.Date, e.ActualAmount = p.date(), int64(p.rnd.IntN(2000))*k
@@ -122,8 +122,60 @@ func (p *stepper) change() (rules.Change, bool) {
 		if ok {
 			return rules.FillEstimate{TxID: row.ID}, true
 		}
+	case 11:
+		foreign := (amount - 60*k) * 5
+		if p.rnd.IntN(3) == 0 {
+			return newTx(rules.Income{Date: p.date(), SubcategoryID: "salary", PaymentAccountID: "esun", Amount: foreign, Currency: "JPY"})
+		}
+		method := []rules.PaymentMethod{rules.MethodCard, rules.MethodRemit}[p.rnd.IntN(2)]
+		return newTx(rules.Expense{Date: p.date(), SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: method, Amount: foreign, Currency: "JPY"})
+	case 12:
+		row, ok := p.live(func(r rules.TransactionRow) bool { return r.IsEstimate })
+		if ok {
+			return p.settle(row, amount-60*k), true
+		}
 	}
 	return nil, false
+}
+
+func (p *stepper) settle(row rules.TransactionRow, home int64) rules.Change {
+	e, err := rules.DecodeRow(row, rules.HomeCurrency)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	switch settled := e.(type) {
+	case rules.Expense:
+		settled.SettledHomeAmount = &home
+		e = settled
+	case rules.Income:
+		settled.SettledHomeAmount = &home
+		e = settled
+	}
+	return rules.EditTransaction{TxID: row.ID, Entry: e}
+}
+
+func (p *stepper) checkSettled(c rules.EditTransaction) (recounted int) {
+	p.t.Helper()
+	row := txOf(p.t, p.s, c.TxID)
+	settled := settledHomeIn(c.Entry)
+	if row.IsEstimate || row.PendingFill || row.SubcatAmount != *settled || row.AccountDelta != rules.Signed(row.Kind, *settled) {
+		p.t.Fatalf("第 %d 步核銷 %s 後是 %+v，要實際台幣 %d", p.step, c.TxID, row, *settled)
+	}
+	counts, err := loadTxs(bg, p.s.db, "kind = 'cash_count' AND updated_at = ?", row.UpdatedAt)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return len(counts)
+}
+
+func settledHomeIn(e rules.Entry) *int64 {
+	switch e := e.(type) {
+	case rules.Expense:
+		return e.SettledHomeAmount
+	case rules.Income:
+		return e.SettledHomeAmount
+	}
+	return nil
 }
 
 func (p *stepper) check(checkCounts bool, onlyAccount string) {
@@ -386,6 +438,9 @@ func TestEveryStepMatchesAFullReplay(t *testing.T) {
 		case err == nil && after == before+1:
 			written++
 			kinds[changeLabel(c)]++
+			if edit, ok := c.(rules.EditTransaction); ok && settledHomeIn(edit.Entry) != nil {
+				kinds["settle-recount"] += p.checkSettled(edit)
+			}
 			if nt, ok := c.(rules.NewTransaction); ok {
 				if _, isCount := nt.Entry.(rules.CashCount); isCount {
 					countIDs[nt.TxID] = true
@@ -413,7 +468,7 @@ func TestEveryStepMatchesAFullReplay(t *testing.T) {
 	if written < propertySteps/2 {
 		t.Errorf("只寫入 %d 步，要至少 %d 步才算混合操作", written, propertySteps/2)
 	}
-	for _, label := range []string{"new", "edit", "delete", "fill", "count", "sale"} {
+	for _, label := range []string{"new", "edit", "delete", "fill", "count", "sale", "settle", "settle-recount"} {
 		if kinds[label] == 0 {
 			t.Errorf("沒有成功寫入任何 %s，混合操作不完整：%v", label, kinds)
 		}
@@ -434,6 +489,9 @@ func changeLabel(c rules.Change) string {
 		}
 		return "new"
 	case rules.EditTransaction:
+		if settledHomeIn(c.Entry) != nil {
+			return "settle"
+		}
 		return "edit"
 	case rules.DeleteTransaction:
 		return "delete"

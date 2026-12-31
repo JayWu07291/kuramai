@@ -454,13 +454,14 @@ func (e *Entry) content(amount int64) rules.Entry {
 	case rules.KindIncome:
 		return rules.Income{
 			Date: date, Item: item, MerchantID: e.MerchantID.Peek(), Note: note, SubcategoryID: e.SubcategoryID.Peek(),
-			PaymentAccountID: accountID, Amount: amount, Currency: e.Amount.Currency.Peek(), TagIDs: tags,
+			PaymentAccountID: accountID, Amount: amount, Currency: e.Amount.Currency.Peek(),
+			SettledHomeAmount: e.keptSettledHome(amount), TagIDs: tags,
 		}
 	}
 	return rules.Expense{
 		Date: date, Item: item, MerchantID: e.MerchantID.Peek(), Note: note, SubcategoryID: e.SubcategoryID.Peek(),
 		PaymentAccountID: accountID, PaymentMethod: e.Method.Peek(), Amount: amount, Currency: e.Amount.Currency.Peek(),
-		HomeAmount: e.secondAmount(), TagIDs: tags,
+		HomeAmount: e.secondAmount(), SettledHomeAmount: e.keptSettledHome(amount), TagIDs: tags,
 	}
 }
 

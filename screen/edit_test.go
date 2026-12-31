@@ -3,6 +3,7 @@ package screen_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -347,5 +348,203 @@ func TestTheEditFormIsNotInTheNextNewEntry(t *testing.T) {
 	a.OpenEntry(today)
 	if a.EntryState.Entry.Get().Editing() || a.EntryState.Entry.Get().Item.Get() != "" {
 		t.Errorf("新的一筆是修改 %v、品項 %q", a.EntryState.Entry.Get().Editing(), a.EntryState.Entry.Get().Item.Get())
+	}
+}
+
+func settledExpense() rules.Expense {
+	home := int64(2_150_000)
+	return expense(func(e *rules.Expense) {
+		e.PaymentMethod, e.Amount, e.Currency, e.SettledHomeAmount = rules.MethodCard, 10_000_000, "JPY", &home
+	})
+}
+
+func settledIncome() rules.Income {
+	home := int64(2_150_000)
+	return rules.Income{
+		Date: "2026-11-11", Item: "退稅", SubcategoryID: "salary", PaymentAccountID: "esun",
+		Amount: 10_000_000, Currency: "JPY", SettledHomeAmount: &home,
+	}
+}
+
+const settledShown = "NT$2,150・已核銷"
+
+func editingSettled(t *testing.T, entry rules.Entry) (*screen.App, *screen.Entry) {
+	t.Helper()
+	a := editing(t, stored(t, "tx", entry))
+	useSettings(a, openedSettings())
+	e := a.EntryState.Entry.Get()
+	if got := e.Converted(); got != settledShown {
+		t.Fatalf("打開時換算 %q，要 %q", got, settledShown)
+	}
+	if currency, date, ok := e.RateWanted(); ok {
+		t.Fatalf("打開時要了匯率 %s %s", currency, date)
+	}
+	return a, e
+}
+
+func TestEditingOtherFieldsKeepsTheSettledHomeAmount(t *testing.T) {
+	type edit struct {
+		change func(e *screen.Entry)
+		want   func(e *rules.Expense)
+	}
+	for name, c := range map[string]edit{
+		"沒有改": {func(*screen.Entry) {}, func(*rules.Expense) {}},
+		"備註":  {func(e *screen.Entry) { e.Note.Set("車站") }, func(e *rules.Expense) { e.Note = "車站" }},
+		"品項":  {func(e *screen.Entry) { e.Item.Set("機票") }, func(e *rules.Expense) { e.Item = "機票" }},
+		"店家":  {func(e *screen.Entry) { e.ChooseMerchant("bakery") }, func(e *rules.Expense) { e.MerchantID = "bakery" }},
+		"標籤":  {func(e *screen.Entry) { e.ToggleTag("trip") }, func(e *rules.Expense) { e.TagIDs = []string{"trip"} }},
+		"改了日期又改回": {func(e *screen.Entry) {
+			e.ShiftDate(-1)
+			e.ShiftDate(1)
+		}, func(*rules.Expense) {}},
+	} {
+		t.Run("支出／"+name, func(t *testing.T) {
+			a, e := editingSettled(t, settledExpense())
+			c.change(e)
+			assertKeptSettled(t, e)
+			want := settledExpense()
+			c.want(&want)
+			if got := edited(t, a); !sameEntry(got, want) {
+				t.Errorf("記下 %+v，要 %+v", got, want)
+			}
+		})
+		t.Run("收入／"+name, func(t *testing.T) {
+			a, e := editingSettled(t, settledIncome())
+			c.change(e)
+			assertKeptSettled(t, e)
+			want, fields := settledIncome(), rules.Expense{Item: "退稅"}
+			c.want(&fields)
+			want.Note, want.Item, want.MerchantID, want.TagIDs = fields.Note, fields.Item, fields.MerchantID, fields.TagIDs
+			if got := edited(t, a); !sameEntry(got, want) {
+				t.Errorf("記下 %+v，要 %+v", got, want)
+			}
+		})
+	}
+	t.Run("支出／子類別", func(t *testing.T) {
+		a, e := editingSettled(t, settledExpense())
+		e.ChooseSubcategory("dinner")
+		assertKeptSettled(t, e)
+		want := settledExpense()
+		want.SubcategoryID = "dinner"
+		if got := edited(t, a); !sameEntry(got, want) {
+			t.Errorf("記下 %+v，要 %+v", got, want)
+		}
+	})
+	t.Run("收入／子類別", func(t *testing.T) {
+		a, e := editingSettled(t, settledIncome())
+		e.ChooseSubcategory("family")
+		assertKeptSettled(t, e)
+		want := settledIncome()
+		want.SubcategoryID = "family"
+		if got := edited(t, a); !sameEntry(got, want) {
+			t.Errorf("記下 %+v，要 %+v", got, want)
+		}
+	})
+	t.Run("支出／刷卡改匯款", func(t *testing.T) {
+		a, e := editingSettled(t, settledExpense())
+		e.ChooseMethod(rules.MethodRemit)
+		assertKeptSettled(t, e)
+		want := settledExpense()
+		want.PaymentMethod = rules.MethodRemit
+		if got := edited(t, a); !sameEntry(got, want) {
+			t.Errorf("記下 %+v，要 %+v", got, want)
+		}
+	})
+}
+
+func assertKeptSettled(t *testing.T, e *screen.Entry) {
+	t.Helper()
+	if got := e.Converted(); got != settledShown {
+		t.Errorf("換算 %q，要 %q", got, settledShown)
+	}
+	if currency, date, ok := e.RateWanted(); ok {
+		t.Errorf("保留實際台幣時要了匯率 %s %s", currency, date)
+	}
+}
+
+func settledHome(t *testing.T, e rules.Entry) *int64 {
+	t.Helper()
+	switch e := e.(type) {
+	case rules.Expense:
+		return e.SettledHomeAmount
+	case rules.Income:
+		return e.SettledHomeAmount
+	}
+	t.Fatalf("記下 %T，要支出或收入", e)
+	return nil
+}
+
+func TestChangingWhatWasSettledGoesBackToTheEstimate(t *testing.T) {
+	for name, c := range map[string]struct {
+		change     func(e *screen.Entry)
+		rateWanted string
+	}{
+		"交易日":     {func(e *screen.Entry) { e.ShiftDate(-1) }, "JPY 2026-11-10"},
+		"幣別":      {func(e *screen.Entry) { e.ChooseCurrency("USD") }, "USD 2026-11-11"},
+		"改成台幣":    {func(e *screen.Entry) { e.ChooseCurrency("TWD") }, ""},
+		"原幣金額":    {func(e *screen.Entry) { press(e, screen.KeyClear, "9", "0", "0") }, "JPY 2026-11-11"},
+		"另一個台幣帳戶": {func(e *screen.Entry) { e.ChooseAccount("old") }, "JPY 2026-11-11"},
+		"外幣帳戶":    {func(e *screen.Entry) { e.ChooseAccount("cash-jpy") }, "JPY 2026-11-11"},
+		"種類": {func(e *screen.Entry) {
+			if e.Kind.Get() == rules.KindExpense {
+				e.ChooseKind(rules.KindIncome)
+				e.ChooseSubcategory("salary")
+				return
+			}
+			e.ChooseKind(rules.KindExpense)
+			e.ChooseMethod(rules.MethodCard)
+			e.ChooseSubcategory("lunch")
+		}, "JPY 2026-11-11"},
+	} {
+		for kind, entry := range map[string]rules.Entry{"支出": settledExpense(), "收入": settledIncome()} {
+			t.Run(kind+"／"+name, func(t *testing.T) {
+				a, e := editingSettled(t, entry)
+				c.change(e)
+				if got := e.Converted(); strings.Contains(got, "已核銷") {
+					t.Errorf("換算 %q，要退回估算", got)
+				}
+				wanted := ""
+				if currency, date, ok := e.RateWanted(); ok {
+					wanted = currency + " " + date
+				}
+				if wanted != c.rateWanted {
+					t.Errorf("要的匯率 %q，要 %q", wanted, c.rateWanted)
+				}
+				if got := settledHome(t, edited(t, a)); got != nil {
+					t.Errorf("記下實際台幣 %d，要清掉", *got)
+				}
+			})
+		}
+	}
+	t.Run("支出／電子支付", func(t *testing.T) {
+		a, e := editingSettled(t, settledExpense())
+		e.ChooseMethod(rules.MethodEPay)
+		if got := e.Converted(); got != "" {
+			t.Errorf("換算 %q，要空的", got)
+		}
+		if currency, date, ok := e.RateWanted(); !ok || currency != "JPY" || date != "2026-11-11" {
+			t.Errorf("要的匯率 %s %s %v", currency, date, ok)
+		}
+		e.ChooseSecond(true)
+		press(e, "2", "2", "0", "0")
+		if got := edited(t, a).(rules.Expense); got.SettledHomeAmount != nil || got.HomeAmount != 2_200_000 {
+			t.Errorf("記下 %+v，要實際扣款 2,200、沒有核銷的實際台幣", got)
+		}
+	})
+}
+
+func TestASettledRefundAndAZeroAreShownAsTheyAre(t *testing.T) {
+	for want, home := range map[string]int64{"NT$-2,150・已核銷": -2_150_000, "NT$0・已核銷": 0} {
+		t.Run(want, func(t *testing.T) {
+			entry := settledExpense()
+			entry.Amount, entry.SettledHomeAmount = -10_000_000, &home
+			a := editing(t, stored(t, "tx", entry))
+			if got := a.EntryState.Entry.Get().Converted(); got != want {
+				t.Errorf("換算 %q，要 %q", got, want)
+			}
+			if got := edited(t, a); !sameEntry(got, entry) {
+				t.Errorf("記下 %+v，要 %+v", got, entry)
+			}
+		})
 	}
 }

@@ -27,6 +27,7 @@ func newEntryFx() entryFx {
 const (
 	calculatedLater = "上線後計算"
 	filledLater     = "存檔後補算台幣金額"
+	settledNote     = "已核銷"
 )
 
 func (e *Entry) CurrencyLock() *rules.CurrencyLock {
@@ -225,8 +226,24 @@ func (e *Entry) conversion() conversion {
 	return noConversion
 }
 
+func (e *Entry) settledHomePreview(amount int64) (int64, bool) {
+	if !e.Editing() || e.original.settledHome == nil {
+		return 0, false
+	}
+	o := e.original
+	kept := e.Kind.Get() == o.tx.Kind && e.Date.Get() == o.tx.Date && e.AccountID.Get() == o.tx.AccountID &&
+		e.Amount.Currency.Get() == o.tx.OrigCurrency && amount == o.amount
+	if !kept || e.conversion() != byEstimate {
+		return 0, false
+	}
+	return *o.settledHome, true
+}
+
 func (e *Entry) Converted() string {
 	amount, ok := e.firstAmount()
+	if settled, kept := e.settledHomePreview(amount); kept {
+		return "NT$" + formatNumber(settled) + "・" + settledNote
+	}
 	c := e.conversion()
 	switch {
 	case !ok || c == noConversion || amount < 0 && c != byEstimate:
@@ -260,6 +277,9 @@ func (e *Entry) rateDay() rules.RateDay {
 }
 
 func (e *Entry) needsRate() bool {
+	if _, settled := e.settledHomePreview(e.Amount.amount()); settled {
+		return false
+	}
 	c := e.conversion()
 	return c == byEstimate || c == byMarketRate || e.paid()
 }

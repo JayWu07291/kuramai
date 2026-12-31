@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/ui"
 )
 
 type original struct {
@@ -14,6 +15,7 @@ type original struct {
 	unfilledItem  string
 	amount        int64
 	second        recordedAmount
+	settledHome   *int64
 }
 
 type recordedAmount struct {
@@ -48,6 +50,7 @@ func entryOf(tx rules.TransactionRow, content rules.Entry, s rules.Settings) (*E
 		e.Method.Set(c.PaymentMethod)
 		amount, currency = c.Amount, c.Currency
 		o.accountIDs, o.second = []string{c.PaymentAccountID}, recordedAmount{c.HomeAmount, rules.HomeCurrency}
+		o.settledHome = c.SettledHomeAmount
 	case rules.Income:
 		e.Date.Set(c.Date)
 		e.Item.Set(c.Item)
@@ -57,7 +60,7 @@ func entryOf(tx rules.TransactionRow, content rules.Entry, s rules.Settings) (*E
 		e.MerchantID.Set(c.MerchantID)
 		e.AccountID.Set(c.PaymentAccountID)
 		amount, currency = c.Amount, c.Currency
-		o.accountIDs = []string{c.PaymentAccountID}
+		o.accountIDs, o.settledHome = []string{c.PaymentAccountID}, c.SettledHomeAmount
 	case rules.Transfer:
 		e.Date.Set(c.Date)
 		e.Item.Set(c.Item)
@@ -109,6 +112,15 @@ func (e *Entry) Kinds() []rules.Kind {
 
 func (e *Entry) keepsAccount(id string) bool {
 	return e.Editing() && slices.Contains(e.original.accountIDs, id)
+}
+
+func (e *Entry) keptSettledHome(amount int64) *int64 {
+	return ui.Untrack(func() *int64 {
+		if home, ok := e.settledHomePreview(amount); ok {
+			return &home
+		}
+		return nil
+	})
 }
 
 func (e *Entry) recordedSubcategory() (rules.Subcategory, bool) {
