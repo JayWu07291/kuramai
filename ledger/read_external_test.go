@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/JayWu07291/kuramai/seed"
 )
 
 func openExternalStore(t *testing.T, path string, opts ledger.OpenOptions) *ledger.Store {
@@ -215,6 +218,222 @@ func TestPureGoCompositeOneShotReadsWithoutHoldingStore(t *testing.T) {
 			if c, ok := stamps[i].Compare(stamps[j]); ok || c != 0 {
 				t.Fatalf("不同實例的標記不得互相比較：(%d, %v)", c, ok)
 			}
+		}
+	}
+}
+
+const (
+	seededMonth    = "2026-10"
+	seededToday    = "2026-11-12"
+	latencyRounds  = 9
+	maxReadLatency = 15 * time.Millisecond
+)
+
+func openSeededStore(t *testing.T) *ledger.Store {
+	t.Helper()
+	defaults := rules.DefaultSettings()
+	store := openExternalStore(t, filepath.Join(t.TempDir(), "seeded.db"), ledger.OpenOptions{Defaults: &defaults})
+	t.Cleanup(func() { _ = store.Close() })
+	today := time.Date(2026, 11, 12, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	if _, err := seed.Populate(context.Background(), store, today); err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+func mustFilter(t *testing.T, store *ledger.Store, f view.TxFilter) []view.TransactionView {
+	t.Helper()
+	f.Limit = ledger.NoLimit
+	txs, _, err := store.ReadFilteredTransactions(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return txs
+}
+
+func sortedIDs(txs []view.TransactionView) []string {
+	ids := make([]string, len(txs))
+	for i, tx := range txs {
+		ids[i] = tx.Row.ID
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func TestSeededFilteredTransactionsMatchHomeMonthAndAccounts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := openSeededStore(t)
+
+	var everyMonth []view.TransactionView
+	newest := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	for i := range seed.Months {
+		month := newest.AddDate(0, -i, 0).Format("2006-01")
+		home, err := store.HomeMonth(ctx, month)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []view.TransactionView
+		for _, day := range home.Days {
+			want = append(want, day.Transactions...)
+		}
+		if got := mustFilter(t, store, view.TxFilter{Month: month}); len(want) == 0 || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s 篩選得到 %d 筆，要與首頁的 %d 筆完全相同", month, len(got), len(want))
+		}
+		everyMonth = append(everyMonth, want...)
+	}
+	if got := mustFilter(t, store, view.TxFilter{}); !reflect.DeepEqual(got, everyMonth) {
+		t.Errorf("不分月得到 %d 筆，要與 %d 個月合計的 %d 筆完全相同", len(got), seed.Months, len(everyMonth))
+	}
+
+	accounts, _, err := store.ReadAccounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range slices.Concat(accounts.CashAndBank, accounts.Foreign, accounts.ICCard, accounts.Investment, accounts.Archived) {
+		id := a.Account.ID
+		var balance int64
+		for _, tx := range mustFilter(t, store, view.TxFilter{AccountID: id, IncludeOpening: true}) {
+			if tx.Row.AccountID == id {
+				balance += tx.Row.AccountDelta
+			}
+			if tx.Row.ToAccountID != nil && *tx.Row.ToAccountID == id {
+				balance += *tx.Row.ToAccountDelta
+			}
+		}
+		atToday, _, err := store.ReadAccountBalanceAt(ctx, id, seededToday, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if balance != a.Balance || atToday != a.Balance {
+			t.Errorf("%s 的交易合計 %d、當日餘額 %d，要 %d", id, balance, atToday, a.Balance)
+		}
+	}
+}
+
+func TestSeededPrefillDrillAndSingleReadsMatchFilteredTransactions(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := openSeededStore(t)
+
+	prefill, err := store.ReadPrefill(ctx, "lunch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prefill.MerchantTagUses.Merchants.Counts) == 0 || len(prefill.MerchantTagUses.Tags.Counts) == 0 {
+		t.Fatalf("種子帳本缺少店家或標籤：%+v", prefill.MerchantTagUses)
+	}
+	for id, uses := range prefill.SubcategoryUses.Counts {
+		n := len(mustFilter(t, store, view.TxFilter{SubcategoryID: id, Kind: rules.KindExpense})) + len(mustFilter(t, store, view.TxFilter{SubcategoryID: id, Kind: rules.KindIncome}))
+		if n != uses {
+			t.Errorf("子類別 %s 篩選得到 %d 筆，使用次數是 %d", id, n, uses)
+		}
+	}
+	for id, uses := range prefill.MerchantTagUses.Merchants.Counts {
+		if n := len(mustFilter(t, store, view.TxFilter{MerchantID: id})); n != uses {
+			t.Errorf("店家 %s 篩選得到 %d 筆，使用次數是 %d", id, n, uses)
+		}
+	}
+	for id, uses := range prefill.MerchantTagUses.Tags.Counts {
+		if n := len(mustFilter(t, store, view.TxFilter{TagID: id})); n != uses {
+			t.Errorf("標籤 %s 篩選得到 %d 筆，使用次數是 %d", id, n, uses)
+		}
+	}
+	itemUses := 0
+	for _, item := range prefill.ItemUsage.Items {
+		itemUses += item.Count
+	}
+	if itemUses != prefill.SubcategoryUses.Counts["lunch"] {
+		t.Errorf("午餐的品項合計 %d 次，要 %d 次", itemUses, prefill.SubcategoryUses.Counts["lunch"])
+	}
+
+	query := view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: seededMonth}
+	stats, err := store.Stats(ctx, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for _, category := range stats.Categories {
+		rows, _, err := store.ReadStatsDrill(ctx, view.StatsDrillFilter{Query: query, CategoryID: category.CategoryID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mustFilter(t, store, view.TxFilter{Month: seededMonth, CategoryID: category.CategoryID}); len(rows) != category.Count || !slices.Equal(sortedIDs(got), sortedIDs(rows)) {
+			t.Errorf("%s 篩選 %d 筆、下鑽 %d 筆，要 %d 筆", category.CategoryID, len(got), len(rows), category.Count)
+		}
+		for _, tx := range rows {
+			total += tx.Row.SubcatAmount
+		}
+	}
+	if total == 0 || total != stats.Total {
+		t.Errorf("下鑽合計 %d，要等於月支出 %d", total, stats.Total)
+	}
+
+	for _, want := range mustFilter(t, store, view.TxFilter{Month: seededMonth, IncludeOpening: true}) {
+		got, stamp, err := store.ReadTransaction(ctx, want.Row.ID)
+		if err != nil || stamp != prefill.Stamp || !reflect.DeepEqual(got, want) {
+			t.Errorf("單筆 %s 得到 %+v、%+v（%v），要 %+v", want.Row.ID, got, stamp, err, want)
+		}
+	}
+}
+
+func TestSeededReadsStayUnderTheLatencyLimit(t *testing.T) {
+	ctx := context.Background()
+	store := openSeededStore(t)
+	filtered := func(f view.TxFilter) func() (int, error) {
+		return func() (int, error) {
+			txs, _, err := store.ReadFilteredTransactions(ctx, f)
+			return len(txs), err
+		}
+	}
+	prefill := func(subcategoryID string) func() (int, error) {
+		return func() (int, error) {
+			got, err := store.ReadPrefill(ctx, subcategoryID)
+			return len(got.SubcategoryUses.Counts), err
+		}
+	}
+	oneID := mustFilter(t, store, view.TxFilter{Month: seededMonth})[0].Row.ID
+	settled := false
+	measure := func(name string, read func() (int, error)) time.Duration {
+		t.Helper()
+		rounds := make([]time.Duration, latencyRounds)
+		var n int
+		for i := range rounds {
+			start := time.Now()
+			var err error
+			n, err = read()
+			rounds[i] = time.Since(start)
+			if err != nil || n == 0 {
+				t.Fatalf("%s 得到 %d 筆（%v）", name, n, err)
+			}
+		}
+		slices.Sort(rounds)
+		median := rounds[latencyRounds/2]
+		t.Logf("%s：%d 筆，中位數 %v（%v 到 %v）", name, n, median, rounds[0], rounds[latencyRounds-1])
+		return median
+	}
+	measure("篩選：整本帳本（只記錄，不設上限）", filtered(view.TxFilter{Limit: ledger.NoLimit}))
+	for _, c := range []struct {
+		name string
+		read func() (int, error)
+	}{
+		{"篩選：無條件", filtered(view.TxFilter{})},
+		{"篩選：多條件", filtered(view.TxFilter{DateFrom: "2026-01-01", DateTo: seededToday, Kind: rules.KindExpense, AccountID: "bank", CategoryID: "food", PendingFill: &settled, Limit: ledger.NoLimit})},
+		{"篩選：標籤", filtered(view.TxFilter{TagID: "social"})},
+		{"篩選：深分頁", filtered(view.TxFilter{Offset: 1400})},
+		{"預填：無子類別", prefill("")},
+		{"預填：午餐", prefill("lunch")},
+		{"統計下鑽：月支出", func() (int, error) {
+			txs, _, err := store.ReadStatsDrill(ctx, view.StatsDrillFilter{Query: view.StatsQuery{Tab: view.TabExpense, Period: view.PeriodMonth, Anchor: seededMonth}})
+			return len(txs), err
+		}},
+		{"單筆交易", func() (int, error) {
+			_, _, err := store.ReadTransaction(ctx, oneID)
+			return 1, err
+		}},
+	} {
+		if median := measure(c.name, c.read); median > maxReadLatency {
+			t.Errorf("%s 的中位數 %v 超過 %v", c.name, median, maxReadLatency)
 		}
 	}
 }

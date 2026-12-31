@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1224,4 +1225,67 @@ func TestCompletedReadOpIsolatesReturnedResults(t *testing.T) {
 		close(start)
 		wg.Wait()
 	})
+}
+
+func TestReadPrefillAddsItemUsageOnlyForASubcategory(t *testing.T) {
+	t.Parallel()
+	s := filterStore(t)
+	set, stamp, err := s.ReadSettings(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs, err := s.SubcategoryUses(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := s.MerchantTagUses(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage, err := s.ItemUsage(bg, "lunch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if subs.Counts["lunch"] != 3 || shared.Merchants.Counts["dtf"] != 3 || shared.Tags.Counts["trip"] != 4 || len(usage.Items) != 1 {
+		t.Fatalf("使用次數 %+v、%+v、%+v", subs, shared, usage)
+	}
+	want := view.PrefillResult{Stamp: stamp, Settings: set, SubcategoryUses: subs, MerchantTagUses: shared}
+	if got, err := s.ReadPrefill(bg, ""); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("沒有子類別得到 %+v（%v），要 %+v", got, err, want)
+	}
+	want.ItemUsage = &usage
+	if got, err := s.ReadPrefill(bg, "lunch"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("午餐得到 %+v（%v），要 %+v", got, err, want)
+	}
+	unused, err := s.ReadPrefill(bg, "snacks-unused")
+	if err != nil || unused.ItemUsage == nil || len(unused.ItemUsage.Items) != 0 || unused.ItemUsage.LastPayment.Expense == nil {
+		t.Errorf("沒用過的子類別得到 %+v（%v），要空的品項與上次付款", unused.ItemUsage, err)
+	}
+}
+
+func TestReadPrefillAndBudgetReturnNothingWhenAnyQueryFails(t *testing.T) {
+	t.Parallel()
+	broken := errors.New("查詢失敗")
+	for _, part := range []string{"FROM payment_accounts", "GROUP BY 1", "FROM tx_tags", "WITH used"} {
+		s, _ := newStore(t)
+		failQueries(s, func(sql string) error {
+			if strings.Contains(sql, part) {
+				return broken
+			}
+			return nil
+		})
+		if got, err := s.ReadPrefill(bg, "lunch"); !errors.Is(err, broken) || !reflect.DeepEqual(got, view.PrefillResult{}) {
+			t.Errorf("%s 失敗時預填得到 %+v（%v）", part, got, err)
+		}
+	}
+	s, _ := newStore(t)
+	failQueries(s, func(sql string) error {
+		if isSettingsBudgetQuery(sql) {
+			return broken
+		}
+		return nil
+	})
+	if got, stamp, err := s.ReadBudgetStatus(bg, "2026-11", "2026-11-10"); !errors.Is(err, broken) || !stamp.IsZero() || got.Month != "" {
+		t.Errorf("設定讀取失敗時預算得到 %+v、%+v（%v）", got, stamp, err)
+	}
 }

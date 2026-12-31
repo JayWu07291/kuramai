@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -100,6 +101,104 @@ func recentTransactions(ctx context.Context, q querier, month string, limit int)
 		return nil, err
 	}
 	return viewsOf(txs), nil
+}
+
+func (s *Store) Transaction(ctx context.Context, id string) (view.TransactionView, error) {
+	var out view.TransactionView
+	err := s.reading(func(q querier) error {
+		txs, err := loadViews(ctx, q, "t.id = ? AND t.deleted_at IS NULL", "t.id", id)
+		if err != nil {
+			return err
+		}
+		if len(txs) == 0 {
+			return fmt.Errorf("找不到交易 %s：%w", id, view.ErrNotFound)
+		}
+		out = txs[0].TransactionView
+		return nil
+	})
+	return out, err
+}
+
+func (s *Store) FilteredTransactions(ctx context.Context, f view.TxFilter) ([]view.TransactionView, error) {
+	var out []view.TransactionView
+	err := s.reading(func(q querier) error {
+		var err error
+		out, err = filteredTransactions(ctx, q, f)
+		return err
+	})
+	return out, err
+}
+
+func filteredTransactions(ctx context.Context, q querier, f view.TxFilter) ([]view.TransactionView, error) {
+	where, args, err := filterWhere(f)
+	if err != nil {
+		return nil, err
+	}
+	if f.Limit < NoLimit || f.Offset < 0 {
+		return nil, fmt.Errorf("筆數上限 %d 不得小於 %d，略過筆數 %d 不得是負數", f.Limit, NoLimit, f.Offset)
+	}
+	limit := f.Limit
+	if limit == 0 {
+		limit = defaultSearchLimit
+	}
+	args = append(args, int64(limit), int64(f.Offset))
+	txs, err := loadViews(ctx, q, where, newestFirst+" LIMIT ? OFFSET ?", args...)
+	if err != nil {
+		return nil, err
+	}
+	return viewsOf(txs), nil
+}
+
+func filterWhere(f view.TxFilter) (string, []any, error) {
+	conds := []string{liveNonOpeningWhere}
+	if f.IncludeOpening {
+		conds = []string{"t.deleted_at IS NULL"}
+	}
+	var args []any
+	add := func(cond string, values ...any) {
+		conds = append(conds, cond)
+		args = append(args, values...)
+	}
+	if f.Month != "" {
+		p, err := monthSpan(f.Month)
+		if err != nil {
+			return "", nil, err
+		}
+		add("t.date BETWEEN ? AND ?", p.start, p.end)
+	}
+	for _, bound := range []struct{ cond, date string }{{"t.date >= ?", f.DateFrom}, {"t.date <= ?", f.DateTo}} {
+		if bound.date == "" {
+			continue
+		}
+		if _, err := time.Parse(time.DateOnly, bound.date); err != nil {
+			return "", nil, fmt.Errorf("交易日 %q 要是 YYYY-MM-DD", bound.date)
+		}
+		add(bound.cond, bound.date)
+	}
+	if f.DateFrom != "" && f.DateTo != "" && f.DateFrom > f.DateTo {
+		return "", nil, fmt.Errorf("開始日 %s 不得晚於結束日 %s", f.DateFrom, f.DateTo)
+	}
+	if f.AccountID != "" {
+		add("(t.account_id = ? OR t.to_account_id = ?)", f.AccountID, f.AccountID)
+	}
+	for _, match := range []struct{ cond, value string }{
+		{"t.kind = ?", string(f.Kind)},
+		{"s.category_id = ?", f.CategoryID},
+		{"t.subcategory_id = ?", f.SubcategoryID},
+		{"t.merchant_id = ?", f.MerchantID},
+		{"EXISTS (SELECT 1 FROM tx_tags tt WHERE tt.tx_id = t.id AND tt.tag_id = ?)", f.TagID},
+	} {
+		if match.value != "" {
+			add(match.cond, match.value)
+		}
+	}
+	if f.PendingFill != nil {
+		add("t.pending_fill = ?", boolValue(*f.PendingFill))
+	}
+	if f.IsEstimate != nil {
+		add("t.is_estimate = ?", boolValue(*f.IsEstimate))
+	}
+	return strings.Join(conds, " AND "), args, nil
 }
 
 func (s *Store) Streak(ctx context.Context, today string) (view.StreakInfo, error) {

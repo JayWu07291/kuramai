@@ -10,6 +10,7 @@ import (
 var (
 	ErrUnsupportedUserVersion = errors.New("unsupported sqlite user_version")
 	ErrVersionConflict        = errors.New("ledger version changed")
+	ErrNotFound               = errors.New("not found")
 )
 
 var processStampToken byte
@@ -72,6 +73,31 @@ type SearchResult struct {
 	Query    string
 	Rows     []TransactionView
 	Settings rules.Settings
+}
+
+type TxFilter struct {
+	Month          string
+	DateFrom       string
+	DateTo         string
+	Kind           rules.Kind
+	AccountID      string
+	CategoryID     string
+	SubcategoryID  string
+	MerchantID     string
+	TagID          string
+	PendingFill    *bool
+	IsEstimate     *bool
+	IncludeOpening bool
+	Limit          int
+	Offset         int
+}
+
+type PrefillResult struct {
+	Stamp           ReadStamp
+	Settings        rules.Settings
+	SubcategoryUses rules.Uses
+	MerchantTagUses rules.MerchantTagUses
+	ItemUsage       *rules.ItemUsage
 }
 
 type AccountRequest struct {

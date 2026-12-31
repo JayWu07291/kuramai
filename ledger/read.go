@@ -32,6 +32,14 @@ const (
 	stepStatsBudget     readStep = "budget_spent"
 	stepRecent          readStep = "recent_transactions"
 	stepExport          readStep = "export_transactions"
+	stepTransaction     readStep = "transaction"
+	stepFiltered        readStep = "filtered_transactions"
+	stepCalendar        readStep = "calendar_month"
+	stepRecurring       readStep = "recurring"
+	stepPrefill         readStep = "prefill"
+	stepCountBook       readStep = "count_book_balance"
+	stepAccountBalance  readStep = "account_balance_at"
+	stepPendingRates    readStep = "pending_rate_keys"
 )
 
 type ReadOp[T any] struct {
@@ -700,4 +708,79 @@ func (s *Store) ReadExportTransactions(ctx context.Context) ([]view.ExportRow, v
 
 func (s *Store) ReadSettings(ctx context.Context) (rules.Settings, view.ReadStamp, error) {
 	return readStamped(ctx, s, stepSettings, func() (rules.Settings, error) { return s.Settings(ctx) })
+}
+
+func (s *Store) ReadTransaction(ctx context.Context, id string) (view.TransactionView, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepTransaction, func() (view.TransactionView, error) { return s.Transaction(ctx, id) })
+}
+
+func (s *Store) ReadFilteredTransactions(ctx context.Context, f view.TxFilter) ([]view.TransactionView, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepFiltered, func() ([]view.TransactionView, error) { return s.FilteredTransactions(ctx, f) })
+}
+
+func (s *Store) ReadAccounts(ctx context.Context) (view.AccountsData, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepAccounts, func() (view.AccountsData, error) { return s.Accounts(ctx) })
+}
+
+func (s *Store) ReadCalendarMonth(ctx context.Context, month string) (view.CalendarMonthData, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepCalendar, func() (view.CalendarMonthData, error) { return s.CalendarMonth(ctx, month) })
+}
+
+func (s *Store) ReadBudgetStatus(ctx context.Context, month, today string) (view.BudgetStatus, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepBudget, func() (view.BudgetStatus, error) {
+		set, err := s.Settings(ctx)
+		if err != nil {
+			return view.BudgetStatus{}, err
+		}
+		return s.BudgetStatus(ctx, month, today, set)
+	})
+}
+
+func (s *Store) ReadRecurring(ctx context.Context) ([]rules.RecurringRule, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepRecurring, func() ([]rules.RecurringRule, error) { return s.RecurringList(ctx) })
+}
+
+func (s *Store) ReadPrefill(ctx context.Context, subcategoryID string) (view.PrefillResult, error) {
+	out, stamp, err := readStamped(ctx, s, stepPrefill, func() (view.PrefillResult, error) { return s.prefill(ctx, subcategoryID) })
+	out.Stamp = stamp
+	return out, err
+}
+
+func (s *Store) prefill(ctx context.Context, subcategoryID string) (view.PrefillResult, error) {
+	var out view.PrefillResult
+	var err error
+	if out.Settings, err = s.Settings(ctx); err != nil {
+		return out, err
+	}
+	if out.SubcategoryUses, err = s.SubcategoryUses(ctx); err != nil {
+		return out, err
+	}
+	if out.MerchantTagUses, err = s.MerchantTagUses(ctx); err != nil {
+		return out, err
+	}
+	if subcategoryID == "" {
+		return out, nil
+	}
+	usage, err := s.ItemUsage(ctx, subcategoryID)
+	if err != nil {
+		return out, err
+	}
+	out.ItemUsage = &usage
+	return out, nil
+}
+
+func (s *Store) ReadStatsDrill(ctx context.Context, f view.StatsDrillFilter) ([]view.TransactionView, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepStatsDrill, func() ([]view.TransactionView, error) { return s.StatsDrillDown(ctx, f) })
+}
+
+func (s *Store) ReadCountBookBalance(ctx context.Context, accountID, date, txID string) (int64, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepCountBook, func() (int64, error) { return s.CountBookBalance(ctx, accountID, date, txID) })
+}
+
+func (s *Store) ReadAccountBalanceAt(ctx context.Context, accountID, date, excludeTxID string) (int64, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepAccountBalance, func() (int64, error) { return s.AccountBalanceAt(ctx, accountID, date, excludeTxID) })
+}
+
+func (s *Store) ReadPendingRateKeys(ctx context.Context) (map[view.PendingRateKey][]string, view.ReadStamp, error) {
+	return readStamped(ctx, s, stepPendingRates, func() (map[view.PendingRateKey][]string, error) { return s.PendingRateKeys(ctx) })
 }
