@@ -786,11 +786,13 @@ func (c *Coordinator) RestoreSnapshot(ctx context.Context, seq uint64, extraKey 
 }
 
 type rotationSource struct {
-	head     uint64
-	raw      []byte
-	version  int64
-	adopt    bool
-	unpushed bool
+	head        uint64
+	raw         []byte
+	version     int64
+	userVersion int
+	txCount     int
+	adopt       bool
+	unpushed    bool
 }
 
 type Rotation struct {
@@ -829,7 +831,7 @@ func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSec
 	if err != nil {
 		return Rotation{}, c.rotationFailure(st, newToken, err)
 	}
-	next, rotation, err := c.uploadWithNewKey(ctx, client, base, src)
+	next, rotation, uploaded, err := c.uploadWithNewKey(ctx, client, base, src)
 	if errors.Is(err, ErrPreconditionFailed) {
 		if src.unpushed {
 			err = fmt.Errorf("%w：%w", errRotationDiverged, err)
@@ -839,7 +841,7 @@ func (c *Coordinator) RotateKey(ctx context.Context, newTokenAccess, newTokenSec
 	if err != nil {
 		return Rotation{}, c.rotationFailure(st, newToken, err)
 	}
-	return rotation, c.commitRotation(ctx, st, client, next, src)
+	return c.commitRotation(ctx, st, client, next, rotation, uploaded, src)
 }
 
 var errRotationDiverged = fmt.Errorf("本機有未上傳的修改且雲端有較新的快照，請先同步並解決分歧：%w", ErrDiverged)
@@ -888,49 +890,64 @@ func (c *Coordinator) loadRotationSource(ctx context.Context, current Credential
 	if local != st.SyncedLedgerVersion {
 		return src, errRotationDiverged
 	}
-	if _, _, err := c.cfg.Store.InspectBytes(ctx, remote, c.cfg.MaxUserVersion); err != nil {
+	uv, txCount, err := c.cfg.Store.InspectBytes(ctx, remote, c.cfg.MaxUserVersion)
+	if err != nil {
 		return rotationSource{}, err
 	}
-	src.raw, src.adopt = remote, true
+	src.raw, src.userVersion, src.txCount, src.adopt = remote, uv, txCount, true
 	return src, nil
 }
 
-func (c *Coordinator) uploadWithNewKey(ctx context.Context, client S3Client, base Credentials, src rotationSource) (Credentials, Rotation, error) {
+func (c *Coordinator) uploadWithNewKey(ctx context.Context, client S3Client, base Credentials, src rotationSource) (Credentials, Rotation, SnapshotSummary, error) {
 	next := base
 	var err error
 	next.KeyID, next.Key, err = NewSnapshotKey(c.cfg.Rand)
 	if err != nil {
-		return Credentials{}, Rotation{}, err
+		return Credentials{}, Rotation{}, SnapshotSummary{}, err
 	}
 	recovery, err := EncodeRecoveryKey(next.KeyID, next.Key)
 	if err != nil {
-		return Credentials{}, Rotation{}, err
+		return Credentials{}, Rotation{}, SnapshotSummary{}, err
 	}
 	blob, err := SealSnapshot(src.raw, next.KeyID, next.Key, c.cfg.Rand)
 	if err != nil {
-		return Credentials{}, Rotation{}, err
+		return Credentials{}, Rotation{}, SnapshotSummary{}, err
 	}
 	seq := src.head + 1
-	if err := client.PutObjectIfNoneMatch(ctx, snapshotKey(seq), blob); err != nil {
-		return Credentials{}, Rotation{}, err
+	key := snapshotKey(seq)
+	if err := client.PutObjectIfNoneMatch(ctx, key, blob); err != nil {
+		return Credentials{}, Rotation{}, SnapshotSummary{}, err
 	}
-	return next, Rotation{KeyID: next.KeyID, RecoveryKey: recovery, Seq: seq}, nil
+	sum := SnapshotSummary{Seq: seq, ObjectKey: key, LastModified: c.cfg.Now().UTC(), Size: int64(len(blob))}
+	return next, Rotation{KeyID: next.KeyID, RecoveryKey: recovery, Seq: seq}, sum, nil
 }
 
-func (c *Coordinator) commitRotation(ctx context.Context, st SyncState, client S3Client, next Credentials, src rotationSource) error {
+func (c *Coordinator) commitRotation(ctx context.Context, st SyncState, client S3Client, next Credentials, rotation Rotation, uploaded SnapshotSummary, src rotationSource) (Rotation, error) {
 	if err := c.cfg.Creds.Save(next); err != nil {
-		return fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
+		return rotation, fmt.Errorf("新快照已用新金鑰上傳，但寫入憑證失敗；請保存復原金鑰：%w", err)
 	}
 	if src.adopt {
-		_, _, err := c.adopt(ctx, st, src.head+1, src.raw, nil)
-		return err
+		expected := st.SyncedLedgerVersion
+		_, _, err := c.adopt(ctx, st, uploaded.Seq, src.raw, &expected)
+		if errors.Is(err, ErrVersionConflict) {
+			preview := SnapshotPreview{
+				SnapshotSummary: uploaded,
+				KeyID:           next.KeyID,
+				UserVersion:     src.userVersion,
+				TxCount:         src.txCount,
+			}
+			info, derr := c.recordDivergence(ctx, st, uploaded, preview, nil)
+			rotation.Divergence = info
+			return rotation, derr
+		}
+		return rotation, err
 	}
-	st, err := c.markSynced(st, src.head+1, src.version)
+	st, err := c.markSynced(st, uploaded.Seq, src.version)
 	if err != nil {
-		return err
+		return rotation, err
 	}
 	c.cleanup(ctx, client, st)
-	return nil
+	return rotation, nil
 }
 
 func (c *Coordinator) Unpair() error {
