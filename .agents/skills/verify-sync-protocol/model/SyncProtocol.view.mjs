@@ -55,7 +55,9 @@ export const step = (action, from, to) => {
     case "RotateAdoptUpload":
       return "RotateKey uploads re-encrypted remote head";
     case "RotateAdoptCommit":
-      return "commitRotation adopts snapshot (expectedVersion=nil)";
+      return newDiverged
+        ? "commitRotation aborts on version conflict"
+        : "commitRotation replaces local DB";
     case "Crash":
       return "process crashes or restarts";
     case "StutterAtBound":

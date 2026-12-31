@@ -1087,6 +1087,153 @@ func TestPullEntersDivergedWhenLocalCommitsDuringSnapshotFetch(t *testing.T) {
 	}
 }
 
+func TestRotateKeyEntersDivergedWhenLocalCommitsDuringRemoteAdopt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.paired("a")
+	a.store.commit()
+	mustPush(t, a)
+
+	bStore := newFakeStore("b")
+	bCreds := NewMemoryCredStore()
+	bState := filepath.Join(t.TempDir(), "b.json")
+	var hookOnce gosync.Once
+	commitOnPut := false
+	bCoord := NewCoordinator(CoordinatorConfig{
+		Env: "test", Store: bStore, Creds: bCreds, StateFile: bState, MaxUserVersion: 1, Now: func() time.Time { return w.now },
+		S3Factory: func(cfg S3Config) S3Client {
+			base := NewS3Client(cfg)
+			if !commitOnPut {
+				return base
+			}
+			return &hookS3{S3Client: base, onPut: func() {
+				hookOnce.Do(func() { bStore.commit() })
+			}}
+		},
+	})
+	if _, err := bCoord.Pair(bg, w.cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	a.store.commit()
+	a.store.commit()
+	mustPush(t, a)
+
+	commitOnPut = true
+	rotation, err := bCoord.RotateKey(bg, "", "")
+	if !errors.Is(err, ErrDiverged) {
+		t.Fatalf("RotateKey 上傳途中本機提交得到 rotation=%+v（%v），要 ErrDiverged 且不覆寫本機交易", rotation, err)
+	}
+	if rotation.KeyID == "" || rotation.RecoveryKey == "" || rotation.Seq != 3 {
+		t.Fatalf("RotateKey 已上傳 seq=3 仍應回傳新金鑰與序號，得到 %+v", rotation)
+	}
+	if rotation.Divergence == nil || rotation.Divergence.LocalSeq != 1 || rotation.Divergence.RemoteSeq != 3 || rotation.Divergence.LocalTxCount != 2 {
+		t.Errorf("分歧資訊 %+v，要 LocalSeq=1、RemoteSeq=3、LocalTxCount=2", rotation.Divergence)
+	}
+	if rotation.Divergence != nil {
+		p := rotation.Divergence.RemotePreview
+		if p.Seq != 3 || p.ObjectKey != snapshotKey(3) || p.KeyID != rotation.KeyID || p.UserVersion != 1 || p.TxCount != 3 || rotation.Divergence.PreviewError != "" {
+			t.Errorf("遠端預覽 %+v（PreviewError=%q），要 seq=3、新金鑰 %s、tx=3", p, rotation.Divergence.PreviewError, rotation.KeyID)
+		}
+	}
+	if got := bStore.current(); got.Version != 2 || got.TxCount != 2 {
+		t.Errorf("本機帳本被靜默覆寫成 %+v，要保留本機新提交 v2（tx=2）", got)
+	}
+	savedCreds, err := bCreds.Load("test")
+	if err != nil || savedCreds.KeyID != rotation.KeyID {
+		t.Fatalf("輪換後憑證 %+v（%v），要已保存新金鑰 %s", savedCreds, err, rotation.KeyID)
+	}
+	st, err := bCoord.State()
+	if err != nil || st.Status != StatusDiverged || st.SyncedSeq != 1 || st.SyncedLedgerVersion != 1 || st.Divergence == nil {
+		t.Fatalf("同步狀態 %+v（%v），要 StatusDiverged 且保留舊游標 seq=1、v1", st, err)
+	}
+
+	commitOnPut = false
+	res, err := bCoord.ResolveDivergence(bg, ResolveForcePushLocal)
+	if err != nil || !res.Uploaded || res.Seq != 4 {
+		t.Fatalf("以本機為主解決分歧得到 %+v（%v），要上傳 seq=4", res, err)
+	}
+	obj, ok := w.srv.Get(snapshotKey(4))
+	if !ok {
+		t.Fatalf("雲端沒有序號 4：%v", w.srv.Keys())
+	}
+	raw, _, err := OpenSnapshot(obj.Body, map[string][]byte{savedCreds.KeyID: savedCreds.Key})
+	if err != nil {
+		t.Fatalf("新金鑰解不開 seq=4：%v", err)
+	}
+	if got, err := decodeFake(raw, 1); err != nil || got.Version != 2 || got.TxCount != 2 {
+		t.Errorf("seq=4 內容是 %+v（%v），要保留本機交易 v2（tx=2）", got, err)
+	}
+	st, err = bCoord.State()
+	if err != nil || st.Status != StatusNone || st.SyncedSeq != 4 || st.SyncedLedgerVersion != 2 {
+		t.Errorf("解決分歧後同步狀態 %+v（%v），要 StatusNone 且同步到 seq=4、v2", st, err)
+	}
+}
+
+func TestRotateKeyWithNewTokenFrom403EntersDivergedOnConcurrentCommit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.paired("a")
+	a.store.commit()
+	mustPush(t, a)
+
+	bStore := newFakeStore("b")
+	bCreds := NewMemoryCredStore()
+	bState := filepath.Join(t.TempDir(), "b.json")
+	var hookOnce gosync.Once
+	commitOnPut := false
+	bCoord := NewCoordinator(CoordinatorConfig{
+		Env: "test", Store: bStore, Creds: bCreds, StateFile: bState, MaxUserVersion: 1, Now: func() time.Time { return w.now },
+		S3Factory: func(cfg S3Config) S3Client {
+			base := NewS3Client(cfg)
+			if !commitOnPut {
+				return base
+			}
+			return &hookS3{S3Client: base, onPut: func() {
+				hookOnce.Do(func() { bStore.commit() })
+			}}
+		},
+	})
+	if _, err := bCoord.Pair(bg, w.cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	a.store.commit()
+	a.store.commit()
+	mustPush(t, a)
+
+	w.srv.SetAccessKeyID("new-access")
+	if _, err := bCoord.Pull(bg); !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("token 撤銷後 Pull 得到 %v，要 ErrAuthFailed", err)
+	}
+
+	commitOnPut = true
+	rotation, err := bCoord.RotateKey(bg, "new-access", "new-secret")
+	if !errors.Is(err, ErrDiverged) {
+		t.Fatalf("帶新 token 輪換途中本機提交得到 rotation=%+v（%v），要 ErrDiverged", rotation, err)
+	}
+	if got := bStore.current(); got.Version != 2 || got.TxCount != 2 {
+		t.Errorf("本機帳本被覆寫成 %+v，要保留 v2（tx=2）", got)
+	}
+	savedCreds, err := bCreds.Load("test")
+	if err != nil || savedCreds.AccessKeyID != "new-access" || savedCreds.KeyID != rotation.KeyID {
+		t.Fatalf("憑證 %+v（%v），要已保存新 token 與新金鑰", savedCreds, err)
+	}
+	st, err := bCoord.State()
+	if err != nil || st.Status != StatusDiverged || st.Divergence == nil || st.Divergence.RemoteSeq != 3 {
+		t.Fatalf("狀態 %+v（%v），要從 auth_failed_403 轉為 StatusDiverged（RemoteSeq=3）", st, err)
+	}
+
+	commitOnPut = false
+	res, err := bCoord.ResolveDivergence(bg, ResolveUseRemote)
+	if err != nil || !res.Swapped || res.Seq != 3 {
+		t.Fatalf("以雲端為主解決分歧得到 %+v（%v），要採用 seq=3", res, err)
+	}
+	if got := bStore.current(); got.Version != 3 || got.TxCount != 3 {
+		t.Errorf("改用雲端後本機帳本 %+v，要 v3（tx=3）", got)
+	}
+}
+
 func TestPullUsesStartAfterAndKeepsCleanupAndListFullPrefix(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

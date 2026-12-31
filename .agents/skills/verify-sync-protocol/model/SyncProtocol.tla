@@ -238,19 +238,21 @@ RotateAdoptUpload(d) ==
           ]]
        /\ UNCHANGED <<nextTx, localTxs, localVer, mustPreserve>>
 
-(* sync/coordinator.go: Coordinator.commitRotation -> adopt(st, head+1, raw, nil) *)
 RotateAdoptCommit(d) ==
     /\ pc[d] = "rotate_adopt_commit"
-    /\ localTxs' = [localTxs EXCEPT ![d] = op[d].snapTxs]
-    /\ localVer' = [localVer EXCEPT ![d] = op[d].snapVer]
-    /\ LET nextSt == [seq |-> op[d].targetSeq, ver |-> op[d].snapVer, status |-> "none"]
-       IN
-       /\ diskState' = [diskState EXCEPT ![d] = nextSt]
-       /\ unsaved' = [unsaved EXCEPT ![d] = NoUnsaved]
-       /\ baseState' = [baseState EXCEPT ![d] = nextSt]
-       /\ pc' = [pc EXCEPT ![d] = "idle"]
-       /\ op' = [op EXCEPT ![d] = EmptyOp]
-       /\ UNCHANGED <<r2, nextTx, mustPreserve>>
+    /\ IF localVer[d] # op[d].expectedVer
+       THEN
+           /\ diskState' = [diskState EXCEPT ![d] = [baseState[d] EXCEPT !.status = "diverged"]]
+           /\ unsaved' = [unsaved EXCEPT ![d] = NoUnsaved]
+           /\ baseState' = [baseState EXCEPT ![d] = [baseState[d] EXCEPT !.status = "diverged"]]
+           /\ pc' = [pc EXCEPT ![d] = "idle"]
+           /\ op' = [op EXCEPT ![d] = EmptyOp]
+           /\ UNCHANGED <<r2, nextTx, localTxs, localVer, mustPreserve>>
+       ELSE
+           /\ localTxs' = [localTxs EXCEPT ![d] = op[d].snapTxs]
+           /\ localVer' = [localVer EXCEPT ![d] = op[d].snapVer]
+           /\ pc' = [pc EXCEPT ![d] = "pull_mark"]
+           /\ UNCHANGED <<r2, nextTx, diskState, unsaved, baseState, op, mustPreserve>>
 
 (* Process crash or app kill: drops in-memory pc, op, unsaved, baseState *)
 Crash(d) ==

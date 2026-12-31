@@ -23,7 +23,7 @@ This skill checks every interleaving of two devices (`phone` and `pc`), concurre
 
 ## Coverage record and sync commit
 
-- **Last confirmed sync commit:** `6f81f9697862db0698eb456a733f43e2f7358e71`
+- **Last confirmed sync commit:** `6c9541645e0b3c0dd06f6b9929a51cea60ac0006`
 - **Covered files, functions, and model actions:**
 
 | Repo file & function | Atomic step / boundary in code | Model action in `model/SyncProtocol.tla` |
@@ -37,7 +37,7 @@ This skill checks every interleaving of two devices (`phone` and `pc`), concurre
 | `sync/coordinator.go` — `Coordinator.upload` (`PutObjectIfNoneMatch`) | Atomic CAS on `snapshots/<seq>.enc`; `412` records `StatusDiverged` | `PushPut(d)` |
 | `sync/coordinator.go` — `Coordinator.ResolveDivergence(ResolveUseRemote)` | User explicitly replaces local DB with R2 head (`expectedVersion = nil`) | `ResolveUseRemote(d)` |
 | `sync/coordinator.go` — `Coordinator.ResolveDivergence(ResolveForcePushLocal)` | Captures local DB and uploads to `head + 1` via `PutObjectIfNoneMatch` | `ResolveForcePushSnap(d)` -> `PushPut(d)` |
-| `sync/coordinator.go` — `Coordinator.RotateKey` (`loadRotationSource` `src.adopt = true` + `uploadWithNewKey` + `commitRotation`) | Checks `local == st.SyncedLedgerVersion`, uploads `remote` at `head + 1`, then calls `adopt(..., nil)` | `RotateAdoptUpload(d)`, `RotateAdoptCommit(d)` |
+| `sync/coordinator.go` — `Coordinator.RotateKey` (`loadRotationSource` `src.adopt = true` + `uploadWithNewKey` + `commitRotation`) | Checks `local == st.SyncedLedgerVersion`, uploads `remote` at `head + 1`, then calls `adopt(..., &expected)`; `ErrVersionConflict` preserves local DB and records `StatusDiverged`, swap success proceeds to `markSynced` | `RotateAdoptUpload(d)`, `RotateAdoptCommit(d)` -> `PullMarkSynced(d)` / `PullMarkFail(d)` |
 | Process termination / iOS background kill | Drops in-memory `pc`, `op`, `c.unsaved`, `c.base`; preserves SQLite DB, `sync_state.json`, and R2 | `Crash(d)` |
 
 ### Check whether your change touches covered code
@@ -45,7 +45,7 @@ This skill checks every interleaving of two devices (`phone` and `pc`), concurre
 Run:
 
 ```bash
-git diff 6f81f9697862db0698eb456a733f43e2f7358e71 -- sync/coordinator.go ledger/snapshot_io.go ledger/write.go
+git diff 6c9541645e0b3c0dd06f6b9929a51cea60ac0006 -- sync/coordinator.go ledger/snapshot_io.go ledger/write.go
 ```
 
 If the diff touches any function in the table above (or adds a new caller/path that swaps the SQLite DB, writes `sync_state.json`, or uploads snapshots), you must re-verify the model before merging.
@@ -60,16 +60,14 @@ Always run and read the TLA+ model using the pstack **`/statechart`** skill agai
 
 Direct `/statechart` output to a fresh scratch directory outside the repo (for example `/tmp/kuramai-sync-formal-<run-id>`) so generated charts and reports never enter the Git checkout. Read every invariant verdict, shortest counterexample path, and state chart through `/statechart` (`report.md` and `chart.mmd`).
 
-## Known baseline findings at sync commit `6f81f96`
+## Known baseline findings at sync commit `6c95416`
 
-At `6f81f9697862db0698eb456a733f43e2f7358e71`, the real Go code has two confirmed findings (both replayed and verified in `sync` unit tests; do not weaken invariants to hide them):
+At `6c9541645e0b3c0dd06f6b9929a51cea60ac0006`, `NoSilentLocalCommitLoss`, `NoEmptySnapshot`, and `NoDeadlock` all hold across all 11,543 distinct states (including the `RotateKey` adopt path, where `commitRotation` now checks `expectedVersion == &st.SyncedLedgerVersion` and records `StatusDiverged` on `ErrVersionConflict`).
 
-1. **`NoSilentLocalCommitLoss` breaks (6 steps) in `Coordinator.RotateKey` (`sync/coordinator.go`, `commitRotation`):**
-   When `head > st.SyncedSeq` and `local == st.SyncedLedgerVersion`, `loadRotationSource` sets `src.adopt = true`, `uploadWithNewKey` uploads `remote` to `head + 1`, and `commitRotation` calls `c.adopt(ctx, st, src.head+1, src.raw, nil)` with `expectedVersion = nil`. If a concurrent `Store.Commit` runs between `loadRotationSource`'s `LedgerVersion()` check and `commitRotation`'s `VerifyAndSwap`, `VerifyAndSwap` silently overwrites the new local commit and returns `err == nil`.
-2. **`SyncedCursorAccurate` breaks (11 steps) in `Coordinator.adopt` (`sync/coordinator.go`):**
-   `VerifyAndSwap` writes `<env>.db` and `markSynced` writes `<env>.sync_state.json` in two separate non-atomic disk operations. If a device pulls a `ResolveForcePushLocal` snapshot whose `ledger_version` equals its previous `SyncedLedgerVersion` (e.g., both `seq=1` and `seq=2` have `ver=1`) and crashes after `VerifyAndSwap` before `markSynced` persists, the restarted device has `sync_state.json` claiming clean sync at `seq=1` with `0` pending changes while `<env>.db` holds `seq=2`'s transactions.
+One accepted architectural tradeoff remains (do not weaken the invariant to hide it):
 
-Without the `RotateKey` adopt bug, `NoSilentLocalCommitLoss`, `NoEmptySnapshot`, and `NoDeadlock` all hold across all 6,753 states of the core `Pull`/`Push`/`ResolveDivergence`/`Crash` protocol.
+1. **`SyncedCursorAccurate` breaks (11 steps) in `Coordinator.adopt` (`sync/coordinator.go`), accepted tradeoff (ADR-0003):**
+   `VerifyAndSwap` writes `<env>.db` and `markSynced` writes `<env>.sync_state.json` in two separate non-atomic disk operations. If a device pulls a `ResolveForcePushLocal` snapshot whose `ledger_version` equals its previous `SyncedLedgerVersion` (e.g., both `seq=1` and `seq=2` have `ver=1`) and crashes after `VerifyAndSwap` before `markSynced` persists, the restarted device has `sync_state.json` claiming clean sync at `seq=1` with `0` pending changes while `<env>.db` holds `seq=2`'s transactions. Per `docs/adr/0003-single-writer-r2-immutable-snapshots-bucket-lock.md`, keeping `.db` and `sync_state.json` separate is intentional: no local data is lost, the next `Pull` (including iPhone cold start) heals the cursor automatically, and an offline commit before `Pull` at worst triggers one recoverable false-divergence prompt.
 
 ## Telling a real bug from a modeling error
 
@@ -89,7 +87,7 @@ When `/statechart` reports a new violation (or a shorter path for an existing on
 
 ## Scope, bounds, and exclusions
 
-- **Bounds:** `Devices = {"phone", "pc"}`, `MaxCommits = 2`, `MaxSeq = 3` (11,731 distinct states explored in ~1 second).
+- **Bounds:** `Devices = {"phone", "pc"}`, `MaxCommits = 2`, `MaxSeq = 3` (11,543 distinct states explored in ~1 second).
 - **Verified inside bounds:** multi-device `Pull`, `Push`, `ResolveUseRemote`, `ResolveForcePushLocal`, `RotateKey` adopt path, concurrent `LocalCommit`, `saveState` failure with `c.unsaved` recovery (`Follows`), and mid-operation `Crash`.
 - **Not covered by this model:**
   - `StatusAuthFailed403` and `Pair` re-authentication flows.
