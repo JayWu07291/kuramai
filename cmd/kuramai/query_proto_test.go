@@ -401,7 +401,7 @@ func (h *cliHarness) subcategoriesNamed(t *testing.T, name string) []cliproto.Su
 func wantAdded(t *testing.T, h *cliHarness, got cliproto.SubcategoryAddResult, version int64) {
 	t.Helper()
 	want := cliproto.SubcategoryItem{ID: got.Subcategory.ID, CategoryID: "food", Kind: "expense", Name: "便當", Icon: "utensils", Swatch: 1, SortOrder: 7}
-	if got.LedgerVersion != version || got.Subcategory.ID == "" || got.Subcategory != want {
+	if got.LedgerVersion != version || got.Subcategory.ID == "" || *got.Subcategory != want {
 		t.Errorf("得到 %+v，要 v%d %+v", got, version, want)
 	}
 	if stored := h.subcategoriesNamed(t, "便當"); !slices.Equal(stored, []cliproto.SubcategoryItem{want}) {

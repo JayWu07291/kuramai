@@ -19,43 +19,6 @@ import (
 	kuramaisync "github.com/JayWu07291/kuramai/sync"
 )
 
-const defaultListLimit = 50
-
-func (c *cli) runTxList(ctx context.Context, args []string) error {
-	fs := c.newFlagSet("kuramai tx list")
-	doSync := fs.Bool("sync", false, "查詢前先從 R2 拉取（不補算、不上傳）")
-	month := fs.String("month", "", "只列指定月份（YYYY-MM）")
-	limit := fs.Int("limit", defaultListLimit, "最多顯示筆數")
-	if err := c.parseWithEnv(fs, args); err != nil {
-		return err
-	}
-	if *month != "" {
-		if _, err := time.Parse("2006-01", *month); err != nil {
-			return usageErrorf("--month 必須是 YYYY-MM：%v", err)
-		}
-	}
-	if *limit <= 0 {
-		return usageErrorf("--limit 必須是正整數，收到 %d", *limit)
-	}
-
-	ec, err := c.openEnvMaybePull(ctx, *doSync)
-	if err != nil {
-		return err
-	}
-	defer ec.close()
-
-	txs, stamp, err := ec.store.ReadRecentTransactions(ctx, *month, *limit)
-	if err != nil {
-		return err
-	}
-	data := cliproto.TxListResult{LedgerVersion: stamp.Version, Transactions: make([]cliproto.Transaction, len(txs))}
-	for i, tv := range txs {
-		data.Transactions[i] = protoTransaction(tv)
-	}
-	c.emit(result{data: data, text: func(w io.Writer) { printTransactions(w, txs) }})
-	return nil
-}
-
 func printTransactions(w io.Writer, txs []view.TransactionView) {
 	if len(txs) == 0 {
 		_, _ = fmt.Fprintln(w, "沒有符合條件的交易。")
@@ -128,30 +91,27 @@ func (c *cli) runStatus(ctx context.Context, args []string) error {
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	ec, err := c.openEnvMaybePull(ctx, *doSync)
-	if err != nil {
-		return err
-	}
-	defer ec.close()
-
-	data, syncErr := readSyncStatus(ec)
-	if syncErr != nil && *doSync {
-		return syncErr
-	}
-	ver, err := ec.store.LedgerVersion(ctx)
-	if err != nil {
-		return err
-	}
-	data.LedgerVersion = ver
-	if syncErr == nil {
-		pending := max(int64(0), ver-data.syncedVersion)
-		data.PendingChanges = &pending
-	} else {
-		data.SyncStatus = cliproto.SyncStatusUnknown
-		data.SyncError = protoError(syncErr)
-	}
-	c.emit(result{data: data.StatusResult, text: func(w io.Writer) { printStatus(w, data.StatusResult) }})
-	return nil
+	return runRead(ctx, c, *doSync, func(version int64) cliproto.StatusResult {
+		return cliproto.StatusResult{Env: cliproto.Env(c.env.val), LedgerVersion: version, SyncStatus: cliproto.SyncStatusUnknown}
+	}, func(ec *envContext) (cliproto.StatusResult, error) {
+		data, syncErr := readSyncStatus(ec)
+		if syncErr != nil && *doSync {
+			return data.StatusResult, syncErr
+		}
+		ver, err := ec.store.LedgerVersion(ctx)
+		if err != nil {
+			return data.StatusResult, err
+		}
+		data.LedgerVersion = ver
+		if syncErr == nil {
+			pending := max(int64(0), ver-data.syncedVersion)
+			data.PendingChanges = &pending
+		} else {
+			data.SyncStatus = cliproto.SyncStatusUnknown
+			data.SyncError = protoError(syncErr)
+		}
+		return data.StatusResult, nil
+	}, printStatus)
 }
 
 type localStatus struct {
@@ -219,19 +179,12 @@ func (c *cli) runCategoryList(ctx context.Context, args []string) error {
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	ec, err := c.openEnvMaybePull(ctx, *doSync)
-	if err != nil {
-		return err
-	}
-	defer ec.close()
-
-	set, stamp, err := ec.store.ReadSettings(ctx)
-	if err != nil {
-		return err
-	}
-	data := cliproto.CategoryListResult{LedgerVersion: stamp.Version, Categories: protoCategories(set)}
-	c.emit(result{data: data, text: func(w io.Writer) { printCategories(w, data.Categories) }})
-	return nil
+	return runRead(ctx, c, *doSync, func(version int64) cliproto.CategoryListResult {
+		return cliproto.CategoryListResult{LedgerVersion: version}
+	}, func(ec *envContext) (cliproto.CategoryListResult, error) {
+		set, stamp, err := ec.store.ReadSettings(ctx)
+		return cliproto.CategoryListResult{LedgerVersion: stamp.Version, Categories: protoCategories(set)}, err
+	}, func(w io.Writer, data cliproto.CategoryListResult) { printCategories(w, data.Categories) })
 }
 
 func protoCategories(set rules.Settings) []cliproto.CategoryItem {
@@ -291,49 +244,23 @@ func printCategories(w io.Writer, cats []cliproto.CategoryItem) {
 
 func (c *cli) runSubcategoryAdd(ctx context.Context, args []string) error {
 	var req cliproto.SubcategoryAddRequest
-	fs := c.newFlagSet("kuramai subcategory add")
-	fs.StringVar(&req.Category, "category", "", "主類別名稱或 ID（必填）")
-	fs.StringVar(&req.Kind, "kind", "", "主類別收支種類：expense 或 income（同名主類別消歧時必填）")
-	fs.StringVar(&req.Name, "name", "", "子類別名稱（必填）")
-	fs.StringVar(&req.Icon, "icon", "", "圖示名稱（必填）")
-	fs.IntVar(&req.Swatch, "swatch", 0, "色票號碼 1–10（必填）")
-	in := c.addInputFlag(fs, "category", "kind", "name", "icon", "swatch")
-	doSync := fs.Bool("sync", false, "寫入前先從 R2 拉取，寫入後上傳（不補算外幣）")
-	expected := addExpectedVersionFlag(fs)
-	if err := c.parseWithEnv(fs, args); err != nil {
+	w := c.newWriteFlags("kuramai subcategory add")
+	w.optional(&req.ID, "id", "呼叫端指定的子類別 ID（選填）")
+	w.text(&req.Category, "category", "主類別名稱或 ID（必填）")
+	w.text(&req.Kind, "kind", "主類別收支種類：expense 或 income（同名主類別消歧時必填）")
+	w.text(&req.Name, "name", "子類別名稱（必填）")
+	w.text(&req.Icon, "icon", "圖示名稱（必填）")
+	w.number(&req.Swatch, "swatch", "色票號碼 1–10（必填）")
+	if err := w.parse(args, &req); err != nil {
 		return err
 	}
-	if err := in.read(&req); err != nil {
-		return err
-	}
-	sub, filterKind, err := parseNewSubcategory(req)
-	if err != nil {
-		return err
-	}
-	catQuery := strings.TrimSpace(req.Category)
-
 	var cat rules.Category
-	return runWrite(ctx, c, *doSync, func(ctx context.Context, ec *envContext) (cliproto.SubcategoryAddResult, error) {
-		var none cliproto.SubcategoryAddResult
-		if err := expected.check(ctx, ec.store); err != nil {
-			return none, err
-		}
-		set, err := ec.store.Settings(ctx)
-		if err != nil {
-			return none, err
-		}
-		if cat, err = resolveCategory(set.Categories, catQuery, filterKind); err != nil {
-			return none, err
-		}
-		if sub.ID, err = randomUUIDv4(c.d.rand); err != nil {
-			return none, err
-		}
-		sub.CategoryID, sub.Kind, sub.SortOrder = cat.ID, cat.Kind, nextSortOrder(set.Subcategories, cat.ID)
-		res, err := expected.commit(ctx, ec.store, []rules.Change{rules.SaveSubcategory{Subcategory: sub}}, c.d.now(), rules.Rates{})
-		if err != nil {
-			return none, err
-		}
-		return cliproto.SubcategoryAddResult{LedgerVersion: res.LedgerVersion, Subcategory: protoSubcategory(sub)}, nil
+	return runOperation(ctx, c, w, req, func(version int64) cliproto.SubcategoryAddResult {
+		return cliproto.SubcategoryAddResult{LedgerVersion: version}
+	}, func(_ context.Context, _ *ledger.Store, done committed, drafted draftedOperation) (cliproto.SubcategoryAddResult, error) {
+		data := subcategoryResult(done, drafted)
+		cat, _ = categorySettings.find(done.set, data.Subcategory.CategoryID)
+		return data, nil
 	}, func(w io.Writer, data cliproto.SubcategoryAddResult, sync *cliproto.SyncResult) {
 		added := data.Subcategory
 		_, _ = fmt.Fprintf(w, "已新增子類別 %s（id=%s，主類別=%s/%s，swatch=%d），%s。\n",
@@ -359,7 +286,7 @@ func parseNewSubcategory(req cliproto.SubcategoryAddRequest) (rules.Subcategory,
 func nextSortOrder(subs []rules.Subcategory, categoryID string) int {
 	last := 0
 	for _, s := range subs {
-		if s.CategoryID == categoryID {
+		if s.CategoryID == categoryID && !s.IsSystem {
 			last = max(last, s.SortOrder)
 		}
 	}
@@ -388,10 +315,21 @@ func (e *expectedVersion) check(ctx context.Context, store *ledger.Store) error 
 		return nil
 	}
 	current, err := store.LedgerVersion(ctx)
-	if err == nil && current != *e.version {
-		err = fmt.Errorf("帳本版本是 %d，預期 %d：%w", current, *e.version, view.ErrVersionConflict)
+	if err != nil {
+		return err
 	}
-	return err
+	return e.matches(current)
+}
+
+func (e *expectedVersion) matches(current int64) error {
+	if e.version == nil || current == *e.version {
+		return nil
+	}
+	return versionConflict(current, *e.version)
+}
+
+func versionConflict(current, expected int64) error {
+	return fmt.Errorf("帳本版本是 %d，預期 %d：%w", current, expected, view.ErrVersionConflict)
 }
 
 func (e *expectedVersion) commit(ctx context.Context, store *ledger.Store, changes []rules.Change, now time.Time, rates rules.Rates) (view.CommitResult, error) {

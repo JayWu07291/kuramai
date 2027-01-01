@@ -36,17 +36,6 @@ func (r StatusResult) validate() error {
 	return r.SyncError.validate()
 }
 
-type TxListRequest struct {
-	Sync  bool
-	Month string
-	Limit int
-}
-
-type TxListResult struct {
-	LedgerVersion int64         `json:"ledger_version"`
-	Transactions  []Transaction `json:"transactions"`
-}
-
 type NamedRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -126,19 +115,6 @@ func (o WriteOptions) args() []string {
 	return args
 }
 
-type SubcategoryAddRequest struct {
-	Category string `json:"category"`
-	Kind     string `json:"kind,omitempty"`
-	Name     string `json:"name"`
-	Icon     string `json:"icon"`
-	Swatch   int    `json:"swatch"`
-}
-
-type SubcategoryAddResult struct {
-	LedgerVersion int64           `json:"ledger_version"`
-	Subcategory   SubcategoryItem `json:"subcategory"`
-}
-
 func syncArgs(sync bool) []string {
 	if sync {
 		return []string{"--sync"}
@@ -148,23 +124,4 @@ func syncArgs(sync bool) []string {
 
 func (c *Client) Status(ctx context.Context, req StatusRequest) (Result[StatusResult], error) {
 	return call[StatusResult](ctx, c, invocation{args: append([]string{"status"}, syncArgs(req.Sync)...)})
-}
-
-func (c *Client) TxList(ctx context.Context, req TxListRequest) (Result[TxListResult], error) {
-	args := append([]string{"tx", "list"}, syncArgs(req.Sync)...)
-	if req.Month != "" {
-		args = append(args, "--month="+req.Month)
-	}
-	if req.Limit != 0 {
-		args = append(args, "--limit="+strconv.Itoa(req.Limit))
-	}
-	return call[TxListResult](ctx, c, invocation{args: args})
-}
-
-func (c *Client) CategoryList(ctx context.Context, req CategoryListRequest) (Result[CategoryListResult], error) {
-	return call[CategoryListResult](ctx, c, invocation{args: append([]string{"category", "list"}, syncArgs(req.Sync)...)})
-}
-
-func (c *Client) SubcategoryAdd(ctx context.Context, req SubcategoryAddRequest, opts WriteOptions) (Result[SubcategoryAddResult], error) {
-	return call[SubcategoryAddResult](ctx, c, invocation{args: append([]string{"subcategory", "add"}, opts.args()...), input: req})
 }

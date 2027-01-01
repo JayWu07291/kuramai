@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -45,11 +46,11 @@ func (s hookedS3) GetObject(ctx context.Context, key string) ([]byte, error) {
 }
 
 func (s hookedS3) PutObjectIfNoneMatch(ctx context.Context, key string, body []byte) error {
-	if s.putErr != nil {
-		return s.putErr
-	}
 	if s.beforePut != nil {
 		s.beforePut()
+	}
+	if s.putErr != nil {
+		return s.putErr
 	}
 	err := s.S3Client.PutObjectIfNoneMatch(ctx, key, body)
 	if err == nil && s.afterPut != nil {
@@ -154,8 +155,11 @@ func TestWriteWithSyncBuildsOnTheCloudLedgerAndUploads(t *testing.T) {
 	wantAdded(t, h.cliHarness, res.Data, 2)
 
 	other := h.device(t)
-	_, err = other.client(t).SubcategoryAdd(ctx, bento, cliproto.WriteOptions{Sync: true})
-	wantCode(t, err, cliproto.CodeDuplicateName)
+	res, err = other.client(t).SubcategoryAdd(ctx, bento, cliproto.WriteOptions{Sync: true})
+	wantStoppedAfterPull(t, h, res, err, cliproto.CodeDuplicateName, 1)
+	if res.Data.Subcategory != nil || res.Data.LedgerVersion != 2 {
+		t.Errorf("沒有寫入時的 data = %+v", res.Data)
+	}
 	if n := len(other.subcategoriesNamed(t, "便當")); n != 1 {
 		t.Errorf("拉取後的帳本有 %d 個便當，要 1", n)
 	}
@@ -287,4 +291,222 @@ func TestWriteReportsPartialWhenPushFailsAfterCommit(t *testing.T) {
 			})
 		}
 	}
+}
+
+func wantStoppedAfterPull[T any](t *testing.T, cloud *writeHarness, res cliproto.Result[T], err error, code cliproto.Code, seq int) {
+	t.Helper()
+	if err != nil || res.Outcome != cliproto.OutcomePartial || res.Error == nil || res.Error.Code != code {
+		t.Fatalf("= %+v（%v），要 partial %s", res, err, code)
+	}
+	if want := (cliproto.SyncResult{PullUpdated: true, Seq: uint64(seq)}); res.Sync == nil || *res.Sync != want {
+		t.Errorf("sync = %+v，要 %+v", res.Sync, want)
+	}
+	if keys := cloud.srv.Keys(); len(keys) != seq {
+		t.Errorf("雲端快照 = %v，指令失敗時不得上傳", keys)
+	}
+}
+
+func cloudWithTransactions(t *testing.T) *writeHarness {
+	t.Helper()
+	h := newWriteHarness(t)
+	h.pair(t)
+	h.seedTransactions(t)
+	h.addBentoAndSync(t)
+	return h
+}
+
+func TestACommandThatFailsAfterPullUpdatedTheLedgerIsPartial(t *testing.T) {
+	ctx := context.Background()
+	first := cloudWithTransactions(t)
+	device := func(t *testing.T) (*writeHarness, *cliproto.Client) {
+		h := first.device(t)
+		h.mustRun(t, "status", "--sync")
+		return h, h.client(t)
+	}
+	stale, staleClient := device(t)
+	reader, readerClient := device(t)
+	first.mustRun(t, "tx", "delete", "--id", "bag", "--sync")
+
+	old := int64(2)
+	batch, err := staleClient.BatchApply(ctx, cliproto.BatchApplyRequest{Operations: []cliproto.Operation{
+		cliproto.TagAddRequest{Name: "新的"}, cliproto.TxDeleteRequest{ID: "camera"},
+	}}, cliproto.RatedWriteOptions{WriteOptions: cliproto.WriteOptions{Sync: true, ExpectedVersion: &old}})
+	wantStoppedAfterPull(t, first, batch, err, cliproto.CodeVersionConflict, 2)
+	if want := (cliproto.BatchApplyResult{LedgerVersion: 3, Results: []cliproto.OperationResult{}, ChangedTransactionIDs: []string{}}); !reflect.DeepEqual(batch.Data, want) {
+		t.Errorf("batch data = %+v，要 %+v", batch.Data, want)
+	}
+	if v := stale.storedVersion(t); v != 3 {
+		t.Errorf("ledger_version = %d，只能有拉取的變更", v)
+	}
+
+	got, err := readerClient.TxGet(ctx, cliproto.TxGetRequest{ID: "bag", Sync: true})
+	wantStoppedAfterPull(t, first, got, err, cliproto.CodeNotFound, 2)
+	if got.Data.Transaction != nil || got.Data.LedgerVersion != 3 {
+		t.Errorf("tx get data = %+v", got.Data)
+	}
+	if _, err := readerClient.TxGet(ctx, cliproto.TxGetRequest{ID: "bag", Sync: true}); err == nil {
+		t.Error("沒有更新時找不到交易仍是 error")
+	} else {
+		reader.wantCommandError(t, err, cliproto.CodeNotFound, 1)
+	}
+
+	imported, err := first.device(t).client(t).ImportSimpleAccounting(ctx, cliproto.ImportSimpleAccountingRequest{SimpleAccountingSource: simpleSource(t, simpleCSV, simpleMap), Sync: true})
+	wantStoppedAfterPull(t, first, imported, err, cliproto.CodeInternal, 2)
+	if want := (cliproto.SimpleAccountingImport{LedgerVersion: 3}); imported.Data != want {
+		t.Errorf("import data = %+v，要 %+v", imported.Data, want)
+	}
+
+	code, out, errOut := first.device(t).run("tx", "delete", "--env", "test", "--id", "bag", "--sync")
+	if code != 5 || out != "" || !strings.Contains(errOut, "找不到") || !strings.Contains(errOut, "已經拉取更新到 seq=2") || !strings.Contains(errOut, "沒有寫入資料") {
+		t.Errorf("文字模式 = %d %q %q", code, out, errOut)
+	}
+}
+
+func TestEveryCommandReportsALedgerReplacedByAnUnfinishedPull(t *testing.T) {
+	ctx, write := context.Background(), cliproto.WriteOptions{Sync: true}
+	rated := cliproto.RatedWriteOptions{WriteOptions: write}
+	first := cloudWithTransactions(t)
+	type outcome struct {
+		outcome cliproto.Outcome
+		data    any
+		sync    *cliproto.SyncResult
+		cause   *cliproto.Error
+		err     error
+	}
+	commands := map[string]func(*cliproto.Client) outcome{}
+	add := func(name string, run func(*cliproto.Client) outcome) { commands[name] = run }
+	add("status", func(c *cliproto.Client) outcome {
+		r, err := c.Status(ctx, cliproto.StatusRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tx get", func(c *cliproto.Client) outcome {
+		r, err := c.TxGet(ctx, cliproto.TxGetRequest{ID: "camera", Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tx list", func(c *cliproto.Client) outcome {
+		r, err := c.TxList(ctx, cliproto.TxListRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tx search", func(c *cliproto.Client) outcome {
+		r, err := c.TxSearch(ctx, cliproto.TxSearchRequest{Query: "相機", Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tx add", func(c *cliproto.Client) outcome {
+		r, err := c.TxAdd(ctx, cliproto.TxAddRequest{TxInput: lunch()}, rated)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tx edit", func(c *cliproto.Client) outcome {
+		r, err := c.TxEdit(ctx, cliproto.TxEditRequest{ID: "camera", TxInput: lunch()}, rated)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tx delete", func(c *cliproto.Client) outcome {
+		r, err := c.TxDelete(ctx, cliproto.TxDeleteRequest{ID: "camera"}, rated)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("account list", func(c *cliproto.Client) outcome {
+		r, err := c.AccountList(ctx, cliproto.AccountListRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("account detail", func(c *cliproto.Client) outcome {
+		r, err := c.AccountDetail(ctx, cliproto.AccountDetailRequest{ID: "cash", Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("account balance", func(c *cliproto.Client) outcome {
+		r, err := c.AccountBalance(ctx, cliproto.AccountBalanceRequest{ID: "cash", Date: "2026-11-08", Mode: cliproto.BalanceModeCount, Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("account archive", func(c *cliproto.Client) outcome {
+		r, err := c.AccountArchive(ctx, cliproto.AccountArchiveRequest{ID: "yen"}, write)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("category list", func(c *cliproto.Client) outcome {
+		r, err := c.CategoryList(ctx, cliproto.CategoryListRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("category archive", func(c *cliproto.Client) outcome {
+		r, err := c.CategoryArchive(ctx, cliproto.CategoryArchiveRequest{ID: "health"}, write)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("subcategory list", func(c *cliproto.Client) outcome {
+		r, err := c.SubcategoryList(ctx, cliproto.SubcategoryListRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("subcategory archive", func(c *cliproto.Client) outcome {
+		r, err := c.SubcategoryArchive(ctx, cliproto.SubcategoryArchiveRequest{ID: "lunch"}, write)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("merchant list", func(c *cliproto.Client) outcome {
+		r, err := c.MerchantList(ctx, cliproto.MerchantListRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("merchant add", func(c *cliproto.Client) outcome {
+		r, err := c.MerchantAdd(ctx, cliproto.MerchantAddRequest{Name: "全家"}, write)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tag list", func(c *cliproto.Client) outcome {
+		r, err := c.TagList(ctx, cliproto.TagListRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("tag add", func(c *cliproto.Client) outcome {
+		r, err := c.TagAdd(ctx, cliproto.TagAddRequest{Name: "新的"}, write)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("budget get", func(c *cliproto.Client) outcome {
+		r, err := c.BudgetGet(ctx, cliproto.BudgetGetRequest{Month: "2026-11", Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("budget clear", func(c *cliproto.Client) outcome {
+		r, err := c.BudgetClear(ctx, write)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("recurring list", func(c *cliproto.Client) outcome {
+		r, err := c.RecurringList(ctx, cliproto.RecurringListRequest{Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("recurring stop", func(c *cliproto.Client) outcome {
+		r, err := c.RecurringStop(ctx, cliproto.RecurringStopRequest{ID: "rent"}, write)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	add("batch apply", func(c *cliproto.Client) outcome {
+		r, err := c.BatchApply(ctx, cliproto.BatchApplyRequest{Operations: []cliproto.Operation{cliproto.BudgetClearRequest{}}}, rated)
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	prepared := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
+	add("import prepared", func(c *cliproto.Client) outcome {
+		r, err := c.ImportPrepared(ctx, cliproto.ImportPreparedRequest{File: prepared, Sync: true})
+		return outcome{r.Outcome, r.Data, r.Sync, r.Error, err}
+	})
+	for name, run := range commands {
+		t.Run(name, func(t *testing.T) {
+			h := first.device(t)
+			h.hook.afterGet = func() { breakSyncState(t, h.cliHarness) }
+			got := run(h.client(t))
+			if got.err != nil || got.outcome != cliproto.OutcomePartial || got.cause.Code != cliproto.CodeSyncIncomplete {
+				t.Fatalf("= %+v", got)
+			}
+			if s := got.sync; !s.PullUpdated || s.Uploaded || s.Seq != 1 || s.Error == nil || s.Error.Code != cliproto.CodeSyncStateUnknown {
+				t.Errorf("sync = %+v", s)
+			}
+			data := reflect.ValueOf(got.data)
+			if v := data.FieldByName("LedgerVersion").Int(); v != 2 || h.storedVersion(t) != 2 {
+				t.Errorf("data 的 ledger_version = %d，帳本是 %d，要 2", v, h.storedVersion(t))
+			}
+			for _, entity := range []string{"Transaction", "Account", "Category", "Subcategory", "Merchant", "Tag", "Budget", "Recurring"} {
+				if f := data.FieldByName(entity); f.IsValid() && !f.IsNil() {
+					t.Errorf("沒有執行卻帶了 %s：%+v", entity, got.data)
+				}
+			}
+			if keys := first.srv.Keys(); len(keys) != 1 {
+				t.Errorf("雲端快照 = %v，拉取沒有完成時不得上傳", keys)
+			}
+		})
+	}
+	t.Run("文字模式", func(t *testing.T) {
+		h := first.device(t)
+		h.hook.afterGet = func() { breakSyncState(t, h.cliHarness) }
+		code, out, errOut := h.run(bentoFlags("--sync")...)
+		if code != 5 || out != "" || !strings.Contains(errOut, "已經換成雲端快照 seq=1") || !strings.Contains(errOut, "kuramai status --env test") {
+			t.Errorf("= %d %q %q", code, out, errOut)
+		}
+	})
 }

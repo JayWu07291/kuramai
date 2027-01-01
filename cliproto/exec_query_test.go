@@ -54,7 +54,7 @@ func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testin
 			t.Fatalf("CategoryList() = %+v（%v）", cats, err)
 		}
 		food := cats.Data.Categories[0].Subcategories
-		if last := food[len(food)-1]; last != added.Data.Subcategory {
+		if last := food[len(food)-1]; last != *added.Data.Subcategory {
 			t.Errorf("清單最後一筆 = %+v，要 %+v", last, added.Data.Subcategory)
 		}
 		txs, err := client.TxList(ctx, TxListRequest{Month: "2026-11", Limit: 3})

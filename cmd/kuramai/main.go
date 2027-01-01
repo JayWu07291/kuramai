@@ -205,11 +205,23 @@ func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error 
 	case "import":
 		return c.runImport(ctx, args)
 	case "tx":
-		return c.runResource(ctx, "tx", args, action{"list", c.runTxList})
+		return c.runTx(ctx, args)
+	case "account":
+		return c.runAccount(ctx, args)
 	case "category":
-		return c.runResource(ctx, "category", args, action{"list", c.runCategoryList})
+		return c.runCategory(ctx, args)
 	case "subcategory":
-		return c.runResource(ctx, "subcategory", args, action{"add", c.runSubcategoryAdd})
+		return c.runSubcategory(ctx, args)
+	case "merchant":
+		return c.runMerchant(ctx, args)
+	case "tag":
+		return c.runTag(ctx, args)
+	case "budget":
+		return c.runBudget(ctx, args)
+	case "recurring":
+		return c.runRecurring(ctx, args)
+	case "batch":
+		return c.runResource(ctx, "batch", args, action{"apply", c.runBatchApply})
 	case "rate":
 		return c.runResource(ctx, "rate", args, action{"get", c.runRateGet}, action{"fill", c.runRateFill})
 	case "status":
@@ -395,10 +407,34 @@ func printRootHelp(w io.Writer) {
   export csv --out <path>                 輸出 UTF-8 無 BOM 之 12 欄交易 CSV
   import simple-accounting --file <csv> --map <json> [--preview | --sync]  預覽或原子匯入簡單記帳 CSV
   import prepared --file <json> [--preview | --sync]                       預覽或原子匯入前處理富欄位 JSON
-  tx list [--sync] [--month YYYY-MM] [--limit N]  列出交易
   status [--sync]                         顯示同步與帳本狀態
-  category list [--sync]                  列出主類別與子類別
-  subcategory add ... [--sync]            新增子類別，預設只寫本機
+  tx get --id <id>                        顯示 1 筆交易
+  tx list [--month YYYY-MM] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--kind <種類>] [--limit N] [--offset N]
+                                          列出交易，另可用 --account、--category、--subcategory、--merchant、--tag、
+                                          --pending-fill、--is-estimate 與 --include-opening 篩選
+  tx search --query <文字> [--limit N]    搜尋交易
+  tx add|edit --input <path|->            新增或修改支出、收入、轉帳、兌換與賣出（edit 另帶 --id）
+  tx delete --id <id>                     刪除交易
+  tx cash-count add|edit|delete           新增、修改或刪除盤點
+  tx opening-balance set                  設定付款帳戶的期初餘額與開帳日
+  account list                            列出付款帳戶與餘額
+  account detail --id <id>                顯示付款帳戶與每月交易
+  account balance --id <id> --date <YYYY-MM-DD> --mode count|cost  查詢某一天的帳上餘額
+  account add|edit|archive|unarchive      新增、修改、封存或取消封存付款帳戶
+  category list|add|edit|archive|unarchive     管理主類別（list 一併列出子類別）
+  subcategory list|add|edit|archive|unarchive  管理子類別
+  merchant list|add|edit                  管理店家
+  tag list|add|edit                       管理標籤
+  budget get --month YYYY-MM              顯示預算使用狀況
+  budget set --input <path|->             設定每月預算
+  budget clear                            清除預算
+  recurring list|add|edit|stop|resume     管理定期交易
+  recurring generate [--today YYYY-MM-DD] [--sync]  產生到期的定期交易，預設只寫本機
+  batch apply --input <path|->            把多筆操作當成 1 次寫入提交，任何 1 筆失敗就全部不寫入
   rate get --currency <幣別> --date <YYYY-MM-DD>  查詢市場匯率（可改用 --input <path|-> 批次查詢）
-  rate fill [--sync]                      補算待補算交易，預設只寫本機`)
+  rate fill [--sync]                      補算待補算交易，預設只寫本機
+
+查詢指令加 --sync 會先拉取。寫入指令預設只寫本機，加 --sync 會先拉取、寫入後上傳；
+加 --expected-version N 時，帳本版本不符就不寫入。會動到外幣交易的指令另有
+--offline 與可重複的 --rate <幣別>:<YYYY-MM-DD>=<匯率>。`)
 }

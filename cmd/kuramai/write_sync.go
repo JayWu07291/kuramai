@@ -84,24 +84,35 @@ func push(ctx context.Context, ec *envContext, uploaded *bool, seq *uint64) erro
 	return nil
 }
 
-func (c *cli) openEnvMaybePull(ctx context.Context, doPull bool) (*envContext, error) {
-	ec, err := c.openEnv(ctx)
+func pullFirst(ctx context.Context, ec *envContext, doSync bool) (*cliproto.SyncResult, error) {
+	if !doSync {
+		return nil, nil
+	}
+	pulled, err := pull(ctx, ec)
+	sync := &cliproto.SyncResult{PullUpdated: pulled.Updated, Seq: pulled.RemoteSeq}
 	if err != nil {
-		return nil, err
+		sync.Error = protoError(err)
 	}
-	if doPull {
-		if _, err := pull(ctx, ec); err != nil {
-			ec.close()
-			return nil, err
-		}
+	return sync, err
+}
+
+func stoppedAfterPull[T any](ctx context.Context, ec *envContext, sync *cliproto.SyncResult, failure error, unchanged func(version int64) T) error {
+	if sync == nil || !sync.PullUpdated {
+		return failure
 	}
-	return ec, nil
+	version, err := ec.store.LedgerVersion(context.WithoutCancel(ctx))
+	notice := fmt.Sprintf("本機帳本已經拉取更新到 seq=%d，但這個指令沒有完成，也沒有寫入資料。", sync.Seq)
+	if sync.Error != nil {
+		notice = fmt.Sprintf("本機帳本已經換成雲端快照 seq=%d，但拉取沒有完整結束，這個指令沒有執行。請執行 kuramai status --env %s 檢查同步狀態。", sync.Seq, ec.env)
+	}
+	return &partialError{result: result{data: unchanged(version), sync: sync}, err: errors.Join(failure, err), notice: notice}
 }
 
 func runWrite[T any](
 	ctx context.Context,
 	c *cli,
 	doSync bool,
+	unchanged func(version int64) T,
 	commit func(context.Context, *envContext) (T, error),
 	text func(io.Writer, T, *cliproto.SyncResult),
 ) error {
@@ -111,32 +122,40 @@ func runWrite[T any](
 	}
 	defer ec.close()
 
-	var sync *cliproto.SyncResult
-	if doSync {
-		pulled, err := pull(ctx, ec)
-		if err != nil {
-			return err
-		}
-		sync = &cliproto.SyncResult{PullUpdated: pulled.Updated, Seq: pulled.RemoteSeq}
+	sync, err := pullFirst(ctx, ec, doSync)
+	if err != nil {
+		return stoppedAfterPull(ctx, ec, sync, err, unchanged)
 	}
 	data, err := commit(ctx, ec)
-	if err != nil {
-		return err
+	var unread *readBackError
+	if err != nil && !errors.As(err, &unread) {
+		return stoppedAfterPull(ctx, ec, sync, err, unchanged)
+	}
+	if unread != nil {
+		return newReadBackPartial(ec, result{data: data, sync: sync, text: func(w io.Writer) { text(w, data, nil) }}, unread)
 	}
 	res := result{data: data, sync: sync, text: func(w io.Writer) { text(w, data, sync) }}
 	if doSync {
-		return c.pushAndEmit(ctx, ec, res)
+		if err := push(ctx, ec, &sync.Uploaded, &sync.Seq); err != nil {
+			return newPushPartial(ec, res, err)
+		}
 	}
 	c.emit(res)
 	return nil
 }
 
-func (c *cli) pushAndEmit(ctx context.Context, ec *envContext, res result) error {
-	if err := push(ctx, ec, &res.sync.Uploaded, &res.sync.Seq); err != nil {
-		return newPushPartial(ec, res, err)
+type readBackError struct{ err error }
+
+func (e *readBackError) Error() string { return "讀取寫入後的內容：" + e.err.Error() }
+
+func (e *readBackError) Unwrap() error { return e.err }
+
+func newReadBackPartial(ec *envContext, res result, unread *readBackError) error {
+	notice := "本機已經寫入，只有寫入後的內容沒有讀到。不得重複送出同一個指令，請重新查詢。"
+	if res.sync != nil {
+		notice = fmt.Sprintf("本機已經寫入，但寫入後的內容沒有讀到，所以沒有上傳。不得重複送出同一個指令，請重新查詢，確認後執行 kuramai sync --env %s。", ec.env)
 	}
-	c.emit(res)
-	return nil
+	return &partialError{result: res, err: unread, notice: notice}
 }
 
 func newPushPartial(ec *envContext, res result, failure error) error {

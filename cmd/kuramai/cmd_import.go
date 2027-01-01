@@ -243,7 +243,9 @@ func (c *cli) runImportSimpleAccounting(ctx context.Context, args []string) erro
 	if plan.hasMappingIssues() {
 		return mappingIssuesError(plan)
 	}
-	return runWrite(ctx, c, mode.sync, func(ctx context.Context, ec *envContext) (cliproto.SimpleAccountingImport, error) {
+	return runWrite(ctx, c, mode.sync, func(version int64) cliproto.SimpleAccountingImport {
+		return cliproto.SimpleAccountingImport{LedgerVersion: version}
+	}, func(ctx context.Context, ec *envContext) (cliproto.SimpleAccountingImport, error) {
 		return c.importSimpleAccounting(ctx, ec, plan)
 	}, c.printSimpleAccountingImport)
 }

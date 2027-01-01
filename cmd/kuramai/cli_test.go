@@ -49,6 +49,11 @@ func (h *cliHarness) run(args ...string) (int, string, string) {
 }
 
 func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, string) {
+	code := execute(ctx, args, h.deps())
+	return code, h.stdout.String(), h.stderr.String()
+}
+
+func (h *cliHarness) deps() deps {
 	h.stdout.Reset()
 	h.stderr.Reset()
 	stdin := h.stdin
@@ -59,7 +64,7 @@ func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, s
 	if s3Factory == nil {
 		s3Factory = kuramaisync.NewS3Client
 	}
-	d := deps{
+	return deps{
 		stdin:   stdin,
 		stdout:  &h.stdout,
 		stderr:  &h.stderr,
@@ -80,8 +85,6 @@ func (h *cliHarness) runCtx(ctx context.Context, args ...string) (int, string, s
 		now:  func() time.Time { return h.now },
 		rand: rand.Reader,
 	}
-	code := execute(ctx, args, d)
-	return code, h.stdout.String(), h.stderr.String()
 }
 
 type noopRates struct{}

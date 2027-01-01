@@ -107,7 +107,9 @@ func (c *cli) runImportPrepared(ctx context.Context, args []string) error {
 	if mode.preview {
 		return c.previewPrepared(raw)
 	}
-	return runWrite(ctx, c, mode.sync, func(ctx context.Context, ec *envContext) (cliproto.ImportPreparedResult, error) {
+	return runWrite(ctx, c, mode.sync, func(version int64) cliproto.ImportPreparedResult {
+		return cliproto.ImportPreparedResult{LedgerVersion: version}
+	}, func(ctx context.Context, ec *envContext) (cliproto.ImportPreparedResult, error) {
 		return c.commitPrepared(ctx, ec, raw)
 	}, c.printPreparedResult)
 }

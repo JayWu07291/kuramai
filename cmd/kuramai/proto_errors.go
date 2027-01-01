@@ -89,6 +89,10 @@ func classifyError(err error) *cliproto.Error {
 	if errors.As(err, &usage) {
 		return cliproto.NewError(cliproto.CodeUsage, err.Error())
 	}
+	var conflict conflictError
+	if errors.As(err, &conflict) {
+		return cliproto.NewError(cliproto.CodeVersionConflict, err.Error())
+	}
 	var input *rules.InputError
 	if errors.As(err, &input) {
 		code, ok := validationCodes[input.Code]
