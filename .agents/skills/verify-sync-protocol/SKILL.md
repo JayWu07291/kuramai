@@ -23,7 +23,7 @@ This skill checks every interleaving of two devices (`phone` and `pc`), concurre
 
 ## Coverage record and sync commit
 
-- **Last confirmed sync commit:** `6c9541645e0b3c0dd06f6b9929a51cea60ac0006`
+- **Last confirmed sync commit:** `8698997fd05fb6050b40770434f7980296c6f13f`
 - **Covered files, functions, and model actions:**
 
 | Repo file & function | Atomic step / boundary in code | Model action in `model/SyncProtocol.tla` |
@@ -45,7 +45,7 @@ This skill checks every interleaving of two devices (`phone` and `pc`), concurre
 Run:
 
 ```bash
-git diff 6c9541645e0b3c0dd06f6b9929a51cea60ac0006 -- sync/coordinator.go ledger/snapshot_io.go ledger/write.go
+git diff 8698997fd05fb6050b40770434f7980296c6f13f -- sync/coordinator.go ledger/snapshot_io.go ledger/write.go
 ```
 
 If the diff touches any function in the table above (or adds a new caller/path that swaps the SQLite DB, writes `sync_state.json`, or uploads snapshots), you must re-verify the model before merging.
@@ -60,9 +60,9 @@ Always run and read the TLA+ model using the pstack **`/statechart`** skill agai
 
 Direct `/statechart` output to a fresh scratch directory outside the repo (for example `/tmp/kuramai-sync-formal-<run-id>`) so generated charts and reports never enter the Git checkout. Read every invariant verdict, shortest counterexample path, and state chart through `/statechart` (`report.md` and `chart.mmd`).
 
-## Known baseline findings at sync commit `6c95416`
+## Known baseline findings at sync commit `8698997`
 
-At `6c9541645e0b3c0dd06f6b9929a51cea60ac0006`, `NoSilentLocalCommitLoss`, `NoEmptySnapshot`, and `NoDeadlock` all hold across all 11,543 distinct states (including the `RotateKey` adopt path, where `commitRotation` now checks `expectedVersion == &st.SyncedLedgerVersion` and records `StatusDiverged` on `ErrVersionConflict`).
+At `8698997fd05fb6050b40770434f7980296c6f13f`, `NoSilentLocalCommitLoss`, `NoEmptySnapshot`, and `NoDeadlock` all hold across all 11,543 distinct states (including the `RotateKey` adopt path, where `commitRotation` checks `expectedVersion == &st.SyncedLedgerVersion` and records `StatusDiverged` on `ErrVersionConflict`).
 
 One accepted architectural tradeoff remains (do not weaken the invariant to hide it):
 
@@ -94,4 +94,5 @@ When `/statechart` reports a new violation (or a shorter path for an existing on
   - `CleanupIfDue` / 30-snapshot + 31-day Bucket Lock retention pruning.
   - `RestoreSnapshot` (old recovery key decryption and head+1 re-upload) and `RotateKey` non-adopt (`head <= syncedSeq`) branch.
   - `app/ios/backend.go` `uploadGuard` and dual-worker (`dbWorker`/`netWorker`) scheduling wrapper around `Coordinator`.
+  - `cmd/kuramai/` CLI wrapper layer around `Coordinator` and `ledger.Store` (`openEnv` / `dropOrphanedSyncState` / `dropSyncStateOfEmptyLedger`, `write_sync.go` `ensureSyncStateMatchesLedger` and `runWrite` Pull→Commit→Push orchestration, `runSync` catch-up loop, `pair remove` / `Unpair`, and `reconcile commit --sync`).
   - Cryptographic primitives (`SealSnapshot`/`OpenSnapshot`), SQLite file corruption, or runs with >2 devices, >2 commits, or >3 snapshots.
