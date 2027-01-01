@@ -99,8 +99,8 @@ func ParseJSON(data []byte) (Statement, error) {
 }
 
 func checkSize(data []byte) error {
-	if len(data) > maxStatementBytes {
-		return fmt.Errorf("%w：檔案最多 %d MiB", ErrInputTooLarge, maxStatementBytes>>20)
+	if len(data) > MaxStatementBytes {
+		return fmt.Errorf("%w：檔案最多 %d MiB", ErrInputTooLarge, MaxStatementBytes>>20)
 	}
 	return nil
 }

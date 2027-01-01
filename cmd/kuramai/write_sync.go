@@ -131,12 +131,13 @@ func runWrite[T any](
 		return stoppedAfterPull(ctx, ec, sync, err, unchanged)
 	}
 	data, err := commit(ctx, ec)
-	var unread *readBackError
-	if err != nil && !errors.As(err, &unread) {
+	var written postCommitError
+	if err != nil && !errors.As(err, &written) {
 		return stoppedAfterPull(ctx, ec, sync, err, unchanged)
 	}
-	if unread != nil {
-		return newReadBackPartial(ec, result{data: data, sync: sync, text: func(w io.Writer) { text(w, data, nil) }}, unread)
+	if written != nil {
+		res := result{data: data, sync: sync, text: func(w io.Writer) { text(w, data, nil) }}
+		return &partialError{result: res, err: written, notice: written.notice(ec.env, sync != nil)}
 	}
 	res := result{data: data, sync: sync, text: func(w io.Writer) { text(w, data, sync) }}
 	if doSync {
@@ -148,18 +149,22 @@ func runWrite[T any](
 	return nil
 }
 
+type postCommitError interface {
+	error
+	notice(env string, syncing bool) string
+}
+
 type readBackError struct{ err error }
 
 func (e *readBackError) Error() string { return "讀取寫入後的內容：" + e.err.Error() }
 
 func (e *readBackError) Unwrap() error { return e.err }
 
-func newReadBackPartial(ec *envContext, res result, unread *readBackError) error {
-	notice := "本機已經寫入，只有寫入後的內容沒有讀到。不得重複送出同一個指令，請重新查詢。"
-	if res.sync != nil {
-		notice = fmt.Sprintf("本機已經寫入，但寫入後的內容沒有讀到，所以沒有上傳。不得重複送出同一個指令，請重新查詢，確認後執行 kuramai sync --env %s。", ec.env)
+func (e *readBackError) notice(env string, syncing bool) string {
+	if syncing {
+		return fmt.Sprintf("本機已經寫入，但寫入後的內容沒有讀到，所以沒有上傳。不得重複送出同一個指令，請重新查詢，確認後執行 kuramai sync --env %s。", env)
 	}
-	return &partialError{result: res, err: unread, notice: notice}
+	return "本機已經寫入，只有寫入後的內容沒有讀到。不得重複送出同一個指令，請重新查詢。"
 }
 
 func newPushPartial(ec *envContext, res result, failure error) error {

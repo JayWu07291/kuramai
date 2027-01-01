@@ -96,6 +96,29 @@ const (
 	CodeInvalidBudget             Code = "INVALID_BUDGET"
 )
 
+const (
+	CodeUnmappedCounterparty    Code = "UNMAPPED_COUNTERPARTY"
+	CodeInvalidStatement        Code = "INVALID_STATEMENT"
+	CodeInvalidProfile          Code = "INVALID_PROFILE"
+	CodeInvalidNickname         Code = "INVALID_NICKNAME"
+	CodeInvalidResolution       Code = "INVALID_RESOLUTION"
+	CodeInputTooLarge           Code = "INPUT_TOO_LARGE"
+	CodeCorruptBundle           Code = "CORRUPT_BUNDLE"
+	CodeBalanceMismatch         Code = "BALANCE_MISMATCH"
+	CodeSessionConflict         Code = "SESSION_CONFLICT"
+	CodeSessionExists           Code = "SESSION_EXISTS"
+	CodePendingItems            Code = "PENDING_ITEMS"
+	CodeExternalIDConflict      Code = "EXTERNAL_ID_CONFLICT"
+	CodeReconcileDataExists     Code = "RECONCILE_DATA_EXISTS"
+	CodePDFPasswordRequired     Code = "PDF_PASSWORD_REQUIRED"
+	CodePDFWrongPassword        Code = "PDF_WRONG_PASSWORD"
+	CodeSavedPasswordUnreadable Code = "SAVED_PASSWORD_UNREADABLE"
+	CodeBundleWrongPassword     Code = "BUNDLE_WRONG_PASSWORD"
+	CodeDPAPIUnsupported        Code = "DPAPI_UNSUPPORTED"
+	CodeUnsafePath              Code = "UNSAFE_PATH"
+	CodeSettleUnsupported       Code = "SETTLE_UNSUPPORTED"
+)
+
 var codeCategories = map[Code]Category{
 	CodeUsage:               CategoryUsage,
 	CodeInternal:            CategoryInternal,
@@ -157,6 +180,27 @@ var codeCategories = map[Code]Category{
 	CodeRecurringEnded:            CategoryValidation,
 	CodeBudgetExceeded:            CategoryValidation,
 	CodeInvalidBudget:             CategoryValidation,
+
+	CodeUnmappedCounterparty:    CategoryValidation,
+	CodeInvalidStatement:        CategoryValidation,
+	CodeInvalidProfile:          CategoryValidation,
+	CodeInvalidNickname:         CategoryValidation,
+	CodeInvalidResolution:       CategoryValidation,
+	CodeInputTooLarge:           CategoryValidation,
+	CodeCorruptBundle:           CategoryValidation,
+	CodeBalanceMismatch:         CategoryConflict,
+	CodeSessionConflict:         CategoryConflict,
+	CodeSessionExists:           CategoryConflict,
+	CodePendingItems:            CategoryConflict,
+	CodeExternalIDConflict:      CategoryConflict,
+	CodeReconcileDataExists:     CategoryConflict,
+	CodePDFPasswordRequired:     CategoryAuth,
+	CodePDFWrongPassword:        CategoryAuth,
+	CodeSavedPasswordUnreadable: CategoryAuth,
+	CodeBundleWrongPassword:     CategoryAuth,
+	CodeDPAPIUnsupported:        CategoryAuth,
+	CodeUnsafePath:              CategoryInternal,
+	CodeSettleUnsupported:       CategoryInternal,
 }
 
 type Error struct {
@@ -167,9 +211,19 @@ type Error struct {
 }
 
 type ErrorDetails struct {
-	Missing    []MissingItem `json:"missing,omitempty"`
-	Divergence *Divergence   `json:"divergence,omitempty"`
-	KeyID      string        `json:"key_id,omitempty"`
+	Missing         []MissingItem    `json:"missing,omitempty"`
+	Divergence      *Divergence      `json:"divergence,omitempty"`
+	KeyID           string           `json:"key_id,omitempty"`
+	UnmappedCount   int              `json:"unmapped_count,omitempty"`
+	UnmappedNames   []string         `json:"unmapped_names,omitempty"`
+	BalanceMismatch *BalanceMismatch `json:"balance_mismatch,omitempty"`
+}
+
+type BalanceMismatch struct {
+	EndingDate    string `json:"ending_date"`
+	ExpectedMilli int64  `json:"expected_milli"`
+	ComputedMilli int64  `json:"computed_milli"`
+	DeltaMilli    int64  `json:"delta_milli"`
 }
 
 type MissingItem struct {

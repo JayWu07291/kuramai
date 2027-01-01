@@ -18,7 +18,7 @@ const (
 	defaultDateWindowDays = 3
 	SelfNickname          = "本人"
 
-	maxStatementBytes = 20 << 20
+	MaxStatementBytes = 20 << 20
 	maxPages          = 500
 	maxRows           = 50_000
 	maxCells          = 256
@@ -365,6 +365,10 @@ var (
 	ErrSessionNotFound      = errors.New("這個付款帳戶沒有進行中的對帳")
 	ErrIncorrectPassword    = errors.New("密碼不正確")
 	ErrProfileNotFound      = errors.New("找不到這個設定檔")
+	ErrPasswordNotFound     = errors.New("這個設定檔沒有保存的密碼")
+	ErrNicknameNotFound     = errors.New("找不到這個對象暱稱")
+	ErrInvalidNickname      = errors.New("對象暱稱設定無效")
+	ErrAccountMismatch      = errors.New("設定檔屬於別的付款帳戶")
 	ErrItemNotFound         = errors.New("找不到這筆明細")
 	ErrStaleSession         = errors.New("帳本版本已經改變，要先重新整理對帳")
 	ErrPendingItems         = errors.New("還有待確認的明細")
@@ -375,7 +379,7 @@ var (
 	ErrSessionConflict      = errors.New("對帳草稿已經被別的操作改過，要重新讀取")
 	ErrExternalIDConflict   = errors.New("同一個外部序號對應到內容不同的明細")
 	ErrUnsafePath           = errors.New("本機對帳資料夾裡有連結或不是一般檔案的項目")
-	ErrInputTooLarge        = errors.New("對帳單超過可以處理的大小")
+	ErrInputTooLarge        = errors.New("檔案超過可以處理的大小")
 )
 
 type UnmappedCounterpartyError struct {

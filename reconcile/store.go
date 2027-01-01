@@ -131,6 +131,18 @@ func (s *Store) exclusively(change func() error) error {
 	return change()
 }
 
+type LockedStore struct {
+	store *Store
+}
+
+func (s *Store) WithLock(fn func(LockedStore) error) error {
+	return s.exclusively(func() error { return fn(LockedStore{s}) })
+}
+
+func (l LockedStore) Nicknames() (NicknameConfig, error) { return l.store.nicknames() }
+
+func (l LockedStore) Session(accountID string) (Session, error) { return l.store.session(accountID) }
+
 func locked[T any](s *Store, read func() (T, error)) (T, error) {
 	var out T
 	exists, err := checkEntry(s.root, fs.ModeDir)
@@ -295,20 +307,59 @@ func (s *Store) nicknames() (NicknameConfig, error) {
 	return s.decodeNicknames(raw)
 }
 
-func (s *Store) SaveNicknames(c NicknameConfig) error {
-	if err := c.Validate(); err != nil {
-		return err
-	}
+func (s *Store) changeNicknames(change func(NicknameConfig) (NicknameConfig, error)) error {
 	return s.exclusively(func() error {
 		previous, err := s.nicknames()
 		if err != nil {
 			return err
 		}
-		next := c.withStableIDs(previous)
-		if err := next.Validate(); err != nil {
+		next, err := change(previous)
+		if err != nil {
 			return err
 		}
+		next = next.withStableIDs(previous)
+		if err := next.Validate(); err != nil {
+			return fmt.Errorf("%w：%w", ErrInvalidNickname, err)
+		}
 		return s.writeJSON(nicknamesFile, nicknamesJSON{SchemaVersion: schemaVersion, Env: s.env, NicknameConfig: next})
+	})
+}
+
+func (s *Store) SaveNicknames(c NicknameConfig) error {
+	return s.changeNicknames(func(NicknameConfig) (NicknameConfig, error) { return c, nil })
+}
+
+func (s *Store) UpsertNickname(rule NicknameRule) (NicknameRule, error) {
+	if rule.ID == "" {
+		rule.ID = newID()
+	}
+	rule.Nickname, rule.Patterns = strings.TrimSpace(rule.Nickname), slices.Clone(rule.Patterns)
+	return rule, s.changeNicknames(func(c NicknameConfig) (NicknameConfig, error) {
+		if at := slices.IndexFunc(c.Counterparties, func(old NicknameRule) bool { return old.ID == rule.ID }); at >= 0 {
+			c.Counterparties[at] = rule
+			return c, nil
+		}
+		c.Counterparties = append(c.Counterparties, rule)
+		return c, nil
+	})
+}
+
+func (s *Store) SetSelfNames(names []string) ([]string, error) {
+	names = append([]string{}, names...)
+	return names, s.changeNicknames(func(c NicknameConfig) (NicknameConfig, error) {
+		c.SelfNames = names
+		return c, nil
+	})
+}
+
+func (s *Store) DeleteNickname(id string) error {
+	return s.changeNicknames(func(c NicknameConfig) (NicknameConfig, error) {
+		kept := slices.DeleteFunc(slices.Clone(c.Counterparties), func(r NicknameRule) bool { return r.ID == id })
+		if len(kept) == len(c.Counterparties) {
+			return c, ErrNicknameNotFound
+		}
+		c.Counterparties = kept
+		return c, nil
 	})
 }
 
@@ -479,26 +530,29 @@ func (s *Store) RefreshSession(l LedgerState) (Session, error) {
 }
 
 func (s *Store) CommitSession(written Session, now time.Time) error {
-	return s.exclusively(func() error {
-		current, err := s.session(written.AccountID)
-		if err != nil {
-			return err
-		}
-		if !current.sameRevision(written) {
-			return ErrSessionConflict
-		}
-		if slices.ContainsFunc(current.Items, func(it SessionItem) bool { return it.Status == StatusPending }) {
-			return ErrPendingItems
-		}
-		history, err := s.history(current.AccountID)
-		if err != nil {
-			return err
-		}
-		if err := s.writeJSON(accountFile(historyDir, current.AccountID), history.with(current, now)); err != nil {
-			return err
-		}
-		return s.remove(accountFile(sessionsDir, current.AccountID))
-	})
+	return s.WithLock(func(l LockedStore) error { return l.CommitSession(written, now) })
+}
+
+func (l LockedStore) CommitSession(written Session, now time.Time) error {
+	s := l.store
+	current, err := s.session(written.AccountID)
+	if err != nil {
+		return err
+	}
+	if !current.sameRevision(written) {
+		return ErrSessionConflict
+	}
+	if slices.ContainsFunc(current.Items, func(it SessionItem) bool { return it.Status == StatusPending }) {
+		return ErrPendingItems
+	}
+	history, err := s.history(current.AccountID)
+	if err != nil {
+		return err
+	}
+	if err := s.writeJSON(accountFile(historyDir, current.AccountID), history.with(current, now)); err != nil {
+		return err
+	}
+	return s.remove(accountFile(sessionsDir, current.AccountID))
 }
 
 func (s *Store) AbortSession(accountID string) error {
@@ -521,6 +575,8 @@ func (s *Store) AbortSession(accountID string) error {
 		return s.remove(name)
 	})
 }
+
+var errPasswordMismatch = errors.New("本機保存的密碼不屬於這個設定檔的付款帳戶，要重新保存密碼")
 
 type PasswordStore struct {
 	store  *Store
@@ -562,16 +618,23 @@ func (s *Store) savePasswords(passwords map[string][]byte) error {
 	return s.writeJSON(passwordsFile, passwordsJSON{SchemaVersion: schemaVersion, Env: s.env, Passwords: passwords})
 }
 
-func (s *Store) dropPassword(profileID string) error {
+func (s *Store) deletePassword(profileID string) error {
 	passwords, err := s.passwords()
 	if err != nil {
 		return err
 	}
 	if _, ok := passwords[profileID]; !ok {
-		return nil
+		return ErrPasswordNotFound
 	}
 	delete(passwords, profileID)
 	return s.savePasswords(passwords)
+}
+
+func (s *Store) dropPassword(profileID string) error {
+	if err := s.deletePassword(profileID); !errors.Is(err, ErrPasswordNotFound) {
+		return err
+	}
+	return nil
 }
 
 func NewPasswordStore(s *Store, sealer dpapi.Sealer) (*PasswordStore, error) {
@@ -597,18 +660,34 @@ func (p *PasswordStore) Get(profileID string) (string, bool, error) {
 	if err != nil || found.sealed == nil {
 		return "", false, err
 	}
-	raw, err := p.sealer.Open(found.sealed)
-	if err != nil {
-		return "", false, fmt.Errorf("解開本機保存的密碼失敗：%w", err)
-	}
-	var in sealedPassword
-	if decodeStrict(raw, &in) != nil || in.Env != p.store.env || in.ProfileID != profileID || in.AccountID != found.profile.AccountID {
-		return "", false, errors.New("本機保存的密碼不屬於這個設定檔的付款帳戶，要重新保存密碼")
-	}
-	return in.Password, true, nil
+	password, err := p.unseal(found.profile, found.sealed)
+	return password, err == nil, err
 }
 
-func (p *PasswordStore) Set(profileID, password string) error {
+func (p *PasswordStore) open(profileID string, sealed []byte) (sealedPassword, error) {
+	raw, err := p.sealer.Open(sealed)
+	if err != nil {
+		return sealedPassword{}, fmt.Errorf("解開本機保存的密碼失敗：%w", err)
+	}
+	var in sealedPassword
+	if decodeStrict(raw, &in) != nil || in.Env != p.store.env || in.ProfileID != profileID {
+		return sealedPassword{}, errPasswordMismatch
+	}
+	return in, nil
+}
+
+func (p *PasswordStore) unseal(profile Profile, sealed []byte) (string, error) {
+	in, err := p.open(profile.ID, sealed)
+	if err != nil {
+		return "", err
+	}
+	if in.AccountID != profile.AccountID {
+		return "", errPasswordMismatch
+	}
+	return in.Password, nil
+}
+
+func (p *PasswordStore) Set(profileID, expectedAccountID, password string) error {
 	if password == "" {
 		return errors.New("密碼不得為空")
 	}
@@ -616,6 +695,9 @@ func (p *PasswordStore) Set(profileID, password string) error {
 		profile, err := p.store.profile(profileID)
 		if err != nil {
 			return err
+		}
+		if profile.AccountID != expectedAccountID {
+			return fmt.Errorf("%w：設定檔 %q 的付款帳戶是 %q，不是 %q", ErrAccountMismatch, profileID, profile.AccountID, expectedAccountID)
 		}
 		passwords, err := p.store.passwords()
 		if err != nil {
@@ -633,11 +715,17 @@ func (p *PasswordStore) Set(profileID, password string) error {
 }
 
 func (p *PasswordStore) Delete(profileID string) error {
-	return p.store.exclusively(func() error { return p.store.dropPassword(profileID) })
+	return p.store.exclusively(func() error { return p.store.deletePassword(profileID) })
 }
 
-func (p *PasswordStore) ProfileIDs() ([]string, error) {
-	return locked(p.store, func() ([]string, error) {
+type SavedPassword struct {
+	ProfileID string
+	AccountID string
+	Usable    bool
+}
+
+func (p *PasswordStore) List() ([]SavedPassword, error) {
+	return locked(p.store, func() ([]SavedPassword, error) {
 		passwords, err := p.store.passwords()
 		if err != nil {
 			return nil, err
@@ -646,13 +734,18 @@ func (p *PasswordStore) ProfileIDs() ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		var out []string
-		for _, profile := range profiles {
-			if _, ok := passwords[profile.ID]; ok {
-				out = append(out, profile.ID)
+		var out []SavedPassword
+		for id, sealed := range passwords {
+			saved := SavedPassword{ProfileID: id}
+			if at := slices.IndexFunc(profiles, func(profile Profile) bool { return profile.ID == id }); at >= 0 {
+				_, err := p.unseal(profiles[at], sealed)
+				saved.AccountID, saved.Usable = profiles[at].AccountID, err == nil
+			} else if orphan, err := p.open(id, sealed); err == nil {
+				saved.AccountID = orphan.AccountID
 			}
+			out = append(out, saved)
 		}
-		slices.Sort(out)
+		slices.SortFunc(out, func(a, b SavedPassword) int { return strings.Compare(a.ProfileID, b.ProfileID) })
 		return out, nil
 	})
 }

@@ -2,10 +2,15 @@ package main
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"strings"
+	"syscall"
 
 	"github.com/JayWu07291/kuramai/cliproto"
+	"github.com/JayWu07291/kuramai/internal/dpapi"
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/reconcile"
 	"github.com/JayWu07291/kuramai/rules"
 	kuramaisync "github.com/JayWu07291/kuramai/sync"
 )
@@ -72,6 +77,69 @@ var sentinelErrors = []struct {
 	{view.ErrVersionConflict, cliproto.CodeVersionConflict, "帳本版本已經改變"},
 	{view.ErrUnsupportedUserVersion, cliproto.CodeUnsupportedSchema, "帳本格式比這版 kuramai 新"},
 	{kuramaisync.ErrStateUnknown, cliproto.CodeSyncStateUnknown, "同步狀態不明"},
+	{reconcile.ErrUnmappedCounterparty, cliproto.CodeUnmappedCounterparty, ""},
+	{reconcile.ErrBalanceMismatch, cliproto.CodeBalanceMismatch, ""},
+	{reconcile.ErrSessionExists, cliproto.CodeSessionExists, ""},
+	{reconcile.ErrSessionNotFound, cliproto.CodeNotFound, ""},
+	{reconcile.ErrIncorrectPassword, cliproto.CodePDFWrongPassword, ""},
+	{reconcile.ErrProfileNotFound, cliproto.CodeNotFound, ""},
+	{reconcile.ErrPasswordNotFound, cliproto.CodeNotFound, ""},
+	{reconcile.ErrNicknameNotFound, cliproto.CodeNotFound, ""},
+	{reconcile.ErrInvalidNickname, cliproto.CodeInvalidNickname, ""},
+	{reconcile.ErrAccountMismatch, cliproto.CodeUsage, ""},
+	{reconcile.ErrItemNotFound, cliproto.CodeNotFound, ""},
+	{reconcile.ErrStaleSession, cliproto.CodeVersionConflict, ""},
+	{reconcile.ErrPendingItems, cliproto.CodePendingItems, ""},
+	{reconcile.ErrInvalidResolution, cliproto.CodeInvalidResolution, ""},
+	{reconcile.ErrSettleUnsupported, cliproto.CodeSettleUnsupported, ""},
+	{reconcile.ErrEnvMismatch, cliproto.CodeEnvMismatch, ""},
+	{reconcile.ErrStoreNotEmpty, cliproto.CodeReconcileDataExists, ""},
+	{reconcile.ErrSessionConflict, cliproto.CodeSessionConflict, ""},
+	{reconcile.ErrExternalIDConflict, cliproto.CodeExternalIDConflict, ""},
+	{reconcile.ErrUnsafePath, cliproto.CodeUnsafePath, ""},
+	{reconcile.ErrInputTooLarge, cliproto.CodeInputTooLarge, ""},
+	{dpapi.ErrUnsealFailed, cliproto.CodeSavedPasswordUnreadable, ""},
+}
+
+type codedError struct {
+	code cliproto.Code
+	err  error
+}
+
+func (e *codedError) Error() string { return e.err.Error() }
+
+func (e *codedError) Unwrap() error { return e.err }
+
+type revealedNamesError struct {
+	err   error
+	names []string
+}
+
+func (e *revealedNamesError) Error() string { return e.err.Error() }
+
+func (e *revealedNamesError) Unwrap() error { return e.err }
+
+func revealUnmapped(err error) error {
+	var unmapped *reconcile.UnmappedCounterpartyError
+	if !errors.As(err, &unmapped) {
+		return err
+	}
+	return &revealedNamesError{err, unmapped.Names}
+}
+
+func withFallbackCode(code cliproto.Code, err error) error {
+	if err == nil || isFileError(err) || classifyError(err).Code != cliproto.CodeInternal {
+		return err
+	}
+	return &codedError{code, err}
+}
+
+func isFileError(err error) bool {
+	var path *fs.PathError
+	var link *os.LinkError
+	var call *os.SyscallError
+	var errno syscall.Errno
+	return errors.As(err, &path) || errors.As(err, &link) || errors.As(err, &call) || errors.As(err, &errno)
 }
 
 func classifyExit(err error) int {
@@ -88,6 +156,10 @@ func classifyError(err error) *cliproto.Error {
 	var usage usageError
 	if errors.As(err, &usage) {
 		return cliproto.NewError(cliproto.CodeUsage, err.Error())
+	}
+	var coded *codedError
+	if errors.As(err, &coded) {
+		return cliproto.NewError(coded.code, err.Error())
 	}
 	var conflict conflictError
 	if errors.As(err, &conflict) {
@@ -131,6 +203,9 @@ func syncOrLedgerError(err error) *cliproto.Error {
 		if s.code == cliproto.CodeSyncDiverged && isSync {
 			e.Details = divergenceDetails(failure.divergence)
 		}
+		if details := reconcileDetails(err); details != nil {
+			e.Details = details
+		}
 		return e
 	}
 	switch {
@@ -145,7 +220,32 @@ func syncOrLedgerError(err error) *cliproto.Error {
 	}
 }
 
+func reconcileDetails(err error) *cliproto.ErrorDetails {
+	var unmapped *reconcile.UnmappedCounterpartyError
+	if errors.As(err, &unmapped) {
+		details := &cliproto.ErrorDetails{UnmappedCount: len(unmapped.Names)}
+		if revealed, ok := errors.AsType[*revealedNamesError](err); ok {
+			details.UnmappedNames = revealed.names
+		}
+		return details
+	}
+	var mismatch *reconcile.BalanceMismatchError
+	if errors.As(err, &mismatch) {
+		return &cliproto.ErrorDetails{BalanceMismatch: protoBalanceMismatch(mismatch.BalanceAssertion)}
+	}
+	return nil
+}
+
+func protoBalanceMismatch(a reconcile.BalanceAssertion) *cliproto.BalanceMismatch {
+	return &cliproto.BalanceMismatch{
+		EndingDate: a.EndingDate, ExpectedMilli: a.ExpectedEndingMilli, ComputedMilli: a.ComputedEndingMilli, DeltaMilli: a.DiffMilli,
+	}
+}
+
 func describe(message string, sentinel, err error) string {
+	if message == "" {
+		return err.Error()
+	}
 	if err.Error() == sentinel.Error() {
 		return message
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/JayWu07291/kuramai/cliproto"
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/rates"
+	"github.com/JayWu07291/kuramai/reconcile"
 	"github.com/JayWu07291/kuramai/rules"
 	kuramaisync "github.com/JayWu07291/kuramai/sync"
 )
@@ -360,14 +361,44 @@ func (c *cli) runSnapshotRestore(ctx context.Context, args []string) error {
 	return nil
 }
 
+func (c *cli) runBackupCommand(ctx context.Context, args []string) error {
+	if rest, _, err := c.consumeLeadingGlobals(args); err == nil && len(rest) > 0 && rest[0] == "restore-local" {
+		return c.runBackupRestoreLocal(ctx, rest[1:])
+	}
+	return c.runBackup(ctx, args)
+}
+
 func (c *cli) runBackup(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai backup")
 	out := fs.String("out", "", "輸出 .db 備份檔路徑（必填）")
+	var local string
+	fs.Func("include-local", "一併輸出加密的本機對帳備份檔到這個路徑，必須帶 --passphrase-stdin（選填）", func(raw string) error {
+		if strings.TrimSpace(raw) == "" {
+			return errors.New("必須是檔案路徑")
+		}
+		local = raw
+		return nil
+	})
+	passphraseStdin := fs.Bool("passphrase-stdin", false, "從標準輸入讀取本機對帳備份檔的密碼")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	if strings.TrimSpace(*out) == "" {
+	switch {
+	case strings.TrimSpace(*out) == "":
 		return usageErrorf("backup 必須指定 --out <path>")
+	case (local != "") != *passphraseStdin:
+		return usageErrorf("--include-local 與 --passphrase-stdin 必須一起傳入")
+	}
+	files, err := c.openBackupTargets(*out, local)
+	if err != nil {
+		return err
+	}
+	defer closeBackupFiles(files)
+	var passphrase string
+	if local != "" {
+		if passphrase, err = c.readSecret("--passphrase-stdin", "備份密碼"); err != nil {
+			return err
+		}
 	}
 
 	ec, err := c.openEnv(ctx)
@@ -376,16 +407,93 @@ func (c *cli) runBackup(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
-	raw, ver, err := ec.store.SnapshotBytes(ctx)
+	contents, version, err := c.readBackup(ctx, ec.store, passphrase)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out, raw, 0o600); err != nil {
+	for i, f := range files {
+		if err := f.stage(contents[i]); err != nil {
+			return err
+		}
+	}
+	data := cliproto.BackupResult{LedgerVersion: version}
+	res := func() result { return result{data: data, text: func(w io.Writer) { printBackup(w, data) }} }
+	if err := files[0].publish(); err != nil {
 		return err
 	}
-	data := cliproto.BackupResult{Path: *out, SizeBytes: int64(len(raw)), LedgerVersion: ver}
+	data.Path, data.SizeBytes = *out, int64(len(contents[0]))
+	if local != "" {
+		if err := files[1].publish(); err != nil {
+			return &partialError{result: res(), err: err, notice: "帳本備份檔已經輸出，但本機對帳備份檔沒有輸出。請排除問題後重新執行同一個備份指令。"}
+		}
+		data.LocalPath, data.LocalSizeBytes = local, int64(len(contents[1]))
+	}
+	c.emit(res())
+	return nil
+}
+
+func (c *cli) readBackup(ctx context.Context, store *ledger.Store, passphrase string) (contents [2][]byte, version int64, err error) {
+	if passphrase == "" {
+		contents[0], version, err = store.SnapshotBytes(ctx)
+		return contents, version, err
+	}
+	drafts, err := c.openReconcileStore()
+	if err != nil {
+		return contents, 0, err
+	}
+	err = drafts.WithLock(func(locked reconcile.LockedStore) error {
+		var err error
+		if contents[0], version, err = store.SnapshotBytes(ctx); err != nil {
+			return err
+		}
+		contents[1], err = locked.ExportBundle(passphrase)
+		return err
+	})
+	return contents, version, err
+}
+
+func printBackup(w io.Writer, data cliproto.BackupResult) {
+	_, _ = fmt.Fprintf(w, "已輸出備份檔 %s（%d bytes，ledger_version=%d）。\n", data.Path, data.SizeBytes, data.LedgerVersion)
+	if data.LocalPath != "" {
+		_, _ = fmt.Fprintf(w, "已輸出加密的本機對帳備份檔 %s（%d bytes），不含進行中的對帳和保存的 PDF 密碼。\n", data.LocalPath, data.LocalSizeBytes)
+	}
+}
+
+func (c *cli) runBackupRestoreLocal(_ context.Context, args []string) error {
+	fs := c.newFlagSet("kuramai backup restore-local")
+	in := fs.String("in", "", "加密的本機對帳備份檔路徑（必填）")
+	passphraseStdin := fs.Bool("passphrase-stdin", false, "從標準輸入讀取備份密碼（必填）")
+	replace := fs.Bool("replace", false, "這個環境已經有本機對帳資料時，用備份檔取代，並放棄進行中的對帳（保存的 PDF 密碼會留著）")
+	if err := c.parseRequired(fs, args, "in"); err != nil {
+		return err
+	}
+	if !*passphraseStdin {
+		return usageErrorf("backup restore-local 必須帶 --passphrase-stdin，從標準輸入提供備份密碼")
+	}
+	passphrase, err := c.readSecret("--passphrase-stdin", "備份密碼")
+	if err != nil {
+		return err
+	}
+	raw, err := readBounded(*in, "本機對帳備份檔", reconcile.MaxBundleBytes)
+	if err != nil {
+		return err
+	}
+	store, err := c.openReconcileStore()
+	if err != nil {
+		return err
+	}
+	if err := store.ImportBundle(raw, passphrase, reconcile.ImportOptions{Replace: *replace}); err != nil {
+		switch {
+		case errors.Is(err, reconcile.ErrIncorrectPassword):
+			return &codedError{cliproto.CodeBundleWrongPassword, errors.New("備份密碼不正確，或備份檔已經損毀")}
+		case errors.Is(err, reconcile.ErrStoreNotEmpty):
+			return fmt.Errorf("%w，確定要取代時請加 --replace", err)
+		}
+		return withFallbackCode(cliproto.CodeCorruptBundle, err)
+	}
+	data := cliproto.BackupRestoreLocalResult{Env: cliproto.Env(c.env.val), Path: *in, SizeBytes: int64(len(raw))}
 	c.emit(result{data: data, text: func(w io.Writer) {
-		_, _ = fmt.Fprintf(w, "已輸出備份檔 %s（%d bytes，ledger_version=%d）。\n", data.Path, data.SizeBytes, data.LedgerVersion)
+		_, _ = fmt.Fprintf(w, "已從 %s 還原 %s 的本機對帳資料，帳本沒有變更。\n", data.Path, data.Env)
 	}})
 	return nil
 }

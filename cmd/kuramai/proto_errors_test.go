@@ -7,15 +7,19 @@ import (
 	"go/parser"
 	"go/token"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/cliproto"
+	"github.com/JayWu07291/kuramai/internal/dpapi"
 	"github.com/JayWu07291/kuramai/ledger/view"
+	"github.com/JayWu07291/kuramai/reconcile"
 	"github.com/JayWu07291/kuramai/rules"
 	kuramaisync "github.com/JayWu07291/kuramai/sync"
 )
@@ -65,12 +69,12 @@ func declaredErrorCodes(t *testing.T) []string {
 	return codes
 }
 
-func declaredErrors(t *testing.T, dir string) []string {
+func declaredErrors(t *testing.T, dir string, typed bool) []string {
 	t.Helper()
 	var names []string
 	for _, f := range parsePackage(t, dir) {
 		for name, obj := range topLevelNames(f) {
-			if obj && strings.HasPrefix(name, "Err") {
+			if obj && (strings.HasPrefix(name, "Err") || typed && ast.IsExported(name) && strings.HasSuffix(name, "Error")) {
 				names = append(names, name)
 			}
 		}
@@ -165,8 +169,36 @@ func TestEverySyncAndLedgerErrorMapsToAStableCode(t *testing.T) {
 		"ErrUnsupportedUserVersion": {view.ErrUnsupportedUserVersion, "internal", "UNSUPPORTED_SCHEMA", 1},
 		"ErrVersionConflict":        {view.ErrVersionConflict, "conflict", "VERSION_CONFLICT", 1},
 	}
-	for dir, table := range map[string]map[string]mapping{"../../sync": syncErrors, "../../ledger/view": ledgerErrors, "../../ledger": {}} {
-		if declared, tested := declaredErrors(t, dir), slices.Sorted(maps.Keys(table)); !slices.Equal(declared, tested) {
+	reconcileErrors := map[string]mapping{
+		"ErrUnmappedCounterparty":   {reconcile.ErrUnmappedCounterparty, "validation", "UNMAPPED_COUNTERPARTY", 2},
+		"UnmappedCounterpartyError": {&reconcile.UnmappedCounterpartyError{Names: []string{"王○明"}}, "validation", "UNMAPPED_COUNTERPARTY", 2},
+		"ErrBalanceMismatch":        {reconcile.ErrBalanceMismatch, "conflict", "BALANCE_MISMATCH", 1},
+		"BalanceMismatchError":      {&reconcile.BalanceMismatchError{}, "conflict", "BALANCE_MISMATCH", 1},
+		"ErrSessionExists":          {reconcile.ErrSessionExists, "conflict", "SESSION_EXISTS", 1},
+		"ErrSessionNotFound":        {reconcile.ErrSessionNotFound, "missing", "NOT_FOUND", 1},
+		"ErrIncorrectPassword":      {reconcile.ErrIncorrectPassword, "auth", "PDF_WRONG_PASSWORD", 1},
+		"ErrProfileNotFound":        {reconcile.ErrProfileNotFound, "missing", "NOT_FOUND", 1},
+		"ErrPasswordNotFound":       {reconcile.ErrPasswordNotFound, "missing", "NOT_FOUND", 1},
+		"ErrNicknameNotFound":       {reconcile.ErrNicknameNotFound, "missing", "NOT_FOUND", 1},
+		"ErrInvalidNickname":        {reconcile.ErrInvalidNickname, "validation", "INVALID_NICKNAME", 2},
+		"ErrAccountMismatch":        {reconcile.ErrAccountMismatch, "usage", "USAGE_ERROR", 2},
+		"ErrItemNotFound":           {reconcile.ErrItemNotFound, "missing", "NOT_FOUND", 1},
+		"ErrStaleSession":           {reconcile.ErrStaleSession, "conflict", "VERSION_CONFLICT", 1},
+		"ErrPendingItems":           {reconcile.ErrPendingItems, "conflict", "PENDING_ITEMS", 1},
+		"ErrInvalidResolution":      {reconcile.ErrInvalidResolution, "validation", "INVALID_RESOLUTION", 2},
+		"ErrSettleUnsupported":      {reconcile.ErrSettleUnsupported, "internal", "SETTLE_UNSUPPORTED", 1},
+		"ErrEnvMismatch":            {reconcile.ErrEnvMismatch, "auth", "ENV_MISMATCH", 1},
+		"ErrStoreNotEmpty":          {reconcile.ErrStoreNotEmpty, "conflict", "RECONCILE_DATA_EXISTS", 1},
+		"ErrSessionConflict":        {reconcile.ErrSessionConflict, "conflict", "SESSION_CONFLICT", 1},
+		"ErrExternalIDConflict":     {reconcile.ErrExternalIDConflict, "conflict", "EXTERNAL_ID_CONFLICT", 1},
+		"ErrUnsafePath":             {reconcile.ErrUnsafePath, "internal", "UNSAFE_PATH", 1},
+		"ErrInputTooLarge":          {reconcile.ErrInputTooLarge, "validation", "INPUT_TOO_LARGE", 2},
+	}
+	dpapiErrors := map[string]mapping{"ErrUnsealFailed": {dpapi.ErrUnsealFailed, "auth", "SAVED_PASSWORD_UNREADABLE", 1}}
+	for dir, table := range map[string]map[string]mapping{
+		"../../sync": syncErrors, "../../ledger/view": ledgerErrors, "../../ledger": {}, "../../reconcile": reconcileErrors, "../../internal/dpapi": dpapiErrors,
+	} {
+		if declared, tested := declaredErrors(t, dir, dir != "../../sync"), slices.Sorted(maps.Keys(table)); !slices.Equal(declared, tested) {
 			t.Errorf("%s 匯出的錯誤 %v，映射表有 %v", dir, declared, tested)
 		}
 		for name, m := range table {
@@ -180,6 +212,38 @@ func TestEverySyncAndLedgerErrorMapsToAStableCode(t *testing.T) {
 	}
 	if d := protoError(kuramaisync.ErrRecoveryKeyRequired{KeyID: "ab12"}).Details; d == nil || d.KeyID != "ab12" {
 		t.Errorf("RECOVERY_KEY_REQUIRED 的 details = %+v", d)
+	}
+	unmapped := protoError(&reconcile.UnmappedCounterpartyError{Names: []string{"王○明"}})
+	if unmapped.Details == nil || unmapped.Details.UnmappedCount != 1 || unmapped.Details.UnmappedNames != nil || strings.Contains(unmapped.Message, "王") {
+		t.Errorf("UNMAPPED_COUNTERPARTY = %+v，預設不得有姓名", unmapped)
+	}
+	revealed := protoError(fmt.Errorf("外層：%w", revealUnmapped(&reconcile.UnmappedCounterpartyError{Names: []string{"王○明"}})))
+	if revealed.Details == nil || revealed.Details.UnmappedCount != 1 || !slices.Equal(revealed.Details.UnmappedNames, []string{"王○明"}) || strings.Contains(revealed.Message, "王") {
+		t.Errorf("顯示姓名的 UNMAPPED_COUNTERPARTY = %+v，姓名只能在 details", revealed)
+	}
+	mismatch := protoError(&reconcile.BalanceMismatchError{BalanceAssertion: reconcile.BalanceAssertion{EndingDate: "2026-11-30", ExpectedEndingMilli: 5, ComputedEndingMilli: 7, DiffMilli: -2}})
+	if want := (&cliproto.BalanceMismatch{EndingDate: "2026-11-30", ExpectedMilli: 5, ComputedMilli: 7, DeltaMilli: -2}); mismatch.Details == nil || !reflect.DeepEqual(mismatch.Details.BalanceMismatch, want) {
+		t.Errorf("BALANCE_MISMATCH = %+v", mismatch)
+	}
+}
+
+func TestFallbackCodesKeepKnownAndFileErrors(t *testing.T) {
+	_, missing := os.Open(filepath.Join(t.TempDir(), "missing"))
+	for name, tc := range map[string]struct {
+		err  error
+		want cliproto.Code
+	}{
+		"沒有分類":             {errors.New("第 3 列的日期無法解讀"), "INVALID_STATEMENT"},
+		"已有錯誤碼":            {fmt.Errorf("外層：%w", reconcile.ErrInputTooLarge), "INPUT_TOO_LARGE"},
+		"DPAPI 解密失敗帶系統錯誤碼": {fmt.Errorf("外層：%w", fmt.Errorf("%w: %w", dpapi.ErrUnsealFailed, syscall.Errno(13))), "SAVED_PASSWORD_UNREADABLE"},
+		"檔案錯誤":             {fmt.Errorf("外層：%w", missing), "INTERNAL_ERROR"},
+	} {
+		if got := protoError(withFallbackCode(cliproto.CodeInvalidStatement, tc.err)); got.Code != tc.want {
+			t.Errorf("%s 映射成 %+v，要 %s", name, got, tc.want)
+		}
+	}
+	if withFallbackCode(cliproto.CodeInvalidStatement, nil) != nil {
+		t.Error("沒有錯誤時產生了錯誤")
 	}
 }
 

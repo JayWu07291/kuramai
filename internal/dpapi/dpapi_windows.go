@@ -4,6 +4,7 @@ package dpapi
 
 import (
 	"errors"
+	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -43,7 +44,7 @@ func (s userSealer) Seal(plain []byte) ([]byte, error) {
 func (s userSealer) Open(sealed []byte) ([]byte, error) {
 	var out windows.DataBlob
 	if err := windows.CryptUnprotectData(blobOf(sealed), nil, blobOf(s.entropy), 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w：%w", ErrUnsealFailed, err)
 	}
 	return takeBlob(out), nil
 }

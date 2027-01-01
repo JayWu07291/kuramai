@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	circleMasks      = "○〇◯●◎⊙⚪⚫￮"
-	symbolMasks      = "*＊∗⁎﹡✱×✕✖╳✗✘□■▢▇█▓★☆"
+	circleMasks      = "○〇◯●◎⊙⚪⚫￮•"
+	symbolMasks      = "*＊∗⁎﹡✱×✕✖╳✗✘□■▢▇█▓★☆·‧・"
 	letterMasks      = "OＯoｏXＸxｘ"
+	middleDots       = "・·‧•"
 	timesMasks       = "×✕✖XＸxｘ"
 	allMasks         = circleMasks + symbolMasks + letterMasks
 	chineseNumerals  = "一二三四五六七八九十百千零"
@@ -24,18 +25,21 @@ const (
 	maxMaskedRunes   = 3
 	nameGap          = `[\s\p{Z}\p{Cf}]*`
 	selfEntity       = "self"
-	nameLabels       = "匯款人 收款人 受款人 付款人 存款人 轉出人 轉入人 戶名稱 戶名 姓名 對象"
+	nameLabels       = "匯款人 收款人 受款人 付款人 存款人 轉出人 轉入人 戶名稱 戶名 姓名 對象 轉給 匯給 轉至 匯至 付給 轉帳給 匯款給 付款給 轉出給 收自 來自"
 )
 
 var (
-	nameLabel  = regexp.MustCompile(`(?:` + spacedWords(nameLabels) + `)+`)
-	splitWord  = regexp.MustCompile(`^\p{Han}{2}[\s\p{Z}\p{Cf}]+人(?:民幣|壽保|壽險|工費)`)
+	nameLabel    = regexp.MustCompile(`(?:` + spacedWords(nameLabels) + `)+`)
+	splitWord    = regexp.MustCompile(`^\p{Han}{2}[\s\p{Z}\p{Cf}]+人(?:民幣|壽保|壽險|工費)`)
+	compoundWord = regexp.MustCompile(`(?:支付給付(?:款項?|金)?|給付款項|自來水(?:費|公司)?|自動(?:扣繳|扣款|轉帳|繳費|繳款|提款|儲值)|自行(?:轉帳|轉入|轉出|匯款)|自行車(?:租金|費)?|自助(?:加油|洗衣|繳費)|自備款)` +
+		`(?:` + nameGap + `[\d０-９]{1,5}(?:年|月份?|期))*`)
 	fieldEnd   = regexp.MustCompile(`。|(?:備註|附言|附註|摘要|用途|說明|訊息|留言|事由)` + nameGap + `[:：]`)
 	nameSplit  = regexp.MustCompile(`[^\s\p{Z}\p{Cf},，、;；:：/／\\＼|｜&＆+＋()（）\[\]［］【】「」『』〔〕<>＜＞《》〈〉"'“”‘’]+`)
 	nameDigits = regexp.MustCompile(`^[\d０-９#＃-]+`)
 	bankTerm   = regexp.MustCompile(`(?i)手機|轉帳|匯款|匯入|匯出|轉入|轉出|存入|存款|提款|入帳|扣款|跨行|自行|本行|他行|網路|網銀|銀行|行動|臨櫃|現金|` +
 		`手續費|費用|利息|薪資|帳號|帳戶|代號|代碼|編號|號碼|資料|資訊|變更|不符|備註|附言|附註|摘要|用途|說明|訊息|留言|事由|金額|日期|時間|名稱|` +
 		`末四碼|後四碼|末五碼|後五碼|先生|小姐|女士|ATM|ACH|APP|TWD|NTD`)
+	nameBorder  = regexp.MustCompile(bankTerm.String() + `|[收付還退繳借]?款|給`)
 	quantity    = regexp.MustCompile(`^[\d０-９]{1,2}(?:$|[^\d０-９/／:：.-])`)
 	bankTermEnd = regexp.MustCompile(`(?:` + bankTerm.String() + `)$`)
 )
@@ -74,6 +78,26 @@ func spacedTrailingMask(text []rune, before int, mask rune, after int) bool {
 	return !bankTermEnd.MatchString(string(text[max(0, before-3) : before+1]))
 }
 
+func joinsLongNames(text []rune, before, after int) bool {
+	start, end := before, after+1
+	for start > 0 && isName(text[start-1]) {
+		start--
+	}
+	for end < len(text) && isName(text[end]) {
+		end++
+	}
+	left, right := string(text[start:before+1]), string(text[after:end])
+	if terms := nameBorder.FindAllStringIndex(left, -1); len(terms) > 0 && terms[len(terms)-1][1] < len(left) {
+		left = left[terms[len(terms)-1][1]:]
+	}
+	if term := nameBorder.FindStringIndex(right); term != nil && term[0] > 0 {
+		right = right[:term[0]]
+	}
+	given := utf8.RuneCountInString(right)
+	surname := slices.ContainsFunc(strings.Fields(compoundSurnames), func(s string) bool { return strings.HasSuffix(left, s) })
+	return utf8.RuneCountInString(left) >= 2 && given >= 2 && (!surname || given > 2)
+}
+
 func maskedNames(text []rune) []span {
 	var out []span
 	nameAt := func(i int) bool { return i >= 0 && i < len(text) && isName(text[i]) }
@@ -90,6 +114,9 @@ func maskedNames(text []rune) []span {
 		nameBefore, nameAfter := nameAt(before), nameAt(after)
 		circled := strings.ContainsAny(run, circleMasks)
 		if nameBefore && nameAfter && strings.Trim(run, "〇") == "" && strings.ContainsRune(chineseNumerals, text[before]) && strings.ContainsRune(chineseNumerals, text[after]) {
+			continue
+		}
+		if nameBefore && nameAfter && strings.Trim(run, middleDots) == "" && joinsLongNames(text, before, after) {
 			continue
 		}
 		if !nameBefore || !nameAfter {
@@ -394,16 +421,22 @@ func labeledNames(t indexedText, known []bool) []span {
 	labels := slices.DeleteFunc(nameLabel.FindAllStringIndex(t.text, -1), func(label []int) bool {
 		return splitWord.MatchString(t.text[label[0]:])
 	})
+	compounds := compoundWord.FindAllStringIndex(t.text, -1)
 	for i, label := range labels {
-		end := len(t.text)
+		from, end := label[1], len(t.text)
+		for _, word := range compounds {
+			if word[0] < label[1] && label[0] < word[1] {
+				from = max(from, word[1])
+			}
+		}
 		if i+1 < len(labels) {
-			end = labels[i+1][0]
+			end = max(from, labels[i+1][0])
 		}
-		if stop := fieldEnd.FindStringIndex(t.text[label[1]:end]); stop != nil {
-			end = label[1] + stop[0]
+		if stop := fieldEnd.FindStringIndex(t.text[from:end]); stop != nil {
+			end = from + stop[0]
 		}
-		for _, m := range nameSplit.FindAllStringIndex(t.text[label[1]:end], -1) {
-			start, stop := label[1]+m[0], label[1]+m[1]
+		for _, m := range nameSplit.FindAllStringIndex(t.text[from:end], -1) {
+			start, stop := from+m[0], from+m[1]
 			start += len(nameDigits.FindString(t.text[start:stop]))
 			at := t.span(start, stop)
 			unknown := slices.Clone(t.runes[at.start:at.end])
@@ -487,6 +520,26 @@ func (p pseudonymizer) checkClean(texts ...string) error {
 		}
 	}
 	return unmappedError(unmapped)
+}
+
+func PreviewText(text string, names NicknameConfig) (string, error) {
+	masker, err := newPseudonymizer(names, nil)
+	if err != nil {
+		return "", err
+	}
+	got := masker.apply(text, false)
+	if err := unmappedError(got.unmapped); err != nil {
+		return "", err
+	}
+	return got.text, nil
+}
+
+func PreviewStatement(in StartInput, names NicknameConfig) ([]SanitizedLine, error) {
+	statement, err := in.sanitized(names)
+	if err != nil {
+		return nil, err
+	}
+	return fingerprints(statement.AccountID, statement.lines)
 }
 
 func unmappedError(names []string) error {

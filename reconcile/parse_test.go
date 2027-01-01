@@ -306,7 +306,7 @@ func TestInputLimits(t *testing.T) {
 	long := strings.Repeat("字", maxCellBytes)
 	rows := func(n int) string { return "D,A,B\n" + strings.Repeat("2026-11-02,0,1\n", n) }
 	for name, body := range map[string]string{
-		"檔案太大": strings.Repeat("x", maxStatementBytes+1),
+		"檔案太大": strings.Repeat("x", MaxStatementBytes+1),
 		"列數太多": rows(maxRows + 1),
 		"欄數太多": strings.Repeat(",", maxCells) + "\n",
 		"欄位太長": "D,A,B\n2026-11-02,0," + long + "\n",
@@ -320,7 +320,7 @@ func TestInputLimits(t *testing.T) {
 	}
 	item := `{"date":"2026-11-05","amount_milli":0}`
 	for name, body := range map[string]string{
-		"檔案太大": strings.Repeat(" ", maxStatementBytes+1),
+		"檔案太大": strings.Repeat(" ", MaxStatementBytes+1),
 		"明細太多": `{"schema_version":1,"account_id":"bank","lines":[` + strings.Repeat(item+",", maxRows) + item + `]}`,
 		"摘要太長": `{"schema_version":1,"account_id":"bank","lines":[{"date":"2026-11-05","amount_milli":0,"description":"` + long + `"}]}`,
 	} {
@@ -328,7 +328,7 @@ func TestInputLimits(t *testing.T) {
 			t.Errorf("JSON %s得到 %v，要 ErrInputTooLarge", name, err)
 		}
 	}
-	if _, err := ParsePDF(make([]byte, maxStatementBytes+1), pdfProfile(), ""); !errors.Is(err, ErrInputTooLarge) {
+	if _, err := ParsePDF(make([]byte, MaxStatementBytes+1), pdfProfile(), ""); !errors.Is(err, ErrInputTooLarge) {
 		t.Errorf("PDF 檔案太大得到 %v", err)
 	}
 	pages := make([]pdfPage, maxPages+1)

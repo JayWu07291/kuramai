@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -184,13 +185,13 @@ func TestPasswordStoreSealsOnePasswordPerProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := passwords.Set("missing", "pw"); !errors.Is(err, ErrProfileNotFound) {
+	if err := passwords.Set("missing", bank.ID, "pw"); !errors.Is(err, ErrProfileNotFound) {
 		t.Errorf("沒有設定檔時得到 %v", err)
 	}
 	if err := s.SaveProfile(csvProfile()); err != nil {
 		t.Fatal(err)
 	}
-	if err := passwords.Set("sample-csv", "範例密碼"); err != nil {
+	if err := passwords.Set("sample-csv", bank.ID, "範例密碼"); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok, err := passwords.Get("sample-csv"); err != nil || !ok || got != "範例密碼" {
@@ -209,8 +210,11 @@ func TestPasswordStoreSealsOnePasswordPerProfile(t *testing.T) {
 	if err := passwords.Delete("sample-csv"); err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := passwords.ProfileIDs(); err != nil || len(ids) != 0 {
-		t.Errorf("刪除後還有 %v（%v）", ids, err)
+	if left, err := passwords.List(); err != nil || len(left) != 0 {
+		t.Errorf("刪除後還有 %v（%v）", left, err)
+	}
+	if err := passwords.Delete("sample-csv"); !errors.Is(err, ErrPasswordNotFound) {
+		t.Errorf("重複刪除得到 %v，要 ErrPasswordNotFound", err)
 	}
 	if _, err := NewPasswordStore(s, nil); err == nil {
 		t.Error("沒有密封方式卻能保存密碼")
@@ -272,6 +276,10 @@ func TestBundleRoundTripsWithTheRightPassphraseAndEnvironment(t *testing.T) {
 	}
 	want := filesUnder(t, dir)
 	delete(want, "reconcile/test/"+passwordsFile)
+	delete(want, "reconcile/test/"+accountFile(sessionsDir, bank.ID))
+	if _, err := target.Session(bank.ID); !errors.Is(err, ErrSessionNotFound) {
+		t.Errorf("還原後的草稿得到 %v，要 ErrSessionNotFound", err)
+	}
 	if got := filesUnder(t, targetDir); !maps.Equal(got, want) {
 		t.Errorf("還原後的檔案 = %v，要 %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
 	}
@@ -283,9 +291,14 @@ func TestBundleRoundTripsWithTheRightPassphraseAndEnvironment(t *testing.T) {
 	if err := target.writeJSON(accountFile(historyDir, "extra"), extra); err != nil {
 		t.Fatal(err)
 	}
+	if err := target.write(passwordsFile, []byte("目的地的密碼")); err != nil {
+		t.Fatal(err)
+	}
+	start(t, target, ledgerOf(1), line("2026-11-07", "咖啡", -6000))
 	if err := target.ImportBundle(bundle, "備份密碼", ImportOptions{Replace: true}); err != nil {
 		t.Fatal(err)
 	}
+	want["reconcile/test/"+passwordsFile] = "目的地的密碼"
 	if got := filesUnder(t, targetDir); !maps.Equal(got, want) {
 		t.Errorf("取代後的檔案 = %v", slices.Sorted(maps.Keys(got)))
 	}
@@ -359,7 +372,7 @@ func TestDeletingAProfileForgetsItsPassword(t *testing.T) {
 	other := csvProfile()
 	other.ID = "other"
 	for _, p := range []Profile{csvProfile(), other} {
-		if err := errors.Join(s.SaveProfile(p), passwords.Set(p.ID, "密碼-"+p.ID)); err != nil {
+		if err := errors.Join(s.SaveProfile(p), passwords.Set(p.ID, p.AccountID, "密碼-"+p.ID)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -452,11 +465,11 @@ func sealBundle(t *testing.T, s *Store, aead cipher.AEAD, salt []byte, files map
 func TestRestoreValidatesEverythingBeforeTouchingLiveFiles(t *testing.T) {
 	source, _ := filledStore(t)
 	files := map[string][]byte{}
-	names, _, err := source.files()
+	stored, err := source.files()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range names {
+	for _, name := range stored.bundled {
 		if files[name], err = source.read(name); err != nil {
 			t.Fatal(err)
 		}
@@ -464,6 +477,10 @@ func TestRestoreValidatesEverythingBeforeTouchingLiveFiles(t *testing.T) {
 	history, session := accountFile(historyDir, bank.ID), accountFile(sessionsDir, bank.ID)
 	target, dir := filledStore(t)
 	if err := target.write(passwordsFile, []byte("sealed")); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := source.read(session)
+	if err != nil {
 		t.Fatal(err)
 	}
 	seal := bundleSealer(t, target)
@@ -477,22 +494,16 @@ func TestRestoreValidatesEverythingBeforeTouchingLiveFiles(t *testing.T) {
 		}
 	}
 	for name, edit := range map[string]func(map[string][]byte){
-		"草稿不是 JSON":  func(m map[string][]byte) { m[session] = []byte("{") },
-		"草稿的環境不同":    swap(session, `"env": "test"`, `"env": "prod"`),
-		"草稿的帳戶不同":    swap(session, `"account_id": "bank"`, `"account_id": "cash"`),
-		"草稿沒有修訂識別碼":  swap(session, `"revision_id": "`, `"revision_id": "x`),
-		"草稿的決定摘要不同":  swap(session, `"decision_digest": "`, `"decision_digest": "0`),
-		"歷史的原幣不完整":   swap(history, `"amount_milli": `, `"orig_currency": "JPY", "amount_milli": `),
-		"草稿沒有識別碼":    swap(session, `"session_id": "`, `"session_id": "", "profile_id": "`),
-		"草稿的狀態不認得":   swap(session, `"status": "pending"`, `"status": "done"`),
-		"草稿已決定卻沒有內容": swap(session, `"status": "pending"`, `"status": "resolved"`),
-		"歷史的環境不同":    swap(history, `"env": "test"`, `"env": "prod"`),
-		"歷史的帳戶不同":    swap(history, `"account_id": "bank"`, `"account_id": "cash"`),
-		"歷史的指紋無效":    swap(history, `"fingerprint": "`, `"fingerprint": "x`),
-		"暱稱是真實姓名":    swap(nicknamesFile, `"室友"`, `"王大明"`),
-		"設定檔無效":      swap(profilesFile, `"format": "csv"`, `"format": "xls"`),
-		"不認得的檔案":     func(m map[string][]byte) { m[passwordsFile] = []byte("x") },
-		"跳出資料夾":      func(m map[string][]byte) { m["../prod/nicknames.json"] = m[nicknamesFile] },
+		"歷史不是 JSON": func(m map[string][]byte) { m[history] = []byte("{") },
+		"歷史的原幣不完整":  swap(history, `"amount_milli": `, `"orig_currency": "JPY", "amount_milli": `),
+		"帶了草稿":      func(m map[string][]byte) { m[session] = draft },
+		"歷史的環境不同":   swap(history, `"env": "test"`, `"env": "prod"`),
+		"歷史的帳戶不同":   swap(history, `"account_id": "bank"`, `"account_id": "cash"`),
+		"歷史的指紋無效":   swap(history, `"fingerprint": "`, `"fingerprint": "x`),
+		"暱稱是真實姓名":   swap(nicknamesFile, `"室友"`, `"王大明"`),
+		"設定檔無效":     swap(profilesFile, `"format": "csv"`, `"format": "xls"`),
+		"不認得的檔案":    func(m map[string][]byte) { m[passwordsFile] = []byte("x") },
+		"跳出資料夾":     func(m map[string][]byte) { m["../prod/nicknames.json"] = m[nicknamesFile] },
 	} {
 		broken := maps.Clone(files)
 		edit(broken)
@@ -510,7 +521,7 @@ func TestRestoreValidatesEverythingBeforeTouchingLiveFiles(t *testing.T) {
 	if after["reconcile/test/"+passwordsFile] != "sealed" {
 		t.Error("還原後密碼檔不見了")
 	}
-	if after["reconcile/test/"+session] != string(files[session]) || len(after) != len(before) {
+	if _, ok := after["reconcile/test/"+session]; ok || len(after) != len(before)-1 {
 		t.Errorf("還原後的檔案 = %v", slices.Sorted(maps.Keys(after)))
 	}
 }
@@ -587,7 +598,8 @@ func TestARestoredDraftNeverReusesARevision(t *testing.T) {
 	s, _ := openTestStore(t)
 	l := ledgerOf(1)
 	first := start(t, s, l, line("2026-11-05", "晚餐", -90000))
-	bundle, err := s.ExportBundle("pw")
+	session := accountFile(sessionsDir, bank.ID)
+	copied, err := s.read(session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +607,7 @@ func TestARestoredDraftNeverReusesARevision(t *testing.T) {
 	if changes, err := added.BuildCommitChanges(l, CommitOptions{Now: testNow, Nicknames: &nicknames}); err != nil || len(changes) != 1 {
 		t.Fatalf("產生 %+v（%v），要 1 個變更", changes, err)
 	}
-	if err := s.ImportBundle(bundle, "pw", ImportOptions{Replace: true}); err != nil {
+	if err := s.write(session, copied); err != nil {
 		t.Fatal(err)
 	}
 	stale := ResolutionInput{Action: ActionIgnore, ExpectedSessionID: added.SessionID, ExpectedRevisionID: added.RevisionID}
@@ -704,7 +716,7 @@ func TestPasswordsBelongToOneAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(s.SaveProfile(csvProfile()), passwords.Set("sample-csv", "範例密碼")); err != nil {
+	if err := errors.Join(s.SaveProfile(csvProfile()), passwords.Set("sample-csv", bank.ID, "範例密碼")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ImportBundle(bundle, "pw", ImportOptions{Replace: true}); err != nil {
@@ -713,8 +725,18 @@ func TestPasswordsBelongToOneAccount(t *testing.T) {
 	if got, ok, err := passwords.Get("sample-csv"); err == nil || ok || got != "" {
 		t.Errorf("還原成別的付款帳戶後 Get() = %q %v %v，要錯誤", got, ok, err)
 	}
-	if err := passwords.Set("sample-csv", "新密碼"); err != nil {
+	if got, err := passwords.List(); err != nil || !slices.Equal(got, []SavedPassword{{ProfileID: "sample-csv", AccountID: "other"}}) {
+		t.Errorf("還原後的密碼清單 = %+v（%v），要無法使用", got, err)
+	}
+	stored := filesUnder(t, s.dir)[passwordsFile]
+	if err := passwords.Set("sample-csv", bank.ID, "新密碼"); !errors.Is(err, ErrAccountMismatch) || filesUnder(t, s.dir)[passwordsFile] != stored {
+		t.Errorf("付款帳戶不同時保存密碼得到 %v，要 ErrAccountMismatch 而且不改密碼檔", err)
+	}
+	if err := passwords.Set("sample-csv", "other", "新密碼"); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := passwords.List(); err != nil || !slices.Equal(got, []SavedPassword{{ProfileID: "sample-csv", AccountID: "other", Usable: true}}) {
+		t.Errorf("重新保存後的密碼清單 = %+v（%v）", got, err)
 	}
 	if got, ok, err := passwords.Get("sample-csv"); err != nil || !ok || got != "新密碼" {
 		t.Errorf("重新保存後 Get() = %q %v %v", got, ok, err)
@@ -724,5 +746,124 @@ func TestPasswordsBelongToOneAccount(t *testing.T) {
 	}
 	if got, ok, err := passwords.Get("sample-csv"); err != nil || ok {
 		t.Errorf("設定檔換付款帳戶後 Get() = %q %v %v，要沒有密碼", got, ok, err)
+	}
+}
+
+func TestAPasswordWithoutAProfileCanBeListedAndDeleted(t *testing.T) {
+	source, _ := openTestStore(t)
+	if err := source.SaveNicknames(nicknames); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := source.ExportBundle("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := openTestStore(t)
+	passwords, err := NewPasswordStore(s, xorSealer(0x5A))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreadable, err := NewPasswordStore(s, xorSealer(0x33))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(s.SaveProfile(csvProfile()), passwords.Set("sample-csv", bank.ID, "範例密碼"), s.ImportBundle(bundle, "pw", ImportOptions{Replace: true})); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := passwords.List(); err != nil || !slices.Equal(got, []SavedPassword{{ProfileID: "sample-csv", AccountID: bank.ID}}) {
+		t.Errorf("沒有設定檔的密碼清單 = %+v（%v）", got, err)
+	}
+	if got, err := unreadable.List(); err != nil || !slices.Equal(got, []SavedPassword{{ProfileID: "sample-csv"}}) {
+		t.Errorf("解不開而且沒有設定檔的密碼清單 = %+v（%v）", got, err)
+	}
+	if err := unreadable.Delete("sample-csv"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.passwords(); err != nil || len(got) != 0 {
+		t.Errorf("刪除後密碼檔還有 %d 個密碼（%v）", len(got), err)
+	}
+}
+
+func TestADraftAloneBlocksARestoreWithoutReplace(t *testing.T) {
+	source, _ := filledStore(t)
+	bundle, err := source.ExportBundle("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, dir := openTestStore(t)
+	start(t, target, ledgerOf(1), line("2026-11-07", "咖啡", -6000))
+	before := filesUnder(t, dir)
+	if err := target.ImportBundle(bundle, "pw", ImportOptions{}); !errors.Is(err, ErrStoreNotEmpty) {
+		t.Errorf("只有草稿時得到 %v，要 ErrStoreNotEmpty", err)
+	}
+	if after := filesUnder(t, dir); !maps.Equal(after, before) {
+		t.Error("被拒絕的還原改了檔案")
+	}
+}
+
+func TestConcurrentNicknameChangesLoseNothing(t *testing.T) {
+	s, dir := openTestStore(t)
+	doomed, err := s.UpsertNickname(NicknameRule{Nickname: "要刪除", Patterns: []string{"0000-000"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const writers = 16
+	errs := make([]error, writers+2)
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Go(func() {
+			own, err := OpenStore(dir, EnvTest)
+			if err == nil {
+				_, err = own.UpsertNickname(NicknameRule{Nickname: fmt.Sprintf("對象 %d", i), Patterns: []string{fmt.Sprintf("0123-%03d", i)}})
+			}
+			errs[i] = err
+		})
+	}
+	wg.Go(func() { _, errs[writers] = s.SetSelfNames([]string{"林範例"}) })
+	wg.Go(func() { errs[writers+1] = s.DeleteNickname(doomed.ID) })
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Nicknames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, rule := range got.Counterparties {
+		seen[rule.Nickname] = true
+	}
+	if len(got.Counterparties) != writers || len(seen) != writers || seen[doomed.Nickname] || !slices.Equal(got.SelfNames, []string{"林範例"}) {
+		t.Errorf("同時寫入後 = %+v，要 %d 個對象暱稱和本人姓名", got, writers)
+	}
+}
+
+func TestNicknameChangesKeepTheFileWhenTheyFail(t *testing.T) {
+	s, dir := openTestStore(t)
+	rule, err := s.UpsertNickname(NicknameRule{Nickname: " 室友 ", Patterns: []string{"王○明"}})
+	if err != nil || rule.ID == "" || rule.Nickname != "室友" {
+		t.Fatalf("UpsertNickname() = %+v（%v）", rule, err)
+	}
+	before := filesUnder(t, dir)
+	_, duplicate := s.UpsertNickname(NicknameRule{Nickname: "同事", Patterns: []string{"王○明"}})
+	_, short := s.SetSelfNames([]string{"林"})
+	for name, tc := range map[string][2]error{
+		"比對文字重複":  {duplicate, ErrInvalidNickname},
+		"本人姓名太短":  {short, ErrInvalidNickname},
+		"沒有這個識別碼": {s.DeleteNickname("missing"), ErrNicknameNotFound},
+	} {
+		if !errors.Is(tc[0], tc[1]) {
+			t.Errorf("%s得到 %v，要 %v", name, tc[0], tc[1])
+		}
+	}
+	if after := filesUnder(t, dir); !maps.Equal(after, before) {
+		t.Error("失敗的變更改了檔案")
+	}
+	rule.Nickname = "阿明"
+	if _, err := s.UpsertNickname(rule); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Nicknames(); err != nil || len(got.Counterparties) != 1 || got.Counterparties[0].Nickname != "阿明" {
+		t.Errorf("改名後 = %+v（%v）", got, err)
 	}
 }

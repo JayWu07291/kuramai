@@ -183,6 +183,33 @@ func TestJSONUsageErrorsPrintOneEnvelopeAndNoStderr(t *testing.T) {
 		{"import", "--json"},
 		{"import", "--json", "simple-accounting"},
 		{"import", "prepared", "--json"},
+		{"backup", "--env", "test", "--json", "--out", "x.db", "--include-local", "y.bundle"},
+		{"backup", "--env", "test", "--json", "--out", "x.db", "--passphrase-stdin"},
+		{"backup", "--env", "test", "--json", "--out", "x.db", "--include-local", "", "--passphrase-stdin"},
+		{"backup", "--env", "test", "--json", "--out", "x.db", "--include-local", "./x.db", "--passphrase-stdin"},
+		{"backup", "--env", "test", "--json", "--out", "x.db", "--include-local", "y.bundle", "--passphrase-stdin"},
+		{"backup", "restore-local", "--json", "--in", "x", "--passphrase-stdin"},
+		{"backup", "--env", "test", "restore-local", "--json", "--passphrase-stdin"},
+		{"backup", "restore-local", "--env", "test", "--json", "--in", "x"},
+		{"backup", "restore-local", "--env", "test", "--json", "--in", "x", "--passphrase-stdin"},
+		{"reconcile", "--json"},
+		{"reconcile", "nope", "--json"},
+		{"reconcile", "show", "--json", "--account", "bank"},
+		{"reconcile", "show", "--env", "test", "--json"},
+		{"reconcile", "start", "--env", "test", "--json", "--account", "bank"},
+		{"reconcile", "start", "--env", "test", "--json", "--account", "bank", "--file", "missing.json"},
+		{"reconcile", "start", "--env", "test", "--json", "--account", "bank", "--file", "x", "--format", "xlsx"},
+		{"reconcile", "start", "--env", "test", "--json", "--account", "bank", "--file", "x", "--format", "csv"},
+		{"reconcile", "start", "--env", "test", "--json", "--account", "bank", "--file", "x", "--password-stdin"},
+		{"reconcile", "start", "--env", "test", "--json", "--account", "bank", "--file", "x", "--password", "x"},
+		{"reconcile", "start", "--env", "test", "--json", "--account", "bank", "--file", "x", "--password-stdin", "--use-saved-password"},
+		{"reconcile", "resolve", "--env", "test", "--json", "--account", "bank"},
+		{"reconcile", "commit", "--env", "test", "--json"},
+		{"reconcile", "nickname", "set", "--env", "test", "--json"},
+		{"reconcile", "nickname", "test", "--env", "test", "--json"},
+		{"reconcile", "nickname", "test", "--env", "test", "--json", "--text", "x"},
+		{"reconcile", "profile", "test", "--env", "test", "--json", "--profile", "x"},
+		{"reconcile", "password", "set", "--env", "test", "--json", "--profile", "x", "--account", "bank"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			code, out, errOut := h.run(args...)
@@ -199,6 +226,7 @@ func TestJSONHelpIsStillOneEnvelope(t *testing.T) {
 	for _, args := range [][]string{
 		{"--json", "--help"}, {"help", "--json"}, {"--json", "help"}, {"version", "--json", "-h"},
 		{"category", "--json", "-h"}, {"pair", "--help", "--json"}, {"meta", "-h", "--json"}, {"tx", "list", "-h", "--json"}, {"view", "-h", "--json"}, {"view", "stats", "-h", "--json"},
+		{"backup", "-h", "--json"}, {"backup", "restore-local", "-h", "--json"}, {"reconcile", "-h", "--json"}, {"reconcile", "nickname", "-h", "--json"}, {"reconcile", "start", "-h", "--json"},
 	} {
 		code, out, errOut := h.run(args...)
 		env := mustEnvelope(t, code, out, errOut)

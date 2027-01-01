@@ -33,8 +33,14 @@ func TestSealerRoundTripsOnlyWithTheSameEntropy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Open(sealed); err == nil {
-		t.Error("不同的 entropy 也能解開")
+	for name, unseal := range map[string]func() ([]byte, error){
+		"不同的 entropy": func() ([]byte, error) { return other.Open(sealed) },
+		"損毀的密文":       func() ([]byte, error) { return sealer.Open([]byte("壞掉的密文")) },
+		"空的密文":        func() ([]byte, error) { return sealer.Open(nil) },
+	} {
+		if _, err := unseal(); !errors.Is(err, ErrUnsealFailed) {
+			t.Errorf("%s得到 %v，要 ErrUnsealFailed", name, err)
+		}
 	}
 }
 

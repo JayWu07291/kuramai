@@ -87,6 +87,16 @@ func unparsedAfter(fs *flag.FlagSet, args []string, err error) unparsedArgs {
 	return rest
 }
 
+func rejectInlineSecrets(args []string) error {
+	for _, arg := range args {
+		name, _, inline := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if inline && strings.HasPrefix(arg, "-") && (name == "password-stdin" || name == "passphrase-stdin") {
+			return usageErrorf("--%s 不接受等號附值，請從標準輸入提供密碼", name)
+		}
+	}
+	return nil
+}
+
 func (c *cli) parseFlags(fs *flag.FlagSet, args []string) error {
 	fs.SetOutput(c.d.stderr)
 	err := fs.Parse(args)

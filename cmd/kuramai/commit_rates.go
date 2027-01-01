@@ -89,22 +89,29 @@ func (c *cli) commitWithRates(ctx context.Context, store *ledger.Store, expected
 	if err := expected.check(ctx, store); err != nil {
 		return view.CommitResult{}, err
 	}
+	now := c.d.now()
+	return retryWithRates(ctx, c, opts, func(known rules.Rates) (view.CommitResult, error) {
+		return expected.commit(ctx, store, changes, now, known)
+	})
+}
+
+func retryWithRates[T any](ctx context.Context, c *cli, opts rateOptions, commit func(rules.Rates) (T, error)) (T, error) {
+	var none T
 	var known rules.Rates
 	for day, rate := range opts.ManualRates {
 		known.SetMarket(day.Currency, day.Date, rate)
 	}
-	now := c.d.now()
 	var err error
 	for range maxRateRounds {
-		var res view.CommitResult
-		res, err = expected.commit(ctx, store, changes, now, known)
+		var res T
+		res, err = commit(known)
 		optional, required, missing := splitMissingRates(err)
 		if !missing {
 			return res, err
 		}
 		if opts.Offline {
 			if len(required) > 0 {
-				return view.CommitResult{}, err
+				return none, err
 			}
 			known.Unavailable = append(known.Unavailable, optional...)
 			continue
@@ -112,7 +119,7 @@ func (c *cli) commitWithRates(ctx context.Context, store *ledger.Store, expected
 		days := append(optional, required...)
 		fetched, ferr := fetchRates(ctx, c.d.rateFetcher(), days)
 		if ferr != nil {
-			return view.CommitResult{}, ferr
+			return none, ferr
 		}
 		for i, day := range days {
 			if fetched[i].err != nil {
@@ -122,7 +129,7 @@ func (c *cli) commitWithRates(ctx context.Context, store *ledger.Store, expected
 			known.SetMarket(day.Currency, day.Date, fetched[i].rate)
 		}
 	}
-	return view.CommitResult{}, err
+	return none, err
 }
 
 func splitMissingRates(err error) (optional, required []rules.RateDay, ok bool) {

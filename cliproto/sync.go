@@ -66,10 +66,30 @@ type SnapshotRestoreResult struct {
 	LedgerVersion int64  `json:"ledger_version"`
 }
 
+type BackupRequest struct {
+	Out          string
+	IncludeLocal string
+	Passphrase   string
+}
+
 type BackupResult struct {
-	Path          string `json:"path"`
-	SizeBytes     int64  `json:"size_bytes"`
-	LedgerVersion int64  `json:"ledger_version"`
+	Path           string `json:"path"`
+	SizeBytes      int64  `json:"size_bytes"`
+	LedgerVersion  int64  `json:"ledger_version"`
+	LocalPath      string `json:"local_path,omitempty"`
+	LocalSizeBytes int64  `json:"local_size_bytes,omitempty"`
+}
+
+type BackupRestoreLocalRequest struct {
+	In         string
+	Passphrase string
+	Replace    bool
+}
+
+type BackupRestoreLocalResult struct {
+	Env       Env    `json:"env"`
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"size_bytes"`
 }
 
 type ExportCSVResult struct {
@@ -128,7 +148,26 @@ func (c *Client) SnapshotRestore(ctx context.Context, req SnapshotRestoreRequest
 }
 
 func (c *Client) Backup(ctx context.Context, out string) (Result[BackupResult], error) {
-	return call[BackupResult](ctx, c, invocation{args: []string{"backup", "--out=" + out}})
+	return c.BackupWithOptions(ctx, BackupRequest{Out: out})
+}
+
+func (c *Client) BackupWithOptions(ctx context.Context, req BackupRequest) (Result[BackupResult], error) {
+	inv := invocation{args: []string{"backup", "--out=" + req.Out}}
+	if req.IncludeLocal != "" {
+		inv.args = append(inv.args, "--include-local="+req.IncludeLocal)
+	}
+	if req.Passphrase != "" {
+		inv.args, inv.secret = append(inv.args, "--passphrase-stdin"), req.Passphrase
+	}
+	return call[BackupResult](ctx, c, inv)
+}
+
+func (c *Client) BackupRestoreLocal(ctx context.Context, req BackupRestoreLocalRequest) (Result[BackupRestoreLocalResult], error) {
+	inv := invocation{args: []string{"backup", "restore-local", "--in=" + req.In, "--passphrase-stdin"}, secret: req.Passphrase}
+	if req.Replace {
+		inv.args = append(inv.args, "--replace")
+	}
+	return call[BackupRestoreLocalResult](ctx, c, inv)
 }
 
 func (c *Client) ExportCSV(ctx context.Context, out string) (Result[ExportCSVResult], error) {

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/JayWu07291/kuramai/reconcile"
 )
 
 type inputFlag struct {
@@ -77,6 +79,31 @@ func (c *cli) readStdinText() (string, error) {
 		return "", fmt.Errorf("讀取標準輸入：%w", err)
 	}
 	return string(bytes.TrimPrefix(raw, utf8BOM)), nil
+}
+
+func readBounded(path, label string, limit int64) ([]byte, error) {
+	tooLarge := fmt.Errorf("%w：%s最多 %d MiB", reconcile.ErrInputTooLarge, label, limit>>20)
+	unreadable := func(err error) error { return usageErrorf("讀取%s：%v", label, err) }
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, unreadable(err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, unreadable(err)
+	}
+	if info.Size() > limit {
+		return nil, tooLarge
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, unreadable(err)
+	}
+	if int64(len(raw)) > limit {
+		return nil, tooLarge
+	}
+	return raw, nil
 }
 
 func (in *inputFlag) load() ([]byte, error) {

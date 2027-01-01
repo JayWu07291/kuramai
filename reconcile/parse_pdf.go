@@ -54,7 +54,7 @@ func layoutText(doc *pdf.Document) (string, error) {
 		if err != nil {
 			return "", errPDFText
 		}
-		if out.Len()+len(page) > maxStatementBytes {
+		if out.Len()+len(page) > MaxStatementBytes {
 			return "", fmt.Errorf("%w：PDF 的文字太多", ErrInputTooLarge)
 		}
 		out.WriteString(page + "\n")

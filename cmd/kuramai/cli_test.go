@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayWu07291/kuramai/internal/dpapi"
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/rates"
 	"github.com/JayWu07291/kuramai/rules"
@@ -27,6 +28,7 @@ type cliHarness struct {
 	dir       string
 	creds     *kuramaisync.MemoryCredStore
 	credStore kuramaisync.CredStore
+	sealer    dpapi.Sealer
 	s3Factory func(kuramaisync.S3Config) kuramaisync.S3Client
 	rates     ledger.RateFetcher
 	now       time.Time
@@ -74,6 +76,12 @@ func (h *cliHarness) deps() deps {
 				return h.credStore, nil
 			}
 			return h.creds, nil
+		},
+		localSealer: func() (dpapi.Sealer, error) {
+			if h.sealer == nil {
+				return nil, errors.ErrUnsupported
+			}
+			return h.sealer, nil
 		},
 		s3Factory: s3Factory,
 		rateFetcher: func() ledger.RateFetcher {

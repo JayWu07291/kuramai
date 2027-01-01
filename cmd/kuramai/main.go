@@ -17,8 +17,10 @@ import (
 	_ "time/tzdata"
 
 	"github.com/JayWu07291/kuramai/cliproto"
+	"github.com/JayWu07291/kuramai/internal/dpapi"
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/rates"
+	"github.com/JayWu07291/kuramai/reconcile"
 	"github.com/JayWu07291/kuramai/rules"
 	kuramaisync "github.com/JayWu07291/kuramai/sync"
 )
@@ -40,6 +42,7 @@ type deps struct {
 	stderr      io.Writer
 	dataDir     func() (string, error)
 	credStore   func(dir string) (kuramaisync.CredStore, error)
+	localSealer func() (dpapi.Sealer, error)
 	s3Factory   func(kuramaisync.S3Config) kuramaisync.S3Client
 	rateFetcher func() ledger.RateFetcher
 	now         func() time.Time
@@ -53,6 +56,7 @@ func defaultDeps() deps {
 		stderr:      os.Stderr,
 		dataDir:     defaultDataDir,
 		credStore:   defaultCredStore,
+		localSealer: defaultLocalSealer,
 		s3Factory:   kuramaisync.NewS3Client,
 		rateFetcher: func() ledger.RateFetcher { return rates.New(rates.Config{}) },
 		now:         time.Now,
@@ -158,6 +162,10 @@ func execute(ctx context.Context, args []string, d deps) int {
 }
 
 func (c *cli) run(ctx context.Context, args []string) error {
+	if err := rejectInlineSecrets(args); err != nil {
+		c.unparsed = unparsedArgs{args: args}
+		return err
+	}
 	rest, help, err := c.consumeLeadingGlobals(args)
 	if err != nil {
 		return err
@@ -183,6 +191,14 @@ func (c *cli) printErrorHint(err error) {
 	case errors.Is(err, kuramaisync.ErrAuthFailed):
 		_, _ = fmt.Fprintf(c.d.stderr, "提示：R2 憑證驗證失敗（403），本機帳本已保留。請執行 kuramai rotate-key --env %s --access-key <ID> --secret-key <SECRET> 更新憑證。\n", env)
 	}
+	if !errors.Is(err, reconcile.ErrUnmappedCounterparty) {
+		return
+	}
+	var revealed *revealedNamesError
+	if errors.As(err, &revealed) {
+		printUnmapped(c.d.stderr, revealed.names)
+	}
+	_, _ = fmt.Fprintf(c.d.stderr, "提示：請先執行 kuramai reconcile nickname set --env %s --input <path|-> 設定對象暱稱。reconcile start 加 --show-unmapped 會列出這些對象的真實姓名。\n", env)
 }
 
 func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error {
@@ -207,7 +223,9 @@ func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error 
 		return c.runResource(ctx, "snapshot", args,
 			action{"list", c.runSnapshotList}, action{"inspect", c.runSnapshotInspect}, action{"restore", c.runSnapshotRestore})
 	case "backup":
-		return c.runBackup(ctx, args)
+		return c.runBackupCommand(ctx, args)
+	case "reconcile":
+		return c.runReconcile(ctx, args)
 	case "export":
 		return c.runExport(ctx, args)
 	case "import":
@@ -415,7 +433,9 @@ func printRootHelp(w io.Writer) {
   snapshot inspect --seq N                檢查指定序號快照的內容，不更動本機帳本
   snapshot restore --seq N                還原指定序號快照
                                           （舊金鑰的快照另帶 --recovery-key -，從標準輸入讀取復原金鑰）
-  backup --out <path>                     輸出完整本機 .db 備份檔
+  backup --out <path>                     輸出完整本機 .db 備份檔（加 --include-local <path> --passphrase-stdin
+                                          一併輸出加密的本機對帳備份檔）
+  backup restore-local --in <path> --passphrase-stdin [--replace]  還原本機對帳備份檔，不更動帳本
   export csv --out <path>                 輸出 UTF-8 無 BOM 之 12 欄交易 CSV
   import simple-accounting --file <csv> --map <json> [--preview | --sync]  預覽或原子匯入簡單記帳 CSV
   import prepared --file <json> [--preview | --sync]                       預覽或原子匯入前處理富欄位 JSON
@@ -453,6 +473,16 @@ func printRootHelp(w io.Writer) {
   batch apply --input <path|->            把多筆操作當成 1 次寫入提交，任何 1 筆失敗就全部不寫入
   rate get --currency <幣別> --date <YYYY-MM-DD>  查詢市場匯率（可改用 --input <path|-> 批次查詢）
   rate fill [--sync]                      補算待補算交易，預設只寫本機
+  reconcile start --account <id> --file <path> [--format json|csv|pdf] [--profile <id>] [--show-unmapped] [--sync]
+                                          匯入對帳單並開始對帳；有密碼的 PDF 另帶 --password-stdin 或 --use-saved-password
+  reconcile show|abort --account <id>     顯示或放棄進行中的對帳
+  reconcile resolve --account <id> --input <path|->  決定待確認的明細：match、adjust_amount、settle_fx、backfill、ignore
+  reconcile refresh --account <id> [--sync]  帳本改變後重新比對，保留仍然適用的決定
+  reconcile commit --account <id> [--expected-session <id>] [--expected-revision <id>] [--allow-balance-mismatch] [--sync]
+                                          餘額斷言相符時，把全部決定當成 1 次寫入提交
+  reconcile nickname list|set|delete|test  管理對象暱稱與本人姓名
+  reconcile profile list|set|delete|test   管理對帳單設定檔
+  reconcile password list|set|delete       管理保存在 Windows DPAPI 的 PDF 密碼
 
 查詢指令加 --sync 會先拉取。寫入指令預設只寫本機，加 --sync 會先拉取、寫入後上傳；
 加 --expected-version N 時，帳本版本不符就不寫入。會動到外幣交易的指令另有

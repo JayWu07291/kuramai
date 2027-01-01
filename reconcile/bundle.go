@@ -27,7 +27,7 @@ const (
 	bundleScryptN   = 1 << 17
 	bundleScryptR   = 8
 	bundleScryptP   = 1
-	maxBundleBytes  = 256 << 20
+	MaxBundleBytes  = 256 << 20
 )
 
 type bundleHeader struct {
@@ -56,20 +56,28 @@ func bundleAEAD(passphrase string, salt []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-func bundledFile(name string) bool {
-	if name == nicknamesFile || name == profilesFile {
-		return true
-	}
-	dir, file, _ := strings.Cut(name, "/")
+func accountFileIn(dir, name string) bool {
+	parent, file, _ := strings.Cut(name, "/")
 	key, ok := strings.CutSuffix(file, ".json")
-	return ok && (dir == historyDir || dir == sessionsDir) && reFileKey.MatchString(key)
+	return ok && parent == dir && reFileKey.MatchString(key)
 }
 
-func (s *Store) files() (bundled, others []string, err error) {
+func bundledFile(name string) bool {
+	return name == nicknamesFile || name == profilesFile || accountFileIn(historyDir, name)
+}
+
+type storeListing struct {
+	bundled []string
+	drafts  []string
+	others  []string
+}
+
+func (s *Store) files() (storeListing, error) {
+	var out storeListing
 	if _, err := checkEntry(s.root, fs.ModeDir); err != nil {
-		return nil, nil, err
+		return out, err
 	}
-	err = filepath.WalkDir(s.dir, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(s.dir, func(path string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && path == s.dir {
 			return nil
 		}
@@ -86,54 +94,59 @@ func (s *Store) files() (bundled, others []string, err error) {
 		if err != nil {
 			return err
 		}
-		if name := filepath.ToSlash(rel); bundledFile(name) {
-			bundled = append(bundled, name)
-		} else {
-			others = append(others, name)
+		switch name := filepath.ToSlash(rel); {
+		case bundledFile(name):
+			out.bundled = append(out.bundled, name)
+		case accountFileIn(sessionsDir, name):
+			out.drafts = append(out.drafts, name)
+		default:
+			out.others = append(out.others, name)
 		}
 		return nil
 	})
-	return bundled, others, err
+	return out, err
 }
 
 func (s *Store) checkBundled(name string, raw []byte) error {
 	var err error
-	switch dir, _, _ := strings.Cut(name, "/"); {
+	switch {
 	case !bundledFile(name):
 		return errors.New("對帳備份檔裡有不認得的檔案")
 	case name == nicknamesFile:
 		_, err = s.decodeNicknames(raw)
 	case name == profilesFile:
 		_, err = s.decodeProfiles(raw)
-	case dir == historyDir:
-		_, err = s.decodeHistory(name, raw)
 	default:
-		_, err = s.decodeSession(name, raw)
+		_, err = s.decodeHistory(name, raw)
 	}
 	return err
 }
 
 func (s *Store) ExportBundle(passphrase string) ([]byte, error) {
-	content := bundleContent{Files: map[string][]byte{}}
-	err := s.exclusively(func() error {
-		names, _, err := s.files()
-		if err != nil {
-			return err
-		}
-		for _, name := range names {
-			raw, err := s.read(name)
-			if err != nil {
-				return err
-			}
-			if err := s.checkBundled(name, raw); err != nil {
-				return err
-			}
-			content.Files[name] = raw
-		}
-		return nil
+	var out []byte
+	err := s.WithLock(func(l LockedStore) error {
+		var err error
+		out, err = l.ExportBundle(passphrase)
+		return err
 	})
+	return out, err
+}
+
+func (l LockedStore) ExportBundle(passphrase string) ([]byte, error) {
+	s, content := l.store, bundleContent{Files: map[string][]byte{}}
+	stored, err := s.files()
 	if err != nil {
 		return nil, err
+	}
+	for _, name := range stored.bundled {
+		raw, err := s.read(name)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkBundled(name, raw); err != nil {
+			return nil, err
+		}
+		content.Files[name] = raw
 	}
 	plain, err := json.Marshal(content)
 	if err != nil {
@@ -168,14 +181,14 @@ func (s *Store) ImportBundle(data []byte, passphrase string, opts ImportOptions)
 		return err
 	}
 	return s.exclusively(func() error {
-		existing, others, err := s.files()
+		stored, err := s.files()
 		if err != nil {
 			return err
 		}
-		if len(existing) > 0 && !opts.Replace {
+		if len(stored.bundled)+len(stored.drafts) > 0 && !opts.Replace {
 			return ErrStoreNotEmpty
 		}
-		for _, name := range others {
+		for _, name := range stored.others {
 			if content.Files[name], err = s.read(name); err != nil {
 				return err
 			}
@@ -220,8 +233,8 @@ func (s *Store) swapIn() error {
 
 func (s *Store) openBundle(data []byte, passphrase string) (bundleContent, error) {
 	invalid := errors.New("這不是有效的對帳備份檔")
-	if len(data) > maxBundleBytes {
-		return bundleContent{}, fmt.Errorf("%w：對帳備份檔最多 %d MiB", ErrInputTooLarge, maxBundleBytes>>20)
+	if len(data) > MaxBundleBytes {
+		return bundleContent{}, fmt.Errorf("%w：對帳備份檔最多 %d MiB", ErrInputTooLarge, MaxBundleBytes>>20)
 	}
 	rest, ok := bytes.CutPrefix(data, []byte(bundleMagic))
 	raw, sealed, found := bytes.Cut(rest, []byte("\n"))

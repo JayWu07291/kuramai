@@ -96,6 +96,34 @@ func TestMaskedNameDetector(t *testing.T) {
 		"陳**":                    {"陳**"},
 		"○小明":                    {"○小"},
 		"卡號****1234":             nil,
+		"7‧ELEVEN":               nil,
+		"星巴克・ABC":                nil,
+		"陳•華、李・文":                {"陳•華", "李・文"},
+		"星巴克・台北店":                nil,
+		"星巴克·台北店":                nil,
+		"全家・便利超商":                nil,
+		"全家•便利超商 手續費":            nil,
+		"全家 ‧ 便利超商":              nil,
+		"收款全家・便利超商":              nil,
+		"付款給星巴克・台北店":             nil,
+		"轉帳給王•小明":                {"王•小"},
+		"匯款給王•小明":                {"王•小"},
+		"付款給王•小明":                {"王•小"},
+		"轉出給王•小明":                {"王•小"},
+		"給王•小明":                  {"王•小"},
+		"收款王•小明":                 {"王•小"},
+		"付款王•小明":                 {"王•小"},
+		"還款王•小明":                 {"王•小"},
+		"收 款王•小明":                {"王•小"},
+		"收款歐陽・小明":                {"歐陽・小"},
+		"林小・明收款":                 {"小・明"},
+		"王•明":                    {"王•明"},
+		"王•小明":                   {"王•小"},
+		"歐陽・明":                   {"歐陽・明"},
+		"歐陽・小明":                  {"歐陽・小"},
+		"匯款陳•小明":                 {"陳•小"},
+		"林小・明匯入":                 {"小・明"},
+		"星巴克○台北店":                {"克○台"},
 		"末四碼*1234":               nil,
 		"卡拉OK 消費":                nil,
 		"二〇二六年":                  nil,
@@ -218,6 +246,38 @@ func TestEveryNameProbeFailsClosedOnImportBackfillAndCommit(t *testing.T) {
 		{"匯款人:王大明", branches},
 		{"轉給陳小華", uncaptured},
 		{"付給陳小華", uncaptured},
+		{"轉給 陳小華", Profile{}},
+		{"轉給陳小華", Profile{}},
+		{"轉 給：陳小華", Profile{}},
+		{"匯給 陳小華", Profile{}},
+		{"轉至 陳小華", Profile{}},
+		{"匯至 陳小華", Profile{}},
+		{"付給 陳小華", Profile{}},
+		{"收自 陳小華", Profile{}},
+		{"來自 陳小華", Profile{}},
+		{"轉給 陳•華", Profile{}},
+		{"陳•華", Profile{}},
+		{"陳·華", Profile{}},
+		{"陳‧華", Profile{}},
+		{"陳・華", Profile{}},
+		{"陳••", Profile{}},
+		{"陳・・", Profile{}},
+		{"王•明", Profile{}},
+		{"王•小明", Profile{}},
+		{"歐陽・明", Profile{}},
+		{"轉帳給王•小明", Profile{}},
+		{"收款王•小明", Profile{}},
+		{"轉帳給王小明", Profile{}},
+		{"匯款給 王小明", Profile{}},
+		{"付給 付小華", Profile{}},
+		{"付給付小華", Profile{}},
+		{"付給 付小華、陳小華", Profile{}},
+		{"來自 行小華", Profile{}},
+		{"來自行小華", Profile{}},
+		{"收自 動小華", Profile{}},
+		{"來自 來水明", Profile{}},
+		{"支付給付 陳小華", Profile{}},
+		{"代收自來水費 陳小華", Profile{}},
 	} {
 		t.Run(tc.text, func(t *testing.T) {
 			l := ledgerOf(1)
@@ -365,9 +425,78 @@ func TestEveryNameAfterALabelMustBeMapped(t *testing.T) {
 		"外幣存款 人民幣 兌換":        nil,
 		"付款 人壽保險":            nil,
 		"收 款 人：王大明 李美玲":      {"李美玲"},
+		"轉給 王大明、李美玲":         {"李美玲"},
+		"轉給 室友":              nil,
+		"代收自來水費":             nil,
+		"代收 自來水費":            nil,
+		"往來自行轉帳":             nil,
+		"代收自行車租金":            nil,
+		"代收自動扣繳":             nil,
+		"支付給付款項":             nil,
+		"支付 給付款項":            nil,
+		"代收自來水費 11月":         nil,
+		"代收自來水費 115年11月份":    nil,
+		"星巴克・台北店":            nil,
+		"全家・便利超商":            nil,
+		"轉帳給王•小明":            {"王•小", "王•小明"},
+		"收款王•小明":             {"王•小"},
+		"轉帳給 王大明":            nil,
+		"自動轉帳給李美玲":           {"李美玲"},
+		"付給 付小華":             {"付小華"},
+		"付給 付小華、李美玲":         {"付小華", "李美玲"},
+		"來自 行小華":             {"行小華"},
+		"支付給付款項 付小華、李美玲":     {"付小華", "李美玲"},
+		"支付給付小華":             {"小華"},
+		"代收自來水費 11月 李美玲":     {"李美玲"},
+		"代收自動扣繳 付給 付小華":      {"付小華"},
+		"代收自行轉入人李美玲":         {"李美玲"},
 	} {
 		if got := masker.apply(text, false).unmapped; !slices.Equal(got, want) {
 			t.Errorf("%q 還沒設定的對象 = %q，要 %q", text, got, want)
+		}
+	}
+}
+
+func TestPreviewsMatchWhatASessionStores(t *testing.T) {
+	s, dir := openTestStore(t)
+	if err := s.SaveNicknames(nicknames); err != nil {
+		t.Fatal(err)
+	}
+	in := StartInput{Statement: Statement{Lines: []StatementLine{
+		{Date: "2026-11-05", Description: "轉給 王○明", AmountMilli: -1000, Note: "還陳小華"},
+		{Date: "2026-11-06", Description: "林範例 自行轉入", CounterpartyRaw: "王大明", AmountMilli: 2000},
+	}}, Ledger: ledgerOf(1), Now: testNow}
+	before := filesUnder(t, dir)
+	saved, err := s.Nicknames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := PreviewStatement(in, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := PreviewText(in.Statement.Lines[0].Description, nicknames)
+	if err != nil || text != "轉給 室友" {
+		t.Errorf("PreviewText() = %q（%v）", text, err)
+	}
+	for name, preview := range map[string]func() error{
+		"文字":  func() error { _, err := PreviewText("轉給 李美玲", nicknames); return err },
+		"對帳單": func() error { _, err := PreviewStatement(in, NicknameConfig{}); return err },
+	} {
+		if err := preview(); !errors.Is(err, ErrUnmappedCounterparty) {
+			t.Errorf("預覽%s得到 %v，要 ErrUnmappedCounterparty", name, err)
+		}
+	}
+	if after := filesUnder(t, dir); !maps.Equal(after, before) {
+		t.Error("預覽改了檔案")
+	}
+	stored, err := s.StartSession(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, it := range stored.Items {
+		if it.Line != lines[i] {
+			t.Errorf("第 %d 筆預覽 = %+v，草稿是 %+v", i+1, lines[i], it.Line)
 		}
 	}
 }
