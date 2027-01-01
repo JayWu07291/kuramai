@@ -297,9 +297,9 @@ func TestBackupRejectsDotDotAfterAFolderLink(t *testing.T) {
 	h := newReconcileHarness(t)
 	sep := string(filepath.Separator)
 	for _, flagName := range []string{"--out", "--include-local"} {
-		for name, prefix := range map[string]func(a string) string{
-			"絕對路徑": func(a string) string { return a + sep },
-			"相對路徑": func(a string) string { t.Chdir(a); return "" },
+		for name, prefix := range map[string]func(t *testing.T, a string) string{
+			"絕對路徑": func(_ *testing.T, a string) string { return a + sep },
+			"相對路徑": func(t *testing.T, a string) string { t.Chdir(a); return "" },
 		} {
 			t.Run(flagName+" "+name, func(t *testing.T) {
 				a, b := t.TempDir(), t.TempDir()
@@ -308,7 +308,7 @@ func TestBackupRejectsDotDotAfterAFolderLink(t *testing.T) {
 				}
 				symlink(t, filepath.Join(b, "leaf"), filepath.Join(a, "via"))
 				targets := map[string]string{"--out": filepath.Join(b, "b.db"), "--include-local": filepath.Join(b, "local.bundle")}
-				targets[flagName] = prefix(a) + "via" + sep + ".." + sep + "out.db"
+				targets[flagName] = prefix(t, a) + "via" + sep + ".." + sep + "out.db"
 				code, stdout, stderr := h.runBackup(func([]byte) (int, error) { return 0, errors.New("檢查路徑前讀了密碼") }, "--out", targets["--out"], "--include-local", targets["--include-local"], "--passphrase-stdin")
 				if env := mustEnvelope(t, code, stdout, stderr); env.Error == nil || env.Error.Code != cliproto.CodeUnsafePath {
 					t.Errorf("= %d %s，要 UNSAFE_PATH", code, stdout)
@@ -382,9 +382,9 @@ func TestBackupRejectsPathsThatOnlyWorkAfterCleaning(t *testing.T) {
 			".",
 			"..",
 		} {
-			for name, prefix := range map[string]func(a string) string{
-				"絕對路徑": func(a string) string { return a + sep },
-				"相對路徑": func(a string) string { t.Chdir(a); return "" },
+			for name, prefix := range map[string]func(t *testing.T, a string) string{
+				"絕對路徑": func(_ *testing.T, a string) string { return a + sep },
+				"相對路徑": func(t *testing.T, a string) string { t.Chdir(a); return "" },
 			} {
 				t.Run(flagName+" "+name+" "+suffix, func(t *testing.T) {
 					a, ext := t.TempDir(), t.TempDir()
@@ -394,7 +394,7 @@ func TestBackupRejectsPathsThatOnlyWorkAfterCleaning(t *testing.T) {
 					h := newHarness(t)
 					h.dir = filepath.Join(t.TempDir(), "appdata", "kuramai")
 					targets := map[string]string{"--out": filepath.Join(ext, "b.db"), "--include-local": filepath.Join(ext, "local.bundle")}
-					targets[flagName] = prefix(a) + suffix
+					targets[flagName] = prefix(t, a) + suffix
 					code, stdout, stderr := h.runBackup(func([]byte) (int, error) { return 0, errors.New("檢查路徑前讀了密碼") }, "--out", targets["--out"], "--include-local", targets["--include-local"], "--passphrase-stdin")
 					if env := mustEnvelope(t, code, stdout, stderr); env.Error == nil || env.Error.Code != cliproto.CodeUnsafePath {
 						t.Errorf("= %d %s，要 UNSAFE_PATH", code, stdout)
