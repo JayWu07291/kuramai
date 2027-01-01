@@ -44,7 +44,7 @@ Preconditions:
   JSON
   ```
 
-- **Preview the prepared JSON.** Exit code is `0`. The result counts 2 transactions and 1 new item of each setting, and the totals match the file.
+- **Preview the prepared JSON.** Exit code is `0`. The result counts 2 transactions and 1 declared item of each setting, and the totals match the file.
 
   ```bash
   "$V" drive --run-dir "$RUN_DIR" --label import-01-preview -- import prepared --env test --file "$RUN_DIR/prepared.json" --preview --json

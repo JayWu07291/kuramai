@@ -4,7 +4,7 @@ Query and settings commands let a user inspect status, rule constants, transacti
 
 ## Sub-features
 
-- `query-meta` returns currencies, icons, account kinds, payment methods, name limits, and system subcategories without `--env`.
+- `query-meta` returns currencies, icons, transaction kinds (`tx_kinds`), account kinds, payment methods, name limits, and system subcategories without `--env`.
 - `query-status` reports environment, pairing state, `ledger_version`, `synced_seq`, `pending_changes`, and `sync_status`.
 - `tx-read` lists with filters, searches text, and gets one transaction.
 - `tx-write` adds, edits, and deletes expenses, incomes, transfers, exchanges, and investment sales, with a caller-supplied `id` that makes a retry safe.
@@ -24,16 +24,16 @@ Query and settings commands let a user inspect status, rule constants, transacti
 
 - Run `kuramai meta [--json]` or `kuramai status --env test [--sync] [--json]`.
 - Run `kuramai tx list --env test [--month YYYY-MM] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--kind <kind>] [--account <id>] [--category <id>] [--subcategory <id>] [--merchant <id>] [--tag <id>] [--pending-fill true|false] [--is-estimate true|false] [--include-opening] [--limit N] [--offset N] [--sync] [--json]`.
-- Run `kuramai tx get --env test --id <id>` or `kuramai tx search --env test --query <text> [--limit N]`.
+- Run `kuramai tx get --env test --id <id> [--sync] [--json]` or `kuramai tx search --env test --query <text> [--limit N] [--sync] [--json]`.
 - Run `kuramai tx add --env test --input <path|->`, `tx edit --id <id> --input <path|->`, or `tx delete --id <id>`.
-- Run `kuramai tx cash-count add --env test --account <id> --date <YYYY-MM-DD> --actual-amount-milli <N> [--id <id>]`, `tx cash-count edit --id <id>`, or `tx cash-count delete --id <id>`.
-- Run `kuramai tx opening-balance set --env test --account <id> --date <YYYY-MM-DD> --amount-milli <N>`.
-- Run `kuramai account list|detail|balance|add|edit|archive|unarchive --env test ...`.
-- Run `kuramai category list|add|edit|archive|unarchive --env test ...` or `kuramai subcategory list|add|edit|archive|unarchive --env test ...`.
-- Run `kuramai merchant list|add|edit --env test ...` or `kuramai tag list|add|edit --env test ...`.
-- Run `kuramai budget get --env test --month YYYY-MM [--today YYYY-MM-DD]`, `budget set --input <path|->`, or `budget clear`.
-- Run `kuramai recurring list|add|edit|stop|resume --env test ...` or `kuramai recurring generate --env test [--today YYYY-MM-DD] [--sync] [--json]`.
-- Run `kuramai rate get --env test --currency <code> --date <YYYY-MM-DD>`, `rate get --input <path|->`, or `kuramai rate fill --env test [--sync] [--json]`.
+- Run `kuramai tx cash-count add --env test --account <id> --date <YYYY-MM-DD> --actual-amount-milli <N> [--id <id>]` (or `--input <path|->`), `tx cash-count edit --id <id> [--account <id>] [--date <YYYY-MM-DD>] [--actual-amount-milli <N>]` (or `--input <path|->`), or `tx cash-count delete --id <id>`.
+- Run `kuramai tx opening-balance set --env test --account <id> --date <YYYY-MM-DD> --amount-milli <N>` (or `--input <path|->`).
+- Run `kuramai account list|detail|balance|add|edit|archive|unarchive --env test ...` (`account balance` accepts `--mode count|cost [--exclude-tx <id>] [--sync] [--json]`; `add`/`edit` accept flags or `--input <path|->`).
+- Run `kuramai category list|add|edit|archive|unarchive --env test ...` or `kuramai subcategory list|add|edit|archive|unarchive --env test ...` (`add`/`edit` accept flags or `--input <path|->`).
+- Run `kuramai merchant list|add|edit --env test ...` or `kuramai tag list|add|edit --env test ...` (`add`/`edit` accept flags or `--input <path|->`).
+- Run `kuramai budget get --env test --month YYYY-MM [--today YYYY-MM-DD] [--sync] [--json]`, `budget set --input <path|->`, or `budget clear`.
+- Run `kuramai recurring list|add|edit|stop|resume --env test ...` (`recurring add` JSON supports optional `"backfill_past": true`) or `kuramai recurring generate --env test [--today YYYY-MM-DD] [--sync] [--json]`.
+- Run `kuramai rate get --env test --currency <code> --date <YYYY-MM-DD> [--json]`, `rate get --env test --input <path|-> [--json]`, or `kuramai rate fill --env test [--sync] [--json]`.
 - Add `[--expected-version N] [--sync] [--json]` to any write above, except `recurring generate` and `rate fill`, which take only the flags shown above. Transaction writes, `recurring add`, and `recurring resume` also take `[--offline] [--rate <currency>:<YYYY-MM-DD>=<rate>]`.
 
 ## Driving it with verify-kuramai.sh
@@ -122,10 +122,12 @@ Preconditions:
   "$V" drive --run-dir "$RUN_DIR" --label query-06-count-add -- tx cash-count add --env test --id verify-count --account cash --date 2026-11-12 --actual-amount-milli 26000000 --json
   "$V" drive --run-dir "$RUN_DIR" --label query-06-count-edit -- tx cash-count edit --env test --id verify-count --actual-amount-milli 26100000 --json
   "$V" drive --run-dir "$RUN_DIR" --label query-06-balance -- account balance --env test --id cash --date 2026-11-12 --mode count --json
+  "$V" drive --run-dir "$RUN_DIR" --label query-06-balance-excl -- account balance --env test --id cash --date 2026-11-12 --mode count --exclude-tx verify-count --json
   "$V" drive --run-dir "$RUN_DIR" --label query-06-cost -- account balance --env test --id broker --date 2026-11-12 --mode cost --json
   "$V" drive --run-dir "$RUN_DIR" --label query-06-count-delete -- tx cash-count delete --env test --id verify-count --json
   jq -e '.data.transaction | .kind == "cash_count" and .actual_amount_milli == 26000000 and .subcategory.id == "unrecorded-expense"' "$EVIDENCE_DIR/query-06-count-add.json"
   jq -e '.data.balance_milli == 26100000' "$EVIDENCE_DIR/query-06-balance.json"
+  jq -e '.data.balance_milli != 26100000' "$EVIDENCE_DIR/query-06-balance-excl.json"
   jq -e '.data.mode == "cost" and .data.balance_milli > 0' "$EVIDENCE_DIR/query-06-cost.json"
   ```
 

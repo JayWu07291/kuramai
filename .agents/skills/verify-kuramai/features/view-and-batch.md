@@ -9,7 +9,7 @@ Composite views let a client open one screen with one `kuramai` call, so every n
 - `view-calendar` returns the net amount of each day in a month.
 - `view-stats` returns totals, category and merchant breakdowns, the previous period, and budget data for the `expense`, `income`, or `balance` tab.
 - `view-stats-drill` lists the transactions behind one statistic.
-- `view-prefill` returns settings, frequent items of a subcategory, and the last used payment for the entry screen.
+- `view-prefill` returns settings, usage counts, and when `--subcategory` is supplied, frequent items and the last used payment for the entry screen.
 - `view-consistency` proves that all 6 views agree on the same `ledger_version` and the same totals.
 - `batch-commit` applies several operations as 1 `ledger_version` increment.
 - `batch-rollback` writes nothing when any operation fails.
@@ -128,5 +128,6 @@ Preconditions:
 - `view calendar`, `view stats-drill`, and `view prefill` do not accept `--today`.
 - `--period custom` requires `--start` and `--end` and rejects `--anchor`. The other periods require `--anchor` and reject `--start` and `--end`.
 - `batch apply` takes its request only through `--input`. Operation names use underscores (`tx_add`, `cash_count_add`, `opening_balance_set`, `budget_clear`), not the CLI words.
-- One batch cannot change the same ID of the same resource type twice. That exits `2` with `USAGE_ERROR`. Different types may share an ID string, for example a `tag_add` and a `merchant_add`.
-- Resending a `tx_add` with an existing `id` and identical content reports `idempotent_replay: true`. Settings operations have no such replay. Resending an add with an explicit `id` that exists exits `1` with `VERSION_CONFLICT`. Resending it without an `id` exits `2` with `DUPLICATE_NAME`. `recurring_add` has no unique name, so resending it without an `id` creates a second rule.
+- Omitting `--subcategory` on `view prefill` returns `item_usage: []` and `last_payments: null`. Passing an unknown `--subcategory` exits `1` with `NOT_FOUND`.
+- One batch cannot change the same ID of the same resource type twice, put 2 budget operations in one batch, or collide on the same transaction ID across `tx_*`, `cash_count_*`, `opening_balance_set`, and `account_add`'s opening balance. That exits `2` with `USAGE_ERROR`. Different resource types may share an ID string, for example a `tag_add` and a `merchant_add`.
+- Resending a `tx_add` or `cash_count_add` with an existing `id` and identical content reports `idempotent_replay: true`. If every operation in a batch is an idempotent replay, `applied_count` is `0`, `ledger_version` does not increment, and `--expected-version` is not checked. Settings operations have no such replay. Resending an add with an explicit `id` that exists exits `1` with `VERSION_CONFLICT`. Resending it without an `id` exits `2` with `DUPLICATE_NAME`. `recurring_add` has no unique name, so resending it without an `id` creates a second rule.
