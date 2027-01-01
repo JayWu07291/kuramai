@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -116,8 +117,9 @@ type Result[T any] struct {
 }
 
 type invocation struct {
-	args  []string
-	input any
+	args   []string
+	input  any
+	secret string
 }
 
 func call[T any](ctx context.Context, c *Client, inv invocation) (Result[T], error) {
@@ -133,6 +135,9 @@ func call[T any](ctx context.Context, c *Client, inv invocation) (Result[T], err
 		}
 		req.Args = append(req.Args, "--input", "-")
 		req.Stdin = bytes.NewReader(raw)
+	}
+	if inv.secret != "" {
+		req.Stdin = strings.NewReader(inv.secret)
 	}
 	resp, err := c.runner.Run(ctx, req)
 	if err != nil {

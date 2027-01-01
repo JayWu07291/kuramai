@@ -1,11 +1,15 @@
 package ledger
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/ledger/view"
 	"github.com/JayWu07291/kuramai/rules"
+	"github.com/egoist/mygo/plugins/sqlite"
 )
 
 func expense(id, date, sub, merchant string, amount int64, minute int) rules.NewTransaction {
@@ -207,5 +211,71 @@ func TestBudgetStatusUsesCallerSettingsWithoutQueryingSettingsTables(t *testing.
 	want := []view.CategoryBudgetStatus{{CategoryID: "transport", Name: "交通", Limit: 300 * k, Spent: 200 * k, Percent: 200.0 / 300}}
 	if len(got.ByCategory) != 1 || got.ByCategory[0] != want[0] {
 		t.Errorf("主類別預算未採用呼叫端設定：%+v，要 %+v", got.ByCategory, want)
+	}
+}
+
+type cancelAfterQuery struct {
+	querier
+	cancel context.CancelFunc
+}
+
+func (q cancelAfterQuery) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
+	defer q.cancel()
+	return q.querier.Query(ctx, sql, args...)
+}
+
+func TestBalanceLineStopsAtTheEdgesOfTheCalendar(t *testing.T) {
+	t.Parallel()
+	s := statsStore(t)
+	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+	t.Cleanup(cancel)
+	for name, tc := range map[string]struct {
+		query       view.StatsQuery
+		count       int
+		first, last string
+	}{
+		"最後一天":       {view.StatsQuery{Period: view.PeriodCustom, StartDate: "9999-12-31", EndDate: "9999-12-31"}, 1, "9999-12-31", "9999-12-31"},
+		"最後兩個月":      {view.StatsQuery{Period: view.PeriodCustom, StartDate: "9999-10-01", EndDate: "9999-12-31"}, 3, "9999-10", "9999-12"},
+		"最後一個月":      {view.StatsQuery{Period: view.PeriodMonth, Anchor: "9999-12"}, 31, "9999-12-01", "9999-12-31"},
+		"最後 6 個月":    {view.StatsQuery{Period: view.PeriodSixMonth, Anchor: "9999-12"}, 6, "9999-07", "9999-12"},
+		"最後一年":       {view.StatsQuery{Period: view.PeriodYear, Anchor: "9999"}, 12, "9999-01", "9999-12"},
+		"第一個月往前不足":   {view.StatsQuery{Period: view.PeriodSixMonth, Anchor: "0001-01"}, 31, "0001-01-01", "0001-01-31"},
+		"第 5 個月往前不足": {view.StatsQuery{Period: view.PeriodSixMonth, Anchor: "0001-05"}, 5, "0001-01", "0001-05"},
+		"剛好 6 個月":    {view.StatsQuery{Period: view.PeriodSixMonth, Anchor: "0001-06"}, 6, "0001-01", "0001-06"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.query.Tab = view.TabBalance
+			got, err := s.Stats(ctx, tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := got.BalanceLine
+			if len(line) != tc.count || line[0].Bucket != tc.first || line[len(line)-1].Bucket != tc.last {
+				t.Fatalf("結餘圖有 %d 點 %+v，要 %d 點，從 %s 到 %s", len(line), line, tc.count, tc.first, tc.last)
+			}
+			for i := 1; i < len(line); i++ {
+				if line[i].Bucket <= line[i-1].Bucket {
+					t.Errorf("第 %d 點 %s 沒有接在 %s 之後", i, line[i].Bucket, line[i-1].Bucket)
+				}
+			}
+		})
+	}
+	if _, err := s.Stats(ctx, view.StatsQuery{Tab: view.TabBalance, Period: view.PeriodSixMonth, Anchor: "0000-12"}); err == nil {
+		t.Error("6 個月期間早於 0001-01 要回錯誤")
+	}
+}
+
+func TestBalanceLineStopsOnBadSpansAndCancellation(t *testing.T) {
+	t.Parallel()
+	s := statsStore(t)
+	for _, p := range []span{{"-001-12-01", "2026-11-30"}, {"2026-11-01", "10000-01-01"}} {
+		if line, err := balanceLine(bg, s.db, p); err == nil {
+			t.Errorf("%+v 得到 %d 點，要回錯誤", p, len(line))
+		}
+	}
+	ctx, cancel := context.WithCancel(bg)
+	line, err := balanceLine(ctx, cancelAfterQuery{s.db, cancel}, span{"2026-01-01", "2026-12-31"})
+	if !errors.Is(err, context.Canceled) || line != nil {
+		t.Errorf("取消後得到 %d 點、%v，要 context.Canceled", len(line), err)
 	}
 }

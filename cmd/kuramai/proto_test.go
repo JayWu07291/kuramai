@@ -135,6 +135,8 @@ func TestJSONUsageErrorsPrintOneEnvelopeAndNoStderr(t *testing.T) {
 		{"snapshot", "--env", "test", "--json"},
 		{"snapshot", "--json", "list"},
 		{"snapshot", "restore", "--json"},
+		{"snapshot", "inspect", "--json"},
+		{"snapshot", "inspect", "--env", "test", "--json"},
 		{"snapshot", "nope", "--json"},
 		{"export", "--json"},
 		{"export", "csv", "--json"},
@@ -171,6 +173,9 @@ func TestJSONUsageErrorsPrintOneEnvelopeAndNoStderr(t *testing.T) {
 		{"recurring", "generate", "--env", "test", "--json", "--today", "2026/11/05"},
 		{"batch", "--json"},
 		{"batch", "apply", "--env", "test", "--json"},
+		{"view", "--json"},
+		{"view", "nope", "--env", "test", "--json"},
+		{"view", "home", "--env", "test", "--json"},
 		{"rate", "--json"},
 		{"rate", "get", "--json"},
 		{"rate", "fill", "--json"},
@@ -193,7 +198,7 @@ func TestJSONHelpIsStillOneEnvelope(t *testing.T) {
 	h := newHarness(t)
 	for _, args := range [][]string{
 		{"--json", "--help"}, {"help", "--json"}, {"--json", "help"}, {"version", "--json", "-h"},
-		{"category", "--json", "-h"}, {"pair", "--help", "--json"}, {"meta", "-h", "--json"}, {"tx", "list", "-h", "--json"},
+		{"category", "--json", "-h"}, {"pair", "--help", "--json"}, {"meta", "-h", "--json"}, {"tx", "list", "-h", "--json"}, {"view", "-h", "--json"}, {"view", "stats", "-h", "--json"},
 	} {
 		code, out, errOut := h.run(args...)
 		env := mustEnvelope(t, code, out, errOut)

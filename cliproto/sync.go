@@ -2,8 +2,16 @@ package cliproto
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
 	"strconv"
 	"time"
+)
+
+const (
+	scratchRemovalAttempts = 10
+	scratchRemovalDelay    = 50 * time.Millisecond
 )
 
 type SyncResolution string
@@ -33,6 +41,18 @@ type Snapshot struct {
 
 type SnapshotListResult struct {
 	Snapshots []Snapshot `json:"snapshots"`
+}
+
+type SnapshotInspectRequest struct {
+	Seq         uint64
+	RecoveryKey string
+}
+
+type SnapshotInspectResult struct {
+	Snapshot
+	KeyID       string `json:"key_id"`
+	UserVersion int    `json:"user_version"`
+	TxCount     int    `json:"tx_count"`
 }
 
 type SnapshotRestoreRequest struct {
@@ -70,12 +90,41 @@ func (c *Client) SnapshotList(ctx context.Context) (Result[SnapshotListResult], 
 	return call[SnapshotListResult](ctx, c, invocation{args: []string{"snapshot", "list"}})
 }
 
-func (c *Client) SnapshotRestore(ctx context.Context, req SnapshotRestoreRequest) (Result[SnapshotRestoreResult], error) {
-	args := []string{"snapshot", "restore", "--seq=" + strconv.FormatUint(req.Seq, 10)}
-	if req.RecoveryKey != "" {
-		args = append(args, "--recovery-key="+req.RecoveryKey)
+func snapshotInvocation(action string, seq uint64, recoveryKey string) invocation {
+	inv := invocation{args: []string{"snapshot", action, "--seq=" + strconv.FormatUint(seq, 10)}, secret: recoveryKey}
+	if recoveryKey != "" {
+		inv.args = append(inv.args, "--recovery-key=-")
 	}
-	return call[SnapshotRestoreResult](ctx, c, invocation{args: args})
+	return inv
+}
+
+func removeScratchDir(dir string) error {
+	for attempt := 1; ; attempt++ {
+		err := os.RemoveAll(dir)
+		if err == nil || attempt == scratchRemovalAttempts {
+			return err
+		}
+		time.Sleep(scratchRemovalDelay)
+	}
+}
+
+func (c *Client) SnapshotInspect(ctx context.Context, req SnapshotInspectRequest) (res Result[SnapshotInspectResult], err error) {
+	dir, err := os.MkdirTemp("", "kuramai-inspect-*")
+	if err != nil {
+		return res, fmt.Errorf("建立快照暫存目錄：%w", err)
+	}
+	defer func() {
+		if rerr := removeScratchDir(dir); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("清除快照暫存目錄：%w", rerr))
+		}
+	}()
+	inv := snapshotInvocation("inspect", req.Seq, req.RecoveryKey)
+	inv.args = append(inv.args, "--temp-dir="+dir)
+	return call[SnapshotInspectResult](ctx, c, inv)
+}
+
+func (c *Client) SnapshotRestore(ctx context.Context, req SnapshotRestoreRequest) (Result[SnapshotRestoreResult], error) {
+	return call[SnapshotRestoreResult](ctx, c, snapshotInvocation("restore", req.Seq, req.RecoveryKey))
 }
 
 func (c *Client) Backup(ctx context.Context, out string) (Result[BackupResult], error) {

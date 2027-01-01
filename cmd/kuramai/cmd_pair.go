@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -169,11 +168,11 @@ func (c *cli) readPairString(in *inputFlag, fromFlag string) (string, error) {
 		raw = fromFlag
 	}
 	if fromFlag == "-" {
-		piped, err := io.ReadAll(c.d.stdin)
+		piped, err := c.readStdinText()
 		if err != nil {
-			return "", fmt.Errorf("讀取標準輸入：%w", err)
+			return "", err
 		}
-		raw = string(bytes.TrimPrefix(piped, utf8BOM))
+		raw = piped
 	}
 	if strings.TrimSpace(raw) == "" {
 		return "", usageErrorf("pair join 必須用 --pair-string -（從標準輸入讀取）、--pair-string <字串> 或 --input 的 pair_string 提供配對字串")

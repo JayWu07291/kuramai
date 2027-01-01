@@ -1186,8 +1186,8 @@ func TestBudgetCommands(t *testing.T) {
 		t.Errorf("budget set = %+v", set.Budget)
 	}
 	got := must[cliproto.BudgetGetResult](t)(f.BudgetGet(f.ctx, cliproto.BudgetGetRequest{Month: "2026-11", Today: "2026-11-30"}))
-	want := cliproto.BudgetGetResult{LedgerVersion: 3, Month: "2026-11", TotalLimitMilli: 1000000, TotalSpentMilli: 180000, RemainingMilli: 820000, DailyAvailableMilli: 820000,
-		Categories: []cliproto.CategoryBudgetStatus{{CategoryID: "food", Name: "飲食", LimitMilli: 200000, SpentMilli: 180000, UsedRatio: 0.9}}}
+	want := cliproto.BudgetGetResult{LedgerVersion: 3, BudgetStatus: cliproto.BudgetStatus{Month: "2026-11", TotalLimitMilli: 1000000, TotalSpentMilli: 180000, RemainingMilli: 820000, DailyAvailableMilli: 820000,
+		Categories: []cliproto.CategoryBudgetStatus{{CategoryID: "food", Name: "飲食", LimitMilli: 200000, SpentMilli: 180000, UsedRatio: 0.9}}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("budget get = %+v，要 %+v", got, want)
 	}
@@ -1659,6 +1659,7 @@ func TestRootHelpListsEveryResource(t *testing.T) {
 		"account list", "account detail", "account balance", "account add|edit|archive|unarchive", "category list|add|edit|archive|unarchive",
 		"subcategory list|add|edit|archive|unarchive", "merchant list|add|edit", "tag list|add|edit", "budget get", "budget set", "budget clear",
 		"recurring list|add|edit|stop|resume", "recurring generate", "batch apply",
+		"view home", "view overview", "view calendar", "view stats ", "view stats-drill --tab <分頁> --period <期間> [--anchor YYYY-MM|YYYY | --start YYYY-MM-DD --end YYYY-MM-DD]", "view prefill", "snapshot inspect --seq N",
 	} {
 		if !strings.Contains(out, "\n  "+want) {
 			t.Errorf("說明缺少 %q", want)

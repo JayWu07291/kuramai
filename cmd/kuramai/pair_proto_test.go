@@ -754,6 +754,9 @@ func TestErrorsNeverEchoAPairStringOrRecoveryKey(t *testing.T) {
 			{"--env", secret, "pair", "join"},
 			{"--" + secret, "--env", "test", "pair", "join"},
 			{"--env", "test", "snapshot", "restore", "--seq", secret},
+			{"--env", "test", "snapshot", "inspect", "--seq", secret},
+			{"--env", "test", "snapshot", "inspect", "--seq", "0", "--recovery-key", secret},
+			{"--env", "test", "view", "stats", "--tab", secret},
 			{"--env", "test", "status", secret},
 		} {
 			for _, asJSON := range []bool{true, false} {
@@ -869,5 +872,60 @@ func TestPairRemoveOnlyTouchesItsOwnEnv(t *testing.T) {
 	h.mustRun(t, "pair", "remove")
 	if _, err := h.creds.Load("prod"); err != nil {
 		t.Errorf("解除測試環境後正式環境憑證 = %v", err)
+	}
+}
+
+func TestPullRejectsANegativeSyncedVersionOnALedgerWithData(t *testing.T) {
+	const raw = `{"synced_seq":1,"synced_ledger_version":-1}`
+	cloud, _ := pairedCloud(t)
+	cloud.addBentoAndSync(t)
+	h := cloud.device(t)
+	h.commit(t, "test", saveCash())
+	version := h.storedVersion(t)
+	h.writeState(t, []byte(raw))
+	for _, args := range [][]string{
+		{"sync"}, {"status", "--sync"}, {"view", "overview", "--month", "2026-11", "--sync"}, {"rate", "fill", "--sync"}, bentoFlags("--sync", "--json"),
+		{"sync", "--resolve", "use-remote"}, {"sync", "--resolve", "force-push"},
+	} {
+		code, out, errOut := h.run(append([]string{"--env", "test", "--json"}, args...)...)
+		if env := mustEnvelope(t, code, out, errOut); code != 1 || env.Error == nil || env.Error.Code != cliproto.CodeSyncStateUnknown {
+			t.Errorf("%v = %d %s", args, code, out)
+		}
+		if after, err := os.ReadFile(h.statePath()); err != nil || string(after) != raw || h.storedVersion(t) != version || len(h.srv.Keys()) != 2 {
+			t.Errorf("%v 之後狀態檔 = %q（%v），帳本第 %d 版，雲端 %v", args, after, err, h.storedVersion(t), h.srv.Keys())
+		}
+	}
+}
+
+func TestAnUnrecognizedSyncStatusIsAnUnknownState(t *testing.T) {
+	ctx := context.Background()
+	h, _ := pairedCloud(t)
+	h.writeState(t, []byte(`{"synced_seq":1,"synced_ledger_version":1,"status":"broken"}`))
+	check := func(name string, st cliproto.StatusResult) {
+		t.Helper()
+		if st.SyncStatus != cliproto.SyncStatusUnknown || st.SyncedSeq != nil || st.PendingChanges != nil || st.SyncError == nil || st.SyncError.Code != cliproto.CodeSyncStateUnknown {
+			t.Errorf("%s = %+v", name, st)
+		} else if strings.Contains(st.SyncError.Message, "broken") {
+			t.Errorf("%s 的錯誤訊息含有原始內容：%s", name, st.SyncError.Message)
+		}
+	}
+	check("status", must[cliproto.StatusResult](t)(h.client(t).Status(ctx, cliproto.StatusRequest{})))
+	check("view overview", *must[cliproto.ViewOverviewResult](t)(h.client(t).ViewOverview(ctx, cliproto.ViewOverviewRequest{Month: "2026-11"})).SyncStatus)
+	for _, args := range [][]string{{"status"}, {"view", "overview", "--month", "2026-11"}} {
+		if out := h.mustRun(t, args...); strings.Contains(out, "broken") || !strings.Contains(out, "狀態：未知") {
+			t.Errorf("%v = %q", args, out)
+		}
+	}
+	_, err := h.client(t).Status(ctx, cliproto.StatusRequest{Sync: true})
+	h.wantCommandError(t, err, cliproto.CodeSyncStateUnknown, 1)
+
+	for raw, want := range map[string]cliproto.SyncStatus{
+		"": cliproto.SyncStatusNone, "none": cliproto.SyncStatusNone, "auth_failed_403": cliproto.SyncStatusAuthFailed,
+		"diverged": cliproto.SyncStatusDiverged, "unknown": cliproto.SyncStatusUnknown,
+	} {
+		h.writeState(t, fmt.Appendf(nil, `{"synced_seq":1,"synced_ledger_version":1,"status":%q}`, raw))
+		if st := must[cliproto.StatusResult](t)(h.client(t).Status(ctx, cliproto.StatusRequest{})); st.SyncStatus != want || st.SyncError != nil {
+			t.Errorf("status %q = %+v，要 %s", raw, st, want)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,8 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 	kuramaisync "github.com/JayWu07291/kuramai/sync"
 )
+
+const maxStatusAttempts = 3
 
 func printTransactions(w io.Writer, txs []view.TransactionView) {
 	if len(txs) == 0 {
@@ -59,6 +62,8 @@ func protoTransaction(tv view.TransactionView) cliproto.Transaction {
 		ActualAmountMilli:   r.ActualAmount,
 		PaymentMethod:       (*string)(r.PaymentMethod),
 		Subcategory:         namedRef(r.SubcategoryID, tv.SubcategoryName),
+		SubcategoryIcon:     tv.SubcategoryIcon,
+		Swatch:              tv.Swatch,
 		Account:             cliproto.NamedRef{ID: r.AccountID, Name: tv.AccountName},
 		ToAccount:           namedRef(r.ToAccountID, tv.ToAccountName),
 		Merchant:            namedRef(r.MerchantID, tv.MerchantName),
@@ -94,29 +99,47 @@ func (c *cli) runStatus(ctx context.Context, args []string) error {
 	return runRead(ctx, c, *doSync, func(version int64) cliproto.StatusResult {
 		return cliproto.StatusResult{Env: cliproto.Env(c.env.val), LedgerVersion: version, SyncStatus: cliproto.SyncStatusUnknown}
 	}, func(ec *envContext) (cliproto.StatusResult, error) {
-		data, syncErr := readSyncStatus(ec)
-		if syncErr != nil && *doSync {
-			return data.StatusResult, syncErr
-		}
-		ver, err := ec.store.LedgerVersion(ctx)
-		if err != nil {
-			return data.StatusResult, err
-		}
-		data.LedgerVersion = ver
-		if syncErr == nil {
-			pending := max(int64(0), ver-data.syncedVersion)
-			data.PendingChanges = &pending
-		} else {
-			data.SyncStatus = cliproto.SyncStatusUnknown
-			data.SyncError = protoError(syncErr)
-		}
-		return data.StatusResult, nil
+		return readWithSyncStatus(ec, *doSync, func() (int64, error) { return ec.store.LedgerVersion(ctx) })
 	}, printStatus)
 }
 
 type localStatus struct {
 	cliproto.StatusResult
 	syncedVersion int64
+}
+
+func (s localStatus) at(version int64, syncErr error) cliproto.StatusResult {
+	out := s.StatusResult
+	out.LedgerVersion = version
+	if syncErr != nil {
+		out.SyncStatus = cliproto.SyncStatusUnknown
+		out.SyncError = protoError(syncErr)
+		return out
+	}
+	pending := max(int64(0), version-s.syncedVersion)
+	out.PendingChanges = &pending
+	return out
+}
+
+func readWithSyncStatus(ec *envContext, mustKnow bool, read func() (int64, error)) (cliproto.StatusResult, error) {
+	before, syncErr := readSyncStatus(ec)
+	for attempt := 1; ; attempt++ {
+		if syncErr != nil && mustKnow {
+			return before.StatusResult, syncErr
+		}
+		version, err := read()
+		if err != nil {
+			return before.StatusResult, err
+		}
+		after, afterErr := readSyncStatus(ec)
+		if (syncErr == nil) == (afterErr == nil) && reflect.DeepEqual(before, after) {
+			return before.at(version, syncErr), nil
+		}
+		if attempt == maxStatusAttempts {
+			return after.at(version, fmt.Errorf("%w：讀取帳本時，同步狀態一直在變", kuramaisync.ErrStateUnknown)), nil
+		}
+		before, syncErr = after, afterErr
+	}
 }
 
 func readSyncStatus(ec *envContext) (localStatus, error) {

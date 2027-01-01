@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 )
 
 type inputFlag struct {
@@ -50,6 +52,31 @@ func (in *inputFlag) read(dst any) error {
 		return usageErrorf("解析 --input：%v", err)
 	}
 	return nil
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+func interruptibleReader(ctx context.Context, r io.Reader) io.Reader {
+	start := sync.OnceValue(func() io.Reader {
+		out, in := io.Pipe()
+		context.AfterFunc(ctx, func() { _ = in.CloseWithError(ctx.Err()) })
+		go func() {
+			_, err := io.Copy(in, r)
+			_ = in.CloseWithError(err)
+		}()
+		return out
+	})
+	return readerFunc(func(p []byte) (int, error) { return start().Read(p) })
+}
+
+func (c *cli) readStdinText() (string, error) {
+	raw, err := io.ReadAll(c.d.stdin)
+	if err != nil {
+		return "", fmt.Errorf("讀取標準輸入：%w", err)
+	}
+	return string(bytes.TrimPrefix(raw, utf8BOM)), nil
 }
 
 func (in *inputFlag) load() ([]byte, error) {

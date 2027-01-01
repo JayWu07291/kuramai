@@ -182,14 +182,14 @@ func TestListJSONCarriesEveryTransactionField(t *testing.T) {
 	wantJSON(t, h.data(t, "tx", "list"), `{"ledger_version":0,"transactions":[]}`)
 
 	h.seedTransactions(t)
-	const electronics = `"category":{"id":"shopping","name":"消費"},"subcategory":{"id":"electronics","name":"3C"},"account":{"id":"bank","name":"銀行"},"to_account":null,
+	const electronics = `"category":{"id":"shopping","name":"消費"},"subcategory":{"id":"electronics","name":"3C"},"subcategory_icon":"laptop","swatch":2,"account":{"id":"bank","name":"銀行"},"to_account":null,
 "to_orig_currency":null,"to_orig_amount_milli":null,"to_account_delta_milli":null,"recurring_id":null,"scheduled_date":null,
 "created_at":"2026-11-12T04:00:00Z","updated_at":"2026-11-12T04:00:00Z"`
 	wantJSON(t, h.data(t, "tx", "list"), `{"ledger_version":1,"transactions":[
 {"id":"count","date":"2026-11-07","kind":"cash_count","item":"盤點","orig_currency":"TWD","orig_amount_milli":99500,
 "to_orig_currency":null,"to_orig_amount_milli":null,"account_delta_milli":-99500,"to_account_delta_milli":null,"subcat_amount_milli":99500,
 "market_rate":null,"is_estimate":false,"pending_fill":false,"actual_amount_milli":2800000,"payment_method":null,
-"category":{"id":"other","name":"其他"},"subcategory":{"id":"unrecorded-expense","name":"未記錄的支出"},"account":{"id":"cash","name":"現金"},"to_account":null,
+"category":{"id":"other","name":"其他"},"subcategory":{"id":"unrecorded-expense","name":"未記錄的支出"},"subcategory_icon":"wallet","swatch":10,"account":{"id":"cash","name":"現金"},"to_account":null,
 "merchant":null,"tags":[],"note":null,"recurring_id":null,"scheduled_date":null,"created_at":"2026-11-12T04:00:00Z","updated_at":"2026-11-12T04:00:00Z"},
 {"id":"book","date":"2026-11-06","kind":"expense","item":"電子書","orig_currency":"USD","orig_amount_milli":9990,
 "account_delta_milli":0,"subcat_amount_milli":0,"market_rate":null,"is_estimate":true,"pending_fill":true,"actual_amount_milli":null,
@@ -208,12 +208,12 @@ func TestListJSONCarriesEveryTransactionField(t *testing.T) {
 {"id":"fee","date":"2026-11-03","kind":"expense","item":"月費","orig_currency":"TWD","orig_amount_milli":100500,
 "to_orig_currency":null,"to_orig_amount_milli":null,"account_delta_milli":-100500,"to_account_delta_milli":null,"subcat_amount_milli":100500,
 "market_rate":null,"is_estimate":false,"pending_fill":false,"actual_amount_milli":null,"payment_method":"cash",
-"category":{"id":"entertainment","name":"娛樂"},"subcategory":{"id":"subscriptions","name":"訂閱"},"account":{"id":"cash","name":"現金"},"to_account":null,
+"category":{"id":"entertainment","name":"娛樂"},"subcategory":{"id":"subscriptions","name":"訂閱"},"subcategory_icon":"repeat","swatch":3,"account":{"id":"cash","name":"現金"},"to_account":null,
 "merchant":null,"tags":[],"note":null,"recurring_id":"rent","scheduled_date":"2026-11-03","created_at":"2026-11-12T04:00:00Z","updated_at":"2026-11-12T04:00:00Z"},
 {"id":"exchange","date":"2026-11-02","kind":"transfer","item":"換日圓","orig_currency":"TWD","orig_amount_milli":2200000,
 "to_orig_currency":"JPY","to_orig_amount_milli":10000000,"account_delta_milli":-2200000,"to_account_delta_milli":10000000,"subcat_amount_milli":100000,
 "market_rate":0.21,"is_estimate":false,"pending_fill":false,"actual_amount_milli":null,"payment_method":null,
-"category":{"id":"other","name":"其他"},"subcategory":{"id":"fx-gain-loss","name":"匯兌損益"},"account":{"id":"bank","name":"銀行"},"to_account":{"id":"yen","name":"日圓"},
+"category":{"id":"other","name":"其他"},"subcategory":{"id":"fx-gain-loss","name":"匯兌損益"},"subcategory_icon":"repeat","swatch":10,"account":{"id":"bank","name":"銀行"},"to_account":{"id":"yen","name":"日圓"},
 "merchant":null,"tags":[],"note":null,"recurring_id":null,"scheduled_date":null,"created_at":"2026-11-12T04:00:00Z","updated_at":"2026-11-12T04:00:00Z"}]}`)
 }
 

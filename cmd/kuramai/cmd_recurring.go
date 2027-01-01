@@ -30,6 +30,14 @@ func protoRecurring(r rules.RecurringRule) cliproto.RecurringItem {
 	}
 }
 
+func protoRecurringList(list []rules.RecurringRule) []cliproto.RecurringItem {
+	out := make([]cliproto.RecurringItem, len(list))
+	for i, r := range list {
+		out[i] = protoRecurring(r)
+	}
+	return out
+}
+
 func (c *cli) runRecurringList(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai recurring list")
 	doSync := addReadSyncFlag(fs)
@@ -40,11 +48,7 @@ func (c *cli) runRecurringList(ctx context.Context, args []string) error {
 		return cliproto.RecurringListResult{LedgerVersion: version}
 	}, func(ec *envContext) (cliproto.RecurringListResult, error) {
 		list, stamp, err := ec.store.ReadRecurring(ctx)
-		data := cliproto.RecurringListResult{LedgerVersion: stamp.Version, Recurring: make([]cliproto.RecurringItem, len(list))}
-		for i, r := range list {
-			data.Recurring[i] = protoRecurring(r)
-		}
-		return data, err
+		return cliproto.RecurringListResult{LedgerVersion: stamp.Version, Recurring: protoRecurringList(list)}, err
 	}, func(w io.Writer, data cliproto.RecurringListResult) {
 		if len(data.Recurring) == 0 {
 			_, _ = fmt.Fprintln(w, "還沒有定期交易。")

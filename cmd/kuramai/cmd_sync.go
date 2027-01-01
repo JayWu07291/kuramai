@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -164,20 +165,96 @@ func syncIncompleteNotice(env string, sync *cliproto.SyncResult) string {
 	return fmt.Sprintf("本機帳本已經變更，但雲端同步沒有完成。請執行 kuramai sync --env %s 補傳。", env)
 }
 
+type snapshotInspector struct {
+	kuramaisync.SnapshotStore
+	dir string
+}
+
+func (s snapshotInspector) InspectBytes(ctx context.Context, rawDB []byte, maxUserVersion int) (userVersion int, txCount int, err error) {
+	dir, err := os.MkdirTemp(s.dir, "inspect-*")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	scratch, err := ledger.Open(ctx, filepath.Join(dir, "scratch.db"), ledger.OpenOptions{})
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { err = errors.Join(err, scratch.Close()) }()
+	return scratch.InspectBytes(ctx, rawDB, maxUserVersion)
+}
+
+func addSeqFlag(fs *flag.FlagSet, usage string) *uint64 {
+	var seq uint64
+	fs.Func("seq", usage, func(raw string) error {
+		v, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			return errors.New("必須是十進位正整數")
+		}
+		seq = v
+		return nil
+	})
+	return &seq
+}
+
+func addRecoveryKeyFlag(fs *flag.FlagSet, purpose string) *string {
+	return fs.String("recovery-key", "", purpose+"舊金鑰快照用的復原金鑰（選填）；建議用 - 從標準輸入讀取，直接寫在指令裡會留在 shell 歷史")
+}
+
+func (c *cli) readRecoveryKey(fromFlag string) (string, error) {
+	if fromFlag != "-" {
+		return strings.TrimSpace(fromFlag), nil
+	}
+	piped, err := c.readStdinText()
+	if err != nil {
+		return "", err
+	}
+	key := strings.TrimSpace(piped)
+	if key == "" {
+		return "", usageErrorf("--recovery-key - 必須從標準輸入提供復原金鑰")
+	}
+	return key, nil
+}
+
+func addTempDirFlag(fs *flag.FlagSet) *string {
+	var dir string
+	fs.Func("temp-dir", "存放解密後暫存檔的既有目錄，指令不會刪除這個目錄（選填，預設在資料目錄建立並清除）", func(raw string) error {
+		info, err := os.Lstat(raw)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return errors.New("目錄不存在")
+		case err != nil:
+			return err
+		case !info.IsDir():
+			return errors.New("必須是目錄，不接受檔案或符號連結")
+		}
+		dir = raw
+		return nil
+	})
+	return &dir
+}
+
+func (c *cli) cloudOnlyCoordinator(tempDir string) (*kuramaisync.Coordinator, error) {
+	dir, err := c.d.dataDir()
+	if err != nil {
+		return nil, err
+	}
+	credStore, err := c.d.credStore(dir)
+	if err != nil {
+		return nil, err
+	}
+	return c.newCoordinator(dir, credStore, snapshotInspector{dir: cmp.Or(tempDir, dir)}), nil
+}
+
 func (c *cli) runSnapshotList(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai snapshot list")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
-	dir, err := c.d.dataDir()
+	coord, err := c.cloudOnlyCoordinator("")
 	if err != nil {
 		return err
 	}
-	credStore, err := c.d.credStore(dir)
-	if err != nil {
-		return err
-	}
-	coord := c.newCoordinator(dir, credStore, nil)
 
 	snaps, err := coord.ListSnapshots(ctx)
 	if err != nil {
@@ -185,10 +262,14 @@ func (c *cli) runSnapshotList(ctx context.Context, args []string) error {
 	}
 	data := cliproto.SnapshotListResult{Snapshots: make([]cliproto.Snapshot, len(snaps))}
 	for i, s := range snaps {
-		data.Snapshots[i] = cliproto.Snapshot{Seq: s.Seq, LastModified: s.LastModified.UTC(), SizeBytes: s.Size, ObjectKey: s.ObjectKey}
+		data.Snapshots[i] = protoSnapshot(s)
 	}
 	c.emit(result{data: data, text: func(w io.Writer) { printSnapshots(w, data.Snapshots) }})
 	return nil
+}
+
+func protoSnapshot(s kuramaisync.SnapshotSummary) cliproto.Snapshot {
+	return cliproto.Snapshot{Seq: s.Seq, LastModified: s.LastModified.UTC(), SizeBytes: s.Size, ObjectKey: s.ObjectKey}
 }
 
 func printSnapshots(w io.Writer, snaps []cliproto.Snapshot) {
@@ -202,15 +283,52 @@ func printSnapshots(w io.Writer, snaps []cliproto.Snapshot) {
 	}
 }
 
+func (c *cli) runSnapshotInspect(ctx context.Context, args []string) error {
+	fs := c.newFlagSet("kuramai snapshot inspect")
+	seq := addSeqFlag(fs, "要檢查的快照序號（必填，正整數）")
+	recoveryKey := addRecoveryKeyFlag(fs, "檢查")
+	tempDir := addTempDirFlag(fs)
+	if err := c.parseWithEnv(fs, args); err != nil {
+		return err
+	}
+	if *seq == 0 {
+		return usageErrorf("snapshot inspect 必須指定正整數 --seq")
+	}
+	key, err := c.readRecoveryKey(*recoveryKey)
+	if err != nil {
+		return err
+	}
+	coord, err := c.cloudOnlyCoordinator(*tempDir)
+	if err != nil {
+		return err
+	}
+	preview, err := coord.InspectSnapshot(ctx, *seq, key)
+	if err != nil {
+		return &syncFailure{err: err}
+	}
+	data := cliproto.SnapshotInspectResult{
+		Snapshot: protoSnapshot(preview.SnapshotSummary), KeyID: preview.KeyID, UserVersion: preview.UserVersion, TxCount: preview.TxCount,
+	}
+	c.emit(result{data: data, text: func(w io.Writer) {
+		printSnapshots(w, []cliproto.Snapshot{data.Snapshot})
+		_, _ = fmt.Fprintf(w, "存活交易：%d 筆\nkey_id：%s\nuser_version：%d\n", data.TxCount, data.KeyID, data.UserVersion)
+	}})
+	return nil
+}
+
 func (c *cli) runSnapshotRestore(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai snapshot restore")
-	seq := fs.Uint64("seq", 0, "要還原的快照序號（必填，正整數）")
-	recoveryKey := fs.String("recovery-key", "", "還原舊金鑰快照用的復原金鑰（選填）")
+	seq := addSeqFlag(fs, "要還原的快照序號（必填，正整數）")
+	recoveryKey := addRecoveryKeyFlag(fs, "還原")
 	if err := c.parseWithEnv(fs, args); err != nil {
 		return err
 	}
 	if *seq == 0 {
 		return usageErrorf("snapshot restore 必須指定正整數 --seq")
+	}
+	key, err := c.readRecoveryKey(*recoveryKey)
+	if err != nil {
+		return err
 	}
 
 	ec, err := c.openEnv(ctx)
@@ -219,7 +337,7 @@ func (c *cli) runSnapshotRestore(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
-	restored, err := ec.coord.RestoreSnapshot(ctx, *seq, strings.TrimSpace(*recoveryKey))
+	restored, err := ec.coord.RestoreSnapshot(ctx, *seq, key)
 	if err != nil && !restored.Uploaded {
 		return newSyncFailure(ctx, ec, err, restored.Divergence)
 	}

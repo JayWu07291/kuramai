@@ -57,18 +57,21 @@ func (c *cli) runAccountList(ctx context.Context, args []string) error {
 		return cliproto.AccountListResult{LedgerVersion: version}
 	}, func(ec *envContext) (cliproto.AccountListResult, error) {
 		accounts, stamp, err := ec.store.ReadAccounts(ctx)
-		return cliproto.AccountListResult{
-			LedgerVersion: stamp.Version,
-			CashAndBank:   protoAccountSummaries(accounts.CashAndBank),
-			Foreign:       protoAccountSummaries(accounts.Foreign),
-			ICCard:        protoAccountSummaries(accounts.ICCard),
-			Investment:    protoAccountSummaries(accounts.Investment),
-			Archived:      protoAccountSummaries(accounts.Archived),
-		}, err
-	}, printAccounts)
+		return cliproto.AccountListResult{LedgerVersion: stamp.Version, AccountGroups: protoAccountGroups(accounts)}, err
+	}, func(w io.Writer, data cliproto.AccountListResult) { printAccounts(w, data.AccountGroups) })
 }
 
-func printAccounts(w io.Writer, data cliproto.AccountListResult) {
+func protoAccountGroups(accounts view.AccountsData) cliproto.AccountGroups {
+	return cliproto.AccountGroups{
+		CashAndBank: protoAccountSummaries(accounts.CashAndBank),
+		Foreign:     protoAccountSummaries(accounts.Foreign),
+		ICCard:      protoAccountSummaries(accounts.ICCard),
+		Investment:  protoAccountSummaries(accounts.Investment),
+		Archived:    protoAccountSummaries(accounts.Archived),
+	}
+}
+
+func printAccounts(w io.Writer, data cliproto.AccountGroups) {
 	empty := true
 	for _, group := range [][]cliproto.AccountSummary{data.CashAndBank, data.Foreign, data.ICCard, data.Investment, data.Archived} {
 		for _, a := range group {

@@ -170,6 +170,22 @@ func usedItem(id, name string, uses rules.Uses) cliproto.UsedItem {
 	return cliproto.UsedItem{ID: id, Name: name, UseCount: uses.Counts[id], LastUsedAt: optionalRef(uses.LastCreatedAt[id])}
 }
 
+func usedMerchants(set rules.Settings, uses rules.Uses) []cliproto.UsedItem {
+	out := []cliproto.UsedItem{}
+	for _, m := range rules.MerchantsByUse(set.Merchants, uses) {
+		out = append(out, usedItem(m.ID, m.Name, uses))
+	}
+	return out
+}
+
+func usedTags(set rules.Settings, uses rules.Uses) []cliproto.UsedItem {
+	out := []cliproto.UsedItem{}
+	for _, t := range rules.TagsByUse(set.Tags, uses) {
+		out = append(out, usedItem(t.ID, t.Name, uses))
+	}
+	return out
+}
+
 func printUsedItems(w io.Writer, items []cliproto.UsedItem) {
 	for _, it := range items {
 		_, _ = fmt.Fprintf(w, "%s (%s)\t用過 %d 次\n", it.Name, it.ID, it.UseCount)
@@ -186,11 +202,7 @@ func (c *cli) runMerchantList(ctx context.Context, args []string) error {
 		return cliproto.MerchantListResult{LedgerVersion: version}
 	}, func(ec *envContext) (cliproto.MerchantListResult, error) {
 		read, err := ec.store.ReadPrefill(ctx, "")
-		data := cliproto.MerchantListResult{LedgerVersion: read.Stamp.Version, Merchants: []cliproto.UsedItem{}}
-		for _, m := range rules.MerchantsByUse(read.Settings.Merchants, read.MerchantTagUses.Merchants) {
-			data.Merchants = append(data.Merchants, usedItem(m.ID, m.Name, read.MerchantTagUses.Merchants))
-		}
-		return data, err
+		return cliproto.MerchantListResult{LedgerVersion: read.Stamp.Version, Merchants: usedMerchants(read.Settings, read.MerchantTagUses.Merchants)}, err
 	}, func(w io.Writer, data cliproto.MerchantListResult) { printUsedItems(w, data.Merchants) })
 }
 
@@ -236,11 +248,7 @@ func (c *cli) runTagList(ctx context.Context, args []string) error {
 		return cliproto.TagListResult{LedgerVersion: version}
 	}, func(ec *envContext) (cliproto.TagListResult, error) {
 		read, err := ec.store.ReadPrefill(ctx, "")
-		data := cliproto.TagListResult{LedgerVersion: read.Stamp.Version, Tags: []cliproto.UsedItem{}}
-		for _, t := range rules.TagsByUse(read.Settings.Tags, read.MerchantTagUses.Tags) {
-			data.Tags = append(data.Tags, usedItem(t.ID, t.Name, read.MerchantTagUses.Tags))
-		}
-		return data, err
+		return cliproto.TagListResult{LedgerVersion: read.Stamp.Version, Tags: usedTags(read.Settings, read.MerchantTagUses.Tags)}, err
 	}, func(w io.Writer, data cliproto.TagListResult) { printUsedItems(w, data.Tags) })
 }
 
@@ -288,16 +296,16 @@ func (c *cli) runBudgetGet(ctx context.Context, args []string) error {
 		return err
 	}
 	return runRead(ctx, c, *doSync, func(version int64) cliproto.BudgetGetResult {
-		return cliproto.BudgetGetResult{LedgerVersion: version, Month: *month}
+		return cliproto.BudgetGetResult{LedgerVersion: version, BudgetStatus: cliproto.BudgetStatus{Month: *month}}
 	}, func(ec *envContext) (cliproto.BudgetGetResult, error) {
 		status, stamp, err := ec.store.ReadBudgetStatus(ctx, *month, *today)
-		return protoBudgetStatus(status, stamp), err
-	}, printBudgetStatus)
+		return cliproto.BudgetGetResult{LedgerVersion: stamp.Version, BudgetStatus: protoBudgetStatus(status)}, err
+	}, func(w io.Writer, data cliproto.BudgetGetResult) { printBudgetStatus(w, data.BudgetStatus) })
 }
 
-func protoBudgetStatus(status view.BudgetStatus, stamp view.ReadStamp) cliproto.BudgetGetResult {
-	data := cliproto.BudgetGetResult{
-		LedgerVersion: stamp.Version, Month: status.Month, TotalLimitMilli: status.TotalLimit, TotalSpentMilli: status.TotalSpent,
+func protoBudgetStatus(status view.BudgetStatus) cliproto.BudgetStatus {
+	data := cliproto.BudgetStatus{
+		Month: status.Month, TotalLimitMilli: status.TotalLimit, TotalSpentMilli: status.TotalSpent,
 		RemainingMilli: status.Remaining, DailyAvailableMilli: status.DailyAvailable, AlertLevel: status.AlertLevel,
 		Categories: make([]cliproto.CategoryBudgetStatus, len(status.ByCategory)),
 	}
@@ -307,7 +315,7 @@ func protoBudgetStatus(status view.BudgetStatus, stamp view.ReadStamp) cliproto.
 	return data
 }
 
-func printBudgetStatus(w io.Writer, data cliproto.BudgetGetResult) {
+func printBudgetStatus(w io.Writer, data cliproto.BudgetStatus) {
 	if data.TotalLimitMilli == 0 {
 		_, _ = fmt.Fprintf(w, "%s 沒有設定預算，已用 %s TWD。\n", data.Month, formatMilli(data.TotalSpentMilli))
 		return
@@ -319,17 +327,21 @@ func printBudgetStatus(w io.Writer, data cliproto.BudgetGetResult) {
 	}
 }
 
+func protoBudget(b rules.Budget) cliproto.Budget {
+	budget := cliproto.Budget{TotalMilli: &b.Total, Categories: []cliproto.CategoryBudget{}}
+	for id, limit := range b.ByCategory {
+		budget.Categories = append(budget.Categories, cliproto.CategoryBudget{CategoryID: id, LimitMilli: limit})
+	}
+	slices.SortFunc(budget.Categories, func(a, b cliproto.CategoryBudget) int { return strings.Compare(a.CategoryID, b.CategoryID) })
+	return budget
+}
+
 func (c *cli) writeBudget(ctx context.Context, w *writeFlags, verb string, op cliproto.Operation) error {
 	return runOperation(ctx, c, w, op, func(version int64) cliproto.BudgetWriteResult {
 		return cliproto.BudgetWriteResult{LedgerVersion: version}
 	}, func(_ context.Context, _ *ledger.Store, done committed, _ draftedOperation) (cliproto.BudgetWriteResult, error) {
-		total := done.set.Budget.Total
-		budget := &cliproto.Budget{TotalMilli: &total, Categories: []cliproto.CategoryBudget{}}
-		for id, limit := range done.set.Budget.ByCategory {
-			budget.Categories = append(budget.Categories, cliproto.CategoryBudget{CategoryID: id, LimitMilli: limit})
-		}
-		slices.SortFunc(budget.Categories, func(a, b cliproto.CategoryBudget) int { return strings.Compare(a.CategoryID, b.CategoryID) })
-		return cliproto.BudgetWriteResult{LedgerVersion: done.version, Budget: budget}, nil
+		budget := protoBudget(done.set.Budget)
+		return cliproto.BudgetWriteResult{LedgerVersion: done.version, Budget: &budget}, nil
 	}, func(w io.Writer, _ cliproto.BudgetWriteResult, sync *cliproto.SyncResult) {
 		_, _ = fmt.Fprintf(w, "已%s預算，%s。\n", verb, uploadStatus(sync))
 	})

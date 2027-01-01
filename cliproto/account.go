@@ -26,13 +26,17 @@ type AccountListRequest struct {
 	Sync bool
 }
 
+type AccountGroups struct {
+	CashAndBank []AccountSummary `json:"cash_and_bank"`
+	Foreign     []AccountSummary `json:"foreign"`
+	ICCard      []AccountSummary `json:"ic_card"`
+	Investment  []AccountSummary `json:"investment"`
+	Archived    []AccountSummary `json:"archived"`
+}
+
 type AccountListResult struct {
-	LedgerVersion int64            `json:"ledger_version"`
-	CashAndBank   []AccountSummary `json:"cash_and_bank"`
-	Foreign       []AccountSummary `json:"foreign"`
-	ICCard        []AccountSummary `json:"ic_card"`
-	Investment    []AccountSummary `json:"investment"`
-	Archived      []AccountSummary `json:"archived"`
+	LedgerVersion int64 `json:"ledger_version"`
+	AccountGroups
 }
 
 type AccountDetailRequest struct {

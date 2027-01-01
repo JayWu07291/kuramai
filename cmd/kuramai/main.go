@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
@@ -141,7 +143,13 @@ func (c *cli) consumeLeadingGlobals(args []string) ([]string, bool, error) {
 }
 
 func main() {
-	os.Exit(execute(context.Background(), os.Args[1:], defaultDeps()))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	d := defaultDeps()
+	d.stdin = interruptibleReader(ctx, d.stdin)
+	code := execute(ctx, os.Args[1:], d)
+	stop()
+	os.Exit(code)
 }
 
 func execute(ctx context.Context, args []string, d deps) int {
@@ -197,7 +205,7 @@ func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error 
 		return c.runSync(ctx, args)
 	case "snapshot":
 		return c.runResource(ctx, "snapshot", args,
-			action{"list", c.runSnapshotList}, action{"restore", c.runSnapshotRestore})
+			action{"list", c.runSnapshotList}, action{"inspect", c.runSnapshotInspect}, action{"restore", c.runSnapshotRestore})
 	case "backup":
 		return c.runBackup(ctx, args)
 	case "export":
@@ -224,6 +232,8 @@ func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error 
 		return c.runResource(ctx, "batch", args, action{"apply", c.runBatchApply})
 	case "rate":
 		return c.runResource(ctx, "rate", args, action{"get", c.runRateGet}, action{"fill", c.runRateFill})
+	case "view":
+		return c.runView(ctx, args)
 	case "status":
 		return c.runStatus(ctx, args)
 	default:
@@ -402,12 +412,22 @@ func printRootHelp(w io.Writer) {
   rotate-key                              輪換快照加密金鑰（可選填新 R2 token）
   sync [--resolve use-remote|force-push]  拉取、產生定期交易、補算外幣並上傳快照
   snapshot list                           列出遠端快照
-  snapshot restore --seq N                還原指定序號快照（可帶 --recovery-key）
+  snapshot inspect --seq N                檢查指定序號快照的內容，不更動本機帳本
+  snapshot restore --seq N                還原指定序號快照
+                                          （舊金鑰的快照另帶 --recovery-key -，從標準輸入讀取復原金鑰）
   backup --out <path>                     輸出完整本機 .db 備份檔
   export csv --out <path>                 輸出 UTF-8 無 BOM 之 12 欄交易 CSV
   import simple-accounting --file <csv> --map <json> [--preview | --sync]  預覽或原子匯入簡單記帳 CSV
   import prepared --file <json> [--preview | --sync]                       預覽或原子匯入前處理富欄位 JSON
   status [--sync]                         顯示同步與帳本狀態
+  view home --month YYYY-MM [--today YYYY-MM-DD]      一次讀取首頁：月收支、每日交易、預算與連續記帳天數
+  view overview --month YYYY-MM [--today YYYY-MM-DD]  一次讀取啟動畫面：設定、使用次數、首頁、付款帳戶與同步狀態
+  view calendar --month YYYY-MM           顯示每天的收支淨額
+  view stats --tab expense|income|balance --period month|six_month|year|custom [--anchor YYYY-MM|YYYY]
+                                          顯示統計（custom 改用 --start 與 --end；另有 --budget-month 與 --today）
+  view stats-drill --tab <分頁> --period <期間> [--anchor YYYY-MM|YYYY | --start YYYY-MM-DD --end YYYY-MM-DD]
+                                          列出統計底下的交易，另可用 --category、--subcategory、--merchant 與 --bucket 篩選
+  view prefill [--subcategory <id>]       一次讀取記帳頁：設定、使用次數與常用品項
   tx get --id <id>                        顯示 1 筆交易
   tx list [--month YYYY-MM] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--kind <種類>] [--limit N] [--offset N]
                                           列出交易，另可用 --account、--category、--subcategory、--merchant、--tag、

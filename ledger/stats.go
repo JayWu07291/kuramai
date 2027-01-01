@@ -12,7 +12,10 @@ import (
 	"github.com/JayWu07291/kuramai/rules"
 )
 
-const dailyBucketLimit = 62
+const (
+	dailyBucketLimit = 62
+	earliestDate     = "0001-01-01"
+)
 
 var categorySwatches = []int{1, 4, 2, 6, 3, 10, 7, 9, 5, 8}
 
@@ -46,8 +49,14 @@ func periodOf(q view.StatsQuery) (span, *span, error) {
 			n = 6
 		}
 		start := first.AddDate(0, 1-n, 0)
-		prev := months(start.AddDate(0, -n, 0), n)
-		return months(start, n), &prev, nil
+		current, prev := months(start, n), months(start.AddDate(0, -n, 0), n)
+		if q.Period == view.PeriodSixMonth {
+			if current.end < earliestDate {
+				return span{}, nil, fmt.Errorf("統計月份 %q 不得早於 0001-01", q.Anchor)
+			}
+			current.start = max(current.start, earliestDate)
+		}
+		return current, &prev, nil
 	case view.PeriodYear:
 		first, err := time.Parse("2006", q.Anchor)
 		if err != nil {
@@ -181,9 +190,7 @@ func merchantStats(ctx context.Context, q querier, tab string, p span) ([]view.M
 	return out, nil
 }
 
-func bucketLen(p span) int {
-	start, _ := time.Parse(time.DateOnly, p.start)
-	end, _ := time.Parse(time.DateOnly, p.end)
+func bucketLen(start, end time.Time) int {
 	if daysBetween(start, end)+1 <= dailyBucketLimit {
 		return len(time.DateOnly)
 	}
@@ -195,7 +202,15 @@ func daysBetween(from, to time.Time) int {
 }
 
 func balanceLine(ctx context.Context, q querier, p span) ([]view.BalancePoint, error) {
-	n := bucketLen(p)
+	start, err := time.Parse(time.DateOnly, p.start)
+	if err != nil {
+		return nil, fmt.Errorf("結餘圖的開始日：%w", err)
+	}
+	end, err := time.Parse(time.DateOnly, p.end)
+	if err != nil {
+		return nil, fmt.Errorf("結餘圖的結束日：%w", err)
+	}
+	n := bucketLen(start, end)
 	rows, err := q.Query(ctx, fmt.Sprintf(`SELECT substr(t.date, 1, %d),
   COALESCE(SUM(CASE s.kind WHEN 'income' THEN t.subcat_amount END), 0),
   COALESCE(SUM(CASE s.kind WHEN 'expense' THEN t.subcat_amount END), 0)`, n)+statsFrom+" GROUP BY 1",
@@ -208,8 +223,10 @@ func balanceLine(ctx context.Context, q querier, p span) ([]view.BalancePoint, e
 		sums[text(v[0])] = [2]int64{integer(v[1]), integer(v[2])}
 	}
 	var out []view.BalancePoint
-	start, _ := time.Parse(time.DateOnly, p.start)
-	for d := start; d.Format(time.DateOnly) <= p.end; {
+	for d := start; !d.After(end); {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		key := d.Format(time.DateOnly)[:n]
 		inc, exp := sums[key][0], sums[key][1]
 		out = append(out, view.BalancePoint{Bucket: key, Income: inc, Expense: exp, Net: inc - exp})

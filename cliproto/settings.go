@@ -145,8 +145,7 @@ type CategoryBudgetStatus struct {
 	UsedRatio  float64 `json:"used_ratio"`
 }
 
-type BudgetGetResult struct {
-	LedgerVersion       int64                  `json:"ledger_version"`
+type BudgetStatus struct {
 	Month               string                 `json:"month"`
 	TotalLimitMilli     int64                  `json:"total_limit_milli"`
 	TotalSpentMilli     int64                  `json:"total_spent_milli"`
@@ -154,6 +153,11 @@ type BudgetGetResult struct {
 	DailyAvailableMilli int64                  `json:"daily_available_milli"`
 	AlertLevel          int                    `json:"alert_level"`
 	Categories          []CategoryBudgetStatus `json:"categories"`
+}
+
+type BudgetGetResult struct {
+	LedgerVersion int64 `json:"ledger_version"`
+	BudgetStatus
 }
 
 type CategoryBudget struct {

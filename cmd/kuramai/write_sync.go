@@ -37,23 +37,27 @@ func newSyncFailure(ctx context.Context, ec *envContext, err error, info *kurama
 
 func (e *envContext) syncState() (kuramaisync.SyncState, error) {
 	st, err := e.coord.State()
-	if err == nil && st.SyncedLedgerVersion < 0 {
-		err = fmt.Errorf("%w：synced_ledger_version=%d", kuramaisync.ErrStateUnknown, st.SyncedLedgerVersion)
+	if err != nil {
+		return st, err
 	}
-	return st, err
+	if st.SyncedLedgerVersion < 0 {
+		return st, fmt.Errorf("%w：synced_ledger_version=%d", kuramaisync.ErrStateUnknown, st.SyncedLedgerVersion)
+	}
+	switch cliproto.SyncStatus(st.Status) {
+	case "", cliproto.SyncStatusNone, cliproto.SyncStatusAuthFailed, cliproto.SyncStatusDiverged, cliproto.SyncStatusUnknown:
+		return st, nil
+	}
+	return st, fmt.Errorf("%w：同步狀態檔的 status 不是認得的值", kuramaisync.ErrStateUnknown)
 }
 
 func (e *envContext) ensureSyncStateMatchesLedger(ctx context.Context) error {
-	version, err := e.store.LedgerVersion(ctx)
-	if err != nil || version != 0 {
-		return err
-	}
 	st, err := e.syncState()
 	if err != nil {
 		return newSyncFailure(ctx, e, err, nil)
 	}
-	if st.SyncedLedgerVersion == 0 {
-		return nil
+	version, err := e.store.LedgerVersion(ctx)
+	if err != nil || version != 0 || st.SyncedLedgerVersion == 0 {
+		return err
 	}
 	return removeSyncState(e.stateFile)
 }

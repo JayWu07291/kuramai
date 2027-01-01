@@ -60,6 +60,8 @@ type Transaction struct {
 	PaymentMethod       *string    `json:"payment_method"`
 	Category            *NamedRef  `json:"category"`
 	Subcategory         *NamedRef  `json:"subcategory"`
+	SubcategoryIcon     string     `json:"subcategory_icon,omitempty"`
+	Swatch              int        `json:"swatch,omitempty"`
 	Account             NamedRef   `json:"account"`
 	ToAccount           *NamedRef  `json:"to_account"`
 	Merchant            *NamedRef  `json:"merchant"`
