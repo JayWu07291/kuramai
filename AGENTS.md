@@ -11,3 +11,14 @@
 - Use `GLOSSARY.md` terms and read relevant `docs/adr/` before changing an area; flag any conflict with an existing ADR explicitly instead of silently overriding it.
 - Before writing or reviewing `app/ios` views, read `DESIGN.md`. For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE`.
 - Check both iPhone and Windows PC whenever a change or decision touches local files, paths, encryption, concurrency, backup, or test/prod isolation.
+
+## Rule enforcement
+| Rule | Enforced by |
+| --- | --- |
+| No unnecessary comments, no `_Avoid_` glossary terms, no privacy leaks | `cmd/check` (`comments`, `avoid-words`, `privacy-guard`) |
+| Pure `rules/`, no forbidden MyGo/UIKit APIs, single `AGENTS.md` | `.golangci.yml`, `cmd/check` (`ui-kit`, `doc-sizes`) |
+| Subtest `t.Chdir` uses the subtest's own `*testing.T` (Windows) | `cmd/check` (`TestSubtestChdirUsesOwnTestingT`) |
+| `.github/workflows/cli.yml` verify commands stay valid for `cmd/kuramai` | `cmd/kuramai` (`TestCLIWorkflowVerifyCommandsWork`) |
+| Linux `TestScreenCheck` renders real CJK glyphs (auto-configured or fails) | `app/ios` (`TestMain`, `requireChineseFont`) |
+| Package boundaries and UI layout invariants | `screen/imports_test.go`, `cmd/check` (`layoutcheck`, `mygo vet`) |
+| Judgment calls (language, ADRs, `DESIGN.md`, stop-and-ask boundaries) | Review and human approval |

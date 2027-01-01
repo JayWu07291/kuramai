@@ -505,6 +505,7 @@ func TestScreenCheck(t *testing.T) {
 	if err := checkScreensDir(runtime.GOOS, dir); err != nil {
 		t.Fatal(err)
 	}
+	requireChineseFont(t)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

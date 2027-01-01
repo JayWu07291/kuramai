@@ -2,6 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -266,5 +270,142 @@ func TestGolangciRules(t *testing.T) {
 	}
 	if !slices.Equal(found, want) {
 		t.Fatalf("golangci findings = %v\nwant = %v\nraw:\n%s", found, want, out)
+	}
+}
+
+func funcParamNames(ft *ast.FuncType) map[string]bool {
+	names := map[string]bool{}
+	if ft == nil || ft.Params == nil {
+		return names
+	}
+	for _, field := range ft.Params.List {
+		for _, id := range field.Names {
+			names[id.Name] = true
+		}
+	}
+	return names
+}
+
+func outerChdirProblems(rel string, src []byte) ([]string, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, rel, src, 0)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	var visit func(node ast.Node, inLit bool, ownParams map[string]bool)
+	visit = func(node ast.Node, inLit bool, ownParams map[string]bool) {
+		if node == nil {
+			return
+		}
+		switch n := node.(type) {
+		case *ast.FuncDecl:
+			ast.Inspect(n.Body, func(child ast.Node) bool {
+				if child == n.Body {
+					return true
+				}
+				if lit, ok := child.(*ast.FuncLit); ok {
+					visit(lit, true, funcParamNames(lit.Type))
+					return false
+				}
+				return true
+			})
+		case *ast.FuncLit:
+			ast.Inspect(n.Body, func(child ast.Node) bool {
+				if child == n.Body {
+					return true
+				}
+				if inner, ok := child.(*ast.FuncLit); ok {
+					visit(inner, true, funcParamNames(inner.Type))
+					return false
+				}
+				call, ok := child.(*ast.CallExpr)
+				if !ok || !inLit {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Chdir" {
+					return true
+				}
+				recv, ok := sel.X.(*ast.Ident)
+				if !ok || recv.Name == "os" || ownParams[recv.Name] {
+					return true
+				}
+				pos := fset.Position(call.Pos())
+				problems = append(problems, fmt.Sprintf("%s:%d：%s.Chdir 捕獲外層 testing.T，請把子測試的 t *testing.T 當參數傳入，避免 Windows 清理 TempDir 時被工作目錄鎖定", rel, pos.Line, recv.Name))
+				return true
+			})
+		default:
+			ast.Inspect(node, func(child ast.Node) bool {
+				if child == node {
+					return true
+				}
+				if decl, ok := child.(*ast.FuncDecl); ok {
+					visit(decl, false, nil)
+					return false
+				}
+				return true
+			})
+		}
+	}
+	visit(file, false, nil)
+	return problems, nil
+}
+
+func TestSubtestChdirUsesOwnTestingT(t *testing.T) {
+	root := repoRootOrFatal(t)
+	files, err := checkutil.RepoFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range files {
+		if !strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		probs, err := outerChdirProblems(rel, src)
+		if err != nil {
+			t.Fatalf("%s：%v", rel, err)
+		}
+		for _, p := range probs {
+			t.Error(p)
+		}
+	}
+
+	pastMistake := []byte(`package main
+import "testing"
+func TestPast(t *testing.T) {
+	prefix := func(a string) string { t.Chdir(a); return "" }
+	t.Run("sub", func(t *testing.T) {
+		_ = prefix(t.TempDir())
+	})
+}
+`)
+	probs, err := outerChdirProblems("past_test.go", pastMistake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(probs) != 1 {
+		t.Fatalf("應抓到 1 處外層 t.Chdir，得到 %v", probs)
+	}
+
+	fixed := []byte(`package main
+import "testing"
+func TestFixed(t *testing.T) {
+	prefix := func(t *testing.T, a string) string { t.Chdir(a); return "" }
+	t.Run("sub", func(t *testing.T) {
+		_ = prefix(t, t.TempDir())
+	})
+}
+`)
+	probs, err = outerChdirProblems("fixed_test.go", fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(probs) != 0 {
+		t.Fatalf("修正後應為 0 處，得到 %v", probs)
 	}
 }

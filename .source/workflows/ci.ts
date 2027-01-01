@@ -295,13 +295,15 @@ export default defineWorkflow('ci', {
           if (shmCheck.code === 0) {
             await Promise.all([
               ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`,
-              ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -race ./ledger/... ./screen/... ./sync/...`,
+              ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -race -skip '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger/... ./screen/... ./sync/...`,
             ])
+            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -count=1 -run '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger`
           } else {
             await Promise.all([
               ctx.sh`go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`,
-              ctx.sh`go test -race ./ledger/... ./screen/... ./sync/...`,
+              ctx.sh`go test -race -skip '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger/... ./screen/... ./sync/...`,
             ])
+            await ctx.sh`go test -count=1 -run '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger`
           }
           await trimModZips(ctx, goModCache)
         },
