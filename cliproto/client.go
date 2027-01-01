@@ -121,7 +121,11 @@ type invocation struct {
 }
 
 func call[T any](ctx context.Context, c *Client, inv invocation) (Result[T], error) {
-	req := Request{Args: append([]string{"--env", string(c.env), "--json"}, inv.args...)}
+	var req Request
+	if c.env != "" {
+		req.Args = append(req.Args, "--env", string(c.env))
+	}
+	req.Args = append(append(req.Args, "--json"), inv.args...)
 	if inv.input != nil {
 		raw, err := marshal(inv.input)
 		if err != nil {

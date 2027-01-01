@@ -19,6 +19,7 @@ import (
 type hookedS3 struct {
 	kuramaisync.S3Client
 	listErr   error
+	getErr    error
 	putErr    error
 	beforePut func()
 	afterPut  func()
@@ -33,6 +34,9 @@ func (s hookedS3) ListObjectsV2(ctx context.Context, prefix, startAfter string) 
 }
 
 func (s hookedS3) GetObject(ctx context.Context, key string) ([]byte, error) {
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
 	body, err := s.S3Client.GetObject(ctx, key)
 	if err == nil && s.afterGet != nil {
 		s.afterGet()
@@ -112,6 +116,7 @@ func TestWriteIsLocalOnlyByDefault(t *testing.T) {
 		}},
 		{"狀態不明", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
+			h.mustRun(t, "status")
 			breakSyncState(t, h.cliHarness)
 		}},
 		{"憑證讀不到", func(_ *testing.T, h *writeHarness) { h.credStore = lockedCredStore{h.creds} }},
@@ -120,9 +125,9 @@ func TestWriteIsLocalOnlyByDefault(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newWriteHarness(t)
 			tc.setup(t, h)
-			res, err := h.client(t).AddSubcategory(context.Background(), bento, cliproto.WriteOptions{})
+			res, err := h.client(t).SubcategoryAdd(context.Background(), bento, cliproto.WriteOptions{})
 			if err != nil || res.Outcome != cliproto.OutcomeOK || res.Sync != nil {
-				t.Fatalf("AddSubcategory() = %+v（%v）", res, err)
+				t.Fatalf("SubcategoryAdd() = %+v（%v）", res, err)
 			}
 			wantAdded(t, h.cliHarness, res.Data, 1)
 			h.wantNoCloudRequests(t)
@@ -142,14 +147,14 @@ func TestWriteWithSyncBuildsOnTheCloudLedgerAndUploads(t *testing.T) {
 	h.rates = failIfCalledRates{t: t}
 	h.pair(t)
 	h.seedTransactions(t)
-	res, err := h.client(t).AddSubcategory(ctx, bento, cliproto.WriteOptions{Sync: true})
+	res, err := h.client(t).SubcategoryAdd(ctx, bento, cliproto.WriteOptions{Sync: true})
 	if err != nil || res.Outcome != cliproto.OutcomeOK || res.Sync == nil || res.Sync.PullUpdated || !res.Sync.Uploaded || res.Sync.Seq != 1 {
-		t.Fatalf("AddSubcategory(Sync) = %+v（%v）", res, err)
+		t.Fatalf("SubcategoryAdd(Sync) = %+v（%v）", res, err)
 	}
 	wantAdded(t, h.cliHarness, res.Data, 2)
 
 	other := h.device(t)
-	_, err = other.client(t).AddSubcategory(ctx, bento, cliproto.WriteOptions{Sync: true})
+	_, err = other.client(t).SubcategoryAdd(ctx, bento, cliproto.WriteOptions{Sync: true})
 	wantCode(t, err, cliproto.CodeDuplicateName)
 	if n := len(other.subcategoriesNamed(t, "便當")); n != 1 {
 		t.Errorf("拉取後的帳本有 %d 個便當，要 1", n)
@@ -158,7 +163,7 @@ func TestWriteWithSyncBuildsOnTheCloudLedgerAndUploads(t *testing.T) {
 	third := h.device(t)
 	brunch := bento
 	brunch.Name = "早午餐"
-	res, err = third.client(t).AddSubcategory(ctx, brunch, cliproto.WriteOptions{Sync: true})
+	res, err = third.client(t).SubcategoryAdd(ctx, brunch, cliproto.WriteOptions{Sync: true})
 	if err != nil || !res.Sync.PullUpdated || !res.Sync.Uploaded || res.Sync.Seq != 2 || res.Data.LedgerVersion != 3 {
 		t.Fatalf("第三台 = %+v（%v）", res, err)
 	}
@@ -167,7 +172,7 @@ func TestWriteWithSyncBuildsOnTheCloudLedgerAndUploads(t *testing.T) {
 	if len(h.subcategoriesNamed(t, "便當")) != 1 || len(h.subcategoriesNamed(t, "早午餐")) != 1 {
 		t.Error("雲端最新快照必須同時包含兩台裝置的寫入")
 	}
-	if out := h.mustRun(t, "categories", "add", "--sync", "--category", "food", "--name", "下午茶", "--icon", "utensils", "--swatch", "1"); !strings.Contains(out, "已上傳快照 seq=3") {
+	if out := h.mustRun(t, "subcategory", "add", "--sync", "--category", "food", "--name", "下午茶", "--icon", "utensils", "--swatch", "1"); !strings.Contains(out, "已上傳快照 seq=3") {
 		t.Errorf("文字模式 = %q", out)
 	}
 }
@@ -191,6 +196,7 @@ func TestWriteStopsBeforeCommitWhenPullFails(t *testing.T) {
 		{"憑證讀不到", func(_ *testing.T, h *writeHarness) { h.credStore = lockedCredStore{h.creds} }, "SYNC_STATE_UNKNOWN", 1},
 		{"狀態不明", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
+			h.mustRun(t, "status")
 			breakSyncState(t, h.cliHarness)
 		}, "SYNC_STATE_UNKNOWN", 1},
 	}
@@ -267,7 +273,7 @@ func TestWriteReportsPartialWhenPushFailsAfterCommit(t *testing.T) {
 					return
 				}
 				env := h.mustPartial(t, tc.code, bentoFlags("--sync")...)
-				var data cliproto.AddSubcategoryResult
+				var data cliproto.SubcategoryAddResult
 				if err := json.Unmarshal(env.Data, &data); err != nil {
 					t.Fatal(err)
 				}

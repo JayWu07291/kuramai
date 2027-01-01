@@ -40,7 +40,7 @@ func (e *partialError) Unwrap() error { return e.err }
 
 func (e *partialError) protoError() *cliproto.Error {
 	if e.result.sync != nil && e.result.sync.Error != nil {
-		return cliproto.NewError(cliproto.CodeSyncIncomplete, e.notice)
+		return redactError(cliproto.NewError(cliproto.CodeSyncIncomplete, e.notice))
 	}
 	return protoError(e.err)
 }
@@ -55,15 +55,15 @@ func (c *cli) emit(r result) { c.result = r }
 
 func (c *cli) finish(err error) int {
 	if c.unparsed.jsonMode(c.json) {
-		env := c.envelope(err)
+		env := redactEnvelope(c.envelope(err))
 		if werr := env.Write(c.stdout); werr != nil && env.Outcome == cliproto.OutcomeOK {
 			return exitErr
 		}
 		return env.ExitCode()
 	}
-	c.d.stdout, c.d.stderr = c.stdout, c.stderr
-	_, _ = c.usageOut.WriteTo(c.stdout)
-	_, _ = c.usageErr.WriteTo(c.stderr)
+	c.d.stdout, c.d.stderr = c.stdout, redactingWriter{c.stderr}
+	_, _ = c.usageOut.WriteTo(c.d.stdout)
+	_, _ = c.usageErr.WriteTo(c.d.stderr)
 	return c.finishText(err)
 }
 

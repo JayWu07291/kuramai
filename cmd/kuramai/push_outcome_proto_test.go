@@ -18,7 +18,7 @@ func (h *writeHarness) loseTheRaceAndTheSyncState(t *testing.T, key string) {
 
 func TestPushKeepsTheDivergenceWhenTheSyncStateCannotBeSaved(t *testing.T) {
 	const first, second = "snapshots/0000000001.enc", "snapshots/0000000002.enc"
-	t.Run("categories add", func(t *testing.T) {
+	t.Run("subcategory add", func(t *testing.T) {
 		h := newWriteHarness(t)
 		h.pair(t)
 		h.loseTheRaceAndTheSyncState(t, first)
@@ -80,7 +80,7 @@ func TestTextNeverDeniesAnUploadTheCloudAccepted(t *testing.T) {
 		args func(*testing.T) []string
 		want string
 	}{
-		{"categories add", func(*testing.T) []string { return bentoFlags("--sync") }, "已新增子類別 便當"},
+		{"subcategory add", func(*testing.T) []string { return bentoFlags("--sync") }, "已新增子類別 便當"},
 		{"import simple-accounting", func(t *testing.T) []string {
 			return simpleArgs(simpleSource(t, simpleCSV, simpleMap), "--sync")
 		}, "已匯入 3 筆交易"},

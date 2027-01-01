@@ -10,13 +10,13 @@ import (
 
 func TestAFlagValueThatLooksLikeTheJSONFlagKeepsTheOutputMode(t *testing.T) {
 	add := func(name string) []string {
-		return []string{"categories", "add", "--env", "test", "--category", "food", "--name", name, "--icon", "utensils", "--swatch", "1"}
+		return []string{"subcategory", "add", "--env", "test", "--category", "food", "--name", name, "--icon", "utensils", "--swatch", "1"}
 	}
 	t.Run("值是 --json=false 時仍輸出 JSON", func(t *testing.T) {
 		h := newHarness(t)
 		code, out, errOut := h.run(append([]string{"--json"}, add("--json=false")...)...)
 		env := mustEnvelope(t, code, out, errOut)
-		var data cliproto.AddSubcategoryResult
+		var data cliproto.SubcategoryAddResult
 		if err := json.Unmarshal(env.Data, &data); err != nil || code != 0 || data.Subcategory.Name != "--json=false" {
 			t.Fatalf("= %d %s（%v）", code, out, err)
 		}
@@ -76,14 +76,14 @@ func TestFlagParseErrorsAreInTraditionalChinese(t *testing.T) {
 	}{
 		{[]string{"version", "--bad", "--json"}, "不認得的旗標：--bad"},
 		{[]string{"version", "--json", "---bad"}, "旗標格式錯誤：---bad"},
-		{[]string{"list", "--json", "--month"}, "旗標 --month 缺少值"},
-		{[]string{"list", "--json", "--limit", "x"}, `旗標 --limit 的值 "x" 無效：格式不正確`},
-		{[]string{"list", "--json", "--limit", "99999999999999999999"}, `旗標 --limit 的值 "99999999999999999999" 無效：超出範圍`},
-		{[]string{"list", "--json", "--sync=maybe"}, `旗標 --sync 必須是布林值，收到 "maybe"`},
-		{[]string{"list", "--json=maybe"}, `旗標 --json 必須是布林值，收到 "maybe"`},
-		{[]string{"--json=maybe", "list"}, `--json 必須是布林值，收到 "maybe"`},
-		{[]string{"list", "--json", "--env", "staging"}, `旗標 --env 的值 "staging" 無效：--env 必須是 prod 或 test，收到 "staging"`},
-		{[]string{"categories", "add", "--json", "--expected-version", "-1"}, `旗標 --expected-version 的值 "-1" 無效：必須是 0 以上的整數`},
+		{[]string{"tx", "list", "--json", "--month"}, "旗標 --month 缺少值"},
+		{[]string{"tx", "list", "--json", "--limit", "x"}, `旗標 --limit 的值 "x" 無效：格式不正確`},
+		{[]string{"tx", "list", "--json", "--limit", "99999999999999999999"}, `旗標 --limit 的值 "99999999999999999999" 無效：超出範圍`},
+		{[]string{"tx", "list", "--json", "--sync=maybe"}, `旗標 --sync 必須是布林值，收到 "maybe"`},
+		{[]string{"tx", "list", "--json=maybe"}, `旗標 --json 必須是布林值，收到 "maybe"`},
+		{[]string{"--json=maybe", "tx", "list"}, `--json 必須是布林值，收到 "maybe"`},
+		{[]string{"tx", "list", "--json", "--env", "staging"}, `旗標 --env 的值 "staging" 無效：--env 必須是 prod 或 test，收到 "staging"`},
+		{[]string{"subcategory", "add", "--json", "--expected-version", "-1"}, `旗標 --expected-version 的值 "-1" 無效：必須是 0 以上的整數`},
 	} {
 		code, out, errOut := h.run(tc.args...)
 		env := mustEnvelope(t, code, out, errOut)

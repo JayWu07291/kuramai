@@ -161,7 +161,7 @@ func TestEverySyncAndLedgerErrorMapsToAStableCode(t *testing.T) {
 		"ErrVersionConflict":        {kuramaisync.ErrVersionConflict, "conflict", "VERSION_CONFLICT", 1},
 	}
 	ledgerErrors := map[string]mapping{
-		"ErrNotFound":               {view.ErrNotFound, "internal", "INTERNAL_ERROR", 1},
+		"ErrNotFound":               {view.ErrNotFound, "missing", "NOT_FOUND", 1},
 		"ErrUnsupportedUserVersion": {view.ErrUnsupportedUserVersion, "internal", "UNSUPPORTED_SCHEMA", 1},
 		"ErrVersionConflict":        {view.ErrVersionConflict, "conflict", "VERSION_CONFLICT", 1},
 	}

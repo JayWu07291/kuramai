@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 type Outcome string
 

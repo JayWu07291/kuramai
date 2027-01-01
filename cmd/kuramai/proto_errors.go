@@ -68,6 +68,7 @@ var sentinelErrors = []struct {
 	{kuramaisync.ErrInvalidPairing, cliproto.CodeInvalidPairing, "配對字串無效"},
 	{kuramaisync.ErrObjectNotFound, cliproto.CodeSnapshotNotFound, "雲端沒有這份快照"},
 	{kuramaisync.ErrNotPaired, cliproto.CodeSyncNotPaired, "這個環境尚未配對"},
+	{view.ErrNotFound, cliproto.CodeNotFound, "找不到指定的資料"},
 	{view.ErrVersionConflict, cliproto.CodeVersionConflict, "帳本版本已經改變"},
 	{view.ErrUnsupportedUserVersion, cliproto.CodeUnsupportedSchema, "帳本格式比這版 kuramai 新"},
 	{kuramaisync.ErrStateUnknown, cliproto.CodeSyncStateUnknown, "同步狀態不明"},
@@ -81,7 +82,9 @@ func classifyExit(err error) int {
 	return protoError(err).ExitCode()
 }
 
-func protoError(err error) *cliproto.Error {
+func protoError(err error) *cliproto.Error { return redactError(classifyError(err)) }
+
+func classifyError(err error) *cliproto.Error {
 	var usage usageError
 	if errors.As(err, &usage) {
 		return cliproto.NewError(cliproto.CodeUsage, err.Error())

@@ -45,6 +45,7 @@ func TestImportSimpleAccountingWritesLocallyByDefault(t *testing.T) {
 		}},
 		{"狀態不明", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
+			h.mustRun(t, "status")
 			breakSyncState(t, h.cliHarness)
 		}},
 	}
@@ -205,6 +206,7 @@ func TestSimpleAccountingSyncStopsBeforeWritingWhenPullFails(t *testing.T) {
 		}, cliproto.CodeSyncAuthFailed, 4},
 		{"狀態不明", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
+			h.mustRun(t, "status")
 			breakSyncState(t, h.cliHarness)
 		}, cliproto.CodeSyncStateUnknown, 1},
 	}

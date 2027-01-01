@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func (noopRates) MarketRate(context.Context, string, string) (rules.Rate, error)
 
 func TestVersionAndHelpNeedNoEnv(t *testing.T) {
 	h := newHarness(t)
-	for _, args := range [][]string{{"version"}, {"help"}, {"--help"}, {"-h"}} {
+	for _, args := range [][]string{{"version"}, {"meta"}, {"help"}, {"--help"}, {"-h"}} {
 		code, out, errOut := h.run(args...)
 		if code != exitOK {
 			t.Errorf("run(%v) = %d, want 0 (stderr=%s)", args, code, errOut)
@@ -106,6 +107,16 @@ func TestVersionAndHelpNeedNoEnv(t *testing.T) {
 	}
 }
 
+func TestEnvFlagHelpSaysWhetherTheCommandNeedsIt(t *testing.T) {
+	h := newHarness(t)
+	for cmd, optional := range map[string]bool{"version": true, "meta": true, "status": false, "sync": false} {
+		_, _, errOut := h.run(cmd, "-h")
+		if strings.Contains(errOut, "目標環境：prod 或 test（此指令免指定）") != optional || strings.Contains(errOut, "必填，不讀環境變數") == optional {
+			t.Errorf("%s -h = %q", cmd, errOut)
+		}
+	}
+}
+
 func TestEnvFlagIsMandatoryNeverReadsEnvVarAndWorksBeforeOrAfterSubcommand(t *testing.T) {
 	t.Setenv("KURAMAI_ENV", "test")
 	t.Setenv("ENV", "test")
@@ -113,12 +124,12 @@ func TestEnvFlagIsMandatoryNeverReadsEnvVarAndWorksBeforeOrAfterSubcommand(t *te
 
 	badCases := [][]string{
 		{},
-		{"list"},
+		{"tx", "list"},
 		{"status"},
 		{"sync"},
-		{"--env", "staging", "list"},
-		{"--env", "test", "--env", "prod", "list"},
-		{"--env", "test", "list", "--env", "prod"},
+		{"--env", "staging", "tx", "list"},
+		{"--env", "test", "--env", "prod", "tx", "list"},
+		{"--env", "test", "tx", "list", "--env", "prod"},
 		{"--env", "test", "unknown-cmd"},
 	}
 	for _, args := range badCases {
@@ -126,6 +137,10 @@ func TestEnvFlagIsMandatoryNeverReadsEnvVarAndWorksBeforeOrAfterSubcommand(t *te
 		if code != exitUsage {
 			t.Errorf("run(%v) = %d, want %d (stderr=%s)", args, code, exitUsage, errOut)
 		}
+	}
+
+	if _, _, errOut := h.run("--env", "test", "tx", "list", "--env", "prod"); !strings.Contains(errOut, "--env 重複指定了不同的環境：test 與 prod") {
+		t.Errorf("環境衝突的 stderr = %q", errOut)
 	}
 
 	goodCases := [][]string{
@@ -181,9 +196,9 @@ func TestInitPairAndRotateKeyFlow(t *testing.T) {
 	}
 
 	beforeEntries, _ := os.ReadDir(h.dir)
-	code, pairOut, errOut := h.run("pair", "--env", "test")
+	code, pairOut, errOut := h.run("pair", "show", "--env", "test")
 	if code != exitOK {
-		t.Fatalf("pair = %d, stderr=%s", code, errOut)
+		t.Fatalf("pair show = %d, stderr=%s", code, errOut)
 	}
 	afterEntries, _ := os.ReadDir(h.dir)
 	if len(afterEntries) != len(beforeEntries) {
@@ -332,7 +347,7 @@ func saveCash() rules.Change {
 	return rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "cash", Name: "現金", Kind: rules.AccountCash, Currency: "TWD", Icon: "wallet"}}
 }
 
-func TestSyncPullFillRatesPushNoRecurringAndSeparateEnvStates(t *testing.T) {
+func TestSyncPullsGeneratesRecurringFillsRatesPushesAndSeparatesEnvStates(t *testing.T) {
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 
@@ -378,7 +393,7 @@ func TestSyncPullFillRatesPushNoRecurringAndSeparateEnvStates(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("sync = %d, stderr=%s", code, errOut)
 	}
-	if !strings.Contains(out, "補算外幣=1") || !strings.Contains(out, "seq=1") {
+	if !strings.Contains(out, "定期交易=1，補算外幣=1") || !strings.Contains(out, "seq=1") {
 		t.Errorf("sync 輸出不符預期：%s", out)
 	}
 
@@ -391,10 +406,14 @@ func TestSyncPullFillRatesPushNoRecurringAndSeparateEnvStates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var scheduled []string
 	for _, tx := range txs {
 		if tx.Row.RecurringID != nil {
-			t.Errorf("kuramai sync 不得產生定期交易，但出現 %s", tx.Row.ID)
+			scheduled = append(scheduled, tx.Row.Date)
 		}
+	}
+	if !slices.Equal(scheduled, []string{"2026-11-05"}) {
+		t.Errorf("sync 產生的定期交易在 %v，要 2026-11-05 一筆", scheduled)
 	}
 	_ = s.Close()
 
@@ -524,24 +543,21 @@ func TestSyncDivergenceResolveAndSnapshotsRestoreWithRecoveryKey(t *testing.T) {
 		t.Fatalf("use-remote 後交易不符：%+v", txs)
 	}
 
-	code, snapOut, errOut := h.run("snapshots", "list", "--env", "test")
+	code, snapOut, errOut := h.run("snapshot", "list", "--env", "test")
 	if code != exitOK {
-		t.Fatalf("snapshots list = %d, stderr=%s", code, errOut)
+		t.Fatalf("snapshot list = %d, stderr=%s", code, errOut)
 	}
 	if !strings.Contains(snapOut, "seq=1") || !strings.Contains(snapOut, "seq=3") {
-		t.Errorf("snapshots list 輸出不完整：%s", snapOut)
-	}
-	if code, snapAliasOut, errOut := h.run("snapshots", "--env", "test"); code != exitOK || snapAliasOut != snapOut {
-		t.Errorf("snapshots 別名輸出不符：code=%d err=%s", code, errOut)
+		t.Errorf("snapshot list 輸出不完整：%s", snapOut)
 	}
 
-	if code, _, _ := h.run("snapshots", "restore", "--env", "test", "--seq", "1"); code != exitErr {
+	if code, _, _ := h.run("snapshot", "restore", "--env", "test", "--seq", "1"); code != exitErr {
 		t.Errorf("還原舊金鑰快照缺 recovery-key 應回 %d，收到 %d", exitErr, code)
 	}
-	if code, _, _ := h.run("snapshots", "restore", "--env", "test", "--seq", "1", "--recovery-key", "test-bad-key"); code != exitUsage {
+	if code, _, _ := h.run("snapshot", "restore", "--env", "test", "--seq", "1", "--recovery-key", "test-bad-key"); code != exitUsage {
 		t.Errorf("還原快照帶壞 recovery-key 應回 %d，收到 %d", exitUsage, code)
 	}
-	if code, _, errOut := h.run("snapshots", "restore", "--env", "test", "--seq", "1", "--recovery-key", oldRecKey); code != exitOK {
+	if code, _, errOut := h.run("snapshot", "restore", "--env", "test", "--seq", "1", "--recovery-key", oldRecKey); code != exitOK {
 		t.Fatalf("還原舊金鑰快照 = %d, stderr=%s", code, errOut)
 	}
 	s = openTestStore(t, filepath.Join(h.dir, "test.db"))
@@ -638,13 +654,13 @@ func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing
 	h := newHarness(t)
 	h.rates = failIfCalledRates{t: t}
 
-	if code, _, errOut := h.run("list", "--env", "test"); code != exitOK {
+	if code, _, errOut := h.run("tx", "list", "--env", "test"); code != exitOK {
 		t.Fatalf("空帳本 list = %d, stderr=%s", code, errOut)
 	}
-	if code, _, _ := h.run("list", "--env", "test", "--month", "bad-month"); code != exitUsage {
+	if code, _, _ := h.run("tx", "list", "--env", "test", "--month", "bad-month"); code != exitUsage {
 		t.Errorf("壞 month 應回 %d，收到 %d", exitUsage, code)
 	}
-	if code, _, _ := h.run("list", "--env", "test", "--limit", "0"); code != exitUsage {
+	if code, _, _ := h.run("tx", "list", "--env", "test", "--limit", "0"); code != exitUsage {
 		t.Errorf("limit 0 應回 %d，收到 %d", exitUsage, code)
 	}
 
@@ -680,7 +696,7 @@ func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing
 	}
 	srv.Put("snapshots/0000000001.enc", r2fake.Object{Body: blob, LastModified: h.now})
 
-	code, out, errOut := h.run("list", "--env", "test")
+	code, out, errOut := h.run("tx", "list", "--env", "test")
 	if code != exitOK {
 		t.Fatalf("list local = %d, stderr=%s", code, errOut)
 	}
@@ -691,7 +707,7 @@ func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing
 		t.Errorf("未拉取前不應看到遠端交易：%s", out)
 	}
 
-	code, out, errOut = h.run("list", "--env", "test", "--sync", "--month", "2026-11")
+	code, out, errOut = h.run("tx", "list", "--env", "test", "--sync", "--month", "2026-11")
 	if code != exitOK {
 		t.Fatalf("list --sync = %d, stderr=%s", code, errOut)
 	}
@@ -712,27 +728,23 @@ func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing
 		t.Errorf("status 輸出不符：%s", stOut)
 	}
 
-	code, catOut, errOut := h.run("categories", "list", "--env", "test", "--sync")
+	code, catOut, errOut := h.run("category", "list", "--env", "test", "--sync")
 	if code != exitOK {
-		t.Fatalf("categories list --sync = %d, stderr=%s", code, errOut)
+		t.Fatalf("category list --sync = %d, stderr=%s", code, errOut)
 	}
 	if !strings.Contains(catOut, "飲食") || !strings.Contains(catOut, "早餐") {
-		t.Errorf("categories list 輸出不完整：%s", catOut)
-	}
-	code, aliasOut, errOut := h.run("category", "list", "--env", "test")
-	if code != exitOK || aliasOut != catOut {
-		t.Errorf("category list 別名輸出不符：code=%d err=%s", code, errOut)
+		t.Errorf("category list 輸出不完整：%s", catOut)
 	}
 }
 
-func TestCategoriesAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T) {
+func TestSubcategoryAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T) {
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
 
-	if code, _, _ := h.run("categories", "add", "--env", "test", "--sync",
+	if code, _, _ := h.run("subcategory", "add", "--env", "test", "--sync",
 		"--category", "飲食", "--name", "咖啡廳", "--icon", "coffee", "--swatch", "1"); code != exitErr {
-		t.Fatalf("未配對 categories add --sync 應回 %d，收到 %d", exitErr, code)
+		t.Fatalf("未配對 subcategory add --sync 應回 %d，收到 %d", exitErr, code)
 	}
 
 	if code, _, errOut := h.run("init", "--env", "test",
@@ -741,26 +753,26 @@ func TestCategoriesAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T) 
 		t.Fatalf("init = %d, stderr=%s", code, errOut)
 	}
 
-	if code, _, errOut := h.run("categories", "add", "--env", "test",
+	if code, _, errOut := h.run("subcategory", "add", "--env", "test",
 		"--category", "其他", "--name", "獎金", "--icon", "award", "--swatch", "7"); code != exitUsage {
 		t.Fatalf("同名「其他」缺 --kind 應回 %d，收到 %d (stderr=%s)", exitUsage, code, errOut)
 	}
 
-	if code, _, _ := h.run("category", "add", "--env", "test",
+	if code, _, _ := h.run("subcategory", "add", "--env", "test",
 		"--category", "飲食", "--name", "咖啡廳", "--icon", "coffee", "--swatch", "11"); code != exitUsage {
 		t.Fatalf("swatch 11 應回 %d，收到 %d", exitUsage, code)
 	}
 
-	code, out, errOut := h.run("category", "add", "--env", "test", "--sync",
+	code, out, errOut := h.run("subcategory", "add", "--env", "test", "--sync",
 		"--category", "其他", "--kind", "income", "--name", "獎金", "--icon", "award", "--swatch", "7")
 	if code != exitOK {
-		t.Fatalf("category add = %d, stderr=%s", code, errOut)
+		t.Fatalf("subcategory add = %d, stderr=%s", code, errOut)
 	}
 	if !strings.Contains(out, "獎金") {
-		t.Errorf("category add 輸出缺少新子類別名稱：%s", out)
+		t.Errorf("subcategory add 輸出缺少新子類別名稱：%s", out)
 	}
 	if keys := srv.Keys(); len(keys) != 1 || keys[0] != "snapshots/0000000001.enc" {
-		t.Fatalf("category add --sync 後應上傳 1 份快照，遠端為 %v", keys)
+		t.Fatalf("subcategory add --sync 後應上傳 1 份快照，遠端為 %v", keys)
 	}
 
 	s := openTestStore(t, filepath.Join(h.dir, "test.db"))
@@ -779,7 +791,7 @@ func TestCategoriesAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T) 
 		t.Errorf("找不到新增的收入子類別「獎金」（SortOrder=4, Swatch=7）：%+v", set.Subcategories)
 	}
 
-	if code, _, _ := h.run("categories", "add", "--env", "test",
+	if code, _, _ := h.run("subcategory", "add", "--env", "test",
 		"--category", "other-income", "--name", "獎金", "--icon", "award", "--swatch", "7"); code != exitUsage {
 		t.Errorf("重複子類別名稱應回 %d，收到 %d", exitUsage, code)
 	}
@@ -867,11 +879,11 @@ func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.
 		"--access-key", "test-access", "--secret-key", "test-secret"); code != exitOK {
 		t.Fatalf("fresh init = %d, stderr=%s", code, errOut)
 	}
-	if code, _, errOut := fresh.run("snapshots", "list", "--env", "test"); code != exitOK {
-		t.Fatalf("fresh snapshots list = %d, stderr=%s", code, errOut)
+	if code, _, errOut := fresh.run("snapshot", "list", "--env", "test"); code != exitOK {
+		t.Fatalf("fresh snapshot list = %d, stderr=%s", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(fresh.dir, "test.db")); !os.IsNotExist(err) {
-		t.Errorf("snapshots list 不得建立本機 .db 檔")
+		t.Errorf("snapshot list 不得建立本機 .db 檔")
 	}
 }
 
@@ -960,7 +972,7 @@ func TestSyncingAnInitialLedgerUploadsNothingAndWritesNoState(t *testing.T) {
 
 	for range 2 {
 		code, out, errOut := h.run("sync", "--env", "test")
-		if code != exitOK || out != "同步完成（test）：拉取更新=false，補算外幣=0，上傳=false（seq=0）\n" {
+		if code != exitOK || out != "同步完成（test）：拉取更新=false，定期交易=0，補算外幣=0，上傳=false（seq=0）\n" {
 			t.Fatalf("初始帳本 sync = %d, stdout=%q, stderr=%q", code, out, errOut)
 		}
 		if keys := srv.Keys(); len(keys) != 0 {

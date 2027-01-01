@@ -57,7 +57,7 @@ func mustEnvelope(t *testing.T, code int, out, errOut string) cliproto.Envelope 
 	if _, hasData := keys["data"]; hasData == (env.Outcome == cliproto.OutcomeError) {
 		t.Errorf("outcome %s 的 data 存在=%t：%s", env.Outcome, hasData, out)
 	}
-	if env.ProtocolVersion != 1 {
+	if env.ProtocolVersion != 2 {
 		t.Errorf("protocol_version = %d", env.ProtocolVersion)
 	}
 	if env.ExitCode() != code {
@@ -115,24 +115,40 @@ func TestJSONUsageErrorsPrintOneEnvelopeAndNoStderr(t *testing.T) {
 		{"status", "--json", "--env"},
 		{"--env", "--json"},
 		{"status", "--json"},
-		{"list", "--json"},
-		{"list", "--limit", "x", "--env", "test", "--json"},
+		{"tx", "list", "--json"},
+		{"tx", "list", "--limit", "x", "--env", "test", "--json"},
+		{"list", "--env", "test", "--json"},
+		{"categories", "list", "--env", "test", "--json"},
+		{"snapshots", "list", "--env", "test", "--json"},
+		{"tx", "--env", "test", "--json"},
+		{"tx", "nope", "--env", "test", "--json"},
 		{"sync", "--json"},
 		{"init", "--json"},
 		{"pair", "--json"},
+		{"pair", "--env", "test", "--json"},
+		{"pair", "show", "--json"},
+		{"pair", "join", "--json"},
+		{"pair", "remove", "--json"},
 		{"rotate-key", "--json"},
 		{"backup", "--json"},
-		{"snapshots", "--json"},
-		{"snapshots", "--json", "list"},
-		{"snapshots", "restore", "--json"},
-		{"snapshots", "nope", "--json"},
+		{"snapshot", "--json"},
+		{"snapshot", "--env", "test", "--json"},
+		{"snapshot", "--json", "list"},
+		{"snapshot", "restore", "--json"},
+		{"snapshot", "nope", "--json"},
 		{"export", "--json"},
 		{"export", "csv", "--json"},
-		{"categories", "--json"},
-		{"categories", "--json", "list"},
-		{"category", "list", "--json"},
-		{"categories", "add", "--json"},
-		{"categories", "--nope", "--json"},
+		{"category", "--json"},
+		{"category", "--json", "list"},
+		{"category", "add", "--env", "test", "--json"},
+		{"category", "--nope", "--json"},
+		{"subcategory", "--json"},
+		{"subcategory", "add", "--json"},
+		{"subcategory", "list", "--env", "test", "--json"},
+		{"rate", "--json"},
+		{"rate", "get", "--json"},
+		{"rate", "fill", "--json"},
+		{"meta", "extra", "--json"},
 		{"import", "--json"},
 		{"import", "--json", "simple-accounting"},
 		{"import", "prepared", "--json"},
@@ -151,7 +167,7 @@ func TestJSONHelpIsStillOneEnvelope(t *testing.T) {
 	h := newHarness(t)
 	for _, args := range [][]string{
 		{"--json", "--help"}, {"help", "--json"}, {"--json", "help"}, {"version", "--json", "-h"},
-		{"categories", "--json", "-h"}, {"list", "-h", "--json"},
+		{"category", "--json", "-h"}, {"pair", "--help", "--json"}, {"meta", "-h", "--json"}, {"tx", "list", "-h", "--json"},
 	} {
 		code, out, errOut := h.run(args...)
 		env := mustEnvelope(t, code, out, errOut)
@@ -212,7 +228,7 @@ func TestReadInputFromFileOrStdin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.stdin = strings.NewReader(tc.stdin)
-			code, out, errOut := h.run(append([]string{"categories", "add", "--env", "test", "--json"}, tc.args...)...)
+			code, out, errOut := h.run(append([]string{"subcategory", "add", "--env", "test", "--json"}, tc.args...)...)
 			env := mustEnvelope(t, code, out, errOut)
 			if code != tc.code || (code == 2 && env.Error.Code != cliproto.CodeUsage) {
 				t.Fatalf("= %d %s，要 %d", code, out, tc.code)

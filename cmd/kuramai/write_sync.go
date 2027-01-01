@@ -35,7 +35,33 @@ func newSyncFailure(ctx context.Context, ec *envContext, err error, info *kurama
 	return &syncFailure{err: err, divergence: info}
 }
 
+func (e *envContext) syncState() (kuramaisync.SyncState, error) {
+	st, err := e.coord.State()
+	if err == nil && st.SyncedLedgerVersion < 0 {
+		err = fmt.Errorf("%w：synced_ledger_version=%d", kuramaisync.ErrStateUnknown, st.SyncedLedgerVersion)
+	}
+	return st, err
+}
+
+func (e *envContext) ensureSyncStateMatchesLedger(ctx context.Context) error {
+	version, err := e.store.LedgerVersion(ctx)
+	if err != nil || version != 0 {
+		return err
+	}
+	st, err := e.syncState()
+	if err != nil {
+		return newSyncFailure(ctx, e, err, nil)
+	}
+	if st.SyncedLedgerVersion == 0 {
+		return nil
+	}
+	return removeSyncState(e.stateFile)
+}
+
 func pull(ctx context.Context, ec *envContext) (kuramaisync.PullResult, error) {
+	if err := ec.ensureSyncStateMatchesLedger(ctx); err != nil {
+		return kuramaisync.PullResult{}, err
+	}
 	res, err := ec.coord.Pull(ctx)
 	if err != nil {
 		return res, newSyncFailure(ctx, ec, err, res.Divergence)
@@ -44,6 +70,9 @@ func pull(ctx context.Context, ec *envContext) (kuramaisync.PullResult, error) {
 }
 
 func push(ctx context.Context, ec *envContext, uploaded *bool, seq *uint64) error {
+	if err := ec.ensureSyncStateMatchesLedger(ctx); err != nil {
+		return err
+	}
 	pushed, err := ec.coord.Push(ctx)
 	*uploaded = pushed.Uploaded
 	if pushed.Seq > 0 {

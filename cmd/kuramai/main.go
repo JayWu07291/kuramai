@@ -171,7 +171,7 @@ func (c *cli) printErrorHint(err error) {
 	}
 	switch {
 	case errors.Is(err, kuramaisync.ErrNotPaired):
-		_, _ = fmt.Fprintf(c.d.stderr, "提示：%s 環境尚未配對憑證，請先執行 kuramai init --env %s。\n", env, env)
+		_, _ = fmt.Fprintf(c.d.stderr, "提示：%s 環境尚未配對憑證，請先執行 kuramai init --env %s，或執行 kuramai pair join --env %s --pair-string - 匯入配對字串。\n", env, env, env)
 	case errors.Is(err, kuramaisync.ErrAuthFailed):
 		_, _ = fmt.Fprintf(c.d.stderr, "提示：R2 憑證驗證失敗（403），本機帳本已保留。請執行 kuramai rotate-key --env %s --access-key <ID> --secret-key <SECRET> 更新憑證。\n", env)
 	}
@@ -184,31 +184,69 @@ func (c *cli) dispatch(ctx context.Context, subcmd string, args []string) error 
 		return flag.ErrHelp
 	case "version":
 		return c.runVersion(args)
+	case "meta":
+		return c.runMeta(args)
 	case "init":
 		return c.runInit(ctx, args)
 	case "pair":
-		return c.runPair(ctx, args)
+		return c.runResource(ctx, "pair", args,
+			action{"show", c.runPairShow}, action{"join", c.runPairJoin}, action{"remove", c.runPairRemove})
 	case "rotate-key":
 		return c.runRotateKey(ctx, args)
 	case "sync":
 		return c.runSync(ctx, args)
-	case "snapshots":
-		return c.runSnapshots(ctx, args)
+	case "snapshot":
+		return c.runResource(ctx, "snapshot", args,
+			action{"list", c.runSnapshotList}, action{"restore", c.runSnapshotRestore})
 	case "backup":
 		return c.runBackup(ctx, args)
 	case "export":
 		return c.runExport(ctx, args)
 	case "import":
 		return c.runImport(ctx, args)
-	case "list":
-		return c.runList(ctx, args)
+	case "tx":
+		return c.runResource(ctx, "tx", args, action{"list", c.runTxList})
+	case "category":
+		return c.runResource(ctx, "category", args, action{"list", c.runCategoryList})
+	case "subcategory":
+		return c.runResource(ctx, "subcategory", args, action{"add", c.runSubcategoryAdd})
+	case "rate":
+		return c.runResource(ctx, "rate", args, action{"get", c.runRateGet}, action{"fill", c.runRateFill})
 	case "status":
 		return c.runStatus(ctx, args)
-	case "categories", "category":
-		return c.runCategories(ctx, args)
 	default:
 		return usageErrorf("不認得的子指令 %q（執行 kuramai help 查看可用指令）", subcmd)
 	}
+}
+
+type action struct {
+	name string
+	run  func(context.Context, []string) error
+}
+
+func (c *cli) runResource(ctx context.Context, resource string, args []string, actions ...action) error {
+	rest, help, err := c.consumeLeadingGlobals(args)
+	if err != nil {
+		return err
+	}
+	names := make([]string, len(actions))
+	for i, a := range actions {
+		names[i] = a.name
+	}
+	usage := fmt.Sprintf("用法：kuramai %s <%s> --env prod|test [旗標]", resource, strings.Join(names, "|"))
+	if help {
+		_, _ = fmt.Fprintln(c.d.stdout, usage)
+		return flag.ErrHelp
+	}
+	if len(rest) == 0 {
+		return usageErrorf("%s 需要子指令（%s）", resource, usage)
+	}
+	for _, a := range actions {
+		if a.name == rest[0] {
+			return a.run(ctx, rest[1:])
+		}
+	}
+	return usageErrorf("%s 沒有這個子指令（%s）", resource, usage)
 }
 
 func (c *cli) newFlagSet(name string) *flag.FlagSet {
@@ -224,6 +262,12 @@ func (c *cli) newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
+func (c *cli) newEnvFreeFlagSet(name string) *flag.FlagSet {
+	fs := c.newFlagSet(name)
+	fs.Lookup("env").Usage = "目標環境：prod 或 test（此指令免指定）"
+	return fs
+}
+
 func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
 	if err := c.parseFlags(fs, args); err != nil {
 		return err
@@ -235,11 +279,12 @@ func (c *cli) parseWithEnv(fs *flag.FlagSet, args []string) error {
 }
 
 type envContext struct {
-	env    string
-	dbPath string
-	creds  kuramaisync.CredStore
-	store  *ledger.Store
-	coord  *kuramaisync.Coordinator
+	env       string
+	dbPath    string
+	stateFile string
+	creds     kuramaisync.CredStore
+	store     *ledger.Store
+	coord     *kuramaisync.Coordinator
 }
 
 func (c *cli) newCoordinator(dir string, credStore kuramaisync.CredStore, store kuramaisync.SnapshotStore) *kuramaisync.Coordinator {
@@ -248,11 +293,19 @@ func (c *cli) newCoordinator(dir string, credStore kuramaisync.CredStore, store 
 		Store:          store,
 		Creds:          credStore,
 		S3Factory:      c.d.s3Factory,
-		StateFile:      filepath.Join(dir, c.env.val+".sync_state.json"),
+		StateFile:      c.syncStateFile(dir),
 		MaxUserVersion: ledger.CurrentUserVersion,
 		Now:            c.d.now,
 		Rand:           c.d.rand,
 	})
+}
+
+func (c *cli) syncStateFile(dir string) string {
+	return filepath.Join(dir, c.env.val+".sync_state.json")
+}
+
+func (c *cli) ledgerFile(dir string) string {
+	return filepath.Join(dir, c.env.val+".db")
 }
 
 func (c *cli) openEnv(ctx context.Context) (*envContext, error) {
@@ -267,19 +320,51 @@ func (c *cli) openEnv(ctx context.Context) (*envContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	dbPath := filepath.Join(dir, c.env.val+".db")
+	dbPath := c.ledgerFile(dir)
+	if err := c.dropOrphanedSyncState(dir, dbPath); err != nil {
+		return nil, err
+	}
+	before, stateErr := c.newCoordinator(dir, credStore, nil).State()
 	defaults := rules.DefaultSettings()
 	store, err := ledger.Open(ctx, dbPath, ledger.OpenOptions{Defaults: &defaults})
 	if err != nil {
 		return nil, err
 	}
+	if stateErr == nil {
+		if err := c.dropSyncStateOfEmptyLedger(ctx, dir, store, before); err != nil {
+			return nil, errors.Join(err, store.Close())
+		}
+	}
 	return &envContext{
-		env:    c.env.val,
-		dbPath: dbPath,
-		creds:  credStore,
-		store:  store,
-		coord:  c.newCoordinator(dir, credStore, store),
+		env:       c.env.val,
+		dbPath:    dbPath,
+		stateFile: c.syncStateFile(dir),
+		creds:     credStore,
+		store:     store,
+		coord:     c.newCoordinator(dir, credStore, store),
 	}, nil
+}
+
+func (c *cli) dropOrphanedSyncState(dir, dbPath string) error {
+	if _, err := os.Stat(dbPath); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return removeSyncState(c.syncStateFile(dir))
+}
+
+func (c *cli) dropSyncStateOfEmptyLedger(ctx context.Context, dir string, store *ledger.Store, before kuramaisync.SyncState) error {
+	version, err := store.LedgerVersion(ctx)
+	if err != nil || version != 0 || before.SyncedLedgerVersion <= 0 {
+		return err
+	}
+	return removeSyncState(c.syncStateFile(dir))
+}
+
+func removeSyncState(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (e *envContext) close() {
@@ -294,20 +379,26 @@ func printRootHelp(w io.Writer) {
 免 --env 指令：
   version                                 顯示版本
   help                                    顯示說明
+  meta                                    輸出幣別、圖示、帳戶種類等規則常數
 
 須顯式指定 --env prod|test 指令：
   init                                    產生快照金鑰、儲存 R2 憑證並印出復原金鑰
-  pair                                    於終端機顯示配對 QR code 與配對字串
+  pair show                               於終端機顯示配對 QR code 與配對字串
+  pair join --pair-string -               從標準輸入匯入配對字串並拉取雲端帳本（可改用 --input <path|->；
+                                          直接把字串寫在指令裡會留在 shell 歷史）
+  pair remove                             解除配對，保留本機帳本
   rotate-key                              輪換快照加密金鑰（可選填新 R2 token）
-  sync [--resolve use-remote|force-push]  拉取、補算外幣並上傳快照
-  snapshots [list]                        列出遠端快照
-  snapshots restore --seq N               還原指定序號快照（可帶 --recovery-key）
+  sync [--resolve use-remote|force-push]  拉取、產生定期交易、補算外幣並上傳快照
+  snapshot list                           列出遠端快照
+  snapshot restore --seq N                還原指定序號快照（可帶 --recovery-key）
   backup --out <path>                     輸出完整本機 .db 備份檔
   export csv --out <path>                 輸出 UTF-8 無 BOM 之 12 欄交易 CSV
   import simple-accounting --file <csv> --map <json> [--preview | --sync]  預覽或原子匯入簡單記帳 CSV
   import prepared --file <json> [--preview | --sync]                       預覽或原子匯入前處理富欄位 JSON
-  list [--sync] [--month YYYY-MM] [--limit N]  列出交易
+  tx list [--sync] [--month YYYY-MM] [--limit N]  列出交易
   status [--sync]                         顯示同步與帳本狀態
-  categories list [--sync]                列出主類別與子類別（別名：category list）
-  categories add ... [--sync]             新增子類別，預設只寫本機（別名：category add）`)
+  category list [--sync]                  列出主類別與子類別
+  subcategory add ... [--sync]            新增子類別，預設只寫本機
+  rate get --currency <幣別> --date <YYYY-MM-DD>  查詢市場匯率（可改用 --input <path|-> 批次查詢）
+  rate fill [--sync]                      補算待補算交易，預設只寫本機`)
 }

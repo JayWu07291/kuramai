@@ -127,10 +127,10 @@ func TestInitJSONReportsCredentialSaveFailureWithoutData(t *testing.T) {
 	}
 }
 
-func TestPairJSONReturnsOnlyEnvAndPairString(t *testing.T) {
+func TestPairShowJSONReturnsOnlyEnvAndPairString(t *testing.T) {
 	h := newWriteHarness(t)
 	h.pair(t)
-	code, out, errOut := h.run("pair", "--env", "test", "--json")
+	code, out, errOut := h.run("pair", "show", "--env", "test", "--json")
 	env := mustEnvelope(t, code, out, errOut)
 	if keys := dataKeys(t, env); code != 0 || !slices.Equal(keys, []string{"env", "pair_string"}) {
 		t.Errorf("= %d %v", code, keys)
@@ -138,9 +138,9 @@ func TestPairJSONReturnsOnlyEnvAndPairString(t *testing.T) {
 	if strings.ContainsAny(out, "▀▄█") {
 		t.Errorf("--json 不得輸出 QR 圖形：%s", out)
 	}
-	res, err := h.client(t).Pair(context.Background())
+	res, err := h.client(t).PairShow(context.Background())
 	if err != nil || res.Outcome != cliproto.OutcomeOK || res.Data.Env != cliproto.EnvTest {
-		t.Fatalf("Pair() = %+v（%v）", res, err)
+		t.Fatalf("PairShow() = %+v（%v）", res, err)
 	}
 	stored, _ := h.creds.Load("test")
 	if creds, err := kuramaisync.DecodePair(res.Data.PairString, "test"); err != nil || creds.KeyID != stored.KeyID {
@@ -148,11 +148,11 @@ func TestPairJSONReturnsOnlyEnvAndPairString(t *testing.T) {
 	}
 }
 
-func TestClientPairWithoutCredentialsIsNotPaired(t *testing.T) {
-	_, err := newHarness(t).client(t).Pair(context.Background())
+func TestClientPairShowWithoutCredentialsIsNotPaired(t *testing.T) {
+	_, err := newHarness(t).client(t).PairShow(context.Background())
 	var perr *cliproto.Error
 	if !errors.As(err, &perr) || perr.Code != "SYNC_NOT_PAIRED" || perr.Category != "auth" || perr.ExitCode() != 1 {
-		t.Errorf("Pair() 錯誤 = %v", err)
+		t.Errorf("PairShow() 錯誤 = %v", err)
 	}
 }
 

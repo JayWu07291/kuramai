@@ -145,10 +145,10 @@ func TestQueryTextOutputIsUnchanged(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"list"}, listText},
-		{[]string{"list", "--month", "2020-01"}, listEmptyText},
+		{[]string{"tx", "list"}, listText},
+		{[]string{"tx", "list", "--month", "2020-01"}, listEmptyText},
 		{[]string{"status"}, statusText},
-		{[]string{"categories", "list"}, categoriesText},
+		{[]string{"category", "list"}, categoriesText},
 	} {
 		if code, out, errOut := h.run(append(tc.args, "--env", "test")...); code != 0 || out != tc.want || errOut != "" {
 			t.Errorf("%v = %d %q\n%s", tc.args, code, errOut, out)
@@ -179,13 +179,13 @@ func wantJSON(t *testing.T, got, want string) {
 
 func TestListJSONCarriesEveryTransactionField(t *testing.T) {
 	h := newHarness(t)
-	wantJSON(t, h.data(t, "list"), `{"ledger_version":0,"transactions":[]}`)
+	wantJSON(t, h.data(t, "tx", "list"), `{"ledger_version":0,"transactions":[]}`)
 
 	h.seedTransactions(t)
 	const electronics = `"category":{"id":"shopping","name":"消費"},"subcategory":{"id":"electronics","name":"3C"},"account":{"id":"bank","name":"銀行"},"to_account":null,
 "to_orig_currency":null,"to_orig_amount_milli":null,"to_account_delta_milli":null,"recurring_id":null,"scheduled_date":null,
 "created_at":"2026-11-12T04:00:00Z","updated_at":"2026-11-12T04:00:00Z"`
-	wantJSON(t, h.data(t, "list"), `{"ledger_version":1,"transactions":[
+	wantJSON(t, h.data(t, "tx", "list"), `{"ledger_version":1,"transactions":[
 {"id":"count","date":"2026-11-07","kind":"cash_count","item":"盤點","orig_currency":"TWD","orig_amount_milli":99500,
 "to_orig_currency":null,"to_orig_amount_milli":null,"account_delta_milli":-99500,"to_account_delta_milli":null,"subcat_amount_milli":99500,
 "market_rate":null,"is_estimate":false,"pending_fill":false,"actual_amount_milli":2800000,"payment_method":null,
@@ -223,21 +223,21 @@ func TestClientListPassesFilters(t *testing.T) {
 	client := h.client(t)
 	ctx := context.Background()
 
-	all, err := client.List(ctx, cliproto.ListRequest{})
+	all, err := client.TxList(ctx, cliproto.TxListRequest{})
 	if err != nil || len(all.Data.Transactions) != 7 || all.Data.LedgerVersion != 1 {
 		t.Fatalf("List() = %+v（%v）", all, err)
 	}
-	one, err := client.List(ctx, cliproto.ListRequest{Month: "2026-11", Limit: 1})
+	one, err := client.TxList(ctx, cliproto.TxListRequest{Month: "2026-11", Limit: 1})
 	if err != nil || len(one.Data.Transactions) != 1 || one.Data.Transactions[0].ID != "count" {
 		t.Errorf("Limit 1 = %+v（%v）", one, err)
 	}
-	none, err := client.List(ctx, cliproto.ListRequest{Month: "2020-01"})
+	none, err := client.TxList(ctx, cliproto.TxListRequest{Month: "2020-01"})
 	if err != nil || len(none.Data.Transactions) != 0 {
 		t.Errorf("2020-01 = %+v（%v）", none, err)
 	}
-	wantCode(t, errorOf(client.List(ctx, cliproto.ListRequest{Month: "bad"})), cliproto.CodeUsage)
-	wantCode(t, errorOf(client.List(ctx, cliproto.ListRequest{Limit: -1})), cliproto.CodeUsage)
-	wantCode(t, errorOf(client.List(ctx, cliproto.ListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
+	wantCode(t, errorOf(client.TxList(ctx, cliproto.TxListRequest{Month: "bad"})), cliproto.CodeUsage)
+	wantCode(t, errorOf(client.TxList(ctx, cliproto.TxListRequest{Limit: -1})), cliproto.CodeUsage)
+	wantCode(t, errorOf(client.TxList(ctx, cliproto.TxListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
 }
 
 func errorOf[T any](_ T, err error) error { return err }
@@ -253,14 +253,14 @@ func wantCode(t *testing.T, err error, code cliproto.Code) {
 func TestCategoriesListJSONCarriesArchivedAndSystemFlags(t *testing.T) {
 	h := newHarness(t)
 	h.seedTransactions(t)
-	res, err := h.client(t).CategoriesList(context.Background(), cliproto.CategoriesListRequest{})
+	res, err := h.client(t).CategoryList(context.Background(), cliproto.CategoryListRequest{})
 	if err != nil || res.Data.LedgerVersion != 1 || len(res.Data.Categories) != 13 {
-		t.Fatalf("CategoriesList() = %+v（%v）", res, err)
+		t.Fatalf("CategoryList() = %+v（%v）", res, err)
 	}
 	var data struct {
 		Categories []json.RawMessage `json:"categories"`
 	}
-	if err := json.Unmarshal([]byte(h.data(t, "categories", "list")), &data); err != nil {
+	if err := json.Unmarshal([]byte(h.data(t, "category", "list")), &data); err != nil {
 		t.Fatal(err)
 	}
 	wantJSON(t, string(data.Categories[5]), `{"id":"learning","kind":"expense","name":"學習","icon":"book-open","sort_order":6,"archived":true,"subcategories":[
@@ -272,7 +272,7 @@ func TestCategoriesListJSONCarriesArchivedAndSystemFlags(t *testing.T) {
 	if snacks.ID != "snacks" || !snacks.Archived || snacks.IsSystem || fx.ID != "fx-gain-loss" || !fx.IsSystem || fx.Archived {
 		t.Errorf("snacks = %+v，fx = %+v", snacks, fx)
 	}
-	wantCode(t, errorOf(h.client(t).CategoriesList(context.Background(), cliproto.CategoriesListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
+	wantCode(t, errorOf(h.client(t).CategoryList(context.Background(), cliproto.CategoryListRequest{Sync: true})), cliproto.CodeSyncNotPaired)
 }
 
 func TestStatusJSONReportsTheSyncState(t *testing.T) {
@@ -375,15 +375,15 @@ func TestLocalStatusSurvivesUnknownSyncState(t *testing.T) {
 	}
 }
 
-var bento = cliproto.AddSubcategoryRequest{Category: "飲食", Kind: "expense", Name: "便當", Icon: "utensils", Swatch: 1}
+var bento = cliproto.SubcategoryAddRequest{Category: "飲食", Kind: "expense", Name: "便當", Icon: "utensils", Swatch: 1}
 
 func bentoFlags(extra ...string) []string {
-	return append([]string{"categories", "add", "--env", "test", "--category", "飲食", "--name", "便當", "--icon", "utensils", "--swatch", "1"}, extra...)
+	return append([]string{"subcategory", "add", "--env", "test", "--category", "飲食", "--name", "便當", "--icon", "utensils", "--swatch", "1"}, extra...)
 }
 
 func (h *cliHarness) subcategoriesNamed(t *testing.T, name string) []cliproto.SubcategoryItem {
 	t.Helper()
-	res, err := h.client(t).CategoriesList(context.Background(), cliproto.CategoriesListRequest{})
+	res, err := h.client(t).CategoryList(context.Background(), cliproto.CategoryListRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func (h *cliHarness) subcategoriesNamed(t *testing.T, name string) []cliproto.Su
 	return out
 }
 
-func wantAdded(t *testing.T, h *cliHarness, got cliproto.AddSubcategoryResult, version int64) {
+func wantAdded(t *testing.T, h *cliHarness, got cliproto.SubcategoryAddResult, version int64) {
 	t.Helper()
 	want := cliproto.SubcategoryItem{ID: got.Subcategory.ID, CategoryID: "food", Kind: "expense", Name: "便當", Icon: "utensils", Swatch: 1, SortOrder: 7}
 	if got.LedgerVersion != version || got.Subcategory.ID == "" || got.Subcategory != want {
@@ -414,12 +414,12 @@ func TestCategoriesAddChecksTheExpectedVersion(t *testing.T) {
 	client := h.client(t)
 	at := func(v int64) cliproto.WriteOptions { return cliproto.WriteOptions{ExpectedVersion: &v} }
 
-	_, err := client.AddSubcategory(context.Background(), bento, at(3))
+	_, err := client.SubcategoryAdd(context.Background(), bento, at(3))
 	wantCode(t, err, cliproto.CodeVersionConflict)
 	if got := h.subcategoriesNamed(t, "便當"); len(got) != 0 {
 		t.Errorf("版本不符仍寫入：%+v", got)
 	}
-	res, err := client.AddSubcategory(context.Background(), bento, at(0))
+	res, err := client.SubcategoryAdd(context.Background(), bento, at(0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,21 +441,21 @@ func TestCategoriesAddRejectsInvalidRequests(t *testing.T) {
 	path := writeTempFile(t, "add.json", []byte(`{"category":"food","name":"便當","icon":"utensils","swatch":1}`))
 	h := newHarness(t)
 	for _, field := range []string{"--category=food", "--kind=expense", "--name=便當", "--icon=utensils", "--swatch=1"} {
-		code, out, errOut := h.run("categories", "add", "--env", "test", "--json", "--input", path, field)
+		code, out, errOut := h.run("subcategory", "add", "--env", "test", "--json", "--input", path, field)
 		if env := mustEnvelope(t, code, out, errOut); code != 2 || env.Error.Code != cliproto.CodeUsage {
 			t.Errorf("--input 併用 %s = %d %s", field, code, out)
 		}
 	}
-	for _, req := range []cliproto.AddSubcategoryRequest{
+	for _, req := range []cliproto.SubcategoryAddRequest{
 		{Category: "food", Icon: "utensils", Swatch: 1},
 		{Category: "food", Name: "便當", Icon: "utensils", Swatch: 11},
 		{Category: "food", Kind: "transfer", Name: "便當", Icon: "utensils", Swatch: 1},
 		{Category: "沒有這類", Name: "便當", Icon: "utensils", Swatch: 1},
 	} {
-		_, err := h.client(t).AddSubcategory(context.Background(), req, cliproto.WriteOptions{})
+		_, err := h.client(t).SubcategoryAdd(context.Background(), req, cliproto.WriteOptions{})
 		wantCode(t, err, cliproto.CodeUsage)
 	}
-	_, err := h.client(t).AddSubcategory(context.Background(), cliproto.AddSubcategoryRequest{Category: "food", Name: "便當", Icon: "bogus", Swatch: 1}, cliproto.WriteOptions{})
+	_, err := h.client(t).SubcategoryAdd(context.Background(), cliproto.SubcategoryAddRequest{Category: "food", Name: "便當", Icon: "bogus", Swatch: 1}, cliproto.WriteOptions{})
 	wantCode(t, err, cliproto.CodeInvalidIcon)
 	if got := h.subcategoriesNamed(t, "便當"); len(got) != 0 {
 		t.Errorf("請求無效仍寫入：%+v", got)

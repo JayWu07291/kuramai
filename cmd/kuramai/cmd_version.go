@@ -8,7 +8,7 @@ import (
 )
 
 func (c *cli) runVersion(args []string) error {
-	if err := c.parseFlags(c.newFlagSet("kuramai version"), args); err != nil {
+	if err := c.parseFlags(c.newEnvFreeFlagSet("kuramai version"), args); err != nil {
 		return err
 	}
 	c.emit(result{

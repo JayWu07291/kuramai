@@ -131,11 +131,11 @@ func TestSnapshotsRestoreKeepsTheUploadedSeqWhenALaterStepFails(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name+" json", func(t *testing.T) {
 			h := setup(t, tc.fail)
-			env := h.mustPartial(t, tc.code, "snapshots", "restore", "--seq", "1")
+			env := h.mustPartial(t, tc.code, "snapshot", "restore", "--seq", "1")
 			if err := os.Chmod(h.dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			var data cliproto.SnapshotsRestoreResult
+			var data cliproto.SnapshotRestoreResult
 			if err := json.Unmarshal(env.Data, &data); err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +148,7 @@ func TestSnapshotsRestoreKeepsTheUploadedSeqWhenALaterStepFails(t *testing.T) {
 			}
 		})
 		t.Run(tc.name+" 文字", func(t *testing.T) {
-			setup(t, tc.fail).wantPartialText(t, []string{"snapshots", "restore", "--seq", "1"}, tc.text, tc.hint)
+			setup(t, tc.fail).wantPartialText(t, []string{"snapshot", "restore", "--seq", "1"}, tc.text, tc.hint)
 		})
 	}
 }
@@ -229,7 +229,7 @@ func TestSnapshotsRestoreCarriesTheDivergenceWhenTheUploadIsRejected(t *testing.
 	h.hook.beforePut = func() {
 		h.srv.Put("snapshots/0000000002.enc", r2fake.Object{Body: first.Body, LastModified: h.now})
 	}
-	_, err := h.client(t).SnapshotsRestore(context.Background(), cliproto.SnapshotsRestoreRequest{Seq: 1})
+	_, err := h.client(t).SnapshotRestore(context.Background(), cliproto.SnapshotRestoreRequest{Seq: 1})
 	wantDivergence(t, h.wantCommandError(t, err, "SYNC_DIVERGED", 3),
 		cliproto.Divergence{LocalSeq: 1, LocalTxCount: 2, RemoteSeq: 2, RemoteTxCount: 2})
 	h.hook.beforePut = nil

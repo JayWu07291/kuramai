@@ -35,6 +35,7 @@ const (
 	CodeUsage               Code = "USAGE_ERROR"
 	CodeInternal            Code = "INTERNAL_ERROR"
 	CodeMissingData         Code = "MISSING_DATA"
+	CodeNotFound            Code = "NOT_FOUND"
 	CodeVersionConflict     Code = "VERSION_CONFLICT"
 	CodeUnsupportedSchema   Code = "UNSUPPORTED_SCHEMA"
 	CodeSyncDiverged        Code = "SYNC_DIVERGED"
@@ -99,6 +100,7 @@ var codeCategories = map[Code]Category{
 	CodeUsage:               CategoryUsage,
 	CodeInternal:            CategoryInternal,
 	CodeMissingData:         CategoryMissing,
+	CodeNotFound:            CategoryMissing,
 	CodeVersionConflict:     CategoryConflict,
 	CodeUnsupportedSchema:   CategoryInternal,
 	CodeSyncDiverged:        CategorySync,

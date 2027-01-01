@@ -121,7 +121,7 @@ func TestClientSyncsThroughTheCompiledExecutable(t *testing.T) {
 		t.Helper()
 		r2.update(func() { r2.failUploads = true })
 		if _, err := runner.Run(ctx, Request{Args: []string{
-			"categories", "add", "--env", "test", "--category", "food", "--name", name, "--icon", "coffee", "--swatch", "1",
+			"subcategory", "add", "--env", "test", "--category", "food", "--name", name, "--icon", "coffee", "--swatch", "1",
 		}}); err != nil {
 			t.Fatal(err)
 		}
@@ -150,20 +150,20 @@ func TestClientSyncsThroughTheCompiledExecutable(t *testing.T) {
 	}
 	wantLastExit(0)
 
-	list, err := client.SnapshotsList(ctx)
+	list, err := client.SnapshotList(ctx)
 	wantTime := time.Date(2026, 11, 12, 12, 30, 0, 0, time.UTC)
 	if err != nil || len(list.Data.Snapshots) != 1 {
-		t.Fatalf("SnapshotsList() = %+v（%v）", list, err)
+		t.Fatalf("SnapshotList() = %+v（%v）", list, err)
 	}
 	if s := list.Data.Snapshots[0]; s.Seq != 1 || s.SizeBytes == 0 || s.ObjectKey != "snapshots/0000000001.enc" || !s.LastModified.Equal(wantTime) {
 		t.Errorf("快照 = %+v", s)
 	}
 
-	restored, err := client.SnapshotsRestore(ctx, SnapshotsRestoreRequest{Seq: 1})
-	if want := (SnapshotsRestoreResult{RestoredSeq: 1, Seq: 2, LedgerVersion: synced.Data.LedgerVersion}); err != nil || restored.Data != want {
-		t.Errorf("SnapshotsRestore() = %+v（%v），要 %+v", restored, err, want)
+	restored, err := client.SnapshotRestore(ctx, SnapshotRestoreRequest{Seq: 1})
+	if want := (SnapshotRestoreResult{RestoredSeq: 1, Seq: 2, LedgerVersion: synced.Data.LedgerVersion}); err != nil || restored.Data != want {
+		t.Errorf("SnapshotRestore() = %+v（%v），要 %+v", restored, err, want)
 	}
-	_, err = client.SnapshotsRestore(ctx, SnapshotsRestoreRequest{Seq: 1, RecoveryKey: "bad"})
+	_, err = client.SnapshotRestore(ctx, SnapshotRestoreRequest{Seq: 1, RecoveryKey: "bad"})
 	wantExit(t, err, CodeCorruptRecoveryKey, ExitUsage)
 	wantLastExit(2)
 

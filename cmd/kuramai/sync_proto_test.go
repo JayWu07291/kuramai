@@ -205,7 +205,7 @@ func TestSyncReportsPartialWhenTheUploadFailsAfterLocalChanges(t *testing.T) {
 			h := tc.setup(t)
 			tc.fail(h)
 			code, out, errOut := h.run("sync", "--env", "test", "--resolve", tc.resolve)
-			if want := fmt.Sprintf("同步未完成（test）：拉取更新=%t，補算外幣=1，上傳=false（seq=%d）\n", tc.pulled, tc.seq); code != 5 || out != want {
+			if want := fmt.Sprintf("同步未完成（test）：拉取更新=%t，定期交易=0，補算外幣=1，上傳=false（seq=%d）\n", tc.pulled, tc.seq); code != 5 || out != want {
 				t.Errorf("= %d %q，要 5 %q", code, out, want)
 			}
 			for _, want := range []string{"✗", "本機帳本已經變更", "請執行 kuramai sync --env test 補傳"} {
@@ -230,7 +230,7 @@ func TestSyncPartialCanBeFinishedByRunningSyncAgain(t *testing.T) {
 		t.Fatalf("第一次 sync = %d，要 5", code)
 	}
 	h.hook.putErr = nil
-	if out := h.mustRun(t, "sync"); out != "同步完成（test）：拉取更新=false，補算外幣=0，上傳=true（seq=1）\n" {
+	if out := h.mustRun(t, "sync"); out != "同步完成（test）：拉取更新=false，定期交易=0，補算外幣=0，上傳=true（seq=1）\n" {
 		t.Errorf("補傳 = %q", out)
 	}
 }
@@ -316,15 +316,15 @@ func TestSyncKeepsErrorOutcomeWhenNothingChangedLocally(t *testing.T) {
 func TestSnapshotsListThroughTheClient(t *testing.T) {
 	ctx := context.Background()
 	h := newWriteHarness(t)
-	_, err := h.client(t).SnapshotsList(ctx)
+	_, err := h.client(t).SnapshotList(ctx)
 	h.wantCommandError(t, err, "SYNC_NOT_PAIRED", 1)
 
 	h.pair(t)
-	code, out, errOut := h.run("snapshots", "--env", "test", "--json")
+	code, out, errOut := h.run("snapshot", "list", "--env", "test", "--json")
 	if env := mustEnvelope(t, code, out, errOut); string(env.Data) != `{"snapshots":[]}` || env.Sync != nil {
 		t.Errorf("沒有快照 = %s", out)
 	}
-	if out := h.mustRun(t, "snapshots"); out != "遠端目前沒有快照。\n" {
+	if out := h.mustRun(t, "snapshot", "list"); out != "遠端目前沒有快照。\n" {
 		t.Errorf("沒有快照的文字輸出 = %q", out)
 	}
 
@@ -334,30 +334,30 @@ func TestSnapshotsListThroughTheClient(t *testing.T) {
 	const want = `{"snapshots":[` +
 		`{"seq":2,"last_modified":"2026-11-12T13:30:00Z","size_bytes":5,"object_key":"snapshots/0000000002.enc"},` +
 		`{"seq":1,"last_modified":"2026-11-12T12:30:00Z","size_bytes":3,"object_key":"snapshots/0000000001.enc"}]}`
-	for _, args := range [][]string{{"snapshots", "--json"}, {"snapshots", "list", "--json"}, {"--json", "snapshots", "list"}} {
+	for _, args := range [][]string{{"snapshot", "--json", "list"}, {"snapshot", "list", "--json"}, {"--json", "snapshot", "list"}} {
 		code, out, errOut := h.run(append([]string{"--env", "test"}, args...)...)
 		if env := mustEnvelope(t, code, out, errOut); string(env.Data) != want {
 			t.Errorf("run(%v) = %s，要 %s", args, env.Data, want)
 		}
 	}
-	res, err := h.client(t).SnapshotsList(ctx)
+	res, err := h.client(t).SnapshotList(ctx)
 	if err != nil || len(res.Data.Snapshots) != 2 || res.Data.Snapshots[0].Seq != 2 || !res.Data.Snapshots[1].LastModified.Equal(modified) {
-		t.Errorf("SnapshotsList() = %+v（%v）", res, err)
+		t.Errorf("SnapshotList() = %+v（%v）", res, err)
 	}
 	wantText := "seq=2\t2026-11-12T13:30:00Z\t5 bytes\tsnapshots/0000000002.enc\nseq=1\t2026-11-12T12:30:00Z\t3 bytes\tsnapshots/0000000001.enc\n"
-	if out := h.mustRun(t, "snapshots", "list"); out != wantText {
+	if out := h.mustRun(t, "snapshot", "list"); out != wantText {
 		t.Errorf("文字輸出 = %q", out)
 	}
 	if _, err := os.Stat(filepath.Join(h.dir, "test.db")); !os.IsNotExist(err) {
-		t.Errorf("snapshots list 不得建立本機帳本：%v", err)
+		t.Errorf("snapshot list 不得建立本機帳本：%v", err)
 	}
 
 	h.hook.listErr = errors.New("dial tcp: no route")
-	_, err = h.client(t).SnapshotsList(ctx)
+	_, err = h.client(t).SnapshotList(ctx)
 	h.wantCommandError(t, err, "SYNC_FAILED", 1)
 	h.hook.listErr = nil
 	h.srv.SetAccessKeyID("rotated")
-	_, err = h.client(t).SnapshotsList(ctx)
+	_, err = h.client(t).SnapshotList(ctx)
 	h.wantCommandError(t, err, "SYNC_AUTH_FAILED", 4)
 }
 
@@ -376,37 +376,37 @@ func TestSnapshotsRestoreThroughTheClient(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{Seq: 1})
+	res, err := h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{Seq: 1})
 	version, _ := h.ledgerState(t)
-	if want := (cliproto.SnapshotsRestoreResult{RestoredSeq: 1, Seq: 2, LedgerVersion: version}); err != nil || res.Outcome != cliproto.OutcomeOK || res.Data != want {
-		t.Fatalf("SnapshotsRestore() = %+v（%v），要 %+v", res, err, want)
+	if want := (cliproto.SnapshotRestoreResult{RestoredSeq: 1, Seq: 2, LedgerVersion: version}); err != nil || res.Outcome != cliproto.OutcomeOK || res.Data != want {
+		t.Fatalf("SnapshotRestore() = %+v（%v），要 %+v", res, err, want)
 	}
-	if out := h.mustRun(t, "snapshots", "restore", "--seq", "1"); out != "已還原快照 seq=1，並上傳為最新快照 seq=3。\n" {
+	if out := h.mustRun(t, "snapshot", "restore", "--seq", "1"); out != "已還原快照 seq=1，並上傳為最新快照 seq=3。\n" {
 		t.Errorf("文字輸出 = %q", out)
 	}
 
 	h.mustRun(t, "rotate-key")
-	_, err = h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{Seq: 1})
+	_, err = h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{Seq: 1})
 	if details := h.wantCommandError(t, err, "RECOVERY_KEY_REQUIRED", 1); details == nil || details.KeyID != old.KeyID {
 		t.Errorf("details = %+v，要 key_id %s", details, old.KeyID)
 	}
-	_, err = h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{Seq: 1, RecoveryKey: "-bad"})
+	_, err = h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{Seq: 1, RecoveryKey: "-bad"})
 	h.wantCommandError(t, err, "CORRUPT_RECOVERY_KEY", 2)
-	_, err = h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{})
+	_, err = h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{})
 	h.wantCommandError(t, err, "USAGE_ERROR", 2)
-	_, err = h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{Seq: 99})
+	_, err = h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{Seq: 99})
 	h.wantCommandError(t, err, "SNAPSHOT_NOT_FOUND", 1)
-	res, err = h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{Seq: 1, RecoveryKey: oldKey})
+	res, err = h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{Seq: 1, RecoveryKey: oldKey})
 	if err != nil || res.Data.RestoredSeq != 1 || res.Data.Seq != 5 {
 		t.Errorf("帶復原金鑰 = %+v（%v）", res, err)
 	}
 
 	h.hook.listErr = errors.New("dial tcp: no route")
-	_, err = h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{Seq: 4})
+	_, err = h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{Seq: 4})
 	h.wantCommandError(t, err, "SYNC_FAILED", 1)
 	h.hook.listErr = nil
 	h.srv.SetAccessKeyID("rotated")
-	_, err = h.client(t).SnapshotsRestore(ctx, cliproto.SnapshotsRestoreRequest{Seq: 4})
+	_, err = h.client(t).SnapshotRestore(ctx, cliproto.SnapshotRestoreRequest{Seq: 4})
 	h.wantCommandError(t, err, "SYNC_AUTH_FAILED", 4)
 }
 
@@ -416,11 +416,11 @@ func TestSnapshotsRestoreConflictKeepsTextOutputWithoutResolveAdvice(t *testing.
 	h.commit(t, "test", saveCash())
 	h.mustRun(t, "sync")
 	h.hook.putErr = fmt.Errorf("上傳：%w", kuramaisync.ErrPreconditionFailed)
-	code, out, errOut := h.run("snapshots", "restore", "--env", "test", "--seq", "1")
+	code, out, errOut := h.run("snapshot", "restore", "--env", "test", "--seq", "1")
 	if code != 3 || out != "" || errOut != "✗ 上傳："+kuramaisync.ErrPreconditionFailed.Error()+"\n" {
 		t.Errorf("= %d %q %q", code, out, errOut)
 	}
-	_, err := h.client(t).SnapshotsRestore(context.Background(), cliproto.SnapshotsRestoreRequest{Seq: 1})
+	_, err := h.client(t).SnapshotRestore(context.Background(), cliproto.SnapshotRestoreRequest{Seq: 1})
 	h.wantCommandError(t, err, "SYNC_DIVERGED", 3)
 }
 
@@ -489,8 +489,8 @@ func TestSyncCommandDataUsesStableFieldNames(t *testing.T) {
 		args []string
 		keys []string
 	}{
-		{[]string{"sync"}, []string{"env", "filled_rates", "ledger_version", "pull_updated", "seq", "uploaded"}},
-		{[]string{"snapshots", "restore", "--seq", "1"}, []string{"ledger_version", "restored_seq", "seq"}},
+		{[]string{"sync"}, []string{"env", "filled_rates", "generated_recurring", "ledger_version", "pull_updated", "seq", "uploaded"}},
+		{[]string{"snapshot", "restore", "--seq", "1"}, []string{"ledger_version", "restored_seq", "seq"}},
 		{[]string{"backup", "--out", path}, []string{"ledger_version", "path", "size_bytes"}},
 		{[]string{"export", "csv", "--out", path}, []string{"count", "ledger_version", "path"}},
 	} {

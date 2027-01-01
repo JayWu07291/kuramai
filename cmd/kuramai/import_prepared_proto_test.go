@@ -51,6 +51,7 @@ func TestImportPreparedTextIsLocalOnlyByDefault(t *testing.T) {
 		}},
 		{"同步狀態不明", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
+			h.mustRun(t, "status")
 			breakSyncState(t, h.cliHarness)
 		}},
 	}
@@ -180,6 +181,7 @@ func TestImportPreparedPreviewJSONFieldNames(t *testing.T) {
 
 func TestClientImportPreparedIsLocalOnlyByDefault(t *testing.T) {
 	h := newWriteHarness(t)
+	h.mustRun(t, "status")
 	breakSyncState(t, h.cliHarness)
 	path := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
 	res, err := h.client(t).ImportPrepared(context.Background(), cliproto.ImportPreparedRequest{File: path})
@@ -241,6 +243,7 @@ func TestImportPreparedStopsBeforeWriteWhenPullFails(t *testing.T) {
 		}, cliproto.CodeSyncFailed},
 		{"同步狀態不明", func(t *testing.T, h *writeHarness) {
 			h.pair(t)
+			h.mustRun(t, "status")
 			breakSyncState(t, h.cliHarness)
 		}, cliproto.CodeSyncStateUnknown},
 	}

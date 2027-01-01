@@ -15,9 +15,23 @@ type InitResult struct {
 	RecoveryKey string `json:"recovery_key"`
 }
 
-type PairResult struct {
+type PairShowResult struct {
 	Env        Env    `json:"env"`
 	PairString string `json:"pair_string"`
+}
+
+type PairJoinRequest struct {
+	PairString string `json:"pair_string"`
+}
+
+type PairJoinResult struct {
+	Env           Env    `json:"env"`
+	KeyID         string `json:"key_id"`
+	LedgerVersion int64  `json:"ledger_version"`
+}
+
+type PairRemoveResult struct {
+	Env Env `json:"env"`
 }
 
 type RotateKeyRequest struct {
@@ -43,8 +57,16 @@ func (c *Client) Init(ctx context.Context, req InitRequest) (Result[InitResult],
 	}})
 }
 
-func (c *Client) Pair(ctx context.Context) (Result[PairResult], error) {
-	return call[PairResult](ctx, c, invocation{args: []string{"pair"}})
+func (c *Client) PairShow(ctx context.Context) (Result[PairShowResult], error) {
+	return call[PairShowResult](ctx, c, invocation{args: []string{"pair", "show"}})
+}
+
+func (c *Client) PairJoin(ctx context.Context, req PairJoinRequest) (Result[PairJoinResult], error) {
+	return call[PairJoinResult](ctx, c, invocation{args: []string{"pair", "join"}, input: req})
+}
+
+func (c *Client) PairRemove(ctx context.Context) (Result[PairRemoveResult], error) {
+	return call[PairRemoveResult](ctx, c, invocation{args: []string{"pair", "remove"}})
 }
 
 func (c *Client) RotateKey(ctx context.Context, req RotateKeyRequest) (Result[RotateKeyResult], error) {

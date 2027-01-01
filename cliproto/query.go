@@ -36,13 +36,13 @@ func (r StatusResult) validate() error {
 	return r.SyncError.validate()
 }
 
-type ListRequest struct {
+type TxListRequest struct {
 	Sync  bool
 	Month string
 	Limit int
 }
 
-type ListResult struct {
+type TxListResult struct {
 	LedgerVersion int64         `json:"ledger_version"`
 	Transactions  []Transaction `json:"transactions"`
 }
@@ -82,11 +82,11 @@ type Transaction struct {
 	UpdatedAt           string     `json:"updated_at"`
 }
 
-type CategoriesListRequest struct {
+type CategoryListRequest struct {
 	Sync bool
 }
 
-type CategoriesListResult struct {
+type CategoryListResult struct {
 	LedgerVersion int64          `json:"ledger_version"`
 	Categories    []CategoryItem `json:"categories"`
 }
@@ -126,7 +126,7 @@ func (o WriteOptions) args() []string {
 	return args
 }
 
-type AddSubcategoryRequest struct {
+type SubcategoryAddRequest struct {
 	Category string `json:"category"`
 	Kind     string `json:"kind,omitempty"`
 	Name     string `json:"name"`
@@ -134,7 +134,7 @@ type AddSubcategoryRequest struct {
 	Swatch   int    `json:"swatch"`
 }
 
-type AddSubcategoryResult struct {
+type SubcategoryAddResult struct {
 	LedgerVersion int64           `json:"ledger_version"`
 	Subcategory   SubcategoryItem `json:"subcategory"`
 }
@@ -150,21 +150,21 @@ func (c *Client) Status(ctx context.Context, req StatusRequest) (Result[StatusRe
 	return call[StatusResult](ctx, c, invocation{args: append([]string{"status"}, syncArgs(req.Sync)...)})
 }
 
-func (c *Client) List(ctx context.Context, req ListRequest) (Result[ListResult], error) {
-	args := append([]string{"list"}, syncArgs(req.Sync)...)
+func (c *Client) TxList(ctx context.Context, req TxListRequest) (Result[TxListResult], error) {
+	args := append([]string{"tx", "list"}, syncArgs(req.Sync)...)
 	if req.Month != "" {
 		args = append(args, "--month="+req.Month)
 	}
 	if req.Limit != 0 {
 		args = append(args, "--limit="+strconv.Itoa(req.Limit))
 	}
-	return call[ListResult](ctx, c, invocation{args: args})
+	return call[TxListResult](ctx, c, invocation{args: args})
 }
 
-func (c *Client) CategoriesList(ctx context.Context, req CategoriesListRequest) (Result[CategoriesListResult], error) {
-	return call[CategoriesListResult](ctx, c, invocation{args: append([]string{"categories", "list"}, syncArgs(req.Sync)...)})
+func (c *Client) CategoryList(ctx context.Context, req CategoryListRequest) (Result[CategoryListResult], error) {
+	return call[CategoryListResult](ctx, c, invocation{args: append([]string{"category", "list"}, syncArgs(req.Sync)...)})
 }
 
-func (c *Client) AddSubcategory(ctx context.Context, req AddSubcategoryRequest, opts WriteOptions) (Result[AddSubcategoryResult], error) {
-	return call[AddSubcategoryResult](ctx, c, invocation{args: append([]string{"categories", "add"}, opts.args()...), input: req})
+func (c *Client) SubcategoryAdd(ctx context.Context, req SubcategoryAddRequest, opts WriteOptions) (Result[SubcategoryAddResult], error) {
+	return call[SubcategoryAddResult](ctx, c, invocation{args: append([]string{"subcategory", "add"}, opts.args()...), input: req})
 }

@@ -15,12 +15,13 @@ const (
 )
 
 type SyncRunResult struct {
-	Env           Env    `json:"env"`
-	LedgerVersion int64  `json:"ledger_version"`
-	PullUpdated   bool   `json:"pull_updated"`
-	FilledRates   int    `json:"filled_rates"`
-	Uploaded      bool   `json:"uploaded"`
-	Seq           uint64 `json:"seq"`
+	Env                Env    `json:"env"`
+	LedgerVersion      int64  `json:"ledger_version"`
+	PullUpdated        bool   `json:"pull_updated"`
+	GeneratedRecurring int    `json:"generated_recurring"`
+	FilledRates        int    `json:"filled_rates"`
+	Uploaded           bool   `json:"uploaded"`
+	Seq                uint64 `json:"seq"`
 }
 
 type Snapshot struct {
@@ -30,16 +31,16 @@ type Snapshot struct {
 	ObjectKey    string    `json:"object_key"`
 }
 
-type SnapshotsListResult struct {
+type SnapshotListResult struct {
 	Snapshots []Snapshot `json:"snapshots"`
 }
 
-type SnapshotsRestoreRequest struct {
+type SnapshotRestoreRequest struct {
 	Seq         uint64
 	RecoveryKey string
 }
 
-type SnapshotsRestoreResult struct {
+type SnapshotRestoreResult struct {
 	RestoredSeq   uint64 `json:"restored_seq"`
 	Seq           uint64 `json:"seq"`
 	LedgerVersion int64  `json:"ledger_version"`
@@ -65,16 +66,16 @@ func (c *Client) Sync(ctx context.Context, resolve SyncResolution) (Result[SyncR
 	return call[SyncRunResult](ctx, c, invocation{args: args})
 }
 
-func (c *Client) SnapshotsList(ctx context.Context) (Result[SnapshotsListResult], error) {
-	return call[SnapshotsListResult](ctx, c, invocation{args: []string{"snapshots", "list"}})
+func (c *Client) SnapshotList(ctx context.Context) (Result[SnapshotListResult], error) {
+	return call[SnapshotListResult](ctx, c, invocation{args: []string{"snapshot", "list"}})
 }
 
-func (c *Client) SnapshotsRestore(ctx context.Context, req SnapshotsRestoreRequest) (Result[SnapshotsRestoreResult], error) {
-	args := []string{"snapshots", "restore", "--seq=" + strconv.FormatUint(req.Seq, 10)}
+func (c *Client) SnapshotRestore(ctx context.Context, req SnapshotRestoreRequest) (Result[SnapshotRestoreResult], error) {
+	args := []string{"snapshot", "restore", "--seq=" + strconv.FormatUint(req.Seq, 10)}
 	if req.RecoveryKey != "" {
 		args = append(args, "--recovery-key="+req.RecoveryKey)
 	}
-	return call[SnapshotsRestoreResult](ctx, c, invocation{args: args})
+	return call[SnapshotRestoreResult](ctx, c, invocation{args: args})
 }
 
 func (c *Client) Backup(ctx context.Context, out string) (Result[BackupResult], error) {

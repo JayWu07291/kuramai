@@ -76,41 +76,6 @@ func (c *cli) runInit(_ context.Context, args []string) error {
 	return nil
 }
 
-func (c *cli) runPair(_ context.Context, args []string) error {
-	fs := c.newFlagSet("kuramai pair")
-	if err := c.parseWithEnv(fs, args); err != nil {
-		return err
-	}
-	dir, err := c.d.dataDir()
-	if err != nil {
-		return err
-	}
-	credStore, err := c.d.credStore(dir)
-	if err != nil {
-		return err
-	}
-	creds, err := credStore.Load(c.env.val)
-	if err != nil {
-		return err
-	}
-	pairStr, err := kuramaisync.EncodePair(creds)
-	if err != nil {
-		return err
-	}
-	res := result{data: cliproto.PairResult{Env: cliproto.Env(c.env.val), PairString: pairStr}}
-	if !c.json {
-		qrText, err := renderTerminalQR(pairStr)
-		if err != nil {
-			return err
-		}
-		res.text = func(w io.Writer) {
-			_, _ = fmt.Fprintf(w, "%s\n配對字串（請掃描上方 QR code 或複製貼至 iPhone App）：\n%s\n", qrText, pairStr)
-		}
-	}
-	c.emit(res)
-	return nil
-}
-
 func (c *cli) runRotateKey(ctx context.Context, args []string) error {
 	fs := c.newFlagSet("kuramai rotate-key")
 	accessKey := fs.String("access-key", "", "新的 R2 Access Key ID（須與 --secret-key 同時提供或同時省略）")
@@ -130,6 +95,9 @@ func (c *cli) runRotateKey(ctx context.Context, args []string) error {
 	}
 	defer ec.close()
 
+	if err := ec.ensureSyncStateMatchesLedger(ctx); err != nil {
+		return err
+	}
 	rotation, err := ec.coord.RotateKey(ctx, ak, sk)
 	if err != nil && rotation.RecoveryKey == "" {
 		return newSyncFailure(ctx, ec, err, rotation.Divergence)
@@ -154,7 +122,7 @@ func (c *cli) runRotateKey(ctx context.Context, args []string) error {
 }
 
 func printRotated(w io.Writer, data cliproto.RotateKeyResult) {
-	_, _ = fmt.Fprintf(w, "已完成 %s 環境金鑰輪換並上傳新快照。\n請立即將以下新復原金鑰存入 1Password，並重新執行 kuramai pair --env %s 配對手機：\n%s\n",
+	_, _ = fmt.Fprintf(w, "已完成 %s 環境金鑰輪換並上傳新快照。\n請立即將以下新復原金鑰存入 1Password，並重新執行 kuramai pair show --env %s 配對手機：\n%s\n",
 		data.Env, data.Env, data.RecoveryKey)
 }
 

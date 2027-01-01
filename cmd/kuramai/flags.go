@@ -98,7 +98,9 @@ func (c *cli) parseFlags(fs *flag.FlagSet, args []string) error {
 		return usageErrorf("%s", flagErrorMessage(err))
 	}
 	if fs.NArg() > 0 {
-		return usageErrorf("不接受多餘參數：%v", fs.Args())
+		var names []string
+		fs.VisitAll(func(f *flag.Flag) { names = append(names, "--"+f.Name) })
+		return usageErrorf("不接受多餘參數，%s 只接受這些旗標：%s", fs.Name(), strings.Join(names, "、"))
 	}
 	return nil
 }
