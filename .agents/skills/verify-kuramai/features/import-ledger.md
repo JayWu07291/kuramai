@@ -12,33 +12,109 @@ Import lets a user validate and atomically import historical bookkeeping records
 
 ## How to get to it (user POV)
 
-- Run `kuramai import simple-accounting --env test --file <csv> --map <json> --preview [--json]` in a terminal.
-- Run `kuramai import simple-accounting --env test --file <csv> --map <json> [--sync] [--json]` in a terminal.
-- Run `kuramai import prepared --env test --file <json> --preview [--json]` in a terminal.
-- Run `kuramai import prepared --env test --file <json> [--sync] [--json]` in a terminal.
+- Run `kuramai import simple-accounting --env test --file <csv> --map <json> --preview [--json]`.
+- Run `kuramai import simple-accounting --env test --file <csv> --map <json> [--sync] [--json]`.
+- Run `kuramai import prepared --env test --file <json> --preview [--json]`.
+- Run `kuramai import prepared --env test --file <json> [--sync] [--json]`.
 
 ## Driving it with verify-kuramai.sh
 
 Preconditions:
 
-- Launched WITHOUT `--seed` (`verify-kuramai.sh launch --run-id "$RUN_ID"`) so `$KURAMAI_DATA_DIR/test.db` has zero live transactions (`ledger_version == 0`).
-- `verify-kuramai.sh doctor --run-dir "$RUN_DIR"` reports `DOCTOR_OK` and `LEDGER_VERSION=0`.
-- Create fixture files inside `$RUN_DIR`:
-  - `$RUN_DIR/simple.csv` with header `日期,時間,類型,大分類,小分類,細分類,金額,備註` and two rows: `2026-10-01,12:00,支出,飲食,午餐,,180,小籠包` and `2026-10-02,09:00,收入,薪水,正職,,50000,十月薪水`.
-  - `$RUN_DIR/map.json` mapping `expense`/`飲食`/`午餐`/`` to `lunch` and `income`/`薪水`/`正職`/`` to `salary` (verify valid default subcategory IDs from `categories list --env test --json` first).
-  - `$RUN_DIR/prepared.json` (`version: 1`) declaring one new subcategory, one merchant, one tag, and two transactions referencing them.
+- Launched WITHOUT `--seed`, so the ledger has no live transaction. The shell is prepared as in [Driving conventions](./README.md#driving-conventions).
+- `doctor` reports `DOCTOR_OK`, `PROTOCOL_VERSION=2`, and `LEDGER_VERSION=0`.
+- The fixture files exist inside `$RUN_DIR`. `lunch` and `salary` are default subcategory IDs.
 
-- **Preview prepared JSON without mutating ledger.** Run `.agents/skills/verify-kuramai/scripts/verify-kuramai.sh drive --run-dir "$RUN_DIR" --label "import-01-prepared-preview" -- import prepared --env test --file "$RUN_DIR/prepared.json" --preview --json`. Exit code is `0`; JSON reports expected `transaction_count`, `expense_total_milli`, `income_total_milli`, and `opening_balance_milli`.
-- **Confirm preview did not write or back up.** Run `.agents/skills/verify-kuramai/scripts/verify-kuramai.sh drive --run-dir "$RUN_DIR" --label "import-02-status-after-preview" -- status --env test --json` and check `ls "$KURAMAI_DATA_DIR"/*.bak 2>/dev/null || true`. `ledger_version` is still `0` and zero `.bak` files exist.
-- **Commit prepared import atomically.** Run `.agents/skills/verify-kuramai/scripts/verify-kuramai.sh drive --run-dir "$RUN_DIR" --label "import-03-prepared-commit" -- import prepared --env test --file "$RUN_DIR/prepared.json" --json`. Exit code is `0`; JSON returns `backup_path`, `ledger_version > 0`, and added setting counts.
-- **Verify side effects and read-back.** Confirm the `.bak` file at `data.backup_path` exists on disk and is non-empty. Then run `.agents/skills/verify-kuramai/scripts/verify-kuramai.sh drive --run-dir "$RUN_DIR" --label "import-04-list-after" -- list --env test --json` and `.agents/skills/verify-kuramai/scripts/verify-kuramai.sh drive --run-dir "$RUN_DIR" --label "import-05-categories-after" -- categories list --env test --json`. Exit code is `0`; all imported transactions appear under account `簡單記帳` with their merchant, tags, and note, and the declared subcategory is present.
-- **Refuse duplicate import on non-empty ledger.** Attempt to import `$RUN_DIR/simple.csv` into the now non-empty ledger. Run `.agents/skills/verify-kuramai/scripts/verify-kuramai.sh drive --run-dir "$RUN_DIR" --label "import-06-refuse-nonempty" -- import simple-accounting --env test --file "$RUN_DIR/simple.csv" --map "$RUN_DIR/map.json" --json`. Exit code is `1`; `outcome == "error"` and the error reports that live non-opening transactions already exist.
-- **Prove simple-accounting commit in a fresh run.** Start a separate empty run (`--run-id "${RUN_ID}-simple"`), run `--preview` first, verify zero mutations, then commit `import simple-accounting --env test --file ... --map ... --json`, confirm `.bak` creation and `list --env test --json` read-back, and clean up the second run.
+  ```bash
+  cat > "$RUN_DIR/simple.csv" <<'CSV'
+  日期,時間,類型,大分類,小分類,細分類,金額,備註
+  2026-10-01,12:00,支出,飲食,午餐,,180,小籠包
+  2026-10-02,09:00,收入,薪水,正職,,50000,十月薪水
+  CSV
+  echo '{"mappings": [{"kind": "expense", "major": "飲食", "minor": "午餐", "detail": "", "subcategory_id": "lunch"}, {"kind": "income", "major": "薪水", "minor": "正職", "detail": "", "subcategory_id": "salary"}]}' > "$RUN_DIR/map.json"
+  cat > "$RUN_DIR/prepared.json" <<'JSON'
+  {"version": 1,
+   "subcategories": [{"id": "resale", "category_id": "trade", "kind": "income", "name": "二手代購", "icon": "hand-coins", "swatch": 7}],
+   "merchants": [{"id": "verify-shop", "name": "驗證店家"}],
+   "tags": [{"id": "verify-tag", "name": "驗證標籤"}],
+   "transactions": [
+     {"date": "2026-10-01", "kind": "expense", "subcategory_id": "lunch", "amount": 120.5, "item": "便當", "merchant_id": "verify-shop", "tag_ids": ["verify-tag"], "note": "匯入備註"},
+     {"date": "2026-10-02", "kind": "income", "subcategory_id": "resale", "amount": 500, "item": "舊鍵盤"}
+   ]}
+  JSON
+  ```
+
+- **Preview the prepared JSON.** Exit code is `0`. The result counts 2 transactions and 1 new item of each setting, and the totals match the file.
+
+  ```bash
+  "$V" drive --run-dir "$RUN_DIR" --label import-01-preview -- import prepared --env test --file "$RUN_DIR/prepared.json" --preview --json
+  jq -e '.protocol_version == 2 and (.data | .transaction_count == 2 and .expense_total_milli == 120500 and .income_total_milli == 500000 and .opening_balance_milli == -379500 and .subcategory_count == 1 and .merchant_count == 1 and .tag_count == 1)' "$EVIDENCE_DIR/import-01-preview.json"
+  ```
+
+- **Confirm that the preview wrote nothing.** `ledger_version` is still 0, and no `.bak` file exists.
+
+  ```bash
+  "$V" drive --run-dir "$RUN_DIR" --label import-02-status -- status --env test --json
+  jq -e '.data.ledger_version == 0' "$EVIDENCE_DIR/import-02-status.json"
+  matches=$(find "$KURAMAI_DATA_DIR" -name '*.bak')
+  test -z "$matches"
+  ```
+
+- **Commit the prepared import.** Exit code is `0`, and the result has a non-empty backup file, a new `ledger_version`, and the added setting counts.
+
+  ```bash
+  "$V" drive --run-dir "$RUN_DIR" --label import-03-commit -- import prepared --env test --file "$RUN_DIR/prepared.json" --json
+  jq -e '.sync == null and (.data | .ledger_version > 0 and .transaction_count == 2 and .added_subcategory_count == 1 and .added_merchant_count == 1 and .added_tag_count == 1)' "$EVIDENCE_DIR/import-03-commit.json"
+  test -s "$(jq -r '.data.backup_path' "$EVIDENCE_DIR/import-03-commit.json")"
+  ```
+
+- **Read the import back.** Both transactions are on account `簡單記帳`, and only `便當` has a merchant, a tag, and a note. The declared subcategory exists, and the account is archived with balance 0.
+
+  ```bash
+  "$V" drive --run-dir "$RUN_DIR" --label import-04-list -- tx list --env test --json
+  "$V" drive --run-dir "$RUN_DIR" --label import-04-categories -- category list --env test --json
+  "$V" drive --run-dir "$RUN_DIR" --label import-04-accounts -- account list --env test --json
+  jq -e '.data.transactions | length == 2 and all(.[]; .account.name == "簡單記帳") and (.[] | select(.item == "便當") | .merchant.name == "驗證店家" and [.tags[].name] == ["驗證標籤"] and .note == "匯入備註" and .subcat_amount_milli == 120500)' "$EVIDENCE_DIR/import-04-list.json"
+  jq -e '.data.transactions[] | select(.item == "舊鍵盤") | .merchant == null and .tags == [] and .note == null' "$EVIDENCE_DIR/import-04-list.json"
+  jq -e 'any(.data.categories[].subcategories[]; .id == "resale")' "$EVIDENCE_DIR/import-04-categories.json"
+  jq -e '[.data.archived[] | [.name, .balance_milli]] == [["簡單記帳", 0]]' "$EVIDENCE_DIR/import-04-accounts.json"
+  ```
+
+- **Refuse an import into a non-empty ledger.** Exit code is `1` with `INTERNAL_ERROR`, the message says that live transactions already exist, and `ledger_version` does not change.
+
+  ```bash
+  expect_exit 1 "$V" drive --run-dir "$RUN_DIR" --label import-05-refused -- import simple-accounting --env test --file "$RUN_DIR/simple.csv" --map "$RUN_DIR/map.json" --json
+  "$V" drive --run-dir "$RUN_DIR" --label import-05-status -- status --env test --json
+  jq -e '.outcome == "error" and .error.code == "INTERNAL_ERROR" and (.error.message | contains("帳本已有存活非期初交易"))' "$EVIDENCE_DIR/import-05-refused.json"
+  jq -se '.[0].data.ledger_version == .[1].data.ledger_version' "$EVIDENCE_DIR/import-03-commit.json" "$EVIDENCE_DIR/import-05-status.json"
+  ```
+
+- **Preview and commit the CSV in a fresh run.** The preview counts 2 rows with nothing unmapped, keeps version 0, and writes no `.bak` file. The commit writes a backup, and `tx list` shows both rows.
+
+  ```bash
+  "$V" launch --run-id "$RUN_ID-b"
+  B_DIR="/tmp/kuramai-verify-$RUN_ID-b"
+  B_EVIDENCE="/tmp/kuramai-verify-evidence-$RUN_ID-b"
+  RUN_DIRS+=("$B_DIR")
+  "$V" doctor --run-dir "$B_DIR"
+  "$V" drive --run-dir "$B_DIR" --label import-06-preview -- import simple-accounting --env test --file "$RUN_DIR/simple.csv" --map "$RUN_DIR/map.json" --preview --json
+  "$V" drive --run-dir "$B_DIR" --label import-06-status -- status --env test --json
+  matches=$(find "$B_DIR/appdata/kuramai" -name '*.bak')
+  test -z "$matches"
+  "$V" drive --run-dir "$B_DIR" --label import-06-commit -- import simple-accounting --env test --file "$RUN_DIR/simple.csv" --map "$RUN_DIR/map.json" --json
+  "$V" drive --run-dir "$B_DIR" --label import-06-list -- tx list --env test --json
+  jq -e '.data | .count == 2 and .expense_total_milli == 180000 and .income_total_milli == 50000000 and .unmapped == [] and .multi_mapped == []' "$B_EVIDENCE/import-06-preview.json"
+  jq -e '.data.ledger_version == 0' "$B_EVIDENCE/import-06-status.json"
+  test -s "$(jq -r '.data.backup_path' "$B_EVIDENCE/import-06-commit.json")"
+  jq -e '[.data.transactions[] | [.date, .subcategory.id, .subcat_amount_milli]] | sort == [["2026-10-01", "lunch", 180000], ["2026-10-02", "salary", 50000000]]' "$B_EVIDENCE/import-06-list.json"
+  ```
 
 ## Gotchas
 
-- Both `import simple-accounting` and `import prepared` reject any ledger that already contains live non-opening transactions; never run them against a `--seed` run when proving commit behavior.
+- Both import commands reject any ledger that already contains live non-opening transactions. Never prove commit behavior on a `--seed` run.
+- This refusal has no dedicated error code. It reports `INTERNAL_ERROR`, so check the code, the message, and the unchanged version together.
 - `--preview` and `--sync` are mutually exclusive and fail with exit `2` (`USAGE_ERROR`).
-- `import prepared --preview` validates against default settings (`rules.DefaultSettings()`), not custom categories already saved in `test.db`; formal import re-validates against the actual ledger settings.
-- In `import simple-accounting`, unmapped or multi-mapped `(kind, major, minor, detail)` tuples succeed in `--preview` (listing the issues in `data.unmapped` / `data.multi_mapped`) but fail with exit `2` on actual commit.
-- `import prepared` decodes JSON strictly (`DisallowUnknownFields`); any extra key in the top-level object or in a transaction fails with exit `2`.
+- `import prepared --preview` validates against the default settings, not the categories already saved in `test.db`. The real import validates again against the actual ledger settings.
+- In `import simple-accounting`, unmapped or multi-mapped `(kind, major, minor, detail)` tuples succeed in `--preview` (listed in `data.unmapped` and `data.multi_mapped`) but fail with exit `2` on the actual commit.
+- `import prepared` decodes JSON strictly. An extra key in the top-level object or in a transaction fails with exit `2`.
+- `amount` in the prepared JSON and the CSV is in TWD with decimals, not in thousandths. Only the amount fields of the result are `_milli` integers in thousandths. Counts and `ledger_version` are plain integers.

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")"
+EXPECTED_PROTOCOL_VERSION=2
+RUN_MARKER=".kuramai-verify-run"
 
 die() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -10,6 +12,84 @@ die() {
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
+}
+
+matches_ascii() {
+  local LC_ALL=C
+  [[ "$1" =~ $2 ]]
+}
+
+require_protocol_v2() {
+  local source="$1" envelope="$2"
+  printf '%s' "$envelope" | python3 -E "$SCRIPT_DIR/evidence.py" check-protocol "$EXPECTED_PROTOCOL_VERSION" \
+    || die "$source invalid JSON or protocol_version mismatch (want integer $EXPECTED_PROTOCOL_VERSION)"
+}
+
+require_isolated_evidence() {
+  local run_dir="$1" evidence_dir="$2"
+  [[ ! -L "$evidence_dir" ]] || die "evidence directory is a symbolic link: $evidence_dir"
+  python3 -E "$SCRIPT_DIR/evidence.py" check-isolated "$run_dir" "$evidence_dir" \
+    || die "evidence directory must be outside the run directory so cleanup preserves proof artifacts"
+}
+
+require_pinned_evidence() {
+  [[ -d "$EVIDENCE_DIR" && ! -L "$EVIDENCE_DIR" ]] \
+    || die "evidence directory is missing or a symbolic link: $EVIDENCE_DIR"
+  python3 -E "$SCRIPT_DIR/evidence.py" check-evidence-dir "$EVIDENCE_DIR" "$EVIDENCE_DIR_ID" \
+    || die "evidence directory is not the one that launch recorded: $EVIDENCE_DIR"
+}
+
+HELD_LOCK=""
+LAUNCH_RUN_ID=""
+LAUNCH_RUN_DIR=""
+LAUNCH_TOKEN=""
+LAUNCH_NONCE=""
+LAUNCH_NEW_EVIDENCE_DIR=""
+
+acquire_run_lock() {
+  local lock="/tmp/kuramai-verify-lock-$1" waited=0
+  [[ "$HELD_LOCK" != "$lock" ]] || return 0
+  until mkdir -m 0700 "$lock" 2>/dev/null; do
+    if [[ "$waited" -ge 100 ]]; then
+      printf 'ERROR: timed out waiting for the run lock. If no launch or cleanup of this run is active, remove it with rmdir: %s\n' "$lock" >&2
+      return 1
+    fi
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  HELD_LOCK="$lock"
+}
+
+release_run_lock() {
+  [[ -n "$HELD_LOCK" ]] || return 0
+  rmdir "$HELD_LOCK" || true
+  HELD_LOCK=""
+}
+
+detach_and_delete_locked_run_dir() {
+  local run_dir="$1" removing="$1.removing.$$"
+  python3 -E "$SCRIPT_DIR/evidence.py" rename-dir "$run_dir" "$removing" || return 1
+  release_run_lock
+  rm -rf "$removing" || return 1
+}
+
+owns_launch() {
+  [[ -f "$LAUNCH_TOKEN" && "$(cat "$LAUNCH_TOKEN" 2>/dev/null)" == "$LAUNCH_NONCE" ]]
+}
+
+rollback_launch() {
+  if [[ -n "$LAUNCH_NEW_EVIDENCE_DIR" ]]; then
+    rmdir "$LAUNCH_NEW_EVIDENCE_DIR" 2>/dev/null || true
+  fi
+  [[ -n "$LAUNCH_RUN_DIR" ]] || return 0
+  if acquire_run_lock "$LAUNCH_RUN_ID" && owns_launch; then
+    detach_and_delete_locked_run_dir "$LAUNCH_RUN_DIR" || true
+  fi
+}
+
+on_exit() {
+  rollback_launch
+  release_run_lock
 }
 
 load_env() {
@@ -22,11 +102,13 @@ load_env() {
 cmd_launch() {
   require_cmd go
   require_cmd git
+  require_cmd python3
 
   local run_id=""
   local do_seed="false"
   local today="2026-11-12"
   local evidence_dir=""
+  local explicit_evidence="false"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -44,6 +126,7 @@ cmd_launch() {
         ;;
       --evidence-dir)
         evidence_dir="${2:-}"
+        explicit_evidence="true"
         shift 2
         ;;
       *)
@@ -55,7 +138,16 @@ cmd_launch() {
   if [[ -z "$run_id" ]]; then
     run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
   fi
-  if [[ -z "$evidence_dir" ]]; then
+  matches_ascii "$run_id" '^[A-Za-z0-9][A-Za-z0-9_.-]*$' || die "--run-id must match [A-Za-z0-9][A-Za-z0-9_.-]*: $run_id"
+  [[ "$run_id" != *..* ]] || die "--run-id must not contain ..: $run_id"
+  case "$(printf '%s' "$run_id" | tr '[:upper:]' '[:lower:]')" in
+    evidence-*|lock-*|*.removing.*)
+      die "--run-id must not start with evidence- or lock-, or contain .removing. (reserved for this script): $run_id"
+      ;;
+  esac
+  if [[ "$explicit_evidence" == "true" ]]; then
+    [[ -n "$evidence_dir" ]] || die "--evidence-dir must not be empty"
+  else
     evidence_dir="/tmp/kuramai-verify-evidence-${run_id}"
   fi
 
@@ -63,13 +155,33 @@ cmd_launch() {
   repo_root="$(git rev-parse --show-toplevel)"
   local run_dir="/tmp/kuramai-verify-${run_id}"
 
-  case "$evidence_dir" in
-    "$run_dir"|"$run_dir"/*)
-      die "--evidence-dir must be outside --run-dir so cleanup preserves proof artifacts"
-      ;;
-  esac
+  require_isolated_evidence "$run_dir" "$evidence_dir"
+  [[ "$explicit_evidence" == "true" || ! -e "$evidence_dir" ]] \
+    || die "evidence directory already exists, use a new --run-id or pass --evidence-dir to reuse it: $evidence_dir"
+  [[ ! -e "$evidence_dir" || -d "$evidence_dir" ]] || die "--evidence-dir is not a directory: $evidence_dir"
 
-  mkdir -p "$run_dir/bin" "$run_dir/appdata/kuramai" "$evidence_dir"
+  acquire_run_lock "$run_id" || die "cannot lock the run ID: $run_id"
+  mkdir -m 0700 "$run_dir" || die "cannot create the run directory, use a new --run-id or clean it up first: $run_dir"
+  LAUNCH_NONCE="$$.$RANDOM$RANDOM$RANDOM"
+  LAUNCH_TOKEN="$run_dir/.kuramai-verify-launch.$LAUNCH_NONCE"
+  LAUNCH_RUN_ID="$run_id"
+  LAUNCH_RUN_DIR="$run_dir"
+  printf '%s\n' "$LAUNCH_NONCE" > "$LAUNCH_TOKEN"
+  release_run_lock
+
+  if [[ "$explicit_evidence" == "false" ]]; then
+    mkdir -m 0700 "$evidence_dir" || die "cannot create the evidence directory: $evidence_dir"
+    LAUNCH_NEW_EVIDENCE_DIR="$evidence_dir"
+  fi
+  local prepared evidence_dir_id
+  prepared="$(python3 -E "$SCRIPT_DIR/evidence.py" prepare-evidence "$run_dir" "$evidence_dir")" \
+    || die "cannot prepare the evidence directory: $evidence_dir"
+  evidence_dir_id="${prepared%%$'\n'*}"
+  evidence_dir="${prepared#*$'\n'}"
+  if command -v cygpath >/dev/null 2>&1; then
+    evidence_dir="$(cygpath -u "$evidence_dir")"
+  fi
+  mkdir -p "$run_dir/bin" "$run_dir/appdata/kuramai"
 
   local git_sha
   git_sha="$(git -C "$repo_root" rev-parse --short HEAD 2>/dev/null || printf 'nogit')"
@@ -108,11 +220,14 @@ cmd_launch() {
     ) > "$run_dir/seed.log"
   fi
 
+  acquire_run_lock "$run_id" || die "cannot lock the run ID: $run_id"
+  owns_launch || die "another process replaced the run directory during launch: $run_dir"
   cat > "$run_dir/env.sh" <<EOF
 RUN_ID=$(printf '%q' "$run_id")
 REPO_ROOT=$(printf '%q' "$repo_root")
 RUN_DIR=$(printf '%q' "$run_dir")
 EVIDENCE_DIR=$(printf '%q' "$evidence_dir")
+EVIDENCE_DIR_ID=$(printf '%q' "$evidence_dir_id")
 LOCALAPPDATA=$(printf '%q' "$localappdata")
 KURAMAI_DATA_DIR=$(printf '%q' "$data_dir")
 KURAMAI_BIN=$(printf '%q' "$bin_path")
@@ -121,6 +236,11 @@ BUILD_MODE=$(printf '%q' "$build_mode")
 SEEDED=$(printf '%q' "$do_seed")
 SEED_TODAY=$(printf '%q' "$today")
 EOF
+  printf '%s\n' "$LAUNCH_NONCE" > "$run_dir/$RUN_MARKER"
+  LAUNCH_RUN_DIR=""
+  LAUNCH_NEW_EVIDENCE_DIR=""
+  rm -f "$LAUNCH_TOKEN"
+  release_run_lock
 
   printf 'READY\n'
   printf 'RUN_DIR=%s\n' "$run_dir"
@@ -252,6 +372,7 @@ cmd_r2_stop() {
 
 cmd_doctor() {
   require_cmd jq
+  require_cmd python3
 
   local run_dir=""
   while [[ $# -gt 0 ]]; do
@@ -269,16 +390,14 @@ cmd_doctor() {
   load_env "$run_dir"
 
   [[ "$LOCALAPPDATA" == "$RUN_DIR"/* ]] || die "LOCALAPPDATA is not isolated inside RUN_DIR: $LOCALAPPDATA"
-  case "$EVIDENCE_DIR" in
-    "$RUN_DIR"|"$RUN_DIR"/*)
-      die "EVIDENCE_DIR is inside RUN_DIR and would be lost on cleanup: $EVIDENCE_DIR"
-      ;;
-  esac
+  require_pinned_evidence
+  require_isolated_evidence "$RUN_DIR" "$EVIDENCE_DIR"
   [[ -x "$KURAMAI_BIN" ]] || die "binary not executable: $KURAMAI_BIN"
 
   local ver_json
   ver_json="$(LOCALAPPDATA="$LOCALAPPDATA" "$KURAMAI_BIN" version --json)"
   local got_outcome got_ver
+  require_protocol_v2 "version --json" "$ver_json"
   got_outcome="$(printf '%s' "$ver_json" | jq -r '.outcome')"
   got_ver="$(printf '%s' "$ver_json" | jq -r '.data.version')"
   [[ "$got_outcome" == "ok" ]] || die "version outcome != ok: $ver_json"
@@ -287,6 +406,7 @@ cmd_doctor() {
   local status_json
   status_json="$(LOCALAPPDATA="$LOCALAPPDATA" "$KURAMAI_BIN" status --env test --json)"
   local st_outcome st_env ledger_ver paired sync_status
+  require_protocol_v2 "status --env test --json" "$status_json"
   st_outcome="$(printf '%s' "$status_json" | jq -r '.outcome')"
   st_env="$(printf '%s' "$status_json" | jq -r '.data.env')"
   ledger_ver="$(printf '%s' "$status_json" | jq -r '.data.ledger_version')"
@@ -308,6 +428,7 @@ cmd_doctor() {
 
   printf 'DOCTOR_OK\n'
   printf 'VERSION=%s\n' "$got_ver"
+  printf 'PROTOCOL_VERSION=%s\n' "$EXPECTED_PROTOCOL_VERSION"
   printf 'BUILD_MODE=%s\n' "$BUILD_MODE"
   printf 'ENV=%s\n' "$st_env"
   printf 'LEDGER_VERSION=%s\n' "$ledger_ver"
@@ -319,9 +440,12 @@ cmd_doctor() {
 }
 
 cmd_drive() {
+  require_cmd python3
+
   local run_dir=""
   local label=""
-  local stdin_file=""
+  local stdin_file="/dev/null"
+  local has_stdin_file="false"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -335,6 +459,7 @@ cmd_drive() {
         ;;
       --stdin-file)
         stdin_file="${2:-}"
+        has_stdin_file="true"
         shift 2
         ;;
       --)
@@ -349,7 +474,11 @@ cmd_drive() {
 
   load_env "$run_dir"
   [[ -n "$label" ]] || die "--label is required"
+  matches_ascii "$label" '^[A-Za-z0-9_][A-Za-z0-9_.-]*$' || die "--label must match [A-Za-z0-9_][A-Za-z0-9_.-]*: $label"
   [[ $# -gt 0 ]] || die "missing kuramai command arguments after --"
+  if [[ "$has_stdin_file" == "true" ]]; then
+    [[ -f "$stdin_file" && -r "$stdin_file" ]] || die "--stdin-file is not a readable regular file: $stdin_file"
+  fi
 
   local prev=""
   for arg in "$@"; do
@@ -362,46 +491,38 @@ cmd_drive() {
     prev="$arg"
   done
 
-  mkdir -p "$EVIDENCE_DIR"
+  require_pinned_evidence
+  local target
+  for target in "$EVIDENCE_DIR/${label}.txt" "$EVIDENCE_DIR/${label}.json"; do
+    [[ -L "$target" || ! -d "$target" ]] || die "evidence path is a directory: $target"
+  done
   local out_tmp err_tmp
   out_tmp="$(mktemp "$RUN_DIR/drive-out.XXXXXX")"
   err_tmp="$(mktemp "$RUN_DIR/drive-err.XXXXXX")"
 
   local rc=0
-  if [[ -n "$stdin_file" ]]; then
-    LOCALAPPDATA="$LOCALAPPDATA" "$KURAMAI_BIN" "$@" <"$stdin_file" >"$out_tmp" 2>"$err_tmp" || rc=$?
-  else
-    LOCALAPPDATA="$LOCALAPPDATA" "$KURAMAI_BIN" "$@" >"$out_tmp" 2>"$err_tmp" || rc=$?
-  fi
+  LOCALAPPDATA="$LOCALAPPDATA" "$KURAMAI_BIN" "$@" <"$stdin_file" >"$out_tmp" 2>"$err_tmp" || rc=$?
 
-  local transcript="$EVIDENCE_DIR/${label}.txt"
+  local write_rc=0
   {
     printf 'timestamp=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf 'run_id=%s\n' "$RUN_ID"
     printf 'command=%s' "$KURAMAI_BIN"
-    for arg in "$@"; do
-      printf ' %q' "$arg"
-    done
+    printf ' %q' "$@"
     printf '\n'
     printf 'exit_code=%d\n' "$rc"
-    printf -- '--- stdout ---\n'
-    cat "$out_tmp"
-    printf -- '--- stderr ---\n'
-    cat "$err_tmp"
-  } > "$transcript"
-
-  if command -v jq >/dev/null 2>&1 && [[ -s "$out_tmp" ]] && jq -e . "$out_tmp" >/dev/null 2>&1; then
-    cp "$out_tmp" "$EVIDENCE_DIR/${label}.json"
-  fi
+  } | python3 -E "$SCRIPT_DIR/evidence.py" write-transcript "$EVIDENCE_DIR" "$EVIDENCE_DIR_ID" "$label" "$out_tmp" "$err_tmp" || write_rc=$?
 
   cat "$out_tmp"
   cat "$err_tmp" >&2
   rm -f "$out_tmp" "$err_tmp"
+  [[ "$write_rc" -eq 0 ]] || die "kuramai exited $rc, but its evidence was not written: $EVIDENCE_DIR/${label}.txt"
   return "$rc"
 }
 
 cmd_screens() {
   require_cmd go
+  require_cmd python3
 
   local run_dir=""
   local pattern=""
@@ -422,6 +543,7 @@ cmd_screens() {
   done
 
   load_env "$run_dir"
+  require_pinned_evidence
   local out_dir="$EVIDENCE_DIR/screens"
   mkdir -p "$out_dir"
 
@@ -452,6 +574,8 @@ cmd_screens() {
 }
 
 cmd_cleanup() {
+  require_cmd python3
+
   local run_dir=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -467,36 +591,37 @@ cmd_cleanup() {
 
   [[ -n "$run_dir" ]] || die "--run-dir is required"
   case "$run_dir" in
-    /tmp/kuramai-verify-*)
-      ;;
-    *)
+    *..*|/tmp/kuramai-verify-evidence-*|/tmp/kuramai-verify-lock-*)
       die "refusing to clean unexpected directory: $run_dir"
       ;;
   esac
+  matches_ascii "$run_dir" '^/tmp/kuramai-verify-[A-Za-z0-9][A-Za-z0-9_.-]*$' || die "refusing to clean unexpected directory: $run_dir"
+  [[ ! -L "$run_dir" ]] || die "refusing to clean a symbolic link: $run_dir"
+  [[ -f "$run_dir/$RUN_MARKER" ]] || die "refusing to clean a directory without a completed launch: $run_dir"
+  local requested_run
+  requested_run="$(cat "$run_dir/$RUN_MARKER")"
 
-  local preserved_evidence=""
-  if [[ -f "$run_dir/env.sh" ]]; then
-    load_env "$run_dir"
-    preserved_evidence="$EVIDENCE_DIR"
-    if [[ -f "$run_dir/r2.pid" ]]; then
-      cmd_r2_stop --run-dir "$run_dir"
-    fi
+  acquire_run_lock "${run_dir#/tmp/kuramai-verify-}" || die "cannot lock the run directory: $run_dir"
+  [[ -f "$run_dir/$RUN_MARKER" && "$(cat "$run_dir/$RUN_MARKER")" == "$requested_run" ]] \
+    || die "another process cleaned or relaunched the run directory: $run_dir"
+  load_env "$run_dir"
+  [[ "$RUN_DIR" == "$run_dir" ]] || die "refusing to clean $run_dir: its env.sh belongs to $RUN_DIR"
+  if [[ -f "$run_dir/r2.pid" ]]; then
+    cmd_r2_stop --run-dir "$run_dir"
   fi
-
-  rm -rf "$run_dir"
-  [[ ! -e "$run_dir" ]] || die "failed to remove $run_dir"
+  require_isolated_evidence "$run_dir" "$EVIDENCE_DIR"
+  detach_and_delete_locked_run_dir "$run_dir" || die "failed to remove $run_dir (or its renamed copy $run_dir.removing.$$)"
 
   printf 'CLEANUP_OK removed=%s\n' "$run_dir"
-  if [[ -n "$preserved_evidence" ]]; then
-    [[ -d "$preserved_evidence" ]] || die "evidence directory missing after cleanup: $preserved_evidence"
-    printf 'EVIDENCE_PRESERVED=%s\n' "$preserved_evidence"
-  fi
+  require_pinned_evidence
+  printf 'EVIDENCE_PRESERVED=%s\n' "$EVIDENCE_DIR"
 }
 
 main() {
   local sub="${1:-}"
   [[ -n "$sub" ]] || die "usage: $0 <launch|doctor|drive|r2-start|r2-stop|screens|cleanup> [args...]"
   shift
+  trap on_exit EXIT
   case "$sub" in
     launch) cmd_launch "$@" ;;
     doctor) cmd_doctor "$@" ;;

@@ -29,6 +29,7 @@ Preconditions:
 - **Render the full screen suite (required whenever `app/ios` screens change).** Run `.agents/skills/verify-kuramai/scripts/verify-kuramai.sh screens --run-dir "$RUN_DIR"`. Exit code is `0`; all stills and `motion-*.png` files are written to `$EVIDENCE_DIR/screens/` and the test log is saved to `$EVIDENCE_DIR/screens-test.log`.
 - **Inspect screenshots visually.** Open the generated PNGs under `$EVIDENCE_DIR/screens/` (for example with `read_file` on the PNG path) and check layout alignment, clipping, contrast, Traditional Chinese glyph rendering, and motion progression against `DESIGN.md`.
 - **Run targeted `ui.NewTester` interaction proof.** For a specific UI flow (such as entry, home browse, or sync), run `go test -v ./app/ios -run "TestEntry|TestHome"` and save output to `$EVIDENCE_DIR/ios-interaction.log`. Exit code is `0` with no untracked signal reads or static effects.
+- **Check the edit page of a settled foreign expense.** No still covers this state, so run `go test -v ./app/ios -run TestEditingASettledForeignExpenseKeepsItsActualAmountUntilTheDateChanges`. Exit code is `0`; the edit page shows the actual TWD amount with `已核銷`, keeps it when only the note changes, and returns to `估算` after the date changes.
 
 ## Gotchas
 
