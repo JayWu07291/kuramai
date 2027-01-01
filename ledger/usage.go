@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"strings"
 
 	"github.com/JayWu07291/kuramai/rules"
 )
@@ -19,6 +20,13 @@ FROM used WHERE recency = 1 ORDER BY item`
 
 const lastPaymentSQL = `SELECT account_id, payment_method FROM transactions
 WHERE deleted_at IS NULL AND kind = ? ORDER BY created_at DESC, id DESC LIMIT 1`
+
+const merchantUsesSQL = `SELECT merchant_id, COUNT(*),
+  MAX(CASE WHEN kind IN ('expense', 'income') THEN created_at || char(0) || id END),
+  subcategory_id, account_id, payment_method, item
+FROM transactions
+WHERE deleted_at IS NULL AND merchant_id IS NOT NULL
+GROUP BY merchant_id`
 
 func (s *Store) ItemUsage(ctx context.Context, subcategoryID string) (rules.ItemUsage, error) {
 	var out rules.ItemUsage
@@ -82,11 +90,32 @@ WHERE deleted_at IS NULL AND kind IN ('expense', 'income') GROUP BY 1`)
 	return out, err
 }
 
+func merchantUses(ctx context.Context, q querier) (rules.Uses, map[string]rules.Prefill, error) {
+	uses := rules.Uses{Counts: map[string]int{}, LastCreatedAt: map[string]string{}}
+	last := map[string]rules.Prefill{}
+	rows, err := q.Query(ctx, merchantUsesSQL)
+	if err != nil {
+		return uses, last, err
+	}
+	for _, v := range rows.Values {
+		id := text(v[0])
+		uses.Counts[id] = int(integer(v[1]))
+		if v[2] == nil {
+			continue
+		}
+		createdAt, _, _ := strings.Cut(text(v[2]), "\x00")
+		uses.LastCreatedAt[id] = createdAt
+		last[id] = rules.Prefill{
+			SubcategoryID: text(v[3]), PaymentAccountID: text(v[4]), PaymentMethod: rules.PaymentMethod(text(v[5])), Item: text(v[6]),
+		}
+	}
+	return uses, last, nil
+}
+
 func (s *Store) MerchantTagUses(ctx context.Context) (rules.MerchantTagUses, error) {
 	var out rules.MerchantTagUses
 	err := s.reading(func(q querier) (err error) {
-		if out.Merchants, err = usesOf(ctx, q, `SELECT merchant_id, COUNT(*), MAX(created_at) FROM transactions
-WHERE deleted_at IS NULL AND merchant_id IS NOT NULL GROUP BY 1`); err != nil {
+		if out.Merchants, out.MerchantLast, err = merchantUses(ctx, q); err != nil {
 			return err
 		}
 		out.Tags, err = usesOf(ctx, q, `SELECT tt.tag_id, COUNT(*), MAX(t.created_at) FROM tx_tags tt JOIN transactions t ON t.id = tt.tx_id

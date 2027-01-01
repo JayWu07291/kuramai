@@ -20,7 +20,17 @@ func newApp(p screen.Preferences) *screen.App {
 }
 
 func useSettings(a *screen.App, s rules.Settings) {
-	a.ApplySettings(s, rules.Uses{}, rules.MerchantTagUses{})
+	a.ApplySettings(s, rules.Uses{}, recordedUses(s))
+}
+
+func recordedUses(s rules.Settings) rules.MerchantTagUses {
+	last := map[string]rules.Prefill{}
+	for _, m := range s.Merchants {
+		if m.Last != (rules.Prefill{}) {
+			last[m.ID] = m.Last
+		}
+	}
+	return rules.MerchantTagUses{MerchantLast: last}
 }
 
 func noSave(screen.Preferences) error { return nil }

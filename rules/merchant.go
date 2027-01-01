@@ -20,6 +20,7 @@ func (SaveMerchant) change() {}
 type Prefill struct {
 	SubcategoryID    string
 	PaymentAccountID string
+	PaymentMethod    PaymentMethod
 	Item             string
 }
 
@@ -27,18 +28,33 @@ func merchantOf(s Settings, id string) (Merchant, bool) {
 	return find(s.Merchants, func(m Merchant) bool { return m.ID == id })
 }
 
-func MerchantPrefill(merchantID string, s Settings) Prefill {
+func MerchantLast(merchantID string, s Settings, live map[string]Prefill) Prefill {
 	m, ok := merchantOf(s, merchantID)
 	if !ok {
 		return Prefill{}
 	}
+	if live != nil {
+		return live[merchantID]
+	}
+	return m.Last
+}
+
+func MerchantPrefill(merchantID string, s Settings) Prefill {
+	return MerchantPrefillWith(merchantID, s, nil)
+}
+
+func MerchantPrefillWith(merchantID string, s Settings, live map[string]Prefill) Prefill {
+	last := MerchantLast(merchantID, s, live)
 	u := usable{Settings: s}
-	p := Prefill{Item: m.Last.Item}
-	if sub, ok := find(s.Subcategories, func(x Subcategory) bool { return x.ID == m.Last.SubcategoryID }); ok && !u.subcategoryArchived(sub) {
+	p := Prefill{Item: last.Item}
+	if sub, ok := find(s.Subcategories, func(x Subcategory) bool { return x.ID == last.SubcategoryID }); ok && !u.subcategoryArchived(sub) {
 		p.SubcategoryID = sub.ID
 	}
-	if a, ok := u.paymentAccount(m.Last.PaymentAccountID); ok && a.Kind != AccountInvestment {
-		p.PaymentAccountID = m.Last.PaymentAccountID
+	if a, ok := u.paymentAccount(last.PaymentAccountID); ok && a.Kind != AccountInvestment {
+		p.PaymentAccountID = a.ID
+		if slices.Contains(AllowedMethods(a.Kind), last.PaymentMethod) {
+			p.PaymentMethod = last.PaymentMethod
+		}
 	}
 	return p
 }

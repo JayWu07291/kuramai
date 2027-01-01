@@ -141,7 +141,7 @@ func (a *App) advanceLedger(next view.ReadStamp, keep ...*ReadOrder) bool {
 	if order, same := next.Compare(current); same && order < 0 {
 		return false
 	}
-	a.ledger.stamp.Set(next)
+	a.moveStamp(next)
 	switch {
 	case current.IsZero():
 		a.dropLedgerCaches()
@@ -166,11 +166,18 @@ func (a *App) advanceLedger(next view.ReadStamp, keep ...*ReadOrder) bool {
 	return true
 }
 
+func (a *App) moveStamp(next view.ReadStamp) {
+	a.ledger.stamp.Set(next)
+	if e := a.EntryState.Entry.Peek(); e != nil {
+		e.forgetHiddenMerchant()
+	}
+}
+
 func (a *App) DropReplacedStore(storeID uint64) {
 	if cur := a.ledger.stamp.Peek(); cur.StoreID == storeID && cur.Generation > 0 {
 		return
 	}
-	a.ledger.stamp.Set(view.NewReadStamp(storeID, 0, 0))
+	a.moveStamp(view.NewReadStamp(storeID, 0, 0))
 	a.dropStoreCaches()
 }
 

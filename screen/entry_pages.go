@@ -2,7 +2,7 @@ package screen
 
 import (
 	"fmt"
-	"slices"
+	"strings"
 	"time"
 
 	"github.com/JayWu07291/kuramai/rules"
@@ -16,8 +16,11 @@ type AccountChoice struct {
 
 func (e *Entry) PayAccounts() []AccountChoice {
 	var out []AccountChoice
+	kind := e.Kind.Get()
 	for _, a := range e.accounts() {
-		out = append(out, AccountChoice{ID: a.ID, Name: a.Name, Kind: a.Kind, Currency: a.Currency})
+		if payable(kind, a) {
+			out = append(out, AccountChoice{ID: a.ID, Name: a.Name, Kind: a.Kind, Currency: a.Currency})
+		}
 	}
 	return out
 }
@@ -30,7 +33,7 @@ func (e *Entry) ChooseDate(date string) {
 		return
 	}
 	e.Date.Set(date)
-	e.fillSecond()
+	e.refresh()
 }
 
 func (e *Entry) DateTitle() string { return DateTitle(e.Date.Get(), e.today) }
@@ -56,21 +59,38 @@ func ShiftDay(date string, days int) string {
 }
 
 func (e *Entry) MerchantNote(id string) string {
-	s := e.settings.Get()
-	p := rules.MerchantPrefill(id, s)
-	name := ""
-	if i := slices.IndexFunc(s.Subcategories, func(sub rules.Subcategory) bool { return sub.ID == p.SubcategoryID }); i >= 0 {
-		name = s.Subcategories[i].Name
+	f := e.facts()
+	m := e.fsm.Get()
+	m.absorb(f, e.Item.Get(), e.MerchantID.Get(), e.ToAccountID.Get())
+	m.chooseMerchant(id, f)
+	m.settle(f)
+	fill := m.merchantFill()
+	_, pays := f.payable(m.kind, fill.PaymentAccountID)
+	if !pays && fill.Item == "" && !f.offersSubcategory(m.kind, fill.SubcategoryID) {
+		return ""
 	}
-	switch {
-	case name != "" && p.Item != "":
-		return "上次：" + name + "・" + p.Item
-	case name != "":
-		return "上次：" + name
-	case p.Item != "":
-		return "上次：" + p.Item
+	r := m.resolve(f)
+	var parts []string
+	subcategory := ""
+	if r.subcategorySrc == srcPrefillMerchant {
+		sub, _ := subcategoryIn(f.settings, r.subcategoryID)
+		subcategory = sub.Name
+		parts = append(parts, subcategory)
 	}
-	return ""
+	account, _ := f.account(r.accountID)
+	if r.accountSrc == srcPrefillMerchant {
+		parts = append(parts, account.Name)
+	}
+	if r.methodSrc == srcPrefillMerchant && m.kind == rules.KindExpense && len(rules.AllowedMethods(account.Kind)) > 1 {
+		parts = append(parts, r.method.Label())
+	}
+	if r.itemSrc == srcPrefillMerchant && r.item != subcategory {
+		parts = append(parts, r.item)
+	}
+	if len(parts) == 0 {
+		return "保留已選欄位"
+	}
+	return "帶入：" + strings.Join(parts, "・")
 }
 
 func (e *Entry) lastUseNote(c rules.ItemChoice) string {
@@ -78,9 +98,8 @@ func (e *Entry) lastUseNote(c rules.ItemChoice) string {
 		return ""
 	}
 	note := "上次 " + FormatAmount(c.Amount, c.Currency)
-	accounts := e.settings.Get().PaymentAccounts
-	if i := slices.IndexFunc(accounts, func(a rules.PaymentAccount) bool { return a.ID == c.PaymentAccountID }); i >= 0 {
-		note += "・" + accounts[i].Name
+	if a, ok := paymentAccountIn(e.settings.Get(), c.PaymentAccountID); ok {
+		note += "・" + a.Name
 	}
 	return note
 }

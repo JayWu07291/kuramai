@@ -116,6 +116,188 @@ func TestAMerchantKeepsTheItemTheUserTyped(t *testing.T) {
 	}
 }
 
+type shownFields struct {
+	subcategory, merchant, item, account, currency, amount string
+	method                                                 rules.PaymentMethod
+}
+
+func shownOf(e *screen.Entry) shownFields {
+	return shownFields{
+		e.SubcategoryID.Get(), e.MerchantID.Get(), e.Item.Get(), e.AccountID.Get(),
+		e.Amount.Currency.Get(), e.Amount.Display(), e.Method.Get(),
+	}
+}
+
+func assertShown(t *testing.T, e *screen.Entry, want shownFields) {
+	t.Helper()
+	if got := shownOf(e); got != want {
+		t.Errorf("畫面 %+v，要 %+v", got, want)
+	}
+}
+
+func TestAMerchantKeepsTheSubcategoryAndPaymentTheUserChose(t *testing.T) {
+	e := lunchEntry(t, screen.Preferences{}).EntryState.Entry.Get()
+	e.ChooseMethod(rules.MethodEPay)
+	e.ChooseMerchant("bakery")
+	assertShown(t, e, shownFields{"lunch", "bakery", "可頌", "esun", "TWD", "0", rules.MethodEPay})
+}
+
+func TestLeavingAMerchantOrAnItemTakesBackOnlyWhatItFilled(t *testing.T) {
+	for name, act := range map[string]func(e *screen.Entry){
+		"不填店家": func(e *screen.Entry) {
+			e.ChooseMerchant("bakery")
+			e.ChooseMerchant("")
+		},
+		"改選沒有紀錄的店家再不填": func(e *screen.Entry) {
+			e.ChooseMerchant("bakery")
+			e.ChooseMerchant("dintaifung")
+			e.ChooseMerchant("")
+		},
+		"取消常用品項": func(e *screen.Entry) {
+			e.ChooseItem("牛肉麵")
+			e.ChooseItem("")
+		},
+		"常用品項後選店家，再都取消": func(e *screen.Entry) {
+			e.ChooseItem("牛肉麵")
+			e.ChooseMerchant("bakery")
+			e.ChooseItem("")
+			e.ChooseMerchant("")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newApp(screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}})
+			a.OpenEntry(today)
+			a.ApplySettings(entrySettings(), usesOf("lunch", 9), recordedUses(entrySettings()))
+			e := a.EntryState.Entry.Get()
+			key, _ := e.ItemsWanted()
+			a.SetItemUsage(key, sampleLunchUsage())
+			before := shownOf(e)
+			act(e)
+			assertShown(t, e, before)
+		})
+	}
+}
+
+func TestAFrequentItemKeepsItsSubcategoryPaymentAndAmountOverAMerchant(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenEntry(today)
+	a.ApplySettings(entrySettings(), usesOf("lunch", 9), recordedUses(entrySettings()))
+	e := a.EntryState.Entry.Get()
+	key, _ := e.ItemsWanted()
+	a.SetItemUsage(key, sampleLunchUsage())
+	e.ChooseItem("午餐")
+	e.ChooseMerchant("bakery")
+	assertShown(t, e, shownFields{"lunch", "bakery", "午餐", "cash", "TWD", "120", rules.MethodCash})
+	e.ChooseItem("")
+	assertShown(t, e, shownFields{"bus", "bakery", "可頌", "esun", "TWD", "0", rules.MethodCard})
+}
+
+func TestTypingOverAFrequentItemLeavesOnlyTheTypedText(t *testing.T) {
+	e := lunchEntry(t, screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "cash", PaymentMethod: rules.MethodCash}}).EntryState.Entry.Get()
+	e.ChooseItem("牛肉麵")
+	e.Item.Set("牛肉麵加蛋")
+	e.SyncTypedItem()
+	assertShown(t, e, shownFields{"lunch", "", "牛肉麵加蛋", "cash", "TWD", "0", rules.MethodCash})
+}
+
+func TestAClearedFillStaysBlankUntilTheNextChoice(t *testing.T) {
+	a := lunchEntry(t, screen.Preferences{})
+	e := a.EntryState.Entry.Get()
+	e.ChooseMerchant("bakery")
+	e.Item.Set("")
+	e.SyncTypedItem()
+	useSettings(a, entrySettings())
+	if got := e.Item.Get(); got != "" {
+		t.Errorf("清空的品項又變成 %q", got)
+	}
+	e.ChooseItem("牛肉麵")
+	e.Press(screen.KeyClear)
+	useSettings(a, entrySettings())
+	if got := e.Amount.Display(); got != "0" {
+		t.Errorf("按 AC 後金額又變成 %q", got)
+	}
+	e.ChooseItem("午餐")
+	if got := e.Amount.Display(); got != "120" {
+		t.Errorf("再選常用品項後金額 %q，要 120", got)
+	}
+}
+
+func TestAMerchantLastUsedForAnotherKindFillsNothing(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenEntry(today)
+	s := entrySettings()
+	for i := range s.Subcategories {
+		if s.Subcategories[i].ID == "salary" {
+			s.Subcategories[i].Archived = true
+		}
+	}
+	a.ApplySettings(s, rules.Uses{}, rules.MerchantTagUses{MerchantLast: map[string]rules.Prefill{
+		"bakery": {SubcategoryID: "salary", PaymentAccountID: "esun", Item: "薪水"},
+	}})
+	e := a.EntryState.Entry.Get()
+	if got := e.MerchantNote("bakery"); got != "" {
+		t.Errorf("上次是收入的店家說明 %q，要空的", got)
+	}
+	e.ChooseMerchant("bakery")
+	assertShown(t, e, shownFields{"breakfast", "bakery", "", "cash", "TWD", "0", rules.MethodCash})
+}
+
+func TestAMerchantChosenBeforeItsUsesAreReadFollowsTheLiveTransactionsOnce(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenEntry(today)
+	a.SetSettingsBase(entrySettings())
+	a.RefreshEntryDefaults()
+	e := a.EntryState.Entry.Get()
+	e.ChooseMerchant("bakery")
+	last := func(item string) rules.MerchantTagUses {
+		return rules.MerchantTagUses{MerchantLast: map[string]rules.Prefill{
+			"bakery": {SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay, Item: item},
+		}}
+	}
+	for _, item := range []string{"吐司", "蛋糕"} {
+		a.ApplySettings(entrySettings(), rules.Uses{}, last(item))
+		assertShown(t, e, shownFields{"lunch", "bakery", "吐司", "esun", "TWD", "0", rules.MethodEPay})
+	}
+}
+
+func TestTheDefaultSubcategoryFollowsTheUsesOnceTheyAreRead(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenEntry(today)
+	a.SetSettingsBase(entrySettings())
+	a.RefreshEntryDefaults()
+	e := a.EntryState.Entry.Get()
+	assertChosen(t, e, "food", "breakfast")
+	readNewUses(t, a, usesOf("taxi", 4))
+	assertChosen(t, e, "transport", "taxi")
+	readNewUses(t, a, usesOf("lunch", 9))
+	assertChosen(t, e, "transport", "taxi")
+}
+
+func TestACurrencyChosenOnAMerchantsAccountKeepsThatAccount(t *testing.T) {
+	e := newEntry(t, screen.Preferences{}).EntryState.Entry.Get()
+	e.ChooseMerchant("bakery")
+	e.ChooseCurrency("JPY")
+	e.ChooseMerchant("")
+	if e.AccountID.Get() != "esun" || e.Amount.Currency.Get() != "JPY" {
+		t.Errorf("帳戶 %s 幣別 %s，要 esun JPY", e.AccountID.Get(), e.Amount.Currency.Get())
+	}
+}
+
+func TestAMerchantsAccountThatCannotTakeTheChosenCurrencyIsSkipped(t *testing.T) {
+	a := newApp(screen.Preferences{LastExpense: screen.LastUse{PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay}})
+	a.OpenEntry(today)
+	a.ApplySettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{MerchantLast: map[string]rules.Prefill{
+		"bakery": {SubcategoryID: "bus", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Item: "可頌"},
+	}})
+	e := a.EntryState.Entry.Get()
+	e.ChooseCurrency("JPY")
+	if got := e.MerchantNote("bakery"); got != "帶入：公車・可頌" {
+		t.Errorf("說明 %q，要不寫現金", got)
+	}
+	e.ChooseMerchant("bakery")
+	assertShown(t, e, shownFields{"bus", "bakery", "可頌", "esun", "JPY", "0", rules.MethodEPay})
+}
+
 func TestACashAccountAllowsOnlyCash(t *testing.T) {
 	a := newEntry(t, screen.Preferences{})
 	a.EntryState.Entry.Get().Press("9")
@@ -376,7 +558,7 @@ func TestMutatingEntryWhileSendingIsBlocked(t *testing.T) {
 		e.ChooseSecond(true)
 		e.ChooseItem("炒飯")
 		e.TypeItem("炒飯")
-		e.DropLastAmount()
+		e.SyncTypedItem()
 		a.EntryAddSubcategory()
 		if e.Kind.Get() != rules.KindExpense || e.Amount.Display() != "120" || e.Amount.Currency.Get() != "TWD" ||
 			e.SubcategoryID.Get() != "dinner" || e.AccountID.Get() != "esun" || e.Method.Get() != rules.MethodCard ||

@@ -29,9 +29,9 @@ func (e *Entry) ItemsWanted() (ItemsKey, bool) {
 }
 
 func (e *Entry) subcategory() (rules.Subcategory, bool) {
-	subs := e.settings.Get().Subcategories
-	subID := e.SubcategoryID.Get()
-	i := slices.IndexFunc(subs, func(s rules.Subcategory) bool { return s.ID == subID })
+	id := e.SubcategoryID.Get()
+	subs := selectableSubcategories(e.Kind.Get(), e.settings.Get(), e.subcategoryUses.Get(), e.original)
+	i := slices.IndexFunc(subs, func(s rules.Subcategory) bool { return s.ID == id })
 	if i < 0 {
 		return rules.Subcategory{}, false
 	}
@@ -63,65 +63,20 @@ func (e *Entry) SearchItems(query string) []ItemRow {
 }
 
 func (e *Entry) ChooseItem(item string) {
-	if e.isSending() {
-		return
-	}
-	e.Item.Set(item)
-	e.prefilledItem = ""
-	e.dropLastAmount()
-	if item == "" || e.Editing() {
-		return
-	}
-	choices, _ := e.itemChoices()
-	i := slices.IndexFunc(choices.Items, func(c rules.ItemChoice) bool { return c.Item == item })
-	if i < 0 || !choices.Items[i].Used {
-		return
-	}
-	c := choices.Items[i]
-	if e.canAutofillAccount(c.PaymentAccountID) {
-		e.ChooseAccount(c.PaymentAccountID)
-		if c.PaymentMethod != "" {
-			e.ChooseMethod(c.PaymentMethod)
-		}
-	}
-	if c.Currency == e.Amount.Currency.Peek() && e.Amount.blankPeek() {
-		e.Amount.setShowing(c.Currency, c.Amount, true)
-		e.filledIn = c.Currency
-	}
-	e.fillSecond()
+	choices, ready := e.itemChoices()
+	e.apply(func(m *entryFSM, f entryFacts) { m.chooseItem(item, choices, ready, f) })
 }
 
 func (e *Entry) TypeItem(text string) {
-	if e.isSending() || text == e.Item.Peek() {
-		return
-	}
-	e.Item.Set(text)
-	e.dropLastAmount()
+	e.apply(func(m *entryFSM, _ entryFacts) {
+		if text != e.Item.Peek() {
+			m.typeItem(text)
+		}
+	})
 }
 
-func (e *Entry) DropLastAmount() {
-	if e.isSending() {
-		return
-	}
-	e.dropLastAmount()
-}
-
-func (e *Entry) dropLastAmount() {
-	if e.filledIn != "" && e.Amount.dim.Peek() {
-		e.Amount.clearTo(e.Amount.Currency.Peek())
-	}
-	e.filledIn = ""
-}
-
-func (e *Entry) dropLastAmountOfAnotherCurrency() {
-	if e.filledIn != "" && e.filledIn != e.Amount.Currency.Peek() {
-		e.dropLastAmount()
-	}
-}
-
-func (e *Entry) forgetItems() {
-	e.dropLastAmount()
-	e.clearItems()
+func (e *Entry) SyncTypedItem() {
+	e.apply(func(m *entryFSM, _ entryFacts) { m.typeItem(e.Item.Peek()) })
 }
 
 func (e *Entry) clearItems() {
@@ -130,22 +85,10 @@ func (e *Entry) clearItems() {
 	e.itemsFor.Set(ItemsKey{})
 }
 
-func (e *Entry) useGlobalLast() {
-	if e.isSending() {
-		return
-	}
-	choices, ok := e.itemChoices()
-	if !ok || choices.Default.PaymentAccountID == "" {
-		return
-	}
-	sub, _ := e.subcategory()
-	if e.global == nil {
-		e.global = map[rules.Kind]LastUse{}
-	}
-	_, refreshed := e.global[sub.Kind]
-	e.global[sub.Kind] = LastUse{PaymentAccountID: choices.Default.PaymentAccountID, PaymentMethod: choices.Default.PaymentMethod}
-	if !refreshed && !e.keepsDefault && !e.paymentChosen && !e.Editing() {
-		e.fitAccount()
+func (e *Entry) recallItems(m *entryFSM) {
+	if choices, ok := e.itemChoices(); ok {
+		sub, _ := e.subcategory()
+		m.readItems(sub, choices)
 	}
 }
 
@@ -157,5 +100,5 @@ func (a *App) SetItemUsage(key ItemsKey, u rules.ItemUsage) {
 	e.Items.Set(u)
 	e.ItemsReady.Set(true)
 	e.itemsFor.Set(key)
-	e.useGlobalLast()
+	e.apply(func(m *entryFSM, _ entryFacts) { e.recallItems(m) })
 }

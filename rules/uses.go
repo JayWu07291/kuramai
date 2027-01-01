@@ -11,8 +11,9 @@ type Uses struct {
 }
 
 type MerchantTagUses struct {
-	Merchants Uses `json:"merchants"`
-	Tags      Uses `json:"tags"`
+	Merchants    Uses               `json:"merchants"`
+	Tags         Uses               `json:"tags"`
+	MerchantLast map[string]Prefill `json:"merchant_last"`
 }
 
 func compareUses(countA, countB int, lastA, lastB string) int {

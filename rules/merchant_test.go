@@ -1,6 +1,8 @@
 package rules_test
 
 import (
+	"encoding/json"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -139,6 +141,120 @@ func TestPrefillSkipsArchivedSubcategoryAndPaymentAccount(t *testing.T) {
 	}
 }
 
+func TestMerchantLastPrefersLiveTransactionsOverTheStoredRecord(t *testing.T) {
+	t.Parallel()
+	stored := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Item: "小籠包"}
+	live := rules.Prefill{SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Item: "炒飯"}
+	s := merchantSettings(rules.Merchant{ID: "dintaifung", Name: "鼎泰豐", Last: stored})
+	cases := map[string]struct {
+		merchantID string
+		live       map[string]rules.Prefill
+		want       rules.Prefill
+	}{
+		"有活交易時用活交易":     {"dintaifung", map[string]rules.Prefill{"dintaifung": live}, live},
+		"活交易都刪了就沒有上次":   {"dintaifung", map[string]rules.Prefill{"familymart": live}, rules.Prefill{}},
+		"活交易是空的也不用店家列":  {"dintaifung", map[string]rules.Prefill{}, rules.Prefill{}},
+		"沒有查活交易時用店家列":   {"dintaifung", nil, stored},
+		"店家不存在，即使活交易裡有": {"no-such-merchant", map[string]rules.Prefill{"no-such-merchant": live}, rules.Prefill{}},
+		"店家不存在，也沒有查活交易": {"no-such-merchant", nil, rules.Prefill{}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := rules.MerchantLast(c.merchantID, s, c.live); got != c.want {
+				t.Errorf("上次是 %+v，要 %+v", got, c.want)
+			}
+			if got := rules.MerchantPrefillWith(c.merchantID, s, c.live); got != c.want {
+				t.Errorf("帶入的是 %+v，要 %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestMerchantLastKeepsArchivedReferencesThatPrefillDrops(t *testing.T) {
+	t.Parallel()
+	last := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Item: "小籠包"}
+	live := map[string]rules.Prefill{"dintaifung": last}
+	cases := map[string]struct {
+		change func(*rules.Settings)
+		want   rules.Prefill
+	}{
+		"子類別封存": {
+			func(s *rules.Settings) { s.Subcategories = archivedSub(s.Subcategories, "dinner") },
+			rules.Prefill{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Item: "小籠包"},
+		},
+		"主類別封存": {
+			func(s *rules.Settings) {
+				s.Categories = slices.Clone(s.Categories)
+				for i := range s.Categories {
+					s.Categories[i].Archived = s.Categories[i].ID == subDinner.CategoryID
+				}
+			},
+			rules.Prefill{PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Item: "小籠包"},
+		},
+		"付款帳戶封存，付款方式也不帶": {
+			func(s *rules.Settings) {
+				for i := range s.PaymentAccounts {
+					s.PaymentAccounts[i].Archived = s.PaymentAccounts[i].ID == "esun"
+				}
+			},
+			rules.Prefill{SubcategoryID: "dinner", Item: "小籠包"},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := merchantSettings(dintaifung)
+			c.change(&s)
+			if got := rules.MerchantLast("dintaifung", s, live); got != last {
+				t.Errorf("上次是 %+v，要 %+v", got, last)
+			}
+			if got := rules.MerchantPrefillWith("dintaifung", s, live); got != c.want {
+				t.Errorf("帶入的是 %+v，要 %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func archivedSub(subs []rules.Subcategory, id string) []rules.Subcategory {
+	out := slices.Clone(subs)
+	for i := range out {
+		out[i].Archived = out[i].ID == id
+	}
+	return out
+}
+
+func TestMerchantPrefillKeepsOnlyAPaymentMethodTheAccountAllows(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		accountID   string
+		method      rules.PaymentMethod
+		wantAccount string
+		wantMethod  rules.PaymentMethod
+	}{
+		{"銀行帳戶刷卡", "esun", rules.MethodCard, "esun", rules.MethodCard},
+		{"銀行帳戶匯款", "esun", rules.MethodRemit, "esun", rules.MethodRemit},
+		{"銀行帳戶電子支付", "esun", rules.MethodEPay, "esun", rules.MethodEPay},
+		{"現金帳戶用現金", "cash", rules.MethodCash, "cash", rules.MethodCash},
+		{"電子票證帳戶感應", "easycard", rules.MethodTap, "easycard", rules.MethodTap},
+		{"收入沒有付款方式，不補", "esun", "", "esun", ""},
+		{"現金帳戶不能刷卡，清掉而不改成現金", "cash", rules.MethodCard, "cash", ""},
+		{"銀行帳戶不能感應，清掉而不改成刷卡", "esun", rules.MethodTap, "esun", ""},
+		{"不認得的付款方式", "esun", "barter", "esun", ""},
+		{"投資帳戶", "broker", rules.MethodCard, "", ""},
+		{"付款帳戶不存在", "no-such-account", rules.MethodCard, "", ""},
+		{"沒有付款帳戶", "", rules.MethodCash, "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			live := map[string]rules.Prefill{"dintaifung": {SubcategoryID: "dinner", PaymentAccountID: c.accountID, PaymentMethod: c.method, Item: "小籠包"}}
+			want := rules.Prefill{SubcategoryID: "dinner", PaymentAccountID: c.wantAccount, PaymentMethod: c.wantMethod, Item: "小籠包"}
+			if got := rules.MerchantPrefillWith("dintaifung", merchantSettings(dintaifung), live); got != want {
+				t.Errorf("帶入的是 %+v，要 %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestMerchantNameMustBeUnique(t *testing.T) {
 	t.Parallel()
 	err := assemble(merchantLedger(t), rules.SaveMerchant{Merchant: rules.Merchant{ID: "dtf-2", Name: " 鼎泰豐 "}})
@@ -168,5 +284,28 @@ func TestEditingAnOldTransactionKeepsTheMerchantPrefill(t *testing.T) {
 	}
 	if got := rules.MerchantPrefill("dintaifung", l.Settings()); got.SubcategoryID != "lunch" {
 		t.Errorf("帶入的是 %+v，要仍是午餐", got)
+	}
+}
+
+func TestMerchantLastKeepsUnreadAndEmptyApartInJSON(t *testing.T) {
+	t.Parallel()
+	for name, last := range map[string]map[string]rules.Prefill{
+		"沒有讀過": nil,
+		"沒有交易": {},
+		"有交易":  {"dintaifung": {SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Item: "小籠包"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(rules.MerchantTagUses{MerchantLast: last})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got rules.MerchantTagUses
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.MerchantLast, last) {
+				t.Errorf("來回後是 %#v，要 %#v", got.MerchantLast, last)
+			}
+		})
 	}
 }

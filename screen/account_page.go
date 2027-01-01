@@ -281,10 +281,10 @@ func (a *App) peerAccount(p rules.PaymentAccount, fits func(rules.PaymentAccount
 
 func (a *App) openTransfer(from, to, item string) {
 	e := newEntry(a.today.Peek(), a.EntryState.Preferences.Peek())
-	e.Kind.Set(rules.KindTransfer)
-	e.AccountID.Set(from)
-	e.ToAccountID.Set(to)
-	e.Item.Set(item)
-	e.paymentChosen = true
+	e.apply(func(m *entryFSM, _ entryFacts) {
+		m.kind = rules.KindTransfer
+		m.account, m.toAccount = layer2Slot[string]{from, srcUser}, layer2Slot[string]{to, srcUser}
+		m.item = layer2Slot[string]{item, srcUser}
+	})
 	a.openEntry(e)
 }

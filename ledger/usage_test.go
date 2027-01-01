@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -73,8 +74,141 @@ func TestSubcategoryMerchantAndTagUsesCountLiveTransactions(t *testing.T) {
 	}
 	one := rules.Uses{Counts: map[string]int{"dtf": 1}, LastCreatedAt: map[string]string{"dtf": "2026-11-01T00:02:00Z"}}
 	tag := rules.Uses{Counts: map[string]int{"non-essential": 1}, LastCreatedAt: map[string]string{"non-essential": "2026-11-01T00:02:00Z"}}
-	if !reflect.DeepEqual(mt, rules.MerchantTagUses{Merchants: one, Tags: tag}) {
+	last := map[string]rules.Prefill{"dtf": {SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Item: "午餐"}}
+	if !reflect.DeepEqual(mt, rules.MerchantTagUses{Merchants: one, Tags: tag, MerchantLast: last}) {
 		t.Errorf("店家與標籤使用次數 %+v", mt)
+	}
+}
+
+func dine(id, merchant, sub, item, account string, method rules.PaymentMethod, minute int) rules.NewTransaction {
+	return rules.NewTransaction{TxID: id, CreatedAt: at(minute), Entry: rules.Expense{
+		Date: "2026-11-02", MerchantID: merchant, SubcategoryID: sub, Item: item, PaymentAccountID: account, PaymentMethod: method, Amount: k, Currency: "TWD",
+	}}
+}
+
+func merchantStore(t *testing.T) *Store {
+	t.Helper()
+	s, _ := newStore(t)
+	mustCommit(t, s, at(1), rules.Rates{},
+		rules.SaveMerchant{Merchant: rules.Merchant{ID: "dtf", Name: "鼎泰豐"}},
+		rules.SaveMerchant{Merchant: rules.Merchant{ID: "fm", Name: "全家"}},
+	)
+	return s
+}
+
+func wantMerchantLast(t *testing.T, s *Store, when string, want map[string]rules.Prefill) {
+	t.Helper()
+	got, err := s.MerchantTagUses(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MerchantLast == nil || !reflect.DeepEqual(got.MerchantLast, want) {
+		t.Errorf("%s，店家上次得到 %#v，要 %#v", when, got.MerchantLast, want)
+	}
+}
+
+func TestMerchantLastIsTheLatestRecordedTransactionOfEachMerchant(t *testing.T) {
+	t.Parallel()
+	s := merchantStore(t)
+	early := dine("z-early", "dtf", "lunch", "炒飯", "cash", rules.MethodCash, 2)
+	expense := early.Entry.(rules.Expense)
+	expense.Date = "2026-11-30"
+	early.Entry = expense
+	mustCommit(t, s, at(5), rules.Rates{},
+		early,
+		dine("tie-b", "dtf", "dinner", "小籠包", "esun", rules.MethodCard, 3),
+		dine("tie-a", "dtf", "lunch", "酸辣湯", "cash", rules.MethodCash, 3),
+		dine("fm-1", "fm", "lunch", "飯糰", "esun", rules.MethodEPay, 4),
+		dine("none", "", "lunch", "便當", "cash", rules.MethodCash, 5),
+	)
+	wantMerchantLast(t, s, "記帳時間相同時取 id 大的", map[string]rules.Prefill{
+		"dtf": {SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Item: "小籠包"},
+		"fm":  {SubcategoryID: "lunch", PaymentAccountID: "esun", PaymentMethod: rules.MethodEPay, Item: "飯糰"},
+	})
+}
+
+func TestMerchantLastFallsBackWhenTransactionsAreDeleted(t *testing.T) {
+	t.Parallel()
+	s := merchantStore(t)
+	mustCommit(t, s, at(3), rules.Rates{},
+		dine("old", "dtf", "lunch", "炒飯", "cash", rules.MethodCash, 2),
+		dine("new", "dtf", "dinner", "小籠包", "esun", rules.MethodCard, 3),
+	)
+	mustCommit(t, s, at(4), rules.Rates{}, rules.DeleteTransaction{TxID: "new"})
+	wantMerchantLast(t, s, "刪掉最新一筆後", map[string]rules.Prefill{
+		"dtf": {SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Item: "炒飯"},
+	})
+	mustCommit(t, s, at(5), rules.Rates{}, rules.DeleteTransaction{TxID: "old"})
+	wantMerchantLast(t, s, "全部刪掉後", map[string]rules.Prefill{})
+}
+
+func TestMerchantLastIsEmptyButPresentWithoutMerchantTransactions(t *testing.T) {
+	t.Parallel()
+	s := openAt(t, filepath.Join(t.TempDir(), "test.db"), OpenOptions{})
+	wantMerchantLast(t, s, "空帳本", map[string]rules.Prefill{})
+	if v, err := s.UserVersion(bg); err != nil || v != 1 {
+		t.Errorf("user_version 是 %d（%v），要 1", v, err)
+	}
+}
+
+func TestMerchantLastTakesIncomeAndIgnoresTransfers(t *testing.T) {
+	t.Parallel()
+	s := merchantStore(t)
+	mustCommit(t, s, at(5), rules.Rates{},
+		dine("meal", "dtf", "lunch", "炒飯", "cash", rules.MethodCash, 2),
+		rules.NewTransaction{TxID: "bonus", CreatedAt: at(3), Entry: rules.Income{
+			Date: "2026-11-02", MerchantID: "dtf", SubcategoryID: "salary", Item: "獎金", PaymentAccountID: "esun", Amount: k, Currency: "TWD",
+		}},
+		rules.NewTransaction{TxID: "move-dtf", CreatedAt: at(4), Entry: rules.Transfer{Date: "2026-11-02", FromAccountID: "esun", ToAccountID: "cash", Amount: k}},
+		rules.NewTransaction{TxID: "move-fm", CreatedAt: at(5), Entry: rules.Transfer{Date: "2026-11-02", FromAccountID: "esun", ToAccountID: "cash", Amount: k}},
+	)
+	for tx, merchant := range map[string]string{"move-dtf": "dtf", "move-fm": "fm"} {
+		if _, err := s.db.Execute(bg, "UPDATE transactions SET merchant_id = ? WHERE id = ?", merchant, tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantMerchantLast(t, s, "最新一筆是收入，之後只有轉帳", map[string]rules.Prefill{
+		"dtf": {SubcategoryID: "salary", PaymentAccountID: "esun", Item: "獎金"},
+	})
+}
+
+func TestReplayedOverviewKeepsItsOwnMerchantLast(t *testing.T) {
+	t.Parallel()
+	meal := rules.Prefill{SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash, Item: "炒飯"}
+	for name, c := range map[string]struct {
+		changes []rules.Change
+		want    map[string]rules.Prefill
+	}{
+		"有店家交易":  {[]rules.Change{dine("meal", "dtf", "lunch", "炒飯", "cash", rules.MethodCash, 2)}, map[string]rules.Prefill{"dtf": meal}},
+		"沒有店家交易": {[]rules.Change{spend("plain", "2026-11-02", "cash", k, at(2))}, map[string]rules.Prefill{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := merchantStore(t)
+			mustCommit(t, s, at(2), rules.Rates{}, c.changes...)
+			op := s.StartOverviewRead(view.OverviewRequest{Month: "2026-11", Today: "2026-11-10"})
+			for round := range 2 {
+				got, retry, err := op.Step(bg)
+				if retry || err != nil {
+					t.Fatalf("第 %d 次 Step 應成功：retry=%v err=%v", round+1, retry, err)
+				}
+				last := got.MerchantTagUses.MerchantLast
+				if last == nil || !reflect.DeepEqual(last, c.want) {
+					t.Fatalf("第 %d 次得到 %#v，要 %#v", round+1, last, c.want)
+				}
+				last["dtf"] = rules.Prefill{Item: "被改寫"}
+			}
+		})
+	}
+}
+
+func TestCloneMerchantTagUsesKeepsNilAndEmptyMerchantLastApart(t *testing.T) {
+	t.Parallel()
+	if got := cloneMerchantTagUses(rules.MerchantTagUses{}).MerchantLast; got != nil {
+		t.Errorf("沒查過時複製得到 %#v，要 nil", got)
+	}
+	if got := cloneMerchantTagUses(rules.MerchantTagUses{MerchantLast: map[string]rules.Prefill{}}).MerchantLast; got == nil || len(got) != 0 {
+		t.Errorf("查過但沒有時複製得到 %#v，要非 nil 的空 map", got)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/JayWu07291/kuramai/ledger"
 	"github.com/JayWu07291/kuramai/ledger/view"
@@ -225,6 +226,56 @@ func TestReplacingTheLedgerWhileRecordingUpdatesTheItemsAndKeepsTheInput(t *test
 		change(t, a, tt, spend("more", today, "lunch", "", 20_000))
 		reloaded(a, tt)
 		wantTexts(t, tt, "便當", "小籠包", "自己打的品項", "$90", "麵包店", "現金")
+	})
+}
+
+func savedFor(t *testing.T, a *app, amount int64) rules.TransactionRow {
+	t.Helper()
+	month, err := a.back.store.HomeMonth(bg, today[:7])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range month.Days {
+		for _, tx := range day.Transactions {
+			if tx.Row.OrigAmount == amount {
+				return tx.Row
+			}
+		}
+	}
+	t.Fatalf("帳本沒有金額 %d 的交易：%+v", amount, month.Days)
+	return rules.TransactionRow{}
+}
+
+func TestADeletedTransactionHiddenByAFrequentItemIsNeverRecordedAgain(t *testing.T) {
+	eachLedgerChange(t, func(t *testing.T, change func(*testing.T, *app, *appTester, ...rules.Change)) {
+		a, tt := prefillApp(t)
+		tap(t, tt, "常用品項：牛肉麵")
+		settleReads(a, tt)
+		chooseMerchant(t, a, tt, "選 麵包店")
+		shown := entryShown{subcategory: "午餐", item: "牛肉麵", amount: "$160", payment: "玉山・匯款", merchant: "麵包店"}
+		wantEntry(t, tt, "常用品項遮住麵包店後", shown)
+
+		change(t, a, tt, rules.DeleteTransaction{TxID: "可頌"})
+		reloaded(a, tt)
+		wantEntry(t, tt, "刪了可頌後", shown)
+
+		tap(t, tt, "常用品項：牛肉麵")
+		settleReads(a, tt)
+		left := freshEntry
+		left.merchant = "麵包店"
+		wantEntry(t, tt, "取消牛肉麵後", left)
+
+		tap(t, tt, "金額", "9", "0")
+		hidePad(t, tt)
+		tap(t, tt, "儲存")
+		jobs(a).drain()
+		tt.Frame()
+		wantTexts(t, tt, "已儲存")
+		got := savedFor(t, a, 90_000)
+		if got.Item != "午餐" || *got.SubcategoryID != "lunch" || got.AccountID != "cash" || *got.PaymentMethod != rules.MethodCash || *got.MerchantID != "bakery" {
+			t.Errorf("記下 %s %s %s %s %s，要麵包店的午餐、現金，沒有刪除的可頌、晚餐和玉山刷卡", got.Item, *got.SubcategoryID, got.AccountID, *got.PaymentMethod, *got.MerchantID)
+		}
+		assertCleanReactivity(t, tt.Tester)
 	})
 }
 
@@ -771,7 +822,9 @@ func TestReplacingTheStoreWhileRecordingUsesItsUsageCounts(t *testing.T) {
 		t.Fatal("用過 1 次的午餐沒有排在晚餐前面")
 	}
 
-	replaceStore(t, a, spend("d1", today, "dinner", "", 10_000), spend("d2", today, "dinner", "bakery", 10_000))
+	latest := spend("d2", today, "dinner", "bakery", 10_000)
+	latest.CreatedAt = latest.CreatedAt.Add(time.Minute)
+	replaceStore(t, a, spend("d1", today, "dinner", "", 10_000), latest)
 	reloaded(a, tt)
 	if !before("晚餐", "午餐") {
 		t.Error("更換帳本實例後，子類別還依舊實例的使用次數排列")
@@ -780,8 +833,8 @@ func TestReplacingTheStoreWhileRecordingUsesItsUsageCounts(t *testing.T) {
 	hidePad(t, tt)
 	tap(t, tt, "店家", "選 麵包店")
 	settleReads(a, tt)
-	wantTexts(t, tt, "麵包店", "便當", "$90")
-	noExactTexts(t, tt, "小籠包")
+	wantEntry(t, tt, "選新實例的麵包店後", entryShown{subcategory: "午餐", item: "便當", amount: "$90", payment: "現金", merchant: "麵包店"})
+	access(t, tt, "常用品項：小籠包")
 }
 
 func TestABalanceReadFromTheMiddleStoreIsNotShown(t *testing.T) {

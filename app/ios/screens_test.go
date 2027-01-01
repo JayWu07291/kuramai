@@ -75,6 +75,22 @@ func screenEntry(t *testing.T, steps ...string) *appTester {
 	return tt
 }
 
+func screenMerchantPage(t *testing.T, chosen ...string) *appTester {
+	a := offlineApp(t)
+	tt := tester(a)
+	tap(t, tt, "記一筆")
+	a.state.ApplySettings(prefillSettings(), rules.Uses{}, rules.MerchantTagUses{
+		Merchants: rules.Uses{Counts: map[string]int{"bakery": 2, "seven": 1}},
+		MerchantLast: map[string]rules.Prefill{
+			"bakery": {SubcategoryID: "dinner", PaymentAccountID: "esun", PaymentMethod: rules.MethodCard, Item: "可頌"},
+			"seven":  {SubcategoryID: "lunch", PaymentAccountID: "cash", PaymentMethod: rules.MethodCash},
+		},
+	})
+	hidePad(t, tt)
+	tap(t, tt, append(chosen, "店家")...)
+	return tt
+}
+
 func screenCategories(t *testing.T, steps ...string) *appTester {
 	_, tt := categoriesShown(t, categorySettings())
 	tap(t, tt, steps...)
@@ -369,6 +385,8 @@ func baseStills() []still {
 		{"entry-new-tag-dialog", func(t *testing.T) *appTester { return screenEntry(t, "標籤", "新增標籤") }},
 		{"entry-payment-unset", func(t *testing.T) *appTester { _, tt := reselecting(t); return tt }},
 		{"entry-payment-page", func(t *testing.T) *appTester { return screenEntry(t, "付款") }},
+		{"entry-merchant-page", func(t *testing.T) *appTester { return screenMerchantPage(t) }},
+		{"entry-merchant-page-fills", func(t *testing.T) *appTester { return screenMerchantPage(t, "午餐", "付款", "玉山", "匯款") }},
 		{"categories-expense", func(t *testing.T) *appTester { return screenCategories(t) }},
 		{"categories-income", func(t *testing.T) *appTester { return screenCategories(t, "收入") }},
 		{"categories-merchants", func(t *testing.T) *appTester { return screenCategories(t, "店家") }},

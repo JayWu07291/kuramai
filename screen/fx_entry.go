@@ -51,19 +51,11 @@ func (e *Entry) Currencies() []Choice {
 }
 
 func (e *Entry) ChooseCurrency(code string) {
-	if e.isSending() {
-		return
-	}
-	e.currency = code
-	e.fit()
+	e.apply(func(m *entryFSM, _ entryFacts) { m.chooseCurrency(code) })
 }
 
 func (e *Entry) ChooseToAccount(id string) {
-	if e.isSending() {
-		return
-	}
-	e.ToAccountID.Set(id)
-	e.fit()
+	e.apply(func(m *entryFSM, _ entryFacts) { m.toAccount = layer2Slot[string]{id, srcUser} })
 }
 
 func (e *Entry) ChooseSecond(active bool) {
@@ -99,84 +91,28 @@ func (e *Entry) paid() bool {
 	return ok && allowed.Mode == rules.ModePaid
 }
 
-func (e *Entry) secondEntered() bool {
-	return e.secondTyped || !e.Second.blankPeek() && !e.Second.dim.Peek()
-}
-
-func (e *Entry) dropHeldSecond() {
-	if e.secondHeld {
-		e.Second.clearTo("")
-		e.secondTyped, e.secondHeld = false, false
-	}
-}
-
-func (e *Entry) fillSecond() {
-	if e.isSending() || !e.paid() || e.secondEntered() {
-		return
-	}
-	secondCurr := e.Second.Currency.Peek()
-	e.Second.clearTo(secondCurr)
-	amount, ok := e.firstAmount()
-	r, known := e.fx.rates.Peek()[e.rateDay()]
-	if !ok || !known || r.failed {
-		return
-	}
-	e.Second.setShowing(secondCurr, rules.MulRate(amount, r.rate), true)
-}
-
-func (e *Entry) fit() {
-	e.fitCurrency()
-	e.dropLastAmountOfAnotherCurrency()
-	allowed, ok := e.allowed()
-	switch {
-	case !ok || allowed.Second == nil:
-		e.SecondActive.Set(false)
-		if !e.secondHeld {
-			e.Second.clearTo("")
-			e.secondTyped = false
-		}
-	case e.Second.Currency.Peek() != allowed.Second.Currency:
-		e.Second.clearTo(allowed.Second.Currency)
-		e.secondTyped, e.secondHeld = false, false
-	default:
-		e.secondHeld = false
-	}
-	e.fillSecond()
-}
-
-func (e *Entry) fitCurrency() {
-	currency := e.currency
-	if a, ok := e.paymentAccount(e.AccountID.Peek()); ok && e.Kind.Peek() == rules.KindTransfer {
-		currency = a.Currency
-	} else if lock := e.CurrencyLock(); lock != nil {
-		currency = lock.Currency
-	}
-	if currency == "" || currency == e.Amount.Currency.Peek() {
-		return
-	}
-	e.Amount.Currency.Set(currency)
-}
-
 func (e *Entry) allowed() (rules.EntryAllowed, bool) {
-	account, ok := e.paymentAccount(e.AccountID.Get())
+	return entryRule(e.shownSettings(), e.Kind.Get(), e.AccountID.Get(), e.ToAccountID.Get(), e.Method.Get(), e.Amount.Currency.Get())
+}
+
+func entryRule(s rules.Settings, kind rules.Kind, accountID, toAccountID string, method rules.PaymentMethod, currency string) (rules.EntryAllowed, bool) {
+	account, ok := paymentAccountIn(s, accountID)
 	if !ok {
 		return rules.EntryAllowed{}, false
 	}
 	var allowed rules.EntryAllowed
 	var err error
-	kind := e.Kind.Get()
 	if kind == rules.KindTransfer {
-		to, found := e.paymentAccount(e.ToAccountID.Get())
+		to, found := paymentAccountIn(s, toAccountID)
 		if !found {
 			return rules.EntryAllowed{}, false
 		}
 		allowed, err = rules.TransferRule(account, to)
 	} else {
-		method := e.Method.Get()
 		if kind == rules.KindIncome {
 			method = ""
 		}
-		allowed, err = rules.CategorizedRule(kind, account, method, e.Amount.Currency.Get())
+		allowed, err = rules.CategorizedRule(kind, account, method, currency)
 	}
 	return allowed, err == nil
 }
@@ -346,5 +282,5 @@ func (a *App) EntryRateRead(currency, date string, rate rules.Rate, err error) {
 	}
 	next[rules.RateDay{Currency: currency, Date: date}] = rateResult{rate: rate, failed: err != nil}
 	e.fx.rates.Set(next)
-	e.fillSecond()
+	e.refresh()
 }

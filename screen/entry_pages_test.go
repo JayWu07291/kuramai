@@ -6,6 +6,7 @@ import (
 
 	"github.com/JayWu07291/kuramai/rules"
 	"github.com/JayWu07291/kuramai/screen"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestAnItemRowSaysItsLastAmountAndAccount(t *testing.T) {
@@ -19,13 +20,69 @@ func TestAnItemRowSaysItsLastAmountAndAccount(t *testing.T) {
 	}
 }
 
-func TestAMerchantRowSaysItsLastSubcategoryAndItem(t *testing.T) {
-	a := newEntry(t, screen.Preferences{})
-	if got := a.EntryState.Entry.Get().MerchantNote("bakery"); got != "上次：公車・可頌" {
-		t.Errorf("麵包店的說明 %q，要 上次：公車・可頌", got)
+func TestAMerchantRowSaysWhatChoosingItFills(t *testing.T) {
+	for name, tc := range map[string]struct {
+		merchant string
+		act      func(e *screen.Entry)
+		want     string
+	}{
+		"沒有選過欄位":     {"bakery", func(*screen.Entry) {}, "帶入：公車・玉山・刷卡・可頌"},
+		"選過子類別":      {"bakery", func(e *screen.Entry) { e.ChooseSubcategory("lunch") }, "帶入：玉山・刷卡・可頌"},
+		"點了已經亮著的子類別": {"bakery", func(e *screen.Entry) { e.ChooseSubcategory(e.SubcategoryID.Get()) }, "帶入：玉山・刷卡・可頌"},
+		"選過付款帳戶":     {"bakery", func(e *screen.Entry) { e.ChooseAccount("cash") }, "帶入：公車・可頌"},
+		"輸入過品項":      {"bakery", func(e *screen.Entry) { e.TypeItem("吐司") }, "帶入：公車・玉山・刷卡"},
+		"清空過品項":      {"bakery", func(e *screen.Entry) { e.TypeItem("吐司"); e.TypeItem("") }, "帶入：公車・玉山・刷卡・可頌"},
+		"已經選了這家":     {"bakery", func(e *screen.Entry) { e.ChooseMerchant("bakery") }, "帶入：公車・玉山・刷卡・可頌"},
+		"全部選過": {"bakery", func(e *screen.Entry) {
+			e.ChooseSubcategory("lunch")
+			e.ChooseAccount("cash")
+			e.TypeItem("吐司")
+		}, "保留已選欄位"},
+		"沒有紀錄的店家": {"dintaifung", func(*screen.Entry) {}, ""},
+		"收入":      {"bakery", func(e *screen.Entry) { e.ChooseKind(rules.KindIncome) }, ""},
+		"轉帳":      {"bakery", func(e *screen.Entry) { e.ChooseKind(rules.KindTransfer) }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEntry(t, screen.Preferences{}).EntryState.Entry.Get()
+			tc.act(e)
+			if got := e.MerchantNote(tc.merchant); got != tc.want {
+				t.Errorf("說明 %q，要 %q", got, tc.want)
+			}
+		})
 	}
-	if got := a.EntryState.Entry.Get().MerchantNote("dintaifung"); got != "" {
-		t.Errorf("沒有上次紀錄的店家說明 %q，要空的", got)
+}
+
+func TestAMerchantRowNamesAnItemLikeItsSubcategoryOnce(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenEntry(today)
+	a.ApplySettings(entrySettings(), rules.Uses{}, rules.MerchantTagUses{MerchantLast: map[string]rules.Prefill{"dintaifung": {SubcategoryID: "lunch", Item: "午餐"}}})
+	e := a.EntryState.Entry.Get()
+	if got := e.MerchantNote("dintaifung"); got != "帶入：午餐" {
+		t.Errorf("說明 %q，要只寫一次午餐", got)
+	}
+	if got := e.MerchantNote("bakery"); got != "" {
+		t.Errorf("交易都刪除的店家說明 %q，要空的", got)
+	}
+}
+
+func TestAnEditedTransactionFillsNothingFromAMerchant(t *testing.T) {
+	a := editing(t, stored(t, "tx", expense(nil)))
+	if got := a.EntryState.Entry.Get().MerchantNote("bakery"); got != "" {
+		t.Errorf("修改交易時店家的說明 %q，要空的", got)
+	}
+}
+
+func TestAMerchantRowFollowsLockingAFieldWithoutChangingIt(t *testing.T) {
+	e := newEntry(t, screen.Preferences{}).EntryState.Entry.Get()
+	tt := ui.NewTester(func() { ui.Text(func() string { return e.MerchantNote("bakery") }) }, 400, 100)
+	tt.Frame()
+	if !tt.HasText("帶入：公車・玉山・刷卡・可頌") {
+		t.Fatalf("說明 %q", e.MerchantNote("bakery"))
+	}
+	e.ChooseSubcategory(e.SubcategoryID.Peek())
+	tt.Frame()
+	if !tt.HasText("帶入：玉山・刷卡・可頌") {
+		t.Error("鎖定已經亮著的子類別後，畫面上的說明沒有更新")
 	}
 }
 

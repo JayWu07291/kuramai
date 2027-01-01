@@ -137,8 +137,8 @@ const (
 )
 
 type merchantListItem struct {
-	key, id, newName, title, detail string
-	kind                            merchantRowKind
+	key, id, newName, title string
+	kind                    merchantRowKind
 }
 
 func listBottomPad() func() s.Edges {
@@ -179,7 +179,7 @@ func (a *app) merchantPage(e *screen.Entry) {
 			if q != "" && !strings.Contains(strings.ToLower(m.Name), strings.ToLower(q)) {
 				continue
 			}
-			out = append(out, merchantListItem{key: m.ID, id: m.ID, title: m.Name, detail: e.MerchantNote(m.ID), kind: merchantRow})
+			out = append(out, merchantListItem{key: m.ID, id: m.ID, title: m.Name, kind: merchantRow})
 		}
 		return out
 	}
@@ -207,7 +207,8 @@ func (a *app) merchantPage(e *screen.Entry) {
 				})
 			default:
 				a.plainRow(listItem{
-					key: it.id, title: it.title, detail: it.detail, icon: storeIcon,
+					key: it.id, title: it.title, icon: storeIcon,
+					detailFn:  func() string { return e.MerchantNote(it.id) },
 					iconColor: a.color(func(r roles) s.Color { return r.Text }),
 					checked:   func() bool { return it.id == e.MerchantID.Get() },
 					open: func() {
@@ -323,7 +324,7 @@ func (a *app) typingPanel(e *screen.Entry, sh entrySheet) {
 							placeholder = "品項"
 						}
 						a.field(e.Item, fieldSpec{label: "品項", placeholder: placeholder, panel: true, grow: true, ring: true}).
-							OnChange(e.DropLastAmount).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
+							OnChange(e.SyncTypedItem).ReturnKey(ui.ReturnDone).OnSubmit(done).AutoFocus()
 					} else {
 						ui.Icon(noteIcon).Style(s.FontSize(22), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 						a.field(e.Note, fieldSpec{label: "備註", placeholder: "備註", panel: true, grow: true, ring: true}).

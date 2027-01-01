@@ -35,8 +35,6 @@ type Entry struct {
 
 	Second       *Calculator
 	SecondActive *ui.Signal[bool]
-	secondTyped  bool
-	secondHeld   bool
 
 	Change *ui.Signal[FormChange]
 
@@ -45,28 +43,21 @@ type Entry struct {
 	Items      *ui.Signal[rules.ItemUsage]
 	ItemsReady *ui.Signal[bool]
 
-	original      *original
-	settings      *ui.Signal[rules.Settings]
-	last          Preferences
-	paymentChosen bool
-	reselect      bool
-	prefilledItem string
-	currency      string
-	fx            entryFx
-	today         string
-	ledger        *ui.Signal[view.ReadStamp]
-	itemsFor      *ui.Signal[ItemsKey]
-	filledIn      string
-	global        map[rules.Kind]LastUse
-	keepsDefault  bool
+	fsm *ui.Signal[entryFSM]
 
-	subcategoryUses   *ui.Signal[rules.Uses]
-	usesShown         bool
-	usesAt            view.ReadStamp
-	merchantTagUses   *ui.Signal[rules.MerchantTagUses]
-	subcategoryChosen bool
+	original *original
+	settings *ui.Signal[rules.Settings]
+	replaced *rules.Settings
+	last     Preferences
+	fx       entryFx
+	today    string
+	ledger   *ui.Signal[view.ReadStamp]
+	itemsFor *ui.Signal[ItemsKey]
 
-	shortcut *shortcut
+	subcategoryUses *ui.Signal[rules.Uses]
+	usesShown       bool
+	usesAt          view.ReadStamp
+	merchantTagUses *ui.Signal[rules.MerchantTagUses]
 }
 
 type Choice struct{ ID, Name string }
@@ -92,9 +83,9 @@ func initEntry(kind rules.Kind, keypad bool, date, today string, last Preference
 		AskingDelete:    ui.NewSignal(false),
 		Items:           ui.NewSignalFunc(rules.ItemUsage{}, nil),
 		ItemsReady:      ui.NewSignal(false),
+		fsm:             ui.NewSignal(entryFSM{kind: kind}),
 		settings:        ui.NewSignalFunc(rules.Settings{}, nil),
 		last:            last,
-		currency:        currency,
 		fx:              newEntryFx(),
 		today:           today,
 		ledger:          ui.NewSignal(view.ReadStamp{}),
@@ -112,127 +103,92 @@ func (e *Entry) isSending() bool {
 	return e.Change.Peek().State == ChangeSending
 }
 
-func (e *Entry) use(s rules.Settings) {
-	e.settings.Set(ordered(s))
+func (e *Entry) facts() entryFacts {
+	f := entryFacts{
+		settings: e.shownSettings(), replaced: e.replaced != nil, original: e.original, preferences: e.last,
+		uses: e.subcategoryUses.Get(), usesReady: e.usesShown,
+		rates: e.fx.rates.Get(), date: e.Date.Get(),
+		amount: e.Amount.amount(), amountBlank: e.Amount.Blank(), secondCurrency: e.Second.Currency.Get(),
+	}
+	merchantLast, ledger := e.merchantTagUses.Get().MerchantLast, e.ledger.Get()
+	if !f.replaced && f.usesReady && e.usesAt == ledger {
+		f.merchantLast = merchantLast
+	}
+	return f
+}
+
+func (e *Entry) shownSettings() rules.Settings {
+	s := e.settings.Get()
+	if e.replaced != nil {
+		return *e.replaced
+	}
+	return s
+}
+
+func (e *Entry) apply(change func(m *entryFSM, f entryFacts)) {
 	if e.isSending() {
 		return
 	}
-	e.clearArchivedAccounts()
-	if e.AccountID.Peek() == "" {
-		e.defaultAccount()
-	}
-	e.fitMethod()
-	e.fit()
-	e.useShortcut()
-	e.fitCategory()
+	f := ui.Untrack(e.facts)
+	m := e.fsm.Peek()
+	m.absorb(f, e.Item.Peek(), e.MerchantID.Peek(), e.ToAccountID.Peek())
+	change(&m, f)
+	m.settle(f)
+	e.sync(m, f)
 }
 
-func (e *Entry) offersAccount(id string) bool {
-	return slices.ContainsFunc(e.accounts(), func(a rules.PaymentAccount) bool { return a.ID == id })
+func (e *Entry) sync(m entryFSM, f entryFacts) {
+	r := m.resolve(f)
+	e.Kind.Set(m.kind)
+	if r.subcategoryID != e.SubcategoryID.Peek() {
+		e.clearItems()
+	}
+	e.SubcategoryID.Set(r.subcategoryID)
+	e.CategoryID.Set(f.categoryOf(m.kind, r.subcategoryID, e.CategoryID.Peek()))
+	e.MerchantID.Set(r.merchantID)
+	e.Item.Set(r.item)
+	e.AccountID.Set(r.accountID)
+	e.ToAccountID.Set(r.toAccountID)
+	e.Method.Set(r.method)
+	e.Amount.project(r.currency, r.amount, r.amountSrc)
+	e.Second.project(r.secondCurrency, r.second, r.secondSrc)
+	e.SecondActive.Set(e.SecondActive.Peek() && r.hasSecond)
+	m.second, m.projected = r.secondSrc, r
+	if m.amountCurrency != "" {
+		m.amountCurrency = r.currency
+	}
+	e.fsm.Set(m)
 }
 
-func (e *Entry) canAutofillAccount(id string) bool {
-	return !e.reselect && e.offersAccount(id)
-}
-
-func (e *Entry) clearArchivedAccounts() {
-	cleared := false
-	if id := e.AccountID.Peek(); id != "" && !e.offersAccount(id) {
-		e.AccountID.Set("")
-		e.Method.Set("")
-		e.currency = e.Amount.Currency.Peek()
-		e.paymentChosen, e.reselect, e.shortcut = true, true, nil
-		cleared = true
-	}
-	if id := e.ToAccountID.Peek(); id != "" && !e.offersAccount(id) {
-		e.ToAccountID.Set("")
-		cleared = true
-	}
-	if cleared && e.secondEntered() {
-		e.secondHeld = true
-	}
-}
-
-func (e *Entry) defaultAccount() {
-	if e.paymentChosen {
-		return
-	}
-	last := e.lastUse()
-	e.AccountID.Set(last.PaymentAccountID)
-	e.Method.Set(last.PaymentMethod)
-	if _, ok := e.account(); !ok {
-		e.AccountID.Set("")
-		if accounts := e.accounts(); len(accounts) > 0 {
-			e.AccountID.Set(accounts[0].ID)
-		}
+func (c *Calculator) project(currency string, amount int64, src fieldSource) {
+	switch {
+	case src == srcReselectRequired:
+	case src.locked():
+		c.Currency.Set(currency)
+	case src == srcNone:
+		c.clearTo(currency)
+	default:
+		c.setShowing(currency, amount, true)
 	}
 }
 
-func (e *Entry) fitAccount() {
-	e.defaultAccount()
-	e.fitMethod()
-	e.fit()
-}
+func (e *Entry) refresh() { e.apply(func(*entryFSM, entryFacts) {}) }
 
-func (e *Entry) lastUse() LastUse {
-	kind := e.Kind.Peek()
-	last := *policyForKind(kind).slot(&e.last)
-	if e.offersAccount(last.PaymentAccountID) {
-		return last
-	}
-	if global, ok := e.global[kind]; ok {
-		return global
-	}
-	return last
-}
-
-func (e *Entry) fitMethod() {
-	if a, ok := e.account(); ok {
-		e.Method.Set(rules.FitMethod(a.Kind, e.Method.Peek()))
-	}
-}
-
-func (e *Entry) fitCategory() {
-	s := e.settings.Peek()
-	kind := e.Kind.Peek()
-	if !e.Editing() && !e.subcategoryChosen {
-		if current := e.SubcategoryID.Peek(); slices.ContainsFunc(e.selectable(), func(s rules.Subcategory) bool { return s.ID == current }) {
-			e.setSubcategory(current)
-			return
-		}
-		if sub, ok := rules.MostUsedSubcategory(kind, s.Categories, s.Subcategories, e.subcategoryUses.Peek()); ok {
-			e.setSubcategory(sub.ID)
-			return
-		}
-	}
-	catID := e.CategoryID.Peek()
-	if slices.ContainsFunc(e.selectable(), func(s rules.Subcategory) bool { return s.CategoryID == catID }) {
-		return
-	}
-	e.CategoryID.Set("")
-	if subs := e.selectable(); len(subs) > 0 {
-		e.CategoryID.Set(subs[0].CategoryID)
-	}
+func (e *Entry) use(s rules.Settings) {
+	e.replaced = nil
+	e.settings.Set(ordered(s))
+	e.apply(func(m *entryFSM, f entryFacts) {
+		m.dropArchived(f)
+		e.recallItems(m)
+	})
 }
 
 func (e *Entry) ChooseKind(k rules.Kind) {
-	if e.isSending() || k == e.Kind.Peek() {
-		return
-	}
-	e.Kind.Set(k)
-	e.shortcut, e.keepsDefault = nil, false
-	e.forgetItems()
-	e.CategoryID.Set("")
-	e.SubcategoryID.Set("")
-	e.Item.Set("")
-	e.prefilledItem = ""
-	e.paymentChosen, e.subcategoryChosen = e.Editing() || e.reselect, false
-	e.dropHeldSecond()
-	if k == rules.KindTransfer {
-		e.MerchantID.Set("")
-	}
-	e.fitAccount()
-	e.fitCategory()
+	e.apply(func(m *entryFSM, _ entryFacts) {
+		if k != m.kind {
+			m.chooseKind(k, e.Editing())
+		}
+	})
 }
 
 func (e *Entry) Press(key CalcKey) {
@@ -240,9 +196,14 @@ func (e *Entry) Press(key CalcKey) {
 		return
 	}
 	box := ui.Untrack(e.ActiveBox)
-	e.secondTyped = e.secondTyped || box == e.Second
 	box.Press(key)
-	e.fillSecond()
+	e.apply(func(m *entryFSM, f entryFacts) {
+		if box == e.Second {
+			m.typeSecond()
+		} else {
+			m.typeAmount(f)
+		}
+	})
 }
 
 func (e *Entry) ActiveBox() *Calculator {
@@ -253,68 +214,19 @@ func (e *Entry) ActiveBox() *Calculator {
 }
 
 func (e *Entry) ChooseSubcategory(id string) {
-	if e.isSending() {
-		return
-	}
-	e.subcategoryChosen = true
-	e.setSubcategory(id)
-}
-
-func (e *Entry) setSubcategory(id string) {
-	if id != e.SubcategoryID.Peek() {
-		e.forgetItems()
-	}
-	e.SubcategoryID.Set(id)
-	if s, ok := e.subcategory(); ok {
-		e.CategoryID.Set(s.CategoryID)
-	}
+	e.apply(func(m *entryFSM, _ entryFacts) { m.chooseSubcategory(id) })
 }
 
 func (e *Entry) ChooseAccount(id string) {
-	if e.isSending() || id != "" && !e.offersAccount(id) {
-		return
-	}
-	e.AccountID.Set(id)
-	e.paymentChosen, e.shortcut = true, nil
-	e.reselect = e.reselect && id == ""
-	e.fitMethod()
-	e.fit()
+	e.apply(func(m *entryFSM, f entryFacts) { m.chooseAccount(id, f) })
 }
 
-func (e *Entry) ChooseMethod(m rules.PaymentMethod) {
-	if e.isSending() {
-		return
-	}
-	e.Method.Set(m)
-	e.paymentChosen, e.shortcut = true, nil
-	e.fit()
+func (e *Entry) ChooseMethod(method rules.PaymentMethod) {
+	e.apply(func(m *entryFSM, _ entryFacts) { m.chooseMethod(method) })
 }
 
 func (e *Entry) ChooseMerchant(id string) {
-	if e.isSending() {
-		return
-	}
-	e.MerchantID.Set(id)
-	if e.Editing() {
-		return
-	}
-	if e.Item.Peek() == e.prefilledItem {
-		e.Item.Set("")
-	}
-	e.prefilledItem = ""
-	p := rules.MerchantPrefill(id, e.settings.Peek())
-	if i := slices.IndexFunc(e.selectable(), func(s rules.Subcategory) bool { return s.ID == p.SubcategoryID }); i >= 0 {
-		s := e.selectable()[i]
-		e.subcategoryChosen = true
-		e.setSubcategory(s.ID)
-	}
-	if e.canAutofillAccount(p.PaymentAccountID) {
-		e.ChooseAccount(p.PaymentAccountID)
-	}
-	if p.Item != "" && e.Item.Peek() == "" {
-		e.Item.Set(p.Item)
-		e.prefilledItem = p.Item
-	}
+	e.apply(func(m *entryFSM, f entryFacts) { m.chooseMerchant(id, f) })
 }
 
 func (e *Entry) ToggleTag(id string) {
@@ -336,23 +248,18 @@ func (e *Entry) ShiftDate(days int) {
 	if d, err := time.Parse(time.DateOnly, e.Date.Peek()); err == nil {
 		e.Date.Set(d.AddDate(0, 0, days).Format(time.DateOnly))
 	}
-	e.fillSecond()
+	e.refresh()
 }
 
 func (e *Entry) DateLabel() string { return dayLabel(e.Date.Get()) }
 
-func (e *Entry) selectableFor(k rules.Kind) []rules.Subcategory {
-	s := e.settings.Get()
-	out := rules.SubcategoriesByUse(k, s.Categories, s.Subcategories, e.subcategoryUses.Get())
-	recorded, ok := e.recordedSubcategory()
+func selectableSubcategories(k rules.Kind, s rules.Settings, u rules.Uses, o *original) []rules.Subcategory {
+	out := rules.SubcategoriesByUse(k, s.Categories, s.Subcategories, u)
+	recorded, ok := o.subcategory(s)
 	if ok && recorded.Kind == k && !slices.ContainsFunc(out, func(sub rules.Subcategory) bool { return sub.ID == recorded.ID }) {
 		out = append(out, recorded)
 	}
 	return out
-}
-
-func (e *Entry) selectable() []rules.Subcategory {
-	return e.selectableFor(e.Kind.Get())
 }
 
 func (e *Entry) Subcategories() []Choice {
@@ -361,7 +268,7 @@ func (e *Entry) Subcategories() []Choice {
 
 func (e *Entry) SubcategoriesFor(k rules.Kind) []Choice {
 	var out []Choice
-	for _, s := range e.selectableFor(k) {
+	for _, s := range selectableSubcategories(k, e.settings.Get(), e.subcategoryUses.Get(), e.original) {
 		out = append(out, Choice{s.ID, s.Name})
 	}
 	return out
@@ -386,10 +293,10 @@ func (e *Entry) SubcategoryIcon(id string) string {
 	return subs[i].Icon
 }
 
-func (e *Entry) accounts() []rules.PaymentAccount {
+func offeredAccounts(s rules.Settings, o *original) []rules.PaymentAccount {
 	var out []rules.PaymentAccount
-	for _, a := range e.settings.Get().PaymentAccounts {
-		if !a.Archived || e.keepsAccount(a.ID) {
+	for _, a := range s.PaymentAccounts {
+		if !a.Archived || o.uses(a.ID) {
 			out = append(out, a)
 		}
 	}
@@ -397,6 +304,10 @@ func (e *Entry) accounts() []rules.PaymentAccount {
 		return cmp.Or(cmp.Compare(a.SortOrder, b.SortOrder), cmp.Compare(a.ID, b.ID))
 	})
 	return out
+}
+
+func (e *Entry) accounts() []rules.PaymentAccount {
+	return offeredAccounts(e.settings.Get(), e.original)
 }
 
 func (e *Entry) account() (rules.PaymentAccount, bool) {
@@ -520,6 +431,7 @@ func (a *App) EntrySave(now time.Time, save func(Preferences) error) (Submission
 		boxes = append(boxes, e.Second)
 	}
 	if equalsWhereWaiting(boxes...) {
+		e.refresh()
 		e.Change.Set(FormChange{})
 		return Submission{}, false
 	}
@@ -577,7 +489,8 @@ func (a *App) RefreshEntryDefaults() {
 	if e == nil || !a.settingsReady.Peek() {
 		return
 	}
-	if a.usesReady && (!e.usesShown || e.usesAt != a.usesAt) {
+	lastRead := e.merchantTagUses.Peek().MerchantLast == nil && a.merchantTagUses.MerchantLast != nil
+	if a.usesReady && (!e.usesShown || e.usesAt != a.usesAt || lastRead) {
 		e.usesShown, e.usesAt = true, a.usesAt
 		e.subcategoryUses.Set(a.subcategoryUses)
 		e.merchantTagUses.Set(a.merchantTagUses)
@@ -586,20 +499,28 @@ func (a *App) RefreshEntryDefaults() {
 }
 
 func (e *Entry) dropUsage() {
-	_, defaulted := e.global[e.Kind.Peek()]
-	e.keepsDefault = e.keepsDefault || defaulted
-	e.global, e.usesShown = nil, false
+	m := e.fsm.Peek()
+	m.globalLast = Preferences{}
+	e.fsm.Set(m)
+	e.usesShown = false
 	e.subcategoryUses.Set(rules.Uses{})
 	e.merchantTagUses.Set(rules.MerchantTagUses{})
 }
 
 func (e *Entry) dropStore() {
-	if e.secondEntered() {
-		e.secondHeld = true
+	if e.replaced == nil {
+		shown := e.settings.Peek()
+		e.replaced = &shown
 	}
 	e.settings.Set(rules.Settings{})
 	e.dropUsage()
 	e.clearItems()
+}
+
+func (e *Entry) forgetHiddenMerchant() {
+	m := e.fsm.Peek()
+	m.forgetHiddenMerchant()
+	e.fsm.Set(m)
 }
 
 func (a *App) remember(r entryLastUse) {

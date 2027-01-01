@@ -190,6 +190,7 @@ func cloneUses(u rules.Uses) rules.Uses {
 func cloneMerchantTagUses(u rules.MerchantTagUses) rules.MerchantTagUses {
 	u.Merchants = cloneUses(u.Merchants)
 	u.Tags = cloneUses(u.Tags)
+	u.MerchantLast = maps.Clone(u.MerchantLast)
 	return u
 }
 

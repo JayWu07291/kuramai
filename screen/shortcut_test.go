@@ -110,6 +110,32 @@ func TestAShortcutAccountMissingFromTheCacheIsFoundInTheRead(t *testing.T) {
 	}
 }
 
+func TestAMerchantKeepsWhatAShortcutFilled(t *testing.T) {
+	e := openShortcut(t, "kuramai://new?amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&method=epay")
+	e.ChooseMerchant("bakery")
+	if got, want := filledOf(e), (filled{"120", "拉麵", "esun", rules.KindExpense, rules.MethodEPay}); got != want || e.SubcategoryID.Get() != "bus" {
+		t.Errorf("選店家後 %+v、子類別 %s，要 %+v、bus", got, e.SubcategoryID.Get(), want)
+	}
+}
+
+func TestArchivingAShortcutAccountKeepsItsAmountItemAndMethod(t *testing.T) {
+	a := newApp(screen.Preferences{})
+	a.OpenShortcut("kuramai://new?amount=120&item=%E6%8B%89%E9%BA%B5&account=esun&method=epay", today)
+	s := entrySettings()
+	s.PaymentAccounts = append(s.PaymentAccounts, rules.PaymentAccount{ID: "taishin", Name: "台新", Currency: "TWD", Kind: rules.AccountBank, SortOrder: 9})
+	useSettings(a, s)
+	s.PaymentAccounts[1].Archived = true
+	useSettings(a, s)
+	e := a.EntryState.Entry.Get()
+	if got, want := filledOf(e), (filled{"120", "拉麵", "", rules.KindExpense, ""}); got != want {
+		t.Errorf("封存後 %+v，要 %+v", got, want)
+	}
+	e.ChooseAccount("taishin")
+	if got, want := filledOf(e), (filled{"120", "拉麵", "taishin", rules.KindExpense, rules.MethodEPay}); got != want {
+		t.Errorf("重選後 %+v，要 %+v", got, want)
+	}
+}
+
 func TestAnAccountChosenBeforeTheReadIsKeptOverTheShortcut(t *testing.T) {
 	a := newApp(screen.Preferences{})
 	a.OpenShortcut("kuramai://new?account=esun", today)

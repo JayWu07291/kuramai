@@ -826,9 +826,9 @@ func TestAnOpenEntryUsesTheNewLedgersUsageAndKeepsTheInput(t *testing.T) {
 		e.ChooseDate("2026-11-10")
 		e.ChooseAccount("esun")
 
-		fresh := entrySettings()
-		fresh.Merchants[0].Last = rules.Prefill{Item: "吐司"}
-		a.ApplyOverviewRead(overviewWithUses(a, next, fresh, usesOf("snacks", 5), merchantTagUses(usesOf("bakery", 2), usesOf("non-essential", 1))))
+		uses := merchantTagUses(usesOf("bakery", 2), usesOf("non-essential", 1))
+		uses.MerchantLast = map[string]rules.Prefill{"bakery": {Item: "吐司"}}
+		a.ApplyOverviewRead(overviewWithUses(a, next, entrySettings(), usesOf("snacks", 5), uses))
 		assertSubcategories(t, e, "零食", "早餐", "午餐")
 		assertNamesEqual(t, "店家", e.Merchants(), "麵包店", "鼎泰豐")
 		assertNamesEqual(t, "常用店家", e.FrequentMerchants(), "麵包店")
