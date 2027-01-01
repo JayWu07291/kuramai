@@ -7,7 +7,7 @@ require (
 	github.com/kubai087/kubai-icons/packages/mygo v0.28.0
 	github.com/razvandimescu/gopdf v0.15.0
 	golang.org/x/crypto v0.57.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.43.0
 	rsc.io/qr v0.2.0
 )
