@@ -48,7 +48,7 @@ Preconditions:
   ```bash
   "$V" drive --run-dir "$RUN_DIR" --label sync-01-init -- init --env test --endpoint "$(cat "$RUN_DIR/r2.url")" --bucket verify-bucket --access-key verify-access-key --secret-key verify-secret-key --json
   "$V" drive --run-dir "$RUN_DIR" --label sync-01-status -- status --env test --json
-  jq -e '.data | (.key_id | type == "string" and length > 0) and (.recovery_key | type == "string" and test("^(kuramai-key:v1:)[A-Za-z0-9_-]{40,}$"))' "$EVIDENCE_DIR/sync-01-init.json"
+  jq -e '.data | (.key_id | type == "string" and test("^[0-9a-f]{16}$")) and (.recovery_key | type == "string" and test("^(kuramai-key:v1:)[A-Za-z0-9_-]{59}$"))' "$EVIDENCE_DIR/sync-01-init.json"
   jq -e '.data | .paired and .synced_seq == 0 and .sync_status == "none"' "$EVIDENCE_DIR/sync-01-status.json"
   jq -r '.data.recovery_key' "$EVIDENCE_DIR/sync-01-init.json" > "$RUN_DIR/original-key.txt"
   ```
@@ -156,7 +156,7 @@ Preconditions:
 
   ```bash
   "$V" drive --run-dir "$RUN_DIR" --label sync-10-rotate-key -- rotate-key --env test --json
-  jq -se 'all(.[].data; (.key_id | type == "string" and length > 0) and (.recovery_key | type == "string" and test("^(kuramai-key:v1:)[A-Za-z0-9_-]{40,}$"))) and .[1].data.seq == 7 and .[1].data.key_id != .[0].data.key_id and .[1].data.recovery_key != .[0].data.recovery_key' "$EVIDENCE_DIR/sync-01-init.json" "$EVIDENCE_DIR/sync-10-rotate-key.json"
+  jq -se 'all(.[].data; (.key_id | type == "string" and test("^[0-9a-f]{16}$")) and (.recovery_key | type == "string" and test("^(kuramai-key:v1:)[A-Za-z0-9_-]{59}$"))) and .[1].data.seq == 7 and .[1].data.key_id != .[0].data.key_id and .[1].data.recovery_key != .[0].data.recovery_key' "$EVIDENCE_DIR/sync-01-init.json" "$EVIDENCE_DIR/sync-10-rotate-key.json"
   ```
 
 - **Open an old snapshot with the original recovery key.** Without the key, `inspect` exits `1` with `RECOVERY_KEY_REQUIRED`. With `--recovery-key -` from stdin, `inspect` reads sequence 2, and `restore` uploads it as sequence 8.
