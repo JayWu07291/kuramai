@@ -11,7 +11,7 @@ import (
 
 type secretStore interface {
 	Get(key string) ([]byte, error)
-	Set(key string, value []byte) error
+	Set(key string, value []byte, options ...mygo.SecretOptions) error
 	Delete(key string) error
 }
 

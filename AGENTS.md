@@ -9,7 +9,7 @@
 
 ## Domain, UI, and platform rules
 - Use `GLOSSARY.md` terms and read relevant `docs/adr/` before changing an area; flag any conflict with an existing ADR explicitly instead of silently overriding it.
-- Before writing or reviewing `app/ios` views, read `DESIGN.md`. For `app/ios` or MyGo work, pair `mygo-maintenance` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE`.
+- Before writing or reviewing `app/ios` views, read `DESIGN.md`. For `app/ios` or MyGo work, pair `mygo-skills` with `mygo-docs` and query `go run ./cmd/mygodocs` instead of reading `GOMODCACHE`.
 - Check both iPhone and Windows PC whenever a change or decision touches local files, paths, encryption, concurrency, backup, or test/prod isolation.
 
 ## Rule enforcement

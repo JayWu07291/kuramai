@@ -1,11 +1,11 @@
 ---
 name: mygo-docs
-description: Look up pinned MyGo documentation and Go API signatures progressively via cmd/mygodocs instead of grepping or reading module cache docs directly. Use whenever verifying MyGo widget options, dialogs, inputs, style attributes, animations, migration changes, or exact Go signatures, including as a lookup companion during mygo-maintenance UI work.
+description: Look up pinned MyGo documentation and Go API signatures progressively via cmd/mygodocs instead of grepping or reading module cache docs directly. Use whenever verifying MyGo widget options, dialogs, inputs, style attributes, animations, migration changes, or exact Go signatures, including as a lookup companion during mygo-skills UI work.
 ---
 
 # MyGo local documentation lookup
 
-Complements `mygo-maintenance`: `mygo-maintenance` holds signal, lifetime, threading, styling, and upgrade practices; this skill governs progressive lookup against the version pinned in `go.mod` through `go run ./cmd/mygodocs`. All content comes live from the pinned module cache (default English `docs/`; pass `--lang zh` only when Chinese docs are explicitly requested; pass `--version <ver>` only when comparing another version).
+Complements `mygo-skills`: `mygo-skills` (`go tool mygo skills get maintenance`) holds signal, lifetime, threading, styling, and upgrade practices; this skill governs progressive lookup against the version pinned in `go.mod` through `go run ./cmd/mygodocs`. All content comes live from the pinned module cache (default English `docs/`; pass `--lang zh` only when Chinese docs are explicitly requested; pass `--version <ver>` only when comparing another version).
 
 ## Lookup workflow
 

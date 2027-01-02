@@ -19,7 +19,10 @@ func (k keychain) Get(key string) ([]byte, error) {
 	return v, nil
 }
 
-func (k keychain) Set(key string, value []byte) error { k[key] = value; return nil }
+func (k keychain) Set(key string, value []byte, _ ...mygo.SecretOptions) error {
+	k[key] = value
+	return nil
+}
 
 func (k keychain) Delete(key string) error {
 	if _, ok := k[key]; !ok {

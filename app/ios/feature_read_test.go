@@ -337,7 +337,10 @@ func TestFeatureSearchUsesSingleSnapshotForRowsAndCategoryChanges(t *testing.T) 
 	tt.Frame()
 
 	assertQueuedWriteRunsBeforeRetry(t, events, steps)
-	noTexts(t, tt, "搜尋不了", "不在分類中", "麵包店", "沒有符合", "午餐")
+	noTexts(t, tt, "搜尋不了", "不在分類中", "麵包店", "沒有符合")
+	if tt.HasExactText("午餐") {
+		t.Errorf("有舊子類別名稱「午餐」：texts %q", tt.Texts())
+	}
 	wantTexts(t, tt, "新烘焙坊・招牌便當", "$-180", "新烘焙坊・鬆餅", "$-220", "2 筆", "合計 $-400")
 
 	var lunchSub, brunchSub rules.Subcategory
