@@ -98,10 +98,11 @@ func wantExit(t *testing.T, err error, code Code, exit int) *ErrorDetails {
 }
 
 func TestClientSyncsThroughTheCompiledExecutable(t *testing.T) {
-	runner := buildKuramaiWithCredStore(t, nil)
+	t.Parallel()
+	runner := newScopedRunner(buildKuramaiWithCredStore(t, nil))
 	ctx := context.Background()
 	r2 := newFakeR2(t)
-	dir := useDataDir(t)
+	dir := runner.useDataDir(t)
 	lastExit := -1
 	client := stubClient(t, RunnerFunc(func(ctx context.Context, req Request) (Response, error) {
 		resp, err := runner.Run(ctx, req)
@@ -195,7 +196,7 @@ func TestClientSyncsThroughTheCompiledExecutable(t *testing.T) {
 		t.Fatalf("force-push = %+v（%v）", forced, err)
 	}
 
-	second := useDataDir(t)
+	second := runner.useDataDir(t)
 	credsPath := filepath.Join(second, "test.creds")
 	if err := os.WriteFile(credsPath, creds, 0o600); err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestSimpleAccountingMethodsBuildUnambiguousArguments(t *testing.T) {
+	t.Parallel()
 	src := SimpleAccountingSource{CSVPath: "-in.csv", MapPath: "對應 檔.json"}
 	base := []string{"--env", "test", "--json", "import", "simple-accounting", "--file=-in.csv", "--map=對應 檔.json"}
 	cases := []struct {

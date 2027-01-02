@@ -77,6 +77,7 @@ func (h *writeHarness) initRequest() cliproto.InitRequest {
 }
 
 func TestClientInitSavesCredentialsAndReturnsTheRecoveryKey(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	res, err := h.client(t).Init(context.Background(), h.initRequest())
 	if err != nil || res.Outcome != cliproto.OutcomeOK || res.Sync != nil || res.Data.Env != cliproto.EnvTest {
@@ -94,6 +95,7 @@ func TestClientInitSavesCredentialsAndReturnsTheRecoveryKey(t *testing.T) {
 }
 
 func TestInitJSONFields(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	code, out, errOut := h.run("init", "--env", "test", "--endpoint", h.srv.URL, "--bucket", h.srv.Bucket,
 		"--access-key", "test-access", "--secret-key", "test-secret", "--json")
@@ -104,6 +106,7 @@ func TestInitJSONFields(t *testing.T) {
 }
 
 func TestClientInitWithMissingFieldsIsAUsageError(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	req := h.initRequest()
 	req.Bucket = ""
@@ -118,6 +121,7 @@ func TestClientInitWithMissingFieldsIsAUsageError(t *testing.T) {
 }
 
 func TestInitJSONReportsCredentialSaveFailureWithoutData(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.credStore = hookedCredStore{h.creds, func() error { return errors.New("憑證寫入拒絕存取") }}
 	_, err := h.client(t).Init(context.Background(), h.initRequest())
@@ -128,6 +132,7 @@ func TestInitJSONReportsCredentialSaveFailureWithoutData(t *testing.T) {
 }
 
 func TestPairShowJSONReturnsOnlyEnvAndPairString(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	code, out, errOut := h.run("pair", "show", "--env", "test", "--json")
@@ -149,6 +154,7 @@ func TestPairShowJSONReturnsOnlyEnvAndPairString(t *testing.T) {
 }
 
 func TestClientPairShowWithoutCredentialsIsNotPaired(t *testing.T) {
+	t.Parallel()
 	_, err := newHarness(t).client(t).PairShow(context.Background())
 	var perr *cliproto.Error
 	if !errors.As(err, &perr) || perr.Code != "SYNC_NOT_PAIRED" || perr.Category != "auth" || perr.ExitCode() != 1 {
@@ -157,6 +163,7 @@ func TestClientPairShowWithoutCredentialsIsNotPaired(t *testing.T) {
 }
 
 func TestClientRotateKeyReturnsTheNewKeyAndSnapshot(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	old, _ := h.creds.Load("test")
@@ -185,6 +192,7 @@ func TestClientRotateKeyReturnsTheNewKeyAndSnapshot(t *testing.T) {
 }
 
 func TestRotateKeyReportsPartialWhenLocalSaveFailsAfterUpload(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		beforeSave func(*writeHarness) error
@@ -242,6 +250,7 @@ func TestRotateKeyReportsPartialWhenLocalSaveFailsAfterUpload(t *testing.T) {
 }
 
 func TestRotateKeyFailureBeforeUploadIsAnErrorWithoutData(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T, *writeHarness)
@@ -295,6 +304,7 @@ func TestRotateKeyFailureBeforeUploadIsAnErrorWithoutData(t *testing.T) {
 }
 
 func TestClientRotateKeyRequiresBothTokenPartsOrNeither(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	_, err := h.client(t).RotateKey(context.Background(), cliproto.RotateKeyRequest{AccessKeyID: "only-one"})
 	var perr *cliproto.Error

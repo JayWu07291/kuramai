@@ -25,6 +25,7 @@ const sampleCSV = "範例銀行,帳戶明細查詢\r\n" +
 	"合計,,\"1,234.50\",\"2,000\",,,\r\n"
 
 func TestParseCSVReadsUTF8BOMAndBig5WithROCDates(t *testing.T) {
+	t.Parallel()
 	big5, err := traditionalchinese.Big5.NewEncoder().String(sampleCSV)
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +63,7 @@ func TestParseCSVReadsUTF8BOMAndBig5WithROCDates(t *testing.T) {
 }
 
 func TestParseCSVFailsInsteadOfDroppingRowsItCannotRead(t *testing.T) {
+	t.Parallel()
 	header := "交易日期,摘要,支出金額,存入金額,餘額,對方戶名,附註\n"
 	for name, body := range map[string]string{
 		"有金額但日期無效": header + "合計,,100,,,,\n",
@@ -77,6 +79,7 @@ func TestParseCSVFailsInsteadOfDroppingRowsItCannotRead(t *testing.T) {
 }
 
 func TestParseCSVUsesColumnNumbersWithoutAHeader(t *testing.T) {
+	t.Parallel()
 	p := Profile{ID: "p", Format: FormatCSV, AccountID: "bank", Delimiter: "\t", DateFormat: "2006/01/02", Columns: Columns{Date: "#1", Amount: "#3", Description: "#2", Balance: "#4"}}
 	got, err := ParseStatement([]byte("2026/11/06\t捷運\t-20\t80\n2026/11/05\t領錢\t+100\t100\n"), p, "")
 	if err != nil {
@@ -91,6 +94,7 @@ func TestParseCSVUsesColumnNumbersWithoutAHeader(t *testing.T) {
 }
 
 func TestParseAmount(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]int64{
 		"1,234": 1234000, "1,234.56": 1234560, "NT$1,000": 1000000, "-100": -100000, "(100)": -100000, "100-": -100000,
 		"－１００": -100000, "+5": 5000, "0.001": 1, "1.5000": 1500, "300元": 300000, "$-20": -20000,
@@ -112,6 +116,7 @@ func TestParseAmount(t *testing.T) {
 }
 
 func TestDateFormats(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ format, text, want string }{
 		{"", "2026-11-05", "2026-11-05"},
 		{"2006/01/02", "2026/11/05", "2026-11-05"},
@@ -138,6 +143,7 @@ func TestDateFormats(t *testing.T) {
 }
 
 func TestParseJSONReadsTheStandardStatement(t *testing.T) {
+	t.Parallel()
 	const valid = `{"schema_version":1,"account_id":"bank","ending_date":"2026-11-30","ending_balance_milli":900000,"lines":[
 		{"date":"2026-11-05","description":"JR EAST","amount_milli":-210000,"currency":"TWD","external_id":"A1","orig_currency":"JPY","orig_amount_milli":-1000000}]}`
 	got, err := ParseJSON([]byte(valid))
@@ -163,6 +169,7 @@ func TestParseJSONReadsTheStandardStatement(t *testing.T) {
 }
 
 func TestProfileValidationListsEveryProblem(t *testing.T) {
+	t.Parallel()
 	if err := csvProfile().Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +205,7 @@ func splitProfile() Profile {
 }
 
 func TestParseCSVRejectsMalformedRows(t *testing.T) {
+	t.Parallel()
 	positional := shortProfile()
 	positional.Columns = Columns{Date: "#1", Amount: "#2", Balance: "#3"}
 	for name, tc := range map[string]struct {
@@ -228,6 +236,7 @@ func TestParseCSVRejectsMalformedRows(t *testing.T) {
 }
 
 func TestParseCSVKeepsExplicitZeroAmounts(t *testing.T) {
+	t.Parallel()
 	got, err := ParseCSV([]byte("D,A,B\n2026-11-01,,665\n2026-11-02,0,665\n2026-11-03,-5,660\n"), shortProfile())
 	if err != nil {
 		t.Fatal(err)
@@ -253,6 +262,7 @@ func TestParseCSVKeepsExplicitZeroAmounts(t *testing.T) {
 }
 
 func TestEndingBalanceSkipsAmbiguousPairs(t *testing.T) {
+	t.Parallel()
 	const reversed = "D,A,B\n2026-11-02,100,1000\n2026-11-02,-100,900\n2026-11-02,-50,1000\n2026-11-02,-200,1050\n"
 	const forward = "D,A,B\n2026-11-02,100,1000\n2026-11-02,-100,900\n2026-11-02,-50,850\n"
 	const ambiguous = "D,A,B\n2026-11-02,100,1000\n2026-11-02,-100,900\n"
@@ -284,6 +294,7 @@ func TestEndingBalanceSkipsAmbiguousPairs(t *testing.T) {
 }
 
 func TestInvalidRegexesAreErrorsAndNotPanics(t *testing.T) {
+	t.Parallel()
 	for name, edit := range map[string]func(*Profile){
 		"ignore_row_regex":      func(p *Profile) { p.IgnoreRowRegex = "(王大明" },
 		"ending_balance_regex":  func(p *Profile) { p.EndingBalanceRegex = "(王大明" },
@@ -303,6 +314,7 @@ func TestInvalidRegexesAreErrorsAndNotPanics(t *testing.T) {
 }
 
 func TestInputLimits(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("字", maxCellBytes)
 	rows := func(n int) string { return "D,A,B\n" + strings.Repeat("2026-11-02,0,1\n", n) }
 	for name, body := range map[string]string{
@@ -341,6 +353,7 @@ func TestInputLimits(t *testing.T) {
 }
 
 func TestStatementErrorsAndDraftsNeverCarryRawValues(t *testing.T) {
+	t.Parallel()
 	const secret = "王○明"
 	const valid = `{"schema_version":1,"account_id":"bank","lines":[{"date":"2026-11-05","amount_milli":-1000,"currency":"TWD","orig_currency":"JPY","orig_amount_milli":-5000}]}`
 	for name, edit := range map[string][2]string{
@@ -383,6 +396,7 @@ func TestStatementErrorsAndDraftsNeverCarryRawValues(t *testing.T) {
 }
 
 func TestExpectedColumnsAndMultilineFieldsAreExplicit(t *testing.T) {
+	t.Parallel()
 	p := shortProfile()
 	p.Columns = Columns{Date: "#1", Amount: "#2", Balance: "#3"}
 	const wide = "2026-11-01,-1,665,備用\n2026-11-02,-1,664,\n"
@@ -414,6 +428,7 @@ func TestExpectedColumnsAndMultilineFieldsAreExplicit(t *testing.T) {
 }
 
 func TestOpeningBalanceChecksTheFirstRowAndTheTotal(t *testing.T) {
+	t.Parallel()
 	const opening = "期初餘額：1000 元\n"
 	for _, tc := range []struct {
 		name string

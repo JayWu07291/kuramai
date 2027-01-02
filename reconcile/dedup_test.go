@@ -11,6 +11,7 @@ func startStatement(s *Store, l LedgerState, lines ...StatementLine) (Session, e
 }
 
 func TestDifferentCounterpartiesAreNotTheSameLine(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	if err := s.SaveNicknames(nicknames); err != nil {
 		t.Fatal(err)
@@ -33,6 +34,7 @@ func TestDifferentCounterpartiesAreNotTheSameLine(t *testing.T) {
 }
 
 func TestCounterpartyIdentitySurvivesRenamesAndNewPatterns(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	if err := s.SaveNicknames(nicknames); err != nil {
 		t.Fatal(err)
@@ -62,6 +64,7 @@ func TestCounterpartyIdentitySurvivesRenamesAndNewPatterns(t *testing.T) {
 }
 
 func TestExternalIDsIdentifyOneLine(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	numbered := line("2026-11-05", "超市", -1000)
 	numbered.ExternalID = "R1"
@@ -102,6 +105,7 @@ func TestExternalIDsIdentifyOneLine(t *testing.T) {
 }
 
 func TestExternalIDsAreScopedToTheAccount(t *testing.T) {
+	t.Parallel()
 	one := sanitizedLine{SanitizedLine: SanitizedLine{Date: "2026-11-05"}, externalID: "R1"}
 	a, errA := fingerprints("bank", []sanitizedLine{one})
 	b, errB := fingerprints("yen", []sanitizedLine{one})
@@ -114,6 +118,7 @@ func TestExternalIDsAreScopedToTheAccount(t *testing.T) {
 }
 
 func TestNicknameIDsAreUniqueIgnoringCase(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	for _, ids := range [][2]string{{"X", "x"}, {"self-2", "SELF-2"}, {"SELF", "y"}} {
 		c := NicknameConfig{Counterparties: []NicknameRule{
@@ -133,6 +138,7 @@ func TestNicknameIDsAreUniqueIgnoringCase(t *testing.T) {
 }
 
 func TestEntityIDsStayApartFromText(t *testing.T) {
+	t.Parallel()
 	person := func(entity, matched string) textPart { return nameRule{entity: entity}.identity([]rune(matched)) }
 	seen := map[string]int{}
 	for i, parts := range [][]textPart{
@@ -148,6 +154,7 @@ func TestEntityIDsStayApartFromText(t *testing.T) {
 }
 
 func TestNamesGuessedFromOneMaskAreNotMergedAsOnePerson(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	if err := s.SaveNicknames(NicknameConfig{Counterparties: []NicknameRule{{Nickname: "室友", Patterns: []string{"王○明"}}}}); err != nil {
 		t.Fatal(err)
@@ -169,6 +176,7 @@ func TestNamesGuessedFromOneMaskAreNotMergedAsOnePerson(t *testing.T) {
 }
 
 func TestExternalIDsConflictWhenTheOriginalCurrencyDiffersAcrossFiles(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1)
 	yenLine := line("2026-11-05", "JR EAST", -95000)
@@ -203,6 +211,7 @@ func TestExternalIDsConflictWhenTheOriginalCurrencyDiffersAcrossFiles(t *testing
 }
 
 func TestAddingAnExactPatternDoesNotReopenCommittedLines(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	if err := s.SaveNicknames(NicknameConfig{Counterparties: []NicknameRule{{Nickname: "室友", Patterns: []string{"王○明"}}}}); err != nil {
 		t.Fatal(err)

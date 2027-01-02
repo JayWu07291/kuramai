@@ -67,6 +67,7 @@ func mustEnvelope(t *testing.T, code int, out, errOut string) cliproto.Envelope 
 }
 
 func TestVersionJSONWorksBeforeOrAfterSubcommand(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, args := range [][]string{
 		{"version", "--json"},
@@ -91,6 +92,7 @@ func TestVersionJSONWorksBeforeOrAfterSubcommand(t *testing.T) {
 }
 
 func TestClientVersionThroughTheCLIEntryPoint(t *testing.T) {
+	t.Parallel()
 	res, err := newHarness(t).client(t).Version(context.Background())
 	if err != nil || res.Outcome != cliproto.OutcomeOK || res.Data.Version != version {
 		t.Errorf("Version() = %+v（%v）", res, err)
@@ -98,6 +100,7 @@ func TestClientVersionThroughTheCLIEntryPoint(t *testing.T) {
 }
 
 func TestJSONUsageErrorsPrintOneEnvelopeAndNoStderr(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, args := range [][]string{
 		{"--json"},
@@ -222,6 +225,7 @@ func TestJSONUsageErrorsPrintOneEnvelopeAndNoStderr(t *testing.T) {
 }
 
 func TestJSONHelpIsStillOneEnvelope(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, args := range [][]string{
 		{"--json", "--help"}, {"help", "--json"}, {"--json", "help"}, {"version", "--json", "-h"},
@@ -238,6 +242,7 @@ func TestJSONHelpIsStillOneEnvelope(t *testing.T) {
 }
 
 func TestTextErrorsStayOnStderr(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	code, out, errOut := h.run()
 	if code != 2 || out != "" || !strings.HasPrefix(errOut, "用法：kuramai") || strings.Contains(errOut, "✗") {
@@ -259,6 +264,7 @@ func writeTempFile(t *testing.T, name string, body []byte) string {
 }
 
 func TestReadInputFromFileOrStdin(t *testing.T) {
+	t.Parallel()
 	const body = `{"category":"food","name":"便當 \"大\"","icon":"utensils","swatch":1}`
 	path := writeTempFile(t, "req.json", []byte(body))
 	bomPath := writeTempFile(t, "bom.json", append(bytes.Clone(utf8BOM), body...))

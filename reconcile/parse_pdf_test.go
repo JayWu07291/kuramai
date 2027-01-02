@@ -51,6 +51,7 @@ func checkPDFStatement(t *testing.T, got Statement) {
 }
 
 func TestParsePDFReadsEncryptedTraditionalChineseTables(t *testing.T) {
+	t.Parallel()
 	pages := statementPages(pdfHeader, pdfRows, "期末餘額：115/11/30 60,000 元", 3)
 	for name, kind := range map[string]pdfCipher{"未加密": pdfPlain, "RC4-128": pdfRC4, "AES-128": pdfAES128, "AES-256": pdfAES256} {
 		t.Run(name, func(t *testing.T) {
@@ -73,6 +74,7 @@ func TestParsePDFReadsEncryptedTraditionalChineseTables(t *testing.T) {
 }
 
 func TestParsePDFFallsBackToTheLayoutRegex(t *testing.T) {
+	t.Parallel()
 	data := buildPDF(t, pdfAES256, "pw", statementPages(pdfHeader, pdfRows, "期末餘額：115/11/30 60,000 元", 10))
 	p := pdfProfile()
 	p.Columns.Date = "記帳日"
@@ -102,6 +104,7 @@ func TestParsePDFFallsBackToTheLayoutRegex(t *testing.T) {
 }
 
 func TestLayoutModeRejectsRowsItReadsWrong(t *testing.T) {
+	t.Parallel()
 	data := buildPDF(t, pdfPlain, "", statementPages(pdfHeader, pdfRows, "期末餘額：115/11/30 60,000 元", 10))
 	for name, edit := range map[string]func(*Profile){
 		"存入金額讀成支出": func(p *Profile) {
@@ -121,6 +124,7 @@ func TestLayoutModeRejectsRowsItReadsWrong(t *testing.T) {
 }
 
 func TestAutoModeKeepsTheTableErrorInsteadOfAPartialLayoutMatch(t *testing.T) {
+	t.Parallel()
 	rows := slices.Clone(pdfRows)
 	rows[4] = []string{"115/11/04", "薪資", "", "五萬二", "60,300", ""}
 	data := buildPDF(t, pdfPlain, "", statementPages(pdfHeader, rows, "", 10))
@@ -133,6 +137,7 @@ func TestAutoModeKeepsTheTableErrorInsteadOfAPartialLayoutMatch(t *testing.T) {
 }
 
 func TestParsePDFReportsDamagedFiles(t *testing.T) {
+	t.Parallel()
 	data := buildPDF(t, pdfAES256, "pw", statementPages(pdfHeader, pdfRows, "", 10))
 	for name, broken := range map[string][]byte{"空檔案": nil, "不是 PDF": []byte("date,amount"), "截斷": data[:len(data)/4]} {
 		if got, err := ParsePDF(broken, pdfProfile(), "pw"); err == nil {
@@ -142,6 +147,7 @@ func TestParsePDFReportsDamagedFiles(t *testing.T) {
 }
 
 func TestLayoutModeProvesTheDirectionOfTheFirstRow(t *testing.T) {
+	t.Parallel()
 	rows := [][]string{
 		{"115/11/01", "承前餘額", "", "", "8,300", ""},
 		{"115/11/04", "薪資", "", "52,000", "60,300", ""},

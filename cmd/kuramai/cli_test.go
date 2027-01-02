@@ -102,6 +102,7 @@ func (noopRates) MarketRate(context.Context, string, string) (rules.Rate, error)
 }
 
 func TestVersionAndHelpNeedNoEnv(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, args := range [][]string{{"version"}, {"meta"}, {"help"}, {"--help"}, {"-h"}} {
 		code, out, errOut := h.run(args...)
@@ -119,6 +120,7 @@ func TestVersionAndHelpNeedNoEnv(t *testing.T) {
 }
 
 func TestEnvFlagHelpSaysWhetherTheCommandNeedsIt(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for cmd, optional := range map[string]bool{"version": true, "meta": true, "status": false, "sync": false} {
 		_, _, errOut := h.run(cmd, "-h")
@@ -180,6 +182,7 @@ func lineWithPrefix(out, prefix string) string {
 }
 
 func TestInitPairAndRotateKeyFlow(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "old-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -278,6 +281,7 @@ func (f *failingSaveCredStore) Save(creds kuramaisync.Credentials) error {
 }
 
 func TestRotateKeyPrintsRecoveryKeyWhenCredSaveFails(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -359,6 +363,7 @@ func saveCash() rules.Change {
 }
 
 func TestSyncPullsGeneratesRecurringFillsRatesPushesAndSeparatesEnvStates(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 
@@ -452,6 +457,7 @@ func TestSyncPullsGeneratesRecurringFillsRatesPushesAndSeparatesEnvStates(t *tes
 }
 
 func TestSyncDivergenceResolveAndSnapshotsRestoreWithRecoveryKey(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -580,6 +586,7 @@ func TestSyncDivergenceResolveAndSnapshotsRestoreWithRecoveryKey(t *testing.T) {
 }
 
 func TestBackupAndExportCSV(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	s := openTestStore(t, filepath.Join(h.dir, "test.db"))
@@ -660,6 +667,7 @@ func (f failIfCalledRates) MarketRate(context.Context, string, string) (rules.Ra
 }
 
 func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -749,6 +757,7 @@ func TestReadOnlyQueriesDefaultLocalAndSyncPullsOnlyWithoutFillOrPush(t *testing
 }
 
 func TestSubcategoryAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -809,6 +818,7 @@ func TestSubcategoryAddDisambiguatesValidatesAndPushesOnlyWithSync(t *testing.T)
 }
 
 func TestForcePushFillsPendingRatesBeforeSingleUploadAndReportsHints(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 
@@ -934,6 +944,7 @@ func TestSyncTimesOutOnUnresponsiveR2Endpoint(t *testing.T) {
 }
 
 func TestSyncCommandSendsStartAfterOnSubsequentSync(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -976,6 +987,7 @@ func TestSyncCommandSendsStartAfterOnSubsequentSync(t *testing.T) {
 }
 
 func TestSyncingAnInitialLedgerUploadsNothingAndWritesNoState(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -996,6 +1008,7 @@ func TestSyncingAnInitialLedgerUploadsNothingAndWritesNoState(t *testing.T) {
 }
 
 func TestTheFirstWriteOfAnyKindUploadsTheFirstSnapshotOnce(t *testing.T) {
+	t.Parallel()
 	now := newHarness(t).now
 	for _, tc := range []struct {
 		name    string
@@ -1034,6 +1047,7 @@ func TestTheFirstWriteOfAnyKindUploadsTheFirstSnapshotOnce(t *testing.T) {
 }
 
 func TestSyncingAnInitialLedgerAdoptsTheCloudLedger(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	old := newHarness(t)
@@ -1058,6 +1072,7 @@ func TestSyncingAnInitialLedgerAdoptsTheCloudLedger(t *testing.T) {
 }
 
 func TestRotateKeyOnAnInitialLedgerUploadsTheFirstSnapshot(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)

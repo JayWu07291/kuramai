@@ -12,6 +12,7 @@ import (
 )
 
 func TestClientOnlyAcceptsProtocolVersion2(t *testing.T) {
+	t.Parallel()
 	for version, want := range map[int]error{1: ErrUnsupportedProtocol, 2: nil, 3: ErrUnsupportedProtocol} {
 		body := fmt.Sprintf(`{"protocol_version":%d,"outcome":"ok","sync":null,"error":null,"data":{"version":"1"}}`, version)
 		if _, err := stubClient(t, &stubRunner{stdout: body}).Version(context.Background()); !errors.Is(err, want) {
@@ -21,6 +22,7 @@ func TestClientOnlyAcceptsProtocolVersion2(t *testing.T) {
 }
 
 func TestResourceMethodsBuildSingularCommands(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	version := int64(4)
 	env := []string{"--env", "test", "--json"}
@@ -75,6 +77,7 @@ func TestResourceMethodsBuildSingularCommands(t *testing.T) {
 }
 
 func TestMetaNeedsNoEnv(t *testing.T) {
+	t.Parallel()
 	r := &stubRunner{stdout: `{"protocol_version":2,"outcome":"ok","sync":null,"error":null,"data":{"home_currency":"TWD"}}`}
 	res, err := Meta(context.Background(), r)
 	if err != nil || res.Data.HomeCurrency != "TWD" {
@@ -86,6 +89,7 @@ func TestMetaNeedsNoEnv(t *testing.T) {
 }
 
 func TestRateItemsCarryExactlyOneOfRateAndError(t *testing.T) {
+	t.Parallel()
 	const failure = `{"category":"validation","code":"MARKET_RATE_UNAVAILABLE","message":"取不到"}`
 	for _, tc := range []struct {
 		name  string
@@ -117,6 +121,7 @@ func TestRateItemsCarryExactlyOneOfRateAndError(t *testing.T) {
 }
 
 func TestRateGetResultRejectsIncompleteItems(t *testing.T) {
+	t.Parallel()
 	rate := func(v float64) *float64 { return &v }
 	query := RateQuery{Currency: "JPY", Date: "2026-11-10"}
 	if err := (RateGetResult{Rates: []RateItem{{RateQuery: query, Rate: rate(0.21)}}}).validate(); err != nil {
@@ -137,6 +142,7 @@ func TestRateGetResultRejectsIncompleteItems(t *testing.T) {
 }
 
 func TestRateGetRequiresOneItemPerQueryInOrder(t *testing.T) {
+	t.Parallel()
 	const jpy = `{"currency":"JPY","date":"2026-11-10","rate":0.21,"error":null}`
 	const usd = `{"currency":"USD","date":"2026-11-10","rate":32.5,"error":null}`
 	const oldJPY = `{"currency":"JPY","date":"2026-11-09","rate":0.21,"error":null}`
@@ -172,6 +178,7 @@ func TestRateGetRequiresOneItemPerQueryInOrder(t *testing.T) {
 }
 
 func TestRateFillOnlyOmitsTheLedgerVersionWhenPartial(t *testing.T) {
+	t.Parallel()
 	const failure = `{"category":"internal","code":"INTERNAL_ERROR","message":"讀不到帳本"}`
 	for _, tc := range []struct {
 		name    string
@@ -203,6 +210,7 @@ func TestRateFillOnlyOmitsTheLedgerVersionWhenPartial(t *testing.T) {
 }
 
 func TestNotFoundIsAMissingErrorWithExitCode1(t *testing.T) {
+	t.Parallel()
 	e := NewError(CodeNotFound, "找不到指定的資料")
 	if e.Category != CategoryMissing || e.ExitCode() != ExitError || e.validate() != nil {
 		t.Errorf("NOT_FOUND = %+v（exit %d）", e, e.ExitCode())
@@ -213,7 +221,8 @@ func TestNotFoundIsAMissingErrorWithExitCode1(t *testing.T) {
 }
 
 func TestMetaAndPairingThroughTheCompiledExecutable(t *testing.T) {
-	runner := buildKuramaiWithCredStore(t, nil)
+	t.Parallel()
+	runner := newScopedRunner(buildKuramaiWithCredStore(t, nil))
 	ctx := context.Background()
 	meta, err := Meta(ctx, runner)
 	if err != nil || meta.Outcome != OutcomeOK || len(meta.Data.Icons) == 0 || meta.Data.SwatchCount == 0 {
@@ -222,7 +231,7 @@ func TestMetaAndPairingThroughTheCompiledExecutable(t *testing.T) {
 
 	r2 := newFakeR2(t)
 	client := stubClient(t, runner)
-	useDataDir(t)
+	runner.useDataDir(t)
 	if _, err := client.Init(ctx, InitRequest{Endpoint: r2.URL, Bucket: fakeBucket, AccessKeyID: "a", SecretAccessKey: "s"}); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +243,7 @@ func TestMetaAndPairingThroughTheCompiledExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	useDataDir(t)
+	runner.useDataDir(t)
 	joined, err := client.PairJoin(ctx, PairJoinRequest{PairString: shown.Data.PairString})
 	if err != nil || joined.Outcome != OutcomeOK || joined.Sync == nil || !joined.Sync.PullUpdated || joined.Sync.Seq != 1 || joined.Data.LedgerVersion != 1 {
 		t.Fatalf("PairJoin() = %+v（%v）", joined, err)

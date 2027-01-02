@@ -115,6 +115,7 @@ func (f *rateFixture) wantNothingWritten(t *testing.T, version int64) {
 }
 
 func TestCommitWithRatesResolvesEachMissingRate(t *testing.T) {
+	t.Parallel()
 	both := map[rules.RateDay]rules.Rate{spendDay: 0.21, countDay: 0.22}
 	cases := []struct {
 		name    string
@@ -155,6 +156,7 @@ func TestCommitWithRatesResolvesEachMissingRate(t *testing.T) {
 }
 
 func TestCommitWithRatesFailsWhenARequiredRateIsUnavailable(t *testing.T) {
+	t.Parallel()
 	t.Run("連網取不到", func(t *testing.T) {
 		f := newRateFixture(t, true)
 		f.fetch.rates = map[rules.RateDay]rules.Rate{spendDay: 0.21}
@@ -183,6 +185,7 @@ func TestCommitWithRatesFailsWhenARequiredRateIsUnavailable(t *testing.T) {
 }
 
 func TestCommitWithRatesKeepsTheExpectedVersionAcrossTheRetry(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *rateFixture {
 		f := newRateFixture(t, false)
 		f.fetch.rates = map[rules.RateDay]rules.Rate{spendDay: 0.21}
@@ -218,6 +221,7 @@ func TestCommitWithRatesKeepsTheExpectedVersionAcrossTheRetry(t *testing.T) {
 }
 
 func TestCommitWithRatesStopsWhenCanceled(t *testing.T) {
+	t.Parallel()
 	f := newRateFixture(t, false)
 	version := f.version(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -234,6 +238,7 @@ type rateTransport func(*http.Request) (*http.Response, error)
 func (f rateTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestFetchRatesTriesTheNextProviderAfterTheFirstTimesOut(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var asked []string
 		transport := rateTransport(func(req *http.Request) (*http.Response, error) {
@@ -262,6 +267,7 @@ func TestFetchRatesTriesTheNextProviderAfterTheFirstTimesOut(t *testing.T) {
 }
 
 func TestFetchRatesStopsWaitingWhenCanceled(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -274,6 +280,7 @@ func TestFetchRatesStopsWaitingWhenCanceled(t *testing.T) {
 }
 
 func TestFetchRatesKeepsTheOrderAsked(t *testing.T) {
+	t.Parallel()
 	fetch := &fakeFetcher{rates: map[rules.RateDay]rules.Rate{spendDay: 0.21}}
 	days := slices.Repeat([]rules.RateDay{spendDay, countDay}, rateWorkers)
 	got, err := fetchRates(context.Background(), fetch, days)
@@ -288,6 +295,7 @@ func TestFetchRatesKeepsTheOrderAsked(t *testing.T) {
 }
 
 func TestRateFlags(t *testing.T) {
+	t.Parallel()
 	parse := func(args ...string) (*rateOptions, error) {
 		fs := flag.NewFlagSet("tx add", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)

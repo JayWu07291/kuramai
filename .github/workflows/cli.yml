@@ -18,27 +18,27 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      CGO_ENABLED: "0"
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
 
-      - name: 執行 Windows 測試
-        run: |
-          go test -count=1 ./sync ./cliproto ./cmd/kuramai
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: 決定版本
+      - name: 環境、版本與快取鍵
+        id: env
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
+          $goLine = (Get-Content go.mod | Where-Object { $_ -match '^go\s+' } | Select-Object -First 1)
+          if (-not $goLine -or ($goLine -notmatch '^go\s+([0-9]+\.[0-9]+\.[0-9]+)$')) {
+            throw "go.mod 的 go 版本格式不符：$goLine"
+          }
+          $goVersion = $Matches[1]
+          $depsHash = (Get-FileHash -Algorithm SHA256 -Path go.sum).Hash.ToLowerInvariant().Substring(0, 16)
           if ($env:REF_TYPE -eq 'tag') {
             $version = $env:REF_NAME -replace '^cli-v', ''
             if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
@@ -48,50 +48,89 @@ jobs:
             $version = "0.0.$env:RUN_NUMBER"
           }
           "CLI_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          @(
+            "go_version=$goVersion"
+            "deps_hash=$depsHash"
+          ) | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: 建置 kuramai.exe 與下載 Sqlitecore.dll
+      - parallel:
+          - uses: actions/setup-go@v7
+            with:
+              go-version-file: go.mod
+              cache: false
+
+          - name: 讀 Go module 與建置 cache
+            id: go-cache
+            uses: actions/cache/restore@v6
+            with:
+              path: |
+                ~/go/pkg/mod
+                ~/AppData/Local/go-build
+              key: cli-gocache-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}
+              restore-keys: |
+                cli-gocache-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
+                cli-gocache-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
+
+      - name: 下載 Go 模組
+        if: steps.go-cache.outputs.cache-hit != 'true'
         run: |
-          $stage = Join-Path $env:RUNNER_TEMP 'cli-stage'
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-
-          $exePath = Join-Path $stage 'kuramai.exe'
-          go build -trimpath -ldflags "-X main.version=$env:CLI_VERSION" -o $exePath ./cmd/kuramai
+          go mod download
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          go mod download github.com/egoist/mygo
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $mygoDir = (go list -m -f '{{.Dir}}' github.com/egoist/mygo).Trim()
-          $manifestPath = Join-Path $mygoDir 'plugins/sqlite/internal/sqlitecore/mygo-plugin.json'
-          $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
-          $entry = $manifest.libraries[0].files.'windows-amd64'
-          if (-not $entry -or -not $entry.url -or -not $entry.sha256 -or -not $entry.name) {
-            throw "mygo-plugin.json 缺少 windows-amd64 的下載資訊：$manifestPath"
-          }
+      - parallel:
+          - name: 執行 Windows 測試
+            run: |
+              $testTmp = Join-Path $env:RUNNER_TEMP 'go-test-tmp'
+              New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
+              $env:TMP = $testTmp
+              $env:TEMP = $testTmp
+              go test -count=1 ./sync ./cliproto ./cmd/kuramai
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $dllPath = Join-Path $stage $entry.name
-          Invoke-WebRequest -Uri $entry.url -OutFile $dllPath
-          $gotHash = (Get-FileHash -Algorithm SHA256 -Path $dllPath).Hash.ToLowerInvariant()
-          if ($gotHash -ne $entry.sha256.ToLowerInvariant()) {
-            throw "$($entry.name) SHA-256 不符：收到 $gotHash，預期 $($entry.sha256)"
-          }
+          - name: 建置 kuramai.exe 與下載 Sqlitecore.dll
+            run: |
+              $stage = Join-Path $env:RUNNER_TEMP 'cli-stage'
+              New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-          $exeHash = (Get-FileHash -Algorithm SHA256 -Path $exePath).Hash.ToLowerInvariant()
-          $sums = @(
-            "$exeHash  kuramai.exe"
-            "$gotHash  $($entry.name)"
-          )
-          $sumsPath = Join-Path $stage 'SHA256SUMS.txt'
-          [System.IO.File]::WriteAllText($sumsPath, ($sums -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+              $exePath = Join-Path $stage 'kuramai.exe'
+              go build -trimpath -ldflags "-X main.version=$env:CLI_VERSION" -o $exePath ./cmd/kuramai
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $zipPath = Join-Path $env:RUNNER_TEMP 'kuramai-windows-amd64.zip'
-          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
-          "CLI_ZIP=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+              $mygoDir = (go list -m -f '{{.Dir}}' github.com/egoist/mygo).Trim()
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $manifestPath = Join-Path $mygoDir 'plugins/sqlite/internal/sqlitecore/mygo-plugin.json'
+              $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
+              $entry = $manifest.libraries[0].files.'windows-amd64'
+              if (-not $entry -or -not $entry.url -or -not $entry.sha256 -or -not $entry.name) {
+                throw "mygo-plugin.json 缺少 windows-amd64 的下載資訊：$manifestPath"
+              }
+
+              $dllPath = Join-Path $stage $entry.name
+              Invoke-WebRequest -Uri $entry.url -OutFile $dllPath
+              $gotHash = (Get-FileHash -Algorithm SHA256 -Path $dllPath).Hash.ToLowerInvariant()
+              if ($gotHash -ne $entry.sha256.ToLowerInvariant()) {
+                throw "$($entry.name) SHA-256 不符：收到 $gotHash，預期 $($entry.sha256)"
+              }
+
+              $exeHash = (Get-FileHash -Algorithm SHA256 -Path $exePath).Hash.ToLowerInvariant()
+              $sums = @(
+                "$exeHash  kuramai.exe"
+                "$gotHash  $($entry.name)"
+              )
+              $sumsPath = Join-Path $stage 'SHA256SUMS.txt'
+              [System.IO.File]::WriteAllText($sumsPath, ($sums -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+
+              $zipPath = Join-Path $env:RUNNER_TEMP 'kuramai-windows-amd64.zip'
+              Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
+              "CLI_ZIP=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: 隔離驗證解壓後的 kuramai.exe 與 Sqlitecore.dll
         run: |
           $gomodcache = (go env GOMODCACHE).Trim()
+          $movedMod = $false
           if ($gomodcache -and (Test-Path $gomodcache)) {
             Move-Item -Path $gomodcache -Destination "$gomodcache.hidden"
+            $movedMod = $true
           }
           $mygoCache = Join-Path $env:USERPROFILE '.cache/mygo'
           if (Test-Path $mygoCache) {
@@ -112,21 +151,42 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Pop-Location
+            if ($movedMod -and (Test-Path "$gomodcache.hidden")) {
+              Move-Item -Path "$gomodcache.hidden" -Destination $gomodcache
+            }
           }
 
-      - name: 上傳試編 Artifact
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: kuramai-windows-amd64-${{ env.CLI_VERSION }}
-          path: ${{ env.CLI_ZIP }}
-          retention-days: 7
-          if-no-files-found: error
+      - parallel:
+          - name: 上傳試編 Artifact
+            if: github.event_name == 'workflow_dispatch'
+            uses: actions/upload-artifact@v4
+            with:
+              name: kuramai-windows-amd64-${{ env.CLI_VERSION }}
+              path: ${{ env.CLI_ZIP }}
+              retention-days: 7
+              if-no-files-found: error
 
-      - name: 發布 GitHub Release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          gh release create $env:TAG $env:CLI_ZIP --title "Kuramai CLI $env:CLI_VERSION" --generate-notes
+          - name: 發布 GitHub Release
+            if: github.event_name == 'push'
+            env:
+              GH_TOKEN: ${{ github.token }}
+              TAG: ${{ github.ref_name }}
+            run: |
+              gh release create $env:TAG $env:CLI_ZIP --title "Kuramai CLI $env:CLI_VERSION" --generate-notes
+
+          - name: 精簡 Go module cache
+            if: steps.go-cache.outputs.cache-hit != 'true'
+            run: |
+              $dlDir = Join-Path (go env GOMODCACHE).Trim() 'cache\download'
+              if (Test-Path $dlDir) {
+                Get-ChildItem -Path $dlDir -Filter '*.zip' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+              }
+
+      - name: 存 Go module 與建置 cache
+        if: steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/AppData/Local/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}

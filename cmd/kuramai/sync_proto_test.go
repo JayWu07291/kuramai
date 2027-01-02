@@ -93,6 +93,7 @@ func (h *cliHarness) wantCommandError(t *testing.T, err error, code cliproto.Cod
 }
 
 func TestClientSyncReportsEachWayToFinish(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	check := func(t *testing.T, h *writeHarness, resolve cliproto.SyncResolution, want cliproto.SyncRunResult) {
 		t.Helper()
@@ -132,6 +133,7 @@ func TestClientSyncReportsEachWayToFinish(t *testing.T) {
 }
 
 func TestSyncReportsPartialWhenTheUploadFailsAfterLocalChanges(t *testing.T) {
+	t.Parallel()
 	newDevice := func(t *testing.T) *writeHarness {
 		h := newWriteHarness(t)
 		h.pair(t)
@@ -221,6 +223,7 @@ func TestSyncReportsPartialWhenTheUploadFailsAfterLocalChanges(t *testing.T) {
 }
 
 func TestSyncPartialCanBeFinishedByRunningSyncAgain(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.commitPendingRate(t)
@@ -236,6 +239,7 @@ func TestSyncPartialCanBeFinishedByRunningSyncAgain(t *testing.T) {
 }
 
 func TestSyncInterruptedAfterPullStillReportsTheLocalLedgerVersion(t *testing.T) {
+	t.Parallel()
 	first := newWriteHarness(t)
 	first.pair(t)
 	first.commitPendingRate(t)
@@ -258,6 +262,7 @@ func TestSyncInterruptedAfterPullStillReportsTheLocalLedgerVersion(t *testing.T)
 }
 
 func TestSyncKeepsErrorOutcomeWhenNothingChangedLocally(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("未配對", func(t *testing.T) {
 		h := newWriteHarness(t)
@@ -314,6 +319,7 @@ func TestSyncKeepsErrorOutcomeWhenNothingChangedLocally(t *testing.T) {
 }
 
 func TestSnapshotsListThroughTheClient(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	_, err := h.client(t).SnapshotList(ctx)
@@ -362,6 +368,7 @@ func TestSnapshotsListThroughTheClient(t *testing.T) {
 }
 
 func TestSnapshotsRestoreThroughTheClient(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.pair(t)
@@ -411,6 +418,7 @@ func TestSnapshotsRestoreThroughTheClient(t *testing.T) {
 }
 
 func TestSnapshotsRestoreConflictKeepsTextOutputWithoutResolveAdvice(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.commit(t, "test", saveCash())
@@ -425,6 +433,7 @@ func TestSnapshotsRestoreConflictKeepsTextOutputWithoutResolveAdvice(t *testing.
 }
 
 func TestBackupThroughTheClient(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.commit(t, "test", saveCash())
@@ -453,6 +462,7 @@ func TestBackupThroughTheClient(t *testing.T) {
 }
 
 func TestExportCSVThroughTheClient(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.commitPendingRate(t)
@@ -481,6 +491,7 @@ func TestExportCSVThroughTheClient(t *testing.T) {
 }
 
 func TestSyncCommandDataUsesStableFieldNames(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.commit(t, "test", saveCash())

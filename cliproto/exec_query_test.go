@@ -38,13 +38,16 @@ func wantCommandError(t *testing.T, err error, code Code) {
 }
 
 func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testing.T) {
-	runner := buildKuramaiWithCredStore(t, nil)
-	client := stubClient(t, runner)
+	t.Parallel()
+	baseRunner := buildKuramaiWithCredStore(t, nil)
 	ctx := context.Background()
 	bento := SubcategoryAddRequest{Category: "飲食", Name: "便當「大」", Icon: "utensils", Swatch: 1}
 
 	t.Run("本機查詢與寫入", func(t *testing.T) {
-		dataDir := useDataDir(t)
+		t.Parallel()
+		runner := newScopedRunner(baseRunner)
+		dataDir := runner.useDataDir(t)
+		client := stubClient(t, runner)
 		added, err := client.SubcategoryAdd(ctx, bento, WriteOptions{})
 		if err != nil || added.Outcome != OutcomeOK || added.Sync != nil || added.Data.LedgerVersion != 1 || added.Data.Subcategory.Name != bento.Name {
 			t.Fatalf("SubcategoryAdd() = %+v（%v）", added, err)
@@ -73,7 +76,10 @@ func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testin
 	})
 
 	t.Run("錯誤碼", func(t *testing.T) {
-		useDataDir(t)
+		t.Parallel()
+		runner := newScopedRunner(baseRunner)
+		runner.useDataDir(t)
+		client := stubClient(t, runner)
 		stale := int64(9)
 		_, err := client.SubcategoryAdd(ctx, bento, WriteOptions{ExpectedVersion: &stale})
 		wantCommandError(t, err, CodeVersionConflict)
@@ -86,7 +92,10 @@ func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testin
 	})
 
 	t.Run("同步與部分完成", func(t *testing.T) {
-		useDataDir(t)
+		t.Parallel()
+		runner := newScopedRunner(baseRunner)
+		runner.useDataDir(t)
+		client := stubClient(t, runner)
 		srv, putStatus := startBucket(t)
 		resp, err := runner.Run(ctx, Request{Args: []string{"init", "--env", "test", "--endpoint", srv.URL, "--bucket", "b", "--access-key", "a", "--secret-key", "s"}})
 		if err != nil || resp.ExitCode != 0 {
@@ -108,6 +117,7 @@ func TestClientQueriesAndAddsSubcategoriesThroughTheCompiledExecutable(t *testin
 }
 
 func TestClientIgnoresChangesToTheTextFormat(t *testing.T) {
+	t.Parallel()
 	const path = "../cmd/kuramai/cmd_query.go"
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -118,8 +128,8 @@ func TestClientIgnoresChangesToTheTextFormat(t *testing.T) {
 	if err := os.WriteFile(replacement, []byte(reworded), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runner := buildKuramaiWithCredStore(t, map[string]string{path: replacement})
-	useDataDir(t)
+	runner := newScopedRunner(buildKuramaiWithCredStore(t, map[string]string{path: replacement}))
+	runner.useDataDir(t)
 	client := stubClient(t, runner)
 	ctx := context.Background()
 

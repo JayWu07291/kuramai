@@ -34,6 +34,7 @@ func liveTxCount(t *testing.T, h *cliHarness) int {
 }
 
 func TestImportSimpleAccountingWritesLocallyByDefault(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T, *writeHarness)
@@ -111,6 +112,7 @@ func requireNoLedger(t *testing.T, h *cliHarness) {
 }
 
 func TestClientPreviewsSimpleAccountingWithoutWriting(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const mapping = `{"mappings":[` +
 		`{"kind":"expense","major":"飲食","minor":"午餐","detail":"","subcategory_id":"lunch"},` +
@@ -135,6 +137,7 @@ func TestClientPreviewsSimpleAccountingWithoutWriting(t *testing.T) {
 }
 
 func TestSimpleAccountingPreviewJSONShape(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	code, out, errOut := h.run(simpleArgs(simpleSource(t, simpleCSV, simpleMap), "--preview", "--json")...)
 	env := mustEnvelope(t, code, out, errOut)
@@ -149,6 +152,7 @@ func TestSimpleAccountingPreviewJSONShape(t *testing.T) {
 }
 
 func TestClientImportsSimpleAccountingLocally(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	res, err := h.client(t).ImportSimpleAccounting(context.Background(), cliproto.ImportSimpleAccountingRequest{
 		SimpleAccountingSource: simpleSource(t, simpleCSV, simpleMap),
@@ -171,6 +175,7 @@ func TestClientImportsSimpleAccountingLocally(t *testing.T) {
 }
 
 func TestClientImportsSimpleAccountingWithSync(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	res, err := h.client(t).ImportSimpleAccounting(context.Background(), cliproto.ImportSimpleAccountingRequest{
@@ -189,6 +194,7 @@ func TestClientImportsSimpleAccountingWithSync(t *testing.T) {
 }
 
 func TestSimpleAccountingSyncStopsBeforeWritingWhenPullFails(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T, *writeHarness)
@@ -228,6 +234,7 @@ func TestSimpleAccountingSyncStopsBeforeWritingWhenPullFails(t *testing.T) {
 }
 
 func TestSimpleAccountingSyncReportsPartialWhenPushFails(t *testing.T) {
+	t.Parallel()
 	newBroken := func(t *testing.T) *writeHarness {
 		h := newWriteHarness(t)
 		h.pair(t)
@@ -286,6 +293,7 @@ func TestSimpleAccountingSyncReportsPartialWhenPushFails(t *testing.T) {
 }
 
 func TestSimpleAccountingPreviewRejectsSync(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	src := simpleSource(t, simpleCSV, simpleMap)
@@ -301,6 +309,7 @@ func TestSimpleAccountingPreviewRejectsSync(t *testing.T) {
 }
 
 func TestSimpleAccountingImportErrorsAreStructured(t *testing.T) {
+	t.Parallel()
 	const header = "日期,時間,類型,大分類,小分類,細分類,金額,備註\n"
 	cases := []struct {
 		name    string

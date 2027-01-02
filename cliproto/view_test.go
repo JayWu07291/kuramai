@@ -12,6 +12,7 @@ import (
 )
 
 func TestViewMethodsBuildTheirCommands(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	month := StatsQuery{Tab: StatsTabExpense, Period: StatsPeriodMonth, Anchor: "2026-11"}
 	custom := StatsQuery{Tab: StatsTabBalance, Period: StatsPeriodCustom, StartDate: "2026-11-01", EndDate: "2026-11-05"}
@@ -58,6 +59,7 @@ func TestViewMethodsBuildTheirCommands(t *testing.T) {
 }
 
 func TestViewOverviewValidatesTheSyncError(t *testing.T) {
+	t.Parallel()
 	overview := func(syncError string) error {
 		r := &stubRunner{stdout: `{"protocol_version":2,"outcome":"ok","sync":null,"error":null,"data":{"ledger_version":1,"sync_status":{"env":"test","sync_status":"unknown","sync_error":` + syncError + `}}}`}
 		_, err := stubClient(t, r).ViewOverview(context.Background(), ViewOverviewRequest{Month: "2026-11"})

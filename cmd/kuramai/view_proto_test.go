@@ -100,6 +100,7 @@ func sameData(t *testing.T, what string, got, want any) {
 }
 
 func TestViewsNeverReturnNullLists(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	check := func(t *testing.T, name string, data any) {
 		t.Helper()
@@ -127,6 +128,7 @@ func TestViewsNeverReturnNullLists(t *testing.T) {
 }
 
 func TestViewOverviewEqualsTheSingleCommands(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newViewHarness(t)
 	h.pair(t)
@@ -177,6 +179,7 @@ func TestViewOverviewEqualsTheSingleCommands(t *testing.T) {
 }
 
 func TestViewHomeStreakFollowsToday(t *testing.T) {
+	t.Parallel()
 	h := newViewHarness(t)
 	for today, want := range map[string]cliproto.Streak{
 		"2026-11-06": {Days: 3, RecordedToday: true},
@@ -191,6 +194,7 @@ func TestViewHomeStreakFollowsToday(t *testing.T) {
 }
 
 func TestViewCalendarListsEachDay(t *testing.T) {
+	t.Parallel()
 	h := newViewHarness(t)
 	wantJSON(t, h.data(t, "view", "calendar", "--month", "2026-11"), `{"ledger_version":3,"month":"2026-11","net_milli":-885000,"days":[
 {"date":"2026-11-02","net_milli":-100000},{"date":"2026-11-03","net_milli":-100500},{"date":"2026-11-04","net_milli":0},
@@ -199,6 +203,7 @@ func TestViewCalendarListsEachDay(t *testing.T) {
 }
 
 func TestViewStatsCoversEveryTabAndPeriod(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newViewHarness(t)
 	c := h.client(t)
@@ -269,6 +274,7 @@ func TestViewStatsCoversEveryTabAndPeriod(t *testing.T) {
 }
 
 func TestViewStatsMapsEveryBreakdown(t *testing.T) {
+	t.Parallel()
 	h := newViewHarness(t)
 	got := must[cliproto.ViewStatsResult](t)(h.client(t).ViewStats(context.Background(), cliproto.ViewStatsRequest{
 		StatsQuery: cliproto.StatsQuery{Tab: "expense", Period: "month", Anchor: "2026-11"}, Today: "2026-11-30",
@@ -293,6 +299,7 @@ func TestViewStatsMapsEveryBreakdown(t *testing.T) {
 }
 
 func TestViewStatsReportsReadErrorsInsteadOfZeros(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newViewHarness(t)
 	db, err := sqlite.Open(ctx, filepath.Join(h.dir, "test.db"), sqlite.OpenOptions{})
@@ -318,6 +325,7 @@ func TestViewStatsReportsReadErrorsInsteadOfZeros(t *testing.T) {
 }
 
 func TestPreviousYearStopsOnTheSameDay(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for today, end := range map[string]string{"2024-02-29": "2023-02-28", "2024-03-01": "2023-03-01", "2024-12-31": "2023-12-31"} {
 		got := must[cliproto.ViewStatsResult](t)(h.client(t).ViewStats(context.Background(), cliproto.ViewStatsRequest{
@@ -335,6 +343,7 @@ func TestPreviousYearStopsOnTheSameDay(t *testing.T) {
 }
 
 func TestViewStatsDrillFilters(t *testing.T) {
+	t.Parallel()
 	h := newViewHarness(t)
 	month := cliproto.StatsQuery{Period: "month", Anchor: "2026-11"}
 	for _, tc := range []struct {
@@ -366,6 +375,7 @@ func TestViewStatsDrillFilters(t *testing.T) {
 }
 
 func TestViewPrefillListsItemsByUse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newViewHarness(t)
 	h.commit(t, "test", rules.NewTransaction{TxID: "again", CreatedAt: h.now.Add(time.Hour), Entry: rules.Expense{
@@ -400,6 +410,7 @@ func TestViewPrefillListsItemsByUse(t *testing.T) {
 }
 
 func TestViewOverviewSurvivesUnknownSyncState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	secret := kuramaisync.RecoveryKeyPrefix + strings.Repeat("Ab3_", 6)
 	for name, breakIt := range map[string]func(*testing.T, *writeHarness){
@@ -432,6 +443,7 @@ func TestViewOverviewSurvivesUnknownSyncState(t *testing.T) {
 }
 
 func TestViewsRejectBadFlagsBeforeTouchingAnything(t *testing.T) {
+	t.Parallel()
 	stats := []string{"--tab", "expense", "--period"}
 	with := func(extra ...string) []string { return slices.Concat(stats, extra) }
 	cases := map[string][][]string{
@@ -471,6 +483,7 @@ func TestViewsRejectBadFlagsBeforeTouchingAnything(t *testing.T) {
 }
 
 func TestViewsWithSyncPullFirstAndReportPartial(t *testing.T) {
+	t.Parallel()
 	cloud := newViewHarness(t)
 	cloud.pair(t)
 	cloud.mustRun(t, "sync")
@@ -507,6 +520,7 @@ func TestViewsWithSyncPullFirstAndReportPartial(t *testing.T) {
 }
 
 func TestViewOverviewNeverMixesLedgerVersions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.commit(t, "test", saveCash())
@@ -550,6 +564,7 @@ func TestViewOverviewNeverMixesLedgerVersions(t *testing.T) {
 }
 
 func TestViewTextOutput(t *testing.T) {
+	t.Parallel()
 	h := newViewHarness(t)
 	for name, wants := range map[string][]string{
 		"home":        {"2026-11 支出 935，收入 50，結餘 -885 TWD\n", "2026-11 已用 935 / 2000 TWD", "連續記帳 0 天，今天還沒記帳\n", "2026-11-05\t-635 TWD\n", "相機"},
@@ -588,6 +603,7 @@ func (h *writeHarness) cloudOnly(t *testing.T) *writeHarness {
 }
 
 func TestSnapshotInspectPreviewsWithoutCreatingALedger(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newViewHarness(t)
 	h.pair(t)
@@ -681,6 +697,7 @@ func TestSnapshotInspectPreviewsWithoutCreatingALedger(t *testing.T) {
 }
 
 func TestViewStatsStopsAtTheEdgesOfTheCalendar(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
 	c := newViewHarness(t).client(t)
@@ -706,6 +723,7 @@ func TestViewStatsStopsAtTheEdgesOfTheCalendar(t *testing.T) {
 }
 
 func TestViewStatsSaysWhetherThePreviousPeriodHasHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	stats := func(period cliproto.StatsPeriod, anchor string) cliproto.ViewStatsResult {
@@ -757,6 +775,7 @@ func TestViewStatsSaysWhetherThePreviousPeriodHasHistory(t *testing.T) {
 }
 
 func TestViewTransactionsCarryTheIconOfTheSameVersion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cloud := newViewHarness(t)
 	cloud.pair(t)
@@ -808,6 +827,7 @@ func (h *writeHarness) addExpense(t *testing.T, id string) {
 }
 
 func TestOverviewSyncStatusFollowsAPushDuringTheRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.pair(t)
@@ -857,6 +877,7 @@ func TestOverviewSyncStatusFollowsAPushDuringTheRead(t *testing.T) {
 }
 
 func TestViewOverviewRechecksTheSyncCursor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, tc := range map[string]struct {
 		moves   int
@@ -886,6 +907,7 @@ func TestViewOverviewRechecksTheSyncCursor(t *testing.T) {
 }
 
 func TestSnapshotSeqIsAlwaysDecimal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.pair(t)
@@ -923,6 +945,7 @@ func TestSnapshotSeqIsAlwaysDecimal(t *testing.T) {
 }
 
 func TestSnapshotCommandsReadTheRecoveryKeyFromStdin(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.pair(t)
@@ -982,6 +1005,7 @@ func TestSnapshotCommandsReadTheRecoveryKeyFromStdin(t *testing.T) {
 }
 
 func TestSnapshotInspectChecksTheTempDir(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.commit(t, "test", saveCash())
@@ -1018,6 +1042,7 @@ func TestSnapshotInspectChecksTheTempDir(t *testing.T) {
 }
 
 func TestInterruptibleReaderStopsWaitingWhenCanceled(t *testing.T) {
+	t.Parallel()
 	whole, err := io.ReadAll(interruptibleReader(context.Background(), strings.NewReader("完整內容")))
 	if err != nil || string(whole) != "完整內容" {
 		t.Errorf("= %q（%v）", whole, err)

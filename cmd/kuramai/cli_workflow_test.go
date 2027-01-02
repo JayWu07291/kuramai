@@ -26,6 +26,7 @@ func extractCLIWorkflowCommands(raw string) [][]string {
 }
 
 func TestCLIWorkflowVerifyCommandsWork(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "cli.yml"))
 	if err != nil {
 		t.Fatal(err)

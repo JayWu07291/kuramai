@@ -139,6 +139,7 @@ const categoriesText = `[expense] 飲食 (food)
 `
 
 func TestQueryTextOutputIsUnchanged(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedTransactions(t)
 	for _, tc := range []struct {
@@ -178,6 +179,7 @@ func wantJSON(t *testing.T, got, want string) {
 }
 
 func TestListJSONCarriesEveryTransactionField(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	wantJSON(t, h.data(t, "tx", "list"), `{"ledger_version":0,"transactions":[]}`)
 
@@ -218,6 +220,7 @@ func TestListJSONCarriesEveryTransactionField(t *testing.T) {
 }
 
 func TestClientListPassesFilters(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedTransactions(t)
 	client := h.client(t)
@@ -251,6 +254,7 @@ func wantCode(t *testing.T, err error, code cliproto.Code) {
 }
 
 func TestCategoriesListJSONCarriesArchivedAndSystemFlags(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedTransactions(t)
 	res, err := h.client(t).CategoryList(context.Background(), cliproto.CategoryListRequest{})
@@ -276,6 +280,7 @@ func TestCategoriesListJSONCarriesArchivedAndSystemFlags(t *testing.T) {
 }
 
 func TestStatusJSONReportsTheSyncState(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	wantJSON(t, h.data(t, "status"), `{"env":"test","paired":false,"synced_seq":0,"ledger_version":0,"pending_changes":0,"last_sync_at":null,"sync_status":"none"}`)
 
@@ -308,6 +313,7 @@ func (lockedCredStore) Load(string) (kuramaisync.Credentials, error) {
 }
 
 func TestLocalStatusSurvivesUnknownSyncState(t *testing.T) {
+	t.Parallel()
 	lockCreds := func(_ *testing.T, h *cliHarness) { h.credStore = lockedCredStore{h.creds} }
 	cases := []struct {
 		name  string
@@ -410,6 +416,7 @@ func wantAdded(t *testing.T, h *cliHarness, got cliproto.SubcategoryAddResult, v
 }
 
 func TestCategoriesAddChecksTheExpectedVersion(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	client := h.client(t)
 	at := func(v int64) cliproto.WriteOptions { return cliproto.WriteOptions{ExpectedVersion: &v} }
@@ -438,6 +445,7 @@ func TestCategoriesAddChecksTheExpectedVersion(t *testing.T) {
 }
 
 func TestCategoriesAddRejectsInvalidRequests(t *testing.T) {
+	t.Parallel()
 	path := writeTempFile(t, "add.json", []byte(`{"category":"food","name":"便當","icon":"utensils","swatch":1}`))
 	h := newHarness(t)
 	for _, field := range []string{"--category=food", "--kind=expense", "--name=便當", "--icon=utensils", "--swatch=1"} {

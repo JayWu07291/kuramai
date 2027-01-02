@@ -13,6 +13,7 @@ import (
 )
 
 func TestUnmappedNamesBlockTheSessionUntilTheyHaveNicknames(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	in := StartInput{
 		Statement: Statement{Lines: []StatementLine{
@@ -69,6 +70,7 @@ func TestUnmappedNamesBlockTheSessionUntilTheyHaveNicknames(t *testing.T) {
 }
 
 func TestCounterpartyFieldMustBeFullyMapped(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]bool{
 		"王○明": true, "王＊明": true, "王大明": true, "0123 王○明": true, "陳 小 華": true,
 		"王○明先生": false, "王○明 李大華": false, "範例商行": false, "0123-456": false,
@@ -85,6 +87,7 @@ func TestCounterpartyFieldMustBeFullyMapped(t *testing.T) {
 }
 
 func TestMaskedNameDetector(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string][]string{
 		"跨行轉帳 王○明 手機":            {"王○明"},
 		"王○明陳○華":                 {"王○明", "陳○華"},
@@ -162,6 +165,7 @@ func TestMaskedNameDetector(t *testing.T) {
 }
 
 func TestExactPatternsWinOverMaskedOnes(t *testing.T) {
+	t.Parallel()
 	masker, err := newPseudonymizer(NicknameConfig{Counterparties: []NicknameRule{
 		{Nickname: "室友", Patterns: []string{"王○明"}}, {Nickname: "表哥", Patterns: []string{"王大明"}}, {Nickname: "房東", Patterns: []string{"陳○"}},
 	}}, nil)
@@ -174,6 +178,7 @@ func TestExactPatternsWinOverMaskedOnes(t *testing.T) {
 }
 
 func TestNicknameConfigValidation(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]NicknameConfig{
 		"空白暱稱":       {Counterparties: []NicknameRule{{Nickname: " ", Patterns: []string{"王○明"}}}},
 		"暱稱是遮罩姓名":    {Counterparties: []NicknameRule{{Nickname: "王○明", Patterns: []string{"王○明"}}}},
@@ -190,6 +195,7 @@ func TestNicknameConfigValidation(t *testing.T) {
 }
 
 func TestEveryNameProbeFailsClosedOnImportBackfillAndCommit(t *testing.T) {
+	t.Parallel()
 	branches := Profile{CounterpartyPatterns: []string{`匯款人:(.+)|收款人:(.+)`}}
 	uncaptured := Profile{CounterpartyPatterns: []string{`付給(\S+)|轉給\S+`}}
 	for _, tc := range []struct {
@@ -328,6 +334,7 @@ func TestEveryNameProbeFailsClosedOnImportBackfillAndCommit(t *testing.T) {
 }
 
 func TestCommitChecksBackfillsAgainstTheCurrentNicknames(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	if err := s.SaveNicknames(nicknames); err != nil {
 		t.Fatal(err)
@@ -359,6 +366,7 @@ func TestCommitChecksBackfillsAgainstTheCurrentNicknames(t *testing.T) {
 }
 
 func TestNicknamesCannotBeRealNames(t *testing.T) {
+	t.Parallel()
 	for name, rule := range map[string]NicknameRule{
 		"遮罩對應的全名":  {Nickname: "王大明", Patterns: []string{"王○明"}},
 		"只露出姓氏的遮罩": {Nickname: "王大明", Patterns: []string{"王○○"}},
@@ -389,6 +397,7 @@ func TestNicknamesCannotBeRealNames(t *testing.T) {
 }
 
 func TestLongRepeatedNamesAreReplacedInLinearTime(t *testing.T) {
+	t.Parallel()
 	masker, err := pseudonymizerFor(nicknames, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -405,6 +414,7 @@ func TestLongRepeatedNamesAreReplacedInLinearTime(t *testing.T) {
 }
 
 func TestEveryNameAfterALabelMustBeMapped(t *testing.T) {
+	t.Parallel()
 	masker, err := pseudonymizerFor(nicknames, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -458,6 +468,7 @@ func TestEveryNameAfterALabelMustBeMapped(t *testing.T) {
 }
 
 func TestPreviewsMatchWhatASessionStores(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	if err := s.SaveNicknames(nicknames); err != nil {
 		t.Fatal(err)

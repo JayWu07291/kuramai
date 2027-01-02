@@ -10,6 +10,7 @@ import (
 )
 
 func TestClientReconcilesThroughTheCompiledExecutable(t *testing.T) {
+	t.Parallel()
 	const (
 		fixture     = "testdata/synthetic-statement-aes256.pdf"
 		pdfPassword = "範例密碼"
@@ -17,9 +18,9 @@ func TestClientReconcilesThroughTheCompiledExecutable(t *testing.T) {
 		maskedName  = "王○明"
 	)
 	ctx := context.Background()
-	runner := buildKuramaiWithCredStore(t, nil)
+	runner := newScopedRunner(buildKuramaiWithCredStore(t, nil))
 	r2 := newFakeR2(t)
-	dir := useDataDir(t)
+	dir := runner.useDataDir(t)
 	client := stubClient(t, RunnerFunc(func(ctx context.Context, req Request) (Response, error) {
 		for _, arg := range req.Args {
 			for _, secret := range []string{pdfPassword, passphrase, maskedName} {
@@ -139,7 +140,7 @@ func TestClientReconcilesThroughTheCompiledExecutable(t *testing.T) {
 	after, err := os.ReadFile(passwordsFile)
 	check("還原後的 passwords.sealed", err, slices.Equal(after, before), after)
 
-	useDataDir(t)
+	runner.useDataDir(t)
 	_, err = client.BackupRestoreLocal(ctx, BackupRestoreLocalRequest{In: bundle, Passphrase: "錯誤的密碼"})
 	wantExit(t, err, CodeBundleWrongPassword, ExitError)
 	restored, err = client.BackupRestoreLocal(ctx, BackupRestoreLocalRequest{In: bundle, Passphrase: passphrase})

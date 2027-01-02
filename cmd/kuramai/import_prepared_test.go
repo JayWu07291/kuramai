@@ -12,6 +12,7 @@ import (
 )
 
 func TestImportPreparedPreviewAndPrivacy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	fxDir := t.TempDir()
 
@@ -58,6 +59,7 @@ func TestImportPreparedPreviewAndPrivacy(t *testing.T) {
 }
 
 func TestImportPreparedPreviewRejectsInvalidRulesAndSchema(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body string
@@ -146,6 +148,7 @@ func TestImportPreparedPreviewRejectsInvalidRulesAndSchema(t *testing.T) {
 }
 
 func TestImportPreparedAtomicCommitMerchantsTagsAndZeroBalance(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)

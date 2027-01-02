@@ -45,6 +45,7 @@ func (h *writeHarness) decryptedSnapshot(t *testing.T) []byte {
 }
 
 func TestADraftChangedDuringTheRateLookupIsNeverCommitted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, tc := range map[string]struct {
 		change func(t *testing.T, h *writeHarness, drafts *reconcile.Store, s cliproto.ReconcileSessionResult) error
@@ -122,6 +123,7 @@ func namesIn(t *testing.T, dir string) []string {
 }
 
 func TestBackupRefusesUnsafeTargetsBeforeWriting(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	h.saveProfile(t, pdfProfile())
 	if _, err := h.client(t).ReconcilePasswordSet(context.Background(), cliproto.PasswordSetRequest{ProfileID: "sample-pdf", AccountID: "bank", Password: pdfFixturePassword}); err != nil {
@@ -194,6 +196,7 @@ func symlink(t *testing.T, target, path string) string {
 }
 
 func TestBackupNeverFollowsAParentSwappedWhileReadingThePassphrase(t *testing.T) {
+	t.Parallel()
 	for _, swapped := range []string{"--out", "--include-local"} {
 		t.Run(swapped, func(t *testing.T) {
 			h := newReconcileHarness(t)
@@ -250,6 +253,7 @@ func TestBackupNeverFollowsAParentSwappedWhileReadingThePassphrase(t *testing.T)
 }
 
 func TestAPinnedBackupFolderIsCheckedAgainBeforePublishing(t *testing.T) {
+	t.Parallel()
 	ext, elsewhere := t.TempDir(), t.TempDir()
 	symlink(t, ext, filepath.Join(ext, "probe"))
 	output := filepath.Join(ext, "output")
@@ -415,6 +419,7 @@ func TestBackupRejectsPathsThatOnlyWorkAfterCleaning(t *testing.T) {
 }
 
 func TestARejectedBackupNeverCreatesTheDataDir(t *testing.T) {
+	t.Parallel()
 	ext := t.TempDir()
 	appData := filepath.Join(t.TempDir(), "appdata")
 	for name, tc := range map[string]struct {
@@ -452,6 +457,7 @@ func TestARejectedBackupNeverCreatesTheDataDir(t *testing.T) {
 }
 
 func TestBackupIsPartialWhenOnlyTheLedgerWasPublished(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	dir := t.TempDir()
 	db, local := filepath.Join(dir, "b.db"), filepath.Join(dir, "local.bundle")
@@ -493,6 +499,7 @@ func TestBackupIsPartialWhenOnlyTheLedgerWasPublished(t *testing.T) {
 }
 
 func TestBackupWaitsForACommitToFinishBothHalves(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	h.resolve(t, h.start(t, statementOf(t, nil, statementItem{Date: "2026-11-08", Description: "咖啡", AmountMilli: -60000})),
 		cliproto.ReconcileResolution{ItemID: "line-001", Action: cliproto.ReconcileActionIgnore})
@@ -536,6 +543,7 @@ func TestBackupWaitsForACommitToFinishBothHalves(t *testing.T) {
 }
 
 func TestInlineSecretsAreRejectedWithoutEchoingThem(t *testing.T) {
+	t.Parallel()
 	const secret = "不得印出的密碼"
 	h := newHarness(t)
 	for _, args := range [][]string{
@@ -564,6 +572,7 @@ func TestInlineSecretsAreRejectedWithoutEchoingThem(t *testing.T) {
 }
 
 func TestOversizedFilesAreRejectedBeforeReadingThem(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	sized := func(size int64) string {
@@ -595,6 +604,7 @@ func TestOversizedFilesAreRejectedBeforeReadingThem(t *testing.T) {
 }
 
 func TestAPasswordBoundToAnotherAccountIsListedAsUnusable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	moved := newWriteHarness(t)
@@ -623,6 +633,7 @@ func TestAPasswordBoundToAnotherAccountIsListedAsUnusable(t *testing.T) {
 }
 
 func TestAnUnclosedSessionNamesTheTransactionsAlreadyWritten(t *testing.T) {
+	t.Parallel()
 	h := readyToCommit(t)
 	if err := os.WriteFile(filepath.Join(h.dir, "reconcile", "test", "history"), nil, 0o600); err != nil {
 		t.Fatal(err)

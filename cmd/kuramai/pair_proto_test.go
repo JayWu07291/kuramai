@@ -48,6 +48,7 @@ func pairedCloud(t *testing.T) (*writeHarness, string) {
 func (h *writeHarness) statePath() string { return filepath.Join(h.dir, "test.sync_state.json") }
 
 func TestPairJoinReadsThePairStringFromEverySource(t *testing.T) {
+	t.Parallel()
 	first, pairString := pairedCloud(t)
 	body := `{"pair_string":"` + pairString + `"}`
 	for _, tc := range []struct {
@@ -83,6 +84,7 @@ func TestPairJoinReadsThePairStringFromEverySource(t *testing.T) {
 }
 
 func TestPairJoinRejectsBadInputWithoutTouchingThisDevice(t *testing.T) {
+	t.Parallel()
 	first, pairString := pairedCloud(t)
 	creds, err := first.creds.Load("test")
 	if err != nil {
@@ -129,6 +131,7 @@ func TestPairJoinRejectsBadInputWithoutTouchingThisDevice(t *testing.T) {
 }
 
 func TestPairJoinClearsStaleSyncState(t *testing.T) {
+	t.Parallel()
 	t.Run("憑證失效後重新配對", func(t *testing.T) {
 		h, pairString := pairedCloud(t)
 		h.srv.SetAccessKeyID("rotated")
@@ -157,6 +160,7 @@ func TestPairJoinClearsStaleSyncState(t *testing.T) {
 }
 
 func TestPairJoinIsPartialOnceTheCredentialsAreSaved(t *testing.T) {
+	t.Parallel()
 	first, pairString := pairedCloud(t)
 	for _, tc := range []struct {
 		name  string
@@ -234,6 +238,7 @@ func (h *writeHarness) addBentoAndSync(t *testing.T) {
 }
 
 func TestPairJoinRefusesToSwitchBuckets(t *testing.T) {
+	t.Parallel()
 	h, pairString := pairedCloud(t)
 	h.addBentoAndSync(t)
 	lower, lowerString := pairedCloud(t)
@@ -268,6 +273,7 @@ func TestPairJoinRefusesToSwitchBuckets(t *testing.T) {
 }
 
 func TestPairJoinRefusesSyncStateLeftByAnotherBucket(t *testing.T) {
+	t.Parallel()
 	const incomingSeq = 3
 	h, _ := pairedCloud(t)
 	h.syncUpTo(t, 8)
@@ -305,6 +311,7 @@ func TestPairJoinRefusesSyncStateLeftByAnotherBucket(t *testing.T) {
 }
 
 func TestPairJoinReportsAnUnreadableLeftoverFile(t *testing.T) {
+	t.Parallel()
 	first, pairString := pairedCloud(t)
 	h := first.unpairedDevice(t)
 	h.commit(t, "test", saveCash())
@@ -319,6 +326,7 @@ func TestPairJoinReportsAnUnreadableLeftoverFile(t *testing.T) {
 }
 
 func TestPairJoinUpdatesTheTokenAndKeyOfTheSameBucket(t *testing.T) {
+	t.Parallel()
 	h, pairString := pairedCloud(t)
 	other := h.unpairedDevice(t)
 	other.mustRun(t, "pair", "join", "--pair-string", pairString)
@@ -337,6 +345,7 @@ func TestPairJoinUpdatesTheTokenAndKeyOfTheSameBucket(t *testing.T) {
 }
 
 func TestPairJoinKeepsCredentialsItCannotRead(t *testing.T) {
+	t.Parallel()
 	h, pairString := pairedCloud(t)
 	creds := h.loadCreds(t)
 	creds.AccessKeyID = "incoming"
@@ -379,6 +388,7 @@ func lostLedger(t *testing.T, head int) (*writeHarness, int64) {
 }
 
 func TestAnEmptyLedgerNeverReplacesTheCloudLedger(t *testing.T) {
+	t.Parallel()
 	const head = 8
 	recreate := map[string]func(*testing.T, string){
 		"版本 0 的帳本": func(t *testing.T, path string) {
@@ -453,6 +463,7 @@ func (s loadHookCredStore) Load(env string) (kuramaisync.Credentials, error) {
 }
 
 func TestAnEmptyLedgerIsNotUploadedWhenTheFirstStateReadFails(t *testing.T) {
+	t.Parallel()
 	const head = 8
 	ctx := context.Background()
 	for name, run := range map[string]func(*cli, *envContext) error{
@@ -511,6 +522,7 @@ func TestAnEmptyLedgerIsNotUploadedWhenTheFirstStateReadFails(t *testing.T) {
 }
 
 func TestANegativeSyncedVersionIsAnUnknownState(t *testing.T) {
+	t.Parallel()
 	const head = 2
 	for _, raw := range []string{
 		`{"synced_ledger_version":-1}`,
@@ -546,6 +558,7 @@ func TestANegativeSyncedVersionIsAnUnknownState(t *testing.T) {
 }
 
 func TestAnEmptyLedgerThatWasRotatedKeepsItsSyncState(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.mustRun(t, "rotate-key")
@@ -559,6 +572,7 @@ func TestAnEmptyLedgerThatWasRotatedKeepsItsSyncState(t *testing.T) {
 }
 
 func TestAMissingLedgerNeverReplacesTheCloudLedger(t *testing.T) {
+	t.Parallel()
 	const head = 8
 	setup := func(t *testing.T) (*writeHarness, int64) { return lostLedger(t, head) }
 	t.Run("rate fill --sync", func(t *testing.T) {
@@ -607,6 +621,7 @@ func leaksSecret(output, secret string) bool {
 }
 
 func TestRedactSecretsStopsAtUnrelatedText(t *testing.T) {
+	t.Parallel()
 	const prefix = "kuramai-pair:v1:"
 	pairString := encodePair(t, kuramaisync.Credentials{
 		Env: "test", Endpoint: "https://r2.example.com", Bucket: "kuramai-test", AccessKeyID: "test-access", SecretAccessKey: "test-secret",
@@ -659,6 +674,7 @@ func (h *cliHarness) wantRedacted(t *testing.T, exit int, secrets []string, args
 }
 
 func TestDiagnosticsFromOutsideNeverLeakSecrets(t *testing.T) {
+	t.Parallel()
 	source, pairString := pairedCloud(t)
 	creds := source.loadCreds(t)
 	recovery, err := kuramaisync.EncodeRecoveryKey(creds.KeyID, creds.Key)
@@ -737,6 +753,7 @@ func (s unreadableCredStore) Load(string) (kuramaisync.Credentials, error) {
 }
 
 func TestErrorsNeverEchoAPairStringOrRecoveryKey(t *testing.T) {
+	t.Parallel()
 	h, pairString := pairedCloud(t)
 	creds := h.loadCreds(t)
 	recovery, err := kuramaisync.EncodeRecoveryKey(creds.KeyID, creds.Key)
@@ -786,6 +803,7 @@ func TestErrorsNeverEchoAPairStringOrRecoveryKey(t *testing.T) {
 }
 
 func TestPairRemoveIsPartialOnceTheCredentialsAreDeleted(t *testing.T) {
+	t.Parallel()
 	blockStateRemoval := func(t *testing.T, h *writeHarness) {
 		t.Helper()
 		if err := errors.Join(os.Remove(h.statePath()), os.MkdirAll(filepath.Join(h.statePath(), "busy"), 0o700)); err != nil {
@@ -824,6 +842,7 @@ type undeletableCredStore struct{ kuramaisync.CredStore }
 func (undeletableCredStore) Delete(string) error { return errors.New("憑證刪除拒絕存取") }
 
 func TestPairRemoveKeepsTheLedgerAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	h, pairString := pairedCloud(t)
 	version, _ := h.ledgerState(t)
 	breakSyncState(t, h.cliHarness)
@@ -862,6 +881,7 @@ func TestPairRemoveKeepsTheLedgerAndIsIdempotent(t *testing.T) {
 }
 
 func TestPairRemoveOnlyTouchesItsOwnEnv(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	prod := r2fake.New("kuramai-prod", "prod-access", time.Now)
@@ -876,6 +896,7 @@ func TestPairRemoveOnlyTouchesItsOwnEnv(t *testing.T) {
 }
 
 func TestPullRejectsANegativeSyncedVersionOnALedgerWithData(t *testing.T) {
+	t.Parallel()
 	const raw = `{"synced_seq":1,"synced_ledger_version":-1}`
 	cloud, _ := pairedCloud(t)
 	cloud.addBentoAndSync(t)
@@ -898,6 +919,7 @@ func TestPullRejectsANegativeSyncedVersionOnALedgerWithData(t *testing.T) {
 }
 
 func TestAnUnrecognizedSyncStatusIsAnUnknownState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h, _ := pairedCloud(t)
 	h.writeState(t, []byte(`{"synced_seq":1,"synced_ledger_version":1,"status":"broken"}`))

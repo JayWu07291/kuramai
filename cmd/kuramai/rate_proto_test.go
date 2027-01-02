@@ -17,6 +17,7 @@ import (
 )
 
 func TestRateGetReturnsRatesInTheOrderAsked(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	fetch := &fakeFetcher{rates: map[rules.RateDay]rules.Rate{countDay: 0.2134, {Currency: "USD", Date: "2026-11-05"}: 32.5}}
 	h.rates = fetch
@@ -49,6 +50,7 @@ func TestRateGetReturnsRatesInTheOrderAsked(t *testing.T) {
 }
 
 func TestRateGetFailsOnlyWhenEveryQueryFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rates = &fakeFetcher{}
 	for _, queries := range [][]cliproto.RateQuery{
@@ -72,6 +74,7 @@ func TestRateGetFailsOnlyWhenEveryQueryFails(t *testing.T) {
 }
 
 func TestRateGetValidatesBeforeFetching(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		stdin string
@@ -101,6 +104,7 @@ func TestRateGetValidatesBeforeFetching(t *testing.T) {
 }
 
 func TestRateFillIsLocalByDefault(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.commitPendingRate(t)
@@ -132,6 +136,7 @@ func TestRateFillIsLocalByDefault(t *testing.T) {
 }
 
 func TestRateFillKeepsTheFilledCountWhenALaterLocalStepFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, asJSON := range []bool{true, false} {
 		h := newWriteHarness(t)
@@ -173,6 +178,7 @@ func TestRateFillKeepsTheFilledCountWhenALaterLocalStepFails(t *testing.T) {
 }
 
 func TestRateFillWithSync(t *testing.T) {
+	t.Parallel()
 	ctx, sync := context.Background(), cliproto.RateFillRequest{Sync: true}
 	pending := func(t *testing.T) *writeHarness {
 		h := newWriteHarness(t)

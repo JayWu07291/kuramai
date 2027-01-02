@@ -20,6 +20,7 @@ import (
 )
 
 func TestInitAndPairCommandsUseRealWindowsDPAPIAndNeverFallbackToPlaintext(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	run := func(args ...string) (int, string, string) {
 		var stdout, stderr bytes.Buffer
@@ -97,6 +98,7 @@ func TestInitAndPairCommandsUseRealWindowsDPAPIAndNeverFallbackToPlaintext(t *te
 }
 
 func TestReconcilePasswordsUseRealWindowsDPAPI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	run := func(stdin string, args ...string) (int, string, string) {
 		var stdout, stderr bytes.Buffer

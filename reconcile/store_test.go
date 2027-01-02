@@ -32,6 +32,7 @@ func ignoreAll(t *testing.T, s *Store, l LedgerState, draft Session) {
 }
 
 func TestOverlappingStatementsSkipCommittedLines(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	if err := s.SaveNicknames(nicknames); err != nil {
 		t.Fatal(err)
@@ -79,6 +80,7 @@ func TestOverlappingStatementsSkipCommittedLines(t *testing.T) {
 }
 
 func TestStoreKeepsEnvironmentsApartAndNeverTouchesTheLedger(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	for _, name := range []string{"prod.db", "test.db"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("ledger"), 0o600); err != nil {
@@ -123,6 +125,7 @@ func TestStoreKeepsEnvironmentsApartAndNeverTouchesTheLedger(t *testing.T) {
 }
 
 func TestAccountIDsBecomeSafeFileNames(t *testing.T) {
+	t.Parallel()
 	seen := map[string]string{}
 	for _, id := range []string{"../../test", "帳戶", "CON", "a:b", "", "bank", "BANK", "Bank", fileKey("bank")} {
 		key := strings.ToLower(fileKey(id))
@@ -137,6 +140,7 @@ func TestAccountIDsBecomeSafeFileNames(t *testing.T) {
 }
 
 func TestProfilesAreSavedReplacedAndDeleted(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	p := csvProfile()
 	for _, name := range []string{"舊名", "新名"} {
@@ -180,6 +184,7 @@ func (x xorSealer) Open(sealed []byte) ([]byte, error) {
 }
 
 func TestPasswordStoreSealsOnePasswordPerProfile(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	passwords, err := NewPasswordStore(s, xorSealer(0x5A))
 	if err != nil {
@@ -222,6 +227,7 @@ func TestPasswordStoreSealsOnePasswordPerProfile(t *testing.T) {
 }
 
 func TestBundleRoundTripsWithTheRightPassphraseAndEnvironment(t *testing.T) {
+	t.Parallel()
 	source, dir := openTestStore(t)
 	if err := source.SaveNicknames(nicknames); err != nil {
 		t.Fatal(err)
@@ -344,6 +350,7 @@ func reconcileHundredLines(t testing.TB, data []byte, l LedgerState) Session {
 }
 
 func TestHundredLineEncryptedPDFMatchesEndToEnd(t *testing.T) {
+	t.Parallel()
 	data, l := hundredLinePDF(t)
 	got := reconcileHundredLines(t, data, l)
 	if len(got.Items) != 100 {
@@ -364,6 +371,7 @@ func BenchmarkHundredLineEncryptedPDF(b *testing.B) {
 }
 
 func TestDeletingAProfileForgetsItsPassword(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	passwords, err := NewPasswordStore(s, xorSealer(0x5A))
 	if err != nil {
@@ -405,6 +413,7 @@ func TestDeletingAProfileForgetsItsPassword(t *testing.T) {
 }
 
 func TestAbortChecksWhoOwnsTheDraft(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	draft := start(t, s, ledgerOf(1), line("2026-11-05", "午餐", -1000))
 	name := accountFile(sessionsDir, "other")
@@ -463,6 +472,7 @@ func sealBundle(t *testing.T, s *Store, aead cipher.AEAD, salt []byte, files map
 }
 
 func TestRestoreValidatesEverythingBeforeTouchingLiveFiles(t *testing.T) {
+	t.Parallel()
 	source, _ := filledStore(t)
 	files := map[string][]byte{}
 	stored, err := source.files()
@@ -527,6 +537,7 @@ func TestRestoreValidatesEverythingBeforeTouchingLiveFiles(t *testing.T) {
 }
 
 func TestInterruptedRestoreRecoversTheOldFiles(t *testing.T) {
+	t.Parallel()
 	s, dir := filledStore(t)
 	before := filesUnder(t, dir)
 	if err := os.Rename(s.dir, s.previous()); err != nil {
@@ -548,6 +559,7 @@ func TestInterruptedRestoreRecoversTheOldFiles(t *testing.T) {
 }
 
 func TestLinksInsideTheStoreAreRejected(t *testing.T) {
+	t.Parallel()
 	bundled, _ := filledStore(t)
 	bundle, err := bundled.ExportBundle("pw")
 	if err != nil {
@@ -595,6 +607,7 @@ func TestLinksInsideTheStoreAreRejected(t *testing.T) {
 }
 
 func TestARestoredDraftNeverReusesARevision(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1)
 	first := start(t, s, l, line("2026-11-05", "晚餐", -90000))
@@ -637,6 +650,7 @@ func TestARestoredDraftNeverReusesARevision(t *testing.T) {
 }
 
 func TestAStaleDecisionCannotLandOnANewDraft(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1)
 	old := start(t, s, l, line("2026-11-05", "晚餐", -90000))
@@ -672,6 +686,7 @@ func interruptRestore(t *testing.T, s *Store) {
 }
 
 func TestAnOpenStoreRecoversBeforeItReadsAnything(t *testing.T) {
+	t.Parallel()
 	s, dir := filledStore(t)
 	if err := s.AbortSession(bank.ID); err != nil {
 		t.Fatal(err)
@@ -701,6 +716,7 @@ func TestAnOpenStoreRecoversBeforeItReadsAnything(t *testing.T) {
 }
 
 func TestPasswordsBelongToOneAccount(t *testing.T) {
+	t.Parallel()
 	source, _ := openTestStore(t)
 	moved := csvProfile()
 	moved.AccountID = "other"
@@ -750,6 +766,7 @@ func TestPasswordsBelongToOneAccount(t *testing.T) {
 }
 
 func TestAPasswordWithoutAProfileCanBeListedAndDeleted(t *testing.T) {
+	t.Parallel()
 	source, _ := openTestStore(t)
 	if err := source.SaveNicknames(nicknames); err != nil {
 		t.Fatal(err)
@@ -785,6 +802,7 @@ func TestAPasswordWithoutAProfileCanBeListedAndDeleted(t *testing.T) {
 }
 
 func TestADraftAloneBlocksARestoreWithoutReplace(t *testing.T) {
+	t.Parallel()
 	source, _ := filledStore(t)
 	bundle, err := source.ExportBundle("pw")
 	if err != nil {
@@ -802,6 +820,7 @@ func TestADraftAloneBlocksARestoreWithoutReplace(t *testing.T) {
 }
 
 func TestConcurrentNicknameChangesLoseNothing(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	doomed, err := s.UpsertNickname(NicknameRule{Nickname: "要刪除", Patterns: []string{"0000-000"}})
 	if err != nil {
@@ -839,6 +858,7 @@ func TestConcurrentNicknameChangesLoseNothing(t *testing.T) {
 }
 
 func TestNicknameChangesKeepTheFileWhenTheyFail(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	rule, err := s.UpsertNickname(NicknameRule{Nickname: " 室友 ", Patterns: []string{"王○明"}})
 	if err != nil || rule.ID == "" || rule.Nickname != "室友" {

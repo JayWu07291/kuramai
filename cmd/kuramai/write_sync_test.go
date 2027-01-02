@@ -105,6 +105,7 @@ func breakSyncState(t *testing.T, h *cliHarness) {
 }
 
 func TestWriteIsLocalOnlyByDefault(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T, *writeHarness)
@@ -143,6 +144,7 @@ func TestWriteIsLocalOnlyByDefault(t *testing.T) {
 }
 
 func TestWriteWithSyncBuildsOnTheCloudLedgerAndUploads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.rates = failIfCalledRates{t: t}
@@ -182,6 +184,7 @@ func TestWriteWithSyncBuildsOnTheCloudLedgerAndUploads(t *testing.T) {
 }
 
 func TestWriteStopsBeforeCommitWhenPullFails(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T, *writeHarness)
@@ -232,6 +235,7 @@ func TestWriteStopsBeforeCommitWhenPullFails(t *testing.T) {
 }
 
 func TestWriteReportsPartialWhenPushFailsAfterCommit(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		breakPush func(*testing.T, *writeHarness)
@@ -316,6 +320,7 @@ func cloudWithTransactions(t *testing.T) *writeHarness {
 }
 
 func TestACommandThatFailsAfterPullUpdatedTheLedgerIsPartial(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	first := cloudWithTransactions(t)
 	device := func(t *testing.T) (*writeHarness, *cliproto.Client) {
@@ -363,6 +368,7 @@ func TestACommandThatFailsAfterPullUpdatedTheLedgerIsPartial(t *testing.T) {
 }
 
 func TestEveryCommandReportsALedgerReplacedByAnUnfinishedPull(t *testing.T) {
+	t.Parallel()
 	ctx, write := context.Background(), cliproto.WriteOptions{Sync: true}
 	rated := cliproto.RatedWriteOptions{WriteOptions: write}
 	first := cloudWithTransactions(t)

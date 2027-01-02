@@ -273,6 +273,7 @@ func assertReplays(t *testing.T, path string) {
 }
 
 func TestReconciledSnapshotOnR2NeverContainsTheRealName(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	h.pair(t)
@@ -362,6 +363,7 @@ func TestReconciledSnapshotOnR2NeverContainsTheRealName(t *testing.T) {
 }
 
 func TestNamesAfterATransferWordNeverReachTheLedgerOrR2(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for text, names := range map[string][]string{
 		"轉給 陳小華":     {"陳小華"},
@@ -410,6 +412,7 @@ func TestNamesAfterATransferWordNeverReachTheLedgerOrR2(t *testing.T) {
 }
 
 func TestBankWordsAndStoreNamesAreNotTreatedAsPeople(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	for _, text := range []string{"支付給付款項", "代收自來水費", "代收自動扣繳", "往來自行轉帳", "星巴克・台北店", "全家・便利超商"} {
 		s := h.start(t, statementOf(t, nil, statementItem{Date: "2026-11-08", Description: text, AmountMilli: -500000}))
@@ -424,6 +427,7 @@ func TestBankWordsAndStoreNamesAreNotTreatedAsPeople(t *testing.T) {
 }
 
 func TestUnmappedNamesAppearOnlyWhenAskedFor(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	file := statementOf(t, nil, statementItem{Date: "2026-11-08", Description: "轉帳 " + maskedName, AmountMilli: -500000})
 	args := []string{"reconcile", "start", "--env", "test", "--account", "bank", "--file", file}
@@ -447,6 +451,7 @@ func TestUnmappedNamesAppearOnlyWhenAskedFor(t *testing.T) {
 }
 
 func TestShowAndSettingsNeverOpenTheLedger(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.sealer = boundSealer{"a"}
@@ -472,6 +477,7 @@ func TestShowAndSettingsNeverOpenTheLedger(t *testing.T) {
 }
 
 func TestStaleOrMissingRevisionsCannotResolve(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	s := h.start(t, statementOf(t, nil,
@@ -513,6 +519,7 @@ func TestStaleOrMissingRevisionsCannotResolve(t *testing.T) {
 }
 
 func TestResolveRejectsBadDecisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	h.commit(t, "test", rules.SaveSubcategory{Subcategory: rules.Subcategory{ID: "old", CategoryID: "food", Kind: rules.KindExpense, Name: "舊的", Icon: "coffee", Swatch: 1, Archived: true}})
@@ -558,6 +565,7 @@ func TestResolveRejectsBadDecisions(t *testing.T) {
 }
 
 func TestCommitNeedsARefreshAfterTheLedgerChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	h.addTx(t, "typo", "2026-11-09", "TWD", 90000)
@@ -602,6 +610,7 @@ func TestCommitNeedsARefreshAfterTheLedgerChanges(t *testing.T) {
 }
 
 func TestBalanceMismatchBlocksTheCommitUnlessAllowedOrFixed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	lines := []statementItem{{Date: "2026-11-05", Description: "超市", AmountMilli: -180000}, {Date: "2026-11-06", Description: "國外刷卡", AmountMilli: -215000}, {Date: "2026-11-12", Description: "手續費", AmountMilli: -9000}}
 	mismatched := func(t *testing.T) (*writeHarness, cliproto.ReconcileSessionResult, int64) {
@@ -637,6 +646,7 @@ func TestBalanceMismatchBlocksTheCommitUnlessAllowedOrFixed(t *testing.T) {
 }
 
 func TestOverlappingStatementsImportEachLineOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	market := statementItem{Date: "2026-11-05", Description: "超市", AmountMilli: -180000, ExternalID: "T1"}
@@ -661,6 +671,7 @@ func TestOverlappingStatementsImportEachLineOnce(t *testing.T) {
 }
 
 func TestTheAccountSeesOpeningCountsAndTransfers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	h.commit(t, "test",
@@ -696,6 +707,7 @@ func readyToCommit(t *testing.T) *writeHarness {
 }
 
 func TestCommitIsPartialWhenTheSessionCannotBeClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, sync := range map[string]bool{"只寫本機": false, "同步": true} {
 		t.Run(name, func(t *testing.T) {
@@ -730,6 +742,7 @@ func TestCommitIsPartialWhenTheSessionCannotBeClosed(t *testing.T) {
 }
 
 func TestCommitIsPartialWhenTheUploadFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := readyToCommit(t)
 	version := h.storedVersion(t)
@@ -746,6 +759,7 @@ func TestCommitIsPartialWhenTheUploadFails(t *testing.T) {
 }
 
 func TestPulledChangesAreReportedWhenReconcileStops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := readyToCommit(t)
 	h.mustRun(t, "sync")
@@ -783,6 +797,7 @@ func TestPulledChangesAreReportedWhenReconcileStops(t *testing.T) {
 }
 
 func TestOriginalCurrencyBackfillUsesTheRateOptions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	h.rates = failIfCalledRates{t}
@@ -804,6 +819,7 @@ func TestOriginalCurrencyBackfillUsesTheRateOptions(t *testing.T) {
 }
 
 func TestAWriteDuringTheCommitKeepsTheSessionOpen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	s := h.start(t, statementOf(t, nil, statementItem{Date: "2026-11-10", Description: "JR", AmountMilli: -430000, OrigCurrency: "JPY", OrigAmountMilli: new(int64(-2000000))}))
@@ -826,6 +842,7 @@ func TestAWriteDuringTheCommitKeepsTheSessionOpen(t *testing.T) {
 }
 
 func TestReconcilePrintsReadableText(t *testing.T) {
+	t.Parallel()
 	h := newReconcileHarness(t)
 	file := statementOf(t, new(int64(9605000)), statementItem{Date: "2026-11-05", Description: "超市", AmountMilli: -180000}, statementItem{Date: "2026-11-06", Description: "國外刷卡", AmountMilli: -215000})
 	want := []string{"待確認 1", "期末餘額 2026-11-30：9605", "line-001\t2026-11-05\t-180 TWD\t超市\t自動配對\tmatch market", "line-002\t2026-11-06\t-215 TWD\t國外刷卡\t待確認\t候選：abroad"}
@@ -846,6 +863,7 @@ func TestReconcilePrintsReadableText(t *testing.T) {
 }
 
 func TestStartRejectsStatementsItCannotUse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	h.saveProfile(t, cliproto.StatementProfile{ID: "csv", Name: "範例", Format: "csv", AccountID: "bank", Columns: cliproto.StatementColumns{Date: "日期", Description: "摘要", Amount: "金額"}})
@@ -876,6 +894,7 @@ func TestStartRejectsStatementsItCannotUse(t *testing.T) {
 }
 
 func TestNicknamesAreManagedAndTestedLocally(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	c := h.client(t)
@@ -936,6 +955,7 @@ func TestNicknamesAreManagedAndTestedLocally(t *testing.T) {
 }
 
 func TestProfileWireFormatMatchesTheStoredProfile(t *testing.T) {
+	t.Parallel()
 	var compare func(t *testing.T, wire, stored reflect.Type)
 	compare = func(t *testing.T, wire, stored reflect.Type) {
 		t.Helper()
@@ -958,6 +978,7 @@ func TestProfileWireFormatMatchesTheStoredProfile(t *testing.T) {
 }
 
 func TestProfilesAndSavedPasswords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.sealer = boundSealer{"a"}
@@ -1035,6 +1056,7 @@ func TestProfilesAndSavedPasswords(t *testing.T) {
 }
 
 func TestAPasswordLeftWithoutItsProfileCanBeDeleted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newReconcileHarness(t)
 	h.saveProfile(t, pdfProfile())
@@ -1070,6 +1092,7 @@ func TestAPasswordLeftWithoutItsProfileCanBeDeleted(t *testing.T) {
 }
 
 func TestLocalBackupRoundTripsWithoutThePasswords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const passphrase = "備份用的長密碼"
 	h := newReconcileHarness(t)

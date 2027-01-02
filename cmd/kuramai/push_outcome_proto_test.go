@@ -17,6 +17,7 @@ func (h *writeHarness) loseTheRaceAndTheSyncState(t *testing.T, key string) {
 }
 
 func TestPushKeepsTheDivergenceWhenTheSyncStateCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	const first, second = "snapshots/0000000001.enc", "snapshots/0000000002.enc"
 	t.Run("subcategory add", func(t *testing.T) {
 		h := newWriteHarness(t)
@@ -52,6 +53,7 @@ func TestPushKeepsTheDivergenceWhenTheSyncStateCannotBeSaved(t *testing.T) {
 }
 
 func TestDivergenceCountsTheTransactionsWrittenAfterItWasDetected(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	other := h.device(t)
@@ -75,6 +77,7 @@ func TestDivergenceCountsTheTransactionsWrittenAfterItWasDetected(t *testing.T) 
 }
 
 func TestTextNeverDeniesAnUploadTheCloudAccepted(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		args func(*testing.T) []string

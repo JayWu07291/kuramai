@@ -105,6 +105,7 @@ func topLevelNames(f *ast.File) map[string]bool {
 }
 
 func TestEveryRulesErrorCodeMapsOneToOne(t *testing.T) {
+	t.Parallel()
 	codes := declaredErrorCodes(t)
 	if len(codes) != 41 {
 		t.Fatalf("rules 宣告 %d 個 ErrorCode，協定定案 41 個；新增或移除時要一併更新 cliproto", len(codes))
@@ -125,6 +126,7 @@ func TestEveryRulesErrorCodeMapsOneToOne(t *testing.T) {
 }
 
 func TestMissingErrorListsEveryItem(t *testing.T) {
+	t.Parallel()
 	err := fmt.Errorf("寫入：%w", &rules.MissingError{Items: []rules.MissingItem{
 		{Kind: rules.MissingMarketRate, ID: "JPY", Date: "2026-11-10", Required: true},
 		{Kind: rules.MissingMarketRate, ID: "USD", Date: "2026-11-11"},
@@ -143,6 +145,7 @@ func TestMissingErrorListsEveryItem(t *testing.T) {
 }
 
 func TestEverySyncAndLedgerErrorMapsToAStableCode(t *testing.T) {
+	t.Parallel()
 	type mapping struct {
 		err      error
 		category cliproto.Category
@@ -228,6 +231,7 @@ func TestEverySyncAndLedgerErrorMapsToAStableCode(t *testing.T) {
 }
 
 func TestFallbackCodesKeepKnownAndFileErrors(t *testing.T) {
+	t.Parallel()
 	_, missing := os.Open(filepath.Join(t.TempDir(), "missing"))
 	for name, tc := range map[string]struct {
 		err  error
@@ -248,6 +252,7 @@ func TestFallbackCodesKeepKnownAndFileErrors(t *testing.T) {
 }
 
 func TestJoinedAndGenericErrorsKeepTheExitContract(t *testing.T) {
+	t.Parallel()
 	info := &kuramaisync.DivergenceInfo{LocalSeq: 2, LocalTxCount: 5, RemoteSeq: 3,
 		RemotePreview: kuramaisync.SnapshotPreview{TxCount: 6}, PreviewError: "解不開"}
 	diverged := &syncFailure{err: errors.Join(kuramaisync.ErrDiverged, kuramaisync.ErrRecoveryKeyRequired{KeyID: "x"}, kuramaisync.ErrStateUnknown), divergence: info}

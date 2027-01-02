@@ -9,6 +9,7 @@ import (
 )
 
 func TestAFlagValueThatLooksLikeTheJSONFlagKeepsTheOutputMode(t *testing.T) {
+	t.Parallel()
 	add := func(name string) []string {
 		return []string{"subcategory", "add", "--env", "test", "--category", "food", "--name", name, "--icon", "utensils", "--swatch", "1"}
 	}
@@ -69,6 +70,7 @@ func TestAFlagValueThatLooksLikeTheJSONFlagKeepsTheOutputMode(t *testing.T) {
 }
 
 func TestFlagParseErrorsAreInTraditionalChinese(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, tc := range []struct {
 		args []string
@@ -98,6 +100,7 @@ func TestFlagParseErrorsAreInTraditionalChinese(t *testing.T) {
 }
 
 func TestFlagDiagnosticsComeBeforeTheUsageInTextMode(t *testing.T) {
+	t.Parallel()
 	const usage = "Usage of kuramai sync:\n"
 	h := newHarness(t)
 	code, out, errOut := h.run("sync", "--env", "test", "--bad")

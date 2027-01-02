@@ -94,6 +94,7 @@ func yenOnCard() cliproto.TxInput {
 }
 
 func TestTxAddWritesEveryKind(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	for _, tc := range []struct {
 		name    string
@@ -139,6 +140,7 @@ func TestTxAddWritesEveryKind(t *testing.T) {
 }
 
 func TestTxAddRejectsFieldsThatDoNotFitTheKind(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	before := f.version(t)
 	with := func(in cliproto.TxInput, change func(*cliproto.TxInput)) cliproto.TxInput {
@@ -185,6 +187,7 @@ func TestTxAddRejectsFieldsThatDoNotFitTheKind(t *testing.T) {
 }
 
 func TestTxAddWithACallerIDIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	first := lunch()
 	first.Note, first.TagIDs = "和同事", []string{"trip"}
@@ -236,6 +239,7 @@ func TestTxAddWithACallerIDIsIdempotent(t *testing.T) {
 }
 
 func TestIdempotentReplayComparesWhatTheLedgerStored(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	send := func(t *testing.T, req cliproto.TxAddRequest, opts cliproto.RatedWriteOptions) cliproto.TxWriteResult {
 		t.Helper()
@@ -286,6 +290,7 @@ func TestIdempotentReplayComparesWhatTheLedgerStored(t *testing.T) {
 }
 
 func TestIdempotentReplayChecksTheExplicitRate(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	rated := func(rate float64, date string) cliproto.RatedWriteOptions {
 		opts := offline
@@ -327,6 +332,7 @@ func TestIdempotentReplayChecksTheExplicitRate(t *testing.T) {
 }
 
 func TestUnsupportedCurrenciesAreRejectedBeforeAnyRateLookup(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	before := f.version(t)
 	for _, currency := range []string{"JPYY", "", " ", "jpy", " JPY"} {
@@ -383,6 +389,7 @@ func codeOf(err error) cliproto.Code {
 }
 
 func TestATransactionIDNeverCollidesWithTheAssumedCost(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	sale := cliproto.TxInput{Kind: "investment_sale", Date: "2026-11-06", AccountID: "stock", ToAccountID: "bank", AmountMilli: dollars(100), ToAmountMilli: dollars(130)}
 	for _, in := range []cliproto.TxInput{lunch(), sale} {
@@ -409,6 +416,7 @@ func TestATransactionIDNeverCollidesWithTheAssumedCost(t *testing.T) {
 }
 
 func TestArchivedItemsAreKeptOnlyInTheirOwnField(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	f.commit(t, "test",
 		rules.SavePaymentAccount{Account: rules.PaymentAccount{ID: "lunch", Name: "舊現金", Kind: rules.AccountCash, Currency: "TWD", Icon: "wallet", SortOrder: 8, Archived: true}},
@@ -463,6 +471,7 @@ func TestArchivedItemsAreKeptOnlyInTheirOwnField(t *testing.T) {
 }
 
 func TestSystemSubcategoriesCannotBeChosen(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	id := must[cliproto.TxWriteResult](t)(f.TxAdd(f.ctx, cliproto.TxAddRequest{TxInput: lunch()}, online)).ID
 	must[cliproto.RecurringWriteResult](t)(f.RecurringAdd(f.ctx, cliproto.RecurringAddRequest{ID: new("fee"), RecurringInput: subscription("TWD")}, online))
@@ -483,6 +492,7 @@ func TestSystemSubcategoriesCannotBeChosen(t *testing.T) {
 }
 
 func TestTxAddResolvesForeignRates(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	add := func(opts cliproto.RatedWriteOptions) cliproto.Transaction {
 		t.Helper()
@@ -506,6 +516,7 @@ func TestTxAddResolvesForeignRates(t *testing.T) {
 }
 
 func TestTxEditSettlesAndUnsettlesAnEstimate(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	id := must[cliproto.TxWriteResult](t)(f.TxAdd(f.ctx, cliproto.TxAddRequest{TxInput: yenOnCard()}, online)).ID
 	data := must[cliproto.TxWriteResult](t)(f.TxEdit(f.ctx, cliproto.TxEditRequest{ID: id, TxInput: yenOnCard(), SettledHomeAmountMilli: cliproto.SetInt64(213000)}, online))
@@ -532,6 +543,7 @@ func TestTxEditSettlesAndUnsettlesAnEstimate(t *testing.T) {
 }
 
 func TestTxEditKeepsTheSettledAmountUntilTheChargeChanges(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	expense := yenOnCard()
 	expense.Date = "2026-11-06"
@@ -636,6 +648,7 @@ func txWriteData(t *testing.T, env cliproto.Envelope) cliproto.TxWriteResult {
 }
 
 func TestTxWritesNeverMixLedgerVersions(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	ctx := f.ctx
 	other := openTestStore(t, filepath.Join(f.dir, "test.db"))
@@ -692,6 +705,7 @@ func TestTxWritesNeverMixLedgerVersions(t *testing.T) {
 }
 
 func TestAWriteThatCannotBeReadBackIsNeverUploaded(t *testing.T) {
+	t.Parallel()
 	first := newCRUD(t)
 	first.pair(t)
 	if res, err := first.TagAdd(first.ctx, cliproto.TagAddRequest{Name: "雲端"}, cliproto.WriteOptions{Sync: true}); err != nil || res.Sync.Seq != 1 || res.Data.LedgerVersion != 2 {
@@ -731,6 +745,7 @@ func TestAWriteThatCannotBeReadBackIsNeverUploaded(t *testing.T) {
 }
 
 func TestEditsNeverOverwriteAConcurrentWrite(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	id := must[cliproto.TxWriteResult](t)(f.TxAdd(f.ctx, cliproto.TxAddRequest{TxInput: lunch()}, online)).ID
 	version := f.version(t)
@@ -754,6 +769,7 @@ func TestEditsNeverOverwriteAConcurrentWrite(t *testing.T) {
 }
 
 func TestTxDeleteRecountsLaterCashCounts(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	id := must[cliproto.TxWriteResult](t)(f.TxAdd(f.ctx, cliproto.TxAddRequest{TxInput: lunch()}, online)).ID
 	count := must[cliproto.TxWriteResult](t)(f.CashCountAdd(f.ctx, cliproto.CashCountAddRequest{AccountID: "cash", Date: "2026-11-08", ActualAmountMilli: dollars(0)}, online))
@@ -776,6 +792,7 @@ func TestTxDeleteRecountsLaterCashCounts(t *testing.T) {
 }
 
 func TestCashCountCommands(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	out := f.mustRun(t, "tx", "cash-count", "add", "--id", "count-1", "--account", "cash", "--date", "2026-11-08", "--actual-amount-milli", "5000")
 	if !strings.HasPrefix(out, "已新增交易 盤點（id=count-1），已寫入本機") {
@@ -806,6 +823,7 @@ func TestCashCountCommands(t *testing.T) {
 }
 
 func TestAForeignCashCountWithoutItsRateBlocksEarlierWrites(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	must[cliproto.TxWriteResult](t)(f.CashCountAdd(f.ctx, cliproto.CashCountAddRequest{AccountID: "yen", Date: countDay.Date, ActualAmountMilli: dollars(5000)}, offline))
 	spend := cliproto.TxAddRequest{TxInput: cliproto.TxInput{Kind: "expense", Date: spendDay.Date, SubcategoryID: "lunch", AccountID: "yen", AmountMilli: dollars(1000)}}
@@ -828,6 +846,7 @@ func TestAForeignCashCountWithoutItsRateBlocksEarlierWrites(t *testing.T) {
 }
 
 func TestOpeningBalanceSetCreatesThenEdits(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	set := func(date string, amount int64) (cliproto.Result[cliproto.TxWriteResult], error) {
 		return f.OpeningBalanceSet(f.ctx, cliproto.OpeningBalanceSetRequest{AccountID: "cash", Date: date, AmountMilli: dollars(amount)}, online)
@@ -853,6 +872,7 @@ func TestOpeningBalanceSetCreatesThenEdits(t *testing.T) {
 }
 
 func TestTxListFiltersAndSearch(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedTransactions(t)
 	h.commit(t, "test", rules.NewTransaction{TxID: rules.OpeningTxID("cash"), CreatedAt: h.now, Entry: rules.OpeningBalance{Date: "2026-11-01", PaymentAccountID: "cash", Amount: 1000}})
@@ -911,6 +931,7 @@ func TestTxListFiltersAndSearch(t *testing.T) {
 }
 
 func TestAccountQueries(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	must[cliproto.TxWriteResult](t)(f.TxAdd(f.ctx, cliproto.TxAddRequest{TxInput: lunch()}, online))
 	list := must[cliproto.AccountListResult](t)(f.AccountList(f.ctx, cliproto.AccountListRequest{}))
@@ -956,6 +977,7 @@ func TestAccountQueries(t *testing.T) {
 }
 
 func TestAccountAddWritesTheOpeningBalanceInTheSameCommit(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	data := must[cliproto.AccountWriteResult](t)(f.AccountAdd(f.ctx, cliproto.AccountAddRequest{
 		Name: " 郵局 ", Kind: "bank", OpeningDate: "2026-11-03", OpeningAmountMilli: 1500,
@@ -993,6 +1015,7 @@ func TestAccountAddWritesTheOpeningBalanceInTheSameCommit(t *testing.T) {
 }
 
 func TestAccountEditAndArchive(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	edited := must[cliproto.AccountWriteResult](t)(f.AccountEdit(f.ctx, cliproto.AccountEditRequest{ID: "stock", Name: new("長期投資"), SortOrder: new(9)}, localOnly))
 	if want := (cliproto.AccountItem{ID: "stock", Name: "長期投資", Kind: "investment", Currency: "TWD", SettlementAccountID: edited.Account.SettlementAccountID, Icon: "trending-up", SortOrder: 9}); *edited.Account != want || *want.SettlementAccountID != "bank" {
@@ -1034,6 +1057,7 @@ func TestAccountEditAndArchive(t *testing.T) {
 }
 
 func TestCategoryAndSubcategoryCommands(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	cat := must[cliproto.CategoryWriteResult](t)(f.CategoryAdd(f.ctx, cliproto.CategoryAddRequest{ID: new("pets"), Kind: "expense", Name: "寵物"}, localOnly)).Category
 	if want := (cliproto.CategoryItem{ID: "pets", Kind: "expense", Name: "寵物", Icon: "ellipsis", SortOrder: 10, Subcategories: []cliproto.SubcategoryItem{}}); !reflect.DeepEqual(*cat, want) {
@@ -1079,6 +1103,7 @@ func TestCategoryAndSubcategoryCommands(t *testing.T) {
 }
 
 func TestSubcategoriesCannotMoveIntoAnArchivedCategory(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	must[cliproto.CategoryWriteResult](t)(f.CategoryAdd(f.ctx, cliproto.CategoryAddRequest{ID: new("pets"), Kind: "expense", Name: "寵物"}, localOnly))
 	must[cliproto.SubcategoryAddResult](t)(f.SubcategoryAdd(f.ctx, cliproto.SubcategoryAddRequest{ID: new("cat-food"), Category: "pets", Name: "飼料", Icon: "cookie", Swatch: 2}, localOnly))
@@ -1112,6 +1137,7 @@ func TestSubcategoriesCannotMoveIntoAnArchivedCategory(t *testing.T) {
 }
 
 func TestSubcategoryAddNeverLandsInAConcurrentlyArchivedCategory(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	before := f.version(t)
 	f.fetch.before = func(context.Context) {
@@ -1131,6 +1157,7 @@ func TestSubcategoryAddNeverLandsInAConcurrentlyArchivedCategory(t *testing.T) {
 }
 
 func TestCategoryIDsReservedForTheBudgetTotal(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	before := f.version(t)
 	for _, id := range []string{"__total__", "total"} {
@@ -1151,6 +1178,7 @@ func TestCategoryIDsReservedForTheBudgetTotal(t *testing.T) {
 }
 
 func TestMerchantAndTagCommandsReportUses(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	in := lunch()
 	in.MerchantID, in.TagIDs = "bic", []string{"trip"}
@@ -1177,6 +1205,7 @@ func TestMerchantAndTagCommandsReportUses(t *testing.T) {
 }
 
 func TestBudgetCommands(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	must[cliproto.TxWriteResult](t)(f.TxAdd(f.ctx, cliproto.TxAddRequest{TxInput: lunch()}, online))
 	set := must[cliproto.BudgetWriteResult](t)(f.BudgetSet(f.ctx, cliproto.BudgetSetRequest{Budget: cliproto.Budget{
@@ -1227,6 +1256,7 @@ func subscription(currency string) cliproto.RecurringInput {
 }
 
 func TestRecurringAddBackfillsPastDatesInOneCommit(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	plain := must[cliproto.RecurringWriteResult](t)(f.RecurringAdd(f.ctx, cliproto.RecurringAddRequest{RecurringInput: subscription("TWD")}, online))
 	if plain.BackfilledCount != 0 || plain.Recurring.GeneratedCount != 0 || *plain.Recurring.PaymentMethod != "card" || plain.Recurring.Interval != 1 || plain.Recurring.EndKind != "never" || plain.LedgerVersion != 2 {
@@ -1251,6 +1281,7 @@ func TestRecurringAddBackfillsPastDatesInOneCommit(t *testing.T) {
 }
 
 func TestRecurringEditStopAndResume(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	must[cliproto.RecurringWriteResult](t)(f.RecurringAdd(f.ctx, cliproto.RecurringAddRequest{ID: new("fee"), RecurringInput: subscription("TWD")}, online))
 	edit := func(in cliproto.RecurringInput) (cliproto.Result[cliproto.RecurringWriteResult], error) {
@@ -1304,6 +1335,7 @@ func TestRecurringEditStopAndResume(t *testing.T) {
 }
 
 func TestRecurringEditCannotReviveAnEndedRuleOnArchivedItems(t *testing.T) {
+	t.Parallel()
 	once, until := subscription("TWD"), subscription("TWD")
 	once.EndKind, once.EndCount = new("count"), new(1)
 	until.EndKind, until.EndDate = new("until"), new("2026-11-06")
@@ -1364,6 +1396,7 @@ func TestRecurringEditCannotReviveAnEndedRuleOnArchivedItems(t *testing.T) {
 }
 
 func TestRecurringEditKeepsAnArchivedAccountOnlyInItsOwnField(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	rule := cliproto.RecurringInput{Kind: new("transfer"), AccountID: new("bank"), ToAccountID: new("cash"), AmountMilli: dollars(1),
 		Freq: new("weekly"), Weekdays: []int{4}, StartDate: new("2026-11-01")}
@@ -1387,6 +1420,7 @@ func TestRecurringEditKeepsAnArchivedAccountOnlyInItsOwnField(t *testing.T) {
 }
 
 func TestRecurringGenerate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	due := func(t *testing.T) *writeHarness {
 		h := newWriteHarness(t)
@@ -1447,6 +1481,7 @@ func TestRecurringGenerate(t *testing.T) {
 }
 
 func TestBatchApplyCommitsEveryOperationOnce(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	f.pair(t)
 	old := must[cliproto.TxWriteResult](t)(f.TxAdd(f.ctx, cliproto.TxAddRequest{ID: new("old"), TxInput: lunch()}, online))
@@ -1518,6 +1553,7 @@ func TestBatchApplyCommitsEveryOperationOnce(t *testing.T) {
 }
 
 func TestBatchApplyRollsBackEverythingWhenOneOperationFails(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	before := f.version(t)
 	good := cliproto.TxAddRequest{ID: new("good"), TxInput: lunch()}
@@ -1582,6 +1618,7 @@ func TestBatchApplyRollsBackEverythingWhenOneOperationFails(t *testing.T) {
 }
 
 func TestBatchApplyHandlesOneHundredTransactionsAndReplays(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	var req cliproto.BatchApplyRequest
 	for i := range 100 {
@@ -1611,6 +1648,7 @@ func TestBatchApplyHandlesOneHundredTransactionsAndReplays(t *testing.T) {
 }
 
 func TestTxAddWithSyncReportsPartialAndCanBeResent(t *testing.T) {
+	t.Parallel()
 	f := newCRUD(t)
 	f.pair(t)
 	f.hook.putErr = errors.New("connection reset")
@@ -1632,6 +1670,7 @@ func TestTxAddWithSyncReportsPartialAndCanBeResent(t *testing.T) {
 }
 
 func TestAWriteThatCannotBeReadBackIsPartial(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	c := newCLI(deps{
 		stdout: &h.stdout, stderr: &h.stderr, now: func() time.Time { return h.now },
@@ -1652,6 +1691,7 @@ func TestAWriteThatCannotBeReadBackIsPartial(t *testing.T) {
 }
 
 func TestRootHelpListsEveryResource(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, out, _ := h.run("help")
 	for _, want := range []string{

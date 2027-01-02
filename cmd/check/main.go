@@ -127,13 +127,6 @@ func runGolangciLint(root string) (string, error) {
 	return runCmdBuffered(root, name, args, extraEnv...)
 }
 
-func runActionlint(root string) (string, error) {
-	if bin := os.Getenv("ACTIONLINT"); bin != "" {
-		return runCmdBuffered(root, bin, nil)
-	}
-	return runCmdBuffered(root, "go", []string{"tool", "-modfile=tools/go.mod", "actionlint"})
-}
-
 func runLayoutcheck(root string) (string, error) {
 	if bin := os.Getenv("LAYOUTCHECK"); bin != "" {
 		return runCmdBuffered(root, bin, nil)
@@ -165,8 +158,12 @@ func runNonIOSTests(root string) (string, error) {
 		}
 		pkgs = append(pkgs, p)
 	}
-	args := append([]string{"test"}, pkgs...)
+	args := append([]string{"test", "-skip", "^TestSeededReadsStayUnderTheLatencyLimit$"}, pkgs...)
 	return runCmdBuffered(root, "go", args, testTempDirEnv()...)
+}
+
+func runLatencyTest(root string) (string, error) {
+	return runCmdBuffered(root, "go", []string{"test", "-count=1", "-run", "^TestSeededReadsStayUnderTheLatencyLimit$", "./ledger"}, testTempDirEnv()...)
 }
 
 type parallelStep struct {
@@ -324,6 +321,9 @@ func dispatch(root string, args []string) error {
 		}},
 	}, windowsBuildSteps()...)
 	if err := runParallelSteps(root, phase2); err != nil {
+		return err
+	}
+	if err := runParallelSteps(root, []parallelStep{{name: "ledger latency", run: runLatencyTest}}); err != nil {
 		return err
 	}
 	fmt.Println("\n✓ go run ./cmd/check 全部通過")

@@ -19,6 +19,7 @@ func batchOf(t *testing.T, ops ...Operation) string {
 }
 
 func TestEveryOperationSurvivesTheWireFormat(t *testing.T) {
+	t.Parallel()
 	if len(operationDecoders) != 29 {
 		t.Errorf("batch 支援 %d 種操作，要 29", len(operationDecoders))
 	}
@@ -50,6 +51,7 @@ func TestEveryOperationSurvivesTheWireFormat(t *testing.T) {
 }
 
 func TestBatchApplyRejectsNilOperationsBeforeRunning(t *testing.T) {
+	t.Parallel()
 	for name, op := range map[string]Operation{"沒有型別": nil, "有型別的指標": (*TxAddRequest)(nil), "沒有欄位的操作": (*BudgetClearRequest)(nil)} {
 		r := &stubRunner{}
 		_, err := stubClient(t, r).BatchApply(context.Background(), BatchApplyRequest{Operations: []Operation{BudgetClearRequest{}, op}}, RatedWriteOptions{})
@@ -63,6 +65,7 @@ func TestBatchApplyRejectsNilOperationsBeforeRunning(t *testing.T) {
 }
 
 func TestTxEditSettlementHasThreeStatesOnTheWire(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]OptionalInt64{
 		`{"id":"a"}`: {},
 		`{"id":"a","settled_home_amount_milli":null}`: ClearInt64(),
@@ -86,6 +89,7 @@ func TestTxEditSettlementHasThreeStatesOnTheWire(t *testing.T) {
 }
 
 func TestWriteMethodsBuildTheirCommands(t *testing.T) {
+	t.Parallel()
 	ctx, version := context.Background(), int64(4)
 	plain := WriteOptions{Sync: true, ExpectedVersion: &version}
 	rated := RatedWriteOptions{WriteOptions: plain, RateOptions: RateOptions{Offline: true, Rates: []RateOverride{{RateQuery: RateQuery{Currency: "JPY", Date: "2026-11-05"}, Rate: 0.21}}}}
@@ -148,8 +152,10 @@ func TestWriteMethodsBuildTheirCommands(t *testing.T) {
 }
 
 func TestClientManagesTheLedgerThroughTheCompiledExecutable(t *testing.T) {
-	client := stubClient(t, buildKuramaiWithCredStore(t, nil))
-	useDataDir(t)
+	t.Parallel()
+	runner := newScopedRunner(buildKuramaiWithCredStore(t, nil))
+	runner.useDataDir(t)
+	client := stubClient(t, runner)
 	ctx, local := context.Background(), WriteOptions{}
 	offline := RatedWriteOptions{RateOptions: RateOptions{Offline: true}}
 	check := func(what string, err error, ok bool, got any) {

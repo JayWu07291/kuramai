@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -45,6 +47,39 @@ func (f RunnerFunc) Run(ctx context.Context, req Request) (Response, error) { re
 
 type ExecRunner struct {
 	Path string
+	Env  []string
+}
+
+func mergeProcessEnv(base, overrides []string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	index := make(map[string]int, len(base)+len(overrides))
+	norm := func(k string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(k)
+		}
+		return k
+	}
+	put := func(entry string) {
+		k, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			out = append(out, entry)
+			return
+		}
+		nk := norm(k)
+		if idx, exists := index[nk]; exists {
+			out[idx] = entry
+			return
+		}
+		index[nk] = len(out)
+		out = append(out, entry)
+	}
+	for _, e := range base {
+		put(e)
+	}
+	for _, e := range overrides {
+		put(e)
+	}
+	return out
 }
 
 func (r ExecRunner) Run(ctx context.Context, req Request) (Response, error) {
@@ -55,6 +90,9 @@ func (r ExecRunner) Run(ctx context.Context, req Request) (Response, error) {
 	var stdout, stderr bytes.Buffer
 	killed := false
 	cmd := exec.CommandContext(ctx, path, req.Args...)
+	if len(r.Env) > 0 {
+		cmd.Env = mergeProcessEnv(os.Environ(), r.Env)
+	}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = execWaitDelay
 	cmd.Cancel = func() error {

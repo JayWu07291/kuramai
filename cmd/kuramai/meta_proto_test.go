@@ -60,6 +60,7 @@ func declaredKinds(t *testing.T) []string {
 }
 
 func TestMetaNeedsNoEnvAndTouchesNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	want := []string{"account_kinds", "amount_scale", "currencies", "home_currency", "icons", "name_limits", "payment_methods", "swatch_count", "system_subcategories", "tx_kinds"}
 	var first string
@@ -85,6 +86,7 @@ func TestMetaNeedsNoEnvAndTouchesNothing(t *testing.T) {
 }
 
 func TestMetaMatchesTheRules(t *testing.T) {
+	t.Parallel()
 	meta := readMeta(t)
 	if meta.HomeCurrency != rules.HomeCurrency || meta.AmountScale != rules.AmountScale || meta.SwatchCount != rules.SwatchCount {
 		t.Errorf("純量 = %s %d %d", meta.HomeCurrency, meta.AmountScale, meta.SwatchCount)
@@ -140,6 +142,7 @@ func inputCode(err error) rules.ErrorCode {
 }
 
 func TestMetaNameLimitsAreTheOnesTheRulesEnforce(t *testing.T) {
+	t.Parallel()
 	limits := readMeta(t).NameLimits
 	for _, tc := range []struct {
 		name   string
@@ -176,6 +179,7 @@ func TestMetaNameLimitsAreTheOnesTheRulesEnforce(t *testing.T) {
 }
 
 func TestMetaCountableMatchesTheRules(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := openTestStore(t, h.dir+"/test.db")
 	defer func() { _ = s.Close() }()

@@ -9,6 +9,7 @@ import (
 )
 
 func TestOnlyUniqueExactTransactionsAreMatchedAutomatically(t *testing.T) {
+	t.Parallel()
 	pendingFill := spend("fill", "2026-11-05", 100000)
 	pendingFill.PendingFill = true
 	deleted := spend("deleted", "2026-11-05", 100000)
@@ -56,6 +57,7 @@ func TestOnlyUniqueExactTransactionsAreMatchedAutomatically(t *testing.T) {
 }
 
 func TestCandidatesPutExactAndOriginalCurrencyFirst(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	in := line("2026-11-05", "JR EAST", -210000)
 	in.OrigCurrency, in.OrigAmountMilli = "jpy", ptr(int64(-1000000))
@@ -77,6 +79,7 @@ func settleStub(e rules.Entry, home int64) (rules.Entry, error) {
 }
 
 func TestCommitBuildsOneChangePerDecision(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	epay := spend("epay", "2026-11-07", 70000)
 	epay.PaymentMethod, epay.OrigCurrency, epay.OrigAmount = ptr(rules.MethodEPay), "JPY", 333000
@@ -158,6 +161,7 @@ func TestCommitBuildsOneChangePerDecision(t *testing.T) {
 }
 
 func TestInvalidDecisionsAreRejectedWithoutChangingTheDraft(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	l := ledgerOf(1, spend("a", "2026-11-05", 100000), estimate("yen", "2026-11-05", 1000000, 200000), opening(5))
 	start(t, s, l, line("2026-11-05", "午餐", -100000), line("2026-11-06", "晚餐", -120000))
@@ -194,6 +198,7 @@ func TestInvalidDecisionsAreRejectedWithoutChangingTheDraft(t *testing.T) {
 }
 
 func TestOriginalCurrencyBackfillKeepsTheStatementHomeAmount(t *testing.T) {
+	t.Parallel()
 	in := SanitizedLine{Date: "2026-11-05", AmountMilli: -210000, Currency: "TWD", OrigCurrency: "JPY", OrigAmountMilli: ptr(int64(1000000))}
 	tx := NewTx{Kind: rules.KindExpense, SubcategoryID: "lunch", PaymentMethod: rules.MethodCard, UseOriginalCurrency: true}
 	var home int64
@@ -211,6 +216,7 @@ func TestOriginalCurrencyBackfillKeepsTheStatementHomeAmount(t *testing.T) {
 }
 
 func TestRefreshKeepsValidDecisionsAndFlagsTheRest(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1, spend("typo", "2026-11-04", 90000), spend("auto", "2026-11-10", 50000))
 	start(t, s, l, line("2026-11-04", "晚餐", -95000), line("2026-11-20", "書店", -30000), line("2026-11-10", "藥局", -50000), line("2026-11-28", "超市", -7000))
@@ -254,6 +260,7 @@ func TestRefreshKeepsValidDecisionsAndFlagsTheRest(t *testing.T) {
 }
 
 func TestRefreshAfterAnInterruptedCommitDoesNotWriteTwice(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1, spend("typo", "2026-11-04", 90000))
 	start(t, s, l, line("2026-11-04", "晚餐", -95000), line("2026-11-20", "書店", -30000))
@@ -278,6 +285,7 @@ func TestRefreshAfterAnInterruptedCommitDoesNotWriteTwice(t *testing.T) {
 }
 
 func TestBalanceAssertionRespectsCashCountsAndTheEndingDate(t *testing.T) {
+	t.Parallel()
 	count := rules.TransactionRow{ID: "count", Kind: rules.KindCashCount, Date: "2026-11-10", AccountID: bank.ID, AccountDelta: -1, ActualAmount: ptr(int64(800000)), CreatedAt: "2026-11-10T04:00:00Z"}
 	l := ledgerOf(1, opening(1000000), spend("before", "2026-11-05", 90000), count, spend("after", "2026-11-12", 100000), spend("december", "2026-12-02", 5000))
 	s, _ := openTestStore(t)
@@ -296,6 +304,7 @@ func TestBalanceAssertionRespectsCashCountsAndTheEndingDate(t *testing.T) {
 }
 
 func TestStartSessionRejectsAccountsItCannotReconcile(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	for name, in := range map[string]StartInput{
 		"投資帳戶":  {Ledger: LedgerState{Account: invest}},
@@ -319,6 +328,7 @@ func resolved(t *testing.T, s *Store, l LedgerState, id string, r ResolutionInpu
 }
 
 func TestRefreshDropsDecisionsWhoseTransactionChanged(t *testing.T) {
+	t.Parallel()
 	received := rules.TransactionRow{
 		ID: "tx", Kind: rules.KindTransfer, Date: "2026-11-02", AccountID: bank.ID, ToAccountID: ptr(cash.ID),
 		OrigCurrency: rules.HomeCurrency, OrigAmount: 90000, AccountDelta: -90000, ToAccountDelta: ptr(int64(90000)),
@@ -386,6 +396,7 @@ func TestRefreshDropsDecisionsWhoseTransactionChanged(t *testing.T) {
 }
 
 func TestRefreshRecognizesOnlyTheExpectedInterruptedWrite(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		edit func(*rules.TransactionRow)
@@ -416,6 +427,7 @@ func TestRefreshRecognizesOnlyTheExpectedInterruptedWrite(t *testing.T) {
 }
 
 func TestRefreshReopensABackfillWhenACandidateBecomesExact(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1, spend("a", "2026-11-05", 90000))
 	start(t, s, l, line("2026-11-05", "晚餐", -95000))
@@ -441,6 +453,7 @@ func TestRefreshReopensABackfillWhenACandidateBecomesExact(t *testing.T) {
 }
 
 func TestOriginalCurrencyEvidenceBlocksAutomaticMatches(t *testing.T) {
+	t.Parallel()
 	paid := estimate("paid", "2026-11-05", 500000, 95000)
 	paid.IsEstimate, paid.PaymentMethod = false, ptr(rules.MethodEPay)
 	for _, tc := range []struct {
@@ -465,6 +478,7 @@ func TestOriginalCurrencyEvidenceBlocksAutomaticMatches(t *testing.T) {
 }
 
 func TestInvestmentSaleBackfillPostsTheProceeds(t *testing.T) {
+	t.Parallel()
 	bought := rules.TransactionRow{
 		ID: "buy", Kind: rules.KindTransfer, Date: "2026-11-01", AccountID: bank.ID, ToAccountID: ptr(invest.ID),
 		OrigCurrency: rules.HomeCurrency, OrigAmount: 500000, AccountDelta: -500000, ToAccountDelta: ptr(int64(500000)), CreatedAt: "2026-11-01T05:00:00Z",
@@ -528,6 +542,7 @@ func TestInvestmentSaleBackfillPostsTheProceeds(t *testing.T) {
 }
 
 func TestBalanceAssertionUsesWhatSettlementActuallyWrites(t *testing.T) {
+	t.Parallel()
 	l := ledgerOf(1, opening(500000), estimate("yen", "2026-11-05", 1000000, 200000))
 	s, _ := openTestStore(t)
 	statement := Statement{EndingDate: "2026-11-30", EndingBalanceMilli: ptr(int64(290000)), Lines: []StatementLine{line("2026-11-05", "JR EAST", -210000)}}
@@ -559,6 +574,7 @@ func TestBalanceAssertionUsesWhatSettlementActuallyWrites(t *testing.T) {
 }
 
 func TestExchangeBackfillNeedsTheOtherAmount(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1)
 	start(t, s, l, line("2026-11-10", "換匯", -21000), line("2026-11-11", "換回", 20000))
@@ -577,6 +593,7 @@ func TestExchangeBackfillNeedsTheOtherAmount(t *testing.T) {
 }
 
 func TestCommitRejectsASwappedLedgerWithTheSameVersion(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1, spend("a", "2026-11-05", 90000), spend("b", "2026-11-08", 1000))
 	got := start(t, s, l, line("2026-11-05", "晚餐", -90000))
@@ -608,6 +625,7 @@ func TestCommitRejectsASwappedLedgerWithTheSameVersion(t *testing.T) {
 }
 
 func TestCommitSessionRejectsADraftThatChangedMeanwhile(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1)
 	start(t, s, l, line("2026-11-05", "晚餐", -90000))
@@ -637,6 +655,7 @@ func TestCommitSessionRejectsADraftThatChangedMeanwhile(t *testing.T) {
 }
 
 func TestConcurrentDecisionsDoNotOverwriteEachOther(t *testing.T) {
+	t.Parallel()
 	s, dir := openTestStore(t)
 	l := ledgerOf(1)
 	const n = 20
@@ -673,6 +692,7 @@ func TestConcurrentDecisionsDoNotOverwriteEachOther(t *testing.T) {
 }
 
 func TestRefreshReleasesStaleMatchesBeforeCheckingBackfills(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1, spend("a", "2026-11-05", 90000))
 	draft := start(t, s, l, line("2026-11-05", "晚餐", -95000), line("2026-11-05", "午餐", -90000))
@@ -697,6 +717,7 @@ func TestRefreshReleasesStaleMatchesBeforeCheckingBackfills(t *testing.T) {
 }
 
 func TestRefreshRechecksDecisionsAfterAnotherOneIsReleased(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	l := ledgerOf(1, spend("a", "2026-11-05", 90000), spend("b", "2026-11-05", 80000))
 	start(t, s, l, line("2026-11-05", "晚餐", -95000), line("2026-11-05", "點心", -85000))

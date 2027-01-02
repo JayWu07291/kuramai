@@ -8,6 +8,7 @@ import (
 )
 
 func TestReconcileMethodsKeepSecretsOffTheCommandLine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const secret = "不得出現在引數"
 	password := StatementPassword{Password: secret}

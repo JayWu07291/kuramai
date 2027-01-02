@@ -50,6 +50,7 @@ func divergedWithFee(t *testing.T, currency string) *writeHarness {
 }
 
 func TestSyncGeneratesDueRecurringAfterPullOnce(t *testing.T) {
+	t.Parallel()
 	first := newWriteHarness(t)
 	first.pair(t)
 	first.now = time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
@@ -70,6 +71,7 @@ func TestSyncGeneratesDueRecurringAfterPullOnce(t *testing.T) {
 }
 
 func TestSyncUsesTheTaiwanDateForDueRecurring(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		now  time.Time
 		want int
@@ -88,6 +90,7 @@ func TestSyncUsesTheTaiwanDateForDueRecurring(t *testing.T) {
 }
 
 func TestResolvingADivergenceAlsoGeneratesDueRecurring(t *testing.T) {
+	t.Parallel()
 	for resolve, want := range map[cliproto.SyncResolution]cliproto.SyncRunResult{
 		cliproto.ResolveUseRemote: {PullUpdated: true, GeneratedRecurring: 1, Uploaded: true, Seq: 2},
 		cliproto.ResolveForcePush: {GeneratedRecurring: 1, Uploaded: true, Seq: 2},
@@ -104,6 +107,7 @@ func TestResolvingADivergenceAlsoGeneratesDueRecurring(t *testing.T) {
 }
 
 func TestSyncIsPartialWhenOnlyRecurringWasGeneratedBeforeAFailedPush(t *testing.T) {
+	t.Parallel()
 	for _, resolve := range []cliproto.SyncResolution{cliproto.ResolveNone, cliproto.ResolveForcePush} {
 		t.Run(string(resolve), func(t *testing.T) {
 			var h *writeHarness
@@ -147,6 +151,7 @@ func pendingCountWithDueFee(t *testing.T) *writeHarness {
 }
 
 func TestSyncFillsThePendingCashCountThatBlocksDueRecurring(t *testing.T) {
+	t.Parallel()
 	both := map[rules.RateDay]rules.Rate{spendDay: 0.21, countDay: 0.22}
 	t.Run("補算、產生、再補算後上傳", func(t *testing.T) {
 		h := pendingCountWithDueFee(t)
@@ -212,6 +217,7 @@ func (h *writeHarness) editState(t *testing.T, edit func(*kuramaisync.SyncState)
 }
 
 func TestSyncWithNothingToUploadRunsTheOwedCleanup(t *testing.T) {
+	t.Parallel()
 	const stale = "2026-11-01T00:00:00Z"
 	setup := func(t *testing.T) *writeHarness {
 		h := newWriteHarness(t)

@@ -90,9 +90,9 @@ func useCount(items []UsedItem, id string) int {
 
 func newGUIJourney(t *testing.T) (*guiJourney, *fakeR2) {
 	t.Helper()
-	runner := buildKuramaiWithCredStore(t, nil)
+	runner := newScopedRunner(buildKuramaiWithCredStore(t, nil))
 	r2 := newFakeR2(t)
-	useDataDir(t)
+	runner.useDataDir(t)
 	j := &guiJourney{t: t, ctx: context.Background()}
 	counting := RunnerFunc(func(ctx context.Context, req Request) (Response, error) {
 		j.calls++
@@ -111,6 +111,7 @@ func newGUIJourney(t *testing.T) (*guiJourney, *fakeR2) {
 }
 
 func TestWindowsGUIJourneyThroughTheClient(t *testing.T) {
+	t.Parallel()
 	j, r2 := newGUIJourney(t)
 	local := WriteOptions{}
 	offline := RatedWriteOptions{RateOptions: RateOptions{Offline: true}}

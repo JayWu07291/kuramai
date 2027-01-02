@@ -43,6 +43,7 @@ func (h *writeHarness) wantPartialText(t *testing.T, args []string, stdout, stde
 }
 
 func TestSyncKeepsTheRemoteOrLocalResultWhenTheStateFileCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T) *writeHarness
@@ -97,6 +98,7 @@ func TestSyncKeepsTheRemoteOrLocalResultWhenTheStateFileCannotBeSaved(t *testing
 }
 
 func TestSnapshotsRestoreKeepsTheUploadedSeqWhenALaterStepFails(t *testing.T) {
+	t.Parallel()
 	blockSwap := func(t *testing.T, h *writeHarness) {
 		if os.Geteuid() <= 0 {
 			t.Skip("這個情境需要目錄權限擋住本機替換")
@@ -168,6 +170,7 @@ func wantDivergence(t *testing.T, details *cliproto.ErrorDetails, want cliproto.
 }
 
 func TestRotateKeyCarriesTheDivergenceWhenBothDevicesChanged(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newWriteHarness(t)
 	h.pair(t)
@@ -189,6 +192,7 @@ func TestRotateKeyCarriesTheDivergenceWhenBothDevicesChanged(t *testing.T) {
 }
 
 func TestRotateKeyCarriesTheDivergenceWhenTheUploadIsRejected(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		dirty   bool
@@ -221,6 +225,7 @@ func TestRotateKeyCarriesTheDivergenceWhenTheUploadIsRejected(t *testing.T) {
 }
 
 func TestSnapshotsRestoreCarriesTheDivergenceWhenTheUploadIsRejected(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.commitPendingRate(t)

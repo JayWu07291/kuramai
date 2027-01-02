@@ -40,6 +40,7 @@ func requireImportedTransactions(t *testing.T, h *writeHarness, want int) {
 }
 
 func TestImportPreparedTextIsLocalOnlyByDefault(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T, *writeHarness)
@@ -77,6 +78,7 @@ func TestImportPreparedTextIsLocalOnlyByDefault(t *testing.T) {
 }
 
 func TestImportPreparedTextPartialForbidsReimport(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.hook.putErr = errors.New("connection reset")
@@ -100,6 +102,7 @@ func TestImportPreparedTextPartialForbidsReimport(t *testing.T) {
 }
 
 func TestImportPreparedRejectsPreviewWithSync(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	path := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
@@ -152,6 +155,7 @@ func requirePreparedResult(t *testing.T, h *writeHarness, got cliproto.ImportPre
 }
 
 func TestClientPreviewImportPrepared(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	path := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
 	res, err := h.client(t).PreviewImportPrepared(context.Background(), path)
@@ -168,6 +172,7 @@ func TestClientPreviewImportPrepared(t *testing.T) {
 }
 
 func TestImportPreparedPreviewJSONFieldNames(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	path := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
 	code, out, errOut := h.run("import", "prepared", "--env", "test", "--file", path, "--preview", "--json")
@@ -180,6 +185,7 @@ func TestImportPreparedPreviewJSONFieldNames(t *testing.T) {
 }
 
 func TestClientImportPreparedIsLocalOnlyByDefault(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.mustRun(t, "status")
 	breakSyncState(t, h.cliHarness)
@@ -196,6 +202,7 @@ func TestClientImportPreparedIsLocalOnlyByDefault(t *testing.T) {
 }
 
 func TestClientImportPreparedWithSyncUploads(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	path := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
@@ -213,6 +220,7 @@ func TestClientImportPreparedWithSyncUploads(t *testing.T) {
 }
 
 func TestClientImportPreparedPartialKeepsTheSummary(t *testing.T) {
+	t.Parallel()
 	h := newWriteHarness(t)
 	h.pair(t)
 	h.hook.putErr = errors.New("connection reset")
@@ -231,6 +239,7 @@ func TestClientImportPreparedPartialKeepsTheSummary(t *testing.T) {
 }
 
 func TestImportPreparedStopsBeforeWriteWhenPullFails(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(*testing.T, *writeHarness)
@@ -266,6 +275,7 @@ func TestImportPreparedStopsBeforeWriteWhenPullFails(t *testing.T) {
 }
 
 func TestImportPreparedJSONErrorsAreStable(t *testing.T) {
+	t.Parallel()
 	const lunchTx = `"transactions": [{"date": "2025-01-05", "kind": "expense", "subcategory_id": "lunch", "amount": 100}]`
 	cases := []struct {
 		name string
@@ -298,6 +308,7 @@ func TestImportPreparedJSONErrorsAreStable(t *testing.T) {
 }
 
 func TestImportPreparedJSONUsageErrors(t *testing.T) {
+	t.Parallel()
 	path := writeTempFile(t, "prepared.json", []byte(preparedProtoBody))
 	cases := []struct {
 		name string

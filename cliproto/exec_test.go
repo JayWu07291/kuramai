@@ -4,80 +4,193 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 const builtVersion = "9.8.7-e2e"
 
+var (
+	builtBinDir        string
+	plainBuildOnce     sync.Once
+	plainBuildPath     string
+	plainBuildErr      error
+	credStoreBuildOnce sync.Once
+	credStoreBuildPath string
+	credStoreBuildErr  error
+	sourceCheckOnce    sync.Once
+	sourceCheckErr     error
+)
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "kuramai-cliproto-bin-*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	builtBinDir = dir
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 func invalidateTestCacheWhenCLISourcesChange(t *testing.T) {
 	t.Helper()
-	for _, dir := range []string{"cmd/kuramai", "ledger", "ledger/view", "rates", "rules", "sync", "reconcile", "internal/dpapi"} {
-		paths, err := filepath.Glob(filepath.Join("..", dir, "*.go"))
-		if err != nil || len(paths) == 0 {
-			t.Fatalf("找不到 %s 的原始檔：%v", dir, err)
-		}
-		for _, path := range paths {
-			if _, err := os.Stat(path); err != nil {
-				t.Fatal(err)
+	sourceCheckOnce.Do(func() {
+		for _, dir := range []string{"cmd/kuramai", "ledger", "ledger/view", "rates", "rules", "sync", "reconcile", "internal/dpapi"} {
+			paths, err := filepath.Glob(filepath.Join("..", dir, "*.go"))
+			if err != nil || len(paths) == 0 {
+				sourceCheckErr = fmt.Errorf("找不到 %s 的原始檔：%v", dir, err)
+				return
+			}
+			for _, path := range paths {
+				if _, err := os.Stat(path); err != nil {
+					sourceCheckErr = err
+					return
+				}
 			}
 		}
+	})
+	if sourceCheckErr != nil {
+		t.Fatal(sourceCheckErr)
 	}
+}
+
+func compileKuramai(outPath, overlayPath string) error {
+	args := []string{"build", "-ldflags", "-X main.version=" + builtVersion}
+	if overlayPath != "" {
+		args = append(args, "-overlay="+overlayPath)
+	}
+	args = append(args, "-o", outPath, "../cmd/kuramai")
+	out, err := exec.Command("go", args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("go build：%w\n%s", err, out)
+	}
+	return nil
+}
+
+func kuramaiExeName(stem string) string {
+	if runtime.GOOS == "windows" {
+		return stem + ".exe"
+	}
+	return stem
 }
 
 func buildKuramai(t *testing.T) ExecRunner {
 	t.Helper()
 	invalidateTestCacheWhenCLISourcesChange(t)
-	path := filepath.Join(t.TempDir(), "kuramai")
-	if runtime.GOOS == "windows" {
-		path += ".exe"
+	plainBuildOnce.Do(func() {
+		plainBuildPath = filepath.Join(builtBinDir, kuramaiExeName("kuramai-plain"))
+		plainBuildErr = compileKuramai(plainBuildPath, "")
+	})
+	if plainBuildErr != nil {
+		t.Fatal(plainBuildErr)
 	}
-	out, err := exec.Command("go", "build", "-ldflags", "-X main.version="+builtVersion, "-o", path, "../cmd/kuramai").CombinedOutput()
+	return ExecRunner{Path: plainBuildPath}
+}
+
+func writeOverlayFile(dir string, replacements map[string]string) (string, error) {
+	overlaid := map[string]string{}
+	add := func(original, replacement string) error {
+		from, err := filepath.Abs(original)
+		if err != nil {
+			return err
+		}
+		to, err := filepath.Abs(replacement)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(to); err != nil {
+			return err
+		}
+		overlaid[from] = to
+		return nil
+	}
+	if runtime.GOOS != "windows" {
+		if err := add("../cmd/kuramai/creds_default.go", "testdata/plain_creds.go"); err != nil {
+			return "", err
+		}
+	}
+	for original, replacement := range replacements {
+		if err := add(original, replacement); err != nil {
+			return "", err
+		}
+	}
+	if len(overlaid) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(map[string]map[string]string{"Replace": overlaid})
 	if err != nil {
-		t.Fatalf("go build：%v\n%s", err, out)
+		return "", err
 	}
-	return ExecRunner{Path: path}
+	overlay := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
+		return "", err
+	}
+	return overlay, nil
 }
 
 func buildKuramaiWithCredStore(t *testing.T, replacements map[string]string) ExecRunner {
 	t.Helper()
-	overlaid := map[string]string{}
-	add := func(original, replacement string) {
-		from, err := filepath.Abs(original)
-		if err != nil {
-			t.Fatal(err)
+	invalidateTestCacheWhenCLISourcesChange(t)
+	if len(replacements) == 0 {
+		if runtime.GOOS == "windows" {
+			return buildKuramai(t)
 		}
-		to, err := filepath.Abs(replacement)
-		if err != nil {
-			t.Fatal(err)
+		credStoreBuildOnce.Do(func() {
+			overlay, err := writeOverlayFile(builtBinDir, nil)
+			if err != nil {
+				credStoreBuildErr = err
+				return
+			}
+			credStoreBuildPath = filepath.Join(builtBinDir, kuramaiExeName("kuramai-cred"))
+			credStoreBuildErr = compileKuramai(credStoreBuildPath, overlay)
+		})
+		if credStoreBuildErr != nil {
+			t.Fatal(credStoreBuildErr)
 		}
-		if _, err := os.Stat(to); err != nil {
-			t.Fatal(err)
-		}
-		overlaid[from] = to
+		return ExecRunner{Path: credStoreBuildPath}
 	}
-	if runtime.GOOS != "windows" {
-		add("../cmd/kuramai/creds_default.go", "testdata/plain_creds.go")
-	}
-	for original, replacement := range replacements {
-		add(original, replacement)
-	}
-	raw, err := json.Marshal(map[string]map[string]string{"Replace": overlaid})
+	dir := t.TempDir()
+	overlay, err := writeOverlayFile(dir, replacements)
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay := filepath.Join(t.TempDir(), "overlay.json")
-	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
+	outPath := filepath.Join(dir, kuramaiExeName("kuramai"))
+	if err := compileKuramai(outPath, overlay); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" '-overlay="+overlay+"'"))
-	return buildKuramai(t)
+	return ExecRunner{Path: outPath}
+}
+
+type scopedRunner struct {
+	path string
+	base string
+}
+
+func newScopedRunner(base ExecRunner) *scopedRunner {
+	return &scopedRunner{path: base.Path}
+}
+
+func (r *scopedRunner) useDataDir(t *testing.T) string {
+	t.Helper()
+	r.base = t.TempDir()
+	dir := filepath.Join(r.base, "kuramai")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func (r *scopedRunner) Run(ctx context.Context, req Request) (Response, error) {
+	return ExecRunner{Path: r.path, Env: []string{"LOCALAPPDATA=" + r.base}}.Run(ctx, req)
 }
 
 func useDataDir(t *testing.T) string {
@@ -92,6 +205,7 @@ func useDataDir(t *testing.T) string {
 }
 
 func TestClientDrivesTheCompiledExecutable(t *testing.T) {
+	t.Parallel()
 	runner := buildKuramai(t)
 	ctx := context.Background()
 	client := stubClient(t, runner)
@@ -176,6 +290,7 @@ func TestClientDrivesTheCompiledExecutable(t *testing.T) {
 }
 
 func TestExecRunnerReportsAMissingExecutable(t *testing.T) {
+	t.Parallel()
 	missing := ExecRunner{Path: filepath.Join(t.TempDir(), "kuramai")}
 	if _, err := stubClient(t, missing).Version(context.Background()); !errors.Is(err, os.ErrNotExist) && !errors.Is(err, exec.ErrNotFound) {
 		t.Errorf("得到 %v，要 os.ErrNotExist 或 exec.ErrNotFound", err)

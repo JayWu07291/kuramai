@@ -31,6 +31,7 @@ func requireSingleBackup(t *testing.T, dir, pattern string) string {
 }
 
 func TestImportSimpleAccountingPreviewAndPrivacy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	fxDir := t.TempDir()
 
@@ -83,6 +84,7 @@ func TestImportSimpleAccountingPreviewAndPrivacy(t *testing.T) {
 }
 
 func TestImportSimpleAccountingRejectsMalformedCSVWithRowNumber(t *testing.T) {
+	t.Parallel()
 	fxDir := t.TempDir()
 	validMap := writeFixtureFile(t, fxDir, "map.json", []byte(`{"mappings":[{"kind":"expense","major":"飲食","minor":"午餐","detail":"","subcategory_id":"lunch"}]}`))
 
@@ -180,6 +182,7 @@ func initPairedTestEnv(t *testing.T, h *cliHarness, srv *r2fake.Server) {
 }
 
 func TestImportSimpleAccountingRefusesMappingIssuesAndNonEmptyLedger(t *testing.T) {
+	t.Parallel()
 	fxDir := t.TempDir()
 	validCSV := writeFixtureFile(t, fxDir, "valid.csv", []byte(
 		"日期,時間,類型,大分類,小分類,細分類,金額,備註\n"+
@@ -272,6 +275,7 @@ func TestImportSimpleAccountingRefusesMappingIssuesAndNonEmptyLedger(t *testing.
 }
 
 func TestImportSimpleAccountingAtomicImportAndSnapshotPush(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)
@@ -427,6 +431,7 @@ func TestImportSimpleAccountingAtomicImportAndSnapshotPush(t *testing.T) {
 }
 
 func TestImportSimpleAccountingPullsRemoteAndAllowsOpeningOrDeletedOnlyLedger(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 
@@ -484,6 +489,7 @@ func TestImportSimpleAccountingPullsRemoteAndAllowsOpeningOrDeletedOnlyLedger(t 
 }
 
 func TestImportSimpleAccountingRollsBackAllRowsOnMidBatchErrorAndReportsRowNumber(t *testing.T) {
+	t.Parallel()
 	srv := r2fake.New("kuramai-test", "test-access", time.Now)
 	t.Cleanup(srv.Close)
 	h := newHarness(t)

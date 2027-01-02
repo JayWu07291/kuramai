@@ -40,6 +40,7 @@ func stubClient(t *testing.T, r Runner) *Client {
 }
 
 func TestNewClientRequiresAnExplicitEnv(t *testing.T) {
+	t.Parallel()
 	for _, env := range []Env{"", "staging", "PROD"} {
 		if _, err := NewClient(env, &stubRunner{}); err == nil {
 			t.Errorf("NewClient(%q) 應拒絕", env)
@@ -61,6 +62,7 @@ func TestNewClientRequiresAnExplicitEnv(t *testing.T) {
 }
 
 func TestClientDecodesOKPartialAndErrorOutcomes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	ok, err := stubClient(t, &stubRunner{stdout: `{"protocol_version":2,"outcome":"ok","sync":null,"error":null,"data":{"version":"1.2.3","future":true}}` + "\n"}).Version(ctx)
@@ -97,6 +99,7 @@ func TestClientDecodesOKPartialAndErrorOutcomes(t *testing.T) {
 }
 
 func TestClientReportsMalformedResponses(t *testing.T) {
+	t.Parallel()
 	const okBody = `{"protocol_version":2,"outcome":"ok","sync":null,"error":null,"data":{"version":"1"}}`
 	const usage = `"error":{"category":"usage","code":"USAGE_ERROR","message":"x"}`
 	const incomplete = `"error":{"category":"sync","code":"SYNC_INCOMPLETE","message":"x"}`
@@ -162,6 +165,7 @@ func TestClientReportsMalformedResponses(t *testing.T) {
 }
 
 func TestStatusValidatesTheSyncError(t *testing.T) {
+	t.Parallel()
 	const head = `{"protocol_version":2,"outcome":"ok","sync":null,"error":null,"data":{"env":"test","ledger_version":7,"sync_status":"unknown","sync_error":`
 	for _, tc := range []struct {
 		name      string
@@ -191,6 +195,7 @@ func TestStatusValidatesTheSyncError(t *testing.T) {
 }
 
 func TestProtocolErrorDoesNotRepeatStdout(t *testing.T) {
+	t.Parallel()
 	_, err := stubClient(t, &stubRunner{stdout: "前導文字 top-secret"}).Version(context.Background())
 	if err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("錯誤訊息不得帶出標準輸出內容：%v", err)
@@ -198,6 +203,7 @@ func TestProtocolErrorDoesNotRepeatStdout(t *testing.T) {
 }
 
 func TestClientReturnsRunnerFailure(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("找不到執行檔")
 	if _, err := stubClient(t, &stubRunner{err: boom}).Version(context.Background()); !errors.Is(err, boom) {
 		t.Errorf("得到 %v，要包住 %v", err, boom)
@@ -205,6 +211,7 @@ func TestClientReturnsRunnerFailure(t *testing.T) {
 }
 
 func TestCallSendsInputAsJSONOnStdin(t *testing.T) {
+	t.Parallel()
 	r := &stubRunner{stdout: `{"protocol_version":2,"outcome":"ok","sync":null,"error":null,"data":{}}`}
 	input := map[string]string{"note": "第一行\n\"第二行\""}
 	if _, err := call[struct{}](context.Background(), stubClient(t, r), invocation{args: []string{"subcategory", "add"}, input: input}); err != nil {
