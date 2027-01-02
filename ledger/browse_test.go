@@ -350,6 +350,20 @@ func TestFilteredTransactionsIntersectsEveryCombinationOfFields(t *testing.T) {
 	}
 }
 
+func TestFilteredTransactionsIntersectsMerchantAndTagWhenMerchantHasUntaggedEntries(t *testing.T) {
+	t.Parallel()
+	s := filterStore(t)
+	mustCommit(t, s, at(11), rules.Rates{},
+		rules.NewTransaction{TxID: "plain-dtf", CreatedAt: at(11), Entry: rules.Expense{Date: "2026-12-03", SubcategoryID: "lunch", MerchantID: "dtf", PaymentAccountID: "cash", Amount: 50 * k, Currency: "TWD"}},
+	)
+	if got, want := filteredIDs(t, s, view.TxFilter{MerchantID: "dtf"}), []string{"plain-dtf", "lunch-dec", "drinks-dtf", "lunch-dtf"}; !slices.Equal(got, want) {
+		t.Errorf("只篩店家得到 %v，要 %v", got, want)
+	}
+	if got, want := filteredIDs(t, s, view.TxFilter{MerchantID: "dtf", TagID: "trip"}), []string{"lunch-dec", "drinks-dtf", "lunch-dtf"}; !slices.Equal(got, want) {
+		t.Errorf("同時篩店家與標籤得到 %v，要 %v", got, want)
+	}
+}
+
 func TestFilteredTransactionsIncludesOpeningBalancesOnlyWhenAsked(t *testing.T) {
 	t.Parallel()
 	s := filterStore(t)
