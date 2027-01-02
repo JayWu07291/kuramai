@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"slices"
 	"testing"
 	"time"
 
@@ -27,6 +28,18 @@ func assertCleanReactivity(t *testing.T, tt *ui.Tester) {
 	}
 	if sw := tt.StoreWrites(); len(sw) > 0 {
 		t.Errorf("store writes outside Update: %v", sw)
+	}
+	if d := tt.DisposedMemos(); len(d) > 0 {
+		t.Errorf("disposed memos still in use: %v", d)
+	}
+}
+
+func assertNoSameKeyRemakes(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	for _, r := range tt.Remakes() {
+		if r.Cause == ui.RemakeSameKey {
+			t.Errorf("%s 的 key 內容沒變卻重建了 %d 個節點", r.At, r.Made)
+		}
 	}
 }
 
@@ -64,6 +77,67 @@ func TestViewsHaveNoUntrackedOrStaticEffects(t *testing.T) {
 	a.state.SetSyncState(true, ksync.SyncState{}, 2)
 	click(t, tt, "關閉")
 	tt.Frame()
+	assertCleanReactivity(t, tt.Tester)
+	assertNoSameKeyRemakes(t, tt.Tester)
+}
+
+func TestReapplyingTheSameStateRemakesNothing(t *testing.T) {
+	a, tt := homeShows(t, screen.Home{})
+	reapply := func() {
+		useSettings(a, entrySettings())
+		a.state.SetSyncState(true, ksync.SyncState{SyncedLedgerVersion: 1}, 2)
+	}
+	reapply()
+	for _, tab := range []string{"首頁", "統計", "帳戶", "設定", "記一筆"} {
+		click(t, tt, tab)
+		tt.Advance(settleTime)
+		before := len(tt.Remakes())
+		reapply()
+		tt.Advance(settleTime)
+		for _, r := range tt.Remakes()[before:] {
+			if r.Remade() {
+				t.Errorf("在「%s」重新套用相同狀態，%s 重建了 %d 個節點（%s）", tab, r.At, r.Made, r.Cause)
+			}
+		}
+	}
+	assertCleanReactivity(t, tt.Tester)
+}
+
+func TestScreenReaderHearsEveryToastOnce(t *testing.T) {
+	a, tt := startedApp(t, func(*app) {})
+	tt.UseScreenReader()
+	tt.Frame()
+	tt.Announcements()
+
+	heard := func(what string, want ...string) {
+		t.Helper()
+		if got := tt.Announcements(); !slices.Equal(got, want) {
+			t.Errorf("%s念出 %q，要 %q", what, got, want)
+		}
+	}
+	recordLunch(t, a, tt)
+	tt.Frame()
+	heard("第 1 則通知", "已儲存")
+
+	a.showToast("已完成同步")
+	tt.Frame()
+	tt.Frame()
+	heard("還顯示著時換成第 2 則通知", "已完成同步")
+
+	tt.Advance(toastShown * 3 / 4)
+	tt.Announcements()
+	a.showToast("已完成同步")
+	tt.Frame()
+	heard("還顯示著時又來一則相同的通知", "已完成同步")
+	tt.Advance(toastShown * 3 / 4)
+	wantTexts(t, tt, "已完成同步")
+
+	tt.Advance(toastShown/4 + settleTime)
+	noTexts(t, tt, "已完成同步")
+	heard("通知消失時")
+	a.showToast("已完成同步")
+	tt.Advance(settleTime)
+	heard("消失後再出現的通知", "已完成同步")
 	assertCleanReactivity(t, tt.Tester)
 }
 

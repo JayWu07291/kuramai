@@ -459,7 +459,7 @@ func (a *app) hexRow(d *screen.ThemeDraft, key, label string, warn func() string
 				}
 			})
 		})
-		ui.Row().Key("well").Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Pressed(s.Opacity(0.6))).
+		ui.Row().Key(key+"-well").Style(s.Width(tapTarget), s.Height(tapTarget), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Pressed(s.Opacity(0.6))).
 			Role(ui.RoleButton).Label(label + "，打開顏色選擇器").Focusable().OnClick(func() { a.pickColor(d, key) }).Children(func() {
 			ui.Row().Style(s.Width(colorWell), s.Height(colorWell), s.Radius(circle), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 				s.Background(func() s.Color { return s.Hex(color()) }))

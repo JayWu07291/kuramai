@@ -189,22 +189,22 @@ func (a *app) settingsView() {
 	ui.Column().Key("settings").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		topBar("設定", nil, nil)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Padding(t.Space(3), pageX)).Children(func() {
-			ui.Column().Key("sync").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Column().Key("sync-section").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				cardTitle("同步與備份")
 				a.card("sync-card", a.syncRow)
 			})
-			ui.Column().Key("bookkeeping").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Column().Key("bookkeeping-section").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				cardTitle("記帳")
 				a.card("bookkeeping-card", func() {
 					a.listRow(listItem{key: "recurring", title: "定期交易", icon: repeatIcon, height: singleRow, chevron: true, line: iconLine, open: a.state.OpenRecurring})
 					a.listRow(listItem{key: "budget", title: "預算", icon: budgetIcon, height: singleRow, chevron: true, open: a.state.OpenBudget})
 				})
 			})
-			ui.Column().Key("appearance").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Column().Key("appearance-section").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				cardTitle("外觀")
 				a.card("appearance-card", a.themeRow)
 			})
-			ui.Column().Key("other").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Column().Key("other-section").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				cardTitle("其他")
 				a.card("other-card", a.versionRow)
 			})

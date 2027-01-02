@@ -504,7 +504,7 @@ func (a *app) emptyState(size emptySize, icon *ui.SVG, title, description string
 				if action.secondary {
 					kind = pillPage
 				}
-				pill := a.pillOf(action.label, kind, false, action.busy, action.do).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
+				pill := a.pillOf(action.label, kind, false, action.busy, action.do).Key("empty-action-"+action.label).Style(s.Grow(0), s.Basis(s.Auto), s.Gap(8))
 				if action.icon != nil {
 					spin := spinWhile(action.busy)
 					pill.Children(func() {
@@ -526,6 +526,7 @@ func (a *app) toastHost() {
 			cancel = nil
 		}
 		if note.text != "" {
+			c.Announce(note.text)
 			cancel = c.After(toastShown, func() { a.shell.toast.Set(toastNote{}) })
 		}
 	})
@@ -542,8 +543,8 @@ func (a *app) toastHost() {
 				ui.Animate(enterExit("toast-enter", "toast-exit", ui.Transition{Opacity: true, Pose: true})),
 				s.Enter(s.Opacity(0), s.Y(-12)), s.Exit(s.Opacity(0), s.Y(-12)),
 			).Children(func() {
-				a.rounded(ui.Row().Key("toast").Style(s.Height(tapTarget), s.Padding(0, 16), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).
-					Role(ui.RoleStatus), surface, capsule).Children(func() {
+				a.rounded(ui.Row().Key("toast").Style(s.Height(tapTarget), s.Padding(0, 16), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)),
+					surface, capsule).Children(func() {
 					ui.Icon(func() *ui.SVG {
 						if a.shell.toast.Get().failed {
 							return warningIcon

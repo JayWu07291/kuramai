@@ -54,8 +54,9 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Treat every command and flag as literal. Always pass `--env test` explicitly; `kuramai` ignores environment variables for environment selection.
 - Pass every stdin input (`--input -`, `--pair-string -`, `--recovery-key -`, `--password-stdin`, `--passphrase-stdin`) through `drive --stdin-file <path>`. Without it, stdin is empty. Transcripts record arguments but not stdin, so secrets belong there.
 - Prefer `--json` for structured assertions (`protocol_version == 2`, `outcome`, `data`, `sync`, `error`, and exit code), and exercise text mode when verifying human output.
+- Drive the live headless app through `verify-kuramai.sh gui-start`, `gui-drive`, and `gui-stop` when a journey must go from a tap to the ledger. Check the ledger with `drive` afterwards.
 - Render iPhone screens through `verify-kuramai.sh screens --run-dir "$RUN_DIR" [--pattern <subtest>]` and inspect the resulting PNGs against `DESIGN.md`.
-- The `cleanup_runs` trap cleans up after each run, including failed runs, and keeps the original exit code. Without the trap, run `verify-kuramai.sh cleanup --run-dir "$RUN_DIR"` yourself. Cleanup removes `$RUN_DIR` and stops any run-owned fake R2 process without touching `$EVIDENCE_DIR`.
+- The `cleanup_runs` trap cleans up after each run, including failed runs, and keeps the original exit code. Without the trap, run `verify-kuramai.sh cleanup --run-dir "$RUN_DIR"` yourself. Cleanup removes `$RUN_DIR` and stops any run-owned GUI or fake R2 process without touching `$EVIDENCE_DIR`.
 
 ## Proof and skip reporting
 
@@ -84,4 +85,4 @@ Keep implementation internals out of the map. Name only user paths, stable handl
 - [Import historical transactions](./import-ledger.md) covers `import simple-accounting` and `import prepared` preview checks, atomic import into the archived「簡單記帳」account, backup creation, and non-empty ledger refusal.
 - [Export CSV and back up data](./export-and-backup.md) covers `export csv` (UTF-8 without BOM, 12 columns), `backup` (full SQLite `.db` snapshot), and the encrypted local bundle with `--include-local` and `backup restore-local`.
 - [Sync and snapshot recovery](./sync-and-snapshots.md) covers `init`, `pair show|join|remove`, `sync` with both `--resolve` choices, `snapshot list|inspect|restore`, and `rotate-key` against an isolated local R2 server.
-- [iPhone app screens and visual flows](./ios-screens.md) covers headless `app/ios` still PNGs, 5-frame motion strips, and targeted `ui.NewTester` interaction verification against `DESIGN.md`.
+- [iPhone app screens and visual flows](./ios-screens.md) covers headless `app/ios` still PNGs, 5-frame motion strips, the live headless app on the run's ledger, and targeted `ui.NewTester` interaction verification against `DESIGN.md`.

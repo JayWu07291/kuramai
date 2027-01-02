@@ -123,6 +123,7 @@ func (b *bgState) busy() bool {
 type shellUI struct {
 	look        *ui.Memo[look]
 	toast       *ui.Signal[toastNote]
+	toastSeq    uint64
 	tabPager    *pager
 	openSwipe   *ui.Signal[string]
 	retrying    *ui.Signal[bool]

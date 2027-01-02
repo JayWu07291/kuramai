@@ -15,6 +15,7 @@ func TestMain(m *testing.M) {
 	cleanup := setupLinuxScreenFonts()
 	code := m.Run()
 	cleanup()
+	removeHeadlessApp()
 	os.Exit(code)
 }
 

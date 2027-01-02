@@ -21,7 +21,9 @@ const iosInputs = [
   'rules/**',
   'rates/**',
   'sync/**',
+  'seed/**',
   'internal/atomicfile/**',
+  'internal/guitest/**',
   'DESIGN.md',
   'go.mod',
   'go.sum',
@@ -318,7 +320,7 @@ export default defineWorkflow('ci', {
           const testTmp = await prepareTestTmp(ctx)
           await Promise.all([
             ctx.sh`TMPDIR=${testTmp} go test ./cmd/cloudflare-guard ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./reconcile ./app/ios/iosnative && go test ./cmd/ioscache ./cliproto`,
-            ctx.sh`TMPDIR=${testTmp} go test -race -skip '^(TestSeededReadsStayUnderTheLatencyLimit|TestEveryStepMatchesAFullReplay)$' ./ledger/... ./screen/... ./sync/...`,
+            ctx.sh`TMPDIR=${testTmp} go test -race -skip '^(TestSeededReadsStayUnderTheLatencyLimit|TestEveryStepMatchesAFullReplay)$' ./internal/guitest ./ledger/... ./screen/... ./sync/...`,
           ])
           await ctx.sh`TMPDIR=${testTmp} go test -count=1 -run '^(TestSeededReadsStayUnderTheLatencyLimit|TestEveryStepMatchesAFullReplay)$' ./ledger`
           await trimCaches(ctx, goCache, goModCache)

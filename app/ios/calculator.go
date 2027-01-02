@@ -7,15 +7,15 @@ import (
 )
 
 type calcKey struct {
-	name string
-	key  screen.CalcKey
+	id, name string
+	key      screen.CalcKey
 }
 
 var calcRows = [][]calcKey{
-	{{"7", "7"}, {"8", "8"}, {"9", "9"}, {"÷", screen.KeyDivide}, {"AC", screen.KeyClear}},
-	{{"4", "4"}, {"5", "5"}, {"6", "6"}, {"×", screen.KeyTimes}, {"退格", screen.KeyBack}},
-	{{"1", "1"}, {"2", "2"}, {"3", "3"}, {"+", screen.KeyPlus}},
-	{{"00", "00"}, {"0", "0"}, {".", screen.KeyDot}, {"−", screen.KeyMinus}},
+	{{"7", "7", "7"}, {"8", "8", "8"}, {"9", "9", "9"}, {"divide", "÷", screen.KeyDivide}, {"clear", "AC", screen.KeyClear}},
+	{{"4", "4", "4"}, {"5", "5", "5"}, {"6", "6", "6"}, {"times", "×", screen.KeyTimes}, {"back", "退格", screen.KeyBack}},
+	{{"1", "1", "1"}, {"2", "2", "2"}, {"3", "3", "3"}, {"plus", "+", screen.KeyPlus}},
+	{{"00", "00", "00"}, {"0", "0", "0"}, {"dot", ".", screen.KeyDot}, {"minus", "−", screen.KeyMinus}},
 }
 
 const (
@@ -51,7 +51,7 @@ func (a *app) calculator(box func() *screen.Calculator, press func(screen.CalcKe
 				})
 			}
 		}
-		a.roundedBox(ui.Row().Key("ok").Style(
+		a.roundedBox(ui.Row().Key("calc-ok").Style(
 			s.Width(keySize), s.Height(2*keySize+keyGap), s.Justify(s.Center), s.Align(s.Center),
 			s.Pressed(s.Opacity(0.8)), s.RowStart(3), s.ColumnStart(5), s.RowSpan(2),
 		), func(r roles) s.Color {
@@ -93,7 +93,7 @@ func (a *app) calcButton(k calcKey, opSel *ui.Selector[screen.CalcKey], locked f
 		}
 		return r.Text
 	})
-	el := a.roundedBox(ui.Row().Key(k.name).Style(s.Width(keySize), s.Height(keySize), s.Justify(s.Center), s.Align(s.Center),
+	el := a.roundedBox(ui.Row().Key("calc-"+k.id).Style(s.Width(keySize), s.Height(keySize), s.Justify(s.Center), s.Align(s.Center),
 		s.Pressed(s.Opacity(0.7)), s.BorderWidth(1), s.BorderColor(a.color(func(r roles) s.Color {
 			if !locked() {
 				return s.Transparent

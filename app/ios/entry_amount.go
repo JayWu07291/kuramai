@@ -63,7 +63,7 @@ func (a *app) entryForm(e *screen.Entry, kind rules.Kind) {
 			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 				a.pill("OK", true, false, func() bool {
 					return !a.canSaveEntry(e)
-				}, a.saveEntry).Label("儲存")
+				}, a.saveEntry).Key("entry-save").Label("儲存")
 			})
 		})
 	})

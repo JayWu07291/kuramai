@@ -121,7 +121,7 @@ func (a *app) budgetReady(view func() screen.BudgetView) {
 			a.card("others-card", func() {
 				rows := func() []screen.StatsRow { return view().Others }
 				ui.For(rows, func(r screen.StatsRow) string { return r.ID }, func(r screen.StatsRow) {
-					ui.Row().Key("other").Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
+					ui.Row().Key("other-"+r.ID).Style(s.Width(s.Fill), s.Height(singleRow), s.Padding(0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative)).Children(func() {
 						ui.Icon(categoryIcon(r.Icon)).Style(s.FontSize(24), s.TextColor(a.swatch(r.Swatch)), s.NoShrink(true))
 						ui.Text(r.Name).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
 						ui.Text(r.Amount).Style(s.FontSize(17), s.NoShrink(true))
@@ -141,7 +141,7 @@ func (a *app) budgetRow(r screen.BudgetRow, line func() float32) {
 				ui.Text(r.Name).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Medium), s.SingleLine(true))
 				ui.Text(r.Right).Style(s.FontSize(15), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			})
-			a.roundedBox(ui.Row().Key("track").Style(s.Width(s.Fill), s.Height(budgetBar), s.Overflow(s.Clip)).
+			a.roundedBox(ui.Row().Key("track-"+r.ID).Style(s.Width(s.Fill), s.Height(budgetBar), s.Overflow(s.Clip)).
 				Role(ui.RoleProgress).Label(r.Name+"已用 "+strconv.Itoa(r.Percent)+"%"), raised, nil, capsule).Children(func() {
 				a.roundedBox(ui.Row().Key("fill").Style(s.Height(budgetBar), s.Width(s.Percent(r.Used*100)),
 					ui.Animate(&ui.Transition{Animation: motion("indicator").animation(), Size: true}), s.Enter(s.Width(s.Percent(0)))), func(rl roles) s.Color {

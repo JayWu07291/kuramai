@@ -124,7 +124,7 @@ func (a *app) paymentPage(e *screen.Entry) {
 
 func (a *app) plainRow(it listItem) ui.Element {
 	it.height = 60
-	return a.fillRow(ui.Row().Key(it.key), it).Style(s.Background(s.Transparent), s.Padding(0, pageX), s.Pressed(s.Opacity(0.6)))
+	return a.fillRow(ui.Row().Key(it.key+"-row"), it).Style(s.Background(s.Transparent), s.Padding(0, pageX), s.Pressed(s.Opacity(0.6)))
 }
 
 type merchantRowKind int
@@ -189,12 +189,12 @@ func (a *app) merchantPage(e *screen.Entry) {
 		func(it merchantListItem, _ ui.ListRow) {
 			switch it.kind {
 			case merchantRowNone:
-				a.plainRow(listItem{key: "none", title: it.title, icon: closeIcon, open: func() {
+				a.plainRow(listItem{key: it.key, title: it.title, icon: closeIcon, open: func() {
 					e.ChooseMerchant("")
 					a.closeSheet()
 				}})
 			case merchantRowNew:
-				a.plainRow(listItem{key: "new", title: it.title, icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
+				a.plainRow(listItem{key: it.key, title: it.title, icon: addIcon, iconColor: a.color(accent), titleColor: a.color(accent), open: func() {
 					a.entry.newName.Set(it.newName)
 					a.addMerchant()
 					if a.state.CategoriesState.MerchantForm.Peek() == nil {
@@ -202,12 +202,12 @@ func (a *app) merchantPage(e *screen.Entry) {
 					}
 				}})
 			case merchantRowError:
-				ui.Row().Key("err").Style(s.Width(s.Fill), s.Height(60), s.Padding(0, pageX), s.Align(s.Center)).Children(func() {
+				ui.Row().Key(it.key+"-row").Style(s.Width(s.Fill), s.Height(60), s.Padding(0, pageX), s.Align(s.Center)).Children(func() {
 					ui.Text(it.title).Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
 				})
 			default:
 				a.plainRow(listItem{
-					key: it.id, title: it.title, icon: storeIcon,
+					key: it.key, title: it.title, icon: storeIcon,
 					detailFn:  func() string { return e.MerchantNote(it.id) },
 					iconColor: a.color(func(r roles) s.Color { return r.Text }),
 					checked:   func() bool { return it.id == e.MerchantID.Get() },

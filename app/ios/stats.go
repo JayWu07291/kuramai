@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -318,7 +319,7 @@ func (a *app) statsLegend(l screen.StatsLens) {
 
 func (a *app) legendItem(it screen.StatsLegendItem) {
 	label := it.Name + " " + it.Percent
-	el := ui.Row().Key("item").Style(s.Height(tapTarget), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.MinWidth(0),
+	el := ui.Row().Key("legend-"+cmp.Or(it.SubcategoryID, it.ID)).Style(s.Height(tapTarget), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.MinWidth(0),
 		s.Opacity(func() float32 {
 			if it.Dim {
 				return 0.5
@@ -422,7 +423,7 @@ type statRowSpec struct {
 
 func (a *app) statRow(sp statRowSpec) {
 	r := sp.row
-	el := ui.Row().Key("row").Style(s.Width(s.Fill), s.Height(listRow), s.Padding(0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
+	el := ui.Row().Key("stat-"+r.ID).Style(s.Width(s.Fill), s.Height(listRow), s.Padding(0, 16), s.Gap(12), s.Align(s.Center), s.Position(s.Relative),
 		s.Pressed(s.Opacity(0.6))).Role(ui.RoleButton).Label(sp.label).Focusable()
 	if sp.open != nil {
 		el.OnClick(sp.open)

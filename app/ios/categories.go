@@ -302,7 +302,7 @@ func (a *app) categoryMenu(gSt *ui.Store[screen.CategoryRow]) {
 	name := gSt.Select(func(g *screen.CategoryRow) string { return g.Name })
 	canArchive := gSt.Select(func(g *screen.CategoryRow) bool { return g.CanArchive })
 	btn := a.bareIcon("動作", dotsIcon, 20, a.color(func(r roles) s.Color { return r.TextMuted }), func() { open.Set(!open.Peek()) }).
-		Label(func() string { return name.Get() + "的動作" })
+		Key("category-menu-" + gSt.Peek().ID).Label(func() string { return name.Get() + "的動作" })
 	a.menu(btn, open, []menuItem{
 		{label: "改名", act: func() {
 			a.state.OpenCategoryForm(gSt.Peek().ID, "")

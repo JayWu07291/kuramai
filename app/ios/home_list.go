@@ -136,7 +136,7 @@ func (a *app) cardPart(it cardItem) {
 			if it.Last {
 				radii = []float32{cardRadius}
 			}
-			a.rounded(ui.Row().Key("head").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)), surface, radii...).Children(func() {
+			a.rounded(ui.Row().Key(it.Key+"-text").Style(s.Width(s.Fill), s.Height(tapTarget), s.Padding(0, 16), s.Align(s.Center), s.Gap(12), s.Position(s.Relative)), surface, radii...).Children(func() {
 				ui.Text(it.Head).Style(s.Grow(1), s.FontSize(17), s.FontWeight(s.Semibold), s.SingleLine(true))
 				if it.Total.Text != "" {
 					total := it.Total
@@ -153,7 +153,7 @@ func (a *app) cardPart(it cardItem) {
 		})
 	case partNone:
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, pageX)).Children(func() {
-			a.rounded(ui.Row().Key("none").Style(s.Width(s.Fill), s.Height(listRow), s.Justify(s.Center), s.Align(s.Center)), surface, 0, 0, cardRadius, cardRadius).Children(func() {
+			a.rounded(ui.Row().Key(it.Key+"-text").Style(s.Width(s.Fill), s.Height(listRow), s.Justify(s.Center), s.Align(s.Center)), surface, 0, 0, cardRadius, cardRadius).Children(func() {
 				ui.Text(it.Head).Style(s.FontSize(17), s.TextColor(s.Palette.TextMuted))
 			})
 		})
@@ -223,7 +223,7 @@ func (a *app) txRow(it cardItem) {
 				}})
 			} else {
 				ui.Box().Key(r.Key).Style(s.Width(s.Fill), s.Height(height), s.Position(s.Relative), s.NoShrink(true)).Children(func() {
-					row = ui.Row().Key("row")
+					row = ui.Row().Key(r.Key + "-row")
 					if it.Line > 0 {
 						hairline(it.Line)
 					}

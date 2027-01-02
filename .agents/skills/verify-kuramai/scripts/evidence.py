@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import secrets
 import stat
 import sys
@@ -13,8 +14,15 @@ from collections.abc import Iterator
 SUPPORTS_DIR_FD_PINNING = (
     hasattr(os, "O_DIRECTORY")
     and hasattr(os, "O_NOFOLLOW")
-    and {os.open, os.rename, os.unlink} <= os.supports_dir_fd
+    and {os.open, os.rename, os.unlink, os.stat, os.mkdir} <= os.supports_dir_fd
 )
+NEW_FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+GUI_EVIDENCE = "gui"
+SCREENSHOT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.png")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+SOCKDIR_MARKER = ".kuramai-gui-sock"
+SOCKDIR_SOCKET = "a.sock"
 
 
 def reject_constant(name: str) -> None:
@@ -73,14 +81,14 @@ def reject_symlinks(path: str) -> None:
 
 
 @contextlib.contextmanager
-def opened_dir(path: str) -> Iterator[tuple[int | None, str]]:
+def opened_dir(path: str, parent_fd: int | None = None) -> Iterator[tuple[int | None, str]]:
     if not SUPPORTS_DIR_FD_PINNING:
         st = os.lstat(path)
         if not stat.S_ISDIR(st.st_mode):
             raise SystemExit(f"not a real directory: {path}")
         yield None, f"{st.st_dev}:{st.st_ino}"
         return
-    dir_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    dir_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
     try:
         st = os.fstat(dir_fd)
         yield dir_fd, f"{st.st_dev}:{st.st_ino}"
@@ -114,6 +122,29 @@ def prepare_evidence(run_dir: str, evidence_dir: str) -> None:
     sys.stdout.buffer.write(os.fsencode(f"{dir_id}\n{target}\n"))
 
 
+def read_file(path: str, dir_fd: int | None = None) -> bytes:
+    with os.fdopen(os.open(path, READ_FLAGS, dir_fd=dir_fd), "rb") as f:
+        return f.read()
+
+
+def replace_files(base: str, dir_fd: int | None, contents: dict[str, bytes]) -> None:
+    staged = {}
+    try:
+        for name, content in contents.items():
+            tmp_path = os.path.join(base, f".drive.{secrets.token_hex(8)}")
+            fd = os.open(tmp_path, NEW_FILE_FLAGS, 0o600, dir_fd=dir_fd)
+            staged[name] = tmp_path
+            with os.fdopen(fd, "wb") as f:
+                f.write(content)
+        for name in contents:
+            os.replace(staged[name], os.path.join(base, name), src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            del staged[name]
+    finally:
+        for leftover in staged.values():
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(leftover, dir_fd=dir_fd)
+
+
 def write_transcript(
     evidence_dir: str, expected_dir_id: str, label: str, stdout_path: str, stderr_path: str
 ) -> None:
@@ -125,27 +156,59 @@ def write_transcript(
     if is_json(stdout):
         contents[json_name] = stdout
 
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with opened_evidence_dir(evidence_dir, expected_dir_id) as dir_fd:
         base = evidence_dir if dir_fd is None else ""
-        staged = {}
+        replace_files(base, dir_fd, contents)
+        if json_name not in contents:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(os.path.join(base, json_name), dir_fd=dir_fd)
+
+
+def publish_screenshot(evidence_dir: str, expected_dir_id: str, name: str, source: str) -> None:
+    if not SCREENSHOT_NAME.fullmatch(name) or ".." in name:
+        raise SystemExit(f"not a screenshot file name: {name!r}")
+    png = read_file(source)
+    if not png.startswith(PNG_SIGNATURE):
+        raise SystemExit(f"the captured screenshot is not a PNG: {source}")
+    with opened_evidence_dir(evidence_dir, expected_dir_id) as evidence_fd:
+        gui_path = GUI_EVIDENCE if evidence_fd is not None else os.path.join(evidence_dir, GUI_EVIDENCE)
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(gui_path, 0o700, dir_fd=evidence_fd)
+        with opened_dir(gui_path, evidence_fd) as (gui_fd, _):
+            base = gui_path if gui_fd is None else ""
+            with contextlib.suppress(FileNotFoundError):
+                target = os.stat(os.path.join(base, name), dir_fd=gui_fd, follow_symlinks=False)
+                if not stat.S_ISREG(target.st_mode):
+                    raise SystemExit(f"refusing to replace a symbolic link or a special file: {GUI_EVIDENCE}/{name}")
+            replace_files(base, gui_fd, {name: png})
+
+
+def mark_sockdir(path: str, nonce: str) -> None:
+    with opened_dir(path) as (dir_fd, dir_id):
+        marker = os.path.join(path if dir_fd is None else "", SOCKDIR_MARKER)
+        with os.fdopen(os.open(marker, NEW_FILE_FLAGS, 0o600, dir_fd=dir_fd), "wb") as f:
+            f.write(os.fsencode(nonce))
+    print(dir_id)
+
+
+def remove_sockdir(path: str, expected_dir_id: str, nonce: str) -> None:
+    with opened_dir(path) as (dir_fd, dir_id):
+        if dir_id != expected_dir_id:
+            raise SystemExit(f"GUI socket directory was replaced: {path} is {dir_id}, want {expected_dir_id or 'a recorded identity'}")
+        base = path if dir_fd is None else ""
         try:
-            for name, content in contents.items():
-                tmp_path = os.path.join(base, f".drive.{secrets.token_hex(8)}")
-                fd = os.open(tmp_path, flags, 0o600, dir_fd=dir_fd)
-                staged[name] = tmp_path
-                with os.fdopen(fd, "wb") as f:
-                    f.write(content)
-            for name in contents:
-                os.replace(staged[name], os.path.join(base, name), src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-                del staged[name]
-            if json_name not in contents:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(os.path.join(base, json_name), dir_fd=dir_fd)
-        finally:
-            for leftover in staged.values():
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(leftover, dir_fd=dir_fd)
+            marker = read_file(os.path.join(base, SOCKDIR_MARKER), dir_fd)
+        except FileNotFoundError:
+            raise SystemExit(f"GUI socket directory has no {SOCKDIR_MARKER}: {path}") from None
+        if not nonce or marker != os.fsencode(nonce):
+            raise SystemExit(f"GUI socket directory belongs to another run: {path}")
+        unexpected = sorted(set(os.listdir(path if dir_fd is None else dir_fd)) - {SOCKDIR_MARKER, SOCKDIR_SOCKET})
+        if unexpected:
+            raise SystemExit(f"GUI socket directory has unexpected files, so nothing was removed: {path}: {unexpected}")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(os.path.join(base, SOCKDIR_SOCKET), dir_fd=dir_fd)
+        os.unlink(os.path.join(base, SOCKDIR_MARKER), dir_fd=dir_fd)
+    os.rmdir(path)
 
 
 def rename_without_nesting(source: str, target: str) -> None:
@@ -158,6 +221,9 @@ COMMANDS = {
     "check-evidence-dir": check_evidence_dir,
     "prepare-evidence": prepare_evidence,
     "write-transcript": write_transcript,
+    "publish-screenshot": publish_screenshot,
+    "mark-sockdir": mark_sockdir,
+    "remove-sockdir": remove_sockdir,
     "rename-dir": rename_without_nesting,
 }
 

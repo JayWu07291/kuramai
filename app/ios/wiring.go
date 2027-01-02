@@ -922,14 +922,20 @@ func (a *app) networkChanged(online bool) {
 type toastNote struct {
 	text   string
 	failed bool
+	seq    uint64
 }
 
 func (a *app) showToast(text string) {
-	a.initSignals()
-	a.shell.toast.Set(toastNote{text: text})
+	a.setToast(toastNote{text: text})
 }
 
 func (a *app) showError(text string) {
+	a.setToast(toastNote{text: text, failed: true})
+}
+
+func (a *app) setToast(note toastNote) {
 	a.initSignals()
-	a.shell.toast.Set(toastNote{text: text, failed: true})
+	a.shell.toastSeq++
+	note.seq = a.shell.toastSeq
+	a.shell.toast.Set(note)
 }

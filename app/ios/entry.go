@@ -260,7 +260,7 @@ func (a *app) transferCells(e *screen.Entry) {
 				name := st.Select(func(acc *screen.AccountChoice) string { return acc.Name })
 				kind := st.Select(func(acc *screen.AccountChoice) rules.AccountKind { return acc.Kind })
 				a.cell(gridCell{
-					key: id, labelFn: name.Get, textFn: name.Get,
+					key: key + "-" + id, labelFn: name.Get, textFn: name.Get,
 					iconFn:   func() *ui.SVG { return accountIcon(kind.Get()) },
 					on:       func() bool { return chosen.Is(id) },
 					other:    func() bool { return other.Is(id) },
@@ -271,7 +271,7 @@ func (a *app) transferCells(e *screen.Entry) {
 			})
 		})
 	}
-	ui.Column().Key("transfer").Style(s.Width(s.Fill), s.Padding(4, 0, 0)).Children(func() {
+	ui.Column().Key("transfer-accounts").Style(s.Width(s.Fill), s.Padding(4, 0, 0)).Children(func() {
 		ui.Row().Style(s.Height(32), s.Padding(0, 16), s.Align(s.Center)).Children(func() { sectionTitle("轉出") })
 		cells("from", fromSel, toSel, e.ChooseAccount)
 		ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Margin(8, 0, 0), s.Padding(0, 4, 0, 16), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {

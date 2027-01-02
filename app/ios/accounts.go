@@ -870,15 +870,15 @@ func (a *app) dateFieldUpTo(name string, date *ui.Signal[string], onPage, headin
 			}
 			return ringNone
 		}, capsule).Children(func() {
-			a.bareIcon("前一天", previousIcon, 20, nil, func() { shift(-1) }).Style(s.Width(48), s.Height(48))
-			ui.Row().Key("date-text").Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Center), s.Pressed(s.Opacity(0.6))).
+			a.bareIcon("前一天", previousIcon, 20, nil, func() { shift(-1) }).Key("prev-day-"+name).Style(s.Width(48), s.Height(48))
+			ui.Row().Key("date-text-"+name).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Align(s.Center), s.Pressed(s.Opacity(0.6))).
 				Role(ui.RoleButton).Label(func() string { return name + " " + screen.DateTitle(date.Get(), today()) + "，選擇日期" }).Focusable().OnClick(func() {
 				month.Set(monthOfDate(date.Peek()))
 				open.Set(true)
 			}).Children(func() {
 				ui.Text(func() string { return screen.DateTitle(date.Get(), today()) }).Style(s.FontSize(17), s.SingleLine(true))
 			})
-			a.bareIcon("後一天", nextIcon, 20, nil, func() { shift(1) }).Style(s.Width(48), s.Height(48)).Disabled(func() bool { return latest != nil && date.Get() >= latest() })
+			a.bareIcon("後一天", nextIcon, 20, nil, func() { shift(1) }).Key("next-day-"+name).Style(s.Width(48), s.Height(48)).Disabled(func() bool { return latest != nil && date.Get() >= latest() })
 		})
 		ui.Show(func() bool { return trouble() != "" }, func() {
 			ui.Text(trouble).Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
