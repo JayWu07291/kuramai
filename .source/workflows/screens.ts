@@ -75,12 +75,9 @@ export default defineWorkflow('screens', {
       {
         name: '產出 iPhone 畫面截圖',
         do: async (ctx) => {
-          const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
-          if (shmCheck.code === 0) {
-            await ctx.sh`rm -rf /tmp/kuramai-pr-screens && mkdir -p /tmp/kuramai-pr-screens && GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp KURAMAI_SCREENS=/tmp/kuramai-pr-screens go test ./app/ios -run TestScreenCheck`
-          } else {
-            await ctx.sh`rm -rf /tmp/kuramai-pr-screens && mkdir -p /tmp/kuramai-pr-screens && KURAMAI_SCREENS=/tmp/kuramai-pr-screens go test ./app/ios -run TestScreenCheck`
-          }
+          const shm = await ctx.sh.nothrow`mkdir -p /dev/shm/kuramai-test-tmp && go env -w GOTMPDIR=/tmp`
+          const testTmp = shm.code === 0 ? '/dev/shm/kuramai-test-tmp' : '/tmp'
+          await ctx.sh`rm -rf /tmp/kuramai-pr-screens && mkdir -p /tmp/kuramai-pr-screens && TMPDIR=${testTmp} KURAMAI_SCREENS=/tmp/kuramai-pr-screens go test ./app/ios -run TestScreenCheck`
         },
       },
       {

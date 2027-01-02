@@ -171,6 +171,11 @@ async function ensureCheckBin(ctx: any, checkDir: string, checkHash: string) {
   return checkBin
 }
 
+async function prepareTestTmp(ctx: any) {
+  const shm = await ctx.sh.nothrow`mkdir -p /dev/shm/kuramai-test-tmp && go env -w GOTMPDIR=/tmp`
+  return shm.code === 0 ? '/dev/shm/kuramai-test-tmp' : '/tmp'
+}
+
 async function trimModZips(ctx: any, goModCache: string) {
   await ctx.sh.nothrow`find ${goModCache}/cache/download -name '*.zip' -delete 2>/dev/null || true`
 }
@@ -275,16 +280,10 @@ export default defineWorkflow('ci', {
             checkDir,
             checkHash,
           )
-          await Promise.all([
-            ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} ${checkBin} static`,
-            ctx.sh`${checkBin} windows`,
-          ])
-          const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
-          if (shmCheck.code === 0) {
-            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp GOLANGCI_LINT=${lintBin} go test ./cmd/check`
-          } else {
-            await ctx.sh`GOLANGCI_LINT=${lintBin} go test ./cmd/check`
-          }
+          const testTmp = await prepareTestTmp(ctx)
+          await ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} ${checkBin} static`
+          await ctx.sh`${checkBin} windows`
+          await ctx.sh`TMPDIR=${testTmp} GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} go test ./cmd/check`
           await trimModZips(ctx, goModCache)
         },
       },
@@ -302,20 +301,12 @@ export default defineWorkflow('ci', {
         do: async (ctx) => {
           if (!touchesInputs(await changedFilesOnPR(ctx), coreInputs)) return
           const { goModCache } = await restoreJobCaches(ctx, { kind: 'core' })
-          const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
-          if (shmCheck.code === 0) {
-            await Promise.all([
-              ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./cliproto ./reconcile ./app/ios/iosnative`,
-              ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -race -skip '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger/... ./screen/... ./sync/...`,
-            ])
-            await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -count=1 -run '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger`
-          } else {
-            await Promise.all([
-              ctx.sh`go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./cliproto ./reconcile ./app/ios/iosnative`,
-              ctx.sh`go test -race -skip '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger/... ./screen/... ./sync/...`,
-            ])
-            await ctx.sh`go test -count=1 -run '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger`
-          }
+          const testTmp = await prepareTestTmp(ctx)
+          await Promise.all([
+            ctx.sh`TMPDIR=${testTmp} go test ./cmd/cloudflare-guard ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./reconcile ./app/ios/iosnative && go test ./cmd/ioscache ./cliproto`,
+            ctx.sh`TMPDIR=${testTmp} go test -race -skip '^(TestSeededReadsStayUnderTheLatencyLimit|TestEveryStepMatchesAFullReplay)$' ./ledger/... ./screen/... ./sync/...`,
+          ])
+          await ctx.sh`TMPDIR=${testTmp} go test -count=1 -run '^(TestSeededReadsStayUnderTheLatencyLimit|TestEveryStepMatchesAFullReplay)$' ./ledger`
           await trimModZips(ctx, goModCache)
         },
       },

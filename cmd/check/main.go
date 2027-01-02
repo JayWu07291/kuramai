@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -218,7 +219,6 @@ func externalStaticSteps() []parallelStep {
 		{name: "golangci-lint", run: runGolangciLint},
 		{name: "actionlint", run: runActionlint},
 		{name: "layout tests", run: runLayoutcheck},
-		{name: "mygo vet", run: runMygoVet},
 	}
 }
 
@@ -233,7 +233,14 @@ func windowsBuildSteps() []parallelStep {
 
 func runStatic(root string) error {
 	steps := append(inProcessStaticSteps(), externalStaticSteps()...)
-	return runParallelSteps(root, steps)
+	mygoVet := parallelStep{name: "mygo vet", run: runMygoVet}
+	if runtime.NumCPU() > 2 {
+		return runParallelSteps(root, append(steps, mygoVet))
+	}
+	if err := runParallelSteps(root, steps); err != nil {
+		return err
+	}
+	return runParallelSteps(root, []parallelStep{mygoVet})
 }
 
 func runWindows(root string) error {

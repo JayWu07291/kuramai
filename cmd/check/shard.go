@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +32,15 @@ func testTempDirEnv() []string {
 		env = append(env, "GOTMPDIR="+os.TempDir())
 	}
 	return env
+}
+
+func shardWorkerEnv(environ, tempDirEnv []string) []string {
+	if len(tempDirEnv) == 0 {
+		return environ
+	}
+	return slices.DeleteFunc(slices.Concat(environ, tempDirEnv), func(kv string) bool {
+		return strings.HasPrefix(kv, "GOTMPDIR=")
+	})
 }
 
 func parseShardSpec(spec string) (int, int, error) {
@@ -142,7 +152,7 @@ func runShardedTestBuffered(root string, args []string) (string, error) {
 		return "", fmt.Errorf("找不到套件目錄：%s", pkg)
 	}
 
-	tmpDir, err := os.MkdirTemp("", "kuramai-shard-*")
+	tmpDir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "kuramai-shard-*")
 	if err != nil {
 		return "", err
 	}
@@ -183,11 +193,7 @@ func runShardedTestBuffered(root string, args []string) (string, error) {
 		return fmt.Sprintf("%s shard %d/%d：0 個測試\n", pkg, shardIdx, shardTotal), nil
 	}
 
-	extraEnv := testTempDirEnv()
-	baseEnv := os.Environ()
-	if len(extraEnv) > 0 {
-		baseEnv = append(baseEnv, extraEnv...)
-	}
+	workerEnv := shardWorkerEnv(os.Environ(), testTempDirEnv())
 
 	type workerResult struct {
 		out string
@@ -202,7 +208,7 @@ func runShardedTestBuffered(root string, args []string) (string, error) {
 			pattern := "^(" + strings.Join(tests, "|") + ")$"
 			c := exec.Command(binPath, "-test.run", pattern)
 			c.Dir = pkgDir
-			c.Env = baseEnv
+			c.Env = workerEnv
 			out, runErr := c.CombinedOutput()
 			results[slot] = workerResult{out: string(out), err: runErr}
 		}(i, bucket)

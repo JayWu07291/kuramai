@@ -51,3 +51,21 @@ func TestSelectShardAndPartitionWorkCoverAllTestsOnce(t *testing.T) {
 		t.Fatalf("seen = %v, want %v", seen, want)
 	}
 }
+
+func TestShardWorkerEnvKeepsGOTMPDIROutOfTestTempDirs(t *testing.T) {
+	t.Parallel()
+	environ := []string{"HOME=/root", "GOTMPDIR=/tmp"}
+	cases := []struct {
+		name       string
+		tempDirEnv []string
+		want       []string
+	}{
+		{name: "使用 /dev/shm", tempDirEnv: []string{"TMPDIR=/dev/shm/x", "GOTMPDIR=/tmp"}, want: []string{"HOME=/root", "TMPDIR=/dev/shm/x"}},
+		{name: "沒有 /dev/shm 時不變", want: []string{"HOME=/root", "GOTMPDIR=/tmp"}},
+	}
+	for _, tc := range cases {
+		if got := shardWorkerEnv(environ, tc.tempDirEnv); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s：得到 %v，要 %v", tc.name, got, tc.want)
+		}
+	}
+}
