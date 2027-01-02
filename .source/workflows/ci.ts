@@ -37,6 +37,8 @@ const coreInputs = [
   'screen/**',
   'sync/**',
   'seed/**',
+  'cliproto/**',
+  'reconcile/**',
   'cmd/kuramai/**',
   'cmd/seed/**',
   'cmd/ioscache/**',
@@ -49,6 +51,7 @@ const coreInputs = [
   'app/ios/iosnative/**',
   'go.mod',
   'go.sum',
+  '.github/workflows/cli.yml',
   '.source/workflows/ci.ts',
 ]
 
@@ -209,6 +212,29 @@ async function ensureStaticTools(ctx: any, hash: string, toolsDir: string, check
   return { lintBin, actionlintBin, mygoBin, checkBin }
 }
 
+async function changedFilesOnPR(ctx: any): Promise<string[] | null> {
+  if (ctx.event !== 'pull_request' || !ctx.base) return null
+  let target = ctx.base
+  const hasBase = await ctx.sh.nothrow`git cat-file -e ${ctx.base}`
+  if (hasBase.code !== 0) {
+    const fetched = await ctx.sh.nothrow`git fetch origin ${ctx.base} --depth=1`
+    if (fetched.code !== 0) return null
+    target = 'FETCH_HEAD'
+  }
+  const diff = await ctx.sh.nothrow`git diff --name-only --no-renames ${target}..HEAD`
+  if (diff.code !== 0) return null
+  const files: string[] = diff.stdout.split('\n').filter(Boolean)
+  const hasQuotedPath = files.some((f) => f.startsWith('"'))
+  return files.length === 0 || hasQuotedPath ? null : files
+}
+
+const supportedInput = /^(?!\.{1,2}\/)[\w.-]+(?:\/[\w.-]+)*(?:\/\*\*)?$/
+
+function touchesInputs(files: string[] | null, inputs: string[]) {
+  if (files === null || !inputs.every((input) => supportedInput.test(input))) return true
+  return files.some((f) => inputs.some((input) => (input.endsWith('/**') ? f.startsWith(input.slice(0, -2)) : f === input)))
+}
+
 export default defineWorkflow('ci', {
   on: [pullRequest({ branches: ['main'] }), push({ branches: ['main'] })],
 })
@@ -220,25 +246,8 @@ export default defineWorkflow('ci', {
       {
         name: '靜態檢查與 Windows 交叉建置',
         do: async (ctx) => {
-          let hasCode = true
-          if (ctx.event === 'pull_request' && ctx.base) {
-            const hasBase = await ctx.sh.nothrow`git cat-file -e ${ctx.base}`
-            let target = ctx.base
-            if (hasBase.code !== 0) {
-              const fetched = await ctx.sh.nothrow`git fetch origin ${ctx.base} --depth=1`
-              target = fetched.code === 0 ? 'FETCH_HEAD' : ''
-            }
-            if (target) {
-              const diff = await ctx.sh.nothrow`git diff --name-only ${target}..HEAD`
-              if (diff.code === 0) {
-                const files = diff.stdout
-                  .split('\n')
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                hasCode = files.length === 0 || files.some((f) => !f.endsWith('.md') && !f.startsWith('docs/'))
-              }
-            }
-          }
+          const files = await changedFilesOnPR(ctx)
+          const hasCode = files === null || files.some((f) => !f.endsWith('.md') && !f.startsWith('docs/'))
 
           if (!hasCode) {
             const { stdout: homeOut } = await ctx.sh`printf %s "$HOME"`
@@ -283,6 +292,7 @@ export default defineWorkflow('ci', {
   })
   .job('core', {
     image: 'golang:1.27.3-bookworm',
+    checkout: { depth: 2 },
     inputs: coreInputs,
     egress: baseEgress,
     steps: [
@@ -290,17 +300,18 @@ export default defineWorkflow('ci', {
         name: '核心套件測試與 race 檢查',
         cache: { inputs: coreInputs },
         do: async (ctx) => {
+          if (!touchesInputs(await changedFilesOnPR(ctx), coreInputs)) return
           const { goModCache } = await restoreJobCaches(ctx, { kind: 'core' })
           const shmCheck = await ctx.sh.nothrow`test -d /dev/shm && mkdir -p /dev/shm/kuramai-test-tmp`
           if (shmCheck.code === 0) {
             await Promise.all([
-              ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`,
+              ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./cliproto ./reconcile ./app/ios/iosnative`,
               ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -race -skip '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger/... ./screen/... ./sync/...`,
             ])
             await ctx.sh`GOTMPDIR=/tmp TMPDIR=/dev/shm/kuramai-test-tmp go test -count=1 -run '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger`
           } else {
             await Promise.all([
-              ctx.sh`go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./app/ios/iosnative`,
+              ctx.sh`go test ./cmd/cloudflare-guard ./cmd/ioscache ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./cliproto ./reconcile ./app/ios/iosnative`,
               ctx.sh`go test -race -skip '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger/... ./screen/... ./sync/...`,
             ])
             await ctx.sh`go test -count=1 -run '^TestSeededReadsStayUnderTheLatencyLimit$' ./ledger`
@@ -313,6 +324,7 @@ export default defineWorkflow('ci', {
   .job('ios', {
     image: 'golang:1.27.3-bookworm',
     matrix: { shard: ['1/2', '2/2'] },
+    checkout: { depth: 2 },
     inputs: iosInputs,
     egress: iosEgress,
     steps: [
@@ -320,6 +332,7 @@ export default defineWorkflow('ci', {
         name: 'app/ios 分片 race 測試',
         cache: { inputs: iosInputs },
         do: async (ctx) => {
+          if (!touchesInputs(await changedFilesOnPR(ctx), iosInputs)) return
           const { checkDir, checkHash, goModCache } = await restoreJobCaches(ctx, {
             kind: 'ios',
             withApt: true,

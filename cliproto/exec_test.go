@@ -29,8 +29,15 @@ var (
 	sourceCheckErr     error
 )
 
+func executableTempBase() string {
+	if dir := os.Getenv("GOTMPDIR"); dir != "" {
+		return dir
+	}
+	return ""
+}
+
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "kuramai-cliproto-bin-*")
+	dir, err := os.MkdirTemp(executableTempBase(), "kuramai-cliproto-bin-*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -158,7 +165,11 @@ func buildKuramaiWithCredStore(t *testing.T, replacements map[string]string) Exe
 		}
 		return ExecRunner{Path: credStoreBuildPath}
 	}
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp(builtBinDir, "overlay-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	overlay, err := writeOverlayFile(dir, replacements)
 	if err != nil {
 		t.Fatal(err)
@@ -266,6 +277,7 @@ func TestClientDrivesTheCompiledExecutable(t *testing.T) {
 		defer cancel()
 		done := make(chan error, 1)
 		go func() {
+			defer func() { _ = stdin.Close() }()
 			_, err := stubClient(t, blocking).Version(running)
 			done <- err
 		}()
