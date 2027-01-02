@@ -26,6 +26,9 @@ jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 20
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ios-commit-{0}', github.sha) || format('ios-run-{0}', github.run_id) }}
+      cancel-in-progress: false
     defaults:
       run:
         shell: bash
@@ -55,12 +58,123 @@ jobs:
             echo "gobuild_prefix=$gobuild_prefix"
           } >> "$GITHUB_OUTPUT"
 
-      - name: 讀 Go 本身的 cache
-        id: go-toolchain
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ steps.env.outputs.toolchain_path }}
-          key: ios-go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}
+      - parallel:
+          - name: 讀 Go 本身的 cache
+            id: go-toolchain
+            uses: actions/cache/restore@v6
+            with:
+              path: ${{ steps.env.outputs.toolchain_path }}
+              key: ios-go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}
+
+          - name: 讀 Go module 與工具的 cache
+            id: deps-cache
+            uses: actions/cache/restore@v6
+            with:
+              path: |
+                ~/go/pkg/mod
+                ~/Library/Caches/mygo
+                ~/Library/Caches/ios-mygo-cli
+              key: ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}-${{ hashFiles('cmd/ioscache/**') }}
+              restore-keys: |
+                ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
+                ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-
+
+          - name: 讀 iOS Go build cache
+            id: gobuild-cache
+            uses: actions/cache/restore@v6
+            with:
+              path: ~/Library/Caches/go-build
+              key: ${{ steps.env.outputs.gobuild_prefix }}${{ github.sha }}
+              restore-keys: |
+                ${{ steps.env.outputs.gobuild_prefix }}
+                ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
+
+          - name: 讀原生與 Swift 建置 cache
+            id: native-cache
+            uses: actions/cache/restore@v6
+            with:
+              path: |
+                ~/Library/Caches/ios-native
+                app/ios/.mygo/native
+                ~/Library/Caches/ios-toolcache
+              key: ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ steps.env.outputs.deps_hash }}-${{ hashFiles('app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
+              restore-keys: |
+                ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
+
+          - name: 決定「正式」或「測試」
+            env:
+              REF_TYPE: ${{ github.ref_type }}
+              REF_NAME: ${{ github.ref_name }}
+              RUN_NUMBER: ${{ github.run_number }}
+            run: |
+              if [ "$REF_TYPE" = tag ]; then
+                version=${REF_NAME#ios-v}
+                if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                  echo "tag 必須是 ios-v<主>.<次>.<修訂>，收到 $REF_NAME"; exit 1
+                fi
+                {
+                  echo "CHANNEL=prod"
+                  echo "APP_IDENTIFIER=io.github.jaywu07291.kuramai"
+                  echo "APP_NAME=Kuramai"
+                  echo "APP_SLUG=kuramai"
+                  echo "APP_DISPLAY_NAME=Kuramai"
+                  echo "APP_SCHEME=kuramai"
+                  echo "APP_ICON=icons/prod.png"
+                  echo "R2_PREFIX=ios/prod"
+                  echo "APP_DESCRIPTION=記帳 APP。"
+                } >> "$GITHUB_ENV"
+              else
+                base=$(jq -r .version mygo.json)
+                if ! [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                  echo "mygo.json 的 version 必須是 <主>.<次>.<修訂>，收到 $base"; exit 1
+                fi
+                version="${base%.*}.${RUN_NUMBER}"
+                {
+                  echo "CHANNEL=test"
+                  echo "APP_IDENTIFIER=io.github.jaywu07291.kuramai.test"
+                  echo "APP_NAME=kuramai test"
+                  echo "APP_SLUG=kuramai-test"
+                  echo "APP_DISPLAY_NAME=Kuramai 測試"
+                  echo "APP_SCHEME=kuramai-test"
+                  echo "APP_ICON=icons/test.png"
+                  echo "R2_PREFIX=ios/test"
+                  echo "APP_DESCRIPTION=記帳 APP 的測試版。分支：${REF_NAME}。"
+                } >> "$GITHUB_ENV"
+              fi
+              {
+                echo "APP_VERSION=$version"
+                echo "BUILD_NUMBER=$RUN_NUMBER"
+                echo "MYGO_NATIVE_CACHE=$HOME/Library/Caches/ios-native"
+              } >> "$GITHUB_ENV"
+
+          - name: 假 profile 加自簽憑證
+            run: |
+              work="$RUNNER_TEMP/fake"
+              keychain_password=$(openssl rand -hex 12)
+              P12_PASSWORD="$keychain_password" bash make-fake-signing.sh "$work" | tee "$RUNNER_TEMP/fake.txt"
+              uuid=$(sed -n 's/^uuid=//p' "$RUNNER_TEMP/fake.txt")
+
+              keychain="$RUNNER_TEMP/fake.keychain-db"
+              security create-keychain -p "$keychain_password" "$keychain"
+              security set-keychain-settings -lut 21600 "$keychain"
+              security unlock-keychain -p "$keychain_password" "$keychain"
+              security import "$work/identity.p12" -k "$keychain" -P "$keychain_password" -T /usr/bin/codesign
+              security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+              existing=()
+              while IFS= read -r k; do
+                k="${k#"${k%%[![:space:]]*}"}"
+                k="${k%\"}"
+                k="${k#\"}"
+                [ -n "$k" ] && existing+=("$k")
+              done < <(security list-keychains -d user)
+              security list-keychains -d user -s "$keychain" "${existing[@]}"
+
+              sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$work/cert.pem"
+              security find-identity -v -p codesigning
+
+              dir="$HOME/Library/MobileDevice/Provisioning Profiles"
+              mkdir -p "$dir"
+              cp "$work/fake.mobileprovision" "$dir/$uuid.mobileprovision"
 
       - name: 啟用快取的 Go
         id: go-ready
@@ -79,87 +193,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-
-      - name: 讀 Go module 與工具的 cache
-        id: deps-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/Library/Caches/mygo
-            ~/Library/Caches/ios-mygo-cli
-          key: ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-${{ steps.env.outputs.deps_hash }}-${{ hashFiles('cmd/ioscache/**') }}
-          restore-keys: |
-            ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
-            ios-deps-v3-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: 讀 iOS Go build cache
-        id: gobuild-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/Library/Caches/go-build
-          key: ${{ steps.env.outputs.gobuild_prefix }}${{ github.sha }}
-          restore-keys: |
-            ${{ steps.env.outputs.gobuild_prefix }}
-            ios-gobuild-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.go_version }}-
-
-      - name: 讀原生與 Swift 建置 cache
-        id: native-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/Library/Caches/ios-native
-            app/ios/.mygo/native
-            ~/Library/Caches/ios-toolcache
-          key: ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-${{ steps.env.outputs.deps_hash }}-${{ hashFiles('app/ios/iosnative/swift/**', 'app/ios/icons/**', 'cmd/ioscache/**') }}
-          restore-keys: |
-            ios-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.env.outputs.xcode_ver }}-
-
-      - name: 決定「正式」或「測試」
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          if [ "$REF_TYPE" = tag ]; then
-            version=${REF_NAME#ios-v}
-            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "tag 必須是 ios-v<主>.<次>.<修訂>，收到 $REF_NAME"; exit 1
-            fi
-            {
-              echo "CHANNEL=prod"
-              echo "APP_IDENTIFIER=io.github.jaywu07291.kuramai"
-              echo "APP_NAME=Kuramai"
-              echo "APP_SLUG=kuramai"
-              echo "APP_DISPLAY_NAME=Kuramai"
-              echo "APP_SCHEME=kuramai"
-              echo "APP_ICON=icons/prod.png"
-              echo "R2_PREFIX=ios/prod"
-              echo "APP_DESCRIPTION=記帳 APP。"
-            } >> "$GITHUB_ENV"
-          else
-            base=$(jq -r .version mygo.json)
-            if ! [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "mygo.json 的 version 必須是 <主>.<次>.<修訂>，收到 $base"; exit 1
-            fi
-            version="${base%.*}.${RUN_NUMBER}"
-            {
-              echo "CHANNEL=test"
-              echo "APP_IDENTIFIER=io.github.jaywu07291.kuramai.test"
-              echo "APP_NAME=kuramai test"
-              echo "APP_SLUG=kuramai-test"
-              echo "APP_DISPLAY_NAME=Kuramai 測試"
-              echo "APP_SCHEME=kuramai-test"
-              echo "APP_ICON=icons/test.png"
-              echo "R2_PREFIX=ios/test"
-              echo "APP_DESCRIPTION=記帳 APP 的測試版。分支：${REF_NAME}。"
-            } >> "$GITHUB_ENV"
-          fi
-          {
-            echo "APP_VERSION=$version"
-            echo "BUILD_NUMBER=$RUN_NUMBER"
-            echo "MYGO_NATIVE_CACHE=$HOME/Library/Caches/ios-native"
-          } >> "$GITHUB_ENV"
 
       - name: 寫入 APP 的設定
         run: |
@@ -182,8 +215,15 @@ jobs:
           cli_dir="$HOME/Library/Caches/ios-mygo-cli"
           mkdir -p "$cli_dir"
           if [ "$DEPS_CACHE_HIT" != true ] || [ ! -x "$cli_dir/mygo" ] || [ ! -x "$cli_dir/ioscache" ]; then
-            GOCACHE="$RUNNER_TEMP/host-gocache" go build -o "$cli_dir/mygo" github.com/egoist/mygo/cmd/mygo
-            (cd ../.. && GOCACHE="$RUNNER_TEMP/host-gocache" go build -o "$cli_dir/ioscache" ./cmd/ioscache)
+            export GOCACHE="$RUNNER_TEMP/host-gocache"
+            go build -o "$cli_dir/mygo" github.com/egoist/mygo/cmd/mygo &
+            mygo_pid=$!
+            go build -C ../.. -o "$cli_dir/ioscache" ./cmd/ioscache &
+            ioscache_pid=$!
+            failed=0
+            wait "$mygo_pid" || failed=1
+            wait "$ioscache_pid" || failed=1
+            if [ "$failed" -ne 0 ]; then echo "建置 mygo 或 ioscache 失敗"; exit 1; fi
           fi
           "$cli_dir/ioscache" install "$RUNNER_TEMP/ioscache-bin"
           {
@@ -193,35 +233,6 @@ jobs:
             echo "IOSCACHE_DEPS_HASH=${{ steps.env.outputs.deps_hash }}"
             echo "IOSCACHE_TRACE_FILE=$RUNNER_TEMP/ioscache-trace.jsonl"
           } >> "$GITHUB_ENV"
-
-      - name: 假 profile 加自簽憑證
-        run: |
-          work="$RUNNER_TEMP/fake"
-          keychain_password=$(openssl rand -hex 12)
-          P12_PASSWORD="$keychain_password" bash make-fake-signing.sh "$work" | tee "$RUNNER_TEMP/fake.txt"
-          uuid=$(sed -n 's/^uuid=//p' "$RUNNER_TEMP/fake.txt")
-
-          keychain="$RUNNER_TEMP/fake.keychain-db"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$work/identity.p12" -k "$keychain" -P "$keychain_password" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
-          existing=()
-          while IFS= read -r k; do
-            k="${k#"${k%%[![:space:]]*}"}"
-            k="${k%\"}"
-            k="${k#\"}"
-            [ -n "$k" ] && existing+=("$k")
-          done < <(security list-keychains -d user)
-          security list-keychains -d user -s "$keychain" "${existing[@]}"
-
-          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$work/cert.pem"
-          security find-identity -v -p codesigning
-
-          dir="$HOME/Library/MobileDevice/Provisioning Profiles"
-          mkdir -p "$dir"
-          cp "$work/fake.mobileprovision" "$dir/$uuid.mobileprovision"
 
       - name: 建置
         run: |
@@ -288,112 +299,113 @@ jobs:
           fi
           echo "IPA=$ipa" >> "$GITHUB_ENV"
 
-      - name: 上傳試編 .ipa（Artifact）
-        if: github.event_name == 'workflow_dispatch' && inputs.publish != true
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.APP_SLUG }}-${{ env.APP_VERSION }}-build-${{ env.BUILD_NUMBER }}
-          path: app/ios/${{ env.IPA }}
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: 上傳到 R2，更新 SideStore source
-        if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.publish == true
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          BUCKET: ${{ secrets.R2_BUCKET }}
-          PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
-        run: |
-          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$ACCOUNT_ID" ] || [ -z "$BUCKET" ] || [ -z "$PUBLIC_URL" ]; then
-            echo "缺少 secret：R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、CLOUDFLARE_ACCOUNT_ID、R2_BUCKET 或 R2_PUBLIC_URL"
-            exit 1
-          fi
-          r2_endpoint="https://${ACCOUNT_ID}.r2.cloudflarestorage.com"
-          public_url="${PUBLIC_URL%/}"
-          put() {
-            curl -sSf --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
-              -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" -H "Content-Type: $3" -H "Cache-Control: $4" \
-              -T "$2" "$r2_endpoint/$BUCKET/$1" -o /dev/null
-          }
-
-          ipa_key="$R2_PREFIX/$APP_SLUG-$APP_VERSION-$BUILD_NUMBER.ipa"
-          icon_key="$R2_PREFIX/icon.png"
-          put "$ipa_key" "$IPA" application/octet-stream "public, max-age=31536000, immutable"
-          put "$icon_key" "$APP_ICON" image/png "no-cache"
-
-          old="$RUNNER_TEMP/source-old.json"
-          status=$(curl -sS --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
-            -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
-            -o "$old" -w '%{http_code}' "$r2_endpoint/$BUCKET/ios/source.json")
-          case "$status" in
-            200) ;;
-            404) echo '{"apps":[]}' > "$old" ;;
-            *) echo "讀 source.json 收到 $status"; exit 1 ;;
-          esac
-
-          app_json=$(jq -n \
-            --arg name "$APP_DISPLAY_NAME" --arg id "$APP_IDENTIFIER" --arg desc "$APP_DESCRIPTION" \
-            --arg icon "$public_url/$icon_key" --arg version "$APP_VERSION" --arg build "$BUILD_NUMBER" \
-            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$public_url/$ipa_key" \
-            --argjson size "$(stat -f%z "$IPA")" --arg sha "$(shasum -a 256 "$IPA" | cut -d' ' -f1)" \
-            '{name: $name, bundleIdentifier: $id, developerName: "JayWu07291", localizedDescription: $desc,
-              iconURL: $icon,
-              versions: [{version: $version, buildVersion: $build, date: $date, downloadURL: $url,
-                          size: $size, sha256: $sha, minOSVersion: "17.0"}]}')
-          new="$RUNNER_TEMP/source.json"
-          jq --arg id "$APP_IDENTIFIER" --argjson app "$app_json" --arg src "$public_url/ios/source.json" \
-            '{name: "Kuramai", identifier: "io.github.jaywu07291.kuramai.source", sourceURL: $src,
-              apps: ([.apps[] | select(.bundleIdentifier != $id)] + [$app] | sort_by(.bundleIdentifier)),
-              news: []}' "$old" > "$new"
-          put ios/source.json "$new" application/json "no-cache"
-
-          {
-            echo "### $APP_DISPLAY_NAME ${APP_VERSION}（build ${BUILD_NUMBER}）"
-            echo
-            echo "- 分支或 tag：\`${GITHUB_REF_NAME}\`"
-            echo "- R2 路徑：\`$ipa_key\`"
-            echo "- SideStore source：已更新 \`ios/source.json\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 存 Go 本身的 cache
-        if: steps.go-toolchain.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ steps.env.outputs.toolchain_path }}
-          key: ${{ steps.go-toolchain.outputs.cache-primary-key }}
-
       - name: 精簡 Go module cache
         if: steps.deps-cache.outputs.cache-hit != 'true'
         run: find "$HOME/go/pkg/mod/cache/download" -name '*.zip' -delete 2>/dev/null || true
 
-      - name: 存 Go module 與工具的 cache
-        if: steps.deps-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/Library/Caches/mygo
-            ~/Library/Caches/ios-mygo-cli
-          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+      - parallel:
+          - name: 上傳試編 .ipa（Artifact）
+            if: github.event_name == 'workflow_dispatch' && inputs.publish != true
+            uses: actions/upload-artifact@v4
+            with:
+              name: ${{ env.APP_SLUG }}-${{ env.APP_VERSION }}-build-${{ env.BUILD_NUMBER }}
+              path: app/ios/${{ env.IPA }}
+              retention-days: 7
+              if-no-files-found: error
 
-      - name: 存 iOS Go build cache
-        if: >-
-          steps.gobuild-cache.outputs.cache-hit != 'true' &&
-          (github.ref == 'refs/heads/main' ||
-           !startsWith(steps.gobuild-cache.outputs.cache-matched-key, steps.env.outputs.gobuild_prefix))
-        uses: actions/cache/save@v6
-        with:
-          path: ~/Library/Caches/go-build
-          key: ${{ steps.gobuild-cache.outputs.cache-primary-key }}
+          - name: 上傳到 R2，更新 SideStore source
+            if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.publish == true
+            env:
+              R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+              R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+              ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+              BUCKET: ${{ secrets.R2_BUCKET }}
+              PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+            run: |
+              if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$ACCOUNT_ID" ] || [ -z "$BUCKET" ] || [ -z "$PUBLIC_URL" ]; then
+                echo "缺少 secret：R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、CLOUDFLARE_ACCOUNT_ID、R2_BUCKET 或 R2_PUBLIC_URL"
+                exit 1
+              fi
+              r2_endpoint="https://${ACCOUNT_ID}.r2.cloudflarestorage.com"
+              public_url="${PUBLIC_URL%/}"
+              put() {
+                curl -sSf --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
+                  -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" -H "Content-Type: $3" -H "Cache-Control: $4" \
+                  -T "$2" "$r2_endpoint/$BUCKET/$1" -o /dev/null
+              }
 
-      - name: 存原生與 Swift 建置 cache
-        if: steps.native-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/Library/Caches/ios-native
-            app/ios/.mygo/native
-            ~/Library/Caches/ios-toolcache
-          key: ${{ steps.native-cache.outputs.cache-primary-key }}
+              ipa_key="$R2_PREFIX/$APP_SLUG-$APP_VERSION-$BUILD_NUMBER.ipa"
+              icon_key="$R2_PREFIX/icon.png"
+              put "$ipa_key" "$IPA" application/octet-stream "public, max-age=31536000, immutable"
+              put "$icon_key" "$APP_ICON" image/png "no-cache"
+
+              old="$RUNNER_TEMP/source-old.json"
+              status=$(curl -sS --aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
+                -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+                -o "$old" -w '%{http_code}' "$r2_endpoint/$BUCKET/ios/source.json")
+              case "$status" in
+                200) ;;
+                404) echo '{"apps":[]}' > "$old" ;;
+                *) echo "讀 source.json 收到 $status"; exit 1 ;;
+              esac
+
+              app_json=$(jq -n \
+                --arg name "$APP_DISPLAY_NAME" --arg id "$APP_IDENTIFIER" --arg desc "$APP_DESCRIPTION" \
+                --arg icon "$public_url/$icon_key" --arg version "$APP_VERSION" --arg build "$BUILD_NUMBER" \
+                --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$public_url/$ipa_key" \
+                --argjson size "$(stat -f%z "$IPA")" --arg sha "$(shasum -a 256 "$IPA" | cut -d' ' -f1)" \
+                '{name: $name, bundleIdentifier: $id, developerName: "JayWu07291", localizedDescription: $desc,
+                  iconURL: $icon,
+                  versions: [{version: $version, buildVersion: $build, date: $date, downloadURL: $url,
+                              size: $size, sha256: $sha, minOSVersion: "17.0"}]}')
+              new="$RUNNER_TEMP/source.json"
+              jq --arg id "$APP_IDENTIFIER" --argjson app "$app_json" --arg src "$public_url/ios/source.json" \
+                '{name: "Kuramai", identifier: "io.github.jaywu07291.kuramai.source", sourceURL: $src,
+                  apps: ([.apps[] | select(.bundleIdentifier != $id)] + [$app] | sort_by(.bundleIdentifier)),
+                  news: []}' "$old" > "$new"
+              put ios/source.json "$new" application/json "no-cache"
+
+              {
+                echo "### $APP_DISPLAY_NAME ${APP_VERSION}（build ${BUILD_NUMBER}）"
+                echo
+                echo "- 分支或 tag：\`${GITHUB_REF_NAME}\`"
+                echo "- R2 路徑：\`$ipa_key\`"
+                echo "- SideStore source：已更新 \`ios/source.json\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+
+          - name: 存 Go 本身的 cache
+            if: steps.go-toolchain.outputs.cache-hit != 'true'
+            uses: actions/cache/save@v6
+            with:
+              path: ${{ steps.env.outputs.toolchain_path }}
+              key: ${{ steps.go-toolchain.outputs.cache-primary-key }}
+
+          - name: 存 Go module 與工具的 cache
+            if: steps.deps-cache.outputs.cache-hit != 'true'
+            uses: actions/cache/save@v6
+            with:
+              path: |
+                ~/go/pkg/mod
+                ~/Library/Caches/mygo
+                ~/Library/Caches/ios-mygo-cli
+              key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+
+          - name: 存 iOS Go build cache
+            if: >-
+              steps.gobuild-cache.outputs.cache-hit != 'true' &&
+              (github.ref == 'refs/heads/main' ||
+               !startsWith(steps.gobuild-cache.outputs.cache-matched-key, steps.env.outputs.gobuild_prefix))
+            uses: actions/cache/save@v6
+            with:
+              path: ~/Library/Caches/go-build
+              key: ${{ steps.gobuild-cache.outputs.cache-primary-key }}
+
+          - name: 存原生與 Swift 建置 cache
+            if: steps.native-cache.outputs.cache-hit != 'true'
+            uses: actions/cache/save@v6
+            with:
+              path: |
+                ~/Library/Caches/ios-native
+                app/ios/.mygo/native
+                ~/Library/Caches/ios-toolcache
+              key: ${{ steps.native-cache.outputs.cache-primary-key }}
