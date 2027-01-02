@@ -20,6 +20,10 @@ DEBIAN_FRONTEND=noninteractive apt-get install -d -y -qq --no-install-recommends
 dpkg -i --force-confold "$apt_dir"/*.deb
 rm -rf "$apt_dir/partial" "$apt_dir/lock"`
 
+function restoreWithoutSave(ctx: any, options: Parameters<typeof cache>[0]) {
+  return cache(options).do({ ...ctx, afterJob: () => {} })
+}
+
 export default defineWorkflow('screens', {
   on: [
     pullRequest({ branches: ['main'], paths: ['app/ios/**', 'screen/**', 'DESIGN.md'] }),
@@ -59,16 +63,16 @@ export default defineWorkflow('screens', {
             })
               .do(ctx)
               .then(() => ctx.sh`bash -lc ${installAptCmd}`),
-            cache({
+            restoreWithoutSave(ctx, {
               key: `go-mod-v1-${modHash}`,
               paths: [goModCache, '~/.cache/mygo/natives'],
               restoreKeys: ['go-mod-v1-'],
-            }).do(ctx),
-            cache({
-              key: `go-core-cache-v1-${modHash}`,
+            }),
+            restoreWithoutSave(ctx, {
+              key: `go-static-build-v1-${modHash}`,
               paths: [goCache],
-              restoreKeys: ['go-core-cache-v1-'],
-            }).do(ctx),
+              restoreKeys: ['go-static-build-v1-'],
+            }),
           ])
         },
       },

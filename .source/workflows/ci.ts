@@ -74,31 +74,32 @@ dpkg -i --force-confold "$apt_dir"/*.deb
 rm -rf "$apt_dir/partial" "$apt_dir/lock"`
 
 const checkHashCmd = "LC_ALL=C ls cmd/check/*.go internal/checkutil/*.go go.mod go.sum | grep -v '_test\\.go$' | xargs sha256sum | sha256sum | awk '{print $1}'"
+const toolsHashCmd = "{ go env GOVERSION; LC_ALL=C ls cmd/layoutcheck/*.go go.mod go.sum tools/go.mod tools/go.sum | grep -v '_test\\.go$' | xargs sha256sum; } | sha256sum | awk '{print $1}'"
 
-type buildCacheKind = 'static' | 'core' | 'ios'
+const buildCachePrefix = {
+  static: 'go-static-build-v1-',
+  core: 'go-core-cache-v1-',
+  ios: 'go-ios-cache-v1-',
+}
+
+type buildCacheKind = keyof typeof buildCachePrefix
 
 async function restoreJobCaches(
   ctx: any,
   opts: { kind: buildCacheKind; withApt?: boolean; withCheckBin?: boolean },
 ) {
-  const [{ stdout: goEnvOut }, { stdout: modHashOut }, { stdout: staticHashOut }, { stdout: homeOut }, checkHashRes] =
-    await Promise.all([
-      ctx.sh`go env GOCACHE GOMODCACHE`,
-      ctx.sh`sha256sum go.sum | awk '{print $1}'`,
-      opts.kind === 'static'
-        ? ctx.sh`sha256sum go.sum tools/go.sum .golangci.yml | sha256sum | awk '{print $1}'`
-        : Promise.resolve({ stdout: '' }),
-      ctx.sh`printf %s "$HOME"`,
-      opts.withCheckBin ? ctx.sh`bash -lc ${checkHashCmd}` : Promise.resolve({ stdout: '' }),
-    ])
+  const [{ stdout: goEnvOut }, { stdout: modHashOut }, { stdout: homeOut }, checkHashRes] = await Promise.all([
+    ctx.sh`go env GOCACHE GOMODCACHE`,
+    ctx.sh`sha256sum go.sum | awk '{print $1}'`,
+    ctx.sh`printf %s "$HOME"`,
+    opts.withCheckBin ? ctx.sh`bash -lc ${checkHashCmd}` : Promise.resolve({ stdout: '' }),
+  ])
   const [goCache, goModCache] = goEnvOut
     .split('\n')
     .map((s: string) => s.trim())
     .filter(Boolean)
   const modHash = modHashOut.trim().slice(0, 16)
-  const staticHash = staticHashOut.trim().slice(0, 16)
   const home = homeOut.trim() || '/root'
-  const toolsDir = `${home}/.cache/kuramai-tools`
   const checkDir = `${home}/.cache/kuramai-check`
   const checkHash = checkHashRes.stdout.trim().slice(0, 16)
 
@@ -116,26 +117,11 @@ async function restoreJobCaches(
       }
     })
 
-  const buildCacheSpec =
-    opts.kind === 'static'
-      ? {
-          key: `go-static-cache-v1-${staticHash}`,
-          paths: [goCache, '~/.cache/kuramai-tools', '~/.cache/golangci-lint'],
-          restoreKeys: ['go-static-cache-v1-', 'go-tools-linux-amd64-v2-'],
-        }
-      : opts.kind === 'core'
-        ? {
-            key: `go-core-cache-v1-${modHash}`,
-            paths: [goCache],
-            restoreKeys: ['go-core-cache-v1-'],
-          }
-        : {
-            key: `go-ios-cache-v1-${modHash}`,
-            paths: [goCache],
-            restoreKeys: ['go-ios-cache-v1-'],
-          }
-
-  const tasks: Promise<unknown>[] = [modTask, cache(buildCacheSpec).do(ctx)]
+  const buildPrefix = buildCachePrefix[opts.kind]
+  const tasks: Promise<unknown>[] = [
+    modTask,
+    cache({ key: `${buildPrefix}${modHash}`, paths: [goCache], restoreKeys: [buildPrefix] }).do(ctx),
+  ]
   if (opts.withCheckBin) {
     tasks.push(
       cache({
@@ -158,7 +144,29 @@ async function restoreJobCaches(
   }
   await Promise.all(tasks)
 
-  return { staticHash, toolsDir, checkDir, checkHash, goModCache }
+  return { home, checkDir, checkHash, goCache, goModCache }
+}
+
+async function restoreStaticTools(ctx: any) {
+  const [{ stdout: toolsHashOut }, { stdout: lintHashOut }] = await Promise.all([
+    ctx.sh`bash -c ${toolsHashCmd}`,
+    ctx.sh`sha256sum go.sum tools/go.mod .golangci.yml | sha256sum | awk '{print $1}'`,
+  ])
+  const toolsHash = toolsHashOut.trim().slice(0, 16)
+  const lintHash = lintHashOut.trim().slice(0, 16)
+  await Promise.all([
+    cache({
+      key: `kuramai-tools-v1-${toolsHash}`,
+      paths: ['~/.cache/kuramai-tools'],
+      restoreKeys: ['kuramai-tools-v1-'],
+    }).do(ctx),
+    cache({
+      key: `golangci-lint-v1-${lintHash}`,
+      paths: ['~/.cache/golangci-lint'],
+      restoreKeys: ['golangci-lint-v1-'],
+    }).do(ctx),
+  ])
+  return toolsHash
 }
 
 async function ensureCheckBin(ctx: any, checkDir: string, checkHash: string) {
@@ -176,8 +184,9 @@ async function prepareTestTmp(ctx: any) {
   return shm.code === 0 ? '/dev/shm/kuramai-test-tmp' : '/tmp'
 }
 
-async function trimModZips(ctx: any, goModCache: string) {
-  await ctx.sh.nothrow`find ${goModCache}/cache/download -name '*.zip' -delete 2>/dev/null || true`
+async function trimCaches(ctx: any, goCache: string, goModCache: string) {
+  await ctx.sh.nothrow`find ${goModCache}/cache/download -name '*.zip' -delete`
+  await ctx.sh.nothrow`find ${goCache} -mindepth 2 -maxdepth 2 -name '*-[ad]' -mmin +120 -exec rm -rf {} +`
 }
 
 async function ensureStaticTools(ctx: any, hash: string, toolsDir: string, checkDir: string, checkHash: string) {
@@ -189,12 +198,14 @@ async function ensureStaticTools(ctx: any, hash: string, toolsDir: string, check
   const lintBin = `${toolsDir}/golangci-lint-${bare}`
   const actionlintBin = `${toolsDir}/actionlint-${hash}`
   const mygoBin = `${toolsDir}/mygo-${hash}`
+  const layoutcheckBin = `${toolsDir}/layoutcheck-${hash}`
 
   await ctx.sh`mkdir -p ${toolsDir}`
-  const [hasLint, hasActionlint, hasMygo] = await Promise.all([
+  const [hasLint, hasActionlint, hasMygo, hasLayoutcheck] = await Promise.all([
     ctx.sh.nothrow`test -x ${lintBin}`,
     ctx.sh.nothrow`test -x ${actionlintBin}`,
     ctx.sh.nothrow`test -x ${mygoBin}`,
+    ctx.sh.nothrow`test -x ${layoutcheckBin}`,
   ])
   const builds: Promise<unknown>[] = [ensureCheckBin(ctx, checkDir, checkHash)]
   if (hasLint.code !== 0) {
@@ -213,8 +224,11 @@ async function ensureStaticTools(ctx: any, hash: string, toolsDir: string, check
   if (hasMygo.code !== 0) {
     builds.push(ctx.sh`find ${toolsDir} -maxdepth 1 -name 'mygo-*' -delete && go build -o ${mygoBin} github.com/egoist/mygo/cmd/mygo`)
   }
+  if (hasLayoutcheck.code !== 0) {
+    builds.push(ctx.sh`find ${toolsDir} -maxdepth 1 -name 'layoutcheck-*' -delete && go build -o ${layoutcheckBin} ./cmd/layoutcheck`)
+  }
   const [checkBin] = (await Promise.all(builds)) as [string]
-  return { lintBin, actionlintBin, mygoBin, checkBin }
+  return { lintBin, actionlintBin, mygoBin, layoutcheckBin, checkBin }
 }
 
 async function changedFilesOnPR(ctx: any): Promise<string[] | null> {
@@ -269,22 +283,22 @@ export default defineWorkflow('ci', {
             return
           }
 
-          const { staticHash, toolsDir, checkDir, checkHash, goModCache } = await restoreJobCaches(ctx, {
-            kind: 'static',
-            withCheckBin: true,
-          })
-          const { lintBin, actionlintBin, mygoBin, checkBin } = await ensureStaticTools(
+          const [{ home, checkDir, checkHash, goCache, goModCache }, toolsHash] = await Promise.all([
+            restoreJobCaches(ctx, { kind: 'static', withCheckBin: true }),
+            restoreStaticTools(ctx),
+          ])
+          const { lintBin, actionlintBin, mygoBin, layoutcheckBin, checkBin } = await ensureStaticTools(
             ctx,
-            staticHash,
-            toolsDir,
+            toolsHash,
+            `${home}/.cache/kuramai-tools`,
             checkDir,
             checkHash,
           )
           const testTmp = await prepareTestTmp(ctx)
-          await ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} ${checkBin} static`
+          await ctx.sh`GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} MYGO=${mygoBin} LAYOUTCHECK=${layoutcheckBin} ${checkBin} static`
           await ctx.sh`${checkBin} windows`
           await ctx.sh`TMPDIR=${testTmp} GOLANGCI_LINT=${lintBin} ACTIONLINT=${actionlintBin} go test ./cmd/check`
-          await trimModZips(ctx, goModCache)
+          await trimCaches(ctx, goCache, goModCache)
         },
       },
     ],
@@ -300,14 +314,14 @@ export default defineWorkflow('ci', {
         cache: { inputs: coreInputs },
         do: async (ctx) => {
           if (!touchesInputs(await changedFilesOnPR(ctx), coreInputs)) return
-          const { goModCache } = await restoreJobCaches(ctx, { kind: 'core' })
+          const { goCache, goModCache } = await restoreJobCaches(ctx, { kind: 'core' })
           const testTmp = await prepareTestTmp(ctx)
           await Promise.all([
             ctx.sh`TMPDIR=${testTmp} go test ./cmd/cloudflare-guard ./cmd/kuramai ./cmd/layoutcheck ./cmd/mygodocs ./cmd/reply-language ./cmd/seed ./cmd/upgrade-mygo ./internal/... ./rates/... ./rules/... ./seed/... ./reconcile ./app/ios/iosnative && go test ./cmd/ioscache ./cliproto`,
             ctx.sh`TMPDIR=${testTmp} go test -race -skip '^(TestSeededReadsStayUnderTheLatencyLimit|TestEveryStepMatchesAFullReplay)$' ./ledger/... ./screen/... ./sync/...`,
           ])
           await ctx.sh`TMPDIR=${testTmp} go test -count=1 -run '^(TestSeededReadsStayUnderTheLatencyLimit|TestEveryStepMatchesAFullReplay)$' ./ledger`
-          await trimModZips(ctx, goModCache)
+          await trimCaches(ctx, goCache, goModCache)
         },
       },
     ],
@@ -324,14 +338,14 @@ export default defineWorkflow('ci', {
         cache: { inputs: iosInputs },
         do: async (ctx) => {
           if (!touchesInputs(await changedFilesOnPR(ctx), iosInputs)) return
-          const { checkDir, checkHash, goModCache } = await restoreJobCaches(ctx, {
+          const { checkDir, checkHash, goCache, goModCache } = await restoreJobCaches(ctx, {
             kind: 'ios',
             withApt: true,
             withCheckBin: true,
           })
           const checkBin = await ensureCheckBin(ctx, checkDir, checkHash)
           await ctx.sh`${checkBin} test-shard -race -shard ${ctx.matrix.shard} -workers 2 ./app/ios`
-          await trimModZips(ctx, goModCache)
+          await trimCaches(ctx, goCache, goModCache)
         },
       },
     ],
